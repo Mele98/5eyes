@@ -228,7 +228,7 @@ def test_advisory_pdf_hides_zero_kpi_and_old_risk_budget_when_stale(
         projection_gate=fresh["projection_gate"],
     ))
     assert old_risky_text in fresh_rp  # Positivkontrolle
-    assert "ERFOLGSWAHRSCHEINLICHKEIT GESAMT" in _texts(
+    assert "ERFOLGSWAHRSCHEINLICHKEIT JE ZIEL (GEWICHTET)" in _texts(  # R-00d: Kopfkennzahl umbenannt
         _build_goals_flowables(fresh["goal_based_investing"], styles)
     )
 
@@ -246,4 +246,4 @@ def test_advisory_pdf_hides_zero_kpi_and_old_risk_budget_when_stale(
     goals_text = _texts(
         _build_goals_flowables(report["goal_based_investing"], styles)
     )
-    assert "ERFOLGSWAHRSCHEINLICHKEIT GESAMT" not in goals_text
+    assert "ERFOLGSWAHRSCHEINLICHKEIT JE ZIEL (GEWICHTET)" not in goals_text

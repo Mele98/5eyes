@@ -10,6 +10,15 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Mapping, Protocol, Sequence, runtime_checkable
 
+from jurisdictions.resolve import resolve_pack
+
+
+def resolve_pdf_jurisdiction(mandate) -> str:
+    """H7 N-884-02: Laendercode des Mandats fuer PDF-Texte ueber den zentralen
+    Resolver (jurisdictions.resolve, NULL = Altsemantik CH) -- kein eigener
+    Inline-Rueckgriff in den Textbausteinen."""
+    return str(resolve_pack(mandate).code)
+
 
 @dataclass(frozen=True)
 class PDFContext:
@@ -35,6 +44,26 @@ class PDFContext:
     # Backtest) gesetzt/gerendert -- fuer CH IMMER None (kein DB-Zugriff,
     # siehe resolve_pdf_provisional_notice).
     provisional_notice: Mapping[str, object] | None = None
+    # H7 C-3: Mandatstyp und Jurisdiktion fuer den Disclaimer je Mandat
+    # (services/pdf/components/static_texts.py::disclaimer_paragraphs).
+    mandate_type: str | None = None
+    jurisdiction: str | None = None
+    # C-890-01 Nachtrag 4 (N-897-12): "vorvertrag" fuer kundenwirksame Berichte
+    # ohne jede KYC-Bestaetigung (Entwurf vor Vertragsabschluss), sonst "none".
+    watermark_mode: str = "none"
+    # H-193 Fixrunde 1 (N-939-05): bei einer Ansicht durch "Lesend"
+    # (watermark_mode "ansicht") der Modus, den die Fassung fuer einen
+    # Mitarbeiter mit Schreibrecht haette (z. B. "unpublished"); None = final.
+    view_reason: str | None = None
+    # CCX P5 (Vertrag §8): Envelope-Hash/Version des versiegelten, auslieferbaren
+    # Beratungsentscheids fuer den Fuss jedes Kunden-PDFs; None = kein solcher
+    # Entscheid gebunden (Entwurf oder Dokument ohne Entscheid).
+    decision_ref: Mapping[str, str] | None = None
+
+
+# E2E2-03: Verzehr-Hinweis fuer die Kunden-PDFs (pure Funktion, eine Quelle:
+# core/depletion_display.py; Re-Export fuer bestehende Aufrufer).
+from core.depletion_display import depletion_note  # noqa: E402,F401
 
 
 @dataclass(frozen=True)
@@ -99,7 +128,27 @@ class AnlagestrategieData:
     """{'equities': (min_bps, max_bps), ...} fuer Toleranzbaender-Spalte."""
 
     bucket_amounts_rappen: Mapping[str, int] = field(default_factory=dict)
-    """{'equities': target_amount_rappen, ...} fuer Betrag-Spalte."""
+    """{'equities': target_amount_rappen, ...} fuer Betrag-Spalte.
+
+    Live-Test 2026-11 H2/H3: Betraege auf der Strategiebasis
+    (``strategy_base_rappen``), auf die sich die SAA-Gewichte beziehen."""
+
+    strategy_base_rappen: int | None = None
+    """Strategiebasis = Beratungsvermoegen minus externe Liquiditaetsreserve
+    (Engine: ``strategy_base_rappen``). None = keine Reserve-Angabe."""
+
+    external_reserve_rappen: int = 0
+    """Ausserhalb der Anlagestrategie gehaltene Liquiditaetsreserve; wird als
+    eigene Zeile ausgewiesen, damit die Betraege auf das Beratungsvermoegen
+    summieren."""
+
+    strategy_basis_note: str | None = None
+    """N-858-2: Hinweis, wenn das aktuelle Beratungsvermoegen vom Vermoegen bei
+    Generierung der Strategie abweicht (Betraege beziehen sich auf letzteres)."""
+
+    sub_allocations: list = field(default_factory=list)
+    """SAA-Subanlageklassen (nicht Produktmix): dicts mit asset_class
+    (Bucket-Key), sub_asset_class, target_weight_bps, target_amount_rappen."""
 
     products: list = field(default_factory=list)
     """ISIN-Produkt-Liste. Jedes Element ist dict mit:
@@ -166,6 +215,11 @@ class AnlagestrategieData:
     Dicts mit goal_id, label, target_kind/goal_type, probability, status,
     hardness. Leer wenn keine quantifizierbaren Goals oder Stage 3 nicht
     aktiv (house_matrix-Modus ohne Solver-Lauf)."""
+    goal_shortfall: list = field(default_factory=list)
+    """R-00d (H-307 Q4): je Ziel goal_id, rank, label, M-3-Statusfelder und
+    ``goal_shortfall`` (Eintrag des gebundenen Fehlbetrags-Snapshots,
+    core/goal_metric_contract.goal_shortfall_entries; None = nicht verfuegbar).
+    Leer = kein Snapshot gespeichert."""
 
     # ---- Roadmap #57/#58 (Standpunkt 2026-08-07): SOLL/IST-Vergleich +
     # Risiko-Kennzahlen ins PDF. Im Frontend (Roadmap #35-38) laengst da,
@@ -199,14 +253,34 @@ class AnlagestrategieData:
 
     target_volatility_1y_bps: int | None = None
     current_volatility_1y_bps: int | None = None
+    projection_end_year_label: str | None = None
+    """H9 Nachtrag 3: letztes Jahreslabel der Monte-Carlo-Pfade (Stand nach
+    dem letzten inklusiven Jahr); das PDF zeigt es als "Ende JJJJ" wie die App."""
     """1-Jahres-Volatilitaet aus der Monte-Carlo-Pfadsimulation (NICHT
     identisch zu cma_expected_vol_bps oben, das die theoretische CMA-Vola
     ist -- hier die tatsaechlich simulierte Pfad-Statistik, Basis fuer die
     Sharpe-Ratio)."""
 
-    risk_free_bps: int = 80
-    """Sharpe-Ratio-Referenzsatz. Konvention identisch zum Frontend
-    (aaShowProjection() _RF_BPS=80 = liquidity_return_bps-Konvention)."""
+    target_depletion_note: str | None = None
+    current_depletion_note: str | None = None
+    """E2E2-03: "Vermögen aufgebraucht ab JJJJ" (bzw. "Finanzierungslücke ab
+    JJJJ"), wenn der mittlere Verlauf (P50) unter null faellt -- gleiche Regel
+    wie die App (advisor-guidance.js ``depletionYear``). Dann sind Median-
+    Rendite, Drawdown und Sharpe nicht aussagekraeftig (sonst -100 %)."""
+
+    risk_free_bps: int | None = None
+    """K-25a: risikofreier Satz der Sharpe-Ratio = Liquiditaetsrendite der CMA
+    des Berechnungslaufs (monte_carlo.risk_free_bps). Kein Festwert: ohne Satz
+    weist das PDF keine Sharpe-Ratio aus und nennt den Grund."""
+    risk_free_source: str | None = None
+    risk_free_missing_reason: str | None = None
+    forecast_cost_note: str | None = None
+    forecast_cost_status: str | None = None
+    """H-310c: Status der Kostenbasis des Laufs (``net_of_mandate_fees`` /
+    ``gross_before_mandate_fees``); das Glossar folgt ihm."""
+    """R-00c (H-307 Q2): Kostenbasis der Simulation (monte_carlo.cost_basis,
+    derselbe Text wie App und Bericht). None = Altpayload: Brutto-Hinweis."""
+    forecast_comparison_label: str | None = None  # H-316: Vergleich IST gegen SOLL (Server-Text)
 
     # ---- BAND-DEVIATION-REASON-REQUIRED-001 ----
     band_house_deviations: list = field(default_factory=list)
@@ -218,6 +292,12 @@ class AnlagestrategieData:
     band_deviation_reason: str | None = None
     """Dokumentierte Begruendung der Abweichung (bandDeviationReason)."""
 
+    # ---- H-311 WM-01 ----
+    tail_distribution_state: str | None = None
+    """Verteilungsform der Simulation (static_texts.tail_distribution_state:
+    tail | partial | lognormal | unknown) fuer das Kennzahlen-Glossar.
+    None = nicht belegt (neutraler Satz)."""
+
 
 @dataclass(frozen=True)
 class VertragData:
@@ -227,10 +307,56 @@ class VertragData:
     praeambel: str = ""
     haftungsklausel: str = ""
     sondervereinbarungen: str | None = None
-    ort_unterzeichnung: str = "Zürich"
+    # H-179 V-1: Ort ist Pflichtfeld ohne Vorgabewert (frueher "Zürich").
+    ort_unterzeichnung: str = ""
     vereinbarungs_datum: str = ""
     mandate_number: str | None = None
     advisory_wealth_rappen: int | None = None
+    # H-179 V-1: Klauseln der Vertragsvorlage (Bezeichnung, freigegebener Text
+    # oder None = Text der Firma ausstehend) -- nur beim Beratungsvertrag.
+    contract_clauses: tuple = ()
+    contract_catalog_version: str | None = None
+    contract_template_hash: str | None = None
+    # N-927-07: Herkunft (ContractDocument-ID des Quelldokuments), Archivnachweis.
+    source_document_id: str | None = None
+
+
+@dataclass(frozen=True)
+class KundeninformationData:
+    """H8 C-2 (Compliance-Audit 2026-11-07): Kundeninformation nach Art. 8/9
+    FIDLEG. Alle Angaben zum Finanzdienstleister stammen aus den rechtlichen
+    Angaben des Tenants (keine Vorbelegung); Kosten, Retrozessionen,
+    wirtschaftliche Bindungen und Marktangebot aus den bestehenden Daten.
+    ``template_version`` geht in den Inhalts-Hash ein -- eine Textaenderung der
+    Vorlage braucht eine neue Version (sonst liefert das Archiv die alte
+    Fassung)."""
+
+    template_version: str
+    legal_profile_revision: int
+    legal_profile_hash: str
+    provider_lines: tuple = ()
+    """(Bezeichnung, Wert)-Paare: Firma, Adresse, Kontakt, Taetigkeitsfeld,
+    Aufsichtsstatus, Aufsichtsbehoerde/-organisation, Register."""
+    ombudsman_name: str = ""
+    ombudsman_address: str = ""
+    mandate_number: str | None = None
+    mandate_type: str = ""
+    cost_lines: tuple = ()
+    """(Bezeichnung, Wert)-Paare aus dem Ex-ante-Kostenausweis; leer =
+    noch kein Kostenausweis (Hinweis wird gedruckt)."""
+    cost_note: str = ""
+    retrocession_lines: tuple = ()
+    economic_ties: tuple = ()
+    market_offer_lines: tuple = ()
+    depot_bank: str | None = None
+    document_kind: str = "kundeninformation"
+    # H-179 D-1 (Art. 19 DSG): (Bezeichnung, freigegebener Text der Firma).
+    privacy_lines: tuple = ()
+    # H-179 R-1: Zuwendungen der Depotbank (sachliche Wiedergabe der Angabe).
+    depot_bank_inducement_lines: tuple = ()
+    # N-935-03 (H-187): Kostenteil ohne vereinbarte Dienstleistungsgebuehr ->
+    # Entwurf (Router: Wasserzeichen, nie archiviert).
+    fee_agreement_missing: bool = False
 
 
 @dataclass(frozen=True)
@@ -257,6 +383,13 @@ class ContractSignoffData:
     band_house_deviations: list = field(default_factory=list)
     band_house_profile: str | None = None
     band_deviation_reason: str | None = None
+    # KN7 (H-181, CTO-Nachtrag Punkt 1): Pruefgrundlage aus dem Suitability-
+    # Audit (services/suitability_audit). Die Bestaetigungstexte richten sich
+    # danach (services/pdf/components/compliance_audit.customer_suitability_text);
+    # ohne Angabe gilt «Pruefgrundlage nicht dokumentiert», nie «geprueft».
+    suitability_basis: str | None = None
+    suitability_is_compliant: bool | None = None
+    suitability_audit_degraded: bool = False
 
 
 @dataclass(frozen=True)
@@ -310,6 +443,26 @@ class ProtokollData:
     # Reiner Hinweis -- die Allokation wurde dadurch nicht veraendert.
     knowledge_gap_hints: list = field(default_factory=list)
 
+    # H8 Luecke 10 (ZGB): erfasste Vertretungen/Verfuegungsberechtigungen als
+    # Hinweiszeilen (dokumentarisch). Leer = keine erfasst (kein Abschnitt).
+    representation_lines: tuple = ()
+
+    # E2a Nachhaltigkeitspraeferenzen (Dok. 106): Zeilen (Label, Wert) und
+    # Hinweise (was im Portfolio heute nicht beruecksichtigt wird, Review).
+    # state: Pflichtzustand (core/sustainability_preference.py::STATES).
+    sustainability_state: str | None = None
+    sustainability_lines: tuple = ()
+    sustainability_notes: tuple = ()
+
+    # H-179 P-1 (Art. 15 FIDLEG): Abschnitte der Anlageberatung. ``None`` beim
+    # Mandatstyp ohne Pflicht; sonst (Bezeichnung, Text) bzw. Hinweiszeilen.
+    advice_sections_required: bool = False
+    client_needs: str | None = None
+    recommendation_reasons: str | None = None
+    rationale_recorded_at: str | None = None
+    warnings_given: tuple = ()
+    information_given: tuple = ()
+
 
 @dataclass(frozen=True)
 class CostDisclosurePDFData:
@@ -323,6 +476,8 @@ class CostDisclosurePDFData:
     mandate_number: str | None = None
     advisory_wealth_rappen: int = 0
     payload: Mapping[str, object] = field(default_factory=dict)
+    # H-179 R-1: Zuwendungen der Depotbank (nur bei freigegebener, gueltiger Angabe).
+    depot_bank_inducement_lines: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -347,6 +502,9 @@ class DepotCheckData:
     soll_sector_exposure_bps: Mapping[str, int] = field(default_factory=dict)
     soll_currency_exposure_bps: Mapping[str, int] = field(default_factory=dict)
     concentration_hhi: Mapping[str, int] = field(default_factory=dict)
+    # H-310b A2: HHI nur ueber den zugeordneten Teil und dessen Abdeckung (bps).
+    concentration_hhi_assigned: Mapping[str, int] = field(default_factory=dict)
+    concentration_hhi_coverage_bps: Mapping[str, int] = field(default_factory=dict)
     soll_concentration_hhi: Mapping[str, int] = field(default_factory=dict)
     """{country, sector, currency, top_positions} → HHI 0-10000"""
     # Top-Positionen
@@ -366,9 +524,21 @@ class DepotCheckData:
     stress_scenarios: list = field(default_factory=list)
     """Liste mit id, label, period, cumulative_return_bps, max_drawdown_bps,
     recovery_months, annual_breakdown."""
+    # H-294: Hinweis statt Stresstabelle, solange nicht fuer Kunden freigegeben.
+    stress_note: str | None = None
+    # H-306 Rest 1: gebundener Waehrungshinweis der Stresszahlen (Referenzwaehrung,
+    # nicht umrechenbare Szenarien); fehlt er (aeltere gebundene Inputs), gilt der
+    # Hinweis «nicht umgerechnet».
+    stress_currency_note: str | None = None
     # Auto-Warnings
     warnings: list[str] = field(default_factory=list)
+    # K3 / N-915-06: Titel ausserhalb der Empfehlung (Depotcheck ``fremdbestand``).
+    external_holdings: list = field(default_factory=list)
+    # K3 / N-937-02: Titel der Empfehlung, die dabei ohne erfassten Bestand 0 zaehlen.
+    recommendation_zero_titles: list = field(default_factory=list)
     cost_disclosure: Mapping[str, object] = field(default_factory=dict)
+    # H-316: Kostenvergleich IST (Anbietergebuehr) gegen SOLL (Kostenausweis).
+    cost_comparison: Mapping[str, object] | None = None
     performance: Mapping[str, object] = field(default_factory=dict)
     qualitative_assessment: str | None = None
     # DEPOT-E2E-SNAPSHOT-001: Identitaet des gespeicherten Depot-Checks, aus
@@ -377,13 +547,59 @@ class DepotCheckData:
     snapshot_id: str | None = None
     snapshot_hash: str | None = None
     as_of: str | None = None
+    # H-306 AUD-DC-07: Bestandsstichtag (aeltester Stichtag des Bestands) und
+    # Hinweis, wenn er aelter ist als die Depot-Policy erlaubt. ``as_of`` ist
+    # der Bewertungsstichtag (Kurse/FX), nicht der Bestand.
+    holdings_as_of: str | None = None
+    holdings_age_note: str | None = None
     result_hash: str | None = None
     # True nur fuer Mandate ohne erfassten Depotbestand: reine SOLL-Analyse
     # ohne Snapshot-Bindung, im PDF sichtbar gekennzeichnet.
     without_holdings: bool = False
+    # KN4-B / E2E4-04: ein Depot ist als Vermoegensposition erfasst (Aufteilung
+    # je Anlageklasse), aber kein Bestand je Titel -- dann nie "kein Depot erfasst".
+    depot_position_recorded: bool = False
+    # H-306 AUD-DC-02: Teil «Ihr heutiges Depot» aus dem gespeicherten
+    # Depot-Check (``analysis["result"]``): Depotwert, IST-Positionen, IST-TER
+    # mit Abdeckung, Herkunft der Waehrungszuordnung, IST-Stress (nur mit
+    # Kundenfreigabe) und die Hinweise des Depot-Checks (IST) getrennt von den
+    # Datenqualitaetshinweisen des Vorschlags.
+    depot_value_rappen: int | None = None
+    # [INT] 3c (#1148 x #1149 AUD-DC-03): Basis der Zielbetraege aus
+    # ``vermoegensbasis.investierbares_vermoegen_rappen`` (Zielquote x Basis =
+    # Zielbetrag); ohne Feld (aeltere Analyse) die Summe der Zielbetraege.
+    target_basis_rappen: int | None = None
+    # [INT] 3c (CIO 24.12.): ``vermoegensbasis_ueberleitung`` des Depot-Checks.
+    wealth_basis_lines: list = field(default_factory=list)
+    # H-310b A2: Ueberleitung je Vermoegensposition (services.depot_check.wealth_basis_breakdown)
+    wealth_basis_breakdown_lines: list = field(default_factory=list)
+    ist_top_positions: list = field(default_factory=list)
+    ist_weighted_ter_bps: int | None = None
+    ist_currency_source_bps: Mapping[str, int] = field(default_factory=dict)
+    ist_stress_scenarios: list = field(default_factory=list)
+    ist_stress_note: str | None = None
+    # [INT] 3c (#1148 x #1150 Rest 1): Waehrungsbasis der IST-Stresszahlen und
+    # die mangels Kursen nicht ausgewiesenen Szenarien (wie die SOLL-Tabelle).
+    ist_stress_currency_note: str | None = None
+    # IST aus Zielbetraegen abgeleitet (``ist_basiert_auf_soll`` /
+    # ``ist_teilweise_abgeleitet``): keine IST-Zahl drucken.
+    ist_unavailable: bool = False
+    soll_hidden: bool = False
+    depot_warnings: list[str] = field(default_factory=list)
     # DEPOT-E2E-SNAPSHOT-001 (c): Hinweis, wenn die im Depot-Check gebundenen
     # Kosten-/Benchmark-/Stress-Inputs vom Live-Stand abweichen ("Stand vom").
     inputs_note: str | None = None
+    # H-314 W4-5 / W4-6: gespeicherte Kennzahlbloecke des Depot-Checks
+    # (Tracking Error ex ante, Bonitaet der Obligationen); None = Version vor 3.
+    tracking_error_exante: dict | None = None
+    bond_credit_quality: dict | None = None
+    # H-314 W4-1: gespeicherter Block der hypothetischen Szenarien (None =
+    # Version vor 3) und die CHF-Ereignisse E1/E2 (SOLL aus dem gebundenen
+    # Stress-Input, IST aus dem Snapshot; None = nicht freigegeben/nicht gebunden).
+    hypothetical_stress: dict | None = None
+    chf_events_soll: dict | None = None
+    chf_events_ist: dict | None = None
+    chf_events_note: str | None = None
 
 
 @dataclass(frozen=True)
@@ -401,8 +617,19 @@ class RisikoprofilData:
     knowledge_instruments: Mapping[str, bool] = field(default_factory=dict)
     risk_answers: list = field(default_factory=list)
     experience_years: int = 0
+    # H285-04: gespeichertes Horizont-Label (Frage 8); der Kopf zeigt dessen
+    # Fragebogen-Wortlaut (z. B. «3 bis 5 Jahre»). experience_years ist nur der
+    # Matrix-Stuetzwert (Rueckfall fuer Altaufrufe ohne Label).
+    investment_horizon_label: str | None = None
     suitability_note: str = ""
+    # H285-05: True = der Satz der Beraterdokumentation wird aus den
+    # gedruckten Antworten abgeleitet (vollstaendig / teilweise / keine Angabe
+    # zu Kenntnissen und Erfahrungen) statt fest behauptet.
+    suitability_note_from_answers: bool = False
     is_overridden: bool = False
+    # H285-07: bei einer Uebersteuerung das aus dem Fragebogen BERECHNETE Profil
+    # (final_profile); risk_profile_label ist dann das uebersteuerte, wirksame.
+    calculated_profile_label: str | None = None
     override_reason: str | None = None
     override_client_confirmed: bool | None = None
     override_warning_delivered: bool | None = None
@@ -424,6 +651,15 @@ class RisikoprofilData:
     # RISK-CAPACITY-PLAUSIBILITY-001: neutraler Berater-Satz, wenn die
     # Fragebogen-Angaben den erfassten Finanzdaten widersprechen.
     capacity_plausibility_note: str = ""
+    # H-179 E-1 (W033): (Titel, freigegebener Text der Firma) -- Erklaerung
+    # "Angaben wahr / Meldepflicht", Abraten bei kurzem Horizont, Ausschuettung.
+    w033_lines: tuple = ()
+
+
+# H-294 (D10): Version der Backtest-PDF-Vorlage (services/pdf/documents/
+# backtest.py). Bei jeder sichtbaren Aenderung der Vorlage erhoehen; sie ist
+# Teil des Archiv-Hashes und des Archiv-Manifests.
+BACKTEST_TEMPLATE_VERSION = "ares.backtest.pdf.2026-12-25"  # H-318a: Zeitraum mit Kurstagen, Layout
 
 
 @dataclass(frozen=True)
@@ -442,6 +678,9 @@ class BacktestData:
 
     mandate_number: str | None = None
     initial_value_rappen: int = 0
+    # H-306 AUD-BT-08: ``"index"`` = ohne ermittelbares Beratungsvermoegen auf
+    # Start = 100 indexiert (BT-17); dann zeigt das PDF keinen Waehrungsbetrag.
+    value_basis: str = "amount"
     soll_weights_bps: Mapping[str, int] = field(default_factory=dict)
     start_year: int | None = None
     end_year: int | None = None
@@ -483,6 +722,55 @@ class BacktestData:
     # Soll-Backtest, sondern diesen Hinweis; ein gewaehlter Benchmark-Mix
     # bleibt als eigenstaendige Historie sichtbar.
     projection_hidden_hint: str | None = None
+
+    # H-292 BT-04: derselbe Benchmark-Kontext wie JSON und App
+    # (services/backtest_strategy.py) und die tatsaechlich verwendete Aufloesung.
+    benchmark_context: Mapping[str, object] | None = None
+    resolution_used: str = "annual"
+    # H-292 BT-07 (D5): Grundlage der Pflichthinweise
+    # (core/customer_terms.py, Abschnitt H-292 BT-07). Ohne Beleg der Umrechnung bzw. der
+    # Gebuehrenvereinbarung nennt das PDF «ohne Umrechnung» bzw. «vor Gebühren».
+    return_currency: str | None = None
+    converted_currencies: Sequence[str] = field(default_factory=tuple)
+    fee_basis: str | None = None
+    # H-306 AUD-BT-10: abgezogene Saetze der Gebuehrenvereinbarung
+    # (``[{"key", "label", "bps"}]``); Produktkosten (TER) sind nicht enthalten.
+    fee_components: Sequence[Mapping[str, object]] = field(default_factory=tuple)
+    # H-306 Rest 6: Herkunft der Gebuehrenannahme (Mandat bzw. Firma).
+    fee_source: str | None = None
+    # C305-01 (Codex H-305): Herkunft je Seite (``{"strategy", "benchmark"}``,
+    # Werte core.customer_terms.FEE_ORIGIN_*), getrennt vom Abzug; gleich wie API.
+    fee_origin: Mapping[str, str] | None = None
+    # C305-01: Abzug je Seite (Satz exkl. MWST, MWST-Status/-Satz, abgezogener Satz).
+    fee_deduction: Mapping[str, Mapping[str, object]] | None = None
+    # H-316: Benchmark-Seitengebuehr (kanonisch) und Gleichwertigkeit des
+    # Vergleichs (core.fee_agreement.comparison_equivalence), wie API/App.
+    benchmark_side_fee: Mapping[str, object] | None = None
+    comparison_equivalence: Mapping[str, object] | None = None
+    # H-306 AUD-BT-03: Renditebasis je gezeigter Reihe (``[[Bezeichnung, Basis]]``,
+    # Engine ``return_basis_series``); ``None`` = Daten ohne Basisangabe.
+    return_basis_series: Sequence[Sequence] | None = None
+    # H-306 (CIO-Punkt): ``[[Bezeichnung, Proxy | None, [Waehrungen], Art | None]]``
+    # (H-318a F-2: Art der Ersatzreihe, fehlt in aelteren Ergebnissen).
+    data_source_series: Sequence[Sequence] | None = None
+    # H-318a F-3: tatsaechlicher Basis- und letzter Kurstag im Tagesmodus
+    # (``{"anchor_date", "first_return_date", "last_date"}`` der Engine).
+    period_dates: Mapping[str, object] | None = None
+    # H-294 (C294-03): Grund, warum Kennzahlen nicht messbar sind (None-Werte).
+    metrics_reason: str | None = None
+
+    # H-292 BT-16 / D10: Fingerabdruck der Backtest-Eingaben (SHA-256). Teil
+    # des Archiv-Inhalts-Hashes; im PDF als Pruefnummer ausgewiesen.
+    input_evidence_hash: str | None = None
+    # H-294 (D10): Parameter-Hash, Methoden- und Vorlagenversion (Teil des
+    # Archiv-Hashes) und Kennzeichnung einer Neuberechnung nach Datenkorrektur.
+    input_parameters_hash: str | None = None
+    method_version: str | None = None
+    template_version: str | None = BACKTEST_TEMPLATE_VERSION
+    recalculation_note: str | None = None
+    # H-310a (f): typisierte Ablehnung des Backtests (``blocked`` des Ergebnisses:
+    # reason_code, message, ...); ``None`` = gerechnet.
+    blocked: Mapping[str, object] | None = None
 
 
 @runtime_checkable

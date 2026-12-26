@@ -44,6 +44,7 @@ Fehlern nie durch Swiss Defaults/Identity ersetzt. Erwartete Renditen bleiben
 vorzeichenbehaftet; negative Netto-Erwartungen werden nicht auf 0 bps geklemmt.
 """
 from __future__ import annotations
+from core.risk_parameter_set import ParameterSetMissing
 
 import json
 import math
@@ -214,10 +215,22 @@ def _build_cholesky_from_cma(
     Sprint U-P4 Fix M5: optional crisis_strength in [0,1] biased Korrelationen
     Richtung +0.9 (alle Risky-Assets, Liquidity bleibt unkorreliert).
     """
+    return _bucket_correlation(cma, crisis_strength)[0]
+
+
+def _bucket_correlation(
+    cma: CapitalMarketAssumption,
+    crisis_strength: float = 0.0,
+    *,
+    with_provenance: bool = False,
+) -> tuple[list[list[float]], dict | None]:
+    """Korrelationsfaktor L (R = L·Lᵀ) wie ``_build_cholesky_from_cma`` und,
+    auf Wunsch, der Herkunftsnachweis der Matrix (W4-5: Quelle und Digest der
+    Korrelation des Tracking Errors). Eine Quelle fuer beide."""
     # Lazy Import (Zirkular-Import-Haertung, siehe Modul-Docstring).
     from services.portfolio_engine import _DEFAULT_CORRELATION_MATRIX
 
-    from services.cma_correlation_provenance import resolve_bucket_correlation_matrix
+    from services.cma_correlation_provenance import bucket_correlation_provenance, resolve_bucket_correlation_matrix
 
     matrix = resolve_bucket_correlation_matrix(
         cma, default_matrix=_DEFAULT_CORRELATION_MATRIX,
@@ -228,7 +241,11 @@ def _build_cholesky_from_cma(
             _crisis_stress_matrix([list(row) for row in matrix], crisis_strength)
         )
 
-    return correlation_factor(matrix).tolist()
+    provenance = (
+        bucket_correlation_provenance(cma, default_matrix=_DEFAULT_CORRELATION_MATRIX)
+        if with_provenance else None
+    )
+    return correlation_factor(matrix).tolist(), provenance
 
 
 # LIQUIDITY-INSTRUMENT-MODEL-001: Sub-Anlageklassen, deren Kennzahl NUR als
@@ -689,27 +706,131 @@ def _bucket_expected_metrics(
     return _weighted_bucket_metrics(cma, sub_allocations)
 
 
+def _bucket_keys() -> tuple[str, ...]:
+    """Reihenfolge der Buckets (= Zeilen/Spalten der Korrelationsmatrix)."""
+    # Lazy Import (Zirkular-Import-Haertung, siehe Modul-Docstring).
+    from services.portfolio_engine import BUCKET_FIELDS
+
+    return tuple(BUCKET_FIELDS)
+
+
+def _bucket_covariance(
+    cma: CapitalMarketAssumption,
+    bucket_vols_bps: dict[str, int],
+    keys: tuple[str, ...],
+) -> tuple[list[float], list[list[float]]]:
+    """W4-5: Bucket-Kovarianz Σ = D·R·D in Faktorform, ``(σ, L)`` mit
+    D = diag(σ) (Anteile) und R = L·Lᵀ (Korrelationsfaktor der CMA). Eine
+    Quelle fuer die Portfolio-Volatilitaet und den Tracking Error."""
+    cholesky = _build_cholesky_from_cma(cma)
+    sigmas = [int(bucket_vols_bps.get(key, 0) or 0) / 10000.0 for key in keys]
+    return sigmas, cholesky
+
+
+def _covariance_factor_loadings(
+    weights_bps: dict[str, int],
+    sigmas: list[float],
+    cholesky: list[list[float]],
+    keys: tuple[str, ...],
+) -> tuple[list[float], list[float]]:
+    """Exposures e = D·w und Faktorladungen f = Lᵀ·e (wᵀΣw = Σ f²); gleiche
+    Rechenreihenfolge wie vor W4-5 (bitgleiche Volatilitaet)."""
+    exposures = [
+        (int(weights_bps.get(key, 0) or 0) / 10000.0) * sigma
+        for key, sigma in zip(keys, sigmas)
+    ]
+    loadings = []
+    for col in range(len(keys)):
+        factor_loading = 0.0
+        for row in range(len(keys)):
+            factor_loading += exposures[row] * float(cholesky[row][col])
+        loadings.append(factor_loading)
+    return exposures, loadings
+
+
 def _portfolio_volatility_bps(
     targets: dict[str, int],
     bucket_vols_bps: dict[str, int],
     cma: CapitalMarketAssumption,
 ) -> int:
     """Berechnet Portfolio-Volatilitaet via w' Sigma w statt linearer Vol-Summe."""
-    # Lazy Import (Zirkular-Import-Haertung, siehe Modul-Docstring).
-    from services.portfolio_engine import BUCKET_FIELDS
-
-    cholesky = _build_cholesky_from_cma(cma)
-    exposures = [
-        (int(targets.get(key, 0) or 0) / 10000.0) * (int(bucket_vols_bps.get(key, 0) or 0) / 10000.0)
-        for key in BUCKET_FIELDS
-    ]
+    keys = _bucket_keys()
+    sigmas, cholesky = _bucket_covariance(cma, bucket_vols_bps, keys)
+    _exposures, loadings = _covariance_factor_loadings(targets, sigmas, cholesky, keys)
     variance = 0.0
-    for col in range(len(BUCKET_FIELDS)):
-        factor_loading = 0.0
-        for row in range(len(BUCKET_FIELDS)):
-            factor_loading += exposures[row] * float(cholesky[row][col])
+    for factor_loading in loadings:
         variance += factor_loading * factor_loading
     return int(round(math.sqrt(max(0.0, variance)) * 10000))
+
+
+def _signed_largest_remainder(exact: list[float], total: int) -> list[int]:
+    """Ganzzahlige bp mit Summe ``total`` (groesster Rest, auch fuer negative
+    Werte): abrunden, der Rest geht an die groessten Nachkommaanteile
+    (Gleichstand: Reihenfolge). Jeder Wert bleibt unter 1 bp vom exakten."""
+    floors = [math.floor(value) for value in exact]
+    rest = int(total) - sum(floors)
+    if not 0 <= rest <= len(exact):
+        return [int(round(value)) for value in exact]
+    order = sorted(range(len(exact)), key=lambda i: (-(exact[i] - floors[i]), i))
+    for index in order[:rest]:
+        floors[index] += 1
+    return [int(value) for value in floors]
+
+
+def exante_tracking_error(
+    ist_bps: dict[str, int],
+    soll_bps: dict[str, int],
+    cma: CapitalMarketAssumption,
+) -> dict:
+    """W4-5 (H-314): Tracking Error IST gegenueber SOLL, ex ante.
+
+    d = w_IST - w_SOLL je Anlageklasse (bp), TE = √(dᵀΣd) ueber dieselbe
+    Rechnung wie die erwartete Volatilitaet (``_portfolio_volatility_bps``),
+    Σ aus den Bucket-Volatilitaeten der CMA OHNE Sub-Allokation (IST und SOLL
+    haben dieselben σ) und ihrer Korrelation. Beitraege c_k = d_k·(Σd)_k / TE
+    (Summe = TE), in bp mit groesstem Rest auf den gerundeten TE.
+    CMA-Fehler (fehlende Felder, ungueltige Korrelation) -> ``ValueError``.
+    """
+    keys = _bucket_keys()
+    _returns, vols = _weighted_bucket_metrics(cma, None)
+    active = {key: int(ist_bps.get(key, 0) or 0) - int(soll_bps.get(key, 0) or 0) for key in keys}
+    te_bps = _portfolio_volatility_bps(active, vols, cma)
+    sigmas, cholesky = _bucket_covariance(cma, vols, keys)
+    exposures, loadings = _covariance_factor_loadings(active, sigmas, cholesky, keys)
+    variance = 0.0
+    for factor_loading in loadings:
+        variance += factor_loading * factor_loading
+    te = math.sqrt(max(0.0, variance))
+    exact = [0.0] * len(keys)
+    if te > 0:
+        for index in range(len(keys)):
+            sigma_d = sigmas[index] * sum(
+                float(cholesky[index][col]) * loadings[col] for col in range(len(keys)))
+            exact[index] = (active[keys[index]] / 10000.0) * sigma_d / te * 10000
+    contributions = _signed_largest_remainder(exact, te_bps)
+    _factor, provenance = _bucket_correlation(cma, with_provenance=True)
+    return {
+        "te_exante_bps": te_bps,
+        "aktive_gewichte_bps": active,
+        "beitraege_bps": dict(zip(keys, contributions)),
+        "bucket_volatilitaet_bps": {key: int(vols.get(key, 0) or 0) for key in keys},
+        "correlation_source": (provenance or {}).get("source"),
+        "correlation_matrix_digest": (provenance or {}).get("matrix_digest"),
+    }
+
+
+def cma_content_binding(cma: CapitalMarketAssumption) -> dict:
+    """W4-5: Bindung einer CMA-Zeile (Inhalt aller Spalten samt Digest der
+    verwendeten Korrelationsmatrix) fuer gespeicherte Depot-Checks."""
+    _factor, provenance = _bucket_correlation(cma, with_provenance=True)
+    digest = (provenance or {}).get("matrix_digest")
+    row = {column.name: getattr(cma, column.name, None) for column in CapitalMarketAssumption.__table__.columns}
+    return {
+        "cma_id": str(getattr(cma, "id", "") or ""),
+        "cma_hash": evidence_hash({"cma": row, "correlation_matrix_digest": digest}, scheme=SCHEME_V1_ASCII),
+        "correlation_matrix_digest": digest,
+        "correlation_source": (provenance or {}).get("source"),
+    }
 
 
 def _portfolio_weighted_ter_bps(
@@ -728,7 +849,10 @@ def _portfolio_weighted_ter_bps(
         weighted_ter = 0
         for prod in products:
             weight = max(0, int((prod or {}).get("target_weight_bps", 0) or 0))
-            ter = max(0, int((prod or {}).get("ter_bps", 0) or 0))
+            raw_ter = (prod or {}).get("ter_bps")
+            if raw_ter is None and (prod or {}).get("ter_status") != "not_applicable":
+                continue  # C-COMP-02: unbekannte TER ist nie 0 (nicht verduennen)
+            ter = max(0, int(raw_ter)) if raw_ter is not None else 0
             if weight > 0:
                 weighted_ter += weight * ter
                 total_weight += weight
@@ -779,10 +903,11 @@ def _expected_metrics(
     }
 
 
-#: Dokumentierter Baseline-Default, wenn die CMA ueberhaupt keinen
-#: Inflationspfad traegt. Vorher war die 70 eine im Parser versteckte
-#: Konstante, die AUCH bei kaputtem JSON griff -- also eine erfundene
-#: Annahme statt eines Defaults.
+#: Frueherer Baseline-Default fuer eine CMA ohne Inflationspfad. Seit CCX P5
+#: (M-2, Dok. 113 E-113-1: "Inflations-Fallback entfaellt") wird er NICHT mehr
+#: als Ersatzwert verwendet -- eine CMA ohne Pfad endet typisiert mit
+#: ``CCX_PARAMETER_SET_MISSING``. Der Name bleibt nur als CH-Pack-Referenz
+#: (jurisdictions/ch/pack.yaml) stehen, bis das Pack-Paket ihn abloest.
 INFLATION_BASELINE_BPS = 70
 
 
@@ -815,11 +940,18 @@ def _inflation_path_series(cma: CapitalMarketAssumption, years: int, start_year:
     benutzen -- eine Domaene, eine Pruefung.
     """
     path = parse_inflation_path_json(cma.inflation_path_json)
+    if not path:
+        # CCX P5 / M-2: kein Ersatzwert (frueher 70 bps hier, 150 bps lokal in
+        # zwei weiteren Modulen) -- nur der provenienzgebundene CMA-Pfad.
+        raise ParameterSetMissing(
+            "Die Kapitalmarktannahmen enthalten keinen Inflationspfad. Ohne freigegebenen "
+            "Pfad werden reale Ziele, Cashflows und Reserven nicht gerechnet."
+        )
     return inflation_path_series(
         path,
         years=years,
         start_year=start_year,
-        baseline_bps=INFLATION_BASELINE_BPS,
+        baseline_bps=0,  # unerreichbar: ``path`` ist nicht leer
     )
 
 

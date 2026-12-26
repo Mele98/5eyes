@@ -4,119 +4,56 @@ Wendet historische Returns je Asset-Klasse auf die aktuelle Bucket-Gewichtung
 eines Mandates an und liefert: cumulative_return, max_drawdown, recovery_months.
 
 Foundation-Variante: hartcodierte Szenarien aus echten historischen Drawdowns
-(Quellen: MSCI World/SPI/Bloomberg-Aggregate/Schweizer Bundesobligationen).
+(Referenzreihen: globaler Aktienindex der Industrielaender, Schweizer Aktienindex,
+globaler Obligationenindex, Schweizer Bundesobligationen).
 Voll-Pipeline mit Live-Marktdaten kommt in Sprint U-P11.
 
 KEINE Datenmodell-Änderungen. Reiner Service auf existierender TargetAllocation.
 """
 from __future__ import annotations
 
-from typing import Mapping
+from bisect import bisect_right
+from datetime import date as Date
+from typing import Any, Mapping
 
 from sqlalchemy.orm import Session
 
+from core.customer_terms import (  # STRESS_RECOVERY_LABEL: Re-Export (H-292 BT-15)
+    STRESS_FX_DAILY_LABEL,
+    STRESS_FX_SNB_MONTHLY_LABEL,
+    STRESS_RECOVERY_DETAIL,
+    stress_note,
+    STRESS_RETURN_CURRENCY_BASIS,
+    stress_source_note,
+    STRESS_RECOVERY_LABEL,  # noqa: F401
+    stress_recovery_status,
+    stress_recovery_text,
+)
 from core.evidence import SCHEME_V1_ASCII, evidence_hash
+from core.presentation_rounding import format_bps_loss_pct, format_bps_signed_pct  # H-314 W4-1
+from core.stress_catalog import STRESS_CATALOG, STRESS_CATALOG_CURRENCY, fx_windows  # noqa: F401 (Re-Export)
+from core.stress_catalog import STRESS_CATALOG_PROXY_NAMES, scenario_period  # H-311 WM-03, H-317
+from core.reason_codes import ReasonCode
+from core.fee_agreement import STRESS_FEE_SCOPE_NOTE  # R-00c: brutto, sichtbar
 from models.allocation import TargetAllocation
-from models.mandates import Mandate
+# H-306 Rest 1: Kurse aus derselben Quelle/Praezisionsgrenze wie der Backtest;
+# das Mandat nur als Duck-Type (Fan-out-Ratsche bleibt bei 3 Modulkanten).
+from services.backtest_data import BacktestBlocked, _fx_missing, _load_fx_to_chf, _precise_rate
+from services.backtest_data import load_event_closes  # H-314 W4-1 (E1/E2)
+from core import customer_terms as _terms  # H-314 W4-1: Texte der CHF-Ereignisse
+from core.stress_chf_events import (
+    CHF_EVENT_REFERENCE_CURRENCY,
+    CHF_EVENT_WINDOWS,
+    CHF_EVENT_WINDOWS_VERSION,
+    chf_event_dates,
+)
 
 
-# Historische jährliche Returns pro Asset-Klasse während echter Drawdown-Perioden.
-# Quellen:
-# - Equity: MSCI World TR Net Net (DM-Equity)
-# - Bonds: Bloomberg Global Aggregate (Hedged)
-# - Real Estate: SXI Real Estate Funds / FTSE EPRA/NAREIT Developed
-# - Alternatives: HFRX Global Hedge Fund Index
-# - Liquidity: SARON/Euribor 1M (Geldmarkt)
-#
-# Format: jeder scenario hat eine years-Liste mit (jahr, dict(bucket → return_bps)).
-# Engine multipliziert mit aktuellen Bucket-Weights, kumuliert.
-_SCENARIOS: list[dict] = [
-    {
-        "id": "dotcom_2000_2002",
-        "label": "Dotcom-Crash 2000-2002",
-        "period": "März 2000 – Okt 2002 (31 Monate)",
-        "recovery_months": 56,  # bis SPI/MSCI das Pre-Crash-Level wieder erreichte
-        "annual_returns_bps": [
-            # equities, bonds, real_estate, alternatives, liquidity (bps)
-            {"year": 2000, "equities": -1300, "bonds": 1100, "real_estate": 500, "alternatives": 800, "liquidity": 350},
-            {"year": 2001, "equities": -1700, "bonds": 800, "real_estate": -100, "alternatives": 200, "liquidity": 300},
-            {"year": 2002, "equities": -2000, "bonds": 950, "real_estate": 400, "alternatives": -150, "liquidity": 200},
-        ],
-    },
-    {
-        "id": "global_financial_crisis_2008",
-        "label": "Globale Finanzkrise 2008",
-        "period": "Jan 2008 – Mär 2009 (15 Monate)",
-        "recovery_months": 36,
-        "annual_returns_bps": [
-            {"year": 2008, "equities": -4200, "bonds": 1000, "real_estate": -3700, "alternatives": -2300, "liquidity": 200},
-            {"year": 2009, "equities": 3000, "bonds": 700, "real_estate": 3500, "alternatives": 1600, "liquidity": 50},
-        ],
-    },
-    {
-        "id": "covid_2020",
-        "label": "Covid-Crash 2020",
-        "period": "Feb 2020 – Mär 2020 (5 Wochen) + Erholung",
-        "recovery_months": 5,
-        # Kontrollrunde 2026-09-24: vorher EIN einziger volljaehriger Netto-
-        # Eintrag (Crash+Erholung bereits zusammengefasst). _compute_scenario_
-        # path() vergleicht Peak/Trough nur ZWISCHEN den Eintraegen dieser
-        # Liste, nie innerhalb eines einzelnen Eintrags -- ein "Crash"-
-        # Szenario, dessen einziger Eintrag per saldo bereits positiv war
-        # (Vollerholung binnen desselben Kalenderjahres), zeigte dadurch
-        # max_drawdown_bps=0. Fuer ein Szenario, das explizit als "Crash"
-        # beworben wird (und in Beratungsgespraechen zur Risikoaufklaerung
-        # dient), fachlich irrefuehrend -- live reproduziert.
-        #
-        # Fix: in zwei Phasen aufgeteilt (Peak-to-Trough Feb-Maerz, dann
-        # Erholung bis Jahresende), damit der tatsaechliche Tiefpunkt erfasst
-        # wird. Die Crash-Phase nutzt oeffentlich dokumentierte Peak-to-
-        # Trough-Groessenordnungen (Equities: MSCI World/S&P500 ca. -34% vom
-        # 19.2. bis 23.3.2020; Real Estate/EPRA-NAREIT wurde ueberdurch-
-        # schnittlich hart getroffen, ca. -35%; Bonds/Global-Agg-Hedged nur
-        # moderat, ca. -3%; Alternatives/HFRX ca. -10%; Liquiditaet ~0%).
-        # Die Erholungsphase wird daraus RECHNERISCH abgeleitet, sodass der
-        # bereits zuvor bestehende (und nicht neu zu verifizierende)
-        # Jahresend-Nettostand JEDER Asset-Klasse exakt erhalten bleibt --
-        # nur der bisher unsichtbare Tiefpunkt waehrend des Jahres wird jetzt
-        # korrekt erfasst. Empfehlung: Crash-Phase-Werte vor produktivem
-        # Einsatz in echten Kundengespraechen gegen die eigene Datenquelle
-        # verifizieren.
-        "annual_returns_bps": [
-            {
-                "year": 2020,
-                "period_label": "Feb–Mär 2020 (Crash, Peak-to-Trough)",
-                "equities": -3400, "bonds": -300, "real_estate": -3500,
-                "alternatives": -1000, "liquidity": -5,
-            },
-            {
-                "year": 2020,
-                "period_label": "Apr–Dez 2020 (Erholung)",
-                "equities": 7424, "bonds": 1082, "real_estate": 4154,
-                "alternatives": 1889, "liquidity": -5,
-            },
-        ],
-    },
-    {
-        "id": "bonds_crash_2022",
-        "label": "Bond-Crash + Equity-Bear 2022",
-        "period": "Jan 2022 – Okt 2022 (10 Monate)",
-        "recovery_months": 14,
-        "annual_returns_bps": [
-            {"year": 2022, "equities": -1800, "bonds": -1300, "real_estate": -2400, "alternatives": -400, "liquidity": 100},
-        ],
-    },
-    {
-        "id": "stagflation_1973_1974",
-        "label": "Ölkrise + Stagflation 1973-1974",
-        "period": "Jan 1973 – Dez 1974 (24 Monate)",
-        "recovery_months": 84,  # langer Bear-Markt
-        "annual_returns_bps": [
-            {"year": 1973, "equities": -1700, "bonds": -300, "real_estate": -700, "alternatives": 4000, "liquidity": 750},  # alts = Gold-Boom
-            {"year": 1974, "equities": -2800, "bonds": 100, "real_estate": -1700, "alternatives": 6500, "liquidity": 800},
-        ],
-    },
-]
+# H-306 rest2 (Zusatzpunkt 6): der versionierte Replay-Katalog liegt als reines
+# Blatt in core.stress_catalog -- EINE Quelle fuer Backtest-/Depotcheck-Stress
+# und das Optimierer-Stresspanel (services.optimizer.stress_scenarios).
+# ``_SCENARIOS`` bleibt der Name hier (Katalog-Hash unveraendert).
+_SCENARIOS = STRESS_CATALOG
 
 
 def stress_catalog_hash() -> str:
@@ -128,20 +65,33 @@ def stress_catalog_hash() -> str:
 def _compute_scenario_path(
     scenario: dict,
     weights_bps: Mapping[str, int],
+    fx: "StressFx",
 ) -> dict:
     """Wendet die jährlichen Returns auf die Bucket-Gewichtung an und
-    liefert cumulative_return + max_drawdown."""
+    liefert cumulative_return + max_drawdown in der Referenzwaehrung von
+    ``fx`` (H-306 Rest 1: jede Katalogrendite, deren Notierungswaehrung von der
+    Referenzwaehrung abweicht, wird mit den Kursen des Phasenbeginns und
+    -endes umgerechnet: (1 + r) * FX_Ende / FX_Beginn - 1). Fehlt ein Kurs,
+    wirft ``fx`` ``BacktestBlocked`` (typisiert, nie ein Lokalwert)."""
     cumulative = 1.0
     peak = 1.0
     max_dd = 0.0
     years_in_period = []
-    for year_entry in scenario.get("annual_returns_bps", []):
-        portfolio_return_bps = 0.0
+    entries = scenario.get("annual_returns_bps", [])
+    windows = fx_windows(scenario)
+    for idx, year_entry in enumerate(entries):
+        start, end = windows[idx]
+        portfolio_return = 0.0
         for bucket in ("equities", "bonds", "real_estate", "alternatives", "liquidity"):
             w = float(max(0, int(weights_bps.get(bucket, 0) or 0))) / 10000.0
-            r_bps = float(year_entry.get(bucket, 0) or 0)
-            portfolio_return_bps += w * r_bps
-        annual_return = portfolio_return_bps / 10000.0
+            if w <= 0:
+                continue
+            r = float(year_entry.get(bucket, 0) or 0) / 10000.0
+            ccy = STRESS_CATALOG_CURRENCY[bucket]
+            if ccy != fx.reference_currency:
+                r = (1.0 + r) * fx.ratio(ccy, start, end) - 1.0
+            portfolio_return += w * r
+        annual_return = portfolio_return
         cumulative *= (1.0 + annual_return)
         peak = max(peak, cumulative)
         drawdown = (peak - cumulative) / peak if peak > 0 else 0.0
@@ -153,15 +103,158 @@ def _compute_scenario_path(
             "return_bps": int(round(annual_return * 10000)),
             "wealth_index": round(cumulative, 4),
         })
-    return {
+    max_drawdown_bps = int(round(max_dd * 10000))
+    out = {
         "id": scenario["id"],
         "label": scenario["label"],
-        "period": scenario["period"],
+        "period": scenario_period(scenario),  # H-311 WM-03: Rechenbasis
         "cumulative_return_bps": int(round((cumulative - 1.0) * 10000)),
-        "max_drawdown_bps": int(round(max_dd * 10000)),
-        "recovery_months": int(scenario.get("recovery_months", 0)),
+        "max_drawdown_bps": max_drawdown_bps,
+        # H-292 BT-15 / D6: die Monatszahl ist die Erholungsdauer des
+        # Referenzereignisses am Markt (Katalogwert), NICHT aus dem Pfad des
+        # Portfolios berechnet. Ohne Verlust im Szenario (kein Exposure zur
+        # gestressten Anlageklasse, z. B. 100 % Liquiditaet) gibt es nichts zu
+        # erholen -> None (Anzeige «—»), keine Katalogzahl.
+        "recovery_months": _recovery_months(scenario, max_drawdown_bps),
+        "recovery_basis": STRESS_RECOVERY_BASIS,
+        # H-294 (D6): Status statt «0 Monate»; Referenzereignis, Aufloesung
+        # und Quelle benannt.
+        "recovery_reference": {
+            "event": scenario["label"], "resolution": "monthly", "source": STRESS_RECOVERY_SOURCE,
+        },
         "annual_breakdown": years_in_period,
     }
+    out["recovery_status"] = stress_recovery_status(out)
+    out["recovery_text"] = stress_recovery_text(out)
+    return out
+
+
+# H-292 BT-15 / D6: Herkunft und Spaltenbezeichnung der Erholungsdauer.
+# Die Zahl stammt aus dem Szenariokatalog (Markt-Leitindex des Ereignisses),
+# nicht aus dem Portfoliopfad; jede Oberflaeche (App, PDF) nennt sie so.
+STRESS_RECOVERY_BASIS = "reference_event_market"
+STRESS_RECOVERY_SOURCE = "ares_stress_catalog"
+
+
+# Kurs am Stichtag = letzte Beobachtung bis zum Stichtag; am Jahresende wie
+# im Backtest hoechstens 10 Kalendertage alt, unterjaehrig hoechstens 7.
+STRESS_FX_MAX_STALENESS_YEAR_END_DAYS = 10
+STRESS_FX_MAX_STALENESS_DAYS = 7
+
+
+# H-317b: Kursquelle je Szenario. Massgebend ist die Tagesreihe des
+# Kursspeichers; die amtliche Monatsendreihe der SNB (``reference``, nur
+# Stichtage vor dem ersten Tageskurs) springt nur ein, wenn die Tagesreihe ein
+# Szenario nicht ganz traegt. Ein Szenario wird immer vollstaendig aus EINER
+# Quelle gerechnet -- traegt keine Quelle alle Phasengrenzen, wird es nicht
+# ausgewiesen (keine Mischung innerhalb eines Stressfensters).
+STRESS_FX_SOURCE_DAILY = "daily"
+STRESS_FX_SOURCE_SNB_MONTHLY = "snb_monthly"
+
+
+class StressFx:
+    """Kurse ``<ccy> -> Referenzwaehrung`` an den Phasengrenzen des Katalogs,
+    aus ``asset_class_fx_history`` (dieselbe Quelle, Quellenprioritaet und
+    Kurspraezisionsgrenze wie der Backtest; H-317b: dazu die amtliche
+    Monatsendreihe fuer die Zeit vor der Tagesreihe, je Szenario eine Quelle)."""
+
+    def __init__(self, db: Session, reference_currency: str | None):
+        self.reference_currency = str(reference_currency or "CHF").upper().strip() or "CHF"
+        needed = (set(STRESS_CATALOG_CURRENCY.values()) | {self.reference_currency}) - {"CHF"}
+        self._needed = sorted(needed)
+        loaded = _load_fx_to_chf(db, needed, monthly_reference=True)
+        self._tiers = {
+            STRESS_FX_SOURCE_DAILY: (loaded, getattr(loaded, "sources", {})),
+            STRESS_FX_SOURCE_SNB_MONTHLY: (getattr(loaded, "reference", {}),
+                                           getattr(loaded, "reference_sources", {})),
+        }
+        self._tier = STRESS_FX_SOURCE_DAILY
+        self._series, self._sources = self._tiers[self._tier]
+        self.used: dict[tuple[str, str], dict] = {}
+
+    def _observed(self, series, ccy: str, iso: str) -> str | None:
+        if ccy == "CHF":
+            return iso
+        found = series.get(ccy)
+        if found is None:
+            return None
+        dates, _rates = found
+        idx = bisect_right(dates, iso) - 1
+        limit = (STRESS_FX_MAX_STALENESS_YEAR_END_DAYS if iso.endswith("-12-31")
+                 else STRESS_FX_MAX_STALENESS_DAYS)
+        if idx < 0 or (Date.fromisoformat(iso) - Date.fromisoformat(dates[idx])).days > limit:
+            return None
+        return dates[idx]
+
+    def select_source(self, scenario: Mapping) -> dict:
+        """Waehlt die EINE Kursquelle fuer ``scenario``: die Tagesreihe, wenn sie
+        alle Phasengrenzen traegt, sonst die Monatsendreihe, wenn diese alle
+        traegt, sonst die Tagesreihe (das Szenario faellt dann typisiert aus)."""
+        dates = sorted({d for window in fx_windows(scenario) for d in window})
+        chosen = STRESS_FX_SOURCE_DAILY
+        for tier in (STRESS_FX_SOURCE_DAILY, STRESS_FX_SOURCE_SNB_MONTHLY):
+            series, _sources = self._tiers[tier]
+            if all(self._observed(series, c, d) is not None for c in self._needed for d in dates):
+                chosen = tier
+                break
+        self._tier = chosen
+        self._series, self._sources = self._tiers[chosen]
+        return self.source_info()
+
+    def source_info(self, used: Mapping[tuple[str, str], dict] | None = None) -> dict:
+        """Provenienz der gewaehlten Quelle; ``used``: die Kurse des Szenarios
+        (Quellenkennung und Ausgabe stehen in der Zeile, z. B.
+        ``reference:snb-devkum-m1@2026-12-01``)."""
+        if self._tier == STRESS_FX_SOURCE_SNB_MONTHLY:
+            sources = sorted({str(u.get("source")) for u in (used or {}).values() if u.get("source")})
+            source = sources[-1] if sources else None
+            return {"kind": STRESS_FX_SOURCE_SNB_MONTHLY, "label": STRESS_FX_SNB_MONTHLY_LABEL,
+                    "source": source, "fixing": "month_end",
+                    "as_of": source.rsplit("@", 1)[1] if source and "@" in source else None}
+        sources = sorted({
+            self._sources.get(u["currency"], {}).get(u["observed"], "")
+            for u in (used or {}).values()} - {""})
+        return {"kind": STRESS_FX_SOURCE_DAILY, "label": STRESS_FX_DAILY_LABEL,
+                "source": ", ".join(sources) or None, "fixing": "daily_close", "as_of": None}
+
+    def _to_chf(self, ccy: str, iso: str) -> float:
+        if ccy == "CHF":
+            return 1.0
+        series = self._series.get(ccy)
+        if series is None:
+            raise _fx_missing(ccy, self.reference_currency, f"keine Kursreihe {ccy}/CHF")
+        dates, rate_by_date = series
+        observed = self._observed(self._series, ccy, iso)
+        if observed is None:
+            raise _fx_missing(ccy, self.reference_currency, f"Kurs {ccy}/CHF per {iso}")
+        rate = _precise_rate(ccy, rate_by_date[observed], observed)
+        entry = {"currency": ccy, "date": iso, "observed": observed, "rate_to_chf": rate}
+        if self._tier == STRESS_FX_SOURCE_SNB_MONTHLY:
+            entry["source"] = self._sources.get(ccy, {}).get(observed)
+        self.used[(ccy, iso)] = entry
+        return rate
+
+    def rate(self, ccy: str, iso: str) -> float:
+        """1 ``ccy`` = x Referenzwaehrung am Stichtag ``iso``."""
+        return self._to_chf(ccy, iso) / self._to_chf(self.reference_currency, iso)
+
+    def ratio(self, ccy: str, start: str, end: str) -> float:
+        return self.rate(ccy, end) / self.rate(ccy, start)
+
+
+def select_stress_fx_source(fx: Any, scenario: Mapping) -> dict | None:
+    """H-317b: Kursquelle fuer ein Szenario festlegen (Testhilfen ohne Quellen: None)."""
+    select = getattr(fx, "select_source", None)
+    return select(scenario) if callable(select) else None
+
+
+def _recovery_months(scenario: Mapping, max_drawdown_bps: int) -> int | None:
+    """Katalogwert nur bei Verlust und beobachteter Erholung (> 0 Monate)."""
+    if max_drawdown_bps <= 0:
+        return None
+    months = scenario.get("recovery_months")
+    return int(months) if isinstance(months, int) and not isinstance(months, bool) and months > 0 else None
+# Bezeichnung: core.customer_terms.STRESS_RECOVERY_LABEL (oben re-exportiert).
 
 
 # DEPOT-E2E-STRESS-001 (Option 1): der Stress-Replay rechnet ausschliesslich
@@ -173,25 +266,235 @@ STRESS_REPLAY_SCOPE_LABEL = (
 )
 
 
-def compute_stress_for_weights(weights_bps: Mapping[str, int]) -> list[dict]:
+def compute_stress_bundle(weights_bps: Mapping[str, int], fx: StressFx) -> dict:
+    """Stress-Replay einer Bucket-Gewichtung in der Referenzwaehrung von ``fx``.
+
+    ``scenarios``: umgerechnete Szenarien. ``unavailable_scenarios``: Szenarien,
+    fuer deren Zeitraum ein Kurs fehlt (bzw. zu grob ist) -- mit Reason-Code und
+    Grund, ohne Zahlen (H-306 Rest 1: nie ein stiller Lokalwert). Dazu die
+    Waehrungsbasis (``reference_currency``, ``currency_note``, ``fx_basis``)."""
+    scenarios: list[dict] = []
+    unavailable: list[dict] = []
+    fx_sources: list[tuple[str, str]] = []
+    for scenario in _SCENARIOS:
+        # H-317b: EINE Kursquelle je Szenario (Tagesreihe, sonst SNB-Monatsende).
+        selected = select_stress_fx_source(fx, scenario)
+        try:
+            path = _compute_scenario_path(scenario, weights_bps, fx)
+            if selected is not None:
+                # Kurse dieses Szenarios (Stichtage seiner Phasengrenzen; ``fx.used``
+                # wird je Abruf neu gesetzt, auch wenn ``fx`` mehrfach rechnet, A/B).
+                dates = {d for window in fx_windows(scenario) for d in window}
+                used = {k: v for k, v in fx.used.items() if k[1] in dates}
+                path["fx_source"] = fx.source_info(used)
+                fx_sources.append((scenario["label"], path["fx_source"]["kind"]))
+            scenarios.append(path)
+        except BacktestBlocked as exc:
+            unavailable.append({
+                "id": scenario["id"],
+                "label": scenario["label"],
+                "period": scenario["period"],
+                # nur Kursgruende (StressFx); statisch aufloesbar fuer den Katalogvertrag
+                "reason_code": (
+                    ReasonCode.BACKTEST_FX_PRECISION_INSUFFICIENT
+                    if exc.reason_code == ReasonCode.BACKTEST_FX_PRECISION_INSUFFICIENT
+                    else ReasonCode.BACKTEST_FX_RATE_MISSING
+                ),
+                "message": exc.message,
+            })
+    return {
+        "scenarios": scenarios,
+        "unavailable_scenarios": unavailable,
+        **stress_currency_context(fx.reference_currency, unavailable, fx_sources or None),
+        "fx_basis": [fx.used[k] for k in sorted(fx.used)],
+    }
+
+
+# --- H-314 W4-1: CHF-historische Ereignisse E1/E2 (datengetrieben) ----------
+
+_EVENT_BUCKETS = ("equities", "bonds", "real_estate", "alternatives", "liquidity")
+EVENT_BETA_ORIGIN_DEPOT = "depot"
+EVENT_BETA_ORIGIN_CLASS = "anlageklasse"
+
+
+def chf_event_windows_hash() -> str:
+    """SHA-256 ueber die Fenster (bindet E1/E2-Ergebnisse an ihre Stichtage)."""
+    return evidence_hash(
+        {"version": CHF_EVENT_WINDOWS_VERSION, "reference_currency": CHF_EVENT_REFERENCE_CURRENCY,
+         "windows": [{"id": w["id"], "phases": [dict(p) for p in w["phases"]]} for w in CHF_EVENT_WINDOWS]},
+        scheme=SCHEME_V1_ASCII,
+    )
+
+
+class _EventDataMissing(Exception):
+    pass
+
+
+class ChfEventFx:
+    """Tageskurse ``<ccy> -> CHF`` genau an den Stichtagen der Ereignisse.
+
+    Eine Kursquelle je Szenario (#1171): nur die Tagesreihe des Kursspeichers
+    (Quellenprioritaet wie im Backtest). Anders als ``StressFx`` (bis 7 Tage
+    alt) muss der Kurs genau am Stichtag beobachtet sein -- bei einem
+    Zwei-Tage-Fenster waere ein aelterer Kurs ein stiller Ersatzwert, der den
+    Ereigniseffekt bis auf null verdecken kann. Die amtliche Monatsendreihe
+    traegt keinen der Stichtage und wird nicht verwendet."""
+
+    def __init__(self, db: Session, currencies):
+        self._series = _load_fx_to_chf(db, {c for c in currencies if c and c != "CHF"})
+        self._sources = getattr(self._series, "sources", {})
+        self.used: dict[tuple[str, str], dict] = {}
+
+    def to_chf(self, ccy: str, iso: str) -> float:
+        if ccy == "CHF":
+            return 1.0
+        series = self._series.get(ccy)
+        if series is None or iso not in series[1]:
+            raise _EventDataMissing(f"Wechselkurs {ccy}/CHF am {iso}")
+        rate = _precise_rate(ccy, series[1][iso], iso)
+        self.used[(ccy, iso)] = {"currency": ccy, "date": iso, "observed": iso, "rate_to_chf": rate,
+                                 "source": self._sources.get(ccy, {}).get(iso)}
+        return rate
+
+
+def _event_unavailable(window: Mapping, reason_code: str, message: str) -> dict:
+    wid = window["id"]
+    return {"id": wid, "label": _terms.CHF_EVENT_LABELS[wid], "period": _terms.CHF_EVENT_PERIODS[wid],
+            "reason_code": reason_code, "grund": _terms.HYPO_STRESS_REASON_TEXTS[reason_code], "message": message}
+
+
+def compute_chf_event_bundle(weights_bps: Mapping[str, int], fx: ChfEventFx | None, prices: Mapping | None,
+                             *, reference_currency: str, equity_beta_x10000: int | None = None) -> dict:
+    """E1/E2 auf eine Gewichtung je Anlageklasse (H-314 §2).
+
+    Je Phase und Klasse: r = Schluss_Ende / Schluss_Beginn - 1 (Notierungs-
+    waehrung der Reihe), auf Aktien mal Beta (Titelstress), dann wie
+    ``StressFx``: (1 + r) * FX_Ende / FX_Beginn - 1. Das Portfolio wie
+    ``_compute_scenario_path``: Gewichte x Phasenrendite, kumuliert,
+    Hoch-Tief ueber die Phasen. Fehlt ein Kurs genau am Stichtag:
+    ``STRESS_HISTORY_DATA_MISSING`` (nie ein Ersatzwert)."""
+    ref = str(reference_currency or "CHF").upper()
+    beta = int(equity_beta_x10000) if equity_beta_x10000 is not None else 10000
+    out = {
+        "titel": _terms.CHF_EVENTS_TITLE, "einleitung": _terms.CHF_EVENTS_INTRO,
+        "windows_version": CHF_EVENT_WINDOWS_VERSION, "windows_hash": chf_event_windows_hash(),
+        "reference_currency": ref, "weights_bps": {b: int(weights_bps.get(b, 0) or 0) for b in _EVENT_BUCKETS},
+        "equity_beta_x10000": beta,
+        "equity_beta_origin": EVENT_BETA_ORIGIN_DEPOT if equity_beta_x10000 is not None else EVENT_BETA_ORIGIN_CLASS,
+        "scenarios": [], "unavailable_scenarios": [], "fx_basis": [], "price_basis": [],
+    }
+    if ref != CHF_EVENT_REFERENCE_CURRENCY:
+        out["unavailable_scenarios"] = [
+            _event_unavailable(w, ReasonCode.STRESS_HYPO_REFERENCE_CURRENCY_UNSUPPORTED.value,
+                               f"Referenzwaehrung {ref}") for w in CHF_EVENT_WINDOWS]
+        return _with_event_texts(out)
+    prices = prices or {}
+    used_prices: dict[tuple[str, str], dict] = {}
+    for window in CHF_EVENT_WINDOWS:
+        cumulative, peak, max_dd = 1.0, 1.0, 0.0
+        phases = []
+        window_prices: dict[tuple[str, str], dict] = {}
+        try:
+            for phase in window["phases"]:
+                start, end = phase["start"], phase["end"]
+                portfolio = 0.0
+                for bucket in _EVENT_BUCKETS:
+                    weight = max(0, int(weights_bps.get(bucket, 0) or 0)) / 10000.0
+                    if weight <= 0:
+                        continue
+                    series = prices.get(bucket) or {}
+                    closes = series.get("closes") or {}
+                    if start not in closes or end not in closes:
+                        raise _EventDataMissing(f"Tageskurs {bucket} am {start if start not in closes else end}")
+                    ccy = str(series.get("currency") or "")
+                    if not ccy:
+                        raise _EventDataMissing(f"Waehrung der Tageskurse {bucket}")
+                    r = closes[end] / closes[start] - 1.0
+                    if bucket == "equities":
+                        r *= beta / 10000.0
+                    if ccy != ref:
+                        if fx is None:
+                            raise _EventDataMissing(f"Wechselkurs {ccy}/CHF")
+                        r = (1.0 + r) * (fx.to_chf(ccy, end) / fx.to_chf(ccy, start)) - 1.0
+                    for d in (start, end):
+                        window_prices[(bucket, d)] = {"asset_class": bucket, "date": d, "close": closes[d],
+                                                    "currency": ccy, "source": series.get("source")}
+                    portfolio += weight * r
+                cumulative *= 1.0 + portfolio
+                peak = max(peak, cumulative)
+                max_dd = max(max_dd, (peak - cumulative) / peak if peak > 0 else 0.0)
+                phases.append({"key": phase["key"], "label": _terms.CHF_EVENT_PHASE_LABELS[(window["id"], phase["key"])],
+                               "start": start, "end": end, "return_bps": int(round(portfolio * 10000))})
+        except _EventDataMissing as exc:
+            out["unavailable_scenarios"].append(
+                _event_unavailable(window, ReasonCode.STRESS_HISTORY_DATA_MISSING.value, str(exc)))
+            continue
+        except BacktestBlocked as exc:  # Kurspraezision (AUD-BT-06): typisiert, ohne Zahl
+            out["unavailable_scenarios"].append(
+                _event_unavailable(window, ReasonCode.STRESS_HISTORY_DATA_MISSING.value, exc.message))
+            continue
+        used_prices.update(window_prices)
+        out["scenarios"].append({
+            "id": window["id"], "label": _terms.CHF_EVENT_LABELS[window["id"]],
+            "period": _terms.CHF_EVENT_PERIODS[window["id"]], "phases": phases,
+            "cumulative_return_bps": int(round((cumulative - 1.0) * 10000)),
+            "max_drawdown_bps": int(round(max_dd * 10000)),
+        })
+        last = out["scenarios"][-1]
+        # Anzeige aus den bp (eine Formatierung fuer App und PDF).
+        last["rendite_text"] = format_bps_signed_pct(last["cumulative_return_bps"], decimals=1)
+        last["max_verlust_text"] = format_bps_loss_pct(last["max_drawdown_bps"], decimals=1)
+    out["fx_basis"] = [fx.used[k] for k in sorted(fx.used)] if fx is not None else []
+    out["price_basis"] = [used_prices[k] for k in sorted(used_prices)]
+    return _with_event_texts(out)
+
+
+def _with_event_texts(out: dict) -> dict:
+    beta = out["equity_beta_x10000"]
+    lines = [_terms.CHF_EVENT_BETA_TEXT.format(beta=f"{beta / 10000:.2f}")
+             if out["equity_beta_origin"] == EVENT_BETA_ORIGIN_DEPOT else _terms.CHF_EVENT_BETA_CLASS_TEXT,
+             _terms.CHF_EVENT_SOURCE_TEXT, _terms.CHF_EVENT_LIMIT_TEXT]
+    lines.extend(f"{u['label']}: {u['grund']}." for u in out["unavailable_scenarios"])
+    out["texte"] = lines
+    return out
+
+
+def chf_event_bundle_for(db: Session, weights_bps: Mapping[str, int], reference_currency: str,
+                         *, equity_beta_x10000: int | None = None) -> dict:
+    """E1/E2 mit den Kursen aus der DB (Preise je Klasse, Tageskurse genau am Stichtag)."""
+    ref = str(reference_currency or "CHF").upper()
+    if ref != CHF_EVENT_REFERENCE_CURRENCY:
+        return compute_chf_event_bundle(weights_bps, None, None, reference_currency=ref,
+                                        equity_beta_x10000=equity_beta_x10000)
+    prices = load_event_closes(db, chf_event_dates())
+    fx = ChfEventFx(db, {str(p.get("currency") or "") for p in prices.values()})
+    return compute_chf_event_bundle(weights_bps, fx, prices, reference_currency=ref,
+                                    equity_beta_x10000=equity_beta_x10000)
+
+
+def compute_stress_for_weights(weights_bps: Mapping[str, int], fx: StressFx) -> list[dict]:
     """Sprint U-P15 (2026-05-21): reine Stress-Replay-Berechnung für eine
-    gegebene Bucket-Gewichtung.
-
-    Public-Helper für A/B-Backtest und andere Aufrufer, die nicht an eine
-    TargetAllocation gebunden sind. Keine DB-Abhängigkeit.
-    """
-    return [_compute_scenario_path(s, weights_bps) for s in _SCENARIOS]
+    gegebene Bucket-Gewichtung (nur die umrechenbaren Szenarien; Aufrufer mit
+    Kundenausgabe nehmen ``compute_stress_bundle`` und zeigen die nicht
+    ausgewiesenen Szenarien mit Grund)."""
+    return compute_stress_bundle(weights_bps, fx)["scenarios"]
 
 
-def compute_stress_replays(db: Session, mandate: Mandate) -> dict:
+_LOAD_TA = object()
+
+
+def compute_stress_replays(db: Session, mandate: Any, *, current_ta: Any = _LOAD_TA,
+                           equity_beta_x10000: int | None = None) -> dict:
     """Liefert für das Mandat ein Stress-Replay-Ergebnis: pro Szenario
     cumulative_return, max_drawdown, recovery, Jahres-Aufschlüsselung.
 
     Nutzt die aktuelle TargetAllocation als Gewichtung (Soll-Mix) — kein
     Backtest auf realer Position-History und keine IST-Bestaende
     (``scope``/``scope_label`` machen das maschinen- und menschenlesbar).
+    ``current_ta``: bereits geladene aktuelle Soll-Allokation (Beratungsbericht,
+    call-scoped Cache); sonst wird sie hier geladen.
     """
-    ta = (
+    ta = current_ta if current_ta is not _LOAD_TA else (
         db.query(TargetAllocation)
         .filter(
             TargetAllocation.mandate_id == mandate.id,
@@ -207,6 +510,8 @@ def compute_stress_replays(db: Session, mandate: Mandate) -> dict:
             "warning": "Keine aktive Target-Allocation gefunden. Bitte erst Strategie berechnen.",
             "scope": STRESS_REPLAY_SCOPE,
             "scope_label": STRESS_REPLAY_SCOPE_LABEL,
+            "fee_scope_note": STRESS_FEE_SCOPE_NOTE,
+            "recovery_detail": STRESS_RECOVERY_DETAIL,
         }
 
     weights_bps = {
@@ -221,12 +526,54 @@ def compute_stress_replays(db: Session, mandate: Mandate) -> dict:
         "weights_bps": weights_bps,
         "scope": STRESS_REPLAY_SCOPE,
         "scope_label": STRESS_REPLAY_SCOPE_LABEL,
-        "scenarios": compute_stress_for_weights(weights_bps),
-        "note": "Replay mit historischen jährlichen Returns pro Asset-Klasse. Foundation-Variante mit hartcodierten Szenarien — volle Marktdaten-Pipeline kommt in Sprint U-P11.",
+        "fee_scope_note": STRESS_FEE_SCOPE_NOTE,
+        "recovery_detail": STRESS_RECOVERY_DETAIL,
+        "note": "Nachrechnung mit historischen Jahresrenditen je Anlageklasse für fest definierte historische Krisenphasen.",
+        **_bundle_with_warning(compute_stress_bundle(weights_bps, StressFx(db, _mandate_currency(mandate)))),
+        # H-314 W4-1: CHF-Ereignisse E1/E2 auf dieselbe Gewichtung, Aktien mit
+        # dem Beta der Zielbetraege (dieselbe Rechenstelle wie H5).
+        "chf_events": chf_event_bundle_for(
+            db, weights_bps, _mandate_currency(mandate),
+            equity_beta_x10000=equity_beta_x10000),
     }
 
 
-def gated_stress_replays(db: Session, mandate: Mandate, gate=None) -> dict:
+def _mandate_currency(mandate: Any) -> str:
+    return str(getattr(mandate, "base_currency", None) or "CHF").upper()
+
+
+def _bundle_with_warning(bundle: dict) -> dict:
+    """Kein Szenario umrechenbar -> Warnung mit Grund statt leerer Tabelle."""
+    if not bundle["scenarios"] and bundle["unavailable_scenarios"]:
+        bundle["warning"] = bundle["currency_note"]
+    return bundle
+
+
+def stress_currency_context(reference_currency: str, unavailable: list[dict] = (),
+                            fx_sources: list[tuple[str, str]] | None = None) -> dict:
+    """H-306 AUD-BT-11 / Rest 1: Waehrungsbasis der Szenariozahlen. Die
+    Katalogwerte sind in die Referenzwaehrung umgerechnet (ungesichert);
+    ``unavailable`` sind die mangels Kursen nicht ausgewiesenen Szenarien.
+    H-317b: ``currency_note`` ist gegliedert (``core.customer_terms.stress_note``)
+    und nennt mit ``fx_sources`` die Kursquelle je ausgewiesenem Szenario."""
+    ccy = str(reference_currency or "CHF").upper()
+    # H-317: Datengrundlage (Proxy je Anlageklasse, Sekundaerquellen, Ableitungen,
+    # Erholungsdefinition) haengt am Waehrungshinweis, den jeder Stress-Kanal
+    # (App, PDF, A/B, Depotcheck, Beratungsbericht) bereits zeigt.
+    source_note = stress_source_note(_SCENARIOS, STRESS_CATALOG_PROXY_NAMES)
+    return {
+        "reference_currency": ccy,
+        "scenario_return_currency": STRESS_RETURN_CURRENCY_BASIS,
+        "currency_converted": True,
+        "catalog_currency": dict(STRESS_CATALOG_CURRENCY),
+        "source_note": source_note,
+        "currency_note": stress_note(
+            ccy, STRESS_CATALOG_CURRENCY, _SCENARIOS, STRESS_CATALOG_PROXY_NAMES,
+            [u["label"] for u in unavailable], fx_sources),
+    }
+
+
+def gated_stress_replays(db: Session, mandate: Any, gate=None, *, equity_beta_x10000: int | None = None) -> dict:
     """MC-CONTEXT-001: Stress-Replays NUR fuer eine projizierbare Soll-
     Allokation (derselbe Gate-Entscheid wie Advisory-Report/Backtest).
 
@@ -249,8 +596,12 @@ def gated_stress_replays(db: Session, mandate: Mandate, gate=None) -> dict:
             "warning": gate.advisor_message,
             "scope": STRESS_REPLAY_SCOPE,
             "scope_label": STRESS_REPLAY_SCOPE_LABEL,
+            "fee_scope_note": STRESS_FEE_SCOPE_NOTE,
+            "recovery_detail": STRESS_RECOVERY_DETAIL,
             "projection_gate": gate.to_payload(),
         }
-    result = compute_stress_replays(db, mandate)
+    # H-314 W4-1: Aktien-Beta der Zielbetraege fuer E1/E2 vom Aufrufer
+    # (services.depot_check.soll_equity_beta_x10000; keine Kante hierher).
+    result = compute_stress_replays(db, mandate, equity_beta_x10000=equity_beta_x10000)
     result["projection_gate"] = gate.to_payload()
     return result

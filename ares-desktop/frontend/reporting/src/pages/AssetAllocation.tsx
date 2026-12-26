@@ -49,6 +49,12 @@ export function AssetAllocation({
       ) : (
         <>
           {data.ist_basiert_auf_soll ? <DataBasisBanner /> : null}
+          {data.strategy_objective_text ? (
+            // H-318c P1-5: gewaehlte Zielfunktion und Rueckfall (wie PDF Sektion 8).
+            <p className="text-sm text-ink-muted" data-testid="aa-strategy-objective">
+              {data.strategy_objective_text}
+            </p>
+          ) : null}
 
           <div className="grid gap-block lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
             <section className="border border-rule bg-canvas-panel p-5">

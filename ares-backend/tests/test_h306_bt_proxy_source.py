@@ -1,0 +1,98 @@
+"""H-306 (CIO-Punkt): Herkunft je Renditereihe ausweisen.
+
+Die Standard-Jahresrenditen (annual_returns_backfill.DEFAULT_SYMBOL_MAP) sind
+fuer alle Hauptanlageklassen USD-Proxies (Aktien Welt, US-Anleihen,
+US-Immobilienaktien, Gold, US-Geldmarkt), die in die Referenzwaehrung
+umgerechnet werden. Ohne Hinweis las sich «Obligationen» wie die
+CHF-Obligationen des Mandats. Jetzt je Reihe: neutraler Proxy-Name (keine
+Marken), Ursprungswaehrung, «ungesichert in CHF umgerechnet», dazu der
+Methodikhinweis -- in JSON/App (required_notices), Backtest-PDF und Depotcheck.
+Keine Rechenaenderung.
+"""
+from __future__ import annotations
+
+import datetime as _dt
+import io
+import re
+
+from tests.test_h292_bt01_backtest_fx import _annual, _fx, _mandate, _run, sf  # noqa: F401
+
+BALANCED = {"equities": 4500, "bonds": 3500, "real_estate": 1000, "alternatives": 500, "liquidity": 500}
+SYMBOLS = {"Aktien": "URTH", "Obligationen": "AGG", "Immobilien": "VNQ", "Alternative": "GLD",
+           "Liquiditaet": "BIL"}
+LINE_BONDS = ("Obligationen: Ersatzreihe Anleihen USA (Gesamtmarkt, Investment Grade) (USD), "
+              "ungesichert in CHF umgerechnet")
+# H-318a F-2: die Standard-Proxies sind Indexfonds-Kurse, keine Indizes.
+METHOD = ("Die Ersatzreihen sind Renditen börsengehandelter Indexfonds (nach deren laufenden "
+          "Fondskosten), keine Indexwerte. Die Ersatzreihen bilden nicht die Anlageklassen des "
+          "Mandats in CHF ab.")
+
+
+def _usd_proxies(SF):
+    for y in range(2015, 2025):
+        for de, sym in SYMBOLS.items():
+            _annual(SF, y, {de: 400 + (y - 2015) * 10}, currency="USD", source=f"backfill:{sym}")
+    _fx(SF, "USD", [(f"{y}-12-31", 9000 + (y - 2014) * 50) for y in range(2014, 2025)])
+
+
+def _notice(res, key="data_source"):
+    return next(n["text"] for n in res["required_notices"] if n["key"] == key)
+
+
+def test_json_notice_names_proxy_currency_and_conversion(sf):  # noqa: F811
+    _usd_proxies(sf)
+    res = _run(sf, _mandate(sf, weights=BALANCED), start_year=2015, end_year=2024)
+    text = _notice(res)
+    assert LINE_BONDS in text
+    assert "Aktien: Ersatzreihe Aktien Welt (Industrieländer) (USD), ungesichert in CHF umgerechnet" in text
+    assert METHOD in text
+    for brand in ("URTH", "AGG", "VNQ", "GLD", "BIL", "iShares", "MSCI", "Vanguard", "SPDR"):
+        assert not re.search(rf"\b{brand}\b", text), brand
+    assert res["data_source_series"][1] == ["Obligationen", "Anleihen USA (Gesamtmarkt, Investment Grade)", ["USD"],
+                                            "index_fund"]
+
+
+def test_native_series_without_proxy_name_has_no_method_claim(sf):  # noqa: F811
+    for y in range(2015, 2025):
+        _annual(sf, y, {de: 300 for de in SYMBOLS}, currency="CHF", source="admin")
+    res = _run(sf, _mandate(sf, weights=BALANCED), start_year=2015, end_year=2024)
+    text = _notice(res)
+    assert "Obligationen: erfasste Renditereihe (CHF), ohne Umrechnung" in text
+    assert "Proxy" not in text and "Ersatzreihe" not in text
+
+
+def test_pdf_backtest_and_depotcheck_show_the_lines(sf):  # noqa: F811
+    from pypdf import PdfReader
+
+    from models.mandates import Mandate
+    from routers.pdf_reports import _build_backtest_data
+    from services.pdf.base import DepotCheckData, PDFContext
+    from services.pdf.reportlab_renderer import ReportLabRenderer
+    from tests.test_h306_depotcheck_performance_basis import _presentation
+
+    _usd_proxies(sf)
+    mid = _mandate(sf, weights=BALANCED)
+    with sf() as s:
+        data = _build_backtest_data(s.get(Mandate, mid), s, start_year=2015, end_year=2024,
+                                    benchmark_weights_bps=None)
+    ctx = PDFContext(mandate_name="T", advisor_name="A", report_date=_dt.date(2026, 12, 22),
+                     base_currency="CHF")
+
+    def flat(pdf):
+        return " ".join("\n".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(pdf)).pages).split())
+
+    bt = flat(ReportLabRenderer().render_backtest(ctx, data))
+    assert LINE_BONDS in bt and METHOD in bt
+    perf = _presentation(data_source_series=[list(x) for x in data.data_source_series])
+    dc = flat(ReportLabRenderer().render_depotcheck(ctx, DepotCheckData(
+        mandate_number="M-1", total_advisory_wealth_rappen=1_000_000_00,
+        target_allocation_bps={"equities": 6000, "bonds": 4000}, performance=perf)))
+    assert LINE_BONDS in dc and METHOD in dc
+
+
+def test_app_renders_required_notices():
+    from pathlib import Path
+
+    main = (Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend" / "ares-main-12.js").read_text(
+        encoding="utf-8")
+    assert "(data.required_notices || []).map(" in main
