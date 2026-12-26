@@ -31668,6 +31668,11 @@
             ],
             "title": "License Valid Until"
           },
+          "longevity_planning_quantile_bps": {
+            "default": 5000,
+            "title": "Longevity Planning Quantile Bps",
+            "type": "integer"
+          },
           "manual_valuation_max_age_days": {
             "anyOf": [
               {
@@ -31890,6 +31895,11 @@
             ],
             "title": "Licensed Max Users"
           },
+          "longevity_planning_quantile_bps": {
+            "default": 5000,
+            "title": "Longevity Planning Quantile Bps",
+            "type": "integer"
+          },
           "manual_valuation_max_age_days": {
             "anyOf": [
               {
@@ -32049,6 +32059,22 @@
               }
             ],
             "title": "Home Jurisdiction"
+          },
+          "longevity_planning_quantile_bps": {
+            "anyOf": [
+              {
+                "enum": [
+                  5000,
+                  8000,
+                  9000
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Longevity Planning Quantile Bps"
           },
           "manual_valuation_max_age_days": {
             "anyOf": [
@@ -32267,6 +32293,22 @@
               }
             ],
             "title": "License Valid Until"
+          },
+          "longevity_planning_quantile_bps": {
+            "anyOf": [
+              {
+                "enum": [
+                  5000,
+                  8000,
+                  9000
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Longevity Planning Quantile Bps"
           },
           "manual_valuation_max_age_days": {
             "anyOf": [

@@ -232,3 +232,46 @@ function renderGoalHeadlineTile(summary){
     label.title='Erfolgswahrscheinlichkeit je Ziel (gewichtet): '+GOAL_WEIGHTED_SUCCESS_NOTE+' Plan-Solvenz (alle Ziele gemeinsam): '+PLAN_SOLVENCY_NOTE;
   }
 }
+
+// W4-4 (H-314) + Integrationsbefund 3 (#1169): Prognosehorizont mit DEMSELBEN
+// Satz wie der Beratungsbericht (Backend: projection_horizon.sentence,
+// «Prognosehorizont bis Ende JJJJ (N Kalenderjahre JJJJ–JJJJ), hergeleitet
+// aus …»), darunter Planungs- und Vergleichsjahr der Lebensdauer samt
+// Verzehrwahrscheinlichkeit (projection_horizon.longevity.lines). Reine
+// Anzeige: keine Jahres-, Quantil- oder Wahrscheinlichkeitsrechnung im Browser.
+// Hier statt im Monolithen (Budget Toleranz 0); simulationPayload aus
+// goal-review-runtime.js wird erst beim Aufruf aufgeloest.
+function renderSimulationHorizonInfo(result){
+  var el=document.getElementById('aa-sim-horizon-info');
+  if(!el)return;
+  var info=result&&result.projection_horizon&&typeof result.projection_horizon==='object'?result.projection_horizon:null;
+  var sim=simulationPayload(result);
+  var sentence=info&&typeof info.sentence==='string'?info.sentence.trim():'';
+  var years=parseInt(String((info&&info.years)||(sim&&sim.horizon_years)||''),10);
+  renderLongevityPlanningLines(el,info&&info.longevity);
+  el.title='';
+  if(sentence){el.textContent=sentence;return;}
+  if(isFinite(years)&&years>0){el.textContent='Prognosehorizont: '+years+' Kalenderjahre (aus Risikoprofil, Zielen und Lebenserwartung)';return;}
+  el.textContent='Wird aus Risikoprofil, Zielen und Lebenserwartung hergeleitet';
+}
+function renderLongevityPlanningLines(anchor,longevity){
+  var doc=typeof document!=='undefined'?document:null;
+  var box=doc&&doc.getElementById?doc.getElementById('aa-longevity-info'):null;
+  var lines=longevity&&Array.isArray(longevity.lines)?longevity.lines.filter(function(line){return typeof line==='string'&&line;}):[];
+  if(!box&&lines.length&&anchor&&anchor.parentNode&&doc.createElement){
+    // Unter dem Raster, ueber die ganze Kartenbreite (die Horizont-Zelle ist eine von vier Spalten).
+    var grid=anchor.parentNode.parentNode,host=grid&&grid.parentNode?grid.parentNode:anchor.parentNode,after=grid&&grid.parentNode?grid:anchor;
+    box=doc.createElement('div');
+    box.id='aa-longevity-info';
+    box.style.cssText='font-size:12px;line-height:1.5;color:var(--n6);border-top:1px solid var(--b1);margin-top:12px;padding-top:8px';
+    host.insertBefore(box,after.nextSibling);
+  }
+  if(!box)return;
+  box.textContent='';
+  lines.forEach(function(line){
+    var row=doc.createElement('div');
+    row.textContent=line;
+    box.appendChild(row);
+  });
+  box.style.display=lines.length?'':'none';
+}

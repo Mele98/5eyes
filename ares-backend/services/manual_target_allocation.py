@@ -487,7 +487,7 @@ def build_manual_target_allocation(
     # H-310 «bfs»: Tafelversion des Ankers (wie Generate), Grundlage des
     # typisierten Veraltet-Grunds "Sterbetafel aktualisiert".
     # H-318c: ebenso Personen des Horizonts und Zeilen-Pruefwert.
-    for key in ("mortality_table", "mortality_household", "input_rows_snapshot_hash"):
+    for key in ("mortality_table", "mortality_household", "input_rows_snapshot_hash", "longevity_planning_quantile_bps"):
         if key in anchors:
             effective_constraints[key] = anchors[key]
     candidate.effective_constraints_json = canonical_json(effective_constraints)

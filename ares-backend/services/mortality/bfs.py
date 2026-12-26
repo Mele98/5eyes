@@ -56,6 +56,14 @@ import numpy as np
 # Tafel: BFS, vollstaendige jaehrliche Sterbetafel 2025 (Periodentafel).
 BFS_TABLE_VERSION: str = "BFS-Sterbetafel-2025-Periode.v1"
 BFS_TABLE_PERIOD_LABEL: str = "2025"
+# W4-4 (H-314, LONGEVITY_TABLE_UNVERIFIED): die Tafel ist gegen die amtliche
+# Rohdatei verifiziert (tests/test_bfs_sterbetafel_verified.py prueft jede Zahl
+# und die SHA-256 der Rohdateien). Eine kuenftige Tafel ohne diesen Nachweis
+# setzt False: dann steht in jedem Kanal ein Hinweis (keine Sperre).
+BFS_TABLE_VERIFIED: bool = True
+# Art der Tafel: Periodentafel (keine Generationentafel hinterlegt; eine solche
+# nur mit Beleg, H-314 E-14).
+BFS_TABLE_KIND: str = "period"
 BFS_SOURCE_FILES: dict[str, dict[str, str]] = {
     "M": {
         "file": "su-d-01.04.02.02.04.xlsx",

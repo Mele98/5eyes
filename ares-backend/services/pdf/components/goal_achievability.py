@@ -319,6 +319,7 @@ def make_goal_achievability_table(achievability: Iterable[Mapping]) -> Table:
             table_width * 0.15,  # Wahrscheinlichkeit
             table_width * 0.14,  # Status
         ],
+        repeatRows=1,  # Integrationsbefund 1 (#1169): nie Kopf ohne Zeile oder Zeile ohne Kopf
     )
     table.setStyle(TableStyle([
         ("FONTNAME", (0, 0), (-1, 0), FONT_BOLD),

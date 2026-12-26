@@ -39,7 +39,7 @@ import numpy as np
 from sqlalchemy.orm import Session
 
 from models.mandates import Mandate
-from core.depletion_display import fan_depletion_note  # H-318c P1-3
+from core.depletion_display import fan_axis_year_labels, fan_depletion_note  # H-318c P1-3, Integrationsbefund 2
 from core.evidence import advisory_domain, domain_sha256_hex  # CCX-P3-FX
 from core.fee_agreement import forecast_cost_fields  # R-00c (H-307 Q2)
 from core.reason_codes import DomainError
@@ -577,6 +577,8 @@ def report_fan_from_artifact(payload: Mapping[str, Any]) -> dict[str, Any]:
         "data_pending": False,
         **fan,
         "time_axis": [str(label) for label in labels],
+        # Integrationsbefund 2: Achse als Jahresende (eine Quelle fuer PDF und Reporting).
+        "axis_year_labels": fan_axis_year_labels(labels),
         "n_paths": int(monte_carlo.get("simulations") or 0),
         "seed": monte_carlo.get("seed"),
         "horizon_years": int(monte_carlo.get("horizon_years") or max(0, len(labels) - 1)),

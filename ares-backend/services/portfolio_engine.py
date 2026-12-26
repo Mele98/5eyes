@@ -1594,7 +1594,7 @@ from services.portfolio_engine_mc_simulation import (  # noqa: F401,E402
     _sequence_of_returns_depletion,
     _simulate_bucket_path,
     _simulation_crisis_strength,
-    _simulation_horizon_derivation,
+    _simulation_horizon_derivation, with_longevity_depletion,  # W4-4
     _simulation_horizon_years,
     _simulation_rebalance_mode,
     _simulation_stress_multiplier,
@@ -4356,7 +4356,7 @@ def generate_target_allocation(
         "capital_market_assumption_set": cma.assumption_set_name,
         "capital_market_source": cma.source,
         "reasoning": reasoning,
-        "projection_horizon": inputs["projection_horizon"],
+        "projection_horizon": with_longevity_depletion(inputs["projection_horizon"], monte_carlo),  # W4-4: Verzehr an Planungs-/Vergleichsjahr
         "buckets": bucket_response,
         "sub_allocations": sub_allocations,
         "asset_class_assumptions": asset_class_assumptions,
@@ -6230,7 +6230,7 @@ def build_target_payload_from_allocation(
             # C8: zentrale Drift-Warnings (Assessment, CMA, Inputs, Prefs, Reserve, Legacy).
             + drift_warnings + reporting_replay_warnings(reporting_replay)
         ),
-        "projection_horizon": projection_horizon,
+        "projection_horizon": with_longevity_depletion(projection_horizon, monte_carlo),  # W4-4
         "buckets": bucket_response,
         "sub_allocations": sub_allocations,
         "asset_class_assumptions": asset_class_assumptions,

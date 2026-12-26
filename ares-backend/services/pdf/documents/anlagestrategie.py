@@ -31,6 +31,7 @@ from services.pdf.components.sollist_vergleich import (
 )
 from services.pdf.components.saa_bar_table import make_saa_bar_table
 from core.presentation_rounding import format_amount_minor, format_bps_as_pct
+from core.customer_terms import LONGEVITY_TITLE
 from services.pdf.components.saa_donut import (
     make_saa_donut_with_legend,
     make_two_donuts_comparison,
@@ -612,6 +613,7 @@ def _build_anlagestrategie_flowables_template_order(
         flowables.append(Spacer(1, 6 * mm))
         flowables.append(make_sollist_section_title())
         flowables.extend(sollist_kennzahlen)
+    flowables.extend(_longevity_section(getattr(data, "longevity", None), styles))  # W4-4
 
     flowables.append(Spacer(1, 4 * mm))
     if data.goal_analysis:
@@ -1032,6 +1034,29 @@ GOAL_ANALYSIS_UNAVAILABLE_REASON = (
     "Fehlbetrag noch eine Deckung der Ziele aus; das Fehlen dieser Angabe "
     "bedeutet nicht, dass die Ziele erreicht werden."
 )
+
+
+def _longevity_section(longevity, styles) -> list:
+    """W4-4 (H-314): Planungsjahr, Vergleichsjahr und Verzehr an beiden Jahren
+    samt Grenzen der Annahme -- Saetze vom Server
+    (``projection_horizon.longevity``), wortgleich zu App und Bericht. Keine
+    Rechnung hier."""
+    if not isinstance(longevity, dict):
+        return []
+    lines = [str(line) for line in longevity.get("lines") or [] if str(line).strip()]
+    limits = [str(line) for line in longevity.get("limit_lines") or [] if str(line).strip()]
+    if not lines:
+        return []
+    out = [Spacer(1, 4 * mm), Paragraph(
+        f'<font color="#475569" size="9"><b>{_esc(LONGEVITY_TITLE).upper()}</b></font>', styles["section_title"],
+    )]
+    out.extend(Paragraph(f'<font name="{FONT_DEFAULT}" size="9" color="#334155">{_esc(line)}</font>', styles["body"]) for line in lines)
+    if limits:
+        out.append(Paragraph(
+            f'<font name="{FONT_DEFAULT}" size="8" color="#64748b"><b>Grenzen der Lebensdauer-Annahme:</b> '
+            f'{_esc(" ".join(limits))}</font>', styles["body"],
+        ))
+    return [KeepTogether(out)]
 
 
 def _goal_analysis_unavailable_section(styles):

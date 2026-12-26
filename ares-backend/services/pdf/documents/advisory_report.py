@@ -1604,6 +1604,7 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
                 _escape(str(mc["depletion_note"])),
                 _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
             ))
+        out.extend(_longevity_flowables(mc.get("longevity"), styles))
         out.append(Spacer(1, 5 * mm))
     elif mc.get("data_pending"):
         out.append(Paragraph(
@@ -1669,12 +1670,31 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
         if str(mc.get("comparison_label") or "").strip():  # H-316: Vergleich IST gegen SOLL
             out.append(Paragraph(_escape(str(mc["comparison_label"]).strip()),
                                  _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED)))
+        out.extend(_longevity_flowables(mc.get("longevity"), styles, limits=True))
     else:
         out.append(Paragraph(
             "<i>Keine Ziele erfasst.</i>",
             styles["caption"],
         ))
     return out
+
+
+def _longevity_flowables(longevity, styles: dict, *, limits: bool = False) -> list[Any]:
+    """W4-4 (H-314): Planungs- und Vergleichsjahr der Lebensdauer samt Verzehr
+    (Saetze vom Server, ``projection_horizon.longevity.lines``) unter dem
+    Faecher; die Grenzen der Annahme (``limit_lines``) als Hinweis am Ende der
+    Sektion. Keine Rechnung hier."""
+    if not isinstance(longevity, dict):
+        return []
+    style = _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED)
+    if limits:
+        lines = [str(line) for line in longevity.get("limit_lines") or [] if str(line).strip()]
+        if not lines:
+            return []
+        return [Spacer(1, 2 * mm), Paragraph(
+            "<b>Grenzen der Lebensdauer-Annahme:</b> " + _escape(" ".join(lines)), style,
+        )]
+    return [Paragraph(_escape(str(line)), style) for line in longevity.get("lines") or [] if str(line).strip()]
 
 
 def _failure_cause_flowables(goals: list[dict], styles: dict, *, currency: str) -> list[Any]:
@@ -1890,7 +1910,9 @@ def _goals_table(
             else:
                 cells.append(Paragraph(_escape(text), cell_styles[i]))
         rows.append(cells)
-    table = Table(rows, colWidths=widths)
+    # Integrationsbefund 1 (#1169): bricht die Tabelle um, steht der Kopf auf
+    # jeder Seite -- nie eine Zielzeile ohne Tabellenkopf.
+    table = Table(rows, colWidths=widths, repeatRows=1)
     table.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LEFTPADDING", (0, 0), (-1, -1), cell_padding / 2),

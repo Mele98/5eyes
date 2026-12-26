@@ -5494,21 +5494,7 @@ function stripLegacySimulationHorizon(prefs){
   if(sim&&typeof sim==='object')LEGACY_SIMULATION_HORIZON_KEYS.forEach(function(key){delete sim[key];});
   return prefs;
 }
-function renderSimulationHorizonInfo(result){
-  // Ruhige, nicht editierbare Anzeige des hergeleiteten Horizonts.
-  var el=document.getElementById('aa-sim-horizon-info');
-  if(!el)return;
-  var info=result&&result.projection_horizon&&typeof result.projection_horizon==='object'?result.projection_horizon:null;
-  var sim=simulationPayload(result);
-  var years=parseInt(String((info&&info.years)||(sim&&sim.horizon_years)||''),10);
-  if(!isFinite(years)||years<1){
-    el.textContent='Wird aus Risikoprofil, Zielen und Lebenserwartung hergeleitet';
-    el.title='';
-    return;
-  }
-  el.textContent='Prognosehorizont: '+years+' Jahre (aus Risikoprofil, Zielen und Lebenserwartung)';
-  el.title=(info&&info.sentence)?String(info.sentence):'';
-}
+// renderSimulationHorizonInfo: goal-analysis-integrity.js (W4-4, Satz wie im Bericht).
 
 function mapSurplusPoints(monthlyIncomeChf, monthlyObligationsChf){
   // SYNC WITH: services/risk_scoring.py:map_surplus_points()

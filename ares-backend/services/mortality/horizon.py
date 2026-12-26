@@ -61,8 +61,23 @@ import json
 from datetime import date as _date
 from typing import TYPE_CHECKING, Any, Sequence
 
+from core.customer_terms import (
+    LONGEVITY_QUANTILE_CONFLICT_TEXT,
+    LONGEVITY_QUANTILE_STALE_CAUSE_TEXT,
+    LONGEVITY_TABLE_UNVERIFIED_TEXT,
+    longevity_quantile_label,
+)
+from core.longevity_policy import (
+    DEFAULT_LONGEVITY_QUANTILE_BPS,
+    LONGEVITY_POLICY_VERSION,
+    LONGEVITY_QUANTILE_MEDIAN_BPS,
+    LONGEVITY_QUANTILE_P80_BPS,
+    comparison_quantile_bps,
+    normalized_quantile_bps,
+    quantile_fraction,
+)
 from services.mortality.bfs import BFS_PERIOD_TABLE as _BFS_TABLE
-from services.mortality.bfs import BFS_TABLE_PERIOD_LABEL, BFS_TABLE_VERSION
+from services.mortality.bfs import BFS_TABLE_KIND, BFS_TABLE_PERIOD_LABEL, BFS_TABLE_VERIFIED, BFS_TABLE_VERSION
 
 if TYPE_CHECKING:  # nur Annotation; zaehlt nicht als Laufzeit-Import (Ratsche)
     from config import RunContext
@@ -92,6 +107,47 @@ MORTALITY_PLANNING_QUANTILE_VERSION: str = "2026-10-18.v1"
 # unveraendert (_bfs_death_age_offset). Das Ergebnis ist nie kuerzer als das
 # Maximum der Einzelmediane (S_LS(t) >= max_i S_i(t)).
 HOUSEHOLD_MEDIAN_QUANTILE: float = 0.50
+
+
+# W4-4 (H-314): Planungsquantil der Lebensdauer als Firmeneinstellung
+# (``Tenant.longevity_planning_quantile_bps``, erlaubt 5000/8000/9000, Standard
+# der Migration = bisheriger Median, core.longevity_policy). Gilt fuer
+# Einzelpersonen und Paare (Paar immer als letzte ueberlebende Person) und
+# ist von der Todesmaske des Solvers (use_mortality_simulation) entkoppelt.
+def planning_quantile_bps_for(mandate) -> int:
+    """Planungsquantil (bp) der Firma des Mandats; ohne Mandat bzw. Firma der
+    Standard der Migration. Gelesen ueber ``mandate.tenant`` (keine eigene
+    Query hier; ein ungueltiger Wert ist ein Fehler, nie ein stiller Ersatz)."""
+    tenant = getattr(mandate, "tenant", None) if mandate is not None else None
+    value = getattr(tenant, "longevity_planning_quantile_bps", None) if tenant is not None else None
+    return normalized_quantile_bps(value)
+
+
+def planning_quantile_for(mandate) -> float:
+    """Planungsquantil als Anteil (0.5 / 0.8 / 0.9), siehe planning_quantile_bps_for."""
+    return quantile_fraction(planning_quantile_bps_for(mandate))
+
+
+def longevity_quantile_conflict(mandate) -> str | None:
+    """Kundentext des Konflikts, oder None. Ein Planungsstandard bis 80 % ist
+    mit der Simulation vereinbar (sie rechnet mit 80 % und ist damit nie
+    kuerzer); 90 % waere laenger als die Todesmaske."""
+    if not mortality_simulation_enabled(mandate):
+        return None
+    firm = planning_quantile_bps_for(mandate)
+    if firm <= LONGEVITY_QUANTILE_P80_BPS:
+        return None
+    return LONGEVITY_QUANTILE_CONFLICT_TEXT.format(firm=longevity_quantile_label(firm))
+
+
+def _assert_no_quantile_conflict(mandate) -> None:
+    """W4-4: Mortalitaets-Simulation (Todesmaske, fest 80 %) und ein laengerer
+    Planungsstandard der Firma (90 %): typisiert abgelehnt
+    (``LONGEVITY_QUANTILE_CONFLICT``), statt still kuerzer zu planen als die
+    Firma vorgibt. Solver-Pfad: mandate_model_inputs -> fail-closed."""
+    conflict = longevity_quantile_conflict(mandate)
+    if conflict:
+        raise LifeExpectancyUnavailableError(LONGEVITY_QUANTILE_CONFLICT, conflict)
 
 
 def mandate_reference_year(mandate) -> int:
@@ -283,6 +339,7 @@ def expected_death_year_offset_from_mandate(
         # `client`-Argument ueber mandate.client gelesen, damit Solver-Cutoff
         # (mandate_model_inputs), Report-Marker (portfolio_engine_payload) und
         # Projektionshorizont (portfolio_engine_mc_simulation) identisch sind.
+        _assert_no_quantile_conflict(mandate)
         return _planning_quantile_offset(
             mandate, reference_year=reference_year,
             client=_resolve_client(mandate, client),
@@ -291,10 +348,23 @@ def expected_death_year_offset_from_mandate(
     # Dieselbe Personenauswahl wie der 80-%-Pfad (_planning_persons): Haupt-
     # person mit Rueckfall auf client_birth_year/client_sex, Partner nur aus
     # dem uebergebenen `client` und nur mit Geburtsjahr UND Geschlecht.
+    # W4-4: Quantil = Planungsstandard der Firma (Standard Median, bitgleich).
     persons, _ = _planning_persons(
         mandate, reference_year=reference_year, client=client,
     )
-    return _median_household_offset(persons)
+    return _household_offset(persons, planning_quantile_bps_for(mandate))
+
+
+def _household_offset(persons: Sequence[tuple[int, str]], quantile_bps: int) -> int | None:
+    """Restlaufzeit des Haushalts zum Quantil ``quantile_bps``: Median exakt
+    wie bisher (_median_household_offset, bitgleich), sonst kleinstes t >= 1
+    mit S(t) <= 1 - p (Paar: letzte ueberlebende Person)."""
+    if int(quantile_bps) == LONGEVITY_QUANTILE_MEDIAN_BPS:
+        return _median_household_offset(persons)
+    if not persons:
+        return None
+    curves = [person_survival_curve(age, sex) for age, sex in persons]
+    return quantile_offset_from_survival(last_survivor_survival(curves), quantile_fraction(quantile_bps))
 
 
 def _median_household_offset(persons: Sequence[tuple[int, str]]) -> int | None:
@@ -522,6 +592,7 @@ def household_horizon_note(mandate, *, client: Any = None) -> str | None:
 
 def _planning_quantile_offset(
     mandate, *, reference_year: int, client: Any,
+    quantile: float = MORTALITY_PLANNING_QUANTILE,
 ) -> int | None:
     persons, _ = _planning_persons(
         mandate, reference_year=reference_year, client=client,
@@ -530,7 +601,7 @@ def _planning_quantile_offset(
         return None
     curves = [person_survival_curve(age, sex) for age, sex in persons]
     return quantile_offset_from_survival(
-        last_survivor_survival(curves), MORTALITY_PLANNING_QUANTILE,
+        last_survivor_survival(curves), quantile,
     )
 
 
@@ -604,6 +675,8 @@ class LifeExpectancyUnavailableError(ValueError):
 
 LIFE_EXPECTANCY_TABLE_UNAVAILABLE = "LIFE_EXPECTANCY_TABLE_UNAVAILABLE"
 LIFE_EXPECTANCY_SEX_UNKNOWN = "LIFE_EXPECTANCY_SEX_UNKNOWN"
+# W4-4: Simulation (80 %) und laengerer Planungsstandard der Firma (90 %).
+LONGEVITY_QUANTILE_CONFLICT = "LONGEVITY_QUANTILE_CONFLICT"
 # Jurisdiktionen mit amtlicher Sterbetafel (BFS-Periodentafel); gleiche Regel wie
 # expected_death_year_offset_from_mandate (dort: nur CH). Eine benannte Menge
 # statt eines weiteren Inline-Vergleichs (Ratsche test_jurisdiction_single_resolution).
@@ -666,7 +739,9 @@ def planning_life_expectancy_year(
 # Versions-Schluessel des Horizontdatensatzes: Methode UND Tafelversion. Eine
 # neue Sterbetafel (BFS_TABLE_VERSION) aendert damit den Schluessel, auch wenn
 # die Methode gleich bleibt (H-310 «bfs»: 2020-2022-Naeherung -> BFS 2025).
-PLANNING_HORIZON_METHOD_VERSION = "2026-12-24.paar-letzter-ueberlebender.v2"
+# W4-4 (H-314 §7): v3 -- Planungsquantil als Firmeneinstellung, Vergleichsjahr,
+# Tafelpruefung (neue Felder des Datensatzes).
+PLANNING_HORIZON_METHOD_VERSION = "2026-12-26.planungsquantil-firma.v3"
 PLANNING_HORIZON_DATASET_VERSION = f"{PLANNING_HORIZON_METHOD_VERSION}+{BFS_TABLE_VERSION}"
 
 
@@ -693,16 +768,42 @@ def planning_horizon_basis(
         mandate, reference_year=reference_year, client=client,
     )
     couple = len(persons) >= 2
+    summary = longevity_planning_summary(mandate, client=client, reference_year=reference_year)
     p80 = None
     if persons:
         p80 = reference_year + _planning_quantile_offset(
             mandate, reference_year=reference_year, client=client,
         )
     p80_text = None
+    planning_bps = (summary or {}).get("planning_quantile_bps")
+    # W4-4: Planungsstandard der Firma ausserhalb der Simulation (nicht Median).
+    firm_quantile = (not override and not simulation and planning_bps is not None
+                     and planning_bps != LONGEVITY_QUANTILE_MEDIAN_BPS)
     if override:
         method, quantile = "override", None
         label = f"Ende {year} (Berater-Vorgabe im Mandat)"
         text = f"Lebensende {year}: Berater-Vorgabe im Mandat."
+    elif firm_quantile:
+        quantile = quantile_fraction(planning_bps)
+        quantile_label = longevity_quantile_label(planning_bps)
+        comparison = summary["comparison_year"]
+        table = (
+            f"Quelle: BFS, Sterbetafel {BFS_TABLE_PERIOD_LABEL}, Periodentafel "
+            f"(konstantes Sterblichkeitsniveau), Bezugsjahr {reference_year}"
+        )
+        if couple:
+            method = "quantile_last_survivor"
+            label = f"Lebenserwartung Haushalt (letzter Überlebender, {quantile_label}) Ende {year}"
+            text = (
+                f"{label}. Methode: {quantile_label} der Lebensdauer der zuletzt versterbenden "
+                "Person (Planungsstandard der Firma); P(beide verstorben bis t) = F₁(t)·F₂(t) "
+                f"unter Unabhängigkeit der beiden Sterblichkeiten; {table}."
+            )
+        else:
+            method = "quantile_single_person"
+            label = f"Ende {year} (Lebenserwartung BFS-Sterbetafel, {quantile_label})"
+            text = f"Lebensende {year}: {quantile_label} der Lebensdauer (Planungsstandard der Firma), Einzelperson; {table}."
+        text += f" Zum Vergleich (Median): Ende {comparison}."
     else:
         quantile = MORTALITY_PLANNING_QUANTILE if simulation else HOUSEHOLD_MEDIAN_QUANTILE
         quantile_label = (
@@ -736,6 +837,8 @@ def planning_horizon_basis(
             p80_text = f" Längerer Planungshorizont (80-%-Quantil): {p80}."
     if p80 is not None and p80_text:
         text += p80_text
+    if summary is not None and summary.get("table_verified") is False:
+        text += " " + LONGEVITY_TABLE_UNVERIFIED_TEXT
     partner_implausible = partner_birth_date_implausible(mandate, client=client, reference_year=reference_year)
     if partner_implausible:
         text += " " + PARTNER_BIRTH_DATE_IMPLAUSIBLE_NOTE
@@ -755,8 +858,72 @@ def planning_horizon_basis(
         "override": override,
         "year": year,
         "longevity_year_p80": p80,
+        # W4-4: Planungsquantil (bp), Vergleichsjahr und -quantil, Firmen-
+        # standard, Tafelpruefung (eine Quelle: longevity_planning_summary).
+        **_basis_longevity_fields(summary),
         "label": label,
         "text": text,
+    }
+
+
+def _basis_longevity_fields(summary: dict | None) -> dict:
+    keys = ("planning_quantile_bps", "planning_basis", "comparison_year", "comparison_quantile_bps",
+            "firm_quantile_bps", "table_kind", "table_verified", "reason_codes")
+    summary = summary or {}
+    return {key: summary.get(key) for key in keys}
+
+
+def longevity_planning_summary(
+    mandate=None, *, client: Any = None, reference_year: int | None = None,
+) -> dict | None:
+    """W4-4 (H-314 §2): Planungsjahr (gewaehltes Quantil) und Vergleichsjahr
+    (das jeweils andere von Median und 80-%-Wert) samt Grundlage -- die EINE
+    Quelle fuer Datensatz, Payload, App, PDF und Reporting.
+
+    Planungsjahr = ``life_expectancy_year_from_mandate`` (dieselbe Zahl wie
+    Monte Carlo, Solver-Cutoff und Cashflow-Horizont). Grundlage:
+    ``override`` (Berater-Vorgabe; Vergleich = Tafeljahr zum Firmenstandard),
+    ``mortality_simulation`` (fest 80 %, Vergleich Median) oder ``firm``
+    (Planungsstandard der Firma). None ohne Person mit Tafelbezug und ohne
+    Vorgabe; der Konflikt Simulation/90 % wirft LifeExpectancyUnavailableError
+    (``LONGEVITY_QUANTILE_CONFLICT``)."""
+    client = _resolve_client(mandate, client)
+    if reference_year is None:
+        reference_year = mandate_reference_year(mandate)
+    if _mandate_jurisdiction_outside_run(mandate) not in _BFS_TABLE_JURISDICTIONS:
+        return None
+    year = life_expectancy_year_from_mandate(mandate, client=client, reference_year=reference_year)
+    if year is None:
+        return None
+    persons, _ = _planning_persons(mandate, reference_year=reference_year, client=client)
+    firm = planning_quantile_bps_for(mandate)
+    override_year = int(getattr(mandate, "life_expectancy_year", 0) or 0)
+    if override_year and override_year > reference_year:
+        basis, planning_bps, comparison_bps = "override", None, firm
+    elif mortality_simulation_enabled(mandate):
+        basis, planning_bps = "mortality_simulation", LONGEVITY_QUANTILE_P80_BPS
+        comparison_bps = comparison_quantile_bps(planning_bps)
+    else:
+        basis, planning_bps = "firm", firm
+        comparison_bps = comparison_quantile_bps(planning_bps)
+    comparison_year = None
+    if persons:
+        comparison_year = reference_year + _household_offset(persons, comparison_bps)
+    return {
+        "version": LONGEVITY_POLICY_VERSION,
+        "reference_year": int(reference_year),
+        "planning_year": int(year),
+        "planning_quantile_bps": planning_bps,
+        "planning_basis": basis,
+        "comparison_year": comparison_year,
+        "comparison_quantile_bps": comparison_bps if comparison_year is not None else None,
+        "firm_quantile_bps": firm,
+        "couple": len(persons) >= 2,
+        "table_version": BFS_TABLE_VERSION,
+        "table_period": BFS_TABLE_PERIOD_LABEL,
+        "table_kind": BFS_TABLE_KIND,
+        "table_verified": bool(BFS_TABLE_VERIFIED),
+        "reason_codes": [] if BFS_TABLE_VERIFIED else ["LONGEVITY_TABLE_UNVERIFIED"],
     }
 
 
@@ -803,7 +970,23 @@ def mortality_table_snapshot_fields(mandate) -> dict:
     baseline = [(int(getattr(mandate, "client_birth_year", 0) or 0), _normalize_bfs_sex(getattr(mandate, "client_sex", None)))]
     if persons != baseline:
         fields["mortality_household"] = [list(person) for person in persons]
+    fields.update(_longevity_quantile_field(mandate))
     return fields
+
+
+# W4-4: Schluessel des Planungsstandards im Pruefwert und in
+# ``effective_constraints_json``. Nur geschrieben, wenn der Standard den
+# Horizont bestimmt und vom bisherigen Standard (Median) abweicht -- damit
+# bleiben Pruefwert und Constraints aller bestehenden Laeufe bitgleich; ein
+# fehlender Schluessel heisst Median (vor W4-4 gab es nur ihn).
+LONGEVITY_QUANTILE_KEY = "longevity_planning_quantile_bps"
+
+
+def _longevity_quantile_field(mandate) -> dict:
+    if mortality_simulation_enabled(mandate):
+        return {}
+    firm = planning_quantile_bps_for(mandate)
+    return {} if firm == DEFAULT_LONGEVITY_QUANTILE_BPS else {LONGEVITY_QUANTILE_KEY: firm}
 
 
 def mortality_table_constraint_fields(mandate) -> dict:
@@ -815,6 +998,7 @@ def mortality_table_constraint_fields(mandate) -> dict:
     return {
         "mortality_table": BFS_TABLE_VERSION if persons else None,
         "mortality_household": [list(person) for person in persons] if persons else None,
+        **(_longevity_quantile_field(mandate) if persons else {}),
     }
 
 
@@ -888,6 +1072,29 @@ def mortality_household_stale_cause(mandate, allocation) -> str | None:
     return HOUSEHOLD_STALE_CAUSE
 
 
+def longevity_quantile_stale_cause(mandate, allocation) -> str | None:
+    """W4-4: Ursachentext, wenn der Planungsstandard der Firma seit der
+    Berechnung gewechselt hat (Muster Tafel-/Personengrund); sonst None.
+
+    Nur mit Tafelbezug heute und damals und ohne Mortalitaets-Simulation
+    (diese rechnet fest mit 80 %). Ein fehlender Schluessel ist der bisherige
+    Standard (Median). Reine Lesung, keine Query."""
+    if allocation is None or mortality_simulation_enabled(mandate):
+        return None
+    if not _table_horizon_persons(mandate):
+        return None
+    constraints = _allocation_constraints(allocation)
+    if constraints is None or ("mortality_table" in constraints and constraints["mortality_table"] is None):
+        return None
+    stored = constraints.get(LONGEVITY_QUANTILE_KEY, DEFAULT_LONGEVITY_QUANTILE_BPS)
+    current = planning_quantile_bps_for(mandate)
+    if stored == current:
+        return None
+    return LONGEVITY_QUANTILE_STALE_CAUSE_TEXT.format(
+        old=longevity_quantile_label(stored), new=longevity_quantile_label(current),
+    )
+
+
 def horizon_stale_causes(mandate, allocation) -> list[tuple[str, str]]:
     """Typisierte Horizont-Gruende einer Veraltung als ``[(kind, text)]``:
     Tafel (``mortality_table``) und Personen (``household``). Der Hinweis
@@ -900,6 +1107,9 @@ def horizon_stale_causes(mandate, allocation) -> list[tuple[str, str]]:
     household = mortality_household_stale_cause(mandate, allocation)
     if household and not (table and household == HOUSEHOLD_UNBOUND_CAUSE):
         causes.append(("household", household))
+    quantile = longevity_quantile_stale_cause(mandate, allocation)
+    if quantile:
+        causes.append(("longevity_quantile", quantile))
     return causes
 
 

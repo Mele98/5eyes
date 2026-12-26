@@ -3316,6 +3316,9 @@ def _build_monte_carlo_paths_section(
     result = report_fan_from_artifact(payload)
     result["projection_status"] = "current"
     result["horizon_note"] = horizon["sentence"]
+    # W4-4 (H-314): Planungs-/Vergleichsjahr und Verzehr aus der Payload der
+    # Strategie (dieselben Pfade wie der Faecher; App liest dieselbe Stelle).
+    result["longevity"] = (payload.get("projection_horizon") or {}).get("longevity")
     result["amount_currency"] = basis.target_currency
     result["fx_basis_hash"] = basis.fx_basis_hash
     result["valuation_as_of"] = basis.as_of

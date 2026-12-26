@@ -5,7 +5,7 @@ Pydantic-Schemas fuer Tenant-Admin-Endpoints. Verwendet von:
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -112,6 +112,9 @@ class TenantUpdate(BaseModel):
     # beim Einschalten ausdruecklich anzugeben (S14-02: kein eingebauter Satz).
     vat_liable: Optional[bool] = None
     vat_rate_bps: Optional[int] = Field(default=None, ge=1, le=3000)
+    # W4-4 (H-314): Planungsstandard der Lebensdauer (Quantil in bp: Median
+    # 5000, 80-%-Wert 8000, 90-%-Wert 9000; core.longevity_policy). Auditiert.
+    longevity_planning_quantile_bps: Optional[Literal[5000, 8000, 9000]] = None
 
     @field_validator("hosting_tier")
     @classmethod
@@ -167,6 +170,7 @@ class TenantResponse(BaseModel):
     single_person_firm: int = 0
     vat_liable: int = 0
     vat_rate_bps: Optional[int] = None
+    longevity_planning_quantile_bps: int = 5000
     is_active: int
     created_at: str
     updated_at: str
@@ -232,6 +236,9 @@ class TenantSelfServiceUpdate(BaseModel):
     # beim Einschalten ausdruecklich anzugeben (S14-02: kein eingebauter Satz).
     vat_liable: Optional[bool] = None
     vat_rate_bps: Optional[int] = Field(default=None, ge=1, le=3000)
+    # W4-4 (H-314): Planungsstandard der Lebensdauer (Quantil in bp: Median
+    # 5000, 80-%-Wert 8000, 90-%-Wert 9000; core.longevity_policy). Auditiert.
+    longevity_planning_quantile_bps: Optional[Literal[5000, 8000, 9000]] = None
 
     @field_validator("default_presentation_mode")
     @classmethod

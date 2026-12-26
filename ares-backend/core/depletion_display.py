@@ -119,3 +119,21 @@ def not_meaningful_text(note: str | None) -> str:
 def depleted(note: str | None, cagr_bps: int | None) -> bool:
     """Verzehr belegt (Hinweis) oder Totalverlust-Median (-100 %)."""
     return bool(note) or (cagr_bps is not None and int(cagr_bps) <= TOTAL_LOSS_BPS)
+
+
+def fan_axis_year_labels(time_axis) -> list[str]:
+    """Integrationsbefund 2 (#1169): Achsenbeschriftung des Faechers als
+    Jahresende. Spalte ``c`` (c >= 1) ist der Stand Ende Kalenderjahr
+    ``time_axis[0] + c - 1`` (``time_axis[c]`` = Jahresanfang danach), Spalte 0
+    der Stichtag im Startjahr. Damit endet die Achse beim selben Jahr wie der
+    Satz «Prognosehorizont bis Ende JJJJ» (vorher eine Marke = Jahresanfang
+    danach, z. B. 2071 neben «bis Ende 2070»). Nicht lesbare Labels bleiben
+    unveraendert."""
+    out: list[str] = []
+    for index, label in enumerate(list(time_axis or [])):
+        year = _year_of(label)
+        if year is None:
+            out.append(str(label))
+        else:
+            out.append(year if index == 0 else str(int(year) - 1))
+    return out

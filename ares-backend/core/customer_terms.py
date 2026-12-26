@@ -1260,3 +1260,113 @@ def not_computed_line(title: str, reason_text: str | None = None) -> str:
     """«<Titel>: für diesen Depotcheck nicht berechnet[ (<Grund>)].»"""
     reason = f" ({reason_text})" if reason_text else ""
     return f"{title}: {NOT_COMPUTED_FOR_THIS_CHECK}{reason}."
+
+
+# ---------------------------------------------------------------------------
+# W4-4 (H-314 §10): Langlebigkeit -- Planungsjahr, Vergleichsjahr und
+# Verzehrwahrscheinlichkeit an beiden Jahren. Eine Quelle fuer API, App, PDF
+# und Reporting: ``longevity_lines`` baut die Saetze aus dem Datensatz
+# ``services.mortality.horizon.longevity_planning_summary`` (samt Verzehr aus
+# derselben Monte-Carlo-Reihe); kein Kanal rechnet nach.
+LONGEVITY_TITLE = "Planungshorizont (Lebensdauer)"
+LONGEVITY_TABLE_LIMIT_TEXT = (
+    "Grundlage ist die Sterbetafel {period} des Bundesamts für Statistik, eine Periodentafel: "
+    "Sie unterstellt, dass die Sterblichkeit auf dem heutigen Stand bleibt. Steigt die "
+    "Lebenserwartung weiter, wie es in der Vergangenheit der Fall war, wird die Lebensdauer "
+    "damit unterschätzt. Eine Generationentafel ist nicht hinterlegt."
+)
+LONGEVITY_COUPLE_LIMIT_TEXT = (
+    "Bei Paaren zählt die Person, die länger lebt; die Sterblichkeit der beiden Personen "
+    "wird als unabhängig angenommen."
+)
+LONGEVITY_HEALTH_LIMIT_TEXT = "Gesundheitszustand und Einkommen sind nicht berücksichtigt."
+LONGEVITY_TABLE_UNVERIFIED_TEXT = (
+    "Hinweis: Die verwendete Sterbetafel ist nicht gegen die amtliche Quelle geprüft. "
+    "Die Werte sind deshalb mit Vorsicht zu lesen."
+)
+LONGEVITY_QUANTILE_CONFLICT_TEXT = (
+    "Die Mortalitäts-Simulation dieses Mandats rechnet mit dem 80-%-Wert der Lebensdauer; "
+    "der Planungsstandard der Firma ({firm}) ist länger. Bitte die Mortalitäts-Simulation "
+    "ausschalten oder den Planungsstandard der Firma anpassen."
+)
+LONGEVITY_QUANTILE_STALE_CAUSE_TEXT = (
+    "Planungsstandard der Lebensdauer geändert ({old} → {new}) – Planungshorizont neu berechnen"
+)
+
+
+def longevity_quantile_label(bps) -> str:
+    """«Median» bzw. «80-%-Wert» (aus bp, ohne zweite Rechnung)."""
+    bps = int(bps)
+    return "Median" if bps == 5000 else f"{bps // 100}-%-Wert"
+
+
+def _longevity_share_text(bps: int, couple: bool) -> str:
+    longer = 100 - int(bps) // 100
+    if couple:
+        return (
+            f"Bei etwa {longer} von 100 Paaren Ihres Alters lebt nach der verwendeten "
+            "Sterbetafel mindestens eine Person länger."
+        )
+    return f"Etwa {longer} von 100 Personen Ihres Alters leben nach der verwendeten Sterbetafel länger."
+
+
+def _longevity_depletion_part(year, pct, horizon_end_year) -> str:
+    if pct is None:
+        end = f" (Prognosehorizont endet {horizon_end_year})" if horizon_end_year else ""
+        return f"bis Ende {year}: nicht simuliert{end}"
+    return f"bis Ende {year}: {int(pct)} %"
+
+
+def longevity_lines(summary) -> list[str]:
+    """Kundensaetze zum Planungshorizont (Reihenfolge: Planung, Vergleich,
+    Verzehr, Hinweis unverifizierte Tafel). Grenzen stehen getrennt
+    (``longevity_limit_lines``), damit sie im Anhang stehen koennen."""
+    if not isinstance(summary, dict) or summary.get("planning_year") is None:
+        return []
+    couple = bool(summary.get("couple"))
+    year = int(summary["planning_year"])
+    basis = summary.get("planning_basis")
+    lines: list[str] = []
+    if basis == "override":
+        lines.append(f"Planungshorizont: bis Ende {year} (Vorgabe im Mandat).")
+    else:
+        bps = int(summary["planning_quantile_bps"])
+        source = " der Mortalitäts-Simulation" if basis == "mortality_simulation" else ""
+        lines.append(
+            f"Planungshorizont: bis Ende {year} ({longevity_quantile_label(bps)}{source}). "
+            + _longevity_share_text(bps, couple)
+        )
+    comparison_year = summary.get("comparison_year")
+    if comparison_year is not None:
+        cbps = int(summary["comparison_quantile_bps"])
+        lines.append(
+            f"Zum Vergleich ({longevity_quantile_label(cbps)} nach Sterbetafel): bis Ende "
+            f"{int(comparison_year)}. " + _longevity_share_text(cbps, couple)
+        )
+    depletion = summary.get("depletion")
+    if isinstance(depletion, dict):
+        parts = [
+            _longevity_depletion_part(item["year"], item.get("pct"), depletion.get("horizon_end_year"))
+            for item in depletion.get("items") or []
+        ]
+        if parts:
+            lines.append(
+                "Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie aufgebraucht ist, "
+                + "; ".join(parts) + "."
+            )
+    if summary.get("table_verified") is False:
+        lines.append(LONGEVITY_TABLE_UNVERIFIED_TEXT)
+    return lines
+
+
+def longevity_limit_lines(summary) -> list[str]:
+    """Grenzen der Lebensdauer-Annahme (Periodentafel, Paarannahme)."""
+    if not isinstance(summary, dict) or summary.get("planning_year") is None:
+        return []
+    if summary.get("planning_basis") == "override" and summary.get("comparison_year") is None:
+        return []
+    lines = [LONGEVITY_TABLE_LIMIT_TEXT.format(period=summary.get("table_period") or "")]
+    if summary.get("couple"):
+        lines.append(LONGEVITY_COUPLE_LIMIT_TEXT)
+    lines.append(LONGEVITY_HEALTH_LIMIT_TEXT)
+    return lines

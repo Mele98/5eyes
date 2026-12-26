@@ -113,7 +113,9 @@ from services.drawdown_refinement import (
     DRAWDOWN_REFINEMENT_MODEL_VERSION,
     refine_max_drawdowns,
 )
-from services.mortality.horizon import household_horizon_note, horizon_stale_causes, life_expectancy_year_from_mandate, mortality_table_constraint_fields, mortality_table_snapshot_fields, mortality_table_stale_cause  # noqa: F401 (H-310/H-318c: Re-Export fuer den Snapshot-Hash)
+from services.mortality.horizon import household_horizon_note, horizon_stale_causes, life_expectancy_year_from_mandate, longevity_planning_summary, mortality_table_constraint_fields, mortality_table_snapshot_fields, mortality_table_stale_cause  # noqa: F401 (H-310/H-318c: Re-Export fuer den Snapshot-Hash)
+from core.customer_terms import longevity_limit_lines, longevity_lines  # W4-4
+from core.longevity_policy import depletion_pct_at_year  # W4-4
 from core.fee_agreement import current_side_rate, forecast_annual_cost_rate as annual_cost_rate, forecast_comparison, forecast_fee_on_reserve  # R-00c (H-307 Q2) / H-310c / H-316
 from services.reserve_funding_ledger import RESERVE_ACCOUNTING_BASIS
 from services.return_moments import (
@@ -311,12 +313,43 @@ def _simulation_horizon_derivation(
     household_note = household_horizon_note(mandate, client=getattr(mandate, "client", None)) if mandate is not None else None
     if household_note:
         sentence = f"{sentence} {household_note}"
+    # W4-4 (H-314): Planungs- und Vergleichsjahr der Lebensdauer (eine Quelle,
+    # dieselbe Zahl wie ``life_year``); nur mit Tafel- bzw. Vorgabebezug.
+    longevity = longevity_planning_summary(mandate, client=getattr(mandate, "client", None)) if mandate is not None else None
     return {
         "years": years,
         "sources": sources,
         "components": components,
         "sentence": sentence,
+        **({"longevity": longevity} if longevity is not None else {}),
     }
+
+
+def with_longevity_depletion(projection_horizon, monte_carlo):
+    """W4-4 (H-314 §2): Verzehrwahrscheinlichkeit am Planungs- und am
+    Vergleichsjahr aus DENSELBEN Pfaden des Laufs (kein zweiter Lauf, gleicher
+    Seed): gelesen aus ``target_depletion_cumulative_pct_by_column`` der
+    Monte-Carlo-Auswertung. Ein Jahr nach dem Ende der Simulation ergibt
+    ``pct = None`` («nicht simuliert»), nie einen hochgerechneten Wert. Dazu
+    die Kundensaetze (core.customer_terms.longevity_lines) -- App, PDF und
+    Reporting drucken sie, keiner rechnet nach."""
+    if not isinstance(projection_horizon, dict) or not isinstance(projection_horizon.get("longevity"), dict):
+        return projection_horizon
+    longevity = dict(projection_horizon["longevity"])
+    mc = monte_carlo if isinstance(monte_carlo, dict) else {}
+    series, start = mc.get("target_depletion_cumulative_pct_by_column"), mc.get("start_year")
+    if isinstance(series, list) and len(series) >= 2 and start is not None:
+        years = sorted({y for y in (longevity.get("planning_year"), longevity.get("comparison_year")) if y is not None})
+        longevity["depletion"] = {
+            "source": "target_depletion_cumulative_pct_by_column",
+            "seed": mc.get("seed"),
+            "start_year": int(start),
+            "horizon_end_year": int(start) + len(series) - 2,
+            "items": [{"year": int(y), "pct": depletion_pct_at_year(series, start, y)} for y in years],
+        }
+    longevity["lines"] = longevity_lines(longevity)
+    longevity["limit_lines"] = longevity_limit_lines(longevity)
+    return {**projection_horizon, "longevity": longevity}
 
 
 def _horizon_span_text(years: int) -> str:
@@ -2294,6 +2327,23 @@ def _depletion_offsets_from_columns(columns: list[list[int]], start_flags: list[
 DEPLETION_YEAR_CONVENTION = "first_calendar_year_starting_depleted"
 
 
+def _depletion_cumulative_pct(depletion_offsets: list[int | None], columns: int) -> list[int]:
+    """W4-4: Anteil der Pfade (ganze %), deren Vermoegen spaetestens in Spalte
+    ``c`` aufgebraucht ist, fuer c = 0..columns-1 -- dieselben Offsets und
+    dieselbe Rundung wie ``_sequence_of_returns_depletion`` (letzte Spalte =
+    ``target_depletion_probability_pct``)."""
+    n = max(1, len(depletion_offsets))
+    counts = [0] * max(0, int(columns))
+    for offset in depletion_offsets:
+        if offset is not None and 0 <= int(offset) < len(counts):
+            counts[int(offset)] += 1
+    out, running = [], 0
+    for count in counts:
+        running += count
+        out.append(int(round(running / n * 100)))
+    return out
+
+
 def _sequence_of_returns_depletion(
     depletion_offsets: list[int | None], start_year: int
 ) -> tuple[int, int | None]:
@@ -3250,6 +3300,9 @@ def _run_allocation_monte_carlo(
         # vor Horizontende + mittleres Erschoepfungsjahr (None = kein Verzehr-Risiko).
         "target_depletion_probability_pct": target_depletion_probability_pct,
         "target_depletion_median_year": target_depletion_median_year,
+        # W4-4: kumuliert je Spalte (Stand Ende Jahr start_year + c - 1), dieselben
+        # Pfade -- Verzehr am Planungs- und am Vergleichsjahr (with_longevity_depletion).
+        "target_depletion_cumulative_pct_by_column": _depletion_cumulative_pct(target_depletion_offsets, horizon_years + 1),
         "current_depletion_probability_pct": current_depletion_probability_pct,
         "current_depletion_median_year": current_depletion_median_year,
         "goal_summaries": goal_summaries,

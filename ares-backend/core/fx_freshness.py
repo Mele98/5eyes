@@ -191,6 +191,7 @@ FRESHNESS_CAUSE_TEXTS = {
     "inputs": "Vermögen, Cashflows oder Ziele geändert",
     "mortality_table": "Sterbetafel aktualisiert – Planungshorizont neu berechnen",
     "household": "Personen- oder Partnerdaten geändert – Planungshorizont neu berechnen",
+    "longevity_quantile": "Planungsstandard der Lebensdauer geändert – Planungshorizont neu berechnen",
     "client": "Stammdaten des Kunden geändert",
     "mandate": "Mandatsdaten geändert",
     "planning": "Planungsannahmen geändert",

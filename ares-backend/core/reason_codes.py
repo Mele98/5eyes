@@ -334,6 +334,11 @@ class ReasonCode(StrEnum):
     # H-299 (#1135): Lebensende-Horizont ohne anwendbare BFS-Sterbetafel bzw. ohne Geschlecht.
     LIFE_EXPECTANCY_SEX_UNKNOWN = "LIFE_EXPECTANCY_SEX_UNKNOWN"
     LIFE_EXPECTANCY_TABLE_UNAVAILABLE = "LIFE_EXPECTANCY_TABLE_UNAVAILABLE"
+    # W4-4 (H-314): Simulation (80 %) gegen laengeren Planungsstandard der
+    # Firma (90 %) bzw. Sterbetafel ohne Pruefung gegen die amtliche Quelle
+    # (Hinweis, keine Sperre).
+    LONGEVITY_QUANTILE_CONFLICT = "LONGEVITY_QUANTILE_CONFLICT"
+    LONGEVITY_TABLE_UNVERIFIED = "LONGEVITY_TABLE_UNVERIFIED"
     MACHINE_ACCESS_DISABLED = "MACHINE_ACCESS_DISABLED"
     MACHINE_CLIENT_EXISTS = "MACHINE_CLIENT_EXISTS"
     MACHINE_CLIENT_INACTIVE = "MACHINE_CLIENT_INACTIVE"

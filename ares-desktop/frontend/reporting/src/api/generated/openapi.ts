@@ -17424,6 +17424,11 @@ export interface components {
             license_status: string;
             /** License Valid Until */
             license_valid_until?: string | null;
+            /**
+             * Longevity Planning Quantile Bps
+             * @default 5000
+             */
+            longevity_planning_quantile_bps?: number;
             /** Manual Valuation Max Age Days */
             manual_valuation_max_age_days?: number | null;
             /** Max Mandates */
@@ -17508,6 +17513,11 @@ export interface components {
             license_valid_until?: string | null;
             /** Licensed Max Users */
             licensed_max_users?: number | null;
+            /**
+             * Longevity Planning Quantile Bps
+             * @default 5000
+             */
+            longevity_planning_quantile_bps?: number;
             /** Manual Valuation Max Age Days */
             manual_valuation_max_age_days?: number | null;
             /** Max Mandates */
@@ -17559,6 +17569,8 @@ export interface components {
             fx_max_age_days?: number | null;
             /** Home Jurisdiction */
             home_jurisdiction?: string | null;
+            /** Longevity Planning Quantile Bps */
+            longevity_planning_quantile_bps?: (5000 | 8000 | 9000) | null;
             /** Manual Valuation Max Age Days */
             manual_valuation_max_age_days?: number | null;
             /** Max Users */
@@ -17601,6 +17613,8 @@ export interface components {
             license_status?: string | null;
             /** License Valid Until */
             license_valid_until?: string | null;
+            /** Longevity Planning Quantile Bps */
+            longevity_planning_quantile_bps?: (5000 | 8000 | 9000) | null;
             /** Manual Valuation Max Age Days */
             manual_valuation_max_age_days?: number | null;
             /** Max Mandates */

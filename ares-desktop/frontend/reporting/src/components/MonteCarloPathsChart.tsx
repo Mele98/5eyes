@@ -128,6 +128,12 @@ export function MonteCarloPathsChart({
   const p50 = paths.p50 ?? [];
   const p75 = paths.p75 ?? [];
   const time_axis = paths.time_axis ?? [];
+  // Integrationsbefund 2 (#1169): Achsenmarken als Jahresende vom Server
+  // (axis_year_labels), gleich wie im PDF; sonst die Rohachse.
+  const axisLabels =
+    paths.axis_year_labels && paths.axis_year_labels.length === time_axis.length
+      ? paths.axis_year_labels
+      : time_axis;
 
   // Defensive: wenn die Daten nicht aligned sind, rendern wir nichts.
   // Die aufrufende Komponente sollte vorher pruefen, aber wir sind robust.
@@ -417,7 +423,7 @@ export function MonteCarloPathsChart({
             fill={COLOR_INK_SUBTLE}
             style={TABULAR_NUMS}
           >
-            {time_axis[i]}
+            {axisLabels[i]}
           </text>
         ))}
 

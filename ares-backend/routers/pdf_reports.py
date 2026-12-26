@@ -1445,6 +1445,7 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
         projection_end_year_label=projection_end_year_label,
         target_depletion_note=target_depletion_note,
         current_depletion_note=current_depletion_note,
+        longevity=((engine_payload or {}).get("projection_horizon") or {}).get("longevity"),  # W4-4
         risk_free_bps=risk_free_bps,
         risk_free_source=risk_free_source,
         risk_free_missing_reason=risk_free_missing_reason,

@@ -251,11 +251,16 @@ def build_mc_paths_drawing(
         ))
 
     x_tick_indices = _spaced_indices(n, 6)
+    # Integrationsbefund 2 (#1169): Marken als Jahresende (Server-Feld
+    # axis_year_labels), damit die Achse beim Jahr des Horizont-Satzes endet.
+    axis_labels = list(paths.get("axis_year_labels") or [])
+    if len(axis_labels) != n:
+        axis_labels = [str(label) for label in time_axis]
     for i in x_tick_indices:
         drawing.add(String(
             x_for(i),
             plot_bottom - 5 * mm,
-            str(time_axis[i]),
+            str(axis_labels[i]),
             textAnchor="middle",
             fontName=FONT_SANS_TABULAR,
             fontSize=7,
