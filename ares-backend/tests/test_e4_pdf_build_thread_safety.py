@@ -144,20 +144,13 @@ def _safe(func, arg):
         return None
 
 
-_VOLATILE = (
-    re.compile(rb"/ID\s*\[<[0-9a-f]+><[0-9a-f]+>\]"),  # Dokument-ID im Trailer
-    re.compile(rb"/(?:CreationDate|ModDate) \(D:[^)]*\)"),  # sekundengenaue Metadaten
-)
-
-
 def _body(pdf: bytes) -> bytes:
-    """PDF ohne Dokument-ID und Erstellungszeit (die einzigen Teile, die sich
-    auch zwischen zwei Einzellaeufen unterscheiden); Seiteninhalt und
-    eingebettete Schriftdaten bleiben vollstaendig im Vergleich."""
+    """[INT] 3e (#1172): ``invariant=1`` an der Dokumentvorlage macht Dokument-ID
+    und Metadaten-Zeit deterministisch -- verglichen werden die rohen Bytes
+    (vorher ohne /ID, /CreationDate, /ModDate)."""
     assert pdf[:4] == b"%PDF"
-    for pattern in _VOLATILE:
-        pdf, count = pattern.subn(b"", pdf)
-        assert count >= 1
+    dates = re.findall(rb"/(?:CreationDate|ModDate) \(D:(\d{4})", pdf)
+    assert dates and all(year == b"2000" for year in dates), dates  # invariant-Wert, nicht die Uhr
     return pdf
 
 

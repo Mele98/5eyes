@@ -117,16 +117,6 @@ def _frozen_footer_clock(monkeypatch):
     monkeypatch.setattr(footer, "datetime", _FrozenClock)
 
 
-def _without_trailer_id(pdf: bytes) -> bytes:
-    """Der /ID-Eintrag im Trailer und die sekundengenauen Metadaten
-    /CreationDate und /ModDate wechseln bei jedem Rendern (auch am Basiskopf,
-    unabhaengig vom Inhalt: SimpleDocTemplate reicht seinen eigenen
-    invariant-Wert an den Canvas weiter, das invariant=1 im Renderer greift
-    nicht). Alles andere, auch der Seiteninhalt, muss bitgleich sein."""
-    pdf = re.sub(rb"/ID \n\[<[0-9a-f]+><[0-9a-f]+>\]", b"/ID", pdf)
-    return re.sub(rb"/(CreationDate|ModDate) \(D:[^)]*\)", rb"/\1", pdf)
-
-
 def _render_pdf(data) -> str:
     from pypdf import PdfReader
 
@@ -212,8 +202,9 @@ def test_rating_column_in_app_and_pdf(stored):
 def test_stored_v3_rerenders_bit_identically(stored):
     first, _ = _render_pdf(stored["pdf"])
     second, _ = _render_pdf(copy.deepcopy(stored["pdf"]))
-    assert _without_trailer_id(first) == _without_trailer_id(second)
-    assert _without_trailer_id(first) != first  # der Filter greift wirklich
+    # [INT] 3e (#1172): invariant=1 an der Vorlage -- rohe Bytes gleich (vorher
+    # ohne /ID, /CreationDate, /ModDate verglichen); die Fuss-Uhr bleibt eingefroren.
+    assert first == second
 
 
 def test_tampered_cma_binding_is_rejected(stored):
@@ -255,7 +246,7 @@ def test_v2_and_v1_stay_readable_and_say_not_computed(stored):
     assert f"Abweichung von der Strategie: {NOT_COMPUTED}." in flat
     assert f"Bonität der Obligationen: {NOT_COMPUTED}." in flat
     assert "Rating" not in flat.split("GRÖSSTE POSITIONEN IM DEPOT")[1].split("WÄHRUNGEN")[0]
-    assert _without_trailer_id(first) == _without_trailer_id(_render_pdf(copy.deepcopy(pdf))[0])
+    assert first == _render_pdf(copy.deepcopy(pdf))[0]  # [INT] 3e (#1172): rohe Bytes gleich
     app = _render_app(stored["legacy_payload"])
     assert f"Abweichung von der Strategie: {NOT_COMPUTED}." in app
 
