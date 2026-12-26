@@ -225,7 +225,7 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
             primary_label=f"SOLL-Strategie ({cost_basis_short(data.strategy_fee_bps, data.fee_basis, data.fee_source)})",
             benchmark_label=f"Benchmark ({benchmark_basis_short(data.benchmark_fee_bps, data.data_source_series)})",
         ))
-        flowables.extend(_comparison_basis_line(data, styles))
+        metrics_block.extend(_comparison_basis_line(data, styles))
     else:
         metrics_block.append(_fallback_text("Keine Kennzahlen verfügbar."))
     flowables.append(KeepTogether(metrics_block))
