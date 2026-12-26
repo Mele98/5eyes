@@ -162,7 +162,7 @@ def test_disclosure_payload_carries_the_table_and_texts():
     assert block["intro"].startswith("Wirkung der Kosten über die Zeit (Annahme: erwartete Rendite 4.00 % p.a.")
     assert any("grösser als der Kostensatz" in n for n in block["notes"])
     # WM-13: laufende Transaktionskosten nicht erfasst -> ehrlich unvollständig
-    assert "Laufende Transaktionskosten: nicht erfasst." in block["notes"]
+    assert "Die Kosten sind mindestens so hoch: laufende Transaktionskosten nicht erfasst." in block["notes"]
     assert block["is_complete"] is False and block["transaction_costs_recorded"] is False
     assert [r["years"] for r in block["rows"]] == [1, 5, 10, 20]
 
@@ -192,7 +192,10 @@ def test_incomplete_ter_is_named_as_lower_bound():
     ])
     block = payload["cost_impact_over_time"]
     assert ReasonCode.COST_IMPACT_TER_INCOMPLETE.value in [r["reason_code"] for r in block["reasons"]]
-    assert "Kosten mindestens so hoch; Produktkosten für 20.0 % des Volumens nicht erfasst." in block["notes"]
+    assert ("Die Kosten sind mindestens so hoch: Produktkosten für 20.0 % des Volumens und laufende "
+            "Transaktionskosten nicht erfasst.") in block["notes"]
+    # P2-5 (H-324): keine Doppelung -- jede Lücke genau einmal in den Hinweisen
+    assert sum("Produktkosten für 20.0 %" in n for n in block["notes"]) == 1
 
 
 def test_vat_applies_to_the_service_only_never_to_ter():
@@ -225,6 +228,48 @@ def test_schedule_line_in_the_cost_disclosure_uses_f_of_b():
     year1 = payload["cost_impact_over_time"]["rows"][0]["paid_costs_rappen"]
     assert year1 == payload["totals"]["first_year_rappen"] == 550_000 + 44_550 + 60_000
     assert "fällt es, wirkt die Mindestgebühr stärker" in " ".join(payload["cost_impact_over_time"]["notes"])
+
+
+def test_year_one_paid_costs_include_one_time_costs_and_match_first_year_total():
+    """P1-3 (H-324): «Bezahlte Kosten» Jahr 1 = «Gesamtkosten im ersten Jahr»
+    (einmalig + laufend, eine Quelle); danach laufende Kosten auf N_t.
+    Handorakel: CHF 1 Mio., 1.20 % + Onboarding 1.00 %, MWST 8.1 %, TER 0.20 %, µ 4 %."""
+    payload = _disclosure(fee_model={"management_fee_bps": 120, "onboarding_fee_bps": 100})
+    block = payload["cost_impact_over_time"]
+    first_year = payload["totals"]["first_year_rappen"]
+    assert first_year == 1_081_000 + 1_497_200  # einmalig 10'810 + laufend 14'972
+    assert block["rows"][0]["paid_costs_rappen"] == first_year
+    mu, c = Fraction(104, 100), Fraction(14972, 1_000_000)
+    n, paid = (Fraction(100_000_000) - first_year) * mu, Fraction(first_year)
+    for _ in range(4):
+        cost = c * n
+        paid += cost
+        n = (n - cost) * mu
+    row5 = next(r for r in block["rows"] if r["years"] == 5)
+    assert row5["paid_costs_rappen"] == _round_half_up(paid)
+    assert row5["net_rappen"] == _round_half_up(n)
+    assert any("gleich wie «Erstes Jahr» oben" in t for t in block["notes"])
+
+
+def test_schedule_names_falling_rate_instead_of_rate_above_claim():
+    """P2-2 (H-324): «grösser als der Kostensatz» nur bei konstantem Satz."""
+    payload = _disclosure(advisory_wealth_rappen=30_000_000,
+                          positions=[{"amount_rappen": 30_000_000, "weight_bps": 10_000, "ter_bps": 20}],
+                          fee_model={"schedule": SCHEDULE})
+    notes = " ".join(payload["cost_impact_over_time"]["notes"])
+    assert "grösser als der Kostensatz" not in notes
+    assert "sinkt der Gebührensatz bei steigendem Vermögen" in notes
+
+
+def test_effective_rate_text_equals_the_cost_line_rate():
+    """P2-1 (H-324): 72.5 bp -> Zeile und Text beide «0.73» (ganze bp, kaufmännisch)."""
+    payload = _disclosure(advisory_wealth_rappen=1_000_000_000,
+                          positions=[{"amount_rappen": 1_000_000_000, "weight_bps": 10_000, "ter_bps": 20}],
+                          fee_model={"schedule": SCHEDULE})
+    line = next(i for i in payload["cost_items"] if i["key"] == "management_fee_bps")
+    assert line["amount_rappen"] == 7_250_000 and line["rate_bps"] == 73
+    assert payload["fee_schedule"]["effective_bps"] == 73
+    assert "Bei Ihrem Vermögen entspricht das 0.73 % p.a." in payload["fee_schedule"]["texts"]
 
 
 # ── Validierung der Staffel ──────────────────────────────────────────────────
@@ -268,7 +313,7 @@ def test_valid_schedule_round_trips_and_changes_the_hash():
     assert raw != linear
 
 
-def test_forecast_with_schedule_is_gross_with_reason_never_linear():
+def test_forecast_with_schedule_without_wealth_is_gross_with_reason_never_linear():
     raw = fa.fee_model_json_from_agreement(fa.normalize_fee_agreement({"schedule": SCHEDULE, **_rest()}))
     basis = fa.forecast_cost_basis(raw)
     assert basis["reason_code"] == "FORECAST_FEE_SCHEDULE_NOT_MODELLED"
@@ -279,8 +324,8 @@ def test_backtest_with_schedule_is_fail_closed_not_linear():
     from services import backtest_data as bd
 
     raw = fa.fee_model_json_from_agreement(fa.normalize_fee_agreement({"schedule": SCHEDULE, **_rest()}))
-    assert bd._annual_components(raw) is None  # nie still ohne die Staffel
-    assert bd._has_schedule(raw) is True
+    assert bd._annual_components(raw) is None  # nie still ohne die Staffel (kein linearer Satz)
+    assert bd._schedule_agreement(raw)["schedule"]["tiers"] == SCHEDULE["tiers"]  # H-324 P1-1 (b): Staffel selbst
 
 
 # ── Snapshot ─────────────────────────────────────────────────────────────────
@@ -440,9 +485,9 @@ def test_mu_and_horizon_come_from_the_run_cma_and_the_forecast_horizon(session_f
 from test_optimizer_shadow_mode import session_factory  # noqa: E402,F401
 
 
-def test_backtest_resolution_names_the_schedule_reason():
-    """Mit Staffel liefert die Auflösung den Grund (Warnung im Backtest), nie
-    stillschweigend brutto und nie einen linearen Ersatzsatz."""
+def test_backtest_resolution_carries_the_schedule():
+    """H-324 P1-1 (b): mit Staffel liefert die Aufloesung die Vereinbarung
+    selbst (pfadabhaengig im Backtest), nie einen linearen Ersatzsatz."""
     from types import SimpleNamespace
 
     from services import backtest_data as bd
@@ -460,7 +505,11 @@ def test_backtest_resolution_names_the_schedule_reason():
             return SimpleNamespace(fee_model_json=raw)
 
     db = SimpleNamespace(query=lambda *_a, **_k: _Q())
-    assert bd.resolve_fee_agreement(db) == (None, bd.FEE_SOURCE_SCHEDULE_NOT_MODELLED)
+    # H-324 P1-1 (b): keine festen Komponenten, die Herkunft bleibt, die Staffel kommt mit.
+    assert bd.resolve_fee_agreement(db) == (None, bd.FEE_SOURCE_FIRM_POLICY)
+    components, source, schedule = bd.resolve_fee_terms(db)
+    assert (components, source) == (None, bd.FEE_SOURCE_FIRM_POLICY)
+    assert schedule == fa.parse_fee_model_json(raw)
     from core.customer_terms import BACKTEST_FEE_SCHEDULE_NOT_MODELLED_TEXT
 
     assert "kein linearer Ersatzsatz" in BACKTEST_FEE_SCHEDULE_NOT_MODELLED_TEXT

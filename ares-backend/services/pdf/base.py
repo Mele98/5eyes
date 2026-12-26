@@ -769,6 +769,10 @@ class BacktestData:
     annual_table: Mapping[str, object] | None = None
     windows: Mapping[str, object] | None = None
     relative_metrics: Mapping[str, object] | None = None
+    # H-324 P1-2: Gleichwertigkeit netto (Beschriftung, nicht ausgewiesene Werte).
+    relative_comparison: Mapping[str, object] | None = None
+    # H-324 P1-1 (b): Staffel im Backtest (Kostenhinweis nennt sie und ihre Abzugsregel).
+    fee_schedule: Mapping[str, object] | None = None
 
 
 @runtime_checkable

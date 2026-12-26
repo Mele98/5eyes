@@ -49,8 +49,14 @@ from core.backtest_relative import (  # H-314 W4-2: eine Rechenstelle (reines Bl
 from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
     BACKTEST_DAILY_STANDARD_TEXT,
     BACKTEST_FEW_YEARS_TEXT,
+    BACKTEST_FEE_SCHEDULE_APPLIED_TEXT,
+    BACKTEST_FEE_SCHEDULE_INDEX_TEXT,
     BACKTEST_FEE_SCHEDULE_NOT_MODELLED_TEXT,
+    BACKTEST_GROUP_GROSS_LABEL,
+    BACKTEST_GROUP_NET_LABEL,
     BACKTEST_NO_BENCHMARK_TEXT,
+    BACKTEST_NOT_EQUIVALENT_NOT_SHOWN_TEXT,
+    BACKTEST_NOT_EQUIVALENT_TABLE_TEXT,
     BACKTEST_RELATIVE_NOT_MEASURABLE_TEXT,
     BACKTEST_ROLLING_SHORT_TEXT,
     BACKTEST_ROUNDING_NOTE_TEXT,
@@ -130,7 +136,8 @@ from services.backtest_data import (  # noqa: F401
     load_daily_returns_series,
     load_sub_asset_annual_returns_matrix,
     model_accrual_note,
-    resolve_fee_agreement,
+    resolve_fee_terms,
+    schedule_fee_terms,
     validate_backtest_inputs,
     # [INT] BT-16 x Engine: Modelle ueber die Datenschicht (Fan-out-Ratsche <= 5).
     AssetClassAnnualReturn,
@@ -1735,15 +1742,23 @@ def _run_strategy_backtest(
     # eine freie Eingabe bleibt eine Annahme (user_input), keine Vereinbarung.
     fee_components: list[dict] = []
     fee_source: str | None = None
+    fee_schedule, schedule_vat = None, None
     if strategy_fee_bps is None:
         # H-306 AUD-BT-10: abgezogene Saetze einzeln (Kundentext nennt genau diese).
         # H-306 Rest 6: Vereinbarung des Mandats (Lauf der aktuellen Soll-
         # Allokation), sonst die der Firma -- mit ausgewiesener Herkunft.
-        agreed, fee_source = resolve_fee_agreement(db, mandate, getattr(ta, "id", None))
+        agreed, fee_source, fee_schedule = resolve_fee_terms(db, mandate, getattr(ta, "id", None))
         if agreed is None and fee_source == FEE_SOURCE_STRATEGY_BASIS_MISSING:  # H-318a F-1
             warnings.append(BACKTEST_COST_BASIS_NOT_RECORDED_TEXT)
-        if agreed is None and fee_source == FEE_SOURCE_SCHEDULE_NOT_MODELLED:  # H-314 W4-3
+        if agreed is None and fee_source == FEE_SOURCE_SCHEDULE_NOT_MODELLED:  # H-314 W4-3 / H-324 P2-3
             warnings.append(BACKTEST_FEE_SCHEDULE_NOT_MODELLED_TEXT)
+        if fee_schedule is not None and value_basis == "index":
+            # H-324 P1-1 (b): eine Staffel braucht Betraege (Schwellen, Minimum).
+            warnings.append(BACKTEST_FEE_SCHEDULE_INDEX_TEXT)
+            fee_schedule, fee_source = None, None
+        elif fee_schedule is not None:
+            schedule_vat = mandate_fee_vat(db, mandate)  # einmal abgefragt, unten wiederverwendet
+            agreed, fee_schedule = schedule_fee_terms(fee_schedule, int(initial_value), schedule_vat[1])
         fee_components = agreed or []
         agreed_fee = min(sum(c["bps"] for c in agreed), 10_000) if agreed is not None else None
         strategy_fee_used = agreed_fee or 0
@@ -1756,11 +1771,22 @@ def _run_strategy_backtest(
     benchmark_fee_used = int(bench_side["annual_bps"]) if bench_side else 0
     if fee_basis != FEE_BASIS_AGREEMENT:
         fee_source = None
-    fee_vat = mandate_fee_vat(db, mandate) if fee_basis == FEE_BASIS_AGREEMENT else None
+    fee_vat = (schedule_vat or mandate_fee_vat(db, mandate)) if fee_basis == FEE_BASIS_AGREEMENT else None
     cost_context = _cost_context(strategy_fee_used, benchmark_fee_used, fee_basis, fee_source, fee_vat, bench_side)
     benchmark_fee_deducted = cost_context["fee_deduction"]["benchmark"]["effective_annual_bps"]
     # Abzug inkl. MWST (vereinbarte Saetze); ``strategy_fee_bps`` bleibt der Satz exkl. MWST.
     strategy_fee_deducted = cost_context["fee_deduction"]["strategy"]["effective_annual_bps"]
+    if strategy_fee_bps is None and fee_schedule is not None and fee_basis == FEE_BASIS_AGREEMENT:
+        # H-324 P1-1 (b): Staffel jedes Jahr auf das Pfadvermoegen (Jahresende vor Gebuehr).
+        strategy_fee_deducted = fee_schedule
+        cost_context["fee_deduction"]["strategy"]["effective_annual_bps"] = int(fee_schedule.audit_bps)
+        whole, frac = divmod(int(fee_schedule.audit_bps), 100)
+        cost_context["fee_schedule"] = {
+            "start_effective_bps": int(fee_schedule.audit_bps),
+            "vat_rate_bps": fee_schedule.vat_rate_bps,
+            "text": BACKTEST_FEE_SCHEDULE_APPLIED_TEXT.format(
+                c_eff=f"{whole}.{frac:02d}", vat=" inkl. MWST" if fee_schedule.vat_rate_bps else ""),
+        }
     cost_context["fee_components"] = fee_components
     cost_context["fee_source"] = fee_source
 
@@ -2335,17 +2361,54 @@ def _relative_with_texts(metrics: dict, result: Mapping[str, Any]) -> dict:
     return metrics
 
 
+def _has_fee_side(view: Any) -> bool:
+    """Seite mit Gebuehrenabzug: neben dem Pfad steht die Brutto-Variante."""
+    return isinstance(view, Mapping) and isinstance(view.get("gross"), Mapping) and bool(view.get("gross"))
+
+
+#: H-324 P1-2: bei nicht gleichwertigem Netto-Vergleich nicht ausgewiesen.
+NOT_EQUIVALENT_KEYS = ("ir_x100", "cagr_diff_bps")
+
+
+def _comparison_block(soll: Any, bench: Any) -> dict[str, Any]:
+    """H-324 P1-2 (H-315 §1/§6): netto ist nur gleichwertig, wenn beide Seiten
+    nach Gebuehren stehen (oder keine Seite eine Gebuehr traegt)."""
+    equivalent = bench is None or not _has_fee_side(soll) or _has_fee_side(bench)
+    return {
+        "net_equivalent": equivalent,
+        "reason_code": None if equivalent else ReasonCode.BACKTEST_COMPARISON_NOT_EQUIVALENT.value,
+        "text": None if equivalent else BACKTEST_NOT_EQUIVALENT_TABLE_TEXT,
+        "not_shown_text": None if equivalent else BACKTEST_NOT_EQUIVALENT_NOT_SHOWN_TEXT,
+        "group_labels": {"gross": BACKTEST_GROUP_GROSS_LABEL, "net": BACKTEST_GROUP_NET_LABEL},
+        "benchmark_labels": {"gross": BACKTEST_GROUP_GROSS_LABEL,
+                             "net": BACKTEST_GROUP_NET_LABEL if equivalent else BACKTEST_GROUP_GROSS_LABEL},
+    }
+
+
+def _mark_not_equivalent(block: dict) -> dict:
+    """IR und Differenz CAGR netto nicht ausweisen (TE bleibt als Risikomass)."""
+    for key in NOT_EQUIVALENT_KEYS:
+        block[key] = None
+    block["not_shown"] = {"reason_code": ReasonCode.BACKTEST_COMPARISON_NOT_EQUIVALENT.value,
+                          "keys": list(NOT_EQUIVALENT_KEYS), "text": BACKTEST_NOT_EQUIVALENT_NOT_SHOWN_TEXT}
+    return block
+
+
 def relative_backtest_payload(result: Mapping[str, Any], benchmark_key: str | None) -> dict[str, Any]:
     """``windows``, ``annual_table`` und ``relative_metrics`` (H-314 W4-2 §5).
 
     Brutto = Strategie vor Gebuehren gegen Benchmark vor Gebuehren; netto =
     Strategie nach Gebuehren gegen den Benchmark wie konfiguriert (Index vor
-    Kosten bzw. nach seiner Seitengebuehr). Ohne Strategie-Pfad keine Werte."""
+    Kosten bzw. nach seiner Seitengebuehr). Ohne Strategie-Pfad keine Werte.
+    Steht der Benchmark vor Gebuehren, die Strategie nach Gebuehren, ist netto
+    nicht gleichwertig (``comparison``): IR, Differenz CAGR und jaehrliche
+    Differenz netto werden nicht ausgewiesen (H-324 P1-2)."""
     soll = result.get("soll")
     s_net = _exact_side(soll, "net")
     if s_net is None:
-        return {"windows": None, "annual_table": None, "relative_metrics": None}
+        return {"windows": None, "annual_table": None, "relative_metrics": None, "comparison": None}
     bench = result.get(benchmark_key) if benchmark_key else None
+    comparison = _comparison_block(soll, bench if _exact_side(bench, "net") is not None else None)
     sides = {basis: (_exact_side(soll, basis), _exact_side(bench, basis)) for basis in ("gross", "net")}
     years_s = _full_years(s_net)
     years_b = _full_years(sides["net"][1]) if sides["net"][1] is not None else None
@@ -2373,9 +2436,16 @@ def relative_backtest_payload(result: Mapping[str, Any], benchmark_key: str | No
         {"year": p["year"], "from_date": p["from_date"], "to_date": p["to_date"],
          "strategy_gross_bps": gross_partial.get(p["year"]), "strategy_net_bps": p["return_bps"]}
         for p in (s_net.get("partial") or ())]
+    if not comparison["net_equivalent"]:
+        for row in table["rows"]:
+            row["active_net_bps"] = None
+        table["rounding_note"] = any(
+            row.get("active_gross_bps") is not None
+            and row["active_gross_bps"] != row["strategy_gross_bps"] - row["benchmark_gross_bps"]
+            for row in table["rows"])
     table["rounding_note_text"] = BACKTEST_ROUNDING_NOTE_TEXT if table["rounding_note"] else None
     if bench is None or sides["net"][1] is None:
-        return {"windows": out_windows, "annual_table": table,
+        return {"windows": out_windows, "annual_table": table, "comparison": comparison,
                 "relative_metrics": {"available": False, "note": BACKTEST_NO_BENCHMARK_TEXT}}
     relative: dict[str, Any] = {"available": True, "note": None,
                                 "daily_note": BACKTEST_DAILY_STANDARD_TEXT
@@ -2391,8 +2461,11 @@ def relative_backtest_payload(result: Mapping[str, Any], benchmark_key: str | No
             b_ret, _b_span = _window_series(b_exact, key, span)
             block[basis] = _relative_with_texts(compute_relative_metrics(
                 s_ret, b_ret, int(s_exact["periods_per_year"]), span_years=s_span), result)
+            if basis == "net" and not comparison["net_equivalent"] and block[basis]["reason_code"] is None:
+                _mark_not_equivalent(block[basis])
         relative[key] = block
-    return {"windows": out_windows, "annual_table": table, "relative_metrics": relative}
+    return {"windows": out_windows, "annual_table": table, "relative_metrics": relative,
+            "comparison": comparison}
 
 
 def _strip_exact(result: dict) -> None:
@@ -2749,6 +2822,7 @@ def required_notices_for_result(result: Mapping[str, Any], *, currency: str) -> 
         benchmark_fee_label=_benchmark_fee_label(result),
         return_basis_series=return_basis_series_for_result(result),
         data_source_series=data_source_series_for_result(result),
+        fee_schedule=bool(result.get("fee_schedule")),  # H-324 P1-1 (b)
     )
     return _with_side_fee_notices(notices, result, benchmark_present)
 

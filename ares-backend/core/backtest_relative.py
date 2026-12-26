@@ -22,6 +22,9 @@ from typing import Any, Sequence
 
 REASON_RELATIVE_NOT_MEASURABLE = "BACKTEST_RELATIVE_NOT_MEASURABLE"
 REASON_TE_ZERO = "BACKTEST_TE_ZERO"
+#: H-324 P2-6: TE unter 0.005 bp p.a. gilt als 0 (Gleitkommarauschen, z. B.
+#: konstante aktive Rendite) -- sonst entstuende eine riesige IR aus Rauschen.
+TE_ZERO_TOLERANCE_BPS = 0.005
 REASON_ROLLING_WINDOW_SHORT = "BACKTEST_ROLLING_WINDOW_SHORT"
 # Unter so vielen Jahreswerten sind TE und IR statistisch unsicher (W4-2 §11).
 FEW_YEARS_THRESHOLD = 10
@@ -74,7 +77,8 @@ def compute_relative_metrics(
     te = sd * p ** 0.5
     out["active_mean_bps"] = mean * p
     out["te_bps"] = int(round(te))
-    if sd <= 0:
+    if te < TE_ZERO_TOLERANCE_BPS:
+        out["te_bps"] = 0
         out["ir_status"] = {"reason_code": REASON_TE_ZERO}
     else:
         out["ir_x100"] = int(round(mean * p / te * 100))

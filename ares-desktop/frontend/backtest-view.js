@@ -105,16 +105,20 @@ function btUP(m, k){ return fmtPct(Number(m[k] || 0), btDec(k)); }
 // (relative_metrics, annual_table, windows), keine eigene Rechnung hier;
 // gleiche Formate wie im PDF (services/pdf/components/backtest_metrics.py).
 // Nur createElement/textContent (CSP, kein innerHTML).
-var BT_NM = 'nicht messbar';
+var BT_NM = 'nicht messbar', BT_NS = 'nicht ausgewiesen';
 function btEl(tag, text, style){
   var e = document.createElement(tag);
   if(text != null) e.textContent = String(text);
   if(style) e.setAttribute('style', style);
   return e;
 }
-function btRelCell(rel, key, reasons){
+function btRelCell(rel, key, reasons, hidden){
   if(!rel) return BT_NM;
-  var v = rel[key];
+  var v = rel[key], ns = rel.not_shown;
+  if(v == null && ns && (ns.keys || []).indexOf(key) >= 0){
+    if(hidden && ns.text && hidden.indexOf(ns.text + '.') < 0) hidden.push(ns.text + '.');
+    return BT_NS;
+  }
   if(v == null){
     if(rel.note && reasons.indexOf(String(rel.note)) < 0) reasons.push(String(rel.note));
     return BT_NM;
@@ -141,10 +145,13 @@ function btTable(head, rows, testid){
   return t;
 }
 function btRelativeEls(data){
-  var out = [], rel = data.relative_metrics || {}, win = data.windows || {};
-  var bases = btGrossOnly(data) ? [['gross', 'vor Gebühren']] : [['gross', 'vor Gebühren'], ['net', 'nach Gebühren']];
+  var out = [], rel = data.relative_metrics || {}, win = data.windows || {}, cmp = data.comparison || {};
+  var gl = cmp.group_labels || {gross: 'vor Gebühren', net: 'nach Gebühren'}, bl = cmp.benchmark_labels || gl;
+  var bases = btGrossOnly(data) ? [['gross', gl.gross]] : [['gross', gl.gross], ['net', gl.net]];
+  var warn = (!btGrossOnly(data) && cmp.net_equivalent === false && cmp.text) ? cmp.text : '';
+  function btWarn(){ if(warn) out.push(btEl('div', warn, 'font-size:12px;color:var(--rd,#7f1d1d)')); }
   if(rel.available){
-    var head = ['Fenster', 'Zeitraum'], rows = [], reasons = [];
+    var head = ['Fenster', 'Zeitraum'], rows = [], reasons = [], hidden = [];
     bases.forEach(function(b){ head.push('Differenz CAGR ' + b[1], 'Tracking Error ' + b[1], 'Information Ratio ' + b[1]); });
     ['standard', 'rolling_5', 'rolling_10'].forEach(function(k){
       var w = win[k] || {}, r = [w.label || k];
@@ -153,13 +160,15 @@ function btRelativeEls(data){
         r.push(w.start_year + '–' + w.end_year + ' (' + w.years + ' J.)');
         bases.forEach(function(b){
           var blk = (rel[k] || {})[b[0]];
-          ['cagr_diff_bps', 'te_bps', 'ir_x100'].forEach(function(m){ r.push(btRelCell(blk, m, reasons)); });
+          ['cagr_diff_bps', 'te_bps', 'ir_x100'].forEach(function(m){ r.push(btRelCell(blk, m, reasons, hidden)); });
         });
       }
       rows.push(r);
     });
     out.push(btTable(head, rows, 'bt-relative-table'));
     if(reasons.length) out.push(btEl('div', BT_NM + ': ' + reasons.join(' '), 'font-size:12px;color:var(--n5)'));
+    if(hidden.length) out.push(btEl('div', hidden.join(' '), 'font-size:12px;color:var(--n5)'));
+    btWarn();
     if(rel.daily_note) out.push(btEl('div', rel.daily_note, 'font-size:12px;color:var(--n5)'));
   } else if(rel.note){
     out.push(btEl('div', rel.note, 'font-size:12px;color:var(--n5)'));
@@ -167,17 +176,19 @@ function btRelativeEls(data){
   var tab = data.annual_table || {}, ar = tab.rows || [];
   if(ar.length){
     var withBm = ar[0].benchmark_net_bps != null, h = ['Jahr'];
-    bases.forEach(function(b){ h.push('Strategie ' + b[1]); if(withBm) h.push('Benchmark ' + b[1], 'Differenz ' + b[1]); });
+    bases.forEach(function(b){ h.push('Strategie ' + b[1]); if(withBm) h.push('Benchmark ' + bl[b[0]], 'Differenz ' + b[1]); });
     var yr = ar.map(function(row){
       var r = [String(row.year)];
       bases.forEach(function(b){
         r.push(fmtSignedPct(row['strategy_' + b[0] + '_bps'], 2));
-        if(withBm) r.push(fmtSignedPct(row['benchmark_' + b[0] + '_bps'], 2), fmtSignedPct(row['active_' + b[0] + '_bps'], 2));
+        var a = row['active_' + b[0] + '_bps'];
+        if(withBm) r.push(fmtSignedPct(row['benchmark_' + b[0] + '_bps'], 2), a == null ? BT_NS : fmtSignedPct(a, 2));
       });
       return r;
     });
     out.push(btEl('div', 'Jahresrenditen', 'font-size:12px;font-weight:700;color:var(--n8);margin:8px 0 6px;text-transform:uppercase;letter-spacing:0.06em'));
     out.push(btTable(h, yr, 'bt-annual-table'));
+    if(withBm) btWarn();
     if(tab.rounding_note_text) out.push(btEl('div', tab.rounding_note_text, 'font-size:12px;color:var(--n5)'));
   }
   return out;

@@ -138,15 +138,18 @@ def test_api_carries_relative_metrics_annual_table_and_windows(sf):  # noqa: F81
     years = [r["year"] for r in table["rows"]]
     assert (win["standard"]["start_year"], win["standard"]["end_year"]) == (years[0], years[-1])
     # Orakel aus den Tabellenzeilen (gerundet) -- TE stimmt auf 1 bp
-    for basis in ("gross", "net"):
+    for basis in ("gross",):
         act = [r[f"active_{basis}_bps"] for r in table["rows"]]
         got = rel["standard"][basis]
         if len(act) >= 2 and statistics.stdev(act) > 0:
             assert abs(got["te_bps"] - statistics.stdev(act)) <= 1.0
-    # netto = Strategie nach Gebuehr gegen Benchmark wie konfiguriert (hier vor Kosten)
+    # netto = Strategie nach Gebuehr gegen Benchmark wie konfiguriert (hier vor Kosten):
+    # nicht gleichwertig -> Differenz netto nicht ausgewiesen (H-324 P1-2)
     for r in table["rows"]:
         assert r["benchmark_net_bps"] == r["benchmark_gross_bps"]
         assert r["strategy_net_bps"] < r["strategy_gross_bps"]
+        assert r["active_net_bps"] is None
+    assert res["comparison"]["net_equivalent"] is False
     assert "_exact" not in json.dumps(res)  # interne Reihen nie in der Ausgabe
 
 
@@ -192,10 +195,14 @@ def test_channel_parity_api_app_pdf(sf):  # noqa: F811
         if block["ir_x100"] is not None:
             ir = format_ir(block["ir_x100"])
             assert ir in app and ir in pdf, (basis, ir)
+        if block.get("not_shown"):
+            assert block["cagr_diff_bps"] is None and block["ir_x100"] is None
+            assert "nicht ausgewiesen" in app and "nicht ausgewiesen" in pdf
+            continue
         cd = _pct(block["cagr_diff_bps"])
         assert cd in app and cd in pdf
     for row in res["annual_table"]["rows"]:
-        for key in ("strategy_gross_bps", "strategy_net_bps", "benchmark_gross_bps", "active_net_bps"):
+        for key in ("strategy_gross_bps", "strategy_net_bps", "benchmark_gross_bps", "active_gross_bps"):
             cell = _pct(row[key])
             assert cell in app, (row["year"], key, cell)
             assert cell in pdf, (row["year"], key, cell)
@@ -323,34 +330,62 @@ def test_fee_comparison_is_a_real_table_with_equal_columns():
     assert "·" not in " ".join(getattr(c, "text", "") for c in t._cellvalues[1])
 
 
-def _acceptance_pdf(SF, *, benchmark_fee: bool) -> bytes:
+def _short_mandate(SF) -> str:
+    """Prüferfall H-324 P2-4: nur 3 volle Jahre (unter der Mindestdauer BT-08)."""
+    from datetime import datetime
+
+    from models.allocation import OptimizerPolicy, TargetAllocation
+    from models.tenant import Tenant
+    from tests.test_h292_bt01_backtest_fx import DE, _annual, _mandate
+    from tests.test_h318a_backtest_fee_basis import R, _fee
+
+    mid = _mandate(SF, weights=W)
+    for y in (2021, 2022, 2023):
+        _annual(SF, y, dict(zip(DE, R[y])), currency="CHF")
+    with SF() as s:
+        ta = s.query(TargetAllocation).filter(TargetAllocation.mandate_id == mid).one()
+        s.get(OptimizerPolicy, ta.policy_id).fee_model_json = _fee(100)
+        if s.get(Tenant, "main") is None:
+            t = datetime.utcnow().isoformat()
+            s.add(Tenant(id="main", display_name="T", slug="main", vat_liable=1, vat_rate_bps=810,
+                         created_at=t, updated_at=t))
+        s.commit()
+    return mid
+
+
+def _acceptance_pdf(SF, *, benchmark_fee: bool, case: str = "acceptance") -> bytes:
     from routers.pdf_reports import _build_backtest_data
     from services.pdf.base import PDFContext
     from services.pdf.reportlab_renderer import ReportLabRenderer
     from tests.test_int3e_backtest_side_fee_page_fill import SIDE_FEE
 
-    mid = _seed(SF, ta_policy_fee=100)
+    mid = _short_mandate(SF) if case == "short" else _seed(SF, ta_policy_fee=100)
     if benchmark_fee:
         with SF() as s:
             s.get(Mandate, mid).benchmark_fee_json = json.dumps(SIDE_FEE, sort_keys=True, separators=(",", ":"))
             s.commit()
+    weights = dict(W) if case == "acceptance" else dict(BENCH_W)
     with SF() as s:
         data = _build_backtest_data(s.get(Mandate, mid), s, start_year=None, end_year=None,
-                                    benchmark_weights_bps=dict(W))
+                                    benchmark_weights_bps=weights)
     ctx = PDFContext(mandate_name="Muster Grüter", advisor_name="Zoë Ärni", report_date=date(2026, 12, 26),
                      base_currency="CHF", mandate_type="Anlageberatung", jurisdiction="CH")
     return ReportLabRenderer().render_backtest(ctx, data)
 
 
-@pytest.mark.parametrize("benchmark_fee", [False, True], ids=["benchmark-brutto", "gebuehr-je-seite"])
-def test_pdf_has_no_half_empty_middle_page(sf, benchmark_fee):  # noqa: F811
+@pytest.mark.parametrize("benchmark_fee,case", [
+    (False, "acceptance"), (True, "acceptance"), (False, "soll_ne_bench"), (True, "soll_ne_bench"),
+    (False, "short")], ids=["benchmark-brutto", "gebuehr-je-seite", "soll-ne-bench-brutto",
+                            "soll-ne-bench-gebuehr", "kurzer-zeitraum"])
+def test_pdf_has_no_half_empty_middle_page(sf, benchmark_fee, case):  # noqa: F811
     """Punkt 3 (int3e-Befund 4): keine Seite vor der letzten bleibt halb leer
     (vorher Seite 4 zu rund 45 % leer: Rechtliche Hinweise + Pruefnummer als Block)."""
     import io
 
     from pypdf import PdfReader
 
-    reader = PdfReader(io.BytesIO(_acceptance_pdf(sf, benchmark_fee=benchmark_fee)))
+    reader = PdfReader(io.BytesIO(_acceptance_pdf(sf, benchmark_fee=benchmark_fee, case=case)))
+    assert len(reader.pages) == 5, case  # kein Zusatzblatt mit einem einzelnen Absatz
     footer = 24 * 72 / 25.4  # MARGIN_BOTTOM + Footer-Reserve (ab Seitenunterkante)
     for number, page in list(enumerate(reader.pages, start=1))[1:-1]:
         height = float(page.mediabox.height)
@@ -377,3 +412,117 @@ def test_partial_calendar_year_never_enters_the_annual_table():
     assert [y for y, _r in yearly] == [2020, 2021]
     assert [p["year"] for p in partial] == [2022]
     assert partial[0]["return_bps"] == 500
+
+
+# ---------------------------------------------------------------------------
+# H-324 P1-2 (H-315 §1/§6): Benchmark vor Gebühren -> netto nicht gleichwertig
+# ---------------------------------------------------------------------------
+BENCH_W = {"equities": 3000, "bonds": 5000, "real_estate": 500, "alternatives": 0, "liquidity": 1500}
+
+
+def _run_bench(SF, mid):
+    from services.backtest_strategy import run_strategy_backtest
+
+    with SF() as s:
+        return run_strategy_backtest(s, s.get(Mandate, mid), benchmark_weights_bps=dict(BENCH_W),
+                                     resolution="annual")
+
+
+def _side_fee(SF, mid):
+    from tests.test_int3e_backtest_side_fee_page_fill import SIDE_FEE
+
+    with SF() as s:
+        s.get(Mandate, mid).benchmark_fee_json = json.dumps(SIDE_FEE, sort_keys=True, separators=(",", ":"))
+        s.commit()
+
+
+def test_gross_benchmark_hides_net_ir_and_return_differences_in_every_channel(sf):  # noqa: F811
+    from core.customer_terms import BACKTEST_NOT_EQUIVALENT_TABLE_TEXT
+    from core.reason_codes import ReasonCode
+
+    mid = _seed(sf, ta_policy_fee=100)
+    res = _run_bench(sf, mid)
+    cmp = res["comparison"]
+    assert cmp["net_equivalent"] is False
+    assert cmp["reason_code"] == ReasonCode.BACKTEST_COMPARISON_NOT_EQUIVALENT.value
+    for key in ("standard", "rolling_5"):
+        net, gross = res["relative_metrics"][key]["net"], res["relative_metrics"][key]["gross"]
+        assert net["te_bps"] is not None and net["te_bps"] > 0  # TE bleibt als Risikomass
+        assert net["ir_x100"] is None and net["cagr_diff_bps"] is None
+        assert net["not_shown"]["reason_code"] == ReasonCode.BACKTEST_COMPARISON_NOT_EQUIVALENT.value
+        assert gross["ir_x100"] is not None and gross["cagr_diff_bps"] is not None
+    assert all(r["active_net_bps"] is None and r["active_gross_bps"] is not None
+               for r in res["annual_table"]["rows"])
+    app = " ".join(_app_texts(res))
+    pages = _pdf_pages_bench(sf, mid)
+    pdf = " ".join(pages)
+    for text in (app, pdf):
+        assert "Benchmark nach Gebühren" not in text
+        assert "Benchmark vor Gebühren" in text
+        assert "nicht ausgewiesen – Vergleich nicht gleichwertig (Benchmark vor Gebühren)" in text
+    # Warnsatz bei jeder betroffenen Tabelle: Jahresrenditen und Zeitfenster
+    flat = " ".join(" ".join(BACKTEST_NOT_EQUIVALENT_TABLE_TEXT.split()) for _ in [0])
+    assert app.count(flat) == 2
+    assert pdf.count(flat) == 2
+
+
+def _pdf_pages_bench(SF, mid) -> list[str]:
+    from routers.pdf_reports import _build_backtest_data
+    from services.pdf.base import PDFContext
+    from services.pdf.reportlab_renderer import ReportLabRenderer
+
+    with SF() as s:
+        data = _build_backtest_data(s.get(Mandate, mid), s, start_year=None, end_year=None,
+                                    benchmark_weights_bps=dict(BENCH_W))
+        ctx = PDFContext(mandate_name="T", advisor_name="A", report_date=date(2026, 12, 26), base_currency="CHF")
+        pdf = ReportLabRenderer().render_backtest(ctx, data)
+    return [" ".join((p.extract_text() or "").split()) for p in PdfReader(BytesIO(pdf)).pages]
+
+
+def test_side_fee_benchmark_net_metrics_use_the_net_benchmark(sf):  # noqa: F811
+    """Gebühr je Seite: netto gleichwertig; TE/IR/Differenz CAGR netto aus
+    Strategie netto gegen Benchmark netto (Orakel aus den Jahreszeilen)."""
+    mid = _seed(sf, ta_policy_fee=100)
+    _side_fee(sf, mid)
+    res = _run_bench(sf, mid)
+    assert res["comparison"]["net_equivalent"] is True
+    rows = res["annual_table"]["rows"]
+    assert all(r["benchmark_net_bps"] < r["benchmark_gross_bps"] for r in rows)
+    net = res["relative_metrics"]["standard"]["net"]
+    act = [r["active_net_bps"] for r in rows]
+    assert act == [r["strategy_net_bps"] - r["benchmark_net_bps"] for r in rows] or res["annual_table"]["rounding_note"]
+    assert abs(net["te_bps"] - statistics.stdev(act)) <= 1.0
+    cagr_s = _cagr_oracle([r["strategy_net_bps"] for r in rows])
+    cagr_b = _cagr_oracle([r["benchmark_net_bps"] for r in rows])
+    assert abs(net["cagr_diff_bps"] - float(cagr_s - cagr_b) * 10_000) <= 2.0
+    assert net["ir_x100"] == round(statistics.mean(act) / statistics.stdev(act) * 100) or \
+        abs(net["ir_x100"] - statistics.mean(act) / statistics.stdev(act) * 100) <= 3
+
+
+def test_te_noise_counts_as_zero():
+    """H-324 P2-6: konstante aktive Rendite mit Rauschen 1e-12 -> TE 0, keine IR."""
+    from core.backtest_relative import compute_relative_metrics
+    from core.reason_codes import ReasonCode
+
+    bench = [500.0, 300.0, 800.0, -200.0, 1000.0]
+    strat = [b + 50.0 + (1e-12 if i % 2 else -1e-12) for i, b in enumerate(bench)]
+    out = compute_relative_metrics(strat, bench, 1)
+    assert out["te_bps"] == 0 and out["ir_x100"] is None
+    assert out["ir_status"]["reason_code"] == ReasonCode.BACKTEST_TE_ZERO.value
+
+
+def test_short_period_reason_is_stated_once_in_full(sf):  # noqa: F811
+    """H-324 P2-4: «Zeitraum zu kurz …» einmal ausgeschrieben (Kennzahlen), sonst Verweis."""
+
+    pdf = _acceptance_pdf(sf, benchmark_fee=False, case="short")
+    flat = " ".join(" ".join((p.extract_text() or "").split()) for p in PdfReader(BytesIO(pdf)).pages)
+    assert flat.count("Zeitraum zu kurz für Kennzahlen") == 1
+    assert "Grund siehe Kennzahlen" in flat
+
+
+def test_fee_table_rounding_footnote_when_rounded_values_differ(sf):  # noqa: F811
+    """H-324 P2-13: Prüferfall 110'874 - 102'519 = 8'355, ausgewiesen 8'354 -> Fussnote."""
+    pdf = _acceptance_pdf(sf, benchmark_fee=True, case="soll_ne_bench")
+    flat = " ".join(" ".join((p.extract_text() or "").split()) for p in PdfReader(BytesIO(pdf)).pages)
+    assert "CHF 110'874" in flat and "CHF 102'519" in flat and "CHF 8'354" in flat
+    assert "kann um 1 Franken von der Differenz der gerundeten Werte abweichen" in flat

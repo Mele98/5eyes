@@ -14,6 +14,7 @@ from reportlab.platypus import Paragraph, Table, TableStyle
 from core.fee_agreement import benchmark_fee_notice_label, with_side_fee_notices  # H-316
 from core.customer_terms import (
     BACKTEST_METRIC_PCT_DECIMALS as _DEC,
+    BACKTEST_NOT_SHOWN_CELL,
     DRAWDOWN_LABEL_ANNUAL,
     benchmark_basis_short as _benchmark_basis_short,
     fund_cost_basis,
@@ -109,7 +110,8 @@ def fee_component_labels(components) -> list[tuple[str, str]]:
 def backtest_notices(*, currency, resolution_used, strategy_fee_bps, fee_basis, benchmark_fee_bps,
                      benchmark_present, fee_components, return_currency, converted_currencies,
                      return_basis_series, data_source_series=None, fee_source=None,
-                     fee_deduction=None, benchmark_side_fee=None, comparison_equivalence=None) -> list[dict]:
+                     fee_deduction=None, benchmark_side_fee=None, comparison_equivalence=None,
+                     fee_schedule=False) -> list[dict]:
     """Pflichthinweise der Backtest-Darstellung (Backtest-PDF und Depotcheck),
     Texte aus core/customer_terms.py (H-292 BT-07, H-306)."""
     fee = max(0, int(strategy_fee_bps or 0))
@@ -129,6 +131,7 @@ def backtest_notices(*, currency, resolution_used, strategy_fee_bps, fee_basis, 
         return_basis_series=return_basis_series,
         data_source_series=data_source_series,
         **strategy_vat(fee, fee_deduction),
+        fee_schedule=bool(fee_schedule),
     )
     # H-316: Gleichwertigkeit und Produktkosten wie API/App (core.fee_agreement).
     return with_side_fee_notices(notices, benchmark_side_fee, comparison_equivalence, bool(benchmark_present),
@@ -305,6 +308,7 @@ def _cell_style():
 # echte Tabellen. Keine Rechnung hier: nur Anzeige der gelieferten Werte.
 # ---------------------------------------------------------------------------
 REFERENCE_CELL = "Bezugsgrösse"
+WINDOWS_REASON_SEE_METRICS = "Zeitraum zu kurz, Grund siehe Kennzahlen."
 
 
 def format_te(bps) -> str:
@@ -315,11 +319,17 @@ def format_ir(x100) -> str:
     return format_minor_number(int(x100), decimals=2)
 
 
-def relative_cell(rel: Mapping | None, key: str, reasons: list) -> str:
-    """Zelle einer relativen Kennzahl; ``None`` = «nicht messbar» mit Grund."""
+def relative_cell(rel: Mapping | None, key: str, reasons: list, not_shown: list | None = None) -> str:
+    """Zelle einer relativen Kennzahl; ``None`` = «nicht messbar» mit Grund,
+    bei nicht gleichwertigem Vergleich «nicht ausgewiesen» (H-324 P1-2)."""
     if not rel:
         return METRIC_NOT_MEASURABLE
     value = rel.get(key)
+    hidden = rel.get("not_shown") or {}
+    if value is None and key in (hidden.get("keys") or ()):
+        if not_shown is not None and hidden.get("text") and hidden["text"] not in not_shown:
+            not_shown.append(str(hidden["text"]))
+        return BACKTEST_NOT_SHOWN_CELL
     if value is None:
         note = rel.get("note")
         if note and note not in reasons:
@@ -353,6 +363,7 @@ def make_gross_net_metrics_table(
     na_seen: list[bool] = []
     base_na: list[bool] = []  # eine Grund-Kennzahl fehlt (sonst nur der relative Grund)
     reasons: list[str] = []
+    not_shown: list[str] = []
 
     def cell(text: str, *, bold=False, neg=False):
         inner = _esc(str(text))
@@ -380,7 +391,7 @@ def make_gross_net_metrics_table(
             if ref:
                 out.append(cell(REFERENCE_CELL))
                 continue
-            text = relative_cell(rel, key, reasons)
+            text = relative_cell(rel, key, reasons, not_shown)
             if text == METRIC_NOT_MEASURABLE:
                 na_seen.append(True)
             out.append(cell(text))
@@ -405,18 +416,21 @@ def make_gross_net_metrics_table(
         relative_row("Differenz CAGR zur Vergleichsgrösse", "cagr_diff_bps")
     metric_row("Startwert", "start_value_rappen", lambda v: _fmt_chf(v, currency, value_basis))
     metric_row("Endwert", "end_value_rappen", lambda v: _fmt_chf(v, currency, value_basis), bold=True)
+    foot: list[str] = []
     if na_seen:
         base = (unmeasurable_reasons([m for _l, m, _r, _ref in columns], unmeasurable_reason)
                 if base_na else [])
-        reason = " ".join(dict.fromkeys(base + reasons))
-        rows.append([Paragraph(f'<font color="#475569">{_esc(METRIC_NOT_MEASURABLE)}: {_esc(reason)}</font>',
+        foot.append(f"{METRIC_NOT_MEASURABLE}: " + " ".join(dict.fromkeys(base + reasons)))
+    foot += [f"{t}." for t in not_shown]
+    if foot:
+        rows.append([Paragraph(f'<font color="#475569">{_esc(" ".join(foot))}</font>',
                                _cell_style())] + [""] * len(columns))
     page_width, _ = PAGE_SIZE
     table_width = page_width - 24 * mm
     first = 0.30 if len(columns) >= 3 else 0.40
     col_widths = [table_width * first] + [table_width * (1 - first) / len(columns)] * len(columns)
     table = Table(rows, colWidths=col_widths, repeatRows=1)
-    table.setStyle(_grid_style(row_padding, span_last=bool(na_seen), n_rows=len(rows)))
+    table.setStyle(_grid_style(row_padding, span_last=bool(foot), n_rows=len(rows)))
     return table
 
 
@@ -459,19 +473,33 @@ def make_fee_comparison_table(rows: list[tuple[str, str, str, str, str, str]], *
     return table
 
 
+def _group_labels(comparison: Mapping | None) -> tuple[dict, dict]:
+    """Spaltengruppen und Benchmark-Beschriftung je Basis vom Server (H-324 P1-2)."""
+    comparison = comparison or {}
+    groups = dict(comparison.get("group_labels") or {"gross": "vor Gebühren", "net": "nach Gebühren"})
+    bench = dict(comparison.get("benchmark_labels") or {"gross": "", "net": ""})
+    return groups, bench
+
+
 def make_annual_returns_table(table: Mapping, *, with_benchmark: bool, gross_only: bool,
+                              comparison: Mapping | None = None, foot: list[str] | None = None,
                               row_padding: float = 1.2) -> Table:
     """Jahresrenditen je vollem Kalenderjahr (aus ``annual_table`` des Rechenkerns):
-    Strategie, Benchmark und Differenz, vor und (mit Vereinbarung) nach Gebühren."""
+    Strategie, Benchmark und Differenz, vor und (mit Vereinbarung) nach Gebühren.
+    Nicht gleichwertig (Benchmark vor Gebühren): Benchmark «vor Gebühren»
+    beschriftet, Differenz netto «nicht ausgewiesen»."""
     pct = lambda v: _fmt_signed_pct_bps(int(v), decimals=2)  # noqa: E731
-    groups = [("gross", "vor Gebühren")] + ([] if gross_only else [("net", "nach Gebühren")])
+    labels, bench_labels = _group_labels(comparison)
+    groups = [("gross", labels["gross"])] + ([] if gross_only else [("net", labels["net"])])
     per = 3 if with_benchmark else 1
     top = [_text_cell("", right=False)]
     sub = [_text_cell("Jahr", right=False, bold=True)]
-    for _basis, label in groups:
+    for basis, label in groups:
         top += [_text_cell(label, right=False, bold=True)] + [""] * (per - 1)
+        bench_head = "Benchmark" + (f" {bench_labels[basis]}" if bench_labels.get(basis) != label
+                                    and bench_labels.get(basis) else "")
         sub += [_text_cell("Strategie", bold=True)] + (
-            [_text_cell("Benchmark", bold=True), _text_cell("Differenz", bold=True)] if with_benchmark else [])
+            [_text_cell(bench_head, bold=True), _text_cell("Differenz", bold=True)] if with_benchmark else [])
     data = [top, sub]
     for row in table.get("rows") or ():
         cells = [_text_cell(str(row["year"]), right=False)]
@@ -479,13 +507,17 @@ def make_annual_returns_table(table: Mapping, *, with_benchmark: bool, gross_onl
             cells.append(_text_cell(pct(row[f"strategy_{basis}_bps"])))
             if with_benchmark:
                 cells.append(_text_cell(pct(row[f"benchmark_{basis}_bps"])))
-                cells.append(_text_cell(pct(row[f"active_{basis}_bps"])))
+                active = row.get(f"active_{basis}_bps")
+                cells.append(_text_cell(BACKTEST_NOT_SHOWN_CELL if active is None else pct(active)))
         data.append(cells)
+    # H-324 P2-4: Fussnoten als letzte Zeile -- sie brechen nie allein um.
+    if foot:
+        data.append([_text_cell(" ".join(foot), right=False)] + [""] * (len(groups) * per))
     page_width, _ = PAGE_SIZE
     w = page_width - 24 * mm
     n = len(groups) * per
     widths = [w * 0.16] + [w * 0.84 / n] * n
-    style = _grid_style(row_padding, header_rows=2)
+    style = _grid_style(row_padding, header_rows=2, span_last=bool(foot), n_rows=len(data))
     for g in range(len(groups)):
         style.add("SPAN", (1 + g * per, 0), (g * per + per, 0))
         style.add("LINEBELOW", (1 + g * per, 0), (g * per + per, 0), 0.5, COLOR_BORDER)
@@ -494,10 +526,13 @@ def make_annual_returns_table(table: Mapping, *, with_benchmark: bool, gross_onl
     return tbl
 
 
-def make_windows_table(windows: Mapping, relative: Mapping, *, gross_only: bool, row_padding: float = 1.4) -> Table:
+def make_windows_table(windows: Mapping, relative: Mapping, *, gross_only: bool,
+                       comparison: Mapping | None = None, shown_reason: str | None = None,
+                       row_padding: float = 1.4) -> Table:
     """Feste Zeitfenster (Standard, letzte 5 und 10 volle Jahre) mit Differenz
     CAGR, Tracking Error und Information Ratio je Basis."""
-    groups = [("gross", "vor Gebühren")] + ([] if gross_only else [("net", "nach Gebühren")])
+    labels, _bench = _group_labels(comparison)
+    groups = [("gross", labels["gross"])] + ([] if gross_only else [("net", labels["net"])])
     top = [_text_cell("", right=False), ""]
     sub = [_text_cell("Fenster", right=False, bold=True), _text_cell("Zeitraum", right=False, bold=True)]
     for _b, label in groups:
@@ -507,6 +542,7 @@ def make_windows_table(windows: Mapping, relative: Mapping, *, gross_only: bool,
     data = [top, sub]
     spans = []
     reasons: list[str] = []
+    not_shown: list[str] = []
     for key in ("standard", "rolling_5", "rolling_10"):
         win = windows.get(key) or {}
         cells = [_text_cell(str(win.get("label") or key), right=False)]
@@ -519,16 +555,24 @@ def make_windows_table(windows: Mapping, relative: Mapping, *, gross_only: bool,
             for basis, _label in groups:
                 rel = (relative.get(key) or {}).get(basis)
                 for metric in ("cagr_diff_bps", "te_bps", "ir_x100"):
-                    cells.append(_text_cell(relative_cell(rel, metric, reasons)))
+                    cells.append(_text_cell(relative_cell(rel, metric, reasons, not_shown)))
         data.append(cells)
-    if reasons:
-        data.append([_text_cell(f"{METRIC_NOT_MEASURABLE}: " + " ".join(reasons), right=False)]
-                    + [""] * (1 + 3 * len(groups)))
+    # H-324 P1-2: der Warnsatz steht IN der Tabelle (letzte Zeile), nie allein
+    # auf der Folgeseite; er erklaert «nicht ausgewiesen».
+    warn = (comparison or {}).get("text") if not_shown else None
+    if shown_reason:
+        # H-324 P2-4: der Grund steht schon unter den Kennzahlen -- nur verweisen.
+        reasons = [WINDOWS_REASON_SEE_METRICS if r == shown_reason else r for r in reasons]
+        reasons = list(dict.fromkeys(reasons))
+    foot = ([f"{METRIC_NOT_MEASURABLE}: " + " ".join(reasons)] if reasons else []) + (
+        [str(warn)] if warn else [f"{t}." for t in not_shown])
+    if foot:
+        data.append([_text_cell(" ".join(foot), right=False)] + [""] * (1 + 3 * len(groups)))
     page_width, _ = PAGE_SIZE
     w = page_width - 24 * mm
     n = 3 * len(groups)
-    widths = [w * 0.16, w * 0.18] + [w * 0.66 / n] * n
-    style = _grid_style(row_padding, header_rows=2, span_last=bool(reasons), n_rows=len(data))
+    widths = [w * 0.13, w * 0.14] + [w * 0.73 / n] * n  # H-324: «nicht ausgewiesen» einzeilig
+    style = _grid_style(row_padding, header_rows=2, span_last=bool(foot), n_rows=len(data))
     for g in range(len(groups)):
         style.add("SPAN", (2 + g * 3, 0), (4 + g * 3, 0))
         style.add("LINEBELOW", (2 + g * 3, 0), (4 + g * 3, 0), 0.5, COLOR_BORDER)

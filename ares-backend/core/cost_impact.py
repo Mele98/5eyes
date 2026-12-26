@@ -5,16 +5,21 @@ Reines Blatt (nur Standardbibliothek): EINE Rechenstelle fuer die Tabelle
 Reporting lesen ``cost_impact_over_time``, keiner rechnet nach).
 
 Formeln (H-314 W4-3 §2), deterministisch, ohne Ein- und Auszahlungen:
-* N_0 = V_0 - K_einmalig; G_T = V_0 * (1 + mu)^T (brutto, ohne Kosten)
-* je Jahr: Kosten_t = F_MWST(N_t) + TER * N_t (+ Transaktionskosten * N_t)
-  und N_{t+1} = (N_t - Kosten_t) * (1 + mu) -- Abzug zu Jahresbeginn
+* N_0 = V_0; G_T = V_0 * (1 + mu)^T (brutto, ohne Kosten)
+* Jahr 1: Kosten_1 = K_einmalig + F_MWST(V_0) + TER * V_0 (+ Transaktions-
+  kosten * V_0) -- genau die «Gesamtkosten im ersten Jahr» des Ausweises
+  (``first_year_rappen``, eine Quelle: der Aufrufer uebergibt das Total der
+  Kostenzeilen, sonst wird es hier aus denselben Saetzen gerechnet)
+* ab Jahr 2: Kosten_t = F_MWST(N_t) + TER * N_t (+ Transaktionskosten * N_t)
+* N_{t+1} = (N_t - Kosten_t) * (1 + mu) -- Abzug zu Jahresbeginn
   (``FORECAST_COST_DEDUCTION_RULE``, wie die Prognose)
 * Differenz G_T - N_T («inkl. entgangener Rendite»), bezahlte Kosten
   sum_t Kosten_t, Renditeminderung RIY_T = (G_T/V_0)^(1/T) - (N_T/V_0)^(1/T)
 
-Bei konstantem Satz c gilt RIY = c * (1 + mu): die Renditeminderung ist
-groesser als der Kostensatz, weil die Kosten zu Jahresbeginn anfallen und die
-Rendite darauf entgeht.
+Bei konstantem Satz c (ohne einmalige Kosten und ohne Staffel) gilt
+RIY = c * (1 + mu): die Renditeminderung ist groesser als der Kostensatz, weil
+die Kosten zu Jahresbeginn anfallen und die Rendite darauf entgeht. Mit
+Staffel oder Mindestgebuehr gilt das nicht (der Satz sinkt mit dem Vermoegen).
 
 Die Jahresgebuehr F_MWST(B) kommt als Funktion vom Aufrufer
 (``core.fee_schedule.annual_fee_float`` mit Vereinbarung und MWST): ein Blatt
@@ -71,6 +76,7 @@ def cost_impact_table(
     ter_bps: int,
     transaction_bps: int | None,
     horizons: Iterable[int],
+    first_year_rappen: int | None = None,
 ) -> dict[str, Any]:
     """Tabelle je Horizont T: ``gross_rappen`` (G_T), ``net_rappen`` (N_T),
     ``difference_rappen`` (G_T - N_T), ``paid_costs_rappen`` (sum Kosten_t),
@@ -99,19 +105,20 @@ def cost_impact_table(
     def year_cost(n: float) -> float:
         return annual_fee(n) + linear * n
 
+    first_year = (float(first_year_rappen) if first_year_rappen is not None
+                  else float(one_time_rappen) + year_cost(v0))
     if mu_bps is None:
         out["reason_code"] = REASON_RETURN_ASSUMPTION_MISSING
-        n0 = v0 - float(one_time_rappen)
         rows.append({"years": 1, "gross_rappen": None, "net_rappen": None, "difference_rappen": None,
-                     "paid_costs_rappen": _rappen(year_cost(n0)), "riy_bps_x100": None})
+                     "paid_costs_rappen": _rappen(first_year), "riy_bps_x100": None})
         return out
     growth = 1.0 + int(mu_bps) / 10_000.0
-    n = v0 - float(one_time_rappen)
+    n = v0
     paid = 0.0
     last = horizons[-1]
     wanted = set(horizons)
     for t in range(1, last + 1):
-        cost = year_cost(n)
+        cost = first_year if t == 1 else year_cost(n)
         paid += cost
         n = (n - cost) * growth
         if t in wanted:

@@ -199,8 +199,9 @@ class FeeScheduleSummary(BaseModel):
     minimum_fee_rappen: Optional[int] = None
     flat_fee_rappen: Optional[int] = None
     fee_rappen: int = 0
-    effective_bps: Optional[float] = None
+    effective_bps: Optional[int] = None
     tiers_text: str = ""
+    whole_drop_limits_rappen: list[int] = Field(default_factory=list)  # H-324 P2-7
     texts: list[str] = Field(default_factory=list)
 
 

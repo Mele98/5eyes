@@ -231,7 +231,11 @@ function CostImpactBlock({ block, note }: { block: CostImpactOverTime | null | u
         </table>
       ) : null}
       {block.notes.length > 0 ? (
-        <p className="mt-2 text-micro text-ink-muted">{block.notes.join(' ')}</p>
+        <ul className="mt-2 list-disc pl-4 text-micro text-ink-muted" data-testid="cost-impact-notes">
+          {block.notes.map((note) => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
       ) : null}
     </div>
   );

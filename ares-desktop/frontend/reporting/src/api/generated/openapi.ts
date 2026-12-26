@@ -76,6 +76,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/fee-schedule/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Fee Schedule
+         * @description H-324 P1-1 (d): Pruefung (dieselbe Regel wie beim Speichern,
+         *     FEE_SCHEDULE_INVALID) und effektiver Satz fuer einen Beispielbetrag --
+         *     gerechnet von ``core.fee_schedule`` (eine Rechenstelle, keine im Browser).
+         */
+        post: operations["preview_fee_schedule_admin_fee_schedule_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/market-data/status": {
         parameters: {
             query?: never;
@@ -8941,6 +8963,156 @@ export interface components {
             /** Legacy Unexpected Unhashed */
             legacy_unexpected_unhashed: number;
         };
+        /** BacktestAnnualRowOut */
+        BacktestAnnualRowOut: {
+            /** Active Gross Bps */
+            active_gross_bps?: number | null;
+            /** Active Net Bps */
+            active_net_bps?: number | null;
+            /** Benchmark Gross Bps */
+            benchmark_gross_bps?: number | null;
+            /** Benchmark Net Bps */
+            benchmark_net_bps?: number | null;
+            /** Strategy Gross Bps */
+            strategy_gross_bps: number;
+            /** Strategy Net Bps */
+            strategy_net_bps: number;
+            /** Year */
+            year: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** BacktestAnnualTableOut */
+        BacktestAnnualTableOut: {
+            /** Partial Periods */
+            partial_periods?: Record<string, unknown>[];
+            /**
+             * Rounding Note
+             * @default false
+             */
+            rounding_note?: boolean;
+            /** Rounding Note Text */
+            rounding_note_text?: string | null;
+            /** Rows */
+            rows?: components["schemas"]["BacktestAnnualRowOut"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** BacktestComparisonOut */
+        BacktestComparisonOut: {
+            /** Benchmark Labels */
+            benchmark_labels?: {
+                [key: string]: string;
+            };
+            /** Group Labels */
+            group_labels?: {
+                [key: string]: string;
+            };
+            /** Net Equivalent */
+            net_equivalent: boolean;
+            /** Not Shown Text */
+            not_shown_text?: string | null;
+            /** Reason Code */
+            reason_code?: string | null;
+            /** Text */
+            text?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** BacktestFeeScheduleOut */
+        BacktestFeeScheduleOut: {
+            /** Start Effective Bps */
+            start_effective_bps: number;
+            /** Text */
+            text: string;
+            /** Vat Rate Bps */
+            vat_rate_bps?: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** BacktestNotShownOut */
+        BacktestNotShownOut: {
+            /** Keys */
+            keys?: string[];
+            /** Reason Code */
+            reason_code: string;
+            /** Text */
+            text: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** BacktestRelativeBasisOut */
+        BacktestRelativeBasisOut: {
+            /** Active Mean Bps */
+            active_mean_bps?: number | null;
+            /** Cagr Diff Bps */
+            cagr_diff_bps?: number | null;
+            /** Ir Status */
+            ir_status?: Record<string, unknown> | null;
+            /** Ir X100 */
+            ir_x100?: number | null;
+            not_shown?: components["schemas"]["BacktestNotShownOut"] | null;
+            /** Note */
+            note?: string | null;
+            /** Periods */
+            periods?: number | null;
+            /** Periods Per Year */
+            periods_per_year?: number | null;
+            /** Reason Code */
+            reason_code?: string | null;
+            /** Te Bps */
+            te_bps?: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** BacktestRelativeMetricsOut */
+        BacktestRelativeMetricsOut: {
+            /** Available */
+            available: boolean;
+            /** Daily Note */
+            daily_note?: string | null;
+            /** Note */
+            note?: string | null;
+            rolling_10?: components["schemas"]["BacktestRelativeWindowOut"] | null;
+            rolling_5?: components["schemas"]["BacktestRelativeWindowOut"] | null;
+            standard?: components["schemas"]["BacktestRelativeWindowOut"] | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** BacktestRelativeWindowOut */
+        BacktestRelativeWindowOut: {
+            gross?: components["schemas"]["BacktestRelativeBasisOut"] | null;
+            net?: components["schemas"]["BacktestRelativeBasisOut"] | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** BacktestWindowOut */
+        BacktestWindowOut: {
+            /** End Year */
+            end_year?: number | null;
+            /** Label */
+            label: string;
+            /** Note */
+            note?: string | null;
+            /** Reason Code */
+            reason_code?: string | null;
+            /** Start Year */
+            start_year?: number | null;
+            /** Years */
+            years?: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** BacktestWindowsOut */
+        BacktestWindowsOut: {
+            /** Full Years */
+            full_years?: number | null;
+            rolling_10?: components["schemas"]["BacktestWindowOut"] | null;
+            rolling_5?: components["schemas"]["BacktestWindowOut"] | null;
+            standard?: components["schemas"]["BacktestWindowOut"] | null;
+        } & {
+            [key: string]: unknown;
+        };
         /** BaselineProposal */
         BaselineProposal: {
             /** Matrix */
@@ -11181,6 +11353,60 @@ export interface components {
             onboarding_fee_bps?: number | null;
             /** Platform Fee Bps */
             platform_fee_bps?: number | null;
+            schedule?: components["schemas"]["FeeScheduleInput"] | null;
+        };
+        /**
+         * FeeScheduleInput
+         * @description H-324 P1-1 (d): Gebuehrenstaffel (H-314 §2). Stufen ``[bis_rappen|null,
+         *     bps]`` (letzte offen), Minimum und Pauschale in Rappen. Die inhaltliche
+         *     Pruefung (FEE_SCHEDULE_INVALID) macht ``core.fee_agreement`` -- eine Regel.
+         */
+        FeeScheduleInput: {
+            /**
+             * Applies To
+             * @enum {string}
+             */
+            applies_to: "management_fee_bps" | "default_advisory_fee_bps";
+            /** Flat Fee Rappen */
+            flat_fee_rappen?: number | null;
+            /** Minimum Fee Rappen */
+            minimum_fee_rappen?: number | null;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "marginal" | "whole";
+            /** Tiers */
+            tiers: (number | null)[][];
+        };
+        /**
+         * FeeSchedulePreviewRequest
+         * @description H-324 P1-1 (d): Vorschau der Staffel fuer einen Beispielbetrag (Admin).
+         */
+        FeeSchedulePreviewRequest: {
+            /** Amount Rappen */
+            amount_rappen: number;
+            /** Fee Agreement */
+            fee_agreement: Record<string, unknown>;
+        };
+        /** FeeSchedulePreviewResponse */
+        FeeSchedulePreviewResponse: {
+            /** Effective Bps */
+            effective_bps?: number | null;
+            /** Fee Rappen */
+            fee_rappen?: number | null;
+            /** Message */
+            message?: string | null;
+            /** Reason Code */
+            reason_code?: string | null;
+            /** Text */
+            text?: string | null;
+            /** Tiers Text */
+            tiers_text?: string | null;
+            /** Valid */
+            valid: boolean;
+            /** Warnings */
+            warnings?: string[];
         };
         /**
          * FeeScheduleSummary
@@ -11211,6 +11437,8 @@ export interface components {
              * @default
              */
             tiers_text?: string;
+            /** Whole Drop Limits Rappen */
+            whole_drop_limits_rappen?: number[];
         };
         /** FinalizeRequest */
         FinalizeRequest: {
@@ -16287,6 +16515,18 @@ export interface components {
              */
             vat_status: "plus_vat" | "incl_vat" | "no_vat";
         };
+        /** StrategyBacktestResponse */
+        StrategyBacktestResponse: {
+            annual_table?: components["schemas"]["BacktestAnnualTableOut"] | null;
+            comparison?: components["schemas"]["BacktestComparisonOut"] | null;
+            fee_schedule?: components["schemas"]["BacktestFeeScheduleOut"] | null;
+            /** Mandate Id */
+            mandate_id?: string | null;
+            relative_metrics?: components["schemas"]["BacktestRelativeMetricsOut"] | null;
+            windows?: components["schemas"]["BacktestWindowsOut"] | null;
+        } & {
+            [key: string]: unknown;
+        };
         /** StrategyOptionCoverage */
         StrategyOptionCoverage: {
             /** Available */
@@ -18658,6 +18898,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, unknown>;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_fee_schedule_admin_fee_schedule_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeeSchedulePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeeSchedulePreviewResponse"];
                 };
             };
             /** @description Validation Error */
@@ -24294,7 +24567,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["StrategyBacktestResponse"];
                 };
             };
             /** @description Validation Error */

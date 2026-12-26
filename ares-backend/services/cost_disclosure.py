@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from core import product_evidence
 from core import customer_terms as _terms
 from core.cost_impact import cost_impact_table, horizons_with, run_inputs as run_cost_impact_inputs
-from core.fee_schedule import annual_fee_float, annual_fee_rappen, effective_fee_bps, schedule_tiers_text
+from core.fee_schedule import annual_fee_float, annual_fee_rappen, effective_fee_bps, schedule_tiers_text, whole_mode_drop_limits
 from core.fee_agreement import (  # R-00c: eine MWST-Quelle fuer Kostenausweis und Prognose
     FORECAST_TRANSACTION_KEYS,
     FeeScheduleInvalid,
@@ -926,8 +926,10 @@ def calculate_cost_disclosure(
             "minimum_fee_rappen": fee_schedule["minimum_fee_rappen"],
             "flat_fee_rappen": fee_schedule["flat_fee_rappen"],
             "fee_rappen": item["amount_rappen"],
-            "effective_bps": effective_fee_bps(schedule_agreement, advisory_wealth, decimals=2),
+            # P2-1 (H-324): derselbe ganze bp-Wert wie die Kostenzeile (eine Quelle, kein Float-Weg)
+            "effective_bps": item["rate_bps"],
             "tiers_text": schedule_tiers_text(fee_schedule),
+            "whole_drop_limits_rappen": whole_mode_drop_limits(fee_schedule),  # H-324 P2-7
         }
 
     service_fee_known = bool(configured_annual_keys)
@@ -1281,6 +1283,7 @@ def calculate_cost_disclosure(
             vat_summary=vat_summary,
             advisory_wealth=advisory_wealth,
             one_time_amount=one_time_amount,
+            first_year_amount=first_year_amount,
             ter_cost_rappen=ter_cost_rappen,
             ter_coverage_bps=ter_coverage_bps,
             ter_fully_known=ter_fully_known,
@@ -1365,6 +1368,13 @@ def _pct_text(bps_x100: int | float) -> str:
     return f"{bps_x100 / 100:.2f}"
 
 
+def _bps_text(bps: int) -> str:
+    """Ganze bp -> «0.73» (Prozent mit zwei Stellen, ganzzahlig formatiert)."""
+    sign = "-" if bps < 0 else ""
+    whole, frac = divmod(abs(int(bps)), 100)
+    return f"{sign}{whole}.{frac:02d}"
+
+
 def _fee_schedule_texts(summary: Mapping[str, Any], vat_summary: Mapping[str, Any] | None, basis: int) -> list[str]:
     """H-314 §10 Staffeltext; c_eff hier ohne MWST (die MWST steht als eigene Zeile)."""
     texts = [_terms.FEE_SCHEDULE_TEXT.format(tiers=summary["tiers_text"])]
@@ -1373,7 +1383,11 @@ def _fee_schedule_texts(summary: Mapping[str, Any], vat_summary: Mapping[str, An
     if summary.get("flat_fee_rappen"):
         texts.append(_terms.FEE_SCHEDULE_FLAT_TEXT.format(flat=_chf_whole(summary["flat_fee_rappen"])))
     if summary.get("effective_bps") is not None:
-        texts.append(_terms.FEE_SCHEDULE_EFFECTIVE_TEXT.format(c_eff=f"{summary['effective_bps'] / 100:.2f}"))
+        texts.append(_terms.FEE_SCHEDULE_EFFECTIVE_TEXT.format(c_eff=_bps_text(int(summary["effective_bps"]))))
+    limits = summary.get("whole_drop_limits_rappen") or []
+    if limits:
+        texts.append(_terms.FEE_SCHEDULE_WHOLE_DROP_TEXT.format(
+            limit=" bzw. ".join(_chf_whole(limit) for limit in limits)))
     return texts
 
 
@@ -1388,6 +1402,7 @@ def _cost_impact_block(
     vat_summary: Mapping[str, Any] | None,
     advisory_wealth: int,
     one_time_amount: int,
+    first_year_amount: int,
     ter_cost_rappen: int,
     ter_coverage_bps: int,
     ter_fully_known: bool,
@@ -1421,6 +1436,7 @@ def _cost_impact_block(
         advisory_wealth, one_time_amount, mu,
         lambda basis: annual_fee_float(agreement, basis, vat_rate),
         ter_bps, transaction_bps, horizons_with(horizon_years),
+        first_year_rappen=first_year_amount,  # P1-3 (H-324): Jahr 1 = «Gesamtkosten im ersten Jahr»
     )
     reasons: list[str] = []
     notes: list[str] = []
@@ -1431,14 +1447,23 @@ def _cost_impact_block(
         intro = None
     else:
         intro = _terms.COST_IMPACT_INTRO_TEXT.format(mu=_pct_text(mu))
-        notes.extend([_terms.COST_IMPACT_RIY_TEXT, _terms.COST_IMPACT_RIY_ABOVE_RATE_TEXT])
+        notes.append(_terms.COST_IMPACT_RIY_TEXT)
+        # P2-2 (H-324): «grösser als der Kostensatz» gilt nur bei konstantem Satz;
+        # mit Staffel/Mindestgebuehr sinkt der Satz mit dem Vermoegen.
+        notes.append(_terms.COST_IMPACT_RIY_ABOVE_RATE_TEXT if fee_schedule is None
+                     else _terms.COST_IMPACT_RIY_SCHEDULE_TEXT)
+    notes.append(_terms.COST_IMPACT_FIRST_YEAR_TEXT)
+    gaps: list[str] = []
     if not ter_fully_known:
         missing = 10_000 - max(0, min(10_000, int(ter_coverage_bps)))
         ter_text = _terms.COST_IMPACT_TER_INCOMPLETE_TEXT.format(x=f"{missing / 100:.1f}")
         reasons.append({"reason_code": ReasonCode.COST_IMPACT_TER_INCOMPLETE.value, "text": ter_text})
-        notes.append(ter_text)
+        gaps.append(_terms.COST_IMPACT_GAP_TER_TEXT.format(x=f"{missing / 100:.1f}"))
     if transaction_bps is None:
-        notes.append(_terms.COST_IMPACT_TRANSACTION_MISSING_TEXT)
+        gaps.append(_terms.COST_IMPACT_GAP_TRANSACTION_TEXT)
+    if gaps:
+        # P2-5 (H-324): Luecken in EINEM Satz (Untergrenze), keine Doppelung.
+        notes.append(_terms.COST_IMPACT_GAPS_TEXT.format(gaps=" und ".join(gaps)))
     if fee_schedule is not None and fee_schedule.get("minimum_fee_rappen") is not None:
         notes.append(_terms.COST_IMPACT_MINIMUM_FEE_LIMIT_TEXT)
     if mu is not None:

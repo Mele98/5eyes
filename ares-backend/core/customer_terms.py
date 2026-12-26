@@ -622,6 +622,13 @@ NOTICE_FEE_DEDUCTION_CONVENTION = (
     "(1 + Rendite brutto) × (1 − Satz) − 1 (bei Tageswerten zeitanteilig); "
     "die Prognose zieht den Satz vom Vermögen zu Jahresbeginn ab."
 )
+# H-324 P1-1 (b): Staffel im Backtest -- Gebuehr F(V) auf dem Jahresendwert.
+NOTICE_FEE_SCHEDULE_RATE_PREFIX = "Gebühr nach Staffel, auf dem Startvermögen effektiv "
+NOTICE_FEE_SCHEDULE_DEDUCTION = (
+    "Abzug: die Gebühr nach Staffel (Mindest- und Pauschalgebühr eingeschlossen) jedes Jahr auf "
+    "dem Jahresendwert vor Gebühren V, d. h. Rendite netto = (1 + Rendite brutto) × "
+    "(1 − Gebühr(V) / V) − 1; die Prognose rechnet mit dem effektiven Satz auf dem heutigen Vermögen."
+)
 # H-306 AUD-BT-10: genau die abgezogenen Saetze nennen, keine Produktkosten
 # behaupten; die Kostenbasis des Benchmarks steht immer daneben.
 NOTICE_AGREEMENT_COMPONENTS = (
@@ -1074,6 +1081,7 @@ def required_notices(
     fee_bps: int | None = None,
     fee_vat_status: str | None = None,
     fee_vat_rate_bps: int | None = None,
+    fee_schedule: bool = False,
 ) -> list[dict[str, str]]:
     """Pflichthinweise in fester Reihenfolge (``NOTICE_KEYS``) als
     ``[{"key", "text"}]``. ``fee_label``: Kosten p.a. bereits formatiert
@@ -1089,6 +1097,8 @@ def required_notices(
         if fee_label and fee_bps is not None:
             # MWST wie Prognose/Kostenausweis (Satz x (1 + MWST)), gleiche Form.
             fee_text = agreed_fee_label(int(fee_bps), fee_vat_status, fee_vat_rate_bps)
+        if fee_text and fee_schedule:
+            fee_text = NOTICE_FEE_SCHEDULE_RATE_PREFIX + fee_text
         costs = NOTICE_NET_AGREEMENT.format(fee=fee_text) if fee_text else NOTICE_NET_AGREEMENT_ZERO
         if fee_text and fee_vat_status in FEE_VAT_NOTES:
             costs += " " + FEE_VAT_NOTES[fee_vat_status]
@@ -1108,7 +1118,11 @@ def required_notices(
     if benchmark_present:
         costs += " " + (NOTICE_BENCHMARK_ASSUMED.format(fee=benchmark_fee_label) if benchmark_fee_label
                         else NOTICE_BENCHMARK_FUNDS if fund == FUND_BASIS_FUNDS else NOTICE_BENCHMARK_GROSS)
-    if fee_label or (benchmark_present and benchmark_fee_label):
+    if fee_schedule and fee_label and is_agreed_origin(fee_origin(fee_basis, fee_source)):
+        costs += " " + NOTICE_FEE_SCHEDULE_DEDUCTION
+        if benchmark_present and benchmark_fee_label:
+            costs += " " + NOTICE_FEE_DEDUCTION_CONVENTION
+    elif fee_label or (benchmark_present and benchmark_fee_label):
         costs += " " + NOTICE_FEE_DEDUCTION_CONVENTION
     if return_currency and str(return_currency).upper() == ccy:
         currency_text = (
@@ -1155,8 +1169,14 @@ BACKTEST_RATIO_CONVENTION_TEXT = (
 )
 BACKTEST_SHARPE_SHORT = "Mittel der Überrenditen / Standardabweichung"
 BACKTEST_WINDOW_TEXT = (
-    "Das Zeitfenster ist fest vorgegeben: alle verfügbaren vollen Kalenderjahre und zusätzlich "
-    "die letzten 5 und 10 Jahre. Es wurde nicht ausgewählt."
+    "Das Zeitfenster ist fest vorgegeben: alle vollen Kalenderjahre seit der letzten Datenlücke "
+    "und zusätzlich die letzten 5 und 10 Jahre. Es wurde nicht ausgewählt."
+)
+# H-324 P2-13 (H-314 §0): Fussnote, wenn die Kostenwirkung (aus ungerundeten
+# Endwerten) von der Differenz der gerundeten Endwerte abweicht.
+BACKTEST_FEE_ROUNDING_NOTE_TEXT = (
+    "Beträge auf ganze Franken gerundet; die Kostenwirkung ist aus den ungerundeten Endwerten "
+    "gerechnet und kann um 1 Franken von der Differenz der gerundeten Werte abweichen."
 )
 BACKTEST_CAGR_DIFF_TEXT = "Differenz CAGR: einfache Differenz der CAGR von Strategie und Vergleichsgrösse."
 BACKTEST_NO_BENCHMARK_TEXT = "kein Benchmark"
@@ -1165,6 +1185,17 @@ BACKTEST_RELATIVE_NOT_MEASURABLE_TEXT = (
     "Information Ratio nicht messbar."
 )
 BACKTEST_TE_ZERO_TEXT = "Tracking Error 0: Information Ratio nicht definiert."
+# H-324 P1-2 (H-315): Benchmark vor Gebühren, Strategie nach Gebühren.
+BACKTEST_NOT_SHOWN_CELL = "nicht ausgewiesen"
+BACKTEST_NOT_EQUIVALENT_NOT_SHOWN_TEXT = (
+    "nicht ausgewiesen – Vergleich nicht gleichwertig (Benchmark vor Gebühren)"
+)
+BACKTEST_NOT_EQUIVALENT_TABLE_TEXT = (
+    "Vergleich nicht gleichwertig (Strategie nach, Benchmark vor Gebühren): Information Ratio "
+    "und Differenzen nach Gebühren nicht ausgewiesen; der Tracking Error bleibt als Risikomass."
+)
+BACKTEST_GROUP_GROSS_LABEL = "vor Gebühren"
+BACKTEST_GROUP_NET_LABEL = "nach Gebühren"
 BACKTEST_ROLLING_SHORT_TEXT = "nicht verfügbar (nur {n} volle Jahre)"
 BACKTEST_FEW_YEARS_TEXT = "aus {n} Jahreswerten, statistisch unsicher"
 BACKTEST_WINDOW_NOT_ALLOWED_TEXT = (
@@ -1334,7 +1365,8 @@ COST_IMPACT_TITLE = "Wirkung der Kosten über die Zeit"
 # {mu}: erwartete Rendite vor Kosten, z. B. «4.00».
 COST_IMPACT_INTRO_TEXT = (
     "Wirkung der Kosten über die Zeit (Annahme: erwartete Rendite {mu} % p.a. vor Kosten, "
-    "keine Ein- und Auszahlungen). Die Kosten werden jedes Jahr zu Jahresbeginn vom "
+    "arithmetischer Erwartungswert der Kapitalmarktannahmen, jedes Jahr gleich; keine Ein- und "
+    "Auszahlungen). Die Kosten werden jedes Jahr zu Jahresbeginn vom "
     "Vermögen abgezogen. Deshalb fehlen Ihnen nicht nur die bezahlten Beträge, sondern "
     "auch die Rendite darauf."
 )
@@ -1345,6 +1377,20 @@ COST_IMPACT_RIY_ABOVE_RATE_TEXT = (
     "Die Renditeminderung ist grösser als der Kostensatz, weil die Kosten auf dem Vermögen "
     "zu Jahresbeginn anfallen und die Rendite darauf entgeht."
 )
+# H-324 P2-2: mit Staffel bzw. Mindestgebühr ist der Satz nicht konstant.
+COST_IMPACT_RIY_SCHEDULE_TEXT = (
+    "Mit der Gebührenstaffel sinkt der Gebührensatz bei steigendem Vermögen; die "
+    "Renditeminderung kann deshalb tiefer sein als der heutige Kostensatz."
+)
+# H-324 P1-3: Jahr 1 = «Gesamtkosten im ersten Jahr» (einmalige und laufende Kosten).
+COST_IMPACT_FIRST_YEAR_TEXT = (
+    "Bezahlte Kosten im ersten Jahr: einmalige und laufende Kosten, gleich wie «Erstes Jahr» oben."
+)
+# H-324 P2-5: Lücken in einem Satz; {gaps} z. B. «Produktkosten für 12.5 % des
+# Volumens und laufende Transaktionskosten».
+COST_IMPACT_GAPS_TEXT = "Die Kosten sind mindestens so hoch: {gaps} nicht erfasst."
+COST_IMPACT_GAP_TER_TEXT = "Produktkosten für {x} % des Volumens"
+COST_IMPACT_GAP_TRANSACTION_TEXT = "laufende Transaktionskosten"
 COST_IMPACT_LIMIT_TEXT = (
     "Die Rendite ist eine Annahme und nicht garantiert. Mit einer tieferen Rendite sind die "
     "Kosten in Prozent unverändert, in Franken etwas tiefer."
@@ -1361,7 +1407,6 @@ COST_IMPACT_RETURN_MISSING_TEXT = (
 COST_IMPACT_TER_INCOMPLETE_TEXT = (
     "Kosten mindestens so hoch; Produktkosten für {x} % des Volumens nicht erfasst."
 )
-COST_IMPACT_TRANSACTION_MISSING_TEXT = "Laufende Transaktionskosten: nicht erfasst."
 COST_IMPACT_MINIMUM_FEE_LIMIT_TEXT = (
     "Im gerechneten Pfad steigt das Vermögen; fällt es, wirkt die Mindestgebühr stärker."
 )
@@ -1375,10 +1420,33 @@ FEE_SCHEDULE_TEXT = "Ihre Verwaltungsgebühr ist gestaffelt: {tiers}."
 FEE_SCHEDULE_MINIMUM_TEXT = "Es gilt eine Mindestgebühr von {minimum} pro Jahr."
 FEE_SCHEDULE_FLAT_TEXT = "Dazu kommt eine Pauschale von {flat} pro Jahr."
 FEE_SCHEDULE_EFFECTIVE_TEXT = "Bei Ihrem Vermögen entspricht das {c_eff} % p.a."
-FEE_SCHEDULE_FORECAST_TEXT = (
-    "Die Prognose rechnet die Gebührenstaffel noch nicht ab: sie zeigt brutto (vor Gebühren)."
+# H-324 P1-1 (d): Vorschau im Admin-Editor (ohne MWST; die MWST steht separat).
+FEE_SCHEDULE_PREVIEW_TEXT = "Bei {amount}: Gebühr {fee} pro Jahr = effektiv {c_eff} % p.a. (ohne MWST)."
+# H-324 P2-7: Modus «ganzes Vermögen» mit fallenden Sätzen ist nicht stetig.
+FEE_SCHEDULE_WHOLE_DROP_TEXT = (
+    "Der Satz der Stufe gilt auf das ganze Vermögen: knapp über {limit} ist die Gebühr tiefer als "
+    "knapp darunter."
 )
+# H-324 P1-1 (c), H-314 §0 (b): benannter Ersatzsatz der Prognose (Wortlaut
+# gleich ``core.fee_agreement.FORECAST_FEE_SCHEDULE_PROXY_TEXT``, per Test).
+FEE_SCHEDULE_FORECAST_TEXT = (
+    "Gebühr nach Staffel: effektiver Satz {c_eff} % p.a. auf dem heutigen Vermögen; die Staffel "
+    "wirkt bei steigendem Vermögen tiefer."
+)
+FEE_SCHEDULE_FORECAST_MINIMUM_TEXT = "Bei sinkendem Vermögen wirkt die Mindestgebühr stärker."
+# H-324 P2-3: Strategie mit Staffel vor deren Abbildung gespeichert bzw.
+# Vereinbarung seither geaendert -> brutto mit Grund.
 BACKTEST_FEE_SCHEDULE_NOT_MODELLED_TEXT = (
-    "Gebührenstaffel bzw. Mindestgebühr vereinbart: im Backtest noch nicht abgezogen, "
-    "die Reihe zeigt vor Gebühren (kein linearer Ersatzsatz)."
+    "Gebührenstaffel vereinbart, aber die Kostenbasis der Strategie bildet sie nicht ab "
+    "(Strategie vor der Staffel berechnet oder Vereinbarung seither geändert): Backtest vor "
+    "Gebühren, kein linearer Ersatzsatz. Strategie neu berechnen."
+)
+# H-324 P1-1 (b): die Staffel wirkt im Backtest auf das Pfadvermoegen.
+BACKTEST_FEE_SCHEDULE_APPLIED_TEXT = (
+    "Gebühr nach Staffel: jedes Jahr auf dem Vermögen am Jahresende vor Gebühr berechnet "
+    "(Mindest- und Pauschalgebühr eingeschlossen); auf dem Startvermögen effektiv {c_eff} % p.a.{vat}."
+)
+BACKTEST_FEE_SCHEDULE_INDEX_TEXT = (
+    "Gebührenstaffel vereinbart, aber ohne Startbetrag (indexierte Darstellung) nicht anwendbar: "
+    "Backtest vor Gebühren."
 )

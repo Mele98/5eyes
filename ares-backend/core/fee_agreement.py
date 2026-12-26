@@ -442,6 +442,18 @@ def _forecast_transaction_bps(data: dict) -> int | None:
 
 FORECAST_FEE_SCHEDULE_NOT_MODELLED = "FORECAST_FEE_SCHEDULE_NOT_MODELLED"
 FORECAST_FEE_SCHEDULE_WHY = "Gebührenstaffel in der Prognose noch nicht abgebildet"
+# H-324 P1-1 (c), H-314 §0 (b): benannter Ersatzsatz bis zur pfadabhaengigen
+# Staffel -- effektiver Satz der Staffel (inkl. Minimum und Pauschale) auf dem
+# heutigen Beratungsvermoegen. Texte hier, weil dieses Modul ein Blatt ist
+# (keine Projektimporte); Gleichheit mit customer_terms per Test.
+FORECAST_FEE_SCHEDULE_PROXY_VERSION = "fee_schedule_effective_rate_on_current_wealth_v1"
+FORECAST_FEE_SCHEDULE_PROXY_REASON = "FORECAST_FEE_SCHEDULE_EFFECTIVE_RATE"
+FORECAST_FEE_SCHEDULE_PROXY_HEAD = "Gebühr nach Staffel: effektiver Satz auf dem heutigen Vermögen"
+FORECAST_FEE_SCHEDULE_PROXY_TEXT = (
+    "Gebühr nach Staffel: effektiver Satz {c_eff} % p.a. auf dem heutigen Vermögen; die Staffel "
+    "wirkt bei steigendem Vermögen tiefer."
+)
+FORECAST_FEE_SCHEDULE_PROXY_MINIMUM_TEXT = "Bei sinkendem Vermögen wirkt die Mindestgebühr stärker."
 
 
 # H-310c (6.5): Lauf ohne gespeicherte Kostenbasis = vor R-00c gerechnet
@@ -477,11 +489,19 @@ def forecast_fee_on_reserve(basis: Any) -> bool:
     )
 
 
-def forecast_cost_basis(fee_model_json: Any, vat: Any = None, fee_origin: str | None = None) -> dict[str, Any]:
+def forecast_cost_basis(fee_model_json: Any, vat: Any = None, fee_origin: str | None = None, *,
+                        schedule_effective_bps: int | None = None,
+                        schedule_basis_rappen: int | None = None) -> dict[str, Any]:
     """Kostenbasis der Prognose aus der Gebuehrenvereinbarung (reine Funktion).
 
     ``vat``: MWST-Status der Firma, vom Aufrufer uebergeben (siehe
-    ``tenant_vat_from_row``); ohne Uebergabe «Mandatsgebühren ohne MWST»."""
+    ``tenant_vat_from_row``); ohne Uebergabe «Mandatsgebühren ohne MWST».
+
+    Mit Staffel: ``schedule_effective_bps`` = effektiver Satz der ganzen
+    Vereinbarung (lineare Saetze + Staffel inkl. Minimum und Pauschale, exkl.
+    MWST) auf ``schedule_basis_rappen`` (heutiges Beratungsvermoegen), vom
+    Aufrufer aus ``core.fee_schedule`` (eine Rechenstelle; siehe
+    ``core.fee_basis_wealth``). Ohne ihn bleibt es fail-closed brutto."""
     if fee_model_json is None or (isinstance(fee_model_json, str) and not fee_model_json.strip()):
         return _forecast_gross("FORECAST_FEES_NOT_RECORDED", "keine Gebührenvereinbarung erfasst", None, None)
     raw = fee_model_json if isinstance(fee_model_json, str) else repr(fee_model_json)
@@ -508,11 +528,11 @@ def forecast_cost_basis(fee_model_json: Any, vat: Any = None, fee_origin: str | 
         return _forecast_gross(
             "FORECAST_FEE_AGREEMENT_INCOMPLETE", "Gebührenvereinbarung unvollständig", sha, transaction_bps,
         )
-    if agreement.get(SCHEDULE_KEY):
-        # H-314 W4-3: die Prognose und die Monte-Carlo-Simulation rechnen einen
-        # linearen Satz; eine Staffel bzw. Mindestgebuehr wuerde pfadabhaengig
-        # wirken (Engine-Version, neues Golden-Profil). Bis dahin fail-closed:
-        # brutto mit Grund, nie ein linearer Ersatzsatz.
+    schedule = agreement.get(SCHEDULE_KEY)
+    if schedule and not (isinstance(schedule_effective_bps, int) and not isinstance(schedule_effective_bps, bool)
+                         and 0 <= schedule_effective_bps <= MAX_BPS):
+        # H-314 W4-3: ohne effektiven Satz auf einem bekannten Vermoegen bleibt
+        # die Prognose mit Staffel fail-closed brutto (nie ein stiller linearer Satz).
         return _forecast_gross(
             "FORECAST_FEE_SCHEDULE_NOT_MODELLED", FORECAST_FEE_SCHEDULE_WHY, sha, transaction_bps,
         )
@@ -522,10 +542,26 @@ def forecast_cost_basis(fee_model_json: Any, vat: Any = None, fee_origin: str | 
         {"key": key, "label": labels[key], "rate_bps": int(rates[key])}
         for key in ANNUAL_FEE_KEYS if key in rates
     ]
+    schedule_block = None
+    if schedule:
+        # H-324 P1-1 (c): benannter Ersatzsatz (H-314 §0 b); die Staffelzeile
+        # traegt den Rest bis zum effektiven Gesamtsatz (Summe = Gesamtsatz).
+        linear_sum = sum(item["rate_bps"] for item in components)
+        components.append({"key": str(schedule["applies_to"]),
+                           "label": f"{labels[schedule['applies_to']]} (Staffel, effektiv)",
+                           "rate_bps": max(0, int(schedule_effective_bps) - linear_sum)})
+        schedule_block = {"version": FORECAST_FEE_SCHEDULE_PROXY_VERSION,
+                          "reason_code": FORECAST_FEE_SCHEDULE_PROXY_REASON,
+                          "basis_rappen": int(schedule_basis_rappen or 0),
+                          "effective_bps": int(schedule_effective_bps),
+                          "minimum_fee_rappen": schedule.get("minimum_fee_rappen"),
+                          "flat_fee_rappen": schedule.get("flat_fee_rappen")}
     annual_bps = min(MAX_BPS, sum(item["rate_bps"] for item in components))
     vat_status, vat_rate = _forecast_vat(vat)
     origin = fee_origin if fee_origin in FORECAST_ORIGIN_TEXTS else FEE_ORIGIN_FIRM_POLICY
     head = f"nach Mandatsgebühren gemäss Vereinbarung ({FORECAST_ORIGIN_TEXTS[origin]})"
+    if schedule_block is not None:
+        head += f", {FORECAST_FEE_SCHEDULE_PROXY_HEAD}"
     if vat_rate is not None:
         effective = annual_bps * (10_000 + vat_rate) / 10_000
         label = (
@@ -559,9 +595,22 @@ def forecast_cost_basis(fee_model_json: Any, vat: Any = None, fee_origin: str | 
             f"Kostenbasis der Prognose: {label}, jährlich "
             "vom ganzen Beratungsvermögen zu Jahresbeginn abgezogen, im SOLL "
             "einschliesslich Reservekonto (SOLL und IST gleich, wie im Kostenausweis). "
-            f"{vat_note} {FORECAST_TER_NOTE} {FORECAST_TRANSACTION_NOTE}"
+            f"{_schedule_proxy_note(schedule_block)}{vat_note} {FORECAST_TER_NOTE} {FORECAST_TRANSACTION_NOTE}"
         ),
+        # Nur im Staffel-Fall (Hash und Basis ohne Staffel bitgleich).
+        **({"fee_schedule": schedule_block} if schedule_block is not None else {}),
     }
+
+
+def _schedule_proxy_note(block: Mapping[str, Any] | None) -> str:
+    """Benannter Ersatzsatz der Staffel (H-314 §0 b), sonst leer."""
+    if block is None:
+        return ""
+    whole, frac = divmod(int(block["effective_bps"]), 100)
+    text = FORECAST_FEE_SCHEDULE_PROXY_TEXT.format(c_eff=f"{whole}.{frac:02d}")
+    if block.get("minimum_fee_rappen") is not None:
+        text += " " + FORECAST_FEE_SCHEDULE_PROXY_MINIMUM_TEXT
+    return text + " "
 
 
 def forecast_annual_cost_rate(basis: Any) -> float:
@@ -919,11 +968,15 @@ def side_fee_from_forecast_basis(basis: Any, side: str = SIDE_SOLL) -> dict[str,
     """SOLL der Prognose aus ``forecast_cost_basis`` (net/gross)."""
     if not isinstance(basis, Mapping) or basis.get("status") != FORECAST_COST_NET:
         return side_fee(side, origin=FEE_ORIGIN_NONE)
-    return side_fee_from_agreement(
+    fee = side_fee_from_agreement(
         side, origin=str(basis.get("fee_origin") or FEE_ORIGIN_FIRM_POLICY),
         annual_bps=int(basis.get("annual_cost_bps") or 0), vat_status=basis.get("vat_status"),
         vat_rate_bps=basis.get("vat_rate_bps"),
     )
+    if isinstance(basis.get("fee_schedule"), Mapping):
+        # H-324 P1-1 (c): der Ersatzsatz der Staffel ist in jedem Kanal benannt.
+        fee["text"] = f"{side_fee_text(fee)}. {_schedule_proxy_note(basis['fee_schedule']).strip()}"
+    return fee
 
 
 def _pct(q: Any, decimals: int = 2) -> str:
@@ -1400,11 +1453,15 @@ def _round_half_even(num: int, den: int) -> int:
     return q
 
 
-def policy_net_return(policy_side: str, fee_model_json: Any, vat: Any, expected_return_bps: int) -> dict[str, Any]:
+def policy_net_return(policy_side: str, fee_model_json: Any, vat: Any, expected_return_bps: int, *,
+                      schedule_effective_bps: int | None = None,
+                      schedule_basis_rappen: int | None = None) -> dict[str, Any]:
     """H-316 §5.4: erwartete Rendite einer Policy nach ihrer EIGENEN
     Gebuehrenvereinbarung (Konvention wie Prognose: Satz auf Vermoegen zu
-    Jahresbeginn, ein Jahr: r - c). Ohne gueltige Vereinbarung: kein Nettowert."""
-    basis = forecast_cost_basis(fee_model_json, vat)
+    Jahresbeginn, ein Jahr: r - c). Ohne gueltige Vereinbarung: kein Nettowert.
+    Mit Staffel (H-324 P1-1 b): der benannte Ersatzsatz wie in der Prognose."""
+    basis = forecast_cost_basis(fee_model_json, vat, schedule_effective_bps=schedule_effective_bps,
+                                schedule_basis_rappen=schedule_basis_rappen)
     side = side_fee_from_forecast_basis(basis, policy_side)
     out: dict[str, Any] = {"fee_side": side, "fee_text": side_fee_text(side), "expected_return_net_bps": None}
     if side.get("recorded"):

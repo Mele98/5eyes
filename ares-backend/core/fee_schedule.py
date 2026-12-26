@@ -143,6 +143,15 @@ def _chf(rappen: int) -> str:
     return "CHF " + f"{int(rappen) // 100:,}".replace(",", "'")
 
 
+def whole_mode_drop_limits(schedule: Mapping[str, Any]) -> list[int]:
+    """H-324 P2-7: Stufengrenzen (Rappen), an denen die Gebuehr im Modus
+    «ganzes Vermoegen» sinkt (naechster Satz tiefer). Marginal: nie (stetig)."""
+    if not isinstance(schedule, Mapping) or schedule.get("mode") == MODE_MARGINAL:
+        return []
+    tiers = _tiers(schedule)
+    return [int(hi) for (hi, bps), (_nhi, nbps) in zip(tiers, tiers[1:]) if hi is not None and nbps < bps]
+
+
 def schedule_tiers_text(schedule: Mapping[str, Any]) -> str:
     """«bis CHF 1'000'000 1.00 %, CHF 1'000'000 bis CHF 5'000'000 0.80 %, darüber 0.60 %»."""
     parts = []
@@ -161,6 +170,7 @@ def schedule_tiers_text(schedule: Mapping[str, Any]) -> str:
 
 
 __all__ = [
+    "whole_mode_drop_limits",
     "ANNUAL_LINEAR_KEYS",
     "EXACT_DENOMINATOR",
     "MODE_MARGINAL",

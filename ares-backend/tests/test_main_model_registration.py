@@ -443,7 +443,14 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # cost_impact_over_time/cost_impact_note/fee_schedule (alle optional); kein Pfad
 # geaendert; Feld-Diff api/openapi.json: 346 hinzugefuegte, 0 entfernte Zeilen
 # (export_openapi.py; TS-Typen per gen-api-types). Vorher 155547f0...4fe8fa6.
-GOLDEN_OPENAPI_SHA256 = "bbb7474ba60d87cd2de2ccb62aca73f58a1b1b997565040957a397d39034c2ee"
+# H-324 (Pruefer #1175): GET .../backtest/strategy typisiert (StrategyBacktestResponse,
+# extra erlaubt: windows/annual_table/relative_metrics/comparison/fee_schedule, alle
+# optional, Antwort unveraendert); neuer Pfad POST /admin/fee-schedule/preview;
+# FeeAgreementInput.schedule (optional); FeeScheduleSummary.effective_bps number ->
+# integer (P2-1) und whole_drop_limits_rappen (P2-7). Feld-Diff api/openapi.json:
+# 864 hinzugefuegte, 2 entfernte Zeilen (number->integer; leeres Antwortschema der
+# Backtest-Route ersetzt). Vorher bbb7474b...34c2ee.
+GOLDEN_OPENAPI_SHA256 = "23ca773021b5c1d1ece8dbbba9441d92f4f0e74b4f3c2af8047427de45693b92"
 
 _PROBE = """
 import hashlib, json

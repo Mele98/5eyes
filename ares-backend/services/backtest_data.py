@@ -9,6 +9,7 @@ Umrechnung in die Referenzwaehrung des Mandats ueber die CHF-Kreuzkurse aus
 """
 from __future__ import annotations
 
+import hashlib
 import sys
 from bisect import bisect_right
 from datetime import date as Date
@@ -23,11 +24,13 @@ from core.fee_agreement import (
     TENANT_VAT_SQL,
     FeeAgreementInvalid,
     fee_agreement_gaps,
+    fee_model_json_from_agreement,
     parse_fee_model_json,
     tenant_vat_from_row,
     tenant_vat_id,
     vat_status_and_rate,
 )
+from core.fee_schedule import WealthFee, effective_fee_bps
 from core.reason_codes import DomainError, ReasonCode
 from core.risk_parameter_set import ReferenceDataPackageMissing
 from models.allocation import OptimizerPolicy, TargetAllocation
@@ -854,8 +857,10 @@ FEE_SOURCE_FIRM_POLICY = "firm_current_policy"
 # Prognose, nie die heutige Policy); fehlt sie, bleibt der Backtest brutto.
 FEE_SOURCE_STRATEGY_BASIS = "strategy_cost_basis"
 FEE_SOURCE_STRATEGY_BASIS_MISSING = "strategy_cost_basis_not_recorded"
-# H-314 W4-3: Gebuehrenstaffel/Mindestgebuehr im Backtest noch nicht abgezogen
-# (fail-closed: brutto mit Grund, nie ein linearer Ersatzsatz).
+# H-314 W4-3 / H-324 P1-1 (b): die Staffel wirkt im Backtest pfadabhaengig
+# (``resolve_fee_terms``). Dieser Grund bleibt nur fuer eine Strategie, deren
+# gespeicherte Kostenbasis die Staffel noch nicht abbildete (vor H-324
+# berechnet) bzw. deren Vereinbarung seither geaendert wurde: brutto, mit Grund.
 FEE_SOURCE_SCHEDULE_NOT_MODELLED = "fee_schedule_not_modelled"
 BACKTEST_COST_BASIS_NOT_RECORDED_TEXT = (
     "Kostenbasis der Strategie nicht gespeichert (Strategie vor der Kostenbindung berechnet): "
@@ -901,12 +906,25 @@ def fee_agreement_annual_components(
 def resolve_fee_agreement(
     db: Session, mandate: Any = None, target_allocation_id: Any = None,
 ) -> tuple[list[dict[str, Any]] | None, str | None]:
+    """(Komponenten, Herkunft) wie ``resolve_fee_terms`` (eine Staffel hat
+    keine festen Komponenten: ``None`` mit der Herkunft der Vereinbarung)."""
+    components, source, _schedule = resolve_fee_terms(db, mandate, target_allocation_id)
+    return components, source
+
+
+def resolve_fee_terms(
+    db: Session, mandate: Any = None, target_allocation_id: Any = None,
+) -> tuple[list[dict[str, Any]] | None, str | None, dict[str, Any] | None]:
     """(Komponenten, Herkunft). Herkunft ``FEE_SOURCE_MANDATE_RUN`` (Lauf der
     aktuellen Soll-Allokation des Mandats; dessen eingefrorene Vereinbarung,
     sonst die Fassung seiner Policy), ``FEE_SOURCE_STRATEGY_BASIS`` (Soll-Allokation
     ohne Lauf: ihre gespeicherte Kostenbasis, H-318a F-1; fehlt sie:
     ``(None, FEE_SOURCE_STRATEGY_BASIS_MISSING)``) oder ``FEE_SOURCE_FIRM_POLICY``
-    (ohne Mandat/Soll-Allokation). Unvollständige Vereinbarung -> (None, None)."""
+    (ohne Mandat/Soll-Allokation). Unvollständige Vereinbarung -> (None, None).
+
+    Dritter Wert (H-324 P1-1 b): die kanonische Vereinbarung mit Staffel
+    (``core.fee_schedule.WealthFee``), sonst ``None``; die Komponenten sind
+    dann ``None`` (die Staffel wirkt auf das Pfadvermoegen jedes Jahres)."""
     raw, source = None, None
     if mandate is not None and target_allocation_id:
         run = resolve_current_recommendation_run(db, getattr(mandate, "id", None), target_allocation_id)
@@ -917,7 +935,7 @@ def resolve_fee_agreement(
                 policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.id == run.policy_id).first()
                 raw = getattr(policy, "fee_model_json", None)
         if source is None:
-            return _strategy_basis_components(db, target_allocation_id)
+            return _strategy_basis_terms(db, target_allocation_id)
     if source is None:
         policy = (
             db.query(OptimizerPolicy)
@@ -926,22 +944,48 @@ def resolve_fee_agreement(
             .first()
         )
         raw, source = getattr(policy, "fee_model_json", None), FEE_SOURCE_FIRM_POLICY
-    if _has_schedule(raw):
-        return None, FEE_SOURCE_SCHEDULE_NOT_MODELLED
+    schedule = _schedule_agreement(raw)
+    if schedule is not None:
+        return None, source, schedule
     components = _annual_components(raw)
-    return (components, source) if components is not None else (None, None)
+    return (components, source, None) if components is not None else (None, None, None)
 
 
-def _has_schedule(raw: Any) -> bool:
+def schedule_fee_terms(agreement: Mapping[str, Any], start_rappen: int,
+                       vat_rate_bps: int | None) -> tuple[list[dict[str, Any]], Any]:
+    """H-324 P1-1 (b): (Komponenten auf dem Startvermoegen, Gebuehrenfunktion).
+
+    Die Gebuehrenfunktion (``WealthFee``) wirkt jedes Jahr auf das Vermoegen
+    des Pfads am Jahresende vor Gebuehr (Konvention wie der lineare Satz);
+    die Komponenten nennen die linearen Saetze und die Staffelzeile mit dem
+    effektiven Rest auf ``start_rappen`` (Summe = c_eff(V0), exkl. MWST),
+    nur fuer Audit und Texte."""
+    rates = agreement.get("rates") or {}
+    labels = {key: label for key, _kind, label in FEE_FIELDS}
+    components = [{"key": k, "label": labels[k], "bps": int(rates[k])}
+                  for k in ANNUAL_FEE_KEYS if k in rates and int(rates[k]) > 0]
+    effective = int(effective_fee_bps(agreement, int(start_rappen)) or 0)
+    applies_to = str(agreement["schedule"]["applies_to"])
+    components.append({"key": applies_to, "label": f"{labels[applies_to]} (Staffel, effektiv)",
+                       "bps": max(0, effective - sum(c["bps"] for c in components))})
+    # Audit-Satz in ganzen bp inkl. MWST (eine Rundung, H-324 P2-1).
+    audit = int(effective_fee_bps(agreement, int(start_rappen), vat_rate_bps) or 0)
+    return components, WealthFee(agreement, vat_rate_bps, audit_bps=audit)
+
+
+def _schedule_agreement(raw: Any) -> dict[str, Any] | None:
+    """Vollstaendige Vereinbarung mit Staffel (kanonisch), sonst ``None``."""
     try:
         agreement = parse_fee_model_json(raw, allow_legacy=True)
     except FeeAgreementInvalid:
-        return False
-    return bool(agreement and agreement.get("schedule"))
+        return None
+    if not agreement or not agreement.get("schedule") or fee_agreement_gaps(agreement):
+        return None
+    return agreement
 
 
 
-def _strategy_basis_components(db: Session, target_allocation_id: Any) -> tuple[list | None, str | None]:
+def _strategy_basis_terms(db: Session, target_allocation_id: Any) -> tuple[list | None, str | None, dict | None]:
     """H-318a F-1: Kostenbasis der Strategie -- ``mandate_cost_basis`` der
     Soll-Allokation (H-310c, dieselbe Quelle wie die Prognose), bei Altbestand
     ohne Basis die Policy-Version der Soll-Allokation; nie die heutige Policy.
@@ -958,17 +1002,38 @@ def _strategy_basis_components(db: Session, target_allocation_id: Any) -> tuple[
         # Altbestand ohne gespeicherte Basis: die Policy-Version, an der die
         # Strategie haengt (nicht die heutige); ohne sie brutto mit Grund.
         policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.id == getattr(ta, "policy_id", None)).first()
+        schedule = _schedule_agreement(getattr(policy, "fee_model_json", None)) if policy is not None else None
+        if schedule is not None:  # H-324 P1-1 (b): Staffel der Policy-Version der Strategie
+            return None, FEE_SOURCE_STRATEGY_BASIS, schedule
         components = _annual_components(getattr(policy, "fee_model_json", None)) if policy is not None else None
         if components is not None:
-            return components, FEE_SOURCE_STRATEGY_BASIS
-        return None, FEE_SOURCE_STRATEGY_BASIS_MISSING
+            return components, FEE_SOURCE_STRATEGY_BASIS, None
+        return None, FEE_SOURCE_STRATEGY_BASIS_MISSING, None
     if basis.get("status") != "net_of_mandate_fees":
-        return None, None  # gespeichert brutto (keine/ungueltige Vereinbarung): wie die Prognose
+        if basis.get("reason_code") == "FORECAST_FEE_SCHEDULE_NOT_MODELLED":
+            # H-324 P2-3: Staffel vor ihrer Abbildung gespeichert -> eigener Grund.
+            return None, FEE_SOURCE_SCHEDULE_NOT_MODELLED, None
+        return None, None, None  # gespeichert brutto (keine/ungueltige Vereinbarung): wie die Prognose
+    if isinstance(basis.get("fee_schedule"), Mapping):
+        # H-324 P1-1 (b): gespeichert ist der Ersatzsatz der Prognose; der
+        # Backtest rechnet die Staffel selbst -- aus der Policy-Fassung der
+        # Strategie, nur wenn sie die gespeicherte Vereinbarung ist (Pruefwert).
+        policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.id == getattr(ta, "policy_id", None)).first()
+        raw = getattr(policy, "fee_model_json", None)
+        schedule = _schedule_agreement(raw)
+        canonical = fee_model_json_from_agreement(schedule) if schedule is not None else None
+        if canonical is None or _sha256(canonical) != basis.get("fee_agreement_sha256"):
+            return None, FEE_SOURCE_SCHEDULE_NOT_MODELLED, None
+        return None, FEE_SOURCE_STRATEGY_BASIS, schedule
     components = [
         {"key": str(c["key"]), "label": str(c["label"]), "bps": int(c["rate_bps"])}
         for c in basis.get("components") or [] if isinstance(c, Mapping) and int(c.get("rate_bps") or 0) > 0
     ]
-    return components, FEE_SOURCE_STRATEGY_BASIS
+    return components, FEE_SOURCE_STRATEGY_BASIS, None
+
+
+def _sha256(text_value: str) -> str:
+    return hashlib.sha256(text_value.encode("utf-8")).hexdigest()
 
 
 def _annual_components(raw: Any) -> list[dict[str, Any]] | None:
@@ -980,7 +1045,7 @@ def _annual_components(raw: Any) -> list[dict[str, Any]] | None:
         return None
     if agreement.get("schedule"):
         # H-314 W4-3: eine Staffel ist kein linearer Satz -- hier nie still
-        # ohne sie (der Backtest liest sie ueber resolve_fee_schedule_agreement).
+        # ohne sie (der Backtest liest sie ueber ``resolve_fee_terms``).
         return None
     rates = agreement.get("rates") or {}
     labels = {key: label for key, _kind, label in FEE_FIELDS}

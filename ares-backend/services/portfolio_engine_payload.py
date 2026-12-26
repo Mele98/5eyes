@@ -119,6 +119,7 @@ from core.risk_parameter_set import ParameterSetMissing
 import json
 import logging
 from datetime import date, datetime, timezone
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
@@ -127,7 +128,8 @@ from sqlalchemy.orm import Session
 from models.allocation import CapitalMarketAssumption, OptimizerPolicy, TargetAllocation
 from core import sustainability_preference as _sustainability
 from core.product_evidence import bound_rate_terms, bound_term
-from core.fee_agreement import TENANT_VAT_SQL, tenant_vat_from_row, tenant_vat_id
+from core.fee_agreement import TENANT_VAT_SQL, FeeAgreementInvalid, forecast_cost_basis, parse_fee_model_json, tenant_vat_from_row, tenant_vat_id
+from core.fee_schedule import effective_fee_bps
 from core import cost_impact as _cost_impact
 from models.mandates import Mandate
 from models.review import Product, ProductUniverseEntry
@@ -1990,6 +1992,33 @@ def run_cost_impact_inputs(db: Session, mandate: Mandate, run, target_allocation
 
 
 _cost_impact.register_inputs_provider(run_cost_impact_inputs)
+
+
+def schedule_effective_bps(fee_model_json: Any, basis_rappen: Any) -> int | None:
+    """H-324 P1-1 (c): c_eff(B) der ganzen Vereinbarung mit Staffel (lineare
+    Saetze + Staffel inkl. Minimum und Pauschale, exkl. MWST) in ganzen bp,
+    kaufmaennisch (``core.fee_schedule``, eine Rechenstelle); sonst ``None``."""
+    if isinstance(basis_rappen, bool) or not isinstance(basis_rappen, int) or basis_rappen <= 0:
+        return None
+    try:
+        agreement = parse_fee_model_json(fee_model_json, allow_legacy=True)
+    except FeeAgreementInvalid:
+        return None
+    if not agreement or not agreement.get("schedule"):
+        return None
+    return int(effective_fee_bps(agreement, basis_rappen))
+
+
+def forecast_cost_basis_for_wealth(fee_model_json: Any, vat: Any = None, fee_origin: str | None = None, *,
+                                   basis_rappen: Any = None) -> dict:
+    """Prognose-Kostenbasis; mit Staffel der benannte Ersatzsatz nach H-314
+    §0 (b): effektiver Satz auf dem heutigen Beratungsvermoegen ``basis_rappen``.
+    Ohne Staffel bitgleich mit ``forecast_cost_basis`` (Goldens unveraendert)."""
+    effective = schedule_effective_bps(fee_model_json, basis_rappen)
+    if effective is None:
+        return forecast_cost_basis(fee_model_json, vat, fee_origin)
+    return forecast_cost_basis(fee_model_json, vat, fee_origin, schedule_effective_bps=effective,
+                               schedule_basis_rappen=int(basis_rappen))
 
 
 def mandate_vat_setting(db: Session, mandate: Mandate) -> dict:

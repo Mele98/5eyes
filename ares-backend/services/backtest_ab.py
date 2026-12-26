@@ -27,6 +27,7 @@ from models.allocation import (
     CapitalMarketAssumption,
     HouseMatrix,
     OptimizerPolicy,
+    TargetAllocation,
 )
 from models.mandates import Mandate
 from core.customer_terms import AB_SHARPE_NOT_MEASURABLE
@@ -39,6 +40,7 @@ from services.portfolio_engine import (
     _risk_score_bucket,
     mandate_vat_setting,
     require_strategy_ready_assessment,
+    schedule_effective_bps,
 )
 
 
@@ -71,6 +73,7 @@ def _evaluate_policy(
     stress_fx: StressFx,
     side: str = SIDE_POLICY_A,
     vat: Any = None,
+    basis_rappen: int = 0,
 ) -> dict:
     """Reiner House-Matrix-Pfad für eine einzelne Policy.
 
@@ -106,7 +109,10 @@ def _evaluate_policy(
         "expected_return_gross_bps": int(metrics.get("expected_return_gross_bps", 0) or 0),
         # H-316 §5.4: nach der EIGENEN Gebuehrenvereinbarung der Policy (MWST der Firma).
         **policy_net_return(side, getattr(policy, "fee_model_json", None), vat,
-                            int(metrics.get("expected_return_bps", 0) or 0)),
+                            int(metrics.get("expected_return_bps", 0) or 0),
+                            # H-324 P1-1 (b): Staffel = effektiver Satz auf dem Beratungsvermoegen
+                            schedule_effective_bps=schedule_effective_bps(getattr(policy, "fee_model_json", None), basis_rappen),
+                            schedule_basis_rappen=basis_rappen),
         "expected_volatility_bps": int(metrics.get("expected_volatility_bps", 0) or 0),
         # R-00c: der Vergleich bindet keine Produktauswahl (products=None) --
         # keine TER, nie 0 als Ersatz.
@@ -125,6 +131,14 @@ def _evaluate_policy(
         # nicht umrechenbare Szenarien mit Grund, ohne Zahlen.
         **_stress_view(compute_stress_bundle(targets, stress_fx)),
     }
+
+
+def _advisory_basis_rappen(db: Session, mandate: Mandate) -> int:
+    """H-324 P1-1 (b): Beratungsvermoegen der aktuellen Soll-Allokation (wie
+    der Backtest-Start); ohne sie 0 -> eine Staffel bleibt ohne Nettowert."""
+    ta = (db.query(TargetAllocation)
+          .filter(TargetAllocation.mandate_id == mandate.id, TargetAllocation.is_current == 1).first())
+    return int(getattr(ta, "advisory_wealth_at_generation_rappen", 0) or 0)
 
 
 def _stress_view(bundle: dict) -> dict:
@@ -265,8 +279,9 @@ def run_ab_backtest(
 
     stress_fx = StressFx(db, getattr(mandate, "base_currency", None))
     vat = mandate_vat_setting(db, mandate)  # H-316: MWST wie Kostenausweis/Prognose
-    view_a = _evaluate_policy(db, policy_a, score_bucket, cma, stress_fx, SIDE_POLICY_A, vat)
-    view_b = _evaluate_policy(db, policy_b, score_bucket, cma, stress_fx, SIDE_POLICY_B, vat)
+    basis = _advisory_basis_rappen(db, mandate)
+    view_a = _evaluate_policy(db, policy_a, score_bucket, cma, stress_fx, SIDE_POLICY_A, vat, basis)
+    view_b = _evaluate_policy(db, policy_b, score_bucket, cma, stress_fx, SIDE_POLICY_B, vat, basis)
 
     warnings: list[str] = []
     if view_a["profile_name"] != view_b["profile_name"]:

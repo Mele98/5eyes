@@ -698,16 +698,19 @@ def build_vat_flowables(
         "Die Mehrwertsteuer ist oben als eigene Zeile ausgewiesen und in den Totalen enthalten. "
         "Produktkosten (TER) und Transaktionskosten sind hier nicht Bemessungsgrundlage."
     )
+    # H-324 P2-5: Ueberschrift nie allein am Seitenfuss (mit Tabelle zusammen).
     return [
         Spacer(1, (2 if compact else 4) * mm),
-        Paragraph(
-            _escape(VAT_TITLE.upper()),
-            _retro_style(styles["micro"], font=FONT_SANS_BOLD, color=COLOR_INK_SUBTLE),
-        ),
-        Spacer(1, 1.5 * mm),
-        table,
-        Spacer(1, 1.5 * mm),
-        Paragraph(_escape(note), _retro_style(styles["micro"], color=COLOR_INK_MUTED)),
+        KeepTogether([
+            Paragraph(
+                _escape(VAT_TITLE.upper()),
+                _retro_style(styles["micro"], font=FONT_SANS_BOLD, color=COLOR_INK_SUBTLE),
+            ),
+            Spacer(1, 1.5 * mm),
+            table,
+            Spacer(1, 1.5 * mm),
+            Paragraph(_escape(note), _retro_style(styles["micro"], color=COLOR_INK_MUTED)),
+        ]),
     ]
 
 
@@ -781,7 +784,7 @@ def build_cost_impact_flowables(
             ("BOTTOMPADDING", (0, 0), (-1, -1), 3 if compact else 4),
         ]))
         parts += [table, Spacer(1, 1.5 * mm)]
-    notes = [str(n) for n in block.get("notes") or [] if str(n).strip()]
-    if notes:
-        parts.append(Paragraph(_escape(" ".join(notes)), _retro_style(styles["micro"], color=COLOR_INK_MUTED)))
+    # H-324 P2-5: Hinweise gegliedert (je Hinweis eine Zeile), keine Textwand.
+    for note in (str(n) for n in block.get("notes") or [] if str(n).strip()):
+        parts.append(Paragraph("– " + _escape(note), _retro_style(styles["micro"], color=COLOR_INK_MUTED)))
     return [Spacer(1, (2 if compact else 4) * mm), KeepTogether(parts)]

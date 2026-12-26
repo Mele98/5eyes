@@ -3636,6 +3636,554 @@
         "title": "AuditVerificationFindings",
         "type": "object"
       },
+      "BacktestAnnualRowOut": {
+        "additionalProperties": true,
+        "properties": {
+          "active_gross_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Gross Bps"
+          },
+          "active_net_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Net Bps"
+          },
+          "benchmark_gross_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Benchmark Gross Bps"
+          },
+          "benchmark_net_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Benchmark Net Bps"
+          },
+          "strategy_gross_bps": {
+            "title": "Strategy Gross Bps",
+            "type": "integer"
+          },
+          "strategy_net_bps": {
+            "title": "Strategy Net Bps",
+            "type": "integer"
+          },
+          "year": {
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "strategy_gross_bps",
+          "strategy_net_bps"
+        ],
+        "title": "BacktestAnnualRowOut",
+        "type": "object"
+      },
+      "BacktestAnnualTableOut": {
+        "additionalProperties": true,
+        "properties": {
+          "partial_periods": {
+            "items": {
+              "type": "object"
+            },
+            "title": "Partial Periods",
+            "type": "array"
+          },
+          "rounding_note": {
+            "default": false,
+            "title": "Rounding Note",
+            "type": "boolean"
+          },
+          "rounding_note_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rounding Note Text"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/BacktestAnnualRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "title": "BacktestAnnualTableOut",
+        "type": "object"
+      },
+      "BacktestComparisonOut": {
+        "additionalProperties": true,
+        "properties": {
+          "benchmark_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Benchmark Labels",
+            "type": "object"
+          },
+          "group_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Group Labels",
+            "type": "object"
+          },
+          "net_equivalent": {
+            "title": "Net Equivalent",
+            "type": "boolean"
+          },
+          "not_shown_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Not Shown Text"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "net_equivalent"
+        ],
+        "title": "BacktestComparisonOut",
+        "type": "object"
+      },
+      "BacktestFeeScheduleOut": {
+        "additionalProperties": true,
+        "properties": {
+          "start_effective_bps": {
+            "title": "Start Effective Bps",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "vat_rate_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vat Rate Bps"
+          }
+        },
+        "required": [
+          "start_effective_bps",
+          "text"
+        ],
+        "title": "BacktestFeeScheduleOut",
+        "type": "object"
+      },
+      "BacktestNotShownOut": {
+        "additionalProperties": true,
+        "properties": {
+          "keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Keys",
+            "type": "array"
+          },
+          "reason_code": {
+            "title": "Reason Code",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason_code",
+          "text"
+        ],
+        "title": "BacktestNotShownOut",
+        "type": "object"
+      },
+      "BacktestRelativeBasisOut": {
+        "additionalProperties": true,
+        "properties": {
+          "active_mean_bps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Mean Bps"
+          },
+          "cagr_diff_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cagr Diff Bps"
+          },
+          "ir_status": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ir Status"
+          },
+          "ir_x100": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ir X100"
+          },
+          "not_shown": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestNotShownOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "periods": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Periods"
+          },
+          "periods_per_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Periods Per Year"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "te_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Te Bps"
+          }
+        },
+        "title": "BacktestRelativeBasisOut",
+        "type": "object"
+      },
+      "BacktestRelativeMetricsOut": {
+        "additionalProperties": true,
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "daily_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Note"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "rolling_10": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestRelativeWindowOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rolling_5": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestRelativeWindowOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "standard": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestRelativeWindowOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "available"
+        ],
+        "title": "BacktestRelativeMetricsOut",
+        "type": "object"
+      },
+      "BacktestRelativeWindowOut": {
+        "additionalProperties": true,
+        "properties": {
+          "gross": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestRelativeBasisOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "net": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestRelativeBasisOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "BacktestRelativeWindowOut",
+        "type": "object"
+      },
+      "BacktestWindowOut": {
+        "additionalProperties": true,
+        "properties": {
+          "end_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Year"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "start_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Year"
+          },
+          "years": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Years"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "title": "BacktestWindowOut",
+        "type": "object"
+      },
+      "BacktestWindowsOut": {
+        "additionalProperties": true,
+        "properties": {
+          "full_years": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Years"
+          },
+          "rolling_10": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestWindowOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rolling_5": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestWindowOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "standard": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestWindowOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "BacktestWindowsOut",
+        "type": "object"
+      },
       "BaselineProposal": {
         "properties": {
           "matrix": {
@@ -11054,9 +11602,199 @@
               }
             ],
             "title": "Platform Fee Bps"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeeScheduleInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "title": "FeeAgreementInput",
+        "type": "object"
+      },
+      "FeeScheduleInput": {
+        "additionalProperties": false,
+        "description": "H-324 P1-1 (d): Gebuehrenstaffel (H-314 §2). Stufen ``[bis_rappen|null,\nbps]`` (letzte offen), Minimum und Pauschale in Rappen. Die inhaltliche\nPruefung (FEE_SCHEDULE_INVALID) macht ``core.fee_agreement`` -- eine Regel.",
+        "properties": {
+          "applies_to": {
+            "enum": [
+              "management_fee_bps",
+              "default_advisory_fee_bps"
+            ],
+            "title": "Applies To",
+            "type": "string"
+          },
+          "flat_fee_rappen": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flat Fee Rappen"
+          },
+          "minimum_fee_rappen": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum Fee Rappen"
+          },
+          "mode": {
+            "enum": [
+              "marginal",
+              "whole"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "tiers": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Tiers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "applies_to",
+          "mode",
+          "tiers"
+        ],
+        "title": "FeeScheduleInput",
+        "type": "object"
+      },
+      "FeeSchedulePreviewRequest": {
+        "additionalProperties": false,
+        "description": "H-324 P1-1 (d): Vorschau der Staffel fuer einen Beispielbetrag (Admin).",
+        "properties": {
+          "amount_rappen": {
+            "maximum": 10000000000000.0,
+            "minimum": 1.0,
+            "title": "Amount Rappen",
+            "type": "integer"
+          },
+          "fee_agreement": {
+            "title": "Fee Agreement",
+            "type": "object"
+          }
+        },
+        "required": [
+          "fee_agreement",
+          "amount_rappen"
+        ],
+        "title": "FeeSchedulePreviewRequest",
+        "type": "object"
+      },
+      "FeeSchedulePreviewResponse": {
+        "properties": {
+          "effective_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Bps"
+          },
+          "fee_rappen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Rappen"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "tiers_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tiers Text"
+          },
+          "valid": {
+            "title": "Valid",
+            "type": "boolean"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "valid"
+        ],
+        "title": "FeeSchedulePreviewResponse",
         "type": "object"
       },
       "FeeScheduleSummary": {
@@ -11069,7 +11807,7 @@
           "effective_bps": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "integer"
               },
               {
                 "type": "null"
@@ -11136,6 +11874,13 @@
             "default": "",
             "title": "Tiers Text",
             "type": "string"
+          },
+          "whole_drop_limits_rappen": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Whole Drop Limits Rappen",
+            "type": "array"
           }
         },
         "required": [
@@ -28036,6 +28781,74 @@
         "title": "SideFeeInput",
         "type": "object"
       },
+      "StrategyBacktestResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "annual_table": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestAnnualTableOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "comparison": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestComparisonOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fee_schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestFeeScheduleOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mandate_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mandate Id"
+          },
+          "relative_metrics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestRelativeMetricsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "windows": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestWindowsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "StrategyBacktestResponse",
+        "type": "object"
+      },
       "StrategyOptionCoverage": {
         "properties": {
           "available": {
@@ -36012,6 +36825,53 @@
         "summary": "Reject Dual Control Request",
         "tags": [
           "Vier-Augen"
+        ]
+      }
+    },
+    "/admin/fee-schedule/preview": {
+      "post": {
+        "description": "H-324 P1-1 (d): Pruefung (dieselbe Regel wie beim Speichern,\nFEE_SCHEDULE_INVALID) und effektiver Satz fuer einen Beispielbetrag --\ngerechnet von ``core.fee_schedule`` (eine Rechenstelle, keine im Browser).",
+        "operationId": "preview_fee_schedule_admin_fee_schedule_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeeSchedulePreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeeSchedulePreviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview Fee Schedule",
+        "tags": [
+          "Allokation"
         ]
       }
     },
@@ -45050,7 +45910,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/StrategyBacktestResponse"
+                }
               }
             },
             "description": "Successful Response"

@@ -12,11 +12,12 @@ from collections.abc import Mapping
 from dataclasses import replace
 
 from reportlab.lib.units import mm
-from reportlab.platypus import Flowable, KeepTogether, PageBreak, Paragraph, Spacer
+from reportlab.platypus import CondPageBreak, Flowable, KeepTogether, PageBreak, Paragraph, Spacer
 
 from core.customer_terms import (
     BACKTEST_ANNUAL_TABLE_TEXT,
     BACKTEST_CAGR_DIFF_TEXT,
+    BACKTEST_FEE_ROUNDING_NOTE_TEXT,
     BACKTEST_RATIO_CONVENTION_TEXT,
     BACKTEST_RELATIVE_DEFINITION_TEXT,
     BACKTEST_SHARPE_SHORT,
@@ -29,6 +30,7 @@ from core.customer_terms import (
     NOTICE_BENCHMARK_FUNDS,
     NOTICE_BENCHMARK_GROSS,
     NOTICE_FEE_DEDUCTION_CONVENTION,
+    NOTICE_FEE_SCHEDULE_RATE_PREFIX,
     backtest_period_label,
     drawdown_label,
     fee_vat_clause,
@@ -248,8 +250,11 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
         flowables.append(_fallback_text("Kein Drawdown-Pfad verfügbar."))
     flowables.append(Spacer(1, 4 * mm))
 
-    flowables.extend(_annual_table_flowables(data, styles))
+    # H-324 P2-4: das kompakte Fenster-Raster zuerst (als Einheit), danach die
+    # lange Jahrestabelle, die mit wiederholtem Kopf umbrechen darf -- so bleibt
+    # keine Seite halb leer und keine Fusszeile einer Tabelle allein stehen.
     flowables.extend(_windows_flowables(data, styles))
+    flowables.extend(_annual_table_flowables(data, styles))
 
     # Anhang direkt anschliessend (keine halbleere Seite vor dem Anhang).
     flowables.extend(_build_appendix_flowables(ctx, data, styles, advisory_label, banner=False))
@@ -263,12 +268,29 @@ def _fee_comparison_flowables(data: BacktestData, styles, currency: str) -> list
     if not rows:
         return []
     block = [_section_title("Brutto und netto nach Kosten"), make_fee_comparison_table(rows)]
-    note = _investability_text(data)
+    note = _investability_text(data) + (BACKTEST_FEE_ROUNDING_NOTE_TEXT if _fee_rounding_differs(data) else "")
     if note:
         block += [Spacer(1, 1.5 * mm), Paragraph(
             f'<font name="{FONT_DEFAULT}" size="8" color="#64748b">{_esc(note.strip())}</font>',
             styles["small_muted"])]
     return [KeepTogether(block)]
+
+
+def _fee_rounding_differs(data: BacktestData) -> bool:
+    """H-324 P2-13: gerundete Kostenwirkung != Differenz der gerundeten Endwerte."""
+    if getattr(data, "value_basis", "amount") == "index":
+        return False
+    whole = lambda r: (int(r) + 50) // 100  # noqa: E731 -- Half-up wie format_amount_minor (r >= 0)
+    pairs = ((data.soll_gross_wealth_path_rappen, data.soll_wealth_path_rappen),
+             (data.benchmark_gross_wealth_path_rappen, data.benchmark_wealth_path_rappen))
+    for gross_path, net_path in pairs:
+        if not gross_path or not net_path:
+            continue
+        gross, net = _path_end_rappen(gross_path), _path_end_rappen(net_path)
+        drag = max(0, gross - net)
+        if gross >= 0 and net >= 0 and whole(drag) != whole(gross) - whole(net):
+            return True
+    return False
 
 
 #: Integration 3d: kleinste Chart-Hoehe, auf die der Wealth-Chart schrumpfen
@@ -285,6 +307,8 @@ WEALTH_CHART_HEIGHT_MM = 72.0
 WEALTH_CHART_MAX_HEIGHT_MM = 112.0
 DRAWDOWN_CHART_HEIGHT_MM = 42.0
 DRAWDOWN_CHART_MIN_HEIGHT_MM = 26.0
+#: H-324 P2-4: Mindestplatz fuer Titel, Text, Tabellenkopf und zwei Zeilen.
+TABLE_MIN_START_MM = 32.0
 
 
 class _TitledFitChart(Flowable):
@@ -321,6 +345,12 @@ class _TitledFitChart(Flowable):
         if abs(height - float(getattr(self.drawing, "height", 0.0))) > 0.01:
             self.drawing = self.build(height / mm)
         dw, dh = self.drawing.wrap(avail_width, avail_height)
+        overshoot = dh - room
+        if overshoot > 0.01 and height - overshoot >= self.min_height:
+            # H-324 P2-4: die Zeichnung ist hoeher als bestellt (Legende) --
+            # einmal um den Ueberstand niedriger zeichnen, statt umzubrechen.
+            self.drawing = self.build((height - overshoot) / mm)
+            dw, dh = self.drawing.wrap(avail_width, avail_height)
         self.width = max(avail_width, dw)
         self.height = self._title_h + dh
         return self.width, self.height
@@ -413,9 +443,12 @@ def _build_appendix_flowables(ctx, data: BacktestData, styles, advisory_label, l
             styles["small_muted"],
         ))
 
-    if data.warnings:
+    # H-324 P2-4: ein Grund, der schon unter den Kennzahlen steht (Mindestdauer
+    # BT-08), wird hier nicht ein drittes Mal wiederholt.
+    warnings = [w for w in data.warnings if str(w) != str(data.metrics_reason or "")]
+    if warnings:
         warn_block = [_section_title("Hinweise zu diesem Backtest")]
-        for warn in data.warnings:
+        for warn in warnings:
             warn_block.append(Paragraph(
                 f'<font name="{FONT_DEFAULT}" size="9" color="#7f1d1d">'
                 f'⚠ {_esc(str(warn))}</font>',
@@ -591,6 +624,7 @@ def _notices(ctx, data: BacktestData) -> list[dict]:
         data_source_series=data.data_source_series,
         benchmark_side_fee=data.benchmark_side_fee,
         comparison_equivalence=data.comparison_equivalence,
+        fee_schedule=bool(getattr(data, "fee_schedule", None)),
     )
 
 
@@ -692,8 +726,12 @@ def _deducted_label(data, side: str) -> str:
 
 
 def _deducted_text(data, side: str) -> str:
-    """Abgezogener Satz mit Herkunft fuer Kopfzeile und Tabelle."""
-    return _deducted_label(data, side) + " p.a."
+    """Abgezogener Satz mit Herkunft fuer Kopfzeile und Tabelle; mit Staffel
+    (H-324 P1-1 b) als Startsatz benannt, der Abzug folgt F(V) je Jahr."""
+    text = _deducted_label(data, side) + " p.a."
+    if side == "strategy" and getattr(data, "fee_schedule", None):
+        text = NOTICE_FEE_SCHEDULE_RATE_PREFIX + text
+    return text
 
 
 def _head_cost_text(data: BacktestData) -> str:
@@ -828,10 +866,9 @@ def _annual_table_flowables(data: BacktestData, styles) -> list:
         return []
     gross_only = data.fee_basis != FEE_BASIS_AGREEMENT or not data.soll_gross_metrics
     with_bm = bool(data.benchmark_metrics) and "benchmark_net_bps" in table["rows"][0]
-    out = [_title_kept_with_next("Jahresrenditen"), _keep(Paragraph(
-        f'<font name="{FONT_DEFAULT}" size="8.5" color="#475569">{_esc(BACKTEST_ANNUAL_TABLE_TEXT)}</font>',
-        styles["small_muted"])),
-        make_annual_returns_table(table, with_benchmark=with_bm, gross_only=gross_only)]
+    # H-324 P2-4: Tabelle darf mit wiederholtem Kopf umbrechen; CondPageBreak
+    # haelt Titel, Text, Kopf und erste Zeilen zusammen (kein Block-Sprung,
+    # der eine halbleere Seite hinterlaesst).
     notes = []
     basis = "gross" if gross_only else "net"
     for part in table.get("partial_periods") or ():
@@ -843,11 +880,13 @@ def _annual_table_flowables(data: BacktestData, styles) -> list:
                      "(nicht annualisiert, nicht in der Tabelle).")
     if table.get("rounding_note_text"):
         notes.append(str(table["rounding_note_text"]))
-    for note in notes:
-        out.append(Paragraph(f'<font name="{FONT_DEFAULT}" size="8" color="#64748b">{_esc(note)}</font>',
-                             styles["small_muted"]))
-    out.append(Spacer(1, 4 * mm))
-    return out
+    notes += _not_equivalent_notes(data, gross_only=gross_only, with_benchmark=with_bm)
+    return [CondPageBreak(TABLE_MIN_START_MM * mm), _title_kept_with_next("Jahresrenditen"), Paragraph(
+        f'<font name="{FONT_DEFAULT}" size="8.5" color="#475569">{_esc(BACKTEST_ANNUAL_TABLE_TEXT)}</font>',
+        styles["small_muted"]),
+        make_annual_returns_table(table, with_benchmark=with_bm, gross_only=gross_only,
+                                  comparison=data.relative_comparison, foot=notes),
+        Spacer(1, 4 * mm)]
 
 
 def _windows_flowables(data: BacktestData, styles) -> list:
@@ -855,11 +894,23 @@ def _windows_flowables(data: BacktestData, styles) -> list:
     if not _has_relative(data) or not data.windows:
         return []
     gross_only = data.fee_basis != FEE_BASIS_AGREEMENT or not data.soll_gross_metrics
+    # H-324 P2-4: Titel und Text bleiben bei der Tabelle (keepWithNext); die
+    # Tabelle selbst darf mit wiederholtem Kopf umbrechen -- kein Sprung des
+    # ganzen Blocks auf die Folgeseite (halbleere Seite).
     block = [_section_title("Feste Zeitfenster: Abweichung zur Vergleichsgrösse"), Paragraph(
         f'<font name="{FONT_DEFAULT}" size="8.5" color="#475569">{_esc(BACKTEST_WINDOW_TEXT)}</font>',
         styles["small_muted"]), Spacer(1, 1.5 * mm),
-        make_windows_table(data.windows, data.relative_metrics, gross_only=gross_only)]
+        make_windows_table(data.windows, data.relative_metrics, gross_only=gross_only,
+                           comparison=data.relative_comparison, shown_reason=data.metrics_reason)]
     return [KeepTogether(block), Spacer(1, 4 * mm)]
+
+
+def _not_equivalent_notes(data: BacktestData, *, gross_only: bool, with_benchmark: bool) -> list[str]:
+    """H-324 P1-2: Warnsatz bei jeder betroffenen Tabelle (Benchmark vor Gebühren)."""
+    comparison = getattr(data, "relative_comparison", None) or {}
+    if gross_only or not with_benchmark or comparison.get("net_equivalent", True) or not comparison.get("text"):
+        return []
+    return [str(comparison["text"])]
 
 
 def _keep(flowable):

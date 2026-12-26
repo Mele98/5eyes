@@ -3785,6 +3785,8 @@ def _build_backtest_data(
         annual_table=result.get("annual_table"),  # H-314 W4-2
         windows=result.get("windows"),
         relative_metrics=result.get("relative_metrics"),
+        relative_comparison=result.get("comparison"),  # H-324 P1-2
+        fee_schedule=result.get("fee_schedule"),  # H-324 P1-1 (b)
     )
 
 

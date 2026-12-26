@@ -266,7 +266,7 @@ function renderCostImpact(data, anchor){
       box.appendChild(table);
     }
     var notes=Array.isArray(block.notes)?block.notes.filter(Boolean):[];
-    if(notes.length) box.appendChild(_costEl('div','margin-top:6px;color:var(--n5)',notes.join(' ')));
+    if(notes.length){ var ul=_costEl('ul','margin:6px 0 0 16px;padding:0;color:var(--n5)'); notes.forEach(function(t){ ul.appendChild(_costEl('li','',t)); }); box.appendChild(ul); }
   }else if(!blocked&&data.cost_impact_note){
     box.appendChild(_costEl('div','color:var(--n5)',data.cost_impact_note));
   }
