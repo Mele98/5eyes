@@ -85,6 +85,20 @@ def _event_after(event_value, component_value, policy: PortfolioDataPolicy) -> b
     return event_day >= comp_day
 
 
+def age_business_days(as_of, reference, policy: PortfolioDataPolicy) -> int | None:
+    """H-306 AUD-DC-07: Alter eines Stichtags in Bankarbeitstagen des
+    Policy-Kalenders (gleiche Zaehlung wie ``assess_freshness``); ``None``
+    bei unlesbarem Datum oder Stichtag nach dem Referenzdatum."""
+    try:
+        as_of_day, _ = _local_date(as_of, policy)
+        reference_day, _ = _local_date(reference, policy)
+    except FreshnessInputError:
+        return None
+    if as_of_day > reference_day:
+        return None
+    return business_days_elapsed(policy.calendar(), as_of_day, reference_day)
+
+
 def assess_freshness(
     components: dict,
     *,
