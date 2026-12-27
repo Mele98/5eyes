@@ -271,3 +271,12 @@ def test_sub_asset_gold_written_from_gld(sf):
     res = _sub(sf, [(Date(2023, 12, 29), "100"), (Date(2024, 12, 31), "127")], "Alternative_Gold", 2024)
     assert res["summary"]["rows_written"] == 1
     assert (res["processed"][0]["symbol"], res["processed"][0]["trading_venue"]) == ("GLD", "XNYS")
+
+
+def test_yield_series_without_calendar_is_blocked(sf):
+    """Liquiditaet USD vor BIL (2007): ^IRX ist ein Zinssatz ohne hinterlegten
+    Kalender des US-Anleihenmarkts -> keine Zinsabgrenzung gespeichert."""
+    pts = [(Date(2004, 12, 31), "3.0"), (Date(2005, 6, 30), "3.0"), (Date(2005, 12, 30), "3.0")]
+    res = _sub(sf, pts, "Liquiditaet_USD", 2005)
+    assert res["summary"]["rows_written"] == 0
+    assert (res["errors"][0]["code"], res["errors"][0]["symbol"]) == ("RETURN_TRADING_CALENDAR_MISSING", "^IRX")

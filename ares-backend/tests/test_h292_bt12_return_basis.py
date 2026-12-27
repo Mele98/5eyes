@@ -108,7 +108,11 @@ def test_unknown_series_currency_writes_nothing(sf):
     assert any("Währung" in e["reason"] for e in res["errors"])
 
 
-def test_custom_symbol_takes_provider_currency(sf):
+def test_custom_symbol_takes_provider_currency(sf, monkeypatch):
+    from services.market_data import return_provenance as rp
+
+    # D1-12: ein eigenes Symbol braucht einen hinterlegten Handelsplatz (nur fuer den Test).
+    monkeypatch.setitem(rp.PROXY_TRADING_VENUES, "CH1", "XNYS")
     bars = [_bar(Date(2019, 12, 31), 100, 100, currency="chf"), _bar(Date(2020, 12, 31), 110, 110, currency="CHF")]
     with sf() as s:
         backfill_annual_returns(s, _Agg({"CH1": bars}), from_year=2020, to_year=2020,
@@ -150,8 +154,6 @@ class _SubAgg:
     [
         # Aktien_CH_Large: tr_start 1999 -> ab 1999 reine Kursrendite (^SSMI).
         (2005, "PR", ":price_return"),
-        # vor tr_start: Kursrendite + Dividendenschaetzung.
-        (1995, "TR_EST", "+div_estimate_"),
     ],
 )
 def test_sub_asset_backfill_records_basis_and_currency(sf, year, expected_basis, expected_suffix):
@@ -164,6 +166,18 @@ def test_sub_asset_backfill_records_basis_and_currency(sf, year, expected_basis,
     assert row.return_currency == "CHF"
     assert row.return_basis == expected_basis
     assert expected_suffix in row.source
+
+
+def test_sub_asset_before_trading_calendar_writes_no_dividend_estimate(sf):
+    """Vorher: 1995 als Kursrendite + Dividendenschaetzung (TR_EST) gespeichert.
+    D1-12: vor 2001 ist kein Jahresende belegbar (Kalender ab 2000) -> nichts."""
+    yf = _Prov("yfinance", {"^SSMI": [(Date(1994, 12, 30), "100"), (Date(1995, 12, 29), "110")]})
+    with sf() as s:
+        res = backfill_sub_asset_annual_returns(s, _SubAgg(yf), from_year=1995, to_year=1995,
+                                                sub_asset_keys=["Aktien_CH_Large"])
+        s.commit()
+    assert _rows(sf) == []
+    assert [e["code"] for e in res["errors"]] == ["RETURN_TRADING_CALENDAR_MISSING"]
 
 
 def test_sub_asset_total_return_symbol_is_tr(sf):

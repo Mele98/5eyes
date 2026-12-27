@@ -74,11 +74,12 @@ class FakeProvider(MarketDataProvider):
         raise SymbolNotFound(isin)
 
 
-def _bar(symbol: str, year: int, close: float, source: str = "fake") -> Bar:
-    """Year-End-Bar Helper."""
+def _bar(symbol: str, year: int, close: float, source: str = "fake", day: int = 30) -> Bar:
+    """Year-End-Bar Helper (30.12.; D1-12: in den genutzten Jahren 2002-2005
+    der letzte SIX-Handelstag, der 31.12. ist an der SIX geschlossen)."""
     return Bar(
         symbol=symbol,
-        date=Date(year, 12, 30),
+        date=Date(year, 12, day),
         open=Decimal(str(close)),
         high=Decimal(str(close)),
         low=Decimal(str(close)),
@@ -182,21 +183,22 @@ def test_tr_approximation_skipt_wenn_kein_dividend_yield():
 # Backfill happy-path
 # ============================================================
 
-def test_backfill_smi_2000_2002_total_return_period(sqlite_db):
-    """SMI 2000-2002: tr_start=1999, also keine Dividenden-Adjustierung."""
+def test_backfill_smi_2003_2005_total_return_period(sqlite_db):
+    """SMI 2003-2005: tr_start=1999, also keine Dividenden-Adjustierung.
+    D1-12: Jahresenden am letzten SIX-Handelstag (30.12.2002-2005)."""
     # SMI: tr_start_year=1999. Wir nutzen Bloomberg-TR-Symbol das ab 1999 verfuegbar ist.
     bars = [
-        _bar("SMIC Index", 1999, 7000.0),
-        _bar("SMIC Index", 2000, 7700.0),  # +10%
-        _bar("SMIC Index", 2001, 6900.0),  # -10.4%
-        _bar("SMIC Index", 2002, 5500.0),  # -20.3%
+        _bar("SMIC Index", 2002, 7000.0),
+        _bar("SMIC Index", 2003, 7700.0),  # +10%
+        _bar("SMIC Index", 2004, 6900.0),  # -10.4%
+        _bar("SMIC Index", 2005, 5500.0),  # -20.3%
     ]
     provider = FakeProvider("bloomberg", {"SMIC Index": bars})
     aggregator = MarketDataAggregator([provider])
 
     result = backfill_sub_asset_annual_returns(
         sqlite_db, aggregator,
-        from_year=2000, to_year=2002,
+        from_year=2003, to_year=2005,
         sub_asset_keys=["Aktien_CH_Large"],
     )
     sqlite_db.commit()
@@ -208,17 +210,18 @@ def test_backfill_smi_2000_2002_total_return_period(sqlite_db):
         sub_asset_class="Aktien_CH_Large"
     ).order_by(AssetClassAnnualReturn.year).all()
     assert len(rows) == 3
-    assert rows[0].year == 2000
+    assert rows[0].year == 2003
     assert rows[0].return_bps == 1000  # +10%
     assert rows[0].asset_class == "Aktien"  # Top-Level mit-gespeichert
     assert rows[0].sub_asset_class == "Aktien_CH_Large"
 
 
-def test_backfill_smi_1989_1990_with_dividend_estimate(sqlite_db):
-    """SMI via Stooq Price-Index + 250bps Dividenden-Approximation.
-
-    data_starts=1988 heisst 1988-Year-End ist erster Anker. Erster
-    berechenbarer Return = 1989 (= 1988 -> 1989)."""
+def test_backfill_smi_1989_1990_blocked_before_trading_calendar(sqlite_db):
+    """SMI via Stooq Price-Index 1989/1990 (vorher: +250bps Dividenden-
+    Approximation geschrieben). D1-12: der Handelskalender beginnt 2000; vor
+    2001 ist kein Jahresende belegbar -> nichts geschrieben, typisierter Grund.
+    Die Dividenden-Approximation selbst pruefen die _adjust_for_total_return-
+    Tests oben."""
     bars = [
         _bar("^smi", 1988, 1000.0),  # Anker
         _bar("^smi", 1989, 1100.0),  # +10% price, +12.5% TR
@@ -234,17 +237,10 @@ def test_backfill_smi_1989_1990_with_dividend_estimate(sqlite_db):
     )
     sqlite_db.commit()
 
-    assert result["summary"]["rows_written"] == 2
-    assert result["summary"]["tr_adjusted_count"] == 2  # beide vor tr_start=1999
-
-    rows = sqlite_db.query(AssetClassAnnualReturn).filter_by(
-        sub_asset_class="Aktien_CH_Large"
-    ).order_by(AssetClassAnnualReturn.year).all()
-    # 1989: +10% + 2.5% Div = 1250bps
-    assert rows[0].year == 1989
-    assert rows[0].return_bps == 1000 + 250
-    assert "div_estimate_250bps" in rows[0].source
-    assert "stooq" in rows[0].source
+    assert result["summary"]["rows_written"] == 0
+    assert [(e["year"], e["code"]) for e in result["errors"]] == [
+        (1988, "RETURN_TRADING_CALENDAR_MISSING"), (1989, "RETURN_TRADING_CALENDAR_MISSING")]
+    assert sqlite_db.query(AssetClassAnnualReturn).count() == 0
 
 
 # ============================================================
@@ -254,15 +250,15 @@ def test_backfill_smi_1989_1990_with_dividend_estimate(sqlite_db):
 def test_sanity_range_filters_implausible_returns(sqlite_db):
     """Return > +200% wird als Daten-Bug erkannt + uebersprungen."""
     bars = [
-        _bar("SMIC Index", 1999, 1000.0),
-        _bar("SMIC Index", 2000, 10000.0),  # +900% -> ausserhalb Sanity
+        _bar("SMIC Index", 2002, 1000.0),
+        _bar("SMIC Index", 2003, 10000.0),  # +900% -> ausserhalb Sanity
     ]
     provider = FakeProvider("bloomberg", {"SMIC Index": bars})
     aggregator = MarketDataAggregator([provider])
 
     result = backfill_sub_asset_annual_returns(
         sqlite_db, aggregator,
-        from_year=2000, to_year=2000,
+        from_year=2003, to_year=2003,
         sub_asset_keys=["Aktien_CH_Large"],
     )
 
@@ -276,17 +272,17 @@ def test_sanity_range_filters_implausible_returns(sqlite_db):
 # ============================================================
 
 def test_provider_wechsel_keine_bar_fuehrt_zu_error(sqlite_db):
-    """Cascade waehlt Stooq (data_starts=1988) fuer alle Years 1989-1990.
-    Wenn Stooq keine Bar fuer 1990 hat (Daten-Luecke), waechselt der Code
+    """Cascade waehlt Stooq (data_starts=1988) fuer alle Years 2003-2004.
+    Wenn Stooq keine Bar fuer 2004 hat (Daten-Luecke), waechselt der Code
     NICHT zu yfinance (Provider-Mix unsicher), sondern erzeugt Error.
     """
     stooq_bars = [
-        _bar("^smi", 1988, 1000.0),
-        _bar("^smi", 1989, 1100.0),
-        # KEINE Bar fuer 1990 -> Daten-Luecke
+        _bar("^smi", 2002, 1000.0),
+        _bar("^smi", 2003, 1100.0),
+        # KEINE Bar fuer 2004 -> Daten-Luecke
     ]
     yf_bars = [
-        _bar("^SSMI", 1990, 5500.0),
+        _bar("^SSMI", 2004, 5500.0),
     ]
     p_stooq = FakeProvider("stooq", {"^smi": stooq_bars})
     p_yf = FakeProvider("yfinance", {"^SSMI": yf_bars})
@@ -294,7 +290,7 @@ def test_provider_wechsel_keine_bar_fuehrt_zu_error(sqlite_db):
 
     result = backfill_sub_asset_annual_returns(
         sqlite_db, aggregator,
-        from_year=1989, to_year=1990,
+        from_year=2003, to_year=2004,
         sub_asset_keys=["Aktien_CH_Large"],
     )
     sqlite_db.commit()
@@ -303,13 +299,13 @@ def test_provider_wechsel_keine_bar_fuehrt_zu_error(sqlite_db):
         sub_asset_class="Aktien_CH_Large"
     ).all()
     written_years = sorted(r.year for r in rows)
-    assert 1989 in written_years
-    assert 1990 not in written_years
-    # 1990-Error: Stooq hat keine Bar (Provider-Mix verboten)
+    assert 2003 in written_years
+    assert 2004 not in written_years
+    # 2004-Error: Stooq hat keine Bar (Provider-Mix verboten)
     assert any(
         "Keine Bar" in e["reason"]
         for e in result["errors"]
-        if e.get("year") == 1990
+        if e.get("year") == 2004
     )
 
 
@@ -319,15 +315,15 @@ def test_provider_wechsel_keine_bar_fuehrt_zu_error(sqlite_db):
 
 def test_dry_run_persistiert_nichts(sqlite_db):
     bars = [
-        _bar("SMIC Index", 1999, 1000.0),
-        _bar("SMIC Index", 2000, 1100.0),
+        _bar("SMIC Index", 2002, 1000.0),
+        _bar("SMIC Index", 2003, 1100.0),
     ]
     provider = FakeProvider("bloomberg", {"SMIC Index": bars})
     aggregator = MarketDataAggregator([provider])
 
     result = backfill_sub_asset_annual_returns(
         sqlite_db, aggregator,
-        from_year=2000, to_year=2000,
+        from_year=2003, to_year=2003,
         sub_asset_keys=["Aktien_CH_Large"],
         dry_run=True,
     )
@@ -348,24 +344,25 @@ def test_dry_run_persistiert_nichts(sqlite_db):
 
 def test_whitelist_iteriert_nur_die_angegebenen_subassets(sqlite_db):
     bars_smi = [
-        _bar("SMIC Index", 1999, 1000.0),
-        _bar("SMIC Index", 2000, 1100.0),
+        _bar("SMIC Index", 2004, 1000.0),
+        _bar("SMIC Index", 2005, 1100.0),
     ]
-    bars_spx = [
-        _bar("^SP500TR", 1999, 2000.0),
-        _bar("^SP500TR", 2000, 2100.0),
+    bars_spx = [  # letzte NYSE-Handelstage 31.12.2004 und 30.12.2005 (D1-12)
+        _bar("^SP500TR", 2004, 2000.0, day=31),
+        _bar("^SP500TR", 2005, 2100.0),
     ]
     provider = FakeProvider("yfinance", {"^SP500TR": bars_spx})
-    bloomberg = FakeProvider("bloomberg", {"SMIC Index": bars_smi})
+    bloomberg = FakeProvider("bloomberg", {"SMIC Index": bars_smi, "SPXT Index": bars_spx})  # Cascade: SPXT vor ^SP500TR
     aggregator = MarketDataAggregator([provider, bloomberg])
 
     result = backfill_sub_asset_annual_returns(
         sqlite_db, aggregator,
-        from_year=2000, to_year=2000,
+        from_year=2005, to_year=2005,
         sub_asset_keys=["Aktien_US_Large"],  # nur US, nicht CH
     )
 
     # Nur US-Sub-Asset im result
+    assert len(result["processed"]) == 1
     assert all(p["sub_asset_class"] == "Aktien_US_Large" for p in result["processed"])
     assert result["sub_assets_requested"] == ["Aktien_US_Large"]
 
@@ -389,7 +386,7 @@ def test_top_level_rows_bleiben_unberuehrt(sqlite_db):
     Backfill unberuehrt."""
     sqlite_db.add(AssetClassAnnualReturn(
         id=str(uuid.uuid4()),
-        year=2000,
+        year=2003,
         asset_class="Aktien",
         return_bps=850,
         source="manual",
@@ -400,15 +397,15 @@ def test_top_level_rows_bleiben_unberuehrt(sqlite_db):
     sqlite_db.commit()
 
     bars = [
-        _bar("SMIC Index", 1999, 1000.0),
-        _bar("SMIC Index", 2000, 1100.0),
+        _bar("SMIC Index", 2002, 1000.0),
+        _bar("SMIC Index", 2003, 1100.0),
     ]
     provider = FakeProvider("bloomberg", {"SMIC Index": bars})
     aggregator = MarketDataAggregator([provider])
 
     backfill_sub_asset_annual_returns(
         sqlite_db, aggregator,
-        from_year=2000, to_year=2000,
+        from_year=2003, to_year=2003,
         sub_asset_keys=["Aktien_CH_Large"],
     )
     sqlite_db.commit()

@@ -29,13 +29,17 @@ branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
 
+_COLUMNS = ("trading_venue", "calendar_version")
+
+
 def upgrade() -> None:
-    with op.batch_alter_table("asset_class_annual_returns") as batch:
-        batch.add_column(sa.Column("trading_venue", sa.String(), nullable=True))
-        batch.add_column(sa.Column("calendar_version", sa.String(), nullable=True))
+    # Ohne batch_alter_table: der Tabellen-Neuaufbau unter SQLite verloere den
+    # Ausdrucksindex uq_acr_year_class_sub (f1d6b3a8c2e5). ADD/DROP COLUMN
+    # direkt (SQLite >= 3.35, PostgreSQL).
+    for name in _COLUMNS:
+        op.add_column("asset_class_annual_returns", sa.Column(name, sa.String(), nullable=True))
 
 
 def downgrade() -> None:
-    with op.batch_alter_table("asset_class_annual_returns") as batch:
-        batch.drop_column("calendar_version")
-        batch.drop_column("trading_venue")
+    for name in reversed(_COLUMNS):
+        op.drop_column("asset_class_annual_returns", name)
