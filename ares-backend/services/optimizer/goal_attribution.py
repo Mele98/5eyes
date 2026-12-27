@@ -271,6 +271,96 @@ def _priority_funded_success(
     )
 
 
+# H-310c (7.5): Fehlbetrag im unguenstigen Szenario (P25) je Ziel auf
+# DERSELBEN Pfadmenge, mit DENSELBEN Gewichten und demselben Scope-Pfad wie
+# die publizierte Erfolgswahrscheinlichkeit (und damit der M-3-Status). Je Pfad
+# ist der Fehlbetrag 0 genau dann, wenn das Ziel auf diesem Pfad erreicht ist;
+# P25 = kleinster Wert, den 75 % der (gewichteten) Verlaeufe nicht ueberschreiten.
+# Daraus folgt: Erfolg >= 75 % <=> Fehlbetrag P25 = 0.
+SHORTFALL_QUANTILE = 0.75
+SHORTFALL_POLICY_VERSION = "shortfall_p25_same_paths_v1"
+_QUANTILE_TOL = 1e-12
+
+
+def _group_due_by_column(goal: GoalLiability, liabilities: Sequence[GoalLiability]) -> list[float]:
+    """Faellige Summe der gleichrangigen Ziele je Jahr (eigener Rang)."""
+    own_rank = int(getattr(goal, "rank", 1) or 1)
+    length = len(goal.liability_path_rappen or ())
+    total = [0.0] * length
+    for other in liabilities:
+        if int(getattr(other, "rank", 1) or 1) != own_rank:
+            continue
+        for index, amount in enumerate(list(other.liability_path_rappen or ())[:length]):
+            total[index] += max(0.0, float(amount or 0))
+    return total
+
+
+def goal_shortfall_per_path(
+    funding_paths: np.ndarray, goal: GoalLiability, liabilities: Sequence[GoalLiability],
+) -> tuple[np.ndarray, int] | None:
+    """(Fehlbetrag je Pfad in Rappen, Bezugsgroesse) oder None (kein Betrag).
+
+    Vermoegensziel: Ziel minus Vermoegen bei Faelligkeit (>= 0). Einmal- und
+    wiederkehrende Ausgaben: je Faelligkeit der Teil der eigenen Rate, den der
+    Fehlbestand des Scope-Pfads nicht deckt; ein Fehlbestand trifft zuerst den
+    eigenen Rang und verteilt sich dort anteilig auf die gleichrangigen
+    Faelligkeiten. Bezugsgroesse: Zielbetrag bzw. Summe aller Zahlungen im
+    Horizont, nominal."""
+    paths = np.asarray(funding_paths, dtype=np.float64)
+    n_cols = int(paths.shape[1]) if paths.ndim == 2 else 0
+    if goal.target_kind == "wealth_at_t":
+        if n_cols < 2:
+            return None
+        idx = max(1, min(int(goal.target_year_index), n_cols - 1))
+        target = float(goal.target_amount_rappen or 0)
+        return np.maximum(0.0, target - paths[:, idx]), int(round(target))
+    if goal.target_kind not in ("cashflow_in_year", "outflow_stream"):
+        return None
+    due = _positive_due_wealth_indices(goal, n_wealth_columns=n_cols)
+    shortfall = np.zeros(paths.shape[0], dtype=np.float64)
+    own_path = list(goal.liability_path_rappen or ())
+    group = _group_due_by_column(goal, liabilities)
+    reference = 0.0
+    for column in due:
+        own_due = float(own_path[int(column) - 1] or 0)
+        group_due = max(own_due, float(group[int(column) - 1]))
+        reference += own_due
+        deficit = np.maximum(0.0, -paths[:, int(column)])
+        shortfall += np.minimum(deficit, group_due) * (own_due / group_due)
+    return shortfall, int(round(reference))
+
+
+def weighted_shortfall_p25(shortfall: np.ndarray, weights_arr: np.ndarray | None) -> int:
+    """Kleinster Fehlbetrag v mit Anteil(Fehlbetrag <= v) >= 75 % (gewichtet).
+
+    Ein positiver Fehlbetrag wird nie auf 0 gerundet (mindestens 1 Rappen)."""
+    values = np.asarray(shortfall, dtype=np.float64).reshape(-1)
+    if values.size == 0:
+        return 0
+    weights = np.ones_like(values) if weights_arr is None else np.asarray(weights_arr, dtype=np.float64)
+    order = np.argsort(values, kind="stable")
+    cumulative = np.cumsum(weights[order]) / float(np.sum(weights))
+    position = int(np.searchsorted(cumulative, SHORTFALL_QUANTILE - _QUANTILE_TOL, side="left"))
+    value = float(values[order[min(position, values.size - 1)]])
+    return 0 if value <= 0.0 else max(1, int(round(value)))
+
+
+def _goal_shortfall_fields(
+    funding_paths: np.ndarray, goal: GoalLiability, liabilities: Sequence[GoalLiability],
+    weights_arr: np.ndarray | None, outside_horizon: bool,
+) -> dict:
+    per_path = None if outside_horizon else goal_shortfall_per_path(funding_paths, goal, liabilities)
+    if per_path is None or not np.asarray(funding_paths).shape[0]:
+        return {"shortfall_p25_rappen": None, "shortfall_reference_rappen": None,
+                "shortfall_policy_version": SHORTFALL_POLICY_VERSION}
+    values, reference = per_path
+    return {
+        "shortfall_p25_rappen": weighted_shortfall_p25(values, weights_arr),
+        "shortfall_reference_rappen": reference,
+        "shortfall_policy_version": SHORTFALL_POLICY_VERSION,
+    }
+
+
 def _own_event_id(goal: GoalLiability) -> str:
     prefix = "renditeziel" if goal.target_kind == "return_rate" else "zielschwelle"
     return f"{prefix}-{goal.goal_id}"
@@ -337,7 +427,10 @@ def publish_goal_achievability(
         if not outside_horizon and goal.target_kind != "maximize" and n_paths:
             distribution = _failure_event_distribution(
                 success=success,
-                funding_paths=funding_paths,
+                # A-11: Insolvenz-Ursache auf dem investierten Scope-Pfad
+                # (ohne Reservekonto); nur bei Vermoegenszielen ein anderer
+                # Pfad als ``funding_paths``.
+                funding_paths=scoped.funding_paths(goal),
                 last_column=last_column,
                 own_event_id=_own_event_id(goal),
                 weights_arr=weights_arr,
@@ -364,13 +457,15 @@ def publish_goal_achievability(
             "failure_event_share": distribution[0]["share"] if distribution else None,
             "failure_event_distribution": distribution,
             "failure_event_policy_version": FAILURE_EVENT_POLICY_VERSION,
+            **_goal_shortfall_fields(funding_paths, goal, goal_liabilities, weights_arr, outside_horizon),
         })
 
         if outside_horizon or goal.target_kind == "maximize":
             continue
         joint_successes.append(
             _goal_probability_core(
-                wealth_paths, goal, initial_value_rappen,
+                # A-11: Vermoegensziel inkl. Reservekonto, sonst ``wealth_paths``.
+                scoped.plan_paths(goal), goal, initial_value_rappen,
                 annualized_return_bps_per_path=annualized_return_bps_per_path,
             ).astype(np.int8)
         )

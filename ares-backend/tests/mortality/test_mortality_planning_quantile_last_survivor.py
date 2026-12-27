@@ -193,14 +193,15 @@ def test_feature_on_couple_matches_independent_oracle(partner_age, partner_sex):
     )
 
 
-def test_feature_off_couple_keeps_legacy_max_of_medians():
+def test_feature_off_couple_uses_last_survivor_median():
     from services.mortality.horizon import expected_death_year_offset_from_mandate
 
     mandate = _mandate(client=_couple_client(), use_mortality_simulation=0)
-    # Legacy-Semantik (explizit uebergebener client): max(20, 24) = 24
+    # Codex-Auflage #1135 (explizit uebergebener client): Median des letzten
+    # Ueberlebenden = 27, vorher max der Einzelmediane max(20, 24) = 24.
     assert expected_death_year_offset_from_mandate(
         mandate, client=mandate.client
-    ) == 24
+    ) == _oracle_quantile_offset([(66, "M"), (64, "F")], threshold=0.50) == 27
     # Legacy ohne client-Argument: Partner wird (wie bisher) nicht gelesen
     assert expected_death_year_offset_from_mandate(mandate) == 20
 
@@ -266,7 +267,7 @@ def test_simulation_horizon_extends_to_p80_last_survivor_when_feature_on():
     off = _simulation_horizon_years(
         {}, [], _mandate(use_mortality_simulation=0, **common)
     )
-    assert off == 24 + 1  # legacy: max der Mediane (inkl. Partner) + 1
+    assert off == 27 + 1  # #1135: Median letzter Ueberlebender (inkl. Partner) + 1
     assert on == 32 + 1   # P80 last survivor + 1
 
 

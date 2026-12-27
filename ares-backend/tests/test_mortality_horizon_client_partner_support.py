@@ -111,7 +111,8 @@ def test_client_salutation_overrides_mandate_client_sex():
 
 
 # ---------------------------------------------------------------------------
-# Partner: Haushalts-Horizont = das SPAETERE der beiden Sterbejahre.
+# Partner: Haushalts-Horizont = Median des letzten Ueberlebenden (#1135),
+# nie kuerzer als das SPAETERE der beiden Einzel-Sterbejahre.
 # ---------------------------------------------------------------------------
 
 def test_younger_partner_extends_household_horizon():
@@ -128,7 +129,7 @@ def test_younger_partner_extends_household_horizon():
 
 
 def test_older_partner_does_not_shorten_household_horizon():
-    """max()-Semantik: ein AELTERER Partner (kuerzere eigene Restlebens-
+    """Letzter Ueberlebender (#1135): ein AELTERER Partner (kuerzere eigene Restlebens-
     erwartung) darf den Haushalts-Horizont NICHT verkuerzen."""
     mandate = _mandate()
     primary_only = expected_death_year_offset_from_mandate(

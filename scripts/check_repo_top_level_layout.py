@@ -45,10 +45,12 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 ALLOWED_TOP_LEVEL: frozenset[str] = frozenset(
     {
+        ".dockerignore",  # H-226 B1c: Build-Kontext-Allowlist des Server-Images (Kontext = Repo-Wurzel)
         ".gitattributes",
         ".github",
         ".gitignore",
         "README.md",
+        "SECURITY.md",  # H-217 C-G1-11: von GitHub erkannte Sicherheitsrichtlinie
         "api",
         "ares-backend",
         "ares-desktop",
@@ -64,6 +66,7 @@ ALLOWED_SUBDIRS: dict[str, frozenset[str]] = {
             "alembic",
             "assets",
             "config",
+            "container",  # H-226 B1c: Server-Image (Dockerfile, CI-Probe)
             "core",
             "jurisdictions",
             "migrations",
@@ -87,6 +90,7 @@ ALLOWED_SUBDIRS: dict[str, frozenset[str]] = {
 
 REQUIRED_PATHS: tuple[str, ...] = (
     "ares-backend/requirements.txt",
+    "ares-backend/requirements-dev.txt",
     "ares-backend/tests/conftest.py",
     "ares-desktop/package.json",
     "ares-desktop/frontend/reporting/package-lock.json",
