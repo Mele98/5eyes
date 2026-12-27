@@ -56,7 +56,9 @@ from services.advisory_report import (  # noqa: F401  (Re-Export fuer routers.pd
     AdvisoryLogIntegrityFailed, _build_suitability_compliance, advisory_log_integrity_message,
     assert_report_advisory_log_integrity, assert_shown_entries_intact, compute_advisory_report,
     conflict_text_view, customer_protocol_entry, PROTOCOL_TEXT_TAMPERED, ProtocolReader)
-from services.pdf.fonts import exclusive_pdf_build, register_editorial_fonts
+from services.pdf.fonts import (  # HeadKeepingTable: H-325 N2
+    HeadKeepingTable, exclusive_pdf_build, register_editorial_fonts,
+)
 from services.pdf.components.advisory_page_chrome import (
     AdvisoryNumberedCanvas,
     _format_swiss_datetime,
@@ -1887,7 +1889,10 @@ def _goals_table(
             else:
                 cells.append(Paragraph(_escape(text), cell_styles[i]))
         rows.append(cells)
-    table = Table(rows, colWidths=widths)
+    # Integrationsbefund 1 (#1169): bricht die Tabelle um, steht der Kopf auf
+    # jeder Seite -- nie eine Zielzeile ohne Tabellenkopf.
+    # H-325 N2: nie Kopf mit nur einer Zielzeile am Seitenende.
+    table = HeadKeepingTable(rows, colWidths=widths, repeatRows=1)
     table.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LEFTPADDING", (0, 0), (-1, -1), cell_padding / 2),

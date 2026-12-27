@@ -566,6 +566,8 @@ export interface MonteCarloPaths {
   p90?: number[];
   /** ISO-Jahresstrings, Laenge = horizon_years + 1, gleich-laenge wie pX. */
   time_axis?: string[];
+  /** Integrationsbefund 2: Achsenmarken als Jahresende (Spalte 0 = Stichtag). */
+  axis_year_labels?: string[];
   /** U-11 metadata fuer Audit / Reproduktion. */
   n_paths?: number;
   seed?: number | null;

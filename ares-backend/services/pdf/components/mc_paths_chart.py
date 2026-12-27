@@ -41,6 +41,7 @@ from services.pdf.components.advisory_palette import (
     FONT_SANS_BOLD,
 )
 from core.depletion_display import fan_depletion_note, fan_depletion_points  # noqa: F401 (H-318c, Re-Export)
+from core.depletion_display import fan_axis_tick_text, fan_axis_year_labels  # Codex C-H333-05
 from core.goal_metric_contract import goal_status_fields
 from services.pdf.components.goal_classification import classify_goals
 from services.pdf.components.swiss_numbers import format_chf_rappen
@@ -251,11 +252,17 @@ def build_mc_paths_drawing(
         ))
 
     x_tick_indices = _spaced_indices(n, 6)
+    # Integrationsbefund 2 (#1169): Marken als Jahresende (Server-Feld
+    # axis_year_labels), damit die Achse beim Jahr des Horizont-Satzes endet.
+    # Codex C-H333-05: ohne Feld dieselbe Regel (eine Quelle), Spalte 0 «heute».
+    axis_labels = list(paths.get("axis_year_labels") or [])
+    if len(axis_labels) != n:
+        axis_labels = fan_axis_year_labels(time_axis)
     for i in x_tick_indices:
         drawing.add(String(
             x_for(i),
             plot_bottom - 5 * mm,
-            str(time_axis[i]),
+            fan_axis_tick_text(axis_labels, i),
             textAnchor="middle",
             fontName=FONT_SANS_TABULAR,
             fontSize=7,

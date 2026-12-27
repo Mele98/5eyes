@@ -128,6 +128,12 @@ export function MonteCarloPathsChart({
   const p50 = paths.p50 ?? [];
   const p75 = paths.p75 ?? [];
   const time_axis = paths.time_axis ?? [];
+  // Integrationsbefund 2 (#1169): Achsenmarken als Jahresende vom Server
+  // (axis_year_labels), gleich wie im PDF; sonst die Rohachse.
+  const axisLabels =
+    paths.axis_year_labels && paths.axis_year_labels.length === time_axis.length
+      ? paths.axis_year_labels
+      : time_axis;
 
   // Defensive: wenn die Daten nicht aligned sind, rendern wir nichts.
   // Die aufrufende Komponente sollte vorher pruefen, aber wir sind robust.
@@ -417,7 +423,7 @@ export function MonteCarloPathsChart({
             fill={COLOR_INK_SUBTLE}
             style={TABULAR_NUMS}
           >
-            {time_axis[i]}
+            {axisTickText(axisLabels, i)}
           </text>
         ))}
 
@@ -663,6 +669,17 @@ export function makeYTickFormatter(
  * Liefert ~ n_max gleichmaessig verteilte Indizes in [0, length-1] (mit
  * Endpunkten). Anti-Cluster fuer X-Achsen-Ticks.
  */
+/**
+ * Codex C-H333-05 (wie H-325 N4): die erste Marke ist der Stichtag (Spalte 0),
+ * alle anderen ein Jahresende -- beschriftet «heute» wie das PDF
+ * (core/depletion_display.FAN_AXIS_TODAY_LABEL).
+ */
+export const FAN_AXIS_TODAY_LABEL = "heute";
+
+export function axisTickText(axisLabels: readonly (string | number)[], index: number): string {
+  return index === 0 && axisLabels.length > 1 ? FAN_AXIS_TODAY_LABEL : String(axisLabels[index]);
+}
+
 function _spacedIndices(length: number, n_max: number): number[] {
   if (length <= n_max) return Array.from({ length }, (_, i) => i);
   const step = (length - 1) / (n_max - 1);
