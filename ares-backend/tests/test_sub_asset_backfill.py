@@ -238,8 +238,8 @@ def test_backfill_smi_1989_1990_blocked_before_trading_calendar(sqlite_db):
     sqlite_db.commit()
 
     assert result["summary"]["rows_written"] == 0
-    assert [(e["year"], e["code"]) for e in result["errors"]] == [
-        (1988, "RETURN_TRADING_CALENDAR_MISSING"), (1989, "RETURN_TRADING_CALENDAR_MISSING")]
+    assert [(e["year"], e["year_end_of"], e["code"]) for e in result["errors"]] == [
+        (1989, 1988, "RETURN_TRADING_CALENDAR_MISSING"), (1990, 1989, "RETURN_TRADING_CALENDAR_MISSING")]
     assert sqlite_db.query(AssetClassAnnualReturn).count() == 0
 
 
@@ -301,9 +301,10 @@ def test_provider_wechsel_keine_bar_fuehrt_zu_error(sqlite_db):
     written_years = sorted(r.year for r in rows)
     assert 2003 in written_years
     assert 2004 not in written_years
-    # 2004-Error: Stooq hat keine Bar (Provider-Mix verboten)
+    # 2004-Error: Stooq hat keine Bar (Provider-Mix verboten); H-341: Kurs am
+    # letzten Handelstag per Datum gesucht, typisiert gemeldet.
     assert any(
-        "Keine Bar" in e["reason"]
+        e.get("code") == "RETURN_YEAR_END_BAR_MISSING" and "kein Kurs am letzten Handelstag" in e["reason"]
         for e in result["errors"]
         if e.get("year") == 2004
     )

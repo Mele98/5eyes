@@ -77,12 +77,12 @@ def test_real_smi_2008_to_2010_return_from_last_trading_day(sf):  # noqa: F811
         s.commit()
         rows = {r.year: r for r in s.query(AssetClassAnnualReturn)}
     assert res["errors"] == [] and sorted(rows) == [2008, 2009, 2010]
-    # Kursindex: + geschaetzte Dividende 250 bp (TR_EST), Basis/Ende am 28.12.2007,
-    # 30.12.2008, 30.12.2009, 30.12.2010 (L(Y) der SIX).
-    assert rows[2008].return_bps == _bps("5534.53", "8484.50") + 250
-    assert rows[2009].return_bps == _bps("6545.91", "5534.53") + 250
-    assert rows[2010].return_bps == _bps("6436.04", "6545.91") + 250
-    assert {r.trading_venue for r in rows.values()} == {"XSWX"}
+    # Kursindex (Kursrendite, PR), Basis/Ende am 28.12.2007, 30.12.2008,
+    # 30.12.2009, 30.12.2010 (L(Y) der SIX).
+    assert rows[2008].return_bps == _bps("5534.53", "8484.50") == -3477
+    assert rows[2009].return_bps == _bps("6545.91", "5534.53")
+    assert rows[2010].return_bps == _bps("6436.04", "6545.91")
+    assert {(r.trading_venue, r.return_basis) for r in rows.values()} == {("XSWX", "PR")}
     ignored = {(i["date"], i["same_as_date"], i["volume"]) for i in res["non_session_bars_ignored"]}
     assert ignored == {("2008-12-24", "2008-12-23", 0), ("2008-12-31", "2008-12-30", 0),
                        ("2009-12-24", "2009-12-23", 0), ("2009-12-31", "2009-12-30", 0)}
@@ -109,7 +109,8 @@ def test_bar_on_closed_day_with_other_price_is_a_conflict(sf):  # noqa: F811
         years = sorted(r.year for r in s.query(AssetClassAnnualReturn))
     assert years == [2010]  # 2008 (Ende) und 2009 (Basis) gesperrt
     conflict = [e for e in res["errors"] if e["code"] == "RETURN_NON_SESSION_BAR_CONFLICT"]
-    assert [(e["year"], e["date"]) for e in conflict] == [(2008, "2008-12-31"), (2008, "2008-12-31")]
+    assert [(e["year"], e["year_end_of"], e["date"]) for e in conflict] == [
+        (2008, 2008, "2008-12-31"), (2009, 2008, "2008-12-31")]
     assert conflict[0]["reason"] == (
         "Kein Jahresendkurs 2008: die Quelle führt am 31.12.2008 einen Kurs, obwohl SIX Swiss Exchange "
         "geschlossen ist, und er weicht vom Kurs des Handelstags 30.12.2008 ab; keine Jahresrendite "
@@ -165,8 +166,7 @@ def test_index_without_calendar_blocks_instead_of_switching(sf):  # noqa: F811
                                                 to_year=2024, sub_asset_keys=["Aktien_EM"],
                                                 as_of=Date(2026, 12, 27))
         assert s.query(AssetClassAnnualReturn).count() == 0
-    assert [(e["code"], e["symbol"]) for e in res["errors"]] == [
-        ("RETURN_TRADING_CALENDAR_MISSING", "MXEF Index"), ("RETURN_TRADING_CALENDAR_MISSING", "MXEF Index")]
+    assert [(e["code"], e["symbol"]) for e in res["errors"]] == [("RETURN_TRADING_CALENDAR_MISSING", "MXEF Index")]
 
 
 # H-341: letzte Handelstage 1985-2026, einmal mit exchange_calendars 4.13.4
@@ -252,17 +252,34 @@ def test_annual_row_without_calendar_proof_blocks_the_backtest(sf):  # noqa: F81
     assert res.get("soll") is None
 
 
-def test_admin_annual_returns_name_unproven_rows():
+def test_admin_status_names_unproven_rows(sf):  # noqa: F811
+    """H-341 P2-D: die Admin-Statusmeldung (Tageskurse, wie der
+    Kalenderhinweis) nennt die unbelegten Zeilen; GET /annual-returns traegt
+    den Nachweis je Zeile."""
+    from types import SimpleNamespace as _NS
+
+    from routers.system import get_annual_returns, get_asset_class_prices_status
     from services.market_data.annual_returns_backfill import year_end_unproven
+    from tests.test_h292_bt01_backtest_fx import _annual
 
     assert year_end_unproven("backfill:URTH", None) is True
     assert year_end_unproven("backfill:URTH", "ares-trading-calendar/2026-12-27b") is False
     assert year_end_unproven("admin", None) is False and year_end_unproven(None, None) is False
-    src = (Path(__file__).resolve().parents[1] / "routers" / "system.py").read_text(encoding="utf-8")
-    assert "'year_end_unproven': year_end_unproven(row.source, row.calendar_version)" in src
-    js = (Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend" / "fx-rates-editor.js").read_text(
-        encoding="utf-8")
-    assert "c.year_end_unproven" in js and "admin-ar-unproven" in js
+    for y in (2021, 2022, 2023):
+        _annual(sf, y, {"Aktien": 100}, currency="USD", source="backfill:URTH", calendar_version=None)
+        _annual(sf, y, {"Obligationen": 100}, currency="USD", source="admin", calendar_version=None)
+    _annual(sf, 2024, {"Aktien": 100}, currency="USD", source="backfill:URTH")
+    with sf() as s:
+        status = get_asset_class_prices_status(db=s, current_user=_NS())
+        grid = get_annual_returns(db=s, current_user=_NS())
+    cal = status["trading_calendar"]
+    assert cal["annual_year_end_unproven"] == [{"series": "Aktien", "year": y} for y in (2021, 2022, 2023)]
+    assert ("Jahresrenditen ohne Nachweis des Jahresendkurses am letzten Handelstag: Aktien 2021–2023. "
+            "Sie wurden vor dieser Prüfung automatisch abgerufen und sperren den Backtest, bis sie mit "
+            "«überschreiben» neu geladen sind.") in cal["notice"]
+    assert grid["2022"]["Aktien"]["year_end_unproven"] is True
+    assert grid["2022"]["Obligationen"]["year_end_unproven"] is False
+    assert grid["2024"]["Aktien"]["year_end_unproven"] is False
 
 
 def test_one_resolver_reads_the_catalog_for_daily_series():

@@ -56,6 +56,7 @@ from services.market_data.return_provenance import (  # noqa: F401 - Datenschich
     symbol_trading_venue,
     normalize_basis,
     normalize_currency,
+    year_end_unproven,
 )
 
 if TYPE_CHECKING:  # nur Typannotation
@@ -196,6 +197,17 @@ def year_end_points(bars: list, years: list[int], venue: str | None,
             continue
         points[year] = bar
     return points, errors, ignored
+
+
+def year_end_error_for(point_errors: Mapping[int, dict], year: int) -> dict | None:
+    """Fehler der Jahresrendite ``year``: fehlt der Jahresendkurs des Vorjahres
+    (Basis) oder des Jahres. ``year`` ist das Renditejahr, ``year_end_of`` das
+    Jahr des fehlenden Jahresendkurses."""
+    for y in (year - 1, year):
+        err = point_errors.get(y)
+        if err is not None:
+            return {**err, "year": year, "year_end_of": y}
+    return None
 
 
 def incomplete_year_error(year: int, as_of: Date | None = None, **extra) -> dict:
@@ -444,7 +456,7 @@ def backfill_annual_returns(
         }
 
         for year in target_years:
-            stale = point_errors.get(year - 1) or point_errors.get(year)
+            stale = year_end_error_for(point_errors, year)
             if stale is not None:
                 errors.append(stale)
                 continue

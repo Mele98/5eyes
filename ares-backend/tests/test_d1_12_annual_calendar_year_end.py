@@ -102,7 +102,8 @@ def test_nyse_base_must_be_previous_last_trading_day(sf):
     # 28.12.2023 (Do) statt 29.12.2023: Basis fehlt -> Vorjahr gemeldet.
     res = _annual(sf, [_bar(Date(2023, 12, 28), "100"), _bar(Date(2024, 12, 31), "110")], "URTH", 2024)
     assert res["summary"]["rows_written"] == 0
-    assert (res["errors"][0]["code"], res["errors"][0]["year"]) == ("RETURN_YEAR_END_BAR_MISSING", 2023)
+    err = res["errors"][0]
+    assert (err["code"], err["year"], err["year_end_of"]) == ("RETURN_YEAR_END_BAR_MISSING", 2024, 2023)
 
 
 # SIX 2018: 24. und 31.12. geschlossen -> L(2018) = Fr 28.12.2018;
@@ -144,7 +145,7 @@ def test_year_outside_confirmed_calendar_is_blocked(sf):
     assert err["calendar_version"] == TRADING_CALENDAR_VERSION and TRADING_CALENDAR_VERSION not in err["reason"]
     # Basis vor dem ersten Kalenderjahr der NYSE (L(1984)) ist ebenso nicht belegt.
     res2 = _annual(sf, [_bar(Date(1984, 12, 31), "100"), _bar(Date(1985, 12, 31), "90")], "URTH", 1985)
-    assert (res2["errors"][0]["code"], res2["errors"][0]["year"]) == ("RETURN_TRADING_CALENDAR_MISSING", 1984)
+    assert (res2["errors"][0]["code"], res2["errors"][0]["year_end_of"]) == ("RETURN_TRADING_CALENDAR_MISSING", 1984)
 
 
 def test_overwrite_replaces_venue_and_calendar_version(sf):
@@ -296,4 +297,4 @@ def test_sub_asset_base_must_be_previous_last_trading_day(sf):
     # EEM: Basis 28.12.2023 (Do) statt L(2023) = 29.12.2023, Ende korrekt 31.12.2024.
     res = _sub(sf, [(Date(2023, 12, 28), "100"), (Date(2024, 12, 31), "90")], "Aktien_EM", 2024)
     assert res["summary"]["rows_written"] == 0
-    assert (res["errors"][0]["code"], res["errors"][0]["year"]) == ("RETURN_YEAR_END_BAR_MISSING", 2023)
+    assert (res["errors"][0]["code"], res["errors"][0]["year_end_of"]) == ("RETURN_YEAR_END_BAR_MISSING", 2023)

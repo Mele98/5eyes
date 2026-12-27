@@ -40,38 +40,61 @@ In beiden Bewertungskalendern ist der 31.12. der letzte Bewertungstag. Ein unbek
 
 Anbieter führen manche Reihen auch an Tagen, an denen der Platz geschlossen ist, mit dem Vortageskurs (z. B. den SMI am 24. und 31.12.). Im Tagesmodus werden solche Tage entfernt, wenn sich keine Reihe gegenüber dem Vortag bewegt, und in `period_dates.non_session_dates_ignored` vermerkt. Bewegt sich eine Reihe an einem Schliesstag, bleibt der Tag, und das Jahr wird ein Teiljahr.
 
-## Jahresmodus (D1-12): Folgen der Kalenderbindung
+## Jahresmodus (D1-12, H-341): Folgen der Kalenderbindung
 
-Der Jahres-Backfill (`annual_returns_backfill`, `sub_asset_backfill`) speichert eine Jahresrendite nur, wenn zwei Kurse belegt sind: der Basiskurs genau am letzten Handelstag des Vorjahres und der Endkurs genau am letzten Handelstag des Jahres. Massgebend ist der Handelsplatz der Reihe. Dieser ist festgehalten in `ProviderSymbol.trading_venue` bzw. in `PROXY_TRADING_VENUES`.
+Der Jahres-Backfill (`annual_returns_backfill`, `sub_asset_backfill`) speichert eine Jahresrendite nur aus zwei Kursen: dem Kurs **am** letzten Handelstag des Vorjahres und dem Kurs **am** letzten Handelstag des Jahres, per Datum nachgeschlagen (`year_end_points`). Massgebend ist der Handelsplatz der Reihe (`ProviderSymbol.trading_venue` bzw. `PROXY_TRADING_VENUES`). Mit jeder Zeile werden Platz und Kalenderversion gespeichert (`trading_venue`, `calendar_version`).
 
-Mit jeder Zeile werden der Handelsplatz und die Kalenderversion gespeichert (`trading_venue`, `calendar_version`). Fehlt der Platz oder liegt ein Jahr ausserhalb des bestätigten Kalenders, wird nichts geschrieben. Der Grund wird typisiert gemeldet (`RETURN_TRADING_CALENDAR_MISSING`).
+- **Kurse an Schliesstagen.** Führt die Quelle an einem Schliesstag den Kurs des letzten Handelstags davor (z. B. SMI am 24. und 31.12., Volumen 0), wird die Bar ignoriert und im Ergebnis unter `non_session_bars_ignored` vermerkt. Weicht ihr Kurs ab, widerspricht die Quelle dem Kalender: `RETURN_NON_SESSION_BAR_CONFLICT`, nichts gespeichert.
+- **Kalender ist Voraussetzung, keine Rangfolge.** Die Anbieterfolge ist unverändert: Gesamtrendite vor Kursindex, früherer Datenbeginn zuerst. Hat die gewählte Reihe keinen belegten Kalender, wird für sie nichts geschrieben (`RETURN_TRADING_CALENDAR_MISSING`). Es wird nie still auf eine andere Reihe gewechselt.
+- **Nie eine Reihe anderer Währung oder Absicherung.** `series_matches_sub_asset` prüft jede Katalogzeile gegen ihre Anlageklasse. Abweichende Reihen werden mit `RETURN_SERIES_CURRENCY_MISMATCH` gemeldet und nie gerechnet: AGGG.L (USD, Kurse ab 2017) für «Obligationen Welt IG CHF gehedgt», LPX 50 TR (EUR) für «Private Equity USD».
+- **Alte Zeilen ohne Nachweis.** Automatisch abgerufene Jahreszeilen (Quelle `backfill:`) ohne `calendar_version` stammen aus der Zeit vor D1-12 und sind nicht belegt. Ein Backtest, der sie braucht, wird gesperrt (`BACKTEST_YEAR_END_UNPROVEN`, Reihen und Jahre genannt). Die Administration nennt sie im Statushinweis unter «Tageskurse» (wie den Kalenderhinweis), und `GET /admin/system/annual-returns` trägt je Zeile `year_end_unproven`. **Runbook:** in der Administration den Backfill mit «überschreiben» ausführen (wie bei der Basis «unbekannt», #1177). Danach tragen die Zeilen Platz und Kalenderversion. Manuell erfasste Zeilen sind nicht betroffen.
 
-Bereits gespeicherte Werte bleiben unverändert, bis sie neu geladen werden.
+### Kalenderbeginn
 
-Auswahl: Reihen mit hinterlegtem Handelsplatz gehen in der Anbieterfolge vor (`_provider_available_for_year`). Eine Reihe ohne Platz wird nur noch gewählt, wenn es keine belegbare gibt, und dann gesperrt. Beispiel Gold: GLD wird vor GC=F gewählt.
+- **NYSE und LSE ab 1985.**
+  - Regeln und Sondertage sind in `trading_calendar.py` mit Quelle vermerkt: Martin Luther King Day erst ab 1998, NYSE 27.9.1985 (Hurrikan Gloria) und 27.4.1994 (Staatstrauer Nixon), LSE 8.5.1995 (VE-Day statt 1.5.) und 31.12.1999 (Jahrtausendwechsel).
+  - 1985 bis 1999 sind Tag für Tag gegen exchange_calendars und pandas_market_calendars geprüft.
+  - Die letzten Handelstage 1985 bis 2026 stehen als Referenztabelle im Test.
+- **SIX ab 1996.** Der elektronische Handel der SIX begann 1996. Für die Jahre davor liegt kein Primärbeleg vor, deshalb wird der Kalender nicht verlängert. Die beiden Referenzbibliotheken stimmen 1985 bis 1995 zwar mit der Regel überein, sind aber keine Primärquelle. Erste SIX-Jahresrendite ist deshalb 1997 (Basis L(1996)).
+- **Xetra ab 2000** wie bisher.
 
-Folgen der Regel, nur aus dem Katalog bestimmt (keine Datenbank gelesen):
+### Folgen (Katalog, Anbieter yfinance und stooq = Standard)
 
-- **Erstes schreibbares Jahr ist 2001.** Der Kalender beginnt 2000, und für 2000 wird der Basiskurs vom 31.12.1999 gebraucht. Betroffen sind:
-  - SMI, S&P 500 und Russell 2000 vor 2001;
-  - SXI Real Estate (Bloomberg) vor 2001.
-- **Ganz weg fallen** (kein Handelsplatz, keine belegbare Alternative):
-  - **Europa-Aktien (STOXX 600, alle Anbieter):** Der Indexkalender ist nicht hinterlegt.
-  - **Krypto (BTC-USD, XBT Curncy):** Gehandelt wird täglich, ein Kalender fehlt.
-  - **CHF-Geldmarkt (SARON, 1M-Satz):** Das sind Zinssätze ohne Kalender.
-- **Gekürzt** (Jahre vor der ersten Reihe mit Handelsplatz fallen weg):
-  - **Gold:** erst ab 2005 (GLD ab Ende 2004). Davor stehen GC=F, XAU/USD und XAU Curncy, alle ohne Kalender.
-  - **US-Geldmarkt:** erst ab 2008 (BIL ab 2007). Davor stehen ^IRX und USGG3M, Zinssätze ohne Kalender des US-Anleihenmarkts.
-  - **Nur mit Bloomberg** (Indizes mit eigenem Indexkalender, ersetzt durch die ETF-Reihe ab deren Start):
-    - MSCI EM ab 2004 (EEM) und MSCI World ab 2013 (URTH);
-    - US HY und EM-Anleihen ab 2008;
-    - FTSE Nareit ab 2005 (VNQ);
-    - LPX 50 ab 2007.
+| Sub-Anlageklasse | schreibbar | gesperrt (Grund) |
+|---|---|---|
+| Aktien CH Large (SMI) | 1997–2025 | 1989–1996 (SIX-Kalender vor 1996 nicht belegt) |
+| Aktien US Large | 1986–1987 (Kursindex), 1989–2025 (Gesamtrendite) | 1988 Anbieterwechsel |
+| Aktien US Small | 1988–1999 (Russell 2000), 2001–2025 (IWM) | 2000 Anbieterwechsel |
+| Aktien EU Large (STOXX 600) | – | alle Jahre (Indexkalender nicht hinterlegt) |
+| Aktien EM, Aktien Welt | ab 2004 (EEM) bzw. 2013 (URTH) | – |
+| Obligationen Welt IG CHF gehedgt | – | alle (AGGG.L ist USD, Bloomberg-Index ohne Kalender) |
+| **Gold** | – | **alle Jahre: stooq XAU/USD (Spot ab 1985) steht in der Folge vor GLD und hat keinen Kalender** |
+| Krypto, CHF-Geldmarkt | – | alle (kein Kalender) |
+| US-Geldmarkt | ab 2008 (BIL) | 1986–2006 (^IRX, Zinssatz ohne Kalender) |
 
-Alle anderen Sub-Anlageklassen sind unverändert schreibbar. Bereits gespeicherte Werte bleiben unverändert, bis sie neu geladen werden.
+Nur mit yfinance (ohne stooq) wird Gold ab 2005 aus GLD geschrieben. Davor steht GC=F, das als Future keine Gesamtrendite ist (H-328 P2-8) und keinen Kalender hat.
 
-Weggefallene Jahre lassen sich nur auf zwei Wegen wiederherstellen:
-- den Kalender des Platzes in `services/trading_calendar.py` hinterlegen und gegen eine Referenz prüfen;
-- den Beginn des Kalenders vor 2000 verlegen und ebenso prüfen.
+**Gold GC=F → GLD.** Echte Kurse am letzten NYSE-Handelstag, 2006–2025 (20 Jahre):
+- Die Jahresrendite weicht in jedem Jahr ab, im Mittel −50 bp, höchstens 101 bp (2019).
+- Beispiel 2008: GC=F +5.83 %, GLD +4.92 % (−91 bp).
+- GLD enthält die Fondskosten. Der Future enthält Roll- und Zinseffekte.
 
-Geraten wird nie.
+**Mit Bloomberg** (Indizes vor den ETF in der Folge) sind folgende Reihen ganz gesperrt, solange ihr Indexkalender nicht belegt ist:
+- MSCI EM, MSCI World;
+- Bloomberg Global Aggregate CHF hedged;
+- US HY, EM-Anleihen;
+- FTSE Nareit;
+- XAU, XBT, SF0001M.
+
+Bisher sprang der Backfill dort auf den ETF. Diese Methodikänderung wird nicht still ersetzt.
+
+**Echte Daten** (Prüferabzug, nur yfinance, 1999–2025):
+- SMI: 27 Jahre, auch 2008–2010.
+- Gold: 2005–2025.
+- SPI Extra und SBI ohne Kurse in der Quelle.
+
+### Folgepaket D1-12b (nicht gebaut)
+
+Zinssatzreihen (SARON, 1M-Satz, T-Bill-Diskont) haben einen eigenen Fixing-Kalender. Für sie fehlen eine eigene Fixing-Regel (Fixing-Tag, Publikationszeit) und die Zinsabgrenzung nach Marktkonvention. Bis dahin werden sie gesperrt.
+
+Weggefallene Jahre lassen sich nur wiederherstellen, indem man den Kalender des Platzes bzw. Index in `services/trading_calendar.py` hinterlegt und gegen eine Referenz prüft. Geraten wird nie.

@@ -14,7 +14,7 @@ from database import ActiveDatabaseNotFileBacked, SessionLocal, get_db
 from models.review import AuditLog
 from models.snapshots import AssetClassAnnualReturn, AssetClassPriceHistory
 from models.users import User
-from core.customer_terms import trading_calendar_maintenance_notice
+from core.customer_terms import annual_year_end_unproven_notice, trading_calendar_maintenance_notice
 from services.market_data.annual_returns_backfill import (
     KNOWN_RETURN_CURRENCIES,
     RETURN_BASIS_VALUES,
@@ -1045,7 +1045,21 @@ def get_asset_class_prices_status(
     complete = all(ac in coverage and coverage[ac]["points"] > 0 for ac in _VALID_ASSET_CLASSES)
     # H-334 P2-4: Pflegestand des Handelskalenders (Hinweis ab 1.12.).
     calendar = calendar_maintenance_status(datetime.utcnow().date())
-    calendar["notice"] = trading_calendar_maintenance_notice(calendar)
+    # H-341 P2-D: automatisch abgerufene Jahresrenditen ohne Kalendernachweis
+    # (vor D1-12) benennen -- sie sperren den Backtest bis zum Neuladen.
+    unproven = sorted(
+        (str(r.sub_asset_class or r.asset_class), int(r.year))
+        for r in db.query(AssetClassAnnualReturn).filter(
+            AssetClassAnnualReturn.source.like('backfill:%'),
+            AssetClassAnnualReturn.calendar_version.is_(None),
+        )
+        if year_end_unproven(r.source, r.calendar_version)
+    )
+    calendar["annual_year_end_unproven"] = [{"series": k, "year": y} for k, y in unproven]
+    calendar["notice"] = " ".join(filter(None, (
+        trading_calendar_maintenance_notice(calendar),
+        annual_year_end_unproven_notice([(y, k) for k, y in unproven]),
+    ))) or None
     return {"coverage": coverage, "complete": complete, "trading_calendar": calendar}
 
 

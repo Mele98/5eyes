@@ -40,6 +40,7 @@ from services.market_data.annual_returns_backfill import (
     _compute_annual_return_bps,
     incomplete_year_error,
     is_completed_year,
+    year_end_error_for,
     year_end_points,
 )
 from services.market_data.exceptions import MarketDataError
@@ -464,7 +465,7 @@ def backfill_sub_asset_annual_returns(
                 continue
             points, point_errors = year_end_points_per_symbol.get(chosen, ({}, {}))
             # D1-12: Basis und Ende genau am letzten Handelstag des Platzes der Reihe.
-            stale = point_errors.get(year - 1) or point_errors.get(year)
+            stale = year_end_error_for(point_errors, year)
             if stale is not None:
                 errors.append(stale)
                 continue

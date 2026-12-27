@@ -103,7 +103,7 @@ def test_calendar_unknown_or_unconfirmed_is_never_guessed():
 
     assert TRADING_CALENDAR_VERSION.startswith("ares-trading-calendar/")
     assert last_trading_day("XNYS", CALENDAR_CONFIRMED_THROUGH_YEAR + 1) is None
-    assert last_trading_day("XNYS", 1999) is None
+    assert last_trading_day("XNYS", 1984) is None  # H-341: NYSE ab 1985
     assert last_trading_day("XHKG", 2024) is None
     assert is_trading_day("XHKG", date(2024, 12, 31)) is None
 

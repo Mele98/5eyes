@@ -225,6 +225,7 @@ def test_sub_asset_benchmark_notice_names_proxy(sf):
             s.add(AssetClassAnnualReturn(id=str(uuid.uuid4()), year=y, asset_class="Aktien",
                                          sub_asset_class="Aktien_CH_Large", return_bps=650, return_currency="CHF",
                                          return_basis="TR", source="backfill:provider:SYM_CH",
+                                         calendar_version="ares-trading-calendar/test",  # H-341 P2-D
                                          created_at=t, updated_at=t))
         s.commit()
     r = _run(sf, _mandate(sf, weights=BALANCED), start_year=2015, end_year=2024,

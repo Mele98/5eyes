@@ -1031,17 +1031,33 @@ def trading_calendar_missing_text(blocked_parts, full_years: int, min_full_years
     )
 
 
+def _unproven_cells_text(cells) -> str:
+    by_series: dict[str, list[int]] = {}
+    for year, key in cells:
+        by_series.setdefault(str(key), []).append(int(year))
+    return _join_de([
+        f"{STRESS_BUCKET_LABELS.get(key, key.replace('_', ' '))} {_year_ranges(sorted(years))}"
+        for key, years in by_series.items()
+    ])
+
+
+def annual_year_end_unproven_notice(cells) -> str | None:
+    """H-341 P2-D: Hinweis in der Administration (``cells``: Paare (Jahr,
+    Reihe)); ``None`` ohne solche Zeilen."""
+    if not cells:
+        return None
+    return (
+        f"Jahresrenditen ohne Nachweis des Jahresendkurses am letzten Handelstag: "
+        f"{_unproven_cells_text(cells)}. Sie wurden vor dieser Prüfung automatisch abgerufen und "
+        "sperren den Backtest, bis sie mit «überschreiben» neu geladen sind."
+    )
+
+
 def year_end_unproven_text(cells) -> str:
     """H-341 P2-D: Sperrgrund, wenn automatisch abgerufene Jahresrenditen aus
     der Zeit vor dem Handelskalender-Nachweis stammen (``cells``: Paare
     (Jahr, Reihe))."""
-    by_series: dict[str, list[int]] = {}
-    for year, key in cells:
-        by_series.setdefault(str(key), []).append(int(year))
-    shown = _join_de([
-        f"{STRESS_BUCKET_LABELS.get(key, key.replace('_', ' '))} {_year_ranges(years)}"
-        for key, years in by_series.items()
-    ])
+    shown = _unproven_cells_text(cells)
     return (
         f"Backtest gesperrt: Die Jahresrenditen {shown} wurden automatisch abgerufen, bevor der "
         "Jahresendkurs am letzten Handelstag nachgewiesen wurde; sie sind nicht belegt. Bitte "

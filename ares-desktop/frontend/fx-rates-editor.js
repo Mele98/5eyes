@@ -208,21 +208,7 @@ async function loadAdminAnnualReturns() {
       tbody.appendChild(tr);
     });
     table.appendChild(tbody);
-    // H-341 P2-D: automatisch abgerufene Werte ohne Kalendernachweis benennen.
-    var unproven = [];
-    years.forEach(function(y) { ACS.forEach(function(ac) {
-      var c = data[String(y)] && data[String(y)][ac];
-      if (c && c.year_end_unproven) unproven.push((LABEL[ac] || ac) + ' ' + y);
-    }); });
-    if (unproven.length) {
-      var note = adminEl('div', 'margin-bottom:8px;font-size:12px;color:var(--warn,#b45309);',
-        'Nicht belegt, Backtest gesperrt: ' + unproven.join(', ') + '. Diese Werte wurden automatisch abgerufen, bevor der '
-        + 'Jahresendkurs am letzten Handelstag nachgewiesen wurde. Bitte den Backfill mit «überschreiben» neu laden.');
-      note.id = 'admin-ar-unproven';
-      gridEl.replaceChildren(note, table);
-    } else {
-      gridEl.replaceChildren(table);
-    }
+    gridEl.replaceChildren(table);
   } catch(e) {
     gridEl.replaceChildren();
     if (errEl) { errEl.textContent = 'Fehler: ' + (e.message||e); errEl.style.display='block'; }
