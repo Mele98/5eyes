@@ -245,7 +245,11 @@ def test_v2_and_v1_stay_readable_and_say_not_computed(stored):
     first, flat = _render_pdf(pdf)
     assert f"Abweichung von der Strategie: {NOT_COMPUTED}." in flat
     assert f"Bonität der Obligationen: {NOT_COMPUTED}." in flat
-    assert "Rating" not in flat.split("GRÖSSTE POSITIONEN IM DEPOT")[1].split("WÄHRUNGEN")[0]
+    # [INT] 4a: #1167 zieht die Waehrungen vor die Positionen; die Positionstabelle
+    # endet jetzt an der Seite «Fremdtitel und Stress» bzw. «Stress-Szenarien».
+    positions = re.split(r"(?i)Fremdtitel und Stress im heutigen Depot|Stress-Szenarien für das heutige Depot",
+                         flat.split("GRÖSSTE POSITIONEN IM DEPOT")[1])[0]
+    assert "Position" in positions and "Rating" not in positions
     assert first == _render_pdf(copy.deepcopy(pdf))[0]  # [INT] 3e (#1172): rohe Bytes gleich
     app = _render_app(stored["legacy_payload"])
     assert f"Abweichung von der Strategie: {NOT_COMPUTED}." in app

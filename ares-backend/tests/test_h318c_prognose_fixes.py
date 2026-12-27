@@ -148,7 +148,8 @@ def test_household_change_marks_recommendation_stale_with_reason(tmp_path, monke
         _set_partner(s, mandate, partner_date_of_birth="1990-04-05")
         offset_after = expected_death_year_offset_from_mandate(mandate, client=mandate.client)
         assert (offset_before, offset_after) == (48, 59)
-        assert allocation_inputs_stale_cause(s, mandate, ta) == {"kind": "household", "text": HOUSEHOLD_STALE_CAUSE}
+        assert allocation_inputs_stale_cause(s, mandate, ta) == {  # [INT] 4a: #1167 nennt die Waehrungen mit
+            "kind": "household", "text": HOUSEHOLD_STALE_CAUSE, "currencies": []}
         reason = allocation_inputs_stale_reason(s, mandate, ta)
         assert reason.cause_text == HOUSEHOLD_STALE_CAUSE
 
@@ -166,7 +167,8 @@ def test_household_change_marks_recommendation_stale_with_reason(tmp_path, monke
         _set_partner(s, mandate, partner_date_of_birth="1978-04-05")
         assert allocation_inputs_stale_cause(s, mandate, ta) is None
         _set_partner(s, mandate, salutation="Frau")
-        assert allocation_inputs_stale_cause(s, mandate, ta) == {"kind": "household", "text": HOUSEHOLD_STALE_CAUSE}
+        assert allocation_inputs_stale_cause(s, mandate, ta) == {  # [INT] 4a: #1167 nennt die Waehrungen mit
+            "kind": "household", "text": HOUSEHOLD_STALE_CAUSE, "currencies": []}
         _set_partner(s, mandate, salutation="Herr")
 
         # Alte Hash-Variante (foundation/legacy, ohne Projektionskontext): nie

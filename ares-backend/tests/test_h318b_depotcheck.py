@@ -935,7 +935,8 @@ def test_quote_differences_use_one_pp_unit_in_pdf_and_app():
                                        PdfReader(BytesIO(render_advisory_report_pdf_from_payload(payload))).pages))
     metrics_pdf = text.split("Delta B-A", 1)[1].split("Anlageklasse", 1)[0]
     stress_pdf = text.split("Stress-Szenarien: Differenz", 1)[1]
-    assert "Erwartete Rendite 4.2 % 4.0 % -0.2 Pp" in metrics_pdf, metrics_pdf
+    # [INT] 4a: #1165 benennt die Zeile «Erwartete Rendite vor Gebühren» (Kostenbasis je Seite).
+    assert "Erwartete Rendite vor Gebühren 4.2 % 4.0 % -0.2 Pp" in metrics_pdf, metrics_pdf
     frontend = Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend"
     prelude = (frontend / "goal-analysis-integrity.js").read_text(encoding="utf-8")
     helpers = {"backtest-view.js": ("abStressNote", "abSharpeText", "abSharpeReason")}
