@@ -81,6 +81,9 @@ from core.reason_codes import DomainError, ReasonCode
 from models.allocation import TargetAllocation
 from models.mandates import Mandate
 from models.wealth import WealthPosition
+from services.backtest_year_coverage import daily_year_coverage
+from services.backtest_year_coverage import full_years as coverage_full_years
+from services.backtest_year_coverage import partial_years as coverage_partial_years
 # H-292 BT-01: Datenquelle und Waehrungsumrechnung liegen in services.backtest_data;
 # die Namen bleiben hier importierbar (Aufrufer und Tests).
 from services.backtest_data import (  # noqa: F401
@@ -841,18 +844,10 @@ def compound_daily_path(
     }
 
 
-# H-294 C294-06: Toleranzen fuer «vollstaendig beobachtetes Kalenderjahr».
-# H-318a F-3: am RAND der Reihe keine Toleranz mehr nach innen. Ein Jahr ist
-# nur voll, wenn seine Basis spaetestens am 1. Januar liegt (Ankertag im
-# Vorjahr, z. B. 31.12.2014) -- Daten ab 09.01.2015 machen 2015 zum Teiljahr.
-# Das letzte Jahr der Reihe ist nur voll, wenn die letzte Beobachtung ab dem
-# 28. Dezember liegt (spaetester letzter Handelstag eines Jahres an der SIX:
-# 31.12. geschlossen, 24.-26.12. Feiertage, Wochenende); Daten bis 19.12.2024
-# machen 2024 zum Teiljahr. Zwischen zwei Jahren bleibt die Toleranz (die
-# Tagesachse hat dort hoechstens DAILY_MAX_GAP_DAYS Luecke, H-310a b).
-YEAR_START_MAX_FRAC = 0.0
-YEAR_END_MIN_FRAC = 353 / 365
-LAST_YEAR_END_MONTH_DAY = (12, 28)
+# Codex H-333 C-H333-02: ob ein Kalenderjahr voll ist, entscheidet allein der
+# Handelskalender der benoetigten Reihen (services.backtest_year_coverage,
+# einmal je Lauf, gespeichert in ``period_dates["year_coverage"]``); keine
+# Datumstoleranz und keine Heuristik «ab 28.12.».
 
 
 def _date_of_label(label: float) -> Date:
@@ -862,19 +857,19 @@ def _date_of_label(label: float) -> Date:
     return Date(year, 1, 1) + timedelta(days=int(round((float(label) - year) * days_in_year)))
 
 
-def _last_year_end_ok(year: int, end_label: float) -> bool:
-    return float(end_label) >= _float_year_label(Date(year, *LAST_YEAR_END_MONTH_DAY))
-
-
 def _calendar_year_returns(
     wealth_path: list[tuple[float, float]],
+    full_years: Iterable[int] | None = None,
 ) -> tuple[list[tuple[int, float]], list[dict]]:
     """(vollstaendige Jahre [(jahr, rendite_bps)], Teilperioden [{year,
     return_bps, from_label, to_label, from_date, to_date}]). Basis eines
     Jahres ist die letzte Beobachtung davor (Ankertag oder Vorjahresende).
     H-306 AUD-BT-01: die Jahresrenditen bleiben exakt (Gleitkomma-bps);
     gerundet wird in der Ausgabe. H-318a F-3: eine Teilperiode ist die
-    Rendite vom Basis- bis zum letzten Kurstag, nicht annualisiert."""
+    Rendite vom Basis- bis zum letzten Kurstag, nicht annualisiert.
+    C-H333-02: voll ist ein Jahr nur laut ``full_years`` (Entscheidung aus dem
+    Handelskalender); ohne Entscheidung ist jedes Jahr eine Teilperiode."""
+    full = frozenset(full_years or ())
     by_year: dict[int, list[tuple[float, float]]] = {}
     for label, value in wealth_path[1:]:
         by_year.setdefault(int(math.floor(float(label))), []).append((float(label), float(value)))
@@ -886,10 +881,7 @@ def _calendar_year_returns(
         end_label, end_val = by_year[yr][-1]
         if prev_val > 0:
             ret = exact_bps((end_val - prev_val) / prev_val)
-            start_ok = yr - 1 + YEAR_END_MIN_FRAC <= prev_label <= yr + YEAR_START_MAX_FRAC
-            end_ok = (_last_year_end_ok(yr, end_label) if yr == years[-1]
-                      else end_label >= yr + YEAR_END_MIN_FRAC)
-            if start_ok and end_ok:
+            if yr in full:
                 yearly.append((yr, ret))
             else:
                 partial.append({"year": yr, "return_bps": int(round(ret)),
@@ -928,6 +920,7 @@ def compute_metrics_daily(
     *,
     risk_free_bps: int | Sequence[float] | None,
     periods_per_year: int = DAILY_PERIODS_PER_YEAR,
+    full_years: Iterable[int] | None = None,
 ) -> dict:
     """Asset-Manager-Metriken für den täglichen Pfad.
 
@@ -989,11 +982,12 @@ def compute_metrics_daily(
             max_dd = max(max_dd, (peak - float(value)) / peak)
     max_dd_bps = int(round(max_dd * 10000))
 
-    # H-294 C294-06: Jahresrenditen nur fuer VOLLSTAENDIG beobachtete
-    # Kalenderjahre (Basis spaetestens Anfang Januar bzw. Ende Vorjahr, letzte
-    # Beobachtung ab ~20. Dezember). Der Ankertag ist Basis, keine Jahresrendite;
-    # Teilperioden stehen gesondert in partial_periods.
-    yearly, partial_periods = _calendar_year_returns(wealth_path_rappen)
+    # H-294 C294-06 / C-H333-02: Jahresrenditen nur fuer volle Kalenderjahre
+    # laut Handelskalender (``full_years``, services.backtest_year_coverage:
+    # Basis = letzter Handelstag des Vorjahres, Ende = letzter Handelstag des
+    # Jahres). Der Ankertag ist Basis, keine Jahresrendite; Teilperioden stehen
+    # gesondert in partial_periods.
+    yearly, partial_periods = _calendar_year_returns(wealth_path_rappen, full_years)
 
     if yearly:
         best = max(yearly, key=lambda t: t[1])
@@ -1078,6 +1072,7 @@ def _build_daily_path_views(
     series: list[tuple[Date, Mapping[str, int]]],
     risk_free_bps: int | Sequence[int] | None,
     fee_bps_per_year: float = 0,
+    full_years: Iterable[int] | None = None,
 ) -> dict:
     """Rebal- + No-Rebal-Pfad für den Daily-Modus inkl. Metriken (Vollpfad)
     und downgesampelten Chart-Pfaden. BT-02: Kosten wie im Jahresmodus; bei
@@ -1094,6 +1089,7 @@ def _build_daily_path_views(
             # H-306 AUD-BT-01: Kennzahlen aus dem exakten Pfad, nicht aus Rappen-/bp-Rundungen.
             metrics = compute_metrics_daily(
                 path["wealth_path_exact"], path["period_returns_exact_bps"], risk_free_bps=risk_free_bps,
+                full_years=full_years,
             )
             drawdown_full = compute_drawdown_path_float(full_wealth)
             views[key] = {
@@ -1322,27 +1318,6 @@ _PERIOD_GATED_METRICS = (
     "cagr_bps", "vol_bps", "sharpe_x100", "max_drawdown_bps", "best_year_bps",
     "best_year_label", "worst_year_bps", "worst_year_label", "win_rate_x100",
 )
-
-
-def _full_calendar_years_daily(anchor: Date, last: Date) -> int:
-    """Volle Kalenderjahre eines Tagespfads (Regel wie ``_calendar_year_returns``,
-    H-318a F-3): Basis spaetestens am 1. Januar, das letzte Jahr nur mit
-    Beobachtung ab dem 28. Dezember."""
-    return sum(
-        1 for y in range(anchor.year, last.year + 1)
-        if anchor <= Date(y, 1, 1)
-        and (last.year > y or last >= Date(y, *LAST_YEAR_END_MONTH_DAY))
-    )
-
-
-def daily_partial_years(dates: Sequence[Date]) -> list[dict]:
-    """H-318a F-3: Teiljahre der Tagesachse ``[Anker, erster Kurstag, ...]``
-    nach derselben Regel wie die Jahresrenditen (``_calendar_year_returns``):
-    ``[{"year", "from_date", "to_date"}]`` (Basis- und letzter Kurstag)."""
-    if len(dates) < 2:
-        return []
-    _yearly, partial = _calendar_year_returns([(_float_year_label(d), 1.0) for d in dates])
-    return [{"year": p["year"], "from_date": p["from_date"], "to_date": p["to_date"]} for p in partial]
 
 
 def _finalize_period(
@@ -1800,6 +1775,17 @@ def _run_strategy_backtest(
                     "werden nicht mit späteren verkettet."
                 )
                 daily_years = sorted({d.year for d, _r in daily_series})
+            # Codex H-333 C-H333-02: EINE Entscheidung je Kalenderjahr aus dem
+            # Handelskalender der Reihen (Basis = letzter Handelstag des
+            # Vorjahres, Ende = letzter Handelstag des Jahres, Devisenkurse an
+            # beiden Tagen erfasst). Jahresrenditen, Teiljahrhinweis und
+            # Mindestdauer lesen nur sie; gespeichert in period_dates.
+            year_coverage = daily_year_coverage(
+                [anchor] + [d for d, _r in daily_series],
+                fx_meta.get("trading_venues") or {},
+                fx_meta.get("fx_observed_dates") or {},
+            )
+            covered_years = coverage_full_years(year_coverage)
             # H-306 AUD-BT-05: Satz nur aus einer Liquiditaetsreihe in der Referenzwaehrung.
             rf_status = _risk_free_in_reference_currency(
                 [fx_meta.get("converted", {}).get("liquidity") or ref], ref,
@@ -1843,13 +1829,13 @@ def _run_strategy_backtest(
                     None if soll_hidden else
                     _build_daily_path_views(
                         initial_value, soll_weights, anchor, daily_series, risk_free_bps,
-                        fee_bps_per_year=strategy_fee_deducted,
+                        fee_bps_per_year=strategy_fee_deducted, full_years=covered_years,
                     )
                 ),
                 "benchmark": (
                     _build_daily_path_views(
                         initial_value, benchmark_norm, anchor, daily_series, risk_free_bps,
-                        fee_bps_per_year=benchmark_fee_deducted,
+                        fee_bps_per_year=benchmark_fee_deducted, full_years=covered_years,
                     )
                     if benchmark_norm is not None else None
                 ),
@@ -1896,16 +1882,18 @@ def _run_strategy_backtest(
             # H-310a (a): tatsaechlicher Zeitraum (Anker = Basis, letzter Tag).
             result["period_dates"] = {"anchor_date": anchor.isoformat(),
                                       "first_return_date": daily_series[0][0].isoformat(),
-                                      "last_date": daily_series[-1][0].isoformat()}
-            # H-318a F-3: Rand-Jahre ohne alle Kurstage sind Teiljahre -- nie
-            # still als volles Jahr, sichtbar als Hinweis (App, API, PDF).
-            result["partial_years"] = daily_partial_years([anchor] + [d for d, _r in daily_series])
+                                      "last_date": daily_series[-1][0].isoformat(),
+                                      "year_coverage": year_coverage}
+            # H-318a F-3 / C-H333-02: Jahre ohne belegten Basis- und
+            # Schlusshandelstag sind Teiljahre -- nie still als volles Jahr,
+            # sichtbar mit Grund (App, API, PDF).
+            result["partial_years"] = coverage_partial_years(year_coverage)
             partial_note = partial_years_notice(result["partial_years"])
             if partial_note:
                 warnings.append(partial_note)
             return _finalize_period(
                 result,
-                full_years=_full_calendar_years_daily(anchor, daily_series[-1][0]),
+                full_years=len(covered_years),
                 available_years=daily_years,
                 requested_start_year=start_year,
                 requested_end_year=end_year,

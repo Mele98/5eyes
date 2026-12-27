@@ -1,0 +1,298 @@
+"""Codex H-333 C-H333-02 (P1): volles Kalenderjahr nur laut Handelskalender.
+
+Befund (Integrationsstand e741309f): eine Datumsheuristik «ab 28.12.» ersetzte
+den tatsaechlichen letzten Kurstag. Tagesdaten 31.12.2019-30.12.2024 (der
+Schlusskurs vom Dienstag, 31.12.2024 fehlt) zaehlten als fuenf volle Jahre mit
+Rendite p.a.; richtig sind vier volle Jahre, Kennzahlen gesperrt, 2024 als
+Teiljahr mit Grund.
+
+Vertrag:
+* ``services.trading_calendar``: Feiertage je Handelsplatz (NYSE, SIX, LSE,
+  Xetra) 2000-2026 Tag fuer Tag gleich der unabhaengigen Referenz
+  ``tests/fixtures/trading_calendar_reference_2000_2030.json``; spaetere Jahre
+  und unbekannte Plaetze sind nicht belegt (``None``), nie geraten.
+* ``services.backtest_year_coverage``: ein Jahr ist voll, wenn Basis = letzter
+  Handelstag des Vorjahres und Ende = letzter Handelstag des Jahres, alle
+  Plaetze einig und Devisenkurse an beiden Tagen erfasst; sonst Teiljahr mit
+  Grund. Eine Entscheidung fuer Jahresrenditen, Hinweis, Mindestdauer und
+  Kennzahlensperre, gespeichert in ``period_dates["year_coverage"]``.
+* Gegenprobe: ist der 28.12. nachweislich der letzte Kurstag (SIX 2018), zaehlt
+  das Jahr voll.
+
+Jede Probe auf einer frischen SQLite-Datei in tmp_path (nie Live-DB).
+"""
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import date, timedelta
+from fractions import Fraction
+from pathlib import Path
+
+import pytest
+
+from models.snapshots import AssetClassFxHistory, AssetClassPriceHistory
+from tests.test_h292_bt01_backtest_fx import DE, _mandate, _now, _run, sf  # noqa: F401
+from tests.test_h310a_backtest_daily_truth import BALANCED, _random_walk
+
+KEYS = ("equities", "bonds", "real_estate", "alternatives", "liquidity")
+REFERENCE = json.loads(
+    (Path(__file__).parent / "fixtures" / "trading_calendar_reference_2000_2030.json").read_text("utf-8")
+)
+CLOSED = {mic: {date.fromisoformat(d) for d in days} for mic, days in REFERENCE["closed_weekdays"].items()}
+
+
+def _sessions(mic: str, start: date, end: date) -> list[date]:
+    """Handelstage laut Referenz (nicht ueber das Produkt)."""
+    d, out = start, []
+    while d <= end:
+        if d.weekday() < 5 and d not in CLOSED[mic]:
+            out.append(d)
+        d += timedelta(days=1)
+    return out
+
+
+def _seed(SF, prices, *, source, currency="CHF"):
+    t = _now()
+    with SF() as s:
+        for de, series in prices.items():
+            for d, close in series.items():
+                s.add(AssetClassPriceHistory(id=str(uuid.uuid4()), asset_class=de, price_date=d,
+                                             close_rappen=int(close), currency=currency, source=source,
+                                             created_at=t, updated_at=t))
+        s.commit()
+
+
+def _m(res):
+    return res["soll"]["rebalanced"]["metrics"]
+
+
+# ---------------------------------------------------------------------------
+# Kalender gegen unabhaengige Referenz und bekannte Tage
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("mic", ["XNYS", "XSWX", "XLON", "XETR"])
+def test_calendar_equals_reference_day_by_day(mic):
+    from services.trading_calendar import CALENDAR_CONFIRMED_THROUGH_YEAR, venue_holidays
+
+    for year in range(2000, CALENDAR_CONFIRMED_THROUGH_YEAR + 1):
+        expected = {d for d in CLOSED[mic] if d.year == year}
+        assert set(venue_holidays(mic, year)) == expected, (mic, year)
+
+
+def test_known_closing_days_and_last_trading_days():
+    from services.trading_calendar import is_trading_day, last_trading_day
+
+    assert is_trading_day("XSWX", date(2024, 12, 24)) is False
+    assert is_trading_day("XSWX", date(2024, 12, 31)) is False
+    assert is_trading_day("XNYS", date(2024, 3, 29)) is False  # Karfreitag
+    assert is_trading_day("XNYS", date(2024, 12, 31)) is True
+    assert is_trading_day("XNYS", date(2021, 12, 31)) is True  # Neujahr 2022 an einem Samstag
+    assert is_trading_day("XNYS", date(2025, 1, 9)) is False  # ausserordentlich geschlossen
+    assert is_trading_day("XLON", date(2022, 9, 19)) is False
+    assert is_trading_day("XETR", date(2017, 10, 31)) is False
+    assert last_trading_day("XNYS", 2024) == date(2024, 12, 31)
+    assert last_trading_day("XSWX", 2024) == date(2024, 12, 30)
+    assert last_trading_day("XSWX", 2018) == date(2018, 12, 28)
+    assert last_trading_day("XNYS", 2018) == date(2018, 12, 31)
+
+
+def test_calendar_unknown_or_unconfirmed_is_never_guessed():
+    from services.trading_calendar import (
+        CALENDAR_CONFIRMED_THROUGH_YEAR, TRADING_CALENDAR_VERSION, is_trading_day, last_trading_day,
+    )
+
+    assert TRADING_CALENDAR_VERSION.startswith("ares-trading-calendar/")
+    assert last_trading_day("XNYS", CALENDAR_CONFIRMED_THROUGH_YEAR + 1) is None
+    assert last_trading_day("XNYS", 1999) is None
+    assert last_trading_day("XHKG", 2024) is None
+    assert is_trading_day("XHKG", date(2024, 12, 31)) is None
+
+
+def test_series_venue_only_for_recorded_proxies():
+    from services.market_data.return_provenance import series_trading_venue
+
+    assert series_trading_venue("backfill:URTH") == "XNYS"
+    assert series_trading_venue("backfill:URTH:price_return") == "XNYS"
+    assert series_trading_venue("backfill:UNMAPPED.SW") is None  # kein Suffix-Raten
+    assert series_trading_venue("manual") is None
+
+
+# ---------------------------------------------------------------------------
+# Entscheidung je Jahr (Randtage 24., 28., 30., 31.12.)
+# ---------------------------------------------------------------------------
+def _cov(dates, venue="XNYS", fx=None):
+    from services.backtest_year_coverage import daily_year_coverage
+
+    return daily_year_coverage(sorted(dates), {k: venue for k in KEYS}, fx)
+
+
+def _years(cov):
+    return {y["year"]: y["reasons"] for y in cov["years"]}
+
+
+@pytest.mark.parametrize("last,full", [
+    (date(2024, 12, 24), False), (date(2024, 12, 27), False), (date(2024, 12, 28), False),
+    (date(2024, 12, 30), False), (date(2024, 12, 31), True),
+])
+def test_nyse_2024_full_only_on_last_trading_day(last, full):
+    dates = _sessions("XNYS", date(2023, 12, 29), last)
+    years = _years(_cov(dates))
+    assert (years[2024] == []) is full
+    if not full:
+        assert years[2024] == ["end_not_last_trading_day"]
+
+
+@pytest.mark.parametrize("last,full", [
+    (date(2018, 12, 21), False), (date(2018, 12, 27), False), (date(2018, 12, 28), True),
+])
+def test_six_2018_december_28_counts_when_it_is_the_last_trading_day(last, full):
+    dates = _sessions("XSWX", date(2017, 12, 29), last)
+    assert (_years(_cov(dates, "XSWX"))[2018] == []) is full
+
+
+def test_price_on_a_closed_day_after_the_last_trading_day_is_not_full():
+    # SIX hat am 31.12.2024 keinen Handel; ein Kurs an diesem Tag ist kein Schlusskurs.
+    dates = _sessions("XSWX", date(2023, 12, 29), date(2024, 12, 30)) + [date(2024, 12, 31)]
+    cov = _cov(dates, "XSWX")
+    assert _years(cov)[2024] == ["end_not_last_trading_day"]
+    from core.customer_terms import partial_years_notice
+    from services.backtest_year_coverage import partial_years
+
+    text = partial_years_notice(partial_years(cov))
+    assert "2024 (bis 31.12.2024; Kurs vom 31.12.2024 nach dem letzten Handelstag 30.12.2024)" in text
+
+
+def test_start_needs_previous_year_last_trading_day():
+    later = _sessions("XNYS", date(2024, 1, 2), date(2024, 12, 31))
+    assert _years(_cov(later))[2024] == ["start_not_previous_year_end"]
+    early = _sessions("XNYS", date(2023, 12, 20), date(2024, 12, 31))
+    early.remove(date(2023, 12, 29))  # letzter Handelstag 2023 fehlt
+    years = _years(_cov(early))
+    assert years[2023] == ["start_not_previous_year_end", "end_not_last_trading_day"]
+    assert years[2024] == ["start_not_previous_year_end"]
+
+
+def test_unknown_venue_mixed_venues_and_unconfirmed_years_are_partial():
+    from services.backtest_year_coverage import daily_year_coverage
+
+    dates = _sessions("XNYS", date(2023, 12, 29), date(2024, 12, 31))
+    assert _years(_cov(dates, None))[2024] == ["calendar_unknown"]
+    assert _years(daily_year_coverage(dates, {}))[2024] == ["calendar_unknown"]
+    mixed = daily_year_coverage(dates, {"equities": "XNYS", "bonds": "XSWX"})
+    assert _years(mixed)[2024] == ["venues_disagree"]
+    future = _sessions("XNYS", date(2026, 12, 1), date(2027, 1, 29))
+    assert _years(_cov(future))[2027] == ["calendar_not_confirmed"]
+
+
+def test_fx_must_be_observed_on_base_and_end_day():
+    dates = _sessions("XNYS", date(2023, 12, 29), date(2024, 12, 31))
+    iso = {d.isoformat() for d in dates}
+    assert _years(_cov(dates, fx={"USD": iso}))[2024] == []
+    assert _years(_cov(dates, fx={"USD": iso - {"2024-12-31"}}))[2024] == ["fx_not_observed"]
+    assert _years(_cov(dates, fx={"USD": iso - {"2023-12-29"}}))[2024] == ["fx_not_observed"]
+
+
+# ---------------------------------------------------------------------------
+# Ende zu Ende: Codex-Fall, Gegenprobe 28.12., Orakel calendar333
+# ---------------------------------------------------------------------------
+def _codex_case(SF, end, seed=318, source="backfill:URTH"):
+    days = _sessions("XNYS", date(2019, 12, 31), end)
+    prices = _random_walk(days, seed)
+    _seed(SF, prices, source=source)
+    return _run(SF, _mandate(SF, weights=BALANCED), resolution="daily")
+
+
+def test_codex_case_end_december_30_is_four_years_and_blocked(sf):
+    res = _codex_case(sf, date(2024, 12, 30))
+    assert res["period"]["full_calendar_years"] == 4
+    assert res["metrics_status"]["reason_code"] == "BACKTEST_PERIOD_TOO_SHORT"
+    m = _m(res)
+    assert m["cagr_bps"] is None and m["vol_bps"] is None and m["years_count"] == 4
+    assert [p["year"] for p in m["partial_periods"]] == [2024]
+    assert res["partial_years"] == [{
+        "year": 2024, "from_date": "2023-12-29", "to_date": "2024-12-30",
+        "expected_from_date": "2023-12-29", "expected_to_date": "2024-12-31",
+        "reasons": ["end_not_last_trading_day"],
+    }]
+    note = next(w for w in res["warnings"] if w.startswith("Teiljahre:"))
+    assert note.startswith("Teiljahre: 2024 (bis 30.12.2024; letzter Handelstag 31.12.2024 fehlt).")
+    assert "end_not_last_trading_day" not in " ".join(res["warnings"])
+    cov = res["period_dates"]["year_coverage"]
+    assert cov["calendar_version"].startswith("ares-trading-calendar/")
+    assert cov["venues"] == {k: "XNYS" for k in KEYS}
+    assert [y["year"] for y in cov["years"] if y["full"]] == [2020, 2021, 2022, 2023]
+
+
+def test_codex_case_end_december_31_is_five_full_years(sf):
+    res = _codex_case(sf, date(2024, 12, 31))
+    assert res["period"]["full_calendar_years"] == 5
+    assert res["metrics_status"] is None and res["partial_years"] == []
+    assert _m(res)["cagr_bps"] is not None and _m(res)["years_count"] == 5
+
+
+def test_same_data_without_recorded_venue_has_no_full_year(sf):
+    res = _codex_case(sf, date(2024, 12, 31), source="backfill:UNMAPPED")
+    assert res["period"]["full_calendar_years"] == 0
+    assert _m(res)["cagr_bps"] is None
+    assert {tuple(p["reasons"]) for p in res["partial_years"]} == {("calendar_unknown",)}
+    assert any("Handelskalender einer Kursreihe nicht hinterlegt" in w for w in res["warnings"])
+
+
+def _span_years(a: date, b: date) -> Fraction:
+    def frac(d):
+        start = date(d.year, 1, 1)
+        return d.year + Fraction((d - start).days, (date(d.year + 1, 1, 1) - start).days)
+
+    return frac(b) - frac(a)
+
+
+@pytest.mark.parametrize("end,expected", [(date(2024, 12, 31), 192), (date(2024, 12, 30), None)])
+def test_oracle_calendar333_constant_then_ten_percent_on_last_day(sf, end, expected):
+    """Codex calendar333: konstant 100 bis 30.12., 110 am 31.12.2024 ->
+    (1,10^(1/5) - 1) x 10'000 ~ 192 bp; ohne den 31.12. keine Fuenfjahreszahl
+    (gesperrt, nicht 0 bp)."""
+    days = _sessions("XNYS", date(2019, 12, 31), end)
+    last = date(2024, 12, 31)
+    _seed(sf, {de: {d.isoformat(): 110_00 if d == last else 100_00 for d in days} for de in DE},
+          source="backfill:URTH")
+    res = _run(sf, _mandate(sf, weights=BALANCED), resolution="daily")
+    got = _m(res)["cagr_bps"]
+    if expected is None:
+        assert got is None and res["period"]["full_calendar_years"] == 4
+        return
+    span = _span_years(days[0], days[-1])
+    oracle = (1.10 ** (1 / float(span)) - 1) * 10_000
+    assert round(oracle) == expected == got
+    assert res["period"]["full_calendar_years"] == 5
+
+
+def test_six_series_ending_december_28_2018_counts_five_years(sf, monkeypatch):
+    from services.market_data import return_provenance as rp
+
+    monkeypatch.setitem(rp.PROXY_TRADING_VENUES, "SIXTEST", "XSWX")
+    days = _sessions("XSWX", date(2013, 12, 30), date(2018, 12, 28))
+    _seed(sf, _random_walk(days, 2018), source="backfill:SIXTEST")
+    res = _run(sf, _mandate(sf, weights=BALANCED), resolution="daily")
+    assert res["period"]["full_calendar_years"] == 5 and res["partial_years"] == []
+    assert _m(res)["cagr_bps"] is not None
+    assert res["period_dates"]["year_coverage"]["venues"] == {k: "XSWX" for k in KEYS}
+
+
+def test_usd_series_without_fx_on_last_trading_day_is_partial(sf):
+    days = _sessions("XNYS", date(2019, 12, 31), date(2024, 12, 31))
+    _seed(sf, _random_walk(days, 77), source="backfill:URTH", currency="USD")
+    t = _now()
+    with sf() as s:
+        for i, d in enumerate(days):
+            if d == date(2024, 12, 31):
+                continue  # Kurs am Schlusstag fehlt -> Fortschreibung vom 30.12.
+            s.add(AssetClassFxHistory(id=str(uuid.uuid4()), currency="USD", price_date=d.isoformat(),
+                                      rate_to_chf_x10000=9000 + i % 11, source="backfill:CHF=X",
+                                      created_at=t, updated_at=t))
+        s.commit()
+    res = _run(sf, _mandate(sf, weights=BALANCED), resolution="daily")
+    assert res["resolution_used"] == "daily" and res.get("blocked") is None
+    assert res["period"]["full_calendar_years"] == 4
+    assert [(p["year"], p["reasons"]) for p in res["partial_years"]] == [(2024, ["fx_not_observed"])]
+    assert res["period_dates"]["year_coverage"]["fx_currencies"] == ["USD"]
+    assert "fx_observed_dates" not in json.dumps(res, default=str)

@@ -944,7 +944,7 @@ def data_source_notice(series: list | tuple | None, currency: str) -> str:
 # Kurstag; Teiljahre am Rand sichtbar (App, API und PDF lesen diese Texte).
 # ---------------------------------------------------------------------------
 NOTICE_PARTIAL_YEARS = (
-    "Teiljahre: {parts}. Für diese Jahre liegen nicht alle Kurstage vor; ihre Rendite gilt nur "
+    "Teiljahre: {parts}. Diese Jahre sind nicht vollständig belegt; ihre Rendite gilt nur "
     "für den genannten Abschnitt (nicht annualisiert) und zählt weder als bestes oder "
     "schlechtestes Jahr noch zum Anteil positiver Jahre. Die CAGR rechnet über die exakte "
     "Laufzeit vom ersten bis zum letzten Kurstag."
@@ -977,7 +977,8 @@ def backtest_period_label(start_year, end_year, period_dates: dict | None = None
 
 
 def partial_years_notice(partial_years: list | tuple | None) -> str | None:
-    """``[{"year", "from_date", "to_date"}]`` -> Hinweis, sonst ``None``."""
+    """``[{"year", "from_date", "to_date", "expected_from_date",
+    "expected_to_date", "reasons"}]`` -> Hinweis, sonst ``None``."""
     if not partial_years:
         return None
     parts = ", ".join(_partial_year_text(p) for p in partial_years)
@@ -985,18 +986,45 @@ def partial_years_notice(partial_years: list | tuple | None) -> str | None:
 
 
 def _partial_year_text(part) -> str:
-    """«2015 (ab 09.01.2015)», «2024 (bis 19.12.2024)» oder beides. Basis im
-    Vorjahr = das Jahr beginnt vollstaendig; letzter Kurstag ab 28.12. = das
-    Jahr endet vollstaendig (Regel services.backtest_strategy)."""
+    """«2015 (ab 09.01.2015; …)», «2024 (bis 30.12.2024; …)» oder beides, mit
+    Grund. Codex H-333 C-H333-02: ob Beginn oder Ende fehlt, steht in der
+    gespeicherten Entscheidung (``reasons``, services.backtest_year_coverage),
+    nie aus dem Datum geraten."""
     year = int(part["year"])
     start, end = str(part.get("from_date") or ""), str(part.get("to_date") or "")
-    starts_full = start[:4].isdigit() and int(start[:4]) < year or start[5:] == "01-01"
-    ends_full = end[5:] >= "12-28"
-    if starts_full:
-        return f"{year} (bis {ch_date(end)})"
-    if ends_full:
-        return f"{year} (ab {ch_date(start)})"
-    return f"{year} ({ch_date(start)}–{ch_date(end)})"
+    reasons = list(part.get("reasons") or ())
+    start_short = "start_not_previous_year_end" in reasons
+    end_short = "end_not_last_trading_day" in reasons
+    if end_short and not start_short:
+        span = f"bis {ch_date(end)}"
+    elif start_short and not end_short:
+        span = f"ab {ch_date(start)}"
+    else:
+        span = f"{ch_date(start)}–{ch_date(end)}"
+    why = [_partial_year_reason(code, part) for code in reasons]
+    return f"{year} ({'; '.join([span] + [w for w in why if w])})"
+
+
+def _partial_year_reason(code: str, part) -> str | None:
+    """Kundentext je Grund (Codes aus services.backtest_year_coverage)."""
+    start, end = str(part.get("from_date") or ""), str(part.get("to_date") or "")
+    exp_start = str(part.get("expected_from_date") or "")
+    exp_end = str(part.get("expected_to_date") or "")
+    if code == "start_not_previous_year_end":
+        return f"Basistag {ch_date(exp_start)} fehlt"
+    if code == "end_not_last_trading_day":
+        if end > exp_end:
+            return f"Kurs vom {ch_date(end)} nach dem letzten Handelstag {ch_date(exp_end)}"
+        return f"letzter Handelstag {ch_date(exp_end)} fehlt"
+    if code == "calendar_unknown":
+        return "Handelskalender einer Kursreihe nicht hinterlegt"
+    if code == "calendar_not_confirmed":
+        return "Handelskalender für dieses Jahr noch nicht bestätigt"
+    if code == "venues_disagree":
+        return "Handelsplätze der Kursreihen schliessen das Jahr an verschiedenen Tagen"
+    if code == "fx_not_observed":
+        return f"Devisenkurs am {ch_date(start)} oder {ch_date(end)} nicht erfasst"
+    return "Jahr nicht vollständig belegt"
 
 
 # H-318a F-5: dieselben Begriffe in App und PDF fuer die zwei gerechneten Pfade

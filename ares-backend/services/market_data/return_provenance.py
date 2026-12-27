@@ -55,6 +55,31 @@ DEFAULT_PROXY_CURRENCY: dict[str, str] = {
     "BIL": "USD",
 }
 
+# Codex H-333 C-H333-02: Handelsplatz der Standard-Proxies (MIC des
+# Handelskalenders, services.trading_calendar). Alle fuenf sind an der NYSE
+# Arca kotiert, die den Feiertagskalender der NYSE fuehrt. Ein anderes Symbol
+# hat keinen hinterlegten Handelsplatz: ohne Kalender ist kein Jahr voll (nie
+# aus Symbol-Suffixen geraten, vgl. DEFAULT_CURRENCY_MAP im Tageskurs-Backfill).
+PROXY_TRADING_VENUES: dict[str, str] = {
+    "URTH": "XNYS",
+    "AGG": "XNYS",
+    "VNQ": "XNYS",
+    "GLD": "XNYS",
+    "BIL": "XNYS",
+}
+
+
+def series_trading_venue(source: Optional[str]) -> Optional[str]:
+    """Handelsplatz einer Tageskursreihe ``backfill:<Symbol>`` (auch mit
+    Kennzeichen ``:price_return``); ``None`` = nicht hinterlegt."""
+    text = str(source or "").strip()
+    if not text.startswith("backfill:"):
+        return None
+    symbol = text[len("backfill:"):]
+    if symbol.endswith(PRICE_RETURN_SOURCE_SUFFIX):
+        symbol = symbol[: -len(PRICE_RETURN_SOURCE_SUFFIX)]
+    return PROXY_TRADING_VENUES.get(symbol)
+
 # H-306 (CIO-Punkt): neutrale Bezeichnung der Standard-Proxies fuer Kunden-
 # texte (keine Produkt- oder Indexmarken, BT-19/D7).
 PROXY_NEUTRAL_NAMES: dict[str, str] = {

@@ -37,6 +37,7 @@ from services.market_data.return_provenance import (
     proxy_neutral_name,
     proxy_series_kind,
     resolve_row_provenance,
+    series_trading_venue,
 )
 from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
 from services.recommendation_run_resolver import resolve_current_recommendation_run
@@ -785,7 +786,14 @@ def load_daily_returns_series(
                "price_source_conflicts": price_conflicts,
                "series_provenance": {b: _series_provenance([bucket_currency[b]], bucket_proxies.get(b, ()),
                                                      bucket_kinds.get(b, ()))
-                                     for b in BUCKETS}}
+                                     for b in BUCKETS},
+               # Codex H-333 C-H333-02: Eingaben der Jahresentscheidung
+               # (services.backtest_year_coverage) -- Handelsplatz je Reihe und
+               # die Tage mit erfasstem Devisenkurs je benoetigter Waehrung.
+               "trading_venues": {b: series_trading_venue(chosen_source[b]) for b in BUCKETS},
+               "fx_observed_dates": {c: frozenset(fx_series[c][0])
+                                     for c in sorted(set(converted.values()) | ({ref} - {CHF}))
+                                     if c != CHF}}
     return (anchor, series, fx_meta)
 
 
