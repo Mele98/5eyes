@@ -119,7 +119,8 @@ def test_coverage_shares():
     res = hypo.compute_factor_stress(_depot(), reference_currency="CHF")
     cov = res["coverage"]
     assert cov["duration_coverage_bps"] == 10000 and cov["duration_missing_bps"] == 0
-    assert cov["beta_origin_bps"] == {"produktdaten": 0, "sektor_proxy": 909, "fonds": 9091, "ohne_produktdaten": 0}
+    assert cov["beta_origin_bps"] == {"produktdaten": 0, "sektor_proxy": 909, "ohne_branchendaten": 0,
+                                      "fonds": 9091, "ohne_produktdaten": 0}
     # Mittleres Beta (500'000 * 1 + 50'000 * 1.4) / 550'000 = 1.036363...
     assert cov["equity_beta_x10000"] == round(Fraction(570_000, 550_000) * 10000)
     assert cov["currency_unassigned_bps"] == 0
@@ -183,7 +184,9 @@ def test_eur_mandate_marks_chf_scenarios_not_applicable():
     (dict(product_type="Einzeltitel", sector_exposure_json='{"Financials": 10000}'), Fraction(13, 10), "sektor_proxy"),
     (dict(product_type="ETF", sub_asset_class="Thema Tabak", sector_exposure_json='{"Consumer Staples": 10000}'),
      Fraction(75, 100), "sektor_proxy"),
-    (dict(product_type="Einzeltitel"), Fraction(14, 10), "sektor_proxy"),  # ohne Sektor: streng 1.20 + 0.20
+    # H-332 (N-P2-6): ohne Sektordaten streng 1.20 + 0.20 -- kein Branchenwert.
+    (dict(product_type="Einzeltitel"), Fraction(14, 10), "ohne_branchendaten"),
+    (dict(product_type="ETF", sub_asset_class="Thema Ohne Proxy"), Fraction(12, 10), "ohne_branchendaten"),
     (dict(product_type="ETF"), Fraction(1), "fonds"),
 ])
 def test_equity_beta_ranking(product, expected, origin):
@@ -222,3 +225,85 @@ def test_empty_side_gets_its_own_reason():
     assert block["ist_reason_code"] == "STRESS_EXPOSURE_NOT_VALUED"
     assert block["soll_reason_code"] == "STRESS_SOLL_NOT_AVAILABLE"
     assert {row["soll"]["reason_code"] for row in block["zeilen"]} == {"STRESS_SOLL_NOT_AVAILABLE"}
+
+
+def _beta_line(*products):
+    rows = [hypo.position_from_product(f"T{i}", f"Titel {i}", amount * CHF, "equities", prod, {"CHF": 10000}, None)
+            for i, (amount, prod) in enumerate(products)]
+    cov = hypo.compute_factor_stress(rows, reference_currency="CHF")["coverage"]
+    return hypo.beta_origin_parts(cov)
+
+
+def test_beta_stand_names_the_oldest_date():
+    """H-332 / Mutante MD: zwei Stichtage -> «ältester Stand» nennt den älteren."""
+    line = _beta_line(
+        (100_000, _product(product_type="Einzeltitel", equity_beta_x100=120, beta_source="Factsheet",
+                           beta_as_of="2026-11-30")),
+        (100_000, _product(product_type="Einzeltitel", equity_beta_x100=110, beta_source="Factsheet",
+                           beta_as_of="2025-06-30")))
+    assert "aus Produktdaten (Factsheet, ältester Stand 30.06.2025), nicht nachgemessen" in line, line
+    assert "30.11.2026" not in line
+
+
+def test_beta_stand_without_any_date_and_partly():
+    none = _beta_line((100_000, _product(product_type="Einzeltitel", equity_beta_x100=120, beta_source="Factsheet")))
+    assert "(Factsheet, ohne Stichtag)" in none, none
+    partly = _beta_line(
+        (100_000, _product(product_type="Einzeltitel", equity_beta_x100=120, beta_source="Factsheet")),
+        (100_000, _product(product_type="Einzeltitel", equity_beta_x100=110, beta_source="Factsheet",
+                           beta_as_of="2026-11-30")))
+    assert "(Factsheet, ältester Stand 30.11.2026, teils ohne Stichtag)" in partly, partly
+    assert "Stichtag nicht erfasst" not in none + partly
+
+
+def test_single_title_without_sector_is_named_as_such():
+    """N-P2-6: ein Einzeltitel ohne Branchendaten heisst so -- nie «Branchenwerte»."""
+    line = _beta_line((100_000, _product(product_type="Einzeltitel")))
+    assert line == "1.40; 100.0 % ohne Branchendaten mit strenger Annahme", line
+    assert "Branchenwert" not in line
+
+
+
+@pytest.mark.parametrize("bps,text", [
+    (10000, "100.0 %"), (9996, "> 99.9 %"), (9995, "> 99.9 %"), (9994, "99.9 %"),
+    (0, "0.0 %"), (1, "< 0.1 %"), (4, "< 0.1 %"), (5, "0.1 %"),
+])
+def test_share_texts_never_claim_complete_or_nothing_at_the_edges(bps, text):
+    """H-332 (Grenzaussagen, Lehre aus H-333): «100.0 %»/«0.0 %» nur, wenn genau."""
+    assert hypo._fs_pct(bps) == text
+
+
+def test_duration_coverage_line_at_the_edge():
+    """Eine Obligation von 10'000 ohne Duration: nie «für 100.0 % erfasst»."""
+    big = hypo.position_from_product("A", "A", 9_996 * CHF, "bonds", _product(duration_years_x10=50), {"CHF": 10000}, "AA")
+    small = hypo.position_from_product("B", "B", 4 * CHF, "bonds", _product(), {"CHF": 10000}, "AA")
+    res = hypo.compute_factor_stress([big, small], reference_currency="CHF")
+    lines = hypo.coverage_lines(res)
+    assert any("für > 99.9 % erfasst" in line and "für < 0.1 % nicht erfasst" in line for line in lines), lines
+    assert not any("100.0 %" in line for line in lines), lines
+
+
+@pytest.mark.parametrize("bps,expected", [
+    (None, None), (0, None), (10000, None),
+    (6000, "für 60.0 % der Obligationen erfasst"), (9999, "für > 99.9 % der Obligationen erfasst"),
+])
+def test_app_duration_coverage_hint(bps, expected):
+    """H-322 P2-11: die App nennt die Abdeckung der Duration bei Teilabdeckung."""
+    from pathlib import Path
+
+    assert hypo.duration_coverage_text(bps) == expected
+    app = (Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend" / "ares-main-12.js").read_text(encoding="utf-8")
+    line = next(x for x in app.splitlines() if "'dc-fc-duration'" in x)
+    assert "fc.duration_coverage_text" in line
+
+
+def test_tiny_shares_stay_visible_and_partial_never_reads_as_all():
+    assert hypo._fs_share_bps(1, 10_000_000) == 1  # 0.001 bp -> nicht verschwiegen
+    assert hypo._fs_share_bps(9_999_999, 10_000_000) == 9999  # nie «alle»
+    assert hypo._fs_share_bps(0, 10) == 0 and hypo._fs_share_bps(10, 10) == 10000
+    assert hypo._fs_share_bps(1, 3) == 3333
+    unrated = hypo.position_from_product("B", "B", 1 * CHF, "bonds", _product(duration_years_x10=50), {"CHF": 10000}, None)
+    rated = hypo.position_from_product("A", "A", 99_999 * CHF, "bonds", _product(duration_years_x10=50), {"CHF": 10000}, "AA")
+    res = hypo.compute_factor_stress([rated, unrated], reference_currency="CHF")
+    assert res["coverage"]["rating_missing_bps"] == 1
+    assert any("Für < 0.1 % der Obligationen ist kein Rating erfasst" in line for line in hypo.coverage_lines(res))

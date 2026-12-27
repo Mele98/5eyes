@@ -6,6 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, computed_fie
 from typing import Any, Optional, Literal
 from schemas.common import BaseResponse, PERSISTABLE_INT_MAX
 from schemas.allocation import AllocationPreferencesPayload, LiveRebalancingResponse
+from core.customer_terms import equity_beta_error_text
+from core.product_beta import EQUITY_BETA_MAX_X100, EquityBetaFormatError, parse_equity_beta
 
 
 # ---------------------------------------------------------------------------
@@ -1066,7 +1068,6 @@ _CSV_SWISS_DATE = re.compile(r"^(\d{1,2})\.(\d{1,2})\.(\d{4})$")
 _CSV_PERCENT = re.compile(r"^(\d+(?:[.,]\d+)?)\s*%$")
 _CSV_INTEGER = re.compile(r"^[+-]?\d+$")
 CSV_IMPORT_DATE_FIELDS = ("ter_as_of", "nav_as_of", "beta_as_of")
-_CSV_DECIMAL = re.compile(r"^(\d+)[.,](\d{1,2})$")
 CSV_IMPORT_BPS_FIELDS = ("ter_bps", "retrocession_bps", "suitability_max_position_bps")
 
 
@@ -1102,16 +1103,14 @@ def normalize_csv_import_formats(row: dict) -> list[str]:
             "oder ein Prozentwert mit Prozentzeichen (0.20%), höchstens zwei Nachkommastellen."
         )
         row.pop(field)
-    # H-322 P1-3: Beta als Dezimalzahl (1.30 oder 1,30) -> 130; ganze Zahl = x100.
-    value = row.get("equity_beta_x100")
-    if isinstance(value, str) and not _CSV_INTEGER.match(value):
-        match = _CSV_DECIMAL.match(value)
-        if match:
-            row["equity_beta_x100"] = int(match.group(1)) * 100 + int(match.group(2).ljust(2, "0"))
-        else:
-            errors.append(f"equity_beta_x100: «{value}» ist nicht lesbar. Erwartet wird das Beta als "
-                          "Dezimalzahl (1.30) oder in Hundertsteln (130), höchstens zwei Nachkommastellen.")
-            row.pop("equity_beta_x100")
+    # H-332: Spalte ``equity_beta`` nur dezimal (1.30, 1,30; 1 = 1.00), derselbe
+    # Parser wie das Formular (core.product_beta) -> equity_beta_x100.
+    if "equity_beta" in row:
+        value = row.pop("equity_beta")
+        try:
+            row["equity_beta_x100"] = parse_equity_beta(value)
+        except EquityBetaFormatError as exc:
+            errors.append(f"equity_beta: {equity_beta_error_text(exc.kind, exc.value)}")
     return errors
 
 
@@ -1373,6 +1372,25 @@ class _ProductMasterDataFields(BaseModel):
     None = nicht erfasst. Validierung: Abschnitt "AUDIT-2026-11 P1" oben.
     Die Auswahl-/Scoring-Logik liest diese Felder in P1 nicht (P13).
     """
+
+    @model_validator(mode="before")
+    @classmethod
+    def _equity_beta_decimal(cls, data):
+        """H-332: Formular (und CSV) liefern das Beta als Dezimaltext
+        ``equity_beta`` (1.30, 1,30; 1 = 1.00) -- derselbe Parser wie der
+        CSV-Import (core.product_beta). Die API kann weiter ganzzahlig
+        ``equity_beta_x100`` senden, aber nie beides."""
+        if not isinstance(data, dict) or "equity_beta" not in data:
+            return data
+        data = dict(data)
+        raw = data.pop("equity_beta")
+        if data.get("equity_beta_x100") is not None:
+            raise ValueError("equity_beta und equity_beta_x100 nicht gleichzeitig senden")
+        try:
+            data["equity_beta_x100"] = parse_equity_beta(raw)
+        except EquityBetaFormatError as exc:
+            raise ValueError(equity_beta_error_text(exc.kind, exc.value)) from None
+        return data
     domicile: Optional[str] = Field(
         default=None, description="Fondsdomizil, ISO 3166-1 alpha-2 (z.B. 'IE', 'LU')."
     )
@@ -1434,7 +1452,7 @@ class _ProductMasterDataFields(BaseModel):
     gating_terms: Optional[str] = Field(default=None, description="Gating-Bedingungen (Freitext, optional).")
     # H-314 W4-1: erfasstes Aktien-Beta fuer den Titelstress (None = nicht erfasst).
     equity_beta_x100: Optional[int] = Field(
-        default=None, ge=0, le=500,
+        default=None, ge=0, le=EQUITY_BETA_MAX_X100,
         description="Aktien-Beta x100 (z.B. 115 = 1.15); None = nicht erfasst (Sektor-/Fondsregel).",
     )
     beta_source: Optional[str] = Field(default=None, description="Quelle des Betas (Pflicht mit Beta).")

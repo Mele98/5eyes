@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, Table, TableStyle
+from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
 from reportlab.platypus.flowables import Flowable
 
 from services.pdf.components.header import _esc
@@ -242,15 +242,25 @@ class NoteColumns(Flowable):
     Spalten mit eigenem Seitenumbruch. Umbrochen wird nur, wenn der Block
     wirklich nicht mehr passt, und nur an einer Abschnittsgrenze oder mitten im
     Abschnitt mit mindestens zwei Punkten auf jeder Seite; der Rest beginnt
-    immer mit einer Ueberschrift (mitten im Abschnitt mit «(Fortsetzung)»).
-    Eine Ueberschrift steht nie allein am Spaltenende."""
+    immer mit einer Ueberschrift (mitten im Abschnitt mit «(Fortsetzung)»,
+    auch ueber mehrere Seiten nur einmal). Eine Ueberschrift steht nie allein
+    am Spaltenende.
+
+    ``overflow`` (H-332, Koordinator 27.12.): eine Liste; passt der Block nicht
+    mehr auf die Seite, bleibt der passende Teil hier und der Rest wird in
+    ``overflow`` abgelegt statt auf die naechste Seite zu laufen --
+    ``DeferredNotes`` zeigt ihn spaeter (nach dem Kopf des naechsten Kapitels).
+    Ohne ``overflow`` laeuft der Rest wie gewohnt auf die naechste Seite."""
 
     MIN_ITEMS = 2
 
-    def __init__(self, sections: list[tuple[str, list[str]]], *, gap: float = 6 * mm):
+    def __init__(self, sections: list[tuple[str, list[str]]], *, gap: float = 6 * mm,
+                 overflow: list | None = None):
         Flowable.__init__(self)
         self._sections = [(str(h), [str(i) for i in items]) for h, items in sections if items]
         self._gap = gap
+        self._overflow = overflow
+        self._deferred_split: list | None = None
         paras = iter(note_paragraphs(self._sections))
         self._entries = []  # (Absatz, Ueberschrift?, Abschnitt)
         for index, (_heading, items) in enumerate(self._sections):
@@ -333,7 +343,7 @@ class NoteColumns(Flowable):
             else:
                 cut = k - seen - 1
                 first.append((heading, items[:cut]))
-                rest.append((HYPO_NOTE_CONTINUED.format(heading=heading), items[cut:]))
+                rest.append((_continued(heading), items[cut:]))
             seen += size
         return [NoteColumns(first, gap=self._gap), NoteColumns(rest, gap=self._gap)]
 
@@ -341,6 +351,10 @@ class NoteColumns(Flowable):
         self._measure(aW)
         if self._pack(len(self._entries), aH) is not None:
             return [self]
+        if self._overflow is not None:  # Rest spaeter zeigen, nie ueber den naechsten Kapitelkopf
+            if self._deferred_split is None:
+                self._deferred_split = self._defer(aH)
+            return self._deferred_split
         frame = getattr(self, "_frame", None)
         at_top = bool(getattr(frame, "_atTop", 0))
         for strict in (True, False) if at_top else (True,):
@@ -348,6 +362,15 @@ class NoteColumns(Flowable):
                 if (not strict or self._cut_ok(k)) and self._pack(k, aH) is not None:
                     return self._pieces(k)
         return []
+
+    def _defer(self, aH) -> list:
+        for k in range(len(self._entries) - 1, 0, -1):
+            if self._cut_ok(k) and self._pack(k, aH) is not None:
+                first, rest = self._pieces(k)
+                self._overflow.append(rest._sections)
+                return [first]
+        self._overflow.append(self._sections)
+        return [Spacer(1, 0)]
 
     def draw(self):
         for c, column in enumerate(self._cols):
@@ -358,3 +381,34 @@ class NoteColumns(Flowable):
                 y -= self._space(i, placed) + self._h[i]
                 self._entries[i][0].drawOn(self.canv, x, y)
                 placed.append(i)
+
+
+def _continued(heading: str) -> str:
+    """«<Abschnitt> (Fortsetzung)» -- ein schon fortgesetzter Abschnitt bleibt so."""
+    suffix = HYPO_NOTE_CONTINUED.format(heading="")
+    base = heading[:-len(suffix)] if heading.endswith(suffix) else heading
+    return HYPO_NOTE_CONTINUED.format(heading=base)
+
+
+class DeferredNotes(Flowable):
+    """H-332: zeigt an seiner Stelle den Rest eines ``NoteColumns`` mit
+    ``overflow`` (unter ``head``, z. B. Abschnittstitel); ohne Rest nichts.
+    Die Flowables werden beim Layout eingefuegt (``add_generated_content``),
+    der Rest ist dann bekannt, weil er weiter vorne im Dokument entstand."""
+
+    def __init__(self, overflow: list, head, *, gap: float = 6 * mm, after: float = 0):
+        Flowable.__init__(self)
+        self._overflow, self._head, self._gap, self._after = overflow, head, gap, after
+        self._done = False
+
+    def wrap(self, aW, aH):
+        frame = self._doctemplateAttr("frame")
+        if not self._done and self._overflow and frame is not None:
+            self._done = True
+            sections = [section for part in self._overflow for section in part]
+            frame.add_generated_content(*self._head(), NoteColumns(sections, gap=self._gap),
+                                        *([Spacer(1, self._after)] if self._after else []))
+        return 0, 0
+
+    def draw(self):
+        pass

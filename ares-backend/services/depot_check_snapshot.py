@@ -68,6 +68,7 @@ from services.depot_snapshot import (
     _canonical,
     _sha256,
     compute_ist_stress,
+    ist_chf_events,
     verify_depot_snapshot,
     verify_persisted_depot_snapshot,
 )
@@ -311,10 +312,10 @@ def _verify_hypothetical_binding(inputs: Mapping, result) -> None:
     if block.get("katalog_hash") != inputs["hypothetical_stress_catalog_hash"]:
         raise DepotCheckAnalysisIntegrityError(
             "Gebundener Katalog der hypothetischen Szenarien widerspricht dem Ergebnis.")
-    events = (inputs.get("stress") or {}).get("chf_events")
-    if events is not None and events.get("windows_hash") != inputs["chf_event_windows_hash"]:
-        raise DepotCheckAnalysisIntegrityError(
-            "Gebundene Fenster der Franken-Ereignisse widersprechen dem Stress-Input.")
+    for events in ((inputs.get("stress") or {}).get("chf_events"), block.get("ist_chf_events")):
+        if events is not None and events.get("windows_hash") != inputs["chf_event_windows_hash"]:
+            raise DepotCheckAnalysisIntegrityError(
+                "Gebundene Fenster der Franken-Ereignisse widersprechen dem Stress-Input.")
 
 
 def bound_inputs_note(analysis: dict, live_inputs: dict) -> str | None:
@@ -351,6 +352,7 @@ def build_depot_check_analysis(
     result = compute_depot_check(db, mandate, holdings_snapshot=snapshot)
     # Wie GET /depot-check: Status der HouseMatrix-Referenz gehoert zum Ergebnis.
     result["house_matrix_benchmark"] = resolve_depotcheck_benchmark(db, mandate).public()
+    _bind_ist_chf_events(db, snapshot, result)
     result = json.loads(_canonical(result))
     run = _select_latest_run(db, mandate)
     body = {
@@ -371,6 +373,17 @@ def build_depot_check_analysis(
     }
     analysis_hash = _sha256(body)
     return {**body, "analysis_hash": analysis_hash, "analysis_snapshot_id": f"dca-{analysis_hash[:24]}"}
+
+
+def _bind_ist_chf_events(db: Session, snapshot: dict, result: dict) -> None:
+    """H-332: IST-E1/E2 mit den Stichtagskursen (samt Quelle) dieser Speicherung
+    binden -- ein gespeichertes PDF rechnet sie nie mit spaeteren Kursen nach.
+    Beta: das gebundene IST-Beta des Faktorschock-Blocks (H-322 P1-3)."""
+    block = result.get("hypothetical_stress")
+    if not isinstance(block, dict):
+        return
+    coverage = ((block.get("ist") or {}).get("coverage") or {})
+    block["ist_chf_events"] = ist_chf_events(db, snapshot, coverage.get("equity_beta_x10000"))
 
 
 def verify_depot_check_analysis(analysis) -> dict:
@@ -571,6 +584,12 @@ def analysis_ist_stress(db: Session, mandate: Mandate, analysis: dict) -> dict |
     block = (analysis.get("result") or {}).get("hypothetical_stress")
     if block is None:
         return compute_ist_stress(snapshot, StressFx(db, snapshot["currency"]))
+    if "ist_chf_events" in block:  # H-332: E1/E2 samt Stichtagskursen gebunden
+        out = compute_ist_stress(snapshot, StressFx(db, snapshot["currency"]))
+        if block["ist_chf_events"] is not None:
+            out["chf_events"] = block["ist_chf_events"]
+            out["chf_events_hash"] = _sha256(out["chf_events"])
+        return out
     ist_coverage = (block.get("ist") or {}).get("coverage") or {}
     return compute_ist_stress(snapshot, StressFx(db, snapshot["currency"]), db=db,
                               chf_event_beta_x10000=ist_coverage.get("equity_beta_x10000"))

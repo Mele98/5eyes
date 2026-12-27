@@ -1295,24 +1295,46 @@ HYPO_STRESS_DESCRIPTIONS = {
     "H6": ("Die Zinsaufschläge für Schuldner steigen je nach Bonität (AAA +0.25, AA +0.5, A +1, "
            "BBB +2, BB +4.5, B und ohne Rating +6.5, CCC +10 Prozentpunkte)."),
 }
+# H-332: ohne zweiten Doppelpunkt -- die Saetze stehen hinter «<Szenario>: ».
 HYPO_STRESS_REASON_TEXTS = {
     "STRESS_HYPO_REFERENCE_CURRENCY_UNSUPPORTED": (
-        "nicht anwendbar: die Franken-Szenarien gelten nur für Mandate mit Referenzwährung CHF"),
+        "nicht anwendbar, weil die Franken-Szenarien nur für Mandate mit Referenzwährung CHF gelten"),
     "STRESS_RATE_DURATION_MISSING": (
-        "nicht ausgewiesen: für mindestens eine Obligation ist keine Duration erfasst; eine "
+        "nicht ausgewiesen, weil für mindestens eine Obligation keine Duration erfasst ist; eine "
         "Teilzahl würde den Verlust unterschätzen"),
     "STRESS_EXPOSURE_NOT_VALUED": "das heutige Depot ist nicht vollständig bewertet",
     "STRESS_SOLL_NOT_AVAILABLE": "kein aktueller Vorschlag mit Produkten vorhanden",
     "STRESS_HISTORY_DATA_MISSING": (
-        "nicht ausgewiesen: Tageskurse oder Wechselkurse fehlen an einem Stichtag des Ereignisses "
-        "oder stammen nicht aus einer einzigen Quelle"),
+        "nicht ausgewiesen, weil ein Tages- oder Wechselkurs an einem Stichtag des Ereignisses fehlt, "
+        "nicht aus einer einzigen Quelle stammt oder unplausibel konstant ist"),
 }
+# {side}: Seite; {titel}: HYPO_STRESS_TITLE; {grund}: Grundtext (H-332: ohne «Depotcheck»,
+# derselbe Satz steht auch im Beratungsbericht).
+HYPO_SIDE_NOT_COMPUTED_TEXT = "{side}: {titel} nicht berechnet ({grund})."
 # {x}/{y}/{z}: Prozentwerte samt Zeichen.
 # Duration der Obligationen, nur Anteile > 0 (in % der Obligationen), mit Komma verbunden.
-HYPO_DURATION_COVERAGE_TEXT = "Duration der Obligationen: {teile}."
-HYPO_DURATION_COVERAGE_PARTS = {"erfasst": "{x} erfasst", "annahme": "{x} mit Annahme je Anlagekategorie",
-                                "fehlt": "{x} fehlt"}
-HYPO_DURATION_MISSING_POSITIONS_TEXT = "Ohne Duration: {names}."
+HYPO_DURATION_COVERAGE_TEXT = "Duration der Obligationen {teile}."
+HYPO_DURATION_COVERAGE_PARTS = {"erfasst": "für {x} erfasst", "annahme": "für {x} mit Annahme je Anlagekategorie",
+                                "fehlt": "für {x} nicht erfasst"}
+HYPO_DURATION_MISSING_POSITIONS_TEXT = "Keine Duration erfasst für {names}."
+#: H-332: Meldungen des Beta-Parsers (core.product_beta) fuer Formular und CSV.
+EQUITY_BETA_ERROR_TEXTS = {
+    "format": ("Aktien-Beta «{value}» ist nicht lesbar: erwartet wird eine Dezimalzahl von 0 bis 5.00 "
+               "mit höchstens zwei Nachkommastellen (z. B. 1.30 oder 1,30); eine ganze Zahl gilt als "
+               "Beta (1 = 1.00)."),
+    "range": ("Aktien-Beta «{value}» liegt ausserhalb von 0 bis 5.00: erwartet wird eine Dezimalzahl "
+              "(z. B. 1.30 oder 1,30); das Hundertstel-Format (130 = 1.30) gilt nicht."),
+}
+
+
+def equity_beta_error_text(kind: str, value: str) -> str:
+    """Meldung zu ``core.product_beta.EquityBetaFormatError`` (``kind``, ``value``)."""
+    return EQUITY_BETA_ERROR_TEXTS[kind].format(value=value)
+
+
+#: H-322 P2-11: Kennzahl «Duration» im Depot-Check der App bei Teilabdeckung
+#: ({x}: Anteil der Obligationen mit erfasster Duration).
+DC_DURATION_COVERAGE_TEXT = "für {x} der Obligationen erfasst"
 HYPO_RATING_MISSING_TEXT = (
     "Für {x} der Obligationen ist kein Rating erfasst; dafür gilt die strenge Annahme wie "
     "für tiefe Bonität."
@@ -1325,15 +1347,18 @@ HYPO_CURRENCY_UNASSIGNED_TEXT = (
 # {side}: Seite(n); {beta}: mittleres Beta mit zwei Nachkommastellen;
 # {teile}: die Teile aus HYPO_BETA_ORIGIN_PARTS, mit Komma verbunden.
 HYPO_BETA_ORIGIN_TEXT = "{side}: Aktienfaktor (Beta) im Durchschnitt {teile}."
+# {stand}: HYPO_BETA_STAND_OLDEST, _PARTLY oder _MISSING.
 HYPO_BETA_ORIGIN_PARTS = {
-    "produktdaten": "{x} aus Produktdaten ({quelle}, ältester Stand {stand}), nicht nachgemessen",
+    "produktdaten": "{x} aus Produktdaten ({quelle}, {stand}), nicht nachgemessen",
     "sektor_proxy": "{x} aus Branchenwerten, keine Messung je Titel",
+    "ohne_branchendaten": "{x} ohne Branchendaten mit strenger Annahme",
     "fonds": "{x} breite Fonds mit 1.00",
     "ohne_produktdaten": "{x} ohne Produktdaten mit der strengen Annahme 1.40",
 }
-HYPO_BETA_STAND_MISSING = "Stichtag nicht erfasst"
+HYPO_BETA_STAND_OLDEST = "ältester Stand {stand}"
+HYPO_BETA_STAND_MISSING = "ohne Stichtag"
 HYPO_BETA_SOURCE_MISSING = "Quelle nicht erfasst"
-HYPO_BETA_STAND_PARTLY = "{stand}, teils ohne Stichtag"
+HYPO_BETA_STAND_PARTLY = "ältester Stand {stand}, teils ohne Stichtag"
 HYPO_LIMIT_TEXTS = (
     "Die Schocks sind isoliert, linear und sofort; Konvexität, Optionen bei strukturierten "
     "Produkten und Kündigungsrechte fehlen.",
@@ -1341,7 +1366,8 @@ HYPO_LIMIT_TEXTS = (
     "Bei Fonds stammt das Rating aus einem einzigen erfassten Wert; tiefere Bonitäten im "
     "Fonds sind nicht sichtbar.",
 )
-HYPO_NOTE_HEADINGS = ("Abdeckung", "Grenzen")
+# H-332: «Grenzen der hypothetischen Szenarien» -- der historische Stress hat eigene «Grenzen».
+HYPO_NOTE_HEADINGS = ("Abdeckung", "Grenzen der hypothetischen Szenarien")
 HYPO_SIDE_LABELS = {"ist": "Heutiges Depot", "soll": "Vorschlag"}
 HYPO_BOTH_SIDES_LABEL = "Heutiges Depot und Vorschlag"
 # {side}: Seite(n); {labels}: betroffene Szenarien; {grund}: Grundtext.
@@ -1384,13 +1410,19 @@ CHF_EVENT_BASIS_TEXTS = {
     "strategie": ("Vorschlag: ohne aktuellen Produktlauf auf die Gewichte der Strategie gerechnet; "
                   "die hypothetischen Szenarien zeigen dafür keine Zahl."),
 }
+# H-332: exakt fuer beide Reihen -- Anlageklassen wie im Backtest (eine Quelle
+# ueber die ganze Reihe), Wechselkurse je Ereignis (fx-event-source-priority.v1).
 CHF_EVENT_SOURCE_TEXT = (
-    "Eine Kursquelle je Ereignis, Anlageklasse und Währung: Tageskurse des Ares-Kursspeichers "
-    "genau an den Stichtagen; trägt keine Quelle alle Stichtage, entfällt das Ereignis."
+    "Tageskurse des Ares-Kursspeichers genau an den Stichtagen: je Anlageklasse dieselbe Reihe wie "
+    "im Backtest, je Ereignis und Währung ein Wechselkurs aus einer einzigen Quelle, nie aus einer "
+    "Quelle mit konstantem Kurs; fehlt einer dieser Kurse, entfällt das Ereignis."
 )
 #: H-322 (Koordinator 27.12.): Ueberschrift eines Hinweisabschnitts, der auf der
 #: naechsten Seite weiterlaeuft.
 HYPO_NOTE_CONTINUED = "{heading} (Fortsetzung)"
+#: H-332: Titel des Rests der Stress-Hinweise, der nach dem Kopf des naechsten
+#: Kapitels folgt (nie darueber).
+STRESS_NOTES_CONTINUED_TITLE = "Weitere Hinweise zu den Stress-Szenarien"
 
 
 def hypothetical_note_sections(block: dict | None, events: list[tuple[str, dict | None]] = (), *,
@@ -1417,15 +1449,24 @@ def hypothetical_note_sections(block: dict | None, events: list[tuple[str, dict 
                     kept.append(line)
             if kept:
                 sections.append((note["titel"], kept))
-    event_lines: list[str] = []
     shown = [(label, bundle) for label, bundle in events if bundle is not None]
+    # H-332: Einleitung, dann die Saetze je Seite (Bezugsgroesse, Beta), dann die
+    # gemeinsamen Methodensaetze, zuletzt die Gruende nicht ausgewiesener Ereignisse.
+    method = {CHF_EVENT_SOURCE_TEXT, CHF_EVENT_HEDGE_TEXT, CHF_EVENT_LIMIT_TEXT}
+    per_side: list[str] = []
+    common: list[str] = []
+    reasons: list[str] = []
     for label, bundle in shown:
-        if not event_lines:
-            event_lines.append(bundle["einleitung"])
+        texts = list(bundle.get("texte") or [])
+        n_reasons = len({u.get("grund") for u in bundle.get("unavailable_scenarios") or []})
+        own, tail = (texts[:len(texts) - n_reasons], texts[len(texts) - n_reasons:]) if n_reasons else (texts, [])
         # Der Beta-Satz nennt seine Seite selbst; nur der Satz ohne Depot-Beta
         # (Faktor der Anlageklasse) traegt bei zwei Seiten die Seite davor.
-        event_lines.extend(f"{label}: {line}" if len(shown) > 1 and line == CHF_EVENT_BETA_CLASS_TEXT else line
-                           for line in bundle.get("texte") or [])
+        per_side.extend(f"{label}: {line}" if len(shown) > 1 and line == CHF_EVENT_BETA_CLASS_TEXT else line
+                        for line in own if line not in method)
+        common.extend(line for line in own if line in method)
+        reasons.extend(tail)
+    event_lines = ([shown[0][1]["einleitung"]] if shown else []) + per_side + common + reasons
     seen: set[str] = set()
     event_lines = [line for line in event_lines if not (line in seen or seen.add(line))]
     if event_lines:

@@ -311,6 +311,18 @@ _STATUS_WARNINGS = {
 _LIVE_BETA = object()
 
 
+def ist_chf_events(db: Session, snapshot: dict, equity_beta_x10000: int | None) -> dict | None:
+    """H-332: E1/E2 auf die IST-Gewichte des Snapshots mit einem gegebenen
+    (gebundenen) Beta -- zum Binden in der gespeicherten Analyse (V3): die
+    verwendeten Stichtagskurse samt Quelle stehen im Ergebnis (``price_basis``,
+    ``fx_basis``). Ohne IST-Gewichte ``None``."""
+    verify_depot_snapshot(snapshot)
+    weights, _status, _unclassified = ist_weights_from_snapshot(snapshot)
+    if weights is None:
+        return None
+    return chf_event_bundle_for(db, weights, snapshot["currency"], equity_beta_x10000=equity_beta_x10000, side="ist")
+
+
 def compute_ist_stress(snapshot: dict, fx: StressFx, *, db: Session | None = None,
                        chf_event_beta_x10000: Any = _LIVE_BETA) -> dict:
     """Stress-Replay (bestehende Szenarien) auf den IST-Gewichten des Snapshots,

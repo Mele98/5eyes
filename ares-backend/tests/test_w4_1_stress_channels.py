@@ -341,8 +341,8 @@ def test_api_app_pdf_same_cells_and_sentences(stored):
 
 def test_depotcheck_pdf_results_before_notes(stored):
     """Im Fluss nach dem historischen Stress: Tabellen zuerst, Hinweise danach,
-    kein Hinweis geht verloren. Reichen die Hinweise ueber die Seite (Fixture mit
-    fehlender Duration und ohne Ereigniskurse), laufen sie in zwei Spalten weiter."""
+    kein Hinweis geht verloren. Reichen die Hinweise ueber die Seite, folgt der
+    Rest nach dem Kopf des naechsten Kapitels (H-332)."""
     from io import BytesIO
 
     from pypdf import PdfReader
@@ -357,7 +357,8 @@ def test_depotcheck_pdf_results_before_notes(stored):
     hypo = _hypo(stored)
     title = hypo["titel"].upper()
     (start,) = [i for i, p in enumerate(pages) if title in p]
-    text = " ".join(pages[start:start + 2])
+    # H-332: ein Rest der Hinweise folgt erst nach dem Kopf des naechsten Kapitels.
+    text = " ".join(pages[start:])
     text = text[text.index(title):]  # «Grenzen» steht auch beim historischen Stress davor
     first_row, last_row = text.index(hypo["zeilen"][0]["label"]), text.index(hypo["zeilen"][-1]["label"])
     assert text.index(title) < first_row < last_row < text.index("Abdeckung") < text.index("Grenzen")
@@ -562,7 +563,7 @@ def test_limits_name_the_actual_beta_origin(stored):
     """P2-3: der Grenzen-Satz nennt die tatsächliche Herkunft mit Anteil, Quelle
     und Stand; nie «Branchenwerte», wenn keine Branchenwerte im Spiel sind."""
     hypo = _hypo(stored)
-    (limits,) = [n for n in hypo["hinweise"] if n["titel"] == "Grenzen"]
+    (limits,) = [n for n in hypo["hinweise"] if n["titel"] == "Grenzen der hypothetischen Szenarien"]
     beta_lines = [p for p in limits["punkte"] if "Aktienfaktor (Beta) im Durchschnitt" in p]
     assert len(beta_lines) == 2  # IST und Vorschlag mit verschiedenem Anteil
     assert beta_lines[0].startswith(f"Heutiges Depot: Aktienfaktor (Beta) im Durchschnitt "
@@ -766,38 +767,15 @@ def gap_pdf(tmp_path_factory):
     """Datenluecken-Fall mit Franken-Ereignissen: keine Duration, kein Rating,
     synthetische Ereigniskurse fuer alle Anlageklassen (keine historischen
     Werte) -- die Hinweise reichen ueber die Seite."""
-    from sqlalchemy import create_engine
-    from sqlalchemy.orm import sessionmaker
-
-    from database import Base
-    from models.snapshots import AssetClassFxHistory, AssetClassPriceHistory
     from routers.pdf_reports import _build_depotcheck_data
     from services import depot_check_snapshot as dca
-    from tests.stress_fx_helpers import seed_flat_stress_fx
     from tests.test_depot_e2e_snapshot_identity import _seed_with_holdings, _store_analysis
 
-    engine = create_engine(f"sqlite:///{tmp_path_factory.mktemp('w41gap') / 'gap.db'}",
-                           connect_args={"check_same_thread": False})
-    factory = sessionmaker(autocommit=False, autoflush=False, expire_on_commit=False, bind=engine)
-    Base.metadata.create_all(bind=engine)
-    now = datetime.datetime.now(datetime.UTC).isoformat()
+    factory, engine = _gap_factory(tmp_path_factory.mktemp('w41gap') / 'gap.db')
     try:
         with factory() as session:
             mandate, advisor = _seed_with_holdings(session)
-            seed_flat_stress_fx(session)
-            for asset_class, ccy in (("Aktien", "EUR"), ("Obligationen", "CHF"), ("Immobilien", "CHF"),
-                                     ("Liquiditaet", "CHF"), ("Alternative", "USD")):
-                for d in EQ:
-                    session.add(AssetClassPriceHistory(
-                        id=str(uuid.uuid4()), asset_class=asset_class, price_date=d,
-                        close_rappen=(EQ[d] if asset_class == "Aktien" else 1000) * 100, currency=ccy,
-                        source="yfinance:test", created_at=now, updated_at=now))
-            for ccy, rates in (("EUR", (12071, 10451, 12036, 12010, 10128)), ("USD", (8410, 7274, 7920, 8528, 8571))):
-                for d, rate in zip(EQ, rates):
-                    session.add(AssetClassFxHistory(id=str(uuid.uuid4()), currency=ccy, price_date=d,
-                                                    rate_to_chf_x10000=rate, source="ecb:test",
-                                                    created_at=now, updated_at=now))
-            session.commit()
+            _seed_gap_market(session)
             _snapshot, created = _store_analysis(session, mandate, advisor)
             analysis = dca.load_depot_check_analysis(session, mandate, created["analysis_snapshot_id"])
             yield {"analysis": analysis, "pdf": _build_depotcheck_data(mandate, session, analysis=analysis)}
@@ -805,29 +783,131 @@ def gap_pdf(tmp_path_factory):
         engine.dispose()
 
 
-def test_depotcheck_data_gaps_leave_no_sparse_notes_page(gap_pdf):
-    """Koordinator 27.12.: Datenluecken (keine Duration, kein Rating) -- keine
-    Seite, die nur Hinweise traegt und zu weniger als 25 % gefuellt ist; laufen
-    die Hinweise ueber die Seite, beginnt der Rest mit einer Ueberschrift."""
+def test_soll_events_use_target_amounts_not_strategy_weights(gap_pdf, monkeypatch):
+    """H-332 (Basis «Vorschlag», Mutante MH): E1/E2 des Vorschlags rechnen auf
+    die Gewichte der Zielbeträge des Laufs (wie H1-H6), nicht auf die
+    Strategie-Gewichte. Integration: Ereignisgewichte = Abdeckung des SOLL-Blocks;
+    Einheit: weichen Strategie und Zielbeträge ab, gelten die Zielbeträge."""
+    from types import SimpleNamespace
+
+    from services import backtest_stress as bs
+
+    hypo = gap_pdf["analysis"]["result"]["hypothetical_stress"]
+    events = gap_pdf["pdf"].chf_events_soll
+    target = hypo["soll"]["coverage"]["bucket_weights_bps"]
+    assert events["basis"] == "zielbetraege" and events["weights_bps"] == target
+    assert events["equity_beta_x10000"] == hypo["soll"]["coverage"]["equity_beta_x10000"]
+
+    seen = {}
+
+    def fake_bundle(_db, weights, ccy, *, equity_beta_x10000, side, basis):
+        seen.update(weights=dict(weights), beta=equity_beta_x10000, side=side, basis=basis)
+        return {}
+
+    monkeypatch.setattr(bs, "chf_event_bundle_for", fake_bundle)
+    monkeypatch.setattr(bs, "StressFx", lambda *_a, **_k: None)
+    monkeypatch.setattr(bs, "compute_stress_bundle", lambda *_a, **_k: {"scenarios": [], "unavailable_scenarios": []})
+    ta = SimpleNamespace(target_equities_bps=5000, target_bonds_bps=4000, target_real_estate_bps=500,
+                         target_alternatives_bps=0, target_liquidity_bps=500)
+    mandate = SimpleNamespace(id="m", base_currency="CHF")
+    basis = {"weights_bps": {"equities": 7000, "bonds": 3000}, "equity_beta_x10000": 11500}
+    bs.compute_stress_replays(None, mandate, current_ta=ta, event_basis=basis)
+    assert seen == {"weights": {"equities": 7000, "bonds": 3000}, "beta": 11500, "side": "soll",
+                    "basis": "zielbetraege"}
+    bs.compute_stress_replays(None, mandate, current_ta=ta, event_basis=None)  # ohne Lauf: Strategie
+    assert seen["weights"]["equities"] == 5000 and seen["basis"] == "strategie" and seen["beta"] is None
+
+
+def _gap_factory(path):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from database import Base
+
+    engine = create_engine(f"sqlite:///{path}", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(bind=engine)
+    return sessionmaker(autocommit=False, autoflush=False, expire_on_commit=False, bind=engine), engine
+
+
+def _seed_gap_market(session) -> None:
+    """Synthetische Ereigniskurse aller Anlageklassen (keine historischen Werte)."""
+    from models.snapshots import AssetClassFxHistory, AssetClassPriceHistory
+    from tests.stress_fx_helpers import seed_flat_stress_fx
+
+    now = datetime.datetime.now(datetime.UTC).isoformat()
+    seed_flat_stress_fx(session)
+    for asset_class, ccy in (("Aktien", "EUR"), ("Obligationen", "CHF"), ("Immobilien", "CHF"),
+                             ("Liquiditaet", "CHF"), ("Alternative", "USD")):
+        for d in EQ:
+            session.add(AssetClassPriceHistory(
+                id=str(uuid.uuid4()), asset_class=asset_class, price_date=d,
+                close_rappen=(EQ[d] if asset_class == "Aktien" else 1000) * 100, currency=ccy,
+                source="yfinance:test", created_at=now, updated_at=now))
+    for ccy, rates in (("EUR", (12071, 10451, 12036, 12010, 10128)), ("USD", (8410, 7274, 7920, 8528, 8571))):
+        for d, rate in zip(EQ, rates):
+            session.add(AssetClassFxHistory(id=str(uuid.uuid4()), currency=ccy, price_date=d,
+                                            rate_to_chf_x10000=rate, source="ecb:test",
+                                            created_at=now, updated_at=now))
+    session.commit()
+
+
+def test_stored_analysis_binds_event_prices(tmp_path):
+    """H-332 (Koordinator 27.12.): ein gespeicherter Depot-Check rechnet E1/E2
+    nie mit spaeteren Kursen nach. Nach einer Kursaenderung im Speicher bleiben
+    IST und Vorschlag, deren Kursbasis (mit Quelle) und die PDF-Seiten gleich;
+    eine neue Speicherung sieht die neuen Kurse."""
+    from models.snapshots import AssetClassFxHistory, AssetClassPriceHistory
+    from routers.pdf_reports import _build_depotcheck_data
+    from services import depot_check_snapshot as dca
+    from tests.test_depot_e2e_snapshot_identity import _seed_with_holdings, _store_analysis
+
+    factory, engine = _gap_factory(tmp_path / "bind.db")
+    try:
+        with factory() as session:
+            mandate, advisor = _seed_with_holdings(session)
+            _seed_gap_market(session)
+            _snapshot, created = _store_analysis(session, mandate, advisor)
+            sid = created["analysis_snapshot_id"]
+
+            def render():
+                analysis = dca.load_depot_check_analysis(session, mandate, sid)
+                data = _build_depotcheck_data(mandate, session, analysis=analysis)
+                raw, _flat = _render_pdf(data)
+                pages = [[t for _y, _x, t in spots] for spots in _pdf_spots(raw)]
+                return data, pages
+
+            before, pages_before = render()
+            for side in (before.chf_events_ist, before.chf_events_soll):
+                assert side and side["scenarios"] and side["price_basis"] and side["fx_basis"]
+                assert {entry["source"] for entry in side["price_basis"]} == {"yfinance:test"}
+            for row in session.query(AssetClassPriceHistory).filter_by(asset_class="Aktien", price_date="2015-01-16"):
+                row.close_rappen = 700 * 100
+            for row in session.query(AssetClassFxHistory).filter_by(currency="EUR", price_date="2011-08-10"):
+                row.rate_to_chf_x10000 = 9000
+            session.commit()
+            after, pages_after = render()
+            assert after.chf_events_ist == before.chf_events_ist
+            assert after.chf_events_soll == before.chf_events_soll
+            strip = re.compile(r"^(Erzeugt:|Audit:).*")
+            assert [[t for t in p if not strip.match(t)] for p in pages_after] == \
+                [[t for t in p if not strip.match(t)] for p in pages_before]
+            # Gegenprobe: neu gespeichert -> neue Kurse.
+            _snapshot, fresh = _store_analysis(session, mandate, advisor)
+            fresh_data = _build_depotcheck_data(
+                mandate, session, analysis=dca.load_depot_check_analysis(session, mandate, fresh["analysis_snapshot_id"]))
+            assert fresh_data.chf_events_ist["scenarios"] != before.chf_events_ist["scenarios"]
+            assert fresh_data.chf_events_soll["scenarios"] != before.chf_events_soll["scenarios"]
+    finally:
+        engine.dispose()
+
+
+def _pdf_spots(raw: bytes) -> list[list[tuple[float, float, str]]]:
+    """Je Seite die Textstuecke (y, x, Text) ohne Fusszeile (pypdf)."""
     from io import BytesIO
 
     from pypdf import PdfReader
-    from reportlab.lib.units import mm
 
-    from core.customer_terms import CHF_EVENTS_TITLE
-    from services.pdf.styles import MARGIN_BOTTOM, MARGIN_TOP, PAGE_SIZE
-
-    hypo = gap_pdf["analysis"]["result"]["hypothetical_stress"]
-    data = gap_pdf["pdf"]
-    events = [("Heutiges Depot", data.chf_events_ist), ("Vorschlag", data.chf_events_soll)]
-    assert all(bundle and bundle.get("scenarios") for _side, bundle in events)  # Ereignistabelle gezeigt
-    joined = " ".join(all_lines(hypo, events))
-    assert "keine Duration erfasst" in joined and "kein Rating erfasst" in joined  # Fixture: Datenluecken
-    raw, _flat = _render_pdf(data)
     footer = re.compile(r"^(Dieses Dokument dient|Ergebnisse\. Erstellt am|Seite \d+$|Audit:|Beratungsentscheid:|Erzeugt:)")
-    inner = PAGE_SIZE[1] - MARGIN_TOP - MARGIN_BOTTOM - 12 * mm
-    headings = [h for h, _items in hypothetical_note_sections(hypo, events, with_intro=False, with_release=False)]
-    titles = ("Depot-Check", hypo["titel"].upper(), CHF_EVENTS_TITLE.upper())  # Banner, Abschnittstitel
     pages = []
     for page in PdfReader(BytesIO(raw)).pages:
         spots: list[tuple[float, float, str]] = []
@@ -839,21 +919,188 @@ def test_depotcheck_data_gaps_leave_no_sparse_notes_page(gap_pdf):
 
         page.extract_text(visitor_text=visit)
         pages.append(spots)
-    flat = [" ".join(" ".join(t for _y, _x, t in spots).split()) for spots in pages]
+    return pages
 
-    def top(spots):  # oberste Zeile, linke Spalte
-        return min(spots, key=lambda s: (-round(s[0]), s[1]))[2] if spots else ""
+
+def _top(spots) -> str:
+    """Oberste Zeile, linke Spalte."""
+    return min(spots, key=lambda s: (-round(s[0]), s[1]))[2] if spots else ""
+
+
+def test_depotcheck_data_gaps_keep_notes_below_the_next_chapter_head(gap_pdf):
+    """Koordinator 27.12. (H-332): Datenluecken (keine Duration, kein Rating,
+    mit Franken-Ereignissen). Passen die Hinweise nicht auf die Stressseite,
+    folgt ihr Rest nach dem Kopf des naechsten Kapitels -- nie darueber und
+    nie als eigene, duenne Seite; jeder Satz genau einmal, «(Fortsetzung)»
+    hoechstens einmal; keine Seite traegt nur Hinweise bei unter 25 % Fuellung."""
+    from reportlab.lib.units import mm
+
+    from core.customer_terms import CHF_EVENTS_TITLE, STRESS_NOTES_CONTINUED_TITLE
+    from services.pdf.styles import MARGIN_BOTTOM, MARGIN_TOP, PAGE_SIZE
+
+    hypo = gap_pdf["analysis"]["result"]["hypothetical_stress"]
+    data = gap_pdf["pdf"]
+    events = [("Heutiges Depot", data.chf_events_ist), ("Vorschlag", data.chf_events_soll)]
+    assert all(bundle and bundle.get("scenarios") for _side, bundle in events)  # Ereignistabelle gezeigt
+    sections = hypothetical_note_sections(hypo, events, with_intro=False, with_release=False)
+    joined_lines = " ".join(line for _h, items in sections for line in items)
+    assert "keine Duration erfasst" in joined_lines and "kein Rating erfasst" in joined_lines  # Datenluecken
+    raw, _flat = _render_pdf(data)
+    pages = _pdf_spots(raw)
+    flat = [" ".join(" ".join(t for _y, _x, t in spots).split()) for spots in pages]
     (start,) = [i for i, text in enumerate(flat) if hypo["titel"].upper() in text]
-    last = " ".join(hypothetical_note_sections(hypo, events, with_intro=False, with_release=False)[-1][1][-1].split())
-    end = next(i for i in range(start, len(flat)) if last[-45:] in flat[i])
-    assert end == start + 1  # die Fixture laeuft wirklich ueber die Seite
-    for number in range(start + 1, end + 1):  # weitergelaufene Hinweise
-        first = top(pages[number])
-        assert first.startswith(tuple(headings)), f"Seite {number + 1} beginnt ohne Überschrift: {first[:60]}"
+    cont_title = STRESS_NOTES_CONTINUED_TITLE.upper()
+    (cont,) = [i for i, text in enumerate(flat) if cont_title in text]
+    assert cont == start + 1, "der Rest folgt auf der naechsten Seite, im naechsten Kapitel"
+    banner_y = max(y for y, _x, t in pages[cont] if t == "Depot-Check")
+    cont_y = max(y for y, _x, t in pages[cont] if cont_title in t)
+    assert banner_y > cont_y, "der Rest steht unter dem Kapitelkopf, nie darueber"
+    assert _top(pages[cont]) != "" and not _top(pages[cont]).startswith(("•", *[h for h, _ in sections]))
+    text = " ".join(flat[start:])
+    for line in (" ".join(line.split()) for _h, items in sections for line in items):
+        assert text.count(line) == 1, line
+    assert text.count("(Fortsetzung)") <= 1
+    inner = PAGE_SIZE[1] - MARGIN_TOP - MARGIN_BOTTOM - 12 * mm
+    titles = ("Depot-Check", hypo["titel"].upper(), CHF_EVENTS_TITLE.upper(), cont_title)
     for number, spots in enumerate(pages):
-        text = flat[number]
-        if not spots or not top(spots).startswith(("•", *headings)) or any(t in text for t in titles):
+        if not spots or not _top(spots).startswith(("•", *[h for h, _ in sections])) or any(
+                t in flat[number] for t in titles):
             continue  # Seite mit Banner oder Abschnittstitel
         ys = [y for y, _x, _t in spots]
         fill = (max(ys) - min(ys) + 12) / inner
-        assert fill >= 0.25, f"Seite {number + 1}: nur Hinweise, {fill:.0%} gefüllt"
+        assert fill >= 0.25, f"Seite {number + 1}: nur Hinweise, {fill:.0%} gefüllt: {flat[number][:300]}"
+
+
+def _fx_from(by_source):
+    from services.backtest_stress import ChfEventFx
+
+    fx = ChfEventFx.__new__(ChfEventFx)
+    fx._by_source = {"EUR": by_source}
+    return fx
+
+
+E2_DATES = ("2015-01-14", "2015-01-16")
+
+
+@pytest.mark.parametrize("sources,expected", [
+    # backfill vor daily vor anderen (wie die Tagesreihe des Backtests)
+    ({"daily:b": {"2015-01-14": 12010, "2015-01-16": 10128},
+      "backfill:a": {"2015-01-14": 12011, "2015-01-16": 10129}}, "backfill:a"),
+    ({"ecb:x": {"2015-01-14": 12010, "2015-01-16": 10128},
+      "daily:y": {"2015-01-14": 12011, "2015-01-16": 10129}}, "daily:y"),
+    # gleicher Rang: mehr Beobachtungen, dann alphabetisch
+    ({"daily:a": {"2015-01-14": 12010, "2015-01-16": 10128},
+      "daily:b": {"2011-06-30": 12071, "2015-01-14": 12011, "2015-01-16": 10129}}, "daily:b"),
+    ({"daily:b": {"2015-01-14": 12010, "2015-01-16": 10128},
+      "daily:a": {"2015-01-14": 12011, "2015-01-16": 10129}}, "daily:a"),
+    # eine Quelle mit konstantem Kurs gewinnt nie, auch nicht mit hoeherem Rang
+    ({"backfill:flat": {"2011-06-30": 10000, "2015-01-14": 10000, "2015-01-16": 10000},
+      "ecb:real": {"2015-01-14": 12010, "2015-01-16": 10128}}, "ecb:real"),
+])
+def test_event_fx_source_priority(sources, expected):
+    """H-332: Quellenwahl je Ereignis und Waehrung nach
+    ``CHF_EVENT_FX_PRIORITY_VERSION`` -- offengelegt, versioniert, getestet."""
+    assert _fx_from(sources).source_for("EUR", E2_DATES) == expected
+
+
+def test_constant_event_fx_source_makes_the_event_unavailable():
+    """Traegt nur eine Quelle mit konstantem Kurs (z. B. 1.0000) die Stichtage,
+    entfaellt das Ereignis mit Grund -- nie ein Ergebnis auf Platzhalterkursen."""
+    from core import customer_terms as terms
+    from services.backtest_stress import _EventDataMissing
+
+    flat = {"2011-06-30": 10000, "2011-08-10": 10000, "2011-09-06": 10000,
+            "2015-01-14": 10000, "2015-01-16": 10000}
+    with pytest.raises(_EventDataMissing, match="konstantem Kurs"):
+        _fx_from({"backfill:flat": flat}).source_for("EUR", E2_DATES)
+    fx = _fx_from({"backfill:flat": flat})
+    got = compute_chf_event_bundle(WEIGHTS, fx, _prices(), reference_currency="CHF")
+    assert got["scenarios"] == [] and {u["id"] for u in got["unavailable_scenarios"]} == {"E1", "E2"}
+    assert got["fx_basis"] == []
+    assert "unplausibel konstant" in terms.HYPO_STRESS_REASON_TEXTS["STRESS_HISTORY_DATA_MISSING"]
+    # Eine einzelne Beobachtung ist nicht «konstant» (keine Aussage moeglich).
+    from services.backtest_stress import _constant_rate
+    assert not _constant_rate({"2015-01-14": 10000}) and _constant_rate({"a": 5, "b": 5})
+
+
+def test_event_bundle_discloses_both_source_priorities():
+    from services.backtest_data import PRICE_SOURCE_PRIORITY_VERSION
+    from services.backtest_stress import CHF_EVENT_FX_PRIORITY_VERSION
+
+    got = compute_chf_event_bundle(WEIGHTS, _Fx(FX), _prices(), reference_currency="CHF")
+    assert got["price_source_priority"] == PRICE_SOURCE_PRIORITY_VERSION
+    assert got["fx_source_priority"] == CHF_EVENT_FX_PRIORITY_VERSION
+    assert CHF_EVENT_FX_PRIORITY_VERSION.startswith("fx-event-source-priority.v1:")
+    assert "constant-rate-excluded" in CHF_EVENT_FX_PRIORITY_VERSION
+
+
+def test_note_texts_have_one_colon_and_no_depotcheck(gap_pdf):
+    """H-332 N-P2-8: kein doppelter Doppelpunkt («…: nicht ausgewiesen: …»), kein
+    «Depotcheck» in den Saetzen, die auch der Beratungsbericht zeigt, und eine
+    eigene Ueberschrift fuer die Grenzen der hypothetischen Szenarien."""
+    from core.customer_terms import HYPO_NOTE_HEADINGS, HYPO_STRESS_REASON_TEXTS, STRESS_NOTE_HEADINGS
+
+    hypo = gap_pdf["analysis"]["result"]["hypothetical_stress"]
+    data = gap_pdf["pdf"]
+    events = [("Heutiges Depot", data.chf_events_ist), ("Vorschlag", data.chf_events_soll)]
+    sections = hypothetical_note_sections(hypo, events, with_intro=True, with_release=False)
+    lines = [line for _h, items in sections for line in items]
+    assert any("nicht ausgewiesen, weil" in line for line in lines)  # Grundsatz im Fall enthalten
+    for line in lines:
+        assert line.count(": ") <= 1, line
+        assert "Depotcheck" not in line, line
+    assert not any(":" in text for text in HYPO_STRESS_REASON_TEXTS.values())
+    assert not set(HYPO_NOTE_HEADINGS) & set(STRESS_NOTE_HEADINGS)
+    side_lines = [p for n in hypo["hinweise"] for p in n["punkte"] if "nicht berechnet" in p]
+    assert all("Depotcheck" not in p for p in side_lines)
+
+
+def test_event_source_text_matches_the_asset_class_series():
+    """Der Quellensatz beschreibt die tatsaechliche Wahl: je Anlageklasse dieselbe
+    Reihe wie im Backtest (``price_source_key``), je Ereignis und Waehrung ein
+    Wechselkurs aus einer Quelle, nie eine konstante Quelle."""
+    from core.customer_terms import CHF_EVENT_SOURCE_TEXT
+
+    assert "je Anlageklasse dieselbe Reihe wie im Backtest" in CHF_EVENT_SOURCE_TEXT
+    assert "je Ereignis und Währung ein Wechselkurs aus einer einzigen Quelle" in CHF_EVENT_SOURCE_TEXT
+    assert "nie aus einer Quelle mit konstantem Kurs" in CHF_EVENT_SOURCE_TEXT
+    assert "fehlt einer dieser Kurse, entfällt das Ereignis" in CHF_EVENT_SOURCE_TEXT
+
+
+def test_fx_basis_lists_only_shown_events():
+    """H-332 N-P2-8: ``fx_basis`` fuehrt nur Kurse ausgewiesener Ereignisse.
+    E2 entfaellt (Obligationenkurs am 16.1.2015 fehlt), nachdem sein EUR-Kurs
+    schon gelesen war -- dieser Kurs steht nicht in der Kursbasis."""
+    fx = _fx_from({"ecb:test": {d: rate for (_c, d), rate in FX.items()}})
+    bd = {d: v for d, v in BD.items() if d != "2015-01-16"}
+    got = compute_chf_event_bundle(WEIGHTS, fx, _prices(bd=bd), reference_currency="CHF")
+    assert [s["id"] for s in got["scenarios"]] == ["E1"]
+    assert [u["id"] for u in got["unavailable_scenarios"]] == ["E2"]
+    e1_dates = {d for d in EQ if d.startswith("2011")}
+    assert {p["date"] for p in got["fx_basis"]} == e1_dates
+    assert {p["source"] for p in got["fx_basis"]} == {"ecb:test"}
+
+
+def test_continued_heading_appears_once_over_three_pages():
+    """H-332: ein Abschnitt ueber drei und mehr Seiten heisst auf jeder
+    Folgeseite genau «<Abschnitt> (Fortsetzung)» -- nie «(Fortsetzung) (Fortsetzung)».
+    Ohne ``overflow`` (Fluss ueber die Seite) und im Rest von ``DeferredNotes``."""
+    from core.customer_terms import HYPO_NOTE_CONTINUED
+    from services.pdf.components.stress_table import NoteColumns
+
+    items = [f"Abdeckung {i}: ein Satz, der in der Spalte sicher umbricht und Platz braucht." for i in range(30)]
+    piece, headings, seen = NoteColumns([("Abdeckung", items)]), [], []
+    _w, full = piece.wrap(300, 10_000)
+    avail = full / 4
+    for _page in range(20):
+        parts = piece.split(300, avail)
+        if parts == [piece]:
+            seen += [i for _h, its in piece._sections for i in its]
+            headings.append(piece._sections[0][0])
+            break
+        first, piece = parts
+        headings.append(first._sections[0][0])
+        seen += [i for _h, its in first._sections for i in its]
+    assert len(headings) >= 3 and seen == items
+    cont = HYPO_NOTE_CONTINUED.format(heading="Abdeckung")
+    assert headings == ["Abdeckung"] + [cont] * (len(headings) - 1)

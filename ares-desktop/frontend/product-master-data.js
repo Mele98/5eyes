@@ -157,11 +157,12 @@ function adminCollectFundMasterData(payload, editing){
   } else if (editing) {
     payload.retrocession_bps = null;
   }
-  var betaRaw = val('pf-equity-beta').replace(',', '.');
+  // H-332: das Beta geht als Text an den Server und wird dort mit demselben
+  // Parser gelesen wie der CSV-Import (core/product_beta.py: 1.30, 1,30; 1 = 1.00).
+  var betaRaw = val('pf-equity-beta');
   if (betaRaw !== '') {
-    if (!/^\d+(\.\d{1,2})?$/.test(betaRaw) || Number(betaRaw) > 5) return 'Aktien-Beta muss eine Zahl von 0 bis 5.00 mit höchstens zwei Nachkommastellen sein.';
     if (!val('pf-beta-source')) return 'Bitte die Quelle des Aktien-Betas angeben.';
-    payload.equity_beta_x100 = Math.round(Number(betaRaw) * 100);
+    payload.equity_beta = betaRaw;
     put('beta_source', val('pf-beta-source'));
     put('beta_as_of', val('pf-beta-as-of'));
   } else {

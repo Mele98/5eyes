@@ -1,10 +1,13 @@
 """H-322 P1-3: Aktien-Beta mit Quelle und Stichtag erfassen -- im Formular
 der Produkt-Stammdaten (App) und im CSV-Import/-Export, mit Validierung.
 
-* Formular: Beta als Dezimalzahl (0 bis 5.00, zwei Nachkommastellen) -> x100;
-  Quelle Pflicht mit Beta; Quelle/Stichtag nie ohne Beta; Bearbeiten leert.
-* CSV: Spalten am Ende der Vorlage; ``1.30``/``1,30``/``130`` -> 130,
-  Stichtag ``30.11.2026`` -> ISO; ohne Quelle abgelehnt; Export gibt sie aus.
+* H-332: EIN Parser (core.product_beta) fuer Formular und CSV -- nur dezimal
+  (``1.30``/``1,30``; eine ganze Zahl ist eine ganze Zahl: ``1`` = 1.00),
+  0 bis 5.00; ``130`` (frueheres Hundertstel-Format) und ``5.01`` abgelehnt.
+* Formular: sendet den Text ``equity_beta``; Quelle Pflicht mit Beta;
+  Quelle/Stichtag nie ohne Beta; Bearbeiten leert.
+* CSV: Spalte ``equity_beta`` am Ende der Vorlage, Stichtag ``30.11.2026`` ->
+  ISO; ohne Quelle abgelehnt; der Export schreibt dezimal.
 """
 from __future__ import annotations
 
@@ -20,7 +23,10 @@ for _path in (BACKEND_ROOT, TESTS_ROOT):
         sys.path.insert(0, str(_path))
 
 from main import app  # noqa: E402
-from schemas.review import normalize_csv_import_formats  # noqa: E402
+import pytest  # noqa: E402
+
+from core.product_beta import EquityBetaFormatError, format_equity_beta, parse_equity_beta  # noqa: E402
+from schemas.review import ProductUpdate, normalize_csv_import_formats  # noqa: E402
 from test_audit_2026_11_p1_ui import MODULE_PATH, _collect, _run  # noqa: E402
 from test_optimizer_shadow_mode import session_factory  # noqa: E402,F401
 from test_products_fund_universe import _client_for, _seed_tenants  # noqa: E402
@@ -36,11 +42,9 @@ def test_form_collects_beta_with_source_and_date():
     ok = _collect({"pf-equity-beta": "1,25", "pf-beta-source": "Factsheet", "pf-beta-as-of": "2026-11-30"},
                   editing=False)
     assert ok["err"] is None
-    assert ok["payload"]["equity_beta_x100"] == 125
+    assert ok["payload"]["equity_beta"] == "1,25" and "equity_beta_x100" not in ok["payload"]
     assert ok["payload"]["beta_source"] == "Factsheet" and ok["payload"]["beta_as_of"] == "2026-11-30"
     assert "Quelle" in _collect({"pf-equity-beta": "1.10"}, editing=False)["err"]
-    for bad in ("5.01", "-1", "1.234", "abc"):
-        assert "Aktien-Beta" in _collect({"pf-equity-beta": bad, "pf-beta-source": "x"}, editing=False)["err"], bad
     assert "nur zusammen" in _collect({"pf-beta-source": "Factsheet"}, editing=False)["err"]
     created = _collect({}, editing=False)
     assert created["err"] is None and "equity_beta_x100" not in created["payload"]
@@ -60,20 +64,48 @@ def test_form_fills_beta_as_decimal():
     assert out == {"b": "1.30", "s": "Factsheet", "d": "2026-11-30"}
 
 
-def test_csv_formats_beta_and_date():
-    for raw, expected in (("1.30", 130), ("1,3", 130), ("130", "130"), ("0.85", 85)):
-        row = {"equity_beta_x100": raw, "beta_as_of": "30.11.2026"}
-        assert normalize_csv_import_formats(row) == []
-        assert row["equity_beta_x100"] == expected and row["beta_as_of"] == "2026-11-30"
-    row = {"equity_beta_x100": "1.234"}
+BETA_CASES = (("1", 100), ("1.00", 100), ("1,3", 130), ("1.30", 130), ("0", 0), ("0.85", 85),
+              ("5", 500), ("5.00", 500), ("", None), (None, None))
+BETA_REJECTED = ("130", "5.01", "6", "-1", "1.234", "1e0", "abc", "1.", ".9")
+
+
+@pytest.mark.parametrize("raw,expected", BETA_CASES)
+def test_one_parser_reads_the_beta_as_decimal(raw, expected):
+    assert parse_equity_beta(raw) == expected
+    row = {"equity_beta": raw, "beta_as_of": "30.11.2026"}
+    assert normalize_csv_import_formats(row) == []
+    assert row["equity_beta_x100"] == expected and "equity_beta" not in row
+    assert ProductUpdate(equity_beta=raw).equity_beta_x100 == expected  # Formular-Weg
+
+
+@pytest.mark.parametrize("raw", BETA_REJECTED)
+def test_one_parser_rejects_ambiguous_or_out_of_range_beta(raw):
+    with pytest.raises(EquityBetaFormatError):
+        parse_equity_beta(raw)
+    row = {"equity_beta": raw}
     (error,) = normalize_csv_import_formats(row)
-    assert "equity_beta_x100" in error and "equity_beta_x100" not in row
+    assert error.startswith("equity_beta: Aktien-Beta") and f"«{raw}»" in error
+    assert "equity_beta_x100" not in row
+    with pytest.raises(ValueError):
+        ProductUpdate(equity_beta=raw)
+    if raw in ("130", "5.01", "6"):
+        assert "ausserhalb von 0 bis 5.00" in error
+
+
+def test_beta_text_and_integer_field_are_never_both_sent():
+    with pytest.raises(ValueError):
+        ProductUpdate(equity_beta="1.30", equity_beta_x100=130)
+    assert ProductUpdate(equity_beta_x100=130).equity_beta_x100 == 130  # API: ganzzahlig x100
+
+
+def test_beta_export_is_decimal():
+    assert [format_equity_beta(v) for v in (None, 0, 5, 100, 130, 500)] == ["", "0.00", "0.05", "1.00", "1.30", "5.00"]
 
 
 def test_csv_import_and_export_carry_the_beta(session_factory):
     _seed_tenants(session_factory, ["firm-a"])
     header = ["product_name", "product_type", "asset_class", "suitability_profile_from",
-              "suitability_profile_to", "isin", "equity_beta_x100", "beta_source", "beta_as_of"]
+              "suitability_profile_to", "isin", "equity_beta", "beta_source", "beta_as_of"]
 
     def upload(client, rows):
         buffer = io.StringIO()
@@ -90,21 +122,30 @@ def test_csv_import_and_export_carry_the_beta(session_factory):
                  "30.11.2026"],
                 ["Ohne Quelle", "Fonds", "Aktien", "1", "10", "CH0038863350", "1.10", "", ""],
                 ["Quelle ohne Beta", "Fonds", "Aktien", "1", "10", "CH0012005267", "", "Factsheet", ""],
+                ["Beta Eins", "Fonds", "Aktien", "1", "10", "CH0012221716", "1", "Factsheet", ""],
+                ["Hundertstel", "Fonds", "Aktien", "1", "10", "CH0244767585", "130", "Factsheet", ""],
             ])
             products = {p["product_name"]: p for p in client.get("/products").json()}
             exported = client.get("/products/export/csv").text
             template = client.get("/products/import/csv/template").text
     finally:
         app.dependency_overrides.clear()
-    assert result["created"] == 1 and result["failed"] == 2, result
+    assert result["created"] == 2 and result["failed"] == 3, result
     assert "beta_source" in result["items"][1]["error"]
     assert "nur zusammen" in result["items"][2]["error"]
+    assert products["Beta Eins"]["equity_beta_x100"] == 100  # 1 = 1.00, nie 0.01
+    assert result["items"][4]["row"] and "«130» liegt ausserhalb von 0 bis 5.00" in result["items"][4]["error"]
+    assert "Hundertstel" not in products
     fund = products["Aktien Schweiz Fonds"]
     assert (fund["equity_beta_x100"], fund["beta_source"], fund["beta_as_of"]) == (115, "Factsheet", "2026-11-30")
     lines = exported.lstrip("\ufeff").splitlines()
     head = next(csv.reader([lines[0]]))
-    assert head[-3:] == ["equity_beta_x100", "beta_source", "beta_as_of"]
+    assert head[-3:] == ["equity_beta", "beta_source", "beta_as_of"]
     rows = [dict(zip(head, r)) for r in csv.reader(lines[1:])]
     (row,) = [r for r in rows if r["product_name"] == "Aktien Schweiz Fonds"]
-    assert (row["equity_beta_x100"], row["beta_source"], row["beta_as_of"]) == ("115", "Factsheet", "2026-11-30")
-    assert template.lstrip("\ufeff").splitlines()[0].endswith("equity_beta_x100,beta_source,beta_as_of")
+    assert (row["equity_beta"], row["beta_source"], row["beta_as_of"]) == ("1.15", "Factsheet", "2026-11-30")
+    (one,) = [r for r in rows if r["product_name"] == "Beta Eins"]
+    assert one["equity_beta"] == "1.00"
+    template_lines = template.lstrip("\ufeff").splitlines()
+    assert template_lines[0].endswith("equity_beta,beta_source,beta_as_of")
+    assert template_lines[1].endswith(",1.05,Factsheet Anbieter,2026-11-30")

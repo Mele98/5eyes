@@ -344,6 +344,7 @@ def _init_result_dict(mandate: Mandate) -> dict:
             # H-314 W4-1: Anteil der Obligationen (Betrag) mit erfasster Duration
             # (NULL fehlt, 0 ist gueltig); None = keine Obligationen/IST nicht bewertet.
             "duration_coverage_bps": None,
+            "duration_coverage_text": None,  # H-322 P2-11: App-Hinweis bei Teilabdeckung
         },
         "liquidity_profile": {
             "daily_bps": 0,
@@ -585,9 +586,11 @@ FS_CELL_NOT_SHOWN = "nicht_ausgewiesen"
 
 BETA_ORIGIN_PRODUCT = "produktdaten"
 BETA_ORIGIN_SECTOR = "sektor_proxy"
+BETA_ORIGIN_NO_SECTOR = "ohne_branchendaten"  # H-332: Einzeltitel/Thema ohne Sektordaten
 BETA_ORIGIN_FUND = "fonds"
 BETA_ORIGIN_NO_PRODUCT = "ohne_produktdaten"
-BETA_ORIGINS = (BETA_ORIGIN_PRODUCT, BETA_ORIGIN_SECTOR, BETA_ORIGIN_FUND, BETA_ORIGIN_NO_PRODUCT)
+BETA_ORIGINS = (BETA_ORIGIN_PRODUCT, BETA_ORIGIN_SECTOR, BETA_ORIGIN_NO_SECTOR, BETA_ORIGIN_FUND,
+                BETA_ORIGIN_NO_PRODUCT)
 
 DURATION_ORIGIN_PRODUCT = "produktdaten"
 DURATION_ORIGIN_PROXY = "proxy"
@@ -642,7 +645,10 @@ def equity_beta(product, catalog: Mapping = HYPOTHETICAL_STRESS_CATALOG) -> tupl
         sectors = sector_exposure_for_product(
             getattr(product, "sector_exposure_json", None), getattr(product, "sub_asset_class", None))
         beta = _fs_sector_beta(sectors, catalog)
-        return (_fs_single_stock_beta(beta, catalog) if single else beta), BETA_ORIGIN_SECTOR
+        # H-332: ohne Sektordaten ist es die strenge Annahme, kein Branchenwert.
+        known = any(max(0, int(v or 0)) for v in (sectors or {}).values())
+        return ((_fs_single_stock_beta(beta, catalog) if single else beta),
+                BETA_ORIGIN_SECTOR if known else BETA_ORIGIN_NO_SECTOR)
     return _fs_x100(catalog["fund_beta_x100"]), BETA_ORIGIN_FUND
 
 
@@ -815,12 +821,12 @@ def compute_factor_stress(positions: list[Mapping[str, Any]], *, reference_curre
     recorded_dates = sorted(p["beta_as_of"] for p in recorded if p.get("beta_as_of"))
     coverage = {
         "depot_value_rappen": value,
-        "currency_unassigned_bps": int(round(unassigned_amount / value * 10000)),
+        "currency_unassigned_bps": _fs_share_bps(unassigned_amount, value),
         "bond_amount_rappen": bond_amount,
         "duration_coverage_bps": duration_bps[DURATION_ORIGIN_PRODUCT] if duration_bps else None,
         "duration_proxy_bps": duration_bps[DURATION_ORIGIN_PROXY] if duration_bps else None,
         "duration_missing_bps": duration_bps[DURATION_ORIGIN_MISSING] if duration_bps else None,
-        "rating_missing_bps": int(round(Fraction(unrated, bond_amount) * 10000)) if bond_amount else None,
+        "rating_missing_bps": _fs_share_bps(unrated, bond_amount) if bond_amount else None,
         "equity_amount_rappen": equity_amount,
         "beta_origin_bps": beta_bps,
         # Mittleres Beta (x10000); E1/E2 rechnen genau mit diesem Wert.
@@ -838,8 +844,36 @@ def compute_factor_stress(positions: list[Mapping[str, Any]], *, reference_curre
 
 # --- Block für den Depot-Check -------------------------------------------------
 
+def _fs_share_bps(part, total) -> int:
+    """Anteil in bp, gerundet; H-332: ein Teil > 0 bleibt > 0 bp, ein Teil
+    unter dem Ganzen bleibt < 10'000 bp (sonst fiele er weg bzw. hiesse «alle»)."""
+    share = Fraction(part) / Fraction(total) * 10000
+    bps = int(round(share))
+    if 0 < share and bps == 0:
+        return 1
+    if share < 10000 and bps == 10000:
+        return 9999
+    return bps
+
+
 def _fs_pct(bps) -> str:
-    return format_bps_as_pct(bps, decimals=1)
+    """Anteil mit einer Nachkommastelle; H-332 (Grenzaussagen): ein Teil wird nie
+    als «100.0 %» bzw. «0.0 %» ausgewiesen, wenn er es nicht genau ist."""
+    text = format_bps_as_pct(bps, decimals=1)
+    if bps is None:
+        return text
+    if 0 < int(bps) < 10000 and text == format_bps_as_pct(10000, decimals=1):
+        return "> " + format_bps_as_pct(9990, decimals=1)
+    if 0 < int(bps) and text == format_bps_as_pct(0, decimals=1):
+        return "< " + format_bps_as_pct(10, decimals=1)
+    return text
+
+
+def duration_coverage_text(bps) -> str | None:
+    """App-Hinweis zur Duration (H-322 P2-11): nur bei Teilabdeckung."""
+    if bps is None or not 0 < int(bps) < 10000:
+        return None
+    return _terms.DC_DURATION_COVERAGE_TEXT.format(x=_fs_pct(bps))
 
 
 def coverage_lines(scope: Mapping) -> list[str]:
@@ -863,7 +897,7 @@ def coverage_lines(scope: Mapping) -> list[str]:
 
 def _fs_swiss_date(iso: str) -> str:
     year, month, day = (int(part) for part in str(iso).split("-"))
-    return f"{day}.{month}.{year}"
+    return f"{day:02d}.{month:02d}.{year}"  # wie alle Daten im Dokument: 30.06.2025
 
 
 def beta_origin_parts(cov: Mapping) -> str | None:
@@ -878,10 +912,13 @@ def beta_origin_parts(cov: Mapping) -> str | None:
             continue
         fmt = _terms.HYPO_BETA_ORIGIN_PARTS[key]
         if key == BETA_ORIGIN_PRODUCT:
-            stand = (_fs_swiss_date(cov["beta_as_of_min"]) if cov.get("beta_as_of_min")
-                     else _terms.HYPO_BETA_STAND_MISSING)
-            if cov.get("beta_as_of_min") and cov.get("beta_as_of_missing"):
-                stand = _terms.HYPO_BETA_STAND_PARTLY.format(stand=stand)
+            oldest = cov.get("beta_as_of_min")
+            if not oldest:
+                stand = _terms.HYPO_BETA_STAND_MISSING
+            elif cov.get("beta_as_of_missing"):
+                stand = _terms.HYPO_BETA_STAND_PARTLY.format(stand=_fs_swiss_date(oldest))
+            else:
+                stand = _terms.HYPO_BETA_STAND_OLDEST.format(stand=_fs_swiss_date(oldest))
             parts.append(fmt.format(x=_fs_pct(origin[key]), stand=stand,
                                     quelle="; ".join(cov.get("beta_sources") or []) or _terms.HYPO_BETA_SOURCE_MISSING))
         else:
@@ -923,8 +960,9 @@ def factor_stress_block(ist_positions: list[Mapping] | None, soll_positions: lis
     items: list[tuple[str, str]] = []
     for side in ("ist", "soll"):
         if scope_code[side]:
-            items.append((f"{side_label[side]}: {_terms.HYPO_STRESS_TITLE} {_terms.NOT_COMPUTED_FOR_THIS_CHECK} "
-                          f"({_terms.HYPO_STRESS_REASON_TEXTS[scope_code[side]]}).", side, None))
+            items.append((_terms.HYPO_SIDE_NOT_COMPUTED_TEXT.format(
+                side=side_label[side], titel=_terms.HYPO_STRESS_TITLE,
+                grund=_terms.HYPO_STRESS_REASON_TEXTS[scope_code[side]]), side, None))
     # Nicht ausgewiesene Zellen: je Grund EIN Satz mit den betroffenen Szenarien.
     grouped: dict[tuple[str, str], list[str]] = {}
     for row in rows:
@@ -2486,6 +2524,8 @@ def compute_depot_check(
         result, mandate, stress_ist, soll_pairs, position_currency_exp, position_rating)
     result["fund_characteristics"]["duration_coverage_bps"] = (
         ((result["hypothetical_stress"].get("ist") or {}).get("coverage") or {}).get("duration_coverage_bps"))
+    result["fund_characteristics"]["duration_coverage_text"] = duration_coverage_text(
+        result["fund_characteristics"]["duration_coverage_bps"])
     valuation_run = db.get(RecommendationRun, valuation_run_id) if valuation_run_id else None
     result["tracking_error_exante"] = _tracking_error_block(
         db, result, ta, getattr(valuation_run, "capital_market_assumptions_id", None),

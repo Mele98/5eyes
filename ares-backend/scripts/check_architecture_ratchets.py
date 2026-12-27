@@ -229,7 +229,11 @@ FAN_OUT_EXEMPT_LEAVES = frozenset(
      # Vorlage) und Fenster der CHF-Ereignisse E1/E2 als reine Daten (nur
      # Standardbibliothek) -- Depot-Check, Stress-Replay und Analyse-Bindung
      # lesen dieselbe Quelle ohne neue Modulkante.
-     "core.stress_hypothetical", "core.stress_chf_events"}
+     "core.stress_hypothetical", "core.stress_chf_events",
+     # H-332: EIN Beta-Parser (nur Dezimalformat) fuer Produktformular und
+     # CSV-Import als reines Blatt (keine Importe) -- Schema und Router teilen
+     # ihn ohne neue Modulkante; die Meldungen stehen in core.customer_terms.
+     "core.product_beta"}
 )
 _STDLIB = frozenset(sys.stdlib_module_names) | {"__future__"}
 _DYNAMIC_IMPORT_CALLS = frozenset({"__import__", "import_module"})

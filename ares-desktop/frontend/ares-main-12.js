@@ -3268,7 +3268,7 @@ function dcRender(data, stress){
 
   var fc = d.fund_characteristics || {};
   document.getElementById('dc-fc-ter').textContent = fc.weighted_ter_bps ? fmtPct(fc.weighted_ter_bps,2) + (fc.covered_share_bps < 10000 ? ' (für ' + fmtPct(fc.covered_share_bps||0,1) + ' des Depots belegt)' : '') : '—';
-  document.getElementById('dc-fc-duration').textContent = fc.duration_coverage_bps ? fmtNumber(fc.weighted_duration_years_x10/10,1) + ' J' : '—';
+  document.getElementById('dc-fc-duration').textContent = fc.duration_coverage_bps ? fmtNumber(fc.weighted_duration_years_x10/10,1) + ' J' + (fc.duration_coverage_text ? ' (' + fc.duration_coverage_text + ')' : '') : '—'; // H-322 P2-11
   document.getElementById('dc-fc-esg').textContent = fc.weighted_esg_score_x10 ? fmtNumber(fc.weighted_esg_score_x10/10,1) + ' / 100' : '—';
   document.getElementById('dc-fc-hhi').textContent = noIst ? '—' : hhi.top_positions || 0;
 

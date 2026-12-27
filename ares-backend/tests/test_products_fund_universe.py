@@ -678,7 +678,7 @@ def test_csv_template_download_has_expected_headers(session_factory):
         "listing_status,internal_product_id,price_source,nav_frequency,nav_as_of,"
         "redemption_period_days,notice_period_days,has_gating,gating_terms,"
         # H-322 P1-3: Aktien-Beta mit Quelle und Stichtag am Ende angehaengt.
-        "equity_beta_x100,beta_source,beta_as_of"
+        "equity_beta,beta_source,beta_as_of"
     )
 
 

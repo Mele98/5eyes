@@ -39,7 +39,9 @@ from models.allocation import TargetAllocation
 # H-306 Rest 1: Kurse aus derselben Quelle/Praezisionsgrenze wie der Backtest;
 # das Mandat nur als Duck-Type (Fan-out-Ratsche bleibt bei 3 Modulkanten).
 from services.backtest_data import BacktestBlocked, _fx_missing, _load_fx_to_chf, _precise_rate
-from services.backtest_data import _fx_source_rank, load_event_closes, load_event_fx  # H-314 W4-1 (E1/E2)
+from services.backtest_data import (  # H-314 W4-1 (E1/E2)
+    PRICE_SOURCE_PRIORITY_VERSION, load_event_closes, load_event_fx, price_source_key,
+)
 from core import customer_terms as _terms  # H-314 W4-1: Texte der CHF-Ereignisse
 from core.stress_chf_events import (
     CHF_EVENT_REFERENCE_CURRENCY,
@@ -330,36 +332,52 @@ class _EventDataMissing(Exception):
     pass
 
 
+#: H-332: Wahl EINER Wechselkursquelle je Ereignis und Waehrung -- dieselbe
+#: Rangfolge wie die Kurse (``PRICE_SOURCE_PRIORITY_VERSION``: nachgefuehrt vor
+#: taeglich vor anderen, dann die meisten Beobachtungen, dann der Name); eine
+#: Quelle mit konstantem Kurs an allen Stichtagen (z. B. ein Platzhalter 1.0000)
+#: ist unplausibel und wird nie gewaehlt. Steht im Ergebnis (``fx_source_priority``).
+CHF_EVENT_FX_PRIORITY_VERSION = (
+    "fx-event-source-priority.v1:all-event-dates,constant-rate-excluded,"
+    "backfill>daily>other,most-observations,alpha"
+)
+
+
+def _constant_rate(rates: Mapping[str, float]) -> bool:
+    """Alle beobachteten Stichtagskurse einer Quelle gleich (mindestens zwei)."""
+    return len(rates) >= 2 and len(set(rates.values())) == 1
+
+
 class ChfEventFx:
     """Tageskurse ``<ccy> -> CHF`` genau an den Stichtagen der Ereignisse.
 
     Eine Kursquelle je Ereignis und Waehrung (#1171, H-322 P1-2): fuer jedes
     Ereignis gilt je Waehrung genau EINE Quelle, die ALLE seine Stichtage
-    traegt (bei mehreren die nach Prioritaet wie im Backtest); traegt keine
-    einzelne Quelle alle Stichtage, wird das Ereignis nicht ausgewiesen --
-    nie ein Mix je Tag. Anders als ``StressFx`` (bis 7 Tage alt) muss der Kurs
-    genau am Stichtag beobachtet sein. Die amtliche Monatsendreihe traegt
-    keinen der Stichtage und wird nicht verwendet."""
+    traegt (bei mehreren nach ``CHF_EVENT_FX_PRIORITY_VERSION``, H-332);
+    traegt keine einzelne plausible Quelle alle Stichtage, wird das Ereignis
+    nicht ausgewiesen -- nie ein Mix je Tag. Anders als ``StressFx`` (bis 7
+    Tage alt) muss der Kurs genau am Stichtag beobachtet sein. Die amtliche
+    Monatsendreihe traegt keinen der Stichtage und wird nicht verwendet."""
 
     def __init__(self, db: Session, currencies):
         self._by_source = load_event_fx(db, currencies, chf_event_dates())
-        self.used: dict[tuple[str, str], dict] = {}
 
     def window(self, dates) -> "_ChfEventWindowFx":
         return _ChfEventWindowFx(self, tuple(sorted(set(dates))))
 
     def source_for(self, ccy: str, dates) -> str:
-        covering = [src for src, rates in (self._by_source.get(ccy) or {}).items()
-                    if all(d in rates for d in dates)]
+        sources = self._by_source.get(ccy) or {}
+        covering = {src: rates for src, rates in sources.items() if all(d in rates for d in dates)}
         if not covering:
             raise _EventDataMissing(f"keine einzelne Kursquelle {ccy}/CHF fuer alle Stichtage {', '.join(dates)}")
-        return min(covering, key=_fx_source_rank)
+        plausible = [src for src, rates in covering.items() if not _constant_rate(rates)]
+        if not plausible:
+            raise _EventDataMissing(f"nur Kursquellen {ccy}/CHF mit konstantem Kurs fuer die Stichtage "
+                                    f"{', '.join(dates)}")
+        return min(plausible, key=lambda src: price_source_key(src, len(covering[src])))
 
     def rate(self, ccy: str, source: str, iso: str) -> float:
-        rate = _precise_rate(ccy, self._by_source[ccy][source][iso], iso)
-        self.used[(ccy, iso)] = {"currency": ccy, "date": iso, "observed": iso, "rate_to_chf": rate,
-                                 "source": source}
-        return rate
+        return _precise_rate(ccy, self._by_source[ccy][source][iso], iso)
 
 
 class _ChfEventWindowFx:
@@ -367,11 +385,16 @@ class _ChfEventWindowFx:
 
     def __init__(self, parent: ChfEventFx, dates: tuple[str, ...]):
         self._parent, self._dates = parent, dates
+        self.used: dict[tuple[str, str], dict] = {}  # nur Kurse dieses Ereignisses
 
     def to_chf(self, ccy: str, iso: str) -> float:
         if ccy == "CHF":
             return 1.0
-        return self._parent.rate(ccy, self._parent.source_for(ccy, self._dates), iso)
+        source = self._parent.source_for(ccy, self._dates)
+        rate = self._parent.rate(ccy, source, iso)
+        self.used[(ccy, iso)] = {"currency": ccy, "date": iso, "observed": iso, "rate_to_chf": rate,
+                                 "source": source}
+        return rate
 
 
 def _event_unavailable(window: Mapping, reason_code: str, message: str) -> dict:
@@ -402,6 +425,9 @@ def compute_chf_event_bundle(weights_bps: Mapping[str, int], fx: ChfEventFx | No
         "equity_beta_x10000": beta,
         "equity_beta_origin": EVENT_BETA_ORIGIN_DEPOT if equity_beta_x10000 is not None else EVENT_BETA_ORIGIN_CLASS,
         "side": side, "basis": basis,
+        # H-332: Quellenwahl offengelegt und versioniert (gebunden mit dem Ergebnis).
+        "price_source_priority": PRICE_SOURCE_PRIORITY_VERSION,
+        "fx_source_priority": CHF_EVENT_FX_PRIORITY_VERSION,
         "scenarios": [], "unavailable_scenarios": [], "fx_basis": [], "price_basis": [],
     }
     if ref != CHF_EVENT_REFERENCE_CURRENCY:
@@ -411,6 +437,7 @@ def compute_chf_event_bundle(weights_bps: Mapping[str, int], fx: ChfEventFx | No
         return _with_event_texts(out)
     prices = prices or {}
     used_prices: dict[tuple[str, str], dict] = {}
+    used_fx: dict[tuple[str, str], dict] = {}
     for window in CHF_EVENT_WINDOWS:
         cumulative, peak, max_dd = 1.0, 1.0, 0.0
         phases = []
@@ -456,6 +483,8 @@ def compute_chf_event_bundle(weights_bps: Mapping[str, int], fx: ChfEventFx | No
                 _event_unavailable(window, ReasonCode.STRESS_HISTORY_DATA_MISSING.value, exc.message))
             continue
         used_prices.update(window_prices)
+        # H-332 (N-P2-8): Kurse nur der ausgewiesenen Ereignisse.
+        used_fx.update(getattr(wfx, "used", None) or {})
         out["scenarios"].append({
             "id": window["id"], "label": _terms.CHF_EVENT_LABELS[window["id"]],
             "period": _terms.CHF_EVENT_PERIODS[window["id"]], "phases": phases,
@@ -466,7 +495,7 @@ def compute_chf_event_bundle(weights_bps: Mapping[str, int], fx: ChfEventFx | No
         # Anzeige aus den bp (eine Formatierung fuer App und PDF).
         last["rendite_text"] = format_bps_signed_pct(last["cumulative_return_bps"], decimals=1)
         last["max_verlust_text"] = format_bps_loss_pct(last["max_drawdown_bps"], decimals=1)
-    out["fx_basis"] = [fx.used[k] for k in sorted(fx.used)] if fx is not None else []
+    out["fx_basis"] = [used_fx[k] for k in sorted(used_fx)]
     out["price_basis"] = [used_prices[k] for k in sorted(used_prices)]
     return _with_event_texts(out)
 
