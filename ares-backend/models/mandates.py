@@ -68,6 +68,12 @@ class Mandate(Base):
     # Bestandsmandate). Nutzt denselben tax_jurisdiction/tax_overrides_json
     # wie der steuer-bewusste Optimizer-Pfad (Single-Source-of-Truth).
     tax_estimate_in_cashflow_enabled = Column(Integer, default=0)
+    # H-316 (Owner H-315): Gebuehr eines investierbaren Benchmarks (kanonisches
+    # JSON, core.fee_agreement). NULL = Index vor Kosten. Kein Input der
+    # Allokation (wirkt nur auf Backtest und den eigenen Depotcheck-Snapshot V3):
+    # nicht im Siegel des Beratungsentscheids (= models.clients.ADVISORY_HASH_EXEMPT_INFO_KEY,
+    # Gleichheitstest tests/test_h316_side_fees_freshness.py).
+    benchmark_fee_json = Column(String, info={"advisory_hash_exempt": True})
     created_at = Column(String, nullable=False)
     updated_at = Column(String, nullable=False)
     deleted_at = Column(String)

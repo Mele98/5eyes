@@ -6,17 +6,18 @@ import random
 import time
 from collections import defaultdict
 from dataclasses import dataclass, replace
-from datetime import date, datetime, timezone
+from datetime import date
 from types import SimpleNamespace
 
 logger = logging.getLogger(__name__)
 
 from sqlalchemy.orm import Session, selectinload
 
-from config import RunContext, settings
+from config import RunContext, settings, strategy_self_test_package
 from core.chf_amount import normalize_chf_amount_text
+from core.holdings_rule import select_valuation_runs
 from core.evidence import SCHEME_V1_ASCII, canonical_json, evidence_hash
-from database import new_uuid
+from database import ADVISORY_TENANT_BOUNDARY_COLUMNS, new_uuid, validity_day, validity_instant
 from models.allocation import (
     BuildingBlock,
     CapitalMarketAssumption,
@@ -52,7 +53,7 @@ from services.preference_snapshot import (
     inherit_current_allocation_preferences,
     resolve_recommendation_preferences,
 )
-from services.goal_revision_decision import goal_revision_hash_part, included_goals_with_revisions
+from services.goal_revision_decision import INPUT_SNAPSHOT_VERSION_GOAL_LABEL_FREE as _V6_GOALS, goal_hash_items, goal_revision_hash_part, included_goals_with_revisions
 from services.goal_semantics import (
     GoalInputError,
     validate_active_goal_inputs as _validate_active_goal_inputs,
@@ -64,13 +65,20 @@ from services.cashflow_timeline import (
     net_cashflow_series,
     normalize_frequency,
     recurring_net_cashflow_series,
-    totals_for_year,
+    totals_for_year, valuation_year_months,  # H285-01
 )
+from core.fx_freshness import (  # K1 E2E-03
+    INPUT_SNAPSHOT_VERSION_FX_EFFECTIVE, fx_freshness_projection_context, predates_fx_effective_hash,
+    mortality_table_stale_message, stale_allocation_message, used_foreign_currencies,
+)
+from core.property_gate import effective_property_growth_bps, goal_funding_flag_counts, mortgages_without_interest_rate  # K1
 from services.wealth_cashflows import (
-    derive_tax_cashflow,
-    derive_wealth_cashflows,
+    adjusted_derived_ids,  # H-299 P3
+    derive_tax_cashflow, report_wealth_tax_contract,  # A-4: ein Steuervertrag
+    derive_wealth_cashflows, require_mortgage_interest_rates,  # K1 N-913-01
+    amortization_balance_series,
     mortgage_amortization_adjustment_series,
-    mortgage_interest_adjustment_series,
+    mortgage_interest_adjustment_series, amortized_principal_rappen,  # H285-01 Auflage 15.12.
 )
 from services.wealth_position_semantics import (
     WealthPositionSemanticsError,
@@ -82,7 +90,9 @@ from services.wealth_position_semantics import (
     require_supported_mortgage_amortization,
     require_supported_position_assignment,
 )
-from services.product_market_data import resolve_market_profile, validate_default_product_market_coverage
+from services.product_market_data import (  # noqa: F401  (LEGACY_*: Re-Export fuer esg_data_provenance)
+    LEGACY_SEED_NAME_SHA256, canonical_seed_name, resolve_market_profile, validate_default_product_market_coverage,
+)
 from services.jurisdiction.exceptions import (
     JurisdictionReferenceDataConflictError,
     JurisdictionReferenceDataMissingError,
@@ -93,17 +103,26 @@ from services.jurisdiction.resolve import (
     resolve_home_bias_defaults,
 )
 from jurisdictions.resolve import resolve_pack
+from core.risk_parameter_set import (
+    allocation_parameter_set,
+    house_prior_from_model_basis,
+    release_notice_messages,
+    stored_risk_parameter_set,
+)
+from core.presentation_rounding import ROUNDING_POLICY_VERSION as _P5_ROUNDING
 from services.risk_matrix import (
     RiskBudgetExceeded,
     assert_risk_budget_ok,
     bucket_risky_fraction_bps_from_building_blocks,
     classify_limiting_factor,
-    compute_portfolio_risky_fraction_bps,
+    compute_portfolio_risky_fraction_bps,  # noqa: F401 -- Re-Export (Bestandsimporte)
 )
+import services.risk_assessment_semantics as risk_assessment_semantics  # noqa: E402 -- depot_check (Laufzeit-Lookup)
 from services.risk_assessment_semantics import (
     OVERRIDE_AFTER_ALLOCATION_MESSAGE,
     assessment_overridden_after_allocation,
     risk_score_bucket_from_validated_score,
+    validate_override_reason_quality,
     validate_risk_assessment_model_input,
 )
 
@@ -152,8 +171,8 @@ GOAL_WEIGHT_BY_RANK = {
     4: 1250,
     5: 625,
 }
-DEFAULT_POLICY_NAME = "5Eyes V1 Standard"
-DEFAULT_CMA_NAME = "5Eyes V1 Hausmeinung"
+DEFAULT_POLICY_NAME = "Ares V1 Standard"
+DEFAULT_CMA_NAME = "Ares V1 Hausmeinung"
 
 
 class StaleAllocationInputError(ValueError):
@@ -179,13 +198,9 @@ ALLOWED_PRODUCT_TYPES = (
 )
 ALLOWED_PRODUCT_ASSET_CLASSES = ("Aktien", "Obligationen", "Immobilien", "Alternative", "Liquidität")
 
-DEFAULT_ASSET_RISKY_WEIGHTS_BPS = {
-    "equities": 7900,
-    "bonds": 2450,
-    "real_estate": 5000,
-    "alternatives": 6000,
-    "liquidity": 0,
-}
+# CCX P5 / M-2: der fruehere Bucket-Satz DEFAULT_ASSET_RISKY_WEIGHTS_BPS
+# (7900/2450/5000/6000) ist entfernt -- kanonisch sind die IC-Subklassenwerte x
+# Suballokation (core/risk_parameter_set.py), nie eine Konstante.
 ASSET_LIQUIDITY_PROFILES = {
     "equities": "T+2 liquide",
     "bonds": "liquide bis mittel",
@@ -223,11 +238,11 @@ class StoredReferencePrice:
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    return validity_instant()
 
 
 def _today() -> str:
-    return date.today().isoformat()
+    return validity_day()
 
 
 def _parse_bps_percent(value) -> int | None:
@@ -661,7 +676,7 @@ from services.pension_transfer_ledger_snapshot import (  # noqa: E402 -- PENSION
     bind_pension_transfer_ledger_snapshot, canonical_foundation_projection, stored_pension_transfer_ledger_snapshot,
 )
 from services.allocation_evidence_replay import allocation_evidence_payload, build_goal_driver_evidence_json  # noqa: E402
-from services.goal_analysis_snapshot import bound_analysis_result_hash, goal_analysis_constraints, serialize_goal_achievability, serialize_shadow_optimization, shadow_analysis_constraints  # noqa: E402
+from services.goal_analysis_snapshot import bound_analysis_result_hash, goal_analysis_constraints, goal_shortfall_constraints, goal_shortfall_snapshot_json, serialize_goal_achievability, serialize_shadow_optimization, shadow_analysis_constraints  # noqa: E402
 
 
 def _convert_position_value_to_target_currency(
@@ -681,7 +696,9 @@ def _convert_position_value_to_target_currency(
     if pos_currency == target:
         return raw_amount
     try:
-        rate = fx_source.cross_rate(pos_currency, target)
+        # CCX-P3-FX: exakte Konversion (Kursverhaeltnis x10000, ares-rounding/1,
+        # ISO-Exponent der Zielwaehrung) -- dieselbe Regel wie der Bericht.
+        return fx_source.convert_storage_amount(raw_amount, pos_currency, target)
     except (ValueError, AttributeError) as exc:
         label = str(getattr(pos, "label", "") or "").strip()
         raise ValueError(
@@ -689,7 +706,6 @@ def _convert_position_value_to_target_currency(
             f"({pos_currency}->{target}); eine stille 1:1-Konvertierung ist "
             "nicht zulaessig."
         ) from exc
-    return int(round(raw_amount * float(rate)))
 
 
 def _convert_position_amount_to_target_currency(pos, fx_source, target_currency: str) -> int:
@@ -757,6 +773,9 @@ def _position_is_currently_unlocked_for_goal_funding(pos, *, as_of: "date | None
       automatische Deckung ohne Nachweis).
     """
     if int(getattr(pos, "is_available_for_goal_funding", 0) or 0) != 1:
+        return False
+    # K1 Property-Gate: keine Collateral-/Verwertungsanrechnung illiquider Werte bis P1.
+    if not goal_funding_flag_counts(getattr(pos, "position_type", None), getattr(pos, "pension_vehicle", None)):
         return False
     if _norm_text(getattr(pos, "assignment", "")) != "Anderes Vermoegen":
         return False
@@ -982,9 +1001,8 @@ def _build_external_foundation_projection(
             is_direct_real_estate_position(position_type)
             and is_external_wealth_assignment(assignment)
         ):
-            rate_bps = int(
-                getattr(position, "asset_expected_return_bps", 0) or 0
-            )
+            # K1 Property-Gate: keine angenommene Wertsteigerung (nominal flach bis P1).
+            rate_bps = effective_property_growth_bps(getattr(position, "asset_expected_return_bps", 0))
             current = value
             property_series[0] += current
             growth_factor = 1.0 + rate_bps / 10000.0
@@ -996,18 +1014,12 @@ def _build_external_foundation_projection(
         if not is_liability_assignment(assignment):
             continue
         is_mortgage = is_mortgage_position(position_type)
-        amortization_type = getattr(
-            position,
-            "mortgage_amortization_type",
-            None,
-        )
         amortization_mode = (
-            mortgage_amortization_mode(amortization_type)
-            if is_mortgage
-            else "none"
+            mortgage_amortization_mode(getattr(position, "mortgage_amortization_type", None))
+            if is_mortgage else "none"
         )
         amortization = 0
-        if is_mortgage and amortization_mode in {"direct", "indirect"}:
+        if amortization_mode in {"direct", "indirect"}:
             amortization = max(
                 0,
                 _convert_position_value_to_target_currency(
@@ -1017,30 +1029,15 @@ def _build_external_foundation_projection(
                     target_currency,
                 ),
             )
+        # K-12: Gegenbuchung der Amortisation (Schuld bzw. 3a) zur Ausgabe.
+        outstanding, pledged = amortization_balance_series(
+            amortization_mode, value, amortization, horizon=horizon,
+            start_year=start_year, retirement_year=getattr(mandate, "retirement_year", None),
+            first_year_months=valuation_year_months(start_year),  # H285-01: Stichtagsjahr anteilig
+        )
         for year in range(horizon + 1):
-            if amortization_mode == "direct":
-                outstanding = max(0, value - amortization * year)
-            else:
-                outstanding = value
-            liability_series[year] += outstanding
-            if amortization_mode == "indirect":
-                # Indirect amortization transfers advisory cash into a pledged
-                # pension asset. It does not reduce the mortgage, but it is not
-                # consumption in the total-wealth view either.
-                #
-                # MORTGAGE-INDIRECT-AMORTIZATION-001 (Audit 2026-09-14): the
-                # recurring derived amortization expense (wealth_cashflows.
-                # derive_wealth_cashflows) is deliberately NOT capped at the
-                # mortgage principal -- indirect amortization is an ongoing
-                # pension contribution, not debt repayment (see
-                # mortgage_amortization_adjustment_series docstring). Capping
-                # this pledged-asset series at `value` therefore made cash
-                # keep leaving the total-wealth view after the cap while its
-                # pledged counter-asset stopped growing, i.e. money vanished
-                # from the balance sheet. The pledged asset must grow exactly
-                # as far as the cash that funds it, with no artificial cap, so
-                # cash_out == pledged_asset_increase holds for every year.
-                pledged_asset_series[year] += amortization * year
+            liability_series[year] += outstanding[year]
+            pledged_asset_series[year] += pledged[year]
 
     return {
         "property_series_rappen": property_series,
@@ -1185,15 +1182,10 @@ def _amount_from_weight_bps(total_rappen: int, weight_bps: int) -> int:
 
 
 def _current_recommendation_run(db: Session, mandate_id: str) -> RecommendationRun | None:
-    current = db.query(RecommendationRun).filter(
+    # KN5 / N-917R4-03: dieselbe Regel wie der Depotcheck (core.holdings_rule).
+    return select_valuation_runs(db.query(RecommendationRun).filter(
         RecommendationRun.mandate_id == mandate_id,
-        RecommendationRun.result_status == "Final",
-    ).order_by(RecommendationRun.created_at.desc()).first()
-    if current:
-        return current
-    return db.query(RecommendationRun).filter(
-        RecommendationRun.mandate_id == mandate_id,
-    ).order_by(RecommendationRun.created_at.desc()).first()
+    ).order_by(RecommendationRun.created_at.desc(), RecommendationRun.id.desc()).all())[0]
 
 
 # ADR-014 Schritt 2 (2026-08-02): Live-Rebalancing-Cluster (Payload-Bau Phase A)
@@ -1243,13 +1235,16 @@ from services.portfolio_engine_live_rebalancing import (  # noqa: F401,E402
 # spending) -- der zweite Konsument wurde beim Draften dieses Schritts
 # gefunden, nicht im urspruenglichen ADR-014 gelistet.
 from services.portfolio_engine_house_matrix import (  # noqa: F401,E402
+    assert_runtime_reference_seed_allowed, reference_template_sha256, runtime_seed_fee_model_json,  # EXE-P (H-187)
     _apply_band_min_max_overrides,
     _apply_band_preferences,
     _apply_external_exposure_tilts,
     _disclose_global_cap_clamp,
     _apply_goal_and_reserve_tilts,
     _apply_illiquid_cap,
-    _asset_risky_weight_fallbacks,
+    illiquid_limit_scope_note, policy_band_bound_keys, system_liquidity_floor_from_allocation, _manual_target_buckets,  # #859
+    raise_if_locked_floor_infeasible, raise_liquidity_floor, resolve_liquidity_floor,  # #859 (I-01)
+    disclose_final_allocation_deviations, with_band_deviation_messages,  # #859 (I-01)
     _baseline_target_bands,
     house_matrix_bands_payload,
     policy_band_clamp_notes,
@@ -1418,27 +1413,34 @@ def _resolve_jurisdiction_context(db: Session, mandate: Mandate, jurisdiction: s
 # bereits von den Schritten 4 (Reserve) und 5 (MC-Simulation) per Lazy-Import
 # zurueckgeholt -- deren Ketten funktionieren nur, wenn ALLE hier gelistet sind.
 from services.portfolio_engine_payload import (  # noqa: F401,E402
+    mandate_vat_setting,  # R-00c: MWST-Status (Quelle wie Kostenausweis)
     _annualize_goal_amount,
     _average_ter_bps,
     _build_asset_class_assumptions,
     _build_bucket_response,
+    _bucket_rows,
     _build_goal_analysis,
     _build_mandate_score,
     _build_sub_asset_class_assumption_reference,
     _compute_goal_score,
     _expected_death_year_offset_from_mandate,
     _filter_products_by_universe,
+    _coverage_needed_sub_asset_classes, firm_liquidity_slots,
+    resolve_product_pool,
     _goal_hardness_key,
     _goal_projection_years,
     _goal_target_wealth_rappen,
     _goal_timing_label,
     _goal_weight,
     _implementation_steps,
+    ZERO_STRATEGY_BASE_WARNING,
+    resolve_investable_wealth_rappen, advisory_external_depots,
     _inflate_real_goal_target_rappen,
     _items_with_known_ter,
     _merge_goal_analysis_with_monte_carlo,
     _missing_ter_positions_count,
     _stored_goal_achievability,
+    apply_m3_goal_status,
     _parse_iso_date,
     _product_descriptor_text,
     _product_is_chf_or_fx_hedged,
@@ -1447,14 +1449,23 @@ from services.portfolio_engine_payload import (  # noqa: F401,E402
     _product_is_structured,
     _product_matches_constraints,
     _product_score,
+    _product_selection_key,
+    product_ter_status, run_ter_lookup,
     theme_screening_disclosure,
     esg_policy_gap_hint,
     default_catalog_theme_tags,
     _suitability_block_hint,
     _tenant_visible_products_query,
+    eligible_slot_products,
+    slot_asset_fallback,
+    slot_candidates,
+    slot_choice,
+    slot_exact,
+    strategy_option_coverage,
     _ter_coverage_bps,
     _validate_recommendation_concentration_limits,
 )
+from services.product_eligibility import ensure_demo_product_evidence, firm_has_own_product_universe, run_exclusion_evidence_status  # noqa: E402,F401 (E2 N-901-02, C-COMP-02; Re-Export)
 
 
 
@@ -1563,7 +1574,7 @@ from services.portfolio_engine_cma import (  # noqa: F401,E402
 from services.portfolio_engine_mc_simulation import (  # noqa: F401,E402
     _annualized_return_bps,
     _apply_cashflow_to_bucket_values,
-    _build_simulation_payload,
+    _build_simulation_payload, build_deterministic_projection,  # A-8
     _conditional_percentile_average,
     _goal_duration_years,
     dated_goal_calendar_buckets,
@@ -1572,11 +1583,13 @@ from services.portfolio_engine_mc_simulation import (  # noqa: F401,E402
     _max_drawdown_bps,
     _monte_carlo_goal_summary,
     _monte_carlo_seed,
+    mortality_table_constraint_fields, mortality_table_snapshot_fields, mortality_table_stale_cause,  # H-310: Tafelversion
     _monte_carlo_simulations,
     _percentile,
     _rebalance_bucket_values_to_targets,
     _return_bps,
     _run_allocation_monte_carlo,
+    memoized_allocation_monte_carlo,
     _sequence_of_returns_depletion,
     _simulate_bucket_path,
     _simulation_crisis_strength,
@@ -1586,6 +1599,8 @@ from services.portfolio_engine_mc_simulation import (  # noqa: F401,E402
     _simulation_stress_multiplier,
     _simulation_transaction_cost_bps,
     _simulation_use_tail_risk,
+    path_simulation_method_sentence, path_simulation_projection_sentence,  # AUDIT-2026-11 D1
+    tail_distribution_state,  # H-311 WM-01: Re-Export fuer das Anlagestrategie-PDF
     _stddev_bps,
     _target_bucket_values,
     _twr_annualized_bps,
@@ -1640,8 +1655,12 @@ def ensure_runtime_reference_data(
     user_id: str,
     jurisdiction: str = "CH",
     tenant_id: str | None = None,
+    seed: bool = True,
 ) -> tuple[OptimizerPolicy, CapitalMarketAssumption]:
     """Stellt Policy/House-Matrix/BuildingBlocks/CMA fuer die Engine bereit.
+
+    H11: ``seed=False`` fuer GET-Pfade -- gleiche Aufloesung, aber fehlende
+    CH-Defaults werden nicht angelegt (JurisdictionReferenceDataMissingError).
 
     WP2 (Engine-Wiring Jurisdiktion, 2026-07-31):
     - jurisdiction in (None, "CH"): EXAKT das heutige Verhalten (siehe
@@ -1682,7 +1701,7 @@ def ensure_runtime_reference_data(
       riskanter als die (bewusste, harmlose) Doppelvalidierung.
     """
     if jurisdiction in (None, "CH"):
-        return _ensure_runtime_reference_data_ch(db, user_id)
+        return _ensure_runtime_reference_data_ch(db, user_id, seed=seed)
 
     policy_candidates = db.query(OptimizerPolicy).filter(
         OptimizerPolicy.is_current == 1
@@ -1707,9 +1726,39 @@ def ensure_runtime_reference_data(
     return policy, cma
 
 
-def _ensure_runtime_reference_data_ch(db: Session, user_id: str) -> tuple[OptimizerPolicy, CapitalMarketAssumption]:
-    now = _now()
-    today = _today()
+def _default_cma_values() -> dict[str, object]:
+    """Vorlagewerte der CH-CMA (EXE nur ueber das TEST-Referenzpaket, ``reference_template_sha256``)."""
+    return {
+        "bonds_chf_ig_return_bps": 220,
+        "bonds_chf_ig_vol_bps": 350,
+        "bonds_fx_hedged_return_bps": 220,
+        "bonds_fx_hedged_vol_bps": 430,
+        "bonds_hy_return_bps": 420,
+        "bonds_hy_vol_bps": 950,
+        "equity_ch_return_bps": 620,
+        "equity_ch_vol_bps": 1450,
+        "equity_intl_return_bps": 700,
+        "equity_intl_vol_bps": 1600,
+        "equity_em_return_bps": 760,
+        "equity_em_vol_bps": 1900,
+        "real_estate_ch_return_bps": 450,
+        "real_estate_ch_vol_bps": 820,
+        # 2026-06-18 konservativ (User "immer tieferer Wert"): Gold hat langfristig
+        # ~0% Realrendite -> nominale Annahme von 3.0% auf 1.2% gesenkt.
+        "alternatives_gold_return_bps": 120,
+        "alternatives_gold_vol_bps": 1200,
+        "liquidity_return_bps": 80,
+        "liquidity_vol_bps": 15,
+        "inflation_path_json": json.dumps({
+            "2026": 50, "2027": 70, "2028": 60, "2029": 50, "2030": 60, "2031": 70, "2032": 70, "2033": 70,
+            "2034": 70, "2035": 70, "2036": 70, "2037": 80, "2038": 90, "2039": 100, "2040": 110,
+        }),
+        "sub_asset_class_assumptions_json": json.dumps(_DEFAULT_SUB_ASSET_CLASS_ASSUMPTIONS),
+    }
+
+
+def _reference_template_values() -> tuple[list[tuple], list[tuple], dict[str, object]]:
+    """Vorlagewerte (House-Matrix, Bausteine, CMA): Quell-Seeding + Pruefwert des TEST-Referenzpakets."""
     # max_risky_fraction_bps pro Profil (ASIP-Konvention, U-P23.2/3, 2026-05-26):
     #   Kapitalschutz 3000 (=30%, ASIP-Obergrenze „Sicherheit/Kapitalschutz")
     #   Defensiv      4500 (=45%, ASIP-Obergrenze „Defensiv")
@@ -1771,7 +1820,27 @@ def _ensure_runtime_reference_data_ch(db: Session, user_id: str) -> tuple[Optimi
         ("Liquiditaet", "Kontoguthaben", 0),
         ("Liquiditaet", "Festgeld", 0),
     ]
+    return defaults, building_blocks, _default_cma_values()
+
+
+def current_reference_template_sha256() -> str:
+    """EXE-P (H-187): Pruefwert der Vorlagewerte dieser Version (TEST-Referenzpaket)."""
+    return reference_template_sha256(*_reference_template_values())
+
+
+def _ensure_runtime_reference_data_ch(
+    db: Session, user_id: str, seed: bool = True,
+) -> tuple[OptimizerPolicy, CapitalMarketAssumption]:
+    now = _now()
+    today = _today()
+    defaults, building_blocks, cma_values = _reference_template_values()
     _validate_house_matrix_defaults(defaults)
+
+    def _guard_seed(what: str) -> None:
+        assert_runtime_reference_seed_allowed(
+            seed_allowed=settings.runtime_reference_seed_allowed, production_mode=settings.production_mode,
+            package=strategy_self_test_package(), defaults=defaults, building_blocks=building_blocks,
+            cma_values=cma_values, what=what)
     policy_candidates = db.query(OptimizerPolicy).filter(
         OptimizerPolicy.is_current == 1
     ).all()
@@ -1782,23 +1851,21 @@ def _ensure_runtime_reference_data_ch(db: Session, user_id: str) -> tuple[Optimi
         )
     policy = policy_candidates[0] if policy_candidates else None
     if not policy:
-        if settings.app_env == "production":
-            raise JurisdictionReferenceDataMissingError(
-                "In Produktion fehlen freigegebene OptimizerPolicy-"
-                "Referenzdaten. Runtime-Autoseeding ist nicht zulaessig."
-            )
+        if not seed:
+            raise JurisdictionReferenceDataMissingError("Keine aktuelle OptimizerPolicy (Lesepfad seedet nicht).")
+        _guard_seed("OptimizerPolicy")  # EXE-P: nie in Produktion/gepackter EXE (ausser Strategie-Selbsttest)
         policy = OptimizerPolicy(
             id=new_uuid(),
             policy_name=DEFAULT_POLICY_NAME,
             version=1,
             is_current=1,
-            valid_from=today,
+            valid_from=now,  # L2d / N-938-06: gleiche Uhr wie valid_to (UTC)
             optimizer_engine="goal_based_v1",
             max_real_estate_bps=2000,
             max_alternatives_bps=1000,
             min_liquidity_bps=0,
             allow_other_assets_for_goals=1,
-            fee_model_json=json.dumps({"default_advisory_fee_bps": 75}),
+            fee_model_json=runtime_seed_fee_model_json(),  # EXE-P: kein Gebuehren-Default (L1)
             notes="Automatisch erzeugte V1-Standard-Policy",
             created_by=user_id,
             created_at=now,
@@ -1815,56 +1882,17 @@ def _ensure_runtime_reference_data_ch(db: Session, user_id: str) -> tuple[Optimi
     except JurisdictionReferenceDataMissingError:
         cma = None
     if not cma:
-        if settings.app_env == "production":
-            raise JurisdictionReferenceDataMissingError(
-                "In Produktion fehlt eine aktuelle CH-CMA. Runtime-"
-                "Autoseeding mit Hausannahmen ist nicht zulaessig."
-            )
+        if not seed:
+            raise JurisdictionReferenceDataMissingError("Keine aktuelle CMA (Lesepfad seedet nicht).")
+        _guard_seed("CH-CMA")
         cma = CapitalMarketAssumption(
             id=new_uuid(),
             assumption_set_name=DEFAULT_CMA_NAME,
             version=1,
             valid_from=today,
             is_current=1,
-            bonds_chf_ig_return_bps=220,
-            bonds_chf_ig_vol_bps=350,
-            bonds_fx_hedged_return_bps=220,
-            bonds_fx_hedged_vol_bps=430,
-            bonds_hy_return_bps=420,
-            bonds_hy_vol_bps=950,
-            equity_ch_return_bps=620,
-            equity_ch_vol_bps=1450,
-            equity_intl_return_bps=700,
-            equity_intl_vol_bps=1600,
-            equity_em_return_bps=760,
-            equity_em_vol_bps=1900,
-            real_estate_ch_return_bps=450,
-            real_estate_ch_vol_bps=820,
-            # 2026-06-18 konservativ (User "immer tieferer Wert"): Gold hat langfristig
-            # ~0% Realrendite -> nominale Annahme von 3.0% auf 1.2% gesenkt.
-            alternatives_gold_return_bps=120,
-            alternatives_gold_vol_bps=1200,
-            liquidity_return_bps=80,
-            liquidity_vol_bps=15,
-            inflation_path_json=json.dumps({
-                "2026": 50,
-                "2027": 70,
-                "2028": 60,
-                "2029": 50,
-                "2030": 60,
-                "2031": 70,
-                "2032": 70,
-                "2033": 70,
-                "2034": 70,
-                "2035": 70,
-                "2036": 70,
-                "2037": 80,
-                "2038": 90,
-                "2039": 100,
-                "2040": 110,
-            }),
-            sub_asset_class_assumptions_json=json.dumps(_DEFAULT_SUB_ASSET_CLASS_ASSUMPTIONS),
-            source="5Eyes Default Runtime",
+            **cma_values,
+            source="Ares Default Runtime",
             notes="Automatisch erzeugte Default-CMA fuer V1-Engine",
             created_by=user_id,
             created_at=now,
@@ -1892,43 +1920,43 @@ def _ensure_runtime_reference_data_ch(db: Session, user_id: str) -> tuple[Optimi
 # Mandat) referenzieren dieselbe Liste, damit beide Pfade nie auseinander
 # driften koennen.
 HEDGED_PRODUCT_VARIANTS: list[tuple] = [
-    ("iShares Core MSCI World UCITS ETF CHF Hedged", "BlackRock", "ETF", "Aktien", "Aktien Global", "CHF", 30, "8", "A"),
-    ("Vanguard FTSE Developed Europe ETF CHF Hedged", "Vanguard", "ETF", "Aktien", "Aktien Europa", "CHF", 22, "8", "A"),
-    ("iShares Core MSCI EM IMI ETF CHF Hedged", "BlackRock", "ETF", "Aktien", "Aktien Schwellenlaender", "CHF", 30, "8", "BBB"),
-    ("VanEck Defense UCITS ETF CHF Hedged", "VanEck", "ETF", "Aktien", "Thema Verteidigung", "CHF", 65, "6", "BBB"),
-    ("Energy Select Sector ETF CHF Hedged", "State Street", "ETF", "Aktien", "Thema Fossile Energie", "CHF", 55, "6", "BBB"),
-    ("Consumer Staples Tobacco Tilt ETF CHF Hedged", "WisdomTree", "ETF", "Aktien", "Thema Tabak", "CHF", 68, "6", "BBB"),
-    ("Roundhill Sports Betting ETF CHF Hedged", "Roundhill", "ETF", "Aktien", "Thema Gluecksspiel", "CHF", 85, "6", "BB"),
-    ("VanEck Uranium and Nuclear ETF CHF Hedged", "VanEck", "ETF", "Aktien", "Thema Kernenergie", "CHF", 71, "6", "BBB"),
-    ("EM Local Bond Opportunities CHF Hedged", "JPMorgan", "Fonds", "Obligationen", "Obligationen Emerging", "CHF", 72, "6", "BBB"),
-    ("iShares Developed Markets Property Yield CHF Hedged", "BlackRock", "ETF", "Immobilien", "Immobilien Global", "CHF", 48, "8", "BBB"),
+    ("Musterprodukt Aktien Global CHF-abgesichert", "Musteranbieter A", "ETF", "Aktien", "Aktien Global", "CHF", 30, "8", "A"),
+    ("Musterprodukt Aktien Europa CHF-abgesichert", "Musteranbieter B", "ETF", "Aktien", "Aktien Europa", "CHF", 22, "8", "A"),
+    ("Musterprodukt Aktien Schwellenlaender CHF-abgesichert", "Musteranbieter A", "ETF", "Aktien", "Aktien Schwellenlaender", "CHF", 30, "8", "BBB"),
+    ("Musterprodukt Thema Verteidigung CHF-abgesichert", "Musteranbieter C", "ETF", "Aktien", "Thema Verteidigung", "CHF", 65, "6", "BBB"),
+    ("Musterprodukt Thema Fossile Energie CHF-abgesichert", "Musteranbieter D", "ETF", "Aktien", "Thema Fossile Energie", "CHF", 55, "6", "BBB"),
+    ("Musterprodukt Thema Tabak CHF-abgesichert", "Musteranbieter E", "ETF", "Aktien", "Thema Tabak", "CHF", 68, "6", "BBB"),
+    ("Musterprodukt Thema Gluecksspiel CHF-abgesichert", "Musteranbieter F", "ETF", "Aktien", "Thema Gluecksspiel", "CHF", 85, "6", "BB"),
+    ("Musterprodukt Thema Kernenergie CHF-abgesichert", "Musteranbieter C", "ETF", "Aktien", "Thema Kernenergie", "CHF", 71, "6", "BBB"),
+    ("Musterprodukt Obligationen Emerging CHF-abgesichert", "Musteranbieter G", "Fonds", "Obligationen", "Obligationen Emerging", "CHF", 72, "6", "BBB"),
+    ("Musterprodukt Immobilien Global CHF-abgesichert", "Musteranbieter A", "ETF", "Immobilien", "Immobilien Global", "CHF", 48, "8", "BBB"),
 ]
 
 DEFAULT_CATALOG_PRODUCTS: list[tuple] = [
-    ("iShares Core SPI ETF", "BlackRock", "ETF", "Aktien", "Aktien Schweiz", "CHF", 10, "8", "A"),
-    ("SPDR Swiss Small Cap ETF", "State Street", "ETF", "Aktien", "Aktien Schweiz Small/Mid", "CHF", 35, "8", "BBB"),
-    ("iShares Core MSCI World UCITS ETF", "BlackRock", "ETF", "Aktien", "Aktien Global", "USD", 20, "8", "A"),
-    ("Vanguard FTSE Developed Europe ETF", "Vanguard", "ETF", "Aktien", "Aktien Europa", "EUR", 12, "8", "A"),
-    ("iShares Core MSCI EM IMI ETF", "BlackRock", "ETF", "Aktien", "Aktien Schwellenlaender", "USD", 18, "8", "BBB"),
-    ("VanEck Defense UCITS ETF", "VanEck", "ETF", "Aktien", "Thema Verteidigung", "USD", 55, "6", "BBB"),
-    ("Energy Select Sector ETF", "State Street", "ETF", "Aktien", "Thema Fossile Energie", "USD", 45, "6", "BBB"),
-    ("Consumer Staples Tobacco Tilt ETF", "WisdomTree", "ETF", "Aktien", "Thema Tabak", "USD", 58, "6", "BBB"),
-    ("Global Beverage Leaders ETF", "Amundi", "ETF", "Aktien", "Thema Alkohol", "EUR", 42, "6", "BBB"),
-    ("Roundhill Sports Betting ETF", "Roundhill", "ETF", "Aktien", "Thema Gluecksspiel", "USD", 75, "6", "BB"),
-    ("VanEck Uranium and Nuclear ETF", "VanEck", "ETF", "Aktien", "Thema Kernenergie", "USD", 61, "6", "BBB"),
-    ("Swisscanto Bond CHF", "Swisscanto", "Fonds", "Obligationen", "Obligationen CHF IG", "CHF", 32, "8", "A"),
-    ("iShares Global Aggregate Bond CHF Hedged", "BlackRock", "ETF", "Obligationen", "Obligationen Global Hedged", "CHF", 10, "8", "A"),
-    ("PIMCO High Yield Fund", "PIMCO", "Fonds", "Obligationen", "Obligationen High Yield", "CHF", 55, "6", "BBB"),
-    ("EM Local Bond Opportunities", "JPMorgan", "Fonds", "Obligationen", "Obligationen Emerging", "USD", 62, "6", "BBB"),
-    ("Swisscanto Real Estate Fund", "Swisscanto", "Immobilienfonds", "Immobilien", "Immobilien Schweiz", "CHF", 52, "8", "A"),
-    ("iShares Developed Markets Property Yield", "BlackRock", "ETF", "Immobilien", "Immobilien Global", "USD", 38, "8", "BBB"),
-    ("ZKB Gold ETF", "ZKB", "ETF", "Alternative", "Gold / Rohstoffe", "CHF", 40, "8", "A"),
-    ("JPM Global Macro Opportunities", "JPMorgan", "Fonds", "Alternative", "Liquid Alternatives", "CHF", 90, "8", "BBB"),
-    ("Man AHL TargetRisk", "Man Group", "Fonds", "Alternative", "Hedge Funds", "USD", 145, "6", "BB"),
-    ("Partners Group Listed PE", "Partners Group", "Fonds", "Alternative", "Private Equity", "CHF", 165, "6", "BB"),
-    ("21Shares Core Bitcoin ETP", "21Shares", "ETF", "Alternative", "Krypto", "USD", 125, "6", "BB"),
+    ("Musterprodukt Aktien Schweiz", "Musteranbieter A", "ETF", "Aktien", "Aktien Schweiz", "CHF", 10, "8", "A"),
+    ("Musterprodukt Aktien Schweiz Small/Mid", "Musteranbieter D", "ETF", "Aktien", "Aktien Schweiz Small/Mid", "CHF", 35, "8", "BBB"),
+    ("Musterprodukt Aktien Global", "Musteranbieter A", "ETF", "Aktien", "Aktien Global", "USD", 20, "8", "A"),
+    ("Musterprodukt Aktien Europa", "Musteranbieter B", "ETF", "Aktien", "Aktien Europa", "EUR", 12, "8", "A"),
+    ("Musterprodukt Aktien Schwellenlaender", "Musteranbieter A", "ETF", "Aktien", "Aktien Schwellenlaender", "USD", 18, "8", "BBB"),
+    ("Musterprodukt Thema Verteidigung", "Musteranbieter C", "ETF", "Aktien", "Thema Verteidigung", "USD", 55, "6", "BBB"),
+    ("Musterprodukt Thema Fossile Energie", "Musteranbieter D", "ETF", "Aktien", "Thema Fossile Energie", "USD", 45, "6", "BBB"),
+    ("Musterprodukt Thema Tabak", "Musteranbieter E", "ETF", "Aktien", "Thema Tabak", "USD", 58, "6", "BBB"),
+    ("Musterprodukt Thema Alkohol", "Musteranbieter H", "ETF", "Aktien", "Thema Alkohol", "EUR", 42, "6", "BBB"),
+    ("Musterprodukt Thema Gluecksspiel", "Musteranbieter F", "ETF", "Aktien", "Thema Gluecksspiel", "USD", 75, "6", "BB"),
+    ("Musterprodukt Thema Kernenergie", "Musteranbieter C", "ETF", "Aktien", "Thema Kernenergie", "USD", 61, "6", "BBB"),
+    ("Musterprodukt Obligationen CHF IG", "Musteranbieter I", "Fonds", "Obligationen", "Obligationen CHF IG", "CHF", 32, "8", "A"),
+    ("Musterprodukt Obligationen Global CHF-abgesichert", "Musteranbieter A", "ETF", "Obligationen", "Obligationen Global Hedged", "CHF", 10, "8", "A"),
+    ("Musterprodukt Obligationen High Yield", "Musteranbieter J", "Fonds", "Obligationen", "Obligationen High Yield", "CHF", 55, "6", "BBB"),
+    ("Musterprodukt Obligationen Emerging", "Musteranbieter G", "Fonds", "Obligationen", "Obligationen Emerging", "USD", 62, "6", "BBB"),
+    ("Musterprodukt Immobilien Schweiz", "Musteranbieter I", "Immobilienfonds", "Immobilien", "Immobilien Schweiz", "CHF", 52, "8", "A"),
+    ("Musterprodukt Immobilien Global", "Musteranbieter A", "ETF", "Immobilien", "Immobilien Global", "USD", 38, "8", "BBB"),
+    ("Musterprodukt Gold / Rohstoffe", "Musteranbieter K", "ETF", "Alternative", "Gold / Rohstoffe", "CHF", 40, "8", "A"),
+    ("Musterprodukt Liquid Alternatives", "Musteranbieter G", "Fonds", "Alternative", "Liquid Alternatives", "CHF", 90, "8", "BBB"),
+    ("Musterprodukt Hedge Funds", "Musteranbieter L", "Fonds", "Alternative", "Hedge Funds", "USD", 145, "6", "BB"),
+    ("Musterprodukt Private Equity", "Musteranbieter M", "Fonds", "Alternative", "Private Equity", "CHF", 165, "6", "BB"),
+    ("Musterprodukt Krypto", "Musteranbieter N", "ETF", "Alternative", "Krypto", "USD", 125, "6", "BB"),
     *HEDGED_PRODUCT_VARIANTS,
-    ("UBS Geldmarktfonds CHF", "UBS", "Fonds", "Liquidität", "Geldmarktfonds", "CHF", 8, "8", "A"),
+    ("Musterprodukt Geldmarktfonds", "Musteranbieter O", "Fonds", "Liquidität", "Geldmarktfonds", "CHF", 8, "8", "A"),
     ("Kontoguthaben CHF", "Hausbank", "Cash", "Liquidität", "Kontoguthaben", "CHF", 0, None, None),
     ("Festgeld CHF 12M", "Hausbank", "Cash", "Liquidität", "Festgeld", "CHF", 0, None, None),
 ]
@@ -1960,13 +1988,19 @@ def ensure_default_products(db: Session, jurisdiction: str = "CH") -> None:
     # unterdruecken -- der globale Katalog wurde dann NIE angelegt. Filter
     # jetzt zusaetzlich auf Product.tenant_id IS NULL, damit nur der
     # tatsaechlich von dieser Funktion erzeugte globale Bestand zaehlt.
-    active_ch_products = db.query(Product).filter(
-        Product.is_active == 1,
-        Product.deleted_at.is_(None),
+    #
+    # AUDIT-FIX Fondsuniversum R1/F2 (2026-11): gezaehlt wird JEDE globale
+    # CH-Katalogzeile, auch deaktivierte/geloeschte. Vorher zaehlten nur
+    # aktive -- wer alle globalen Fonds deaktivierte ("nur eigene Fonds"),
+    # bekam beim naechsten Lauf still einen zweiten Katalog mit neuen IDs,
+    # und Positivlisten anderer Tenants zeigten auf die alten. Der Seed ist
+    # damit ein Einmal-Seed: Schluessel ist der globale CH-Katalog selbst
+    # (tenant_id NULL, jurisdiction NULL/CH), unabhaengig vom Status.
+    any_global_ch_product = db.query(Product.id).filter(
         Product.tenant_id.is_(None),
         (Product.jurisdiction.is_(None)) | (Product.jurisdiction == "CH"),
-    ).count()
-    if active_ch_products:
+    ).first()
+    if any_global_ch_product is not None:
         return
     now = _now()
     _validate_default_products(DEFAULT_CATALOG_PRODUCTS)
@@ -2032,11 +2066,11 @@ def ensure_hedged_product_variants(db: Session) -> None:
     an. Sicher bei jedem Start aufzurufen, auch parallel zu
     ensure_default_products() (kein Konflikt, da beide denselben
     product_name-Vertrag nutzen)."""
+    # K2/N-915-03: Bestandsinstallationen fuehren die Varianten ggf. noch unter dem
+    # frueheren Seed-Namen; canonical_seed_name erkennt sie (keine Doppelanlage).
     existing_names = {
-        row[0]
-        for row in db.query(Product.product_name).filter(
-            Product.product_name.in_([name for name, *_ in HEDGED_PRODUCT_VARIANTS]),
-        ).all()
+        canonical_seed_name(row[0])
+        for row in db.query(Product.product_name).all()
     }
     missing = [entry for entry in HEDGED_PRODUCT_VARIANTS if entry[0] not in existing_names]
     if not missing:
@@ -2145,7 +2179,7 @@ def _load_allocation_inputs(
     # Empty reference data uses the explicit versioned default; malformed,
     # ambiguous or unreadable DB rates fail closed before allocation starts.
     from services.currency.fx_rates import FXRateSource
-    fx_source = FXRateSource.from_db_for_model(db)
+    fx_source = FXRateSource.from_db_strict_for_model(db, tenant_id=getattr(mandate, "tenant_id", None))  # CCX-P3-FX N-909-01
     target_currency = str(getattr(mandate, "base_currency", "CHF") or "CHF").upper()
 
     all_position_rows = db.query(WealthPosition).filter(
@@ -2176,7 +2210,8 @@ def _load_allocation_inputs(
         for pos in liability_positions
         if is_mortgage_position(getattr(pos, "position_type", ""))
     )
-    total_wealth_rappen = max(0, total_summary.total_rappen - total_liabilities_rappen)
+    net_wealth_rappen = int(total_summary.total_rappen - total_liabilities_rappen)  # K-24: Anzeige, mit Vorzeichen
+    total_wealth_rappen = max(0, net_wealth_rappen)  # Basis fuer Anteile/Pfade bleibt >= 0
     unlocked_other_assets_rappen = _unlocked_other_assets_rappen(
         all_positions, fx_source=fx_source, target_currency=target_currency,
     )
@@ -2195,7 +2230,8 @@ def _load_allocation_inputs(
     # Miet-/Zinserträge) auch in die Engine-Projektion/Reserve einspeisen, damit
     # Strategie-Verzehr und Cashflow-Ansicht 1:1 dieselben Posten sehen.
     # Roadmap #39 (2026-08-07): optional geschaetzte Vermoegenssteuer dito.
-    derived_wealth_cashflows = derive_wealth_cashflows(all_positions)
+    _adjusted_ids = adjusted_derived_ids(cashflow_rows)  # H-299 P3: Anpassung zaehlt als Zeile
+    derived_wealth_cashflows = derive_wealth_cashflows(require_mortgage_interest_rates(all_positions), adjusted_ids=_adjusted_ids)
     derived_tax_cashflows = derive_tax_cashflow(mandate, total_wealth_rappen)
     cashflows = (
         list(cashflows)
@@ -2321,6 +2357,7 @@ def _load_allocation_inputs(
     # downstream-Konsumer (MC, Goal-Analysis, Reserve) die Erbschaft/Bonus.
     inflow_projection_series_rappen = _wealth_inflow_series_rappen(
         wealth_inflows, projection_years, cashflow_totals["year"], cf_inflation_series_bps,
+        fx_source=fx_source, target_currency=target_currency,
     )
     inflow_projection_series_rappen = _with_pension_payouts(inflow_projection_series_rappen, external_foundation_projection)
     if any(inflow_projection_series_rappen):
@@ -2344,7 +2381,8 @@ def _load_allocation_inputs(
         projection_years,
         cashflow_totals["year"],
         fx_source=fx_source,
-        target_currency=target_currency,
+        target_currency=target_currency, first_year_months=valuation_year_months(cashflow_totals["year"]),  # H285-01
+        adjusted_ids=_adjusted_ids,  # H-299 P3
     )
     if any(_mortgage_interest_adj):
         cashflow_projection_series_rappen = [
@@ -2360,9 +2398,9 @@ def _load_allocation_inputs(
         ]
     _mortgage_amortization_adj = mortgage_amortization_adjustment_series(
         all_positions,
-        projection_years,
+        projection_years, start_year=cashflow_totals["year"], retirement_year=getattr(mandate, "retirement_year", None),
         fx_source=fx_source,
-        target_currency=target_currency,
+        target_currency=target_currency, first_year_months=valuation_year_months(cashflow_totals["year"]),  # H285-01
     )
     if any(_mortgage_amortization_adj):
         cashflow_projection_series_rappen = [
@@ -2399,7 +2437,7 @@ def _load_allocation_inputs(
         "advisory_summary": advisory_summary,
         "total_summary": total_summary,
         "advisory_wealth_rappen": advisory_wealth_rappen,
-        "total_wealth_rappen": total_wealth_rappen,
+        "total_wealth_rappen": total_wealth_rappen, "net_wealth_rappen": net_wealth_rappen,
         "total_liabilities_rappen": total_liabilities_rappen,
         "mortgage_liabilities_rappen": mortgage_liabilities_rappen,
         "external_foundation_projection": external_foundation_projection,
@@ -2489,6 +2527,8 @@ _OPTIMIZER_OBJECTIVE_MILLI_CAP = 9_000_000_000_000_000_000
 # (Orchestratoren, bleiben hier) rufen diese Namen weiterhin unveraendert
 # auf. Kein externer Nicht-Test-Konsument gefunden (exhaustiv geprueft).
 from services.portfolio_engine_optimizer_integration import (  # noqa: F401,E402
+    is_unconverted_stress_line,
+    stored_stress_in_reference_currency,
     _allocation_comparison_note,
     _assessment_score_x10,
     _build_allocation_method_comparison,
@@ -2595,6 +2635,7 @@ def _projection_context_snapshot(
             "retirement_year": int(getattr(mandate, "retirement_year", 0) or 0),
             "life_expectancy_year": int(getattr(mandate, "life_expectancy_year", 0) or 0),
             **retirement_phase_snapshot_fields(mandate),  # DYNAMIC-RETIREMENT-PHASE-001
+            **mortality_table_snapshot_fields(mandate),  # H-310: BFS-Tafelversion, nur mit Tafelbezug
         },
     }
 
@@ -2639,7 +2680,7 @@ def _compute_input_snapshot_hash(
             int(getattr(p, "property_rental_inflation_linked", 0) or 0),
             int(getattr(p, "asset_expected_return_bps", 0) or 0),
             int(getattr(p, "liquidity_interest_rate_bps", 0) or 0),
-            int(getattr(p, "mortgage_interest_rate_bps", 0) or 0),
+            -1 if mortgages_without_interest_rate([p]) else int(getattr(p, "mortgage_interest_rate_bps", 0) or 0),  # N-917-02
             int(getattr(p, "mortgage_amortization_rappen", 0) or 0),
             str(getattr(p, "mortgage_amortization_type", "") or ""),
             str(getattr(p, "mortgage_type", "") or ""),
@@ -2656,7 +2697,7 @@ def _compute_input_snapshot_hash(
             str(getattr(p, "pension_type", "") or ""),
             int(getattr(p, "pension_retirement_age", 0) or 0),
             str(getattr(p, "pension_payout_form", "") or ""),
-            str(getattr(p, "liquidity_available_from", "") or ""),
+            str(getattr(p, "liquidity_available_from", "") or ""), *provider_fee_hash_part(p),  # H-316: nur mit Gebuehr (Altbestand bitgleich)
         )
 
     def _cf_v1(c) -> tuple:
@@ -2782,19 +2823,23 @@ def _compute_input_snapshot_hash(
     has_projection_context = use_v2 and projection_context is not None
     effective_snapshot_version = snapshot_version
     if has_projection_context and effective_snapshot_version is None:
-        effective_snapshot_version = "strategy_inputs_v4_complete_goals"
+        # K1 / E2E-03: v5 -- FX nur ueber die effektiven Kurse; H285-17c: v6 zusaetzlich ohne Ziel-Bezeichnung.
+        effective_snapshot_version = _V6_GOALS
     if effective_snapshot_version is not None and (
         not has_projection_context
         or effective_snapshot_version
         not in {
             "strategy_inputs_v3_projection_context",
             "strategy_inputs_v4_complete_goals",
+            INPUT_SNAPSHOT_VERSION_FX_EFFECTIVE, _V6_GOALS,
         }
     ):
         raise ValueError("Unbekannte oder unvollstaendige Snapshot-Version.")
+    if effective_snapshot_version in (INPUT_SNAPSHOT_VERSION_FX_EFFECTIVE, _V6_GOALS):
+        projection_context = fx_freshness_projection_context(projection_context)
     goal_encoder = (
         _goal_v4
-        if effective_snapshot_version == "strategy_inputs_v4_complete_goals"
+        if effective_snapshot_version in {"strategy_inputs_v4_complete_goals", INPUT_SNAPSHOT_VERSION_FX_EFFECTIVE, _V6_GOALS}
         else (_goal_v2 if use_v2 else _goal_v1)
     )
 
@@ -2804,7 +2849,7 @@ def _compute_input_snapshot_hash(
             "positions": sorted(position_encoder(p) for p in positions),
             "cashflows": sorted(cashflow_encoder(c) for c in cashflows),
             "goals": sorted(
-                (goal_encoder(g) for g in goals),
+                goal_hash_items((goal_encoder(g) for g in goals), effective_snapshot_version),
                 key=(
                     (lambda item: (str(item.get("id") or ""), json.dumps(item, sort_keys=True)))
                     if goal_encoder is _goal_v4
@@ -2950,6 +2995,7 @@ from services.portfolio_engine_reserve import (  # noqa: F401,E402
 from services.reserve_funding_ledger import compile_goal_set_funding, compile_reserve_funding_ledger_for_inputs  # noqa: E402
 from services.reserve_funding_ledger_snapshot import ledger_reference, ledger_snapshot_columns, replay_reserve_funding_ledger  # noqa: E402
 from services.reporting_model_basis_replay import replay_reporting_model_basis, reporting_replay_warnings  # noqa: E402
+from core.fee_agreement import forecast_annual_cost_rate, forecast_cost_basis, ist_fee_blend_from_positions, provider_fee_hash_part, stored_forecast_cost_basis, with_current_side_fee  # noqa: E402  R-00c / H-310c / H-316 (IST-Anbietergebuehr)
 from services.reserve_split_snapshot import generation_reserve_ceiling_bps, generation_reserve_split, replay_allocation_reserve_split  # noqa: E402
 
 
@@ -3006,20 +3052,16 @@ def _assert_allocation_has_basis(
 
     Regel:
     - Beratungsvermögen > 0  → erlaubt.
-    - Beratungsvermögen == 0 ABER Cashflows erfasst → erlaubt (Vermögensaufbau via Sparquote,
+    - Beratungsvermögen == 0 ABER Einnahme oder Kapitalzufluss → erlaubt (Vermögensaufbau,
       "Strategie vor Geldfluss").
-    - Weder Beratungsvermögen NOCH Cashflows (gar keine Daten) → ValueError (Endpoint → 409).
+    - Sonst (auch nur Ausgaben/Schulden, K-20) → ValueError (Endpoint → 409).
     """
-    has_cashflow = bool(
-        recurring_income_rappen
-        or recurring_expense_rappen
-        or capital_inflow_rappen
-        or capital_outflow_rappen
-    )
-    if advisory_wealth_rappen <= 0 and not has_cashflow:
+    # K-20 (H-282): nur Ausgaben/Schulden ohne Vermoegen sind keine Basis (sonst
+    # finalisierte Empfehlung ueber CHF 0); Aufbau braucht Einnahme oder Zufluss.
+    if advisory_wealth_rappen <= 0 and int(recurring_income_rappen or 0) <= 0 and int(capital_inflow_rappen or 0) <= 0:
         raise ValueError(
-            "Keine Vermögensbasis: Dieses Mandat hat weder Beratungsvermögen noch Cashflows. "
-            "Bitte zuerst Vermögenspositionen oder Cashflows (Vermögensaufbau) erfassen — "
+            "Keine Vermögensbasis: Dieses Mandat hat weder Beratungsvermögen noch Einnahmen oder Zuflüsse. "
+            "Bitte zuerst Vermögenspositionen oder Einnahmen (Vermögensaufbau) erfassen — "
             "ohne Datenbasis ist keine Asset-Allocation möglich."
         )
 
@@ -3039,6 +3081,7 @@ def generate_target_allocation(
     user_id: str,
     preferences: dict | None,
     run_context: RunContext | None = None,
+    stress_fx=None,  # H-306 rest2: Kurse fuer Stress in Referenzwaehrung (Router)
 ) -> dict:
     now = _now()
     # K-3: ein uebergebener RunContext muss zu genau diesem Mandat gehoeren
@@ -3086,6 +3129,7 @@ def generate_target_allocation(
     from services.optimizer.allocation_intent import extract_soft_preference_bps
 
     manual_preferred_target_bps = extract_soft_preference_bps(prefs["bands"])
+    manual_locked_buckets = frozenset(manual_preferred_target_bps)  # A1: Berater-Ziele fixiert, Abweichung offengelegt
     inputs = _load_allocation_inputs(db, mandate, prefs["simulation"], cma=cma)
     advisory_summary = inputs["advisory_summary"]
     total_summary = inputs["total_summary"]
@@ -3141,6 +3185,7 @@ def generate_target_allocation(
     _apply_band_preferences(  # BAND-OVERRIDE-DISCLOSURE-001 (F-BAND-1): Austritt aus dem Hausband offenlegen
         prefs["bands"], targets, minimums, maximums, reasoning,
         warnings=warnings, house_profile=house_matrix.profile_name, score_bucket=score_bucket,
+        policy_bound_keys=policy_band_bound_keys(house_matrix, policy),  # H-859-4
     )
     if manual_target_override:
         reasoning.append("Explizit gesetzte Soll-Quoten uebersteuern automatische Exposure-Tilts; harte Risiko- und Liquiditaetsregeln bleiben aktiv.")
@@ -3176,7 +3221,9 @@ def generate_target_allocation(
     )
     reserve_needed_rappen, external_reserve_rappen = _apply_goal_and_reserve_tilts(
         targets=targets, minimums=minimums, maximums=maximums, reasoning=reasoning, **reserve_inputs,
+        locked_buckets=manual_locked_buckets,
     )
+    liquidity_before_projection_bps = int(targets["liquidity"])  # H-859-2
     reserve_split = generation_reserve_split(reserve_needed_rappen, external_reserve_rappen, ceiling_bps=saa_liquidity_ceiling_bps, **reserve_inputs)  # RESERVE-CEILING-001
     uncertain_inflow_info = uncertain_inflow_sensitivity(  # INFLOW-CERTAINTY-001: nur Info
         uncertain_inflows=inputs.get("uncertain_wealth_inflows") or [], projection_years=len(cashflow_projection_series_rappen),
@@ -3184,14 +3231,15 @@ def generate_target_allocation(
         reserve_inputs=reserve_inputs, saa_liquidity_ceiling_bps=saa_liquidity_ceiling_bps,
         reserve_needed_rappen=reserve_needed_rappen, external_reserve_rappen=external_reserve_rappen,
         currency=str(inputs.get("cashflow_target_currency") or "CHF"), reasoning=reasoning,
+        fx_source=inputs.get("cashflow_fx_source"),
     )
     investable_advisory_wealth_rappen = _investable_advisory_wealth_rappen(advisory_wealth_rappen, external_reserve_rappen)
 
-    # `_load_allocation_inputs` initially replaces the dynamic-tax slice for
-    # the full advisory pool. A reserve outside the SAA is not part of the
-    # simulated initial wealth, so its tax must remain in the cashflow series
-    # just like tax on other external assets. Rebase the removed slice to the
-    # exact investable amount before the stochastic context is built.
+    # `_load_allocation_inputs` replaces the dynamic-tax slice for the full
+    # advisory pool. A-4/A-11 (Auflage Abnahme 15.12.): das bleibt so -- die
+    # Steuer auf die Reserve ausserhalb der SAA rechnet der Solver dynamisch
+    # am Kontostand (``reserve_account_tax_series_rappen``), wie der Bericht.
+    # Vorher wurde die Scheibe auf das investierbare Vermoegen zurueckgestellt.
     initially_replaced_tax_projection = list(
         inputs.get("optimizer_replaced_tax_projection_series_rappen") or []
     )
@@ -3199,7 +3247,7 @@ def generate_target_allocation(
         effective_tax_projection = _project_estimated_wealth_tax_cashflow(
             mandate,
             _tax_removal_wealth_basis_rappen(
-                investable_advisory_wealth_rappen, total_wealth_rappen
+                advisory_wealth_rappen, total_wealth_rappen  # ganze Beratungsbasis
             ),
             len(optimizer_cashflow_projection_series_rappen),
             start_year=cashflow_totals["year"],
@@ -3259,14 +3307,16 @@ def generate_target_allocation(
     optimizer_minimums = dict(minimums)
     optimizer_maximums = dict(maximums)
     optimizer_plan_reasoning = reasoning if apply_stochastic else []
-    if run_stochastic:
-        from services.optimizer.constraints import (
-            MAX_ALTERNATIVES,
-            MAX_REAL_ESTATE,
-            MIN_LIQUIDITY,
-            OptimizerInputError,
-        )
+    system_liquidity_floor_bps = 0  # M2 / AA-7.2: Floor + Reserve, ohne Berater
+    from services.optimizer.constraints import (
+        MAX_ALTERNATIVES,
+        MAX_REAL_ESTATE,
+        MIN_LIQUIDITY,
+        OptimizerInputError,
+    )
 
+    model_liquidity_floor_bps = int(round(MIN_LIQUIDITY * 10000))  # D-1
+    if run_stochastic:
         global_caps_bps = {
             "real_estate": int(round(MAX_REAL_ESTATE * 10000)),
             "alternatives": int(round(MAX_ALTERNATIVES * 10000)),
@@ -3290,14 +3340,14 @@ def generate_target_allocation(
                 f"Mindestquote ({optimizer_maximums['liquidity']} < "
                 f"{global_liquidity_floor_bps} bps)."
             )
-        optimizer_minimums["liquidity"] = max(
-            int(optimizer_minimums["liquidity"]),
-            global_liquidity_floor_bps,
+        system_liquidity_floor_bps = raise_liquidity_floor(  # M2 / AA-7.2, H-859-2
+            optimizer_targets, manual_preferred_target_bps, optimizer_minimums, optimizer_maximums,
+            manual_locked_buckets, floor_bps=global_liquidity_floor_bps,
+            source="globale Liquiditaets-Untergrenze des Modells", name_source_always=False,
+            apply_stochastic=apply_stochastic, system_floor_bps=system_liquidity_floor_bps, bucket_labels=BUCKET_LABELS,
         )
         optimizer_targets = _rebalance_to_total(
-            optimizer_targets,
-            optimizer_minimums,
-            optimizer_maximums,
+            optimizer_targets, optimizer_minimums, optimizer_maximums, locked=manual_locked_buckets,
         )
     reserve_floor_bps = 0
     # Reserve ist im deterministischen Pfad bereits in die Zielquote getiltet.
@@ -3349,15 +3399,16 @@ def generate_target_allocation(
         optimizer_maximums["liquidity"] = max(
             int(optimizer_maximums["liquidity"]), int(reserve_floor_bps)
         )
-        optimizer_minimums["liquidity"] = max(
-            int(optimizer_minimums["liquidity"]), int(reserve_floor_bps)
+        system_liquidity_floor_bps = raise_liquidity_floor(  # M2 / AA-7.2, H-859-2: Zielreserve als Untergrenze
+            optimizer_targets, manual_preferred_target_bps, optimizer_minimums, optimizer_maximums,
+            manual_locked_buckets, floor_bps=int(reserve_floor_bps),
+            source="zwingend vorzuhaltende Zielreserve", name_source_always=True,
+            apply_stochastic=apply_stochastic, system_floor_bps=system_liquidity_floor_bps, bucket_labels=BUCKET_LABELS,
         )
         if int(optimizer_targets["liquidity"]) < int(optimizer_minimums["liquidity"]):
             optimizer_targets["liquidity"] = int(optimizer_minimums["liquidity"])
             optimizer_targets = _rebalance_to_total(
-                optimizer_targets,
-                optimizer_minimums,
-                optimizer_maximums,
+                optimizer_targets, optimizer_minimums, optimizer_maximums, locked=manual_locked_buckets,
             )
         optimizer_plan_reasoning.append(
             "Die innerhalb der SAA zu haltende Zielreserve ist eine harte "
@@ -3368,6 +3419,8 @@ def generate_target_allocation(
     # Referenzmethodik-konform: Illiquiditaet wird auf Baustein-Ebene (Private Equity)
     # gedeckelt, nicht pauschal auf der ganzen Alternatives-Quote.
     max_illiquid_bps = _parse_bps_percent(prefs["limits"].get("maxIlliquid"))
+    if max_illiquid_bps is not None:  # AUDIT-2026-11 C4: Wirkungsbereich offenlegen
+        reasoning.append(illiquid_limit_scope_note(max_illiquid_bps))
 
     # Phase 5.1: Building-Block-Aware Risky-Fractions fuer Solver
     # WP-A (2026-08-01): jurisdiction durchgereicht, damit ein DE-Mandat NUR
@@ -3416,9 +3469,7 @@ def generate_target_allocation(
         )
         optimizer_maximums.update(optimizer_effective_maximums)
         optimizer_targets = _rebalance_to_total(
-            optimizer_targets,
-            optimizer_minimums,
-            optimizer_maximums,
+            optimizer_targets, optimizer_minimums, optimizer_maximums, locked=manual_locked_buckets,
         )
         (
             optimizer_sub_allocation_plan,
@@ -3434,6 +3485,8 @@ def generate_target_allocation(
         }
 
     house_targets_before_optimizer = dict(optimizer_targets)
+    # A1 / H-859-1: Anker fuer die Offenlegung nach dem Fallback
+    manual_target_anchor = (dict(optimizer_targets), dict(optimizer_minimums), dict(optimizer_maximums)) if apply_stochastic else None
     effective_bounds_bps = {
         bucket: (
             int(optimizer_minimums[bucket]),
@@ -3442,6 +3495,7 @@ def generate_target_allocation(
         for bucket in BUCKET_FIELDS
     }
 
+    cost_basis = with_current_side_fee(forecast_cost_basis(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate)), ist_fee_blend_from_positions(inputs["advisory_positions"], lambda p: _convert_position_amount_to_target_currency(p, inputs["cashflow_fx_source"], inputs["cashflow_target_currency"]), advisory_summary.total_rappen))  # R-00c: ein Kostenvektor je Mandat; H-316: IST-Seite nur mit erfasster Gebuehr
     optimizer_result = _run_stochastic_optimizer_pass(
         optimizer_mode=optimizer_mode,
         apply_targets=apply_stochastic,
@@ -3471,7 +3525,8 @@ def generate_target_allocation(
         ),
         mandate=mandate,  # Sprint 4 Phase 3: BFS-Mortalitaets-Felder
         run_context=run_context,
-        reserve_ledger=reserve_ledger,  # RESERVE-FUNDING-LEDGER-001
+        reserve_ledger=reserve_ledger, cost_basis=cost_basis,  # RESERVE-FUNDING-LEDGER-001; R-00c
+        stress_fx=stress_fx,
     )
     # Strikt: Tilts duerfen nur uebersprungen werden, wenn die Targets
     # tatsaechlich vom Solver ersetzt wurden (also nur im 'stochastic' Modus,
@@ -3530,8 +3585,16 @@ def generate_target_allocation(
                 f"dabei teilweise oder vollstaendig aufheben."
             )
 
+    liquidity_floor_source, system_liquidity_floor_bps = resolve_liquidity_floor(  # E-1 (AA-7.2), H-859-2
+        apply_stochastic, targets, minimums, maximums, prefs["bands"], manual_preferred_target_bps,
+        manual_locked_buckets, reserve_split=reserve_split, investable_rappen=investable_advisory_wealth_rappen,
+        reserve_needed_rappen=reserve_needed_rappen, model_floor_bps=model_liquidity_floor_bps,
+        reserve_floor_bps=reserve_floor_bps, system_floor_bps=system_liquidity_floor_bps, bucket_labels=BUCKET_LABELS,
+    )
     targets_before_final_rebalance = dict(targets)
-    targets = _rebalance_to_total(targets, minimums, maximums)
+    targets = _rebalance_to_total(targets, minimums, maximums, locked=manual_locked_buckets)
+    if manual_target_anchor is None:  # AUDIT-2026-11 A1: aktive Hausmatrix-Allokation
+        manual_target_anchor = (dict(targets), dict(minimums), dict(maximums))
     if optimizer_replaced_targets and targets != targets_before_final_rebalance:
         # A validated stochastic candidate is immutable.  A downstream
         # "repair" would mean that optimizer, analytics and persisted output
@@ -3603,6 +3666,8 @@ def generate_target_allocation(
             bands_restored = _apply_band_min_max_overrides(
                 prefs["bands"], minimums, maximums
             )
+            minimums["liquidity"] = max(int(minimums["liquidity"]), int(manual_target_anchor[1]["liquidity"]))  # E-1 auch im Fallback
+            maximums["liquidity"] = max(int(maximums["liquidity"]), int(minimums["liquidity"]))
         if bands_restored:
             reasoning.append(
                 "Risikobudget-Fallback: die automatische Ziel-Allokation wurde auf die "
@@ -3750,6 +3815,13 @@ def generate_target_allocation(
                 assert_risk_budget_ok(realized_risky_bps, risk_budget_bps, slack_bps=0)
         warnings.append(format_message(WARN_FALLBACK))
         reasoning.append("Die aktive Allokation wurde auf die Bandbreiten-Mitte des Risikoprofils zurueckgesetzt, weil das Risikobudget strikt limitiert.")
+    messages_extra = disclose_final_allocation_deviations(  # A1 / H-859-1, D-1, D-2, F-1
+        manual_preferred_target_bps, manual_target_anchor, targets, reasoning, warnings, bucket_labels=BUCKET_LABELS,
+        optimizer_applied=bool(optimizer_replaced_targets and not risk_budget_fallback),
+        fallback_risk_budget_bps=int(risk_budget_bps) if risk_budget_fallback else None,
+        liquidity_before_projection_bps=liquidity_before_projection_bps, liquidity_floor_source=liquidity_floor_source,
+        system_floor_bps=system_liquidity_floor_bps, house_matrix=house_matrix, policy=policy, external_reserve=int(external_reserve_rappen) > 0,
+    )
     risky_fraction_total_bps = int(realized_risky_bps)
     if (
         optimizer_mode == "stochastic"
@@ -3789,7 +3861,9 @@ def generate_target_allocation(
         sub_allocations,
         cma, reasoning,
     )
-    simulation = _build_simulation_payload(
+    wealth_tax_contract = report_wealth_tax_contract(mandate, current_replaced_tax_series_rappen=initially_replaced_tax_projection,  # A-4
+                                                     target_replaced_tax_series_rappen=effective_tax_projection if initially_replaced_tax_projection else None)
+    simulation, goal_scope_projection = build_deterministic_projection(  # A-8: Hauptpfad = Plan-Scope + Steuer
         advisory_summary=advisory_summary,
         cashflow_projection_series_rappen=cashflow_projection_series_rappen,
         cma=cma,
@@ -3803,7 +3877,7 @@ def generate_target_allocation(
         total_summary=total_summary,
         total_liabilities_rappen=total_liabilities_rappen,
         external_foundation_projection=external_foundation_projection,
-        reserve_release_series_rappen=reserve_ledger.release_series_rappen,
+        reserve_ledger=reserve_ledger, goals=goals, goal_inflation_series_bps=goal_inflation_series_bps, wealth_tax_contract=wealth_tax_contract, cost_basis=cost_basis,
     )
     goal_analysis = _build_goal_analysis(
         goals=goals,
@@ -3818,13 +3892,9 @@ def generate_target_allocation(
         expected_death_year_offset=_expected_death_year_offset_from_mandate(
             mandate, run_context=run_context,
         ),
-        advisory_path_series_rappen=simulation["target_mix_series_rappen"],
-        total_path_series_rappen=simulation[
-            "total_mix_target_series_rappen"
-        ],
-        reserve_ledger=reserve_ledger,
+        scope_projection=goal_scope_projection, reserve_ledger=reserve_ledger,  # A-8: Ziel auf seinem Prioritaets-Scope
     )
-    monte_carlo = _run_allocation_monte_carlo(
+    monte_carlo = memoized_allocation_monte_carlo(  # CCX-P3-FX: ein Lauf je Eingabestand
         advisory_summary=advisory_summary,
         cashflow_projection_series_rappen=cashflow_projection_series_rappen,
         goal_inflation_series_bps=goal_inflation_series_bps,
@@ -3844,7 +3914,8 @@ def generate_target_allocation(
         total_summary=total_summary,
         total_liabilities_rappen=total_liabilities_rappen,
         external_foundation_projection=external_foundation_projection,
-        reserve_release_series_rappen=reserve_ledger.release_series_rappen,
+        reserve_ledger=reserve_ledger,  # A-7: Freigaben je Ziel fuer die Scope-Pfade
+        wealth_tax_contract=wealth_tax_contract, cost_basis=cost_basis,  # R-00c
     )
     # RISK-FALLBACK-CONTEXT-001: EIN Wert fuer die Methode, die diese
     # Allokation erzeugt hat -- er geht sowohl in die Modellbasis hier als
@@ -3878,7 +3949,7 @@ def generate_target_allocation(
         summaries_key="current_goal_summaries",
     )
     goal_analysis = _merge_goal_analysis_with_monte_carlo(goal_analysis, monte_carlo, achievability=goal_achievability)
-    reasoning.append("Eine Pfadsimulation mit normalverteilten Jahresrenditen quantifiziert Zielwahrscheinlichkeit, Verlustband und Rebalancing-Risiko.")
+    reasoning.append(path_simulation_method_sentence(prefs["simulation"], cma))  # AUDIT-2026-11 D1, H-311 WM-01
     reasoning.append(inputs["projection_horizon"]["sentence"])
 
     # Race-Hardening: pessimistic Lock, damit parallele
@@ -3948,11 +4019,14 @@ def generate_target_allocation(
             "optimization_status": "fallback_house_matrix",
         }
     goal_achievability_json = serialize_goal_achievability(goal_achievability)  # GOAL-ANALYSIS-INTEGRITY-001: diese Bytes sind die Hash-Grundlage
+    shortfall_snapshot_json = goal_shortfall_snapshot_json(goal_analysis, monte_carlo, currency=str(inputs["cashflow_target_currency"]), as_of=valuation_date().isoformat())  # R-00d: Fehlbetrag je Ziel einfrieren
     message_context = SimpleNamespace(
         limiting_factor=limiting_factor,
         optimization_status=optimization_status_for_limits,
         risky_fraction_bps_at_generation=risky_fraction_total_bps,
         risk_budget_bps_at_generation=risk_budget_bps,
+        advisory_wealth_at_generation_rappen=advisory_wealth_rappen, reserve_needed_at_generation_rappen=reserve_needed_rappen,  # H285-02
+        external_reserve_at_generation_rappen=external_reserve_rappen,
     )
     messages = classify_messages(
         message_context,
@@ -3961,6 +4035,8 @@ def generate_target_allocation(
         mandate,
         assessment,
     )
+    messages = with_band_deviation_messages(messages, prefs["bands"], house_matrix, policy, reason=prefs.get("bandDeviationReason"),  # M3
+        reason_validator=validate_override_reason_quality, score_bucket=score_bucket, extra=messages_extra)  # F-1: extra dahinter
     # Phase 6: Stress-Eval als JSON persistieren, damit /current/payload sie
     # ohne erneuten Solver-Lauf liefern kann. Nur im stochastic-Modus.
     stress_evaluations_json: str | None = None
@@ -4053,6 +4129,9 @@ def generate_target_allocation(
     shadow_optimization_json = serialize_shadow_optimization(shadow_optimization_payload)  # SHADOW-ANALYSIS-INTEGRITY-001: Hash-Grundlage
 
     sub_allocations_json = canonical_json(sub_allocations)
+    risk_parameter_set = allocation_parameter_set(  # CCX P5 / M-2: eine Quelle
+        policy, sub_allocations, minimums, maximums, risk_budget_bps, house_matrix, asset_risky_weights,
+        house_prior=house_prior_from_model_basis(model_basis["optimization"]), release_required=settings.ic_release_required, rounding_policy_version=_P5_ROUNDING)
     effective_constraints_payload = {
         "engine_version": "stochastic_core_v2",
         "bounds_bps": {
@@ -4085,10 +4164,13 @@ def generate_target_allocation(
         # Stress-Multiplikator, Zeitgitter des Drawdown -- lebte nur im
         # Live-Payload. Ein gespeicherter Wert war damit nicht mehr
         # interpretierbar, und genau diese Methodik verschiebt ihn erheblich.
-        "reporting_model_basis": dict(model_basis["reporting"]),
+        "reporting_model_basis": dict(model_basis["reporting"]), "mandate_cost_basis": dict(cost_basis),  # R-00c: im allocation_context_hash
         "reserve_funding_ledger": ledger_reference(reserve_ledger, reserve_split),  # RESERVE-LEDGER-SNAPSHOT-001 / RESERVE-CEILING-001
         **goal_analysis_constraints(goal_achievability_json),  # GOAL-ANALYSIS-INTEGRITY-001: Zielanalyse-Referenz
         **shadow_analysis_constraints(shadow_optimization_json),  # SHADOW-ANALYSIS-INTEGRITY-001
+        **goal_shortfall_constraints(shortfall_snapshot_json),  # R-00d (H-307 Q4): Fehlbetrags-Snapshot
+        "risk_parameter_set": risk_parameter_set,  # CCX P5 / M-2 (im allocation_context_hash gebunden)
+        **mortality_table_constraint_fields(mandate),  # H-310: Tafelversion (Veraltet-Grund)
     }
     pension_ledger_snapshot_json = bind_pension_transfer_ledger_snapshot(  # PENSION-TRANSFER-LEDGER-001
         effective_constraints_payload, external_foundation_projection)
@@ -4124,7 +4206,7 @@ def generate_target_allocation(
         risky_fraction_bps_at_generation=risky_fraction_total_bps,
         risk_budget_bps_at_generation=risk_budget_bps,
         limiting_factor=limiting_factor,
-        goal_achievability_json=goal_achievability_json,
+        goal_achievability_json=goal_achievability_json, goal_shortfall_snapshot_json=shortfall_snapshot_json,  # R-00d
         sub_allocations_json=sub_allocations_json,
         effective_constraints_json=effective_constraints_json,
         pension_transfer_ledger_snapshot_json=pension_ledger_snapshot_json,
@@ -4193,6 +4275,12 @@ def generate_target_allocation(
         db.flush()  # ensure persisted_run.id ist gesetzt
         target_allocation.optimization_run_id = persisted_run.id
 
+    # P5c / N-930-01: Zielstatus nur aus dem M-3-Payload der eben gespeicherten
+    # Soll-Allokation (dieselben kanonischen Zeilen wie der Lesepfad).
+    db.flush()
+    display_achievability = _stored_goal_achievability(target_allocation, log_invalid=False)
+    goal_analysis = apply_goal_shortfall_snapshot(apply_m3_goal_status(goal_analysis, display_achievability), target_allocation, monte_carlo)  # R-00d / H-310c
+
     current_amounts = advisory_summary.amounts_rappen
     bucket_response = _build_bucket_response(
         target_allocation,
@@ -4226,12 +4314,12 @@ def generate_target_allocation(
         "house_matrix_profile": house_matrix.profile_name,
         # BAND-DEVIATION-REASON-REQUIRED-001: Vergleichsbasis fuer das
         # Begruendungsfeld im Bandbreiten-Editor.
-        "house_matrix_bands": house_matrix_bands_payload(house_matrix, policy),
+        "house_matrix_bands": house_matrix_bands_payload(house_matrix, policy, system_liquidity_floor_bps=system_liquidity_floor_bps),  # M2
         "score_bucket": score_bucket,
         "advisory_wealth_rappen": advisory_wealth_rappen,
         "investable_advisory_wealth_rappen": investable_advisory_wealth_rappen,
         "strategy_base_rappen": investable_advisory_wealth_rappen,
-        "total_wealth_rappen": total_wealth_rappen,
+        "total_wealth_rappen": total_wealth_rappen, "net_wealth_rappen": int(inputs["net_wealth_rappen"]),
         # Gesamtvermögens-Allokation (IST+SOLL) mit Immobilie als fixem Fundament.
         # Rein additiv/anzeigeseitig — Optimizer/Reserve/Ziele unberührt (2026-07-13).
         "total_allocation": total_allocation_payload,
@@ -4253,13 +4341,14 @@ def generate_target_allocation(
         "risky_fraction_total_bps": risky_fraction_total_bps,
         "risky_fraction_headroom_bps": risk_budget_bps - int(risky_fraction_total_bps),
         "limiting_factor": limiting_factor,
-        "goal_achievability": goal_achievability,
+        "goal_achievability": display_achievability or goal_achievability,
         "goal_achievability_basis_id": model_basis["optimization"]["basis_id"],
         "goal_analysis_basis_id": model_basis["reporting"]["basis_id"],
         "model_basis": model_basis,
-        "messages": messages,
+        "messages": messages + release_notice_messages(risk_parameter_set),  # N-925-05
         "warnings": warnings,
         "asset_class_risky_weights_bps": asset_risky_weights,
+        "risk_parameter_set": risk_parameter_set,  # CCX P5 / M-2
         "expected_return_bps": metrics["expected_return_bps"],
         "expected_volatility_bps": metrics["expected_volatility_bps"],
         "capital_market_assumption_set": cma.assumption_set_name,
@@ -4271,9 +4360,9 @@ def generate_target_allocation(
         "asset_class_assumptions": asset_class_assumptions,
         "sub_asset_class_assumptions_reference": sub_asset_class_assumptions_reference,
         "simulation": simulation,
-        "monte_carlo": monte_carlo,
+                "monte_carlo": monte_carlo,
         "goal_analysis": goal_analysis,
-        "current_goal_analysis": current_goal_analysis,
+        "current_goal_analysis": current_goal_shortfall_rows(current_goal_analysis),  # R-00d: IST ohne Snapshot
         "mandate_score": _build_mandate_score(goal_analysis),
         # Phase 6 / V3 Sprint 1: Stress nur aktiv (Shadow-Modus: TA = House Matrix;
         # Shadow-Stress ggf. in allocation_method_comparison).
@@ -4291,7 +4380,7 @@ def generate_target_allocation(
 
 
 from services.portfolio_engine_allocation_integrity import (  # noqa: F401,E402
-    _identical_previous_allocation,
+    _identical_previous_allocation, apply_goal_shortfall_snapshot, current_goal_shortfall_rows,
     _verified_persisted_allocation_context,
     allocation_context_hash_for,
 )
@@ -4754,6 +4843,7 @@ def evaluate_goal_sensitivity(
         live_manual_target_override = _has_manual_target_overrides(
             sensitivity_prefs["bands"]
         )
+        live_locked_buckets = _manual_target_buckets(sensitivity_prefs["bands"])  # A1: identisch zum Generate-Pfad
         _apply_external_exposure_tilts(
             live_targets,
             live_minimums,
@@ -4791,6 +4881,7 @@ def evaluate_goal_sensitivity(
                     inputs.get("inflow_projection_series_rappen") or []
                 ),
                 goal_inflation_series_bps=inflation_series_bps,
+                locked_buckets=live_locked_buckets,
             )
         )
 
@@ -4821,9 +4912,7 @@ def evaluate_goal_sensitivity(
             global_liquidity_floor_bps,
         )
         live_targets = _rebalance_to_total(
-            live_targets,
-            live_minimums,
-            live_maximums,
+            live_targets, live_minimums, live_maximums, locked=live_locked_buckets,
         )
 
         live_investable_wealth = _investable_advisory_wealth_rappen(
@@ -4883,9 +4972,7 @@ def evaluate_goal_sensitivity(
                     live_minimums["liquidity"]
                 )
                 live_targets = _rebalance_to_total(
-                    live_targets,
-                    live_minimums,
-                    live_maximums,
+                    live_targets, live_minimums, live_maximums, locked=live_locked_buckets,
                 )
 
         live_max_illiquid_bps = _parse_bps_percent(
@@ -4905,9 +4992,7 @@ def evaluate_goal_sensitivity(
         )
         live_maximums.update(live_effective_maximums)
         live_targets = _rebalance_to_total(
-            live_targets,
-            live_minimums,
-            live_maximums,
+            live_targets, live_minimums, live_maximums, locked=live_locked_buckets,
         )
         live_risky_map = _building_block_risky_map(
             db,
@@ -4966,8 +5051,8 @@ def evaluate_goal_sensitivity(
             return list(cashflow_projection_series_rappen)
         effective_sensitivity_tax = _project_estimated_wealth_tax_cashflow(
             mandate,
-            _tax_removal_wealth_basis_rappen(
-                start_wealth, int(inputs["total_wealth_rappen"])
+            _tax_removal_wealth_basis_rappen(  # A-4/A-11: ganze Beratungsbasis, Reserve dynamisch
+                int(inputs["advisory_wealth_rappen"]), int(inputs["total_wealth_rappen"])
             ),
             len(cashflow_projection_series_rappen),
             start_year=cashflow_totals["year"],
@@ -5100,9 +5185,13 @@ def evaluate_goal_sensitivity(
     }
 
     def _goal_snapshot(goal) -> dict:
+        # H-226 B5f: tenant_id ist Mandantengrenze, kein Beratungsinhalt
+        # (ADVISORY_TENANT_BOUNDARY_COLUMNS) -- die neue Spalte aendert den
+        # Kontext-Hash nicht.
         return {
             column.name: _canonical_scalar(getattr(goal, column.name, None))
             for column in Goal.__table__.columns
+            if column.name not in ADVISORY_TENANT_BOUNDARY_COLUMNS
         }
 
     sensitivity_target_currency = str(
@@ -5236,7 +5325,8 @@ def evaluate_goal_sensitivity(
             # demselben Vertrag -- dieselbe Begruendung wie `pinned_seed` und
             # der gemeinsame Szenarioraum eine Zeile darueber. Ein Delta ist
             # nur zwischen zwei Laeufen derselben Mathematik definiert.
-            objective_contract=sensitivity_objective_contract, house_anchor_bps=house_anchor,
+            objective_contract=sensitivity_objective_contract, house_anchor_bps=house_anchor,  # R-00c: dieselben Mandatskosten
+            annual_cost_rate=forecast_annual_cost_rate(forecast_cost_basis(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate))),
             **sensitivity_mortality_kwargs,
             **sensitivity_tax_kwargs,
         )
@@ -5424,8 +5514,8 @@ def build_target_payload_from_allocation(
     score_bucket = _risk_score_bucket(assessment)
     house_matrix = _house_matrix_or_default(db, policy, score_bucket)
     # Rebuild uses the same fail-closed, versioned FX source as generation.
-    from services.currency.fx_rates import FXRateSource
-    fx_source = FXRateSource.from_db_for_model(db)
+    from services.currency.fx_rates import FXRateSource, fx_rates_changed_since  # K1 E2E-03
+    fx_source = FXRateSource.from_db_strict_for_model(db, tenant_id=getattr(mandate, "tenant_id", None))  # CCX-P3-FX N-909-01
     target_currency = str(getattr(mandate, "base_currency", "CHF") or "CHF").upper()
 
     all_position_rows = db.query(WealthPosition).filter(
@@ -5453,7 +5543,8 @@ def build_target_payload_from_allocation(
         for pos in liability_positions
         if is_mortgage_position(getattr(pos, "position_type", ""))
     )
-    total_wealth_rappen = max(0, total_summary.total_rappen - total_liabilities_rappen)
+    net_wealth_rappen = int(total_summary.total_rappen - total_liabilities_rappen)  # K-24: Anzeige, mit Vorzeichen
+    total_wealth_rappen = max(0, net_wealth_rappen)  # Basis fuer Anteile/Pfade bleibt >= 0
     _validate_active_wealth_position_semantics(all_positions)
     # Sprint B2: Anderes-Vermoegen-Schloss-Pool fuer Reserve-Reduktion (rebuild path).
     unlocked_other_assets_rappen = _unlocked_other_assets_rappen(
@@ -5476,7 +5567,8 @@ def build_target_payload_from_allocation(
     # (inkonsistent zu _load_allocation_inputs). Reserve/Empfehlung sehen damit
     # dieselben Cashflows wie Cashflow-Ansicht und Engine-Projektion.
     # Roadmap #39 (2026-08-07): optional geschaetzte Vermoegenssteuer dito.
-    rebuild_derived_wealth_cashflows = derive_wealth_cashflows(all_positions)
+    _adjusted_ids = adjusted_derived_ids(cashflow_rows)  # H-299 P3: Anpassung zaehlt als Zeile
+    rebuild_derived_wealth_cashflows = derive_wealth_cashflows(all_positions, adjusted_ids=_adjusted_ids)
     rebuild_derived_tax_cashflows = derive_tax_cashflow(mandate, total_wealth_rappen)
     cashflows = (
         list(cashflows)
@@ -5539,6 +5631,7 @@ def build_target_payload_from_allocation(
     )
     inflow_projection_series_rappen = _with_pension_payouts(_wealth_inflow_series_rappen(
         rebuild_wealth_inflows, projection_years, cashflow_totals["year"], cf_inflation_series_bps,
+        fx_source=fx_source, target_currency=target_currency,
     ), external_foundation_projection)
     # ebenso wie generate-Pfad: Inflows in cashflow_projection einrechnen
     if any(inflow_projection_series_rappen):
@@ -5555,7 +5648,8 @@ def build_target_payload_from_allocation(
         projection_years,
         cashflow_totals["year"],
         fx_source=fx_source,
-        target_currency=target_currency,
+        target_currency=target_currency, first_year_months=valuation_year_months(cashflow_totals["year"]),  # H285-01
+        adjusted_ids=_adjusted_ids,  # H-299 P3
     )
     if any(_mortgage_interest_adj):
         cashflow_projection_series_rappen = [
@@ -5564,9 +5658,9 @@ def build_target_payload_from_allocation(
         ]
     _mortgage_amortization_adj = mortgage_amortization_adjustment_series(
         all_positions,
-        projection_years,
+        projection_years, start_year=cashflow_totals["year"], retirement_year=getattr(mandate, "retirement_year", None),
         fx_source=fx_source,
-        target_currency=target_currency,
+        target_currency=target_currency, first_year_months=valuation_year_months(cashflow_totals["year"]),  # H285-01
     )
     if any(_mortgage_amortization_adj):
         cashflow_projection_series_rappen = [
@@ -5681,8 +5775,9 @@ def build_target_payload_from_allocation(
     persisted_risky_bps = getattr(allocation, "risky_fraction_bps_at_generation", None)
     if persisted_risky_bps is not None:
         risky_fraction_total_bps = int(persisted_risky_bps)
-    else:
-        risky_fraction_total_bps = compute_portfolio_risky_fraction_bps(targets, building_block_rows)
+    # CCX P5 / M-2: sonst gilt der kanonische, suballokationsgewichtete Wert
+    # aus ``_enrich_sub_allocations_with_risk`` (oben) -- nicht mehr das
+    # ungewichtete BuildingBlock-Mittel, das ein zweiter Zahlenkanal war.
     risk_budget_bps = int(
         getattr(allocation, "risk_budget_bps_at_generation", None)
         if getattr(allocation, "risk_budget_bps_at_generation", None) is not None
@@ -5731,7 +5826,7 @@ def build_target_payload_from_allocation(
     rebuild_effective_tax_projection = _project_estimated_wealth_tax_cashflow(
         mandate,
         _tax_removal_wealth_basis_rappen(
-            investable_advisory_wealth_rappen, total_wealth_rappen
+            advisory_wealth_rappen, total_wealth_rappen  # A-4/A-11: ganze Beratungsbasis
         ),
         len(cashflow_projection_series_rappen),
         start_year=cashflow_totals["year"],
@@ -5824,8 +5919,18 @@ def build_target_payload_from_allocation(
             "total_wealth_rappen": int(total_wealth_rappen),
             "reserve_needed_rappen": int(reserve_needed_rappen),
             "external_reserve_rappen": int(external_reserve_rappen), "reserve_funding_ledger": reserve_ledger, "reserve_split": live_reserve_breakdown["reserve_split"],
-            "external_foundation_projection": external_foundation_projection,
+            "external_foundation_projection": external_foundation_projection, **mortality_table_constraint_fields(mandate),
         }
+    current_v5_snapshot_hash = _compute_input_snapshot_hash(  # H285-17c: v5 (mit Ziel-Bezeichnung) bleibt akzeptiert
+        advisory_positions=advisory_positions, all_positions=all_positions, cashflows=cashflows, goals=goals, advisory_wealth_rappen=advisory_wealth_rappen, total_wealth_rappen=total_wealth_rappen,
+        wealth_inflows=rebuild_wealth_inflows, projection_context=current_projection_context, snapshot_version=INPUT_SNAPSHOT_VERSION_FX_EFFECTIVE)
+    # K1 / E2E-03: v4-Hash (voller Kontext inkl. basis_id) des Bestands bleibt akzeptiert.
+    current_v4_snapshot_hash = _compute_input_snapshot_hash(
+        advisory_positions=advisory_positions, all_positions=all_positions, cashflows=cashflows, goals=goals,
+        advisory_wealth_rappen=advisory_wealth_rappen, total_wealth_rappen=total_wealth_rappen,
+        wealth_inflows=rebuild_wealth_inflows, projection_context=current_projection_context,
+        snapshot_version="strategy_inputs_v4_complete_goals",
+    )
     legacy_projection_context = dict(current_projection_context)
     legacy_projection_context.pop("fx_basis", None)
     current_projection_v3_snapshot_hash = _compute_input_snapshot_hash(
@@ -5855,7 +5960,8 @@ def build_target_payload_from_allocation(
         total_wealth_rappen=total_wealth_rappen,
     )
     accepted_current_snapshot_hashes = (
-        current_snapshot_hash,
+        current_snapshot_hash, current_v5_snapshot_hash,
+        current_v4_snapshot_hash,
         current_projection_v3_snapshot_hash,
         current_foundation_snapshot_hash,
         current_legacy_snapshot_hash,
@@ -5867,12 +5973,9 @@ def build_target_payload_from_allocation(
         stored_input_snapshot_hash
         and stored_input_snapshot_hash not in accepted_current_snapshot_hashes
     ):
-        raise StaleAllocationInputError(
-            "Die gespeicherte Soll-Allokation ist veraltet: Vermoegen, "
-            "Cashflows oder Ziele haben sich seit der Berechnung geaendert. "
-            "Bitte Strategie neu berechnen; alte Targets werden nicht mit "
-            "einer aktuellen Analyse kombiniert."
-        )
+        raise StaleAllocationInputError(mortality_table_stale_message(mortality_table_stale_cause(mandate, allocation)) or stale_allocation_message(  # K1 E2E-03/N-913-02 + H-310: wahre Ursache
+            fx_rates_changed_since(db, used_foreign_currencies(current_projection_context), allocation.created_at),
+            predates_fx_effective_hash(getattr(allocation, "effective_constraints_json", None))))
     if input_snapshot_check_only:
         # ALLOCATION-INPUT-STALENESS-001: Lese-Oberflaechen (Depot-Check,
         # Beratungsreport) brauchen nur die Anker-Aussage, nicht die
@@ -5893,7 +5996,10 @@ def build_target_payload_from_allocation(
         sub_allocations,
         cma,
     )
-    simulation = _build_simulation_payload(
+    cost_basis = stored_forecast_cost_basis(_stored_constraints)  # H-310c (6.5): gespeichert, Altlauf brutto -- nie die heutige Policy
+    wealth_tax_contract = report_wealth_tax_contract(mandate, target_replaced_tax_series_rappen=rebuild_effective_tax_projection, current_replaced_tax_series_rappen=_project_estimated_wealth_tax_cashflow(  # A-4
+        mandate, _tax_removal_wealth_basis_rappen(advisory_wealth_rappen, total_wealth_rappen), len(cashflow_projection_series_rappen), start_year=cashflow_totals["year"], inflation_series_bps=cf_inflation_series_bps, fx_source=fx_source, target_currency=target_currency))
+    simulation, goal_scope_projection = build_deterministic_projection(  # A-8: Hauptpfad = Plan-Scope + Steuer
         advisory_summary=advisory_summary,
         cashflow_projection_series_rappen=cashflow_projection_series_rappen,
         cma=cma,
@@ -5907,7 +6013,7 @@ def build_target_payload_from_allocation(
         total_summary=total_summary,
         total_liabilities_rappen=total_liabilities_rappen,
         external_foundation_projection=external_foundation_projection,
-        reserve_release_series_rappen=reserve_ledger.release_series_rappen,
+        reserve_ledger=reserve_ledger, goals=goals, goal_inflation_series_bps=goal_inflation_series_bps, wealth_tax_contract=wealth_tax_contract, cost_basis=cost_basis,
     )
     goal_analysis = _build_goal_analysis(
         goals=goals,
@@ -5922,13 +6028,9 @@ def build_target_payload_from_allocation(
         expected_death_year_offset=_expected_death_year_offset_from_mandate(
             mandate
         ),
-        advisory_path_series_rappen=simulation["target_mix_series_rappen"],
-        total_path_series_rappen=simulation[
-            "total_mix_target_series_rappen"
-        ],
-        reserve_ledger=reserve_ledger,
+        scope_projection=goal_scope_projection, reserve_ledger=reserve_ledger,  # A-8: Ziel auf seinem Prioritaets-Scope
     )
-    monte_carlo = _run_allocation_monte_carlo(
+    monte_carlo = memoized_allocation_monte_carlo(  # CCX-P3-FX: ein Lauf je Eingabestand
         advisory_summary=advisory_summary,
         cashflow_projection_series_rappen=cashflow_projection_series_rappen,
         goal_inflation_series_bps=goal_inflation_series_bps,
@@ -5948,7 +6050,8 @@ def build_target_payload_from_allocation(
         total_summary=total_summary,
         total_liabilities_rappen=total_liabilities_rappen,
         external_foundation_projection=external_foundation_projection,
-        reserve_release_series_rappen=reserve_ledger.release_series_rappen,
+        reserve_ledger=reserve_ledger,  # A-7: Freigaben je Ziel fuer die Scope-Pfade
+        wealth_tax_contract=wealth_tax_contract, cost_basis=cost_basis,  # R-00c
     )
     stored_optimizer_mode = str(
         getattr(allocation, "optimization_method", None) or "house_matrix"
@@ -5974,8 +6077,7 @@ def build_target_payload_from_allocation(
         monte_carlo,
         summaries_key="current_goal_summaries",
     )
-    goal_analysis = _merge_goal_analysis_with_monte_carlo(goal_analysis, monte_carlo, achievability=_stored_goal_achievability(allocation, log_invalid=False))
-    bucket_response = []
+    goal_analysis = apply_goal_shortfall_snapshot(_merge_goal_analysis_with_monte_carlo(goal_analysis, monte_carlo, achievability=_stored_goal_achievability(allocation, log_invalid=False)), allocation, monte_carlo)  # R-00d / H-310c
     current_amounts = advisory_summary.amounts_rappen
     label_map = {
         "equities": ("Aktien", targets["equities"], minimums["equities"], maximums["equities"]),
@@ -5984,22 +6086,9 @@ def build_target_payload_from_allocation(
         "alternatives": ("Alternative", targets["alternatives"], minimums["alternatives"], maximums["alternatives"]),
         "liquidity": ("Liquiditaet", targets["liquidity"], minimums["liquidity"], maximums["liquidity"]),
     }
-    for key in BUCKET_FIELDS:
-        label, target_bps, min_bps, max_bps = label_map[key]
-        current_amount = current_amounts[key]
-        current_bps = _bps(current_amount, advisory_wealth_rappen)
-        bucket_response.append(
-            {
-                "asset_class": label,
-                "current_weight_bps": current_bps,
-                "current_amount_rappen": current_amount,
-                "target_weight_bps": int(target_bps),
-                "target_amount_rappen": int(round(investable_advisory_wealth_rappen * target_bps / 10000)) if investable_advisory_wealth_rappen else 0,
-                "delta_weight_bps": int(target_bps) - current_bps,
-                "band_min_bps": int(min_bps),
-                "band_max_bps": int(max_bps),
-            }
-        )
+    # KN3-B E2E4-02: Ist und Soll auf derselben Basis (eine Quelle mit Generate).
+    bucket_response = _bucket_rows(label_map, current_amounts, advisory_wealth_rappen,
+                                   investable_advisory_wealth_rappen, bps=_bps)
     live_rebalancing = None
     current_run = _current_recommendation_run(db, mandate.id)
     if current_run and not normalized_legacy_liquidity:
@@ -6018,7 +6107,7 @@ def build_target_payload_from_allocation(
             run=current_run,
             advisory_wealth_rappen=investable_advisory_wealth_rappen,
             fx_source=fx_source,
-            target_currency=target_currency,
+            target_currency=target_currency, external_depots=advisory_external_depots(db, mandate),
         )
     current_preferences_json = json.dumps(prefs, sort_keys=True, default=str)
     drift_warnings = _strategy_drift_warnings(
@@ -6037,8 +6126,8 @@ def build_target_payload_from_allocation(
     if raw_stress:
         try:
             parsed = json.loads(raw_stress)
-            if isinstance(parsed, dict):
-                stress_evaluations = parsed
+            if isinstance(parsed, dict):  # H-306 rest2: nie Lokalwerte
+                stress_evaluations = stored_stress_in_reference_currency(parsed)
         except (TypeError, ValueError) as exc:
             logger.warning(
                 "Stored stress_evaluations_json invalid for allocation %s: %s",
@@ -6053,7 +6142,7 @@ def build_target_payload_from_allocation(
             parsed_reasoning = json.loads(raw_reasoning)
             if isinstance(parsed_reasoning, list):
                 for item in parsed_reasoning:
-                    if isinstance(item, str) and item:
+                    if isinstance(item, str) and item and not is_unconverted_stress_line(item):
                         persisted_optimizer_reasoning.append(item)
                     elif isinstance(item, dict):
                         lf = item.get("limiting_factor")
@@ -6081,6 +6170,8 @@ def build_target_payload_from_allocation(
         mandate,
         assessment,
     )
+    messages = with_band_deviation_messages(messages, prefs.get("bands"), house_matrix, policy, reason=prefs.get("bandDeviationReason"),  # M3
+        reason_validator=validate_override_reason_quality, score_bucket=score_bucket, only_if_missing=True)  # aus dem Snapshot
     total_allocation_payload = _build_total_wealth_allocation(
         total_summary, mortgage_liabilities_rappen, total_wealth_rappen, targets,
         foundation_projection=external_foundation_projection,
@@ -6097,12 +6188,14 @@ def build_target_payload_from_allocation(
         "house_matrix_profile": house_matrix.profile_name,
         # BAND-DEVIATION-REASON-REQUIRED-001: Vergleichsbasis fuer das
         # Begruendungsfeld im Bandbreiten-Editor.
-        "house_matrix_bands": house_matrix_bands_payload(house_matrix, policy),
+        "house_matrix_bands": house_matrix_bands_payload(  # M2 / AA-7.2
+            house_matrix, policy, system_liquidity_floor_bps=system_liquidity_floor_from_allocation(allocation, prefs.get("bands")),
+        ),
         "score_bucket": score_bucket,
         "advisory_wealth_rappen": advisory_wealth_rappen,
         "investable_advisory_wealth_rappen": investable_advisory_wealth_rappen,
         "strategy_base_rappen": investable_advisory_wealth_rappen,
-        "total_wealth_rappen": total_wealth_rappen,
+        "total_wealth_rappen": total_wealth_rappen, "net_wealth_rappen": net_wealth_rappen,
         # Gesamtvermögens-Allokation (IST+SOLL) mit Immobilie als fixem Fundament.
         # Rein additiv/anzeigeseitig — Optimizer/Reserve/Ziele unberührt (2026-07-13).
         "total_allocation": total_allocation_payload,
@@ -6127,8 +6220,11 @@ def build_target_payload_from_allocation(
         "goal_achievability_basis_id": model_basis["optimization"]["basis_id"],
         "goal_analysis_basis_id": model_basis["reporting"]["basis_id"],
         "model_basis": model_basis,
-        "messages": messages,
+        "messages": messages + release_notice_messages(stored_risk_parameter_set(allocation)),
         "asset_class_risky_weights_bps": asset_risky_weights,
+        # CCX P5 / M-2: der bei der Berechnung gespeicherte Satz (integritaets-
+        # gebunden ueber allocation_context_hash), nie neu abgeleitet.
+        "risk_parameter_set": stored_risk_parameter_set(allocation),
         "expected_return_bps": metrics["expected_return_bps"],
         "expected_volatility_bps": metrics["expected_volatility_bps"],
         "capital_market_assumption_set": cma.assumption_set_name,
@@ -6136,7 +6232,7 @@ def build_target_payload_from_allocation(
         "reasoning": (
             [
                 "Verwendet die bestehende aktuelle Soll-Allokation.",
-                "Die Projektion wird zusaetzlich ueber normalverteilte Jahresrenditen als Pfadsimulation verdichtet.",
+                path_simulation_projection_sentence(prefs["simulation"], cma),  # AUDIT-2026-11 D1, H-311 WM-01
                 projection_horizon["sentence"],
             ]
             + (
@@ -6157,14 +6253,75 @@ def build_target_payload_from_allocation(
         "asset_class_assumptions": asset_class_assumptions,
         "sub_asset_class_assumptions_reference": sub_asset_class_assumptions_reference,
         "simulation": simulation,
-        "monte_carlo": monte_carlo,
+                "monte_carlo": monte_carlo,
         "goal_analysis": goal_analysis,
-        "current_goal_analysis": current_goal_analysis,
+        "current_goal_analysis": current_goal_shortfall_rows(current_goal_analysis),  # R-00d: IST ohne Snapshot
         "live_rebalancing": live_rebalancing,
         "stress_evaluations": stress_evaluations,
         "optimizer_goal_drivers": replayed_evidence["optimizer_goal_drivers"],
         "optimizer_goal_driver_evidence": replayed_evidence["optimizer_goal_driver_evidence"],
         "objective_contract_evidence": replayed_evidence["objective_contract_evidence"],
+    }
+
+
+def _implementation_metrics(target_payload: dict, cma: CapitalMarketAssumption, positions: list[dict]) -> dict:
+    """PO-04 (Audit 2026-11): Rendite/Volatilitaet des UMGESETZTEN Portfolios.
+
+    Bewertet die Sub-Klassen der gewaehlten Produkte mit denselben CMA-Sub-
+    Annahmen wie die SAA (_expected_metrics, keine neuen Werte). Stimmt ein
+    Bucket mit der SAA ueberein, werden dessen SAA-Zeilen unveraendert
+    uebernommen; ohne jede Abweichung sind die Kennzahlen identisch.
+    """
+    def _bucket(label) -> str | None:
+        return _ASSET_CLASS_LABEL_TO_BUCKET.get(_norm_text(label))
+
+    saa_rows = [r for r in target_payload.get("sub_allocations") or [] if int(r.get("target_weight_bps") or 0) > 0]
+    saa: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    impl: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for row in saa_rows:
+        saa[_bucket(row.get("asset_class"))][str(row.get("sub_asset_class") or "")] += int(row["target_weight_bps"])
+    for pos in positions:
+        impl[_bucket(pos.get("asset_class"))][str(pos.get("sub_asset_class") or "")] += int(pos.get("target_weight_bps") or 0)
+    saa_ret, saa_vol = int(target_payload["expected_return_bps"]), int(target_payload["expected_volatility_bps"])
+    deviating = sorted({sub for b in set(saa) | set(impl) for sub in set(saa[b]) | set(impl[b]) if saa[b].get(sub, 0) != impl[b].get(sub, 0)})
+    ret, vol = saa_ret, saa_vol
+    if deviating:
+        rows = [r for r in saa_rows if dict(saa[_bucket(r.get("asset_class"))]) == dict(impl[_bucket(r.get("asset_class"))])]
+        rows += [
+            {"asset_class": BUCKET_LABELS[b], "sub_asset_class": sub, "target_weight_bps": w}
+            for b, subs in impl.items() if b and dict(subs) != dict(saa[b]) for sub, w in subs.items() if w > 0
+        ]
+        targets = {key: sum(impl[key].values()) for key in BUCKET_FIELDS}
+        metrics = _expected_metrics(targets, cma, rows)
+        ret, vol = int(metrics["expected_return_bps"]), int(metrics["expected_volatility_bps"])
+    # N-856-6: Gewichtssumme != 10'000 (Luecke PO-08, manuelle Positionen) und
+    # nicht zuordenbare Positionen werden NICHT normiert (die Behandlung der
+    # Luecke ist Owner-Entscheid), aber ausgewiesen: beide senken die Momente.
+    weight_sum = sum(int(p.get("target_weight_bps") or 0) for p in positions)
+    unmapped = sum(impl[None].values()) if None in impl else 0
+    caveat = (f" Positionsgewichte {weight_sum / 100:.2f}% statt 100%" if weight_sum != 10000 else "") + (
+        f", davon {unmapped / 100:.2f}% ohne zuordenbare Anlageklasse (nicht bewertet)" if unmapped else "")
+    return {
+        "expected_return_bps": ret,
+        "expected_volatility_bps": vol,
+        "saa_expected_return_bps": saa_ret,
+        "saa_expected_volatility_bps": saa_vol,
+        "implementation_metrics": {
+            # N-856-4: Bedeutungs-Version von expected_* (ab PO-04 = Umsetzung).
+            "metrics_basis": "implementation_v1",
+            "basis": "umsetzung",
+            "label": "Kennzahlen des umgesetzten Portfolios (Sub-Klassen der gewaehlten Produkte, CMA-Sub-Annahmen der SAA)",
+            "saa_label": "Kennzahlen der strategischen Soll-Allokation (SAA)",
+            "deviates_from_saa": bool(deviating),
+            "deviating_sub_asset_classes": deviating,
+            "position_weight_sum_bps": weight_sum,
+            "unmapped_weight_bps": unmapped,
+        },
+        "warning": (
+            f"Kennzahlen der Umsetzung weichen von der SAA ab (Produktersatz, abweichende Sub-Klassen: {', '.join(deviating)}). "
+            "Erwartete Rendite und Volatilitaet beschreiben das umgesetzte Portfolio; die SAA-Kennzahlen sind separat ausgewiesen."
+            + (f" Hinweis:{caveat}; die Kennzahlen sind darauf nicht normiert." if caveat else "")
+        ) if deviating else None,
     }
 
 
@@ -6176,8 +6333,8 @@ def build_recommendation_payload_from_run(
     preferences: dict | None,
 ) -> dict:
     jurisdiction = resolve_pack(mandate).code
-    current_policy, current_cma = ensure_runtime_reference_data(
-        db, user_id, jurisdiction=jurisdiction, tenant_id=getattr(mandate, "tenant_id", None) or None,
+    current_policy, current_cma = ensure_runtime_reference_data(  # H11: Lesepfad ohne Seeding
+        db, user_id, jurisdiction=jurisdiction, tenant_id=getattr(mandate, "tenant_id", None) or None, seed=False,
     )
 
     allocation = None
@@ -6254,7 +6411,7 @@ def build_recommendation_payload_from_run(
         preferences=preferences,
     )
     advisory_wealth_rappen = int(target_payload["advisory_wealth_rappen"] or 0)
-    investable_advisory_wealth_rappen = int(target_payload.get("investable_advisory_wealth_rappen") or advisory_wealth_rappen)
+    investable_advisory_wealth_rappen = resolve_investable_wealth_rappen(target_payload, advisory_wealth_rappen)  # N-858-11: 0 != fehlt
     positions = db.query(RecommendationPosition).filter(
         RecommendationPosition.run_id == run.id,
     ).order_by(RecommendationPosition.target_weight_bps.desc()).all()
@@ -6285,7 +6442,7 @@ def build_recommendation_payload_from_run(
         # Diese Funktion hat (anders als build_target_payload_from_allocation)
         # keine eigene fx_source-Herleitung -- frisch aufgesetzt.
         from services.currency.fx_rates import FXRateSource
-        _brpfr_fx_source = FXRateSource.from_db_for_model(db)
+        _brpfr_fx_source = FXRateSource.from_db_strict_for_model(db, tenant_id=getattr(mandate, "tenant_id", None))  # CCX-P3-FX N-909-01
         _brpfr_target_currency = str(getattr(mandate, "base_currency", "CHF") or "CHF").upper()
         live_rebalancing = build_live_rebalancing_payload(
             db=db,
@@ -6294,7 +6451,7 @@ def build_recommendation_payload_from_run(
             advisory_wealth_rappen=investable_advisory_wealth_rappen,
             positions=positions,
             fx_source=_brpfr_fx_source,
-            target_currency=_brpfr_target_currency,
+            target_currency=_brpfr_target_currency, external_depots=advisory_external_depots(db, mandate),
         )
     live_positions_by_id = {
         item["id"]: item for item in ((live_rebalancing or {}).get("position_drifts") or [])
@@ -6308,12 +6465,15 @@ def build_recommendation_payload_from_run(
         }
 
     warnings: list[str] = []
+    if investable_advisory_wealth_rappen <= 0 < advisory_wealth_rappen:
+        warnings.append(ZERO_STRATEGY_BASE_WARNING)
     if stale_recommendation_targets:
         warnings.append(
             "Die gespeicherte Empfehlung basiert auf einer frueheren Soll-Allokation. "
             "Bitte Empfehlung neu berechnen, bevor Umsetzung oder Rebalancing beurteilt werden."
         )
     positions_payload = []
+    ter_terms = run_ter_lookup(db, run)  # C-COMP-02
     for position in positions:
         product = products_by_id.get(position.product_id)
         if not product:
@@ -6348,7 +6508,8 @@ def build_recommendation_payload_from_run(
                 "sub_asset_class": product.sub_asset_class,
                 "source_sub_asset_classes": [],
                 "currency": product.currency,
-                "ter_bps": product.ter_bps,
+                "ter_bps": ter_terms(product.id)[1],  # C-COMP-02: nur gebundene Evidenz
+                "ter_status": ter_terms(product.id)[0],  # K1 / PE-S
                 "target_weight_bps": int(position.target_weight_bps or 0),
                 "target_amount_rappen": int(position.target_amount_rappen or 0),
                 "rationale": position.rationale,
@@ -6386,6 +6547,8 @@ def build_recommendation_payload_from_run(
             }
         )
 
+    impl_metrics = _implementation_metrics(target_payload, cma, positions_payload)
+    warnings.extend([impl_metrics["warning"]] if impl_metrics["warning"] else [])
     avg_ter_bps = _average_ter_bps(positions_payload)
     missing_ter_count = _missing_ter_positions_count(positions_payload)
     ter_coverage_bps = _ter_coverage_bps(positions_payload)
@@ -6400,8 +6563,7 @@ def build_recommendation_payload_from_run(
         "implementation_steps": _implementation_steps(target_payload["buckets"], investable_advisory_wealth_rappen),
         "advisory_wealth_rappen": advisory_wealth_rappen,
         "investable_advisory_wealth_rappen": investable_advisory_wealth_rappen,
-        "expected_return_bps": int(target_payload["expected_return_bps"]),
-        "expected_volatility_bps": int(target_payload["expected_volatility_bps"]),
+        **{k: v for k, v in impl_metrics.items() if k != "warning"},  # PO-04
         "average_ter_bps": avg_ter_bps,
         "average_ter_coverage_bps": ter_coverage_bps,
         "missing_ter_positions_count": missing_ter_count,
@@ -6453,13 +6615,16 @@ def generate_recommendation_run(
     # WP2 (Engine-Wiring Jurisdiktion, 2026-07-31): einmal pro Lauf aufgeloest.
     run_context = build_run_context(mandate)  # X2b: einmal pro Lauf
     jurisdiction = run_context.jurisdiction
-    ensure_default_products(db, jurisdiction=jurisdiction)
+    # EXE-P (H-187): kein Muster-Fondskatalog in Produktion/EXE; H285-14: nie neben einem eigenen Universum
+    seed_samples = not settings.production_mode and not firm_has_own_product_universe(db, mandate)
+    if seed_samples:
+        ensure_default_products(db, jurisdiction=jurisdiction)
     # 2026-08-22 (hedgingRequired-Katalogluecke): additiver Backfill, laeuft
     # unabhaengig davon ob ensure_default_products() oben tatsaechlich
     # geseedet hat (der ist idempotent pro-Produkt, nicht "Katalog leer?").
     # Gleiche Jurisdiktions-Gate wie ensure_default_products() -- die
     # HEDGED_PRODUCT_VARIANTS sind CH-spezifische Sub-Asset-Class-Namen.
-    if jurisdiction in (None, "CH"):
+    if jurisdiction in (None, "CH") and seed_samples:
         ensure_hedged_product_variants(db)
     _normalize_preferences(preferences)  # fail-fast Vokabular; wirksam: TA-Snapshot unten
     policy, cma = ensure_runtime_reference_data(
@@ -6597,6 +6762,11 @@ def generate_recommendation_run(
             ),
         }, ensure_ascii=False)
 
+    # H-212 C-H212-958-02/-04: EIN Resolver (Tenant-sichtbar, aktiv, Positivliste);
+    # leerer Pool -> typisierter Block VOR jeder Laufanlage.
+    from services.product_eligibility import ProductEvidenceContext, customer_exclusion_evidence, derive_service_mode, is_eligible_candidate, mandate_tenant_id, require_configured_product_universe, snapshot_run_product_evidence
+    products = resolve_product_pool(db, mandate, run_context=run_context)
+    require_configured_product_universe(products, jurisdiction=jurisdiction)
     now = _now()
     run = RecommendationRun(
         id=new_uuid(),
@@ -6622,17 +6792,13 @@ def generate_recommendation_run(
     db.flush()
 
     score_bucket = _risk_score_bucket(assessment)
-    # REC-001 (Codex-Audit): vorher ohne Tenant-Filter -- private Produkte
-    # ANDERER Tenants konnten hier in die Empfehlung eines fremden Mandats
-    # einfliessen. Siehe _tenant_visible_products_query()-Docstring in
-    # services/portfolio_engine_payload.py fuer die volle Herleitung.
-    products = _tenant_visible_products_query(db, mandate).all()
-    products = _filter_products_by_universe(db, mandate, products, run_context=run_context)
     sub_allocations = [s for s in target_payload["sub_allocations"] if int(s.get("target_weight_bps") or 0) > 0]  # Kontextzeilen (0 bps) ohne Position
     advisory_wealth_rappen = int(target_payload["advisory_wealth_rappen"] or 0)
-    investable_advisory_wealth_rappen = int(target_payload.get("investable_advisory_wealth_rappen") or advisory_wealth_rappen)
+    investable_advisory_wealth_rappen = resolve_investable_wealth_rappen(target_payload, advisory_wealth_rappen)  # N-858-11: 0 != fehlt
     prefs = _normalize_preferences(preferences)
     warnings = [legacy_snapshot_warning] if legacy_snapshot_warning else []
+    if investable_advisory_wealth_rappen <= 0 < advisory_wealth_rappen:
+        warnings.append(ZERO_STRATEGY_BASE_WARNING)
     # ESG-THEME-EXCLUSION-EFFECTIVE-001 (Audit 2026-10-14): sobald ein Thema
     # ausgeschlossen/untergewichtet ist (direkt oder via negative_screening),
     # wird offengelegt, dass der Filter auf der Katalog-Klassifikation beruht
@@ -6648,26 +6814,25 @@ def generate_recommendation_run(
 
     # CERT-PRODUCT-ELIGIBILITY-001 (2026-10-09, Schritt 6/7): service_mode
     # wird serverseitig aus dem Mandat abgeleitet (nie vom Client), einmal
-    # pro Lauf, und bindet den governed-rule-Eligibility-Kern ein. Der
-    # der fruehere Suitability-Relaxation-Fallback-Pfad ist entfernt -- ein
-    # Produkt ausserhalb seines Risikobands/Service-Modus wird nicht mehr
-    # als letzter Ausweg wieder zum Kandidaten (Spec Section 9.2).
-    from services.product_eligibility import derive_service_mode, is_eligible_candidate, mandate_tenant_id
+    # pro Lauf, und bindet den governed-rule-Eligibility-Kern ein. Der fruehere
+    # Suitability-Relaxation-Fallback ist entfernt -- ein Produkt ausserhalb seines
+    # Risikobands/Service-Modus wird nie mehr Ausweich-Kandidat (Spec Section 9.2).
     service_mode, run_tenant_id = derive_service_mode(mandate), mandate_tenant_id(mandate)
+    exclusion_evidence = customer_exclusion_evidence(db, mandate)  # E2b N1: nur belegte Produkte
 
     # Beide Praedikate sind schleifeninvariant (haengen nicht von `sub` ab).
     # Vorher stand die Liste IN der Schleife: 351 statt 36 DB-Abfragen pro
     # Generate-Lauf. Bit-identisch, byte-exakt per Golden-Snapshot verifiziert.
-    eligible_products = [
-        product for product in products
-        if _product_matches_constraints(product, prefs, score_bucket, jurisdiction_ctx=jurisdiction_ctx)
-        and is_eligible_candidate(db, product, service_mode=service_mode, score_bucket=score_bucket, jurisdiction=jurisdiction, tenant_id=run_tenant_id)
-    ]
+    eligible_products = eligible_slot_products(  # H-215: eine Kandidatenquelle mit der Bereitschaftsanzeige
+        products, prefs, score_bucket, jurisdiction_ctx=jurisdiction_ctx, exclusion_evidence=exclusion_evidence,
+        is_eligible=lambda product: is_eligible_candidate(db, product, service_mode=service_mode, score_bucket=score_bucket, jurisdiction=jurisdiction, tenant_id=run_tenant_id))
+    product_evidence = ProductEvidenceContext(db, mandate, eligible_products)  # C-COMP-02
+    if exclusion_evidence is not None:
+        exclusion_evidence.raise_if_uncovered(eligible_products, sub_allocations, lambda ps, sub_name, asset: slot_candidates(ps, sub_name, asset, _norm_text))
 
     theme_diag = ThemeGapDiagnosis(db, products, prefs, score_bucket, service_mode=service_mode, jurisdiction=jurisdiction, jurisdiction_ctx=jurisdiction_ctx, tenant_id=run_tenant_id)
     for sub in sub_allocations:
-        exact = [product for product in eligible_products if str(product.sub_asset_class or "") == str(sub["sub_asset_class"])]
-        used_fallback = False
+        exact, candidates, used_fallback = slot_choice(eligible_products, sub["sub_asset_class"], sub["asset_class"], _norm_text)  # N-901-05/H-215: eine Slot-Regel
         suitability_block_hint = None
         if not exact:
             suitability_block_hint = _suitability_block_hint(
@@ -6678,12 +6843,8 @@ def generate_recommendation_run(
             products, sub["sub_asset_class"], sub["asset_class"], prefs, score_bucket, jurisdiction_ctx=jurisdiction_ctx,
         )
         theme_gap_hint = None if exact else theme_diag.hint(sub)  # THEME-MISSINGNESS-001
-        candidates = exact
         if not candidates:
-            candidates = [product for product in eligible_products if _norm_text(product.asset_class) == _norm_text(sub["asset_class"])]
-            used_fallback = bool(candidates)
-        if not candidates:
-            warnings.append(f"Kein passendes Produkt fuer {sub['sub_asset_class']} gefunden." + (f" {esg_gap_hint}." if esg_gap_hint else ""))
+            warnings.append(f"Kein passendes Produkt für {sub['sub_asset_class']} gefunden." + (f" {esg_gap_hint}." if esg_gap_hint else ""))
             missing_sub_classes.append({
                 "sub_asset_class": str(sub["sub_asset_class"]),
                 "asset_class": str(sub["asset_class"]),
@@ -6692,24 +6853,20 @@ def generate_recommendation_run(
                 "theme_gap_hint": theme_gap_hint,
             })
             continue
-        ranked = sorted(
-            candidates,
-            key=lambda product: _product_score(product, sub["sub_asset_class"], prefs, jurisdiction_ctx=jurisdiction_ctx),
-            reverse=True,
-        )
-        best = ranked[0]
+        # PO-13: stabiler Tie-Break (ISIN, dann ID) statt DB-Reihenfolge; C-COMP-02: nur belegte Kosten zaehlen
+        best = min(candidates, key=lambda product: _product_selection_key(product, sub["sub_asset_class"], prefs, jurisdiction_ctx=jurisdiction_ctx, evidence=product_evidence))
         target_amount = int(round(investable_advisory_wealth_rappen * int(sub["target_weight_bps"]) / 10000))
         rationale = sub["rationale"]
         if used_fallback:
             rationale = rationale + f"; Fallback aus {sub['sub_asset_class']}, da keine geeignete exakte Produktabdeckung verfuegbar war"
             if suitability_block_hint:
                 rationale = rationale + f"; {suitability_block_hint}"
-                warnings.append(f"{sub['sub_asset_class']}: exakte Produktumsetzung nicht moeglich. {suitability_block_hint}")
+                warnings.append(f"{sub['sub_asset_class']}: exakte Produktumsetzung nicht möglich. {suitability_block_hint}")
             elif esg_gap_hint:
                 rationale = rationale + f"; {esg_gap_hint}"
-                warnings.append(f"{sub['sub_asset_class']}: exakte Produktumsetzung nicht moeglich, Ersatz aus der Anlageklasse verwendet. {esg_gap_hint}.")
+                warnings.append(f"{sub['sub_asset_class']}: exakte Produktumsetzung nicht möglich, Ersatz aus der Anlageklasse verwendet. {esg_gap_hint}.")
             else:
-                warnings.append(f"{sub['sub_asset_class']}: exakte Produktumsetzung nicht moeglich, Core-Fallback verwendet.")
+                warnings.append(f"{sub['sub_asset_class']}: exakte Produktumsetzung nicht möglich, Ersatz aus dem Kernuniversum verwendet.")
         if depot_bank:
             rationale = rationale + f"; Umsetzung ueber {depot_bank}"
         existing = aggregated_positions.get(best.id)
@@ -6753,6 +6910,7 @@ def generate_recommendation_run(
 
     _validate_recommendation_concentration_limits(aggregated_positions, prefs)
     warnings.extend(w for w in [seed_unverified_run_warning(prefs, [e["product"] for e in aggregated_positions.values()])] if w)
+    run.sustainability_evidence_json = exclusion_evidence.snapshot([e["product"] for e in aggregated_positions.values()]) if exclusion_evidence is not None else None
 
     latest_prices = latest_price_snapshot(db, list(aggregated_positions.keys()))
     market_data_quality = summarize_price_quality(db, list(aggregated_positions.keys()))
@@ -6827,7 +6985,8 @@ def generate_recommendation_run(
                 "sub_asset_class": best.sub_asset_class,
                 "source_sub_asset_classes": source_subs,
                 "currency": best.currency,
-                "ter_bps": best.ter_bps,
+                "ter_bps": product_evidence.ter_bps(best),  # C-COMP-02: nur belegt
+                "ter_status": product_evidence.ter_status(best),  # K1 / PE-S
                 "target_weight_bps": position.target_weight_bps,
                 "target_amount_rappen": position.target_amount_rappen,
                 "rationale": position.rationale,
@@ -6869,7 +7028,7 @@ def generate_recommendation_run(
     # Kommentar am generate_target_allocation-Aufruf-Pendant weiter oben in
     # dieser Datei.
     from services.currency.fx_rates import FXRateSource
-    _run_fx_source = FXRateSource.from_db_for_model(db)
+    _run_fx_source = FXRateSource.from_db_strict_for_model(db, tenant_id=getattr(mandate, "tenant_id", None))  # CCX-P3-FX N-909-01
     _run_target_currency = str(getattr(mandate, "base_currency", "CHF") or "CHF").upper()
     live_rebalancing = build_live_rebalancing_payload(
         db=db,
@@ -6877,7 +7036,7 @@ def generate_recommendation_run(
         run=run,
         advisory_wealth_rappen=investable_advisory_wealth_rappen,
         fx_source=_run_fx_source,
-        target_currency=_run_target_currency,
+        target_currency=_run_target_currency, external_depots=advisory_external_depots(db, mandate),
     )
     live_positions_by_id = {
         item["id"]: item for item in ((live_rebalancing or {}).get("position_drifts") or [])
@@ -6910,6 +7069,8 @@ def generate_recommendation_run(
         item["rebalance_action_code"] = live_position.get("rebalance_action_code")
         item["rebalance_action_label"] = live_position.get("rebalance_action_label")
 
+    impl_metrics = _implementation_metrics(target_payload, cma, positions_payload)
+    warnings.extend([impl_metrics["warning"]] if impl_metrics["warning"] else [])
     avg_ter_bps = _average_ter_bps(positions_payload)
     missing_ter_count = _missing_ter_positions_count(positions_payload)
     ter_coverage_bps = _ter_coverage_bps(positions_payload)
@@ -6917,6 +7078,7 @@ def generate_recommendation_run(
         warnings.append(
             f"TER fehlt fuer {missing_ter_count} Position(en); Durchschnittskosten basieren nur auf bekannter TER-Abdeckung."
         )
+    snapshot_run_product_evidence(db, mandate, run)  # C-COMP-02: fail-closed vor Rueckgabe/Commit
     return {
         "run": run,
         "positions": positions_payload,
@@ -6924,8 +7086,7 @@ def generate_recommendation_run(
         "implementation_steps": _implementation_steps(target_payload["buckets"], investable_advisory_wealth_rappen),
         "advisory_wealth_rappen": advisory_wealth_rappen,
         "investable_advisory_wealth_rappen": investable_advisory_wealth_rappen,
-        "expected_return_bps": int(target_payload["expected_return_bps"]),
-        "expected_volatility_bps": int(target_payload["expected_volatility_bps"]),
+        **{k: v for k, v in impl_metrics.items() if k != "warning"},  # PO-04
         "average_ter_bps": avg_ter_bps,
         "average_ter_coverage_bps": ter_coverage_bps,
         "missing_ter_positions_count": missing_ter_count,

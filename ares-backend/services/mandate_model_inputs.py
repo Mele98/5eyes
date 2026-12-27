@@ -71,14 +71,14 @@ def validate_mortality_model_inputs(
         else:
             from services.mortality.horizon import mandate_reference_year
             model_year = mandate_reference_year(mandate)
-        from services.mortality.bfs import BFS_2020_2022
+        from services.mortality.bfs import BFS_PERIOD_TABLE
 
         current_age = model_year - birth_year
-        if current_age < 0 or current_age > int(BFS_2020_2022.max_age):
+        if current_age < 0 or current_age > int(BFS_PERIOD_TABLE.max_age):
             raise MandateModelInputError(
                 "Activated mortality simulation requires client_birth_year "
                 "in the supported BFS range "
-                f"(current age must be 0..{BFS_2020_2022.max_age})."
+                f"(current age must be 0..{BFS_PERIOD_TABLE.max_age})."
             )
         if getattr(mandate, "client_sex", None) not in ("M", "F"):
             raise MandateModelInputError(
