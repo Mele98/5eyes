@@ -49,7 +49,7 @@ from services.allocation_publication_gate import (
     assert_report_allocation_matches,
     customer_document_watermark,
 )
-from core.customer_terms import READONLY_VIEW_MODE, normalize_mode
+from core.customer_terms import READONLY_VIEW_MODE, cost_display_amounts, normalize_mode
 from services.document_archive import (
     archive_generated_pdf,
     content_hash_for,
@@ -59,7 +59,7 @@ from services.cost_disclosure import build_cost_disclosure, fee_agreement_missin
 from core import sustainability_preference as sustainability
 from core.reason_codes import DomainError, ReasonCode
 from services.portfolio_engine_payload import ESG_CUSTOMER_CLAIM_LABELS, run_ter_lookup
-from services.depot_check import wealth_basis_breakdown
+from services.depot_check import depot_check_view, fixed_reserve_notes, ist_bucket_display, wealth_basis_breakdown
 from services.portfolio_data_release_gate import holdings_age_note, mark_stale_external_values
 from services.recommendation_release_gate import (
     firm_display_name,
@@ -3073,6 +3073,7 @@ def _build_depotcheck_data(
     analysis: dict | None = None,
     without_holdings: bool = False,
     gate: tuple | None = None,
+    stored: bool = False,
 ) -> DepotCheckData:
     """Build the client-facing analysis of the recommended target portfolio.
 
@@ -3096,6 +3097,8 @@ def _build_depotcheck_data(
         bound_inputs_note,
         capture_depot_check_inputs,
         cma_binding_of,
+        holdings_changed_note,
+        holdings_changed_since_analysis,
     )
 
     dc, projection_gate = gate or _depotcheck_gate(mandate, db)
@@ -3178,7 +3181,7 @@ def _build_depotcheck_data(
         sub_allocations=_aggregate_depotcheck_sub_allocations(positions),
         risk_profile_label=str(strategy.risk_profile_label or "") or None,
         risk_metrics=risk_metrics,
-        buckets=dc.get("buckets") or {},
+        buckets=dc.get("buckets") or {},  # H-318b: die Tabelle wendet depot_check_view selbst an
         country_exposure_bps=dc.get("country_exposure_bps") or {},
         sector_exposure_bps=dc.get("sector_exposure_bps") or {},
         currency_exposure_bps=dc.get("currency_exposure_bps") or {},
@@ -3273,6 +3276,22 @@ def _build_depotcheck_data(
         # «für diesen Depotcheck nicht berechnet»).
         tracking_error_exante=dc.get("tracking_error_exante"),
         bond_credit_quality=dc.get("bond_credit_quality"),
+        # H-318b P1-5: ein gespeicherter (nicht soeben erzeugter) Depot-Check
+        # zum geaenderten Bestand traegt den Stand der Analyse sichtbar.
+        holdings_changed_note=(
+            holdings_changed_note(analysis) if analysis is not None and stored
+            and holdings_changed_since_analysis(db, mandate, analysis, as_of=date.fromisoformat(validity_day()))
+            else None),
+        # H-318b P2-2/P2-3: die Anzeige der Analyse (wie App/API); aeltere
+        # gespeicherte Analysen ohne ``ist_anzeige`` rechnen sie gleich nach.
+        ist_display=((dc.get("ist_anzeige") or ist_bucket_display(
+            depot_check_view(dc.get("buckets") or {}), dc.get("total_advisory_wealth_rappen")))
+            if analysis is not None and dc.get("ist_bewertung_status") == "vollstaendig" else None),
+        band_notes=([note for note in [(dc.get("depot_basis") or {}).get("erlaeuterung")] if note]
+                    + fixed_reserve_notes(dc.get("buckets") or {}, getattr(mandate, "base_currency", None)))
+        if not dc.get("soll_ausgeblendet") else [],
+        # H-318b (A318b2 P2-2): Basis bzw. typisierter Grund, direkt unter der Tabelle.
+        depot_basis_note=(dc.get("depot_basis") or {}).get("hinweis"),
     )
 
 
@@ -3564,7 +3583,7 @@ def get_depotcheck_pdf(
     try:
         if analysis_snapshot_id is not None:
             analysis = load_depot_check_analysis(db, mandate, analysis_snapshot_id)
-            data = _build_depotcheck_data(mandate, db, analysis=analysis)
+            data = _build_depotcheck_data(mandate, db, analysis=analysis, stored=True)
         else:
             # Strategie-Gates zuerst (ihre Meldung hat Vorrang, nichts wird gespeichert).
             gate = _depotcheck_gate(mandate, db)
@@ -3577,11 +3596,13 @@ def get_depotcheck_pdf(
                         created_by=current_user.id, created_at=_now_iso(), gate=gate[1],
                     )
                     _log_depot_check_rows(db, request, mandate, current_user, new_rows)
+                    stored = False
                 else:
                     analysis = load_depot_check_analysis(db, mandate)
                     if analysis is None:
                         raise ValueError(NO_ANALYSIS_MESSAGE)
-                data = _build_depotcheck_data(mandate, db, analysis=analysis, gate=gate)
+                    stored = True
+                data = _build_depotcheck_data(mandate, db, analysis=analysis, gate=gate, stored=stored)
                 db.commit()
     except LookupError as exc:
         db.rollback()
@@ -4283,6 +4304,12 @@ def _ki_money(rappen: int | None, currency: str) -> str:
     return format_amount_minor(rappen, currency)
 
 
+def _ki_shown(display: dict | None, rappen: int | None, currency: str) -> str:
+    if display and display.get("decimals") and rappen is not None:
+        return format_amount_minor(rappen, currency, decimals=2)
+    return _ki_money(rappen, currency)
+
+
 def _ki_bps(bps: int | None) -> str:
     # RC-CH-1 Teil 2b (G7): wie Kostenausweis (format_bps_as_pct, 2 Stellen).
     return format_bps_as_pct(bps, decimals=2)
@@ -4329,13 +4356,16 @@ def _kundeninformation_cost_parts(db: Session, mandate: Mandate, profile: dict) 
     except Exception as exc:  # noqa: BLE001 -- Kundeninformation darf nicht crashen
         logger.warning("Kundeninformation: Kostenausweis nicht verfuegbar: %s", exc)
         payload = {"data_pending": True}
+    # H-318b: Zeilen und Total aus der gemeinsamen Anzeigeverteilung (Summe geht auf).
+    display = cost_display_amounts(payload)
     if not payload.get("data_pending") and payload.get("evidence_status") != "blocked":
-        for item in payload.get("cost_items") or []:
+        for index, item in enumerate(payload.get("cost_items") or []):
             if not item.get("included_in_total", True):
                 continue
             cost_lines.append((
                 f"{item.get('label') or 'Kosten'} ({item.get('frequency') or ''})".strip(),
-                f"{_ki_bps(item.get('rate_bps'))} · {_ki_money(item.get('amount_rappen'), currency)}",
+                f"{_ki_bps(item.get('rate_bps'))} · "
+                f"{_ki_shown(display, display['items'][index] if display else item.get('amount_rappen'), currency)}",
             ))
     fee_missing = fee_agreement_missing(payload) and payload.get("evidence_status") != "blocked"
     if fee_missing:
@@ -4348,7 +4378,8 @@ def _kundeninformation_cost_parts(db: Session, mandate: Mandate, profile: dict) 
         cost_lines.append((
             "Total erstes Jahr",
             f"{_ki_bps(totals.get('first_year_bps'))} · "
-            f"{_ki_money(totals.get('first_year_rappen'), currency)}",
+            f"{_ki_shown(display, display['first_year_rappen'] if display else totals.get('first_year_rappen'),
+                         currency)}",
         ))
         note = (
             "Stand des aktuellen Ex-ante-Kostenausweises "
@@ -4356,6 +4387,8 @@ def _kundeninformation_cost_parts(db: Session, mandate: Mandate, profile: dict) 
             + ("; vorläufig, Empfehlung noch nicht freigegeben" if payload.get("source_run_status") != "Final" else "")
             + "). Massgebend ist der Kostenausweis."
         )
+        if display and display.get("hinweis"):
+            note += " " + display["hinweis"]  # H-318b P2-7: Verteilung auf ganze Einheiten erklaert
     retro: list[str] = []
     # N-890-04: Grundsatz der Firma (tenants.default_retrocession_reimbursement).
     if int(profile.get("tenant_default_retrocession_reimbursement") or 0):

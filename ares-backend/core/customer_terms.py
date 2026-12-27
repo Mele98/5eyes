@@ -1260,3 +1260,205 @@ def not_computed_line(title: str, reason_text: str | None = None) -> str:
     """«<Titel>: für diesen Depotcheck nicht berechnet[ (<Grund>)].»"""
     reason = f" ({reason_text})" if reason_text else ""
     return f"{title}: {NOT_COMPUTED_FOR_THIS_CHECK}{reason}."
+
+
+# H-318b P0 (Koordinator): ist eine Kostenart nicht ausweisbar, steht in der
+# Kostentabelle «nicht ausweisbar» (nie CHF 0 / 0.00 %), und die Totale, die
+# sie enthalten muessten, sind gekennzeichnet. Eine Textquelle fuer Kosten-
+# ausweis, Depotcheck-PDF, App und Reporting (services.cost_disclosure liest
+# Grundtexte und Satz von hier).
+NOT_DISCLOSABLE_TEXT = "nicht ausweisbar"
+TRANSACTION_NOT_DISCLOSABLE_LABEL = "Transaktionskosten Umsetzung"
+TOTAL_WITHOUT_TRANSACTION_TEXT = "ohne Transaktionskosten (nicht ausweisbar)"
+TURNOVER_NOT_VALUED_TEXT = "Transaktionskosten nicht ausweisbar – Depot zuerst bewerten (Depotcheck)."
+TURNOVER_GROUND_TEXTS = {
+    "keine_bewertung": "Für diese Empfehlung liegt keine Bewertung des Depots vor.",
+    "bestand_nicht_erfasst": "Der Bestand des Depots ist nicht erfasst.",
+    "teilbewertet": (
+        "Nicht jeder Titel des Depots ist bewertet; der Verkauf nicht bewerteter Titel wäre "
+        "in keiner Zahl enthalten."),
+    "anderer_lauf": "Die Bewertung des Depots gehört zu einem anderen Empfehlungslauf.",
+}
+
+
+def not_disclosable_transaction_row(payload) -> dict | None:
+    """Zeile «Transaktionskosten Umsetzung: nicht ausweisbar» mit Grund, wenn ein
+    berechneter Kostenausweis die Transaktionskosten nicht beziffern kann
+    (``transaction_cost_basis.status == "nicht_ausweisbar"``); sonst None."""
+    if not isinstance(payload, dict) or payload.get("data_pending"):
+        return None
+    basis = payload.get("transaction_cost_basis")
+    if not isinstance(basis, dict) or basis.get("status") != "nicht_ausweisbar":
+        return None
+    ground = TURNOVER_GROUND_TEXTS.get(str(basis.get("grund") or ""), "")
+    return {"label": TRANSACTION_NOT_DISCLOSABLE_LABEL, "frequency": "einmalig",
+            "basis_label": f"{TURNOVER_NOT_VALUED_TEXT} {ground}".strip()}
+
+
+def cost_total_label(label: str, payload) -> str:
+    """Totalzeile mit einmaligen Kosten; sind die Transaktionskosten nicht
+    ausweisbar, traegt sie den Vermerk «ohne Transaktionskosten»."""
+    if not_disclosable_transaction_row(payload) is not None:
+        return f"{label} {TOTAL_WITHOUT_TRANSACTION_TEXT}"
+    return label
+
+
+def cost_rate_rounding_note(item) -> str | None:
+    """H-318b P2-6: der Satz eines Kostenpostens ist auf ganze Basispunkte
+    gerundet; ergibt Satz x Basis nicht den ausgewiesenen Betrag, nennt die
+    Zeile den exakten Satz (4 Nachkommastellen), damit Satz und Betrag
+    nachrechenbar zusammenpassen. Sonst None."""
+    if not isinstance(item, dict):
+        return None
+    rate, amount, basis = item.get("rate_bps"), item.get("amount_rappen"), item.get("basis_rappen")
+    if rate is None or amount is None or not basis or int(basis) <= 0:
+        return None
+    if abs(int(rate) * int(basis) - int(amount) * 10000) <= 5000:  # auf den halben Rappen genau
+        return None
+    exact = int(amount) * 1_000_000 // int(basis)  # in 1/10000 %, kaufmaennisch gerundet
+    rest = (int(amount) * 1_000_000) % int(basis) * 2 >= int(basis)
+    exact += 1 if rest else 0
+    return f"Satz gerundet, exakt {exact // 10000}.{exact % 10000:04d} %"
+
+
+# H-318b (Koordinator-Selbstpruefung): die ausgewiesenen Zeilenbetraege einer
+# Kostentabelle ergeben in jedem Kanal exakt das ausgewiesene Total. Jede Zeile
+# einzeln kaufmaennisch zu runden, liess die Summe der Zeilen vom gerundeten
+# Total abweichen (Erstanlage: 21'600 + 1'750 + 4'872 = 28'222 bei «Total
+# laufend p.a.» CHF 28'221). Regel: «Gesamtkosten erstes Jahr» ist das
+# kaufmaennisch gerundete exakte Total; es wird per groesstem Rest auf
+# einmalig und laufend verteilt, diese je auf ihre Zeilen (ganze Einheiten).
+# Stimmen die Teilsummen mit der Einzelrundung ueberein, ergibt der groesste
+# Rest genau die kaufmaennische Rundung. Prozentsaetze bleiben exakt.
+COST_DISPLAY_RULE = "groesster_rest_ganze_einheiten"
+_COST_DISPLAY_UNIT = 100  # Rappen/Cents je ganze Einheit
+_COST_GROUPS = (("one_time_rappen", "einmalig"), ("annual_rappen", "jährlich"))
+
+
+def _half_up_units(minor: int) -> int:
+    return (2 * minor + _COST_DISPLAY_UNIT) // (2 * _COST_DISPLAY_UNIT)
+
+
+def _largest_remainder_units(target_units: int, amounts: list[int]) -> list[int]:
+    """Ganze Einheiten je Betrag, Summe exakt ``target_units``: abgerundete
+    Einheiten, die fehlenden an die groessten Reste (bei Gleichstand der
+    groessere Betrag, dann die fruehere Zeile)."""
+    floors = [amount // _COST_DISPLAY_UNIT for amount in amounts]
+    rests = [amount % _COST_DISPLAY_UNIT for amount in amounts]
+    order = sorted(range(len(amounts)), key=lambda i: (-rests[i], -amounts[i], i))
+    missing = target_units - sum(floors)
+    if not 0 <= missing <= len(amounts):
+        raise ValueError("Ziel ausserhalb der Rundungsspanne")
+    for index in order[:missing]:
+        floors[index] += 1
+    return floors
+
+
+def cost_display_amounts(payload) -> dict | None:
+    """Anzeigebetraege (Rappen, Vielfache einer ganzen Einheit) einer
+    Kostentabelle: ``items`` parallel zu ``cost_items`` (None ohne Betrag),
+    dazu die drei Totale. Zeilen ausserhalb des Totals behalten ihren Betrag
+    (der Formatter rundet sie einzeln wie bisher).
+    Enthaelt eine Total-Gruppe einen Betrag unter einer Einheit, zeigt die
+    Tabelle Rappen (``decimals`` 2, exakt), damit nie «CHF 0» fuer einen
+    Betrag steht. None ohne berechneten Ausweis oder bei Totalen, die nicht
+    die Summe ihrer Zeilen sind (dann gilt der Rohbetrag)."""
+    if not isinstance(payload, dict) or payload.get("data_pending") or payload.get("evidence_status") == "blocked":
+        return None
+    items = [item if isinstance(item, dict) else {} for item in (payload.get("cost_items") or [])]
+    totals = payload.get("totals") if isinstance(payload.get("totals"), dict) else {}
+    members: dict[str, list[int]] = {key: [] for key, _freq in _COST_GROUPS}
+    for index, item in enumerate(items):
+        if item.get("amount_rappen") is None or not item.get("included_in_total", True):
+            continue
+        for key, frequency in _COST_GROUPS:
+            if item.get("frequency") == frequency:
+                members[key].append(index)
+    exact = {key: sum(int(items[i]["amount_rappen"]) for i in idx) for key, idx in members.items()}
+    if any(int(totals.get(key) or 0) != exact[key] for key in exact) or \
+            int(totals.get("first_year_rappen") or 0) != sum(exact.values()):
+        return None
+    shown: list[int | None] = [
+        None if item.get("amount_rappen") is None else int(item["amount_rappen"]) for item in items]
+    if any(0 < abs(shown[i]) < _COST_DISPLAY_UNIT for idx in members.values() for i in idx):
+        return {"rule": COST_DISPLAY_RULE, "decimals": 2, "items": shown, **exact,
+                "first_year_rappen": sum(exact.values()), "hinweis": None}
+    keys = [key for key, _freq in _COST_GROUPS]
+    first_year_units = _half_up_units(sum(exact.values()))
+    try:
+        group_units = dict(zip(keys, _largest_remainder_units(first_year_units, [exact[k] for k in keys])))
+        for key in keys:
+            idx = members[key]
+            for index, units in zip(idx, _largest_remainder_units(group_units[key], [shown[i] for i in idx])):
+                shown[index] = units * _COST_DISPLAY_UNIT
+    except ValueError:
+        return None
+    return {"rule": COST_DISPLAY_RULE, "decimals": 0, "items": shown,
+            **{key: group_units[key] * _COST_DISPLAY_UNIT for key in keys},
+            "first_year_rappen": first_year_units * _COST_DISPLAY_UNIT,
+            "hinweis": cost_display_note(payload.get("currency"))}
+
+
+# H-318b P2-7 (Pruefer A318b2): die Verteilung wird unter jeder Kostentabelle
+# erklaert -- wer Satz x Basis nachrechnet, kann eine Zeile um weniger als eine
+# Einheit anders runden.
+_WHOLE_UNIT_NAMES = {"CHF": "Franken", "EUR": "Euro", "USD": "Dollar", "GBP": "Pfund"}
+
+
+def cost_display_note(currency) -> str:
+    """Fussnote unter der Kostentabelle (alle Kanaele, eine Quelle)."""
+    ccy = str(currency or "CHF").upper().strip() or "CHF"
+    unit = _WHOLE_UNIT_NAMES.get(ccy, f"ganze Einheiten {ccy}")
+    unit = unit if unit.startswith("ganze") else f"ganze {unit}"
+    return (f"Beträge auf {unit} so verteilt, dass sie das Total ergeben; "
+            f"Abweichung je Zeile unter {ccy} 1.")
+
+
+# H-318b (Pruefer A318b2 P1-1/P1-2/P2-1/P2-3): Texte zur Depotbasis des
+# Depotchecks. Die Strategiequoten (Beratungsbericht, Strategie) bleiben
+# unveraendert; nur der Depotcheck rechnet Ziel und Band auf den Depotwert um.
+# Platzhalter: {depot}, {reserve}, {rest}, {strategy} (formatierte Betraege).
+DEPOT_BASIS_APPLIED = "angewendet"
+DEPOT_BASIS_NOT_ASSESSABLE = "nicht_bewertbar"
+DEPOT_BASIS_REASON_INCOMPLETE = "ist_unvollstaendig"
+DEPOT_BASIS_REASON_DERIVED = "ist_abgeleitet"
+DEPOT_BASIS_REASON_BELOW_RESERVE = "depot_unter_reserve"
+DEPOT_BASIS_ASSUMPTION_TEXT = (
+    "Annahme: Die fixe Liquiditätsreserve der Strategie ({reserve}) wird ganz in diesem Depot gehalten."
+)
+# Kurzer Hinweis direkt unter der Tabelle (eine Zeile, haengt an der Tabelle);
+# die Erlaeuterung steht bei den Hinweisen darunter.
+DEPOT_BASIS_TEXTS = {
+    DEPOT_BASIS_APPLIED: "Ziel, Abweichung und Bandbreite in % des Depotwerts {depot}. " + DEPOT_BASIS_ASSUMPTION_TEXT,
+    # H-326 H1: auch das Band 0 % / 100 % steht auf der Depotbasis -> derselbe Wortlaut.
+    DEPOT_BASIS_REASON_BELOW_RESERVE: (
+        "Ziel, Abweichung und Bandbreite in % des Depotwerts {depot}. " + DEPOT_BASIS_ASSUMPTION_TEXT
+    ),
+    DEPOT_BASIS_REASON_INCOMPLETE: (
+        "Ziel und Bandbreite sind Quoten der Strategie, nicht auf das Depot umgerechnet: Der Bestand"
+        " ist nicht vollständig bewertet, der Depotwert ist daher nicht bekannt."
+    ),
+    DEPOT_BASIS_REASON_DERIVED: (
+        "Ziel und Bandbreite sind Quoten der Strategie, nicht auf das Depot umgerechnet: Der Bestand"
+        " ist ganz oder teilweise aus Zielbeträgen abgeleitet."
+    ),
+}
+DEPOT_BASIS_DETAIL_TEXTS = {
+    DEPOT_BASIS_APPLIED: (
+        "Die übrigen Anlageklassen teilen den Rest des Depots ({rest}) im Verhältnis der Strategie;"
+        " die Strategie selbst umfasst {strategy}."
+    ),
+    DEPOT_BASIS_REASON_BELOW_RESERVE: (
+        "Der Depotwert reicht nicht für die Reserve: Ziel ist 100 % Reserve, die übrigen Anlageklassen"
+        " haben Ziel 0 %."
+    ),
+}
+
+
+def depot_check_view(buckets) -> dict:
+    """H-318b (A318b2 P1-1): Anlageklassen, wie der DEPOTCHECK sie zeigt (API-
+    Anzeige, App, PDF): ``depot_basis`` ueberschreibt Ziel, Band, Status und
+    Abweichung, wo sie gilt; sonst die Strategiequoten. Beratungsbericht und
+    Reporting lesen ``buckets`` direkt (Strategiequoten)."""
+    return {key: ({**info, **info["depot_basis"]} if isinstance(info, dict) and info.get("depot_basis") else info)
+            for key, info in (buckets or {}).items()}

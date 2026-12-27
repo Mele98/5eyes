@@ -10,12 +10,15 @@ from copy import copy
 
 from datetime import date
 
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import CondPageBreak, KeepTogether, PageBreak, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus.flowables import Flowable, KeepInFrame
 
 from core.customer_terms import (
     CREDIT_QUALITY_TITLE,
     TE_EXANTE_TITLE,
+    cost_display_amounts,
     not_computed_line,
     sector_display_map,
     stress_legacy_local_note,
@@ -30,7 +33,7 @@ from services.pdf.components.backtest_metrics import (
     make_backtest_metrics_table,
 )
 from services.pdf.components.depotcheck_soll import (
-    fixed_reserve_notes,
+    dc_bucket_label,
     format_amount_text,
     make_concentration_table,
     make_credit_quality_table,
@@ -54,7 +57,7 @@ from services.pdf.components.single_report_disclaimer import (
 from services.pdf.components.stress_table import make_stress_table
 from services.pdf.components.wealth_chart import make_wealth_chart
 from services.pdf.styles import FONT_BOLD, FONT_DEFAULT, make_paragraph_styles
-from core.presentation_rounding import format_amount_minor, format_bps_as_pct
+from core.presentation_rounding import allocation_pct_texts, format_amount_minor, format_bps_as_pct
 from core.external_holdings_rule import recommendation_zero_message
 
 # H-306 Nachaudit: Performancediagramm (Querformat, Innenbreite 273 mm).
@@ -73,6 +76,7 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
     )
     with_ist = _with_ist(data)
 
+    cover_start = len(flowables)
     flowables.extend(make_single_report_cover(
         ctx,
         title="Depot-Check",
@@ -95,6 +99,11 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
             "Beratungsgrundlage für den Abgleich mit externen Depotunterlagen",
         ],
     ))
+    if data.holdings_changed_note:
+        # H-318b P1-5: gespeicherter Stand, heutiger Bestand weicht ab -- sichtbar
+        # auf dem Deckblatt, im Teil «Ihr heutiges Depot» und beim Datenstand.
+        flowables.append(Spacer(1, 3 * mm))
+        flowables.append(_age_note(data.holdings_changed_note))
     if data.wealth_basis_lines:
         # [INT] 3c (CIO 24.12., AUD-DC-03): Ueberleitung der drei Groessen gleich
         # unter dem Beratungsvermoegen des Deckblatts; dieselben Zeilen wie in
@@ -105,6 +114,10 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
             + "<br/>".join(_esc(str(line)) for line in data.wealth_basis_lines) + "</font>",
             make_paragraph_styles()["small_muted"],
         ))
+    # H-318b P2-5: das Deckblatt ist eine Einheit -- reicht es knapp ueber die
+    # Seite, wird es leicht verkleinert, statt eine einzelne Zeile der
+    # Ueberleitung allein auf eine Folgeseite zu stellen.
+    flowables[cover_start:] = [_FitOrFlow(flowables[cover_start:])]
     flowables.append(PageBreak())
 
     if with_ist:
@@ -257,6 +270,9 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         "und unvollständige Daten bleiben als solche erkennbar.",
     )
     flowables.append(make_cost_table(data.cost_disclosure, ctx.base_currency))
+    shown = cost_display_amounts(data.cost_disclosure)  # H-318b P2-7: Fussnote zur Verteilung
+    if shown and shown.get("hinweis"):
+        flowables.extend([Spacer(1, 1.5 * mm), _fallback(shown["hinweis"])])
     # H-316 §5.1: Vermoegensverwaltungskosten heute (Anbieter) gegen vorgeschlagen.
     flowables.append(Spacer(1, 4 * mm))
     flowables.extend(_section_block("Laufende Vermögensverwaltungskosten heute und vorgeschlagen"))
@@ -390,13 +406,109 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
             f'{_esc(_snapshot_identity_line(data))}</font>',
             make_paragraph_styles()["small"],
         ))
-    if data.holdings_age_note:
-        flowables.append(Paragraph(
-            f'<font name="{FONT_BOLD}" size="8.5" color="#475569">'
-            f'{_esc(data.holdings_age_note)}</font>',
-            make_paragraph_styles()["small"],
-        ))
+    for note in (data.holdings_age_note, data.holdings_changed_note):
+        if note:
+            flowables.append(Paragraph(
+                f'<font name="{FONT_BOLD}" size="8.5" color="#475569">{_esc(note)}</font>',
+                make_paragraph_styles()["small"],
+            ))
     return flowables
+
+
+def build_depotcheck_story(ctx: PDFContext, data: DepotCheckData) -> list:
+    """Flowables wie ``build_depotcheck_flowables``, je Seite als Einheit
+    gesetzt (H-318b P2-5, keine fast leeren Folgeseiten)."""
+    return _fit_page_bodies(build_depotcheck_flowables(ctx, data))
+
+
+#: H-318b P2-5: um hoechstens so viel darf ein Seiteninhalt verkleinert
+#: werden, damit ein knapper Ueberhang (eine Zeile, ein Absatz) nicht allein
+#: eine fast leere Folgeseite fuellt. Groessere Inhalte brechen normal um.
+_FIT_MIN_SCALE = 0.85
+
+
+class _BodyStart(Flowable):
+    """Unsichtbare Marke: hier beginnt der Inhalt einer Seite (nach Kopf und Einleitung)."""
+
+    def wrap(self, aW, aH):
+        return 0, 0
+
+    def draw(self):
+        return None
+
+
+class _FitOrFlow(Flowable):
+    """Seiteninhalt als Einheit: passt er (allenfalls leicht verkleinert, ab
+    ``_FIT_MIN_SCALE``) auf den Rest der Seite, steht er dort ganz; sonst
+    fliesst er normal (Tabellen brechen mit wiederholtem Kopf um)."""
+
+    def __init__(self, content: list):
+        super().__init__()
+        self._content = list(content)
+        # Fuer das Einpassen zaehlt der Inhalt: Einheiten (KeepTogether melden
+        # beim Umbruch absichtlich eine Riesenhoehe) und Bedingungsumbrueche
+        # werden aufgeloest -- auf einer Seite sind sie ohnehin erfuellt.
+        self._fit = _flat_content(content)
+        self._fit_box: KeepInFrame | None = None
+
+    def _natural(self, aW) -> float:
+        canv = getattr(self, "canv", None)
+        return sum(f.wrapOn(canv, aW, 100_000)[1] + f.getSpaceBefore() + f.getSpaceAfter() for f in self._fit)
+
+    def wrap(self, aW, aH):
+        natural = self._natural(aW)
+        if natural <= aH or (natural > 0 and aH / natural >= _FIT_MIN_SCALE):
+            self._fit_box = KeepInFrame(aW, aH, self._fit, mode="shrink")
+            self._fit_box.canv = getattr(self, "canv", None)
+            return self._fit_box.wrap(aW, aH)
+        self._fit_box = None
+        return aW, natural
+
+    def split(self, aW, aH):
+        if self._fit_box is not None:
+            return []
+        if len(self._content) == 1:  # eine Einheit (KeepTogether): deren eigener Umbruch
+            return self._content[0].splitOn(getattr(self, "canv", None), aW, aH)
+        return list(self._content)
+
+    def draw(self):
+        self._fit_box.drawOn(self.canv, 0, 0)
+
+
+def _flat_content(content) -> list:
+    out: list = []
+    for item in content:
+        if isinstance(item, KeepTogether):
+            out.extend(_flat_content(item._content))  # noqa: SLF001 - Inhalt der Einheit
+        elif isinstance(item, _FitOrFlow):
+            out.extend(item._fit)  # noqa: SLF001
+        elif not isinstance(item, CondPageBreak):
+            out.append(item)
+    return out
+
+
+def _fit_page_bodies(flowables: list) -> list:
+    """Fasst den Inhalt jeder Seite (von ``_BodyStart`` bis zum naechsten
+    Seitenumbruch) zu einem ``_FitOrFlow`` zusammen."""
+    out: list = []
+    body: list | None = None
+    for item in flowables:
+        if isinstance(item, _BodyStart):
+            if body:
+                out.append(_FitOrFlow(body))
+            body = []
+        elif isinstance(item, PageBreak) and body is not None:
+            if body:
+                out.append(_FitOrFlow(body))
+            body = None
+            out.append(item)
+        elif body is not None:
+            body.append(item)
+        else:
+            out.append(item)
+    if body:
+        out.append(_FitOrFlow(body))
+    return out
 
 
 def _with_ist(data: DepotCheckData) -> bool:
@@ -438,27 +550,54 @@ def _append_ist_part(flowables: list, ctx: PDFContext, data: DepotCheckData, adv
             ("TITEL NICHT IN DER EMPFEHLUNG", str(len(data.external_holdings))),
             ("LAUFENDE PRODUKTKOSTEN (TER)", _ist_ter_text(data)),
         ]))
-        if data.holdings_age_note:  # H-310b: Alterungshinweis bei den Stichtagen
-            flowables.append(Spacer(1, 2 * mm))
-            flowables.append(_age_note(data.holdings_age_note))
+        for note in (data.holdings_changed_note, data.holdings_age_note):  # H-318b P1-5 / H-310b
+            if note:
+                flowables.append(Spacer(1, 2 * mm))
+                flowables.append(_age_note(note))
+        flowables.append(Spacer(1, 4 * mm))
+        # H-318b P2-5: Kerntabelle (hoechstens sechs Zeilen) mit Titel als
+        # Einheit -- sie bricht nie nach der ersten Zeile um. Die Ueberleitung
+        # je Vermoegensposition (bei mehreren Depots lang) steht danach und
+        # darf umbrechen.
+        core = [_section_title("Anlageklassen heute, Ziel und Abweichung"), Spacer(1, 1 * mm),
+                make_ist_bucket_table(data.buckets, ccy, soll_hidden=data.soll_hidden, display=data.ist_display)]
+        if data.depot_basis_note and not data.soll_hidden:
+            # H-318b (A318b2 P2-2): die Basis der Spalten haengt an der Tabelle.
+            core += [Spacer(1, 0.8 * mm), _table_note(data.depot_basis_note)]
+        # Passt der Block knapp nicht mehr auf die Seite, wird er leicht
+        # verkleinert statt die halbe Seite leer zu lassen (_FitOrFlow); die
+        # Hinweise darunter fliessen normal.
+        flowables.append(_FitOrFlow([KeepTogether(core)]))
+        if not data.soll_hidden:
+            flowables.extend(_fallback(note) for note in data.band_notes)  # Punktband in CHF, wie die App
+        else:
+            flowables.append(_fallback("Die Zielallokation ist veraltet; Ziel, Abweichung und "
+                                       "Bandbreite werden erst nach der Neuberechnung gezeigt."))
         if data.wealth_basis_breakdown_lines:
             # H-310b A2: Depotwert und Beratungsvermoegen je Position abgestimmt,
             # keine Pauschalerklaerung (dieselben Zeilen wie in der App).
-            flowables.append(Spacer(1, 3 * mm))
+            flowables.append(Spacer(1, 4 * mm))
             flowables.append(Paragraph(
                 f'<font name="{FONT_DEFAULT}" size="9" color="#64748b"><b>{_esc(WEALTH_BREAKDOWN_TITLE)}</b><br/>'
                 + "<br/>".join(_esc(str(line)) for line in data.wealth_basis_breakdown_lines) + "</font>",
                 make_paragraph_styles()["small_muted"],
             ))
+        # H-318b P2-5: die Waehrungen gehoeren zur Zusammensetzung des Depots
+        # und stehen hier (vorher als Rest hinter der Positionstabelle auf
+        # einer fast leeren Folgeseite); Titel, Balken und Hinweis als Einheit.
+        currencies = [_section_title("Währungen im heutigen Depot"), Spacer(1, 1 * mm),
+                      make_exposure_bars(data.currency_exposure_bps)]
+        coverage = sum(int(v or 0) for v in (data.ist_currency_source_bps or {}).values())
+        if data.ist_currency_source_bps and coverage < 10000:
+            currencies.append(_fallback(
+                f"Die Währungszuordnung stützt sich auf Produktdaten für "
+                f"{format_bps_as_pct(coverage, decimals=1)} des Depots; der Rest ist "
+                "ohne belegte Zuordnung."
+            ))
         flowables.append(Spacer(1, 6 * mm))
-        flowables.extend(_section_block("Anlageklassen heute, Ziel und Abweichung"))
-        flowables.append(make_ist_bucket_table(data.buckets, ccy, soll_hidden=data.soll_hidden))
-        if not data.soll_hidden:
-            for note in fixed_reserve_notes(data.buckets, ccy):  # H-310b: Punktband in CHF
-                flowables.append(_fallback(note))
-        if data.soll_hidden:
-            flowables.append(_fallback("Die Zielallokation ist veraltet; Ziel, Abweichung und "
-                                       "Bandbreite werden erst nach der Neuberechnung gezeigt."))
+        flowables.append(KeepTogether(currencies))
+        # H-314 W4-5 / W4-6 (#1166): Kennzahlen des heutigen Depots nach der
+        # Zusammensetzung (Integration 4a: #1167 zieht die Waehrungen auf diese Seite).
         flowables.append(Spacer(1, 6 * mm))
         _append_tracking_error(flowables, data.tracking_error_exante)
         flowables.append(Spacer(1, 6 * mm))
@@ -476,17 +615,7 @@ def _append_ist_part(flowables: list, ctx: PDFContext, data: DepotCheckData, adv
             coverage_bps=data.concentration_hhi_coverage_bps))
         flowables.append(Spacer(1, 6 * mm))
         flowables.extend(_section_block("Grösste Positionen im Depot"))
-        flowables.append(make_ist_position_table(data.ist_top_positions, ccy))
-        flowables.append(Spacer(1, 6 * mm))
-        flowables.extend(_section_block("Währungen im heutigen Depot"))
-        flowables.append(make_exposure_bars(data.currency_exposure_bps))
-        coverage = sum(int(v or 0) for v in (data.ist_currency_source_bps or {}).values())
-        if data.ist_currency_source_bps and coverage < 10000:
-            flowables.append(_fallback(
-                f"Die Währungszuordnung stützt sich auf Produktdaten für "
-                f"{format_bps_as_pct(coverage, decimals=1)} des Depots; der Rest ist "
-                "ohne belegte Zuordnung."
-            ))
+        flowables.append(make_ist_position_table(data.ist_top_positions, ccy, display=data.ist_display))
     flowables.append(PageBreak())
 
     if data.external_holdings:
@@ -516,6 +645,8 @@ def _append_ist_part(flowables: list, ctx: PDFContext, data: DepotCheckData, adv
     other = [w for w in data.warnings if w not in depot]
     if data.holdings_age_note:  # H-310b: Alterungshinweis auch im Befund
         depot = [data.holdings_age_note, *depot]
+    if data.holdings_changed_note:  # H-318b P1-5
+        depot = [data.holdings_changed_note, *depot]
     _start_page(flowables, ctx, data, advisory_label, "Befund", _findings_intro(depot + other))
     flowables.extend(_section_block("Im heutigen Depot"))
     if depot:
@@ -696,6 +827,7 @@ def _start_page(
         make_paragraph_styles()["body"],
     ))
     flowables.append(Spacer(1, 4 * mm))
+    flowables.append(_BodyStart())
 
 
 def _section_block(text: str) -> list:
@@ -786,6 +918,15 @@ def _stress_note(text: str) -> list:
     return out
 
 
+def _table_note(text: str):
+    """H-318b (A318b2 P2-2): einzeilige Fussnote, die an ihrer Tabelle haengt."""
+    return Paragraph(
+        f'<font name="{FONT_DEFAULT}" size="8" color="#64748b"><i>{_esc(text)}</i></font>',
+        ParagraphStyle("DCTableNote", parent=make_paragraph_styles()["small_muted"], spaceBefore=0, spaceAfter=0,
+                       leading=9.5),
+    )
+
+
 def _fallback(text: str):
     return Paragraph(
         f'<font name="{FONT_DEFAULT}" size="9" color="#64748b"><i>{_esc(text)}</i></font>',
@@ -803,12 +944,11 @@ def _allocation_story(allocation_bps, profile: str | None) -> str:
     if not active:
         return "Noch keine Zielallokation dokumentiert."
     lead = active[0]
-    from services.pdf.styles import asset_class_label
-
+    shown = allocation_pct_texts(dict(active))  # H-318b P2-3: derselbe Wert wie die Balken
     return (
         f"Die Zielstruktur ist auf das Risikoprofil {profile or 'nicht dokumentiert'} "
-        f"ausgerichtet. Den grössten Anteil bildet {asset_class_label(lead[0])} "
-        f"mit {format_bps_as_pct(lead[1], decimals=1)}. Insgesamt werden {len(active)} "
+        f"ausgerichtet. Den grössten Anteil bildet {dc_bucket_label(lead[0])} "
+        f"mit {shown[lead[0]]}. Insgesamt werden {len(active)} "
         "Hauptanlageklassen kombiniert. Die Bandbreiten definieren den "
         "strategischen Handlungsrahmen und sind keine kurzfristigen Handelssignale."
     )

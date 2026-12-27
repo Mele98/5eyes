@@ -1129,6 +1129,20 @@ export interface CostDisclosureTotals {
   first_year_bps: number | null;
 }
 
+/** H-318b: ausgewiesene Betraege der Kostentabelle (core/customer_terms.py::
+ * cost_display_amounts). Die Zeilen ergeben exakt die Totale (groesster Rest,
+ * ganze Einheiten bei decimals 0); `items` parallel zu cost_items. */
+export interface CostDisclosureDisplayAmounts {
+  rule: string;
+  decimals: number;
+  items: (number | null)[];
+  one_time_rappen: number;
+  annual_rappen: number;
+  first_year_rappen: number;
+  /** H-318b P2-7: Fussnote zur Verteilung auf ganze Einheiten. */
+  hinweis?: string | null;
+}
+
 /** K-25c: Mehrwertsteuer auf die Dienstleistungskosten der Firma (Rappen). */
 export interface CostDisclosureVatAmounts {
   net_rappen: number;
@@ -1160,6 +1174,8 @@ export interface CostDisclosureData {
   product_cost_coverage_bps: number;
   cost_items: CostDisclosureItem[];
   totals: CostDisclosureTotals;
+  /** H-318b: fehlt bei aelteren Payloads (dann gilt der Rohbetrag). */
+  display_amounts?: CostDisclosureDisplayAmounts | null;
   is_complete: boolean;
   has_estimates: boolean;
   warnings: string[];
@@ -1179,6 +1195,9 @@ export interface CostDisclosureData {
   frozen_at?: string | null;
   source_run_status?: string | null;
   snapshot_schema_version?: number | null;
+  /** H-310b A1 / H-318b P0: Herkunft der Transaktionskosten-Basis;
+   * 'nicht_ausweisbar' -> eigene Zeile «nicht ausweisbar», Totale gekennzeichnet. */
+  transaction_cost_basis?: { status: string; grund?: string | null } | null;
 }
 
 /** C2-Wiring (2026-06-07): Stub-Type fuer engine_configuration.

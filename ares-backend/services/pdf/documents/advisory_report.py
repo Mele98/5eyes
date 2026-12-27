@@ -94,7 +94,9 @@ from services.pdf.components.advisory_palette import (
     PAGE_SIZE,
     make_advisory_styles,
 )
-from core.presentation_rounding import allocation_pct_texts, format_bps_as_probability, format_bps_loss_pct
+from core.presentation_rounding import (
+    allocation_pct_texts, format_bps_as_probability, format_bps_loss_pct, format_pp_bps, format_pp_difference_bps,
+)
 from services.pdf.components.mc_paths_chart import build_mc_paths_drawing, fan_value_basis_note
 from services.pdf.components.swiss_numbers import (
     format_bps_as_pct,
@@ -3287,7 +3289,7 @@ def _ab_metrics_table(policy_a: dict, policy_b: dict, styles: dict, net_equivale
             "Erwartete Rendite vor Gebühren",
             "expected_return_bps",
             format_bps_as_pct,
-            format_bps_signed_pct,
+            _signed_pp,
         ),
         # H-316 §5.4: gleich prominent nach der eigenen Gebuehr; Delta nur gleichwertig.
         ("Erwartete Rendite nach Gebühren", "expected_return_net_bps", format_bps_as_pct, format_bps_signed_pct),
@@ -3295,15 +3297,15 @@ def _ab_metrics_table(policy_a: dict, policy_b: dict, styles: dict, net_equivale
             "Erwartete Volatilität",
             "expected_volatility_bps",
             format_bps_as_pct,
-            format_bps_signed_pct,
+            _signed_pp,
         ),
-        ("TER", "expected_ter_bps", format_bps_as_pct, format_bps_signed_pct),
+        ("TER", "expected_ter_bps", format_bps_as_pct, _signed_pp),
         ("Sharpe", "sharpe_ratio_x100", _format_x100, _format_signed_x100),
         (
             "Max. risikobehafteter Anteil",
             "max_risky_fraction_bps",
             format_bps_as_pct,
-            format_bps_signed_pct,
+            _signed_pp,
         ),
     ]
     for label, key, fmt, delta_fmt in metric_rows:
@@ -3342,7 +3344,9 @@ def _ab_metrics_table(policy_a: dict, policy_b: dict, styles: dict, net_equivale
             Paragraph(_escape(label), styles["caption"]),
             Paragraph(_escape(fmt(a)), styles["caption_tabular"]),
             Paragraph(_escape(fmt(b)), styles["caption_tabular"]),
-            Paragraph(_escape(delta_fmt(b - a)), styles["caption_tabular"]),
+            # H-326 A4: Pp-Deltas aus den angezeigten Werten (Zeile geht auf: 4.2 % -> 4.0 % = -0.2 Pp).
+            Paragraph(_escape(format_pp_difference_bps(b, a) if delta_fmt is _signed_pp else delta_fmt(b - a)),
+                      styles["caption_tabular"]),
         ])
     reasons = []
     for policy in (policy_a, policy_b):
@@ -3372,7 +3376,6 @@ def _ab_bucket_diff_table(rows_in: list[dict], styles: dict) -> Table:
         _th("Delta B-A", styles),
     ]]
     for item in rows_in:
-        delta = int(item.get("delta_bps") or 0)
         rows.append([
             Paragraph(
                 _escape(_safe_string(item.get("label"))),
@@ -3382,7 +3385,8 @@ def _ab_bucket_diff_table(rows_in: list[dict], styles: dict) -> Table:
             ),
             Paragraph(_escape(format_bps_as_pct(item.get("a_bps"))), styles["caption_tabular"]),
             Paragraph(_escape(format_bps_as_pct(item.get("b_bps"))), styles["caption_tabular"]),
-            Paragraph(_escape(format_bps_signed_pct(delta)), styles["caption_tabular"]),
+            Paragraph(_escape(format_pp_difference_bps(int(item.get("b_bps") or 0), int(item.get("a_bps") or 0))),
+                      styles["caption_tabular"]),
         ])
 
     page_width, _ = PAGE_SIZE
@@ -3420,7 +3424,8 @@ def _ab_stress_diff_table(rows_in: list[dict], styles: dict) -> Table:
                 styles["caption_tabular"],
             ),
             Paragraph(
-                _escape(format_bps_signed_pct(item.get("delta_cumulative_return_bps"))),
+                _escape(format_pp_difference_bps(int(item.get("b_cumulative_return_bps") or 0),
+                                                 int(item.get("a_cumulative_return_bps") or 0))),
                 styles["caption_tabular"],
             ),
             Paragraph(
@@ -3462,6 +3467,11 @@ def _ab_policy_label(policy: dict) -> str:
         return f"{name} v{int(version)} ({suffix})"
     except (TypeError, ValueError):
         return f"{name} ({suffix})"
+
+
+def _signed_pp(bps) -> str:
+    """H-318b P2-8/A2: Differenz zweier Prozentangaben in Prozentpunkten (``+4.6 Pp``)."""
+    return format_pp_bps(bps)
 
 
 def _format_x100(value: int | float | None) -> str:

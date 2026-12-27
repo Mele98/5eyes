@@ -1190,6 +1190,86 @@
     "2538970000"
    ],
    "why": "JPY-Mandat: Speicher-Exponent 2 -> ganze Yen (vorher Exponent 0 = Faktor 100 zu gross)"
+  },
+  {
+   "id": "pp_450",
+   "fn": "pp_bps",
+   "args": [
+    450,
+    1
+   ],
+   "plain": "+4.5 Pp",
+   "screen": "+4.5\u00a0Pp",
+   "why": "H-318b A2: Differenz zweier Quoten in Prozentpunkten"
+  },
+  {
+   "id": "pp_negative_half_up",
+   "fn": "pp_bps",
+   "args": [
+    -225,
+    1
+   ],
+   "plain": "-2.3 Pp",
+   "screen": "\u22122.3\u00a0Pp",
+   "why": "Gleichstand vom Nullpunkt weg"
+  },
+  {
+   "id": "pp_zero_without_sign",
+   "fn": "pp_bps",
+   "args": [
+    4,
+    1
+   ],
+   "plain": "0.0 Pp",
+   "screen": "0.0\u00a0Pp",
+   "why": "auf 0 gerundet ohne Vorzeichen"
+  },
+  {
+   "id": "pp_ter_two_decimals",
+   "fn": "pp_bps",
+   "args": [
+    -4,
+    2
+   ],
+   "plain": "-0.04 Pp",
+   "screen": "\u22120.04\u00a0Pp",
+   "why": "TER-Delta mit zwei Nachkommastellen"
+  },
+  {
+   "id": "pp_difference_row_adds_up",
+   "fn": "pp_difference_bps",
+   "args": [
+    1924,
+    1325,
+    1
+   ],
+   "plain": "+5.9 Pp",
+   "screen": "+5.9\u00a0Pp",
+   "why": "H-318b A4: 19.2 % - 13.3 % = +5.9 Pp (Rohdifferenz waere +6.0)"
+  },
+  {
+   "id": "pp_difference_negative",
+   "fn": "pp_difference_bps",
+   "args": [
+    804,
+    945,
+    1
+   ],
+   "plain": "-1.5 Pp",
+   "screen": "\u22121.5\u00a0Pp",
+   "why": "8.0 % - 9.5 % = -1.5 Pp (Rohdifferenz waere -1.4)"
+  },
+  {
+   "id": "pp_difference_equal_display",
+   "fn": "pp_difference_bps",
+   "args": [
+    1004,
+    996,
+    1
+   ],
+   "plain": "0.0 Pp",
+   "screen": "0.0\u00a0Pp",
+   "why": "10.0 % - 10.0 % = 0.0 Pp (Rohdifferenz waere +0.1)"
   }
  ]
 }

@@ -154,6 +154,12 @@ def test_init_result_dict_has_all_top_level_keys():
         # H-314 W4-6 / W4-5: Bonitaet der Obligationen, Tracking Error ex ante
         "bond_credit_quality",
         "tracking_error_exante",
+        # H-318b P2-2/P1-6: Anzeige der IST-Tabelle (Summe 100.0 %) und
+        # Punktband-Hinweise in CHF (App und PDF aus einer Quelle)
+        "ist_anzeige",
+        "band_hinweise",
+        # H-318b (A318b2): Ziel/Band des Depotchecks auf den Depotwert (eigene Felder)
+        "depot_basis",
     }
     assert expected_keys == set(result.keys())
 

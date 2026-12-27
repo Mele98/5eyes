@@ -66,6 +66,15 @@ function forecastFeeScopeNote(result){
   return (basis&&typeof basis.note==='string'&&basis.note)?basis.note:FORECAST_FEE_SCOPE_NOTE;
 }
 
+// H-318b A2/A4 (H-326): Differenz zweier Quoten in Prozentpunkten aus EINER Quelle
+// (AresRounding = PDF/React). Mit `base`: Differenz der ANGEZEIGTEN Werte v - base
+// (half-up je Zelle), damit die Zeile aufgeht; ohne `base`: v ist schon die Differenz.
+function fmtPp(v,d,base){
+  if(v===null||v===undefined||v==='')return '\u2014';
+  var o={typography:'screen'},n=(d==null)?1:d;
+  return base==null?AresRounding.formatPpBps(v,n,o):AresRounding.formatPpDifferenceBps(v,base,n,o);
+}
+
 // R-00c: TER-Zeile des A/B-Vergleichs. Ohne gebundene Produktauswahl liefert der
 // Server expected_ter_bps = null (nie 0 als Ersatz): «nicht gebunden» statt Zahl;
 // sonst der echte Wert. Rueckgabe [A, B, Delta-Text, Delta-bps]. Gleiche Regel
@@ -75,7 +84,7 @@ function abTerCells(a,b,diff){
   var na=(a&&a.expected_ter_bps==null)||(b&&b.expected_ter_bps==null)||!a||!b;
   if(na)return [TER_NOT_BOUND_LABEL,TER_NOT_BOUND_LABEL,TER_NOT_BOUND_LABEL,0];
   var d=(diff&&diff.delta_expected_ter_bps)||0;
-  return [fmtPct(a.expected_ter_bps,2),fmtPct(b.expected_ter_bps,2),fmtSignedPct(d,2),d];
+  return [fmtPct(a.expected_ter_bps,2),fmtPct(b.expected_ter_bps,2),fmtPp(b.expected_ter_bps,2,a.expected_ter_bps),d];
 }
 
 function renderForecastFeeScopeNotes(result){

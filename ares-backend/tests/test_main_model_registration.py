@@ -439,7 +439,13 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # (0-500 bp), MonteCarloResponse.comparison_label (optional); Feld-Diff
 # api/openapi.json: 685 hinzugefuegte, 0 entfernte Zeilen (export_openapi.py;
 # TS-Typen per gen-api-types). Vorher 640a7176...df53b9.
-GOLDEN_OPENAPI_SHA256 = "155547f0cf499675cb91bcec1e542ab4780c6f60fcc5bd0c65ec0061f4fe8fa6"
+# H-318b (#1167): CostDisplayAmounts + optionales display_amounts im Kostenausweis;
+# kein Feld entfernt, kein Pfad geaendert (Feld-Diff api/openapi.json: 60 hinzugefuegte,
+# 0 entfernte Zeilen; export_openapi.py; TS-Typen per gen-api-types). Vorher 640a7176...df53b9.
+# Runde 3 (A318b2 P2-7): CostDisplayAmounts.hinweis (optional, +12 Zeilen, 0 entfernt).
+# Integration 4a (#1165/#1166 aus 3e + #1167): nachgemessen (Felder beider Seiten, keine entfernt;
+# api/openapi.json = export_openapi.py).
+GOLDEN_OPENAPI_SHA256 = "06aa8cd7144ead810cca4ef94b0d50f0f5588f6f11e7584135b0f74d613ec19a"
 
 _PROBE = """
 import hashlib, json
