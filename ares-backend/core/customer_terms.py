@@ -990,15 +990,44 @@ def _year_ranges(years) -> str:
     return ", ".join(out)
 
 
-def trading_calendar_missing_text(blocked_years, full_years: int, min_full_years: int) -> str:
-    """H-334 P2-5: Sperrgrund, wenn volle Jahre (auch) am Handelskalender
-    scheitern -- nicht «Zeitraum zu kurz»."""
+_COUNT_WORDS = {1: "einer", 2: "zwei", 3: "drei", 4: "vier", 5: "fünf", 6: "sechs",
+                7: "sieben", 8: "acht", 9: "neun", 10: "zehn", 11: "elf", 12: "zwölf"}
+
+
+def _series_labels(keys) -> list[str]:
+    keys = set(keys or ())
+    labels = [label for key, label in STRESS_BUCKET_LABELS.items() if key in keys]
+    return labels + sorted(keys - set(STRESS_BUCKET_LABELS))
+
+
+def trading_calendar_missing_text(blocked_parts, full_years: int, min_full_years: int) -> str:
+    """H-334 P2-5 / H-341 P2-C: Sperrgrund, wenn volle Jahre am Handelskalender
+    scheitern -- nicht «Zeitraum zu kurz». ``blocked_parts``: die Teiljahre mit
+    Kalendergrund (services.backtest_year_coverage.partial_years); Anzahl der
+    Reihen und Grund stehen in deren gespeicherter Entscheidung."""
+    parts = list(blocked_parts or ())
+    years = [int(p["year"]) for p in parts]
+    reasons = {code for p in parts for code in (p.get("reasons") or ())}
+    series = _series_labels({k for p in parts for k in (p.get("series_without_calendar") or ())})
+    why: list[str] = []
+    if "calendar_unknown" in reasons:
+        if series:
+            count = _COUNT_WORDS.get(len(series), str(len(series)))
+            word = "Kursreihe" if len(series) == 1 else "Kursreihen"
+            why.append(f"ist der Handelskalender von {count} {word} ({_join_de(series)}) nicht hinterlegt")
+        else:
+            why.append("ist der Handelskalender einer Kursreihe nicht hinterlegt")
+    if "calendar_not_confirmed" in reasons:
+        why.append("ist der Handelskalender noch nicht bestätigt")
+    if "venues_disagree" in reasons:
+        why.append("schliessen die Handelsplätze der Kursreihen das Jahr an verschiedenen Tagen")
+    if not why:
+        why.append("ist der Handelskalender nicht belegt")
     return (
-        f"Kennzahlen gesperrt: Für {_year_ranges(blocked_years)} ist der Handelskalender einer "
-        "Kursreihe nicht hinterlegt oder nicht bestätigt, volle Kalenderjahre sind dort nicht "
-        f"belegbar. Belegt sind {full_years} volle Kalenderjahre, mindestens {min_full_years} "
-        "sind nötig. Es wird nur der Verlauf gezeigt, ohne Rendite p.a., Volatilität, "
-        "Sharpe-Ratio und Drawdown."
+        f"Kennzahlen gesperrt: Für {_year_ranges(years)} {_join_de(why)}, volle Kalenderjahre "
+        f"sind dort nicht belegbar. Belegt sind {full_years} volle Kalenderjahre, mindestens "
+        f"{min_full_years} sind nötig. Es wird nur der Verlauf gezeigt, ohne Rendite p.a., "
+        "Volatilität, Sharpe-Ratio und Drawdown."
     )
 
 
@@ -1018,6 +1047,51 @@ def year_end_unproven_text(cells) -> str:
         "Jahresendkurs am letzten Handelstag nachgewiesen wurde; sie sind nicht belegt. Bitte "
         "in der Administration die Jahresrenditen mit «überschreiben» neu laden."
     )
+
+
+_INCOMPLETE_REASON_SHORT = {
+    "fx_not_observed": "Devisenkurs nicht erfasst",
+    "start_not_previous_year_end": "Basistag fehlt",
+    "end_not_last_trading_day": "letzter Handelstag fehlt",
+    "calendar_unknown": "Handelskalender nicht hinterlegt",
+    "calendar_not_confirmed": "Handelskalender nicht bestätigt",
+    "venues_disagree": "Handelsplätze schliessen das Jahr an verschiedenen Tagen",
+}
+
+
+def incomplete_years_text(parts, full_years: int, min_full_years: int) -> str:
+    """H-341 P2-C: genug Jahre im Zeitraum, aber zu wenige vollstaendig belegt
+    (z. B. fehlender Devisenkurs) -- nicht «Zeitraum zu kurz»."""
+    parts = list(parts or ())
+    total = full_years + len(parts)
+    reasons: list[str] = []
+    for p in parts:
+        for code in p.get("reasons") or ():
+            short = _INCOMPLETE_REASON_SHORT.get(code, "Jahr nicht vollständig belegt")
+            if short not in reasons:
+                reasons.append(short)
+    years = _year_ranges([int(p["year"]) for p in parts])
+    return (
+        f"Kennzahlen gesperrt: nur {full_years} der {total} Kalenderjahre sind vollständig "
+        f"belegt, mindestens {min_full_years} sind nötig. Nicht vollständig: {years} "
+        f"({'; '.join(reasons)}, siehe Teiljahre). Es wird nur der Verlauf gezeigt, ohne "
+        "Rendite p.a., Volatilität, Sharpe-Ratio und Drawdown."
+    )
+
+
+def fx_carried_end_note(carried) -> str | None:
+    """H-341 P2-E: Hinweis an Gesamtrendite und Endwert, wenn der Devisenkurs
+    am Schlusstag nicht erfasst ist und der letzte Kurs davor verwendet wird."""
+    items = [c for c in carried or () if c.get("currency") and c.get("date")]
+    if not items:
+        return None
+    shown = _join_de([
+        f"{c['currency']} am {ch_date(c['date'])} nicht erfasst, verwendet ist der Kurs vom "
+        f"{ch_date(c['rate_date'])}" if c.get("rate_date")
+        else f"{c['currency']} am {ch_date(c['date'])} nicht erfasst"
+        for c in items
+    ])
+    return f"Gesamtrendite und Endwert: Devisenkurs {shown}."
 
 
 def trading_calendar_maintenance_notice(status) -> str | None:
@@ -1102,9 +1176,7 @@ def _partial_year_reason(code: str, part) -> str | None:
             return f"Kurs vom {ch_date(end)} nach dem letzten Handelstag {ch_date(exp_end)}"
         return f"letzter Handelstag {ch_date(exp_end)} fehlt"
     if code == "calendar_unknown":
-        keys = set(part.get("series_without_calendar") or ())
-        series = [label for key, label in STRESS_BUCKET_LABELS.items() if key in keys]
-        series += sorted(keys - set(STRESS_BUCKET_LABELS))
+        series = _series_labels(part.get("series_without_calendar"))
         if not series:
             return "Handelskalender einer Kursreihe nicht hinterlegt"
         word = "Kursreihe" if len(series) == 1 else "Kursreihen"

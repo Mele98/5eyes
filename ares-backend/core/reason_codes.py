@@ -78,6 +78,9 @@ class ReasonCode(StrEnum):
     # H-341 P2-D: automatisch abgerufene Jahresrendite ohne Kalendernachweis
     # (vor D1-12 geschrieben) -- neu laden mit «überschreiben».
     BACKTEST_YEAR_END_UNPROVEN = "BACKTEST_YEAR_END_UNPROVEN"
+    # H-341 P2-C: genug Jahre im Zeitraum, aber zu wenige davon vollstaendig
+    # belegt (Basis- oder Schlusstag fehlt) -- nicht «Zeitraum zu kurz».
+    BACKTEST_YEARS_INCOMPLETE = "BACKTEST_YEARS_INCOMPLETE"
     BENCHMARK_RESOLUTION_FAILED = "BENCHMARK_RESOLUTION_FAILED"
     CCX_ALLOCATION_BAND_VIOLATED = "CCX_ALLOCATION_BAND_VIOLATED"
     CCX_ALLOCATION_CONTEXT_INVALID = "CCX_ALLOCATION_CONTEXT_INVALID"

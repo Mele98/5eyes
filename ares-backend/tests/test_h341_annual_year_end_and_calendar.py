@@ -263,3 +263,15 @@ def test_admin_annual_returns_name_unproven_rows():
     js = (Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend" / "fx-rates-editor.js").read_text(
         encoding="utf-8")
     assert "c.year_end_unproven" in js and "admin-ar-unproven" in js
+
+
+def test_one_resolver_reads_the_catalog_for_daily_series():
+    """H-341 P2-A nach Integration mit #1178: ein Aufloeser, Katalog inklusive."""
+    from services.market_data.return_provenance import series_trading_venue, symbol_trading_venue
+
+    assert symbol_trading_venue("^SSMI") == "XSWX"
+    assert series_trading_venue("backfill:^SSMI") == "XSWX"
+    assert series_trading_venue("daily:^SSMI") == "XSWX"
+    assert series_trading_venue("backfill:^SSMI@XNYS") is None  # Widerspruch zum Katalog
+    assert series_trading_venue("backfill:^SSMI@XSWX") == "XSWX"
+

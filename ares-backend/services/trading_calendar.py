@@ -225,8 +225,54 @@ def venue_holidays(venue: str, year: int) -> frozenset[Date] | None:
     return frozenset(d for d in rule(year) if d.year == year and d.weekday() < 5)
 
 
+# H-341 (D1-6): Bewertungskalender eigener Fonds. Ein Fonds-NAV folgt dem
+# Bewertungskalender laut Fondsvertrag, nicht zwingend dem Boersenkalender
+# (viele CH-Fonds rechnen einen NAV per 31.12., obwohl die SIX dann
+# geschlossen ist). Erklaert wird er beim Import in der Quellenangabe wie ein
+# Handelsplatz (``<Quelle>@<Kalender>``):
+#   * ``NAV-CAL:CALENDAR_DAYS`` -- Bewertung an jedem Kalendertag;
+#   * ``NAV-CAL:<MIC>+DEC31``   -- Bewertung an den Handelstagen des Platzes
+#     <MIC> und zusaetzlich per 31.12. (auch an einem Wochenende).
+# Der letzte Bewertungstag eines Jahres ist in beiden Faellen der 31.12.; die
+# Regel steht im Fondsvertrag, eine jaehrliche Kalenderbestaetigung braucht
+# es dafuer nicht. Die Quelle (Fondsvertrag/Prospekt) haelt der Import fest.
+VALUATION_CALENDAR_PREFIX = "NAV-CAL:"
+VALUATION_CALENDAR_DAYS = "NAV-CAL:CALENDAR_DAYS"
+_VALUATION_DEC31_SUFFIX = "+DEC31"
+
+
+def valuation_calendar_with_year_end(venue: str) -> str:
+    """Bewertungskalender «Handelstage von ``venue`` plus 31.12.»."""
+    if venue not in _RULES:
+        raise ValueError(f"Handelsplatz ohne hinterlegten Kalender: {venue!r}")
+    return f"{VALUATION_CALENDAR_PREFIX}{venue}{_VALUATION_DEC31_SUFFIX}"
+
+
+def _valuation_base(calendar: str) -> tuple[bool, str | None] | None:
+    """(Bewertungskalender?, Basisplatz) -- ``None`` = unbekannter Kalender."""
+    if calendar in _RULES:
+        return False, calendar
+    if calendar == VALUATION_CALENDAR_DAYS:
+        return True, None
+    if calendar.startswith(VALUATION_CALENDAR_PREFIX) and calendar.endswith(_VALUATION_DEC31_SUFFIX):
+        base = calendar[len(VALUATION_CALENDAR_PREFIX):-len(_VALUATION_DEC31_SUFFIX)]
+        if base in _RULES:
+            return True, base
+    return None
+
+
+def is_known_calendar(calendar: str | None) -> bool:
+    """Handelsplatz (MIC) oder Bewertungskalender mit hinterlegter Regel?"""
+    return isinstance(calendar, str) and _valuation_base(calendar) is not None
+
+
 def is_trading_day(venue: str, day: Date) -> bool | None:
     """``True``/``False`` laut Kalender; ``None`` = nicht belegt."""
+    kind = _valuation_base(venue) if isinstance(venue, str) else None
+    if kind is not None and kind[0]:
+        if kind[1] is None or (day.month, day.day) == (12, 31):
+            return True
+        venue = kind[1]
     holidays = venue_holidays(venue, day.year)
     if holidays is None:
         return None
@@ -234,7 +280,11 @@ def is_trading_day(venue: str, day: Date) -> bool | None:
 
 
 def last_trading_day(venue: str, year: int) -> Date | None:
-    """Letzter Handelstag des Jahres; ``None`` = nicht belegt (nie geraten)."""
+    """Letzter Handels- bzw. Bewertungstag des Jahres; ``None`` = nicht
+    belegt (nie geraten)."""
+    kind = _valuation_base(venue) if isinstance(venue, str) else None
+    if kind is not None and kind[0]:
+        return Date(year, 12, 31)
     holidays = venue_holidays(venue, year)
     if holidays is None:
         return None
