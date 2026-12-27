@@ -360,8 +360,10 @@ def test_firm_setting_change_marks_recommendation_stale_with_typed_reason(tmp_pa
         s.commit()
         assert expected_death_year_offset_from_mandate(mandate, client=mandate.client) == _oracle(persons, P80) == 48
         cause = allocation_inputs_stale_cause(s, mandate, ta)
+        # [INT] 4a: #1167 gibt die Ursache ueber freshness_cause mit Waehrungsliste aus.
         assert cause == {"kind": "longevity_quantile", "text": (
-            "Planungsstandard der Lebensdauer geändert (Median → 80-%-Wert) – Planungshorizont neu berechnen")}
+            "Planungsstandard der Lebensdauer geändert (Median → 80-%-Wert) – Planungshorizont neu berechnen"),
+            "currencies": []}
 
         mandate.tenant.longevity_planning_quantile_bps = 5000
         s.commit()
