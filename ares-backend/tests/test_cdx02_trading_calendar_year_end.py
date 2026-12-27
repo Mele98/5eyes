@@ -235,7 +235,9 @@ def test_same_data_without_recorded_venue_has_no_full_year(sf):
     assert res["period"]["full_calendar_years"] == 0
     assert _m(res)["cagr_bps"] is None
     assert {tuple(p["reasons"]) for p in res["partial_years"]} == {("calendar_unknown",)}
-    assert any("Handelskalender einer Kursreihe nicht hinterlegt" in w for w in res["warnings"])
+    # Ein Abschnitt statt fuenfmal derselbe Grund (keine Textwand).
+    assert any(w.startswith("Teiljahre: 2020–2024 (31.12.2019–31.12.2024; Handelskalender einer "
+                            "Kursreihe nicht hinterlegt).") for w in res["warnings"])
 
 
 def _span_years(a: date, b: date) -> Fraction:

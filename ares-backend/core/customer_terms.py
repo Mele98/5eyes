@@ -981,8 +981,28 @@ def partial_years_notice(partial_years: list | tuple | None) -> str | None:
     "expected_to_date", "reasons"}]`` -> Hinweis, sonst ``None``."""
     if not partial_years:
         return None
-    parts = ", ".join(_partial_year_text(p) for p in partial_years)
+    parts = ", ".join(_partial_year_text(p) for p in _merge_calendar_runs(partial_years))
     return NOTICE_PARTIAL_YEARS.format(parts=parts)
+
+
+_CALENDAR_ONLY_REASONS = ("calendar_unknown", "calendar_not_confirmed", "venues_disagree")
+
+
+def _merge_calendar_runs(partial_years) -> list:
+    """Aufeinanderfolgende Jahre mit demselben einzigen Kalendergrund (z. B.
+    Handelskalender nicht hinterlegt) als ein Abschnitt «2020–2024», statt den
+    Grund je Jahr zu wiederholen."""
+    out: list = []
+    for part in partial_years:
+        reasons = list(part.get("reasons") or ())
+        prev = out[-1] if out else None
+        if (prev is not None and len(reasons) == 1 and reasons[0] in _CALENDAR_ONLY_REASONS
+                and list(prev.get("reasons") or ()) == reasons
+                and int(prev.get("last_year", prev["year"])) + 1 == int(part["year"])):
+            out[-1] = {**prev, "last_year": int(part["year"]), "to_date": part.get("to_date")}
+            continue
+        out.append(dict(part))
+    return out
 
 
 def _partial_year_text(part) -> str:
@@ -991,6 +1011,8 @@ def _partial_year_text(part) -> str:
     gespeicherten Entscheidung (``reasons``, services.backtest_year_coverage),
     nie aus dem Datum geraten."""
     year = int(part["year"])
+    last_year = int(part.get("last_year") or year)
+    label = f"{year}–{last_year}" if last_year != year else str(year)
     start, end = str(part.get("from_date") or ""), str(part.get("to_date") or "")
     reasons = list(part.get("reasons") or ())
     start_short = "start_not_previous_year_end" in reasons
@@ -1002,7 +1024,7 @@ def _partial_year_text(part) -> str:
     else:
         span = f"{ch_date(start)}–{ch_date(end)}"
     why = [_partial_year_reason(code, part) for code in reasons]
-    return f"{year} ({'; '.join([span] + [w for w in why if w])})"
+    return f"{label} ({'; '.join([span] + [w for w in why if w])})"
 
 
 def _partial_year_reason(code: str, part) -> str | None:
