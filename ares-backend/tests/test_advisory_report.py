@@ -1238,7 +1238,7 @@ def test_branchen_only_aggregates_equity_positions(session_factory):
     it = next(item for item in br["items"] if item["label"] == "Informationstechnologie")
     financials = next(item for item in br["items"] if item["label"] == "Finanzwesen")
     assert br["anteil_aktien_bps"] == 1000
-    assert "10.0%" in br["hinweis"]
+    assert "10.0 %" in br["hinweis"]  # H-326: gemeinsamer Formatter (half-up, Abstand vor %)
     assert it["ist_bps"] == 10000
     assert financials["ist_bps"] == 0
     assert "Übrige" not in [item["label"] for item in br["items"]]
