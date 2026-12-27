@@ -165,15 +165,33 @@ def test_cashflow_summary_excludes_toggled_off_cashflow(auth_client, session_fac
 
 
 def test_cashflow_projection_excludes_toggled_off_cashflow(auth_client, session_factory, advisor_user):
+    # H300-01 (#1139): das erste Projektionsjahr zaehlt nur Zahlungen ab dem
+    # Bewertungsstichtag. Die Uhr steht darum fest am 01.01. (Stichtag = Termin
+    # der Jahreszahlungen, noch nicht im Bestand): das erste Jahr ist voll, und
+    # der ausgeschlossene Cashflow wuerde dort wie im Folgejahr 120'000 ergeben.
+    import time_machine
+
+    with time_machine.travel(datetime.datetime(2026, 1, 1, 12, 0, tzinfo=datetime.UTC), tick=False):
+        _assert_projection_excludes_toggled_off_cashflow(auth_client, session_factory, advisor_user)
+
+
+def _assert_projection_excludes_toggled_off_cashflow(auth_client, session_factory, advisor_user):
     cid = _make_client(session_factory, advisor_user.id)
     this_year = datetime.date.today().year
+    assert this_year == 2026
     _add_cashflow(session_factory, cid, included=True, label="Lohn", cashflow_type="Income",
                   amount_rappen=100_000_00, frequency="jährlich", valid_from=f"{this_year}-01-01")
     _add_cashflow(session_factory, cid, included=False, label="Mieteinnahme (aus)", cashflow_type="Income",
                   amount_rappen=20_000_00, frequency="jährlich", valid_from=f"{this_year}-01-01")
     body = auth_client.get(f"/clients/{cid}/cashflow-projection?horizon_years=3").json()
-    first = body["years"][0]
+    assert body["valuation_date"] == "2026-01-01"
+    assert body["first_year_months"] == 12
+    first, following = body["years"][0], body["years"][1]
+    assert first["year"] == 2026 and following["year"] == 2027
     assert first["recurring_income_rappen"] == 100_000_00, (
+        "Ausgeschlossener Cashflow darf nicht in die Projektion einfliessen."
+    )
+    assert following["recurring_income_rappen"] == 100_000_00, (
         "Ausgeschlossener Cashflow darf nicht in die Projektion einfliessen."
     )
 
