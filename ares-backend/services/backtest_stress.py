@@ -338,13 +338,15 @@ class _EventDataMissing(Exception):
 #: Quelle mit konstantem Kurs an allen Stichtagen (z. B. ein Platzhalter 1.0000)
 #: ist unplausibel und wird nie gewaehlt. Steht im Ergebnis (``fx_source_priority``).
 CHF_EVENT_FX_PRIORITY_VERSION = (
-    "fx-event-source-priority.v1:all-event-dates,constant-rate-excluded,"
+    # v2 (H-342 N-P1-1): Konstanz auf den Stichtagen DIESES Ereignisses geprueft.
+    "fx-event-source-priority.v2:all-event-dates,constant-on-event-dates-excluded,"
     "backfill>daily>other,most-observations,alpha"
 )
 
 
 def _constant_rate(rates: Mapping[str, float]) -> bool:
-    """Alle beobachteten Stichtagskurse einer Quelle gleich (mindestens zwei)."""
+    """Alle uebergebenen Stichtagskurse gleich (mindestens zwei); der Aufrufer
+    uebergibt nur die Stichtage eines Ereignisses."""
     return len(rates) >= 2 and len(set(rates.values())) == 1
 
 
@@ -370,7 +372,10 @@ class ChfEventFx:
         covering = {src: rates for src, rates in sources.items() if all(d in rates for d in dates)}
         if not covering:
             raise _EventDataMissing(f"keine einzelne Kursquelle {ccy}/CHF fuer alle Stichtage {', '.join(dates)}")
-        plausible = [src for src, rates in covering.items() if not _constant_rate(rates)]
+        # H-342 N-P1-1: konstant auf den Stichtagen dieses Ereignisses (etwa vorwaerts
+        # gefuellt: 16.1. = 14.1.) schliesst aus, auch wenn andere Ereignisse variieren.
+        plausible = [src for src, rates in covering.items()
+                     if not _constant_rate({d: rates[d] for d in dates})]
         if not plausible:
             raise _EventDataMissing(f"nur Kursquellen {ccy}/CHF mit konstantem Kurs fuer die Stichtage "
                                     f"{', '.join(dates)}")

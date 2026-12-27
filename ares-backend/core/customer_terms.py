@@ -1227,23 +1227,29 @@ TE_EXANTE_REASON_TEXTS = {
 }
 
 CREDIT_QUALITY_TITLE = "Bonität der Obligationen"
-# {teile}: nur Gruppen mit Anteil > 0 (H-332: keine Nullanteile), mit Komma
-# verbunden; {x}: Prozentwert samt Zeichen («75.0 %», Grenzfall «< 0.1 %»).
-CREDIT_QUALITY_TEXT = "Bonität der Obligationen (gemäss erfasstem Rating): {teile}."
-CREDIT_QUALITY_PARTS = {
-    "investment_grade": "{x} Investment Grade",
-    "high_yield": "{x} High Yield",
-    "nr": "{x} ohne Rating",
-    "nicht_erfasst": "für {x} ist kein Rating erfasst",
-}
-#: Zeilen der Bonitätstabelle (App und PDF); Gruppen ohne Anteil heute und in
-#: der Strategie entfallen (H-332).
+# Anzeige der Verteilung in Zehntelprozent nach groesstem Rest aus den
+# Rohbetraegen (Summe 100.0 %, C-H333-07 / H-342 N-P1-3); Gruppen ohne Betrag
+# (heute und Strategie) entfallen in Tabelle und Satz (H-332). Grenzfall: ein
+# Betrag > 0 heisst nie «0.0 %» («< 0.1 %»), ein Teil nie «100.0 %» («> 99.9 %»).
 CREDIT_GROUP_LABELS = {
     "investment_grade": "Investment Grade (AAA bis BBB)",
     "high_yield": "High Yield (BB bis CCC)",
     "nr": "Ohne Rating (NR)",
     "nicht_erfasst": "Kein Rating erfasst",
 }
+CREDIT_QUALITY_LEAD = "Bonität der Obligationen (gemäss erfasstem Rating): "
+# {v}: Prozentwert samt Zeichen («75.0 %», Grenzfall «< 0.1 %»).
+CREDIT_QUALITY_PARTS = {
+    "investment_grade": "{v} Investment Grade",
+    "high_yield": "{v} High Yield",
+    "nr": "{v} ohne Rating",
+    "nicht_erfasst": "für {v} ist kein Rating erfasst",
+}
+# Zelle «Strategie» ohne Strategie (PDF und App zeigen dasselbe Zeichen, H-342 P2-2).
+CREDIT_NO_STRATEGY_VALUE = "—"
+# Gleicht die gedruckte Quote der Schwelle (Ueberschreitung unter 0.05 Pp), nennt
+# der Hinweis die Vergleichsgrundlage in Rappen: {z} wird zu «10.0 % (CHF … von CHF …)».
+CREDIT_THRESHOLD_BASIS_TEXT = "{z} ({part} von {total})"
 CREDIT_HY_TEXT = "High Yield bedeutet tiefere Bonität: höhere Zinsen, aber ein höheres Ausfallrisiko."
 CREDIT_FUND_LIMIT_TEXT = (
     "Bei Fonds ist ein einziges, durchschnittliches Rating erfasst. Einzelne Anlagen im "
@@ -1423,7 +1429,7 @@ CHF_EVENT_BASIS_TEXTS = {
                   "die hypothetischen Szenarien zeigen dafür keine Zahl."),
 }
 # H-332: exakt fuer beide Reihen -- Anlageklassen wie im Backtest (eine Quelle
-# ueber die ganze Reihe), Wechselkurse je Ereignis (fx-event-source-priority.v1).
+# ueber die ganze Reihe), Wechselkurse je Ereignis (fx-event-source-priority.v2).
 CHF_EVENT_SOURCE_TEXT = (
     "Tageskurse des Ares-Kursspeichers genau an den Stichtagen: je Anlageklasse dieselbe Reihe wie "
     "im Backtest, je Ereignis und Währung ein Wechselkurs aus einer einzigen Quelle, nie aus einer "
@@ -1478,7 +1484,10 @@ def hypothetical_note_sections(block: dict | None, events: list[tuple[str, dict 
                         for line in own if line not in method)
         common.extend(line for line in own if line in method)
         reasons.extend(tail)
-    event_lines = ([shown[0][1]["einleitung"]] if shown else []) + per_side + common + reasons
+    # H-342 P2-3: die Einleitung nur, wenn mindestens ein Ereignis ausgewiesen ist
+    # (EUR-Mandat: nur der Grund, keine Einleitung zu einer leeren Tabelle).
+    intro = [shown[0][1]["einleitung"]] if any(b.get("scenarios") for _l, b in shown) else []
+    event_lines = intro + per_side + common + reasons
     seen: set[str] = set()
     event_lines = [line for line in event_lines if not (line in seen or seen.add(line))]
     if event_lines:

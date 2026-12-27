@@ -65,8 +65,11 @@ def test_form_fills_beta_as_decimal():
 
 
 BETA_CASES = (("1", 100), ("1.00", 100), ("1,3", 130), ("1.30", 130), ("0", 0), ("0.85", 85),
-              ("5", 500), ("5.00", 500), ("", None), (None, None))
-BETA_REJECTED = ("130", "5.01", "6", "-1", "1.234", "1e0", "abc", "1.", ".9")
+              ("5", 500), ("5.00", 500), ("", None), (None, None),
+              # H-342 P2-1: Leerraum am Rand faellt in Formular, API und CSV gleich weg
+              (" 1.30", 130), ("1,30\t", 130), ("\u00a01.30 ", 130), ("   ", None))
+BETA_REJECTED = ("130", "5.01", "6", "-1", "1.234", "1e0", "abc", "1.", ".9",
+                 "1 30", "1. 30", "1 .30")  # Leerraum im Wert bleibt ein Formatfehler
 
 
 @pytest.mark.parametrize("raw,expected", BETA_CASES)
@@ -149,3 +152,12 @@ def test_csv_import_and_export_carry_the_beta(session_factory):
     template_lines = template.lstrip("\ufeff").splitlines()
     assert template_lines[0].endswith("equity_beta,beta_source,beta_as_of")
     assert template_lines[1].endswith(",1.05,Factsheet Anbieter,2026-11-30")
+
+
+def test_beta_change_is_material_with_four_eyes_release():
+    """H-342 P2-5: Beta, Quelle und Stichtag sind wesentliche Produktdaten -- eine
+    Aenderung loest die Vier-Augen-Freigabe aus (streng; PR-Text entsprechend)."""
+    from services.product_eligibility import PRODUCT_DATA_MATERIAL_FIELDS, PRODUCT_DATA_NON_MATERIAL_FIELDS
+
+    for field in ("equity_beta_x100", "beta_source", "beta_as_of"):
+        assert field in PRODUCT_DATA_MATERIAL_FIELDS and field not in PRODUCT_DATA_NON_MATERIAL_FIELDS

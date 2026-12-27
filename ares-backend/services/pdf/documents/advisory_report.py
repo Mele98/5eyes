@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from core.customer_terms import (
     STRESS_RECOVERY_SHORT_LABEL,
-    STRESS_NOTE_BULLET,
+    HYPO_NOTE_CONTINUED,
     hypothetical_note_sections,  # H-314 W4-1
     stress_note_blocks,
     stress_recovery_text,
@@ -39,6 +39,7 @@ from typing import Any
 from reportlab.lib.enums import TA_RIGHT
 from reportlab.lib.units import mm
 from reportlab.platypus import (
+    Flowable,
     KeepTogether,
     PageBreak,
     Paragraph,
@@ -3181,24 +3182,14 @@ def _hypothetical_notes(hypothetical: dict | None, events: dict | None, styles: 
         [("Vorschlag", events)] if events else [], with_intro=False, sides=("soll",))
     if not sections:
         return []
-    lines = []
-    for heading, items in sections:
-        lines.append(heading)
-        lines.extend(f"{STRESS_NOTE_BULLET}{item}" for item in items)
-    return [Spacer(1, 3 * mm), *_stress_note_flowables("\n".join(lines), styles, headings=[h for h, _i in sections])]
+    # H-342 P2-4: ueber eine Seitengrenze traegt der Rest eine Ueberschrift
+    # («<Abschnitt> (Fortsetzung)»), wie im Depot-Check.
+    return [Spacer(1, 3 * mm), _ContinuedNotes(sections, styles)]
 
 
-def _stress_note_flowables(text: str, styles: dict, headings=None) -> list[Any]:
-    """H-317b: Stresshinweis als kurze Absaetze (Ueberschrift, Stichpunkte);
-    ein aelterer ungegliederter Hinweis bleibt ein Absatz. ``headings``:
-    weitere Ueberschriften (H-314 W4-1: hypothetische Szenarien)."""
+def _stress_note_styles(styles: dict):
+    """Absatzstile der gegliederten Stresshinweise: (Text, Ueberschrift, Punkt)."""
     caption = _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED)
-    blocks = stress_note_blocks(text)
-    if headings:
-        blocks = [("heading", line) if kind == "text" and line in headings else (kind, line)
-                  for kind, line in blocks]
-    if not any(kind == "heading" for kind, _line in blocks):
-        return [Paragraph(_escape(text), caption)]
     heading = _ar_paragraph_style(styles["caption"], color=COLOR_INK_SUBTLE, font=FONT_SANS_BOLD)
     heading.spaceBefore = 2 * mm
     heading.keepWithNext = 1  # H-314 W4-1 (G5): keine verwaiste Ueberschrift am Seitenende
@@ -3207,6 +3198,98 @@ def _stress_note_flowables(text: str, styles: dict, headings=None) -> list[Any]:
     bullet.bulletFontName = bullet.fontName
     bullet.leftIndent = 3.5 * mm
     bullet.bulletIndent = 0.5 * mm
+    return caption, heading, bullet
+
+
+class _ContinuedNotes(Flowable):
+    """H-342 P2-4: gegliederte Hinweise (Ueberschrift, Punkte) in einer Spalte.
+    Umbrochen wird an einer Abschnittsgrenze oder mitten im Abschnitt mit
+    mindestens zwei Punkten auf jeder Seite; ein mitten im Abschnitt
+    fortgesetzter Rest beginnt mit «<Abschnitt> (Fortsetzung)» (auch ueber
+    mehrere Seiten genau einmal). Abstaende wie im Rahmen."""
+
+    MIN_ITEMS = 2
+
+    def __init__(self, sections, styles: dict):
+        Flowable.__init__(self)
+        self._sections = [(h, list(items)) for h, items in sections if items]
+        self._styles = styles
+        _caption, head, bullet = _stress_note_styles(styles)
+        self._entries = []  # (Absatz, Ueberschrift?, Abschnitt)
+        for index, (heading, items) in enumerate(self._sections):
+            self._entries.append((Paragraph(_escape(heading), head), True, index))
+            self._entries.extend((Paragraph(_escape(str(item).strip()).replace(" %", "&nbsp;%"), bullet,
+                                            bulletText="•"), False, index) for item in items)
+        self._h: list[float] = []
+
+    def getSpaceBefore(self):
+        return self._entries[0][0].style.spaceBefore if self._entries else 0
+
+    def _gap(self, i: int) -> float:
+        return 0 if i == 0 else self._entries[i][0].style.spaceBefore + self._entries[i - 1][0].style.spaceAfter
+
+    def _height(self, n: int) -> float:
+        return sum(self._gap(i) + self._h[i] for i in range(n))
+
+    def wrap(self, aW, aH):
+        self._h = [p.wrap(aW, 1e6)[1] for p, _head, _s in self._entries]
+        self.width, self.height = aW, self._height(len(self._entries))
+        return self.width, self.height
+
+    def _cut_ok(self, k: int) -> bool:
+        _p, head, section = self._entries[k]
+        if head:
+            return True
+        start = next(i for i, e in enumerate(self._entries) if e[2] == section)
+        after = sum(1 for e in self._entries[k:] if e[2] == section)
+        return k - start - 1 >= self.MIN_ITEMS and after >= self.MIN_ITEMS
+
+    def split(self, aW, aH):
+        self.wrap(aW, aH)
+        if self.height <= aH + 0.01:
+            return [self]
+        at_top = bool(getattr(getattr(self, "_frame", None), "_atTop", 0))
+        for strict in (True, False) if at_top else (True,):
+            for k in range(len(self._entries) - 1, 0, -1):
+                if (not strict or self._cut_ok(k)) and self._height(k) <= aH + 0.01:
+                    return self._pieces(k)
+        return []
+
+    def _pieces(self, k: int) -> list:
+        first, rest, seen = [], [], 0
+        suffix = HYPO_NOTE_CONTINUED.format(heading="")
+        for heading, items in self._sections:
+            size = 1 + len(items)
+            if seen + size <= k:
+                first.append((heading, items))
+            elif seen >= k:
+                rest.append((heading, items))
+            else:
+                cut = k - seen - 1
+                base = heading[:-len(suffix)] if heading.endswith(suffix) else heading
+                first.append((heading, items[:cut]))
+                rest.append((HYPO_NOTE_CONTINUED.format(heading=base), items[cut:]))
+            seen += size
+        return [_ContinuedNotes(first, self._styles), _ContinuedNotes(rest, self._styles)]
+
+    def draw(self):
+        y = self.height
+        for i, (paragraph, _head, _s) in enumerate(self._entries):
+            y -= self._gap(i) + self._h[i]
+            paragraph.drawOn(self.canv, 0, y)
+
+
+def _stress_note_flowables(text: str, styles: dict, headings=None) -> list[Any]:
+    """H-317b: Stresshinweis als kurze Absaetze (Ueberschrift, Stichpunkte);
+    ein aelterer ungegliederter Hinweis bleibt ein Absatz. ``headings``:
+    weitere Ueberschriften (H-314 W4-1: hypothetische Szenarien)."""
+    caption, heading, bullet = _stress_note_styles(styles)
+    blocks = stress_note_blocks(text)
+    if headings:
+        blocks = [("heading", line) if kind == "text" and line in headings else (kind, line)
+                  for kind, line in blocks]
+    if not any(kind == "heading" for kind, _line in blocks):
+        return [Paragraph(_escape(text), caption)]
     out: list[Any] = []
     for kind, line in blocks:
         if kind == "heading":

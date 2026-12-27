@@ -72,6 +72,25 @@ def largest_remainder(total: int, weights: Mapping[str, int], keys: Sequence[str
     return result
 
 
+def largest_remainder_visible(total: int, weights: Mapping[str, int], keys: Sequence[str]) -> dict[str, int]:
+    """Wie ``largest_remainder``, aber jede Klasse mit Gewicht > 0 erhaelt
+    mindestens 1 Einheit (H-342 N-P1-2: ein Anteil > 0 verschwindet nie, und ein
+    Teil heisst damit nie «alles»). Die Einheiten dafuer gibt die jeweils
+    groesste Klasse ab; die Summe bleibt exakt. Hat ``total`` weniger Einheiten
+    als Klassen mit Gewicht > 0, bleibt das Ergebnis von ``largest_remainder``."""
+    result = largest_remainder(total, weights, keys)
+    positive = [key for key in keys if int(weights.get(key, 0) or 0) > 0]
+    if len(positive) > int(total or 0):
+        return result
+    position = {key: index for index, key in enumerate(keys)}
+    for key in positive:
+        if result[key] == 0:
+            donor = max(positive, key=lambda k: (result[k], -position[k]))
+            result[donor] -= 1
+            result[key] = 1
+    return result
+
+
 def apportion_rappen(total_rappen: int, weights_bps: Mapping[str, int], keys: Sequence[str]) -> dict[str, int]:
     """Rappen-Betraege je Bucket fuer ein Gewichtsprofil in bp.
 
@@ -112,5 +131,6 @@ __all__ = [
     "apportion_rappen",
     "apportion_weights_bps",
     "largest_remainder",
+    "largest_remainder_visible",
     "outside_band",
 ]

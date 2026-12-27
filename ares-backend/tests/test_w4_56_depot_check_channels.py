@@ -182,13 +182,11 @@ def test_api_app_and_pdf_show_the_same_stored_sentences(stored):
         assert " ".join(line.split()) in flat, line
     # Bonitaetstabelle: gleiche Zeilen und Anteile in App und PDF; H-332:
     # Gruppen ohne Anteil heute und in der Strategie entfallen.
-    assert credit["zeilen"]
-    for row in credit["zeilen"]:
+    assert credit["anzeige"]
+    for row in credit["anzeige"]:
         assert row["label"] in app and row["label"] in flat
         assert row["heute"] in app and row["heute"] in flat
-        group = row["gruppe"]
-        assert credit["ist"]["texte_je_gruppe"][group] or (credit["soll"] or {}).get("texte_je_gruppe", {}).get(group)
-    shown = {row["gruppe"] for row in credit["zeilen"]}
+    shown = {row["gruppe"] for row in credit["anzeige"]}
     for group, label in (("nicht_erfasst", "Kein Rating erfasst"), ("nr", "Ohne Rating (NR)")):
         if group not in shown:
             assert label not in app and label not in flat

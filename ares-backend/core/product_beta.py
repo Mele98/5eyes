@@ -10,6 +10,10 @@ Meldung steht in ``core.customer_terms.equity_beta_error_text``). Gespeichert
 wird ``equity_beta_x100`` (130 = 1.30); der Export schreibt wieder dezimal
 (``format_equity_beta``).
 
+Leerraum (H-342 P2-1): am Rand wird er entfernt (``str.strip``, auch
+Tabulator und geschuetztes Leerzeichen), fuer Formular, API und CSV gleich;
+Leerraum im Wert (``1 30``) ist ein Formatfehler. Nur Leerraum = leer.
+
 Stdlib-Blatt (architecture ratchets, FAN_OUT_EXEMPT_LEAVES): Schema und
 Router teilen den Parser ohne neue Modulkopplung.
 """

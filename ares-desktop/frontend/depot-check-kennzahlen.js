@@ -42,12 +42,15 @@
     });
     var thead = el('thead'); thead.appendChild(head); table.appendChild(thead);
     var tbody = el('tbody');
-    if (block.zeilen) { // H-332: fertige Zeilen vom Server, ohne Nullgruppen
-      block.zeilen.forEach(function (row) {
+    // C-H333-07 / H-342: Zeilen fertig vom Server (Summe 100.0 %, ohne Nullkategorien,
+    // Zeichen ohne Strategie), dieselben wie im PDF; aeltere Depot-Checks ohne
+    // ``anzeige`` wie gespeichert.
+    if (Array.isArray(block.anzeige)) {
+      block.anzeige.forEach(function (row) {
         var tr = el('tr');
         tr.appendChild(el('td', B, row.label));
         tr.appendChild(el('td', B + ';text-align:right;font-weight:600', row.heute));
-        tr.appendChild(el('td', B + ';text-align:right', row.strategie == null ? '—' : row.strategie));
+        tr.appendChild(el('td', B + ';text-align:right', row.strategie));
         tbody.appendChild(tr);
       });
       table.appendChild(tbody);
@@ -168,7 +171,8 @@
     }
     if (events) { // H-332: wie im PDF -- Ueberschrift, dann Einleitung und Saetze als Punkte
       if (events.hinweis_titel) box.appendChild(el('div', muted + ';font-weight:600;margin-top:4px', events.hinweis_titel));
-      [events.einleitung].concat(events.texte || []).forEach(function (line) {
+      // H-342 P2-3: Einleitung nur mit mindestens einem ausgewiesenen Ereignis.
+      ((events.scenarios || []).length ? [events.einleitung] : []).concat(events.texte || []).forEach(function (line) {
         box.appendChild(el('div', muted, '• ' + line));
       });
     }

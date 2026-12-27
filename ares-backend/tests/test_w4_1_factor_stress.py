@@ -307,3 +307,46 @@ def test_tiny_shares_stay_visible_and_partial_never_reads_as_all():
     res = hypo.compute_factor_stress([rated, unrated], reference_currency="CHF")
     assert res["coverage"]["rating_missing_bps"] == 1
     assert any("Für < 0.1 % der Obligationen ist kein Rating erfasst" in line for line in hypo.coverage_lines(res))
+
+
+def test_coverage_shares_come_from_amounts_and_never_contradict():
+    """H-342 N-P1-2 (Pruefer A1174c): 1'000 Rp neben 99'999'000 Rp. Abdeckung von
+    Duration und Beta aus den Betraegen -- nie «100.0 % erfasst» neben «Keine
+    Duration erfasst für …», nie ein Produktdaten-Anteil > 0, der verschwindet;
+    der App-Hinweis erscheint auch dann."""
+    rows = [
+        dict(key="b1", label="Obli gross", bucket="bonds", amount_rappen=99_999_000, currency_exposure={"CHF": 10000},
+             duration_years_x10=50, rating="AA"),
+        dict(key="b2", label="Obli winzig ohne Duration", bucket="bonds", amount_rappen=1_000,
+             currency_exposure={"CHF": 10000}, duration_years_x10=None, rating="AA"),
+        dict(key="e1", label="Aktie gross", bucket="equities", amount_rappen=99_999_000,
+             currency_exposure={"CHF": 10000}, beta=Fraction(1), beta_origin=hypo.BETA_ORIGIN_FUND),
+        dict(key="e2", label="Aktie winzig mit Beta", bucket="equities", amount_rappen=1_000,
+             currency_exposure={"CHF": 10000}, beta=Fraction(13, 10), beta_origin=hypo.BETA_ORIGIN_PRODUCT,
+             beta_source="Factsheet", beta_as_of="2026-11-30"),
+    ]
+    res = hypo.compute_factor_stress(rows, reference_currency="CHF")
+    cov = res["coverage"]
+    assert (cov["duration_coverage_bps"], cov["duration_missing_bps"]) == (9999, 1)
+    assert cov["beta_origin_bps"][hypo.BETA_ORIGIN_PRODUCT] == 1 and cov["beta_origin_bps"][hypo.BETA_ORIGIN_FUND] == 9999
+    lines = hypo.coverage_lines(res)
+    assert lines[0] == "Duration der Obligationen für > 99.9 % erfasst, für < 0.1 % nicht erfasst."
+    assert "Keine Duration erfasst für Obli winzig ohne Duration." in lines
+    assert not any("100.0 %" in line for line in lines)
+    beta = hypo.beta_origin_parts(cov)
+    assert "< 0.1 % aus Produktdaten (Factsheet" in beta and "> 99.9 % breite Fonds" in beta
+    assert hypo.duration_coverage_text(cov["duration_coverage_bps"]) == "für > 99.9 % der Obligationen erfasst"
+
+
+def test_largest_remainder_visible_keeps_every_positive_share():
+    from core.bucket_apportionment import largest_remainder, largest_remainder_visible
+
+    keys = ("a", "b", "c")
+    assert largest_remainder(10000, {"a": 99_999_000, "b": 1_000}, keys) == {"a": 10000, "b": 0, "c": 0}
+    assert largest_remainder_visible(10000, {"a": 99_999_000, "b": 1_000}, keys) == {"a": 9999, "b": 1, "c": 0}
+    out = largest_remainder_visible(10000, {"a": 10**12, "b": 1, "c": 1}, keys)
+    assert out == {"a": 9998, "b": 1, "c": 1} and sum(out.values()) == 10000
+    # ohne Grenzfall gleich wie largest_remainder (Rechnung und Goldens unveraendert)
+    for weights in ({"a": 1, "b": 1, "c": 1}, {"a": 3, "b": 2}, {"a": 7}):
+        assert largest_remainder_visible(10000, weights, keys) == largest_remainder(10000, weights, keys)
+    assert largest_remainder_visible(1, {"a": 1, "b": 1}, keys) == largest_remainder(1, {"a": 1, "b": 1}, keys)

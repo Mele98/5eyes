@@ -412,6 +412,9 @@ def _flowable_text(flowables) -> str:
         elif isinstance(f, (list, tuple)):
             for c in f:
                 walk(c)
+        elif hasattr(f, "_entries"):  # NoteColumns / Hinweisblock des Beratungsberichts
+            for entry in f._entries:
+                walk(entry[0])
     for f in flowables:
         walk(f)
     return " ".join(" ".join(out).replace("&amp;", "&").split())
@@ -1030,8 +1033,8 @@ def test_event_bundle_discloses_both_source_priorities():
     got = compute_chf_event_bundle(WEIGHTS, _Fx(FX), _prices(), reference_currency="CHF")
     assert got["price_source_priority"] == PRICE_SOURCE_PRIORITY_VERSION
     assert got["fx_source_priority"] == CHF_EVENT_FX_PRIORITY_VERSION
-    assert CHF_EVENT_FX_PRIORITY_VERSION.startswith("fx-event-source-priority.v1:")
-    assert "constant-rate-excluded" in CHF_EVENT_FX_PRIORITY_VERSION
+    assert CHF_EVENT_FX_PRIORITY_VERSION.startswith("fx-event-source-priority.v2:")
+    assert "constant-on-event-dates-excluded" in CHF_EVENT_FX_PRIORITY_VERSION
 
 
 def test_note_texts_have_one_colon_and_no_depotcheck(gap_pdf):
@@ -1119,6 +1122,83 @@ def test_app_event_notes_have_heading_and_bullets_like_the_pdf(stored):
     start = app.index(CHF_EVENTS_NOTE_HEADING)
     expected = dict(hypothetical_note_sections(_hypo(stored), [("Vorschlag", events)], with_intro=False,
                                                sides=("soll",), with_release=False))[CHF_EVENTS_NOTE_HEADING]
-    assert expected[0] == events["einleitung"]
     assert app[start + 1:start + 1 + len(expected)] == ["• " + line for line in expected]
     assert events["einleitung"] not in app  # nie als Zeile ohne Punkt
+    # Einleitung als erster Punkt genau dann, wenn ein Ereignis ausgewiesen ist (H-342 P2-3).
+    assert (expected[0] == events["einleitung"]) is bool(events["scenarios"])
+    shown = {**events, "scenarios": [{"id": "E2", "label": "x", "period": "x", "rendite_text": "-0.1 %",
+                                      "max_verlust_text": "-0.1 %"}], "unavailable_scenarios": []}
+    app = _render_app(stored["payload"], {"chf_events": shown})
+    start = app.index(CHF_EVENTS_NOTE_HEADING)
+    assert app[start + 1] == "• " + events["einleitung"]
+
+
+# H-342 N-P1-1 (Pruefer A1174c): echte EZB-nahe Testkurse EUR/CHF x10000.
+_EUR_REAL = {"2011-06-30": 12071, "2011-08-10": 10451, "2011-09-06": 12036,
+             "2015-01-14": 12010, "2015-01-16": 10128}
+
+
+@pytest.mark.parametrize("tag,backfill", [
+    # vorwaerts gefuellt: 16.1.2015 = 14.1.2015, ueber alle fuenf Tage aber nicht konstant
+    ("e2_forward_filled", {**_EUR_REAL, "2015-01-16": _EUR_REAL["2015-01-14"]}),
+    # konstant nur auf den drei Stichtagen von E1, 2015 echt
+    ("e1_flat", {d: (11000 if d.startswith("2011") else v) for d, v in _EUR_REAL.items()}),
+])
+def test_source_constant_on_one_events_dates_never_wins(tag, backfill):
+    """H-342 N-P1-1: Die Konstanz zaehlt auf den Stichtagen DES Ereignisses. Eine
+    Quelle mit Vorrang (backfill), die dort konstant ist, verliert gegen die
+    plausible Quelle -- E2 -1446 bp, E1 -237 / maxDD 1584 bp wie mit echten Kursen."""
+    fx = _fx_from({"backfill:filled": backfill, "daily:real": dict(_EUR_REAL)})
+    got = compute_chf_event_bundle(WEIGHTS, fx, _prices(bd={d: 1000 for d in EQ}), reference_currency="CHF")
+    scen = {x["id"]: (x["cumulative_return_bps"], x["max_drawdown_bps"]) for x in got["scenarios"]}
+    assert scen == {"E1": (-237, 1584), "E2": (-1446, 1446)}, tag
+    affected = ("2015-01-14", "2015-01-16") if tag.startswith("e2") else ("2011-06-30", "2011-08-10", "2011-09-06")
+    assert {p["source"] for p in got["fx_basis"] if p["date"] in affected} == {"daily:real"}
+    # Ohne plausible Alternative entfaellt das betroffene Ereignis mit Grund.
+    alone = compute_chf_event_bundle(WEIGHTS, _fx_from({"backfill:filled": backfill}),
+                                     _prices(bd={d: 1000 for d in EQ}), reference_currency="CHF")
+    missing = {u["id"]: u["reason_code"] for u in alone["unavailable_scenarios"]}
+    assert missing == {("E2" if tag.startswith("e2") else "E1"): "STRESS_HISTORY_DATA_MISSING"}
+
+
+def test_eur_mandate_shows_no_event_intro():
+    """H-342 P2-3: ohne ausgewiesenes Franken-Ereignis (EUR-Mandat) keine
+    Einleitung «Wertänderung der gezeigten …» -- nur der Grund (PDF und App)."""
+    from core.customer_terms import CHF_EVENTS_INTRO, CHF_EVENTS_NOTE_HEADING
+
+    eur = compute_chf_event_bundle(WEIGHTS, None, None, reference_currency="EUR", basis="zielbetraege")
+    sections = dict(hypothetical_note_sections(None, [("Vorschlag", eur)], with_intro=False, sides=("soll",)))
+    assert sections[CHF_EVENTS_NOTE_HEADING] == eur["texte"]
+    assert CHF_EVENTS_INTRO not in sections[CHF_EVENTS_NOTE_HEADING]
+    app = _render_app({}, {"chf_events": eur})
+    assert CHF_EVENTS_INTRO not in " ".join(app) and ("• " + eur["texte"][0]) in app
+    chf = compute_chf_event_bundle(WEIGHTS, _Fx(FX), _prices(), reference_currency="CHF")
+    shown = dict(hypothetical_note_sections(None, [("Vorschlag", chf)], with_intro=False, sides=("soll",)))
+    assert shown[CHF_EVENTS_NOTE_HEADING][0] == CHF_EVENTS_INTRO
+
+
+def test_advisory_long_notes_continue_with_heading():
+    """H-342 P2-4: lange Hinweise im Beratungsbericht laufen mit «<Abschnitt>
+    (Fortsetzung)» auf die Folgeseite, jeder Punkt genau einmal und in
+    Reihenfolge, die Fortsetzung je Seite genau einmal (wie im Depot-Check)."""
+    from io import BytesIO
+
+    from reportlab.platypus import SimpleDocTemplate
+
+    from core.customer_terms import HYPO_NOTE_CONTINUED
+    from services.pdf.documents.advisory_report import _hypothetical_notes, make_advisory_styles
+
+    extra = [f"Zusatzhinweis {i:02d} zur Prüfung des Seitenumbruchs mit einem längeren Satz." for i in range(90)]
+    events = compute_chf_event_bundle(WEIGHTS, _Fx(FX), _prices(), reference_currency="CHF")
+    events["texte"] = list(events["texte"]) + extra
+    buffer = BytesIO()
+    SimpleDocTemplate(buffer).build(_hypothetical_notes(None, events, make_advisory_styles()))
+    pages = [" ".join(t for _y, _x, t in sorted(spots, key=lambda s: (-s[0], s[1]))) for spots in _pdf_spots(buffer.getvalue())]
+    assert len(pages) >= 3
+    text = " ".join(pages)
+    positions = [text.index(line) for line in extra]
+    assert positions == sorted(positions) and all(text.count(line) == 1 for line in extra)
+    continued = HYPO_NOTE_CONTINUED.format(heading="Franken-Ereignisse")
+    for page in pages[1:]:
+        assert page.count(continued) == 1 and page.lstrip().startswith(continued), page[:120]
+    assert continued not in pages[0]

@@ -38,7 +38,7 @@ from core.holdings_rule import DERIVED_IST_STATUS, ist_fully_derived, ist_partia
 from core.reason_codes import DomainError, ReasonCode
 from core.customer_terms import sector_label  # H-306 rest2: deutsche Sektornamen
 from core import customer_terms as _terms
-from core.bucket_apportionment import largest_remainder
+from core.bucket_apportionment import largest_remainder, largest_remainder_visible
 from core.presentation_rounding import format_amount_minor, format_bps_as_pct, format_bps_signed_pct, format_number
 from core.stress_hypothetical import HYPOTHETICAL_STRESS_CATALOG  # H-314 W4-1
 from models.allocation import CapitalMarketAssumption, TargetAllocation
@@ -411,31 +411,6 @@ def _credit_rating_class(product) -> str:
     return raw if raw in RATING_CLASSES else RATING_NOT_RECORDED
 
 
-def _credit_share_text(bps: int, amount: int, total: int) -> str | None:
-    """H-332: Anteil einer Ratinggruppe als Text. Ohne Betrag ``None``; ein
-    Betrag > 0 heisst nie «0.0 %», ein Teil nie «100.0 %» (Grenzfall
-    «< 0.1 %» bzw. «> 99.9 %»)."""
-    if amount <= 0:
-        return None
-    if amount < total:
-        bps = min(max(int(bps), 1), 9999)
-    return _fs_pct(bps)
-
-
-def _credit_rows(ist: Mapping, soll: Mapping | None) -> list[dict]:
-    """Tabellenzeilen (App und PDF): nur Gruppen mit Anteil heute oder in der Strategie."""
-    rows = []
-    for group in _RATING_GROUPS:
-        today = ist["texte_je_gruppe"][group]
-        strategy = soll["texte_je_gruppe"][group] if soll else None
-        if today is None and strategy is None:
-            continue
-        zero = format_bps_as_pct(0, decimals=1)
-        rows.append({"gruppe": group, "label": _terms.CREDIT_GROUP_LABELS[group], "heute": today or zero,
-                     "strategie": (strategy or zero) if soll else None})
-    return rows
-
-
 def _rating_distribution(position_amounts: Mapping[str, int], position_rating: Mapping[str, str]) -> dict | None:
     """W4-6: Verteilung des Obligationenbetrags O auf die Ratingklassen.
 
@@ -458,8 +433,6 @@ def _rating_distribution(position_amounts: Mapping[str, int], position_rating: M
     }
     groups = largest_remainder(10000, group_amounts, _RATING_GROUPS)
     return {
-        # H-332: Anteil als Text je Gruppe; ``None`` = kein Betrag (entfaellt).
-        "texte_je_gruppe": {g: _credit_share_text(groups[g], group_amounts[g], total) for g in _RATING_GROUPS},
         "betrag_rappen": total,
         "betrag_je_klasse_rappen": amounts,
         "klassen_bps": largest_remainder(10000, amounts, RATING_KEYS),
@@ -471,6 +444,59 @@ def _rating_distribution(position_amounts: Mapping[str, int], position_rating: M
         "abdeckung_bps": int(round((total - amounts[RATING_NOT_RECORDED]) / total * 10000)),
         "high_yield_ohne_rating_rappen": group_amounts["high_yield"] + amounts["NR"] + amounts[RATING_NOT_RECORDED],
     }
+
+
+def _credit_group_tenths(distribution: Mapping | None) -> dict[str, int] | None:
+    """C-H333-07: Gruppenanteile in Zehntelprozent (Summe 1000) nach groesstem
+    Rest aus den Rohbetraegen (``betrag_je_klasse_rappen``), nie aus einzeln
+    gerundeten bp (33.3 + 33.3 + 33.3 = 99.9 %)."""
+    if not distribution:
+        return None
+    raw = distribution.get("betrag_je_klasse_rappen") or {}
+    group_amounts = {
+        "investment_grade": sum(int(raw.get(k) or 0) for k in _INVESTMENT_GRADE),
+        "high_yield": sum(int(raw.get(k) or 0) for k in _HIGH_YIELD),
+        "nr": int(raw.get("NR") or 0),
+        "nicht_erfasst": int(raw.get(RATING_NOT_RECORDED) or 0),
+    }
+    return {"amounts": group_amounts, "tenths": largest_remainder(1000, group_amounts, _RATING_GROUPS)}
+
+
+def _credit_tenths_text(view: Mapping, group: str) -> str:
+    """Anzeigewert einer Gruppe; H-332: ein Betrag > 0 nie «0.0 %», ein Teil nie
+    «100.0 %» (Grenzfall «< 0.1 %» bzw. «> 99.9 %»)."""
+    amount, tenths, total = view["amounts"][group], view["tenths"][group], sum(view["amounts"].values())
+    if amount > 0 and tenths == 0:
+        return "< " + format_bps_as_pct(10, decimals=1)
+    if 0 < amount < total and tenths == 1000:
+        return "> " + format_bps_as_pct(9990, decimals=1)
+    return format_bps_as_pct(tenths * 10, decimals=1)
+
+
+def credit_quality_view(block: Mapping | None) -> list[dict] | None:
+    """C-H333-07: Zeilen der Bonitaetstabelle fuer PDF und App (eine Quelle):
+    Zehntelprozent je Gruppe, Summe je Spalte 100.0 %; eine Gruppe ohne Betrag
+    heute UND in der Strategie entfaellt (keine Nullkategorie)."""
+    if not block or block.get("status") != CREDIT_STATUS_COMPUTED:
+        return None
+    ist, soll = _credit_group_tenths(block.get("ist")), _credit_group_tenths(block.get("soll"))
+    rows = []
+    for group in _RATING_GROUPS:
+        held = ist["amounts"][group] if ist else 0
+        planned = soll["amounts"][group] if soll else 0
+        if held <= 0 and planned <= 0:
+            continue
+        rows.append({"gruppe": group, "label": _terms.CREDIT_GROUP_LABELS[group],
+                     "heute": _credit_tenths_text(ist, group) if ist else _terms.CREDIT_NO_STRATEGY_VALUE,
+                     "strategie": _credit_tenths_text(soll, group) if soll else _terms.CREDIT_NO_STRATEGY_VALUE})
+    return rows
+
+
+def _credit_quality_sentence(ist: Mapping) -> str:
+    view = _credit_group_tenths(ist)
+    parts = [_terms.CREDIT_QUALITY_PARTS[g].format(v=_credit_tenths_text(view, g))
+             for g in _RATING_GROUPS if view["amounts"][g] > 0]
+    return _terms.CREDIT_QUALITY_LEAD + ", ".join(parts) + "."
 
 
 def _credit_quality_unavailable(reason_code: str) -> dict:
@@ -486,7 +512,8 @@ def _credit_quality_unavailable(reason_code: str) -> dict:
 
 
 def _credit_quality_block(result: dict, ist_amounts: Mapping[str, int], soll_amounts: Mapping[str, int],
-                          position_rating: Mapping[str, str], subclass_hy_unrated: int) -> dict:
+                          position_rating: Mapping[str, str], subclass_hy_unrated: int,
+                          currency: str = "CHF") -> dict:
     """W4-6: Bonitaetsblock des Depot-Checks (eine Rechenstelle, API/App/PDF
     lesen ihn). Bezug O = Obligationen des bewerteten IST inklusive
     Fremdtitel (ohne Rating = «nicht erfasst»); SOLL aus den Zielbetraegen."""
@@ -502,12 +529,22 @@ def _credit_quality_block(result: dict, ist_amounts: Mapping[str, int], soll_amo
     pct = lambda bps: format_bps_as_pct(bps, decimals=1)  # noqa: E731
     hints = []
     if exceeded:
-        share = _fs_share_bps(ist["high_yield_ohne_rating_rappen"], ist["betrag_rappen"])
+        # C-H333-07: dieselben Zehntelprozent wie Tabelle und Satz (groesster Rest
+        # aus den Rappen), damit der Hinweis zur Summe der gezeigten Zeilen passt.
+        view = _credit_group_tenths(ist)
+        z = pct(sum(view["tenths"][g] for g in ("high_yield", "nr", "nicht_erfasst")) * 10)
+        if z == pct(threshold):
+            # C-H333-07: gedruckte Quote = Schwelle, die Ueberschreitung liegt in den
+            # Rappen -- Vergleichsgrundlage offenlegen statt «10.0 % … Schwelle 10.0 %».
+            ccy = str(currency or "CHF").upper()
+            z = _terms.CREDIT_THRESHOLD_BASIS_TEXT.format(
+                z=z, part=_amount_text(ccy, ist["high_yield_ohne_rating_rappen"]),
+                total=_amount_text(ccy, ist["betrag_rappen"]))
         hints.append(_terms.CREDIT_THRESHOLD_TEXT.format(
-            z=_fs_pct(share), x=pct(threshold), ic=_terms.IC_UNRELEASED_FOOTER))
+            z=z, x=pct(threshold), ic=_terms.IC_UNRELEASED_FOOTER))
     if subclass_hy_unrated:
         hints.append(_terms.CREDIT_SUBCLASS_HY_TEXT.format(n=subclass_hy_unrated))
-    return {
+    block = {
         "status": CREDIT_STATUS_COMPUTED, "reason_code": None,
         "ist": ist, "soll": soll,
         # Anteil High Yield + ohne Rating am ganzen Depot V (bp von V).
@@ -516,15 +553,17 @@ def _credit_quality_block(result: dict, ist_amounts: Mapping[str, int], soll_amo
         "schwelle_bps": threshold, "schwelle_ueberschritten": exceeded,
         "katalog_version": CREDIT_QUALITY_CATALOG["version"], "katalog_hash": CREDIT_QUALITY_CATALOG_HASH,
         "texte": [
-            _terms.CREDIT_QUALITY_TEXT.format(teile=", ".join(
-                _terms.CREDIT_QUALITY_PARTS[group].format(x=text)
-                for group, text in ist["texte_je_gruppe"].items() if text is not None)),
-            _terms.CREDIT_HY_TEXT,
+            # C-H333-07: Satz aus denselben Anzeigewerten wie die Tabelle.
+            _credit_quality_sentence(ist),
+            # H-342 P2-6: die Erklaerung zu High Yield nur, wenn ein Titel High Yield ist.
+            *([_terms.CREDIT_HY_TEXT] if any(view["amounts"]["high_yield"] > 0 for view in
+                                             (_credit_group_tenths(ist), _credit_group_tenths(soll)) if view) else []),
             _terms.CREDIT_FUND_LIMIT_TEXT,
         ],
         "hinweise": hints,
-        "zeilen": _credit_rows(ist, soll),
     }
+    block["anzeige"] = credit_quality_view(block)
+    return block
 
 
 # --- H-314 W4-5: Tracking Error IST gegenueber SOLL (ex ante) -----------------
@@ -841,8 +880,10 @@ def compute_factor_stress(positions: list[Mapping[str, Any]], *, reference_curre
     beta_amounts = {o: 0 for o in BETA_ORIGINS}
     for p in equities:
         beta_amounts[p["beta_origin"]] += int(p["amount_rappen"])
-    duration_bps = largest_remainder(10000, duration_amounts, DURATION_ORIGINS) if bond_amount else None
-    beta_bps = largest_remainder(10000, beta_amounts, BETA_ORIGINS) if equity_amount else None
+    # H-342 N-P1-2: Anteile aus den Betraegen; ein Betrag > 0 bleibt >= 1 bp, ein Teil
+    # damit < 10'000 bp -- nie «100.0 % erfasst» neben «Keine Duration erfasst für …».
+    duration_bps = largest_remainder_visible(10000, duration_amounts, DURATION_ORIGINS) if bond_amount else None
+    beta_bps = largest_remainder_visible(10000, beta_amounts, BETA_ORIGINS) if equity_amount else None
     unrated = sum(int(p["amount_rappen"]) for p in bonds if (p.get("rating") or RATING_NOT_RECORDED) == RATING_NOT_RECORDED)
     bucket_weights, beta_x10000 = _fs_event_basis(rows)
     recorded = [p for p in equities if p["beta_origin"] == BETA_ORIGIN_PRODUCT]
@@ -2545,7 +2586,7 @@ def compute_depot_check(
         {key: amount for key, amount in position_weights.items() if position_bucket.get(key) == "bonds"},
         {rec_pos.id: _safe_int(getattr(rec_pos, "target_amount_rappen", 0))
          for rec_pos, prod in positions_with_products if rec_pos.id in position_rating},
-        position_rating, subclass_hy_unrated,
+        position_rating, subclass_hy_unrated, _mandate_currency(mandate),
     )
     result["warnings"].extend(result["bond_credit_quality"]["hinweise"])
     result["hypothetical_stress"] = _hypothetical_stress_block(
