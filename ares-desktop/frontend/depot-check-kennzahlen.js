@@ -42,6 +42,17 @@
     });
     var thead = el('thead'); thead.appendChild(head); table.appendChild(thead);
     var tbody = el('tbody');
+    if (block.zeilen) { // H-332: fertige Zeilen vom Server, ohne Nullgruppen
+      block.zeilen.forEach(function (row) {
+        var tr = el('tr');
+        tr.appendChild(el('td', B, row.label));
+        tr.appendChild(el('td', B + ';text-align:right;font-weight:600', row.heute));
+        tr.appendChild(el('td', B + ';text-align:right', row.strategie == null ? '—' : row.strategie));
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+      return table;
+    }
     CREDIT_ROWS.forEach(function (row) {
       var tr = el('tr');
       tr.appendChild(el('td', B, row[0]));
@@ -155,9 +166,11 @@
         note.punkte.forEach(function (line) { box.appendChild(el('div', muted, '• ' + line)); });
       });
     }
-    if (events) {
-      box.appendChild(el('div', muted, events.einleitung));
-      (events.texte || []).forEach(function (line) { box.appendChild(el('div', muted, '• ' + line)); });
+    if (events) { // H-332: wie im PDF -- Ueberschrift, dann Einleitung und Saetze als Punkte
+      if (events.hinweis_titel) box.appendChild(el('div', muted + ';font-weight:600;margin-top:4px', events.hinweis_titel));
+      [events.einleitung].concat(events.texte || []).forEach(function (line) {
+        box.appendChild(el('div', muted, '• ' + line));
+      });
     }
     if (block && block.freigabe_text) box.appendChild(el('div', muted, block.freigabe_text));
     return box;

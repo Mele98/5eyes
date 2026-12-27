@@ -180,12 +180,18 @@ def test_api_app_and_pdf_show_the_same_stored_sentences(stored):
     for line in expected:
         assert line in app, line
         assert " ".join(line.split()) in flat, line
-    # Bonitaetstabelle: gleiche Zeilen und Anteile in App und PDF.
-    for label, key in (("Investment Grade (AAA bis BBB)", "investment_grade_bps"),
-                       ("Kein Rating erfasst", "nicht_erfasst_bps")):
-        share = f"{credit['ist'][key] / 100:.1f} %"
-        assert label in app and label in flat
-        assert share in app and share in flat
+    # Bonitaetstabelle: gleiche Zeilen und Anteile in App und PDF; H-332:
+    # Gruppen ohne Anteil heute und in der Strategie entfallen.
+    assert credit["zeilen"]
+    for row in credit["zeilen"]:
+        assert row["label"] in app and row["label"] in flat
+        assert row["heute"] in app and row["heute"] in flat
+        group = row["gruppe"]
+        assert credit["ist"]["texte_je_gruppe"][group] or (credit["soll"] or {}).get("texte_je_gruppe", {}).get(group)
+    shown = {row["gruppe"] for row in credit["zeilen"]}
+    for group, label in (("nicht_erfasst", "Kein Rating erfasst"), ("nr", "Ohne Rating (NR)")):
+        if group not in shown:
+            assert label not in app and label not in flat
 
 
 def test_rating_column_in_app_and_pdf(stored):

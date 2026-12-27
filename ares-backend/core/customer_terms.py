@@ -1227,11 +1227,23 @@ TE_EXANTE_REASON_TEXTS = {
 }
 
 CREDIT_QUALITY_TITLE = "Bonität der Obligationen"
-# {ig}/{hy}/{nr}/{ne}: Prozentwerte samt Zeichen («75.0 %»).
-CREDIT_QUALITY_TEXT = (
-    "Bonität der Obligationen (gemäss erfasstem Rating): {ig} Investment Grade, {hy} High "
-    "Yield, {nr} ohne Rating, für {ne} ist kein Rating erfasst."
-)
+# {teile}: nur Gruppen mit Anteil > 0 (H-332: keine Nullanteile), mit Komma
+# verbunden; {x}: Prozentwert samt Zeichen («75.0 %», Grenzfall «< 0.1 %»).
+CREDIT_QUALITY_TEXT = "Bonität der Obligationen (gemäss erfasstem Rating): {teile}."
+CREDIT_QUALITY_PARTS = {
+    "investment_grade": "{x} Investment Grade",
+    "high_yield": "{x} High Yield",
+    "nr": "{x} ohne Rating",
+    "nicht_erfasst": "für {x} ist kein Rating erfasst",
+}
+#: Zeilen der Bonitätstabelle (App und PDF); Gruppen ohne Anteil heute und in
+#: der Strategie entfallen (H-332).
+CREDIT_GROUP_LABELS = {
+    "investment_grade": "Investment Grade (AAA bis BBB)",
+    "high_yield": "High Yield (BB bis CCC)",
+    "nr": "Ohne Rating (NR)",
+    "nicht_erfasst": "Kein Rating erfasst",
+}
 CREDIT_HY_TEXT = "High Yield bedeutet tiefere Bonität: höhere Zinsen, aber ein höheres Ausfallrisiko."
 CREDIT_FUND_LIMIT_TEXT = (
     "Bei Fonds ist ein einziges, durchschnittliches Rating erfasst. Einzelne Anlagen im "

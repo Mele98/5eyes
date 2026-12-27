@@ -420,6 +420,9 @@ def compute_chf_event_bundle(weights_bps: Mapping[str, int], fx: ChfEventFx | No
     beta = int(equity_beta_x10000) if equity_beta_x10000 is not None else 10000
     out = {
         "titel": _terms.CHF_EVENTS_TITLE, "einleitung": _terms.CHF_EVENTS_INTRO,
+        # H-332: Ueberschrift der Hinweise (App wie PDF: Ueberschrift, dann
+        # Einleitung und Saetze als Punkte).
+        "hinweis_titel": _terms.CHF_EVENTS_NOTE_HEADING,
         "windows_version": CHF_EVENT_WINDOWS_VERSION, "windows_hash": chf_event_windows_hash(),
         "reference_currency": ref, "weights_bps": {b: int(weights_bps.get(b, 0) or 0) for b in _EVENT_BUCKETS},
         "equity_beta_x10000": beta,

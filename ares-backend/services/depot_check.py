@@ -411,6 +411,31 @@ def _credit_rating_class(product) -> str:
     return raw if raw in RATING_CLASSES else RATING_NOT_RECORDED
 
 
+def _credit_share_text(bps: int, amount: int, total: int) -> str | None:
+    """H-332: Anteil einer Ratinggruppe als Text. Ohne Betrag ``None``; ein
+    Betrag > 0 heisst nie «0.0 %», ein Teil nie «100.0 %» (Grenzfall
+    «< 0.1 %» bzw. «> 99.9 %»)."""
+    if amount <= 0:
+        return None
+    if amount < total:
+        bps = min(max(int(bps), 1), 9999)
+    return _fs_pct(bps)
+
+
+def _credit_rows(ist: Mapping, soll: Mapping | None) -> list[dict]:
+    """Tabellenzeilen (App und PDF): nur Gruppen mit Anteil heute oder in der Strategie."""
+    rows = []
+    for group in _RATING_GROUPS:
+        today = ist["texte_je_gruppe"][group]
+        strategy = soll["texte_je_gruppe"][group] if soll else None
+        if today is None and strategy is None:
+            continue
+        zero = format_bps_as_pct(0, decimals=1)
+        rows.append({"gruppe": group, "label": _terms.CREDIT_GROUP_LABELS[group], "heute": today or zero,
+                     "strategie": (strategy or zero) if soll else None})
+    return rows
+
+
 def _rating_distribution(position_amounts: Mapping[str, int], position_rating: Mapping[str, str]) -> dict | None:
     """W4-6: Verteilung des Obligationenbetrags O auf die Ratingklassen.
 
@@ -433,6 +458,8 @@ def _rating_distribution(position_amounts: Mapping[str, int], position_rating: M
     }
     groups = largest_remainder(10000, group_amounts, _RATING_GROUPS)
     return {
+        # H-332: Anteil als Text je Gruppe; ``None`` = kein Betrag (entfaellt).
+        "texte_je_gruppe": {g: _credit_share_text(groups[g], group_amounts[g], total) for g in _RATING_GROUPS},
         "betrag_rappen": total,
         "betrag_je_klasse_rappen": amounts,
         "klassen_bps": largest_remainder(10000, amounts, RATING_KEYS),
@@ -475,9 +502,9 @@ def _credit_quality_block(result: dict, ist_amounts: Mapping[str, int], soll_amo
     pct = lambda bps: format_bps_as_pct(bps, decimals=1)  # noqa: E731
     hints = []
     if exceeded:
-        share = int(round(ist["high_yield_ohne_rating_rappen"] / ist["betrag_rappen"] * 10000))
+        share = _fs_share_bps(ist["high_yield_ohne_rating_rappen"], ist["betrag_rappen"])
         hints.append(_terms.CREDIT_THRESHOLD_TEXT.format(
-            z=pct(share), x=pct(threshold), ic=_terms.IC_UNRELEASED_FOOTER))
+            z=_fs_pct(share), x=pct(threshold), ic=_terms.IC_UNRELEASED_FOOTER))
     if subclass_hy_unrated:
         hints.append(_terms.CREDIT_SUBCLASS_HY_TEXT.format(n=subclass_hy_unrated))
     return {
@@ -489,13 +516,14 @@ def _credit_quality_block(result: dict, ist_amounts: Mapping[str, int], soll_amo
         "schwelle_bps": threshold, "schwelle_ueberschritten": exceeded,
         "katalog_version": CREDIT_QUALITY_CATALOG["version"], "katalog_hash": CREDIT_QUALITY_CATALOG_HASH,
         "texte": [
-            _terms.CREDIT_QUALITY_TEXT.format(
-                ig=pct(ist["investment_grade_bps"]), hy=pct(ist["high_yield_bps"]),
-                nr=pct(ist["nr_bps"]), ne=pct(ist["nicht_erfasst_bps"])),
+            _terms.CREDIT_QUALITY_TEXT.format(teile=", ".join(
+                _terms.CREDIT_QUALITY_PARTS[group].format(x=text)
+                for group, text in ist["texte_je_gruppe"].items() if text is not None)),
             _terms.CREDIT_HY_TEXT,
             _terms.CREDIT_FUND_LIMIT_TEXT,
         ],
         "hinweise": hints,
+        "zeilen": _credit_rows(ist, soll),
     }
 
 

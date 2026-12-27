@@ -16,6 +16,8 @@ Betraegen (Bruchrechnung), nicht ueber die Produktfunktion.
 """
 from __future__ import annotations
 
+import re
+
 from fractions import Fraction
 
 import pytest
@@ -200,3 +202,47 @@ def test_stale_soll_hides_the_soll_distribution(oracle_block):
 def test_rating_values_match_the_product_schema():
     from schemas.review import _CREDIT_RATINGS
     assert dc.RATING_CLASSES == _CREDIT_RATINGS
+
+
+def _credit(ist_amounts, ratings, soll_amounts=None):
+    from services import depot_check as dc
+
+    result = {"ist_bewertung_status": dc.IST_STATUS_COMPLETE, "total_advisory_wealth_rappen": sum(ist_amounts.values())}
+    return dc._credit_quality_block(result, ist_amounts, soll_amounts or {}, ratings, 0)
+
+
+def test_credit_sentence_and_table_drop_zero_groups():
+    """H-332 (Koordinator 27.12.): keine Nullanteile in Satz und Tabelle (API,
+    App, PDF lesen dieselben Texte und Zeilen). Ohne Anteil «ohne Rating» bzw.
+    «nicht erfasst» entfaellt der Satzteil ganz."""
+    block = _credit({"a": 100_000}, {"a": "AA"}, {"a": 100_000})
+    assert block["texte"][0] == "Bonität der Obligationen (gemäss erfasstem Rating): 100.0 % Investment Grade."
+    assert [row["gruppe"] for row in block["zeilen"]] == ["investment_grade"]
+    assert block["zeilen"][0]["heute"] == "100.0 %" and block["zeilen"][0]["strategie"] == "100.0 %"
+    assert not re.search(r"(?<![\d.])0\.0 %", block["texte"][0]) and "ohne Rating" not in block["texte"][0]
+    mixed = _credit({"a": 60_000, "b": 40_000}, {"a": "AA", "b": "BB"}, {"a": 100_000})
+    assert mixed["texte"][0].endswith(": 60.0 % Investment Grade, 40.0 % High Yield.")
+    assert [(r["gruppe"], r["heute"], r["strategie"]) for r in mixed["zeilen"]] == [
+        ("investment_grade", "60.0 %", "100.0 %"), ("high_yield", "40.0 %", "0.0 %")]
+
+
+def test_credit_tiny_share_reads_below_one_tenth():
+    """Grenzfall: Anteil > 0, aber < 0.05 % -> «< 0.1 %», der Rest nie «100.0 %»."""
+    block = _credit({"a": 9_999_900, "b": 100}, {"a": "AA"})  # b ohne Rating: 0.001 %
+    assert block["texte"][0] == ("Bonität der Obligationen (gemäss erfasstem Rating): > 99.9 % Investment Grade, "
+                                 "für < 0.1 % ist kein Rating erfasst.")
+    assert [(r["gruppe"], r["heute"], r["strategie"]) for r in block["zeilen"]] == [
+        ("investment_grade", "> 99.9 %", None), ("nicht_erfasst", "< 0.1 %", None)]
+
+
+def test_credit_rows_render_in_pdf_and_app_without_zero_groups():
+    from pathlib import Path
+
+    from services.pdf.components.depotcheck_soll import make_credit_quality_table
+
+    block = _credit({"a": 60_000, "b": 40_000}, {"a": "AA", "b": "BB"}, {"a": 100_000})
+    table = make_credit_quality_table(block)
+    cells = [[str(c) for c in row] for row in table._cellvalues]
+    assert [row[0] for row in cells[1:]] == ["Investment Grade (AAA bis BBB)", "High Yield (BB bis CCC)"]
+    js = (Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend" / "depot-check-kennzahlen.js").read_text(encoding="utf-8")
+    assert "block.zeilen.forEach" in js

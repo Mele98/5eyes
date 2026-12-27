@@ -367,6 +367,10 @@ def make_credit_quality_table(block: Mapping) -> Table:
     ist = block.get("ist") or {}
     soll = block.get("soll")
     rows = [["Bonität", "Heute", "Strategie"]]
+    if block.get("zeilen") is not None:  # H-332: fertige Zeilen, ohne Nullgruppen
+        for row in block["zeilen"]:
+            rows.append([row["label"], row["heute"], row["strategie"] if row["strategie"] is not None else "-"])
+        return _styled_table(rows, [0.56, 0.22, 0.22], right_from=1)
     for label, key in CREDIT_GROUP_ROWS:
         rows.append([
             label,

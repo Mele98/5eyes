@@ -1104,3 +1104,21 @@ def test_continued_heading_appears_once_over_three_pages():
     assert len(headings) >= 3 and seen == items
     cont = HYPO_NOTE_CONTINUED.format(heading="Abdeckung")
     assert headings == ["Abdeckung"] + [cont] * (len(headings) - 1)
+
+
+def test_app_event_notes_have_heading_and_bullets_like_the_pdf(stored):
+    """H-332 (Koordinator 27.12.): In der App stehen die Hinweise zu den
+    Franken-Ereignissen unter der Ueberschrift «Franken-Ereignisse», die
+    Einleitung ist ein Punkt wie jeder Satz -- dieselbe Folge wie im PDF
+    (Abschnitt aus ``hypothetical_note_sections``, nur Vorschlag)."""
+    from core.customer_terms import CHF_EVENTS_NOTE_HEADING
+
+    events = stored["pdf"].chf_events_soll
+    assert events["hinweis_titel"] == CHF_EVENTS_NOTE_HEADING
+    app = _render_app(stored["payload"], {"chf_events": events})
+    start = app.index(CHF_EVENTS_NOTE_HEADING)
+    expected = dict(hypothetical_note_sections(_hypo(stored), [("Vorschlag", events)], with_intro=False,
+                                               sides=("soll",), with_release=False))[CHF_EVENTS_NOTE_HEADING]
+    assert expected[0] == events["einleitung"]
+    assert app[start + 1:start + 1 + len(expected)] == ["• " + line for line in expected]
+    assert events["einleitung"] not in app  # nie als Zeile ohne Punkt
