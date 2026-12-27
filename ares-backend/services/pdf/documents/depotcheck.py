@@ -12,7 +12,6 @@ from datetime import date
 
 from reportlab.lib.units import mm
 from reportlab.platypus import CondPageBreak, KeepTogether, PageBreak, Paragraph, Spacer, Table, TableStyle
-from reportlab.platypus.flowables import BalancedColumns
 
 from core.customer_terms import (
     CHF_EVENTS_TITLE,
@@ -60,7 +59,7 @@ from services.pdf.components.stress_table import make_stress_table
 from services.pdf.components.stress_table import (  # H-314 W4-1
     make_chf_event_table,
     make_hypothetical_table,
-    note_paragraphs,
+    NoteColumns,
 )
 from services.pdf.components.wealth_chart import make_wealth_chart
 from services.pdf.styles import FONT_BOLD, FONT_DEFAULT, PAGE_SIZE, make_paragraph_styles
@@ -238,9 +237,8 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         flowables.append(_fallback(
             data.stress_note or "Noch keine belastbaren Stress-Szenarien verfügbar."
         ))
-    if not with_ist:
-        _append_hypothetical(flowables, data, with_ist=False)
-    flowables.append(PageBreak())
+    notes = not with_ist and _append_hypothetical(flowables, data, with_ist=False)
+    flowables.append(_PageBreakUnlessSparse() if notes else PageBreak())
 
     _start_page(
         flowables,
@@ -522,8 +520,8 @@ def _append_ist_part(flowables: list, ctx: PDFContext, data: DepotCheckData, adv
             data.ist_stress_currency_note or stress_legacy_local_note(ctx.base_currency)))
     else:
         flowables.append(_fallback(data.ist_stress_note or "Historische Simulation: nicht verfügbar."))
-    _append_hypothetical(flowables, data, with_ist=True)
-    flowables.append(PageBreak())
+    notes = _append_hypothetical(flowables, data, with_ist=True)
+    flowables.append(_PageBreakUnlessSparse() if notes else PageBreak())
 
     depot = [w for w in data.depot_warnings if str(w).strip()]
     other = [w for w in data.warnings if w not in depot]
@@ -767,18 +765,19 @@ def _hypothetical_not_computed(data: DepotCheckData) -> str:
 HYPO_MIN_SPACE = 70 * mm
 
 
-def _append_hypothetical(flowables, data: DepotCheckData, *, with_ist: bool) -> None:
+def _append_hypothetical(flowables, data: DepotCheckData, *, with_ist: bool) -> bool:
     """H-314 W4-1: im Fluss nach dem historischen Stress (keine eigene, halb
     leere Seite) -- Tabellen zuerst (Faktorschocks, Franken-Ereignisse),
     danach die gegliederten Hinweise als umbrechbare Absaetze. Aeltere
     Analysen (vor Version 3): ein Satz «nicht berechnet». Ohne Kundenfreigabe
-    (H-294) entfällt der Abschnitt; der Freigabehinweis steht bereits dort."""
+    (H-294) entfällt der Abschnitt; der Freigabehinweis steht bereits dort.
+    Gibt zurueck, ob die Hinweise angehaengt wurden."""
     if data.hypothetical_stress is None and data.chf_events_note:
-        return
+        return False
     if not _hypothetical_computed(data):
         flowables.append(Spacer(1, 3 * mm))
         flowables.append(_fallback(_hypothetical_not_computed(data)))
-        return
+        return False
     width = PAGE_SIZE[0] - 24 * mm
     block = data.hypothetical_stress
     flowables.append(Spacer(1, 5 * mm))
@@ -801,15 +800,46 @@ def _append_hypothetical(flowables, data: DepotCheckData, *, with_ist: bool) -> 
         flowables.append(_fallback(data.chf_events_note or "Historische Franken-Ereignisse: nicht verfügbar."))
     flowables.append(Spacer(1, 2.5 * mm))
     # H-322 P2-6: gegliederte Hinweise (9 pt, ein Punkt je Satz) in zwei
-    # ausgeglichenen, umbrechbaren Spalten -- kein Rest auf einer sonst leeren Seite.
-    flowables.append(BalancedColumns(note_paragraphs(hypothetical_note_sections(
-        block, events, with_intro=False, sides=("ist", "soll") if with_ist else ("soll",), with_release=False)),
-        nCols=2, innerPadding=6 * mm, leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0))
+    # ausgeglichenen Spalten; Umbruch nur mit Ueberschrift plus mindestens zwei
+    # Punkten (NoteColumns), danach kein fester Seitenumbruch (_PageBreakUnlessSparse).
+    flowables.append(NoteColumns(hypothetical_note_sections(
+        block, events, with_intro=False, sides=("ist", "soll") if with_ist else ("soll",), with_release=False),
+        gap=6 * mm))
+    return True
 
 
 FINDINGS_INTRO = ("Abweichungen des heutigen Depots von der Strategie und Hinweise zur "
                   "Datengrundlage.")
 FINDINGS_ALL_IN_TABLES = " Alle Zahlen stehen in den Tabellen dieses Dokuments."
+
+
+#: H-322 (Koordinator 27.12.): nach den Stress-Hinweisen beginnt die naechste
+#: Seite nur neu, wenn die laufende Seite schon zu mehr als diesem Anteil
+#: gefuellt ist -- sonst folgt der naechste Teil direkt (keine Seite mit nur
+#: zwei, drei weitergelaufenen Hinweisen).
+SPARSE_PAGE_USED = 0.4
+SPARSE_PAGE_GAP = 8 * mm
+
+
+class _PageBreakUnlessSparse(CondPageBreak):
+    """Seitenumbruch, ausser die laufende Seite ist hoechstens zu
+    ``SPARSE_PAGE_USED`` gefuellt."""
+
+    def __init__(self):
+        super().__init__(0)
+
+    def __repr__(self):
+        return "PageBreakUnlessSparse(%s)" % SPARSE_PAGE_USED
+
+    def wrap(self, availWidth, availHeight):
+        frame = self._doctemplateAttr("frame")
+        if frame is None:
+            return 0, 0
+        inner = frame._height - frame._topPadding - frame._bottomPadding
+        self.height = inner * (1 - SPARSE_PAGE_USED)
+        if availHeight < self.height or frame._atTop:
+            return super().wrap(availWidth, availHeight)
+        return availWidth, SPARSE_PAGE_GAP  # weiter auf dieser Seite, mit Abstand
 
 
 def _findings_intro(lines) -> str:

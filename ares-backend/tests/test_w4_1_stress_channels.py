@@ -720,3 +720,140 @@ def test_depotcheck_notes_are_structured_and_readable():
     assert [p.text for p in paras] == ["Abdeckung", "Satz eins.", "Satz zwei.", "Grenzen", "Satz drei."]
     assert all(p.style.fontSize >= 9 for p in paras)
     assert [bool(p.bulletText) for p in paras] == [False, True, True, False, True]
+
+
+def test_note_columns_break_only_with_heading_and_two_points():
+    """Koordinator 27.12.: die Hinweise brechen nur um, wenn sie wirklich nicht
+    mehr passen, und dann mit einem sinnvollen Block -- jedes Teilstueck beginnt
+    mit einer Ueberschrift, kein Abschnittsteil hat weniger als zwei Punkte
+    (ausser der Abschnitt ist kuerzer), kein Satz geht verloren oder doppelt."""
+    from core.customer_terms import HYPO_NOTE_CONTINUED
+    from services.pdf.components.stress_table import NoteColumns
+
+    sections = [("Abdeckung", [f"Abdeckung {i}: ein Satz, der in der Spalte sicher umbricht und Platz braucht."
+                               for i in range(6)]),
+                ("Grenzen", ["Grenzen kurz."]),
+                ("Franken-Ereignisse", [f"Ereignis {i}: noch ein Satz mit etwas Text." for i in range(5)])]
+    sizes = {heading: len(items) for heading, items in sections}
+    every = [item for _h, items in sections for item in items]
+    notes = NoteColumns(sections)
+    _w, full = notes.wrap(500, 10_000)
+    seen_split = 0
+    for avail in range(10, int(full) + 12, 2):
+        parts = notes.split(500, avail)
+        if parts == [notes]:
+            assert full <= avail
+            continue
+        assert full > avail  # nie umbrechen, solange es passt
+        if not parts:
+            continue  # ganzer Block auf die naechste Seite
+        seen_split += 1
+        first, rest = parts
+        assert first.wrap(500, avail)[1] <= avail + 0.01
+        for piece in parts:
+            assert piece._entries[0][1], "Teilstueck beginnt ohne Ueberschrift"
+            for heading, items in piece._sections:
+                base = heading.removesuffix(HYPO_NOTE_CONTINUED.format(heading=""))
+                assert len(items) >= min(2, sizes[base]), (avail, heading, items)
+        assert [i for _h, items in first._sections + rest._sections for i in items] == every
+        cont = rest._sections[0][0]
+        assert cont in sizes or cont == HYPO_NOTE_CONTINUED.format(heading=cont.split(" (")[0])
+    assert seen_split >= 3
+
+
+@pytest.fixture(scope="module")
+def gap_pdf(tmp_path_factory):
+    """Datenluecken-Fall mit Franken-Ereignissen: keine Duration, kein Rating,
+    synthetische Ereigniskurse fuer alle Anlageklassen (keine historischen
+    Werte) -- die Hinweise reichen ueber die Seite."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from database import Base
+    from models.snapshots import AssetClassFxHistory, AssetClassPriceHistory
+    from routers.pdf_reports import _build_depotcheck_data
+    from services import depot_check_snapshot as dca
+    from tests.stress_fx_helpers import seed_flat_stress_fx
+    from tests.test_depot_e2e_snapshot_identity import _seed_with_holdings, _store_analysis
+
+    engine = create_engine(f"sqlite:///{tmp_path_factory.mktemp('w41gap') / 'gap.db'}",
+                           connect_args={"check_same_thread": False})
+    factory = sessionmaker(autocommit=False, autoflush=False, expire_on_commit=False, bind=engine)
+    Base.metadata.create_all(bind=engine)
+    now = datetime.datetime.now(datetime.UTC).isoformat()
+    try:
+        with factory() as session:
+            mandate, advisor = _seed_with_holdings(session)
+            seed_flat_stress_fx(session)
+            for asset_class, ccy in (("Aktien", "EUR"), ("Obligationen", "CHF"), ("Immobilien", "CHF"),
+                                     ("Liquiditaet", "CHF"), ("Alternative", "USD")):
+                for d in EQ:
+                    session.add(AssetClassPriceHistory(
+                        id=str(uuid.uuid4()), asset_class=asset_class, price_date=d,
+                        close_rappen=(EQ[d] if asset_class == "Aktien" else 1000) * 100, currency=ccy,
+                        source="yfinance:test", created_at=now, updated_at=now))
+            for ccy, rates in (("EUR", (12071, 10451, 12036, 12010, 10128)), ("USD", (8410, 7274, 7920, 8528, 8571))):
+                for d, rate in zip(EQ, rates):
+                    session.add(AssetClassFxHistory(id=str(uuid.uuid4()), currency=ccy, price_date=d,
+                                                    rate_to_chf_x10000=rate, source="ecb:test",
+                                                    created_at=now, updated_at=now))
+            session.commit()
+            _snapshot, created = _store_analysis(session, mandate, advisor)
+            analysis = dca.load_depot_check_analysis(session, mandate, created["analysis_snapshot_id"])
+            yield {"analysis": analysis, "pdf": _build_depotcheck_data(mandate, session, analysis=analysis)}
+    finally:
+        engine.dispose()
+
+
+def test_depotcheck_data_gaps_leave_no_sparse_notes_page(gap_pdf):
+    """Koordinator 27.12.: Datenluecken (keine Duration, kein Rating) -- keine
+    Seite, die nur Hinweise traegt und zu weniger als 25 % gefuellt ist; laufen
+    die Hinweise ueber die Seite, beginnt der Rest mit einer Ueberschrift."""
+    from io import BytesIO
+
+    from pypdf import PdfReader
+    from reportlab.lib.units import mm
+
+    from core.customer_terms import CHF_EVENTS_TITLE
+    from services.pdf.styles import MARGIN_BOTTOM, MARGIN_TOP, PAGE_SIZE
+
+    hypo = gap_pdf["analysis"]["result"]["hypothetical_stress"]
+    data = gap_pdf["pdf"]
+    events = [("Heutiges Depot", data.chf_events_ist), ("Vorschlag", data.chf_events_soll)]
+    assert all(bundle and bundle.get("scenarios") for _side, bundle in events)  # Ereignistabelle gezeigt
+    joined = " ".join(all_lines(hypo, events))
+    assert "keine Duration erfasst" in joined and "kein Rating erfasst" in joined  # Fixture: Datenluecken
+    raw, _flat = _render_pdf(data)
+    footer = re.compile(r"^(Dieses Dokument dient|Ergebnisse\. Erstellt am|Seite \d+$|Audit:|Beratungsentscheid:|Erzeugt:)")
+    inner = PAGE_SIZE[1] - MARGIN_TOP - MARGIN_BOTTOM - 12 * mm
+    headings = [h for h, _items in hypothetical_note_sections(hypo, events, with_intro=False, with_release=False)]
+    titles = ("Depot-Check", hypo["titel"].upper(), CHF_EVENTS_TITLE.upper())  # Banner, Abschnittstitel
+    pages = []
+    for page in PdfReader(BytesIO(raw)).pages:
+        spots: list[tuple[float, float, str]] = []
+
+        def visit(text, cm, tm, _font, _size, spots=spots):
+            if text.strip() and not footer.match(text.strip()):
+                spots.append((tm[4] * cm[1] + tm[5] * cm[3] + cm[5], tm[4] * cm[0] + tm[5] * cm[2] + cm[4],
+                              text.strip()))
+
+        page.extract_text(visitor_text=visit)
+        pages.append(spots)
+    flat = [" ".join(" ".join(t for _y, _x, t in spots).split()) for spots in pages]
+
+    def top(spots):  # oberste Zeile, linke Spalte
+        return min(spots, key=lambda s: (-round(s[0]), s[1]))[2] if spots else ""
+    (start,) = [i for i, text in enumerate(flat) if hypo["titel"].upper() in text]
+    last = " ".join(hypothetical_note_sections(hypo, events, with_intro=False, with_release=False)[-1][1][-1].split())
+    end = next(i for i in range(start, len(flat)) if last[-45:] in flat[i])
+    assert end == start + 1  # die Fixture laeuft wirklich ueber die Seite
+    for number in range(start + 1, end + 1):  # weitergelaufene Hinweise
+        first = top(pages[number])
+        assert first.startswith(tuple(headings)), f"Seite {number + 1} beginnt ohne Überschrift: {first[:60]}"
+    for number, spots in enumerate(pages):
+        text = flat[number]
+        if not spots or not top(spots).startswith(("•", *headings)) or any(t in text for t in titles):
+            continue  # Seite mit Banner oder Abschnittstitel
+        ys = [y for y, _x, _t in spots]
+        fill = (max(ys) - min(ys) + 12) / inner
+        assert fill >= 0.25, f"Seite {number + 1}: nur Hinweise, {fill:.0%} gefüllt"

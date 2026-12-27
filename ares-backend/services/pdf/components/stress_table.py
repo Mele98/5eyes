@@ -7,9 +7,10 @@ from __future__ import annotations
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
+from reportlab.platypus.flowables import Flowable
 
 from services.pdf.components.header import _esc
-from core.customer_terms import STRESS_RECOVERY_SHORT_LABEL, stress_recovery_text
+from core.customer_terms import HYPO_NOTE_CONTINUED, STRESS_RECOVERY_SHORT_LABEL, stress_recovery_text
 from core.presentation_rounding import format_bps_loss_pct, format_bps_signed_pct
 from services.pdf.styles import (
     COLOR_BORDER,
@@ -234,3 +235,126 @@ def note_paragraphs(sections: list[tuple[str, list[str]]], *, size: float = 9, l
         out.append(Paragraph(_esc(heading), heading_style))
         out.extend(Paragraph(_esc(item).replace(" %", "&nbsp;%"), bullet, bulletText="•") for item in items)
     return out
+
+
+class NoteColumns(Flowable):
+    """H-322 (Koordinator 27.12.): gegliederte Hinweise in zwei ausgeglichenen
+    Spalten mit eigenem Seitenumbruch. Umbrochen wird nur, wenn der Block
+    wirklich nicht mehr passt, und nur an einer Abschnittsgrenze oder mitten im
+    Abschnitt mit mindestens zwei Punkten auf jeder Seite; der Rest beginnt
+    immer mit einer Ueberschrift (mitten im Abschnitt mit «(Fortsetzung)»).
+    Eine Ueberschrift steht nie allein am Spaltenende."""
+
+    MIN_ITEMS = 2
+
+    def __init__(self, sections: list[tuple[str, list[str]]], *, gap: float = 6 * mm):
+        Flowable.__init__(self)
+        self._sections = [(str(h), [str(i) for i in items]) for h, items in sections if items]
+        self._gap = gap
+        paras = iter(note_paragraphs(self._sections))
+        self._entries = []  # (Absatz, Ueberschrift?, Abschnitt)
+        for index, (_heading, items) in enumerate(self._sections):
+            self._entries.append((next(paras), True, index))
+            self._entries.extend((next(paras), False, index) for _ in items)
+        self._cw = None
+        self._h: list[float] = []
+        self._cols: list[list[int]] = []
+
+    def _measure(self, aW: float) -> None:
+        cw = (aW - self._gap) / 2
+        if cw != self._cw:
+            self._h = [p.wrap(cw, 1e6)[1] for p, _head, _s in self._entries]
+            self._cw = cw
+
+    def _space(self, i: int, column: list[int]) -> float:
+        p, head, _s = self._entries[i]
+        return p.style.spaceBefore if head and column else 0
+
+    def _pack(self, n: int, height: float):
+        """Die ersten ``n`` Eintraege in zwei Spalten der Hoehe ``height``;
+        ``None``, wenn sie nicht passen."""
+        cols: list[list[int]] = [[]]
+        used = 0.0
+        i = 0
+        while i < n:
+            need = self._space(i, cols[-1]) + self._h[i]
+            if self._entries[i][1]:  # Ueberschrift mit den ersten Punkten zusammen
+                j = i + 1
+                while j < n and j <= i + self.MIN_ITEMS and not self._entries[j][1]:
+                    need += self._h[j]
+                    j += 1
+            if used + need > height + 0.01:
+                if not cols[-1] or len(cols) == 2:
+                    return None
+                cols.append([])
+                used = 0.0
+                continue
+            used += self._space(i, cols[-1]) + self._h[i]
+            cols[-1].append(i)
+            i += 1
+        return cols
+
+    def _balanced(self, n: int, cap: float | None = None) -> tuple[float, list[list[int]]]:
+        """Kleinste Spaltenhoehe, bei der die Eintraege in zwei Spalten passen
+        (auf 0.5 pt genau; passt ``cap``, nie hoeher als ``cap``)."""
+        total = sum(self._h[:n]) + sum(p.style.spaceBefore for p, head, _s in self._entries[1:n] if head)
+        low, high = max(total / 2, max(self._h[:n], default=0)) - 0.01, total + 0.01
+        if cap is not None and self._pack(n, cap) is not None:
+            high = min(high, cap)
+        while high - low > 0.5:
+            mid = (low + high) / 2
+            low, high = (low, mid) if self._pack(n, mid) is not None else (mid, high)
+        return high, self._pack(n, high)
+
+    def wrap(self, aW, aH):
+        self._measure(aW)
+        self.width = aW
+        self.height, self._cols = self._balanced(len(self._entries), cap=aH)
+        return aW, self.height
+
+    def _cut_ok(self, k: int) -> bool:
+        _p, head, section = self._entries[k]
+        if head:
+            return True
+        start = next(i for i, e in enumerate(self._entries) if e[2] == section)
+        before = k - start - 1
+        after = sum(1 for e in self._entries[k:] if e[2] == section)
+        return before >= self.MIN_ITEMS and after >= self.MIN_ITEMS
+
+    def _pieces(self, k: int) -> list:
+        first, rest = [], []
+        seen = 0
+        for heading, items in self._sections:
+            size = 1 + len(items)
+            if seen + size <= k:
+                first.append((heading, items))
+            elif seen >= k:
+                rest.append((heading, items))
+            else:
+                cut = k - seen - 1
+                first.append((heading, items[:cut]))
+                rest.append((HYPO_NOTE_CONTINUED.format(heading=heading), items[cut:]))
+            seen += size
+        return [NoteColumns(first, gap=self._gap), NoteColumns(rest, gap=self._gap)]
+
+    def split(self, aW, aH):
+        self._measure(aW)
+        if self._pack(len(self._entries), aH) is not None:
+            return [self]
+        frame = getattr(self, "_frame", None)
+        at_top = bool(getattr(frame, "_atTop", 0))
+        for strict in (True, False) if at_top else (True,):
+            for k in range(len(self._entries) - 1, 0, -1):
+                if (not strict or self._cut_ok(k)) and self._pack(k, aH) is not None:
+                    return self._pieces(k)
+        return []
+
+    def draw(self):
+        for c, column in enumerate(self._cols):
+            x = c * (self._cw + self._gap)
+            y = self.height
+            placed: list[int] = []
+            for i in column:
+                y -= self._space(i, placed) + self._h[i]
+                self._entries[i][0].drawOn(self.canv, x, y)
+                placed.append(i)

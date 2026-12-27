@@ -1388,6 +1388,9 @@ CHF_EVENT_SOURCE_TEXT = (
     "Eine Kursquelle je Ereignis, Anlageklasse und Währung: Tageskurse des Ares-Kursspeichers "
     "genau an den Stichtagen; trägt keine Quelle alle Stichtage, entfällt das Ereignis."
 )
+#: H-322 (Koordinator 27.12.): Ueberschrift eines Hinweisabschnitts, der auf der
+#: naechsten Seite weiterlaeuft.
+HYPO_NOTE_CONTINUED = "{heading} (Fortsetzung)"
 
 
 def hypothetical_note_sections(block: dict | None, events: list[tuple[str, dict | None]] = (), *,
