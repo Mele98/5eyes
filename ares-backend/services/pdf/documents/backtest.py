@@ -737,7 +737,9 @@ def _deducted_text(data, side: str) -> str:
 def _head_cost_text(data: BacktestData) -> str:
     """Kostenbasis je Seite in einer Zeile (Kopf der Hauptseite)."""
     if data.fee_basis == FEE_BASIS_AGREEMENT and int(data.strategy_fee_bps or 0) > 0:
-        strategy = f"Strategie {_deducted_text(data, 'strategy')} gemäss Vereinbarung"
+        # H-329 N5: mit Staffel «Strategie: Gebühr nach Staffel …» (flüssig lesbar).
+        sep = ": " if getattr(data, "fee_schedule", None) else " "
+        strategy = f"Strategie{sep}{_deducted_text(data, 'strategy')} gemäss Vereinbarung"
     elif data.fee_basis == FEE_BASIS_AGREEMENT:
         strategy = "Strategie 0.00 % p.a. gemäss Vereinbarung"
     else:

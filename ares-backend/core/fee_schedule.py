@@ -12,6 +12,7 @@ Die Staffel steht in der kanonischen Gebuehrenvereinbarung
      "tiers": [[bis_rappen | None, bps], ...],   # aufsteigend, letzte offen
      "minimum_fee_rappen": int | None,
      "flat_fee_rappen": int | None,
+     "currency": "CHF" | ...,                     # H-329 N1: Waehrung der Betraege
      "applies_to": "management_fee_bps" | "default_advisory_fee_bps"}
 
 Formeln (H-314 W4-3 §2):
@@ -139,8 +140,15 @@ class WealthFee:
         return annual_fee_float(self.agreement, value_rappen, self.vat_rate_bps)
 
 
-def _chf(rappen: int) -> str:
-    return "CHF " + f"{int(rappen) // 100:,}".replace(",", "'")
+def schedule_amount_text(rappen: int, currency: str) -> str:
+    """Betrag in der Waehrung der Staffel: «EUR 1'000'000», Rappen nur wenn
+    vorhanden («CHF 5'000'000.50»; H-329: nie abgeschnitten)."""
+    whole, rest = divmod(int(rappen), 100)
+    return f"{currency} " + f"{whole:,}".replace(",", "'") + (f".{rest:02d}" if rest else "")
+
+
+def _ccy(schedule: Mapping[str, Any]) -> str:
+    return str(schedule.get("currency") or "CHF").upper()
 
 
 def whole_mode_drop_limits(schedule: Mapping[str, Any]) -> list[int]:
@@ -153,7 +161,9 @@ def whole_mode_drop_limits(schedule: Mapping[str, Any]) -> list[int]:
 
 
 def schedule_tiers_text(schedule: Mapping[str, Any]) -> str:
-    """«bis CHF 1'000'000 1.00 %, CHF 1'000'000 bis CHF 5'000'000 0.80 %, darüber 0.60 %»."""
+    """«bis CHF 1'000'000 1.00 %, CHF 1'000'000 bis CHF 5'000'000 0.80 %, darüber 0.60 %»
+    (Waehrung der Staffel, H-329 N1)."""
+    ccy = _ccy(schedule)
     parts = []
     low = None
     for hi, bps in _tiers(schedule):
@@ -161,9 +171,9 @@ def schedule_tiers_text(schedule: Mapping[str, Any]) -> str:
         if hi is None:
             parts.append(f"darüber {rate}" if low is not None else rate)
         elif low is None:
-            parts.append(f"bis {_chf(hi)} {rate}")
+            parts.append(f"bis {schedule_amount_text(hi, ccy)} {rate}")
         else:
-            parts.append(f"{_chf(low)} bis {_chf(hi)} {rate}")
+            parts.append(f"{schedule_amount_text(low, ccy)} bis {schedule_amount_text(hi, ccy)} {rate}")
         low = hi
     mode = "je Stufe durchgerechnet" if schedule["mode"] == MODE_MARGINAL else "Satz der Stufe auf das ganze Vermögen"
     return ", ".join(parts) + f" ({mode})"
@@ -182,5 +192,6 @@ __all__ = [
     "annual_fee_rappen",
     "effective_fee_bps",
     "has_schedule",
+    "schedule_amount_text",
     "schedule_tiers_text",
 ]

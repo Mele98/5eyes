@@ -61,10 +61,12 @@ describe('Gebührenstaffel-Editor', () => {
     setup(true);
     await W.loadAdminFeeAgreement();
     expect(byId('fee-schedule-on').checked).toBe(true);
-    expect(byId('fee-schedule-minimum').value).toBe('5000.05');
+    // H-329 N5: Tausender-Apostroph schon beim Laden (wie bei der Eingabe)
+    expect(byId('fee-schedule-minimum').value).toBe("5'000.05");
     const tiers = document.querySelectorAll('.fee-sched-tier input');
-    expect((tiers[0] as HTMLInputElement).value).toBe('1000000');
-    expect((tiers[2] as HTMLInputElement).value).toBe('5000000.50');
+    expect((tiers[0] as HTMLInputElement).value).toBe("1'000'000");
+    expect((tiers[2] as HTMLInputElement).value).toBe("5'000'000.50");
+    expect(byId('fee-schedule-sample').value).toBe("1'000'000");
     expect(byId('fee-management-bps').disabled).toBe(true); // durch die Staffel ersetzt
   });
 
@@ -115,6 +117,54 @@ describe('Gebührenstaffel-Editor', () => {
       await flush();
       expect(byId('fee-gaps').textContent).not.toBe('Gebührenstaffel: die Stufengrenzen müssen streng aufsteigen.');
     } finally { W.__previewInvalid = ''; }
+  });
+
+  it('Währung der Staffel: gespeichert, sichtbar, in jeder Beschriftung (H-329 N1)', async () => {
+    const { puts, posts } = setup(true);
+    await W.loadAdminFeeAgreement();
+    const ccy = document.getElementById('fee-schedule-currency') as HTMLSelectElement;
+    expect(ccy.value).toBe('CHF');
+    const labels = () => Array.from(document.querySelectorAll('#fee-schedule label > span')).map((n) => n.textContent);
+    expect(labels()).toContain('bis CHF');
+    expect(labels()).toContain('Mindestgebühr CHF pro Jahr (leer = keine)');
+    ccy.value = 'EUR';
+    ccy.dispatchEvent(new Event('change'));
+    await flush();
+    const now = labels();
+    expect(now).toContain('bis EUR');
+    expect(now).toContain('Mindestgebühr EUR pro Jahr (leer = keine)');
+    expect(now).toContain('Pauschale EUR pro Jahr (leer = keine)');
+    expect(now).toContain('Vorschau für Vermögen EUR');
+    expect(now.filter((t) => /\bCHF\b/.test(t || ''))).toEqual([]);
+    expect(posts[posts.length - 1].body.fee_agreement.schedule.currency).toBe('EUR');
+    byId('btn-fee-save').click();
+    await flush();
+    expect(puts[0].body.fee_agreement.schedule.currency).toBe('EUR');
+  });
+
+  it('gespeicherte Währung ausserhalb der Kurzliste bleibt erhalten', async () => {
+    const original = FIXTURE.fee_agreement.schedule.currency;
+    FIXTURE.fee_agreement.schedule.currency = 'JPY';
+    try {
+      const { puts } = setup(true);
+      await W.loadAdminFeeAgreement();
+      expect((document.getElementById('fee-schedule-currency') as HTMLSelectElement).value).toBe('JPY');
+      byId('btn-fee-save').click();
+      await flush();
+      expect(puts[0].body.fee_agreement.schedule.currency).toBe('JPY');
+    } finally { FIXTURE.fee_agreement.schedule.currency = original; }
+  });
+
+  it('Fehlermeldung nennt die Stufe (H-329 N5)', async () => {
+    setup(true);
+    await W.loadAdminFeeAgreement();
+    const rate = document.querySelectorAll('.fee-sched-tier input')[3] as HTMLInputElement;
+    rate.value = '12.5';
+    rate.dispatchEvent(new Event('input'));
+    await flush();
+    expect(byId('fee-schedule-preview').textContent).toBe('Stufe 2: Sätze in ganzen Basispunkten von 0 bis 10000.');
+    byId('fee-schedule-minimum').value = '5,5';
+    expect(W.AresFeeSchedule.read().errors).toContain('Mindestgebühr: Beträge als ganze Zahl oder mit höchstens zwei Nachkommastellen.');
   });
 
   it('Staffel ausschalten sendet keine Staffel', async () => {

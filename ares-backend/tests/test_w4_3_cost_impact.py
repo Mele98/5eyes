@@ -26,6 +26,7 @@ for _p in (BACKEND, Path(__file__).resolve().parent):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
+from core import customer_terms as ct  # noqa: E402
 from core import fee_agreement as fa  # noqa: E402
 from core.cost_impact import cost_impact_table  # noqa: E402
 from core.fee_schedule import (  # noqa: E402
@@ -192,10 +193,13 @@ def test_incomplete_ter_is_named_as_lower_bound():
     ])
     block = payload["cost_impact_over_time"]
     assert ReasonCode.COST_IMPACT_TER_INCOMPLETE.value in [r["reason_code"] for r in block["reasons"]]
-    assert ("Die Kosten sind mindestens so hoch: Produktkosten für 20.0 % des Volumens und laufende "
-            "Transaktionskosten nicht erfasst.") in block["notes"]
-    # P2-5 (H-324): keine Doppelung -- jede Lücke genau einmal in den Hinweisen
-    assert sum("Produktkosten für 20.0 %" in n for n in block["notes"]) == 1
+    # H-329 N3/P2-5: die TER-Lücke steht unter «Annahmen und Datenqualität» (warnings);
+    # die Kostenwirkung verweist nur darauf -- jede Lücke genau einmal im Dokument.
+    assert ("Die Kosten sind mindestens so hoch: fehlende Produktkosten (siehe «Annahmen und "
+            "Datenqualität») und laufende Transaktionskosten nicht erfasst.") in block["notes"]
+    every = " ".join(block["notes"] + payload["warnings"])
+    assert every.count("TER-Abdeckung ist unvollständig") == 1
+    assert "Produktkosten für 20.0 %" not in every
 
 
 def test_vat_applies_to_the_service_only_never_to_ter():
@@ -227,7 +231,9 @@ def test_schedule_line_in_the_cost_disclosure_uses_f_of_b():
     assert not cd.fee_agreement_missing(payload)
     year1 = payload["cost_impact_over_time"]["rows"][0]["paid_costs_rappen"]
     assert year1 == payload["totals"]["first_year_rappen"] == 550_000 + 44_550 + 60_000
-    assert "fällt es, wirkt die Mindestgebühr stärker" in " ".join(payload["cost_impact_over_time"]["notes"])
+    notes = payload["cost_impact_over_time"]["notes"]
+    assert ct.COST_IMPACT_RIY_SCHEDULE_MINIMUM_TEXT in notes  # H-329 N3: Staffel + Minimum eine Zeile
+    assert "fällt das Vermögen, wirkt die Mindestgebühr stärker" in " ".join(notes)
 
 
 def test_year_one_paid_costs_include_one_time_costs_and_match_first_year_total():
@@ -258,7 +264,7 @@ def test_schedule_names_falling_rate_instead_of_rate_above_claim():
                           fee_model={"schedule": SCHEDULE})
     notes = " ".join(payload["cost_impact_over_time"]["notes"])
     assert "grösser als der Kostensatz" not in notes
-    assert "sinkt der Gebührensatz bei steigendem Vermögen" in notes
+    assert "sinkt der Satz bei steigendem Vermögen" in notes  # mit Minimum: eine Zeile (H-329 N3)
 
 
 def test_effective_rate_text_equals_the_cost_line_rate():

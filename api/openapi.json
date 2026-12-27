@@ -10308,6 +10308,18 @@
             "title": "Is Complete",
             "type": "boolean"
           },
+          "pending_reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "H-329 N1: maschinenlesbarer Grund, warum kein Kostenausweis gerechnet wird (z. B. FEE_SCHEDULE_CURRENCY_MISMATCH: Gebührenstaffel in anderer Währung als die Referenzwährung des Mandats).",
+            "title": "Pending Reason Code"
+          },
           "product_cost_coverage_bps": {
             "default": 0,
             "title": "Product Cost Coverage Bps",
@@ -11629,6 +11641,13 @@
             "title": "Applies To",
             "type": "string"
           },
+          "currency": {
+            "default": "CHF",
+            "maxLength": 3,
+            "minLength": 3,
+            "title": "Currency",
+            "type": "string"
+          },
           "flat_fee_rappen": {
             "anyOf": [
               {
@@ -11802,6 +11821,11 @@
         "properties": {
           "applies_to": {
             "title": "Applies To",
+            "type": "string"
+          },
+          "currency": {
+            "default": "CHF",
+            "title": "Currency",
             "type": "string"
           },
           "effective_bps": {

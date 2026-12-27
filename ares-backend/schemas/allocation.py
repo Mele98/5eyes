@@ -592,6 +592,8 @@ class FeeScheduleInput(BaseModel):
     tiers: list[list[Optional[int]]] = Field(..., min_length=1, max_length=20)
     minimum_fee_rappen: Optional[int] = Field(None, ge=0)
     flat_fee_rappen: Optional[int] = Field(None, ge=0)
+    # H-329 N1: Waehrung der Betraege; Format prueft core.fee_agreement (eine Regel).
+    currency: str = Field("CHF", min_length=3, max_length=3)
 
 
 class FeeAgreementInput(BaseModel):

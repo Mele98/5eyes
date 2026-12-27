@@ -240,6 +240,7 @@ class ReasonCode(StrEnum):
     FEE_RATE_NEGATIVE = "fee_rate_negative"
     FEE_RATE_NOT_A_NUMBER = "fee_rate_not_a_number"
     FEE_RATE_NOT_INTEGRAL = "fee_rate_not_integral"
+    FEE_SCHEDULE_CURRENCY_MISMATCH = "FEE_SCHEDULE_CURRENCY_MISMATCH"  # H-329 N1: Staffel in anderer Referenzwaehrung, nicht umgerechnet
     FEE_SCHEDULE_INVALID = "FEE_SCHEDULE_INVALID"  # H-314 W4-3: ungueltige Gebuehrenstaffel
     FOLLOWUP_BLOCKED_DELIVERY_PENDING = "FOLLOWUP_BLOCKED_DELIVERY_PENDING"
     # R-00c (H-307 Q2): Kostenbasis der Prognose (core/fee_agreement.forecast_cost_basis).

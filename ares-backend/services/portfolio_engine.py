@@ -1414,7 +1414,7 @@ def _resolve_jurisdiction_context(db: Session, mandate: Mandate, jurisdiction: s
 # bereits von den Schritten 4 (Reserve) und 5 (MC-Simulation) per Lazy-Import
 # zurueckgeholt -- deren Ketten funktionieren nur, wenn ALLE hier gelistet sind.
 from services.portfolio_engine_payload import (  # noqa: F401,E402
-    mandate_vat_setting, forecast_cost_basis_for_wealth, schedule_effective_bps,  # R-00c: MWST-Status (Quelle wie Kostenausweis); H-324 P1-1 (c) Staffel-Ersatzsatz
+    mandate_vat_setting, forecast_cost_basis_for_wealth, schedule_effective_bps, mandate_reference_currency,  # R-00c: MWST-Status (Quelle wie Kostenausweis); H-324 P1-1 (c) Staffel-Ersatzsatz
     _annualize_goal_amount,
     _average_ter_bps,
     _build_asset_class_assumptions,
@@ -3496,7 +3496,7 @@ def generate_target_allocation(
         for bucket in BUCKET_FIELDS
     }
 
-    cost_basis = with_current_side_fee(forecast_cost_basis_for_wealth(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate), FEE_ORIGIN_AGREED_MANDATE, basis_rappen=int(advisory_wealth_rappen)), ist_fee_blend_from_positions(inputs["advisory_positions"], lambda p: _convert_position_amount_to_target_currency(p, inputs["cashflow_fx_source"], inputs["cashflow_target_currency"]), advisory_summary.total_rappen))  # R-00c: ein Kostenvektor je Mandat; H-318c P2-6: Policy der Allokation = Vereinbarung des Laufs (wie Backtest); H-316: IST-Seite nur mit erfasster Gebuehr
+    cost_basis = with_current_side_fee(forecast_cost_basis_for_wealth(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate), FEE_ORIGIN_AGREED_MANDATE, basis_rappen=int(advisory_wealth_rappen), basis_currency=mandate_reference_currency(mandate)), ist_fee_blend_from_positions(inputs["advisory_positions"], lambda p: _convert_position_amount_to_target_currency(p, inputs["cashflow_fx_source"], inputs["cashflow_target_currency"]), advisory_summary.total_rappen))  # R-00c: ein Kostenvektor je Mandat; H-318c P2-6: Policy der Allokation = Vereinbarung des Laufs (wie Backtest); H-316: IST-Seite nur mit erfasster Gebuehr
     optimizer_result = _run_stochastic_optimizer_pass(
         optimizer_mode=optimizer_mode,
         apply_targets=apply_stochastic,
@@ -5328,7 +5328,7 @@ def evaluate_goal_sensitivity(
             # der gemeinsame Szenarioraum eine Zeile darueber. Ein Delta ist
             # nur zwischen zwei Laeufen derselben Mathematik definiert.
             objective_contract=sensitivity_objective_contract, house_anchor_bps=house_anchor,  # R-00c: dieselben Mandatskosten
-            annual_cost_rate=forecast_annual_cost_rate(forecast_cost_basis_for_wealth(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate), basis_rappen=int(inputs["advisory_wealth_rappen"]))),
+            annual_cost_rate=forecast_annual_cost_rate(forecast_cost_basis_for_wealth(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate), basis_rappen=int(inputs["advisory_wealth_rappen"]), basis_currency=mandate_reference_currency(mandate))),
             **sensitivity_mortality_kwargs,
             **sensitivity_tax_kwargs,
         )

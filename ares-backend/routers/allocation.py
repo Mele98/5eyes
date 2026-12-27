@@ -8,7 +8,7 @@ from datetime import date, datetime, timezone
 from typing import Annotated, Literal, Optional
 
 from core.fee_agreement import FeeAgreementInvalid, FeeScheduleInvalid, benchmark_side_fee_query, normalize_fee_agreement  # H-316 / H-324
-from core.fee_schedule import annual_fee_rappen, effective_fee_bps, schedule_tiers_text, whole_mode_drop_limits  # H-324 P1-1 (d)
+from core.fee_schedule import annual_fee_rappen, effective_fee_bps, schedule_amount_text, schedule_tiers_text, whole_mode_drop_limits  # H-324 P1-1 (d)
 import json
 from types import SimpleNamespace
 
@@ -2354,9 +2354,10 @@ def create_optimizer_policy(
     return get_optimizer_policy_detail(policy.id, db, current_user)
 
 
-def _chf_rappen_text(rappen: int) -> str:
-    whole, rest = divmod(int(rappen), 100)
-    return "CHF " + f"{whole:,}".replace(",", "'") + (f".{rest:02d}" if rest else "")
+def _amount_rappen_text(rappen: int, currency: str) -> str:
+    """Betrag in der Waehrung der Staffel (H-329 N1): ein Formatierer mit
+    ``core.fee_schedule`` (Rappen nur wenn vorhanden)."""
+    return schedule_amount_text(rappen, currency)
 
 
 @router.post("/admin/fee-schedule/preview", response_model=FeeSchedulePreviewResponse)
@@ -2380,12 +2381,13 @@ def preview_fee_schedule(
     bps = int(effective_fee_bps(agreement, body.amount_rappen))
     whole, frac = divmod(bps, 100)
     limits = whole_mode_drop_limits(schedule)
+    ccy = str(schedule["currency"])
     return FeeSchedulePreviewResponse(
         valid=True, fee_rappen=fee, effective_bps=bps, tiers_text=schedule_tiers_text(schedule),
-        text=FEE_SCHEDULE_PREVIEW_TEXT.format(amount=_chf_rappen_text(body.amount_rappen),
-                                              fee=_chf_rappen_text(fee), c_eff=f"{whole}.{frac:02d}"),
-        warnings=[FEE_SCHEDULE_WHOLE_DROP_TEXT.format(limit=" bzw. ".join(_chf_rappen_text(x) for x in limits))]
-        if limits else [],
+        text=FEE_SCHEDULE_PREVIEW_TEXT.format(amount=_amount_rappen_text(body.amount_rappen, ccy),
+                                              fee=_amount_rappen_text(fee, ccy), c_eff=f"{whole}.{frac:02d}"),
+        warnings=[FEE_SCHEDULE_WHOLE_DROP_TEXT.format(
+            limit=" bzw. ".join(_amount_rappen_text(x, ccy) for x in limits))] if limits else [],
     )
 
 

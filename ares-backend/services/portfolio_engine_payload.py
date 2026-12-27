@@ -2010,15 +2010,22 @@ def schedule_effective_bps(fee_model_json: Any, basis_rappen: Any) -> int | None
 
 
 def forecast_cost_basis_for_wealth(fee_model_json: Any, vat: Any = None, fee_origin: str | None = None, *,
-                                   basis_rappen: Any = None) -> dict:
+                                   basis_rappen: Any = None, basis_currency: Any = None) -> dict:
     """Prognose-Kostenbasis; mit Staffel der benannte Ersatzsatz nach H-314
-    §0 (b): effektiver Satz auf dem heutigen Beratungsvermoegen ``basis_rappen``.
+    §0 (b): effektiver Satz auf dem heutigen Beratungsvermoegen ``basis_rappen``
+    in der Referenzwaehrung ``basis_currency`` (H-329 N1: andere Waehrung als
+    die der Staffel -> brutto mit ``FEE_SCHEDULE_CURRENCY_MISMATCH``).
     Ohne Staffel bitgleich mit ``forecast_cost_basis`` (Goldens unveraendert)."""
     effective = schedule_effective_bps(fee_model_json, basis_rappen)
     if effective is None:
         return forecast_cost_basis(fee_model_json, vat, fee_origin)
     return forecast_cost_basis(fee_model_json, vat, fee_origin, schedule_effective_bps=effective,
-                               schedule_basis_rappen=int(basis_rappen))
+                               schedule_basis_rappen=int(basis_rappen), basis_currency=basis_currency)
+
+
+def mandate_reference_currency(mandate: Any) -> str:
+    """Referenzwaehrung des Mandats (wie Kostenausweis und Backtest)."""
+    return str(getattr(mandate, "base_currency", None) or "CHF").strip().upper() or "CHF"
 
 
 def mandate_vat_setting(db: Session, mandate: Mandate) -> dict:

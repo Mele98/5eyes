@@ -20,12 +20,17 @@ from sqlalchemy.orm import Session
 from core import product_evidence
 from core import customer_terms as _terms
 from core.cost_impact import cost_impact_table, horizons_with, run_inputs as run_cost_impact_inputs
-from core.fee_schedule import annual_fee_float, annual_fee_rappen, effective_fee_bps, schedule_tiers_text, whole_mode_drop_limits
+from core.fee_schedule import (
+    annual_fee_float, annual_fee_rappen, effective_fee_bps, schedule_amount_text, schedule_tiers_text,
+    whole_mode_drop_limits,
+)
 from core.fee_agreement import (  # R-00c: eine MWST-Quelle fuer Kostenausweis und Prognose
+    FEE_SCHEDULE_CURRENCY_MISMATCH,
     FORECAST_TRANSACTION_KEYS,
     FeeScheduleInvalid,
     TENANT_VAT_SQL,
     normalize_fee_schedule,
+    schedule_currency,
     tenant_vat_from_row,
     tenant_vat_id,
     valid_vat_rate_bps,
@@ -791,6 +796,10 @@ def build_cost_disclosure_for_run(
             cost_impact=impact_inputs,
         )
     except CostDisclosureDomainError as exc:
+        if exc.reason_code == FEE_SCHEDULE_CURRENCY_MISMATCH:  # H-329 N1: typisiert, Kundentext
+            payload = _pending_payload(str(exc), currency=currency)
+            payload["pending_reason_code"] = FEE_SCHEDULE_CURRENCY_MISMATCH
+            return payload
         return _pending_payload(
             f"Das Gebührenmodell der Empfehlung enthält einen unverwertbaren "
             f"Wert ({exc.location}: {exc.reason_code}). Der Kostenausweis "
@@ -901,6 +910,12 @@ def calculate_cost_disclosure(
     # H-314 W4-3b: gestaffelte Gebuehr -- Betrag F(B) aus core.fee_schedule
     # (eine Rechenstelle), effektiver Satz nur zur Anzeige.
     fee_schedule = _schedule_from_fee_model(fee_data, configured_annual_keys)
+    if fee_schedule is not None and schedule_currency(fee_schedule) != currency:
+        # H-329 N1: Schwellen/Minimum/Pauschale nie still in eine andere Waehrung.
+        raise CostDisclosureDomainError(
+            _terms.COST_DISCLOSURE_FEE_SCHEDULE_CURRENCY_TEXT.format(
+                schedule=schedule_currency(fee_schedule), mandate=currency),
+            reason_code=FEE_SCHEDULE_CURRENCY_MISMATCH, location="schedule.currency")
     fee_schedule_summary = None
     if fee_schedule is not None:
         schedule_agreement = {"rates": {}, "schedule": fee_schedule}
@@ -922,6 +937,7 @@ def calculate_cost_disclosure(
         fee_schedule_summary = {
             "mode": fee_schedule["mode"],
             "applies_to": fee_schedule["applies_to"],
+            "currency": schedule_currency(fee_schedule),
             "tiers": fee_schedule["tiers"],
             "minimum_fee_rappen": fee_schedule["minimum_fee_rappen"],
             "flat_fee_rappen": fee_schedule["flat_fee_rappen"],
@@ -1287,6 +1303,7 @@ def calculate_cost_disclosure(
             ter_cost_rappen=ter_cost_rappen,
             ter_coverage_bps=ter_coverage_bps,
             ter_fully_known=ter_fully_known,
+            ter_gap_in_warnings=invested_amount > 0,  # dann steht die TER-Luecke in ``warnings``
             mu_bps=cost_impact.get("mu_bps"),
             horizon_years=cost_impact.get("horizon_years"),
             ic_released=cost_impact.get("ic_released", True),
@@ -1377,22 +1394,20 @@ def _bps_text(bps: int) -> str:
 
 def _fee_schedule_texts(summary: Mapping[str, Any], vat_summary: Mapping[str, Any] | None, basis: int) -> list[str]:
     """H-314 §10 Staffeltext; c_eff hier ohne MWST (die MWST steht als eigene Zeile)."""
+    ccy = str(summary.get("currency") or "CHF")  # H-329 N1: Waehrung der Staffel
     texts = [_terms.FEE_SCHEDULE_TEXT.format(tiers=summary["tiers_text"])]
     if summary.get("minimum_fee_rappen") is not None:
-        texts.append(_terms.FEE_SCHEDULE_MINIMUM_TEXT.format(minimum=_chf_whole(summary["minimum_fee_rappen"])))
+        texts.append(_terms.FEE_SCHEDULE_MINIMUM_TEXT.format(
+            minimum=schedule_amount_text(summary["minimum_fee_rappen"], ccy)))
     if summary.get("flat_fee_rappen"):
-        texts.append(_terms.FEE_SCHEDULE_FLAT_TEXT.format(flat=_chf_whole(summary["flat_fee_rappen"])))
+        texts.append(_terms.FEE_SCHEDULE_FLAT_TEXT.format(flat=schedule_amount_text(summary["flat_fee_rappen"], ccy)))
     if summary.get("effective_bps") is not None:
         texts.append(_terms.FEE_SCHEDULE_EFFECTIVE_TEXT.format(c_eff=_bps_text(int(summary["effective_bps"]))))
     limits = summary.get("whole_drop_limits_rappen") or []
     if limits:
         texts.append(_terms.FEE_SCHEDULE_WHOLE_DROP_TEXT.format(
-            limit=" bzw. ".join(_chf_whole(limit) for limit in limits)))
+            limit=" bzw. ".join(schedule_amount_text(limit, ccy) for limit in limits)))
     return texts
-
-
-def _chf_whole(rappen: int) -> str:
-    return "CHF " + f"{int(rappen) // 100:,}".replace(",", "'")
 
 
 def _cost_impact_block(
@@ -1409,6 +1424,7 @@ def _cost_impact_block(
     mu_bps: Any,
     horizon_years: Any,
     ic_released: bool,
+    ter_gap_in_warnings: bool = False,
 ) -> dict[str, Any]:
     """H-314 W4-3: Tabelle «Wirkung der Kosten über die Zeit» (core.cost_impact).
 
@@ -1452,25 +1468,32 @@ def _cost_impact_block(
         # mit Staffel/Mindestgebuehr sinkt der Satz mit dem Vermoegen.
         notes.append(_terms.COST_IMPACT_RIY_ABOVE_RATE_TEXT if fee_schedule is None
                      else _terms.COST_IMPACT_RIY_SCHEDULE_TEXT)
+    if fee_schedule is not None and fee_schedule.get("minimum_fee_rappen") is not None and mu is not None:
+        # H-329 N3: der Mindestgebuehr-Vorbehalt gehoert zum Staffel-Hinweis (eine Zeile).
+        notes[-1] = _terms.COST_IMPACT_RIY_SCHEDULE_MINIMUM_TEXT
     notes.append(_terms.COST_IMPACT_FIRST_YEAR_TEXT)
     gaps: list[str] = []
     if not ter_fully_known:
         missing = 10_000 - max(0, min(10_000, int(ter_coverage_bps)))
         ter_text = _terms.COST_IMPACT_TER_INCOMPLETE_TEXT.format(x=f"{missing / 100:.1f}")
         reasons.append({"reason_code": ReasonCode.COST_IMPACT_TER_INCOMPLETE.value, "text": ter_text})
-        gaps.append(_terms.COST_IMPACT_GAP_TER_TEXT.format(x=f"{missing / 100:.1f}"))
+        # H-329 N3: der Ausweis nennt die TER-Luecke unter «Annahmen und
+        # Datenqualität»; die Kostenwirkung verweist nur darauf (einmal genannt).
+        gaps.append(_terms.COST_IMPACT_GAP_TER_SEE_ASSUMPTIONS_TEXT if ter_gap_in_warnings
+                    else _terms.COST_IMPACT_GAP_TER_TEXT.format(x=f"{missing / 100:.1f}"))
     if transaction_bps is None:
         gaps.append(_terms.COST_IMPACT_GAP_TRANSACTION_TEXT)
     if gaps:
         # P2-5 (H-324): Luecken in EINEM Satz (Untergrenze), keine Doppelung.
         notes.append(_terms.COST_IMPACT_GAPS_TEXT.format(gaps=" und ".join(gaps)))
-    if fee_schedule is not None and fee_schedule.get("minimum_fee_rappen") is not None:
+    if fee_schedule is not None and fee_schedule.get("minimum_fee_rappen") is not None and mu is None:
         notes.append(_terms.COST_IMPACT_MINIMUM_FEE_LIMIT_TEXT)
+    supplement = _terms.COST_IMPACT_SUPPLEMENT_TEXT
     if mu is not None:
         notes.append(_terms.COST_IMPACT_LIMIT_TEXT)
         if not ic_released:
-            notes.append(_terms.IC_UNRELEASED_FOOTER + ".")
-    notes.append(_terms.COST_IMPACT_SUPPLEMENT_TEXT)
+            supplement = f"{_terms.IC_UNRELEASED_FOOTER}. {supplement}"  # H-329 N3: eine Zeile
+    notes.append(supplement)
     table.update({
         "title": _terms.COST_IMPACT_TITLE,
         "columns": list(_terms.COST_IMPACT_COLUMNS),

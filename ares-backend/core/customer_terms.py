@@ -629,6 +629,12 @@ NOTICE_FEE_SCHEDULE_DEDUCTION = (
     "dem Jahresendwert vor Gebühren V, d. h. Rendite netto = (1 + Rendite brutto) × "
     "(1 − Gebühr(V) / V) − 1; die Prognose rechnet mit dem effektiven Satz auf dem heutigen Vermögen."
 )
+NOTICE_FEE_SCHEDULE_DEDUCTION_DAILY = (
+    "Abzug: die Gebühr nach Staffel (Mindest- und Pauschalgebühr eingeschlossen) zeitanteilig auf "
+    "dem Tageswert vor Gebühren V, d. h. je Tag Rendite netto = (1 + Rendite brutto) × "
+    "(1 − Gebühr(V) / V)^(Tage/Jahr) − 1; die Prognose rechnet mit dem effektiven Satz auf dem "
+    "heutigen Vermögen."
+)
 # H-306 AUD-BT-10: genau die abgezogenen Saetze nennen, keine Produktkosten
 # behaupten; die Kostenbasis des Benchmarks steht immer daneben.
 NOTICE_AGREEMENT_COMPONENTS = (
@@ -1119,7 +1125,8 @@ def required_notices(
         costs += " " + (NOTICE_BENCHMARK_ASSUMED.format(fee=benchmark_fee_label) if benchmark_fee_label
                         else NOTICE_BENCHMARK_FUNDS if fund == FUND_BASIS_FUNDS else NOTICE_BENCHMARK_GROSS)
     if fee_schedule and fee_label and is_agreed_origin(fee_origin(fee_basis, fee_source)):
-        costs += " " + NOTICE_FEE_SCHEDULE_DEDUCTION
+        costs += " " + (NOTICE_FEE_SCHEDULE_DEDUCTION_DAILY if str(resolution_used or "annual") == "daily"
+                        else NOTICE_FEE_SCHEDULE_DEDUCTION)
         if benchmark_present and benchmark_fee_label:
             costs += " " + NOTICE_FEE_DEDUCTION_CONVENTION
     elif fee_label or (benchmark_present and benchmark_fee_label):
@@ -1382,6 +1389,11 @@ COST_IMPACT_RIY_SCHEDULE_TEXT = (
     "Mit der Gebührenstaffel sinkt der Gebührensatz bei steigendem Vermögen; die "
     "Renditeminderung kann deshalb tiefer sein als der heutige Kostensatz."
 )
+# H-329 N3: mit Mindestgebuehr in derselben Zeile (Pfad steigt; faellt er, wirkt sie staerker).
+COST_IMPACT_RIY_SCHEDULE_MINIMUM_TEXT = (
+    "Mit der Gebührenstaffel sinkt der Satz bei steigendem Vermögen, die Renditeminderung kann "
+    "deshalb tiefer sein als der heutige Kostensatz; fällt das Vermögen, wirkt die Mindestgebühr stärker."
+)
 # H-324 P1-3: Jahr 1 = «Gesamtkosten im ersten Jahr» (einmalige und laufende Kosten).
 COST_IMPACT_FIRST_YEAR_TEXT = (
     "Bezahlte Kosten im ersten Jahr: einmalige und laufende Kosten, gleich wie «Erstes Jahr» oben."
@@ -1389,6 +1401,9 @@ COST_IMPACT_FIRST_YEAR_TEXT = (
 # H-324 P2-5: Lücken in einem Satz; {gaps} z. B. «Produktkosten für 12.5 % des
 # Volumens und laufende Transaktionskosten».
 COST_IMPACT_GAPS_TEXT = "Die Kosten sind mindestens so hoch: {gaps} nicht erfasst."
+# H-329 N3: die TER-Luecke steht schon unter «Annahmen und Datenqualität» --
+# hier nur noch der Verweis, keine zweite Nennung.
+COST_IMPACT_GAP_TER_SEE_ASSUMPTIONS_TEXT = "fehlende Produktkosten (siehe «Annahmen und Datenqualität»)"
 COST_IMPACT_GAP_TER_TEXT = "Produktkosten für {x} % des Volumens"
 COST_IMPACT_GAP_TRANSACTION_TEXT = "laufende Transaktionskosten"
 COST_IMPACT_LIMIT_TEXT = (
@@ -1445,6 +1460,29 @@ BACKTEST_FEE_SCHEDULE_NOT_MODELLED_TEXT = (
 BACKTEST_FEE_SCHEDULE_APPLIED_TEXT = (
     "Gebühr nach Staffel: jedes Jahr auf dem Vermögen am Jahresende vor Gebühr berechnet "
     "(Mindest- und Pauschalgebühr eingeschlossen); auf dem Startvermögen effektiv {c_eff} % p.a.{vat}."
+)
+# H-329 N4: Tageswerte -- die Staffel wirkt zeitanteilig auf jeden Tageswert.
+BACKTEST_FEE_SCHEDULE_APPLIED_DAILY_TEXT = (
+    "Gebühr nach Staffel: zeitanteilig auf dem Tageswert vor Gebühr berechnet, d. h. je Tag der "
+    "Jahressatz Gebühr(V) / V zum Tageswert V (Mindest- und Pauschalgebühr eingeschlossen); auf "
+    "dem Startvermögen effektiv {c_eff} % p.a.{vat}."
+)
+# H-329 N1: Staffel in anderer Waehrung als die Referenzwaehrung des Mandats --
+# keine stille Umrechnung, fail-closed in jedem Kanal.
+FEE_SCHEDULE_CURRENCY_MISMATCH_TEXT = (
+    "Die Gebührenstaffel ist in {schedule} vereinbart, die Referenzwährung dieses Mandats ist "
+    "{mandate}. Schwellen, Mindest- und Pauschalgebühr werden nicht umgerechnet; die Staffel ist "
+    "hier nicht abgebildet."
+)
+BACKTEST_FEE_SCHEDULE_CURRENCY_TEXT = FEE_SCHEDULE_CURRENCY_MISMATCH_TEXT + " Backtest vor Gebühren."
+# Spiegel des Leaf-Texts core.fee_agreement.FEE_SCHEDULE_CURRENCY_MISMATCH_WHY
+# (Prognose-/A/B-Kostenbasis «vor Mandatsgebühren (…)»; Gleichheit per Test).
+FEE_SCHEDULE_CURRENCY_MISMATCH_WHY_TEXT = (
+    "Gebührenstaffel in {schedule} vereinbart, Referenzwährung des Mandats {mandate}; nicht umgerechnet"
+)
+COST_DISCLOSURE_FEE_SCHEDULE_CURRENCY_TEXT = (
+    FEE_SCHEDULE_CURRENCY_MISMATCH_TEXT + " Der Kostenausweis wird nicht mit einer angenommenen "
+    "Gebühr berechnet – Gebührenstaffel in der Referenzwährung des Mandats vereinbaren."
 )
 BACKTEST_FEE_SCHEDULE_INDEX_TEXT = (
     "Gebührenstaffel vereinbart, aber ohne Startbetrag (indexierte Darstellung) nicht anwendbar: "

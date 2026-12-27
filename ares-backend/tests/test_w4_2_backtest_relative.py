@@ -456,10 +456,13 @@ def test_gross_benchmark_hides_net_ir_and_return_differences_in_every_channel(sf
     app = " ".join(_app_texts(res))
     pages = _pdf_pages_bench(sf, mid)
     pdf = " ".join(pages)
+    hidden_line = "nicht ausgewiesen – Vergleich nicht gleichwertig (Benchmark vor Gebühren)"
     for text in (app, pdf):
         assert "Benchmark nach Gebühren" not in text
         assert "Benchmark vor Gebühren" in text
-        assert "nicht ausgewiesen – Vergleich nicht gleichwertig (Benchmark vor Gebühren)" in text
+    assert hidden_line in pdf
+    # H-329 N5: in der App sagt der Warnsatz schon, was verborgen ist -- keine zweite Zeile.
+    assert hidden_line not in app
     # Warnsatz bei jeder betroffenen Tabelle: Jahresrenditen und Zeitfenster
     flat = " ".join(" ".join(BACKTEST_NOT_EQUIVALENT_TABLE_TEXT.split()) for _ in [0])
     assert app.count(flat) == 2

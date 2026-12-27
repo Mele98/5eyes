@@ -1019,59 +1019,10 @@
   },
   {
    "file": "ares-desktop/frontend/admin-fee-schedule.js",
-   "code": "if (!m) return {error: 'Beträge in CHF als ganze Zahl oder mit höchstens zwei Nachkommastellen.'};",
+   "code": "var CURRENCIES = ['CHF', 'EUR', 'USD', 'GBP'];",
    "count": 1,
-   "context": "chfToRappen",
-   "reason": "admin-fee-schedule.js chfToRappen: Eingabe der Staffelbetraege: minimum_fee_rappen/flat_fee_rappen/Stufengrenzen sind Rappen-Ganzzahlen der Gebuehrenvereinbarung (CHF-Vertragswaehrung der Firma); die Fehlermeldung nennt die Einheit des Eingabefelds, keine Anzeige eines Kundenbetrags."
-  },
-  {
-   "file": "ares-desktop/frontend/admin-fee-schedule.js",
-   "code": "up.setAttribute('aria-label', 'Stufe bis CHF');",
-   "count": 1,
-   "context": "tierRow",
-   "reason": "admin-fee-schedule.js tierRow: Beschriftung des Eingabefelds Stufengrenze: die Gebuehrenstaffel der Firma ist in Rappen (CHF) vereinbart (core.fee_schedule, *_rappen); Einheit des Felds, kein formatierter Betrag."
-  },
-  {
-   "file": "ares-desktop/frontend/admin-fee-schedule.js",
-   "code": "row.appendChild(labelled('bis CHF', up));",
-   "count": 1,
-   "context": "tierRow",
-   "reason": "admin-fee-schedule.js tierRow: Beschriftung des Eingabefelds Stufengrenze: die Gebuehrenstaffel der Firma ist in Rappen (CHF) vereinbart (core.fee_schedule, *_rappen); Einheit des Felds, kein formatierter Betrag."
-  },
-  {
-   "file": "ares-desktop/frontend/admin-fee-schedule.js",
-   "code": "r._up.parentNode.firstChild.textContent = last ? (all.length > 1 ? 'darüber (offen)' : 'ganzes Vermögen (offen)') : 'bis CHF';",
-   "count": 1,
-   "context": "relabel",
-   "reason": "admin-fee-schedule.js relabel: Beschriftung des Eingabefelds Stufengrenze nach Umordnen: Staffelgrenzen sind Rappen-Ganzzahlen (CHF) der Gebuehrenvereinbarung; Einheit des Felds, kein formatierter Betrag."
-  },
-  {
-   "file": "ares-desktop/frontend/admin-fee-schedule.js",
-   "code": "extra.appendChild(labelled('Mindestgebühr CHF pro Jahr (leer = keine)', minimum));",
-   "count": 1,
-   "context": "mount",
-   "reason": "admin-fee-schedule.js mount: Beschriftung der Eingabefelder Mindestgebuehr/Pauschale/Vorschauvermoegen: Werte in Rappen (CHF) gemaess Gebuehrenvereinbarung (minimum_fee_rappen, flat_fee_rappen, amount_rappen der Vorschau); Einheit des Felds, kein formatierter Betrag."
-  },
-  {
-   "file": "ares-desktop/frontend/admin-fee-schedule.js",
-   "code": "extra.appendChild(labelled('Pauschale CHF pro Jahr (leer = keine)', flat));",
-   "count": 1,
-   "context": "mount",
-   "reason": "admin-fee-schedule.js mount: Beschriftung der Eingabefelder Mindestgebuehr/Pauschale/Vorschauvermoegen: Werte in Rappen (CHF) gemaess Gebuehrenvereinbarung (minimum_fee_rappen, flat_fee_rappen, amount_rappen der Vorschau); Einheit des Felds, kein formatierter Betrag."
-  },
-  {
-   "file": "ares-desktop/frontend/admin-fee-schedule.js",
-   "code": "extra.appendChild(labelled('Vorschau für Vermögen CHF', sample));",
-   "count": 1,
-   "context": "mount",
-   "reason": "admin-fee-schedule.js mount: Beschriftung der Eingabefelder Mindestgebuehr/Pauschale/Vorschauvermoegen: Werte in Rappen (CHF) gemaess Gebuehrenvereinbarung (minimum_fee_rappen, flat_fee_rappen, amount_rappen der Vorschau); Einheit des Felds, kein formatierter Betrag."
-  },
-  {
-   "file": "ares-desktop/frontend/admin-fee-schedule.js",
-   "code": "if (sample.error || sample.empty || !sample.value) { show(['Vorschau: bitte ein Vermögen in CHF erfassen.'], false); return; }",
-   "count": 1,
-   "context": "runPreview",
-   "reason": "admin-fee-schedule.js runPreview: Hinweis zum leeren Vorschaufeld: amount_rappen der Server-Vorschau ist in Rappen (CHF) wie die Gebuehrenvereinbarung; Einheit des Felds, der Vorschautext selbst kommt formatiert vom Server."
+   "context": "CURRENCIES",
+   "reason": "admin-fee-schedule.js CURRENCIES: Auswahlliste der Waehrung einer Gebuehrenstaffel (H-329 N1, schedule.currency, Standard CHF); ISO-Codes als Optionswerte, kein formatierter Betrag. Alle Beschriftungen nennen die gewaehlte Waehrung dynamisch (ccy())."
   }
  ]
 }

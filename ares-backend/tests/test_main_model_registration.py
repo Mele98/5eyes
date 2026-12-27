@@ -450,7 +450,11 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # integer (P2-1) und whole_drop_limits_rappen (P2-7). Feld-Diff api/openapi.json:
 # 864 hinzugefuegte, 2 entfernte Zeilen (number->integer; leeres Antwortschema der
 # Backtest-Route ersetzt). Vorher bbb7474b...34c2ee.
-GOLDEN_OPENAPI_SHA256 = "23ca773021b5c1d1ece8dbbba9441d92f4f0e74b4f3c2af8047427de45693b92"
+# H-329 N1 (Pruefer #1175 Runde 2): FeeScheduleInput.currency (Standard CHF, 3 Zeichen),
+# FeeScheduleSummary.currency und CostDisclosureResponse.pending_reason_code (optional);
+# kein Pfad geaendert. Feld-Diff api/openapi.json: 24 hinzugefuegte, 0 entfernte Zeilen
+# (export_openapi.py; TS-Typen per gen-api-types). Vorher 23ca7730...45693b92.
+GOLDEN_OPENAPI_SHA256 = "92a7265f82c2a37999113e16e06389aded54fb41c9383dda699ff5bfe6fdbd4e"
 
 _PROBE = """
 import hashlib, json

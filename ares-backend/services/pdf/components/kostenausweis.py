@@ -139,10 +139,12 @@ def build_kostenausweis_flowables(
 
     warnings = [str(item) for item in data.get("warnings") or [] if str(item).strip()]
     if warnings:
-        out.append(Spacer(1, (2 if compact else 4) * mm))
+        out.append(Spacer(1, (1.5 if compact else 4) * mm))
         out.append(_assumptions_panel(warnings, styles, compact=compact))
 
-    out.append(Spacer(1, (3 if compact else 5) * mm))
+    # H-329 N3: im Einzeldokument knapp, damit der Rechtliche Hinweis nicht
+    # allein auf eine Folgeseite rutscht.
+    out.append(Spacer(1, (2 if compact else 5) * mm))
     out.append(_legal_note(styles, compact=compact, with_scope=True))  # H-311 WM-13
     return out
 
@@ -333,8 +335,8 @@ def _assumptions_panel(warnings: list[str], styles, *, compact: bool) -> Table:
         ("BOX", (0, 0), (-1, -1), 0.5, COLOR_GOLD),
         ("LEFTPADDING", (0, 0), (-1, -1), 10),
         ("RIGHTPADDING", (0, 0), (-1, -1), 10),
-        ("TOPPADDING", (0, 0), (-1, -1), 6 if compact else 8),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 6 if compact else 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 5 if compact else 8),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5 if compact else 8),
     ]))
     return table
 
@@ -363,8 +365,8 @@ def _legal_note(styles, *, compact: bool = False, with_scope: bool = False) -> T
         ("LINEABOVE", (0, 0), (-1, 0), 0.7, COLOR_ACCENT),
         ("LEFTPADDING", (0, 0), (-1, -1), 9),
         ("RIGHTPADDING", (0, 0), (-1, -1), 9),
-        ("TOPPADDING", (0, 0), (-1, -1), 6 if compact else 8),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 6 if compact else 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 5 if compact else 8),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5 if compact else 8),
     ]))
     return KeepTogether([table])
 
@@ -785,6 +787,8 @@ def build_cost_impact_flowables(
         ]))
         parts += [table, Spacer(1, 1.5 * mm)]
     # H-324 P2-5: Hinweise gegliedert (je Hinweis eine Zeile), keine Textwand.
-    for note in (str(n) for n in block.get("notes") or [] if str(n).strip()):
-        parts.append(Paragraph("– " + _escape(note), _retro_style(styles["micro"], color=COLOR_INK_MUTED)))
-    return [Spacer(1, (2 if compact else 4) * mm), KeepTogether(parts)]
+    # H-329 N3: zusammengehalten nur Titel, Einleitung und Tabelle; die Hinweise
+    # fliessen, damit kein ganzer Block eine fast leere Folgeseite erzwingt.
+    notes = [Paragraph("– " + _escape(note), _retro_style(styles["micro"], color=COLOR_INK_MUTED))
+             for note in (str(n) for n in block.get("notes") or [] if str(n).strip())]
+    return [Spacer(1, (2 if compact else 4) * mm), KeepTogether(parts), *notes]

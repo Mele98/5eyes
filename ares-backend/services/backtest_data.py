@@ -1013,8 +1013,11 @@ def _strategy_basis_terms(db: Session, target_allocation_id: Any) -> tuple[list 
         if basis.get("reason_code") == "FORECAST_FEE_SCHEDULE_NOT_MODELLED":
             # H-324 P2-3: Staffel vor ihrer Abbildung gespeichert -> eigener Grund.
             return None, FEE_SOURCE_SCHEDULE_NOT_MODELLED, None
-        return None, None, None  # gespeichert brutto (keine/ungueltige Vereinbarung): wie die Prognose
-    if isinstance(basis.get("fee_schedule"), Mapping):
+        if basis.get("reason_code") != "FEE_SCHEDULE_CURRENCY_MISMATCH":
+            return None, None, None  # gespeichert brutto (keine/ungueltige Vereinbarung): wie die Prognose
+        # H-329 N1: Staffel in anderer Waehrung -- die Staffel weiterreichen, der
+        # Backtest weist sie mit Grund ab (brutto), wie die Prognose.
+    if isinstance(basis.get("fee_schedule"), Mapping) or basis.get("reason_code") == "FEE_SCHEDULE_CURRENCY_MISMATCH":
         # H-324 P1-1 (b): gespeichert ist der Ersatzsatz der Prognose; der
         # Backtest rechnet die Staffel selbst -- aus der Policy-Fassung der
         # Strategie, nur wenn sie die gespeicherte Vereinbarung ist (Pruefwert).

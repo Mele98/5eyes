@@ -38,6 +38,7 @@ from services.portfolio_engine import (
     _house_matrix_or_default,
     _rebalance_to_total,
     _risk_score_bucket,
+    mandate_reference_currency,
     mandate_vat_setting,
     require_strategy_ready_assessment,
     schedule_effective_bps,
@@ -74,6 +75,7 @@ def _evaluate_policy(
     side: str = SIDE_POLICY_A,
     vat: Any = None,
     basis_rappen: int = 0,
+    basis_currency: str | None = None,
 ) -> dict:
     """Reiner House-Matrix-Pfad für eine einzelne Policy.
 
@@ -112,7 +114,8 @@ def _evaluate_policy(
                             int(metrics.get("expected_return_bps", 0) or 0),
                             # H-324 P1-1 (b): Staffel = effektiver Satz auf dem Beratungsvermoegen
                             schedule_effective_bps=schedule_effective_bps(getattr(policy, "fee_model_json", None), basis_rappen),
-                            schedule_basis_rappen=basis_rappen),
+                            schedule_basis_rappen=basis_rappen,
+                            basis_currency=basis_currency),
         "expected_volatility_bps": int(metrics.get("expected_volatility_bps", 0) or 0),
         # R-00c: der Vergleich bindet keine Produktauswahl (products=None) --
         # keine TER, nie 0 als Ersatz.
@@ -280,8 +283,9 @@ def run_ab_backtest(
     stress_fx = StressFx(db, getattr(mandate, "base_currency", None))
     vat = mandate_vat_setting(db, mandate)  # H-316: MWST wie Kostenausweis/Prognose
     basis = _advisory_basis_rappen(db, mandate)
-    view_a = _evaluate_policy(db, policy_a, score_bucket, cma, stress_fx, SIDE_POLICY_A, vat, basis)
-    view_b = _evaluate_policy(db, policy_b, score_bucket, cma, stress_fx, SIDE_POLICY_B, vat, basis)
+    ccy = mandate_reference_currency(mandate)  # H-329 N1: Staffel nur in der Referenzwaehrung
+    view_a = _evaluate_policy(db, policy_a, score_bucket, cma, stress_fx, SIDE_POLICY_A, vat, basis, ccy)
+    view_b = _evaluate_policy(db, policy_b, score_bucket, cma, stress_fx, SIDE_POLICY_B, vat, basis, ccy)
 
     warnings: list[str] = []
     if view_a["profile_name"] != view_b["profile_name"]:

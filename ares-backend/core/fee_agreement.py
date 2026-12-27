@@ -105,8 +105,40 @@ class FeeScheduleInvalid(FeeAgreementInvalid):
 SCHEDULE_KEY = "schedule"
 SCHEDULE_MODES = ("marginal", "whole")
 SCHEDULE_APPLIES_TO = ("management_fee_bps", "default_advisory_fee_bps")
-SCHEDULE_FIELDS = ("applies_to", "flat_fee_rappen", "minimum_fee_rappen", "mode", "tiers")
+SCHEDULE_FIELDS = ("applies_to", "currency", "flat_fee_rappen", "minimum_fee_rappen", "mode", "tiers")
 SCHEDULE_MAX_TIERS = 20
+# H-329 N1: die Staffel traegt ihre Waehrung (Schwellen, Minimum, Pauschale sind
+# Betraege). Fehlt sie (Altbestand), gilt CHF. Sie wirkt nur bei gleicher
+# Referenzwaehrung des Mandats; sonst fail-closed, nie still umgerechnet.
+SCHEDULE_DEFAULT_CURRENCY = "CHF"
+FEE_SCHEDULE_CURRENCY_MISMATCH = "FEE_SCHEDULE_CURRENCY_MISMATCH"
+FEE_SCHEDULE_CURRENCY_MISMATCH_WHY = (
+    "Gebührenstaffel in {schedule} vereinbart, Referenzwährung des Mandats {mandate}; nicht umgerechnet"
+)
+
+
+def schedule_currency(schedule: Any) -> str:
+    """Waehrung der Staffel (Altbestand ohne Angabe: CHF)."""
+    raw = schedule.get("currency") if isinstance(schedule, Mapping) else None
+    return str(raw or SCHEDULE_DEFAULT_CURRENCY).strip().upper() or SCHEDULE_DEFAULT_CURRENCY
+
+
+def schedule_currency_mismatch(schedule: Any, reference_currency: Any) -> bool:
+    """Wahr, wenn eine Staffel in einer anderen Waehrung als der Referenzwaehrung
+    des Mandats vereinbart ist; ohne Referenzwaehrung (unbekannt) ebenfalls wahr."""
+    if not isinstance(schedule, Mapping):
+        return False
+    ref = str(reference_currency or "").strip().upper()
+    return ref != schedule_currency(schedule)
+
+
+def _schedule_currency_value(value: Any) -> str:
+    if value is None:
+        return SCHEDULE_DEFAULT_CURRENCY
+    if not isinstance(value, str) or len(value) != 3 or not ("A" <= value[0] <= "Z" and "A" <= value[1] <= "Z"
+                                                              and "A" <= value[2] <= "Z"):
+        raise FeeScheduleInvalid("Gebührenstaffel: «currency» muss ein Währungscode aus drei Grossbuchstaben sein (z. B. CHF).")
+    return value
 
 
 def _schedule_int(value: Any, what: str, *, low: int = 0, high: int | None = None) -> int:
@@ -137,26 +169,35 @@ def normalize_fee_schedule(data: Any) -> dict[str, Any]:
     out_tiers: list[list[Any]] = []
     previous = 0
     for index, tier in enumerate(tiers):
-        if not isinstance(tier, list) or len(tier) != 2:
-            raise FeeScheduleInvalid("Gebührenstaffel: jede Stufe ist [bis_rappen oder null, bps].")
-        upper, bps = tier
-        last = index == len(tiers) - 1
-        if upper is None:
-            if not last:
-                raise FeeScheduleInvalid("Gebührenstaffel: nur die letzte Stufe darf offen sein (null).")
-        else:
-            upper = _schedule_int(upper, "die Stufengrenze", low=1)
-            if upper <= previous:
-                raise FeeScheduleInvalid("Gebührenstaffel: die Stufengrenzen müssen streng aufsteigen.")
-            if last:
-                raise FeeScheduleInvalid("Gebührenstaffel: die letzte Stufe muss offen sein (null).")
-            previous = upper
-        out_tiers.append([upper, _schedule_int(bps, "der Satz", high=MAX_BPS)])
-    out: dict[str, Any] = {"applies_to": applies_to, "mode": mode, "tiers": out_tiers}
+        try:
+            out_tiers.append(_schedule_tier(tier, index, len(tiers), previous))
+        except FeeScheduleInvalid as exc:  # H-329 N5: die Meldung nennt die Stufe
+            raise FeeScheduleInvalid(str(exc).replace("Gebührenstaffel:", f"Gebührenstaffel, Stufe {index + 1}:", 1)) from None
+        previous = out_tiers[-1][0] if out_tiers[-1][0] is not None else previous
+    out: dict[str, Any] = {"applies_to": applies_to, "currency": _schedule_currency_value(data.get("currency")),
+                           "mode": mode, "tiers": out_tiers}
     for key in ("minimum_fee_rappen", "flat_fee_rappen"):
         value = data.get(key)
         out[key] = None if value is None else _schedule_int(value, f"«{key}»")
     return out
+
+
+def _schedule_tier(tier: Any, index: int, count: int, previous: int) -> list[Any]:
+    """Eine Stufe ``[bis_rappen | None, bps]`` pruefen (Grenze > ``previous``)."""
+    if not isinstance(tier, list) or len(tier) != 2:
+        raise FeeScheduleInvalid("Gebührenstaffel: jede Stufe ist [bis_rappen oder null, bps].")
+    upper, bps = tier
+    last = index == count - 1
+    if upper is None:
+        if not last:
+            raise FeeScheduleInvalid("Gebührenstaffel: nur die letzte Stufe darf offen sein (null).")
+    else:
+        upper = _schedule_int(upper, "die Stufengrenze", low=1)
+        if upper <= previous:
+            raise FeeScheduleInvalid("Gebührenstaffel: die Stufengrenzen müssen streng aufsteigen.")
+        if last:
+            raise FeeScheduleInvalid("Gebührenstaffel: die letzte Stufe muss offen sein (null).")
+    return [upper, _schedule_int(bps, "der Satz", high=MAX_BPS)]
 
 
 def _rate(key: str, value: Any) -> int:
@@ -491,7 +532,8 @@ def forecast_fee_on_reserve(basis: Any) -> bool:
 
 def forecast_cost_basis(fee_model_json: Any, vat: Any = None, fee_origin: str | None = None, *,
                         schedule_effective_bps: int | None = None,
-                        schedule_basis_rappen: int | None = None) -> dict[str, Any]:
+                        schedule_basis_rappen: int | None = None,
+                        basis_currency: str | None = None) -> dict[str, Any]:
     """Kostenbasis der Prognose aus der Gebuehrenvereinbarung (reine Funktion).
 
     ``vat``: MWST-Status der Firma, vom Aufrufer uebergeben (siehe
@@ -501,7 +543,10 @@ def forecast_cost_basis(fee_model_json: Any, vat: Any = None, fee_origin: str | 
     Vereinbarung (lineare Saetze + Staffel inkl. Minimum und Pauschale, exkl.
     MWST) auf ``schedule_basis_rappen`` (heutiges Beratungsvermoegen), vom
     Aufrufer aus ``core.fee_schedule`` (eine Rechenstelle; siehe
-    ``core.fee_basis_wealth``). Ohne ihn bleibt es fail-closed brutto."""
+    ``services.portfolio_engine_payload.forecast_cost_basis_for_wealth``).
+    Ohne ihn bleibt es fail-closed brutto. ``basis_currency`` (H-329 N1):
+    Referenzwaehrung des Vermoegens; weicht die Waehrung der Staffel ab (oder
+    fehlt sie), brutto mit ``FEE_SCHEDULE_CURRENCY_MISMATCH``."""
     if fee_model_json is None or (isinstance(fee_model_json, str) and not fee_model_json.strip()):
         return _forecast_gross("FORECAST_FEES_NOT_RECORDED", "keine Gebührenvereinbarung erfasst", None, None)
     raw = fee_model_json if isinstance(fee_model_json, str) else repr(fee_model_json)
@@ -529,6 +574,10 @@ def forecast_cost_basis(fee_model_json: Any, vat: Any = None, fee_origin: str | 
             "FORECAST_FEE_AGREEMENT_INCOMPLETE", "Gebührenvereinbarung unvollständig", sha, transaction_bps,
         )
     schedule = agreement.get(SCHEDULE_KEY)
+    if schedule and schedule_effective_bps is not None and schedule_currency_mismatch(schedule, basis_currency):
+        return _forecast_gross(FEE_SCHEDULE_CURRENCY_MISMATCH, FEE_SCHEDULE_CURRENCY_MISMATCH_WHY.format(
+            schedule=schedule_currency(schedule), mandate=str(basis_currency or "unbekannt").strip().upper()),
+            sha, transaction_bps)
     if schedule and not (isinstance(schedule_effective_bps, int) and not isinstance(schedule_effective_bps, bool)
                          and 0 <= schedule_effective_bps <= MAX_BPS):
         # H-314 W4-3: ohne effektiven Satz auf einem bekannten Vermoegen bleibt
@@ -1455,15 +1504,20 @@ def _round_half_even(num: int, den: int) -> int:
 
 def policy_net_return(policy_side: str, fee_model_json: Any, vat: Any, expected_return_bps: int, *,
                       schedule_effective_bps: int | None = None,
-                      schedule_basis_rappen: int | None = None) -> dict[str, Any]:
+                      schedule_basis_rappen: int | None = None,
+                      basis_currency: str | None = None) -> dict[str, Any]:
     """H-316 §5.4: erwartete Rendite einer Policy nach ihrer EIGENEN
     Gebuehrenvereinbarung (Konvention wie Prognose: Satz auf Vermoegen zu
     Jahresbeginn, ein Jahr: r - c). Ohne gueltige Vereinbarung: kein Nettowert.
     Mit Staffel (H-324 P1-1 b): der benannte Ersatzsatz wie in der Prognose."""
     basis = forecast_cost_basis(fee_model_json, vat, schedule_effective_bps=schedule_effective_bps,
-                                schedule_basis_rappen=schedule_basis_rappen)
+                                schedule_basis_rappen=schedule_basis_rappen, basis_currency=basis_currency)
     side = side_fee_from_forecast_basis(basis, policy_side)
     out: dict[str, Any] = {"fee_side": side, "fee_text": side_fee_text(side), "expected_return_net_bps": None}
+    if basis.get("reason_code") == FEE_SCHEDULE_CURRENCY_MISMATCH:
+        # H-329 N1: Staffel in anderer Waehrung -- kein Nettowert, Grund benannt.
+        out["fee_reason_code"] = FEE_SCHEDULE_CURRENCY_MISMATCH
+        out["fee_text"] = f"{side_fee_text(side)} ({basis['label']})"
     if side.get("recorded"):
         num, den = side_effective_q(side)
         out["expected_return_net_bps"] = _round_half_even(int(expected_return_bps) * den - num, den)
@@ -1555,6 +1609,11 @@ __all__ = [
     "fee_model_json_from_agreement",
     "normalize_fee_agreement",
     "normalize_fee_schedule",
+    "FEE_SCHEDULE_CURRENCY_MISMATCH",
+    "FEE_SCHEDULE_CURRENCY_MISMATCH_WHY",
+    "SCHEDULE_DEFAULT_CURRENCY",
+    "schedule_currency",
+    "schedule_currency_mismatch",
     "FeeScheduleInvalid",
     "parse_fee_model_json",
 ]

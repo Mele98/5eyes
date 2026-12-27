@@ -294,7 +294,7 @@ def build_manual_target_allocation(
         _verified_persisted_allocation_context,
         allocation_context_hash_for,
         FEE_ORIGIN_AGREED_MANDATE,  # H-318c P2-6
-        forecast_cost_basis_for_wealth,  # H-310c (6.5) / H-324 P1-1 (c): Kostenbasis wie Generate mitspeichern
+        forecast_cost_basis_for_wealth, mandate_reference_currency,  # H-310c (6.5) / H-324 P1-1 (c): Kostenbasis wie Generate mitspeichern
         mandate_vat_setting,
     )
     from services.portfolio_engine_allocation_integrity import (
@@ -491,7 +491,7 @@ def build_manual_target_allocation(
         if key in anchors:
             effective_constraints[key] = anchors[key]
     # H-324 P1-1 (c): Staffel-Ersatzsatz auf dem Vermoegen des Ankers (wie Generate); ohne Staffel bitgleich.
-    effective_constraints["mandate_cost_basis"] = forecast_cost_basis_for_wealth(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate), FEE_ORIGIN_AGREED_MANDATE, basis_rappen=int(anchors["advisory_wealth_rappen"] or 0))
+    effective_constraints["mandate_cost_basis"] = forecast_cost_basis_for_wealth(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate), FEE_ORIGIN_AGREED_MANDATE, basis_rappen=int(anchors["advisory_wealth_rappen"] or 0), basis_currency=mandate_reference_currency(mandate))
     candidate.effective_constraints_json = canonical_json(effective_constraints)
     for column, value in ledger_snapshot_columns(reserve_ledger, reserve_split).items():
         setattr(candidate, column, value)

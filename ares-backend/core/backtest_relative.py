@@ -100,10 +100,9 @@ def standard_windows(common_years: Sequence[int]) -> dict[str, Any]:
     years = sorted(int(y) for y in common_years)
     out: dict[str, Any] = {"full_years": len(years), "standard": None, "rolling_5": None,
                            "rolling_10": None, "status": {}}
-    if not years:
-        return out
-    out["standard"] = (years[0], years[-1])
-    for key, length in ROLLING_WINDOWS:
+    if years:
+        out["standard"] = (years[0], years[-1])
+    for key, length in ROLLING_WINDOWS:  # ohne volles Jahr: jedes Rollfenster mit Grund
         if len(years) >= length:
             out[key] = (years[-length], years[-1])
         else:

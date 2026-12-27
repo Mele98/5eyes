@@ -167,28 +167,31 @@ function btRelativeEls(data){
     });
     out.push(btTable(head, rows, 'bt-relative-table'));
     if(reasons.length) out.push(btEl('div', BT_NM + ': ' + reasons.join(' '), 'font-size:12px;color:var(--n5)'));
-    if(hidden.length) out.push(btEl('div', hidden.join(' '), 'font-size:12px;color:var(--n5)'));
-    btWarn();
+    // H-329 N5: der Warnsatz sagt schon, was nicht ausgewiesen ist (kein Doppel);
+    // ohne verborgenen Wert (alles «nicht messbar») kein Warnsatz.
+    if(hidden.length && !warn) out.push(btEl('div', hidden.join(' '), 'font-size:12px;color:var(--n5)'));
+    if(hidden.length) btWarn();
     if(rel.daily_note) out.push(btEl('div', rel.daily_note, 'font-size:12px;color:var(--n5)'));
   } else if(rel.note){
     out.push(btEl('div', rel.note, 'font-size:12px;color:var(--n5)'));
   }
   var tab = data.annual_table || {}, ar = tab.rows || [];
   if(ar.length){
-    var withBm = ar[0].benchmark_net_bps != null, h = ['Jahr'];
+    var withBm = ar[0].benchmark_net_bps != null, h = ['Jahr'], anyHidden = false;
     bases.forEach(function(b){ h.push('Strategie ' + b[1]); if(withBm) h.push('Benchmark ' + bl[b[0]], 'Differenz ' + b[1]); });
     var yr = ar.map(function(row){
       var r = [String(row.year)];
       bases.forEach(function(b){
         r.push(fmtSignedPct(row['strategy_' + b[0] + '_bps'], 2));
         var a = row['active_' + b[0] + '_bps'];
+        if(withBm && a == null) anyHidden = true;
         if(withBm) r.push(fmtSignedPct(row['benchmark_' + b[0] + '_bps'], 2), a == null ? BT_NS : fmtSignedPct(a, 2));
       });
       return r;
     });
     out.push(btEl('div', 'Jahresrenditen', 'font-size:12px;font-weight:700;color:var(--n8);margin:8px 0 6px;text-transform:uppercase;letter-spacing:0.06em'));
     out.push(btTable(h, yr, 'bt-annual-table'));
-    if(withBm) btWarn();
+    if(withBm && anyHidden) btWarn();
     if(tab.rounding_note_text) out.push(btEl('div', tab.rounding_note_text, 'font-size:12px;color:var(--n5)'));
   }
   return out;

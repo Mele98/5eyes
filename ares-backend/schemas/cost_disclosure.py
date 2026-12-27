@@ -195,6 +195,7 @@ class FeeScheduleSummary(BaseModel):
 
     mode: str
     applies_to: str
+    currency: str = "CHF"  # H-329 N1: Waehrung der Staffel (= Referenzwaehrung des Mandats)
     tiers: list[list[Optional[int]]] = Field(default_factory=list)
     minimum_fee_rappen: Optional[int] = None
     flat_fee_rappen: Optional[int] = None
@@ -270,6 +271,14 @@ class CostDisclosureResponse(BaseModel):
     )
     snapshot_schema_version: Optional[int] = Field(
         None, description="Schema-Version des verifizierten Snapshots (nur 'certified')."
+    )
+    pending_reason_code: Optional[str] = Field(
+        None,
+        description=(
+            "H-329 N1: maschinenlesbarer Grund, warum kein Kostenausweis gerechnet "
+            "wird (z. B. FEE_SCHEDULE_CURRENCY_MISMATCH: Gebührenstaffel in anderer "
+            "Währung als die Referenzwährung des Mandats)."
+        ),
     )
     audit_degraded: bool = Field(
         False,

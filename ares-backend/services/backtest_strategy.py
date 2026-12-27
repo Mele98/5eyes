@@ -49,7 +49,9 @@ from core.backtest_relative import (  # H-314 W4-2: eine Rechenstelle (reines Bl
 from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
     BACKTEST_DAILY_STANDARD_TEXT,
     BACKTEST_FEW_YEARS_TEXT,
+    BACKTEST_FEE_SCHEDULE_APPLIED_DAILY_TEXT,
     BACKTEST_FEE_SCHEDULE_APPLIED_TEXT,
+    BACKTEST_FEE_SCHEDULE_CURRENCY_TEXT,
     BACKTEST_FEE_SCHEDULE_INDEX_TEXT,
     BACKTEST_FEE_SCHEDULE_NOT_MODELLED_TEXT,
     BACKTEST_GROUP_GROSS_LABEL,
@@ -84,6 +86,7 @@ from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
 from core.presentation_rounding import format_bps_as_pct
 from core.fee_agreement import (  # H-316: Gebuehr je Vergleichsseite
     CONVENTION_YEAR_END,
+    FEE_SCHEDULE_CURRENCY_MISMATCH,
     FEE_ORIGIN_NONE,
     SIDE_BENCHMARK,
     SIDE_SOLL,
@@ -95,6 +98,8 @@ from core.fee_agreement import (  # H-316: Gebuehr je Vergleichsseite
     parse_side_fee_json,
     side_fee,
     side_fee_from_agreement,
+    schedule_currency,
+    schedule_currency_mismatch,
     side_fee_from_canonical,
     with_side_fee_notices,
 )
@@ -1742,7 +1747,7 @@ def _run_strategy_backtest(
     # eine freie Eingabe bleibt eine Annahme (user_input), keine Vereinbarung.
     fee_components: list[dict] = []
     fee_source: str | None = None
-    fee_schedule, schedule_vat = None, None
+    fee_schedule, schedule_vat, fee_schedule_blocked = None, None, None
     if strategy_fee_bps is None:
         # H-306 AUD-BT-10: abgezogene Saetze einzeln (Kundentext nennt genau diese).
         # H-306 Rest 6: Vereinbarung des Mandats (Lauf der aktuellen Soll-
@@ -1755,6 +1760,14 @@ def _run_strategy_backtest(
         if fee_schedule is not None and value_basis == "index":
             # H-324 P1-1 (b): eine Staffel braucht Betraege (Schwellen, Minimum).
             warnings.append(BACKTEST_FEE_SCHEDULE_INDEX_TEXT)
+            fee_schedule, fee_source = None, None
+        elif fee_schedule is not None and schedule_currency_mismatch(fee_schedule.get("schedule"), ref):
+            # H-329 N1: Staffel in anderer Waehrung -- keine stille Umrechnung.
+            warnings.append(BACKTEST_FEE_SCHEDULE_CURRENCY_TEXT.format(
+                schedule=schedule_currency(fee_schedule.get("schedule")), mandate=ref))
+            fee_schedule_blocked = {"reason_code": FEE_SCHEDULE_CURRENCY_MISMATCH,
+                                    "schedule_currency": schedule_currency(fee_schedule.get("schedule")),
+                                    "reference_currency": ref}
             fee_schedule, fee_source = None, None
         elif fee_schedule is not None:
             schedule_vat = mandate_fee_vat(db, mandate)  # einmal abgefragt, unten wiederverwendet
@@ -1780,13 +1793,9 @@ def _run_strategy_backtest(
         # H-324 P1-1 (b): Staffel jedes Jahr auf das Pfadvermoegen (Jahresende vor Gebuehr).
         strategy_fee_deducted = fee_schedule
         cost_context["fee_deduction"]["strategy"]["effective_annual_bps"] = int(fee_schedule.audit_bps)
-        whole, frac = divmod(int(fee_schedule.audit_bps), 100)
-        cost_context["fee_schedule"] = {
-            "start_effective_bps": int(fee_schedule.audit_bps),
-            "vat_rate_bps": fee_schedule.vat_rate_bps,
-            "text": BACKTEST_FEE_SCHEDULE_APPLIED_TEXT.format(
-                c_eff=f"{whole}.{frac:02d}", vat=" inkl. MWST" if fee_schedule.vat_rate_bps else ""),
-        }
+        cost_context["fee_schedule"] = _schedule_block(int(fee_schedule.audit_bps), fee_schedule.vat_rate_bps)
+    if fee_schedule_blocked is not None:
+        cost_context["fee_schedule_not_applied"] = fee_schedule_blocked
     cost_context["fee_components"] = fee_components
     cost_context["fee_source"] = fee_source
 
@@ -1888,7 +1897,7 @@ def _run_strategy_backtest(
                 **(_RISK_FREE_CONTEXT if rf_status is None else _risk_free_unavailable_context(rf_status)),
                 "strategy_fee_bps": strategy_fee_used,
                 "benchmark_fee_bps": benchmark_fee_used,
-                **cost_context,
+                **_daily_cost_context(cost_context),
                 "soll": (
                     None if soll_hidden else
                     _build_daily_path_views(
@@ -2367,7 +2376,10 @@ def _has_fee_side(view: Any) -> bool:
 
 
 #: H-324 P1-2: bei nicht gleichwertigem Netto-Vergleich nicht ausgewiesen.
-NOT_EQUIVALENT_KEYS = ("ir_x100", "cagr_diff_bps")
+# H-329 N2: auch die mittlere Ueberrendite und die Benchmark-CAGR netto (gleich
+# brutto) fehlen -- aus dem Netto-Block ist keine Differenz ableitbar; die
+# Benchmark-CAGR steht im Brutto-Block («vor Gebühren»).
+NOT_EQUIVALENT_KEYS = ("ir_x100", "cagr_diff_bps", "active_mean_bps", "cagr_benchmark_bps")
 
 
 def _comparison_block(soll: Any, bench: Any) -> dict[str, Any]:
@@ -2383,6 +2395,23 @@ def _comparison_block(soll: Any, bench: Any) -> dict[str, Any]:
         "benchmark_labels": {"gross": BACKTEST_GROUP_GROSS_LABEL,
                              "net": BACKTEST_GROUP_NET_LABEL if equivalent else BACKTEST_GROUP_GROSS_LABEL},
     }
+
+
+def _schedule_block(start_effective_bps: int, vat_rate_bps: Any, *, daily: bool = False) -> dict[str, Any]:
+    """H-324 P1-1 (b) / H-329 N4: Staffel-Hinweis je Aufloesung (Jahresende bzw.
+    zeitanteilig auf dem Tageswert)."""
+    whole, frac = divmod(int(start_effective_bps), 100)
+    template = BACKTEST_FEE_SCHEDULE_APPLIED_DAILY_TEXT if daily else BACKTEST_FEE_SCHEDULE_APPLIED_TEXT
+    return {"start_effective_bps": int(start_effective_bps), "vat_rate_bps": vat_rate_bps,
+            "text": template.format(c_eff=f"{whole}.{frac:02d}", vat=" inkl. MWST" if vat_rate_bps else "")}
+
+
+def _daily_cost_context(cost_context: Mapping[str, Any]) -> dict[str, Any]:
+    out = dict(cost_context)
+    block = out.get("fee_schedule")
+    if isinstance(block, Mapping):
+        out["fee_schedule"] = _schedule_block(block["start_effective_bps"], block.get("vat_rate_bps"), daily=True)
+    return out
 
 
 def _mark_not_equivalent(block: dict) -> dict:
@@ -2450,8 +2479,13 @@ def relative_backtest_payload(result: Mapping[str, Any], benchmark_key: str | No
     relative: dict[str, Any] = {"available": True, "note": None,
                                 "daily_note": BACKTEST_DAILY_STANDARD_TEXT
                                 if int(s_net["periods_per_year"]) != 1 else None}
+    daily = int(s_net["periods_per_year"]) != 1
     for key in WINDOW_KEYS:
         span = windows.get(key)
+        if span is None and key == "standard" and daily and s_net.get("labels"):
+            # Tagesmodus: das Standardfenster ist die ganze Laufzeit (daily_note),
+            # auch ohne volles Kalenderjahr -- sonst stuende «nicht messbar» ohne Grund.
+            span = (int(math.floor(float(s_net["labels"][0]))), int(math.floor(float(s_net["labels"][-1]))))
         block: dict[str, Any] = {}
         for basis, (s_exact, b_exact) in sides.items():
             if span is None:
@@ -2463,6 +2497,9 @@ def relative_backtest_payload(result: Mapping[str, Any], benchmark_key: str | No
                 s_ret, b_ret, int(s_exact["periods_per_year"]), span_years=s_span), result)
             if basis == "net" and not comparison["net_equivalent"] and block[basis]["reason_code"] is None:
                 _mark_not_equivalent(block[basis])
+        if out_windows[key]["start_year"] is None and span is not None and block.get("gross"):
+            # Tagesmodus ohne volles Jahr: der Grund steht beim Fenster (App/PDF zeigen ihn).
+            out_windows[key].update(reason_code=block["gross"]["reason_code"], note=block["gross"]["note"])
         relative[key] = block
     return {"windows": out_windows, "annual_table": table, "relative_metrics": relative,
             "comparison": comparison}

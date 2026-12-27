@@ -90,7 +90,7 @@ def test_backtest_with_stored_proxy_basis_reads_the_schedule_of_the_strategy_pol
     from services.portfolio_engine_payload import forecast_cost_basis_for_wealth
 
     basis = forecast_cost_basis_for_wealth(_raw(), {"liable": True, "rate_bps": 810}, "agreed_mandate",
-                                           basis_rappen=10_000_000)
+                                           basis_rappen=10_000_000, basis_currency="CHF")
     assert basis["status"] == "net_of_mandate_fees" and "fee_schedule" in basis
     res = _run(sf, _seed_schedule(sf, stored_basis=basis))
     path = [v for _y, v in res["soll"]["rebalanced"]["wealth_path_rappen"]][1:]
@@ -101,7 +101,7 @@ def test_changed_agreement_since_the_strategy_is_gross_with_the_schedule_reason(
     from services.portfolio_engine_payload import forecast_cost_basis_for_wealth
 
     other = dict(SCHED, flat_fee_rappen=20_000)
-    basis = forecast_cost_basis_for_wealth(_raw(other), None, "agreed_mandate", basis_rappen=10_000_000)
+    basis = forecast_cost_basis_for_wealth(_raw(other), None, "agreed_mandate", basis_rappen=10_000_000, basis_currency="CHF")
     res = _run(sf, _seed_schedule(sf, stored_basis=basis))
     assert res["fee_basis"] == "gross"
     assert ct.BACKTEST_FEE_SCHEDULE_NOT_MODELLED_TEXT in res["warnings"]
@@ -122,7 +122,7 @@ def test_forecast_proxy_is_the_effective_rate_on_todays_wealth():
     from services.portfolio_engine_payload import forecast_cost_basis_for_wealth
 
     # CHF 300'000: Staffel 1'000 + 1'200 = 2'200 (> Minimum 800) + Pauschale 100 + Depot 600 = 2'900.
-    basis = forecast_cost_basis_for_wealth(_raw(), None, "agreed_mandate", basis_rappen=30_000_000)
+    basis = forecast_cost_basis_for_wealth(_raw(), None, "agreed_mandate", basis_rappen=30_000_000, basis_currency="CHF")
     assert basis["status"] == "net_of_mandate_fees" and basis["reason_code"] is None
     assert basis["annual_cost_bps"] == 97  # 2'900 / 300'000 = 96.67 bp -> 97
     assert sum(c["rate_bps"] for c in basis["components"]) == 97
@@ -138,7 +138,7 @@ def test_forecast_proxy_with_minimum_binding_on_small_wealth():
     from services.portfolio_engine_payload import forecast_cost_basis_for_wealth
 
     # CHF 50'000: Staffel 500 < Minimum 800 -> 800 + 100 + Depot 100 = 1'000 = 2.00 %.
-    basis = forecast_cost_basis_for_wealth(_raw(), None, "agreed_mandate", basis_rappen=5_000_000)
+    basis = forecast_cost_basis_for_wealth(_raw(), None, "agreed_mandate", basis_rappen=5_000_000, basis_currency="CHF")
     assert basis["annual_cost_bps"] == 200
 
 
@@ -268,7 +268,7 @@ def test_preview_validates_with_the_same_rule_and_computes_the_rate():
     body["schedule"] = {**body["schedule"], "tiers": [[100, 50], [50, 40], [None, 30]]}
     bad = preview_fee_schedule(FeeSchedulePreviewRequest(fee_agreement=body, amount_rappen=100_000_000), None)
     assert not bad.valid and bad.reason_code == "FEE_SCHEDULE_INVALID"
-    assert bad.message.startswith("Gebührenstaffel:")
+    assert bad.message.startswith("Gebührenstaffel, Stufe 2:")  # H-329 N5: Stufe benannt
 
 
 def test_whole_mode_with_falling_rates_is_disclosed():

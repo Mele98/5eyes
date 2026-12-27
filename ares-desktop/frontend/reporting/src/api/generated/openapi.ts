@@ -10877,6 +10877,11 @@ export interface components {
              */
             is_complete?: boolean;
             /**
+             * Pending Reason Code
+             * @description H-329 N1: maschinenlesbarer Grund, warum kein Kostenausweis gerechnet wird (z. B. FEE_SCHEDULE_CURRENCY_MISMATCH: Gebührenstaffel in anderer Währung als die Referenzwährung des Mandats).
+             */
+            pending_reason_code?: string | null;
+            /**
              * Product Cost Coverage Bps
              * @default 0
              */
@@ -11367,6 +11372,11 @@ export interface components {
              * @enum {string}
              */
             applies_to: "management_fee_bps" | "default_advisory_fee_bps";
+            /**
+             * Currency
+             * @default CHF
+             */
+            currency?: string;
             /** Flat Fee Rappen */
             flat_fee_rappen?: number | null;
             /** Minimum Fee Rappen */
@@ -11415,6 +11425,11 @@ export interface components {
         FeeScheduleSummary: {
             /** Applies To */
             applies_to: string;
+            /**
+             * Currency
+             * @default CHF
+             */
+            currency?: string;
             /** Effective Bps */
             effective_bps?: number | null;
             /**
