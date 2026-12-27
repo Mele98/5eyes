@@ -24,3 +24,39 @@ Ab dem 1.12. des letzten bestätigten Jahres zeigt die Administration unter «Ta
 5. **Tests laufen lassen.** `tests/test_cdx02_trading_calendar_year_end.py` laufen lassen und den Prüfbeleg ablegen: Quelle, Abrufdatum, Abweichungen. Danach mit dem nächsten Release ausliefern.
 
 Gespeicherte Backtests behalten ihre Entscheidung mit der Kalenderversion (`period_dates.year_coverage`). Eine spätere Bestätigung ändert sie nicht.
+
+## Jahresmodus (D1-12): Folgen der Kalenderbindung
+
+Der Jahres-Backfill (`annual_returns_backfill`, `sub_asset_backfill`) speichert eine Jahresrendite nur, wenn zwei Kurse belegt sind: der Basiskurs genau am letzten Handelstag des Vorjahres und der Endkurs genau am letzten Handelstag des Jahres. Massgebend ist der Handelsplatz der Reihe. Dieser ist festgehalten in `ProviderSymbol.trading_venue` bzw. in `PROXY_TRADING_VENUES`.
+
+Mit jeder Zeile werden der Handelsplatz und die Kalenderversion gespeichert (`trading_venue`, `calendar_version`). Fehlt der Platz oder liegt ein Jahr ausserhalb des bestätigten Kalenders, wird nichts geschrieben. Der Grund wird typisiert gemeldet (`RETURN_TRADING_CALENDAR_MISSING`).
+
+Bereits gespeicherte Werte bleiben unverändert, bis sie neu geladen werden.
+
+Auswahl: Reihen mit hinterlegtem Handelsplatz gehen in der Anbieterfolge vor (`_provider_available_for_year`). Eine Reihe ohne Platz wird nur noch gewählt, wenn es keine belegbare gibt, und dann gesperrt. Beispiel Gold: GLD wird vor GC=F gewählt.
+
+Folgen der Regel, nur aus dem Katalog bestimmt (keine Datenbank gelesen):
+
+- **Erstes schreibbares Jahr ist 2001.** Der Kalender beginnt 2000, und für 2000 wird der Basiskurs vom 31.12.1999 gebraucht. Betroffen sind:
+  - SMI, S&P 500 und Russell 2000 vor 2001;
+  - SXI Real Estate (Bloomberg) vor 2001.
+- **Ganz weg fallen** (kein Handelsplatz, keine belegbare Alternative):
+  - **Europa-Aktien (STOXX 600, alle Anbieter):** Der Indexkalender ist nicht hinterlegt.
+  - **Krypto (BTC-USD, XBT Curncy):** Gehandelt wird täglich, ein Kalender fehlt.
+  - **CHF-Geldmarkt (SARON, 1M-Satz):** Das sind Zinssätze ohne Kalender.
+- **Gekürzt** (Jahre vor der ersten Reihe mit Handelsplatz fallen weg):
+  - **Gold:** erst ab 2005 (GLD ab Ende 2004). Davor stehen GC=F, XAU/USD und XAU Curncy, alle ohne Kalender.
+  - **US-Geldmarkt:** erst ab 2008 (BIL ab 2007). Davor stehen ^IRX und USGG3M, Zinssätze ohne Kalender des US-Anleihenmarkts.
+  - **Nur mit Bloomberg** (Indizes mit eigenem Indexkalender, ersetzt durch die ETF-Reihe ab deren Start):
+    - MSCI EM ab 2004 (EEM) und MSCI World ab 2013 (URTH);
+    - US HY und EM-Anleihen ab 2008;
+    - FTSE Nareit ab 2005 (VNQ);
+    - LPX 50 ab 2007.
+
+Alle anderen Sub-Anlageklassen sind unverändert schreibbar. Bereits gespeicherte Werte bleiben unverändert, bis sie neu geladen werden.
+
+Weggefallene Jahre lassen sich nur auf zwei Wegen wiederherstellen:
+- den Kalender des Platzes in `services/trading_calendar.py` hinterlegen und gegen eine Referenz prüfen;
+- den Beginn des Kalenders vor 2000 verlegen und ebenso prüfen.
+
+Geraten wird nie.

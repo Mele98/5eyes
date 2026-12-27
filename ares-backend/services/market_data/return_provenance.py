@@ -31,6 +31,7 @@ from services.market_data.symbol_catalog import SUB_ASSET_CATALOG, yield_series_
 # annual_returns_backfill (Re-Export) fuer die Administration erreichbar.
 from services.trading_calendar import VENUES as TRADING_VENUES
 from services.trading_calendar import calendar_maintenance_status  # noqa: F401
+from services.trading_calendar import TRADING_CALENDAR_VERSION, last_trading_day  # noqa: F401 - Jahres-Backfill (D1-12)
 
 RETURN_BASIS_TR = "TR"
 RETURN_BASIS_PR = "PR"
@@ -123,6 +124,20 @@ def series_trading_venue(source: Optional[str]) -> Optional[str]:
     if declared and recorded and declared != recorded:
         return None
     return declared or recorded
+
+
+def symbol_trading_venue(symbol: str) -> str | None:
+    """D1-12: Handelsplatz eines Provider-Symbols fuer den Jahres-Backfill.
+
+    Standard-Proxies aus ``PROXY_TRADING_VENUES``, sonst der im Sub-Asset-
+    Katalog hinterlegte Platz (nur wenn eindeutig). ``None`` = kein Kalender
+    hinterlegt -> kein Jahreswert."""
+    text = str(symbol or "").strip()
+    if text in PROXY_TRADING_VENUES:
+        return PROXY_TRADING_VENUES[text]
+    venues = {ps.trading_venue for sub in SUB_ASSET_CATALOG.values()
+              for ps in sub.provider_symbols if ps.symbol == text}
+    return venues.pop() if len(venues) == 1 else None
 
 
 # H-306 (CIO-Punkt): neutrale Bezeichnung der Standard-Proxies fuer Kunden-

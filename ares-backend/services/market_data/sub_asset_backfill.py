@@ -41,12 +41,12 @@ from services.market_data.annual_returns_backfill import (
     _year_end_prices,
     incomplete_year_error,
     is_completed_year,
-    is_year_end_date,
-    year_end_bar_missing_error,
+    year_end_bar_error,
 )
 from services.market_data.exceptions import MarketDataError
 from services.market_data.return_provenance import (
     PRICE_RETURN_SOURCE_SUFFIX,
+    TRADING_CALENDAR_VERSION,
     RETURN_BASIS_MODEL_ACCRUAL,
     RETURN_BASIS_PR,
     RETURN_BASIS_TR,
@@ -110,28 +110,26 @@ def _provider_available_for_year(
     1990 wird Stooq-SMI (Price-Only, 1988) verwendet mit
     Dividenden-Approximation.
 
+    D1-12: Vor beiden Stufen gilt: Symbole mit hinterlegtem Handelsplatz
+    (``trading_venue``) gehen vor (Gold: GLD vor GC=F).
+
     None wenn weder TR- noch Price-Symbol fuer year verfuegbar.
     """
-    # Tier 1: TR-Symbole
-    for ps in cascade:
-        if ps.provider not in active_providers:
-            continue
-        if ps.data_starts is None:
-            continue
-        if not ps.is_total_return:
-            continue
-        if ps.data_starts <= year:
-            return ps
-    # Tier 2: Price-Only-Symbole
-    for ps in cascade:
-        if ps.provider not in active_providers:
-            continue
-        if ps.data_starts is None:
-            continue
-        if ps.is_total_return:
-            continue
-        if ps.data_starts <= year:
-            return ps
+    # D1-12: Reihen mit hinterlegtem Handelskalender zuerst -- eine Reihe ohne
+    # Kalender kann kein Jahresende belegen (sie wird danach nur noch gewaehlt,
+    # wenn es keine belegbare gibt, und dann typisiert gesperrt).
+    for calendared_only in (True, False):
+        # Tier 1: TR-Symbole, Tier 2: Price-Only-Symbole
+        for total_return in (True, False):
+            for ps in cascade:
+                if ps.provider not in active_providers or ps.data_starts is None:
+                    continue
+                if ps.is_total_return != total_return:
+                    continue
+                if calendared_only and ps.trading_venue is None:
+                    continue
+                if ps.data_starts <= year:
+                    return ps
     return None
 
 
@@ -146,6 +144,8 @@ def _upsert_sub_asset_return(
     overwrite: bool,
     return_currency: str | None = None,
     return_basis: str | None = None,
+    trading_venue: str | None = None,
+    calendar_version: str | None = None,
 ) -> tuple[bool, str]:
     """Schreibt Sub-Asset-Annual-Return-Row.
 
@@ -171,6 +171,8 @@ def _upsert_sub_asset_return(
         existing.source = source
         existing.return_currency = return_currency
         existing.return_basis = return_basis
+        existing.trading_venue = trading_venue
+        existing.calendar_version = calendar_version
         existing.updated_at = now
         return (True, "updated")
     db.add(AssetClassAnnualReturn(
@@ -181,6 +183,8 @@ def _upsert_sub_asset_return(
         source=source,
         return_currency=return_currency,
         return_basis=return_basis,
+        trading_venue=trading_venue,
+        calendar_version=calendar_version,
         created_at=now,
         updated_at=now,
         sub_asset_class=sub_asset_class,
@@ -462,12 +466,15 @@ def backfill_sub_asset_annual_returns(
                 })
                 continue
             dates = year_end_dates.get(chosen, {})
+            # D1-12: Basis und Ende genau am letzten Handelstag des Platzes der Reihe.
             stale = next(
-                (dates[y] for y in (year - 1, year) if not is_year_end_date(dates[y], y)),
+                (err for y in (year - 1, year)
+                 if (err := year_end_bar_error(dates[y], y, chosen.trading_venue, sub_asset_class=key,
+                                               provider=chosen.provider, symbol=chosen.symbol))),
                 None,
             )
             if stale is not None:
-                errors.append(year_end_bar_missing_error(stale.year, stale, sub_asset_class=key))
+                errors.append(stale)
                 continue
             if chosen.is_yield:
                 # H-292 BT-18: Zinssatzreihe -> Periodenertrag ueber die
@@ -547,6 +554,8 @@ def backfill_sub_asset_annual_returns(
                     "source": source_label,
                     "return_currency": sub_asset.currency,
                     "return_basis": return_basis,
+                    "trading_venue": chosen.trading_venue,
+                    "calendar_version": TRADING_CALENDAR_VERSION,
                     "action": "dry_run",
                     "written": False,
                 })
@@ -561,6 +570,8 @@ def backfill_sub_asset_annual_returns(
                     overwrite=overwrite,
                     return_currency=sub_asset.currency,
                     return_basis=return_basis,
+                    trading_venue=chosen.trading_venue,
+                    calendar_version=TRADING_CALENDAR_VERSION,
                 )
                 processed.append({
                     "year": year,
@@ -573,6 +584,8 @@ def backfill_sub_asset_annual_returns(
                     "source": source_label,
                     "return_currency": sub_asset.currency,
                     "return_basis": return_basis,
+                    "trading_venue": chosen.trading_venue,
+                    "calendar_version": TRADING_CALENDAR_VERSION,
                     "action": action,
                     "written": written,
                 })

@@ -47,8 +47,11 @@ from services.market_data.return_provenance import (  # noqa: F401 - Datenschich
     RETURN_BASIS_PR,
     RETURN_BASIS_TR,
     RETURN_BASIS_VALUES,
+    TRADING_CALENDAR_VERSION,
     calendar_maintenance_status,
     is_yield_series_symbol,
+    last_trading_day,
+    symbol_trading_venue,
     normalize_basis,
     normalize_currency,
 )
@@ -72,12 +75,14 @@ DEFAULT_SYMBOL_MAP: dict[str, str] = {
 }
 
 
-# H-292 BT-13 (RETURN-TIME-001): nur abgeschlossene Kalenderjahre, und der
-# Kurs am Jahresende muss in den letzten Handelstagen des Dezembers liegen.
-# Sonst wuerde z. B. die Rendite bis Ende Maerz als Jahresrendite gespeichert.
-YEAR_END_EARLIEST_DECEMBER_DAY = 20
+# H-292 BT-13 (RETURN-TIME-001): nur abgeschlossene Kalenderjahre.
+# D1-12 (H-334): Basis- und Endkurs liegen genau auf dem letzten Handelstag
+# von Vorjahr und Jahr am Handelsplatz der Reihe (services.trading_calendar),
+# nie ueber eine Datumsfaustregel (frueher «ab dem 20.12.»: ein Kurs vom
+# 27.12. galt als Jahresende, obwohl der 31.12. ein Handelstag war).
 RETURN_YEAR_INCOMPLETE = "RETURN_YEAR_INCOMPLETE"
 RETURN_YEAR_END_BAR_MISSING = "RETURN_YEAR_END_BAR_MISSING"
+RETURN_TRADING_CALENDAR_MISSING = "RETURN_TRADING_CALENDAR_MISSING"
 
 
 def utc_today() -> Date:
@@ -89,9 +94,37 @@ def is_completed_year(year: int, as_of: Date | None = None) -> bool:
     return int(year) < (as_of or utc_today()).year
 
 
-def is_year_end_date(value: Date, year: int) -> bool:
-    """Liegt der Kurs in den letzten Handelstagen des Dezembers von ``year``?"""
-    return value.year == year and value >= Date(year, 12, YEAR_END_EARLIEST_DECEMBER_DAY)
+def year_end_bar_error(bar_date: Date, year: int, venue: str | None, **extra) -> dict | None:
+    """D1-12: ``None``, wenn ``bar_date`` der letzte Handelstag von ``year``
+    am Platz ``venue`` ist; sonst der typisierte Grund (nichts gespeichert)."""
+    if venue is None:
+        return {
+            "year": year, **extra, "code": RETURN_TRADING_CALENDAR_MISSING,
+            "reason": (
+                f"Kein Jahresendkurs {year}: für die Reihe ist kein Handelskalender hinterlegt; "
+                "der letzte Handelstag ist nicht belegbar, keine Jahresrendite gespeichert."
+            ),
+        }
+    expected = last_trading_day(venue, year)
+    if expected is None:
+        return {
+            "year": year, **extra, "code": RETURN_TRADING_CALENDAR_MISSING,
+            "trading_venue": venue,
+            "reason": (
+                f"Kein Jahresendkurs {year}: Handelskalender {venue} für {year} nicht bestätigt "
+                f"(Version {TRADING_CALENDAR_VERSION}); keine Jahresrendite gespeichert."
+            ),
+        }
+    if bar_date != expected:
+        return {
+            "year": year, **extra, "code": RETURN_YEAR_END_BAR_MISSING,
+            "trading_venue": venue,
+            "reason": (
+                f"Kein Jahresendkurs {year}: letzter Kurs vom {bar_date.isoformat()}, letzter "
+                f"Handelstag {venue} ist der {expected.isoformat()}; keine Jahresrendite berechenbar."
+            ),
+        }
+    return None
 
 
 def incomplete_year_error(year: int, as_of: Date | None = None, **extra) -> dict:
@@ -102,18 +135,6 @@ def incomplete_year_error(year: int, as_of: Date | None = None, **extra) -> dict
         "reason": (
             f"Jahr {year} ist nicht abgeschlossen (Stand {(as_of or utc_today()).isoformat()}); "
             "es werden nur volle Kalenderjahre gespeichert."
-        ),
-    }
-
-
-def year_end_bar_missing_error(year: int, bar_date: Date, **extra) -> dict:
-    return {
-        "year": year,
-        **extra,
-        "code": RETURN_YEAR_END_BAR_MISSING,
-        "reason": (
-            f"Kein Jahresendkurs {year}: letzter Kurs vom {bar_date.isoformat()} liegt vor dem "
-            f"{YEAR_END_EARLIEST_DECEMBER_DAY}.12.; keine Jahresrendite berechenbar."
         ),
     }
 
@@ -192,6 +213,8 @@ def _upsert_annual_return(
     overwrite: bool,
     return_currency: str | None = None,
     return_basis: str | None = None,
+    trading_venue: str | None = None,
+    calendar_version: str | None = None,
 ) -> tuple[bool, str]:
     """Schreibt einen Annual-Return-Eintrag. Returns (was_written, action)
     wobei action ∈ {'created', 'updated', 'skipped_exists'}.
@@ -220,6 +243,8 @@ def _upsert_annual_return(
         existing.source = source
         existing.return_currency = return_currency
         existing.return_basis = return_basis
+        existing.trading_venue = trading_venue
+        existing.calendar_version = calendar_version
         existing.updated_at = now
         return (True, "updated")
     db.add(AssetClassAnnualReturn(
@@ -230,6 +255,8 @@ def _upsert_annual_return(
         source=source,
         return_currency=return_currency,
         return_basis=return_basis,
+        trading_venue=trading_venue,
+        calendar_version=calendar_version,
         created_at=now,
         updated_at=now,
     ))
@@ -334,6 +361,7 @@ def backfill_annual_returns(
                 "reason": "Währung der Reihe unbekannt oder uneinheitlich; nichts gespeichert.",
             })
             continue
+        venue = symbol_trading_venue(symbol)
         year_end_bars = _year_end_bars(bars, years_to_fetch)
         year_end_prices: dict[int, tuple[Decimal, bool]] = {}
         for bar_year, bar in year_end_bars.items():
@@ -361,12 +389,13 @@ def backfill_annual_returns(
                 })
                 continue
             stale = next(
-                (year_end_bars[y].date for y in (year - 1, year)
-                 if not is_year_end_date(year_end_bars[y].date, y)),
+                (err for y in (year - 1, year)
+                 if (err := year_end_bar_error(year_end_bars[y].date, y, venue,
+                                               asset_class=asset_class, symbol=symbol))),
                 None,
             )
             if stale is not None:
-                errors.append(year_end_bar_missing_error(stale.year, stale, asset_class=asset_class))
+                errors.append(stale)
                 continue
             if point_curr[1] != point_prev[1]:
                 errors.append({
@@ -403,6 +432,8 @@ def backfill_annual_returns(
                 overwrite=overwrite,
                 return_currency=currency,
                 return_basis=return_basis,
+                trading_venue=venue,
+                calendar_version=TRADING_CALENDAR_VERSION,
             )
             processed.append({
                 "year": year,
@@ -411,6 +442,8 @@ def backfill_annual_returns(
                 "source": source_label,
                 "return_currency": currency,
                 "return_basis": return_basis,
+                "trading_venue": venue,
+                "calendar_version": TRADING_CALENDAR_VERSION,
                 "action": action,
                 "written": written,
             })

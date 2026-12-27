@@ -64,6 +64,16 @@ class ProviderSymbol:
     is_total_return: bool = True
     is_yield: bool = False
     yield_quote: Optional[str] = None
+    # D1-12: Handelsplatz (MIC) des Kalenders, nach dem die Reihe ihre
+    # Handelstage fuehrt. Der Jahres-Backfill rechnet ein Jahr nur mit Kursen
+    # genau am letzten Handelstag von Vorjahr und Jahr dieses Platzes
+    # (services.trading_calendar). ``None`` = Kalender nicht hinterlegt (z. B.
+    # Indexanbieter mit eigenem Kalender, Futures, Devisen/Edelmetall-Spot,
+    # Krypto, Zinssaetze) -> kein Jahreswert, typisiert gemeldet.
+    # US-Boersen (NYSE, NYSE Arca, Nasdaq) haben dieselben Schliesstage und
+    # fuehren den Kalender XNYS; S&P- und Russell-Indizes werden an diesen
+    # Tagen berechnet, SIX-Indizes (SMI, SPI Extra, SBI, SXI) an SIX-Tagen.
+    trading_venue: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -107,10 +117,10 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1999,  # SMIC (SMI Total Return) ab 1999
         pre_tr_dividend_yield_bps=250,  # 2.5% p.a. CH-Dividendenrendite historisch
         provider_symbols=(
-            ProviderSymbol("yfinance", "^SSMI", data_starts=1990, is_total_return=False),
-            ProviderSymbol("stooq", "^smi", data_starts=1988, is_total_return=False),
-            ProviderSymbol("bloomberg", "SMI Index", data_starts=1988, is_total_return=False),
-            ProviderSymbol("bloomberg", "SMIC Index", data_starts=1999, is_total_return=True),
+            ProviderSymbol("yfinance", "^SSMI", data_starts=1990, is_total_return=False, trading_venue="XSWX"),
+            ProviderSymbol("stooq", "^smi", data_starts=1988, is_total_return=False, trading_venue="XSWX"),
+            ProviderSymbol("bloomberg", "SMI Index", data_starts=1988, is_total_return=False, trading_venue="XSWX"),
+            ProviderSymbol("bloomberg", "SMIC Index", data_starts=1999, is_total_return=True, trading_venue="XSWX"),
         ),
         notes="SMI Price-Index ab 1988. SMIC (Total Return) erst ab 1999. "
               "Fuer 1988-1998 wird pre_tr_dividend_yield_bps addiert.",
@@ -124,8 +134,8 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=2004,
         pre_tr_dividend_yield_bps=200,
         provider_symbols=(
-            ProviderSymbol("yfinance", "^SPIEX", data_starts=2004, is_total_return=True),
-            ProviderSymbol("bloomberg", "SPIEX Index", data_starts=2004, is_total_return=True),
+            ProviderSymbol("yfinance", "^SPIEX", data_starts=2004, is_total_return=True, trading_venue="XSWX"),
+            ProviderSymbol("bloomberg", "SPIEX Index", data_starts=2004, is_total_return=True, trading_venue="XSWX"),
         ),
     ),
     "Aktien_EU_Large": SubAssetClass(
@@ -152,11 +162,11 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1988,  # SPXT (S&P 500 TR) tracked ab 1988
         pre_tr_dividend_yield_bps=200,
         provider_symbols=(
-            ProviderSymbol("yfinance", "^GSPC", data_starts=1950, is_total_return=False),
-            ProviderSymbol("yfinance", "^SP500TR", data_starts=1988, is_total_return=True),
-            ProviderSymbol("stooq", "^spx", data_starts=1950, is_total_return=False),
-            ProviderSymbol("bloomberg", "SPX Index", data_starts=1950, is_total_return=False),
-            ProviderSymbol("bloomberg", "SPXT Index", data_starts=1988, is_total_return=True),
+            ProviderSymbol("yfinance", "^GSPC", data_starts=1950, is_total_return=False, trading_venue="XNYS"),
+            ProviderSymbol("yfinance", "^SP500TR", data_starts=1988, is_total_return=True, trading_venue="XNYS"),
+            ProviderSymbol("stooq", "^spx", data_starts=1950, is_total_return=False, trading_venue="XNYS"),
+            ProviderSymbol("bloomberg", "SPX Index", data_starts=1950, is_total_return=False, trading_venue="XNYS"),
+            ProviderSymbol("bloomberg", "SPXT Index", data_starts=1988, is_total_return=True, trading_venue="XNYS"),
         ),
     ),
     "Aktien_US_Small": SubAssetClass(
@@ -168,10 +178,10 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1987,
         pre_tr_dividend_yield_bps=150,
         provider_symbols=(
-            ProviderSymbol("yfinance", "^RUT", data_starts=1987, is_total_return=False),
-            ProviderSymbol("yfinance", "IWM", data_starts=2000, is_total_return=True),
-            ProviderSymbol("bloomberg", "RTY Index", data_starts=1987, is_total_return=False),
-            ProviderSymbol("bloomberg", "RU20INTR Index", data_starts=1987, is_total_return=True),
+            ProviderSymbol("yfinance", "^RUT", data_starts=1987, is_total_return=False, trading_venue="XNYS"),
+            ProviderSymbol("yfinance", "IWM", data_starts=2000, is_total_return=True, trading_venue="XNYS"),
+            ProviderSymbol("bloomberg", "RTY Index", data_starts=1987, is_total_return=False, trading_venue="XNYS"),
+            ProviderSymbol("bloomberg", "RU20INTR Index", data_starts=1987, is_total_return=True, trading_venue="XNYS"),
         ),
     ),
     "Aktien_EM": SubAssetClass(
@@ -183,7 +193,7 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1988,  # MSCI Standard Indizes als NTR/GTR verfuegbar
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            ProviderSymbol("yfinance", "EEM", data_starts=2003, is_total_return=True),
+            ProviderSymbol("yfinance", "EEM", data_starts=2003, is_total_return=True, trading_venue="XNYS"),
             ProviderSymbol("bloomberg", "MXEF Index", data_starts=1988, is_total_return=True),
         ),
         notes="ETF (EEM) erst ab 2003. MSCI-EM-Index existiert seit 1988, "
@@ -199,7 +209,7 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1969,
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            ProviderSymbol("yfinance", "URTH", data_starts=2012, is_total_return=True),
+            ProviderSymbol("yfinance", "URTH", data_starts=2012, is_total_return=True, trading_venue="XNYS"),
             ProviderSymbol("bloomberg", "MXWO Index", data_starts=1969, is_total_return=True),
         ),
         notes="iShares MSCI World (URTH) erst ab 2012. MSCI-World-Index "
@@ -218,8 +228,8 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=2007,
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            ProviderSymbol("yfinance", "CSBGC.SW", data_starts=2007, is_total_return=True),
-            ProviderSymbol("bloomberg", "SBR14T Index", data_starts=2007, is_total_return=True),
+            ProviderSymbol("yfinance", "CSBGC.SW", data_starts=2007, is_total_return=True, trading_venue="XSWX"),
+            ProviderSymbol("bloomberg", "SBR14T Index", data_starts=2007, is_total_return=True, trading_venue="XSWX"),
         ),
         notes="SBI AAA-BBB Total Return Index. Pre-2007 Daten waeren nur "
               "ueber synthetische Yield-zu-Return-Konversion verfuegbar.",
@@ -233,7 +243,7 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=2009,
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            ProviderSymbol("yfinance", "AGGG.L", data_starts=2009, is_total_return=True),
+            ProviderSymbol("yfinance", "AGGG.L", data_starts=2009, is_total_return=True, trading_venue="XLON"),
             ProviderSymbol("bloomberg", "LEGATRCH Index", data_starts=2009, is_total_return=True),
         ),
         notes="Bloomberg Global Aggregate CHF Hedged. Vorher Welt IG USD "
@@ -248,7 +258,7 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1995,
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            ProviderSymbol("yfinance", "HYG", data_starts=2007, is_total_return=True),
+            ProviderSymbol("yfinance", "HYG", data_starts=2007, is_total_return=True, trading_venue="XNYS"),
             ProviderSymbol("bloomberg", "LF98TRUU Index", data_starts=1995, is_total_return=True),
         ),
     ),
@@ -261,7 +271,7 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1993,
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            ProviderSymbol("yfinance", "EMB", data_starts=2007, is_total_return=True),
+            ProviderSymbol("yfinance", "EMB", data_starts=2007, is_total_return=True, trading_venue="XNYS"),
             ProviderSymbol("bloomberg", "JPEIDIVR Index", data_starts=1993, is_total_return=True),
         ),
         notes="JPMorgan EMBI Diversified. Vor-2007 Bloomberg.",
@@ -279,8 +289,8 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1995,
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            ProviderSymbol("yfinance", "SRECHA.SW", data_starts=2010, is_total_return=True),
-            ProviderSymbol("bloomberg", "REAL Index", data_starts=1995, is_total_return=True),
+            ProviderSymbol("yfinance", "SRECHA.SW", data_starts=2010, is_total_return=True, trading_venue="XSWX"),
+            ProviderSymbol("bloomberg", "REAL Index", data_starts=1995, is_total_return=True, trading_venue="XSWX"),
         ),
         notes="SXI Real Estate Funds TR. ETF (SRECHA) erst ab 2010 — "
               "Bloomberg REAL Index seit 1995.",
@@ -294,8 +304,8 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1990,
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            ProviderSymbol("yfinance", "VNQ", data_starts=2004, is_total_return=True),
-            ProviderSymbol("yfinance", "IFGL", data_starts=2007, is_total_return=True),
+            ProviderSymbol("yfinance", "VNQ", data_starts=2004, is_total_return=True, trading_venue="XNYS"),
+            ProviderSymbol("yfinance", "IFGL", data_starts=2007, is_total_return=True, trading_venue="XNYS"),
             ProviderSymbol("bloomberg", "FNERTR Index", data_starts=1990, is_total_return=True),
         ),
     ),
@@ -312,7 +322,7 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1968,  # Spot ist per Definition Total Return
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            ProviderSymbol("yfinance", "GLD", data_starts=2004, is_total_return=True),
+            ProviderSymbol("yfinance", "GLD", data_starts=2004, is_total_return=True, trading_venue="XNYS"),
             ProviderSymbol("yfinance", "GC=F", data_starts=2000, is_total_return=True),
             ProviderSymbol("stooq", "xauusd", data_starts=1985, is_total_return=True),
             ProviderSymbol("bloomberg", "XAU Curncy", data_starts=1968, is_total_return=True),
@@ -342,7 +352,7 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1998,
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            ProviderSymbol("yfinance", "PSP", data_starts=2006, is_total_return=True),
+            ProviderSymbol("yfinance", "PSP", data_starts=2006, is_total_return=True, trading_venue="XNYS"),
             ProviderSymbol("bloomberg", "LPX50TR Index", data_starts=1998, is_total_return=True),
         ),
         notes="Listed Private Equity als Proxy fuer echte PE. ETF (PSP) "
@@ -380,7 +390,7 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1954,
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            ProviderSymbol("yfinance", "BIL", data_starts=2007, is_total_return=True),
+            ProviderSymbol("yfinance", "BIL", data_starts=2007, is_total_return=True, trading_venue="XNYS"),
             # Quotierung (C297-05): ^IRX ist der Diskontsatz der 13-Wochen-
             # T-Bill (Bankdiskont, ACT/360; vgl. FRED DTB3). Fuer USGG3M ist die
             # Quotierung hier nicht belegt -> kein Rechenfall, bis sie belegt ist.

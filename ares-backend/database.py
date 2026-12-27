@@ -2479,6 +2479,8 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
             # (siehe services/market_data/return_provenance.py).
             ('return_currency', 'TEXT'),
             ('return_basis', 'TEXT'),
+            ('trading_venue', 'TEXT'),
+            ('calendar_version', 'TEXT'),
         ],
         'mandates': [
             # Sprint T1 (2026-06-08): tenant_id fuer 3-Tier-Architektur.
