@@ -27,6 +27,10 @@ from typing import Any, Optional
 
 from core.presentation_rounding import CURRENCY_EXPONENTS
 from services.market_data.symbol_catalog import SUB_ASSET_CATALOG, yield_series_symbols
+# H-334: Handelskalender; ``calendar_maintenance_status`` ist ueber
+# annual_returns_backfill (Re-Export) fuer die Administration erreichbar.
+from services.trading_calendar import VENUES as TRADING_VENUES
+from services.trading_calendar import calendar_maintenance_status  # noqa: F401
 
 RETURN_BASIS_TR = "TR"
 RETURN_BASIS_PR = "PR"
@@ -69,16 +73,57 @@ PROXY_TRADING_VENUES: dict[str, str] = {
 }
 
 
-def series_trading_venue(source: Optional[str]) -> Optional[str]:
-    """Handelsplatz einer Tageskursreihe ``backfill:<Symbol>`` (auch mit
-    Kennzeichen ``:price_return``); ``None`` = nicht hinterlegt."""
+# Handelsplaetze mit hinterlegtem Kalender.
+KNOWN_TRADING_VENUES: frozenset[str] = frozenset(TRADING_VENUES)
+
+# H-334 P2-3: ausdruecklich erklaerter Handelsplatz einer Reihe in ihrer
+# Quellenangabe, «<Quelle>@<MIC>» (z. B. «nav:CH0012345678@XSWX» fuer den
+# Kursimport eines eigenen Fonds). Der Import schreibt ihn mit
+# ``source_with_trading_venue``; er ist Teil der gespeicherten Provenienz
+# jeder Kurszeile, kein Raten.
+TRADING_VENUE_SOURCE_SEPARATOR = "@"
+_VENUE_PREFIXES = ("backfill:", "daily:")
+
+
+def source_with_trading_venue(source: str, venue: str) -> str:
+    """Quellenangabe mit erklaertem Handelsplatz fuer Importe (D1-6).
+    Unbekannter Platz oder bereits gesetzter Platz: ``ValueError``."""
     text = str(source or "").strip()
-    if not text.startswith("backfill:"):
+    mic = str(venue or "").strip().upper()
+    if not text or TRADING_VENUE_SOURCE_SEPARATOR in text:
+        raise ValueError(f"Quellenangabe ungültig für einen Handelsplatz: {source!r}")
+    if mic not in KNOWN_TRADING_VENUES:
+        raise ValueError(f"Handelsplatz ohne hinterlegten Kalender: {venue!r}")
+    return f"{text}{TRADING_VENUE_SOURCE_SEPARATOR}{mic}"
+
+
+def series_trading_venue(source: Optional[str]) -> Optional[str]:
+    """Handelsplatz einer Tageskursreihe; ``None`` = nicht belegt.
+
+    * erklaerter Platz «<Quelle>@<MIC>» (nur ein bekannter MIC);
+    * sonst die Standard-Proxies ``backfill:<Symbol>`` bzw. ``daily:<Symbol>``
+      (gleiches Symbol aus DEFAULT_SYMBOL_MAP; auch mit ``:price_return``).
+    Widerspricht ein erklaerter Platz dem hinterlegten des Symbols, ist der
+    Platz nicht belegt (``None``)."""
+    text = str(source or "").strip()
+    declared: Optional[str] = None
+    if TRADING_VENUE_SOURCE_SEPARATOR in text:
+        text, _sep, mic = text.rpartition(TRADING_VENUE_SOURCE_SEPARATOR)
+        if mic not in KNOWN_TRADING_VENUES:
+            return None
+        declared = mic
+    recorded: Optional[str] = None
+    for prefix in _VENUE_PREFIXES:
+        if text.startswith(prefix):
+            symbol = text[len(prefix):]
+            if symbol.endswith(PRICE_RETURN_SOURCE_SUFFIX):
+                symbol = symbol[: -len(PRICE_RETURN_SOURCE_SUFFIX)]
+            recorded = PROXY_TRADING_VENUES.get(symbol)
+            break
+    if declared and recorded and declared != recorded:
         return None
-    symbol = text[len("backfill:"):]
-    if symbol.endswith(PRICE_RETURN_SOURCE_SUFFIX):
-        symbol = symbol[: -len(PRICE_RETURN_SOURCE_SUFFIX)]
-    return PROXY_TRADING_VENUES.get(symbol)
+    return declared or recorded
+
 
 # H-306 (CIO-Punkt): neutrale Bezeichnung der Standard-Proxies fuer Kunden-
 # texte (keine Produkt- oder Indexmarken, BT-19/D7).

@@ -1,0 +1,26 @@
+# Handelskalender: Jahrespflege
+
+Der Tagesbacktest zählt ein Kalenderjahr nur dann als voll, wenn zwei Tage im Handelskalender des Handelsplatzes jeder Kursreihe belegt sind: der letzte Handelstag des Vorjahres als Basis und der letzte Handelstag des Jahres als Ende. Die Regeln stehen in `ares-backend/services/trading_calendar.py`.
+
+Bestätigt ist der Kalender bis `CALENDAR_CONFIRMED_THROUGH_YEAR`. Für ein späteres Jahr gibt es keinen belegten letzten Handelstag. Backtests weisen dieses Jahr deshalb als Teiljahr aus («Handelskalender für dieses Jahr noch nicht bestätigt»), und die Kennzahlen sind gesperrt, wenn dadurch die Mindestdauer fehlt.
+
+Ab dem 1.12. des letzten bestätigten Jahres zeigt die Administration unter «Tageskurse» einen Hinweis. Er bleibt, bis die Bestätigung ausgeliefert ist. Grundlage ist `calendar_maintenance_status`.
+
+## Checkliste (jährlich, bis spätestens 31.12. des Folgejahres)
+
+1. **Veröffentlichte Kalender beschaffen.** Für das Folgejahr die Kalender der Börsen holen und Fundstelle sowie Abrufdatum notieren:
+   - NYSE «Holidays and Trading Hours» (gilt auch für NYSE Arca);
+   - SIX «Trading Calendar»;
+   - London Stock Exchange «Business days»;
+   - Deutsche Börse «Trading calendar Xetra».
+2. **Abweichungen finden.** Jede Abweichung zu den Regeln in `trading_calendar.py` festhalten. Dazu gehören:
+   - ausserordentliche Schliesstage, z. B. Staatstrauer, Jubiläen, Sturm;
+   - verschobene Bank Holidays;
+   - einzelne Xetra-Feiertage.
+
+   Die Abweichungen werden als Regel bzw. Ausnahmeliste nachgetragen.
+3. **Gegen Referenz prüfen.** Die Schliesstage des Folgejahres gegen eine unabhängige Referenz prüfen. Bisher wurde exchange_calendars verwendet, nur in der Prüfung und nicht als Produktabhängigkeit. Die Referenzdatei `ares-backend/tests/fixtures/trading_calendar_reference_2000_2030.json` bei Bedarf nachführen.
+4. **Grenze und Version anheben.** `CALENDAR_CONFIRMED_THROUGH_YEAR` um 1 erhöhen und `TRADING_CALENDAR_VERSION` auf das Prüfdatum setzen.
+5. **Tests laufen lassen.** `tests/test_cdx02_trading_calendar_year_end.py` laufen lassen und den Prüfbeleg ablegen: Quelle, Abrufdatum, Abweichungen. Danach mit dem nächsten Release ausliefern.
+
+Gespeicherte Backtests behalten ihre Entscheidung mit der Kalenderversion (`period_dates.year_coverage`). Eine spätere Bestätigung ändert sie nicht.

@@ -14,9 +14,11 @@ from database import ActiveDatabaseNotFileBacked, SessionLocal, get_db
 from models.review import AuditLog
 from models.snapshots import AssetClassAnnualReturn, AssetClassPriceHistory
 from models.users import User
+from core.customer_terms import trading_calendar_maintenance_notice
 from services.market_data.annual_returns_backfill import (
     KNOWN_RETURN_CURRENCIES,
     RETURN_BASIS_VALUES,
+    calendar_maintenance_status,
     is_completed_year,
     normalize_basis,
     normalize_currency,
@@ -1034,7 +1036,10 @@ def get_asset_class_prices_status(
         for ac, first, last, cnt in rows
     }
     complete = all(ac in coverage and coverage[ac]["points"] > 0 for ac in _VALID_ASSET_CLASSES)
-    return {"coverage": coverage, "complete": complete}
+    # H-334 P2-4: Pflegestand des Handelskalenders (Hinweis ab 1.12.).
+    calendar = calendar_maintenance_status(datetime.utcnow().date())
+    calendar["notice"] = trading_calendar_maintenance_notice(calendar)
+    return {"coverage": coverage, "complete": complete, "trading_calendar": calendar}
 
 
 @router.post('/asset-class-prices/backfill')

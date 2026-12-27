@@ -36,6 +36,16 @@ REASON_VENUES_DISAGREE = "venues_disagree"
 REASON_START_NOT_PREVIOUS_YEAR_END = "start_not_previous_year_end"
 REASON_END_NOT_LAST_TRADING_DAY = "end_not_last_trading_day"
 REASON_FX_NOT_OBSERVED = "fx_not_observed"
+# Gruende, die den Kalender betreffen (nicht die Kursdaten): Sperrgrund
+# BACKTEST_TRADING_CALENDAR_MISSING statt «Zeitraum zu kurz» (H-334 P2-5).
+CALENDAR_REASONS = frozenset({REASON_CALENDAR_UNKNOWN, REASON_CALENDAR_NOT_CONFIRMED,
+                              REASON_VENUES_DISAGREE})
+
+
+def calendar_blocked_years(coverage: Mapping | None) -> list[int]:
+    """Jahre, die allein oder auch wegen des Kalenders keine vollen Jahre sind."""
+    return [y["year"] for y in (coverage or {}).get("years") or ()
+            if not y.get("full") and CALENDAR_REASONS & set(y.get("reasons") or ())]
 
 
 def _joint_last_trading_day(venues: Iterable[str | None], year: int) -> tuple[Date | None, str | None]:
@@ -63,7 +73,8 @@ def daily_year_coverage(
 
     Returns ``{"version", "calendar_version", "calendar_confirmed_through_year",
     "venues", "fx_currencies", "years": [{"year", "full", "from_date", "to_date",
-    "expected_from_date", "expected_to_date", "reasons"}]}``. ``years`` enthaelt
+    "expected_from_date", "expected_to_date", "reasons", "fx_missing",
+    "series_without_calendar"}]}``. ``years`` enthaelt
     jedes Jahr mit mindestens einer Rendite (der Anker allein ist Basis).
     """
     fx_sets = {ccy: frozenset(ds) for ccy, ds in sorted((fx_observed or {}).items())}
@@ -86,7 +97,10 @@ def daily_year_coverage(
                 reasons.append(REASON_START_NOT_PREVIOUS_YEAR_END)
             if exp_end is not None and end != exp_end:
                 reasons.append(REASON_END_NOT_LAST_TRADING_DAY)
-            if any(d.isoformat() not in obs for obs in fx_sets.values() for d in (prev, end)):
+            fx_missing = [{"currency": ccy, "date": d.isoformat()}
+                          for ccy, obs in fx_sets.items() for d in (prev, end)
+                          if d.isoformat() not in obs]
+            if fx_missing:
                 reasons.append(REASON_FX_NOT_OBSERVED)
             years.append({
                 "year": year,
@@ -96,6 +110,9 @@ def daily_year_coverage(
                 "expected_from_date": exp_start.isoformat() if exp_start else None,
                 "expected_to_date": exp_end.isoformat() if exp_end else None,
                 "reasons": reasons,
+                # H-334 P2-6: konkret fehlende Devisentage und Reihen ohne Kalender.
+                "fx_missing": fx_missing,
+                "series_without_calendar": sorted(k for k, v in venues.items() if v is None),
             })
             prev = end
     return {
@@ -115,9 +132,11 @@ def full_years(coverage: Mapping | None) -> frozenset[int]:
 
 def partial_years(coverage: Mapping | None) -> list[dict]:
     """Teiljahre ``[{"year", "from_date", "to_date", "expected_from_date",
-    "expected_to_date", "reasons"}]`` fuer Hinweis und PDF."""
+    "expected_to_date", "reasons", "fx_missing", "series_without_calendar"}]``
+    fuer Hinweis und PDF."""
     return [
         {k: y.get(k) for k in ("year", "from_date", "to_date", "expected_from_date",
-                               "expected_to_date", "reasons")}
+                               "expected_to_date", "reasons", "fx_missing",
+                               "series_without_calendar")}
         for y in (coverage or {}).get("years") or () if not y.get("full")
     ]

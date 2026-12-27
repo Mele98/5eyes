@@ -44,6 +44,7 @@ from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
     VARIANT_LABELS,
     backtest_period_label,
     partial_years_notice,
+    trading_calendar_missing_text,
     FEE_ORIGIN_AGREED_MANDATE,
     fund_cost_basis,
     series_cost_basis,
@@ -84,6 +85,7 @@ from models.wealth import WealthPosition
 # H-292 BT-01: Datenquelle und Waehrungsumrechnung liegen in services.backtest_data;
 # die Namen bleiben hier importierbar (Aufrufer und Tests).
 from services.backtest_data import (  # noqa: F401
+    coverage_calendar_blocked_years,
     coverage_full_years,
     coverage_partial_years,
     daily_year_coverage,
@@ -1327,9 +1329,12 @@ def _finalize_period(
     available_years: list[int],
     requested_start_year: int | None,
     requested_end_year: int | None,
+    calendar_blocked_years: Sequence[int] = (),
 ) -> dict:
     """BT-08: Zeitraum immer ausweisen (gewaehlt, verwendet, verfuegbar); unter
-    der Mindestdauer keine Kennzahlen (Werte ``None``), typisierter Grund."""
+    der Mindestdauer keine Kennzahlen (Werte ``None``), typisierter Grund.
+    H-334 P2-5: fehlen volle Jahre (auch) wegen des Handelskalenders
+    (``calendar_blocked_years``), heisst der Grund so, nicht «Zeitraum zu kurz»."""
     result["period"] = {
         "start_year": result.get("start_year"),
         "end_year": result.get("end_year"),
@@ -1343,17 +1348,26 @@ def _finalize_period(
     if full_years >= MIN_FULL_YEARS_FOR_METRICS:
         result["metrics_status"] = None
         return result
-    message = (
-        f"Zeitraum zu kurz für Kennzahlen: {full_years} volle Kalenderjahre, mindestens "
-        f"{MIN_FULL_YEARS_FOR_METRICS} sind nötig. Es wird nur der Verlauf gezeigt, ohne "
-        "Rendite p.a., Volatilität, Sharpe-Ratio und Drawdown."
-    )
+    if calendar_blocked_years:
+        reason_code = ReasonCode.BACKTEST_TRADING_CALENDAR_MISSING.value
+        message = trading_calendar_missing_text(
+            calendar_blocked_years, full_years, MIN_FULL_YEARS_FOR_METRICS,
+        )
+    else:
+        reason_code = ReasonCode.BACKTEST_PERIOD_TOO_SHORT.value
+        message = (
+            f"Zeitraum zu kurz für Kennzahlen: {full_years} volle Kalenderjahre, mindestens "
+            f"{MIN_FULL_YEARS_FOR_METRICS} sind nötig. Es wird nur der Verlauf gezeigt, ohne "
+            "Rendite p.a., Volatilität, Sharpe-Ratio und Drawdown."
+        )
     result["metrics_status"] = {
-        "reason_code": ReasonCode.BACKTEST_PERIOD_TOO_SHORT.value,
+        "reason_code": reason_code,
         "message": message,
         "full_calendar_years": full_years,
         "min_full_years": MIN_FULL_YEARS_FOR_METRICS,
     }
+    if calendar_blocked_years:
+        result["metrics_status"]["calendar_blocked_years"] = list(calendar_blocked_years)
     result.setdefault("warnings", []).append(message)
     for key in ("soll", "benchmark", "benchmark_sub_asset"):
         view = result.get(key)
@@ -1894,6 +1908,7 @@ def _run_strategy_backtest(
             return _finalize_period(
                 result,
                 full_years=len(covered_years),
+                calendar_blocked_years=coverage_calendar_blocked_years(year_coverage),
                 available_years=daily_years,
                 requested_start_year=start_year,
                 requested_end_year=end_year,

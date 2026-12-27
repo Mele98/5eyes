@@ -195,11 +195,18 @@ def test_fx_must_be_observed_on_base_and_end_day():
 # ---------------------------------------------------------------------------
 # Ende zu Ende: Codex-Fall, Gegenprobe 28.12., Orakel calendar333
 # ---------------------------------------------------------------------------
+BENCHMARK = {"equities": 6000, "bonds": 4000}
+
+
 def _codex_case(SF, end, seed=318, source="backfill:URTH"):
     days = _sessions("XNYS", date(2019, 12, 31), end)
     prices = _random_walk(days, seed)
     _seed(SF, prices, source=source)
-    return _run(SF, _mandate(SF, weights=BALANCED), resolution="daily")
+    return _run(SF, _mandate(SF, weights=BALANCED), resolution="daily", benchmark_weights_bps=BENCHMARK)
+
+
+def _bm(res):
+    return res["benchmark"]["rebalanced"]["metrics"]
 
 
 def test_codex_case_end_december_30_is_four_years_and_blocked(sf):
@@ -212,8 +219,11 @@ def test_codex_case_end_december_30_is_four_years_and_blocked(sf):
     assert res["partial_years"] == [{
         "year": 2024, "from_date": "2023-12-29", "to_date": "2024-12-30",
         "expected_from_date": "2023-12-29", "expected_to_date": "2024-12-31",
-        "reasons": ["end_not_last_trading_day"],
+        "reasons": ["end_not_last_trading_day"], "fx_missing": [], "series_without_calendar": [],
     }]
+    # H-334 P2-1: der Benchmark-Pfad bekommt dieselbe Entscheidung.
+    assert _bm(res)["years_count"] == 4 and _bm(res)["cagr_bps"] is None
+    assert [p["year"] for p in _bm(res)["partial_periods"]] == [2024]
     note = next(w for w in res["warnings"] if w.startswith("Teiljahre:"))
     assert note.startswith("Teiljahre: 2024 (bis 30.12.2024; letzter Handelstag 31.12.2024 fehlt).")
     assert "end_not_last_trading_day" not in " ".join(res["warnings"])
@@ -228,16 +238,29 @@ def test_codex_case_end_december_31_is_five_full_years(sf):
     assert res["period"]["full_calendar_years"] == 5
     assert res["metrics_status"] is None and res["partial_years"] == []
     assert _m(res)["cagr_bps"] is not None and _m(res)["years_count"] == 5
+    assert _bm(res)["years_count"] == 5 and _bm(res)["partial_periods"] == []
+    assert _bm(res)["best_year_label"] in range(2020, 2025)
 
 
 def test_same_data_without_recorded_venue_has_no_full_year(sf):
     res = _codex_case(sf, date(2024, 12, 31), source="backfill:UNMAPPED")
     assert res["period"]["full_calendar_years"] == 0
-    assert _m(res)["cagr_bps"] is None
+    assert _m(res)["cagr_bps"] is None and _bm(res)["years_count"] == 0
     assert {tuple(p["reasons"]) for p in res["partial_years"]} == {("calendar_unknown",)}
-    # Ein Abschnitt statt fuenfmal derselbe Grund (keine Textwand).
-    assert any(w.startswith("Teiljahre: 2020–2024 (31.12.2019–31.12.2024; Handelskalender einer "
-                            "Kursreihe nicht hinterlegt).") for w in res["warnings"])
+    # Ein Abschnitt statt fuenfmal derselbe Grund (keine Textwand), Reihen neutral benannt.
+    assert any(w.startswith("Teiljahre: 2020–2024 (31.12.2019–31.12.2024; Handelskalender der "
+                            "Kursreihen Aktien, Obligationen, Immobilien, Alternative Anlagen und "
+                            "Liquidität nicht hinterlegt).") for w in res["warnings"])
+    assert not any("UNMAPPED" in w or "calendar_unknown" in w for w in res["warnings"])
+    # H-334 P2-5: eigener Sperrgrund statt «Zeitraum zu kurz».
+    status = res["metrics_status"]
+    assert status["reason_code"] == "BACKTEST_TRADING_CALENDAR_MISSING"
+    assert status["calendar_blocked_years"] == [2020, 2021, 2022, 2023, 2024]
+    assert status["message"].startswith(
+        "Kennzahlen gesperrt: Für 2020–2024 ist der Handelskalender einer Kursreihe nicht hinterlegt "
+        "oder nicht bestätigt, volle Kalenderjahre sind dort nicht belegbar. Belegt sind 0 volle "
+        "Kalenderjahre, mindestens 5 sind nötig.")
+    assert not any(w.startswith("Zeitraum zu kurz") for w in res["warnings"])
 
 
 def _span_years(a: date, b: date) -> Fraction:
@@ -296,5 +319,114 @@ def test_usd_series_without_fx_on_last_trading_day_is_partial(sf):
     assert res["resolution_used"] == "daily" and res.get("blocked") is None
     assert res["period"]["full_calendar_years"] == 4
     assert [(p["year"], p["reasons"]) for p in res["partial_years"]] == [(2024, ["fx_not_observed"])]
+    assert res["partial_years"][0]["fx_missing"] == [{"currency": "USD", "date": "2024-12-31"}]
+    # H-334 P2-6: der konkret fehlende Devisentag im Kundentext.
+    assert any("2024 (29.12.2023–31.12.2024; Devisenkurs USD am 31.12.2024 nicht erfasst)" in w
+               for w in res["warnings"])
     assert res["period_dates"]["year_coverage"]["fx_currencies"] == ["USD"]
     assert "fx_observed_dates" not in json.dumps(res, default=str)
+
+
+def _usd_fx(sf, days, skip):
+    t = _now()
+    with sf() as s:
+        for i, d in enumerate(days):
+            if d in skip:
+                continue
+            s.add(AssetClassFxHistory(id=str(uuid.uuid4()), currency="USD", price_date=d.isoformat(),
+                                      rate_to_chf_x10000=9000 + i % 11, source="backfill:CHF=X",
+                                      created_at=t, updated_at=t))
+        s.commit()
+
+
+def test_usd_mandate_with_usd_series_needs_no_fx_on_year_end(sf):
+    """H-334 P2-2: ohne Umrechnung (Referenz = Notierungswaehrung) zaehlt ein
+    fehlender Devisenkurs am Jahresende nicht."""
+    days = _sessions("XNYS", date(2019, 12, 31), date(2024, 12, 31))
+    _seed(sf, _random_walk(days, 78), source="backfill:URTH", currency="USD")
+    _usd_fx(sf, days, {date(2022, 12, 30)})
+    res = _run(sf, _mandate(sf, base_currency="USD", weights=BALANCED), resolution="daily")
+    assert res["resolution_used"] == "daily" and res.get("blocked") is None
+    assert res["period"]["full_calendar_years"] == 5 and res["partial_years"] == []
+    assert res["period_dates"]["year_coverage"]["fx_currencies"] == []
+
+
+def test_chf_mandate_with_usd_series_needs_fx_on_inner_year_end(sf):
+    days = _sessions("XNYS", date(2019, 12, 31), date(2024, 12, 31))
+    _seed(sf, _random_walk(days, 78), source="backfill:URTH", currency="USD")
+    _usd_fx(sf, days, {date(2022, 12, 30)})
+    res = _run(sf, _mandate(sf, weights=BALANCED), resolution="daily")
+    assert [(p["year"], p["reasons"]) for p in res["partial_years"]] == [
+        (2022, ["fx_not_observed"]), (2023, ["fx_not_observed"])]
+    assert res["period"]["full_calendar_years"] == 3
+
+
+def test_venue_from_daily_source_and_declared_venue():
+    from services.market_data.return_provenance import (
+        KNOWN_TRADING_VENUES, series_trading_venue, source_with_trading_venue,
+    )
+    from services.trading_calendar import VENUES
+
+    assert KNOWN_TRADING_VENUES == set(VENUES)
+    assert series_trading_venue("daily:BIL") == "XNYS"  # H-334 P2-3
+    assert series_trading_venue("daily:UNMAPPED") is None
+    # Eigener Fonds: Handelsplatz beim Import erklaert (Provenienz der Kurszeile).
+    declared = source_with_trading_venue("nav:CH0012345678", "xswx")
+    assert declared == "nav:CH0012345678@XSWX"
+    assert series_trading_venue(declared) == "XSWX"
+    assert series_trading_venue("nav:CH0012345678@XHKG") is None  # Platz ohne Kalender
+    assert series_trading_venue("backfill:URTH@XSWX") is None  # Widerspruch -> nicht belegt
+    assert series_trading_venue("backfill:URTH@XNYS") == "XNYS"
+    for bad in (("nav:X", "XHKG"), ("", "XSWX"), ("nav:X@XSWX", "XSWX")):
+        with pytest.raises(ValueError):
+            source_with_trading_venue(*bad)
+
+
+def test_daily_refresh_source_counts_like_backfill(sf):
+    res = _codex_case(sf, date(2024, 12, 31), source="daily:URTH")
+    assert res["period"]["full_calendar_years"] == 5 and res["partial_years"] == []
+
+
+def test_declared_venue_series_end_to_end(sf):
+    days = _sessions("XSWX", date(2013, 12, 30), date(2018, 12, 28))
+    _seed(sf, _random_walk(days, 2019), source="nav:CH0012345678@XSWX")
+    res = _run(sf, _mandate(sf, weights=BALANCED), resolution="daily")
+    assert res["period"]["full_calendar_years"] == 5
+    assert res["period_dates"]["year_coverage"]["venues"] == {k: "XSWX" for k in KEYS}
+
+
+@pytest.mark.parametrize("today,due,overdue", [
+    (date(2026, 11, 30), False, False), (date(2026, 12, 1), True, False),
+    (date(2026, 12, 31), True, False), (date(2027, 1, 4), True, True),
+])
+def test_calendar_maintenance_notice_from_december_first(today, due, overdue):
+    """H-334 P2-4: eingefrorenes Datum, kein Bezug auf die Systemzeit."""
+    from core.customer_terms import trading_calendar_maintenance_notice
+    from services.trading_calendar import CALENDAR_CONFIRMED_THROUGH_YEAR, calendar_maintenance_status
+
+    assert CALENDAR_CONFIRMED_THROUGH_YEAR == 2026  # Grenzjahr dieser Probe
+    status = calendar_maintenance_status(today)
+    assert (status["confirmation_due"], status["overdue"], status["next_year"]) == (due, overdue, 2027)
+    notice = trading_calendar_maintenance_notice(status)
+    if not due:
+        assert notice is None
+    elif overdue:
+        assert notice.startswith("Handelskalender 2027 nicht bestätigt: Backtests werten 2027 als Teiljahr")
+    else:
+        assert notice.startswith("Handelskalender 2027 bestätigen: vor dem 31.12.2027")
+
+
+def test_admin_status_and_app_show_the_calendar_notice():
+    import inspect
+    from pathlib import Path as _P
+
+    from routers import system
+
+    src = inspect.getsource(system.get_asset_class_prices_status)
+    assert "calendar_maintenance_status(" in src and "trading_calendar_maintenance_notice(" in src
+    js = (_P(__file__).resolve().parents[2] / "ares-desktop" / "frontend" / "ares-main-12.js").read_text("utf-8")
+    body = js[js.index("function renderAdminAssetClassPriceStatus"):]
+    body = body[: body.index("\nfunction ")]
+    assert "payload.trading_calendar.notice" in body and "escapeHtml(calNotice)" in body
+    doc = _P(__file__).resolve().parents[2] / "docs" / "HANDELSKALENDER_JAHRESPFLEGE.md"
+    assert "CALENDAR_CONFIRMED_THROUGH_YEAR" in doc.read_text("utf-8")

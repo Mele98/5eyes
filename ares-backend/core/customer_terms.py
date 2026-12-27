@@ -976,6 +976,49 @@ def backtest_period_label(start_year, end_year, period_dates: dict | None = None
     return years
 
 
+def _year_ranges(years) -> str:
+    """[2020, 2021, 2022, 2024] -> «2020–2022, 2024»."""
+    ys = sorted(int(y) for y in years)
+    out: list[str] = []
+    i = 0
+    while i < len(ys):
+        j = i
+        while j + 1 < len(ys) and ys[j + 1] == ys[j] + 1:
+            j += 1
+        out.append(str(ys[i]) if i == j else f"{ys[i]}–{ys[j]}")
+        i = j + 1
+    return ", ".join(out)
+
+
+def trading_calendar_missing_text(blocked_years, full_years: int, min_full_years: int) -> str:
+    """H-334 P2-5: Sperrgrund, wenn volle Jahre (auch) am Handelskalender
+    scheitern -- nicht «Zeitraum zu kurz»."""
+    return (
+        f"Kennzahlen gesperrt: Für {_year_ranges(blocked_years)} ist der Handelskalender einer "
+        "Kursreihe nicht hinterlegt oder nicht bestätigt, volle Kalenderjahre sind dort nicht "
+        f"belegbar. Belegt sind {full_years} volle Kalenderjahre, mindestens {min_full_years} "
+        "sind nötig. Es wird nur der Verlauf gezeigt, ohne Rendite p.a., Volatilität, "
+        "Sharpe-Ratio und Drawdown."
+    )
+
+
+def trading_calendar_maintenance_notice(status) -> str | None:
+    """H-334 P2-4: Hinweis in der Administration (Tageskurse), wenn der
+    Handelskalender fuer das Folgejahr zu bestaetigen ist; sonst ``None``."""
+    if not status or not status.get("confirmation_due"):
+        return None
+    year = int(status["next_year"])
+    if status.get("overdue"):
+        return (
+            f"Handelskalender {year} nicht bestätigt: Backtests werten {year} als Teiljahr, bis "
+            "der Kalender gemäss Jahrespflege-Checkliste bestätigt und ausgeliefert ist."
+        )
+    return (
+        f"Handelskalender {year} bestätigen: vor dem 31.12.{year} gemäss Jahrespflege-"
+        f"Checkliste prüfen und ausliefern, sonst gilt {year} in Backtests als Teiljahr."
+    )
+
+
 def partial_years_notice(partial_years: list | tuple | None) -> str | None:
     """``[{"year", "from_date", "to_date", "expected_from_date",
     "expected_to_date", "reasons"}]`` -> Hinweis, sonst ``None``."""
@@ -998,6 +1041,8 @@ def _merge_calendar_runs(partial_years) -> list:
         prev = out[-1] if out else None
         if (prev is not None and len(reasons) == 1 and reasons[0] in _CALENDAR_ONLY_REASONS
                 and list(prev.get("reasons") or ()) == reasons
+                and list(prev.get("series_without_calendar") or ())
+                == list(part.get("series_without_calendar") or ())
                 and int(prev.get("last_year", prev["year"])) + 1 == int(part["year"])):
             out[-1] = {**prev, "last_year": int(part["year"]), "to_date": part.get("to_date")}
             continue
@@ -1039,13 +1084,23 @@ def _partial_year_reason(code: str, part) -> str | None:
             return f"Kurs vom {ch_date(end)} nach dem letzten Handelstag {ch_date(exp_end)}"
         return f"letzter Handelstag {ch_date(exp_end)} fehlt"
     if code == "calendar_unknown":
-        return "Handelskalender einer Kursreihe nicht hinterlegt"
+        keys = set(part.get("series_without_calendar") or ())
+        series = [label for key, label in STRESS_BUCKET_LABELS.items() if key in keys]
+        series += sorted(keys - set(STRESS_BUCKET_LABELS))
+        if not series:
+            return "Handelskalender einer Kursreihe nicht hinterlegt"
+        word = "Kursreihe" if len(series) == 1 else "Kursreihen"
+        return f"Handelskalender der {word} {_join_de(series)} nicht hinterlegt"
     if code == "calendar_not_confirmed":
         return "Handelskalender für dieses Jahr noch nicht bestätigt"
     if code == "venues_disagree":
         return "Handelsplätze der Kursreihen schliessen das Jahr an verschiedenen Tagen"
     if code == "fx_not_observed":
-        return f"Devisenkurs am {ch_date(start)} oder {ch_date(end)} nicht erfasst"
+        missing = [m for m in part.get("fx_missing") or () if m.get("currency") and m.get("date")]
+        if not missing:
+            return f"Devisenkurs am {ch_date(start)} oder {ch_date(end)} nicht erfasst"
+        shown = _join_de([f"{m['currency']} am {ch_date(m['date'])}" for m in missing])
+        return f"Devisenkurs {shown} nicht erfasst"
     return "Jahr nicht vollständig belegt"
 
 

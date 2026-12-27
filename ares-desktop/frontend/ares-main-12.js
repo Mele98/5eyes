@@ -4551,6 +4551,12 @@ function renderAdminAssetClassPriceStatus(payload) {
     summaryEl.innerHTML = adminPill(complete ? 'vollständig' : 'Lücken', complete ? 'ok' : 'warn')
       + '<span style="margin-left:8px">' + loaded + ' von ' + keys.length + ' Anlageklassen mit Tagesdaten. '
       + fmtLocaleCH(totalPoints) + ' Datenpunkte insgesamt.</span>';
+    // H-334 P2-4: Pflege des Handelskalenders (Text aus dem Backend, ab 1.12.).
+    var calNotice = payload && payload.trading_calendar && payload.trading_calendar.notice;
+    if (calNotice) {
+      summaryEl.innerHTML += '<div class="admin-summary-note" id="admin-acp-calendar-notice">'
+        + adminPill('Handelskalender', 'warn') + ' ' + escapeHtml(calNotice) + '</div>';
+    }
   }
   if (gridEl) {
     gridEl.innerHTML = keys.map(function(ac) {

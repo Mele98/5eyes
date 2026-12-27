@@ -206,3 +206,20 @@ def last_trading_day(venue: str, year: int) -> Date | None:
     while d.weekday() >= 5 or d in holidays:
         d -= timedelta(days=1)
     return d
+
+
+def calendar_maintenance_status(today: Date) -> dict:
+    """H-334 P2-4: Pflegestand des Kalenders zum Datum ``today``.
+
+    ``confirmation_due``: ab dem 1.12. des letzten bestaetigten Jahres muss das
+    Folgejahr bestaetigt werden (Checkliste docs/
+    HANDELSKALENDER_JAHRESPFLEGE.md). ``overdue``: das Folgejahr hat begonnen
+    und ist noch nicht bestaetigt -- es zaehlt bis dahin als Teiljahr."""
+    confirmed = CALENDAR_CONFIRMED_THROUGH_YEAR
+    return {
+        "calendar_version": TRADING_CALENDAR_VERSION,
+        "confirmed_through_year": confirmed,
+        "next_year": confirmed + 1,
+        "confirmation_due": today >= Date(confirmed, 12, 1),
+        "overdue": today.year > confirmed,
+    }

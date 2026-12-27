@@ -41,6 +41,7 @@ from services.market_data.return_provenance import (
 )
 # Codex H-333 C-H333-02: Jahresentscheidung aus dem Handelskalender; ueber
 # dieses Modul fuer services.backtest_strategy verfuegbar.
+from services.backtest_year_coverage import calendar_blocked_years as coverage_calendar_blocked_years  # noqa: F401
 from services.backtest_year_coverage import daily_year_coverage  # noqa: F401
 from services.backtest_year_coverage import full_years as coverage_full_years  # noqa: F401
 from services.backtest_year_coverage import partial_years as coverage_partial_years  # noqa: F401
@@ -796,8 +797,12 @@ def load_daily_returns_series(
                # (services.backtest_year_coverage) -- Handelsplatz je Reihe und
                # die Tage mit erfasstem Devisenkurs je benoetigter Waehrung.
                "trading_venues": {b: series_trading_venue(chosen_source[b]) for b in BUCKETS},
+               # H-334 P2-2: nur Waehrungen, die in die Umrechnung eingehen
+               # (``_fx_at``: Notierungswaehrung und, falls umgerechnet wird,
+               # die Referenzwaehrung gegen CHF).
                "fx_observed_dates": {c: frozenset(fx_series[c][0])
-                                     for c in sorted(set(converted.values()) | ({ref} - {CHF}))
+                                     for c in sorted(set(converted.values())
+                                                     | (({ref} - {CHF}) if converted else set()))
                                      if c != CHF}}
     return (anchor, series, fx_meta)
 

@@ -70,7 +70,8 @@ def test_daily_start_after_january_first_is_a_partial_year(sf):
     assert res["period"]["full_calendar_years"] == 9
     assert res["partial_years"] == [{"year": 2015, "from_date": "2015-01-09", "to_date": "2015-12-31",
                                      "expected_from_date": "2014-12-31", "expected_to_date": "2015-12-31",
-                                     "reasons": ["start_not_previous_year_end"]}]
+                                     "reasons": ["start_not_previous_year_end"],
+                                     "fx_missing": [], "series_without_calendar": []}]
     assert res["period_label"] == "2015–2024 (Kurse 09.01.2015–31.12.2024)"
     assert any(w.startswith("Teiljahre: 2015 (ab 09.01.2015; Basistag 31.12.2014 fehlt).")
                for w in res["warnings"])
@@ -144,7 +145,8 @@ def test_last_trading_day_rule_and_full_years_count():
     p = cov([date(2014, 1, 3), date(2014, 6, 30), date(2014, 12, 30)], "XSWX")["years"]
     assert p == [{"year": 2014, "full": False, "from_date": "2014-01-03", "to_date": "2014-12-30",
                   "expected_from_date": "2013-12-30", "expected_to_date": "2014-12-30",
-                  "reasons": ["start_not_previous_year_end"]}]
+                  "reasons": ["start_not_previous_year_end"], "fx_missing": [],
+                  "series_without_calendar": []}]
 
 
 def _oracle(prices, days, weights):
