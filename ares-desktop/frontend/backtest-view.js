@@ -157,7 +157,7 @@ function btRelativeEls(data){
       var w = win[k] || {}, r = [w.label || k];
       if(w.start_year == null){ r.push(w.note || BT_NM); bases.forEach(function(){ r.push('', '', ''); }); }
       else {
-        r.push(w.start_year + '–' + w.end_year + ' (' + w.years + ' J.)');
+        r.push(w.span_text || (w.start_year + '–' + w.end_year + ' (' + w.years + ' J.)'));
         bases.forEach(function(b){
           var blk = (rel[k] || {})[b[0]];
           ['cagr_diff_bps', 'te_bps', 'ir_x100'].forEach(function(m){ r.push(btRelCell(blk, m, reasons, hidden)); });
@@ -168,7 +168,8 @@ function btRelativeEls(data){
     out.push(btTable(head, rows, 'bt-relative-table'));
     // H-340: ganze Laufzeit mit Lücke benannt (Rollfenster nur lückenlos)
     if((win.standard || {}).start_year != null && win.standard.note) out.push(btEl('div', win.standard.note, 'font-size:12px;color:var(--n5)'));
-    if(reasons.length) out.push(btEl('div', BT_NM + ': ' + reasons.join(' '), 'font-size:12px;color:var(--n5)'));
+    // H-340: «nicht messbar» – Gründe als ganze Sätze (wie PDF, core.customer_terms.not_measurable_foot)
+    if(reasons.length) out.push(btEl('div', '«' + BT_NM + '» – ' + reasons.map(function(t){ t = String(t).trim(); return t.charAt(0).toUpperCase() + t.slice(1); }).join(' '), 'font-size:12px;color:var(--n5)'));
     // H-329 N5: der Warnsatz sagt schon, was nicht ausgewiesen ist (kein Doppel);
     // ohne verborgenen Wert (alles «nicht messbar») kein Warnsatz.
     if(hidden.length && !warn) out.push(btEl('div', hidden.join(' '), 'font-size:12px;color:var(--n5)'));

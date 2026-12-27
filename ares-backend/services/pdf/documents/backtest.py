@@ -897,7 +897,7 @@ def _annual_table_flowables(data: BacktestData, styles) -> list:
         notes.append(str(table["rounding_note_text"]))
     notes += _not_equivalent_notes(data, gross_only=gross_only, with_benchmark=with_bm)
     return [CondPageBreak(TABLE_MIN_START_MM * mm), _title_kept_with_next("Jahresrenditen"), Paragraph(
-        f'<font name="{FONT_DEFAULT}" size="8.5" color="#475569">{_esc(BACKTEST_ANNUAL_TABLE_TEXT)}</font>',
+        f'<font name="{FONT_DEFAULT}" size="8.5" color="#475569">{_esc(table.get("intro_text") or BACKTEST_ANNUAL_TABLE_TEXT)}</font>',
         styles["small_muted"]),
         make_annual_returns_table(table, with_benchmark=with_bm, gross_only=gross_only,
                                   comparison=data.relative_comparison, foot=notes),

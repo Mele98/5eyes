@@ -21,6 +21,7 @@ from core.customer_terms import (
     strategy_basis_short,
     required_notices,
     METRIC_NOT_MEASURABLE,
+    not_measurable_foot,  # H-340
     METRIC_NOT_MEASURABLE_DEFAULT_REASON,
 )
 from services.pdf.components.header import _esc
@@ -257,10 +258,10 @@ def make_backtest_metrics_table(
     if na_seen:
         # H-306: konkrete Gruende des Rechenkerns je Kennzahl (metric_notes,
         # z. B. kein risikofreier Satz in der Referenzwaehrung) statt Pauschaltext.
-        reason = " ".join(unmeasurable_reasons(
+        foot = not_measurable_foot(unmeasurable_reasons(  # H-340: ganze Sätze
             [soll_metrics, benchmark_metrics], unmeasurable_reason))
         rows.append([Paragraph(
-            f'<font color="#475569">{_esc(METRIC_NOT_MEASURABLE)}: {_esc(reason)}</font>',
+            f'<font color="#475569">{_esc(foot)}</font>',
             _cell_style(),
         )] + [""] * len(cols))
 
@@ -420,7 +421,7 @@ def make_gross_net_metrics_table(
     if na_seen:
         base = (unmeasurable_reasons([m for _l, m, _r, _ref in columns], unmeasurable_reason)
                 if base_na else [])
-        foot.append(f"{METRIC_NOT_MEASURABLE}: " + " ".join(dict.fromkeys(base + reasons)))
+        foot.append(not_measurable_foot(base + reasons))  # H-340: ganze Sätze
     foot += [f"{t}." for t in not_shown]
     if foot:
         rows.append([Paragraph(f'<font color="#475569">{_esc(" ".join(foot))}</font>',
@@ -551,7 +552,8 @@ def make_windows_table(windows: Mapping, relative: Mapping, *, gross_only: bool,
             cells += [""] * (3 * len(groups))
             spans.append(len(data))
         else:
-            cells.append(_text_cell(f"{win['start_year']}–{win['end_year']} ({win['years']} J.)", right=False))
+            cells.append(_text_cell(str(win.get("span_text") or f"{win['start_year']}–{win['end_year']} ({win['years']} J.)"),
+                                    right=False))
             for basis, _label in groups:
                 rel = (relative.get(key) or {}).get(basis)
                 for metric in ("cagr_diff_bps", "te_bps", "ir_x100"):
@@ -564,7 +566,7 @@ def make_windows_table(windows: Mapping, relative: Mapping, *, gross_only: bool,
         # H-324 P2-4: der Grund steht schon unter den Kennzahlen -- nur verweisen.
         reasons = [WINDOWS_REASON_SEE_METRICS if r == shown_reason else r for r in reasons]
         reasons = list(dict.fromkeys(reasons))
-    foot = ([f"{METRIC_NOT_MEASURABLE}: " + " ".join(reasons)] if reasons else []) + (
+    foot = ([not_measurable_foot(reasons)] if reasons else []) + (
         [str(warn)] if warn else [f"{t}." for t in not_shown])
     standard = windows.get("standard") or {}
     if standard.get("start_year") is not None and standard.get("note"):
@@ -574,7 +576,8 @@ def make_windows_table(windows: Mapping, relative: Mapping, *, gross_only: bool,
     page_width, _ = PAGE_SIZE
     w = page_width - 24 * mm
     n = 3 * len(groups)
-    widths = [w * 0.13, w * 0.14] + [w * 0.73 / n] * n  # H-324: «nicht ausgewiesen» einzeilig
+    # H-324: «nicht ausgewiesen» einzeilig; H-340: Zeitraum mit Lücke höchstens zweizeilig
+    widths = [w * 0.11, w * 0.18] + [w * 0.71 / n] * n
     style = _grid_style(row_padding, header_rows=2, span_last=bool(foot), n_rows=len(data))
     for g in range(len(groups)):
         style.add("SPAN", (2 + g * 3, 0), (4 + g * 3, 0))

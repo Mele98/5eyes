@@ -152,7 +152,9 @@ def test_payload_window_with_a_gap_is_not_available_and_whole_period_is_labelled
     assert res["relative_metrics"]["rolling_5"]["gross"] is None
     assert win["standard"]["label"] == ct.BACKTEST_WINDOW_WHOLE_PERIOD_LABEL
     assert win["standard"]["gap_years"] == [2021]
-    assert win["standard"]["note"] == ct.BACKTEST_WINDOW_GAP_NOTE_TEXT.format(start=2019, end=2024, gap="2021")
+    assert win["standard"]["note"] == "2021 ist kein volles gemeinsames Jahr."
+    assert win["standard"]["span_text"] == "2019–2024 (6 Kalenderjahre, davon 5 volle)"
+    assert res["annual_table"]["intro_text"] == ct.BACKTEST_ANNUAL_TABLE_GAP_TEXT.format(gap="2021")
     assert [r["year"] for r in res["annual_table"]["rows"]] == years
     control = relative_backtest_payload(
         {"soll": {"rebalanced": {EXACT_KEY: _annual_exact(range(2020, 2025), [1] * 5)}},
@@ -160,6 +162,8 @@ def test_payload_window_with_a_gap_is_not_available_and_whole_period_is_labelled
     assert control["windows"]["rolling_5"]["years"] == 5
     assert control["windows"]["standard"]["label"] == ct.BACKTEST_WINDOW_LABELS["standard"]
     assert control["windows"]["standard"]["note"] is None
+    assert control["windows"]["standard"]["span_text"] == "2020–2024 (5 J.)"
+    assert control["annual_table"]["intro_text"] == ct.BACKTEST_ANNUAL_TABLE_TEXT
 
 
 # ── C-H340-03: eine Jahresentscheidung für alle Kanäle ──────────────────────
@@ -259,3 +263,58 @@ def test_window_intro_text_matches_the_rule():
     """Standard = ganze Laufzeit, Rollfenster nur lückenlos (kein «seit der letzten Datenlücke»)."""
     assert "seit der letzten Datenlücke" not in ct.BACKTEST_WINDOW_TEXT
     assert "ganze Laufzeit" in ct.BACKTEST_WINDOW_TEXT and "ohne Lücke" in ct.BACKTEST_WINDOW_TEXT
+
+
+def test_gap_texts_are_whole_sentences():
+    assert ct.gap_years_text([2022]) == "2022" and ct.gap_years_text([2019, 2021, 2022]) == "2019, 2021 und 2022"
+    assert ct.not_measurable_foot(["tracking ok.", "tracking ok."]) == "«nicht messbar» – Tracking ok."
+    assert ":" not in ct.BACKTEST_TE_ZERO_TEXT
+
+
+def _sentences(text):
+    import re
+
+    return [s for s in re.split(r"(?<=[.!?])\s+", " ".join(text.split())) if s]
+
+
+def test_backtest_pdf_with_a_gap_reads_correctly(sf, monkeypatch):  # noqa: F811
+    """Koordinator H-340: Lückenfall im Kunden-PDF (extrahierter Text).
+    Jahrestabelle nennt die Lücke statt «jedes Kalenderjahr», Zeitraum trennt
+    Kalender- und volle Jahre, Fussnoten sind ganze Sätze (höchstens ein
+    Doppelpunkt, Satzanfang gross)."""
+    from io import BytesIO
+
+    from pypdf import PdfReader
+
+    from models.mandates import Mandate
+    from routers.pdf_reports import _build_backtest_data
+    from services import backtest_strategy as bt
+    from services.pdf.base import PDFContext
+    from services.pdf.reportlab_renderer import ReportLabRenderer
+    from tests.test_w4_2_backtest_relative import BENCH_W
+
+    monkeypatch.setattr(bt, "_daily_full_year_decision",
+                        lambda a, d: [2017, 2018, 2019, 2020, 2021, 2023, 2024])
+    mid = _seed_schedule(sf)
+    _daily(sf, "CHF", _dense([("2016-12-30", 100_00), ("2019-06-28", 120_00), ("2022-12-30", 110_00),
+                              ("2024-12-31", 140_00)]))
+    with sf() as s:
+        data = _build_backtest_data(s.get(Mandate, mid), s, start_year=None, end_year=None,
+                                    benchmark_weights_bps=dict(BENCH_W), resolution="daily")
+    pdf = ReportLabRenderer().render_backtest(PDFContext(
+        mandate_name="Muster", advisor_name="Ärni", report_date=date(2026, 12, 27), base_currency="CHF",
+        mandate_type="Anlageberatung", jurisdiction="CH"), data)
+    flat = " ".join(" ".join((p.extract_text() or "").split()) for p in PdfReader(BytesIO(pdf)).pages)
+    assert ct.BACKTEST_ANNUAL_TABLE_TEXT not in flat
+    assert ct.BACKTEST_ANNUAL_TABLE_GAP_TEXT.format(gap="2022") in flat
+    assert "Ganze Laufzeit 2017–2024 (8 Kalenderjahre, davon 7 volle)" in flat
+    assert "(8 J.)" not in flat
+    assert "2022 ist kein volles gemeinsames Jahr." in flat
+    assert "Tracking Error 0:" not in flat and "nicht messbar:" not in flat
+    start = flat.index(ct.BACKTEST_WINDOW_TEXT)  # nach dem Abschnittstitel
+    block = flat[start:flat.index("Jahresrenditen", start)]
+    for sentence in _sentences(block):
+        assert sentence.count(":") <= 1, sentence
+    foot = block[block.index("2022 ist kein volles"):]
+    for sentence in _sentences(foot):
+        assert sentence[0].isupper() or sentence[0] in "«0123456789", sentence

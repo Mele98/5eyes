@@ -3708,6 +3708,17 @@
       "BacktestAnnualTableOut": {
         "additionalProperties": true,
         "properties": {
+          "intro_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intro Text"
+          },
           "partial_periods": {
             "items": {
               "type": "object"
@@ -4114,6 +4125,17 @@
               }
             ],
             "title": "Reason Code"
+          },
+          "span_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Span Text"
           },
           "start_year": {
             "anyOf": [

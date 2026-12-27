@@ -703,6 +703,20 @@ def strategy_basis_short(fee_bps, fee_basis, fee_source=None) -> str:
     return "nach angenommener Gebühr" if int(fee_bps or 0) > 0 else "vor Gebühren"
 
 
+def gap_years_text(years) -> str:
+    """«2022» bzw. «2021 und 2022» bzw. «2019, 2021 und 2022»."""
+    items = [str(int(y)) for y in years]
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " und " + items[-1]
+
+
+def not_measurable_foot(reasons) -> str:
+    """H-340: «nicht messbar» – Gründe als ganze Sätze (Satzanfang gross)."""
+    sentences = []
+    for reason in dict.fromkeys(str(r).strip() for r in reasons if r):
+        sentences.append(reason[:1].upper() + reason[1:])
+    return METRIC_NOT_MEASURABLE_FOOT_TEXT.format(reasons=" ".join(sentences))
+
+
 def benchmark_basis_short(fee_bps, data_source_series=None) -> str:
     """H-318a F-2/F-7: Kostenbasis des Vergleichsindex -- bei Indexfonds-Reihen
     «nach Fondskosten», nie «brutto»."""
@@ -1160,6 +1174,12 @@ BACKTEST_ANNUAL_TABLE_TEXT = (
     "Jahresrenditen der simulierten Strategie und der Vergleichsgrösse. Jedes Kalenderjahr "
     "ist einzeln aufgeführt, auch die Verlustjahre."
 )
+# H-340 (Koordinator): mit Lücke stimmt «jedes Kalenderjahr» nicht -- die Lücke wird genannt.
+BACKTEST_ANNUAL_TABLE_GAP_TEXT = (
+    "Jahresrenditen der simulierten Strategie und der Vergleichsgrösse. Jedes volle gemeinsame "
+    "Kalenderjahr ist einzeln aufgeführt, auch die Verlustjahre. Nicht aufgeführt ist {gap} "
+    "(kein volles Jahr, Daten unvollständig)."
+)
 BACKTEST_RELATIVE_DEFINITION_TEXT = (
     "Tracking Error: Wie stark die jährlichen Renditen der Strategie von der Vergleichsgrösse "
     "abweichen (Standardabweichung der Differenz). Information Ratio: durchschnittliche Mehr- "
@@ -1192,7 +1212,13 @@ BACKTEST_RELATIVE_NOT_MEASURABLE_TEXT = (
     "Weniger als zwei gemeinsame Perioden von Strategie und Benchmark: Tracking Error und "
     "Information Ratio nicht messbar."
 )
-BACKTEST_TE_ZERO_TEXT = "Tracking Error 0: Information Ratio nicht definiert."
+# H-340 (Koordinator): ganzer Satz, kein Rohformat «Tracking Error 0:».
+BACKTEST_TE_ZERO_TEXT = (
+    "Ohne Abweichung zwischen Strategie und Benchmark (Tracking Error 0 %) ist die Information "
+    "Ratio nicht definiert."
+)
+# Fussnote «nicht messbar» -- ohne zusätzlichen Doppelpunkt vor den Gründen.
+METRIC_NOT_MEASURABLE_FOOT_TEXT = "«nicht messbar» – {reasons}"
 # H-324 P1-2 (H-315): Benchmark vor Gebühren, Strategie nach Gebühren.
 BACKTEST_NOT_SHOWN_CELL = "nicht ausgewiesen"
 BACKTEST_NOT_EQUIVALENT_NOT_SHOWN_TEXT = (
@@ -1213,7 +1239,11 @@ BACKTEST_FEE_NOT_CALCULATED_CELL = "—"
 BACKTEST_ROLLING_GAP_TEXT = "nicht verfügbar (Lücke {gap}; lückenlos nur {start}–{end}, {n} volle Jahre)"
 # Ganze Laufzeit mit Lücke: nicht als «Standardfenster» beschriften.
 BACKTEST_WINDOW_WHOLE_PERIOD_LABEL = "Ganze Laufzeit"
-BACKTEST_WINDOW_GAP_NOTE_TEXT = "Ganze Laufzeit {start}–{end}; ohne volles gemeinsames Jahr: {gap}."
+BACKTEST_WINDOW_GAP_NOTE_TEXT = "{gap} ist kein volles gemeinsames Jahr."
+BACKTEST_WINDOW_GAPS_NOTE_TEXT = "{gap} sind keine vollen gemeinsamen Jahre."
+# Zeitraum-Zelle: Kalenderjahre und volle Jahre getrennt (keine 8 «volle» Jahre bei Lücke).
+BACKTEST_WINDOW_SPAN_TEXT = "{start}–{end} ({years} J.)"
+BACKTEST_WINDOW_SPAN_GAP_TEXT = "{start}–{end} ({years} Kalenderjahre, davon {full} volle)"
 BACKTEST_FEW_YEARS_TEXT = "aus {n} Jahreswerten, statistisch unsicher"
 BACKTEST_WINDOW_NOT_ALLOWED_TEXT = (
     "Im Kunden-PDF gilt das feste Zeitfenster des Backtests ({window}); ein frei gewählter "

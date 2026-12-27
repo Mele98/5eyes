@@ -8987,6 +8987,8 @@ export interface components {
         };
         /** BacktestAnnualTableOut */
         BacktestAnnualTableOut: {
+            /** Intro Text */
+            intro_text?: string | null;
             /** Partial Periods */
             partial_periods?: Record<string, unknown>[];
             /**
@@ -9101,6 +9103,8 @@ export interface components {
             note?: string | null;
             /** Reason Code */
             reason_code?: string | null;
+            /** Span Text */
+            span_text?: string | null;
             /** Start Year */
             start_year?: number | null;
             /** Years */

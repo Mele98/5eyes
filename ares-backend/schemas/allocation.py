@@ -798,6 +798,7 @@ class BacktestWindowOut(_BacktestOpen):
     years: Optional[int] = None
     # H-340 C-H340-04: fehlende volle gemeinsame Jahre in der Spanne (nur Standard).
     gap_years: list[int] = Field(default_factory=list)
+    span_text: Optional[str] = None  # H-340: Zeitraum als Kundentext
     reason_code: Optional[str] = None
     note: Optional[str] = None
 
@@ -863,6 +864,7 @@ class BacktestAnnualTableOut(_BacktestOpen):
     rows: list[BacktestAnnualRowOut] = Field(default_factory=list)
     rounding_note: bool = False
     rounding_note_text: Optional[str] = None
+    intro_text: Optional[str] = None  # H-340: nennt eine Lücke statt «jedes Kalenderjahr»
     partial_periods: list[dict] = Field(default_factory=list)
 
 

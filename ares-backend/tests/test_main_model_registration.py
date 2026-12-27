@@ -460,7 +460,9 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # H-340: nur Zusaetze -- BacktestWindowOut.gap_years (C-H340-04) und
 # FeeScheduleSummary.whole_drops + Schema FeeScheduleWholeDrop (C-H340-02).
 # Feld-Diff api/openapi.json: 54 hinzugefuegte Zeilen, keine entfernt. Vorher 22fdbfcc...223a40.
-GOLDEN_OPENAPI_SHA256 = "7b8d211653c34004432c768e7ca64f1dbccc5f089665a868c7a856acf8782e4d"
+# H-340 (Koordinator, Lueckentexte): BacktestWindowOut.span_text und
+# BacktestAnnualTableOut.intro_text; 22 hinzugefuegte Zeilen, keine entfernt. Vorher 7b8d2116...782e4d.
+GOLDEN_OPENAPI_SHA256 = "60c2e9ad7018c8ed5ea6070d63e9c3583233decec8e5155bf4083a86b10de109"
 
 _PROBE = """
 import hashlib, json

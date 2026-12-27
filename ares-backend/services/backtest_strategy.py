@@ -62,7 +62,13 @@ from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
     BACKTEST_RELATIVE_NOT_MEASURABLE_TEXT,
     BACKTEST_ROLLING_GAP_TEXT,  # H-340
     BACKTEST_ROLLING_SHORT_TEXT,
+    BACKTEST_ANNUAL_TABLE_GAP_TEXT,  # H-340
+    BACKTEST_ANNUAL_TABLE_TEXT,  # H-340
     BACKTEST_WINDOW_GAP_NOTE_TEXT,  # H-340
+    BACKTEST_WINDOW_GAPS_NOTE_TEXT,  # H-340
+    BACKTEST_WINDOW_SPAN_GAP_TEXT,  # H-340
+    BACKTEST_WINDOW_SPAN_TEXT,  # H-340
+    gap_years_text,  # H-340
     BACKTEST_WINDOW_WHOLE_PERIOD_LABEL,  # H-340
     BACKTEST_ROUNDING_NOTE_TEXT,
     BACKTEST_TE_ZERO_TEXT,
@@ -2478,7 +2484,7 @@ def relative_backtest_payload(result: Mapping[str, Any], benchmark_key: str | No
     common = sorted(set(years_s) & set(years_b)) if years_b is not None else sorted(years_s)
     windows = standard_windows(common)
     out_windows: dict[str, Any] = {"full_years": windows["full_years"]}
-    gap_text = ", ".join(str(y) for y in windows["gap_years"])
+    gap_text = gap_years_text(windows["gap_years"]) if windows["gap_years"] else ""
     for key in WINDOW_KEYS:
         span = windows.get(key)
         status = windows["status"].get(key)
@@ -2490,12 +2496,18 @@ def relative_backtest_payload(result: Mapping[str, Any], benchmark_key: str | No
             "start_year": span[0] if span else None, "end_year": span[1] if span else None,
             "years": (span[1] - span[0] + 1) if span else None,
             "gap_years": list(windows["gap_years"]) if key == "standard" else [],
+            # H-340: Zeitraum-Zelle als Kundentext (PDF und App gleich)
+            "span_text": ((BACKTEST_WINDOW_SPAN_GAP_TEXT if key == "standard" and gap_text
+                           else BACKTEST_WINDOW_SPAN_TEXT).format(
+                start=span[0], end=span[1], years=span[1] - span[0] + 1, full=windows["full_years"])
+                if span else None),
             "reason_code": (ReasonCode.BACKTEST_ROLLING_WINDOW_GAP.value if gap
                             else ReasonCode.BACKTEST_ROLLING_WINDOW_SHORT.value if status else None),
             "note": (BACKTEST_ROLLING_GAP_TEXT.format(gap=gap_text, start=status["block"][0],
                                                       end=status["block"][1], n=status["contiguous_years"])
                      if gap else BACKTEST_ROLLING_SHORT_TEXT.format(n=status["full_years"]) if status
-                     else BACKTEST_WINDOW_GAP_NOTE_TEXT.format(start=span[0], end=span[1], gap=gap_text)
+                     else (BACKTEST_WINDOW_GAPS_NOTE_TEXT if len(windows["gap_years"]) > 1
+                           else BACKTEST_WINDOW_GAP_NOTE_TEXT).format(gap=gap_text)
                      if key == "standard" and gap_text and span else None),
         }
     gross_s, gross_b = (_full_years(e) if e is not None else None for e in sides["gross"])
@@ -2517,6 +2529,9 @@ def relative_backtest_payload(result: Mapping[str, Any], benchmark_key: str | No
             and row["active_gross_bps"] != row["strategy_gross_bps"] - row["benchmark_gross_bps"]
             for row in table["rows"])
     table["rounding_note_text"] = BACKTEST_ROUNDING_NOTE_TEXT if table["rounding_note"] else None
+    # H-340: «jedes Kalenderjahr» nur ohne Lücke; sonst wird sie genannt.
+    table["intro_text"] = (BACKTEST_ANNUAL_TABLE_GAP_TEXT.format(gap=gap_text) if gap_text
+                           else BACKTEST_ANNUAL_TABLE_TEXT)
     if bench is None or sides["net"][1] is None:
         return {"windows": out_windows, "annual_table": table, "comparison": comparison,
                 "relative_metrics": {"available": False, "note": BACKTEST_NO_BENCHMARK_TEXT}}
