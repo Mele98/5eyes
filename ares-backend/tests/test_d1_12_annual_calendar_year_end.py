@@ -280,3 +280,10 @@ def test_yield_series_without_calendar_is_blocked(sf):
     res = _sub(sf, pts, "Liquiditaet_USD", 2005)
     assert res["summary"]["rows_written"] == 0
     assert (res["errors"][0]["code"], res["errors"][0]["symbol"]) == ("RETURN_TRADING_CALENDAR_MISSING", "^IRX")
+
+
+def test_sub_asset_base_must_be_previous_last_trading_day(sf):
+    # EEM: Basis 28.12.2023 (Do) statt L(2023) = 29.12.2023, Ende korrekt 31.12.2024.
+    res = _sub(sf, [(Date(2023, 12, 28), "100"), (Date(2024, 12, 31), "90")], "Aktien_EM", 2024)
+    assert res["summary"]["rows_written"] == 0
+    assert (res["errors"][0]["code"], res["errors"][0]["year"]) == ("RETURN_YEAR_END_BAR_MISSING", 2023)
