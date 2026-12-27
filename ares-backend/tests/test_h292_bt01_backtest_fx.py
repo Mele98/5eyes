@@ -85,7 +85,10 @@ def _mandate(SF, *, base_currency="CHF", weights=ALL_EQ):
     return mid
 
 
-def _annual(SF, year, bps_by_key, *, currency, basis="TR", sub=False, source="test"):
+def _annual(SF, year, bps_by_key, *, currency, basis="TR", sub=False, source="test",
+            calendar_version="ares-trading-calendar/test"):
+    # H-341 P2-D: Zeilen wie vom heutigen Backfill (mit Kalendernachweis);
+    # ``calendar_version=None`` bildet eine Altzeile ohne Nachweis nach.
     t = _now()
     with SF() as s:
         for key, bps in bps_by_key.items():
@@ -94,7 +97,7 @@ def _annual(SF, year, bps_by_key, *, currency, basis="TR", sub=False, source="te
                 asset_class=key.split("_")[0] if sub else key,
                 sub_asset_class=key if sub else None,
                 return_bps=bps, source=source, return_currency=currency, return_basis=basis,
-                created_at=t, updated_at=t,
+                calendar_version=calendar_version, created_at=t, updated_at=t,
             ))
         s.commit()
 

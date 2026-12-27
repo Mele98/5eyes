@@ -74,6 +74,12 @@ class ProviderSymbol:
     # fuehren den Kalender XNYS; S&P- und Russell-Indizes werden an diesen
     # Tagen berechnet, SIX-Indizes (SMI, SPI Extra, SBI, SXI) an SIX-Tagen.
     trading_venue: Optional[str] = None
+    # H-341 P1-2: Notierungswaehrung und Absicherung der Reihe, wenn sie von
+    # der Sub-Anlageklasse abweichen (``None`` = wie die Sub-Anlageklasse).
+    # Eine abweichende Reihe wird nie als Ersatz gerechnet: eine USD-Reihe
+    # ist keine CHF-gehedgte Rendite.
+    currency: Optional[str] = None
+    hedged_to: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -88,6 +94,8 @@ class SubAssetClass:
     pre_tr_dividend_yield_bps: int  # Annahme fuer Perioden index_start..tr_start-1
     provider_symbols: tuple[ProviderSymbol, ...]
     notes: str = ""
+    # H-341 P1-2: Absicherungswaehrung der Anlageklasse (``None`` = ungesichert).
+    hedged_to: Optional[str] = None
 
     def cascade(self) -> tuple[ProviderSymbol, ...]:
         """Provider-Order fuer Backfill: fruehester Daten-Start zuerst."""
@@ -95,6 +103,28 @@ class SubAssetClass:
             self.provider_symbols,
             key=lambda s: (s.data_starts or 9999, s.provider),
         ))
+
+
+RETURN_SERIES_CURRENCY_MISMATCH = "RETURN_SERIES_CURRENCY_MISMATCH"
+
+
+def _series_terms(ps: Optional[ProviderSymbol], sub: SubAssetClass) -> tuple[str, Optional[str]]:
+    if ps is None:
+        return sub.currency, sub.hedged_to
+    return (ps.currency or sub.currency), (ps.hedged_to if ps.currency or ps.hedged_to else sub.hedged_to)
+
+
+def series_matches_sub_asset(ps: ProviderSymbol, sub: SubAssetClass) -> bool:
+    """H-341 P1-2: Reihe in Waehrung und Absicherung der Sub-Anlageklasse?"""
+    return _series_terms(ps, sub) == _series_terms(None, sub)
+
+
+def series_currency_label(ps: Optional[ProviderSymbol], sub: SubAssetClass) -> str:
+    """«USD», «CHF gehedgt» -- fuer Meldungen."""
+    currency, hedged = _series_terms(ps, sub)
+    if hedged:
+        return f"{currency} (gegen {hedged} abgesichert)" if hedged != currency else f"{currency} gehedgt"
+    return currency
 
 
 # Top-Level-Set MUSS mit _VALID_ASSET_CLASSES in routers/system.py +
@@ -243,11 +273,19 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=2009,
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            ProviderSymbol("yfinance", "AGGG.L", data_starts=2009, is_total_return=True, trading_venue="XLON"),
-            ProviderSymbol("bloomberg", "LEGATRCH Index", data_starts=2009, is_total_return=True),
+            # H-341 P1-2: AGGG.L (iShares Core Global Aggregate Bond, London)
+            # notiert in USD, Kurse erst ab 2017 (erstes Renditejahr 2018) --
+            # keine CHF-gehedgte Reihe, daher nie fuer diese Klasse gerechnet.
+            ProviderSymbol("yfinance", "AGGG.L", data_starts=2017, is_total_return=True, trading_venue="XLON",
+                           currency="USD", hedged_to="USD"),
+            # Bloomberg-Index in CHF gehedgt; eigener Indexkalender nicht
+            # belegt -> ohne Handelskalender kein Jahreswert (gesperrt).
+            ProviderSymbol("bloomberg", "LEGATRCH Index", data_starts=2009, is_total_return=True,
+                           hedged_to="CHF"),
         ),
         notes="Bloomberg Global Aggregate CHF Hedged. Vorher Welt IG USD "
               "+ FX-Hedge synthetisch.",
+        hedged_to="CHF",
     ),
     "Obligationen_Welt_HY": SubAssetClass(
         key="Obligationen_Welt_HY",
@@ -323,7 +361,10 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
             ProviderSymbol("yfinance", "GLD", data_starts=2004, is_total_return=True, trading_venue="XNYS"),
-            ProviderSymbol("yfinance", "GC=F", data_starts=2000, is_total_return=True),
+            # H-328 P2-8 (Pruefer A1177): GC=F ist ein Future (Rollrendite und
+            # Sicherheitenverzinsung nicht im Kurs), keine Gesamtrendite und
+            # nicht auf der Positivliste -> Kursrendite, Backtest sperrt ehrlich.
+            ProviderSymbol("yfinance", "GC=F", data_starts=2000, is_total_return=False),
             ProviderSymbol("stooq", "xauusd", data_starts=1985, is_total_return=True),
             ProviderSymbol("bloomberg", "XAU Curncy", data_starts=1968, is_total_return=True),
         ),
@@ -353,7 +394,9 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
             ProviderSymbol("yfinance", "PSP", data_starts=2006, is_total_return=True, trading_venue="XNYS"),
-            ProviderSymbol("bloomberg", "LPX50TR Index", data_starts=1998, is_total_return=True),
+            # H-341 P1-2: LPX 50 TR wird in EUR berechnet -> keine USD-Reihe.
+            ProviderSymbol("bloomberg", "LPX50TR Index", data_starts=1998, is_total_return=True,
+                           currency="EUR"),
         ),
         notes="Listed Private Equity als Proxy fuer echte PE. ETF (PSP) "
               "ab 2006, LPX-Index seit 1998 (Bloomberg).",

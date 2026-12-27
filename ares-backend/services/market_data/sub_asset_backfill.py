@@ -36,12 +36,11 @@ from sqlalchemy.orm import Session
 
 from models.snapshots import AssetClassAnnualReturn
 from services.market_data.annual_returns_backfill import (
+    _bar_price,
     _compute_annual_return_bps,
-    _year_end_bars,
-    _year_end_prices,
     incomplete_year_error,
     is_completed_year,
-    year_end_bar_error,
+    year_end_points,
 )
 from services.market_data.exceptions import MarketDataError
 from services.market_data.return_provenance import (
@@ -54,12 +53,15 @@ from services.market_data.return_provenance import (
     YIELD_ACCRUAL_SOURCE_SUFFIX,
 )
 from services.market_data.symbol_catalog import (
+    RETURN_SERIES_CURRENCY_MISMATCH,
     SUB_ASSET_CATALOG,
     YIELD_QUOTE_DISCOUNT_ACT360,
     YIELD_QUOTE_MONEY_MARKET_ACT360,
     ProviderSymbol,
     SubAssetClass,
     get_sub_asset,
+    series_currency_label,
+    series_matches_sub_asset,
 )
 
 if TYPE_CHECKING:  # nur Typannotationen
@@ -110,26 +112,24 @@ def _provider_available_for_year(
     1990 wird Stooq-SMI (Price-Only, 1988) verwendet mit
     Dividenden-Approximation.
 
-    D1-12: Vor beiden Stufen gilt: Symbole mit hinterlegtem Handelsplatz
-    (``trading_venue``) gehen vor (Gold: GLD vor GC=F).
+    H-341 P1-2: Der Handelskalender ist Voraussetzung, keine Rangfolge. Hat
+    die gewaehlte Reihe keinen belegten Kalender, wird fuer sie nichts
+    geschrieben (typisierter Grund), nie still auf eine andere Reihe
+    gewechselt. Reihen in anderer Waehrung oder Absicherung als die
+    Sub-Anlageklasse stehen gar nicht in ``cascade``
+    (``series_matches_sub_asset``).
 
     None wenn weder TR- noch Price-Symbol fuer year verfuegbar.
     """
-    # D1-12: Reihen mit hinterlegtem Handelskalender zuerst -- eine Reihe ohne
-    # Kalender kann kein Jahresende belegen (sie wird danach nur noch gewaehlt,
-    # wenn es keine belegbare gibt, und dann typisiert gesperrt).
-    for calendared_only in (True, False):
-        # Tier 1: TR-Symbole, Tier 2: Price-Only-Symbole
-        for total_return in (True, False):
-            for ps in cascade:
-                if ps.provider not in active_providers or ps.data_starts is None:
-                    continue
-                if ps.is_total_return != total_return:
-                    continue
-                if calendared_only and ps.trading_venue is None:
-                    continue
-                if ps.data_starts <= year:
-                    return ps
+    # Tier 1: TR-Symbole, Tier 2: Price-Only-Symbole
+    for total_return in (True, False):
+        for ps in cascade:
+            if ps.provider not in active_providers or ps.data_starts is None:
+                continue
+            if ps.is_total_return != total_return:
+                continue
+            if ps.data_starts <= year:
+                return ps
     return None
 
 
@@ -337,6 +337,7 @@ def backfill_sub_asset_annual_returns(
     started_at = datetime.utcnow().isoformat()
     processed: list[dict] = []
     errors: list[dict] = []
+    non_session_bars: list[dict] = []
 
     # Wir brauchen einen Anchor-Tag VOR from_year fuer den from_year-Return
     fetch_start = Date(from_year - 1, 12, 1)
@@ -345,7 +346,22 @@ def backfill_sub_asset_annual_returns(
 
     for key in requested_keys:
         sub_asset = get_sub_asset(key)
-        cascade = sub_asset.cascade()
+        # H-341 P1-2: nie eine Reihe anderer Waehrung oder Absicherung als
+        # Ersatz (z. B. eine USD-Reihe fuer «CHF gehedgt»).
+        cascade = tuple(ps for ps in sub_asset.cascade() if series_matches_sub_asset(ps, sub_asset))
+        errors.extend(
+            {
+                "sub_asset_class": key, "provider": ps.provider, "symbol": ps.symbol,
+                "code": RETURN_SERIES_CURRENCY_MISMATCH,
+                "reason": (
+                    f"Reihe {ps.symbol} lautet auf {series_currency_label(ps, sub_asset)}, die "
+                    f"Anlageklasse auf {series_currency_label(None, sub_asset)}; sie wird nie als "
+                    "Ersatz verwendet."
+                ),
+            }
+            for ps in sub_asset.cascade()
+            if ps.provider in active_providers and not series_matches_sub_asset(ps, sub_asset)
+        )
 
         # Pro Jahr den fruehesten verfuegbaren Provider waehlen.
         # Wir gruppieren: pro Provider-Symbol einen einzigen fetch-Call,
@@ -407,15 +423,15 @@ def backfill_sub_asset_annual_returns(
                 })
                 bars_cache[ps] = []
 
-        # Year-End-Prices pro Provider-Symbol vor-berechnen
-        year_end_per_symbol: dict[ProviderSymbol, dict[int, Decimal]] = {
-            ps: _year_end_prices(bars, years_to_fetch)
-            for ps, bars in bars_cache.items()
-        }
-        year_end_dates: dict[ProviderSymbol, dict[int, Date]] = {
-            ps: {y: bar.date for y, bar in _year_end_bars(bars, years_to_fetch).items()}
-            for ps, bars in bars_cache.items()
-        }
+        # H-341 P1-1: Jahresendkurs je Provider-Symbol per Datum am letzten
+        # Handelstag seines Platzes (Phantom-Bars ignoriert und vermerkt).
+        year_end_points_per_symbol: dict[ProviderSymbol, tuple[dict, dict]] = {}
+        for ps, bars in bars_cache.items():
+            points, point_errors, ignored = year_end_points(
+                bars, years_to_fetch, ps.trading_venue,
+                sub_asset_class=key, provider=ps.provider, symbol=ps.symbol)
+            year_end_points_per_symbol[ps] = (points, point_errors)
+            non_session_bars.extend(ignored)
 
         errors.extend(
             incomplete_year_error(y, as_of, sub_asset_class=key)
@@ -446,36 +462,15 @@ def backfill_sub_asset_annual_returns(
                     ),
                 })
                 continue
-            year_ends = year_end_per_symbol.get(chosen, {})
-            price_curr = year_ends.get(year)
-            price_prev = year_ends.get(year - 1)
-            if price_curr is None:
-                errors.append({
-                    "year": year,
-                    "sub_asset_class": key,
-                    "reason": f"Keine Bar fuer Jahresende {year} (Provider "
-                              f"{chosen.provider}, Symbol {chosen.symbol}).",
-                })
-                continue
-            if price_prev is None:
-                errors.append({
-                    "year": year,
-                    "sub_asset_class": key,
-                    "reason": f"Keine Bar fuer Anker {year-1} (Provider "
-                              f"{chosen.provider}, Symbol {chosen.symbol}).",
-                })
-                continue
-            dates = year_end_dates.get(chosen, {})
+            points, point_errors = year_end_points_per_symbol.get(chosen, ({}, {}))
             # D1-12: Basis und Ende genau am letzten Handelstag des Platzes der Reihe.
-            stale = next(
-                (err for y in (year - 1, year)
-                 if (err := year_end_bar_error(dates[y], y, chosen.trading_venue, sub_asset_class=key,
-                                               provider=chosen.provider, symbol=chosen.symbol))),
-                None,
-            )
+            stale = point_errors.get(year - 1) or point_errors.get(year)
             if stale is not None:
                 errors.append(stale)
                 continue
+            price_curr = _bar_price(points[year])[0]
+            price_prev = _bar_price(points[year - 1])[0]
+            dates = {y: points[y].date for y in (year - 1, year)}
             if chosen.is_yield:
                 # H-292 BT-18: Zinssatzreihe -> Periodenertrag ueber die
                 # Zinsabgrenzung, nie als Verhaeltnis zweier Zinssaetze.
@@ -598,6 +593,8 @@ def backfill_sub_asset_annual_returns(
         "sub_assets_requested": requested_keys,
         "processed": processed,
         "errors": errors,
+        # H-341 P1-1: Pruefspur der ignorierten Bars an geschlossenen Tagen.
+        "non_session_bars_ignored": non_session_bars,
         "summary": {
             "rows_written": sum(1 for p in processed if p["written"]),
             "rows_skipped": sum(1 for p in processed if not p["written"]),

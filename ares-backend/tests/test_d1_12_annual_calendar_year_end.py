@@ -92,8 +92,10 @@ def test_nyse_year_end_only_on_last_trading_day(sf, end, ok):
     assert res["summary"]["rows_written"] == 0 and _rows(sf) == []
     err = res["errors"][0]
     assert (err["code"], err["year"], err["trading_venue"]) == ("RETURN_YEAR_END_BAR_MISSING", 2024, "XNYS")
-    assert err["reason"] == (f"Kein Jahresendkurs 2024: letzter Kurs vom {end.isoformat()}, letzter "
-                             "Handelstag XNYS ist der 2024-12-31; keine Jahresrendite berechenbar.")
+    # H-341 P2-F: Klartext (Platzname, CH-Datum), kein MIC- oder ISO-Code im Text.
+    assert err["reason"] == ("Kein Jahresendkurs 2024: kein Kurs am letzten Handelstag (31.12.2024, "
+                             f"New Yorker Börse), letzter Kurs vom {end.strftime('%d.%m.%Y')}; keine "
+                             "Jahresrendite berechenbar.")
 
 
 def test_nyse_base_must_be_previous_last_trading_day(sf):
@@ -138,10 +140,11 @@ def test_year_outside_confirmed_calendar_is_blocked(sf):
     assert res["summary"]["rows_written"] == 0
     err = res["errors"][0]
     assert (err["code"], err["year"]) == ("RETURN_TRADING_CALENDAR_MISSING", 2027)
-    assert "für 2027 nicht bestätigt" in err["reason"] and TRADING_CALENDAR_VERSION in err["reason"]
-    # Basis vor dem ersten Kalenderjahr (L(1999)) ist ebenso nicht belegt.
-    res2 = _annual(sf, [_bar(Date(1999, 12, 31), "100"), _bar(Date(2000, 12, 29), "90")], "URTH", 2000)
-    assert (res2["errors"][0]["code"], res2["errors"][0]["year"]) == ("RETURN_TRADING_CALENDAR_MISSING", 1999)
+    assert "New Yorker Börse für 2027 nicht hinterlegt oder noch nicht bestätigt" in err["reason"]
+    assert err["calendar_version"] == TRADING_CALENDAR_VERSION and TRADING_CALENDAR_VERSION not in err["reason"]
+    # Basis vor dem ersten Kalenderjahr der NYSE (L(1984)) ist ebenso nicht belegt.
+    res2 = _annual(sf, [_bar(Date(1984, 12, 31), "100"), _bar(Date(1985, 12, 31), "90")], "URTH", 1985)
+    assert (res2["errors"][0]["code"], res2["errors"][0]["year"]) == ("RETURN_TRADING_CALENDAR_MISSING", 1984)
 
 
 def test_overwrite_replaces_venue_and_calendar_version(sf):
@@ -252,9 +255,13 @@ def test_migration_runtime_patch_and_model_agree(tmp_path):
     assert {"trading_venue", "calendar_version"} <= set(AssetClassAnnualReturn.__table__.columns.keys())
 
 
-def test_calendared_series_is_chosen_before_uncalendared():
-    """Gold: GC=F (ab 2000, ohne Kalender) vor GLD (ab 2004, NYSE Arca) war die
-    alte Wahl; jetzt GLD, sobald es Daten hat, davor GC=F (dann gesperrt)."""
+def test_calendar_is_a_precondition_not_a_ranking():
+    """H-341 P1-2: Reihenfolge unveraendert (Gesamtrendite vor Kursindex,
+    frueher Datenbeginn). Gold: GC=F ist ein Future und keine Gesamtrendite
+    (H-328 P2-8) -> GLD ab 2004 als Gesamtrendite; davor GC=F (Kursrendite,
+    ohne Kalender gesperrt). Hat die gewaehlte Reihe keinen Kalender, wird nie
+    auf eine andere ausgewichen (Aktien EM mit Indexanbieter aktiv: MSCI-Index
+    bleibt die Wahl und sperrt, kein stiller Wechsel auf den ETF)."""
     from services.market_data.sub_asset_backfill import _provider_available_for_year
     from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
 
@@ -262,6 +269,9 @@ def test_calendared_series_is_chosen_before_uncalendared():
     active = frozenset({"yfinance"})
     assert _provider_available_for_year(cascade, 2024, active).symbol == "GLD"
     assert _provider_available_for_year(cascade, 2003, active).symbol == "GC=F"
+    em = SUB_ASSET_CATALOG["Aktien_EM"].cascade()
+    assert _provider_available_for_year(em, 2024, frozenset({"yfinance", "bloomberg"})).symbol == "MXEF Index"
+    assert _provider_available_for_year(em, 2024, frozenset({"yfinance"})).symbol == "EEM"
     # Kalender gleich gut: unveraenderte Reihenfolge (TR vor Kursindex, frueher Start).
     smi = SUB_ASSET_CATALOG["Aktien_CH_Large"].cascade()
     assert _provider_available_for_year(smi, 2000, frozenset({"yfinance", "bloomberg"})).symbol == "SMIC Index"

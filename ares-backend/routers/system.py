@@ -22,6 +22,7 @@ from services.market_data.annual_returns_backfill import (
     is_completed_year,
     normalize_basis,
     normalize_currency,
+    year_end_unproven,
 )
 from schemas.review import (
     AuditAnchorExport,
@@ -788,6 +789,12 @@ def get_annual_returns(
             # H-292 BT-12: Waehrung und Renditebasis (TR/PR/TR_EST/MODEL_ACCRUAL, NULL = unbekannt).
             'return_currency': row.return_currency,
             'return_basis': row.return_basis,
+            # H-341 P2-D: Kalendernachweis der Zeile (D1-12); automatisch
+            # abgerufene Zeilen ohne Nachweis sperren den Backtest, bis sie mit
+            # «überschreiben» neu geladen sind.
+            'trading_venue': row.trading_venue,
+            'calendar_version': row.calendar_version,
+            'year_end_unproven': year_end_unproven(row.source, row.calendar_version),
         }
     return result
 

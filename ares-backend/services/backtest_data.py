@@ -28,6 +28,7 @@ from core.fee_agreement import (
     tenant_vat_id,
     vat_status_and_rate,
 )
+from core.customer_terms import year_end_unproven_text
 from core.reason_codes import DomainError, ReasonCode
 from core.risk_parameter_set import ReferenceDataPackageMissing
 from models.allocation import OptimizerPolicy, TargetAllocation
@@ -38,6 +39,7 @@ from services.market_data.return_provenance import (
     proxy_series_kind,
     resolve_row_provenance,
     series_trading_venue,
+    year_end_unproven,
 )
 # Codex H-333 C-H333-02: Jahresentscheidung aus dem Handelskalender; ueber
 # dieses Modul fuer services.backtest_strategy verfuegbar.
@@ -159,8 +161,13 @@ def load_annual_return_rows(
         # BT-01: Waehrung/Basis je Zeile (explizite Spalten, sonst eindeutige
         # Ableitung aus der Quelle; unbekannt -> None -> Ablehnung).
         currency, basis = resolve_row_provenance(row)
-        by_year.setdefault(year, {})[key] = {"bps": bps, "currency": currency, "basis": basis,
-                                             "source": str(row.source or "")}
+        source = str(row.source or "")
+        by_year.setdefault(year, {})[key] = {
+            "bps": bps, "currency": currency, "basis": basis, "source": source,
+            # H-341 P2-D: automatisch abgerufene Zeile ohne Kalendernachweis
+            # (vor D1-12 mit der Datumsfaustregel geschrieben) -> unbelegt.
+            "year_end_unproven": year_end_unproven(source, getattr(row, "calendar_version", None)),
+        }
     if sub_assets:
         return by_year
     # Filter: nur vollständige Jahre (alle 5 Buckets vorhanden)
@@ -287,6 +294,13 @@ def convert_annual_returns(
                 )
             currencies.add(cell["currency"])
             bases.add(cell["basis"])
+    unproven = [(y, k) for y in years for k in keys if rows_by_year[y][k].get("year_end_unproven")]
+    if unproven:
+        raise BacktestBlocked(
+            ReasonCode.BACKTEST_YEAR_END_UNPROVEN,
+            year_end_unproven_text(unproven),
+            extra={"unproven": [{"year": y, "series": k} for y, k in unproven]},
+        )
     fx = _FxTable(db, currencies | {ref})
     out: list[tuple[int, dict[str, float]]] = []
     for y in years:

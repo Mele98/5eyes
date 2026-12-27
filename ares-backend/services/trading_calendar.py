@@ -12,7 +12,11 @@ festgehalten und fuer 2000 bis 2030 Tag fuer Tag gegen eine unabhaengige
 Referenz geprueft, ohne Abweichung (Open-Source-Bibliothek exchange_calendars
 4.13.4; ihre Schliesstage liegen als Testdaten in
 tests/fixtures/trading_calendar_reference_2000_2030.json, keine Abhaengigkeit
-des Produkts). Tests: tests/test_cdx02_trading_calendar_year_end.py.
+des Produkts). H-341: NYSE und LSE ab 1985, SIX ab 1996
+(``CALENDAR_FIRST_YEAR_BY_VENUE``), 1985-1999 Tag fuer Tag gegen
+exchange_calendars und pandas_market_calendars geprueft
+(tests/fixtures/trading_calendar_reference_1985_1999.json). Tests:
+tests/test_cdx02_trading_calendar_year_end.py, tests/test_h341_calendar_1985.py.
 
 Stichtag: Der Kalender ist versioniert (``TRADING_CALENDAR_VERSION``). Jahre
 nach ``CALENDAR_CONFIRMED_THROUGH_YEAR`` gelten als nicht bestaetigt (ein
@@ -26,8 +30,8 @@ from datetime import date as Date
 from datetime import timedelta
 from functools import lru_cache
 
-TRADING_CALENDAR_VERSION = "ares-trading-calendar/2026-12-27"
-CALENDAR_FIRST_YEAR = 2000
+TRADING_CALENDAR_VERSION = "ares-trading-calendar/2026-12-27b"
+CALENDAR_FIRST_YEAR = 1985
 CALENDAR_CONFIRMED_THROUGH_YEAR = 2026
 
 VENUE_NYSE = "XNYS"  # New York Stock Exchange (auch NYSE Arca: gleiche Feiertage)
@@ -35,6 +39,29 @@ VENUE_SIX = "XSWX"  # SIX Swiss Exchange
 VENUE_LSE = "XLON"  # London Stock Exchange
 VENUE_XETRA = "XETR"  # Xetra (Deutsche Boerse)
 VENUES = (VENUE_NYSE, VENUE_SIX, VENUE_LSE, VENUE_XETRA)
+# H-341: erstes belegtes Jahr je Platz. NYSE und LSE ab 1985 (Regeln und
+# Sondertage unten, Tag fuer Tag gegen zwei unabhaengige Referenzen geprueft:
+# exchange_calendars 4.13.4 und pandas_market_calendars, Testdaten
+# tests/fixtures/trading_calendar_reference_1985_1999.json). SIX ab 1996: der
+# elektronische Handel der SIX (damals Swiss Exchange) begann im August 1996;
+# davor handelten die Boersen Zuerich, Basel und Genf mit eigenen Kalendern.
+# Fuer die Jahre vor 1996 liegt kein Primaerbeleg vor -> nicht verlaengert
+# (die Referenzen stimmen 1985-1999 zwar mit der Regel ueberein, sind aber
+# keine Primaerquelle). Xetra startete Ende 1997 -> ab 2000 wie bisher.
+CALENDAR_FIRST_YEAR_BY_VENUE = {VENUE_NYSE: 1985, VENUE_LSE: 1985, VENUE_SIX: 1996, VENUE_XETRA: 2000}
+# H-341 P2-F: Klartext je Platz fuer Meldungen in Administration und Beratung
+# (nie der MIC-Code im Text).
+VENUE_LABELS = {VENUE_NYSE: "New Yorker Börse", VENUE_SIX: "SIX Swiss Exchange",
+                VENUE_LSE: "Londoner Börse", VENUE_XETRA: "Xetra"}
+
+
+def venue_label(venue: str | None) -> str:
+    """Klartext eines Platzes bzw. Bewertungskalenders (H-341 P2-F)."""
+    if venue in VENUE_LABELS:
+        return VENUE_LABELS[venue]
+    if isinstance(venue, str) and venue.startswith("NAV-CAL:"):
+        return "Bewertungskalender des Fonds"
+    return "unbekannter Handelsplatz"
 
 
 def _easter(year: int) -> Date:
@@ -73,7 +100,13 @@ def _uk_observed(d: Date) -> Date:
 
 
 # Ausserordentliche Schliesstage (Wochentage) laut Boerse.
+# Quelle NYSE: «NYSE Group -- Closings of the Exchange» (historische Liste der
+# ausserordentlichen Schliessungen); LSE: koenigliche Proklamationen nach dem
+# Banking and Financial Dealings Act 1971 (zusaetzliche bzw. verschobene Bank
+# Holidays), Schliesstage der Boerse London.
 _NYSE_SPECIAL = frozenset({
+    Date(1985, 9, 27),  # Hurrikan Gloria (NYSE-Schliessungsliste)
+    Date(1994, 4, 27),  # Staatstrauer Nixon (NYSE-Schliessungsliste)
     Date(2001, 9, 11), Date(2001, 9, 12), Date(2001, 9, 13), Date(2001, 9, 14),  # Anschlaege
     Date(2004, 6, 11),  # Staatstrauer Reagan
     Date(2007, 1, 2),  # Staatstrauer Ford
@@ -82,6 +115,7 @@ _NYSE_SPECIAL = frozenset({
     Date(2025, 1, 9),  # Staatstrauer Carter
 })
 _LSE_SPECIAL = frozenset({
+    Date(1999, 12, 31),  # Jahrtausendwechsel (Proklamation, zusaetzlicher Bank Holiday)
     Date(2002, 6, 3),  # Goldenes Thronjubilaeum
     Date(2011, 4, 29),  # Koenigliche Hochzeit
     Date(2012, 6, 5),  # Diamantenes Thronjubilaeum
@@ -92,13 +126,13 @@ _LSE_SPECIAL = frozenset({
 # Spring Bank Holiday verschoben (Jubilaeen) statt letzter Montag im Mai.
 _LSE_SPRING_MOVED = {2002: Date(2002, 6, 4), 2012: Date(2012, 6, 4), 2022: Date(2022, 6, 2)}
 # Early May Bank Holiday verschoben (Jahrestag Kriegsende) statt erster Montag im Mai.
-_LSE_EARLY_MAY_MOVED = {2020: Date(2020, 5, 8)}
+# 1995: 50 Jahre Kriegsende (VE-Day), Proklamation verschob den 1.5. auf den 8.5.
+_LSE_EARLY_MAY_MOVED = {1995: Date(1995, 5, 8), 2020: Date(2020, 5, 8)}
 
 
 def _nyse(year: int) -> set[Date]:
     easter = _easter(year)
     out = {
-        _nth_weekday(year, 1, 0, 3),  # Martin Luther King Jr. Day
         _nth_weekday(year, 2, 0, 3),  # Washington's Birthday
         easter - timedelta(days=2),  # Karfreitag
         _nth_weekday(year, 5, 0, -1),  # Memorial Day
@@ -114,6 +148,8 @@ def _nyse(year: int) -> set[Date]:
         out.add(new_year)
     else:
         out.add(new_year + timedelta(days=1))
+    if year >= 1998:  # Martin Luther King Jr. Day: an der NYSE erst seit 1998 geschlossen
+        out.add(_nth_weekday(year, 1, 0, 3))
     if year >= 2022:  # Juneteenth seit 2022
         out.add(_us_observed(Date(year, 6, 19)))
     return out | {d for d in _NYSE_SPECIAL if d.year == year}
@@ -181,10 +217,10 @@ _RULES = {VENUE_NYSE: _nyse, VENUE_SIX: _six, VENUE_LSE: _lse, VENUE_XETRA: _xet
 @lru_cache(maxsize=None)
 def venue_holidays(venue: str, year: int) -> frozenset[Date] | None:
     """Schliesstage (Montag bis Freitag) eines Platzes im Jahr; ``None`` =
-    Platz unbekannt oder Jahr ausserhalb ``CALENDAR_FIRST_YEAR`` bis
+    Platz unbekannt oder Jahr ausserhalb ``CALENDAR_FIRST_YEAR_BY_VENUE`` bis
     ``CALENDAR_CONFIRMED_THROUGH_YEAR``."""
     rule = _RULES.get(venue)
-    if rule is None or not CALENDAR_FIRST_YEAR <= year <= CALENDAR_CONFIRMED_THROUGH_YEAR:
+    if rule is None or not CALENDAR_FIRST_YEAR_BY_VENUE[venue] <= year <= CALENDAR_CONFIRMED_THROUGH_YEAR:
         return None
     return frozenset(d for d in rule(year) if d.year == year and d.weekday() < 5)
 

@@ -31,7 +31,7 @@ from services.market_data.symbol_catalog import SUB_ASSET_CATALOG, yield_series_
 # annual_returns_backfill (Re-Export) fuer die Administration erreichbar.
 from services.trading_calendar import VENUES as TRADING_VENUES
 from services.trading_calendar import calendar_maintenance_status  # noqa: F401
-from services.trading_calendar import TRADING_CALENDAR_VERSION, last_trading_day  # noqa: F401 - Jahres-Backfill (D1-12)
+from services.trading_calendar import TRADING_CALENDAR_VERSION, is_trading_day, last_trading_day, venue_label  # noqa: F401 - Jahres-Backfill (D1-12)
 
 RETURN_BASIS_TR = "TR"
 RETURN_BASIS_PR = "PR"
@@ -322,4 +322,17 @@ def resolve_row_provenance(row: Any) -> tuple[Optional[str], Optional[str]]:
         getattr(row, "sub_asset_class", None),
     )
     return (currency or derived_currency, basis or derived_basis)
+
+
+# H-341 P2-D: Quellen des automatischen Jahres-Backfills. Eine solche Zeile
+# ohne ``calendar_version`` stammt aus der Zeit vor D1-12 (Jahresende per
+# Datumsfaustregel «ab dem 20.12.») und gilt als unbelegt, bis sie mit
+# «überschreiben» neu geladen ist (Runbook docs/HANDELSKALENDER_JAHRESPFLEGE.md).
+AUTOMATIC_ANNUAL_SOURCE_PREFIX = "backfill:"
+
+
+def year_end_unproven(source: Optional[str], calendar_version: Optional[str]) -> bool:
+    """Automatisch abgerufene Jahreszeile ohne Kalendernachweis?"""
+    return (str(source or "").startswith(AUTOMATIC_ANNUAL_SOURCE_PREFIX)
+            and not str(calendar_version or "").strip())
 

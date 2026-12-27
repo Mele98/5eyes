@@ -1002,6 +1002,24 @@ def trading_calendar_missing_text(blocked_years, full_years: int, min_full_years
     )
 
 
+def year_end_unproven_text(cells) -> str:
+    """H-341 P2-D: Sperrgrund, wenn automatisch abgerufene Jahresrenditen aus
+    der Zeit vor dem Handelskalender-Nachweis stammen (``cells``: Paare
+    (Jahr, Reihe))."""
+    by_series: dict[str, list[int]] = {}
+    for year, key in cells:
+        by_series.setdefault(str(key), []).append(int(year))
+    shown = _join_de([
+        f"{STRESS_BUCKET_LABELS.get(key, key.replace('_', ' '))} {_year_ranges(years)}"
+        for key, years in by_series.items()
+    ])
+    return (
+        f"Backtest gesperrt: Die Jahresrenditen {shown} wurden automatisch abgerufen, bevor der "
+        "Jahresendkurs am letzten Handelstag nachgewiesen wurde; sie sind nicht belegt. Bitte "
+        "in der Administration die Jahresrenditen mit «überschreiben» neu laden."
+    )
+
+
 def trading_calendar_maintenance_notice(status) -> str | None:
     """H-334 P2-4: Hinweis in der Administration (Tageskurse), wenn der
     Handelskalender fuer das Folgejahr zu bestaetigen ist; sonst ``None``."""
