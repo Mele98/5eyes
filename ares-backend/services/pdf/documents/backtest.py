@@ -41,8 +41,7 @@ from services.pdf.components.backtest_metrics import (
 from services.pdf.components.cover import make_cover_page
 from services.pdf.components.drawdown_chart import make_drawdown_chart
 from services.pdf.components.header import _esc, make_banner_header
-from services.pdf.components.static_texts import DOCUMENT_BACKTEST
-from services.pdf.components.text_sections import make_disclaimer_section
+from services.pdf.components.text_sections import make_backtest_disclaimer_section
 from services.pdf.components.wealth_chart import make_wealth_chart
 from services.pdf.provisional_notice import make_provisional_notice_flowables
 from core.presentation_rounding import (
@@ -382,7 +381,7 @@ def _build_appendix_flowables(ctx, data: BacktestData, styles, advisory_label, l
     # H-318a F-6 (b): Rechtliche Hinweise und Pruefnummer als ein Block -- passt
     # er nicht mehr auf die Seite, geht er ganz auf die naechste, statt eine
     # einzelne Zeile Rechtstext allein auf eine Schlussseite zu stellen.
-    tail: list = list(make_disclaimer_section(ctx.mandate_type, ctx.jurisdiction, document=DOCUMENT_BACKTEST))  # H-327 P2-9
+    tail: list = list(make_backtest_disclaimer_section(ctx.mandate_type, ctx.jurisdiction))  # H-327 P2-9
     # H-292 BT-16 / D10: Pruefnummer der Eingangsdaten (Fingerabdruck ueber
     # Parameter, Gewichte, Datenzeilen mit Version und FX-Kurse).
     if data.input_evidence_hash:

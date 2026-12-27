@@ -68,7 +68,10 @@ _INVESTITIONSANSATZ_KOSTEN_GROSS = (
 )
 
 # Herleitung je gespeichertem Entscheid (services/optimizer/solver.py
-# _significance_vs_house_anchor, services/optimizer/house_prior.py).
+# _significance_vs_house_anchor, services/optimizer/house_prior.py). Gelesen
+# wird der Entscheid in services/pdf/base.optimization_disclosure_state (dort,
+# damit Router und Dokumente keinen zusaetzlichen Import brauchen); die Werte
+# muessen diesen Konstanten entsprechen (Test).
 OPTIMIZATION_HOUSE_ONLY = "house_only"            # Hausmatrix, nicht optimiert
 OPTIMIZATION_MANUAL = "manual"                    # Quoten vom Berater gesetzt
 OPTIMIZATION_HOUSE_PRIOR = "house_prior"          # Hausmatrix als Anker, Holdout: nicht schlechter
@@ -165,56 +168,6 @@ _INVESTITIONSANSATZ_GARANTIE = (
 def optimization_text(state: str | None) -> str | None:
     """Satz zur Herleitung je Entscheid; None = nicht belegt (kein Satz)."""
     return _OPTIMIZATION_TEXTS.get(str(state or ""))
-
-
-def optimization_disclosure_state(effective_constraints: object) -> str:
-    """Herleitung der gespeicherten Allokation (``effective_constraints_json``
-    der TargetAllocation, als JSON-Text oder dict). Liest nur gespeicherte
-    Entscheide; was nicht belegt ist, ergibt ``unknown`` (kein Satz)."""
-    import json
-
-    data = effective_constraints
-    if isinstance(data, (str, bytes)):
-        try:
-            data = json.loads(data or "{}")
-        except (TypeError, ValueError):
-            return OPTIMIZATION_UNKNOWN
-    if not isinstance(data, dict):
-        return OPTIMIZATION_UNKNOWN
-    method = str(data.get("active_method") or "")
-    if method in ("house_matrix", "fallback_house_matrix"):
-        return OPTIMIZATION_HOUSE_ONLY
-    if method == "manual_override":
-        return OPTIMIZATION_MANUAL
-    basis = data.get("optimization_model_basis")
-    resampling = basis.get("resampling") if isinstance(basis, dict) else None
-    if method != "stochastic" or not isinstance(resampling, dict):
-        return OPTIMIZATION_UNKNOWN
-    decision = str(resampling.get("decision") or "")
-    prior = resampling.get("house_prior")
-    significance = resampling.get("significance")
-    reason = ""
-    if decision.startswith("house_prior") and isinstance(prior, dict):
-        reason = str(prior.get("reason") or "")
-    elif isinstance(significance, dict):
-        reason = str(significance.get("reason") or "")
-    if reason in ("identical_to_house_anchor", "within_solver_tolerance_of_house_anchor"):
-        return OPTIMIZATION_NO_DEVIATION
-    if decision == "house_prior":
-        if reason == "not_significantly_worse_than_house":
-            return OPTIMIZATION_HOUSE_PRIOR
-        if reason == "disclosure_disabled":
-            return OPTIMIZATION_HOUSE_PRIOR_UNTESTED
-        return OPTIMIZATION_UNKNOWN
-    if decision in ("house_prior_guard", "house_prior_fail_closed", "house_matrix"):
-        return OPTIMIZATION_HOUSE_KEPT
-    if decision == "optimizer" and isinstance(significance, dict):
-        if significance.get("decision_level") == "risk_measure_only":
-            return OPTIMIZATION_RISK_VARIANT
-        return OPTIMIZATION_SIGNIFICANT
-    if decision == "optimizer_untested":
-        return OPTIMIZATION_UNTESTED
-    return OPTIMIZATION_UNKNOWN
 
 
 def investitionsansatz_paragraphs(

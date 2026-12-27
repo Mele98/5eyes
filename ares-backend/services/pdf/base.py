@@ -75,6 +75,57 @@ from core.depletion_display import depletion_note  # noqa: E402,F401
 ANLAGESTRATEGIE_TEMPLATE_VERSION = "ares.anlagestrategie.pdf.2026-12-27"  # H-327: Texte je Lauf/Mandat (vorher 2026-12-26, PK-01)
 
 
+def optimization_disclosure_state(effective_constraints: object) -> str:
+    """Herleitung der gespeicherten Allokation (``effective_constraints_json``
+    der TargetAllocation, als JSON-Text oder dict). Liest nur gespeicherte
+    Entscheide; was nicht belegt ist, ergibt ``unknown`` (kein Satz).
+    Rueckgabewerte = static_texts.OPTIMIZATION_* (H-327 P1-1)."""
+    import json
+
+    data = effective_constraints
+    if isinstance(data, (str, bytes)):
+        try:
+            data = json.loads(data or "{}")
+        except (TypeError, ValueError):
+            return "unknown"
+    if not isinstance(data, dict):
+        return "unknown"
+    method = str(data.get("active_method") or "")
+    if method in ("house_matrix", "fallback_house_matrix"):
+        return "house_only"
+    if method == "manual_override":
+        return "manual"
+    basis = data.get("optimization_model_basis")
+    resampling = basis.get("resampling") if isinstance(basis, dict) else None
+    if method != "stochastic" or not isinstance(resampling, dict):
+        return "unknown"
+    decision = str(resampling.get("decision") or "")
+    prior = resampling.get("house_prior")
+    significance = resampling.get("significance")
+    reason = ""
+    if decision.startswith("house_prior") and isinstance(prior, dict):
+        reason = str(prior.get("reason") or "")
+    elif isinstance(significance, dict):
+        reason = str(significance.get("reason") or "")
+    if reason in ("identical_to_house_anchor", "within_solver_tolerance_of_house_anchor"):
+        return "no_deviation"
+    if decision == "house_prior":
+        if reason == "not_significantly_worse_than_house":
+            return "house_prior"
+        if reason == "disclosure_disabled":
+            return "house_prior_untested"
+        return "unknown"
+    if decision in ("house_prior_guard", "house_prior_fail_closed", "house_matrix"):
+        return "house_kept"
+    if decision == "optimizer" and isinstance(significance, dict):
+        if significance.get("decision_level") == "risk_measure_only":
+            return "optimizer_risk_measure"
+        return "optimizer_significant"
+    if decision == "optimizer_untested":
+        return "optimizer_untested"
+    return "unknown"
+
+
 @dataclass(frozen=True)
 class AnlagestrategieData:
     """Daten-Bundle fuer Anlagestrategie-PDF (Sprint 11 vollumfaenglich).
@@ -309,7 +360,7 @@ class AnlagestrategieData:
 
     # ---- H-327 ----
     optimization_state: str | None = None
-    """Herleitung der Allokation (static_texts.optimization_disclosure_state
+    """Herleitung der Allokation (optimization_disclosure_state oben
     aus effective_constraints_json). None = nicht belegt (kein Satz)."""
 
     # ---- PK-01 ----

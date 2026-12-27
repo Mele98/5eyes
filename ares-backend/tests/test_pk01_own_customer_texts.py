@@ -370,6 +370,7 @@ def _stored(method: str, resampling: dict | None = None) -> str:
 
 def test_optimization_state_follows_the_stored_decision():
     from services.optimizer import house_prior as hp
+    from services.pdf.base import optimization_disclosure_state
     from services.pdf.components import static_texts as st
 
     prior = lambda decision, reason: {  # noqa: E731
@@ -404,7 +405,7 @@ def test_optimization_state_follows_the_stored_decision():
         None: st.OPTIMIZATION_UNKNOWN,
     }
     for stored, expected in cases.items():
-        assert st.optimization_disclosure_state(stored) == expected, stored
+        assert optimization_disclosure_state(stored) == expected, stored
     # Fehlt der Beleg, steht kein Satz zur Optimierung im Text.
     assert st.optimization_text(st.OPTIMIZATION_UNKNOWN) is None
     assert st.optimization_text(None) is None

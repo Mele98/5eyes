@@ -17,6 +17,7 @@ from services.pdf.components.static_texts import (
     ANLAGEUNIVERSUM_TITLE,
     DISCLAIMER_TEXT,
     DISCLAIMER_TITLE,
+    DOCUMENT_BACKTEST,
     DOCUMENT_STRATEGY,
     disclaimer_paragraphs,
     INVESTITIONSANSATZ_TITLE,
@@ -118,6 +119,14 @@ def make_disclaimer_section(
     else:
         paragraphs = disclaimer_paragraphs(mandate_type, jurisdiction, document=document)
     return _make_text_section(DISCLAIMER_TITLE, paragraphs, small=True)
+
+
+def make_backtest_disclaimer_section(
+    mandate_type: str | None = None, jurisdiction: str | None = None,
+) -> list:
+    """H-327 P2-9: Hinweise des Backtest-PDFs (keine Teile der Anlagestrategie,
+    historische statt kuenftige Annahmen)."""
+    return make_disclaimer_section(mandate_type, jurisdiction, document=DOCUMENT_BACKTEST)
 
 
 # ---- Helpers ----

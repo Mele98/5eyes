@@ -44,7 +44,7 @@ def session_factory(tmp_path):
 def test_strategy_pdf_approach_follows_the_stored_run(session_factory):
     pypdf = pytest.importorskip("pypdf")
     from routers.pdf_reports import _build_anlagestrategie_data
-    from services.pdf.base import PDFContext
+    from services.pdf.base import PDFContext, optimization_disclosure_state
     from services.pdf.components import static_texts as st
     from services.pdf.reportlab_renderer import ReportLabRenderer
     from services.portfolio_engine import generate_target_allocation
@@ -60,7 +60,7 @@ def test_strategy_pdf_approach_follows_the_stored_run(session_factory):
             stored = s.query(TargetAllocation).filter(
                 TargetAllocation.mandate_id == mid, TargetAllocation.is_current == 1).one()
             data = _build_anlagestrategie_data(mandate, s)
-            expected_state = st.optimization_disclosure_state(stored.effective_constraints_json)
+            expected_state = optimization_disclosure_state(stored.effective_constraints_json)
     assert data.optimization_state == expected_state
     assert expected_state != st.OPTIMIZATION_UNKNOWN, stored.effective_constraints_json[:400]
 

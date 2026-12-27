@@ -137,9 +137,9 @@ from services.recommendation_run_resolver import (
     resolve_current_recommendation_run,
 )
 from services.house_matrix_benchmark import resolve_house_matrix_reference
-from services.pdf.components.static_texts import optimization_disclosure_state  # H-327 P1-1
 from services.pdf.base import (
     depletion_note,
+    optimization_disclosure_state,
     resolve_pdf_jurisdiction,
     AnlagestrategieData,
     BacktestData,
