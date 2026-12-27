@@ -233,6 +233,14 @@ class StressFx:
         return self.rate(ccy, end) / self.rate(ccy, start)
 
 
+def reset_stress_fx_usage(fx: Any) -> None:
+    """Codex C-H333-06: jede Rechnung beginnt mit einer leeren Verwendungsliste.
+    ``StressFx`` darf mehrfach rechnen (A/B teilt eine Instanz); die Kurse einer
+    frueheren Rechnung gehoeren nie zur naechsten."""
+    if hasattr(fx, "used"):
+        fx.used = {}
+
+
 def select_stress_fx_source(fx: Any, scenario: Mapping) -> dict | None:
     """H-317b: Kursquelle fuer ein Szenario festlegen (Testhilfen ohne Quellen: None)."""
     select = getattr(fx, "select_source", None)
@@ -267,16 +275,19 @@ def compute_stress_bundle(weights_bps: Mapping[str, int], fx: StressFx) -> dict:
     scenarios: list[dict] = []
     unavailable: list[dict] = []
     fx_sources: list[tuple[str, str]] = []
+    bundle_used: dict[tuple[str, str], dict] = {}
     for scenario in _SCENARIOS:
+        # Codex C-H333-06: eigene Verwendungsliste je Aufruf UND Szenario -- nie
+        # Eintraege einer frueheren Rechnung derselben Instanz (A/B, B/A).
+        reset_stress_fx_usage(fx)
         # H-317b: EINE Kursquelle je Szenario (Tagesreihe, sonst SNB-Monatsende).
         selected = select_stress_fx_source(fx, scenario)
         try:
             path = _compute_scenario_path(scenario, weights_bps, fx)
-            if selected is not None:
-                # Kurse dieses Szenarios (Stichtage seiner Phasengrenzen; ``fx.used``
-                # wird je Abruf neu gesetzt, auch wenn ``fx`` mehrfach rechnet, A/B).
-                dates = {d for window in fx_windows(scenario) for d in window}
-                used = {k: v for k, v in fx.used.items() if k[1] in dates}
+            used = dict(getattr(fx, "used", {}) or {})
+            bundle_used.update(used)
+            if selected is not None and used:
+                # Kursquelle nur, wenn dieses Szenario tatsaechlich umgerechnet hat.
                 path["fx_source"] = fx.source_info(used)
                 fx_sources.append((scenario["label"], path["fx_source"]["kind"]))
             scenarios.append(path)
@@ -297,7 +308,7 @@ def compute_stress_bundle(weights_bps: Mapping[str, int], fx: StressFx) -> dict:
         "scenarios": scenarios,
         "unavailable_scenarios": unavailable,
         **stress_currency_context(fx.reference_currency, unavailable, fx_sources or None),
-        "fx_basis": [fx.used[k] for k in sorted(fx.used)],
+        "fx_basis": [bundle_used[k] for k in sorted(bundle_used)],
     }
 
 
