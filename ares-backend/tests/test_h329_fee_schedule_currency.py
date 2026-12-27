@@ -450,7 +450,7 @@ def test_amounts_in_texts_are_exact_never_truncated():
     body = _editor_body(_fixture()["fee_agreement"])
     body["schedule"] = {**body["schedule"], "mode": "whole"}
     res = preview_fee_schedule(FeeSchedulePreviewRequest(fee_agreement=body, amount_rappen=100_000_000), None)
-    assert "CHF 5'000'000.50" in res.tiers_text and "CHF 5'000'000.50" in res.warnings[0]
+    assert "CHF 5'000'000.50" in res.tiers_text and any("CHF 5'000'000.50" in w for w in res.warnings)  # H-340: je Schwelle ein Satz
 
 
 def test_daily_standard_window_without_full_year_has_metrics_or_a_reason(sf):  # noqa: F811

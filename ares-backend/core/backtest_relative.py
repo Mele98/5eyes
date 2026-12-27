@@ -26,6 +26,8 @@ REASON_TE_ZERO = "BACKTEST_TE_ZERO"
 #: konstante aktive Rendite) -- sonst entstuende eine riesige IR aus Rauschen.
 TE_ZERO_TOLERANCE_BPS = 0.005
 REASON_ROLLING_WINDOW_SHORT = "BACKTEST_ROLLING_WINDOW_SHORT"
+# H-340 C-H340-04: genug volle Jahre, aber nicht zusammenhaengend bis zum Ende.
+REASON_ROLLING_WINDOW_GAP = "BACKTEST_ROLLING_WINDOW_GAP"
 # Unter so vielen Jahreswerten sind TE und IR statistisch unsicher (W4-2 §11).
 FEW_YEARS_THRESHOLD = 10
 ROLLING_WINDOWS = (("rolling_5", 5), ("rolling_10", 10))
@@ -92,19 +94,38 @@ def compute_relative_metrics(
     return out
 
 
+def last_contiguous_block(years: Sequence[int]) -> list[int]:
+    """H-340 C-H340-04: letzter lueckenloser Block voller Jahre (bis zum letzten)."""
+    ordered = sorted(set(int(y) for y in years))
+    block: list[int] = []
+    for year in reversed(ordered):
+        if block and year != block[0] - 1:
+            break
+        block.insert(0, year)
+    return block
+
+
 def standard_windows(common_years: Sequence[int]) -> dict[str, Any]:
-    """Festes Fenster (W4-2 §2, E-9): ``standard`` = alle gemeinsamen vollen
-    Kalenderjahre (lueckenloser Block bis zum letzten vollen Jahr), dazu die
-    letzten 5 und 10 vollen Jahre mit demselben Endjahr. Ein zu kurzes
-    Rollfenster ist ``None`` mit Grund."""
-    years = sorted(int(y) for y in common_years)
+    """Feste Fenster (W4-2 §2, E-9). ``standard`` = Spanne der gemeinsamen vollen
+    Kalenderjahre (Werte: ganze Laufzeit); ``gap_years`` nennt die fehlenden Jahre
+    darin. Die letzten 5 und 10 Jahre stammen NUR aus dem letzten lueckenlosen
+    Block (H-340 C-H340-04); reicht er nicht, ist das Rollfenster ``None`` mit
+    Grund (zu kurz bzw. Luecke)."""
+    years = sorted(set(int(y) for y in common_years))
+    block = last_contiguous_block(years)
     out: dict[str, Any] = {"full_years": len(years), "standard": None, "rolling_5": None,
-                           "rolling_10": None, "status": {}}
+                           "rolling_10": None, "status": {}, "gap_years": [],
+                           "contiguous": (block[0], block[-1]) if block else None}
     if years:
         out["standard"] = (years[0], years[-1])
+        out["gap_years"] = sorted(set(range(years[0], years[-1] + 1)) - set(years))
     for key, length in ROLLING_WINDOWS:  # ohne volles Jahr: jedes Rollfenster mit Grund
-        if len(years) >= length:
-            out[key] = (years[-length], years[-1])
+        if len(block) >= length:
+            out[key] = (block[-length], block[-1])
+        elif len(years) >= length:
+            out["status"][key] = {"reason_code": REASON_ROLLING_WINDOW_GAP, "full_years": len(years),
+                                  "contiguous_years": len(block), "block": (block[0], block[-1]),
+                                  "gap_years": list(out["gap_years"]), "required_years": length}
         else:
             out["status"][key] = {"reason_code": REASON_ROLLING_WINDOW_SHORT, "full_years": len(years),
                                   "required_years": length}

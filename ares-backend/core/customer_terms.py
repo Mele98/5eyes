@@ -1175,9 +1175,10 @@ BACKTEST_RATIO_CONVENTION_TEXT = (
     "deshalb nicht der Zähler der Sharpe-Ratio."
 )
 BACKTEST_SHARPE_SHORT = "Mittel der Überrenditen / Standardabweichung"
+# H-340 C-H340-04: Standard = ganze Laufzeit, Rollfenster nur lückenlos (wahr auch mit Lücke).
 BACKTEST_WINDOW_TEXT = (
-    "Das Zeitfenster ist fest vorgegeben: alle vollen Kalenderjahre seit der letzten Datenlücke "
-    "und zusätzlich die letzten 5 und 10 Jahre. Es wurde nicht ausgewählt."
+    "Die Zeitfenster sind fest vorgegeben: die ganze Laufzeit und zusätzlich die letzten 5 und 10 "
+    "vollen Kalenderjahre ohne Lücke. Sie wurden nicht ausgewählt."
 )
 # H-324 P2-13 (H-314 §0): Fussnote, wenn die Kostenwirkung (aus ungerundeten
 # Endwerten) von der Differenz der gerundeten Endwerte abweicht.
@@ -1204,6 +1205,15 @@ BACKTEST_NOT_EQUIVALENT_TABLE_TEXT = (
 BACKTEST_GROUP_GROSS_LABEL = "vor Gebühren"
 BACKTEST_GROUP_NET_LABEL = "nach Gebühren"
 BACKTEST_ROLLING_SHORT_TEXT = "nicht verfügbar (nur {n} volle Jahre)"
+# H-340 C-H340-07: Seite nur vor Gebühren gerechnet -> Netto und Kostenwirkung
+# nicht berechnet (keine Bruttokopie, keine 0); «—» in den Zellen.
+BACKTEST_FEE_NOT_CALCULATED_TEXT = "nicht berechnet ({basis})"
+BACKTEST_FEE_NOT_CALCULATED_CELL = "—"
+# H-340 C-H340-04: Rollfenster nur aus dem letzten lückenlosen Block voller Jahre.
+BACKTEST_ROLLING_GAP_TEXT = "nicht verfügbar (Lücke {gap}; lückenlos nur {start}–{end}, {n} volle Jahre)"
+# Ganze Laufzeit mit Lücke: nicht als «Standardfenster» beschriften.
+BACKTEST_WINDOW_WHOLE_PERIOD_LABEL = "Ganze Laufzeit"
+BACKTEST_WINDOW_GAP_NOTE_TEXT = "Ganze Laufzeit {start}–{end}; ohne volles gemeinsames Jahr: {gap}."
 BACKTEST_FEW_YEARS_TEXT = "aus {n} Jahreswerten, statistisch unsicher"
 BACKTEST_WINDOW_NOT_ALLOWED_TEXT = (
     "Im Kunden-PDF gilt das feste Zeitfenster des Backtests ({window}); ein frei gewählter "
@@ -1446,10 +1456,12 @@ FEE_SCHEDULE_FLAT_TEXT = "Dazu kommt eine Pauschale von {flat} pro Jahr."
 FEE_SCHEDULE_EFFECTIVE_TEXT = "Bei Ihrem Vermögen entspricht das {c_eff} % p.a."
 # H-324 P1-1 (d): Vorschau im Admin-Editor (ohne MWST; die MWST steht separat).
 FEE_SCHEDULE_PREVIEW_TEXT = "Bei {amount}: Gebühr {fee} pro Jahr = effektiv {c_eff} % p.a. (ohne MWST)."
-# H-324 P2-7: Modus «ganzes Vermögen» mit fallenden Sätzen ist nicht stetig.
+# H-324 P2-7 / H-340 C-H340-02: Modus «ganzes Vermögen» mit fallenden Sätzen ist
+# nicht stetig. Nur wenn die effektiven Beträge (Minimum, Pauschale, Rundung) wirklich
+# sinken -- und dann mit beiden Beträgen belegt.
 FEE_SCHEDULE_WHOLE_DROP_TEXT = (
     "Der Satz der Stufe gilt auf das ganze Vermögen: knapp über {limit} ist die Gebühr tiefer als "
-    "knapp darunter."
+    "bei {limit} ({above} statt {at} pro Jahr, ohne MWST)."
 )
 # H-324 P1-1 (c), H-314 §0 (b): benannter Ersatzsatz der Prognose (Wortlaut
 # gleich ``core.fee_agreement.FORECAST_FEE_SCHEDULE_PROXY_TEXT``, per Test).

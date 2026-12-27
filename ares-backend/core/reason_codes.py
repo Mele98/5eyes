@@ -75,6 +75,8 @@ class ReasonCode(StrEnum):
     # H-306 AUD-BT-05: keine Liquiditaetsreihe in der Referenzwaehrung -> kein
     # risikofreier Satz, keine Sharpe-Ratio (nie ein umgerechneter Fremdsatz).
     BACKTEST_RISK_FREE_CURRENCY_MISMATCH = "BACKTEST_RISK_FREE_CURRENCY_MISMATCH"
+    # H-340 C-H340-04: genug volle Jahre, aber mit Luecke -> kein Rollfenster.
+    BACKTEST_ROLLING_WINDOW_GAP = "BACKTEST_ROLLING_WINDOW_GAP"
     # H-314 W4-2: Rollfenster (5/10 Jahre) laenger als die vollen Jahre.
     BACKTEST_ROLLING_WINDOW_SHORT = "BACKTEST_ROLLING_WINDOW_SHORT"
     # H-306 AUD-BT-04: Sub-Asset-Benchmark gibt es nur aus Jahresrenditen.

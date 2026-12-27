@@ -151,13 +151,36 @@ def _ccy(schedule: Mapping[str, Any]) -> str:
     return str(schedule.get("currency") or "CHF").upper()
 
 
-def whole_mode_drop_limits(schedule: Mapping[str, Any]) -> list[int]:
-    """H-324 P2-7: Stufengrenzen (Rappen), an denen die Gebuehr im Modus
-    «ganzes Vermoegen» sinkt (naechster Satz tiefer). Marginal: nie (stetig)."""
+def whole_mode_drops(schedule: Mapping[str, Any], linear_rates: Mapping[str, Any] | None = None,
+                     ) -> list[tuple[int, int, int]]:
+    """H-340 C-H340-02: (Grenze, Gebuehr bei der Grenze, Gebuehr einen Rappen/Cent
+    darueber) fuer jede Stufengrenze, an der die EFFEKTIVE Gebuehr wirklich sinkt.
+
+    Effektiv heisst: Staffel inkl. Minimum und Pauschale, auf Rappen gerundet
+    (ohne MWST, wie die Kostenzeile). Mit ``linear_rates`` (sonstige lineare
+    Jahressaetze der Vereinbarung) muss zusaetzlich die Summe aller Jahres-
+    gebuehren sinken. Ein Satzwechsel, den das Minimum auffaengt, ist kein
+    Gebuehrensprung. Marginal: nie (stetig).
+    """
     if not isinstance(schedule, Mapping) or schedule.get("mode") == MODE_MARGINAL:
         return []
     tiers = _tiers(schedule)
-    return [int(hi) for (hi, bps), (_nhi, nbps) in zip(tiers, tiers[1:]) if hi is not None and nbps < bps]
+    only = {"rates": {}, SCHEDULE_KEY: schedule}
+    full = {"rates": dict(linear_rates or {}), SCHEDULE_KEY: schedule}
+    drops = []
+    for (hi, bps), (_nhi, nbps) in zip(tiers, tiers[1:]):
+        if hi is None or nbps >= bps:
+            continue
+        at, above = annual_fee_rappen(only, int(hi)), annual_fee_rappen(only, int(hi) + 1)
+        if above < at and annual_fee_rappen(full, int(hi) + 1) < annual_fee_rappen(full, int(hi)):
+            drops.append((int(hi), at, above))
+    return drops
+
+
+def whole_mode_drop_limits(schedule: Mapping[str, Any], linear_rates: Mapping[str, Any] | None = None,
+                           ) -> list[int]:
+    """H-324 P2-7 / H-340: Grenzen (Rappen), an denen die effektive Gebuehr sinkt."""
+    return [limit for limit, _at, _above in whole_mode_drops(schedule, linear_rates)]
 
 
 def schedule_tiers_text(schedule: Mapping[str, Any]) -> str:
@@ -181,6 +204,7 @@ def schedule_tiers_text(schedule: Mapping[str, Any]) -> str:
 
 __all__ = [
     "whole_mode_drop_limits",
+    "whole_mode_drops",
     "ANNUAL_LINEAR_KEYS",
     "EXACT_DENOMINATOR",
     "MODE_MARGINAL",

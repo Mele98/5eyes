@@ -284,16 +284,19 @@ def test_whole_mode_with_falling_rates_is_disclosed():
     assert whole_mode_drop_limits(SCHED) == []  # marginal: stetig
     res = preview_fee_schedule(FeeSchedulePreviewRequest(
         fee_agreement={**REST, "schedule": whole}, amount_rappen=10_000_000), None)
-    assert res.warnings == [ct.FEE_SCHEDULE_WHOLE_DROP_TEXT.format(limit="CHF 100'000")]
+    # H-340: mit beiden effektiven Beträgen (Satz 1.00 % -> 0.60 % auf das ganze Vermögen)
+    assert res.warnings == [ct.FEE_SCHEDULE_WHOLE_DROP_TEXT.format(
+        limit="CHF 100'000", at="CHF 1'000", above="CHF 600")]
 
 
 def test_cost_disclosure_names_the_whole_mode_drop():
     from services import cost_disclosure as cd
 
-    summary = {"tiers_text": "x", "minimum_fee_rappen": None, "flat_fee_rappen": None, "effective_bps": 100,
-               "whole_drop_limits_rappen": [10_000_000]}
+    whole = dict(SCHED, mode="whole", minimum_fee_rappen=None, flat_fee_rappen=None)
+    summary = {"tiers_text": "x", "mode": "whole", "tiers": whole["tiers"], "minimum_fee_rappen": None,
+               "flat_fee_rappen": None, "effective_bps": 100, "whole_drop_limits_rappen": [10_000_000]}
     texts = cd._fee_schedule_texts(summary, None, 10_000_000)
-    assert texts[-1] == ct.FEE_SCHEDULE_WHOLE_DROP_TEXT.format(limit="CHF 100'000")
+    assert texts[-1] == ct.FEE_SCHEDULE_WHOLE_DROP_TEXT.format(limit="CHF 100'000", at="CHF 1'000", above="CHF 600")
     assert len(cd._fee_schedule_texts({**summary, "whole_drop_limits_rappen": []}, None, 1)) == len(texts) - 1
 
 

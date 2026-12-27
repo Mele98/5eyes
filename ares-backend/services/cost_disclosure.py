@@ -23,6 +23,7 @@ from core.cost_impact import cost_impact_table, horizons_with, run_inputs as run
 from core.fee_schedule import (
     annual_fee_float, annual_fee_rappen, effective_fee_bps, schedule_amount_text, schedule_tiers_text,
     whole_mode_drop_limits,
+    whole_mode_drops,
 )
 from core.fee_agreement import (  # R-00c: eine MWST-Quelle fuer Kostenausweis und Prognose
     FEE_SCHEDULE_CURRENCY_MISMATCH,
@@ -890,11 +891,13 @@ def calculate_cost_disclosure(
     warnings: list[str] = []
 
     configured_annual_keys: set[str] = set()
+    linear_rates: dict[str, int] = {}  # H-340: sonstige Jahressaetze fuer die Sprungpruefung
     for keys, label in _ANNUAL_RATE_KEYS:
         key, rate = _first_present_rate(fee_data, keys)
         if key is None:
             continue
         configured_annual_keys.add(key)
+        linear_rates[key] = int(rate or 0)
         items.append(_rate_item(
             key=key,
             label=label,
@@ -945,7 +948,10 @@ def calculate_cost_disclosure(
             # P2-1 (H-324): derselbe ganze bp-Wert wie die Kostenzeile (eine Quelle, kein Float-Weg)
             "effective_bps": item["rate_bps"],
             "tiers_text": schedule_tiers_text(fee_schedule),
-            "whole_drop_limits_rappen": whole_mode_drop_limits(fee_schedule),  # H-324 P2-7
+            "whole_drop_limits_rappen": whole_mode_drop_limits(fee_schedule, linear_rates),  # H-324 P2-7
+            # H-340 C-H340-02: beide effektiven Betraege je Grenze (Beleg fuer den Text)
+            "whole_drops": [{"limit_rappen": lim, "fee_at_rappen": at, "fee_above_rappen": above}
+                            for lim, at, above in whole_mode_drops(fee_schedule, linear_rates)],
         }
 
     service_fee_known = bool(configured_annual_keys)
@@ -1398,17 +1404,22 @@ def _fee_schedule_texts(summary: Mapping[str, Any], vat_summary: Mapping[str, An
     """H-314 §10 Staffeltext; c_eff hier ohne MWST (die MWST steht als eigene Zeile)."""
     ccy = str(summary.get("currency") or "CHF")  # H-329 N1: Waehrung der Staffel
     texts = [_terms.FEE_SCHEDULE_TEXT.format(tiers=summary["tiers_text"])]
-    if summary.get("minimum_fee_rappen") is not None:
+    if summary.get("minimum_fee_rappen"):  # H-340: Minimum 0 = kein Minimum, kein Satz «EUR 0»
         texts.append(_terms.FEE_SCHEDULE_MINIMUM_TEXT.format(
             minimum=schedule_amount_text(summary["minimum_fee_rappen"], ccy)))
     if summary.get("flat_fee_rappen"):
         texts.append(_terms.FEE_SCHEDULE_FLAT_TEXT.format(flat=schedule_amount_text(summary["flat_fee_rappen"], ccy)))
     if summary.get("effective_bps") is not None:
         texts.append(_terms.FEE_SCHEDULE_EFFECTIVE_TEXT.format(c_eff=_bps_text(int(summary["effective_bps"]))))
-    limits = summary.get("whole_drop_limits_rappen") or []
-    if limits:
+    limits = set(summary.get("whole_drop_limits_rappen") or [])
+    schedule = {key: summary.get(key) for key in ("mode", "tiers", "minimum_fee_rappen", "flat_fee_rappen")}
+    drops = [{"limit_rappen": lim, "fee_at_rappen": at, "fee_above_rappen": above}
+             for lim, at, above in whole_mode_drops(schedule) if lim in limits] if limits else []
+    for drop in drops:  # H-340: nur belegte Spruenge (Liste schon effektiv geprueft), mit Betraegen
         texts.append(_terms.FEE_SCHEDULE_WHOLE_DROP_TEXT.format(
-            limit=" bzw. ".join(schedule_amount_text(limit, ccy) for limit in limits)))
+            limit=schedule_amount_text(drop["limit_rappen"], ccy),
+            at=schedule_amount_text(drop["fee_at_rappen"], ccy),
+            above=schedule_amount_text(drop["fee_above_rappen"], ccy)))
     return texts
 
 

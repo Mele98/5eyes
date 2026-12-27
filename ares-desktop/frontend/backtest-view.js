@@ -166,6 +166,8 @@ function btRelativeEls(data){
       rows.push(r);
     });
     out.push(btTable(head, rows, 'bt-relative-table'));
+    // H-340: ganze Laufzeit mit Lücke benannt (Rollfenster nur lückenlos)
+    if((win.standard || {}).start_year != null && win.standard.note) out.push(btEl('div', win.standard.note, 'font-size:12px;color:var(--n5)'));
     if(reasons.length) out.push(btEl('div', BT_NM + ': ' + reasons.join(' '), 'font-size:12px;color:var(--n5)'));
     // H-329 N5: der Warnsatz sagt schon, was nicht ausgewiesen ist (kein Doppel);
     // ohne verborgenen Wert (alles «nicht messbar») kein Warnsatz.

@@ -16,6 +16,8 @@ from reportlab.platypus import CondPageBreak, Flowable, KeepTogether, PageBreak,
 
 from core.customer_terms import (
     BACKTEST_HEAD_FEE_SCHEDULE_CURRENCY_TEXT,  # H-336 d
+    BACKTEST_FEE_NOT_CALCULATED_CELL,  # H-340
+    BACKTEST_FEE_NOT_CALCULATED_TEXT,  # H-340
     BACKTEST_ANNUAL_TABLE_TEXT,
     BACKTEST_CAGR_DIFF_TEXT,
     BACKTEST_FEE_ROUNDING_NOTE_TEXT,
@@ -845,9 +847,14 @@ def _fee_table_rows(data: BacktestData, currency: str) -> list[tuple[str, ...]]:
                                     data.benchmark_gross_wealth_path_rappen, data.benchmark_wealth_path_rappen,
                                     currency, data.value_basis))
         else:
-            rows.append(_fee_values("Benchmark", "keine (" + benchmark_basis_short(0, data.data_source_series) + ")",
-                                    data.benchmark_wealth_path_rappen, data.benchmark_wealth_path_rappen,
-                                    currency, data.value_basis))
+            # H-340 C-H340-07: nur vor Gebühren gerechnet -> Netto und Kostenwirkung
+            # nicht berechnet (nie die Bruttoreihe als «netto», nie CHF 0).
+            gross_end = _path_end_rappen(data.benchmark_wealth_path_rappen)
+            gross_text = (format_index_value(gross_end) if data.value_basis == "index"
+                          else _format_chf(gross_end, currency))
+            dash = BACKTEST_FEE_NOT_CALCULATED_CELL
+            rows.append(("Benchmark", BACKTEST_FEE_NOT_CALCULATED_TEXT.format(
+                basis=benchmark_basis_short(0, data.data_source_series)), gross_text, dash, dash, dash))
     return rows
 
 

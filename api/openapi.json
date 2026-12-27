@@ -4082,6 +4082,13 @@
             ],
             "title": "End Year"
           },
+          "gap_years": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Gap Years",
+            "type": "array"
+          },
           "label": {
             "title": "Label",
             "type": "string"
@@ -11906,6 +11913,13 @@
             },
             "title": "Whole Drop Limits Rappen",
             "type": "array"
+          },
+          "whole_drops": {
+            "items": {
+              "$ref": "#/components/schemas/FeeScheduleWholeDrop"
+            },
+            "title": "Whole Drops",
+            "type": "array"
           }
         },
         "required": [
@@ -11913,6 +11927,30 @@
           "applies_to"
         ],
         "title": "FeeScheduleSummary",
+        "type": "object"
+      },
+      "FeeScheduleWholeDrop": {
+        "description": "H-340 C-H340-02: belegter Sprung der effektiven Gebuehr (ohne MWST, gerundet).",
+        "properties": {
+          "fee_above_rappen": {
+            "title": "Fee Above Rappen",
+            "type": "integer"
+          },
+          "fee_at_rappen": {
+            "title": "Fee At Rappen",
+            "type": "integer"
+          },
+          "limit_rappen": {
+            "title": "Limit Rappen",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "limit_rappen",
+          "fee_at_rappen",
+          "fee_above_rappen"
+        ],
+        "title": "FeeScheduleWholeDrop",
         "type": "object"
       },
       "FinalizeRequest": {

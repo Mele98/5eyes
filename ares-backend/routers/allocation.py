@@ -8,7 +8,7 @@ from datetime import date, datetime, timezone
 from typing import Annotated, Literal, Optional
 
 from core.fee_agreement import FeeAgreementInvalid, FeeScheduleInvalid, benchmark_side_fee_query, normalize_fee_agreement  # H-316 / H-324
-from core.fee_schedule import annual_fee_rappen, effective_fee_bps, schedule_amount_text, schedule_tiers_text, whole_mode_drop_limits  # H-324 P1-1 (d)
+from core.fee_schedule import annual_fee_rappen, effective_fee_bps, schedule_amount_text, schedule_tiers_text, whole_mode_drops  # H-324 P1-1 (d), H-340
 import json
 from types import SimpleNamespace
 
@@ -2380,14 +2380,16 @@ def preview_fee_schedule(
     fee = annual_fee_rappen(agreement, body.amount_rappen)
     bps = int(effective_fee_bps(agreement, body.amount_rappen))
     whole, frac = divmod(bps, 100)
-    limits = whole_mode_drop_limits(schedule)
+    # H-340 C-H340-02: nur belegte Spruenge der effektiven Gebuehr, mit Betraegen
+    drops = whole_mode_drops(schedule, (agreement.get("rates") or {}))
     ccy = str(schedule["currency"])
     return FeeSchedulePreviewResponse(
         valid=True, fee_rappen=fee, effective_bps=bps, tiers_text=schedule_tiers_text(schedule),
         text=FEE_SCHEDULE_PREVIEW_TEXT.format(amount=_amount_rappen_text(body.amount_rappen, ccy),
                                               fee=_amount_rappen_text(fee, ccy), c_eff=f"{whole}.{frac:02d}"),
         warnings=[FEE_SCHEDULE_WHOLE_DROP_TEXT.format(
-            limit=" bzw. ".join(_amount_rappen_text(x, ccy) for x in limits))] if limits else [],
+            limit=_amount_rappen_text(lim, ccy), at=_amount_rappen_text(at, ccy),
+            above=_amount_rappen_text(above, ccy)) for lim, at, above in drops],
     )
 
 

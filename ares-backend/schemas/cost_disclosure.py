@@ -190,6 +190,14 @@ class CostImpactOverTime(BaseModel):
     is_complete: bool = False
 
 
+class FeeScheduleWholeDrop(BaseModel):
+    """H-340 C-H340-02: belegter Sprung der effektiven Gebuehr (ohne MWST, gerundet)."""
+
+    limit_rappen: int
+    fee_at_rappen: int
+    fee_above_rappen: int
+
+
 class FeeScheduleSummary(BaseModel):
     """H-314 W4-3: vereinbarte Gebuehrenstaffel samt Kundentext."""
 
@@ -203,6 +211,7 @@ class FeeScheduleSummary(BaseModel):
     effective_bps: Optional[int] = None
     tiers_text: str = ""
     whole_drop_limits_rappen: list[int] = Field(default_factory=list)  # H-324 P2-7
+    whole_drops: list[FeeScheduleWholeDrop] = Field(default_factory=list)  # H-340 C-H340-02
     texts: list[str] = Field(default_factory=list)
 
 

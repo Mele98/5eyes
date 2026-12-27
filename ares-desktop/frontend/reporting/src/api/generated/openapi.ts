@@ -9093,6 +9093,8 @@ export interface components {
         BacktestWindowOut: {
             /** End Year */
             end_year?: number | null;
+            /** Gap Years */
+            gap_years?: number[];
             /** Label */
             label: string;
             /** Note */
@@ -11457,6 +11459,20 @@ export interface components {
             tiers_text?: string;
             /** Whole Drop Limits Rappen */
             whole_drop_limits_rappen?: number[];
+            /** Whole Drops */
+            whole_drops?: components["schemas"]["FeeScheduleWholeDrop"][];
+        };
+        /**
+         * FeeScheduleWholeDrop
+         * @description H-340 C-H340-02: belegter Sprung der effektiven Gebuehr (ohne MWST, gerundet).
+         */
+        FeeScheduleWholeDrop: {
+            /** Fee Above Rappen */
+            fee_above_rappen: number;
+            /** Fee At Rappen */
+            fee_at_rappen: number;
+            /** Limit Rappen */
+            limit_rappen: number;
         };
         /** FinalizeRequest */
         FinalizeRequest: {

@@ -457,7 +457,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # H-336 e: BacktestAnnualRowOut.benchmark_net_bps mit Beschreibung (Bedeutung bei
 # Benchmark vor Gebuehren); kein Feld/Pfad geaendert. Feld-Diff api/openapi.json:
 # 1 hinzugefuegte Zeile. Vorher 92a7265f...6fdbd4e.
-GOLDEN_OPENAPI_SHA256 = "22fdbfcc4ef78820ce5a3cbd02e568792e08f66c9e6d1f5b757e949593223a40"
+# H-340: nur Zusaetze -- BacktestWindowOut.gap_years (C-H340-04) und
+# FeeScheduleSummary.whole_drops + Schema FeeScheduleWholeDrop (C-H340-02).
+# Feld-Diff api/openapi.json: 54 hinzugefuegte Zeilen, keine entfernt. Vorher 22fdbfcc...223a40.
+GOLDEN_OPENAPI_SHA256 = "7b8d211653c34004432c768e7ca64f1dbccc5f089665a868c7a856acf8782e4d"
 
 _PROBE = """
 import hashlib, json

@@ -60,7 +60,10 @@ from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
     BACKTEST_NOT_EQUIVALENT_NOT_SHOWN_TEXT,
     BACKTEST_NOT_EQUIVALENT_TABLE_TEXT,
     BACKTEST_RELATIVE_NOT_MEASURABLE_TEXT,
+    BACKTEST_ROLLING_GAP_TEXT,  # H-340
     BACKTEST_ROLLING_SHORT_TEXT,
+    BACKTEST_WINDOW_GAP_NOTE_TEXT,  # H-340
+    BACKTEST_WINDOW_WHOLE_PERIOD_LABEL,  # H-340
     BACKTEST_ROUNDING_NOTE_TEXT,
     BACKTEST_TE_ZERO_TEXT,
     BACKTEST_WINDOW_LABELS,
@@ -932,13 +935,20 @@ def _last_year_end_ok(year: int, end_label: float) -> bool:
 
 def _calendar_year_returns(
     wealth_path: list[tuple[float, float]],
+    full_years: Iterable[int] | None = None,
 ) -> tuple[list[tuple[int, float]], list[dict]]:
     """(vollstaendige Jahre [(jahr, rendite_bps)], Teilperioden [{year,
     return_bps, from_label, to_label, from_date, to_date}]). Basis eines
     Jahres ist die letzte Beobachtung davor (Ankertag oder Vorjahresende).
     H-306 AUD-BT-01: die Jahresrenditen bleiben exakt (Gleitkomma-bps);
     gerundet wird in der Ausgabe. H-318a F-3: eine Teilperiode ist die
-    Rendite vom Basis- bis zum letzten Kurstag, nicht annualisiert."""
+    Rendite vom Basis- bis zum letzten Kurstag, nicht annualisiert.
+
+    H-340 C-H340-03: ``full_years`` ist die Jahresentscheidung des Aufrufers
+    (z. B. aus dem Handelskalender); ist sie gegeben, zaehlt GENAU diese Liste
+    als volle Jahre, sonst die Datumsregel. Jede Seite und jede Variante
+    erhaelt dieselbe Entscheidung (``_daily_full_year_decision``)."""
+    decided = None if full_years is None else frozenset(int(y) for y in full_years)
     by_year: dict[int, list[tuple[float, float]]] = {}
     for label, value in wealth_path[1:]:
         by_year.setdefault(int(math.floor(float(label))), []).append((float(label), float(value)))
@@ -953,7 +963,7 @@ def _calendar_year_returns(
             start_ok = yr - 1 + YEAR_END_MIN_FRAC <= prev_label <= yr + YEAR_START_MAX_FRAC
             end_ok = (_last_year_end_ok(yr, end_label) if yr == years[-1]
                       else end_label >= yr + YEAR_END_MIN_FRAC)
-            if start_ok and end_ok:
+            if (start_ok and end_ok) if decided is None else (yr in decided):
                 yearly.append((yr, ret))
             else:
                 partial.append({"year": yr, "return_bps": int(round(ret)),
@@ -962,6 +972,14 @@ def _calendar_year_returns(
                                 "to_date": _date_of_label(end_label).isoformat()})
         prev_label, prev_val = end_label, end_val
     return yearly, partial
+
+
+def _year_returns(wealth_path: list[tuple[float, float]], full_years: Iterable[int] | None):
+    """H-340 C-H340-03: einzige Weiche zur Jahresentscheidung (ohne Liste die
+    Datumsregel, sonst genau die uebergebene Liste)."""
+    if full_years is None:
+        return _calendar_year_returns(wealth_path)
+    return _calendar_year_returns(wealth_path, full_years)
 
 
 # H-294: hoechstens DAILY_MAX_GAP_DAYS Kalendertage zwischen zwei Beobachtungen,
@@ -992,6 +1010,7 @@ def compute_metrics_daily(
     *,
     risk_free_bps: int | Sequence[float] | None,
     periods_per_year: int = DAILY_PERIODS_PER_YEAR,
+    full_years: Iterable[int] | None = None,
 ) -> dict:
     """Asset-Manager-Metriken für den täglichen Pfad.
 
@@ -1057,7 +1076,7 @@ def compute_metrics_daily(
     # Kalenderjahre (Basis spaetestens Anfang Januar bzw. Ende Vorjahr, letzte
     # Beobachtung ab ~20. Dezember). Der Ankertag ist Basis, keine Jahresrendite;
     # Teilperioden stehen gesondert in partial_periods.
-    yearly, partial_periods = _calendar_year_returns(wealth_path_rappen)
+    yearly, partial_periods = _year_returns(wealth_path_rappen, full_years)  # H-340
 
     if yearly:
         best = max(yearly, key=lambda t: t[1])
@@ -1142,6 +1161,7 @@ def _build_daily_path_views(
     series: list[tuple[Date, Mapping[str, int]]],
     risk_free_bps: int | Sequence[int] | None,
     fee_bps_per_year: float = 0,
+    full_years: Iterable[int] | None = None,
 ) -> dict:
     """Rebal- + No-Rebal-Pfad für den Daily-Modus inkl. Metriken (Vollpfad)
     und downgesampelten Chart-Pfaden. BT-02: Kosten wie im Jahresmodus; bei
@@ -1158,10 +1178,11 @@ def _build_daily_path_views(
             # H-306 AUD-BT-01: Kennzahlen aus dem exakten Pfad, nicht aus Rappen-/bp-Rundungen.
             metrics = compute_metrics_daily(
                 path["wealth_path_exact"], path["period_returns_exact_bps"], risk_free_bps=risk_free_bps,
+                full_years=full_years,  # H-340: dieselbe Jahresentscheidung in jeder Variante
             )
             drawdown_full = compute_drawdown_path_float(full_wealth)
             exact = path["wealth_path_exact"]
-            yearly, partial = _calendar_year_returns(exact)
+            yearly, partial = _year_returns(exact, full_years)
             views[key] = {
                 "wealth_path_rappen": _downsample_points(full_wealth, MAX_PATH_POINTS, 1),
                 "annual_returns_bps": path["annual_returns_bps"],
@@ -1358,10 +1379,21 @@ _PERIOD_GATED_METRICS = (
 )
 
 
-def _full_calendar_years_daily(anchor: Date, last: Date) -> int:
+def _daily_full_year_decision(anchor: Date, dates: Sequence[Date]) -> list[int] | None:
+    """H-340 C-H340-03: EINE Jahresentscheidung je Tageslauf, an alle Stellen
+    durchgereicht (Kennzahlen, Jahreszeilen, Fenster, Periodenzaehler; beide
+    Vergleichsseiten, netto/brutto, mit/ohne Neugewichtung). ``None`` = die
+    Datumsregel von ``_calendar_year_returns``; der Handelskalender liefert hier
+    spaeter die Liste der vollen Jahre."""
+    return None
+
+
+def _full_calendar_years_daily(anchor: Date, last: Date, full_years: Iterable[int] | None = None) -> int:
     """Volle Kalenderjahre eines Tagespfads (Regel wie ``_calendar_year_returns``,
     H-318a F-3): Basis spaetestens am 1. Januar, das letzte Jahr nur mit
-    Beobachtung ab dem 28. Dezember."""
+    Beobachtung ab dem 28. Dezember. Mit ``full_years`` (H-340) genau diese."""
+    if full_years is not None:
+        return sum(1 for y in set(int(v) for v in full_years) if anchor.year <= y <= last.year)
     return sum(
         1 for y in range(anchor.year, last.year + 1)
         if anchor <= Date(y, 1, 1)
@@ -1369,13 +1401,13 @@ def _full_calendar_years_daily(anchor: Date, last: Date) -> int:
     )
 
 
-def daily_partial_years(dates: Sequence[Date]) -> list[dict]:
+def daily_partial_years(dates: Sequence[Date], full_years: Iterable[int] | None = None) -> list[dict]:
     """H-318a F-3: Teiljahre der Tagesachse ``[Anker, erster Kurstag, ...]``
     nach derselben Regel wie die Jahresrenditen (``_calendar_year_returns``):
     ``[{"year", "from_date", "to_date"}]`` (Basis- und letzter Kurstag)."""
     if len(dates) < 2:
         return []
-    _yearly, partial = _calendar_year_returns([(_float_year_label(d), 1.0) for d in dates])
+    _yearly, partial = _year_returns([(_float_year_label(d), 1.0) for d in dates], full_years)
     return [{"year": p["year"], "from_date": p["from_date"], "to_date": p["to_date"]} for p in partial]
 
 
@@ -1885,6 +1917,8 @@ def _run_strategy_backtest(
                     "requested_sub_asset_keys": sorted(benchmark_sub_weights_bps or {}),
                 }
                 warnings.append(sub_daily_status["message"])
+            # H-340 C-H340-03: eine Jahresentscheidung fuer alle Kanaele dieses Laufs.
+            year_decision = _daily_full_year_decision(anchor, [d for d, _r in daily_series])
             result = {
                 "mandate_id": str(mandate.id),
                 "initial_value_rappen": initial_value,
@@ -1902,13 +1936,13 @@ def _run_strategy_backtest(
                     None if soll_hidden else
                     _build_daily_path_views(
                         initial_value, soll_weights, anchor, daily_series, risk_free_bps,
-                        fee_bps_per_year=strategy_fee_deducted,
+                        fee_bps_per_year=strategy_fee_deducted, full_years=year_decision,
                     )
                 ),
                 "benchmark": (
                     _build_daily_path_views(
                         initial_value, benchmark_norm, anchor, daily_series, risk_free_bps,
-                        fee_bps_per_year=benchmark_fee_deducted,
+                        fee_bps_per_year=benchmark_fee_deducted, full_years=year_decision,
                     )
                     if benchmark_norm is not None else None
                 ),
@@ -1958,13 +1992,13 @@ def _run_strategy_backtest(
                                       "last_date": daily_series[-1][0].isoformat()}
             # H-318a F-3: Rand-Jahre ohne alle Kurstage sind Teiljahre -- nie
             # still als volles Jahr, sichtbar als Hinweis (App, API, PDF).
-            result["partial_years"] = daily_partial_years([anchor] + [d for d, _r in daily_series])
+            result["partial_years"] = daily_partial_years([anchor] + [d for d, _r in daily_series], year_decision)
             partial_note = partial_years_notice(result["partial_years"])
             if partial_note:
                 warnings.append(partial_note)
             return _finalize_period(
                 result,
-                full_years=_full_calendar_years_daily(anchor, daily_series[-1][0]),
+                full_years=_full_calendar_years_daily(anchor, daily_series[-1][0], year_decision),
                 available_years=daily_years,
                 requested_start_year=start_year,
                 requested_end_year=end_year,
@@ -2444,15 +2478,25 @@ def relative_backtest_payload(result: Mapping[str, Any], benchmark_key: str | No
     common = sorted(set(years_s) & set(years_b)) if years_b is not None else sorted(years_s)
     windows = standard_windows(common)
     out_windows: dict[str, Any] = {"full_years": windows["full_years"]}
+    gap_text = ", ".join(str(y) for y in windows["gap_years"])
     for key in WINDOW_KEYS:
         span = windows.get(key)
         status = windows["status"].get(key)
+        gap = bool(status) and status["reason_code"] == ReasonCode.BACKTEST_ROLLING_WINDOW_GAP.value
         out_windows[key] = {
-            "label": BACKTEST_WINDOW_LABELS[key],
+            # H-340 C-H340-04: mit Luecke ist das Standardfenster die ganze Laufzeit (so beschriftet).
+            "label": (BACKTEST_WINDOW_WHOLE_PERIOD_LABEL if key == "standard" and gap_text
+                      else BACKTEST_WINDOW_LABELS[key]),
             "start_year": span[0] if span else None, "end_year": span[1] if span else None,
             "years": (span[1] - span[0] + 1) if span else None,
-            "reason_code": ReasonCode.BACKTEST_ROLLING_WINDOW_SHORT.value if status else None,
-            "note": BACKTEST_ROLLING_SHORT_TEXT.format(n=status["full_years"]) if status else None,
+            "gap_years": list(windows["gap_years"]) if key == "standard" else [],
+            "reason_code": (ReasonCode.BACKTEST_ROLLING_WINDOW_GAP.value if gap
+                            else ReasonCode.BACKTEST_ROLLING_WINDOW_SHORT.value if status else None),
+            "note": (BACKTEST_ROLLING_GAP_TEXT.format(gap=gap_text, start=status["block"][0],
+                                                      end=status["block"][1], n=status["contiguous_years"])
+                     if gap else BACKTEST_ROLLING_SHORT_TEXT.format(n=status["full_years"]) if status
+                     else BACKTEST_WINDOW_GAP_NOTE_TEXT.format(start=span[0], end=span[1], gap=gap_text)
+                     if key == "standard" and gap_text and span else None),
         }
     gross_s, gross_b = (_full_years(e) if e is not None else None for e in sides["gross"])
     table = annual_return_table(

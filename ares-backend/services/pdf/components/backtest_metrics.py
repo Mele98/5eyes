@@ -566,6 +566,9 @@ def make_windows_table(windows: Mapping, relative: Mapping, *, gross_only: bool,
         reasons = list(dict.fromkeys(reasons))
     foot = ([f"{METRIC_NOT_MEASURABLE}: " + " ".join(reasons)] if reasons else []) + (
         [str(warn)] if warn else [f"{t}." for t in not_shown])
+    standard = windows.get("standard") or {}
+    if standard.get("start_year") is not None and standard.get("note"):
+        foot.insert(0, str(standard["note"]))  # H-340: ganze Laufzeit mit Lücke benannt
     if foot:
         data.append([_text_cell(" ".join(foot), right=False)] + [""] * (1 + 3 * len(groups)))
     page_width, _ = PAGE_SIZE

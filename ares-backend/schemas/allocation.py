@@ -796,6 +796,8 @@ class BacktestWindowOut(_BacktestOpen):
     start_year: Optional[int] = None
     end_year: Optional[int] = None
     years: Optional[int] = None
+    # H-340 C-H340-04: fehlende volle gemeinsame Jahre in der Spanne (nur Standard).
+    gap_years: list[int] = Field(default_factory=list)
     reason_code: Optional[str] = None
     note: Optional[str] = None
 
