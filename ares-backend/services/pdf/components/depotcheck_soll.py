@@ -364,9 +364,16 @@ CREDIT_GROUP_ROWS = (
 def make_credit_quality_table(block: Mapping) -> Table:
     """H-314 W4-6: Bonität der Obligationen heute und in der Strategie
     (Anteil am Obligationenbetrag, Summe 100 %)."""
+    rows = [["Bonität", "Heute", "Strategie"]]
+    view = block.get("anzeige")
+    if isinstance(view, list):
+        # C-H333-07: Anzeige des Servers (Zehntelprozent nach groesstem Rest aus den
+        # Rohbetraegen, Summe 100.0 %, ohne Nullkategorien) -- dieselbe wie die App.
+        rows.extend([row["label"], row["heute"], row["strategie"]] for row in view)
+        return _styled_table(rows, [0.56, 0.22, 0.22], right_from=1)
+    # Aeltere gespeicherte Bloecke ohne ``anzeige``: unveraendert wie gespeichert.
     ist = block.get("ist") or {}
     soll = block.get("soll")
-    rows = [["Bonität", "Heute", "Strategie"]]
     for label, key in CREDIT_GROUP_ROWS:
         rows.append([
             label,

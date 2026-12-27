@@ -41,6 +41,19 @@
     });
     var thead = el('thead'); thead.appendChild(head); table.appendChild(thead);
     var tbody = el('tbody');
+    // C-H333-07: Zeilen fertig vom Server (Summe 100.0 %, ohne Nullkategorien),
+    // dieselben wie im PDF; aeltere Depot-Checks ohne ``anzeige`` wie gespeichert.
+    if (Array.isArray(block.anzeige)) {
+      block.anzeige.forEach(function (row) {
+        var tr = el('tr');
+        tr.appendChild(el('td', B, row.label));
+        tr.appendChild(el('td', B + ';text-align:right;font-weight:600', row.heute));
+        tr.appendChild(el('td', B + ';text-align:right', row.strategie === '-' ? '—' : row.strategie));
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+      return table;
+    }
     CREDIT_ROWS.forEach(function (row) {
       var tr = el('tr');
       tr.appendChild(el('td', B, row[0]));
