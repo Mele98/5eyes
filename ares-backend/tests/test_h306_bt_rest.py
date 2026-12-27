@@ -1,0 +1,407 @@
+"""H-306 Restbefunde Backtest (Agent btrest), CIO-Massstab.
+
+Je Abschnitt ein Befund aus der Merkliste btpres (H-284): rote Probe ohne Fix,
+Mutationsnachweis im PR-Text.
+"""
+from __future__ import annotations
+
+import datetime as _dt
+import json as _json
+import re
+import uuid as _uuid
+from pathlib import Path
+
+import pytest
+
+from models.mandates import Mandate
+from tests.test_h292_bt01_backtest_fx import _annual, _fx, _mandate, _run, sf  # noqa: F401
+
+BACKEND = Path(__file__).resolve().parents[1]
+BAL = {"equities": 4500, "bonds": 3500, "real_estate": 1000, "alternatives": 500, "liquidity": 500}
+
+# ---------------------------------------------------------------------------
+# Punkt 7: keine Drittindex-/Anbieternamen im Stress-Katalog (Markenregel).
+# ---------------------------------------------------------------------------
+_THIRD_PARTY_INDEX_NAMES = re.compile(
+    r"MSCI|Bloomberg|HFRX|EPRA|NAREIT|\bSXI\b|S&P|FTSE|\bSPI\b|Euribor|SARON|Global[- ]Agg",
+)
+
+
+def test_stress_catalog_source_names_no_third_party_index():
+    text = (BACKEND / "services" / "backtest_stress.py").read_text(encoding="utf-8")
+    hits = sorted({m.group(0) for m in _THIRD_PARTY_INDEX_NAMES.finditer(text)})
+    assert hits == [], f"Drittindex-Namen in backtest_stress.py: {hits}"
+
+
+# ---------------------------------------------------------------------------
+# Punkt 2: Zeitraum vor Datenbeginn bzw. nach Datenende -> typisiert abgelehnt
+# (nie still gekuerzt); Schnellwahl nur bei vorhandenen Daten.
+# ---------------------------------------------------------------------------
+_DE = ("Aktien", "Obligationen", "Immobilien", "Alternative", "Liquiditaet")
+
+
+def _years(SF, first, last, bps=500):
+    for y in range(first, last + 1):
+        _annual(SF, y, {de: bps for de in _DE}, currency="CHF")
+
+
+@pytest.mark.parametrize("start,end", [(2000, None), (2000, 2024), (2015, 2026)])
+def test_period_before_data_start_is_refused_not_shortened(sf, start, end):  # noqa: F811
+    _years(sf, 2003, 2024)
+    mid = _mandate(sf, weights=BAL)
+    res = _run(sf, mid, start_year=start, end_year=end, production_mode=False)
+    assert res["soll"] is None
+    blocked = res["blocked"]
+    assert blocked["reason_code"] == "BACKTEST_PERIOD_OUTSIDE_DATA"
+    assert blocked["available_start_year"] == 2003 and blocked["available_end_year"] == 2024
+    assert "2003–2024" in blocked["message"]
+    assert res["available_years"][0] == 2003
+
+
+def test_period_inside_data_still_runs(sf):  # noqa: F811
+    _years(sf, 2003, 2024)
+    mid = _mandate(sf, weights=BAL)
+    res = _run(sf, mid, start_year=2008, production_mode=False)
+    assert res["soll"] is not None and res["start_year"] == 2008 and res.get("blocked") is None
+
+
+def test_daily_period_before_data_start_is_refused(sf):  # noqa: F811
+    from models.snapshots import AssetClassPriceHistory
+
+    t = _dt.datetime.now(_dt.UTC).isoformat()
+    with sf() as s:
+        d = _dt.date(2014, 12, 31)
+        price = 10000
+        while d <= _dt.date(2020, 12, 31):
+            if d.weekday() < 5:
+                for de in _DE:
+                    s.add(AssetClassPriceHistory(id=str(_uuid.uuid4()), asset_class=de, price_date=d.isoformat(),
+                                                 close_rappen=price, currency="CHF", source="t",
+                                                 created_at=t, updated_at=t))
+                price += 1
+            d += _dt.timedelta(days=1)
+        s.commit()
+    _years(sf, 2003, 2024)
+    mid = _mandate(sf, weights=BAL)
+    res = _run(sf, mid, start_year=2010, resolution="daily", production_mode=False)
+    assert res.get("blocked", {}).get("reason_code") == "BACKTEST_PERIOD_OUTSIDE_DATA", res.get("warnings")
+    ok = _run(sf, mid, start_year=2016, resolution="daily", production_mode=False)
+    assert ok.get("blocked") is None and ok["start_year"] == 2016
+
+
+def test_app_presets_are_gated_by_available_years():
+    from tests.monolith_source import read_monolith_bundle
+
+    bundle = read_monolith_bundle()
+    for year in ("2000", "2008"):
+        tag = bundle[bundle.index(f"btSetHorizonPreset('{year}')"):]
+        tag = tag[:tag.index(">")]
+        assert f'data-bt-preset="{year}"' in tag and " disabled" in tag
+    view = (BACKEND.parent / "ares-desktop" / "frontend" / "backtest-view.js").read_text(encoding="utf-8")
+    assert "function btUpdatePresets(years)" in view and "Nicht verfügbar: Daten erst ab" in view
+    body = bundle[bundle.index("function btRender(data){"):]
+    body = body[:body.index("\n}\n")]
+    assert "btAvailableRange(avail, data)" in body
+
+
+# ---------------------------------------------------------------------------
+# Punkt 1: Stresszahlen in der Referenzwaehrung des Mandats (Kurse des
+# Stresszeitraums); ohne Kurse typisiert nicht ausgewiesen, nie ein Lokalwert.
+# Orakel: eigene Rechnung aus den Katalog-Eingaben (Werte unten abgeschrieben
+# aus der Katalogtabelle = Eingangsdaten) und den gesetzten Kursen.
+# ---------------------------------------------------------------------------
+# Katalogeingaben (bps) und Notierungswaehrung je Klasse
+_GFC = [  # 2008, 2009 -- H-317: belegte Werte (vorher -4200/1000/-3700/-2300/200, 3000/700/3500/1600/50)
+    {"equities": -4071, "bonds": 524, "real_estate": -3773, "alternatives": 432, "liquidity": 158},
+    {"equities": 2999, "bonds": 593, "real_estate": 2799, "alternatives": 2504, "liquidity": 2},
+]
+_CCY = {"equities": "USD", "bonds": "USD", "real_estate": "USD", "alternatives": "USD", "liquidity": "CHF"}
+# CHF je Einheit (synthetisch)
+USD_CHF = {"2007-12-31": 1.1300, "2008-12-31": 1.0600, "2009-12-31": 1.0300,
+           "2019-12-31": 0.9680, "2020-03-23": 0.9800, "2020-12-31": 0.8850,
+           "2021-12-31": 0.9120, "2022-12-30": 0.9250}
+EUR_CHF = {"2007-12-31": 1.6550, "2008-12-31": 1.4850, "2009-12-31": 1.4840,
+           "2019-12-31": 1.0870, "2020-03-23": 1.0580, "2020-12-31": 1.0800,
+           "2021-12-31": 1.0360, "2022-12-30": 0.9850}
+
+
+def _seed_fx(SF):
+    _fx(SF, "USD", [(d, int(round(r * 10000))) for d, r in USD_CHF.items()])
+    _fx(SF, "EUR", [(d, int(round(r * 10000))) for d, r in EUR_CHF.items()])
+
+
+def _chf_per(ccy, d):
+    if ccy == "CHF":
+        return 1.0
+    table = USD_CHF if ccy == "USD" else EUR_CHF
+    return table.get(d) or table[d.replace("-12-31", "-12-30")]
+
+
+def _oracle(entries, windows, weights, ref):
+    path, peak, mdd = 1.0, 1.0, 0.0
+    for entry, (d0, d1) in zip(entries, windows):
+        port = 0.0
+        for b, w in weights.items():
+            r = entry[b] / 1e4
+            c = _CCY[b]
+            if c != ref and w:
+                fx0 = _chf_per(c, d0) / _chf_per(ref, d0)
+                fx1 = _chf_per(c, d1) / _chf_per(ref, d1)
+                r = (1 + r) * fx1 / fx0 - 1
+            port += w / 1e4 * r
+        path *= 1 + port
+        peak = max(peak, path)
+        mdd = max(mdd, (peak - path) / peak)
+    return (path - 1) * 1e4, mdd * 1e4
+
+
+def _replays(SF, mid):
+    from services.backtest_stress import compute_stress_replays
+
+    with SF() as s:
+        return compute_stress_replays(s, s.get(Mandate, mid))
+
+
+@pytest.mark.parametrize("ref", ["CHF", "EUR"])
+def test_stress_gfc_is_converted_into_reference_currency(sf, ref):  # noqa: F811
+    _seed_fx(sf)
+    mid = _mandate(sf, base_currency=ref, weights=BAL)
+    out = _replays(sf, mid)
+    gfc = {s["id"]: s for s in out["scenarios"]}["global_financial_crisis_2008"]
+    cum, mdd = _oracle(_GFC, [("2007-12-31", "2008-12-31"), ("2008-12-31", "2009-12-31")], BAL, ref)
+    assert abs(gfc["cumulative_return_bps"] - cum) <= 1, (gfc["cumulative_return_bps"], cum)
+    assert abs(gfc["max_drawdown_bps"] - mdd) <= 1, (gfc["max_drawdown_bps"], mdd)
+    assert out["reference_currency"] == ref and out["currency_converted"] is True
+    assert out["scenario_return_currency"] == "reference_currency_unhedged"
+    assert f"in {ref} umgerechnet" in out["currency_note"]
+
+
+def test_stress_covid_phases_use_phase_rates(sf):  # noqa: F811
+    _seed_fx(sf)
+    mid = _mandate(sf, base_currency="CHF", weights=BAL)
+    covid = {s["id"]: s for s in _replays(sf, mid)["scenarios"]}["covid_2020"]
+    entries = [  # H-317: belegte Phasenwerte (exakt auf die Kursfenster)
+        {"equities": -3178, "bonds": 66, "real_estate": -3819, "alternatives": 238, "liquidity": -16},
+        {"equities": 6989, "bonds": 680, "real_estate": 4884, "alternatives": 2128, "liquidity": -54},
+    ]
+    cum, mdd = _oracle(entries, [("2019-12-31", "2020-03-23"), ("2020-03-23", "2020-12-31")], BAL, "CHF")
+    assert abs(covid["cumulative_return_bps"] - cum) <= 1
+    assert abs(covid["max_drawdown_bps"] - mdd) <= 1
+
+
+def test_stress_without_fx_for_period_is_typed_not_local(sf):  # noqa: F811
+    _seed_fx(sf)  # keine Kurse vor 2007 -> Dotcom und 1973/74 nicht umrechenbar
+    mid = _mandate(sf, base_currency="CHF", weights=BAL)
+    out = _replays(sf, mid)
+    shown = {s["id"] for s in out["scenarios"]}
+    missing = {u["id"]: u for u in out["unavailable_scenarios"]}
+    assert shown == {"global_financial_crisis_2008", "covid_2020", "bonds_crash_2022"}
+    assert set(missing) == {"dotcom_2000_2002", "stagflation_1973_1974"}
+    assert all(u["reason_code"] == "BACKTEST_FX_RATE_MISSING" and u["message"] for u in missing.values())
+    assert "Nicht ausgewiesen: Dotcom-Crash 2000-2002 und Ölkrise + Stagflation 1973-1974" in out["currency_note"]
+
+
+def test_stress_no_fx_at_all_gives_warning_not_numbers(sf):  # noqa: F811
+    mid = _mandate(sf, base_currency="CHF", weights=BAL)
+    out = _replays(sf, mid)
+    assert out["scenarios"] == [] and len(out["unavailable_scenarios"]) == 5
+    assert out["warning"] == out["currency_note"]
+
+
+def test_stress_pure_reference_currency_needs_no_fx(sf):  # noqa: F811
+    mid = _mandate(sf, base_currency="CHF", weights={"equities": 0, "bonds": 0, "real_estate": 0,
+                                                     "alternatives": 0, "liquidity": 10000})
+    out = _replays(sf, mid)
+    assert len(out["scenarios"]) == 5 and out["unavailable_scenarios"] == []
+    gfc = {s["id"]: s for s in out["scenarios"]}["global_financial_crisis_2008"]
+    assert gfc["cumulative_return_bps"] == round(((1.0158 * 1.0002) - 1) * 1e4)  # H-317: Geldmarkt Schweiz belegt
+
+
+def test_depotcheck_binds_and_prints_the_converted_note(sf):  # noqa: F811
+    import inspect
+
+    from services import depot_check_snapshot
+    from services.pdf.documents import depotcheck
+
+    src = inspect.getsource(depot_check_snapshot.capture_depot_check_inputs)
+    assert '"currency_note": stress_full.get("currency_note")' in src
+    assert '"unavailable_scenarios"' in src
+    pdf_src = inspect.getsource(depotcheck)
+    assert "data.stress_currency_note or stress_legacy_local_note(ctx.base_currency)" in pdf_src
+
+
+def test_ab_stress_diff_never_fills_missing_side_with_zero():
+    from services.backtest_ab import _stress_diff
+
+    a = [{"id": "x", "label": "X", "period": "p", "cumulative_return_bps": -500, "max_drawdown_bps": 600}]
+    assert _stress_diff(a, []) == []
+
+
+def test_stress_stale_year_end_rate_is_not_carried_forward(sf):  # noqa: F811
+    # USD-Kurs per Ende 2008 fehlt (letzte Beobachtung 30.11.) -> GFC nicht umrechenbar.
+    _fx(sf, "USD", [("2007-12-31", 11300), ("2008-11-30", 10600), ("2009-12-31", 10300)])
+    mid = _mandate(sf, base_currency="CHF", weights=BAL)
+    out = _replays(sf, mid)
+    assert "global_financial_crisis_2008" in {u["id"] for u in out["unavailable_scenarios"]}
+    assert "global_financial_crisis_2008" not in {s["id"] for s in out["scenarios"]}
+
+
+# ---------------------------------------------------------------------------
+# Punkt 3: Flachdaten zeigen «0.0 %», nie «-0.0 %» bzw. «+0.0 %» (zentrale
+# Formatierung core.presentation_rounding.format_bps_loss_pct).
+# ---------------------------------------------------------------------------
+def _cell_texts(table) -> str:
+    out = []
+    for row in table._cellvalues:
+        for cell in row:
+            out.append(str(getattr(cell, "text", cell)))
+    return " | ".join(out)
+
+
+@pytest.mark.parametrize("bps,expected", [(0, "0.0 %"), (3, "0.0 %"), (4, "0.0 %"), (5, "-0.1 %"),
+                                          (1287, "-12.9 %"), (None, "—")])
+def test_loss_formatter_never_negative_zero(bps, expected):
+    from core.presentation_rounding import format_bps_loss_pct
+
+    assert format_bps_loss_pct(bps) == expected
+
+
+def test_backtest_metrics_flat_drawdown_is_zero_without_sign():
+    from services.pdf.components.backtest_metrics import make_backtest_metrics_table
+
+    flat = {"cagr_bps": 0, "vol_bps": 0, "sharpe_x100": None, "max_drawdown_bps": 0,
+            "best_year_bps": 0, "best_year_label": 2019, "worst_year_bps": 0, "worst_year_label": 2020,
+            "win_rate_x100": 0, "positive_years": 0, "negative_years": 0, "total_return_bps": 0,
+            "start_value_rappen": 100_00, "end_value_rappen": 100_00, "years_count": 5}
+    text = _cell_texts(make_backtest_metrics_table(flat, value_basis="index"))
+    assert "-0.0" not in text and "+0.0" not in text, text
+
+
+def test_stress_table_flat_scenario_is_zero_without_sign():
+    from services.pdf.components.stress_table import make_stress_table
+
+    rows = [{"id": "x", "label": "Flach", "period": "2020", "cumulative_return_bps": 3,
+             "max_drawdown_bps": 0, "recovery_months": None}]
+    text = _cell_texts(make_stress_table(rows))
+    assert "-0.0" not in text and "+0.0" not in text, text
+    assert "0.0 %" in text
+
+
+def test_depotcheck_negative_formatter_flat_zero():
+    from services.pdf.components.depotcheck_soll import _fmt_negative_bps
+
+    assert _fmt_negative_bps(0) == "0.0 %"
+
+
+# ---------------------------------------------------------------------------
+# Punkt 6: Gebuehrenannahme je Mandat (eingefrorene Vereinbarung des
+# Empfehlungslaufs der aktuellen Soll-Allokation, wie im Kostenausweis); sonst
+# die der Firma, ausdruecklich «nicht mandatsspezifisch».
+# ---------------------------------------------------------------------------
+_NA = ["management_fee_bps", "platform_fee_bps", "onboarding_fee_bps", "entry_fee_bps"]
+
+
+def _firm_fee(SF, advisory, custody):
+    from models.allocation import OptimizerPolicy
+
+    with SF() as s:
+        for pol in s.query(OptimizerPolicy).filter(OptimizerPolicy.is_current == 1).all():
+            pol.fee_model_json = _json.dumps({"default_advisory_fee_bps": advisory,
+                                              "custody_fee_bps": custody, "not_applicable": _NA})
+        s.commit()
+
+
+def _mandate_run(SF, mid, advisory, custody, status="Final"):
+    from models.allocation import TargetAllocation
+    from models.clients import Client
+    from models.review import RecommendationRun
+
+    t = _dt.datetime.now(_dt.UTC).isoformat()
+    with SF() as s:
+        m = s.get(Mandate, mid)
+        ta = s.query(TargetAllocation).filter(TargetAllocation.mandate_id == mid).one()
+        s.add(RecommendationRun(
+            id=str(_uuid.uuid4()), mandate_id=mid, client_id=m.client_id, target_allocation_id=ta.id,
+            policy_id=ta.policy_id, run_type="Initial", result_status=status, created_at=t, updated_at=t,
+            created_by=s.get(Client, m.client_id).advisor_id,
+            fee_assumptions_json=_json.dumps({"default_advisory_fee_bps": advisory, "custody_fee_bps": custody,
+                                              "not_applicable": _NA}),
+        ))
+        s.commit()
+
+
+def _notice(res, key="costs"):
+    return next(n["text"] for n in res["required_notices"] if n["key"] == key)
+
+
+def test_fee_agreement_of_the_mandate_run_is_used(sf):  # noqa: F811
+    _years(sf, 2015, 2024)
+    a = _mandate(sf, weights=BAL)
+    _firm_fee(sf, 100, 20)
+    _mandate_run(sf, a, 50, 0)
+    res = _run(sf, a, start_year=2015, end_year=2024, production_mode=False)
+    assert res["strategy_fee_bps"] == 50 and res["fee_source"] == "mandate_recommendation_run"
+    assert "Gebührenvereinbarung dieses Mandats" in _notice(res)
+    assert "Beratungsgebühr 0.50 %" in _notice(res)
+
+
+def test_fee_agreement_without_mandate_run_is_labelled_firm_wide(sf):  # noqa: F811
+    _years(sf, 2015, 2024)
+    b = _mandate(sf, weights=BAL)
+    _firm_fee(sf, 100, 20)
+    res = _run(sf, b, start_year=2015, end_year=2024, production_mode=False)
+    # H-318a F-1: ohne Lauf die Kostenbasis der Strategie (hier deren Policy-
+    # Version, die zugleich die heutige ist), nie pauschal die heutige Policy.
+    assert res["strategy_fee_bps"] == 120 and res["fee_source"] == "strategy_cost_basis"
+    assert "nicht mandatsspezifisch" in _notice(res)
+
+
+def test_fee_source_reaches_backtest_and_depotcheck_pdf_notices():
+    from services.pdf.components.backtest_metrics import backtest_notices
+
+    kw = dict(currency="CHF", resolution_used="annual", strategy_fee_bps=120, fee_basis="fee_agreement",
+              benchmark_fee_bps=0, benchmark_present=False,
+              fee_components=[{"key": "default_advisory_fee_bps", "label": "Beratungsgebühr", "bps": 120}],
+              return_currency="CHF", converted_currencies=(), return_basis_series=None)
+    mandate = " ".join(n["text"] for n in backtest_notices(**kw, fee_source="mandate_recommendation_run"))
+    firm = " ".join(n["text"] for n in backtest_notices(**kw, fee_source="firm_current_policy"))
+    assert "dieses Mandats" in mandate and "nicht mandatsspezifisch" in firm
+    import inspect
+
+    from services.pdf.documents import backtest as bt_pdf, depotcheck
+
+    assert "fee_source=data.fee_source" in inspect.getsource(bt_pdf._notices)
+    assert 'fee_source=performance.get("fee_source")' in inspect.getsource(depotcheck._performance_notices)
+
+
+# ---------------------------------------------------------------------------
+# Punkt 3 (Nachtrag): Drawdown-Diagramm und Beratungsbericht nutzen ebenfalls
+# den zentralen Verlust-Formatierer; kein von Hand vorangestelltes Minus mehr.
+# ---------------------------------------------------------------------------
+def test_drawdown_chart_axis_label_rounds_to_unsigned_zero():
+    from services.pdf.components.drawdown_chart import _fmt_neg_pct
+
+    assert _fmt_neg_pct(30) == "0 %"
+    assert _fmt_neg_pct(0) == "0 %"
+    assert _fmt_neg_pct(-1500) == "-15 %"
+
+
+def test_advisory_stress_cell_flat_drawdown_is_unsigned_zero():
+    from services.pdf.documents.advisory_report import _stress_drawdown_cell
+    from services.pdf.components.advisory_palette import make_advisory_styles
+
+    cell = _stress_drawdown_cell(3, 3, make_advisory_styles())
+    label = cell._cellvalues[0][0]
+    assert label.text == "0.0 %", label.text
+
+
+_HAND_MINUS = re.compile(r"""f["']-\{format_bps|["']-["']\s*\+\s*(?:_fmt_pct|format_bps)""")
+
+
+def test_no_hand_built_minus_before_percent_in_pdf_sources():
+    hits = []
+    for path in [*(BACKEND / "services" / "pdf").rglob("*.py")]:
+        for no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if _HAND_MINUS.search(line):
+                hits.append(f"{path.relative_to(BACKEND)}:{no}: {line.strip()}")
+    assert not hits, hits

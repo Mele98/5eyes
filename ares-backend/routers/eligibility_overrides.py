@@ -70,7 +70,7 @@ def _context(mandate_id: str, run_id: str, db: Session, current_user: User):
     try:
         return decision_context(db, mandate, run)
     except OverrideConflict as exc:
-        raise HTTPException(status_code=409, detail={"reason_code": exc.code, "message": exc.message})
+        raise HTTPException(status_code=409, detail={"reason_code": exc.code, "message": exc.message}) from exc
 
 
 def _row_out(row) -> dict:
@@ -127,7 +127,7 @@ def request_eligibility_override(
         )
     except LookupError as exc:
         db.rollback()
-        raise HTTPException(status_code=404, detail=str(exc))
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     except OverrideConflict as exc:
         db.rollback()
         raise _conflict(exc)
@@ -158,7 +158,7 @@ def approve_eligibility_override(
         )
     except LookupError as exc:
         db.rollback()
-        raise HTTPException(status_code=404, detail=str(exc))
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     except OverrideConflict as exc:
         db.rollback()
         raise _conflict(exc)
