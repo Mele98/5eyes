@@ -29,7 +29,7 @@ from services.market_data.sub_asset_backfill import backfill_sub_asset_annual_re
 from tests.test_d1_12_annual_calendar_year_end import _Agg, sf  # noqa: F401
 
 # Echte Tagesschlusskurse SMI (Kursindex) 20.-31.12.2007-2010, Abruf des
-# Pruefers A1179 (C:/tmp/a1179-probe/yahoo_bars.json). 24.12. und 31.12. sind
+# Pruefers A1179 (Probe yahoo_bars.json). 24.12. und 31.12. sind
 # an der SIX geschlossen; der Anbieter fuehrt sie mit dem Vortageskurs.
 SMI_DECEMBER = [
     ("2007-12-20", "8402.80"), ("2007-12-21", "8468.40"), ("2007-12-27", "8518.20"),
@@ -170,7 +170,7 @@ def test_index_without_calendar_blocks_instead_of_switching(sf):  # noqa: F811
 
 
 # H-341: letzte Handelstage 1985-2026, einmal mit exchange_calendars 4.13.4
-# erzeugt (Pruefer A1179, C:/tmp/a1179-probe/oracle_cal.json; Quelle auch
+# erzeugt (Pruefer A1179, Probe oracle_cal.json; Quelle auch
 # pandas_market_calendars, beide gleich). Keine Laufzeitabhaengigkeit.
 LAST_TRADING_DAYS = {
     "XNYS": "1985:12-31 1986:12-31 1987:12-31 1988:12-30 1989:12-29 1990:12-31 1991:12-31 1992:12-31 "
