@@ -81,12 +81,12 @@ from core.reason_codes import DomainError, ReasonCode
 from models.allocation import TargetAllocation
 from models.mandates import Mandate
 from models.wealth import WealthPosition
-from services.backtest_year_coverage import daily_year_coverage
-from services.backtest_year_coverage import full_years as coverage_full_years
-from services.backtest_year_coverage import partial_years as coverage_partial_years
 # H-292 BT-01: Datenquelle und Waehrungsumrechnung liegen in services.backtest_data;
 # die Namen bleiben hier importierbar (Aufrufer und Tests).
 from services.backtest_data import (  # noqa: F401
+    coverage_full_years,
+    coverage_partial_years,
+    daily_year_coverage,
     ASSET_CLASS_DE_TO_EN,
     ASSET_CLASS_EN_TO_DE,
     ASSET_CLASS_EN_TO_DE,

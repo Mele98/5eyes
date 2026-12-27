@@ -39,6 +39,11 @@ from services.market_data.return_provenance import (
     resolve_row_provenance,
     series_trading_venue,
 )
+# Codex H-333 C-H333-02: Jahresentscheidung aus dem Handelskalender; ueber
+# dieses Modul fuer services.backtest_strategy verfuegbar.
+from services.backtest_year_coverage import daily_year_coverage  # noqa: F401
+from services.backtest_year_coverage import full_years as coverage_full_years  # noqa: F401
+from services.backtest_year_coverage import partial_years as coverage_partial_years  # noqa: F401
 from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
 from services.recommendation_run_resolver import resolve_current_recommendation_run
 
