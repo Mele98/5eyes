@@ -12,6 +12,10 @@ Wortlaut prueft vor dem Launch Recht/Compliance (Dok. 104).
 """
 from __future__ import annotations
 
+# H-335 F3: Herkunft der Mandatsgebuehren im Systembegriff -- dieselbe Quelle
+# wie das Kostenbasis-Etikett beim Ergebnis (core.fee_agreement, reines Blatt).
+from core.fee_agreement import FORECAST_ORIGIN_TEXTS
+
 
 # G7 N-894-15: Referenzwaehrung = Mandatswaehrung, ausgeschrieben im Nominativ.
 # Unbekannte Codes erscheinen ehrlich als Code (keine geratene Bezeichnung).
@@ -56,22 +60,25 @@ _INVESTITIONSANSATZ_SIMULATION = (
     "geplanten Ein- und Auszahlungen."
 )
 # Kostenbasis der Simulation: dieselbe Regel wie kennzahlen_definitions
-# (netto nur bei FORECAST_COST_NET, sonst brutto). H-331 N11: «vereinbarte»
-# nur bei Herkunft «Mandat» (core/fee_agreement.FEE_ORIGIN_AGREED_MANDATE);
-# ein Altlauf mit Firmen-Policy nennt diese, ohne Herkunft bleibt es neutral.
-_INVESTITIONSANSATZ_KOSTEN_NET = {
-    "agreed_mandate": (
-        "Die vereinbarten Mandatsgebühren sind dabei abgezogen, die "
-        "Produktkosten (TER) nicht."
-    ),
-    "firm_policy_not_mandate_specific": (
-        "Die Mandatsgebühren gemäss Firmen-Policy sind dabei abgezogen, die "
-        "Produktkosten (TER) nicht."
-    ),
-}
-_INVESTITIONSANSATZ_KOSTEN_NET_UNKNOWN_ORIGIN = (
-    "Die Mandatsgebühren sind dabei abgezogen, die Produktkosten (TER) nicht."
-)
+# (netto nur bei FORECAST_COST_NET, sonst brutto). H-331 N11 / H-335 F3: die
+# Herkunft steht im selben Begriff wie im Kostenbasis-Etikett beim Ergebnis
+# («gemäss Vereinbarung (Mandat)» bzw. «(Firmen-Policy, nicht
+# mandatsspezifisch)»); ohne Herkunft nur «gemäss Vereinbarung» (netto gibt es
+# nur mit einer Vereinbarung).
+def fee_agreement_phrase(fee_origin: str | None, *, suffix: str = "") -> str:
+    """«gemäss Vereinbarung (Herkunft[; suffix])» -- ein Begriff fuer
+    Investitionsansatz und Glossar."""
+    parts = [p for p in (FORECAST_ORIGIN_TEXTS.get(str(fee_origin or "")), suffix) if p]
+    return "gemäss Vereinbarung" + (f" ({'; '.join(parts)})" if parts else "")
+
+
+def _kosten_net(fee_origin: str | None) -> str:
+    return (
+        f"Die Mandatsgebühren {fee_agreement_phrase(fee_origin)} sind dabei "
+        "abgezogen, die Produktkosten (TER) nicht."
+    )
+
+
 _INVESTITIONSANSATZ_KOSTEN_GROSS = (
     "Mandatsgebühren und Produktkosten (TER) sind dabei nicht abgezogen."
 )
@@ -150,9 +157,9 @@ _OPTIMIZATION_TEXTS = {
     ),
     OPTIMIZATION_RISK_VARIANT: (
         "Die Aufteilung weicht von der Hausstrategie ab, weil sie auf einer "
-        "separaten Prüfstichprobe von Marktverläufen das gewählte Risikomass"
-        "{risikomass} statistisch gesichert und deutlich verbessert, ohne dass "
-        "Ihre Ziele statistisch gesichert schlechter erreicht werden."
+        "separaten Prüfstichprobe von Marktverläufen {zielgroesse} statistisch "
+        "gesichert und deutlich verbessert, ohne dass Ihre Ziele statistisch "
+        "gesichert schlechter erreicht werden."
     ),
     OPTIMIZATION_UNTESTED: (
         "Die Aufteilung wurde zusätzlich optimiert. Ob sie Ihre Ziele besser "
@@ -178,8 +185,23 @@ _OPTIMIZATION_TEXTS = {
         "persönliche Anlagestrategie» festgehaltene Aufteilung."
     ),
 }
-# Ohne zulaessigen Anker war die Hausstrategie nicht der Ausgangspunkt.
-_STATES_WITHOUT_HOUSE_START = frozenset({OPTIMIZATION_UNTESTED_NO_ANCHOR})
+# Ohne zulaessigen Anker war die Hausstrategie nicht der Ausgangspunkt; ohne
+# belegten Entscheid (unknown, untested ohne Grund) ist er nicht belegt (H-335 F2).
+_STATES_WITHOUT_HOUSE_START = frozenset({
+    OPTIMIZATION_UNTESTED_NO_ANCHOR, OPTIMIZATION_UNTESTED, OPTIMIZATION_UNKNOWN,
+})
+
+# H-335 F1: was die Variante verbessert, je Zielfunktion
+# (config.OBJECTIVE_CUSTOMER_LABELS). Risikomasse senken ein Risiko;
+# max_return erhoeht die erwartete Rendite im Risikobudget -- das ist eine
+# Zielgroesse, kein Risikomass. Ein Test haelt jede Zielfunktion zugeordnet.
+OBJECTIVE_RISK_MEASURE_MODES = frozenset({"cvar_return", "max_drawdown", "min_volatility"})
+OBJECTIVE_TARGET_MODES = frozenset({"max_return"})
+
+
+def _variant_measure(objective_mode: str | None, label: str) -> str:
+    noun = "das gewählte Risikomass" if objective_mode in OBJECTIVE_RISK_MEASURE_MODES else "die gewählte Zielgrösse"
+    return f"{noun} ({label})" if label else noun
 
 # H-331 N3/N12: Strategietreue und Ueberpruefung je Mandatstyp. Die
 # Bandbreitenpruefung laeuft nur auf Anstoss (routers/review.py
@@ -217,19 +239,22 @@ _UEBERPRUEFUNG_ANLASS = (
     "melden, etwa einen Stellenwechsel, die Pensionierung, eine Erbschaft, "
     "neue Ziele oder einen anderen Anlagehorizont."
 )
+# H-335 F5: kein behaupteter Vertragsinhalt -- was wir tun, und der Vertrag
+# ist massgebend.
 _UEBERPRUEFUNG_KEINE_UEBERWACHUNG = (
-    "eine laufende Überwachung Ihres Depots ist nicht vereinbart."
+    "Wir überwachen Ihr Depot nicht laufend; massgebend ist Ihr Vertrag."
 )
 _INVESTITIONSANSATZ_UEBERPRUEFUNG = {
+    # H-335 F4: weder bei noch zwischen den Ueberpruefungen nach der Marktlage.
     "Vermögensverwaltung": (
-        _UEBERPRUEFUNG_ANLASS + " Bei diesen Überprüfungen vergleichen wir "
-        "Ihr Depot mit den vereinbarten Bandbreiten. Zwischen den "
-        "Überprüfungen richten wir Ihr Depot nicht nach der Marktlage aus. "
-        "Die Gewichte der Anlageklassen ändern wir nicht ohne Ihre Zustimmung."
+        _UEBERPRUEFUNG_ANLASS + " Wir richten Ihr Depot nicht nach der "
+        "Marktlage aus; bei diesen Überprüfungen vergleichen wir es mit den "
+        "vereinbarten Bandbreiten. Die Gewichte der Anlageklassen ändern wir "
+        "nicht ohne Ihre Zustimmung."
     ),
     "Anlageberatung": (
         _UEBERPRUEFUNG_ANLASS + " Bei diesen Überprüfungen vergleichen wir "
-        "Ihr Depot mit den vereinbarten Bandbreiten; "
+        "Ihr Depot mit den vereinbarten Bandbreiten. "
         + _UEBERPRUEFUNG_KEINE_UEBERWACHUNG + " Änderungen der Gewichte "
         "führen wir nur mit Ihrem Auftrag aus."
     ),
@@ -243,7 +268,7 @@ _UEBERPRUEFUNG_ANLASS_OTHER = (
     "dem mit Ihnen abgeschlossenen Vertrag"
 )
 _INVESTITIONSANSATZ_UEBERPRUEFUNG_SERVICE = (
-    _UEBERPRUEFUNG_ANLASS_OTHER + "; " + _UEBERPRUEFUNG_KEINE_UEBERWACHUNG
+    _UEBERPRUEFUNG_ANLASS_OTHER + ". " + _UEBERPRUEFUNG_KEINE_UEBERWACHUNG
 )
 # Mandatstyp unbekannt: keine Aussage, ob eine Ueberwachung vereinbart ist.
 _INVESTITIONSANSATZ_UEBERPRUEFUNG_UNKNOWN = _UEBERPRUEFUNG_ANLASS_OTHER + "."
@@ -254,12 +279,16 @@ _INVESTITIONSANSATZ_GARANTIE = (
 )
 
 
-def optimization_text(state: str | None, *, objective_label: str | None = None) -> str:
+def optimization_text(
+    state: str | None, *, objective_label: str | None = None, objective_mode: str | None = None,
+) -> str:
     """Satz zur Herleitung je Entscheid; nie leer (H-331 N2: unbekannt ->
-    neutraler Satz). ``objective_label`` benennt das Risikomass (N5)."""
+    neutraler Satz). ``objective_label`` benennt, was die Variante verbessert
+    (N5); ``objective_mode`` entscheidet Risikomass oder Zielgroesse (H-335 F1,
+    unbekannt: neutral «Zielgrösse»)."""
     text = _OPTIMIZATION_TEXTS.get(str(state or ""), _OPTIMIZATION_TEXTS[OPTIMIZATION_UNKNOWN])
     label = str(objective_label or "").strip()
-    return text.replace("{risikomass}", f" ({label})" if label else "")
+    return text.replace("{zielgroesse}", _variant_measure(objective_mode, label))
 
 
 def investitionsansatz_paragraphs(
@@ -270,23 +299,25 @@ def investitionsansatz_paragraphs(
     fee_origin: str | None = None,
     optimization_state: str | None = None,
     objective_label: str | None = None,
+    objective_mode: str | None = None,
 ) -> list[str]:
     """Investitionsansatz des Laufs (H-327/H-331): Kostenbasis wie im Glossar,
     Herleitung wie gespeichert, Strategietreue und Ueberpruefung je
     Mandatstyp."""
     if cost_basis_status == "net_of_mandate_fees":
-        kosten = _INVESTITIONSANSATZ_KOSTEN_NET.get(
-            str(fee_origin or ""), _INVESTITIONSANSATZ_KOSTEN_NET_UNKNOWN_ORIGIN)
+        kosten = _kosten_net(fee_origin)
     else:
         kosten = _INVESTITIONSANSATZ_KOSTEN_GROSS
-    start = "" if optimization_state in _STATES_WITHOUT_HOUSE_START else _HAUSSTRATEGIE_ALS_AUSGANGSPUNKT
+    state = optimization_state if optimization_state in _OPTIMIZATION_TEXTS else OPTIMIZATION_UNKNOWN
+    start = "" if state in _STATES_WITHOUT_HOUSE_START else _HAUSSTRATEGIE_ALS_AUSGANGSPUNKT
     herleitung = " ".join(
         part for part in (
             "So entsteht die Empfehlung:",
             start,
             _INVESTITIONSANSATZ_SIMULATION,
             kosten,
-            optimization_text(optimization_state, objective_label=objective_label),
+            optimization_text(optimization_state, objective_label=objective_label,
+                              objective_mode=objective_mode),
         ) if part
     )
     key = normalize_disclaimer_mandate_type(mandate_type) or ""
@@ -544,16 +575,22 @@ KENNZAHLEN_DEFINITIONS = [
 
 def kennzahlen_definitions(
     cost_basis_status: str | None = None, *, tail_state: str | None = None,
+    fee_origin: str | None = None,
 ) -> list[tuple[str, str]]:
     """Glossar des Laufs. H-310c: CAGR netto nur bei ``net_of_mandate_fees``,
     sonst «vor Mandatsgebühren». H-311 WM-01: der Satz zur Verteilungsform
-    passt zum gerechneten Zustand (``tail_state``)."""
+    passt zum gerechneten Zustand (``tail_state``). H-335 F3: die Herkunft der
+    Gebuehren steht im selben Begriff wie im Investitionsansatz."""
     tail_text = tail_distribution_text(tail_state)
     net = cost_basis_status == "net_of_mandate_fees"
 
     def _text(label: str, text: str) -> str:
         if not net and text == CAGR_DEFINITION_NET:
             text = CAGR_DEFINITION_GROSS
+        elif text == CAGR_DEFINITION_NET:
+            text = text.replace(
+                "gemäss Vereinbarung (Kostenbasis beim Ergebnis)",
+                fee_agreement_phrase(fee_origin, suffix="Kostenbasis beim Ergebnis"))
         if label == "Standardabweichung":
             text = text.replace(TAIL_TEXT_UNKNOWN, tail_text)
         return text
@@ -641,7 +678,10 @@ _DISCLAIMER_RISKS = (
     "Kurse und Erträge von Anlagen können steigen und fallen; Verluste bis "
     "zum Totalverlust des eingesetzten Kapitals sind möglich. Bei Anlagen in "
     "anderen Währungen als der Referenzwährung beeinflusst zusätzlich der "
-    "Wechselkurs den Wert. Aus vergangenen Wertentwicklungen lässt sich die "
+    "Wechselkurs den Wert. Einzelne Anlagen, etwa Immobilien- oder "
+    "Privatmarktanlagen, lassen sich unter Umständen nicht jederzeit zum "
+    "erwarteten Preis verkaufen. Bei strukturierten Produkten tragen Sie "
+    "zusätzlich das Ausfallrisiko des Emittenten. Aus vergangenen Wertentwicklungen lässt sich die "
     "künftige Entwicklung nicht ableiten."
 )
 _DISCLAIMER_FORWARD_LOOKING = (
@@ -709,11 +749,12 @@ _DISCLAIMER_DOMICILE_OTHER = (
 # (Dok. 104).
 _DISCLAIMER_US_PERSONS = (
     "Die aufgeführten kollektiven Kapitalanlagen und strukturierten Produkte "
-    "sind in der Regel nicht für US-Personen bestimmt; massgebend sind die "
-    "Verkaufsbeschränkungen in den Unterlagen des jeweiligen Produkts. Wer "
-    "nach US-Recht als US-Person gilt oder in den USA steuerpflichtig ist, "
-    "darf ein so beschränktes Produkt weder direkt noch indirekt erwerben, "
-    "und es darf nicht auf solche Personen übertragen werden. Für einzelne "
+    "sind in der Regel nicht für Personen bestimmt, die nach den "
+    "Verkaufsbeschränkungen des jeweiligen Produkts als US-Personen gelten; "
+    "massgebend sind diese Beschränkungen in den Unterlagen des jeweiligen "
+    "Produkts. Wer danach als US-Person gilt, darf ein so beschränktes "
+    "Produkt weder direkt noch indirekt erwerben, und es darf nicht auf "
+    "solche Personen übertragen werden. Für einzelne "
     "Aktien und Anleihen gelten die Erwerbsbeschränkungen des jeweiligen "
     "Instruments."
 )
@@ -744,8 +785,8 @@ _DISCLAIMER_SERVICE_BACKTEST = (
 # «aufgeführten» Produkten: Ersatzreihen, Rueckschau und der Hinweis fuer eine
 # spaetere Umsetzung.
 _DISCLAIMER_BACKTEST_BASIS = (
-    "Der Backtest rechnet je Anlageklasse mit einer Ersatzreihe (Index oder "
-    "ETF), nicht mit den Produkten einer Umsetzung. Die Gewichte sind die "
+    "Der Backtest rechnet je Anlageklasse mit einer Ersatzreihe, nicht mit "
+    "den Produkten einer Umsetzung. Die Gewichte sind die "
     "heute empfohlenen und werden rückwirkend angewendet; zu Beginn des "
     "Zeitraums war diese Strategie nicht bekannt."
 )

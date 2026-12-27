@@ -77,12 +77,12 @@ SKIP_PARTS = {"node_modules", "vendor", "dist", "build", "__pycache__", ".pytest
 _ESCAPE = re.compile(r"\\(?:u\{([0-9a-fA-F]{1,6})\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|([ntr]))")
 # Inline-Tags (Hervorhebung) koennen mitten im Wort stehen -> ohne Ersatz;
 # alle anderen Tags trennen Woerter -> Leerzeichen.
-_INLINE_TAG = re.compile(r"</?(?:b|i|u|em|strong|span|small|sup|sub|mark|font|a)\b[^<>]{0,200}>", re.I)
+_INLINE_TAG = re.compile(r"</?(?:b|i|u|em|strong|span|small|sup|sub|mark|font|a|wbr)\b[^<>]{0,200}>", re.I)
 _TAG = re.compile(r"</?[A-Za-z][^<>]{0,200}>")
 # H-331 N9: auch die unsichtbaren Operatoren U+2061..2064 und HTML-Kommentare
 # mitten im Wort.
 _INVISIBLE = dict.fromkeys(map(ord, "\u00ad\u200b\u200c\u200d\u2060\u2061\u2062\u2063\u2064\ufeff"))
-_COMMENT = re.compile(r"<!--.{0,200}?-->", re.S)
+_COMMENT = re.compile(r"<!--.{0,2000}?-->", re.S)
 # H-331 N9: kyrillische und griechische Zeichen, die wie lateinische aussehen
 # (Unicode confusables, Klein- und Grossbuchstaben; nach casefold reicht klein).
 _CONFUSABLES = str.maketrans({
@@ -91,7 +91,21 @@ _CONFUSABLES = str.maketrans({
     "ԁ": "d", "ԛ": "q", "ԝ": "w", "ӏ": "l",
     "α": "a", "β": "b", "ε": "e", "η": "n", "ι": "i", "κ": "k", "μ": "u", "ν": "v", "ο": "o",
     "ρ": "p", "τ": "t", "υ": "u", "χ": "x", "ϲ": "c", "ϳ": "j",
+    # H-335 P3: weitere Unicode-confusables (IPA, Kapitaelchen, Armenisch,
+    # punktlose Buchstaben, Cherokee/Latin-Varianten).
+    "ɑ": "a", "ɡ": "g", "ɩ": "i", "ı": "i", "ȷ": "j", "ɪ": "i", "ʀ": "r", "ʏ": "y",
+    "ᴀ": "a", "ʙ": "b", "ᴄ": "c", "ᴅ": "d", "ᴇ": "e", "ɢ": "g", "ʜ": "h", "ᴊ": "j", "ᴋ": "k",
+    "ʟ": "l", "ᴍ": "m", "ɴ": "n", "ᴏ": "o", "ᴘ": "p", "ᴛ": "t", "ᴜ": "u", "ᴠ": "v", "ᴡ": "w",
+    "ᴢ": "z", "օ": "o", "ս": "u", "ց": "g", "հ": "h", "ո": "n", "ռ": "n", "ա": "w", "զ": "q",
+    "ⅼ": "l", "ǀ": "l", "ꮃ": "w", "ꭰ": "d", "ꮪ": "s", "ꮯ": "c",
 })
+
+
+def _drop_format_and_marks(text: str) -> str:
+    """H-335 P3: alle Formatzeichen (Kategorie Cf: U+200E/F, Bidi-Steuerung,
+    Tag-Zeichen ...) und nicht-spacende Marken (Mn: Variation Selectors, CGJ)
+    entfernen; Umlaute sind nach NFKC bereits zusammengesetzt."""
+    return "".join(ch for ch in text if unicodedata.category(ch) not in ("Cf", "Mn"))
 
 
 def _unescape(match: re.Match) -> str:
@@ -103,7 +117,7 @@ def _tokens(text: str) -> list[str]:
     text = _ESCAPE.sub(_unescape, text)
     text = html.unescape(_TAG.sub(" ", _INLINE_TAG.sub("", _COMMENT.sub("", text))))
     text = text.translate(_INVISIBLE)
-    text = unicodedata.normalize("NFKC", text).casefold()
+    text = _drop_format_and_marks(unicodedata.normalize("NFKC", text)).casefold()
     return _WORD.findall(text.translate(_CONFUSABLES).translate(_UMLAUTS))
 
 
@@ -189,6 +203,14 @@ def test_normalization_decodes_escapes_entities_tags_and_invisible_characters():
         "Diе Grössе für Prüfung ändеrt sich übеr",          # kyrillisches е
         "Dιe Größe für Prüfung ändert sιch über",            # griechisches ι
         "DIЕ GRÖSSE FÜR PRÜFUNG ÄNDЕRT SІCH ÜBЕR",          # kyrillische Grossbuchstaben
+        # H-335 P3: Bidi-/Formatzeichen, Tag-Zeichen, Variation Selectors, CGJ,
+        # <wbr>, lange Kommentare, IPA/Kapitaelchen/Armenisch.
+        "Die Grö\u200eße für Prü\u200ffung än\u202adert sich ü\u2066ber",
+        "Die Grö\U000e0041ße für Prü\ufe0ffung än\u034fdert sich über",
+        "Die Grö<wbr>ße für Prü<wbr/>fung ändert sich über",
+        "Die Grö<!--" + "x" * 500 + "-->ße für Prüfung ändert sich über",
+        "Dıe Größe für Prüfᴜng ändert sich übеr",
+        "Die Größe für Prüfսng ändert sich über",            # armenisches ս
     ):
         assert _hits(variant, reference), variant
     # Block-Tags trennen Woerter (Leerzeichen), sie verbinden keine.
@@ -527,7 +549,7 @@ def test_untested_optimizer_says_openly_that_no_advantage_was_tested():
     for state in (st.OPTIMIZATION_HOUSE_KEPT, st.OPTIMIZATION_NO_DEVIATION):
         assert "massgebend ist die Hausstrategie" in st.optimization_text(state)
     assert "statistisch gesichert besser" in st.optimization_text(st.OPTIMIZATION_SIGNIFICANT)
-    assert "Risikomass" in st.optimization_text(st.OPTIMIZATION_RISK_VARIANT)
+    assert "Risikomass" in st.optimization_text(st.OPTIMIZATION_RISK_VARIANT, objective_mode="min_volatility")
     assert "nicht statt" in st.optimization_text(st.OPTIMIZATION_HOUSE_PRIOR_UNTESTED)
 
 
@@ -546,6 +568,21 @@ def test_untested_reason_follows_the_stored_reason():
     assert "weil" not in generic
 
 
+@pytest.mark.parametrize("state, with_start", [
+    ("house_only", True), ("house_prior", True), ("optimizer_untested_disabled", True),
+    ("optimizer_untested_no_anchor", False), ("optimizer_untested", False), ("unknown", False),
+    (None, False), ("neu_und_unbekannt", False),
+])
+def test_house_start_sentence_only_where_documented(state, with_start):
+    """H-335 F2: «Ausgangspunkt ist die Hausstrategie» nur, wo der Entscheid es
+    belegt -- nicht bei unknown und nicht bei untested ohne Grund."""
+    from services.pdf.components import static_texts as st
+
+    text = st.investitionsansatz_paragraphs("CHF", optimization_state=state)[1]
+    assert ("Ausgangspunkt ist die Hausstrategie" in text) is with_start, state
+    assert text.startswith("So entsteht die Empfehlung: ")
+
+
 def test_risk_variant_names_the_risk_measure():
     """H-331 N5: das Risikomass steht im Satz, mit dem Etikett aus
     config.OBJECTIVE_CUSTOMER_LABELS zur gespeicherten Zielfunktion."""
@@ -560,7 +597,7 @@ def test_risk_variant_names_the_risk_measure():
     assert mode == "min_volatility"
     label = objective_customer_label(mode)
     assert label == OBJECTIVE_CUSTOMER_LABELS["min_volatility"]
-    text = st.optimization_text(st.OPTIMIZATION_RISK_VARIANT, objective_label=label)
+    text = st.optimization_text(st.OPTIMIZATION_RISK_VARIANT, objective_label=label, objective_mode=mode)
     assert "das gewählte Risikomass (möglichst geringe Schwankung) statistisch gesichert" in text
     assert "{" not in st.optimization_text(st.OPTIMIZATION_RISK_VARIANT)
     goal = json.dumps({"optimization_model_basis": {"objective": {"mode": "goal_shortfall"}}})
@@ -568,10 +605,47 @@ def test_risk_variant_names_the_risk_measure():
     assert optimization_objective_mode("kein json") is None and optimization_objective_mode(None) is None
 
 
+def _objective_modes() -> list:
+    from config import OBJECTIVE_CUSTOMER_LABELS
+
+    return sorted(OBJECTIVE_CUSTOMER_LABELS)
+
+
+@pytest.mark.parametrize("mode", _objective_modes())
+def test_variant_sentence_names_risk_measure_or_target_per_mode(mode):
+    """H-335 F1: je Zielfunktion aus config.OBJECTIVE_CUSTOMER_LABELS ein
+    wahrer Satz -- Risikomasse heissen Risikomass, max_return ist eine
+    Zielgroesse (erwartete Rendite), kein Risikomass."""
+    from config import OBJECTIVE_CUSTOMER_LABELS
+    from services.advisory_report import objective_customer_label
+    from services.pdf.base import optimization_objective_mode
+    from services.pdf.components import static_texts as st
+
+    stored = json.dumps({"optimization_model_basis": {"objective": {"mode": mode}}})
+    stored_mode = optimization_objective_mode(stored)
+    if mode == "goal_shortfall":  # Standard: keine Variante, kein Etikett
+        assert stored_mode is None
+        return
+    assert mode in st.OBJECTIVE_RISK_MEASURE_MODES | st.OBJECTIVE_TARGET_MODES, mode
+    assert not st.OBJECTIVE_RISK_MEASURE_MODES & st.OBJECTIVE_TARGET_MODES
+    label = objective_customer_label(stored_mode)
+    text = st.optimization_text(st.OPTIMIZATION_RISK_VARIANT, objective_label=label, objective_mode=stored_mode)
+    if mode in st.OBJECTIVE_RISK_MEASURE_MODES:
+        assert f"das gewählte Risikomass ({OBJECTIVE_CUSTOMER_LABELS[mode]}) statistisch gesichert" in text
+    else:
+        assert f"die gewählte Zielgrösse ({OBJECTIVE_CUSTOMER_LABELS[mode]}) statistisch gesichert" in text
+        assert "Risikomass" not in text
+    if mode == "max_return":
+        assert "die gewählte Zielgrösse (höchste erwartete Rendite im Risikobudget)" in text
+    # Ohne Zielfunktion: neutral «Zielgrösse», nie ein behauptetes Risikomass.
+    assert "die gewählte Zielgrösse statistisch" in st.optimization_text(st.OPTIMIZATION_RISK_VARIANT)
+
+
 @pytest.mark.parametrize("origin, expected", [
-    ("agreed_mandate", "Die vereinbarten Mandatsgebühren sind dabei abgezogen"),
-    ("firm_policy_not_mandate_specific", "Die Mandatsgebühren gemäss Firmen-Policy sind dabei abgezogen"),
-    (None, "Die Mandatsgebühren sind dabei abgezogen"),
+    ("agreed_mandate", "Die Mandatsgebühren gemäss Vereinbarung (Mandat) sind dabei abgezogen"),
+    ("firm_policy_not_mandate_specific",
+     "Die Mandatsgebühren gemäss Vereinbarung (Firmen-Policy, nicht mandatsspezifisch) sind dabei abgezogen"),
+    (None, "Die Mandatsgebühren gemäss Vereinbarung sind dabei abgezogen"),
 ])
 def test_net_cost_sentence_follows_the_fee_origin(origin, expected):
     """H-331 N11: «vereinbarte» nur bei Herkunft Mandat."""
@@ -583,10 +657,19 @@ def test_net_cost_sentence_follows_the_fee_origin(origin, expected):
     text = st.investitionsansatz_paragraphs(
         "CHF", cost_basis_status="net_of_mandate_fees", fee_origin=origin)[1]
     assert expected in text
-    if origin != "agreed_mandate":
-        assert "vereinbarten" not in text
+    assert "vereinbarten" not in text
     gross = st.investitionsansatz_paragraphs("CHF", cost_basis_status=None, fee_origin=origin)[1]
     assert "Mandatsgebühren und Produktkosten (TER) sind dabei nicht abgezogen" in gross
+    # H-335 F3: Glossar und Kostenbasis-Etikett im selben Begriff.
+    from core.fee_agreement import FORECAST_ORIGIN_TEXTS
+    cagr = dict(st.kennzahlen_definitions("net_of_mandate_fees", fee_origin=origin))["Median Rendite CAGR"]
+    phrase = st.fee_agreement_phrase(origin)
+    assert f"Mandatsgebühren {phrase}" in text
+    if origin:
+        assert f"nach Mandatsgebühren gemäss Vereinbarung ({FORECAST_ORIGIN_TEXTS[origin]}; " \
+               "Kostenbasis beim Ergebnis)" in cagr
+    else:
+        assert "nach Mandatsgebühren gemäss Vereinbarung (Kostenbasis beim Ergebnis)" in cagr
 
 
 @pytest.mark.parametrize("cost", _COSTS)
@@ -597,7 +680,7 @@ def test_strategy_pdf_states_one_cost_basis_in_approach_and_glossary(cost):
 
     data = replace(_anlagestrategie_data(), forecast_cost_status=cost)
     text = _flat(_pdf_text(ReportLabRenderer().render_anlagestrategie(_ctx(), data)))
-    net_claims = ("Mandatsgebühren sind dabei abgezogen", "nach Mandatsgebühren gemäss Vereinbarung")
+    net_claims = ("sind dabei abgezogen, die Produktkosten (TER) nicht", "nach Mandatsgebühren gemäss Vereinbarung")
     gross_claims = ("Mandatsgebühren und Produktkosten (TER) sind dabei nicht abgezogen",
                     "vor Mandatsgebühren (Kostenbasis beim Ergebnis)")
     expected, forbidden = (net_claims, gross_claims) if cost == "net_of_mandate_fees" else (gross_claims, net_claims)
@@ -608,22 +691,23 @@ def test_strategy_pdf_states_one_cost_basis_in_approach_and_glossary(cost):
 
 
 def test_review_paragraph_follows_the_mandate_type():
-    """H-331 N3/N12: VV verneint nur die Steuerung nach der Marktlage; AB,
-    Finanzplanung und Reporting: keine laufende Ueberwachung vereinbart;
-    unbekannter Mandatstyp: keine Aussage zur Ueberwachung."""
+    """H-331 N3/N12, H-335 F4/F5: VV verneint die Steuerung nach der Marktlage
+    (bei und zwischen den Ueberpruefungen); AB, Finanzplanung und Reporting:
+    wir ueberwachen nicht laufend, massgebend der Vertrag (kein behaupteter
+    Vertragsinhalt); unbekannter Mandatstyp: keine Aussage zur Ueberwachung."""
     from services.pdf.components import static_texts as st
 
     para = lambda m, i: st.investitionsansatz_paragraphs("CHF", mandate_type=m)[i]  # noqa: E731
     vv = para("Vermögensverwaltung", 3)
-    assert "Zwischen den Überprüfungen richten wir Ihr Depot nicht nach der Marktlage aus." in vv
-    assert "Überwachung" not in vv
-    assert "Bei diesen Überprüfungen vergleichen wir Ihr Depot mit den vereinbarten Bandbreiten" in vv
+    assert "Wir richten Ihr Depot nicht nach der Marktlage aus; bei diesen Überprüfungen " \
+           "vergleichen wir es mit den vereinbarten Bandbreiten." in vv
+    assert "Zwischen den Überprüfungen" not in vv and "Überwachung" not in vv
     ab = para("Anlageberatung", 3)
-    assert "eine laufende Überwachung Ihres Depots ist nicht vereinbart." in ab
+    assert "Wir überwachen Ihr Depot nicht laufend; massgebend ist Ihr Vertrag." in ab
     assert "nur mit Ihrem Auftrag" in ab
     for other in ("Finanzplanung", "Reporting only"):
         text = para(other, 3)
-        assert "eine laufende Überwachung Ihres Depots ist nicht vereinbart." in text, other
+        assert "Wir überwachen Ihr Depot nicht laufend; massgebend ist Ihr Vertrag." in text, other
         assert "Eignungsprüfung" not in text and "Bandbreiten" not in text, other
         assert "Wir bleiben" not in para(other, 2) and "reagieren wir" not in para(other, 2), other
     unknown = para(None, 3)
@@ -632,7 +716,8 @@ def test_review_paragraph_follows_the_mandate_type():
     assert "Wir empfehlen Ihnen, bei der vereinbarten Strategie zu bleiben." in para("Anlageberatung", 2)
     assert "Wir bleiben bei der vereinbarten Strategie." in para("Vermögensverwaltung", 2)
     for m in _MANDATE_TYPES:
-        assert "findet nicht statt" not in " ".join(st.investitionsansatz_paragraphs("CHF", mandate_type=m))
+        joined = " ".join(st.investitionsansatz_paragraphs("CHF", mandate_type=m))
+        assert "findet nicht statt" not in joined and "ist nicht vereinbart" not in joined, m
 
 
 def test_summary_implementation_sentence_follows_the_mandate_type():
@@ -678,7 +763,8 @@ def test_rendered_backtest_names_no_strategy_parts_and_the_currency_risk():
         assert "Annahmen über die künftige Entwicklung" not in text
         assert "keine Garantie" in text and "Haftung richtet sich nach dem" in text
         # H-331 N8: Ersatzreihen und Rueckschau statt «aufgeführter» Produkte.
-        assert "je Anlageklasse mit einer Ersatzreihe (Index oder ETF)" in text
+        assert "je Anlageklasse mit einer Ersatzreihe, nicht mit den Produkten einer Umsetzung" in text
+        assert "(Index oder ETF)" not in text  # H-335 P3: Art je Reihe nicht belegt
         assert "werden rückwirkend angewendet; zu Beginn des Zeitraums war diese Strategie nicht bekannt" in text
         assert "aufgeführten" not in text and "eingesetzten kollektiven" not in text
         assert "auch gegenüber US-Personen" in text
@@ -690,7 +776,15 @@ def test_us_sentence_defers_to_the_product_documents():
 
     for jurisdiction in _JURISDICTIONS:
         text = st.disclaimer_paragraphs("Vermögensverwaltung", jurisdiction)[3]
-        assert "sind in der Regel nicht für US-Personen bestimmt; massgebend sind die " \
-               "Verkaufsbeschränkungen in den Unterlagen des jeweiligen Produkts." in text
-        assert "nach US-Recht als US-Person gilt" in text
+        # H-335 F6: keine eigene Definition der US-Person.
+        assert "sind in der Regel nicht für Personen bestimmt, die nach den Verkaufsbeschränkungen " \
+               "des jeweiligen Produkts als US-Personen gelten; massgebend sind diese Beschränkungen " \
+               "in den Unterlagen des jeweiligen Produkts." in text
+        assert "Wer danach als US-Person gilt" in text
+        assert "nach US-Recht" not in text and "steuerpflichtig" not in text
+    # H-335 F9: Liquiditaets- und Emittentenrisiko in beiden Dokumenten.
+    for document in (st.DOCUMENT_STRATEGY, st.DOCUMENT_BACKTEST):
+        risks = st.disclaimer_paragraphs("Vermögensverwaltung", "CH", document=document)[1]
+        assert "nicht jederzeit zum erwarteten Preis verkaufen" in risks, document
+        assert "Ausfallrisiko des Emittenten" in risks, document
     assert "Fondsvertrag bzw. Statuten und Anlagereglement" in st.disclaimer_paragraphs(None, "CH")[2]

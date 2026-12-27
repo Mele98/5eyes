@@ -62,6 +62,7 @@ def _investitionsansatz_section(ctx, data) -> list:
         fee_origin=getattr(data, "forecast_fee_origin", None),
         optimization_state=getattr(data, "optimization_state", None),
         objective_label=getattr(data, "optimization_objective_label", None),
+        objective_mode=getattr(data, "optimization_objective_mode", None),
     )
 
 
@@ -355,6 +356,7 @@ def build_anlagestrategie_flowables(
     flowables.extend(make_kennzahlen_erlaeuterungen_section(
         getattr(data, "forecast_cost_status", None),  # H-310c
         tail_state=getattr(data, "tail_distribution_state", None),  # H-311 WM-01
+        fee_origin=getattr(data, "forecast_fee_origin", None),  # H-335 F3
     ))
     flowables.append(PageBreak())
 
@@ -664,6 +666,7 @@ def _build_anlagestrategie_flowables_template_order(
     flowables.extend(make_kennzahlen_erlaeuterungen_section(
         getattr(data, "forecast_cost_status", None),  # H-310c
         tail_state=getattr(data, "tail_distribution_state", None),  # H-311 WM-01
+        fee_origin=getattr(data, "forecast_fee_origin", None),  # H-335 F3
     ))
     flowables.append(PageBreak())
     flowables.extend(_make_kennzahlen_hinweise_section(styles))

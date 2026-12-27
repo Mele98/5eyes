@@ -43,12 +43,18 @@ def session_factory(tmp_path):
         engine.dispose()
 
 
-def _generate_and_build(session_factory, suffix):
+def _generate_and_build(session_factory, suffix, *, fee_model_json=None):
+    from models.allocation import OptimizerPolicy
     from routers.pdf_reports import _build_anlagestrategie_data
     from services.portfolio_engine import generate_target_allocation
 
     with bound_valuation_date(golden.AS_OF):
         advisor_id, _cid, mid, _aid = golden._seed_ch_mandate(session_factory, suffix=suffix, score_x10=50)
+        if fee_model_json is not None:
+            with session_factory() as s:
+                for policy in s.query(OptimizerPolicy).all():
+                    policy.fee_model_json = fee_model_json
+                s.commit()
         with session_factory() as s:
             mandate = s.query(Mandate).filter(Mandate.id == mid).first()
             generate_target_allocation(s, mandate, advisor_id, preferences=None)
@@ -84,9 +90,38 @@ def test_risk_variant_run_names_its_risk_measure(session_factory, monkeypatch):
     state = optimization_disclosure_state(stored)
     assert data.optimization_state == state
     text = _pdf_text(data)
-    assert st.optimization_text(state, objective_label=data.optimization_objective_label) in text
-    if state == st.OPTIMIZATION_RISK_VARIANT:
-        assert "das gewählte Risikomass (möglichst geringe Schwankung)" in text
+    # H-335 P3: der Zustand wird im Golden-Lauf belegt erreicht -> harte Erwartung.
+    assert state == st.OPTIMIZATION_RISK_VARIANT, stored[:400]
+    assert data.optimization_objective_mode == "min_volatility"
+    assert st.optimization_text(state, objective_label=data.optimization_objective_label,
+                                objective_mode=data.optimization_objective_mode) in text
+    assert "das gewählte Risikomass (möglichst geringe Schwankung) statistisch gesichert" in text
+
+
+def test_net_run_with_firm_policy_names_one_fee_origin_throughout(session_factory, monkeypatch):
+    """H-335 F3: echter Netto-Lauf mit Herkunft Firmen-Policy (Altlauf-Fall) --
+    Investitionsansatz, Kostenbasis beim Ergebnis und Glossar nennen die
+    Herkunft im selben Begriff; nirgends «vereinbarten» oder eine Herkunft ohne
+    Firmen-Policy."""
+    import json as _json
+
+    import services.portfolio_engine as engine
+    from core.fee_agreement import FEE_ORIGIN_FIRM_POLICY, FORECAST_ORIGIN_TEXTS
+
+    monkeypatch.setattr(engine, "FEE_ORIGIN_AGREED_MANDATE", FEE_ORIGIN_FIRM_POLICY)
+    fees = _json.dumps({"default_advisory_fee_bps": 80, "management_fee_bps": 0, "custody_fee_bps": 40,
+                        "platform_fee_bps": 0, "onboarding_fee_bps": 0, "entry_fee_bps": 0})
+    data, _stored = _generate_and_build(session_factory, "h335", fee_model_json=fees)
+    assert data.forecast_cost_status == "net_of_mandate_fees"
+    assert data.forecast_fee_origin == FEE_ORIGIN_FIRM_POLICY
+    text = _pdf_text(data)
+    term = f"gemäss Vereinbarung ({FORECAST_ORIGIN_TEXTS[FEE_ORIGIN_FIRM_POLICY]}"
+    assert f"Die Mandatsgebühren {term}) sind dabei abgezogen" in text          # Investitionsansatz
+    assert f"nach Mandatsgebühren {term}; Kostenbasis beim Ergebnis)" in text  # Glossar
+    assert f"nach Mandatsgebühren {term})" in text                             # Kostenbasis beim Ergebnis
+    assert "vereinbarten Mandatsgebühren" not in text
+    assert "gemäss Vereinbarung (Kostenbasis beim Ergebnis)" not in text
+    assert "(Mandat)" not in text
 
 
 def test_strategy_pdf_approach_follows_the_stored_run(session_factory):
@@ -117,7 +152,7 @@ def test_strategy_pdf_approach_follows_the_stored_run(session_factory):
     text = " ".join(" ".join(p.extract_text() or "" for p in pypdf.PdfReader(io.BytesIO(raw)).pages).split())
     assert st.optimization_text(expected_state) in text
     net = data.forecast_cost_status == "net_of_mandate_fees"
-    approach = "Mandatsgebühren sind dabei abgezogen" if net else (
+    approach = "sind dabei abgezogen, die Produktkosten (TER) nicht" if net else (
         "Mandatsgebühren und Produktkosten (TER) sind dabei nicht abgezogen")
     glossary = "nach Mandatsgebühren gemäss Vereinbarung" if net else "vor Mandatsgebühren (Kostenbasis beim Ergebnis)"
     assert approach in text and glossary in text

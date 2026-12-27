@@ -44,6 +44,7 @@ def make_investitionsansatz_section(
     fee_origin: str | None = None,
     optimization_state: str | None = None,
     objective_label: str | None = None,
+    objective_mode: str | None = None,
 ) -> list:
     # N-894-15: Referenzwaehrung aus dem Mandat (Dokument reicht ctx.base_currency).
     # H-327: Kostenbasis wie der Glossar, Herleitung wie gespeichert.
@@ -53,7 +54,7 @@ def make_investitionsansatz_section(
         investitionsansatz_paragraphs(
             currency, mandate_type=mandate_type, cost_basis_status=cost_basis_status,
             fee_origin=fee_origin, optimization_state=optimization_state,
-            objective_label=objective_label,
+            objective_label=objective_label, objective_mode=objective_mode,
         ),
     )
 
@@ -94,6 +95,7 @@ def make_zusammenfassung_section(mandate_type: str | None = None) -> list:
 
 def make_kennzahlen_erlaeuterungen_section(
     cost_basis_status: str | None = None, tail_state: str | None = None,
+    fee_origin: str | None = None,
 ) -> list:
     """7 Definitionen — kompakte Beschreibungs-Liste. H-310c: die CAGR-
     Definition folgt der Kostenbasis des Laufs (``cost_basis_status``).
@@ -101,7 +103,8 @@ def make_kennzahlen_erlaeuterungen_section(
     den Satz zur Verteilungsform; ohne Angabe der neutrale «nicht belegt»-Satz."""
     styles = make_paragraph_styles()
     flowables = [_section_heading(KENNZAHLEN_TITLE)]
-    for label, definition in kennzahlen_definitions(cost_basis_status, tail_state=tail_state):
+    for label, definition in kennzahlen_definitions(
+            cost_basis_status, tail_state=tail_state, fee_origin=fee_origin):
         flowables.append(KeepTogether([
             Paragraph(
                 f'<font name="{FONT_BOLD}" size="{FONT_SIZE_BODY}" color="#0f172a">'

@@ -75,7 +75,10 @@ from core.depletion_display import depletion_note  # noqa: E402,F401
 # H-331 (27.12., zweite Fassung des Tages): Herleitung ohne Luecke und je Grund,
 # Risikomass benannt, Kosten je Herkunft, Investitionsansatz je Mandatstyp,
 # US-Satz eingegrenzt (vorher 2026-12-27 H-327, davor 2026-12-26 PK-01).
-ANLAGESTRATEGIE_TEMPLATE_VERSION = "ares.anlagestrategie.pdf.2026-12-27b"
+# H-335 (27.12., dritte Fassung): Zielgroesse statt Risikomass bei max_return,
+# Vorsatz nur belegt, Gebuehrenherkunft ein Begriff, VV-/AB-Ueberpruefung,
+# US-Definition aus den Produktunterlagen, Liquiditaets-/Emittentenrisiko.
+ANLAGESTRATEGIE_TEMPLATE_VERSION = "ares.anlagestrategie.pdf.2026-12-27c"
 
 
 def _stored_constraints(effective_constraints: object) -> dict | None:
@@ -396,6 +399,9 @@ class AnlagestrategieData:
     aus effective_constraints_json). None = nicht belegt (neutraler Satz)."""
 
     # ---- H-331 ----
+    optimization_objective_mode: str | None = None
+    """Gespeicherte Zielfunktion (optimization_objective_mode; H-335 F1:
+    Risikomass oder Zielgroesse)."""
     optimization_objective_label: str | None = None
     """Kundenetikett des Risikomasses (config.OBJECTIVE_CUSTOMER_LABELS zum
     gespeicherten objective.mode); None = nicht genannt."""
@@ -763,7 +769,8 @@ class RisikoprofilData:
 # Teil des Archiv-Hashes und des Archiv-Manifests.
 # H-331 N8 (27.12., zweite Fassung): Ersatzreihen und Rueckschau statt
 # Produktabsaetzen (vorher 2026-12-27 H-327, davor 2026-12-26 PK-01).
-BACKTEST_TEMPLATE_VERSION = "ares.backtest.pdf.2026-12-27b"
+# H-335 (dritte Fassung): Ersatzreihe ohne Klammer, Liquiditaets-/Emittentenrisiko.
+BACKTEST_TEMPLATE_VERSION = "ares.backtest.pdf.2026-12-27c"
 
 
 @dataclass(frozen=True)

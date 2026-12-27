@@ -1456,6 +1456,8 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
         risk_free_missing_reason=risk_free_missing_reason,
         forecast_cost_note=forecast_cost_note, forecast_cost_status=forecast_cost_status,
         optimization_state=optimization_disclosure_state(getattr(ta_obj, "effective_constraints_json", None)),  # H-327 P1-1
+        optimization_objective_mode=optimization_objective_mode(  # H-335 F1
+            getattr(ta_obj, "effective_constraints_json", None)),
         optimization_objective_label=objective_customer_label(  # H-331 N5: Risikomass benennen
             optimization_objective_mode(getattr(ta_obj, "effective_constraints_json", None))),
         forecast_fee_origin=forecast_fee_origin,  # H-331 N11

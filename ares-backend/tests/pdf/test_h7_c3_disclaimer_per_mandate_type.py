@@ -48,7 +48,8 @@ def test_no_blanket_liability_waiver_and_no_advice_denial(mandate_type, jurisdic
         assert phrase not in text, (mandate_type, jurisdiction, phrase)
     assert "Haftung richtet sich nach dem mit Ihnen abgeschlossenen Vertrag" in text
     assert "keine Garantie" in text
-    assert "nach US-Recht als US-Person gilt" in text  # PK-01 / H-327 P2-7: eigene Fassung
+    # PK-01 / H-327 P2-7 / H-335 F6: Definition aus den Produktunterlagen.
+    assert "nach den Verkaufsbeschränkungen des jeweiligen Produkts als US-Personen gelten" in text
 
 
 def test_advisory_mandate_names_advisory_not_discretionary_management():
