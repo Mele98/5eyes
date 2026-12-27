@@ -24,7 +24,7 @@ def test_upgrade_downgrade_upgrade(tmp_path):
     from tests.h10_support import alembic_cfg
 
     script = ScriptDirectory.from_config(alembic_cfg("sqlite://"))
-    assert script.get_heads() == ["a9e4c2f7b316"]
+    assert script.get_heads() == ["c4d8e2a6f9b1"]  # H-328 hinter H-316
     assert script.get_revision("a9e4c2f7b316").down_revision == "e3c7a9d2f5b1"
     path = tmp_path / "h316.db"
     cfg = alembic_cfg(f"sqlite:///{path}")

@@ -101,6 +101,7 @@ from services.backtest_data import (  # noqa: F401
     FEE_BASIS_USER_INPUT,
     convert_annual_returns,
     currency_note,
+    daily_return_basis_fields,
     exact_bps,
     FX_SOURCE_PRIORITY_VERSION,
     is_monthly_reference_fx_source,
@@ -1869,7 +1870,12 @@ def _run_strategy_backtest(
                 "data_gap": data_gap,
                 "series_provenance": dict(fx_meta.get("series_provenance") or {}),
                 "return_currency": ref,
-                "return_basis": None,
+                # H-328 P0-1a: Basis je Reihe wie im Jahresmodus; reiner
+                # Altbestand ohne Herkunft bleibt «nicht hinterlegt» (None).
+                **daily_return_basis_fields(fx_meta),
+                "price_sources_used": dict(fx_meta.get("price_sources_used") or {}),
+                "price_jump_checks": list(fx_meta.get("price_jump_checks") or []),
+                "price_jump_policy": fx_meta.get("price_jump_policy"),
                 "fx_conversion": {
                     "method": "daily",
                     "converted_currencies": sorted(set(fx_meta.get("converted", {}).values())),
@@ -2223,6 +2229,7 @@ def run_strategy_backtest(
     result["return_basis_series"] = return_basis_series_for_result(result)
     # H-306 (CIO-Punkt): Herkunft je Reihe (Proxy, Ursprungswaehrung, Umrechnung).
     result["data_source_series"] = data_source_series_for_result(result)
+    result["daily_price_provenance"] = daily_price_provenance_for_result(result)  # H-328 (App, PDF)
     result["series_cost_basis"] = series_cost_basis(result)  # H-318a F-7: Legende/Spaltenkopf App
     # H-292 BT-07 (D5): Pflichthinweise (simuliert, Kosten, Waehrung,
     # Aufloesung, Basis des maximalen Verlusts) -- gleicher Text wie im PDF.
@@ -2599,6 +2606,7 @@ def required_notices_for_result(result: Mapping[str, Any], *, currency: str) -> 
         benchmark_fee_label=_benchmark_fee_label(result),
         return_basis_series=return_basis_series_for_result(result),
         data_source_series=data_source_series_for_result(result),
+        daily_price_provenance=daily_price_provenance_for_result(result),
     )
     return _with_side_fee_notices(notices, result, benchmark_present)
 
@@ -2667,6 +2675,25 @@ def data_source_series_for_result(result: Mapping[str, Any]) -> list[list] | Non
     return out
 
 
+def daily_price_provenance_for_result(result: Mapping[str, Any]) -> list[list] | None:
+    """H-328 P0-1a: ``[[Bezeichnung, Anbieter | None, Basis | None,
+    Bereinigungsstand | None]]`` der Reihen mit Gewicht in SOLL oder gezeigtem
+    Benchmark, nur im Tagesmodus; ``None`` sonst (Jahresmodus, blockiert)."""
+    prov = result.get("series_provenance")
+    if result.get("resolution_used") != "daily" or not isinstance(prov, Mapping) or not prov:
+        return None
+    context = result.get("benchmark_context") or {}
+    bm = result.get(context.get("result_key") or "benchmark") if context.get("result_key") else None
+    bm_weights = (bm.get("weights_bps") if isinstance(bm, Mapping) else None) or {}
+    weights = result.get("soll_weights_bps") or {}
+    return [
+        [_BUCKET_LABELS_DE.get(k, k), (prov.get(k) or {}).get("provider"), (prov.get(k) or {}).get("return_basis"),
+         (prov.get(k) or {}).get("adjustment_as_of")]
+        for k in _BUCKET_ORDER
+        if k in prov and (int(weights.get(k) or 0) > 0 or int(bm_weights.get(k) or 0) > 0)
+    ]
+
+
 def fee_component_labels(components: Any) -> list[tuple[str, str]]:
     """H-306 AUD-BT-10: ``[{"label", "bps"}]`` -> ``[(Bezeichnung, «1.00 %»)]``."""
     return [
@@ -2706,7 +2733,12 @@ def fee_component_labels(components: Any) -> list[tuple[str, str]]:
 # v4 (24.12., C305-01): + Herkunft je Seite (``fee_origin``: Vereinbarung des
 # Mandats / der Firma / freie Eingabe / keine) und Abzug (``fee_deduction``) --
 # gleiche Saetze aus anderer Herkunft ergeben einen anderen Fingerabdruck.
-BACKTEST_INPUT_EVIDENCE_KIND = "ares.backtest.input.v5"  # H-316: + Benchmark-Seitengebuehr, Gleichwertigkeit
+# v6 (H-328 P2-1): Datenzeilen nur mit ihren Werten und ihrer Herkunft (ohne
+# ``updated_at``), Tageskurse nur der verwendeten Quelle je Klasse samt Anbieter,
+# Basis, Bereinigungsstand und Rohkurs, Wechselkurse nur der verwendeten
+# Waehrungen: ein identisches Nachladen laesst den Fingerabdruck gleich, eine
+# geaenderte Zahl oder Herkunft aendert ihn.
+BACKTEST_INPUT_EVIDENCE_KIND = "ares.backtest.input.v6"  # v5 (H-316): + Benchmark-Seitengebuehr, Gleichwertigkeit
 # H-306 AUD-BT-01 (22.12.): Renditen/Pfade ohne bp-Rundung bis zur Kennzahl --
 # gleiche Eingaben ergeben andere (genaue) Kennzahlen, daher neue Methodenversion.
 # Sie umfasst auch die feste FX-Quellenprioritaet (AUD-BT-07,
@@ -2717,6 +2749,21 @@ BACKTEST_INPUT_EVIDENCE_HASH_SCHEME = SCHEME_V1_STR_DEFAULT  # Inventar: test_co
 # Spalten, die das Daten-Schema-Paket (H-292 BT-01/BT-12) ergaenzt; vorher
 # fehlen sie und gehen als None ein.
 _OPTIONAL_RETURN_COLUMNS = ("return_currency", "return_basis")
+# H-328 (v6): Herkunft je Tageskurs; die Abrufzeit (``fetched_at``) gehoert
+# nicht dazu -- ein bestaetigender Abruf aendert keine Zahl.
+_PRICE_PROVENANCE_COLUMNS = ("provider", "symbol", "return_basis", "adjustment_as_of", "raw_close_rappen")
+
+
+def _fx_currencies_used(result: Mapping[str, Any]) -> list[str] | None:
+    """v6: Waehrungen, deren CHF-Kurse die Rechnung liest (umgerechnete
+    Reihen und eine Referenzwaehrung ausser CHF); ``None`` = unbekannt (alle)."""
+    fx = result.get("fx_conversion") or {}
+    converted = fx.get("converted_currencies") if isinstance(fx, Mapping) else None
+    sub = (result.get("benchmark_sub_asset_meta") or {}).get("converted_currencies")
+    if converted is None and sub is None:
+        return None
+    ref = str(result.get("return_currency") or "CHF").upper()
+    return sorted(set(converted or []) | set(sub or []) | ({ref} - {"CHF"}))
 
 
 def _year(value: Any) -> int | None:
@@ -2738,28 +2785,34 @@ def _annual_rows(db: Session, start: int, end: int, sub_keys: list[str]) -> list
     )
     out = [
         [int(r.year), str(r.asset_class or ""), r.sub_asset_class, int(r.return_bps),
-         r.source, r.updated_at, *(getattr(r, c, None) for c in _OPTIONAL_RETURN_COLUMNS)]
+         r.source, *(getattr(r, c, None) for c in _OPTIONAL_RETURN_COLUMNS)]
         for r in rows
     ]
     return sorted(out, key=lambda x: [str(v) for v in x])
 
 
-def _price_rows(db: Session, start_date: str, end_date: str) -> list[list]:
+def _price_rows(db: Session, start_date: str, end_date: str,
+                sources_used: Mapping[str, str] | None = None) -> list[list]:
     rows = (
         db.query(AssetClassPriceHistory)
         .filter(AssetClassPriceHistory.price_date >= start_date,
                 AssetClassPriceHistory.price_date <= end_date)
         .all()
     )
+    if sources_used:
+        # v6: nur die verwendete Quelle je Klasse (services.backtest_data).
+        used = {(ASSET_CLASS_EN_TO_DE.get(k, k), str(v)) for k, v in sources_used.items()}
+        rows = [r for r in rows if (str(r.asset_class or ""), str(r.source or "")) in used]
     out = [
         [str(r.asset_class or ""), str(r.price_date), int(r.close_rappen), r.currency,
-         r.source, r.updated_at]
+         r.source, *(getattr(r, c, None) for c in _PRICE_PROVENANCE_COLUMNS)]
         for r in rows
     ]
     return sorted(out, key=lambda x: [str(v) for v in x])
 
 
-def _fx_rows(db: Session, start_date: str, end_date: str) -> list[list]:
+def _fx_rows(db: Session, start_date: str, end_date: str,
+             currencies: Iterable[str] | None = None) -> list[list]:
     # H-317b: die amtliche Monatsendreihe («reference:*») rechnet der Backtest
     # nie (nur Stress) -- sie gehoert daher nicht zu seinen Eingangsdaten.
     rows = (
@@ -2769,8 +2822,11 @@ def _fx_rows(db: Session, start_date: str, end_date: str) -> list[list]:
         .all()
     )
     rows = [r for r in rows if not is_monthly_reference_fx_source(r.source)]
+    if currencies is not None:
+        wanted = {str(c).upper() for c in currencies}
+        rows = [r for r in rows if str(r.currency or "").upper() in wanted]
     out = [
-        [str(r.currency or ""), str(r.price_date), int(r.rate_to_chf_x10000), r.source, r.updated_at]
+        [str(r.currency or ""), str(r.price_date), int(r.rate_to_chf_x10000), r.source]
         for r in rows
     ]
     return sorted(out, key=lambda x: [str(v) for v in x])
@@ -2814,8 +2870,8 @@ def backtest_input_evidence(
         # Tagesrenditen rechnen ab dem letzten Wert des Vorjahres.
         window = (f"{lo - 1:04d}-01-01", f"{hi:04d}-12-31")
         if resolution_used == "daily":
-            prices = _price_rows(db, *window)
-        fx = _fx_rows(db, *window)
+            prices = _price_rows(db, *window, result.get("price_sources_used"))
+        fx = _fx_rows(db, *window, _fx_currencies_used(result))
 
     payload = {
         "kind": BACKTEST_INPUT_EVIDENCE_KIND,

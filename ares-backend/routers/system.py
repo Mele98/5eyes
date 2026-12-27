@@ -1034,7 +1034,30 @@ def get_asset_class_prices_status(
         for ac, first, last, cnt in rows
     }
     complete = all(ac in coverage and coverage[ac]["points"] > 0 for ac in _VALID_ASSET_CLASSES)
-    return {"coverage": coverage, "complete": complete}
+    # H-328 P0-1a: Herkunft je Segment (Quelle, Anbieter, Basis, Bereinigungs-
+    # stand); NULL = Altbestand ohne Herkunft («Basis unbekannt», neu laden).
+    segments = (
+        db.query(
+            AssetClassPriceHistory.asset_class, AssetClassPriceHistory.source,
+            AssetClassPriceHistory.provider, AssetClassPriceHistory.symbol,
+            AssetClassPriceHistory.return_basis, AssetClassPriceHistory.adjustment_as_of,
+            func.min(AssetClassPriceHistory.price_date), func.max(AssetClassPriceHistory.price_date),
+            func.count(AssetClassPriceHistory.id),
+        )
+        .group_by(AssetClassPriceHistory.asset_class, AssetClassPriceHistory.source,
+                  AssetClassPriceHistory.provider, AssetClassPriceHistory.symbol,
+                  AssetClassPriceHistory.return_basis, AssetClassPriceHistory.adjustment_as_of)
+        .order_by(AssetClassPriceHistory.asset_class, AssetClassPriceHistory.source,
+                  func.min(AssetClassPriceHistory.price_date))
+        .all()
+    )
+    provenance = [
+        {"asset_class": ac, "source": src, "provider": prov, "symbol": sym, "return_basis": basis,
+         "adjustment_as_of": epoch, "first": first, "last": last, "points": int(cnt),
+         "provenance_recorded": prov is not None and basis is not None}
+        for ac, src, prov, sym, basis, epoch, first, last, cnt in segments
+    ]
+    return {"coverage": coverage, "complete": complete, "segments": provenance}
 
 
 @router.post('/asset-class-prices/backfill')

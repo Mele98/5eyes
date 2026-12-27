@@ -223,6 +223,7 @@ def _daily(SF, currency, pts):
             for ds, close in pts:
                 s.add(AssetClassPriceHistory(id=str(uuid.uuid4()), asset_class=de, price_date=ds,
                                              close_rappen=close, currency=currency, source="t",
+                                             raw_close_rappen=close,  # H-328: Rohkurs belegt
                                              created_at=t, updated_at=t))
         s.commit()
 

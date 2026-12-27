@@ -52,6 +52,7 @@ def _seed_prices(SF, prices, *, source="backfill:SYN"):
             for d, close in series.items():
                 s.add(AssetClassPriceHistory(id=str(uuid.uuid4()), asset_class=de, price_date=d,
                                              close_rappen=int(close), currency="CHF", source=source,
+                                             raw_close_rappen=int(close),  # H-328: Rohkurs belegt
                                              created_at=t, updated_at=t))
         s.commit()
 

@@ -914,6 +914,51 @@ def _proxy_method_text(items: list, ccy: str) -> str:
     return lead + " " + NOTICE_PROXY_METHOD.format(ccy=ccy)
 
 
+# H-328 P0-1a: Herkunft der Tageskurse (Tagesmodus) -- Anbieterart, Basis und
+# Stand der Ausschuettungsbereinigung je Reihe. Keine Anbieter- oder
+# Produktnamen im Kundentext; der technische Anbieter steht in der API
+# (``series_provenance``). Eine Quelle fuer App und PDF.
+PRICE_PROVIDER_PUBLIC = "öffentlich zugängliche Marktdaten"
+PRICE_PROVIDER_LICENSED = "lizenzierte Marktdaten"
+PRICE_PROVIDER_OTHER = "Marktdaten eines nicht eingestuften Anbieters"
+PRICE_PROVIDER_LABELS = {
+    "yfinance": PRICE_PROVIDER_PUBLIC,
+    "stooq": PRICE_PROVIDER_PUBLIC,
+    "twelvedata": PRICE_PROVIDER_PUBLIC,
+    "alphavantage": PRICE_PROVIDER_PUBLIC,
+    "eodhd": PRICE_PROVIDER_PUBLIC,
+    "bloomberg": PRICE_PROVIDER_LICENSED,
+}
+DAILY_PRICE_ORIGIN_TR = "{provider}, Kurse ausschüttungsbereinigt (Stand {date})"
+DAILY_PRICE_ORIGIN_PR = "{provider}, Schlusskurse ohne Ausschüttungen"
+DAILY_PRICE_ORIGIN_UNKNOWN = "Herkunft nicht belegt (vor der Herkunftserfassung gespeichert)"
+NOTICE_DAILY_PRICES_ALL = "Tageskurse aller Reihen: {origin}."
+NOTICE_DAILY_PRICES_BY_SERIES = "Tageskurse je Reihe: {parts}."
+
+
+def daily_price_origin(provider, basis, adjustment_as_of) -> str:
+    """Kundentext der Herkunft einer Tagesreihe (ohne interne Codes)."""
+    if not provider or basis not in ("TR", "PR"):
+        return DAILY_PRICE_ORIGIN_UNKNOWN
+    label = PRICE_PROVIDER_LABELS.get(str(provider).lower(), PRICE_PROVIDER_OTHER)
+    if basis == "TR":
+        return DAILY_PRICE_ORIGIN_TR.format(provider=label, date=ch_date(str(adjustment_as_of or "")[:10]))
+    return DAILY_PRICE_ORIGIN_PR.format(provider=label)
+
+
+def daily_price_notice(series: list | tuple | None) -> str | None:
+    """``series`` = ``[[Bezeichnung, Anbieter, Basis, Bereinigungsstand]]`` der
+    gezeigten Reihen im Tagesmodus; ``None`` = kein Tagesmodus (kein Text)."""
+    if not series:
+        return None
+    texts = [(item[0], daily_price_origin(item[1], item[2], item[3])) for item in series]
+    distinct = list(dict.fromkeys(t for _label, t in texts))
+    if len(distinct) == 1:
+        return NOTICE_DAILY_PRICES_ALL.format(origin=distinct[0])
+    parts = "; ".join(", ".join(label for label, t in texts if t == text) + f": {text}" for text in distinct)
+    return NOTICE_DAILY_PRICES_BY_SERIES.format(parts=parts)
+
+
 def data_source_notice(series: list | tuple | None, currency: str) -> str:
     """``series`` = ``[[Bezeichnung, Proxy-Name | None, [Waehrungen], Art | None]]``
     (das vierte Element fehlt in aelteren Ergebnissen)."""
@@ -1063,6 +1108,7 @@ def required_notices(
     benchmark_fee_label: str | None = None,
     return_basis_series: list | tuple | None = None,
     data_source_series: list | tuple | None = None,
+    daily_price_provenance: list | tuple | None = None,
     fee_bps: int | None = None,
     fee_vat_status: str | None = None,
     fee_vat_rate_bps: int | None = None,
@@ -1115,7 +1161,8 @@ def required_notices(
         {"key": "costs", "text": costs},
         {"key": "currency", "text": currency_text},
         {"key": "return_basis", "text": return_basis_notice(return_basis_series)},
-        {"key": "data_source", "text": data_source_notice(data_source_series, ccy)},
+        {"key": "data_source", "text": " ".join(
+            t for t in (data_source_notice(data_source_series, ccy), daily_price_notice(daily_price_provenance)) if t)},
         {"key": "resolution", "text": NOTICE_RESOLUTION_DAILY if daily else NOTICE_RESOLUTION_ANNUAL},
         {"key": "drawdown_basis", "text": NOTICE_DRAWDOWN_DAILY if daily else NOTICE_DRAWDOWN_ANNUAL},
         {"key": "method_limits", "text": NOTICE_METHOD_LIMITS},  # H-311 WM-09

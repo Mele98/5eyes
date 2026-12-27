@@ -10,10 +10,14 @@ Methodik:
   Annual-Backfill — dieselben USD-Total-Return-ETFs).
 - Aggregator liefert das History-Fenster [from_year-01-01, to_year-12-31].
 - Pro Handelstag wird adjusted_close (Total Return) bevorzugt, sonst close;
-  gespeichert als close_rappen = round(price * 100).
+  gespeichert als close_rappen = round(price * 100), dazu der Rohkurs.
+- H-328 P0-1a: jede Zeile traegt Anbieter, Ticker, Basis (TR mit
+  adjusted_close, sonst PR), Stand der Bereinigung und Abrufzeit.
 
-Idempotenz: existierende (asset_class, price_date, source) Rows werden bei
-overwrite=True überschrieben, sonst übersprungen.
+Nahtstellen (H-328 P0-1b, siehe ``plan_series_write``): eine Reihe wird nur
+verlaengert, wenn der neue Abruf die gespeicherten Tage bestaetigt; sonst mit
+overwrite=True als Ganzes atomar ersetzt (Abruf deckt das Fenster ab) bzw.
+typisiert abgelehnt. Unveraenderte Zeilen behalten ihren Zeitstempel.
 
 Read-only auf Marktdaten, write-only auf asset_class_price_history.
 """
@@ -29,6 +33,7 @@ from uuid import uuid4
 from sqlalchemy.orm import Session
 
 from core.customer_terms import STRESS_FX_SNB_MONTHLY_LABEL
+from core.reason_codes import ReasonCode
 from core.snb_fx_reference import (
     SNB_DEVKUM_AS_OF,
     SNB_DEVKUM_M1,
@@ -39,7 +44,11 @@ from core.snb_fx_reference import (
 )
 from models.snapshots import AssetClassFxHistory, AssetClassPriceHistory
 from services.market_data.aggregator import MarketDataAggregator
-from services.market_data.annual_returns_backfill import DEFAULT_SYMBOL_MAP
+from services.market_data.annual_returns_backfill import (  # noqa: F401 - RETURN_BASIS_* Re-Export
+    DEFAULT_SYMBOL_MAP,
+    RETURN_BASIS_PR,
+    RETURN_BASIS_TR,
+)
 from services.market_data.exceptions import MarketDataError
 
 # Basis-Währung des Backtests (Ares-Standard). Assets in dieser Währung brauchen
@@ -84,12 +93,27 @@ logger = logging.getLogger(__name__)
 def _bar_close_rappen(bar) -> int | None:
     """adjusted_close (Total Return) bevorzugt, sonst close → Rappen-Integer."""
     price = bar.adjusted_close if getattr(bar, "adjusted_close", None) is not None else bar.close
+    return _price_rappen(price)
+
+
+def _bar_raw_close_rappen(bar) -> int | None:
+    """H-328 P0-1a: unbereinigter Schlusskurs (``close``) → Rappen-Integer."""
+    return _price_rappen(getattr(bar, "close", None))
+
+
+def _price_rappen(price) -> int | None:
     if price is None:
         return None
     try:
         return int(round(float(Decimal(price)) * 100))
     except (ArithmeticError, ValueError, TypeError):
         return None
+
+
+def bar_return_basis(bar) -> str:
+    """H-328 P0-1a: ``TR``, wenn der Anbieter einen ausschuettungsbereinigten
+    Schlusskurs liefert, sonst ``PR`` (Schlusskurs ohne Ausschuettungen)."""
+    return RETURN_BASIS_TR if getattr(bar, "adjusted_close", None) is not None else RETURN_BASIS_PR
 
 
 def _upsert_price(
@@ -101,31 +125,50 @@ def _upsert_price(
     currency: str | None,
     source: str,
     overwrite: bool,
+    provider: str | None = None,
+    symbol: str | None = None,
+    return_basis: str | None = None,
+    adjustment_as_of: str | None = None,
+    fetched_at: str | None = None,
+    raw_close_rappen: int | None = None,
 ) -> tuple[bool, str]:
     """Schreibt einen Daily-Price-Eintrag. Returns (was_written, action)
-    mit action ∈ {'created', 'updated', 'skipped_exists'}."""
+    mit action ∈ {'created', 'updated', 'unchanged', 'skipped_exists'}.
+
+    H-328 P2-1: ein unveraenderter Wert (gleicher Kurs, gleiche Herkunft)
+    wird nicht neu gestempelt (``updated_at`` bleibt), damit ein identisches
+    Nachladen den Eingangs-Fingerabdruck nicht aendert."""
     now = datetime.utcnow().isoformat()
     existing = (
         db.query(AssetClassPriceHistory)
         .filter_by(asset_class=asset_class, price_date=price_date, source=source)
+        .filter(AssetClassPriceHistory.sub_asset_class.is_(None))
         .first()
     )
+    values = {
+        "close_rappen": close_rappen, "currency": currency, "provider": provider, "symbol": symbol,
+        "return_basis": return_basis, "adjustment_as_of": adjustment_as_of,
+        "raw_close_rappen": raw_close_rappen,
+    }
     if existing:
         if not overwrite:
             return (False, "skipped_exists")
-        existing.close_rappen = close_rappen
-        existing.currency = currency
+        if all(getattr(existing, k) == v for k, v in values.items()):
+            return (False, "unchanged")
+        for k, v in values.items():
+            setattr(existing, k, v)
+        existing.fetched_at = fetched_at
         existing.updated_at = now
         return (True, "updated")
     db.add(AssetClassPriceHistory(
         id=str(uuid4()),
         asset_class=asset_class,
         price_date=price_date,
-        close_rappen=close_rappen,
-        currency=currency,
         source=source,
+        fetched_at=fetched_at,
         created_at=now,
         updated_at=now,
+        **values,
     ))
     return (True, "created")
 
@@ -147,8 +190,8 @@ def _upsert_fx(
         .first()
     )
     if existing:
-        if not overwrite:
-            return False
+        if not overwrite or int(existing.rate_to_chf_x10000) == int(rate_to_chf_x10000):
+            return False  # H-328 P2-1: gleicher Kurs -> kein neuer Zeitstempel
         existing.rate_to_chf_x10000 = rate_to_chf_x10000
         existing.updated_at = now
         return True
@@ -211,6 +254,157 @@ def _backfill_fx_series(
     return {"fx_coverage": fx_coverage, "fx_rows_written": fx_rows_written}
 
 
+# ---------------------------------------------------------------------------
+# H-328 P0-1b: Nahtstellen. Eine Tagesreihe (Klasse + Quelle) ist nur dann
+# verkettbar, wenn alle Zeilen denselben Anbieter, dieselbe Basis und -- bei
+# TR -- denselben Bereinigungsstand haben. Der Backfill laedt deshalb immer das
+# ganze Fenster der gespeicherten Reihe mit und vergleicht die gemeinsamen Tage:
+#   * gleich (hoechstens SEAM_TOLERANCE_RAPPEN Abweichung je Tag, Rundung des
+#     Rappen-Speichers): verlaengern -- neue Tage erben den Bereinigungsstand,
+#     bestehende Zeilen bleiben unveraendert (kein neuer Zeitstempel);
+#   * verschieden (neue Ausschuettung skaliert die bereinigte Reihe rueckwirkend
+#     um, anderer Anbieter, andere Basis, Altbestand ohne Herkunft): mit
+#     «ueberschreiben» die ganze Reihe atomar ersetzen, sofern der neue Abruf
+#     das gespeicherte Fenster abdeckt; «nur Luecken fuellen» lehnt ab.
+#   * eine bereinigte Reihe (TR) wird nie durch Kurse ohne Ausschuettungen (PR)
+#     ersetzt oder ergaenzt (Ersatzanbieter ohne Bereinigung).
+# Abgelehnt wird typisiert (MARKET_DATA_DAILY_SERIES_REFUSED + cause), ohne
+# eine Zeile zu schreiben.
+# ---------------------------------------------------------------------------
+SEAM_TOLERANCE_RAPPEN = 1
+SERIES_COVERAGE_SLACK_DAYS = 7  # wie backtest_data.DAILY_MAX_GAP_DAYS (Feiertagsbloecke)
+REFUSAL_CAUSES = ("provider_mixed", "adjustment_partial", "basis_downgrade",
+                  "gap_fill_incompatible", "reload_incomplete")
+_REFUSAL_TEXTS = {
+    "provider_mixed": "Der Abruf enthält Kurse mehrerer Anbieter; eine Reihe stammt aus genau einem Anbieter.",
+    "adjustment_partial": "Der Abruf enthält bereinigte und unbereinigte Kurse gemischt.",
+    "basis_downgrade": (
+        "Die gespeicherte Reihe ist ausschüttungsbereinigt (Gesamtrendite); der Anbieter liefert nur "
+        "Schlusskurse ohne Ausschüttungen. Eine Gesamtrenditereihe wird damit weder ergänzt noch ersetzt."
+    ),
+    "gap_fill_incompatible": (
+        "«Nur Lücken füllen» würde Kurse verschiedener Basis, Anbieter oder Bereinigungsstände "
+        "verketten. Die ganze Reihe mit «überschreiben» neu laden."
+    ),
+    "reload_incomplete": (
+        "Der neue Abruf deckt das gespeicherte Fenster nicht ab; die Reihe kann nicht einheitlich "
+        "ersetzt werden. Nichts geschrieben."
+    ),
+}
+
+
+def _existing_series(db: Session, asset_class: str, source: str) -> list:
+    return (
+        db.query(AssetClassPriceHistory)
+        .filter(AssetClassPriceHistory.asset_class == asset_class,
+                AssetClassPriceHistory.source == source,
+                AssetClassPriceHistory.sub_asset_class.is_(None))
+        .order_by(AssetClassPriceHistory.price_date)
+        .all()
+    )
+
+
+def _fresh_series(asset_class: str, bars) -> tuple[dict, str | None, str | None, str | None, dict | None]:
+    """{Datum: (Kurs, Rohkurs, Waehrung)}, Anbieter, Basis, Waehrung, Ablehnung."""
+    fresh: dict[str, tuple[int, int | None, str | None]] = {}
+    providers: set[str] = set()
+    bases: set[str] = set()
+    currency: str | None = None
+    for bar in bars:
+        close_rappen = _bar_close_rappen(bar)
+        if close_rappen is None or close_rappen <= 0:
+            continue
+        ccy = _resolve_currency(asset_class, getattr(bar, "currency", None))
+        if ccy:
+            currency = ccy
+        providers.add(str(getattr(bar, "source", None) or "unknown"))
+        bases.add(bar_return_basis(bar))
+        fresh[bar.date.isoformat()] = (close_rappen, _bar_raw_close_rappen(bar), ccy)
+    if len(providers) > 1:
+        return fresh, None, None, currency, {"cause": "provider_mixed", "providers": sorted(providers)}
+    if len(bases) > 1:
+        return fresh, None, None, currency, {"cause": "adjustment_partial"}
+    return fresh, next(iter(providers), None), next(iter(bases), None), currency, None
+
+
+def plan_series_write(existing, fresh: Mapping[str, tuple], *, provider: str | None, basis: str | None,
+                      overwrite: bool) -> tuple[str | None, dict | None]:
+    """H-328 P0-1b: ``("inserted" | "extended" | "replaced", None)`` oder
+    ``(None, {"cause": ..., ...})``. ``existing`` = Zeilen der Reihe (Datum
+    aufsteigend), ``fresh`` = {Datum: (Kurs, Rohkurs, Waehrung)} des Abrufs."""
+    if not existing:
+        return "inserted", None
+    legacy = any(r.provider is None or r.return_basis is None for r in existing)
+    kinds = {(r.provider, r.return_basis) for r in existing}
+    epochs = {r.adjustment_as_of for r in existing}
+    same_kind = not legacy and kinds == {(provider, basis)} and (basis != RETURN_BASIS_TR or len(epochs) == 1)
+    overlap = [r for r in existing if r.price_date in fresh]
+    deviations = [r for r in overlap if abs(int(r.close_rappen) - int(fresh[r.price_date][0])) > SEAM_TOLERANCE_RAPPEN]
+    if same_kind and overlap and not deviations:
+        return "extended", None
+    detail = {"legacy_rows": sum(1 for r in existing if r.return_basis is None),
+              "overlap_days": len(overlap), "deviating_days": len(deviations)}
+    if deviations:
+        r = deviations[0]
+        detail["first_deviation"] = {"date": r.price_date, "stored_rappen": int(r.close_rappen),
+                                     "fetched_rappen": int(fresh[r.price_date][0])}
+    stored_bases = {r.return_basis for r in existing if r.return_basis is not None}
+    if basis == RETURN_BASIS_PR and RETURN_BASIS_TR in stored_bases:
+        return None, {"cause": "basis_downgrade", **detail}
+    if not overwrite:
+        return None, {"cause": "gap_fill_incompatible", **detail}
+    dates = sorted(fresh)
+    slack = SERIES_COVERAGE_SLACK_DAYS
+    if not dates or (
+        (Date.fromisoformat(dates[0]) - Date.fromisoformat(existing[0].price_date)).days > slack
+        or (Date.fromisoformat(existing[-1].price_date) - Date.fromisoformat(dates[-1])).days > slack
+    ):
+        return None, {"cause": "reload_incomplete", "stored_first": existing[0].price_date,
+                      "stored_last": existing[-1].price_date,
+                      "fetched_first": dates[0] if dates else None,
+                      "fetched_last": dates[-1] if dates else None, **detail}
+    return "replaced", None
+
+
+def _refusal_error(asset_class: str, symbol: str, refusal: Mapping) -> dict:
+    cause = str(refusal["cause"])
+    return {"asset_class": asset_class, "symbol": symbol,
+            "reason_code": ReasonCode.MARKET_DATA_DAILY_SERIES_REFUSED.value,
+            "cause": cause, "reason": _REFUSAL_TEXTS[cause],
+            "detail": {k: v for k, v in refusal.items() if k != "cause"}}
+
+
+def _write_series(db: Session, plan: str, *, asset_class: str, source: str, symbol: str,
+                  provider: str | None, basis: str | None, fresh: Mapping[str, tuple], existing,
+                  fetched_at: str) -> tuple[int, int, str | None]:
+    """Schreibt nach Plan; atomar je Reihe (SAVEPOINT). Returns
+    (geschriebene Zeilen, unveraenderte Zeilen, Bereinigungsstand)."""
+    if plan == "extended":
+        epoch = existing[0].adjustment_as_of
+    else:
+        epoch = fetched_at if basis == RETURN_BASIS_TR else None
+    known = {r.price_date for r in existing} if plan == "extended" else set()
+    written = 0
+    with db.begin_nested():
+        if plan == "replaced":
+            for row in existing:
+                db.delete(row)
+            db.flush()
+        for price_date in sorted(fresh):
+            if price_date in known:
+                continue
+            close_rappen, raw_close_rappen, ccy = fresh[price_date]
+            ok, _action = _upsert_price(
+                db, asset_class=asset_class, price_date=price_date, close_rappen=close_rappen,
+                currency=ccy, source=source, overwrite=True, provider=provider, symbol=symbol,
+                return_basis=basis, adjustment_as_of=epoch, fetched_at=fetched_at,
+                raw_close_rappen=raw_close_rappen,
+            )
+            written += int(ok)
+    skipped = sum(1 for r in existing if r.price_date in fresh) if plan == "extended" else 0
+    return written, skipped, epoch
+
+
 def backfill_asset_class_prices(
     db: Session,
     aggregator: MarketDataAggregator,
@@ -250,9 +444,19 @@ def backfill_asset_class_prices(
     coverage: dict[str, dict] = {}
     currencies_seen: set[str] = set()
 
+    series_report: dict[str, dict] = {}
     for asset_class, symbol in smap.items():
+        source_label = f"backfill:{symbol}"
+        existing = _existing_series(db, asset_class, source_label)
+        # H-328 P0-1b: immer das GANZE Fenster der gespeicherten Reihe mitladen
+        # (Vereinigung mit dem angefragten Zeitraum). Nur so ist die Nahtstelle
+        # pruefbar: dieselben Tage aus beiden Abrufen muessen uebereinstimmen.
+        series_start, series_end = fetch_start, fetch_end
+        if existing:
+            series_start = min(series_start, Date.fromisoformat(existing[0].price_date))
+            series_end = max(series_end, Date.fromisoformat(existing[-1].price_date))
         try:
-            bars = aggregator.get_history(symbol, fetch_start, fetch_end)
+            bars = aggregator.get_history(symbol, series_start, series_end)
         except MarketDataError as exc:
             errors.append({"asset_class": asset_class, "symbol": symbol,
                            "reason": f"history-Fehler: {exc}"})
@@ -267,36 +471,38 @@ def backfill_asset_class_prices(
                            "reason": "Provider lieferte keine Bars für den Zeitraum."})
             continue
 
-        source_label = f"backfill:{symbol}"
-        dates_written: list[str] = []
-        asset_currency: str | None = None
-        for bar in bars:
-            close_rappen = _bar_close_rappen(bar)
-            if close_rappen is None or close_rappen <= 0:
-                continue
-            currency = _resolve_currency(asset_class, getattr(bar, "currency", None))
-            if currency:
-                asset_currency = currency
-                currencies_seen.add(currency)
-            price_date = bar.date.isoformat()
-            written, action = _upsert_price(
-                db, asset_class=asset_class, price_date=price_date,
-                close_rappen=close_rappen, currency=currency,
-                source=source_label, overwrite=overwrite,
-            )
-            if written:
-                rows_written += 1
-            else:
-                rows_skipped += 1
-            dates_written.append(price_date)
-
+        fetched_at = datetime.utcnow().isoformat()
+        fresh, provider, basis, asset_currency, refusal = _fresh_series(asset_class, bars)
+        if refusal is None:
+            plan, refusal = plan_series_write(existing, fresh, provider=provider, basis=basis,
+                                              overwrite=overwrite)
+        if refusal is not None:
+            errors.append(_refusal_error(asset_class, symbol, refusal))
+            series_report[asset_class] = {"action": "refused", "cause": refusal["cause"]}
+            continue
+        if asset_currency:
+            currencies_seen.add(asset_currency)
+        written, skipped, epoch = _write_series(
+            db, plan, asset_class=asset_class, source=source_label, symbol=symbol,
+            provider=provider, basis=basis, fresh=fresh, existing=existing, fetched_at=fetched_at,
+        )
+        rows_written += written
+        rows_skipped += skipped
+        series_report[asset_class] = {
+            "action": plan, "provider": provider, "return_basis": basis,
+            "adjustment_as_of": epoch, "rows_replaced": len(existing) if plan == "replaced" else 0,
+        }
+        dates_written = sorted(set(fresh) | ({r.price_date for r in existing} if plan == "extended" else set()))
         if dates_written:
             coverage[asset_class] = {
                 "symbol": symbol,
                 "currency": asset_currency,
-                "first": min(dates_written),
-                "last": max(dates_written),
+                "first": dates_written[0],
+                "last": dates_written[-1],
                 "points": len(dates_written),
+                "provider": provider,
+                "return_basis": basis,
+                "adjustment_as_of": epoch,
             }
 
     # U-P19b: FX→CHF-Reihen für alle Nicht-CHF-Notierungswährungen holen.
@@ -318,12 +524,15 @@ def backfill_asset_class_prices(
             "error_count": len(errors),
         },
         "coverage": coverage,
+        "series": series_report,
         "fx_coverage": fx_result["fx_coverage"],
         "errors": errors,
         "started_at": started_at,
         "finished_at": finished_at,
         "note": (
-            "Proxy-ETF-Total-Returns in Notierungswährung; der Daily-Backtest rechnet "
+            "Proxy-ETF-Kurse in Notierungswährung mit Herkunft je Reihe (Anbieter, Basis, "
+            "Stand der Bereinigung); eine Reihe wird nur als Ganzes ersetzt oder verlängert, "
+            "wenn die Nahtstelle übereinstimmt. Der Daily-Backtest rechnet "
             "sie währungskorrekt nach CHF um (asset_class_fx_history). Datenquelle für "
             "resolution=daily im Strategie-Backtest."
         ),

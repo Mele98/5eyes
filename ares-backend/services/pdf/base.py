@@ -746,6 +746,10 @@ class BacktestData:
     # H-306 (CIO-Punkt): ``[[Bezeichnung, Proxy | None, [Waehrungen], Art | None]]``
     # (H-318a F-2: Art der Ersatzreihe, fehlt in aelteren Ergebnissen).
     data_source_series: Sequence[Sequence] | None = None
+    # H-328 P0-1a: Herkunft der Tageskurse je gezeigter Reihe
+    # (``[[Bezeichnung, Anbieter, Basis, Bereinigungsstand]]``, Engine
+    # ``daily_price_provenance``); ``None`` = Jahresmodus.
+    daily_price_provenance: Sequence[Sequence] | None = None
     # H-318a F-3: tatsaechlicher Basis- und letzter Kurstag im Tagesmodus
     # (``{"anchor_date", "first_return_date", "last_date"}`` der Engine).
     period_dates: Mapping[str, object] | None = None

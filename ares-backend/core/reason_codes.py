@@ -54,6 +54,12 @@ class ReasonCode(StrEnum):
     AUTHORITY_ARES_EXCLUSIVE = "AUTHORITY_ARES_EXCLUSIVE"
     BACKEND_STARTUP_FAILED = "BACKEND_STARTUP_FAILED"
     BACKTEST_BENCHMARK_WEIGHTS_INVALID = "BACKTEST_BENCHMARK_WEIGHTS_INVALID"
+    # H-328 P0-1b: unerklaerte Tagesbewegung (weder Marktbewegung im Rohkurs
+    # noch Ausschuettung/Split) -- Fenster gesperrt.
+    BACKTEST_DAILY_PRICE_JUMP_UNEXPLAINED = "BACKTEST_DAILY_PRICE_JUMP_UNEXPLAINED"
+    # H-328 P0-1a: Tagesreihe aus Segmenten verschiedener Basis, Anbieter oder
+    # Bereinigungsstaende -- wird nicht verkettet.
+    BACKTEST_DAILY_SERIES_SPLICED = "BACKTEST_DAILY_SERIES_SPLICED"
     # H-306 AUD-BT-02: Luecke in den Jahresrenditen des gewaehlten Zeitraums.
     BACKTEST_DATA_GAP = "BACKTEST_DATA_GAP"
     # H-306 AUD-BT-06: gespeicherter Kurs zu grob fuer eine exakte Umrechnung.
@@ -351,6 +357,9 @@ class ReasonCode(StrEnum):
     MACHINE_TOKEN_POLICY_MISSING = "MACHINE_TOKEN_POLICY_MISSING"
     MACHINE_TOKEN_REVOKED = "MACHINE_TOKEN_REVOKED"
     # H-292: externe Datenquelle ohne Pflicht-Konfiguration (z.B. FRED_API_KEY), 503.
+    # H-328 P0-1b: Backfill einer Tagesreihe abgelehnt (Segmente unvereinbar,
+    # Neuladen unvollstaendig, Abstufung TR -> PR); nichts geschrieben.
+    MARKET_DATA_DAILY_SERIES_REFUSED = "MARKET_DATA_DAILY_SERIES_REFUSED"
     MARKET_DATA_SOURCE_NOT_CONFIGURED = "MARKET_DATA_SOURCE_NOT_CONFIGURED"
     MORTGAGE_INTEREST_RATE_MISSING = "MORTGAGE_INTEREST_RATE_MISSING"
     MORTGAGE_TYPE_MIXED_REJECTED = "MORTGAGE_TYPE_MIXED_REJECTED"
