@@ -345,6 +345,9 @@ def _join_de(items) -> str:
 # Definition der Erholungsdauer. Aus dem Katalog erzeugt (eine Quelle).
 STRESS_ALTERNATIVE_GOLD_TEXT = "Alternative: Gold als Ersatzreihe"
 STRESS_SECONDARY_SOURCE_TEXT = "Sekundärquelle"
+# Codex C-H333-03: Zellen ohne Beleg mit gesetztem Ersatzwert (Quellenguete
+# ``assumption``) werden als Annahme benannt, nie als Beleg.
+STRESS_ASSUMPTION_SOURCE_TEXT = "Annahme ohne Beleg"
 STRESS_RECOVERY_DEFINITION = (
     "Erholung (Mt.) = Erholungsdauer des Referenzereignisses (Markt, Quelle: Ares-Szenariokatalog) "
     "in Monaten vom Tiefpunkt bis zum Wiedererreichen des Vorkrisenhochs "
@@ -374,6 +377,14 @@ def stress_source_note(catalog, proxy_names) -> str:
             secondary.append(f"{label} ({where})")
     if secondary:
         text += f" {STRESS_SECONDARY_SOURCE_TEXT}: {'; '.join(secondary)}."
+    assumed = []
+    for bucket, label in STRESS_BUCKET_LABELS.items():
+        hits = [f"{label} {e['year']} ({sc['label']})" if e.get("year") else f"{label} ({sc['label']})"
+                for sc in scenarios for e in sc.get("annual_returns_bps", [])
+                if ((e.get("sources") or {}).get(bucket) or {}).get("source_quality") == "assumption"]
+        assumed.extend(hits)
+    if assumed:
+        text += f" {STRESS_ASSUMPTION_SOURCE_TEXT}: {'; '.join(assumed)}."
     for sc in scenarios:
         notes = []
         for e in sc.get("annual_returns_bps", []):
