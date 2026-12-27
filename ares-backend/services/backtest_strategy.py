@@ -44,6 +44,8 @@ from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
     VARIANT_LABELS,
     backtest_period_label,
     partial_years_notice,
+    fx_carried_end_note,
+    incomplete_years_text,
     trading_calendar_missing_text,
     FEE_ORIGIN_AGREED_MANDATE,
     fund_cost_basis,
@@ -85,8 +87,8 @@ from models.wealth import WealthPosition
 # H-292 BT-01: Datenquelle und Waehrungsumrechnung liegen in services.backtest_data;
 # die Namen bleiben hier importierbar (Aufrufer und Tests).
 from services.backtest_data import (  # noqa: F401
-    coverage_calendar_blocked_years,
     coverage_full_years,
+    coverage_metrics_block_cause,
     coverage_partial_years,
     daily_year_coverage,
     ASSET_CLASS_DE_TO_EN,
@@ -1329,12 +1331,14 @@ def _finalize_period(
     available_years: list[int],
     requested_start_year: int | None,
     requested_end_year: int | None,
-    calendar_blocked_years: Sequence[int] = (),
+    year_coverage: Mapping | None = None,
 ) -> dict:
     """BT-08: Zeitraum immer ausweisen (gewaehlt, verwendet, verfuegbar); unter
     der Mindestdauer keine Kennzahlen (Werte ``None``), typisierter Grund.
-    H-334 P2-5: fehlen volle Jahre (auch) wegen des Handelskalenders
-    (``calendar_blocked_years``), heisst der Grund so, nicht «Zeitraum zu kurz»."""
+    H-334 P2-5 / H-341 P2-C: der Grund folgt der Jahresentscheidung
+    (``year_coverage``, services.backtest_year_coverage.metrics_block_cause):
+    Handelskalender, unvollstaendig belegte Jahre (z. B. Devisenkurs) oder
+    erst dann «Zeitraum zu kurz»."""
     result["period"] = {
         "start_year": result.get("start_year"),
         "end_year": result.get("end_year"),
@@ -1348,11 +1352,17 @@ def _finalize_period(
     if full_years >= MIN_FULL_YEARS_FOR_METRICS:
         result["metrics_status"] = None
         return result
-    if calendar_blocked_years:
+    cause, parts = coverage_metrics_block_cause(year_coverage, full_years, MIN_FULL_YEARS_FOR_METRICS)
+    calendar_blocked_years = [int(p["year"]) for p in parts] if cause == "calendar" else []
+    if cause == "calendar":
         reason_code = ReasonCode.BACKTEST_TRADING_CALENDAR_MISSING.value
-        message = trading_calendar_missing_text(
-            calendar_blocked_years, full_years, MIN_FULL_YEARS_FOR_METRICS,
-        )
+        message = trading_calendar_missing_text(parts, full_years, MIN_FULL_YEARS_FOR_METRICS)
+    elif cause == "incomplete" and any("fx_not_observed" in (p.get("reasons") or ()) for p in parts):
+        reason_code = ReasonCode.BACKTEST_FX_RATE_MISSING.value
+        message = incomplete_years_text(parts, full_years, MIN_FULL_YEARS_FOR_METRICS)
+    elif cause == "incomplete":
+        reason_code = ReasonCode.BACKTEST_YEARS_INCOMPLETE.value
+        message = incomplete_years_text(parts, full_years, MIN_FULL_YEARS_FOR_METRICS)
     else:
         reason_code = ReasonCode.BACKTEST_PERIOD_TOO_SHORT.value
         message = (
@@ -1468,6 +1478,41 @@ def _apply_risk_free_note(result: dict, status: dict | None) -> None:
                 notes = metrics.get("metric_notes") if isinstance(metrics, dict) else None
                 if isinstance(notes, dict) and notes.get("sharpe_x100") == NOTE_NO_RISK_FREE:
                     notes["sharpe_x100"] = status["message"]
+
+
+def _carried_fx_at(fx_observed: Mapping[str, Iterable[str]] | None, day: Date) -> list[dict]:
+    """H-341 P2-E: Waehrungen, deren Kurs am Tag ``day`` nicht erfasst ist
+    (die Umrechnung nimmt den letzten erfassten Kurs davor, BT-14)."""
+    iso = day.isoformat()
+    out = []
+    for ccy, observed in sorted((fx_observed or {}).items()):
+        obs = set(observed)
+        if iso in obs:
+            continue
+        before = [d for d in obs if d < iso]
+        out.append({"currency": ccy, "date": iso, "rate_date": max(before) if before else None})
+    return out
+
+
+def _apply_fx_carried_note(result: dict, carried: list[dict]) -> None:
+    """H-341 P2-E: Gesamtrendite und Endwert mit fortgeschriebenem Devisenkurs
+    am Schlusstag tragen den Hinweis an der Kennzahl (alle Pfadvarianten)."""
+    note = fx_carried_end_note(carried)
+    if not note:
+        return
+    result["end_fx_carried"] = carried
+    for key in ("soll", "benchmark", "benchmark_sub_asset"):
+        view = result.get(key)
+        if not isinstance(view, dict):
+            continue
+        for block in (view, view.get("gross") or {}):
+            for variant in ("rebalanced", "no_rebalance"):
+                metrics = (block.get(variant) or {}).get("metrics")
+                notes = metrics.get("metric_notes") if isinstance(metrics, dict) else None
+                if isinstance(notes, dict):
+                    for metric in ("total_return_bps", "end_value_rappen"):
+                        notes.setdefault(metric, note)
+    result.setdefault("warnings", []).append(note)
 
 
 def _cost_context(
@@ -1897,18 +1942,23 @@ def _run_strategy_backtest(
             result["period_dates"] = {"anchor_date": anchor.isoformat(),
                                       "first_return_date": daily_series[0][0].isoformat(),
                                       "last_date": daily_series[-1][0].isoformat(),
-                                      "year_coverage": year_coverage}
+                                      "year_coverage": year_coverage,
+                                      # H-341 P1-1: Pruefspur ignorierter Kurse an Schliesstagen.
+                                      "non_session_dates_ignored": list(
+                                          fx_meta.get("non_session_dates_ignored") or ())}
             # H-318a F-3 / C-H333-02: Jahre ohne belegten Basis- und
             # Schlusshandelstag sind Teiljahre -- nie still als volles Jahr,
             # sichtbar mit Grund (App, API, PDF).
             result["partial_years"] = coverage_partial_years(year_coverage)
+            _apply_fx_carried_note(result, _carried_fx_at(
+                fx_meta.get("fx_observed_dates"), daily_series[-1][0]))
             partial_note = partial_years_notice(result["partial_years"])
             if partial_note:
                 warnings.append(partial_note)
             return _finalize_period(
                 result,
                 full_years=len(covered_years),
-                calendar_blocked_years=coverage_calendar_blocked_years(year_coverage),
+                year_coverage=year_coverage,
                 available_years=daily_years,
                 requested_start_year=start_year,
                 requested_end_year=end_year,

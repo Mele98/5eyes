@@ -140,3 +140,34 @@ def partial_years(coverage: Mapping | None) -> list[dict]:
                                "series_without_calendar")}
         for y in (coverage or {}).get("years") or () if not y.get("full")
     ]
+
+
+METRICS_BLOCK_CALENDAR = "calendar"
+METRICS_BLOCK_INCOMPLETE = "incomplete"
+METRICS_BLOCK_TOO_SHORT = "too_short"
+
+
+def metrics_block_cause(coverage: Mapping | None, full_count: int, min_full_years: int) -> tuple[str, list[dict]]:
+    """H-341 P2-C: warum fehlen die Kennzahlen (``full_count < min_full_years``)?
+
+    * ``calendar``: die Kalender-Teiljahre allein haetten die Mindestdauer
+      erreicht -- der Kalender ist der Grund (Teile = diese Teiljahre);
+    * ``incomplete``: alle Teiljahre zusammen haetten sie erreicht -- die
+      Daten sind unvollstaendig (z. B. Devisenkurs), nicht der Zeitraum;
+    * ``too_short``: auch mit allen Teiljahren zu kurz -- der Zeitraum.
+    Ein angebrochenes erstes oder letztes Jahr (die Reihe beginnt oder endet
+    im Jahr, sonst kein Grund) ist der Rand des Zeitraums, kein Datenmangel."""
+    parts = partial_years(coverage)
+    years = [y["year"] for y in (coverage or {}).get("years") or ()]
+    edges = {years[0], years[-1]} if years else set()
+    data_parts = [p for p in parts
+                  if not (p["year"] in edges and set(p.get("reasons") or ()) <= _EDGE_REASONS)]
+    calendar_parts = [p for p in parts if CALENDAR_REASONS & set(p.get("reasons") or ())]
+    if calendar_parts and full_count + len(calendar_parts) >= min_full_years:
+        return METRICS_BLOCK_CALENDAR, calendar_parts
+    if data_parts and full_count + len(data_parts) >= min_full_years:
+        return METRICS_BLOCK_INCOMPLETE, data_parts
+    return METRICS_BLOCK_TOO_SHORT, parts
+
+
+_EDGE_REASONS = frozenset({REASON_START_NOT_PREVIOUS_YEAR_END, REASON_END_NOT_LAST_TRADING_DAY})

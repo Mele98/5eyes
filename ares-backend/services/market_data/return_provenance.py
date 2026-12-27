@@ -30,6 +30,8 @@ from services.market_data.symbol_catalog import SUB_ASSET_CATALOG, yield_series_
 # H-334: Handelskalender; ``calendar_maintenance_status`` ist ueber
 # annual_returns_backfill (Re-Export) fuer die Administration erreichbar.
 from services.trading_calendar import VENUES as TRADING_VENUES
+from services.trading_calendar import is_known_calendar
+from services.trading_calendar import is_trading_day  # noqa: F401 - Tagesmodus (H-341 P1-1)
 from services.trading_calendar import calendar_maintenance_status  # noqa: F401
 
 RETURN_BASIS_TR = "TR"
@@ -76,9 +78,11 @@ PROXY_TRADING_VENUES: dict[str, str] = {
 # Handelsplaetze mit hinterlegtem Kalender.
 KNOWN_TRADING_VENUES: frozenset[str] = frozenset(TRADING_VENUES)
 
-# H-334 P2-3: ausdruecklich erklaerter Handelsplatz einer Reihe in ihrer
-# Quellenangabe, «<Quelle>@<MIC>» (z. B. «nav:CH0012345678@XSWX» fuer den
-# Kursimport eines eigenen Fonds). Der Import schreibt ihn mit
+# H-334 P2-3 / H-341: ausdruecklich erklaerter Kalender einer Reihe in ihrer
+# Quellenangabe, «<Quelle>@<Kalender>»: ein Handelsplatz (MIC, z. B.
+# «nav:CH0012345678@XSWX») oder ein Bewertungskalender eines eigenen Fonds
+# («nav:CH0012345678@NAV-CAL:CALENDAR_DAYS», «…@NAV-CAL:XSWX+DEC31», siehe
+# services.trading_calendar). Der Import schreibt ihn mit
 # ``source_with_trading_venue``; er ist Teil der gespeicherten Provenienz
 # jeder Kurszeile, kein Raten.
 TRADING_VENUE_SOURCE_SEPARATOR = "@"
@@ -86,40 +90,56 @@ _VENUE_PREFIXES = ("backfill:", "daily:")
 
 
 def source_with_trading_venue(source: str, venue: str) -> str:
-    """Quellenangabe mit erklaertem Handelsplatz fuer Importe (D1-6).
-    Unbekannter Platz oder bereits gesetzter Platz: ``ValueError``."""
+    """Quellenangabe mit erklaertem Kalender fuer Importe (D1-6).
+    Leere Quelle, bereits gesetzter Kalender oder unbekannter Kalender:
+    ``ValueError``."""
     text = str(source or "").strip()
-    mic = str(venue or "").strip().upper()
+    calendar = str(venue or "").strip()
+    if calendar.upper() in KNOWN_TRADING_VENUES:
+        calendar = calendar.upper()
     if not text or TRADING_VENUE_SOURCE_SEPARATOR in text:
-        raise ValueError(f"Quellenangabe ungültig für einen Handelsplatz: {source!r}")
-    if mic not in KNOWN_TRADING_VENUES:
-        raise ValueError(f"Handelsplatz ohne hinterlegten Kalender: {venue!r}")
-    return f"{text}{TRADING_VENUE_SOURCE_SEPARATOR}{mic}"
+        raise ValueError(f"Quellenangabe ungültig für einen Handelskalender: {source!r}")
+    if not is_known_calendar(calendar):
+        raise ValueError(f"Kalender nicht hinterlegt: {venue!r}")
+    return f"{text}{TRADING_VENUE_SOURCE_SEPARATOR}{calendar}"
 
 
-def series_trading_venue(source: Optional[str]) -> Optional[str]:
-    """Handelsplatz einer Tageskursreihe; ``None`` = nicht belegt.
-
-    * erklaerter Platz «<Quelle>@<MIC>» (nur ein bekannter MIC);
-    * sonst die Standard-Proxies ``backfill:<Symbol>`` bzw. ``daily:<Symbol>``
-      (gleiches Symbol aus DEFAULT_SYMBOL_MAP; auch mit ``:price_return``).
-    Widerspricht ein erklaerter Platz dem hinterlegten des Symbols, ist der
-    Platz nicht belegt (``None``)."""
-    text = str(source or "").strip()
-    declared: Optional[str] = None
-    if TRADING_VENUE_SOURCE_SEPARATOR in text:
-        text, _sep, mic = text.rpartition(TRADING_VENUE_SOURCE_SEPARATOR)
-        if mic not in KNOWN_TRADING_VENUES:
-            return None
-        declared = mic
-    recorded: Optional[str] = None
+def _symbol_of_source(text: str) -> Optional[str]:
+    """Symbol einer Backfill-/Tageskurs-Quelle (``backfill:<Symbol>``,
+    ``daily:<Symbol>``, auch mit ``:price_return``); sonst ``None``."""
     for prefix in _VENUE_PREFIXES:
         if text.startswith(prefix):
             symbol = text[len(prefix):]
             if symbol.endswith(PRICE_RETURN_SOURCE_SUFFIX):
                 symbol = symbol[: -len(PRICE_RETURN_SOURCE_SUFFIX)]
-            recorded = PROXY_TRADING_VENUES.get(symbol)
-            break
+            return symbol
+    return None
+
+
+def symbol_trading_venue(symbol: Optional[str]) -> Optional[str]:
+    """Hinterlegter Handelsplatz eines Symbols; ``None`` = keiner."""
+    return PROXY_TRADING_VENUES.get(str(symbol or "").strip())
+
+
+def series_trading_venue(source: Optional[str]) -> Optional[str]:
+    """H-341: der eine Aufloeser fuer den Kalender einer Reihe; ``None`` =
+    nicht belegt.
+
+    * erklaerter Kalender «<Quelle>@<Kalender>» (nur ein hinterlegter, genau
+      ein «@», nicht leere Quelle);
+    * sonst der hinterlegte Platz des Symbols (``symbol_trading_venue``).
+    Widerspricht ein erklaerter Kalender dem hinterlegten Platz des Symbols,
+    ist der Kalender nicht belegt (``None``)."""
+    text = str(source or "").strip()
+    declared: Optional[str] = None
+    if TRADING_VENUE_SOURCE_SEPARATOR in text:
+        # Am ersten «@» getrennt: ein weiteres «@» macht den Kalender unbekannt.
+        text, _sep, calendar = text.partition(TRADING_VENUE_SOURCE_SEPARATOR)
+        if not text or not is_known_calendar(calendar):
+            return None
+        declared = calendar
+    symbol = _symbol_of_source(text)
+    recorded = symbol_trading_venue(symbol) if symbol else None
     if declared and recorded and declared != recorded:
         return None
     return declared or recorded

@@ -24,3 +24,18 @@ Ab dem 1.12. des letzten bestätigten Jahres zeigt die Administration unter «Ta
 5. **Tests laufen lassen.** `tests/test_cdx02_trading_calendar_year_end.py` laufen lassen und den Prüfbeleg ablegen: Quelle, Abrufdatum, Abweichungen. Danach mit dem nächsten Release ausliefern.
 
 Gespeicherte Backtests behalten ihre Entscheidung mit der Kalenderversion (`period_dates.year_coverage`). Eine spätere Bestätigung ändert sie nicht.
+
+## Eigene Fonds: Handelsplatz oder Bewertungskalender (H-341)
+
+Beim Import einer eigenen Kursreihe (D1-6) wird ihr Kalender in der Quellenangabe erklärt, `<Quelle>@<Kalender>` (Funktion `source_with_trading_venue`):
+
+- ein Handelsplatz, z. B. `nav:CH0012345678@XSWX`, wenn der Fonds an der Börse gehandelt wird und seine Kurse den Börsentagen folgen;
+- ein Bewertungskalender laut Fondsvertrag, wenn der NAV nicht den Börsentagen folgt:
+  - `NAV-CAL:CALENDAR_DAYS`: Bewertung an jedem Kalendertag;
+  - `NAV-CAL:<MIC>+DEC31`: Bewertung an den Handelstagen des Platzes und zusätzlich per 31.12., auch an einem Wochenende (häufig bei CH-Fonds).
+
+In beiden Bewertungskalendern ist der 31.12. der letzte Bewertungstag. Ein unbekannter Kalender, eine leere Quelle oder ein zweites «@» wird abgelehnt (Import) bzw. gilt als nicht belegt (Backtest). Widerspricht ein erklärter Platz dem hinterlegten Platz des Symbols, ist der Kalender nicht belegt. Die Fundstelle (Fondsvertrag, Prospekt) hält der Import fest.
+
+## Kurse an Schliesstagen (H-341)
+
+Anbieter führen manche Reihen auch an Tagen, an denen der Platz geschlossen ist, mit dem Vortageskurs (z. B. den SMI am 24. und 31.12.). Im Tagesmodus werden solche Tage entfernt, wenn sich keine Reihe gegenüber dem Vortag bewegt, und in `period_dates.non_session_dates_ignored` vermerkt. Bewegt sich eine Reihe an einem Schliesstag, bleibt der Tag, und das Jahr wird ein Teiljahr.

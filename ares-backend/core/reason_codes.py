@@ -75,6 +75,9 @@ class ReasonCode(StrEnum):
     # H-334 P2-5: volle Kalenderjahre wegen fehlendem/unbestaetigtem
     # Handelskalender nicht belegbar (nicht «Zeitraum zu kurz»).
     BACKTEST_TRADING_CALENDAR_MISSING = "BACKTEST_TRADING_CALENDAR_MISSING"
+    # H-341 P2-C: genug Jahre im Zeitraum, aber zu wenige davon vollstaendig
+    # belegt (Basis- oder Schlusstag fehlt) -- nicht «Zeitraum zu kurz».
+    BACKTEST_YEARS_INCOMPLETE = "BACKTEST_YEARS_INCOMPLETE"
     BENCHMARK_RESOLUTION_FAILED = "BENCHMARK_RESOLUTION_FAILED"
     CCX_ALLOCATION_BAND_VIOLATED = "CCX_ALLOCATION_BAND_VIOLATED"
     CCX_ALLOCATION_CONTEXT_INVALID = "CCX_ALLOCATION_CONTEXT_INVALID"

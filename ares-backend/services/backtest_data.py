@@ -36,6 +36,7 @@ from services.market_data.return_provenance import (
     RETURN_BASIS_MODEL_ACCRUAL,
     proxy_neutral_name,
     proxy_series_kind,
+    is_trading_day,
     resolve_row_provenance,
     series_trading_venue,
 )
@@ -44,6 +45,7 @@ from services.market_data.return_provenance import (
 from services.backtest_year_coverage import calendar_blocked_years as coverage_calendar_blocked_years  # noqa: F401
 from services.backtest_year_coverage import daily_year_coverage  # noqa: F401
 from services.backtest_year_coverage import full_years as coverage_full_years  # noqa: F401
+from services.backtest_year_coverage import metrics_block_cause as coverage_metrics_block_cause  # noqa: F401
 from services.backtest_year_coverage import partial_years as coverage_partial_years  # noqa: F401
 from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
 from services.recommendation_run_resolver import resolve_current_recommendation_run
@@ -697,6 +699,24 @@ def load_daily_returns_series(
             all_common.append(Date.fromisoformat(ds))
         except ValueError:
             continue
+    # H-341 P1-1 (Tagesmodus): Ein Kurs an einem Tag, an dem die Plaetze ALLER
+    # Reihen laut Kalender geschlossen sind, ist kein Handelstag, wenn keine
+    # Reihe sich gegenueber dem Vortag bewegt (Anbieter fuehren z. B. den SMI
+    # am geschlossenen 24. und 31.12. mit dem Vortageskurs). Er wird entfernt
+    # und vermerkt. Bewegt sich eine Reihe, bleibt der Tag: die
+    # Jahresentscheidung macht das Jahr dann zum Teiljahr (nie still verworfen).
+    venues = {b: series_trading_venue(chosen_source[b]) for b in BUCKETS}
+    non_session_ignored: list[str] = []
+    if all(venues.values()):
+        kept: list[Date] = []
+        for d in all_common:
+            closed = all(is_trading_day(v, d) is False for v in venues.values())
+            if closed and kept and all(by_class[b][d.isoformat()] == by_class[b][kept[-1].isoformat()]
+                                       for b in BUCKETS):
+                non_session_ignored.append(d.isoformat())
+                continue
+            kept.append(d)
+        all_common = kept
     dated = [
         d for d in all_common
         if (start_year is None or d.year >= int(start_year))
@@ -796,7 +816,8 @@ def load_daily_returns_series(
                # Codex H-333 C-H333-02: Eingaben der Jahresentscheidung
                # (services.backtest_year_coverage) -- Handelsplatz je Reihe und
                # die Tage mit erfasstem Devisenkurs je benoetigter Waehrung.
-               "trading_venues": {b: series_trading_venue(chosen_source[b]) for b in BUCKETS},
+               "trading_venues": venues,
+               "non_session_dates_ignored": non_session_ignored,
                # H-334 P2-2: nur Waehrungen, die in die Umrechnung eingehen
                # (``_fx_at``: Notierungswaehrung und, falls umgerechnet wird,
                # die Referenzwaehrung gegen CHF).
