@@ -597,11 +597,15 @@ def _append_ist_part(flowables: list, ctx: PDFContext, data: DepotCheckData, adv
         flowables.append(Spacer(1, 6 * mm))
         flowables.append(KeepTogether(currencies))
         # H-314 W4-5 / W4-6 (#1166): Kennzahlen des heutigen Depots nach der
-        # Zusammensetzung (Integration 4a: #1167 zieht die Waehrungen auf diese Seite).
-        flowables.append(Spacer(1, 6 * mm))
-        _append_tracking_error(flowables, data.tracking_error_exante)
-        flowables.append(Spacer(1, 6 * mm))
-        _append_credit_quality(flowables, data.bond_credit_quality)
+        # Zusammensetzung (Integration 4a: #1167 zieht die Waehrungen auf diese
+        # Seite). Jeder Block als Einheit -- Titel, Saetze und Tabelle trennen
+        # sich nie (sonst Tabelle ohne Titel auf der Folgeseite).
+        for append, block in ((_append_tracking_error, data.tracking_error_exante),
+                              (_append_credit_quality, data.bond_credit_quality)):
+            unit: list = []
+            append(unit, block)
+            flowables.append(Spacer(1, 6 * mm))
+            flowables.append(KeepTogether(unit))
     flowables.append(PageBreak())
 
     _start_page(flowables, ctx, data, advisory_label, "Klumpenrisiken im heutigen Depot",

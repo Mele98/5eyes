@@ -137,3 +137,33 @@ def test_stored_v3_renders_bit_identically_without_recomputing(stored, monkeypat
     monkeypatch.setattr(depot_check, "depot_check_basis", _changed)
     assert _render(stored["build"](analysis)) == first
     assert _render(stored["build"](legacy)) == first_legacy
+
+
+def test_tracking_error_and_credit_quality_blocks_are_never_torn_apart(session_factory, monkeypatch):  # noqa: F811
+    """[INT] 4a (G5): #1167 zieht die Waehrungen auf die Seite «Ihr heutiges
+    Depot», #1166 haengt Tracking Error und Bonitaet dahinter. Im Fall
+    Foundation stand der Titel «Bonität der Obligationen» samt Satz unten auf
+    S. 3, die Tabelle ohne Titel auf S. 4. Jeder Block (Titel, Saetze, Tabelle,
+    Hinweise) bleibt auf einer Seite."""
+    import re
+    from io import BytesIO
+
+    from pypdf import PdfReader
+
+    from routers.pdf_reports import get_depotcheck_pdf
+    from tests.test_h306_dc_rechnung import EXT_A, HOLD_A, _seed
+
+    with session_factory() as s:
+        m, adv = _seed(s, HOLD_A, EXT_A[:3])
+        _snap, created = _snapshot_and_analysis(s, m, adv)
+        resp = get_depotcheck_pdf(m.id, _request(), analysis_snapshot_id=created["analysis_snapshot_id"], db=s,
+                                  current_user=adv)
+    pages = [re.sub(r"\s+", " ", p.extract_text() or "") for p in PdfReader(BytesIO(resp.body)).pages]
+    blocks = {"BONITÄT DER OBLIGATIONEN": ("Investment Grade (AAA bis BBB)", "Bei Fonds ist ein einziges"),
+              "ABWEICHUNG VON DER STRATEGIE": ("Grösster Beitrag:", "Modellwert;")}
+    for title, parts in blocks.items():
+        hits = [i for i, page in enumerate(pages) if title in page.upper()]
+        assert hits, title
+        page = pages[hits[0]]
+        for part in parts:
+            assert part in page, (title, part, hits[0] + 1)
