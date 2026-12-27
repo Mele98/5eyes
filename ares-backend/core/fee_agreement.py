@@ -64,13 +64,12 @@ MAX_BPS = 10_000
 # Die App fuehrt denselben Wortlaut (ares-desktop/frontend/
 # goal-analysis-integrity.js); test_h291_forecast_fee_scope haelt beide gleich.
 FORECAST_FEE_SCOPE_NOTE = (
-    "Kosten in der Prognose: Mandats- und Beratungsgebühren sowie Produktkosten "
-    "(TER) sind in Simulation, Endwerten und Erfolgswahrscheinlichkeit nicht "
-    "abgezogen. Die Werte sind kein Ergebnis nach Abzug aller Kosten."
+    "Kosten in der Prognose: Mandatsgebühren und Produktkosten (TER) sind in "
+    "Simulation, Endwerten und Erfolgswahrscheinlichkeit nicht abgezogen. Die Werte sind kein Ergebnis nach Abzug aller Kosten."
 )
 EXPECTED_RETURN_FEE_SCOPE_NOTE = (
     "Erwartete Rendite vor Produktkosten (TER), keine Produktauswahl gebunden, "
-    "und vor Mandats- und Beratungsgebühren; kein Ergebnis nach Abzug aller Kosten."
+    "und vor Mandatsgebühren; kein Ergebnis nach Abzug aller Kosten."
 )
 # R-00c Nachtrag: Stress-Szenarien (historischer Stress-Replay, Optimizer-
 # Stresstests) rechnen brutto -- sichtbar beschriftet, Rechnung unveraendert.
@@ -83,8 +82,8 @@ STRESS_FEE_SCOPE_NOTE = (
 TER_NOT_BOUND_LABEL = "nicht gebunden"
 TER_NOT_BOUND_REASON = "keine Produktauswahl gebunden"
 FEE_SCOPE_NOTE = (
-    "Mandats- und Beratungsgebühren sind nicht abgezogen; die Werte sind kein "
-    "Ergebnis nach Abzug aller Kosten."
+    "Mandatsgebühren sind nicht abgezogen; die Werte sind kein Ergebnis nach "
+    "Abzug aller Kosten."
 )
 
 

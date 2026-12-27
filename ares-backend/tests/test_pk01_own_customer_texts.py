@@ -58,14 +58,19 @@ _WORD = re.compile(r"[a-z0-9]+")
 # Kundentexte koennen in jedem dieser Baeume stehen (PDF, App, Reporting,
 # API-Meldungen, Daten, Migrationen, Skripte, Doku) -- auch Test-Pins duerfen
 # keinen fremden Wortlaut tragen (H-327 P2-12: ganzes Backend, ganzer Desktop).
+# H-331 N9: dazu api/ (OpenAPI-Beschreibungen), tools/ und die Dateien im
+# Repo-Wurzelverzeichnis (README, SECURITY), Installer- und Uebersetzungstexte.
 SCAN_ROOTS = (
     BACKEND,
     REPO / "ares-desktop",
     REPO / "docs",
     REPO / "scripts",
+    REPO / "api",
+    REPO / "tools",
 )
-SCAN_SUFFIXES = {".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".html", ".json", ".yaml", ".yml",
-                 ".txt", ".md", ".css", ".sql", ".csv", ".ini", ".toml", ".cfg"}
+SCAN_SUFFIXES = {".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".vue", ".html", ".htm",
+                 ".xml", ".json", ".jsonl", ".yaml", ".yml", ".txt", ".md", ".css", ".sql", ".csv",
+                 ".ini", ".toml", ".cfg", ".po", ".nsh"}
 SKIP_PARTS = {"node_modules", "vendor", "dist", "build", "__pycache__", ".pytest_cache",
               ".venv", "venv", "ci-out", "htmlcov", ".mypy_cache", ".ruff_cache"}
 
@@ -74,7 +79,19 @@ _ESCAPE = re.compile(r"\\(?:u\{([0-9a-fA-F]{1,6})\}|u([0-9a-fA-F]{4})|x([0-9a-fA
 # alle anderen Tags trennen Woerter -> Leerzeichen.
 _INLINE_TAG = re.compile(r"</?(?:b|i|u|em|strong|span|small|sup|sub|mark|font|a)\b[^<>]{0,200}>", re.I)
 _TAG = re.compile(r"</?[A-Za-z][^<>]{0,200}>")
-_INVISIBLE = dict.fromkeys(map(ord, "\u00ad\u200b\u200c\u200d\u2060\ufeff"))
+# H-331 N9: auch die unsichtbaren Operatoren U+2061..2064 und HTML-Kommentare
+# mitten im Wort.
+_INVISIBLE = dict.fromkeys(map(ord, "\u00ad\u200b\u200c\u200d\u2060\u2061\u2062\u2063\u2064\ufeff"))
+_COMMENT = re.compile(r"<!--.{0,200}?-->", re.S)
+# H-331 N9: kyrillische und griechische Zeichen, die wie lateinische aussehen
+# (Unicode confusables, Klein- und Grossbuchstaben; nach casefold reicht klein).
+_CONFUSABLES = str.maketrans({
+    "а": "a", "в": "b", "е": "e", "ё": "e", "к": "k", "м": "m", "н": "h", "о": "o", "р": "p",
+    "с": "c", "т": "t", "у": "y", "х": "x", "і": "i", "ї": "i", "ј": "j", "ѕ": "s", "һ": "h",
+    "ԁ": "d", "ԛ": "q", "ԝ": "w", "ӏ": "l",
+    "α": "a", "β": "b", "ε": "e", "η": "n", "ι": "i", "κ": "k", "μ": "u", "ν": "v", "ο": "o",
+    "ρ": "p", "τ": "t", "υ": "u", "χ": "x", "ϲ": "c", "ϳ": "j",
+})
 
 
 def _unescape(match: re.Match) -> str:
@@ -84,9 +101,10 @@ def _unescape(match: re.Match) -> str:
 
 def _tokens(text: str) -> list[str]:
     text = _ESCAPE.sub(_unescape, text)
-    text = html.unescape(_TAG.sub(" ", _INLINE_TAG.sub("", text)))
+    text = html.unescape(_TAG.sub(" ", _INLINE_TAG.sub("", _COMMENT.sub("", text))))
     text = text.translate(_INVISIBLE)
-    return _WORD.findall(unicodedata.normalize("NFKC", text).casefold().translate(_UMLAUTS))
+    text = unicodedata.normalize("NFKC", text).casefold()
+    return _WORD.findall(text.translate(_CONFUSABLES).translate(_UMLAUTS))
 
 
 def _digest(words: list[str]) -> str:
@@ -111,6 +129,7 @@ def _hits(text: str, reference: frozenset[str] = REFERENCE) -> list[str]:
 
 
 def _scan_files():
+    yield from (p for p in sorted(REPO.glob("*")) if p.is_file() and p.suffix in SCAN_SUFFIXES)
     for root in SCAN_ROOTS:
         for path in sorted(root.rglob("*")):
             if (
@@ -163,12 +182,34 @@ def test_normalization_decodes_escapes_entities_tags_and_invisible_characters():
     ]
     for variant in variants:
         assert _hits(variant, reference), variant
+    # H-331 N9: Kommentare mitten im Wort, unsichtbare Operatoren, Homoglyphen.
+    for variant in (
+        "Die Grö<!---->ße für Prü<!-- x -->fung ändert sich über",
+        "Die Grö\u2061ße für Prü\u2062fung än\u2063dert sich ü\u2064ber",
+        "Diе Grössе für Prüfung ändеrt sich übеr",          # kyrillisches е
+        "Dιe Größe für Prüfung ändert sιch über",            # griechisches ι
+        "DIЕ GRÖSSE FÜR PRÜFUNG ÄNDЕRT SІCH ÜBЕR",          # kyrillische Grossbuchstaben
+    ):
+        assert _hits(variant, reference), variant
     # Block-Tags trennen Woerter (Leerzeichen), sie verbinden keine.
     assert not _hits("Die Größe für Prüfung<br>ändert sich nie über", reference)
     assert _tokens("Prüfung<br>ändert") == ["pruefung", "aendert"]
 
 
 # ---------------------------------------------------------------- Quellen
+
+def test_scan_covers_every_tree_and_file_type_with_customer_text():
+    """H-331 N9: Selbsttest des Scanumfangs -- eine Datei je Baum und Endung,
+    die H-331 nannte, wird gelesen."""
+    scanned = {p.resolve() for p in _scan_files()}
+    expected = [REPO / "README.md", REPO / "SECURITY.md", REPO / "api" / "openapi.json"]
+    expected += [p for p in (REPO / "tools").rglob("*.py")][:1]
+    for path in expected:
+        assert path.resolve() in scanned, path
+    assert {".jsx", ".vue", ".htm", ".xml", ".po", ".jsonl", ".nsh"} <= SCAN_SUFFIXES
+    nsh = list((REPO / "ares-desktop").rglob("*.nsh"))
+    assert all(p.resolve() in scanned for p in nsh if not SKIP_PARTS.intersection(p.parts))
+
 
 def test_no_source_file_carries_reference_wording():
     offenders = []
@@ -207,6 +248,7 @@ def test_every_mandate_jurisdiction_and_glossary_variant_is_own_wording():
 
 
 _COSTS = (None, "gross_before_mandate_fees", "net_of_mandate_fees")
+_FEE_ORIGINS = (None, "agreed_mandate", "firm_policy_not_mandate_specific")
 
 
 def _optimization_states() -> tuple:
@@ -231,6 +273,11 @@ def _all_variants(*, glossary: bool = True) -> list[str]:
             for currency in ("CHF", "EUR", None):
                 texts += st.investitionsansatz_paragraphs(
                     currency, cost_basis_status=cost, optimization_state=state)
+            for mandate_type in _MANDATE_TYPES:
+                for origin in _FEE_ORIGINS:
+                    texts += st.investitionsansatz_paragraphs(
+                        "CHF", mandate_type=mandate_type, cost_basis_status=cost, fee_origin=origin,
+                        optimization_state=state, objective_label="möglichst geringe Schwankung")
     return texts
 
 
@@ -379,7 +426,7 @@ def test_optimization_state_follows_the_stored_decision():
         "decision": decision, "significance": {"decision": decision, "reason": reason, "decision_level": level}}
     cases = {
         _stored("house_matrix"): st.OPTIMIZATION_HOUSE_ONLY,
-        _stored("fallback_house_matrix"): st.OPTIMIZATION_HOUSE_ONLY,
+        _stored("fallback_house_matrix"): st.OPTIMIZATION_HOUSE_FALLBACK,
         _stored("manual_override"): st.OPTIMIZATION_MANUAL,
         _stored("stochastic", prior(hp.DECISION_HOUSE_PRIOR, hp.REASON_NOT_WORSE)): st.OPTIMIZATION_HOUSE_PRIOR,
         _stored("stochastic", prior(hp.DECISION_HOUSE_PRIOR, hp.REASON_TEST_DISABLED)):
@@ -389,16 +436,24 @@ def test_optimization_state_follows_the_stored_decision():
             st.OPTIMIZATION_NO_DEVIATION,
         _stored("stochastic", prior(hp.DECISION_HOUSE_PRIOR_GUARD, hp.REASON_GUARD)): st.OPTIMIZATION_HOUSE_KEPT,
         _stored("stochastic", prior(hp.DECISION_HOUSE_PRIOR_FAIL_CLOSED, hp.REASON_NO_VALIDATION)):
-            st.OPTIMIZATION_HOUSE_KEPT,
-        _stored("stochastic", significance("house_matrix", "no_validation_cube")): st.OPTIMIZATION_HOUSE_KEPT,
+            st.OPTIMIZATION_HOUSE_KEPT_UNVERIFIED,
+        _stored("stochastic", significance("house_matrix", "no_validation_cube")):
+            st.OPTIMIZATION_HOUSE_KEPT_UNVERIFIED,
+        _stored("stochastic", significance("house_matrix", "not_significant")): st.OPTIMIZATION_HOUSE_KEPT,
         _stored("stochastic", significance("house_matrix", "identical_to_house_anchor")):
             st.OPTIMIZATION_NO_DEVIATION,
         _stored("stochastic", significance("optimizer", "significant")): st.OPTIMIZATION_SIGNIFICANT,
         _stored("stochastic", significance("optimizer", "significant_material_risk_improvement",
                                            "risk_measure_only")): st.OPTIMIZATION_RISK_VARIANT,
         _stored("stochastic", significance("optimizer_untested", "house_anchor_not_projectable")):
-            st.OPTIMIZATION_UNTESTED,
-        _stored("stochastic", significance("optimizer_untested", "test_disabled")): st.OPTIMIZATION_UNTESTED,
+            st.OPTIMIZATION_UNTESTED_NO_ANCHOR,
+        _stored("stochastic", significance("optimizer_untested", "no_house_anchor")):
+            st.OPTIMIZATION_UNTESTED_NO_ANCHOR,
+        _stored("stochastic", significance("optimizer_untested", "invalid_house_anchor")):
+            st.OPTIMIZATION_UNTESTED_NO_ANCHOR,
+        _stored("stochastic", significance("optimizer_untested", "test_disabled")):
+            st.OPTIMIZATION_UNTESTED_DISABLED,
+        _stored("stochastic", significance("optimizer_untested", "neu_und_unbekannt")): st.OPTIMIZATION_UNTESTED,
         _stored("stochastic"): st.OPTIMIZATION_UNKNOWN,
         _stored("stochastic", prior(hp.DECISION_HOUSE_PRIOR, "neu_und_unbekannt")): st.OPTIMIZATION_UNKNOWN,
         "kein json": st.OPTIMIZATION_UNKNOWN,
@@ -406,23 +461,132 @@ def test_optimization_state_follows_the_stored_decision():
     }
     for stored, expected in cases.items():
         assert optimization_disclosure_state(stored) == expected, stored
-    # Fehlt der Beleg, steht kein Satz zur Optimierung im Text.
-    assert st.optimization_text(st.OPTIMIZATION_UNKNOWN) is None
-    assert st.optimization_text(None) is None
+    # Jeder Zustand, den das Mapping liefert, ist ein Zustand von static_texts.
+    states = {v for k, v in vars(st).items() if k.startswith("OPTIMIZATION_")}
+    assert set(cases.values()) == states
+    # Die Gruende stammen aus dem Solver (keine erfundenen Schluessel).
+    import inspect
+    from services.optimizer import solver
+    solver_source = inspect.getsource(solver)
+    for reason in ("test_disabled", "no_house_anchor", "invalid_house_anchor",
+                   "house_anchor_not_projectable", "no_validation_cube"):
+        assert f'"{reason}"' in solver_source, reason
+
+
+def test_every_optimization_state_prints_a_sentence():
+    """H-331 N2: der Status-Satz fehlt nie -- auch nicht bei unbekanntem
+    Zustand, kaputtem JSON oder None."""
+    from services.pdf.base import optimization_disclosure_state
+    from services.pdf.components import static_texts as st
+
+    states = [v for k, v in vars(st).items() if k.startswith("OPTIMIZATION_")]
+    for state in [*states, None, "", "neu_und_unbekannt", optimization_disclosure_state("kein json")]:
+        sentence = st.optimization_text(state)
+        assert isinstance(sentence, str) and len(sentence) > 40, state
+        assert sentence in st.investitionsansatz_paragraphs("CHF", optimization_state=state)[1], state
+    unknown = st.optimization_text(None)
+    assert unknown == st.optimization_text(st.OPTIMIZATION_UNKNOWN)
+    assert "nicht dokumentiert, ob die Aufteilung zusätzlich optimiert wurde" in unknown
+    assert "massgebend ist die im Teil «Ihre persönliche Anlagestrategie» festgehaltene Aufteilung" in unknown
+    # Satztexte sind verschieden: kein Zustand erbt still den Satz eines anderen.
+    texts = [st.optimization_text(v) for v in states]
+    assert len(set(texts)) == len(texts)
+
+
+def test_house_kept_without_validation_names_no_test_sample():
+    """H-331 N1: ohne Validierungswuerfel gab es keine Pruefstichprobe."""
+    from services.pdf.components import static_texts as st
+
+    unverified = st.optimization_text(st.OPTIMIZATION_HOUSE_KEPT_UNVERIFIED)
+    assert "nicht auf einer separaten Prüfstichprobe von Marktverläufen geprüft werden konnte" in unverified
+    assert "bestätigen liess" not in unverified
+    assert "massgebend ist die Hausstrategie" in unverified
+    assert "bestätigen liess" in st.optimization_text(st.OPTIMIZATION_HOUSE_KEPT)
+
+
+def test_fallback_house_matrix_says_optimization_was_not_applied():
+    """H-331 N6: beim Solver-Rueckfall lief eine Optimierung, sie wurde verworfen."""
+    from services.pdf.components import static_texts as st
+
+    text = st.optimization_text(st.OPTIMIZATION_HOUSE_FALLBACK)
+    assert "eine zusätzliche Optimierung wurde nicht angewendet" in text
+    assert "nicht zusätzlich optimiert" not in text
 
 
 def test_untested_optimizer_says_openly_that_no_advantage_was_tested():
     from services.pdf.components import static_texts as st
 
-    text = st.investitionsansatz_paragraphs("CHF", optimization_state=st.OPTIMIZATION_UNTESTED)[1]
-    assert "konnte nicht geprüft werden" in text
-    assert "massgebend ist die optimierte Aufteilung" in text
-    assert "Hausstrategie massgebend" not in text and "statistisch gesichert besser" not in text
+    for state in (st.OPTIMIZATION_UNTESTED, st.OPTIMIZATION_UNTESTED_NO_ANCHOR,
+                  st.OPTIMIZATION_UNTESTED_DISABLED):
+        text = st.investitionsansatz_paragraphs("CHF", optimization_state=state)[1]
+        assert "nicht geprüft" in text or "nicht prüfen" in text, state
+        assert "massgebend ist die optimierte Aufteilung" in text, state
+        assert "Hausstrategie massgebend" not in text and "statistisch gesichert besser" not in text
+        # H-331 N4: der Grund wird nie mit «oder» geraten.
+        assert " oder keine " not in text, state
     for state in (st.OPTIMIZATION_HOUSE_KEPT, st.OPTIMIZATION_NO_DEVIATION):
         assert "massgebend ist die Hausstrategie" in st.optimization_text(state)
     assert "statistisch gesichert besser" in st.optimization_text(st.OPTIMIZATION_SIGNIFICANT)
     assert "Risikomass" in st.optimization_text(st.OPTIMIZATION_RISK_VARIANT)
     assert "nicht statt" in st.optimization_text(st.OPTIMIZATION_HOUSE_PRIOR_UNTESTED)
+
+
+def test_untested_reason_follows_the_stored_reason():
+    """H-331 N4: kein Anker -> die Hausstrategie war nicht der Ausgangspunkt;
+    Pruefung aus -> genau das."""
+    from services.pdf.components import static_texts as st
+
+    no_anchor = st.investitionsansatz_paragraphs("CHF", optimization_state=st.OPTIMIZATION_UNTESTED_NO_ANCHOR)[1]
+    assert "keine Fassung der Hausstrategie vorlag, die Ihre Vorgaben einhält" in no_anchor
+    assert "Ausgangspunkt ist die Hausstrategie" not in no_anchor
+    disabled = st.investitionsansatz_paragraphs("CHF", optimization_state=st.OPTIMIZATION_UNTESTED_DISABLED)[1]
+    assert "weil die Prüfung für diesen Lauf ausgeschaltet war" in disabled
+    assert "Ausgangspunkt ist die Hausstrategie" in disabled
+    generic = st.optimization_text(st.OPTIMIZATION_UNTESTED)
+    assert "weil" not in generic
+
+
+def test_risk_variant_names_the_risk_measure():
+    """H-331 N5: das Risikomass steht im Satz, mit dem Etikett aus
+    config.OBJECTIVE_CUSTOMER_LABELS zur gespeicherten Zielfunktion."""
+    from config import OBJECTIVE_CUSTOMER_LABELS
+    from services.advisory_report import objective_customer_label
+    from services.pdf.base import optimization_objective_mode
+    from services.pdf.components import static_texts as st
+
+    stored = json.dumps({"active_method": "stochastic", "optimization_model_basis": {
+        "objective": {"mode": "min_volatility"}}})
+    mode = optimization_objective_mode(stored)
+    assert mode == "min_volatility"
+    label = objective_customer_label(mode)
+    assert label == OBJECTIVE_CUSTOMER_LABELS["min_volatility"]
+    text = st.optimization_text(st.OPTIMIZATION_RISK_VARIANT, objective_label=label)
+    assert "das gewählte Risikomass (möglichst geringe Schwankung) statistisch gesichert" in text
+    assert "{" not in st.optimization_text(st.OPTIMIZATION_RISK_VARIANT)
+    goal = json.dumps({"optimization_model_basis": {"objective": {"mode": "goal_shortfall"}}})
+    assert optimization_objective_mode(goal) is None
+    assert optimization_objective_mode("kein json") is None and optimization_objective_mode(None) is None
+
+
+@pytest.mark.parametrize("origin, expected", [
+    ("agreed_mandate", "Die vereinbarten Mandatsgebühren sind dabei abgezogen"),
+    ("firm_policy_not_mandate_specific", "Die Mandatsgebühren gemäss Firmen-Policy sind dabei abgezogen"),
+    (None, "Die Mandatsgebühren sind dabei abgezogen"),
+])
+def test_net_cost_sentence_follows_the_fee_origin(origin, expected):
+    """H-331 N11: «vereinbarte» nur bei Herkunft Mandat."""
+    from core import fee_agreement as fa
+    from services.pdf.components import static_texts as st
+
+    assert {fa.FEE_ORIGIN_AGREED_MANDATE, fa.FEE_ORIGIN_FIRM_POLICY} <= {
+        "agreed_mandate", "firm_policy_not_mandate_specific"}
+    text = st.investitionsansatz_paragraphs(
+        "CHF", cost_basis_status="net_of_mandate_fees", fee_origin=origin)[1]
+    assert expected in text
+    if origin != "agreed_mandate":
+        assert "vereinbarten" not in text
+    gross = st.investitionsansatz_paragraphs("CHF", cost_basis_status=None, fee_origin=origin)[1]
+    assert "Mandatsgebühren und Produktkosten (TER) sind dabei nicht abgezogen" in gross
 
 
 @pytest.mark.parametrize("cost", _COSTS)
@@ -433,7 +597,7 @@ def test_strategy_pdf_states_one_cost_basis_in_approach_and_glossary(cost):
 
     data = replace(_anlagestrategie_data(), forecast_cost_status=cost)
     text = _flat(_pdf_text(ReportLabRenderer().render_anlagestrategie(_ctx(), data)))
-    net_claims = ("Die vereinbarten Mandatsgebühren sind dabei abgezogen", "nach Mandatsgebühren gemäss Vereinbarung")
+    net_claims = ("Mandatsgebühren sind dabei abgezogen", "nach Mandatsgebühren gemäss Vereinbarung")
     gross_claims = ("Mandatsgebühren und Produktkosten (TER) sind dabei nicht abgezogen",
                     "vor Mandatsgebühren (Kostenbasis beim Ergebnis)")
     expected, forbidden = (net_claims, gross_claims) if cost == "net_of_mandate_fees" else (gross_claims, net_claims)
@@ -443,13 +607,32 @@ def test_strategy_pdf_states_one_cost_basis_in_approach_and_glossary(cost):
         assert claim not in text, claim
 
 
-def test_review_paragraph_rules_out_ongoing_monitoring():
+def test_review_paragraph_follows_the_mandate_type():
+    """H-331 N3/N12: VV verneint nur die Steuerung nach der Marktlage; AB,
+    Finanzplanung und Reporting: keine laufende Ueberwachung vereinbart;
+    unbekannter Mandatstyp: keine Aussage zur Ueberwachung."""
     from services.pdf.components import static_texts as st
 
-    text = st.investitionsansatz_paragraphs("CHF")[3]
-    assert "eine laufende Überwachung Ihres Depots findet nicht statt" in text
-    assert "Bei diesen Überprüfungsgesprächen vergleichen wir Ihr Depot mit den vereinbarten Bandbreiten" in text
-    assert "verlässt" not in text
+    para = lambda m, i: st.investitionsansatz_paragraphs("CHF", mandate_type=m)[i]  # noqa: E731
+    vv = para("Vermögensverwaltung", 3)
+    assert "Zwischen den Überprüfungen richten wir Ihr Depot nicht nach der Marktlage aus." in vv
+    assert "Überwachung" not in vv
+    assert "Bei diesen Überprüfungen vergleichen wir Ihr Depot mit den vereinbarten Bandbreiten" in vv
+    ab = para("Anlageberatung", 3)
+    assert "eine laufende Überwachung Ihres Depots ist nicht vereinbart." in ab
+    assert "nur mit Ihrem Auftrag" in ab
+    for other in ("Finanzplanung", "Reporting only"):
+        text = para(other, 3)
+        assert "eine laufende Überwachung Ihres Depots ist nicht vereinbart." in text, other
+        assert "Eignungsprüfung" not in text and "Bandbreiten" not in text, other
+        assert "Wir bleiben" not in para(other, 2) and "reagieren wir" not in para(other, 2), other
+    unknown = para(None, 3)
+    assert "Überwachung" not in unknown and "Eignungsprüfung" not in unknown
+    assert "richtet sich nach dem mit Ihnen abgeschlossenen Vertrag." in unknown
+    assert "Wir empfehlen Ihnen, bei der vereinbarten Strategie zu bleiben." in para("Anlageberatung", 2)
+    assert "Wir bleiben bei der vereinbarten Strategie." in para("Vermögensverwaltung", 2)
+    for m in _MANDATE_TYPES:
+        assert "findet nicht statt" not in " ".join(st.investitionsansatz_paragraphs("CHF", mandate_type=m))
 
 
 def test_summary_implementation_sentence_follows_the_mandate_type():
@@ -494,3 +677,20 @@ def test_rendered_backtest_names_no_strategy_parts_and_the_currency_risk():
         assert "Annahmen zum Erstellungsdatum" not in text
         assert "Annahmen über die künftige Entwicklung" not in text
         assert "keine Garantie" in text and "Haftung richtet sich nach dem" in text
+        # H-331 N8: Ersatzreihen und Rueckschau statt «aufgeführter» Produkte.
+        assert "je Anlageklasse mit einer Ersatzreihe (Index oder ETF)" in text
+        assert "werden rückwirkend angewendet; zu Beginn des Zeitraums war diese Strategie nicht bekannt" in text
+        assert "aufgeführten" not in text and "eingesetzten kollektiven" not in text
+        assert "auch gegenüber US-Personen" in text
+
+
+def test_us_sentence_defers_to_the_product_documents():
+    """H-331 N7: nicht absolut -- massgebend sind die Produktunterlagen."""
+    from services.pdf.components import static_texts as st
+
+    for jurisdiction in _JURISDICTIONS:
+        text = st.disclaimer_paragraphs("Vermögensverwaltung", jurisdiction)[3]
+        assert "sind in der Regel nicht für US-Personen bestimmt; massgebend sind die " \
+               "Verkaufsbeschränkungen in den Unterlagen des jeweiligen Produkts." in text
+        assert "nach US-Recht als US-Person gilt" in text
+    assert "Fondsvertrag bzw. Statuten und Anlagereglement" in st.disclaimer_paragraphs(None, "CH")[2]

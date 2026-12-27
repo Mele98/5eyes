@@ -12,13 +12,13 @@ var GOAL_ANALYSIS_INTEGRITY_BOX_ID='aa-goal-integrity';
 
 // H-291 §4 (Codex): "Eine Prognose ohne Gebuehren darf nicht als Nettoergebnis
 // erscheinen." Simulation, Endwerte und Erfolgswahrscheinlichkeit rechnen ohne
-// Mandats-/Beratungsgebuehren und ohne Produktkosten (TER); die erwartete
+// Mandatsgebuehren und ohne Produktkosten (TER); die erwartete
 // Rendite p.a. ist vor TER (keine Produktauswahl gebunden) und vor Gebuehren. Reiner Hinweis, keine
 // Rechenaenderung. Wortlaut wie core/fee_agreement.py (Test haelt beide gleich).
 // Hier statt im Monolithen (Budget Toleranz 0); Hinweise per textContent neben
 // bestehende Anker, keine neue HTML-Senke.
-var FORECAST_FEE_SCOPE_NOTE='Kosten in der Prognose: Mandats- und Beratungsgebühren sowie Produktkosten (TER) sind in Simulation, Endwerten und Erfolgswahrscheinlichkeit nicht abgezogen. Die Werte sind kein Ergebnis nach Abzug aller Kosten.';
-var FEE_SCOPE_NOTE='Mandats- und Beratungsgebühren sind nicht abgezogen; die Werte sind kein Ergebnis nach Abzug aller Kosten.';
+var FORECAST_FEE_SCOPE_NOTE='Kosten in der Prognose: Mandatsgebühren und Produktkosten (TER) sind in Simulation, Endwerten und Erfolgswahrscheinlichkeit nicht abgezogen. Die Werte sind kein Ergebnis nach Abzug aller Kosten.';
+var FEE_SCOPE_NOTE='Mandatsgebühren sind nicht abgezogen; die Werte sind kein Ergebnis nach Abzug aller Kosten.';
 // R-00c: Stress-Szenarien rechnen brutto (Wortlaut wie core/fee_agreement.STRESS_FEE_SCOPE_NOTE).
 var STRESS_FEE_SCOPE_NOTE='Stress-Szenarien vor Gebühren: Mandatsgebühren und Produktkosten (TER) sind nicht abgezogen.';
 // [Anker-ID, Ebenen bis zum Block, Hinweis-ID, Text]
@@ -78,14 +78,21 @@ function abTerCells(a,b,diff){
   return [fmtPct(a.expected_ter_bps,2),fmtPct(b.expected_ter_bps,2),fmtSignedPct(d,2),d];
 }
 
+// H-331 N10: ohne geladenen Lauf (Seitenaufbau, Mandatswechsel: null) steht kein
+// Kostenhinweis zur Prognose -- sonst erschiene kurz der Bruttotext, auch vor einem
+// Nettolauf. Mit Lauf: Text der Kostenbasis bzw. Brutto-Rueckfall (Altpayload).
 function renderForecastFeeScopeNotes(result){
+  var loaded=!!(result&&typeof result==='object');
   FORECAST_FEE_SCOPE_PLACEMENTS.forEach(function(p){
-    _feeScopeNoteAfter(p[0],p[1],p[2],p[3]===FORECAST_FEE_SCOPE_NOTE?forecastFeeScopeNote(result):p[3]);
+    if(p[3]!==FORECAST_FEE_SCOPE_NOTE){_feeScopeNoteAfter(p[0],p[1],p[2],p[3]);return;}
+    var text=loaded?forecastFeeScopeNote(result):'';
+    var note=_feeScopeNoteAfter(p[0],p[1],p[2],text);
+    if(note){note.style.display=text?'':'none';}
   });
 }
 
 if(typeof document!=='undefined'&&document.readyState==='loading'&&typeof document.addEventListener==='function'){
-  document.addEventListener('DOMContentLoaded',renderForecastFeeScopeNotes);
+  document.addEventListener('DOMContentLoaded',function(){renderForecastFeeScopeNotes(null);});
 }
 
 function _goalAnalysisIntegrityBox(){

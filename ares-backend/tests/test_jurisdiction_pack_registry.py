@@ -80,7 +80,9 @@ CH_PACK_HASH = "sha256:e0d83f27c5b0d943bfa671bcd168826ea9025a804b3219a54753776e1
 # Vertreter/Zahlstelle, Wohnsitz, US-Personen); pack.yaml unveraendert.
 # H-327 (Pruefer PK-01, 2026-12-27): Waehrungsrisiko im Prognosehinweis, SICAV als
 # Bezugsstelle, US-Satz auf kollektive Anlagen/strukturierte Produkte -- Text; pack.yaml unveraendert.
-CH_REFERENCES_FINGERPRINT = "sha256:549500ff588c13e8b7a8cdd4f28a32ec15c9f539f1ce4acb654bacea71c4218a"
+# H-331 (Pruefer PK-01 Runde 2, 2026-12-27): US-Satz «in der Regel», massgebend die
+# Produktunterlagen (N7); SICAV-Unterlagen «Statuten und Anlagereglement» -- Text; pack.yaml unveraendert.
+CH_REFERENCES_FINGERPRINT = "sha256:0dd33beba525872771ff1a6b7dbcf7f0b40b53f72546cf1f4aaaff1cba77710f"
 
 
 def _legacy(mandate) -> object:

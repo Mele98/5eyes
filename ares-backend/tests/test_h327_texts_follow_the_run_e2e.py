@@ -7,6 +7,8 @@ Echter Generate-Lauf (isolierte SQLite-DB, Golden-Mandat CH, Default-Optimierer)
   ``unknown``) und ihr Satz steht im PDF;
 * die Kostenaussage des Investitionsansatzes und die CAGR-Definition des
   Glossars folgen derselben Kostenbasis des Laufs (P1-2).
+H-331: die Herkunft der Gebuehren (N11) und das Risikomass einer Risikovariante
+(N5) kommen aus demselben gespeicherten Lauf.
 """
 from __future__ import annotations
 
@@ -41,6 +43,52 @@ def session_factory(tmp_path):
         engine.dispose()
 
 
+def _generate_and_build(session_factory, suffix):
+    from routers.pdf_reports import _build_anlagestrategie_data
+    from services.portfolio_engine import generate_target_allocation
+
+    with bound_valuation_date(golden.AS_OF):
+        advisor_id, _cid, mid, _aid = golden._seed_ch_mandate(session_factory, suffix=suffix, score_x10=50)
+        with session_factory() as s:
+            mandate = s.query(Mandate).filter(Mandate.id == mid).first()
+            generate_target_allocation(s, mandate, advisor_id, preferences=None)
+            s.commit()
+        with session_factory() as s:
+            mandate = s.query(Mandate).filter(Mandate.id == mid).first()
+            stored = s.query(TargetAllocation).filter(
+                TargetAllocation.mandate_id == mid, TargetAllocation.is_current == 1).one()
+            return _build_anlagestrategie_data(mandate, s), stored.effective_constraints_json
+
+
+def _pdf_text(data) -> str:
+    pypdf = pytest.importorskip("pypdf")
+    from services.pdf.base import PDFContext
+    from services.pdf.reportlab_renderer import ReportLabRenderer
+
+    ctx = PDFContext(mandate_name="Test", advisor_name="A", report_date=golden.AS_OF, base_currency="CHF")
+    raw = ReportLabRenderer().render_anlagestrategie(ctx, data)
+    return " ".join(" ".join(p.extract_text() or "" for p in pypdf.PdfReader(io.BytesIO(raw)).pages).split())
+
+
+def test_risk_variant_run_names_its_risk_measure(session_factory, monkeypatch):
+    """H-331 N5: echter Lauf mit Risikovariante -- das Etikett der gespeicherten
+    Zielfunktion erreicht das PDF-Datenbuendel (und im Risikomass-Zustand den Satz)."""
+    from config import OBJECTIVE_CUSTOMER_LABELS
+    from services.pdf.base import optimization_disclosure_state, optimization_objective_mode
+    from services.pdf.components import static_texts as st
+
+    monkeypatch.setenv("OPTIMIZER_OBJECTIVE", "min_volatility")
+    data, stored = _generate_and_build(session_factory, "h331")
+    assert optimization_objective_mode(stored) == "min_volatility"
+    assert data.optimization_objective_label == OBJECTIVE_CUSTOMER_LABELS["min_volatility"]
+    state = optimization_disclosure_state(stored)
+    assert data.optimization_state == state
+    text = _pdf_text(data)
+    assert st.optimization_text(state, objective_label=data.optimization_objective_label) in text
+    if state == st.OPTIMIZATION_RISK_VARIANT:
+        assert "das gewählte Risikomass (möglichst geringe Schwankung)" in text
+
+
 def test_strategy_pdf_approach_follows_the_stored_run(session_factory):
     pypdf = pytest.importorskip("pypdf")
     from routers.pdf_reports import _build_anlagestrategie_data
@@ -69,7 +117,12 @@ def test_strategy_pdf_approach_follows_the_stored_run(session_factory):
     text = " ".join(" ".join(p.extract_text() or "" for p in pypdf.PdfReader(io.BytesIO(raw)).pages).split())
     assert st.optimization_text(expected_state) in text
     net = data.forecast_cost_status == "net_of_mandate_fees"
-    approach = "Die vereinbarten Mandatsgebühren sind dabei abgezogen" if net else (
+    approach = "Mandatsgebühren sind dabei abgezogen" if net else (
         "Mandatsgebühren und Produktkosten (TER) sind dabei nicht abgezogen")
     glossary = "nach Mandatsgebühren gemäss Vereinbarung" if net else "vor Mandatsgebühren (Kostenbasis beim Ergebnis)"
     assert approach in text and glossary in text
+    # H-331 N11: die Herkunft der Gebuehren kommt aus der Kostenbasis des Laufs.
+    from core.fee_agreement import FEE_ORIGIN_AGREED_MANDATE, FEE_ORIGIN_FIRM_POLICY, FEE_ORIGIN_NONE
+    assert data.forecast_fee_origin in {FEE_ORIGIN_AGREED_MANDATE, FEE_ORIGIN_FIRM_POLICY, FEE_ORIGIN_NONE}
+    if not net:
+        assert data.forecast_fee_origin == FEE_ORIGIN_NONE

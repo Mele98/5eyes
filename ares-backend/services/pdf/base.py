@@ -72,14 +72,13 @@ from core.depletion_display import depletion_note  # noqa: E402,F401
 # das Archiv nach einer reinen Textaenderung die alte Fassung als "inhalts-
 # gleich" zurueck. Bei jeder sichtbaren Textaenderung erhoehen. Bereits
 # archivierte und uebergebene Fassungen bleiben unveraendert gueltig.
-ANLAGESTRATEGIE_TEMPLATE_VERSION = "ares.anlagestrategie.pdf.2026-12-27"  # H-327: Texte je Lauf/Mandat (vorher 2026-12-26, PK-01)
+# H-331 (27.12., zweite Fassung des Tages): Herleitung ohne Luecke und je Grund,
+# Risikomass benannt, Kosten je Herkunft, Investitionsansatz je Mandatstyp,
+# US-Satz eingegrenzt (vorher 2026-12-27 H-327, davor 2026-12-26 PK-01).
+ANLAGESTRATEGIE_TEMPLATE_VERSION = "ares.anlagestrategie.pdf.2026-12-27b"
 
 
-def optimization_disclosure_state(effective_constraints: object) -> str:
-    """Herleitung der gespeicherten Allokation (``effective_constraints_json``
-    der TargetAllocation, als JSON-Text oder dict). Liest nur gespeicherte
-    Entscheide; was nicht belegt ist, ergibt ``unknown`` (kein Satz).
-    Rueckgabewerte = static_texts.OPTIMIZATION_* (H-327 P1-1)."""
+def _stored_constraints(effective_constraints: object) -> dict | None:
     import json
 
     data = effective_constraints
@@ -87,12 +86,23 @@ def optimization_disclosure_state(effective_constraints: object) -> str:
         try:
             data = json.loads(data or "{}")
         except (TypeError, ValueError):
-            return "unknown"
-    if not isinstance(data, dict):
+            return None
+    return data if isinstance(data, dict) else None
+
+
+def optimization_disclosure_state(effective_constraints: object) -> str:
+    """Herleitung der gespeicherten Allokation (``effective_constraints_json``
+    der TargetAllocation, als JSON-Text oder dict). Liest nur gespeicherte
+    Entscheide; was nicht belegt ist, ergibt ``unknown`` (neutraler Satz).
+    Rueckgabewerte = static_texts.OPTIMIZATION_* (H-327 P1-1, H-331)."""
+    data = _stored_constraints(effective_constraints)
+    if data is None:
         return "unknown"
     method = str(data.get("active_method") or "")
-    if method in ("house_matrix", "fallback_house_matrix"):
+    if method == "house_matrix":
         return "house_only"
+    if method == "fallback_house_matrix":  # H-331 N6: Optimierung lief, verworfen
+        return "house_fallback"
     if method == "manual_override":
         return "manual"
     basis = data.get("optimization_model_basis")
@@ -115,15 +125,37 @@ def optimization_disclosure_state(effective_constraints: object) -> str:
         if reason == "disclosure_disabled":
             return "house_prior_untested"
         return "unknown"
-    if decision in ("house_prior_guard", "house_prior_fail_closed", "house_matrix"):
+    # H-331 N1: ohne Validierungswuerfel gab es keine Pruefstichprobe.
+    if decision == "house_prior_fail_closed" or (
+            decision == "house_matrix" and reason == "no_validation_cube"):
+        return "house_kept_unverified"
+    if decision in ("house_prior_guard", "house_matrix"):
         return "house_kept"
     if decision == "optimizer" and isinstance(significance, dict):
         if significance.get("decision_level") == "risk_measure_only":
             return "optimizer_risk_measure"
         return "optimizer_significant"
-    if decision == "optimizer_untested":
+    if decision == "optimizer_untested":  # H-331 N4: Grund wie gespeichert
+        if reason == "test_disabled":
+            return "optimizer_untested_disabled"
+        if reason in ("no_house_anchor", "invalid_house_anchor", "house_anchor_not_projectable"):
+            return "optimizer_untested_no_anchor"
         return "optimizer_untested"
     return "unknown"
+
+
+def optimization_objective_mode(effective_constraints: object) -> str | None:
+    """H-331 N5: gespeicherte Zielfunktion der Allokation
+    (``optimization_model_basis.objective.mode``, dieselbe Quelle wie
+    services.advisory_report.strategy_objective_text). ``goal_shortfall`` ist
+    kein Risikomass und ergibt None."""
+    data = _stored_constraints(effective_constraints)
+    basis = data.get("optimization_model_basis") if data else None
+    objective = basis.get("objective") if isinstance(basis, dict) else None
+    mode = objective.get("mode") if isinstance(objective, dict) else None
+    if not isinstance(mode, str) or not mode or mode == "goal_shortfall":
+        return None
+    return mode
 
 
 @dataclass(frozen=True)
@@ -361,7 +393,15 @@ class AnlagestrategieData:
     # ---- H-327 ----
     optimization_state: str | None = None
     """Herleitung der Allokation (optimization_disclosure_state oben
-    aus effective_constraints_json). None = nicht belegt (kein Satz)."""
+    aus effective_constraints_json). None = nicht belegt (neutraler Satz)."""
+
+    # ---- H-331 ----
+    optimization_objective_label: str | None = None
+    """Kundenetikett des Risikomasses (config.OBJECTIVE_CUSTOMER_LABELS zum
+    gespeicherten objective.mode); None = nicht genannt."""
+    forecast_fee_origin: str | None = None
+    """Herkunft der abgezogenen Mandatsgebuehren (monte_carlo.cost_basis.
+    fee_origin, core/fee_agreement.FEE_ORIGIN_*); None = nicht belegt."""
 
     # ---- PK-01 ----
     template_version: str | None = ANLAGESTRATEGIE_TEMPLATE_VERSION
@@ -721,7 +761,9 @@ class RisikoprofilData:
 # H-294 (D10): Version der Backtest-PDF-Vorlage (services/pdf/documents/
 # backtest.py). Bei jeder sichtbaren Aenderung der Vorlage erhoehen; sie ist
 # Teil des Archiv-Hashes und des Archiv-Manifests.
-BACKTEST_TEMPLATE_VERSION = "ares.backtest.pdf.2026-12-27"  # H-327: Hinweise ohne Strategie-Teile, Waehrungsrisiko (vorher 2026-12-26, PK-01)
+# H-331 N8 (27.12., zweite Fassung): Ersatzreihen und Rueckschau statt
+# Produktabsaetzen (vorher 2026-12-27 H-327, davor 2026-12-26 PK-01).
+BACKTEST_TEMPLATE_VERSION = "ares.backtest.pdf.2026-12-27b"
 
 
 @dataclass(frozen=True)

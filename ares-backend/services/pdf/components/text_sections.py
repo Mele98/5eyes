@@ -39,15 +39,21 @@ from services.pdf.styles import (
 def make_investitionsansatz_section(
     currency: str | None = None,
     *,
+    mandate_type: str | None = None,
     cost_basis_status: str | None = None,
+    fee_origin: str | None = None,
     optimization_state: str | None = None,
+    objective_label: str | None = None,
 ) -> list:
     # N-894-15: Referenzwaehrung aus dem Mandat (Dokument reicht ctx.base_currency).
     # H-327: Kostenbasis wie der Glossar, Herleitung wie gespeichert.
+    # H-331: Gebuehrenherkunft, Risikomass und Mandatstyp.
     return _make_text_section(
         INVESTITIONSANSATZ_TITLE,
         investitionsansatz_paragraphs(
-            currency, cost_basis_status=cost_basis_status, optimization_state=optimization_state,
+            currency, mandate_type=mandate_type, cost_basis_status=cost_basis_status,
+            fee_origin=fee_origin, optimization_state=optimization_state,
+            objective_label=objective_label,
         ),
     )
 
