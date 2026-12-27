@@ -51,6 +51,21 @@ from services.pdf.components.unterschrift import make_signature_block
 from services.pdf.components.ziele_table import make_goal_shortfall_section, make_ziele_section
 
 
+def _investitionsansatz_section(ctx, data) -> list:
+    """Investitionsansatz des Laufs: Kostenbasis wie der Glossar (H-327 P1-2),
+    Herleitung wie gespeichert (H-327 P1-1), Herkunft der Gebuehren,
+    Risikomass und Mandatstyp (H-331)."""
+    return make_investitionsansatz_section(
+        ctx.base_currency,
+        mandate_type=ctx.mandate_type or getattr(data, "mandate_type", None),
+        cost_basis_status=getattr(data, "forecast_cost_status", None),
+        fee_origin=getattr(data, "forecast_fee_origin", None),
+        optimization_state=getattr(data, "optimization_state", None),
+        objective_label=getattr(data, "optimization_objective_label", None),
+        objective_mode=getattr(data, "optimization_objective_mode", None),
+    )
+
+
 def _has_risk_metrics(data) -> bool:
     """N-873-04: gleiche Regel wie ``make_risiko_metriken_section`` -- die
     CMA-Felder sind int (0 = nicht berechnet), die MC-Kennzahlen None, wenn
@@ -321,7 +336,7 @@ def build_anlagestrategie_flowables(
     # ============================================================
     # TEIL C — METHODIK
     # ============================================================
-    flowables.extend(make_investitionsansatz_section(ctx.base_currency))
+    flowables.extend(_investitionsansatz_section(ctx, data))
     flowables.append(PageBreak())
 
     flowables.extend(make_anlageuniversum_section(ctx.base_currency))
@@ -330,7 +345,7 @@ def build_anlagestrategie_flowables(
     # ============================================================
     # TEIL D — BESTAETIGUNG
     # ============================================================
-    flowables.extend(make_zusammenfassung_section())
+    flowables.extend(make_zusammenfassung_section(ctx.mandate_type or data.mandate_type))
     flowables.append(PageBreak())
     flowables.extend(make_signature_block(ctx))
     flowables.append(PageBreak())
@@ -341,6 +356,7 @@ def build_anlagestrategie_flowables(
     flowables.extend(make_kennzahlen_erlaeuterungen_section(
         getattr(data, "forecast_cost_status", None),  # H-310c
         tail_state=getattr(data, "tail_distribution_state", None),  # H-311 WM-01
+        fee_origin=getattr(data, "forecast_fee_origin", None),  # H-335 F3
     ))
     flowables.append(PageBreak())
 
@@ -473,7 +489,7 @@ def _build_anlagestrategie_flowables_template_order(
     flowables.append(PageBreak())
 
     # 7 Investitionsansatz
-    flowables.extend(make_investitionsansatz_section(ctx.base_currency))
+    flowables.extend(_investitionsansatz_section(ctx, data))
     flowables.append(PageBreak())
 
     # 8 Anlageuniversum
@@ -481,7 +497,7 @@ def _build_anlagestrategie_flowables_template_order(
     flowables.append(PageBreak())
 
     # 9 Zusammenfassung + Unterschrift
-    flowables.extend(make_zusammenfassung_section())
+    flowables.extend(make_zusammenfassung_section(ctx.mandate_type or data.mandate_type))
     flowables.append(Spacer(1, 6 * mm))
     flowables.extend(make_signature_block(ctx))
     flowables.append(PageBreak())
@@ -650,6 +666,7 @@ def _build_anlagestrategie_flowables_template_order(
     flowables.extend(make_kennzahlen_erlaeuterungen_section(
         getattr(data, "forecast_cost_status", None),  # H-310c
         tail_state=getattr(data, "tail_distribution_state", None),  # H-311 WM-01
+        fee_origin=getattr(data, "forecast_fee_origin", None),  # H-335 F3
     ))
     flowables.append(PageBreak())
     flowables.extend(_make_kennzahlen_hinweise_section(styles))

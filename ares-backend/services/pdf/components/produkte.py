@@ -50,14 +50,16 @@ def make_produkte_section(
 ) -> list:
     """Returns Flowables: Section-Title + 4 Metric-Boxes + Tabelle ODER Fallback."""
     products_list = list(products or [])
-    flowables = [_section_title("Übersicht der enthaltenen Fonds")]
+    # PK-01: eigener Titel und Satz (die Liste kann neben Fonds auch
+    # Einzeltitel, Anleihen und Liquiditaet enthalten).
+    flowables = [_section_title("Produkte zur Umsetzung")]
 
     # Beschreibungs-Paragraph
     flowables.append(Paragraph(
         '<font name="' + FONT_DEFAULT + '" size="8.5" color="#475569">'
-        'Diese Übersicht zeigt die Fonds und die Gewichtung, die bei '
-        'Vertragsbeginn bzw. bei Umsetzung des Portfolios verwendet werden. '
-        'Gewichtung, Wert und Produkte können sich über die Laufzeit verändern.'
+        'Mit diesen Produkten soll die Strategie zu Beginn umgesetzt werden, '
+        'je mit Zielgewicht und Zielbetrag. Gewichte, Werte und die Auswahl '
+        'der Produkte können sich im Lauf der Zeit ändern.'
         '</font>',
         make_paragraph_styles()["body"],
     ))

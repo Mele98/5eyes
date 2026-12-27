@@ -43,7 +43,7 @@ from typing import Any, Mapping
 from sqlalchemy import or_, text as _sql_text
 from sqlalchemy.orm import Session
 
-from config import BACKTEST_WITHHELD_NOTE, backtest_customer_release, backtest_withheld, objective_customer_text, reasoning_reports_variant_fallback
+from config import BACKTEST_WITHHELD_NOTE, OBJECTIVE_CUSTOMER_LABELS, backtest_customer_release, backtest_withheld, objective_customer_text, reasoning_reports_variant_fallback
 from models.clients import Client
 from models.mandates import Mandate
 from core.product_evidence import bound_rate_terms, bound_term
@@ -827,6 +827,12 @@ def _compute_advisory_report_inner(
         payload[PROTOCOL_TEXT_FAILURES_KEY] = failures
     from services.report_projection_redaction import redact_projection_channels
     return redact_projection_channels(payload, projection_gate)
+
+
+def objective_customer_label(mode: str | None) -> str | None:
+    """H-331 N5: Kundenetikett der Zielfunktion (eine Quelle:
+    config.OBJECTIVE_CUSTOMER_LABELS); unbekannt -> None."""
+    return OBJECTIVE_CUSTOMER_LABELS.get(mode) if isinstance(mode, str) else None
 
 
 def strategy_objective_text(allocation: Any) -> str | None:

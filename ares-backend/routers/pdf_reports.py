@@ -110,6 +110,7 @@ from services.pdf.documents.advisory_report import (
     assert_shown_entries_intact,
     conflict_text_view,
     customer_protocol_entry,
+    objective_customer_label,
     ProtocolReader,
     render_advisory_report_pdf,
     suitability_compliance_for_mandate,
@@ -139,6 +140,8 @@ from services.recommendation_run_resolver import (
 from services.house_matrix_benchmark import resolve_house_matrix_reference
 from services.pdf.base import (
     depletion_note,
+    optimization_disclosure_state,
+    optimization_objective_mode,
     resolve_pdf_jurisdiction,
     AnlagestrategieData,
     BacktestData,
@@ -1283,11 +1286,14 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
     target_depletion_note = current_depletion_note = None
     risk_free_bps = risk_free_source = risk_free_missing_reason = None  # K-25a
     forecast_cost_note = forecast_cost_status = forecast_comparison_label = None  # R-00c / H-316
+    forecast_fee_origin = None  # H-331 N11: Herkunft der abgezogenen Gebuehren
     tail_state = _tail_distribution_state(snapshot_cma, engine_payload, tail_distribution_state)  # H-311 WM-01
     if engine_payload is not None:
         mc = engine_payload.get("monte_carlo") or {}
         forecast_cost_note = forecast_cost_fields(mc.get("cost_basis")).get("cost_disclosure") or None
         forecast_cost_status = forecast_cost_fields(mc.get("cost_basis")).get("cost_basis_status") or None  # H-310c
+        if isinstance(mc.get("cost_basis"), dict):
+            forecast_fee_origin = mc["cost_basis"].get("fee_origin") or None
         forecast_comparison_label = with_fee_parity(  # H-316 (F7: Paritaet zur Vereinbarung des Laufs)
             forecast_cost_fields(mc.get("cost_basis")), mc.get("cost_basis"),
             getattr(last_run, "fee_assumptions_json", None)).get("comparison_label") or None
@@ -1449,6 +1455,12 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
         risk_free_source=risk_free_source,
         risk_free_missing_reason=risk_free_missing_reason,
         forecast_cost_note=forecast_cost_note, forecast_cost_status=forecast_cost_status,
+        optimization_state=optimization_disclosure_state(getattr(ta_obj, "effective_constraints_json", None)),  # H-327 P1-1
+        optimization_objective_mode=optimization_objective_mode(  # H-335 F1
+            getattr(ta_obj, "effective_constraints_json", None)),
+        optimization_objective_label=objective_customer_label(  # H-331 N5: Risikomass benennen
+            optimization_objective_mode(getattr(ta_obj, "effective_constraints_json", None))),
+        forecast_fee_origin=forecast_fee_origin,  # H-331 N11
         forecast_comparison_label=forecast_comparison_label,
         band_house_deviations=list(band_disclosure["deviations"]),
         band_house_profile=band_disclosure["profile"],

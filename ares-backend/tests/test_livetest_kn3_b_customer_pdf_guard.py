@@ -719,7 +719,6 @@ _TECHNICAL = re.compile(
 # genau diesem Dokument (beide Faelle); dieselbe Fundstelle anderswo ist rot.
 TECHNICAL_ALLOWLIST: dict[tuple[str, str], str] = {
     ("contract-signoff", "revDSG"): "Gesetzesabkuerzung (revidiertes Datenschutzgesetz), Rechtstext",
-    ("anlagestrategie", "iSAA"): "im Satz eingefuehrte Abkuerzung «individuelle strategische Asset Allokation (iSAA)»",
     ("advisory-report", "iSAA"): "dieselbe Abkuerzung, im Methodik-Absatz erklaert",
     ("kundeninformation", "VertragsabschlussInformationen"):
         "Textauslese verbindet Titel «… vor Vertragsabschluss» und Untertitel «Informationen nach Art. 8 …»",

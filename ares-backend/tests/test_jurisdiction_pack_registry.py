@@ -74,7 +74,17 @@ CH_PACK_HASH = "sha256:e0d83f27c5b0d943bfa671bcd168826ea9025a804b3219a54753776e1
 # pack.yaml unveraendert.
 # H-310 «bfs» (2026-12-24): BFS_VINTAGE_START_YEAR/END_YEAR 2020/2022 -> 2025/2025
 # (amtliche BFS-Sterbetafel 2025 statt nicht belegter Naeherung); pack.yaml unveraendert.
-CH_REFERENCES_FINGERPRINT = "sha256:ba7d4800e72d82fdf779d10ac49bb5f330395ed4466c5e6fcd171764b3befe04"
+# PK-01 (H-323 M2, 2026-12-26): DISCLAIMER_TEXT (rechtliche Hinweise CH) eigenstaendig
+# neu formuliert -- reine Textaenderung, gleiche Aussagen (Vertragsbezug, Sorgfalt/
+# Haftung nach Vertrag, Prognose- und Risikohinweis, Bezug der Fondsunterlagen inkl.
+# Vertreter/Zahlstelle, Wohnsitz, US-Personen); pack.yaml unveraendert.
+# H-327 (Pruefer PK-01, 2026-12-27): Waehrungsrisiko im Prognosehinweis, SICAV als
+# Bezugsstelle, US-Satz auf kollektive Anlagen/strukturierte Produkte -- Text; pack.yaml unveraendert.
+# H-331 (Pruefer PK-01 Runde 2, 2026-12-27): US-Satz «in der Regel», massgebend die
+# Produktunterlagen (N7); SICAV-Unterlagen «Statuten und Anlagereglement» -- Text; pack.yaml unveraendert.
+# H-335 (Pruefer PK-01 Runde 3, 2026-12-27): US-Person nach den Verkaufsbeschraenkungen des
+# Produkts (F6), Liquiditaets- und Emittentenrisiko (F9) -- Text; pack.yaml unveraendert.
+CH_REFERENCES_FINGERPRINT = "sha256:b88f2833774e04fd9a2b75dd7689be7f4b36148eca6b120abfec7a8d8135a1f8"
 
 
 def _legacy(mandate) -> object:

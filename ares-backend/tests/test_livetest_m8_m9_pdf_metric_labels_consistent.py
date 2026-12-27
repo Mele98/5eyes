@@ -46,7 +46,7 @@ def test_var_explanation_matches_computed_confidence_level():
     text = _text()
     assert "VaR 95%" in text or "VAR 95%" in text
     assert "99%" not in text and "99 %" not in text, "Erlaeuterung nennt 99 %, gerechnet wird 95 %"
-    assert "Wahrscheinlichkeit von 95%" in text.replace("\n", " ")
+    assert "mit 95 % Wahrscheinlichkeit" in text.replace("\n", " ")  # PK-01: eigene Fassung
 
 
 def test_two_volatility_figures_are_labelled_by_definition():
