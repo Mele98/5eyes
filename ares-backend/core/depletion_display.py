@@ -14,6 +14,16 @@ Faecher, App-Reichweite, Reporting): «aufgebraucht bis Ende JJJJ» im
 Achsenjahr der Faecher-Achse (Spalte c = Stand Ende Jahr, ``depletion_axis_year``),
 eine Finanzierungsluecke «ab JJJJ» (Jahr, in dem sie entsteht). Waechter:
 tests/test_h325_w4_4_review.py (Quelltext-Scan und Kanal-Querschnitt).
+
+H-330 H3: «aufgebraucht» hat zwei Ebenen, bewusst verschieden:
+- Pfad-Ebene (Engine ``_first_depletion_offset``; Verzehr-Risiko
+  ``target_depletion_probability_pct``, kumulierte Reihe und Zaehler
+  ``target_depletion_cumulative_*``, Langlebigkeits-Saetze): ein Pfad gilt ab
+  der ersten Spalte mit Vermoegen <= 0 als aufgebraucht (nichts mehr da).
+- Darstellung des Medians (hier: Kachel, Faecher, Anlagestrategie, App-Kachel
+  und -Reichweite): erste Spalte strikt < 0, also die erste Zahlung, die nicht
+  mehr gedeckt ist. Bei genau 0 nennt die Darstellung darum das spaetere Jahr;
+  alle Kanaele der Darstellung rechnen gleich (Querschnitt-Test).
 """
 from __future__ import annotations
 

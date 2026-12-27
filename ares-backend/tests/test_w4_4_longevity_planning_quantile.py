@@ -207,19 +207,21 @@ def test_customer_lines(clock):
     s["depletion"] = {"horizon_end_year": 2059, "items": [{"year": 2055, "pct": 7}, {"year": 2059, "pct": 12}]}
     assert longevity_lines(s) == [
         "Planungshorizont: bis Ende 2059 (80-%-Wert). Bei 19 von 100 Paaren Ihres Alters und Geschlechts "
-        "erlebt nach der verwendeten Sterbetafel mindestens eine Person ihren Geburtstag im Jahr 2059.",
+        "erlebt nach der verwendeten Sterbetafel mindestens eine Person im Jahr 2059 noch ihren Geburtstag "
+        "(98 bzw. 96 Jahre).",
         "Zum Vergleich (Median nach Sterbetafel): bis Ende 2055. Bei 46 von 100 Paaren Ihres Alters und "
-        "Geschlechts erlebt nach der verwendeten Sterbetafel mindestens eine Person ihren Geburtstag im Jahr 2055.",
+        "Geschlechts erlebt nach der verwendeten Sterbetafel mindestens eine Person im Jahr 2055 noch ihren "
+        "Geburtstag (94 bzw. 92 Jahre).",
         "Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie aufgebraucht ist, bis Ende 2055: 7 %; "
         "bis Ende 2059: 12 %.",
     ]
-    # H-325 N5: nach dem Ende der Simulation die Untergrenze (Wert am Ende der Simulation).
-    s["depletion"] = {"horizon_end_year": 2057, "items": [{"year": 2055, "pct": 7},
-                                                          {"year": 2059, "pct": None, "lower_bound_pct": 9}]}
+    # H-325 N5 / C-H333-01: nach dem Ende der Simulation die gezaehlten Verlaeufe.
+    s["depletion"] = {"horizon_end_year": 2057, "items": [
+        {"year": 2055, "pct": 7}, {"year": 2059, "pct": None, "depleted_paths": 9, "paths": 100, "lower_bound_pct": 9}]}
     assert longevity_lines(s)[2:4] == [
         "Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie aufgebraucht ist, bis Ende 2055: 7 %.",
-        "Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie bis Ende 2059 aufgebraucht ist: "
-        "mindestens 9 % (die Simulation reicht bis Ende 2057).",
+        "Bis Ende 2057 ist das Vermögen der Anlagestrategie in 9 von 100 simulierten Verläufen aufgebraucht; "
+        "die Jahre danach bis Ende 2059 sind nicht simuliert.",
     ]
     limits = " ".join(longevity_limit_lines(s))
     assert "Periodentafel" in limits and "Generationentafel ist nicht hinterlegt" in limits and "unabhängig" in limits
@@ -286,9 +288,12 @@ def test_longevity_depletion_reads_the_run_series_only():
     assert out["items"] == [{"year": 2028, "pct": 3}, {"year": 2030, "pct": 5}]
     assert (out["seed"], out["horizon_end_year"]) == (42, 2030)
     horizon["longevity"]["planning_year"] = 2031
-    # H-325 N5: nach dem Ende nur die Untergrenze = Wert der letzten Spalte (kumuliert).
+    # C-H333-01: ohne Zaehler (Altdaten) keine Schranke ...
+    assert with_longevity_depletion(horizon, mc)["longevity"]["depletion"]["items"][1] == {"year": 2031, "pct": None}
+    # ... mit Zaehlern die gezaehlten Pfade am Ende und floor(100 k / N).
+    mc["target_depletion_cumulative_paths_by_column"] = {"paths": 200, "depleted": [0, 2, 4, 6, 8, 9]}
     assert with_longevity_depletion(horizon, mc)["longevity"]["depletion"]["items"][1] == {
-        "year": 2031, "pct": None, "lower_bound_pct": 5}
+        "year": 2031, "pct": None, "depleted_paths": 9, "paths": 200, "lower_bound_pct": 4}
     assert "longevity" not in with_longevity_depletion({"years": 5}, mc)
 
 

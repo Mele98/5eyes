@@ -109,7 +109,8 @@ def test_fan_labels_never_overlap_and_keep_off_the_median_and_goal_lines(fan):
     drawing = build_mc_paths_drawing(_paths(fan), GOALS, currency="CHF", height_mm=FAN_HEIGHT_MM)
     labels = _labels(drawing)
     texts = [label["text"] for label in labels]
-    assert texts[:3] == [g["label"] for g in GOALS] and texts[3].startswith("Median aufgebraucht bis Ende ")
+    # H-330 R1: die Verzehr-Marke wird zuerst gesetzt, die Ziele weichen ihr aus.
+    assert texts[0].startswith("Median aufgebraucht bis Ende ") and texts[1:] == [g["label"] for g in GOALS]
     median, goal_xs = _geometry(drawing)
     for k, label in enumerate(labels):
         halo = label["halo"]
@@ -326,7 +327,7 @@ def test_same_year_in_tile_fan_strategy_app_and_report():
         assert (app_year, app_phrase) == (year, tile)
         assert runway_label == f"bis Ende {year} / {index} J."
     pdf_reports = (BACKEND / "routers" / "pdf_reports.py").read_text(encoding="utf-8")
-    assert 'target_depletion_note = depletion_note(_mc_labels, mc.get("target_p50_series_rappen"), reserve_rappen)' in pdf_reports
+    assert 'target_depletion_note = strategy_target_depletion_note(_mc_labels, mc.get("target_p50_series_rappen"), reserve_rappen)' in pdf_reports
 
 
 def _node_runway(labels_all, cases):
@@ -424,16 +425,27 @@ def test_lower_bound_only_after_the_end_of_the_simulation():
         "planning_year": 2030, "planning_quantile_bps": 5000, "planning_basis": "firm",
         "comparison_year": 2033, "comparison_quantile_bps": 8000, "couple": True,
         "table_period": "2025", "table_verified": True}}
-    mc = {"seed": 7, "start_year": 2026, "target_depletion_cumulative_pct_by_column": [0, 10, 20, 40, 60, 75]}
+    mc = {"seed": 7, "start_year": 2026, "target_depletion_cumulative_pct_by_column": [0, 10, 20, 40, 60, 75],
+          "target_depletion_cumulative_paths_by_column": {"paths": 20, "depleted": [0, 2, 4, 8, 12, 15]}}
     out = with_longevity_depletion(horizon, mc)["longevity"]
-    assert out["depletion"]["items"] == [{"year": 2030, "pct": 75}, {"year": 2033, "pct": None, "lower_bound_pct": 75}]
+    assert out["depletion"]["items"] == [
+        {"year": 2030, "pct": 75, "depleted_paths": 15, "paths": 20},
+        {"year": 2033, "pct": None, "depleted_paths": 15, "paths": 20, "lower_bound_pct": 75}]
     assert out["lines"][-1] == (
-        "Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie bis Ende 2033 aufgebraucht ist: mindestens "
-        "75 % (die Simulation reicht bis Ende 2030; mit dem Planungsstandard 80-%-Wert wird der Wert berechnet).")
+        "Bis Ende 2030 ist das Vermögen der Anlagestrategie in 15 von 20 simulierten Verläufen aufgebraucht; "
+        "die Jahre danach bis Ende 2033 sind nicht simuliert; mit dem Planungsstandard 80-%-Wert reicht die "
+        "Simulation bis Ende 2033.")
+    # C-H333-01: Altdaten ohne Zaehler -- keine Schranke, nur «nicht berechnet».
+    old = with_longevity_depletion(horizon, {k: v for k, v in mc.items() if "paths" not in k})["longevity"]
+    assert old["depletion"]["items"][1] == {"year": 2033, "pct": None}
+    assert old["lines"][-1] == (
+        "Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie bis Ende 2033 aufgebraucht ist: nicht "
+        "berechnet (die Simulation reicht bis Ende 2030; mit dem Planungsstandard 80-%-Wert reicht die "
+        "Simulation bis Ende 2033).")
     horizon["longevity"]["comparison_year"] = 2024  # vor dem Start: keine Untergrenze, kein Satz
     out = with_longevity_depletion(horizon, mc)["longevity"]
     assert {"year": 2024, "pct": None} in out["depletion"]["items"]
-    assert not any("mindestens" in line for line in out["lines"])
+    assert not any("mindestens" in line or "simuliert" in line for line in out["lines"])
 
 
 def test_not_computed_planning_year_has_no_hint():
@@ -441,9 +453,11 @@ def test_not_computed_planning_year_has_no_hint():
 
     s = {"planning_year": 2059, "planning_quantile_bps": 8000, "planning_basis": "firm", "comparison_year": 2055,
          "comparison_quantile_bps": 5000, "depletion": {"horizon_end_year": 2057, "items": [
-             {"year": 2055, "pct": 7}, {"year": 2059, "pct": None, "lower_bound_pct": 9}]}}
-    assert longevity_lines(s)[-1] == ("Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie bis Ende 2059 "
-                                      "aufgebraucht ist: mindestens 9 % (die Simulation reicht bis Ende 2057).")
+             {"year": 2055, "pct": 7}, {"year": 2059, "pct": None, "depleted_paths": 93, "paths": 1000,
+                                        "lower_bound_pct": 9}]}}
+    assert longevity_lines(s)[-1] == ("Bis Ende 2057 ist das Vermögen der Anlagestrategie in 93 von 1'000 "
+                                      "simulierten Verläufen aufgebraucht; die Jahre danach bis Ende 2059 sind "
+                                      "nicht simuliert.")
 
 
 # ------------------------------------------------------------- N6 ----------
@@ -459,7 +473,11 @@ def test_share_sentence_names_the_birthday_year_of_s_t(clock):
         lines = longevity_lines(s)
         for line, year, share in ((lines[0], s["planning_year"], s["planning_share_longer_pct"]),
                                   (lines[1], s["comparison_year"], s["comparison_share_longer_pct"])):
-            assert line.endswith(f"Geburtstag im Jahr {year}."), line
+            ages = [a + year - 2026 for a in s["ages_at_reference"]]
+            if client is COUPLE:  # H-330 H1: Alter im Jahr genannt
+                assert line.endswith(f"im Jahr {year} noch ihren Geburtstag ({ages[0]} bzw. {ages[1]} Jahre)."), line
+            else:
+                assert line.endswith(f"im Jahr {year} noch {ages[0]} Jahre alt."), line
             assert f" {share} von 100 " in line, line
             assert "länger" not in line and "Ende des Jahres" not in line
 
@@ -514,7 +532,7 @@ def test_horizon_and_planning_sentence_are_one_sentence(clock):
     assert merged[0] == (
         "Planungshorizont bis Ende 2059 (34 Kalenderjahre 2026–2059; 80-%-Wert der Lebensdauer), hergeleitet aus "
         "der Lebenserwartung. Bei 19 von 100 Paaren Ihres Alters und Geschlechts erlebt nach der verwendeten "
-        "Sterbetafel mindestens eine Person ihren Geburtstag im Jahr 2059.")
+        "Sterbetafel mindestens eine Person im Jahr 2059 noch ihren Geburtstag (98 bzw. 96 Jahre).")
     assert merged[1:] == s["lines"][1:] and "Prognosehorizont" not in " ".join(merged)
     # Anderes Jahr (z. B. Horizont aus Zielen laenger): zwei Saetze, nichts zusammengelegt.
     assert longevity_horizon_lines(sentence.replace("2059", "2061").replace("34", "36"), s) is None

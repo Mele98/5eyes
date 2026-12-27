@@ -348,7 +348,9 @@ class HeadKeepingTable(Table):
 
     def split(self, availWidth, availHeight):  # noqa: N803 (ReportLab-Signatur)
         parts = super().split(availWidth, availHeight)
-        if not parts:
+        if not parts or self._on_fresh_frame():
+            # H-330 R2: oben auf einer Seite hilft Aufschieben nicht mehr --
+            # dann normal teilen statt eines LayoutError (sehr hohe Zeilen).
             return parts
         head = getattr(self, "repeatRows", 0) or 0
         head = len(head) if isinstance(head, (tuple, list)) else int(head)
@@ -357,3 +359,11 @@ class HeadKeepingTable(Table):
         if first_rows < min(MIN_ROWS_BEFORE_BREAK, data_rows):
             return []
         return parts
+
+    def _on_fresh_frame(self) -> bool:
+        """Steht die Tabelle oben im Rahmen (``Frame._atTop``) oder wurde sie
+        schon einmal aufgeschoben (``_postponed`` von ReportLab)?"""
+        if getattr(self, "_postponed", False):
+            return True
+        doc = getattr(getattr(self, "canv", None), "_doctemplate", None)
+        return bool(getattr(getattr(doc, "frame", None), "_atTop", False))

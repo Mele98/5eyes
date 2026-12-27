@@ -1301,17 +1301,68 @@ def longevity_quantile_label(bps) -> str:
     return "Median" if bps == 5000 else f"{bps // 100}-%-Wert"
 
 
+# H-330 R4: Altlauf ohne Reservekonto im SOLL-Pfad -- die Anlagestrategie rechnet
+# den Verzehr wie ihre Endwerte mit der externen Reserve; nennt sie dadurch ein
+# anderes Jahr als Faecher und App, steht das dabei.
+DEPLETION_WITH_RESERVE_SUFFIX = " (einschliesslich externer Reserve)"
 LONGEVITY_DEFAULT_SOURCE_TEXT = "Herkunft des Planungsstandards: Standard (keine Firmeneinstellung)."
-# H-325 N5: Gegenstand, zulaessige Untergrenze (die Reihe ist kumuliert: was bis
-# Ende der Simulation aufgebraucht ist, ist es auch spaeter) und der Weg zum Wert.
+# H-325 N5 / C-H333-01: nach dem Ende der Simulation nur, was gezaehlt ist --
+# Gegenstand, gezaehlte Verlaeufe am Ende der Simulation (die Reihe ist kumuliert:
+# was bis dahin aufgebraucht ist, bleibt es) und der Weg zum Wert. Nie ein
+# gerundeter Anteil als «mindestens» (996 von 1'000 ist nicht «mindestens 100 %»).
+LONGEVITY_BEYOND_SIMULATION_TEXT = (
+    "Bis Ende {end} ist das Vermögen der Anlagestrategie {paths}; die Jahre danach "
+    "bis Ende {year} sind nicht simuliert{hint}."
+)
+# Altdaten ohne Zaehler: keine Schranke, nur der Grund.
 LONGEVITY_NOT_COMPUTED_TEXT = (
     "Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie bis Ende {year} aufgebraucht ist: "
-    "mindestens {lower} % (die Simulation reicht bis Ende {end}{hint})."
+    "nicht berechnet (die Simulation reicht bis Ende {end}{hint})."
 )
-LONGEVITY_NOT_COMPUTED_HINT_TEXT = "; mit dem Planungsstandard {basis} wird der Wert berechnet"
+# H-330 R3: nur beim Planungsstandard (nie bei einer Vorgabe im Mandat -- dort
+# aendert ein anderer Standard nichts).
+LONGEVITY_NOT_COMPUTED_HINT_TEXT = "; mit dem Planungsstandard {basis} reicht die Simulation bis Ende {year}"
 
 
-def _longevity_share_text(share, couple: bool, year) -> str:
+def _swiss_int(value: int) -> str:
+    return f"{int(value):,}".replace(",", "'")
+
+
+def longevity_paths_text(depleted: int, paths: int) -> str:
+    """C-H333-01: «in 996 von 1'000 simulierten Verläufen aufgebraucht» -- an
+    den Raendern «in keinem der …» (k = 0) und «in allen …» (k = N)."""
+    depleted, paths = int(depleted), int(paths)
+    if depleted <= 0:
+        return f"in keinem der {_swiss_int(paths)} simulierten Verläufe aufgebraucht"
+    if depleted >= paths:
+        return f"in allen {_swiss_int(paths)} simulierten Verläufen aufgebraucht"
+    return f"in {_swiss_int(depleted)} von {_swiss_int(paths)} simulierten Verläufen aufgebraucht"
+
+
+def longevity_probability_text(pct, depleted=None, paths=None) -> str:
+    """Anteil in ganzen % fuer die Simulationsjahre. Mit Zaehlern nie 0 % bzw.
+    100 %, ausser exakt (wie ``format_probability_pct``, H-318c P2-5):
+    ab 99.5 % «> 99 %», ueber 0 bis 0.5 % «< 1 %»."""
+    if isinstance(depleted, int) and isinstance(paths, int) and paths > 0 and 0 <= depleted <= paths:
+        if depleted == 0:
+            return "0 %"
+        if depleted == paths:
+            return "100 %"
+        if 1000 * depleted >= 995 * paths:
+            return "> 99 %"
+        if 1000 * depleted <= 5 * paths:
+            return "< 1 %"
+    return f"{int(pct)} %"
+
+
+def _longevity_ages_text(ages) -> str:
+    ages = [int(a) for a in ages]
+    if len(ages) >= 2 and len(set(ages)) == 1:
+        return f"beide {ages[0]} Jahre"
+    return " bzw. ".join(str(a) for a in ages) + " Jahre"
+
+
+def _longevity_share_text(share, couple: bool, year, ages=None) -> str:
     """H-321 P2-4 / H-325 N6: der ganzzahlig gerundete Anteil S(t) aus derselben
     Ueberlebenskurve wie das Jahr (``*_share_longer_pct``), nie «etwa». S(t) ist
     der Anteil, der das Alter des Jahres ``year`` erreicht (Alter = Kalenderjahr
@@ -1320,7 +1371,20 @@ def _longevity_share_text(share, couple: bool, year) -> str:
     if share is None:
         return ""
     share = int(share)
-    count = "weniger als 1" if share < 1 else str(share)
+    # Raender: 0 = unter 0.5 von 100 (nie exakt null), 100 = ab 99.5 (nie alle).
+    count = "weniger als 1" if share < 1 else "mehr als 99" if share >= 100 else str(share)
+    if ages:  # H-330 H1: das Alter im Jahr nennen
+        if couple:
+            return (
+                f" Bei {count} von 100 Paaren Ihres Alters und Geschlechts erlebt nach der "
+                f"verwendeten Sterbetafel mindestens eine Person im Jahr {year} noch ihren "
+                f"Geburtstag ({_longevity_ages_text(ages)})."
+            )
+        verb = "wird" if share == 1 else "werden"
+        return (
+            f" {count[0].upper() + count[1:]} von 100 Personen Ihres Alters und Geschlechts {verb} "
+            f"nach der verwendeten Sterbetafel im Jahr {year} noch {int(ages[0])} Jahre alt."
+        )
     if couple:
         return (
             f" Bei {count} von 100 Paaren Ihres Alters und Geschlechts erlebt nach der "
@@ -1333,8 +1397,18 @@ def _longevity_share_text(share, couple: bool, year) -> str:
     )
 
 
-def _longevity_depletion_part(year, pct) -> str:
-    return f"bis Ende {year}: {int(pct)} %"
+def _longevity_depletion_part(item) -> str:
+    return f"bis Ende {item['year']}: " + longevity_probability_text(
+        item["pct"], item.get("depleted_paths"), item.get("paths"))
+
+
+def _ages_in_year(summary, year):
+    """H-330 H1: Alter jeder Person im Jahr ``year`` (Alter = Kalenderjahr minus
+    Geburtsjahr, wie S(t)); ``None`` ohne Angabe (Altdaten)."""
+    ages, ref = summary.get("ages_at_reference"), summary.get("reference_year")
+    if not isinstance(ages, list) or not ages or ref is None or year is None:
+        return None
+    return [int(a) + int(year) - int(ref) for a in ages]
 
 
 def _longevity_basis_label(summary) -> str:
@@ -1362,7 +1436,7 @@ def longevity_lines(summary) -> list[str]:
         lines.append(f"Planungshorizont: bis Ende {year} (Vorgabe im Mandat).")
     else:
         lines.append(f"Planungshorizont: bis Ende {year} ({basis_label})." + _longevity_share_text(
-            summary.get("planning_share_longer_pct"), couple, year,
+            summary.get("planning_share_longer_pct"), couple, year, _ages_in_year(summary, year),
         ))
     comparison_year = summary.get("comparison_year")
     comparison_label = None
@@ -1372,30 +1446,37 @@ def longevity_lines(summary) -> list[str]:
             f"Zum Vergleich ({comparison_label} nach Sterbetafel): bis Ende "
             f"{int(comparison_year)}." + _longevity_share_text(
                 summary.get("comparison_share_longer_pct"), couple, int(comparison_year),
+                _ages_in_year(summary, comparison_year),
             )
         )
     depletion = summary.get("depletion")
     if isinstance(depletion, dict):
         items = list(depletion.get("items") or [])
-        parts = [_longevity_depletion_part(item["year"], item["pct"]) for item in items if item.get("pct") is not None]
+        parts = [_longevity_depletion_part(item) for item in items if item.get("pct") is not None]
         if parts:
             lines.append(
                 "Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie aufgebraucht ist, "
                 + "; ".join(parts) + "."
             )
-        # H-321 P1-2 / H-325 N5: nach dem Ende der Simulation -- Untergrenze und Weg zum Wert.
+        # H-321 P1-2 / H-325 N5 / C-H333-01: nach dem Ende der Simulation nur
+        # die gezaehlten Verlaeufe (bzw. ohne Zaehler «nicht berechnet»).
         end = depletion.get("horizon_end_year")
         for item in items:
-            if item.get("pct") is not None or item.get("lower_bound_pct") is None:
+            if item.get("pct") is not None or end is None or int(item["year"]) <= int(end):
                 continue
             hint = (
-                LONGEVITY_NOT_COMPUTED_HINT_TEXT.format(basis=comparison_label)
-                if comparison_label and comparison_year is not None and int(item["year"]) == int(comparison_year)
+                LONGEVITY_NOT_COMPUTED_HINT_TEXT.format(basis=comparison_label, year=item["year"])
+                if basis != "override" and comparison_label and comparison_year is not None
+                and int(item["year"]) == int(comparison_year)
                 else ""
             )
-            lines.append(LONGEVITY_NOT_COMPUTED_TEXT.format(
-                year=item["year"], lower=int(item["lower_bound_pct"]), end=end, hint=hint,
-            ))
+            if isinstance(item.get("depleted_paths"), int) and isinstance(item.get("paths"), int) and item["paths"] > 0:
+                lines.append(LONGEVITY_BEYOND_SIMULATION_TEXT.format(
+                    end=end, year=item["year"], hint=hint,
+                    paths=longevity_paths_text(item["depleted_paths"], item["paths"]),
+                ))
+            else:
+                lines.append(LONGEVITY_NOT_COMPUTED_TEXT.format(year=item["year"], end=end, hint=hint))
     if summary.get("table_verified") is False:
         lines.append(LONGEVITY_TABLE_UNVERIFIED_TEXT)
     return lines
@@ -1436,7 +1517,8 @@ def longevity_horizon_lines(horizon_sentence, summary) -> list[str] | None:
             detail += ", Mortalitäts-Simulation"
     merged = f"Planungshorizont bis Ende {year} ({span}; {detail})" + horizon_sentence[close + 1:]
     if basis != "override":
-        merged += _longevity_share_text(summary.get("planning_share_longer_pct"), bool(summary.get("couple")), year)
+        merged += _longevity_share_text(summary.get("planning_share_longer_pct"), bool(summary.get("couple")), year,
+                                        _ages_in_year(summary, year))
     return [merged, *lines[1:]]
 
 

@@ -934,6 +934,9 @@ def longevity_planning_summary(
             if comparison_year is not None else None
         ),
         "couple": len(persons) >= 2,
+        # H-330 H1: Alter der Personen im Bezugsjahr (Kalenderjahr minus
+        # Geburtsjahr, wie S(t)) -- der Satz nennt das Alter im Jahr.
+        "ages_at_reference": [int(age) for age, _sex in persons],
         "table_version": BFS_TABLE_VERSION,
         "table_period": BFS_TABLE_PERIOD_LABEL,
         "table_kind": BFS_TABLE_KIND,

@@ -264,6 +264,7 @@ class AnlagestrategieData:
     target_depletion_note: str | None = None
     current_depletion_note: str | None = None
     longevity: dict | None = None  # W4-4: projection_horizon.longevity des Laufs (Saetze vom Server)
+    horizon_sentence: str | None = None  # H-330 H2: projection_horizon.sentence (erste Zeile wie im Bericht)
     """E2E2-03 / H-325 N3: "Vermögen aufgebraucht bis Ende JJJJ" (bzw. "Finanzierungslücke ab
     JJJJ"), wenn der mittlere Verlauf (P50) unter null faellt -- gleiche Regel
     wie die App (advisor-guidance.js ``depletionYear``). Dann sind Median-

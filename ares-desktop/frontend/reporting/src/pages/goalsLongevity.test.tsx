@@ -17,13 +17,53 @@ import { makeGoalsWithPaths } from '@/test/fixtures';
 
 import { Goals } from './Goals';
 
+// C-H333-01: Ränder der gezählten Verläufe (N = 1'000, Simulation bis Ende 2070,
+// Vergleichsjahr 2074) -- wortgleich zu core/customer_terms (Python-Test liest
+// diese Tabelle: tests/test_h333_w4_4c_review.py).
+const DEPLETION_EDGE_LINES: Record<number, string[]> = {
+  0: [
+    'Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie aufgebraucht ist, bis Ende 2070: 0 %.',
+    "Bis Ende 2070 ist das Vermögen der Anlagestrategie in keinem der 1'000 simulierten Verläufe aufgebraucht; die Jahre danach bis Ende 2074 sind nicht simuliert; mit dem Planungsstandard 80-%-Wert reicht die Simulation bis Ende 2074.",
+  ],
+  1: [
+    'Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie aufgebraucht ist, bis Ende 2070: < 1 %.',
+    "Bis Ende 2070 ist das Vermögen der Anlagestrategie in 1 von 1'000 simulierten Verläufen aufgebraucht; die Jahre danach bis Ende 2074 sind nicht simuliert; mit dem Planungsstandard 80-%-Wert reicht die Simulation bis Ende 2074.",
+  ],
+  750: [
+    'Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie aufgebraucht ist, bis Ende 2070: 75 %.',
+    "Bis Ende 2070 ist das Vermögen der Anlagestrategie in 750 von 1'000 simulierten Verläufen aufgebraucht; die Jahre danach bis Ende 2074 sind nicht simuliert; mit dem Planungsstandard 80-%-Wert reicht die Simulation bis Ende 2074.",
+  ],
+  756: [
+    'Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie aufgebraucht ist, bis Ende 2070: 76 %.',
+    "Bis Ende 2070 ist das Vermögen der Anlagestrategie in 756 von 1'000 simulierten Verläufen aufgebraucht; die Jahre danach bis Ende 2074 sind nicht simuliert; mit dem Planungsstandard 80-%-Wert reicht die Simulation bis Ende 2074.",
+  ],
+  996: [
+    'Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie aufgebraucht ist, bis Ende 2070: > 99 %.',
+    "Bis Ende 2070 ist das Vermögen der Anlagestrategie in 996 von 1'000 simulierten Verläufen aufgebraucht; die Jahre danach bis Ende 2074 sind nicht simuliert; mit dem Planungsstandard 80-%-Wert reicht die Simulation bis Ende 2074.",
+  ],
+  1000: [
+    'Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie aufgebraucht ist, bis Ende 2070: 100 %.',
+    "Bis Ende 2070 ist das Vermögen der Anlagestrategie in allen 1'000 simulierten Verläufen aufgebraucht; die Jahre danach bis Ende 2074 sind nicht simuliert; mit dem Planungsstandard 80-%-Wert reicht die Simulation bis Ende 2074.",
+  ],
+};
+
 describe('Lebensdauer im Reporting', () => {
+  it.each([0, 1, 750, 756, 996, 1000])('Ränder: %i von 1000 Verläufen wortgleich, nie «mindestens» (C-H333-01)', (k) => {
+    const data = makeGoalsWithPaths();
+    const lines = DEPLETION_EDGE_LINES[k];
+    data.monte_carlo_paths = { ...data.monte_carlo_paths!, longevity: { lines, limit_lines: [] } };
+    render(<MemoryRouter><Goals data={data} /></MemoryRouter>);
+    const box = screen.getByTestId('goals-longevity');
+    expect(Array.from(box.querySelectorAll('p')).map((p) => p.textContent)).toEqual(lines);
+    expect(box).not.toHaveTextContent('mindestens');
+  });
+
   it('zeigt Horizont-Satz und beide Jahre unverändert', () => {
     const data = makeGoalsWithPaths();
     const lines = [
-      'Planungshorizont: bis Ende 2070 (Median). Bei 44 von 100 Paaren Ihres Alters und Geschlechts erlebt nach der verwendeten Sterbetafel mindestens eine Person ihren Geburtstag im Jahr 2070.',
-      'Zum Vergleich (80-%-Wert nach Sterbetafel): bis Ende 2074. Bei 18 von 100 Paaren Ihres Alters und Geschlechts erlebt nach der verwendeten Sterbetafel mindestens eine Person ihren Geburtstag im Jahr 2074.',
-      'Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie bis Ende 2074 aufgebraucht ist: mindestens 77 % (die Simulation reicht bis Ende 2070; mit dem Planungsstandard 80-%-Wert wird der Wert berechnet).',
+      'Planungshorizont: bis Ende 2070 (Median). Bei 44 von 100 Paaren Ihres Alters und Geschlechts erlebt nach der verwendeten Sterbetafel mindestens eine Person im Jahr 2070 noch ihren Geburtstag (94 bzw. 92 Jahre).',
+      'Zum Vergleich (80-%-Wert nach Sterbetafel): bis Ende 2074. Bei 18 von 100 Paaren Ihres Alters und Geschlechts erlebt nach der verwendeten Sterbetafel mindestens eine Person im Jahr 2074 noch ihren Geburtstag (98 bzw. 96 Jahre).',
+      ...DEPLETION_EDGE_LINES[756],
     ];
     // H-325 N7: Beraterzeilen (Herkunft des Planungsstandards) nie im Kundenkanal.
     const advisor_lines = ['Herkunft des Planungsstandards: Standard (keine Firmeneinstellung).'];

@@ -462,6 +462,11 @@ def test_without_contract_results_are_bit_identical_to_before():
     cumulative = stripped.pop("target_depletion_cumulative_pct_by_column")
     assert cumulative[-1] == stripped["target_depletion_probability_pct"]
     assert cumulative == sorted(cumulative) and len(cumulative) == len(stripped["year_labels"])
+    # C-H333-01: Zaehler und Nenner derselben Reihe (keine neuen Zufallszahlen);
+    # die gerundeten Prozente sind genau ihr Anzeigewert.
+    counts = stripped.pop("target_depletion_cumulative_paths_by_column")
+    assert counts["paths"] == stripped["simulations"] and len(counts["depleted"]) == len(cumulative)
+    assert cumulative == [int(round(k / counts["paths"] * 100)) for k in counts["depleted"]]
     # H-321 P1-1/P2-3: Achse als Jahresende und ihre Marken (reine Ableitung der
     # year_labels, core.depletion_display); hier geprueft, dann wie oben entfernt.
     from core.depletion_display import fan_axis_tick_indices, fan_axis_year_labels

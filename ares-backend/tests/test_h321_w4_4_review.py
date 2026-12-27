@@ -160,13 +160,14 @@ def test_lines_state_the_share_never_etwa(clock):
     from services.mortality.horizon import longevity_planning_summary
 
     single = longevity_lines(longevity_planning_summary(_mandate(8000), client=None, reference_year=2026))
-    # H-325 N6: S(t) = Anteil, der den Geburtstag im Planungsjahr erlebt.
+    # H-325 N6: S(t) = Anteil, der den Geburtstag im Planungsjahr erlebt; H-330 H1:
+    # mit dem Alter in diesem Jahr (Geburtsjahre 1961 bzw. 1963).
     assert single[0] == ("Planungshorizont: bis Ende 2055 (80-%-Wert). 16 von 100 Personen Ihres Alters und "
-                         "Geschlechts erleben nach der verwendeten Sterbetafel ihren Geburtstag im Jahr 2055.")
+                         "Geschlechts werden nach der verwendeten Sterbetafel im Jahr 2055 noch 94 Jahre alt.")
     couple = longevity_lines(longevity_planning_summary(_mandate(5000), client=COUPLE, reference_year=2026))
     assert couple[0] == ("Planungshorizont: bis Ende 2055 (Median). Bei 46 von 100 Paaren Ihres Alters und "
-                         "Geschlechts erlebt nach der verwendeten Sterbetafel mindestens eine Person ihren "
-                         "Geburtstag im Jahr 2055.")
+                         "Geschlechts erlebt nach der verwendeten Sterbetafel mindestens eine Person im Jahr "
+                         "2055 noch ihren Geburtstag (94 bzw. 92 Jahre).")
     assert not any("etwa" in line for line in single + couple)
     # Altbestand ohne Anteil: kein Satz statt einer Naeherung.
     assert longevity_lines({"planning_year": 2055, "planning_basis": "firm", "planning_quantile_bps": 5000}) == [
@@ -181,17 +182,19 @@ def test_missing_comparison_year_says_why(clock):
 
     s = longevity_planning_summary(_mandate(5000), client=COUPLE, reference_year=2026)
     assert (s["planning_year"], s["comparison_year"]) == (2055, 2059)
-    s["depletion"] = {"horizon_end_year": 2055, "items": [{"year": 2055, "pct": 7},
-                                                          {"year": 2059, "pct": None, "lower_bound_pct": 7}]}
+    s["depletion"] = {"horizon_end_year": 2055, "items": [
+        {"year": 2055, "pct": 7, "depleted_paths": 70, "paths": 1000},
+        {"year": 2059, "pct": None, "depleted_paths": 70, "paths": 1000, "lower_bound_pct": 7}]}
     lines = longevity_lines(s)
-    # H-325 N5: Gegenstand, Untergrenze, Weg zum Wert.
+    # H-325 N5 / C-H333-01: Gegenstand, gezaehlte Verlaeufe, Weg zum Wert.
     assert lines[2:] == [
         "Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie aufgebraucht ist, bis Ende 2055: 7 %.",
-        "Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie bis Ende 2059 aufgebraucht ist: "
-        "mindestens 7 % (die Simulation reicht bis Ende 2055; mit dem Planungsstandard 80-%-Wert wird der "
-        "Wert berechnet).",
+        "Bis Ende 2055 ist das Vermögen der Anlagestrategie in 70 von 1'000 simulierten Verläufen "
+        "aufgebraucht; die Jahre danach bis Ende 2059 sind nicht simuliert; mit dem Planungsstandard "
+        "80-%-Wert reicht die Simulation bis Ende 2059.",
     ]
-    assert not any("nicht simuliert" in line for line in lines)
+    # Nie ein nacktes «nicht simuliert»: nur mit Gegenstand und Zeitraum (C-H333-01).
+    assert all("nicht simuliert" not in line or "die Jahre danach bis Ende 2059" in line for line in lines)
 
 
 # ------------------------------------------------- P2-6 Grenzregel ------

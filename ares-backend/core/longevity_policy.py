@@ -65,3 +65,37 @@ def depletion_pct_at_year(cumulative_pct_by_column, start_year, year):
     if index < 1 or index >= len(cumulative_pct_by_column):
         return None
     return int(cumulative_pct_by_column[index])
+
+
+def depletion_paths(cumulative_paths) -> tuple[list[int], int] | None:
+    """C-H333-01: ``{"paths": N, "depleted": [k_0, ..]}`` gelesen und geprueft
+    (N > 0, ganze Zahlen 0 <= k <= N, nicht fallend). ``None`` bei Altdaten
+    ohne Zaehler oder bei einer unstimmigen Reihe -- dann wird keine Schranke
+    behauptet."""
+    if not isinstance(cumulative_paths, dict):
+        return None
+    paths, depleted = cumulative_paths.get("paths"), cumulative_paths.get("depleted")
+    if isinstance(paths, bool) or not isinstance(paths, int) or paths <= 0 or not isinstance(depleted, (list, tuple)):
+        return None
+    if not depleted or any(isinstance(k, bool) or not isinstance(k, int) or not 0 <= k <= paths for k in depleted):
+        return None
+    if any(a > b for a, b in zip(depleted, depleted[1:])):
+        return None
+    return [int(k) for k in depleted], int(paths)
+
+
+def depleted_paths_at_year(depleted, start_year, year) -> int | None:
+    """Anzahl Pfade «bis Ende ``year`` aufgebraucht» -- dieselbe Spalte wie
+    ``depletion_pct_at_year`` (``year - start_year + 1``), sonst ``None``."""
+    if not isinstance(depleted, (list, tuple)) or year is None or start_year is None:
+        return None
+    index = int(year) - int(start_year) + 1
+    if index < 1 or index >= len(depleted):
+        return None
+    return int(depleted[index])
+
+
+def depletion_lower_bound_pct(depleted: int, paths: int) -> int:
+    """C-H333-01: ganzzahlige Untergrenze in % = floor(100 * k / N), nie
+    aufgerundet (996 von 1'000 -> 99, nicht 100)."""
+    return (100 * int(depleted)) // int(paths)

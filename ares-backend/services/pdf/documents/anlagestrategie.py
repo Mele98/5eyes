@@ -31,7 +31,7 @@ from services.pdf.components.sollist_vergleich import (
 )
 from services.pdf.components.saa_bar_table import make_saa_bar_table
 from core.presentation_rounding import format_amount_minor, format_bps_as_pct
-from core.customer_terms import LONGEVITY_TITLE
+from core.customer_terms import LONGEVITY_TITLE, longevity_horizon_lines
 from services.pdf.components.saa_donut import (
     make_saa_donut_with_legend,
     make_two_donuts_comparison,
@@ -613,7 +613,8 @@ def _build_anlagestrategie_flowables_template_order(
         flowables.append(Spacer(1, 6 * mm))
         flowables.append(make_sollist_section_title())
         flowables.extend(sollist_kennzahlen)
-    flowables.extend(_longevity_section(getattr(data, "longevity", None), styles))  # W4-4
+    flowables.extend(_longevity_section(getattr(data, "longevity", None), styles,  # W4-4
+                                        horizon_sentence=getattr(data, "horizon_sentence", None)))
 
     flowables.append(Spacer(1, 4 * mm))
     if data.goal_analysis:
@@ -1036,14 +1037,16 @@ GOAL_ANALYSIS_UNAVAILABLE_REASON = (
 )
 
 
-def _longevity_section(longevity, styles) -> list:
+def _longevity_section(longevity, styles, *, horizon_sentence=None) -> list:
     """W4-4 (H-314): Planungsjahr, Vergleichsjahr und Verzehr an beiden Jahren
     samt Grenzen der Annahme -- Saetze vom Server
     (``projection_horizon.longevity``), wortgleich zu App und Bericht. Keine
-    Rechnung hier."""
+    Rechnung hier. H-330 H2: endet der Prognosehorizont am Planungsjahr, steht
+    wie im Beratungsbericht EIN Satz (``longevity_horizon_lines``)."""
     if not isinstance(longevity, dict):
         return []
-    lines = [str(line) for line in longevity.get("lines") or [] if str(line).strip()]
+    lines = longevity_horizon_lines(horizon_sentence, longevity) or longevity.get("lines") or []
+    lines = [str(line) for line in lines if str(line).strip()]
     limits = [str(line) for line in longevity.get("limit_lines") or [] if str(line).strip()]
     if not lines:
         return []
