@@ -102,10 +102,8 @@ function btUP(m, k){ return fmtPct(Number(m[k] || 0), btDec(k)); }
 
 // Hinweise des Backtests. H-328 A1/P2-6 (Pruefer A1177): Quellen, Ticker und
 // Handlungsanweisungen (advisor_notes) nur fuer die Beratung, nie im Kunden-PDF.
-function btRenderWarnings(warnings, advisorNotes){
-  var el = document.getElementById('bt-warnings');
-  if(!el) return;
+function btWarningsHtml(warnings, advisorNotes){
   var box = function(items, title, bg, border, mark, attr){ return (items && items.length) ? '<div' + attr + ' style="background:' + bg + ';border-left:3px solid ' + border + ';padding:8px 10px;border-radius:4px;margin-top:8px"><div style="font-size:12px;font-weight:700;color:var(--n8);margin-bottom:4px;text-transform:uppercase;letter-spacing:0.06em">' + title + '</div>' + items.map(function(w){ return '<div style="font-size:12px;color:var(--n7);padding:2px 0">' + mark + escapeHtml(w) + '</div>'; }).join('') + '</div>' : ''; };
-  el.innerHTML = box(warnings, 'Hinweise', 'rgba(146,64,14,0.08)', 'var(--neg)', '⚠ ', '')
+  return box(warnings, 'Hinweise', 'rgba(146,64,14,0.08)', 'var(--neg)', '⚠ ', '')
     + box((Array.isArray(advisorNotes) ? advisorNotes : []).filter(Boolean), 'Für die Beratung (nicht im Kundendokument)', 'var(--surface)', 'var(--n5)', '', ' data-bt-advisor-notes="1"');
 }

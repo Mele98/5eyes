@@ -4095,6 +4095,8 @@ function btRender(data){
   btRenderWarnings(data.warnings || [], data.advisor_notes || []);
 }
 
+function btRenderWarnings(warnings, advisorNotes){ var el = document.getElementById('bt-warnings'); if(el) el.innerHTML = btWarningsHtml(warnings, advisorNotes); }
+
 function btRenderMetricsTable(data, showRebal, showNoRebal){
   var cols = [];
   if(data.soll && showRebal) cols.push({key:'soll_rebal', label:btVL('SOLL',0), color:sollColor(), metrics: data.soll.rebalanced.metrics});

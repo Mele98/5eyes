@@ -461,7 +461,8 @@ ares-main-12.js 16188/891757.
 Merge #1165 in 3e (nach #1168/#1164): gemessen Monolith 3661/337100, ares-main-12.js
 16188/891603 (unter beiden Seiten).
 H-337 (Pruefer A1177, Hinweise fuer die Beratung): btRenderWarnings ins Modul
-``backtest-view.js`` verschoben; ares-main-12.js gemessen gesenkt auf 16178/890923.
+``backtest-view.js`` (btWarningsHtml) verschoben, Einfuegestelle bleibt in ares-main-12.js;
+gemessen gesenkt auf 16180/891088 (DOM-Senken 224 -> 223).
 """
 from __future__ import annotations
 
@@ -490,7 +491,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-09.js": (4874, 285324),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert; R-00d: Kopfkachel nach goal-analysis-integrity.js (gesenkt)
     "ares-main-10.js": (195, 10081),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16178, 890923),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
+    "ares-main-12.js": (16180, 891088),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (349, 22541),
