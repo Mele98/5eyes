@@ -27,7 +27,7 @@ _FEE_JSON = (
     '{"default_advisory_fee_bps": 100, "custody_fee_bps": 20, "not_applicable": '
     '["management_fee_bps", "platform_fee_bps", "onboarding_fee_bps", "entry_fee_bps"]}'
 )
-_HEAD = "nach Mandatsgebühren gemäss Vereinbarung (Firmen-Policy, nicht mandatsspezifisch) "
+_HEAD = "nach Mandatsgebühren gemäss Firmenvorgabe "
 _CASES = [
     ((1, 810), {"liable": True, "rate_bps": 810}, "1.20 % p.a. zzgl. MWST 8.1 % = 1.30 % p.a."),
     ((1, None), {"liable": True, "rate_bps": None}, "1.20 % p.a. ohne MWST"),

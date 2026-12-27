@@ -472,7 +472,20 @@ GOAL_SHORTFALL_COST_BASIS_KEYS = (
 # Vereinbarungs-Hash. Aeltere Snapshots ohne Label: Klartext je Status; ohne
 # jede Kostenangabe = Lauf vor Einfuehrung der Kostenbasis (brutto). Die Texte
 # sind wortgleich mit core.fee_agreement (Test test_int3d_shortfall_cost_text).
-GOAL_SHORTFALL_COST_TEXT_NET = "nach Mandatsgebühren gemäss Vereinbarung"
+# H-340 C-H340-05: ein Netto-Snapshot ohne Etikett belegt keine Herkunft --
+# wortgleich mit core.fee_agreement.forecast_cost_head(None).
+GOAL_SHORTFALL_COST_TEXT_NET = "nach Mandatsgebühren (Herkunft nicht dokumentiert)"
+# Eingefrorene Etikett-Koepfe -> heutiger Kopf (Spiegel von
+# core.fee_agreement.FORECAST_LEGACY_HEADS/forecast_cost_head; beide reine
+# Blaetter, tests/test_pk01_own_customer_texts.py haelt sie gleich).
+GOAL_SHORTFALL_LEGACY_HEADS = (
+    ("nach Mandatsgebühren gemäss Vereinbarung (Firmen-Policy, nicht mandatsspezifisch)",
+     "nach Mandatsgebühren gemäss Firmenvorgabe"),
+    ("nach Mandatsgebühren gemäss Vereinbarung (Mandat)",
+     "nach Mandatsgebühren gemäss Vereinbarung (Mandat)"),
+    ("nach Mandatsgebühren gemäss Vereinbarung",
+     "nach Mandatsgebühren (Herkunft nicht dokumentiert)"),
+)
 GOAL_SHORTFALL_COST_TEXT_GROSS = "vor Mandatsgebühren"
 GOAL_SHORTFALL_COST_TEXT_LEGACY = "vor Mandatsgebühren (Lauf vor Einführung der Kostenbasis berechnet)"
 _COST_STATUS_TEXTS = {
@@ -486,7 +499,11 @@ def goal_shortfall_cost_text(cost: Mapping[str, Any] | None) -> str | None:
     cost = cost if isinstance(cost, Mapping) else {}
     label = cost.get("cost_basis_label")
     if isinstance(label, str) and label.strip():
-        return label.strip()
+        label = label.strip()
+        for head, current in GOAL_SHORTFALL_LEGACY_HEADS:  # H-340 C-H340-05
+            if head in label:
+                return label.replace(head, current, 1)
+        return label
     if not any(cost.get(key) is not None for key in ("cost_basis_id", "cost_basis", "fee_basis")):
         return GOAL_SHORTFALL_COST_TEXT_LEGACY
     return _COST_STATUS_TEXTS.get(str(cost.get("cost_basis") or ""))

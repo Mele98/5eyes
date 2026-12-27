@@ -235,8 +235,9 @@ def test_forecast_cost_basis_names_the_origin():
 
     firm = forecast_cost_basis(_FEE_JSON, {"liable": True, "rate_bps": 810})
     assert firm["fee_origin"] == FIRM
-    assert firm["label"] == ("nach Mandatsgebühren gemäss Vereinbarung (Firmen-Policy, nicht "
-                             "mandatsspezifisch) 1.20 % p.a. zzgl. MWST 8.1 % = 1.30 % p.a.")
+    # H-340 C-H340-05: Firmenvorgabe ist keine Vereinbarung mit dem Kunden.
+    assert firm["label"] == ("nach Mandatsgebühren gemäss Firmenvorgabe "
+                             "1.20 % p.a. zzgl. MWST 8.1 % = 1.30 % p.a.")
     mandate = forecast_cost_basis(_FEE_JSON, {"liable": False}, fee_origin=AGREED)
     assert mandate["fee_origin"] == AGREED
     assert mandate["label"] == "nach Mandatsgebühren gemäss Vereinbarung (Mandat) 1.20 % p.a."
