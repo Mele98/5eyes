@@ -393,6 +393,57 @@
     await loadPackages();
   }
 
+  // ---------------------------------- Planungsstandard Lebensdauer (W4-4)
+  // Firmeneinstellung tenants.longevity_planning_quantile_bps (PUT /tenants/me,
+  // protokolliert). Nur Auswahl und Anzeige; Jahre, Quantile und
+  // Wahrscheinlichkeiten rechnet ausschliesslich der Server.
+  var LONGEVITY_OPTIONS = [
+    [5000, 'Median – die Hälfte der Personen bzw. Paare lebt länger (bisheriger Standard)'],
+    [8000, '80-%-Wert – nur etwa 20 von 100 leben länger'],
+    [9000, '90-%-Wert – nur etwa 10 von 100 leben länger']
+  ];
+  function mountLongevity(){
+    var sec = el('sec-policy');
+    if (!sec || el('policy-longevity')) return;
+    var select = node('select', {'class': 'fi', id: 'policy-longevity-quantile', style: 'max-width:520px'});
+    LONGEVITY_OPTIONS.forEach(function(opt){ select.appendChild(node('option', {value: String(opt[0]), text: opt[1]})); });
+    var box = node('fieldset', {id: 'policy-longevity', style: 'border:1px solid var(--b1);border-radius:var(--r);padding:10px 12px;font-size:12px;line-height:1.6'}, [
+      node('legend', {style: 'font-weight:600;padding:0 4px', text: 'Planungsstandard Lebensdauer'}),
+      node('div', {style: 'color:var(--n6);margin-bottom:6px', text:
+        'Bis zu welchem Jahr plant Ares den Lebensbedarf? Grundlage ist die Sterbetafel des Bundesamts für Statistik (Periodentafel); '
+        + 'bei Paaren zählt die Person, die länger lebt. Bericht und App zeigen immer das Planungsjahr und zum Vergleich ein zweites Jahr (Median bzw. 80-%-Wert). '
+        + 'Eine Änderung macht bestehende Empfehlungen veraltet (Planungshorizont neu berechnen) und wird im Protokoll festgehalten.'}),
+      node('div', {style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap'}, [
+        node('label', {'for': 'policy-longevity-quantile', text: 'Planungsstandard'}),
+        select,
+        node('button', {'class': 'btn', type: 'button', id: 'btn-policy-longevity-save', text: 'Planungsstandard speichern'})
+      ]),
+      node('div', {id: 'policy-longevity-status', role: 'status', style: 'margin-top:6px'})
+    ]);
+    sec.appendChild(box);
+    el('btn-policy-longevity-save').addEventListener('click', saveLongevity);
+  }
+  function fillLongevity(t){
+    var select = el('policy-longevity-quantile');
+    if (select && t && t.longevity_planning_quantile_bps != null) select.value = String(t.longevity_planning_quantile_bps);
+  }
+  async function loadLongevity(){
+    mountLongevity();
+    try { fillLongevity(await API.get('/tenants/me')); }
+    catch (e) { fail(e, 'Planungsstandard konnte nicht geladen werden.', el('policy-longevity-status')); }
+  }
+  async function saveLongevity(){
+    var select = el('policy-longevity-quantile'), status = el('policy-longevity-status');
+    var value = Number(select && select.value);
+    if (LONGEVITY_OPTIONS.map(function(o){ return o[0]; }).indexOf(value) < 0) { fail({message: 'Planungsstandard ungültig.'}, 'Planungsstandard ungültig.', status); return; }
+    if (!(await confirmRisk('Planungsstandard der Lebensdauer ändern?',
+      'Neue Berechnungen planen bis zum gewählten Wert. Bestehende Empfehlungen werden als veraltet markiert und müssen neu berechnet werden.'))) { await loadLongevity(); return; }
+    try {
+      fillLongevity(await API.put('/tenants/me', {longevity_planning_quantile_bps: value}));
+      if (status) { status.textContent = 'Gespeichert.'; status.style.color = 'var(--pos)'; }
+    } catch (e) { fail(e, 'Planungsstandard konnte nicht gespeichert werden.', status); }
+  }
+
   // ------------------------------------------------------------------ Einbau
   function mount(){
     decorateFeeInputs();
@@ -402,6 +453,7 @@
         var result = original.apply(this, arguments);
         if (secId === 'sec-fees') loadFees();
         if (secId === 'sec-refpkg') loadPackages();
+        if (secId === 'sec-policy') loadLongevity();
         return result;
       };
       wrapped.__hp = true;

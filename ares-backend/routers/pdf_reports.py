@@ -49,7 +49,7 @@ from services.allocation_publication_gate import (
     assert_report_allocation_matches,
     customer_document_watermark,
 )
-from core.customer_terms import READONLY_VIEW_MODE, cost_display_amounts, normalize_mode
+from core.customer_terms import DEPLETION_WITH_RESERVE_SUFFIX, READONLY_VIEW_MODE, cost_display_amounts, normalize_mode
 from services.document_archive import (
     archive_generated_pdf,
     content_hash_for,
@@ -1344,7 +1344,7 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
             current_p90_end_rappen = _last("current_p90_series_rappen")
             current_p10_end_rappen = _last("current_p10_series_rappen")
             # E2E2-03: Verzehr im mittleren Verlauf -> Kennzahlen nicht aussagekraeftig.
-            target_depletion_note = depletion_note(_mc_labels, mc.get("target_p50_series_rappen"), reserve_rappen)
+            target_depletion_note = strategy_target_depletion_note(_mc_labels, mc.get("target_p50_series_rappen"), reserve_rappen)
             current_depletion_note = depletion_note(_mc_labels, mc.get("current_p50_series_rappen"))
         except (TypeError, ValueError) as exc:
             logger.warning(
@@ -1451,6 +1451,8 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
         projection_end_year_label=projection_end_year_label,
         target_depletion_note=target_depletion_note,
         current_depletion_note=current_depletion_note,
+        longevity=((engine_payload or {}).get("projection_horizon") or {}).get("longevity"),  # W4-4
+        horizon_sentence=((engine_payload or {}).get("projection_horizon") or {}).get("sentence"),  # H-330 H2
         risk_free_bps=risk_free_bps,
         risk_free_source=risk_free_source,
         risk_free_missing_reason=risk_free_missing_reason,
@@ -1673,6 +1675,18 @@ def _assert_client_pdf_output_unchanged(db: Session, mandate: Mandate, current_u
     ``product_data_changed_at``). Beides sperrt; ausgeliefert wird nur, was
     vollstaendig aus der freigegebenen Version stammt."""
     _assert_client_pdf_product_data(db, mandate, current_user, request=request)
+
+
+def strategy_target_depletion_note(year_labels, series, reserve_rappen: int) -> str | None:
+    """H-330 R4: Verzehr der SOLL-Strategie wie ihre Endwerte (Altlauf: plus
+    externe Reserve, ``reserve_rappen``; neue Laeufe tragen das Reservekonto
+    im Pfad, dann 0 und gleich wie Faecher und App). Nennt die Reserve ein
+    anderes Jahr als der Pfad ohne sie, steht «einschliesslich externer
+    Reserve» dabei -- nie stillschweigend ein anderes Jahr als im Faecher."""
+    note = depletion_note(year_labels, series, reserve_rappen)
+    if note and reserve_rappen and note != depletion_note(year_labels, series):
+        return note + DEPLETION_WITH_RESERVE_SUFFIX
+    return note
 
 
 @router.get(

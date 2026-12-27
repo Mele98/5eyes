@@ -326,7 +326,9 @@ def test_exempt_leaves_allowlist_is_explicit_and_versioned(gate):
          # H-306 rest2: ein Stresskatalog fuer Backtest und Optimierer (Review-Entscheid).
          "core.stress_catalog",
          # H-317b: amtliche SNB-Monatsendkurse als reine Daten (Review-Entscheid).
-         "core.snb_fx_reference"}
+         "core.snb_fx_reference",
+         # W4-4 (H-314): Planungsquantil der Lebensdauer (Review-Entscheid).
+         "core.longevity_policy"}
     )
 
 

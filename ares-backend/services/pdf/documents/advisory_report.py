@@ -17,6 +17,7 @@ Risikoprofil, Building Blocks, Weiteres Vorgehen) folgen in U-P26 PR B-F.
 from __future__ import annotations
 
 from core.customer_terms import (
+    longevity_horizon_lines,
     STRESS_RECOVERY_SHORT_LABEL,
     stress_note_blocks,
     stress_recovery_text,
@@ -57,7 +58,9 @@ from services.advisory_report import (  # noqa: F401  (Re-Export fuer routers.pd
     assert_report_advisory_log_integrity, assert_shown_entries_intact, compute_advisory_report,
     conflict_text_view, customer_protocol_entry, objective_customer_label, PROTOCOL_TEXT_TAMPERED,
     ProtocolReader)
-from services.pdf.fonts import exclusive_pdf_build, make_doc_template, register_editorial_fonts
+from services.pdf.fonts import (  # HeadKeepingTable: H-325 N2
+    HeadKeepingTable, exclusive_pdf_build, make_doc_template, register_editorial_fonts,
+)
 from services.pdf.components.advisory_page_chrome import (
     AdvisoryNumberedCanvas,
     _format_swiss_datetime,
@@ -925,7 +928,7 @@ def _build_key_metrics_row(metrics: dict, styles: dict, *, depletion: str | None
     KN3-B / N-917R2-02 (E2E2-03-Regel): bei Vermoegensverzehr im mittleren
     Verlauf (Hinweis ``depletion``) oder Totalverlust-Median sind die simulierte
     Rendite (-100 %) und der Drawdown (100 %) nicht aussagekraeftig -- statt
-    der Zahl steht "nicht aussagekräftig – Vermögen aufgebraucht ab JJJJ".
+    der Zahl steht "nicht aussagekräftig – Vermögen aufgebraucht bis Ende JJJJ" (H-325 N3).
     Die Kachel zeigt den simulierten Median (``mc_exp_return_bps``), daher
     "Median-Rendite (simuliert)" statt "Erw. Rendite"."""
     page_width, _ = PAGE_SIZE
@@ -1592,10 +1595,15 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
 
     mc = gbi.get("monte_carlo_paths") or {}
     # G7 N4: Pfade in der Waehrung, in der der Server sie liefert (amount_currency), nicht Mandatswaehrung.
-    chart = build_mc_paths_drawing(mc, goals, currency=mc.get("amount_currency"))
+    # H-325 N1: der Faecher bleibt FAN_HEIGHT_MM hoch (lesbare Beschriftungen).
+    chart = build_mc_paths_drawing(mc, goals, currency=mc.get("amount_currency"), height_mm=FAN_HEIGHT_MM)
     if chart is not None:
         out.append(chart)
-        if mc.get("horizon_note"):
+        longevity = mc.get("longevity") if isinstance(mc.get("longevity"), dict) else None
+        # H-325 (Nebenbefund): Prognose- und Planungshorizont als EIN Satz, wenn
+        # sie dasselbe Jahr meinen (core.customer_terms.longevity_horizon_lines).
+        merged = longevity_horizon_lines(mc.get("horizon_note"), longevity)
+        if mc.get("horizon_note") and merged is None:
             # SIM-HORIZON-FROM-RISK-PROFILE-001: bestimmende Groesse nennen.
             out.append(Paragraph(
                 _escape(str(mc["horizon_note"])),
@@ -1607,6 +1615,7 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
                 _escape(str(mc["depletion_note"])),
                 _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
             ))
+        out.extend(_longevity_flowables(longevity, styles, lines=merged))
         out.append(Spacer(1, 5 * mm))
     elif mc.get("data_pending"):
         out.append(Paragraph(
@@ -1678,6 +1687,33 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
             styles["caption"],
         ))
     return out
+
+
+FAN_HEIGHT_MM = 85
+
+
+def _longevity_flowables(longevity, styles: dict, *, lines: list[str] | None = None) -> list[Any]:
+    """W4-4 (H-314): Planungs- und Vergleichsjahr der Lebensdauer samt Verzehr
+    (Saetze vom Server, ``projection_horizon.longevity.lines``; mit ``lines``
+    die zusammengelegte Fassung, H-325) unter dem Faecher, direkt darunter die
+    Grenzen der Annahme (``limit_lines``) als Kleingedrucktes. H-321 P2-1: ein
+    Block (KeepTogether), der Grenzen-Absatz steht nie allein auf einer Seite.
+    Keine Rechnung hier."""
+    if not isinstance(longevity, dict):
+        return []
+    style = _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED)
+    source = longevity.get("lines") if lines is None else lines
+    block: list[Any] = [
+        Paragraph(_escape(str(line)), style) for line in source or [] if str(line).strip()
+    ]
+    limits = [str(line) for line in longevity.get("limit_lines") or [] if str(line).strip()]
+    if limits:
+        block.append(Paragraph(
+            "<b>Grenzen der Lebensdauer-Annahme:</b> " + _escape(" ".join(limits)),
+            _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED, size=FONT_SIZE_MICRO + 0.5,
+                                leading=FONT_SIZE_MICRO + 3),
+        ))
+    return [KeepTogether(block)] if block else []
 
 
 def _failure_cause_flowables(goals: list[dict], styles: dict, *, currency: str) -> list[Any]:
@@ -1791,14 +1827,19 @@ def _goal_evaluation_note_flowables(goals: list[dict], styles: dict) -> list[Any
     """A-7 Auflage (Codex H-291, #1050): Hinweis zur Bewertungsbasis je Ziel
     (z. B. Ausgabenziel mit Bezug Gesamtvermoegen, bewertet auf dem
     Beratungsvermoegen) im Kundenkanal, nicht nur im Payload."""
-    out: list[Any] = []
+    # H-325: derselbe Hinweis fuer mehrere Ziele steht einmal, mit allen Zielnamen
+    # (Reihenfolge der Ziele), statt wortgleich je Ziel.
+    grouped: dict[str, list[str]] = {}
     for goal in goals:
         note = str(goal.get("evaluation_note") or "").strip()
-        if not note:
-            continue
+        if note:
+            grouped.setdefault(note, []).append(_safe_string(goal.get("label")) or "Ziel")
+    out: list[Any] = []
+    for note, labels in grouped.items():
+        names = labels[0] if len(labels) == 1 else ", ".join(labels[:-1]) + " und " + labels[-1]
         out.append(Spacer(1, 1.5 * mm))
         out.append(Paragraph(
-            f"<b>{_escape(_safe_string(goal.get('label')) or 'Ziel')}:</b> {_escape(note)}",
+            f"<b>{_escape(names)}:</b> {_escape(note)}",
             _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
         ))
     return out
@@ -1893,7 +1934,10 @@ def _goals_table(
             else:
                 cells.append(Paragraph(_escape(text), cell_styles[i]))
         rows.append(cells)
-    table = Table(rows, colWidths=widths)
+    # Integrationsbefund 1 (#1169): bricht die Tabelle um, steht der Kopf auf
+    # jeder Seite -- nie eine Zielzeile ohne Tabellenkopf.
+    # H-325 N2: nie Kopf mit nur einer Zielzeile am Seitenende.
+    table = HeadKeepingTable(rows, colWidths=widths, repeatRows=1)
     table.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LEFTPADDING", (0, 0), (-1, -1), cell_padding / 2),

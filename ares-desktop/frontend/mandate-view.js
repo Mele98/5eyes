@@ -219,7 +219,7 @@
       if (g('refreshAllocationPublication')) safe(function(){ refreshAllocationPublication(true); });
     }
   }
-  // N-917R2-06: Statusursache auch ohne geladene Allokation (nach dem 409); ohne Aussage bleibt der 409-Text.
+  // N-917R2-06: Statusursache auch ohne geladene Allokation (nach 409); sonst bleibt der 409-Text.
   async function loadStatusCause(mid){
     try { var c = staleCauseFromStatus(await API.get('/mandates/' + encodeURIComponent(mid) + '/allocation-publication'));
       if (c && activeMid() === String(mid)) applyStale(mid, c, 'status'); } catch(_){}
@@ -307,7 +307,7 @@
         return r;
       };
     });
-    // Kursaenderung im Schnelleditor oder in der Administration: Betraege (kn3-ui.js) und Strategie neu pruefen.
+    // Kursaenderung (Schnelleditor, Administration): Betraege (kn3-ui.js) und Strategie neu pruefen.
     ['saveFxQuickEditor', 'saveAdminFxRates'].forEach(function(name){
       wrap(name, function(orig){
         return async function(){
@@ -399,7 +399,7 @@
     try { if (typeof strategyState !== 'undefined' && strategyState) { strategyState.allocation = null; strategyState.recommendation = null; strategyState.pendingAllocation = null; strategyState.pendingRecommendation = null; strategyState.staleNotice = null; } } catch(_){}
   }
   // N-918-01: erst alle Ausgaben neutralisieren (AA, Portfolio-Kopf, Review), dann rendert der Ladepfad
-  // neu; bricht ein Render-Pfad frueh ab (z. B. ohne Risikoprofil), bleibt nichts vom vorigen Mandat stehen.
+  // neu; bricht ein Render-Pfad frueh ab, bleibt nichts vom vorigen Mandat stehen.
   function resetOutputs(){
     if (g('invalidateStrategyOutputs')) safe(function(){ invalidateStrategyOutputs(); });
     if (g('renderPortfolioNeutralState')) safe(function(){ renderPortfolioNeutralState('Kein Portfolio für dieses Mandat geladen'); });
@@ -411,7 +411,7 @@
     ['alloc-rein-context', 'aa-goal-sollist', 'opt-sensitivity-list', 'aa-proj-depletion', 'aa-proj-current-depletion'].forEach(function(id){
       var el = byId(id); if (el) el.innerHTML = '';
     });
-    // N-917R2-03 / E2E3-11: Hinweis-Banner (Zielkonflikt) und Verzehr-Kennzahlen leeren (Text bliebe sonst im DOM).
+    // N-917R2-03 / E2E3-11: Hinweis-Banner (Zielkonflikt) und Verzehr-Kennzahlen leeren.
     ['renderAllocationMessageBanner', 'renderReviewMessageBanner'].forEach(function(n){ if (g(n)) safe(function(){ window[n](null); }); });
     safe(function(){ var dnBody = document.querySelector('#ch-dn-table tbody'); if (dnBody) dnBody.innerHTML = ''; });
     safe(function(){
@@ -479,14 +479,14 @@
     });
   }
 
-  // --- Verzehr in der Review-Kachel (E2E-12)
+  // --- Verzehr in der Review-Kachel (E2E-12, Jahr H-325 N3)
   function depletionInfo(a){
     var mc = g('monteCarloPayload') ? monteCarloPayload(a) : null;
     var sim = g('simulationPayload') ? simulationPayload(a) : null;
     var series = (mc && mc.target_p50_series_rappen) || (sim && sim.target_mix_series_rappen) || [];
     var labels = (mc && mc.year_labels) || (sim && sim.year_labels) || [];
     var year = null;
-    for (var i = 0; i < series.length; i++) { if (Number(series[i]) < 0) { year = labels[i] != null ? String(labels[i]).slice(0, 4) : null; break; } }
+    for (var i = 0; i < series.length; i++) { if (Number(series[i]) < 0) { year = labels[i] != null ? String(labels[i]).slice(0, 4) : null; if (year && i) year = String(year - 1); break; } }
     return {year: year, start: Number(series[0] || 0), sim: sim};
   }
   function depletionTile(a){
@@ -495,11 +495,11 @@
     if (!(projected < 0)) return null;
     var info = depletionInfo(a);
     var depleted = info.year && info.start > 0;
-    var el = txt('sr-proj-wealth', depleted ? 'Aufgebraucht ab ' + info.year : 'Finanzierungslücke');
+    var el = txt('sr-proj-wealth', depleted ? 'Aufgebraucht bis Ende ' + info.year : 'Finanzierungslücke');
     if (el) el.title = 'Mittlerer Verlauf: Das Vermögen reicht nicht bis zum Ende der Prognose. Werte unter null werden als Finanzierungslücke ausgewiesen, nicht als Vermögen.';
     var horizon = g('projectionHorizonYearLabel') ? projectionHorizonYearLabel(info.sim) : '';
     if (el && el.previousElementSibling) el.previousElementSibling.textContent = horizon ? 'Prognose ' + horizon : 'Prognose';
-    txt('sr-proj-sub', (depleted ? 'Vermögen aufgebraucht ab ' + info.year : (info.year ? 'Finanzierungslücke ab ' + info.year : 'Finanzierungslücke')) + ' (mittlerer Verlauf)');
+    txt('sr-proj-sub', (depleted ? 'Vermögen aufgebraucht bis Ende ' + info.year : (info.year ? 'Finanzierungslücke ab ' + info.year : 'Finanzierungslücke')) + ' (mittlerer Verlauf)');
     return info.year;
   }
 

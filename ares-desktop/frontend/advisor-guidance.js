@@ -13,7 +13,7 @@
  * E2E-06     Sichtbarer Schritt "Empfehlung finalisieren" vor dem Publizieren.
  * E2E-07     Warnung bei Musterprodukten ohne belegte Stammdaten.
  * E2E-10     Depotbank neutral bzw. aus den eigenen Daten des Kunden.
- * E2E-12     Negative Prognose als Verzehr ("Vermoegen aufgebraucht ab ...").
+ * E2E-12     Negative Prognose als Verzehr ("Vermoegen aufgebraucht bis Ende ...").
  * E2E-14     Pensionierungsjahr im Schritt Cashflows & Ziele. */
 (function(){
   'use strict';
@@ -258,7 +258,7 @@
     return false;
   }
 
-  // ---------------------------------------------------------------- Wechselkurse (E2E-01/04/05)
+  // ------------------------------------------------ Wechselkurse (E2E-01/04/05)
   var fxCache = null;
   async function fxRates(force){
     if (!fxCache || force) { try { fxCache = await API.get('/fx-rates/current'); } catch(_) { fxCache = null; } }
@@ -579,7 +579,7 @@
     return banks;
   }
 
-  // ---------------------------------------------------------------- Musterprodukte (E2E-07)
+  // ------------------------------------------------ Musterprodukte (E2E-07)
   // Musterprodukt = ohne ISIN (wie im Portfolio-PDF); echte Produkte kommen mit ISIN ins Fonds-Universum.
   function isSampleProduct(p){ return !!p && !String(p.isin || '').trim(); }
   function sampleProductText(positions){
@@ -609,15 +609,15 @@
     return txt;
   }
 
-  // ---------------------------------------------------------------- Prognose-Verzehr (E2E-12)
-  // Erstes Jahr unter null (N-915-05: strikt < 0; ein Startwert 0 ist kein Verzehr).
+  // ------------------------------------------------ Prognose-Verzehr (E2E-12)
+  // Erste Spalte unter null (N-915-05: strikt < 0), Jahr wie die Achse (H-325 N3, depletion_display).
   function depletionYear(labels, series){
-    for (var i = 0; i < (series || []).length; i++) { if (Number(series[i]) < 0) return labels && labels[i] != null ? String(labels[i]).slice(0, 4) : null; }
+    for (var i = 0; i < (series || []).length; i++) { if (Number(series[i]) < 0) { var y = labels && labels[i] != null ? String(labels[i]).slice(0, 4) : null; return y && i ? String(y - 1) : y; } }
     return null;
   }
   // "aufgebraucht" nur, wenn zuvor Vermoegen da war; sonst (Start <= 0) Finanzierungsluecke.
   function depletionPhrase(series, year){
-    return Number((series || [])[0]) > 0 ? 'Vermögen aufgebraucht ab ' + year : 'Finanzierungslücke ab ' + year;
+    return Number((series || [])[0]) > 0 ? 'Vermögen aufgebraucht bis Ende ' + year : 'Finanzierungslücke ab ' + year;
   }
   // Satz unter dem Faecher bei Verzehr (H-318c: Achse ab 0, wie PDF).
   // Massgeblich ist der schwaechste negative Verlauf: P90 < 0 vor P50 < 0 vor P10 < 0.
@@ -627,7 +627,7 @@
     var tail = ' Die Grafik endet bei null; danach Finanzierungslücke.';
     var mid = depletionYear(labels, p50), low = depletionYear(labels, p10), high = depletionYear(labels, p90);
     if (Number(p90[last]) < 0 && mid) {
-      return depletionPhrase(p50, mid) + ' (mittlerer Verlauf); auch im günstigen Verlauf (9 von 10) ab ' + high + '.' + tail;
+      return depletionPhrase(p50, mid) + ' (mittlerer Verlauf); auch im günstigen Verlauf (9 von 10) bis Ende ' + high + '.' + tail;
     }
     if (Number(p50[last]) < 0 && mid) {
       return depletionPhrase(p50, mid) + ' (mittlerer Verlauf, in mehr als der Hälfte der Verläufe).' + tail;
@@ -648,7 +648,7 @@
     return year;
   }
 
-  // ---------------------------------------------------------------- Pensionierungsjahr (E2E-14)
+  // ------------------------------------------------ Pensionierungsjahr (E2E-14)
   function mountRetirementCard(){
     var pad = document.querySelector('#page-cf .pad');
     if (!pad || byId('cf-retirement')) return;

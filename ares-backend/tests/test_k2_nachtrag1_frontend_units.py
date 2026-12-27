@@ -2,7 +2,9 @@
 ``advisor-guidance.js`` in Node gegen ein minimales DOM.
 
 * N-915-05: Verzehr-Text richtet sich nach dem schwächsten negativen Verlauf
-  (P90 vor P50 vor P10); ein Startwert 0 ist kein "aufgebraucht ab Startjahr".
+  (P90 vor P50 vor P10); ein Startwert 0 ist kein "aufgebraucht im Startjahr".
+* H-325 N3: Jahr wie die Faecher-Achse (Spalte c = Stand Ende Jahr label[c] - 1),
+  «Vermögen aufgebraucht bis Ende JJJJ», Finanzierungslücke «ab JJJJ».
 * Kennzahl "Prognose": gleiche Logik (strikt < 0).
 * N-915-07: keine Fachbegriffe "Manual"/"Attest" in der Oberfläche.
 """
@@ -47,23 +49,24 @@ L = ["2026", "2027", "2028", "2029", "2030"]
 def test_median_negative_is_reported_even_if_p90_stays_positive():
     # Repro aus dem Prüfbericht: P50 ab 2029 negativ, P90 positiv.
     text = _run(f"return F.fanDepletionSentence({json.dumps(L)},[1,0,-1,-2,-3],[2,1,0.5,-0.5,-1],[3,3,3,3,2]);")
-    assert "mittlerer Verlauf" in text and "ab 2029" in text and "1 von 10" not in text, text
+    assert "mittlerer Verlauf" in text and "bis Ende 2028" in text and "1 von 10" not in text, text
 
 
 def test_all_paths_negative_names_the_favourable_path():
     text = _run(f"return F.fanDepletionSentence({json.dumps(L)},[1,-1,-2,-3,-4],[2,1,-0.5,-1,-2],[3,2,1,-0.2,-0.5]);")
-    assert text.startswith("Vermögen aufgebraucht ab 2028 (mittlerer Verlauf)") and "9 von 10" in text and "ab 2029" in text, text
+    assert text.startswith("Vermögen aufgebraucht bis Ende 2027 (mittlerer Verlauf)"), text
+    assert "(9 von 10) bis Ende 2028." in text, text
 
 
 def test_only_unfavourable_path_negative():
     text = _run(f"return F.fanDepletionSentence({json.dumps(L)},[1,0.5,0,-0.1,-0.4],[2,2,2,2,2],[3,3,3,3,3]);")
-    assert text.startswith("Im ungünstigen Verlauf (1 von 10): Vermögen aufgebraucht ab 2029"), text
+    assert text.startswith("Im ungünstigen Verlauf (1 von 10): Vermögen aufgebraucht bis Ende 2028"), text
 
 
 def test_start_value_zero_is_not_depletion_in_start_year():
-    # Vermögensaufbau ab 0: nicht "aufgebraucht ab 2026", sondern Lücke ab dem ersten Jahr unter null.
+    # Vermögensaufbau ab 0: kein Verzehr im Startjahr, sondern Lücke ab dem ersten Jahr unter null.
     text = _run(f"return F.fanDepletionSentence({json.dumps(L)},[0,0,-0.2,-0.4,-0.6],[0,1,2,3,4],[0,2,4,6,8]);")
-    assert "2026" not in text and text.startswith("Im ungünstigen Verlauf (1 von 10): Finanzierungslücke ab 2028"), text
+    assert "2026" not in text and text.startswith("Im ungünstigen Verlauf (1 von 10): Finanzierungslücke ab 2027"), text
 
 
 def test_gegenprobe_positive_paths_have_no_text():
@@ -81,8 +84,8 @@ def test_projection_tile_uses_strict_negative_and_start_value():
       EL['v'].previousElementSibling.textContent='Prognose';
       var c=F.markProjectionDepletion('v',5,{});
       return {a:a,la:la,b:b,lb:lb,c:c,lc:EL['v'].previousElementSibling.textContent};""")
-    assert out["a"] == "2028" and out["la"] == "Finanzierungslücke ab 2028", out
-    assert out["b"] == "2029" and out["lb"] == "Vermögen aufgebraucht ab 2029", out
+    assert out["a"] == "2027" and out["la"] == "Finanzierungslücke ab 2027", out
+    assert out["b"] == "2028" and out["lb"] == "Vermögen aufgebraucht bis Ende 2028", out
     assert out["c"] is None and out["lc"] == "Prognose", out
 
 

@@ -5473,21 +5473,7 @@ function stripLegacySimulationHorizon(prefs){
   if(sim&&typeof sim==='object')LEGACY_SIMULATION_HORIZON_KEYS.forEach(function(key){delete sim[key];});
   return prefs;
 }
-function renderSimulationHorizonInfo(result){
-  // Ruhige, nicht editierbare Anzeige des hergeleiteten Horizonts.
-  var el=document.getElementById('aa-sim-horizon-info');
-  if(!el)return;
-  var info=result&&result.projection_horizon&&typeof result.projection_horizon==='object'?result.projection_horizon:null;
-  var sim=simulationPayload(result);
-  var years=parseInt(String((info&&info.years)||(sim&&sim.horizon_years)||''),10);
-  if(!isFinite(years)||years<1){
-    el.textContent='Wird aus Risikoprofil, Zielen und Lebenserwartung hergeleitet';
-    el.title='';
-    return;
-  }
-  el.textContent='Prognosehorizont: '+years+' Jahre (aus Risikoprofil, Zielen und Lebenserwartung)';
-  el.title=(info&&info.sentence)?String(info.sentence):'';
-}
+// renderSimulationHorizonInfo: goal-analysis-integrity.js (W4-4, Satz wie im Bericht).
 
 function mapSurplusPoints(monthlyIncomeChf, monthlyObligationsChf){
   // SYNC WITH: services/risk_scoring.py:map_surplus_points()
@@ -11690,16 +11676,16 @@ function applyAllocationEngineResult(result){
   setText('aa-proj-current-lossprob',formatProbabilityPct(mc&&mc.current_loss_probability_1y_pct));
   // #96 Verzehr-/Sequence-of-Returns-Risiko: Depletion-Wkeit (+ mittleres
   // Erschöpfungsjahr). 0% = kein Verzehr (z.B. reine Akkumulation).
-  // DECUM-DEPLETION-001: fehlend (null/undefined, z.B. altes Backend ohne die
-  // vier depletion-Felder) MUSS sich von einem echten, berechneten 0% Verzehr-
-  // Risiko unterscheiden lassen -- sonst liest der Berater ein stilles
-  // "kein Risiko" statt "nicht berechnet". Nur ein echtes 0/0.0 zeigt "0%". Jahr=Start
+  // DECUM-DEPLETION-001: fehlend (altes Backend ohne die vier depletion-Felder)
+  // MUSS sich von einem echten, berechneten 0% Verzehr-Risiko unterscheiden
+  // - sonst liest der Berater "kein Risiko" statt "nicht berechnet". Nur 0/0.0
+  // zeigt "0%". H-325 N3: Anfang JJJJ = bis Ende JJJJ-1.
   var _fmtDepletion=function(pct,year){
     if(pct == null||pct==='')return 'n/a';
     var p=Number(pct);
     if(!isFinite(p))return 'n/a';
     if(p<=0)return fmtProbPct(0);
-    return fmtProbPct(p)+(year?(' (ab Anfang '+year+')'):'');
+    return fmtProbPct(p)+(year?(' (bis Ende '+(year-(year>mc.start_year))+')'):'');
   };
   setText('aa-proj-depletion',_fmtDepletion(mc&&mc.target_depletion_probability_pct, mc&&mc.target_depletion_median_year));
   setText('aa-proj-current-depletion',_fmtDepletion(mc&&mc.current_depletion_probability_pct, mc&&mc.current_depletion_median_year));

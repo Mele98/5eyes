@@ -460,6 +460,13 @@ gesenkt (Stand inkl. Merge #1163): Monolith 3661/337124, ares-main-08.js 165/101
 ares-main-12.js 16188/891757.
 Merge #1165 in 3e (nach #1168/#1164): gemessen Monolith 3661/337100, ares-main-12.js
 16188/891603 (unter beiden Seiten).
+H-321 (Pruefer W4-4, P1-1): Jahresachse der Projektionsgrafiken nach
+``goal-analysis-integrity.js``; gemessen gesenkt: ares-main-09.js 4866/284809,
+``goal-review-runtime.js`` 1548/83595 (Laufzeit «> Ende JJJJ», Kommentar gekuerzt).
+H-325 (Pruefer W4-4 Runde 2, N3): eine Schreibweise «aufgebraucht bis Ende JJJJ»
+im Achsenjahr; Kommentare gekuerzt, gemessen gesenkt: ``advisor-guidance.js``
+758/46211, ``mandate-view.js`` 604/35128, ``ares-main-12.js`` 16173/890584,
+``goal-review-runtime.js`` 1548/83593.
 """
 from __future__ import annotations
 
@@ -485,10 +492,10 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-06.js": (14, 1138),
     "ares-main-07.js": (78, 6001),
     "ares-main-08.js": (165, 10155),
-    "ares-main-09.js": (4874, 285324),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert; R-00d: Kopfkachel nach goal-analysis-integrity.js (gesenkt)
+    "ares-main-09.js": (4866, 284809),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert; R-00d: Kopfkachel nach goal-analysis-integrity.js; H-321: Jahresachse ebendort (gesenkt)
     "ares-main-10.js": (195, 10081),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16188, 891603),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js
+    "ares-main-12.js": (16173, 890584),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js; W4-4: Horizont-Anzeige -> goal-analysis-integrity.js (gesenkt)
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (349, 22541),
@@ -496,7 +503,7 @@ EXTRACTED_PART_BUDGETS = {
     "session-boundary.js": (150, 7494),
     "ist-projection-basis.js": (95, 5190),  # K-24: aresWealthShareText (aus main-09/12)
     "unsaved-changes.js": (82, 4342),
-    "goal-review-runtime.js": (1548, 83596),
+    "goal-review-runtime.js": (1548, 83593),  # H-325: gesenkt
     "client-compliance.js": (467, 29887),  # H-287: data-internal-block (+132 B, #1046 x #1051)
     "kyc-review-policy.js": (428, 25905),  # H-282 §8: Land ohne 2-Zeichen-Kuerzung (aresCountryCode)
     "owner-content.js": (336, 21165),
@@ -507,14 +514,14 @@ EXTRACTED_PART_BUDGETS = {
     "allocation-publication.js": (274, 14302),  # H-287: kein Sperrgrund im Kundengespraech (+6 Z./+527 B)
     "finalize-attestation.js": (24, 1621),
     "fx-rates-editor.js": (252, 13705),  # K-40: +Inflationsplaner aus ares-main-12.js, per createElement statt innerHTML (H-217)
-    "mandate-view.js": (604, 35137),  # K-24/H-287: netOf signiert; Budget gehalten (Kommentare gekuerzt), Bytes gesenkt
+    "mandate-view.js": (604, 35128),  # K-24/H-287: netOf signiert; Budget gehalten (Kommentare gekuerzt), Bytes gesenkt; H-325 gesenkt
     "kn3-ui.js": (258, 14883),
     "kn4-ui.js": (250, 14025),
     "kn5-ui.js": (105, 6960),
     "p5c-ui.js": (44, 3318),
     "conflict-mitigation.js": (14, 854),
     "ux-step-states.js": (43, 2177),
-    "advisor-guidance.js": (758, 46217),
+    "advisor-guidance.js": (758, 46211),  # H-325: gesenkt
 }
 
 

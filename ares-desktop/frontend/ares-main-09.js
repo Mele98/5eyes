@@ -3763,18 +3763,8 @@ function initCharts(){
       options:wealthLineOptions(false),
       plugins:[goalMarkerPlugin]
     });
-    // Referenz-Paritaet: Alters-Achse (Haupt-/Partnerperson) unter den Jahren — nur
-    // auf der IST-Reinvermoegenskurve, nicht auf den AA-Vergleichscharts.
-    if(charts.ist&&charts.ist.options&&charts.ist.options.scales&&charts.ist.options.scales.x){
-      if(!charts.ist.options.scales.x.ticks)charts.ist.options.scales.x.ticks={};
-      charts.ist.options.scales.x.ticks.maxRotation=0;
-      charts.ist.options.scales.x.ticks.autoSkip=true;
-      charts.ist.options.scales.x.ticks.callback=function(value,index){
-        var labels=(charts.ist&&charts.ist.data&&charts.ist.data.labels)||[];
-        var lbl=(this&&this.getLabelForValue)?this.getLabelForValue(value):(labels[index]!=null?labels[index]:value);
-        return projectionAgeAxisLabel(lbl);
-      };
-    }
+    // Alters-Achse (Haupt-/Partnerperson) nur auf der IST-Kurve; Jahresachse: H-321.
+    if(charts.ist)applyProjectionYearAxis(charts.ist,{ages:true});
   }
   // AA-UX-HONEST-FAN-001: Endwerte am rechten Rand + Ziel-Pillen fuer SOLL/IST-
   // Faecher (gleicher Rand in beiden Panels, damit die x-Achsen deckungsgleich bleiben).
@@ -3801,6 +3791,7 @@ function initCharts(){
       options:aaFanChartOptions(wealthLineOptions(false)),
       plugins:[aaFanAnnotationPlugin]
     });
+    if(charts.aaCurrent)applyProjectionYearAxis(charts.aaCurrent);
   }
   if(!charts.opt){
     const el=document.getElementById('ch-opt');
@@ -3815,6 +3806,7 @@ function initCharts(){
       options:aaFanChartOptions(wealthLineOptions(true)),
       plugins:[aaFanAnnotationPlugin]
     });
+    if(charts.opt)applyProjectionYearAxis(charts.opt);
   }
   // ch-fp removed (page-fp removed)
   if(!charts.dn){

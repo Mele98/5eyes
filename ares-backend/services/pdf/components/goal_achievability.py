@@ -28,6 +28,7 @@ from core.goal_metric_contract import GOAL_STATUS_LEGACY, goal_status_display, g
 from services.pdf.components.header import _esc
 from core.presentation_rounding import format_probability_pct
 from services.pdf.styles import (
+    HeadKeepingTable,  # H-325 N2
     COLOR_BORDER,
     COLOR_TABLE_HEADER_BG,
     COLOR_TEXT,
@@ -310,7 +311,7 @@ def make_goal_achievability_table(achievability: Iterable[Mapping]) -> Table:
 
     page_width, _ = PAGE_SIZE
     table_width = page_width - 24 * mm
-    table = Table(
+    table = HeadKeepingTable(  # H-325 N2: Kopf + mindestens 2 Zeilen vor einem Umbruch
         rows,
         colWidths=[
             table_width * 0.38,  # Ziel
@@ -319,6 +320,7 @@ def make_goal_achievability_table(achievability: Iterable[Mapping]) -> Table:
             table_width * 0.15,  # Wahrscheinlichkeit
             table_width * 0.14,  # Status
         ],
+        repeatRows=1,  # Integrationsbefund 1 (#1169): nie Kopf ohne Zeile oder Zeile ohne Kopf
     )
     table.setStyle(TableStyle([
         ("FONTNAME", (0, 0), (-1, 0), FONT_BOLD),

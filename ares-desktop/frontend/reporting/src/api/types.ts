@@ -566,6 +566,10 @@ export interface MonteCarloPaths {
   p90?: number[];
   /** ISO-Jahresstrings, Laenge = horizon_years + 1, gleich-laenge wie pX. */
   time_axis?: string[];
+  /** Integrationsbefund 2: Achsenmarken als Jahresende (Spalte 0 = Stichtag). */
+  axis_year_labels?: string[];
+  /** H-321 P2-3: Indizes der beschrifteten Marken (Startjahr, 5/10-Jahres-Schritte, Endjahr). */
+  axis_tick_indices?: number[];
   /** U-11 metadata fuer Audit / Reproduktion. */
   n_paths?: number;
   seed?: number | null;
@@ -581,10 +585,17 @@ export interface MonteCarloPaths {
   /** SIM-HORIZON-FROM-RISK-PROFILE-001: bestimmende Groesse des Horizonts. */
   horizon_note?: string;
   /**
-   * H-318c P1-3: «Vermögen im Median aufgebraucht ab JJJJ» (P25/P10); die
+   * H-318c P1-3 / H-321 P2-2: «Vermögen im Median aufgebraucht bis Ende JJJJ» (P25/P10); die
    * Grafik zeigt kein negatives Vermögen. Fehlt, wenn kein Quantil aufgebraucht ist.
    */
   depletion_note?: string | null;
+  /**
+   * W4-4 (H-314): Planungs- und Vergleichsjahr der Lebensdauer samt
+   * Verzehrwahrscheinlichkeit an beiden Jahren (Saetze vom Server, gleich in
+   * App und PDF; keine Rechnung im Reporting). Grenzen getrennt.
+   * ``advisor_lines`` (H-325 N7) nur fuer die Beratersicht der App, im Reporting nie gezeigt.
+   */
+  longevity?: { lines?: string[]; limit_lines?: string[]; advisor_lines?: string[] } | null;
   /**
    * A-9 (H-283): Steuerbasis der Pfadsimulation (reporting.tax_disclosure der
    * Modellbasis). Nur gesetzt, wenn Faecher und Zielerreichung nach der

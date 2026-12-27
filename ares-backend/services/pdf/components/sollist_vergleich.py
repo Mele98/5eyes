@@ -24,6 +24,7 @@ from services.pdf.components.swiss_numbers import (
     format_number,
 )
 from services.pdf.styles import (
+    HeadKeepingTable,  # H-325 N2
     COLOR_BORDER,
     COLOR_TABLE_HEADER_BG,
     COLOR_TEXT,
@@ -297,9 +298,10 @@ def make_sollist_goal_comparison_table(
 
     page_width, _ = PAGE_SIZE
     table_width = page_width - 24 * mm
-    table = Table(
+    table = HeadKeepingTable(  # H-325 N2: Kopf + mindestens 2 Zeilen vor einem Umbruch
         rows,
         colWidths=[table_width * 0.5, table_width * 0.25, table_width * 0.25],
+        repeatRows=1,
     )
     table.setStyle(TableStyle([
         ("FONTNAME", (0, 0), (-1, 0), FONT_BOLD),

@@ -445,7 +445,13 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # Runde 3 (A318b2 P2-7): CostDisplayAmounts.hinweis (optional, +12 Zeilen, 0 entfernt).
 # Integration 4a (#1165/#1166 aus 3e + #1167): nachgemessen (Felder beider Seiten, keine entfernt;
 # api/openapi.json = export_openapi.py).
-GOLDEN_OPENAPI_SHA256 = "06aa8cd7144ead810cca4ef94b0d50f0f5588f6f11e7584135b0f74d613ec19a"
+# W4-4 (H-314): TenantUpdate/TenantSelfServiceUpdate.longevity_planning_quantile_bps
+# (optional, enum 5000/8000/9000) und TenantResponse.longevity_planning_quantile_bps
+# (Default 5000); kein Pfad, kein Feld entfernt (Feld-Diff api/openapi.json: 42
+# hinzugefuegte, 0 entfernte Zeilen; export_openapi.py; TS-Typen per gen-api-types).
+# Vorher 155547f0...fe8fa6.
+# Integration 4a (+ #1173): nachgemessen (Felder aller Seiten, keine entfernt; api/openapi.json = export_openapi.py).
+GOLDEN_OPENAPI_SHA256 = "47d322e589a88ed6f3d72cd9057d8c4c6588906aab8a2558c5fb1775220e0ac8"
 
 _PROBE = """
 import hashlib, json

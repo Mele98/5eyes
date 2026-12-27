@@ -166,6 +166,11 @@ class Tenant(Base):
     # aus einer ausdruecklichen Admin-Eingabe (S14-02).
     vat_liable = Column(Integer, nullable=False, default=0, server_default=text("0"))
     vat_rate_bps = Column(Integer)
+    # W4-4 (H-314): Planungsstandard der Lebensdauer (Quantil in bp, erlaubt
+    # 5000/8000/9000, core.longevity_policy). Standard 5000 = bisheriger
+    # Standard (Median; Paar: letzte ueberlebende Person) -- im Datensatz
+    # sichtbar, nie still angenommen. Admin-Einstellung, auditiert.
+    longevity_planning_quantile_bps = Column(Integer, nullable=False, default=5000, server_default=text("5000"))
 
     is_active = Column(Integer, nullable=False, default=1)
     created_at = Column(String, nullable=False)

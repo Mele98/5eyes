@@ -232,8 +232,9 @@ def test_depletion_wording_uses_raw_start_like_the_app():
     from core.depletion_display import _year_of, depletion_note
 
     # Roher Start negativ, Reserve hebt ihn ueber 0: App sagt "Finanzierungslücke".
-    assert depletion_note(["2026", "2027"], [-50, -500], offset=100) == "Finanzierungslücke ab 2027"
-    assert depletion_note(["2026", "2027"], [100, -500]) == "Vermögen aufgebraucht ab 2027"
+    # H-325 N3: Spalte 1 = Stand Ende 2026 (Achsenjahr).
+    assert depletion_note(["2026", "2027"], [-50, -500], offset=100) == "Finanzierungslücke ab 2026"
+    assert depletion_note(["2026", "2027"], [100, -500]) == "Vermögen aufgebraucht bis Ende 2026"
     assert _year_of("2042-12-31") == "2042" and _year_of("Ende 2042") == "2042"
     assert _year_of("Jahr 5") is None and _year_of(None) is None
     assert depletion_note(["Jahr 1", "Jahr 2"], [100, -5]) == "Vermögen aufgebraucht"

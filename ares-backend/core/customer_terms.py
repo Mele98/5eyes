@@ -21,6 +21,7 @@ Anzeigeform interner Kennungen in Kunden-PDFs (``short_reference``,
 """
 from __future__ import annotations
 
+
 # (Umschrift in den Daten, Anzeigeform) -- nur eindeutige Namensbestandteile
 # von Sub-Anlageklassen/Musterprodukten (wie ``aresTerm``). Bewusst kein
 # allgemeines Wort wie "Liquiditaet": das kaeme auch in Prosa vor und wuerde
@@ -1462,3 +1463,275 @@ def depot_check_view(buckets) -> dict:
     Reporting lesen ``buckets`` direkt (Strategiequoten)."""
     return {key: ({**info, **info["depot_basis"]} if isinstance(info, dict) and info.get("depot_basis") else info)
             for key, info in (buckets or {}).items()}
+
+
+# ---------------------------------------------------------------------------
+# W4-4 (H-314 §10): Langlebigkeit -- Planungsjahr, Vergleichsjahr und
+# Verzehrwahrscheinlichkeit an beiden Jahren. Eine Quelle fuer API, App, PDF
+# und Reporting: ``longevity_lines`` baut die Saetze aus dem Datensatz
+# ``services.mortality.horizon.longevity_planning_summary`` (samt Verzehr aus
+# derselben Monte-Carlo-Reihe); kein Kanal rechnet nach.
+LONGEVITY_TITLE = "Planungshorizont (Lebensdauer)"
+LONGEVITY_TABLE_LIMIT_TEXT = (
+    "Grundlage ist die Sterbetafel {period} des Bundesamts für Statistik, eine Periodentafel: "
+    "Sie unterstellt, dass die Sterblichkeit auf dem heutigen Stand bleibt. Steigt die "
+    "Lebenserwartung weiter, wie es in der Vergangenheit der Fall war, wird die Lebensdauer "
+    "damit unterschätzt. Eine Generationentafel ist nicht hinterlegt."
+)
+LONGEVITY_COUPLE_LIMIT_TEXT = (
+    "Bei Paaren zählt die Person, die länger lebt; die Sterblichkeit der beiden Personen "
+    "wird als unabhängig angenommen."
+)
+LONGEVITY_HEALTH_LIMIT_TEXT = "Gesundheitszustand und Einkommen sind nicht berücksichtigt."
+LONGEVITY_TABLE_UNVERIFIED_TEXT = (
+    "Hinweis: Die verwendete Sterbetafel ist nicht gegen die amtliche Quelle geprüft. "
+    "Die Werte sind deshalb mit Vorsicht zu lesen."
+)
+LONGEVITY_QUANTILE_CONFLICT_TEXT = (
+    "Die Mortalitäts-Simulation dieses Mandats rechnet mit dem 80-%-Wert der Lebensdauer; "
+    "der Planungsstandard der Firma ({firm}) ist länger. Bitte die Mortalitäts-Simulation "
+    "ausschalten oder den Planungsstandard der Firma anpassen."
+)
+LONGEVITY_QUANTILE_STALE_CAUSE_TEXT = (
+    "Planungsstandard der Lebensdauer geändert ({old} → {new}) – Planungshorizont neu berechnen"
+)
+
+
+def longevity_quantile_label(bps) -> str:
+    """«Median» bzw. «80-%-Wert» (aus bp, ohne zweite Rechnung)."""
+    bps = int(bps)
+    return "Median" if bps == 5000 else f"{bps // 100}-%-Wert"
+
+
+# H-330 R4: Altlauf ohne Reservekonto im SOLL-Pfad -- die Anlagestrategie rechnet
+# den Verzehr wie ihre Endwerte mit der externen Reserve; nennt sie dadurch ein
+# anderes Jahr als Faecher und App, steht das dabei.
+DEPLETION_WITH_RESERVE_SUFFIX = " (einschliesslich externer Reserve)"
+LONGEVITY_DEFAULT_SOURCE_TEXT = "Herkunft des Planungsstandards: Standard (keine Firmeneinstellung)."
+# H-325 N5 / C-H333-01: nach dem Ende der Simulation nur, was gezaehlt ist --
+# Gegenstand, gezaehlte Verlaeufe am Ende der Simulation (die Reihe ist kumuliert:
+# was bis dahin aufgebraucht ist, bleibt es) und der Weg zum Wert. Nie ein
+# gerundeter Anteil als «mindestens» (996 von 1'000 ist nicht «mindestens 100 %»).
+LONGEVITY_BEYOND_SIMULATION_TEXT = (
+    "Bis Ende {end} ist das Vermögen der Anlagestrategie {paths}; die Jahre danach "
+    "bis Ende {year} sind nicht simuliert{hint}."
+)
+# Altdaten ohne Zaehler: keine Schranke, nur der Grund.
+LONGEVITY_NOT_COMPUTED_TEXT = (
+    "Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie bis Ende {year} aufgebraucht ist: "
+    "nicht berechnet (die Simulation reicht bis Ende {end}{hint})."
+)
+# H-330 R3: nur beim Planungsstandard (nie bei einer Vorgabe im Mandat -- dort
+# aendert ein anderer Standard nichts).
+LONGEVITY_NOT_COMPUTED_HINT_TEXT = "; mit dem Planungsstandard {basis} reicht die Simulation bis Ende {year}"
+
+
+def _swiss_int(value: int) -> str:
+    return f"{int(value):,}".replace(",", "'")
+
+
+def longevity_paths_text(depleted: int, paths: int) -> str:
+    """C-H333-01: «in 996 von 1'000 simulierten Verläufen aufgebraucht» -- an
+    den Raendern «in keinem der …» (k = 0) und «in allen …» (k = N)."""
+    depleted, paths = int(depleted), int(paths)
+    if depleted <= 0:
+        return f"in keinem der {_swiss_int(paths)} simulierten Verläufe aufgebraucht"
+    if depleted >= paths:
+        return f"in allen {_swiss_int(paths)} simulierten Verläufen aufgebraucht"
+    return f"in {_swiss_int(depleted)} von {_swiss_int(paths)} simulierten Verläufen aufgebraucht"
+
+
+def longevity_probability_text(pct, depleted=None, paths=None) -> str:
+    """Anteil in ganzen % fuer die Simulationsjahre. Mit Zaehlern nie 0 % bzw.
+    100 %, ausser exakt (wie ``format_probability_pct``, H-318c P2-5):
+    ab 99.5 % «> 99 %», ueber 0 bis 0.5 % «< 1 %»."""
+    if isinstance(depleted, int) and isinstance(paths, int) and paths > 0 and 0 <= depleted <= paths:
+        if depleted == 0:
+            return "0 %"
+        if depleted == paths:
+            return "100 %"
+        if 1000 * depleted >= 995 * paths:
+            return "> 99 %"
+        if 1000 * depleted <= 5 * paths:
+            return "< 1 %"
+    return f"{int(pct)} %"
+
+
+def _longevity_ages_text(ages) -> str:
+    ages = [int(a) for a in ages]
+    if len(ages) >= 2 and len(set(ages)) == 1:
+        return f"beide {ages[0]} Jahre"
+    return " bzw. ".join(str(a) for a in ages) + " Jahre"
+
+
+def _longevity_share_text(share, couple: bool, year, ages=None) -> str:
+    """H-321 P2-4 / H-325 N6: der ganzzahlig gerundete Anteil S(t) aus derselben
+    Ueberlebenskurve wie das Jahr (``*_share_longer_pct``), nie «etwa». S(t) ist
+    der Anteil, der das Alter des Jahres ``year`` erreicht (Alter = Kalenderjahr
+    minus Geburtsjahr), also den Geburtstag im Jahr ``year`` erlebt -- weder
+    «laenger» noch «Ende des Jahres» (das waere S(t+1) bzw. dazwischen)."""
+    if share is None:
+        return ""
+    share = int(share)
+    # Raender: 0 = unter 0.5 von 100 (nie exakt null), 100 = ab 99.5 (nie alle).
+    count = "weniger als 1" if share < 1 else "mehr als 99" if share >= 100 else str(share)
+    if ages:  # H-330 H1: das Alter im Jahr nennen
+        if couple:
+            return (
+                f" Bei {count} von 100 Paaren Ihres Alters und Geschlechts erlebt nach der "
+                f"verwendeten Sterbetafel mindestens eine Person im Jahr {year} noch ihren "
+                f"Geburtstag ({_longevity_ages_text(ages)})."
+            )
+        verb = "wird" if share == 1 else "werden"
+        return (
+            f" {count[0].upper() + count[1:]} von 100 Personen Ihres Alters und Geschlechts {verb} "
+            f"nach der verwendeten Sterbetafel im Jahr {year} noch {int(ages[0])} Jahre alt."
+        )
+    if couple:
+        return (
+            f" Bei {count} von 100 Paaren Ihres Alters und Geschlechts erlebt nach der "
+            f"verwendeten Sterbetafel mindestens eine Person ihren Geburtstag im Jahr {year}."
+        )
+    verb = "erlebt" if share == 1 else "erleben"
+    return (
+        f" {count[0].upper() + count[1:]} von 100 Personen Ihres Alters und Geschlechts {verb} "
+        f"nach der verwendeten Sterbetafel ihren Geburtstag im Jahr {year}."
+    )
+
+
+def _longevity_depletion_part(item) -> str:
+    return f"bis Ende {item['year']}: " + longevity_probability_text(
+        item["pct"], item.get("depleted_paths"), item.get("paths"))
+
+
+def _ages_in_year(summary, year):
+    """H-330 H1: Alter jeder Person im Jahr ``year`` (Alter = Kalenderjahr minus
+    Geburtsjahr, wie S(t)); ``None`` ohne Angabe (Altdaten)."""
+    ages, ref = summary.get("ages_at_reference"), summary.get("reference_year")
+    if not isinstance(ages, list) or not ages or ref is None or year is None:
+        return None
+    return [int(a) + int(year) - int(ref) for a in ages]
+
+
+def _longevity_basis_label(summary) -> str:
+    basis = summary.get("planning_basis")
+    if basis == "override":
+        return "Vorgabe im Mandat"
+    source = " der Mortalitäts-Simulation" if basis == "mortality_simulation" else ""
+    return longevity_quantile_label(int(summary["planning_quantile_bps"])) + source
+
+
+def longevity_lines(summary) -> list[str]:
+    """Kundensaetze zum Planungshorizont (Reihenfolge: Planung, Vergleich,
+    Verzehr, Hinweis unverifizierte Tafel). Grenzen stehen getrennt
+    (``longevity_limit_lines``), damit sie im Anhang stehen koennen. Die
+    Herkunft des Planungsstandards steht nicht hier (Kundendokument), sondern
+    in ``longevity_advisor_lines`` (App, Beratersicht; H-325 N7)."""
+    if not isinstance(summary, dict) or summary.get("planning_year") is None:
+        return []
+    couple = bool(summary.get("couple"))
+    year = int(summary["planning_year"])
+    basis = summary.get("planning_basis")
+    basis_label = _longevity_basis_label(summary)
+    lines: list[str] = []
+    if basis == "override":
+        lines.append(f"Planungshorizont: bis Ende {year} (Vorgabe im Mandat).")
+    else:
+        lines.append(f"Planungshorizont: bis Ende {year} ({basis_label})." + _longevity_share_text(
+            summary.get("planning_share_longer_pct"), couple, year, _ages_in_year(summary, year),
+        ))
+    comparison_year = summary.get("comparison_year")
+    comparison_label = None
+    if comparison_year is not None:
+        comparison_label = longevity_quantile_label(int(summary["comparison_quantile_bps"]))
+        lines.append(
+            f"Zum Vergleich ({comparison_label} nach Sterbetafel): bis Ende "
+            f"{int(comparison_year)}." + _longevity_share_text(
+                summary.get("comparison_share_longer_pct"), couple, int(comparison_year),
+                _ages_in_year(summary, comparison_year),
+            )
+        )
+    depletion = summary.get("depletion")
+    if isinstance(depletion, dict):
+        items = list(depletion.get("items") or [])
+        parts = [_longevity_depletion_part(item) for item in items if item.get("pct") is not None]
+        if parts:
+            lines.append(
+                "Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie aufgebraucht ist, "
+                + "; ".join(parts) + "."
+            )
+        # H-321 P1-2 / H-325 N5 / C-H333-01: nach dem Ende der Simulation nur
+        # die gezaehlten Verlaeufe (bzw. ohne Zaehler «nicht berechnet»).
+        end = depletion.get("horizon_end_year")
+        for item in items:
+            if item.get("pct") is not None or end is None or int(item["year"]) <= int(end):
+                continue
+            hint = (
+                LONGEVITY_NOT_COMPUTED_HINT_TEXT.format(basis=comparison_label, year=item["year"])
+                if basis != "override" and comparison_label and comparison_year is not None
+                and int(item["year"]) == int(comparison_year)
+                else ""
+            )
+            if isinstance(item.get("depleted_paths"), int) and isinstance(item.get("paths"), int) and item["paths"] > 0:
+                lines.append(LONGEVITY_BEYOND_SIMULATION_TEXT.format(
+                    end=end, year=item["year"], hint=hint,
+                    paths=longevity_paths_text(item["depleted_paths"], item["paths"]),
+                ))
+            else:
+                lines.append(LONGEVITY_NOT_COMPUTED_TEXT.format(year=item["year"], end=end, hint=hint))
+    if summary.get("table_verified") is False:
+        lines.append(LONGEVITY_TABLE_UNVERIFIED_TEXT)
+    return lines
+
+
+def longevity_advisor_lines(summary) -> list[str]:
+    """H-325 N7: Saetze nur fuer die Beratersicht (App) und die Daten des Laufs,
+    nie im Kundendokument: die Herkunft des Planungsstandards ohne Firma."""
+    if not isinstance(summary, dict) or summary.get("planning_year") is None:
+        return []
+    if summary.get("planning_basis") == "firm" and summary.get("firm_quantile_source") == "default":
+        return [LONGEVITY_DEFAULT_SOURCE_TEXT]  # H-321 P2-8
+    return []
+
+
+def longevity_horizon_lines(horizon_sentence, summary) -> list[str] | None:
+    """H-325 (Nebenbefund): unter dem Faecher EIN Satz statt «Prognosehorizont
+    bis Ende JJJJ (…)» und «Planungshorizont: bis Ende JJJJ (…)» fuer dieselbe
+    Groesse. Nur wenn der Prognosehorizont am Planungsjahr endet: «Planungshorizont
+    bis Ende JJJJ (N Kalenderjahre JJJJ–JJJJ; <Grundlage> der Lebensdauer),
+    hergeleitet aus …» samt Anteil, danach die uebrigen Saetze. Sonst None (beide
+    Saetze bleiben, sie meinen dann verschiedene Jahre)."""
+    lines = list((summary or {}).get("lines") or []) if isinstance(summary, dict) else []
+    if not lines or not isinstance(horizon_sentence, str) or summary.get("planning_year") is None:
+        return None
+    year = int(summary["planning_year"])
+    head = f"Prognosehorizont bis Ende {year} ("
+    close = horizon_sentence.find(")", len(head))
+    span = horizon_sentence[len(head):close]
+    if not horizon_sentence.startswith(head) or close < 0 or " Kalenderjahre " not in span:
+        return None
+    basis = summary.get("planning_basis")
+    if basis == "override":
+        detail = "Vorgabe im Mandat"
+    else:
+        detail = longevity_quantile_label(int(summary["planning_quantile_bps"])) + " der Lebensdauer"
+        if basis == "mortality_simulation":
+            detail += ", Mortalitäts-Simulation"
+    merged = f"Planungshorizont bis Ende {year} ({span}; {detail})" + horizon_sentence[close + 1:]
+    if basis != "override":
+        merged += _longevity_share_text(summary.get("planning_share_longer_pct"), bool(summary.get("couple")), year,
+                                        _ages_in_year(summary, year))
+    return [merged, *lines[1:]]
+
+
+def longevity_limit_lines(summary) -> list[str]:
+    """Grenzen der Lebensdauer-Annahme (Periodentafel, Paarannahme)."""
+    if not isinstance(summary, dict) or summary.get("planning_year") is None:
+        return []
+    if summary.get("planning_basis") == "override" and summary.get("comparison_year") is None:
+        return []
+    lines = [LONGEVITY_TABLE_LIMIT_TEXT.format(period=summary.get("table_period") or "")]
+    if summary.get("couple"):
+        lines.append(LONGEVITY_COUPLE_LIMIT_TEXT)
+    lines.append(LONGEVITY_HEALTH_LIMIT_TEXT)
+    return lines

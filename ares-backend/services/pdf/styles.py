@@ -10,7 +10,9 @@ from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 
-from services.pdf.fonts import editorial_font_names, register_editorial_fonts
+from services.pdf.fonts import (  # noqa: F401  (HeadKeepingTable: Re-Export fuer die Tabellen, H-325 N2)
+    HeadKeepingTable, editorial_font_names, register_editorial_fonts,
+)
 
 
 register_editorial_fonts()
