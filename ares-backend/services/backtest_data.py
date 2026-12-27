@@ -28,17 +28,20 @@ from core.fee_agreement import (
     tenant_vat_id,
     vat_status_and_rate,
 )
-from core.customer_terms import ch_date
+from core.customer_terms import ch_date, total_return_gap_text
 from core.reason_codes import DomainError, ReasonCode
 from core.risk_parameter_set import ReferenceDataPackageMissing
 from models.allocation import OptimizerPolicy, TargetAllocation
 from models.snapshots import AssetClassAnnualReturn, AssetClassFxHistory, AssetClassPriceHistory
 from services.market_data.return_provenance import (
     RETURN_BASIS_MODEL_ACCRUAL,
+    RETURN_BASIS_PR,
     RETURN_BASIS_TR,
     proxy_neutral_name,
     proxy_series_kind,
     resolve_row_provenance,
+    source_symbol,
+    total_return_gap,
 )
 from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
 from services.recommendation_run_resolver import resolve_current_recommendation_run
@@ -264,10 +267,18 @@ def convert_annual_returns(
     ccys_by_key: dict[str, set[str]] = {k: set() for k in keys}
     proxies_by_key: dict[str, set[str | None]] = {k: set() for k in keys}
     kinds_by_key: dict[str, set[str | None]] = {k: set() for k in keys}
+    # H-328: Jahre ohne belegte Gesamtrendite je Reihe und Ursache.
+    tr_gaps: dict[str, dict[str, list[int]]] = {}
+    pr_equals_tr: set[str] = set()
     for y in years:
         for k in keys:
             cell = rows_by_year[y][k]
             bases_by_key[k].add(cell["basis"])
+            gap = total_return_gap(cell["basis"], source_symbol(cell.get("source")))
+            if gap is not None:
+                tr_gaps.setdefault(k, {}).setdefault(gap, []).append(int(y))
+            elif cell["basis"] == RETURN_BASIS_PR:
+                pr_equals_tr.add(k)
             proxies_by_key[k].add(proxy_neutral_name(cell.get("source"), series_key=k))
             kinds_by_key[k].add(proxy_series_kind(cell.get("source"), series_key=k))
             if cell["currency"]:
@@ -315,6 +326,10 @@ def convert_annual_returns(
         "model_accrual_series": sorted(
             k for k, b in bases_by_key.items() if RETURN_BASIS_MODEL_ACCRUAL in b
         ),
+        # H-328: Reihen ohne belegte Gesamtrendite ({Reihe: {Ursache: [Jahre]}})
+        # und Kursrenditen von Instrumenten ohne Ausschuettung (= Gesamtrendite).
+        "total_return_gaps": {k: {c: sorted(v) for c, v in g.items()} for k, g in tr_gaps.items()},
+        "price_equals_total_return_series": sorted(pr_equals_tr),
         # AUD-BT-07: gewaehlte Quelle je widerspruechlichem Stichtag (leer = keiner).
         "fx_source_conflicts": _conflict_list(fx.used_conflicts),
     }
@@ -989,8 +1004,63 @@ def load_daily_returns_series(
                "return_basis_by_series": {b: daily_provenance[b]["return_basis"] for b in BUCKETS},
                "price_sources_used": dict(chosen_source),
                "price_jump_checks": jump_checks,
-               "price_jump_policy": DAILY_JUMP_POLICY_VERSION}
+               "price_jump_policy": DAILY_JUMP_POLICY_VERSION,
+               # H-328: wie im Jahresmodus, Zeitraum = erster/letzter Kurstag.
+               **_daily_total_return_fields(daily_provenance)}
     return (anchor, series, fx_meta)
+
+
+def _daily_total_return_fields(daily_provenance: Mapping[str, Mapping[str, Any]]) -> dict:
+    gaps: dict[str, dict[str, list[str]]] = {}
+    pr_equals_tr: list[str] = []
+    for b in BUCKETS:
+        prov = daily_provenance[b]
+        gap = total_return_gap(prov.get("return_basis"), prov.get("symbol"))
+        if gap is not None:
+            gaps[b] = {gap: [str(prov.get("first_date") or ""), str(prov.get("last_date") or "")]}
+        elif prov.get("return_basis") == RETURN_BASIS_PR:
+            pr_equals_tr.append(b)
+    return {"total_return_gaps": gaps, "price_equals_total_return_series": pr_equals_tr}
+
+
+_GAP_ORDER = ("price_return", "estimated", "unknown")
+
+
+def total_return_blocked(
+    meta: Mapping[str, Any],
+    weights: Iterable[Mapping[str, Any] | None],
+    *,
+    labels: Mapping[str, str] | None = None,
+    scope: str = "backtest",
+) -> BacktestBlocked | None:
+    """H-328 (Koordinator-Entscheid 27.12.2026): Backtest, Benchmark und
+    Sub-Asset-Benchmark rechnen nur mit Gesamtrenditen. Jede Reihe mit
+    Gewicht > 0 in einer der ``weights`` und einer Luecke aus
+    ``meta["total_return_gaps"]`` sperrt (``BACKTEST_SERIES_PRICE_RETURN_ONLY``);
+    Reihen ohne Gewicht zaehlen nicht."""
+    gaps = meta.get("total_return_gaps") or {}
+    weighted = {k for w in weights if w for k, v in w.items() if int(v or 0) > 0}
+    hit = [k for k in gaps if k in weighted]
+    if not hit:
+        return None
+    names = dict(BUCKET_LABELS_DE)
+    names.update(labels or {})
+    items: list[tuple[str, str, str | None]] = []
+    detail: list[dict] = []
+    for k in hit:
+        for cause in sorted(gaps[k], key=_GAP_ORDER.index):
+            span = gaps[k][cause]
+            if span and isinstance(span[0], int):
+                period = f"{min(span)}–{max(span)}" if min(span) != max(span) else str(span[0])
+            else:
+                period = f"{ch_date(span[0])}–{ch_date(span[-1])}" if span and span[0] else None
+            items.append((names.get(k) or k.replace("_", " "), cause, period))
+            detail.append({"series": k, "cause": cause, "period": list(span)})
+    return BacktestBlocked(
+        ReasonCode.BACKTEST_SERIES_PRICE_RETURN_ONLY,
+        total_return_gap_text(items, scope=scope),
+        extra={"series": detail},
+    )
 
 
 RESOLUTIONS = ("annual", "daily")

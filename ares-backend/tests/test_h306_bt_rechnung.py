@@ -32,6 +32,7 @@ def _daily_prices(SF, closes_by_day, *, currency="CHF"):
             for de in DE:
                 s.add(AssetClassPriceHistory(id=str(uuid.uuid4()), asset_class=de, price_date=d.isoformat(),
                                              close_rappen=close, currency=currency, source="t",
+                                             raw_close_rappen=close, provider="test", symbol="SYN", return_basis="TR", adjustment_as_of="2026-12-26T00:00:00",  # H-328: belegte Gesamtrendite
                                              created_at=t, updated_at=t))
         s.commit()
 
@@ -218,6 +219,7 @@ def test_bt05_daily_eur_mandate_with_chf_liquidity_has_no_sharpe(sf):
                                              close_rappen=10_000_000 + i * (300 if de != "Liquiditaet" else 5)
                                              + (2000 if i % 3 == 0 else 0),
                                              currency="EUR" if de != "Liquiditaet" else "CHF", source="t",
+                                             provider="test", symbol="SYN", return_basis="TR", adjustment_as_of="2026-12-26T00:00:00",  # H-328: belegte Gesamtrendite
                                              created_at=t, updated_at=t))
         s.commit()
     _fx(sf, "EUR", [(d.isoformat(), 10000 + (i % 7) * 3) for i, d in enumerate(days)])

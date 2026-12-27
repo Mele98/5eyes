@@ -224,6 +224,7 @@ def _daily(SF, currency, pts):
                 s.add(AssetClassPriceHistory(id=str(uuid.uuid4()), asset_class=de, price_date=ds,
                                              close_rappen=close, currency=currency, source="t",
                                              raw_close_rappen=close,  # H-328: Rohkurs belegt
+                                             provider="test", symbol="SYN", return_basis="TR", adjustment_as_of="2026-12-26T00:00:00",  # H-328: belegte Gesamtrendite
                                              created_at=t, updated_at=t))
         s.commit()
 

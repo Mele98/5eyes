@@ -192,11 +192,11 @@ def test_case_d_gap_fill_never_mixes_price_only_into_total_return(sf):
     assert refused and refused[0]["reason_code"] == ReasonCode.MARKET_DATA_DAILY_SERIES_REFUSED.value
     assert refused[0]["cause"] == "gap_fill_incompatible"
     res = _bt_2023(sf)
-    # Reihe bleibt unvermischt eine Kursreihe -- und ist als solche ausgewiesen.
-    assert res["return_basis_by_series"]["bonds"] == "PR"
-    assert abs(_total_bps(res) - float(_oracle_pr(2023)) * 10000) <= 2
-    basis_text = next(n["text"] for n in res["required_notices"] if n["key"] == "return_basis")
-    assert "Kursrendite ohne Dividenden" in basis_text
+    # Reihe bleibt unvermischt eine Kursreihe; seit dem Koordinator-Entscheid
+    # (nur Gesamtrenditen) wird damit nicht gerechnet (test_h328_total_return_only).
+    assert res["blocked"]["reason_code"] == ReasonCode.BACKTEST_SERIES_PRICE_RETURN_ONLY.value
+    assert res["blocked"]["series"][0]["cause"] == "price_return"
+    assert res["soll"] is None
 
 
 def test_total_return_series_is_never_replaced_by_price_only_fallback(sf):
@@ -353,16 +353,19 @@ def test_fx_jump_above_threshold_blocks(sf):
 
 
 def test_legacy_rows_are_marked_basis_unknown_never_guessed(sf):
-    from core.customer_terms import NOTICE_RETURN_BASIS_NOT_RECORDED
+    """Altbestand ohne Herkunft: nichts geraten. Die Basis ist «unbekannt» und
+    sperrt wie eine Kursrendite (Koordinator-Entscheid, nur Gesamtrenditen);
+    Herkunfts- und Hinweistext fuer eine unbekannte Reihe ohne Gewicht bleiben."""
+    from core.customer_terms import DAILY_PRICE_ORIGIN_UNKNOWN, NOTICE_RETURN_BASIS_NOT_RECORDED, daily_price_notice, return_basis_notice
 
     mid = _mandate(sf, weights=BONDS)
     _flat(sf, DAYS3)  # ohne Herkunft
     res = _run(sf, mid, resolution="daily")
-    assert res.get("blocked") is None
-    assert res["return_basis"] is None and "return_basis_by_series" not in res
-    notices = {n["key"]: n["text"] for n in res["required_notices"]}
-    assert notices["return_basis"] == NOTICE_RETURN_BASIS_NOT_RECORDED
-    assert "Herkunft nicht belegt" in notices["data_source"]
+    assert res["blocked"]["reason_code"] == "BACKTEST_SERIES_PRICE_RETURN_ONLY"
+    assert res["blocked"]["series"][0]["cause"] == "unknown"
+    assert "Renditebasis nicht erfasst" in res["blocked"]["message"]
+    assert return_basis_notice(None) == NOTICE_RETURN_BASIS_NOT_RECORDED
+    assert DAILY_PRICE_ORIGIN_UNKNOWN in daily_price_notice([["Obligationen", None, None, None]])
 
 
 def test_daily_refresh_rows_are_price_return_with_provenance(sf, monkeypatch):

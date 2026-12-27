@@ -39,6 +39,24 @@ RETURN_BASIS_VALUES: frozenset[str] = frozenset(
     {RETURN_BASIS_TR, RETURN_BASIS_PR, RETURN_BASIS_TR_EST, RETURN_BASIS_MODEL_ACCRUAL}
 )
 
+# H-328 (Koordinator-Entscheid 27.12.2026): Instrumente OHNE Ausschuettung --
+# ihre Kursrendite ist nachweislich gleich der Gesamtrendite. Nur diese
+# Symbole duerfen als ``PR`` in Backtest und Benchmark eingehen; jede andere
+# Kursrendite (und eine unbekannte oder geschaetzte Basis) sperrt. Belegt je
+# Symbol, nicht pauschal je Anlageklasse:
+#   GLD        physisch hinterlegter Gold-Trust, schuettet nicht aus
+#              (Kosten werden ueber den Goldbestand belastet, nicht ausbezahlt)
+#   xauusd     Gold-Kassakurs (kein Ertrag)
+#   XAU Curncy Gold-Kassakurs (kein Ertrag)
+#   BTC-USD    Kassakurs Kryptowaehrung (kein Ertrag)
+#   XBT Curncy Kassakurs Kryptowaehrung (kein Ertrag)
+# Nicht aufgenommen: Futures (Rollrendite und Sicherheitenverzinsung sind
+# nicht im Kurs), ausschuettende Fonds und Kursindizes. Ein thesaurierender
+# Fonds wird als ``TR`` erfasst (belegte Thesaurierung), nicht hier.
+PRICE_EQUALS_TOTAL_RETURN_SYMBOLS: frozenset[str] = frozenset(
+    {"GLD", "xauusd", "XAU Curncy", "BTC-USD", "XBT Curncy"}
+)
+
 # Kennzeichen in der Quellenangabe: Kursrendite ohne Dividenden.
 PRICE_RETURN_SOURCE_SUFFIX = ":price_return"
 # Kennzeichen in der Quellenangabe: Modellertrag aus einer Zinssatzreihe (BT-18).
@@ -238,3 +256,41 @@ def resolve_row_provenance(row: Any) -> tuple[Optional[str], Optional[str]]:
     )
     return (currency or derived_currency, basis or derived_basis)
 
+
+def source_symbol(source: Optional[str]) -> Optional[str]:
+    """Symbol einer Backfill-Quelle: ``backfill:<Symbol>[:price_return]``
+    (Hauptreihe) bzw. ``backfill:<Provider>:<Symbol>[+div_estimate_<n>bps]
+    [:Kennzeichen]`` (Sub-Asset); sonst ``None``."""
+    text = str(source or "").strip()
+    if not text.startswith("backfill:"):
+        return None
+    rest = text[len("backfill:"):]
+    for suffix in (PRICE_RETURN_SOURCE_SUFFIX, YIELD_ACCRUAL_SOURCE_SUFFIX):
+        if rest.endswith(suffix):
+            rest = rest[: -len(suffix)]
+    rest = rest.partition("+div_estimate_")[0]
+    provider, sep, symbol = rest.partition(":")
+    return (symbol if sep else provider) or None
+
+
+# H-328: Ursachen, warum eine Reihe nicht als Gesamtrendite gilt.
+NON_TR_PRICE_RETURN = "price_return"
+NON_TR_ESTIMATED = "estimated"
+NON_TR_UNKNOWN = "unknown"
+
+
+def total_return_gap(basis: Any, symbol: Optional[str]) -> Optional[str]:
+    """``None``, wenn die Zeile als Gesamtrendite rechnen darf: ``TR``, ein
+    modellierter Geldmarktertrag (``MODEL_ACCRUAL``, Zinssatz wieder angelegt)
+    oder ``PR`` eines Instruments ohne Ausschuettung
+    (``PRICE_EQUALS_TOTAL_RETURN_SYMBOLS``). Sonst die Ursache:
+    ``price_return``, ``estimated`` (``TR_EST``) oder ``unknown``
+    (Basis nicht belegt, Altbestand -- gleich behandelt wie PR)."""
+    norm = normalize_basis(basis)
+    if norm in (RETURN_BASIS_TR, RETURN_BASIS_MODEL_ACCRUAL):
+        return None
+    if norm == RETURN_BASIS_PR:
+        return None if symbol in PRICE_EQUALS_TOTAL_RETURN_SYMBOLS else NON_TR_PRICE_RETURN
+    if norm == RETURN_BASIS_TR_EST:
+        return NON_TR_ESTIMATED
+    return NON_TR_UNKNOWN

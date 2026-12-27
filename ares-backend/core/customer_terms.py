@@ -730,10 +730,38 @@ RETURN_BASIS_TEXTS = {
     "TR": "Gesamtrendite (Erträge wieder angelegt)",
     "TR_EST": "geschätzte Gesamtrendite (Kursrendite zuzüglich geschätzter Dividenden)",
     "PR": "Kursrendite ohne Dividenden und Erträge",
+    # H-328: Instrument ohne Ausschuettung -- Kursrendite = Gesamtrendite.
+    "PR_NO_DISTRIBUTION": "Kursrendite eines Instruments ohne Ausschüttungen (entspricht der Gesamtrendite)",
     "MODEL_ACCRUAL": "modellierter Zinsertrag aus einer Zinssatzreihe",
     "gemischt": "gemischte Renditebasis (Gesamt- und Kursrenditen)",
 }
 RETURN_BASIS_UNKNOWN_TEXT = "Renditebasis unbekannt (Dividenden und Erträge nicht belegt)"
+# H-328 (Koordinator-Entscheid 27.12.2026): Backtest und Benchmark rechnen nur
+# mit Gesamtrenditen. Sperrtext je Ursache
+# (services.market_data.return_provenance.NON_TR_*).
+TOTAL_RETURN_GAP_TEXTS = {
+    "price_return": "nur Kursrenditen ohne Dividenden und Erträge",
+    "estimated": "nur geschätzte Gesamtrenditen (Kursrendite zuzüglich geschätzter Dividenden)",
+    "unknown": "Renditebasis nicht erfasst: ob Dividenden und Erträge enthalten sind, ist nicht belegt",
+}
+BACKTEST_PRICE_RETURN_ONLY_TEXT = (
+    "Für {parts} fehlt eine belegte Gesamtrendite ({what}). Backtest und Benchmark rechnen "
+    "nur mit Gesamtrenditen (Erträge wieder angelegt), weil eine Kursrendite die "
+    "Wertentwicklung ausschüttender Anlagen unterschätzt; der {scope} wird deshalb nicht "
+    "gerechnet. Bitte für diese Reihen eine Gesamtrendite laden."
+)
+BACKTEST_PRICE_RETURN_ONLY_SCOPE = {"backtest": "Backtest", "sub_benchmark": "Sub-Asset-Benchmark"}
+
+
+def total_return_gap_text(items: list | tuple, scope: str = "backtest") -> str:
+    """``items`` = ``[(Bezeichnung, Ursache, Zeitraum | None)]`` der gesperrten
+    Reihen; ein Satz, Ursachen in fester Reihenfolge."""
+    causes = list(dict.fromkeys(c for _l, c, _p in items))
+    parts = ", ".join(f"{label} ({period})" if period else label for label, _c, period in items)
+    what = "; ".join(TOTAL_RETURN_GAP_TEXTS[c] for c in causes)
+    return BACKTEST_PRICE_RETURN_ONLY_TEXT.format(
+        parts=parts, what=what, scope=BACKTEST_PRICE_RETURN_ONLY_SCOPE[scope],
+    )
 NOTICE_RETURN_BASIS_ALL = "Renditebasis: {basis} für alle Reihen."
 NOTICE_RETURN_BASIS_BY_SERIES = "Renditebasis je Reihe: {parts}."
 NOTICE_RETURN_BASIS_NOT_RECORDED = (

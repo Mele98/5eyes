@@ -102,6 +102,7 @@ from services.backtest_data import (  # noqa: F401
     convert_annual_returns,
     currency_note,
     daily_return_basis_fields,
+    total_return_blocked,
     exact_bps,
     FX_SOURCE_PRIORITY_VERSION,
     is_monthly_reference_fx_source,
@@ -1751,6 +1752,14 @@ def _run_strategy_backtest(
             return _blocked_result(
                 mandate, exc, warnings=warnings, resolution_used="daily", reference_currency=ref,
             )
+        # H-328: nur Gesamtrenditen (gewichtete Reihen von SOLL und Benchmark).
+        tr_block = total_return_blocked(
+            fx_meta, (soll_weights, _normalize_benchmark_weights(benchmark_weights_bps)),
+        ) if anchor is not None and daily_series else None
+        if tr_block is not None:
+            return _blocked_result(
+                mandate, tr_block, warnings=warnings, resolution_used="daily", reference_currency=ref,
+            )
         if anchor is not None and daily_series:
             # H-306 AUD-BT-09: eine Periodendefinition fuer beide Aufloesungen --
             # Beginn = erstes Renditejahr. Der Ankertag (z. B. 31.12.2014) ist die
@@ -1873,6 +1882,7 @@ def _run_strategy_backtest(
                 # H-328 P0-1a: Basis je Reihe wie im Jahresmodus; reiner
                 # Altbestand ohne Herkunft bleibt «nicht hinterlegt» (None).
                 **daily_return_basis_fields(fx_meta),
+                "price_equals_total_return_series": fx_meta.get("price_equals_total_return_series") or [],
                 "price_sources_used": dict(fx_meta.get("price_sources_used") or {}),
                 "price_jump_checks": list(fx_meta.get("price_jump_checks") or []),
                 "price_jump_policy": fx_meta.get("price_jump_policy"),
@@ -2029,6 +2039,13 @@ def _run_strategy_backtest(
             mandate, exc, warnings=warnings, resolution_used="annual",
             reference_currency=ref, available_years=available_years_all,
         )
+    # H-328: nur Gesamtrenditen (gewichtete Reihen von SOLL und Benchmark).
+    tr_block = total_return_blocked(fx_meta, (soll_weights, _normalize_benchmark_weights(benchmark_weights_bps)))
+    if tr_block is not None:
+        return _blocked_result(
+            mandate, tr_block, warnings=warnings, resolution_used="annual",
+            reference_currency=ref, available_years=available_years_all,
+        )
     # H-306 AUD-BT-05: Satz nur aus einer Liquiditaetsreihe in der Referenzwaehrung.
     rf_status = _risk_free_in_reference_currency(
         [matrix[y]["liquidity"]["currency"] for y in years_in_range], ref,
@@ -2077,6 +2094,15 @@ def _run_strategy_backtest(
                 sub_benchmark_status = exc.as_detail()
                 warnings.append("Sub-Asset-Benchmark nicht berechnet: " + exc.message)
         if sub_years_data is not None:
+            # H-328: nur Gesamtrenditen; sonst kein Sub-Asset-Pfad (typisiert).
+            sub_tr_block = total_return_blocked(
+                sub_fx_meta, (sub_normalized,), labels=SUB_ASSET_LABELS_DE, scope="sub_benchmark",
+            )
+            if sub_tr_block is not None:
+                sub_benchmark_status = sub_tr_block.as_detail()
+                warnings.append("Sub-Asset-Benchmark nicht berechnet: " + sub_tr_block.message)
+                sub_years_data = None
+        if sub_years_data is not None:
             sub_accrual_note = model_accrual_note(sub_fx_meta, sub_normalized)
             if sub_accrual_note:
                 warnings.append("Sub-Asset-Benchmark – " + sub_accrual_note)
@@ -2095,6 +2121,7 @@ def _run_strategy_backtest(
                 "return_basis_by_series": sub_fx_meta["return_basis_by_series"],
                 "series_provenance": sub_fx_meta.get("series_provenance") or {},
                 "model_accrual_series": sub_fx_meta["model_accrual_series"],
+                "price_equals_total_return_series": sub_fx_meta.get("price_equals_total_return_series") or [],
                 "converted_currencies": sub_fx_meta["converted_currencies"],
             }
 
@@ -2131,6 +2158,8 @@ def _run_strategy_backtest(
         "return_basis_by_series": fx_meta["return_basis_by_series"],
         "series_provenance": fx_meta.get("series_provenance") or {},
         "model_accrual_series": fx_meta["model_accrual_series"],
+        # H-328: Kursrendite von Instrumenten ohne Ausschuettung (= Gesamtrendite).
+        "price_equals_total_return_series": fx_meta.get("price_equals_total_return_series") or [],
         # H-306 AUD-BT-07: Quellenprioritaet und ausgewiesene Widersprueche
         # (Strategie und Sub-Asset-Benchmark).
         "fx_source_priority": FX_SOURCE_PRIORITY_VERSION,
@@ -2632,18 +2661,28 @@ def return_basis_series_for_result(result: Mapping[str, Any]) -> list[list] | No
     bm = result.get(context.get("result_key") or "benchmark") if context.get("result_key") else None
     bm_weights = (bm.get("weights_bps") if isinstance(bm, Mapping) else None) or {}
     weights = result.get("soll_weights_bps") or {}
+    no_dist = set(result.get("price_equals_total_return_series") or ())
     out = [
-        [_BUCKET_LABELS_DE.get(k, k), by_series.get(k)]
+        [_BUCKET_LABELS_DE.get(k, k), _display_basis(by_series.get(k), k in no_dist)]
         for k in _BUCKET_ORDER
         if k in by_series and (int(weights.get(k) or 0) > 0 or int(bm_weights.get(k) or 0) > 0)
     ]
     sub_meta = result.get("benchmark_sub_asset_meta") or {}
     if context.get("result_key") == "benchmark_sub_asset" and sub_meta:
         sub_weights = sub_meta.get("sub_weights_bps") or {}
+        sub_no_dist = set(sub_meta.get("price_equals_total_return_series") or ())
         for key, basis in (sub_meta.get("return_basis_by_series") or {}).items():
             if int(sub_weights.get(key) or 0) > 0:
-                out.append([SUB_ASSET_LABELS_DE.get(key, str(key).replace("_", " ")), basis])
+                out.append([SUB_ASSET_LABELS_DE.get(key, str(key).replace("_", " ")),
+                            _display_basis(basis, key in sub_no_dist)])
     return out
+
+
+def _display_basis(basis: str | None, no_distribution: bool) -> str | None:
+    """H-328: «PR» eines Instruments ohne Ausschuettung heisst in der Anzeige
+    ``PR_NO_DISTRIBUTION`` (Kursrendite = Gesamtrendite); die Rohbasis in
+    ``return_basis_by_series`` bleibt unveraendert «PR»."""
+    return "PR_NO_DISTRIBUTION" if no_distribution and basis == "PR" else basis
 
 
 def data_source_series_for_result(result: Mapping[str, Any]) -> list[list] | None:
