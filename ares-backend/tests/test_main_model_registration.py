@@ -454,7 +454,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # FeeScheduleSummary.currency und CostDisclosureResponse.pending_reason_code (optional);
 # kein Pfad geaendert. Feld-Diff api/openapi.json: 24 hinzugefuegte, 0 entfernte Zeilen
 # (export_openapi.py; TS-Typen per gen-api-types). Vorher 23ca7730...45693b92.
-GOLDEN_OPENAPI_SHA256 = "92a7265f82c2a37999113e16e06389aded54fb41c9383dda699ff5bfe6fdbd4e"
+# H-336 e: BacktestAnnualRowOut.benchmark_net_bps mit Beschreibung (Bedeutung bei
+# Benchmark vor Gebuehren); kein Feld/Pfad geaendert. Feld-Diff api/openapi.json:
+# 1 hinzugefuegte Zeile. Vorher 92a7265f...6fdbd4e.
+GOLDEN_OPENAPI_SHA256 = "22fdbfcc4ef78820ce5a3cbd02e568792e08f66c9e6d1f5b757e949593223a40"
 
 _PROBE = """
 import hashlib, json

@@ -845,7 +845,14 @@ class BacktestAnnualRowOut(_BacktestOpen):
     strategy_gross_bps: int
     strategy_net_bps: int
     benchmark_gross_bps: Optional[int] = None
-    benchmark_net_bps: Optional[int] = None
+    benchmark_net_bps: Optional[int] = Field(
+        None,
+        description=(
+            "Benchmark auf der Netto-Seite des Vergleichs. Ohne eigene Benchmark-Gebuehr gleich "
+            "benchmark_gross_bps (Beschriftung «vor Gebuehren»); dann ist comparison.net_equivalent "
+            "false und active_net_bps null (H-336, docs/methodology/2026-12-27-gebuehrenstaffel-waehrung.md)."
+        ),
+    )
     active_gross_bps: Optional[int] = None
     active_net_bps: Optional[int] = None
 

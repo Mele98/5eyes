@@ -432,8 +432,8 @@ def test_backtest_pdf_head_reads_strategy_fee_by_schedule(sf):  # noqa: F811
         mandate_name="Muster", advisor_name="Ärni", report_date=date(2026, 12, 27), base_currency="CHF",
         mandate_type="Anlageberatung", jurisdiction="CH"), data)
     flat = " ".join(" ".join((p.extract_text() or "").split()) for p in PdfReader(BytesIO(pdf)).pages)
-    assert "Strategie: Gebühr nach Staffel, auf dem Startvermögen effektiv 1.30 %" in flat  # Kopf
-    assert "Strategie, Gebühr nach Staffel" not in flat
+    assert "Strategie – Gebühr nach Staffel, auf dem Startvermögen effektiv 1.30 %" in flat  # Kopf (H-336 e)
+    assert "Strategie, Gebühr nach Staffel" not in flat and "Strategie: Gebühr" not in flat
 
 
 def test_amounts_in_texts_are_exact_never_truncated():
@@ -471,3 +471,177 @@ def test_daily_standard_window_without_full_year_has_metrics_or_a_reason(sf):  #
     for key in ("standard", "rolling_5", "rolling_10"):
         win = res["windows"][key]
         assert win["start_year"] is not None or (win["reason_code"] and win["note"]), (key, win)
+
+
+# ── H-336 (Prüfer A1175c, Runde 3) ──────────────────────────────────────────
+
+def _sensitivity_cost_rate(session_factory, monkeypatch, currency: str) -> float:
+    """annual_cost_rate, mit dem die Zielsensitivität den Solver aufruft."""
+    import services.optimizer.solver as optimizer_solver
+    import services.portfolio_engine as pe
+    from models.mandates import Mandate
+    from tests.fx_test_support import seed_attested_fx
+    from tests.test_goal_sensitivity_common_baseline_seed_leaks_delta import (
+        _capture_baseline_cubes, _run_sensitivity)
+    from tests.test_optimizer_phase6 import _seed_mandate
+
+    monkeypatch.setattr(pe.settings, "optimizer_mode", "stochastic")
+    advisor_id, _cid, mandate_id, _aid, goal_id = _seed_mandate(session_factory)
+    with session_factory() as s:
+        for policy in s.query(OptimizerPolicy).filter(OptimizerPolicy.is_current == 1).all():
+            policy.fee_model_json = _raw()
+        s.get(Mandate, mandate_id).base_currency = currency
+        seed_attested_fx(s, [currency])
+        s.commit()
+    _capture_baseline_cubes(monkeypatch)
+    stub, rates = optimizer_solver.run_solver, []
+
+    def recording(**kwargs):
+        rates.append(kwargs.get("annual_cost_rate"))
+        return stub(**kwargs)
+
+    monkeypatch.setattr(optimizer_solver, "run_solver", recording)
+    _run_sensitivity(session_factory, advisor_id, mandate_id, goal_id, target_delta_pct=10, horizon_delta_years=0)
+    assert rates
+    return rates[0]
+
+
+def test_goal_sensitivity_with_schedule_in_another_currency_is_gross(session_factory, monkeypatch):  # noqa: F811
+    """H-336 b: dieselbe Währungsregel wie Generate (Mutant C7)."""
+    assert _sensitivity_cost_rate(session_factory, monkeypatch, "EUR") == 0
+
+
+def test_goal_sensitivity_with_schedule_in_the_same_currency_deducts(session_factory, monkeypatch):  # noqa: F811
+    assert _sensitivity_cost_rate(session_factory, monkeypatch, "CHF") > 0
+
+
+def test_transaction_gap_is_named_once():
+    """H-336 a: «Transaktionskosten nicht ausweisbar» steht unter «Annahmen und
+    Datenqualität»; die Kostenwirkung verweist nur darauf."""
+    from services import cost_disclosure as cd
+
+    payload = cd.calculate_cost_disclosure(
+        advisory_wealth_rappen=100_000_000,
+        positions=[{"amount_rappen": 60_000_000, "weight_bps": 6_000, "ter_bps": 20},
+                   {"amount_rappen": 40_000_000, "weight_bps": 4_000, "ter_bps": None}],
+        fee_model={"management_fee_bps": 100}, vat={"liable": True, "rate_bps": 810},
+        cost_impact={"mu_bps": 400, "horizon_years": 20})
+    assert any(w.startswith(cd.TURNOVER_NOT_VALUED_TEXT) for w in payload["warnings"])
+    notes = payload["cost_impact_over_time"]["notes"]
+    assert ("Die Kosten sind mindestens so hoch: fehlende Produktkosten und Transaktionskosten "
+            "(siehe «Annahmen und Datenqualität») nicht erfasst.") in notes
+    every = " ".join(notes + payload["warnings"])
+    assert every.count("Transaktionskosten nicht") == 1 and "laufende Transaktionskosten" not in every
+
+
+def test_transaction_gap_without_panel_entry_is_named_in_the_note():
+    from services import cost_disclosure as cd
+
+    payload = cd.calculate_cost_disclosure(
+        advisory_wealth_rappen=100_000_000,
+        positions=[{"amount_rappen": 100_000_000, "weight_bps": 10_000, "ter_bps": 20}],
+        fee_model={"management_fee_bps": 100}, transaction_cost_bps=0,
+        cost_impact={"mu_bps": 400, "horizon_years": 20})
+    assert not any(w.startswith(cd.TURNOVER_NOT_VALUED_TEXT) for w in payload["warnings"])
+    assert "Die Kosten sind mindestens so hoch: laufende Transaktionskosten nicht erfasst." in \
+        payload["cost_impact_over_time"]["notes"]
+
+
+def _riy_and_paid(payload, years=20):
+    row = next(r for r in payload["cost_impact_over_time"]["rows"] if r["years"] == years)
+    return row["riy_bps_x100"], row["paid_costs_rappen"]
+
+
+@pytest.mark.parametrize("schedule", [False, True])
+def test_return_sentence_is_true_and_names_the_mandate_currency(schedule):
+    """H-336 c: tiefere Rendite -> Betrag tiefer; Prozent nur linear unverändert,
+    mit Staffel/Minimum eher höher. Währung des Mandats statt «Franken»."""
+    from services import cost_disclosure as cd
+
+    fee = {"schedule": {**SCHED, "currency": "EUR"}} if schedule else {"management_fee_bps": 100}
+
+    def run(mu):
+        return cd.calculate_cost_disclosure(
+            advisory_wealth_rappen=10_000_000,
+            positions=[{"amount_rappen": 10_000_000, "weight_bps": 10_000, "ter_bps": 20}],
+            fee_model=fee, currency="EUR", transaction_cost_bps=0,
+            cost_impact={"mu_bps": mu, "horizon_years": 20})
+
+    from core.fee_schedule import annual_fee_rappen
+
+    high, low = run(400), run(100)
+    (riy_h, paid_h), (riy_l, paid_l) = _riy_and_paid(high), _riy_and_paid(low)
+    assert paid_l < paid_h  # in EUR tiefer
+    notes = " ".join(high["cost_impact_over_time"]["notes"])
+    assert "Franken" not in notes and "in EUR" in notes
+    # Satz der Dienstleistung auf dem Vermögen nach 20 Jahren (kleiner bei tieferer Rendite)
+    agreement = fa.normalize_fee_agreement({**REST, **fee}) if schedule else {"rates": {"default_advisory_fee_bps": 100}}
+    v_h, v_l = (next(r for r in p["cost_impact_over_time"]["rows"] if r["years"] == 20)["net_rappen"]
+                for p in (high, low))
+    assert v_l < v_h
+    rate_h, rate_l = (Fraction(annual_fee_rappen(agreement, v), v) for v in (v_h, v_l))
+    if schedule:
+        assert rate_l > rate_h and riy_l > riy_h  # in Prozent höher
+        assert ct.COST_IMPACT_LIMIT_SCHEDULE_TEXT.format(currency="EUR") in notes
+    else:
+        assert abs(rate_l - rate_h) < Fraction(1, 10**6)  # in Prozent unverändert
+        assert ct.COST_IMPACT_LIMIT_TEXT.format(currency="EUR") in notes
+
+
+def test_backtest_pdf_head_names_the_currency_reason(sf):  # noqa: F811
+    """H-336 d: Grund schon im Kopf, nicht erst auf der letzten Seite."""
+    from datetime import date
+    from io import BytesIO
+
+    from pypdf import PdfReader
+
+    from models.mandates import Mandate
+    from routers.pdf_reports import _build_backtest_data
+    from services.pdf.base import PDFContext
+    from services.pdf.reportlab_renderer import ReportLabRenderer
+
+    mid = _mandate_with_schedule(sf, mandate_ccy="EUR", schedule_ccy=None)
+    with sf() as s:
+        data = _build_backtest_data(s.get(Mandate, mid), s, start_year=None, end_year=None,
+                                    benchmark_weights_bps=None)
+    pdf = ReportLabRenderer().render_backtest(PDFContext(
+        mandate_name="Muster", advisor_name="Ärni", report_date=date(2026, 12, 27), base_currency="EUR",
+        mandate_type="Anlageberatung", jurisdiction="CH"), data)
+    head = " ".join((PdfReader(BytesIO(pdf)).pages[1].extract_text() or "").split())
+    assert ("Strategie vor Gebühren – Gebührenstaffel in CHF, Mandat in EUR (siehe Hinweise)") in head
+
+
+def test_pdf_head_has_no_double_colon(sf):  # noqa: F811
+    from datetime import date
+    from io import BytesIO
+
+    from pypdf import PdfReader
+
+    from models.mandates import Mandate
+    from routers.pdf_reports import _build_backtest_data
+    from services.pdf.base import PDFContext
+    from services.pdf.reportlab_renderer import ReportLabRenderer
+
+    mid = _seed_schedule(sf)
+    with sf() as s:
+        data = _build_backtest_data(s.get(Mandate, mid), s, start_year=None, end_year=None,
+                                    benchmark_weights_bps=None)
+    pdf = ReportLabRenderer().render_backtest(PDFContext(
+        mandate_name="Muster", advisor_name="Ärni", report_date=date(2026, 12, 27), base_currency="CHF",
+        mandate_type="Anlageberatung", jurisdiction="CH"), data)
+    head = " ".join((PdfReader(BytesIO(pdf)).pages[1].extract_text() or "").split())
+    assert "Kosten: Strategie – Gebühr nach Staffel" in head and "Strategie: Gebühr" not in head
+
+
+def test_scope_limit_is_documented_and_in_the_editor():
+    """H-336 e: Grenze dokumentiert (docs/) und im Staffel-Editor sichtbar."""
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parents[2]
+    doc = (repo / "docs" / "methodology" / "2026-12-27-gebuehrenstaffel-waehrung.md").read_text("utf-8")
+    assert "FEE_SCHEDULE_CURRENCY_MISMATCH" in doc and "keinen Kostenausweis" in doc and "benchmark_net_bps" in doc
+    js = (repo / "ares-desktop" / "frontend" / "admin-fee-schedule.js").read_text("utf-8")
+    assert "Mandate in einer anderen Referenzwährung erhalten mit dieser Staffel keinen Kostenausweis" in js
+    from schemas.allocation import BacktestAnnualRowOut
+
+    assert "vor Gebuehren" in (BacktestAnnualRowOut.model_fields["benchmark_net_bps"].description or "")

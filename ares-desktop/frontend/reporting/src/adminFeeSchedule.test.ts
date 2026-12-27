@@ -126,6 +126,8 @@ describe('Gebührenstaffel-Editor', () => {
     expect(ccy.value).toBe('CHF');
     const labels = () => Array.from(document.querySelectorAll('#fee-schedule label > span')).map((n) => n.textContent);
     expect(labels()).toContain('bis CHF');
+    // H-336 e: Grenze im Editor sichtbar
+    expect(byId('fee-schedule-currency-scope').textContent).toContain('keinen Kostenausweis');
     expect(labels()).toContain('Mindestgebühr CHF pro Jahr (leer = keine)');
     ccy.value = 'EUR';
     ccy.dispatchEvent(new Event('change'));

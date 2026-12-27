@@ -1401,14 +1401,23 @@ COST_IMPACT_FIRST_YEAR_TEXT = (
 # H-324 P2-5: Lücken in einem Satz; {gaps} z. B. «Produktkosten für 12.5 % des
 # Volumens und laufende Transaktionskosten».
 COST_IMPACT_GAPS_TEXT = "Die Kosten sind mindestens so hoch: {gaps} nicht erfasst."
-# H-329 N3: die TER-Luecke steht schon unter «Annahmen und Datenqualität» --
-# hier nur noch der Verweis, keine zweite Nennung.
-COST_IMPACT_GAP_TER_SEE_ASSUMPTIONS_TEXT = "fehlende Produktkosten (siehe «Annahmen und Datenqualität»)"
+# H-329 N3 / H-336 a: Luecken, die schon unter «Annahmen und Datenqualität»
+# stehen (TER, Transaktionskosten), hier nur als Verweis -- jede einmal genannt.
+COST_IMPACT_GAP_SEE_ASSUMPTIONS_TEXT = "fehlende {items} (siehe «Annahmen und Datenqualität»)"
+COST_IMPACT_GAP_TER_ITEM = "Produktkosten"
+COST_IMPACT_GAP_TRANSACTION_ITEM = "Transaktionskosten"
 COST_IMPACT_GAP_TER_TEXT = "Produktkosten für {x} % des Volumens"
 COST_IMPACT_GAP_TRANSACTION_TEXT = "laufende Transaktionskosten"
+# H-336 c: Waehrung des Mandats statt «Franken»; mit Staffel/Mindest-/Pauschalgebuehr
+# ist der Satz nicht unveraendert (kleineres Vermoegen -> eher hoeherer Satz).
 COST_IMPACT_LIMIT_TEXT = (
     "Die Rendite ist eine Annahme und nicht garantiert. Mit einer tieferen Rendite sind die "
-    "Kosten in Prozent unverändert, in Franken etwas tiefer."
+    "Kosten in Prozent unverändert, in {currency} etwas tiefer."
+)
+COST_IMPACT_LIMIT_SCHEDULE_TEXT = (
+    "Die Rendite ist eine Annahme und nicht garantiert. Mit einer tieferen Rendite ist das "
+    "Vermögen kleiner: die Kosten in {currency} sind meist etwas tiefer, in Prozent wegen Staffel, "
+    "Mindest- oder Pauschalgebühr eher höher."
 )
 COST_IMPACT_SUPPLEMENT_TEXT = (
     "Zusatzinformation, keine gesetzliche Pflichtangabe; deterministisch, ohne Schwankung "
@@ -1475,6 +1484,10 @@ FEE_SCHEDULE_CURRENCY_MISMATCH_TEXT = (
     "hier nicht abgebildet."
 )
 BACKTEST_FEE_SCHEDULE_CURRENCY_TEXT = FEE_SCHEDULE_CURRENCY_MISMATCH_TEXT + " Backtest vor Gebühren."
+# H-336 d: Grund schon im Kopf des Backtest-PDF.
+BACKTEST_HEAD_FEE_SCHEDULE_CURRENCY_TEXT = (
+    "Strategie vor Gebühren – Gebührenstaffel in {schedule}, Mandat in {mandate} (siehe Hinweise)"
+)
 # Spiegel des Leaf-Texts core.fee_agreement.FEE_SCHEDULE_CURRENCY_MISMATCH_WHY
 # (Prognose-/A/B-Kostenbasis «vor Mandatsgebühren (…)»; Gleichheit per Test).
 FEE_SCHEDULE_CURRENCY_MISMATCH_WHY_TEXT = (

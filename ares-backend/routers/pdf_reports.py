@@ -3787,6 +3787,7 @@ def _build_backtest_data(
         relative_metrics=result.get("relative_metrics"),
         relative_comparison=result.get("comparison"),  # H-324 P1-2
         fee_schedule=result.get("fee_schedule"),  # H-324 P1-1 (b)
+        fee_schedule_not_applied=result.get("fee_schedule_not_applied"),  # H-336 d
     )
 
 

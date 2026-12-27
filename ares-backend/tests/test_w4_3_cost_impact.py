@@ -163,7 +163,9 @@ def test_disclosure_payload_carries_the_table_and_texts():
     assert block["intro"].startswith("Wirkung der Kosten über die Zeit (Annahme: erwartete Rendite 4.00 % p.a.")
     assert any("grösser als der Kostensatz" in n for n in block["notes"])
     # WM-13: laufende Transaktionskosten nicht erfasst -> ehrlich unvollständig
-    assert "Die Kosten sind mindestens so hoch: laufende Transaktionskosten nicht erfasst." in block["notes"]
+    # H-336 a: die Lücke steht unter «Annahmen und Datenqualität» (Depot nicht bewertet) -> Verweis
+    assert ("Die Kosten sind mindestens so hoch: fehlende Transaktionskosten (siehe «Annahmen und "
+            "Datenqualität») nicht erfasst.") in block["notes"]
     assert block["is_complete"] is False and block["transaction_costs_recorded"] is False
     assert [r["years"] for r in block["rows"]] == [1, 5, 10, 20]
 
@@ -195,8 +197,8 @@ def test_incomplete_ter_is_named_as_lower_bound():
     assert ReasonCode.COST_IMPACT_TER_INCOMPLETE.value in [r["reason_code"] for r in block["reasons"]]
     # H-329 N3/P2-5: die TER-Lücke steht unter «Annahmen und Datenqualität» (warnings);
     # die Kostenwirkung verweist nur darauf -- jede Lücke genau einmal im Dokument.
-    assert ("Die Kosten sind mindestens so hoch: fehlende Produktkosten (siehe «Annahmen und "
-            "Datenqualität») und laufende Transaktionskosten nicht erfasst.") in block["notes"]
+    assert ("Die Kosten sind mindestens so hoch: fehlende Produktkosten und Transaktionskosten "
+            "(siehe «Annahmen und Datenqualität») nicht erfasst.") in block["notes"]
     every = " ".join(block["notes"] + payload["warnings"])
     assert every.count("TER-Abdeckung ist unvollständig") == 1
     assert "Produktkosten für 20.0 %" not in every

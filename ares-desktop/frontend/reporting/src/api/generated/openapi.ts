@@ -8971,7 +8971,10 @@ export interface components {
             active_net_bps?: number | null;
             /** Benchmark Gross Bps */
             benchmark_gross_bps?: number | null;
-            /** Benchmark Net Bps */
+            /**
+             * Benchmark Net Bps
+             * @description Benchmark auf der Netto-Seite des Vergleichs. Ohne eigene Benchmark-Gebuehr gleich benchmark_gross_bps (Beschriftung «vor Gebuehren»); dann ist comparison.net_equivalent false und active_net_bps null (H-336, docs/methodology/2026-12-27-gebuehrenstaffel-waehrung.md).
+             */
             benchmark_net_bps?: number | null;
             /** Strategy Gross Bps */
             strategy_gross_bps: number;

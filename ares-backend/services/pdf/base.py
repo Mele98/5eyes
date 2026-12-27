@@ -773,6 +773,8 @@ class BacktestData:
     relative_comparison: Mapping[str, object] | None = None
     # H-324 P1-1 (b): Staffel im Backtest (Kostenhinweis nennt sie und ihre Abzugsregel).
     fee_schedule: Mapping[str, object] | None = None
+    # H-336 d: Staffel in anderer Waehrung nicht angewendet (Grund im Kopf).
+    fee_schedule_not_applied: Mapping[str, object] | None = None
 
 
 @runtime_checkable

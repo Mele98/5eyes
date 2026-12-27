@@ -15,6 +15,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import CondPageBreak, Flowable, KeepTogether, PageBreak, Paragraph, Spacer
 
 from core.customer_terms import (
+    BACKTEST_HEAD_FEE_SCHEDULE_CURRENCY_TEXT,  # H-336 d
     BACKTEST_ANNUAL_TABLE_TEXT,
     BACKTEST_CAGR_DIFF_TEXT,
     BACKTEST_FEE_ROUNDING_NOTE_TEXT,
@@ -737,11 +738,16 @@ def _deducted_text(data, side: str) -> str:
 def _head_cost_text(data: BacktestData) -> str:
     """Kostenbasis je Seite in einer Zeile (Kopf der Hauptseite)."""
     if data.fee_basis == FEE_BASIS_AGREEMENT and int(data.strategy_fee_bps or 0) > 0:
-        # H-329 N5: mit Staffel «Strategie: Gebühr nach Staffel …» (flüssig lesbar).
-        sep = ": " if getattr(data, "fee_schedule", None) else " "
+        # H-329 N5 / H-336 e: mit Staffel «Strategie – Gebühr nach Staffel …»
+        # (nach «Kosten:» kein zweiter Doppelpunkt).
+        sep = " – " if getattr(data, "fee_schedule", None) else " "
         strategy = f"Strategie{sep}{_deducted_text(data, 'strategy')} gemäss Vereinbarung"
     elif data.fee_basis == FEE_BASIS_AGREEMENT:
         strategy = "Strategie 0.00 % p.a. gemäss Vereinbarung"
+    elif isinstance(getattr(data, "fee_schedule_not_applied", None), Mapping):
+        blocked = data.fee_schedule_not_applied
+        strategy = BACKTEST_HEAD_FEE_SCHEDULE_CURRENCY_TEXT.format(
+            schedule=blocked.get("schedule_currency"), mandate=blocked.get("reference_currency"))
     else:
         strategy = "Strategie vor Gebühren"
     parts = [strategy]

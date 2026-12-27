@@ -1304,6 +1304,8 @@ def calculate_cost_disclosure(
             ter_coverage_bps=ter_coverage_bps,
             ter_fully_known=ter_fully_known,
             ter_gap_in_warnings=invested_amount > 0,  # dann steht die TER-Luecke in ``warnings``
+            transaction_gap_in_warnings=any(str(w).startswith(TURNOVER_NOT_VALUED_TEXT) for w in warnings),
+            currency=currency,
             mu_bps=cost_impact.get("mu_bps"),
             horizon_years=cost_impact.get("horizon_years"),
             ic_released=cost_impact.get("ic_released", True),
@@ -1425,6 +1427,8 @@ def _cost_impact_block(
     horizon_years: Any,
     ic_released: bool,
     ter_gap_in_warnings: bool = False,
+    transaction_gap_in_warnings: bool = False,
+    currency: str = "CHF",
 ) -> dict[str, Any]:
     """H-314 W4-3: Tabelle «Wirkung der Kosten über die Zeit» (core.cost_impact).
 
@@ -1473,16 +1477,24 @@ def _cost_impact_block(
         notes[-1] = _terms.COST_IMPACT_RIY_SCHEDULE_MINIMUM_TEXT
     notes.append(_terms.COST_IMPACT_FIRST_YEAR_TEXT)
     gaps: list[str] = []
+    referenced: list[str] = []  # H-336 a: schon unter «Annahmen und Datenqualität»
     if not ter_fully_known:
         missing = 10_000 - max(0, min(10_000, int(ter_coverage_bps)))
         ter_text = _terms.COST_IMPACT_TER_INCOMPLETE_TEXT.format(x=f"{missing / 100:.1f}")
         reasons.append({"reason_code": ReasonCode.COST_IMPACT_TER_INCOMPLETE.value, "text": ter_text})
         # H-329 N3: der Ausweis nennt die TER-Luecke unter «Annahmen und
         # Datenqualität»; die Kostenwirkung verweist nur darauf (einmal genannt).
-        gaps.append(_terms.COST_IMPACT_GAP_TER_SEE_ASSUMPTIONS_TEXT if ter_gap_in_warnings
-                    else _terms.COST_IMPACT_GAP_TER_TEXT.format(x=f"{missing / 100:.1f}"))
+        if ter_gap_in_warnings:
+            referenced.append(_terms.COST_IMPACT_GAP_TER_ITEM)
+        else:
+            gaps.append(_terms.COST_IMPACT_GAP_TER_TEXT.format(x=f"{missing / 100:.1f}"))
     if transaction_bps is None:
-        gaps.append(_terms.COST_IMPACT_GAP_TRANSACTION_TEXT)
+        if transaction_gap_in_warnings:
+            referenced.append(_terms.COST_IMPACT_GAP_TRANSACTION_ITEM)
+        else:
+            gaps.append(_terms.COST_IMPACT_GAP_TRANSACTION_TEXT)
+    if referenced:
+        gaps.insert(0, _terms.COST_IMPACT_GAP_SEE_ASSUMPTIONS_TEXT.format(items=" und ".join(referenced)))
     if gaps:
         # P2-5 (H-324): Luecken in EINEM Satz (Untergrenze), keine Doppelung.
         notes.append(_terms.COST_IMPACT_GAPS_TEXT.format(gaps=" und ".join(gaps)))
@@ -1490,7 +1502,8 @@ def _cost_impact_block(
         notes.append(_terms.COST_IMPACT_MINIMUM_FEE_LIMIT_TEXT)
     supplement = _terms.COST_IMPACT_SUPPLEMENT_TEXT
     if mu is not None:
-        notes.append(_terms.COST_IMPACT_LIMIT_TEXT)
+        notes.append((_terms.COST_IMPACT_LIMIT_TEXT if fee_schedule is None
+                      else _terms.COST_IMPACT_LIMIT_SCHEDULE_TEXT).format(currency=currency))
         if not ic_released:
             supplement = f"{_terms.IC_UNRELEASED_FOOTER}. {supplement}"  # H-329 N3: eine Zeile
     notes.append(supplement)

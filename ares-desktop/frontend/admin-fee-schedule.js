@@ -128,6 +128,11 @@
     head.appendChild(labelled('Modus', mode));
     head.appendChild(labelled('Währung der Beträge (gilt nur für Mandate in dieser Referenzwährung)', currency));
     body.appendChild(head);
+    // H-336 e: Grenze sichtbar (Hauspolitik = eine Staffel fuer alle Mandate).
+    var scope = make('div', null, 'Mandate in einer anderen Referenzwährung erhalten mit dieser Staffel keinen Kostenausweis; Backtest und Prognose rechnen dort vor Gebühren. Beträge werden nie umgerechnet.');
+    scope.id = 'fee-schedule-currency-scope';
+    scope.style.cssText = 'font-size:12px;color:var(--n6)';
+    body.appendChild(scope);
     var tiers = make('div');
     tiers.id = 'fee-schedule-tiers';
     tiers.style.cssText = 'display:grid;gap:6px';
