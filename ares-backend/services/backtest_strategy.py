@@ -2497,9 +2497,12 @@ def relative_backtest_payload(result: Mapping[str, Any], benchmark_key: str | No
                 s_ret, b_ret, int(s_exact["periods_per_year"]), span_years=s_span), result)
             if basis == "net" and not comparison["net_equivalent"] and block[basis]["reason_code"] is None:
                 _mark_not_equivalent(block[basis])
-        if out_windows[key]["start_year"] is None and span is not None and block.get("gross"):
-            # Tagesmodus ohne volles Jahr: der Grund steht beim Fenster (App/PDF zeigen ihn).
-            out_windows[key].update(reason_code=block["gross"]["reason_code"], note=block["gross"]["note"])
+        if (out_windows[key]["start_year"] is None and span is not None and block.get("gross")
+                and block["gross"]["reason_code"] == ReasonCode.BACKTEST_PERIOD_TOO_SHORT.value):
+            # Tagesmodus ohne volles Jahr (immer unter der Mindestdauer, BT-08): der
+            # Grund steht beim Fenster (App/PDF zeigen ihn).
+            out_windows[key].update(reason_code=ReasonCode.BACKTEST_PERIOD_TOO_SHORT.value,
+                                    note=block["gross"]["note"])
         relative[key] = block
     return {"windows": out_windows, "annual_table": table, "relative_metrics": relative,
             "comparison": comparison}
