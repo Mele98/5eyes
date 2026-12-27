@@ -427,6 +427,7 @@ def test_admin_status_and_app_show_the_calendar_notice():
     js = (_P(__file__).resolve().parents[2] / "ares-desktop" / "frontend" / "ares-main-12.js").read_text("utf-8")
     body = js[js.index("function renderAdminAssetClassPriceStatus"):]
     body = body[: body.index("\nfunction ")]
-    assert "payload.trading_calendar.notice" in body and "escapeHtml(calNotice)" in body
+    # Text nur als textContent (kein HTML-Einfuegepunkt, H-217-Ratsche).
+    assert "payload.trading_calendar.notice" in body and "calEl.textContent = 'Handelskalender: ' + calNotice" in body
     doc = _P(__file__).resolve().parents[2] / "docs" / "HANDELSKALENDER_JAHRESPFLEGE.md"
     assert "CALENDAR_CONFIRMED_THROUGH_YEAR" in doc.read_text("utf-8")
