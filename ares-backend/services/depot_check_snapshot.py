@@ -46,6 +46,7 @@ from core.customer_terms import sector_labels
 from core.fee_agreement import SIDE_BENCHMARK, SideFeeInvalid, depot_cost_comparison, parse_side_fee_json  # H-316
 from core.reason_codes import DomainError
 from services.depot_check import _select_latest_run, compute_depot_check, has_external_holdings, provider_fee_depots_valued
+from services.depot_check import IST_STATUS_COMPLETE, depot_check_view, fixed_reserve_notes, ist_bucket_display
 from services.holdings_valuation import (
     ValuationError,
     ValuationProjection,
@@ -99,6 +100,15 @@ _INPUT_KEYS_BY_VERSION = {
     DEPOT_CHECK_ANALYSIS_VERSION_V2: _INPUT_KEYS_V2,
     DEPOT_CHECK_ANALYSIS_VERSION: _INPUT_KEYS,
 }
+#: Integration 4a: V3 bindet alle integrierten Pakete -- Inputs V2 +
+#: Seitengebuehren (#1165) + CMA des Tracking Errors (#1166); Ergebnis V2 +
+#: Tracking Error/Bonitaet (#1166) + Depotbasis und Anzeige (#1167, H-318b:
+#: ``depot_basis``, ``buckets[*].depot_basis``, ``ist_anzeige``,
+#: ``band_hinweise``; ``display_amounts.hinweis`` folgt aus dem gebundenen
+#: Kostenausweis). Anzeigefelder, die aeltere gespeicherte Analysen (V1/V2, V3
+#: vor #1167) nicht haben, leitet ``stored_display_fields`` NUR aus dem
+#: gespeicherten Ergebnis ab -- eine Funktion fuer API/App und PDF.
+V3_DISPLAY_FIELDS = ("depot_basis", "ist_anzeige", "band_hinweise")
 #: H-314: Kennzahlen, die erst ab Version 3 im Ergebnis stehen.
 _V3_RESULT_BLOCKS = (
     ("bond_credit_quality", _terms.CREDIT_QUALITY_TITLE),
@@ -373,7 +383,31 @@ def public_depot_check_payload(analysis: dict) -> dict:
     for key, title in _V3_RESULT_BLOCKS:
         if key not in payload:
             payload[key] = not_computed_block(title)
+    # Integration 4a: Anzeigefelder von #1167 fuer aeltere Analysen aus dem
+    # gespeicherten Ergebnis (wie das PDF), nur in der Antwort.
+    for key, value in stored_display_fields(analysis["result"], analysis.get("currency")).items():
+        payload.setdefault(key, value)
     return payload
+
+
+def stored_display_fields(result: Mapping, currency=None) -> dict:
+    """Anzeigefelder eines gespeicherten Depot-Checks (Integration 4a).
+
+    Traegt das Ergebnis die Felder (V3 ab #1167), gelten sie unveraendert.
+    Sonst (V1/V2, V3 vor #1167): keine Depotbasis (die Strategiequoten gelten),
+    IST-Anzeige und Punktband-Hinweise aus den GESPEICHERTEN Anlageklassen und
+    der Waehrung der Analyse -- nie live nachgerechnet, damit API/App und PDF
+    dasselbe zeigen und ein spaeteres Rendern bitgleich ist."""
+    if all(key in result for key in V3_DISPLAY_FIELDS):
+        return {key: result[key] for key in V3_DISPLAY_FIELDS}
+    buckets = result.get("buckets") or {}
+    complete = result.get("ist_bewertung_status") == IST_STATUS_COMPLETE
+    return {
+        "depot_basis": None,
+        "ist_anzeige": (ist_bucket_display(depot_check_view(buckets), result.get("total_advisory_wealth_rappen"))
+                        if complete else None),
+        "band_hinweise": [] if result.get("soll_ausgeblendet") else fixed_reserve_notes(buckets, currency),
+    }
 
 
 def not_computed_block(title: str) -> dict:

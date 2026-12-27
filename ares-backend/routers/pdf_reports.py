@@ -59,7 +59,7 @@ from services.cost_disclosure import build_cost_disclosure, fee_agreement_missin
 from core import sustainability_preference as sustainability
 from core.reason_codes import DomainError, ReasonCode
 from services.portfolio_engine_payload import ESG_CUSTOMER_CLAIM_LABELS, run_ter_lookup
-from services.depot_check import depot_check_view, fixed_reserve_notes, ist_bucket_display, wealth_basis_breakdown
+from services.depot_check import fixed_reserve_notes, wealth_basis_breakdown
 from services.portfolio_data_release_gate import holdings_age_note, mark_stale_external_values
 from services.recommendation_release_gate import (
     firm_display_name,
@@ -3099,6 +3099,7 @@ def _build_depotcheck_data(
         cma_binding_of,
         holdings_changed_note,
         holdings_changed_since_analysis,
+        stored_display_fields,
     )
 
     dc, projection_gate = gate or _depotcheck_gate(mandate, db)
@@ -3169,6 +3170,8 @@ def _build_depotcheck_data(
     # H-310b (Pruefer B 5.2): Bewertungsdatum je Fremdtitel gegen PORTFOLIO-DATA-001.
     external_rows, stale_value_notes = mark_stale_external_values(
         list(dc.get("fremdbestand") or []), identity.get("as_of") or date.today().isoformat())
+    shown = stored_display_fields(dc, identity.get("currency")) if analysis is not None else None
+    basis_note = ((shown["depot_basis"] if shown is not None else dc.get("depot_basis")) or {}).get("hinweis")
     return DepotCheckData(
         mandate_number=str(getattr(mandate, "mandate_number", "") or "") or None,
         total_advisory_wealth_rappen=int(
@@ -3284,14 +3287,16 @@ def _build_depotcheck_data(
             else None),
         # H-318b P2-2/P2-3: die Anzeige der Analyse (wie App/API); aeltere
         # gespeicherte Analysen ohne ``ist_anzeige`` rechnen sie gleich nach.
-        ist_display=((dc.get("ist_anzeige") or ist_bucket_display(
-            depot_check_view(dc.get("buckets") or {}), dc.get("total_advisory_wealth_rappen")))
-            if analysis is not None and dc.get("ist_bewertung_status") == "vollstaendig" else None),
-        band_notes=([note for note in [(dc.get("depot_basis") or {}).get("erlaeuterung")] if note]
+        # Integration 4a: eine gespeicherte Analyse zeigt ihre gespeicherten
+        # Anzeigefelder; aeltere ohne #1167-Felder dieselbe Ableitung wie die
+        # API (services.depot_check_snapshot.stored_display_fields).
+        ist_display=(shown["ist_anzeige"] if shown is not None else None),
+        band_notes=([note for note in shown["band_hinweise"] if note != basis_note] if shown is not None else
+                    [note for note in [(dc.get("depot_basis") or {}).get("erlaeuterung")] if note]
                     + fixed_reserve_notes(dc.get("buckets") or {}, getattr(mandate, "base_currency", None)))
         if not dc.get("soll_ausgeblendet") else [],
         # H-318b (A318b2 P2-2): Basis bzw. typisierter Grund, direkt unter der Tabelle.
-        depot_basis_note=(dc.get("depot_basis") or {}).get("hinweis"),
+        depot_basis_note=basis_note,
     )
 
 
