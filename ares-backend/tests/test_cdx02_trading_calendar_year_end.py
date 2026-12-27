@@ -562,7 +562,9 @@ def test_h341_daily_bars_on_closed_days_are_ignored_when_flat(sf, phantom_moves,
 
 def test_h341_pdf_shows_carried_fx_note_at_total_return_and_end_value(sf):
     """H-341 P2-E im PDF: Fussnote «¹» an Gesamtrendite und Endwert."""
-    import pymupdf
+    import io
+
+    from pypdf import PdfReader
 
     from models.mandates import Mandate
     from routers.pdf_reports import _build_backtest_data
@@ -579,7 +581,7 @@ def test_h341_pdf_shows_carried_fx_note_at_total_return_and_end_value(sf):
     ctx = PDFContext(mandate_name="T", advisor_name="A", report_date=date(2026, 12, 27),
                      base_currency="CHF", mandate_type="Anlageberatung", jurisdiction="CH")
     pdf = ReportLabRenderer().render_backtest(ctx, data)
-    text = " ".join(" ".join(p.get_text() for p in pymupdf.open(stream=pdf, filetype="pdf")).split())
+    text = " ".join(" ".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(pdf)).pages).split())
     assert "Gesamtrendite ¹" in text and "Endwert ¹" in text
     assert ("¹ Gesamtrendite und Endwert: Devisenkurs USD am 31.12.2024 nicht erfasst, verwendet ist "
             "der Kurs vom 30.12.2024.") in text
