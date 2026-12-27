@@ -4008,7 +4008,7 @@ function btRender(data){
   // MC-CONTEXT-001 (#691): Soll ausgeblendet -> Hinweis via data.warnings, Benchmark bleibt.
   var btHasSoll = !!data.soll;
   if(!btHasSoll && !data.benchmark){
-    btRenderWarnings(data.warnings || []);
+    btRenderWarnings(data.warnings || [], data.advisor_notes || []);
     if(meta) meta.textContent = '';
     document.getElementById('bt-wealth-chart').innerHTML = '';
     document.getElementById('bt-drawdown-chart').innerHTML = '';
@@ -4092,7 +4092,7 @@ function btRender(data){
   });
 
   btRenderMetricsTable(data, showRebal, showNoRebal);
-  btRenderWarnings(data.warnings || []);
+  btRenderWarnings(data.warnings || [], data.advisor_notes || []);
 }
 
 function btRenderMetricsTable(data, showRebal, showNoRebal){
@@ -4176,16 +4176,6 @@ function downloadBacktestPdf(){
   if(fees.benchmark > 0) qs.push('benchmark_fee_bps=' + fees.benchmark);
   qs.push('resolution=' + encodeURIComponent(btReadResolution()));
   downloadServerPdf('backtest', qs.length ? qs.join('&') : null);
-}
-
-function btRenderWarnings(warnings){
-  var el = document.getElementById('bt-warnings');
-  if(!el) return;
-  if(!warnings || !warnings.length){ el.innerHTML = ''; return; }
-  var html = '<div style="background:rgba(146,64,14,0.08);border-left:3px solid var(--neg);padding:8px 10px;border-radius:4px;margin-top:8px"><div style="font-size:12px;font-weight:700;color:var(--n8);margin-bottom:4px;text-transform:uppercase;letter-spacing:0.06em">Hinweise</div>';
-  html += warnings.map(function(w){ return '<div style="font-size:12px;color:var(--n7);padding:2px 0">⚠ ' + escapeHtml(w) + '</div>'; }).join('');
-  html += '</div>';
-  el.innerHTML = html;
 }
 
 // SVG-Line-Chart (kein external dep). Pflegt eine konsistente x/y-Skala.
@@ -4550,7 +4540,8 @@ function renderAdminAssetClassPriceStatus(payload) {
   if (summaryEl) {
     summaryEl.innerHTML = adminPill(complete ? 'vollständig' : 'Lücken', complete ? 'ok' : 'warn')
       + '<span style="margin-left:8px">' + loaded + ' von ' + keys.length + ' Anlageklassen mit Tagesdaten. '
-      + fmtLocaleCH(totalPoints) + ' Datenpunkte insgesamt.</span>';
+      + fmtLocaleCH(totalPoints) + ' Datenpunkte insgesamt.</span>'
+      + (payload && payload.unknown_basis_notice ? '<div data-acp-unknown-basis="1" style="margin-top:6px">' + adminPill('neu laden', 'warn') + '<span style="margin-left:8px">' + escapeHtml(payload.unknown_basis_notice) + '</span></div>' : '');  // H-328 Runbook: Basis «unbekannt»
   }
   if (gridEl) {
     gridEl.innerHTML = keys.map(function(ac) {

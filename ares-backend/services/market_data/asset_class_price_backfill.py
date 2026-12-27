@@ -259,8 +259,11 @@ def _backfill_fx_series(
 # verkettbar, wenn alle Zeilen denselben Anbieter, dieselbe Basis und -- bei
 # TR -- denselben Bereinigungsstand haben. Der Backfill laedt deshalb immer das
 # ganze Fenster der gespeicherten Reihe mit und vergleicht die gemeinsamen Tage:
-#   * gleich (hoechstens SEAM_TOLERANCE_RAPPEN Abweichung je Tag, Rundung des
-#     Rappen-Speichers): verlaengern -- neue Tage erben den Bereinigungsstand,
+#   * gleich (je Tag hoechstens max(1 Rp., 1 bp des Kurses) Abweichung, Rundung
+#     des Rappen-Speichers, UND in der Summe ueber alle gemeinsamen Tage
+#     hoechstens max(1 Rp., 1 bp der Summe) -- eine rueckwirkende Umskalierung
+#     verschiebt alle Tage gleichsinnig und faellt so auch bei einem Kurs von
+#     5 USD auf, wo 1 Rp. je Tag 20 bp waere; Pruefer A1177 P2-2): verlaengern -- neue Tage erben den Bereinigungsstand,
 #     bestehende Zeilen bleiben unveraendert (kein neuer Zeitstempel);
 #   * verschieden (neue Ausschuettung skaliert die bereinigte Reihe rueckwirkend
 #     um, anderer Anbieter, andere Basis, Altbestand ohne Herkunft): mit
@@ -272,6 +275,7 @@ def _backfill_fx_series(
 # eine Zeile zu schreiben.
 # ---------------------------------------------------------------------------
 SEAM_TOLERANCE_RAPPEN = 1
+SEAM_TOLERANCE_BPS = 1
 SERIES_COVERAGE_SLACK_DAYS = 7  # wie backtest_data.DAILY_MAX_GAP_DAYS (Feiertagsbloecke)
 REFUSAL_CAUSES = ("provider_mixed", "adjustment_partial", "basis_downgrade",
                   "gap_fill_incompatible", "reload_incomplete")
@@ -288,7 +292,8 @@ _REFUSAL_TEXTS = {
     ),
     "reload_incomplete": (
         "Der neue Abruf deckt das gespeicherte Fenster nicht ab; die Reihe kann nicht einheitlich "
-        "ersetzt werden. Nichts geschrieben."
+        "ersetzt werden. Nichts geschrieben. Soll die Reihe bewusst gekürzt werden: per Vier-Augen-Antrag "
+        "«Gespeicherte Tagesreihe verwerfen» verwerfen und danach neu laden."
     ),
 }
 
@@ -327,6 +332,11 @@ def _fresh_series(asset_class: str, bars) -> tuple[dict, str | None, str | None,
     return fresh, next(iter(providers), None), next(iter(bases), None), currency, None
 
 
+def _seam_tolerance(stored_rappen: int) -> float:
+    """max(1 Rp., 1 bp des gespeicherten Kurses bzw. der Summe)."""
+    return max(SEAM_TOLERANCE_RAPPEN, abs(stored_rappen) * SEAM_TOLERANCE_BPS / 10_000)
+
+
 def plan_series_write(existing, fresh: Mapping[str, tuple], *, provider: str | None, basis: str | None,
                       overwrite: bool) -> tuple[str | None, dict | None]:
     """H-328 P0-1b: ``("inserted" | "extended" | "replaced", None)`` oder
@@ -339,7 +349,12 @@ def plan_series_write(existing, fresh: Mapping[str, tuple], *, provider: str | N
     epochs = {r.adjustment_as_of for r in existing}
     same_kind = not legacy and kinds == {(provider, basis)} and (basis != RETURN_BASIS_TR or len(epochs) == 1)
     overlap = [r for r in existing if r.price_date in fresh]
-    deviations = [r for r in overlap if abs(int(r.close_rappen) - int(fresh[r.price_date][0])) > SEAM_TOLERANCE_RAPPEN]
+    deviations = [r for r in overlap
+                  if abs(int(r.close_rappen) - int(fresh[r.price_date][0])) > _seam_tolerance(int(r.close_rappen))]
+    drift = sum(int(fresh[r.price_date][0]) - int(r.close_rappen) for r in overlap)
+    if overlap and not deviations and abs(drift) > _seam_tolerance(sum(int(r.close_rappen) for r in overlap)):
+        # gleichsinnige Verschiebung aller Tage (Umskalierung) -> erster Tag als Beleg
+        deviations = [next(r for r in overlap if int(fresh[r.price_date][0]) != int(r.close_rappen))]
     if same_kind and overlap and not deviations:
         return "extended", None
     detail = {"legacy_rows": sum(1 for r in existing if r.return_basis is None),

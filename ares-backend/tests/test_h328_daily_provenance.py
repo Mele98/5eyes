@@ -278,7 +278,10 @@ def test_segments_that_do_not_match_are_never_spliced(sf, second, cause):
     res = _run(sf, mid, resolution="daily")
     assert res["blocked"]["reason_code"] == ReasonCode.BACKTEST_DAILY_SERIES_SPLICED.value
     assert res["blocked"]["cause"] == cause
-    assert "Obligationen" in res["blocked"]["message"] and "neu laden" in res["blocked"]["message"]
+    assert "Obligationen" in res["blocked"]["message"] and "neu laden" not in res["blocked"]["message"]
+    # H-337 P2-6: die Handlungsanweisung steht nur fuer die Beratung (App/API).
+    action = res["blocked"]["advisor_action"]
+    assert "neu laden" in action and res["advisor_notes"] == [action]
 
 
 @pytest.mark.parametrize("raw_cur,cause", [

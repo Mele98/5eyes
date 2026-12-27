@@ -16,6 +16,7 @@ from models.snapshots import AssetClassAnnualReturn, AssetClassPriceHistory
 from models.users import User
 from services.market_data.annual_returns_backfill import (
     KNOWN_RETURN_CURRENCIES,
+    MANUAL_SOURCE_PREFIX,
     RETURN_BASIS_VALUES,
     is_completed_year,
     normalize_basis,
@@ -910,7 +911,10 @@ def upsert_annual_return(
             detail="return_bps ausserhalb plausibler Bandbreite (-10000 bis 100000 bps, "
                    "entspricht -100% bis +1000%).",
         )
-    source = str(body.get('source') or 'admin')
+    # H-328 P2-4 (Pruefer A1177): die Quelle einer Admin-Eingabe ist fest
+    # ``manual:<Konto>``; eine frei gewaehlte Angabe (z. B. «backfill:GLD»)
+    # koennte sonst Systemabruf und Positivliste der Gesamtrendite vortaeuschen.
+    source = f"{MANUAL_SOURCE_PREFIX}{current_user.id}"
     # H-292 BT-12: Waehrung und Renditebasis gehoeren zum Wert. Optional
     # (bestehende Maske sendet sie nicht); fehlen sie, bleibt die Zeile
     # unbelegt (NULL) und Verbraucher behandeln sie fail-closed -- nie
@@ -1057,7 +1061,37 @@ def get_asset_class_prices_status(
          "provenance_recorded": prov is not None and basis is not None}
         for ac, src, prov, sym, basis, epoch, first, last, cnt in segments
     ]
-    return {"coverage": coverage, "complete": complete, "segments": provenance}
+    # H-328 Runbook (Pruefer A1177): Reihen mit Renditebasis «unbekannt»
+    # (Altbestand ohne Herkunft) rechnen weder Backtest noch Benchmark -- die
+    # Administration sieht sie hier namentlich (Tageskurse je Segment,
+    # Jahresrenditen je Klasse) und laedt sie mit «überschreiben» neu.
+    unknown_daily = [
+        {"asset_class": p["asset_class"], "source": p["source"], "first": p["first"], "last": p["last"],
+         "points": p["points"]}
+        for p in provenance if not p["provenance_recorded"]
+    ]
+    unknown_annual = [
+        {"asset_class": ac, "sub_asset_class": sub, "first_year": int(lo), "last_year": int(hi), "rows": int(cnt)}
+        for ac, sub, lo, hi, cnt in (
+            db.query(AssetClassAnnualReturn.asset_class, AssetClassAnnualReturn.sub_asset_class,
+                     func.min(AssetClassAnnualReturn.year), func.max(AssetClassAnnualReturn.year),
+                     func.count(AssetClassAnnualReturn.id))
+            .filter(AssetClassAnnualReturn.return_basis.is_(None))
+            .group_by(AssetClassAnnualReturn.asset_class, AssetClassAnnualReturn.sub_asset_class)
+            .order_by(AssetClassAnnualReturn.asset_class, AssetClassAnnualReturn.sub_asset_class)
+            .all()
+        )
+    ]
+    parts = [f"Tageskurse {u['asset_class']} ({u['source']}, {u['first']} bis {u['last']})" for u in unknown_daily]
+    parts += [f"Jahresrenditen {u['sub_asset_class'] or u['asset_class']} ({u['first_year']}–{u['last_year']})"
+              for u in unknown_annual]
+    notice = (
+        "Renditebasis «unbekannt» (Altbestand ohne Herkunft): " + "; ".join(parts) + ". Backtest und "
+        "Benchmark rechnen mit diesen Reihen nicht. Jahresrenditen und Tageskurse mit «überschreiben» neu "
+        "laden (Runbook docs/deploy/runbook-h328-renditereihen-neu-laden.md)."
+    ) if parts else None
+    return {"coverage": coverage, "complete": complete, "segments": provenance,
+            "unknown_basis": {"daily": unknown_daily, "annual": unknown_annual}, "unknown_basis_notice": notice}
 
 
 @router.post('/asset-class-prices/backfill')

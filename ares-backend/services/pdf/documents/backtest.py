@@ -541,6 +541,7 @@ def _notices(ctx, data: BacktestData) -> list[dict]:
         daily_price_provenance=data.daily_price_provenance,
         benchmark_side_fee=data.benchmark_side_fee,
         comparison_equivalence=data.comparison_equivalence,
+        blocked=bool(data.blocked),
     )
 
 

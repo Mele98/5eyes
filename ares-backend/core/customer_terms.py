@@ -748,8 +748,40 @@ BACKTEST_PRICE_RETURN_ONLY_TEXT = (
     "Für {parts} fehlt eine belegte Gesamtrendite ({what}). Backtest und Benchmark rechnen "
     "nur mit Gesamtrenditen (Erträge wieder angelegt), weil eine Kursrendite die "
     "Wertentwicklung ausschüttender Anlagen unterschätzt; der {scope} wird deshalb nicht "
-    "gerechnet. Bitte für diese Reihen eine Gesamtrendite laden."
+    "gerechnet."
 )
+# H-328 P2-6 (Pruefer A1177): Handlungsanweisungen richten sich an Beratung und
+# Administration -- nur in API und App (``advisor_action``/``advisor_notes``),
+# nie im Kunden-PDF.
+ADVISOR_ACTION_LOAD_TOTAL_RETURN = "Für diese Reihen in der Administration eine Gesamtrendite laden."
+ADVISOR_ACTION_RELOAD_SERIES = "Die Reihe in der Administration vollständig neu laden (überschreiben)."
+ADVISOR_ACTION_REVIEW_SERIES = "Die Reihe in der Administration prüfen und neu laden."
+ADVISOR_ACTION_MAINTAIN_DAILY = "Tageskurse in der Administration pflegen."
+BACKTEST_DAILY_FALLBACK_TEXT = (
+    "Keine ausreichenden täglichen Kursdaten vorhanden — der Backtest wird auf jährlicher "
+    "Auflösung gerechnet."
+)
+# H-328 A1 (Pruefer A1177): Kundenhinweis zu mehreren Abrufen derselben Reihe,
+# ohne Quellcodes und Ticker (Einzelheiten nur fuer die Beratung und in der API).
+NOTICE_PRICE_SOURCE_CONFLICT = (
+    "Für die Tageskurse {series} lagen mehrere Abrufe vor; verwendet wurde je Reihe durchgehend "
+    "{which}, ohne tageweisen Wechsel zwischen den Abrufen."
+)
+NOTICE_PRICE_SOURCE_WHICH = {True: "der vollständigere Abruf", False: "der Abruf mit Vorrang nach fester Regel"}
+NOTICE_FX_SOURCE_CONFLICT = (
+    "Für {days} lagen Wechselkurse aus mehreren Abrufen mit abweichenden Werten "
+    "vor; verwendet wurde je Stichtag der Kurs mit Vorrang nach fester Regel."
+)
+
+
+def price_source_conflict_notice(labels: list | tuple, *, most_complete: bool) -> str:
+    return NOTICE_PRICE_SOURCE_CONFLICT.format(
+        series=", ".join(str(x) for x in labels), which=NOTICE_PRICE_SOURCE_WHICH[bool(most_complete)])
+
+
+def fx_source_conflict_notice(count: int) -> str:
+    days = "einen verwendeten Stichtag" if int(count) == 1 else f"{int(count)} verwendete Stichtage"
+    return NOTICE_FX_SOURCE_CONFLICT.format(days=days)
 BACKTEST_PRICE_RETURN_ONLY_SCOPE = {"backtest": "Backtest", "sub_benchmark": "Sub-Asset-Benchmark"}
 
 
@@ -902,6 +934,11 @@ NOTICE_KEYS = ("simulated", "past_performance", "costs", "currency", "return_bas
 # Ursprungswaehrung, Umrechnung; die Proxies bilden nicht die Anlageklassen
 # des Mandats in der Referenzwaehrung ab.
 NOTICE_DATA_SOURCE_NOT_RECORDED = "Datenquellen der Renditereihen nicht hinterlegt."
+NOTICE_BLOCKED_CURRENCY = (
+    "Referenzwährung {ccy}; eine Umrechnung der Reihen entfällt, weil der Backtest nicht gerechnet ist."
+)
+NOTICE_BLOCKED_RETURN_BASIS = "Renditebasis: entfällt, weil der Backtest nicht gerechnet ist."
+NOTICE_BLOCKED_DATA_SOURCE = "Datenquellen: entfällt, weil der Backtest nicht gerechnet ist."
 # H-318a F-2: Art der Ersatzreihe (services.market_data.return_provenance.
 # proxy_series_kind). Die Standardreihen der Hauptanlageklassen sind Kurse
 # boersengehandelter Indexfonds: deren Fondskosten sind im Kurs schon
@@ -1140,6 +1177,7 @@ def required_notices(
     fee_bps: int | None = None,
     fee_vat_status: str | None = None,
     fee_vat_rate_bps: int | None = None,
+    blocked: bool = False,
 ) -> list[dict[str, str]]:
     """Pflichthinweise in fester Reihenfolge (``NOTICE_KEYS``) als
     ``[{"key", "text"}]``. ``fee_label``: Kosten p.a. bereits formatiert
@@ -1183,14 +1221,22 @@ def required_notices(
     else:
         currency_text = NOTICE_CURRENCY_UNCONVERTED.format(ccy=ccy)
     daily = str(resolution_used or "annual") == "daily"
+    return_basis_text = return_basis_notice(return_basis_series)
+    data_source_text = " ".join(
+        t for t in (data_source_notice(data_source_series, ccy), daily_price_notice(daily_price_provenance)) if t)
+    if blocked:
+        # H-328 (Pruefer A1177, vorbestehend): ein gesperrter Backtest rechnet
+        # keine Renditen -- nie «keine Währungsumrechnung erforderlich» oder
+        # «Datenquellen nicht hinterlegt», wenn die Reihen z. B. in USD notieren.
+        currency_text, return_basis_text, data_source_text = (
+            NOTICE_BLOCKED_CURRENCY.format(ccy=ccy), NOTICE_BLOCKED_RETURN_BASIS, NOTICE_BLOCKED_DATA_SOURCE)
     return [
         {"key": "simulated", "text": NOTICE_SIMULATED},
         {"key": "past_performance", "text": NOTICE_PAST_PERFORMANCE},
         {"key": "costs", "text": costs},
         {"key": "currency", "text": currency_text},
-        {"key": "return_basis", "text": return_basis_notice(return_basis_series)},
-        {"key": "data_source", "text": " ".join(
-            t for t in (data_source_notice(data_source_series, ccy), daily_price_notice(daily_price_provenance)) if t)},
+        {"key": "return_basis", "text": return_basis_text},
+        {"key": "data_source", "text": data_source_text},
         {"key": "resolution", "text": NOTICE_RESOLUTION_DAILY if daily else NOTICE_RESOLUTION_ANNUAL},
         {"key": "drawdown_basis", "text": NOTICE_DRAWDOWN_DAILY if daily else NOTICE_DRAWDOWN_ANNUAL},
         {"key": "method_limits", "text": NOTICE_METHOD_LIMITS},  # H-311 WM-09

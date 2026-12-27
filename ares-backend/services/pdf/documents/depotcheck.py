@@ -736,6 +736,7 @@ def _performance_notices(ctx, performance: dict) -> list[dict]:
         daily_price_provenance=performance.get("daily_price_provenance"),
         benchmark_side_fee=performance.get("benchmark_side_fee"),
         comparison_equivalence=performance.get("comparison_equivalence"),
+        blocked=bool(performance.get("blocked")),
     )
 
 

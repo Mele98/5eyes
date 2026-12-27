@@ -9,6 +9,7 @@ Umrechnung in die Referenzwaehrung des Mandats ueber die CHF-Kreuzkurse aus
 """
 from __future__ import annotations
 
+import math
 import sys
 from bisect import bisect_right
 from datetime import date as Date
@@ -28,7 +29,15 @@ from core.fee_agreement import (
     tenant_vat_id,
     vat_status_and_rate,
 )
-from core.customer_terms import ch_date, total_return_gap_text
+from core.customer_terms import (
+    ADVISOR_ACTION_LOAD_TOTAL_RETURN,
+    ADVISOR_ACTION_RELOAD_SERIES,
+    ADVISOR_ACTION_REVIEW_SERIES,
+    ch_date,
+    fx_source_conflict_notice,
+    price_source_conflict_notice,
+    total_return_gap_text,
+)
 from core.reason_codes import DomainError, ReasonCode
 from core.risk_parameter_set import ReferenceDataPackageMissing
 from models.allocation import OptimizerPolicy, TargetAllocation
@@ -40,7 +49,6 @@ from services.market_data.return_provenance import (
     proxy_neutral_name,
     proxy_series_kind,
     resolve_row_provenance,
-    source_symbol,
     total_return_gap,
 )
 from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
@@ -274,7 +282,7 @@ def convert_annual_returns(
         for k in keys:
             cell = rows_by_year[y][k]
             bases_by_key[k].add(cell["basis"])
-            gap = total_return_gap(cell["basis"], source_symbol(cell.get("source")))
+            gap = total_return_gap(cell["basis"], k, source=str(cell.get("source") or ""))
             if gap is not None:
                 tr_gaps.setdefault(k, {}).setdefault(gap, []).append(int(y))
             elif cell["basis"] == RETURN_BASIS_PR:
@@ -482,7 +490,15 @@ def _conflict_list(conflicts: Mapping[tuple[str, str], dict]) -> list[dict]:
 
 
 def fx_conflict_note(conflicts: Iterable[Mapping[str, Any]]) -> str | None:
-    """AUD-BT-07: Hinweis auf widerspruechliche Kurse an verwendeten Stichtagen."""
+    """AUD-BT-07 / H-328 A1: Kundenhinweis auf widerspruechliche Kurse an
+    verwendeten Stichtagen -- ohne Quellcodes (Text: core/customer_terms.py);
+    Einzelheiten: ``fx_conflict_detail`` (Beratung) und ``fx_source_conflicts`` (API)."""
+    items = list(conflicts)
+    return fx_source_conflict_notice(len(items)) if items else None
+
+
+def fx_conflict_detail(conflicts: Iterable[Mapping[str, Any]]) -> str | None:
+    """Technische Angaben fuer die Beratung (nie im Kunden-PDF)."""
     items = list(conflicts)
     if not items:
         return None
@@ -603,8 +619,33 @@ def _choose_price_sources(
     return chosen, conflicts
 
 
+def _expected_price_conflict(item: Mapping[str, Any]) -> bool:
+    """Normalbetrieb: historische Reihe (``backfill:``) gewaehlt, daneben nur
+    Zeilen des Tagesabrufs (``daily:``) -- erwartet, kein Kundenhinweis."""
+    return (_fx_source_rank(item["chosen"]["source"])[0] == 0
+            and all(_fx_source_rank(i["source"])[0] == 1 for i in item["ignored"]))
+
+
 def price_source_conflict_note(conflicts: Iterable[Mapping[str, Any]]) -> str | None:
-    """H-310a (c): Hinweis auf Tageskurse einer Klasse aus mehreren Quellen."""
+    """H-310a (c) / H-328 A1: Kundenhinweis auf Tageskurse einer Klasse aus
+    mehreren Abrufen -- ohne Quellcodes und Ticker (Text:
+    core/customer_terms.py). Der erwartete Fall «historische Reihe vor
+    Tagesabruf» ergibt keinen Hinweis; Einzelheiten stehen in
+    ``price_source_conflict_detail`` (Beratung) und ``price_source_conflicts`` (API)."""
+    items = [i for i in conflicts if not _expected_price_conflict(i)]
+    if not items:
+        return None
+    labels = [BUCKET_LABELS_DE.get(i["series"], i["series"]) for i in items]
+    # Gleiche Stufe -> die Reihe mit den meisten Kursen gewinnt («vollstaendiger»).
+    same_rank = all(
+        _fx_source_rank(i["chosen"]["source"])[0] == _fx_source_rank(x["source"])[0]
+        for i in items for x in i["ignored"]
+    )
+    return price_source_conflict_notice(labels, most_complete=same_rank)
+
+
+def price_source_conflict_detail(conflicts: Iterable[Mapping[str, Any]]) -> str | None:
+    """Technische Angaben fuer die Beratung (nie im Kunden-PDF)."""
     items = list(conflicts)
     if not items:
         return None
@@ -658,7 +699,8 @@ def daily_series_provenance(series: str, segments: Mapping[str, DailySegment]) -
     Segmente, die nicht zusammenpassen, sperren (BACKTEST_DAILY_SERIES_SPLICED):
     verschiedene Anbieter oder Basen, Altbestand neben belegten Zeilen, bei
     TR verschiedene Bereinigungsstaende (die Skala einer bereinigten Reihe
-    gilt nur innerhalb eines Abrufstands)."""
+    gilt nur innerhalb eines Abrufstands). Ein solcher Befund steht als
+    ``BacktestBlocked`` unter ``"finding"`` (Herkunft dann unbekannt)."""
     dates = sorted(segments)
     out = {"return_basis": None, "provider": None, "symbol": None, "adjustment_as_of": None,
            "first_date": dates[0] if dates else None, "last_date": dates[-1] if dates else None}
@@ -676,7 +718,10 @@ def daily_series_provenance(series: str, segments: Mapping[str, DailySegment]) -
     elif not legacy and next(iter(kinds))[1] == RETURN_BASIS_TR and len({seg[2] for seg in segments.values()}) > 1:
         cause = "adjustment"
     if cause is not None:
-        raise _splice_blocked(series, segments, cause)
+        # H-328 P2-1: Befund statt sofortiger Sperre -- sperren nur Reihen mit
+        # Gewicht (``daily_series_blocked``); Herkunft dann «unbekannt».
+        out["finding"] = _splice_blocked(series, segments, cause)
+        return out
     if legacy:
         return out
     first = segments[dates[0]]
@@ -701,8 +746,8 @@ def _splice_blocked(series: str, segments: Mapping[str, DailySegment], cause: st
         f"Die Tageskurse {BUCKET_LABELS_DE.get(series, series)} bestehen aus Abschnitten, die nicht "
         f"zusammenpassen ({_SPLICE_TEXTS[cause]}; Abschnitte {shown}). Solche Abschnitte werden nicht "
         "verkettet, weil an der Nahtstelle ein Kurssprung ohne Marktbewegung entstehen kann; der "
-        "Backtest wird nicht gerechnet. Die Reihe in der Administration vollständig neu laden.",
-        extra={"series": series, "cause": cause,
+        "Backtest wird nicht gerechnet.",
+        extra={"series": series, "cause": cause, "advisor_action": ADVISOR_ACTION_RELOAD_SERIES,
                "segments": [{"from": p["from"], "to": p["to"], "key": str(p["key"])} for p in parts]},
     )
 
@@ -729,32 +774,46 @@ DAILY_JUMP_THRESHOLDS: dict[str, float] = {
 # des Vortageskurses (Aktien Schweiz, USD-Indexfonds); 3 % laesst Spielraum fuer
 # Jahresausschuettungen, ohne einen Bereinigungssprung zu verdecken.
 DAILY_JUMP_DISTRIBUTION_TOLERANCE = 0.03
-# Wechselkurse gegen CHF: die groesste Tagesbewegung einer Hauptwaehrung seit
-# 1971 ist die Aufhebung des Mindestkurses am 15.1.2015 (EUR und USD nach
-# oeffentlich berichteten Schlusskursen rund −13 bis −16 %; im Datenabzug
-# H-328 ab 2018 hoechstens −4.1 %). 20 % liegt darueber; ein groesserer Schritt
-# ist ein Datenfehler (z. B. vertauschte Quotierung) -> Sperre.
-DAILY_FX_JUMP_THRESHOLD = 0.20
+# Wechselkurse: geprueft JE BEIN (Kurs der Waehrung gegen CHF), nie auf dem
+# Kreuzkurs, symmetrisch in Log-Rendite |ln r| <= ln(1.30) (−23.1 % / +30 %).
+# Die groesste Tagesbewegung einer Hauptwaehrung gegen CHF seit 1971 ist die
+# Aufhebung des Mindestkurses am 15.1.2015 (Schlusskurse 15./16.1.2015:
+# EURCHF 1.2008 -> 0.9942 = ln −0.189, USDCHF 1.01893 -> 0.8544 = ln −0.176;
+# im Datenabzug H-328 ab 2018 hoechstens −4.1 %). Der Kreuzkurs eines
+# EUR-Mandats mit CHF-Reihen bewegte sich +20.8 % -- ein echter Markttag,
+# kein Datenfehler (Pruefer A1177 A2). Ein groesserer Schritt eines Beins ist
+# ein Datenfehler (z. B. vertauschte Quotierung) -> Sperre.
+DAILY_FX_LEG_LOG_THRESHOLD = math.log(1.30)
 # Uebliche Split- und Zusammenlegungsverhaeltnisse (Rohkursverhaeltnis nach/vor).
 _SPLIT_RATIOS = (1 / 10, 1 / 5, 1 / 4, 1 / 3, 1 / 2, 2 / 3, 3 / 2, 2.0, 3.0, 4.0, 5.0, 10.0)
+# H-328 P2-7: ein unbereinigter Split trifft das Verhaeltnis im Rohkurs genau
+# (bis auf die Rundung auf Rappen); eine Marktbewegung von z. B. −33 % trifft
+# 2:3 nur zufaellig so genau. Toleranz: 0.05 % oder die Rundung zweier
+# Rohkurse (2 Rp. auf den kleineren Kurs), was groesser ist.
+SPLIT_RATIO_TOLERANCE = 0.0005
 DAILY_JUMP_POLICY_VERSION = (
-    "daily-jump-check.v1:eq15,bd6,re25,alt15,liq2,fx20;dist3;split-ratios;raw-close-confirmation"
+    "daily-jump-check.v2:eq15,bd6,re25,alt15,liq2;fx-leg-vs-chf-log130;dist3;"
+    "split-exact(5bp|2rp);raw-close-confirmation;weighted-series-only"
 )
 
 
-def _split_like(ratio: float) -> bool:
-    return any(abs(ratio / r - 1.0) <= 0.02 for r in _SPLIT_RATIOS)
+def _split_like(raw_prev: int, raw_cur: int) -> bool:
+    """Rohkursverhaeltnis trifft ein Split-Verhaeltnis genau (P2-7)."""
+    ratio = raw_cur / raw_prev
+    tolerance = max(SPLIT_RATIO_TOLERANCE, 2.0 / min(raw_prev, raw_cur))
+    return any(abs(ratio / r - 1.0) <= tolerance for r in _SPLIT_RATIOS)
 
 
 def _check_jump(series: str, d_prev: str, d_cur: str, ratio: float,
                 segments: Mapping[str, DailySegment]) -> dict:
-    """Bewegung ueber der Schranke: Marktbewegung (markiert) oder Sperre."""
+    """Bewegung ueber der Schranke: Marktbewegung (markiert) oder Befund
+    (``"finding"``: ``BacktestBlocked``; sperrt nur Reihen mit Gewicht)."""
     raw_prev = segments.get(d_prev, DailySegment((None,) * 5))[4]
     raw_cur = segments.get(d_cur, DailySegment((None,) * 5))[4]
     raw_ratio = raw_cur / raw_prev if raw_prev and raw_cur else None
     if raw_ratio is None:
         cause = "raw_close_missing"
-    elif _split_like(raw_ratio):
+    elif _split_like(raw_prev, raw_cur):
         cause = "split"
     elif abs(ratio / raw_ratio - 1.0) > DAILY_JUMP_DISTRIBUTION_TOLERANCE:
         cause = "adjustment_jump"
@@ -762,14 +821,18 @@ def _check_jump(series: str, d_prev: str, d_cur: str, ratio: float,
         return {"series": series, "date": d_cur, "previous_date": d_prev,
                 "move_bps": exact_bps(ratio - 1.0), "raw_move_bps": exact_bps(raw_ratio - 1.0),
                 "verdict": "market_move"}
-    raise _jump_blocked(series, d_prev, d_cur, ratio, cause, raw_ratio)
+    return {"series": series, "date": d_cur, "previous_date": d_prev,
+            "move_bps": exact_bps(ratio - 1.0),
+            "raw_move_bps": exact_bps(raw_ratio - 1.0) if raw_ratio is not None else None,
+            "verdict": cause, "finding": _jump_blocked(series, d_prev, d_cur, ratio, cause, raw_ratio)}
 
 
 _JUMP_TEXTS = {
     "raw_close_missing": "ohne belegten Rohkurs (Altbestand), daher nicht als Marktbewegung prüfbar",
     "split": "im Verhältnis eines Aktiensplits, der in der Reihe nicht bereinigt ist",
     "adjustment_jump": "ohne entsprechende Bewegung des Rohkurses (Bereinigungssprung, keine Marktbewegung)",
-    "fx_jump": "über der Schranke für Wechselkurse (Datenfehler, keine Marktbewegung)",
+    "fx_jump": "über der Schranke für Wechselkurse gegen CHF (mehr als −23 % bzw. +30 % an einem Tag; "
+               "Datenfehler, keine Marktbewegung)",
 }
 
 
@@ -783,9 +846,9 @@ def _jump_blocked(series: str, d_prev: str, d_cur: str, ratio: float, cause: str
     return BacktestBlocked(
         ReasonCode.BACKTEST_DAILY_PRICE_JUMP_UNEXPLAINED,
         f"{label}: Bewegung von {move:+.2f} % vom {ch_date(d_prev)} auf den {ch_date(d_cur)}, "
-        f"{_JUMP_TEXTS[cause]}. Ein Zeitraum mit einer unerklärten Kursbewegung wird nicht gerechnet; "
-        "die Reihe in der Administration prüfen und neu laden.",
+        f"{_JUMP_TEXTS[cause]}. Ein Zeitraum mit einer unerklärten Kursbewegung wird nicht gerechnet.",
         extra={"series": series, "date": d_cur, "previous_date": d_prev, "cause": cause,
+               "advisor_action": ADVISOR_ACTION_REVIEW_SERIES,
                "move_bps": exact_bps(ratio - 1.0),
                "raw_move_bps": exact_bps(raw_ratio - 1.0) if raw_ratio is not None else None},
     )
@@ -960,9 +1023,25 @@ def load_daily_returns_series(
         native, base = _to_chf(ccy, d_iso), _to_chf(ref, d_iso)
         return native / base if native and base else None
 
+    # H-328 A2: Sprungpruefung je Bein (Waehrung gegen CHF), einmal je Tag.
+    leg_findings: dict[tuple[str, str], BacktestBlocked | None] = {}
+
+    def _leg_finding(leg: str, d_prev: str, d_cur: str) -> BacktestBlocked | None:
+        key = (leg, d_cur)
+        if key not in leg_findings:
+            prev, cur = _to_chf(leg, d_prev), _to_chf(leg, d_cur)
+            ratio = cur / prev if prev and cur else 1.0
+            leg_findings[key] = (_jump_blocked(f"fx:{leg}/CHF", d_prev, d_cur, ratio, "fx_jump")
+                                 if abs(math.log(ratio)) > DAILY_FX_LEG_LOG_THRESHOLD else None)
+        return leg_findings[key]
+
     anchor = dated[0]
     series: list[tuple[Date, dict[str, float]]] = []
     jump_checks: list[dict] = []
+    # H-328 P2-1: Befunde je Reihe; sperren nur Reihen mit Gewicht.
+    findings: dict[str, list[BacktestBlocked]] = {
+        b: [daily_provenance[b].pop("finding")] for b in BUCKETS if "finding" in daily_provenance[b]
+    }
     for i in range(1, len(dated)):
         d_prev = dated[i - 1].isoformat()
         d_cur = dated[i].isoformat()
@@ -985,11 +1064,16 @@ def load_daily_returns_series(
                 if fx_cur is None:
                     raise _fx_missing(ccy, ref, f"Tageskurs {d_cur}")
                 fx_ratio = fx_cur / fx_prev
-                if abs(fx_ratio - 1.0) > DAILY_FX_JUMP_THRESHOLD:
-                    raise _jump_blocked(f"fx:{ccy}/{ref}", d_prev, d_cur, fx_ratio, "fx_jump")
+                for leg in sorted({ccy, ref} - {CHF}):
+                    leg_finding = _leg_finding(leg, d_prev, d_cur)
+                    if leg_finding is not None:
+                        findings.setdefault(b, []).append(leg_finding)
             native_ratio = p_cur / p_prev
             if abs(native_ratio - 1.0) > DAILY_JUMP_THRESHOLDS[b]:
-                jump_checks.append(_check_jump(b, d_prev, d_cur, native_ratio, segments[b]))
+                check = _check_jump(b, d_prev, d_cur, native_ratio, segments[b])
+                if "finding" in check:
+                    findings.setdefault(b, []).append(check.pop("finding"))
+                jump_checks.append(check)
             ret_map[b] = exact_bps(native_ratio * fx_ratio - 1.0)
         series.append((dated[i], ret_map))
 
@@ -1005,6 +1089,10 @@ def load_daily_returns_series(
                "price_sources_used": dict(chosen_source),
                "price_jump_checks": jump_checks,
                "price_jump_policy": DAILY_JUMP_POLICY_VERSION,
+               # H-328 P2-1: Befunde (Naht, Sprung) je Reihe; ``daily_series_blocked``.
+               "series_findings": {b: [f.as_detail() for f in fs] for b, fs in findings.items()},
+               # dieselben Befunde als Ausnahme (nur intern, nicht im Ergebnis).
+               "series_blockers": {b: list(fs) for b, fs in findings.items()},
                # H-328: wie im Jahresmodus, Zeitraum = erster/letzter Kurstag.
                **_daily_total_return_fields(daily_provenance)}
     return (anchor, series, fx_meta)
@@ -1015,7 +1103,8 @@ def _daily_total_return_fields(daily_provenance: Mapping[str, Mapping[str, Any]]
     pr_equals_tr: list[str] = []
     for b in BUCKETS:
         prov = daily_provenance[b]
-        gap = total_return_gap(prov.get("return_basis"), prov.get("symbol"))
+        gap = total_return_gap(prov.get("return_basis"), b, provider=prov.get("provider"),
+                               symbol=prov.get("symbol"))
         if gap is not None:
             gaps[b] = {gap: [str(prov.get("first_date") or ""), str(prov.get("last_date") or "")]}
         elif prov.get("return_basis") == RETURN_BASIS_PR:
@@ -1024,6 +1113,23 @@ def _daily_total_return_fields(daily_provenance: Mapping[str, Mapping[str, Any]]
 
 
 _GAP_ORDER = ("price_return", "estimated", "unknown")
+
+
+def daily_series_blocked(
+    meta: Mapping[str, Any],
+    weights: Iterable[Mapping[str, Any] | None],
+) -> BacktestBlocked | None:
+    """H-328 P2-1 (Pruefer A1177): Naht- und Sprungbefunde der Tagesreihe
+    sperren nur Reihen mit Gewicht > 0 in SOLL oder Benchmark -- dieselbe
+    Regel wie ``total_return_blocked``. Der erste Befund (Reihenfolge der
+    Anlageklassen, dann Datum) wird zur Sperre; Befunde ungewichteter Reihen
+    bleiben in ``series_findings`` sichtbar (API), sperren aber nicht."""
+    found = meta.get("series_blockers") or {}
+    weighted = {k for w in weights if w for k, v in w.items() if int(v or 0) > 0}
+    for b in BUCKETS:
+        if b in weighted and found.get(b):
+            return found[b][0]
+    return None
 
 
 def total_return_blocked(
@@ -1059,7 +1165,7 @@ def total_return_blocked(
     return BacktestBlocked(
         ReasonCode.BACKTEST_SERIES_PRICE_RETURN_ONLY,
         total_return_gap_text(items, scope=scope),
-        extra={"series": detail},
+        extra={"series": detail, "advisor_action": ADVISOR_ACTION_LOAD_TOTAL_RETURN},
     )
 
 

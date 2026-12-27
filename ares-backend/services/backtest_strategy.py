@@ -40,6 +40,8 @@ from sqlalchemy.orm import Session
 from datetime import date as Date, timedelta
 
 from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
+    ADVISOR_ACTION_MAINTAIN_DAILY,
+    BACKTEST_DAILY_FALLBACK_TEXT,
     BACKTEST_METRIC_PCT_DECIMALS,
     VARIANT_LABELS,
     backtest_period_label,
@@ -107,7 +109,10 @@ from services.backtest_data import (  # noqa: F401
     FX_SOURCE_PRIORITY_VERSION,
     is_monthly_reference_fx_source,
     PRICE_SOURCE_PRIORITY_VERSION,
+    daily_series_blocked,
+    fx_conflict_detail,
     fx_conflict_note,
+    price_source_conflict_detail,
     price_source_conflict_note,
     load_annual_return_rows,
     load_annual_returns_matrix,
@@ -1594,11 +1599,17 @@ def _blocked_result(
     resolution_used: str,
     reference_currency: str,
     available_years: Iterable[int] = (),
+    advisor_notes: list[str] | None = None,
 ) -> dict:
-    """Fail-closed-Ergebnis: keine Pfade, keine Kennzahlen, typisierter Grund."""
+    """Fail-closed-Ergebnis: keine Pfade, keine Kennzahlen, typisierter Grund.
+    H-328 P2-6: eine Handlungsanweisung (``extra["advisor_action"]``) steht
+    nur in ``advisor_notes`` (App/API fuer die Beratung), nie in ``warnings``
+    (Kunden-PDF)."""
+    action = exc.extra.get("advisor_action")
     return {
         "mandate_id": str(mandate.id),
         "warnings": warnings + [exc.message],
+        "advisor_notes": list(advisor_notes or []) + ([action] if action else []),
         "available_years": list(available_years),
         "soll": None,
         "benchmark": None,
@@ -1644,6 +1655,9 @@ def _run_strategy_backtest(
         fällt der Backtest automatisch auf "annual" zurück (resolution_used).
     """
     warnings: list[str] = []
+    # H-328 A1/P2-6: technische Angaben und Handlungsanweisungen fuer die
+    # Beratung (App/API), nie im Kunden-PDF.
+    advisor_notes: list[str] = []
     # BT-20: unbekannte Aufloesung oder Gewichte ausserhalb der Domaene -> 422.
     requested_resolution = validate_backtest_inputs(
         resolution, benchmark_weights_bps, benchmark_sub_weights_bps,
@@ -1750,15 +1764,19 @@ def _run_strategy_backtest(
             )
         except BacktestBlocked as exc:
             return _blocked_result(
-                mandate, exc, warnings=warnings, resolution_used="daily", reference_currency=ref,
+                mandate, exc, warnings=warnings, advisor_notes=advisor_notes,
+                resolution_used="daily", reference_currency=ref,
             )
-        # H-328: nur Gesamtrenditen (gewichtete Reihen von SOLL und Benchmark).
-        tr_block = total_return_blocked(
-            fx_meta, (soll_weights, _normalize_benchmark_weights(benchmark_weights_bps)),
+        # H-328 P2-1: Naht- und Sprungbefunde sperren nur gewichtete Reihen;
+        # danach nur Gesamtrenditen (gewichtete Reihen von SOLL und Benchmark).
+        daily_weights = (soll_weights, _normalize_benchmark_weights(benchmark_weights_bps))
+        tr_block = (
+            daily_series_blocked(fx_meta, daily_weights) or total_return_blocked(fx_meta, daily_weights)
         ) if anchor is not None and daily_series else None
         if tr_block is not None:
             return _blocked_result(
-                mandate, tr_block, warnings=warnings, resolution_used="daily", reference_currency=ref,
+                mandate, tr_block, warnings=warnings, advisor_notes=advisor_notes,
+                resolution_used="daily", reference_currency=ref,
             )
         if anchor is not None and daily_series:
             # H-306 AUD-BT-09: eine Periodendefinition fuer beide Aufloesungen --
@@ -1770,7 +1788,7 @@ def _run_strategy_backtest(
             outside = _period_outside_data(start_year, end_year, daily_years, resolution="daily")
             if outside is not None:
                 return _blocked_result(
-                    mandate, outside, warnings=warnings, resolution_used="daily",
+                    mandate, outside, warnings=warnings, advisor_notes=advisor_notes, resolution_used="daily",
                     reference_currency=ref, available_years=daily_years,
                 )
             # H-310a (b): Luecken der Tagesachse nie still ueberbruecken (wie
@@ -1783,7 +1801,8 @@ def _run_strategy_backtest(
                 if start_year is not None or end_year is not None:
                     return _blocked_result(
                         mandate, _daily_data_gap_blocked(gaps, daily_years[0], daily_years[-1]),
-                        warnings=warnings, resolution_used="daily", reference_currency=ref,
+                        warnings=warnings, advisor_notes=advisor_notes,
+                        resolution_used="daily", reference_currency=ref,
                         available_years=daily_years,
                     )
                 cut = Date.fromisoformat(gaps[-1]["to"])
@@ -1792,7 +1811,8 @@ def _run_strategy_backtest(
                 if not daily_series:
                     return _blocked_result(
                         mandate, _daily_data_gap_blocked(gaps, daily_years[0], daily_years[-1]),
-                        warnings=warnings, resolution_used="daily", reference_currency=ref,
+                        warnings=warnings, advisor_notes=advisor_notes,
+                        resolution_used="daily", reference_currency=ref,
                         available_years=daily_years,
                     )
                 data_gap = {
@@ -1867,6 +1887,7 @@ def _run_strategy_backtest(
                 "benchmark_sub_asset_meta": None,
                 "benchmark_sub_asset_status": sub_daily_status,
                 "warnings": warnings,
+                "advisor_notes": advisor_notes,
                 "resolution_used": "daily",
                 "drawdown_basis": DRAWDOWN_BASIS["daily"],
                 "fx_converted": fx_meta.get("converted", {}),
@@ -1909,6 +1930,10 @@ def _run_strategy_backtest(
             price_note = price_source_conflict_note(result["price_source_conflicts"])
             if price_note:
                 warnings.append(price_note)
+            advisor_notes.extend(n for n in (fx_conflict_detail(result["fx_source_conflicts"]),
+                                             price_source_conflict_detail(result["price_source_conflicts"])) if n)
+            # H-328 P2-1: Befunde ungewichteter Reihen sperren nicht, bleiben sichtbar.
+            result["series_findings"] = dict(fx_meta.get("series_findings") or {})
             # H-310a (a): tatsaechlicher Zeitraum (Anker = Basis, letzter Tag).
             result["period_dates"] = {"anchor_date": anchor.isoformat(),
                                       "first_return_date": daily_series[0][0].isoformat(),
@@ -1926,10 +1951,8 @@ def _run_strategy_backtest(
                 requested_start_year=start_year,
                 requested_end_year=end_year,
             )
-        warnings.append(
-            "Keine ausreichenden täglichen Kursdaten gepflegt — Backtest fällt auf jährliche "
-            "Auflösung zurück (Tageskurse in der Administration pflegen)."
-        )
+        warnings.append(BACKTEST_DAILY_FALLBACK_TEXT)
+        advisor_notes.append(ADVISOR_ACTION_MAINTAIN_DAILY)  # «Tageskurse in der Administration pflegen.»
 
     # Phase 3 Sub-Asset-Sprint (2026-06-09): Wenn der Caller ein Sub-Asset-
     # Benchmark mitgibt, laden wir ZUSAETZLICH die Sub-Asset-Annual-Returns
@@ -1941,9 +1964,8 @@ def _run_strategy_backtest(
     if not available_years_all:
         return {
             "mandate_id": str(mandate.id),
-            "warnings": warnings + [
-                "Keine vollständigen Jahresrenditen gepflegt — bitte Admin > Annual-Returns ausfüllen."
-            ],
+            "warnings": warnings + ["Keine vollständigen Jahresrenditen vorhanden."],
+            "advisor_notes": advisor_notes + ["Jahresrenditen in der Administration ausfüllen."],
             "available_years": [],
             "soll": None,
             "benchmark": None,
@@ -1953,7 +1975,8 @@ def _run_strategy_backtest(
     outside = _period_outside_data(start_year, end_year, available_years_all, resolution="annual")
     if outside is not None:
         return _blocked_result(
-            mandate, outside, warnings=warnings, resolution_used="annual", reference_currency=ref,
+            mandate, outside, warnings=warnings, advisor_notes=advisor_notes,
+            resolution_used="annual", reference_currency=ref,
             available_years=available_years_all,
         )
     years_in_range = _years_in_range(matrix, start_year, end_year)
@@ -1980,7 +2003,8 @@ def _run_strategy_backtest(
         if start_year is not None or end_year is not None:
             return _blocked_result(
                 mandate, _data_gap_blocked(gap_years, years_in_range[0], years_in_range[-1]),
-                warnings=warnings, resolution_used="annual", reference_currency=ref,
+                warnings=warnings, advisor_notes=advisor_notes,
+                resolution_used="annual", reference_currency=ref,
                 available_years=available_years_all,
             )
         block = _latest_contiguous_block(years_in_range)
@@ -2036,14 +2060,14 @@ def _run_strategy_backtest(
         years_data, fx_meta = convert_annual_returns(db, matrix, years_in_range, BUCKETS, ref)
     except BacktestBlocked as exc:
         return _blocked_result(
-            mandate, exc, warnings=warnings, resolution_used="annual",
+            mandate, exc, warnings=warnings, advisor_notes=advisor_notes, resolution_used="annual",
             reference_currency=ref, available_years=available_years_all,
         )
     # H-328: nur Gesamtrenditen (gewichtete Reihen von SOLL und Benchmark).
     tr_block = total_return_blocked(fx_meta, (soll_weights, _normalize_benchmark_weights(benchmark_weights_bps)))
     if tr_block is not None:
         return _blocked_result(
-            mandate, tr_block, warnings=warnings, resolution_used="annual",
+            mandate, tr_block, warnings=warnings, advisor_notes=advisor_notes, resolution_used="annual",
             reference_currency=ref, available_years=available_years_all,
         )
     # H-306 AUD-BT-05: Satz nur aus einer Liquiditaetsreihe in der Referenzwaehrung.
@@ -2101,6 +2125,7 @@ def _run_strategy_backtest(
             if sub_tr_block is not None:
                 sub_benchmark_status = sub_tr_block.as_detail()
                 warnings.append("Sub-Asset-Benchmark nicht berechnet: " + sub_tr_block.message)
+                advisor_notes.append("Sub-Asset-Benchmark: " + sub_tr_block.extra["advisor_action"])
                 sub_years_data = None
         if sub_years_data is not None:
             sub_accrual_note = model_accrual_note(sub_fx_meta, sub_normalized)
@@ -2151,6 +2176,7 @@ def _run_strategy_backtest(
         # H-306 AUD-BT-02: ausgewiesene Luecke (None = lueckenlos).
         "data_gap": data_gap,
         "warnings": warnings,
+        "advisor_notes": advisor_notes,
         "resolution_used": "annual",
         "drawdown_basis": DRAWDOWN_BASIS["annual"],
         "return_currency": ref,
@@ -2187,6 +2213,7 @@ def _run_strategy_backtest(
     conflict_note = fx_conflict_note(fx_conflicts_all)
     if conflict_note:
         warnings.append(conflict_note)
+        advisor_notes.append(fx_conflict_detail(fx_conflicts_all))
     return _finalize_period(
         result,
         full_years=len(years_in_range),
@@ -2636,6 +2663,7 @@ def required_notices_for_result(result: Mapping[str, Any], *, currency: str) -> 
         return_basis_series=return_basis_series_for_result(result),
         data_source_series=data_source_series_for_result(result),
         daily_price_provenance=daily_price_provenance_for_result(result),
+        blocked=bool(result.get("blocked")),
     )
     return _with_side_fee_notices(notices, result, benchmark_present)
 
@@ -2937,6 +2965,7 @@ def backtest_input_evidence(
             "comparison_equivalent": bool((result.get("comparison_equivalence") or {}).get("equivalent")),
             "soll_weights_bps": dict(result.get("soll_weights_bps") or {}),
             "benchmark_weights_bps": _weights(result.get("benchmark")),
+
             "benchmark_sub_asset_meta": {
                 "sub_asset_keys": sub_keys,
                 "sub_weights_bps": dict(sub_meta.get("sub_weights_bps") or {}),
@@ -2946,6 +2975,13 @@ def backtest_input_evidence(
         },
         "data": {"annual_returns": annual, "daily_prices": prices, "fx_rates": fx},
     }
+    if resolution_used == "daily":
+        # H-328 P2-3 (Pruefer A1177): nicht gewaehlte Tagesquellen gehen nicht
+        # in die Zahlen ein, loesen aber Hinweise aus -> Konfliktliste (Quelle,
+        # Anzahl, erster/letzter Tag) gehoert zum Fingerabdruck. Wechselkurse
+        # aller Quellen der verwendeten Waehrungen stehen bereits in
+        # ``data.fx_rates``.
+        payload["data"]["price_source_conflicts"] = list(result.get("price_source_conflicts") or [])
     without_data = {k: v for k, v in payload.items() if k != "data"}
     return {
         "input_evidence_hash": evidence_hash(payload, scheme=SCHEME_V1_STR_DEFAULT),

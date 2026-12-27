@@ -359,7 +359,9 @@ def test_bt07_insertion_order_does_not_decide(tmp_path):
     assert out[0]["soll"]["rebalanced"]["annual_returns_bps"] == out[1]["soll"]["rebalanced"]["annual_returns_bps"]
     conflicts = out[0]["fx_source_conflicts"]
     assert len(conflicts) == 11 and conflicts[0]["chosen_source"] == "src_a"  # alphabetisch erste
-    assert any("Widersprüchliche Wechselkurse" in w for w in out[0]["warnings"])
+    # H-337 A1: Kunde sieht den neutralen Satz, die Beratung die Quellen.
+    assert any("Wechselkurse aus mehreren Abrufen" in w and "src_a" not in w for w in out[0]["warnings"])
+    assert any("Widersprüchliche Wechselkurse" in n and "src_a" in n for n in out[0]["advisor_notes"])
 
 
 def test_bt07_backfill_beats_daily_and_equal_duplicates_are_no_conflict(sf):

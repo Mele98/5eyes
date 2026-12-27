@@ -156,7 +156,8 @@ def test_daily_weighted_series_without_total_return_blocks(sf, prov, cause):
 
 
 def test_daily_price_return_of_non_distributing_instrument_counts_as_total_return(sf):
-    gold = {**TR_PROV, "provider": "stooq", "symbol": "GLD", "return_basis": "PR", "adjustment_as_of": None}
+    # H-337 P2-4: Positivliste je (Reihe, Anbieter, Symbol) -- GLD vom Standardanbieter.
+    gold = {**TR_PROV, "provider": "yfinance", "symbol": "GLD", "return_basis": "PR", "adjustment_as_of": None}
     _daily_all(sf, {**TR_PROV, "symbol": "AGG"}, gold_prov=gold)
     res = _run(sf, _mandate(sf, weights=GOLD), resolution="daily")
     assert res.get("blocked") is None
