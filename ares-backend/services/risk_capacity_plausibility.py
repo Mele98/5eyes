@@ -283,6 +283,23 @@ def _chf(rappen: int | float) -> str:
     return f"CHF {sign}{abs(amount):,}".replace(",", "'")
 
 
+def _chf_at_most(rappen: int) -> str:
+    """C-H333 (Grenzaussage «höchstens»): ganze Franken AUFGERUNDET -- der
+    gedruckte Wert liegt nie unter der belegten Obergrenze (12'345.01 ->
+    «höchstens CHF 12'346», kaufmaennisch gerundet waeren es 12'345)."""
+    amount = -((-int(rappen)) // 100)
+    sign = "-" if amount < 0 else ""
+    return f"CHF {sign}{abs(amount):,}".replace(",", "'")
+
+
+def _savings_rate_pct_at_most(income: int, expense: int) -> int:
+    """C-H333: Obergrenze der Sparquote in ganzen Prozent, exakt aufgerundet
+    (ganze Zahlen, kein Float): «höchstens 12 %» nie bei 12.4 %."""
+    if income > 0:
+        return -((-(int(income) - int(expense)) * 100) // int(income))
+    return -100 if expense > 0 else 0
+
+
 def _band_label_chf(band: tuple[int, int | None], suffix: str = "") -> str:
     low, high = band
     if high is None:
@@ -482,10 +499,10 @@ def assess_plausibility(
                     "check": CHECK_FREE_WEALTH,
                     "question_number": 6,
                     "declared": _band_label_chf(band),
-                    "recorded": _chf(free_wealth_upper),
+                    "recorded": _chf_at_most(free_wealth_upper),
                     "message": (
                         f"Frage 6 (frei verfügbares Vermögen): angegeben {_band_label_chf(band)}, "
-                        f"aus den erfassten Daten höchstens {_chf(free_wealth_upper)} "
+                        f"aus den erfassten Daten höchstens {_chf_at_most(free_wealth_upper)} "
                         "(liquide Positionen abzüglich Schulden und Ziele der nächsten "
                         f"{t['near_term_goal_years']} Jahre; Vorsorge und Immobilien nicht frei verfügbar)."
                     ),
@@ -546,10 +563,11 @@ def assess_plausibility(
                     "check": CHECK_SAVINGS,
                     "question_number": 7,
                     "declared": _band_label_pct(band),
-                    "recorded": f"{rate_pct:.0f} %",
+                    "recorded": f"{_savings_rate_pct_at_most(sav_income, sav_expense)} %",
                     "message": (
                         f"Frage 7 (Sparquote): angegeben {_band_label_pct(band)}, "
-                        f"aus den erfassten laufenden Cashflows höchstens {rate_pct:.0f} % "
+                        f"aus den erfassten laufenden Cashflows höchstens "
+                        f"{_savings_rate_pct_at_most(sav_income, sav_expense)} % "
                         f"(Einnahmen {_chf(sav_income)}, Ausgaben {_chf(sav_expense)} pro Monat"
                         + _savings_suffix(recorded)
                         + ")."

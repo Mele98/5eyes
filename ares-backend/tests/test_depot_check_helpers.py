@@ -135,6 +135,8 @@ def test_init_result_dict_has_all_top_level_keys():
         "country_exposure_coverage_bps",
         "sector_exposure_coverage_bps",
         "currency_exposure_coverage_bps",
+        # C-H333-09: ungerundete Abdeckung (Zaehler/Nenner) je Dimension
+        "exposure_zuordnung",
         "equity_share_bps",
         "equity_sector_exposure_bps",
         "soll_equity_sector_exposure_bps",

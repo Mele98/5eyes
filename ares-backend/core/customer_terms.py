@@ -1031,3 +1031,36 @@ def depot_check_view(buckets) -> dict:
     Reporting lesen ``buckets`` direkt (Strategiequoten)."""
     return {key: ({**info, **info["depot_basis"]} if isinstance(info, dict) and info.get("depot_basis") else info)
             for key, info in (buckets or {}).items()}
+
+
+# C-H333-08/-09 (Codex 27.12.): Grenzaussagen des Depotchecks nur aus
+# ungerundeten Betraegen. Die Mindestabdeckung fuer eine Ueber-/Unter-
+# gewichtsaussage wird mit Zaehler und Nenner geprueft; die gedruckte Quote
+# ist abgerundet, damit sie nie die Schwelle erreicht, wenn diese verfehlt ist.
+EXPOSURE_STATEMENT_MIN_COVERAGE_PCT = 80
+EXPOSURE_COVERAGE_TOO_LOW_TEXT = (
+    "{dimension}: keine Aussage zu Über- oder Untergewichten – zugeordnet sind unter "
+    "{minimum} % ({shown} %, abgerundet)."
+)
+EXPOSURE_OPEN_SHARE_BELOW_TEXT = "unter 0.1 %"
+INCOMPLETE_VALUATION_TEXT = (
+    "Depot nicht vollständig bewertet: {count} Titel ohne belegten Wert. Quoten, "
+    "Abweichungen und Konzentration sind erst mit vollständiger Bewertung beurteilbar."
+)
+
+
+def share_tenths_floor(part: int, total: int) -> str:
+    """Anteil ``part/total`` in Zehntelprozent, abgerundet (nie hoeher als belegt)."""
+    tenths = (max(0, int(part)) * 1000) // int(total) if int(total) > 0 else 0
+    return f"{tenths // 10}.{tenths % 10}"
+
+
+def exposure_coverage_too_low_text(dimension: str, assigned: int, total: int) -> str:
+    return EXPOSURE_COVERAGE_TOO_LOW_TEXT.format(
+        dimension=dimension, minimum=EXPOSURE_STATEMENT_MIN_COVERAGE_PCT,
+        shown=share_tenths_floor(assigned, total))
+
+
+def incomplete_valuation_text(count: int) -> str:
+    """Kundentext bei nicht bewertbaren Titeln: nur Anzahl und Grund, kein Teilbetrag."""
+    return INCOMPLETE_VALUATION_TEXT.format(count=int(count or 0))

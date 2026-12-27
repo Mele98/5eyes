@@ -539,5 +539,6 @@ def test_aud_dc_09_report_names_the_incomplete_valuation(session_factory):
         rep = get_advisory_report(m.id, db=s, current_user=adv)
     note = rep["risikowaehrungen"]["erklaerung"]
     assert note.startswith("Depot nicht vollständig bewertet: 1 Titel ohne belegten Wert")
-    assert "bewerteter Teilbestand CHF 100'000." in note
+    # C-H333-08: nur Anzahl und Grund, kein bewerteter Teilbetrag im Kundentext.
+    assert "Teilbestand" not in note and "100'000" not in note
     assert rep["branchen"]["analyse"] == note

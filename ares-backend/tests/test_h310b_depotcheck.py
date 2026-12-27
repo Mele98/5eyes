@@ -250,9 +250,10 @@ def test_coverage_below_80_percent_suppresses_weight_statements():
     from services.product_exposures import EXPOSURE_STATEMENT_MIN_COVERAGE_BPS, coverage_too_low_note
 
     assert EXPOSURE_STATEMENT_MIN_COVERAGE_BPS == 8000
-    note = coverage_too_low_note("Branchen", 6250)
+    # C-H333-09: Zaehler und Nenner (ungerundet); gedruckt abgerundet, «unter 80 %».
+    note = coverage_too_low_note("Branchen", 6250, 10000)
     assert note.startswith("Branchen: keine Aussage zu Über- oder Untergewichten")
-    assert "62.5 %" in note and "80 %" in note
+    assert "62.5 %" in note and "unter 80 %" in note
 
 
 # ------------------------------------------------------------------ 5.2
