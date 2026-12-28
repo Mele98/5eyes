@@ -63,6 +63,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import date as Date
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal, localcontext
 from fractions import Fraction
 from typing import Any, Iterable, Mapping, Optional
 from zoneinfo import ZoneInfo
@@ -77,6 +78,7 @@ from core.customer_terms import (
     NAV_IMPORT_MESSAGES,
     NAV_MODE_LABELS,
 )
+from core.evidence import SCHEME_V1, evidence_hash
 from core.reason_codes import DomainError, ReasonCode
 from models.nav_history import (
     NAV_FREQUENCIES,
@@ -631,7 +633,59 @@ def _steps(calendars: list[CalendarSpec], prev: Date, cur: Date) -> int:
 
 
 def jump_log_limit(bucket: str, steps: int) -> float:
+    """Nur fuer den Anzeigetext der Schranke; entschieden wird exakt (jump_exceeds)."""
     return math.log1p(DAILY_JUMP_THRESHOLDS[bucket]) * math.sqrt(steps)
+
+
+JUMP_DECIMAL_PRECISIONS = (60, 120, 240, 480, 960)
+
+
+def jump_exceeds(ratio: Fraction, bucket: str, steps: int) -> bool:
+    """Wahr genau dann, wenn |ln ratio| > sqrt(steps) * ln(1 + Schranke); kein
+    binaeres Gleitkomma an der Schwelle (Muster C-H343-02).
+
+    x = max(r, 1/r) >= 1, q = 1 + Schranke als exakter Dezimalbruch (0.06 ->
+    53/50). Ist steps ein Quadrat k*k (taeglich: 1), entscheidet der
+    Ganzzahlvergleich x > q**k; genau auf der Schranke ist zulaessig. Sonst ist
+    q**sqrt(steps) transzendent (Gelfond-Schneider), Gleichheit also
+    ausgeschlossen: ln x und sqrt(steps)*ln q werden dezimal mit korrekt
+    gerundetem ln/sqrt verglichen, die Genauigkeit verdoppelt sich, bis der
+    Abstand die Fehlerschranke uebersteigt. Unentschieden nach 960 Stellen ->
+    als Sprung gewertet (fail-closed)."""
+    if ratio <= 0 or steps < 1:
+        return True
+    x = ratio if ratio >= 1 else 1 / ratio
+    q = 1 + Fraction(str(DAILY_JUMP_THRESHOLDS[bucket]))
+    k = math.isqrt(steps)
+    if k * k == steps:
+        return x > q ** k
+    for digits in JUMP_DECIMAL_PRECISIONS:
+        with localcontext() as ctx:
+            ctx.prec = digits + 10
+            ln_x = Decimal(x.numerator).ln() - Decimal(x.denominator).ln()
+            bound = (Decimal(q.numerator).ln() - Decimal(q.denominator).ln()) * Decimal(steps).sqrt()
+            gap = ln_x - bound
+            tolerance = Decimal(10) ** -digits * (abs(ln_x) + abs(bound) + 1)
+            if gap > tolerance:
+                return True
+            if gap < -tolerance:
+                return False
+    return True
+    x = ratio if ratio >= 1 else 1 / ratio
+    q = 1 + Fraction(str(DAILY_JUMP_THRESHOLDS[bucket]))
+    k = math.isqrt(steps)
+    if k * k == steps:
+        return x > q ** k
+    m = 1
+    while m <= JUMP_MAX_REFINEMENT:
+        lo = math.isqrt(m * m * steps)
+        xm = x ** m
+        if xm <= q ** lo:
+            return False
+        if xm > q ** (lo + 1):
+            return True
+        m *= 2
+    return True
 
 
 def _pct(value: float) -> str:
@@ -720,8 +774,7 @@ def series_state_sha256(currency: str, frequency: str, basis: str, source: str,
                  "return_basis": basis, "source": source,
                  "calendars": [list(c.key()) for c in calendars],
                  "points": [p.canonical() for p in sorted(points, key=lambda p: p.date)]}
-    raw = json.dumps(canonical, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    return evidence_hash(canonical, scheme=SCHEME_V1)
 
 
 def _stored_points(db: Session, series: FundNavSeries) -> list[PointState]:
@@ -901,6 +954,12 @@ def plan_import(db: Session, tenant_id: str, batch: ParsedBatch, *, today: Optio
                 plan.added += 1
             elif not p.nav_micros:
                 merged[d] = p  # Wert der Zeile ungueltig (dort gemeldet), kein Vergleich
+            elif old.source != p.source:
+                # Herkunft je Zeile: ein gespeicherter Wert anderer Herkunft
+                # (z. B. Rest eines Teil-Ersatzes) wird nie still bestaetigt.
+                batch.flag_error(ReasonCode.NAV_OVERLAP_OTHER_SOURCE,
+                            message("NAV_OVERLAP_OTHER_SOURCE", date=ch_date(d), stored_source=old.source),
+                            row=rows_by_date[d], date=d, field_name="source")
             elif _same_value(p, old):
                 plan.unchanged += 1
                 batch.flag_note(ReasonCode.NAV_OVERLAP_SAME, message("NAV_OVERLAP_SAME", date=ch_date(d)),
@@ -990,13 +1049,14 @@ def _check_step(batch: ParsedBatch, calendars: list[CalendarSpec], frequency: st
             return
     if bucket is None:
         return
-    limit = jump_log_limit(bucket, _steps(calendars, prev.date, point.date))
+    steps = _steps(calendars, prev.date, point.date)
+    limit = jump_log_limit(bucket, steps)
     raw = Fraction(point.nav_micros, prev.nav_micros)
     adjusted = Fraction(point.nav_micros + (point.distribution_micros or 0), prev.nav_micros)
     move = float(adjusted) - 1.0
     reason_on_batch = point.origin == "batch" and point.jump_reason
     params = dict(move=_pct(move), previous=ch_date(prev.date), limit=_limit_text(limit))
-    if abs(math.log(adjusted)) > limit:
+    if jump_exceeds(adjusted, bucket, steps):
         if reason_on_batch:
             batch.flag_note(ReasonCode.NAV_JUMP_CONFIRMED,
                        message("NAV_JUMP_CONFIRMED", move=params["move"], previous=params["previous"],
@@ -1010,7 +1070,7 @@ def _check_step(batch: ParsedBatch, calendars: list[CalendarSpec], frequency: st
         batch.flag_error(ReasonCode.NAV_JUMP_REASON_UNUSED,
                     message("NAV_JUMP_REASON_UNUSED", move=params["move"], limit=params["limit"]),
                     row=row, date=point.date, field_name="jump_reason")
-    elif abs(math.log(raw)) > limit:
+    elif jump_exceeds(raw, bucket, steps):
         batch.flag_note(ReasonCode.NAV_JUMP_EXPLAINED,
                    message("NAV_JUMP_EXPLAINED", move=_pct(float(raw) - 1.0), previous=params["previous"]),
                    row=row, date=point.date)
@@ -1036,8 +1096,7 @@ def request_sha256(raw: bytes) -> str:
 
 
 def _content_sha256(batch: ParsedBatch) -> str:
-    raw = json.dumps(batch.canonical(), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    return evidence_hash(batch.canonical(), scheme=SCHEME_V1)
 
 
 def batch_out(db: Session, batch: FundNavImportBatch) -> dict:

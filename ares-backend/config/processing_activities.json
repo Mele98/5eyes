@@ -499,7 +499,9 @@
         "user_identities",
         "api_field_authority_events",
         "event_subscriptions",
-        "dual_control_requests"
+        "dual_control_requests",
+        "fund_nav_import_batches",
+        "fund_nav_points"
       ],
       "recipients": [
         "Administration der Firma",
@@ -625,6 +627,8 @@
     "asset_class_annual_returns": "Marktdaten (Renditereihen je Anlageklasse)",
     "asset_class_annual_return_quarantine": "Marktdaten (aussortierte fehlerhafte Renditereihen, H-292 BT-18)",
     "asset_class_fx_history": "Marktdaten (Waehrungsreihen)",
+    "fund_nav_calendar_periods": "Marktdaten (Bewertungskalender eigener Fonds mit Fundstelle, D1-6)",
+    "fund_nav_series": "Marktdaten (NAV-Reihen eigener Fonds je Anteilsklasse, D1-6)",
     "asset_class_price_history": "Marktdaten (Preisreihen je Anlageklasse)",
     "audit_log_sequence_counter": "Zaehler der Protokollkette, keine Inhalte",
     "bootstrap_lock": "Installationszustand",

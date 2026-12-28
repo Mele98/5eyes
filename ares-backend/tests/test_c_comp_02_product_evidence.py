@@ -242,8 +242,10 @@ def test_share_class_binding_is_exact_and_symmetric(db, product_sc, item_sc, ver
 
 
 def test_share_class_change_after_binding_blocks_and_evidence_never_jumps_between_classes(db):
+    # D1-6 (H-328 P1-6): ISIN eindeutig je Bereich -- dieselbe ISIN als
+    # Katalogprodukt (a) und als eigene Anteilsklasse der Firma (b).
     a, b = _product("p-a", isin="SYNTH0000001", share_class_figi="SC-A"), _product(
-        "p-b", isin="SYNTH0000001", share_class_figi="SC-B")
+        "p-b", tenant_id=TENANT, isin="SYNTH0000001", share_class_figi="SC-B")
     db.add_all([a, b])
     _complete(db, a)
     assert evidence.evaluate_product_evidence(db, _mandate_view(), a)["status"] == "verified"

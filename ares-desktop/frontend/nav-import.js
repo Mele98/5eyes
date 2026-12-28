@@ -177,7 +177,7 @@
     var form = el('form', null, {'id': 'nav-form'});
     field(form, 'ISIN der Anteilsklasse', text('isin', 'CH…'));
     field(form, 'oder interne Produkt-ID', text('internal_id'));
-    field(form, 'Währung', text('currency', 'CHF'));
+    field(form, 'Währung', text('currency', 'ISO-Code, 3 Buchstaben'));
     field(form, 'NAV-Rhythmus', select('nav_frequency', FREQUENCIES, 'daily'));
     field(form, 'Basis', select('return_basis', BASES, 'PR'));
     field(form, 'Herkunft der Werte', text('source', 'z. B. Fondsleitung, NAV-Mitteilung'));

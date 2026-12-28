@@ -1722,6 +1722,8 @@ NAV_IMPORT_MESSAGES = {
                                "innerhalb der Schranke ({limit}). Begründung entfernen."),
     "NAV_OVERLAP_DIFFERS": ("Für den {date} ist bereits {stored} gespeichert (Abweichung {deviation}). "
                             "Abweichende Werte nur mit Modus «ersetzen» und Vier-Augen-Freigabe."),
+    "NAV_OVERLAP_OTHER_SOURCE": ("Der Wert für den {date} stammt aus einer anderen Herkunft ({stored_source}). "
+                                 "Werte anderer Herkunft nur mit Modus «ersetzen» und Vier-Augen-Freigabe."),
     "NAV_OVERLAP_SAME": "Für den {date} ist derselbe Wert bereits gespeichert (bleibt unverändert).",
     # Auftrag
     "NAV_IMPORT_INVALID": "Der Auftrag enthält {errors} Fehler; nichts wurde gespeichert.",

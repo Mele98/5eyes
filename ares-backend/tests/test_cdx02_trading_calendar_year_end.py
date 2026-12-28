@@ -59,7 +59,10 @@ def _seed(SF, prices, *, source, currency="CHF"):
             for d, close in series.items():
                 s.add(AssetClassPriceHistory(id=str(uuid.uuid4()), asset_class=de, price_date=d,
                                              close_rappen=int(close), currency=currency, source=source,
-                                             created_at=t, updated_at=t))
+                                             created_at=t, updated_at=t,
+                                             # [INT] H-328: belegte Gesamtrendite mit Rohkurs
+                                             raw_close_rappen=int(close), provider="test", symbol="SYN",
+                                             return_basis="TR", adjustment_as_of="2026-12-26T00:00:00"))
         s.commit()
 
 

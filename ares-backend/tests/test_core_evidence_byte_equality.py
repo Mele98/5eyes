@@ -540,6 +540,10 @@ SITES: dict[tuple[str, str], tuple[tuple[str, str | None], ...]] = {
     # C-H260-01/03: Pruefwert der Vier-Augen-Antraege und Befehls-Fingerabdruck
     # konditionaler Schreibbefehle (Body-Hash + If-Match), v1.
     ("services/dual_control.py", "payload_digest"): ((EH, SCHEME_V1),),
+    # D1-6 (H-328 P0-2a): Pruefwert einer NAV-Reihe (Zustand vor/nach einem
+    # Import, an die Vier-Augen-Freigabe gebunden) und Inhalts-Hash des Auftrags.
+    ("services/nav_history_import.py", "series_state_sha256"): ((EH, SCHEME_V1),),
+    ("services/nav_history_import.py", "_content_sha256"): ((EH, SCHEME_V1),),
     ("services/integration_kernel.py", "command_sha256"): ((EH, SCHEME_V1),),
     ("services/security_incident_register.py", "_artifact_seal"): ((EH, SCHEME_V1),),
     # H8 N-890-10: Siegel der append-only Nachweise (KYC, Abgabe) und

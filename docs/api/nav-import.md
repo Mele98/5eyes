@@ -37,8 +37,7 @@ nimmt ausschliesslich Integrationsclients an und enthält den NAV-Import nicht.
 
 | Aufruf | Rolle |
 |---|---|
-| Vorlage, Probelauf, Liste der Aufträge, Reihen, Export | Firmen-Admin, Portfolio Management |
-| Einreichen | Firmen-Admin |
+| Vorlage, Probelauf, Liste der Aufträge, Reihen, Export, Einreichen | Firmen-Admin |
 | Freigabe, Ablehnung | Firmen-Admin; eine **andere Person** als die einreichende |
 
 - **Mandant:** Ares nimmt den Mandanten immer aus der Anmeldung (Sitzungstoken) und nie aus dem Auftrag.
@@ -150,6 +149,7 @@ zusätzlich einen stabilen Code für Ihre Software (`code`). **Fehler** verhinde
 | `NAV_ASSET_CLASS_UNSUPPORTED` | Fehler | Für die Anlageklasse der Anteilsklasse ist keine Schranke hinterlegt. |
 | `NAV_NO_TOTAL_RETURN` | Hinweis | Basis `PR` ohne jede Ausschüttung: Die Reihe ist keine Gesamtrendite und erhält keine TR-Zulassung. |
 | `NAV_OVERLAP_SAME` | Hinweis | Der Wert ist bereits gespeichert (Abweichung höchstens 1 bp) und bleibt unverändert. |
+| `NAV_OVERLAP_OTHER_SOURCE` | Fehler | Der gespeicherte Wert dieses Tages hat eine andere Herkunft (geprüft je Zeile). Übernehmen geht nur mit `mode: replace`. |
 | `NAV_OVERLAP_DIFFERS` | Fehler | Der gespeicherte Wert weicht um mehr als 1 bp ab, oder Ausschüttung bzw. Ex-Tag weichen ab. Übernehmen geht nur mit `mode: replace`. |
 | `NAV_SERIES_METADATA_DIFFERS` | Fehler | Herkunft, Währung, Rhythmus, Basis oder Kalender weichen von der gespeicherten Reihe ab. Übernehmen geht nur mit `mode: replace`. |
 | `NAV_TEXT_FORMULA` / `NAV_TEXT_TOO_LONG` | Fehler | Der Text beginnt mit `=`, `+`, `-`, `@` oder einem Steuerzeichen, oder er ist zu lang. |
@@ -181,6 +181,11 @@ Die Wochen, Monate oder Quartale der beiden benachbarten Werte zählen nicht mit
 - Die Schranke ist symmetrisch in der Log-Rendite und wächst mit der Wurzel der Bewertungstage
   zwischen zwei Werten (n):
   `|ln((NAV_t + Ausschüttung_t) / NAV_t-1)| <= ln(1 + Schranke) · √n`.
+- Ares entscheidet ohne binäres Gleitkomma: mit `x = max(r, 1/r)` und `q = 1 + Schranke`
+  (z. B. 53/50) gilt bei einem Quadrat `n = k²` (täglich `n = 1`) der Ganzzahlvergleich `x <= q^k`;
+  der Wert genau auf der Schranke (106.00 auf 100.00) ist zulässig. Sonst kann der Wert nie genau auf
+  der Schranke liegen; Ares vergleicht dann dezimal mit korrekt gerundetem Logarithmus und verdoppelt
+  die Genauigkeit (ab 60 Stellen), bis die Entscheidung feststeht.
 - Beispiel Obligationen, täglich, Vortag 100.00: 105.99 und 94.34 sind zulässig, 106.01 und 94.33
   sind Fehler.
 - Eine Ausschüttung erklärt nur ihren eigenen Betrag. 100.00 auf 90.00 mit 10.00 Ausschüttung ist

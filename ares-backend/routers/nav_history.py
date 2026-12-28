@@ -27,13 +27,14 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from core.db_integrity import raise_if_check_violation
 from core.reason_codes import DomainError, ReasonCode
 from database import get_db
 from models.nav_history import FundNavImportBatch, FundNavPoint, FundNavSeries
 from models.users import User
 from services import nav_history_import as nav
 from services.audit import log as audit_log
-from services.auth import _resolve_tenant_id_for_user, require_admin, require_product_data_manager
+from services.auth import _resolve_tenant_id_for_user, require_admin
 
 router = APIRouter(prefix="/nav-history/v1", tags=["NAV-Historie eigener Fonds"])
 
@@ -139,13 +140,13 @@ def _dry_run(db: Session, user: User, batch: nav.ParsedBatch) -> dict:
 
 
 @router.get("/template.csv", summary="CSV-Vorlage (Kopfzeile)")
-def template(user: User = Depends(require_product_data_manager)) -> Response:
+def template(user: User = Depends(require_admin)) -> Response:
     return Response(nav.template_csv(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": 'attachment; filename="nav-vorlage.csv"'})
 
 
 @router.post("/dry-run", summary="Probelauf (JSON): prüfen, nichts schreiben", openapi_extra=_JSON_BODY)
-async def dry_run(request: Request, user: User = Depends(require_product_data_manager),
+async def dry_run(request: Request, user: User = Depends(require_admin),
                   db: Session = Depends(get_db)) -> dict:
     nav.check_rate_limit(db, user)
     batch, _raw = await _json_batch(request)
@@ -153,7 +154,7 @@ async def dry_run(request: Request, user: User = Depends(require_product_data_ma
 
 
 @router.post("/dry-run/csv", summary="Probelauf (CSV): prüfen, nichts schreiben", openapi_extra=_CSV_BODY)
-async def dry_run_csv(request: Request, user: User = Depends(require_product_data_manager),
+async def dry_run_csv(request: Request, user: User = Depends(require_admin),
                       db: Session = Depends(get_db)) -> dict:
     nav.check_rate_limit(db, user)
     batch, _raw = await _csv_batch(request)
@@ -165,10 +166,12 @@ def _stage(db: Session, user: User, batch: nav.ParsedBatch, raw: bytes, key: str
                                                  raw_request=raw)
     try:
         db.commit()
-    except IntegrityError:
+    except IntegrityError as exc:
         # Gleichzeitige Anfrage mit demselben Idempotency-Key: die andere hat
         # gewonnen -> deren Auftrag wiedergeben (oder 409 bei anderem Inhalt).
+        # Eine CHECK-Verletzung ist kein Konflikt (zentral 422).
         db.rollback()
+        raise_if_check_violation(exc)
         status, payload, replayed = nav.stage_import(db, user, _tenant(user), batch, idempotency_key=key,
                                                      raw_request=raw)
         if not replayed:
@@ -199,7 +202,7 @@ async def create_import_csv(request: Request,
 
 
 @router.get("/imports", summary="Importaufträge des Mandanten")
-def list_imports(status: str | None = None, user: User = Depends(require_product_data_manager),
+def list_imports(status: str | None = None, user: User = Depends(require_admin),
                  db: Session = Depends(get_db)) -> dict:
     query = db.query(FundNavImportBatch).filter(FundNavImportBatch.tenant_id == _tenant(user))
     items = [nav.batch_out(db, b) for b in
@@ -212,7 +215,7 @@ def list_imports(status: str | None = None, user: User = Depends(require_product
 
 
 @router.get("/imports/{batch_id}", summary="Importauftrag mit Prüfbericht")
-def read_import(batch_id: str, user: User = Depends(require_product_data_manager),
+def read_import(batch_id: str, user: User = Depends(require_admin),
                 db: Session = Depends(get_db)) -> dict:
     return nav.batch_out(db, nav._batch_for(db, _tenant(user), batch_id))
 
@@ -230,20 +233,20 @@ def _series_out(db: Session, series: FundNavSeries) -> dict:
 
 
 @router.get("/series", summary="Gespeicherte Reihen des Mandanten")
-def list_series(user: User = Depends(require_product_data_manager), db: Session = Depends(get_db)) -> dict:
+def list_series(user: User = Depends(require_admin), db: Session = Depends(get_db)) -> dict:
     rows = (db.query(FundNavSeries).filter(FundNavSeries.tenant_id == _tenant(user))
             .order_by(FundNavSeries.updated_at.desc()).limit(500).all())
     return {"items": [_series_out(db, s) for s in rows]}
 
 
 @router.get("/series/{series_id}", summary="Reihe mit Angaben")
-def read_series(series_id: str, user: User = Depends(require_product_data_manager),
+def read_series(series_id: str, user: User = Depends(require_admin),
                 db: Session = Depends(get_db)) -> dict:
     return _series_out(db, nav.series_for(db, _tenant(user), series_id))
 
 
 @router.get("/series/{series_id}/export.csv", summary="Export der Werte (CSV nach Vorlage)")
-def export_series(series_id: str, user: User = Depends(require_product_data_manager),
+def export_series(series_id: str, user: User = Depends(require_admin),
                   db: Session = Depends(get_db)) -> Response:
     nav.check_rate_limit(db, user)
     series = nav.series_for(db, _tenant(user), series_id)

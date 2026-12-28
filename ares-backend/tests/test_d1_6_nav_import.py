@@ -13,9 +13,10 @@ from __future__ import annotations
 import csv
 import io
 import json
-import math
+import random
 import sys
 from datetime import date, timedelta
+from decimal import Decimal, localcontext
 from fractions import Fraction
 from pathlib import Path
 
@@ -426,12 +427,69 @@ def test_jump_bound_scales_with_valuation_days_between_values(env):
     with factory() as db:
         db.get(Product, "p-a").nav_frequency = "weekly"
         db.commit()
-    # 07.03. -> 14.03.2022: 5 Bewertungstage, Schranke e^(ln 1.06 * sqrt 5) - 1
-    limit = math.exp(math.log(1.06) * math.sqrt(5))
-    below, above = f"{math.floor(limit * 10000) / 100:.2f}", f"{math.ceil(limit * 10000) / 100:.2f}"
+    # 07.03. -> 14.03.2022: 5 Bewertungstage, Schranke 1.06^sqrt(5) (Orakel: Decimal, 60 Stellen)
+    limit = _decimal_bound("0.06", 5)
+    below = f"{(limit * 100).quantize(Decimal('0.01'), rounding='ROUND_FLOOR')}"
+    above = f"{(limit * 100).quantize(Decimal('0.01'), rounding='ROUND_CEILING')}"
     ok = dry(call, body(rows_from([(D1, "100.00"), ("2022-03-14", below)]), nav_frequency="weekly"))
     bad = dry(call, body(rows_from([(D1, "100.00"), ("2022-03-14", above)]), nav_frequency="weekly"))
     assert ok["ok"] is True and codes(bad, "error") == ["NAV_JUMP_UNEXPLAINED"]
+
+
+def _decimal_bound(threshold: str, steps: int) -> Decimal:
+    """Unabhaengiges Orakel: (1 + Schranke)^sqrt(steps) mit 60 Stellen."""
+    with localcontext() as ctx:
+        ctx.prec = 60
+        return ((1 + Decimal(threshold)).ln() * Decimal(steps).sqrt()).exp()
+
+
+def test_jump_decision_is_exact_in_integers_at_the_bound():
+    # C-H343-02-Muster: an der Schranke kein Gleitkomma. Genau 1.06 bzw. 1/1.06
+    # ist zulaessig, ein Millionstel darueber nicht; Quadrate exakt (4 Tage: 1.06^2).
+    exceeds = nav.jump_exceeds
+    assert exceeds(Fraction(106, 100), "bonds", 1) is False
+    assert exceeds(Fraction(100, 106), "bonds", 1) is False
+    assert exceeds(Fraction(106_000_001, 100_000_000), "bonds", 1) is True
+    assert exceeds(Fraction(100_000_000, 106_000_001), "bonds", 1) is True
+    assert exceeds(Fraction(53, 50) ** 2, "bonds", 4) is False
+    assert exceeds(Fraction(53, 50) ** 2 + Fraction(1, 10**12), "bonds", 4) is True
+    assert exceeds(Fraction(102, 100), "liquidity", 1) is False
+    assert exceeds(Fraction(10201, 10000), "liquidity", 1) is True
+    assert exceeds(Fraction(0), "bonds", 1) is True  # ungueltig -> fail-closed
+    assert "math.log(" not in Path(nav.__file__).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("steps", [2, 3, 5, 7, 10])
+def test_jump_decision_matches_a_high_precision_oracle_next_to_the_bound(steps):
+    rng = random.Random(1328 + steps)
+    for bucket, threshold in (("bonds", "0.06"), ("equities", "0.15"), ("liquidity", "0.02")):
+        bound = _decimal_bound(threshold, steps)
+        for _ in range(40):
+            # bis 1e-15 neben der Schranke, nach oben und unten, auch als Rueckgang
+            offset = Decimal(rng.randint(1, 10**6)) / Decimal(10**21) * rng.choice((-1, 1))
+            value = bound * (1 + offset)
+            ratio = Fraction(value.quantize(Decimal(10) ** -30))
+            expected = offset > 0
+            assert nav.jump_exceeds(ratio, bucket, steps) is expected, (bucket, steps, offset)
+            assert nav.jump_exceeds(1 / ratio, bucket, steps) is expected, (bucket, steps, offset)
+
+
+def test_overlap_checks_provenance_per_row(env):
+    # C-H343-04-Muster: Herkunft je Zeile, nicht nur je Reihe. Ein gespeicherter
+    # Wert anderer Herkunft wird beim Verlaengern nie als «gleich» bestaetigt.
+    call, factory = env
+    import_ok(call, body(rows_from([(D1, "100.00"), (D2, "100.00")])))
+    with factory() as db:
+        point = db.query(FundNavPoint).filter(FundNavPoint.nav_date == D1).one()
+        point.source = "Altbestand, andere Quelle"
+        db.commit()
+    report = dry(call, body(rows_from([(D1, "100.00"), (D2, "100.00"), (D3, "100.00")])))
+    assert codes(report, "error") == ["NAV_OVERLAP_OTHER_SOURCE"]
+    issue = report["issues"][0]
+    assert issue["date"] == D1 and "Altbestand, andere Quelle" in issue["message"]
+    assert "NAV_" not in issue["message"]
+    same = dry(call, body(rows_from([(D2, "100.00"), (D3, "100.00")])))
+    assert same["ok"] is True and same["summary"]["unchanged"] == 1
 
 
 def test_distribution_explains_the_drop_and_reason_confirms_a_real_jump(env):
@@ -622,8 +680,12 @@ def test_roles(env):
     call, _ = env
     payload = body(rows_from([(D1, "100")]))
     assert call("adv", "POST", "/nav-history/v1/dry-run", payload).status_code == 403
-    assert call("pm", "POST", "/nav-history/v1/dry-run", payload).status_code == 200
+    # Alle Wege der NAV-Historie nur Firmen-Admin (wie Administration > NAV-Historie).
+    assert call("pm", "POST", "/nav-history/v1/dry-run", payload).status_code == 403
+    assert call("pm", "GET", "/nav-history/v1/template.csv").status_code == 403
+    assert call("pm", "GET", "/nav-history/v1/series").status_code == 403
     assert stage(call, payload, uid="pm").status_code == 403
+    assert call("adm-a", "POST", "/nav-history/v1/dry-run", payload).status_code == 200
     assert call(None, "POST", "/nav-history/v1/dry-run", payload).status_code == 401
     assert call("adv", "GET", "/nav-history/v1/series").status_code == 403
 
