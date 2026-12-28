@@ -466,9 +466,10 @@ def test_jump_decision_matches_a_high_precision_oracle_next_to_the_bound(steps):
         bound = _decimal_bound(threshold, steps)
         for _ in range(40):
             # bis 1e-15 neben der Schranke, nach oben und unten, auch als Rueckgang
-            offset = Decimal(rng.randint(1, 10**6)) / Decimal(10**21) * rng.choice((-1, 1))
-            value = bound * (1 + offset)
-            ratio = Fraction(value.quantize(Decimal(10) ** -30))
+            with localcontext() as ctx:
+                ctx.prec = 60
+                offset = Decimal(rng.randint(1, 10**6)) / Decimal(10**21) * rng.choice((-1, 1))
+                ratio = Fraction((bound * (1 + offset)).quantize(Decimal(10) ** -30))
             expected = offset > 0
             assert nav.jump_exceeds(ratio, bucket, steps) is expected, (bucket, steps, offset)
             assert nav.jump_exceeds(1 / ratio, bucket, steps) is expected, (bucket, steps, offset)
@@ -755,7 +756,7 @@ def _meta(**over):
 
 def test_csv_template_and_parsing(env):
     call, _ = env
-    template = call("pm", "GET", "/nav-history/v1/template.csv")
+    template = call("adm-a", "GET", "/nav-history/v1/template.csv")
     assert template.status_code == 200 and template.content == b"date;nav;distribution;ex_date;jump_reason\n"
     ok = _csv_call(call, "/nav-history/v1/dry-run/csv", _meta(return_basis="PR"),
                    "\ufeffdate;nav;distribution;ex_date;jump_reason\r\n2022-03-07;100.00;;;\r\n\r\n"
@@ -797,14 +798,14 @@ def test_export_reimport_is_bit_identical(env):
     import_ok(call, body(rows))
     with factory() as db:
         series = db.query(FundNavSeries).filter(FundNavSeries.tenant_id == "t-a").one()
-    exported = call("pm", "GET", f"/nav-history/v1/series/{series.id}/export.csv")
+    exported = call("adm-a", "GET", f"/nav-history/v1/series/{series.id}/export.csv")
     assert exported.status_code == 200
     data = exported.content
     assert data.startswith(b"date;nav;distribution;ex_date;jump_reason\n2022-03-07;71.69;;;\n")
     assert b"\r" not in data and not data.startswith(b"\xef\xbb\xbf")
     assert b"2022-08-10;66.49;0.68;;\n" in data
     assert exported.headers["X-Series-State"] == series.state_sha256
-    meta = call("pm", "GET", f"/nav-history/v1/series/{series.id}").json()["metadata"]
+    meta = call("adm-a", "GET", f"/nav-history/v1/series/{series.id}").json()["metadata"]
     same = _csv_call(call, "/nav-history/v1/dry-run/csv", meta, data).json()
     assert same["mode"] == "unchanged" and same["series_state_after"] == series.state_sha256
     # Reimport in die andere Firma (gleiche ISIN) -> gleicher Pruefwert, gleicher Export

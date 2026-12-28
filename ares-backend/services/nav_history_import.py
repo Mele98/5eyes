@@ -671,21 +671,6 @@ def jump_exceeds(ratio: Fraction, bucket: str, steps: int) -> bool:
             if gap < -tolerance:
                 return False
     return True
-    x = ratio if ratio >= 1 else 1 / ratio
-    q = 1 + Fraction(str(DAILY_JUMP_THRESHOLDS[bucket]))
-    k = math.isqrt(steps)
-    if k * k == steps:
-        return x > q ** k
-    m = 1
-    while m <= JUMP_MAX_REFINEMENT:
-        lo = math.isqrt(m * m * steps)
-        xm = x ** m
-        if xm <= q ** lo:
-            return False
-        if xm > q ** (lo + 1):
-            return True
-        m *= 2
-    return True
 
 
 def _pct(value: float) -> str:
