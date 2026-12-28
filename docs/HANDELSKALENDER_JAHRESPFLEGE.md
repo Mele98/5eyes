@@ -91,6 +91,14 @@ Nach dem Deploy sind alle Jahres-Backtests gesperrt, die eine alte automatische 
 
 - **NYSE und LSE ab 1985.**
   - Jeder Sondertag hat in `trading_calendar.SPECIAL_DAY_SOURCES` eine Fundstelle (H-345 N10), ehrlich gekennzeichnet: **primär** (LSE: London/Belfast Gazette mit Notice-Nummer; NYSE: nur 9.1.2025, ICE-Pressemitteilung), **sekundär** (NYSE 1985, 2001, 2004, 2007, 2012, 2018: Presse bzw. SIFMA, weil die historische NYSE-Schliessungsliste nicht mehr abrufbar ist; Xetra: Eurex-Rundschreiben der Gruppe), **Beleg offen** (NYSE 27.4.1994 Nixon, MLK-Regel ab 1998, Xetra Pfingstmontag 2007/2019–2021, 3.10. 2014/2015/2018/2019): dort ist die einzige Gegenprobe der Tagesvergleich der zwei Referenzbibliotheken. Ein Test verlangt für jeden Sondertag einen Eintrag.
+  - Links zu den Fundstellen (abgerufen 28.12.2026; im Code ohne Host-Literale wegen des Egress-Manifests):
+    - London/Belfast Gazette: `https://www.thegazette.co.uk/notice/<Notice>` mit L-55541-3 (1999), L-56043-1001 (2002), L-59637-1268656 (2011), L-59806-1377705 (2012), 3326938 (2020), 3673202 (Juni 2022), 4158896 (19.9.2022), 4203714 (2023).
+    - Fox Business: https://www.foxbusiness.com/markets/nyse-closings-are-rare-a-historic-look-back
+    - NBC News: https://www.nbcnews.com/id/wbna5157726 (Reagan), https://www.nbcnews.com/id/wbna16384589 (Ford)
+    - Fortune: https://fortune.com/2018/12/01/nyse-closed-wednesday-bush/
+    - SIFMA: https://www.sifma.org/wp-content/uploads/2017/08/Misc-US-Historical-Holiday-Market-Recommendations-SIFMA.pdf
+    - ICE/NYSE-Pressemitteilung 30.12.2024: ir.theice.com
+    - FINRA Notice to Members 97-94 und 99-08: https://www.finra.org/rules-guidance/notices
   - 1985 bis 1999 sind Tag für Tag gegen exchange_calendars und pandas_market_calendars geprüft.
   - Die letzten Handelstage 1985 bis 2026 stehen als Referenztabelle im Test.
 - **SIX ab 1998** (H-345 N2). Für 1996 und 1997 fand sich kein Primärbeleg der SIX-Feiertage (die Referenzbibliotheken sind keine Primärquelle). Erste SIX-Jahresrendite ist deshalb 1999 (Basis L(1998) = 30.12.1998). Echte SMI-Schlusskurse 31.12.1996 = 3942.2 und 31.12.1997 = 6265.5 liegen im Test: 1997 und 1998 werden mit `RETURN_TRADING_CALENDAR_MISSING` gesperrt, nie aus diesen Kursen gerechnet.

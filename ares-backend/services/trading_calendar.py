@@ -220,24 +220,23 @@ _XETRA_UNITY_DAY_CLOSED = frozenset({2014, 2015, 2016, 2017, 2018, 2019})
 # «Beleg offen» = kein abrufbarer Beleg gefunden; Gegenprobe sind dann nur
 # exchange_calendars 4.13.4 und pandas_market_calendars (Tag fuer Tag gleich,
 # tests/fixtures), keine Primaerquelle -- bei der Jahrespflege nachtragen.
-_GAZETTE = "https://www.thegazette.co.uk/notice/"
-_EUREX = "https://www.eurex.com/ex-de/ressourcen/rundschreiben/"
+# Links stehen in docs/HANDELSKALENDER_JAHRESPFLEGE.md (Code ohne Host-Literale,
+# Egress-Manifest); hier die Fundstelle mit Notice-Nummer bzw. Titel.
+_GAZETTE = "Notice "
 _OPEN = "Beleg offen (nur Gegenprobe der zwei Referenzbibliotheken)"
 SPECIAL_DAY_SOURCES: dict[tuple[str, Date], str] = {
     (VENUE_NYSE, Date(1985, 9, 27)): "sekundaer: Presse (AP/CBS News) zur Schliessung wegen Hurrikan Gloria",
     (VENUE_NYSE, Date(1994, 4, 27)): _OPEN,
-    **{(VENUE_NYSE, Date(2001, 9, d)): "sekundaer: Fox Business «NYSE closings are rare» "
-                                       "(https://www.foxbusiness.com/markets/nyse-closings-are-rare-a-historic-look-back)"
+    **{(VENUE_NYSE, Date(2001, 9, d)): "sekundaer: Fox Business «NYSE closings are rare, a historic look back»"
        for d in (11, 12, 13, 14)},
-    (VENUE_NYSE, Date(2004, 6, 11)): "sekundaer: NBC News (https://www.nbcnews.com/id/wbna5157726)",
-    (VENUE_NYSE, Date(2007, 1, 2)): "sekundaer: NBC News (https://www.nbcnews.com/id/wbna16384589)",
+    (VENUE_NYSE, Date(2004, 6, 11)): "sekundaer: NBC News, Artikel wbna5157726",
+    (VENUE_NYSE, Date(2007, 1, 2)): "sekundaer: NBC News, Artikel wbna16384589",
     **{(VENUE_NYSE, Date(2012, 10, d)): "sekundaer: Fox Business (wie 11.9.2001); SIFMA «US Historical Holiday "
-                                        "Market Recommendations» (https://www.sifma.org/wp-content/uploads/2017/08/"
-                                        "Misc-US-Historical-Holiday-Market-Recommendations-SIFMA.pdf)"
+                                        "Market Recommendations»"
        for d in (29, 30)},
-    (VENUE_NYSE, Date(2018, 12, 5)): "sekundaer: Fortune (https://fortune.com/2018/12/01/nyse-closed-wednesday-bush/); "
+    (VENUE_NYSE, Date(2018, 12, 5)): "sekundaer: Fortune 1.12.2018 «NYSE closed Wednesday» (Bush); "
                                      "SIFMA (wie 29.10.2012)",
-    (VENUE_NYSE, Date(2025, 1, 9)): "primaer: ICE/NYSE-Pressemitteilung vom 30.12.2024 (ir.theice.com)",
+    (VENUE_NYSE, Date(2025, 1, 9)): "primaer: ICE/NYSE-Pressemitteilung vom 30.12.2024",
     (VENUE_LSE, Date(1995, 5, 8)): "sekundaer: Hansard, schriftliche Antwort vom 12.7.1994; London Gazette "
                                    "Ausgabe 53715 S. 9221 (Text nicht lesbar)",
     (VENUE_LSE, Date(1999, 12, 31)): "primaer: London Gazette 55541 vom 2.7.1999, " + _GAZETTE + "L-55541-3",
