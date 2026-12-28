@@ -184,7 +184,9 @@ GOLDEN: dict[str, str] = {
     "portfolio_reconciliation.body": "a6d3ee3dae74f5b72eb59b2e45963e935f9ca0ca46f28eb88b5da6e44ffd9389",
     "reserve_funding_ledger.contract": "eaa960cee319faa20fc63dde34eac85f82529cb5258067dd0bf0623ac0d8083f",
     # H-317: bewusst neu (belegte Katalogwerte, proxy/source je Zelle); vorher 6a521179... (#1158)
-    "backtest_stress.catalog": "30a38a9b15747abc8a3ce36b5d05baa3bc2a60fe2428c3456cad44db61415ed6",
+    # Codex C-H333-03: Liquiditaet 1973 als «assumption» (nur Klassifikation, keine Zahl);
+    # vorher 30a38a9b... (STRESS_CATALOG_PRIOR_HASHES)
+    "backtest_stress.catalog": "a91da739e780ae9345cb24e34ea9ae0217fbe08e41f7c523faafcfc8dc402816",
     "cma_policy.content": "09869fff657d75d6c01b06ef5b914caf41ce140c261a207d8a0763c329d53525",
     "portfolio_handoff.business_key": "fe62fac39cb08ae8392256f65d7b0618dc55d343a507991526a7b6b0487c46b5",
     "portfolio_handoff.trade_snapshot": "416286c55bd359dd5c9749e52d160be1745a52927333ad0cdce493eaa0422275",

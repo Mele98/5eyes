@@ -346,6 +346,9 @@ def _join_de(items) -> str:
 # Definition der Erholungsdauer. Aus dem Katalog erzeugt (eine Quelle).
 STRESS_ALTERNATIVE_GOLD_TEXT = "Alternative: Gold als Ersatzreihe"
 STRESS_SECONDARY_SOURCE_TEXT = "Sekundärquelle"
+# Codex C-H333-03: Zellen ohne Beleg mit gesetztem Ersatzwert (Quellenguete
+# ``assumption``) werden als Annahme benannt, nie als Beleg.
+STRESS_ASSUMPTION_SOURCE_TEXT = "Annahme ohne Beleg"
 STRESS_RECOVERY_DEFINITION = (
     "Erholung (Mt.) = Erholungsdauer des Referenzereignisses (Markt, Quelle: Ares-Szenariokatalog) "
     "in Monaten vom Tiefpunkt bis zum Wiedererreichen des Vorkrisenhochs "
@@ -373,6 +376,13 @@ def _stress_source_parts(catalog, proxy_names) -> dict:
         if hits:
             where = "alle Szenarien" if len(hits) == len(scenarios) else _join_de(hits)
             secondary.append(f"{label} ({where})")
+    # Codex C-H333-03 (#1164): Zellen mit Quellenguete ``assumption`` als Annahme benennen.
+    assumed = []
+    for bucket, label in STRESS_BUCKET_LABELS.items():
+        hits = [f"{label} {e['year']} ({sc['label']})" if e.get("year") else f"{label} ({sc['label']})"
+                for sc in scenarios for e in sc.get("annual_returns_bps", [])
+                if ((e.get("sources") or {}).get(bucket) or {}).get("source_quality") == "assumption"]
+        assumed.extend(hits)
     scenario_notes = []
     for sc in scenarios:
         notes = []
@@ -387,6 +397,7 @@ def _stress_source_parts(catalog, proxy_names) -> dict:
     return {
         "proxies": "Ersatzreihen je Anlageklasse (" + "; ".join(proxies) + ")",
         "secondary": f"{STRESS_SECONDARY_SOURCE_TEXT}: {'; '.join(secondary)}" if secondary else None,
+        "assumed": f"{STRESS_ASSUMPTION_SOURCE_TEXT}: {'; '.join(assumed)}" if assumed else None,
         "scenario_notes": scenario_notes,
         "price_index": f"{_join_de(price)}: {STRESS_RECOVERY_PRICE_INDEX_NOTE}" if price else None,
     }
@@ -398,6 +409,8 @@ def stress_source_note(catalog, proxy_names) -> str:
     text = f"Datengrundlage: {parts['proxies']}."
     if parts["secondary"]:
         text += f" {parts['secondary']}."
+    if parts["assumed"]:
+        text += f" {parts['assumed']}."
     for note in parts["scenario_notes"]:
         text += f" {note}."
     text += f" {STRESS_RECOVERY_DEFINITION}"
