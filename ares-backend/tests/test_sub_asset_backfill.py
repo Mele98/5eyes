@@ -105,8 +105,8 @@ def sqlite_db():
 
 def test_cascade_picks_earliest_provider_for_old_year():
     cascade = (
-        ProviderSymbol("yfinance", "^SSMI", data_starts=1990, is_total_return=False),
-        ProviderSymbol("stooq", "^smi", data_starts=1988, is_total_return=False),
+        ProviderSymbol("yfinance", "^SSMI", instrument_kind="INDEX", data_starts=1990, is_total_return=False),
+        ProviderSymbol("stooq", "^smi", instrument_kind="INDEX", data_starts=1988, is_total_return=False),
     )
     # Cascade ist sortiert nach data_starts (Catalog.cascade())
     sorted_cascade = tuple(sorted(cascade, key=lambda s: (s.data_starts or 9999, s.provider)))
@@ -117,8 +117,8 @@ def test_cascade_picks_earliest_provider_for_old_year():
 
 def test_cascade_picks_higher_provider_when_lower_inactive():
     cascade = (
-        ProviderSymbol("stooq", "^smi", data_starts=1988, is_total_return=False),
-        ProviderSymbol("yfinance", "^SSMI", data_starts=1990, is_total_return=False),
+        ProviderSymbol("stooq", "^smi", instrument_kind="INDEX", data_starts=1988, is_total_return=False),
+        ProviderSymbol("yfinance", "^SSMI", instrument_kind="INDEX", data_starts=1990, is_total_return=False),
     )
     # Stooq nicht aktiv -> yfinance gewinnt (ab 1990)
     chosen = _provider_available_for_year(cascade, year=1995, active_providers=frozenset({"yfinance"}))
@@ -128,7 +128,7 @@ def test_cascade_picks_higher_provider_when_lower_inactive():
 
 def test_cascade_returns_none_when_no_provider_covers_year():
     cascade = (
-        ProviderSymbol("yfinance", "^SSMI", data_starts=2000, is_total_return=True),
+        ProviderSymbol("yfinance", "^SSMI", instrument_kind="INDEX", data_starts=2000, is_total_return=True),
     )
     chosen = _provider_available_for_year(cascade, year=1995, active_providers=frozenset({"yfinance"}))
     assert chosen is None
@@ -136,8 +136,8 @@ def test_cascade_returns_none_when_no_provider_covers_year():
 
 def test_cascade_ignores_bloomberg_placeholder_when_inactive():
     cascade = (
-        ProviderSymbol("bloomberg", "SMI Index", data_starts=1988, is_total_return=False),
-        ProviderSymbol("yfinance", "^SSMI", data_starts=1990, is_total_return=False),
+        ProviderSymbol("bloomberg", "SMI Index", instrument_kind="INDEX", data_starts=1988, is_total_return=False),
+        ProviderSymbol("yfinance", "^SSMI", instrument_kind="INDEX", data_starts=1990, is_total_return=False),
     )
     chosen = _provider_available_for_year(cascade, year=1988, active_providers=frozenset({"yfinance"}))
     # Bloomberg fehlt -> yfinance kann 1988 nicht decken (data_starts=1990)
@@ -174,7 +174,7 @@ def test_tr_approximation_skipt_bei_total_return_symbol():
 
 def test_tr_approximation_skipt_wenn_kein_dividend_yield():
     sa = get_sub_asset("Aktien_Welt")  # pre_tr=0
-    price_only = ProviderSymbol("bloomberg", "MXWO Index", data_starts=1969, is_total_return=False)
+    price_only = ProviderSymbol("bloomberg", "MXWO Index", instrument_kind="INDEX", data_starts=1969, is_total_return=False)
     adjusted, was_adjusted = _adjust_for_total_return(800, sa, 1990, price_only)
     assert was_adjusted is False
 

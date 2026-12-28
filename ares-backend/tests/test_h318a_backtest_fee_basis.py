@@ -112,8 +112,9 @@ def test_run_still_wins(sf):  # noqa: F811
 # ---------------------------------------------------------------------------
 # F-2 (TER-Teil), F-4, F-7: PDF und Hinweise
 # ---------------------------------------------------------------------------
-_FUND_SERIES = [["Aktien", "Aktien Welt (Industrieländer)", ["USD"]],
-                ["Obligationen", "Anleihen USA (Gesamtmarkt, Investment Grade)", ["USD"]]]
+# H-349 P2-1: die Kostenbasis folgt der Art je Reihe (viertes Element).
+_FUND_SERIES = [["Aktien", "Aktien Welt (Industrieländer)", ["USD"], "index_fund"],
+                ["Obligationen", "Anleihen USA (Gesamtmarkt, Investment Grade)", ["USD"], "index_fund"]]
 
 
 def _pdf_data(**kw):

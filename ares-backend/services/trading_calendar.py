@@ -211,7 +211,8 @@ def _xetra(year: int) -> set[Date]:
 # Xetra hat Pfingstmontag und 3. Oktober nur in einzelnen Jahren geschlossen
 # (Handelskalender der Deutschen Boerse des jeweiligen Jahres).
 _XETRA_WHIT_MONDAY_CLOSED = frozenset({2007, 2015, 2016, 2017, 2018, 2019, 2020, 2021})
-_XETRA_UNITY_DAY_CLOSED = frozenset({2014, 2015, 2016, 2017, 2018, 2019})
+# H-349 P3-5: der 3.10.2015 war ein Samstag (kein Schliesstag an einem Wochentag).
+_XETRA_UNITY_DAY_CLOSED = frozenset({2014, 2016, 2017, 2018, 2019})
 
 
 # H-345 N10: Fundstelle je Sondertag (abgerufen 28.12.2026). «Primaer» =
@@ -285,6 +286,36 @@ _RULES = {VENUE_NYSE: _nyse, VENUE_SIX: _six, VENUE_LSE: _lse, VENUE_XETRA: _xet
 
 
 @lru_cache(maxsize=None)
+def _special_day_set() -> frozenset[tuple[str, Date]]:
+    return frozenset(special_days())
+
+
+def closure_unproven(venue: str, day: Date) -> bool:
+    """H-349: Schliesstag nur mit «Beleg offen» (Sondertag ohne Fundstelle bzw.
+    NYSE-Regel Martin Luther King Jr. Day ab 1998)? Ein solcher Tag gilt im
+    Code NICHT als bestaetigter Schliesstag: ``is_trading_day`` liefert
+    ``None`` und ein letzter Handelstag, der von ihm abhaengt, ist nicht
+    belegt (``last_trading_day`` -> ``None``, das Jahr sperrt mit Grund)."""
+    if (venue, day) in _special_day_set():
+        return special_day_source(venue, day).startswith(_OPEN)
+    return venue == VENUE_NYSE and day.year >= 1998 and day == _nth_weekday(day.year, 1, 0, 3)
+
+
+def year_end_unproven_closure(venue: str, year: int) -> Date | None:
+    """Der Schliesstag mit «Beleg offen», von dem der letzte Handelstag des
+    Jahres abhaengt (zwischen ihm und dem 31.12.); ``None`` = keiner."""
+    holidays = venue_holidays(venue, year) if venue in _RULES else None
+    if holidays is None:
+        return None
+    d = Date(year, 12, 31)
+    while d.weekday() >= 5 or d in holidays:
+        if d in holidays and closure_unproven(venue, d):
+            return d
+        d -= timedelta(days=1)
+    return None
+
+
+@lru_cache(maxsize=None)
 def venue_holidays(venue: str, year: int) -> frozenset[Date] | None:
     """Schliesstage (Montag bis Freitag) eines Platzes im Jahr; ``None`` =
     Platz unbekannt oder Jahr ausserhalb ``CALENDAR_FIRST_YEAR_BY_VENUE`` bis
@@ -346,17 +377,22 @@ def is_trading_day(venue: str, day: Date) -> bool | None:
     holidays = venue_holidays(venue, day.year)
     if holidays is None:
         return None
+    if day in holidays and closure_unproven(venue, day):
+        return None  # H-349: «Beleg offen» ist kein bestaetigter Schliesstag
     return day.weekday() < 5 and day not in holidays
 
 
 def last_trading_day(venue: str, year: int) -> Date | None:
     """Letzter Handels- bzw. Bewertungstag des Jahres; ``None`` = nicht
-    belegt (nie geraten)."""
+    belegt (nie geraten), auch wenn er von einem Schliesstag mit «Beleg offen»
+    abhaengt (H-349)."""
     kind = _valuation_base(venue) if isinstance(venue, str) else None
     if kind is not None and kind[0]:
         return Date(year, 12, 31)
     holidays = venue_holidays(venue, year)
     if holidays is None:
+        return None
+    if year_end_unproven_closure(venue, year) is not None:
         return None
     d = Date(year, 12, 31)
     while d.weekday() >= 5 or d in holidays:

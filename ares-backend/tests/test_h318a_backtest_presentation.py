@@ -223,7 +223,7 @@ def test_standard_proxies_are_named_index_funds_without_brands(sf):
     text = _notice(res)
     assert ct.NOTICE_PROXY_INDEX_FUNDS_ALL in text
     assert "Renditen börsengehandelter Indexfonds" in text and "keine Indexwerte" in text
-    assert "Aktien: Ersatzreihe Aktien Welt (Industrieländer) (USD)" in text
+    assert "Aktien: Ersatzreihe Aktien Welt (Industrieländer) (ETF, nach Fondskosten) (USD)" in text
     assert all(row[3] == ct.PROXY_KIND_INDEX_FUND for row in res["data_source_series"])
     simulated = _notice(res, "simulated")
     assert "Indexdaten" not in simulated and "Indizes" not in simulated
@@ -257,9 +257,14 @@ def test_proxy_kind_of_sources():
 
     assert proxy_series_kind("backfill:URTH") == "index_fund"
     assert proxy_series_kind("backfill:AGG:price_return") == "index_fund"
-    assert proxy_series_kind("backfill:BIL:yield_accrual") == "market_series"
+    # H-349 P2-1: Art je Reihe aus dem Katalog, nie «hat einen Proxy-Namen».
+    assert proxy_series_kind("backfill:BIL:yield_accrual") == "rate"
     assert proxy_series_kind("backfill:stooq:^smi+div_estimate_250bps", series_key="Aktien_CH_Large") == \
-        "market_series"
+        "index_price_return"
+    assert proxy_series_kind("backfill:yfinance:EEM", series_key="Aktien_EM") == "index_fund"
+    assert proxy_series_kind("backfill:bloomberg:SPXT Index", series_key="Aktien_US_Large") == "index_total_return"
+    assert proxy_series_kind("backfill:yfinance:GC=F:price_return", series_key="Alternative_Gold") == "future"
+    assert proxy_series_kind("backfill:yfinance:XYZ", series_key="Aktien_EM") is None  # nicht im Katalog
     assert proxy_series_kind("seed") is None and proxy_series_kind("admin") is None
 
 

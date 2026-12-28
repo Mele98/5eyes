@@ -55,6 +55,7 @@ from services.market_data.return_provenance import (  # noqa: F401 - Datenschich
     is_yield_series_symbol,
     last_trading_day,
     venue_label,
+    year_end_unproven_closure,
     symbol_trading_venue,
     normalize_basis,
     normalize_currency,
@@ -116,6 +117,18 @@ def _calendar_error(year: int, venue: str | None, **extra) -> dict | None:
                 f"Kein Jahresendkurs {year}: für diese Kursreihe ist kein Handelskalender "
                 "hinterlegt; der letzte Handelstag ist nicht belegbar, keine Jahresrendite "
                 "gespeichert."
+            ),
+        }
+    open_day = year_end_unproven_closure(venue, year)
+    if open_day is not None:
+        # H-349: der letzte Handelstag haengt an einem Schliesstag ohne Beleg.
+        return {
+            "year": year, **extra, "code": RETURN_TRADING_CALENDAR_MISSING, "trading_venue": venue,
+            "calendar_version": TRADING_CALENDAR_VERSION, "unproven_closure": open_day.isoformat(),
+            "reason": (
+                f"Kein Jahresendkurs {year}: die Schliessung {venue_label(venue)} am {_ch(open_day)} ist "
+                "nicht belegt (Beleg offen), daher ist der letzte Handelstag nicht belegt; keine "
+                "Jahresrendite gespeichert."
             ),
         }
     if last_trading_day(venue, year) is None:
