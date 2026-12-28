@@ -165,9 +165,9 @@ jobs:
   # 200 min Job-Timeout. Jetzt:
   #   backend-test-plan      volle Collection (Referenzliste aller Node-IDs)
   #   backend-test-shard     8 Matrix-Shards (pytest-split nach .test_durations,
-  #                          Algorithmus least_duration, siehe SPLIT_ARGS), je Shard
-  #                          `-n auto --dist loadfile` (pytest-xdist; eigene DB je
-  #                          Worker, tests/conftest.py)
+  #                          Algorithmus duration_based_chunks = Dateien bleiben
+  #                          zusammenhaengend), je Shard `-n auto --dist loadfile`
+  #                          (pytest-xdist; eigene DB je Worker, tests/conftest.py)
   #   backend-test-wallclock Tests mit Marker wallclock_budget seriell, ohne
   #                          parallele Nachbarprozesse (Wandzeit-Schranken)
   #   pytest ("Backend Tests (3.12)")  Aggregat-/Pflicht-Check: alle Teiljobs
@@ -308,17 +308,9 @@ jobs:
       MKL_NUM_THREADS: "1"
       OPENBLAS_CORETYPE: "Haswell"
       ARES_STRICT_LEAK_GUARD: "1"
-      # CI-1 (H-344, 28.12.): least_duration statt duration_based_chunks.
-      # Mit zusammenhaengenden Bloecken lief eine Testdatei ganz in einem
-      # Shard und dort wegen --dist loadfile ganz auf einem Worker; Dateien
-      # mit 25-40 min (ccx_p4, h306_dc_rechnung, h294, h310b) bestimmten die
-      # Shard-Wandzeit, Shard 7 lief in die 60-min-Grenze. least_duration
-      # verteilt die Tests einzeln nach gemessener Laufzeit auf die Shards
-      # (Reihenfolge innerhalb eines Shards bleibt die der Sammlung); jeder
-      # Test laeuft weiterhin genau einmal (Completeness-Gate unveraendert).
       SPLIT_ARGS: >-
         --splits 8 --group ${{ matrix.group }}
-        --splitting-algorithm least_duration
+        --splitting-algorithm duration_based_chunks
         --durations-path .test_durations
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5

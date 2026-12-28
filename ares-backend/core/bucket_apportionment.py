@@ -59,28 +59,30 @@ def largest_remainder(total: int, weights: Mapping[str, int], keys: Sequence[str
     # Heisspfad, Millionen Aufrufe je Lauf). ``_clean_nonnegative_int`` gibt
     # fuer genau diese Eingaben den Wert unveraendert zurueck; alles andere
     # (bool, None, float, negativ) nimmt den bisherigen Weg mit denselben
-    # Fehlermeldungen in derselben Reihenfolge. Ohne fehlende Einheiten bleibt
+    # Fehlermeldungen in derselben Reihenfolge (erst ``total``, dann die
+    # Gewichte; H-346 B3). Ohne fehlende Einheiten bleibt
     # die Sortierung aus: sie verteilt dann nichts.
-    clean = {key: weights.get(key, 0) for key in keys}
-    if type(total) is int and total >= 0 and all(type(w) is int and w >= 0 for w in clean.values()):
-        weight_sum = sum(clean.values())
-        if weight_sum <= 0 or total == 0:
-            return {key: 0 for key in keys}
-        if len(clean) == len(keys):  # Schluessel eindeutig: Index = Position
-            result = {}
-            ranked = []
-            for index, key in enumerate(keys):
-                weight = clean[key]
-                result[key], remainder = divmod(total * weight, weight_sum)
-                ranked.append((-remainder, -weight, index, key))
-            missing = total - sum(result.values())
-            if missing:
-                # Gleiche Ordnung wie unten (Rest, Gewicht, Position); der
-                # Index ist eindeutig, der Schluessel wird nie verglichen.
-                ranked.sort()
-                for entry in ranked[:missing]:
-                    result[entry[3]] += 1
-            return result
+    if type(total) is int and total >= 0:
+        clean = {key: weights.get(key, 0) for key in keys}
+        if all(type(w) is int and w >= 0 for w in clean.values()):
+            weight_sum = sum(clean.values())
+            if weight_sum <= 0 or total == 0:
+                return {key: 0 for key in keys}
+            if len(clean) == len(keys):  # Schluessel eindeutig: Index = Position
+                result = {}
+                ranked = []
+                for index, key in enumerate(keys):
+                    weight = clean[key]
+                    result[key], remainder = divmod(total * weight, weight_sum)
+                    ranked.append((-remainder, -weight, index, key))
+                missing = total - sum(result.values())
+                if missing:
+                    # Gleiche Ordnung wie unten (Rest, Gewicht, Position); der
+                    # Index ist eindeutig, der Schluessel wird nie verglichen.
+                    ranked.sort()
+                    for entry in ranked[:missing]:
+                        result[entry[3]] += 1
+                return result
     total = _clean_nonnegative_int(total, what="Betrag")
     clean = {key: _clean_nonnegative_int(weights.get(key, 0), what=f"Gewicht {key}") for key in keys}
     weight_sum = sum(clean.values())
