@@ -452,6 +452,8 @@ def stress_note(currency, catalog_currency, catalog, proxy_names, unavailable_la
     basis = [parts["proxies"]]
     if parts["secondary"]:
         basis.append(parts["secondary"])
+    if parts["assumed"]:  # int4b: Codex C-H333-03 auch im Kundenhinweis
+        basis.append(parts["assumed"])
     rates: list[str] = []
     if converted:
         by_kind: dict[str, list[str]] = {}
