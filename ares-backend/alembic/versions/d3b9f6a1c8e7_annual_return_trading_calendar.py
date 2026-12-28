@@ -8,11 +8,13 @@ nach welchem Kalender das belegt wurde. Altbestand und manuell erfasste Werte
 bleiben NULL; auf SQLite ergaenzt ``database.ensure_runtime_columns`` die
 Spalten. Renditewerte bleiben unveraendert.
 
-Integration: bei der Zusammenfuehrung mit #1177 hinter ``c4d8e2a6f9b1``
-(Tageskurs-Herkunft) haengen; beide setzen auf ``a9e4c2f7b316`` auf.
+Integration [INT] D1-6: haengt hinter ``c4d8e2a6f9b1`` (#1177,
+Tageskurs-Herkunft); beide setzten urspruenglich auf ``a9e4c2f7b316`` auf.
+Eine DB, die schon auf ``d3b9f6a1c8e7`` (alte Kette) steht, vor dem Upgrade
+auf ``a9e4c2f7b316`` zuruecksetzen oder neu erzeugen (H-345 §8).
 
 Revision ID: d3b9f6a1c8e7
-Revises: a9e4c2f7b316
+Revises: c4d8e2a6f9b1
 Create Date: 2026-12-27
 """
 from __future__ import annotations
@@ -24,7 +26,7 @@ from alembic import op
 
 
 revision: str = "d3b9f6a1c8e7"
-down_revision: Union[str, Sequence[str], None] = "a9e4c2f7b316"
+down_revision: Union[str, Sequence[str], None] = "c4d8e2a6f9b1"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

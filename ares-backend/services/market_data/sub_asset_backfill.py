@@ -40,6 +40,7 @@ from services.market_data.annual_returns_backfill import (
     _compute_annual_return_bps,
     incomplete_year_error,
     KNOWN_RETURN_CURRENCIES,  # noqa: F401  (Einstieg fuer routers.system)
+    MANUAL_SOURCE_PREFIX,  # noqa: F401
     RETURN_BASIS_VALUES,  # noqa: F401
     calendar_maintenance_status,  # noqa: F401
     normalize_basis,  # noqa: F401

@@ -497,7 +497,7 @@ def test_migration_up_down_up_and_runtime_patch_agree(tmp_path):
 
     cols = ("provider", "symbol", "return_basis", "adjustment_as_of", "fetched_at", "raw_close_rappen")
     script = ScriptDirectory.from_config(alembic_cfg("sqlite://"))
-    assert script.get_heads() == ["c4d8e2a6f9b1"]
+    assert script.get_heads() == ["d3b9f6a1c8e7"]  # [INT] D1-12 hinter H-328
     assert script.get_revision("c4d8e2a6f9b1").down_revision == "a9e4c2f7b316"
     path = tmp_path / "h328.db"
     cfg = alembic_cfg(f"sqlite:///{path}")
