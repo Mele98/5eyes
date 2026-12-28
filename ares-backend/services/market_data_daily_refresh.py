@@ -17,7 +17,8 @@ from config import settings
 from models.review import Product, RecommendationPosition
 from services.market_data.asset_class_price_backfill import (
     DEFAULT_SYMBOL_MAP,
-    _bar_close_rappen,
+    RETURN_BASIS_PR,
+    _bar_raw_close_rappen,
     _fx_symbol_for,
     _upsert_fx,
     _upsert_price,
@@ -184,7 +185,10 @@ def _refresh_asset_class_prices(db: Session, aggregator: Any, errors: list[dict]
     for asset_class, symbol in dict(DEFAULT_SYMBOL_MAP).items():
         try:
             bar = aggregator.get_eod(symbol, target_date)
-            close_rappen = _bar_close_rappen(bar)
+            # H-328 P0-1a: der Tagesabruf ist eine Kursreihe OHNE Ausschuettungen
+            # (je Tag der damalige Schlusskurs; ein Ex-Tag fehlt in der Reihe).
+            # Gespeichert wird daher der Rohkurs mit Basis PR, nie als TR.
+            close_rappen = _bar_raw_close_rappen(bar)
             if close_rappen is None or close_rappen <= 0:
                 raise ValueError("Provider lieferte keinen gueltigen Schlusskurs.")
         except Exception as exc:  # noqa: BLE001
@@ -213,6 +217,11 @@ def _refresh_asset_class_prices(db: Session, aggregator: Any, errors: list[dict]
                     currency=(str(getattr(bar, "currency", "") or "").upper() or None),
                     source=f"{DAILY_PRICE_SOURCE_PREFIX}:{symbol}",
                     overwrite=True,
+                    provider=str(getattr(bar, "source", None) or "unknown"),
+                    symbol=symbol,
+                    return_basis=RETURN_BASIS_PR,
+                    fetched_at=datetime.utcnow().isoformat(),
+                    raw_close_rappen=close_rappen,
                 )
         except Exception as exc:  # noqa: BLE001
             errors.append({

@@ -396,7 +396,6 @@ def test_c8_v3_projection_hash_stays_byte_exact_for_historical_allocations():
     [
         ("goal_family", "Cashflow"),
         ("goal_type", "Pensionsausgabe"),
-        ("label", "Neues Kapitalziel"),
         ("rank", 2),
         ("weight_bps", 2500),
         ("goal_scope", "Beratungsvermoegen"),
@@ -691,3 +690,23 @@ def test_c8_payload_fails_closed_after_input_change(session_factory):
                 db=s, mandate=mandate, allocation=allocation,
                 policy=policy, cma=cma, assessment=assessment, preferences=None,
             )
+
+
+def test_h285_17c_goal_label_is_display_only_from_v6_but_bound_in_v5():
+    """H285-17c: die Ziel-Bezeichnung ist ab v6 kein Strategie-Input mehr
+    (Umbenennen macht nicht veraltet); der v5-Pruefwert bestehender
+    Allokationen bindet sie weiterhin (byte-exakt)."""
+    _, _, goal, inflow, projection_context = _z6_v3_hash_fixture()
+    position, cashflow, _, _, _ = _z6_v3_hash_fixture()
+    renamed = SimpleNamespace(**{**vars(goal), "label": "Neues Kapitalziel"})
+    assert _z6_v4_hash(goal=goal) == _z6_v4_hash(goal=renamed)
+
+    def v5(g):
+        return _compute_input_snapshot_hash(
+            advisory_positions=[position], all_positions=[position], cashflows=[cashflow], goals=[g],
+            wealth_inflows=[inflow], projection_context=projection_context,
+            advisory_wealth_rappen=2_000_000, total_wealth_rappen=2_500_000,
+            snapshot_version="strategy_inputs_v5_fx_effective_rates",
+        )
+
+    assert v5(goal) != v5(renamed)
