@@ -475,6 +475,17 @@ def test_jump_decision_matches_a_high_precision_oracle_next_to_the_bound(steps):
             assert nav.jump_exceeds(1 / ratio, bucket, steps) is expected, (bucket, steps, offset)
 
 
+def test_jump_decision_undecided_within_the_precision_limit_is_fail_closed(monkeypatch):
+    # Nur 5 Stellen: 1e-8 unter der Schranke ist nicht entscheidbar -> Sprung.
+    monkeypatch.setattr(nav, "JUMP_DECIMAL_PRECISIONS", (5,))
+    with localcontext() as ctx:
+        ctx.prec = 60
+        near = Fraction((_decimal_bound("0.06", 5) * (1 - Decimal("1e-8"))).quantize(Decimal(10) ** -30))
+    assert nav.jump_exceeds(near, "bonds", 5) is True
+    monkeypatch.setattr(nav, "JUMP_DECIMAL_PRECISIONS", (60,))
+    assert nav.jump_exceeds(near, "bonds", 5) is False
+
+
 def test_overlap_checks_provenance_per_row(env):
     # C-H343-04-Muster: Herkunft je Zeile, nicht nur je Reihe. Ein gespeicherter
     # Wert anderer Herkunft wird beim Verlaengern nie als «gleich» bestaetigt.
