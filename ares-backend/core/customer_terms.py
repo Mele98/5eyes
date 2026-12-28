@@ -735,6 +735,25 @@ def product_cost_sentence(fund_basis: str | None) -> str:
     return NOTICE_TER_NOT_DEDUCTED
 # C305-01 (Codex H-305): frei eingegebene Saetze heissen «angenommene Gebühr».
 NOTICE_BENCHMARK_ASSUMED = "Benchmark nach angenommener Gebühr von {fee} p.a. (frei eingegeben)."
+# Codex C-H333-04: Aussage zur Investierbarkeit der Indexgrundlage nur, wenn eine
+# Vergleichsreihe gezeigt wird, und passend zu ihrer Kostenbasis: brutto ist der
+# Indexvergleich selbst nicht investierbar; netto beruht die Reihe auf dieser
+# Indexgrundlage, abgezogen ist allein die angenommene Gebuehr.
+NOTICE_INDEX_COMPARISON_GROSS = "Der Indexvergleich brutto ist nicht direkt investierbar."
+NOTICE_INDEX_COMPARISON_NET = (
+    "Die Benchmark netto beruht auf einer nicht direkt investierbaren Indexreihe; "
+    "abgezogen ist nur die angenommene Gebühr."
+)
+
+
+def index_comparison_note(*, benchmark_shown: bool, benchmark_fee_bps, funds: bool) -> str:
+    """Satz zur Indexgrundlage der Vergleichsreihe (leer ohne Vergleich oder bei
+    Indexfonds, die nach Fondskosten investierbar sind)."""
+    if not benchmark_shown or funds:
+        return ""
+    return NOTICE_INDEX_COMPARISON_NET if int(benchmark_fee_bps or 0) > 0 else NOTICE_INDEX_COMPARISON_GROSS
+
+
 NOTICE_CURRENCY_CONVERTED = "Renditen in {ccy} umgerechnet, Währungsrisiko ungesichert."
 NOTICE_CURRENCY_NATIVE = "Renditen in {ccy}, keine Währungsumrechnung erforderlich."
 NOTICE_CURRENCY_UNCONVERTED = (

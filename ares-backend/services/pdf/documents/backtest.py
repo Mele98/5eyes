@@ -26,6 +26,7 @@ from core.customer_terms import (
     drawdown_label,
     fee_vat_clause,
     fund_cost_basis,
+    index_comparison_note,
     product_cost_sentence,
     short_reference,
 )
@@ -663,10 +664,16 @@ def _comparison_basis_line(data, styles) -> list:
 
 def _investability_text(data) -> str:
     """H-318a F-2: Indexfonds-Reihen sind investierbar (nach Fondskosten); nur
-    reine Indexreihen heissen «brutto, nicht direkt investierbar»."""
-    if fund_cost_basis(getattr(data, "data_source_series", None)) == FUND_BASIS_FUNDS:
-        return ""
-    return "Der Indexvergleich brutto ist nicht direkt investierbar. "
+    reine Indexreihen heissen «brutto, nicht direkt investierbar».
+    Codex C-H333-04: gebunden an die gezeigte Vergleichsseite und ihre
+    Kostenbasis -- ohne Benchmark keine Vergleichsaussage; eine Benchmark netto
+    wird von ihrer nicht investierbaren Indexgrundlage getrennt benannt."""
+    text = index_comparison_note(
+        benchmark_shown=bool(getattr(data, "benchmark_wealth_path_rappen", None)
+                             or getattr(data, "benchmark_metrics", None)),
+        benchmark_fee_bps=getattr(data, "benchmark_fee_bps", 0),
+        funds=fund_cost_basis(getattr(data, "data_source_series", None)) == FUND_BASIS_FUNDS)
+    return f"{_esc(text)} " if text else ""
 
 
 def _deducted_label(data, side: str) -> str:
