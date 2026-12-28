@@ -733,8 +733,10 @@ def _performance_notices(ctx, performance: dict) -> list[dict]:
         converted_currencies=performance.get("converted_currencies") or (),
         return_basis_series=performance.get("return_basis_series"),
         data_source_series=performance.get("data_source_series"),
+        daily_price_provenance=performance.get("daily_price_provenance"),
         benchmark_side_fee=performance.get("benchmark_side_fee"),
         comparison_equivalence=performance.get("comparison_equivalence"),
+        blocked=bool(performance.get("blocked")),
     )
 
 

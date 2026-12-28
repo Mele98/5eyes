@@ -509,6 +509,8 @@ def _seed_daily_prices(session_factory, prices_by_de_class):
                 s.add(AssetClassPriceHistory(
                     id=str(uuid.uuid4()), asset_class=ac_de, price_date=ds,
                     close_rappen=int(close), currency="CHF", source="backfill:SYN",
+                    raw_close_rappen=int(close),  # H-328: Rohkurs belegt die Marktbewegung
+                    provider="test", symbol="SYN", return_basis="TR", adjustment_as_of="2026-12-26T00:00:00",  # H-328: belegte Gesamtrendite
                     created_at=now, updated_at=now,
                 ))
         s.commit()
@@ -765,7 +767,9 @@ def _seed_priced_usd(session_factory, price_pts_by_de, fx_pts):
             for ds, close in pts:
                 s.add(AssetClassPriceHistory(id=str(uuid.uuid4()), asset_class=ac_de,
                       price_date=ds, close_rappen=close, currency="USD", source="backfill:SYN",
-                      created_at=now, updated_at=now))
+                      raw_close_rappen=close, created_at=now, updated_at=now,
+                      provider="test", symbol="SYN", return_basis="TR",  # H-328: belegte Gesamtrendite
+                      adjustment_as_of="2026-12-26T00:00:00"))
         for ds, rate in fx_pts:
             s.add(AssetClassFxHistory(id=str(uuid.uuid4()), currency="USD", price_date=ds,
                   rate_to_chf_x10000=rate, source="t", created_at=now, updated_at=now))

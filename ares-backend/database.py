@@ -2470,6 +2470,14 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
         'asset_class_price_history': [
             ('currency', 'TEXT'),
             ('sub_asset_class', 'TEXT'),
+            # H-328 P0-1a: Herkunft je Kurszeile (NULL = Altbestand, Basis
+            # unbekannt); gleiche DDL wie Alembic c4d8e2a6f9b1.
+            ('provider', 'TEXT'),
+            ('symbol', 'TEXT'),
+            ('return_basis', 'TEXT'),
+            ('adjustment_as_of', 'TEXT'),
+            ('fetched_at', 'TEXT'),
+            ('raw_close_rappen', 'INTEGER'),
         ],
         # Sprint 2026-06-09 (Phase 1 Sub-Asset): Annual-Returns auch fuer
         # Sub-Anlageklassen. NULL = Top-Level-Aggregat (Bisheriges Verhalten).

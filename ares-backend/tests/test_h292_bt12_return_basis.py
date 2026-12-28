@@ -305,4 +305,6 @@ def test_admin_resave_of_unchanged_value_keeps_provenance(session_factory):  # n
     with session_factory() as s:
         row = s.get(AssetClassAnnualReturn, "bf-1")
     # neuer manueller Wert ohne Angabe: Provenienz unbelegt (fail-closed), nicht geerbt
-    assert (row.return_bps, row.source, row.return_currency, row.return_basis) == (-800, "admin", None, None)
+    # H-337 P2-4: die Quelle einer Admin-Eingabe ist fest «manual:<Konto>».
+    assert (row.return_bps, row.source, row.return_currency, row.return_basis) == (
+        -800, "manual:admin-u102", None, None)

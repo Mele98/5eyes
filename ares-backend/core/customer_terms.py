@@ -730,10 +730,70 @@ RETURN_BASIS_TEXTS = {
     "TR": "Gesamtrendite (Erträge wieder angelegt)",
     "TR_EST": "geschätzte Gesamtrendite (Kursrendite zuzüglich geschätzter Dividenden)",
     "PR": "Kursrendite ohne Dividenden und Erträge",
+    # H-328: Instrument ohne Ausschuettung -- Kursrendite = Gesamtrendite.
+    "PR_NO_DISTRIBUTION": "Kursrendite eines Instruments ohne Ausschüttungen (entspricht der Gesamtrendite)",
     "MODEL_ACCRUAL": "modellierter Zinsertrag aus einer Zinssatzreihe",
     "gemischt": "gemischte Renditebasis (Gesamt- und Kursrenditen)",
 }
 RETURN_BASIS_UNKNOWN_TEXT = "Renditebasis unbekannt (Dividenden und Erträge nicht belegt)"
+# H-328 (Koordinator-Entscheid 27.12.2026): Backtest und Benchmark rechnen nur
+# mit Gesamtrenditen. Sperrtext je Ursache
+# (services.market_data.return_provenance.NON_TR_*).
+TOTAL_RETURN_GAP_TEXTS = {
+    "price_return": "nur Kursrenditen ohne Dividenden und Erträge",
+    "estimated": "nur geschätzte Gesamtrenditen (Kursrendite zuzüglich geschätzter Dividenden)",
+    "unknown": "Renditebasis nicht erfasst: ob Dividenden und Erträge enthalten sind, ist nicht belegt",
+}
+BACKTEST_PRICE_RETURN_ONLY_TEXT = (
+    "Für {parts} fehlt eine belegte Gesamtrendite ({what}). Backtest und Benchmark rechnen "
+    "nur mit Gesamtrenditen (Erträge wieder angelegt), weil eine Kursrendite die "
+    "Wertentwicklung ausschüttender Anlagen unterschätzt; der {scope} wird deshalb nicht "
+    "gerechnet."
+)
+# H-328 P2-6 (Pruefer A1177): Handlungsanweisungen richten sich an Beratung und
+# Administration -- nur in API und App (``advisor_action``/``advisor_notes``),
+# nie im Kunden-PDF.
+ADVISOR_ACTION_LOAD_TOTAL_RETURN = "Für diese Reihen in der Administration eine Gesamtrendite laden."
+ADVISOR_ACTION_RELOAD_SERIES = "Die Reihe in der Administration vollständig neu laden (überschreiben)."
+ADVISOR_ACTION_REVIEW_SERIES = "Die Reihe in der Administration prüfen und neu laden."
+ADVISOR_ACTION_MAINTAIN_DAILY = "Tageskurse in der Administration pflegen."
+BACKTEST_DAILY_FALLBACK_TEXT = (
+    "Keine ausreichenden täglichen Kursdaten vorhanden — der Backtest wird auf jährlicher "
+    "Auflösung gerechnet."
+)
+# H-328 A1 (Pruefer A1177): Kundenhinweis zu mehreren Abrufen derselben Reihe,
+# ohne Quellcodes und Ticker (Einzelheiten nur fuer die Beratung und in der API).
+NOTICE_PRICE_SOURCE_CONFLICT = (
+    "Für die Tageskurse {series} lagen mehrere Abrufe vor; verwendet wurde je Reihe durchgehend "
+    "{which}, ohne tageweisen Wechsel zwischen den Abrufen."
+)
+NOTICE_PRICE_SOURCE_WHICH = {True: "der vollständigere Abruf", False: "der Abruf mit Vorrang nach fester Regel"}
+NOTICE_FX_SOURCE_CONFLICT = (
+    "Für {days} lagen Wechselkurse aus mehreren Abrufen mit abweichenden Werten "
+    "vor; verwendet wurde je Stichtag der Kurs mit Vorrang nach fester Regel."
+)
+
+
+def price_source_conflict_notice(labels: list | tuple, *, most_complete: bool) -> str:
+    return NOTICE_PRICE_SOURCE_CONFLICT.format(
+        series=", ".join(str(x) for x in labels), which=NOTICE_PRICE_SOURCE_WHICH[bool(most_complete)])
+
+
+def fx_source_conflict_notice(count: int) -> str:
+    days = "einen verwendeten Stichtag" if int(count) == 1 else f"{int(count)} verwendete Stichtage"
+    return NOTICE_FX_SOURCE_CONFLICT.format(days=days)
+BACKTEST_PRICE_RETURN_ONLY_SCOPE = {"backtest": "Backtest", "sub_benchmark": "Sub-Asset-Benchmark"}
+
+
+def total_return_gap_text(items: list | tuple, scope: str = "backtest") -> str:
+    """``items`` = ``[(Bezeichnung, Ursache, Zeitraum | None)]`` der gesperrten
+    Reihen; ein Satz, Ursachen in fester Reihenfolge."""
+    causes = list(dict.fromkeys(c for _l, c, _p in items))
+    parts = ", ".join(f"{label} ({period})" if period else label for label, _c, period in items)
+    what = "; ".join(TOTAL_RETURN_GAP_TEXTS[c] for c in causes)
+    return BACKTEST_PRICE_RETURN_ONLY_TEXT.format(
+        parts=parts, what=what, scope=BACKTEST_PRICE_RETURN_ONLY_SCOPE[scope],
+    )
 NOTICE_RETURN_BASIS_ALL = "Renditebasis: {basis} für alle Reihen."
 NOTICE_RETURN_BASIS_BY_SERIES = "Renditebasis je Reihe: {parts}."
 NOTICE_RETURN_BASIS_NOT_RECORDED = (
@@ -874,6 +934,11 @@ NOTICE_KEYS = ("simulated", "past_performance", "costs", "currency", "return_bas
 # Ursprungswaehrung, Umrechnung; die Proxies bilden nicht die Anlageklassen
 # des Mandats in der Referenzwaehrung ab.
 NOTICE_DATA_SOURCE_NOT_RECORDED = "Datenquellen der Renditereihen nicht hinterlegt."
+NOTICE_BLOCKED_CURRENCY = (
+    "Referenzwährung {ccy}; eine Umrechnung der Reihen entfällt, weil der Backtest nicht gerechnet ist."
+)
+NOTICE_BLOCKED_RETURN_BASIS = "Renditebasis: entfällt, weil der Backtest nicht gerechnet ist."
+NOTICE_BLOCKED_DATA_SOURCE = "Datenquellen: entfällt, weil der Backtest nicht gerechnet ist."
 # H-318a F-2: Art der Ersatzreihe (services.market_data.return_provenance.
 # proxy_series_kind). Die Standardreihen der Hauptanlageklassen sind Kurse
 # boersengehandelter Indexfonds: deren Fondskosten sind im Kurs schon
@@ -912,6 +977,51 @@ def _proxy_method_text(items: list, ccy: str) -> str:
     else:
         lead = NOTICE_PROXY_MARKET_SERIES
     return lead + " " + NOTICE_PROXY_METHOD.format(ccy=ccy)
+
+
+# H-328 P0-1a: Herkunft der Tageskurse (Tagesmodus) -- Anbieterart, Basis und
+# Stand der Ausschuettungsbereinigung je Reihe. Keine Anbieter- oder
+# Produktnamen im Kundentext; der technische Anbieter steht in der API
+# (``series_provenance``). Eine Quelle fuer App und PDF.
+PRICE_PROVIDER_PUBLIC = "öffentlich zugängliche Marktdaten"
+PRICE_PROVIDER_LICENSED = "lizenzierte Marktdaten"
+PRICE_PROVIDER_OTHER = "Marktdaten eines nicht eingestuften Anbieters"
+PRICE_PROVIDER_LABELS = {
+    "yfinance": PRICE_PROVIDER_PUBLIC,
+    "stooq": PRICE_PROVIDER_PUBLIC,
+    "twelvedata": PRICE_PROVIDER_PUBLIC,
+    "alphavantage": PRICE_PROVIDER_PUBLIC,
+    "eodhd": PRICE_PROVIDER_PUBLIC,
+    "bloomberg": PRICE_PROVIDER_LICENSED,
+}
+DAILY_PRICE_ORIGIN_TR = "{provider}, Kurse ausschüttungsbereinigt (Stand {date})"
+DAILY_PRICE_ORIGIN_PR = "{provider}, Schlusskurse ohne Ausschüttungen"
+DAILY_PRICE_ORIGIN_UNKNOWN = "Herkunft nicht belegt (vor der Herkunftserfassung gespeichert)"
+NOTICE_DAILY_PRICES_ALL = "Tageskurse aller Reihen: {origin}."
+NOTICE_DAILY_PRICES_BY_SERIES = "Tageskurse je Reihe: {parts}."
+
+
+def daily_price_origin(provider, basis, adjustment_as_of) -> str:
+    """Kundentext der Herkunft einer Tagesreihe (ohne interne Codes)."""
+    if not provider or basis not in ("TR", "PR"):
+        return DAILY_PRICE_ORIGIN_UNKNOWN
+    label = PRICE_PROVIDER_LABELS.get(str(provider).lower(), PRICE_PROVIDER_OTHER)
+    if basis == "TR":
+        return DAILY_PRICE_ORIGIN_TR.format(provider=label, date=ch_date(str(adjustment_as_of or "")[:10]))
+    return DAILY_PRICE_ORIGIN_PR.format(provider=label)
+
+
+def daily_price_notice(series: list | tuple | None) -> str | None:
+    """``series`` = ``[[Bezeichnung, Anbieter, Basis, Bereinigungsstand]]`` der
+    gezeigten Reihen im Tagesmodus; ``None`` = kein Tagesmodus (kein Text)."""
+    if not series:
+        return None
+    texts = [(item[0], daily_price_origin(item[1], item[2], item[3])) for item in series]
+    distinct = list(dict.fromkeys(t for _label, t in texts))
+    if len(distinct) == 1:
+        return NOTICE_DAILY_PRICES_ALL.format(origin=distinct[0])
+    parts = "; ".join(", ".join(label for label, t in texts if t == text) + f": {text}" for text in distinct)
+    return NOTICE_DAILY_PRICES_BY_SERIES.format(parts=parts)
 
 
 def data_source_notice(series: list | tuple | None, currency: str) -> str:
@@ -1311,9 +1421,11 @@ def required_notices(
     benchmark_fee_label: str | None = None,
     return_basis_series: list | tuple | None = None,
     data_source_series: list | tuple | None = None,
+    daily_price_provenance: list | tuple | None = None,
     fee_bps: int | None = None,
     fee_vat_status: str | None = None,
     fee_vat_rate_bps: int | None = None,
+    blocked: bool = False,
 ) -> list[dict[str, str]]:
     """Pflichthinweise in fester Reihenfolge (``NOTICE_KEYS``) als
     ``[{"key", "text"}]``. ``fee_label``: Kosten p.a. bereits formatiert
@@ -1357,13 +1469,22 @@ def required_notices(
     else:
         currency_text = NOTICE_CURRENCY_UNCONVERTED.format(ccy=ccy)
     daily = str(resolution_used or "annual") == "daily"
+    return_basis_text = return_basis_notice(return_basis_series)
+    data_source_text = " ".join(
+        t for t in (data_source_notice(data_source_series, ccy), daily_price_notice(daily_price_provenance)) if t)
+    if blocked:
+        # H-328 (Pruefer A1177, vorbestehend): ein gesperrter Backtest rechnet
+        # keine Renditen -- nie «keine Währungsumrechnung erforderlich» oder
+        # «Datenquellen nicht hinterlegt», wenn die Reihen z. B. in USD notieren.
+        currency_text, return_basis_text, data_source_text = (
+            NOTICE_BLOCKED_CURRENCY.format(ccy=ccy), NOTICE_BLOCKED_RETURN_BASIS, NOTICE_BLOCKED_DATA_SOURCE)
     return [
         {"key": "simulated", "text": NOTICE_SIMULATED},
         {"key": "past_performance", "text": NOTICE_PAST_PERFORMANCE},
         {"key": "costs", "text": costs},
         {"key": "currency", "text": currency_text},
-        {"key": "return_basis", "text": return_basis_notice(return_basis_series)},
-        {"key": "data_source", "text": data_source_notice(data_source_series, ccy)},
+        {"key": "return_basis", "text": return_basis_text},
+        {"key": "data_source", "text": data_source_text},
         {"key": "resolution", "text": NOTICE_RESOLUTION_DAILY if daily else NOTICE_RESOLUTION_ANNUAL},
         {"key": "drawdown_basis", "text": NOTICE_DRAWDOWN_DAILY if daily else NOTICE_DRAWDOWN_ANNUAL},
         {"key": "method_limits", "text": NOTICE_METHOD_LIMITS},  # H-311 WM-09

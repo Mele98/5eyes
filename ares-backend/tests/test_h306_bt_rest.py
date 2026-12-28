@@ -77,6 +77,7 @@ def test_daily_period_before_data_start_is_refused(sf):  # noqa: F811
                 for de in _DE:
                     s.add(AssetClassPriceHistory(id=str(_uuid.uuid4()), asset_class=de, price_date=d.isoformat(),
                                                  close_rappen=price, currency="CHF", source="t",
+                                                 provider="test", symbol="SYN", return_basis="TR", adjustment_as_of="2026-12-26T00:00:00",  # H-328: belegte Gesamtrendite
                                                  created_at=t, updated_at=t))
                 price += 1
             d += _dt.timedelta(days=1)

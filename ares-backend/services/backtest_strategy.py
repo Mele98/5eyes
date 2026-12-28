@@ -40,6 +40,8 @@ from sqlalchemy.orm import Session
 from datetime import date as Date, timedelta
 
 from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
+    ADVISOR_ACTION_MAINTAIN_DAILY,
+    BACKTEST_DAILY_FALLBACK_TEXT,
     BACKTEST_METRIC_PCT_DECIMALS,
     VARIANT_LABELS,
     backtest_period_label,
@@ -108,11 +110,16 @@ from services.backtest_data import (  # noqa: F401
     FEE_BASIS_USER_INPUT,
     convert_annual_returns,
     currency_note,
+    daily_return_basis_fields,
+    total_return_blocked,
     exact_bps,
     FX_SOURCE_PRIORITY_VERSION,
     is_monthly_reference_fx_source,
     PRICE_SOURCE_PRIORITY_VERSION,
+    daily_series_blocked,
+    fx_conflict_detail,
     fx_conflict_note,
+    price_source_conflict_detail,
     price_source_conflict_note,
     load_annual_return_rows,
     load_annual_returns_matrix,
@@ -1626,11 +1633,17 @@ def _blocked_result(
     resolution_used: str,
     reference_currency: str,
     available_years: Iterable[int] = (),
+    advisor_notes: list[str] | None = None,
 ) -> dict:
-    """Fail-closed-Ergebnis: keine Pfade, keine Kennzahlen, typisierter Grund."""
+    """Fail-closed-Ergebnis: keine Pfade, keine Kennzahlen, typisierter Grund.
+    H-328 P2-6: eine Handlungsanweisung (``extra["advisor_action"]``) steht
+    nur in ``advisor_notes`` (App/API fuer die Beratung), nie in ``warnings``
+    (Kunden-PDF)."""
+    action = exc.extra.get("advisor_action")
     return {
         "mandate_id": str(mandate.id),
         "warnings": warnings + [exc.message],
+        "advisor_notes": list(advisor_notes or []) + ([action] if action else []),
         "available_years": list(available_years),
         "soll": None,
         "benchmark": None,
@@ -1676,6 +1689,9 @@ def _run_strategy_backtest(
         fällt der Backtest automatisch auf "annual" zurück (resolution_used).
     """
     warnings: list[str] = []
+    # H-328 A1/P2-6: technische Angaben und Handlungsanweisungen fuer die
+    # Beratung (App/API), nie im Kunden-PDF.
+    advisor_notes: list[str] = []
     # BT-20: unbekannte Aufloesung oder Gewichte ausserhalb der Domaene -> 422.
     requested_resolution = validate_backtest_inputs(
         resolution, benchmark_weights_bps, benchmark_sub_weights_bps,
@@ -1782,7 +1798,19 @@ def _run_strategy_backtest(
             )
         except BacktestBlocked as exc:
             return _blocked_result(
-                mandate, exc, warnings=warnings, resolution_used="daily", reference_currency=ref,
+                mandate, exc, warnings=warnings, advisor_notes=advisor_notes,
+                resolution_used="daily", reference_currency=ref,
+            )
+        # H-328 P2-1: Naht- und Sprungbefunde sperren nur gewichtete Reihen;
+        # danach nur Gesamtrenditen (gewichtete Reihen von SOLL und Benchmark).
+        daily_weights = (soll_weights, _normalize_benchmark_weights(benchmark_weights_bps))
+        tr_block = (
+            daily_series_blocked(fx_meta, daily_weights) or total_return_blocked(fx_meta, daily_weights)
+        ) if anchor is not None and daily_series else None
+        if tr_block is not None:
+            return _blocked_result(
+                mandate, tr_block, warnings=warnings, advisor_notes=advisor_notes,
+                resolution_used="daily", reference_currency=ref,
             )
         if anchor is not None and daily_series:
             # H-306 AUD-BT-09: eine Periodendefinition fuer beide Aufloesungen --
@@ -1794,7 +1822,7 @@ def _run_strategy_backtest(
             outside = _period_outside_data(start_year, end_year, daily_years, resolution="daily")
             if outside is not None:
                 return _blocked_result(
-                    mandate, outside, warnings=warnings, resolution_used="daily",
+                    mandate, outside, warnings=warnings, advisor_notes=advisor_notes, resolution_used="daily",
                     reference_currency=ref, available_years=daily_years,
                 )
             # H-310a (b): Luecken der Tagesachse nie still ueberbruecken (wie
@@ -1807,7 +1835,8 @@ def _run_strategy_backtest(
                 if start_year is not None or end_year is not None:
                     return _blocked_result(
                         mandate, _daily_data_gap_blocked(gaps, daily_years[0], daily_years[-1]),
-                        warnings=warnings, resolution_used="daily", reference_currency=ref,
+                        warnings=warnings, advisor_notes=advisor_notes,
+                        resolution_used="daily", reference_currency=ref,
                         available_years=daily_years,
                     )
                 cut = Date.fromisoformat(gaps[-1]["to"])
@@ -1816,7 +1845,8 @@ def _run_strategy_backtest(
                 if not daily_series:
                     return _blocked_result(
                         mandate, _daily_data_gap_blocked(gaps, daily_years[0], daily_years[-1]),
-                        warnings=warnings, resolution_used="daily", reference_currency=ref,
+                        warnings=warnings, advisor_notes=advisor_notes,
+                        resolution_used="daily", reference_currency=ref,
                         available_years=daily_years,
                     )
                 data_gap = {
@@ -1904,6 +1934,7 @@ def _run_strategy_backtest(
                 "benchmark_sub_asset_meta": None,
                 "benchmark_sub_asset_status": sub_daily_status,
                 "warnings": warnings,
+                "advisor_notes": advisor_notes,
                 "resolution_used": "daily",
                 "drawdown_basis": DRAWDOWN_BASIS["daily"],
                 "fx_converted": fx_meta.get("converted", {}),
@@ -1916,7 +1947,13 @@ def _run_strategy_backtest(
                 "data_gap": data_gap,
                 "series_provenance": dict(fx_meta.get("series_provenance") or {}),
                 "return_currency": ref,
-                "return_basis": None,
+                # H-328 P0-1a: Basis je Reihe wie im Jahresmodus; reiner
+                # Altbestand ohne Herkunft bleibt «nicht hinterlegt» (None).
+                **daily_return_basis_fields(fx_meta),
+                "price_equals_total_return_series": fx_meta.get("price_equals_total_return_series") or [],
+                "price_sources_used": dict(fx_meta.get("price_sources_used") or {}),
+                "price_jump_checks": list(fx_meta.get("price_jump_checks") or []),
+                "price_jump_policy": fx_meta.get("price_jump_policy"),
                 "fx_conversion": {
                     "method": "daily",
                     "converted_currencies": sorted(set(fx_meta.get("converted", {}).values())),
@@ -1940,6 +1977,10 @@ def _run_strategy_backtest(
             price_note = price_source_conflict_note(result["price_source_conflicts"])
             if price_note:
                 warnings.append(price_note)
+            advisor_notes.extend(n for n in (fx_conflict_detail(result["fx_source_conflicts"]),
+                                             price_source_conflict_detail(result["price_source_conflicts"])) if n)
+            # H-328 P2-1: Befunde ungewichteter Reihen sperren nicht, bleiben sichtbar.
+            result["series_findings"] = dict(fx_meta.get("series_findings") or {})
             # H-310a (a): tatsaechlicher Zeitraum (Anker = Basis, letzter Tag).
             result["period_dates"] = {"anchor_date": anchor.isoformat(),
                                       "first_return_date": daily_series[0][0].isoformat(),
@@ -1965,10 +2006,8 @@ def _run_strategy_backtest(
                 requested_start_year=start_year,
                 requested_end_year=end_year,
             )
-        warnings.append(
-            "Keine ausreichenden täglichen Kursdaten gepflegt — Backtest fällt auf jährliche "
-            "Auflösung zurück (Tageskurse in der Administration pflegen)."
-        )
+        warnings.append(BACKTEST_DAILY_FALLBACK_TEXT)
+        advisor_notes.append(ADVISOR_ACTION_MAINTAIN_DAILY)  # «Tageskurse in der Administration pflegen.»
 
     # Phase 3 Sub-Asset-Sprint (2026-06-09): Wenn der Caller ein Sub-Asset-
     # Benchmark mitgibt, laden wir ZUSAETZLICH die Sub-Asset-Annual-Returns
@@ -1980,9 +2019,8 @@ def _run_strategy_backtest(
     if not available_years_all:
         return {
             "mandate_id": str(mandate.id),
-            "warnings": warnings + [
-                "Keine vollständigen Jahresrenditen gepflegt — bitte Admin > Annual-Returns ausfüllen."
-            ],
+            "warnings": warnings + ["Keine vollständigen Jahresrenditen vorhanden."],
+            "advisor_notes": advisor_notes + ["Jahresrenditen in der Administration ausfüllen."],
             "available_years": [],
             "soll": None,
             "benchmark": None,
@@ -1992,7 +2030,8 @@ def _run_strategy_backtest(
     outside = _period_outside_data(start_year, end_year, available_years_all, resolution="annual")
     if outside is not None:
         return _blocked_result(
-            mandate, outside, warnings=warnings, resolution_used="annual", reference_currency=ref,
+            mandate, outside, warnings=warnings, advisor_notes=advisor_notes,
+            resolution_used="annual", reference_currency=ref,
             available_years=available_years_all,
         )
     years_in_range = _years_in_range(matrix, start_year, end_year)
@@ -2019,7 +2058,8 @@ def _run_strategy_backtest(
         if start_year is not None or end_year is not None:
             return _blocked_result(
                 mandate, _data_gap_blocked(gap_years, years_in_range[0], years_in_range[-1]),
-                warnings=warnings, resolution_used="annual", reference_currency=ref,
+                warnings=warnings, advisor_notes=advisor_notes,
+                resolution_used="annual", reference_currency=ref,
                 available_years=available_years_all,
             )
         block = _latest_contiguous_block(years_in_range)
@@ -2075,7 +2115,14 @@ def _run_strategy_backtest(
         years_data, fx_meta = convert_annual_returns(db, matrix, years_in_range, BUCKETS, ref)
     except BacktestBlocked as exc:
         return _blocked_result(
-            mandate, exc, warnings=warnings, resolution_used="annual",
+            mandate, exc, warnings=warnings, advisor_notes=advisor_notes, resolution_used="annual",
+            reference_currency=ref, available_years=available_years_all,
+        )
+    # H-328: nur Gesamtrenditen (gewichtete Reihen von SOLL und Benchmark).
+    tr_block = total_return_blocked(fx_meta, (soll_weights, _normalize_benchmark_weights(benchmark_weights_bps)))
+    if tr_block is not None:
+        return _blocked_result(
+            mandate, tr_block, warnings=warnings, advisor_notes=advisor_notes, resolution_used="annual",
             reference_currency=ref, available_years=available_years_all,
         )
     # H-306 AUD-BT-05: Satz nur aus einer Liquiditaetsreihe in der Referenzwaehrung.
@@ -2126,6 +2173,16 @@ def _run_strategy_backtest(
                 sub_benchmark_status = exc.as_detail()
                 warnings.append("Sub-Asset-Benchmark nicht berechnet: " + exc.message)
         if sub_years_data is not None:
+            # H-328: nur Gesamtrenditen; sonst kein Sub-Asset-Pfad (typisiert).
+            sub_tr_block = total_return_blocked(
+                sub_fx_meta, (sub_normalized,), labels=SUB_ASSET_LABELS_DE, scope="sub_benchmark",
+            )
+            if sub_tr_block is not None:
+                sub_benchmark_status = sub_tr_block.as_detail()
+                warnings.append("Sub-Asset-Benchmark nicht berechnet: " + sub_tr_block.message)
+                advisor_notes.append("Sub-Asset-Benchmark: " + sub_tr_block.extra["advisor_action"])
+                sub_years_data = None
+        if sub_years_data is not None:
             sub_accrual_note = model_accrual_note(sub_fx_meta, sub_normalized)
             if sub_accrual_note:
                 warnings.append("Sub-Asset-Benchmark – " + sub_accrual_note)
@@ -2144,6 +2201,7 @@ def _run_strategy_backtest(
                 "return_basis_by_series": sub_fx_meta["return_basis_by_series"],
                 "series_provenance": sub_fx_meta.get("series_provenance") or {},
                 "model_accrual_series": sub_fx_meta["model_accrual_series"],
+                "price_equals_total_return_series": sub_fx_meta.get("price_equals_total_return_series") or [],
                 "converted_currencies": sub_fx_meta["converted_currencies"],
             }
 
@@ -2173,6 +2231,7 @@ def _run_strategy_backtest(
         # H-306 AUD-BT-02: ausgewiesene Luecke (None = lueckenlos).
         "data_gap": data_gap,
         "warnings": warnings,
+        "advisor_notes": advisor_notes,
         "resolution_used": "annual",
         "drawdown_basis": DRAWDOWN_BASIS["annual"],
         "return_currency": ref,
@@ -2180,6 +2239,8 @@ def _run_strategy_backtest(
         "return_basis_by_series": fx_meta["return_basis_by_series"],
         "series_provenance": fx_meta.get("series_provenance") or {},
         "model_accrual_series": fx_meta["model_accrual_series"],
+        # H-328: Kursrendite von Instrumenten ohne Ausschuettung (= Gesamtrendite).
+        "price_equals_total_return_series": fx_meta.get("price_equals_total_return_series") or [],
         # H-306 AUD-BT-07: Quellenprioritaet und ausgewiesene Widersprueche
         # (Strategie und Sub-Asset-Benchmark).
         "fx_source_priority": FX_SOURCE_PRIORITY_VERSION,
@@ -2207,6 +2268,7 @@ def _run_strategy_backtest(
     conflict_note = fx_conflict_note(fx_conflicts_all)
     if conflict_note:
         warnings.append(conflict_note)
+        advisor_notes.append(fx_conflict_detail(fx_conflicts_all))
     return _finalize_period(
         result,
         full_years=len(years_in_range),
@@ -2278,6 +2340,7 @@ def run_strategy_backtest(
     result["return_basis_series"] = return_basis_series_for_result(result)
     # H-306 (CIO-Punkt): Herkunft je Reihe (Proxy, Ursprungswaehrung, Umrechnung).
     result["data_source_series"] = data_source_series_for_result(result)
+    result["daily_price_provenance"] = daily_price_provenance_for_result(result)  # H-328 (App, PDF)
     result["series_cost_basis"] = series_cost_basis(result)  # H-318a F-7: Legende/Spaltenkopf App
     # H-292 BT-07 (D5): Pflichthinweise (simuliert, Kosten, Waehrung,
     # Aufloesung, Basis des maximalen Verlusts) -- gleicher Text wie im PDF.
@@ -2654,6 +2717,8 @@ def required_notices_for_result(result: Mapping[str, Any], *, currency: str) -> 
         benchmark_fee_label=_benchmark_fee_label(result),
         return_basis_series=return_basis_series_for_result(result),
         data_source_series=data_source_series_for_result(result),
+        daily_price_provenance=daily_price_provenance_for_result(result),
+        blocked=bool(result.get("blocked")),
     )
     return _with_side_fee_notices(notices, result, benchmark_present)
 
@@ -2679,18 +2744,28 @@ def return_basis_series_for_result(result: Mapping[str, Any]) -> list[list] | No
     bm = result.get(context.get("result_key") or "benchmark") if context.get("result_key") else None
     bm_weights = (bm.get("weights_bps") if isinstance(bm, Mapping) else None) or {}
     weights = result.get("soll_weights_bps") or {}
+    no_dist = set(result.get("price_equals_total_return_series") or ())
     out = [
-        [_BUCKET_LABELS_DE.get(k, k), by_series.get(k)]
+        [_BUCKET_LABELS_DE.get(k, k), _display_basis(by_series.get(k), k in no_dist)]
         for k in _BUCKET_ORDER
         if k in by_series and (int(weights.get(k) or 0) > 0 or int(bm_weights.get(k) or 0) > 0)
     ]
     sub_meta = result.get("benchmark_sub_asset_meta") or {}
     if context.get("result_key") == "benchmark_sub_asset" and sub_meta:
         sub_weights = sub_meta.get("sub_weights_bps") or {}
+        sub_no_dist = set(sub_meta.get("price_equals_total_return_series") or ())
         for key, basis in (sub_meta.get("return_basis_by_series") or {}).items():
             if int(sub_weights.get(key) or 0) > 0:
-                out.append([SUB_ASSET_LABELS_DE.get(key, str(key).replace("_", " ")), basis])
+                out.append([SUB_ASSET_LABELS_DE.get(key, str(key).replace("_", " ")),
+                            _display_basis(basis, key in sub_no_dist)])
     return out
+
+
+def _display_basis(basis: str | None, no_distribution: bool) -> str | None:
+    """H-328: «PR» eines Instruments ohne Ausschuettung heisst in der Anzeige
+    ``PR_NO_DISTRIBUTION`` (Kursrendite = Gesamtrendite); die Rohbasis in
+    ``return_basis_by_series`` bleibt unveraendert «PR»."""
+    return "PR_NO_DISTRIBUTION" if no_distribution and basis == "PR" else basis
 
 
 def data_source_series_for_result(result: Mapping[str, Any]) -> list[list] | None:
@@ -2720,6 +2795,25 @@ def data_source_series_for_result(result: Mapping[str, Any]) -> list[list] | Non
                             item.get("proxy_name"), list(item.get("currencies") or []),
                             item.get("proxy_kind")])
     return out
+
+
+def daily_price_provenance_for_result(result: Mapping[str, Any]) -> list[list] | None:
+    """H-328 P0-1a: ``[[Bezeichnung, Anbieter | None, Basis | None,
+    Bereinigungsstand | None]]`` der Reihen mit Gewicht in SOLL oder gezeigtem
+    Benchmark, nur im Tagesmodus; ``None`` sonst (Jahresmodus, blockiert)."""
+    prov = result.get("series_provenance")
+    if result.get("resolution_used") != "daily" or not isinstance(prov, Mapping) or not prov:
+        return None
+    context = result.get("benchmark_context") or {}
+    bm = result.get(context.get("result_key") or "benchmark") if context.get("result_key") else None
+    bm_weights = (bm.get("weights_bps") if isinstance(bm, Mapping) else None) or {}
+    weights = result.get("soll_weights_bps") or {}
+    return [
+        [_BUCKET_LABELS_DE.get(k, k), (prov.get(k) or {}).get("provider"), (prov.get(k) or {}).get("return_basis"),
+         (prov.get(k) or {}).get("adjustment_as_of")]
+        for k in _BUCKET_ORDER
+        if k in prov and (int(weights.get(k) or 0) > 0 or int(bm_weights.get(k) or 0) > 0)
+    ]
 
 
 def fee_component_labels(components: Any) -> list[tuple[str, str]]:
@@ -2761,7 +2855,12 @@ def fee_component_labels(components: Any) -> list[tuple[str, str]]:
 # v4 (24.12., C305-01): + Herkunft je Seite (``fee_origin``: Vereinbarung des
 # Mandats / der Firma / freie Eingabe / keine) und Abzug (``fee_deduction``) --
 # gleiche Saetze aus anderer Herkunft ergeben einen anderen Fingerabdruck.
-BACKTEST_INPUT_EVIDENCE_KIND = "ares.backtest.input.v5"  # H-316: + Benchmark-Seitengebuehr, Gleichwertigkeit
+# v6 (H-328 P2-1): Datenzeilen nur mit ihren Werten und ihrer Herkunft (ohne
+# ``updated_at``), Tageskurse nur der verwendeten Quelle je Klasse samt Anbieter,
+# Basis, Bereinigungsstand und Rohkurs, Wechselkurse nur der verwendeten
+# Waehrungen: ein identisches Nachladen laesst den Fingerabdruck gleich, eine
+# geaenderte Zahl oder Herkunft aendert ihn.
+BACKTEST_INPUT_EVIDENCE_KIND = "ares.backtest.input.v6"  # v5 (H-316): + Benchmark-Seitengebuehr, Gleichwertigkeit
 # H-306 AUD-BT-01 (22.12.): Renditen/Pfade ohne bp-Rundung bis zur Kennzahl --
 # gleiche Eingaben ergeben andere (genaue) Kennzahlen, daher neue Methodenversion.
 # Sie umfasst auch die feste FX-Quellenprioritaet (AUD-BT-07,
@@ -2772,6 +2871,21 @@ BACKTEST_INPUT_EVIDENCE_HASH_SCHEME = SCHEME_V1_STR_DEFAULT  # Inventar: test_co
 # Spalten, die das Daten-Schema-Paket (H-292 BT-01/BT-12) ergaenzt; vorher
 # fehlen sie und gehen als None ein.
 _OPTIONAL_RETURN_COLUMNS = ("return_currency", "return_basis")
+# H-328 (v6): Herkunft je Tageskurs; die Abrufzeit (``fetched_at``) gehoert
+# nicht dazu -- ein bestaetigender Abruf aendert keine Zahl.
+_PRICE_PROVENANCE_COLUMNS = ("provider", "symbol", "return_basis", "adjustment_as_of", "raw_close_rappen")
+
+
+def _fx_currencies_used(result: Mapping[str, Any]) -> list[str] | None:
+    """v6: Waehrungen, deren CHF-Kurse die Rechnung liest (umgerechnete
+    Reihen und eine Referenzwaehrung ausser CHF); ``None`` = unbekannt (alle)."""
+    fx = result.get("fx_conversion") or {}
+    converted = fx.get("converted_currencies") if isinstance(fx, Mapping) else None
+    sub = (result.get("benchmark_sub_asset_meta") or {}).get("converted_currencies")
+    if converted is None and sub is None:
+        return None
+    ref = str(result.get("return_currency") or "CHF").upper()
+    return sorted(set(converted or []) | set(sub or []) | ({ref} - {"CHF"}))
 
 
 def _year(value: Any) -> int | None:
@@ -2793,28 +2907,34 @@ def _annual_rows(db: Session, start: int, end: int, sub_keys: list[str]) -> list
     )
     out = [
         [int(r.year), str(r.asset_class or ""), r.sub_asset_class, int(r.return_bps),
-         r.source, r.updated_at, *(getattr(r, c, None) for c in _OPTIONAL_RETURN_COLUMNS)]
+         r.source, *(getattr(r, c, None) for c in _OPTIONAL_RETURN_COLUMNS)]
         for r in rows
     ]
     return sorted(out, key=lambda x: [str(v) for v in x])
 
 
-def _price_rows(db: Session, start_date: str, end_date: str) -> list[list]:
+def _price_rows(db: Session, start_date: str, end_date: str,
+                sources_used: Mapping[str, str] | None = None) -> list[list]:
     rows = (
         db.query(AssetClassPriceHistory)
         .filter(AssetClassPriceHistory.price_date >= start_date,
                 AssetClassPriceHistory.price_date <= end_date)
         .all()
     )
+    if sources_used:
+        # v6: nur die verwendete Quelle je Klasse (services.backtest_data).
+        used = {(ASSET_CLASS_EN_TO_DE.get(k, k), str(v)) for k, v in sources_used.items()}
+        rows = [r for r in rows if (str(r.asset_class or ""), str(r.source or "")) in used]
     out = [
         [str(r.asset_class or ""), str(r.price_date), int(r.close_rappen), r.currency,
-         r.source, r.updated_at]
+         r.source, *(getattr(r, c, None) for c in _PRICE_PROVENANCE_COLUMNS)]
         for r in rows
     ]
     return sorted(out, key=lambda x: [str(v) for v in x])
 
 
-def _fx_rows(db: Session, start_date: str, end_date: str) -> list[list]:
+def _fx_rows(db: Session, start_date: str, end_date: str,
+             currencies: Iterable[str] | None = None) -> list[list]:
     # H-317b: die amtliche Monatsendreihe («reference:*») rechnet der Backtest
     # nie (nur Stress) -- sie gehoert daher nicht zu seinen Eingangsdaten.
     rows = (
@@ -2824,8 +2944,11 @@ def _fx_rows(db: Session, start_date: str, end_date: str) -> list[list]:
         .all()
     )
     rows = [r for r in rows if not is_monthly_reference_fx_source(r.source)]
+    if currencies is not None:
+        wanted = {str(c).upper() for c in currencies}
+        rows = [r for r in rows if str(r.currency or "").upper() in wanted]
     out = [
-        [str(r.currency or ""), str(r.price_date), int(r.rate_to_chf_x10000), r.source, r.updated_at]
+        [str(r.currency or ""), str(r.price_date), int(r.rate_to_chf_x10000), r.source]
         for r in rows
     ]
     return sorted(out, key=lambda x: [str(v) for v in x])
@@ -2869,8 +2992,8 @@ def backtest_input_evidence(
         # Tagesrenditen rechnen ab dem letzten Wert des Vorjahres.
         window = (f"{lo - 1:04d}-01-01", f"{hi:04d}-12-31")
         if resolution_used == "daily":
-            prices = _price_rows(db, *window)
-        fx = _fx_rows(db, *window)
+            prices = _price_rows(db, *window, result.get("price_sources_used"))
+        fx = _fx_rows(db, *window, _fx_currencies_used(result))
 
     payload = {
         "kind": BACKTEST_INPUT_EVIDENCE_KIND,
@@ -2897,6 +3020,7 @@ def backtest_input_evidence(
             "comparison_equivalent": bool((result.get("comparison_equivalence") or {}).get("equivalent")),
             "soll_weights_bps": dict(result.get("soll_weights_bps") or {}),
             "benchmark_weights_bps": _weights(result.get("benchmark")),
+
             "benchmark_sub_asset_meta": {
                 "sub_asset_keys": sub_keys,
                 "sub_weights_bps": dict(sub_meta.get("sub_weights_bps") or {}),
@@ -2906,6 +3030,13 @@ def backtest_input_evidence(
         },
         "data": {"annual_returns": annual, "daily_prices": prices, "fx_rates": fx},
     }
+    if resolution_used == "daily":
+        # H-328 P2-3 (Pruefer A1177): nicht gewaehlte Tagesquellen gehen nicht
+        # in die Zahlen ein, loesen aber Hinweise aus -> Konfliktliste (Quelle,
+        # Anzahl, erster/letzter Tag) gehoert zum Fingerabdruck. Wechselkurse
+        # aller Quellen der verwendeten Waehrungen stehen bereits in
+        # ``data.fx_rates``.
+        payload["data"]["price_source_conflicts"] = list(result.get("price_source_conflicts") or [])
     without_data = {k: v for k, v in payload.items() if k != "data"}
     return {
         "input_evidence_hash": evidence_hash(payload, scheme=SCHEME_V1_STR_DEFAULT),
