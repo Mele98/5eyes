@@ -1305,6 +1305,14 @@ def longevity_quantile_label(bps) -> str:
 # den Verzehr wie ihre Endwerte mit der externen Reserve; nennt sie dadurch ein
 # anderes Jahr als Faecher und App, steht das dabei.
 DEPLETION_WITH_RESERVE_SUFFIX = " (einschliesslich externer Reserve)"
+# H-338 N1 / C-H340-01: Faecher mit vielen Zielen (Nummern statt Namen). Der
+# Schluessel unter der Achse uebernimmt bei einem Ziel ueber der Skala den
+# Betrag samt Kennzeichnung; die Legende verspricht nur, was gezeigt wird.
+FAN_ABOVE_SCALE_LABEL_TEXT = "{name} · Ziel {amount} (über Skala)"
+FAN_KEY_ABOVE_SCALE_TEXT = "{name} – Ziel {amount}, über der Skala"
+FAN_KEY_UNNAMED_GOAL_TEXT = "Ziel ohne Bezeichnung"
+FAN_LEGEND_ABOVE_SCALE_LABELLED_TEXT = "Ziel über der Skala (Wert beschriftet)"
+FAN_LEGEND_ABOVE_SCALE_KEYED_TEXT = "Ziel über der Skala (Wert im Schlüssel)"
 LONGEVITY_DEFAULT_SOURCE_TEXT = "Herkunft des Planungsstandards: Standard (keine Firmeneinstellung)."
 # H-325 N5 / C-H333-01: nach dem Ende der Simulation nur, was gezaehlt ist --
 # Gegenstand, gezaehlte Verlaeufe am Ende der Simulation (die Reihe ist kumuliert:
