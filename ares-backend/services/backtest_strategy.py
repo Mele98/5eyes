@@ -2445,7 +2445,7 @@ SUB_ASSET_LABELS_DE: dict[str, str] = {
     "Obligationen_EM": "Obligationen Emerging Markets",
     "Immobilien_CH": "Immobilien Schweiz (Fonds + AG)",
     "Immobilien_Welt": "Immobilien Welt (Listed REITs)",
-    "Alternative_Gold": "Gold (Spot)",
+    "Alternative_Gold": "Gold",
     "Alternative_Krypto": "Krypto (Bitcoin)",
     "Alternative_PrivateEquity": "Private Equity (Listed)",
     "Liquiditaet_CHF": "Liquidität CHF (Proxy)",

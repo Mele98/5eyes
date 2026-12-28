@@ -53,6 +53,23 @@ from services.market_data.symbol_catalog import (  # noqa: E402
 )
 
 
+@pytest.fixture(autouse=True)
+def _yield_series_test_venue(monkeypatch):
+    """D1-12: Zinssatzreihen haben keinen hinterlegten Handelskalender und
+    werden produktiv gesperrt (test_d1_12_annual_calendar_year_end). Damit die
+    Zinsabgrenzung selbst pruefbar bleibt, fuehren sie hier -- nur im Test --
+    den NYSE-Kalender (Jahresenden der Testreihen: 31.12.2004, 30.12.2005)."""
+    import dataclasses
+
+    from services.market_data import symbol_catalog as sc
+
+    sub = sc.SUB_ASSET_CATALOG["Liquiditaet_USD"]
+    symbols = tuple(dataclasses.replace(ps, trading_venue="XNYS") if ps.is_yield else ps
+                    for ps in sub.provider_symbols)
+    monkeypatch.setitem(sc.SUB_ASSET_CATALOG, "Liquiditaet_USD",
+                        dataclasses.replace(sub, provider_symbols=symbols))
+
+
 @pytest.fixture()
 def sf(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'c297_05.db'}")
@@ -178,12 +195,13 @@ def test_catalog_distinguishes_quoting_per_source():
 
 
 def test_source_with_undocumented_quote_writes_nothing_typed(sf):
-    """1955: nur USGG3M (Quotierung nicht belegt) -> kein Ertrag, typisiert."""
-    series = {"USGG3M Index": _daily(Date(1954, 12, 31), Date(1955, 12, 30), "1.5")}
+    """Nur USGG3M (Quotierung nicht belegt) -> kein Ertrag, typisiert. D1-12:
+    2005 statt 1955 (vor 2001 sperrt bereits der Handelskalender)."""
+    series = {"USGG3M Index": _daily(Date(2004, 12, 31), Date(2005, 12, 30), "1.5")}
     with sf() as s:
         res = sab.backfill_sub_asset_annual_returns(
             s, SimpleNamespace(providers=[_Prov("bloomberg", series)]),
-            from_year=1955, to_year=1955, sub_asset_keys=["Liquiditaet_USD"])
+            from_year=2005, to_year=2005, sub_asset_keys=["Liquiditaet_USD"])
         s.commit()
         assert s.query(AssetClassAnnualReturn).count() == 0
     assert [e.get("code") for e in res["errors"]] == ["YIELD_QUOTE_UNDOCUMENTED"]

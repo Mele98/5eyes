@@ -103,7 +103,7 @@ def test_calendar_unknown_or_unconfirmed_is_never_guessed():
 
     assert TRADING_CALENDAR_VERSION.startswith("ares-trading-calendar/")
     assert last_trading_day("XNYS", CALENDAR_CONFIRMED_THROUGH_YEAR + 1) is None
-    assert last_trading_day("XNYS", 1999) is None
+    assert last_trading_day("XNYS", 1984) is None  # H-341: NYSE ab 1985
     assert last_trading_day("XHKG", 2024) is None
     assert is_trading_day("XHKG", date(2024, 12, 31)) is None
 
@@ -448,11 +448,12 @@ def test_admin_status_and_app_show_the_calendar_notice():
 
     src = inspect.getsource(system.get_asset_class_prices_status)
     assert "calendar_maintenance_status(" in src and "trading_calendar_maintenance_notice(" in src
+    assert 'f"Handelskalender: {maintenance}"' in src and 'f"Marktdaten: {legacy}"' in src
     js = (_P(__file__).resolve().parents[2] / "ares-desktop" / "frontend" / "ares-main-12.js").read_text("utf-8")
     body = js[js.index("function renderAdminAssetClassPriceStatus"):]
     body = body[: body.index("\nfunction ")]
     # Text nur als textContent (kein HTML-Einfuegepunkt, H-217-Ratsche).
-    assert "payload.trading_calendar.notice" in body and "calEl.textContent = 'Handelskalender: ' + calNotice" in body
+    assert "payload.trading_calendar.notice" in body and "calEl.textContent = calNotice" in body  # H-345 N7: Ueberschrift vom Server
     doc = _P(__file__).resolve().parents[2] / "docs" / "HANDELSKALENDER_JAHRESPFLEGE.md"
     assert "CALENDAR_CONFIRMED_THROUGH_YEAR" in doc.read_text("utf-8")
 
