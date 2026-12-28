@@ -148,6 +148,8 @@ def _minimal_cover_payload(*, with_notice: bool) -> dict:
             "advisor_name": "Test Berater",
         },
         "disclaimer": {"hinweise": ["Test-Hinweis."]},
+        # H-350 A1: die finale Fassung setzt einen erfassten Protokolleintrag voraus.
+        "beratungsprotokoll": {"total_active": 1},
     }
     if with_notice:
         payload["provisional_notice"] = {
@@ -192,6 +194,9 @@ def test_render_advisory_report_pdf_shows_banner_for_de_data_derived(session_fac
         mandate = s.query(Mandate).filter(Mandate.id == mid).first()
         generate_recommendation_run(s, mandate, advisor_id, preferences=None)
         s.commit()
+        from tests.advisory_protocol_fixture import add_protocol_entry
+
+        add_protocol_entry(s, mandate, advisor_id)  # H-350 A1: Final setzt Protokoll voraus
 
     pypdf = pytest.importorskip("pypdf")
     with session_factory() as s:
@@ -212,6 +217,9 @@ def test_render_advisory_report_pdf_no_banner_for_de_committee_approved(session_
         mandate = s.query(Mandate).filter(Mandate.id == mid).first()
         generate_recommendation_run(s, mandate, advisor_id, preferences=None)
         s.commit()
+        from tests.advisory_protocol_fixture import add_protocol_entry
+
+        add_protocol_entry(s, mandate, advisor_id)  # H-350 A1: Final setzt Protokoll voraus
 
     pypdf = pytest.importorskip("pypdf")
     with session_factory() as s:

@@ -7,7 +7,10 @@ extrahierten Text und an den Seiten:
 * Text-Guard: keine Muster aus ``customer_pdf_forbidden_patterns`` (auch im
   Backtest ohne Jahresrenditen; gesperrt entsteht gar kein Dokument);
 * Fuellgrad: ausser Deckblatt und letzter Seite ist jede Seite zu mindestens
-  25 % belegt (Text und Grafik zwischen Kopf und Fuss);
+  25 % belegt (Text und Grafik zwischen Kopf und Fuss) -- auch im finalen
+  Beratungsbericht (mit Protokoll), in der Assetallocation und in der
+  Kundeninformation (H-350 A1/A5); eine helle Hintergrundbox zaehlt nicht
+  (nur ihre Textzeilen, H-350 P3-3);
 * Beratungsbericht: Abschnittsnummern laufen ohne Luecke und stimmen mit dem
   Inhaltsverzeichnis; jede Seitenzahl im Inhaltsverzeichnis ist die Seite,
   auf der der Abschnitt tatsaechlich beginnt; ausgelassene Abschnitte stehen
@@ -22,7 +25,8 @@ from io import BytesIO
 
 import pytest
 
-from tests.customer_pdf_forbidden_patterns import forbidden_hits
+from tests.advisory_protocol_fixture import add_protocol_entry
+from tests.customer_pdf_forbidden_patterns import dual_precision_hits, forbidden_hits
 from tests.test_h306_dc_rechnung import EXT_A, HOLD_A, _request, _seed, _snapshot_and_analysis, session_factory  # noqa: F401
 from tests.test_h318b_depotcheck import _mixed_case
 
@@ -30,6 +34,7 @@ pytestmark = pytest.mark.timeout(900)
 
 CASES = ("foundation", "mixed", "no_holdings")
 _CACHE: dict[str, dict[str, bytes]] = {}
+_FINAL_GATE: dict[str, dict] = {}
 MIN_FILL = 0.25
 
 
@@ -47,9 +52,11 @@ def _render(session_factory, case: str, monkeypatch) -> dict[str, bytes]:  # noq
         return _CACHE[case]
     import config
     from routers.pdf_reports import (
-        get_advisory_report_pdf, get_anlagestrategie_pdf, get_backtest_pdf, get_cost_disclosure_pdf,
-        get_depotcheck_pdf,
+        get_advisory_report_pdf, get_anlagestrategie_pdf, get_assetallocation_pdf, get_backtest_pdf,
+        get_cost_disclosure_pdf, get_depotcheck_pdf, get_kundeninformation_pdf,
     )
+    from services.advisory_report import compute_advisory_report
+    from services.pdf.documents.advisory_report import render_advisory_report_pdf
 
     docs: dict[str, bytes] = {}
     with session_factory() as s:
@@ -70,6 +77,19 @@ def _render(session_factory, case: str, monkeypatch) -> dict[str, bytes]:  # noq
             docs["advisory"] = get_advisory_report_pdf(m.id, request=_request(), db=s, current_user=adv).body
             docs["anlagestrategie"] = get_anlagestrategie_pdf(m.id, _request(), db=s, current_user=adv).body
             docs["kosten"] = get_cost_disclosure_pdf(m.id, _request(), db=s, current_user=adv).body
+            docs["assetallocation"] = get_assetallocation_pdf(m.id, db=s, current_user=adv).body
+            docs["kundeninformation"] = get_kundeninformation_pdf(m.id, _request(), db=s, current_user=adv).body
+            # H-350 A1: ohne Protokoll keine finale Fassung (fail-closed), der
+            # Entwurf oben bleibt; mit Protokoll fliesst die Protokollseite.
+            payload = compute_advisory_report(s, m, advisor=adv)
+            _FINAL_GATE[case] = {"notice_before": payload["beratungsprotokoll"], "payload": payload}
+            try:
+                render_advisory_report_pdf(s, m, adv, watermark_mode="none")
+            except Exception as exc:  # noqa: BLE001 - Pruefung im Test
+                _FINAL_GATE[case]["error"] = exc
+            add_protocol_entry(s, m, adv)
+            _FINAL_GATE[case]["notice_after"] = compute_advisory_report(s, m, advisor=adv)["beratungsprotokoll"]
+            docs["advisory_final"] = render_advisory_report_pdf(s, m, adv, watermark_mode="none")
             # Gesperrt (H-294): kein Kundendokument -- also auch kein «Startkapital CHF 0».
             from core.reason_codes import DomainError
 
@@ -127,12 +147,15 @@ def _walk(contents, pdf, resources, ctm, height, boxes, depth=0):
         return
     stream = ContentStream(contents, pdf)
     stack, path = [], []
+    light = False  # H-350 P3-3: aktuelle Fuellfarbe hell (Hintergrundbox)
     xobjects = (resources.get("/XObject") or {}) if resources else {}
     for operands, op in stream.operations:
         if op == b"q":
-            stack.append(list(ctm))
+            stack.append((list(ctm), light))
         elif op == b"Q":
-            ctm = stack.pop() if stack else ctm
+            ctm, light = stack.pop() if stack else (ctm, light)
+        elif op in (b"g", b"rg", b"k", b"sc", b"scn"):
+            light = _is_light(op, operands, light)
         elif op == b"cm":
             ctm = _mul([float(v) for v in operands], ctm)
         elif op in (b"m", b"l"):
@@ -144,6 +167,8 @@ def _walk(contents, pdf, resources, ctm, height, boxes, depth=0):
         elif op == b"re":
             x, y, w, h = (float(v) for v in operands)
             path += [_pt(ctm, x, y), _pt(ctm, x + w, y + h)]
+        elif op in (b"f", b"F", b"f*") and light:
+            path = []  # helle Flaeche: zaehlt nicht, nur ihr Inhalt (Text, Bild)
         elif op in (b"S", b"s", b"f", b"F", b"f*", b"B", b"B*", b"b", b"b*"):
             if path:
                 xs = [p[0] for p in path]
@@ -167,10 +192,33 @@ def _walk(contents, pdf, resources, ctm, height, boxes, depth=0):
                 boxes.append(("d", height - max(ys), height - min(ys), max(xs) - min(xs)))
 
 
+#: Ab dieser Helligkeit ist eine Fuellung Hintergrund (Box, Zeilenband), keine Grafik.
+LIGHT_FILL_LUMINANCE = 0.85
+
+
+def _is_light(op, operands, current: bool) -> bool:
+    try:
+        values = [float(v) for v in operands if not hasattr(v, "startswith")]
+    except (TypeError, ValueError):
+        return current
+    if op == b"g" or len(values) == 1:
+        lum = values[0] if values else 0.0
+    elif op == b"k" or len(values) == 4:
+        c, m, y, k = values[:4]
+        lum = 0.299 * (1 - c) * (1 - k) + 0.587 * (1 - m) * (1 - k) + 0.114 * (1 - y) * (1 - k)
+    elif len(values) >= 3:
+        r, g, b = values[:3]
+        lum = 0.299 * r + 0.587 * g + 0.114 * b
+    else:
+        return current
+    return lum >= LIGHT_FILL_LUMINANCE
+
+
 def _fill(page) -> float:
     """Belegter Anteil der Hoehe zwischen Kopf (10 %) und Fuss (92 %):
     Vereinigung der Textzeilen und Zeichnungen (pypdf-Inhaltsstrom), ohne
-    Wasserzeichen und seitenbreite Trennlinien."""
+    Wasserzeichen, seitenbreite Trennlinien und helle Hintergrundflaechen
+    (H-350 P3-3: eine helle Box mit einer Zeile zaehlt als eine Zeile)."""
     boxes, width, height = _boxes(page)
     top, bottom = height * 0.10, height * 0.92
     spans = []
@@ -205,6 +253,8 @@ def test_customer_pdfs_have_no_internal_texts(session_factory, case, monkeypatch
         for index, text in enumerate(_pages(pdf), start=1)
         for hit in forbidden_hits(text)
     ]
+    # H-350 A3 (P2-2): eine Genauigkeit je Quote im selben Dokument.
+    hits += [f"{name}: {hit}" for name, pdf in docs.items() for hit in dual_precision_hits(_pages(pdf))]
     assert not hits, "\n".join(hits)
 
 
@@ -284,10 +334,12 @@ def test_final_report_keeps_mandatory_sections_even_without_content():
     final = advisory_section_plan(payload, SimpleNamespace(watermark_mode="none"))
     draft_ids = {sid for sid, _t in draft.sections}
     final_ids = {sid for sid, _t in final.sections}
-    assert MANDATORY_IN_FINAL <= final_ids
+    # H-350 A2: das Pflichtset als Literal (nicht aus dem Modul gelesen).
+    assert MANDATORY_IN_FINAL == {"beratungsprotokoll", "cost_disclosure"}
+    assert {"beratungsprotokoll", "cost_disclosure"} <= final_ids
     assert "beratungsprotokoll" not in draft_ids
     assert {sid for sid, _t, _r in draft.omitted} >= {"beratungsprotokoll", "weiteres_vorgehen"}
-    assert not ({sid for sid, _t, _r in final.omitted} & MANDATORY_IN_FINAL)
+    assert not ({sid for sid, _t, _r in final.omitted} & {"beratungsprotokoll", "cost_disclosure"})
 
 
 @pytest.mark.parametrize("case", ("foundation", "mixed", "no_holdings"))
@@ -367,3 +419,120 @@ def test_currency_rows_without_any_share_are_dropped():
     assert _nonzero_row({"ist_bps": 0, "soll_bps": 300})
     assert _nonzero_row({"ist_bps": None, "soll_bps": 0})  # unbekannt bleibt sichtbar
     assert not _nonzero_row({"ist_bps": 0, "soll_bps": 0})
+
+
+# --- H-350 (Pruefung A1182): Auflagen A1-A5 ------------------------------------
+
+
+@pytest.mark.parametrize("case", ("foundation", "mixed"))
+def test_final_without_protocol_is_blocked_draft_stays(session_factory, case, monkeypatch):  # noqa: F811
+    """A1 (FIDLEG Art. 15, fail-closed): ohne Protokoll keine finale Fassung --
+    PDF-Renderer (Router-Pfad) wirft DomainError 409, die API meldet den
+    Grund; der Entwurf entsteht. Mit Protokoll entsteht das Final."""
+    from core.customer_terms import ADVISORY_FINAL_PROTOCOL_MISSING_MESSAGE
+    from core.reason_codes import DomainError
+
+    docs = _render(session_factory, case, monkeypatch)
+    gate = _FINAL_GATE[case]
+    error = gate.get("error")
+    assert isinstance(error, DomainError), error
+    assert error.reason_code == "ADVISORY_PROTOCOL_MISSING" and error.http_status == 409
+    assert error.message == ADVISORY_FINAL_PROTOCOL_MISSING_MESSAGE
+    assert not re.search(r"[A-Z]{3,}_[A-Z]", error.message)  # kein interner Code in der Meldung
+    assert gate["notice_before"]["final_report_notice"] == ADVISORY_FINAL_PROTOCOL_MISSING_MESSAGE
+    assert gate["notice_after"]["final_report_notice"] is None
+    assert docs["advisory"][:5] == b"%PDF-"  # Entwurf ohne Protokoll
+    final = _flat("\n".join(_pages(docs["advisory_final"])))
+    assert "Letzter Eintrag" in final and "Erstgespräch Anlagestrategie" in final
+    assert "Sektion" in final and "ENTWURF" not in final
+
+
+def test_final_report_toc_matches_pages_and_protocol_flows(session_factory, monkeypatch):  # noqa: F811
+    """A1: im Final (mit Protokoll) stimmen Nummern und Inhaltsverzeichnis, und
+    das Protokoll steht nicht allein auf einer Seite: die Eignungspruefung
+    fliesst an (keine Fuellseite, H-350 A1/P2-3)."""
+    pages = _pages(_render(session_factory, "foundation", monkeypatch)["advisory_final"])
+    entries = _toc_entries(pages)
+    assert [nr for nr, _t, _p in entries] == list(range(1, len(entries) + 1))
+    by_title = {title: (nr, page) for nr, title, page in entries}
+    nr, page = by_title["Beratungsprotokoll"]
+    assert re.search(rf"Sektion\s*{nr}\s*Beratungsprotokoll", _flat(pages[page - 1]))
+    assert by_title["Eignungsprüfung"] == (nr + 1, page)  # fliesst an das Protokoll an
+
+
+def test_stress_omission_names_the_concrete_reason(session_factory, monkeypatch):  # noqa: F811
+    """A4 (P2-6): ohne Stress-Zahlen nennt der Anhang die nicht ausgewiesenen
+    Szenarien mit den fehlenden Wechselkursen und die Kursregel."""
+    from core.customer_terms import STRESS_FX_SINGLE_SOURCE_TEXT
+
+    flat = _flat("\n".join(_pages(_render(session_factory, "foundation", monkeypatch)["advisory"])))
+    match = re.search(r"Historische Stress-Szenarien: Nicht ausgewiesen: (.+?)\. Für diese Stresszeiträume "
+                      r"fehlen die Wechselkurse nach CHF; ohne Umrechnung zeigt Ares keine Zahlen\.", flat)
+    assert match, flat[-1500:]
+    assert "Covid-Crash 2020" in match.group(1)
+    assert STRESS_FX_SINGLE_SOURCE_TEXT in flat
+
+
+def test_kundeninformation_hash_has_the_check_number_label(session_factory, monkeypatch):  # noqa: F811
+    """P3-4: der Hash der rechtlichen Angaben steht mit «Prüfnummer»."""
+    flat = _flat("\n".join(_pages(_render(session_factory, "foundation", monkeypatch)["kundeninformation"])))
+    assert re.search(r"Rechtliche Angaben Revision \d+ · Prüfnummer [0-9a-f]{12}\b", flat), flat[-600:]
+
+
+def test_shortfall_definition_keeps_the_guarantee_clause(session_factory, monkeypatch):  # noqa: F811
+    """P3-6: der Satzteil «eine Orientierungsgrösse und keine Garantie» ist zurück (einmal)."""
+    flat = _flat("\n".join(_pages(_render(session_factory, "foundation", monkeypatch)["anlagestrategie"])))
+    assert flat.count("Er ist eine Orientierungsgrösse und keine Garantie.") == 1
+
+
+def test_anlagestrategie_shares_one_precision_and_sum_to_100(session_factory, monkeypatch):  # noqa: F811
+    """A3 (P2-2): Vermögensübersicht mit 0.1 % wie die Grafik, Total 100.0 %."""
+    flat = _flat("\n".join(_pages(_render(session_factory, "foundation", monkeypatch)["anlagestrategie"])))
+    start = flat.index("Beratungsvermögen Betrag (CHF) Anteil")
+    table = flat[start:flat.index("Total Beratungsvermögen", start) + 60]
+    assert not re.search(r"\d+\.\d{2} %", table), table
+    totals = [m for m in re.findall(r"Total (?:Liquidität|Obligationen|Aktien|Immobilien|Alternative Anlagen) "
+                                    r"[\d']+ (\d+\.\d) %", table)]
+    assert totals and sum(int(t.replace(".", "")) for t in totals) == 1000, totals
+    assert re.search(r"Total Beratungsvermögen [\d']+ 100\.0 %", table)
+
+
+@pytest.mark.parametrize("layout", ("onegroup_60", "onegroup_200", "spread_200"))
+def test_many_positions_never_orphan_a_group_title(session_factory, layout, monkeypatch):  # noqa: F811
+    """A5 (P2-5/P3-7): bei vielen Positionen steht ein Gruppentitel nie allein;
+    jede Seite mit Positionen beginnt mit Titel und Spaltenkopf; keine Seite
+    unter 25 % (ausser Deckblatt und letzter Seite)."""
+    import copy
+
+    from pypdf import PdfReader
+
+    from services.pdf.documents.advisory_report import render_advisory_report_pdf_from_payload
+
+    _render(session_factory, "foundation", monkeypatch)
+    payload = copy.deepcopy(_FINAL_GATE["foundation"]["payload"])
+    groups = payload["positionen"]["groups"]
+    n = int(layout.rsplit("_", 1)[1])
+    if layout.startswith("onegroup"):
+        pool = [x for grp in groups for x in grp["positions"]]
+        groups[0]["positions"] = [dict(pool[i % len(pool)], product_name=f"Position {i:03d}") for i in range(n)]
+    else:
+        for grp in groups:
+            pool = grp["positions"]
+            grp["positions"] = [dict(pool[i % len(pool)], product_name=f"P{i:03d} {pool[i % len(pool)]['product_name']}")
+                                for i in range(n // len(groups))]
+    pdf = render_advisory_report_pdf_from_payload(payload, watermark_mode="entwurf")
+    reader = PdfReader(BytesIO(pdf))
+    texts = [_flat(page.extract_text()) for page in reader.pages]
+    labels = [str(g["label"]) for g in groups]
+    title = re.compile(r"(" + "|".join(re.escape(lab) for lab in labels) + r") — \d+\.\d % · CHF [\d']+")
+    pos_pages = [i for i, t in enumerate(texts) if re.search(r"Position ISIN Anteil Wert", t)]
+    assert pos_pages
+    for i in pos_pages:
+        heads = [m.end() for m in title.finditer(texts[i])]
+        assert heads, f"S.{i + 1}: Positionen ohne Gruppentitel"
+        # nach jedem Titel folgt der Spaltenkopf (Titel nie allein)
+        for end in heads:
+            assert texts[i][end:end + 40].lstrip().startswith("Position ISIN Anteil Wert"), (i + 1, texts[i][end:end + 60])
+    low = [f"S.{i + 1}: {_fill(reader.pages[i]):.0%}" for i in range(1, len(reader.pages) - 1)
+           if _fill(reader.pages[i]) < MIN_FILL]
+    assert not low, low

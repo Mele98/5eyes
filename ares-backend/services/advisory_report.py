@@ -24,6 +24,10 @@ Bezug: docs/planning/2026-05-24-sprint-u-p21-advisory-report-backend.md
 """
 from __future__ import annotations
 from core.customer_terms import sector_label  # H-306 rest2: deutsche Sektornamen
+from core.customer_terms import (  # H-350 A1/A3: Sperrmeldung und Kundentitel
+    ADVISORY_BUILDING_BLOCKS_TITLE, ADVISORY_FINAL_PROTOCOL_MISSING_MESSAGE, ADVISORY_STATEMENT_PM_TITLE,
+    HOME_BIAS_TITLE,
+)
 from core.goal_metric_contract import (
     GOAL_STATUS_NOT_ASSESSABLE,
     canonical_goal_rows,
@@ -93,6 +97,30 @@ def assert_report_advisory_log_integrity(payload: dict[str, Any], *, document: s
 
 
 PROTOCOL_TEXT_FAILURES_KEY = "protocol_text_integrity_failures"
+
+
+def advisory_protocol_has_entries(protocol: Any) -> bool:
+    """H-350 A1: mindestens ein aktiver Protokolleintrag (eine Regel fuer
+    Abschnittsplan, PDF-Sperre, Payload-Hinweis und Kundenportal)."""
+    bp = protocol if isinstance(protocol, dict) else {}
+    try:
+        total = int(bp.get("total_active") or 0)
+    except (TypeError, ValueError):
+        total = 0
+    return total > 0 or bool(bp.get("latest_entry"))
+
+
+def assert_final_advisory_protocol(payload: Any) -> None:
+    """H-350 A1 (FIDLEG Art. 15, fail-closed): eine finale Fassung des
+    Beratungsberichts ohne erfasstes Beratungsprotokoll wird gesperrt
+    (``DomainError`` ADVISORY_PROTOCOL_MISSING, HTTP 409, wie der gesperrte
+    Backtest H-294). Der Entwurf bleibt erlaubt; der Aufrufer prueft die
+    Finalitaet."""
+    protocol = payload.get("beratungsprotokoll") if isinstance(payload, dict) else None
+    if not advisory_protocol_has_entries(protocol):
+        from core.reason_codes import DomainError, ReasonCode
+
+        raise DomainError(ReasonCode.ADVISORY_PROTOCOL_MISSING, ADVISORY_FINAL_PROTOCOL_MISSING_MESSAGE)
 
 
 def _protocol_text_failures(notes: Any, conflicts: Any) -> list[dict[str, Any]]:
@@ -1078,8 +1106,8 @@ def _build_inhaltsverzeichnis() -> dict[str, Any]:
             {"nr": 9, "title": "Diversifikation Branchen"},
             {"nr": 10, "title": "Zielbasierte Optimierung"},
             {"nr": 11, "title": "Risikoprofilierung"},
-            {"nr": 12, "title": "Building Blocks / iSAA"},
-            {"nr": 13, "title": "Statement aus dem Portfoliomanagement"},
+            {"nr": 12, "title": ADVISORY_BUILDING_BLOCKS_TITLE},
+            {"nr": 13, "title": ADVISORY_STATEMENT_PM_TITLE},
             {"nr": 14, "title": "Weiteres Vorgehen"},
             {"nr": 15, "title": "Beratungsprotokoll"},
             {"nr": 16, "title": "Historische Stress-Szenarien"},
@@ -1831,7 +1859,7 @@ def _build_pruefpunkte() -> dict[str, Any]:
             },
             {
                 "key": "home_bias",
-                "title": "Home Bias",
+                "title": HOME_BIAS_TITLE,
                 "beschreibung": (
                     "Übergewichtung des Heimmarkts gegenüber der "
                     "globalen Marktkapitalisierung. Hinweis auf "
@@ -3607,11 +3635,11 @@ def _build_building_blocks(
         "constraints": constraints,
         "methodologie": (
             "Die Portfolio-Konstruktion folgt einer institutionellen "
-            "Strategic-Asset-Allocation-Logik (iSAA): Allokation auf "
-            "Anlageklassen-Ebene, restringiert durch das Risikobudget "
-            "des Mandats und multiperiodisch geprüft mittels Monte-Carlo-"
-            "Simulation. Die konkreten Building Blocks werden aus dem "
-            "definierten Produkt-Universum gewählt."
+            "strategischen Vermögensaufteilung: Allokation auf "
+            "Anlageklassen-Ebene, begrenzt durch das Risikobudget "
+            "des Mandats und über mehrere Perioden mit einer Monte-Carlo-"
+            "Simulation geprüft. Die konkreten Bausteine werden aus dem "
+            "definierten Produktuniversum gewählt."
         ),
     }
 
@@ -3726,8 +3754,9 @@ def _build_statement_pm() -> dict[str, Any]:
                 "key": "verhaltensfehler",
                 "title": "Verhaltensfehler",
                 "body": (
-                    "Systematische Verzerrungen (z.B. Home Bias, "
-                    "Recency Bias) werden im Prozess explizit benannt "
+                    "Systematische Verzerrungen (z. B. die Bevorzugung des "
+                    "Heimmarkts oder die Übergewichtung jüngster Entwicklungen) "
+                    "werden im Prozess explizit benannt "
                     "und durch regelgebundene Allokations-Disziplin "
                     "adressiert."
                 ),
@@ -3853,6 +3882,10 @@ def _build_beratungsprotokoll(db: Session, mandate: Mandate) -> dict[str, Any]:
         or cap_check.requires_advisor_attention,
         "suitability_cap_check": cap_check.to_dict(),
         "retention_audit_ok": retention_audit_ok,
+        # H-350 A1: neues Feld (nichts umgedeutet) -- die Sperre der finalen
+        # Fassung, gleiche Regel wie PDF und Kundenportal; die App zeigt den Text.
+        "final_report_notice": None if advisory_protocol_has_entries(
+            {"total_active": total_active, "latest_entry": latest}) else ADVISORY_FINAL_PROTOCOL_MISSING_MESSAGE,
     }
 
 

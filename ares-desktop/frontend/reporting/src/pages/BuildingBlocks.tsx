@@ -1,5 +1,5 @@
 /**
- * U-FE-4: Sektion 13 — Building Blocks / iSAA.
+ * U-FE-4: Sektion 13 — Bausteine der Anlagestrategie (H-350 A3).
  *
  * 5 Anlageklassen mit Target + Bandbreite, plus Constraint-Tabelle und
  * editoriale Methodologie-Erklärung.
@@ -22,8 +22,8 @@ export function BuildingBlocks({ data }: BuildingBlocksProps) {
   return (
     <ReportPage
       nr={13}
-      kicker="Building Blocks"
-      title="Building Blocks"
+      kicker="Anlagestrategie"
+      title="Bausteine der Anlagestrategie"
       subtitle="Strategische Allokation auf Anlageklassen-Ebene mit Toleranzbändern."
     >
       {data.soll_ausgeblendet ? (
@@ -38,7 +38,7 @@ export function BuildingBlocks({ data }: BuildingBlocksProps) {
           ) : null}
           {blocks.length === 0 ? (
             <p className="italic text-caption text-ink-subtle">
-              Keine Building Blocks erfasst.
+              Keine Bausteine erfasst.
             </p>
           ) : (
             <table className="w-full text-caption">

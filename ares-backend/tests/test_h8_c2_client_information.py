@@ -654,7 +654,9 @@ TEMPLATE_TEXT_PINS = {
     # H-318b (#1167): Kostenzeilen und «Total erstes Jahr» aus cost_display_amounts
     # (groesster Rest, Zeilen ergeben das Total); Kundentext kann um CHF 1 je Zeile abweichen.
     # Runde 3 (A318b2 P2-7, noch unveroeffentlicht): Fussnote zur Verteilung im Kostenhinweis.
-    "ARES-KI-FIDLEG-6": "05d2d8ddd42301be780800d66cd2357287c374aa437cb1c5af8237dc64caaf15",
+    # H-350 P3-4 (#1182, Version weiterhin unveroeffentlicht): Hash der rechtlichen
+    # Angaben mit Etikett «Prüfnummer». Aus dem Tree neu berechnet.
+    "ARES-KI-FIDLEG-6": "7614f4a777ea6335786525921473aba2cead4eedd58cfd8d4d89304bf4c8b1aa",
 }
 
 

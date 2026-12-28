@@ -12,7 +12,7 @@ export interface ReportSectionLink {
 
 export const REPORT_SECTIONS: ReportSectionLink[] = [
   { id: 'cover', nr: 1, title: 'Titelblatt', path: '' },
-  { id: 'disclaimer', nr: 2, title: 'Disclaimer', path: 'disclaimer' },
+  { id: 'disclaimer', nr: 2, title: 'Rechtliche Hinweise', path: 'disclaimer' },
   { id: 'toc', nr: 3, title: 'Inhaltsverzeichnis', path: 'toc' },
   { id: 'ausgangslage', nr: 4, title: 'Ausgangslage', path: 'ausgangslage' },
   { id: 'positionen', nr: 5, title: 'Positionen', path: 'positionen' },
@@ -21,10 +21,11 @@ export const REPORT_SECTIONS: ReportSectionLink[] = [
   { id: 'asset-allocation', nr: 8, title: 'Asset Allocation', path: 'asset-allocation' },
   { id: 'risikowaehrungen', nr: 9, title: 'Risikowährungen', path: 'risikowaehrungen' },
   { id: 'branchen', nr: 10, title: 'Branchen', path: 'branchen' },
-  { id: 'goals', nr: 11, title: 'Goal-Based Investing', path: 'goals' },
+  { id: 'goals', nr: 11, title: 'Zielbasierte Optimierung', path: 'goals' },
   { id: 'risikoprofil', nr: 12, title: 'Risikoprofil', path: 'risikoprofil' },
-  { id: 'building-blocks', nr: 13, title: 'Building Blocks', path: 'building-blocks' },
-  { id: 'statement-pm', nr: 14, title: 'Statement PM', path: 'statement-pm' },
+  // H-350 A3: Titel wie Beratungsbericht (core/customer_terms.py), Gleichlauf-Test im Backend.
+  { id: 'building-blocks', nr: 13, title: 'Bausteine der Anlagestrategie', path: 'building-blocks' },
+  { id: 'statement-pm', nr: 14, title: 'Grundsätze des Portfoliomanagements', path: 'statement-pm' },
   { id: 'weiteres-vorgehen', nr: 15, title: 'Weiteres Vorgehen', path: 'weiteres-vorgehen' },
   { id: 'beratungsprotokoll', nr: 16, title: 'Beratungsprotokoll', path: 'beratungsprotokoll' },
   // CERT-COST-PUBLICATION-001 (COST-PUBLICATION-001, 2026-10-09): derselbe

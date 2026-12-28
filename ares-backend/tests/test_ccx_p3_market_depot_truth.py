@@ -791,7 +791,10 @@ def test_pdf_shows_server_converted_amounts_with_currency_and_basis(session_fact
 
     advisor_id, mid, _aid, _run = _multicurrency_mandate(session_factory, "p3-pdf")
     _regenerate(session_factory, mid, advisor_id)
+    from tests.advisory_protocol_fixture import add_protocol_entry
+
     with session_factory() as db:
+        add_protocol_entry(db, _mandate(db, mid), advisor_id)  # H-350 A1: Final setzt Protokoll voraus
         payload = compute_advisory_report(db, _mandate(db, mid))
     wealth = payload["ausgangslage"]["wealth_summary"]
     assert wealth["amount_currency"] == "CHF" and wealth["fx_status"] is None
@@ -802,7 +805,11 @@ def test_pdf_shows_server_converted_amounts_with_currency_and_basis(session_fact
     text = re.sub(r"\s+", " ", text.replace("−", "-").replace(" ", " "))
     expected = format_stored_amount(wealth["beratungsvermoegen_rappen"], "CHF", 0)
     assert expected in text
-    assert "Bewertungsstand" in text and wealth["valuation_as_of"] in text
+    from core.customer_terms import swiss_date_text
+
+    # H-350 P3-4: Datum im Schweizer Format.
+    assert "Bewertungsstand" in text and swiss_date_text(wealth["valuation_as_of"]) in text
+    assert re.fullmatch(r"\d{2}\.\d{2}\.\d{4}", swiss_date_text(wealth["valuation_as_of"]))
     assert wealth["fx_basis_hash"][:12] in text.replace(" ", "")
 
 

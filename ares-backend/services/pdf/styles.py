@@ -11,7 +11,8 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 
 from services.pdf.fonts import (  # noqa: F401  (HeadKeepingTable: Re-Export fuer die Tabellen, H-325 N2)
-    FitOrFlow, HeadKeepingTable, editorial_font_names, fit_word_font_size, register_editorial_fonts,
+    FitOrFlow, GapUnlessTop, HeadKeepingTable, editorial_font_names, fit_word_font_size, fit_word_label,
+    register_editorial_fonts,
 )
 
 

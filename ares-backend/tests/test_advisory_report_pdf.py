@@ -735,7 +735,14 @@ def test_render_handles_missing_optional_fields():
         "disclaimer": {},
         "inhaltsverzeichnis": {},
     }
-    pdf = render_advisory_report_pdf_from_payload(payload)
+    # H-350 A1: ohne Beratungsprotokoll keine finale Fassung (fail-closed) ...
+    from core.reason_codes import DomainError
+
+    with pytest.raises(DomainError) as exc:
+        render_advisory_report_pdf_from_payload(payload)
+    assert exc.value.reason_code == "ADVISORY_PROTOCOL_MISSING"
+    # ... der Entwurf mit fehlenden optionalen Feldern entsteht.
+    pdf = render_advisory_report_pdf_from_payload(payload, watermark_mode="entwurf")
     assert pdf[:5] == b"%PDF-"
     assert len(pdf) > 500
 
@@ -804,7 +811,7 @@ def test_ausgangslage_shows_six_key_metrics():
         # H-318c P1-4: nie «gesamt»; Plan-Solvenz gleichrangig daneben.
         "Risikobehafteter Anteil", "Erfolgswahrscheinlichkeit je Ziel (gewichtet)",
         "Plan-Solvenz (alle Ziele gemeinsam)", "Erw. Volatilität",
-        "Median-Rendite (simuliert)", "Max Drawdown", "VaR 95",
+        "Median-Rendite (simuliert)", "Max. Drawdown", "VaR 95",  # H-350 A3: wie Glossar
     ]:
         assert label in flat_text, f"KPI-Karte '{label}' fehlt"
     # Werte: 4250 bps -> 42.5 %, 8500 -> 85 % (H-311 WM-19: Erfolgs-Wkt.
@@ -1329,8 +1336,8 @@ def test_building_blocks_section_shows_blocks_and_bands():
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
     assert len(reader.pages) >= 13
-    page_text = _section_page_text(reader, "Building Blocks / iSAA")
-    assert "Building Blocks" in page_text
+    page_text = _section_page_text(reader, "Bausteine der Anlagestrategie")
+    assert "Bausteine der Anlagestrategie" in page_text and "Building Blocks" not in page_text
     assert "Aktien" in page_text
     assert "Obligationen" in page_text
     # Target 3500 bps → 35.0 %
@@ -1344,7 +1351,7 @@ def test_building_blocks_section_shows_constraints_and_methodologie():
     payload = _make_minimal_payload()
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    page_text = _section_page_text(reader, "Building Blocks / iSAA")
+    page_text = _section_page_text(reader, "Bausteine der Anlagestrategie")
     assert "Maximale Risikoquote" in page_text
     assert "FINMA" in page_text
     assert "Institutionelle SAA-Logik" in page_text
@@ -1361,8 +1368,8 @@ def test_statement_pm_section_shows_principles():
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
     # Sektion 14 = Seite 14 (0-indexed: 13)
     assert len(reader.pages) >= 14
-    page_text = _section_page_text(reader, "Statement aus dem Portfoliomanagement")
-    assert "Statement aus dem Portfoliomanagement" in page_text
+    page_text = _section_page_text(reader, "Grundsätze des Portfoliomanagements")
+    assert "Grundsätze des Portfoliomanagements" in page_text
     assert "Langfristigkeit" in page_text
     assert "Diversifikation" in page_text
     assert "Kosten-Disziplin" in page_text
@@ -1375,7 +1382,7 @@ def test_statement_pm_section_handles_empty_principles():
     assert pdf[:5] == b"%PDF-"
     pypdf = pytest.importorskip("pypdf")
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    page_text = _section_page_text(reader, "Statement aus dem Portfoliomanagement")
+    page_text = _section_page_text(reader, "Grundsätze des Portfoliomanagements")
     assert "Keine Investmentgrundsätze" in page_text
 
 
@@ -1488,7 +1495,7 @@ def test_beratungsprotokoll_section_shows_header_and_summary():
     # pypdf-extract korrumpiert Umlaute -> wir matchen den Substring vor dem Umlaut
     assert "AKTIVE EINTR" in text.upper()
     assert "3" in text  # total_active
-    assert "2026-05-15" in text  # last_review_date
+    assert "15.05.2026" in text  # last_review_date (H-350: Schweizer Datum)
 
 
 def test_beratungsprotokoll_shows_latest_entry_details():
@@ -1565,14 +1572,19 @@ def test_beratungsprotokoll_shows_no_entry_hint_when_empty():
         "has_active_mismatches": False,
         "retention_audit_ok": True,
     }
-    pdf = render_advisory_report_pdf_from_payload(payload)
-    reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    # PK-09: finale Fassung (Standard dieses Renderpfads) -> Pflichtabschnitt
-    # bleibt, mit dem Kundenhinweis; im Entwurf entfiele er (Anhang).
-    from core.customer_terms import PROTOCOL_NO_ENTRY_TEXT
+    # H-350 A1: ohne Eintrag gibt es keine finale Fassung (fail-closed, FIDLEG
+    # Art. 15); im Entwurf entfaellt der Abschnitt mit Grund im Anhang.
+    from core.customer_terms import ADVISORY_FINAL_PROTOCOL_MISSING_MESSAGE, OMITTED_SECTION_REASONS
+    from core.reason_codes import DomainError
 
-    text = " ".join(_section_page_text(reader, "Beratungsprotokoll").split())
-    assert PROTOCOL_NO_ENTRY_TEXT in text
+    with pytest.raises(DomainError) as exc:
+        render_advisory_report_pdf_from_payload(payload)
+    assert exc.value.as_detail()["message"] == ADVISORY_FINAL_PROTOCOL_MISSING_MESSAGE
+    pdf = render_advisory_report_pdf_from_payload(payload, watermark_mode="entwurf")
+    reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
+    assert _section_page_text(reader, "Beratungsprotokoll") == ""
+    text = " ".join(" ".join(page.extract_text() or "" for page in reader.pages).split())
+    assert f"Beratungsprotokoll: {OMITTED_SECTION_REASONS['beratungsprotokoll']}" in text
 
 
 # ---------------------------------------------------------------------------
@@ -1855,5 +1867,14 @@ def test_protected_sections_always_render_even_if_absent_from_payload():
         payload.pop(key, None)
     # Darf nicht crashen -- die protected Sektionen lesen defensiv mit
     # payload.get(key) or {} und rendern einen Empty-State statt zu fehlen.
+    # H-350 A1: ohne Protokoll ist das Final gesperrt (DomainError, kein
+    # Absturz); der Entwurf und das Final mit Protokoll entstehen.
+    from core.reason_codes import DomainError
+
+    with pytest.raises(DomainError):
+        render_advisory_report_pdf_from_payload(payload)
+    pdf = render_advisory_report_pdf_from_payload(payload, watermark_mode="entwurf")
+    assert isinstance(pdf, bytes) and len(pdf) > 0
+    payload["beratungsprotokoll"] = _make_minimal_payload()["beratungsprotokoll"]
     pdf = render_advisory_report_pdf_from_payload(payload)
     assert isinstance(pdf, bytes) and len(pdf) > 0

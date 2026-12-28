@@ -298,7 +298,9 @@ def test_app_report_and_strategy_pdf_show_the_same_status_per_goal(session_facto
                     if r.get("evaluation_scope") == "priority_funded"}
         strategy_pdf = _pdf_text(_anlagestrategie(db, mid, user))
         from services.pdf.documents.advisory_report import render_advisory_report_pdf
+        from tests.advisory_protocol_fixture import add_protocol_entry
 
+        add_protocol_entry(db, mandate, user)  # H-350 A1: Final setzt Protokoll voraus
         advisory_bytes = render_advisory_report_pdf(db, mandate, user)
         assert advisory_bytes, "Beratungsbericht-PDF nicht gerendert"
         advisory_pdf = _pdf_text(advisory_bytes)

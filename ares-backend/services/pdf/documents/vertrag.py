@@ -14,6 +14,7 @@ from reportlab.platypus import KeepTogether, Paragraph, Spacer, Table, TableStyl
 from services.pdf.base import PDFContext
 from services.pdf.components.header import _esc, make_banner_header
 from services.pdf.components.unterschrift import make_signature_block
+from core.customer_terms import document_check_number_text  # H-350 P3-4
 from core.presentation_rounding import format_amount_minor
 from services.pdf.styles import (
     COLOR_BORDER,
@@ -414,8 +415,9 @@ def build_kundeninformation_flowables(ctx: PDFContext, data) -> list:
 
     flowables.append(Paragraph(
         f'<font name="{FONT_DEFAULT}" size="7" color="#64748b">'
+        # H-350 P3-4: der Hash steht mit dem Etikett «Prüfnummer» (wie Fusszeilen).
         f'Vorlage {_esc(data.template_version)} · Rechtliche Angaben Revision '
-        f'{int(data.legal_profile_revision)} · {_esc(str(data.legal_profile_hash)[:12])}</font>',
+        f'{int(data.legal_profile_revision)} · {_esc(document_check_number_text(data.legal_profile_hash))}</font>',
         _para_compact(after=4),
     ))
     flowables.extend(make_signature_block(

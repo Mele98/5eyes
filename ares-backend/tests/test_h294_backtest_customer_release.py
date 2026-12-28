@@ -252,6 +252,9 @@ def _run_channels(session_factory, monkeypatch, released: bool) -> dict:  # noqa
     with session_factory() as session:
         mandate, advisor = _seed_with_holdings(session)
         seed_flat_stress_fx(session)  # H-306 Rest 1: Kurse des Stresszeitraums
+        from tests.advisory_protocol_fixture import add_protocol_entry
+
+        add_protocol_entry(session, mandate, advisor)  # H-350 A1: Final setzt Protokoll voraus
         mid = mandate.id
         out["depotcheck_pdf"] = _pdf_text(get_depotcheck_pdf(
             mid, _request(), analysis_snapshot_id=None, db=session, current_user=advisor,
@@ -580,7 +583,9 @@ def test_a4_advisory_and_strategy_pdf_keep_independent_goal_calculation(a4):
     abschnitte gesperrt; Zielrechnung und Modellwerte bleiben unveraendert."""
     from services.advisory_report import compute_advisory_report
     from services.pdf.documents.advisory_report import render_advisory_report_pdf
+    from tests.advisory_protocol_fixture import add_protocol_entry
 
+    add_protocol_entry(a4.session, a4.mandate, a4.advisor)  # H-350 A1: Final setzt Protokoll voraus
     closed = compute_advisory_report(a4.session, a4.mandate, advisor=a4.advisor)
     # Direkter Aufruf des Druckeinstiegs (derselbe Aggregator wie die App).
     pdf = render_advisory_report_pdf(a4.session, a4.mandate, a4.advisor)

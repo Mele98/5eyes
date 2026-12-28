@@ -47,7 +47,8 @@ def _minimal_payload() -> dict:
         "building_blocks": {},
         "statement_pm": {"principles": []},
         "weiteres_vorgehen": {"items": []},
-        "beratungsprotokoll": {"entries": []},
+        # H-350 A1: die finale Fassung setzt einen erfassten Protokolleintrag voraus.
+        "beratungsprotokoll": {"entries": [], "total_active": 1},
         "stress_replay": {"scenarios": []},
         "conflict_disclosures": {"items": []},
         "suitability_compliance": {},

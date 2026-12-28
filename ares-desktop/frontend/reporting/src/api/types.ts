@@ -664,7 +664,7 @@ export interface RisikoprofilierungData {
 }
 
 // ---------------------------------------------------------------------------
-// Sektion 13 — Building Blocks / iSAA
+// Sektion 13 — Bausteine der Anlagestrategie
 // ---------------------------------------------------------------------------
 
 export interface BuildingBlock {
@@ -699,7 +699,7 @@ export interface BuildingBlocksData {
 }
 
 // ---------------------------------------------------------------------------
-// Sektion 14 — Statement aus dem Portfoliomanagement
+// Sektion 14 — Grundsätze des Portfoliomanagements
 // ---------------------------------------------------------------------------
 
 export interface InvestmentPrinciple {
@@ -776,6 +776,9 @@ export interface BeratungsprotokollData {
    *  suitability_mismatches (Banner). */
   suitability_cap_check?: SuitabilityCapCheckData;
   retention_audit_ok: boolean;
+  /** H-350 A1: Sperre der finalen Fassung (FIDLEG Art. 15) -- gesetzt, solange
+   *  kein Protokolleintrag erfasst ist; gleiche Regel wie PDF und Kundenportal. */
+  final_report_notice?: string | null;
 }
 
 export type SuitabilityCapCheckStatus =

@@ -228,6 +228,9 @@ def test_full_pdf_stale_contains_no_section9_10_soll(session):  # noqa: F811
 
     adv, mandate = _seed(session)
     _reduce_largest_position(session, mandate)
+    from tests.advisory_protocol_fixture import add_protocol_entry
+
+    add_protocol_entry(session, mandate, adv)  # H-350 A1: Final setzt Protokoll voraus
     payload = compute_advisory_report(session, mandate, advisor=adv)
     pdf = render_advisory_report_pdf_from_payload(payload)
     assert pdf[:4] == b"%PDF"

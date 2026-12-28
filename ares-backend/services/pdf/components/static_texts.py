@@ -14,6 +14,7 @@ from __future__ import annotations
 
 # H-335 F3: Herkunft der Mandatsgebuehren im Systembegriff -- dieselbe Quelle
 # wie das Kostenbasis-Etikett beim Ergebnis (core.fee_agreement, reines Blatt).
+from core.customer_terms import MAX_DRAWDOWN_LABEL  # H-350 A3: ein Begriff mit Bericht und Kennzahlen
 from core.fee_agreement import FORECAST_ORIGIN_TEXTS
 
 
@@ -494,7 +495,7 @@ def tail_distribution_text(state: str | None) -> str:
 KENNZAHLEN_TITLE = "Erläuterungen zu den Kennzahlen"
 KENNZAHLEN_DEFINITIONS = [
     (
-        "Max. Drawdown",
+        MAX_DRAWDOWN_LABEL,
         # H-311 WM-21: ausgewiesen wird der Median (mc ..._max_drawdown_p50_bps,
         # Karte «Median, simuliert»), nicht der Erwartungswert.
         # H-327 P1-5: gerechnet auf dem cashflow-neutralen Marktpfad
@@ -568,7 +569,8 @@ KENNZAHLEN_DEFINITIONS = [
         "(25. Perzentil; drei Viertel aller Verläufe sind besser). Er ist ein "
         "nominaler Betrag zum Zeitpunkt der Fälligkeit und nicht auf heute "
         "abgezinst; ein real definiertes Ziel ist bis zur Fälligkeit mit der "
-        "Teuerung fortgeschrieben.",
+        "Teuerung fortgeschrieben. Er ist eine Orientierungsgrösse und keine "
+        "Garantie.",  # H-350 P3-6: Satzteil der frueheren zweiten Erklaerung
     ),
 ]
 

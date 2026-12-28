@@ -266,6 +266,9 @@ def _channels(session_factory, mid, advisor_id):
         report = _build_goal_based_investing(db, mandate)
         strategy_data = _build_anlagestrategie_data(mandate, db)
         strategy_pdf = _pdf_text(_anlagestrategie(db, mid, user))
+        from tests.advisory_protocol_fixture import add_protocol_entry
+
+        add_protocol_entry(db, mandate, user)  # H-350 A1: Final setzt Protokoll voraus
         advisory_pdf = _pdf_text(render_advisory_report_pdf(db, mandate, user))
     return {"stored": stored, "app": app, "report": report, "strategy_data": strategy_data,
             "strategy_pdf": strategy_pdf, "advisory_pdf": advisory_pdf}
@@ -647,6 +650,9 @@ def test_status_probability_and_shortfall_agree_in_a_real_generate_run(session_f
     with session_factory() as db:
         mandate = _mandate(db, mid)
         goals = _build_goal_based_investing(db, mandate)["goals"]
+        from tests.advisory_protocol_fixture import add_protocol_entry
+
+        add_protocol_entry(db, mandate, _user(db, advisor_id))  # H-350 A1: Final setzt Protokoll voraus
         text = " ".join(_pdf_text(render_advisory_report_pdf(db, mandate, _user(db, advisor_id))).split())
     assert len(goals) == 4
     statuses = {g["label"]: g["status"] for g in goals}
@@ -704,6 +710,9 @@ def test_customer_pdfs_embed_no_monospace_and_carry_german_titles(session_factor
     advisor_id, _approver, mid, *_rest = _published(session_factory, "r00d-fonts")
     with session_factory() as db:
         mandate, user = _mandate(db, mid), _user(db, advisor_id)
+        from tests.advisory_protocol_fixture import add_protocol_entry
+
+        add_protocol_entry(db, mandate, user)  # H-350 A1: Final setzt Protokoll voraus
         advisory = render_advisory_report_pdf(db, mandate, user)
         strategy = _anlagestrategie(db, mid, user).body
     for name, data in (("beratungsbericht", advisory), ("anlagestrategie", strategy)):

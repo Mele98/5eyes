@@ -1257,8 +1257,11 @@ def test_client_portal_never_shows_a_draft_to_the_client(session_factory):
     from services.auth import get_current_user
 
     advisor_id, mid, _aid, _run = _finalized(session_factory, "portal")
+    from tests.advisory_protocol_fixture import add_protocol_entry
+
     with session_factory() as db:
         mandate = _mandate(db, mid)
+        add_protocol_entry(db, mandate, advisor_id)  # H-350 A1: Final setzt Protokoll voraus
         now = "2026-11-18T00:00:00Z"
         db.add(User(id="portal-p4-user", username="portal-p4-user", password_hash="h", full_name="Kunde P4",
                     role="client", is_active=1, tenant_id=mandate.tenant_id, created_at=now, updated_at=now))

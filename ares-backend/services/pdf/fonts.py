@@ -376,19 +376,159 @@ class HeadKeepingTable(Table):
 # unveraendert (Endregel kommt mit #1169).
 # ---------------------------------------------------------------------------
 from reportlab.platypus import CondPageBreak, KeepTogether, PageBreak  # noqa: E402
-from reportlab.platypus.flowables import Flowable, KeepInFrame  # noqa: E402
+from reportlab.platypus.flowables import Flowable, KeepInFrame, Spacer  # noqa: E402
+
+
+#: Reserve beim Einpassen: ReportLab bricht ein Wort schon bei Gleichstand
+#: (Rundung) -- die Schrift laesst 2 % der Breite frei.
+FIT_WORD_RESERVE = 0.98
 
 
 def fit_word_font_size(text: str, font_name: str, size: float, width: float, *, min_size: float = 9.0) -> float:
     """PK-06: groesste Schrift <= ``size``, bei der jedes Wort von ``text`` in
-    ``width`` passt (ein Etikett wie «Wachstumsorientiert» bricht nie mitten
-    im Wort). Kleiner als ``min_size`` wird nicht; dann gilt ``min_size``."""
+    ``FIT_WORD_RESERVE * width`` passt (ein Etikett wie «Wachstumsorientiert»
+    bricht nie mitten im Wort). Kleiner als ``min_size`` wird nicht; reicht
+    auch ``min_size`` nicht, trennt ``fit_word_label`` an einer Silbengrenze."""
     words = str(text or "").split() or [""]
     widest = max(pdfmetrics.stringWidth(word, font_name, 1.0) for word in words)
     if widest <= 0:
         return float(size)
-    # 2 % Reserve: ReportLab bricht ein Wort schon bei Gleichstand (Rundung).
-    return float(max(min_size, min(size, 0.98 * width / widest)))
+    return float(max(min_size, min(size, FIT_WORD_RESERVE * width / widest)))
+
+
+# H-350 P3-1: deutsche Silbengrenzen fuer Etiketten, die auch in ``min_size``
+# nicht passen. Zuerst Wortfugen bekannter Bestandteile (Kapitalerhaltungs-
+# orientiert), sonst die Regel «ein Konsonant geht zur naechsten Silbe»
+# (ch, ck, sch, ph, qu bleiben zusammen). Nie stumm mitten im Wort.
+_WORD_JOINTS = ("orientiert", "erhaltung", "einkommen", "wachstum", "ertrag", "sicherheit",
+                "vermögen", "strategie", "anlage", "profil", "rendite", "risiko")
+_VOWELS = set("aeiouäöüyAEIOUÄÖÜY")
+_KEEP_TOGETHER = ("sch", "ch", "ck", "ph", "qu")
+
+
+def _syllable_breaks(word: str) -> list[int]:
+    """Moegliche Trennstellen (Index vor dem zweiten Teil), je mindestens zwei
+    Buchstaben links und rechts; Wortfugen zuerst."""
+    lower = word.lower()
+    joints = sorted({i for part in _WORD_JOINTS for i in _find_all(lower, part) if 2 <= i <= len(word) - 2})
+    if joints:
+        return joints
+    breaks: list[int] = []
+    i = 0
+    while i < len(word):
+        if word[i] in _VOWELS:
+            j = i + 1
+            while j < len(word) and word[j] in _VOWELS:
+                j += 1
+            k = j
+            while k < len(word) and word[k] not in _VOWELS:
+                k += 1
+            if k < len(word) and k > j:  # Konsonanten zwischen zwei Vokalgruppen
+                cut = k - 1
+                for group in _KEEP_TOGETHER:
+                    if lower[max(j, k - len(group)):k] == group and k - len(group) >= j:
+                        cut = k - len(group)
+                        break
+                if 2 <= cut <= len(word) - 2:
+                    breaks.append(cut)
+            i = k
+        else:
+            i += 1
+    return breaks
+
+
+def _find_all(text: str, part: str) -> list[int]:
+    out, start = [], text.find(part)
+    while start >= 0:
+        out.append(start)
+        start = text.find(part, start + 1)
+    return out
+
+
+def _hyphenate(word: str, font_name: str, size: float, width: float) -> list[str]:
+    """Wort in Silbenstuecke mit Trennstrich, jedes Stueck <= ``width``."""
+    pieces: list[str] = []
+    rest = word
+    while pdfmetrics.stringWidth(rest, font_name, size) > width:
+        fitting = [b for b in _syllable_breaks(rest)
+                   if pdfmetrics.stringWidth(rest[:b] + "-", font_name, size) <= width]
+        if not fitting:
+            break  # keine Silbe passt: lieber breit als mitten im Wort getrennt
+        cut = fitting[-1]
+        pieces.append(rest[:cut] + "-")
+        rest = rest[cut:]
+    pieces.append(rest)
+    return pieces
+
+
+def fit_word_label(text: str, font_name: str, size: float, width: float, *, min_size: float = 9.0,
+                   short_label: str | None = None) -> tuple[str, float]:
+    """H-350 P3-1: Etikett und Schriftgroesse so, dass kein Wort mitten im Wort
+    bricht. Passt jedes Wort ab ``min_size``: unveraendert. Sonst das
+    ``short_label`` (falls es passt), sonst Trennung an einer Silbengrenze mit
+    Trennstrich (Zeilenumbruch nach dem Strich)."""
+    value = str(text or "")
+    chosen = fit_word_font_size(value, font_name, size, width, min_size=min_size)
+    usable = FIT_WORD_RESERVE * width
+    words = value.split()
+    if all(pdfmetrics.stringWidth(w, font_name, chosen) <= usable for w in words):
+        return value, chosen
+    if short_label:
+        short_size = fit_word_font_size(short_label, font_name, size, width, min_size=min_size)
+        if all(pdfmetrics.stringWidth(w, font_name, short_size) <= usable for w in short_label.split()):
+            return short_label, short_size
+    lines = [piece for word in words for piece in _hyphenate(word, font_name, chosen, usable)]
+    return "\n".join(lines), chosen
+
+
+class GapUnlessTop(Flowable):
+    """H-350 P2-3: Abstand vor einem fliessenden Abschnitt -- oben auf einer
+    Seite entfaellt er (kein Leerraum unter dem Seitenkopf)."""
+
+    def __init__(self, height: float):
+        super().__init__()
+        self._gap = float(height)
+
+    def wrap(self, aW, aH):
+        doc = getattr(getattr(self, "canv", None), "_doctemplate", None)
+        at_top = bool(getattr(getattr(doc, "frame", None), "_atTop", False))
+        self.height = 0.0 if at_top else min(self._gap, max(0.0, aH))
+        return aW, self.height
+
+    def draw(self):
+        pass
+
+
+from reportlab.platypus.doctemplate import FrameActionFlowable  # noqa: E402
+
+#: H-350 A5: unter diesem Belegungsanteil des Rahmens gilt eine Seite als
+#: Rest (z. B. die letzten Zeilen einer langen Tabelle).
+SPARSE_PAGE_USED = 0.25
+
+
+class SectionPageBreak(FrameActionFlowable):
+    """H-350 A5 (P2-5): Abschnittsbeginn auf neuer Seite wie ``PageBreak`` --
+    ausser die laufende Seite ist erst zu weniger als ``SPARSE_PAGE_USED``
+    belegt (Rest einer langen Tabelle) und bietet ``min_start`` Platz: dann
+    beginnt der Abschnitt mit ``gap`` Abstand auf dieser Seite, statt eine
+    Fuellseite zu hinterlassen. Sonst entsteht genau der bisherige Umbruch."""
+
+    def __init__(self, gap: float, min_start: float):
+        self._gap = float(gap)
+        self._min_start = float(min_start)
+
+    def sparse(self, frame) -> bool:
+        if frame is None or frame._atTop or not frame._aH:  # noqa: SLF001 - ReportLab-Rahmen
+            return False
+        avail = frame._y - frame._y1p  # noqa: SLF001
+        used = 1.0 - avail / frame._aH  # noqa: SLF001
+        return used < SPARSE_PAGE_USED and avail - self._gap >= self._min_start
+
+    def frameAction(self, frame):  # noqa: N802 - ReportLab-API
+        if self.sparse(frame):
+            frame.add_generated_content(Spacer(1, self._gap))
+        else:
+            frame.add_generated_content(PageBreak())
 
 
 #: H-318b P2-5: um hoechstens so viel darf ein Seiteninhalt verkleinert
@@ -434,7 +574,23 @@ class FitOrFlow(Flowable):
             continued = self._split_with_head(aW, aH)
             if continued:
                 return continued
-        return list(self._content)
+        return self._flow_parts(aW, aH)
+
+    def _flow_parts(self, aW, aH) -> list:
+        """Normales Fliessen. ReportLab setzt das erste Teilstueck ohne weiteren
+        Teilversuch -- passt das erste Element nicht (z. B. eine Positionstabelle
+        mit dem Gruppentitel als Kopfzeile, H-350 P2-5), wird es hier geteilt;
+        laesst es sich nicht teilen, beginnt die Einheit auf der Folgeseite."""
+        items = list(self._content)
+        first = items[0]
+        if isinstance(first, (CondPageBreak, KeepTogether, FitOrFlow)):
+            return items
+        canv = getattr(self, "canv", None)
+        _w, height = first.wrapOn(canv, aW, aH)
+        if height + first.getSpaceBefore() <= aH:
+            return items
+        parts = first.splitOn(canv, aW, aH)
+        return [*parts, *items[1:]] if parts else []
 
     def _split_with_head(self, aW, aH) -> list:
         """PK-09 (H-339 d): was auf diese Seite passt, steht hier; der Rest

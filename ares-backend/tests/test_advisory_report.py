@@ -343,8 +343,8 @@ def test_inhaltsverzeichnis_follows_current_pdf_section_order(session_factory):
         "Diversifikation Branchen",
         "Zielbasierte Optimierung",
         "Risikoprofilierung",
-        "Building Blocks / iSAA",
-        "Statement aus dem Portfoliomanagement",
+        "Bausteine der Anlagestrategie",  # H-350 A3
+        "Grundsätze des Portfoliomanagements",
         "Weiteres Vorgehen",
         "Beratungsprotokoll",
         "Historische Stress-Szenarien",
@@ -1578,7 +1578,9 @@ def test_building_blocks_returns_5_blocks_zero_without_ta(session_factory):
     assert len(bb["blocks"]) == 5
     assert all(b["target_bps"] == 0 for b in bb["blocks"])
     assert bb["constraints"] == []
-    assert "iSAA" in bb["methodologie"] or "Strategic-Asset-Allocation" in bb["methodologie"]
+    # H-350 A3: Kundensprache statt «iSAA»/«Strategic-Asset-Allocation».
+    assert "strategischen Vermögensaufteilung" in bb["methodologie"]
+    assert "iSAA" not in bb["methodologie"] and "Strategic-Asset" not in bb["methodologie"]
 
 
 def test_building_blocks_reads_target_bps_from_ta(session_factory):

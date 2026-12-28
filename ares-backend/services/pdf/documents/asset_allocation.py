@@ -30,6 +30,7 @@ from services.pdf.styles import (
     FONT_SIZE_TABLE,
     FONT_SIZE_TABLE_HEADER,
     PAGE_SIZE,
+    FitOrFlow,
     asset_class_label,
     make_paragraph_styles,
 )
@@ -73,15 +74,24 @@ def build_asset_allocation_flowables(
         scope="Asset Allocation",
     ))
     flowables.append(PageBreak())
-    flowables.extend(make_banner_header(
-        ctx,
-        mandate_number=data.mandate_number,
-        advisory_wealth_label=advisory_label,
-        document_title="Asset Allocation",
-    ))
+
+    def banner() -> list:
+        return make_banner_header(
+            ctx,
+            mandate_number=data.mandate_number,
+            advisory_wealth_label=advisory_label,
+            document_title="Asset Allocation",
+        )
+
+    flowables.extend(banner())
 
     if data.target_allocation_bps and sum(data.target_allocation_bps.values()) > 0:
-        flowables.append(KeepTogether([
+        # H-350 A5 (P2-7): jede Seite als Einheit (FitOrFlow, PK-09): passt der
+        # Inhalt leicht verkleinert, steht er ganz auf der Seite -- keine
+        # Folgeseite mit nur der Zeile «Liquidität» und den Totalen; sonst
+        # Umbruch mit Seitenkopf auf der Folgeseite.
+        main_page: list = []
+        main_page.append(KeepTogether([
             _section_title("Soll-Allokation"),
             make_saa_donut_with_legend(
                 data.target_allocation_bps,
@@ -89,11 +99,11 @@ def build_asset_allocation_flowables(
                 diameter_mm=45.0,
             ),
         ]))
-        flowables.append(Spacer(1, 2 * mm))
-        flowables.append(_make_structure_description(data))
-        flowables.append(Spacer(1, 2 * mm))
-        flowables.append(_section_title("Zielquoten und strategische Bandbreiten"))
-        flowables.append(_make_main_allocation_table(
+        main_page.append(Spacer(1, 2 * mm))
+        main_page.append(_make_structure_description(data))
+        main_page.append(Spacer(1, 2 * mm))
+        main_page.append(_section_title("Zielquoten und strategische Bandbreiten"))
+        main_page.append(_make_main_allocation_table(
             data.target_allocation_bps,
             data.bucket_bands_bps,
             base_currency=ctx.base_currency,
@@ -102,30 +112,26 @@ def build_asset_allocation_flowables(
             external_reserve_rappen=data.external_reserve_rappen,
         ))
         if getattr(data, "strategy_basis_note", None):
-            flowables.append(Paragraph(
+            main_page.append(Paragraph(
                 f'<font name="{FONT_DEFAULT}" size="8" color="#7a5200">{_esc(data.strategy_basis_note)}</font>',
                 styles["body"],
             ))
+        flowables.append(FitOrFlow(main_page, head=banner))
         flowables.append(PageBreak())
-        flowables.extend(make_banner_header(
-            ctx,
-            mandate_number=data.mandate_number,
-            advisory_wealth_label=advisory_label,
-            document_title="Asset Allocation",
-        ))
-        flowables.append(_section_title("Subanlageklassen"))
-        flowables.append(Paragraph(
+        flowables.extend(banner())
+        sub_page: list = [_section_title("Subanlageklassen")]
+        sub_page.append(Paragraph(
             f'<font name="{FONT_DEFAULT}" size="9" color="#475569">'
             'Die Subanlageklassen übersetzen die strategischen Zielquoten in '
             'konkrete Segmente. Die Summe der Detailquoten entspricht der '
             'jeweiligen Hauptanlageklasse.</font>',
             styles["body"],
         ))
-        flowables.append(Spacer(1, 3 * mm))
+        sub_page.append(Spacer(1, 3 * mm))
         # Live-Test 2026-11 H3: Subklassen der STRATEGIE (SAA-Sub-Allokation),
         # nicht der Produktmix der Empfehlung -- dort ist z.B. eine nicht
         # umsetzbare EM-Quote im CH-Produkt enthalten.
-        flowables.append(_make_sub_asset_class_table(
+        sub_page.append(_make_sub_asset_class_table(
             data.sub_allocations or data.products,
             data.target_allocation_bps,
             base_currency=ctx.base_currency,
@@ -133,6 +139,7 @@ def build_asset_allocation_flowables(
             bucket_amounts_rappen=data.bucket_amounts_rappen,
             external_reserve_rappen=data.external_reserve_rappen,
         ))
+        flowables.append(FitOrFlow(sub_page, head=banner))
     else:
         flowables.append(Paragraph(
             f'<font name="{FONT_DEFAULT}" size="9" color="#94a3b8"><i>'
@@ -273,7 +280,7 @@ def _reserve_summary_rows(strategy_total: int, reserve: int, base_currency: str,
         return [label, pct, *pad, _format_amount(amount, base_currency)]
 
     return [
-        _row(STRATEGY_TOTAL_LABEL, "100 %", strategy_total),
+        _row(STRATEGY_TOTAL_LABEL, "100.0 %", strategy_total),  # H-350 A3: wie die Zeilen (0.1 %)
         _row(RESERVE_ROW_LABEL, "\u2013", reserve),
         _row(ADVISORY_TOTAL_LABEL, "", strategy_total + reserve),
     ]

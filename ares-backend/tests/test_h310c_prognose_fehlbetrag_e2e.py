@@ -207,6 +207,9 @@ def test_cases_e1_e3_success_status_and_shortfall_from_one_evaluation(session_fa
             mandate = s.query(Mandate).filter(Mandate.id == mid).first()
             report = _build_goal_based_investing(s, mandate)
             strategy = _build_anlagestrategie_data(mandate, s)
+            from tests.advisory_protocol_fixture import add_protocol_entry
+
+            add_protocol_entry(s, mandate, s.query(User).first())  # H-350 A1: Final setzt Protokoll voraus
             advisory_pdf = _pdf_text(render_advisory_report_pdf(s, mandate, s.query(User).first()))
     app_rows = {g["goal_id"]: g for g in payload["goal_analysis"]}
     report_rows = {g["goal_id"]: g for g in report["goals"]}

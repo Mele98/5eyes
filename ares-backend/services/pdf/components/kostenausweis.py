@@ -8,6 +8,7 @@ from core.customer_terms import (
     TOTAL_WITHOUT_TRANSACTION_TEXT,
     cost_display_amounts,
     cost_rate_rounding_note,
+    customer_notice_text,
     customer_term,
     not_disclosable_transaction_row,
 )
@@ -152,7 +153,8 @@ def build_kostenausweis_flowables(
     out.extend(build_vat_flowables(data, styles, currency=currency, compact=compact))
     out.extend(build_retrocession_flowables(data, styles, compact=compact))
 
-    warnings = [str(item) for item in data.get("warnings") or [] if str(item).strip()]
+    # H-350 P3-5: Kundenfassung (ohne Arbeitsanweisung und interne Codes).
+    warnings = [text for text in (customer_notice_text(item) for item in data.get("warnings") or []) if text]
     if warnings:
         out.append(Spacer(1, (2 if compact else 4) * mm))
         out.append(_assumptions_panel(warnings, styles, compact=compact))
@@ -502,8 +504,9 @@ def _currency_intro_phrase(currency: str | None) -> str:
 
 
 def _first_warning(data: dict) -> str:
-    warnings = list(data.get("warnings") or [])
-    return str(warnings[0]) if warnings else "Kostenbasis ist noch nicht vollständig."
+    # H-350 P3-5: wie die Hinweisliste -- nie ein Reason-Code oder eine Anweisung.
+    warnings = [text for text in (customer_notice_text(item) for item in data.get("warnings") or []) if text]
+    return warnings[0] if warnings else "Kostenbasis ist noch nicht vollständig."
 
 
 def _rule() -> Table:

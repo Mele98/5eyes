@@ -22,7 +22,7 @@ from services.pdf.styles import (
     FONT_DEFAULT,
     FONT_SIZE_HEADING,
     PAGE_SIZE,
-    fit_word_font_size,
+    fit_word_label,
     make_paragraph_styles,
 )
 
@@ -58,10 +58,11 @@ def make_risikoprofil_box(
         ))
         # PK-06: Schrift so, dass das Etikett nie mitten im Wort bricht
         # (Spalte 58 mm abzueglich 2 x 10 pt Innenabstand).
-        size = fit_word_font_size(profile_label, FONT_BOLD, 16, LEFT_COLUMN_WIDTH - 20)
+        # H-350 P3-1: reicht die Mindestschrift nicht, Trennung an einer Silbengrenze.
+        label, size = fit_word_label(profile_label, FONT_BOLD, 16, LEFT_COLUMN_WIDTH - 20)
         left_content.append(Paragraph(
             f'<para align="center"><font name="{FONT_BOLD}" size="{size}" color="#0f172a">'
-            f'{_esc(profile_label)}</font></para>',
+            f'{_esc(label).replace(chr(10), "<br/>")}</font></para>',
             _para_size(size, after=0),
         ))
     else:

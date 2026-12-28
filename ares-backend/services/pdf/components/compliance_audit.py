@@ -249,19 +249,36 @@ def _customer_liquidity_block(data: dict, styles) -> list:
 
 
 def _customer_quota_text(quota: Any, cap: Any) -> str:
-    """Quote und Obergrenze auf 0.01 % genau: ein knapp über der Grenze
-    liegender Wert (z. B. 3.02 % bei 3.00 %) darf nicht als «3.0 %» neben
-    «über dem Rahmen» stehen."""
+    """H-350 A3 (P2-2): Quote und Obergrenze mit derselben Genauigkeit wie die
+    Tabellen des Berichts (0.1 %). Das Grenzwort («unter», «an», «über») kommt
+    aus den ungerundeten Werten (bps); zeigt die Rundung gleiche Zahlen bei
+    verschiedenen Werten, heisst es «knapp unter/über» -- nie «3.0 % … über
+    dem Rahmen» neben einer gleich lautenden Obergrenze ohne Einordnung."""
     try:
         quota_bps = int(quota)
     except (TypeError, ValueError):
         return ""
-    text = f"Liquiditätsquote der Strategie: {format_bps_as_pct(quota_bps, decimals=2)}"
+    quota_text = format_bps_as_pct(quota_bps, decimals=LIQUIDITY_QUOTA_DECIMALS)
+    text = f"Liquiditätsquote der Strategie: {quota_text}"
     try:
-        text += f" (übliche Obergrenze {format_bps_as_pct(int(cap), decimals=2)})"
+        cap_bps = int(cap)
     except (TypeError, ValueError):
-        pass
-    return text + ". "
+        return text + ". "
+    cap_text = format_bps_as_pct(cap_bps, decimals=LIQUIDITY_QUOTA_DECIMALS)
+    return text + f" ({liquidity_cap_relation(quota_bps, cap_bps, quota_text, cap_text)} " \
+        f"der üblichen Obergrenze von {cap_text}). "
+
+
+#: Eine Genauigkeit je Kennzahl im Dokument (wie Sektionen 4, 7 und 11).
+LIQUIDITY_QUOTA_DECIMALS = 1
+
+
+def liquidity_cap_relation(quota_bps: int, cap_bps: int, quota_text: str, cap_text: str) -> str:
+    """Grenzwort aus den ungerundeten bps; «knapp», wenn die Anzeige gleich ist."""
+    if quota_bps == cap_bps:
+        return "an"
+    word = "unter" if quota_bps < cap_bps else "über"
+    return f"knapp {word}" if quota_text == cap_text else word
 
 
 # -- Berater-/Audit-Fassung (advisor_annex=True) ------------------------------

@@ -83,7 +83,7 @@ export function Beratungsprotokoll({
       {data.latest_entry ? (
         <LatestEntry entry={data.latest_entry} />
       ) : (
-        <NoEntryHint />
+        <NoEntryHint finalNotice={data.final_report_notice} />
       )}
 
       {mandateId ? (
@@ -333,11 +333,18 @@ function integrityStatusLabel(verified: boolean | null | undefined): string {
   return 'nicht geprüft';
 }
 
-function NoEntryHint() {
+// H-350 A1: die Sperre der finalen Fassung kommt als Text vom Server
+// (core/customer_terms.py, gleiche Regel wie PDF und Kundenportal).
+function NoEntryHint({ finalNotice }: { finalNotice?: string | null }) {
   return (
     <section className="mt-section border border-rule bg-canvas-subtle px-6 py-5 text-caption italic text-ink-subtle">
       Noch kein Beratungsprotokoll für dieses Mandat erfasst. Bitte beim
       nächsten Termin einen FIDLEG-konformen Eintrag anlegen.
+      {finalNotice ? (
+        <p role="status" className="mt-2 not-italic font-medium text-ink">
+          {finalNotice}
+        </p>
+      ) : null}
     </section>
   );
 }

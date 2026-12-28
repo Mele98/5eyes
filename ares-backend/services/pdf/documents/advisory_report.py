@@ -17,7 +17,12 @@ Risikoprofil, Building Blocks, Weiteres Vorgehen) folgen in U-P26 PR B-F.
 from __future__ import annotations
 
 from core.customer_terms import (
+    ADVISORY_BUILDING_BLOCKS_EMPTY_TEXT,
+    ADVISORY_BUILDING_BLOCKS_TITLE,
+    ADVISORY_STATEMENT_PM_TITLE,
+    MAX_DRAWDOWN_LABEL,
     OMITTED_SECTION_REASONS,
+    stress_omitted_reason,
     OMITTED_SECTIONS_TITLE,
     PROTOCOL_NO_ENTRY_TEXT,
     longevity_horizon_lines,
@@ -63,10 +68,12 @@ from services.cost_disclosure import build_cost_disclosure, fee_agreement_missin
 from services.advisory_report import (  # noqa: F401  (Re-Export fuer routers.pdf_reports)
     AdvisoryLogIntegrityFailed, _build_suitability_compliance, advisory_log_integrity_message,
     assert_report_advisory_log_integrity, assert_shown_entries_intact, compute_advisory_report,
+    advisory_protocol_has_entries, assert_final_advisory_protocol,
     conflict_text_view, customer_protocol_entry, objective_customer_label, PROTOCOL_TEXT_TAMPERED,
     ProtocolReader)
 from services.pdf.fonts import (  # HeadKeepingTable: H-325 N2; FitOrFlow/fit_word_font_size: PK-06/09
-    FitOrFlow, HeadKeepingTable, exclusive_pdf_build, fit_word_font_size, make_doc_template,
+    FitOrFlow, GapUnlessTop, HeadKeepingTable, SectionPageBreak, exclusive_pdf_build, fit_word_label,
+    make_doc_template,
     register_editorial_fonts,
 )
 from services.pdf.components.advisory_page_chrome import (
@@ -282,8 +289,14 @@ def render_advisory_report_pdf_from_payload(
 
     KN9: ein Protokolleintrag mit nicht passender Pruefsumme wirft
     ``AdvisoryLogIntegrityFailed`` (kein Kunden-PDF).
+
+    H-350 A1: eine finale Fassung ohne erfasstes Beratungsprotokoll wirft
+    ``DomainError`` ADVISORY_PROTOCOL_MISSING (409); der Entwurf bleibt erlaubt.
     """
     assert_advisory_log_integrity(payload)
+    if is_final_document(watermark_mode):
+        # H-350 A1 (FIDLEG Art. 15): keine finale Fassung ohne Beratungsprotokoll.
+        assert_final_advisory_protocol(payload)
     register_editorial_fonts()
     cover = payload.get("cover") or {}
     mandate_number = str(cover.get("mandate_number") or "—")
@@ -436,8 +449,8 @@ _SECTION_TITLES = (
     ("branchen", "Diversifikation Branchen"),
     ("goal_based_investing", "Zielbasierte Optimierung"),
     ("risikoprofilierung", "Risikoprofilierung"),
-    ("building_blocks", "Building Blocks"),  # PK-09: wie die Abschnittsueberschrift
-    ("statement_pm", "Statement aus dem Portfoliomanagement"),
+    ("building_blocks", ADVISORY_BUILDING_BLOCKS_TITLE),  # H-350 A3: wie die Abschnittsueberschrift
+    ("statement_pm", ADVISORY_STATEMENT_PM_TITLE),
     ("weiteres_vorgehen", "Weiteres Vorgehen"),
     ("beratungsprotokoll", "Beratungsprotokoll"),
     ("stress_replay", "Historische Stress-Szenarien"),
@@ -453,6 +466,8 @@ VORGEHEN_PLACEHOLDER_PREFIX = "(Vom Berater zu ergänzen"
 _ALWAYS_SECTIONS = frozenset({"disclaimer", "suitability_summary", "compliance_audit", "signature"})
 #: Pflichtabschnitte: in der finalen Fassung immer gesetzt, im Entwurf ohne
 #: Inhalt nur in der Anhangsliste «Nicht Bestandteil dieses Berichts».
+#: H-350 A1: ohne Protokoll entsteht gar keine finale Fassung
+#: (``assert_final_advisory_protocol``) -- der Abschnitt hat im Final Inhalt.
 MANDATORY_IN_FINAL = frozenset({"beratungsprotokoll", "cost_disclosure"})
 
 
@@ -466,7 +481,7 @@ def _vorgehen_has_content(wv: dict) -> bool:
 
 
 def _protocol_has_entries(bp: dict) -> bool:
-    return int(bp.get("total_active") or 0) > 0 or bool(bp.get("latest_entry"))
+    return advisory_protocol_has_entries(bp)  # H-350 A1: eine Regel mit Sperre und Payload
 
 
 def _stress_has_figures(sr: dict) -> bool:
@@ -491,11 +506,12 @@ def _section_has_content(sid: str, payload: dict) -> bool:
 def _omitted_reason(sid: str, payload: dict) -> str:
     if sid == "stress_replay":
         sr = payload.get("stress_replay") or {}
-        note = str(sr.get("note") or "")
-        # Der konkrete Grund aus dem Payload (eine Quelle) -- ausser es ist der
-        # gegliederte Methodikhinweis (H-317b), der kein Grund in einem Satz ist.
-        if note and not any(heading in note for heading in STRESS_NOTE_HEADINGS):
-            return customer_notice_text(note)
+        # H-350 A4: der konkrete Grund aus dem Hinweis des Payloads (eine Quelle),
+        # auch aus dem gegliederten Methodikhinweis (H-317b): nicht ausgewiesene
+        # Szenarien mit fehlenden Wechselkursen samt Kursregel.
+        reason = stress_omitted_reason(sr.get("note"))
+        if reason:
+            return reason
     return OMITTED_SECTION_REASONS[sid]
 
 
@@ -536,7 +552,16 @@ def _build_planned_flowables(
     ))
 
     def start(sid: str, *, page_break: bool = True) -> None:
-        flowables.append(PageBreak() if page_break else CondPageBreak(_SECTION_MIN_START))
+        if page_break and sid in _STRUCTURE_SECTIONS:
+            flowables.append(PageBreak())
+        elif page_break:
+            # H-350 A5: neue Seite -- ausser die laufende ist nur ein Rest
+            # (z. B. die letzten Zeilen einer langen Positionstabelle).
+            flowables.append(SectionPageBreak(_SECTION_GAP, _SECTION_MIN_START))
+        else:
+            # H-350 P2-3: Abstand zum vorigen Abschnitt (entfaellt oben auf der Seite).
+            flowables.append(GapUnlessTop(_SECTION_GAP))
+            flowables.append(CondPageBreak(_SECTION_MIN_START))
         flowables.append(_toc_anchor(toc_collector, sid, title_of[sid]))
 
     builders = {
@@ -580,7 +605,11 @@ def _build_planned_flowables(
     # Compliance, Unterschrift) fliessen nacheinander statt je eine fast
     # leere Seite zu belegen; alle anderen beginnen wie bisher oben.
     # Risikowaehrungen (zwei bis drei Balken) steht unter der Asset Allocation.
-    flowing = {"risikowaehrungen", "cost_disclosure", "compliance_audit", "signature"}
+    # H-350 A1: das Beratungsprotokoll (im Final immer mit Eintrag) fliesst
+    # an die Grundsaetze an, statt eine Seite zu einem Viertel zu fuellen;
+    # die Eignungspruefung (eine Box) fliesst an das Protokoll an.
+    flowing = {"risikowaehrungen", "beratungsprotokoll", "suitability_summary", "cost_disclosure",
+               "compliance_audit", "signature"}
     for sid, _title in plan.sections:
         if sid == "compliance_audit":
             start(sid, page_break=False)
@@ -606,6 +635,10 @@ def _build_planned_flowables(
 #: Mindestplatz, damit ein fliessender Abschnitt nicht mit dem Titel allein
 #: am Seitenende beginnt (Titel + Einleitung + erste Tabellenzeilen).
 _SECTION_MIN_START = 60 * mm
+#: H-350 P2-3: Abstand vor einem fliessenden Abschnitt.
+_SECTION_GAP = 8 * mm
+#: Aufbau-Seiten beginnen immer oben (Rechtliche Hinweise, Inhalt, Ausgangslage).
+_STRUCTURE_SECTIONS = frozenset({"disclaimer", "toc", "ausgangslage"})
 
 
 def _omitted_sections_flowables(omitted: list, styles: dict) -> list[Any]:
@@ -1016,8 +1049,8 @@ def _build_wealth_summary_block(wealth: dict, styles: dict, *, currency: str = "
         ))
     if isinstance(wealth.get("fx_status"), dict):
         rows.append(("Hinweis", _safe_string(
-            "Summen gesperrt: Wechselkurs fehlt oder ist nicht aktuell ("
-            + str(wealth["fx_status"].get("reason_code") or "") + ")."
+            # H-350 P3-5: kein interner Code im Kunden-PDF.
+            "Summen gesperrt: Wechselkurs fehlt oder ist nicht aktuell."
         )))
     return _label_value_table(rows, styles)
 
@@ -1087,7 +1120,7 @@ def _build_key_metrics_row(metrics: dict, styles: dict, *, depletion: str | None
         (PLAN_SOLVENCY_LABEL, format_bps_as_probability(metrics.get("plan_solvency_bps"))),
         ("Erw. Volatilität", format_bps_as_pct(metrics.get("exp_vol_bps"))),
         ("Median-Rendite (simuliert)", na or format_bps_as_pct(exp_return)),
-        ("Max Drawdown", na or format_bps_as_pct(metrics.get("max_drawdown_bps"))),
+        (MAX_DRAWDOWN_LABEL, na or format_bps_as_pct(metrics.get("max_drawdown_bps"))),  # H-350 A3: wie Glossar
         ("VaR 95 %", format_bps_as_pct(metrics.get("var_95_bps"))),
     ]
     cells = [
@@ -1208,19 +1241,14 @@ def _build_position_group(group: dict, styles: dict, *, currency: str,
         f"  &mdash; {share_text or format_bps_as_pct(share_bps)}"
         f"  &middot; {format_chf_rappen(total_rappen, currency=currency)}"
     )
-    # PK-09: Gruppentitel nie allein am Seitenende (haelt mit der Tabelle).
     title = Paragraph(header_text, _ar_paragraph_style(styles["body"], color=COLOR_INK))
-    title.keepWithNext = True
-    gap = Spacer(1, 1.5 * mm)
-    gap.keepWithNext = True
-    out.extend([title, gap])
 
     positions = group.get("positions") or []
     if not positions:
-        out.append(Paragraph(
+        out.append(KeepTogether([title, Spacer(1, 1.5 * mm), Paragraph(
             "<i>Keine Positionen in dieser Anlageklasse.</i>",
             styles["caption"],
-        ))
+        )]))
         return out
 
     page_width, _ = PAGE_SIZE
@@ -1246,7 +1274,12 @@ def _build_position_group(group: dict, styles: dict, *, currency: str,
         )),
     ]
 
-    rows = [header_row]
+    # H-350 A5 (P2-5/P3-7): der Gruppentitel ist die erste Kopfzeile der
+    # Tabelle. HeadKeepingTable haelt Titel, Spaltenkopf und mindestens zwei
+    # Zeilen zusammen (sonst wandert der Titel mit auf die Folgeseite), und
+    # jede Fortsetzungsseite wiederholt Titel und Spaltenkopf. Kein
+    # keepWithNext mehr: die naechste Gruppe darf direkt anschliessen.
+    rows = [[title, "", "", ""], header_row]
     for pos in positions:
         name = _safe_string(pos.get("product_name"))
         isin = _safe_string(pos.get("isin"))
@@ -1291,7 +1324,7 @@ def _build_position_group(group: dict, styles: dict, *, currency: str,
     table = HeadKeepingTable(
         rows,
         colWidths=[col_name, col_isin, col_share, col_value],
-        repeatRows=1,
+        repeatRows=2,
     )
     table.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -1299,9 +1332,13 @@ def _build_position_group(group: dict, styles: dict, *, currency: str,
         ("RIGHTPADDING", (0, 0), (-1, -1), 4),
         ("TOPPADDING", (0, 0), (-1, -1), 3),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-        ("ALIGN", (2, 0), (3, -1), "RIGHT"),
-        ("LINEBELOW", (0, 0), (-1, 0), 0.4, COLOR_RULE),
-        ("LINEBELOW", (0, 1), (-1, -1), 0.2, COLOR_RULE),
+        ("SPAN", (0, 0), (-1, 0)),
+        ("LEFTPADDING", (0, 0), (-1, 0), 0),
+        ("TOPPADDING", (0, 0), (-1, 0), 0),
+        ("BOTTOMPADDING", (0, 0), (-1, 0), 1.5 * mm + 3),
+        ("ALIGN", (2, 1), (3, -1), "RIGHT"),
+        ("LINEBELOW", (0, 1), (-1, 1), 0.4, COLOR_RULE),
+        ("LINEBELOW", (0, 2), (-1, -1), 0.2, COLOR_RULE),
     ]))
     out.append(table)
     return out
@@ -2332,9 +2369,10 @@ def _risikoprofil_summary(
             ),
         )
         # PK-06: das Profil-Etikett bricht nie mitten im Wort (Schrift passt sich an).
-        size = fit_word_font_size(value, FONT_SANS_BOLD, 14, cell_width)
+        # H-350 P3-1: reicht die Mindestschrift nicht, Trennung an einer Silbengrenze.
+        label, size = fit_word_label(value, FONT_SANS_BOLD, 14, cell_width)
         value_p = Paragraph(
-            _escape(value),
+            _escape(label).replace("\n", "<br/>"),
             _ar_paragraph_style(
                 styles["body"], color=COLOR_INK, font=FONT_SANS_BOLD, size=size,
             ),
@@ -2468,7 +2506,7 @@ def _risikoprofil_questions_table(questions: list[dict], styles: dict) -> Table:
 
 
 # ---------------------------------------------------------------------------
-# Sektion 13 — Building Blocks / iSAA
+# Sektion 13 — Bausteine der Anlagestrategie
 # ---------------------------------------------------------------------------
 
 def _build_building_blocks_flowables(bb: dict, styles: dict) -> list[Any]:
@@ -2476,13 +2514,13 @@ def _build_building_blocks_flowables(bb: dict, styles: dict) -> list[Any]:
     if bb.get("soll_ausgeblendet"):
         # STALE-ALLOCATION-HIDE-TARGETS-001: keine alten Zielgewichte.
         return _stale_targets_hidden_flowables(
-            kicker=_sektion(13), title="Building Blocks",
+            kicker=_sektion(13), title=ADVISORY_BUILDING_BLOCKS_TITLE,
             hinweis=str(bb.get("staleness_hinweis") or ""),
             styles=styles,
         )
     out: list[Any] = []
     out.append(Paragraph(_sektion(13), styles["kicker"]))
-    out.append(Paragraph("Building Blocks", styles["h1"]))
+    out.append(Paragraph(ADVISORY_BUILDING_BLOCKS_TITLE, styles["h1"]))
     out.append(Spacer(1, 4 * mm))
     out.append(_hr())
     out.append(Spacer(1, 5 * mm))
@@ -2502,7 +2540,7 @@ def _build_building_blocks_flowables(bb: dict, styles: dict) -> list[Any]:
         out.append(_building_blocks_table(blocks, styles))
     else:
         out.append(Paragraph(
-            "<i>Keine Building Blocks erfasst.</i>",
+            f"<i>{_escape(ADVISORY_BUILDING_BLOCKS_EMPTY_TEXT)}</i>",
             styles["caption"],
         ))
 
@@ -2603,14 +2641,14 @@ def _constraints_table(constraints: list[dict], styles: dict) -> Table:
 
 
 # ---------------------------------------------------------------------------
-# Sektion 14 — Statement aus dem Portfoliomanagement
+# Sektion 14 — Grundsätze des Portfoliomanagements
 # ---------------------------------------------------------------------------
 
 def _build_statement_pm_flowables(stmt: dict, styles: dict) -> list[Any]:
     """7 Investmentgrundsätze als editoriale Liste — Titel + Body."""
     out: list[Any] = []
     out.append(Paragraph(_sektion(14), styles["kicker"]))
-    out.append(Paragraph("Statement aus dem Portfoliomanagement", styles["h1"]))
+    out.append(Paragraph(ADVISORY_STATEMENT_PM_TITLE, styles["h1"]))
     out.append(Spacer(1, 4 * mm))
     out.append(_hr())
     out.append(Spacer(1, 5 * mm))
@@ -2843,7 +2881,7 @@ def _build_beratungsprotokoll_flowables(bp: dict, styles: dict) -> list[Any]:
     out.append(Spacer(1, 5 * mm))
 
     total = int(bp.get("total_active") or 0)
-    last_review = str(bp.get("last_review_date") or "—")
+    last_review = _format_swiss_date(str(bp.get("last_review_date") or ""))  # H-350: TT.MM.JJJJ
     days_since = bp.get("days_since_last_review")
     has_mismatches = bool(bp.get("has_active_mismatches"))
     retention_ok = bool(bp.get("retention_audit_ok"))
@@ -4068,14 +4106,18 @@ def _ss_empty_state(styles: dict, *, status: str = "undocumented", status_text: 
         _escape(status_text),
         _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
     )
-    box = Table([[title], [Spacer(1, 2 * mm)], [body]], colWidths=[inner_width])
+    # H-350 P2-3: Titel und Text als eine Box ohne Leerzeile dazwischen
+    # (vorher eine Abstandszeile mit eigenem Innenabstand, ~1 Leerzeile).
+    box = Table([[title], [body]], colWidths=[inner_width])
     box.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), COLOR_CANVAS_SUBTLE),
         ("LINEBEFORE", (0, 0), (0, -1), 2.5, COLOR_STATUS_NEUTRAL),
         ("LEFTPADDING", (0, 0), (-1, -1), 12),
         ("RIGHTPADDING", (0, 0), (-1, -1), 12),
-        ("TOPPADDING", (0, 0), (-1, -1), 8),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+        ("TOPPADDING", (0, 0), (-1, 0), 8),
+        ("BOTTOMPADDING", (0, 0), (-1, 0), 3),
+        ("TOPPADDING", (0, 1), (-1, 1), 0),
+        ("BOTTOMPADDING", (0, 1), (-1, 1), 8),
     ]))
     return box
 

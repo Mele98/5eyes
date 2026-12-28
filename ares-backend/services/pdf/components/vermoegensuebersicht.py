@@ -11,7 +11,8 @@ from reportlab.lib.units import mm
 from reportlab.platypus import KeepTogether, Paragraph, Spacer, Table, TableStyle
 
 from services.pdf.components.header import _esc
-from core.presentation_rounding import format_minor_number, format_pct_value
+from core.bucket_apportionment import apportion_weights_bps
+from core.presentation_rounding import allocation_pct_texts, format_minor_number, sub_allocation_pct_texts
 from services.pdf.styles import (
     COLOR_BORDER,
     COLOR_TABLE_HEADER_BG,
@@ -27,6 +28,11 @@ from services.pdf.styles import (
 )
 
 BUCKET_ORDER = ("liquidity", "bonds", "equities", "real_estate", "alternatives")
+#: H-350 A3: eine Genauigkeit fuer Anteile im Dokument (wie Grafik und Tabellen).
+PCT_DECIMALS = 1
+TOTAL_PCT_TEXT = "100.0 %"
+ZERO_PCT_TEXT = "0.0 %"
+
 BUCKET_TOTAL_LABELS = {
     "liquidity": "Total Liquidität",
     "bonds": "Total Obligationen",
@@ -96,39 +102,50 @@ def _make_advisory_table(positions: list, currency: str):
         grand_total += amt
 
     rows = [["Beratungsvermögen", f"Betrag ({currency})", "Anteil"]]
+    # H-350 A3 (P2-2): Anteile mit derselben Genauigkeit wie die Grafiken der
+    # Vermögensstruktur (0.1 %), gemeinsam apportioniert (grösster Rest):
+    # Klassen summieren sichtbar auf 100.0 %, Unterklassen auf ihre Klasse.
+    order = [b for b in BUCKET_ORDER if by_bucket.get(b)] + sorted(set(by_bucket) - set(BUCKET_ORDER))
+    totals = {b: sum(by_bucket[b].values()) for b in order}
+    keys = [(b, sub) for b in order for sub in by_bucket[b]]
+    flat_bps = apportion_weights_bps({k: by_bucket[k[0]][k[1]] for k in keys}, keys) if grand_total > 0 \
+        else {k: 0 for k in keys}
+    sub_bps = {b: {sub: flat_bps[(b, sub)] for sub in by_bucket[b]} for b in order}
+    bucket_bps = {b: sum(sub_bps[b].values()) for b in order}
+    bucket_texts = allocation_pct_texts(bucket_bps, decimals=PCT_DECIMALS)
 
-    for bucket in BUCKET_ORDER:
+    for bucket in order:
         subs = by_bucket.get(bucket, {})
         if not subs:
             continue
-        bucket_total = sum(subs.values())
+        bucket_total = totals[bucket]
+        sub_texts = sub_allocation_pct_texts(bucket_texts[bucket], sub_bps[bucket], bucket_bps[bucket],
+                                             decimals=PCT_DECIMALS) if bucket_bps[bucket] > 0 else {}
         # Sub-Zeilen
         for sub, amt in sorted(subs.items(), key=lambda kv: -kv[1]):
-            pct = (amt / grand_total * 100) if grand_total > 0 else 0
             rows.append([
                 Paragraph(
                     f'<font color="#475569">  {_esc(sub)}</font>',
                     _para_cell(),
                 ),
                 _format_amount(amt, currency),
-                format_pct_value(pct, decimals=2),
+                sub_texts.get(sub, ZERO_PCT_TEXT),
             ])
         # Subtotal-Zeile
-        bucket_pct = (bucket_total / grand_total * 100) if grand_total > 0 else 0
         rows.append([
             Paragraph(
                 f'<font name="{FONT_BOLD}">{_esc(BUCKET_TOTAL_LABELS.get(bucket, asset_class_label(bucket)))}</font>',
                 _para_cell(),
             ),
             Paragraph(f'<b>{_format_amount(bucket_total, currency)}</b>', _para_cell_right()),
-            Paragraph(f'<b>{format_pct_value(bucket_pct, decimals=2)}</b>', _para_cell_right()),
+            Paragraph(f'<b>{bucket_texts[bucket]}</b>', _para_cell_right()),
         ])
 
     # Grand Total
     rows.append([
         Paragraph(f'<font name="{FONT_BOLD}">Total Beratungsvermögen</font>', _para_cell()),
         Paragraph(f'<b>{_format_amount(grand_total, currency)}</b>', _para_cell_right()),
-        Paragraph('<b>100.00 %</b>', _para_cell_right()),
+        Paragraph(f'<b>{TOTAL_PCT_TEXT}</b>', _para_cell_right()),
     ])
 
     page_width, _ = PAGE_SIZE

@@ -724,6 +724,9 @@ def test_advisory_report_keeps_the_strategy_quotes_on_every_page(session_factory
         m, adv = _mixed_case(s)
         dc = compute_depot_check(s, m)
         verdict = _check_asset_allocation(dc, m)
+        from tests.advisory_protocol_fixture import add_protocol_entry
+
+        add_protocol_entry(s, m, adv)  # H-350 A1: Final setzt Protokoll voraus
         payload = compute_advisory_report(s, m, advisor=adv)
     strategy = {b: item["soll_bps"] for b, item in dc["buckets"].items()}
     items = {i["key"]: i for i in payload["asset_allocation"]["items"]}
@@ -736,7 +739,7 @@ def test_advisory_report_keeps_the_strategy_quotes_on_every_page(session_factory
     # derselben Seite wie die Asset Allocation -- Abschnitt dort abschneiden.
     sec8 = next(p for p in pages if re.search(r"Sektion \d+ Asset Allocation", p))
     sec8 = re.split(r"Sektion \d+ Risikowährungen", sec8)[0]
-    sec13 = next(p for p in pages if re.search(r"Sektion \d+ Building Blocks", p))
+    sec13 = next(p for p in pages if re.search(r"Sektion \d+ Bausteine der Anlagestrategie", p))  # H-350 A3
     labels = {"liquidity": "Liquidität", "bonds": "Obligationen", "equities": "Aktien",
               "real_estate": "Immobilien", "alternatives": "Alternative Anlagen"}
     for key, label in labels.items():
@@ -877,8 +880,11 @@ def test_advisory_sections_8_to_10_show_the_difference_of_the_displayed_quotes(s
     from services.advisory_report import compute_advisory_report
     from services.pdf.documents.advisory_report import render_advisory_report_pdf_from_payload
 
+    from tests.advisory_protocol_fixture import add_protocol_entry
+
     with session_factory() as s:
         m, adv = _mixed_case(s)
+        add_protocol_entry(s, m, adv)  # H-350 A1: Final setzt Protokoll voraus
         payload = compute_advisory_report(s, m, advisor=adv)
     pages = [re.sub(r"\s+", " ", p.extract_text() or "")
              for p in PdfReader(BytesIO(render_advisory_report_pdf_from_payload(payload))).pages]

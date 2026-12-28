@@ -12,6 +12,7 @@ from __future__ import annotations
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
+from core.customer_terms import MAX_DRAWDOWN_LABEL  # H-350 A3: ein Begriff mit Glossar und Bericht
 from core.fee_agreement import FORECAST_FEE_SCOPE_NOTE
 from services.pdf.components.header import _esc
 from services.pdf.components.sollist_vergleich import NOT_MEANINGFUL, depleted
@@ -65,8 +66,8 @@ def make_risiko_metriken_section(
         # simulierten Max-Drawdown-Verteilung, in einem Abschnitt, der selbst
         # "(Monte Carlo)" heisst. Kundensichtbar falsch etikettiert; keine
         # historische Beobachtung fliesst hier ein.
-        ("Max. Drawdown", na_text, na_sub, COLOR_BORDER_WARN) if depleted_mc
-        else ("Max. Drawdown", _fmt_mc_pct(max_drawdown_bps, neg=True), "Median, simuliert", COLOR_BORDER_WARN),
+        (MAX_DRAWDOWN_LABEL, na_text, na_sub, COLOR_BORDER_WARN) if depleted_mc
+        else (MAX_DRAWDOWN_LABEL, _fmt_mc_pct(max_drawdown_bps, neg=True), "Median, simuliert", COLOR_BORDER_WARN),
         ("VaR 95 %", _fmt_mc_pct(var_95_bps, neg=True), "1-Jahres-Risiko", COLOR_BORDER_DANGER),
     ]
 

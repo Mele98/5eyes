@@ -31,6 +31,15 @@ CUSTOMER_PDF_FORBIDDEN_PATTERNS: tuple[tuple[str, str, str], ...] = (
     # Produkt-/Klassennamen wie «Obligationen Global Hedged» und die Anlageform
     # «Hedge-Fonds» / «Hedge Funds» sind Eigennamen, kein Beratungstext.
     ("hedging", r"Hedging|\bHedge\b(?!-Fonds| Funds)", "Fachjargon statt «Absicherung»"),
+    # H-350 A3 (P2-1): englische Titel und Begriffe, Abkuerzung ohne Leerzeichen.
+    ("building-blocks", r"Building\s+Blocks", "englischer Titel statt «Bausteine der Anlagestrategie»"),
+    ("statement-pm", r"Statement\s+aus\s+dem", "englischer Titel statt «Grundsätze des Portfoliomanagements»"),
+    ("max-drawdown-no-dot", r"\bMax\s+Drawdown", "Begriff wie im Glossar: «Max. Drawdown»"),
+    ("bias", r"\b(?:Home|Recency)\s+Bias", "Fachjargon statt Kundensprache"),
+    ("isaa", r"\biSAA\b", "interne Abkuerzung"),
+    ("abbrev-no-space", r"\b(?:z\.B|d\.h|u\.a|z\.T)\.", "Schreibweise «z. B.», «d. h.» mit Leerzeichen"),
+    # H-350 P3-4/P3-5: Reason-Codes in Klammern (Kundenfassung ueber customer_notice_text).
+    ("reason-code-paren", r"\((?:[\w./\[\]-]+:\s*)?[A-Z][A-Z0-9]+(?:_[A-Z0-9]+)+\)", "interner Reason-Code"),
 )
 
 _COMPILED = tuple((name, re.compile(pattern), why) for name, pattern, why in CUSTOMER_PDF_FORBIDDEN_PATTERNS)
@@ -44,4 +53,51 @@ def forbidden_hits(text: str) -> list[str]:
         for match in pattern.finditer(flat):
             start = max(0, match.start() - 40)
             hits.append(f"{name}: …{flat[start:match.end() + 40]}… ({why})")
+    return hits
+
+
+# H-350 A3 (P2-2): eine Genauigkeit je Kennzahl im selben Dokument -- Quoten
+# (Anteile je Anlageklasse, Liquiditaetsquote) stehen nicht einmal als «2.64 %»
+# und anderswo als «2.6 %». Erkannt wird ein Wert mit zwei Nachkommastellen,
+# dessen Rundung auf eine Stelle beim selben Etikett ebenfalls vorkommt.
+QUOTA_LABELS: tuple[tuple[str, str], ...] = (
+    ("Liquiditätsquote der Strategie", "Liquidität"),
+    ("Total Liquidität", "Liquidität"),
+    ("Liquidität", "Liquidität"),
+    ("Total Obligationen", "Obligationen"),
+    ("Obligationen", "Obligationen"),
+    ("Total Aktien", "Aktien"),
+    ("Aktien", "Aktien"),
+    ("Total Immobilien", "Immobilien"),
+    ("Immobilien", "Immobilien"),
+    ("Total Alternative Anlagen", "Alternative"),
+    ("Alternative Anlagen", "Alternative"),
+    ("Alternative", "Alternative"),
+    ("Total Beratungsvermögen", "Total"),
+)
+_QUOTA = re.compile(
+    "(?<![\\w-])(" + "|".join(re.escape(label) for label, _canon in QUOTA_LABELS)
+    + r")(?![\w-])[^%]{0,40}?(?<![\d.'])(\d{1,3}\.\d{1,2}) %")
+_CANON = dict(QUOTA_LABELS)
+
+
+def dual_precision_hits(texts) -> list[str]:
+    """Quoten desselben Etiketts in zwei Genauigkeiten (ueber alle Seiten eines
+    Dokuments): «Liquidität 23.33 %» neben «Liquidität 23.3 %»."""
+    from decimal import ROUND_HALF_UP, Decimal
+
+    seen: dict[str, dict[str, set[str]]] = {}
+    for text in texts:
+        flat = " ".join((text or "").split())
+        for match in _QUOTA.finditer(flat):
+            canon = _CANON[match.group(1)]
+            value = match.group(2)
+            places = str(len(value.split(".")[1]))
+            seen.setdefault(canon, {}).setdefault(places, set()).add(value)
+    hits = []
+    for canon, by_places in sorted(seen.items()):
+        for value in sorted(by_places.get("2", ())):
+            short = str(Decimal(value).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+            if short in by_places.get("1", ()):
+                hits.append(f"{canon}: {value} % und {short} %")
     return hits

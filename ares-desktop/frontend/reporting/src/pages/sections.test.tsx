@@ -151,7 +151,7 @@ describe('Section 4: Ausgangslage', () => {
     expect(screen.queryByText('Erfolgs-Wkt. gesamt')).toBeNull();
     expect(screen.getByText('Erw. Volatilität')).toBeInTheDocument();
     expect(screen.getByText('Erw. Rendite')).toBeInTheDocument();
-    expect(screen.getByText('Max Drawdown')).toBeInTheDocument();
+    expect(screen.getByText('Max. Drawdown')).toBeInTheDocument();
     expect(screen.getByText('VaR 95 %')).toBeInTheDocument();
   });
 
@@ -698,7 +698,7 @@ describe('Section 13: BuildingBlocks', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(/Risikoprofil/);
     expect(screen.queryByText('Aktien')).not.toBeInTheDocument();
     expect(screen.queryByText('Target')).not.toBeInTheDocument();
-    expect(screen.queryByText('Keine Building Blocks erfasst.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Keine Bausteine erfasst.')).not.toBeInTheDocument();
     expect(container.querySelector('table')).toBeNull();
   });
 });
@@ -734,6 +734,19 @@ describe('Section 16: Beratungsprotokoll (U-FINMA-2.3)', () => {
     render(withRouter(<Beratungsprotokoll data={makeBeratungsprotokoll()} mandateId="test-m" onReload={() => {}} />));
     expect(screen.getByText(/Noch kein Beratungsprotokoll/)).toBeInTheDocument();
     expect(screen.getByText(/Aktive Einträge/i)).toBeInTheDocument();
+  });
+
+  it('H-350 A1: zeigt die Sperre der finalen Fassung aus dem Server-Text', () => {
+    const notice = 'Die finale Fassung des Beratungsberichts setzt ein erfasstes Beratungsprotokoll voraus.';
+    render(withRouter(
+      <Beratungsprotokoll data={{ ...makeBeratungsprotokoll(), final_report_notice: notice }} mandateId="test-m" onReload={() => {}} />,
+    ));
+    expect(screen.getByText(notice)).toBeInTheDocument();
+  });
+
+  it('H-350 A1: ohne Server-Text keine Sperrmeldung', () => {
+    render(withRouter(<Beratungsprotokoll data={makeBeratungsprotokoll()} mandateId="test-m" onReload={() => {}} />));
+    expect(screen.queryByText(/finale Fassung/)).not.toBeInTheDocument();
   });
 
   it('rendert mit aktivem Eintrag + Themen + Hash-Marker', () => {

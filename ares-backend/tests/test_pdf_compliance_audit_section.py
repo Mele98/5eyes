@@ -179,7 +179,7 @@ def test_compliance_audit_liquidity_emergency_warning_is_highlighted():
 
     text = " ".join(_render_text(payload).split())
 
-    assert "Liquiditätsquote der Strategie: 9.00 % (übliche Obergrenze 3.00 %)" in text
+    assert "Liquiditätsquote der Strategie: 9.0 % (über der üblichen Obergrenze von 3.0 %)" in text  # H-350 A3
     assert "über dem üblichen Rahmen" in text
     for raw in ("Liquidity-Cascade", "emergency", "Hard-Cap", "Emergency-Stage"):
         assert raw not in text, raw

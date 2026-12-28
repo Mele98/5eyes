@@ -223,26 +223,140 @@ _CUSTOMER_NOTICE_REPLACEMENTS = {
     "Keine vollständigen Jahresrenditen gepflegt — bitte Admin > Annual-Returns ausfüllen.":
         BACKTEST_NO_ANNUAL_RETURNS_CUSTOMER,
 }
-# Arbeitsanweisungen am Ende eines Hinweises: ab dem Marker wird gekuerzt.
-_ADVISOR_INSTRUCTION_MARKERS = (
-    " — bitte ", " -- bitte ", " (Tageskurse in der Administration pflegen)",
-    " -- Produkt-/Positions-Metadaten pflegen", " Strategie neu berechnen.",
-)
+# H-350 P3-2: Arbeitsanweisungen werden satzweise entfernt, der Befund und
+# jeder folgende Satz bleiben vollstaendig (nie «… prüfen und.»).
+#: Einschub, der ersatzlos entfaellt (der Satz laeuft danach weiter).
+_ADVISOR_INSTRUCTION_INSERTS = (" (Tageskurse in der Administration pflegen)",)
+#: Nebensatz bis zum Satzende, der entfaellt («Befund — bitte …»).
+_ADVISOR_INSTRUCTION_CLAUSES = (" — bitte ", " -- bitte ", " -- Produkt-/Positions-Metadaten pflegen")
+#: Anweisungsverben im Infinitiv am Satzende («… Strategie neu berechnen.»).
+_INSTRUCTION_VERBS = ("neu berechnen", "finalisieren", "freigeben", "pflegen", "ausfüllen", "nachtragen",
+                      "anlegen", "ergänzen", "korrigieren")
+#: Angehaengte Anweisung am Ende eines Befunds (ohne die Woerter davor).
+_TRAILING_INSTRUCTION = "Strategie neu berechnen"
+#: Woerter, nach denen ein gekuerzter Satz unvollstaendig waere.
+_DANGLING_WORDS = frozenset({"und", "oder", "bitte", "Bitte", "zuerst", "dann", "sowie"})
+#: Abkuerzungen, nach denen kein neuer Satz beginnt («z. B. Konto»).
+_ABBREVIATIONS = frozenset({"z.", "B.", "d.", "h.", "u.", "a.", "Nr.", "ca.", "inkl.", "bzw.", "evtl.", "vgl."})
+_SENTENCE_START = "ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÜ„«"
+_LOCATION_CHARS = "_./[]-"
+
+
+def _without_trailing_paren(value: str) -> str:
+    value = value.rstrip(" .!")
+    if value.endswith(")") and "(" in value:
+        value = value[:value.rindex("(")]
+    return value.rstrip()
+
+
+def _is_instruction(sentence: str) -> bool:
+    """Ganzer Satz als Anweisung: beginnt mit «Bitte» oder endet mit einem
+    Anweisungsverb im Infinitiv (allenfalls mit Klammerverweis)."""
+    value = sentence.strip()
+    if value.split(" ", 1)[0].rstrip(".,!") in ("Bitte", "bitte"):
+        return True
+    tail = _without_trailing_paren(value)
+    return any(tail == verb or tail.endswith(" " + verb) for verb in _INSTRUCTION_VERBS)
+
+
+def _strip_trailing_instruction(value: str) -> str:
+    """«Befund. Risikoprofil prüfen und Strategie neu berechnen.» -> «… prüfen und»
+    (der Aufrufer verwirft unvollstaendige Reste); ohne Treffer unveraendert."""
+    head = _without_trailing_paren(value)
+    if head.endswith(" und finalisieren"):
+        head = head[: -len(" und finalisieren")]
+    if not (head == _TRAILING_INSTRUCTION or head.endswith(" " + _TRAILING_INSTRUCTION)):
+        return value
+    head = head[: -len(_TRAILING_INSTRUCTION)].rstrip()
+    for word in ("die", "Bitte", "bitte"):
+        if head == word or head.endswith(" " + word):
+            head = head[: -len(word)].rstrip()
+    return head
+
+
+def _is_code(code: str) -> bool:
+    parts = code.split("_")
+    if len(parts) < 2 or not all(parts) or not all(ch.isascii() and ch.isalnum() for ch in "".join(parts)):
+        return False
+    return (code.upper() == code and code[0].isalpha()) or (code.lower() == code and code[0].isalpha())
+
+
+def _is_code_paren(inner: str) -> bool:
+    """«ort: REASON_CODE» oder «reason_code» -- interne Kennung in Klammern."""
+    location, colon, code = inner.partition(":")
+    if colon:
+        if not location or not all(ch.isalnum() or ch in _LOCATION_CHARS for ch in location):
+            return False
+        code = code.strip()
+    else:
+        code = inner
+    return _is_code(code)
+
+
+def _without_code_parens(value: str) -> str:
+    index = value.find("(")
+    while index >= 0:
+        close = value.find(")", index)
+        if close < 0:
+            break
+        if _is_code_paren(value[index + 1:close]):
+            start = len(value[:index].rstrip())
+            value = value[:start] + value[close + 1:]
+            index = value.find("(", start)
+        else:
+            index = value.find("(", index + 1)
+    return value
+
+
+def _sentences(value: str) -> list:
+    """Saetze an «. », «! », «? » vor einem Grossbuchstaben (nicht nach «z.», «B.»)."""
+    out, start = [], 0
+    for index, char in enumerate(value):
+        follower = value[index + 2:index + 3]
+        if char not in ".!?" or value[index + 1:index + 2] != " " or not follower or follower not in _SENTENCE_START:
+            continue
+        if value[value.rfind(" ", 0, index) + 1:index + 1] in _ABBREVIATIONS:
+            continue
+        out.append(value[start:index + 1])
+        start = index + 2
+    out.append(value[start:])
+    return [part for part in out if part.strip()]
+
+
+def _customer_sentence(sentence: str) -> str:
+    """Ein Satz ohne Arbeitsanweisung; leer, wenn der Satz nur Anweisung ist."""
+    value = sentence.strip()
+    for insert in _ADVISOR_INSTRUCTION_INSERTS:
+        value = value.replace(insert, "")
+    for marker in _ADVISOR_INSTRUCTION_CLAUSES:
+        index = value.find(marker)
+        if index > 0:
+            value = value[:index].rstrip(" .,;:-—") + "."
+    for dash in (" -- ", " — "):
+        index = value.find(dash)
+        if index > 0 and _is_instruction(value[index + len(dash):]):
+            value = value[:index].rstrip(" .,;:-—") + "."
+    if not _is_instruction(value):
+        return value
+    head = _strip_trailing_instruction(value).rstrip(" ,;:-—")
+    words = head.split()
+    if head != value.rstrip(" ,;:-—") and words and words[-1] not in _DANGLING_WORDS \
+            and not _is_instruction(head) and words[0] not in ("Bitte", "bitte"):
+        return head if head.endswith((".", "!", "?")) else head + "."
+    return ""
 
 
 def customer_notice_text(text) -> str:
-    """Kundenfassung eines Berater-Hinweises: bekannte Texte ersetzt, sonst die
-    Arbeitsanweisung am Ende entfernt (Befund bleibt vollstaendig)."""
-    value = str(text or "").strip()
+    """Kundenfassung eines Berater-Hinweises: bekannte Texte ersetzt, sonst
+    Arbeitsanweisungen und interne Kennungen entfernt -- satzweise, der Befund
+    und alle weiteren Saetze bleiben vollstaendig. Leer, wenn der Hinweis nur
+    aus Anweisungen besteht."""
+    value = " ".join(str(text or "").split())
     if value in _CUSTOMER_NOTICE_REPLACEMENTS:
         return _CUSTOMER_NOTICE_REPLACEMENTS[value]
-    for marker in _ADVISOR_INSTRUCTION_MARKERS:
-        index = value.find(marker)
-        if index > 0:
-            head = value[:index].rstrip(" .,;:-—")
-            tail = value[index + len(marker):] if marker.endswith(".") else ""
-            value = (head + "." + (" " + tail.strip() if tail.strip() else "")).strip()
-    return value
+    value = _without_code_parens(value)
+    sentences = (_customer_sentence(part) for part in _sentences(value))
+    return " ".join(part for part in sentences if part).strip()
 
 
 #: PK-09 (H-339 d): Seitenkopf einer Folgeseite, wenn ein Teil umbricht.
@@ -261,6 +375,49 @@ OMITTED_SECTION_REASONS = {
 }
 PROTOCOL_NO_ENTRY_TEXT = "Für dieses Mandat ist noch kein Beratungsprotokoll erfasst."
 
+# H-350 A4 (P2-6): ohne Stress-Zahlen nennt der Anhang den konkreten Grund aus
+# dem Hinweis des Payloads (dieselbe Quelle wie App und API): die nicht
+# ausgewiesenen Szenarien mit fehlenden Wechselkursen und die Kursregel, die
+# zu dieser Auslassung fuehrt. Die uebrigen Methodikpunkte beschreiben gezeigte
+# Zahlen und stehen ohne Zahlen nicht im Bericht.
+STRESS_NOT_SHOWN_PREFIX = "Nicht ausgewiesen:"
+
+
+def stress_omitted_reason(note) -> str:
+    """Konkreter Grund fuer einen Stress-Abschnitt ohne Zahlen, sonst leer."""
+    blocks = stress_note_blocks(note)
+    if not blocks:
+        return ""
+    if not any(kind == "heading" for kind, _line in blocks):
+        return customer_notice_text(" ".join(line for _kind, line in blocks))
+    bullets = [line for kind, line in blocks if kind == "bullet"]
+    reasons = [line for line in bullets if line.startswith(STRESS_NOT_SHOWN_PREFIX)]
+    if not reasons:
+        return ""
+    rule = [line for line in bullets if line.startswith(STRESS_FX_SINGLE_SOURCE_TEXT)]
+    return " ".join(reasons + rule)
+
+
+# H-350 A1 (P1-1, FIDLEG Art. 15 Dokumentationspflicht, Koordinator-Entscheid
+# fail-closed): ohne erfasstes Beratungsprotokoll gibt es keine finale Fassung
+# des Beratungsberichts -- PDF, API und Kundenportal sperren gleich; der Entwurf
+# bleibt erlaubt. Meldung an die Beraterin, ohne interne Codes.
+ADVISORY_FINAL_PROTOCOL_MISSING_MESSAGE = (
+    "Die finale Fassung des Beratungsberichts setzt ein erfasstes Beratungsprotokoll "
+    "voraus. Bitte zuerst das Beratungsgespräch im Beratungsprotokoll erfassen; als "
+    "Entwurf ist der Bericht weiterhin verfügbar."
+)
+
+# H-350 A3 (P2-1): Abschnittstitel und Begriffe in Kundensprache -- eine Quelle
+# fuer Beratungsbericht (PDF), Inhaltsverzeichnis, API und Reporting-App
+# (Gleichlauf: tests/test_pk69b_review_fixes.py).
+ADVISORY_BUILDING_BLOCKS_TITLE = "Bausteine der Anlagestrategie"
+ADVISORY_STATEMENT_PM_TITLE = "Grundsätze des Portfoliomanagements"
+ADVISORY_BUILDING_BLOCKS_EMPTY_TEXT = "Keine Bausteine erfasst."
+HOME_BIAS_TITLE = "Übergewicht des Heimmarkts"
+#: Kennzahl wie im Glossar «Erläuterungen zu den Kennzahlen» (static_texts).
+MAX_DRAWDOWN_LABEL = "Max. Drawdown"
+
 
 def document_check_number_text(audit_hash) -> str:
     """Neutrale Pruefnummer eines Dokuments (erste 12 Zeichen), sonst leer."""
@@ -268,10 +425,22 @@ def document_check_number_text(audit_hash) -> str:
     return f"{DOCUMENT_CHECK_NUMBER_LABEL} {value[:12]}" if value else ""
 
 
+def swiss_date_text(value) -> str:
+    """«2026-12-28» (auch mit Uhrzeit) -> «28.12.2026»; anderes unveraendert."""
+    text = str(value or "").strip()
+    head = text[:10]
+    parts = head.split("-")
+    if len(parts) == 3 and [len(x) for x in parts] == [4, 2, 2] and all(x.isdigit() for x in parts) \
+            and (len(text) == 10 or text[10] in "T "):
+        return f"{parts[2]}.{parts[1]}.{parts[0]}"
+    return text
+
+
 def valuation_as_of_text(as_of, fx_basis_hash=None) -> str:
     """PK-06/CCX-P3: Bewertungsstand mit neutraler Pruefnummer der Kursbasis
-    (erste 12 Zeichen), ohne internes Etikett «FX-Basis»."""
-    text = str(as_of or "").strip()
+    (erste 12 Zeichen), ohne internes Etikett «FX-Basis». H-350 P3-4: das
+    Datum im Schweizer Format (TT.MM.JJJJ) wie ueberall im Bericht."""
+    text = swiss_date_text(as_of)
     check = document_check_number_text(fx_basis_hash)
     return f"{text} · Kursbasis {check}" if text and check else text
 
@@ -541,7 +710,7 @@ def stress_note(currency, catalog_currency, catalog, proxy_names, unavailable_la
     labels = [str(x) for x in unavailable_labels if x]
     if labels:
         limits.append(
-            f"Nicht ausgewiesen: {_join_de(labels)}. Für diese Stresszeiträume fehlen die "
+            f"{STRESS_NOT_SHOWN_PREFIX} {_join_de(labels)}. Für diese Stresszeiträume fehlen die "
             f"Wechselkurse nach {ccy}; ohne Umrechnung zeigt Ares keine Zahlen"
         )
     lines: list[str] = []

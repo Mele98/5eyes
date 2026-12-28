@@ -241,6 +241,9 @@ def test_full_pdf_renders_with_hidden_targets(session):  # noqa: F811
 
     adv, mandate = _seed(session)
     _reduce_largest_position(session, mandate)
+    from tests.advisory_protocol_fixture import add_protocol_entry
+
+    add_protocol_entry(session, mandate, adv)  # H-350 A1: Final setzt Protokoll voraus
     payload = compute_advisory_report(session, mandate, advisor=adv)
     assert payload["building_blocks"]["soll_ausgeblendet"] is True
     pdf = render_advisory_report_pdf_from_payload(payload)
