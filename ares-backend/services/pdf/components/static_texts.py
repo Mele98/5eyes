@@ -221,7 +221,7 @@ KENNZAHLEN_DEFINITIONS = [
         "zukünftigen Eigenschaften der Anlagerenditen ab. Bei den angegebenen "
         "Werten handelt es sich um vorausschauende Simulationen; "
         "ausgewiesen wird der Median des grössten simulierten Verlusts vom "
-        "Höchststand (in der Hälfte der Verläufe ist der Verlust grösser).",
+        "Höchststand (in höchstens der Hälfte der Verläufe ist der Verlust grösser).",  # C-H340-06: Quantil, keine Haeufigkeit (Bindungen)
     ),
     (
         "Median Rendite CAGR",
@@ -276,7 +276,7 @@ KENNZAHLEN_DEFINITIONS = [
         "Fehlbetrag im ungünstigen Szenario (P25)",
         "Der Fehlbetrag ist die Differenz zwischen dem Zielbetrag und dem "
         "Wert, der in 75 % der simulierten Verläufe mindestens erreicht wird "
-        "(25. Perzentil; drei Viertel aller Verläufe sind besser). Er ist ein "
+        "(25. Perzentil; höchstens ein Viertel der Verläufe liegt darunter). Er ist ein "
         "nominaler Betrag zum Zeitpunkt der Fälligkeit und nicht auf heute "
         "abgezinst; ein real definiertes Ziel ist bis zur Fälligkeit mit der "
         "Teuerung fortgeschrieben.",

@@ -44,6 +44,9 @@ from core.depletion_display import fan_depletion_note, fan_depletion_points  # n
 from core.depletion_display import depletion_by_end_text, fan_axis_tick_indices, fan_axis_tick_text, fan_axis_year_labels  # H-321 P2-3, H-325
 from core.customer_terms import (  # H-338 N1 / C-H340-01
     FAN_ABOVE_SCALE_LABEL_TEXT,
+    FAN_BAND_INNER_LEGEND_TEXT,
+    FAN_BAND_LEGACY_LEGEND_TEXT,
+    FAN_BAND_OUTER_LEGEND_TEXT,
     FAN_KEY_ABOVE_SCALE_TEXT,
     FAN_KEY_UNNAMED_GOAL_TEXT,
     FAN_LEGEND_ABOVE_SCALE_KEYED_TEXT,
@@ -678,7 +681,7 @@ def select_fan_bands(paths: dict[str, Any], n: int) -> dict[str, Any] | None:
             "outer_hi": p75,
             "inner_lo": None,
             "inner_hi": None,
-            "outer_legend": "Bandbreite P5–P75 (70 % der Verläufe, asymmetrisch)",
+            "outer_legend": FAN_BAND_LEGACY_LEGEND_TEXT,  # C-H340-06
             "inner_legend": None,
         }
     parsed: dict[str, list[float]] = {}
@@ -692,8 +695,8 @@ def select_fan_bands(paths: dict[str, Any], n: int) -> dict[str, Any] | None:
         "outer_hi": parsed["p90"],
         "inner_lo": parsed["p25"],
         "inner_hi": p75,
-        "outer_legend": "Bandbreite P10–P90 (8 von 10 Verläufen)",
-        "inner_legend": "Kernbereich P25–P75 (5 von 10 Verläufen)",
+        "outer_legend": FAN_BAND_OUTER_LEGEND_TEXT,  # C-H340-06: Schwelle statt Haeufigkeit
+        "inner_legend": FAN_BAND_INNER_LEGEND_TEXT,
     }
 
 

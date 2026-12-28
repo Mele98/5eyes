@@ -555,7 +555,8 @@ export function selectFanBands(paths: MonteCarloPaths, n: number): FanBands | nu
       outerHi: p75,
       innerLo: null,
       innerHi: null,
-      outerLegend: 'Bandbreite P5–P75 (70 % der Verläufe, asymmetrisch)',
+      // Texte wortgleich zu core/customer_terms (FAN_BAND_*, C-H340-06).
+      outerLegend: 'Bandbreite zwischen 5-%- und 75-%-Wert (asymmetrisch)',
       innerLegend: null,
       quantileList: 'P5, P50 und P75',
     };
@@ -570,8 +571,9 @@ export function selectFanBands(paths: MonteCarloPaths, n: number): FanBands | nu
     outerHi: p90,
     innerLo: p25,
     innerHi: p75,
-    outerLegend: 'Bandbreite P10–P90 (8 von 10 Verläufen)',
-    innerLegend: 'Kernbereich P25–P75 (5 von 10 Verläufen)',
+    // C-H340-06: Quantil-Schwellen, keine Haeufigkeit (Bindungen bei 0).
+    outerLegend: 'Bandbreite zwischen 10-%- und 90-%-Wert',
+    innerLegend: 'Kernbereich zwischen 25-%- und 75-%-Wert',
     quantileList: 'P10, P25, P50, P75 und P90',
   };
 }

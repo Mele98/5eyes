@@ -111,7 +111,7 @@ def test_classic_fan_sentences_use_mandate_currency(currency):
         "return {r:fanRangeSentence(2046,2290000,5610000), a:fanAboveScaleText(5000000)};",
         prelude="var currentMandateData={base_currency:'" + currency + "'};",
     )
-    assert _plain(out["r"]) == f"In 8 von 10 Verläufen liegt Ihr Vermögen 2046 zwischen {currency} 2.29 und 5.61 Mio."
+    assert _plain(out["r"]) == f"2046 liegen der 10-%- und der 90-%-Wert Ihres Vermögens bei {currency} 2.29 und 5.61 Mio."
     assert _plain(out["a"]) == f"▲ {currency} 5.00 Mio. über Skala"
 
 

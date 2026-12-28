@@ -283,7 +283,7 @@ def test_range_sentence_from_end_year_p10_p90():
     )
     assert out == {
         # H9 Nachtrag 2: Label 2050 = "Ende 2049" (wie React-Bericht und Horizont-Anzeige).
-        "s": "In 8 von 10 Verläufen liegt Ihr Vermögen Ende 2049 zwischen CHF 1.60 und 3.40 Mio.",
+        "s": "Ende 2049 liegen der 10-%- und der 90-%-Wert Ihres Vermögens bei CHF 1.60 und 3.40 Mio.",
         "d": "",
     }
 
