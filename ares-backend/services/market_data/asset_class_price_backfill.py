@@ -22,12 +22,21 @@ from __future__ import annotations
 import logging
 from datetime import date as Date
 from datetime import datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Mapping
 from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
+from core.customer_terms import STRESS_FX_SNB_MONTHLY_LABEL
+from core.snb_fx_reference import (
+    SNB_DEVKUM_AS_OF,
+    SNB_DEVKUM_M1,
+    SNB_DEVKUM_SHA256,
+    SNB_DEVKUM_URL,
+    SNB_FX_FIXING,
+    SNB_FX_SOURCE,
+)
 from models.snapshots import AssetClassFxHistory, AssetClassPriceHistory
 from services.market_data.aggregator import MarketDataAggregator
 from services.market_data.annual_returns_backfill import DEFAULT_SYMBOL_MAP
@@ -318,4 +327,63 @@ def backfill_asset_class_prices(
             "sie währungskorrekt nach CHF um (asset_class_fx_history). Datenquelle für "
             "resolution=daily im Strategie-Backtest."
         ),
+    }
+
+
+# ---------------------------------------------------------------------------
+# H-317b: amtliche SNB-Monatsendkurse (core.snb_fx_reference) im Kursspeicher
+# ---------------------------------------------------------------------------
+# Eigene Quelle ``reference:snb-devkum-m1@<Ausgabe>`` (Fixing Monatsende); die
+# Tagesreihe des Kursabgleichs bleibt massgebend. Gelesen wird die Reihe nur
+# fuer Stress-Szenarien vor dem ersten Tageskurs (services.backtest_data
+# ``_load_fx_to_chf(..., monthly_reference=True)``), nie vom Backtest.
+
+
+def snb_rate_x10000(value: str) -> int:
+    """SNB-Wert (CHF je 1 Einheit) -> Speicherwert x10000, kaufmaennisch
+    gerundet («0.96825» -> 9683, wie die Referenzrechnung)."""
+    return int((Decimal(value) * 10000).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
+def import_snb_reference_fx(db: Session, *, currencies=None) -> dict:
+    """Schreibt die eingebetteten SNB-Monatsendkurse idempotent nach
+    ``asset_class_fx_history`` (kein Netz). Abweichende Werte derselben Quelle
+    und Ausgabe werden auf den eingebetteten Stand gesetzt; andere Quellen
+    bleiben unberuehrt. Rueckgabe: Provenienz und Abdeckung je Waehrung."""
+    wanted = {str(c).upper() for c in currencies} if currencies is not None else None
+    now = datetime.utcnow().isoformat()
+    written = 0
+    coverage: dict[str, dict] = {}
+    for ccy, rows in SNB_DEVKUM_M1.items():
+        if wanted is not None and ccy not in wanted:
+            continue
+        existing = {
+            r.price_date: r
+            for r in db.query(AssetClassFxHistory).filter(
+                AssetClassFxHistory.currency == ccy, AssetClassFxHistory.source == SNB_FX_SOURCE)
+        }
+        for price_date, value in rows:
+            rate = snb_rate_x10000(value)
+            row = existing.get(price_date)
+            if row is None:
+                db.add(AssetClassFxHistory(
+                    id=str(uuid4()), currency=ccy, price_date=price_date, rate_to_chf_x10000=rate,
+                    source=SNB_FX_SOURCE, created_at=now, updated_at=now,
+                ))
+                written += 1
+            elif int(row.rate_to_chf_x10000) != rate:
+                row.rate_to_chf_x10000 = rate
+                row.updated_at = now
+                written += 1
+        coverage[ccy] = {"first": rows[0][0], "last": rows[-1][0], "points": len(rows)}
+    db.flush()
+    return {
+        "source": SNB_FX_SOURCE,
+        "label": STRESS_FX_SNB_MONTHLY_LABEL,
+        "fixing": SNB_FX_FIXING,
+        "as_of": SNB_DEVKUM_AS_OF,
+        "url": SNB_DEVKUM_URL,
+        "sha256": SNB_DEVKUM_SHA256,
+        "rows_written": written,
+        "coverage": coverage,
     }
