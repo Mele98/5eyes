@@ -1,6 +1,11 @@
 # Handelskalender: Jahrespflege
 
-Der Tagesbacktest zählt ein Kalenderjahr nur dann als voll, wenn zwei Tage im Handelskalender des Handelsplatzes jeder Kursreihe belegt sind: der letzte Handelstag des Vorjahres als Basis und der letzte Handelstag des Jahres als Ende. Die Regeln stehen in `ares-backend/services/trading_calendar.py`.
+Der Tagesbacktest zählt ein Kalenderjahr nur dann als voll, wenn für jede Kursreihe zwei Tage in ihrem eigenen Kalender belegt sind: der letzte Handelstag des Vorjahres als Basis und der letzte Handelstag des Jahres als Ende. Die Regeln stehen in `ares-backend/services/trading_calendar.py`.
+
+**Bewertung je Reihe (H-345 N6).** Jede Reihe wird an ihrem eigenen letzten Handelstag bewertet, wie es bei der Performancemessung für den letzten Bewertungskurs je Instrument am Periodenende üblich ist. Schliessen die Kalender das Jahr an verschiedenen Tagen, ist der Jahresschluss des Backtests der späteste dieser Tage. Beispiel: SIX schliesst am 30.12., ein Fonds bewertet per 31.12. Eine Reihe mit früherem letztem Handelstag trägt dort ihren Kurs von diesem Tag.
+- Hat eine Reihe an ihrem letzten Handelstag keinen Kurs, ist das Jahr ein Teiljahr; nichts wird geraten.
+- Ebenso ist das Jahr ein Teiljahr, wenn eine Reihe danach noch einen abweichenden Kurs hat («Kurs einer Kursreihe nach ihrem letzten Handelstag weicht ab»).
+- Der Bewertungstag je Reihe steht in `period_dates.year_coverage.years[].series_year_end`.
 
 Bestätigt ist der Kalender bis `CALENDAR_CONFIRMED_THROUGH_YEAR`. Für ein späteres Jahr gibt es keinen belegten letzten Handelstag. Backtests weisen dieses Jahr deshalb als Teiljahr aus («Handelskalender für dieses Jahr noch nicht bestätigt»), und die Kennzahlen sind gesperrt, wenn dadurch die Mindestdauer fehlt.
 
@@ -34,7 +39,25 @@ Beim Import einer eigenen Kursreihe (D1-6) wird ihr Kalender in der Quellenangab
   - `NAV-CAL:CALENDAR_DAYS`: Bewertung an jedem Kalendertag;
   - `NAV-CAL:<MIC>+DEC31`: Bewertung an den Handelstagen des Platzes und zusätzlich per 31.12., auch an einem Wochenende (häufig bei CH-Fonds).
 
-In beiden Bewertungskalendern ist der 31.12. der letzte Bewertungstag. Ein unbekannter Kalender, eine leere Quelle oder ein zweites «@» wird abgelehnt (Import) bzw. gilt als nicht belegt (Backtest). Widerspricht ein erklärter Platz dem hinterlegten Platz des Symbols, ist der Kalender nicht belegt. Die Fundstelle (Fondsvertrag, Prospekt) hält der Import fest.
+In beiden Bewertungskalendern ist der 31.12. der letzte Bewertungstag.
+
+**Fundstelle und Gültig-ab sind Pflicht (H-345 N6).** Ein Bewertungskalender wird nur mit zwei Angaben geschrieben:
+- der Fundstelle, d. h. Fondsvertrag oder Prospekt mit Paragraph;
+- dem Datum, ab dem er gilt, denn Fondsverträge ändern den Bewertungskalender.
+
+Aufruf: `source_with_trading_venue("nav:CH…", "NAV-CAL:XSWX+DEC31", reference="Fondsvertrag § 18 Ziff. 2", valid_from=date(2019, 1, 1))`. Gespeichert wird `nav:CH…@NAV-CAL:XSWX+DEC31;fundstelle=…;ab=2019-01-01`, gelesen von `series_calendar`.
+
+Ein Jahr zählt für die Reihe erst, wenn der Kalender schon am Basistag galt. Davor gilt: «Bewertungskalender eines Fonds gilt für dieses Jahr noch nicht». Für die API und die CSV von D1-6 ist ein eigenes, aufgezähltes Feld vorgesehen, das mit `is_known_calendar` geprüft wird (D1-6-Spezifikation).
+
+**Ein Auflöser für Schreiben und Lesen (H-345 N4).** Automatisch abgerufene Reihen (`backfill:…`, `daily:…`) haben ihren Kalender nur aus dem Katalog. Eine Angabe dazu muss ihm genau entsprechen:
+- Ohne Katalogeintrag, im Widerspruch dazu (z. B. `backfill:^SSMI@XNYS`) oder als Bewertungskalender ist sie nicht belegt.
+- `source_with_trading_venue` schreibt sie nicht, sondern lehnt sie ab.
+
+Ebenso abgelehnt bzw. nicht belegt sind:
+- ein unbekannter Kalender;
+- eine leere Quelle;
+- ein zweites «@»;
+- fehlende, doppelte oder unbekannte Felder.
 
 ## Kurse an Schliesstagen (H-341)
 

@@ -23,14 +23,17 @@ und PostgreSQL identisch; der Bestand selbst wird nicht umgeschrieben.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
+from datetime import date as Date
 from typing import Any, Optional
+from urllib.parse import quote, unquote
 
 from core.presentation_rounding import CURRENCY_EXPONENTS
 from services.market_data.symbol_catalog import SUB_ASSET_CATALOG, yield_series_symbols
 # H-334: Handelskalender; ``calendar_maintenance_status`` ist ueber
 # annual_returns_backfill (Re-Export) fuer die Administration erreichbar.
 from services.trading_calendar import VENUES as TRADING_VENUES
-from services.trading_calendar import is_known_calendar
+from services.trading_calendar import VALUATION_CALENDAR_PREFIX, is_known_calendar
 from services.trading_calendar import calendar_maintenance_status  # noqa: F401
 from services.trading_calendar import TRADING_CALENDAR_VERSION, is_trading_day, last_trading_day, venue_label  # noqa: F401 - Jahres-Backfill (D1-12), Tagesmodus (H-341 P1-1)
 
@@ -78,21 +81,56 @@ PROXY_TRADING_VENUES: dict[str, str] = {
 # Handelsplaetze mit hinterlegtem Kalender.
 KNOWN_TRADING_VENUES: frozenset[str] = frozenset(TRADING_VENUES)
 
-# H-334 P2-3 / H-341: ausdruecklich erklaerter Kalender einer Reihe in ihrer
-# Quellenangabe, «<Quelle>@<Kalender>»: ein Handelsplatz (MIC, z. B.
+# H-334 P2-3 / H-341 / H-345: ausdruecklich erklaerter Kalender einer Reihe in
+# ihrer Quellenangabe, «<Quelle>@<Kalender>»: ein Handelsplatz (MIC, z. B.
 # «nav:CH0012345678@XSWX») oder ein Bewertungskalender eines eigenen Fonds
-# («nav:CH0012345678@NAV-CAL:CALENDAR_DAYS», «…@NAV-CAL:XSWX+DEC31», siehe
-# services.trading_calendar). Der Import schreibt ihn mit
-# ``source_with_trading_venue``; er ist Teil der gespeicherten Provenienz
-# jeder Kurszeile, kein Raten.
+# («nav:CH0012345678@NAV-CAL:XSWX+DEC31;fundstelle=…;ab=2019-01-01», siehe
+# services.trading_calendar). Ein Bewertungskalender braucht die Fundstelle
+# (Fondsvertrag/Prospekt) und das Gueltig-ab-Datum (H-345 N6): Fondsvertraege
+# aendern ihn. Der Import schreibt die Angabe mit ``source_with_trading_venue``,
+# gelesen wird sie mit ``series_calendar`` -- demselben Aufloeser.
 TRADING_VENUE_SOURCE_SEPARATOR = "@"
+_CALENDAR_FIELD_SEPARATOR = ";"
+_FIELD_REFERENCE = "fundstelle"
+_FIELD_VALID_FROM = "ab"
+# Automatisch abgerufene Reihen: ihr Kalender kommt nur aus dem Katalog
+# (H-345 N4). Eine erklaerte Angabe muss ihm entsprechen; ohne Katalogeintrag
+# ist sie nicht belegt.
 _VENUE_PREFIXES = ("backfill:", "daily:")
 
 
-def source_with_trading_venue(source: str, venue: str) -> str:
+@dataclass(frozen=True)
+class SeriesCalendar:
+    """Belegter Kalender einer Reihe. ``reference``/``valid_from`` nur beim
+    Bewertungskalender eines eigenen Fonds (Fundstelle, gueltig ab)."""
+    calendar: str
+    reference: Optional[str] = None
+    valid_from: Optional[Date] = None
+
+
+def _calendar_declaration(calendar: str, reference: Optional[str], valid_from: Optional[Date]) -> str:
+    if not calendar.startswith(VALUATION_CALENDAR_PREFIX):
+        if reference is not None or valid_from is not None:
+            raise ValueError("Fundstelle und Gültig-ab gehören nur zu einem Bewertungskalender.")
+        return calendar
+    ref = str(reference or "").strip()
+    if not ref:
+        raise ValueError("Bewertungskalender ohne Fundstelle (Fondsvertrag oder Prospekt).")
+    if not isinstance(valid_from, Date):
+        raise ValueError("Bewertungskalender ohne Gültig-ab-Datum.")
+    return (f"{calendar}{_CALENDAR_FIELD_SEPARATOR}{_FIELD_REFERENCE}={quote(ref, safe='')}"
+            f"{_CALENDAR_FIELD_SEPARATOR}{_FIELD_VALID_FROM}={valid_from.isoformat()}")
+
+
+def source_with_trading_venue(source: str, venue: str, *, reference: Optional[str] = None,
+                              valid_from: Optional[Date] = None) -> str:
     """Quellenangabe mit erklaertem Kalender fuer Importe (D1-6).
-    Leere Quelle, bereits gesetzter Kalender oder unbekannter Kalender:
-    ``ValueError``."""
+
+    Leere Quelle, bereits gesetzter Kalender, unbekannter Kalender, ein
+    Bewertungskalender ohne Fundstelle oder Gueltig-ab, oder eine Angabe, die
+    der Leser nicht genau so belegt (z. B. Widerspruch zum Katalog einer
+    automatisch abgerufenen Reihe): ``ValueError`` -- nie eine Angabe
+    schreiben, die beim Lesen nicht gilt (H-345 N4)."""
     text = str(source or "").strip()
     calendar = str(venue or "").strip()
     if calendar.upper() in KNOWN_TRADING_VENUES:
@@ -101,7 +139,11 @@ def source_with_trading_venue(source: str, venue: str) -> str:
         raise ValueError(f"Quellenangabe ungültig für einen Handelskalender: {source!r}")
     if not is_known_calendar(calendar):
         raise ValueError(f"Kalender nicht hinterlegt: {venue!r}")
-    return f"{text}{TRADING_VENUE_SOURCE_SEPARATOR}{calendar}"
+    result = f"{text}{TRADING_VENUE_SOURCE_SEPARATOR}{_calendar_declaration(calendar, reference, valid_from)}"
+    if series_calendar(result) != SeriesCalendar(calendar, reference and str(reference).strip(), valid_from):
+        raise ValueError(
+            f"Kalender {calendar!r} widerspricht der hinterlegten Angabe der Reihe {text!r}.")
+    return result
 
 
 def _symbol_of_source(text: str) -> Optional[str]:
@@ -116,28 +158,54 @@ def _symbol_of_source(text: str) -> Optional[str]:
     return None
 
 
-def series_trading_venue(source: Optional[str]) -> Optional[str]:
-    """H-341: der eine Aufloeser fuer den Kalender einer Reihe; ``None`` =
-    nicht belegt.
-
-    * erklaerter Kalender «<Quelle>@<Kalender>» (nur ein hinterlegter, genau
-      ein «@», nicht leere Quelle);
-    * sonst der hinterlegte Platz des Symbols (``symbol_trading_venue``).
-    Widerspricht ein erklaerter Kalender dem hinterlegten Platz des Symbols,
-    ist der Kalender nicht belegt (``None``)."""
-    text = str(source or "").strip()
-    declared: Optional[str] = None
-    if TRADING_VENUE_SOURCE_SEPARATOR in text:
-        # Am ersten «@» getrennt: ein weiteres «@» macht den Kalender unbekannt.
-        text, _sep, calendar = text.partition(TRADING_VENUE_SOURCE_SEPARATOR)
-        if not text or not is_known_calendar(calendar):
-            return None
-        declared = calendar
-    symbol = _symbol_of_source(text)
-    recorded = symbol_trading_venue(symbol) if symbol else None
-    if declared and recorded and declared != recorded:
+def _parse_declaration(declaration: str) -> Optional[SeriesCalendar]:
+    calendar, *fields = declaration.split(_CALENDAR_FIELD_SEPARATOR)
+    if not is_known_calendar(calendar):
         return None
-    return declared or recorded
+    if not calendar.startswith(VALUATION_CALENDAR_PREFIX):
+        return None if fields else SeriesCalendar(calendar)
+    values: dict[str, str] = {}
+    for field in fields:
+        key, sep, value = field.partition("=")
+        if not sep or key in values or key not in (_FIELD_REFERENCE, _FIELD_VALID_FROM):
+            return None
+        values[key] = value
+    reference = unquote(values.get(_FIELD_REFERENCE, "")).strip()
+    try:
+        valid_from = Date.fromisoformat(values.get(_FIELD_VALID_FROM, ""))
+    except ValueError:
+        return None
+    if not reference or len(fields) != 2:
+        return None
+    return SeriesCalendar(calendar, reference, valid_from)
+
+
+def series_calendar(source: Optional[str]) -> Optional[SeriesCalendar]:
+    """H-341 / H-345: der eine Aufloeser fuer den Kalender einer Reihe (Schreiben
+    und Lesen); ``None`` = nicht belegt.
+
+    * automatisch abgerufene Reihe (``backfill:``/``daily:``): der im Katalog
+      hinterlegte Platz des Symbols; eine erklaerte Angabe muss ihm genau
+      entsprechen, ohne Katalogeintrag oder bei Widerspruch -> ``None``;
+    * sonst nur ein erklaerter Kalender «<Quelle>@<Kalender>» (genau ein «@»,
+      nicht leere Quelle; Bewertungskalender mit Fundstelle und Gueltig-ab)."""
+    text = str(source or "").strip()
+    base, sep, declaration = text.partition(TRADING_VENUE_SOURCE_SEPARATOR)
+    if sep and not base:
+        return None
+    symbol = _symbol_of_source(base)
+    if symbol is not None:
+        recorded = symbol_trading_venue(symbol)
+        if recorded is None or (sep and declaration != recorded):
+            return None
+        return SeriesCalendar(recorded)
+    return _parse_declaration(declaration) if sep else None
+
+
+def series_trading_venue(source: Optional[str]) -> Optional[str]:
+    """Kalender einer Reihe laut ``series_calendar``; ``None`` = nicht belegt."""
+    resolved = series_calendar(source)
+    return resolved.calendar if resolved else None
 
 
 def symbol_trading_venue(symbol: Optional[str]) -> Optional[str]:

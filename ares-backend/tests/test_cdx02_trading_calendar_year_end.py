@@ -178,8 +178,13 @@ def test_unknown_venue_mixed_venues_and_unconfirmed_years_are_partial():
     dates = _sessions("XNYS", date(2023, 12, 29), date(2024, 12, 31))
     assert _years(_cov(dates, None))[2024] == ["calendar_unknown"]
     assert _years(daily_year_coverage(dates, {}))[2024] == ["calendar_unknown"]
+    # H-345 N6: verschiedene Plaetze sperren nicht mehr pauschal -- jede Reihe
+    # wird an ihrem eigenen letzten Handelstag bewertet, der Jahresschluss der
+    # Achse ist der spaeteste (NYSE 31.12.2024, SIX 30.12.2024).
     mixed = daily_year_coverage(dates, {"equities": "XNYS", "bonds": "XSWX"})
-    assert _years(mixed)[2024] == ["venues_disagree"]
+    assert _years(mixed)[2024] == []
+    assert mixed["years"][-1]["series_year_end"] == {"bonds": "2024-12-30", "equities": "2024-12-31"}
+    assert mixed["years"][-1]["expected_to_date"] == "2024-12-31"
     future = _sessions("XNYS", date(2026, 12, 1), date(2027, 1, 29))
     assert _years(_cov(future))[2027] == ["calendar_not_confirmed"]
 
@@ -220,6 +225,7 @@ def test_codex_case_end_december_30_is_four_years_and_blocked(sf):
         "year": 2024, "from_date": "2023-12-29", "to_date": "2024-12-30",
         "expected_from_date": "2023-12-29", "expected_to_date": "2024-12-31",
         "reasons": ["end_not_last_trading_day"], "fx_missing": [], "series_without_calendar": [],
+        "year_end_conflicts": [],
     }]
     # H-334 P2-1: der Benchmark-Pfad bekommt dieselbe Entscheidung.
     assert _bm(res)["years_count"] == 4 and _bm(res)["cagr_bps"] is None
@@ -509,7 +515,8 @@ def test_h341_fund_valuation_calendar_declaration():
     six_dec31 = valuation_calendar_with_year_end("XSWX")
     assert six_dec31 == "NAV-CAL:XSWX+DEC31"
     for cal in (VALUATION_CALENDAR_DAYS, six_dec31):
-        src = source_with_trading_venue("nav:CH0012345678", cal)
+        src = source_with_trading_venue("nav:CH0012345678", cal, reference=FUND_REFERENCE,
+                                        valid_from=date(2015, 1, 1))
         assert series_trading_venue(src) == cal
         assert last_trading_day(cal, 2022) == date(2022, 12, 31)  # Samstag
     assert is_trading_day(six_dec31, date(2022, 12, 31)) is True
@@ -530,10 +537,139 @@ def test_h341_fund_with_valuation_on_december_31_counts_full_years(sf):
     seinem Bewertungskalender; nach dem SIX-Kalender waeren sie Teiljahre."""
     days = sorted(set(_sessions("XSWX", date(2018, 1, 1), date(2022, 12, 30)))
                   | {date(y, 12, 31) for y in range(2017, 2023)})
-    _seed(sf, _random_walk(days, 3141), source="nav:CH0012345678@NAV-CAL:XSWX+DEC31")
+    _seed(sf, _random_walk(days, 3141), source=_nav_source("CH0012345678", "NAV-CAL:XSWX+DEC31"))
     res = _run(sf, _mandate(sf, weights=BALANCED), resolution="daily")
     assert res["period"]["full_calendar_years"] == 5 and res["partial_years"] == []
     assert res["period_dates"]["year_coverage"]["venues"] == {k: "NAV-CAL:XSWX+DEC31" for k in KEYS}
+
+
+FUND_REFERENCE = "Fondsvertrag § 18 Ziff. 2 (Bewertung per 31.12.)"
+
+
+def _nav_source(isin, calendar, valid_from=date(2015, 1, 1)):
+    from services.market_data.return_provenance import source_with_trading_venue
+
+    return source_with_trading_venue(f"nav:{isin}", calendar, reference=FUND_REFERENCE, valid_from=valid_from)
+
+
+def test_h345_n4_one_resolver_for_writing_and_reading():
+    """H-345 N4: eine automatisch abgerufene Reihe hat ihren Kalender nur aus
+    dem Katalog. Eine Angabe ohne Katalogeintrag oder im Widerspruch dazu ist
+    nicht belegt und wird beim Schreiben abgelehnt -- derselbe Aufloeser."""
+    from services.market_data.return_provenance import (
+        SeriesCalendar, series_calendar, series_trading_venue, source_with_trading_venue,
+    )
+
+    for bad in ("backfill:^SSMI@XNYS", "backfill:^SSMI@NAV-CAL:XSWX+DEC31", "backfill:URTH@XSWX",
+                "backfill:URTH@NAV-CAL:XSWX+DEC31", "daily:URTH@XLON", "backfill:URTH@XNYS;ab=2020-01-01"):
+        assert series_trading_venue(bad) is None, bad
+    assert series_trading_venue("backfill:URTH@XNYS") == "XNYS"
+    for source, cal in (("backfill:^SSMI", "XNYS"), ("backfill:URTH", "XSWX"),
+                        ("backfill:URTH", "NAV-CAL:XSWX+DEC31"), ("daily:URTH", "XLON")):
+        with pytest.raises(ValueError):
+            source_with_trading_venue(source, cal)
+    assert source_with_trading_venue("backfill:URTH", "xnys") == "backfill:URTH@XNYS"
+    assert series_calendar("nav:CH1@XSWX") == SeriesCalendar("XSWX")
+    with pytest.raises(ValueError):  # Fundstelle nur beim Bewertungskalender
+        source_with_trading_venue("nav:CH1", "XSWX", reference="Fondsvertrag", valid_from=date(2020, 1, 1))
+
+
+def test_h345_n6_valuation_calendar_needs_reference_and_valid_from():
+    """H-345 N6: ein Bewertungskalender traegt Fundstelle und Gueltig-ab;
+    ohne eines davon ist er nicht belegt (Schreiben und Lesen)."""
+    from services.market_data.return_provenance import (
+        SeriesCalendar, series_calendar, source_with_trading_venue,
+    )
+
+    src = source_with_trading_venue("nav:CH1", "NAV-CAL:XSWX+DEC31", reference="Fondsvertrag § 18; Ziff. 2=a",
+                                    valid_from=date(2019, 7, 1))
+    assert series_calendar(src) == SeriesCalendar("NAV-CAL:XSWX+DEC31", "Fondsvertrag § 18; Ziff. 2=a",
+                                                  date(2019, 7, 1))
+    for ref, since in ((None, date(2019, 7, 1)), ("  ", date(2019, 7, 1)), ("Fondsvertrag", None),
+                       ("Fondsvertrag", "2019-07-01")):
+        with pytest.raises(ValueError):
+            source_with_trading_venue("nav:CH1", "NAV-CAL:XSWX+DEC31", reference=ref, valid_from=since)
+    base = "nav:CH1@NAV-CAL:XSWX+DEC31"
+    for bad in (base, f"{base};fundstelle=FV", f"{base};ab=2019-07-01", f"{base};fundstelle=;ab=2019-07-01",
+                f"{base};fundstelle=FV;ab=2019-13-01", f"{base};fundstelle=FV;ab=2019-07-01;ab=2019-07-01",
+                f"{base};fundstelle=FV;ab=2019-07-01;x=1", f"{base};fundstelle=FV;fundstelle=FW"):
+        assert series_calendar(bad) is None, bad
+    assert series_calendar(f"{base};ab=2019-07-01;fundstelle=FV") == SeriesCalendar(
+        "NAV-CAL:XSWX+DEC31", "FV", date(2019, 7, 1))
+
+
+def _mixed_fund_and_six(sf, *, bond_dec31=None, valid_from=date(2015, 1, 1)):
+    """Aktien = eigener Fonds mit Bewertung per 31.12. (NAV-CAL:XSWX+DEC31),
+    die uebrigen vier Klassen SIX-Reihen (L(Y) = letzter SIX-Handelstag)."""
+    six = _sessions("XSWX", date(2017, 12, 29), date(2022, 12, 30))
+    fund_days = sorted(set(six) | {date(y, 12, 31) for y in range(2017, 2023)})
+    fund = _random_walk(fund_days, 2718)
+    rest = _random_walk(six, 1618)
+    if bond_dec31 is not None:
+        rest["Obligationen"]["2022-12-31"] = rest["Obligationen"]["2022-12-30"] + bond_dec31
+    _seed(sf, {"Aktien": fund["Aktien"]}, source=_nav_source("CH0012345678", "NAV-CAL:XSWX+DEC31", valid_from))
+    _seed(sf, {de: rest[de] for de in DE if de != "Aktien"}, source="nav:CH0099999999@XSWX")
+    return fund["Aktien"], rest
+
+
+def test_h345_n6_fund_on_december_31_next_to_six_series_counts_full_years(sf):
+    """H-345 N6: ein NAV-Fonds per 31.12. neben SIX-Reihen sperrt nicht
+    pauschal. Jede Reihe wird an ihrem eigenen letzten Handelstag bewertet:
+    der Fonds am 31.12., die SIX-Reihen am letzten SIX-Handelstag (30.12.)."""
+    from services.backtest_data import load_daily_returns_series
+
+    fund, rest = _mixed_fund_and_six(sf)
+    res = _run(sf, _mandate(sf, weights=BALANCED), resolution="daily", start_year=2018, end_year=2022)
+    assert res["period"]["full_calendar_years"] == 5 and res["partial_years"] == []
+    cov = res["period_dates"]["year_coverage"]
+    y2022 = next(y for y in cov["years"] if y["year"] == 2022)
+    assert y2022["series_year_end"] == {"alternatives": "2022-12-30", "bonds": "2022-12-30",
+                                        "equities": "2022-12-31", "liquidity": "2022-12-30",
+                                        "real_estate": "2022-12-30"}
+    assert (y2022["from_date"], y2022["to_date"]) == ("2021-12-31", "2022-12-31")
+    # Unabhaengige Gegenrechnung: die verketteten Tagesrenditen 2022 ergeben je
+    # Reihe genau Kurs(eigenes L(2022)) / Kurs(eigenes L(2021)).
+    with sf() as s:
+        _anchor, series, meta = load_daily_returns_series(s, 2018, 2022)
+    assert meta["year_end_valuation"]["2022"]["bonds"] == "2022-12-30"
+    assert meta["year_end_conflicts"] == {}
+    growth = {k: Fraction(1) for k in KEYS}
+    for d, rets in series:
+        if d.year == 2022:
+            for k in KEYS:
+                growth[k] *= 1 + Fraction(rets[k]) / 10000
+    expect = {"equities": Fraction(fund["2022-12-31"], fund["2021-12-31"]),
+              "bonds": Fraction(rest["Obligationen"]["2022-12-30"], rest["Obligationen"]["2021-12-30"])}
+    for k, ratio in expect.items():
+        assert abs(float(growth[k] - ratio)) < 1e-9, k
+
+
+@pytest.mark.parametrize("move,full", [(0, 5), (37, 4)])
+def test_h345_n6_other_price_after_own_year_end_is_a_conflict(sf, move, full):
+    """Kurs einer SIX-Reihe am geschlossenen 31.12.: gleicher Kurs wie am
+    letzten Handelstag -> ohne Wirkung; abweichender Kurs -> Widerspruch, das
+    Jahr wird Teiljahr (nichts gewaehlt)."""
+    _mixed_fund_and_six(sf, bond_dec31=move)
+    res = _run(sf, _mandate(sf, weights=BALANCED), resolution="daily", start_year=2018, end_year=2022)
+    assert res["period"]["full_calendar_years"] == full
+    if move:
+        part = res["partial_years"][0]
+        assert part["year"] == 2022 and "year_end_price_conflict" in part["reasons"]
+        assert part["year_end_conflicts"] == ["bonds"]
+        note = next(w for w in res["warnings"] if w.startswith("Teiljahre:"))
+        assert "Kurs einer Kursreihe (Obligationen) nach ihrem letzten Handelstag weicht ab" in note
+
+
+def test_h345_n6_valuation_calendar_counts_only_from_valid_from(sf):
+    """Gueltig ab 1.1.2020: Basis 31.12.2019 liegt davor -> 2018-2020 sind
+    keine vollen Jahre (Grund genannt), 2021 und 2022 schon."""
+    _mixed_fund_and_six(sf, valid_from=date(2020, 1, 1))
+    res = _run(sf, _mandate(sf, weights=BALANCED), resolution="daily", start_year=2018, end_year=2022)
+    cov = res["period_dates"]["year_coverage"]
+    assert [y["year"] for y in cov["years"] if y["full"]] == [2021, 2022]
+    assert {y["year"]: y["reasons"] for y in cov["years"] if not y["full"]} == {
+        2018: ["calendar_not_valid"], 2019: ["calendar_not_valid"], 2020: ["calendar_not_valid"]}
+    assert "gilt der Bewertungskalender eines Fonds noch nicht" in res["metrics_status"]["message"]
 
 
 @pytest.mark.parametrize("phantom_moves,full", [(False, 5), (True, 3)])
@@ -552,7 +688,7 @@ def test_h341_daily_bars_on_closed_days_are_ignored_when_flat(sf, phantom_moves,
             moved = phantom_moves and ph == date(2020, 12, 31) and i == 0
             series[ph.isoformat()] = series[prev] + (7 if moved else 0)
     _seed(sf, prices, source="nav:CH0012345678@XSWX")
-    res = _run(sf, _mandate(sf, weights=BALANCED), resolution="daily")
+    res = _run(sf, _mandate(sf, weights=BALANCED), resolution="daily", start_year=2018, end_year=2022)
     assert res["period"]["full_calendar_years"] == full
     ignored = res["period_dates"]["non_session_dates_ignored"]
     expected = sorted(d.isoformat() for d in phantoms if not (phantom_moves and d == date(2020, 12, 31)))
@@ -586,3 +722,64 @@ def test_h341_pdf_shows_carried_fx_note_at_total_return_and_end_value(sf):
     assert ("¹ Gesamtrendite und Endwert: Devisenkurs USD am 31.12.2024 nicht erfasst, verwendet ist "
             "der Kurs vom 30.12.2024.") in text
     assert not any(code in text for code in ("XNYS", "fx_not_observed", "calendar_"))
+
+
+FRONTEND = Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend"
+_APP_STUBS = """
+function escapeHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function fmtPct(x,d){return (Number(x)/100).toFixed(d==null?1:d)+' %';}
+function fmtSignedPct(x,d){var t=fmtPct(x,d);return Number(x)>0?'+'+t:t;}
+function fmtSharpe(x){return Number(x).toFixed(2);} function fmtNumber(x,d){return Number(x).toFixed(d);}
+function formatRappen(r,c){return (c||'CHF')+' '+(Number(r)/100).toFixed(0);}
+function aaSharpeLabel(){return 'Sharpe-Ratio';} function sollColor(){return '#36c';}
+function btBenchmarkColor(){return '#c63';}
+"""
+
+
+def _app_metrics_table(data, screenshot=None):
+    """Echte App-Funktionen (backtest-view.js und btRenderMetricsTable aus
+    ares-main-12.js) im Browser mit dem echten Backend-Ergebnis."""
+    sync_api = pytest.importorskip("playwright.sync_api", reason="Playwright fehlt; Pflichtlauf im CI")
+    main = (FRONTEND / "ares-main-12.js").read_text(encoding="utf-8")
+    start = main.index("function btRenderMetricsTable(")
+    render = main[start: main.index("\n}\n", start) + 3]
+    html = ("<html><body><div id='bt-metrics-table'></div><script>" + _APP_STUBS
+            + (FRONTEND / "backtest-view.js").read_text(encoding="utf-8") + "\n" + render + "</script></body></html>")
+    with sync_api.sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True)
+        try:
+            page = browser.new_page(viewport={"width": 900, "height": 520})
+            page.set_content(html)
+            page.evaluate("d => btRenderMetricsTable(d, true, false)", data)
+            if screenshot:
+                page.screenshot(path=screenshot, full_page=True)
+            return page.evaluate("""() => ({
+                labels: Array.from(document.querySelectorAll('#bt-metrics-table tbody tr td:first-child'))
+                    .map(td => td.textContent),
+                notes: Array.from(document.querySelectorAll('#bt-metrics-table .bt-fx-carried-note'))
+                    .map(n => n.textContent)})""")
+        finally:
+            browser.close()
+
+
+@pytest.mark.parametrize("carried", [True, False])
+def test_h345_n5_app_marks_total_return_and_end_value_with_carried_fx(sf, carried):
+    """H-345 N5: in der App das Zeichen ¹ an Gesamtrendite und Endwert plus
+    Fussnote, Text vom Backend (metric_notes) -- wie im PDF. Ohne
+    fortgeschriebenen Kurs kein Zeichen."""
+    import os
+
+    days = _sessions("XNYS", date(2019, 12, 31), date(2024, 12, 31))
+    _seed(sf, _random_walk(days, 318), source="backfill:URTH", currency="USD")
+    _usd_fx(sf, days, {date(2024, 12, 31)} if carried else set())
+    res = _run(sf, _mandate(sf, weights=BALANCED), resolution="daily")
+    shot = os.environ.get("H345_APP_SHOT")
+    got = _app_metrics_table(res, screenshot=f"{shot}_{int(carried)}.png" if shot else None)
+    marked = [label for label in got["labels"] if label.endswith(" ¹")]
+    if carried:
+        assert marked == ["Gesamtrendite ¹", "Endwert ¹"]
+        assert got["notes"] == ["¹ Gesamtrendite und Endwert: Devisenkurs USD am 31.12.2024 nicht erfasst, "
+                                "verwendet ist der Kurs vom 30.12.2024."]
+    else:
+        assert marked == [] and got["notes"] == []
+    assert "Gesamtrendite" in " ".join(got["labels"])

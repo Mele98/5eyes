@@ -1843,6 +1843,8 @@ def _run_strategy_backtest(
                 [anchor] + [d for d, _r in daily_series],
                 fx_meta.get("trading_venues") or {},
                 fx_meta.get("fx_observed_dates") or {},
+                valid_from=fx_meta.get("valuation_calendar_valid_from") or {},
+                year_end_conflicts=fx_meta.get("year_end_conflicts") or {},
             )
             covered_years = coverage_full_years(year_coverage)
             # H-306 AUD-BT-05: Satz nur aus einer Liquiditaetsreihe in der Referenzwaehrung.
