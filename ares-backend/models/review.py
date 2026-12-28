@@ -306,15 +306,11 @@ class Product(Base):
             sqlite_where=text("internal_product_id IS NOT NULL AND deleted_at IS NULL"),
             postgresql_where=text("internal_product_id IS NOT NULL AND deleted_at IS NULL"),
         ),
-        # D1-6 (H-328 P1-6): ISIN eindeutig je Tenant (gemeinsamer Katalog =
-        # eigener Bereich ''), nie global -- zwei Firmen fuehren dieselbe
-        # Anteilsklasse unabhaengig. Identisch in Alembic f2a6c9e4b8d1, im
-        # Runtime-Patch (database.PRODUCT_ISIN_INDEX_DDL) und ares_schema.sql.
-        Index(
-            "ux_products_tenant_isin_active", text("COALESCE(tenant_id, '')"), "isin", unique=True,
-            sqlite_where=text("isin IS NOT NULL AND deleted_at IS NULL"),
-            postgresql_where=text("isin IS NOT NULL AND deleted_at IS NULL"),
-        ),
+        # D1-6 (H-328 P1-6): ISIN eindeutig je Tenant -- Index
+        # ux_products_tenant_isin_active NICHT hier, sondern wie der fruehere
+        # globale Index ausserhalb von create_all: Alembic f2a6c9e4b8d1 und
+        # Runtime-Patch (database.PRODUCT_ISIN_INDEX_DDL, jede SQLite-DB beim
+        # Start). Pruefung je Tenant im Code: routers.review._visible_isin_conflict.
     )
 
     id = Column(String, primary_key=True)
