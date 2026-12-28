@@ -162,6 +162,8 @@ def test_init_result_dict_has_all_top_level_keys():
         "band_hinweise",
         # H-318b (A318b2): Ziel/Band des Depotchecks auf den Depotwert (eigene Felder)
         "depot_basis",
+        # H-314 W4-1: hypothetische Szenarien H1-H6
+        "hypothetical_stress",
     }
     assert expected_keys == set(result.keys())
 

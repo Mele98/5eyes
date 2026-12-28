@@ -18760,6 +18760,30 @@
             "title": "Asset Class",
             "type": "string"
           },
+          "beta_as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stichtag des Betas (YYYY-MM-DD).",
+            "title": "Beta As Of"
+          },
+          "beta_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Quelle des Betas (Pflicht mit Beta).",
+            "title": "Beta Source"
+          },
           "climate_benchmark": {
             "anyOf": [
               {
@@ -18849,6 +18873,20 @@
               }
             ],
             "title": "Duration Years X10"
+          },
+          "equity_beta_x100": {
+            "anyOf": [
+              {
+                "maximum": 500.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Aktien-Beta x100 (z.B. 115 = 1.15); None = nicht erfasst (Sektor-/Fondsregel).",
+            "title": "Equity Beta X100"
           },
           "esg_rating": {
             "anyOf": [
@@ -21321,6 +21359,28 @@
             "title": "Asset Class",
             "type": "string"
           },
+          "beta_as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Beta As Of"
+          },
+          "beta_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Beta Source"
+          },
           "climate_benchmark": {
             "anyOf": [
               {
@@ -21416,6 +21476,17 @@
               }
             ],
             "title": "Duration Years X10"
+          },
+          "equity_beta_x100": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Equity Beta X100"
           },
           "esg_data_seed_fields": {
             "items": {
@@ -23547,6 +23618,30 @@
             ],
             "title": "Asset Class"
           },
+          "beta_as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stichtag des Betas (YYYY-MM-DD).",
+            "title": "Beta As Of"
+          },
+          "beta_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Quelle des Betas (Pflicht mit Beta).",
+            "title": "Beta Source"
+          },
           "climate_benchmark": {
             "anyOf": [
               {
@@ -23642,6 +23737,20 @@
               }
             ],
             "title": "Duration Years X10"
+          },
+          "equity_beta_x100": {
+            "anyOf": [
+              {
+                "maximum": 500.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Aktien-Beta x100 (z.B. 115 = 1.15); None = nicht erfasst (Sektor-/Fondsregel).",
+            "title": "Equity Beta X100"
           },
           "esg_rating": {
             "anyOf": [

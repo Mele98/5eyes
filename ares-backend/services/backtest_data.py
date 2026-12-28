@@ -14,7 +14,7 @@ from bisect import bisect_right
 from datetime import date as Date
 from typing import Any, Iterable, Mapping
 
-from sqlalchemy import text
+from sqlalchemy import case, func, text
 from sqlalchemy.orm import Session
 
 from core.fee_agreement import (
@@ -552,16 +552,18 @@ def _load_fx_to_chf(
 PRICE_SOURCE_PRIORITY_VERSION = "price-source-priority.v1:backfill>daily>other,most-observations,alpha"
 
 
+def price_source_key(source: str, observations: int) -> tuple:
+    """Rangschluessel nach ``PRICE_SOURCE_PRIORITY_VERSION`` (kleiner = besser)."""
+    return (_fx_source_rank(source)[0], -int(observations), str(source))
+
+
 def _choose_price_sources(
     by_source: Mapping[str, Mapping[str, list]],
 ) -> tuple[dict[str, str], list[dict]]:
     chosen: dict[str, str] = {}
     conflicts: list[dict] = []
     for bucket in sorted(by_source):
-        ranked = sorted(
-            by_source[bucket].items(),
-            key=lambda item: (_fx_source_rank(item[0])[0], -len(item[1]), item[0]),
-        )
+        ranked = sorted(by_source[bucket].items(), key=lambda item: price_source_key(item[0], len(item[1])))
         chosen[bucket] = ranked[0][0]
         if len(ranked) > 1:
             def _info(source: str, obs: list) -> dict:
@@ -787,6 +789,69 @@ def load_daily_returns_series(
                                                      bucket_kinds.get(b, ()))
                                      for b in BUCKETS}}
     return (anchor, series, fx_meta)
+
+
+def load_event_closes(db: Session, dates: Iterable[str]) -> dict[str, dict]:
+    """H-314 W4-1 (E1/E2): Schlusskurse je Anlageklasse an genau ``dates``.
+
+    Je Klasse EINE Quelle nach ``PRICE_SOURCE_PRIORITY_VERSION`` -- dieselbe
+    Wahl wie ``load_daily_returns_series`` ueber die ganze Reihe (H-310a c).
+    Returns ``{bucket: {"source", "proxy_name", "currency", "closes": {iso: close}}}``;
+    ``currency`` leer, wenn die Reihe keine oder mehrere Waehrungen traegt."""
+    # Eine Abfrage, aggregiert: je (Klasse, Quelle, Waehrung) die Zahl der
+    # Kurse (Quellenwahl ueber die ganze Reihe) und die Schlusskurse genau an
+    # den Stichtagen -- die Reihe selbst wird nicht geladen.
+    wanted = sorted({str(d) for d in dates})
+    h = AssetClassPriceHistory
+    rows = db.query(
+        h.asset_class, h.source, h.currency, func.count(h.id),
+        *[func.max(case((h.price_date == d, h.close_rappen), else_=None)) for d in wanted],
+    ).filter(h.close_rappen > 0).group_by(h.asset_class, h.source, h.currency).all()
+    groups: dict[str, dict[str, dict]] = {}
+    for asset_class, source, currency, count, *closes in rows:
+        bucket = ASSET_CLASS_DE_TO_EN.get(str(asset_class or "").strip())
+        if not bucket:
+            continue
+        entry = groups.setdefault(bucket, {}).setdefault(
+            str(source or ""), {"count": 0, "currencies": set(), "closes": {}})
+        entry["count"] += int(count or 0)
+        entry["currencies"].add(str(currency or "").upper())
+        entry["closes"].update({d: int(c) for d, c in zip(wanted, closes) if c is not None})
+    out: dict[str, dict] = {}
+    for bucket in sorted(groups):
+        source = min(groups[bucket], key=lambda src: price_source_key(src, groups[bucket][src]["count"]))
+        entry = groups[bucket][source]
+        out[bucket] = {
+            "source": source, "proxy_name": proxy_neutral_name(source),
+            "currency": next(iter(entry["currencies"])) if len(entry["currencies"]) == 1 else "",
+            "closes": dict(sorted(entry["closes"].items())),
+        }
+    return out
+
+
+def load_event_fx(db: Session, currencies: Iterable[str], dates: Iterable[str]) -> dict[str, dict[str, dict[str, float]]]:
+    """H-314 W4-1 (E1/E2): Tageswechselkurse ``<ccy> -> CHF`` genau an
+    ``dates``, je Quelle getrennt (die Wahl EINER Quelle je Ereignis trifft der
+    Aufrufer). Ohne amtliche Monatsendreihe. Eine Abfrage.
+    Returns ``{ccy: {source: {iso: rate_to_chf}}}``."""
+    ccys = sorted({str(c).upper() for c in currencies if c and str(c).upper() != "CHF"})
+    if not ccys:
+        return {}
+    h = AssetClassFxHistory
+    rows = db.query(h.currency, h.source, h.price_date, h.rate_to_chf_x10000).filter(
+        h.currency.in_(ccys), h.price_date.in_(sorted({str(d) for d in dates}))).all()
+    out: dict[str, dict[str, dict[str, float]]] = {}
+    for currency, source, price_date, rate_x10000 in rows:
+        if is_monthly_reference_fx_source(source):
+            continue
+        try:
+            rate = int(rate_x10000) / 10000.0
+        except (TypeError, ValueError):
+            continue
+        if rate <= 0:
+            continue
+        out.setdefault(str(currency), {}).setdefault(str(source or ""), {})[str(price_date)] = rate
+    return out
 
 
 RESOLUTIONS = ("annual", "daily")

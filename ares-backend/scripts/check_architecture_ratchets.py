@@ -228,7 +228,16 @@ FAN_OUT_EXEMPT_LEAVES = frozenset(
      # W4-4 (H-314): Planungsquantil der Lebensdauer (erlaubte Werte,
      # Standard, Vergleichsquantil, Lesung der Verzehrreihe) als reines Blatt --
      # Horizont, Schemas und Simulation ohne neue Modulkante.
-     "core.longevity_policy"}
+     "core.longevity_policy",
+     # H-314 W4-1: Katalog der hypothetischen Faktorschocks (Parameter, IC-
+     # Vorlage) und Fenster der CHF-Ereignisse E1/E2 als reine Daten (nur
+     # Standardbibliothek) -- Depot-Check, Stress-Replay und Analyse-Bindung
+     # lesen dieselbe Quelle ohne neue Modulkante.
+     "core.stress_hypothetical", "core.stress_chf_events",
+     # H-332: EIN Beta-Parser (nur Dezimalformat) fuer Produktformular und
+     # CSV-Import als reines Blatt (keine Importe) -- Schema und Router teilen
+     # ihn ohne neue Modulkante; die Meldungen stehen in core.customer_terms.
+     "core.product_beta"}
 )
 _STDLIB = frozenset(sys.stdlib_module_names) | {"__future__"}
 _DYNAMIC_IMPORT_CALLS = frozenset({"__import__", "import_module"})

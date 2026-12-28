@@ -13571,6 +13571,16 @@ export interface components {
              * @enum {string}
              */
             asset_class: "Aktien" | "Obligationen" | "Immobilien" | "Alternative" | "Liquidität";
+            /**
+             * Beta As Of
+             * @description Stichtag des Betas (YYYY-MM-DD).
+             */
+            beta_as_of?: string | null;
+            /**
+             * Beta Source
+             * @description Quelle des Betas (Pflicht mit Beta).
+             */
+            beta_source?: string | null;
             /** Climate Benchmark */
             climate_benchmark?: string | null;
             /** Country Exposure Json */
@@ -13596,6 +13606,11 @@ export interface components {
             domicile?: string | null;
             /** Duration Years X10 */
             duration_years_x10?: number | null;
+            /**
+             * Equity Beta X100
+             * @description Aktien-Beta x100 (z.B. 115 = 1.15); None = nicht erfasst (Sektor-/Fondsregel).
+             */
+            equity_beta_x100?: number | null;
             /** Esg Rating */
             esg_rating?: string | null;
             /** Esg Score X10 */
@@ -14380,6 +14395,10 @@ export interface components {
         ProductResponse: {
             /** Asset Class */
             asset_class: string;
+            /** Beta As Of */
+            beta_as_of?: string | null;
+            /** Beta Source */
+            beta_source?: string | null;
             /** Climate Benchmark */
             climate_benchmark?: string | null;
             /** Composite Figi */
@@ -14400,6 +14419,8 @@ export interface components {
             domicile?: string | null;
             /** Duration Years X10 */
             duration_years_x10?: number | null;
+            /** Equity Beta X100 */
+            equity_beta_x100?: number | null;
             /** Esg Data Seed Fields */
             readonly esg_data_seed_fields: string[];
             /** Esg Data Status */
@@ -15004,6 +15025,16 @@ export interface components {
         ProductUpdate: {
             /** Asset Class */
             asset_class?: ("Aktien" | "Obligationen" | "Immobilien" | "Alternative" | "Liquidität") | null;
+            /**
+             * Beta As Of
+             * @description Stichtag des Betas (YYYY-MM-DD).
+             */
+            beta_as_of?: string | null;
+            /**
+             * Beta Source
+             * @description Quelle des Betas (Pflicht mit Beta).
+             */
+            beta_source?: string | null;
             /** Climate Benchmark */
             climate_benchmark?: string | null;
             /** Country Exposure Json */
@@ -15026,6 +15057,11 @@ export interface components {
             domicile?: string | null;
             /** Duration Years X10 */
             duration_years_x10?: number | null;
+            /**
+             * Equity Beta X100
+             * @description Aktien-Beta x100 (z.B. 115 = 1.15); None = nicht erfasst (Sektor-/Fondsregel).
+             */
+            equity_beta_x100?: number | null;
             /** Esg Rating */
             esg_rating?: string | null;
             /** Esg Score X10 */

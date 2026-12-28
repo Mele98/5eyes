@@ -3323,6 +3323,12 @@ def _build_depotcheck_data(
         if not dc.get("soll_ausgeblendet") else [],
         # H-318b (A318b2 P2-2): Basis bzw. typisierter Grund, direkt unter der Tabelle.
         depot_basis_note=basis_note,
+        # H-294: Stresszahlen im Kundendokument erst nach Kundenfreigabe --
+        # auch die hypothetischen Schocks (selber Abschnitt, Hinweis steht dort).
+        hypothetical_stress=dc.get("hypothetical_stress") if historical_released else None,
+        chf_events_soll=sr.get("chf_events") if historical_released else None,
+        chf_events_ist=(ist_stress or {}).get("chf_events") if historical_released else None,
+        chf_events_note=None if historical_released else BACKTEST_WITHHELD_NOTE,
     )
 
 

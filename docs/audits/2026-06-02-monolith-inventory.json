@@ -9435,8 +9435,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/ares-main-12.js",
-      "sha256": "9beb6373e818eadb6aae99019ec6e3d39a5432bde8c0eeefead6a4de10339fa1",
-      "size_bytes": 890488
+      "sha256": "03f6d5b3503249d08975d65a45a4c5be648d83055437c9ab591cfff046ac6e28",
+      "size_bytes": 890580
     },
     {
       "kind": "js",

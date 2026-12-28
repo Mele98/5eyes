@@ -1901,6 +1901,13 @@
    "reason": "adminCollectFundMasterData: Eingabe -> ganzzahlige Minor-Units (Persistenzwert), keine Anzeige."
   },
   {
+   "file": "ares-desktop/frontend/product-master-data.js",
+   "source": "setVal('pf-equity-beta', p.equity_beta_x100 != null ? (Number(p.equity_beta_x100) / 100).toFixed(2) : '');",
+   "class": "COMPUTATION_KEEP",
+   "status": "",
+   "reason": "adminFillFundMasterData: Eingabefeld-Wert des Aktien-Betas (x100 -> Dezimalzahl mit zwei Stellen, Roundtrip des Editierfelds), keine Kundenevidenz."
+  },
+  {
    "file": "ares-desktop/frontend/reporting/src/components/MonteCarloPathsChart.tsx",
    "source": "return `${unit}${(rappen / MIO_RAPPEN).toFixed(decimals)} Mio.`;",
    "class": "COMPUTATION_KEEP",

@@ -679,7 +679,9 @@ def _compute_advisory_report_inner(
     # Depot-Check einmal berechnen, an mehrere Sektionen weiterreichen
     # (Erkenntnisse-Ampel, Asset Allocation, Währungen, Branchen).
     from services.depot_check import compute_depot_check
-    dc = compute_depot_check(db, mandate) or {}
+    # H-314 W4-1: aktuelle Soll-Allokation aus dem call-scoped Cache (die
+    # Tageskurse der Franken-Ereignisse kosten eine Abfrage, die TA keine zweite).
+    dc = compute_depot_check(db, mandate, current_ta=_cached_current_ta(db, mandate)) or {}
     # MC-CONTEXT-001: Projektionssektionen (4/7/11/17) urteilen ueber
     # _cached_projection_gate mit GENAU diesem Depot-Check-Ergebnis.
     _call_cache = db.info.get(_CACHE_KEY)
@@ -789,7 +791,7 @@ def _compute_advisory_report_inner(
         # --- Sektion 16 (additiv, U-FINMA-2.2)
         "beratungsprotokoll": _build_beratungsprotokoll(db, mandate),
         # --- Sektion 17 (additiv, U-70)
-        "stress_replay": _build_stress_replay(db, mandate),
+        "stress_replay": _build_stress_replay(db, mandate, dc=dc),
         # --- Sektion 18 (additiv, U-68): FIDLEG Art. 9/26 Interessenkonflikte
         "conflict_disclosures": _build_conflict_disclosures(db, mandate),
         # --- Kostenausweis Ex-ante (FIDLEG Art. 8/9): bisher nur im PDF-Renderer
@@ -4035,7 +4037,18 @@ def _check_retention_audit(db: Session, mandate_id: str) -> bool:
 # Sektion 17 — Historische Stress-Szenarien (Sprint U-70)
 # ---------------------------------------------------------------------------
 
-def _build_stress_replay(db: Session, mandate: Mandate) -> dict[str, Any]:
+def _soll_hypothetical(dc: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """H-314 W4-1: Block der hypothetischen Szenarien aus dem Depot-Check
+    (eine Rechenstelle); im Beratungsbericht nur die Spalte «Vorschlag»."""
+    dc = dc or {}
+    block = dc.get("hypothetical_stress")
+    # MC-CONTEXT-001: Soll-Werte nur bei projizierbarer, aktueller Allokation.
+    if not block or dc.get("soll_ausgeblendet") or dc.get("target_allocation_stale"):
+        return None
+    return dict(block)
+
+
+def _build_stress_replay(db: Session, mandate: Mandate, dc: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Historische Stress-Replays für den Advisory-Report.
 
     Konsumiert den bestehenden U-P13-Service unverändert und mappt dessen
@@ -4044,7 +4057,8 @@ def _build_stress_replay(db: Session, mandate: Mandate) -> dict[str, Any]:
     zeigt dann einen Hinweis statt einer Tabelle.
     """
     if not backtest_customer_release():
-        # H-294: historische Stresszahlen erst nach Kundenfreigabe.
+        # H-294: Stresszahlen im Kundendokument erst nach Kundenfreigabe --
+        # auch die hypothetischen Schocks (sie stehen im selben Abschnitt).
         return backtest_withheld(weights_bps={}, scenarios=[])
     gate = _cached_projection_gate(db, mandate)
     if _allocation_projection_hidden(db, mandate):
@@ -4057,11 +4071,15 @@ def _build_stress_replay(db: Session, mandate: Mandate) -> dict[str, Any]:
             "scenarios": [],
         }
     try:
-        from services.backtest_stress import compute_stress_replays
+        from services.backtest_stress import compute_stress_replays, event_basis_of
 
         # H-306 Rest 1: aktuelle Soll-Allokation aus dem call-scoped Cache --
         # die Kurse des Stresszeitraums kosten eine Abfrage, die TA keine zweite.
-        raw = compute_stress_replays(db, mandate, current_ta=_cached_current_ta(db, mandate)) or {}
+        hypothetical = _soll_hypothetical(dc)
+        # H-314 W4-1 / H-322 P2: E1/E2 des Vorschlags auf die Zielbetraege des
+        # Laufs -- Gewichte und Beta aus demselben Block wie H1-H6.
+        raw = compute_stress_replays(db, mandate, current_ta=_cached_current_ta(db, mandate),
+                                     event_basis=event_basis_of(hypothetical, "soll")) or {}
     except Exception as exc:  # pragma: no cover - defensive report boundary
         return {
             "data_pending": True,
@@ -4081,6 +4099,8 @@ def _build_stress_replay(db: Session, mandate: Mandate) -> dict[str, Any]:
             ),
             "weights_bps": dict(raw.get("weights_bps") or {}),
             "scenarios": [],
+            "hypothetical": hypothetical,
+            "chf_events": raw.get("chf_events"),
         }
 
     scenarios: list[dict[str, Any]] = []
@@ -4115,6 +4135,9 @@ def _build_stress_replay(db: Session, mandate: Mandate) -> dict[str, Any]:
         "currency_note": str(raw.get("currency_note") or ""),
         # H-306 Rest 1: mangels Kursen nicht ausgewiesene Szenarien (mit Grund).
         "unavailable_scenarios": list(raw.get("unavailable_scenarios") or []),
+        # H-314 W4-1: Faktorschocks (Depot-Check, SOLL) und CHF-Ereignisse E1/E2.
+        "hypothetical": hypothetical,
+        "chf_events": raw.get("chf_events"),
     }
 
 

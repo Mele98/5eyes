@@ -451,7 +451,13 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # hinzugefuegte, 0 entfernte Zeilen; export_openapi.py; TS-Typen per gen-api-types).
 # Vorher 155547f0...fe8fa6.
 # Integration 4a (+ #1173): nachgemessen (Felder aller Seiten, keine entfernt; api/openapi.json = export_openapi.py).
-GOLDEN_OPENAPI_SHA256 = "47d322e589a88ed6f3d72cd9057d8c4c6588906aab8a2558c5fb1775220e0ac8"
+# H-314 W4-1 (Titelstress): Produktfelder equity_beta_x100 (0-500), beta_source,
+# beta_as_of in Create/Update/Response (alle optional); kein Pfad geaendert,
+# kein Feld entfernt (Feld-Diff api/openapi.json: 109 hinzugefuegte, 0 entfernte
+# Zeilen; export_openapi.py; TS-Typen per gen-api-types). Vorher 155547f0...4fe8fa6.
+# Integration 4b (+ #1174): nachgemessen (Felder beider Seiten, keine entfernt;
+# api/openapi.json = export_openapi.py). Vorher 47d322e5...0ac8 (4a) bzw. 583672fa...de2c (#1174).
+GOLDEN_OPENAPI_SHA256 = "740db07d195d21a7193a4dc686fad3d8d6678f06b586c491d1b6d8cb470316d0"
 
 _PROBE = """
 import hashlib, json

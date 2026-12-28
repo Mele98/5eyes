@@ -389,6 +389,12 @@ class Product(Base):
     notice_period_days = Column(Integer)
     has_gating = Column(Integer)             # 1/0, NULL = nicht erfasst
     gating_terms = Column(String)
+    # H-314 W4-1 (Alembic b4d8e2f6a1c3): erfasstes Aktien-Beta x100 fuer den
+    # Titelstress H5 (NULL = nicht erfasst -> Sektor-/Fondsregel), mit Quelle
+    # und Stichtag. Gelesen nur von services/depot_check.py (equity_beta).
+    equity_beta_x100 = Column(Integer)
+    beta_source = Column(String)
+    beta_as_of = Column(String)              # YYYY-MM-DD
     is_active = Column(Integer, nullable=False, default=1)
     created_at = Column(String, nullable=False)
     updated_at = Column(String, nullable=False)

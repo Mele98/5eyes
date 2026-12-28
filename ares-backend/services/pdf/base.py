@@ -719,6 +719,13 @@ class DepotCheckData:
     depot_basis_note: str | None = None
     # H-318b P2-2: Anzeige der IST-Tabelle (services.depot_check.ist_bucket_display).
     ist_display: Mapping[str, object] | None = None
+    # H-314 W4-1: gespeicherter Block der hypothetischen Szenarien (None =
+    # Version vor 3) und die CHF-Ereignisse E1/E2 (SOLL aus dem gebundenen
+    # Stress-Input, IST aus dem Snapshot; None = nicht freigegeben/nicht gebunden).
+    hypothetical_stress: dict | None = None
+    chf_events_soll: dict | None = None
+    chf_events_ist: dict | None = None
+    chf_events_note: str | None = None
 
 
 @dataclass(frozen=True)
