@@ -49,14 +49,17 @@ from models.wealth import WealthPosition
 from services import cost_disclosure as _cost_disclosure
 from core.evidence import SCHEME_V1, evidence_hash
 from services.fx_basis import FxBasisError, load_fx_basis, normalize_currency
+from core.customer_terms import EXPOSURE_OPEN_SHARE_BELOW_TEXT, incomplete_valuation_text
 from services.product_exposures import (
-    EXPOSURE_STATEMENT_MIN_COVERAGE_BPS,
     UNASSIGNED_EXPOSURE_KEY,
     aggregate_exposures,
     assigned_exposure,
+    assignment_from_coverage_bps,
     country_exposure_for_product,
+    coverage_reaches_statement_minimum,
     coverage_too_low_note,
     currency_exposure_with_source,
+    exposure_assignment,
     exposure_coverage_bps,
     herfindahl_hirschman_index,
     sector_exposure_for_product,
@@ -318,6 +321,10 @@ def _init_result_dict(mandate: Mandate) -> dict:
         "country_exposure_coverage_bps": 0,
         "sector_exposure_coverage_bps": 0,
         "currency_exposure_coverage_bps": 0,
+        # C-H333-09: ungerundete Grundlage der Abdeckung je Dimension
+        # ({"zugeordnet": Betrag, "gesamt": Betrag}; "equity_sector" fuer die
+        # Sektoren der Aktienquote). Nur daraus Grenzaussagen («unter 80 %»).
+        "exposure_zuordnung": {},
         # Sprint U-P20 (2026-05-24): SOLL-Exposures + IST-SOLL-Drift pro
         # Country/Sector/Currency. Berechnet aus RecommendationPositions
         # target_amount_rappen (statt current_amount_rappen). Bleibt leer,
@@ -580,6 +587,7 @@ def _withhold_partial_ist(result: dict) -> None:
         result[f"{dim}_exposure_bps"] = {}
         result[f"{dim}_exposure_drift_bps"] = {}
         result[f"{dim}_exposure_coverage_bps"] = None
+    result["exposure_zuordnung"] = {}
     result["currency_exposure_source_bps"] = {}
     result["equity_share_bps"] = None
     result["equity_sector_exposure_bps"] = {}
@@ -821,15 +829,35 @@ def _mandate_currency(mandate) -> str:
     return str(getattr(mandate, "base_currency", None) or "CHF").upper()
 
 
-def _incomplete_valuation_note(result: dict, mandate, valued_rappen: int) -> str:
+def _incomplete_valuation_note(result: dict) -> str:
     """H-306 AUD-DC-09: Kundenhinweis statt "IST aus Zielbetraegen" -- das
-    Depot ist erfasst, aber nicht jeder Titel hat einen belegten Wert."""
-    count = int(result.get("fremdbestand_nicht_bewertbar") or 0)
-    return (
-        f"Depot nicht vollständig bewertet: {count} Titel ohne belegten Wert, bewerteter "
-        f"Teilbestand {_amount_text(_mandate_currency(mandate), valued_rappen)}. Quoten, "
-        "Abweichungen und Konzentration sind erst mit vollständiger Bewertung beurteilbar."
-    )
+    Depot ist erfasst, aber nicht jeder Titel hat einen belegten Wert.
+    C-H333-08: nur Anzahl und Grund; der bewertete Teilbestand ist kein
+    Kundenwert (er bleibt intern in ``bewerteter_teilbestand_rappen``)."""
+    return incomplete_valuation_text(int(result.get("fremdbestand_nicht_bewertbar") or 0))
+
+
+def _exposure_assignment_of(result: dict, dim: str) -> dict[str, int]:
+    """C-H333-09: ungerundete Abdeckung; fehlt sie (Altdaten), die Untergrenze
+    aus den gerundeten bps -- nie die gerundete Quote als Schranke."""
+    exact = (result.get("exposure_zuordnung") or {}).get(dim)
+    if exact and int(exact.get("gesamt") or 0) > 0:
+        return {"zugeordnet": int(exact["zugeordnet"]), "gesamt": int(exact["gesamt"])}
+    # Wie bisher: zugeordnet = 10000 - «nicht zugeordnet» (gerundete bp der IST-Verteilung).
+    open_bps = int((result.get(f"{dim}_exposure_bps") or {}).get(UNASSIGNED_EXPOSURE_KEY, 0) or 0)
+    return assignment_from_coverage_bps(10000 - open_bps)
+
+
+def _exposure_has_open_part(result: dict, dim: str) -> bool:
+    exact = (result.get("exposure_zuordnung") or {}).get(dim)
+    if exact and int(exact.get("gesamt") or 0) > 0:
+        return int(exact["zugeordnet"]) < int(exact["gesamt"])
+    return int(result.get(f"{dim}_exposure_coverage_bps") or 0) < 10000
+
+
+def _open_share_text(result: dict, dim: str) -> str:
+    shown = f"{(10000 - int(result.get(f'{dim}_exposure_coverage_bps') or 0)) / 100:.1f} %"
+    return EXPOSURE_OPEN_SHARE_BELOW_TEXT if shown == "0.0 %" else shown
 
 
 def _wealth_basis_reconciliation(basis: dict, currency: str) -> list[str]:
@@ -1653,10 +1681,12 @@ def _aggregate_warnings(result: dict) -> None:
     # Handlungsbedarfs. Jetzt: ALLE Ausreisser pro Dimension, absteigend
     # nach Betrag sortiert.
     # H-306 AUD-DC-01: Abdeckung offenlegen statt hochrechnen.
+    # C-H333-09: offen ist ein Teil, sobald ein Betrag ohne Zuordnung bleibt
+    # (ungerundet); eine Quote, die auf 0.0 % rundet, heisst «unter 0.1 %».
     open_parts = [
-        f"{label} {(10000 - int(result.get(f'{dim}_exposure_coverage_bps') or 0)) / 100:.1f} %"
+        f"{label} {_open_share_text(result, dim)}"
         for label, dim in (("Länder", "country"), ("Sektoren", "sector"), ("Währungen", "currency"))
-        if result.get(f"{dim}_exposure_bps") and int(result.get(f"{dim}_exposure_coverage_bps") or 0) < 10000
+        if result.get(f"{dim}_exposure_bps") and _exposure_has_open_part(result, dim)
     ]
     if open_parts:
         result["warnings"].append(
@@ -1677,9 +1707,13 @@ def _aggregate_warnings(result: dict) -> None:
         # gegen eine Empfehlung mit Laender-Daten: kein «Unterhang CH».)
         ist_open = int((result.get(f"{dim}_exposure_bps") or {}).get(UNASSIGNED_EXPOSURE_KEY, 0) or 0)
         soll_open = int((result.get(f"soll_{dim}_exposure_bps") or {}).get(UNASSIGNED_EXPOSURE_KEY, 0) or 0)
-        if 10000 - ist_open < EXPOSURE_STATEMENT_MIN_COVERAGE_BPS:
+        # C-H333-09: Schwelle aus den ungerundeten Betraegen (79'999 von
+        # 100'000 ist «unter 80 %», auch wenn die bps auf 8000 runden).
+        assignment = _exposure_assignment_of(result, dim)
+        if not coverage_reaches_statement_minimum(assignment):
             # H-310b A2: zu wenig zugeordnet -- keine Gewichtsaussage, mit Grund.
-            result["warnings"].append(coverage_too_low_note(_DIMENSION_PLURAL[dim], 10000 - ist_open))
+            result["warnings"].append(coverage_too_low_note(
+                _DIMENSION_PLURAL[dim], assignment["zugeordnet"], assignment["gesamt"]))
             continue
 
         def _proven(value: int) -> bool:
@@ -1800,7 +1834,7 @@ def compute_depot_check(
             result["warnings"].append(unvalued_message(external_items))
             result["total_advisory_wealth_rappen"] = None  # H-306 AUD-DC-09: kein Depotwert
             result["ist_bewertung_status"] = IST_STATUS_INCOMPLETE
-            result["ist_bewertung_hinweis"] = _incomplete_valuation_note(result, mandate, 0)
+            result["ist_bewertung_hinweis"] = _incomplete_valuation_note(result)
             result["bond_credit_quality"] = _credit_quality_unavailable(ReasonCode.STRESS_EXPOSURE_NOT_VALUED.value)
             result["tracking_error_exante"] = _tracking_error_unavailable(ReasonCode.STRESS_EXPOSURE_NOT_VALUED.value)
             return result
@@ -2066,6 +2100,7 @@ def compute_depot_check(
                              ("currency", position_currency_exp)):
             result[f"{dim}_exposure_bps"] = aggregate_exposures(position_weights, exp_map)
             result[f"{dim}_exposure_coverage_bps"] = exposure_coverage_bps(result[f"{dim}_exposure_bps"])
+            result["exposure_zuordnung"][dim] = exposure_assignment(position_weights, exp_map)
         # PO-06: Herkunft des Waehrungs-Exposures (Anteil am Depot je Quelle, bps).
         source_amounts: dict[str, int] = {}
         for pos_id, amount in position_weights.items():
@@ -2122,6 +2157,7 @@ def compute_depot_check(
                    and _safe_int(getattr(rec_pos, "target_amount_rappen", 0)) > 0}
     result["equity_share_bps"] = int(round(sum(equity_ist.values()) / total_rappen * 10000))
     result["equity_sector_exposure_bps"] = aggregate_exposures(equity_ist, position_sector_exp)
+    result["exposure_zuordnung"]["equity_sector"] = exposure_assignment(equity_ist, position_sector_exp)
     result["soll_equity_sector_exposure_bps"] = aggregate_exposures(equity_soll, position_sector_exp)
     if result["soll_ausgeblendet"]:
         result["soll_equity_sector_exposure_bps"] = {}
@@ -2179,7 +2215,7 @@ def compute_depot_check(
     result["bewerteter_teilbestand_rappen"] = total_rappen
     if result.get("fremdbestand_nicht_bewertbar"):
         _withhold_partial_ist(result)
-        result["ist_bewertung_hinweis"] = _incomplete_valuation_note(result, mandate, total_rappen)
+        result["ist_bewertung_hinweis"] = _incomplete_valuation_note(result)
     elif result.get("ist_basiert_auf_soll") or result.get("ist_teilweise_abgeleitet"):
         result["ist_bewertung_status"] = IST_STATUS_DERIVED
     else:

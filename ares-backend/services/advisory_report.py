@@ -53,9 +53,11 @@ from models.allocation import OptimizerPolicy
 from models.wealth import Cashflow, WealthInflow, WealthPosition
 from services.fx_basis import FxBasisError, compute_wealth_totals, load_fx_basis, strict_model_fx_source
 from services.product_exposures import (  # H-306 AUD-DC-01 / H-310b A2
-    EXPOSURE_STATEMENT_MIN_COVERAGE_BPS,
     UNASSIGNED_EXPOSURE_KEY,
+    assignment_from_coverage_bps,
+    coverage_reaches_statement_minimum,
     coverage_too_low_note,
+    exposure_assignment,
 )
 from services.portfolio_engine_mc_simulation import _simulation_horizon_derivation  # K-41
 # A-7 Auflage (Codex H-291, #1050): Bewertungsbasis eines Ausgabenziels mit
@@ -711,6 +713,8 @@ def _compute_advisory_report_inner(
         "ist": dc.get("equity_sector_exposure_bps") or {},
         "soll": dc.get("soll_equity_sector_exposure_bps") or {},
         "anteil_aktien_bps": int(dc.get("equity_share_bps") or 0),
+        # C-H333-09: ungerundete Abdeckung der Aktiensektoren (Schwelle 80 %)
+        "zuordnung": (dc.get("exposure_zuordnung") or {}).get("equity_sector"),
     } if "equity_sector_exposure_bps" in dc else _build_equity_sector_context(db, mandate))
     # Sprint U-P28 PR B: Berater-Overrides werden EINMAL geladen und an die
     # vier betroffenen Sektion-Builder weitergegeben. Leere/fehlende Felder
@@ -1030,6 +1034,10 @@ def _build_equity_sector_context(db: Session, mandate: Mandate) -> dict[str, Any
             soll_weights[row_id] = int(round(target_amount / target_equity_amount * 10000))
 
     return {
+        # C-H333-09: Abdeckung aus den Betraegen, nicht aus den gerundeten Gewichten
+        "zuordnung": exposure_assignment(
+            {str(getattr(rec_pos, "id", "") or ""): amount for rec_pos, _product, amount in equity_rows},
+            sector_inputs),
         "ist": aggregate_exposures(ist_weights, sector_inputs) if ist_weights else {},
         "soll": aggregate_exposures(soll_weights, sector_inputs) if soll_weights else {},
         "anteil_aktien_bps": int(round(equity_amount / total_amount * 10000)),
@@ -2825,7 +2833,9 @@ def _build_branchen(
         # KN4-B / E2E4-04: ein (teilweise) aus Zielbetraegen abgeleitetes IST wird
         # nie als "IST" gedruckt -- nur SOLL und der Hinweis.
         _hide_derived_ist(items)
-    default_analyse = _hidden_ist_note(dc) if ist_basiert_auf_soll else _default_analyse_branchen(items)
+    default_analyse = _hidden_ist_note(dc) if ist_basiert_auf_soll else _default_analyse_branchen(
+        items, (dc.get("exposure_zuordnung") or {}).get("sector") if equity_sector_context is None
+        else equity_sector_context.get("zuordnung"))
     analyse = _override_or_default(
         getattr(notes, "branchen_analyse", None) if notes is not None else None,
         default_analyse,
@@ -2924,7 +2934,7 @@ def _sector_basis_note(anteil_aktien_bps: int) -> str:
     )
 
 
-def _default_analyse_branchen(items: list[dict[str, Any]]) -> str:
+def _default_analyse_branchen(items: list[dict[str, Any]], assignment: dict[str, int] | None = None) -> str:
     """Hebt grösste Sektor-Übergewichtung hervor (institutionell-knapp)."""
     if not items or all(it["ist_bps"] == 0 for it in items):
         return (
@@ -2933,10 +2943,13 @@ def _default_analyse_branchen(items: list[dict[str, Any]]) -> str:
         )
     # H-310b A2: unter der Abdeckungsschwelle keine Ueber-/Untergewichtsaussage
     # (dieselbe Regel wie die Depotcheck-Hinweise), mit Grund.
-    unassigned = sum(int(it.get("ist_bps") or 0) for it in items if it["label"] == UNASSIGNED_EXPOSURE_KEY)
-    coverage = max(0, 10000 - unassigned)
-    if coverage < EXPOSURE_STATEMENT_MIN_COVERAGE_BPS:
-        return coverage_too_low_note("Sektoren der Aktien", coverage)
+    # C-H333-09: Schwelle aus den ungerundeten Betraegen; ohne sie (Altdaten)
+    # die Untergrenze der gerundeten Quote, nie die gerundete Quote selbst.
+    if not assignment or int(assignment.get("gesamt") or 0) <= 0:
+        unassigned = sum(int(it.get("ist_bps") or 0) for it in items if it["label"] == UNASSIGNED_EXPOSURE_KEY)
+        assignment = assignment_from_coverage_bps(max(0, 10000 - unassigned))
+    if not coverage_reaches_statement_minimum(assignment):
+        return coverage_too_low_note("Sektoren der Aktien", int(assignment["zugeordnet"]), int(assignment["gesamt"]))
     # H-306 AUD-DC-01: «nicht zugeordnet» ist kein Sektor und keine Abweichung.
     drift_sorted = sorted((it for it in items if it["label"] != UNASSIGNED_EXPOSURE_KEY),
                           key=lambda it: -abs(it["drift_bps"])) or [{"label": "", "drift_bps": 0}]
