@@ -63,6 +63,12 @@
         ['notes', 'Begründung (optional)', 'text']
       ]
     },
+    // D1-6: der Antrag entsteht beim Einreichen eines NAV-Imports
+    // (Administration > NAV-Historie eigener Fonds), nie von Hand.
+    nav_history_import: {
+      label: 'NAV-Historie eigener Fonds importieren',
+      fields: null
+    },
     daily_price_series_discard: {
       label: 'Gespeicherte Tagesreihe verwerfen (danach neu laden, wirkt firmenweit)',
       fields: [
@@ -144,7 +150,9 @@
     box.appendChild(el('h3', 'Neuer Antrag'));
     box.appendChild(el('p', 'Der Antrag wirkt erst, wenn eine zweite berechtigte Person ihn freigibt.'));
     var select = el('select', null, {'id': 'dc-action'});
-    Object.keys(ACTIONS).forEach(function(key){ select.appendChild(el('option', ACTIONS[key].label, {'value': key})); });
+    Object.keys(ACTIONS).forEach(function(key){
+      if (ACTIONS[key].fields) select.appendChild(el('option', ACTIONS[key].label, {'value': key}));
+    });
     var form = el('form', null, {'id': 'dc-form'});
     var fieldsBox = el('div');
     function drawFields(){

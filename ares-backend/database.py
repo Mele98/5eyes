@@ -834,6 +834,17 @@ PRODUCT_INTERNAL_ID_INDEX_DDL = (
     "WHERE internal_product_id IS NOT NULL AND deleted_at IS NULL"
 )
 
+# D1-6 (H-328 P1-6): ISIN eindeutig je Tenant statt global. Der alte globale
+# Index (nur SQLite-Bootstrap, nie in Alembic) wird entfernt; bestehende Daten
+# waren global eindeutig und erfuellen den neuen Index immer.
+PRODUCT_ISIN_INDEX = "ux_products_tenant_isin_active"
+PRODUCT_ISIN_LEGACY_INDEX = "ux_products_isin_active"
+PRODUCT_ISIN_INDEX_DDL = (
+    f"CREATE UNIQUE INDEX IF NOT EXISTS {PRODUCT_ISIN_INDEX} "
+    "ON products(COALESCE(tenant_id, ''), isin) "
+    "WHERE isin IS NOT NULL AND deleted_at IS NULL"
+)
+
 THEME_TAG_BACKFILL: tuple[tuple[str, str], ...] = (
     ("Thema Fossile Energie", '["fossil"]'),
     ("Thema Verteidigung", '["defense"]'),
@@ -2862,6 +2873,9 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
             if 'tenant_id' not in product_columns:
                 conn.execute(text('ALTER TABLE products ADD COLUMN tenant_id TEXT'))
             conn.execute(text(PRODUCT_INTERNAL_ID_INDEX_DDL))
+            if 'isin' in product_columns and 'deleted_at' in product_columns:
+                conn.execute(text(f"DROP INDEX IF EXISTS {PRODUCT_ISIN_LEGACY_INDEX}"))
+                conn.execute(text(PRODUCT_ISIN_INDEX_DDL))
 
         # ESG-PREMIUM-CRITERIA-001 (2026-10-14): idempotenter Backfill --
         # Produkte mit Sub-Anlageklasse "Thema X" erhalten den Tag X, sofern

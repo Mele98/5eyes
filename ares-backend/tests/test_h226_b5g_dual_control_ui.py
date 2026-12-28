@@ -53,6 +53,7 @@ def test_actions_match_the_server_registry():
     import services.currency.fx_rate_change  # noqa: F401  (registriert fx_rate_change)
     import services.event_delivery  # noqa: F401  (registriert die Webhook-Aktionen)
     import services.market_data.daily_series_discard  # noqa: F401  (H-337 P2-5)
+    import services.nav_history_import  # noqa: F401  (D1-6, Antrag beim Einreichen)
 
     assert _actions_in_module() == set(dual_control.ACTIONS)
 

@@ -3184,17 +3184,14 @@ def create_product(
     jedes Assetmanagement seine eigenen Fonds erfassen, ohne dass sie fuer
     andere Tenants sichtbar werden (siehe _active_products_query).
 
-    2026-08-05 (Live-Smoketest-Fund): products.isin hat einen GLOBALEN
-    Unique-Index (ux_products_isin_active, ueber alle Tenants hinweg --
-    eine ISIN identifiziert ein real existierendes Wertpapier, unabhaengig
-    davon, welcher Tenant es erfasst hat). Ohne diesen Vorab-Check wuerde
-    ein Kollisionsversuch (auch durch einen VOELLIG ANDEREN Tenant, dessen
-    private Eintraege man gar nicht sehen kann) mit einem rohen 500 statt
-    einer verstaendlichen Fehlermeldung crashen."""
+    D1-6 (H-328 P1-6): products.isin ist je Tenant eindeutig
+    (ux_products_tenant_isin_active), nie global -- zwei Firmen fuehren
+    dieselbe Anteilsklasse unabhaengig, und die Antwort verraet nie, ob eine
+    andere Firma die ISIN fuehrt. Geprueft wird der sichtbare Bereich: eigene
+    Produkte und gemeinsamer Katalog (sonst waere die ISIN in der eigenen
+    Liste doppelt). Ohne Vorab-Check kaeme bei einer Kollision ein rohes 500."""
     if body.isin:
-        conflict = db.query(Product).filter(
-            Product.isin == body.isin, Product.deleted_at.is_(None),
-        ).first()
+        conflict = _visible_isin_conflict(db, _resolve_tenant_id_for_user(current_user), body.isin)
         if conflict is not None:
             raise HTTPException(
                 status_code=409,
@@ -3342,6 +3339,15 @@ PRODUCT_REAPPROVAL_NOTE = (
 # Postgres -- deshalb hier an EINER Stelle fuer Erfassen, Import und
 # Bearbeiten umgewandelt.
 _PRODUCT_FLAG_FIELDS = ("is_hedged", "is_house_product", "has_gating")
+
+
+def _visible_isin_conflict(db: Session, tenant_id, isin: str):
+    """D1-6 (H-328 P1-6): aktives Produkt mit dieser ISIN im sichtbaren
+    Bereich (eigener Tenant und gemeinsamer Katalog) oder None. Fremde
+    Tenants werden nie geprueft (je Tenant eindeutig, neutrale Meldung)."""
+    scope = Product.tenant_id.is_(None) if tenant_id is None else or_(
+        Product.tenant_id == tenant_id, Product.tenant_id.is_(None))
+    return db.query(Product).filter(Product.isin == isin, Product.deleted_at.is_(None), scope).first()
 
 
 def _internal_product_id_taken(
@@ -3742,23 +3748,19 @@ def _import_products(rows: list[dict], db: Session, current_user: User, *, dry_r
                 eligibility_note=note,
             )
         else:
-            # 2026-08-05 (Live-Smoketest-Fund): products.isin ist GLOBAL
-            # eindeutig (ux_products_isin_active, siehe create_product) --
-            # der obige existing-Lookup ist tenant-gescoped und findet daher
-            # NIE die ISIN eines anderen Tenants. Ohne diesen zusaetzlichen,
-            # ungescopten Check wuerde der INSERT weiter unten mit einem
-            # rohen IntegrityError abbrechen und (weil der Commit erst am
-            # Ende des gesamten Batches passiert) den KOMPLETTEN Import
-            # ruinieren statt nur diese eine Zeile als Fehler zu melden.
+            # D1-6 (H-328 P1-6): products.isin ist je Tenant eindeutig
+            # (ux_products_tenant_isin_active, siehe create_product). Geprueft
+            # wird nur der sichtbare Bereich (eigene Produkte, gemeinsamer
+            # Katalog) -- nie fremde Firmen. Ohne den Check braeche der INSERT
+            # mit einem IntegrityError den ganzen Import ab statt nur diese
+            # Zeile als Fehler zu melden.
             if _internal_product_id_taken(db, tenant_id, payload.get("internal_product_id")):
                 return ProductImportResultItem(
                     row=idx, status="failed", product_name=name_hint,
                     error=f"Interne Produkt-ID {payload['internal_product_id']} ist bereits vergeben.",
                 )
             if payload.get("isin"):
-                global_conflict = db.query(Product).filter(
-                    Product.isin == payload["isin"], Product.deleted_at.is_(None),
-                ).first()
+                global_conflict = _visible_isin_conflict(db, tenant_id, payload["isin"])
                 if global_conflict is not None:
                     return ProductImportResultItem(
                         row=idx, status="failed", product_name=name_hint,

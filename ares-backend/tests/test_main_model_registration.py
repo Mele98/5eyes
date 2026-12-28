@@ -118,7 +118,10 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 # exakt der B2c-Pin 30f0752a...
 # H-292 BT-18: eine neue Tabelle (asset_class_annual_return_quarantine), 146
 # Tabellen; ohne sie exakt der B9-Pin 5c769a82...
-GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86fb3a16ce2d8757ff"
+# D1-6 (H-328 P0-2a): vier neue Tabellen (fund_nav_series,
+# fund_nav_calendar_periods, fund_nav_points, fund_nav_import_batches), 150
+# Tabellen; keine bestehende Tabelle umbenannt/entfernt. Vorher 1aa3070f...
+GOLDEN_SORTED_TABLES_SHA256 = "c6bd25e5fcfea993dcdd595aa6b56de9b50d4aef775823d68c8772e8cb2c9675"
 # N-869-0 (Pruefrunde #869): nachgefuehrt fuer GET /admin/system/audit-log/verify
 # und die Schemas AuditChainGap/AuditChainSection/AuditChainVerification/
 # AuditLegacySection (H-865-2). Kein bestehender Pfad, kein bestehendes Schema
@@ -439,7 +442,12 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # (0-500 bp), MonteCarloResponse.comparison_label (optional); Feld-Diff
 # api/openapi.json: 685 hinzugefuegte, 0 entfernte Zeilen (export_openapi.py;
 # TS-Typen per gen-api-types). Vorher 640a7176...df53b9.
-GOLDEN_OPENAPI_SHA256 = "155547f0cf499675cb91bcec1e542ab4780c6f60fcc5bd0c65ec0061f4fe8fa6"
+# D1-6 (H-328 P0-2a): neue Pfade /nav-history/v1/... (Vorlage, Probelauf,
+# Einreichen JSON/CSV, Auftraege, Reihen, Export); Beschreibung von
+# POST /products (ISIN je Tenant, P1-6) geaendert; kein Feld entfernt, kein
+# bestehender Pfad geaendert (api/openapi.json per export_openapi.py, TS-Typen
+# per gen-api-types). Vorher 155547f0...8fa6.
+GOLDEN_OPENAPI_SHA256 = "c813dec1562bd5dc37decf4b56701b79059c1ade950bfb08dee1e0115a09153a"
 
 _PROBE = """
 import hashlib, json

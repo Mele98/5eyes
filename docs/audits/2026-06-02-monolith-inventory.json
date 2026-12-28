@@ -5,7 +5,7 @@
     "ids": 1021,
     "js_functions": 1786,
     "modal_structures": 102,
-    "script_blocks": 57,
+    "script_blocks": 58,
     "style_blocks": 1,
     "sub_sections": 46
   },
@@ -27117,8 +27117,8 @@
     }
   ],
   "source_path": "ares-desktop/frontend/ares.html",
-  "source_sha256": "320a20c56af7b0a737bf220d6945934c891099e2272b013701e3d6b771839409",
-  "source_size_bytes": 336944,
+  "source_sha256": "15720996b2ee7c33afbbd6b5e4a444abf6caba84655c77f730e8cd196df9b026",
+  "source_size_bytes": 336983,
   "sub_sections": [
     {
       "class": "sbb",

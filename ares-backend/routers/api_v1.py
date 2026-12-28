@@ -36,6 +36,9 @@ from services.market_data import daily_series_discard  # noqa: F401 - registrier
 from services import integration_kernel as kernel
 from services.auth import get_current_user, require_admin
 from services.machine_auth import MachinePrincipal, machine_principal, require_machine_scope
+# D1-6: NAV-Import eigener Fonds (Menschen-Schnittstelle /nav-history/v1, nicht
+# /api/v1); hier gebuendelt wie admin_router, main bindet beide ein.
+from routers.nav_history import router as nav_history_router  # noqa: F401
 
 PROBLEM_MEDIA = "application/problem+json"
 _TITLES = {400: "Ungueltige Anfrage", 401: "Nicht angemeldet", 403: "Nicht erlaubt", 404: "Nicht gefunden",

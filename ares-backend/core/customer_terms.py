@@ -1629,3 +1629,86 @@ def not_computed_line(title: str, reason_text: str | None = None) -> str:
     """«<Titel>: für diesen Depotcheck nicht berechnet[ (<Grund>)].»"""
     reason = f" ({reason_text})" if reason_text else ""
     return f"{title}: {NOT_COMPUTED_FOR_THIS_CHECK}{reason}."
+
+
+# ---------------------------------------------------------------------------
+# D1-6 (H-328 P0-2a): NAV-Import eigener Fonds -- Klartext je Befund.
+# Die Endnutzer sehen nur den Text (Admin-Maske, Pruefbericht); der stabile
+# Code (Schluessel) steht fuer Schnittstellen in der API-Antwort und in
+# docs/api/nav-import.md. Platzhalter werden im Dienst gefuellt
+# (services.nav_history_import.message).
+# ---------------------------------------------------------------------------
+NAV_IMPORT_MESSAGES = {
+    # Zeile: Datum
+    "NAV_DATE_INVALID": "Datum ungültig: erwartet wird JJJJ-MM-TT, z. B. 2024-12-30.",
+    "NAV_DATE_FUTURE": "Datum liegt in der Zukunft ({date}).",
+    "NAV_DATE_DUPLICATE": "Datum kommt mehrfach vor ({date}).",
+    "NAV_DATE_NOT_ASCENDING": "Datum nicht aufsteigend: {date} liegt nicht nach {previous}.",
+    "NAV_DATE_BEFORE_CALENDAR": "Für den {date} ist kein Bewertungskalender erfasst (erster ab {valid_from}).",
+    "NAV_DATE_NOT_VALUATION_DAY": "Der {date} ist laut Bewertungskalender ({calendar}) kein Bewertungstag.",
+    "NAV_CALENDAR_UNPROVEN": "Für das Jahr {year} ist der Kalender ({calendar}) nicht belegt; der Wert ist nicht prüfbar.",
+    # Zeile: Werte
+    "NAV_VALUE_MISSING": "NAV fehlt.",
+    "NAV_VALUE_FORMAT": ("NAV im Dezimalformat mit Punkt angeben, z. B. 104.25: ohne Tausendertrennzeichen "
+                         "(kein ' und kein Komma), höchstens sechs Nachkommastellen."),
+    "NAV_VALUE_NOT_POSITIVE": "NAV muss grösser als 0 sein.",
+    "NAV_DISTRIBUTION_FORMAT": ("Ausschüttung im Dezimalformat mit Punkt angeben, z. B. 0.68: ohne "
+                                "Tausendertrennzeichen, höchstens sechs Nachkommastellen."),
+    "NAV_DISTRIBUTION_NOT_POSITIVE": "Ausschüttung muss grösser als 0 sein (leer lassen, wenn keine).",
+    "NAV_DISTRIBUTION_ON_TR": ("Basis «thesaurierend/reinvestiert»: Ausschüttungen sind im NAV enthalten und "
+                               "werden nicht getrennt erfasst."),
+    "NAV_DISTRIBUTION_WITHOUT_PREVIOUS": ("Ausschüttung am ersten Wert der Reihe ist nicht verwendbar (kein "
+                                          "Vortageswert für die Wiederanlage)."),
+    "NAV_DISTRIBUTION_NOT_BELOW_NAV": "Ausschüttung ({distribution}) ist nicht kleiner als der vorherige NAV ({previous_nav}).",
+    "NAV_TEXT_FORMULA": "Text beginnt mit =, +, -, @ oder einem Steuerzeichen; solche Texte werden nicht angenommen.",
+    "NAV_TEXT_TOO_LONG": "Text ist länger als {max_length} Zeichen.",
+    # Zeile: Reihe
+    "NAV_GAP": "Lücke vor dem {date}: {missing} ohne NAV ({frequency}), erster fehlender Termin {first_missing}.",
+    "NAV_JUMP_UNEXPLAINED": ("Bewegung von {move} gegenüber dem {previous} liegt über der Plausibilitätsschranke "
+                             "für {asset_class} ({limit}) und ist durch keine Ausschüttung erklärt. Wert prüfen "
+                             "oder die Bewegung mit Begründung bestätigen."),
+    "NAV_JUMP_CONFIRMED": "Bewegung von {move} gegenüber dem {previous} bestätigt: {reason}",
+    "NAV_JUMP_EXPLAINED": "Bewegung von {move} gegenüber dem {previous} ist durch die Ausschüttung erklärt.",
+    "NAV_JUMP_REASON_UNUSED": ("Begründung für eine grosse Bewegung angegeben, die Bewegung ({move}) liegt aber "
+                               "innerhalb der Schranke ({limit}). Begründung entfernen."),
+    "NAV_OVERLAP_DIFFERS": ("Für den {date} ist bereits {stored} gespeichert (Abweichung {deviation}). "
+                            "Abweichende Werte nur mit Modus «ersetzen» und Vier-Augen-Freigabe."),
+    "NAV_OVERLAP_SAME": "Für den {date} ist derselbe Wert bereits gespeichert (bleibt unverändert).",
+    # Auftrag
+    "NAV_IMPORT_INVALID": "Der Auftrag enthält {errors} Fehler; nichts wurde gespeichert.",
+    "NAV_BODY_INVALID": "Auftrag unvollständig oder ungültig: {detail}",
+    "NAV_SHARE_CLASS_UNKNOWN": "Für diese Kennung ist in Ihrer Verwaltung keine Anteilsklasse erfasst.",
+    "NAV_SHARE_CLASS_AMBIGUOUS": ("Die Kennung passt auf mehrere Anteilsklassen in Ihrer Verwaltung; bitte die "
+                                  "interne Produkt-ID angeben."),
+    "NAV_CURRENCY_MISMATCH": "Währung {currency} entspricht nicht der Währung der Anteilsklasse ({expected}).",
+    "NAV_FREQUENCY_MISMATCH": "NAV-Rhythmus {frequency} entspricht nicht dem Rhythmus der Anteilsklasse ({expected}).",
+    "NAV_ASSET_CLASS_UNSUPPORTED": "Für die Anlageklasse der Anteilsklasse ({asset_class}) ist keine Plausibilitätsschranke hinterlegt.",
+    "NAV_CALENDAR_INVALID": "Bewertungskalender ungültig: {detail}",
+    "NAV_SERIES_METADATA_DIFFERS": ("Die gespeicherte Reihe hat andere Angaben ({fields}); Änderungen nur mit Modus "
+                                    "«ersetzen» und Vier-Augen-Freigabe."),
+    "NAV_ROWS_EMPTY": "Der Auftrag enthält keine Werte.",
+    "NAV_TOO_MANY_ROWS": "Der Auftrag enthält mehr als {max_rows} Werte.",
+    "NAV_PAYLOAD_TOO_LARGE": "Der Auftrag ist grösser als {max_bytes} Bytes.",
+    "NAV_CSV_HEADER": "Kopfzeile der CSV-Datei entspricht nicht der Vorlage ({expected}).",
+    "NAV_CSV_ENCODING": "CSV-Datei ist nicht als UTF-8 lesbar.",
+    "NAV_CSV_COLUMNS": "Zeile hat {found} statt {expected} Spalten.",
+    "NAV_IDEMPOTENCY_KEY_MISSING": "Kopfzeile Idempotency-Key fehlt (8 bis 128 Zeichen: Buchstaben, Ziffern, - und _).",
+    "NAV_IDEMPOTENCY_CONFLICT": "Dieser Idempotency-Key wurde bereits für einen anderen Inhalt verwendet.",
+    "NAV_BATCH_UNKNOWN": "Importauftrag unbekannt.",
+    "NAV_BATCH_NOT_STAGED": "Über diesen Importauftrag wurde bereits entschieden.",
+    "NAV_BATCH_STATE_CHANGED": "Die Reihe hat sich seit dem Einreichen geändert; bitte den Auftrag neu einreichen.",
+    "NAV_RATE_LIMITED": "Zu viele Importanfragen in kurzer Zeit; bitte in einer Minute erneut versuchen.",
+    "NAV_SERIES_UNKNOWN": "Reihe unbekannt.",
+    # Hinweise im Pruefbericht
+    "NAV_NO_TOTAL_RETURN": ("Basis «Anteilswert ohne Ausschüttungen» ohne erfasste Ausschüttung: Die Reihe gilt nicht "
+                            "als Gesamtrendite und wird nicht als solche verwendet."),
+    "NAV_UNCHANGED": "Alle Werte sind bereits gespeichert; der Auftrag ändert nichts.",
+}
+NAV_FREQUENCY_LABELS = {"daily": "täglich", "weekly": "wöchentlich", "monthly": "monatlich",
+                        "quarterly": "quartalsweise"}
+NAV_GAP_UNITS = {"daily": ("Bewertungstag", "Bewertungstage"), "weekly": ("Woche", "Wochen"),
+                 "monthly": ("Monat", "Monate"), "quarterly": ("Quartal", "Quartale")}
+NAV_BASIS_LABELS = {"TR": "thesaurierend/reinvestiert (Gesamtrendite)",
+                    "PR": "Anteilswert ohne Ausschüttungen, Ausschüttungen getrennt"}
+NAV_MODE_LABELS = {"create": "neue Reihe", "extend": "verlängern", "replace": "ersetzen",
+                   "unchanged": "unverändert"}

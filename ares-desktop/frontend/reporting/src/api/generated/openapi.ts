@@ -5575,6 +5575,160 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/nav-history/v1/dry-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Probelauf (JSON): prüfen, nichts schreiben */
+        post: operations["dry_run_nav_history_v1_dry_run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nav-history/v1/dry-run/csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Probelauf (CSV): prüfen, nichts schreiben */
+        post: operations["dry_run_csv_nav_history_v1_dry_run_csv_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nav-history/v1/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Importaufträge des Mandanten */
+        get: operations["list_imports_nav_history_v1_imports_get"];
+        put?: never;
+        /** Einreichen (JSON): Staging und Vier-Augen-Antrag */
+        post: operations["create_import_nav_history_v1_imports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nav-history/v1/imports/csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Einreichen (CSV): Staging und Vier-Augen-Antrag */
+        post: operations["create_import_csv_nav_history_v1_imports_csv_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nav-history/v1/imports/{batch_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Importauftrag mit Prüfbericht */
+        get: operations["read_import_nav_history_v1_imports__batch_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nav-history/v1/series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gespeicherte Reihen des Mandanten */
+        get: operations["list_series_nav_history_v1_series_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nav-history/v1/series/{series_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reihe mit Angaben */
+        get: operations["read_series_nav_history_v1_series__series_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nav-history/v1/series/{series_id}/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export der Werte (CSV nach Vorlage) */
+        get: operations["export_series_nav_history_v1_series__series_id__export_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nav-history/v1/template.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** CSV-Vorlage (Kopfzeile) */
+        get: operations["template_nav_history_v1_template_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/onsite-signature/policy": {
         parameters: {
             query?: never;
@@ -6580,13 +6734,12 @@ export interface paths {
          *     jedes Assetmanagement seine eigenen Fonds erfassen, ohne dass sie fuer
          *     andere Tenants sichtbar werden (siehe _active_products_query).
          *
-         *     2026-08-05 (Live-Smoketest-Fund): products.isin hat einen GLOBALEN
-         *     Unique-Index (ux_products_isin_active, ueber alle Tenants hinweg --
-         *     eine ISIN identifiziert ein real existierendes Wertpapier, unabhaengig
-         *     davon, welcher Tenant es erfasst hat). Ohne diesen Vorab-Check wuerde
-         *     ein Kollisionsversuch (auch durch einen VOELLIG ANDEREN Tenant, dessen
-         *     private Eintraege man gar nicht sehen kann) mit einem rohen 500 statt
-         *     einer verstaendlichen Fehlermeldung crashen.
+         *     D1-6 (H-328 P1-6): products.isin ist je Tenant eindeutig
+         *     (ux_products_tenant_isin_active), nie global -- zwei Firmen fuehren
+         *     dieselbe Anteilsklasse unabhaengig, und die Antwort verraet nie, ob eine
+         *     andere Firma die ISIN fuehrt. Geprueft wird der sichtbare Bereich: eigene
+         *     Produkte und gemeinsamer Katalog (sonst waere die ISIN in der eigenen
+         *     Liste doppelt). Ohne Vorab-Check kaeme bei einer Kollision ein rohes 500.
          */
         post: operations["create_product_products_post"];
         delete?: never;
@@ -28152,6 +28305,388 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    dry_run_nav_history_v1_dry_run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    currency: string;
+                    /**
+                     * @default auto
+                     * @enum {string}
+                     */
+                    mode?: "auto" | "replace";
+                    /** @enum {string} */
+                    nav_frequency: "daily" | "weekly" | "monthly" | "quarterly";
+                    /** @enum {string} */
+                    return_basis: "TR" | "PR";
+                    rows: {
+                        /**
+                         * Format: date
+                         * @description Bewertungstag JJJJ-MM-TT
+                         */
+                        date: string;
+                        /** @description Ausschüttung je Anteil (nur PR) */
+                        distribution?: string | number | null;
+                        /**
+                         * Format: date
+                         * @description Ex-Tag der Ausschüttung; leer = Bewertungstag
+                         */
+                        ex_date?: string | null;
+                        /** @description Begründung einer Bewegung über der Plausibilitätsschranke */
+                        jump_reason?: string | null;
+                        /** @description Dezimal mit Punkt, höchstens 6 Nachkommastellen */
+                        nav: string | number;
+                    }[];
+                    share_class: {
+                        internal_id?: string | null;
+                        isin?: string | null;
+                    };
+                    source: string;
+                    valuation_calendars: {
+                        /** @description Handelsplatz (XNYS, XSWX, XLON, XETR) oder NAV-CAL:CALENDAR_DAYS bzw. NAV-CAL:<MIC>+DEC31 */
+                        calendar: string;
+                        /** @description Fundstelle im Fondsvertrag oder Prospekt */
+                        reference: string;
+                        /** Format: date */
+                        valid_from: string;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, unknown>;
+                };
+            };
+        };
+    };
+    dry_run_csv_nav_history_v1_dry_run_csv_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description CSV nach Vorlage: date;nav;distribution;ex_date;jump_reason
+                     */
+                    file: string;
+                    /** @description JSON-Objekt mit den Angaben (ohne rows) */
+                    metadata: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, unknown>;
+                };
+            };
+        };
+    };
+    list_imports_nav_history_v1_imports_get: {
+        parameters: {
+            query?: {
+                status?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, unknown>;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_import_nav_history_v1_imports_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    currency: string;
+                    /**
+                     * @default auto
+                     * @enum {string}
+                     */
+                    mode?: "auto" | "replace";
+                    /** @enum {string} */
+                    nav_frequency: "daily" | "weekly" | "monthly" | "quarterly";
+                    /** @enum {string} */
+                    return_basis: "TR" | "PR";
+                    rows: {
+                        /**
+                         * Format: date
+                         * @description Bewertungstag JJJJ-MM-TT
+                         */
+                        date: string;
+                        /** @description Ausschüttung je Anteil (nur PR) */
+                        distribution?: string | number | null;
+                        /**
+                         * Format: date
+                         * @description Ex-Tag der Ausschüttung; leer = Bewertungstag
+                         */
+                        ex_date?: string | null;
+                        /** @description Begründung einer Bewegung über der Plausibilitätsschranke */
+                        jump_reason?: string | null;
+                        /** @description Dezimal mit Punkt, höchstens 6 Nachkommastellen */
+                        nav: string | number;
+                    }[];
+                    share_class: {
+                        internal_id?: string | null;
+                        isin?: string | null;
+                    };
+                    source: string;
+                    valuation_calendars: {
+                        /** @description Handelsplatz (XNYS, XSWX, XLON, XETR) oder NAV-CAL:CALENDAR_DAYS bzw. NAV-CAL:<MIC>+DEC31 */
+                        calendar: string;
+                        /** @description Fundstelle im Fondsvertrag oder Prospekt */
+                        reference: string;
+                        /** Format: date */
+                        valid_from: string;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_import_csv_nav_history_v1_imports_csv_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description CSV nach Vorlage: date;nav;distribution;ex_date;jump_reason
+                     */
+                    file: string;
+                    /** @description JSON-Objekt mit den Angaben (ohne rows) */
+                    metadata: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_import_nav_history_v1_imports__batch_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, unknown>;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_series_nav_history_v1_series_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, unknown>;
+                };
+            };
+        };
+    };
+    read_series_nav_history_v1_series__series_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, unknown>;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_series_nav_history_v1_series__series_id__export_csv_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    template_nav_history_v1_template_csv_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
             };
         };
     };

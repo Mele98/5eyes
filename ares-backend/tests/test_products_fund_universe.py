@@ -233,9 +233,9 @@ def test_bulk_import_upserts_on_matching_isin_same_tenant(session_factory):
 def test_bulk_import_upsert_never_crosses_tenant_boundary(session_factory):
     """Ein Re-Upload von Firma A mit derselben ISIN darf NIE ein Produkt
     von Firma B aktualisieren -- der Match ist strikt tenant-gescoped.
-    products.isin ist aber GLOBAL eindeutig (siehe create_product), daher
-    wird die Zeile korrekt als Konflikt gemeldet statt eine zweite,
-    kollidierende Kopie der ISIN anzulegen (Live-Smoketest-Fund, 2026-08-05)."""
+    D1-6 (H-328 P1-6): products.isin ist je Tenant eindeutig, nicht global;
+    Firma A legt ihre eigene Anteilsklasse an, Firma B bleibt unberuehrt
+    (vorher: Konflikt, der die ISIN der anderen Firma verriet)."""
     _seed_tenants(session_factory, ["firm-a", "firm-b"])
     other_id = _add_product(
         session_factory, product_name="Firma B Original",
@@ -252,13 +252,15 @@ def test_bulk_import_upsert_never_crosses_tenant_boundary(session_factory):
             body = resp.json()
     finally:
         app.dependency_overrides.clear()
-    assert body["created"] == 0
+    assert body["created"] == 1
     assert body["updated"] == 0
-    assert body["failed"] == 1
+    assert body["failed"] == 0
     with session_factory() as s:
         untouched = s.get(Product, other_id)
         assert untouched.product_name == "Firma B Original"
         assert untouched.tenant_id == "firm-b"
+        own = s.query(Product).filter(Product.tenant_id == "firm-a", Product.isin == "CH0009999993").one()
+        assert own.product_name == "Firma A Version"
 
 
 def test_bulk_import_upserts_unlisted_fund_on_matching_name_same_tenant(session_factory):
@@ -344,11 +346,11 @@ def test_create_product_duplicate_isin_same_tenant_returns_409_not_500(session_f
     assert "CH0DUP000017" in resp.json()["detail"]
 
 
-def test_create_product_duplicate_isin_across_tenants_returns_409_not_500(session_factory):
-    """Dieselbe ISIN-Kollision, aber von einem VOELLIG ANDEREN Tenant --
-    Firma B kann Firma As privaten Fonds gar nicht sehen (Isolation bleibt
-    korrekt), bekommt aber trotzdem eine klare 409 statt eines Absturzes,
-    weil die ISIN global (nicht tenant-gescoped) eindeutig sein muss."""
+def test_create_product_same_isin_in_another_tenant_is_independent(session_factory):
+    """D1-6 (H-328 P1-6): dieselbe ISIN in einer VOELLIG ANDEREN Firma ist
+    keine Kollision -- Firma B kann Firma As privaten Fonds nicht sehen, und
+    die Antwort darf dessen Existenz nicht verraten (vorher 409). Beide
+    Firmen fuehren die Anteilsklasse unabhaengig (je Tenant eindeutig)."""
     _seed_tenants(session_factory, ["firm-a", "firm-b"])
     _add_product(session_factory, product_name="Firma A Fonds", tenant_id="firm-a", isin="CH0DUP000025")
     try:
@@ -359,18 +361,31 @@ def test_create_product_duplicate_isin_across_tenants_returns_409_not_500(sessio
                 "currency": "CHF", "isin": "CH0DUP000025",
                 "suitability_profile_from": 1, "suitability_profile_to": 10,
             })
+            again = client.post("/products", json={
+                "product_name": "Firma B Fonds, zweites Mal",
+                "product_type": "Fonds", "asset_class": "Aktien",
+                "currency": "CHF", "isin": "CH0DUP000025",
+                "suitability_profile_from": 1, "suitability_profile_to": 10,
+            })
     finally:
         app.dependency_overrides.clear()
-    assert resp.status_code == 409, resp.text
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["tenant_id"] == "firm-b"
+    # innerhalb derselben Firma bleibt die ISIN eindeutig (neutrale Meldung)
+    assert again.status_code == 409, again.text
+    assert "firm-a" not in again.text and "Firma A" not in again.text
 
 
 def test_bulk_import_isin_conflict_with_other_tenant_fails_row_not_whole_batch(session_factory):
-    """Ein ISIN-Konflikt mit einem PRIVATEN Fonds eines anderen Tenants darf
-    nur DIESE Zeile als 'failed' melden -- die restlichen Zeilen desselben
-    Imports muessen trotzdem durchlaufen (partial success bleibt erhalten,
-    kein roher 500 fuer den gesamten Batch)."""
+    """Ein ISIN-Konflikt im sichtbaren Bereich (hier: gemeinsamer Katalog)
+    darf nur DIESE Zeile als 'failed' melden -- die restlichen Zeilen
+    desselben Imports muessen trotzdem durchlaufen (partial success bleibt
+    erhalten, kein roher 500 fuer den gesamten Batch). D1-6 (H-328 P1-6):
+    der private Fonds einer anderen Firma ist kein Konflikt mehr (je Tenant
+    eindeutig); geprueft wird eigener Bereich plus gemeinsamer Katalog."""
     _seed_tenants(session_factory, ["firm-a", "firm-b"])
-    _add_product(session_factory, product_name="Firma A Fonds", tenant_id="firm-a", isin="CH0DUP000033")
+    _add_product(session_factory, product_name="Katalogfonds", tenant_id=None, isin="CH0DUP000033")
+    _add_product(session_factory, product_name="Firma A Fonds", tenant_id="firm-a", isin="CH0DUP000041")
     try:
         with _client_for(session_factory, user_id="u-b", tenant_id="firm-b") as client:
             resp = client.post("/products/import", json={"products": [
@@ -380,19 +395,22 @@ def test_bulk_import_isin_conflict_with_other_tenant_fails_row_not_whole_batch(s
                 {"product_name": "Unbeteiligter Fonds", "product_type": "Fonds",
                  "asset_class": "Obligationen", "currency": "CHF",
                  "suitability_profile_from": 1, "suitability_profile_to": 10},
+                {"product_name": "Gleiche ISIN wie Firma A", "product_type": "Fonds",
+                 "asset_class": "Aktien", "currency": "CHF", "isin": "CH0DUP000041",
+                 "suitability_profile_from": 1, "suitability_profile_to": 10},
             ]})
             assert resp.status_code == 201, resp.text
             body = resp.json()
     finally:
         app.dependency_overrides.clear()
-    assert body["processed"] == 2
-    assert body["created"] == 1
+    assert body["processed"] == 3
+    assert body["created"] == 2
     assert body["failed"] == 1
     failed_item = next(i for i in body["items"] if i["status"] == "failed")
     assert failed_item["product_name"] == "Kollisions-Fonds"
     assert "CH0DUP000033" in failed_item["error"]
-    created_item = next(i for i in body["items"] if i["status"] == "created")
-    assert created_item["product_name"] == "Unbeteiligter Fonds"
+    created = {i["product_name"] for i in body["items"] if i["status"] == "created"}
+    assert created == {"Unbeteiligter Fonds", "Gleiche ISIN wie Firma A"}
 
 
 def test_bulk_import_duplicate_isin_within_same_batch_is_an_error_for_both_rows(session_factory):

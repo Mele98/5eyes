@@ -234,7 +234,7 @@ def test_migration_runtime_patch_and_model_agree(tmp_path):
     from tests.h10_support import alembic_cfg
 
     script = ScriptDirectory.from_config(alembic_cfg("sqlite://"))
-    assert script.get_heads() == ["d3b9f6a1c8e7"]
+    assert script.get_heads() == ["f2a6c9e4b8d1"]  # D1-6 NAV-Historie hinter D1-12
     assert script.get_revision("d3b9f6a1c8e7").down_revision == "c4d8e2a6f9b1"  # [INT] hinter H-328
     path = tmp_path / "d1_12.db"
     cfg = alembic_cfg(f"sqlite:///{path}")
