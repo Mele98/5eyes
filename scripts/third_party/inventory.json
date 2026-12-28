@@ -1,0 +1,6076 @@
+{
+ "components": [
+  {
+   "artifacts": [
+    {
+     "filename": "aiofiles-24.1.0-py3-none-any.whl",
+     "sha256": "b4ec55f4195e3eb5d7abd1bf7e061763e864dd4954231fb8539a0ef8bb8260e5",
+     "target": "windows"
+    },
+    {
+     "filename": "aiofiles-24.1.0-py3-none-any.whl",
+     "sha256": "b4ec55f4195e3eb5d7abd1bf7e061763e864dd4954231fb8539a0ef8bb8260e5",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: Apache Software License"
+    ],
+    "license": "Apache-2.0",
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "aiofiles",
+   "package_url": "https://pypi.org/project/aiofiles/24.1.0/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "Apache-2.0",
+   "spdx_source": "Lizenztext im Artefakt",
+   "texts": [
+    {
+     "id": "a8ad31b1c3f40dca5a84119351b8fa8ddc868edd77fad8a8ebf6d8f2d16fa4ae",
+     "path": "aiofiles-24.1.0.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "104c58d1d450bd6474c09d8b64bc0182733a60ac3d8c253e334cde8294520ff1",
+     "path": "aiofiles-24.1.0.dist-info/licenses/NOTICE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/Tinche/aiofiles",
+   "version": "24.1.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "alembic-1.19.0-py3-none-any.whl",
+     "sha256": "cf839d3849116aab3cc047e09c6968b9bd6b2fde61b6bb7c1e97352fe5503580",
+     "target": "windows"
+    },
+    {
+     "filename": "alembic-1.19.0-py3-none-any.whl",
+     "sha256": "cf839d3849116aab3cc047e09c6968b9bd6b2fde61b6bb7c1e97352fe5503580",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "alembic",
+   "package_url": "https://pypi.org/project/alembic/1.19.0/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "6e68d94a03a0e3e327ddf3e86d1ebedc14eece3922022618fc246a36296fd0cc",
+     "path": "alembic-1.19.0.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/sqlalchemy/alembic/",
+   "version": "1.19.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "altgraph-0.17.5-py2.py3-none-any.whl",
+     "sha256": "f3a22400bce1b0c701683820ac4f3b159cd301acab067c51c653e06961600597",
+     "target": "windows"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: MIT License"
+    ],
+    "license": "MIT",
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "altgraph",
+   "package_url": "https://pypi.org/project/altgraph/0.17.5/",
+   "scopes": [
+    "desktop"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Lizenztext im Artefakt",
+   "texts": [
+    {
+     "id": "6c194d6db0c64d45535d10c95142b9b0cda7b7dcc7f1ddee302b3d536f3dbe46",
+     "path": "altgraph-0.17.5.dist-info/LICENSE",
+     "targets": [
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/ronaldoussoren/altgraph",
+   "version": "0.17.5"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "annotated_doc-0.0.7-py3-none-any.whl",
+     "sha256": "6bc31bbbec6dfaaedc1676dbc11dbda96fe22a2b5c400e9ebad113fec44a9dc6",
+     "target": "windows"
+    },
+    {
+     "filename": "annotated_doc-0.0.7-py3-none-any.whl",
+     "sha256": "6bc31bbbec6dfaaedc1676dbc11dbda96fe22a2b5c400e9ebad113fec44a9dc6",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "annotated-doc",
+   "package_url": "https://pypi.org/project/annotated-doc/0.0.7/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "fff170779a6acbf65abdb405c087f1cee1786691e4a96a4034517e4a504a0cdf",
+     "path": "annotated_doc-0.0.7.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/fastapi/annotated-doc",
+   "version": "0.0.7"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "annotated_types-0.8.0-py3-none-any.whl",
+     "sha256": "f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0",
+     "target": "windows"
+    },
+    {
+     "filename": "annotated_types-0.8.0-py3-none-any.whl",
+     "sha256": "f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: MIT License"
+    ],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "annotated-types",
+   "package_url": "https://pypi.org/project/annotated-types/0.8.0/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "fe1049884b1a0d9342901e88e07f32925d24b3121d9972b6a6805fb9824b095d",
+     "path": "annotated_types-0.8.0.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/annotated-types/annotated-types",
+   "version": "0.8.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "anyio-4.16.0-py3-none-any.whl",
+     "sha256": "c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026",
+     "target": "windows"
+    },
+    {
+     "filename": "anyio-4.16.0-py3-none-any.whl",
+     "sha256": "c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "anyio",
+   "package_url": "https://pypi.org/project/anyio/4.16.0/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "5361ac9dc58f2ef5fd2e9b09c68297c17f04950909bbc8023bdb82eacf22c2b0",
+     "path": "anyio-4.16.0.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/agronholm/anyio",
+   "version": "4.16.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "APScheduler-3.10.4-py3-none-any.whl",
+     "sha256": "fb91e8a768632a4756a585f79ec834e0e27aad5860bac7eaa523d9ccefd87661",
+     "target": "windows"
+    },
+    {
+     "filename": "APScheduler-3.10.4-py3-none-any.whl",
+     "sha256": "fb91e8a768632a4756a585f79ec834e0e27aad5860bac7eaa523d9ccefd87661",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: MIT License"
+    ],
+    "license": "MIT",
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "apscheduler",
+   "package_url": "https://pypi.org/project/apscheduler/3.10.4/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Lizenztext im Artefakt",
+   "texts": [
+    {
+     "id": "6163f7987dfb38d6bc320ce2b70b2f02b862bc41126516d552ef1cd43247e758",
+     "path": "APScheduler-3.10.4.dist-info/LICENSE.txt",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/agronholm/apscheduler",
+   "version": "3.10.4"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "asn1crypto-1.5.1-py2.py3-none-any.whl",
+     "sha256": "db4e40728b728508912cbb3d44f19ce188f218e9eba635821bb4b68564f8fd67",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: MIT License"
+    ],
+    "license": "MIT",
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "asn1crypto",
+   "package_url": "https://pypi.org/project/asn1crypto/1.5.1/",
+   "scopes": [
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Lizenztext im Artefakt",
+   "texts": [
+    {
+     "id": "29c3425e5da53ab842273e5f2f2f068ce2e35df4260f7fa156aa1ac6bed02433",
+     "path": "asn1crypto-1.5.1.dist-info/LICENSE",
+     "targets": [
+      "linux"
+     ]
+    }
+   ],
+   "url": "https://github.com/wbond/asn1crypto",
+   "version": "1.5.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "bcrypt-5.1.0-cp39-abi3-win_amd64.whl",
+     "sha256": "d9e79c79748f58817e1b74dcf9b6d838b6079e4b6a5065bb8a2dd8dcc4e62629",
+     "target": "windows"
+    },
+    {
+     "filename": "bcrypt-5.1.0-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+     "sha256": "ca3a9bbafb9481e6366c4e02f4614dfc9e2fc8fd05182c8f1c18fa0b7b54794a",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": "Apache-2.0",
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "bcrypt",
+   "package_url": "https://pypi.org/project/bcrypt/5.1.0/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "Apache-2.0",
+   "spdx_source": "Lizenztext im Artefakt",
+   "texts": [
+    {
+     "id": "8173d5c29b4f956d532781d2b86e4e30f83e6b7878dce18c919451d6ba707c90",
+     "path": "bcrypt-5.1.0.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/pyca/bcrypt/",
+   "version": "5.1.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "beautifulsoup4-4.15.0-py3-none-any.whl",
+     "sha256": "d6f88de62e1d4e38ecb1077eb9724cd0eff29d2a08ca16a401e9b9e93f117cf9",
+     "target": "windows"
+    },
+    {
+     "filename": "beautifulsoup4-4.15.0-py3-none-any.whl",
+     "sha256": "d6f88de62e1d4e38ecb1077eb9724cd0eff29d2a08ca16a401e9b9e93f117cf9",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: MIT License"
+    ],
+    "license": "MIT License",
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "beautifulsoup4",
+   "package_url": "https://pypi.org/project/beautifulsoup4/4.15.0/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Lizenztext im Artefakt",
+   "texts": [
+    {
+     "id": "55b4d8d4b1e5bc86d10efac91b74c87bcb77526b0f5b9edaf8b9cd2adc7397b2",
+     "path": "beautifulsoup4-4.15.0.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "b989238918e1fdac1e46717cb405b63e92497a272413af0d989c1df6c8abcb6f",
+     "path": "beautifulsoup4-4.15.0.dist-info/licenses/AUTHORS",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://www.crummy.com/software/BeautifulSoup/bs4/",
+   "version": "4.15.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "certifi-2026.11.20-py3-none-any.whl",
+     "sha256": "7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f",
+     "target": "windows"
+    },
+    {
+     "filename": "certifi-2026.11.20-py3-none-any.whl",
+     "sha256": "7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)"
+    ],
+    "license": "MPL-2.0",
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "certifi",
+   "package_url": "https://pypi.org/project/certifi/2026.11.20/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MPL-2.0",
+   "spdx_source": "Lizenztext im Artefakt",
+   "texts": [
+    {
+     "id": "e93716da6b9c0d5a4a1df60fe695b370f0695603d21f6f83f053e42cfc10caf7",
+     "path": "certifi-2026.11.20.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/certifi/python-certifi",
+   "version": "2026.11.20"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "cffi-2.1.1-cp312-cp312-win_amd64.whl",
+     "sha256": "f53e442b08449d42821fa4a4fba000095af9f62742a500f978a9f557ec44339a",
+     "target": "windows"
+    },
+    {
+     "filename": "cffi-2.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+     "sha256": "c1453022f490d2459a11819d83ad1d586e9ff65a12ac3e705ffebd46d3685dcf",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT-0"
+   },
+   "ecosystem": "pypi",
+   "marker": "platform_python_implementation != 'PyPy'",
+   "name": "cffi",
+   "package_url": "https://pypi.org/project/cffi/2.1.1/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT-0",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "1d2438cadca31cb11257f8440703766e42c995202aa27e7f629f9a79a8b5c07f",
+     "path": "cffi-2.1.1.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/python-cffi/cffi",
+   "version": "2.1.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "charset_normalizer-3.5.3-cp312-cp312-win_amd64.whl",
+     "sha256": "40b2ba91f0851aa864994b3c7022e4d96d09026717e6a72e44410d6fb3a74a13",
+     "target": "windows"
+    },
+    {
+     "filename": "charset_normalizer-3.5.3-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl",
+     "sha256": "e5e4785d8a0adeadfbdf75f4efc357911842674651cbafd7e97f69b11ec3cbc6",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": "MIT",
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "charset-normalizer",
+   "package_url": "https://pypi.org/project/charset-normalizer/3.5.3/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Lizenztext im Artefakt",
+   "texts": [
+    {
+     "id": "6d0d41bfe170ac6c7dc248c9a63e254d0fb45a60d50a8257d0af92c6e249b887",
+     "path": "charset_normalizer-3.5.3.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/jawah/charset_normalizer",
+   "version": "3.5.3"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "click-8.5.1-py3-none-any.whl",
+     "sha256": "8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37",
+     "target": "windows"
+    },
+    {
+     "filename": "click-8.5.1-py3-none-any.whl",
+     "sha256": "8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "BSD-3-Clause"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "click",
+   "package_url": "https://pypi.org/project/click/8.5.1/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "BSD-3-Clause",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "9a8ad106a394e853bfe21f42f4e72d592819a22805d991b5f3275029292b658d",
+     "path": "click-8.5.1.dist-info/licenses/LICENSE.txt",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/pallets/click/",
+   "version": "8.5.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "colorama-0.4.6-py2.py3-none-any.whl",
+     "sha256": "4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6",
+     "target": "windows"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: BSD License"
+    ],
+    "license": null,
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "sys_platform == 'win32'",
+   "name": "colorama",
+   "package_url": "https://pypi.org/project/colorama/0.4.6/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "BSD-3-Clause",
+   "spdx_source": "Lizenztext im Artefakt",
+   "texts": [
+    {
+     "id": "cac35c02686e5d04a5a7140bfb3b36e73aed496656e891102e428886d7930318",
+     "path": "colorama-0.4.6.dist-info/licenses/LICENSE.txt",
+     "targets": [
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/tartley/colorama",
+   "version": "0.4.6"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "cryptography-50.0.2-cp311-abi3-win_amd64.whl",
+     "sha256": "7afa5a6602a9f29af1f3a2965f831bae7c9d5d597b7cbb716d41ab3b7d89879c",
+     "target": "windows"
+    },
+    {
+     "filename": "cryptography-50.0.2-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+     "sha256": "630ebfea3bf689d075f82316324ff7433dc447fe6bc1bfc76524b74b4a9567d2",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "Apache-2.0 OR BSD-3-Clause"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "cryptography",
+   "package_url": "https://pypi.org/project/cryptography/50.0.2/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "Apache-2.0 OR BSD-3-Clause",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "3e0c7c091a948b82533ba98fd7cbb40432d6f1a9acbf85f5922d2f99a93ae6bb",
+     "path": "cryptography-50.0.2.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "c1b9df1275e769f3dbab000d1e457a2d4b0f28eb5da6c77e48dc37eeba202ed7",
+     "path": "cryptography-50.0.2.dist-info/licenses/LICENSE.APACHE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "602c4c7482de6479dd2e9793cda275e5e63d773dacd1eca689232ab7008fb4fb",
+     "path": "cryptography-50.0.2.dist-info/licenses/LICENSE.BSD",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/pyca/cryptography/",
+   "version": "50.0.2"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "dnspython-2.9.2-py3-none-any.whl",
+     "sha256": "af15f7d385a6ae2fb35a796fde2138004c8c42c7389090e2addc83e3b3340fd8",
+     "target": "windows"
+    },
+    {
+     "filename": "dnspython-2.9.2-py3-none-any.whl",
+     "sha256": "af15f7d385a6ae2fb35a796fde2138004c8c42c7389090e2addc83e3b3340fd8",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "ISC"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "dnspython",
+   "package_url": "https://pypi.org/project/dnspython/2.9.2/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "ISC",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "c3ea3ff5654b329c19d3bc5f7481af623c3dded4a6145585499f843ad3d741cd",
+     "path": "dnspython-2.9.2.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/rthalley/dnspython.git",
+   "version": "2.9.2"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "email_validator-2.4.0-py3-none-any.whl",
+     "sha256": "4454e41c4e1c6b6caee34a1dc71d5e736791562be8fd179b02e298f796522684",
+     "target": "windows"
+    },
+    {
+     "filename": "email_validator-2.4.0-py3-none-any.whl",
+     "sha256": "4454e41c4e1c6b6caee34a1dc71d5e736791562be8fd179b02e298f796522684",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: The Unlicense (Unlicense)"
+    ],
+    "license": "Unlicense",
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "email-validator",
+   "package_url": "https://pypi.org/project/email-validator/2.4.0/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "Unlicense",
+   "spdx_source": "Lizenztext im Artefakt",
+   "texts": [
+    {
+     "id": "672179752e109134a3fb2bdd0780b29fdb7a03974f0f586a13aead5129562d4c",
+     "path": "email_validator-2.4.0.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/JoshData/python-email-validator",
+   "version": "2.4.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "fastapi-0.136.3-py3-none-any.whl",
+     "sha256": "3d2a69bdf04b7e9f3afa292c3bc7a98816bbfafa10bc9b45f3f3700d2f761620",
+     "target": "windows"
+    },
+    {
+     "filename": "fastapi-0.136.3-py3-none-any.whl",
+     "sha256": "3d2a69bdf04b7e9f3afa292c3bc7a98816bbfafa10bc9b45f3f3700d2f761620",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "fastapi",
+   "package_url": "https://pypi.org/project/fastapi/0.136.3/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "4ec89ffc81485b97fec584b2d4a961032eeffe834453894fd9c1274906cc744e",
+     "path": "fastapi-0.136.3.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/fastapi/fastapi",
+   "version": "0.136.3"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "frozendict-2.5.1-py3-none-any.whl",
+     "sha256": "b6e602e286b912beca1e12615f50eda6c74646b440c8cfde34221adee6c98c5e",
+     "target": "windows"
+    },
+    {
+     "filename": "frozendict-2.5.1-py3-none-any.whl",
+     "sha256": "b6e602e286b912beca1e12615f50eda6c74646b440c8cfde34221adee6c98c5e",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "LGPL-3.0-only"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "frozendict",
+   "package_url": "https://pypi.org/project/frozendict/2.5.1/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "LGPL-3.0-only",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118",
+     "path": "frozendict-2.5.1.dist-info/licenses/LICENSE.txt",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/Marco-Sulla/python-frozendict",
+   "version": "2.5.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "greenlet-3.5.6-cp312-cp312-win_amd64.whl",
+     "sha256": "7ac4abb3877c43af320392c664774eef6fa2cc063c79a55fc02d844a3cbe7395",
+     "target": "windows"
+    },
+    {
+     "filename": "greenlet-3.5.6-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl",
+     "sha256": "975736b002ed080d124cf81a79cb7e05cb26d6b3f5c7a7b651c0fcce70353aa1",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT AND PSF-2.0"
+   },
+   "ecosystem": "pypi",
+   "marker": "(python_full_version < '3.13' and platform_machine == 'AMD64') or (python_full_version < '3.13' and platform_machine == 'WIN32') or (python_full_version < '3.13' and platform_machine == 'aarch64') or (python_full_version < '3.13' and platform_machine == 'amd64') or (python_full_version < '3.13' and platform_machine == 'ppc64le') or (python_full_version < '3.13' and platform_machine == 'win32') or (python_full_version < '3.13' and platform_machine == 'x86_64')",
+   "name": "greenlet",
+   "package_url": "https://pypi.org/project/greenlet/3.5.6/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT AND PSF-2.0",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "769831d6e5dfaf2c20802faccff1fafb4c2025dd8f6253dfa47fcad59d4d0979",
+     "path": "greenlet-3.5.6.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "e5ff3c23c110e494cd7d736c10fd96d462457bafeca310840db6527298c7d46b",
+     "path": "greenlet-3.5.6.dist-info/licenses/LICENSE.PSF",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/python-greenlet/greenlet",
+   "version": "3.5.6"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "h11-0.16.0-py3-none-any.whl",
+     "sha256": "63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86",
+     "target": "windows"
+    },
+    {
+     "filename": "h11-0.16.0-py3-none-any.whl",
+     "sha256": "63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: MIT License"
+    ],
+    "license": "MIT",
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "h11",
+   "package_url": "https://pypi.org/project/h11/0.16.0/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Lizenztext im Artefakt",
+   "texts": [
+    {
+     "id": "37db5bb85926db28a427a25867f10b1232003aea1be69ccb851138adb8e6f361",
+     "path": "h11-0.16.0.dist-info/licenses/LICENSE.txt",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/python-hyper/h11",
+   "version": "0.16.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "httptools-0.9.0-cp312-cp312-win_amd64.whl",
+     "sha256": "7e32b83bd8c2f8b6fa726ef34e63e21c4d7eddc277d40d4ef7245ea3ed28e5b6",
+     "target": "windows"
+    },
+    {
+     "filename": "httptools-0.9.0-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl",
+     "sha256": "3e3201fe4d46e0d15d7ff9fafc94a605da9eb82d2c5b9837f0368acb325481f1",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "httptools",
+   "package_url": "https://pypi.org/project/httptools/0.9.0/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "f4573e7cb7676745fb5b8d36fa548aa93e391cfb6872ddacd65130c45ea6a92d",
+     "path": "httptools-0.9.0.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "2580ca6f428e469f8f6626f621ea867d5356638d97dc748b5790df8ae52b3926",
+     "path": "httptools-0.9.0.dist-info/licenses/vendor/http-parser/LICENSE-MIT",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "628168d68bb5a8a17e0bbefb3bd74e326e1edc20583d76f52f457c82c921867d",
+     "path": "httptools-0.9.0.dist-info/licenses/vendor/llhttp/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/MagicStack/httptools",
+   "version": "0.9.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "idna-3.20-py3-none-any.whl",
+     "sha256": "ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c",
+     "target": "windows"
+    },
+    {
+     "filename": "idna-3.20-py3-none-any.whl",
+     "sha256": "ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "BSD-3-Clause"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "idna",
+   "package_url": "https://pypi.org/project/idna/3.20/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "BSD-3-Clause",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "1a9a4f0e3d479a27240ddd59a9137a66ab4a0f9dfdc8ca6188cc0bfd85187f04",
+     "path": "idna-3.20.dist-info/licenses/LICENSE.md",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/kjd/idna",
+   "version": "3.20"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "macholib-1.16.4-py2.py3-none-any.whl",
+     "sha256": "da1a3fa8266e30f0ce7e97c6a54eefaae8edd1e5f86f3eb8b95457cae90265ea",
+     "target": "windows"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: MIT License"
+    ],
+    "license": "MIT",
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "sys_platform == 'darwin'",
+   "name": "macholib",
+   "package_url": "https://pypi.org/project/macholib/1.16.4/",
+   "scopes": [
+    "desktop"
+   ],
+   "shipped": false,
+   "spdx": "MIT",
+   "spdx_source": "Lizenztext im Artefakt",
+   "texts": [
+    {
+     "id": "47082ab2bc0184123ec9f10fdf80c70723ee68f07d44382e17615c2a6ba70b09",
+     "path": "macholib-1.16.4.dist-info/LICENSE",
+     "targets": [
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/ronaldoussoren/macholib",
+   "version": "1.16.4"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "mako-1.4.3-py3-none-any.whl",
+     "sha256": "723296007c870bfd6b3f0c3230dba7198096e5269297ebf5e4eff9e7ffa39d4f",
+     "target": "windows"
+    },
+    {
+     "filename": "mako-1.4.3-py3-none-any.whl",
+     "sha256": "723296007c870bfd6b3f0c3230dba7198096e5269297ebf5e4eff9e7ffa39d4f",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "mako",
+   "package_url": "https://pypi.org/project/mako/1.4.3/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "8c1d171bc5d341ad9cd33d5e2c39b96a82c7bd49b3ae89a470c37e5822232054",
+     "path": "mako-1.4.3.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://www.makotemplates.org/",
+   "version": "1.4.3"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "markupsafe-3.0.4-cp312-cp312-win_amd64.whl",
+     "sha256": "11935df9bf455ed0c04eb87bcd720f02b1fe5e02128a9430f23aed6f93336fc7",
+     "target": "windows"
+    },
+    {
+     "filename": "markupsafe-3.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+     "sha256": "8e124f974786f831d6043728e38296969d3579db8896fe004682f5758e613581",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "BSD-3-Clause"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "markupsafe",
+   "package_url": "https://pypi.org/project/markupsafe/3.0.4/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "BSD-3-Clause",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "489a8e1108509ed98a37bb983e11e0f7e1d31f0bd8f99a79c8448e7ff37d07ea",
+     "path": "markupsafe-3.0.4.dist-info/licenses/LICENSE.txt",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/pallets/markupsafe/",
+   "version": "3.0.4"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "multitasking-0.0.13-py3-none-any.whl",
+     "sha256": "ec9243af140c67bfe52dc98d7173c294512735a88e8425c458b250db99dc2b48",
+     "target": "windows"
+    },
+    {
+     "filename": "multitasking-0.0.13-py3-none-any.whl",
+     "sha256": "ec9243af140c67bfe52dc98d7173c294512735a88e8425c458b250db99dc2b48",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: Apache Software License"
+    ],
+    "license": "Apache",
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "multitasking",
+   "package_url": "https://pypi.org/project/multitasking/0.0.13/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "Apache-2.0",
+   "spdx_source": "Lizenztext im Artefakt",
+   "texts": [
+    {
+     "id": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+     "path": "multitasking-0.0.13.dist-info/licenses/LICENSE.txt",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/ranaroussi/multitasking",
+   "version": "0.0.13"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "numpy-2.5.2-cp312-cp312-win_amd64.whl",
+     "sha256": "28ac63476ec7651484215ee7fa15a1f78b57c14621f01e392afe17b9a1390ce4",
+     "target": "windows"
+    },
+    {
+     "filename": "numpy-2.5.2-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+     "sha256": "3cdec01fa790a186d430433fdd4d4ffb70eed6f0eeb4bf05c8dbe2dce0a9bcb8",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "numpy",
+   "package_url": "https://pypi.org/project/numpy/2.5.2/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "a7a1034ce1018ae36675f3e4c85f07854e4cc9ac87c1d0252e75002d52ec95e4",
+     "path": "numpy-2.5.2.dist-info/licenses/LICENSE.txt",
+     "targets": [
+      "windows"
+     ]
+    },
+    {
+     "id": "4860083caa0de2ac3292ca98bd074bd8f45d8b32624e37b1e70a240bff61e488",
+     "path": "numpy-2.5.2.dist-info/licenses/LICENSE.txt",
+     "targets": [
+      "linux"
+     ]
+    },
+    {
+     "id": "4a765ceefcddd40d6518f2f22f0fe2c6d532890be821d8bb1f2c21ebafed8817",
+     "path": "numpy-2.5.2.dist-info/licenses/numpy/ma/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "1900269b4c2f0ff0c7ad01ecf13f5ded5610968a0cf1fb6bc3a83bccc2b4c38d",
+     "path": "numpy-2.5.2.dist-info/licenses/numpy/random/LICENSE.md",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "a85ca13fdf90160b64a0698215868c13b74d835ad0a4e2ba44713b8c5058a056",
+     "path": "numpy-2.5.2.dist-info/licenses/numpy/fft/pocketfft/LICENSE.md",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "a14cc25e10d40a3aa705b7de2fb764a6535d8ee9b2db4e1724900585457dfd55",
+     "path": "numpy-2.5.2.dist-info/licenses/numpy/linalg/lapack_lite/LICENSE.txt",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "b8b1fae5894cfbe213b47f1378bb2269cf82de18b34447e871c0225ace0d3ad7",
+     "path": "numpy-2.5.2.dist-info/licenses/numpy/_core/src/highway/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "5f6ed77cd0326d7a2598962550123657845db4e8095ee29904f70e2717c0816e",
+     "path": "numpy-2.5.2.dist-info/licenses/numpy/random/src/distributions/LICENSE.md",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "ef21afaad4bb20d2020491dc27ed55ba0d042f1b9487911a57f28b46b407a2b7",
+     "path": "numpy-2.5.2.dist-info/licenses/numpy/random/src/mt19937/LICENSE.md",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "d7e9361b9533f48dd1e60ff7e4ab4dd1b53230ca2d4bf8d79bf3efa5f53336be",
+     "path": "numpy-2.5.2.dist-info/licenses/numpy/random/src/pcg64/LICENSE.md",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "6f5828a57223d4cc7f8ea505a2623e7b978b242752c1515e355f46ba2cec1800",
+     "path": "numpy-2.5.2.dist-info/licenses/numpy/random/src/philox/LICENSE.md",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "9d4098846018319cd68e228ee6220361787f73bccbf00237a85e4fc9621b998f",
+     "path": "numpy-2.5.2.dist-info/licenses/numpy/random/src/sfc64/LICENSE.md",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "82606ac1b37d264a2260639f8a1646f2a66b713941447e01362e1fef587b73a8",
+     "path": "numpy-2.5.2.dist-info/licenses/numpy/random/src/splitmix64/LICENSE.md",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "fbc539f47d0cf83bc61378080fb873d5c14630126cacbfe754035c3926daa5ec",
+     "path": "numpy-2.5.2.dist-info/licenses/numpy/_core/include/numpy/libdivide/LICENSE.txt",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "3f2c1ffa76383a55ae0aac01c9737cd70050dff63e1f026694fbe9d662573c98",
+     "path": "numpy-2.5.2.dist-info/licenses/numpy/_core/src/common/pythoncapi-compat/COPYING",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "211e7d737d6179a08f791ebb0a99897ce7cd2457410c542876d125576edfe910",
+     "path": "numpy-2.5.2.dist-info/licenses/numpy/_core/src/npysort/x86-simd-sort/LICENSE.md",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "c17011467b4fe6e20fbfbeda4df09e58c2bca5480a063e55735a4000a379aad9",
+     "path": "numpy-2.5.2.dist-info/licenses/numpy/_core/src/umath/svml/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "f7b14309e5f54e5022b26448eefd419988ada2aec01d3c1162d84a0ea8f21f2c",
+     "path": "numpy-2.5.2.dist-info/licenses/numpy/_core/src/multiarray/dragon4_LICENSE.txt",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/numpy/numpy",
+   "version": "2.5.2"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "packaging-26.4-py3-none-any.whl",
+     "sha256": "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2",
+     "target": "windows"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "Apache-2.0 OR BSD-2-Clause"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "packaging",
+   "package_url": "https://pypi.org/project/packaging/26.4/",
+   "scopes": [
+    "desktop"
+   ],
+   "shipped": true,
+   "spdx": "Apache-2.0 OR BSD-2-Clause",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "cad1ef5bd340d73e074ba614d26f7deaca5c7940c3d8c34852e65c4909686c48",
+     "path": "packaging-26.4.dist-info/licenses/LICENSE",
+     "targets": [
+      "windows"
+     ]
+    },
+    {
+     "id": "a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9",
+     "path": "packaging-26.4.dist-info/licenses/LICENSE.APACHE",
+     "targets": [
+      "windows"
+     ]
+    },
+    {
+     "id": "b70e7e9b742f1cc6f948b34c16aa39ffece94196364bc88ff0d2180f0028fac5",
+     "path": "packaging-26.4.dist-info/licenses/LICENSE.BSD",
+     "targets": [
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/pypa/packaging",
+   "version": "26.4"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "pandas-3.1.2-cp312-cp312-win_amd64.whl",
+     "sha256": "32a1b598e148b8c1ea028f3dc1324dd0d8f4d2850e968151638edf6efd31c276",
+     "target": "windows"
+    },
+    {
+     "filename": "pandas-3.1.2-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl",
+     "sha256": "fd9db4e343bdea7949c1daa8c532839ebf3ab00176b435b51cd8528af1e3d045",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "BSD-3-Clause"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "pandas",
+   "package_url": "https://pypi.org/project/pandas/3.1.2/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "BSD-3-Clause",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "9850f6b5bdef7346503065807b878deb8058b976c5c329f4c4d23bf4796ce9ae",
+     "path": "pandas-3.1.2.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "097a889aa954d04e088b790b10a4014d6189561d0a6013935a73ce3d4ddaaf06",
+     "path": "pandas-3.1.2.dist-info/licenses/subprojects/fast_float-8.2.10/LICENSE-APACHE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566",
+     "path": "pandas-3.1.2.dist-info/licenses/subprojects/fast_float-8.2.10/LICENSE-BOOST",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "e562f3f974ced7e69dd1db77b820b36bcf8f30377f1aa105723fba449c53c4e6",
+     "path": "pandas-3.1.2.dist-info/licenses/subprojects/fast_float-8.2.10/LICENSE-MIT",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "f196618c1d51dfe6f7813e5ac6e2092b7b08266f45c6f033c7cad2a65cc80004",
+     "path": "pandas-3.1.2.dist-info/licenses/LICENSES/BOTTLENECK_LICENCE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "9313256b27c4a1b7666c433acbf70a447383df0ea8c4b59bee0b6e412a281f92",
+     "path": "pandas-3.1.2.dist-info/licenses/LICENSES/DATEUTIL_LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "48216b40b3d1b19452923dd6fd74655bf5c0df9d76b51eb0efade7e0b88bfbcc",
+     "path": "pandas-3.1.2.dist-info/licenses/LICENSES/HAVEN_LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "87217d0a79195441ab615a3abb3ab6777502e57804ea83f973df975a67ebd720",
+     "path": "pandas-3.1.2.dist-info/licenses/LICENSES/HAVEN_MIT",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "1f56e6ecc3595dfc8b1b919d5cef257aecedd7117ee3c0a8019586b56518e941",
+     "path": "pandas-3.1.2.dist-info/licenses/LICENSES/KLIB_LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af",
+     "path": "pandas-3.1.2.dist-info/licenses/LICENSES/MUSL_LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "263223390c43a9d4a0841e0209265fd927a198f8e89c8eee809b7437d7e5e8c2",
+     "path": "pandas-3.1.2.dist-info/licenses/LICENSES/NUMPY_LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "6c5ce7fbcb292748a608264b572aebfc985a8f08c184f4c66f882f5263b461cb",
+     "path": "pandas-3.1.2.dist-info/licenses/LICENSES/PACKAGING_LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf",
+     "path": "pandas-3.1.2.dist-info/licenses/LICENSES/PSF_LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "a72b0acc9389e4c17ced890ef1b03455e04978d39e25636099b93efb76b74ead",
+     "path": "pandas-3.1.2.dist-info/licenses/LICENSES/PYPERCLIP_LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "ec1e7339c4ff924852df2f5d74170120e3a722aab28c8b6ef20660c3dbe9a2b7",
+     "path": "pandas-3.1.2.dist-info/licenses/LICENSES/PYUPGRADE_LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "87f66446c8696b72fe695187e915dd409dcb3f44b0fe3454c227da986bbb026e",
+     "path": "pandas-3.1.2.dist-info/licenses/LICENSES/SAS7BDAT_LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "f371ccf0fb892a4cd9f2e550c4b8cf4362793d17028dc642ad55c1e01a41dfe1",
+     "path": "pandas-3.1.2.dist-info/licenses/LICENSES/STATSBASE_JL_LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "36866344f0a486541bd9800f1a407a056c0c214a82c658f059694daf3dc394d2",
+     "path": "pandas-3.1.2.dist-info/licenses/LICENSES/ULTRAJSON_LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "501352acba62cc54e8e3d293754d606f919c9b425b962193c211f9fa29cd9940",
+     "path": "pandas-3.1.2.dist-info/licenses/LICENSES/XSIMD_LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/pandas-dev/pandas",
+   "version": "3.1.2"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "passlib-1.7.4-py2.py3-none-any.whl",
+     "sha256": "aa6bca462b8d8bda89c70b382f0c298a20b5560af6cbfa2dce410c0a2fb669f1",
+     "target": "windows"
+    },
+    {
+     "filename": "passlib-1.7.4-py2.py3-none-any.whl",
+     "sha256": "aa6bca462b8d8bda89c70b382f0c298a20b5560af6cbfa2dce410c0a2fb669f1",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": "BSD",
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "passlib",
+   "package_url": "https://pypi.org/project/passlib/1.7.4/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "BSD-3-Clause AND Beerware AND ISC AND LicenseRef-passlib-UnixCrypt AND LicenseRef-passlib-EFF-Wordsets",
+   "spdx_source": "zusammengesetzte Lizenzdatei im Artefakt, von Hand eingeordnet",
+   "texts": [
+    {
+     "id": "a95ba8f1af88ff8d5f0d0c33519f430b7f9d8992b69d4bc369ac0423a7a05a89",
+     "path": "passlib-1.7.4.dist-info/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://passlib.readthedocs.io",
+   "version": "1.7.4"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "peewee-4.5.3-py3-none-any.whl",
+     "sha256": "4c5db9d2a3c4ae9a5725b229c29af51dbd063193f3a6c03b837974a90e44548c",
+     "target": "windows"
+    },
+    {
+     "filename": "peewee-4.5.3-py3-none-any.whl",
+     "sha256": "4c5db9d2a3c4ae9a5725b229c29af51dbd063193f3a6c03b837974a90e44548c",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "peewee",
+   "package_url": "https://pypi.org/project/peewee/4.5.3/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Lizenztext im Artefakt",
+   "texts": [
+    {
+     "id": "3740096125b08735a247b8dd08cd82e0ba984d3bebd9221d378576637e5240da",
+     "path": "peewee-4.5.3.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/coleifer/peewee",
+   "version": "4.5.3"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "pefile-2023.2.7-py3-none-any.whl",
+     "sha256": "da185cd2af68c08a6cd4481f7325ed600a88f6a813bad9dea07ab3ef73d8d8d6",
+     "target": "windows"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": "MIT",
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "pefile",
+   "package_url": "https://pypi.org/project/pefile/2023.2.7/",
+   "scopes": [
+    "desktop"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Lizenztext im Artefakt",
+   "texts": [
+    {
+     "id": "bfd4b5e4f8a99c961fd6f94d708e38396cc146bfe8fbc5d2a86e63aa29fb4208",
+     "path": "pefile-2023.2.7.dist-info/LICENSE",
+     "targets": [
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/erocarrera/pefile",
+   "version": "2023.2.7"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "pillow-13.0.0-cp312-cp312-win_amd64.whl",
+     "sha256": "ff3fe9eb621fbb9db4c4be33ab946f6bac5f98ab50ca8d3260503653656c961b",
+     "target": "windows"
+    },
+    {
+     "filename": "pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+     "sha256": "42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT-CMU"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "pillow",
+   "package_url": "https://pypi.org/project/pillow/13.0.0/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT-CMU",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "3160b208998d0cc0b51da8dbac0c904b59f1521d89b4e0308be7e91253b42241",
+     "path": "pillow-13.0.0.dist-info/licenses/LICENSE",
+     "targets": [
+      "windows"
+     ]
+    },
+    {
+     "id": "dda12a98c1979cf3d94df1cff45d27a4cb3f04a60c76f76902ac54cac03ec0ce",
+     "path": "pillow-13.0.0.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux"
+     ]
+    }
+   ],
+   "url": "https://github.com/python-pillow/Pillow",
+   "version": "13.0.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "platformdirs-4.14.9-py3-none-any.whl",
+     "sha256": "d0d3a23e7ff282cfa94b77f5a22b81030dcb68ba0430f90c74f4bd8d090782ea",
+     "target": "windows"
+    },
+    {
+     "filename": "platformdirs-4.14.9-py3-none-any.whl",
+     "sha256": "d0d3a23e7ff282cfa94b77f5a22b81030dcb68ba0430f90c74f4bd8d090782ea",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "platformdirs",
+   "package_url": "https://pypi.org/project/platformdirs/4.14.9/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "29e0fd62e929850e86eb28c3fdccf0cefdf4fa94879011cffb3d0d4bed6d4db6",
+     "path": "platformdirs-4.14.9.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/tox-dev/platformdirs",
+   "version": "4.14.9"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "psycopg-3.3.9-py3-none-any.whl",
+     "sha256": "d2d7d04a1ce6dab4f5b27316bea3b52585cafa2f2d631e5b09dd69823f5c26f6",
+     "target": "windows"
+    },
+    {
+     "filename": "psycopg-3.3.9-py3-none-any.whl",
+     "sha256": "d2d7d04a1ce6dab4f5b27316bea3b52585cafa2f2d631e5b09dd69823f5c26f6",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "LGPL-3.0-only"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "psycopg",
+   "package_url": "https://pypi.org/project/psycopg/3.3.9/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "LGPL-3.0-only",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118",
+     "path": "psycopg-3.3.9.dist-info/licenses/LICENSE.txt",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/psycopg/psycopg",
+   "version": "3.3.9"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "psycopg_binary-3.3.9-cp312-cp312-win_amd64.whl",
+     "sha256": "1ce1a6f04211626ca1a3deadee560235e8686e3888fb18f78d2be3e83bceabc4",
+     "target": "windows"
+    },
+    {
+     "filename": "psycopg_binary-3.3.9-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+     "sha256": "a99f0b9a19ed7a56bf5d6776456b8f15f5364db8853b0f5d184db394a45c391d",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "LGPL-3.0-only"
+   },
+   "ecosystem": "pypi",
+   "marker": "implementation_name != 'pypy'",
+   "name": "psycopg-binary",
+   "package_url": "https://pypi.org/project/psycopg-binary/3.3.9/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "LGPL-3.0-only",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118",
+     "path": "psycopg_binary-3.3.9.dist-info/licenses/LICENSE.txt",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/psycopg/psycopg",
+   "version": "3.3.9"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "pycparser-3.12-py3-none-any.whl",
+     "sha256": "a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e",
+     "target": "windows"
+    },
+    {
+     "filename": "pycparser-3.12-py3-none-any.whl",
+     "sha256": "a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "BSD-3-Clause"
+   },
+   "ecosystem": "pypi",
+   "marker": "implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'",
+   "name": "pycparser",
+   "package_url": "https://pypi.org/project/pycparser/3.12/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "BSD-3-Clause",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "5be5ebd3dece39db29ac8d217fa9c4007da6afd676779a0b815bc9ffcdd2818d",
+     "path": "pycparser-3.12.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/eliben/pycparser",
+   "version": "3.12"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "pydantic-2.9.2-py3-none-any.whl",
+     "sha256": "f048cec7b26778210e28a0459867920654d48e5e62db0958433636cde4254f12",
+     "target": "windows"
+    },
+    {
+     "filename": "pydantic-2.9.2-py3-none-any.whl",
+     "sha256": "f048cec7b26778210e28a0459867920654d48e5e62db0958433636cde4254f12",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: MIT License"
+    ],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "pydantic",
+   "package_url": "https://pypi.org/project/pydantic/2.9.2/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "a9e186f3ca16b5eef84318e7a701721351a00cb7b8ae3a4394b67b49e3529ef3",
+     "path": "pydantic-2.9.2.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/pydantic/pydantic",
+   "version": "2.9.2"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "pydantic_core-2.23.4-cp312-none-win_amd64.whl",
+     "sha256": "97df63000f4fea395b2824da80e169731088656d1818a11b95f3b173747b6cd9",
+     "target": "windows"
+    },
+    {
+     "filename": "pydantic_core-2.23.4-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+     "sha256": "128585782e5bfa515c590ccee4b727fb76925dd04a98864182b22e89a4e6ed36",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: MIT License"
+    ],
+    "license": "MIT",
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "pydantic-core",
+   "package_url": "https://pypi.org/project/pydantic-core/2.23.4/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Lizenztext im Artefakt",
+   "texts": [
+    {
+     "id": "2afdd30d54b4d62b6f488a6bcc1546e84ec5061f13f4209c03d012348783795a",
+     "path": "pydantic_core-2.23.4.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/pydantic/pydantic-core",
+   "version": "2.23.4"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "pydantic_settings-2.5.2-py3-none-any.whl",
+     "sha256": "2c912e55fd5794a59bf8c832b9de832dcfdf4778d79ff79b708744eed499a907",
+     "target": "windows"
+    },
+    {
+     "filename": "pydantic_settings-2.5.2-py3-none-any.whl",
+     "sha256": "2c912e55fd5794a59bf8c832b9de832dcfdf4778d79ff79b708744eed499a907",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: MIT License"
+    ],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "pydantic-settings",
+   "package_url": "https://pypi.org/project/pydantic-settings/2.5.2/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "eb355a753e020346d33d83bf9769135b89fc610568ac531a01c295bcee7fd998",
+     "path": "pydantic_settings-2.5.2.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/pydantic/pydantic-settings",
+   "version": "2.5.2"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "pyinstaller-6.16.0-py3-none-win_amd64.whl",
+     "sha256": "bc10eb1a787f99fea613509f55b902fbd2d8b73ff5f51ff245ea29a481d97d41",
+     "target": "windows"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: GNU General Public License v2 (GPLv2)"
+    ],
+    "license": "GPLv2-or-later with a special exception which allows to use PyInstaller to build and distribute non-free programs (inclu",
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "pyinstaller",
+   "package_url": "https://pypi.org/project/pyinstaller/6.16.0/",
+   "scopes": [
+    "desktop"
+   ],
+   "shipped": true,
+   "spdx": "GPL-2.0-or-later WITH Bootloader-exception",
+   "spdx_source": "Lizenztext im Artefakt (Ausnahme wörtlich enthalten)",
+   "texts": [
+    {
+     "id": "571f650c741ae1f6d8b689ef639b02c93297b84cef32db7c5211674d7b6fc094",
+     "path": "pyinstaller-6.16.0.dist-info/licenses/COPYING.txt",
+     "targets": [
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/pyinstaller/pyinstaller",
+   "version": "6.16.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "pyinstaller_hooks_contrib-2026.9-py3-none-any.whl",
+     "sha256": "fb3e67dd64122561724c48ad0366ac9e8c16e638b63bf7d85de03bf3fdbf06c3",
+     "target": "windows"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: Apache Software License",
+     "License :: OSI Approved :: GNU General Public License v2 (GPLv2)"
+    ],
+    "license": null,
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "pyinstaller-hooks-contrib",
+   "package_url": "https://pypi.org/project/pyinstaller-hooks-contrib/2026.9/",
+   "scopes": [
+    "desktop"
+   ],
+   "shipped": true,
+   "spdx": "GPL-2.0-or-later AND Apache-2.0",
+   "spdx_source": "zusammengesetzte Lizenzdatei im Artefakt, von Hand eingeordnet",
+   "texts": [
+    {
+     "id": "91d0baaff00773038e72c0a1fc9d5d2d38706b7a2b9c04f34296608f931b9cd0",
+     "path": "pyinstaller_hooks_contrib-2026.9.dist-info/licenses/LICENSE",
+     "targets": [
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/pyinstaller/pyinstaller-hooks-contrib",
+   "version": "2026.9"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "pyjwt-2.15.1-py3-none-any.whl",
+     "sha256": "42d59d631f7768a1028a64c7ff581a9bf7519804daf91fc5b6c56e30eec5e193",
+     "target": "windows"
+    },
+    {
+     "filename": "pyjwt-2.15.1-py3-none-any.whl",
+     "sha256": "42d59d631f7768a1028a64c7ff581a9bf7519804daf91fc5b6c56e30eec5e193",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "pyjwt",
+   "package_url": "https://pypi.org/project/pyjwt/2.15.1/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "797a7a20231d4c433e9f1911db1731d06b5828b98f499819a034f7c0f56f5ce5",
+     "path": "pyjwt-2.15.1.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "925ce43461029eedbf558ec0b7cf7fc4b045def5120ebb97937c70814071cf07",
+     "path": "pyjwt-2.15.1.dist-info/licenses/AUTHORS.rst",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/jpadilla/pyjwt",
+   "version": "2.15.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "python_dateutil-4.0.0-py3-none-any.whl",
+     "sha256": "a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c",
+     "target": "windows"
+    },
+    {
+     "filename": "python_dateutil-4.0.0-py3-none-any.whl",
+     "sha256": "a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "BSD-3-Clause"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "python-dateutil",
+   "package_url": "https://pypi.org/project/python-dateutil/4.0.0/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "BSD-3-Clause",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "9313256b27c4a1b7666c433acbf70a447383df0ea8c4b59bee0b6e412a281f92",
+     "path": "python_dateutil-4.0.0.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "56004c45a95e9ee5582ea60f9a7ee42179c8594c7b9c245bbfb4a3445b4af640",
+     "path": "python_dateutil-4.0.0.dist-info/licenses/AUTHORS.md",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/dateutil/dateutil",
+   "version": "4.0.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "python_dotenv-1.2.4-py3-none-any.whl",
+     "sha256": "42269a8a5b3fd54ffa6f3d84b18abed50064717576b4ecf03dc4a55d8aa04fdc",
+     "target": "windows"
+    },
+    {
+     "filename": "python_dotenv-1.2.4-py3-none-any.whl",
+     "sha256": "42269a8a5b3fd54ffa6f3d84b18abed50064717576b4ecf03dc4a55d8aa04fdc",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": "BSD-3-Clause",
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "python-dotenv",
+   "package_url": "https://pypi.org/project/python-dotenv/1.2.4/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "BSD-3-Clause",
+   "spdx_source": "Lizenztext im Artefakt",
+   "texts": [
+    {
+     "id": "80619b7049f08c81683ad0e01f08f257a840652dd71ee83146d36658c7d2c2b9",
+     "path": "python_dotenv-1.2.4.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/theskumar/python-dotenv",
+   "version": "1.2.4"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "python_multipart-0.0.32-py3-none-any.whl",
+     "sha256": "ff6d3f776f16878c894e52e107296ffc890e913c611b1a4ec6c44e2821fe2e23",
+     "target": "windows"
+    },
+    {
+     "filename": "python_multipart-0.0.32-py3-none-any.whl",
+     "sha256": "ff6d3f776f16878c894e52e107296ffc890e913c611b1a4ec6c44e2821fe2e23",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: Apache Software License"
+    ],
+    "license": null,
+    "license_expression": "Apache-2.0"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "python-multipart",
+   "package_url": "https://pypi.org/project/python-multipart/0.0.32/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "Apache-2.0",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+     "path": "python_multipart-0.0.32.dist-info/licenses/LICENSE.txt",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/Kludex/python-multipart",
+   "version": "0.0.32"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "python_pkcs11-0.10.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+     "sha256": "431ab2da60074f08e0a96b6cb4aa61816feebf620a93625f7a0f6579dfc7ef5a",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "python-pkcs11",
+   "package_url": "https://pypi.org/project/python-pkcs11/0.10.1/",
+   "scopes": [
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "4d9e339e87f3ad877f90ef234fe3a0dba8de6c4b00bdeffdb887d18d670be61d",
+     "path": "python_pkcs11-0.10.1.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux"
+     ]
+    }
+   ],
+   "url": "https://github.com/pyauth/python-pkcs11",
+   "version": "0.10.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "pytz-2026.6-py2.py3-none-any.whl",
+     "sha256": "7fed3fee8fd6bd4a2b7b75a8d56021d0624127bf69bd5691f115db929ac570b3",
+     "target": "windows"
+    },
+    {
+     "filename": "pytz-2026.6-py2.py3-none-any.whl",
+     "sha256": "7fed3fee8fd6bd4a2b7b75a8d56021d0624127bf69bd5691f115db929ac570b3",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: MIT License"
+    ],
+    "license": "MIT",
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "pytz",
+   "package_url": "https://pypi.org/project/pytz/2026.6/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Lizenztext im Artefakt",
+   "texts": [
+    {
+     "id": "be8b1a37ebe26c592a90f6c0eb33103a7f383ce2f4d7498c0af9a526990a07b8",
+     "path": "pytz-2026.6.dist-info/LICENSE.txt",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/stub42/pytz.git",
+   "version": "2026.6"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "pywin32_ctypes-0.2.3-py3-none-any.whl",
+     "sha256": "8a1513379d709975552d202d942d9837758905c8d01eb82b8bcc30918929e7b8",
+     "target": "windows"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": "BSD-3-Clause",
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "pywin32-ctypes",
+   "package_url": "https://pypi.org/project/pywin32-ctypes/0.2.3/",
+   "scopes": [
+    "desktop"
+   ],
+   "shipped": true,
+   "spdx": "BSD-3-Clause",
+   "spdx_source": "Lizenztext im Artefakt",
+   "texts": [
+    {
+     "id": "cc03ae891a362c85d508a4e47af954314a2e4ccbd445140cb8dca7e2baee19f7",
+     "path": "pywin32_ctypes-0.2.3.dist-info/LICENSE.txt",
+     "targets": [
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/enthought/pywin32-ctypes",
+   "version": "0.2.3"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "PyYAML-6.0.2-cp312-cp312-win_amd64.whl",
+     "sha256": "7e7401d0de89a9a855c839bc697c079a4af81cf878373abd7dc625847d25cbd8",
+     "target": "windows"
+    },
+    {
+     "filename": "PyYAML-6.0.2-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+     "sha256": "80bab7bfc629882493af4aa31a4cfa43a4c57c83813253626916b8c7ada83476",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: MIT License"
+    ],
+    "license": "MIT",
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "pyyaml",
+   "package_url": "https://pypi.org/project/pyyaml/6.0.2/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Lizenztext im Artefakt",
+   "texts": [
+    {
+     "id": "8d3928f9dc4490fd635707cb88eb26bd764102a7282954307d3e5167a577e8a4",
+     "path": "PyYAML-6.0.2.dist-info/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/yaml/pyyaml",
+   "version": "6.0.2"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "reportlab-4.5.1-py3-none-any.whl",
+     "sha256": "06fce8cb56c83307cfa4909cdf4e6a2ddbb44e5d6ef4d2edca896d7e9769f091",
+     "target": "windows"
+    },
+    {
+     "filename": "reportlab-4.5.1-py3-none-any.whl",
+     "sha256": "06fce8cb56c83307cfa4909cdf4e6a2ddbb44e5d6ef4d2edca896d7e9769f091",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: BSD License"
+    ],
+    "license": "BSD license (see license.txt for details), Copyright (c) 2000-2025, ReportLab Inc.",
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "reportlab",
+   "package_url": "https://pypi.org/project/reportlab/4.5.1/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "BSD-3-Clause",
+   "spdx_source": "Lizenztext im Artefakt",
+   "texts": [
+    {
+     "id": "ba0c5d92149e96726f6b6af1f7d161c0bb89bdff2f03bda16545b5e0accd8937",
+     "path": "reportlab-4.5.1.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://www.reportlab.com/",
+   "version": "4.5.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "requests-2.34.2-py3-none-any.whl",
+     "sha256": "2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0",
+     "target": "windows"
+    },
+    {
+     "filename": "requests-2.34.2-py3-none-any.whl",
+     "sha256": "2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: Apache Software License"
+    ],
+    "license": "Apache-2.0",
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "requests",
+   "package_url": "https://pypi.org/project/requests/2.34.2/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "Apache-2.0",
+   "spdx_source": "Lizenztext im Artefakt",
+   "texts": [
+    {
+     "id": "cc4d4de0920b0d3912203b5d9aa76728ac4a11087f55da9ea00576db7d1e34e2",
+     "path": "requests-2.34.2.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "f5110972dedad2b4e9d314518daf3b7d72d6e02e499acd802181de6f74571dcc",
+     "path": "requests-2.34.2.dist-info/licenses/NOTICE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/psf/requests",
+   "version": "2.34.2"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "scipy-1.18.0-cp312-cp312-win_amd64.whl",
+     "sha256": "71ccc8faa2dd16ac310233203474a8b5cb67f10dedd54a3116d34943f4b19132",
+     "target": "windows"
+    },
+    {
+     "filename": "scipy-1.18.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+     "sha256": "1f55797419e16e7f30cf88ffb3113ce0467f00cfe3f70d5c281730b21769bfc2",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: BSD License"
+    ],
+    "license": "Copyright (c) 2001-2002 Enthought, Inc. 2003, SciPy Developers.",
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "scipy",
+   "package_url": "https://pypi.org/project/scipy/1.18.0/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "BSD-3-Clause",
+   "spdx_source": "zusammengesetzte Lizenzdatei im Artefakt, von Hand eingeordnet",
+   "texts": [
+    {
+     "id": "67a391314e31572f714d9f4fd76676904d7a30eb9b5129107d959c55c59f1c57",
+     "path": "scipy-1.18.0.dist-info/LICENSE.txt",
+     "targets": [
+      "windows"
+     ]
+    },
+    {
+     "id": "d8c9ef6b70e7b2b62f2bb38391cf6a9b17be73ef9598224c8e735ba24385b560",
+     "path": "scipy-1.18.0.dist-info/LICENSE.txt",
+     "targets": [
+      "linux"
+     ]
+    }
+   ],
+   "url": "https://github.com/scipy/scipy",
+   "version": "1.18.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "segno-1.6.6-py3-none-any.whl",
+     "sha256": "28c7d081ed0cf935e0411293a465efd4d500704072cdb039778a2ab8736190c7",
+     "target": "windows"
+    },
+    {
+     "filename": "segno-1.6.6-py3-none-any.whl",
+     "sha256": "28c7d081ed0cf935e0411293a465efd4d500704072cdb039778a2ab8736190c7",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: BSD License"
+    ],
+    "license": null,
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "segno",
+   "package_url": "https://pypi.org/project/segno/1.6.6/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "BSD-3-Clause",
+   "spdx_source": "Lizenztext im Artefakt",
+   "texts": [
+    {
+     "id": "de6c85fccf5d52902aa13dfe2dc6d2a2a106fc3419ed438f3460f0d4b76a6935",
+     "path": "segno-1.6.6.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/heuer/segno/",
+   "version": "1.6.6"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "setuptools-84.2.1-py3-none-any.whl",
+     "sha256": "ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2",
+     "target": "windows"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "setuptools",
+   "package_url": "https://pypi.org/project/setuptools/84.2.1/",
+   "scopes": [
+    "desktop"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "86da0f01aeae46348a3c3d465195dc1ceccde79f79e87769a64b8da04b2a4741",
+     "path": "setuptools-84.2.1.dist-info/licenses/LICENSE",
+     "targets": [
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/pypa/setuptools",
+   "version": "84.2.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "six-1.17.0-py2.py3-none-any.whl",
+     "sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+     "target": "windows"
+    },
+    {
+     "filename": "six-1.17.0-py2.py3-none-any.whl",
+     "sha256": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: MIT License"
+    ],
+    "license": "MIT",
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "six",
+   "package_url": "https://pypi.org/project/six/1.17.0/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Lizenztext im Artefakt",
+   "texts": [
+    {
+     "id": "4375ba20e2b9c6c4e7cad2940a628fd90e95cc3d50ee92aae755715d8ba1fbd0",
+     "path": "six-1.17.0.dist-info/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/benjaminp/six",
+   "version": "1.17.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "soupsieve-4.1.4-py3-none-any.whl",
+     "sha256": "03bbb16915c1e13a4746fdc84a97e5999888aae3208516604d7bfc786aba0aef",
+     "target": "windows"
+    },
+    {
+     "filename": "soupsieve-4.1.4-py3-none-any.whl",
+     "sha256": "03bbb16915c1e13a4746fdc84a97e5999888aae3208516604d7bfc786aba0aef",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: MIT License"
+    ],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "soupsieve",
+   "package_url": "https://pypi.org/project/soupsieve/4.1.4/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "76a0acdb98c3a63681e20b6f096699ef8cad5fb35d56eef8387e0fa71d797a9a",
+     "path": "soupsieve-4.1.4.dist-info/licenses/LICENSE.md",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/facelessuser/soupsieve",
+   "version": "4.1.4"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "SQLAlchemy-2.0.35-cp312-cp312-win_amd64.whl",
+     "sha256": "25b0f63e7fcc2a6290cb5f7f5b4fc4047843504983a28856ce9b35d8f7de03cc",
+     "target": "windows"
+    },
+    {
+     "filename": "SQLAlchemy-2.0.35-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+     "sha256": "93a71c8601e823236ac0e5d087e4f397874a421017b3318fd92c0b14acf2b6db",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: MIT License"
+    ],
+    "license": "MIT",
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "sqlalchemy",
+   "package_url": "https://pypi.org/project/sqlalchemy/2.0.35/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Lizenztext im Artefakt",
+   "texts": [
+    {
+     "id": "3c0f59ab887d041de6a4e52ffe3e9edb5d9522de909fae9a6cd7adb6e7be3293",
+     "path": "SQLAlchemy-2.0.35.dist-info/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://www.sqlalchemy.org",
+   "version": "2.0.35"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "sqlcipher3-0.6.4-cp312-cp312-win_amd64.whl",
+     "sha256": "ff612c1f731a1870457a3fa4c0095bf27ce13ad7e2035ec3f98a489e2d6ccf5c",
+     "target": "windows"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "sqlcipher3",
+   "package_url": "https://pypi.org/project/sqlcipher3/0.6.4/",
+   "scopes": [
+    "desktop"
+   ],
+   "shipped": true,
+   "spdx": "Zlib",
+   "spdx_source": "Lizenztext im Artefakt",
+   "texts": [
+    {
+     "id": "fa23cf250126548e90008fe92de4ee76d485bfbb3592f5be8aa731775892a960",
+     "path": "sqlcipher3-0.6.4.dist-info/licenses/LICENSE",
+     "targets": [
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/coleifer/sqlcipher3",
+   "version": "0.6.4"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "starlette-1.10.0-py3-none-any.whl",
+     "sha256": "478c0ab3b4ced6e82719849c118fa406f0278a3499c1a898cd15cd31bdc38ce4",
+     "target": "windows"
+    },
+    {
+     "filename": "starlette-1.10.0-py3-none-any.whl",
+     "sha256": "478c0ab3b4ced6e82719849c118fa406f0278a3499c1a898cd15cd31bdc38ce4",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "BSD-3-Clause"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "starlette",
+   "package_url": "https://pypi.org/project/starlette/1.10.0/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "BSD-3-Clause",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "dcb95677a02240243187e964f941847d19b17821cf99e5afae684fab328c19bf",
+     "path": "starlette-1.10.0.dist-info/licenses/LICENSE.md",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/Kludex/starlette",
+   "version": "1.10.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "typing_extensions-4.16.0-py3-none-any.whl",
+     "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+     "target": "windows"
+    },
+    {
+     "filename": "typing_extensions-4.16.0-py3-none-any.whl",
+     "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "PSF-2.0"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "typing-extensions",
+   "package_url": "https://pypi.org/project/typing-extensions/4.16.0/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "PSF-2.0",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf",
+     "path": "typing_extensions-4.16.0.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/python/typing_extensions",
+   "version": "4.16.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "typing_inspection-0.4.5-py3-none-any.whl",
+     "sha256": "bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39",
+     "target": "windows"
+    },
+    {
+     "filename": "typing_inspection-0.4.5-py3-none-any.whl",
+     "sha256": "bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "typing-inspection",
+   "package_url": "https://pypi.org/project/typing-inspection/0.4.5/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "804b59b25f2c31bd278f9202a19ae49a3945aa2664387e2d0a128c7cacc61ec3",
+     "path": "typing_inspection-0.4.5.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/pydantic/typing-inspection",
+   "version": "0.4.5"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "tzdata-2026.6-py2.py3-none-any.whl",
+     "sha256": "0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec",
+     "target": "windows"
+    },
+    {
+     "filename": "tzdata-2026.6-py2.py3-none-any.whl",
+     "sha256": "0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": "Apache-2.0",
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "tzdata",
+   "package_url": "https://pypi.org/project/tzdata/2026.6/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "Apache-2.0",
+   "spdx_source": "Lizenztext im Artefakt",
+   "texts": [
+    {
+     "id": "df58f69ea88683035d720b5375bcef0cf5aeaa98a1d098d572e0992c378deb46",
+     "path": "tzdata-2026.6.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    },
+    {
+     "id": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+     "path": "tzdata-2026.6.dist-info/licenses/licenses/LICENSE_APACHE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/python/tzdata",
+   "version": "2026.6"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "tzlocal-5.4.5-py3-none-any.whl",
+     "sha256": "ecab534f6d65d9deb4c4ea52c121ab6dd5958e9b878e71dcb102578269752454",
+     "target": "windows"
+    },
+    {
+     "filename": "tzlocal-5.4.5-py3-none-any.whl",
+     "sha256": "ecab534f6d65d9deb4c4ea52c121ab6dd5958e9b878e71dcb102578269752454",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "tzlocal",
+   "package_url": "https://pypi.org/project/tzlocal/5.4.5/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "d99ab209aeb16aad2c25c90ffd83c1a981e290ffff76a420a2ab03e03f041b8c",
+     "path": "tzlocal-5.4.5.dist-info/licenses/LICENSE.txt",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/regebro/tzlocal",
+   "version": "5.4.5"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "urllib3-2.8.0-py3-none-any.whl",
+     "sha256": "0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3",
+     "target": "windows"
+    },
+    {
+     "filename": "urllib3-2.8.0-py3-none-any.whl",
+     "sha256": "0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "urllib3",
+   "package_url": "https://pypi.org/project/urllib3/2.8.0/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "130e3a64d5fdd5d096a752694634a7d9df284469de86e5732100268041e3d686",
+     "path": "urllib3-2.8.0.dist-info/licenses/LICENSE.txt",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/urllib3/urllib3",
+   "version": "2.8.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "uvicorn-0.30.6-py3-none-any.whl",
+     "sha256": "65fd46fe3fda5bdc1b03b94eb634923ff18cd35b2f084813ea79d1f103f711b5",
+     "target": "windows"
+    },
+    {
+     "filename": "uvicorn-0.30.6-py3-none-any.whl",
+     "sha256": "65fd46fe3fda5bdc1b03b94eb634923ff18cd35b2f084813ea79d1f103f711b5",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: BSD License"
+    ],
+    "license": null,
+    "license_expression": "BSD-3-Clause"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "uvicorn",
+   "package_url": "https://pypi.org/project/uvicorn/0.30.6/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "BSD-3-Clause",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "efe1acf3e62fb99c288b0ec73e5a773b7268ef4320fe757ea994214e4b63c371",
+     "path": "uvicorn-0.30.6.dist-info/licenses/LICENSE.md",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/encode/uvicorn",
+   "version": "0.30.6"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "uvloop-0.23.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+     "sha256": "090865d8ce7a03986755a3ce711b7dd0d4b44eb14ab74368b717f3fad1180208",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: Apache Software License",
+     "License :: OSI Approved :: MIT License"
+    ],
+    "license": "MIT License",
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "platform_python_implementation != 'PyPy' and sys_platform != 'cygwin' and sys_platform != 'win32'",
+   "name": "uvloop",
+   "package_url": "https://pypi.org/project/uvloop/0.23.0/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "Apache-2.0 AND MIT",
+   "spdx_source": "Lizenztexte im Artefakt (alle erkannten, mit UND verknüpft)",
+   "texts": [
+    {
+     "id": "377025287798f9dcd819e1f826fa5fc5e2f382528691ab0528c5cf8c8c282c27",
+     "path": "uvloop-0.23.0.dist-info/licenses/LICENSE-APACHE",
+     "targets": [
+      "linux"
+     ]
+    },
+    {
+     "id": "6dd4c399f26de043d77a2ad7e31db4cb5bf08ea8368b0a42d6e158635cc8ab62",
+     "path": "uvloop-0.23.0.dist-info/licenses/LICENSE-MIT",
+     "targets": [
+      "linux"
+     ]
+    }
+   ],
+   "url": "https://github.com/MagicStack/uvloop",
+   "version": "0.23.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "watchfiles-1.3.0-cp310-abi3-win_amd64.whl",
+     "sha256": "1acabde19b67e673274e89a04d613b7fb1f122e2c4b8ec9a581e59c149264b61",
+     "target": "windows"
+    },
+    {
+     "filename": "watchfiles-1.3.0-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+     "sha256": "b5768b49e426fd5b550b012c866db347cdf15c398ef98dc557b6e6b72fa74cd1",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: MIT License"
+    ],
+    "license": "MIT",
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "watchfiles",
+   "package_url": "https://pypi.org/project/watchfiles/1.3.0/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "Lizenztext im Artefakt",
+   "texts": [
+    {
+     "id": "4fd78355b67ce2677ede9fb6f63a250f377bb7e22088136a5f4699adb4bc069f",
+     "path": "watchfiles-1.3.0.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/samuelcolvin/watchfiles",
+   "version": "1.3.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "websockets-17.4-cp312-cp312-win_amd64.whl",
+     "sha256": "dde9cd67f18803949ebf96de8aba12b8ec5ee3115e34c75a2db85a3b0a6c20d5",
+     "target": "windows"
+    },
+    {
+     "filename": "websockets-17.4-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl",
+     "sha256": "9ae1429ee9e52b139167ed0169757806a27ed7307e942e8c62037a9184e9843b",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [],
+    "license": null,
+    "license_expression": "BSD-3-Clause"
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "websockets",
+   "package_url": "https://pypi.org/project/websockets/17.4/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "BSD-3-Clause",
+   "spdx_source": "Paket-Metadaten (License-Expression)",
+   "texts": [
+    {
+     "id": "3d6a0c050d8bec52fabad502e45fb25bd02bcadbd70dea34d447b6a0ff4e6da8",
+     "path": "websockets-17.4.dist-info/licenses/LICENSE",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/python-websockets/websockets",
+   "version": "17.4"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "yfinance-0.2.54-py2.py3-none-any.whl",
+     "sha256": "8754f90332158d5d19bf754c1b230864ca2d1d313182a3f94a7bc7718bbe7d90",
+     "target": "windows"
+    },
+    {
+     "filename": "yfinance-0.2.54-py2.py3-none-any.whl",
+     "sha256": "8754f90332158d5d19bf754c1b230864ca2d1d313182a3f94a7bc7718bbe7d90",
+     "target": "linux"
+    }
+   ],
+   "declared": {
+    "classifiers": [
+     "License :: OSI Approved :: Apache Software License"
+    ],
+    "license": "Apache",
+    "license_expression": null
+   },
+   "ecosystem": "pypi",
+   "marker": "",
+   "name": "yfinance",
+   "package_url": "https://pypi.org/project/yfinance/0.2.54/",
+   "scopes": [
+    "desktop",
+    "server"
+   ],
+   "shipped": true,
+   "spdx": "Apache-2.0",
+   "spdx_source": "Lizenztext im Artefakt",
+   "texts": [
+    {
+     "id": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+     "path": "yfinance-0.2.54.dist-info/LICENSE.txt",
+     "targets": [
+      "linux",
+      "windows"
+     ]
+    }
+   ],
+   "url": "https://github.com/ranaroussi/yfinance",
+   "version": "0.2.54"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "runtime-7.29.7.tgz",
+     "integrity": "sha512-Nq8OhGWiZIZGV6hLHoyAKLLcJihP/xFeBMGJoUrxTX2psI8dCifzLhZISFb+VWS3wFMRDmCGw5R+dOySCqPLhw==",
+     "integrity_source": "Paketindex",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "The Babel Team (https://babel.dev/team)",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "@babel/runtime",
+   "package_url": "https://www.npmjs.com/package/@babel/runtime/v/7.29.7",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "117da2af0d4ce0fe1c8e19b5cff9dcd806adf973d328d27b11d4448c4ff24f76",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/babel/babel",
+   "version": "7.29.7"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "d3-array-3.2.2.tgz",
+     "integrity": "sha512-hOLWVbm7uRza0BYXpIIW5pxfrKe0W+D5lrFiAEYR+pb6w3N2SwSMaJbXdUfSEv+dT4MfHBLtn5js0LAWaO6otw==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": null,
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "@types/d3-array",
+   "package_url": "https://www.npmjs.com/package/@types/d3-array/v/3.2.2",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+     "path": "d3-array/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+   "version": "3.2.2"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "d3-color-3.1.3.tgz",
+     "integrity": "sha512-iO90scth9WAbmgv7ogoq57O9YpKmFBbmoEoCHDB2xMBY0+/KVrqAaCDyCE16dUspeOvIxFFRI+0sEtqDqy2b4A==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": null,
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "@types/d3-color",
+   "package_url": "https://www.npmjs.com/package/@types/d3-color/v/3.1.3",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+     "path": "d3-color/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+   "version": "3.1.3"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "d3-ease-3.0.2.tgz",
+     "integrity": "sha512-NcV1JjO5oDzoK26oMzbILE6HW7uVXOHLQvHshBUW4UMdZGfiY6v5BeQwh9a9tCzv+CeefZQHJt5SRgK154RtiA==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": null,
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "@types/d3-ease",
+   "package_url": "https://www.npmjs.com/package/@types/d3-ease/v/3.0.2",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+     "path": "d3-ease/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+   "version": "3.0.2"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "d3-interpolate-3.0.4.tgz",
+     "integrity": "sha512-mgLPETlrpVV1YRJIglr4Ez47g7Yxjl1lj7YKsiMCb27VJH9W8NVM6Bb9d8kkpG/uAQS5AmbA48q2IAolKKo1MA==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": null,
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "@types/d3-interpolate",
+   "package_url": "https://www.npmjs.com/package/@types/d3-interpolate/v/3.0.4",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+     "path": "d3-interpolate/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+   "version": "3.0.4"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "d3-path-3.1.1.tgz",
+     "integrity": "sha512-VMZBYyQvbGmWyWVea0EHs/BwLgxc+MKi1zLDCONksozI4YJMcTt8ZEuIR4Sb1MMTE8MMW49v0IwI5+b7RmfWlg==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": null,
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "@types/d3-path",
+   "package_url": "https://www.npmjs.com/package/@types/d3-path/v/3.1.1",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+     "path": "d3-path/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+   "version": "3.1.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "d3-scale-4.0.9.tgz",
+     "integrity": "sha512-dLmtwB8zkAeO/juAMfnV+sItKjlsw2lKdZVVy6LRr0cBmegxSABiLEpGVmSJJ8O08i4+sGR6qQtb6WtuwJdvVw==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": null,
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "@types/d3-scale",
+   "package_url": "https://www.npmjs.com/package/@types/d3-scale/v/4.0.9",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+     "path": "d3-scale/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+   "version": "4.0.9"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "d3-shape-3.1.8.tgz",
+     "integrity": "sha512-lae0iWfcDeR7qt7rA88BNiqdvPS5pFVPpo5OfjElwNaT2yyekbM0C9vK+yqBqEmHr6lDkRnYNoTBYlAgJa7a4w==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": null,
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "@types/d3-shape",
+   "package_url": "https://www.npmjs.com/package/@types/d3-shape/v/3.1.8",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+     "path": "d3-shape/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+   "version": "3.1.8"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "d3-time-3.0.4.tgz",
+     "integrity": "sha512-yuzZug1nkAAaBlBBikKZTgzCeA+k1uy4ZFwWANOfKw5z5LRhV0gNA7gNkKm7HoK+HRN0wX3EkxGk0fpbWhmB7g==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": null,
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "@types/d3-time",
+   "package_url": "https://www.npmjs.com/package/@types/d3-time/v/3.0.4",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+     "path": "d3-time/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+   "version": "3.0.4"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "d3-timer-3.0.2.tgz",
+     "integrity": "sha512-Ps3T8E8dZDam6fUyNiMkekK3XUsaUEik+idO9/YjPtfj2qruF8tFBXS7XhtE4iIXBLxhmLjP3SXpLhVf21I9Lw==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": null,
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "@types/d3-timer",
+   "package_url": "https://www.npmjs.com/package/@types/d3-timer/v/3.0.2",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+     "path": "d3-timer/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+   "version": "3.0.2"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "argparse-2.0.1.tgz",
+     "integrity": "sha512-8+9WqebbFzpX9OR+Wa6O29asIogeRMzcGtAINdpMHHyAg10f05aSFVBbcEqGf/PXw1EjAZ+q2/bEBg3DvurK3Q==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": null,
+    "classifiers": [],
+    "license": null,
+    "license_expression": "Python-2.0"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "argparse",
+   "package_url": "https://www.npmjs.com/package/argparse/v/2.0.1",
+   "scopes": [
+    "desktop-shell"
+   ],
+   "shipped": true,
+   "spdx": "Python-2.0",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "de4d1f2d2ad5ad0cfd1657a106476b31cb5db5ef9d1ff842b237c0c81f0c8a23",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/nodeca/argparse",
+   "version": "2.0.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "builder-util-runtime-9.7.0.tgz",
+     "integrity": "sha512-g/kR520giAFYkSXTzcmF3kqQq7wi8F6N6SzeDgZrqTBN+VHdmgWOyTdD1yD7AATDId/yXLvuP34CxW46/BwCdw==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Vladimir Krivosheev",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "builder-util-runtime",
+   "package_url": "https://www.npmjs.com/package/builder-util-runtime/v/9.7.0",
+   "scopes": [
+    "desktop-shell"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "3f13dd7700ec33a0af7df671aa19452b3a3d9034f16621d72544d6a2821624a1",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/electron-userland/electron-builder",
+   "version": "9.7.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "chart.js-4.4.1.tgz",
+     "integrity": "sha512-C74QN1bxwV1v2PEujhmKjOZ7iUM4w6BWs23Md/6aOZZSlwMzeCIDGuZay++rBgChYru7/+QFeoQW0fQoP534Dg==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": null,
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "chart.js",
+   "package_url": "https://www.npmjs.com/package/chart.js/v/4.4.1",
+   "scopes": [
+    "vendored"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "5a0877ad6d818529be4f33009d0942cdf7e2ed7656156f4aba7308459a546030",
+     "path": "package/LICENSE.md",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/chartjs/Chart.js",
+   "version": "4.4.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "clsx-2.1.1.tgz",
+     "integrity": "sha512-eYm0QWBtUrBWZWG0d386OGAw16Z995PiOVo2B7bjWSbHedGl5e0ZWaq65kOGgUSNesEIDkB9ISbTg/JK9dhCZA==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Luke Edwards",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "clsx",
+   "package_url": "https://www.npmjs.com/package/clsx/v/2.1.1",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "9a9edad7baae52622bddf3c15b2ef8a33d2c89f2d25408ad13e8a7481c6b0c97",
+     "path": "package/license",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/lukeed/clsx",
+   "version": "2.1.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "cookie-1.1.1.tgz",
+     "integrity": "sha512-ei8Aos7ja0weRpFzJnEA9UHJ/7XQmqglbRwnf2ATjcB9Wq874VKH9kfjjirM6UhU2/E5fFYadylyhFldcqSidQ==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Roman Shtylman",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "cookie",
+   "package_url": "https://www.npmjs.com/package/cookie/v/1.1.1",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "fe9538ec27e7fb9bfbcc05c97bc5087a2a25a7caf4ad7e6bc99fbcbf1a37e6ce",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/jshttp/cookie",
+   "version": "1.1.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "csstype-3.2.3.tgz",
+     "integrity": "sha512-z1HGKcYy2xA8AGQfwrn0PAy+PB7X/GSj3UVJW9qKyn43xWa+gl5nXmU4qqLMRzWVLFC8KusUX8T/0kCiOYpAIQ==",
+     "integrity_source": "Paketindex",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Fredrik Nicol",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "csstype",
+   "package_url": "https://www.npmjs.com/package/csstype/v/3.2.3",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "11d55bd4541c75ee7879547ac49089c489163dae49551389713c3d026cab383e",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/frenic/csstype",
+   "version": "3.2.3"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "d3-array-3.2.4.tgz",
+     "integrity": "sha512-tdQAmyA18i4J7wprpYq8ClcxZy3SC31QMeByyCFyRt7BVHdREQZ5lpzoe5mFEYZUWe+oq8HBvk9JjpibyEV4Jg==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Mike Bostock",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "ISC"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "d3-array",
+   "package_url": "https://www.npmjs.com/package/d3-array/v/3.2.4",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "ISC",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "3e6849627f74ff73c257a3ae1efb574015d94fc1035c05ec3c15805165efcbc4",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/d3/d3-array",
+   "version": "3.2.4"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "d3-color-3.1.0.tgz",
+     "integrity": "sha512-zg/chbXyeBtMQ1LbD/WSoW2DpC3I0mpmPdW+ynRTj/x2DAWYrIY7qeZIHidozwV24m4iavr15lNwIwLxRmOxhA==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Mike Bostock",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "ISC"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "d3-color",
+   "package_url": "https://www.npmjs.com/package/d3-color/v/3.1.0",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "ISC",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "faa682e3e430941f958d26180458f5934a62f58dac4d70ccdd15608c15d0f884",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/d3/d3-color",
+   "version": "3.1.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "d3-ease-3.0.1.tgz",
+     "integrity": "sha512-wR/XK3D3XcLIZwpbvQwQ5fK+8Ykds1ip7A2Txe0yxncXSdq1L9skcG7blcedkOX+ZcgxGAmLX1FrRGbADwzi0w==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Mike Bostock",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "BSD-3-Clause"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "d3-ease",
+   "package_url": "https://www.npmjs.com/package/d3-ease/v/3.0.1",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "BSD-3-Clause",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "b989d9085148d21ff64a75e14462aefa06b2589a55553b07b1460c70081c7d08",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/d3/d3-ease",
+   "version": "3.0.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "d3-format-3.1.2.tgz",
+     "integrity": "sha512-AJDdYOdnyRDV5b6ArilzCPPwc1ejkHcoyFarqlPqT7zRYjhavcT3uSrqcMvsgh2CgoPbK3RCwyHaVyxYcP2Arg==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Mike Bostock",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "ISC"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "d3-format",
+   "package_url": "https://www.npmjs.com/package/d3-format/v/3.1.2",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "ISC",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "2a6d2d5f32ba0b755ddbc1c833f766e30cdbe6ebe9a6d4e3e24427721f0b63d3",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/d3/d3-format",
+   "version": "3.1.2"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "d3-interpolate-3.0.1.tgz",
+     "integrity": "sha512-3bYs1rOD33uo8aqJfKP3JWPAibgw8Zm2+L9vBKEHJ2Rg+viTR7o5Mmv5mZcieN+FRYaAOWX5SJATX6k1PWz72g==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Mike Bostock",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "ISC"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "d3-interpolate",
+   "package_url": "https://www.npmjs.com/package/d3-interpolate/v/3.0.1",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "ISC",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "e008c5e25a6be382593089c29bfabbc553c6378eee02895aec46ce396cc404ee",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/d3/d3-interpolate",
+   "version": "3.0.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "d3-path-3.1.0.tgz",
+     "integrity": "sha512-p3KP5HCf/bvjBSSKuXid6Zqijx7wIfNW+J/maPs+iwR35at5JCbLUT0LzF1cnjbCHWhqzQTIN2Jpe8pRebIEFQ==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Mike Bostock",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "ISC"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "d3-path",
+   "package_url": "https://www.npmjs.com/package/d3-path/v/3.1.0",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "ISC",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "a09b0d6d76e768fca2085fad05743ee81ddd11946bcda160a3cf5e1081a479aa",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/d3/d3-path",
+   "version": "3.1.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "d3-scale-4.0.2.tgz",
+     "integrity": "sha512-GZW464g1SH7ag3Y7hXjf8RoUuAFIqklOAq3MRl4OaWabTFJY9PN/E1YklhXLh+OQ3fM9yS2nOkCoS+WLZ6kvxQ==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Mike Bostock",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "ISC"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "d3-scale",
+   "package_url": "https://www.npmjs.com/package/d3-scale/v/4.0.2",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "ISC",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "e008c5e25a6be382593089c29bfabbc553c6378eee02895aec46ce396cc404ee",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/d3/d3-scale",
+   "version": "4.0.2"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "d3-shape-3.2.0.tgz",
+     "integrity": "sha512-SaLBuwGm3MOViRq2ABk3eLoxwZELpH6zhl3FbAoJ7Vm1gofKx6El1Ib5z23NUEhF9AsGl7y+dzLe5Cw2AArGTA==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Mike Bostock",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "ISC"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "d3-shape",
+   "package_url": "https://www.npmjs.com/package/d3-shape/v/3.2.0",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "ISC",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "faa682e3e430941f958d26180458f5934a62f58dac4d70ccdd15608c15d0f884",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/d3/d3-shape",
+   "version": "3.2.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "d3-time-3.1.0.tgz",
+     "integrity": "sha512-VqKjzBLejbSMT4IgbmVgDjpkYrNWUYJnbCGo874u7MMKIWsILRX+OpX/gTk8MqjpT1A/c6HY2dCA77ZN0lkQ2Q==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Mike Bostock",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "ISC"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "d3-time",
+   "package_url": "https://www.npmjs.com/package/d3-time/v/3.1.0",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "ISC",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "faa682e3e430941f958d26180458f5934a62f58dac4d70ccdd15608c15d0f884",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/d3/d3-time",
+   "version": "3.1.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "d3-time-format-4.1.0.tgz",
+     "integrity": "sha512-dJxPBlzC7NugB2PDLwo9Q8JiTR3M3e4/XANkreKSUxF8vvXKqm1Yfq4Q5dl8budlunRVlUUaDUgFt7eA8D6NLg==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Mike Bostock",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "ISC"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "d3-time-format",
+   "package_url": "https://www.npmjs.com/package/d3-time-format/v/4.1.0",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "ISC",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "e008c5e25a6be382593089c29bfabbc553c6378eee02895aec46ce396cc404ee",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/d3/d3-time-format",
+   "version": "4.1.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "d3-timer-3.0.1.tgz",
+     "integrity": "sha512-ndfJ/JxxMd3nw31uyKoY2naivF+r29V+Lc0svZxe1JvvIRmi8hUsrMvdOwgS1o6uBHmiz91geQ0ylPP0aj1VUA==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Mike Bostock",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "ISC"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "d3-timer",
+   "package_url": "https://www.npmjs.com/package/d3-timer/v/3.0.1",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "ISC",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "e008c5e25a6be382593089c29bfabbc553c6378eee02895aec46ce396cc404ee",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/d3/d3-timer",
+   "version": "3.0.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "debug-4.4.3.tgz",
+     "integrity": "sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Josh Junon (https://github.com/qix-)",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "debug",
+   "package_url": "https://www.npmjs.com/package/debug/v/4.4.3",
+   "scopes": [
+    "desktop-shell"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "23eb8602cd5902bcfca56b23aa08e8672a809f5a12eaf8bb56abfa9d44e1a4fd",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/debug-js/debug",
+   "version": "4.4.3"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "decimal.js-light-2.5.1.tgz",
+     "integrity": "sha512-qIMFpTMZmny+MMIitAB6D7iVPEorVw6YQRWkvarTkT4tBeSLLiHzcwj6q0MmYSFCiVpiqPJTJEYIrpcPzVEIvg==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Michael Mclaughlin",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "decimal.js-light",
+   "package_url": "https://www.npmjs.com/package/decimal.js-light/v/2.5.1",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "40ed7588fd8de038381346bf4bbde330ae81741c852e66d85acc1cabab225d35",
+     "path": "package/LICENCE.md",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/MikeMcl/decimal.js-light",
+   "version": "2.5.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "dom-helpers-5.2.1.tgz",
+     "integrity": "sha512-nRCa7CK3VTrM2NmGkIy4cbK7IZlgBE/PYMn55rrXefr5xXDP0LdtfPnblFDoVdcAfslJ7or6iqAUnx0CCGIWQA==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Jason Quense",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "dom-helpers",
+   "package_url": "https://www.npmjs.com/package/dom-helpers/v/5.2.1",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "839c52871ed9f56c730a17ae80534aaef5cde4006bbc860a50554c8952dcdf07",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/react-bootstrap/dom-helpers",
+   "version": "5.2.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "electron-45.6.0.tgz",
+     "integrity": "sha512-VdYIieKa8Ym/xH5PSaxguULWw1UA8MI9/EJO3h7H/JkUMNKAPhHoeEj4E/qEleexDBADoyhLcvpJ/KKdZ0LBBg==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Electron Community",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "electron",
+   "package_url": "https://www.npmjs.com/package/electron/v/45.6.0",
+   "scopes": [
+    "desktop-shell"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "5154e165bd6c2cc0cfbcd8916498c7abab0497923bafcd5cb07673fe8480087d",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/electron/electron",
+   "version": "45.6.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "electron-updater-6.8.11.tgz",
+     "integrity": "sha512-12U/mbzaIKQS3Q543aQ7DjyAZMXeVJy1Wpu0qdq5ne4RXpIQDpWYm25zRjgXngAoo6swMrm4C4owGyiIipelsg==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Vladimir Krivosheev",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "electron-updater",
+   "package_url": "https://www.npmjs.com/package/electron-updater/v/6.8.11",
+   "scopes": [
+    "desktop-shell"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "3f13dd7700ec33a0af7df671aa19452b3a3d9034f16621d72544d6a2821624a1",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/electron-userland/electron-builder",
+   "version": "6.8.11"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "eventemitter3-4.0.7.tgz",
+     "integrity": "sha512-8guHBZCwKnFhYdHr2ysuRWErTwhoN2X8XELRlrRwpmfeY2jjuUN4taQMsULKUVo1K4DvZl+0pgfyoysHxvmvEw==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Arnout Kazemier",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "eventemitter3",
+   "package_url": "https://www.npmjs.com/package/eventemitter3/v/4.0.7",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "3aecc12b1cb28832b5f65ab64291de96568c3f236a74d646281b4491f7bcadbf",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/primus/eventemitter3",
+   "version": "4.0.7"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "fast-equals-5.4.0.tgz",
+     "integrity": "sha512-jt2DW/aNFNwke7AUd+Z+e6pz39KO5rzdbbFCg2sGafS4mk13MI7Z8O5z9cADNn5lhGODIgLwug6TZO2ctf7kcw==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "tony_quetano@planttheidea.com",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "fast-equals",
+   "package_url": "https://www.npmjs.com/package/fast-equals/v/5.4.0",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "c0af1c3e74a891b408dc4365897482cc8c284365808e3837c56ea3c337ed7a2c",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/planttheidea/fast-equals",
+   "version": "5.4.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "framer-motion-11.18.2.tgz",
+     "integrity": "sha512-5F5Och7wrvtLVElIpclDT0CBzMVg3dL22B64aZwHtsIY8RB4mXICLrkajK4G9R+ieSAGcgrLeae2SeUTg2pr6w==",
+     "integrity_source": "Paketindex",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Matt Perry",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "framer-motion",
+   "package_url": "https://www.npmjs.com/package/framer-motion/v/11.18.2",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "5ff46083b88563822b0560dd6221ab89d2f74bc97a52d4c97a75020fd62c6f32",
+     "path": "package/LICENSE.md",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/motiondivision/motion/",
+   "version": "11.18.2"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "fs-extra-10.1.0.tgz",
+     "integrity": "sha512-oRXApq54ETRj4eMiFzGnHWGy+zo5raudjuxN0b8H7s/RU2oW0Wvsx9O0ACRN/kRq9E8Vu/ReskGB5o3ji+FzHQ==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "JP Richardson",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "fs-extra",
+   "package_url": "https://www.npmjs.com/package/fs-extra/v/10.1.0",
+   "scopes": [
+    "desktop-shell"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "1e76029602ae9b21cc4e612db2496d92febed882ba13ba745f8b3309e85f9d39",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/jprichardson/node-fs-extra",
+   "version": "10.1.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "graceful-fs-4.2.11.tgz",
+     "integrity": "sha512-RbJ5/jmFcNNCcDV5o9eTnBLJ/HszWV0P73bc+Ff4nS/rJj+YaS6IGyiOL0VoBYX+l1Wrl3k63h/KrH+nhJ0XvQ==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": null,
+    "classifiers": [],
+    "license": null,
+    "license_expression": "ISC"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "graceful-fs",
+   "package_url": "https://www.npmjs.com/package/graceful-fs/v/4.2.11",
+   "scopes": [
+    "desktop-shell"
+   ],
+   "shipped": true,
+   "spdx": "ISC",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "f65c5d9f22a317b2a10803bd1868461ce6499c2ed7217bc80c0cc772a748789c",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/isaacs/node-graceful-fs",
+   "version": "4.2.11"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "internmap-2.0.3.tgz",
+     "integrity": "sha512-5Hh7Y1wQbvY5ooGgPbDaL5iYLAPzMTUrjMulskHLH6wnv/A+1q5rgEaiuqEjB+oxGXIVZs1FF+R/KPN3ZSQYYg==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Mike Bostock",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "ISC"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "internmap",
+   "package_url": "https://www.npmjs.com/package/internmap/v/2.0.3",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "ISC",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "9ea8903938dab5f12c4572d60725069bec2d1b0dc3bcc210b09bae946a5ebb1f",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/mbostock/internmap",
+   "version": "2.0.3"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "js-tokens-4.0.0.tgz",
+     "integrity": "sha512-RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ==",
+     "integrity_source": "Paketindex",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Simon Lydell",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "js-tokens",
+   "package_url": "https://www.npmjs.com/package/js-tokens/v/4.0.0",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "2213d91c606205c71eb051a199478cdc2adde945893404d7f1421436dd6d5cc1",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/lydell/js-tokens",
+   "version": "4.0.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "js-yaml-4.3.2.tgz",
+     "integrity": "sha512-SFNOvSJ+Dgf/9An904Yx+CgSlIPCkIpao4qo51lpee25TIRejdH3rhR4EZMGoNx3/TP3O+wzWuiTFl4sqbltzA==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Vladimir Zapparov",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "js-yaml",
+   "package_url": "https://www.npmjs.com/package/js-yaml/v/4.3.2",
+   "scopes": [
+    "desktop-shell"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "a07bc24468b9654ce76a547d47a2db282d07733b715db4c73a98bd63961f9550",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/nodeca/js-yaml",
+   "version": "4.3.2"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "jsonfile-6.2.1.tgz",
+     "integrity": "sha512-zwOTdL3rFQ/lRdBnntKVOX6k5cKJwEc1HdilT71BWEu7J41gXIB2MRp+vxduPSwZJPWBxEzv4yH1wYLJGUHX4Q==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "JP Richardson",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "jsonfile",
+   "package_url": "https://www.npmjs.com/package/jsonfile/v/6.2.1",
+   "scopes": [
+    "desktop-shell"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "a9801fb52ba22ef808682a094da8a7a480584b7ed0dfd0d888ab543616335031",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/jprichardson/node-jsonfile",
+   "version": "6.2.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "lazy-val-1.0.5.tgz",
+     "integrity": "sha512-0/BnGCCfyUMkBpeDgWihanIAF9JmZhHBgUhEqzvf+adhNGLoP6TaiI5oF8oyb3I45P+PcnrqihSf01M0l0G5+Q==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Vladimir Krivosheev",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "lazy-val",
+   "package_url": "https://www.npmjs.com/package/lazy-val/v/1.0.5",
+   "scopes": [
+    "desktop-shell"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [],
+   "url": "https://github.com/develar/lazy-val",
+   "version": "1.0.5"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "lodash-4.18.1.tgz",
+     "integrity": "sha512-dMInicTPVE8d1e5otfwmmjlxkZoUpiVLwyeTdUsi/Caj/gfzzblBcCE5sRHV/AsjuCmxWrte2TNGSYuCeCq+0Q==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "John-David Dalton",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "lodash",
+   "package_url": "https://www.npmjs.com/package/lodash/v/4.18.1",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "f71e8ed126b46346494aad5486874cd8f0aafe95092ed67d2e3cb6110f939abc",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/lodash/lodash",
+   "version": "4.18.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "lodash.escaperegexp-4.1.2.tgz",
+     "integrity": "sha512-TM9YBvyC84ZxE3rgfefxUWiQKLilstD6k7PTGt6wfbtXF8ixIJLOL3VYyV/z+ZiPLsVxAsKAFVwWlWeb2Y8Yyw==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "John-David Dalton",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "lodash.escaperegexp",
+   "package_url": "https://www.npmjs.com/package/lodash.escaperegexp/v/4.1.2",
+   "scopes": [
+    "desktop-shell"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "ffd8b33b354585f4ce119f19c53728281e48a97b074491eb6bf6d5c5ff305272",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/lodash/lodash",
+   "version": "4.1.2"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "lodash.isequal-4.5.0.tgz",
+     "integrity": "sha512-pDo3lu8Jhfjqls6GkMgpahsF9kCyayhgykjyLMNFTKWrpVdAQtYyB4muAMWozBB4ig/dtWAmsMxLEI8wuz+DYQ==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "John-David Dalton",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "lodash.isequal",
+   "package_url": "https://www.npmjs.com/package/lodash.isequal/v/4.5.0",
+   "scopes": [
+    "desktop-shell"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "e159c6d48c989185448658f276375bfb2300362ec6d4ae5525a2d49c4bcb947d",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/lodash/lodash",
+   "version": "4.5.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "loose-envify-1.4.0.tgz",
+     "integrity": "sha512-lyuxPGr/Wfhrlem2CL/UcnUc1zcqKAImBDzukY7Y5F/yQiNdko6+fRLevlw1HgMySw7f611UIY408EtxRSoK3Q==",
+     "integrity_source": "Paketindex",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Andres Suarez",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "loose-envify",
+   "package_url": "https://www.npmjs.com/package/loose-envify/v/1.4.0",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "4eb7543b08d955a6d23fcc224601d43ff566e775be918805e26210d7f6eb4893",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/zertosh/loose-envify",
+   "version": "1.4.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "motion-dom-11.18.1.tgz",
+     "integrity": "sha512-g76KvA001z+atjfxczdRtw/RXOM3OMSdd1f4DL77qCTF/+avrRJiawSG4yDibEQ215sr9kpinSlX2pCTJ9zbhw==",
+     "integrity_source": "Paketindex",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Matt Perry",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "motion-dom",
+   "package_url": "https://www.npmjs.com/package/motion-dom/v/11.18.1",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "1bf0dc3f7727723e5a032ed12164a47cf92c05204cb1a3485f123c24e2833ed1",
+     "path": "package/LICENSE.md",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/motiondivision/motion",
+   "version": "11.18.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "motion-utils-11.18.1.tgz",
+     "integrity": "sha512-49Kt+HKjtbJKLtgO/LKj9Ld+6vw9BjH5d9sc40R/kVyH8GLAXgT42M2NnuPcJNuA3s9ZfZBUcwIgpmZWGEE+hA==",
+     "integrity_source": "Paketindex",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Matt Perry",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "motion-utils",
+   "package_url": "https://www.npmjs.com/package/motion-utils/v/11.18.1",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "1bf0dc3f7727723e5a032ed12164a47cf92c05204cb1a3485f123c24e2833ed1",
+     "path": "package/LICENSE.md",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/motiondivision/motion",
+   "version": "11.18.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "ms-2.1.3.tgz",
+     "integrity": "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": null,
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "ms",
+   "package_url": "https://www.npmjs.com/package/ms/v/2.1.3",
+   "scopes": [
+    "desktop-shell"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "1662fae9b5314d11cf51284e2dcd1f006a354f7343f08712a730fcff9a359801",
+     "path": "package/license.md",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/vercel/ms",
+   "version": "2.1.3"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "object-assign-4.1.1.tgz",
+     "integrity": "sha512-rJgTQnkUnH1sFw8yT6VSU3zD3sWmu6sZhIseY8VX+GRu3P6F7Fu+JNDoXfklElbLJSnc3FUQHVe4cU5hj+BcUg==",
+     "integrity_source": "Paketindex",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Sindre Sorhus",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "object-assign",
+   "package_url": "https://www.npmjs.com/package/object-assign/v/4.1.1",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "6fb9754611c20f6649f68805e8c990e83261f29316e29de9e6cedae607b8634c",
+     "path": "package/license",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/sindresorhus/object-assign",
+   "version": "4.1.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "prop-types-15.8.1.tgz",
+     "integrity": "sha512-oj87CgZICdulUohogVAR7AjlC0327U4el4L6eAvOqCeudMDVU0NThNaV+b9Df4dXgSP1gXMTnPdhfe/2qDH5cg==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": null,
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "prop-types",
+   "package_url": "https://www.npmjs.com/package/prop-types/v/15.8.1",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "f657f99d3fb9647db92628e96007aabb46e5f04f33e49999075aab8e250ca7ce",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/facebook/prop-types",
+   "version": "15.8.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "react-18.3.1.tgz",
+     "integrity": "sha512-wS+hAgJShR0KhEvPJArfuPVN1+Hz1t0Y6n5jLrGQbkb4urgPE/0Rve+1kMB1v/oWgHgm4WIcV+i7F2pTVj+2iQ==",
+     "integrity_source": "Paketindex",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": null,
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "react",
+   "package_url": "https://www.npmjs.com/package/react/v/18.3.1",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "52412d7bc7ce4157ea628bbaacb8829e0a9cb3c58f57f99176126bc8cf2bfc85",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/facebook/react",
+   "version": "18.3.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "react-dom-18.3.1.tgz",
+     "integrity": "sha512-5m4nQKp+rZRb09LNH59GM4BxTh9251/ylbKIbpe7TpGxfJ+9kv6BLkLBXIjjspbgbnIBNqlI23tRnTWT0snUIw==",
+     "integrity_source": "Paketindex",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": null,
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "react-dom",
+   "package_url": "https://www.npmjs.com/package/react-dom/v/18.3.1",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "52412d7bc7ce4157ea628bbaacb8829e0a9cb3c58f57f99176126bc8cf2bfc85",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/facebook/react",
+   "version": "18.3.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "react-is-16.13.1.tgz",
+     "integrity": "sha512-24e6ynE2H+OKt4kqsOvNd8kBpV65zoxbA4BVsEOB3ARVWQki/DHzaUoC5KuON/BiccDaCCTZBuOcfZs70kR8bQ==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": null,
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "react-is",
+   "package_url": "https://www.npmjs.com/package/react-is/v/16.13.1",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "52412d7bc7ce4157ea628bbaacb8829e0a9cb3c58f57f99176126bc8cf2bfc85",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/facebook/react",
+   "version": "16.13.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "react-is-18.3.1.tgz",
+     "integrity": "sha512-/LLMVyas0ljjAtoYiPqYiL8VWXzUUdThrmU5+n20DZv+a+ClRoevUzw5JxU+Ieh5/c87ytoTBV9G1FiKfNJdmg==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": null,
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "react-is",
+   "package_url": "https://www.npmjs.com/package/react-is/v/18.3.1",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "52412d7bc7ce4157ea628bbaacb8829e0a9cb3c58f57f99176126bc8cf2bfc85",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/facebook/react",
+   "version": "18.3.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "react-router-7.18.7.tgz",
+     "integrity": "sha512-nXl672FFobymVY/Ywbo0DnlXV/+VXOB5pOslCeuVqoegwwL7sau2yASdyGoWHvPRxAoqUBrAiFZRdli4nT7Wow==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Remix Software",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "react-router",
+   "package_url": "https://www.npmjs.com/package/react-router/v/7.18.7",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "77c9ee6a9c5d5782fb0c50b50d101189116314c14f7df0a1b0d385fc96a7ba49",
+     "path": "package/LICENSE.md",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/remix-run/react-router",
+   "version": "7.18.7"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "react-router-dom-7.18.7.tgz",
+     "integrity": "sha512-EBWBKV1TjvScebAIvidowN0Bfh9Bg7p54IDBRVJkFXz0wBKTBblDNLxUvCewx/GdzTiC7VWV/MOjWqsLWEMygA==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Remix Software",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "react-router-dom",
+   "package_url": "https://www.npmjs.com/package/react-router-dom/v/7.18.7",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "77c9ee6a9c5d5782fb0c50b50d101189116314c14f7df0a1b0d385fc96a7ba49",
+     "path": "package/LICENSE.md",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/remix-run/react-router",
+   "version": "7.18.7"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "react-smooth-4.0.4.tgz",
+     "integrity": "sha512-gnGKTpYwqL0Iii09gHobNolvX4Kiq4PKx6eWBCYYix+8cdw+cGo3do906l1NBPKkSWx1DghC1dlWG9L2uGd61Q==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "JasonHzq",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "react-smooth",
+   "package_url": "https://www.npmjs.com/package/react-smooth/v/4.0.4",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "258fe95d585e52a42eb5bec05b103a78400532103c4d01f94bc4cfca59486540",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/recharts/react-smooth",
+   "version": "4.0.4"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "react-transition-group-4.4.5.tgz",
+     "integrity": "sha512-pZcd1MCJoiKiBR2NRxeCRg13uCXbydPnmB4EOeRrY7480qNWO8IIgQG6zlDkm6uRMsURXPuKq0GWtiM59a5Q6g==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": null,
+    "classifiers": [],
+    "license": null,
+    "license_expression": "BSD-3-Clause"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "react-transition-group",
+   "package_url": "https://www.npmjs.com/package/react-transition-group/v/4.4.5",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "BSD-3-Clause",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "b9adc17ad75a847d8743be2843935f0842a0ea4f45e7b0c7e17ed0be98614b9b",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/reactjs/react-transition-group",
+   "version": "4.4.5"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "recharts-2.15.4.tgz",
+     "integrity": "sha512-UT/q6fwS3c1dHbXv2uFgYJ9BMFHu3fwnd7AYZaEQhXuYQ4hgsxLvsUXzGdKeZrW5xopzDCvuA2N41WJ88I7zIw==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "recharts group",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "recharts",
+   "package_url": "https://www.npmjs.com/package/recharts/v/2.15.4",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "e65e92a0a65f60ce02250fabb81a3211a77289c2ca097b209b4a3e3448ca6f91",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/recharts/recharts",
+   "version": "2.15.4"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "recharts-scale-0.4.5.tgz",
+     "integrity": "sha512-kivNFO+0OcUNu7jQquLXAxz1FIwZj8nrj+YkOKc5694NbjCvcT6aSZiIzNzd2Kul4o4rTto8QVR9lMNtxD4G1w==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "recharts group",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "recharts-scale",
+   "package_url": "https://www.npmjs.com/package/recharts-scale/v/0.4.5",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "cb1807b286073f87a9f18953903f0172baccc06662e38a9d1726292b6324cc04",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/recharts/recharts-scale",
+   "version": "0.4.5"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "sax-1.6.0.tgz",
+     "integrity": "sha512-6R3J5M4AcbtLUdZmRv2SygeVaM7IhrLXu9BmnOGmmACak8fiUtOsYNWUS4uK7upbmHIBbLBeFeI//477BKLBzA==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Isaac Z. Schlueter",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "BlueOak-1.0.0"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "sax",
+   "package_url": "https://www.npmjs.com/package/sax/v/1.6.0",
+   "scopes": [
+    "desktop-shell"
+   ],
+   "shipped": true,
+   "spdx": "BlueOak-1.0.0",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "8a1af140fdfbf5afd3df27f7e662f989c5b963a300020dfafce42033cae9e004",
+     "path": "package/LICENSE.md",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/isaacs/sax-js",
+   "version": "1.6.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "scheduler-0.23.2.tgz",
+     "integrity": "sha512-UOShsPwz7NrMUqhR6t0hWjFduvOzbtv7toDH1/hIrfRNIDBnnBWd0CwJTGvTpngVlmwGCdP9/Zl/tVrDqcuYzQ==",
+     "integrity_source": "Paketindex",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": null,
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "scheduler",
+   "package_url": "https://www.npmjs.com/package/scheduler/v/0.23.2",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "52412d7bc7ce4157ea628bbaacb8829e0a9cb3c58f57f99176126bc8cf2bfc85",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/facebook/react",
+   "version": "0.23.2"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "semver-7.7.4.tgz",
+     "integrity": "sha512-vFKC2IEtQnVhpT78h1Yp8wzwrf8CM+MzKMHGJZfBtzhZNycRFnXsHk6E5TxIkkMsgNS7mdX3AGB7x2QM2di4lA==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "GitHub Inc.",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "ISC"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "semver",
+   "package_url": "https://www.npmjs.com/package/semver/v/7.7.4",
+   "scopes": [
+    "desktop-shell"
+   ],
+   "shipped": true,
+   "spdx": "ISC",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "4ec3d4c66cd87f5c8d8ad911b10f99bf27cb00cdfcff82621956e379186b016b",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/npm/node-semver",
+   "version": "7.7.4"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "set-cookie-parser-2.7.3.tgz",
+     "integrity": "sha512-irZHtTqurLna57KQG/s+fzOwv/J6XSH4cs8M/vsrY3uCaQ3S6+QJguAH0WdN47SXlk82voMZ4naWMQf8fdEoIg==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Nathan Friedly",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "set-cookie-parser",
+   "package_url": "https://www.npmjs.com/package/set-cookie-parser/v/2.7.3",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "c5c6c5183a789d122f267c405f685037efb87e27fcde28ab1dd7378a2d2f5962",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/nfriedly/set-cookie-parser",
+   "version": "2.7.3"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "tiny-invariant-1.3.3.tgz",
+     "integrity": "sha512-+FbBPE1o9QAYvviau/qC5SE3caw21q3xkvWKBtja5vgqOWIHHJ3ioaq1VPfn/Szqctz2bU/oYeKd9/z5BL+PVg==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Alex Reardon",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "tiny-invariant",
+   "package_url": "https://www.npmjs.com/package/tiny-invariant/v/1.3.3",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "f4e18aba04bb3e39a492dd49ee4843c33318bbd6dcb397853c6d42238f4329f6",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/alexreardon/tiny-invariant",
+   "version": "1.3.3"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "tiny-typed-emitter-2.1.0.tgz",
+     "integrity": "sha512-qVtvMxeXbVej0cQWKqVSSAHmKZEHAvxdF8HEUBFWts8h+xEo5m/lEiPakuyZ3BnCBjOD8i24kzNOiOLLgsSxhA==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Zurab Benashvili",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "tiny-typed-emitter",
+   "package_url": "https://www.npmjs.com/package/tiny-typed-emitter/v/2.1.0",
+   "scopes": [
+    "desktop-shell"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "4b3faf884ee71eec3df920b66c98fc6618af28e824cf3a32ef3d8774048cc76d",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/binier/tiny-typed-emitter",
+   "version": "2.1.0"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "tslib-2.8.1.tgz",
+     "integrity": "sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w==",
+     "integrity_source": "Paketindex",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Microsoft Corp.",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "0BSD"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "tslib",
+   "package_url": "https://www.npmjs.com/package/tslib/v/2.8.1",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "0BSD",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "f8b254da37e08406ccb6c9d8321ef584d1b22f44f9e12d5436325aeea0e6d60b",
+     "path": "package/CopyrightNotice.txt",
+     "targets": [
+      "npm"
+     ]
+    },
+    {
+     "id": "5989359645911c04a140c49d89496b13feca980bbf36d2250a12d3b9d06250d6",
+     "path": "package/LICENSE.txt",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/Microsoft/tslib",
+   "version": "2.8.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "universalify-2.0.1.tgz",
+     "integrity": "sha512-gptHNQghINnc/vTGIk0SOFGFNXw7JVrlRUtConJRlvaw6DuX0wO5Jeko9sWrMBhh+PsYAZ7oXAiOnf/UKogyiw==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Ryan Zimmerman",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "universalify",
+   "package_url": "https://www.npmjs.com/package/universalify/v/2.0.1",
+   "scopes": [
+    "desktop-shell"
+   ],
+   "shipped": true,
+   "spdx": "MIT",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "3fda5977c0904e226190b4e21d64340c1731e2142d6fe5f3dee0090a216b8b63",
+     "path": "package/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/RyanZim/universalify",
+   "version": "2.0.1"
+  },
+  {
+   "artifacts": [
+    {
+     "filename": "victory-vendor-36.9.2.tgz",
+     "integrity": "sha512-PnpQQMuxlwYdocC8fIJqVXvkeViHYzotI+NJrCuav0ZYFoq912ZHBk3mCeuj+5/VpodOjPe1z0Fk2ihgzlXqjQ==",
+     "integrity_source": "Lockdatei",
+     "target": "npm"
+    }
+   ],
+   "declared": {
+    "author": "Formidable",
+    "classifiers": [],
+    "license": null,
+    "license_expression": "MIT AND ISC"
+   },
+   "ecosystem": "npm",
+   "marker": "",
+   "name": "victory-vendor",
+   "package_url": "https://www.npmjs.com/package/victory-vendor/v/36.9.2",
+   "scopes": [
+    "reporting"
+   ],
+   "shipped": true,
+   "spdx": "MIT AND ISC",
+   "spdx_source": "package.json im Tarball (gleich Lockdatei)",
+   "texts": [
+    {
+     "id": "faa682e3e430941f958d26180458f5934a62f58dac4d70ccdd15608c15d0f884",
+     "path": "package/lib-vendor/d3-array/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    },
+    {
+     "id": "faa682e3e430941f958d26180458f5934a62f58dac4d70ccdd15608c15d0f884",
+     "path": "package/lib-vendor/d3-color/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    },
+    {
+     "id": "b989d9085148d21ff64a75e14462aefa06b2589a55553b07b1460c70081c7d08",
+     "path": "package/lib-vendor/d3-ease/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    },
+    {
+     "id": "e008c5e25a6be382593089c29bfabbc553c6378eee02895aec46ce396cc404ee",
+     "path": "package/lib-vendor/d3-format/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    },
+    {
+     "id": "e008c5e25a6be382593089c29bfabbc553c6378eee02895aec46ce396cc404ee",
+     "path": "package/lib-vendor/d3-interpolate/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    },
+    {
+     "id": "0ab21426fad1e8b819ea8ab4c7faf5a24d4fca9c01572fe722490d600bba0d22",
+     "path": "package/lib-vendor/d3-path/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    },
+    {
+     "id": "e008c5e25a6be382593089c29bfabbc553c6378eee02895aec46ce396cc404ee",
+     "path": "package/lib-vendor/d3-scale/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    },
+    {
+     "id": "e008c5e25a6be382593089c29bfabbc553c6378eee02895aec46ce396cc404ee",
+     "path": "package/lib-vendor/d3-shape/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    },
+    {
+     "id": "e008c5e25a6be382593089c29bfabbc553c6378eee02895aec46ce396cc404ee",
+     "path": "package/lib-vendor/d3-time-format/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    },
+    {
+     "id": "e008c5e25a6be382593089c29bfabbc553c6378eee02895aec46ce396cc404ee",
+     "path": "package/lib-vendor/d3-time/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    },
+    {
+     "id": "e008c5e25a6be382593089c29bfabbc553c6378eee02895aec46ce396cc404ee",
+     "path": "package/lib-vendor/d3-timer/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    },
+    {
+     "id": "ad6cf57648385d6c40a29f73c55e42922dd793823df5ea265ccd834873bf09b9",
+     "path": "package/lib-vendor/d3-voronoi/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    },
+    {
+     "id": "9ea8903938dab5f12c4572d60725069bec2d1b0dc3bcc210b09bae946a5ebb1f",
+     "path": "package/lib-vendor/internmap/LICENSE",
+     "targets": [
+      "npm"
+     ]
+    }
+   ],
+   "url": "https://github.com/FormidableLabs/victory",
+   "version": "36.9.2"
+  }
+ ],
+ "schema": 1
+}

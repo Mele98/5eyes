@@ -15,8 +15,8 @@ Fachentscheid (User, 2026-10-18): Vorsorge wird deterministisch nominal
 fortgeschrieben (3a-/FZ-Konto 0 %, -Wertschriften 3 %, Police Rueckkaufswert ->
 garantierter Ablaufwert, BVG erfasster Zins / 0 %) und beim Bezug GENAU EINMAL
 freies Vermoegen. Kapitalbezugssteuer (User-Entscheid 2026-10-18): pro Position
-erfasst (CHF-Betrag hat Vorrang vor Satz), sonst defensiv 10 % fuer 3a/FZ/BVG,
-3b-Policen 0 % -- unabhaengig vom Steuerdomizil des Mandats. Ein mit der Position verknuepfter WealthInflow IST der
+erfasst (CHF-Betrag hat Vorrang vor Satz); H301-01 (Owner-Entscheid 2026-12-21):
+ohne Angabe kein Abzug ("nicht berücksichtigt") -- unabhaengig vom Steuerdomizil des Mandats. Ein mit der Position verknuepfter WealthInflow IST der
 Bezug (automatischer Bezug entfaellt).
 """
 from __future__ import annotations
@@ -123,15 +123,16 @@ def _total_summary(positions):
 def test_3a_konto_default_zero_rate_paid_out_once():
     foundation = _foundation([_pension()])
     assert foundation["pension_series_rappen"] == [100_000, 100_000, 100_000, 0, 0, 0]
-    # 100'000 brutto - 10 % Default-Kapitalbezugssteuer
-    assert foundation["pension_payout_series_rappen"] == [0, 0, 90_000, 0, 0]
+    # H301-01: ohne Steuerangabe kein Abzug (vorher 10 % Default -> 90'000)
+    assert foundation["pension_payout_series_rappen"] == [0, 0, 100_000, 0, 0]
 
 
 def test_3a_wertschriften_default_three_percent_nominal():
     foundation = _foundation([_pension(pension_vehicle="Wertschriften")])
     assert foundation["pension_series_rappen"] == [100_000, 103_000, 106_090, 0, 0, 0]
     # Bezug Offset 2 entnimmt den Wert, den die Position in Serie[3] haette
-    assert foundation["pension_payout_series_rappen"] == [0, 0, 109_273 - 10_927, 0, 0]
+    # H301-01: ohne Steuerangabe kein Abzug (vorher 109'273 - 10'927 Default)
+    assert foundation["pension_payout_series_rappen"] == [0, 0, 109_273, 0, 0]
 
 
 def test_recorded_rate_overrides_default():
@@ -172,13 +173,13 @@ def test_bvg_is_only_projected_no_automatic_payout():
 def test_payout_year_from_birth_year_and_retirement_age():
     pos = _pension(liquidity_available_from=None, pension_retirement_age=64)
     foundation = _foundation([pos], mandate=_mandate(client_birth_year=START + 1 - 64))
-    assert foundation["pension_payout_series_rappen"] == [0, 90_000, 0, 0, 0]
+    assert foundation["pension_payout_series_rappen"] == [0, 100_000, 0, 0, 0]  # H301-01: kein Default-Abzug
 
 
 def test_payout_year_falls_back_to_mandate_retirement_year():
     pos = _pension(liquidity_available_from=None)
     foundation = _foundation([pos], mandate=_mandate(retirement_year=START + 3))
-    assert foundation["pension_payout_series_rappen"] == [0, 0, 0, 90_000, 0]
+    assert foundation["pension_payout_series_rappen"] == [0, 0, 0, 100_000, 0]  # H301-01: kein Default-Abzug
 
 
 def test_without_payout_year_position_stays_bound_and_is_disclosed():
@@ -200,16 +201,18 @@ def test_no_pension_positions_keep_foundation_contract_unchanged():
 # ---------------------------------------------------------------------------
 
 
-def test_default_lumpsum_tax_is_ten_percent_without_tax_domicile():
+def test_missing_lumpsum_tax_is_not_considered_without_tax_domicile():
+    """H301-01 (Owner-Entscheid 2026-12-21): ohne Angabe kein Abzug, offengelegt
+    als "nicht berücksichtigt" (vorher Default 10 %, defensiv -> 90'000)."""
     projection = _projection([_pension()])
-    assert projection.payout_series_rappen == [0, 0, 90_000, 0, 0]
-    assert any("Kapitalbezugssteuer CHF 100 (Default 10 %, defensiv)" in n for n in projection.notes)
+    assert projection.payout_series_rappen == [0, 0, 100_000, 0, 0]
+    assert any("Kapitalbezugssteuer nicht berücksichtigt (keine Angabe)" in n for n in projection.notes)
 
 
-def test_default_ignores_mandate_tax_regime():
+def test_missing_tax_ignores_mandate_tax_regime():
     """Das Steuermodul (CH pauschal 6 %) wird fuer den Vorsorgebezug nicht verwendet."""
     foundation = _foundation([_pension()], mandate=_mandate(tax_jurisdiction="CH"))
-    assert foundation["pension_payout_series_rappen"] == [0, 0, 90_000, 0, 0]
+    assert foundation["pension_payout_series_rappen"] == [0, 0, 100_000, 0, 0]
 
 
 def test_recorded_lumpsum_tax_amount_is_used_and_disclosed():
@@ -294,7 +297,8 @@ def test_linked_manual_inflow_suppresses_automatic_payout():
 
 
 def test_automatic_payout_counts_exactly_once_in_total_and_advisory_paths():
-    positions = [_cash(), _pension()]
+    # H301-01: Steuer als Kundeneingabe erfasst (10 %), damit die Steuerwirkung sichtbar bleibt.
+    positions = [_cash(), _pension(pension_lumpsum_tax_bps=1000)]
     cashflows, foundation = _cashflows(positions)
     result = _deterministic(
         cma=_zero_cma(), cashflows=cashflows,
@@ -332,7 +336,8 @@ def test_monte_carlo_total_paths_follow_deterministic_pension(monkeypatch):
     cma = _zero_cma()
     cma.bonds_chf_ig_vol_bps = 500
     cma.equity_ch_vol_bps = 1500
-    positions = [_cash(), _pension(pension_vehicle="Wertschriften")]
+    # H301-01: Steuer als Kundeneingabe erfasst (10 %), Erwartungswerte unveraendert.
+    positions = [_cash(), _pension(pension_vehicle="Wertschriften", pension_lumpsum_tax_bps=1000)]
     cashflows, foundation = _cashflows(positions)
     result = _monte_carlo(
         monkeypatch=monkeypatch, cma=cma, cashflows=cashflows,
@@ -386,6 +391,7 @@ def test_load_allocation_inputs_books_automatic_payout(session_factory):  # noqa
             position_type="Vorsorge", assignment="Anderes Vermögen",
             current_value_rappen=80_000_00, currency="CHF", pension_type="Säule 3a",
             liquidity_available_from=f"{start_year + 3}-03-31",
+            pension_lumpsum_tax_bps=1000,  # H301-01: Steuer als Kundeneingabe
             is_active=1, created_at=_now(), updated_at=_now(),
         ))
         session.flush()
@@ -399,6 +405,6 @@ def test_load_allocation_inputs_books_automatic_payout(session_factory):  # noqa
             inputs["inflow_projection_series_rappen"], baseline["inflow_projection_series_rappen"],
         )
     ]
-    assert delta[3] == 80_000_00 - 8_000_00  # 10 % Default-Kapitalbezugssteuer
+    assert delta[3] == 80_000_00 - 8_000_00  # 10 % erfasste Kapitalbezugssteuer
     assert sum(delta) == delta[3]
     assert any("3a Konto" in note for note in inputs["total_summary"].assumption_notes)
