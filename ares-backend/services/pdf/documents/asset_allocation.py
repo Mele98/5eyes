@@ -273,7 +273,7 @@ def _reserve_summary_rows(strategy_total: int, reserve: int, base_currency: str,
         return [label, pct, *pad, _format_amount(amount, base_currency)]
 
     return [
-        _row(STRATEGY_TOTAL_LABEL, "100%", strategy_total),
+        _row(STRATEGY_TOTAL_LABEL, "100 %", strategy_total),
         _row(RESERVE_ROW_LABEL, "\u2013", reserve),
         _row(ADVISORY_TOTAL_LABEL, "", strategy_total + reserve),
     ]

@@ -24,6 +24,7 @@ from core.customer_terms import (
     STRESS_RECOVERY_SHORT_LABEL,
     stress_note_blocks,
     stress_recovery_text,
+    valuation_as_of_text,
     READONLY_VIEW_MODE, STRESS_NOTE_HEADINGS, customer_notice_text, customer_term,
     customer_decision_footer_label, is_final_document, normalize_mode, short_reference,
 )
@@ -1009,8 +1010,9 @@ def _build_wealth_summary_block(wealth: dict, styles: dict, *, currency: str = "
     if wealth.get("valuation_as_of"):
         rows.append((
             "Bewertungsstand",
-            # PK-06: kein interner Hash im Kundendokument (FX-Basis nur im Audit).
-            _safe_string(wealth.get("valuation_as_of")),
+            # PK-06/CCX-P3: Kursbasis als neutrale Pruefnummer, kein «FX-Basis»-Etikett.
+            _safe_string(valuation_as_of_text(
+                wealth.get("valuation_as_of"), wealth.get("fx_basis_hash"))),
         ))
     if isinstance(wealth.get("fx_status"), dict):
         rows.append(("Hinweis", _safe_string(

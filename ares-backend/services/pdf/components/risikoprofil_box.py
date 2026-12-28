@@ -60,7 +60,7 @@ def make_risikoprofil_box(
         # (Spalte 58 mm abzueglich 2 x 10 pt Innenabstand).
         size = fit_word_font_size(profile_label, FONT_BOLD, 16, LEFT_COLUMN_WIDTH - 20)
         left_content.append(Paragraph(
-            f'<para align="center"><font name="{FONT_BOLD}" size="{size:.1f}" color="#0f172a">'
+            f'<para align="center"><font name="{FONT_BOLD}" size="{size}" color="#0f172a">'
             f'{_esc(profile_label)}</font></para>',
             _para_size(size, after=0),
         ))

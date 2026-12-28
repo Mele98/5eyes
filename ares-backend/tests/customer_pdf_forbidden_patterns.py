@@ -29,8 +29,8 @@ CUSTOMER_PDF_FORBIDDEN_PATTERNS: tuple[tuple[str, str, str], ...] = (
     ("band-raw-format", r"\(Band:", "Rohformat «(Band: 60.0%-75.0%)»"),
     ("zero-start-capital", r"Startkapital:?\s*CHF 0\b", "gesperrter Backtest zeigt kein Startkapital CHF 0"),
     # Produkt-/Klassennamen wie «Obligationen Global Hedged» und die Anlageform
-    # «Hedge-Fonds» sind Eigennamen, kein Beratungstext.
-    ("hedging", r"Hedging|\bHedge\b(?!-Fonds)", "Fachjargon statt «Absicherung»"),
+    # «Hedge-Fonds» / «Hedge Funds» sind Eigennamen, kein Beratungstext.
+    ("hedging", r"Hedging|\bHedge\b(?!-Fonds| Funds)", "Fachjargon statt «Absicherung»"),
 )
 
 _COMPILED = tuple((name, re.compile(pattern), why) for name, pattern, why in CUSTOMER_PDF_FORBIDDEN_PATTERNS)

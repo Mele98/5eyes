@@ -18,6 +18,7 @@ extrahierten Text und an den Seiten:
 from __future__ import annotations
 
 import re
+from io import BytesIO
 
 import pytest
 
@@ -83,28 +84,102 @@ def _render(session_factory, case: str, monkeypatch) -> dict[str, bytes]:  # noq
 
 
 def _pages(pdf: bytes) -> list[str]:
-    import pymupdf
+    from pypdf import PdfReader
 
-    with pymupdf.open(stream=pdf, filetype="pdf") as doc:
-        return [page.get_text() for page in doc]
+    return [page.extract_text() for page in PdfReader(BytesIO(pdf)).pages]
+
+
+# Geometrie ohne zusaetzliche Abhaengigkeit: pypdf-Inhaltsstrom (Textmatrix,
+# Pfade, XObjects) in Seitenkoordinaten von oben.
+
+
+def _mul(a, b):
+    return [a[0]*b[0]+a[1]*b[2], a[0]*b[1]+a[1]*b[3], a[2]*b[0]+a[3]*b[2], a[2]*b[1]+a[3]*b[3],
+            a[4]*b[0]+a[5]*b[2]+b[4], a[4]*b[1]+a[5]*b[3]+b[5]]
+
+
+def _pt(m, x, y):
+    return m[0]*x+m[2]*y+m[4], m[1]*x+m[3]*y+m[5]
+
+
+def _boxes(page):
+    height = float(page.mediabox.height)
+    boxes = []
+
+    def text_visitor(text, cm, tm, font_dict, font_size):
+        if not text.strip() or text.strip() == "ENTWURF":
+            return
+        m = _mul(tm, cm)
+        x, y = m[4], m[5]
+        size = float(font_size or 0) * (abs(m[3]) or 1.0)
+        boxes.append(("t", height - y - size, height - y + size * 0.25, 10.0))
+
+    page.extract_text(visitor_text=text_visitor)
+    resources = page.get("/Resources") or {}
+    _walk(page.get_contents(), page.pdf, resources, [1, 0, 0, 1, 0, 0], height, boxes)
+    return boxes, float(page.mediabox.width), height
+
+
+def _walk(contents, pdf, resources, ctm, height, boxes, depth=0):
+    from pypdf.generic import ContentStream
+
+    if contents is None or depth > 4:
+        return
+    stream = ContentStream(contents, pdf)
+    stack, path = [], []
+    xobjects = (resources.get("/XObject") or {}) if resources else {}
+    for operands, op in stream.operations:
+        if op == b"q":
+            stack.append(list(ctm))
+        elif op == b"Q":
+            ctm = stack.pop() if stack else ctm
+        elif op == b"cm":
+            ctm = _mul([float(v) for v in operands], ctm)
+        elif op in (b"m", b"l"):
+            path.append(_pt(ctm, float(operands[0]), float(operands[1])))
+        elif op == b"c":
+            path.append(_pt(ctm, float(operands[4]), float(operands[5])))
+        elif op in (b"v", b"y"):
+            path.append(_pt(ctm, float(operands[2]), float(operands[3])))
+        elif op == b"re":
+            x, y, w, h = (float(v) for v in operands)
+            path += [_pt(ctm, x, y), _pt(ctm, x + w, y + h)]
+        elif op in (b"S", b"s", b"f", b"F", b"f*", b"B", b"B*", b"b", b"b*"):
+            if path:
+                xs = [p[0] for p in path]
+                ys = [p[1] for p in path]
+                boxes.append(("d", height - max(ys), height - min(ys), max(xs) - min(xs)))
+            path = []
+        elif op == b"n":
+            path = []
+        elif op == b"Do":
+            xo = xobjects.get(operands[0])
+            if xo is None:
+                continue
+            xo = xo.get_object()
+            if xo.get("/Subtype") == "/Form":
+                matrix = [float(v) for v in xo.get("/Matrix", [1, 0, 0, 1, 0, 0])]
+                _walk(xo, pdf, xo.get("/Resources") or resources, _mul(matrix, ctm), height, boxes, depth + 1)
+            else:
+                pts = [_pt(ctm, 0, 0), _pt(ctm, 1, 1)]
+                ys = [p[1] for p in pts]
+                xs = [p[0] for p in pts]
+                boxes.append(("d", height - max(ys), height - min(ys), max(xs) - min(xs)))
 
 
 def _fill(page) -> float:
     """Belegter Anteil der Hoehe zwischen Kopf (10 %) und Fuss (92 %):
-    Vereinigung der Textbloecke und Zeichnungen, ohne Wasserzeichen und
-    seitenbreite Trennlinien."""
-    height, width = page.rect.height, page.rect.width
+    Vereinigung der Textzeilen und Zeichnungen (pypdf-Inhaltsstrom), ohne
+    Wasserzeichen und seitenbreite Trennlinien."""
+    boxes, width, height = _boxes(page)
     top, bottom = height * 0.10, height * 0.92
     spans = []
-    for x0, y0, x1, y1, text, *_ in page.get_text("blocks"):
-        if text.strip() == "ENTWURF" or y1 < top or y0 > bottom:
+    for kind, y0, y1, w in boxes:
+        if y1 < top or y0 > bottom:
+            continue
+        if kind == "d" and ((y1 - y0 < 1 and w > width * 0.8) or w < 2):
             continue
         spans.append((max(y0, top), min(y1, bottom)))
-    for drawing in page.get_drawings():
-        rect = drawing["rect"]
-        if (rect.height < 1 and rect.width > width * 0.8) or rect.y1 < top or rect.y0 > bottom or rect.width < 2:
-            continue
-        spans.append((max(rect.y0, top), min(rect.y1, bottom)))
     spans.sort()
     total, current = 0.0, None
     for a, b in spans:
@@ -135,16 +210,16 @@ def test_customer_pdfs_have_no_internal_texts(session_factory, case, monkeypatch
 
 @pytest.mark.parametrize("case", CASES)
 def test_no_filler_pages(session_factory, case, monkeypatch):  # noqa: F811
-    import pymupdf
+    from pypdf import PdfReader
 
     docs = _render(session_factory, case, monkeypatch)
     low = []
     for name, pdf in docs.items():
-        with pymupdf.open(stream=pdf, filetype="pdf") as doc:
-            for index in range(1, len(doc) - 1):  # Deckblatt und letzte Seite ausgenommen
-                fill = _fill(doc[index])
-                if fill < MIN_FILL:
-                    low.append(f"{name} S.{index + 1}: {fill:.0%}")
+        pages = PdfReader(BytesIO(pdf)).pages
+        for index in range(1, len(pages) - 1):  # Deckblatt und letzte Seite ausgenommen
+            fill = _fill(pages[index])
+            if fill < MIN_FILL:
+                low.append(f"{name} S.{index + 1}: {fill:.0%}")
     assert not low, low
 
 

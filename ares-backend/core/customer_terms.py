@@ -268,6 +268,14 @@ def document_check_number_text(audit_hash) -> str:
     return f"{DOCUMENT_CHECK_NUMBER_LABEL} {value[:12]}" if value else ""
 
 
+def valuation_as_of_text(as_of, fx_basis_hash=None) -> str:
+    """PK-06/CCX-P3: Bewertungsstand mit neutraler Pruefnummer der Kursbasis
+    (erste 12 Zeichen), ohne internes Etikett «FX-Basis»."""
+    text = str(as_of or "").strip()
+    check = document_check_number_text(fx_basis_hash)
+    return f"{text} · Kursbasis {check}" if text and check else text
+
+
 # --- H285-04: Anlagehorizont im Wortlaut der Fragebogen-Antwort -----------------
 #
 # Frage 8 bietet «3 bis 5 Jahre» und «5 bis 7 Jahre» an; gespeichert wird die
