@@ -227,8 +227,9 @@ _CUSTOMER_NOTICE_REPLACEMENTS = {
 # jeder folgende Satz bleiben vollstaendig (nie «… prüfen und.»).
 #: Einschub, der ersatzlos entfaellt (der Satz laeuft danach weiter).
 _ADVISOR_INSTRUCTION_INSERTS = (" (Tageskurse in der Administration pflegen)",)
-#: Nebensatz bis zum Satzende, der entfaellt («Befund — bitte …»).
-_ADVISOR_INSTRUCTION_CLAUSES = (" — bitte ", " -- bitte ", " -- Produkt-/Positions-Metadaten pflegen")
+#: Gedankenstriche, nach denen eine Anweisung bis zum Satzende entfaellt
+#: («Befund — bitte …», «Befund -- Metadaten pflegen.»).
+_INSTRUCTION_DASHES = (" — ", " -- ")
 #: Anweisungsverben im Infinitiv am Satzende («… Strategie neu berechnen.»).
 _INSTRUCTION_VERBS = ("neu berechnen", "finalisieren", "freigeben", "pflegen", "ausfüllen", "nachtragen",
                       "anlegen", "ergänzen", "korrigieren")
@@ -328,11 +329,7 @@ def _customer_sentence(sentence: str) -> str:
     value = sentence.strip()
     for insert in _ADVISOR_INSTRUCTION_INSERTS:
         value = value.replace(insert, "")
-    for marker in _ADVISOR_INSTRUCTION_CLAUSES:
-        index = value.find(marker)
-        if index > 0:
-            value = value[:index].rstrip(" .,;:-—") + "."
-    for dash in (" -- ", " — "):
+    for dash in _INSTRUCTION_DASHES:
         index = value.find(dash)
         if index > 0 and _is_instruction(value[index + len(dash):]):
             value = value[:index].rstrip(" .,;:-—") + "."
