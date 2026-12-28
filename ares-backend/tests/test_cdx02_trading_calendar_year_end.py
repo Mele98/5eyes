@@ -59,10 +59,7 @@ def _seed(SF, prices, *, source, currency="CHF"):
             for d, close in series.items():
                 s.add(AssetClassPriceHistory(id=str(uuid.uuid4()), asset_class=de, price_date=d,
                                              close_rappen=int(close), currency=currency, source=source,
-                                             created_at=t, updated_at=t,
-                                             # [INT] H-328: belegte Gesamtrendite mit Rohkurs
-                                             raw_close_rappen=int(close), provider="test", symbol="SYN",
-                                             return_basis="TR", adjustment_as_of="2026-12-26T00:00:00"))
+                                             created_at=t, updated_at=t))
         s.commit()
 
 
@@ -451,14 +448,12 @@ def test_admin_status_and_app_show_the_calendar_notice():
 
     src = inspect.getsource(system.get_asset_class_prices_status)
     assert "calendar_maintenance_status(" in src and "trading_calendar_maintenance_notice(" in src
+    assert 'f"Handelskalender: {maintenance}"' in src and 'f"Marktdaten: {legacy}"' in src
     js = (_P(__file__).resolve().parents[2] / "ares-desktop" / "frontend" / "ares-main-12.js").read_text("utf-8")
     body = js[js.index("function renderAdminAssetClassPriceStatus"):]
     body = body[: body.index("\nfunction ")]
     # Text nur als textContent (kein HTML-Einfuegepunkt, H-217-Ratsche).
-    # [INT] H-345 N7 (#1179): die Ueberschrift je Hinweis liefert der Server
-    # («Handelskalender: …», «Marktdaten: …»), die App zeigt den Text unveraendert.
-    assert "payload.trading_calendar.notice" in body and "calEl.textContent = calNotice;" in body
-    assert 'f"Handelskalender: {maintenance}"' in src and 'f"Marktdaten: {legacy}"' in src
+    assert "payload.trading_calendar.notice" in body and "calEl.textContent = calNotice" in body  # H-345 N7: Ueberschrift vom Server
     doc = _P(__file__).resolve().parents[2] / "docs" / "HANDELSKALENDER_JAHRESPFLEGE.md"
     assert "CALENDAR_CONFIRMED_THROUGH_YEAR" in doc.read_text("utf-8")
 

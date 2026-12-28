@@ -81,7 +81,7 @@ Nach dem Deploy sind alle Jahres-Backtests gesperrt, die eine alte automatische 
 3. Administration → Jahresrenditen → «Aus Marktdaten füllen», **ohne** «nur Lücken» (= «überschreiben»). Derselbe Lauf füllt die Hauptreihen **und** die Sub-Anlageklassen (bisher hatte der Sub-Asset-Backfill keinen Aufrufer im Produkt).
 4. Was «überschreiben» bewirkt:
    - Jahre, die nach der Regel «Kurs am letzten Handelstag» belegbar sind, werden neu geschrieben und tragen Platz und Kalenderversion.
-   - Jahre, die nicht mehr belegbar sind (`RETURN_TRADING_CALENDAR_MISSING`, `RETURN_YEAR_END_BAR_MISSING` bei erfolgreichem Abruf, `RETURN_NON_SESSION_BAR_CONFLICT`, Reihe in falscher Währung, kein Katalogeintrag für das Jahr): die alte Zeile wird vollständig mit Grund in `asset_class_annual_returns_quarantine` verschoben (`reason_code = RETURN_LEGACY_ROW_RETIRED`, `row_json.retired_because`) und zählt nicht mehr. Das Jahr fehlt danach; Backtests über dieses Jahr melden die fehlende Rendite.
+   - Jahre, die nicht mehr belegbar sind (`RETURN_TRADING_CALENDAR_MISSING`, `RETURN_YEAR_END_BAR_MISSING` bei erfolgreichem Abruf, `RETURN_NON_SESSION_BAR_CONFLICT`, Reihe in falscher Währung, kein Katalogeintrag für das Jahr), und zwar nur, wenn **keine** Katalogzeile gleich welchen Anbieters das Jahr belegen könnte (H-349 P3-3: Daten ab dem Vorjahr und belegter letzter Handelstag; ein nicht konfigurierter Anbieter zählt mit, ein echter Abruf ohne Kurs widerlegt nur seine eigene Zeile): die alte Zeile wird vollständig mit Grund in `asset_class_annual_return_quarantine` verschoben (`reason_code = RETURN_LEGACY_ROW_RETIRED`, `row_json.retired_because`) und zählt nicht mehr. Das Jahr fehlt danach; Backtests über dieses Jahr melden die fehlende Rendite.
    - Vorübergehende Abruffehler (Anbieter nicht erreichbar) nehmen nie eine Zeile ausser Gebrauch. Ohne «überschreiben» wird nie etwas verschoben.
    - Manuell erfasste Zeilen bleiben unberührt.
 5. Die Meldung nennt «Sub-Anlageklassen: n Werte geschrieben» und die verschobenen Reihen und Jahre; die Prüfspur (Audit) hält `sub_asset_rows_written` und `legacy_rows_retired` fest.
@@ -90,7 +90,22 @@ Nach dem Deploy sind alle Jahres-Backtests gesperrt, die eine alte automatische 
 ### Kalenderbeginn
 
 - **NYSE und LSE ab 1985.**
-  - Jeder Sondertag hat in `trading_calendar.SPECIAL_DAY_SOURCES` eine Fundstelle (H-345 N10), ehrlich gekennzeichnet: **primär** (LSE: London/Belfast Gazette mit Notice-Nummer; NYSE: nur 9.1.2025, ICE-Pressemitteilung), **sekundär** (NYSE 1985, 2001, 2004, 2007, 2012, 2018: Presse bzw. SIFMA, weil die historische NYSE-Schliessungsliste nicht mehr abrufbar ist; Xetra: Eurex-Rundschreiben der Gruppe), **Beleg offen** (NYSE 27.4.1994 Nixon, MLK-Regel ab 1998, Xetra Pfingstmontag 2007/2019–2021, 3.10. 2014/2015/2018/2019): dort ist die einzige Gegenprobe der Tagesvergleich der zwei Referenzbibliotheken. Ein Test verlangt für jeden Sondertag einen Eintrag.
+  - Jeder Sondertag hat in `trading_calendar.SPECIAL_DAY_SOURCES` eine Fundstelle (H-345 N10), ehrlich gekennzeichnet: **primär** (LSE: London/Belfast Gazette mit Notice-Nummer; NYSE: nur 9.1.2025, ICE-Pressemitteilung), **sekundär** (NYSE 1985, 2001, 2004, 2007, 2012, 2018: Presse bzw. SIFMA, weil die historische NYSE-Schliessungsliste nicht mehr abrufbar ist; Xetra: Eurex-Rundschreiben der Gruppe), **Beleg offen** (NYSE 27.4.1994 Nixon, MLK-Regel ab 1998, Xetra Pfingstmontag 2007/2019–2021, 3.10. 2014/2018/2019): dort ist die einzige Gegenprobe der Tagesvergleich der zwei Referenzbibliotheken. Ein Test verlangt für jeden Sondertag einen Eintrag. Der 3.10.2015 war ein Samstag und ist kein Sondertag (H-349 P3-5).
+  - **«Beleg offen» gilt im Code nicht als bestätigter Schliesstag** (H-349): `is_trading_day` liefert dort «nicht belegt», und hängt der letzte Handelstag eines Jahres an einem solchen Tag (zwischen ihm und dem 31.12.), ist das Jahr gesperrt: im Jahresmodus `RETURN_TRADING_CALENDAR_MISSING` mit Datum der unbelegten Schliessung, im Tagesmodus Teiljahr mit Grund «Börsenschliessung vor dem Jahresende nicht belegt». Heute liegt kein solcher Tag am Jahresende (Test); wird ein Beleg gefunden, Eintrag in `SPECIAL_DAY_SOURCES` als primär/sekundär nachtragen.
+  - Links zu den Fundstellen (abgerufen 28.12.2026; im Code ohne Host-Literale wegen des Egress-Manifests):
+    - London/Belfast Gazette: `https://www.thegazette.co.uk/notice/<Notice>` mit L-55541-3 (1999), L-56043-1001 (2002), L-59637-1268656 (2011), L-59806-1377705 (2012), 3326938 (2020), 3673202 (Juni 2022), 4158896 (19.9.2022), 4203714 (2023).
+    - Fox Business: https://www.foxbusiness.com/markets/nyse-closings-are-rare-a-historic-look-back
+    - NBC News: https://www.nbcnews.com/id/wbna5157726 (Reagan), https://www.nbcnews.com/id/wbna16384589 (Ford)
+    - Fortune: https://fortune.com/2018/12/01/nyse-closed-wednesday-bush/
+    - SIFMA: https://www.sifma.org/wp-content/uploads/2017/08/Misc-US-Historical-Holiday-Market-Recommendations-SIFMA.pdf
+    - ICE/NYSE-Pressemitteilung 30.12.2024: ir.theice.com
+    - FINRA Notice to Members 97-94 und 99-08: https://www.finra.org/rules-guidance/notices
+    - Eurex-Rundschreiben (Gruppe Deutsche Börse, Handelskalender), Übersicht https://www.eurex.com/ex-de/ressourcen/rundschreiben/ (abgerufen 28.12.2026):
+      - 164/2014 (Pfingstmontag 25.5.2015): https://www.eurex.com/ex-de/ressourcen/rundschreiben/Handelskalender-Feiertagsregelung-f-r-den-25.-Mai-2015-Pfingstmontag-Anpassung-f-r-den-3.-Oktober-2014-Tag-der-Deutschen-Einheit--185976
+      - 004/2016 (16.5. und 3.10.2016): https://www.eurex.com/resource/blob/183502/731c21cb61b555f81eb8a97897cbb847/data/er16004d.pdf
+      - 128/2016 (5.6., 3.10. und 31.10.2017): https://www.eurex.com/resource/blob/206348/1ffa620e00b3d18c47fc815efa1bb931/data/er16128d.pdf
+      - 148/2017 (Pfingstmontag 21.5.2018): https://www.eurex.com/resource/blob/217576/6f083f53dda95981c68292faa4181ca1/data/er17148d.pdf
+      - Die Rundschreiben regeln den Handel an Eurex; für Xetra gelten sie als Beleg der Gruppe (sekundär).
   - 1985 bis 1999 sind Tag für Tag gegen exchange_calendars und pandas_market_calendars geprüft.
   - Die letzten Handelstage 1985 bis 2026 stehen als Referenztabelle im Test.
 - **SIX ab 1998** (H-345 N2). Für 1996 und 1997 fand sich kein Primärbeleg der SIX-Feiertage (die Referenzbibliotheken sind keine Primärquelle). Erste SIX-Jahresrendite ist deshalb 1999 (Basis L(1998) = 30.12.1998). Echte SMI-Schlusskurse 31.12.1996 = 3942.2 und 31.12.1997 = 6265.5 liegen im Test: 1997 und 1998 werden mit `RETURN_TRADING_CALENDAR_MISSING` gesperrt, nie aus diesen Kursen gerechnet.
@@ -104,7 +119,7 @@ Nach dem Deploy sind alle Jahres-Backtests gesperrt, die eine alte automatische 
 | Aktien US Large | 1986–1987 (Kursindex), 1989–2025 (Gesamtrendite) | 1988 Anbieterwechsel |
 | Aktien US Small | 1988–1999 (Russell 2000), 2001–2025 (IWM) | 2000 Anbieterwechsel |
 | Aktien EU Large (STOXX 600) | – | alle Jahre (Indexkalender nicht hinterlegt) |
-| Aktien EM, Aktien Welt | ab 2004 (EEM) bzw. 2013 (URTH) | – |
+| Aktien EM, Aktien Welt | ab 2004 (EEM) bzw. 2013 (URTH), «(ETF, nach Fondskosten)» | bis 2003 bzw. 2012 (keine Reihe: EEM-Kurse ab 2003, URTH ab 2012) |
 | Obligationen Welt IG CHF gehedgt | – | alle (AGGG.L: Absicherung nicht belegt, zählt als abweichend; Bloomberg-Index ohne Kalender) |
 | Gold | 2005–2025 (GLD, «Gold (ETF, nach Fondskosten)») | 1986–2004 (GC=F ohne Kalender) |
 | Krypto, CHF-Geldmarkt | – | alle (kein Kalender) |
@@ -141,6 +156,18 @@ Je Jahr (Yahoo, bereinigter Schlusskurs am letzten NYSE-Handelstag, abgerufen 28
 | 2023 | 1345 | 1269 | -76 |
 | 2024 | 2747 | 2666 | -82 |
 | 2025 | 6437 | 6368 | -70 |
+
+**Mit Bloomberg (Folge je Reihe, H-349 P2-1):**
+
+| Sub-Anlageklasse | Reihe und Bezeichnung | schreibbar | gesperrt (Grund) |
+|---|---|---|---|
+| Aktien EM | bis 2002 MXEF «(Index, Kursrendite)», ab 2003 EEM «(ETF, nach Fondskosten)» | ab 2004 (EEM) | bis 2002 (MXEF ohne Kalender, Kursindex), 2003 (Wechsel MXEF → EEM) |
+| Aktien Welt | bis 2011 MXWO «(Index, Kursrendite)», ab 2012 URTH «(ETF, nach Fondskosten)» | ab 2013 (URTH) | bis 2011 (MXWO ohne Kalender, Kursindex), 2012 (Wechsel MXWO → URTH) |
+| Aktien US Large | SPXT «(Index, Gesamtrendite)» (ohne Bloomberg ^SP500TR, ebenfalls Index), davor SPX «(Index, Kursrendite)» | 1986–1987 (Kursindex), ab 1989 | 1988 Anbieterwechsel |
+| Aktien CH Large | SMIC «(Index, Gesamtrendite)» statt ^SSMI «(Index, Kursrendite)» | ab 2000 | bis 1999 (SIX-Kalender bzw. Wechsel) |
+| Obligationen CH | SBR14T «(Index, Gesamtrendite)» statt CSBGC.SW «(ETF, nach Fondskosten)» | ab 2008 | 2007 |
+
+Jede Katalogzeile trägt ihre Instrumentart (`instrument_kind`: ETF, Index, Terminkontrakt, Kassakurs, Zinssatz; ohne Angabe ist die Zeile ein Fehler). Daraus folgen Bezeichnung und Kostenbasis je Reihe in App, PDF und Reporting: «nach Fondskosten» nur, wenn alle gezeigten Reihen ETF sind; mit einer Indexreihe (z. B. SPXT) heisst der Benchmark «vor Gebühren», und der Kostensatz nennt den gemischten Stand.
 
 **MSCI EM und MSCI World** (MXEF, MXWO) sind Kursindizes (`is_total_return=False`), nicht Gesamtrendite (H-345 N9). Folge mit Bloomberg: nach der Regel «Gesamtrendite vor Kursindex» gehen die ETF vor, sobald es sie gibt: Aktien EM aus EEM (Jahresrenditen ab 2004), Aktien Welt aus URTH (ab 2013). Davor bleibt der MSCI-Kursindex die Wahl und sperrt (kein Kalender). Bisher war mit Bloomberg der (falsch als Gesamtrendite geführte) MSCI-Index die Wahl und sperrte alle Jahre. Das ist eine Methodikänderung und wird hier offen ausgewiesen.
 

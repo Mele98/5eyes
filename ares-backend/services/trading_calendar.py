@@ -211,7 +211,8 @@ def _xetra(year: int) -> set[Date]:
 # Xetra hat Pfingstmontag und 3. Oktober nur in einzelnen Jahren geschlossen
 # (Handelskalender der Deutschen Boerse des jeweiligen Jahres).
 _XETRA_WHIT_MONDAY_CLOSED = frozenset({2007, 2015, 2016, 2017, 2018, 2019, 2020, 2021})
-_XETRA_UNITY_DAY_CLOSED = frozenset({2014, 2015, 2016, 2017, 2018, 2019})
+# H-349 P3-5: der 3.10.2015 war ein Samstag (kein Schliesstag an einem Wochentag).
+_XETRA_UNITY_DAY_CLOSED = frozenset({2014, 2016, 2017, 2018, 2019})
 
 
 # H-345 N10: Fundstelle je Sondertag (abgerufen 28.12.2026). «Primaer» =
@@ -220,24 +221,23 @@ _XETRA_UNITY_DAY_CLOSED = frozenset({2014, 2015, 2016, 2017, 2018, 2019})
 # «Beleg offen» = kein abrufbarer Beleg gefunden; Gegenprobe sind dann nur
 # exchange_calendars 4.13.4 und pandas_market_calendars (Tag fuer Tag gleich,
 # tests/fixtures), keine Primaerquelle -- bei der Jahrespflege nachtragen.
-_GAZETTE = "https://www.thegazette.co.uk/notice/"
-_EUREX = "https://www.eurex.com/ex-de/ressourcen/rundschreiben/"
+# Links stehen in docs/HANDELSKALENDER_JAHRESPFLEGE.md (Code ohne Host-Literale,
+# Egress-Manifest); hier die Fundstelle mit Notice-Nummer bzw. Titel.
+_GAZETTE = "Notice "
 _OPEN = "Beleg offen (nur Gegenprobe der zwei Referenzbibliotheken)"
 SPECIAL_DAY_SOURCES: dict[tuple[str, Date], str] = {
     (VENUE_NYSE, Date(1985, 9, 27)): "sekundaer: Presse (AP/CBS News) zur Schliessung wegen Hurrikan Gloria",
     (VENUE_NYSE, Date(1994, 4, 27)): _OPEN,
-    **{(VENUE_NYSE, Date(2001, 9, d)): "sekundaer: Fox Business «NYSE closings are rare» "
-                                       "(https://www.foxbusiness.com/markets/nyse-closings-are-rare-a-historic-look-back)"
+    **{(VENUE_NYSE, Date(2001, 9, d)): "sekundaer: Fox Business «NYSE closings are rare, a historic look back»"
        for d in (11, 12, 13, 14)},
-    (VENUE_NYSE, Date(2004, 6, 11)): "sekundaer: NBC News (https://www.nbcnews.com/id/wbna5157726)",
-    (VENUE_NYSE, Date(2007, 1, 2)): "sekundaer: NBC News (https://www.nbcnews.com/id/wbna16384589)",
+    (VENUE_NYSE, Date(2004, 6, 11)): "sekundaer: NBC News, Artikel wbna5157726",
+    (VENUE_NYSE, Date(2007, 1, 2)): "sekundaer: NBC News, Artikel wbna16384589",
     **{(VENUE_NYSE, Date(2012, 10, d)): "sekundaer: Fox Business (wie 11.9.2001); SIFMA «US Historical Holiday "
-                                        "Market Recommendations» (https://www.sifma.org/wp-content/uploads/2017/08/"
-                                        "Misc-US-Historical-Holiday-Market-Recommendations-SIFMA.pdf)"
+                                        "Market Recommendations»"
        for d in (29, 30)},
-    (VENUE_NYSE, Date(2018, 12, 5)): "sekundaer: Fortune (https://fortune.com/2018/12/01/nyse-closed-wednesday-bush/); "
+    (VENUE_NYSE, Date(2018, 12, 5)): "sekundaer: Fortune 1.12.2018 «NYSE closed Wednesday» (Bush); "
                                      "SIFMA (wie 29.10.2012)",
-    (VENUE_NYSE, Date(2025, 1, 9)): "primaer: ICE/NYSE-Pressemitteilung vom 30.12.2024 (ir.theice.com)",
+    (VENUE_NYSE, Date(2025, 1, 9)): "primaer: ICE/NYSE-Pressemitteilung vom 30.12.2024",
     (VENUE_LSE, Date(1995, 5, 8)): "sekundaer: Hansard, schriftliche Antwort vom 12.7.1994; London Gazette "
                                    "Ausgabe 53715 S. 9221 (Text nicht lesbar)",
     (VENUE_LSE, Date(1999, 12, 31)): "primaer: London Gazette 55541 vom 2.7.1999, " + _GAZETTE + "L-55541-3",
@@ -283,6 +283,36 @@ def special_day_source(venue: str, day: Date) -> str:
 
 
 _RULES = {VENUE_NYSE: _nyse, VENUE_SIX: _six, VENUE_LSE: _lse, VENUE_XETRA: _xetra}
+
+
+@lru_cache(maxsize=None)
+def _special_day_set() -> frozenset[tuple[str, Date]]:
+    return frozenset(special_days())
+
+
+def closure_unproven(venue: str, day: Date) -> bool:
+    """H-349: Schliesstag nur mit «Beleg offen» (Sondertag ohne Fundstelle bzw.
+    NYSE-Regel Martin Luther King Jr. Day ab 1998)? Ein solcher Tag gilt im
+    Code NICHT als bestaetigter Schliesstag: ``is_trading_day`` liefert
+    ``None`` und ein letzter Handelstag, der von ihm abhaengt, ist nicht
+    belegt (``last_trading_day`` -> ``None``, das Jahr sperrt mit Grund)."""
+    if (venue, day) in _special_day_set():
+        return special_day_source(venue, day).startswith(_OPEN)
+    return venue == VENUE_NYSE and day.year >= 1998 and day == _nth_weekday(day.year, 1, 0, 3)
+
+
+def year_end_unproven_closure(venue: str, year: int) -> Date | None:
+    """Der Schliesstag mit «Beleg offen», von dem der letzte Handelstag des
+    Jahres abhaengt (zwischen ihm und dem 31.12.); ``None`` = keiner."""
+    holidays = venue_holidays(venue, year) if venue in _RULES else None
+    if holidays is None:
+        return None
+    d = Date(year, 12, 31)
+    while d.weekday() >= 5 or d in holidays:
+        if d in holidays and closure_unproven(venue, d):
+            return d
+        d -= timedelta(days=1)
+    return None
 
 
 @lru_cache(maxsize=None)
@@ -347,17 +377,22 @@ def is_trading_day(venue: str, day: Date) -> bool | None:
     holidays = venue_holidays(venue, day.year)
     if holidays is None:
         return None
+    if day in holidays and closure_unproven(venue, day):
+        return None  # H-349: «Beleg offen» ist kein bestaetigter Schliesstag
     return day.weekday() < 5 and day not in holidays
 
 
 def last_trading_day(venue: str, year: int) -> Date | None:
     """Letzter Handels- bzw. Bewertungstag des Jahres; ``None`` = nicht
-    belegt (nie geraten)."""
+    belegt (nie geraten), auch wenn er von einem Schliesstag mit «Beleg offen»
+    abhaengt (H-349)."""
     kind = _valuation_base(venue) if isinstance(venue, str) else None
     if kind is not None and kind[0]:
         return Date(year, 12, 31)
     holidays = venue_holidays(venue, year)
     if holidays is None:
+        return None
+    if year_end_unproven_closure(venue, year) is not None:
         return None
     d = Date(year, 12, 31)
     while d.weekday() >= 5 or d in holidays:

@@ -29,13 +29,17 @@ from typing import Any, Optional
 from urllib.parse import quote, unquote
 
 from core.presentation_rounding import CURRENCY_EXPONENTS
-from services.market_data.symbol_catalog import SUB_ASSET_CATALOG, yield_series_symbols
+from services.market_data.symbol_catalog import (
+    KIND_ETF, KIND_FUTURE, KIND_INDEX, KIND_RATE, KIND_SPOT, SUB_ASSET_CATALOG, ProviderSymbol,
+    yield_series_symbols,
+)
 # H-334: Handelskalender; ``calendar_maintenance_status`` ist ueber
 # annual_returns_backfill (Re-Export) fuer die Administration erreichbar.
 from services.trading_calendar import VENUES as TRADING_VENUES
 from services.trading_calendar import VALUATION_CALENDAR_PREFIX, is_known_calendar
 from services.trading_calendar import calendar_maintenance_status  # noqa: F401
 from services.trading_calendar import TRADING_CALENDAR_VERSION, is_trading_day, last_trading_day, venue_label  # noqa: F401 - Jahres-Backfill (D1-12), Tagesmodus (H-341 P1-1)
+from services.trading_calendar import year_end_unproven_closure  # noqa: F401 - H-349 «Beleg offen»
 
 RETURN_BASIS_TR = "TR"
 RETURN_BASIS_PR = "PR"
@@ -301,12 +305,16 @@ SUB_ASSET_PROXY_NEUTRAL_NAMES: dict[str, str] = {
 }
 
 
-# H-345 (Methodenwahl Gold): mit freien Quellen ist Gold der Kurs des
-# Gold-ETF -- ausdruecklich als Fonds nach Fondskosten ausgewiesen, nie als
-# Kassakurs (docs/HANDELSKALENDER_JAHRESPFLEGE.md, «Methodenwahl Gold»).
-SUB_ASSET_SERIES_NAMES: dict[tuple[str, str, str], str] = {
-    ("Alternative_Gold", "yfinance", "GLD"): "Gold (ETF, nach Fondskosten)",
+# H-349 P2-1: Instrumentart der Standard-Proxies der Hauptreihen (wie
+# ``ProviderSymbol.instrument_kind`` im Katalog; alle fuenf sind ETF).
+PROXY_INSTRUMENT_KINDS: dict[str, str] = {
+    "URTH": KIND_ETF,
+    "AGG": KIND_ETF,
+    "VNQ": KIND_ETF,
+    "GLD": KIND_ETF,
+    "BIL": KIND_ETF,
 }
+assert set(PROXY_INSTRUMENT_KINDS) == set(PROXY_NEUTRAL_NAMES)
 
 
 _TOP_LEVEL_SERIES_LABELS = {"Liquiditaet": "Liquidität"}
@@ -337,8 +345,7 @@ def proxy_neutral_name(source: Optional[str], series_key: Optional[str] = None) 
     if series_key is not None and series_key in SUB_ASSET_PROXY_NEUTRAL_NAMES:
         provider, sep, rest = symbol.partition(":")
         if sep and provider and rest:
-            return SUB_ASSET_SERIES_NAMES.get((series_key, provider, rest.split(":", 1)[0].split("+", 1)[0]),
-                                              SUB_ASSET_PROXY_NEUTRAL_NAMES[series_key])
+            return SUB_ASSET_PROXY_NEUTRAL_NAMES[series_key]
         return None
     for suffix in (PRICE_RETURN_SOURCE_SUFFIX, YIELD_ACCRUAL_SOURCE_SUFFIX):
         if symbol.endswith(suffix):
@@ -346,28 +353,52 @@ def proxy_neutral_name(source: Optional[str], series_key: Optional[str] = None) 
     return PROXY_NEUTRAL_NAMES.get(symbol)
 
 
-# H-318a F-2: Art der Ersatzreihe fuer den Kundentext (Werte wie
-# core.customer_terms.PROXY_KIND_*). Die Standard-Proxies der Hauptreihen
-# (``PROXY_NEUTRAL_NAMES``) sind boersengehandelte Indexfonds: Kurse nach
-# deren laufenden Fondskosten. Sub-Asset-Reihen mischen Index- und Fondsdaten
-# und heissen neutral «Marktreihe».
+# H-318a F-2 / H-349 P2-1: Art der Ersatzreihe fuer Kundentext und
+# Kostenbasis (Werte wie core.customer_terms.PROXY_KIND_*), je Reihe aus der
+# Instrumentart der Katalogzeile bzw. ``PROXY_INSTRUMENT_KINDS`` -- nie aus
+# «hat einen Proxy-Namen». ``index_fund`` = ETF (Kurse nach Fondskosten).
 PROXY_KIND_INDEX_FUND = "index_fund"
+PROXY_KIND_INDEX_TOTAL_RETURN = "index_total_return"
+PROXY_KIND_INDEX_PRICE_RETURN = "index_price_return"
+PROXY_KIND_FUTURE = "future"
+PROXY_KIND_SPOT = "spot"
+PROXY_KIND_RATE = "rate"
+# Altbestand gespeicherter Ergebnisse (vor H-349): Sub-Asset-Reihe ohne Art.
 PROXY_KIND_MARKET_SERIES = "market_series"
+_KIND_BY_INSTRUMENT = {KIND_ETF: PROXY_KIND_INDEX_FUND, KIND_FUTURE: PROXY_KIND_FUTURE,
+                       KIND_SPOT: PROXY_KIND_SPOT, KIND_RATE: PROXY_KIND_RATE}
+
+
+def instrument_proxy_kind(ps: ProviderSymbol) -> str:
+    """Art der Ersatzreihe einer Katalogzeile (Index nach Gesamt- bzw. Kursrendite)."""
+    if ps.instrument_kind == KIND_INDEX:
+        return PROXY_KIND_INDEX_TOTAL_RETURN if ps.is_total_return else PROXY_KIND_INDEX_PRICE_RETURN
+    return _KIND_BY_INSTRUMENT[ps.instrument_kind]
+
+
+def _catalog_row(series_key: str, provider: str, symbol: str) -> Optional[ProviderSymbol]:
+    sub = SUB_ASSET_CATALOG.get(series_key)
+    rows = [ps for ps in (sub.provider_symbols if sub else ()) if (ps.provider, ps.symbol) == (provider, symbol)]
+    return rows[0] if len(rows) == 1 else None
 
 
 def proxy_series_kind(source: Optional[str], series_key: Optional[str] = None) -> Optional[str]:
-    """``"index_fund"`` fuer einen Standard-Proxy der Hauptreihen (Kurse eines
-    Indexfonds, auch als Kursrendite), ``"market_series"`` fuer eine andere
-    benannte Ersatzreihe, ``None`` ohne Ersatzreihe (erfasst/Seed)."""
+    """Art der benannten Ersatzreihe (``PROXY_KIND_*``); ``None`` ohne
+    Ersatzreihe (erfasst/Seed) oder wenn die Zeile im Katalog fehlt (nicht
+    belegt, keine Annahme)."""
     name = proxy_neutral_name(source, series_key=series_key)
     if name is None:
         return None
     symbol = str(source or "").strip()[len("backfill:"):]
-    if symbol.endswith(PRICE_RETURN_SOURCE_SUFFIX):
-        symbol = symbol[: -len(PRICE_RETURN_SOURCE_SUFFIX)]
-    if (series_key is None or series_key not in SUB_ASSET_PROXY_NEUTRAL_NAMES) and symbol in PROXY_NEUTRAL_NAMES:
-        return PROXY_KIND_INDEX_FUND
-    return PROXY_KIND_MARKET_SERIES
+    if series_key is None or series_key not in SUB_ASSET_PROXY_NEUTRAL_NAMES:
+        if symbol.endswith(YIELD_ACCRUAL_SOURCE_SUFFIX):
+            return PROXY_KIND_RATE  # modellierter Zinsertrag, kein Fondskurs
+        if symbol.endswith(PRICE_RETURN_SOURCE_SUFFIX):
+            symbol = symbol[: -len(PRICE_RETURN_SOURCE_SUFFIX)]
+        return _KIND_BY_INSTRUMENT[PROXY_INSTRUMENT_KINDS[symbol]]
+    provider, _sep, rest = symbol.partition(":")
+    row = _catalog_row(series_key, provider, rest.split(":", 1)[0].split("+", 1)[0])
+    return instrument_proxy_kind(row) if row is not None else None
 
 
 # Start-Seeding des Quellbetriebs (database.SEED_ASSET_CLASS_RETURNS):

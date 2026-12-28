@@ -670,16 +670,34 @@ NOTICE_BENCHMARK_FUNDS = (
 
 
 def fund_cost_basis(series: list | tuple | None) -> str | None:
-    """``data_source_series`` -> ``funds`` (alle gezeigten Reihen sind
-    Indexfonds-Proxys), ``mixed``, ``index`` oder ``None`` (nicht belegt)."""
+    """``data_source_series`` -> ``funds`` (alle gezeigten Reihen sind ETF,
+    Kurse nach Fondskosten), ``mixed``, ``index`` oder ``None`` (nicht belegt).
+
+    H-349 P2-1: entscheidend ist die Art je Reihe (viertes Element), nicht ob
+    die Reihe einen Proxy-Namen hat. Eine benannte Ersatzreihe ohne belegte
+    Art (aeltere Ergebnisse, «market_series») -> ``None``: keine Aussage
+    «nach Fondskosten»."""
     if not series:
         return None
-    proxies = [bool(item[1]) for item in series if len(item) > 1]
-    if not proxies:
+    funds = []
+    for item in series:
+        if len(item) < 2:
+            continue
+        if not item[1]:
+            funds.append(False)  # erfasste Renditereihe: keine Fondsreihe belegt
+            continue
+        kind = item[3] if len(item) > 3 else None
+        if kind == PROXY_KIND_INDEX_FUND:
+            funds.append(True)
+        elif kind in PROXY_KINDS_NOT_FUND:
+            funds.append(False)
+        else:
+            return None
+    if not funds:
         return None
-    if all(proxies):
+    if all(funds):
         return FUND_BASIS_FUNDS
-    return FUND_BASIS_MIXED if any(proxies) else FUND_BASIS_INDEX
+    return FUND_BASIS_MIXED if any(funds) else FUND_BASIS_INDEX
 
 
 def strategy_basis_short(fee_bps, fee_basis, fee_source=None) -> str:
@@ -944,7 +962,33 @@ NOTICE_BLOCKED_DATA_SOURCE = "Datenquellen: entfällt, weil der Backtest nicht g
 # boersengehandelter Indexfonds: deren Fondskosten sind im Kurs schon
 # enthalten -- das sagt der Text, statt «Indizes» zu behaupten.
 PROXY_KIND_INDEX_FUND = "index_fund"
+# H-349 P2-1: Art je Reihe aus der Instrumentart der Katalogzeile.
+PROXY_KIND_INDEX_TOTAL_RETURN = "index_total_return"
+PROXY_KIND_INDEX_PRICE_RETURN = "index_price_return"
+PROXY_KIND_FUTURE = "future"
+PROXY_KIND_SPOT = "spot"
+PROXY_KIND_RATE = "rate"
+# Aeltere gespeicherte Ergebnisse: Sub-Asset-Reihe ohne belegte Art.
 PROXY_KIND_MARKET_SERIES = "market_series"
+PROXY_KINDS_NOT_FUND = frozenset({PROXY_KIND_INDEX_TOTAL_RETURN, PROXY_KIND_INDEX_PRICE_RETURN,
+                                  PROXY_KIND_FUTURE, PROXY_KIND_SPOT, PROXY_KIND_RATE})
+# Bezeichnung der Art hinter dem neutralen Namen, in allen Kanaelen gleich
+# (Hauptreihe und Sub-Asset-Benchmark; App, PDF und Reporting lesen diesen Text).
+PROXY_KIND_SUFFIX = {
+    PROXY_KIND_INDEX_FUND: "(ETF, nach Fondskosten)",
+    PROXY_KIND_INDEX_TOTAL_RETURN: "(Index, Gesamtrendite)",
+    PROXY_KIND_INDEX_PRICE_RETURN: "(Index, Kursrendite)",
+    PROXY_KIND_FUTURE: "(Terminkontrakt)",
+    PROXY_KIND_SPOT: "(Kassakurs)",
+    PROXY_KIND_RATE: "(Zinssatz, Ertrag modelliert)",
+}
+
+
+def proxy_series_name(proxy: str, kind: str | None) -> str:
+    """«Gold (ETF, nach Fondskosten)», «Aktien USA (grosse Unternehmen) (Index,
+    Gesamtrendite)»; ohne belegte Art nur der neutrale Name."""
+    suffix = PROXY_KIND_SUFFIX.get(kind)
+    return f"{proxy} {suffix}" if suffix else str(proxy)
 NOTICE_PROXY_METHOD = (
     "Die Ersatzreihen bilden nicht die Anlageklassen des Mandats in {ccy} ab."
 )
@@ -1034,7 +1078,7 @@ def data_source_notice(series: list | tuple | None, currency: str) -> str:
     parts = []
     for label, proxy, ccys, _kind in items:
         ccys = [str(c) for c in (ccys or [])]
-        origin = f"Ersatzreihe {proxy}" if proxy else "erfasste Renditereihe"
+        origin = f"Ersatzreihe {proxy_series_name(proxy, _kind)}" if proxy else "erfasste Renditereihe"
         shown = ", ".join(ccys) if ccys else "Währung nicht hinterlegt"
         if not ccys:
             moved = "Umrechnung nicht belegt"
@@ -1131,6 +1175,8 @@ def trading_calendar_missing_text(blocked_parts, full_years: int, min_full_years
         why.append("ist der Handelskalender noch nicht bestätigt")
     if "calendar_not_valid" in reasons:
         why.append("gilt der Bewertungskalender eines Fonds noch nicht")
+    if "calendar_closure_unproven" in reasons:
+        why.append("ist eine Börsenschliessung vor dem Jahresende nicht belegt")
     if "venues_disagree" in reasons:
         why.append("schliessen die Handelsplätze der Kursreihen das Jahr an verschiedenen Tagen")
     if not why:
@@ -1209,6 +1255,7 @@ _INCOMPLETE_REASON_SHORT = {
     "calendar_unknown": "Handelskalender nicht hinterlegt",
     "calendar_not_confirmed": "Handelskalender nicht bestätigt",
     "calendar_not_valid": "Bewertungskalender noch nicht gültig",
+    "calendar_closure_unproven": "Börsenschliessung vor dem Jahresende nicht belegt",
     "year_end_price_conflict": "abweichender Kurs nach dem letzten Handelstag",
     "venues_disagree": "Handelsplätze schliessen das Jahr an verschiedenen Tagen",
 }
@@ -1276,7 +1323,7 @@ def partial_years_notice(partial_years: list | tuple | None) -> str | None:
 
 
 _CALENDAR_ONLY_REASONS = ("calendar_unknown", "calendar_not_confirmed", "calendar_not_valid",
-                          "venues_disagree")
+                          "venues_disagree", "calendar_closure_unproven")
 
 
 def _merge_calendar_runs(partial_years) -> list:
@@ -1341,6 +1388,8 @@ def _partial_year_reason(code: str, part) -> str | None:
         return "Handelskalender für dieses Jahr noch nicht bestätigt"
     if code == "calendar_not_valid":
         return "Bewertungskalender eines Fonds gilt für dieses Jahr noch nicht"
+    if code == "calendar_closure_unproven":
+        return "Börsenschliessung vor dem Jahresende nicht belegt, letzter Handelstag nicht belegt"
     if code == "year_end_price_conflict":
         series = _series_labels(part.get("year_end_conflicts"))
         shown = f" ({_join_de(series)})" if series else ""

@@ -48,7 +48,7 @@ from services.market_data.annual_returns_backfill import (
     series_label,  # noqa: F401
     year_end_unproven,  # noqa: F401
     RETIRING_CODES,
-    RETURN_YEAR_END_BAR_MISSING,
+    RETURN_TRADING_CALENDAR_MISSING,
     is_completed_year,
     retire_unproven_row,
     year_end_error_for,
@@ -64,6 +64,7 @@ from services.market_data.return_provenance import (
     RETURN_BASIS_TR,
     RETURN_BASIS_TR_EST,
     YIELD_ACCRUAL_SOURCE_SUFFIX,
+    last_trading_day,
 )
 from services.market_data.symbol_catalog import (
     RETURN_SERIES_CURRENCY_MISMATCH,
@@ -144,6 +145,23 @@ def _provider_available_for_year(
             if ps.data_starts <= year:
                 return ps
     return None
+
+
+def _provable_by_catalog(cascade: Iterable[ProviderSymbol], year: int,
+                         exclude: Iterable[ProviderSymbol] = ()) -> bool:
+    """H-349 P3-3: Kann irgendeine Katalogzeile der Klasse (in Waehrung und
+    Absicherung passend, GLEICH WELCHER Anbieter, auch nicht konfigurierte)
+    die Jahresrendite ``year`` belegen -- Kurse ab dem Vorjahr und ein
+    belegter letzter Handelstag fuer Vorjahr und Jahr? ``exclude``: Zeilen,
+    deren echter Abruf das Jahr schon widerlegt hat. Eine belegbare Altzeile
+    wird nie in die Quarantaene verschoben."""
+    skip = set(exclude)
+    return any(
+        ps not in skip and ps.data_starts is not None and ps.data_starts <= year - 1
+        and last_trading_day(ps.trading_venue, year - 1) is not None
+        and last_trading_day(ps.trading_venue, year) is not None
+        for ps in cascade
+    )
 
 
 def _upsert_sub_asset_return(
@@ -419,6 +437,14 @@ def backfill_sub_asset_annual_returns(
                 for year in target_years:
                     _retire(year, {"code": RETURN_SERIES_CURRENCY_MISMATCH,
                                    "reason": "Keine Reihe in Währung und Absicherung der Anlageklasse."})
+            else:
+                # H-349 P3-3: unabhaengig vom konfigurierten Anbieter -- nur
+                # Jahre, die keine Katalogzeile belegen kann.
+                for year in target_years:
+                    if not _provable_by_catalog(cascade, year):
+                        _retire(year, {"code": RETURN_TRADING_CALENDAR_MISSING, "reason": (
+                            f"Keine Reihe des Katalogs belegt den Jahresendkurs {year - 1} und {year} am "
+                            "letzten Handelstag.")})
             continue
 
         # Bar-Cache pro Provider-Symbol (vermeidet doppel-fetches).
@@ -489,7 +515,7 @@ def backfill_sub_asset_annual_returns(
                 # H-345 N1: nur wenn KEINE Reihe des Katalogs (gleich welcher
                 # Anbieter) das Jahr abdeckt -- nicht bloss, weil ein Anbieter
                 # gerade nicht konfiguriert ist.
-                if not any((ps.data_starts or 9999) <= year - 1 for ps in cascade):
+                if not _provable_by_catalog(cascade, year):
                     _retire(year, error)
                 continue
             # Wenn Vorjahr von anderem Provider abgedeckt, koennen wir nicht
@@ -511,7 +537,11 @@ def backfill_sub_asset_annual_returns(
             if stale is not None:
                 errors.append(stale)
                 code = stale.get("code")
-                if code in RETIRING_CODES and (code != RETURN_YEAR_END_BAR_MISSING or chosen in fetched):
+                # H-349 P3-3: nur wenn keine Katalogzeile das Jahr belegen kann
+                # (die gewaehlte zaehlt nicht mehr, wenn ihr echter Abruf es
+                # widerlegt hat; ein Abruffehler widerlegt nichts).
+                if code in RETIRING_CODES and not _provable_by_catalog(
+                        cascade, year, exclude=(chosen,) if chosen in fetched else ()):
                     _retire(year, stale)
                 continue
             price_curr = _bar_price(points[year])[0]

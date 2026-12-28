@@ -20,7 +20,8 @@ from tests.test_h292_bt01_backtest_fx import _annual, _fx, _mandate, _run, sf  #
 BALANCED = {"equities": 4500, "bonds": 3500, "real_estate": 1000, "alternatives": 500, "liquidity": 500}
 SYMBOLS = {"Aktien": "URTH", "Obligationen": "AGG", "Immobilien": "VNQ", "Alternative": "GLD",
            "Liquiditaet": "BIL"}
-LINE_BONDS = ("Obligationen: Ersatzreihe Anleihen USA (Gesamtmarkt, Investment Grade) (USD), "
+# H-349 P2-1: Art der Reihe hinter dem neutralen Namen (alle Standard-Proxies sind ETF).
+LINE_BONDS = ("Obligationen: Ersatzreihe Anleihen USA (Gesamtmarkt, Investment Grade) (ETF, nach Fondskosten) (USD), "
               "ungesichert in CHF umgerechnet")
 # H-318a F-2: die Standard-Proxies sind Indexfonds-Kurse, keine Indizes.
 METHOD = ("Die Ersatzreihen sind Renditen börsengehandelter Indexfonds (nach deren laufenden "
@@ -44,7 +45,8 @@ def test_json_notice_names_proxy_currency_and_conversion(sf):  # noqa: F811
     res = _run(sf, _mandate(sf, weights=BALANCED), start_year=2015, end_year=2024)
     text = _notice(res)
     assert LINE_BONDS in text
-    assert "Aktien: Ersatzreihe Aktien Welt (Industrieländer) (USD), ungesichert in CHF umgerechnet" in text
+    assert ("Aktien: Ersatzreihe Aktien Welt (Industrieländer) (ETF, nach Fondskosten) (USD), ungesichert in CHF "
+            "umgerechnet") in text
     assert METHOD in text
     for brand in ("URTH", "AGG", "VNQ", "GLD", "BIL", "iShares", "MSCI", "Vanguard", "SPDR"):
         assert not re.search(rf"\b{brand}\b", text), brand
