@@ -62,6 +62,14 @@
         ['source', 'Quelle (z. B. Manual, Bank)', 'text'],
         ['notes', 'Begründung (optional)', 'text']
       ]
+    },
+    daily_price_series_discard: {
+      label: 'Gespeicherte Tagesreihe verwerfen (danach neu laden, wirkt firmenweit)',
+      fields: [
+        ['asset_class', 'Anlageklasse', 'select', ['Aktien', 'Obligationen', 'Immobilien', 'Alternative', 'Liquiditaet']],
+        ['source', 'Quelle der Reihe (z. B. backfill:URTH)', 'text'],
+        ['reason', 'Begründung', 'text']
+      ]
     }
   };
   var STATUS = {pending: 'wartet auf zweite Person', approved: 'freigegeben', rejected: 'abgelehnt/zurückgezogen'};

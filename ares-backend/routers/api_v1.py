@@ -32,6 +32,7 @@ from services import event_delivery
 from services import import_jobs
 from models.users import User
 from services import dual_control
+from services.market_data import daily_series_discard  # noqa: F401 - registriert die Vier-Augen-Aktion (H-328 P2-5)
 from services import integration_kernel as kernel
 from services.auth import get_current_user, require_admin
 from services.machine_auth import MachinePrincipal, machine_principal, require_machine_scope

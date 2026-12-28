@@ -39,6 +39,48 @@ RETURN_BASIS_VALUES: frozenset[str] = frozenset(
     {RETURN_BASIS_TR, RETURN_BASIS_PR, RETURN_BASIS_TR_EST, RETURN_BASIS_MODEL_ACCRUAL}
 )
 
+# H-328 (Koordinator-Entscheid 27.12.2026): Instrumente OHNE Ausschuettung --
+# ihre Kursrendite ist nachweislich gleich der Gesamtrendite. Nur diese
+# Instrumente duerfen als ``PR`` in Backtest und Benchmark eingehen; jede
+# andere Kursrendite (und eine unbekannte oder geschaetzte Basis) sperrt.
+# Belegt je (Reihe, Anbieter, Symbol), nicht pauschal je Symbol oder Klasse
+# (Pruefer A1177 P2-4): ein Gold-Symbol auf der Aktienreihe zaehlt nicht.
+#   GLD        physisch hinterlegter Gold-Trust, schuettet nicht aus
+#              (Kosten werden ueber den Goldbestand belastet, nicht ausbezahlt)
+#   xauusd     Gold-Kassakurs (kein Ertrag)
+#   XAU Curncy Gold-Kassakurs (kein Ertrag)
+#   BTC-USD    Kassakurs Kryptowaehrung (kein Ertrag)
+#   XBT Curncy Kassakurs Kryptowaehrung (kein Ertrag)
+# Anbieter ``None`` = Jahresreihe des Standard-Abrufs (``backfill:<Symbol>``,
+# Anbieter dort nicht erfasst). Gueltig ist das Merkmal nur fuer Zeilen, die
+# ein Systemabruf geschrieben hat (Quelle ``backfill:``, Tagesreihe mit
+# Anbieter); eine Admin-Eingabe traegt die feste Quelle ``manual:<Konto>``
+# und passt nie (routers/system.py).
+# Nicht aufgenommen: Futures (z. B. GC=F: Rollrendite und
+# Sicherheitenverzinsung sind nicht im Kurs, P2-8), ausschuettende Fonds und
+# Kursindizes. Ein thesaurierender Fonds wird als ``TR`` erfasst (belegte
+# Thesaurierung), nicht hier.
+PRICE_EQUALS_TOTAL_RETURN_INSTRUMENTS: frozenset[tuple[str, Optional[str], str]] = frozenset({
+    ("alternatives", None, "GLD"),
+    # Tagesreihe Alternative: GLD ueber die Anbieter der Abruf-Kaskade
+    # (dasselbe boersenkotierte Instrument; Kurs ohne Bereinigung = Gesamtrendite).
+    ("alternatives", "yfinance", "GLD"),
+    ("alternatives", "stooq", "GLD"),
+    ("alternatives", "twelvedata", "GLD"),
+    ("alternatives", "alphavantage", "GLD"),
+    ("Alternative_Gold", "yfinance", "GLD"),
+    ("Alternative_Gold", "stooq", "xauusd"),
+    ("Alternative_Gold", "bloomberg", "XAU Curncy"),
+    ("Alternative_Krypto", "yfinance", "BTC-USD"),
+    ("Alternative_Krypto", "bloomberg", "XBT Curncy"),
+})
+# Symbole der Liste (Lesehilfe, z. B. Inventar); massgeblich ist die Liste.
+PRICE_EQUALS_TOTAL_RETURN_SYMBOLS: frozenset[str] = frozenset(
+    symbol for _series, _provider, symbol in PRICE_EQUALS_TOTAL_RETURN_INSTRUMENTS
+)
+# Feste Quelle einer Admin-Eingabe (Jahresrendite): ``manual:<Konto>``.
+MANUAL_SOURCE_PREFIX = "manual:"
+
 # Kennzeichen in der Quellenangabe: Kursrendite ohne Dividenden.
 PRICE_RETURN_SOURCE_SUFFIX = ":price_return"
 # Kennzeichen in der Quellenangabe: Modellertrag aus einer Zinssatzreihe (BT-18).
@@ -238,3 +280,68 @@ def resolve_row_provenance(row: Any) -> tuple[Optional[str], Optional[str]]:
     )
     return (currency or derived_currency, basis or derived_basis)
 
+
+def _backfill_parts(source: Optional[str]) -> Optional[tuple[Optional[str], Optional[str]]]:
+    text = str(source or "").strip()
+    if not text.startswith("backfill:"):
+        return None
+    rest = text[len("backfill:"):]
+    for suffix in (PRICE_RETURN_SOURCE_SUFFIX, YIELD_ACCRUAL_SOURCE_SUFFIX):
+        if rest.endswith(suffix):
+            rest = rest[: -len(suffix)]
+    rest = rest.partition("+div_estimate_")[0]
+    provider, sep, symbol = rest.partition(":")
+    return (provider, symbol or None) if sep else (None, provider or None)
+
+
+def source_symbol(source: Optional[str]) -> Optional[str]:
+    """Symbol einer Backfill-Quelle: ``backfill:<Symbol>[:price_return]``
+    (Hauptreihe) bzw. ``backfill:<Provider>:<Symbol>[+div_estimate_<n>bps]
+    [:Kennzeichen]`` (Sub-Asset); sonst ``None``."""
+    parts = _backfill_parts(source)
+    return parts[1] if parts else None
+
+
+# H-328: Ursachen, warum eine Reihe nicht als Gesamtrendite gilt.
+NON_TR_PRICE_RETURN = "price_return"
+NON_TR_ESTIMATED = "estimated"
+NON_TR_UNKNOWN = "unknown"
+
+
+def source_instrument(source: Optional[str]) -> Optional[tuple[Optional[str], str]]:
+    """``(Anbieter, Symbol)`` einer Systemquelle ``backfill:<Symbol>``
+    (Hauptreihe, Anbieter ``None``) bzw. ``backfill:<Anbieter>:<Symbol>``
+    (Sub-Asset); jede andere Quelle (z. B. ``manual:``) -> ``None``."""
+    parts = _backfill_parts(source)
+    if not parts or not parts[1]:
+        return None
+    return (parts[0], parts[1])
+
+
+def price_equals_total_return(series: Optional[str], provider: Optional[str], symbol: Optional[str]) -> bool:
+    """H-328 P2-4: (Reihe, Anbieter, Symbol) steht auf der Positivliste."""
+    return (str(series or ""), provider, str(symbol or "")) in PRICE_EQUALS_TOTAL_RETURN_INSTRUMENTS
+
+
+def total_return_gap(basis: Any, series: Optional[str] = None, *, source: Optional[str] = None,
+                     provider: Optional[str] = None, symbol: Optional[str] = None) -> Optional[str]:
+    """``None``, wenn die Zeile als Gesamtrendite rechnen darf: ``TR``, ein
+    modellierter Geldmarktertrag (``MODEL_ACCRUAL``, Zinssatz wieder angelegt)
+    oder ``PR`` eines Instruments ohne Ausschuettung auf seiner Reihe
+    (``PRICE_EQUALS_TOTAL_RETURN_INSTRUMENTS``; Jahreszeile: Instrument aus
+    der Systemquelle ``source``, Tageszeile: ``provider``/``symbol``). Sonst
+    die Ursache: ``price_return``, ``estimated`` (``TR_EST``) oder
+    ``unknown`` (Basis nicht belegt, Altbestand -- gleich behandelt wie PR)."""
+    norm = normalize_basis(basis)
+    if norm in (RETURN_BASIS_TR, RETURN_BASIS_MODEL_ACCRUAL):
+        return None
+    if norm == RETURN_BASIS_PR:
+        if source is not None:
+            instrument = source_instrument(source)
+            ok = instrument is not None and price_equals_total_return(series, *instrument)
+        else:
+            ok = provider is not None and price_equals_total_return(series, provider, symbol)
+        return None if ok else NON_TR_PRICE_RETURN
+    if norm == RETURN_BASIS_TR_EST:
+        return NON_TR_ESTIMATED
+    return NON_TR_UNKNOWN

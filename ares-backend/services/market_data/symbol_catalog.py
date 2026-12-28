@@ -313,7 +313,10 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
             ProviderSymbol("yfinance", "GLD", data_starts=2004, is_total_return=True),
-            ProviderSymbol("yfinance", "GC=F", data_starts=2000, is_total_return=True),
+            # H-328 P2-8 (Pruefer A1177): GC=F ist ein Future (Rollrendite und
+            # Sicherheitenverzinsung nicht im Kurs), keine Gesamtrendite und
+            # nicht auf der Positivliste -> Kursrendite, Backtest sperrt ehrlich.
+            ProviderSymbol("yfinance", "GC=F", data_starts=2000, is_total_return=False),
             ProviderSymbol("stooq", "xauusd", data_starts=1985, is_total_return=True),
             ProviderSymbol("bloomberg", "XAU Curncy", data_starts=1968, is_total_return=True),
         ),

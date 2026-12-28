@@ -3494,6 +3494,9 @@ def _build_depotcheck_performance(
             [list(x) for x in data.data_source_series]
             if data.data_source_series is not None else None
         ),
+        # H-328: nur im Tagesmodus (Jahresmodus unveraendert).
+        **({"daily_price_provenance": [list(x) for x in data.daily_price_provenance]}
+           if data.daily_price_provenance is not None else {}),
     }
 
 
@@ -3832,6 +3835,7 @@ def _build_backtest_data(
         comparison_equivalence=result.get("comparison_equivalence"),  # H-316
         return_basis_series=result.get("return_basis_series"),
         data_source_series=result.get("data_source_series"),
+        daily_price_provenance=result.get("daily_price_provenance"),
         period_dates=dict(result.get("period_dates") or {}) or None,  # H-318a F-3
         metrics_reason=(result.get("metrics_status") or {}).get("message"),
 
