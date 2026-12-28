@@ -774,6 +774,20 @@ NOTICE_FX_SOURCE_CONFLICT = (
 )
 
 
+# H-343 (Codex C-H343-02/03/04): Befundtexte der Tagesreihe
+# (services.backtest_data). Die Wechselkursschranke ist der Faktor 1.3 in
+# beide Richtungen: Anstieg ueber +30 %, Rueckgang ueber 1 - 1/1.3 = 23.0769... %.
+DAILY_SERIES_SPLICE_SYMBOL_TEXT = "Kurse verschiedener Instrumente oder Kurse ohne Instrumentangabe"
+DAILY_JUMP_SPLIT_SUSPECT_TEXT = (
+    "im Verhältnis eines Aktiensplits bis auf die Rappenrundung (Splitverdacht: ein Split-Ereignis ist "
+    "nicht belegt, die Reihe wäre an diesem Tag nicht bereinigt)"
+)
+DAILY_JUMP_FX_TEXT = (
+    "über der Schranke für Wechselkurse gegen CHF (Änderung an einem Tag um mehr als den Faktor 1.3: "
+    "Anstieg über +30 % oder Rückgang über −23.0769… %; als Datenfehler behandelt, nicht als Marktbewegung)"
+)
+
+
 def price_source_conflict_notice(labels: list | tuple, *, most_complete: bool) -> str:
     return NOTICE_PRICE_SOURCE_CONFLICT.format(
         series=", ".join(str(x) for x in labels), which=NOTICE_PRICE_SOURCE_WHICH[bool(most_complete)])

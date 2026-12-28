@@ -140,9 +140,11 @@ def test_customer_pdf_never_shows_source_codes_tickers_or_admin_instructions(sf)
     gerechneten PDF (gesperrte PDFs: die beiden folgenden Tests)."""
     mid = _mandate(sf, weights=BONDS)
     _flat(sf, DAYS3, skip=("Obligationen",), **TR_PROV)
-    _put(sf, "Obligationen", [(d, 100_00, 100_00) for d in DAYS3], source="backfill:AGG", currency="USD", **TR_PROV)
+    # H-343 (C-H343-04): Symbol je Zeile wie von der Quelle vorgegeben.
+    _put(sf, "Obligationen", [(d, 100_00, 100_00) for d in DAYS3], source="backfill:AGG", currency="USD",
+         **dict(TR_PROV, symbol="AGG"))
     _put(sf, "Obligationen", [("2023-01-02", 98_00, 98_00), ("2023-01-03", 98_00, 98_00)],
-         source="backfill:URTH", currency="USD", **TR_PROV)
+         source="backfill:URTH", currency="USD", **dict(TR_PROV, symbol="URTH"))
     _put(sf, "Obligationen", [("2023-01-04", 100_00, 100_00)], source="daily:AGG", currency="USD", **PR_PROV)
     _fx(sf, "USD", [(d, 9000) for d in DAYS3])
     _fx(sf, "USD", [(d, 9010) for d in DAYS3], source="daily:CHF=X")
@@ -503,9 +505,9 @@ def test_admin_status_names_series_with_unknown_basis(sf):
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize("close,verdict", [
     (66_50, "market_move"),   # -33.5 %: Marktbewegung, trifft 2:3 nicht genau
-    (66_67, "split"),         # 3:2-Zusammenlegung genau
-    (50_00, "split"),
-    (150_00, "split"),
+    (66_67, "split_suspect"), # 3:2-Zusammenlegung bis auf die Rappenrundung
+    (50_00, "split_suspect"),
+    (150_00, "split_suspect"),
     (151_00, "market_move"),  # +51 %
 ])
 def test_split_needs_an_exact_ratio_in_the_raw_close(sf, close, verdict):

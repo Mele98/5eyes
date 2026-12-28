@@ -51,6 +51,8 @@ from services.market_data.return_provenance import (  # noqa: F401 - Datenschich
     is_yield_series_symbol,
     normalize_basis,
     normalize_currency,
+    series_source_symbol,
+    source_symbol_conflict,
 )
 
 if TYPE_CHECKING:  # nur Typannotation
