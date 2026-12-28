@@ -39,6 +39,7 @@ from services.market_data.return_provenance import (
     proxy_series_kind,
     is_trading_day,
     resolve_row_provenance,
+    series_label,
     series_trading_venue,
     year_end_unproven,
 )
@@ -300,7 +301,7 @@ def convert_annual_returns(
     if unproven:
         raise BacktestBlocked(
             ReasonCode.BACKTEST_YEAR_END_UNPROVEN,
-            year_end_unproven_text(unproven),
+            year_end_unproven_text([(y, series_label(k)) for y, k in unproven]),
             extra={"unproven": [{"year": y, "series": k} for y, k in unproven]},
         )
     fx = _FxTable(db, currencies | {ref})

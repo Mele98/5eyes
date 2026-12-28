@@ -3763,7 +3763,7 @@ var BT_SUB_ASSET_CATALOG = [
   { key: 'Immobilien_CH',          top: 'Immobilien',    label: 'Immobilien Schweiz (Fonds + AG)' },
   { key: 'Immobilien_Welt',        top: 'Immobilien',    label: 'Immobilien Welt (Listed REITs)' },
   // Alternative (3)
-  { key: 'Alternative_Gold',          top: 'Alternative', label: 'Gold (Spot)' },
+  { key: 'Alternative_Gold',          top: 'Alternative', label: 'Gold' },
   { key: 'Alternative_Krypto',        top: 'Alternative', label: 'Krypto (Bitcoin)' },
   { key: 'Alternative_PrivateEquity', top: 'Alternative', label: 'Private Equity (Listed)' },
   // Liquiditaet (2)
@@ -4467,7 +4467,6 @@ async function adminPolicyCloneConfirm(){
 }
 
 
-// Sprint U-P11a (2026-05-22): Annual-Returns aus Marktdaten füllen
 async function backfillAdminAnnualReturns() {
   var btn = document.getElementById('btn-admin-ar-backfill');
   var errEl = document.getElementById('admin-ar-error');
@@ -4476,16 +4475,15 @@ async function backfillAdminAnnualReturns() {
     'Annual-Returns aus Marktdaten laden?',
     'Lädt die letzten 20 Jahre via yfinance/stooq (USD-Total-Return-Approximation). '
       + (gapsOnly ? 'Nur fehlende Werte werden ergänzt — manuell gepflegte Zellen bleiben erhalten.'
-                  : 'ACHTUNG: Bestehende Werte (auch manuell gepflegte) werden überschrieben.')
+                  : 'ACHTUNG: Bestehende Werte (auch manuell gepflegte) werden überschrieben. Automatische Werte ohne Nachweis, die nicht mehr belegbar sind, kommen in die Prüfspur und zählen nicht mehr.')
   ))) return;
   if (btn) { btn.disabled = true; btn.textContent = 'Lädt…'; }
   if (errEl) errEl.style.display = 'none';
   try {
-    // overwrite ist Query-Param (kein Body-Model) — siehe routers/system.py.
     var res = await API.post('/admin/system/annual-returns/backfill?overwrite=' + (gapsOnly ? 'false' : 'true'), {});
     var s = (res && res.summary) || {rows_written:0, error_count:0};
     var msg = 'Backfill abgeschlossen: ' + (s.rows_written||0) + ' Werte geschrieben';
-    if (s.error_count) msg += ', ' + s.error_count + ' Fehler';
+    if (s.error_count) msg += ', ' + s.error_count + ' Fehler'; if (s.note) msg += '. ' + s.note;
     if (res && res.errors && res.errors.length) {
       var sample = res.errors.slice(0,3).map(function(e){
         return (e.year ? e.year+' ' : '') + (e.asset_class||'') + ': ' + (e.reason||'?');
@@ -4551,7 +4549,7 @@ function renderAdminAssetClassPriceStatus(payload) {
     summaryEl.innerHTML = adminPill(complete ? 'vollständig' : 'Lücken', complete ? 'ok' : 'warn')
       + '<span style="margin-left:8px">' + loaded + ' von ' + keys.length + ' Anlageklassen mit Tagesdaten. '
       + fmtLocaleCH(totalPoints) + ' Datenpunkte insgesamt.</span>';
-    var calNotice = payload && payload.trading_calendar && payload.trading_calendar.notice; if (calNotice) { var calEl = document.createElement('div'); calEl.className = 'admin-summary-note'; calEl.id = 'admin-acp-calendar-notice'; calEl.textContent = 'Handelskalender: ' + calNotice; summaryEl.appendChild(calEl); } // H-334 P2-4: Kalenderpflege ab 1.12.
+    var calNotice = payload && payload.trading_calendar && payload.trading_calendar.notice; if (calNotice) { var calEl = document.createElement('div'); calEl.className = 'admin-summary-note'; calEl.id = 'admin-acp-calendar-notice'; calEl.textContent = calNotice; summaryEl.appendChild(calEl); } // H-334 P2-4 / H-345 N7: Ueberschrift vom Server
   }
   if (gridEl) {
     gridEl.innerHTML = keys.map(function(ac) {

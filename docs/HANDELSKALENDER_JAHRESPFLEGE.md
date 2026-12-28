@@ -47,44 +47,90 @@ Der Jahres-Backfill (`annual_returns_backfill`, `sub_asset_backfill`) speichert 
 - **Kurse an Schliesstagen.** Führt die Quelle an einem Schliesstag den Kurs des letzten Handelstags davor (z. B. SMI am 24. und 31.12., Volumen 0), wird die Bar ignoriert und im Ergebnis unter `non_session_bars_ignored` vermerkt. Weicht ihr Kurs ab, widerspricht die Quelle dem Kalender: `RETURN_NON_SESSION_BAR_CONFLICT`, nichts gespeichert.
 - **Kalender ist Voraussetzung, keine Rangfolge.** Die Anbieterfolge ist unverändert: Gesamtrendite vor Kursindex, früherer Datenbeginn zuerst. Hat die gewählte Reihe keinen belegten Kalender, wird für sie nichts geschrieben (`RETURN_TRADING_CALENDAR_MISSING`). Es wird nie still auf eine andere Reihe gewechselt.
 - **Nie eine Reihe anderer Währung oder Absicherung.** `series_matches_sub_asset` prüft jede Katalogzeile gegen ihre Anlageklasse. Abweichende Reihen werden mit `RETURN_SERIES_CURRENCY_MISMATCH` gemeldet und nie gerechnet: AGGG.L (USD, Kurse ab 2017) für «Obligationen Welt IG CHF gehedgt», LPX 50 TR (EUR) für «Private Equity USD».
-- **Alte Zeilen ohne Nachweis.** Automatisch abgerufene Jahreszeilen (Quelle `backfill:`) ohne `calendar_version` stammen aus der Zeit vor D1-12 und sind nicht belegt. Ein Backtest, der sie braucht, wird gesperrt (`BACKTEST_YEAR_END_UNPROVEN`, Reihen und Jahre genannt). Die Administration nennt sie im Statushinweis unter «Tageskurse» (wie den Kalenderhinweis), und `GET /admin/system/annual-returns` trägt je Zeile `year_end_unproven`. **Runbook:** in der Administration den Backfill mit «überschreiben» ausführen (wie bei der Basis «unbekannt», #1177). Danach tragen die Zeilen Platz und Kalenderversion. Manuell erfasste Zeilen sind nicht betroffen.
+- **Alte Zeilen ohne Nachweis.** Automatisch abgerufene Jahreszeilen (Quelle `backfill:`) ohne `calendar_version` stammen aus der Zeit vor D1-12 und sind nicht belegt. Ein Backtest, der sie braucht, wird gesperrt (`BACKTEST_YEAR_END_UNPROVEN`, Reihen und Jahre genannt). Die Administration nennt sie im Statushinweis unter «Tageskurse» (wie den Kalenderhinweis), und `GET /admin/system/annual-returns` trägt je Zeile `year_end_unproven`. Manuell erfasste Zeilen sind nicht betroffen.
+
+### Runbook: Deploy von D1-12 (H-345 N1)
+
+Nach dem Deploy sind alle Jahres-Backtests gesperrt, die eine alte automatische Zeile brauchen (`BACKTEST_YEAR_END_UNPROVEN`), bis neu geladen ist. Reihenfolge:
+
+1. Deploy, Migration auf einen Kopf (`alembic heads`).
+2. Administration → Tageskurse: der Statushinweis «Marktdaten: Jahresrenditen ohne Nachweis …» nennt Reihen und Jahre (Kundenbezeichnungen).
+3. Administration → Jahresrenditen → «Aus Marktdaten füllen», **ohne** «nur Lücken» (= «überschreiben»). Derselbe Lauf füllt die Hauptreihen **und** die Sub-Anlageklassen (bisher hatte der Sub-Asset-Backfill keinen Aufrufer im Produkt).
+4. Was «überschreiben» bewirkt:
+   - Jahre, die nach der Regel «Kurs am letzten Handelstag» belegbar sind, werden neu geschrieben und tragen Platz und Kalenderversion.
+   - Jahre, die nicht mehr belegbar sind (`RETURN_TRADING_CALENDAR_MISSING`, `RETURN_YEAR_END_BAR_MISSING` bei erfolgreichem Abruf, `RETURN_NON_SESSION_BAR_CONFLICT`, Reihe in falscher Währung, kein Katalogeintrag für das Jahr): die alte Zeile wird vollständig mit Grund in `asset_class_annual_returns_quarantine` verschoben (`reason_code = RETURN_LEGACY_ROW_RETIRED`, `row_json.retired_because`) und zählt nicht mehr. Das Jahr fehlt danach; Backtests über dieses Jahr melden die fehlende Rendite.
+   - Vorübergehende Abruffehler (Anbieter nicht erreichbar) nehmen nie eine Zeile ausser Gebrauch. Ohne «überschreiben» wird nie etwas verschoben.
+   - Manuell erfasste Zeilen bleiben unberührt.
+5. Die Meldung nennt «Sub-Anlageklassen: n Werte geschrieben» und die verschobenen Reihen und Jahre; die Prüfspur (Audit) hält `sub_asset_rows_written` und `legacy_rows_retired` fest.
+6. Kontrolle: der Statushinweis «Marktdaten: …» ist weg; Backtests rechnen wieder bzw. melden die fehlenden Jahre.
 
 ### Kalenderbeginn
 
 - **NYSE und LSE ab 1985.**
-  - Regeln und Sondertage sind in `trading_calendar.py` mit Quelle vermerkt: Martin Luther King Day erst ab 1998, NYSE 27.9.1985 (Hurrikan Gloria) und 27.4.1994 (Staatstrauer Nixon), LSE 8.5.1995 (VE-Day statt 1.5.) und 31.12.1999 (Jahrtausendwechsel).
+  - Jeder Sondertag hat in `trading_calendar.SPECIAL_DAY_SOURCES` eine Fundstelle (H-345 N10), ehrlich gekennzeichnet: **primär** (LSE: London/Belfast Gazette mit Notice-Nummer; NYSE: nur 9.1.2025, ICE-Pressemitteilung), **sekundär** (NYSE 1985, 2001, 2004, 2007, 2012, 2018: Presse bzw. SIFMA, weil die historische NYSE-Schliessungsliste nicht mehr abrufbar ist; Xetra: Eurex-Rundschreiben der Gruppe), **Beleg offen** (NYSE 27.4.1994 Nixon, MLK-Regel ab 1998, Xetra Pfingstmontag 2007/2019–2021, 3.10. 2014/2015/2018/2019): dort ist die einzige Gegenprobe der Tagesvergleich der zwei Referenzbibliotheken. Ein Test verlangt für jeden Sondertag einen Eintrag.
   - 1985 bis 1999 sind Tag für Tag gegen exchange_calendars und pandas_market_calendars geprüft.
   - Die letzten Handelstage 1985 bis 2026 stehen als Referenztabelle im Test.
-- **SIX ab 1996.** Der elektronische Handel der SIX begann 1996. Für die Jahre davor liegt kein Primärbeleg vor, deshalb wird der Kalender nicht verlängert. Die beiden Referenzbibliotheken stimmen 1985 bis 1995 zwar mit der Regel überein, sind aber keine Primärquelle. Erste SIX-Jahresrendite ist deshalb 1997 (Basis L(1996)).
+- **SIX ab 1998** (H-345 N2). Für 1996 und 1997 fand sich kein Primärbeleg der SIX-Feiertage (die Referenzbibliotheken sind keine Primärquelle). Erste SIX-Jahresrendite ist deshalb 1999 (Basis L(1998) = 30.12.1998). Echte SMI-Schlusskurse 31.12.1996 = 3942.2 und 31.12.1997 = 6265.5 liegen im Test: 1997 und 1998 werden mit `RETURN_TRADING_CALENDAR_MISSING` gesperrt, nie aus diesen Kursen gerechnet.
 - **Xetra ab 2000** wie bisher.
 
 ### Folgen (Katalog, Anbieter yfinance und stooq = Standard)
 
 | Sub-Anlageklasse | schreibbar | gesperrt (Grund) |
 |---|---|---|
-| Aktien CH Large (SMI) | 1997–2025 | 1989–1996 (SIX-Kalender vor 1996 nicht belegt) |
+| Aktien CH Large (SMI) | 1999–2025 | 1989–1998 (SIX-Kalender vor 1998 nicht belegt) |
 | Aktien US Large | 1986–1987 (Kursindex), 1989–2025 (Gesamtrendite) | 1988 Anbieterwechsel |
 | Aktien US Small | 1988–1999 (Russell 2000), 2001–2025 (IWM) | 2000 Anbieterwechsel |
 | Aktien EU Large (STOXX 600) | – | alle Jahre (Indexkalender nicht hinterlegt) |
 | Aktien EM, Aktien Welt | ab 2004 (EEM) bzw. 2013 (URTH) | – |
-| Obligationen Welt IG CHF gehedgt | – | alle (AGGG.L ist USD, Bloomberg-Index ohne Kalender) |
-| **Gold** | – | **alle Jahre: stooq XAU/USD (Spot ab 1985) steht in der Folge vor GLD und hat keinen Kalender** |
+| Obligationen Welt IG CHF gehedgt | – | alle (AGGG.L: Absicherung nicht belegt, zählt als abweichend; Bloomberg-Index ohne Kalender) |
+| Gold | 2005–2025 (GLD, «Gold (ETF, nach Fondskosten)») | 1986–2004 (GC=F ohne Kalender) |
 | Krypto, CHF-Geldmarkt | – | alle (kein Kalender) |
 | US-Geldmarkt | ab 2008 (BIL) | 1986–2006 (^IRX, Zinssatz ohne Kalender) |
 
-Nur mit yfinance (ohne stooq) wird Gold ab 2005 aus GLD geschrieben. Davor steht GC=F, das als Future keine Gesamtrendite ist (H-328 P2-8) und keinen Kalender hat.
+**Gold: Methodikentscheid (H-345).** stooq `xauusd` und Bloomberg `XAU Curncy` sind aus der Folge entfernt: für beide ist der Schlusszeitpunkt nicht belegt (Spot ohne Börsenschluss). Mit den Gratisquellen wird Gold aus GLD gerechnet und überall als «Gold (ETF, nach Fondskosten)» bezeichnet; die Rendite liegt um die Fondskosten unter dem Goldpreis. Davor steht GC=F, das als Future keine Gesamtrendite ist (H-328 P2-8) und keinen Kalender hat. LBMA PM mit IBA-Kalender ist Folgepaket **D1-12c** (zuerst Lizenz, dann Owner-Liste), nicht gebaut.
 
 **Gold GC=F → GLD.** Echte Kurse am letzten NYSE-Handelstag, 2006–2025 (20 Jahre):
 - Die Jahresrendite weicht in jedem Jahr ab, im Mittel −50 bp, höchstens 101 bp (2019).
 - Beispiel 2008: GC=F +5.83 %, GLD +4.92 % (−91 bp).
 - GLD enthält die Fondskosten. Der Future enthält Roll- und Zinseffekte.
 
+Je Jahr (Yahoo, bereinigter Schlusskurs am letzten NYSE-Handelstag, abgerufen 28.12.2026):
+
+| Jahr | GC=F (bp) | GLD (bp) | Abweichung (bp) |
+|---|---:|---:|---:|
+| 2006 | 2284 | 2255 | -29 |
+| 2007 | 3144 | 3045 | -98 |
+| 2008 | 583 | 492 | -91 |
+| 2009 | 2395 | 2403 | 8 |
+| 2010 | 2976 | 2927 | -49 |
+| 2011 | 1018 | 957 | -62 |
+| 2012 | 696 | 660 | -36 |
+| 2013 | -2824 | -2833 | -9 |
+| 2014 | -150 | -219 | -69 |
+| 2015 | -1044 | -1067 | -23 |
+| 2016 | 846 | 803 | -43 |
+| 2017 | 1359 | 1281 | -78 |
+| 2018 | -214 | -194 | 20 |
+| 2019 | 1887 | 1786 | -101 |
+| 2020 | 2472 | 2481 | 10 |
+| 2021 | -351 | -415 | -64 |
+| 2022 | -13 | -77 | -64 |
+| 2023 | 1345 | 1269 | -76 |
+| 2024 | 2747 | 2666 | -82 |
+| 2025 | 6437 | 6368 | -70 |
+
+**MSCI EM und MSCI World** (MXEF, MXWO) sind Kursindizes (`is_total_return=False`), nicht Gesamtrendite.
+
 **Mit Bloomberg** (Indizes vor den ETF in der Folge) sind folgende Reihen ganz gesperrt, solange ihr Indexkalender nicht belegt ist:
 - MSCI EM, MSCI World;
 - Bloomberg Global Aggregate CHF hedged;
 - US HY, EM-Anleihen;
 - FTSE Nareit;
-- XAU, XBT, SF0001M.
+- XBT, SF0001M.
+
+**Private Equity mit Bloomberg** (H-345 N8): LPX 50 TR (EUR) passt nicht zu «Private Equity USD» und wird nie gerechnet; die Reihe wechselt deshalb auf PSP (USD, Kurse ab 2006, Jahresrenditen ab 2007), 1999–2006 gesperrt (bisher aus LPX 50 TR in EUR). Das ist eine Methodikänderung gegenüber dem bisherigen Stand und wird hier offen ausgewiesen.
+
+**Jede Katalogzeile trägt ihre Währung** (H-345 N9). Eine Zeile ohne Währung oder mit nicht belegter Absicherung passt zu keiner Anlageklasse (Test über alle 47 Zeilen).
 
 Bisher sprang der Backfill dort auf den ETF. Diese Methodikänderung wird nicht still ersetzt.
 

@@ -191,6 +191,24 @@ SUB_ASSET_PROXY_NEUTRAL_NAMES: dict[str, str] = {
 }
 
 
+# H-345 (Methodenwahl Gold): mit freien Quellen ist Gold der Kurs des
+# Gold-ETF -- ausdruecklich als Fonds nach Fondskosten ausgewiesen, nie als
+# Kassakurs (docs/HANDELSKALENDER_JAHRESPFLEGE.md, «Methodenwahl Gold»).
+SUB_ASSET_SERIES_NAMES: dict[tuple[str, str, str], str] = {
+    ("Alternative_Gold", "yfinance", "GLD"): "Gold (ETF, nach Fondskosten)",
+}
+
+
+_TOP_LEVEL_SERIES_LABELS = {"Liquiditaet": "Liquidität"}
+
+
+def series_label(key: Optional[str]) -> str:
+    """H-345 N7: Kundenbezeichnung einer Renditereihe (Sub-Asset-Schluessel ueber
+    die neutralen Namen, Hauptreihe mit Umlaut), nie der rohe Schluessel."""
+    text = str(key or "")
+    return SUB_ASSET_PROXY_NEUTRAL_NAMES.get(text) or _TOP_LEVEL_SERIES_LABELS.get(text, text)
+
+
 def proxy_neutral_name(source: Optional[str], series_key: Optional[str] = None) -> Optional[str]:
     """Neutrale Proxy-Bezeichnung einer Quelle; ``None`` = keine Standard-Proxy-Quelle.
 
@@ -209,7 +227,8 @@ def proxy_neutral_name(source: Optional[str], series_key: Optional[str] = None) 
     if series_key is not None and series_key in SUB_ASSET_PROXY_NEUTRAL_NAMES:
         provider, sep, rest = symbol.partition(":")
         if sep and provider and rest:
-            return SUB_ASSET_PROXY_NEUTRAL_NAMES[series_key]
+            return SUB_ASSET_SERIES_NAMES.get((series_key, provider, rest.split(":", 1)[0].split("+", 1)[0]),
+                                              SUB_ASSET_PROXY_NEUTRAL_NAMES[series_key])
         return None
     for suffix in (PRICE_RETURN_SOURCE_SUFFIX, YIELD_ACCRUAL_SOURCE_SUFFIX):
         if symbol.endswith(suffix):

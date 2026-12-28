@@ -334,6 +334,10 @@ def test_backfill_audit_entry_is_part_of_the_hash_chain(
 ):
     monkeypatch.setattr("services.market_data.factory.build_default_aggregator", lambda: object())
     monkeypatch.setattr(backfill_target, lambda *a, **k: _FAKE_RESULT)
+    # H-345 N1: der Jahres-Backfill fuellt im selben Lauf die Sub-Anlageklassen.
+    monkeypatch.setattr("services.market_data.sub_asset_backfill.backfill_sub_asset_annual_returns",
+                        lambda *a, **k: {"summary": {"rows_written": 3, "error_count": 1},
+                                         "legacy_rows_retired": []})
     try:
         client = _client(session_factory)
         # Zwei Laeufe: der zweite muss an den ersten anschliessen.
@@ -362,7 +366,7 @@ def test_backfill_audit_entry_is_part_of_the_hash_chain(
             expected = ["rows_written=7 errors=0 reference_fx_rows_written=1017",
                         "rows_written=7 errors=0 reference_fx_rows_written=0"]
         else:
-            expected = ["rows_written=7 errors=0"] * 2
+            expected = ["rows_written=7 errors=0 sub_asset_rows_written=3 legacy_rows_retired=0"] * 2
         assert [row.new_value for row in rows] == expected
         assert rows[1].previous_hash == rows[0].integrity_hash
         result = verify_audit_chain(s)

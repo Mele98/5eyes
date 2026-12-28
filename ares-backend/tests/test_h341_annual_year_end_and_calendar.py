@@ -11,7 +11,7 @@ Waehrung oder Absicherung als Ersatz (AGGG.L in USD fuer «CHF gehedgt»).
 
 P2-D: automatisch abgerufene Jahreszeilen ohne Kalendernachweis sperren.
 
-Kalender: NYSE und LSE ab 1985, SIX ab 1996 (vorher kein Primaerbeleg).
+Kalender: NYSE und LSE ab 1985, SIX ab 1998 (H-345 N2: 1996/1997 laut echten Kursen anders).
 """
 from __future__ import annotations
 
@@ -101,6 +101,38 @@ def test_real_smi_in_annual_mode(sf):  # noqa: F811
     assert len(res["non_session_bars_ignored"]) == 4
 
 
+# H-345 N2: echte SMI-Schlusskurse (Yahoo ^SSMI, Probe des Pruefers A1179b)
+# Dezember 1996-1999. Die SIX handelte am 24. und 31.12.1996 und 1997.
+SMI_1996_1999 = [
+    ("1996-12-23", "3875.50"), ("1996-12-24", "3869.80"), ("1996-12-27", "3922.20"),
+    ("1996-12-30", "3948.30"), ("1996-12-31", "3942.20"),
+    ("1997-12-23", "6044.70"), ("1997-12-24", "6046.70"), ("1997-12-29", "6190.40"),
+    ("1997-12-30", "6267.60"), ("1997-12-31", "6265.50"),
+    ("1998-12-23", "7160.80"), ("1998-12-28", "7255.50"), ("1998-12-29", "7203.00"),
+    ("1998-12-30", "7160.70"),
+    ("1999-12-28", "7447.20"), ("1999-12-29", "7488.70"), ("1999-12-30", "7570.10"),
+]
+
+
+def test_h345_n2_six_calendar_starts_1998_with_real_smi_closes(sf):  # noqa: F811
+    """1997 und 1998 sind gesperrt (SIX-Kalender erst ab 1998: kein belegter
+    Jahresendkurs 1996/1997), 1999 = 7570.1 / 7160.7 aus den letzten SIX-
+    Handelstagen 30.12.1998/30.12.1999. Der echte Kurs vom 31.12.1997 wird nie
+    als Jahresende einer falschen Regel gerechnet."""
+    bars = [SimpleNamespace(date=Date.fromisoformat(d), close=Decimal(v), adjusted_close=Decimal(v),
+                            currency="CHF", volume=1000) for d, v in SMI_1996_1999]
+    with sf() as s:
+        res = backfill_annual_returns(s, _Agg(bars), from_year=1997, to_year=1999,
+                                      symbol_map={"Aktien": "^SSMI"}, as_of=Date(2026, 12, 27))
+        s.commit()
+        rows = {r.year: r.return_bps for r in s.query(AssetClassAnnualReturn)}
+    assert _bps("7570.10", "7160.70") == 572
+    assert rows == {1999: 572}
+    assert [(e["year"], e["year_end_of"], e["code"]) for e in res["errors"]] == [
+        (1997, 1996, "RETURN_TRADING_CALENDAR_MISSING"), (1998, 1997, "RETURN_TRADING_CALENDAR_MISSING")]
+    assert res["non_session_bars_ignored"] == []
+
+
 def test_bar_on_closed_day_with_other_price_is_a_conflict(sf):  # noqa: F811
     with sf() as s:
         res = backfill_annual_returns(s, _Agg(_smi_bars({"2008-12-31": "5600.00"})), from_year=2008,
@@ -118,7 +150,8 @@ def test_bar_on_closed_day_with_other_price_is_a_conflict(sf):  # noqa: F811
 
 
 # H-341 P1-2: Waehrung und Absicherung je Katalogzeile (None = wie die Klasse).
-EXPECTED_MISMATCH = {("yfinance", "AGGG.L"): "USD gehedgt", ("bloomberg", "LPX50TR Index"): "EUR"}
+EXPECTED_MISMATCH = {("yfinance", "AGGG.L"): "USD, Absicherung nicht belegt",
+                     ("bloomberg", "LPX50TR Index"): "EUR"}
 
 
 def test_every_catalog_series_matches_currency_and_hedging_of_its_class():
@@ -136,6 +169,49 @@ def test_every_catalog_series_matches_currency_and_hedging_of_its_class():
     assert series_currency_label(None, hedged) == "CHF gehedgt"
     agg = next(ps for ps in hedged.provider_symbols if ps.symbol == "AGGG.L")
     assert (agg.data_starts, agg.currency) == (2017, "USD")
+
+
+def test_h345_n9_every_catalog_row_declares_its_currency():
+    """H-345 N9: Waehrung je Katalogzeile Pflicht (bekannter ISO-Code); eine
+    Zeile ohne Angabe oder mit unbelegter Absicherung passt nie -- nichts wird
+    von der Klasse geerbt."""
+    from dataclasses import replace
+
+    from services.market_data.return_provenance import KNOWN_RETURN_CURRENCIES
+    from services.market_data.symbol_catalog import (
+        HEDGE_UNPROVEN, SUB_ASSET_CATALOG, series_currency_label, series_matches_sub_asset,
+    )
+
+    rows = [(sub, ps) for sub in SUB_ASSET_CATALOG.values() for ps in sub.provider_symbols]
+    assert len(rows) == 47
+    assert [ps.symbol for _sub, ps in rows if ps.currency not in KNOWN_RETURN_CURRENCIES] == []
+    us = SUB_ASSET_CATALOG["Aktien_US_Large"]
+    spx = us.provider_symbols[0]
+    assert series_matches_sub_asset(spx, us)
+    assert not series_matches_sub_asset(replace(spx, currency=None), us)
+    assert series_currency_label(replace(spx, currency=None), us) == "eine nicht angegebene Währung"
+    assert not series_matches_sub_asset(replace(spx, hedged_to=HEDGE_UNPROVEN), us)
+    hedged = SUB_ASSET_CATALOG["Obligationen_Welt_IG_HedgedCHF"]
+    legatrch = next(ps for ps in hedged.provider_symbols if ps.symbol == "LEGATRCH Index")
+    assert series_matches_sub_asset(legatrch, hedged)
+    assert not series_matches_sub_asset(replace(legatrch, hedged_to=None), hedged)
+
+
+def test_h345_n9_msci_price_indices_and_gold_without_spot_series():
+    """MXEF/MXWO sind Kursindizes. Gold: OTC-Kassakurse ohne belegte
+    Schlusszeit (stooq xauusd, Bloomberg XAU) sind nicht in der Folge; mit
+    freien Quellen gilt GLD, benannt «Gold (ETF, nach Fondskosten)»."""
+    from services.market_data.return_provenance import proxy_neutral_name
+    from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
+
+    msci = {ps.symbol: ps.is_total_return for sub in SUB_ASSET_CATALOG.values()
+            for ps in sub.provider_symbols if ps.symbol in ("MXEF Index", "MXWO Index")}
+    assert msci == {"MXEF Index": False, "MXWO Index": False}
+    gold = SUB_ASSET_CATALOG["Alternative_Gold"]
+    assert [ps.symbol for ps in gold.cascade()] == ["GC=F", "GLD"]
+    assert proxy_neutral_name("backfill:yfinance:GLD", series_key="Alternative_Gold") == \
+        "Gold (ETF, nach Fondskosten)"
+    assert proxy_neutral_name("backfill:yfinance:GC=F:price_return", series_key="Alternative_Gold") == "Gold"
 
 
 def test_usd_series_is_never_stored_as_chf_hedged(sf):  # noqa: F811
@@ -185,7 +261,7 @@ LAST_TRADING_DAYS = {
             "2009:12-31 2010:12-31 2011:12-30 2012:12-31 2013:12-31 2014:12-31 2015:12-31 2016:12-30 "
             "2017:12-29 2018:12-31 2019:12-31 2020:12-31 2021:12-31 2022:12-30 2023:12-29 2024:12-31 "
             "2025:12-31 2026:12-31",
-    "XSWX": "1996:12-30 1997:12-30 1998:12-30 1999:12-30 2000:12-29 2001:12-28 2002:12-30 2003:12-30 "
+    "XSWX": "1998:12-30 1999:12-30 2000:12-29 2001:12-28 2002:12-30 2003:12-30 "
             "2004:12-30 2005:12-30 2006:12-29 2007:12-28 2008:12-30 2009:12-30 2010:12-30 2011:12-30 "
             "2012:12-28 2013:12-30 2014:12-30 2015:12-30 2016:12-30 2017:12-29 2018:12-28 2019:12-30 "
             "2020:12-30 2021:12-30 2022:12-30 2023:12-29 2024:12-30 2025:12-30 2026:12-30",
@@ -219,7 +295,9 @@ def test_calendar_1985_1999_equals_two_references_day_by_day(venue):
 def test_calendar_start_years_and_special_days():
     from services.trading_calendar import is_trading_day, last_trading_day, venue_holidays
 
-    assert venue_holidays("XSWX", 1995) is None and last_trading_day("XSWX", 1995) is None  # kein Primaerbeleg
+    # H-345 N2: SIX erst ab 1998 (1996/1997 echte Kurse am 24./31.12.).
+    assert venue_holidays("XSWX", 1997) is None and last_trading_day("XSWX", 1997) is None
+    assert last_trading_day("XSWX", 1998) == Date(1998, 12, 30)
     assert venue_holidays("XNYS", 1984) is None and venue_holidays("XLON", 1984) is None
     assert venue_holidays("XETR", 1999) is None
     assert is_trading_day("XNYS", Date(1997, 1, 20)) is True  # MLK erst ab 1998 geschlossen
@@ -292,3 +370,157 @@ def test_one_resolver_reads_the_catalog_for_daily_series():
     assert series_trading_venue("backfill:^SSMI@XNYS") is None  # Widerspruch zum Katalog
     assert series_trading_venue("backfill:^SSMI@XSWX") == "XSWX"
 
+
+
+def test_h345_n10_every_special_day_has_a_reference():
+    """H-345 N10: jeder Sondertag hat eine Fundstelle oder ist ausdruecklich als
+    «Beleg offen» gefuehrt; ein neuer Sondertag ohne Eintrag faellt hier auf."""
+    from services.trading_calendar import SPECIAL_DAY_SOURCES, special_day_source, special_days
+
+    days = special_days()
+    assert all(special_day_source(v, d) for v, d in days)
+    assert set(SPECIAL_DAY_SOURCES) <= set(days)  # keine Fundstelle ohne Sondertag
+    still_open = sorted((v, d.isoformat()) for v, d in days if special_day_source(v, d).startswith("Beleg offen"))
+    assert still_open == [
+        ("XETR", "2007-05-28"), ("XETR", "2014-10-03"), ("XETR", "2015-10-03"), ("XETR", "2018-10-03"),
+        ("XETR", "2019-06-10"), ("XETR", "2019-10-03"), ("XETR", "2020-06-01"), ("XETR", "2021-05-24"),
+        ("XNYS", "1994-04-27"),
+    ]
+    primary = [d for v, d in days if special_day_source(v, d).startswith("primaer")]
+    assert len(primary) == 12
+
+
+class _StuckProv:
+    """Wie die Probe stuck.py (Pruefer A1179b): gleiche Kurse fuer jedes Symbol."""
+
+    def __init__(self, name, fail=False):
+        self.name, self.fail = name, fail
+
+    def get_history(self, symbol, start, end):
+        if self.fail:
+            from services.market_data.exceptions import MarketDataError
+
+            raise MarketDataError("Anbieter nicht erreichbar")
+        days = [Date(2021, 12, 30), Date(2021, 12, 31), Date(2022, 12, 30), Date(2023, 12, 29),
+                Date(2024, 12, 30), Date(2024, 12, 31)]
+        return [SimpleNamespace(date=d, close=Decimal(100 + i), adjusted_close=Decimal(100 + i), currency="USD")
+                for i, d in enumerate(days)]
+
+
+class _StuckAgg:
+    def __init__(self, fail=False):
+        self.providers = [_StuckProv("yfinance", fail), _StuckProv("stooq", fail)]
+
+    def get_history(self, symbol, start, end):
+        return self.providers[0].get_history(symbol, start, end)
+
+
+def _legacy_rows(sf):  # noqa: F811
+    from tests.test_h292_bt01_backtest_fx import _now
+
+    t = _now()
+    with sf() as s:
+        for y in (2022, 2023, 2024):
+            for sub, top, src in (("Aktien_EU_Large", "Aktien", "backfill:stooq:^stoxx"),
+                                  ("Alternative_Gold", "Alternative", "backfill:stooq:xauusd")):
+                s.add(AssetClassAnnualReturn(id=f"{sub}-{y}", year=y, asset_class=top, sub_asset_class=sub,
+                                             return_bps=900, source=src, return_currency="USD",
+                                             return_basis="TR", created_at=t, updated_at=t))
+        s.add(AssetClassAnnualReturn(id="smi-1997", year=1997, asset_class="Aktien", return_bps=5890,
+                                     source="backfill:^SSMI:price_return", return_currency="CHF",
+                                     return_basis="PR", created_at=t, updated_at=t))
+        s.commit()
+
+
+def test_h345_n1_overwrite_retires_legacy_rows_of_unwritable_years(sf):  # noqa: F811
+    """H-345 N1 (Probe stuck.py): Altzeilen ohne Kalendernachweis, deren Jahr
+    nach der neuen Regel nicht schreibbar ist (STOXX ohne Kalender), kommen mit
+    «überschreiben» in die Quarantaene (mit Grund) und zaehlen nicht mehr. Gold
+    wird aus GLD neu geschrieben. Danach nennt die Administration nichts mehr."""
+    import json as _json
+
+    from models.snapshots import AssetClassAnnualReturnQuarantine
+    from routers.system import get_asset_class_prices_status
+
+    _legacy_rows(sf)
+    with sf() as s:
+        before = get_asset_class_prices_status(db=s, current_user=SimpleNamespace())["trading_calendar"]
+        assert "Marktdaten: Jahresrenditen ohne Nachweis" in before["notice"]
+        assert "Aktien Europa (grosse Unternehmen) 2022–2024" in before["notice"]  # N7: nie «Aktien EU Large»
+        assert "Aktien EU Large" not in before["notice"]
+        res = backfill_sub_asset_annual_returns(s, _StuckAgg(), from_year=2022, to_year=2024,
+                                                sub_asset_keys=["Aktien_EU_Large", "Alternative_Gold"],
+                                                overwrite=True, as_of=Date(2026, 12, 27))
+        top = backfill_annual_returns(s, _Agg(_smi_1996_bars()), from_year=1997, to_year=1997,
+                                      symbol_map={"Aktien": "^SSMI"}, overwrite=True, as_of=Date(2026, 12, 27))
+        s.commit()
+        rows = {(r.sub_asset_class, r.year): r for r in s.query(AssetClassAnnualReturn)}
+        quarantine = s.query(AssetClassAnnualReturnQuarantine).all()
+        after = get_asset_class_prices_status(db=s, current_user=SimpleNamespace())["trading_calendar"]
+    assert [(r["series"], r["year"], r["cause_code"]) for r in res["legacy_rows_retired"]] == [
+        ("Aktien_EU_Large", y, "RETURN_TRADING_CALENDAR_MISSING") for y in (2022, 2023, 2024)]
+    assert res["summary"]["legacy_rows_retired"] == 3
+    assert [(r["series"], r["year"]) for r in top["legacy_rows_retired"]] == [("Aktien", 1997)]
+    assert sorted(k for k in rows) == [("Alternative_Gold", y) for y in (2022, 2023, 2024)]
+    assert {r.source for r in rows.values()} == {"backfill:yfinance:GLD"}
+    assert all(r.calendar_version for r in rows.values())
+    assert sorted((q.sub_asset_class, q.year, q.reason_code) for q in quarantine) == sorted(
+        [("Aktien_EU_Large", y, "RETURN_LEGACY_ROW_RETIRED") for y in (2022, 2023, 2024)]
+        + [(None, 1997, "RETURN_LEGACY_ROW_RETIRED")])
+    kept = _json.loads(next(q.row_json for q in quarantine if q.year == 2023))
+    assert kept["source"] == "backfill:stooq:^stoxx" and kept["return_bps"] == 900
+    assert kept["retired_because"]["code"] == "RETURN_TRADING_CALENDAR_MISSING"
+    assert after["annual_year_end_unproven"] == []
+    assert "Marktdaten" not in (after["notice"] or "")
+
+
+@pytest.mark.parametrize("overwrite,fail,retired_series", [
+    (False, False, []),
+    # Abruffehler: Gold (GLD, Kurs fehlt nur wegen des Fehlers) bleibt; der
+    # fehlende STOXX-Kalender ist ein Regelgrund unabhaengig vom Abruf.
+    (True, True, ["Aktien_EU_Large"] * 3),
+])
+def test_h345_n1_no_retirement_without_overwrite_or_on_fetch_error(sf, overwrite, fail, retired_series):  # noqa: F811
+    """Nur «überschreiben» nimmt Altzeilen ausser Gebrauch, und nie wegen eines
+    voruebergehenden Abruffehlers."""
+    _legacy_rows(sf)
+    with sf() as s:
+        res = backfill_sub_asset_annual_returns(s, _StuckAgg(fail=fail), from_year=2022, to_year=2024,
+                                                sub_asset_keys=["Aktien_EU_Large", "Alternative_Gold"],
+                                                overwrite=overwrite, as_of=Date(2026, 12, 27))
+        s.commit()
+        gold = {r.source for r in s.query(AssetClassAnnualReturn).filter_by(sub_asset_class="Alternative_Gold")}
+    assert [r["series"] for r in res["legacy_rows_retired"]] == retired_series
+    assert gold == {"backfill:stooq:xauusd"}
+
+
+def _smi_1996_bars():
+    return [SimpleNamespace(date=Date.fromisoformat(d), close=Decimal(v), adjusted_close=Decimal(v),
+                            currency="CHF", volume=1000) for d, v in SMI_1996_1999]
+
+
+def test_h345_n1_admin_backfill_runs_sub_assets_in_the_same_run(sf, monkeypatch):  # noqa: F811
+    """Der Sub-Asset-Backfill hatte keinen Aufrufer im Produkt. Jetzt fuellt
+    «Aus Marktdaten füllen» (POST /admin/system/annual-returns/backfill) im
+    selben Lauf auch die Sub-Anlageklassen; die Meldung nennt das Ergebnis und
+    die ausser Gebrauch genommenen Altzeilen in Klartext."""
+    from main import app
+    from tests.test_audit_log_single_writer import _client
+
+    _legacy_rows(sf)
+    monkeypatch.setattr("services.market_data.factory.build_default_aggregator", lambda: _StuckAgg())
+    try:
+        resp = _client(sf).post("/admin/system/annual-returns/backfill?from_year=2022&to_year=2024")
+    finally:
+        app.dependency_overrides.clear()
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["sub_assets"]["sub_assets_requested"][0] == "Aktien_CH_Large"
+    assert body["summary"]["legacy_rows_retired"] == 3
+    note = body["summary"]["note"]
+    assert note.startswith("Sub-Anlageklassen: ")
+    assert note.endswith("Nicht mehr belegbar und in die Prüfspur verschoben: "
+                         "Aktien Europa (grosse Unternehmen) 2022–2024")
+    with sf() as s:
+        gold = s.query(AssetClassAnnualReturn).filter_by(sub_asset_class="Alternative_Gold").all()
+    assert {r.source for r in gold} == {"backfill:yfinance:GLD"}

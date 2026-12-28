@@ -1032,24 +1032,35 @@ def trading_calendar_missing_text(blocked_parts, full_years: int, min_full_years
 
 
 def _unproven_cells_text(cells) -> str:
+    """``cells``: Paare (Jahr, Reihe); die Reihe kommt als Kundenbezeichnung
+    (H-345 N7: Aufrufer loesen Sub-Asset-Schluessel ueber die neutralen Namen
+    auf, nie roh «Aktien EU Large»)."""
     by_series: dict[str, list[int]] = {}
     for year, key in cells:
         by_series.setdefault(str(key), []).append(int(year))
     return _join_de([
-        f"{STRESS_BUCKET_LABELS.get(key, key.replace('_', ' '))} {_year_ranges(sorted(years))}"
+        f"{STRESS_BUCKET_LABELS.get(key, key)} {_year_ranges(sorted(years))}"
         for key, years in by_series.items()
     ])
 
 
+# H-345 N1: was «überschreiben» bewirkt (Administration, Sperrgrund, Runbook).
+OVERWRITE_EFFECT_TEXT = (
+    "«Aus Marktdaten füllen» mit «überschreiben» lädt sie neu. Ist ein Jahr nach der Regel "
+    "«Kurs am letzten Handelstag» nicht mehr belegbar, wird die alte Zeile mit Grund in die "
+    "Prüfspur verschoben und zählt nicht mehr; das Jahr fehlt dann."
+)
+
+
 def annual_year_end_unproven_notice(cells) -> str | None:
-    """H-341 P2-D: Hinweis in der Administration (``cells``: Paare (Jahr,
-    Reihe)); ``None`` ohne solche Zeilen."""
+    """H-341 P2-D / H-345 N1: Hinweis in der Administration (``cells``: Paare
+    (Jahr, Reihe)); ``None`` ohne solche Zeilen."""
     if not cells:
         return None
     return (
         f"Jahresrenditen ohne Nachweis des Jahresendkurses am letzten Handelstag: "
         f"{_unproven_cells_text(cells)}. Sie wurden vor dieser Prüfung automatisch abgerufen und "
-        "sperren den Backtest, bis sie mit «überschreiben» neu geladen sind."
+        f"sperren den Jahres-Backtest. {OVERWRITE_EFFECT_TEXT}"
     )
 
 
@@ -1061,8 +1072,22 @@ def year_end_unproven_text(cells) -> str:
     return (
         f"Backtest gesperrt: Die Jahresrenditen {shown} wurden automatisch abgerufen, bevor der "
         "Jahresendkurs am letzten Handelstag nachgewiesen wurde; sie sind nicht belegt. Bitte "
-        "in der Administration die Jahresrenditen mit «überschreiben» neu laden."
+        "in der Administration die Jahresrenditen mit «überschreiben» neu laden; nicht mehr "
+        "belegbare Jahre werden dabei mit Grund in die Prüfspur verschoben und fehlen danach."
     )
+
+
+def annual_backfill_note(sub_asset_rows_written: int, sub_asset_errors: int, retired_cells) -> str:
+    """H-345 N1: Zusatz zur Backfill-Meldung -- Sub-Anlageklassen im selben
+    Lauf und ausser Gebrauch genommene Altzeilen (``retired_cells``: Paare
+    (Jahr, Reihe))."""
+    text = f"Sub-Anlageklassen: {sub_asset_rows_written} Werte geschrieben"
+    if sub_asset_errors:
+        text += f", {sub_asset_errors} nicht berechenbar"
+    if retired_cells:
+        text += (f". Nicht mehr belegbar und in die Prüfspur verschoben: "
+                 f"{_unproven_cells_text(retired_cells)}")
+    return text
 
 
 _INCOMPLETE_REASON_SHORT = {

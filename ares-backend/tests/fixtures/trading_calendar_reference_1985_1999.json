@@ -1,5 +1,5 @@
 {
-"source": "exchange_calendars 4.13.4 (Apache-2.0) und pandas_market_calendars (MIT), Wochentage ohne Handelssitzung 1985-01-01 bis 1999-12-31; beide Referenzen stimmen Tag fuer Tag ueberein (Pruefer A1179, H-341, C:/tmp/a1179-probe/oracle_closed.py)",
+"source": "exchange_calendars 4.13.4 (Apache-2.0) und pandas_market_calendars (MIT), Wochentage ohne Handelssitzung 1985-01-01 bis 1999-12-31; beide Referenzen stimmen Tag fuer Tag ueberein (Pruefer A1179, H-341, Orakelskript oracle_closed.py). SIX 1996/1997 laut echten Kursen falsch (H-345 N2), im Produkt erst ab 1998",
 "generated": "2026-12-27",
 "years": [
 1985,

@@ -38,7 +38,9 @@ from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
-from models.snapshots import AssetClassAnnualReturn
+import json
+
+from models.snapshots import AssetClassAnnualReturn, AssetClassAnnualReturnQuarantine
 from services.market_data.exceptions import MarketDataError
 from services.market_data.return_provenance import (  # noqa: F401 - Datenschicht-API (Re-Export)
     DEFAULT_PROXY_CURRENCY,
@@ -56,6 +58,7 @@ from services.market_data.return_provenance import (  # noqa: F401 - Datenschich
     symbol_trading_venue,
     normalize_basis,
     normalize_currency,
+    series_label,
     year_end_unproven,
 )
 
@@ -208,6 +211,46 @@ def year_end_error_for(point_errors: Mapping[int, dict], year: int) -> dict | No
         if err is not None:
             return {**err, "year": year, "year_end_of": y}
     return None
+
+
+# H-345 N1: eine automatisch abgerufene Altzeile ohne Kalendernachweis (vor
+# D1-12), deren Jahr nach der neuen Regel nicht mehr schreibbar ist, wird beim
+# Neuladen mit «überschreiben» ausser Gebrauch genommen: in die Quarantaene
+# (Originalzeile vollstaendig mit Grund, wie BT-18) und aus der
+# Renditetabelle entfernt. Sie zaehlt nicht mehr und lebt nicht still weiter.
+RETURN_LEGACY_ROW_RETIRED = "RETURN_LEGACY_ROW_RETIRED"
+# Regelgruende (keine voruebergehenden Abruffehler): nur sie nehmen eine
+# Altzeile ausser Gebrauch.
+RETIRING_CODES = frozenset({RETURN_TRADING_CALENDAR_MISSING, RETURN_YEAR_END_BAR_MISSING,
+                            RETURN_NON_SESSION_BAR_CONFLICT})
+
+
+def retire_unproven_row(db: Session, *, year: int, asset_class: str, sub_asset_class: str | None,
+                        cause: Mapping) -> dict | None:
+    """Altzeile des Jahres ohne Kalendernachweis in die Quarantaene verschieben.
+    ``cause``: der typisierte Grund, warum das Jahr nicht schreibbar ist.
+    Returns den Pruefspur-Eintrag oder ``None`` (keine solche Altzeile)."""
+    query = db.query(AssetClassAnnualReturn).filter(
+        AssetClassAnnualReturn.year == year, AssetClassAnnualReturn.asset_class == asset_class)
+    query = query.filter(AssetClassAnnualReturn.sub_asset_class.is_(None) if sub_asset_class is None
+                         else AssetClassAnnualReturn.sub_asset_class == sub_asset_class)
+    row = query.first()
+    if row is None or not year_end_unproven(row.source, row.calendar_version):
+        return None
+    original = {c.name: getattr(row, c.name) for c in AssetClassAnnualReturn.__table__.columns}
+    reason = str(cause.get("reason") or "")
+    db.add(AssetClassAnnualReturnQuarantine(
+        id=str(uuid4()), original_id=row.id, year=row.year, asset_class=row.asset_class,
+        sub_asset_class=row.sub_asset_class, return_bps=row.return_bps, source=row.source,
+        row_json=json.dumps({**original, "retired_because": {"code": cause.get("code"), "reason": reason}},
+                            sort_keys=True, ensure_ascii=False, default=str),
+        reason_code=RETURN_LEGACY_ROW_RETIRED, quarantined_at=datetime.utcnow().isoformat(),
+    ))
+    db.delete(row)
+    return {"code": RETURN_LEGACY_ROW_RETIRED, "year": year, "asset_class": asset_class,
+            "sub_asset_class": sub_asset_class, "series": sub_asset_class or asset_class,
+            "old_source": original["source"], "old_return_bps": original["return_bps"],
+            "cause_code": cause.get("code"), "reason": reason}
 
 
 def incomplete_year_error(year: int, as_of: Date | None = None, **extra) -> dict:
@@ -384,6 +427,7 @@ def backfill_annual_returns(
     processed: list[dict] = []
     errors: list[dict] = []
     non_session_bars: list[dict] = []
+    retired: list[dict] = []
 
     # BT-13: angebrochene Jahre nie speichern (typisiert gemeldet).
     target_years = [y for y in range(from_year, to_year + 1) if is_completed_year(y, as_of)]
@@ -459,6 +503,11 @@ def backfill_annual_returns(
             stale = year_end_error_for(point_errors, year)
             if stale is not None:
                 errors.append(stale)
+                if overwrite and stale.get("code") in RETIRING_CODES:
+                    entry = retire_unproven_row(db, year=year, asset_class=asset_class,
+                                                sub_asset_class=None, cause=stale)
+                    if entry:
+                        retired.append(entry)
                 continue
             point_curr = year_end_prices[year]
             point_prev = year_end_prices[year - 1]
@@ -523,12 +572,15 @@ def backfill_annual_returns(
         "errors": errors,
         # H-341 P1-1: Pruefspur der ignorierten Bars an geschlossenen Tagen.
         "non_session_bars_ignored": non_session_bars,
+        # H-345 N1: ausser Gebrauch genommene Altzeilen (Quarantaene).
+        "legacy_rows_retired": retired,
         "started_at": started_at,
         "finished_at": finished_at,
         "summary": {
             "rows_written": sum(1 for p in processed if p["written"]),
             "rows_skipped": sum(1 for p in processed if not p["written"]),
             "error_count": len(errors),
+            "legacy_rows_retired": len(retired),
         },
         "note": (
             "Renditen in der Währung der Proxy-Reihe (return_currency, "

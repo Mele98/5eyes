@@ -39,10 +39,21 @@ from services.market_data.annual_returns_backfill import (
     _bar_price,
     _compute_annual_return_bps,
     incomplete_year_error,
+    KNOWN_RETURN_CURRENCIES,  # noqa: F401  (Einstieg fuer routers.system)
+    RETURN_BASIS_VALUES,  # noqa: F401
+    calendar_maintenance_status,  # noqa: F401
+    normalize_basis,  # noqa: F401
+    normalize_currency,  # noqa: F401
+    series_label,  # noqa: F401
+    year_end_unproven,  # noqa: F401
+    RETIRING_CODES,
+    RETURN_YEAR_END_BAR_MISSING,
     is_completed_year,
+    retire_unproven_row,
     year_end_error_for,
     year_end_points,
 )
+import services.market_data.annual_returns_backfill as annual_returns_backfill
 from services.market_data.exceptions import MarketDataError
 from services.market_data.return_provenance import (
     PRICE_RETURN_SOURCE_SUFFIX,
@@ -193,6 +204,10 @@ def _upsert_sub_asset_return(
     return (True, "created")
 
 
+# H-345 N1: kein Katalogeintrag deckt das Jahr (typisiert).
+RETURN_NO_SERIES_FOR_YEAR = "RETURN_NO_SERIES_FOR_YEAR"
+
+
 # H-292 BT-18: Zinssatzreihen (symbol_catalog.ProviderSymbol.is_yield).
 # YIELD_ACCRUAL_SOURCE_SUFFIX lebt in return_provenance (Ableitung der Basis).
 YIELD_SERIES_NOT_CONVERTIBLE = "YIELD_SERIES_NOT_CONVERTIBLE"
@@ -339,6 +354,16 @@ def backfill_sub_asset_annual_returns(
     processed: list[dict] = []
     errors: list[dict] = []
     non_session_bars: list[dict] = []
+    retired: list[dict] = []
+
+    def _retire(year: int, cause: dict) -> None:
+        """H-345 N1: Altzeile ohne Kalendernachweis eines nicht mehr
+        schreibbaren Jahres ausser Gebrauch nehmen (nur mit «überschreiben»)."""
+        if overwrite and not dry_run:
+            entry = retire_unproven_row(db, year=year, asset_class=sub_asset.top_level,
+                                        sub_asset_class=key, cause=cause)
+            if entry:
+                retired.append(entry)
 
     # Wir brauchen einen Anchor-Tag VOR from_year fuer den from_year-Return
     fetch_start = Date(from_year - 1, 12, 1)
@@ -387,12 +412,19 @@ def backfill_sub_asset_annual_returns(
                     f"Aktive Provider: {sorted(active_providers)}."
                 ),
             })
+            if not cascade:
+                # Keine Reihe in Waehrung und Absicherung der Klasse: die
+                # Jahre sind mit keinem Anbieter schreibbar.
+                for year in target_years:
+                    _retire(year, {"code": RETURN_SERIES_CURRENCY_MISMATCH,
+                                   "reason": "Keine Reihe in Währung und Absicherung der Anlageklasse."})
             continue
 
         # Bar-Cache pro Provider-Symbol (vermeidet doppel-fetches).
         # Direkter Provider-Aufruf statt Aggregator-Cascade — siehe
         # _provider_by_name-Docstring.
         bars_cache: dict[ProviderSymbol, list] = {}
+        fetched: set[ProviderSymbol] = set()  # Abruf mit Kursen (kein voruebergehender Fehler)
         for ps in used_symbols:
             provider = _provider_by_name(aggregator, ps.provider)
             if provider is None:
@@ -407,6 +439,8 @@ def backfill_sub_asset_annual_returns(
             try:
                 bars = provider.get_history(ps.symbol, fetch_start, fetch_end)
                 bars_cache[ps] = list(bars or [])
+                if bars_cache[ps]:
+                    fetched.add(ps)
             except MarketDataError as exc:
                 errors.append({
                     "sub_asset_class": key,
@@ -443,12 +477,19 @@ def backfill_sub_asset_annual_returns(
             chosen = provider_choice_per_year.get(year)
             chosen_prev = provider_choice_per_year.get(year - 1)
             if chosen is None:
-                errors.append({
+                error = {
                     "year": year,
                     "sub_asset_class": key,
+                    "code": RETURN_NO_SERIES_FOR_YEAR,
                     "reason": f"Kein Provider abdeckt Jahr {year} (Sub-Asset "
                               f"index_start={sub_asset.index_start_year}).",
-                })
+                }
+                errors.append(error)
+                # H-345 N1: nur wenn KEINE Reihe des Katalogs (gleich welcher
+                # Anbieter) das Jahr abdeckt -- nicht bloss, weil ein Anbieter
+                # gerade nicht konfiguriert ist.
+                if not any((ps.data_starts or 9999) <= year - 1 for ps in cascade):
+                    _retire(year, error)
                 continue
             # Wenn Vorjahr von anderem Provider abgedeckt, koennen wir nicht
             # ueber Provider-Grenzen hinweg Returns berechnen — Price-Niveaus
@@ -468,6 +509,9 @@ def backfill_sub_asset_annual_returns(
             stale = year_end_error_for(point_errors, year)
             if stale is not None:
                 errors.append(stale)
+                code = stale.get("code")
+                if code in RETIRING_CODES and (code != RETURN_YEAR_END_BAR_MISSING or chosen in fetched):
+                    _retire(year, stale)
                 continue
             price_curr = _bar_price(points[year])[0]
             price_prev = _bar_price(points[year - 1])[0]
@@ -596,13 +640,45 @@ def backfill_sub_asset_annual_returns(
         "errors": errors,
         # H-341 P1-1: Pruefspur der ignorierten Bars an geschlossenen Tagen.
         "non_session_bars_ignored": non_session_bars,
+        # H-345 N1: ausser Gebrauch genommene Altzeilen (Quarantaene).
+        "legacy_rows_retired": retired,
         "summary": {
             "rows_written": sum(1 for p in processed if p["written"]),
             "rows_skipped": sum(1 for p in processed if not p["written"]),
             "tr_adjusted_count": sum(1 for p in processed if p.get("tr_adjusted")),
             "error_count": len(errors),
+            "legacy_rows_retired": len(retired),
         },
         "started_at": started_at,
         "finished_at": finished_at,
         "dry_run": dry_run,
     }
+
+
+def backfill_all_annual_returns(
+    db: Session,
+    aggregator: "MarketDataAggregator",
+    *,
+    from_year: int,
+    to_year: int,
+    overwrite: bool = True,
+) -> dict:
+    """H-345 N1: ein Lauf fuer «Aus Marktdaten füllen» -- Hauptreihen und
+    Sub-Anlageklassen (Sub-Asset-Benchmark). Vorher hatte der Sub-Asset-
+    Backfill keinen Aufrufer im Produkt; Altzeilen ohne Kalendernachweis liessen
+    sich nie neu laden. Ergebnis wie ``backfill_annual_returns`` plus
+    ``sub_assets`` (Ergebnis des Sub-Asset-Laufs) und die zusammengefuehrten
+    ``legacy_rows_retired``. Dieses Modul ist der Einstieg des Admin-Routers
+    in den Jahresrenditen-Backfill."""
+    result = annual_returns_backfill.backfill_annual_returns(
+        db, aggregator, from_year=from_year, to_year=to_year, overwrite=overwrite)
+    sub = backfill_sub_asset_annual_returns(
+        db, aggregator, from_year=from_year, to_year=to_year, overwrite=overwrite)
+    retired = list(result.get("legacy_rows_retired") or ()) + list(sub.get("legacy_rows_retired") or ())
+    summary = dict(result.get("summary") or {})
+    summary.update({
+        "sub_asset_rows_written": sub["summary"]["rows_written"],
+        "sub_asset_error_count": sub["summary"]["error_count"],
+        "legacy_rows_retired": len(retired),
+    })
+    return {**result, "summary": summary, "sub_assets": sub, "legacy_rows_retired": retired}

@@ -12,11 +12,12 @@ festgehalten und fuer 2000 bis 2030 Tag fuer Tag gegen eine unabhaengige
 Referenz geprueft, ohne Abweichung (Open-Source-Bibliothek exchange_calendars
 4.13.4; ihre Schliesstage liegen als Testdaten in
 tests/fixtures/trading_calendar_reference_2000_2030.json, keine Abhaengigkeit
-des Produkts). H-341: NYSE und LSE ab 1985, SIX ab 1996
+des Produkts). H-341/H-345: NYSE und LSE ab 1985, SIX ab 1998
 (``CALENDAR_FIRST_YEAR_BY_VENUE``), 1985-1999 Tag fuer Tag gegen
 exchange_calendars und pandas_market_calendars geprueft
 (tests/fixtures/trading_calendar_reference_1985_1999.json). Tests:
-tests/test_cdx02_trading_calendar_year_end.py, tests/test_h341_calendar_1985.py.
+tests/test_cdx02_trading_calendar_year_end.py,
+tests/test_h341_annual_year_end_and_calendar.py.
 
 Stichtag: Der Kalender ist versioniert (``TRADING_CALENDAR_VERSION``). Jahre
 nach ``CALENDAR_CONFIRMED_THROUGH_YEAR`` gelten als nicht bestaetigt (ein
@@ -30,7 +31,7 @@ from datetime import date as Date
 from datetime import timedelta
 from functools import lru_cache
 
-TRADING_CALENDAR_VERSION = "ares-trading-calendar/2026-12-27b"
+TRADING_CALENDAR_VERSION = "ares-trading-calendar/2026-12-28"
 CALENDAR_FIRST_YEAR = 1985
 CALENDAR_CONFIRMED_THROUGH_YEAR = 2026
 
@@ -42,13 +43,16 @@ VENUES = (VENUE_NYSE, VENUE_SIX, VENUE_LSE, VENUE_XETRA)
 # H-341: erstes belegtes Jahr je Platz. NYSE und LSE ab 1985 (Regeln und
 # Sondertage unten, Tag fuer Tag gegen zwei unabhaengige Referenzen geprueft:
 # exchange_calendars 4.13.4 und pandas_market_calendars, Testdaten
-# tests/fixtures/trading_calendar_reference_1985_1999.json). SIX ab 1996: der
-# elektronische Handel der SIX (damals Swiss Exchange) begann im August 1996;
-# davor handelten die Boersen Zuerich, Basel und Genf mit eigenen Kalendern.
-# Fuer die Jahre vor 1996 liegt kein Primaerbeleg vor -> nicht verlaengert
-# (die Referenzen stimmen 1985-1999 zwar mit der Regel ueberein, sind aber
-# keine Primaerquelle). Xetra startete Ende 1997 -> ab 2000 wie bisher.
-CALENDAR_FIRST_YEAR_BY_VENUE = {VENUE_NYSE: 1985, VENUE_LSE: 1985, VENUE_SIX: 1996, VENUE_XETRA: 2000}
+# tests/fixtures/trading_calendar_reference_1985_1999.json).
+# SIX ab 1998 (H-345 N2): echte SMI-Schlusskurse zeigen Handel am 24. und
+# 31.12.1996 und 1997 (31.12.1996 = 3942.2 nach 3948.3 am 30.12.; 31.12.1997 =
+# 6265.5 nach 6267.6), entgegen der Regel «24./31.12. geschlossen» und
+# entgegen beiden Bibliotheken. Ab 1998 gibt es keinen Kurs am 31.12. mehr.
+# Fuer die Regel 1996/1997 fehlt ein Primaerbeleg (Handelskalender der SIX
+# bzw. offizielle Schlussstaende) -> der Kalender beginnt 1998, erstes
+# Renditejahr 1999. Zwei uebereinstimmende Bibliotheken sind keine
+# Primaerquelle. Xetra startete Ende 1997 -> ab 2000 wie bisher.
+CALENDAR_FIRST_YEAR_BY_VENUE = {VENUE_NYSE: 1985, VENUE_LSE: 1985, VENUE_SIX: 1998, VENUE_XETRA: 2000}
 # H-341 P2-F: Klartext je Platz fuer Meldungen in Administration und Beratung
 # (nie der MIC-Code im Text).
 VENUE_LABELS = {VENUE_NYSE: "New Yorker Börse", VENUE_SIX: "SIX Swiss Exchange",
@@ -99,11 +103,10 @@ def _uk_observed(d: Date) -> Date:
     return d + timedelta(days=(7 - d.weekday()) % 7) if d.weekday() >= 5 else d
 
 
-# Ausserordentliche Schliesstage (Wochentage) laut Boerse.
-# Quelle NYSE: «NYSE Group -- Closings of the Exchange» (historische Liste der
-# ausserordentlichen Schliessungen); LSE: koenigliche Proklamationen nach dem
-# Banking and Financial Dealings Act 1971 (zusaetzliche bzw. verschobene Bank
-# Holidays), Schliesstage der Boerse London.
+# Ausserordentliche Schliesstage (Wochentage) laut Boerse. NYSE: historische
+# Liste der ausserordentlichen Schliessungen; LSE: koenigliche Proklamationen
+# nach dem Banking and Financial Dealings Act 1971 (zusaetzliche bzw.
+# verschobene Bank Holidays). Fundstelle je Tag: ``SPECIAL_DAY_SOURCES``.
 _NYSE_SPECIAL = frozenset({
     Date(1985, 9, 27),  # Hurrikan Gloria (NYSE-Schliessungsliste)
     Date(1994, 4, 27),  # Staatstrauer Nixon (NYSE-Schliessungsliste)
@@ -209,6 +212,74 @@ def _xetra(year: int) -> set[Date]:
 # (Handelskalender der Deutschen Boerse des jeweiligen Jahres).
 _XETRA_WHIT_MONDAY_CLOSED = frozenset({2007, 2015, 2016, 2017, 2018, 2019, 2020, 2021})
 _XETRA_UNITY_DAY_CLOSED = frozenset({2014, 2015, 2016, 2017, 2018, 2019})
+
+
+# H-345 N10: Fundstelle je Sondertag (abgerufen 28.12.2026). «Primaer» =
+# Boerse bzw. amtliches Mitteilungsblatt; «sekundaer» = Presse/Behoerde, weil
+# die historische NYSE-Liste («closings.pdf») nicht mehr abrufbar ist.
+# «Beleg offen» = kein abrufbarer Beleg gefunden; Gegenprobe sind dann nur
+# exchange_calendars 4.13.4 und pandas_market_calendars (Tag fuer Tag gleich,
+# tests/fixtures), keine Primaerquelle -- bei der Jahrespflege nachtragen.
+_GAZETTE = "https://www.thegazette.co.uk/notice/"
+_EUREX = "https://www.eurex.com/ex-de/ressourcen/rundschreiben/"
+_OPEN = "Beleg offen (nur Gegenprobe der zwei Referenzbibliotheken)"
+SPECIAL_DAY_SOURCES: dict[tuple[str, Date], str] = {
+    (VENUE_NYSE, Date(1985, 9, 27)): "sekundaer: Presse (AP/CBS News) zur Schliessung wegen Hurrikan Gloria",
+    (VENUE_NYSE, Date(1994, 4, 27)): _OPEN,
+    **{(VENUE_NYSE, Date(2001, 9, d)): "sekundaer: Fox Business «NYSE closings are rare» "
+                                       "(https://www.foxbusiness.com/markets/nyse-closings-are-rare-a-historic-look-back)"
+       for d in (11, 12, 13, 14)},
+    (VENUE_NYSE, Date(2004, 6, 11)): "sekundaer: NBC News (https://www.nbcnews.com/id/wbna5157726)",
+    (VENUE_NYSE, Date(2007, 1, 2)): "sekundaer: NBC News (https://www.nbcnews.com/id/wbna16384589)",
+    **{(VENUE_NYSE, Date(2012, 10, d)): "sekundaer: Fox Business (wie 11.9.2001); SIFMA «US Historical Holiday "
+                                        "Market Recommendations» (https://www.sifma.org/wp-content/uploads/2017/08/"
+                                        "Misc-US-Historical-Holiday-Market-Recommendations-SIFMA.pdf)"
+       for d in (29, 30)},
+    (VENUE_NYSE, Date(2018, 12, 5)): "sekundaer: Fortune (https://fortune.com/2018/12/01/nyse-closed-wednesday-bush/); "
+                                     "SIFMA (wie 29.10.2012)",
+    (VENUE_NYSE, Date(2025, 1, 9)): "primaer: ICE/NYSE-Pressemitteilung vom 30.12.2024 (ir.theice.com)",
+    (VENUE_LSE, Date(1995, 5, 8)): "sekundaer: Hansard, schriftliche Antwort vom 12.7.1994; London Gazette "
+                                   "Ausgabe 53715 S. 9221 (Text nicht lesbar)",
+    (VENUE_LSE, Date(1999, 12, 31)): "primaer: London Gazette 55541 vom 2.7.1999, " + _GAZETTE + "L-55541-3",
+    (VENUE_LSE, Date(2002, 6, 3)): "primaer: London Gazette, " + _GAZETTE + "L-56043-1001",
+    (VENUE_LSE, Date(2002, 6, 4)): "primaer: London Gazette, " + _GAZETTE + "L-56043-1001",
+    (VENUE_LSE, Date(2011, 4, 29)): "primaer: London Gazette 59637 vom 17.12.2010, " + _GAZETTE + "L-59637-1268656",
+    (VENUE_LSE, Date(2012, 6, 4)): "primaer: London Gazette, " + _GAZETTE + "L-59806-1377705",
+    (VENUE_LSE, Date(2012, 6, 5)): "primaer: London Gazette, " + _GAZETTE + "L-59806-1377705",
+    (VENUE_LSE, Date(2020, 5, 8)): "primaer: Belfast Gazette, " + _GAZETTE + "3326938",
+    (VENUE_LSE, Date(2022, 6, 2)): "primaer: London Gazette, " + _GAZETTE + "3673202",
+    (VENUE_LSE, Date(2022, 6, 3)): "primaer: London Gazette, " + _GAZETTE + "3673202",
+    (VENUE_LSE, Date(2022, 9, 19)): "primaer: London Gazette, " + _GAZETTE + "4158896",
+    (VENUE_LSE, Date(2023, 5, 8)): "primaer: London Gazette, " + _GAZETTE + "4203714",
+    (VENUE_XETRA, Date(2015, 5, 25)): "sekundaer (Gruppe Deutsche Boerse): Eurex-Rundschreiben 164/2014",
+    (VENUE_XETRA, Date(2016, 5, 16)): "sekundaer (Gruppe Deutsche Boerse): Eurex-Rundschreiben 004/2016",
+    (VENUE_XETRA, Date(2016, 10, 3)): "sekundaer (Gruppe Deutsche Boerse): Eurex-Rundschreiben 004/2016",
+    (VENUE_XETRA, Date(2017, 6, 5)): "sekundaer (Gruppe Deutsche Boerse): Eurex-Rundschreiben 128/2016",
+    (VENUE_XETRA, Date(2017, 10, 3)): "sekundaer (Gruppe Deutsche Boerse): Eurex-Rundschreiben 128/2016",
+    (VENUE_XETRA, Date(2017, 10, 31)): "sekundaer (Gruppe Deutsche Boerse): Eurex-Rundschreiben 128/2016",
+    (VENUE_XETRA, Date(2018, 5, 21)): "sekundaer (Gruppe Deutsche Boerse): Eurex-Rundschreiben 148/2017",
+}
+# Regel «Martin Luther King Jr. Day ab 1998» (NYSE): kein abrufbarer
+# Primaerbeleg; FINRA Notice to Members 97-94 und 99-08 (Feiertagslisten)
+# existieren, wurden aber nicht im Wortlaut geprueft.
+MLK_RULE_SOURCE = _OPEN + "; FINRA NtM 97-94 und 99-08 (nicht im Wortlaut geprueft)"
+
+
+def special_days() -> list[tuple[str, Date]]:
+    """Alle ausserordentlichen bzw. verschobenen Schliesstage je Platz (fuer die
+    Fundstellen-Pruefung)."""
+    out = [(VENUE_NYSE, d) for d in _NYSE_SPECIAL] + [(VENUE_LSE, d) for d in _LSE_SPECIAL]
+    out += [(VENUE_LSE, d) for d in (*_LSE_SPRING_MOVED.values(), *_LSE_EARLY_MAY_MOVED.values())]
+    for year in sorted(_XETRA_WHIT_MONDAY_CLOSED):
+        out.append((VENUE_XETRA, _easter(year) + timedelta(days=50)))
+    out += [(VENUE_XETRA, Date(y, 10, 3)) for y in sorted(_XETRA_UNITY_DAY_CLOSED)]
+    out.append((VENUE_XETRA, Date(2017, 10, 31)))
+    return sorted(set(out))
+
+
+def special_day_source(venue: str, day: Date) -> str:
+    """Fundstelle eines Sondertags; ohne Eintrag ``_OPEN`` (nie leer)."""
+    return SPECIAL_DAY_SOURCES.get((venue, day), _OPEN)
 
 
 _RULES = {VENUE_NYSE: _nyse, VENUE_SIX: _six, VENUE_LSE: _lse, VENUE_XETRA: _xetra}
