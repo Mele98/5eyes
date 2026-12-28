@@ -223,9 +223,18 @@ def test_no_filler_pages(session_factory, case, monkeypatch):  # noqa: F811
     assert not low, low
 
 
+def _flat(text: str) -> str:
+    """Leerraum vereinheitlicht: Zeilenumbrueche der Textextraktion sind
+    plattformabhaengig (Linux-CI vs. Windows), die Wortfolge nicht."""
+    return " ".join(text.split())
+
+
 def _toc_entries(pages: list[str]) -> list[tuple[int, str, int]]:
-    toc_page = next(text for text in pages if "\nInhaltsverzeichnis\n01\n" in text)
-    found = re.findall(r"\n(\d{2})\n([^\n]+)\n\.+\n(\d+)", toc_page)
+    toc_page = next((_flat(text) for text in pages if re.search(r"Inhaltsverzeichnis\s*01", text)), None)
+    assert toc_page is not None, [_flat(text)[:400] for text in pages[:4]]
+    segment = toc_page[re.search(r"Inhaltsverzeichnis\s*(?=01)", toc_page).end():]
+    found = re.findall(r"(\d{2})\s*(\S.*?)\s*\.{3,}\s*(\d+)", segment)
+    assert found, segment[:600]
     return [(int(nr), title.strip(), int(page)) for nr, title, page in found]
 
 
@@ -237,18 +246,18 @@ def test_advisory_toc_and_section_numbers_match_pages(session_factory, monkeypat
     pages = _pages(_render(session_factory, "foundation", monkeypatch)["advisory"])
     entries = _toc_entries(pages)
     assert [nr for nr, _t, _p in entries] == list(range(1, len(entries) + 1))
-    kickers = [int(n) for text in pages for n in re.findall(r"\nSektion (\d+)", text)]
+    kickers = [int(n) for text in pages for n in re.findall(r"(?<![\w-])Sektion\s*(\d+)", _flat(text))]
     assert kickers == sorted(set(kickers)), kickers  # jede Nummer einmal, aufsteigend
     assert set(kickers) <= {nr for nr, _t, _p in entries}
     toc_numbers = {nr for nr, _t, _p in entries}
     assert max(kickers) >= len(toc_numbers) - 1  # hoechstens der Unterschriftsblock ohne Titelzeile
     for nr, title, page in entries:
-        text = pages[page - 1]
+        text = _flat(pages[page - 1])
         markers = _START_MARKERS.get(title)
         if markers:
             assert any(m in text for m in markers), (nr, title, page)
             continue
-        assert re.search(rf"Sektion {nr}( · [^\n]+)?\n{re.escape(title)}\n", text), (nr, title, page)
+        assert re.search(rf"Sektion\s*{nr}(?!\d)(?:\s*·[^·]*?)?\s*{re.escape(title)}", text), (nr, title, page, text[:300])
 
 
 def test_advisory_omitted_sections_listed_with_reason_and_no_own_page(session_factory, monkeypatch):  # noqa: F811
@@ -261,7 +270,7 @@ def test_advisory_omitted_sections_listed_with_reason_and_no_own_page(session_fa
     for title, reason_key in (("Weiteres Vorgehen", "weiteres_vorgehen"),
                               ("Beratungsprotokoll", "beratungsprotokoll")):
         assert f"{title}: {OMITTED_SECTION_REASONS[reason_key]}" in flat
-        assert not re.search(rf"\nSektion \d+\n{title}\n", whole), title
+        assert not re.search(rf"Sektion \d+ {re.escape(title)}(?!:)", flat), title
     assert "zu ergänzen" not in whole and "Eintrag anlegen" not in whole
 
 
