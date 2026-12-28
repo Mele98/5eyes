@@ -3094,14 +3094,12 @@ def _build_stress_replay_flowables(sr: dict, styles: dict) -> list[Any]:
         f"{STRESS_FEE_SCOPE_NOTE}",
         _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
     ))
-    if sr.get("currency_note"):
-        # H-306 AUD-BT-11: Waehrung der Szenariozahlen; H-317b: gegliedert
-        # («Was gezeigt wird», «Datengrundlage», «Wechselkurse», «Grenzen»).
-        out.append(Spacer(1, 2 * mm))
-        out.extend(_stress_note_flowables(str(sr.get("currency_note")), styles))
     out.append(Spacer(1, 5 * mm))
     # H-317 (G5): Tabelle samt Schlussnotiz zusammenhalten (keine verwaiste Zeile
     # oder Notiz auf neuer Seite); Kopf wiederholt, falls sie doch umbricht.
+    # Codex H-333 (#1171): Ergebnis vor Erlaeuterung -- erst die Tabelle, dann
+    # die gegliederten Hinweise (vorher fuellten sie Seite 1, die Tabelle stand
+    # allein auf einer halb leeren Folgeseite).
     block: list[Any] = [_stress_replay_table(scenarios, styles)]
     if note:
         block.append(Spacer(1, 5 * mm))
@@ -3110,6 +3108,11 @@ def _build_stress_replay_flowables(sr: dict, styles: dict) -> list[Any]:
             _ar_paragraph_style(styles["micro"], color=COLOR_INK_SUBTLE),
         ))
     out.append(KeepTogether(block))
+    if sr.get("currency_note"):
+        # H-306 AUD-BT-11: Waehrung der Szenariozahlen; H-317b: gegliedert
+        # («Was gezeigt wird», «Datengrundlage», «Wechselkurse», «Grenzen»).
+        out.append(Spacer(1, 4 * mm))
+        out.extend(_stress_note_flowables(str(sr.get("currency_note")), styles))
     return out
 
 
@@ -3122,6 +3125,7 @@ def _stress_note_flowables(text: str, styles: dict) -> list[Any]:
         return [Paragraph(_escape(text), caption)]
     heading = _ar_paragraph_style(styles["caption"], color=COLOR_INK_SUBTLE, font=FONT_SANS_BOLD)
     heading.spaceBefore = 2 * mm
+    heading.keepWithNext = 1  # keine Ueberschrift allein am Seitenende
     bullet = _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED)
     bullet.bulletColor = bullet.textColor
     bullet.bulletFontName = bullet.fontName
