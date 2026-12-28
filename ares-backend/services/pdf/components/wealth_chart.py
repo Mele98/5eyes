@@ -77,7 +77,7 @@ def make_wealth_chart(
     drawing = Drawing(W, H)
 
     if not soll_path:
-        drawing.add(String(W / 2, H / 2, "Keine Wealth-Daten",
+        drawing.add(String(W / 2, H / 2, "Keine Daten zur Wertentwicklung",
                            textAnchor="middle", fontName=FONT_DEFAULT, fontSize=9,
                            fillColor=COLOR_TEXT_LIGHT))
         return drawing

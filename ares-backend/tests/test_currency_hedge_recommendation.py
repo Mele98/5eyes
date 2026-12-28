@@ -70,7 +70,7 @@ def test_very_long_horizon_no_hedge():
 def test_no_horizon_uses_default_50():
     bps, rationale = _suggest_hedge_ratio_bps(fx_total_bps=4000, horizon_years=None)
     assert bps == 5000
-    assert "Default" in rationale or "konservativ" in rationale.lower()
+    assert "vorsichtige" in rationale.lower()  # PK-06: Kundensprache statt «Default»
 
 
 def test_borderline_horizon_3_yr_uses_3_to_7_branch():
@@ -146,7 +146,7 @@ def test_check_with_long_horizon_high_fx_returns_gelb():
     dc = {"currency_exposure_bps": {"CHF": 6000, "USD": 3000, "EUR": 1000}}
     out = _check_waehrungsabsicherung(db, _mandate_stub(), dc)
     assert out["bewertung"] == "gelb"  # hedge=0 aber FX nicht winzig
-    assert "Hedge aktuell nicht empfohlen" in out["handlungsempfehlung"]
+    assert "Absicherung aktuell nicht empfohlen" in out["handlungsempfehlung"]
 
 
 def test_check_with_short_horizon_high_fx_returns_rot():
@@ -155,7 +155,7 @@ def test_check_with_short_horizon_high_fx_returns_rot():
     dc = {"currency_exposure_bps": {"CHF": 6000, "USD": 4000}}
     out = _check_waehrungsabsicherung(db, _mandate_stub(), dc)
     assert out["bewertung"] == "rot"
-    assert "80%" in out["handlungsempfehlung"]
+    assert "80 %" in out["handlungsempfehlung"]
 
 
 def test_check_with_medium_horizon_medium_fx_returns_gelb():
@@ -163,7 +163,7 @@ def test_check_with_medium_horizon_medium_fx_returns_gelb():
     dc = {"currency_exposure_bps": {"CHF": 7000, "USD": 2000, "EUR": 1000}}
     out = _check_waehrungsabsicherung(db, _mandate_stub(), dc)
     assert out["bewertung"] == "gelb"
-    assert "50%" in out["handlungsempfehlung"]
+    assert "50 %" in out["handlungsempfehlung"]
 
 
 def test_check_uses_advice_when_horizon_missing():
@@ -171,7 +171,7 @@ def test_check_uses_advice_when_horizon_missing():
     db = _StubDB(ra=None)
     dc = {"currency_exposure_bps": {"CHF": 5000, "USD": 3000, "EUR": 2000}}
     out = _check_waehrungsabsicherung(db, _mandate_stub(), dc)
-    assert "50%" in out["handlungsempfehlung"]
+    assert "50 %" in out["handlungsempfehlung"]
 
 
 def test_check_uses_advice_when_horizon_non_int():
@@ -179,7 +179,7 @@ def test_check_uses_advice_when_horizon_non_int():
     db = _StubDB(ra=SimpleNamespace(investment_horizon_years="not-an-int"))
     dc = {"currency_exposure_bps": {"CHF": 5000, "USD": 3000, "EUR": 2000}}
     out = _check_waehrungsabsicherung(db, _mandate_stub(), dc)
-    assert "50%" in out["handlungsempfehlung"]
+    assert "50 %" in out["handlungsempfehlung"]
 
 
 def test_check_no_drittmarken_no_garantie_in_text():

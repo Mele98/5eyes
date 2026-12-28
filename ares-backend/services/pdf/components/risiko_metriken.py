@@ -67,7 +67,7 @@ def make_risiko_metriken_section(
         # historische Beobachtung fliesst hier ein.
         ("Max. Drawdown", na_text, na_sub, COLOR_BORDER_WARN) if depleted_mc
         else ("Max. Drawdown", _fmt_mc_pct(max_drawdown_bps, neg=True), "Median, simuliert", COLOR_BORDER_WARN),
-        ("VaR 95%", _fmt_mc_pct(var_95_bps, neg=True), "1-Jahres-Risiko", COLOR_BORDER_DANGER),
+        ("VaR 95 %", _fmt_mc_pct(var_95_bps, neg=True), "1-Jahres-Risiko", COLOR_BORDER_DANGER),
     ]
 
     metric_widgets = []
@@ -163,11 +163,11 @@ def _fmt_pct(bps: int | None, *, neg: bool = False) -> str:
 
 
 def _fmt_mc_pct(bps: int | None, *, neg: bool = False) -> str:
-    """Wie ``_fmt_pct``, aber 0 bps wird als 0.00% gezeigt (N-858-12)."""
+    """Wie ``_fmt_pct``, aber 0 bps wird als 0.00 % gezeigt (N-858-12)."""
     if bps is None:
         return "—"
     if bps == 0:
-        return "0.00%"
+        return "0.00 %"  # PK-06: Prozent mit Abstand
     return _fmt_pct(bps, neg=neg)
 
 

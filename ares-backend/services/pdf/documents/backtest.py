@@ -15,6 +15,9 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Flowable, KeepTogether, PageBreak, Paragraph, Spacer
 
 from core.customer_terms import (
+    BACKTEST_NO_WEALTH_PATH_TEXT as NO_WEALTH_PATH_TEXT,
+    BACKTEST_START_NOT_COMPUTED_METHOD_TEXT as NOT_COMPUTED_START_METHOD_TEXT,
+    BACKTEST_START_NOT_COMPUTED_TEXT as NOT_COMPUTED_START_TEXT,
     FEE_BASIS_AGREEMENT,
     METHOD_REBALANCING_TEXT,
     FUND_BASIS_FUNDS,
@@ -23,6 +26,7 @@ from core.customer_terms import (
     NOTICE_BENCHMARK_GROSS,
     NOTICE_FEE_DEDUCTION_CONVENTION,
     backtest_period_label,
+    customer_notice_text,
     drawdown_label,
     fee_vat_clause,
     fund_cost_basis,
@@ -69,6 +73,8 @@ BENCHMARK_KIND_NONE = "none"
 def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
     """Strategie-Backtest-PDF mit 3 logischen Seiten."""
     data = _apply_fee_basis(data)
+    # PK-06: Hinweise ohne Berater-Arbeitsanweisung (App/API unveraendert).
+    data = replace(data, warnings=[customer_notice_text(w) for w in (data.warnings or [])])
     flowables: list = []
     styles = make_paragraph_styles()
 
@@ -193,7 +199,7 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
         ))
     else:
         flowables.append(_title_kept_with_next(_wealth_title(ctx, data)))
-        flowables.append(_fallback_text("Kein Wealth-Pfad verfügbar."))
+        flowables.append(_fallback_text(NO_WEALTH_PATH_TEXT))
     flowables.append(Spacer(1, 3 * mm))
 
     # Drawdown-Chart
@@ -407,7 +413,7 @@ def _build_appendix_flowables(ctx, data: BacktestData, styles, advisory_label, l
 
 NO_PERIOD_LABEL = "keine Daten verfügbar"
 NO_DATA_TEXT = (
-    "Für diesen Backtest stehen keine historischen Daten zur Verfügung. Wealth-Index, "
+    "Für diesen Backtest stehen keine historischen Daten zur Verfügung. Wertentwicklung, "
     "Drawdown-Verlauf und Kennzahlen entfallen deshalb. Sobald die Voraussetzungen "
     "erfüllt sind, lässt sich der Backtest erneut erstellen."
 )
@@ -428,6 +434,9 @@ def _is_index(data: BacktestData) -> bool:
 def _start_value_meta(ctx: PDFContext, data: BacktestData) -> str:
     if _is_index(data):
         return f'<font name="{FONT_BOLD}">Startwert:</font> {_esc(INDEX_START_TEXT)}'
+    if not data.initial_value_rappen:
+        # PK-06: ohne Rechnung kein «Startkapital CHF 0».
+        return f'<font name="{FONT_BOLD}">Startkapital:</font> {_esc(NOT_COMPUTED_START_TEXT)}'
     return (f'<font name="{FONT_BOLD}">Startkapital:</font> '
             f'{_esc(_format_chf(data.initial_value_rappen, ctx.base_currency))}')
 
@@ -435,6 +444,8 @@ def _start_value_meta(ctx: PDFContext, data: BacktestData) -> str:
 def _start_value_method_text(ctx: PDFContext, data: BacktestData) -> str:
     if _is_index(data):
         return INDEX_METHOD_TEXT
+    if not data.initial_value_rappen:
+        return NOT_COMPUTED_START_METHOD_TEXT
     ccy = str(ctx.base_currency).upper()  # PDFContext fuehrt die Referenzwaehrung immer
     return f"Das Startkapital entspricht dem Beratungsvermögen der Strategie (in {ccy})."
 

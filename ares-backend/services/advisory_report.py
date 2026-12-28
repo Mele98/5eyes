@@ -2092,7 +2092,7 @@ def _check_waehrungsstruktur(dc: dict[str, Any]) -> dict[str, Any]:
         return _verdict(
             "Währungsstruktur", "nicht_beurteilbar",
             "Keine Währungs-Daten verfügbar.",
-            "Produkte mit Währungs-Exposure pflegen.",
+            "Ohne Währungsdaten der Produkte nicht beurteilbar.",
         )
     chf_bps = int(fx.get("CHF", 0) or 0)
     dominant_fx = max(
@@ -2102,21 +2102,21 @@ def _check_waehrungsstruktur(dc: dict[str, Any]) -> dict[str, Any]:
     if chf_bps >= 5000:
         return _verdict(
             "Währungsstruktur", "gruen",
-            f"CHF-Anteil {chf_bps/100:.1f}%. Fremdwährungsrisiko begrenzt.",
+            f"CHF-Anteil {chf_bps/100:.1f} %. Fremdwährungsrisiko begrenzt.",
             "Keine Massnahme erforderlich.",
         )
     if chf_bps >= 3000 and dominant_fx[1] < 5000:
         return _verdict(
             "Währungsstruktur", "gelb",
-            f"CHF-Anteil {chf_bps/100:.1f}%, dominanter FX {dominant_fx[0]} "
-            f"= {dominant_fx[1]/100:.1f}%.",
+            f"CHF-Anteil {chf_bps/100:.1f} %, grösste Fremdwährung {dominant_fx[0]} "
+            f"{dominant_fx[1]/100:.1f} %.",
             "Währungsabsicherung diskutieren, insbesondere bei kurzem Horizont.",
         )
     return _verdict(
         "Währungsstruktur", "rot",
-        f"CHF-Anteil nur {chf_bps/100:.1f}%, dominanter FX {dominant_fx[0]} "
-        f"= {dominant_fx[1]/100:.1f}%.",
-        "Hedging-Strategie für Fremdwährungs-Exposure prüfen.",
+        f"CHF-Anteil nur {chf_bps/100:.1f} %, grösste Fremdwährung {dominant_fx[0]} "
+        f"{dominant_fx[1]/100:.1f} %.",
+        "Absicherung der Fremdwährungsanteile besprechen.",
     )
 
 
@@ -2137,41 +2137,41 @@ def _suggest_hedge_ratio_bps(fx_total_bps: int, horizon_years: int | None) -> tu
     """
     # 0 oder negative FX-Exposure: nichts zu hedgen
     if fx_total_bps <= 0:
-        return 0, "Keine Fremdwährungs-Exposition vorhanden."
+        return 0, "Keine Fremdwährungsanteile vorhanden."
     # Sehr kleine FX-Exposure: Hedging selten wirtschaftlich
     if fx_total_bps < 1500:
         return 0, (
-            f"Fremdwährungs-Anteil {fx_total_bps/100:.1f}% — Hedging wirtschaftlich "
-            "wenig sinnvoll bei dieser Grösse."
+            f"Bei einem Fremdwährungsanteil von {fx_total_bps/100:.1f} % ist eine Absicherung "
+            "wirtschaftlich wenig sinnvoll."
         )
     if horizon_years is None:
         return 5000, (
-            "Kein Anlagehorizont bekannt — konservative Default-Hedge-Quote 50% "
-            "der Fremdwährungs-Exposition empfohlen."
+            "Kein Anlagehorizont bekannt: vorsichtige Absicherungsquote von 50 % "
+            "der Fremdwährungsanteile empfohlen."
         )
     if horizon_years < 3:
         ratio_bps = 8000
         rationale = (
             f"Kurzer Horizont ({horizon_years} J): Wechselkurs-Volatilität "
-            "dominiert vor Mean-Reversion. Hohe Hedge-Quote angezeigt."
+            "überwiegt die langfristige Angleichung der Kurse. Hohe Absicherungsquote angezeigt."
         )
     elif horizon_years < 7:
         ratio_bps = 5000
         rationale = (
-            f"Mittelfristiger Horizont ({horizon_years} J): Hedge-Quote "
-            "ausgewogen — schützt vor Drawdowns ohne Long-Term-Mean-Reversion zu vereiteln."
+            f"Mittelfristiger Horizont ({horizon_years} J): ausgewogene Absicherungsquote; "
+            "sie mildert Rückschläge und lässt die langfristige Angleichung der Kurse zu."
         )
     elif horizon_years < 15:
         ratio_bps = 2500
         rationale = (
             f"Langer Horizont ({horizon_years} J): teilweise Absicherung "
-            "reicht, Mean-Reversion mittelt einen Teil des Risikos."
+            "reicht, die langfristige Angleichung der Kurse mittelt einen Teil des Risikos."
         )
     else:
         ratio_bps = 0
         rationale = (
-            f"Sehr langer Horizont ({horizon_years} J): Hedge nicht zwingend, "
-            "Mean-Reversion-Argument tragend, Hedge-Kosten überwiegen oft."
+            f"Sehr langer Horizont ({horizon_years} J): Absicherung nicht zwingend; "
+            "die Kurse gleichen sich langfristig an, die Absicherungskosten überwiegen oft."
         )
     return ratio_bps, rationale
 
@@ -2191,14 +2191,14 @@ def _check_waehrungsabsicherung(
         return _verdict(
             "Währungsabsicherung", "nicht_beurteilbar",
             "Keine Währungs-Daten verfügbar.",
-            "Produkte mit Währungs-Exposure pflegen, anschliessend Hedge-Quote berechnen.",
+            "Ohne Währungsdaten der Produkte keine Absicherungsquote.",
         )
 
     fx_total_bps = sum(int(v or 0) for k, v in fx.items() if k != "CHF")
     if fx_total_bps <= 0:
         return _verdict(
             "Währungsabsicherung", "gruen",
-            "Keine Fremdwährungs-Exposition vorhanden.",
+            "Keine Fremdwährungsanteile vorhanden.",
             "Keine Massnahme erforderlich.",
         )
 
@@ -2222,7 +2222,7 @@ def _check_waehrungsabsicherung(
     fx_pct = fx_total_bps / 100
     hedge_pct = hedge_bps / 100
     beurteilung = (
-        f"Fremdwährungs-Exposition {fx_pct:.1f}%. "
+        f"Fremdwährungsanteil {fx_pct:.1f} %. "
         + rationale
     )
     # PO-06 (Audit 2026-11): Herkunft des Exposures offenlegen -- abgesicherte
@@ -2231,19 +2231,19 @@ def _check_waehrungsabsicherung(
     proxy_bps = int((dc.get("currency_exposure_source_bps") or {}).get("sub_klassen_proxy", 0) or 0)
     if proxy_bps > 0:
         beurteilung += (
-            f" Herkunft: {proxy_bps / 100:.1f}% des Depots ohne Produktdaten zur "
+            f" Herkunft: {proxy_bps / 100:.1f} % des Depots ohne Produktdaten zur "
             "Währung (Schätzung aus der Sub-Anlageklasse)."
         )
     if hedge_bps == 0:
         handlung = (
-            "Hedge aktuell nicht empfohlen. Mit Kunde besprechen — Entscheidung dokumentieren."
+            "Absicherung aktuell nicht empfohlen. Mit Kunde besprechen — Entscheidung dokumentieren."
         )
         bewertung = "gruen" if fx_total_bps < 1500 else "gelb"
     else:
         handlung = (
-            f"Empfohlene Hedge-Quote: {hedge_pct:.0f}% der Fremdwährungs-Position "
-            f"(~{(fx_total_bps * hedge_bps // 10000)/100:.1f}% des Beratungsvermögens). "
-            "Mit Kunde besprechen — Hedge-Kosten gegen Volatilitäts-Reduktion abwägen."
+            f"Empfohlene Absicherungsquote: {hedge_pct:.0f} % der Fremdwährungsanteile "
+            f"(rund {(fx_total_bps * hedge_bps // 10000)/100:.1f} % des Beratungsvermögens). "
+            "Mit Kunde besprechen — Absicherungskosten gegen geringere Schwankung abwägen."
         )
         # Gelb wenn Hedge mittel/klein, rot wenn hohe Quote bei kurzem Horizont noetig
         bewertung = "rot" if hedge_bps >= 6000 else "gelb"
@@ -2320,24 +2320,24 @@ def _check_liquiditaet(dc: dict[str, Any]) -> dict[str, Any]:
     if daily >= 8000 and illiquid <= 1000:
         return _verdict(
             "Liquidität", "gruen",
-            f"Täglich liquide {daily/100:.1f}%, illiquid {illiquid/100:.1f}%.",
+            f"Täglich liquide {daily/100:.1f} %, illiquid {illiquid/100:.1f} %.",
             "Keine Massnahme erforderlich.",
         )
     if illiquid > 3000:
         return _verdict(
             "Liquidität", "rot",
-            f"Illiquider Anteil {illiquid/100:.1f}%. Liquiditätsbedarf gefährdet.",
+            f"Illiquider Anteil {illiquid/100:.1f} %. Liquiditätsbedarf gefährdet.",
             "Illiquide Anlagen reduzieren oder Liquiditätsreserve aufstocken.",
         )
     if daily >= 5000:
         return _verdict(
             "Liquidität", "gelb",
-            f"Täglich liquide {daily/100:.1f}%. Komfortzone leicht angespannt.",
+            f"Täglich liquide {daily/100:.1f} %. Komfortzone leicht angespannt.",
             "Liquiditätsreserve gegen erwartete Cashflows prüfen.",
         )
     return _verdict(
         "Liquidität", "rot",
-        f"Täglich liquide nur {daily/100:.1f}%.",
+        f"Täglich liquide nur {daily/100:.1f} %.",
         "Liquiditätsbuffer prüfen, illiquide Anteile abbauen.",
     )
 
@@ -2355,18 +2355,18 @@ def _check_alternative_anlagen(dc: dict[str, Any]) -> dict[str, Any]:
     if ist_bps < 1500:
         return _verdict(
             "Alternative Anlagen", "gruen",
-            f"Anteil {ist_bps/100:.1f}%, innerhalb üblicher Bandbreite.",
+            f"Anteil {ist_bps/100:.1f} %, innerhalb üblicher Bandbreite.",
             "Keine Massnahme erforderlich.",
         )
     if ist_bps <= 2500:
         return _verdict(
             "Alternative Anlagen", "gelb",
-            f"Anteil {ist_bps/100:.1f}%, leicht über Mittelmass.",
+            f"Anteil {ist_bps/100:.1f} %, leicht über Mittelmass.",
             "Liquidität und Bewertungslogik der Alternatives prüfen.",
         )
     return _verdict(
         "Alternative Anlagen", "rot",
-        f"Anteil {ist_bps/100:.1f}% überschreitet 25%.",
+        f"Anteil {ist_bps/100:.1f} % überschreitet 25 %.",
         "Reduktion zugunsten liquider Anlageklassen prüfen.",
     )
 
@@ -2377,24 +2377,24 @@ def _check_gebuehren(dc: dict[str, Any]) -> dict[str, Any]:
     if covered < 5000:
         return _verdict(
             "Gebühren", "nicht_beurteilbar",
-            f"Nur {covered/100:.1f}% der Positionen mit gepflegtem TER.",
+            f"Nur {covered/100:.1f} % der Positionen mit gepflegtem TER.",
             "Produkt-TER vervollständigen, bevor Aussage möglich ist.",
         )
     if ter < 50:
         return _verdict(
             "Gebühren", "gruen",
-            f"Gewichtete TER {ter/100:.2f}%, institutionelles Niveau.",
+            f"Gewichtete TER {ter/100:.2f} %, institutionelles Niveau.",
             "Keine Massnahme erforderlich.",
         )
     if ter <= 100:
         return _verdict(
             "Gebühren", "gelb",
-            f"Gewichtete TER {ter/100:.2f}%, über institutionellem Mittel.",
+            f"Gewichtete TER {ter/100:.2f} %, über institutionellem Mittel.",
             "Günstigere Produktalternativen prüfen.",
         )
     return _verdict(
         "Gebühren", "rot",
-        f"Gewichtete TER {ter/100:.2f}% deutlich über Markt.",
+        f"Gewichtete TER {ter/100:.2f} % deutlich über Markt.",
         "Hochkostige Positionen identifizieren und umschichten.",
     )
 
@@ -2902,11 +2902,17 @@ def _default_erklaerung_waehrungen(items: list[dict[str, Any]]) -> str:
     if chf is None or chf["ist_bps"] == 0:
         return (
             "Die Währungsstruktur kann nicht beurteilt werden, solange "
-            "keine Produkt-Währungs-Exposures gepflegt sind."
+            "zu den Produkten keine Währungsdaten vorliegen."
+        )
+    if chf["ist_bps"] >= 10000:
+        # PK-06: bei 100 % CHF keine Absicherungsempfehlung.
+        return (
+            f"Der CHF-Anteil beträgt {format_bps_as_pct(chf['ist_bps'])}. "
+            "Es bestehen keine Fremdwährungsanteile; eine Absicherung ist nicht nötig."
         )
     return (
         f"Der CHF-Anteil beträgt {format_bps_as_pct(chf['ist_bps'])}. "  # H-326: wie die Zeile (half-up)
-        "Fremdwährungs-Exposure wirkt auf Volatilität und Kaufkraft. "
+        "Fremdwährungsanteile wirken auf Volatilität und Kaufkraft. "
         "Eine Absicherung kann je nach Anlagehorizont und "
         "Liquiditätsbedarf sinnvoll sein."
     )
@@ -2929,7 +2935,7 @@ def _default_analyse_branchen(items: list[dict[str, Any]]) -> str:
     if not items or all(it["ist_bps"] == 0 for it in items):
         return (
             "Die Sektor-Struktur kann nicht beurteilt werden, solange "
-            "keine Produkt-Sektor-Exposures gepflegt sind."
+            "zu den Produkten keine Sektordaten vorliegen."
         )
     # H-310b A2: unter der Abdeckungsschwelle keine Ueber-/Untergewichtsaussage
     # (dieselbe Regel wie die Depotcheck-Hinweise), mit Grund.
@@ -3700,10 +3706,10 @@ def _build_statement_pm() -> dict[str, Any]:
                 "key": "waehrungsabsicherung",
                 "title": "Währungsabsicherung",
                 "body": (
-                    "Fremdwährungs-Exposure wird im Verhältnis zur "
+                    "Fremdwährungsanteile werden im Verhältnis zur "
                     "Referenzwährung und zum Anlagehorizont des Mandats "
-                    "geführt. Hedging ist nicht selbstzweckhaft, sondern "
-                    "abwägende Entscheidung."
+                    "geführt. Eine Absicherung ist kein Selbstzweck, sondern "
+                    "eine abwägende Entscheidung."
                 ),
             },
             {

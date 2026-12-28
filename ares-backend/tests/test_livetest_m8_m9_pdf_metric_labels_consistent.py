@@ -44,7 +44,7 @@ def _text() -> str:
 
 def test_var_explanation_matches_computed_confidence_level():
     text = _text()
-    assert "VaR 95%" in text or "VAR 95%" in text
+    assert "VaR 95 %" in text or "VAR 95 %" in text  # PK-06
     assert "99%" not in text and "99 %" not in text, "Erlaeuterung nennt 99 %, gerechnet wird 95 %"
     assert "mit 95 % Wahrscheinlichkeit" in text.replace("\n", " ")  # PK-01: eigene Fassung
 

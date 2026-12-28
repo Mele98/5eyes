@@ -216,7 +216,8 @@ def make_goal_shortfall_section(rows: Iterable[Mapping]) -> list:
         ("RIGHTPADDING", (0, 0), (-1, -1), 6),
     ]))
     out = [KeepTogether([_section_title("Anlageziele & Fehlbetrag"), table])]  # Titel nie allein am Seitenende
-    note = goal_shortfall_note(g.get("goal_shortfall") for g in rows)
+    # PK-09: die Definition des Fehlbetrags steht nur im Glossar des Dokuments.
+    note = goal_shortfall_note((g.get("goal_shortfall") for g in rows), with_definition=False)
     if note:
         out.append(Paragraph(f'<font color="#334155" size="8">{_esc(note)}</font>', _para_compact()))
     return out

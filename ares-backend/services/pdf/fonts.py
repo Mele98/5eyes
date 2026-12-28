@@ -367,3 +367,129 @@ class HeadKeepingTable(Table):
             return True
         doc = getattr(getattr(self, "canv", None), "_doctemplate", None)
         return bool(getattr(getattr(doc, "frame", None), "_atTop", False))
+
+
+# ---------------------------------------------------------------------------
+# PK-09 (H-339): gemeinsamer Seitenbaustein «passt oder fliesst» (aus dem
+# Depot-Check, #1167) fuer Depot-Check, Beratungsbericht und Anlagestrategie,
+# dazu die Wortbreiten-Schriftgroesse (PK-06). HeadKeepingTable bleibt
+# unveraendert (Endregel kommt mit #1169).
+# ---------------------------------------------------------------------------
+from reportlab.platypus import CondPageBreak, KeepTogether, PageBreak  # noqa: E402
+from reportlab.platypus.flowables import Flowable, KeepInFrame  # noqa: E402
+
+
+def fit_word_font_size(text: str, font_name: str, size: float, width: float, *, min_size: float = 9.0) -> float:
+    """PK-06: groesste Schrift <= ``size``, bei der jedes Wort von ``text`` in
+    ``width`` passt (ein Etikett wie «Wachstumsorientiert» bricht nie mitten
+    im Wort). Kleiner als ``min_size`` wird nicht; dann gilt ``min_size``."""
+    words = str(text or "").split() or [""]
+    widest = max(pdfmetrics.stringWidth(word, font_name, 1.0) for word in words)
+    if widest <= 0:
+        return float(size)
+    # 2 % Reserve: ReportLab bricht ein Wort schon bei Gleichstand (Rundung).
+    return float(max(min_size, min(size, 0.98 * width / widest)))
+
+
+#: H-318b P2-5: um hoechstens so viel darf ein Seiteninhalt verkleinert
+#: werden, damit ein knapper Ueberhang (eine Zeile, ein Absatz) nicht allein
+#: eine fast leere Folgeseite fuellt. Groessere Inhalte brechen normal um.
+_FIT_MIN_SCALE = 0.85
+
+
+class FitOrFlow(Flowable):
+    """Seiteninhalt als Einheit: passt er (allenfalls leicht verkleinert, ab
+    ``_FIT_MIN_SCALE``) auf den Rest der Seite, steht er dort ganz; sonst
+    fliesst er normal (Tabellen brechen mit wiederholtem Kopf um)."""
+
+    def __init__(self, content: list, head=None):
+        super().__init__()
+        self._content = list(content)
+        self._head = head
+        # Fuer das Einpassen zaehlt der Inhalt: Einheiten (KeepTogether melden
+        # beim Umbruch absichtlich eine Riesenhoehe) und Bedingungsumbrueche
+        # werden aufgeloest -- auf einer Seite sind sie ohnehin erfuellt.
+        self._fit = _flat_content(content)
+        self._fit_box: KeepInFrame | None = None
+
+    def _natural(self, aW) -> float:
+        canv = getattr(self, "canv", None)
+        return sum(f.wrapOn(canv, aW, 100_000)[1] + f.getSpaceBefore() + f.getSpaceAfter() for f in self._fit)
+
+    def wrap(self, aW, aH):
+        natural = self._natural(aW)
+        if natural <= aH or (natural > 0 and aH / natural >= _FIT_MIN_SCALE):
+            self._fit_box = KeepInFrame(aW, aH, self._fit, mode="shrink")
+            self._fit_box.canv = getattr(self, "canv", None)
+            return self._fit_box.wrap(aW, aH)
+        self._fit_box = None
+        return aW, natural
+
+    def split(self, aW, aH):
+        if self._fit_box is not None:
+            return []
+        if len(self._content) == 1:  # eine Einheit (KeepTogether): deren eigener Umbruch
+            return self._content[0].splitOn(getattr(self, "canv", None), aW, aH)
+        if self._head is not None:
+            continued = self._split_with_head(aW, aH)
+            if continued:
+                return continued
+        return list(self._content)
+
+    def _split_with_head(self, aW, aH) -> list:
+        """PK-09 (H-339 d): was auf diese Seite passt, steht hier; der Rest
+        beginnt auf der Folgeseite mit dem Seitenkopf (nie eine Seite ohne Kopf)."""
+        canv = getattr(self, "canv", None)
+        used, prefix, rest = 0.0, [], []
+        items = list(self._content)
+        while items:
+            item = items.pop(0)
+            if isinstance(item, CondPageBreak):
+                if aH - used < item.height:
+                    rest = items
+                    break
+                continue
+            space = item.getSpaceBefore() + item.getSpaceAfter()
+            _w, height = item.wrapOn(canv, aW, aH - used)
+            tolerance = 0.0
+            if isinstance(item, KeepTogether):
+                height = item._H  # noqa: SLF001 - KeepTogether meldet beim Umbruch 0xffffff
+                tolerance = _SPLIT_TOLERANCE
+            if used + height + space <= aH - tolerance:
+                # Eine passende Einheit steht ganz hier; ReportLab setzt ein
+                # KeepTogether nach einem Umbruch nie als erstes Teilstueck.
+                prefix.extend(item._content if isinstance(item, KeepTogether) else [item])  # noqa: SLF001
+                used += height + space
+                continue
+            if isinstance(item, FitOrFlow):
+                items = [*item._content, *items]  # noqa: SLF001 - verschachtelte Seiteneinheit aufloesen
+                continue
+            parts = [] if isinstance(item, KeepTogether) else item.splitOn(canv, aW, aH - used - space)
+            if len(parts) >= 2 and not isinstance(parts[0], KeepTogether):
+                prefix.append(parts[0])
+                rest = [*parts[1:], *items]
+            else:
+                rest = [item, *items]
+            break
+        if not prefix or not rest:
+            return []
+        return [*prefix, PageBreak(), *self._head(), FitOrFlow(rest, head=self._head)]
+
+    def draw(self):
+        self._fit_box.drawOn(self.canv, 0, 0)
+
+
+#: Sicherheitsabstand beim Aufteilen (Rundung der Rahmenhoehe in ReportLab).
+_SPLIT_TOLERANCE = 2.0
+
+
+def _flat_content(content) -> list:
+    out: list = []
+    for item in content:
+        if isinstance(item, KeepTogether):
+            out.extend(_flat_content(item._content))  # noqa: SLF001 - Inhalt der Einheit
+        elif isinstance(item, FitOrFlow):
+            out.extend(item._fit)  # noqa: SLF001
+        elif not isinstance(item, CondPageBreak):
+            out.append(item)
+    return out

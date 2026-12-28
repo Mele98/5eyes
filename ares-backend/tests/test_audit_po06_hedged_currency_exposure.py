@@ -124,7 +124,7 @@ def test_depot_check_and_hedge_proposal_do_not_count_hedged_products_as_fx(sessi
                 assert top[p["product_name"]]["currency_exposure_source"] == "produktname_absicherung"
 
         verdict = _check_waehrungsabsicherung(s, mandate, dc)
-        assert f"{fx_bps / 100:.1f}%" in verdict["beurteilung"]
+        assert f"{fx_bps / 100:.1f} %" in verdict["beurteilung"]  # PK-06: «6.0 %»
 
 
 def test_hedge_proposal_names_proxy_provenance():
@@ -134,4 +134,4 @@ def test_hedge_proposal_names_proxy_provenance():
     dc = {"currency_exposure_bps": {"CHF": 7000, "USD": 3000},
           "currency_exposure_source_bps": {"sub_klassen_proxy": 3000, "produktdaten": 7000}}
     verdict = _check_waehrungsabsicherung(db, SimpleNamespace(id="m"), dc)
-    assert "Herkunft: 30.0%" in verdict["beurteilung"]
+    assert "Herkunft: 30.0 %" in verdict["beurteilung"]

@@ -17,11 +17,15 @@ Risikoprofil, Building Blocks, Weiteres Vorgehen) folgen in U-P26 PR B-F.
 from __future__ import annotations
 
 from core.customer_terms import (
+    OMITTED_SECTION_REASONS,
+    OMITTED_SECTIONS_TITLE,
+    PROTOCOL_NO_ENTRY_TEXT,
     longevity_horizon_lines,
     STRESS_RECOVERY_SHORT_LABEL,
     stress_note_blocks,
     stress_recovery_text,
-    READONLY_VIEW_MODE, customer_term, decision_footer_label, is_final_document, normalize_mode, short_reference,
+    READONLY_VIEW_MODE, STRESS_NOTE_HEADINGS, customer_notice_text, customer_term,
+    customer_decision_footer_label, is_final_document, normalize_mode, short_reference,
 )
 from core.fee_agreement import FORECAST_FEE_SCOPE_NOTE, STRESS_FEE_SCOPE_NOTE, TER_NOT_BOUND_LABEL, TER_NOT_BOUND_REASON
 from core.goal_metric_contract import (
@@ -30,6 +34,7 @@ from core.goal_metric_contract import (
 )
 import logging
 import time
+from contextvars import ContextVar
 from types import SimpleNamespace
 from datetime import datetime
 from io import BytesIO
@@ -38,6 +43,7 @@ from typing import Any
 from reportlab.lib.enums import TA_RIGHT
 from reportlab.lib.units import mm
 from reportlab.platypus import (
+    CondPageBreak,
     KeepTogether,
     PageBreak,
     Paragraph,
@@ -58,8 +64,9 @@ from services.advisory_report import (  # noqa: F401  (Re-Export fuer routers.pd
     assert_report_advisory_log_integrity, assert_shown_entries_intact, compute_advisory_report,
     conflict_text_view, customer_protocol_entry, objective_customer_label, PROTOCOL_TEXT_TAMPERED,
     ProtocolReader)
-from services.pdf.fonts import (  # HeadKeepingTable: H-325 N2
-    HeadKeepingTable, exclusive_pdf_build, make_doc_template, register_editorial_fonts,
+from services.pdf.fonts import (  # HeadKeepingTable: H-325 N2; FitOrFlow/fit_word_font_size: PK-06/09
+    FitOrFlow, HeadKeepingTable, exclusive_pdf_build, fit_word_font_size, make_doc_template,
+    register_editorial_fonts,
 )
 from services.pdf.components.advisory_page_chrome import (
     AdvisoryNumberedCanvas,
@@ -329,7 +336,7 @@ def render_advisory_report_pdf_from_payload(
             mandate_number=mandate_number,
             generated_at_iso=generated_at,
             total_pages_hint=total_pages,
-            decision_label=decision_footer_label(decision_ref),  # CCX P5
+            decision_label=customer_decision_footer_label(decision_ref),  # CCX P5 / PK-06
             watermark_mode=document_state.watermark_mode,
             view_reason=view_reason,
         )
@@ -375,113 +382,246 @@ def _build_all_flowables(
     # services.advisory_report._compute_advisory_report_inner). Ohne dieses
     # Feld zeigten mehrere Sektionen hartcodiert "CHF" fuer EUR-/USD-Mandate.
     currency = str(payload.get("mandate_currency") or "CHF").upper().strip() or "CHF"
+    plan = advisory_section_plan(payload, document_state)
+    numbers = {sid: nr for nr, (sid, _title) in enumerate(plan.sections, start=1)}
+    token = _SECTION_NUMBERS.set(numbers)
+    try:
+        return _build_planned_flowables(
+            payload, styles, plan, currency,
+            toc_collector=toc_collector, toc_page_numbers=toc_page_numbers,
+            toc_section_ids=toc_section_ids, document_state=document_state,
+        )
+    finally:
+        _SECTION_NUMBERS.reset(token)
+
+
+# PK-09 (H-323): Abschnittsnummern laufen lueckenlos durch und stimmen mit dem
+# Inhaltsverzeichnis ueberein (Inhaltsverzeichnis = tatsaechlich gesetzte
+# Abschnitte). Die Bausteine nennen ihre fruehere feste Nummer; ausserhalb des
+# Gesamtberichts (Einzeltests der Bausteine) bleibt diese stehen.
+_SECTION_NUMBERS: ContextVar[dict[str, int] | None] = ContextVar("advisory_section_numbers", default=None)
+_STATIC_SECTION_IDS = {
+    2: "disclaimer", 3: "toc", 4: "ausgangslage", 5: "positionen", 6: "pruefpunkte",
+    7: "erkenntnisse", 8: "asset_allocation", 9: "risikowaehrungen", 10: "branchen",
+    11: "goal_based_investing", 12: "risikoprofilierung", 13: "building_blocks",
+    14: "statement_pm", 15: "weiteres_vorgehen", 16: "beratungsprotokoll",
+    17: "stress_replay", 18: "ab_backtest", 19: "compliance_audit", 27: "suitability_summary",
+}
+
+
+def _sektion_for(sid: str) -> str:
+    """«Sektion n» eines Abschnitts ohne feste Altnummer (PK-09)."""
+    numbers = _SECTION_NUMBERS.get() or {}
+    return f"Sektion {numbers[sid]}" if sid in numbers else "Sektion"
+
+
+def _sektion(static_nr: int) -> str:
+    numbers = _SECTION_NUMBERS.get()
+    sid = _STATIC_SECTION_IDS.get(static_nr)
+    if numbers and sid in numbers:
+        return f"Sektion {numbers[sid]}"
+    return f"Sektion {static_nr}"
+
+
+_SECTION_TITLES = (
+    ("disclaimer", "Rechtliche Hinweise"),
+    ("toc", "Inhaltsverzeichnis"),
+    ("ausgangslage", "Ausgangslage"),
+    ("positionen", "Übersicht Ihrer Positionen"),
+    ("pruefpunkte", "Was wir im Depotcheck prüfen"),
+    ("erkenntnisse", "Erkenntnisse aus dem Depotcheck"),
+    ("asset_allocation", "Asset Allocation"),
+    ("risikowaehrungen", "Risikowährungen"),
+    ("branchen", "Diversifikation Branchen"),
+    ("goal_based_investing", "Zielbasierte Optimierung"),
+    ("risikoprofilierung", "Risikoprofilierung"),
+    ("building_blocks", "Building Blocks"),  # PK-09: wie die Abschnittsueberschrift
+    ("statement_pm", "Statement aus dem Portfoliomanagement"),
+    ("weiteres_vorgehen", "Weiteres Vorgehen"),
+    ("beratungsprotokoll", "Beratungsprotokoll"),
+    ("stress_replay", "Historische Stress-Szenarien"),
+    ("ab_backtest", "Szenariovergleich (Erwartungswerte)"),
+    ("suitability_summary", "Eignungsprüfung"),
+    ("cost_disclosure", "Kostenausweis ex-ante"),
+    ("compliance_audit", "Compliance-Audit"),
+    ("signature", "Unterschrift"),
+)
+#: Platzhalter des Aggregators fuer leere Textbloecke (services.advisory_report).
+VORGEHEN_PLACEHOLDER_PREFIX = "(Vom Berater zu ergänzen"
+#: Abschnitte, die immer gesetzt werden (FIDLEG-Pflicht bzw. Rahmen).
+_ALWAYS_SECTIONS = frozenset({"disclaimer", "suitability_summary", "compliance_audit", "signature"})
+#: Pflichtabschnitte: in der finalen Fassung immer gesetzt, im Entwurf ohne
+#: Inhalt nur in der Anhangsliste «Nicht Bestandteil dieses Berichts».
+MANDATORY_IN_FINAL = frozenset({"beratungsprotokoll", "cost_disclosure"})
+
+
+def _vorgehen_has_content(wv: dict) -> bool:
+    blocks = [str(wv.get(key) or "").strip() for key in ("block_optimierungen", "block_zielstrategie")]
+    if any(b and not b.startswith(VORGEHEN_PLACEHOLDER_PREFIX) for b in blocks):
+        return True
+    if any(wv.get(key) for key in ("offene_fragen", "todos", "dokumente")):
+        return True
+    return bool(str(wv.get("naechster_termin") or "").strip())
+
+
+def _protocol_has_entries(bp: dict) -> bool:
+    return int(bp.get("total_active") or 0) > 0 or bool(bp.get("latest_entry"))
+
+
+def _stress_has_figures(sr: dict) -> bool:
+    return not sr.get("data_pending") and bool(sr.get("scenarios"))
+
+
+def _section_has_content(sid: str, payload: dict) -> bool:
+    if sid == "weiteres_vorgehen":
+        return _vorgehen_has_content(payload.get("weiteres_vorgehen") or {})
+    if sid == "beratungsprotokoll":
+        return _protocol_has_entries(payload.get("beratungsprotokoll") or {})
+    if sid == "stress_replay":
+        return _stress_has_figures(payload.get("stress_replay") or {})
+    if sid == "ab_backtest":
+        return not (payload.get("ab_backtest") or {}).get("data_pending")
+    if sid == "cost_disclosure":
+        cd = payload.get("cost_disclosure") or {}
+        return bool(cd) and not cd.get("data_pending")
+    return True
+
+
+def _omitted_reason(sid: str, payload: dict) -> str:
+    if sid == "stress_replay":
+        sr = payload.get("stress_replay") or {}
+        note = str(sr.get("note") or "")
+        # Der konkrete Grund aus dem Payload (eine Quelle) -- ausser es ist der
+        # gegliederte Methodikhinweis (H-317b), der kein Grund in einem Satz ist.
+        if note and not any(heading in note for heading in STRESS_NOTE_HEADINGS):
+            return customer_notice_text(note)
+    return OMITTED_SECTION_REASONS[sid]
+
+
+def advisory_section_plan(payload: dict, document_state: Any = None) -> SimpleNamespace:
+    """Gesetzte Abschnitte (Reihenfolge = Inhaltsverzeichnis) und die Liste
+    der ausgelassenen mit Grund. Eine Quelle fuer Bau, Nummern und Anhang."""
+    final = is_final_document(getattr(document_state, "watermark_mode", None))
+    sections: list[tuple[str, str]] = []
+    omitted: list[tuple[str, str, str]] = []
+    for sid, title in _SECTION_TITLES:
+        if sid == "ab_backtest":
+            present = bool(payload.get("ab_backtest"))
+        elif sid == "toc":
+            present = "inhaltsverzeichnis" in payload
+        elif sid in _ALWAYS_SECTIONS or sid in ("beratungsprotokoll", "cost_disclosure"):
+            present = True
+        else:
+            present = sid in payload
+        if not present:
+            continue  # vom Berater ausgeblendet (HUD) -- kein Abschnitt, kein Eintrag
+        if sid in OMITTED_SECTION_REASONS and not _section_has_content(sid, payload) \
+                and not (final and sid in MANDATORY_IN_FINAL):
+            omitted.append((sid, title, _omitted_reason(sid, payload)))
+            continue
+        sections.append((sid, title))
+    return SimpleNamespace(sections=sections, omitted=omitted)
+
+
+def _build_planned_flowables(
+    payload: dict[str, Any], styles: dict, plan: SimpleNamespace, currency: str, *,
+    toc_collector, toc_page_numbers, toc_section_ids, document_state,
+) -> list[Any]:
+    title_of = dict(plan.sections)
     flowables: list[Any] = []
     flowables.extend(_build_cover_flowables(
         payload.get("cover") or {}, styles,
         provisional_notice=payload.get("provisional_notice"),
     ))
-    flowables.append(PageBreak())
-    flowables.append(_toc_anchor(toc_collector, "disclaimer", "Rechtliche Hinweise"))
-    flowables.extend(_build_disclaimer_flowables(payload.get("disclaimer") or {}, styles))
-    flowables.append(PageBreak())
-    if "inhaltsverzeichnis" in payload:
-        flowables.append(_toc_anchor(toc_collector, "toc", "Inhaltsverzeichnis"))
-        flowables.extend(_build_toc_flowables(
-            payload.get("inhaltsverzeichnis") or {}, styles,
-            page_numbers_by_title=toc_page_numbers,
-            section_ids_by_title=toc_section_ids,
-        ))
-        flowables.append(PageBreak())
-    if "ausgangslage" in payload:
-        flowables.append(_toc_anchor(toc_collector, "ausgangslage", "Ausgangslage"))
-        flowables.extend(_build_ausgangslage_flowables(
+
+    def start(sid: str, *, page_break: bool = True) -> None:
+        flowables.append(PageBreak() if page_break else CondPageBreak(_SECTION_MIN_START))
+        flowables.append(_toc_anchor(toc_collector, sid, title_of[sid]))
+
+    builders = {
+        "disclaimer": lambda: _build_disclaimer_flowables(payload.get("disclaimer") or {}, styles),
+        "toc": lambda: _build_toc_flowables(
+            {"kapitel": [{"nr": nr, "title": title} for nr, (_sid, title) in enumerate(plan.sections, start=1)]},
+            styles, page_numbers_by_title=toc_page_numbers, section_ids_by_title=toc_section_ids,
+        ),
+        "ausgangslage": lambda: _build_ausgangslage_flowables(
             payload.get("ausgangslage") or {}, styles,
             projection_gate=payload.get("projection_gate"),
             depletion=_report_depletion_note(payload),
             cost_note=_report_cost_note(payload),
-        ))
-        flowables.append(PageBreak())
-    if "positionen" in payload:
-        flowables.append(_toc_anchor(toc_collector, "positionen", "Übersicht Ihrer Positionen"))
-        flowables.extend(_build_positionen_flowables(payload.get("positionen") or {}, styles, currency=currency))
-        flowables.append(PageBreak())
-    if "pruefpunkte" in payload:
-        flowables.append(_toc_anchor(toc_collector, "pruefpunkte", "Was wir im Depotcheck prüfen"))
-        flowables.extend(_build_pruefpunkte_flowables(payload.get("pruefpunkte") or {}, styles))
-        flowables.append(PageBreak())
-    if "erkenntnisse" in payload:
-        flowables.append(_toc_anchor(toc_collector, "erkenntnisse", "Erkenntnisse aus dem Depotcheck"))
-        flowables.extend(_build_erkenntnisse_flowables(payload.get("erkenntnisse") or {}, styles))
-        flowables.append(PageBreak())
-    if "asset_allocation" in payload:
-        flowables.append(_toc_anchor(toc_collector, "asset_allocation", "Asset Allocation"))
-        flowables.extend(_build_asset_allocation_flowables(payload.get("asset_allocation") or {}, styles))
-        flowables.append(PageBreak())
-    if "risikowaehrungen" in payload:
-        flowables.append(_toc_anchor(toc_collector, "risikowaehrungen", "Risikowährungen"))
-        flowables.extend(_build_risikowaehrungen_flowables(payload.get("risikowaehrungen") or {}, styles))
-        flowables.append(PageBreak())
-    if "branchen" in payload:
-        flowables.append(_toc_anchor(toc_collector, "branchen", "Diversifikation Branchen"))
-        flowables.extend(_build_branchen_flowables(payload.get("branchen") or {}, styles))
-        flowables.append(PageBreak())
-    if "goal_based_investing" in payload:
-        flowables.append(_toc_anchor(toc_collector, "goal_based_investing", "Zielbasierte Optimierung"))
-        flowables.extend(_build_goals_flowables(payload.get("goal_based_investing") or {}, styles, currency=currency))
-        flowables.append(PageBreak())
-    if "risikoprofilierung" in payload:
-        flowables.append(_toc_anchor(toc_collector, "risikoprofilierung", "Risikoprofilierung"))
-        flowables.extend(_build_risikoprofil_flowables(
-            payload.get("risikoprofilierung") or {}, styles,
-            projection_gate=payload.get("projection_gate"),
-        ))
-        flowables.append(PageBreak())
-    if "building_blocks" in payload:
-        flowables.append(_toc_anchor(toc_collector, "building_blocks", "Building Blocks / iSAA"))
-        flowables.extend(_build_building_blocks_flowables(payload.get("building_blocks") or {}, styles))
-        flowables.append(PageBreak())
-    if "statement_pm" in payload:
-        flowables.append(_toc_anchor(toc_collector, "statement_pm", "Statement aus dem Portfoliomanagement"))
-        flowables.extend(_build_statement_pm_flowables(payload.get("statement_pm") or {}, styles))
-        flowables.append(PageBreak())
-    if "weiteres_vorgehen" in payload:
-        flowables.append(_toc_anchor(toc_collector, "weiteres_vorgehen", "Weiteres Vorgehen"))
-        flowables.extend(_build_weiteres_vorgehen_flowables(payload.get("weiteres_vorgehen") or {}, styles))
-        flowables.append(PageBreak())
-    flowables.append(_toc_anchor(toc_collector, "beratungsprotokoll", "Beratungsprotokoll"))
-    flowables.extend(_build_beratungsprotokoll_flowables(payload.get("beratungsprotokoll") or {}, styles))
-    flowables.append(PageBreak())
-    if "stress_replay" in payload:
-        flowables.append(_toc_anchor(toc_collector, "stress_replay", "Historische Stress-Szenarien"))
-        flowables.extend(_build_stress_replay_flowables(payload.get("stress_replay") or {}, styles))
-        flowables.append(PageBreak())
-    # A/B-Backtest (U-71) — pending-State wird vom Renderer selbst behandelt.
-    # Bereits vor der HUD-Konfiguration bedingt gerendert (Vorbild fuer alle
-    # anderen hideable Sektionen oben).
-    ab_bt = payload.get("ab_backtest") or {}
-    if ab_bt:
-        flowables.extend(_build_ab_backtest_flowables(ab_bt, styles))
-        flowables.append(PageBreak())
-    # U-FINMA-3 (2026-05-29, re-architektiert 2026-06-09): SuitabilityCheck-
-    # Summary fuer Berater-Sicht (per-Mandat, Single-Check). Geschuetzt (FIDLEG).
-    flowables.append(_toc_anchor(toc_collector, "suitability_summary", "Eignungsprüfung"))
-    flowables.extend(_build_suitability_summary_flowables(
-        payload.get("suitability_summary") or {}, styles,
-        suitability_compliance=payload.get("suitability_compliance") or {},
-    ))
-    flowables.append(PageBreak())
-    # Kostenausweis vor Compliance-Audit. Geschuetzt (FIDLEG Art. 8/9).
-    flowables.extend(build_kostenausweis_flowables(
-        payload.get("cost_disclosure") or {},
-        styles,
-    ))
-    flowables.append(PageBreak())
-    render_compliance_audit_section(payload, flowables, styles)
-    # U-93: Signatur-Block am Bericht-Ende.
-    flowables.append(PageBreak())
-    # H-193 Fixrunde 1 (N-939-01): Unterschriften nur in der finalen Fassung.
-    flowables.extend(make_signature_block(document_state))
+        ),
+        "positionen": lambda: _build_positionen_flowables(payload.get("positionen") or {}, styles, currency=currency),
+        "pruefpunkte": lambda: _build_pruefpunkte_flowables(payload.get("pruefpunkte") or {}, styles),
+        "erkenntnisse": lambda: _build_erkenntnisse_flowables(payload.get("erkenntnisse") or {}, styles),
+        "asset_allocation": lambda: _build_asset_allocation_flowables(payload.get("asset_allocation") or {}, styles),
+        "risikowaehrungen": lambda: _build_risikowaehrungen_flowables(payload.get("risikowaehrungen") or {}, styles),
+        "branchen": lambda: _build_branchen_flowables(payload.get("branchen") or {}, styles),
+        "goal_based_investing": lambda: _build_goals_flowables(
+            payload.get("goal_based_investing") or {}, styles, currency=currency),
+        "risikoprofilierung": lambda: _build_risikoprofil_flowables(
+            payload.get("risikoprofilierung") or {}, styles, projection_gate=payload.get("projection_gate")),
+        "building_blocks": lambda: _build_building_blocks_flowables(payload.get("building_blocks") or {}, styles),
+        "statement_pm": lambda: _build_statement_pm_flowables(payload.get("statement_pm") or {}, styles),
+        "weiteres_vorgehen": lambda: _build_weiteres_vorgehen_flowables(payload.get("weiteres_vorgehen") or {}, styles),
+        "beratungsprotokoll": lambda: _build_beratungsprotokoll_flowables(payload.get("beratungsprotokoll") or {}, styles),
+        "stress_replay": lambda: _build_stress_replay_flowables(payload.get("stress_replay") or {}, styles),
+        "ab_backtest": lambda: _build_ab_backtest_flowables(payload.get("ab_backtest") or {}, styles),
+        "suitability_summary": lambda: _build_suitability_summary_flowables(
+            payload.get("suitability_summary") or {}, styles,
+            suitability_compliance=payload.get("suitability_compliance") or {},
+        ),
+        # Kostenausweis vor Compliance-Audit. Geschuetzt (FIDLEG Art. 8/9).
+        "cost_disclosure": lambda: build_kostenausweis_flowables(
+            payload.get("cost_disclosure") or {}, styles,
+            kicker=f"{_sektion_for('cost_disclosure')} · FIDLEG Kostentransparenz"),
+    }
+    # PK-09: kurze Schlussabschnitte (Eignungspruefung, Kostenausweis,
+    # Compliance, Unterschrift) fliessen nacheinander statt je eine fast
+    # leere Seite zu belegen; alle anderen beginnen wie bisher oben.
+    # Risikowaehrungen (zwei bis drei Balken) steht unter der Asset Allocation.
+    flowing = {"risikowaehrungen", "cost_disclosure", "compliance_audit", "signature"}
+    for sid, _title in plan.sections:
+        if sid == "compliance_audit":
+            start(sid, page_break=False)
+            render_compliance_audit_section(payload, flowables, styles, kicker=_sektion(19))
+            flowables.extend(_omitted_sections_flowables(plan.omitted, styles))
+            continue
+        if sid == "signature":
+            # U-93: Signatur-Block am Bericht-Ende.
+            # H-193 Fixrunde 1 (N-939-01): Unterschriften nur in der finalen Fassung.
+            # PK-09: Anker und Block als Einheit -- der Block steht dort, wo er
+            # ganz Platz hat, und die Seitenzahl im Inhaltsverzeichnis stimmt.
+            flowables.append(KeepTogether([
+                _toc_anchor(toc_collector, sid, title_of[sid]),
+                Spacer(1, 6 * mm),
+                *make_signature_block(document_state),
+            ]))
+            continue
+        start(sid, page_break=sid not in flowing)
+        flowables.extend(builders[sid]())
     return flowables
+
+
+#: Mindestplatz, damit ein fliessender Abschnitt nicht mit dem Titel allein
+#: am Seitenende beginnt (Titel + Einleitung + erste Tabellenzeilen).
+_SECTION_MIN_START = 60 * mm
+
+
+def _omitted_sections_flowables(omitted: list, styles: dict) -> list[Any]:
+    """PK-09: «Nicht Bestandteil dieses Berichts: … (Grund)» im Anhang."""
+    if not omitted:
+        return []
+    items = [
+        Paragraph(f"<b>{_escape(title)}:</b> {_escape(reason)}",
+                  _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED))
+        for _sid, title, reason in omitted
+    ]
+    return [KeepTogether([
+        Spacer(1, 6 * mm),
+        Paragraph(_escape(OMITTED_SECTIONS_TITLE), styles["h2"]),
+        Spacer(1, 2 * mm),
+        *items,
+    ])]
 
 
 def _toc_anchor(
@@ -657,7 +797,7 @@ def _build_provisional_notice_banner(notice: dict[str, Any], styles: dict) -> Ta
 def _build_disclaimer_flowables(disclaimer: dict, styles: dict) -> list[Any]:
     """7 Hinweise nummeriert, FINMA-konformer Ton, kompakt."""
     out: list[Any] = []
-    out.append(Paragraph("Sektion 2", styles["kicker"]))
+    out.append(Paragraph(_sektion(2), styles["kicker"]))
     out.append(Paragraph("Rechtliche Hinweise", styles["h1"]))
     out.append(Spacer(1, 4 * mm))
     out.append(_hr())
@@ -698,7 +838,7 @@ def _build_toc_flowables(
     `section_ids_by_title` (Roadmap #71/#72) macht jede Zeile zusätzlich zu
     einem klickbaren internen Link auf den jeweiligen Sektions-Anker."""
     out: list[Any] = []
-    out.append(Paragraph("Sektion 3", styles["kicker"]))
+    out.append(Paragraph(_sektion(3), styles["kicker"]))
     out.append(Paragraph("Inhaltsverzeichnis", styles["h1"]))
     out.append(Spacer(1, 4 * mm))
     out.append(_hr())
@@ -742,7 +882,7 @@ def _build_ausgangslage_flowables(
     MC-CONTEXT-001: blendet der Report-Gate die Projektionen aus (stale oder
     blocked), steht ueber den (leeren) KPI-Karten der Berater-Hinweis."""
     out: list[Any] = []
-    out.append(Paragraph("Sektion 4", styles["kicker"]))
+    out.append(Paragraph(_sektion(4), styles["kicker"]))
     out.append(Paragraph("Ausgangslage", styles["h1"]))
     out.append(Spacer(1, 4 * mm))
     out.append(_hr())
@@ -867,11 +1007,10 @@ def _build_wealth_summary_block(wealth: dict, styles: dict, *, currency: str = "
         ("Kredite", format_chf_rappen(wealth.get("kredite_rappen"), currency=currency)),
     ]
     if wealth.get("valuation_as_of"):
-        basis = str(wealth.get("fx_basis_hash") or "")
         rows.append((
             "Bewertungsstand",
-            _safe_string(f"{wealth.get('valuation_as_of')} · FX-Basis {basis[:12]}" if basis
-                         else wealth.get("valuation_as_of")),
+            # PK-06: kein interner Hash im Kundendokument (FX-Basis nur im Audit).
+            _safe_string(wealth.get("valuation_as_of")),
         ))
     if isinstance(wealth.get("fx_status"), dict):
         rows.append(("Hinweis", _safe_string(
@@ -1004,7 +1143,7 @@ def _build_positionen_flowables(positionen: dict, styles: dict, *, currency: str
     """Positionen gruppiert nach Anlageklasse (Bucket). Jede Gruppe als
     Tabelle mit Produkt-Name / Anteil / Wert. Total unten."""
     out: list[Any] = []
-    out.append(Paragraph("Sektion 5", styles["kicker"]))
+    out.append(Paragraph(_sektion(5), styles["kicker"]))
     out.append(Paragraph("Übersicht Ihrer Positionen", styles["h1"]))
     out.append(Spacer(1, 4 * mm))
     out.append(_hr())
@@ -1031,21 +1170,26 @@ def _build_positionen_flowables(positionen: dict, styles: dict, *, currency: str
     group_pct = allocation_pct_texts({
         str(g.get("key") or g.get("label") or i): g.get("share_bps") or 0 for i, g in enumerate(groups)
     })
+    # PK-09: Gruppen + Total als Seiteneinheit (FitOrFlow, #1167): passt die
+    # Liste leicht verkleinert auf die Seite, steht sie ganz dort -- keine
+    # Folgeseite mit nur der letzten Gruppe; sonst normaler Umbruch.
+    body: list[Any] = []
     for i, group in enumerate(groups):
         shown = group_pct.get(str(group.get("key") or group.get("label") or i))
-        out.extend(_build_position_group(group, styles, currency=currency, share_text=shown))
-        out.append(Spacer(1, 4 * mm))
+        body.extend(_build_position_group(group, styles, currency=currency, share_text=shown))
+        body.append(Spacer(1, 4 * mm))
 
     total_rappen = positionen.get("total_rappen") or 0
     if total_rappen:
-        out.append(_hr())
-        out.append(Spacer(1, 2 * mm))
-        out.append(Paragraph(
+        body.append(_hr())
+        body.append(Spacer(1, 2 * mm))
+        body.append(Paragraph(
             f"Total: <b>{format_chf_rappen(total_rappen, currency=currency)}</b>",
             _ar_paragraph_style(
                 styles["body"], color=COLOR_INK, font=FONT_SANS_BOLD,
             ),
         ))
+    out.append(FitOrFlow(body))
     return out
 
 
@@ -1062,10 +1206,12 @@ def _build_position_group(group: dict, styles: dict, *, currency: str,
         f"  &mdash; {share_text or format_bps_as_pct(share_bps)}"
         f"  &middot; {format_chf_rappen(total_rappen, currency=currency)}"
     )
-    out.append(Paragraph(header_text, _ar_paragraph_style(
-        styles["body"], color=COLOR_INK,
-    )))
-    out.append(Spacer(1, 1.5 * mm))
+    # PK-09: Gruppentitel nie allein am Seitenende (haelt mit der Tabelle).
+    title = Paragraph(header_text, _ar_paragraph_style(styles["body"], color=COLOR_INK))
+    title.keepWithNext = True
+    gap = Spacer(1, 1.5 * mm)
+    gap.keepWithNext = True
+    out.extend([title, gap])
 
     positions = group.get("positions") or []
     if not positions:
@@ -1138,9 +1284,12 @@ def _build_position_group(group: dict, styles: dict, *, currency: str,
             ),
         ])
 
-    table = Table(
+    # PK-09: Kopf wiederholt; am Seitenende nie Kopf mit nur einer Zeile
+    # (HeadKeepingTable, H-325 N2) -- sonst beginnt die Gruppe auf der Folgeseite.
+    table = HeadKeepingTable(
         rows,
         colWidths=[col_name, col_isin, col_share, col_value],
+        repeatRows=1,
     )
     table.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -1167,7 +1316,7 @@ def _build_pruefpunkte_flowables(pruefpunkte: dict, styles: dict) -> list[Any]:
     (body-muted). Dünne Trenn-Linien zwischen Blöcken, Editorial-Anmutung.
     """
     out: list[Any] = []
-    out.append(Paragraph("Sektion 6", styles["kicker"]))
+    out.append(Paragraph(_sektion(6), styles["kicker"]))
     out.append(Paragraph("Was wir im Depotcheck prüfen", styles["h1"]))
     out.append(Spacer(1, 4 * mm))
     out.append(_hr())
@@ -1235,7 +1384,7 @@ def _build_erkenntnisse_flowables(erkenntnisse: dict, styles: dict) -> list[Any]
     gemäss Design-System (NICHT signal-grün/-rot).
     """
     out: list[Any] = []
-    out.append(Paragraph("Sektion 7", styles["kicker"]))
+    out.append(Paragraph(_sektion(7), styles["kicker"]))
     out.append(Paragraph("Erkenntnisse aus dem Depotcheck", styles["h1"]))
     out.append(Spacer(1, 4 * mm))
     out.append(_hr())
@@ -1349,12 +1498,12 @@ def _build_asset_allocation_flowables(aa: dict, styles: dict) -> list[Any]:
         # STALE-ALLOCATION-HIDE-TARGETS-001: veraltete Soll-Allokation ->
         # kein IST/SOLL-Chart, nur der Hinweis.
         return _stale_targets_hidden_flowables(
-            kicker="Sektion 8", title="Asset Allocation",
+            kicker=_sektion(8), title="Asset Allocation",
             hinweis=str(aa.get("staleness_hinweis") or aa.get("anmerkungen") or ""),
             styles=styles,
         )
     return _build_bar_chart_section(
-        nr=8, kicker="Sektion 8", title="Asset Allocation",
+        nr=8, kicker=_sektion(8), title="Asset Allocation",
         subtitle=(
             "IST-Portfolio gegen strategische SOLL-Allokation, "
             "Drift gegenüber Toleranzband."
@@ -1406,17 +1555,18 @@ def _build_risikowaehrungen_flowables(rw: dict, styles: dict) -> list[Any]:
     if rw.get("soll_ausgeblendet"):
         # STALE-ALLOCATION-HIDE-TARGETS-001: keine alten SOLL-Exposures.
         return _stale_targets_hidden_flowables(
-            kicker="Sektion 9", title="Risikowährungen",
+            kicker=_sektion(9), title="Risikowährungen",
             hinweis=str(rw.get("staleness_hinweis") or rw.get("erklaerung") or ""),
             styles=styles,
         )
     return _build_bar_chart_section(
-        nr=9, kicker="Sektion 9", title="Risikowährungen",
+        nr=9, kicker=_sektion(9), title="Risikowährungen",
         subtitle=(
-            "Währungsrisiken als geordnete Exposure-Kategorien "
+            "Währungsrisiken als geordnete Kategorien "
             "mit SOLL-Vergleich."
         ),
-        items=rw.get("items") or [],
+        # PK-06: keine Nullzeilen (Waehrung weder heute noch in der Strategie).
+        items=[it for it in (rw.get("items") or []) if _nonzero_row(it)],
         ist_basiert_auf_soll=bool(rw.get("ist_basiert_auf_soll")),
         editorial_label="Einordnung",
         editorial_text=str(rw.get("erklaerung") or ""),
@@ -1425,18 +1575,25 @@ def _build_risikowaehrungen_flowables(rw: dict, styles: dict) -> list[Any]:
     )
 
 
+def _nonzero_row(item: dict) -> bool:
+    """Zeile mit Inhalt: IST unbekannt (None) bleibt sichtbar, 0/0 entfaellt."""
+    if item.get("ist_bps") is None:
+        return True
+    return bool(int(item.get("ist_bps") or 0) or int(item.get("soll_bps") or 0))
+
+
 def _build_branchen_flowables(br: dict, styles: dict) -> list[Any]:
     """Sektion 10 — Branchen. Sortiert nach fester Sektor-Reihenfolge, aber
     nur Top-Items + Sammelkategorie 'Übrige'. Analyse-Text aus Aggregator."""
     if br.get("soll_ausgeblendet"):
         # STALE-ALLOCATION-HIDE-TARGETS-001: keine alten SOLL-Exposures.
         return _stale_targets_hidden_flowables(
-            kicker="Sektion 10", title="Diversifikation Branchen",
+            kicker=_sektion(10), title="Diversifikation Branchen",
             hinweis=str(br.get("staleness_hinweis") or br.get("analyse") or ""),
             styles=styles,
         )
     return _build_bar_chart_section(
-        nr=10, kicker="Sektion 10", title="Diversifikation Branchen",
+        nr=10, kicker=_sektion(10), title="Diversifikation Branchen",
         subtitle=(
             "Wirtschaftssektoren mit IST/SOLL-Vergleich und Sammelkategorie "
             "«Übrige» für die übrigen Anlagen."
@@ -1576,7 +1733,7 @@ def _amount_in(rappen: Any, currency: str | None) -> str:
 def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") -> list[Any]:
     """Goals-Tabelle + Achievement-Score-KPI + MC-Chart/-Hinweis."""
     out: list[Any] = []
-    out.append(Paragraph("Sektion 11", styles["kicker"]))
+    out.append(Paragraph(_sektion(11), styles["kicker"]))
     out.append(Paragraph("Zielbasierte Optimierung", styles["h1"]))
     out.append(Spacer(1, 4 * mm))
     out.append(_hr())
@@ -2083,7 +2240,7 @@ def _build_risikoprofil_flowables(
     ausgeblendet, liefert der Aggregator kein Risikobudget der (alten)
     Allokation; statt einer leeren Zelle erscheint der gemeinsame Hinweis."""
     out: list[Any] = []
-    out.append(Paragraph("Sektion 12", styles["kicker"]))
+    out.append(Paragraph(_sektion(12), styles["kicker"]))
     out.append(Paragraph("Risikoprofilierung", styles["h1"]))
     out.append(Spacer(1, 4 * mm))
     out.append(_hr())
@@ -2163,6 +2320,8 @@ def _risikoprofil_summary(
     page_width, _ = PAGE_SIZE
     inner_width = page_width - MARGIN_LEFT - MARGIN_RIGHT
 
+    cell_width = inner_width / 3 - 24  # Spalte abzueglich 2 x 12 pt Innenabstand
+
     def _cell(label: str, value: str) -> Table:
         label_p = Paragraph(
             _escape(label.upper()),
@@ -2170,10 +2329,12 @@ def _risikoprofil_summary(
                 styles["micro"], color=COLOR_INK_SUBTLE, font=FONT_SANS_BOLD,
             ),
         )
+        # PK-06: das Profil-Etikett bricht nie mitten im Wort (Schrift passt sich an).
+        size = fit_word_font_size(value, FONT_SANS_BOLD, 14, cell_width)
         value_p = Paragraph(
             _escape(value),
             _ar_paragraph_style(
-                styles["body"], color=COLOR_INK, font=FONT_SANS_BOLD, size=14,
+                styles["body"], color=COLOR_INK, font=FONT_SANS_BOLD, size=size,
             ),
         )
         inner = Table([[label_p], [value_p]])
@@ -2313,12 +2474,12 @@ def _build_building_blocks_flowables(bb: dict, styles: dict) -> list[Any]:
     if bb.get("soll_ausgeblendet"):
         # STALE-ALLOCATION-HIDE-TARGETS-001: keine alten Zielgewichte.
         return _stale_targets_hidden_flowables(
-            kicker="Sektion 13", title="Building Blocks",
+            kicker=_sektion(13), title="Building Blocks",
             hinweis=str(bb.get("staleness_hinweis") or ""),
             styles=styles,
         )
     out: list[Any] = []
-    out.append(Paragraph("Sektion 13", styles["kicker"]))
+    out.append(Paragraph(_sektion(13), styles["kicker"]))
     out.append(Paragraph("Building Blocks", styles["h1"]))
     out.append(Spacer(1, 4 * mm))
     out.append(_hr())
@@ -2446,7 +2607,7 @@ def _constraints_table(constraints: list[dict], styles: dict) -> Table:
 def _build_statement_pm_flowables(stmt: dict, styles: dict) -> list[Any]:
     """7 Investmentgrundsätze als editoriale Liste — Titel + Body."""
     out: list[Any] = []
-    out.append(Paragraph("Sektion 14", styles["kicker"]))
+    out.append(Paragraph(_sektion(14), styles["kicker"]))
     out.append(Paragraph("Statement aus dem Portfoliomanagement", styles["h1"]))
     out.append(Spacer(1, 4 * mm))
     out.append(_hr())
@@ -2518,7 +2679,7 @@ def _build_weiteres_vorgehen_flowables(wv: dict, styles: dict) -> list[Any]:
     Auto-Default-Platzhalter werden gedimmt-kursiv gerendert.
     """
     out: list[Any] = []
-    out.append(Paragraph("Sektion 15", styles["kicker"]))
+    out.append(Paragraph(_sektion(15), styles["kicker"]))
     out.append(Paragraph("Weiteres Vorgehen", styles["h1"]))
     out.append(Spacer(1, 4 * mm))
     out.append(_hr())
@@ -2585,13 +2746,14 @@ def _build_weiteres_vorgehen_flowables(wv: dict, styles: dict) -> list[Any]:
 
 def _vorgehen_block(title: str, body: str, styles: dict) -> Table:
     """Ein Text-Block: Titel oben, Body unten — gedimmt-kursiv wenn Auto-Default."""
-    is_persisted = bool(body) and not body.startswith("(Vom Berater zu ergänzen")
+    is_persisted = bool(body) and not body.startswith(VORGEHEN_PLACEHOLDER_PREFIX)
     body_style = _ar_paragraph_style(
         styles["body"] if is_persisted else styles["body_muted"],
         color=COLOR_INK if is_persisted else COLOR_INK_SUBTLE,
     )
     rendered_body = (
-        _escape(body) if is_persisted else f"<i>{_escape(body or '—')}</i>"
+        # PK-06: der Platzhalter des Aggregators ist eine Arbeitsanweisung.
+        _escape(body) if is_persisted else "<i>Keine Einträge.</i>"
     )
     inner = Table([
         [Paragraph(
@@ -2672,7 +2834,7 @@ def _build_beratungsprotokoll_flowables(bp: dict, styles: dict) -> list[Any]:
     - Fallback wenn kein Eintrag erfasst
     """
     out: list[Any] = []
-    out.append(Paragraph("Sektion 16", styles["kicker"]))
+    out.append(Paragraph(_sektion(16), styles["kicker"]))
     out.append(Paragraph("Beratungsprotokoll", styles["h1"]))
     out.append(Spacer(1, 4 * mm))
     out.append(_hr())
@@ -3047,9 +3209,7 @@ def _bp_topics_block(
 
 def _bp_no_entry_hint(styles: dict) -> Table:
     p = Paragraph(
-        "<i>Noch kein Beratungsprotokoll für dieses Mandat erfasst. "
-        "Bitte beim nächsten Termin einen FIDLEG-konformen Eintrag "
-        "anlegen.</i>",
+        f"<i>{_escape(PROTOCOL_NO_ENTRY_TEXT)}</i>",  # PK-06: keine Arbeitsanweisung
         _ar_paragraph_style(styles["caption"], color=COLOR_INK_SUBTLE),
     )
     inner = Table([[p]])
@@ -3070,7 +3230,7 @@ def _bp_no_entry_hint(styles: dict) -> Table:
 def _build_stress_replay_flowables(sr: dict, styles: dict) -> list[Any]:
     """Stress-Replay-Tabelle im Advisory-Report-PDF."""
     out: list[Any] = []
-    out.append(Paragraph("Sektion 17", styles["kicker"]))
+    out.append(Paragraph(_sektion(17), styles["kicker"]))
     out.append(Paragraph("Historische Stress-Szenarien", styles["h1"]))
     out.append(Spacer(1, 4 * mm))
     out.append(_hr())
@@ -3252,7 +3412,7 @@ _AB_BASIS_FALLBACK = (
 def _build_ab_backtest_flowables(ab: dict, styles: dict) -> list[Any]:
     """Read-only Policy-Vergleich im Advisory-Report-PDF."""
     out: list[Any] = []
-    out.append(Paragraph("Sektion 18", styles["kicker"]))
+    out.append(Paragraph(_sektion(18), styles["kicker"]))
     # H-292 D8: Erwartungswerte statt Historie -> nicht «Backtest».
     out.append(Paragraph("Szenariovergleich (Erwartungswerte)", styles["h1"]))
     # H-294 (D8): Basis in der Berichtsvorlage immer nennen (auch pending).
@@ -3572,7 +3732,7 @@ def _build_suitability_summary_flowables(
     """
     status, status_text = customer_suitability_text(suitability_compliance or {})
     out: list[Any] = []
-    out.append(Paragraph("Sektion 27", styles["kicker"]))
+    out.append(Paragraph(_sektion(27), styles["kicker"]))
     out.append(Paragraph("Eignungsprüfung", styles["h1"]))
     out.append(Spacer(1, 4 * mm))
     out.append(_hr())

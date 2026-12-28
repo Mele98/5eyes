@@ -167,7 +167,11 @@ def test_pdf_explanations_do_not_call_the_nominal_shortfall_a_present_value():
         src = (backend / rel).read_text(encoding="utf-8")
         assert "zusätzliches Kapital aus" not in src, rel
         assert "Fehlbetrag ungünstig (P25)" not in src, rel
-        assert "nominaler Betrag zum Zeitpunkt der Fälligkeit" in src, rel
+    # PK-09: die Erklaerung steht genau einmal -- im Glossar (static_texts).
+    glossary = (backend / "services/pdf/components/static_texts.py").read_text(encoding="utf-8")
+    strategy = (backend / "services/pdf/documents/anlagestrategie.py").read_text(encoding="utf-8")
+    assert "nominaler Betrag zum Zeitpunkt der Fälligkeit" in glossary
+    assert "nominaler Betrag zum Zeitpunkt der Fälligkeit" not in strategy
 
 
 def test_channel_labels_equal_the_contract_label():

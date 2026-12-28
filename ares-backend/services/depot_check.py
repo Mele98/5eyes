@@ -1596,20 +1596,20 @@ def _aggregate_warnings(result: dict) -> None:
     if hhi["top_positions"] > _HHI_TOP_POSITIONS_WARNING_THRESHOLD:
         top_3_weight = sum(p["weight_bps"] for p in result["top_positions"][:3])
         result["warnings"].append(
-            f"Top-3-Positionen = {top_3_weight/100:.1f}% " + (
-                "der Empfehlung (Konzentrations-Risiko; kein Depotbestand erfasst)"
-                if result.get("ist_basiert_auf_soll") else "des Depots (Konzentrations-Risiko)")
+            f"Die drei grössten Positionen machen {top_3_weight/100:.1f} % " + (
+                "der Empfehlung aus (Konzentrationsrisiko; kein Depotbestand erfasst)"
+                if result.get("ist_basiert_auf_soll") else "des Depots aus (Konzentrationsrisiko)")
         )
     if result["liquidity_profile"]["illiquid_bps"] > _ILLIQUID_WARNING_THRESHOLD_BPS:
         result["warnings"].append(
-            f"Illiquider Anteil{basis} = {result['liquidity_profile']['illiquid_bps']/100:.1f}% "
-            f"(>{_ILLIQUID_WARNING_THRESHOLD_BPS//100}%)"
+            f"Illiquider Anteil{basis} {result['liquidity_profile']['illiquid_bps']/100:.1f} % "
+            f"(Hinweisschwelle {_ILLIQUID_WARNING_THRESHOLD_BPS//100} %)"
         )
     if result["liquidity_profile"]["unknown_bps"] > _UNKNOWN_LIQUIDITY_WARNING_THRESHOLD_BPS:
         result["warnings"].append(
             f"Liquiditäts-Einstufung unklar für "
-            f"{result['liquidity_profile']['unknown_bps']/100:.1f}% {of_whole} "
-            f"(>{_UNKNOWN_LIQUIDITY_WARNING_THRESHOLD_BPS//100}%) -- Produkt-/"
+            f"{result['liquidity_profile']['unknown_bps']/100:.1f} % {of_whole} "
+            f"(Hinweisschwelle {_UNKNOWN_LIQUIDITY_WARNING_THRESHOLD_BPS//100} %) -- Produkt-/"
             "Positions-Metadaten pflegen, verdeckte Illiquidität kann "
             "andernfalls unerkannt bleiben."
         )
@@ -1619,9 +1619,10 @@ def _aggregate_warnings(result: dict) -> None:
     for bucket_key, bucket_info in depot_check_view(result["buckets"]).items():  # H-318b: wie die Tabelle
         if bucket_info.get("in_band") is False:
             ist_pct = bucket_info["ist_bps"] / 100
+            # PK-06: Schweizer Format mit Leerzeichen und ausgeschriebener Bandbreite.
             band_text = (
-                f"{bucket_info['band_min_bps']/100:.1f}%-"
-                f"{bucket_info['band_max_bps']/100:.1f}%"
+                f"{bucket_info['band_min_bps']/100:.1f} % bis "
+                f"{bucket_info['band_max_bps']/100:.1f} %"
             )
             fixed = bucket_info.get("band_fixed_label")
             reserve = bucket_info.get("band_fixed_reserve_rappen")
@@ -1635,12 +1636,12 @@ def _aggregate_warnings(result: dict) -> None:
                 )
                 continue
             # H-318b P2-2: derselbe Anteil wie in der Tabelle (eine Anzeige je Position).
-            ist_text = shown.get(bucket_key, {}).get("anteil_text", "").replace(" %", "%") or f"{ist_pct:.1f}%"
+            ist_text = shown.get(bucket_key, {}).get("anteil_text", "") or f"{ist_pct:.1f} %"
             result["warnings"].append(
                 f"{bucket_info['label']} ausserhalb Toleranzband: "
-                f"{ist_text} (Band: {band_text})" if not fixed else
+                f"Anteil {ist_text}, Bandbreite {band_text}." if not fixed else
                 f"{bucket_info['label']} weicht von der Zielquote ab: "
-                f"{ist_text} ({fixed} {bucket_info['band_min_bps']/100:.1f}%)"
+                f"Anteil {ist_text}, {fixed} {bucket_info['band_min_bps']/100:.1f} %."
             )
 
     # Drift-Warnings fuer Country/Sector/Currency-Einzelpositionen.

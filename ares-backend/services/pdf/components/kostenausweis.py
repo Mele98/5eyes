@@ -47,8 +47,12 @@ def build_kostenausweis_flowables(
     styles,
     *,
     compact: bool = False,
+    kicker: str | None = None,
 ) -> list[Any]:
     """Render a client-facing ex-ante cost disclosure.
+
+    ``kicker`` (PK-09): Abschnittsnummer im Beratungsbericht («Sektion n · …»),
+    damit die Nummern im Dokument ohne Luecke laufen; Standalone unveraendert.
 
     ``compact`` only tightens vertical spacing; the embedded Advisory-Report
     layout remains unchanged.
@@ -63,7 +67,7 @@ def build_kostenausweis_flowables(
     # daraus NICHT mehr still "CHF" -- Einleitung neutral, Betraege gesperrt.
     currency_for_intro = payload_currency(data)
     out: list[Any] = [
-        Paragraph("FIDLEG KOSTENTRANSPARENZ", styles["kicker"]),
+        Paragraph(kicker or "FIDLEG KOSTENTRANSPARENZ", styles["kicker"]),
         Paragraph("Kostenausweis ex-ante", styles["h1"]),
         Spacer(1, 3 * mm),
         _rule(),
@@ -652,13 +656,18 @@ def build_retrocession_flowables(
         "im Mandat jährlich offengelegte Betrag; beide auf Rappen genau. «unbekannt» heisst: "
         "der Satz ist nicht erfasst; das Produkt gilt nicht als retrozessionsfrei."
     )
+    # PK-09: Titel nie allein am Seitenende -- haelt mit dem Tabellenbeginn.
+    title = Paragraph(
+        _escape(RETROCESSION_TITLE.upper()),
+        _retro_style(styles["micro"], font=FONT_SANS_BOLD, color=COLOR_INK_SUBTLE),
+    )
+    title.keepWithNext = True
+    gap = Spacer(1, 1.5 * mm)
+    gap.keepWithNext = True
     return [
         Spacer(1, (2 if compact else 4) * mm),
-        Paragraph(
-            _escape(RETROCESSION_TITLE.upper()),
-            _retro_style(styles["micro"], font=FONT_SANS_BOLD, color=COLOR_INK_SUBTLE),
-        ),
-        Spacer(1, 1.5 * mm),
+        title,
+        gap,
         table,
         Spacer(1, 1.5 * mm),
         Paragraph(_escape(note), _retro_style(styles["micro"], color=COLOR_INK_MUTED)),

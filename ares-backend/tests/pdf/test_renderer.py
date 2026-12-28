@@ -177,12 +177,15 @@ def test_anlagestrategie_reference_structure_has_19_pages(ctx):
     )
     pdf = ReportLabRenderer().render_anlagestrategie(ctx, data)
     reader = PdfReader(BytesIO(pdf))
-    assert len(reader.pages) == 19
+    # PK-09: ohne Trennblatt und ohne Fuellseiten (Abschnitte 7-9 und das
+    # Glossar fliessen) 17 statt 19 Seiten; die Vermoegensstruktur-Seiten
+    # des persoenlichen Teils ruecken um zwei vor.
+    assert len(reader.pages) == 17
 
     page5 = reader.pages[4].extract_text() or ""
     page6 = reader.pages[5].extract_text() or ""
-    page13 = reader.pages[12].extract_text() or ""
-    page14 = reader.pages[13].extract_text() or ""
+    page13 = reader.pages[10].extract_text() or ""
+    page14 = reader.pages[11].extract_text() or ""
     assert "SOLL-ALLOKATION" in page5
     assert "SUBANLAGEKLASSEN" in page6
     assert "SOLL-ALLOKATION" in page13

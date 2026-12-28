@@ -89,8 +89,8 @@ CHANNELS = {
     ("services/depot_check_snapshot.py", "capture_depot_check_inputs", "gated_stress_replays"): "bindung",
     ("services/depot_check_snapshot.py", "analysis_ist_stress", "compute_ist_stress"): "intern",
     # Renderer (erhalten nur gefilterte Daten)
-    ("services/pdf/documents/advisory_report.py", "_build_all_flowables", "_build_stress_replay_flowables"): "intern",
-    ("services/pdf/documents/advisory_report.py", "_build_all_flowables", "_build_ab_backtest_flowables"): "intern",
+    ("services/pdf/documents/advisory_report.py", "_build_planned_flowables", "_build_stress_replay_flowables"): "intern",
+    ("services/pdf/documents/advisory_report.py", "_build_planned_flowables", "_build_ab_backtest_flowables"): "intern",
     ("services/pdf/documents/advisory_report.py", "_build_stress_replay_flowables", "_stress_replay_table"): "intern",
     ("services/pdf/documents/advisory_report.py", "_build_ab_backtest_flowables", "_ab_stress_diff_table"): "intern",
     ("services/pdf/documents/backtest.py", "build_backtest_flowables", "make_backtest_metrics_table"): "intern",
@@ -201,6 +201,26 @@ def _between(text: str, start: str, end: str) -> str:
     return text[idx:text.index(end, idx)]
 
 
+def _stress_section(text: str) -> str:
+    """PK-09: Abschnittsnummern laufen fortlaufend -- der Stress-Abschnitt
+    hat keine feste Nummer mehr; Text bis zum naechsten Abschnitt."""
+    match = re.search(r"Sektion (\d+)\nHistorische Stress-Szenarien", text)
+    assert match, "Stress-Abschnitt fehlt"
+    return _between(text, match.group(0), f"Sektion {int(match.group(1)) + 1}")
+
+
+def _withheld_stress_listing(text: str) -> str:
+    """PK-09: gesperrt -> kein Abschnitt, Eintrag mit Grund im Anhang."""
+    from core.customer_terms import OMITTED_SECTIONS_TITLE
+
+    assert not re.search(r"Sektion \d+\nHistorische Stress-Szenarien", text)
+    flat = " ".join(text.split())
+    entry = f"Historische Stress-Szenarien: {NOTE}"
+    assert OMITTED_SECTIONS_TITLE in flat and entry in flat, flat[-1500:]
+    start = flat.index(entry)
+    return flat[start:start + len(entry) + 40]
+
+
 def _api_client(session_factory, advisor):  # noqa: F811
     from fastapi.testclient import TestClient
 
@@ -297,10 +317,10 @@ def test_closed_gate_blocks_or_omits_every_customer_channel(session_factory, mon
             assert NOTE in ab["warnings"]
     assert out["api"]["report_json"].status_code == 200
 
-    # Beratungsbericht-PDF: Sektion 17 nur mit Hinweis.
+    # Beratungsbericht-PDF: kein Stress-Abschnitt; der Grund steht im Anhang
+    # «Nicht Bestandteil dieses Berichts» (PK-09), ohne Zahl.
     ar = out["advisory_pdf"]
-    sec = _between(ar, "Sektion 17\nHistorische Stress-Szenarien", "Sektion 18")
-    assert NOTE in " ".join(sec.split()), sec
+    sec = _withheld_stress_listing(ar)
     _no_percent_figure(sec)
     assert "Dotcom" not in ar
 
@@ -327,7 +347,7 @@ def test_open_gate_keeps_previous_state(session_factory, monkeypatch):  # noqa: 
         assert "release_withheld" not in sr and sr["scenarios"], sr
     ar = out["advisory_pdf"]
     assert NOTE not in " ".join(ar.split())
-    assert "Dotcom" in _between(ar, "Sektion 17\nHistorische Stress-Szenarien", "Sektion 18")
+    assert "Dotcom" in _stress_section(ar)
 
 
 def test_withheld_placeholder_carries_no_figure():
@@ -566,8 +586,8 @@ def test_a4_advisory_and_strategy_pdf_keep_independent_goal_calculation(a4):
     pdf = render_advisory_report_pdf(a4.session, a4.mandate, a4.advisor)
     assert pdf is not None, "Beratungsbericht-PDF nicht erzeugt"
     ar = _pdf_text(pdf)
-    sec = _between(ar, "Sektion 17\nHistorische Stress-Szenarien", "Sektion 18")
-    assert NOTE in " ".join(sec.split()) and "Dotcom" not in ar
+    sec = _withheld_stress_listing(ar)
+    assert "Dotcom" not in ar
     _no_percent_figure(sec)
     assert closed["goal_based_investing"] == a4.open["report"]["goal_based_investing"]
     assert closed["performance_attribution"] == a4.open["report"]["performance_attribution"]

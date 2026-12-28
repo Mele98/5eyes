@@ -40,7 +40,8 @@ PILL_BAD = ("rot", "#F0D9D9", "#9E4747")
 PILL_PENDING = ("Daten ausstehend", "#E9EBEE", "#7A8395")
 
 
-def render_compliance_audit_section(payload: dict, story: list, styles, *, advisor_annex: bool = False) -> None:
+def render_compliance_audit_section(payload: dict, story: list, styles, *, advisor_annex: bool = False,
+                                   kicker: str | None = None) -> None:
     """Append the consolidated Compliance-Audit PDF section.
 
     The function is intentionally side-effect free except for appending
@@ -55,7 +56,8 @@ def render_compliance_audit_section(payload: dict, story: list, styles, *, advis
     # KN6 / N-917R5-03: Die Kundenfassung fasst die Prüfungen in EINER Sektion
     # zusammen (Sektion 20 «Methodik-Modelle» gibt es dort nicht mehr); der
     # Kicker «Sektionen 19-23» stimmte nicht. Die Berater-Fassung bleibt.
-    story.append(Paragraph("Sektionen 19-23" if advisor_annex else "Sektion 19", styles["kicker"]))
+    # PK-09: im Gesamtbericht laufende Nummer (wie das Inhaltsverzeichnis).
+    story.append(Paragraph("Sektionen 19-23" if advisor_annex else (kicker or "Sektion 19"), styles["kicker"]))
     story.append(Paragraph("Compliance-Audit", styles["h1"]))
     story.append(Spacer(1, 4 * mm))
     story.append(_hr())

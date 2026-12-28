@@ -191,6 +191,83 @@ def decision_footer_label(decision_ref) -> str:
     return label
 
 
+# PK-06 (H-323, Owner 27.12.): Kunden-Fusszeile ohne interne Zustaende. Ohne
+# versiegelten (oder nicht auslieferbaren) Entscheid steht dort nichts statt
+# «keiner versiegelt»; eine Pruefnummer erscheint nur, wenn sie vorhanden ist.
+# ``decision_footer_label`` bleibt fuer API/Kanalumschlag unveraendert.
+DOCUMENT_CHECK_NUMBER_LABEL = "Prüfnummer"
+
+
+def customer_decision_footer_label(decision_ref) -> str:
+    ref = decision_ref or {}
+    if ref.get("allocation_free"):
+        return ""
+    parts = []
+    if ref.get("envelope_hash"):
+        parts.append(f"Beratungsentscheid: {str(ref['envelope_hash'])[:12]} · Fassung {ref.get('fassung') or '1'}")
+    status = ref.get("ic_release_status")
+    if status is not None and status != "RELEASED":
+        parts.append(IC_UNRELEASED_FOOTER)
+    return " · ".join(parts)
+
+
+# PK-06: Hinweise aus geteilten Payloads (Backtest-/Depotcheck-Warnungen) sind
+# fuer die Beraterin geschrieben und enthalten Arbeitsanweisungen («bitte Admin >
+# Annual-Returns ausfüllen»). Das Kunden-PDF zeigt den Befund ohne Anweisung;
+# App und API behalten den vollen Text (Feld unveraendert).
+BACKTEST_NO_WEALTH_PATH_TEXT = "Keine Wertentwicklung verfügbar."
+BACKTEST_START_NOT_COMPUTED_TEXT = "nicht gerechnet"  # PK-06: nie «Startkapital CHF 0»
+BACKTEST_START_NOT_COMPUTED_METHOD_TEXT = "Ohne Rechnung ist kein Startkapital ausgewiesen."
+BACKTEST_NO_ANNUAL_RETURNS_CUSTOMER = "Für diesen Zeitraum liegen keine vollständigen Jahresrenditen vor."
+_CUSTOMER_NOTICE_REPLACEMENTS = {
+    "Keine vollständigen Jahresrenditen gepflegt — bitte Admin > Annual-Returns ausfüllen.":
+        BACKTEST_NO_ANNUAL_RETURNS_CUSTOMER,
+}
+# Arbeitsanweisungen am Ende eines Hinweises: ab dem Marker wird gekuerzt.
+_ADVISOR_INSTRUCTION_MARKERS = (
+    " — bitte ", " -- bitte ", " (Tageskurse in der Administration pflegen)",
+    " -- Produkt-/Positions-Metadaten pflegen", " Strategie neu berechnen.",
+)
+
+
+def customer_notice_text(text) -> str:
+    """Kundenfassung eines Berater-Hinweises: bekannte Texte ersetzt, sonst die
+    Arbeitsanweisung am Ende entfernt (Befund bleibt vollstaendig)."""
+    value = str(text or "").strip()
+    if value in _CUSTOMER_NOTICE_REPLACEMENTS:
+        return _CUSTOMER_NOTICE_REPLACEMENTS[value]
+    for marker in _ADVISOR_INSTRUCTION_MARKERS:
+        index = value.find(marker)
+        if index > 0:
+            head = value[:index].rstrip(" .,;:-—")
+            tail = value[index + len(marker):] if marker.endswith(".") else ""
+            value = (head + "." + (" " + tail.strip() if tail.strip() else "")).strip()
+    return value
+
+
+#: PK-09 (H-339 d): Seitenkopf einer Folgeseite, wenn ein Teil umbricht.
+CONTINUATION_LABEL = "Fortsetzung"
+
+# PK-09 (H-323): Abschnitte ohne Inhalt bekommen im Beratungsbericht keine
+# eigene Seite; der Anhang nennt sie mit Grund (keine Information verloren).
+OMITTED_SECTIONS_TITLE = "Nicht Bestandteil dieses Berichts"
+OMITTED_SECTION_REASONS = {
+    "weiteres_vorgehen": "Es sind noch keine Massnahmen, offenen Fragen, Dokumente oder Termine festgehalten.",
+    "beratungsprotokoll": "Für dieses Mandat ist noch kein Beratungsprotokoll erfasst.",
+    # Rueckfall ohne konkreten Grund im Payload -- behauptet keine Ursache.
+    "stress_replay": "Für diesen Bericht liegen keine Ergebnisse historischer Stress-Szenarien vor.",
+    "ab_backtest": "Es ist kein zweites Strategiemodell für einen Vergleich vorhanden.",
+    "cost_disclosure": "Die Kostendaten stehen noch aus; der Kostenausweis folgt vor der Umsetzung.",
+}
+PROTOCOL_NO_ENTRY_TEXT = "Für dieses Mandat ist noch kein Beratungsprotokoll erfasst."
+
+
+def document_check_number_text(audit_hash) -> str:
+    """Neutrale Pruefnummer eines Dokuments (erste 12 Zeichen), sonst leer."""
+    value = str(audit_hash or "").strip()
+    return f"{DOCUMENT_CHECK_NUMBER_LABEL} {value[:12]}" if value else ""
+
+
 # --- H285-04: Anlagehorizont im Wortlaut der Fragebogen-Antwort -----------------
 #
 # Frage 8 bietet «3 bis 5 Jahre» und «5 bis 7 Jahre» an; gespeichert wird die

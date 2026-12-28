@@ -7,6 +7,7 @@ recorded holdings it stays the marked target-only analysis."""
 from __future__ import annotations
 
 from copy import copy
+from dataclasses import replace
 
 from datetime import date
 
@@ -19,6 +20,8 @@ from core.customer_terms import (
     CREDIT_QUALITY_TITLE,
     TE_EXANTE_TITLE,
     cost_display_amounts,
+    CONTINUATION_LABEL,
+    customer_notice_text,
     not_computed_line,
     sector_display_map,
     stress_legacy_local_note,
@@ -57,6 +60,7 @@ from services.pdf.components.single_report_disclaimer import (
 from services.pdf.components.stress_table import make_stress_table
 from services.pdf.components.wealth_chart import make_wealth_chart
 from services.pdf.styles import FONT_BOLD, FONT_DEFAULT, make_paragraph_styles
+from services.pdf.styles import FitOrFlow as _FitOrFlow  # PK-09: gemeinsamer Baustein (fonts.py)
 from core.presentation_rounding import allocation_pct_texts, format_amount_minor, format_bps_as_pct
 from core.external_holdings_rule import recommendation_zero_message
 
@@ -68,6 +72,12 @@ PERFORMANCE_TABLE_WIDTH_MM = 119.0
 
 def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
     """Compose the depot check: today's depot, findings, proposal (H-306)."""
+    # PK-06: Berater-Arbeitsanweisungen nie im Kunden-PDF (Felder unveraendert).
+    data = replace(
+        data,
+        warnings=[customer_notice_text(w) for w in (data.warnings or [])],
+        depot_warnings=[customer_notice_text(w) for w in (data.depot_warnings or [])],
+    )
     flowables: list = []
     advisory_label = (
         _format_amount(data.total_advisory_wealth_rappen, ctx.base_currency)
@@ -421,14 +431,15 @@ def build_depotcheck_story(ctx: PDFContext, data: DepotCheckData) -> list:
     return _fit_page_bodies(build_depotcheck_flowables(ctx, data))
 
 
-#: H-318b P2-5: um hoechstens so viel darf ein Seiteninhalt verkleinert
-#: werden, damit ein knapper Ueberhang (eine Zeile, ein Absatz) nicht allein
-#: eine fast leere Folgeseite fuellt. Groessere Inhalte brechen normal um.
-_FIT_MIN_SCALE = 0.85
-
-
 class _BodyStart(Flowable):
-    """Unsichtbare Marke: hier beginnt der Inhalt einer Seite (nach Kopf und Einleitung)."""
+    """Unsichtbare Marke: hier beginnt der Inhalt einer Seite (nach Kopf und Einleitung).
+
+    ``head`` (PK-09, H-339 d): baut den Seitenkopf fuer eine Folgeseite, falls
+    der Inhalt nicht auf eine Seite passt (keine Seite ohne Kopf)."""
+
+    def __init__(self, head=None):
+        super().__init__()
+        self.head = head
 
     def wrap(self, aW, aH):
         return 0, 0
@@ -437,69 +448,21 @@ class _BodyStart(Flowable):
         return None
 
 
-class _FitOrFlow(Flowable):
-    """Seiteninhalt als Einheit: passt er (allenfalls leicht verkleinert, ab
-    ``_FIT_MIN_SCALE``) auf den Rest der Seite, steht er dort ganz; sonst
-    fliesst er normal (Tabellen brechen mit wiederholtem Kopf um)."""
-
-    def __init__(self, content: list):
-        super().__init__()
-        self._content = list(content)
-        # Fuer das Einpassen zaehlt der Inhalt: Einheiten (KeepTogether melden
-        # beim Umbruch absichtlich eine Riesenhoehe) und Bedingungsumbrueche
-        # werden aufgeloest -- auf einer Seite sind sie ohnehin erfuellt.
-        self._fit = _flat_content(content)
-        self._fit_box: KeepInFrame | None = None
-
-    def _natural(self, aW) -> float:
-        canv = getattr(self, "canv", None)
-        return sum(f.wrapOn(canv, aW, 100_000)[1] + f.getSpaceBefore() + f.getSpaceAfter() for f in self._fit)
-
-    def wrap(self, aW, aH):
-        natural = self._natural(aW)
-        if natural <= aH or (natural > 0 and aH / natural >= _FIT_MIN_SCALE):
-            self._fit_box = KeepInFrame(aW, aH, self._fit, mode="shrink")
-            self._fit_box.canv = getattr(self, "canv", None)
-            return self._fit_box.wrap(aW, aH)
-        self._fit_box = None
-        return aW, natural
-
-    def split(self, aW, aH):
-        if self._fit_box is not None:
-            return []
-        if len(self._content) == 1:  # eine Einheit (KeepTogether): deren eigener Umbruch
-            return self._content[0].splitOn(getattr(self, "canv", None), aW, aH)
-        return list(self._content)
-
-    def draw(self):
-        self._fit_box.drawOn(self.canv, 0, 0)
-
-
-def _flat_content(content) -> list:
-    out: list = []
-    for item in content:
-        if isinstance(item, KeepTogether):
-            out.extend(_flat_content(item._content))  # noqa: SLF001 - Inhalt der Einheit
-        elif isinstance(item, _FitOrFlow):
-            out.extend(item._fit)  # noqa: SLF001
-        elif not isinstance(item, CondPageBreak):
-            out.append(item)
-    return out
-
-
 def _fit_page_bodies(flowables: list) -> list:
     """Fasst den Inhalt jeder Seite (von ``_BodyStart`` bis zum naechsten
     Seitenumbruch) zu einem ``_FitOrFlow`` zusammen."""
     out: list = []
     body: list | None = None
+    head = None
     for item in flowables:
         if isinstance(item, _BodyStart):
             if body:
-                out.append(_FitOrFlow(body))
+                out.append(_FitOrFlow(body, head=head))
             body = []
+            head = item.head
         elif isinstance(item, PageBreak) and body is not None:
             if body:
-                out.append(_FitOrFlow(body))
+                out.append(_FitOrFlow(body, head=head))
             body = None
             out.append(item)
         elif body is not None:
@@ -507,7 +470,7 @@ def _fit_page_bodies(flowables: list) -> list:
         else:
             out.append(item)
     if body:
-        out.append(_FitOrFlow(body))
+        out.append(_FitOrFlow(body, head=head))
     return out
 
 
@@ -831,7 +794,21 @@ def _start_page(
         make_paragraph_styles()["body"],
     ))
     flowables.append(Spacer(1, 4 * mm))
-    flowables.append(_BodyStart())
+
+    def head() -> list:
+        """Seitenkopf einer Folgeseite: Banner und Titel mit «Fortsetzung»."""
+        return [
+            *make_banner_header(ctx, mandate_number=data.mandate_number,
+                                advisory_wealth_label=advisory_label, document_title="Depot-Check"),
+            Paragraph(
+                f'<font name="{FONT_BOLD}" size="9" color="#64748b">'
+                f'{_esc(f"{title} ({CONTINUATION_LABEL})".upper())}</font>',
+                make_paragraph_styles()["body"],
+            ),
+            Spacer(1, 2 * mm),
+        ]
+
+    flowables.append(_BodyStart(head=head))
 
 
 def _section_block(text: str) -> list:

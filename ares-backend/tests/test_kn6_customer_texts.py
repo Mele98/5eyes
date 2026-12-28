@@ -16,6 +16,7 @@ behauptete.
 from __future__ import annotations
 
 import io
+import re
 
 import pytest
 
@@ -127,7 +128,8 @@ def test_rendered_customer_pdf_per_basis(suitability, expected, pill):
     assert expected in text and pill in text
     if expected != CLAIM:
         assert CLAIM not in text
-    assert "Sektion 19 Compliance-Audit" in text and "Sektionen 19-23" not in text
+    # PK-09: Abschnittsnummern laufen fortlaufend (keine feste «19»).
+    assert re.search(r"Sektion \d+ Compliance-Audit", text) and "Sektionen 19-23" not in text
 
 
 def test_old_rule_would_claim_a_check_for_exempt_clients():

@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, Mapping
 from reportlab.lib.units import mm
 from xml.sax.saxutils import escape as _esc
 
-from reportlab.platypus import PageBreak, Paragraph, Spacer
+from reportlab.platypus import KeepTogether, PageBreak, Paragraph, Spacer
 
 from jurisdictions.documents import default_documents
 from services.pdf.components.kostenausweis import build_kostenausweis_flowables
@@ -74,10 +74,12 @@ def build_cost_disclosure_flowables(
     # (strukturierte, freigegebene Angabe der Firma; sachliche Wiedergabe).
     inducement_lines = tuple(getattr(data, "depot_bank_inducement_lines", ()) or ())
     if inducement_lines:
-        flowables.append(Spacer(1, 3 * mm))
-        flowables.append(Paragraph("Zuwendungen der Depotbank", styles["kicker"]))
-        for line in inducement_lines:
-            flowables.append(Paragraph(_esc(line), styles["body"]))
+        # PK-06: Titel nie allein am Seitenende.
+        flowables.append(KeepTogether([
+            Spacer(1, 3 * mm),
+            Paragraph("Zuwendungen der Depotbank", styles["kicker"]),
+            *(Paragraph(_esc(line), styles["body"]) for line in inducement_lines),
+        ]))
 
     return flowables
 

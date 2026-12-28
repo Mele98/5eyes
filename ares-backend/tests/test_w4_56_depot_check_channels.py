@@ -181,11 +181,19 @@ def test_api_app_and_pdf_show_the_same_stored_sentences(stored):
         assert line in app, line
         assert " ".join(line.split()) in flat, line
     # Bonitaetstabelle: gleiche Zeilen und Anteile in App und PDF.
+    # PK-06: im PDF entfaellt eine Zeile, die heute und in der Strategie 0 ist.
+    soll = credit.get("soll") or {}
+    shown = 0
     for label, key in (("Investment Grade (AAA bis BBB)", "investment_grade_bps"),
                        ("Kein Rating erfasst", "nicht_erfasst_bps")):
         share = f"{credit['ist'][key] / 100:.1f} %"
-        assert label in app and label in flat
-        assert share in app and share in flat
+        assert label in app and share in app
+        if credit["ist"][key] or soll.get(key):
+            assert label in flat and share in flat
+            shown += 1
+        else:
+            assert f"{label} 0.0 %" not in flat
+    assert shown
 
 
 def test_rating_column_in_app_and_pdf(stored):

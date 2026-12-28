@@ -187,7 +187,10 @@ def test_unpublished_pdf_footer_says_no_sealed_decision(session_factory):
     advisor_id, mid, _aid, _run = _finalized(session_factory, "p5-draft")
     with session_factory() as db:
         body = _text(_anlagestrategie(db, mid, _user(db, advisor_id)).body)
-    assert "Beratungsentscheid: keiner versiegelt" in body
+    # PK-06 (H-339): der unversiegelte Zustand ist kein Kundentext mehr; der
+    # Fuss nennt nur einen vorhandenen Entscheid. Entwurf bleibt erkennbar.
+    assert "keiner versiegelt" not in body and "Beratungsentscheid:" not in body
+    assert "Entwurf" in body
 
 
 def test_signature_only_for_the_archived_artifact_of_the_current_envelope(session_factory):

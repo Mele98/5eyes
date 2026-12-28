@@ -233,9 +233,9 @@ def test_top_positions_hhi_yields_warning_with_top_3_share():
         {"weight_bps": 500},
     ]
     _aggregate_warnings(result)
-    msg = next(w for w in result["warnings"] if "Top-3-Positionen" in w)
-    # 3000+2000+1000 = 6000bps = 60%
-    assert "60.0%" in msg
+    msg = next(w for w in result["warnings"] if "drei grössten Positionen" in w)
+    # 3000+2000+1000 = 6000bps = 60% (PK-06: Schweizer Format mit Leerzeichen)
+    assert "60.0 %" in msg
 
 
 def test_illiquid_above_threshold_yields_warning():

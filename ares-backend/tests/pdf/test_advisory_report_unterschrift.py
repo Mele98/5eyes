@@ -38,24 +38,17 @@ def test_unterschrift_called_after_compliance_audit():
     )
 
 
-def test_unterschrift_has_pagebreak_before():
-    """Vor dem Signatur-Block muss ein PageBreak stehen damit Unterschrift
-    auf eigener Seite landet (PDF-Druck-Disziplin)."""
+def test_unterschrift_is_one_unit_with_its_toc_anchor():
+    """PK-09 (H-339): der Signatur-Block belegt keine eigene, fast leere Seite
+    mehr, sondern steht als Einheit (KeepTogether mit dem Inhaltsverzeichnis-
+    Anker) dort, wo er ganz Platz hat -- nie zerrissen, nie Anker ohne Block."""
     src = _read_source()
     unterschrift_idx = src.find("make_signature_block(document_state)")
     assert unterschrift_idx > 0
-    # Suche letzten PageBreak vor make_signature_block(document_state)
     before = src[:unterschrift_idx]
-    last_pagebreak = before.rfind("PageBreak()")
-    assert last_pagebreak > 0
-    # Zwischen PageBreak und Unterschrift darf nicht mehr als ein
-    # paar Statements liegen
-    gap = src[last_pagebreak:unterschrift_idx]
-    lines_in_gap = gap.count("\n")
-    assert lines_in_gap < 10, (
-        f"PageBreak und make_signature_block duerfen nicht so weit "
-        f"auseinander stehen (Gap={lines_in_gap} Zeilen)"
-    )
+    keep = before.rfind("KeepTogether([")
+    assert keep > 0 and before.rfind("_toc_anchor(toc_collector, sid") > keep
+    assert src[keep:unterschrift_idx].count("\n") < 6
 
 
 def test_unterschrift_referenced_in_sprint_u93_comment():

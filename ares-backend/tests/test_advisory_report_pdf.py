@@ -19,6 +19,8 @@ from pathlib import Path
 
 from tests.brand_digest_support import assert_no_legacy_brand  # noqa: E402
 
+import re
+
 import pytest
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
@@ -33,6 +35,24 @@ from services.pdf.documents.advisory_report import (  # noqa: E402
 from services.pdf.components.goal_classification import classify_goals  # noqa: E402
 from services.pdf.components.mc_paths_chart import build_mc_paths_drawing  # noqa: E402
 
+
+
+def _section_page_text(reader, title: str) -> str:
+    """PK-09: Text der Seiten eines Abschnitts (Beginn mit «Sektion n» + Titel
+    bis vor den naechsten Abschnittsbeginn). Seit kurze Abschnitte fliessen,
+    steht ein Abschnitt nicht mehr auf einer festen Seitennummer."""
+    texts = [page.extract_text() or "" for page in reader.pages]
+    start_re = re.compile(r"Sektion \d+\s*\n\s*" + re.escape(title.split(" / ")[0]))
+    any_start = re.compile(r"Sektion \d+\s*\n")
+    for index, text in enumerate(texts):
+        if start_re.search(text):
+            out = [text]
+            for follow in texts[index + 1:]:
+                if any_start.search(follow):
+                    break
+                out.append(follow)
+            return "\n".join(out)
+    return ""
 
 def _make_minimal_payload() -> dict:
     """Liefert ein gültiges Aggregator-ähnliches Payload mit Minimal-Daten
@@ -746,7 +766,7 @@ def test_ausgangslage_shows_client_info_with_swiss_formatting():
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
     # Cover (1) + Disclaimer (2) + TOC (3) + Ausgangslage (4)
     assert len(reader.pages) >= 4
-    ausgangslage_text = reader.pages[3].extract_text() or ""
+    ausgangslage_text = _section_page_text(reader, "Ausgangslage")
     assert "Ausgangslage" in ausgangslage_text
     assert "49 Jahre" in ausgangslage_text
     assert "16 Jahre" in ausgangslage_text  # Horizont
@@ -761,7 +781,7 @@ def test_ausgangslage_shows_wealth_summary_with_categories():
     payload = _make_minimal_payload()
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    page_text = reader.pages[3].extract_text() or ""
+    page_text = _section_page_text(reader, "Ausgangslage")
     assert "Gesamtvermögen" in page_text
     assert "Beratungsvermögen" in page_text
     assert "Immobilien" in page_text
@@ -775,7 +795,7 @@ def test_ausgangslage_shows_six_key_metrics():
     payload = _make_minimal_payload()
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    page_text = reader.pages[3].extract_text() or ""
+    page_text = _section_page_text(reader, "Ausgangslage")
     # alle 6 KPI-Karten müssen ihre Labels haben
     # UX-1 (Befund 8/14): deutsche Labels; Zeilenumbrueche der schmalen
     # KPI-Karten fuer den Vergleich zu Leerzeichen normalisieren.
@@ -801,7 +821,7 @@ def test_ausgangslage_renders_dash_for_missing_age():
     pdf = render_advisory_report_pdf_from_payload(payload)
     pypdf = pytest.importorskip("pypdf")
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    page_text = reader.pages[3].extract_text() or ""
+    page_text = _section_page_text(reader, "Ausgangslage")
     # Alter 0 darf NICHT als "0 Jahre" auftauchen — sondern als Dash
     assert "0 Jahre" not in page_text
 
@@ -817,7 +837,7 @@ def test_positionen_groups_show_bucket_label_and_total():
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
     # Cover/Disclaimer/TOC/Ausgangslage/Positionen = mindestens 5 Seiten
     assert len(reader.pages) >= 5
-    positionen_text = reader.pages[4].extract_text() or ""
+    positionen_text = _section_page_text(reader, "Übersicht Ihrer Positionen")
     assert "Übersicht Ihrer Positionen" in positionen_text
     assert "Aktien" in positionen_text
     assert "Test-ETF SPI Schweiz" in positionen_text
@@ -839,7 +859,7 @@ def test_positionen_handles_empty_groups_gracefully():
     assert pdf[:5] == b"%PDF-"
     pypdf = pytest.importorskip("pypdf")
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    page_text = reader.pages[4].extract_text() or ""
+    page_text = _section_page_text(reader, "Übersicht Ihrer Positionen")
     assert "Noch keine Empfehlung" in page_text
 
 
@@ -848,7 +868,7 @@ def test_positionen_total_is_swiss_formatted():
     payload = _make_minimal_payload()
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    page_text = reader.pages[4].extract_text() or ""
+    page_text = _section_page_text(reader, "Übersicht Ihrer Positionen")
     # 45 Mio Rappen → CHF 450'000
     assert "450'000" in page_text
 
@@ -864,7 +884,7 @@ def test_pruefpunkte_lists_all_titles_and_descriptions():
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
     # Cover/Disclaimer/TOC/Ausgangslage/Positionen/Pruefpunkte = mind. 6 Seiten
     assert len(reader.pages) >= 6
-    page_text = reader.pages[5].extract_text() or ""
+    page_text = _section_page_text(reader, "Was wir im Depotcheck prüfen")
     assert "Was wir im Depotcheck prüfen" in page_text
     assert "Diversifikation" in page_text
     assert "Währungsrisiken" in page_text
@@ -878,7 +898,7 @@ def test_pruefpunkte_handles_empty_block_list():
     assert pdf[:5] == b"%PDF-"
     pypdf = pytest.importorskip("pypdf")
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    page_text = reader.pages[5].extract_text() or ""
+    page_text = _section_page_text(reader, "Was wir im Depotcheck prüfen")
     assert "Keine Prüfpunkte" in page_text
 
 
@@ -893,7 +913,7 @@ def test_erkenntnisse_shows_all_pruefpunkte_with_ampel():
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
     # Cover/Disclaimer/TOC/Ausgangslage/Positionen/Pruefpunkte/Erkenntnisse = mind. 7
     assert len(reader.pages) >= 7
-    page_text = reader.pages[6].extract_text() or ""
+    page_text = _section_page_text(reader, "Erkenntnisse aus dem Depotcheck")
     assert "Erkenntnisse aus dem Depotcheck" in page_text
     # alle 4 Prüfpunkte und ihre Beurteilung
     assert "Diversifikation" in page_text
@@ -913,7 +933,7 @@ def test_erkenntnisse_renders_all_four_ampel_labels():
     payload = _make_minimal_payload()
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    raw = reader.pages[6].extract_text() or ""
+    raw = _section_page_text(reader, "Erkenntnisse aus dem Depotcheck")
     normalized = "".join(raw.split())  # whitespace incl. \n weg
     for label in ["OK", "Achtung", "Handeln", "Ausstehend"]:
         assert label in normalized, (
@@ -933,7 +953,7 @@ def test_erkenntnisse_unknown_bewertung_falls_back_to_pendant():
     }]
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    page_text = reader.pages[6].extract_text() or ""
+    page_text = _section_page_text(reader, "Erkenntnisse aus dem Depotcheck")
     assert "Ausstehend" in page_text
 
 
@@ -943,7 +963,7 @@ def test_erkenntnisse_handles_empty_checks():
     pdf = render_advisory_report_pdf_from_payload(payload)
     pypdf = pytest.importorskip("pypdf")
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    page_text = reader.pages[6].extract_text() or ""
+    page_text = _section_page_text(reader, "Erkenntnisse aus dem Depotcheck")
     assert "Keine Erkenntnisse" in page_text
 
 
@@ -958,7 +978,7 @@ def test_asset_allocation_shows_section_header_and_labels():
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
     # Sektion 8 = Seite 8 (0-indexed: 7)
     assert len(reader.pages) >= 8
-    page_text = reader.pages[7].extract_text() or ""
+    page_text = _section_page_text(reader, "Asset Allocation")
     assert "Asset Allocation" in page_text
     assert "Aktien" in page_text
     assert "Obligationen" in page_text
@@ -970,7 +990,7 @@ def test_asset_allocation_shows_ist_and_soll_percentages():
     payload = _make_minimal_payload()
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    page_text = reader.pages[7].extract_text() or ""
+    page_text = _section_page_text(reader, "Asset Allocation")
     normalized = "".join(page_text.split())
     # Aktien IST 25.0 % / SOLL 35.0 %
     assert "25.0%" in normalized
@@ -985,7 +1005,7 @@ def test_asset_allocation_shows_data_basis_banner_when_ist_basiert_auf_soll():
     payload = _make_minimal_payload()
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    page_text = reader.pages[7].extract_text() or ""
+    page_text = _section_page_text(reader, "Asset Allocation")
     assert "Datenstand" in page_text
 
 
@@ -994,7 +1014,7 @@ def test_asset_allocation_shows_editorial_anmerkungen():
     payload = _make_minimal_payload()
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    page_text = reader.pages[7].extract_text() or ""
+    page_text = _section_page_text(reader, "Asset Allocation")
     assert "Aktien-Anteil unter dem Toleranzband" in page_text
 
 
@@ -1019,7 +1039,7 @@ def test_risikowaehrungen_shows_currency_labels():
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
     # Sektion 9 = Seite 9 (0-indexed: 8)
     assert len(reader.pages) >= 9
-    page_text = reader.pages[8].extract_text() or ""
+    page_text = _section_page_text(reader, "Risikowährungen")
     assert "Risikowährungen" in page_text
     assert "CHF" in page_text
     assert "USD" in page_text
@@ -1033,7 +1053,7 @@ def test_risikowaehrungen_no_data_basis_banner_when_ist_is_real():
     payload = _make_minimal_payload()
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    page_text = reader.pages[8].extract_text() or ""
+    page_text = _section_page_text(reader, "Risikowährungen")
     # Banner-Text darf hier nicht auftauchen
     assert "IST basiert aktuell auf SOLL" not in page_text
 
@@ -1048,7 +1068,7 @@ def test_branchen_shows_sector_items_and_analyse():
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
     assert len(reader.pages) >= 10
-    page_text = reader.pages[9].extract_text() or ""
+    page_text = _section_page_text(reader, "Diversifikation Branchen")
     assert "Diversifikation Branchen" in page_text
     assert "Tech" in page_text
     assert "Health" in page_text
@@ -1061,7 +1081,7 @@ def test_branchen_shows_hinweis_about_data_basis():
     payload = _make_minimal_payload()
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    page_text = reader.pages[9].extract_text() or ""
+    page_text = _section_page_text(reader, "Diversifikation Branchen")
     assert "Sektor-Drift" in page_text
 
 
@@ -1091,7 +1111,7 @@ def test_goals_section_shows_achievement_score_and_goals():
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
     # Sektion 11 = Seite 11 (0-indexed: 10)
     assert len(reader.pages) >= 11
-    page_text = reader.pages[10].extract_text() or ""
+    page_text = _section_page_text(reader, "Zielbasierte Optimierung")
     assert "Zielbasierte Optimierung" in page_text
     assert "Frühpension mit 60" in page_text
     assert "Haus-Umbau" in page_text
@@ -1107,7 +1127,7 @@ def test_goals_section_shows_status_pills():
     payload = _make_minimal_payload()
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    normalized = "".join((reader.pages[10].extract_text() or "").split())
+    normalized = "".join((_section_page_text(reader, "Zielbasierte Optimierung")).split())
     # Pills für die Stati -- P5c / N-930-01: Woerter aus GOAL_STATUS_DISPLAY (M-3).
     assert "erreichbar" in normalized
     assert "knapp" in normalized
@@ -1119,7 +1139,7 @@ def test_goals_section_renders_mc_pending_hint():
     payload = _make_minimal_payload()
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    page_text = reader.pages[10].extract_text() or ""
+    page_text = _section_page_text(reader, "Zielbasierte Optimierung")
     assert "Monte-Carlo" in page_text
 
 
@@ -1155,7 +1175,7 @@ def test_goals_pdf_data_pending_keeps_hint_and_omits_chart():
     pdf = render_advisory_report_pdf_from_payload(payload)
     pypdf = pytest.importorskip("pypdf")
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    page_text = reader.pages[10].extract_text() or ""
+    page_text = _section_page_text(reader, "Zielbasierte Optimierung")
     assert "Monte-Carlo" in page_text
     assert "Pfade werden live berechnet" in page_text
 
@@ -1182,7 +1202,7 @@ def test_goals_pdf_has_no_mc_status_column_and_shows_only_the_m3_status():
     pdf = render_advisory_report_pdf_from_payload(payload)
     pypdf = pytest.importorskip("pypdf")
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    normalized = "".join((reader.pages[10].extract_text() or "").split())
+    normalized = "".join((_section_page_text(reader, "Zielbasierte Optimierung")).split())
     assert "MC-Status" not in normalized
     assert "Schwierig" not in normalized and "Erreichbar" not in normalized
     assert "knapp" in normalized
@@ -1202,7 +1222,7 @@ def test_goals_pdf_beyond_horizon_has_no_own_status_word():
     pdf = render_advisory_report_pdf_from_payload(payload)
     pypdf = pytest.importorskip("pypdf")
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    normalized = "".join((reader.pages[10].extract_text() or "").split())
+    normalized = "".join((_section_page_text(reader, "Zielbasierte Optimierung")).split())
     assert "JenseitsHorizont" not in normalized
 
 
@@ -1224,7 +1244,7 @@ def test_goals_pdf_score_kpi_stays_unchanged_with_mc_chart():
     payload = _make_payload_with_mc_paths()
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    normalized = "".join((reader.pages[10].extract_text() or "").split())
+    normalized = "".join((_section_page_text(reader, "Zielbasierte Optimierung")).split())
     assert "72%" in normalized or "73%" in normalized, (
         f"Achievement-Score-KPI fehlt. Normalized: {normalized[:400]}"
     )
@@ -1240,7 +1260,7 @@ def test_risikoprofil_section_shows_profile_score_and_questions():
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
     assert len(reader.pages) >= 12
-    page_text = reader.pages[11].extract_text() or ""
+    page_text = _section_page_text(reader, "Risikoprofilierung")
     assert "Risikoprofilierung" in page_text
     assert "Wachstumsorientiert" in page_text  # display_profile (Override aktiv)
     assert "78" in page_text  # display_score_x10
@@ -1255,7 +1275,7 @@ def test_risikoprofil_section_shows_override_when_active():
     payload = _make_minimal_payload()
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    page_text = reader.pages[11].extract_text() or ""
+    page_text = _section_page_text(reader, "Risikoprofilierung")
     assert "Manuelle Übersteuerung" in page_text
     assert "offensiveres Profil" in page_text
 
@@ -1272,7 +1292,7 @@ def test_risikoprofil_headline_shows_override_profile_not_computed_one():
     assert payload["risikoprofilierung"]["display_profile"] == "Wachstumsorientiert"
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    page_text = reader.pages[11].extract_text() or ""
+    page_text = _section_page_text(reader, "Risikoprofilierung")
     assert "Wachstumsorientiert" in page_text
     # Das berechnete Profil bleibt sichtbar (im Override-Hinweis), aber nicht
     # als Kopfzeilen-Headline.
@@ -1295,7 +1315,7 @@ def test_risikoprofil_section_omits_override_when_inactive():
     pdf = render_advisory_report_pdf_from_payload(payload)
     pypdf = pytest.importorskip("pypdf")
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    page_text = reader.pages[11].extract_text() or ""
+    page_text = _section_page_text(reader, "Risikoprofilierung")
     assert "Manuelle Übersteuerung" not in page_text
 
 
@@ -1309,7 +1329,7 @@ def test_building_blocks_section_shows_blocks_and_bands():
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
     assert len(reader.pages) >= 13
-    page_text = reader.pages[12].extract_text() or ""
+    page_text = _section_page_text(reader, "Building Blocks / iSAA")
     assert "Building Blocks" in page_text
     assert "Aktien" in page_text
     assert "Obligationen" in page_text
@@ -1324,7 +1344,7 @@ def test_building_blocks_section_shows_constraints_and_methodologie():
     payload = _make_minimal_payload()
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    page_text = reader.pages[12].extract_text() or ""
+    page_text = _section_page_text(reader, "Building Blocks / iSAA")
     assert "Maximale Risikoquote" in page_text
     assert "FINMA" in page_text
     assert "Institutionelle SAA-Logik" in page_text
@@ -1341,7 +1361,7 @@ def test_statement_pm_section_shows_principles():
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
     # Sektion 14 = Seite 14 (0-indexed: 13)
     assert len(reader.pages) >= 14
-    page_text = reader.pages[13].extract_text() or ""
+    page_text = _section_page_text(reader, "Statement aus dem Portfoliomanagement")
     assert "Statement aus dem Portfoliomanagement" in page_text
     assert "Langfristigkeit" in page_text
     assert "Diversifikation" in page_text
@@ -1355,7 +1375,7 @@ def test_statement_pm_section_handles_empty_principles():
     assert pdf[:5] == b"%PDF-"
     pypdf = pytest.importorskip("pypdf")
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    page_text = reader.pages[13].extract_text() or ""
+    page_text = _section_page_text(reader, "Statement aus dem Portfoliomanagement")
     assert "Keine Investmentgrundsätze" in page_text
 
 
@@ -1369,7 +1389,7 @@ def test_weiteres_vorgehen_section_shows_blocks_lists_termin():
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
     assert len(reader.pages) >= 15
-    page_text = reader.pages[14].extract_text() or ""
+    page_text = _section_page_text(reader, "Weiteres Vorgehen")
     assert "Weiteres Vorgehen" in page_text
     assert "Quartals-Review im September" in page_text
     assert "Vorsorge-Aufbau bis 65" in page_text
@@ -1394,10 +1414,13 @@ def test_weiteres_vorgehen_section_renders_placeholders_when_unedited():
     pdf = render_advisory_report_pdf_from_payload(payload)
     pypdf = pytest.importorskip("pypdf")
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    page_text = reader.pages[14].extract_text() or ""
-    assert "Vom Berater zu ergänzen" in page_text
-    assert "Noch nicht vereinbart" in page_text
-    assert "Keine Einträge" in page_text
+    # PK-09: nur Platzhalter -> kein eigener Abschnitt, Eintrag im Anhang mit Grund.
+    from core.customer_terms import OMITTED_SECTION_REASONS
+
+    assert _section_page_text(reader, "Weiteres Vorgehen") == ""
+    whole = " ".join("\n".join((page.extract_text() or "") for page in reader.pages).split())
+    assert "Vom Berater zu ergänzen" not in whole
+    assert f"Weiteres Vorgehen: {OMITTED_SECTION_REASONS['weiteres_vorgehen']}" in whole
 
 
 # ---------------------------------------------------------------------------
@@ -1443,11 +1466,10 @@ def test_full_pdf_has_at_least_15_sections():
     payload = _make_minimal_payload()
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    # A/B-Backtest + Suitability + Compliance + Signatur -> >= 20 Seiten
-    assert len(reader.pages) >= 20, (
-        f"Erwartet mindestens 20 Seiten (alle Sektionen inkl. AB-Backtest + Eignung + Compliance + Signatur), "
-        f"PDF hat {len(reader.pages)}"
-    )
+    # PK-09: kurze Schlussabschnitte fliessen (keine Fuellseiten) -- gezaehlt
+    # werden die Abschnitte im Inhaltsverzeichnis, nicht die Seiten.
+    toc = reader.pages[2].extract_text() or ""
+    assert len(re.findall(r"\.{3,}\s*\d+", toc)) >= 15, toc
 
 
 # ---------------------------------------------------------------------------
@@ -1461,7 +1483,7 @@ def test_beratungsprotokoll_section_shows_header_and_summary():
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
     # Sektion 16 = Seite 16 (0-indexed: 15)
     assert len(reader.pages) >= 16
-    text = reader.pages[15].extract_text() or ""
+    text = _section_page_text(reader, "Beratungsprotokoll")
     assert "Beratungsprotokoll" in text
     # pypdf-extract korrumpiert Umlaute -> wir matchen den Substring vor dem Umlaut
     assert "AKTIVE EINTR" in text.upper()
@@ -1474,7 +1496,7 @@ def test_beratungsprotokoll_shows_latest_entry_details():
     payload = _make_minimal_payload()
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    text = reader.pages[15].extract_text() or ""
+    text = _section_page_text(reader, "Beratungsprotokoll")
     assert "Jahresreview Mai 2026" in text
     assert "Beschlossen" in text  # Status-Pill
     assert "75 min" in text  # Dauer
@@ -1492,12 +1514,12 @@ def test_beratungsprotokoll_shows_integrity_marker():
     payload = _make_minimal_payload()
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    text = reader.pages[15].extract_text() or ""
+    text = _section_page_text(reader, "Beratungsprotokoll")
     assert "nicht geprüft" in text
     assert "verifiziert" not in text.lower()
     payload["beratungsprotokoll"]["latest_entry"]["integrity_verified"] = True
     pdf = render_advisory_report_pdf_from_payload(payload)
-    text = pypdf.PdfReader(__import__("io").BytesIO(pdf)).pages[15].extract_text() or ""
+    text = _section_page_text(pypdf.PdfReader(__import__("io").BytesIO(pdf)), "Beratungsprotokoll")
     assert "verifiziert" in text.lower() and "nicht geprüft" not in text
 
 
@@ -1513,7 +1535,7 @@ def test_beratungsprotokoll_shows_mismatch_banner_when_active():
     }
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    text = reader.pages[15].extract_text() or ""
+    text = _section_page_text(reader, "Beratungsprotokoll")
     assert "Suitability-Hinweise" in text
     assert "47.0" in text
 
@@ -1527,7 +1549,7 @@ def test_beratungsprotokoll_shows_retention_warning():
     }
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    text = reader.pages[15].extract_text() or ""
+    text = _section_page_text(reader, "Beratungsprotokoll")
     assert "Aufbewahrungs" in text
 
 
@@ -1545,8 +1567,12 @@ def test_beratungsprotokoll_shows_no_entry_hint_when_empty():
     }
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    text = reader.pages[15].extract_text() or ""
-    assert "Noch kein Beratungsprotokoll" in text
+    # PK-09: finale Fassung (Standard dieses Renderpfads) -> Pflichtabschnitt
+    # bleibt, mit dem Kundenhinweis; im Entwurf entfiele er (Anhang).
+    from core.customer_terms import PROTOCOL_NO_ENTRY_TEXT
+
+    text = " ".join(_section_page_text(reader, "Beratungsprotokoll").split())
+    assert PROTOCOL_NO_ENTRY_TEXT in text
 
 
 # ---------------------------------------------------------------------------
@@ -1558,9 +1584,10 @@ def test_stress_replay_section_renders_pending_hint():
     payload = _make_minimal_payload()
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    text = "\n".join((page.extract_text() or "") for page in reader.pages)
-    assert "Historische Stress-Szenarien" in text
-    assert "Stress-Replay aktuell nicht" in text
+    text = " ".join("\n".join((page.extract_text() or "") for page in reader.pages).split())
+    # PK-09: ohne Zahlen kein eigener Abschnitt; der Grund steht im Anhang.
+    assert "Historische Stress-Szenarien: Stress-Replay aktuell nicht" in text
+    assert _section_page_text(reader, "Historische Stress-Szenarien") == ""
 
 
 def test_stress_replay_section_renders_scenario_table():
@@ -1598,9 +1625,8 @@ def test_stress_replay_empty_scenarios_do_not_crash():
     }
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    text = "\n".join((page.extract_text() or "") for page in reader.pages)
-    assert "Historische Stress-Szenarien" in text
-    assert "Noch keine Stress-Szenarien" in text
+    text = " ".join("\n".join((page.extract_text() or "") for page in reader.pages).split())
+    assert "Historische Stress-Szenarien: Noch keine Stress-Szenarien" in text  # PK-09: Anhang
 
 
 # ---------------------------------------------------------------------------
@@ -1612,9 +1638,11 @@ def test_ab_backtest_section_renders_pending_hint():
     payload = _make_minimal_payload()
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
-    text = "\n".join((page.extract_text() or "") for page in reader.pages)
-    assert "Szenariovergleich (Erwartungswerte)" in text
-    assert "Kein zweites Strategiemodell" in text
+    text = " ".join("\n".join((page.extract_text() or "") for page in reader.pages).split())
+    # PK-09: ohne zweites Modell kein eigener Abschnitt; Grund im Anhang.
+    from core.customer_terms import OMITTED_SECTION_REASONS
+
+    assert f"Szenariovergleich (Erwartungswerte): {OMITTED_SECTION_REASONS['ab_backtest']}" in text
 
 
 def test_ab_backtest_section_renders_policy_metric_table():

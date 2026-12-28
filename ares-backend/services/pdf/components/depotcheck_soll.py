@@ -411,6 +411,8 @@ def make_credit_quality_table(block: Mapping) -> Table:
     soll = block.get("soll")
     rows = [["Bonität", "Heute", "Strategie"]]
     for label, key in CREDIT_GROUP_ROWS:
+        if not int(ist.get(key) or 0) and not (soll and int(soll.get(key) or 0)):
+            continue  # PK-06: keine Nullzeile (weder heute noch in der Strategie)
         rows.append([
             label,
             format_bps_as_pct(int(ist.get(key) or 0), decimals=1),
@@ -459,7 +461,7 @@ def make_risk_kpis(profile: str | None, metrics: Mapping[str, object]) -> Table:
         ("ERWARTETE VOLATILITÄT", _fmt_bps(metrics.get("expected_vol_bps"))),
         ("ANLAGEHORIZONT", f'{int(metrics.get("horizon_years") or 0)} Jahre'),
         ("MAX. DRAWDOWN MODELL", drawdown),
-        ("VALUE-AT-RISK 95%", _fmt_negative_bps(metrics.get("var_95_bps"))),
+        ("VALUE-AT-RISK 95 %", _fmt_negative_bps(metrics.get("var_95_bps"))),
     ]
     width = (PAGE_SIZE[0] - 24 * mm) / 3
     cells = []
@@ -680,7 +682,9 @@ def make_cost_table(costs: Mapping[str, object], base_currency: str = "CHF") -> 
                 basis_text,
             ],
         ])
-    return _styled_table(rows, [0.34, 0.13, 0.11, 0.18, 0.24], right_from=2, right_to=3)
+    # PK-09 (H-339 b): breitere Spalte «Datenbasis» -- weniger Zeilenumbrueche,
+    # damit der Kostenvergleich heute/vorgeschlagen auf derselben Seite steht.
+    return _styled_table(rows, [0.30, 0.11, 0.09, 0.15, 0.35], right_from=2, right_to=3)
 
 
 def make_side_fee_cost_table(comparison: Mapping[str, object] | None, base_currency: str) -> list:

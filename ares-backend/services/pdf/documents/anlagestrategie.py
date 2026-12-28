@@ -6,11 +6,11 @@ Spec: docs/planning/2026-05-17-sprint-11-pdf-replikation.md
 from __future__ import annotations
 
 from reportlab.lib.units import mm
-from reportlab.platypus import KeepTogether, PageBreak, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import CondPageBreak, KeepTogether, PageBreak, Paragraph, Spacer, Table, TableStyle
 
 from services.pdf.base import AnlagestrategieData, PDFContext
 from services.pdf.provisional_notice import make_provisional_notice_flowables
-from services.pdf.styles import FONT_BOLD, FONT_DEFAULT, PAGE_SIZE
+from services.pdf.styles import FONT_BOLD, FONT_DEFAULT, PAGE_SIZE, FitOrFlow  # FitOrFlow: PK-09 (#1167)
 from services.pdf.components.band_deviation import make_band_deviation_section
 from services.pdf.components.cover import make_cover_page, make_section_cover
 from services.pdf.components.effektives_portfolio import make_effektives_portfolio_section
@@ -50,6 +50,10 @@ from services.pdf.components.text_sections import (
 )
 from services.pdf.components.unterschrift import make_signature_block
 from services.pdf.components.ziele_table import make_goal_shortfall_section, make_ziele_section
+
+#: PK-09: Mindestplatz fuer den Beginn eines fliessenden Textabschnitts
+#: (Titel + zwei Absaetze), sonst beginnt er auf der naechsten Seite.
+TEXT_SECTION_MIN_START = 45 * mm
 
 
 def _investitionsansatz_section(ctx, data) -> list:
@@ -489,32 +493,34 @@ def _build_anlagestrategie_flowables_template_order(
         empty_section("Vermögensstruktur", "Noch keine Soll-Allokation berechnet.")
     flowables.append(PageBreak())
 
-    # 7 Investitionsansatz
+    # 7-9 Investitionsansatz, Anlageuniversum, Zusammenfassung + Unterschrift.
+    # PK-09: reine Textabschnitte fliessen nacheinander (vorher je eine
+    # Seite zu einem Viertel gefuellt); ein Abschnitt beginnt nur dann auf
+    # einer neuen Seite, wenn Titel und erste Absaetze nicht mehr passen.
     flowables.extend(_investitionsansatz_section(ctx, data))
-    flowables.append(PageBreak())
-
-    # 8 Anlageuniversum
-    flowables.extend(make_anlageuniversum_section(ctx.base_currency))
-    flowables.append(PageBreak())
-
-    # 9 Zusammenfassung + Unterschrift
-    flowables.extend(make_zusammenfassung_section(ctx.mandate_type or data.mandate_type))
     flowables.append(Spacer(1, 6 * mm))
-    flowables.extend(make_signature_block(ctx))
+    flowables.append(CondPageBreak(TEXT_SECTION_MIN_START))
+    flowables.extend(make_anlageuniversum_section(ctx.base_currency))
+    flowables.append(Spacer(1, 6 * mm))
+    flowables.append(KeepTogether([
+        *make_zusammenfassung_section(ctx.mandate_type or data.mandate_type),
+        Spacer(1, 6 * mm),
+        *make_signature_block(ctx),
+    ]))
     flowables.append(PageBreak())
 
-    # 10 Ausgangslage-Cover
-    flowables.extend(make_section_cover("Ihre persönliche Ausgangslage"))
-    flowables.append(PageBreak())
+    # 10 (PK-09): das Trennblatt «Ihre persönliche Ausgangslage» ohne Inhalt entfaellt.
 
     # 11 Vermoegensuebersicht
     header("Vermögensübersicht")
     if data.advisory_positions or data.other_wealth_positions:
-        flowables.extend(make_vermoegensuebersicht_section(
+        # PK-09: «Anderes Vermögen» auf derselben Seite, wenn es (leicht
+        # verkleinert) passt -- FitOrFlow wie im Depotcheck (#1167).
+        flowables.append(FitOrFlow(make_vermoegensuebersicht_section(
             data.advisory_positions,
             data.other_wealth_positions,
             base_currency=ctx.base_currency,
-        ))
+        )))
     else:
         empty_section(
             "Vermögensübersicht",
@@ -663,7 +669,9 @@ def _build_anlagestrategie_flowables_template_order(
         flowables.append(make_forecast_fee_scope_note(getattr(data, "forecast_cost_note", None)))
         if getattr(data, "forecast_comparison_label", None):  # H-316: Vergleich IST gegen SOLL
             flowables.append(make_forecast_fee_scope_note(data.forecast_comparison_label))
-    flowables.append(PageBreak())
+    # PK-09: das Glossar fliesst an die Empfehlung an (keine halbleere Seite).
+    flowables.append(Spacer(1, 6 * mm))
+    flowables.append(CondPageBreak(TEXT_SECTION_MIN_START))
 
     # 16-17 Kennzahlen
     flowables.extend(make_kennzahlen_erlaeuterungen_section(
@@ -671,15 +679,17 @@ def _build_anlagestrategie_flowables_template_order(
         tail_state=getattr(data, "tail_distribution_state", None),  # H-311 WM-01
         fee_origin=getattr(data, "forecast_fee_origin", None),  # H-335 F3
     ))
-    flowables.append(PageBreak())
+    # PK-09: zweiter Erlaeuterungsteil fliesst direkt an (keine Fuellseite).
+    flowables.append(Spacer(1, 4 * mm))
     flowables.extend(_make_kennzahlen_hinweise_section(styles))
     flowables.append(PageBreak())
 
-    # 18 Fondsuebersicht
-    flowables.extend(make_produkte_section(
+    # 18 Fondsuebersicht -- PK-09: als Seiteneinheit (FitOrFlow), damit nicht
+    # nur die letzte Gruppe (Kopf von der Zeile getrennt) auf eine Folgeseite faellt.
+    flowables.append(FitOrFlow(make_produkte_section(
         data.products,
         base_currency=ctx.base_currency,
-    ))
+    )))
     flowables.append(PageBreak())
 
     # 19 Disclaimer
@@ -950,15 +960,9 @@ def _make_kennzahlen_hinweise_section(styles) -> list:
     from services.pdf.components.header import _esc
     from services.pdf.styles import FONT_BOLD, FONT_DEFAULT, FONT_SIZE_BODY
 
+    # PK-09: der Fehlbetrag ist nur im Glossar (static_texts) erklaert; die
+    # fruehere zweite Erklaerung hier ist entfallen.
     paragraphs = [
-        (
-            # R-00d (H-307 Q4): wie static_texts -- nominal zur Faelligkeit, nicht abgezinst.
-            "Fehlbetrag im ungünstigen Szenario (P25)",
-            "Der Fehlbetrag ist die Differenz zwischen dem Zielbetrag und dem Wert, "
-            "der in 75 % der simulierten Verläufe mindestens erreicht wird. Er ist "
-            "ein nominaler Betrag zum Zeitpunkt der Fälligkeit, nicht auf heute "
-            "abgezinst, eine Orientierungsgrösse und keine Garantie."
-        ),
         (
             "Einordnung",
             "Die ausgewiesenen Kennzahlen sind Planungs- und Beratungsgrössen. Sie "
@@ -975,7 +979,8 @@ def _make_kennzahlen_hinweise_section(styles) -> list:
         ),
     ]
 
-    flowables = [Paragraph("Erläuterungen zu den Kennzahlen", styles["heading"])]
+    # PK-09: Fortsetzung des Glossars, keine zweite Ueberschrift.
+    flowables: list = []
     for title, text in paragraphs:
         flowables.append(Spacer(1, 3 * mm))
         flowables.append(Paragraph(

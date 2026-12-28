@@ -221,7 +221,7 @@ def test_compliance_audit_changes_pdf_bytes_against_without_section(monkeypatch)
 
     original = advisory_pdf.render_compliance_audit_section
 
-    def no_op(_payload, _story, _styles):
+    def no_op(_payload, _story, _styles, **_kwargs):  # PK-09: kicker=
         return None
 
     monkeypatch.setattr(advisory_pdf, "render_compliance_audit_section", no_op)
@@ -230,7 +230,12 @@ def test_compliance_audit_changes_pdf_bytes_against_without_section(monkeypatch)
     assert original is not no_op
     assert len(with_section) > len(without_section)
     assert "Compliance-Audit" in _extract_text(with_section)
-    assert "Compliance-Audit" not in _extract_text(without_section)
+    # PK-09: das Inhaltsverzeichnis listet den geplanten Abschnitt; ohne
+    # Renderer fehlt der Abschnitt selbst (Titelzeile «Sektion n»).
+    import re
+
+    assert not re.search(r"Sektion \d+\s*\n\s*Compliance-Audit", _extract_text(without_section))
+    assert re.search(r"Sektion \d+\s*\n\s*Compliance-Audit", _extract_text(with_section))
 
 
 # ---------------------------------------------------------------------------

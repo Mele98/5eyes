@@ -68,7 +68,7 @@ def test_empty_backtest_shows_german_empty_state_with_reason():
     assert "stehen keine historischen Daten zur Verfügung" in flat
     assert "Grund: Keine aktive Target-Allocation gefunden" in flat
     # Statt dreier leerer Abschnitte ein Leerzustand.
-    for heading in ("Kein Wealth-Pfad verfügbar", "Kein Drawdown-Pfad verfügbar", "Keine Kennzahlen verfügbar"):
+    for heading in ("Keine Wertentwicklung verfügbar", "Kein Drawdown-Pfad verfügbar", "Keine Kennzahlen verfügbar"):
         assert heading not in flat
     # Methodik und rechtlicher Hinweis bleiben.
     assert "Methodik & Hinweise" in flat

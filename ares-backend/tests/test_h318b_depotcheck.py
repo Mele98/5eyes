@@ -732,8 +732,11 @@ def test_advisory_report_keeps_the_strategy_quotes_on_every_page(session_factory
     assert "Immobilien" not in str(verdict)
     pages = [re.sub(r"\s+", " ", p.extract_text() or "")
              for p in PdfReader(BytesIO(render_advisory_report_pdf_from_payload(payload))).pages]
-    sec8 = next(p for p in pages if "Sektion 8 Asset Allocation" in p)
-    sec13 = next(p for p in pages if "Sektion 13 Building Blocks" in p)
+    # PK-09: fortlaufende Abschnittsnummern; Risikowaehrungen steht auf
+    # derselben Seite wie die Asset Allocation -- Abschnitt dort abschneiden.
+    sec8 = next(p for p in pages if re.search(r"Sektion \d+ Asset Allocation", p))
+    sec8 = re.split(r"Sektion \d+ Risikowährungen", sec8)[0]
+    sec13 = next(p for p in pages if re.search(r"Sektion \d+ Building Blocks", p))
     labels = {"liquidity": "Liquidität", "bonds": "Obligationen", "equities": "Aktien",
               "real_estate": "Immobilien", "alternatives": "Alternative Anlagen"}
     for key, label in labels.items():
@@ -880,8 +883,10 @@ def test_advisory_sections_8_to_10_show_the_difference_of_the_displayed_quotes(s
     pages = [re.sub(r"\s+", " ", p.extract_text() or "")
              for p in PdfReader(BytesIO(render_advisory_report_pdf_from_payload(payload))).pages]
     rows = 0
-    for marker in ("Sektion 8 Asset Allocation", "Sektion 9 ", "Sektion 10 "):
-        page = next(p for p in pages if marker in p)
+    for marker in (r"Sektion \d+ Asset Allocation", r"Sektion \d+ Risikowährungen",
+                   r"Sektion \d+ Diversifikation Branchen"):  # PK-09: Nummern fortlaufend
+        page = next(p for p in pages if re.search(marker, p))
+        page = page[re.search(marker, page).start():]
         found = re.findall(r"IST (\d+\.\d) % SOLL (\d+\.\d) %[^+−-]*?([+-]?\d+\.\d) Pp", page)
         assert found, (marker, page)
         for ist, soll, drift in found:

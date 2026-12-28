@@ -22,7 +22,6 @@ from services.pdf.styles import (
     FONT_SERIF_BOLD,
     FONT_SIZE_BODY,
     FONT_SIZE_SMALL,
-    PAGE_SIZE,
     make_paragraph_styles,
 )
 
@@ -81,7 +80,10 @@ def not_for_signature_box(mode: str | None, view_reason: str | None = None) -> T
         f'<font name="{FONT_DEFAULT}" size="9" color="#334155">'
         f"{not_for_signature_notice(mode, view_reason)}</font>"  # feste Texte, kein Markup
     )
-    box = Table([[Paragraph(text, make_paragraph_styles()["body"])]], colWidths=[PAGE_SIZE[0] - 24 * mm])
+    # PK-06: Breite = Satzspiegel des Dokuments (ReportLab rechnet «100%» beim
+    # Umbruch gegen die verfuegbare Breite); fest PAGE_SIZE - 24 mm ragte im
+    # Beratungsbericht (breitere Raender) links und rechts aus dem Rahmen.
+    box = Table([[Paragraph(text, make_paragraph_styles()["body"])]], colWidths=["100%"])
     box.setStyle(TableStyle([
         ("BOX", (0, 0), (-1, -1), 1.0, colors.HexColor("#B91C1C")),
         ("LEFTPADDING", (0, 0), (-1, -1), 8),
@@ -132,11 +134,10 @@ def make_unterschrift_section(
         ),
     ]
 
-    page_width, _ = PAGE_SIZE
-    table_width = page_width - 24 * mm
+    # PK-06: zwei gleiche Spalten im Satzspiegel (relativ zur verfuegbaren Breite).
     composite = Table(
         [[left_col, right_col]],
-        colWidths=[(table_width - 20 * mm) / 2, (table_width - 20 * mm) / 2],
+        colWidths=["50%", "50%"],
     )
     composite.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "TOP"),

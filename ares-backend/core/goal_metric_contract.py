@@ -685,18 +685,27 @@ def _as_of_label(as_of: Any) -> str:
     return "unbekannt"
 
 
-def goal_shortfall_note(entries: Iterable[Mapping[str, Any] | None]) -> str | None:
+GOAL_SHORTFALL_GLOSSARY_REFERENCE = "Erklärung im Anhang «Erläuterungen zu den Kennzahlen»."
+
+
+def goal_shortfall_note(entries: Iterable[Mapping[str, Any] | None], *,
+                        with_definition: bool = True) -> str | None:
     """Definition und Bezug des gespeicherten Fehlbetrags (ein Satz je Kanal);
-    None ohne Snapshot-Eintrag."""
+    None ohne Snapshot-Eintrag. ``with_definition=False`` (PK-09): ein Dokument
+    mit Glossar erklaert den Begriff nur dort; hier steht dann nur der Bezug."""
     entries = [item for item in entries or [] if isinstance(item, Mapping)]  # Generator nur einmal lesbar
     entry = entries[0] if entries else None
     if entry is None:
         return None
     cost_text = goal_shortfall_cost_text(entry.get("cost_basis"))
-    return (
-        f"{GOAL_SHORTFALL_LABEL}: Differenz zwischen Zielbetrag und dem Wert, der in 75 % "
+    definition = (
+        "Differenz zwischen Zielbetrag und dem Wert, der in 75 % "
         "der simulierten Verläufe mindestens erreicht wird. "
-        f"Währung {entry.get('currency') or 'unbekannt'}, Stand {_as_of_label(entry.get('as_of'))}, "
+        if with_definition else f"{GOAL_SHORTFALL_GLOSSARY_REFERENCE} "
+    )
+    return (
+        f"{GOAL_SHORTFALL_LABEL}: " + definition
+        + f"Währung {entry.get('currency') or 'unbekannt'}, Stand {_as_of_label(entry.get('as_of'))}, "
         f"Bezugsgrösse {GOAL_SHORTFALL_VALUE_BASIS_LABEL}."
         + _stream_reference_sentence(entries)
         + (f" Kostenbasis: {cost_text.rstrip('.')}." if cost_text else "")
