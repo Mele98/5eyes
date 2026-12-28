@@ -274,7 +274,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [1, 2, 3, 4, 5, 6, 7]
+        group: [1, 2, 3, 4, 5, 6, 7, 8]
     # OMP/OPENBLAS/MKL_NUM_THREADS=1 (2026-09-09): golden-snapshot-Test
     # bucket5_ausgewogen_default_prefs flakte wiederholt auf CI (396 vs.
     # 397 bps, ULP-Differenz), obwohl die Monte-Carlo-Inputs deterministisch
@@ -309,8 +309,8 @@ jobs:
       OPENBLAS_CORETYPE: "Haswell"
       ARES_STRICT_LEAK_GUARD: "1"
       SPLIT_ARGS: >-
-        --splits 7 --group ${{ matrix.group }}
-        --splitting-algorithm duration_based_chunks
+        --splits 8 --group ${{ matrix.group }}
+        --splitting-algorithm least_duration
         --durations-path .test_durations
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
