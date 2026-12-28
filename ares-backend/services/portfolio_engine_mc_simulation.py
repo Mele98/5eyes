@@ -89,28 +89,38 @@ normaler Modul-Top-Level-Import -- das Modul haengt nicht von
 """
 from __future__ import annotations
 
+import copy
 import hashlib
+from collections import OrderedDict
 import json
 import math
 import random
+import sys
+import threading
+from types import SimpleNamespace
+from dataclasses import fields, is_dataclass
 from datetime import date
 from typing import TYPE_CHECKING
 
-from services.calendar_horizon import calendar_years_until
+from core.bucket_apportionment import apportion_rappen, apportion_weights_bps, outside_band
 from services.valuation_clock import valuation_date
 from services.cashflow_timeline import (
     recurring_occurrence_series,
     required_calendar_buckets,
 )
+from services.goal_success_status import GOAL_EVALUATED, due_after_path_end, not_evaluated_summary  # H301-02 (#1142)
 from services.drawdown_refinement import (
     DRAWDOWN_REFINEMENT_MODEL_VERSION,
     refine_max_drawdowns,
 )
-from services.mortality.horizon import life_expectancy_year_from_mandate
+from services.mortality.horizon import life_expectancy_year_from_mandate, mortality_table_constraint_fields, mortality_table_snapshot_fields, mortality_table_stale_cause  # noqa: F401 (H-310: Re-Export fuer den Snapshot-Hash)
+from core.fee_agreement import forecast_annual_cost_rate as annual_cost_rate, forecast_fee_on_reserve  # R-00c (H-307 Q2) / H-310c
 from services.reserve_funding_ledger import RESERVE_ACCOUNTING_BASIS
 from services.return_moments import (
     arithmetic_moments_to_log_parameters,
     bounded_cornish_fisher,
+    risk_free_reference_from_cma,
+    tail_distribution_state,  # H-311 WM-01 (nur Kundentext)
 )
 
 if TYPE_CHECKING:
@@ -276,7 +286,7 @@ def _simulation_horizon_derivation(
             "sentence": f"Prognosehorizont {years} Jahre (gemeinsamer Szenario-Horizont).",
         }
     # Kontrollrunde 2026-09-23 (Phase 2, Mortalitaetsmodell-Vereinheitlichung):
-    # BFS-2020-2022-Sterbetafel (altersbedingt) bzw. Mandats-Override.
+    # BFS-Periodentafel (altersbedingt) bzw. Mandats-Override.
     life_year = life_expectancy_year_from_mandate(
         mandate, client=getattr(mandate, "client", None),
     )
@@ -431,33 +441,84 @@ def _simulation_use_tail_risk(simulation_prefs: dict | None) -> bool:
     return str(raw or "").strip().lower() in ("1", "true", "yes", "on")
 
 
+def path_simulation_distribution_phrase(simulation_prefs: dict | None, cma=None) -> str:
+    """AUDIT-2026-11 D1: kundensichtbare Beschreibung der Renditeverteilung.
+
+    Der Methodentext sprach von normalverteilten Jahresrenditen. Gerechnet
+    wird mit lognormalen Jahresrenditen, seit CMA-TAIL-ACTIVATION-GOVERNANCE-
+    001 standardmaessig mit Cornish-Fisher-Korrektur fuer die Schiefe und
+    Woelbung aus den Kapitalmarktannahmen (``_simulation_use_tail_risk``).
+    Der Text folgt demselben Schalter wie die Rechnung.
+
+    H-311 WM-01: mit ``cma`` folgt er auch den Momenten -- ohne Schiefe/
+    Kurtosis (NULL oder 0) ist die Korrektur wirkungslos und die Rechnung
+    lognormal; das wird dann so gesagt. Ohne ``cma`` (Altaufrufer) wie bisher.
+    """
+    use_tail = _simulation_use_tail_risk(simulation_prefs)
+    state = (
+        tail_distribution_state(cma, tail_applied=use_tail) if cma is not None else None
+    )
+    if state == "lognormal" and use_tail:
+        return (
+            "lognormalen Jahresrenditen ohne zusätzliche Schiefe und ohne Fat Tails "
+            "(für keine Anlageklasse sind Schiefe oder Kurtosis hinterlegt; "
+            "Extremverluste können unterschätzt sein)"
+        )
+    if state == "partial":
+        return (
+            "lognormalen Jahresrenditen mit Cornish-Fisher-Korrektur für Schiefe und "
+            "Wölbung nur für die Anlageklassen mit hinterlegter Schiefe oder Kurtosis; "
+            "für die übrigen ohne zusätzliche Schiefe und Fat Tails"
+        )
+    if use_tail:
+        return (
+            "lognormalen Jahresrenditen mit Cornish-Fisher-Korrektur für "
+            "Schiefe und Wölbung (Tail-Risiken der Renditeverteilung)"
+        )
+    return (
+        "lognormalen Jahresrenditen ohne Tail-Korrektur "
+        "(Cornish-Fisher per Simulations-Einstellung deaktiviert)"
+    )
+
+
+def path_simulation_method_sentence(simulation_prefs: dict | None, cma=None) -> str:
+    return (
+        "Eine Pfadsimulation mit "
+        f"{path_simulation_distribution_phrase(simulation_prefs, cma)} quantifiziert "
+        "Zielwahrscheinlichkeit, Verlustband und Rebalancing-Risiko."
+    )
+
+
+def path_simulation_projection_sentence(simulation_prefs: dict | None, cma=None) -> str:
+    return (
+        "Die Projektion wird zusätzlich als Pfadsimulation mit "
+        f"{path_simulation_distribution_phrase(simulation_prefs, cma)} verdichtet."
+    )
+
+
 def _target_bucket_values(total_rappen: int, weights_bps: dict[str, int]) -> dict[str, int]:
+    # H301-04 (Codex H-301): groesste Reste statt Rest auf die Liquiditaet;
+    # Regel und Invarianten in core/bucket_apportionment.py.
     # Lazy Import (Zirkular-Import-Haertung, siehe Modul-Docstring).
     from services.portfolio_engine import BUCKET_FIELDS
 
-    values = {key: 0 for key in BUCKET_FIELDS}
-    remaining = int(total_rappen or 0)
-    for idx, key in enumerate(BUCKET_FIELDS):
-        if idx == len(BUCKET_FIELDS) - 1:
-            values[key] = remaining
-            break
-        amount = int(round(total_rappen * int(weights_bps.get(key, 0)) / 10000))
-        values[key] = amount
-        remaining -= amount
-    return values
+    weights = {key: int(weights_bps.get(key, 0) or 0) for key in BUCKET_FIELDS}
+    return apportion_rappen(int(total_rappen or 0), weights, BUCKET_FIELDS)
 
 
 def _weights_from_bucket_values(values: dict[str, int]) -> dict[str, int]:
+    # H301-05 (Codex H-301): Summe exakt 10'000 bp (groesste Reste).
     # Lazy Import (Zirkular-Import-Haertung, siehe Modul-Docstring).
-    from services.portfolio_engine import BUCKET_FIELDS, _bps
+    from services.portfolio_engine import BUCKET_FIELDS
 
-    total = sum(max(0, int(values.get(key, 0))) for key in BUCKET_FIELDS)
-    if total <= 0:
-        return {key: 0 for key in BUCKET_FIELDS}
-    return {
-        key: _bps(max(0, int(values.get(key, 0))), total)
-        for key in BUCKET_FIELDS
-    }
+    return apportion_weights_bps(values, BUCKET_FIELDS)
+
+
+def _bucket_outside_band(values: dict[str, int], total: int, key: str, minimums: dict[str, int], maximums: dict[str, int]) -> bool:
+    # H301-05: Bandbruch per Kreuzprodukt auf den Originalbetraegen, nicht auf
+    # gerundeten Gewichten (ein Rest-Basispunkt ist kein Bandbruch). ``total``
+    # wie fuer die Gewichte: Summe der nichtnegativen Bucket-Bestaende.
+    return outside_band(int(values.get(key, 0)), total, int(minimums.get(key, 0)), int(maximums.get(key, 0)))
 
 
 def _apply_cashflow_to_bucket_values(
@@ -531,6 +592,13 @@ def _simulate_bucket_path(
     transaction_cost_bps: int = 0,
     initial_deficit_rappen: int = 0,
     vols_by_asset: dict[str, int] | None = None,  # momententreues Lognormal-Mapping
+    tax=None,  # A-8: ReportWealthTaxContract -> Steuer am eigenen Pfad (wie MC)
+    carried_tax_rappen: list[int] | None = None,  # A-8: Gesamtpfad traegt die Steuer seines Beratungs-Pfads
+    tax_paid_out: list[int] | None = None,
+    annual_cost_rate: float = 0.0,  # R-00c: Mandatskosten auf das Vermoegen zu Jahresbeginn
+    carried_fee_rappen: list[int] | None = None,  # R-00c: Gesamtpfad traegt die Kosten seines Beratungs-Pfads
+    fee_paid_out: list[int] | None = None,
+    fee_base_extra_rappen: list[int] | None = None,  # H-310c (6.3): Reservekonto je Jahresbeginn (SOLL)
 ) -> tuple[list[int], list[dict]]:
     # Lazy Import (Zirkular-Import-Haertung, siehe Modul-Docstring).
     from services.portfolio_engine import BUCKET_FIELDS, BUCKET_LABELS
@@ -545,6 +613,7 @@ def _simulate_bucket_path(
     events: list[dict] = []
     for offset, contribution in enumerate(cashflow_series_rappen):
         year = start_year + offset
+        start_of_year_rappen = sum(max(0, int(v)) for v in values.values())
         for key in BUCKET_FIELDS:
             r = int(returns_by_asset.get(key, 0)) / 10000
             if vols_by_asset:
@@ -561,20 +630,36 @@ def _simulate_bucket_path(
             else:
                 growth = 1 + r
             values[key] = int(round(max(0, values[key]) * growth))
+        # R-00c: Mandatskosten nach dem Wachstum, vor Steuer und Cashflow --
+        # dieselbe Regel wie ``_run_allocation_monte_carlo``.
+        fee_extra = int(fee_base_extra_rappen[offset]) if fee_base_extra_rappen and offset < len(fee_base_extra_rappen) else 0
+        accumulated_deficit += _deduct_annual_fee(
+            values, start_of_year_rappen + fee_extra, annual_cost_rate, carried_fee_rappen, offset, fee_paid_out,
+        )
+        # A-8: Steuer nach dem Wachstum, vor dem Cashflow -- dieselbe Regel wie
+        # in ``_run_allocation_monte_carlo`` (A-4).
+        if tax is not None:
+            paid = _deduct_path_wealth_tax(values, accumulated_deficit, tax, offset)
+            if tax_paid_out is not None:
+                tax_paid_out.append(paid)
+        elif carried_tax_rappen is not None and offset < len(carried_tax_rappen):
+            accumulated_deficit += _deduct_amount_from_bucket_values(values, carried_tax_rappen[offset])
         # DECUM-DEFICIT-001: pass the outstanding deficit so a positive
         # contribution nets against it debt-first (see function docstring).
         accumulated_deficit += _apply_cashflow_to_bucket_values(
             values, int(contribution or 0), accumulated_deficit
         )
-        weights = _weights_from_bucket_values(values)
         breached = []
+        band_total = sum(max(0, int(values.get(k, 0))) for k in BUCKET_FIELDS)
         for key in BUCKET_FIELDS:
-            mn = int(minimums.get(key, 0))
-            mx = int(maximums.get(key, 0))
-            # Zero bands = Bucket nicht aktiv konfiguriert -> keine Breach-Pruefung.
-            if mn == 0 and mx == 0:
-                continue
-            if weights[key] < mn or weights[key] > mx:
+            # Auflage Abnahme 15.12. (Hinweis H8): dieselbe Bandregel wie die
+            # Pfadsimulation und ``core/band_rule`` (KN3-B): Band 0/0 mit
+            # Bestand > 0 ist verletzt. Die alte Ausnahme "0/0 = keine Grenze"
+            # liess Zufluesse in einem 0/0-Bucket unverzinst liegen (nach 10
+            # Jahren 2'218 statt 2'313 Tausend gegenueber dem MC-Median).
+            # H301-05 (#1145): Kreuzprodukt auf den Originalbetraegen statt
+            # gerundeter Gewichte.
+            if _bucket_outside_band(values, band_total, key, minimums, maximums):
                 breached.append(BUCKET_LABELS[key])
         should_rebalance = False
         note = ""
@@ -765,7 +850,12 @@ def _external_reserve_account(
     return releases, balance
 
 
-def _build_simulation_payload(
+def _build_simulation_payload(**kwargs) -> dict:
+    """Nur das Payload von ``build_deterministic_projection``."""
+    return build_deterministic_projection(**kwargs)[0]
+
+
+def build_deterministic_projection(
     *,
     advisory_summary: PortfolioSummary,
     cashflow_projection_series_rappen: list[int],
@@ -782,7 +872,29 @@ def _build_simulation_payload(
     total_liabilities_rappen: int = 0,
     external_foundation_projection: dict | None = None,
     reserve_release_series_rappen=None,
-) -> dict:
+    reserve_ledger=None,
+    goals: list | None = None,
+    goal_inflation_series_bps: list[int] | None = None,
+    wealth_tax_contract=None,
+    cost_basis: dict | None = None,
+) -> tuple[dict, "DeterministicGoalScopeProjection"]:
+    """Deterministische Projektion (Hauptpfad) und Ziel-Scope-Werte.
+
+    A-8 (H-283): Der Hauptpfad ist der Pfad der Berichtssimulation
+    (``_run_allocation_monte_carlo``) OHNE Volatilitaet -- derselbe
+    Cashflow-Vertrag: Abfluesse aller Ausgabenziele (Plan-Scope, A-3),
+    Reserve-Freigaben des Scopes (A-7), Steuervertrag nach dem Wachstum und
+    vor dem Cashflow (A-4; Gesamtpfade tragen den Betrag ihres Beratungs-
+    Pfads, die ersetzte statische Scheibe verlaesst den Cashflow). Vorher
+    liefen ``*_mix_series_rappen`` ohne Zielabfluesse und ohne Steuer: die
+    sichtbare Hauptlinie lag ueber dem Faecher, den sie erklaeren soll.
+    Ohne Ausgabenziele und ohne Steuervertrag ist jede Serie wie bisher.
+
+    Rueckgabe: (Payload, Scope-Projektion). Die Scope-Projektion traegt je
+    Prioritaets-Scope (K-01/A-6) den SOLL-Pfad und den Gesamtvermoegens-SOLL-
+    Pfad sowie den Pfad ohne Zielabfluesse (``base_*``) -- fuer die
+    deterministische Zielanalyse (``DeterministicGoalScopeProjection.value``).
+    """
     # Lazy Import (Zirkular-Import-Haertung, siehe Modul-Docstring).
     from services.portfolio_engine import (
         BUCKET_FIELDS,
@@ -814,12 +926,30 @@ def _build_simulation_payload(
     vols = {**vols, "liquidity": 0}
     target_start_total = int(target_total_rappen if target_total_rappen is not None else advisory_summary.total_rappen)
     target_values = _target_bucket_values(target_start_total, targets)
+    if reserve_ledger is not None and reserve_release_series_rappen is None:
+        reserve_release_series_rappen = reserve_ledger.release_series_rappen
     reserve_releases, reserve_balance = _external_reserve_account(
         advisory_summary, target_total_rappen, reserve_release_series_rappen, horizon_years,
     )
-    target_cashflows = [
-        int(value or 0) + released
-        for value, released in zip(cashflow_projection_series_rappen, reserve_releases)
+    # A-8: dieselben Scopes wie die Berichtssimulation.
+    goal_releases = _goal_release_series(reserve_ledger, horizon_years)
+    scope_outflows, scope_plan, scope_excluded = _goal_scope_outflow_plan(
+        list(goals or []), start_year=start_year, horizon_years=horizon_years,
+        inflation_series_bps=goal_inflation_series_bps,
+        released_goal_ids=frozenset(goal_id for goal_id, series in goal_releases.items() if any(series)),
+    )
+    plan_scope = _plan_scope_index(scope_outflows)
+    base_cashflows = [int(value or 0) for value in cashflow_projection_series_rappen]
+    tax_years = range(len(base_cashflows))  # leere Serie: kein Projektionsjahr (wie bisher)
+    # Auflage Abnahme 15.12.: SOLL mit derselben Steuerbasis wie IST -- inklusive
+    # Reservekonto (Kontostand zu Jahresbeginn), wie in der Pfadsimulation.
+    target_replaced = [
+        0 if wealth_tax_contract is None else wealth_tax_contract.replaced_tax_rappen(
+            t, current=False, reserve_rappen=reserve_balance[min(t, len(reserve_balance) - 1)],
+        ) for t in tax_years
+    ]
+    current_replaced = [
+        0 if wealth_tax_contract is None else wealth_tax_contract.replaced_tax_rappen(t, current=True) for t in tax_years
     ]
     # Z8-W2 Phase 2: Total-Pfad nutzt Asset-Buckets aus Gesamtvermoegen,
     # Liabilities werden als initial_deficit eingebracht. Schuldzinsen
@@ -833,163 +963,147 @@ def _build_simulation_payload(
         key: int(round(returns[key] + vols[key] * stress_multiplier))
         for key in BUCKET_FIELDS
     }
-    # Hauptpfade (current/target) nutzen dieselbe momententreue lognormale
-    # Wachstumskonvention wie die Monte-Carlo-Simulation. Fuer arithmetische
-    # CMA-Momente gilt v=log(1+(sigma/(1+mu))^2) und der Medianfaktor ist
-    # exp(log(1+mu)-v/2). Dadurch konvergiert die deterministische Hauptlinie
-    # zum MC-Median; Mean und einfache Return-Volatilitaet bleiben zugleich die
-    # publizierten CMA-Momente.
-    current_series, _ = _simulate_bucket_path(
-        start_values=advisory_summary.amounts_rappen,
-        returns_by_asset=returns,
-        vols_by_asset=vols,
-        cashflow_series_rappen=cashflow_projection_series_rappen,
-        targets=targets,
-        minimums=minimums,
-        maximums=maximums,
-        start_year=start_year,
-        rebalance_mode="none",
-        transaction_cost_bps=0,
-    )
-    target_series, rebalance_events = _simulate_bucket_path(
-        start_values=target_values,
-        returns_by_asset=returns,
-        vols_by_asset=vols,
-        cashflow_series_rappen=target_cashflows,
-        targets=targets,
-        minimums=minimums,
-        maximums=maximums,
-        start_year=start_year,
-        rebalance_mode=rebalance_mode,
-        transaction_cost_bps=transaction_cost_bps,
-    )
-    downside_series, _ = _simulate_bucket_path(
-        start_values=target_values,
-        returns_by_asset=downside_returns,
-        cashflow_series_rappen=target_cashflows,
-        targets=targets,
-        minimums=minimums,
-        maximums=maximums,
-        start_year=start_year,
-        rebalance_mode=rebalance_mode,
-        transaction_cost_bps=transaction_cost_bps,
-    )
-    upside_series, _ = _simulate_bucket_path(
-        start_values=target_values,
-        returns_by_asset=upside_returns,
-        cashflow_series_rappen=target_cashflows,
-        targets=targets,
-        minimums=minimums,
-        maximums=maximums,
-        start_year=start_year,
-        rebalance_mode=rebalance_mode,
-        transaction_cost_bps=transaction_cost_bps,
-    )
-    target_series, downside_series, upside_series = (
-        [int(value) + balance for value, balance in zip(path, reserve_balance)]
-        for path in (target_series, downside_series, upside_series)
-    )
-    # Total-wealth paths keep direct property outside the listed-real-estate
-    # bucket. Only financial assets receive CMA returns/rebalancing; the
-    # position-derived property series and outstanding mortgage principal are
-    # added afterwards. Rent remains exactly once in the common cashflow path.
-    if total_summary is not None:
+    common = dict(targets=targets, minimums=minimums, maximums=maximums, start_year=start_year)
+    # R-00c: dieselben Mandatskosten wie die Pfadsimulation (Median-Linie netto).
+    fee_rate = annual_cost_rate(cost_basis)
+    reserve_fee_base = reserve_balance if forecast_fee_on_reserve(cost_basis) else None  # H-310c (6.3)
+    target_mode = dict(rebalance_mode=rebalance_mode, transaction_cost_bps=transaction_cost_bps)
+    current_mode = dict(rebalance_mode="none", transaction_cost_bps=0)
+    if total_summary is not None and external_foundation is not None:
+        property_series, liability_series, pledged_asset_series = external_foundation
+        # VORSORGE-PROJECTION-001: externe Vorsorge laeuft als deterministische
+        # Serie neben dem Finanzpfad (wie das verpfaendete 3a-Guthaben der
+        # indirekten Amortisation).
+        pension_series = _pension_series(external_foundation_projection, horizon_years)
+        if pension_series is not None:
+            pledged_asset_series = [
+                int(pledged) + int(pension)
+                for pledged, pension in zip(pledged_asset_series, pension_series)
+            ]
+        financial_summary = _total_financial_summary_without_direct_property(
+            total_summary, property_series[0], BUCKET_FIELDS,
+        )
+        total_current_start = financial_summary.amounts_rappen
+        total_target_start = _target_bucket_values(
+            financial_summary.total_rappen, _total_financial_target_weights(targets),
+        )
+        total_current_deficit = 0
+    elif total_summary is not None:
+        # Backwards compatibility for direct low-level callers that have
+        # not supplied the position-derived foundation contract yet.
+        total_current_start = total_summary.amounts_rappen
+        total_target_start = _target_bucket_values(
+            max(0, int(total_summary.total_rappen) - total_liabilities_rappen), targets,
+        )
+        total_current_deficit = total_liabilities_rappen
+
+    def _paths(outflows: list[int] | None, scope_release: list[int], *, bands: bool = False) -> dict:
+        """Alle Pfade eines Scopes: ``outflows`` = Zielabfluesse je Jahr (None =
+        keine), ``scope_release`` = Reserve-Freigaben, die der Scope erhaelt.
+
+        Hauptpfade (current/target) nutzen dieselbe momententreue lognormale
+        Wachstumskonvention wie die Monte-Carlo-Simulation. Fuer arithmetische
+        CMA-Momente gilt v=log(1+(sigma/(1+mu))^2) und der Medianfaktor ist
+        exp(log(1+mu)-v/2). Dadurch konvergiert die deterministische Hauptlinie
+        zum MC-Median; Mean und einfache Return-Volatilitaet bleiben zugleich
+        die publizierten CMA-Momente.
+        """
+        out = outflows or [0] * horizon_years
+        current_cashflows = [base_cashflows[t] - current_replaced[t] - int(out[t]) for t in tax_years]
+        target_cashflows = [
+            base_cashflows[t] - target_replaced[t] + scope_release[t] - int(out[t]) for t in tax_years
+        ]
+        current_tax_paid: list[int] = []
+        target_tax_paid: list[int] = []
+        current_fee_paid: list[int] = []
+        target_fee_paid: list[int] = []
+        result: dict = {}
+        result["current"], _ = _simulate_bucket_path(
+            start_values=advisory_summary.amounts_rappen, returns_by_asset=returns, vols_by_asset=vols,
+            cashflow_series_rappen=current_cashflows, tax=wealth_tax_contract, tax_paid_out=current_tax_paid,
+            annual_cost_rate=fee_rate, fee_paid_out=current_fee_paid, **common, **current_mode,
+        )
+        target_series, result["events"] = _simulate_bucket_path(
+            start_values=target_values, returns_by_asset=returns, vols_by_asset=vols,
+            cashflow_series_rappen=target_cashflows, tax=wealth_tax_contract, tax_paid_out=target_tax_paid,
+            annual_cost_rate=fee_rate, fee_paid_out=target_fee_paid, fee_base_extra_rappen=reserve_fee_base,
+            **common, **target_mode,
+        )
+        # A-10: Tranchen ausserhalb des Scopes zaehlen auch vor der Freigabe nicht.
+        pending = _scope_pending_withheld(reserve_releases, scope_release, len(target_series))
+        result["target_ex_reserve"] = [int(value) for value in target_series]
+        result["target"] = [
+            int(value) + balance - held for value, balance, held in zip(target_series, reserve_balance, pending)
+        ]
+        if bands:
+            for name, stressed in (("downside", downside_returns), ("upside", upside_returns)):
+                series, _ = _simulate_bucket_path(
+                    start_values=target_values, returns_by_asset=stressed,
+                    cashflow_series_rappen=target_cashflows, tax=wealth_tax_contract,
+                    annual_cost_rate=fee_rate, fee_base_extra_rappen=reserve_fee_base, **common, **target_mode,
+                )
+                result[name] = [int(value) + balance for value, balance in zip(series, reserve_balance)]
+        result["total_current"] = result["total_target"] = []
+        if total_summary is None:
+            return result
+        # Total-wealth paths keep direct property outside the listed-real-estate
+        # bucket. Only financial assets receive CMA returns/rebalancing; the
+        # position-derived property series and outstanding mortgage principal
+        # are added afterwards. Rent remains exactly once in the common
+        # cashflow path. Der Gesamtpfad haelt die Reserve im Vermoegen; die
+        # Tranche eines Ziels ausserhalb des Scopes verlaesst ihn im
+        # Freigabejahr (A-7). Steuer: Betrag des Beratungs-Pfads (A-4).
+        total_target_cashflows = [
+            base_cashflows[t] - target_replaced[t] - int(out[t]) - (reserve_releases[t] - scope_release[t])
+            for t in tax_years
+        ]
+        total_current, _ = _simulate_bucket_path(
+            start_values=total_current_start, returns_by_asset=returns, vols_by_asset=vols,
+            cashflow_series_rappen=current_cashflows, carried_tax_rappen=current_tax_paid,
+            initial_deficit_rappen=total_current_deficit, carried_fee_rappen=current_fee_paid,
+            **common, **current_mode,
+        )
+        total_target, _ = _simulate_bucket_path(
+            start_values=total_target_start, returns_by_asset=returns, vols_by_asset=vols,
+            cashflow_series_rappen=total_target_cashflows, carried_tax_rappen=target_tax_paid,
+            carried_fee_rappen=target_fee_paid, **common, **target_mode,
+        )
         if external_foundation is not None:
-            property_series, liability_series, pledged_asset_series = (
-                external_foundation
+            total_current = _combine_financial_and_foundation_series(
+                total_current, property_series, liability_series, pledged_asset_series,
             )
-            # VORSORGE-PROJECTION-001: externe Vorsorge laeuft als
-            # deterministische Serie neben dem Finanzpfad (wie das verpfaendete
-            # 3a-Guthaben der indirekten Amortisation).
-            pension_series = _pension_series(
-                external_foundation_projection, horizon_years,
+            total_target = _combine_financial_and_foundation_series(
+                total_target, property_series, liability_series, pledged_asset_series,
             )
-            if pension_series is not None:
-                pledged_asset_series = [
-                    int(pledged) + int(pension)
-                    for pledged, pension in zip(pledged_asset_series, pension_series)
-                ]
-            financial_summary = _total_financial_summary_without_direct_property(
-                total_summary,
-                property_series[0],
-                BUCKET_FIELDS,
-            )
-            total_target_values = _target_bucket_values(
-                financial_summary.total_rappen,
-                _total_financial_target_weights(targets),
-            )
-            financial_current_series, _ = _simulate_bucket_path(
-                start_values=financial_summary.amounts_rappen,
-                returns_by_asset=returns,
-                vols_by_asset=vols,
-                cashflow_series_rappen=cashflow_projection_series_rappen,
-                targets=targets,
-                minimums=minimums,
-                maximums=maximums,
-                start_year=start_year,
-                rebalance_mode="none",
-                transaction_cost_bps=0,
-            )
-            financial_target_series, _ = _simulate_bucket_path(
-                start_values=total_target_values,
-                returns_by_asset=returns,
-                vols_by_asset=vols,
-                cashflow_series_rappen=cashflow_projection_series_rappen,
-                targets=targets,
-                minimums=minimums,
-                maximums=maximums,
-                start_year=start_year,
-                rebalance_mode=rebalance_mode,
-                transaction_cost_bps=transaction_cost_bps,
-            )
-            total_current_series = _combine_financial_and_foundation_series(
-                financial_current_series,
-                property_series,
-                liability_series,
-                pledged_asset_series,
-            )
-            total_target_series = _combine_financial_and_foundation_series(
-                financial_target_series,
-                property_series,
-                liability_series,
-                pledged_asset_series,
-            )
-        else:
-            # Backwards compatibility for direct low-level callers that have
-            # not supplied the position-derived foundation contract yet.
-            total_target_start = max(
-                0,
-                int(total_summary.total_rappen) - total_liabilities_rappen,
-            )
-            total_target_values = _target_bucket_values(total_target_start, targets)
-            total_current_series, _ = _simulate_bucket_path(
-                start_values=total_summary.amounts_rappen,
-                returns_by_asset=returns,
-                vols_by_asset=vols,
-                cashflow_series_rappen=cashflow_projection_series_rappen,
-                targets=targets,
-                minimums=minimums,
-                maximums=maximums,
-                start_year=start_year,
-                rebalance_mode="none",
-                transaction_cost_bps=0,
-                initial_deficit_rappen=total_liabilities_rappen,
-            )
-            total_target_series, _ = _simulate_bucket_path(
-                start_values=total_target_values,
-                returns_by_asset=returns,
-                vols_by_asset=vols,
-                cashflow_series_rappen=cashflow_projection_series_rappen,
-                targets=targets,
-                minimums=minimums,
-                maximums=maximums,
-                start_year=start_year,
-                rebalance_mode=rebalance_mode,
-                transaction_cost_bps=transaction_cost_bps,
-            )
-    else:
-        total_current_series = []
-        total_target_series = []
+        result["total_current"] = total_current
+        result["total_target"] = [int(value) - held for value, held in zip(total_target, pending)]
+        return result
+
+    def _scope_release(excluded: tuple[str, ...]) -> list[int]:
+        # wie ``scope_releases`` in ``_run_allocation_monte_carlo`` (A-7)
+        return [
+            reserve_releases[t] - min(reserve_releases[t], sum(goal_releases[g][t] for g in excluded))
+            for t in tax_years
+        ]
+
+    scope_paths = [
+        _paths(outflows, _scope_release(scope_excluded[index]), bands=index == plan_scope)
+        for index, outflows in enumerate(scope_outflows)
+    ]
+    base_paths = _paths(None, list(reserve_releases), bands=plan_scope is None)
+    main = scope_paths[plan_scope] if plan_scope is not None else base_paths
+    current_series, target_series = main["current"], main["target"]
+    downside_series, upside_series = main["downside"], main["upside"]
+    total_current_series, total_target_series = main["total_current"], main["total_target"]
+    rebalance_events = main["events"]
+    scope_projection = DeterministicGoalScopeProjection({
+        "plan": scope_plan,
+        "target": [paths["target"] for paths in scope_paths],
+        "target_ex_reserve": [paths["target_ex_reserve"] for paths in scope_paths],
+        "total_target": [paths["total_target"] for paths in scope_paths],
+        "base_target": base_paths["target"],
+        "base_total_target": base_paths["total_target"],
+    })
     inflation_series_bps = _inflation_path_series(cma, horizon_years, start_year)
     return {
         "horizon_years": horizon_years,
@@ -1008,7 +1122,48 @@ def _build_simulation_payload(
         "rebalancing_events": rebalance_events,
         "reserve_accounting_basis": RESERVE_ACCOUNTING_BASIS,
         "external_reserve_balance_series_rappen": reserve_balance,
-    }
+        # A-8: Vertrag der Serien oben -- Abfluesse aller Ausgabenziele je Jahr
+        # (Plan-Scope, Index t = Kalenderjahr start_year + t) sind abgezogen;
+        # mit Steuervertrag nach der modellierten Vermoegenssteuer.
+        "projection_basis": DETERMINISTIC_PROJECTION_BASIS + (
+            "_after_wealth_tax" if wealth_tax_contract is not None else ""
+        ) + ("_after_mandate_fees" if fee_rate else ""),
+        "goal_outflow_series_rappen": (
+            [int(v) for v in scope_outflows[plan_scope]] if plan_scope is not None else [0] * horizon_years
+        ),
+    }, scope_projection
+
+
+DETERMINISTIC_PROJECTION_BASIS = "plan_scope_goal_outflows_v1"
+
+
+class DeterministicGoalScopeProjection(dict):
+    """A-8: deterministische SOLL-Pfade je Prioritaets-Scope (K-01/A-6) fuer
+    die Zielanalyse. Schluessel: ``plan`` (wie ``_goal_scope_outflow_plan``),
+    ``target`` / ``total_target`` (Pfad je Scope), ``target_ex_reserve`` (SOLL-
+    Pfad je Scope ohne Reservekonto, A-10), ``base_target`` /
+    ``base_total_target`` (ohne Zielabfluesse)."""
+
+    def value(self, goal, column: int, *, total: bool = False) -> int | None:
+        """Wert des Ziels auf seinem Scope in Spalte ``column``: Pfad nach
+        den Abfluessen der Ausgabenziele mit Rang <= eigenem Rang und nach
+        Steuer. Die EIGENEN bis ``column`` gebuchten Abfluesse eines
+        Ausgabenziels kommen wieder dazu -- das Ziel wird am Vermoegen
+        gemessen, das fuer es bereitsteht, nicht am Rest nach seiner eigenen
+        Zahlung (keine Doppelzaehlung). Ziele ohne Scope (Rendite-/
+        Maximierungsziel, Vermoegensziel ohne vorrangige Ausgabe) lesen den
+        Pfad ohne Zielabfluesse. None, wenn kein Pfad vorliegt."""
+        entry = self["plan"].get(str(getattr(goal, "id", "")))
+        key = "total_target" if total else "target"
+        if entry and entry.get("due_columns") and not total:
+            # A-10: ein Ausgabenziel wird nicht aus dem Reservekonto anderer
+            # Quellen finanziert (wie ``_goal_scope_success``).
+            key = "target_ex_reserve"
+        series = self[key][entry["scope"]] if entry else self[f"base_{key}"]
+        if not 0 <= int(column) < len(series):
+            return None
+        own = sum(int(v) for c, v in ((entry or {}).get("own_by_column") or {}).items() if c <= int(column))
+        return int(series[int(column)]) + own
 
 
 def _monte_carlo_simulations(simulation_prefs: dict | None) -> int:
@@ -1202,6 +1357,477 @@ def _year_index_for_goal(goal: Goal, start_year: int, horizon_years: int) -> int
     return max(1, min(int(years or 1), int(horizon_years)))
 
 
+_EXPENSE_GOAL_TYPES = ("Einmalige_Ausgabe", "Wiederkehrende_Ausgabe", "Pensionsausgabe")
+# A-7 Auflage (Codex H-287): Hinweis an Ausgabenzielen mit Bezug Gesamtvermoegen.
+EXPENSE_GOAL_ADVISORY_BASIS_NOTE = (
+    "Ausgabenziel: bewertet auf dem Beratungsvermögen, nicht auf dem Gesamtvermögen. "
+    "Vermögen ausserhalb des Beratungsportfolios deckt diese Ausgabe in der Rechnung nicht."
+)
+_WEALTH_GOAL_TYPES = ("Kapitalerhalt", "Vermoegensziel")
+
+
+def expense_goal_advisory_basis_note(goal: Goal) -> str | None:
+    """Hinweis zur Bewertungsbasis eines Ausgabenziels mit Bezug Gesamtvermoegen.
+
+    A-7 Auflage (Codex H-287/H-291, #1050): EINE Regel fuer die Zielzeile der
+    Simulation und die Kundenkanaele (Beratungsbericht/PDF), damit der Hinweis
+    nicht nur im Payload steht. ``None`` fuer Ziele mit Beratungsbezug,
+    Vermoegensziele und durch Vorsorge gedeckte Pensionsausgaben."""
+    helpers = _goal_metric_helpers()
+    if (
+        helpers._norm_text(getattr(goal, "goal_type", None)) in _EXPENSE_GOAL_TYPES
+        and helpers._goal_uses_total_scope(goal)
+        and not helpers._goal_pension_state_funded(goal)
+    ):
+        return EXPENSE_GOAL_ADVISORY_BASIS_NOTE
+    return None
+
+
+def _goal_metric_helpers() -> SimpleNamespace:
+    """Ziel-Helfer der Engine, an EINER Stelle lazy importiert (Zirkular-
+    Import-Haertung, siehe Modul-Docstring) -- fuer die Zusammenfassung je Ziel
+    und den Abflussplan der Scope-Pfade (K-01)."""
+    from services.portfolio_engine import (
+        _annualize_goal_amount,
+        _compute_goal_score,
+        _external_assets_inflation_value,
+        _goal_hardness_key,
+        _goal_pension_state_funded,
+        _goal_probability_factor,
+        _goal_reserve_for_goal,
+        _goal_target_wealth_rappen,
+        _goal_uses_total_scope,
+        _norm_text,
+    )
+    from services.portfolio_engine_reserve import _real_expense_value_rappen
+
+    return SimpleNamespace(
+        _annualize_goal_amount=_annualize_goal_amount,
+        _compute_goal_score=_compute_goal_score,
+        _external_assets_inflation_value=_external_assets_inflation_value,
+        _goal_hardness_key=_goal_hardness_key,
+        _goal_pension_state_funded=_goal_pension_state_funded,
+        _goal_probability_factor=_goal_probability_factor,
+        _goal_reserve_for_goal=_goal_reserve_for_goal,
+        _goal_target_wealth_rappen=_goal_target_wealth_rappen,
+        _goal_uses_total_scope=_goal_uses_total_scope,
+        _norm_text=_norm_text,
+        _real_expense_value_rappen=_real_expense_value_rappen,
+    )
+
+
+def _goal_rank(goal: Goal) -> int:
+    """Rang wie ``goal_liabilities._resolve_rank`` (GOAL-FUNDING-PRIORITY-001):
+    ``goal.rank`` als positive Zahl, sonst 1."""
+    try:
+        value = int(getattr(goal, "rank", None))
+    except (TypeError, ValueError):
+        return 1
+    return value if value > 0 else 1
+
+
+def _goal_scope_outflow_plan(
+    goals: list[Goal],
+    *,
+    start_year: int,
+    horizon_years: int,
+    inflation_series_bps: list[int] | None,
+    released_goal_ids: frozenset[str] = frozenset(),
+) -> tuple[list[list[int]], dict[str, dict], list[tuple[str, ...]]]:
+    """K-01 (H-282): Zielabfluesse fuer die Erfolgsquote der Simulation.
+
+    Befund: Die Berichtssimulation zog Ausgabenziele nie vom Pfad ab und
+    verglich bei wiederkehrenden Zielen das Endvermoegen OHNE Entnahmen mit
+    der Summe der Raten (1 Mio., 80'000/Jahr, 25 Raten: 84 % statt ~38 %;
+    IST 80 % statt ~22 %). Das Geld frueher Raten verzinste sich weiter, und
+    ein Pfad, der mitten im Strom leer ist, galt als erfolgreich.
+
+    Jetzt wie der Solver (GOAL-ACHIEVABILITY-ATTRIBUTION-001,
+    ``priority_funded``): je Ziel ein Scope aus den Abfluessen aller
+    Ausgabenziele mit Rang <= eigenem Rang (Gleichrang teilt den Scope). Die
+    Simulation fuehrt je eindeutigem Scope einen eigenen Pfad mit denselben
+    Zufallszahlen, Cashflows, Reserve-Freigaben und Rebalancings; das Ziel ist
+    auf einem Pfad erreicht, wenn dieser an jeder eigenen Faelligkeit >= 0 ist
+    (``objective._goal_probability_core``).
+
+    Betraege aus denselben Helfern wie bisher im Bericht: wiederkehrend
+    occurrence-exakt (``_shared_recurring_series``, Wahrscheinlichkeitsfaktor
+    darin), einmalig der Zielbetrag im Faelligkeitsjahr
+    (``_year_index_for_goal``). Bucket ``i`` wird in Spalte ``i + 1``
+    abgezogen (Kalenderjahr ``start_year + i``, wie die Cashflow-Serie).
+
+    A-7: wie ``PriorityScopeWealth._scope_key`` gehoeren zum Scope von Rang
+    ``r`` auch die Ziele, deren Reserve-Freigaben er NICHT erhaelt: jedes Ziel
+    mit Rang > ``r``, das Freigaben aus dem Ledger bekommt
+    (``released_goal_ids``). Abfluss und quellengebundene Finanzierung
+    gehoeren zusammen. Ein Scope ist damit (Abflussserie, entfallende
+    Freigaben); ohne Freigaben bleibt alles wie bisher.
+
+    Rueckgabe: (Abflussserie je Scope, goal_id -> {scope, due_columns,
+    own_total_rappen}, entfallende Freigabe-Ziel-IDs je Scope).
+    """
+    helpers = _goal_metric_helpers()
+    horizon = max(1, int(horizon_years))
+    own: list[tuple[Goal, int, list[int]]] = []
+    for goal in goals:
+        goal_type = helpers._norm_text(goal.goal_type)
+        if goal_type not in _EXPENSE_GOAL_TYPES or helpers._goal_pension_state_funded(goal):
+            continue
+        if goal_type in ("Wiederkehrende_Ausgabe", "Pensionsausgabe"):
+            is_real = str(getattr(goal, "value_mode", "") or "").strip().lower() == "real"
+            series = [
+                max(0, int(value))
+                for value in _shared_recurring_series(
+                    goal, start_year, horizon, inflation_series_bps if is_real else None,
+                )[:horizon]
+            ]
+            series += [0] * (horizon - len(series))
+        else:
+            amount = int(
+                helpers._real_expense_value_rappen(goal, helpers._annualize_goal_amount(goal), inflation_series_bps)
+                * helpers._goal_probability_factor(goal)
+            )
+            series = [0] * horizon
+            series[_year_index_for_goal(goal, start_year, horizon) - 1] = max(0, amount)
+        own.append((goal, _goal_rank(goal), series))
+
+    scopes: list[list[int]] = []
+    scope_index: dict[tuple, int] = {}
+    scope_excluded: list[tuple[str, ...]] = []
+    plan: dict[str, dict] = {}
+
+    def _excluded(rank: int) -> tuple[str, ...]:
+        # PriorityScopeWealth._excluded_ids, gefiltert auf Ziele mit Freigaben.
+        return tuple(sorted({
+            str(other.id) for other in goals
+            if _goal_rank(other) > rank and str(other.id) in released_goal_ids
+        }))
+
+    def _index(scope: list[int], excluded: tuple[str, ...]) -> int:
+        key = (tuple(scope), excluded)
+        if key not in scope_index:
+            scope_index[key] = len(scopes)
+            scopes.append(scope)
+            scope_excluded.append(excluded)
+        return scope_index[key]
+
+    for goal, rank, series in own:
+        scope = [0] * horizon
+        for _sibling, sibling_rank, sibling_series in own:
+            if sibling_rank <= rank:
+                for i, value in enumerate(sibling_series):
+                    scope[i] += value
+        scope_number = _index(scope, _excluded(rank))
+        rank_series = [0] * horizon
+        rank_members: list[list[tuple[tuple, int]]] = [[] for _ in range(horizon)]
+        for sibling, sibling_rank, sibling_series in own:
+            if sibling_rank == rank:
+                for i, value in enumerate(sibling_series):
+                    rank_series[i] += value
+                    if value > 0:
+                        rank_members[i].append((_rank_member_key(sibling.id), value))
+        plan[str(goal.id)] = {
+            "scope": scope_number,
+            "due_columns": tuple(i + 1 for i, value in enumerate(series) if value > 0),
+            "own_total_rappen": sum(series),
+            # C-H283-K01-01: Betraege je Faelligkeit (Spalte i + 1) fuer die
+            # puenktlich gedeckte Summe; Gleichrang teilt einen Fehlbetrag anteilig.
+            "own_by_column": {i + 1: value for i, value in enumerate(series) if value > 0},
+            "rank_by_column": {i + 1: rank_series[i] for i, value in enumerate(series) if value > 0},
+            # S-02 (Codex H-284/H-287): alle gleichrangigen Faelligkeiten je
+            # Spalte, stabil sortiert -- der Fehlbetrag wird EINMAL je Gruppe
+            # ganzzahlig verteilt, nicht je Ziel einzeln abgerundet.
+            "member_key": _rank_member_key(goal.id),
+            "rank_members_by_column": {
+                i + 1: tuple(sorted(rank_members[i])) for i, value in enumerate(series) if value > 0
+            },
+        }
+    # A-6: Vermoegensziele (Solver: target_kind "wealth_at_t") auf dem Scope der
+    # Ausgabenziele mit Rang <= eigenem Rang (Gleichrang inklusive), ohne
+    # eigenen Abfluss -- wie ``goal_liabilities.goals_to_liabilities``. Dieser
+    # Scope ist stets der eines Ausgabenziels (kein neuer Pfad); ohne hoeher
+    # oder gleich priorisierte Ausgaben bleibt das Ziel auf dem Hauptpfad --
+    # ausser es entfallen Freigaben nachrangiger Ziele (A-7, eigener Pfad).
+    # Rendite- und Maximierungsziele sind scope-unabhaengig (TWR, wie Solver).
+    for goal in goals:
+        if helpers._norm_text(goal.goal_type) not in _WEALTH_GOAL_TYPES:
+            continue
+        rank = _goal_rank(goal)
+        scope = [0] * horizon
+        for _sibling, sibling_rank, sibling_series in own:
+            if sibling_rank <= rank:
+                for i, value in enumerate(sibling_series):
+                    scope[i] += value
+        excluded = _excluded(rank)
+        if not any(scope) and not excluded:
+            continue
+        plan[str(goal.id)] = {"scope": _index(scope, excluded), "due_columns": (), "own_total_rappen": 0}
+    return scopes, plan, scope_excluded
+
+
+def _goal_release_series(reserve_ledger, horizon_years: int) -> dict[str, list[int]]:
+    """A-7: Reserve-Freigaben je Ziel-ID aus dem Ledger, wie
+    ``priority_scope.goal_release_series_from_ledger`` (nur ``goal``-Ziele,
+    Jahresindex im Horizont)."""
+    by_goal: dict[str, list[int]] = {}
+    for release in getattr(reserve_ledger, "releases", ()) or ():
+        index = int(release.year_index)
+        if str(release.destination_kind) == "goal" and 0 <= index < int(horizon_years):
+            by_goal.setdefault(str(release.destination_id), [0] * int(horizon_years))[index] += int(release.amount_rappen)
+    return by_goal
+
+
+def _scope_pending_withheld(reserve_releases: list[int], scope_release: list[int], columns: int) -> list[int]:
+    """A-10: je Spalte die Summe der noch ausstehenden Freigaben, die ein Scope
+    NICHT erhaelt (Tranchen der Ziele ausserhalb des Scopes, A-7). Der Solver
+    fuehrt diese Tranchen im Scope gar nicht (Start ``A - E``, Freigabe aus dem
+    Cashflow entfernt); im Bericht standen sie bis zum Freigabejahr noch im
+    Reservekonto des Scope-Pfads. Ohne entfallende Freigaben ueberall 0."""
+    withheld = [int(total) - int(kept) for total, kept in zip(reserve_releases, scope_release)]
+    return [sum(withheld[column:]) for column in range(int(columns))]
+
+
+def _scope_year_step(
+    state: list,
+    year_growth: dict[str, float],
+    cashflow_rappen: int,
+    *,
+    rebalance: tuple | None,
+    tax: tuple | int | None = None,
+    fee_rate: float = 0.0,
+    carried_fee: int = 0,
+    fee_out: list | None = None,
+    fee_base_extra: int = 0,
+) -> int:
+    """Ein Jahr eines Scope-Pfads (K-01), Schritt fuer Schritt wie der
+    Hauptpfad in ``_run_allocation_monte_carlo``: Wachstum je Bucket, Steuer
+    (A-4, ``tax`` = (Steuervertrag, Jahresindex): Steuer am eigenen
+    Pfadvermoegen; ``tax`` = Betrag: Gesamtvermoegens-Scope-Pfad traegt die
+    Steuer seines Beratungs-Scope-Pfads, Rest ins Defizit; None/0: keine), Cashflow
+    netto (Zufluss tilgt zuerst das Defizit), dann -- nur SOLL -- Rebalancing
+    mit Transaktionskosten. ``state`` = [Bucketwerte, Defizit].
+    ``rebalance`` = (Modus, Ziele, Minima, Maxima, Kosten-bps) oder None."""
+    values = state[0]
+    start_of_year_rappen = sum(max(0, int(v)) for v in values.values())
+    for key, growth_factor in year_growth.items():
+        values[key] = int(round(max(0, values[key]) * growth_factor))
+    # R-00c: Mandatskosten wie im Hauptpfad (Satz) bzw. Betrag des
+    # Beratungs-Scope-Pfads (Gesamtvermoegens-Scope).
+    state[1] += _deduct_annual_fee(  # H-310c: ``fee_base_extra`` = Reservekonto (SOLL, Regel v2)
+        values, start_of_year_rappen + int(fee_base_extra), fee_rate, None if fee_rate else [carried_fee], 0, fee_out,
+    )
+    tax_paid = 0
+    if isinstance(tax, tuple):
+        tax_paid = _deduct_path_wealth_tax(values, state[1], tax[0], tax[1])
+    elif tax:
+        state[1] += _deduct_amount_from_bucket_values(values, int(tax))
+    state[1] += _apply_cashflow_to_bucket_values(values, int(cashflow_rappen), state[1])
+    if rebalance is None:
+        return tax_paid
+    mode, targets, minimums, maximums, transaction_cost_bps = rebalance
+    if mode not in ("bands", "calendar"):
+        return tax_paid
+    # H301-05 (#1145, Integration 2026-12-22b): dritte Bandstelle (nur #1082-Linie)
+    # ebenfalls per Kreuzprodukt auf den Originalbetraegen, nicht auf gerundeten Gewichten.
+    # Schluessel wie bisher die Gewichte (BUCKET_FIELDS), ohne zusaetzlichen Lazy-Import.
+    fields = tuple(_weights_from_bucket_values(values))
+    band_total = sum(max(0, int(values.get(key, 0))) for key in fields)
+    breached = [key for key in fields if _bucket_outside_band(values, band_total, key, minimums, maximums)]
+    if mode == "calendar" or breached:
+        values, turnover = _rebalance_bucket_values_to_targets(values, targets)
+        if transaction_cost_bps > 0 and turnover > 0:
+            cost_rappen = int(round(turnover * transaction_cost_bps / 10000))
+            total_after = max(1, sum(values.values()))
+            for key in values:
+                values[key] = max(0, int(round(values[key] * (1 - cost_rappen / total_after))))
+        state[0] = values
+    return tax_paid
+
+
+def _deduct_path_wealth_tax(values: dict[str, int], deficit: int, tax, year_index: int) -> int:
+    """A-4 (H-283 §3): Steuer eines Pfads nach dem Wachstum, vor dem Cashflow
+    -- wie ``scenario_engine.simulate_wealth_paths`` (nur positives
+    Pfadvermoegen, Satz am eigenen Pfadvermoegen, siehe
+    ``wealth_cashflows.ReportWealthTaxContract``). Der Abzug wirkt
+    multiplikativ auf jeden Bucket (wie ``grown * drag`` im Solver), die
+    Zusammensetzung des Pfads bleibt erhalten. Gibt den abgezogenen Betrag
+    zurueck."""
+    gross = sum(values.values())
+    wealth = gross - max(0, int(deficit or 0))
+    if gross <= 0 or wealth <= 0:
+        return 0
+    amount = float(tax.annual_tax_rappen(year_index, values, wealth))
+    if amount <= 0:
+        return 0
+    factor = 1.0 - amount / gross
+    for key in values:
+        values[key] = int(round(max(0, values[key]) * factor))
+    return gross - sum(values.values())
+
+
+def _deduct_amount_from_bucket_values(values: dict[str, int], amount: int) -> int:
+    """A-4: Betrag anteilig von allen Buckets abziehen (Gesamtvermoegens-Pfad
+    traegt die Steuer seines Beratungs-Pfads). Rueckgabe: nicht gedeckter
+    Rest fuer das Defizit des Pfads."""
+    amount = max(0, int(amount))
+    gross = sum(values.values())
+    if amount <= 0 or gross <= 0:
+        return amount
+    take = min(amount, gross)
+    factor = 1.0 - take / gross
+    for key in values:
+        values[key] = int(round(max(0, values[key]) * factor))
+    return amount - (gross - sum(values.values()))
+
+
+def _deduct_annual_fee(
+    values: dict[str, int],
+    start_of_year_rappen: int,
+    rate: float,
+    carried=None,
+    year_index: int = 0,
+    paid_out: list[int] | None = None,
+) -> int:
+    """R-00c (H-307 Q2): jaehrliche Mandatskosten eines Pfads.
+
+    ``rate`` > 0: Satz auf das Vermoegen zu Jahresbeginn (Jahresfaktor
+    ``1 + r - c``, wie ``scenario_engine.simulate_wealth_paths``), nach dem
+    Wachstum anteilig von allen Buckets abgezogen. Sonst traegt ein
+    Gesamtvermoegens-Pfad den Betrag seines Beratungs-Pfads (``carried``,
+    Regel der Steuer A-4): nur das beratene Vermoegen kostet. Rueckgabe: der
+    nicht gedeckte Rest (Defizit des Pfads). Ohne Satz und ohne Betrag: 0."""
+    if rate:
+        fee = int(round(max(0, int(start_of_year_rappen)) * float(rate)))
+        if paid_out is not None:
+            paid_out.append(fee)
+    elif carried is not None and year_index < len(carried):
+        fee = int(carried[year_index])
+    else:
+        return 0
+    return _deduct_amount_from_bucket_values(values, fee) if fee > 0 else 0
+
+
+def _goal_scope_success(
+    plan_entry: dict | None,
+    scope_paths: list[list[list[int]]] | None,
+    scope_reserve_balance: list[list[int]] | None = None,
+) -> dict | None:
+    """Erfolg und Deckung eines Ausgabenziels auf seinem Scope-Pfad (K-01).
+
+    A-10: ``scope_reserve_balance`` = Reservekonto je Scope und Spalte, das im
+    SOLL-Scope-Pfad als wirtschaftlicher Gesamtwert mitgefuehrt ist. Es gehoert
+    anderen Quellen (quellengebundener Ledger: spaetere Abfluesse anderer
+    Ziele, Cashflow-Fehlbetrag, dauerhafter Mindestbestand) und finanziert das
+    Ziel nicht mit -- wie im Solver, der das Ziel auf ``A - E`` plus den
+    freigegebenen Tranchen bewertet. Erfolg, puenktlich bezahlte Summe und
+    Deckung lesen den Pfad deshalb ohne Reservekonto; erst dann ist ein
+    negatives Vorzeichen wieder gleichbedeutend mit einem Defizit
+    (``_paid_on_time_rappen``).
+
+    ``success``: Anteil der Pfade, die an jeder eigenen Faelligkeit >= 0 sind.
+    ``paid_on_time``: je Pfad der bei Faelligkeit bezahlte Betrag
+    (``_paid_on_time_rappen``), 0 .. eigener Gesamtbetrag. Deckungsgrad und
+    Fehlbetrag lesen diese Groesse -- fuer Zahlungsstroeme UND Einmalziele
+    (Auflage Abnahme 15.12.: ein Einmalziel ist ein Strom mit einer Rate; der
+    fruehere Scope-Wert plus eigene Zahlung wurde bei einem Defizit negativ).
+    """
+    if not plan_entry or scope_paths is None or not plan_entry["due_columns"]:
+        return None
+    columns = scope_paths[plan_entry["scope"]]
+    balance = scope_reserve_balance[plan_entry["scope"]] if scope_reserve_balance else None
+    if balance and any(balance):
+        columns = [[value - int(balance[c]) for value in column] for c, column in enumerate(columns)]
+    due = plan_entry["due_columns"]
+    samples = len(columns[due[-1]])
+    if samples <= 0:
+        return None
+    own_total = int(plan_entry["own_total_rappen"])
+    reached = sum(1 for k in range(samples) if all(columns[c][k] >= 0 for c in due))
+    paid = [_paid_on_time_rappen(plan_entry, columns, k) for k in range(samples)]
+    return {
+        "success_rate_pct": int(round(reached / samples * 100)),
+        "own_total_rappen": own_total,
+        "paid_on_time_p25": _percentile(paid, 0.25),
+        "paid_on_time_p50": _percentile(paid, 0.50),
+    }
+
+
+def _rank_member_key(goal_id) -> tuple:
+    """Stabiler Sortierschluessel eines Ziels in seiner Ranggruppe (S-02):
+    unabhaengig von der Eingabereihenfolge; numerische IDs numerisch."""
+    text = str(goal_id)
+    try:
+        return (0, int(text), text)
+    except (TypeError, ValueError):
+        return (1, 0, text)
+
+
+def _allocate_rank_unpaid_rappen(unpaid_rappen: int, members) -> dict:
+    """S-02 (Codex H-284/H-287): unbezahlten Betrag einer Ranggruppe EINMAL
+    ganzzahlig auf die gleichrangigen Faelligkeiten verteilen.
+
+    ``members``: (Schluessel, faelliger Betrag) je Ziel der Gruppe. Verteilt
+    wird proportional zum faelligen Betrag (abgerundet); die Restrappen gehen
+    einzeln an die groessten Bruchteile, bei Gleichstand an den hoeheren
+    Schluessel (das spaeter erfasste Ziel traegt den Restrappen). Invarianten:
+    Summe der Anteile = min(unbezahlt, Gruppenfaelligkeit); 0 <= Anteil <=
+    eigene Faelligkeit; Ergebnis unabhaengig von der Reihenfolge von
+    ``members``. Die fruehere Einzelrechnung ``unbezahlt * eigen // Gruppe``
+    rundete bei 2 x 1 Rp und 1 Rp Fehlbetrag beide Anteile auf 0 ab und
+    meldete 2 Rp bezahlt bei 1 Rp verfuegbar."""
+    ordered = sorted((key, int(due)) for key, due in members)
+    group_due = sum(due for _key, due in ordered)
+    unpaid = max(0, min(int(unpaid_rappen), group_due))
+    if unpaid <= 0 or group_due <= 0:
+        return {key: 0 for key, _due in ordered}
+    shares = {key: unpaid * due // group_due for key, due in ordered}
+    rest = unpaid - sum(shares.values())
+    # Groesster Bruchteil zuerst; Gleichstand: hoeherer Schluessel zuerst.
+    by_remainder = sorted(ordered, key=lambda item: item[0], reverse=True)
+    by_remainder.sort(key=lambda item: unpaid * item[1] % group_due, reverse=True)
+    for key, _due in by_remainder[:rest]:
+        shares[key] += 1
+    return shares
+
+
+def _paid_on_time_rappen(plan_entry: dict, columns: list[list[int]], k: int) -> int:
+    """C-H283-K01-01 (Codex): bei Faelligkeit bezahlter Betrag eines
+    Zahlungsstroms auf Pfad ``k``.
+
+    Ein Scope-Pfad hat ein Defizit erst, wenn alle Buckets leer sind
+    (``_apply_cashflow_to_bucket_values``); der Pfadwert ist dann negativ. Neu
+    unbezahlt ist in Spalte ``c`` nur der Zuwachs des Defizits gegenueber der
+    Vorspalte -- ein spaeterer Zufluss tilgt das Defizit, bezahlt aber keine
+    verpasste Rate rueckwirkend. Der Fehlbetrag trifft zuerst den eigenen Rang
+    (hoeher priorisierte Ziele im Scope gehen vor) und wird dort EINMAL je
+    Ranggruppe, Faelligkeit und Pfad ganzzahlig auf die gleichrangigen
+    Faelligkeiten verteilt (S-02, ``_allocate_rank_unpaid_rappen``): die Summe
+    der Einzelzahlungen ist der tatsaechlich bezahlte Gruppenbetrag. Ergebnis
+    0 .. eigener Gesamtbetrag."""
+    paid = 0
+    own_key = plan_entry.get("member_key")
+    members_by_column = plan_entry.get("rank_members_by_column") or {}
+    for column, own_due in plan_entry["own_by_column"].items():
+        own_due = int(own_due)
+        deficit_now = max(0, -int(columns[column][k]))
+        deficit_before = max(0, -int(columns[column - 1][k])) if column - 1 >= 0 else 0
+        new_unpaid = max(0, deficit_now - deficit_before)
+        if new_unpaid <= 0:
+            paid += own_due
+            continue
+        members = members_by_column.get(column)
+        if members is None:
+            rank_due = max(own_due, int(plan_entry["rank_by_column"].get(column) or own_due))
+            if rank_due != own_due:
+                # Fail-closed: ohne Gruppenmitglieder ist der Restrappen nicht
+                # eindeutig zuteilbar (keine stille Einzelabrundung mehr).
+                raise ValueError("rank_members_by_column fehlt fuer eine geteilte Ranggruppe")
+            members = ((own_key, own_due),)
+        own_unpaid = _allocate_rank_unpaid_rappen(new_unpaid, members)[own_key]
+        paid += own_due - own_unpaid
+    return paid
+
+
 def _recurring_outflow_total_rappen(
     goal: Goal, start_year: int, horizon_years: int,
     inflation_series_bps: list[int] | None = None,
@@ -1278,23 +1904,30 @@ def _monte_carlo_goal_summary(
     start_year: int,
     horizon_years: int,
     policy: OptimizerPolicy,
+    goal_scope: dict | None = None,
 ) -> dict:
-    # Lazy Import (Zirkular-Import-Haertung, siehe Modul-Docstring).
-    from services.portfolio_engine import (
-        _annualize_goal_amount,
-        _compute_goal_score,
-        _external_assets_inflation_value,
-        _goal_hardness_key,
-        _goal_pension_state_funded,
-        _goal_probability_factor,
-        _goal_reserve_for_goal,
-        _goal_target_wealth_rappen,
-        _goal_uses_total_scope,
-        _norm_text,
-    )
-    from services.portfolio_engine_reserve import _real_expense_value_rappen
+    helpers = _goal_metric_helpers()
+    _annualize_goal_amount = helpers._annualize_goal_amount
+    _compute_goal_score = helpers._compute_goal_score
+    _external_assets_inflation_value = helpers._external_assets_inflation_value
+    _goal_hardness_key = helpers._goal_hardness_key
+    _goal_pension_state_funded = helpers._goal_pension_state_funded
+    _goal_probability_factor = helpers._goal_probability_factor
+    _goal_reserve_for_goal = helpers._goal_reserve_for_goal
+    _goal_target_wealth_rappen = helpers._goal_target_wealth_rappen
+    _goal_uses_total_scope = helpers._goal_uses_total_scope
+    _norm_text = helpers._norm_text
+    _real_expense_value_rappen = helpers._real_expense_value_rappen
 
     index = _year_index_for_goal(goal, start_year, horizon_years)
+    # H301-02: Faelligkeit VOR der Messung gegen das Pfadende pruefen. Den Pfad
+    # verlaengert der Horizontbauer (_simulation_horizon_derivation); ist er
+    # trotzdem zu kurz, ist das Ziel nicht bewertet -- keine Spalte am
+    # Pfadende als Ersatz (vorher 100 %/Score 100/Fehlbetrag 0).
+    if not _is_recurring_outflow_goal(goal) and due_after_path_end(
+        goal.goal_type, goal.target_date, goal.horizon_years, start_year, horizon_years,
+    ):
+        return not_evaluated_summary(goal.id, goal.label, index, start_year, horizon_years)
     # Advisory goals use the advised portfolio paths. Total-wealth goals can
     # additionally consume the exact total paths (direct property, liabilities
     # and pledged assets included) built by this same Monte-Carlo run.
@@ -1307,7 +1940,15 @@ def _monte_carlo_goal_summary(
     hardness_key = _goal_hardness_key(goal)
     evaluation_note = None
     target = 0
-    outside_simulation_horizon = False
+    # K-01: Erfolg/Deckung eines Ausgabenziels auf seinem Scope-Pfad (mit den
+    # Abfluessen aller Ziele bis und mit eigenem Rang). Fehlt der Scope (direkte
+    # Alt-Aufrufer ohne Plan), gilt die bisherige Rechnung.
+    scope_result = _goal_scope_success(
+        (goal_scope or {}).get("plan", {}).get(str(goal.id)),
+        (goal_scope or {}).get("paths"),
+        (goal_scope or {}).get("reserve_balance"),
+    )
+    shortfall_p25 = None
     # 2026-07-24 (goals-1, Formel-Audit): siehe Kommentar an der Verzweigung
     # unten -- ein Flag statt der Bedingung zweimal zu wiederholen, weil sie
     # auch den pessimistic_shortfall_rappen-Block betrifft.
@@ -1388,12 +2029,8 @@ def _monte_carlo_goal_summary(
                 inflation_series_bps if str(getattr(goal, "value_mode", "") or "").strip().lower() == "real" else None,
             )
             if in_horizon_total <= 0:
-                target = max(1, int(target))
-                success_rate_pct = 0
-                funded_ratio_p50 = 0.0
-                score = 0
-                outside_simulation_horizon = True
-                evaluation_note = f"Ziel liegt ausserhalb des aktuellen Simulationshorizonts (Horizont: {horizon_years} Jahre)."
+                # H301-02: keine Faelligkeit im Pfad -> nicht bewertet (vorher 0 % als Ersatz).
+                return not_evaluated_summary(goal.id, goal.label, index, start_year, horizon_years)
             else:
                 # KEINE zweite Gewichtung: in_horizon_total kommt aus dem
                 # gemeinsamen Enumerator und traegt probability_pct bereits
@@ -1401,8 +2038,18 @@ def _monte_carlo_goal_summary(
                 # auf die Summe angewandt und mit int() abgeschnitten --
                 # daher die Divergenz 100 vs. 101 Rappen zum Solver.
                 target = max(1, in_horizon_total)
-                success_rate_pct = int(round(sum(1 for value in scaled_values if value >= target) / max(1, len(scaled_values)) * 100))
-                funded_ratio_p50 = round(p50 / target, 4)
+                if scope_result is not None:
+                    # K-01: frueher Endvermoegen OHNE Entnahmen gegen die
+                    # Ratensumme -- jetzt jede Rate auf dem Pfad mit Abfluessen.
+                    # C-H283-K01-01: Deckungsgrad eines Zahlungsstroms = bei
+                    # Faelligkeit bezahlter Betrag / faelliger Betrag (0..100 %);
+                    # ein spaeter Zufluss heilt keine verpasste Rate.
+                    success_rate_pct = scope_result["success_rate_pct"]
+                    funded_ratio_p50 = round(min(1.0, scope_result["paid_on_time_p50"] / target), 4)
+                    shortfall_p25 = scope_result["paid_on_time_p25"]
+                else:
+                    success_rate_pct = int(round(sum(1 for value in scaled_values if value >= target) / max(1, len(scaled_values)) * 100))
+                    funded_ratio_p50 = round(max(0.0, p50 / target), 4)
                 funded_ratio_pct = max(0, min(200, int(round(funded_ratio_p50 * 100))))
                 score = _compute_goal_score(
                     success_rate_pct=success_rate_pct,
@@ -1423,15 +2070,35 @@ def _monte_carlo_goal_summary(
                     )
         else:
             target = max(1, int(target))
-            success_rate_pct = int(round(sum(1 for value in scaled_values if value >= target) / max(1, len(scaled_values)) * 100))
-            funded_ratio_p50 = round(p50 / target, 4)
+            if scope_result is not None:
+                # K-01: Einmalziel nach den Abfluessen hoeher priorisierter Ziele.
+                # Auflage Abnahme 15.12.: Deckungsgrad wie beim Zahlungsstrom
+                # = bei Faelligkeit bezahlt / faellig (0..100 %). Vorher
+                # Scope-Wert plus eigene Zahlung: bei einem Defizit aus
+                # anderen Abfluessen negativ (-2.67) und der Fehlbetrag
+                # groesser als das Ziel (1.1 Mio. bei 300'000).
+                success_rate_pct = scope_result["success_rate_pct"]
+                funded_ratio_p50 = round(min(1.0, scope_result["paid_on_time_p50"] / target), 4)
+                shortfall_p25 = scope_result["paid_on_time_p25"]
+            else:
+                success_rate_pct = int(round(sum(1 for value in scaled_values if value >= target) / max(1, len(scaled_values)) * 100))
+                funded_ratio_p50 = round(max(0.0, p50 / target), 4)
             funded_ratio_pct = max(0, min(200, int(round(funded_ratio_p50 * 100))))
             score = _compute_goal_score(
                 success_rate_pct=success_rate_pct,
                 funded_ratio_pct=funded_ratio_pct,
                 hardness_key=hardness_key,
             )
-    elif goal_type in ("Kapitalerhalt", "Vermoegensziel"):
+    elif goal_type in _WEALTH_GOAL_TYPES:
+        # A-6: Vermoegensziel nach den Abfluessen hoeher (und gleich)
+        # priorisierter Ausgabenziele -- Scope-Pfad statt Hauptpfad, auch fuer
+        # den Gesamtvermoegens-Pfad. Fehlt ein Scope, gilt der Hauptpfad.
+        wealth_scope = (goal_scope or {}).get("plan", {}).get(str(goal.id))
+        if wealth_scope is not None:
+            scaled_values = list(goal_scope["paths"][wealth_scope["scope"]][index])
+            p10, p25, p50, p90 = (_percentile(scaled_values, q) for q in (0.10, 0.25, 0.50, 0.90))
+            if total_path_values_by_year is not None and goal_scope.get("total_paths"):
+                total_path_values_by_year = goal_scope["total_paths"][wealth_scope["scope"]]
         probability_factor = _goal_probability_factor(goal)
         target = int(round(
             _goal_target_wealth_rappen(goal, index, inflation_series_bps)
@@ -1544,12 +2211,19 @@ def _monte_carlo_goal_summary(
         pessimistic_shortfall_rappen = 0
     else:
         median_achievement_pct = max(0, min(100, int(round(funded_ratio_p50 * 100))))
-        pessimistic_shortfall_rappen = (
-            max(0, int(target))
-            if outside_simulation_horizon
-            else max(0, int(target) - int(p25))
-        )
+        pessimistic_shortfall_rappen = max(0, int(target) - int(p25 if shortfall_p25 is None else shortfall_p25))
+        if goal_type in ("Einmalige_Ausgabe", "Wiederkehrende_Ausgabe", "Pensionsausgabe"):
+            # Ein Ausgabenziel kann hoechstens um den faelligen Betrag verfehlt werden.
+            pessimistic_shortfall_rappen = min(max(0, int(target)), pessimistic_shortfall_rappen)
 
+    # A-7 Auflage (Codex H-287, #1050): ein Ausgabenziel mit Bezug
+    # "Gesamtvermoegen" wird -- wie im Solver -- auf dem Beratungsvermoegen
+    # bewertet; externes Vermoegen deckt keine Ausgabe des Beratungsportfolios.
+    # Die Zeile sagt das ausdruecklich, statt den gewaehlten Bezug still zu
+    # uebergehen. Zahlen unveraendert.
+    basis_note = expense_goal_advisory_basis_note(goal)
+    if basis_note:
+        evaluation_note = " ".join(part for part in (evaluation_note, basis_note) if part)
     return {
         "goal_id": goal.id,
         "label": goal.label,
@@ -1558,13 +2232,54 @@ def _monte_carlo_goal_summary(
         "funded_ratio_p50": funded_ratio_p50,
         "median_achievement_pct": median_achievement_pct,
         "pessimistic_shortfall_rappen": pessimistic_shortfall_rappen,
+        # H-310c (7.1): Bezugsgroesse des Fehlbetrags (Zielbetrag bzw. Summe aller Zahlungen, nominal).
+        "shortfall_reference_rappen": None if goal_type in ("Renditeziel", "Maximierung") else int(target),
         "projected_value_p10_rappen": p10,
         "projected_value_p25_rappen": p25,
         "projected_value_p50_rappen": p50,
         "projected_value_p90_rappen": p90,
         "score": max(0, min(100, score)),
         "evaluation_note": evaluation_note,
+        "evaluation_status": GOAL_EVALUATED,
+        "not_evaluated_reason": None,
     }
+
+
+def _first_depletion_offset(path: list[int], has_start: bool) -> int | None:
+    """#96: erster Jahres-Offset mit aufgezehrtem Vermoegen (Pfad-Total <= 0).
+    H-224: ohne Startbestand ist Offset 0 kein "Aufzehren" (nichts da)."""
+    return next((offset for offset, value in enumerate(path) if value <= 0 and (offset > 0 or has_start)), None)
+
+
+def _plan_scope_index(goal_scope_outflows: list[list[int]]) -> int | None:
+    """A-3: Index des Plan-Scopes (Abfluesse aller Ausgabenziele). Die Scopes
+    sind kumulativ nach Rang, der des niedrigsten Rangs hat die groesste
+    Abflusssumme. None ohne Ausgabenziel mit Abfluss im Horizont."""
+    if not goal_scope_outflows:
+        return None
+    index = max(range(len(goal_scope_outflows)), key=lambda i: sum(goal_scope_outflows[i]))
+    return index if sum(goal_scope_outflows[index]) > 0 else None
+
+
+def _depletion_offsets_from_columns(columns: list[list[int]], start_flags: list[bool]) -> list[int | None]:
+    """A-3: Verzehr-Offsets je Pfad aus spaltenweise gespeicherten Pfadwerten."""
+    return [
+        _first_depletion_offset([column[k] for column in columns if len(column) > k], start_flags[k])
+        for k in range(len(start_flags))
+    ]
+
+
+# A-3-Auflage (Codex H-284 / H-287): Kalenderkonvention des Verzehrjahrs,
+# ausdruecklich. Spalte ``c`` eines Pfads ist der Stand NACH Wertentwicklung
+# und Zahlungen des Kalenderjahres ``start_year + c - 1`` (Spalte 0 = Stand am
+# Stichtag). Der Offset ist die erste Spalte mit Pfad-Total <= 0; ausgewiesen
+# wird ``start_year + Offset`` = das erste Kalenderjahr, zu dessen BEGINN das
+# Vermoegen aufgebraucht ist. Der Abfluss, der es aufbraucht, faellt ins
+# Vorjahr -- und ist dort nur dann ganz bezahlt, wenn der Pfad genau bei 0
+# endet (5 Raten aus 500'000 -> 2031, alle bezahlt; 3 x 400'000 aus 800'000 ->
+# 2029, die Rate 2028 ist ungedeckt). Das Jahr ist kein weiterer bezahlter
+# Jahresabfluss. Oberflaeche: "(ab Anfang JJJJ)".
+DEPLETION_YEAR_CONVENTION = "first_calendar_year_starting_depleted"
 
 
 def _sequence_of_returns_depletion(
@@ -1577,12 +2292,121 @@ def _sequence_of_returns_depletion(
     schneller auf. In der Akkumulation (keine Netto-Entnahmen) ist die Quote ~0%.
 
     depletion_offsets: pro Simulation der Jahres-Offset der ersten Erschoepfung
-    (Pfad-Total <= 0) oder None, wenn der Pfad nie erschoepft."""
+    (Pfad-Total <= 0) oder None, wenn der Pfad nie erschoepft.
+
+    Jahr nach ``DEPLETION_YEAR_CONVENTION``: ``start_year + Offset`` ist das
+    erste Kalenderjahr, zu dessen Beginn das Vermoegen aufgebraucht ist (Stand
+    Ende Vorjahr <= 0) -- nicht das Jahr des letzten Abflusses."""
     n = max(1, len(depletion_offsets))
     depleted = sorted(offset for offset in depletion_offsets if offset is not None)
     probability_pct = int(round(len(depleted) / n * 100))
     median_year = (start_year + int(depleted[len(depleted) // 2])) if depleted else None
     return probability_pct, median_year
+
+
+# CCX-P3-FX (eine Simulation fuer App und Bericht): reine Memoisierung der
+# deterministischen Monte-Carlo-Funktion. Der Schluessel ist ein kanonischer
+# Fingerabdruck ALLER Eingaben (ORM-Spalten, Dataclasses, Listen/Dicts, exakte
+# Float-Darstellung) plus Bewertungsstichtag und Modellversion -- identische
+# Eingaben ergeben per Definition identische Pfade (fester Seed), jede Aenderung
+# eines Inputs ergibt einen neuen Schluessel. Keine Fachaenderung: Laeufe,
+# Seed, Horizont und Estimand bleiben unveraendert; der persistente,
+# invalidierbare Artefakt-Speicher ist PERF-RC-01.
+_MC_MEMO_LIMIT = 32
+_MC_MEMO: "OrderedDict[str, dict]" = OrderedDict()
+_MC_MEMO_LOCK = threading.Lock()
+_MC_MEMO_STATS = {"hits": 0, "misses": 0}
+
+
+def _mc_fingerprint(value):
+    """Kanonische, typtreue Darstellung fuer den Memo-Schluessel."""
+    if value is None or isinstance(value, (bool, int, str)):
+        return [type(value).__name__, value]
+    if isinstance(value, float):
+        return ["float", repr(value)]
+    if isinstance(value, dict):
+        # Schluessel typtreu ({1: x} != {"1": x}); Ordnung ueber die kanonische Form.
+        items = [[_mc_fingerprint(k), _mc_fingerprint(v)] for k, v in value.items()]
+        return ["dict", sorted(items, key=lambda item: json.dumps(item[0], sort_keys=True))]
+    if isinstance(value, (list, tuple)):
+        return [type(value).__name__, [_mc_fingerprint(v) for v in value]]
+    if is_dataclass(value):
+        return [type(value).__name__, [[f.name, _mc_fingerprint(getattr(value, f.name))] for f in fields(value)]]
+    table = getattr(value, "__table__", None)
+    if table is not None:
+        return [table.name, [[c.name, _mc_fingerprint(getattr(value, c.key, None))] for c in table.columns]]
+    raise TypeError(f"Monte-Carlo-Input ohne kanonischen Fingerabdruck: {type(value).__name__}")
+
+
+# Module, deren Namensraum die Simulation liest (Funktionen, Konstanten). Ihr
+# Zustand ist Teil des Schluessels: wird eine Funktion oder Konstante ersetzt
+# (z. B. Modellversion, Drawdown-Verfeinerung, Pfadzahl), entsteht ein neuer
+# Schluessel -- nie ein alter Treffer.
+_MC_ENVIRONMENT_MODULES = (
+    "services.portfolio_engine_mc_simulation", "services.portfolio_engine",
+    "services.portfolio_engine_gesamtvermoegen", "services.portfolio_engine_reserve",
+    "services.drawdown_refinement", "services.return_moments", "services.reserve_funding_ledger",
+    "services.cashflow_timeline", "services.calendar_horizon", "services.mortality.horizon",
+    "services.risk_scoring", "services.valuation_clock",
+)
+
+
+def _mc_environment_fingerprint() -> list:
+    out = []
+    for name in _MC_ENVIRONMENT_MODULES:
+        module = sys.modules.get(name)
+        if module is None:
+            out.append([name, None])
+            continue
+        out.append([name, hashlib.sha256(repr(sorted(
+            (key, id(value)) for key, value in vars(module).items() if not key.startswith("__")
+        )).encode("ascii")).hexdigest()])
+    return out
+
+
+def memoized_allocation_monte_carlo(**kwargs) -> dict:
+    """Memoisiert ``_run_allocation_monte_carlo`` (siehe oben)."""
+    try:
+        key_payload = json.dumps(
+            [valuation_date().isoformat(), _mc_environment_fingerprint(), _mc_fingerprint(kwargs)],
+            sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+        )
+    except TypeError:
+        _MC_MEMO_STATS["misses"] += 1
+        return _run_allocation_monte_carlo(**kwargs)
+    # Memo-Schluessel ist der kanonische Text selbst (kein Evidenz-Hash).
+    key = key_payload
+    with _MC_MEMO_LOCK:
+        cached = _MC_MEMO.get(key)
+        if cached is not None:
+            _MC_MEMO.move_to_end(key)  # LRU: zuletzt genutzt bleibt
+    if cached is not None:
+        _MC_MEMO_STATS["hits"] += 1
+        return copy.deepcopy(cached)
+    _MC_MEMO_STATS["misses"] += 1
+    result = _run_allocation_monte_carlo(**kwargs)
+    with _MC_MEMO_LOCK:
+        _MC_MEMO[key] = copy.deepcopy(result)
+        _MC_MEMO.move_to_end(key)
+        while len(_MC_MEMO) > _MC_MEMO_LIMIT:
+            _MC_MEMO.popitem(last=False)  # am laengsten ungenutzter Eintrag
+    return result
+
+
+_STRATEGY_BASE_RAPPEN = 100_000_000  # rechnerische Basis (CHF 1 Mio.) fuer Jahr-1-Kennzahlen ohne Bestand
+
+
+def _strategy_growth_factor(weights: dict[str, int], growth: dict[str, float]) -> float:
+    """H-224: Marktfaktor einer Strategie ohne Bestand (gewichtetes Mittel der
+    Bucket-Wachstumsfaktoren). Ohne Gewichte neutral (1.0) statt Totalverlust."""
+    total = sum(max(0, int(w)) for w in weights.values())
+    if total <= 0:
+        return 1.0
+    return sum(max(0, int(weights.get(k, 0))) * growth[k] for k in growth) / total
+
+
+def _strategy_year_one_values(factor: float) -> tuple[int, int]:
+    return _STRATEGY_BASE_RAPPEN, int(round(_STRATEGY_BASE_RAPPEN * factor))
 
 
 def _run_allocation_monte_carlo(
@@ -1608,7 +2432,28 @@ def _run_allocation_monte_carlo(
     total_liabilities_rappen: int = 0,
     external_foundation_projection: dict | None = None,
     reserve_release_series_rappen=None,
+    reserve_ledger=None,
+    wealth_tax_contract=None,
+    cost_basis: dict | None = None,
 ) -> dict:
+    """``cost_basis`` (R-00c, H-307 Q2): Kostenbasis des Mandats
+    (``core.fee_agreement.forecast_cost_basis``). Mit Gebuehrenvereinbarung zahlt jeder
+    Beratungs-Pfad (SOLL, IST, Scopes) nach dem Wachstum und vor Steuer und
+    Cashflow den Jahressatz auf sein Vermoegen zu Jahresbeginn; die
+    Gesamtvermoegens-Pfade tragen den Betrag ihres Beratungs-Pfads. Markt-
+    kennzahlen (TWR, VaR, Drawdown) sind damit nach Mandatskosten. Ohne
+    Vereinbarung (brutto) bitidentisch wie bisher, gleicher Zufallsstrom.
+
+    ``wealth_tax_contract`` (A-4, H-283 §3): ``wealth_cashflows.
+    ReportWealthTaxContract`` -- dieselbe Steuer wie im Optimierer (nach dem
+    Wachstum, vor dem Cashflow, nur auf positivem Pfadvermoegen) auf SOLL-,
+    IST- und Ziel-Scope-Pfaden; die Gesamtvermoegens-Pfade tragen den Betrag
+    ihres Beratungs-Pfads. Die ersetzte statische Steuerscheibe wird aus dem
+    Cashflow genommen wie in der Solver-Serie. ``None`` (kein Steuersitz bzw.
+    keine effektive Steuer): bitidentisch wie bisher, keine zusaetzliche
+    Zufallszahl. Marktkennzahlen (TWR, VaR/CVaR, Verlustwahrscheinlichkeit,
+    Max Drawdown) bleiben Marktgroessen vor Steuern, wie sie vor Cashflows
+    gemessen werden."""
     # Lazy Import (Zirkular-Import-Haertung, siehe Modul-Docstring).
     from services.portfolio_engine import (
         BUCKET_FIELDS,
@@ -1661,12 +2506,17 @@ def _run_allocation_monte_carlo(
     ]
     n_assets = len(BUCKET_FIELDS)
     transaction_cost_bps = _simulation_transaction_cost_bps(simulation_prefs)
+    fee_rate = annual_cost_rate(cost_basis)  # R-00c; bewusst nicht im Seed (gepaart)
+    fee_on_reserve = forecast_fee_on_reserve(cost_basis)  # H-310c (6.3): SOLL zahlt auch auf das Reservekonto
     target_start_total = int(target_total_rappen if target_total_rappen is not None else advisory_summary.total_rappen)
     target_start_values = _target_bucket_values(target_start_total, targets)
     # RESERVE-FUNDING-LEDGER-001: Reservekonto, siehe _external_reserve_account.
+    if reserve_ledger is not None and reserve_release_series_rappen is None:
+        reserve_release_series_rappen = reserve_ledger.release_series_rappen
     reserve_releases, reserve_balance = _external_reserve_account(
         advisory_summary, target_total_rappen, reserve_release_series_rappen, horizon_years,
     )
+    goal_releases = _goal_release_series(reserve_ledger, horizon_years)
     # C3: Sub-Allocation in den MC-Seed aufnehmen, damit Aenderungen der
     # tatsaechlichen Sub-Verteilung (z.B. EM-Tilt aktiviert) zu einer
     # neuen, deterministisch reproduzierbaren Pfadschar fuehren.
@@ -1772,6 +2622,50 @@ def _run_allocation_monte_carlo(
     # Vermoegens-Erschoepfung (Pfad-Total <= 0) oder None.
     target_depletion_offsets: list[int | None] = []
     current_depletion_offsets: list[int | None] = []
+    target_start_flags: list[bool] = []
+    current_start_flags: list[bool] = []
+    # K-01: je eindeutigem Rang-Scope ein Pfad MIT den Zielabfluessen.
+    goal_scope_outflows, goal_scope_plan, goal_scope_excluded = _goal_scope_outflow_plan(
+        goals,
+        start_year=start_year,
+        horizon_years=horizon_years,
+        inflation_series_bps=goal_inflation_series_bps,
+        released_goal_ids=frozenset(goal_id for goal_id, series in goal_releases.items() if any(series)),
+    )
+    # A-7: SOLL-Scope-Pfade erhalten wie im Solver (ScopeReplayInputs.
+    # _scope_cashflow) keine Freigaben der Ziele ausserhalb des Scopes;
+    # gedeckelt auf die tatsaechlich freigegebene Jahressumme.
+    scope_releases = [
+        [
+            reserve_releases[t] - min(reserve_releases[t], sum(goal_releases[g][t] for g in excluded))
+            for t in range(horizon_years)
+        ]
+        for excluded in goal_scope_excluded
+    ]
+    # A-10: die Tranche eines Ziels ausserhalb des Scopes steht dem Scope auch
+    # VOR ihrer Freigabe nicht zu (Solver: nie im Scope-Vermoegen).
+    scope_pending_withheld = [
+        _scope_pending_withheld(reserve_releases, kept, horizon_years + 1) for kept in scope_releases
+    ]
+    scope_reserve_balance = [
+        [reserve_balance[c] - pending[c] for c in range(horizon_years + 1)] for pending in scope_pending_withheld
+    ]
+    target_scope_by_year: list[list[list[int]]] = [
+        [[] for _ in range(horizon_years + 1)] for _ in goal_scope_outflows
+    ]
+    current_scope_by_year: list[list[list[int]]] = [
+        [[] for _ in range(horizon_years + 1)] for _ in goal_scope_outflows
+    ]
+    scope_rebalance = (rebalance_mode, targets, minimums, maximums, transaction_cost_bps)
+    # A-6: dieselben Scopes auf den Gesamtvermoegens-Pfaden (F23), fuer
+    # Gesamtvermoegensziele und den Gesamtvermoegens-Faecher (Plan-Scope, A-3).
+    total_scope_count = len(goal_scope_outflows) if total_summary is not None else 0
+    total_target_scope_by_year: list[list[list[int]]] = [
+        [[] for _ in range(horizon_years + 1)] for _ in range(total_scope_count)
+    ]
+    total_current_scope_by_year: list[list[list[int]]] = [
+        [[] for _ in range(horizon_years + 1)] for _ in range(total_scope_count)
+    ]
 
     for _simulation_idx in range(simulations):
         current_values = {key: max(0, int(advisory_summary.amounts_rappen.get(key, 0))) for key in BUCKET_FIELDS}
@@ -1830,9 +2724,36 @@ def _run_allocation_monte_carlo(
             total_target_deficit = 0
         current_by_year[0].append(sum(current_values.values()) - current_deficit)
         target_by_year[0].append(sum(target_values.values()) - target_deficit + reserve_balance[0])
+        target_scope_states = [[dict(target_values), target_deficit] for _ in goal_scope_outflows]
+        current_scope_states = [[dict(current_values), current_deficit] for _ in goal_scope_outflows]
+        for scope_idx in range(len(goal_scope_outflows)):
+            target_scope_by_year[scope_idx][0].append(target_by_year[0][-1] - scope_pending_withheld[scope_idx][0])
+            current_scope_by_year[scope_idx][0].append(current_by_year[0][-1])
+        total_target_scope_states = [[dict(total_target_values), total_target_deficit] for _ in range(total_scope_count)]
+        total_current_scope_states = [[dict(total_current_values), total_current_deficit] for _ in range(total_scope_count)]
+        for scope_idx in range(total_scope_count):
+            total_target_scope_by_year[scope_idx][0].append(total_target_by_year[0][-1] - scope_pending_withheld[scope_idx][0])
+            total_current_scope_by_year[scope_idx][0].append(total_current_by_year[0][-1])
 
         current_start = max(1, sum(current_values.values()))
         target_start = max(1, sum(target_values.values()))
+        # H-224 (Engine-Vollaudit): ohne Bestand (Startwert 0, z.B. Aufbau-Mandat
+        # ab null, oder ein durch Entnahmen aufgezehrter Pfad) ist post/pre
+        # = 0/1 -- der Markt-Index fiel auf 0 und blieb dort: Max Drawdown,
+        # VaR/CVaR, Verlustwahrscheinlichkeit 100 % und TWR -100 % fuer JEDE
+        # Allokation, selbst reine Liquiditaet. Ohne Bestand misst der Faktor
+        # die Strategie selbst: gewichtete Bucket-Wachstumsfaktoren mit den
+        # SOLL-Gewichten bzw. den IST-Startgewichten. Mit Bestand bleibt jede
+        # Kennzahl bit-identisch (gleicher Zufallsstrom, gleiche Formel).
+        target_strategy_weights = {key: max(0, int(targets.get(key, 0))) for key in BUCKET_FIELDS}
+        current_strategy_weights = (
+            {key: int(current_values[key]) for key in BUCKET_FIELDS}
+            if sum(current_values.values()) > 0 else dict(target_strategy_weights)
+        )
+        target_has_start = sum(target_values.values()) > 0
+        current_has_start = sum(current_values.values()) > 0
+        target_year1_factor = 1.0
+        current_year1_factor = 1.0
         # #AA-4 (2026-06-12): Marktwert nach Jahr-1-Wachstum, VOR Cashflow —
         # Basis fuer cashflow-bereinigte 1-Jahres-VaR/CVaR/Loss-Prob. Eine
         # Einzahlung ist kein Markt-Gewinn und darf das Verlustrisiko nicht
@@ -1864,8 +2785,11 @@ def _run_allocation_monte_carlo(
         current_market_path = [current_market_index]
 
         for year_index, contribution in enumerate(cashflow_projection_series_rappen, start=1):
-            target_pre_growth = max(1, sum(target_values.values()))
-            current_pre_growth = max(1, sum(current_values.values()))
+            target_pre_raw = sum(target_values.values())
+            current_pre_raw = sum(current_values.values())
+            target_pre_growth = max(1, target_pre_raw)
+            current_pre_growth = max(1, current_pre_raw)
+            year_growth: dict[str, float] = {}
             # Draw n_assets independent standard normals, then correlate via Cholesky: Z = L * W
             indep = [rng.gauss(0.0, 1.0) for _ in range(n_assets)]
             corr = [sum(chol[i][j] * indep[j] for j in range(i + 1)) for i in range(n_assets)]
@@ -1886,57 +2810,108 @@ def _run_allocation_monte_carlo(
                 growth_factor = math.exp(
                     log_location + log_scale * corr[idx]
                 )
+                year_growth[key] = growth_factor
                 current_values[key] = int(round(max(0, current_values[key]) * growth_factor))
                 target_values[key] = int(round(max(0, target_values[key]) * growth_factor))
                 if total_current_values is not None:
                     total_current_values[key] = int(round(max(0, total_current_values[key]) * growth_factor))
                     total_target_values[key] = int(round(max(0, total_target_values[key]) * growth_factor))
 
+            # R-00c: Mandatskosten nach dem Wachstum (Satz auf Jahresbeginn).
+            target_fee_paid: list[int] = []
+            current_fee_paid: list[int] = []
+            if fee_rate:
+                # H-310c (6.3): Basis wie der Kostenausweis -- das ganze
+                # Beratungsvermoegen, im SOLL Strategiepfad plus Reservekonto
+                # zu Jahresbeginn (Regel v2; v1-Laeufe unveraendert).
+                target_fee_base = target_pre_raw + (reserve_balance[year_index - 1] if fee_on_reserve else 0)
+                target_deficit += _deduct_annual_fee(target_values, target_fee_base, fee_rate, paid_out=target_fee_paid)
+                current_deficit += _deduct_annual_fee(current_values, current_pre_raw, fee_rate, paid_out=current_fee_paid)
+                if total_current_values is not None:
+                    total_current_deficit += _deduct_annual_fee(total_current_values, 0, 0.0, current_fee_paid)
+                    total_target_deficit += _deduct_annual_fee(total_target_values, 0, 0.0, target_fee_paid)
             target_post_growth = sum(target_values.values())
             current_post_growth = sum(current_values.values())
             # #AA-5: Jahres-Marktfaktor (post-growth / pre-growth, beide VOR Cashflow)
             # geometrisch akkumulieren. Transaktionskosten heben sich im Verhaeltnis
             # auf -> TWR ist brutto-of-Rebalancing-Kosten (Kosten-Drag 2. Ordnung).
-            target_twr_product *= target_post_growth / target_pre_growth
-            current_twr_product *= current_post_growth / current_pre_growth
+            target_factor = (
+                target_post_growth / target_pre_growth if target_pre_raw > 0
+                else _strategy_growth_factor(target_strategy_weights, year_growth)
+            )
+            current_factor = (
+                current_post_growth / current_pre_growth if current_pre_raw > 0
+                else _strategy_growth_factor(current_strategy_weights, year_growth)
+            )
+            target_twr_product *= target_factor
+            current_twr_product *= current_factor
             # #AA-10: derselbe Markt-Faktor, aber als eigener Pfad verkettet
             # (statt nur zum Endprodukt) -- fuer den Peak-to-Trough-Drawdown
             # brauchen wir die Zwischenwerte pro Jahr, nicht nur das Ergebnis.
-            target_market_index *= target_post_growth / target_pre_growth
-            current_market_index *= current_post_growth / current_pre_growth
+            target_market_index *= target_factor
+            current_market_index *= current_factor
             target_market_path.append(target_market_index)
             current_market_path.append(current_market_index)
             if year_index == 1:
                 # #AA-4: Marktwert nach Wachstum, VOR Cashflow/Rebalancing erfassen.
                 target_year1_market_value = target_post_growth
                 current_year1_market_value = current_post_growth
+                target_year1_factor = target_factor
+                current_year1_factor = current_factor
+
+            # A-4: Steuer nach dem Wachstum, vor dem Cashflow (Solver-Reihenfolge).
+            target_replaced_tax = current_replaced_tax = 0
+            if wealth_tax_contract is not None:
+                tax_year = year_index - 1
+                target_tax_paid = _deduct_path_wealth_tax(
+                    target_values, target_deficit, wealth_tax_contract, tax_year,
+                )
+                current_tax_paid = _deduct_path_wealth_tax(
+                    current_values, current_deficit, wealth_tax_contract, tax_year,
+                )
+                if total_current_values is not None:
+                    total_current_deficit += _deduct_amount_from_bucket_values(
+                        total_current_values, current_tax_paid,
+                    )
+                    total_target_deficit += _deduct_amount_from_bucket_values(
+                        total_target_values, target_tax_paid,
+                    )
+                # Auflage Abnahme 15.12.: SOLL mit derselben Steuerbasis wie
+                # IST -- inklusive Reservekonto (Kontostand zu Jahresbeginn).
+                target_replaced_tax = wealth_tax_contract.replaced_tax_rappen(
+                    tax_year, current=False, reserve_rappen=reserve_balance[tax_year],
+                )
+                current_replaced_tax = wealth_tax_contract.replaced_tax_rappen(tax_year, current=True)
 
             # DECUM-DEFICIT-001: each path passes its OWN outstanding deficit
             # counter so a positive contribution nets against it debt-first,
             # matching the deterministic _simulate_bucket_path convention.
             # The four counters never cross-contaminate: each is threaded
             # through independently for its own values dict.
+            # A-4: die ersetzte statische Steuerscheibe raus wie in der
+            # Solver-Serie (``int(total) - int(tax_component)``); ohne
+            # Steuervertrag ist sie 0 und jede Zahl bitidentisch.
             current_deficit += _apply_cashflow_to_bucket_values(
-                current_values, int(contribution or 0), current_deficit
+                current_values, int(contribution or 0) - current_replaced_tax, current_deficit
             )
             target_deficit += _apply_cashflow_to_bucket_values(
                 target_values,
-                int(contribution or 0) + reserve_releases[year_index - 1],
+                int(contribution or 0) - target_replaced_tax + reserve_releases[year_index - 1],
                 target_deficit,
             )
             if total_current_values is not None:
                 total_current_deficit += _apply_cashflow_to_bucket_values(
-                    total_current_values, int(contribution or 0), total_current_deficit
+                    total_current_values, int(contribution or 0) - current_replaced_tax, total_current_deficit
                 )
                 total_target_deficit += _apply_cashflow_to_bucket_values(
-                    total_target_values, int(contribution or 0), total_target_deficit
+                    total_target_values, int(contribution or 0) - target_replaced_tax, total_target_deficit
                 )
 
             if rebalance_mode in ("bands", "calendar"):
-                target_weights = _weights_from_bucket_values(target_values)
+                band_total = sum(max(0, int(target_values.get(k, 0))) for k in BUCKET_FIELDS)
                 breached = [
                     key for key in BUCKET_FIELDS
-                    if target_weights[key] < int(minimums.get(key, 0)) or target_weights[key] > int(maximums.get(key, 0))
+                    if _bucket_outside_band(target_values, band_total, key, minimums, maximums)
                 ]
                 if rebalance_mode == "calendar" or breached:
                     target_values, rebal_turnover = _rebalance_bucket_values_to_targets(target_values, targets)
@@ -1949,10 +2924,10 @@ def _run_allocation_monte_carlo(
                                 target_values[key] * (1 - cost_rappen / total_after)
                             )))
                 if total_target_values is not None:
-                    total_target_weights = _weights_from_bucket_values(total_target_values)
+                    total_band_total = sum(max(0, int(total_target_values.get(k, 0))) for k in BUCKET_FIELDS)
                     total_breached = [
                         key for key in BUCKET_FIELDS
-                        if total_target_weights[key] < int(minimums.get(key, 0)) or total_target_weights[key] > int(maximums.get(key, 0))
+                        if _bucket_outside_band(total_target_values, total_band_total, key, minimums, maximums)
                     ]
                     if rebalance_mode == "calendar" or total_breached:
                         total_target_values, total_rebal_turnover = _rebalance_bucket_values_to_targets(total_target_values, targets)
@@ -1968,21 +2943,77 @@ def _run_allocation_monte_carlo(
             target_by_year[year_index].append(
                 sum(target_values.values()) - target_deficit + reserve_balance[year_index]
             )
+            # A-4 x A-7: jeder Scope-Pfad zahlt die Steuer auf SEINEM Vermoegen
+            # (nach Wachstum, vor Cashflow); der Betrag geht unten an den
+            # Gesamtvermoegens-Pfad desselben Scopes (Regel der Hauptpfade).
+            scope_tax = None if wealth_tax_contract is None else (wealth_tax_contract, year_index - 1)
+            target_scope_tax_paid = [0] * len(goal_scope_outflows)
+            current_scope_tax_paid = [0] * len(goal_scope_outflows)
+            target_scope_fee_paid: list[list[int]] = [[] for _ in goal_scope_outflows]
+            current_scope_fee_paid: list[list[int]] = [[] for _ in goal_scope_outflows]
+            for scope_idx, outflows in enumerate(goal_scope_outflows):
+                outflow = int(outflows[year_index - 1])
+                t_state = target_scope_states[scope_idx]
+                target_scope_tax_paid[scope_idx] = _scope_year_step(
+                    t_state, year_growth,
+                    int(contribution or 0) - target_replaced_tax + scope_releases[scope_idx][year_index - 1] - outflow,
+                    rebalance=scope_rebalance, tax=scope_tax,
+                    fee_rate=fee_rate, fee_out=target_scope_fee_paid[scope_idx],
+                    fee_base_extra=reserve_balance[year_index - 1] if fee_on_reserve else 0,
+                )
+                target_scope_by_year[scope_idx][year_index].append(
+                    sum(t_state[0].values()) - t_state[1] + scope_reserve_balance[scope_idx][year_index]
+                )
+                c_state = current_scope_states[scope_idx]
+                current_scope_tax_paid[scope_idx] = _scope_year_step(
+                    c_state, year_growth, int(contribution or 0) - current_replaced_tax - outflow,
+                    rebalance=None, tax=scope_tax,
+                    fee_rate=fee_rate, fee_out=current_scope_fee_paid[scope_idx],
+                )
+                current_scope_by_year[scope_idx][year_index].append(sum(c_state[0].values()) - c_state[1])
             if total_current_values is not None:
-                total_current_by_year[year_index].append(
-                    sum(total_current_values.values())
-                    - total_current_deficit
-                    + foundation_property_series[year_index]
+                foundation_net = (
+                    foundation_property_series[year_index]
                     + foundation_pledged_asset_series[year_index]
                     - foundation_liability_series[year_index]
+                )
+                total_current_by_year[year_index].append(
+                    sum(total_current_values.values()) - total_current_deficit + foundation_net
                 )
                 total_target_by_year[year_index].append(
-                    sum(total_target_values.values())
-                    - total_target_deficit
-                    + foundation_property_series[year_index]
-                    + foundation_pledged_asset_series[year_index]
-                    - foundation_liability_series[year_index]
+                    sum(total_target_values.values()) - total_target_deficit + foundation_net
                 )
+                # A-6: Gesamtvermoegens-Scope-Pfade wie der Gesamtpfad oben
+                # (Cashflow ohne Reserve-Freigabe, SOLL mit Rebalancing), minus Scope-Abfluss.
+                # A-7: der SOLL-Gesamtpfad haelt die Reserve im Vermoegen; die
+                # Tranche eines Ziels ausserhalb des Scopes verlaesst ihn im
+                # Freigabejahr mit diesem Ziel (wie die entfallende Freigabe im Solver).
+                # A-4 x A-6/A-7: wie der Gesamtpfad oben traegt jeder Gesamt-Scope-
+                # Pfad den Steuerbetrag SEINES Beratungs-Scope-Pfads (nach dem
+                # Wachstum, vor dem Cashflow) und verliert die ersetzte statische
+                # Steuerscheibe aus dem Cashflow; ohne Steuervertrag bitidentisch.
+                for scope_idx, outflows in enumerate(goal_scope_outflows):
+                    cashflow = int(contribution or 0) - int(outflows[year_index - 1])
+                    withheld = reserve_releases[year_index - 1] - scope_releases[scope_idx][year_index - 1]
+                    t_state = total_target_scope_states[scope_idx]
+                    _scope_year_step(
+                        t_state, year_growth, cashflow - target_replaced_tax - withheld,
+                        rebalance=scope_rebalance, tax=target_scope_tax_paid[scope_idx],
+                        carried_fee=sum(target_scope_fee_paid[scope_idx]),
+                    )
+                    total_target_scope_by_year[scope_idx][year_index].append(
+                        sum(t_state[0].values()) - t_state[1] + foundation_net
+                        - scope_pending_withheld[scope_idx][year_index]  # A-10
+                    )
+                    c_state = total_current_scope_states[scope_idx]
+                    _scope_year_step(
+                        c_state, year_growth, cashflow - current_replaced_tax,
+                        rebalance=None, tax=current_scope_tax_paid[scope_idx],
+                        carried_fee=sum(current_scope_fee_paid[scope_idx]),
+                    )
+                    total_current_scope_by_year[scope_idx][year_index].append(
+                        sum(c_state[0].values()) - c_state[1] + foundation_net
+                    )
 
         # Sprint U-P1 Fix C1: Pfad-Indizierung explizit via _simulation_idx
         # statt [-1]. Vorher: target_by_year[1][-1] funktionierte zufaellig
@@ -1993,9 +3024,13 @@ def _run_allocation_monte_carlo(
         if target_year1_market_value is not None:
             # #AA-4: cashflow-bereinigt — Markt-Rendite (Pre-Cashflow) statt der
             # cashflow-verzerrten target_by_year[1] (Post-Cashflow).
-            year_one_return = _return_bps(target_start, target_year1_market_value)
+            t_base, t_value = (
+                (target_start, target_year1_market_value) if target_has_start
+                else _strategy_year_one_values(target_year1_factor)
+            )
+            year_one_return = _return_bps(t_base, t_value)
             target_year_one_returns.append(year_one_return)
-            target_year_one_losses.append(_loss_bps(target_start, target_year1_market_value))
+            target_year_one_losses.append(_loss_bps(t_base, t_value))
         target_path = [values[_simulation_idx] for values in target_by_year if values]
         # #AA-10: Max Drawdown auf dem cashflow-neutralen Markt-Index-Pfad, NICHT
         # auf target_path (der enthaelt die Entnahmen/Einzahlungen -- korrekt fuer
@@ -2003,18 +3038,21 @@ def _run_allocation_monte_carlo(
         # Marktrisiko-Kennzahl).
         target_market_paths.append(target_market_path)
         # #96: erster Jahres-Offset mit aufgezehrtem Vermoegen (Pfad-Total <= 0).
-        target_depletion_offsets.append(
-            next((offset for offset, value in enumerate(target_path) if value <= 0), None)
-        )
+        # H-224: ohne Startbestand ist Offset 0 kein "Aufzehren" (nichts da).
+        target_depletion_offsets.append(_first_depletion_offset(target_path, target_has_start))
+        target_start_flags.append(target_has_start)
         if current_year1_market_value is not None:
-            current_year_one_returns.append(_return_bps(current_start, current_year1_market_value))
-            current_year_one_losses.append(_loss_bps(current_start, current_year1_market_value))
+            c_base, c_value = (
+                (current_start, current_year1_market_value) if current_has_start
+                else _strategy_year_one_values(current_year1_factor)
+            )
+            current_year_one_returns.append(_return_bps(c_base, c_value))
+            current_year_one_losses.append(_loss_bps(c_base, c_value))
         current_path = [values[_simulation_idx] for values in current_by_year if values]
         # #AA-10: siehe target_market_path oben -- symmetrisch fuer IST.
         current_market_paths.append(current_market_path)
-        current_depletion_offsets.append(
-            next((offset for offset, value in enumerate(current_path) if value <= 0), None)
-        )
+        current_depletion_offsets.append(_first_depletion_offset(current_path, current_has_start))
+        current_start_flags.append(current_has_start)
 
     # DRAWDOWN-TIME-GRID-001: Zeitgitter-Verfeinerung des Max-Drawdown.
     #
@@ -2050,6 +3088,9 @@ def _run_allocation_monte_carlo(
             start_year=start_year,
             horizon_years=horizon_years,
             policy=policy,
+            goal_scope={"plan": goal_scope_plan, "paths": target_scope_by_year,
+                        "total_paths": total_target_scope_by_year,
+                        "reserve_balance": scope_reserve_balance},  # A-10
         )
         for goal in goals
     ]
@@ -2067,11 +3108,35 @@ def _run_allocation_monte_carlo(
             start_year=start_year,
             horizon_years=horizon_years,
             policy=policy,
+            goal_scope={"plan": goal_scope_plan, "paths": current_scope_by_year,
+                        "total_paths": total_current_scope_by_year},
         )
         for goal in goals
     ]
 
-    target_terminal_values = target_by_year[-1]
+    # A-3 (H-283-Antwort, Releaseblocker): Faecher und Verzehr aus demselben
+    # Plan-Scope wie die Zielerreichung -- dem Scope des niedrigsten Rangs, der
+    # die Abfluesse ALLER Ausgabenziele enthaelt. Vorher kamen beide aus dem
+    # Pfad ohne Zielabfluesse: ein Ziel konnte 0 % Erfolg und das Mandat
+    # zugleich 0 % Verzehrrisiko und einen wachsenden Faecher zeigen.
+    target_fan_by_year, current_fan_by_year = target_by_year, current_by_year
+    # A-6: der Gesamtvermoegens-Faecher (F23) folgt derselben Regel.
+    total_target_fan_by_year, total_current_fan_by_year = total_target_by_year, total_current_by_year
+    plan_scope = _plan_scope_index(goal_scope_outflows)
+    if plan_scope is not None:
+        target_fan_by_year = target_scope_by_year[plan_scope]
+        current_fan_by_year = current_scope_by_year[plan_scope]
+        if total_scope_count:
+            total_target_fan_by_year = total_target_scope_by_year[plan_scope]
+            total_current_fan_by_year = total_current_scope_by_year[plan_scope]
+        target_depletion_offsets = _depletion_offsets_from_columns(target_fan_by_year, target_start_flags)
+        current_depletion_offsets = _depletion_offsets_from_columns(current_fan_by_year, current_start_flags)
+
+    # Auflage Abnahme 15.12.: das Verlustrisiko ("Anteil der Verlaeufe unter
+    # Startwert") liest denselben Plan-Scope wie Faecher und Verzehrrisiko.
+    # Vorher der Pfad ohne Zielabfluesse: 0 % Verlustrisiko bei einem Faecher,
+    # der auf -200'000 endet.
+    target_terminal_values = target_fan_by_year[-1]
     economic_target_start = target_start_total + reserve_balance[0]
     downside_probability_pct = int(round(sum(1 for value in target_terminal_values if value < economic_target_start) / max(1, len(target_terminal_values)) * 100))
 
@@ -2090,31 +3155,37 @@ def _run_allocation_monte_carlo(
         "horizon_years": horizon_years,
         "start_year": start_year,
         "year_labels": [start_year + offset for offset in range(horizon_years + 1)],
-        "current_p10_series_rappen": [_percentile(values, 0.10) for values in current_by_year],
-        "current_p50_series_rappen": [_percentile(values, 0.50) for values in current_by_year],
-        "current_p90_series_rappen": [_percentile(values, 0.90) for values in current_by_year],
-        "target_p10_series_rappen": [_percentile(values, 0.10) for values in target_by_year],
-        "target_p50_series_rappen": [_percentile(values, 0.50) for values in target_by_year],
-        "target_p90_series_rappen": [_percentile(values, 0.90) for values in target_by_year],
+        "current_p10_series_rappen": [_percentile(values, 0.10) for values in current_fan_by_year],
+        "current_p50_series_rappen": [_percentile(values, 0.50) for values in current_fan_by_year],
+        "current_p90_series_rappen": [_percentile(values, 0.90) for values in current_fan_by_year],
+        "target_p10_series_rappen": [_percentile(values, 0.10) for values in target_fan_by_year],
+        "target_p50_series_rappen": [_percentile(values, 0.50) for values in target_fan_by_year],
+        "target_p90_series_rappen": [_percentile(values, 0.90) for values in target_fan_by_year],
+        # CCX-P3-FX: weitere Quantile DERSELBEN Pfade fuer den Faecher des
+        # Beratungsberichts (eine Simulation fuer App und Bericht; keine
+        # Methodik-Aenderung, nur zusaetzliche Auswertung).
+        "target_p5_series_rappen": [_percentile(values, 0.05) for values in target_fan_by_year],
+        "target_p25_series_rappen": [_percentile(values, 0.25) for values in target_fan_by_year],
+        "target_p75_series_rappen": [_percentile(values, 0.75) for values in target_fan_by_year],
         # F23: Total-Vermoegen-Pfade (Gesamtvermoegen, Liabilities mit Lebensluecke).
         # Leer wenn der Aufrufer kein total_summary uebergeben hat.
         "total_current_p10_series_rappen": (
-            [_percentile(values, 0.10) for values in total_current_by_year] if has_total_paths else []
+            [_percentile(values, 0.10) for values in total_current_fan_by_year] if has_total_paths else []
         ),
         "total_current_p50_series_rappen": (
-            [_percentile(values, 0.50) for values in total_current_by_year] if has_total_paths else []
+            [_percentile(values, 0.50) for values in total_current_fan_by_year] if has_total_paths else []
         ),
         "total_current_p90_series_rappen": (
-            [_percentile(values, 0.90) for values in total_current_by_year] if has_total_paths else []
+            [_percentile(values, 0.90) for values in total_current_fan_by_year] if has_total_paths else []
         ),
         "total_target_p10_series_rappen": (
-            [_percentile(values, 0.10) for values in total_target_by_year] if has_total_paths else []
+            [_percentile(values, 0.10) for values in total_target_fan_by_year] if has_total_paths else []
         ),
         "total_target_p50_series_rappen": (
-            [_percentile(values, 0.50) for values in total_target_by_year] if has_total_paths else []
+            [_percentile(values, 0.50) for values in total_target_fan_by_year] if has_total_paths else []
         ),
         "total_target_p90_series_rappen": (
-            [_percentile(values, 0.90) for values in total_target_by_year] if has_total_paths else []
+            [_percentile(values, 0.90) for values in total_target_fan_by_year] if has_total_paths else []
         ),
         "current_annualized_return_p50_bps": _percentile(current_annualized_returns, 0.50),
         "target_annualized_return_p50_bps": _percentile(target_annualized_returns, 0.50),
@@ -2136,6 +3207,9 @@ def _run_allocation_monte_carlo(
         "current_max_drawdown_p50_bps": _percentile(current_max_drawdowns, 0.50),
         "target_volatility_1y_bps": _stddev_bps(target_year_one_returns),
         "current_volatility_1y_bps": _stddev_bps(current_year_one_returns),
+        # K-25a: risikofreier Satz der Sharpe-Ratio = Liquiditaetsrendite der
+        # CMA dieses Laufs (kein Festwert), samt Quelle fuer App und PDF.
+        **risk_free_reference_from_cma(cma),
         "target_max_drawdown_p95_bps": _percentile(target_max_drawdowns, 0.95),
         # DRAWDOWN-TIME-GRID-001 Nachweis: Methodenkennung, Teilschrittzahl und
         # die Kennzahl auf dem alten Jahresgitter. Damit ist fuer jeden Lauf
@@ -2166,4 +3240,15 @@ def _run_allocation_monte_carlo(
         "current_goal_summaries": current_goal_summaries,
         "reserve_accounting_basis": RESERVE_ACCOUNTING_BASIS,
         "external_reserve_balance_series_rappen": reserve_balance,
+        # A-4: Steuerbasis der Zahlen oben (nur mit Steuervertrag -- ohne
+        # bleibt das Ergebnis Schluessel fuer Schluessel wie bisher).
+        **(
+            {
+                "wealth_tax_basis": wealth_tax_contract.basis_id(),
+                "wealth_tax_disclosure": wealth_tax_contract.disclosure(),
+            }
+            if wealth_tax_contract is not None else {}
+        ),
+        # R-00c: Kostenbasis der Zahlen oben (App, Bericht, PDF lesen sie hier).
+        **({"cost_basis": dict(cost_basis)} if isinstance(cost_basis, dict) else {}),
     }

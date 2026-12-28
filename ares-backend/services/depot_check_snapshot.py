@@ -21,6 +21,13 @@ Benchmark-Referenz (Gewichte + Status) und ``stress_catalog_hash()`` samt den
 damit gerechneten Stress-Szenarien. JSON und PDF lesen diese gespeicherten
 Werte; weicht der Live-Stand ab, weist das PDF den gespeicherten Stand mit
 "Stand vom <Datum>" aus. Version 1 (ohne ``inputs``) bleibt lesbar.
+
+Version 3 (H-314 W4-5/W4-6, gemeinsam mit W4-1) traegt im Ergebnis die
+Bonitaet der Obligationen (``bond_credit_quality``) und den Tracking Error ex
+ante (``tracking_error_exante``) und bindet in ``inputs`` die verwendeten
+Kapitalmarktannahmen (``cma_hash`` ueber den Inhalt der CMA-Zeile samt
+Korrelation, ``correlation_matrix_digest``). Versionen 1 und 2 bleiben lesbar;
+ihre Antwort zeigt beide Kennzahlen als «für diesen Depotcheck nicht berechnet».
 """
 from __future__ import annotations
 
@@ -32,18 +39,33 @@ from sqlalchemy.orm import Session
 
 from models.allocation import TargetAllocation
 from models.mandates import Mandate
-from services.depot_check import _select_latest_run, compute_depot_check
+from models.snapshots import DepotSnapshot
+from core import customer_terms as _terms
+from core.customer_terms import sector_labels
+from services.depot_check import _select_latest_run, compute_depot_check, has_external_holdings
+from services.holdings_valuation import (
+    ValuationError,
+    ValuationProjection,
+    assert_fx_evidence_current,
+    mandate_has_recorded_depot_holdings,
+    primary_reason,
+    project_holdings_valuation,
+    quality_reason,
+)
 from services.depot_snapshot import (
     DepotSnapshotIntegrityError,
+    StressFx,
     _canonical,
     _sha256,
+    compute_ist_stress,
     verify_depot_snapshot,
     verify_persisted_depot_snapshot,
 )
 
 logger = logging.getLogger(__name__)
 
-DEPOT_CHECK_ANALYSIS_VERSION = "DepotCheckAnalysisV2"
+DEPOT_CHECK_ANALYSIS_VERSION = "DepotCheckAnalysisV3"
+DEPOT_CHECK_ANALYSIS_VERSION_V2 = "DepotCheckAnalysisV2"
 DEPOT_CHECK_ANALYSIS_VERSION_V1 = "DepotCheckAnalysisV1"
 
 _BODY_KEYS_V1 = (
@@ -54,11 +76,24 @@ _BODY_KEYS_V1 = (
 _BODY_KEYS = _BODY_KEYS_V1 + ("inputs",)
 _BODY_KEYS_BY_VERSION = {
     DEPOT_CHECK_ANALYSIS_VERSION_V1: _BODY_KEYS_V1,
+    DEPOT_CHECK_ANALYSIS_VERSION_V2: _BODY_KEYS,
     DEPOT_CHECK_ANALYSIS_VERSION: _BODY_KEYS,
 }
-_INPUT_KEYS = (
+_INPUT_KEYS_V2 = (
     "captured_on", "cost_disclosure", "cost_disclosure_hash", "cost_evidence_content_hash",
     "benchmark", "benchmark_hash", "stress_catalog_hash", "stress", "stress_hash",
+)
+# H-314 W4-5: CMA des Tracking Errors (None, wenn kein TE gerechnet wurde).
+_CMA_INPUT_KEYS = ("cma_hash", "correlation_matrix_digest")
+_INPUT_KEYS = _INPUT_KEYS_V2 + _CMA_INPUT_KEYS
+_INPUT_KEYS_BY_VERSION = {
+    DEPOT_CHECK_ANALYSIS_VERSION_V2: _INPUT_KEYS_V2,
+    DEPOT_CHECK_ANALYSIS_VERSION: _INPUT_KEYS,
+}
+#: H-314: Kennzahlen, die erst ab Version 3 im Ergebnis stehen.
+_V3_RESULT_BLOCKS = (
+    ("bond_credit_quality", _terms.CREDIT_QUALITY_TITLE),
+    ("tracking_error_exante", _terms.TE_EXANTE_TITLE),
 )
 # Text wie bisher im PDF-Fallback (routers/pdf_reports.py).
 COST_PENDING_NOTE = "Kostenausweis ist fuer diese Empfehlung noch nicht verfuegbar."
@@ -77,6 +112,7 @@ _INPUT_LABELS = (
     ("benchmark_hash", "Benchmark-Referenz"),
     ("stress_catalog_hash", "Stresskatalog"),
 )
+_INPUT_LABELS_V3 = _INPUT_LABELS + (("cma_hash", "Kapitalmarktannahmen"),)
 _IDENTITY_KEYS = (
     "analysis_snapshot_id", "analysis_version", "snapshot_id", "snapshot_hash",
     "as_of", "result_hash", "target_allocation_id", "recommendation_run_id",
@@ -108,11 +144,11 @@ def _current_target_allocation_id(db: Session, mandate: Mandate) -> str | None:
     return str(ta.id) if ta is not None else None
 
 
-def _cost_disclosure_or_pending(db: Session, mandate: Mandate) -> dict:
+def _cost_disclosure_or_pending(db: Session, mandate: Mandate, turnover_basis=None) -> dict:
     from services.cost_disclosure import build_cost_disclosure
 
     try:
-        return build_cost_disclosure(db, mandate)
+        return build_cost_disclosure(db, mandate, turnover_basis=turnover_basis)
     except Exception as exc:  # noqa: BLE001 - Depot-Check bleibt verfuegbar, ausgewiesen
         logger.warning("Depotcheck costs unavailable: %s", exc)
         return {"data_pending": True, "note": COST_PENDING_NOTE, "warnings": []}
@@ -131,13 +167,29 @@ def _benchmark_reference(db: Session, mandate: Mandate) -> dict:
     return {"weights_bps": weights, "status": resolution.public()}
 
 
-def capture_depot_check_inputs(db: Session, mandate: Mandate, *, gate=None) -> dict:
+def cma_binding_of(result) -> dict:
+    """H-314 W4-5: CMA-Bindung (``cma_hash``, ``correlation_matrix_digest``)
+    aus dem Tracking-Error-Block eines Depot-Check-Ergebnisses."""
+    block = (result or {}).get("tracking_error_exante") or {}
+    return {key: block.get(key) for key in _CMA_INPUT_KEYS}
+
+
+def capture_depot_check_inputs(
+    db: Session, mandate: Mandate, *, gate=None, turnover_basis=None, cma_binding=None,
+) -> dict:
     """Kosten-, Benchmark- und Stress-Inputs des Depot-Checks (kanonisch).
 
     Dieselbe Funktion liefert die gebundenen Inputs beim Speichern und den
     Live-Stand beim PDF-Abgleich -- die Hashes sind damit direkt vergleichbar.
     Keine eigenen Fachwerte: Kostenausweis, Benchmark-Aufloesung und
     Stress-Replay kommen unveraendert aus ihren Services.
+
+    H-306 AUD-DC-05: ``turnover_basis`` ist die Umschlagsbasis der Bewertung,
+    zu der diese Inputs gehoeren (``result["umschlagsbasis"]``); ohne sie
+    schaetzt der Kostenausweis auf den Zielbetraegen und sagt das.
+
+    H-314 W4-5: ``cma_binding`` (``cma_binding_of(result)``) bindet die CMA des
+    Tracking Errors derselben Bewertung (Version 3).
     """
     from services import backtest_stress
 
@@ -145,8 +197,15 @@ def capture_depot_check_inputs(db: Session, mandate: Mandate, *, gate=None) -> d
     stress = {
         "scenarios": list(stress_full.get("scenarios") or []),
         "warning": stress_full.get("warning"),
+        # H-306 Rest 1: Waehrungsbasis, nicht umrechenbare Szenarien und
+        # verwendete Kurse gehoeren zum gebundenen Stress-Input (PDF liest sie
+        # von hier, nicht neu).
+        "reference_currency": stress_full.get("reference_currency"),
+        "currency_note": stress_full.get("currency_note"),
+        "unavailable_scenarios": list(stress_full.get("unavailable_scenarios") or []),
+        "fx_basis": list(stress_full.get("fx_basis") or []),
     }
-    cost = _cost_disclosure_or_pending(db, mandate)
+    cost = _cost_disclosure_or_pending(db, mandate, turnover_basis)
     benchmark = _benchmark_reference(db, mandate)
     inputs = json.loads(_canonical({
         "captured_on": datetime.now(timezone.utc).date().isoformat(),
@@ -159,12 +218,20 @@ def capture_depot_check_inputs(db: Session, mandate: Mandate, *, gate=None) -> d
     inputs["benchmark_hash"] = _sha256(inputs["benchmark"])
     inputs["stress_catalog_hash"] = backtest_stress.stress_catalog_hash()
     inputs["stress_hash"] = _sha256(inputs["stress"])
+    inputs.update(cma_binding_of({"tracking_error_exante": cma_binding or {}}))
     return inputs
 
 
-def _verify_inputs(inputs) -> None:
-    if not isinstance(inputs, dict) or set(inputs) != set(_INPUT_KEYS):
+def _verify_inputs(inputs, *, version: str = DEPOT_CHECK_ANALYSIS_VERSION, result=None) -> None:
+    keys = _INPUT_KEYS_BY_VERSION.get(version, _INPUT_KEYS)
+    if not isinstance(inputs, dict) or set(inputs) != set(keys):
         raise DepotCheckAnalysisIntegrityError("Gebundene Depot-Check-Inputs sind unvollstaendig.")
+    if version == DEPOT_CHECK_ANALYSIS_VERSION and {
+        key: inputs[key] for key in _CMA_INPUT_KEYS
+    } != cma_binding_of(result):
+        raise DepotCheckAnalysisIntegrityError(
+            "Gebundene Kapitalmarktannahmen widersprechen dem Tracking Error des Ergebnisses."
+        )
     if not isinstance(inputs["cost_disclosure"], dict):
         raise DepotCheckAnalysisIntegrityError("Gebundener Kostenausweis fehlt.")
     for part, digest in (
@@ -194,7 +261,8 @@ def bound_inputs_note(analysis: dict, live_inputs: dict) -> str | None:
             "gespeicherte Depot-Check (Version 1) bindet sie nicht. Fuer einen "
             "vollstaendig gebundenen Stand den Depot-Check neu speichern."
         )
-    changed = [label for key, label in _INPUT_LABELS if stored[key] != live_inputs.get(key)]
+    labels = _INPUT_LABELS_V3 if analysis.get("analysis_version") == DEPOT_CHECK_ANALYSIS_VERSION else _INPUT_LABELS
+    changed = [label for key, label in labels if stored[key] != live_inputs.get(key)]
     if not changed:
         return None
     stand = date.fromisoformat(stored["captured_on"]).strftime("%d.%m.%Y")
@@ -231,7 +299,9 @@ def build_depot_check_analysis(
         "recommendation_run_id": str(run.id) if run is not None else None,
         "result": result,
         "result_hash": _sha256(result),
-        "inputs": capture_depot_check_inputs(db, mandate, gate=gate),
+        "inputs": capture_depot_check_inputs(
+            db, mandate, gate=gate, turnover_basis=result.get("umschlagsbasis"),
+            cma_binding=cma_binding_of(result)),
     }
     analysis_hash = _sha256(body)
     return {**body, "analysis_hash": analysis_hash, "analysis_snapshot_id": f"dca-{analysis_hash[:24]}"}
@@ -249,7 +319,7 @@ def verify_depot_check_analysis(analysis) -> dict:
     if analysis["result_hash"] != _sha256(analysis["result"]):
         raise DepotCheckAnalysisIntegrityError("Depot-Check-Ergebnis stimmt nicht mit seinem Hash ueberein.")
     if "inputs" in body_keys:
-        _verify_inputs(analysis["inputs"])
+        _verify_inputs(analysis["inputs"], version=analysis["analysis_version"], result=analysis["result"])
     expected = _sha256({key: analysis[key] for key in body_keys})
     if analysis["analysis_hash"] != expected or analysis["analysis_snapshot_id"] != f"dca-{expected[:24]}":
         raise DepotCheckAnalysisIntegrityError("Depot-Check-Snapshot-Hash stimmt nicht mit dem Inhalt ueberein.")
@@ -260,9 +330,23 @@ def public_depot_check_payload(analysis: dict) -> dict:
     """JSON-Antwort: gespeichertes Ergebnis plus Snapshot-Identitaet und
     (ab Version 2) die gebundenen Kosten-/Benchmark-/Stress-Inputs."""
     payload = {**analysis["result"], **{key: analysis[key] for key in _IDENTITY_KEYS}}
+    # H-306 rest2: deutsche Anzeigenamen der Sektorschluessel (nur Antwort,
+    # nicht im gebundenen Ergebnis; unbekannte Schluessel «nicht zugeordnet: …»).
+    payload["sector_labels"] = sector_labels(
+        payload.get("sector_exposure_bps"), payload.get("soll_sector_exposure_bps"))
     if "inputs" in analysis:
         payload["inputs"] = analysis["inputs"]
+    # H-314: aeltere Versionen haben die Kennzahlen nicht -- ausdruecklich
+    # «nicht berechnet», nie nachgerechnet (nur Antwort, Ergebnis unveraendert).
+    for key, title in _V3_RESULT_BLOCKS:
+        if key not in payload:
+            payload[key] = not_computed_block(title)
     return payload
+
+
+def not_computed_block(title: str) -> dict:
+    """Kennzahl eines Depot-Checks vor Version 3: «für diesen Depotcheck nicht berechnet»."""
+    return {"status": "nicht_berechnet", "reason_code": None, "texte": [_terms.not_computed_line(title)]}
 
 
 # --- Persistenz (append-only Tabelle depot_check_analysis_snapshots) --------
@@ -358,13 +442,79 @@ def load_depot_check_analysis(db: Session, mandate: Mandate, analysis_id: str | 
 
 def assert_analysis_matches_current_allocation(db: Session, mandate: Mandate, analysis: dict) -> None:
     """Das PDF kombiniert den gespeicherten Depot-Check mit der aktuellen
-    Strategie: nur zulaessig, wenn beide auf derselben Soll-Allokation beruhen."""
+    Strategie: nur zulaessig, wenn beide auf derselben Soll-Allokation beruhen.
+
+    CCX-P3: kein Depot-Claim ohne COMPLETE -- jede Depotposition des
+    Bewertungs-Snapshots (``services.holdings_valuation``) muss mit belegtem
+    Preis, Stichtag und frischem Kurs bewertet sein (``coverage_status`` der
+    Depotzeilen COMPLETE, ``source_observed_at`` belegt); sonst typisiert
+    ``CCX_VALUATION_INCOMPLETE`` / ``CCX_VALUATION_STALE`` / ``CCX_FX_BASIS_*``."""
     if analysis.get("target_allocation_id") != _current_target_allocation_id(db, mandate):
         raise ValueError(
             "Depot-Check kann nicht erstellt werden: die Soll-Allokation hat sich seit "
             "dem gespeicherten Depot-Check geaendert. Bitte den Depot-Check zum "
             "Depot-Snapshot neu speichern."
         )
+    assert_depot_rows_complete(project_holdings_valuation(db, mandate))
+    # N-909-02: die Kursevidenz des GESPEICHERTEN Depot-Snapshots muss heute
+    # belegt sein (kein Alt-/Ersatzkurs im gedruckten Depot-Check).
+    stored = _stored_snapshot_fx_evidence(db, mandate, analysis)
+    if stored is not None:
+        assert_fx_evidence_current(db, mandate, stored)
+
+
+def _stored_snapshot_fx_evidence(db: Session, mandate: Mandate, analysis: dict):
+    snapshot = stored_snapshot_for_analysis(db, mandate, analysis)
+    return snapshot.get("fx_evidence") if snapshot is not None else None
+
+
+def stored_snapshot_for_analysis(db: Session, mandate: Mandate, analysis: dict) -> dict | None:
+    """Der verifizierte Depot-Snapshot, an den ein gespeicherter Depot-Check gebunden ist."""
+    snapshot_id = (analysis or {}).get("snapshot_id")
+    if not snapshot_id:
+        return None
+    row = db.query(DepotSnapshot).filter(
+        DepotSnapshot.id == str(snapshot_id), DepotSnapshot.mandate_id == str(mandate.id),
+    ).first()
+    if row is None:
+        return None
+    return verify_persisted_depot_snapshot(row, mandate_id=str(mandate.id))
+
+
+def analysis_fx_rates_x1e8(db: Session, mandate: Mandate, analysis: dict) -> dict[str, int]:
+    """H-306 AUD-DC-13: die im gebundenen Snapshot belegten Wechselkurse
+    (Waehrung -> Kurs x 1e8 in die Mandatswaehrung)."""
+    snapshot = stored_snapshot_for_analysis(db, mandate, analysis)
+    rates = ((snapshot or {}).get("fx_evidence") or {}).get("effective_rates_x1e8") or []
+    return {str(ccy): int(rate) for ccy, rate in rates}
+
+
+def analysis_ist_stress(db: Session, mandate: Mandate, analysis: dict) -> dict | None:
+    """H-306 AUD-DC-02: IST-Stress (bestehender Katalog, IST-Gewichte) des
+    Snapshots, an den der gespeicherte Depot-Check gebunden ist -- dieselbe
+    Rechnung wie POST /depot-snapshots und GET .../ist-stress. Aufrufer zeigen
+    das Ergebnis nur mit Kundenfreigabe (H-294). Stresszahlen in der
+    Referenzwaehrung des Snapshots (H-306 Rest 1, wie POST /depot-snapshots)."""
+    snapshot = stored_snapshot_for_analysis(db, mandate, analysis)
+    if snapshot is None:
+        return None
+    return compute_ist_stress(snapshot, StressFx(db, snapshot["currency"]))
+
+
+def assert_depot_rows_complete(projection: ValuationProjection) -> None:
+    """Nur die Depotzeilen zaehlen fuer den Depot-Claim; unbekannt blockiert."""
+    depot_rows = [row for row in projection.rows if row.source_kind == "depot_holding"]
+    codes = sorted({str(quality_reason(row.data_quality)) for row in depot_rows if row.data_quality != "OK"})
+    if not codes:
+        return
+    raise ValuationError(
+        primary_reason(codes),
+        "Depot-Check kann nicht erstellt werden: nicht jede Depotposition ist mit belegtem "
+        "Preis, Stichtag und Kurs bewertet (CCX_VALUATION_INCOMPLETE). Bitte Bestand und "
+        "Marktdaten ergaenzen.",
+        extra={"coverage_status": "UNKNOWN", "blocker_codes": codes,
+               "snapshot_hash": projection.snapshot_hash},
+    )
 
 
 def mandate_has_recorded_holdings(db: Session, mandate: Mandate) -> bool:
@@ -372,12 +522,10 @@ def mandate_has_recorded_holdings(db: Session, mandate: Mandate) -> bool:
     Holding je Produkt mit Stueckzahl oder Marktwert > 0) -- derselbe Filter
     wie die Bestandsbewertung des Depot-Snapshots. Nur bei ``False`` ist ein
     Depot-Check-PDF ohne Snapshot-Bindung (reine SOLL-Analyse) zulaessig."""
-    from services.portfolio_engine_live_rebalancing import _latest_holdings_by_product_for_mandate
-
-    return any(
-        int(row.units_milli or 0) > 0 or int(row.market_value_rappen or 0) > 0
-        for row in _latest_holdings_by_product_for_mandate(db, mandate.id).values()
-    )
+    if mandate_has_recorded_depot_holdings(db, mandate.id):
+        return True
+    # K3 / N-915-06: auch erfasster Fremdbestand ist ein Depotbestand.
+    return has_external_holdings(db, mandate)
 
 
 def ensure_current_depot_check_analysis(

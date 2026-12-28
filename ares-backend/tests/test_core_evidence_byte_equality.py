@@ -507,10 +507,16 @@ SITES: dict[tuple[str, str], tuple[tuple[str, str | None], ...]] = {
     # --- delegiert: SCHEME_V1 ---
     ("services/allocation_evidence_replay.py", "_canonical_json"): ((CJ, SCHEME_V1),),
     ("services/cma_policy.py", "compute_content_hash"): ((EH, SCHEME_V1),),
+    # H-310b A1: Inputs-Hash der Umschlagsbasis (Basisart inklusive).
+    ("services/depot_check.py", "_turnover_inputs_hash"): ((EH, SCHEME_V1),),
+    # H-314 W4-6: Hash des versionierten Bonitaets-Katalogs (Hinweisschwelle).
+    ("services/depot_check.py", "<module>"): ((EH, SCHEME_V1),),
     ("services/financial_coverage_attestation.py", "_canonical"): ((CJ, SCHEME_V1),),
     ("services/financial_coverage_attestation.py", "compute_attestation_hash"): ((EH, SCHEME_V1),),
     ("services/financial_coverage_attestation.py", "fingerprint_cashflows"): ((EH, SCHEME_V1),),
     ("services/goal_analysis_snapshot.py", "serialize_shadow_optimization"): ((CJ, SCHEME_V1),),
+    # R-00d (H-307 Q4): Fehlbetrags-Snapshot je Ziel, kanonisch SCHEME_V1 (Default)
+    ("services/goal_analysis_snapshot.py", "goal_shortfall_snapshot_json"): ((CJ, SCHEME_V1),),
     ("services/goal_revision_decision.py", "_sha256"): ((EH, SCHEME_V1),),
     ("services/goal_revision_decision.py", "record_goal_revision_decision"): ((CJ, SCHEME_V1),),
     ("services/onsite_signature/service.py", "_canonical"): ((CJ, SCHEME_V1),),
@@ -518,6 +524,36 @@ SITES: dict[tuple[str, str], tuple[tuple[str, str | None], ...]] = {
     ("services/reserve_funding_ledger_snapshot.py", "_canonical"): ((CJ, SCHEME_V1),),
     ("services/risk_capacity_evaluation_snapshot.py", "_canonical"): ((CJ, SCHEME_V1),),
     ("services/risk_override_decision.py", "compute_decision_hash"): ((EH, SCHEME_V1),),
+    # H10 Nachtrag 1: Hash-Kette der Datenschutz-Fallereignisse.
+    ("services/privacy_case_events.py", "_event_hash"): ((EH, SCHEME_V1),),
+    # H10 Nachtrag 2: Manifest-Hash und Schema-Hash blockierter Payloads.
+    ("services/egress_manifest.py", "manifest_hash"): ((EH, SCHEME_V1),),
+    ("services/egress_manifest.py", "payload_schema_hash"): ((EH, SCHEME_V1),),
+    # H-226 B5a: Bindung des Idempotency-Keys an den kanonischen Body und ETag
+    # lesender Ressourcen (v1, keine versiegelten Altbelege).
+    ("services/integration_kernel.py", "canonical_body_sha256"): ((EH, SCHEME_V1),),
+    ("services/integration_kernel.py", "resource_etag"): ((EH, SCHEME_V1),),
+    # C-H272-02: HMAC je Zeile des Loeschjournals ueber die kanonische v1-Form.
+    ("services/client_erasure.py", "_mac"): ((CJ, SCHEME_V1),),
+
+
+    # C-H260-01/03: Pruefwert der Vier-Augen-Antraege und Befehls-Fingerabdruck
+    # konditionaler Schreibbefehle (Body-Hash + If-Match), v1.
+    ("services/dual_control.py", "payload_digest"): ((EH, SCHEME_V1),),
+    ("services/integration_kernel.py", "command_sha256"): ((EH, SCHEME_V1),),
+    ("services/security_incident_register.py", "_artifact_seal"): ((EH, SCHEME_V1),),
+    # H8 N-890-10: Siegel der append-only Nachweise (KYC, Abgabe) und
+    # Inhalts-Hash der rechtlichen Angaben -- Router schreiben, Gate rechnet nach.
+    ("routers/clients.py", "_row_seal"): ((EH, SCHEME_V1),),
+    # H-193 (N-939-02): Hash der gesehenen Eignungsregeln im Audit.
+    ("services/product_eligibility_governance.py", "seen_rules_sha256"): ((EH, SCHEME_V1_ASCII),),
+    ("services/recommendation_release_gate.py", "legal_profile_hash"): ((EH, SCHEME_V1),),
+    # H-179 L2/L3: Vorlagen-Hash der Vertragsvorlage und Hash des Datenschutzabschnitts.
+    ("services/recommendation_release_gate.py", "contract_template_state"): ((EH, SCHEME_V1),),
+    ("services/recommendation_release_gate.py", "privacy_section_state"): ((EH, SCHEME_V1),),
+    ("services/recommendation_release_gate.py", "row_seal"): ((EH, SCHEME_V1),),
+    # H-179 N-927S-01: eingefrorene Postfach-Identitaet (an die Freigabe-ID gebunden).
+    ("services/recommendation_release_gate.py", "owner_mailbox_digest"): ((EH, SCHEME_V1),),
     ("services/risk_profile_signoff.py", "_sha256"): ((EH, SCHEME_V1),),
     # --- delegiert: SCHEME_V1_ASCII ---
     ("services/backtest_stress.py", "stress_catalog_hash"): ((EH, SCHEME_V1_ASCII),),
@@ -530,6 +566,8 @@ SITES: dict[tuple[str, str], tuple[tuple[str, str | None], ...]] = {
     ("services/portfolio_data_policy.py", "_canonical"): ((CJ, SCHEME_V1_ASCII),),
     ("services/portfolio_data_policy.py", "parse_portfolio_data_policy"): ((EH, SCHEME_V1_ASCII),),
     ("services/portfolio_engine_cma.py", "_sub_asset_class_code_default_evidence"): ((EH, SCHEME_V1_ASCII),),
+    # H-314 W4-5: Inhalts-Bindung der CMA-Zeile samt Korrelationsdigest (V3-Input cma_hash).
+    ("services/portfolio_engine_cma.py", "cma_content_binding"): ((EH, SCHEME_V1_ASCII),),
     ("services/portfolio_engine_gesamtvermoegen.py", "total_wealth_projection_basis"): ((EH, SCHEME_V1_ASCII),),
     ("services/portfolio_reconciliation.py", "_canonical"): ((CJ, SCHEME_V1_ASCII),),
     ("services/portfolio_reconciliation.py", "_sha256"): ((EH, SCHEME_V1_ASCII),),
@@ -539,10 +577,28 @@ SITES: dict[tuple[str, str], tuple[tuple[str, str | None], ...]] = {
     # --- delegiert: SCHEME_V1_STR_DEFAULT / SCHEME_V1_ASCII_STR_DEFAULT ---
     ("services/portfolio_handoff.py", "handoff_business_key_hash"): ((EH, SCHEME_V1_STR_DEFAULT),),
     ("services/risk_capacity_plausibility.py", "_evaluation_hash"): ((EH, SCHEME_V1_STR_DEFAULT),),
+    # H-292 BT-16 (D10): Fingerabdruck der Backtest-Eingaben (Zeitstempel als str).
+    ("services/backtest_strategy.py", "backtest_input_evidence"): (
+        (EH, SCHEME_V1_STR_DEFAULT), (EH, SCHEME_V1_STR_DEFAULT),
+    ),
     ("services/currency/fx_rates.py", "_fingerprint"): ((EH, SCHEME_V1_ASCII_STR_DEFAULT),),
     ("services/portfolio_engine_allocation_integrity.py", "allocation_context_hash_for"):
         ((EH, SCHEME_V1_ASCII_STR_DEFAULT),),
     # --- gemischt (Quelltext-Reihenfolge) ---
+    # E2a Nachhaltigkeitspraeferenzen (Dok. 106): Ausschlussliste, Decision-
+    # Hash (v1) und Audit-Payload (sortierte Keys, Standardtrenner).
+    ("routers/profiling.py", "create_sustainability_preference"): (
+        (J, None),                    # exclusions_json
+        (EH, SCHEME_V1),              # decision_hash
+        (J, SCHEME_LEGACY_SPACED),    # Audit-new_value
+    ),
+    # Definitions-Hash des Fragebogens: sortiert, kompakt, UTF-8 = v1 (eigene
+    # json.dumps-Zeile, weil das Blatt core.evidence nicht importieren darf).
+    ("core/sustainability_preference.py", "definition_hash"): ((J, SCHEME_V1),),
+    # EXE-P (H-187): Pruefwert der Vorlagewerte fuer das TEST-Referenzpaket des
+    # Packaging-Smokes (sortiert, kompakt, ASCII = v1-ascii; eigene json.dumps-
+    # Zeile, keine neue Modulkante zu core.evidence).
+    ("services/portfolio_engine_house_matrix.py", "reference_template_sha256"): ((J, SCHEME_V1_ASCII),),
     ("services/manual_target_allocation.py", "build_manual_target_allocation"): (
         (CJ, SCHEME_V1),                         # sub_allocations_json
         (CJ, SCHEME_V1),                         # effective_constraints_json
@@ -584,6 +640,25 @@ SITES: dict[tuple[str, str], tuple[tuple[str, str | None], ...]] = {
     ("services/optimizer/solver.py", "build_optimizer_context"): ((J, None),),
     # unsortiert, kompakt, ASCII (Seed-Material)
     ("services/optimizer/solver.py", "optimizer_content_seed"): ((J, None),),
+    # Bestandssiegel (#869): je Altzeile ein JSON-Array der Spalten in fester
+    # Reihenfolge (keine Schluessel), kompakt, UTF-8, zeilenweise mit
+    # Zeilenumbruch in einen sha256 eingespeist; Zeilen nach id sortiert
+    ("services/audit.py", "_legacy_seal_digest"): ((J, None),),
+    # CCX-P2: Projektions-Hash eines Quellobjekts (old_hash/new_hash eines
+    # Invalidationsereignisses) -- byte-gleich SCHEME_V1 (sortiert, kompakt,
+    # UTF-8), Werte vorher typisiert (Float als repr-Text, Decimal/Datum als
+    # Text), domaenensepariert ueber
+    # ``Ares<NUL>ares/advisory-invalidation/1/<tabelle><NUL>``.
+    ("models/snapshots.py", "projection_hash"): ((J, SCHEME_V1),),
+    # CCX-P4: validation_hash/approval_hash der Allocation-Publikation --
+    # canonical_json SCHEME_V1 (sortiert, kompakt, UTF-8), nur Integer/Strings
+    # (Float verboten), domaenensepariert ueber
+    # ``Ares<NUL>ares/advisory-envelope/1/allocation-publication-{validation,approval}<NUL>``.
+    ("services/allocation_publication_gate.py", "_hash"): ((CJ, SCHEME_V1),),
+    # CCX-P4 Nachtrag 1 (N-910-05): approval_hash als HMAC-SHA256 (Schluessel aus
+    # dem Tenant-DEK) ueber dieselbe kanonische Form (SCHEME_V1, Domaene
+    # ``.../allocation-publication-approval``).
+    ("services/allocation_publication_approval.py", "approval_hash_for"): ((CJ, SCHEME_V1),),
 }
 
 _DELEGATABLE = {SCHEME_V1, SCHEME_V1_ASCII, SCHEME_V1_STR_DEFAULT, SCHEME_V1_ASCII_STR_DEFAULT}
