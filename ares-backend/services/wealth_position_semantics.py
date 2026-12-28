@@ -11,6 +11,10 @@ from __future__ import annotations
 
 import unicodedata
 
+from sqlalchemy import text
+
+from core.presentation_rounding import CURRENCY_EXPONENTS
+
 
 DIRECT_REAL_ESTATE_POSITION_TYPE = "Immobilien"
 EXTERNAL_WEALTH_ASSIGNMENT = "Anderes Vermögen"
@@ -226,3 +230,177 @@ def require_supported_position_assignment(position_type, assignment) -> None:
         raise WealthPositionSemanticsError(
             "Hypotheken müssen als 'Verbindlichkeit' geführt werden."
         )
+
+
+# --- H285-15: Eingabepruefung beim Schreiben (nicht beim Lesen) ---------------
+# Gleiche Regeln fuer Vermoegenspositionen, Zahlungsstroeme und Ziele; alte
+# Zeilen mit solchen Werten bleiben lesbar (Response-Schemas pruefen nicht).
+
+# Hoechstbetrag je Betrag (CHF 100 Mia.) -- dieselbe Grenze wie
+# current_value_rappen der Vermoegensposition (Tippfehler mit Zusatznullen).
+MAX_INPUT_AMOUNT_RAPPEN = 10_000_000_000_000
+# Renditeziel hoechstens 20 % p.a.; kein Anlagemix der Hausmatrix erwartet
+# auch nur annaehernd so viel.
+MAX_TARGET_RETURN_BPS = 2_000
+# Zeithorizont eines Ziels: DB-CHECK goals.horizon_years BETWEEN 0 AND 100.
+MAX_GOAL_HORIZON_YEARS = 100
+
+
+def require_label(value, *, required: bool = True):
+    """Bezeichnung ohne Leerraum am Rand; leer ist nicht zulaessig."""
+    if value is None and not required:
+        return None
+    text = str(value or "").strip()
+    if not text:
+        raise WealthPositionSemanticsError("Bitte eine Bezeichnung eingeben.")
+    return text
+
+
+def require_currency_format(value):
+    """Dreistelliger ISO-Waehrungscode in Grossbuchstaben (wie die Auswahl der
+    Oberflaeche); ``None`` bleibt ``None`` (Teil-Update)."""
+    if value is None:
+        return None
+    text = str(value)
+    if len(text) != 3 or not ("A" <= text[0] <= "Z" and "A" <= text[1] <= "Z" and "A" <= text[2] <= "Z"):
+        raise WealthPositionSemanticsError(
+            f"Ungültige Währung {value!r}: bitte einen dreistelligen ISO-Code in Grossbuchstaben "
+            "angeben (z. B. CHF, EUR, USD)."
+        )
+    return text
+
+
+def require_known_currency(db, value) -> None:
+    """Waehrung muss eine von Ares gefuehrte Waehrung sein: eine ISO-Waehrung
+    der Rundungstabelle (``CURRENCY_EXPONENTS``) oder eine Waehrung mit aktuell
+    erfasstem Kurs. Bewusst nicht die Ersatzkurse (``DEFAULT_FX_RATES``):
+    lenient FX bleibt auf Nicht-Kundenmodule beschraenkt (N-909-01)."""
+    if value is None:
+        return
+    code = require_currency_format(value)
+    if code in CURRENCY_EXPONENTS:
+        return
+    found = db.execute(
+        text("SELECT 1 FROM fx_rates WHERE currency = :c AND is_current = 1 LIMIT 1"), {"c": code},
+    ).first()
+    if found is None:
+        raise WealthPositionSemanticsError(
+            f"Die Währung {code} ist in Ares nicht erfasst. Bitte eine angebotene Währung wählen "
+            "oder zuerst einen Wechselkurs für diese Währung erfassen lassen."
+        )
+
+
+def require_amount_in_range(value, *, label: str = "Der Betrag"):
+    if value is None:
+        return None
+    if int(value) > MAX_INPUT_AMOUNT_RAPPEN:
+        raise WealthPositionSemanticsError(f"{label} darf höchstens 100 Milliarden betragen.")
+    return value
+
+
+def require_target_return_in_range(value):
+    if value is None:
+        return None
+    if int(value) > MAX_TARGET_RETURN_BPS:
+        raise WealthPositionSemanticsError(
+            f"Die Zielrendite darf höchstens {MAX_TARGET_RETURN_BPS // 100} % p.a. betragen."
+        )
+    return value
+
+
+def require_goal_horizon_in_range(value):
+    if value is None:
+        return None
+    if int(value) > MAX_GOAL_HORIZON_YEARS:
+        raise WealthPositionSemanticsError(
+            f"Der Zeithorizont darf höchstens {MAX_GOAL_HORIZON_YEARS} Jahre betragen."
+        )
+    return value
+
+
+# Auflage der unabhaengigen Abnahme 15.12.2026: die Masken senden beim
+# Speichern immer alle Felder (auch unveraenderte). Eine Update-Route prueft
+# die Eingaberegeln deshalb nur fuer Felder, deren Wert sich gegenueber der
+# gespeicherten Zeile aendert -- ein unveraenderter Altwert (z. B. Waehrung
+# HKD ohne erfassten Kurs) sperrt das Bearbeiten der uebrigen Felder nicht.
+_CHANGED_INPUT_RULES = {
+    "position": {},
+    "cashflow": {
+        "amount_rappen": require_amount_in_range,
+        "gross_amount_rappen": require_amount_in_range,
+        "tax_amount_rappen": require_amount_in_range,
+    },
+    "goal": {
+        "target_return_bps": require_target_return_in_range,
+        "horizon_years": require_goal_horizon_in_range,
+    },
+}
+
+
+def require_valid_changed_inputs(db, existing, updates: dict, *, kind: str) -> None:
+    """Eingaberegeln eines Updates (``kind``: position, cashflow, goal) nur auf
+    den Feldern, die sich gegenueber ``existing`` aendern."""
+    def changed(field: str) -> bool:
+        return updates.get(field) is not None and updates[field] != getattr(existing, field, None)
+
+    if updates.get("label") is not None and (
+        str(updates["label"]).strip() != str(getattr(existing, "label", None) or "").strip()
+    ):
+        require_label(updates["label"])
+    if kind != "goal" and changed("currency"):
+        require_known_currency(db, updates["currency"])
+    for field, rule in _CHANGED_INPUT_RULES[kind].items():
+        if changed(field):
+            rule(updates[field])
+
+
+# H-299 P3 (Owner-Test 21.12.2026): automatisch abgeleitete Cashflows anpassen.
+# Der Berater uebernimmt einen abgeleiteten Posten als eigene Cashflow-Zeile
+# (Tabelle ``cashflows``); deren Id traegt die Herkunft strukturiert:
+#     auto.<art>.<positions-id>.<token>  ->  derived:<art>:<positions-id>
+# Solange diese Zeile aktiv ist (is_active=1, nicht geloescht -- unabhaengig
+# vom Ein-/Ausschluss-Schalter), entfaellt der abgeleitete Posten in JEDEM Pfad
+# (Liste, IST-Tabelle, Engine, Bericht, Risikofaehigkeit) samt seiner
+# Projektions-Korrektur. Damit zaehlt der Betrag genau einmal. Zuruecksetzen =
+# die Zeile loeschen; dann gilt wieder der automatische Vorschlag.
+# Amortisation bleibt an der Quelle (Tilgungslogik der Hypothek), ebenso die
+# Vermoegenssteuer-Schaetzung und die Vorsorgebezuege (Ledger).
+ADJUSTABLE_DERIVED_KINDS = ("mortgage_interest", "rental_income", "liquidity_interest")
+ADJUSTED_CASHFLOW_PREFIX = "auto."
+
+
+def adjusted_cashflow_id(derived_id: str, token: str) -> str:
+    """Id der uebernommenen Zeile fuer ``derived:<art>:<pos>``."""
+    parts = str(derived_id or "").split(":")
+    if len(parts) != 3 or parts[0] != "derived" or parts[1] not in ADJUSTABLE_DERIVED_KINDS or not parts[2]:
+        raise ValueError(f"nicht anpassbarer abgeleiteter Cashflow: {derived_id!r}")
+    if "." in parts[2] or not token or "." in token:
+        raise ValueError("ungueltige Id-Bestandteile")
+    return f"{ADJUSTED_CASHFLOW_PREFIX}{parts[1]}.{parts[2]}.{token}"
+
+
+def adjusted_derived_target(cashflow_id) -> str | None:
+    """``derived:<art>:<pos>`` fuer eine uebernommene Zeile, sonst None."""
+    s = str(cashflow_id or "")
+    if not s.startswith(ADJUSTED_CASHFLOW_PREFIX):
+        return None
+    parts = s.split(".")
+    if len(parts) != 4 or parts[1] not in ADJUSTABLE_DERIVED_KINDS or not parts[2] or not parts[3]:
+        return None
+    return f"derived:{parts[1]}:{parts[2]}"
+
+
+def adjusted_derived_ids(cashflow_rows) -> frozenset:
+    """Abgeleitete Ids, die eine aktive uebernommene Zeile ersetzt. Der
+    Ein-/Ausschluss-Schalter (is_included) zaehlt bewusst NICHT: auch eine
+    voruebergehend ausgeschlossene Anpassung ersetzt den Vorschlag."""
+    out = set()
+    for cf in cashflow_rows or []:
+        if getattr(cf, "deleted_at", None):
+            continue
+        if int(getattr(cf, "is_active", 1) or 0) != 1:
+            continue
+        target = adjusted_derived_target(getattr(cf, "id", None))
+        if target:
+            out.add(target)
+    return frozenset(out)

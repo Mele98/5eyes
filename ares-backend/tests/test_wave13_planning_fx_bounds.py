@@ -109,7 +109,7 @@ def session_factory(tmp_path):
 def advisor_user():
     return User(
         id="advisor-fx-bounds", username="advisor-fx-bounds", password_hash="h",
-        full_name="FX Advisor", role="advisor", is_active=1,
+        full_name="FX Advisor", role="admin", is_active=1,  # H285-10: Kurse aendert ein Admin
         created_at=_now_iso(), updated_at=_now_iso(),
     )
 
