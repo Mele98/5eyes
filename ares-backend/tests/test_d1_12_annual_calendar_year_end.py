@@ -235,7 +235,7 @@ def test_migration_runtime_patch_and_model_agree(tmp_path):
 
     script = ScriptDirectory.from_config(alembic_cfg("sqlite://"))
     assert script.get_heads() == ["d3b9f6a1c8e7"]
-    assert script.get_revision("d3b9f6a1c8e7").down_revision == "a9e4c2f7b316"
+    assert script.get_revision("d3b9f6a1c8e7").down_revision == "c4d8e2a6f9b1"  # int4c: hinter #1177
     path = tmp_path / "d1_12.db"
     cfg = alembic_cfg(f"sqlite:///{path}")
 
@@ -247,7 +247,7 @@ def test_migration_runtime_patch_and_model_agree(tmp_path):
     for name in ("trading_venue", "calendar_version"):
         row = cols()[name]
         assert row[2].upper() in {"TEXT", "VARCHAR"} and row[3] == 0 and row[4] is None
-    command.downgrade(cfg, "a9e4c2f7b316")
+    command.downgrade(cfg, "c4d8e2a6f9b1")
     assert "trading_venue" not in cols() and "calendar_version" not in cols()
     command.upgrade(cfg, "head")
     assert "calendar_version" in cols()
