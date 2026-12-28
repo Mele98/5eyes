@@ -520,6 +520,16 @@ def _fit_page_bodies(flowables: list) -> list:
                 out.append(_FitOrFlow(body))
             body = None
             out.append(item)
+        elif isinstance(item, DeferredNotes) and body is not None:
+            # [INT] int4b (#1167 x #1174): DeferredNotes fuegt seinen Inhalt beim
+            # ersten wrap in den Rahmen ein; im _FitOrFlow geschieht das schon
+            # beim Ausmessen und der Rest landete hinter dem ganzen Seiteninhalt
+            # (Titel allein am Seitenende, Hinweise auf duenner Folgeseite).
+            # Darum steht er ausserhalb: zuerst der Rest, dann der Seiteninhalt.
+            if body:
+                out.append(_FitOrFlow(body))
+            out.append(item)
+            body = []
         elif body is not None:
             body.append(item)
         else:
