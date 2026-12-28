@@ -1019,6 +1019,8 @@ def trading_calendar_missing_text(blocked_parts, full_years: int, min_full_years
             why.append("ist der Handelskalender einer Kursreihe nicht hinterlegt")
     if "calendar_not_confirmed" in reasons:
         why.append("ist der Handelskalender noch nicht bestätigt")
+    if "calendar_not_valid" in reasons:
+        why.append("gilt der Bewertungskalender eines Fonds noch nicht")
     if "venues_disagree" in reasons:
         why.append("schliessen die Handelsplätze der Kursreihen das Jahr an verschiedenen Tagen")
     if not why:
@@ -1037,6 +1039,8 @@ _INCOMPLETE_REASON_SHORT = {
     "end_not_last_trading_day": "letzter Handelstag fehlt",
     "calendar_unknown": "Handelskalender nicht hinterlegt",
     "calendar_not_confirmed": "Handelskalender nicht bestätigt",
+    "calendar_not_valid": "Bewertungskalender noch nicht gültig",
+    "year_end_price_conflict": "abweichender Kurs nach dem letzten Handelstag",
     "venues_disagree": "Handelsplätze schliessen das Jahr an verschiedenen Tagen",
 }
 
@@ -1102,7 +1106,8 @@ def partial_years_notice(partial_years: list | tuple | None) -> str | None:
     return NOTICE_PARTIAL_YEARS.format(parts=parts)
 
 
-_CALENDAR_ONLY_REASONS = ("calendar_unknown", "calendar_not_confirmed", "venues_disagree")
+_CALENDAR_ONLY_REASONS = ("calendar_unknown", "calendar_not_confirmed", "calendar_not_valid",
+                          "venues_disagree")
 
 
 def _merge_calendar_runs(partial_years) -> list:
@@ -1165,6 +1170,13 @@ def _partial_year_reason(code: str, part) -> str | None:
         return f"Handelskalender der {word} {_join_de(series)} nicht hinterlegt"
     if code == "calendar_not_confirmed":
         return "Handelskalender für dieses Jahr noch nicht bestätigt"
+    if code == "calendar_not_valid":
+        return "Bewertungskalender eines Fonds gilt für dieses Jahr noch nicht"
+    if code == "year_end_price_conflict":
+        series = _series_labels(part.get("year_end_conflicts"))
+        shown = f" ({_join_de(series)})" if series else ""
+        return (f"Kurs einer Kursreihe{shown} nach ihrem letzten Handelstag weicht ab, "
+                "Jahresendkurs nicht belegt")
     if code == "venues_disagree":
         return "Handelsplätze der Kursreihen schliessen das Jahr an verschiedenen Tagen"
     if code == "fx_not_observed":

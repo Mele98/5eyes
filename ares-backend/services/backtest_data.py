@@ -38,7 +38,7 @@ from services.market_data.return_provenance import (
     proxy_series_kind,
     is_trading_day,
     resolve_row_provenance,
-    series_trading_venue,
+    series_calendar,
 )
 # Codex H-333 C-H333-02: Jahresentscheidung aus dem Handelskalender; ueber
 # dieses Modul fuer services.backtest_strategy verfuegbar.
@@ -47,6 +47,7 @@ from services.backtest_year_coverage import daily_year_coverage  # noqa: F401
 from services.backtest_year_coverage import full_years as coverage_full_years  # noqa: F401
 from services.backtest_year_coverage import metrics_block_cause as coverage_metrics_block_cause  # noqa: F401
 from services.backtest_year_coverage import partial_years as coverage_partial_years  # noqa: F401
+from services.backtest_year_coverage import series_year_ends
 from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
 from services.recommendation_run_resolver import resolve_current_recommendation_run
 
@@ -607,6 +608,56 @@ def price_source_conflict_note(conflicts: Iterable[Mapping[str, Any]]) -> str | 
     )
 
 
+def _value_at_own_year_end(
+    days: list[Date],
+    by_class: dict[str, dict[str, int]],
+    venues: Mapping[str, str],
+    valid_from: Mapping[str, Date],
+) -> tuple[list[Date], dict[str, dict[str, str]], dict[int, list[str]]]:
+    """H-345 N6: jede Reihe an ihrem EIGENEN letzten Handelstag L_i(Y) bewerten
+    (letzter Bewertungskurs je Instrument am Periodenende), statt fuer alle
+    Reihen einen gemeinsamen Tag zu verlangen.
+
+    Schliessen die Kalender das Jahr an verschiedenen Tagen (z. B. SIX am
+    30.12., NYSE oder ein Fonds mit Bewertung per 31.12. am 31.12.), ist der
+    Jahresschluss der Achse E(Y) = spaetester L_i(Y). Eine Reihe mit frueherem
+    L_i(Y) traegt an E(Y) ihren Kurs vom L_i(Y) -- nur wenn sie an L_i(Y)
+    selbst einen Kurs hat und zwischen L_i(Y) und E(Y) keinen abweichenden
+    (sonst Widerspruch, das Jahr wird Teiljahr). Nichts wird geraten: fehlt
+    ein eigener Jahresendkurs, bleibt die Achse unveraendert und die
+    Jahresentscheidung macht das Jahr zum Teiljahr.
+
+    Returns (Tagesachse, {Jahr: {Reihe: Bewertungstag}}, {Jahr: [Reihen mit
+    Widerspruch]})."""
+    present = set(days)
+    valuation: dict[str, dict[str, str]] = {}
+    conflicts: dict[int, list[str]] = {}
+    for year in sorted({d.year for d in days}):
+        own, _why = series_year_ends(venues, year, valid_from)
+        if not own:
+            continue
+        end = max(own.values())
+        if all(d == end for d in own.values()):
+            continue
+        if any(own[b].isoformat() not in by_class[b] for b in own):
+            continue
+        clash = sorted(
+            b for b, last in own.items() if last < end
+            and any(by_class[b].get(iso) not in (None, by_class[b][last.isoformat()])
+                    for iso in (Date.fromordinal(n).isoformat()
+                                for n in range(last.toordinal() + 1, end.toordinal() + 1)))
+        )
+        if clash:
+            conflicts[year] = clash
+            continue
+        end_iso = end.isoformat()
+        for b, last in own.items():
+            by_class[b].setdefault(end_iso, by_class[b][last.isoformat()])
+        present.add(end)
+        valuation[str(year)] = {b: own[b].isoformat() for b in sorted(own)}
+    return sorted(present), valuation, conflicts
+
+
 def load_daily_returns_series(
     db: Session,
     start_year: int | None = None,
@@ -705,7 +756,9 @@ def load_daily_returns_series(
     # am geschlossenen 24. und 31.12. mit dem Vortageskurs). Er wird entfernt
     # und vermerkt. Bewegt sich eine Reihe, bleibt der Tag: die
     # Jahresentscheidung macht das Jahr dann zum Teiljahr (nie still verworfen).
-    venues = {b: series_trading_venue(chosen_source[b]) for b in BUCKETS}
+    calendars = {b: series_calendar(chosen_source[b]) for b in BUCKETS}
+    venues = {b: (c.calendar if c else None) for b, c in calendars.items()}
+    valid_from = {b: c.valid_from for b, c in calendars.items() if c and c.valid_from}
     non_session_ignored: list[str] = []
     if all(venues.values()):
         kept: list[Date] = []
@@ -717,6 +770,10 @@ def load_daily_returns_series(
                 continue
             kept.append(d)
         all_common = kept
+        all_common, year_end_valuation, year_end_conflicts = _value_at_own_year_end(
+            all_common, by_class, venues, valid_from)
+    else:
+        year_end_valuation, year_end_conflicts = {}, {}
     dated = [
         d for d in all_common
         if (start_year is None or d.year >= int(start_year))
@@ -817,7 +874,12 @@ def load_daily_returns_series(
                # (services.backtest_year_coverage) -- Handelsplatz je Reihe und
                # die Tage mit erfasstem Devisenkurs je benoetigter Waehrung.
                "trading_venues": venues,
+               "valuation_calendar_valid_from": valid_from,
                "non_session_dates_ignored": non_session_ignored,
+               # H-345 N6: Bewertungstag je Reihe an Jahresenden mit
+               # verschiedenen letzten Handelstagen, und Widersprueche.
+               "year_end_valuation": year_end_valuation,
+               "year_end_conflicts": year_end_conflicts,
                # H-334 P2-2: nur Waehrungen, die in die Umrechnung eingehen
                # (``_fx_at``: Notierungswaehrung und, falls umgerechnet wird,
                # die Referenzwaehrung gegen CHF).
