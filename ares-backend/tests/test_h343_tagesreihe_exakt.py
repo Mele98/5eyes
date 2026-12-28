@@ -110,6 +110,15 @@ def test_symbol_differing_from_the_source_is_a_finding_even_if_uniform(sf):
     assert [f["cause"] for f in res["series_findings"]["alternatives"]] == ["symbol"]
 
 
+@pytest.mark.parametrize("symbols", [[None, None, None], ["SYN", None, "SYN"], ["SYN", "SYN", "ALT"]],
+                         ids=["none-none-none", "SYN-none-SYN", "SYN-SYN-ALT"])
+def test_source_without_symbol_still_needs_one_symbol_on_every_row(sf, symbols):
+    """Quelle ohne Symbolvorgabe (z. B. «t»): auch dann braucht jede belegte
+    Zeile ein Symbol, und alle Zeilen dasselbe."""
+    res = _gold_case(sf, symbols, source="t")
+    assert res["soll"] is None and res["blocked"]["cause"] == "symbol", res.get("blocked")
+
+
 def test_whitelist_is_checked_per_row():
     """Positivliste je Zeile: eine einzige Zeile ausserhalb der Liste macht die
     Reihe zur Kursrendite, egal an welcher Stelle (Produktfunktion direkt)."""
