@@ -48,6 +48,7 @@ from services.market_data.return_provenance import (  # noqa: F401 - Datenschich
     RETURN_BASIS_PR,
     RETURN_BASIS_TR,
     RETURN_BASIS_VALUES,
+    calendar_maintenance_status,
     is_yield_series_symbol,
     normalize_basis,
     normalize_currency,

@@ -73,6 +73,7 @@ derzeit 3 Dateien, deren Pfad einen frueheren Produktnamen enthaelt.
 | `docs/GPT_STAGE5_NOTES.md` | ARCHIVE | Agenten-Notizen |
 | `docs/GPT_STAGE7_NOTES.md` | ARCHIVE | Agenten-Notizen |
 | `docs/GPT_STAGE8_NOTES.md` | ARCHIVE | Agenten-Notizen |
+| `docs/HANDELSKALENDER_JAHRESPFLEGE.md` | KEEP | Betreiber/Entwickler: jaehrliche Bestaetigung des Handelskalenders (Backtest) |
 | `docs/I18N.md` | KEEP | Entwickler: Internationalisierung (von Test gelesen) |
 | `docs/MARKET_DATA_PROVIDER_STRATEGY.md` | KEEP | Entwickler/Betreiber: Rollen der Marktdaten-Provider |
 | `docs/MULTI_PLATFORM_BUILD.md` | KEEP | Entwickler: Builds fuer Windows, macOS, Linux (von Test gelesen) |

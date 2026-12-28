@@ -82,6 +82,12 @@ class ReasonCode(StrEnum):
     BACKTEST_SERIES_PRICE_RETURN_ONLY = "BACKTEST_SERIES_PRICE_RETURN_ONLY"
     # H-306 AUD-BT-04: Sub-Asset-Benchmark gibt es nur aus Jahresrenditen.
     BACKTEST_SUB_ASSET_DAILY_UNAVAILABLE = "BACKTEST_SUB_ASSET_DAILY_UNAVAILABLE"
+    # H-334 P2-5: volle Kalenderjahre wegen fehlendem/unbestaetigtem
+    # Handelskalender nicht belegbar (nicht «Zeitraum zu kurz»).
+    BACKTEST_TRADING_CALENDAR_MISSING = "BACKTEST_TRADING_CALENDAR_MISSING"
+    # H-341 P2-C: genug Jahre im Zeitraum, aber zu wenige davon vollstaendig
+    # belegt (Basis- oder Schlusstag fehlt) -- nicht «Zeitraum zu kurz».
+    BACKTEST_YEARS_INCOMPLETE = "BACKTEST_YEARS_INCOMPLETE"
     BENCHMARK_RESOLUTION_FAILED = "BENCHMARK_RESOLUTION_FAILED"
     CCX_ALLOCATION_BAND_VIOLATED = "CCX_ALLOCATION_BAND_VIOLATED"
     CCX_ALLOCATION_CONTEXT_INVALID = "CCX_ALLOCATION_CONTEXT_INVALID"

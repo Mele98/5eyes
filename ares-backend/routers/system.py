@@ -14,10 +14,12 @@ from database import ActiveDatabaseNotFileBacked, SessionLocal, get_db
 from models.review import AuditLog
 from models.snapshots import AssetClassAnnualReturn, AssetClassPriceHistory
 from models.users import User
+from core.customer_terms import trading_calendar_maintenance_notice
 from services.market_data.annual_returns_backfill import (
     KNOWN_RETURN_CURRENCIES,
     MANUAL_SOURCE_PREFIX,
     RETURN_BASIS_VALUES,
+    calendar_maintenance_status,
     is_completed_year,
     normalize_basis,
     normalize_currency,
@@ -1090,8 +1092,12 @@ def get_asset_class_prices_status(
         "Benchmark rechnen mit diesen Reihen nicht. Jahresrenditen und Tageskurse mit «überschreiben» neu "
         "laden (Runbook docs/deploy/runbook-h328-renditereihen-neu-laden.md)."
     ) if parts else None
+    # H-334 P2-4: Pflegestand des Handelskalenders (Hinweis ab 1.12.).
+    calendar = calendar_maintenance_status(datetime.utcnow().date())
+    calendar["notice"] = trading_calendar_maintenance_notice(calendar)
     return {"coverage": coverage, "complete": complete, "segments": provenance,
-            "unknown_basis": {"daily": unknown_daily, "annual": unknown_annual}, "unknown_basis_notice": notice}
+            "unknown_basis": {"daily": unknown_daily, "annual": unknown_annual}, "unknown_basis_notice": notice,
+            "trading_calendar": calendar}
 
 
 @router.post('/asset-class-prices/backfill')

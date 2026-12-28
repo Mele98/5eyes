@@ -4109,7 +4109,7 @@ function btRenderMetricsTable(data, showRebal, showNoRebal){
     html += '<tr>';
     html += '<td style="padding:4px 6px;border:1px solid var(--b1);font-weight:600">' + escapeHtml(row.label) + '</td>';
     cols.forEach(function(c){
-      // H-294: null = nicht messbar (mit Grund), nie 0
+      // H-294: null = nicht messbar
       var na = c.metrics[row.k] == null, v = na ? 'nicht messbar' : row.fn(c.metrics);
       if(na) naSeen = 1;
       var style = 'padding:4px 6px;border:1px solid var(--b1);text-align:right';
@@ -4121,7 +4121,7 @@ function btRenderMetricsTable(data, showRebal, showNoRebal){
   });
   html += '</tbody></table>';
   if(naSeen) html += '<div style="font-size:12px;color:var(--n5);margin-top:4px">nicht messbar: ' + escapeHtml(btNaReasons(cols, data.metrics_status && data.metrics_status.message)) + '</div>';
-  document.getElementById('bt-metrics-table').innerHTML = html;
+  document.getElementById('bt-metrics-table').innerHTML = html; btMarkMeasured(cols);
 }
 
 // Sprint U-P17c (2026-05-22): Backtest-PDF mit aktuellem Modal-State
@@ -4523,6 +4523,7 @@ function renderAdminAssetClassPriceStatus(payload) {
       + '<span style="margin-left:8px">' + loaded + ' von ' + keys.length + ' Anlageklassen mit Tagesdaten. '
       + fmtLocaleCH(totalPoints) + ' Datenpunkte insgesamt.</span>'
       + (payload && payload.unknown_basis_notice ? '<div data-acp-unknown-basis="1" style="margin-top:6px">' + adminPill('neu laden', 'warn') + '<span style="margin-left:8px">' + escapeHtml(payload.unknown_basis_notice) + '</span></div>' : '');  // H-328 Runbook: Basis «unbekannt»
+    var calNotice = payload && payload.trading_calendar && payload.trading_calendar.notice; if (calNotice) { var calEl = document.createElement('div'); calEl.className = 'admin-summary-note'; calEl.id = 'admin-acp-calendar-notice'; calEl.textContent = 'Handelskalender: ' + calNotice; summaryEl.appendChild(calEl); } // H-334 P2-4: Kalenderpflege ab 1.12.
   }
   if (gridEl) {
     gridEl.innerHTML = keys.map(function(ac) {
