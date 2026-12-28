@@ -5116,7 +5116,7 @@ var RISK_CAPACITY_MATRIX = {
 // bis 6k=0 | 6-9k=1 | 9-12k=2 | 12-20k=3 | >20k=4
 var RISK_INCOME_POINTS = [0, 1, 2, 3, 4];
 
-// F3: Monatliche Verpflichtungen - Eignungspruefung Seite 2, Frage 3 (INVERS: weniger Verpfl. = mehr Punkte)
+// F3: Monatliche Verpflichtungen, Seite 2 Frage 3 (invers: weniger = mehr Punkte)
 // bis 3k=4 | 3-5k=3 | 5-8k=2 | 8-12k=1 | >12k=0
 var RISK_OBLIGATIONS_POINTS = [4, 3, 2, 1, 0];
 
@@ -6187,7 +6187,7 @@ function currentRiskAssessmentUiRequirementMessage(){
 }
 
 async function ensureStrategyReadyRiskForMandate(mandateId){
-  // Bugfix 2026-05-08: Backend ist Source of Truth, nicht der UI-DOM-State. (Details: Git-Historie)
+  // Bugfix 2026-05-08: Backend ist die Quelle, nicht der DOM (Details: Git-Historie)
   var requestedMandateId=mandateId!=null?String(mandateId):String(getActiveMandateId()||'');
   if(!requestedMandateId || isDemoMandateId(requestedMandateId)){
     return {risk:null,message:'Bitte zuerst ein aktuelles Risikoprofil speichern.'};
@@ -7622,7 +7622,7 @@ function resetAdvisoryLogModal(){
     currentWealthPositions=clientScopedItems(items,currentClientId);
     var keepVisibleStrategy=typeof hasVisibleStrategyOutputs==='function'&&hasVisibleStrategyOutputs();
     var advisoryProjection=wealthProjectionInputs('advisory');
-    // 2026-08-06: TOTAL/alloc explizit zuruecksetzen (kein Demo-/Fremdmandatsstand; Details: Git-Historie).
+    // 2026-08-06: TOTAL/alloc zuruecksetzen (Details: Git-Historie).
     if(advisoryProjection.startRappen>0&&!advisoryProjection.fxOpen&&!keepVisibleStrategy){
       TOTAL=Math.round(advisoryProjection.startRappen/100);
       TOTAL_CCY=positionsCurrency(items.filter(function(pos){return pos.assignment==='Beratungsvermögen';}));
@@ -7639,7 +7639,7 @@ function resetAdvisoryLogModal(){
         {n:'Alternative / Gold',c:assetClassColor('alt'),ist:_pAl,soll:_pAl,chf:Math.round(TOTAL*_pAl/100)},
       ].filter(function(r){return r.ist>0;});
       if(alloc.length===0)alloc=[{n:'Nicht klassifiziert',c:'#9ca3af',ist:100,soll:100,chf:TOTAL}];
-      // Soll-Werte aus aktiver Strategie übernehmen (verhindert, dass IST-Reload die SOLL-Werte überschreibt)
+      // Soll-Werte aus aktiver Strategie (IST-Reload überschreibt SOLL nicht)
       if(strategyState&&strategyState.allocation&&Array.isArray(strategyState.allocation.buckets)){
         var _kMap={'Aktien':'Aktien (global+CH)','Obligationen':'Anleihen / Defensiv','Immobilien':'Immobilien (ind.)','Liquiditaet':'Liquiditätsreserve','Alternative':'Alternative / Gold'};
         var _sBkt={};
@@ -10684,7 +10684,7 @@ function markStrategyDirty(message,invalidateOutputs,source){
   // automatisch neu; neue Strategie nur per «Anlagestrategie berechnen».
 }
 function updateStrategyStatus(message,isError){
-  // Live-Test 2026-11 M1: Meldung auch sichtbar auf der Portfolio-Seite (#po-status), nicht nur in der AA-Statuszeile
+  // Live-Test M1: Meldung auch auf der Portfolio-Seite (#po-status)
   var po=document.getElementById('po-status');
   if(po){po.textContent=String(message||'');po.style.display=message?'':'none';po.style.background=isError?'var(--neg-lt)':'var(--bg)';po.style.border='1px solid '+(isError?'rgba(139,30,30,0.25)':'var(--b1)');po.style.color=isError?'var(--neg)':'var(--n6)';}
   ['aa-pref-status','recipe-status'].forEach(function(id){var el=document.getElementById(id);if(el){el.textContent=message;el.style.color=isError?'var(--neg)':'var(--n4)';}});
@@ -10989,7 +10989,7 @@ function allocationPreferencesFromStoredAllocation(result){
   return collectAllocationPreferencesFromUI();
 }
 function recommendationPreferencesForStoredAllocation(result){
-  // PREF-CONTEXT-001: mit Praeferenz-Snapshot ist er serverseitig die einzige Quelle (null = Snapshot); ein abweichender UI-Stand wuerde mit 409 abgelehnt.
+  // PREF-CONTEXT-001: Snapshot = einzige Quelle (null); Abweichung -> 409 (Details: Git-Historie).
   if(result&&result.target_allocation&&result.target_allocation.preferences_json)return null;
   return allocationPreferencesFromStoredAllocation(result);
 }
@@ -11022,7 +11022,7 @@ async function refreshPortfolioFromStoredState(){
     var recommendation=await loadCurrentRecommendationResult(mid);
     clearPendingStrategyOutputs();
     if(!applyAllocationEngineResult(allocation))return false;
-    // Live-Test 2026-11 H4: Entwurf/kein Vorschlag -> echter Neulauf (aktuelles Universum); freigegeben ('Final', hat Vorrang) -> nicht still ueberschreiben, klar melden
+    // Live-Test 2026-11 H4: Entwurf -> Neulauf; 'Final' -> nicht ueberschreiben, melden (Details: Git-Historie).
     var keptReleased=String(recommendation&&recommendation.run&&recommendation.run.result_status||'')==='Final', regenerated=false;
     if(!keptReleased){
       var allocationId=allocation&&allocation.target_allocation&&allocation.target_allocation.id;
@@ -11121,7 +11121,7 @@ function toggleCashflowIncluded(input,cid){
   if(row)row.classList.toggle('is-excluded',!included);
   if(isDemo)return;
   if(!activeCid){console.error('toggleCashflowIncluded PUT skipped: no active client id');return;}
-  // RACE-FIX (2026-10-08): Switch waehrend PUT+Refresh disabled; Fehlerfall re-enable (Details: Git-Historie).
+  // RACE-FIX 2026-10-08: Switch bis PUT+Refresh gesperrt (Details: Git-Historie).
   input.disabled=true;
   API.put('/clients/'+activeCid+'/cashflows/'+cfId,{is_included:included})
     .then(function(){
@@ -14201,7 +14201,7 @@ async function refreshWealthUI(cid){
     if(positionsRes.status==='fulfilled'){
       renderWealthPositions(positionsRes.value);
     }
-    // Fix (2026-06-12): Vermoegens-Edit auch im IST-Chart nachziehen, nie die SOLL-Strategie (Details: Git-Historie).
+    // Fix 2026-06-12: Edit im IST-Chart nachziehen, nie SOLL (Details: Git-Historie).
     try{
       if(strategyState&&strategyState.allocation&&typeof updateProjectionChartsFromSimulation==='function'){
         updateProjectionChartsFromSimulation(strategyState.allocation);
