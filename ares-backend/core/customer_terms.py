@@ -863,11 +863,29 @@ TE_EXANTE_REASON_TEXTS = {
 }
 
 CREDIT_QUALITY_TITLE = "Bonität der Obligationen"
-# {ig}/{hy}/{nr}/{ne}: Prozentwerte samt Zeichen («75.0 %»).
-CREDIT_QUALITY_TEXT = (
-    "Bonität der Obligationen (gemäss erfasstem Rating): {ig} Investment Grade, {hy} High "
-    "Yield, {nr} ohne Rating, für {ne} ist kein Rating erfasst."
-)
+# Anzeige der Verteilung in Zehntelprozent nach groesstem Rest aus den
+# Rohbetraegen (Summe 100.0 %, C-H333-07 / H-342 N-P1-3); Gruppen ohne Betrag
+# (heute und Strategie) entfallen in Tabelle und Satz (H-332). Grenzfall: ein
+# Betrag > 0 heisst nie «0.0 %» («< 0.1 %»), ein Teil nie «100.0 %» («> 99.9 %»).
+CREDIT_GROUP_LABELS = {
+    "investment_grade": "Investment Grade (AAA bis BBB)",
+    "high_yield": "High Yield (BB bis CCC)",
+    "nr": "Ohne Rating (NR)",
+    "nicht_erfasst": "Kein Rating erfasst",
+}
+CREDIT_QUALITY_LEAD = "Bonität der Obligationen (gemäss erfasstem Rating): "
+# {v}: Prozentwert samt Zeichen («75.0 %», Grenzfall «< 0.1 %»).
+CREDIT_QUALITY_PARTS = {
+    "investment_grade": "{v} Investment Grade",
+    "high_yield": "{v} High Yield",
+    "nr": "{v} ohne Rating",
+    "nicht_erfasst": "für {v} ist kein Rating erfasst",
+}
+# Zelle «Strategie» ohne Strategie (PDF und App zeigen dasselbe Zeichen, H-342 P2-2).
+CREDIT_NO_STRATEGY_VALUE = "—"
+# Gleicht die gedruckte Quote der Schwelle (Ueberschreitung unter 0.05 Pp), nennt
+# der Hinweis die Vergleichsgrundlage in Rappen: {z} wird zu «10.0 % (CHF … von CHF …)».
+CREDIT_THRESHOLD_BASIS_TEXT = "{z} ({part} von {total})"
 CREDIT_HY_TEXT = "High Yield bedeutet tiefere Bonität: höhere Zinsen, aber ein höheres Ausfallrisiko."
 CREDIT_FUND_LIMIT_TEXT = (
     "Bei Fonds ist ein einziges, durchschnittliches Rating erfasst. Einzelne Anlagen im "
@@ -877,25 +895,6 @@ CREDIT_NOT_APPLICABLE_TEXT = "Bonität der Obligationen: nicht anwendbar, das De
 CREDIT_REASON_TEXTS = {
     "STRESS_EXPOSURE_NOT_VALUED": "das heutige Depot ist nicht vollständig bewertet",
 }
-# C-H333-07: Anzeige der Verteilung in Zehntelprozent nach groesstem Rest aus den
-# Rohbetraegen (Summe 100.0 %); Gruppen ohne Betrag (heute und Strategie) entfallen
-# in Tabelle und Satz. Zeilen der Tabelle (PDF und App aus einer Quelle):
-CREDIT_GROUP_LABELS = {
-    "investment_grade": "Investment Grade (AAA bis BBB)",
-    "high_yield": "High Yield (BB bis CCC)",
-    "nr": "Ohne Rating (NR)",
-    "nicht_erfasst": "Kein Rating erfasst",
-}
-CREDIT_QUALITY_LEAD = "Bonität der Obligationen (gemäss erfasstem Rating): "
-CREDIT_QUALITY_PARTS = {
-    "investment_grade": "{v} Investment Grade",
-    "high_yield": "{v} High Yield",
-    "nr": "{v} ohne Rating",
-    "nicht_erfasst": "für {v} ist kein Rating erfasst",
-}
-# Gleicht die gedruckte Quote der Schwelle (Ueberschreitung unter 0.05 Pp), nennt
-# der Hinweis die Vergleichsgrundlage in Rappen: {z} wird zu «10.0 % (CHF … von CHF …)».
-CREDIT_THRESHOLD_BASIS_TEXT = "{z} ({part} von {total})"
 # {z}/{x}: Prozentwerte samt Zeichen; {ic}: Freigabevermerk der Schwelle.
 CREDIT_THRESHOLD_TEXT = (
     "High Yield und Obligationen ohne Rating machen {z} der Obligationen aus "

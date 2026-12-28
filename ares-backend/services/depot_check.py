@@ -453,6 +453,17 @@ def _credit_group_tenths(distribution: Mapping | None) -> dict[str, int] | None:
     return {"amounts": group_amounts, "tenths": largest_remainder(1000, group_amounts, _RATING_GROUPS)}
 
 
+def _credit_tenths_text(view: Mapping, group: str) -> str:
+    """Anzeigewert einer Gruppe; H-332: ein Betrag > 0 nie «0.0 %», ein Teil nie
+    «100.0 %» (Grenzfall «< 0.1 %» bzw. «> 99.9 %»)."""
+    amount, tenths, total = view["amounts"][group], view["tenths"][group], sum(view["amounts"].values())
+    if amount > 0 and tenths == 0:
+        return "< " + format_bps_as_pct(10, decimals=1)
+    if 0 < amount < total and tenths == 1000:
+        return "> " + format_bps_as_pct(9990, decimals=1)
+    return format_bps_as_pct(tenths * 10, decimals=1)
+
+
 def credit_quality_view(block: Mapping | None) -> list[dict] | None:
     """C-H333-07: Zeilen der Bonitaetstabelle fuer PDF und App (eine Quelle):
     Zehntelprozent je Gruppe, Summe je Spalte 100.0 %; eine Gruppe ohne Betrag
@@ -460,7 +471,6 @@ def credit_quality_view(block: Mapping | None) -> list[dict] | None:
     if not block or block.get("status") != CREDIT_STATUS_COMPUTED:
         return None
     ist, soll = _credit_group_tenths(block.get("ist")), _credit_group_tenths(block.get("soll"))
-    pct = lambda tenths: format_bps_as_pct(tenths * 10, decimals=1)  # noqa: E731
     rows = []
     for group in _RATING_GROUPS:
         held = ist["amounts"][group] if ist else 0
@@ -468,14 +478,14 @@ def credit_quality_view(block: Mapping | None) -> list[dict] | None:
         if held <= 0 and planned <= 0:
             continue
         rows.append({"gruppe": group, "label": _terms.CREDIT_GROUP_LABELS[group],
-                     "heute": pct(ist["tenths"][group]) if ist else "-",
-                     "strategie": pct(soll["tenths"][group]) if soll else "-"})
+                     "heute": _credit_tenths_text(ist, group) if ist else _terms.CREDIT_NO_STRATEGY_VALUE,
+                     "strategie": _credit_tenths_text(soll, group) if soll else _terms.CREDIT_NO_STRATEGY_VALUE})
     return rows
 
 
 def _credit_quality_sentence(ist: Mapping) -> str:
     view = _credit_group_tenths(ist)
-    parts = [_terms.CREDIT_QUALITY_PARTS[g].format(v=format_bps_as_pct(view["tenths"][g] * 10, decimals=1))
+    parts = [_terms.CREDIT_QUALITY_PARTS[g].format(v=_credit_tenths_text(view, g))
              for g in _RATING_GROUPS if view["amounts"][g] > 0]
     return _terms.CREDIT_QUALITY_LEAD + ", ".join(parts) + "."
 
@@ -536,7 +546,9 @@ def _credit_quality_block(result: dict, ist_amounts: Mapping[str, int], soll_amo
         "texte": [
             # C-H333-07: Satz aus denselben Anzeigewerten wie die Tabelle.
             _credit_quality_sentence(ist),
-            _terms.CREDIT_HY_TEXT,
+            # H-342 P2-6: die Erklaerung zu High Yield nur, wenn ein Titel High Yield ist.
+            *([_terms.CREDIT_HY_TEXT] if any(view["amounts"]["high_yield"] > 0 for view in
+                                             (_credit_group_tenths(ist), _credit_group_tenths(soll)) if view) else []),
             _terms.CREDIT_FUND_LIMIT_TEXT,
         ],
         "hinweise": hints,

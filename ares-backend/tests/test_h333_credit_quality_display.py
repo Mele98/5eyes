@@ -55,6 +55,17 @@ def _pct(tenths: int) -> str:
     return f"{tenths // 10}.{tenths % 10} %"
 
 
+def _shown(amounts: list[int], i: int) -> str:
+    """Orakel der Anzeige (Koordinator 28.12., wie #1174): ein Betrag > 0 nie
+    «0.0 %» («< 0.1 %»), ein Teil nie «100.0 %» («> 99.9 %»)."""
+    tenths = _oracle_tenths(amounts)[i]
+    if amounts[i] > 0 and tenths == 0:
+        return "< 0.1 %"
+    if 0 < amounts[i] < sum(amounts) and tenths == 1000:
+        return "> 99.9 %"
+    return _pct(tenths)
+
+
 @pytest.mark.parametrize("scale", [1, 7, 55, 361, 99_999])
 def test_three_equal_positions_sum_to_100_percent(scale):
     amounts = {"a": scale, "b": scale, "c": scale}
@@ -75,7 +86,7 @@ def test_three_equal_positions_sum_to_100_percent(scale):
 @pytest.mark.parametrize("amounts", [
     {"a": 1, "b": 1, "c": 1, "d": 1, "e": 1, "f": 1, "g": 1},
     {"a": 3, "b": 2, "c": 1, "d": 1},
-    {"a": 100_000_01, "b": 3, "c": 7},
+    {"a": 10_000_010, "b": 3, "c": 7},
     {"a": 2, "b": 1},
 ])
 def test_display_columns_always_add_up_and_never_show_empty_groups(amounts):
@@ -85,11 +96,26 @@ def test_display_columns_always_add_up_and_never_show_empty_groups(amounts):
     groups, planned = _group_amounts(amounts, ratings), _group_amounts(soll, ratings)
     shown = [i for i in range(4) if groups[i] or planned[i]]
     assert [r["label"] for r in block["anzeige"]] == [LABELS[i] for i in shown]
-    tenths, soll_tenths = _oracle_tenths(groups), _oracle_tenths(planned)
-    assert [r["heute"] for r in block["anzeige"]] == [_pct(tenths[i]) for i in shown]
-    assert [r["strategie"] for r in block["anzeige"]] == [_pct(soll_tenths[i]) for i in shown]
-    for column in ("heute", "strategie"):
-        assert sum(Fraction(r[column].split()[0]) for r in block["anzeige"]) == 100
+    assert [r["heute"] for r in block["anzeige"]] == [_shown(groups, i) for i in shown]
+    assert [r["strategie"] for r in block["anzeige"]] == [_shown(planned, i) for i in shown]
+    for column, raw in (("heute", groups), ("strategie", planned)):
+        # Summe aus dem groessten Rest bleibt 100.0 %; ein Betrag > 0 heisst nie 0.0 %
+        assert sum(_oracle_tenths(raw)) == 1000
+        values = [r[column] for r in block["anzeige"]]
+        assert all(v != "0.0 %" for v, i in zip(values, shown) if raw[i] > 0), values
+        assert all(v != "100.0 %" for v, i in zip(values, shown) if 0 < raw[i] < sum(raw)), values
+        if not any(v.startswith(("<", ">")) for v in values):
+            assert sum(Fraction(v.split()[0]) for v in values) == 100
+
+
+def test_tiny_group_reads_below_one_tenth_and_the_rest_never_reads_all():
+    """Fall 3 (10'000'010 / 3 / 7 Rappen): High Yield und NR sind > 0, runden aber
+    auf 0 Zehntelprozent -> «< 0.1 %»; Investment Grade -> «> 99.9 %»."""
+    block = _block({"a": 10_000_010, "b": 3, "c": 7}, {"a": "AA", "b": "B", "c": "NR"})
+    assert [(r["gruppe"], r["heute"]) for r in block["anzeige"]] == [
+        ("investment_grade", "> 99.9 %"), ("high_yield", "< 0.1 %"), ("nr", "< 0.1 %")]
+    assert block["texte"][0] == ("Bonität der Obligationen (gemäss erfasstem Rating): > 99.9 % Investment Grade, "
+                                 "< 0.1 % High Yield, < 0.1 % ohne Rating.")
 
 
 def test_threshold_hint_matches_the_rows_shown():
@@ -107,12 +133,16 @@ def test_pdf_and_app_show_the_server_rows():
     register_editorial_fonts()
     block = _block({"a": 1, "b": 1, "c": 1}, {"a": "AAA", "b": "BB", "c": "NR"})
     table = make_credit_quality_table(block)
-    assert table._cellvalues[1:] == [[LABELS[0], "33.4 %", "-"], [LABELS[1], "33.3 %", "-"],
-                                     [LABELS[2], "33.3 %", "-"]]
+    from core.customer_terms import CREDIT_NO_STRATEGY_VALUE
+
+    assert CREDIT_NO_STRATEGY_VALUE == "—"
+    assert table._cellvalues[1:] == [[LABELS[0], "33.4 %", "—"], [LABELS[1], "33.3 %", "—"],
+                                     [LABELS[2], "33.3 %", "—"]]
     texts = _render_app({"bond_credit_quality": block})
     for label, value in ((LABELS[0], "33.4 %"), (LABELS[1], "33.3 %"), (LABELS[2], "33.3 %")):
         assert label in texts and value in texts, texts
     assert LABELS[3] not in texts and "0.0 %" not in texts
+    assert texts.count("—") >= 3 and "-" not in texts  # Zeichen vom Server, App schreibt nichts um
     assert block["texte"][0] in texts
 
 
