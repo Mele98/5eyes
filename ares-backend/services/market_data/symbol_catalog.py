@@ -28,6 +28,12 @@ from dataclasses import dataclass, field
 from typing import Mapping, Optional
 
 
+# Codex H-297 / C297-05: Quotierungen von Zinssatzreihen (Prozent p.a.).
+YIELD_QUOTE_MONEY_MARKET_ACT360 = "MONEY_MARKET_ACT360"
+YIELD_QUOTE_DISCOUNT_ACT360 = "DISCOUNT_ACT360"
+YIELD_QUOTES: frozenset[str] = frozenset({YIELD_QUOTE_MONEY_MARKET_ACT360, YIELD_QUOTE_DISCOUNT_ACT360})
+
+
 @dataclass(frozen=True)
 class ProviderSymbol:
     """Konkrete Ticker-Konvention eines Sub-Assets pro Provider.
@@ -39,11 +45,25 @@ class ProviderSymbol:
     `is_total_return` = True wenn das Symbol Total-Return (inkl.
     Dividenden) liefert. False = nur Price-Index, dann braucht der
     Backfill-Service den pre_tr_dividend_yield_bps aus der SubAssetClass.
+
+    `is_yield` (H-292 BT-18) = True, wenn die Reihe ein ZINSSATZ in Prozent
+    p.a. ist (z. B. T-Bill-Rendite), kein Kurs. Das Verhaeltnis zweier
+    Zinssaetze ist keine Rendite (2.2 % -> 3.9 % ergab +77 %); der Backfill
+    rechnet solche Reihen ueber die Zinsabgrenzung in einen Periodenertrag um.
+
+    `yield_quote` (Codex H-297 / C297-05) = Quotierung einer Zinssatzreihe:
+    ``YIELD_QUOTE_MONEY_MARKET_ACT360`` (einfacher Geldmarktsatz, ACT/360:
+    Ertrag ueber t Jahre = r*t) oder ``YIELD_QUOTE_DISCOUNT_ACT360``
+    (Diskontsatz, ACT/360: Preis 1-d*t, Ertrag bis Faelligkeit
+    1/(1-d*t)-1). ``None`` = Quotierung nicht belegt -> der Backfill rechnet
+    NICHT (typisiert ``YIELD_QUOTE_UNDOCUMENTED``).
     """
     provider: str  # "yfinance" | "stooq" | "alphavantage" | "twelvedata" | "bloomberg"
     symbol: str
     data_starts: Optional[int] = None
     is_total_return: bool = True
+    is_yield: bool = False
+    yield_quote: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -341,8 +361,12 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1999,
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            ProviderSymbol("bloomberg", "SSARON Index", data_starts=2017, is_total_return=True),
-            ProviderSymbol("bloomberg", "SF0001M Index", data_starts=1989, is_total_return=True),
+            # Quotierung (C297-05): SARON und CHF-LIBOR sind Geldmarktsaetze
+            # in Prozent p.a., Zinsberechnung ACT/360.
+            ProviderSymbol("bloomberg", "SSARON Index", data_starts=2017, is_total_return=True,
+                           is_yield=True, yield_quote=YIELD_QUOTE_MONEY_MARKET_ACT360),
+            ProviderSymbol("bloomberg", "SF0001M Index", data_starts=1989, is_total_return=True,
+                           is_yield=True, yield_quote=YIELD_QUOTE_MONEY_MARKET_ACT360),
         ),
         notes="SARON ab 2017. Vor-2017 SAR-LIBOR (Bloomberg SF0001M). "
               "yfinance hat keine direkte CHF-Money-Market-Serie.",
@@ -357,14 +381,29 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
             ProviderSymbol("yfinance", "BIL", data_starts=2007, is_total_return=True),
-            ProviderSymbol("yfinance", "^IRX", data_starts=1960, is_total_return=False),
-            ProviderSymbol("bloomberg", "USGG3M Index", data_starts=1954, is_total_return=False),
+            # Quotierung (C297-05): ^IRX ist der Diskontsatz der 13-Wochen-
+            # T-Bill (Bankdiskont, ACT/360; vgl. FRED DTB3). Fuer USGG3M ist die
+            # Quotierung hier nicht belegt -> kein Rechenfall, bis sie belegt ist.
+            ProviderSymbol("yfinance", "^IRX", data_starts=1960, is_total_return=False,
+                           is_yield=True, yield_quote=YIELD_QUOTE_DISCOUNT_ACT360),
+            ProviderSymbol("bloomberg", "USGG3M Index", data_starts=1954, is_total_return=False,
+                           is_yield=True, yield_quote=None),
         ),
     ),
 }
 
 
 # ---------- Helper-API ----------
+
+def yield_series_symbols() -> frozenset[tuple[str, str]]:
+    """(provider, symbol) aller Zinssatzreihen im Katalog (H-292 BT-18)."""
+    return frozenset(
+        (ps.provider, ps.symbol)
+        for sub in SUB_ASSET_CATALOG.values()
+        for ps in sub.provider_symbols
+        if ps.is_yield
+    )
+
 
 def get_sub_asset(key: str) -> SubAssetClass:
     """Hebt SubAssetClass nach Schluessel heraus. KeyError wenn unbekannt."""

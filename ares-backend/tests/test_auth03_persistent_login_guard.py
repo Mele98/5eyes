@@ -120,7 +120,7 @@ def test_window_expiry_reallows(guard_engine, monkeypatch):
     with guard_engine.begin() as conn:
         cnt = conn.execute(
             text("SELECT COUNT(*) FROM login_attempts WHERE key = :k"),
-            {"k": "expire@host"},
+            {"k": LoginAttemptGuard._normalize("expire@host")},
         ).scalar_one()
     assert cnt == 1
 
@@ -153,11 +153,11 @@ def test_register_success_clears_key(guard_engine):
     with guard_engine.begin() as conn:
         attempts = conn.execute(
             text("SELECT COUNT(*) FROM login_attempts WHERE key = :k"),
-            {"k": "reset@host"},
+            {"k": LoginAttemptGuard._normalize("reset@host")},
         ).scalar_one()
         locks = conn.execute(
             text("SELECT COUNT(*) FROM login_lockouts WHERE key = :k"),
-            {"k": "reset@host"},
+            {"k": LoginAttemptGuard._normalize("reset@host")},
         ).scalar_one()
     assert attempts == 0
     assert locks == 0
@@ -214,7 +214,7 @@ def test_parallel_register_failure_counts_correctly(guard_engine):
     with guard_engine.begin() as conn:
         cnt = conn.execute(
             text("SELECT COUNT(*) FROM login_attempts WHERE key = :k"),
-            {"k": key},
+            {"k": LoginAttemptGuard._normalize(key)},
         ).scalar_one()
     assert cnt == n_threads
 
@@ -225,17 +225,20 @@ def test_parallel_register_failure_counts_correctly(guard_engine):
     assert LoginAttemptGuard(engine=guard_engine).check(key).allowed is False
 
 
-# ── (7) Fallback: DB nicht verfuegbar -> fail-open ─────────────────────────
-def test_fallback_fail_open_on_db_error(monkeypatch):
-    bad = create_engine("sqlite:///:memory:")
+# ── (7) H-219 C-G1-17: DB nicht verfuegbar -> fail-CLOSED (ersetzt fail-open) ──
+def test_db_error_fails_closed_in_every_operation(monkeypatch):
+    from sqlalchemy.exc import OperationalError
 
     class _Boom:
         def begin(self):
-            raise __import__("sqlalchemy").exc.OperationalError("x", {}, Exception("no db"))
+            raise OperationalError("x", {}, Exception("no db"))
 
     guard = LoginAttemptGuard(engine=_Boom())
-    assert guard.check("any").allowed is True
-    assert guard.register_failure("any").allowed is True
-    # register_success darf nicht werfen.
-    guard.register_success("any")
-    bad.dispose()
+    for call in (guard.check, guard.register_failure, guard.register_success):
+        with pytest.raises(lg.LoginGuardUnavailable) as info:
+            call("any")
+        assert info.value.reason_code == "AUTHENTICATION_GUARD_UNAVAILABLE"
+        assert info.value.http_status == 503
+        assert "no db" not in info.value.message
+    with pytest.raises(lg.LoginGuardUnavailable):
+        guard.self_probe()
