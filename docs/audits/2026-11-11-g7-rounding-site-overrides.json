@@ -1909,10 +1909,10 @@
   },
   {
    "file": "ares-backend/services/pdf/components/mc_paths_chart.py",
-   "source": "f\"{_tick_amount(int(round(float(target_amount))), currency)} (über Skala)\"",
+   "source": "amount = _tick_amount(int(round(float(target))), currency)",
    "class": "COMPUTATION_KEEP",
    "status": "",
-   "reason": "build_mc_paths_drawing: Umrechnung Zielbetrag (float) -> ganze Rappen vor format_chf_rappen (Half-up in ganze Einheiten); Achsen-Annotation."
+   "reason": "_goal_rows (H-338 N1, vorher build_mc_paths_drawing): Umrechnung Zielbetrag (float) -> ganze Rappen vor format_chf_rappen (Half-up in ganze Einheiten); Betrag eines Ziels ueber der Skala in Beschriftung bzw. Schluessel."
   },
   {
    "file": "ares-backend/services/pdf/components/mc_paths_chart.py",
