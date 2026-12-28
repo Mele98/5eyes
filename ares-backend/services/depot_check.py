@@ -54,8 +54,8 @@ from services.product_exposures import (
     assigned_exposure,
     assignment_from_coverage_bps,
     country_exposure_for_product,
+    coverage_block_note,
     coverage_reaches_statement_minimum,
-    coverage_too_low_note,
     currency_exposure_with_source,
     exposure_assignment,
     exposure_coverage_bps,
@@ -1528,8 +1528,7 @@ def _aggregate_warnings(result: dict) -> None:
         assignment = _exposure_assignment_of(result, dim)
         if not coverage_reaches_statement_minimum(assignment):
             # H-310b A2: zu wenig zugeordnet -- keine Gewichtsaussage, mit Grund.
-            result["warnings"].append(coverage_too_low_note(
-                _DIMENSION_PLURAL[dim], assignment["zugeordnet"], assignment["gesamt"]))
+            result["warnings"].append(coverage_block_note(_DIMENSION_PLURAL[dim], assignment))
             continue
 
         def _proven(value: int) -> bool:

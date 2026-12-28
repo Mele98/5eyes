@@ -55,8 +55,8 @@ from services.fx_basis import FxBasisError, compute_wealth_totals, load_fx_basis
 from services.product_exposures import (  # H-306 AUD-DC-01 / H-310b A2
     UNASSIGNED_EXPOSURE_KEY,
     assignment_from_coverage_bps,
+    coverage_block_note,
     coverage_reaches_statement_minimum,
-    coverage_too_low_note,
     exposure_assignment,
 )
 from services.portfolio_engine_mc_simulation import _simulation_horizon_derivation  # K-41
@@ -2880,7 +2880,7 @@ def _default_analyse_branchen(items: list[dict[str, Any]], assignment: dict[str,
         unassigned = sum(int(it.get("ist_bps") or 0) for it in items if it["label"] == UNASSIGNED_EXPOSURE_KEY)
         assignment = assignment_from_coverage_bps(max(0, 10000 - unassigned))
     if not coverage_reaches_statement_minimum(assignment):
-        return coverage_too_low_note("Sektoren der Aktien", int(assignment["zugeordnet"]), int(assignment["gesamt"]))
+        return coverage_block_note("Sektoren der Aktien", assignment)
     # H-306 AUD-DC-01: «nicht zugeordnet» ist kein Sektor und keine Abweichung.
     drift_sorted = sorted((it for it in items if it["label"] != UNASSIGNED_EXPOSURE_KEY),
                           key=lambda it: -abs(it["drift_bps"])) or [{"label": "", "drift_bps": 0}]

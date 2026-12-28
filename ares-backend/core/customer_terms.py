@@ -1042,6 +1042,18 @@ EXPOSURE_COVERAGE_TOO_LOW_TEXT = (
     "{dimension}: keine Aussage zu Über- oder Untergewichten – zugeordnet sind unter "
     "{minimum} % ({shown} %, abgerundet)."
 )
+# C-H343-01 (Codex 28.12.): nur gerundete Altdaten (bps ohne Betraege). Die
+# gerundete Quote c belegt nur das Intervall [c - 0.5, c + 0.5] bp; eine
+# tatsaechliche Quote wird nie daraus behauptet. Liegt die Schwelle im
+# Intervall (z. B. genau 8000 bp), ist die Lage nicht sicher bestimmbar.
+EXPOSURE_COVERAGE_TOO_LOW_LEGACY_TEXT = (
+    "{dimension}: keine Aussage zu Über- oder Untergewichten – zugeordnet sind unter "
+    "{minimum} % (aus gerundeten Altdaten, ohne genaue Quote)."
+)
+EXPOSURE_COVERAGE_UNDETERMINED_LEGACY_TEXT = (
+    "{dimension}: keine Aussage zu Über- oder Untergewichten – Abdeckung aus gerundeten "
+    "Altdaten nicht sicher bestimmbar (Schwelle {minimum} %)."
+)
 EXPOSURE_OPEN_SHARE_BELOW_TEXT = "unter 0.1 %"
 INCOMPLETE_VALUATION_TEXT = (
     "Depot nicht vollständig bewertet: {count} Titel ohne belegten Wert. Quoten, "
@@ -1059,6 +1071,17 @@ def exposure_coverage_too_low_text(dimension: str, assigned: int, total: int) ->
     return EXPOSURE_COVERAGE_TOO_LOW_TEXT.format(
         dimension=dimension, minimum=EXPOSURE_STATEMENT_MIN_COVERAGE_PCT,
         shown=share_tenths_floor(assigned, total))
+
+
+def exposure_coverage_legacy_text(dimension: str, coverage_bps: int) -> str:
+    """C-H343-01: Text, wenn nur die gerundete Abdeckung ``coverage_bps``
+    vorliegt und deren Untergrenze die Schwelle verfehlt. Sicher darunter
+    nur, wenn auch die Obergrenze ``coverage_bps + 0.5`` unter der Schwelle
+    liegt (Ganzzahlvergleich in halben bp); sonst nicht sicher bestimmbar."""
+    minimum_half_bps = 2 * EXPOSURE_STATEMENT_MIN_COVERAGE_PCT * 100
+    below = 2 * int(coverage_bps) + 1 < minimum_half_bps
+    template = EXPOSURE_COVERAGE_TOO_LOW_LEGACY_TEXT if below else EXPOSURE_COVERAGE_UNDETERMINED_LEGACY_TEXT
+    return template.format(dimension=dimension, minimum=EXPOSURE_STATEMENT_MIN_COVERAGE_PCT)
 
 
 def incomplete_valuation_text(count: int) -> str:
