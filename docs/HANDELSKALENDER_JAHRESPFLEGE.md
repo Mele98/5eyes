@@ -142,10 +142,10 @@ Je Jahr (Yahoo, bereinigter Schlusskurs am letzten NYSE-Handelstag, abgerufen 28
 | 2024 | 2747 | 2666 | -82 |
 | 2025 | 6437 | 6368 | -70 |
 
-**MSCI EM und MSCI World** (MXEF, MXWO) sind Kursindizes (`is_total_return=False`), nicht Gesamtrendite.
+**MSCI EM und MSCI World** (MXEF, MXWO) sind Kursindizes (`is_total_return=False`), nicht Gesamtrendite (H-345 N9). Folge mit Bloomberg: nach der Regel «Gesamtrendite vor Kursindex» gehen die ETF vor, sobald es sie gibt: Aktien EM aus EEM (Jahresrenditen ab 2004), Aktien Welt aus URTH (ab 2013). Davor bleibt der MSCI-Kursindex die Wahl und sperrt (kein Kalender). Bisher war mit Bloomberg der (falsch als Gesamtrendite geführte) MSCI-Index die Wahl und sperrte alle Jahre. Das ist eine Methodikänderung und wird hier offen ausgewiesen.
 
 **Mit Bloomberg** (Indizes vor den ETF in der Folge) sind folgende Reihen ganz gesperrt, solange ihr Indexkalender nicht belegt ist:
-- MSCI EM, MSCI World;
+- MSCI EM bis 2003, MSCI World bis 2012 (siehe oben);
 - Bloomberg Global Aggregate CHF hedged;
 - US HY, EM-Anleihen;
 - FTSE Nareit;

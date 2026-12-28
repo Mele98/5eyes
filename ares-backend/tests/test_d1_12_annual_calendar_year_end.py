@@ -208,7 +208,7 @@ EXPECTED_WITHOUT_VENUE = {
     ("yfinance", "^STOXX"), ("stooq", "^stoxx"), ("bloomberg", "SXXP Index"), ("bloomberg", "SXXR Index"),
     ("bloomberg", "MXEF Index"), ("bloomberg", "MXWO Index"), ("bloomberg", "LEGATRCH Index"),
     ("bloomberg", "LF98TRUU Index"), ("bloomberg", "JPEIDIVR Index"), ("bloomberg", "FNERTR Index"),
-    ("yfinance", "GC=F"), ("stooq", "xauusd"), ("bloomberg", "XAU Curncy"),
+    ("yfinance", "GC=F"),  # H-345: xauusd und XAU Curncy entfernt (Schlusszeit unbelegt)
     ("yfinance", "BTC-USD"), ("bloomberg", "XBT Curncy"), ("bloomberg", "LPX50TR Index"),
     ("bloomberg", "SSARON Index"), ("bloomberg", "SF0001M Index"),
     ("yfinance", "^IRX"), ("bloomberg", "USGG3M Index"),
@@ -262,7 +262,10 @@ def test_calendar_is_a_precondition_not_a_ranking():
     (H-328 P2-8) -> GLD ab 2004 als Gesamtrendite; davor GC=F (Kursrendite,
     ohne Kalender gesperrt). Hat die gewaehlte Reihe keinen Kalender, wird nie
     auf eine andere ausgewichen (Aktien EM mit Indexanbieter aktiv: MSCI-Index
-    bleibt die Wahl und sperrt, kein stiller Wechsel auf den ETF)."""
+    bleibt die Wahl und sperrt, kein stiller Wechsel auf den ETF).
+    H-345 N9: MSCI EM ist ein Kursindex -> ab 2003 geht die Gesamtrendite-
+    Reihe EEM vor (Regel Gesamtrendite vor Kursindex, nicht der Kalender);
+    davor bleibt MXEF die Wahl und sperrt."""
     from services.market_data.sub_asset_backfill import _provider_available_for_year
     from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
 
@@ -271,7 +274,10 @@ def test_calendar_is_a_precondition_not_a_ranking():
     assert _provider_available_for_year(cascade, 2024, active).symbol == "GLD"
     assert _provider_available_for_year(cascade, 2003, active).symbol == "GC=F"
     em = SUB_ASSET_CATALOG["Aktien_EM"].cascade()
-    assert _provider_available_for_year(em, 2024, frozenset({"yfinance", "bloomberg"})).symbol == "MXEF Index"
+    assert _provider_available_for_year(em, 2024, frozenset({"yfinance", "bloomberg"})).symbol == "EEM"
+    assert _provider_available_for_year(em, 2000, frozenset({"yfinance", "bloomberg"})).symbol == "MXEF Index"
+    reit = SUB_ASSET_CATALOG["Immobilien_Welt"].cascade()
+    assert _provider_available_for_year(reit, 2024, frozenset({"yfinance", "bloomberg"})).symbol == "FNERTR Index"
     assert _provider_available_for_year(em, 2024, frozenset({"yfinance"})).symbol == "EEM"
     # Kalender gleich gut: unveraenderte Reihenfolge (TR vor Kursindex, frueher Start).
     smi = SUB_ASSET_CATALOG["Aktien_CH_Large"].cascade()

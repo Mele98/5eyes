@@ -226,23 +226,24 @@ def test_usd_series_is_never_stored_as_chf_hedged(sf):  # noqa: F811
     codes = [(e.get("code"), e.get("symbol")) for e in res["errors"]]
     assert ("RETURN_SERIES_CURRENCY_MISMATCH", "AGGG.L") in codes
     reason = next(e["reason"] for e in res["errors"] if e.get("symbol") == "AGGG.L")
-    assert reason == ("Reihe AGGG.L lautet auf USD gehedgt, die Anlageklasse auf CHF gehedgt; sie wird nie "
+    assert reason == ("Reihe AGGG.L lautet auf USD, Absicherung nicht belegt, die Anlageklasse auf CHF gehedgt; sie wird nie "
                       "als Ersatz verwendet.")
 
 
 def test_index_without_calendar_blocks_instead_of_switching(sf):  # noqa: F811
-    """Indexanbieter aktiv: MSCI-EM-Index (ohne belegten Indexkalender) bleibt
-    die Wahl und sperrt; der ETF wird nicht still als Ersatz genommen."""
+    """Indexanbieter aktiv: FTSE-Nareit-Gesamtrendite-Index (ohne belegten
+    Indexkalender) bleibt die Wahl und sperrt; der ETF (VNQ) wird nicht still
+    als Ersatz genommen. (H-345 N9: MSCI EM ist Kursindex, dort geht EEM vor.)"""
     bars = [SimpleNamespace(date=d, close=Decimal(v), adjusted_close=Decimal(v))
             for d, v in ((Date(2023, 12, 29), "100"), (Date(2024, 12, 31), "105"))]
     yf, bb = _Prov(bars), _Prov(bars)
     bb.name = "bloomberg"
     with sf() as s:
         res = backfill_sub_asset_annual_returns(s, SimpleNamespace(providers=[yf, bb]), from_year=2024,
-                                                to_year=2024, sub_asset_keys=["Aktien_EM"],
+                                                to_year=2024, sub_asset_keys=["Immobilien_Welt"],
                                                 as_of=Date(2026, 12, 27))
         assert s.query(AssetClassAnnualReturn).count() == 0
-    assert [(e["code"], e["symbol"]) for e in res["errors"]] == [("RETURN_TRADING_CALENDAR_MISSING", "MXEF Index")]
+    assert [(e["code"], e["symbol"]) for e in res["errors"]] == [("RETURN_TRADING_CALENDAR_MISSING", "FNERTR Index")]
 
 
 # H-341: letzte Handelstage 1985-2026, einmal mit exchange_calendars 4.13.4
@@ -326,7 +327,8 @@ def test_annual_row_without_calendar_proof_blocks_the_backtest(sf):  # noqa: F81
     assert blocked["message"] == (
         "Backtest gesperrt: Die Jahresrenditen Aktien 2023–2024 wurden automatisch abgerufen, bevor der "
         "Jahresendkurs am letzten Handelstag nachgewiesen wurde; sie sind nicht belegt. Bitte in der "
-        "Administration die Jahresrenditen mit «überschreiben» neu laden.")
+        "Administration die Jahresrenditen mit «überschreiben» neu laden; nicht mehr belegbare Jahre "
+        "werden dabei mit Grund in die Prüfspur verschoben und fehlen danach.")
     assert res.get("soll") is None
 
 
@@ -352,9 +354,11 @@ def test_admin_status_names_unproven_rows(sf):  # noqa: F811
         grid = get_annual_returns(db=s, current_user=_NS())
     cal = status["trading_calendar"]
     assert cal["annual_year_end_unproven"] == [{"series": "Aktien", "year": y} for y in (2021, 2022, 2023)]
-    assert ("Jahresrenditen ohne Nachweis des Jahresendkurses am letzten Handelstag: Aktien 2021–2023. "
-            "Sie wurden vor dieser Prüfung automatisch abgerufen und sperren den Backtest, bis sie mit "
-            "«überschreiben» neu geladen sind.") in cal["notice"]
+    assert ("Marktdaten: Jahresrenditen ohne Nachweis des Jahresendkurses am letzten Handelstag: Aktien "
+            "2021–2023. Sie wurden vor dieser Prüfung automatisch abgerufen und sperren den Jahres-Backtest. "
+            "«Aus Marktdaten füllen» mit «überschreiben» lädt sie neu. Ist ein Jahr nach der Regel «Kurs am "
+            "letzten Handelstag» nicht mehr belegbar, wird die alte Zeile mit Grund in die Prüfspur "
+            "verschoben und zählt nicht mehr; das Jahr fehlt dann.") in cal["notice"]
     assert grid["2022"]["Aktien"]["year_end_unproven"] is True
     assert grid["2022"]["Obligationen"]["year_end_unproven"] is False
     assert grid["2024"]["Aktien"]["year_end_unproven"] is False
@@ -464,9 +468,9 @@ def test_h345_n1_overwrite_retires_legacy_rows_of_unwritable_years(sf):  # noqa:
     assert sorted(k for k in rows) == [("Alternative_Gold", y) for y in (2022, 2023, 2024)]
     assert {r.source for r in rows.values()} == {"backfill:yfinance:GLD"}
     assert all(r.calendar_version for r in rows.values())
-    assert sorted((q.sub_asset_class, q.year, q.reason_code) for q in quarantine) == sorted(
+    assert sorted((q.sub_asset_class or "", q.year, q.reason_code) for q in quarantine) == sorted(
         [("Aktien_EU_Large", y, "RETURN_LEGACY_ROW_RETIRED") for y in (2022, 2023, 2024)]
-        + [(None, 1997, "RETURN_LEGACY_ROW_RETIRED")])
+        + [("", 1997, "RETURN_LEGACY_ROW_RETIRED")])
     kept = _json.loads(next(q.row_json for q in quarantine if q.year == 2023))
     assert kept["source"] == "backfill:stooq:^stoxx" and kept["return_bps"] == 900
     assert kept["retired_because"]["code"] == "RETURN_TRADING_CALENDAR_MISSING"
