@@ -48,7 +48,8 @@ def test_advisory_kpis_show_not_meaningful_on_depletion():
     assert "Vermögen aufgebraucht bis Ende 2036" in text
     assert "Median-Rendite (simuliert)" in text and "Erw. Rendite" not in text
     # Unveraendert: Risikoanteil, Volatilitaet, VaR.
-    assert "62.8" in text and "10.3" in text and "10.8" in text
+    # W4h: Risikokennzahlen mit zwei Stellen, VaR als Verlust (negativ) wie im Depotcheck.
+    assert "62.8" in text and "10.34 %" in text and "-10.76 %" in text.replace("\u2212", "-")
 
 
 def test_advisory_total_loss_median_without_note_is_not_printed():

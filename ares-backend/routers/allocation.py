@@ -155,6 +155,7 @@ from services.depot_check import (
     SideFeeWriteError,
     benchmark_fee_overview,
     compute_depot_check,
+    exposure_display_all,  # W4h
     soll_event_basis,  # H-314 W4-1
     external_holdings_overview,
     live_cost_comparison,
@@ -1697,6 +1698,8 @@ def get_depot_check(
     # Sektornamen wie in der gespeicherten Antwort und im PDF.
     result["sector_labels"] = sector_labels(
         result.get("sector_exposure_bps"), result.get("soll_sector_exposure_bps"))
+    # W4h (H-348 Punkt 6): Balkenzeilen wie im PDF (eine Regel, nur Antwort).
+    result["exposure_anzeige"] = exposure_display_all(result)
     # H-310b A2: Ueberleitung je Vermoegensposition (nur Antwort).
     result["vermoegensbasis_aufschluesselung"] = wealth_basis_breakdown(db, mandate, result)
     # H-316 §5.1: Kostenvergleich heute (Anbietergebuehr) gegen vorgeschlagen (nur Antwort).

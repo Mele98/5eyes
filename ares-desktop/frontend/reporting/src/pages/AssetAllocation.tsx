@@ -72,7 +72,7 @@ export function AssetAllocation({
 export function toBarChartItems(
   items: Array<
     Pick<AssetAllocationItem, 'label' | 'ist_bps' | 'soll_bps' | 'drift_bps'> &
-      Partial<Pick<AssetAllocationItem, 'band_min_bps' | 'band_max_bps'>>
+      Partial<Pick<AssetAllocationItem, 'band_min_bps' | 'band_max_bps' | 'in_band' | 'ist_text' | 'soll_text' | 'drift_text'>>
   >,
 ): BarChartItem[] {
   return items.map((it) => ({
@@ -82,6 +82,11 @@ export function toBarChartItems(
     drift_bps: it.drift_bps ?? 0,
     band_min_bps: it.band_min_bps ?? undefined,
     band_max_bps: it.band_max_bps ?? undefined,
+    // W4h (H-348): Bandwort und Anzeige vom Server -- eine Quelle mit PDF und Depotcheck.
+    in_band: it.in_band ?? null,
+    ist_text: it.ist_text ?? null,
+    soll_text: it.soll_text ?? null,
+    drift_text: it.drift_text ?? null,
   }));
 }
 

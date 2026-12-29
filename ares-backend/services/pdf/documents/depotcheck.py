@@ -16,6 +16,7 @@ from reportlab.platypus import CondPageBreak, KeepTogether, PageBreak, Paragraph
 from reportlab.platypus.flowables import Flowable, KeepInFrame
 
 from core.customer_terms import (
+    TER_COVERAGE_TEXT,  # W4h
     STRESS_NOTES_CONTINUED_TITLE,
     CHF_EVENTS_TITLE,
     hypothetical_note_sections,
@@ -754,7 +755,7 @@ def _ist_ter_text(data: DepotCheckData) -> str:
     text = format_bps_as_pct(int(ter), decimals=2)
     if covered >= 10000:
         return text
-    return f"{text} (belegt für {format_bps_as_pct(covered, decimals=1)} des Depots)"
+    return TER_COVERAGE_TEXT.format(x=text, c=format_bps_as_pct(covered, decimals=1))
 
 
 def _warning_lines(warnings) -> list:

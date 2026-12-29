@@ -119,6 +119,52 @@ def largest_remainder_visible(total: int, weights: Mapping[str, int], keys: Sequ
     return result
 
 
+def share_text(amount: int, total: int, tenths: int) -> str:
+    """W4h (H-348 Punkt 6): angezeigter Anteil aus Zehntelprozent (wie
+    ``services.depot_check.ist_bucket_display``: «12.3 %»). Ein Betrag > 0
+    heisst nie «0.0 %» («< 0.1 %», ungerundet: ``amount x 1000 < total``) und
+    ein Teil nie «100.0 %» («> 99.9 %»)."""
+    if 0 < amount and amount * 1000 < total:
+        return "< 0.1 %"
+    if 0 < amount < total and tenths >= 1000:
+        return "> 99.9 %"
+    return f"{int(tenths) // 10}.{int(tenths) % 10} %"
+
+
+def share_column(values: Mapping[str, int]) -> dict[str, tuple[int, str]]:
+    """W4h: ``{Schluessel: (Zehntel, Text)}`` einer Spalte -- groesster Rest auf
+    1'000 Zehntel (``largest_remainder_visible``: ein Wert > 0 erhaelt
+    mindestens 0.1 %), Summe der Anzeige genau 100.0 %. Leere Spalte: 0."""
+    keys = [str(key) for key in values]
+    clean = {str(key): max(0, int(value or 0)) for key, value in values.items()}
+    total = sum(clean.values())
+    tenths = largest_remainder_visible(1000, clean, keys) if total > 0 else {key: 0 for key in keys}
+    return {key: (tenths[key], share_text(clean[key], total, tenths[key])) for key in keys}
+
+
+def exposure_rows(weights: Mapping[str, int] | None, labels: Mapping[str, str] | None = None, *,
+                  max_rows: int, rest_label: str, rest_unassigned_label: str, unassigned_key: str) -> list[dict]:
+    """W4h (H-348 Punkt 6): Zeilen der Laender-, Sektor- und Waehrungsbalken --
+    EINE Regel fuer Depotcheck-PDF, App und Reporting. Absteigend nach Gewicht
+    (Gleichstand: Schluessel); bei mehr als ``max_rows`` Zeilen die ersten
+    ``max_rows - 1`` plus eine Sammelzeile (mit ``unassigned_key`` unter dem
+    Rest: ``rest_unassigned_label``). Anteile nach ``share_column``: die Summe
+    der Anzeige ist genau 100.0 % (vorher fielen Zeilen weg, Summe 97.2 %)."""
+    items = sorted(((str(k), int(v or 0)) for k, v in (weights or {}).items() if int(v or 0) > 0),
+                   key=lambda kv: (-kv[1], kv[0]))
+    names = dict(labels or {})
+    rows = [{"key": key, "label": names.get(key, key), "bps": bps, "sammelzeile": False} for key, bps in items]
+    if len(rows) > max_rows:
+        tail = rows[max_rows - 1:]
+        label = rest_unassigned_label if any(row["key"] == unassigned_key for row in tail) else rest_label
+        rows = rows[:max_rows - 1] + [{"key": None, "label": label, "bps": sum(row["bps"] for row in tail),
+                                       "sammelzeile": True}]
+    shown = share_column({str(index): row["bps"] for index, row in enumerate(rows)})
+    for index, row in enumerate(rows):
+        row["zehntel"], row["text"] = shown[str(index)]
+    return rows
+
+
 def apportion_rappen(total_rappen: int, weights_bps: Mapping[str, int], keys: Sequence[str]) -> dict[str, int]:
     """Rappen-Betraege je Bucket fuer ein Gewichtsprofil in bp.
 
@@ -167,7 +213,10 @@ __all__ = [
     "BUCKET_APPORTIONMENT_POLICY_ID",
     "apportion_rappen",
     "apportion_weights_bps",
+    "exposure_rows",
     "largest_remainder",
     "largest_remainder_visible",
     "outside_band",
+    "share_column",
+    "share_text",
 ]

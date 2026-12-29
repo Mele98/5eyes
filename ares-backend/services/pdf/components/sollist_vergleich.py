@@ -16,6 +16,7 @@ from typing import Mapping, Sequence
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
+from core.customer_terms import RISK_KPI_DECIMALS, VOLATILITY_SIMULATED_LABEL  # W4h (H-348 Punkt 9)
 from services.pdf.components.header import _esc
 from services.pdf.components.swiss_numbers import (
     format_bps_as_pct,
@@ -178,9 +179,9 @@ def make_sollist_kennzahlen_table(
     rows.append([
         # Live-Test 2026-11 M8: in der Monte-Carlo-Simulation realisiert (nicht
         # die Modell-Volatilitaet der Kennzahlen-Kachel).
-        Paragraph(_esc("Volatilität 1 Jahr (simuliert)"), cell_style),
-        Paragraph(_esc(format_bps_as_pct(target_volatility_1y_bps, decimals=2)), cell_style),
-        Paragraph(_esc(format_bps_as_pct(current_volatility_1y_bps, decimals=2)), cell_style),
+        Paragraph(_esc(VOLATILITY_SIMULATED_LABEL), cell_style),
+        Paragraph(_esc(format_bps_as_pct(target_volatility_1y_bps, decimals=RISK_KPI_DECIMALS)), cell_style),
+        Paragraph(_esc(format_bps_as_pct(current_volatility_1y_bps, decimals=RISK_KPI_DECIMALS)), cell_style),
     ])
     rows.append([
         Paragraph(

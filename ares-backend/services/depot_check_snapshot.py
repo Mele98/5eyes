@@ -53,7 +53,7 @@ from core.customer_terms import sector_labels
 from core.fee_agreement import SIDE_BENCHMARK, SideFeeInvalid, depot_cost_comparison, parse_side_fee_json  # H-316
 from core.reason_codes import DomainError
 from services.depot_check import _select_latest_run, compute_depot_check, has_external_holdings, provider_fee_depots_valued
-from services.depot_check import IST_STATUS_COMPLETE, depot_check_view, fixed_reserve_notes, ist_bucket_display
+from services.depot_check import IST_STATUS_COMPLETE, depot_check_view, exposure_display_all, fixed_reserve_notes, ist_bucket_display
 from services.depot_check import hypothetical_stress_catalog_hash, soll_event_basis  # H-314 W4-1
 from services.holdings_valuation import (
     ValuationError,
@@ -424,6 +424,8 @@ def public_depot_check_payload(analysis: dict) -> dict:
     # nicht im gebundenen Ergebnis; unbekannte Schluessel «nicht zugeordnet: …»).
     payload["sector_labels"] = sector_labels(
         payload.get("sector_exposure_bps"), payload.get("soll_sector_exposure_bps"))
+    # W4h (H-348 Punkt 6): Balkenzeilen aus den gespeicherten Gewichten (nur Antwort).
+    payload["exposure_anzeige"] = exposure_display_all(payload)
     if "inputs" in analysis:
         payload["inputs"] = analysis["inputs"]
         payload["cost_comparison"] = bound_cost_comparison(analysis["inputs"])  # H-316

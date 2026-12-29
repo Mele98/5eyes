@@ -23,7 +23,13 @@ Alle Bezeichnungen sind Ares-eigen.
 Bezug: docs/planning/2026-05-24-sprint-u-p21-advisory-report-backend.md
 """
 from __future__ import annotations
-from core.customer_terms import sector_label  # H-306 rest2: deutsche Sektornamen
+from core.customer_terms import (  # H-306 rest2: deutsche Sektornamen; W4h: Bandwort/TER
+    ALT_FINDING_ACTIONS,
+    ALT_FINDING_TEXTS,
+    TER_COVERAGE_TEXT,
+    TER_TODAY_LABEL,
+    sector_label,
+)
 from core.goal_metric_contract import (
     GOAL_STATUS_NOT_ASSESSABLE,
     canonical_goal_rows,
@@ -33,9 +39,11 @@ from core.goal_metric_contract import (
 )
 
 from core.holdings_rule import ist_partially_derived
-from core.presentation_rounding import format_bps_as_pct, format_pp_difference_bps
+from core.bucket_apportionment import share_column  # W4h: Spaltenanzeige 100.0 %
+from core.presentation_rounding import format_bps_as_pct, format_pp_bps, format_pp_difference_bps
 
 import json
+import re
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from typing import Any, Mapping
@@ -2353,32 +2361,42 @@ def _check_liquiditaet(dc: dict[str, Any]) -> dict[str, Any]:
 
 
 def _check_alternative_anlagen(dc: dict[str, Any]) -> dict[str, Any]:
-    buckets = dc.get("buckets") or {}
-    alt = buckets.get("alternatives") or {}
-    ist_bps = int(alt.get("ist_bps", 0) or 0)
+    """W4h (H-348 Punkt 2, P1): das Bandwort kommt aus ``in_band`` des Buckets
+    (``core.band_rule``, ungerundet entschieden) -- dieselbe Quelle wie die
+    Zeile «Asset Allocation» und Sektion 8 desselben Berichts (Strategiequoten,
+    A318b2 P1-1). Vorher eine eigene Schwelle (< 15 % = «innerhalb üblicher
+    Bandbreite»): 2.5 % bei Band 3.0–10.0 % hiess «OK», zwei Zeilen darueber
+    «ausserhalb». Die Konzentrationsschwellen 15 % / 25 % gelten weiter, exakt
+    aus Rappen."""
+    alt = (dc.get("buckets") or {}).get("alternatives") or {}
     if not alt:
         return _verdict(
             "Alternative Anlagen", "nicht_beurteilbar",
             "Anteil Alternative Anlagen unbekannt.",
             "Allokation generieren.",
         )
-    if ist_bps < 1500:
-        return _verdict(
-            "Alternative Anlagen", "gruen",
-            f"Anteil {ist_bps/100:.1f}%, innerhalb üblicher Bandbreite.",
-            "Keine Massnahme erforderlich.",
-        )
-    if ist_bps <= 2500:
-        return _verdict(
-            "Alternative Anlagen", "gelb",
-            f"Anteil {ist_bps/100:.1f}%, leicht über Mittelmass.",
-            "Liquidität und Bewertungslogik der Alternatives prüfen.",
-        )
-    return _verdict(
-        "Alternative Anlagen", "rot",
-        f"Anteil {ist_bps/100:.1f}% überschreitet 25%.",
-        "Reduktion zugunsten liquider Anlageklassen prüfen.",
-    )
+    ist_bps = alt.get("ist_bps")
+    if ist_bps is None:
+        return _alt_verdict("nicht_beurteilbar", "unknown", "")
+    shown = ((dc.get("ist_anzeige") or {}).get("zeilen") or {}).get("alternatives") or {}
+    x = shown.get("anteil_text") or format_bps_as_pct(int(ist_bps))
+    held, total = alt.get("ist_rappen"), dc.get("total_advisory_wealth_rappen")
+    if isinstance(held, int) and isinstance(total, int) and total > 0:
+        over_cap, high = 4 * held > total, 20 * held > 3 * total  # > 25 % bzw. > 15 %, ungerundet
+    else:
+        over_cap, high = int(ist_bps) > 2500, int(ist_bps) > 1500
+    in_band = alt.get("in_band")
+    if over_cap:
+        return _alt_verdict("rot", "over_cap" if in_band is False else "over_cap_only", x)
+    if in_band is None:
+        return _alt_verdict("nicht_beurteilbar", "not_assessable", x)
+    if in_band is False:
+        return _alt_verdict("gelb", "out_of_band", x)
+    return _alt_verdict("gelb", "in_band_high", x) if high else _alt_verdict("gruen", "in_band", x)
+
+
+def _alt_verdict(bewertung: str, case: str, x: str) -> dict[str, Any]:
+    return _verdict("Alternative Anlagen", bewertung, ALT_FINDING_TEXTS[case].format(x=x), ALT_FINDING_ACTIONS[case])
 
 
 def _check_gebuehren(dc: dict[str, Any]) -> dict[str, Any]:
@@ -2390,21 +2408,26 @@ def _check_gebuehren(dc: dict[str, Any]) -> dict[str, Any]:
             f"Nur {covered/100:.1f}% der Positionen mit gepflegtem TER.",
             "Produkt-TER vervollständigen, bevor Aussage möglich ist.",
         )
+    # W4h: Name und Belegung wie im Depotcheck -- nicht «gewichtete TER», die im
+    # Kostenausweis desselben Berichts die TER der EMPFOHLENEN Produkte ist.
+    x = format_bps_as_pct(ter, decimals=2)
+    shown = x if covered >= 10000 else TER_COVERAGE_TEXT.format(x=x, c=format_bps_as_pct(covered, decimals=1))
+    head = f"{TER_TODAY_LABEL} {shown}"
     if ter < 50:
         return _verdict(
             "Gebühren", "gruen",
-            f"Gewichtete TER {ter/100:.2f}%, institutionelles Niveau.",
+            f"{head}, institutionelles Niveau.",
             "Keine Massnahme erforderlich.",
         )
     if ter <= 100:
         return _verdict(
             "Gebühren", "gelb",
-            f"Gewichtete TER {ter/100:.2f}%, über institutionellem Mittel.",
+            f"{head}, über institutionellem Mittel.",
             "Günstigere Produktalternativen prüfen.",
         )
     return _verdict(
         "Gebühren", "rot",
-        f"Gewichtete TER {ter/100:.2f}% deutlich über Markt.",
+        f"{head}, deutlich über Markt.",
         "Hochkostige Positionen identifizieren und umschichten.",
     )
 
@@ -2566,8 +2589,14 @@ def _build_asset_allocation(
 
     Sprint U-P28 PR B: `notes.aa_anmerkungen` überschreibt den Auto-Drift-
     Text falls vom Berater gepflegt.
+
+    W4h (H-348): IST-Anzeige aus ``ist_anzeige`` des Depotchecks (groesster
+    Rest), SOLL-Anzeige der Strategiequoten nach groesstem Rest, Abweichung
+    aus den angezeigten Werten -- Ziel, Band und Status bleiben die der
+    Strategie wie Sektion 5, 7 und 13 (A318b2 P1-1).
     """
     buckets = dc.get("buckets") or {}
+    shown = (dc.get("ist_anzeige") or {}).get("zeilen") or {}
     ist_bps: dict[str, int] = {}
     soll_bps: dict[str, int] = {}
     drift_bps: dict[str, int] = {}
@@ -2589,6 +2618,7 @@ def _build_asset_allocation(
             "band_max_bps": int(b.get("band_max_bps", 0) or 0),
             "in_band": b.get("in_band"),
         })
+    _apply_share_texts(items, ist_shown={k: (v or {}).get("anteil_text") for k, v in shown.items()})
     if ist_basiert_auf_soll:
         # KN4-B / E2E4-04: ein (teilweise) aus Zielbetraegen abgeleitetes IST wird
         # nie als "IST" gedruckt -- nur SOLL und der Hinweis.
@@ -2618,8 +2648,10 @@ def _build_asset_allocation(
             it["band_min_bps"] = None
             it["band_max_bps"] = None
             it["in_band"] = None
+            it["soll_text"] = it["drift_text"] = None
             if hide_ist:
                 it["ist_bps"] = None
+                it["ist_text"] = None
         return {
             "items": items,
             "ist_bps": None if hide_ist else ist_bps,
@@ -2674,6 +2706,7 @@ def _build_risikowaehrungen(
             "soll_bps": s,
             "drift_bps": i - s,
         })
+    _apply_share_texts(items)  # W4h: Spalten summieren auf 100.0 %
     if dc.get("target_allocation_stale"):
         # STALE-ALLOCATION-HIDE-TARGETS-001 (CIO-Entscheid, Nachtrag
         # Sektion 9): die SOLL-Waehrungs-Exposures stammen aus der alten
@@ -2734,8 +2767,26 @@ def _hide_derived_ist(items: list[dict[str, Any]]) -> None:
     for it in items:
         it["ist_bps"] = None
         it["drift_bps"] = None
+        it["ist_text"] = it["drift_text"] = None  # W4h: keine Anzeige ohne Wert
         if "in_band" in it:
             it["in_band"] = None
+
+
+def _apply_share_texts(items: list[dict[str, Any]], ist_shown: dict[str, Any] | None = None) -> None:
+    """W4h (H-348 Punkt 6): Anzeige der Spalten IST und SOLL nach groesstem Rest
+    (``core.bucket_apportionment.share_column``, Summe genau 100.0 %; ein Wert
+    > 0 nie «0.0 %»), die Abweichung aus den angezeigten Werten. EINE Quelle
+    fuer PDF und Reporting; vorher rundete jede Zeile fuer sich. ``ist_shown``:
+    die IST-Anzeige des Depotchecks (``ist_anzeige``, aus Rappen) hat Vorrang."""
+    ist = share_column({str(n): it["ist_bps"] or 0 for n, it in enumerate(items)})
+    soll = share_column({str(n): it["soll_bps"] or 0 for n, it in enumerate(items)})
+    for n, it in enumerate(items):
+        (ist_t, ist_x), (soll_t, soll_x) = ist[str(n)], soll[str(n)]
+        own = (ist_shown or {}).get(it.get("key")) if ist_shown else None
+        if isinstance(own, str) and re.fullmatch(r"\d+\.\d %", own):
+            ist_t, ist_x = int(own[:-2].replace(".", "")), own
+        it["ist_text"], it["soll_text"] = ist_x, soll_x
+        it["drift_text"] = format_pp_bps((ist_t - soll_t) * 10)
 
 
 def _hide_stale_exposure_items(items: list[dict[str, Any]]) -> None:
@@ -2750,6 +2801,7 @@ def _hide_stale_exposure_items(items: list[dict[str, Any]]) -> None:
         it["ist_bps"] = None
         it["soll_bps"] = None
         it["drift_bps"] = None
+        it["ist_text"] = it["soll_text"] = it["drift_text"] = None  # W4h
 
 
 def _build_branchen(
@@ -2811,6 +2863,7 @@ def _build_branchen(
             "soll_bps": open_soll,
             "drift_bps": open_ist - open_soll,
         })
+    _apply_share_texts(items)  # W4h: Spalten summieren auf 100.0 % (vorher IST 99.9 %, SOLL 100.3 %)
     if dc.get("target_allocation_stale"):
         # STALE-ALLOCATION-HIDE-TARGETS-001 (CIO-Entscheid, Nachtrag
         # Sektion 10): Sektor-Exposures der alten Empfehlung ausblenden,

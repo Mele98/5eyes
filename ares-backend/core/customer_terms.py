@@ -1638,6 +1638,76 @@ def depot_check_view(buckets) -> dict:
             for key, info in (buckets or {}).items()}
 
 
+# W4h (H-348 Punkt 2, P1): Zeile «Alternative Anlagen» der Erkenntnisse. Das
+# Bandwort kommt aus ``in_band`` der Depotcheck-Sicht (ungerundet entschieden),
+# nie aus einer eigenen Schwelle; {x}: angezeigter Anteil samt Zeichen.
+ALT_FINDING_TEXTS = {
+    "in_band": "Anteil {x}, innerhalb des Toleranzbandes.",
+    "in_band_high": "Anteil {x}, innerhalb des Toleranzbandes, aber über Mittelmass.",
+    "out_of_band": "Anteil {x}, ausserhalb des Toleranzbandes.",
+    "over_cap": "Anteil {x}, ausserhalb des Toleranzbandes und über 25 %.",
+    "over_cap_only": "Anteil {x}, über 25 %.",
+    "not_assessable": "Anteil {x}; ob er im Toleranzband liegt, ist nicht beurteilbar.",
+    "unknown": "Anteil Alternative Anlagen nicht bewertbar.",
+}
+ALT_FINDING_ACTIONS = {
+    "in_band": "Keine Massnahme erforderlich.",
+    "in_band_high": "Liquidität und Bewertungslogik der Alternativen Anlagen prüfen.",
+    "out_of_band": "Abweichung zur Strategie prüfen und mit dem Kunden besprechen.",
+    "over_cap": "Reduktion zugunsten liquider Anlageklassen prüfen.",
+    "over_cap_only": "Reduktion zugunsten liquider Anlageklassen prüfen.",
+    "not_assessable": "Bandvergleich unter «Asset Allocation» klären.",
+    "unknown": "Bestand vollständig bewerten.",
+}
+
+# W4h (H-348, weiterer Befund): die TER des HEUTIGEN Depots (Erkenntnisse,
+# Depotcheck) und die TER der EMPFOHLENEN Produkte (Kostenausweis, Strategie)
+# sind zwei Kennzahlen; der Bericht nannte beide «gewichtete TER» (0.26 % neben
+# 0.24 %). {x}: TER, {c}: belegter Anteil des Depots.
+TER_TODAY_LABEL = "Laufende Produktkosten (TER) des heutigen Depots"
+TER_COVERAGE_TEXT = "{x} (belegt für {c} des Depots)"
+
+# W4h: Kurzwort unter der Abweichung einer Klasse ausserhalb des Bandes (PDF
+# Sektion 8 wie Reporting «ausserhalb Band»).
+BAND_OUTSIDE_SHORT = "ausserhalb Band"
+
+# W4h (H-348 Punkt 6): Sammelzeile der Länder-, Sektor- und Währungsbalken.
+# Zeilen ab der zwölften stehen gesammelt darin, die Summe der Zeilen ist
+# genau 100.0 %. «nicht zugeordnet» nennt die Zeile nur, wenn sie den
+# Sammelschluessel ohne Zuordnung tatsaechlich enthaelt.
+EXPOSURE_REST_LABEL = "Übrige"
+EXPOSURE_REST_UNASSIGNED_LABEL = "Übrige und nicht zugeordnet"
+EXPOSURE_MAX_ROWS = 12
+# Argumente fuer ``core.bucket_apportionment.exposure_rows`` (PDF, App, Reporting).
+EXPOSURE_ROW_TERMS = {
+    "max_rows": EXPOSURE_MAX_ROWS,
+    "rest_label": EXPOSURE_REST_LABEL,
+    "rest_unassigned_label": EXPOSURE_REST_UNASSIGNED_LABEL,
+    "unassigned_key": "nicht zugeordnet",
+}
+
+# W4h (H-348 Punkt 9): zwei verschiedene Volatilitaeten, zwei Namen, eine
+# Genauigkeit. Modell: sqrt(w' Sigma w) aus den Kapitalmarktannahmen;
+# simuliert: in der Monte-Carlo-Simulation realisierte 1-Jahres-Volatilitaet.
+VOLATILITY_MODEL_LABEL = "Volatilität (Modell)"
+VOLATILITY_SIMULATED_LABEL = "Volatilität 1 Jahr (simuliert)"
+# Eine Genauigkeit je Kennzahl (Lehre H-350): Volatilitaet, Median-Rendite,
+# maximaler Drawdown und VaR stehen in allen Dokumenten mit 2 Nachkommastellen.
+RISK_KPI_DECIMALS = 2
+# Median des simulierten maximalen Drawdowns (Depotcheck hiess ihn «Modell»,
+# die Anlagestrategie «Median, simuliert»: dieselbe Zahl, ein Name).
+MAX_DRAWDOWN_SIMULATED_LABEL = "Max. Drawdown (Median, simuliert)"
+VOLATILITY_GLOSSARY = (
+    ("Volatilität (Modell)",
+     "Erwartete Schwankung der Jahresrendite, berechnet aus den Kapitalmarktannahmen "
+     "(Renditen, Volatilitäten und Korrelationen der Anlageklassen) und den Gewichten der Strategie."),
+    ("Volatilität 1 Jahr (simuliert)",
+     "Schwankung der Jahresrendite, wie sie sich in den simulierten Verläufen der "
+     "Monte-Carlo-Simulation ergibt. Sie ist eine eigene Kennzahl und kann von der "
+     "Modell-Volatilität abweichen."),
+)
+
+
 # ---------------------------------------------------------------------------
 # W4-4 (H-314 §10): Langlebigkeit -- Planungsjahr, Vergleichsjahr und
 # Verzehrwahrscheinlichkeit an beiden Jahren. Eine Quelle fuer API, App, PDF

@@ -118,7 +118,7 @@ def test_table_includes_all_metric_labels():
     )
     for metric in (
         "Erwartete Rendite",
-        "Erwartete Volatilität",
+        "Volatilität (Modell)",  # W4h (H-348 Punkt 9): ein Name je Kennzahl
         "TER",
         "Sharpe",
         "Max. risikobehafteter Anteil",

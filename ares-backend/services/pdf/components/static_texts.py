@@ -14,6 +14,7 @@ from __future__ import annotations
 
 # H-335 F3: Herkunft der Mandatsgebuehren im Systembegriff -- dieselbe Quelle
 # wie das Kostenbasis-Etikett beim Ergebnis (core.fee_agreement, reines Blatt).
+from core.customer_terms import VOLATILITY_GLOSSARY  # W4h
 from core.fee_agreement import FORECAST_ORIGIN_TEXTS
 
 
@@ -543,6 +544,8 @@ KENNZAHLEN_DEFINITIONS = [
         "sie ist, desto breiter liegen gute und schlechte Jahre auseinander. "
         "Sie beschreibt nur diese Streuung: " + TAIL_TEXT_UNKNOWN,
     ),
+    # W4h (H-348 Punkt 9): zwei Volatilitaeten, zwei Namen -- je mit Erklaerung.
+    *VOLATILITY_GLOSSARY,
     (
         "Zielerreichung",
         # Leiste = achievement_score 0..100 (services/pdf/components/ziele_table.py,

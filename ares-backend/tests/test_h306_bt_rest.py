@@ -291,7 +291,7 @@ def test_stress_table_flat_scenario_is_zero_without_sign():
 def test_depotcheck_negative_formatter_flat_zero():
     from services.pdf.components.depotcheck_soll import _fmt_negative_bps
 
-    assert _fmt_negative_bps(0) == "0.0 %"
+    assert _fmt_negative_bps(0) == "0.00 %"  # W4h: Risikokennzahlen mit zwei Stellen (RISK_KPI_DECIMALS)
 
 
 # ---------------------------------------------------------------------------

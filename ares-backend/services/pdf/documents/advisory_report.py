@@ -23,6 +23,7 @@ from core.customer_terms import (
     hypothetical_note_sections,  # H-314 W4-1
     stress_note_blocks,
     stress_recovery_text,
+    MAX_DRAWDOWN_SIMULATED_LABEL, RISK_KPI_DECIMALS, VOLATILITY_MODEL_LABEL, VOLATILITY_SIMULATED_LABEL,  # W4h (H-348 Punkt 9)
     READONLY_VIEW_MODE, customer_term, decision_footer_label, is_final_document, normalize_mode, short_reference,
 )
 from core.fee_agreement import FORECAST_FEE_SCOPE_NOTE, STRESS_FEE_SCOPE_NOTE, TER_NOT_BOUND_LABEL, TER_NOT_BOUND_REASON
@@ -947,10 +948,14 @@ def _build_key_metrics_row(metrics: dict, styles: dict, *, depletion: str | None
         # H-311 WM-19: ganze Prozent (nur Anzeige); H-318c P1-4: Etikett wie Sektion 11.
         (GOAL_WEIGHTED_SUCCESS_LABEL, format_bps_as_probability(metrics.get("zielerreichung_bps"))),
         (PLAN_SOLVENCY_LABEL, format_bps_as_probability(metrics.get("plan_solvency_bps"))),
-        ("Erw. Volatilität", format_bps_as_pct(metrics.get("exp_vol_bps"))),
-        ("Median-Rendite (simuliert)", na or format_bps_as_pct(exp_return)),
-        ("Max Drawdown", na or format_bps_as_pct(metrics.get("max_drawdown_bps"))),
-        ("VaR 95 %", format_bps_as_pct(metrics.get("var_95_bps"))),
+        # W4h (H-348 Punkt 9): simulierte 1-Jahres-Volatilitaet -- eigener Name
+        # neben der Modell-Volatilitaet der Strategie, eine Genauigkeit in allen Dokumenten.
+        (VOLATILITY_SIMULATED_LABEL, format_bps_as_pct(metrics.get("exp_vol_bps"), decimals=RISK_KPI_DECIMALS)),
+        ("Median-Rendite (simuliert)", na or format_bps_as_pct(exp_return, decimals=RISK_KPI_DECIMALS)),
+        # W4h (H-348): Verluste mit Vorzeichen wie Anlagestrategie und Depotcheck
+        # (vorher «VaR 95 % 12.04 %» positiv, dort «−12.04 %»); Glossar: VaR = Rendite.
+        (MAX_DRAWDOWN_SIMULATED_LABEL, na or _loss_kpi(metrics.get("max_drawdown_bps"))),
+        ("VaR 95 %", _loss_kpi(metrics.get("var_95_bps"))),
     ]
     cells = [
         # Der Verzehr-Hinweis ist laenger als eine Zahl: kleinere Schrift,
@@ -968,6 +973,13 @@ def _build_key_metrics_row(metrics: dict, styles: dict, *, depletion: str | None
         ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
     ]))
     return row
+
+
+def _loss_kpi(bps: Any) -> str:
+    """W4h: Verlust-Kennzahl (positive bps) als negative Prozentzahl, 2 Stellen."""
+    if bps is None:
+        return format_bps_as_pct(None)
+    return format_bps_loss_pct(abs(int(bps)), decimals=RISK_KPI_DECIMALS)
 
 
 def _kpi_card(label: str, value: str, styles: dict, *, small: bool = False) -> Table:
@@ -3552,9 +3564,9 @@ def _ab_metrics_table(policy_a: dict, policy_b: dict, styles: dict, net_equivale
         # H-316 §5.4: gleich prominent nach der eigenen Gebuehr; Delta nur gleichwertig.
         ("Erwartete Rendite nach Gebühren", "expected_return_net_bps", format_bps_as_pct, format_bps_signed_pct),
         (
-            "Erwartete Volatilität",
+            VOLATILITY_MODEL_LABEL,  # W4h: Modell-Volatilitaet der Policy, Name wie in allen Dokumenten
             "expected_volatility_bps",
-            format_bps_as_pct,
+            lambda bps: format_bps_as_pct(bps, decimals=RISK_KPI_DECIMALS),
             _signed_pp,
         ),
         ("TER", "expected_ter_bps", format_bps_as_pct, _signed_pp),

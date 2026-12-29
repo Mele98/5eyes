@@ -149,9 +149,9 @@ describe('Section 4: Ausgangslage', () => {
     expect(screen.getByText('Erfolgswahrscheinlichkeit je Ziel (gewichtet)')).toBeInTheDocument();
     expect(screen.getByText('Plan-Solvenz (alle Ziele gemeinsam)')).toBeInTheDocument();
     expect(screen.queryByText('Erfolgs-Wkt. gesamt')).toBeNull();
-    expect(screen.getByText('Erw. Volatilität')).toBeInTheDocument();
-    expect(screen.getByText('Erw. Rendite')).toBeInTheDocument();
-    expect(screen.getByText('Max Drawdown')).toBeInTheDocument();
+    expect(screen.getByText('Volatilität 1 Jahr (simuliert)')).toBeInTheDocument();
+    expect(screen.getByText('Median-Rendite (simuliert)')).toBeInTheDocument();
+    expect(screen.getByText('Max. Drawdown (Median, simuliert)')).toBeInTheDocument();
     expect(screen.getByText('VaR 95 %')).toBeInTheDocument();
   });
 
@@ -175,7 +175,7 @@ describe('Section 4: Ausgangslage', () => {
     render(withRouter(<Ausgangslage data={data} />));
     expect(screen.getByText('Risikobehafteter Anteil')).toBeInTheDocument();
     // Die 5 null-Metriken werden NICHT als Karten gerendert.
-    expect(screen.queryByText('Erw. Volatilität')).not.toBeInTheDocument();
+    expect(screen.queryByText('Volatilität 1 Jahr (simuliert)')).not.toBeInTheDocument();
     expect(screen.queryByText('VaR 95 %')).not.toBeInTheDocument();
   });
 

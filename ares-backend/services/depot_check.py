@@ -42,7 +42,7 @@ from core.presentation_rounding import (
 from core.customer_terms import sector_label  # H-306 rest2: deutsche Sektornamen
 from core import customer_terms as _terms  # H-318b (A318b2): Texte der Depotbasis
 from core.customer_terms import depot_check_view  # H-318b: Anzeige des Depotchecks (eine Quelle)
-from core.bucket_apportionment import largest_remainder, largest_remainder_visible
+from core.bucket_apportionment import exposure_rows, largest_remainder, largest_remainder_visible
 from core.presentation_rounding import format_amount_minor, format_bps_as_pct, format_bps_signed_pct, format_number
 from core.stress_hypothetical import HYPOTHETICAL_STRESS_CATALOG  # H-314 W4-1
 from models.allocation import CapitalMarketAssumption, TargetAllocation
@@ -1304,6 +1304,19 @@ def ist_bucket_display(buckets: Mapping, total_rappen) -> dict | None:
             row["abweichung_text"] = format_pp_bps(drift * 10)  # H-318b A2: eine Einheit
         rows[key] = row
     return {"zeilen": rows, "total": {"anteil_text": "100.0 %", "wert_einheiten": whole_units(total)}}
+
+
+def exposure_display_all(result: Mapping) -> dict:
+    """W4h (H-348 Punkt 6): ``exposure_anzeige`` der Antwort (App), je Dimension
+    die Zeilen aus ``core.bucket_apportionment.exposure_rows`` (dieselbe
+    Funktion wie das Depotcheck-PDF); Sektoren mit deutschen Namen."""
+    out = {}
+    for dim in ("country", "sector", "currency"):
+        for prefix in ("", "soll_"):
+            weights = result.get(f"{prefix}{dim}_exposure_bps") or {}
+            names = _terms.sector_labels(weights) if dim == "sector" else None
+            out[f"{prefix}{dim}"] = exposure_rows(weights, names, **_terms.EXPOSURE_ROW_TERMS)
+    return out
 
 
 def ist_position_display(display: Mapping | None, records, bucket_of) -> dict:

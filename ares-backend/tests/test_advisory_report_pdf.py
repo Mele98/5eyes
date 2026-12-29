@@ -783,8 +783,9 @@ def test_ausgangslage_shows_six_key_metrics():
     for label in [
         # H-318c P1-4: nie «gesamt»; Plan-Solvenz gleichrangig daneben.
         "Risikobehafteter Anteil", "Erfolgswahrscheinlichkeit je Ziel (gewichtet)",
-        "Plan-Solvenz (alle Ziele gemeinsam)", "Erw. Volatilität",
-        "Median-Rendite (simuliert)", "Max Drawdown", "VaR 95",
+        # W4h (H-348 Punkt 9): Volatilitaet und Drawdown mit den Namen aller Dokumente.
+        "Plan-Solvenz (alle Ziele gemeinsam)", "Volatilität 1 Jahr (simuliert)",
+        "Median-Rendite (simuliert)", "Max. Drawdown (Median, simuliert)", "VaR 95",
     ]:
         assert label in flat_text, f"KPI-Karte '{label}' fehlt"
     # Werte: 4250 bps -> 42.5 %, 8500 -> 85 % (H-311 WM-19: Erfolgs-Wkt.

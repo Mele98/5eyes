@@ -88,7 +88,7 @@ const AKTIEN = {
 describe('BarChartIstSoll — Drift-Farbe nach Bandbreite (REPORT-DRIFT-BAND-COLOR-001)', () => {
   it('Liquiditaet Band 0–10 %, IST 18 % (Drift +8 pp): ausserhalb -> Warnfarbe + Klartext', () => {
     render(<BarChartIstSoll showBands items={[
-      { label: 'Liquidität', ist_bps: 1800, soll_bps: 1000, drift_bps: 800, band_min_bps: 0, band_max_bps: 1000 },
+      { label: 'Liquidität', ist_bps: 1800, soll_bps: 1000, drift_bps: 800, band_min_bps: 0, band_max_bps: 1000, in_band: false },
     ]} />);
     const row = screen.getByTestId('bar-row-Liquidität');
     expect(row.getAttribute('data-band-status')).toBe('outside');
@@ -98,7 +98,7 @@ describe('BarChartIstSoll — Drift-Farbe nach Bandbreite (REPORT-DRIFT-BAND-COL
 
   it('grosser Drift INNERHALB einer breiten Bandbreite: neutral, nicht rot', () => {
     render(<BarChartIstSoll showBands items={[
-      { label: 'Aktien', ist_bps: 5800, soll_bps: 3000, drift_bps: 2800, band_min_bps: 2000, band_max_bps: 6000 },
+      { label: 'Aktien', ist_bps: 5800, soll_bps: 3000, drift_bps: 2800, band_min_bps: 2000, band_max_bps: 6000, in_band: true },
     ]} />);
     const row = screen.getByTestId('bar-row-Aktien');
     expect(row.getAttribute('data-band-status')).toBe('inside');
@@ -108,11 +108,19 @@ describe('BarChartIstSoll — Drift-Farbe nach Bandbreite (REPORT-DRIFT-BAND-COL
     expect(row).not.toHaveTextContent('ausserhalb Band');
   });
 
-  it('Bandgrenzen sind inklusive (wie services/depot_check.py)', () => {
-    expect(bandStatus({ label: 'x', ist_bps: 4000, soll_bps: 3500, drift_bps: 500, band_min_bps: 3000, band_max_bps: 4000 })).toBe('inside');
-    expect(bandStatus({ label: 'x', ist_bps: 3000, soll_bps: 3500, drift_bps: -500, band_min_bps: 3000, band_max_bps: 4000 })).toBe('inside');
-    expect(bandStatus({ label: 'x', ist_bps: 4001, soll_bps: 3500, drift_bps: 501, band_min_bps: 3000, band_max_bps: 4000 })).toBe('outside');
-    expect(bandStatus({ label: 'x', ist_bps: 2999, soll_bps: 3500, drift_bps: -501, band_min_bps: 3000, band_max_bps: 4000 })).toBe('outside');
+  it('W4h (H-348): ohne Backend-Flag kein Bandstatus -- keine zweite Regel auf gerundeten bps', () => {
+    // vorher: eigene Rechnung lo <= ist <= hi; an der Grenze anders als Bericht und Depotcheck
+    expect(bandStatus({ label: 'x', ist_bps: 4000, soll_bps: 3500, drift_bps: 500, band_min_bps: 3000, band_max_bps: 4000 })).toBeNull();
+    expect(bandStatus({ label: 'x', ist_bps: 2999, soll_bps: 3500, drift_bps: -501, band_min_bps: 3000, band_max_bps: 4000 })).toBeNull();
+  });
+
+  it('W4h (H-348): Anzeige vom Server hat Vorrang (Spalte summiert auf 100.0 %)', () => {
+    render(<BarChartIstSoll items={[
+      { label: 'IT', ist_bps: 1924, soll_bps: 1325, drift_bps: 599, ist_text: '19.3 %', soll_text: '13.2 %', drift_text: '+6.1 Pp' },
+    ]} />);
+    expect(screen.getByTestId('bar-drift').textContent).toBe('+6.1 Pp');
+    expect(screen.getByText('IST 19.3 %', { normalizer: (t) => t.replace(/\s+/g, ' ') })).toBeInTheDocument();
+    expect(screen.getByText(/SOLL 13\.2 %/)).toBeInTheDocument();
   });
 
   it('Backend-Flag in_band hat Vorrang vor der eigenen Rechnung', () => {

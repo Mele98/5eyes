@@ -3237,9 +3237,10 @@ var DC_NO_IST = 'Kein bzw. unvollständiger Bestand erfasst – IST nicht verfü
 function dcRender(data, stress){
   var noIst = dcNoIst(data), d = noIst ? {} : data;
   dcRenderBucketDrift(data.buckets || {}, data, noIst);
-  dcRenderExposureList('dc-country-list', d.country_exposure_bps);
-  dcRenderExposureList('dc-sector-list', d.sector_exposure_bps, data.sector_labels);
-  dcRenderExposureList('dc-currency-list', d.currency_exposure_bps);
+  var shownRows = d.exposure_anzeige || {}; // W4h: Zeilen, Sammelzeile und Anteile vom Server (wie PDF)
+  dcRenderExposureList('dc-country-list', shownRows.country);
+  dcRenderExposureList('dc-sector-list', shownRows.sector);
+  dcRenderExposureList('dc-currency-list', shownRows.currency);
   var hhi = d.concentration_hhi || {};
   ['country','sector','currency'].forEach(function(k){ document.getElementById('dc-'+k+'-hhi').textContent = noIst ? 'HHI —' : 'HHI ' + (hhi[k] || 0) + dcHhiLevel(hhi[k]); });
 
@@ -3302,21 +3303,22 @@ function dcRenderBucketDrift(buckets, data, noIst){
   document.getElementById('dc-bucket-drift').innerHTML = html;
 }
 
-function dcRenderExposureList(elId, expBps, labels){
-  var entries = Object.entries(expBps || {}).filter(function(kv){ return kv[1] > 0; });
-  entries.sort(function(a,b){ return b[1] - a[1]; });
+function dcRenderExposureList(elId, rows){
+  // W4h (H-348 Punkt 6): Zeilen aus exposure_anzeige (core.bucket_apportionment.exposure_rows):
+  // Sammelzeile statt abgeschnittener Zeilen, Summe der Anzeige 100.0 %; keine eigene Rundung.
+  var entries = (rows || []).filter(function(row){ return row && row.bps > 0; });
   var el = document.getElementById(elId);
   if(!el) return;
   if(!entries.length){
     el.innerHTML = '<div style="color:var(--n5);font-size:12px;font-style:italic">Keine Daten</div>';
     return;
   }
-  var html = entries.slice(0, 10).map(function(kv, idx){
-    var pct = fmtPct(kv[1], 1), width = Math.max(0, Math.min(100, Number(kv[1]) / 100));
+  var html = entries.map(function(row, idx){
+    var width = Math.max(0, Math.min(100, Number(row.bps) / 100));
     var color = DC_GENERIC_COLORS[idx % DC_GENERIC_COLORS.length];
     return '<div style="display:flex;justify-content:space-between;align-items:center;padding:2px 0">'
-      + '<div style="display:flex;align-items:center;gap:6px"><span style="display:inline-block;width:8px;height:8px;background:'+color+';border-radius:50%"></span>' + escapeHtml((labels && labels[kv[0]]) || kv[0]) + '</div>'
-      + '<div style="font-weight:600">' + pct + '</div>'
+      + '<div style="display:flex;align-items:center;gap:6px"><span style="display:inline-block;width:8px;height:8px;background:'+color+';border-radius:50%"></span>' + escapeHtml(row.label) + '</div>'
+      + '<div style="font-weight:600">' + escapeHtml(row.text) + '</div>'
       + '</div>'
       + '<div style="height:3px;background:var(--bg2);border-radius:2px;overflow:hidden;margin-bottom:4px"><div style="width:'+width+'%;background:'+color+';height:100%"></div></div>';
   }).join('');
@@ -3529,8 +3531,8 @@ function abRenderRiskMetrics(a, b, diff){
   var dRetText = fmtPp(b.expected_return_bps||0, 1, a.expected_return_bps||0);
   var dRetColor = dRet>0 ? 'var(--pos)' : (dRet<0 ? 'var(--neg)' : 'var(--n5)');
 
-  var vol_a = fmtPct((a.expected_volatility_bps||0),1) ;
-  var vol_b = fmtPct((b.expected_volatility_bps||0),1) ;
+  var vol_a = fmtPct((a.expected_volatility_bps||0),2) ; // W4h: 2 Nachkommastellen wie PDF (RISK_KPI_DECIMALS)
+  var vol_b = fmtPct((b.expected_volatility_bps||0),2) ;
   var dVol = (diff.delta_expected_volatility_bps||0);
   var dVolText = fmtPp(b.expected_volatility_bps||0, 1, a.expected_volatility_bps||0);
   // Niedrigere Vola = positiv
@@ -3546,7 +3548,7 @@ function abRenderRiskMetrics(a, b, diff){
 
   el.innerHTML = '<div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px">'
     + abMetricBox('Erw. Rendite (vor TER)', ret_a, ret_b, dRetText, dRetColor)
-    + abMetricBox('Erwartete Volatilität', vol_a, vol_b, dVolText, dVolColor)
+    + abMetricBox('Volatilität (Modell)', vol_a, vol_b, dVolText, dVolColor) // W4h: Name wie PDF (customer_terms)
     + abMetricBox(aaSharpeLabel(a), sh_a, sh_b, dShText, dShColor)
     + abMetricBox('Gewichtete TER', ter_a, ter_b, dTerText, dTerColor)
     + '</div>' + abSharpeReason(a, b);
@@ -11656,9 +11658,11 @@ function applyAllocationEngineResult(result){
   // 2026-06-14: Risikometriken zweispaltig SOLL vs IST (gleiche MC-Methodik).
   // Volatilität = MC-1J-Streuung (target/current_volatility_1y_bps) für saubere
   // Vergleichbarkeit; Fallback auf analytische Mix-Vola wenn (alt) nicht vorhanden.
-  var _tVol=mc&&mc.target_volatility_1y_bps!=null?mc.target_volatility_1y_bps:result.expected_volatility_bps;
-  setText('aa-proj-vol',(fmtPct(Number(_tVol||0),1)));
-  setText('aa-proj-current-vol',(fmtPct(Number(mc&&mc.current_volatility_1y_bps||0),1)));
+  // W4h (H-348 Punkt 9): nur die simulierte 1-Jahres-Volatilitaet -- kein Rueckfall auf die
+  // Modell-Volatilitaet unter demselben Namen; 2 Stellen wie PDF (RISK_KPI_DECIMALS).
+  var _tVol=mc&&mc.target_volatility_1y_bps!=null?mc.target_volatility_1y_bps:null;
+  setText('aa-proj-vol',_tVol==null?'—':fmtPct(Number(_tVol),2));
+  setText('aa-proj-current-vol',mc&&mc.current_volatility_1y_bps!=null?fmtPct(Number(mc.current_volatility_1y_bps),2):'—');
   setText('aa-proj-var95',formatRiskLossBps(mc&&mc.target_var_95_1y_bps));
   setText('aa-proj-current-var95',formatRiskLossBps(mc&&mc.current_var_95_1y_bps));
   setText('aa-proj-cvar95',formatRiskLossBps(mc&&mc.target_cvar_95_1y_bps));

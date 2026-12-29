@@ -317,6 +317,10 @@ export interface AssetAllocationItem {
   band_min_bps: number | null;
   band_max_bps: number | null;
   in_band: boolean | null;
+  /** W4h (H-348): Anzeige vom Server, Spalte summiert auf 100.0 % (groesster Rest). */
+  ist_text?: string | null;
+  soll_text?: string | null;
+  drift_text?: string | null;
 }
 
 export interface AssetAllocationData {
@@ -349,6 +353,10 @@ export interface CurrencyItem {
   /** STALE-ALLOCATION-HIDE-TARGETS-001: null wenn soll_ausgeblendet. */
   soll_bps: number | null;
   drift_bps: number | null;
+  /** W4h (H-348): Anzeige vom Server, Spalte summiert auf 100.0 % (groesster Rest). */
+  ist_text?: string | null;
+  soll_text?: string | null;
+  drift_text?: string | null;
 }
 
 export interface RisikowaehrungenData {
@@ -379,6 +387,10 @@ export interface SectorItem {
   /** STALE-ALLOCATION-HIDE-TARGETS-001: null wenn soll_ausgeblendet. */
   soll_bps: number | null;
   drift_bps: number | null;
+  /** W4h (H-348): Anzeige vom Server, Spalte summiert auf 100.0 % (groesster Rest). */
+  ist_text?: string | null;
+  soll_text?: string | null;
+  drift_text?: string | null;
 }
 
 export interface BranchenData {

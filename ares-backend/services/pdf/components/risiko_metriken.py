@@ -12,6 +12,7 @@ from __future__ import annotations
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
+from core.customer_terms import VOLATILITY_MODEL_LABEL  # W4h (H-348 Punkt 9)
 from core.fee_agreement import FORECAST_FEE_SCOPE_NOTE
 from services.pdf.components.header import _esc
 from services.pdf.components.sollist_vergleich import NOT_MEANINGFUL, depleted
@@ -59,7 +60,7 @@ def make_risiko_metriken_section(
         # Live-Test 2026-11 M8: Modell-Volatilitaet sqrt(w'Sigma w) der SAA --
         # nicht identisch mit der in der Simulation realisierten 1-Jahres-
         # Volatilitaet im SOLL/IST-Vergleich; daher eindeutig beschriftet.
-        ("Volatilität (Modell)", _fmt_pct(volatility_bps), "p.a., aus Kapitalmarktannahmen", COLOR_BORDER),
+        (VOLATILITY_MODEL_LABEL, _fmt_pct(volatility_bps), "p.a., aus Kapitalmarktannahmen", COLOR_BORDER),
         # DRAWDOWN-TIME-GRID-001: die Quellenangabe lautete "historisch". Der
         # Wert ist aber `target_max_drawdown_p50_bps` -- der Median der
         # simulierten Max-Drawdown-Verteilung, in einem Abschnitt, der selbst

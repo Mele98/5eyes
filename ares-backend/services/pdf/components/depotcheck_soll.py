@@ -11,7 +11,12 @@ from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.platypus import Paragraph, Table, TableStyle
 
 from core.depletion_display import depleted, not_meaningful_text
+from core.bucket_apportionment import exposure_rows
 from core.customer_terms import (
+    EXPOSURE_ROW_TERMS,
+    MAX_DRAWDOWN_SIMULATED_LABEL,
+    RISK_KPI_DECIMALS,
+    VOLATILITY_MODEL_LABEL,
     NOT_DISCLOSABLE_TEXT,
     STRESS_BUCKET_LABELS,
     cost_display_amounts,
@@ -209,17 +214,13 @@ def make_exposure_bars(
     exposure_bps: Mapping[str, int],
     *,
     width_mm: float | None = None,
-    max_items: int = 12,
     row_height_mm: float = 7.0,
 ) -> Drawing:
-    items = sorted(
-        (
-            (str(label), int(value or 0))
-            for label, value in exposure_bps.items()
-            if int(value or 0) > 0
-        ),
-        key=lambda item: (-item[1], item[0]),
-    )[:max_items]
+    # W4h (H-348 Punkt 6): Zeilen, Sammelzeile und Anteile aus EINER Regel
+    # (core.bucket_apportionment.exposure_rows, auch App und Reporting); die
+    # Summe der Anzeige ist 100.0 %. Vorher fielen Zeilen ab der 13. weg.
+    rows = exposure_rows(exposure_bps, **EXPOSURE_ROW_TERMS)
+    items = [(row["label"], row["bps"], row["text"]) for row in rows]
     page_width, _ = PAGE_SIZE
     # H-306 AUD-DC-14: Zeichnungen stehen im Rahmen mit 6 pt Innenabstand je
     # Seite; ohne Abzug ragte der Prozentwert rechts ueber den Satzspiegel.
@@ -242,8 +243,8 @@ def make_exposure_bars(
     label_w = 48 * mm
     value_w = 18 * mm
     bar_w = width - label_w - value_w
-    max_bps = max(value for _, value in items)
-    for index, (label, bps) in enumerate(items):
+    max_bps = max(value for _, value, _ in items)
+    for index, (label, bps, text) in enumerate(items):
         y = height - 8 * mm - index * row_h
         # H-318b P2-1: Bezeichnung nie abgeschnitten; zu lange Namen in zwei
         # Zeilen innerhalb der Labelspalte (Breite gemessen, nicht gezaehlt).
@@ -270,7 +271,7 @@ def make_exposure_bars(
         drawing.add(String(
             width,
             y + 1.5,
-            f"{format_bps_as_pct(bps, decimals=1)}",
+            text,
             textAnchor="end",
             fontName=FONT_BOLD,
             fontSize=7.5,
@@ -464,9 +465,9 @@ def make_risk_kpis(profile: str | None, metrics: Mapping[str, object]) -> Table:
     values = [
         ("RISIKOPROFIL", profile or "Nicht dokumentiert"),
         ("ERWARTETE RENDITE P.A.", _fmt_bps(metrics.get("expected_return_bps"))),
-        ("ERWARTETE VOLATILITÄT", _fmt_bps(metrics.get("expected_vol_bps"))),
+        (VOLATILITY_MODEL_LABEL.upper(), _fmt_bps(metrics.get("expected_vol_bps"))),  # W4h: Modell, Name wie Strategie
         ("ANLAGEHORIZONT", f'{int(metrics.get("horizon_years") or 0)} Jahre'),
-        ("MAX. DRAWDOWN MODELL", drawdown),
+        (MAX_DRAWDOWN_SIMULATED_LABEL.upper(), drawdown),  # W4h: Median der Simulation, Name wie Bericht
         ("VALUE-AT-RISK 95%", _fmt_negative_bps(metrics.get("var_95_bps"))),
     ]
     width = (PAGE_SIZE[0] - 24 * mm) / 3
@@ -785,7 +786,7 @@ def _fmt_bps(value) -> str:
 def _fmt_negative_bps(value) -> str:
     if value is None:
         return "-"
-    return format_bps_loss_pct(abs(int(value or 0)), decimals=1)
+    return format_bps_loss_pct(abs(int(value or 0)), decimals=RISK_KPI_DECIMALS)  # W4h: 2 Stellen wie Strategie
 
 
 def _format_amount(rappen: int, currency: str) -> str:

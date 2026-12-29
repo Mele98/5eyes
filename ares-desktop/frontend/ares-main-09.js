@@ -3058,7 +3058,7 @@ function buildEngineSummaryCards(result, sim, mc){
     {label:'Risikobehafteter Anteil',value:formatBpsPercent(result.risky_fraction_total_bps||0),sub:'Spielraum bis Risikobudget '+formatBpsPercent(result.risky_fraction_headroom_bps||0)},
     {label:'Liquiditätsbedarf',value:formatRappen(result.reserve_needed_rappen||0),sub:'Laufend '+formatRappen(result.recurring_net_cashflow_rappen!=null?result.recurring_net_cashflow_rappen:result.annual_net_cashflow_rappen||0)+' · Kapital '+formatRappen(result.capital_net_cashflow_rappen||0)},
     {label:'Beratungsvermögen',value:formatCompactCHF(advisoryChf),sub:aresWealthShareText(result,'Gesamtvermögens','Kein Gesamtvermögen')},
-    {label:'Rendite / Volatilität',value:(fmtPct(Number(result.expected_return_bps||0),1))+' / '+(fmtPct(Number(result.expected_volatility_bps||0),1)),sub:engineProjectionHorizonSub(result,sim)},
+    {label:'Rendite / Volatilität (Modell)',value:(fmtPct(Number(result.expected_return_bps||0),2))+' / '+(fmtPct(Number(result.expected_volatility_bps||0),2)),sub:engineProjectionHorizonSub(result,sim)},
     {label:'Aktiengewicht',value:formatBpsPercent((result.asset_class_risky_weights_bps||{}).equities||0),sub:'Risikobehafteter Anteil aus Aktien'},
     {label:'Rebalancing',value:rebalanceCount?String(rebalanceCount)+(rebalanceCount===1?' Anpassung':' Anpassungen'):'Innerhalb Bandbreiten',sub:sim?('Modus: '+engineRebalanceModeLabel(sim.rebalance_mode)):'Noch keine Simulation'},
     {label:'Simulation',value:mc?(String(mc.simulations||0)+' Verläufe'):'n/a',sub:mc?('Median-Rendite '+(fmtPct(Number(mc.target_annualized_return_p50_bps||0),1))+' p.a.'):'Noch keine Simulation'},
@@ -4357,7 +4357,7 @@ function buildAnlagestrategieDocHtml(allocation,risk,persona,mandateData,recomme
   var mcHtml='';
   if(expectedReturnBps||expectedVolBps){
     var retPct=fmtPct(expectedReturnBps,1);
-    var volPct=fmtPct(expectedVolBps,1);
+    var volPct=fmtPct(expectedVolBps,2); // W4h (H-348 Punkt 9): Modell-Volatilitaet, 2 Stellen wie PDF
     var maxDDPct=sim&&sim.max_drawdown_bps!=null?fmtPct(sim.max_drawdown_bps||0,1):null;
     var varPct=sim&&sim.var_95_bps!=null?fmtPct(sim.var_95_bps||0,1):null;
     var cagrBps=sim?simulationCagrBps(sim.target_mix_series_rappen):null;
@@ -4366,7 +4366,7 @@ function buildAnlagestrategieDocHtml(allocation,risk,persona,mandateData,recomme
       +'<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px">'
       +'<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px"><div style="font-size:12px;text-transform:uppercase;color:#94a3b8;margin-bottom:4px">Erwartete Rendite</div><div style="font-size:18px;font-weight:700;color:#0f172a">'+retPct+'</div><div style="font-size:12px;color:#64748b">p.a. (langfristig)</div></div>'
       +(cagrBps!==null?'<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px"><div style="font-size:12px;text-transform:uppercase;color:#94a3b8;margin-bottom:4px">Median CAGR</div><div style="font-size:18px;font-weight:700;color:#0f172a">'+fmtPct(cagrBps,1)+'</div><div style="font-size:12px;color:#64748b">geometrisch</div></div>':'')
-      +'<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px"><div style="font-size:12px;text-transform:uppercase;color:#94a3b8;margin-bottom:4px">Volatilität</div><div style="font-size:18px;font-weight:700;color:#0f172a">'+volPct+'</div><div style="font-size:12px;color:#64748b">p.a. annualisiert</div></div>'
+      +'<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px"><div style="font-size:12px;text-transform:uppercase;color:#94a3b8;margin-bottom:4px">Volatilität (Modell)</div><div style="font-size:18px;font-weight:700;color:#0f172a">'+volPct+'</div><div style="font-size:12px;color:#64748b">p.a. annualisiert</div></div>'
       +(maxDDPct?'<div style="background:#fef9f0;border:1px solid #fde68a;border-radius:8px;padding:12px 14px"><div style="font-size:12px;text-transform:uppercase;color:#94a3b8;margin-bottom:4px">Max. Drawdown</div><div style="font-size:18px;font-weight:700;color:#92400e">'+maxDDPct+'</div><div style="font-size:12px;color:#64748b">historisch</div></div>':'')
       +(varPct?'<div style="background:#fff5f5;border:1px solid #fecaca;border-radius:8px;padding:12px 14px"><div style="font-size:12px;text-transform:uppercase;color:#94a3b8;margin-bottom:4px">VaR 95%</div><div style="font-size:18px;font-weight:700;color:#991b1b">'+varPct+'</div><div style="font-size:12px;color:#64748b">1-Jahres-Risiko</div></div>':'')
       +'</div></div>';

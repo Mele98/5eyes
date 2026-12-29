@@ -41,8 +41,12 @@ export interface BarChartItem {
   drift_bps: number;
   band_min_bps?: number | null;
   band_max_bps?: number | null;
-  /** Backend-Bandstatus (depot_check: band_min <= ist <= band_max). */
+  /** Backend-Bandstatus (depot_check_view, ungerundet entschieden). */
   in_band?: boolean | null;
+  /** W4h (H-348): Anzeige vom Server (Spalte summiert auf 100.0 %). */
+  ist_text?: string | null;
+  soll_text?: string | null;
+  drift_text?: string | null;
 }
 
 export interface BarChartIstSollProps {
@@ -59,20 +63,16 @@ export interface BarChartIstSollProps {
 export type BandStatus = 'inside' | 'outside';
 
 /**
- * Bandstatus eines Items: 'inside' / 'outside' oder null, wenn keine
- * Bandbreite definiert ist. Das Backend-Flag `in_band` hat Vorrang (eine
- * Quelle der Wahrheit); fehlt es, wird mit derselben Regel wie
- * services/depot_check.py gerechnet: Grenzen inklusive, Band 0/0 = "kein
- * Band definiert".
+ * Bandstatus eines Items: 'inside' / 'outside' nur aus dem Backend-Flag
+ * `in_band` (services/depot_check.py, depot_check_view; ungerundet aus
+ * Rappen entschieden). W4h (H-348): keine zweite Regel im Frontend -- die
+ * fruehere Rueckfallrechnung auf gerundeten bps konnte an der Grenze
+ * anders entscheiden als Bericht und Depotcheck. Ohne Flag: kein Status.
  */
 export function bandStatus(item: BarChartItem): BandStatus | null {
   if (item.in_band === true) return 'inside';
   if (item.in_band === false) return 'outside';
-  const lo = item.band_min_bps;
-  const hi = item.band_max_bps;
-  if (lo == null || hi == null || !Number.isFinite(lo) || !Number.isFinite(hi)) return null;
-  if (lo === 0 && hi === 0) return null;
-  return lo <= item.ist_bps && item.ist_bps <= hi ? 'inside' : 'outside';
+  return null;
 }
 
 export function BarChartIstSoll({
@@ -98,8 +98,8 @@ export function BarChartIstSoll({
         <BarRow
           key={item.label}
           item={item}
-          sollText={sollText[item.label] ?? formatBpsAsPct(item.soll_bps)}
-          driftText={formatPpDifferenceBps(item.ist_bps, sollShown[item.label] ?? item.soll_bps, 1, { typography: 'screen' })}
+          sollText={item.soll_text ?? sollText[item.label] ?? formatBpsAsPct(item.soll_bps)}
+          driftText={item.drift_text ?? formatPpDifferenceBps(item.ist_bps, sollShown[item.label] ?? item.soll_bps, 1, { typography: 'screen' })}
           showBands={showBands}
           driftThresholdBps={driftThresholdBps}
         />
@@ -168,7 +168,7 @@ function BarRow({ item, sollText, driftText, showBands, driftThresholdBps }: Bar
 
       <div className="space-y-2">
         <Track
-          label={`IST  ${formatBpsAsPct(item.ist_bps)}`}
+          label={`IST  ${item.ist_text ?? formatBpsAsPct(item.ist_bps)}`}
           fillPct={istPct}
           fillClass="bg-ink dark:bg-canvas"
           testId="bar-ist-fill"
