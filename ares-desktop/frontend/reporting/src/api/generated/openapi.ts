@@ -76,6 +76,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/fee-schedule/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Fee Schedule
+         * @description H-324 P1-1 (d): Pruefung (dieselbe Regel wie beim Speichern,
+         *     FEE_SCHEDULE_INVALID) und effektiver Satz fuer einen Beispielbetrag --
+         *     gerechnet von ``core.fee_schedule`` (eine Rechenstelle, keine im Browser).
+         */
+        post: operations["preview_fee_schedule_admin_fee_schedule_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/market-data/status": {
         parameters: {
             query?: never;
@@ -8941,6 +8963,165 @@ export interface components {
             /** Legacy Unexpected Unhashed */
             legacy_unexpected_unhashed: number;
         };
+        /** BacktestAnnualRowOut */
+        BacktestAnnualRowOut: {
+            /** Active Gross Bps */
+            active_gross_bps?: number | null;
+            /** Active Net Bps */
+            active_net_bps?: number | null;
+            /** Benchmark Gross Bps */
+            benchmark_gross_bps?: number | null;
+            /**
+             * Benchmark Net Bps
+             * @description Benchmark auf der Netto-Seite des Vergleichs. Ohne eigene Benchmark-Gebuehr gleich benchmark_gross_bps (Beschriftung «vor Gebuehren»); dann ist comparison.net_equivalent false und active_net_bps null (H-336, docs/methodology/2026-12-27-gebuehrenstaffel-waehrung.md).
+             */
+            benchmark_net_bps?: number | null;
+            /** Strategy Gross Bps */
+            strategy_gross_bps: number;
+            /** Strategy Net Bps */
+            strategy_net_bps: number;
+            /** Year */
+            year: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** BacktestAnnualTableOut */
+        BacktestAnnualTableOut: {
+            /** Intro Text */
+            intro_text?: string | null;
+            /** Partial Periods */
+            partial_periods?: Record<string, unknown>[];
+            /**
+             * Rounding Note
+             * @default false
+             */
+            rounding_note?: boolean;
+            /** Rounding Note Text */
+            rounding_note_text?: string | null;
+            /** Rows */
+            rows?: components["schemas"]["BacktestAnnualRowOut"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** BacktestComparisonOut */
+        BacktestComparisonOut: {
+            /** Benchmark Labels */
+            benchmark_labels?: {
+                [key: string]: string;
+            };
+            /** Group Labels */
+            group_labels?: {
+                [key: string]: string;
+            };
+            /** Net Equivalent */
+            net_equivalent: boolean;
+            /** Not Shown Text */
+            not_shown_text?: string | null;
+            /** Reason Code */
+            reason_code?: string | null;
+            /** Text */
+            text?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** BacktestFeeScheduleOut */
+        BacktestFeeScheduleOut: {
+            /** Start Effective Bps */
+            start_effective_bps: number;
+            /** Text */
+            text: string;
+            /** Vat Rate Bps */
+            vat_rate_bps?: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** BacktestNotShownOut */
+        BacktestNotShownOut: {
+            /** Keys */
+            keys?: string[];
+            /** Reason Code */
+            reason_code: string;
+            /** Text */
+            text: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** BacktestRelativeBasisOut */
+        BacktestRelativeBasisOut: {
+            /** Active Mean Bps */
+            active_mean_bps?: number | null;
+            /** Cagr Diff Bps */
+            cagr_diff_bps?: number | null;
+            /** Ir Status */
+            ir_status?: Record<string, unknown> | null;
+            /** Ir X100 */
+            ir_x100?: number | null;
+            not_shown?: components["schemas"]["BacktestNotShownOut"] | null;
+            /** Note */
+            note?: string | null;
+            /** Periods */
+            periods?: number | null;
+            /** Periods Per Year */
+            periods_per_year?: number | null;
+            /** Reason Code */
+            reason_code?: string | null;
+            /** Te Bps */
+            te_bps?: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** BacktestRelativeMetricsOut */
+        BacktestRelativeMetricsOut: {
+            /** Available */
+            available: boolean;
+            /** Daily Note */
+            daily_note?: string | null;
+            /** Note */
+            note?: string | null;
+            rolling_10?: components["schemas"]["BacktestRelativeWindowOut"] | null;
+            rolling_5?: components["schemas"]["BacktestRelativeWindowOut"] | null;
+            standard?: components["schemas"]["BacktestRelativeWindowOut"] | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** BacktestRelativeWindowOut */
+        BacktestRelativeWindowOut: {
+            gross?: components["schemas"]["BacktestRelativeBasisOut"] | null;
+            net?: components["schemas"]["BacktestRelativeBasisOut"] | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** BacktestWindowOut */
+        BacktestWindowOut: {
+            /** End Year */
+            end_year?: number | null;
+            /** Gap Years */
+            gap_years?: number[];
+            /** Label */
+            label: string;
+            /** Note */
+            note?: string | null;
+            /** Reason Code */
+            reason_code?: string | null;
+            /** Span Text */
+            span_text?: string | null;
+            /** Start Year */
+            start_year?: number | null;
+            /** Years */
+            years?: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** BacktestWindowsOut */
+        BacktestWindowsOut: {
+            /** Full Years */
+            full_years?: number | null;
+            rolling_10?: components["schemas"]["BacktestWindowOut"] | null;
+            rolling_5?: components["schemas"]["BacktestWindowOut"] | null;
+            standard?: components["schemas"]["BacktestWindowOut"] | null;
+        } & {
+            [key: string]: unknown;
+        };
         /** BaselineProposal */
         BaselineProposal: {
             /** Matrix */
@@ -10648,6 +10829,13 @@ export interface components {
              * @description SHA-256 ueber den kanonisierten Payload, nur bei `evidence_frozen=True`. Beim Lesen nachgerechnet; stimmt er nicht, wird der Snapshot verworfen statt ausgeliefert.
              */
             content_hash?: string | null;
+            /**
+             * Cost Impact Note
+             * @description Satz statt Tabelle bei eingefrorenen Snapshot-Versionen 1 und 2.
+             */
+            cost_impact_note?: string | null;
+            /** @description Wirkung der Kosten über die Zeit (H-314 W4-3). None bei Ausweisen ohne Tabelle (eingefrorene Snapshot-Versionen 1 und 2, Entwurf ohne Basis). */
+            cost_impact_over_time?: components["schemas"]["CostImpactOverTime"] | null;
             /** Cost Items */
             cost_items?: components["schemas"]["CostItem"][];
             /**
@@ -10675,6 +10863,8 @@ export interface components {
              * @description Diskriminierter Nachweis-Status (COST-SNAPSHOT-BINDING-001): 'certified' = eingefrorener, an Lauf/Version/Hash gebundener Nachweis; 'preview' = Entwurf, live; 'legacy_unverified' = freigegebener Lauf ohne Snapshot, live; 'blocked' = Snapshot vorhanden, aber ungueltig (keine Zahlen, siehe `evidence_error`); 'pending' = keine Empfehlung/Kostenbasis.
              */
             evidence_status?: ("certified" | "preview" | "legacy_unverified" | "blocked" | "pending") | null;
+            /** @description Gebührenstaffel der Vereinbarung (H-314 W4-3), sonst None. */
+            fee_schedule?: components["schemas"]["FeeScheduleSummary"] | null;
             /** Fidleg Basis */
             fidleg_basis: string;
             /**
@@ -10697,6 +10887,11 @@ export interface components {
              * @default false
              */
             is_complete?: boolean;
+            /**
+             * Pending Reason Code
+             * @description H-329 N1: maschinenlesbarer Grund, warum kein Kostenausweis gerechnet wird (z. B. FEE_SCHEDULE_CURRENCY_MISMATCH: Gebührenstaffel in anderer Währung als die Referenzwährung des Mandats).
+             */
+            pending_reason_code?: string | null;
             /**
              * Product Cost Coverage Bps
              * @default 0
@@ -10764,6 +10959,93 @@ export interface components {
             one_time_rappen?: number;
             /** Rule */
             rule: string;
+        };
+        /**
+         * CostImpactOverTime
+         * @description H-314 W4-3: Tabelle «Wirkung der Kosten über die Zeit» (core.cost_impact).
+         *
+         *     Alle Kanaele zeigen nur diese Zellen und Texte; keiner rechnet nach.
+         */
+        CostImpactOverTime: {
+            /** Columns */
+            columns?: string[];
+            /** Horizon Years */
+            horizon_years?: number | null;
+            /** Intro */
+            intro?: string | null;
+            /**
+             * Is Complete
+             * @default false
+             */
+            is_complete?: boolean;
+            /** Mu Bps */
+            mu_bps?: number | null;
+            /** Notes */
+            notes?: string[];
+            /**
+             * One Time Rappen
+             * @default 0
+             */
+            one_time_rappen?: number;
+            /** Reasons */
+            reasons?: components["schemas"]["CostImpactReason"][];
+            /** Rows */
+            rows?: components["schemas"]["CostImpactRow"][];
+            /**
+             * Ter Bps
+             * @default 0
+             */
+            ter_bps?: number;
+            /**
+             * Ter Coverage Bps
+             * @default 0
+             */
+            ter_coverage_bps?: number;
+            /** Title */
+            title: string;
+            /** Transaction Cost Bps */
+            transaction_cost_bps?: number | null;
+            /**
+             * Transaction Costs Recorded
+             * @default false
+             */
+            transaction_costs_recorded?: boolean;
+            /**
+             * V0 Rappen
+             * @default 0
+             */
+            v0_rappen?: number;
+            /** Vat Rate Bps */
+            vat_rate_bps?: number | null;
+            /** Version */
+            version: string;
+        };
+        /** CostImpactReason */
+        CostImpactReason: {
+            /** Reason Code */
+            reason_code: string;
+            /** Text */
+            text: string;
+        };
+        /**
+         * CostImpactRow
+         * @description H-314 W4-3: eine Zeile der Kostenwirkung ueber die Zeit (Rappen bzw. Hundertstel-bp).
+         */
+        CostImpactRow: {
+            /** Cells */
+            cells?: string[];
+            /** Difference Rappen */
+            difference_rappen?: number | null;
+            /** Gross Rappen */
+            gross_rappen?: number | null;
+            /** Net Rappen */
+            net_rappen?: number | null;
+            /** Paid Costs Rappen */
+            paid_costs_rappen?: number | null;
+            /** Riy Bps X100 */
+            riy_bps_x100?: number | null;
+            /** Years */
+            years: number;
         };
         /** CostItem */
         CostItem: {
@@ -11131,6 +11413,116 @@ export interface components {
             onboarding_fee_bps?: number | null;
             /** Platform Fee Bps */
             platform_fee_bps?: number | null;
+            schedule?: components["schemas"]["FeeScheduleInput"] | null;
+        };
+        /**
+         * FeeScheduleInput
+         * @description H-324 P1-1 (d): Gebuehrenstaffel (H-314 §2). Stufen ``[bis_rappen|null,
+         *     bps]`` (letzte offen), Minimum und Pauschale in Rappen. Die inhaltliche
+         *     Pruefung (FEE_SCHEDULE_INVALID) macht ``core.fee_agreement`` -- eine Regel.
+         */
+        FeeScheduleInput: {
+            /**
+             * Applies To
+             * @enum {string}
+             */
+            applies_to: "management_fee_bps" | "default_advisory_fee_bps";
+            /**
+             * Currency
+             * @default CHF
+             */
+            currency?: string;
+            /** Flat Fee Rappen */
+            flat_fee_rappen?: number | null;
+            /** Minimum Fee Rappen */
+            minimum_fee_rappen?: number | null;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "marginal" | "whole";
+            /** Tiers */
+            tiers: (number | null)[][];
+        };
+        /**
+         * FeeSchedulePreviewRequest
+         * @description H-324 P1-1 (d): Vorschau der Staffel fuer einen Beispielbetrag (Admin).
+         */
+        FeeSchedulePreviewRequest: {
+            /** Amount Rappen */
+            amount_rappen: number;
+            /** Fee Agreement */
+            fee_agreement: Record<string, unknown>;
+        };
+        /** FeeSchedulePreviewResponse */
+        FeeSchedulePreviewResponse: {
+            /** Effective Bps */
+            effective_bps?: number | null;
+            /** Fee Rappen */
+            fee_rappen?: number | null;
+            /** Message */
+            message?: string | null;
+            /** Reason Code */
+            reason_code?: string | null;
+            /** Text */
+            text?: string | null;
+            /** Tiers Text */
+            tiers_text?: string | null;
+            /** Valid */
+            valid: boolean;
+            /** Warnings */
+            warnings?: string[];
+        };
+        /**
+         * FeeScheduleSummary
+         * @description H-314 W4-3: vereinbarte Gebuehrenstaffel samt Kundentext.
+         */
+        FeeScheduleSummary: {
+            /** Applies To */
+            applies_to: string;
+            /**
+             * Currency
+             * @default CHF
+             */
+            currency?: string;
+            /** Effective Bps */
+            effective_bps?: number | null;
+            /**
+             * Fee Rappen
+             * @default 0
+             */
+            fee_rappen?: number;
+            /** Flat Fee Rappen */
+            flat_fee_rappen?: number | null;
+            /** Minimum Fee Rappen */
+            minimum_fee_rappen?: number | null;
+            /** Mode */
+            mode: string;
+            /** Texts */
+            texts?: string[];
+            /** Tiers */
+            tiers?: (number | null)[][];
+            /**
+             * Tiers Text
+             * @default
+             */
+            tiers_text?: string;
+            /** Whole Drop Limits Rappen */
+            whole_drop_limits_rappen?: number[];
+            /** Whole Drops */
+            whole_drops?: components["schemas"]["FeeScheduleWholeDrop"][];
+        };
+        /**
+         * FeeScheduleWholeDrop
+         * @description H-340 C-H340-02: belegter Sprung der effektiven Gebuehr (ohne MWST, gerundet).
+         */
+        FeeScheduleWholeDrop: {
+            /** Fee Above Rappen */
+            fee_above_rappen: number;
+            /** Fee At Rappen */
+            fee_at_rappen: number;
+            /** Limit Rappen */
+            limit_rappen: number;
         };
         /** FinalizeRequest */
         FinalizeRequest: {
@@ -16243,6 +16635,18 @@ export interface components {
              */
             vat_status: "plus_vat" | "incl_vat" | "no_vat";
         };
+        /** StrategyBacktestResponse */
+        StrategyBacktestResponse: {
+            annual_table?: components["schemas"]["BacktestAnnualTableOut"] | null;
+            comparison?: components["schemas"]["BacktestComparisonOut"] | null;
+            fee_schedule?: components["schemas"]["BacktestFeeScheduleOut"] | null;
+            /** Mandate Id */
+            mandate_id?: string | null;
+            relative_metrics?: components["schemas"]["BacktestRelativeMetricsOut"] | null;
+            windows?: components["schemas"]["BacktestWindowsOut"] | null;
+        } & {
+            [key: string]: unknown;
+        };
         /** StrategyOptionCoverage */
         StrategyOptionCoverage: {
             /** Available */
@@ -18628,6 +19032,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, unknown>;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_fee_schedule_admin_fee_schedule_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeeSchedulePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeeSchedulePreviewResponse"];
                 };
             };
             /** @description Validation Error */
@@ -24264,7 +24701,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["StrategyBacktestResponse"];
                 };
             };
             /** @description Validation Error */

@@ -35,6 +35,11 @@ from models.snapshots import AssetClassFxHistory, AssetClassPriceHistory
 from tests.test_h292_bt01_backtest_fx import DE, _mandate, _now, _run, sf  # noqa: F401
 from tests.test_h310a_backtest_daily_truth import BALANCED, _random_walk
 
+# D1-8 (H-328 P1-1): ein CHF-Mandat rechnet gewichtete Obligationen/Liquiditaet
+# nur mit Reihen in CHF (USD-Tageskurse -> Jahresmodus mit Schweizer Reihen).
+# Die Wechselkurs-Faelle mit USD-Tageskursen laufen darum mit Aktien allein.
+EQUITY_ONLY = {"equities": 10000, "bonds": 0, "real_estate": 0, "alternatives": 0, "liquidity": 0}
+
 KEYS = ("equities", "bonds", "real_estate", "alternatives", "liquidity")
 REFERENCE = json.loads(
     (Path(__file__).parent / "fixtures" / "trading_calendar_reference_2000_2030.json").read_text("utf-8")
@@ -54,6 +59,9 @@ def _sessions(mic: str, start: date, end: date) -> list[date]:
 
 def _seed(SF, prices, *, source, currency="CHF"):
     t = _now()
+    # int4c I-3c (#1177 v3 C-H343-04): das Symbol jeder Zeile ist das, das die
+    # Systemquelle vorgibt (``backfill:[<Anbieter>:]<Symbol>``, ``daily:<Symbol>``).
+    symbol = source.rsplit(":", 1)[-1] if source.startswith(("backfill:", "daily:")) else "SYN"
     with SF() as s:
         for de, series in prices.items():
             for d, close in series.items():
@@ -61,7 +69,7 @@ def _seed(SF, prices, *, source, currency="CHF"):
                 # belegte Gesamtrenditen rechnen, Rohkurs belegt Bewegungen).
                 s.add(AssetClassPriceHistory(id=str(uuid.uuid4()), asset_class=de, price_date=d,
                                              close_rappen=int(close), currency=currency, source=source,
-                                             raw_close_rappen=int(close), provider="test", symbol="SYN",
+                                             raw_close_rappen=int(close), provider="test", symbol=symbol,
                                              return_basis="TR", adjustment_as_of="2026-12-26T00:00:00",
                                              created_at=t, updated_at=t))
         s.commit()
@@ -326,7 +334,7 @@ def test_usd_series_without_fx_on_last_trading_day_is_partial(sf):
                                       rate_to_chf_x10000=9000 + i % 11, source="backfill:CHF=X",
                                       created_at=t, updated_at=t))
         s.commit()
-    res = _run(sf, _mandate(sf, weights=BALANCED), resolution="daily")
+    res = _run(sf, _mandate(sf, weights=EQUITY_ONLY), resolution="daily")
     assert res["resolution_used"] == "daily" and res.get("blocked") is None
     assert res["period"]["full_calendar_years"] == 4
     assert [(p["year"], p["reasons"]) for p in res["partial_years"]] == [(2024, ["fx_not_observed"])]
@@ -381,7 +389,7 @@ def test_chf_mandate_with_usd_series_needs_fx_on_inner_year_end(sf):
     days = _sessions("XNYS", date(2019, 12, 31), date(2024, 12, 31))
     _seed(sf, _random_walk(days, 78), source="backfill:URTH", currency="USD")
     _usd_fx(sf, days, {date(2022, 12, 30)})
-    res = _run(sf, _mandate(sf, weights=BALANCED), resolution="daily")
+    res = _run(sf, _mandate(sf, weights=EQUITY_ONLY), resolution="daily")
     assert [(p["year"], p["reasons"]) for p in res["partial_years"]] == [
         (2022, ["fx_not_observed"]), (2023, ["fx_not_observed"])]
     assert res["period"]["full_calendar_years"] == 3
@@ -715,7 +723,7 @@ def test_h341_pdf_shows_carried_fx_note_at_total_return_and_end_value(sf):
     days = _sessions("XNYS", date(2019, 12, 31), date(2024, 12, 31))
     _seed(sf, _random_walk(days, 318), source="backfill:URTH", currency="USD")
     _usd_fx(sf, days, {date(2024, 12, 31)})
-    mid = _mandate(sf, weights=BALANCED)
+    mid = _mandate(sf, weights=EQUITY_ONLY)
     with sf() as s:
         data = _build_backtest_data(s.get(Mandate, mid), s, start_year=None, end_year=None,
                                     benchmark_weights_bps=None, resolution="daily")
@@ -777,7 +785,7 @@ def test_h345_n5_app_marks_total_return_and_end_value_with_carried_fx(sf, carrie
     days = _sessions("XNYS", date(2019, 12, 31), date(2024, 12, 31))
     _seed(sf, _random_walk(days, 318), source="backfill:URTH", currency="USD")
     _usd_fx(sf, days, {date(2024, 12, 31)} if carried else set())
-    res = _run(sf, _mandate(sf, weights=BALANCED), resolution="daily")
+    res = _run(sf, _mandate(sf, weights=EQUITY_ONLY), resolution="daily")
     shot = os.environ.get("H345_APP_SHOT")
     got = _app_metrics_table(res, screenshot=f"{shot}_{int(carried)}.png" if shot else None)
     marked = [label for label in got["labels"] if label.endswith(" ¹")]

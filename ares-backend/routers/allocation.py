@@ -7,7 +7,8 @@ import logging
 from datetime import date, datetime, timezone
 from typing import Annotated, Literal, Optional
 
-from core.fee_agreement import benchmark_side_fee_query  # H-316
+from core.fee_agreement import FeeAgreementInvalid, FeeScheduleInvalid, benchmark_side_fee_query, normalize_fee_agreement  # H-316 / H-324
+from core.fee_schedule import annual_fee_rappen, effective_fee_bps, schedule_amount_text, schedule_tiers_text, whole_mode_drops  # H-324 P1-1 (d), H-340
 import json
 from types import SimpleNamespace
 
@@ -40,6 +41,7 @@ from schemas.allocation import (
     ReferencePackageApprove, ReferencePackageApproveResult, ReferencePackageDecisionOut,
     ReferencePackageImport, ReferencePackageImportResult, ReferencePackageOut,
     ReferencePackageReason, ReferencePackageRevokeResult,
+    FeeSchedulePreviewRequest, FeeSchedulePreviewResponse, StrategyBacktestResponse,
 )
 from schemas.review import ReportNotesResponse, ReportNotesUpdate
 from core import sustainability_preference as sustainability
@@ -148,7 +150,7 @@ from services.advisory_report_cache import (
     cached_compute_advisory_report,
     invalidate_mandate as invalidate_advisory_cache,
 )
-from core.customer_terms import sector_labels
+from core.customer_terms import FEE_SCHEDULE_PREVIEW_TEXT, FEE_SCHEDULE_WHOLE_DROP_TEXT, sector_labels
 from services.depot_check import (
     wealth_basis_breakdown,
     ExternalHoldingsWriteError,
@@ -2031,7 +2033,8 @@ def get_backtest_ab(
         raise HTTPException(status_code=409, detail=msg)
 
 
-@router.get("/mandates/{mandate_id}/backtest/strategy")
+@router.get("/mandates/{mandate_id}/backtest/strategy", response_model=StrategyBacktestResponse,
+            response_model_exclude_unset=True)
 def get_strategy_backtest(
     mandate_id: str,
     start_year: int | None = None,
@@ -2350,6 +2353,45 @@ def create_optimizer_policy(
         )
     db.refresh(policy)
     return get_optimizer_policy_detail(policy.id, db, current_user)
+
+
+def _amount_rappen_text(rappen: int, currency: str) -> str:
+    """Betrag in der Waehrung der Staffel (H-329 N1): ein Formatierer mit
+    ``core.fee_schedule`` (Rappen nur wenn vorhanden)."""
+    return schedule_amount_text(rappen, currency)
+
+
+@router.post("/admin/fee-schedule/preview", response_model=FeeSchedulePreviewResponse)
+def preview_fee_schedule(
+    body: FeeSchedulePreviewRequest,
+    current_user: User = Depends(require_admin),
+):
+    """H-324 P1-1 (d): Pruefung (dieselbe Regel wie beim Speichern,
+    FEE_SCHEDULE_INVALID) und effektiver Satz fuer einen Beispielbetrag --
+    gerechnet von ``core.fee_schedule`` (eine Rechenstelle, keine im Browser)."""
+    try:
+        agreement = normalize_fee_agreement(body.fee_agreement)
+    except FeeAgreementInvalid as exc:
+        code = (ReasonCode.FEE_SCHEDULE_INVALID.value if isinstance(exc, FeeScheduleInvalid)
+                else ReasonCode.FEE_AGREEMENT_INVALID.value)
+        return FeeSchedulePreviewResponse(valid=False, reason_code=code, message=str(exc))
+    schedule = agreement.get("schedule")
+    if not schedule:
+        return FeeSchedulePreviewResponse(valid=True)
+    fee = annual_fee_rappen(agreement, body.amount_rappen)
+    bps = int(effective_fee_bps(agreement, body.amount_rappen))
+    whole, frac = divmod(bps, 100)
+    # H-340 C-H340-02: nur belegte Spruenge der effektiven Gebuehr, mit Betraegen
+    drops = whole_mode_drops(schedule, (agreement.get("rates") or {}))
+    ccy = str(schedule["currency"])
+    return FeeSchedulePreviewResponse(
+        valid=True, fee_rappen=fee, effective_bps=bps, tiers_text=schedule_tiers_text(schedule),
+        text=FEE_SCHEDULE_PREVIEW_TEXT.format(amount=_amount_rappen_text(body.amount_rappen, ccy),
+                                              fee=_amount_rappen_text(fee, ccy), c_eff=f"{whole}.{frac:02d}"),
+        warnings=[FEE_SCHEDULE_WHOLE_DROP_TEXT.format(
+            limit=_amount_rappen_text(lim, ccy), at=_amount_rappen_text(at, ccy),
+            above=_amount_rappen_text(above, ccy)) for lim, at, above in drops],
+    )
 
 
 @router.put("/admin/optimizer-policies/{policy_id}", response_model=OptimizerPolicyResponse)

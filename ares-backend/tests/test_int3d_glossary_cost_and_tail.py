@@ -51,7 +51,9 @@ def _section_text(cost, tail):
 
 def test_pdf_section_carries_both_states():
     text = _section_text("net_of_mandate_fees", "lognormal")
-    assert "nach Mandatsgebühren gemäss" in text and "lognormale Renditen" in text
+    # H-340 C-H340-05: ohne gespeicherte Herkunft keine behauptete Vereinbarung.
+    assert "nach Mandatsgebühren (Herkunft nicht dokumentiert; Kostenbasis" in text
+    assert "lognormale Renditen" in text
     text = _section_text(None, "tail")
     assert "vor Mandatsgebühren (Kostenbasis" in text and "schiefen Renditeverteilungen" in text
 

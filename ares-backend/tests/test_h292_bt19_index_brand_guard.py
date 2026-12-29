@@ -95,8 +95,8 @@ def test_backtest_benchmark_selection_has_no_reference_rate_brand():
 def test_backtest_catalog_uses_neutral_proxy_labels():
     section = _backtest_ui_sections()
     # D1-8/D1-9: Bezeichnungen aus core.customer_terms.SUB_ASSET_CLASS_LABELS.
-    assert "label: 'Aktien Welt (Industrieländer)'" in section
-    assert "label: 'Geldmarkt Schweiz'" in section
+    assert "['Aktien_Welt','Aktien','Aktien Welt (Industrieländer)']," in section
+    assert "['Liquiditaet_CHF','Liquiditaet','Geldmarkt Schweiz']," in section
     assert "btSetSubAssetPreset('ch100')" in section
     # Vorgabe-Schluessel und Knopf zeigen auf dieselbe Funktion
     assert "if(preset === 'ch100'){" in section

@@ -3725,7 +3725,6 @@ document.addEventListener('input', function(e){
 
 // Phase 4: Spiegel von services/market_data/symbol_catalog.py (Backend fuehrt).
 var BT_SUB_ASSET_CATALOG = [
-  // Aktien
   ['Aktien_CH','Aktien','Aktien Schweiz (Gesamtmarkt)'],
   ['Aktien_CH_Large','Aktien','Aktien Schweiz (grosse Unternehmen)'],
   ['Aktien_CH_SmallMid','Aktien','Aktien Schweiz (kleine und mittlere Unternehmen)'],
@@ -3734,19 +3733,15 @@ var BT_SUB_ASSET_CATALOG = [
   ['Aktien_US_Small','Aktien','Aktien USA (kleine Unternehmen)'],
   ['Aktien_EM','Aktien','Aktien Schwellenländer'],
   ['Aktien_Welt','Aktien','Aktien Welt (Industrieländer)'],
-  // Obligationen
   ['Obligationen_CH_IG','Obligationen','Anleihen Schweiz (Investment Grade)'],
   ['Obligationen_Welt_IG_HedgedCHF','Obligationen','Anleihen Welt (Investment Grade, in CHF abgesichert)'],
   ['Obligationen_Welt_HY','Obligationen','Anleihen Welt (Hochzins)'],
   ['Obligationen_EM','Obligationen','Anleihen Schwellenländer'],
-  // Immobilien
   ['Immobilien_CH','Immobilien','Immobilien Schweiz (Fonds und Gesellschaften)'],
   ['Immobilien_Welt','Immobilien','Immobilienaktien Welt (REIT)'],
-  // Alternative
   ['Alternative_Gold','Alternative','Gold'],
   ['Alternative_Krypto','Alternative','Kryptowährung (Bitcoin)'],
   ['Alternative_PrivateEquity','Alternative','Private Equity (börsenkotiert)'],
-  // Liquiditaet
   ['Liquiditaet_CHF','Liquiditaet','Geldmarkt Schweiz'],
   ['Liquiditaet_USD','Liquiditaet','Geldmarkt USA (Staatspapiere 1–3 Monate)'],
 ].map(function(r){ return { key: r[0], top: r[1], label: r[2] }; });
@@ -4121,7 +4116,7 @@ function btRenderMetricsTable(data, showRebal, showNoRebal){
     html += '</tr>';
   });
   html += '</tbody></table>';
-  if(naSeen) html += '<div style="font-size:12px;color:var(--n5);margin-top:4px">nicht messbar: ' + escapeHtml(btNaReasons(cols, data.metrics_status && data.metrics_status.message)) + '</div>';
+  if(naSeen) html += '<div style="font-size:12px;color:var(--n5);margin-top:4px">«nicht messbar» – ' + escapeHtml(btNaReasons(cols, data.metrics_status && data.metrics_status.message)) + '</div>';
   document.getElementById('bt-metrics-table').innerHTML = html; btMarkMeasured(cols);
 }
 
@@ -5038,9 +5033,9 @@ async function adminUpdateStatus(quiet) {
 
 
 
-// ════════════════════════════════════════════════════════════
+// ════════════
 // SECTION: RISK SCORING
-// ════════════════════════════════════════════════════════════
+// ════════════
 // Implementiert die Ares Scoring-Logik aus risk_scoring.py
 // ============================================================
 var _riskScoreResult = null;
@@ -6207,9 +6202,9 @@ async function goFromRiskProfileToAllocation(){
 }
 
 // Neues Mandat anlegen
-// ════════════════════════════════════════════════════════════
+// ════════════
 // SECTION: MANDATE & USER CREATION (createNewMandate, createNewUser)
-// ════════════════════════════════════════════════════════════
+// ════════════
 
 async function createNewMandate() {
   var firstName = (document.getElementById('nc-firstname')||{value:''}).value.trim();
@@ -8951,7 +8946,7 @@ function fanRangeSentence(year,p10Chf,p90Chf){
   var lo=formatCompactCHFAmount(p10Chf), hi=formatCompactCHFAmount(p90Chf), MIO=' Mio.';
   var isMio=function(t){return t.length>=MIO.length&&t.slice(-MIO.length)===MIO;};
   var c=appCurrency(),range=(isMio(lo)&&isMio(hi))?(c+' '+lo.slice(0,-MIO.length)+' und '+hi):(c+' '+lo+' und '+c+' '+hi);
-  return 'In 8 von 10 Verläufen liegt Ihr Vermögen '+y+' zwischen '+range+(range.slice(-1)==='.'?'':'.');
+  return y+' liegen der 10-%- und der 90-%-Wert Ihres Vermögens bei '+range+(range.slice(-1)==='.'?'':'.');
 }
 function fanSpreadLabelYs(ys,gap,top,bottom){
   var order=(ys||[]).map(function(y,i){return {y:Number(y),i:i};}).sort(function(a,b){return (a.y-b.y)||(a.i-b.i);});
@@ -9934,7 +9929,7 @@ function wireProjectionChartHoverSync(){
   }catch(e){/* defensiv */}
 }
 // AA-UX-NUMBERS-001: einheitliche Szenario-Namen fuer Faecher, Tabelle und
-// Aria. P10 ist keine Untergrenze (1 von 10 Verlaeufen liegt darunter).
+// Aria. P10 ist keine Untergrenze (Quantil, keine Haeufigkeit).
 function aaScenarioLabel(key){
   if(key==='p90')return 'Günstiges Szenario (P90)';
   if(key==='p10')return 'Ungünstiges Szenario (P10)';

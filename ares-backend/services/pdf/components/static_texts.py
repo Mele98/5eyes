@@ -12,9 +12,9 @@ Wortlaut prueft vor dem Launch Recht/Compliance (Dok. 104).
 """
 from __future__ import annotations
 
-# H-335 F3: Herkunft der Mandatsgebuehren im Systembegriff -- dieselbe Quelle
+# H-335 F3 / H-340 C-H340-05: Herkunft der Mandatsgebuehren -- dieselbe Quelle
 # wie das Kostenbasis-Etikett beim Ergebnis (core.fee_agreement, reines Blatt).
-from core.fee_agreement import FORECAST_ORIGIN_TEXTS
+from core.fee_agreement import forecast_fee_origin_phrase
 
 
 # G7 N-894-15: Referenzwaehrung = Mandatswaehrung, ausgeschrieben im Nominativ.
@@ -60,16 +60,15 @@ _INVESTITIONSANSATZ_SIMULATION = (
     "geplanten Ein- und Auszahlungen."
 )
 # Kostenbasis der Simulation: dieselbe Regel wie kennzahlen_definitions
-# (netto nur bei FORECAST_COST_NET, sonst brutto). H-331 N11 / H-335 F3: die
-# Herkunft steht im selben Begriff wie im Kostenbasis-Etikett beim Ergebnis
-# («gemäss Vereinbarung (Mandat)» bzw. «(Firmen-Policy, nicht
-# mandatsspezifisch)»); ohne Herkunft nur «gemäss Vereinbarung» (netto gibt es
-# nur mit einer Vereinbarung).
+# (netto nur bei FORECAST_COST_NET, sonst brutto). H-331 N11 / H-335 F3 /
+# H-340 C-H340-05: die Herkunft steht im selben Begriff wie im Etikett beim
+# Ergebnis -- «gemäss Vereinbarung (Mandat)» nur mit dokumentierter
+# Mandatsvereinbarung, sonst «gemäss Firmenvorgabe» bzw. «(Herkunft nicht
+# dokumentiert)».
 def fee_agreement_phrase(fee_origin: str | None, *, suffix: str = "") -> str:
-    """«gemäss Vereinbarung (Herkunft[; suffix])» -- ein Begriff fuer
-    Investitionsansatz und Glossar."""
-    parts = [p for p in (FORECAST_ORIGIN_TEXTS.get(str(fee_origin or "")), suffix) if p]
-    return "gemäss Vereinbarung" + (f" ({'; '.join(parts)})" if parts else "")
+    """Herkunftsbegriff fuer Investitionsansatz und Glossar
+    (= core.fee_agreement.forecast_fee_origin_phrase)."""
+    return forecast_fee_origin_phrase(fee_origin, suffix=suffix)
 
 
 def _kosten_net(fee_origin: str | None) -> str:
@@ -440,18 +439,24 @@ def zusammenfassung_paragraphs(mandate_type: str | None = None) -> list[str]:
 
 # H-310c (Glossar): die CAGR-Definition folgt der Kostenbasis des Laufs --
 # netto nur mit abgezogenen Mandatsgebuehren, sonst «vor Mandatsgebühren».
+# H-340 C-H340-06: ein Quantil ist eine Schwelle -- keine Haeufigkeit
+# («die Hälfte der Verläufe ...»), die bei gleichen Werten nicht stimmt.
+_MEDIAN_ALS_SCHWELLE = (
+    "Der Median ist der mittlere Wert, wenn man die simulierten Verläufe nach "
+    "ihrer Rendite ordnet."
+)
 CAGR_DEFINITION_NET = (
     "Jährliche Durchschnittsrendite mit Zinseszins (CAGR) im Median der "
     "simulierten Verläufe, gerechnet ohne Ein- und Auszahlungen, nach "
-    "Mandatsgebühren gemäss Vereinbarung (Kostenbasis beim Ergebnis), vor "
-    "Produktkosten (TER). Die Hälfte der Verläufe erzielt mehr, die andere "
-    "Hälfte weniger."
+    "Mandatsgebühren "
+    + forecast_fee_origin_phrase(None, suffix="Kostenbasis beim Ergebnis")
+    + ", vor Produktkosten (TER). " + _MEDIAN_ALS_SCHWELLE
 )
 CAGR_DEFINITION_GROSS = (
     "Jährliche Durchschnittsrendite mit Zinseszins (CAGR) im Median der "
     "simulierten Verläufe, gerechnet ohne Ein- und Auszahlungen, vor "
     "Mandatsgebühren (Kostenbasis beim Ergebnis) und vor Produktkosten (TER). "
-    "Die Hälfte der Verläufe erzielt mehr, die andere Hälfte weniger."
+    + _MEDIAN_ALS_SCHWELLE
 )
 
 
@@ -502,8 +507,8 @@ KENNZAHLEN_DEFINITIONS = [
         "Der grösste Rückgang des Werts von einem Höchststand bis zum "
         "nachfolgenden Tiefststand, in Prozent des Höchststands, gerechnet "
         "ohne Ein- und Auszahlungen. Ausgewiesen ist der Median des grössten "
-        "simulierten Verlusts über alle simulierten Marktverläufe: In der "
-        "Hälfte der Verläufe fällt der Rückgang grösser aus.",
+        "simulierten Verlusts: der mittlere Wert, wenn man die simulierten "
+        "Marktverläufe nach der Grösse ihres grössten Rückgangs ordnet.",
     ),
     (
         "Median Rendite CAGR",
@@ -529,12 +534,15 @@ KENNZAHLEN_DEFINITIONS = [
         # H-327 P1-6/P2-1: nur das erste Jahr je Verlauf, cashflow-bereinigt;
         # die Engine weist den Verlust mit Untergrenze 0 aus
         # (portfolio_engine_mc_simulation: max(0, -Quantil)).
-        "Die Rendite im ersten Jahr, die mit 95 % Wahrscheinlichkeit nicht "
-        "unterschritten wird (Value-at-Risk), gemessen als 5-%-Quantil der "
-        "simulierten Renditen im ersten Jahr, ohne Ein- und Auszahlungen. In "
-        "5 von 100 simulierten Verläufen ist das erste Jahr schlechter; wie "
-        "viel schlechter, sagt der VaR nicht. Liegt dieser Wert über null, "
-        "wird 0 % ausgewiesen.",
+        # H-340 C-H340-06: Schwelle statt Haeufigkeit; Verlust (positive
+        # Zahl) klar von der negativen Rendite getrennt.
+        "Ausgewiesen ist ein Verlust in Prozent des Vermögens, als positive "
+        "Zahl, zum Konfidenzniveau 95 %. Grundlage ist der 5-%-Wert (5-%-Quantil, "
+        "eine Schwelle) der simulierten Renditen im ersten Jahr, ohne Ein- und "
+        "Auszahlungen. Ist diese Rendite "
+        "negativ, etwa −8 %, beträgt der VaR 8 %; ist sie null oder positiv, "
+        "wird 0 % ausgewiesen. Wie hoch Verluste jenseits dieser Schwelle "
+        "ausfallen, sagt der VaR nicht.",
     ),
     (
         "Standardabweichung",
@@ -563,9 +571,9 @@ KENNZAHLEN_DEFINITIONS = [
         # R-00d (H-307 Q4): Etikett = core/goal_metric_contract.GOAL_SHORTFALL_LABEL;
         # der gespeicherte Wert ist nominal zur Faelligkeit, nicht auf heute abgezinst.
         "Fehlbetrag im ungünstigen Szenario (P25)",
+        # H-340 C-H340-06: Perzentil als Schwelle, keine Haeufigkeit.
         "Der Fehlbetrag ist die Differenz zwischen dem Zielbetrag und dem "
-        "Wert, der in 75 % der simulierten Verläufe mindestens erreicht wird "
-        "(25. Perzentil; drei Viertel aller Verläufe sind besser). Er ist ein "
+        "25-%-Wert (25. Perzentil, eine Schwelle) der simulierten Werte. Er ist ein "
         "nominaler Betrag zum Zeitpunkt der Fälligkeit und nicht auf heute "
         "abgezinst; ein real definiertes Ziel ist bis zur Fälligkeit mit der "
         "Teuerung fortgeschrieben.",
@@ -589,7 +597,7 @@ def kennzahlen_definitions(
             text = CAGR_DEFINITION_GROSS
         elif text == CAGR_DEFINITION_NET:
             text = text.replace(
-                "gemäss Vereinbarung (Kostenbasis beim Ergebnis)",
+                forecast_fee_origin_phrase(None, suffix="Kostenbasis beim Ergebnis"),
                 fee_agreement_phrase(fee_origin, suffix="Kostenbasis beim Ergebnis"))
         if label == "Standardabweichung":
             text = text.replace(TAIL_TEXT_UNKNOWN, tail_text)

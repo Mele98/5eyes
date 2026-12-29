@@ -249,7 +249,9 @@ def test_random_dense_goals_never_overlap_texts_or_ticks(fan):
     50'000-1.2 Mio. -- nie Text auf Text (Mindestabstand), nie Text auf einer
     Achsenmarke, nie ausserhalb der Zeichenflaeche. Vorher: ab 4 Zielen 63-78 %
     auf Achsenmarken, ab 5 Zielen Text auf Text."""
-    from services.pdf.components.mc_paths_chart import boxes_overlap, boxes_too_close, build_mc_paths_drawing
+    from services.pdf.components.mc_paths_chart import (
+        NUMBER_MIN_GAP_X, TEXT_MIN_GAP_X, boxes_overlap, boxes_too_close, build_mc_paths_drawing,
+    )
 
     rng = random.Random(330)
     paths = _paths(fan)
@@ -261,7 +263,9 @@ def test_random_dense_goals_never_overlap_texts_or_ticks(fan):
                 assert bounds[0] <= box[0] and box[2] <= bounds[2] and bounds[1] <= box[1] and box[3] <= bounds[3], (text, goals)
                 assert not any(boxes_overlap(box, tick) for tick in ticks), (text, goals)
                 for other, obox in labels[k + 1:]:
-                    assert not boxes_too_close(box, obox), (text, other, goals)
+                    # H-338 N2: zwei Nummern mit eigenem (kleinerem) Mindestabstand, nie beruehrend.
+                    gap = NUMBER_MIN_GAP_X if text[0].isdigit() and other[0].isdigit() else TEXT_MIN_GAP_X
+                    assert not boxes_too_close(box, obox, gap), (text, other, goals)
 
 
 def test_axis_ticks_are_obstacles_for_the_labels(monkeypatch):
@@ -304,12 +308,22 @@ def test_dense_goals_fall_back_to_numbers_with_a_key():
         goals.append({"goal_id": f"g{k}", "label": f"Familienvermögen Stufe {k}", "target_amount_rappen": 80_000_00 * k,
                       "target_date": "2041-06-30", "status": "nicht_erreichbar"})
     bounds, labels, ticks, items = _analyse(build_mc_paths_drawing(_paths(FAN_A), goals, currency="CHF"))
-    numbers = [text for text, _ in labels if text.isdigit()]
-    assert numbers == [str(k) for k in range(1, len(goals) + 1)]
+    # H-338 N2: Nummern (einzeln oder benachbart zusammengefasst «3–5») decken 1..N genau einmal.
+    shown = []
+    for text, _ in labels:
+        if text[0].isdigit():
+            if "–" in text:
+                first, last = text.split("–")
+                shown += list(range(int(first), int(last) + 1))
+            else:
+                shown += [int(part) for part in text.split(", ")]
+    assert sorted(shown) == list(range(1, len(goals) + 1))
     below = [i for i in items if isinstance(i, String) and i.textAnchor == "start" and i.y < bounds[1] - 7 * 2.835]
     key_numbers = [i.text for i in below if i.fontName == FONT_SANS_TABULAR]
     key_names = [i.text for i in below if i.fontName == FONT_SANS]
-    assert key_numbers == numbers and key_names == [g["label"] for g in goals]
+    # Nummern in der Zeitfolge, dann nach Betrag (H-338: Nachbarn haben Nachbarnummern).
+    order = sorted(goals, key=lambda g: (g["target_date"][:4], g["target_amount_rappen"]))
+    assert key_numbers == [str(k) for k in range(1, len(goals) + 1)] and key_names == [g["label"] for g in order]
 
 
 def test_fixture_fans_keep_names_and_leaders_point_at_their_dot():

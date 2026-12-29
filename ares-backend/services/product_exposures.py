@@ -21,7 +21,11 @@ import logging
 import re
 from typing import Mapping
 
-from core.customer_terms import EXPOSURE_STATEMENT_MIN_COVERAGE_PCT, exposure_coverage_too_low_text
+from core.customer_terms import (
+    EXPOSURE_STATEMENT_MIN_COVERAGE_PCT,
+    exposure_coverage_legacy_text,
+    exposure_coverage_too_low_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -421,6 +425,16 @@ def coverage_too_low_note(dimension_label: str, assigned: int, total: int) -> st
     return exposure_coverage_too_low_text(dimension_label, assigned, total)
 
 
+def coverage_block_note(dimension_label: str, assignment: Mapping[str, int]) -> str:
+    """C-H343-01: Kundentext zur verfehlten Mindestabdeckung. Mit exakten
+    Betraegen die abgerundete Quote (``coverage_too_low_note``); aus nur
+    gerundeten Altdaten (``assignment_from_coverage_bps``) nie eine Quote,
+    an der Schwelle «nicht sicher bestimmbar»."""
+    if assignment.get("gerundet_bps") is not None:
+        return exposure_coverage_legacy_text(dimension_label, int(assignment["gerundet_bps"]))
+    return coverage_too_low_note(dimension_label, int(assignment["zugeordnet"]), int(assignment["gesamt"]))
+
+
 def exposure_assignment(
     position_weights: Mapping[str, int],
     exposure_per_position: Mapping[str, dict[str, int]],
@@ -446,8 +460,11 @@ def exposure_assignment(
 
 def assignment_from_coverage_bps(coverage_bps: int) -> dict[str, int]:
     """Untergrenze einer nur gerundet vorliegenden Abdeckung (Altdaten):
-    ``coverage_bps`` kann bis 0.5 bp ueber dem wahren Wert liegen."""
-    return {"zugeordnet": max(0, 2 * int(coverage_bps or 0) - 1), "gesamt": 20000}
+    ``coverage_bps`` kann bis 0.5 bp ueber dem wahren Wert liegen.
+    C-H343-01: ``gerundet_bps`` kennzeichnet die Herkunft (keine Betraege) --
+    daraus wird nie eine tatsaechliche Quote behauptet (``coverage_block_note``)."""
+    return {"zugeordnet": max(0, 2 * int(coverage_bps or 0) - 1), "gesamt": 20000,
+            "gerundet_bps": int(coverage_bps or 0)}
 
 
 def coverage_reaches_statement_minimum(assignment: Mapping[str, int]) -> bool:

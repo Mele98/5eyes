@@ -70,8 +70,8 @@ def test_empty_backtest_shows_german_empty_state_with_reason():
     # Statt dreier leerer Abschnitte ein Leerzustand.
     for heading in ("Kein Wealth-Pfad verfügbar", "Kein Drawdown-Pfad verfügbar", "Keine Kennzahlen verfügbar"):
         assert heading not in flat
-    # Methodik und rechtlicher Hinweis bleiben.
-    assert "Methodik & Hinweise" in flat
+    # Methodik und rechtlicher Hinweis bleiben (H-314 W4-2: Anhang «Methodik und Grenzen»).
+    assert "Methodik und Grenzen" in flat
 
 
 def test_empty_state_texts_use_real_umlauts():

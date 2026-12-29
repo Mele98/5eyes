@@ -113,6 +113,7 @@
       "frontend/product-master-data.js",
       "frontend/product-evidence.js",
       "frontend/backup-recovery.js",
+      "frontend/admin-fee-schedule.js",
       "frontend/admin-house-policy.js",
       "frontend/dual-control.js",
       "frontend/fund-universe-admin.js",

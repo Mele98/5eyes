@@ -60,6 +60,8 @@ from services.market_data.return_provenance import (  # noqa: F401 - Datenschich
     symbol_trading_venue,
     normalize_basis,
     normalize_currency,
+    series_source_symbol,
+    source_symbol_conflict,
     series_label,
     year_end_unproven,
 )

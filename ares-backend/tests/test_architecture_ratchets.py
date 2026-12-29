@@ -333,7 +333,10 @@ def test_exempt_leaves_allowlist_is_explicit_and_versioned(gate):
          "core.stress_hypothetical", "core.stress_chf_events",
          # H-332: ein Beta-Parser (nur Dezimalformat) fuer Formular und CSV,
          # ohne Importe (Review-Entscheid; Meldungen in core.customer_terms).
-         "core.product_beta"}
+         "core.product_beta",
+         # H-314 W4-2/W4-3: relative Backtest-Kennzahlen, Gebuehrenstaffel F(B)
+         # und Kostenwirkung ueber die Zeit -- je eine Rechenstelle (Review-Entscheid).
+         "core.backtest_relative", "core.fee_schedule", "core.cost_impact"}
     )
 
 

@@ -92,7 +92,7 @@ def test_pdf_shows_price_return_label(sf):  # noqa: F811
                          base_currency="CHF")
         pdf = ReportLabRenderer().render_backtest(ctx, data)
     flat = " ".join("\n".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(pdf)).pages).split())
-    # D1-8: im PDF steht die Basis je Reihe in der Tabelle «Datengrundlage» (Spalte Basis).
+    # D1-8: mit Ersatzreihe steht die Basis je Reihe in der Tabelle «Datengrundlage» (Spalte Basis).
     assert "Kursrendite ohne Ausschüttung (= Gesamtrendite)" in flat
 
 

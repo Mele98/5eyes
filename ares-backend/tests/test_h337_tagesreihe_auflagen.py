@@ -37,7 +37,11 @@ from types import SimpleNamespace
 import pytest
 
 from tests.test_h292_bt01_backtest_fx import _mandate, _now, _run, sf  # noqa: F401
-from tests.test_h328_daily_provenance import BONDS, DAYS3, TR_PROV, Agg, _backfill, _flat
+from tests.test_h328_daily_provenance import BONDS, DAYS3, EQUITY, TR_PROV, Agg, _backfill, _flat
+
+# D1-8 (H-328 P1-1): CHF-Mandat rechnet gewichtete Obligationen/Liquiditaet nur
+# mit Reihen in CHF; Wechselkurs-Faelle mit USD/EUR-Tageskursen daher auf der
+# Aktienreihe (alle Reihen identisch).
 
 DE = ("Aktien", "Obligationen", "Immobilien", "Alternative", "Liquiditaet")
 LIQ = {"equities": 0, "bonds": 0, "real_estate": 0, "alternatives": 0, "liquidity": 10000}
@@ -138,18 +142,21 @@ def test_other_source_conflict_is_one_neutral_sentence_details_for_the_advisor(s
 def test_customer_pdf_never_shows_source_codes_tickers_or_admin_instructions(sf):
     """Waechter (A1/P2-6): Quellkonflikt, Wechselkurskonflikt und Tagesabruf im
     gerechneten PDF (gesperrte PDFs: die beiden folgenden Tests)."""
-    mid = _mandate(sf, weights=BONDS)
-    _flat(sf, DAYS3, skip=("Obligationen",), **TR_PROV)
-    _put(sf, "Obligationen", [(d, 100_00, 100_00) for d in DAYS3], source="backfill:AGG", currency="USD", **TR_PROV)
-    _put(sf, "Obligationen", [("2023-01-02", 98_00, 98_00), ("2023-01-03", 98_00, 98_00)],
-         source="backfill:URTH", currency="USD", **TR_PROV)
-    _put(sf, "Obligationen", [("2023-01-04", 100_00, 100_00)], source="daily:AGG", currency="USD", **PR_PROV)
+    mid = _mandate(sf, weights=EQUITY)  # D1-8: Konflikte auf der Aktienreihe (USD -> CHF)
+    _flat(sf, DAYS3, skip=("Aktien",), **TR_PROV)
+    # H-343 (C-H343-04): Symbol je Zeile wie von der Quelle vorgegeben.
+    _put(sf, "Aktien", [(d, 100_00, 100_00) for d in DAYS3], source="backfill:URTH", currency="USD",
+         **dict(TR_PROV, symbol="URTH"))
+    _put(sf, "Aktien", [("2023-01-02", 98_00, 98_00), ("2023-01-03", 98_00, 98_00)],
+         source="backfill:AGG", currency="USD", **dict(TR_PROV, symbol="AGG"))
+    _put(sf, "Aktien", [("2023-01-04", 100_00, 100_00)], source="daily:URTH", currency="USD",
+         **dict(PR_PROV, symbol="URTH"))
     _fx(sf, "USD", [(d, 9000) for d in DAYS3])
     _fx(sf, "USD", [(d, 9010) for d in DAYS3], source="daily:CHF=X")
     res = _run(sf, mid, resolution="daily")
     assert res.get("blocked") is None and res["price_source_conflicts"] and res["fx_source_conflicts"]
     assert len(res["warnings"]) >= 2  # neutraler Quell- und Wechselkurshinweis
-    assert any("CHF=X" in n for n in res["advisor_notes"]) and any("backfill:URTH" in n for n in res["advisor_notes"])
+    assert any("CHF=X" in n for n in res["advisor_notes"]) and any("backfill:AGG" in n for n in res["advisor_notes"])
     text = _pdf_text(sf, mid, resolution="daily")
     assert "mehrere Abrufe" in text and "Wechselkurse aus mehreren Abrufen" in text
     _assert_customer_clean([text])
@@ -188,9 +195,9 @@ def test_blocked_result_claims_no_currency_conversion_and_no_missing_sources(sf)
     erforderlich» noch «Datenquellen … nicht hinterlegt»."""
     from core.customer_terms import NOTICE_BLOCKED_DATA_SOURCE
 
-    mid = _mandate(sf, weights=BONDS)
-    _flat(sf, DAYS3, skip=("Obligationen",), **TR_PROV)
-    _put(sf, "Obligationen", [(d, 100_00, 100_00) for d in DAYS3], source="backfill:AGG", currency="USD", **PR_PROV)
+    mid = _mandate(sf, weights=EQUITY)  # D1-8: Kursreihe in USD auf der Aktienreihe
+    _flat(sf, DAYS3, skip=("Aktien",), **TR_PROV)
+    _put(sf, "Aktien", [(d, 100_00, 100_00) for d in DAYS3], source="backfill:AGG", currency="USD", **PR_PROV)
     _fx(sf, "USD", [(d, 9000) for d in DAYS3])
     res = _run(sf, mid, resolution="daily")
     assert res["blocked"]
@@ -212,7 +219,7 @@ SNB = {"EUR": (12008, 12008, 9942), "USD": (10189, 10189, 8544)}  # 1.2008 -> 0.
     ("CHF", "USD"), ("CHF", "EUR"), ("USD", "CHF"), ("EUR", "CHF"), ("EUR", "USD"),
 ])
 def test_snb_day_2015_computes_in_both_directions_with_real_rates(sf, mandate_ccy, series_ccy):
-    mid = _mandate(sf, base_currency=mandate_ccy, weights=BONDS)
+    mid = _mandate(sf, base_currency=mandate_ccy, weights=EQUITY)
     for cls in DE:
         _put(sf, cls, [(d, 100_00, 100_00) for d in SNB_DAYS], source="backfill:X", currency=series_ccy, **TR_PROV)
     for ccy, rates in SNB.items():
@@ -236,7 +243,7 @@ def test_snb_day_2015_computes_in_both_directions_with_real_rates(sf, mandate_cc
     (7_700, False), (7_600, True),      # ln: -0.261 / -0.274 (Schranke ln 1.30 = 0.262)
 ])
 def test_fx_leg_threshold_is_symmetric_in_log_return(sf, new_rate, blocks):
-    mid = _mandate(sf, weights=BONDS)
+    mid = _mandate(sf, weights=EQUITY)
     for cls in DE:
         _put(sf, cls, [(d, 100_00, 100_00) for d in DAYS3], source="backfill:X", currency="USD", **TR_PROV)
     _fx(sf, "USD", list(zip(DAYS3, (10_000, new_rate, new_rate))))
@@ -329,7 +336,7 @@ def test_seam_tolerance_is_relative_and_catches_systematic_rescaling(stored, fet
 # ---------------------------------------------------------------------------
 def test_an_ignored_daily_source_changes_the_fingerprint_not_the_numbers(sf):
     _backfill(sf, Agg(), 2022, 2023)
-    mid = _mandate(sf, weights=BONDS)
+    mid = _mandate(sf, weights=BONDS, base_currency="USD")  # D1-8: Reihe in USD ohne Umrechnung
     run = lambda: _run(sf, mid, resolution="daily", start_year=2023, end_year=2023)  # noqa: E731
     base = run()
     _put(sf, "Obligationen", [("2023-06-01", 99_00, 99_00)], source="daily:AGG", currency="USD", **PR_PROV)
@@ -503,9 +510,9 @@ def test_admin_status_names_series_with_unknown_basis(sf):
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize("close,verdict", [
     (66_50, "market_move"),   # -33.5 %: Marktbewegung, trifft 2:3 nicht genau
-    (66_67, "split"),         # 3:2-Zusammenlegung genau
-    (50_00, "split"),
-    (150_00, "split"),
+    (66_67, "split_suspect"), # 3:2-Zusammenlegung bis auf die Rappenrundung
+    (50_00, "split_suspect"),
+    (150_00, "split_suspect"),
     (151_00, "market_move"),  # +51 %
 ])
 def test_split_needs_an_exact_ratio_in_the_raw_close(sf, close, verdict):
