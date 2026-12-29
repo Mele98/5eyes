@@ -360,7 +360,9 @@ class AnlagestrategieData:
 
     target_depletion_note: str | None = None
     current_depletion_note: str | None = None
-    """E2E2-03: "Vermögen aufgebraucht ab JJJJ" (bzw. "Finanzierungslücke ab
+    longevity: dict | None = None  # W4-4: projection_horizon.longevity des Laufs (Saetze vom Server)
+    horizon_sentence: str | None = None  # H-330 H2: projection_horizon.sentence (erste Zeile wie im Bericht)
+    """E2E2-03 / H-325 N3: "Vermögen aufgebraucht bis Ende JJJJ" (bzw. "Finanzierungslücke ab
     JJJJ"), wenn der mittlere Verlauf (P50) unter null faellt -- gleiche Regel
     wie die App (advisor-guidance.js ``depletionYear``). Dann sind Median-
     Rendite, Drawdown und Sharpe nicht aussagekraeftig (sonst -100 %)."""
@@ -710,6 +712,22 @@ class DepotCheckData:
     # (Tracking Error ex ante, Bonitaet der Obligationen); None = Version vor 3.
     tracking_error_exante: dict | None = None
     bond_credit_quality: dict | None = None
+    # H-318b P1-5: gespeicherter Depot-Check, der heutige Bestand weicht ab
+    # («Stand der Analyse vom ...; der Bestand hat sich seither geändert»).
+    holdings_changed_note: str | None = None
+    # H-318b P1-6/P2-6: Punktband-Erklaerung (dieselben Saetze wie in der App).
+    band_notes: list[str] = field(default_factory=list)
+    # H-318b (A318b2): Depotbasis bzw. Grund ohne Umrechnung, unter der IST-Tabelle.
+    depot_basis_note: str | None = None
+    # H-318b P2-2: Anzeige der IST-Tabelle (services.depot_check.ist_bucket_display).
+    ist_display: Mapping[str, object] | None = None
+    # H-314 W4-1: gespeicherter Block der hypothetischen Szenarien (None =
+    # Version vor 3) und die CHF-Ereignisse E1/E2 (SOLL aus dem gebundenen
+    # Stress-Input, IST aus dem Snapshot; None = nicht freigegeben/nicht gebunden).
+    hypothetical_stress: dict | None = None
+    chf_events_soll: dict | None = None
+    chf_events_ist: dict | None = None
+    chf_events_note: str | None = None
 
 
 @dataclass(frozen=True)
@@ -772,8 +790,10 @@ class RisikoprofilData:
 # H-331 N8 (27.12., zweite Fassung): Ersatzreihen und Rueckschau statt
 # Produktabsaetzen (vorher 2026-12-27 H-327, davor 2026-12-26 PK-01).
 # H-335 (dritte Fassung): Ersatzreihe ohne Klammer, Liquiditaets-/Emittentenrisiko.
-# H-340: SOLL-Seitentext bei Firmenvorgabe ohne Vertragsbehauptung.
-BACKTEST_TEMPLATE_VERSION = "ares.backtest.pdf.2026-12-27d"
+# int4c (#1175 x H-331/H-335 x #1176 H-340): W4-2 Ergebnis zuerst, Jahresrenditen,
+# TE/IR, Anhang (2026-12-26), dritte Fassung der Ersatzreihen (2026-12-27c) und
+# SOLL-Seitentext bei Firmenvorgabe ohne Vertragsbehauptung (2026-12-27d).
+BACKTEST_TEMPLATE_VERSION = "ares.backtest.pdf.2026-12-29"
 
 
 @dataclass(frozen=True)
@@ -867,6 +887,10 @@ class BacktestData:
     # H-306 (CIO-Punkt): ``[[Bezeichnung, Proxy | None, [Waehrungen], Art | None]]``
     # (H-318a F-2: Art der Ersatzreihe, fehlt in aelteren Ergebnissen).
     data_source_series: Sequence[Sequence] | None = None
+    # H-328 P0-1a: Herkunft der Tageskurse je gezeigter Reihe
+    # (``[[Bezeichnung, Anbieter, Basis, Bereinigungsstand]]``, Engine
+    # ``daily_price_provenance``); ``None`` = Jahresmodus.
+    daily_price_provenance: Sequence[Sequence] | None = None
     # H-318a F-3: tatsaechlicher Basis- und letzter Kurstag im Tagesmodus
     # (``{"anchor_date", "first_return_date", "last_date"}`` der Engine).
     period_dates: Mapping[str, object] | None = None
@@ -885,6 +909,17 @@ class BacktestData:
     # H-310a (f): typisierte Ablehnung des Backtests (``blocked`` des Ergebnisses:
     # reason_code, message, ...); ``None`` = gerechnet.
     blocked: Mapping[str, object] | None = None
+    # H-314 W4-2: Jahresrenditetabelle, feste Fenster und relative Kennzahlen
+    # (TE/IR/Differenz CAGR) aus dem Rechenkern (core.backtest_relative), wie API/App.
+    annual_table: Mapping[str, object] | None = None
+    windows: Mapping[str, object] | None = None
+    relative_metrics: Mapping[str, object] | None = None
+    # H-324 P1-2: Gleichwertigkeit netto (Beschriftung, nicht ausgewiesene Werte).
+    relative_comparison: Mapping[str, object] | None = None
+    # H-324 P1-1 (b): Staffel im Backtest (Kostenhinweis nennt sie und ihre Abzugsregel).
+    fee_schedule: Mapping[str, object] | None = None
+    # H-336 d: Staffel in anderer Waehrung nicht angewendet (Grund im Kopf).
+    fee_schedule_not_applied: Mapping[str, object] | None = None
 
 
 @runtime_checkable

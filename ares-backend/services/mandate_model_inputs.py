@@ -88,6 +88,11 @@ def validate_mortality_model_inputs(
                 "Activated mortality simulation requires client_birth_year "
                 "in the supported BFS range and client_sex M/F."
             )
+        # W4-4: Planungsstandard der Firma laenger als die Todesmaske (90 %
+        # gegen 80 %) -> typisiert abgelehnt (keine zwei Quantile im Lauf).
+        conflict = mortality_horizon.longevity_quantile_conflict(mandate)
+        if conflict:
+            raise MandateModelInputError(conflict)
 
 
 def _mortality_person(mandate, model_year: int) -> tuple[int | None, str | None]:

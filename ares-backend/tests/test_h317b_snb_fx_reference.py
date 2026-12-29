@@ -334,3 +334,55 @@ def test_reused_stress_fx_keeps_the_source_per_scenario(sf):
     assert [x["fx_source"] for x in first["scenarios"]] == [x["fx_source"] for x in second["scenarios"]]
     assert all(x["fx_source"]["as_of"] == "2026-12-01" for x in second["scenarios"])
     assert first["currency_note"] == second["currency_note"]
+
+
+def _usage_view(bundle):
+    return ([(x["id"], x["cumulative_return_bps"], x.get("fx_source")) for x in bundle["scenarios"]],
+            bundle["fx_basis"], bundle["currency_note"])
+
+
+@pytest.mark.parametrize("other", [W, {"equities": 10000}])
+def test_shared_stress_fx_usage_is_per_call_and_per_scenario(sf, other):
+    """Codex C-H333-06: A allein, B allein, A/B und B/A auf DERSELBEN Instanz ->
+    identische Verwendungsliste, Quellenausgabe und Hinweise. Reine CHF-
+    Liquiditaet rechnet nichts um: keine Kursquelle, keine Kurse."""
+    from services.backtest_stress import StressFx, compute_stress_bundle
+
+    cash = {"liquidity": 10000}
+    _import_snb(sf)
+    with sf() as s:
+        cash_alone = _usage_view(compute_stress_bundle(cash, StressFx(s, "CHF")))
+        other_alone = _usage_view(compute_stress_bundle(other, StressFx(s, "CHF")))
+        shared = StressFx(s, "CHF")
+        ab = (_usage_view(compute_stress_bundle(other, shared)), _usage_view(compute_stress_bundle(cash, shared)))
+        shared = StressFx(s, "CHF")
+        ba = (_usage_view(compute_stress_bundle(cash, shared)), _usage_view(compute_stress_bundle(other, shared)))
+    assert ab == (other_alone, cash_alone) and ba == (cash_alone, other_alone)
+    rows, basis, _note = cash_alone
+    assert basis == [] and all(source is None for _id, _ret, source in rows)
+    rows, basis, _note = other_alone
+    assert basis and all(source is not None for _id, _ret, source in rows)
+    # jede Kurszeile gehoert zu einer Phasengrenze eines ausgewiesenen Szenarios
+    from core.stress_catalog import STRESS_CATALOG, fx_windows
+
+    shown = {i for i, _ret, _src in rows}
+    dates = {d for sc in STRESS_CATALOG if sc["id"] in shown for w in fx_windows(sc) for d in w}
+    # ... und jede Phasengrenze jedes ausgewiesenen Szenarios steht in der Kursbasis
+    # (die Basis ist die Vereinigung je Szenario, nicht nur das letzte Szenario).
+    assert {u["date"] for u in basis} == dates
+
+
+def test_optimizer_conversion_uses_its_own_usage_list(sf):
+    """Codex C-H333-06 (Optimierer-Panel): eine vorher benutzte Instanz bringt
+    keine fremden Kurse in die Kursbasis der Umrechnung."""
+    from services.backtest_stress import StressFx, compute_stress_bundle
+    from services.optimizer.stress_scenarios import convert_stress_scenarios
+
+    _import_snb(sf)
+    with sf() as s:
+        fresh = convert_stress_scenarios(StressFx(s, "CHF")).fx_basis
+        reused_fx = StressFx(s, "CHF")
+        compute_stress_bundle(W, reused_fx)
+        reused_fx.used[("XXX", "1900-12-31")] = {"currency": "XXX", "date": "1900-12-31"}
+        reused = convert_stress_scenarios(reused_fx).fx_basis
+    assert reused == fresh and all(u["currency"] != "XXX" for u in reused)

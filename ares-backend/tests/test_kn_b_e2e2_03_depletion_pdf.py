@@ -42,12 +42,13 @@ def _pdf_text(flowables) -> str:
 
 
 def test_depletion_note_follows_app_rule():
-    assert depletion_note(LABELS, DEPLETING) == "Vermögen aufgebraucht ab 2030"
+    # H-325 N3: Spalte 4 (Label 2030) = Stand Ende 2029, dasselbe Jahr wie die Faecher-Achse.
+    assert depletion_note(LABELS, DEPLETING) == "Vermögen aufgebraucht bis Ende 2029"
     assert depletion_note(LABELS, HEALTHY) is None
     # Startwert <= 0: Finanzierungsluecke (wie advisor-guidance.js depletionPhrase).
-    assert depletion_note(LABELS, [0, -1, -2]) == "Finanzierungslücke ab 2027"
+    assert depletion_note(LABELS, [0, -1, -2]) == "Finanzierungslücke ab 2026"
     # Reserve wie beim gedruckten Endwert: -50k + 60k Reserve ist nicht unter null.
-    assert depletion_note(LABELS, [100_00, -50_000_00, -70_000_00], offset=60_000_00) == "Vermögen aufgebraucht ab 2028"
+    assert depletion_note(LABELS, [100_00, -50_000_00, -70_000_00], offset=60_000_00) == "Vermögen aufgebraucht bis Ende 2027"
     assert depletion_note(None, [-1]) == "Finanzierungslücke"
     assert depletion_note(LABELS, None) is None
 
@@ -60,10 +61,10 @@ def _metrics(note):
 
 
 def test_risk_tiles_show_not_meaningful_instead_of_minus_100():
-    text = _metrics("Vermögen aufgebraucht ab 2044")
+    text = _metrics("Vermögen aufgebraucht bis Ende 2043")
     assert "100.00" not in text, text
     assert text.count("nicht aussagekräftig") == 2, text
-    assert "Vermögen aufgebraucht ab 2044" in text
+    assert "Vermögen aufgebraucht bis Ende 2043" in text
     # Unveraendert: Erwartete Rendite, Modell-Volatilitaet, VaR.
     assert "2.12" in text and "3.57" in text and "3.76" in text
 
@@ -93,10 +94,10 @@ def _sollist(target_note, current_note, target_cagr=-10_000, current_cagr=-10_00
 
 
 def test_sollist_table_has_no_minus_100_or_sharpe_on_depletion():
-    text = _sollist("Vermögen aufgebraucht ab 2044", "Vermögen aufgebraucht ab 2041")
+    text = _sollist("Vermögen aufgebraucht bis Ende 2043", "Vermögen aufgebraucht bis Ende 2040")
     assert "-100.00" not in text and "-28.24" not in text and "-24.35" not in text, text
-    assert "nicht aussagekräftig – Vermögen aufgebraucht ab 2044" in text
-    assert "nicht aussagekräftig – Vermögen aufgebraucht ab 2041" in text
+    assert "nicht aussagekräftig – Vermögen aufgebraucht bis Ende 2043" in text
+    assert "nicht aussagekräftig – Vermögen aufgebraucht bis Ende 2040" in text
     assert "Werte unter null zeigen die Finanzierungslücke" in text
     # Endwerte bleiben sichtbar (Finanzierungsluecke), Volatilitaet unveraendert.
     assert "803'336" in text and "3.57" in text
@@ -114,22 +115,22 @@ CTX = PDFContext(mandate_name="Muster", advisor_name="Berater", advisor_org="Mus
 
 
 def _metric_cells_not_meaningful(flat: str, target_year: str, current_year: str) -> bool:
-    cells = (f" nicht aussagekräftig – Vermögen aufgebraucht ab {target_year}"
-             f" nicht aussagekräftig – Vermögen aufgebraucht ab {current_year} ")
+    cells = (f" nicht aussagekräftig – Vermögen aufgebraucht bis Ende {target_year}"
+             f" nicht aussagekräftig – Vermögen aufgebraucht bis Ende {current_year} ")
     labels = (r"Rendite p\.a\. \(Median\)", r"Rendite/Risiko \(Sharpe[^)]*\)")
     return all(re.search(label + re.escape(cells), flat) for label in labels)
 
 
 def test_metric_cell_check_controls():
-    ok = ("Erzeugt: 2026-11-28 Rendite p.a. (Median) nicht aussagekräftig – Vermögen aufgebraucht ab 2044"
-          " nicht aussagekräftig – Vermögen aufgebraucht ab 2041 Volatilität 1 Jahr 3.57 %"
-          " Rendite/Risiko (Sharpe, risikofrei 0.8 %) nicht aussagekräftig – Vermögen aufgebraucht ab 2044"
-          " nicht aussagekräftig – Vermögen aufgebraucht ab 2041 Ende")
-    assert _metric_cells_not_meaningful(ok, "2044", "2041")  # Tag 28 im Datum stoert nicht
+    ok = ("Erzeugt: 2026-11-28 Rendite p.a. (Median) nicht aussagekräftig – Vermögen aufgebraucht bis Ende 2043"
+          " nicht aussagekräftig – Vermögen aufgebraucht bis Ende 2040 Volatilität 1 Jahr 3.57 %"
+          " Rendite/Risiko (Sharpe, risikofrei 0.8 %) nicht aussagekräftig – Vermögen aufgebraucht bis Ende 2043"
+          " nicht aussagekräftig – Vermögen aufgebraucht bis Ende 2040 Ende")
+    assert _metric_cells_not_meaningful(ok, "2043", "2040")  # Tag 28 im Datum stoert nicht
     for bad in ("-28.24", "-3.10", "0.42", "−100.00 %"):
-        mutated = ok.replace("(Sharpe, risikofrei 0.8 %) nicht aussagekräftig – Vermögen aufgebraucht ab 2044",
+        mutated = ok.replace("(Sharpe, risikofrei 0.8 %) nicht aussagekräftig – Vermögen aufgebraucht bis Ende 2043",
                              f"(Sharpe, risikofrei 0.8 %) {bad}")
-        assert not _metric_cells_not_meaningful(mutated, "2044", "2041"), bad
+        assert not _metric_cells_not_meaningful(mutated, "2043", "2040"), bad
 
 
 def test_rendered_strategy_pdf_on_depletion():
@@ -140,7 +141,7 @@ def test_rendered_strategy_pdf_on_depletion():
         target_median_end_rappen=-803_336_00, current_median_end_rappen=-700_363_00,
         current_annualized_return_p50_bps=-10_000, target_volatility_1y_bps=357, current_volatility_1y_bps=414,
         projection_end_year_label="2055",
-        target_depletion_note="Vermögen aufgebraucht ab 2044", current_depletion_note="Vermögen aufgebraucht ab 2041",
+        target_depletion_note="Vermögen aufgebraucht bis Ende 2043", current_depletion_note="Vermögen aufgebraucht bis Ende 2040",
     )
     pdf = ReportLabRenderer().render_anlagestrategie(CTX, data)
     flat = " ".join(" ".join((pg.extract_text() or "") for pg in PdfReader(BytesIO(pdf)).pages).split())
@@ -149,9 +150,9 @@ def test_rendered_strategy_pdf_on_depletion():
     # Zellen von Median-Rendite und Sharpe ausschliesslich der Ersatztext -- jeder
     # Zahlenwert (z. B. "Sharpe -28.24") bricht den Treffer. Daten wie
     # "Erzeugt: 2026-11-28" spielen dafuer keine Rolle.
-    assert _metric_cells_not_meaningful(flat, "2044", "2041"), flat
+    assert _metric_cells_not_meaningful(flat, "2043", "2040"), flat
     assert "RISIKOINDIKATOREN" in flat and "INDIKTATOREN" not in flat
-    assert "Vermögen aufgebraucht ab 2044" in flat
+    assert "Vermögen aufgebraucht bis Ende 2043" in flat
 
 
 def test_builder_derives_depletion_from_median_path(api, advisor_user, session_factory, monkeypatch):
@@ -162,5 +163,5 @@ def test_builder_derives_depletion_from_median_path(api, advisor_user, session_f
         "target_annualized_return_p50_bps": -10_000, "reserve_accounting_basis": "ledger",
     }
     data = _strategy_data(api, advisor_user, session_factory, monkeypatch, override)
-    assert data.target_depletion_note == "Vermögen aufgebraucht ab 2030"
+    assert data.target_depletion_note == "Vermögen aufgebraucht bis Ende 2029"
     assert data.current_depletion_note is None

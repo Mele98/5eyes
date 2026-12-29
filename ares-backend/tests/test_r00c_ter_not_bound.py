@@ -68,16 +68,17 @@ def test_pdf_shows_not_bound_with_reason_never_zero():
 def test_app_shows_not_bound_never_zero():
     source = (FRONTEND / "goal-analysis-integrity.js").read_text(encoding="utf-8")
     stubs = ("var fmtPct=function(v,d){return (v/100).toFixed(d)+' %';};"
-             "var fmtSignedPct=function(v,d){return (v>0?'+':'')+(v/100).toFixed(d)+' %';};"
              "var document=undefined;")
-    script = stubs + source + (
+    from tests.monolith_source import rounding_module_source  # H-326: echtes fmtPp (AresRounding)
+
+    script = rounding_module_source() + stubs + source + (
         "console.log(JSON.stringify({na:abTerCells(%s,%s,{delta_expected_ter_bps:null}),"
         "bound:abTerCells(%s,%s,{delta_expected_ter_bps:-4})}));"
     ) % tuple(json.dumps(v) for v in (_view(None), _view(None), _view(42), _view(38)))
-    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True,
+    out = json.loads(subprocess.run(["node", "-"], input=script, capture_output=True, text=True,
                                     encoding="utf-8", check=True).stdout)
     assert out["na"] == [TER_NOT_BOUND_LABEL, TER_NOT_BOUND_LABEL, TER_NOT_BOUND_LABEL, 0]
-    assert out["bound"] == ["0.42 %", "0.38 %", "-0.04 %", -4]
+    assert out["bound"] == ["0.42 %", "0.38 %", "\u22120.04\u00a0Pp", -4]  # H-318b A2: Differenz in Pp
     from tests.monolith_source import read_monolith_bundle
 
     bundle = read_monolith_bundle()

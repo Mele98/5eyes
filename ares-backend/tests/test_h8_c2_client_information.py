@@ -355,8 +355,12 @@ def test_single_alembic_head_is_h8_revision():
     # K1 (Property-Gate): 63332bb56098 haengt an b3f1c9d2e4a7 (Integration H12+K1).
     # H-179 L2/L3: c7e1a9d3f5b2 (Vertragsschicht) haengt an 74e3e973ea09 (CCX-P5b).
     # CCX-P5 (Platz CCX_P5_REV): c2546c196134 haengt an 63332bb56098.
-    assert heads == ["a9e4c2f7b316"]  # H-316 Seitengebuehren hinter R-00d Fehlbetrags-Snapshot hinter H-297 Produktdaten-Pruefstatus hinter H-292 BT-18 Zinsreihen-Quarantaene hinter H-292 BT-11 Renditeschluessel hinter H-292 BT-12 Renditeprovenienz hinter K-26 CMA-Index je Firma hinter K-25c MWST-Status der Firma hinter K-25b exakter Wechselkurs hinter E-Mail je Firma eindeutig (H-287) hinter H-226 B2c Register der Schluesselversionen hinter H-226 B8 Worker-Fencing hinter H-226 B6 Importauftraege hinter H-226 B7 Ereignis-Outbox hinter H-226 B5f PG-002 hinter H-226 B5c Feldhoheit/Sync-Ledger hinter H-226 B5a Integrationskernel hinter H-226 B3a OIDC hinter H-226 B4b Rate-Limit hinter H-226 B4a Machine Principals hinter H-226 B2 KEK-Umschlag hinter C-H225-03 hinter H-222 Seed-BIGINT hinter H-208-Haertung hinter H-206 hinter C-COMP-02 V2 hinter C-COMP-02 hinter K3 hinter L2d hinter L2c hinter H-179 hinter CCX-P5b hinter CCX-P5
+    assert heads == ["d3b9f6a1c8e7"]  # D1-12 Handelskalender je Jahresrendite hinter H-328 Tageskurs-Herkunft hinter H-314 W4-1 Produkt-Beta hinter W4-4 Planungsstandard Lebensdauer hinter H-316 Seitengebuehren hinter R-00d Fehlbetrags-Snapshot hinter H-297 Produktdaten-Pruefstatus hinter H-292 BT-18 Zinsreihen-Quarantaene hinter H-292 BT-11 Renditeschluessel hinter H-292 BT-12 Renditeprovenienz hinter K-26 CMA-Index je Firma hinter K-25c MWST-Status der Firma hinter K-25b exakter Wechselkurs hinter E-Mail je Firma eindeutig (H-287) hinter H-226 B2c Register der Schluesselversionen hinter H-226 B8 Worker-Fencing hinter H-226 B6 Importauftraege hinter H-226 B7 Ereignis-Outbox hinter H-226 B5f PG-002 hinter H-226 B5c Feldhoheit/Sync-Ledger hinter H-226 B5a Integrationskernel hinter H-226 B3a OIDC hinter H-226 B4b Rate-Limit hinter H-226 B4a Machine Principals hinter H-226 B2 KEK-Umschlag hinter C-H225-03 hinter H-222 Seed-BIGINT hinter H-208-Haertung hinter H-206 hinter C-COMP-02 V2 hinter C-COMP-02 hinter K3 hinter L2d hinter L2c hinter H-179 hinter CCX-P5b hinter CCX-P5
     chain = [
+        ("d3b9f6a1c8e7", "c4d8e2a6f9b1"),
+        ("c4d8e2a6f9b1", "b4d8e2f6a1c3"),
+        ("b4d8e2f6a1c3", "b7d4e2a9c615"),
+        ("b7d4e2a9c615", "a9e4c2f7b316"),
         ("a9e4c2f7b316", "e3c7a9d2f5b1"),
         ("e3c7a9d2f5b1", "d7a1c4e9b2f6"),
         ("d7a1c4e9b2f6", "c5a8e3f2b7d4"),
@@ -650,6 +654,10 @@ TEMPLATE_TEXT_PINS = {
     # make_signature_block; die finale Fassung ist unveraendert
     # (test_h193_rolb_contracts::test_final_client_information_signature_block_is_unchanged).
     "ARES-KI-FIDLEG-5": "07002f86b8b35bfe2cbe3c746941d89a0284adaa74b4b9f8bd80f69f75a62347",
+    # H-318b (#1167): Kostenzeilen und «Total erstes Jahr» aus cost_display_amounts
+    # (groesster Rest, Zeilen ergeben das Total); Kundentext kann um CHF 1 je Zeile abweichen.
+    # Runde 3 (A318b2 P2-7, noch unveroeffentlicht): Fussnote zur Verteilung im Kostenhinweis.
+    "ARES-KI-FIDLEG-6": "05d2d8ddd42301be780800d66cd2357287c374aa437cb1c5af8237dc64caaf15",
 }
 
 

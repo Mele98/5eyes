@@ -103,7 +103,8 @@ def test_stale_anchor_year_is_rejected(sf):
                                       symbol_map={"Aktien": "URTH"})
     assert res["summary"]["rows_written"] == 0
     assert res["errors"][0]["code"] == "RETURN_YEAR_END_BAR_MISSING"
-    assert res["errors"][0]["year"] == 2019
+    # H-341: ``year`` = Renditejahr, ``year_end_of`` = Jahr des fehlenden Jahresendkurses.
+    assert (res["errors"][0]["year"], res["errors"][0]["year_end_of"]) == (2020, 2019)
 
 
 class _Prov:

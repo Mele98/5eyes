@@ -86,7 +86,11 @@ def test_backfill_with_unknown_provider_currency_writes_nothing(sf):
     assert any("Währung" in e["reason"] for e in res["errors"])
 
 
-def test_backfill_with_known_provider_currency_still_writes_tr(sf):  # Kontrolle
+def test_backfill_with_known_provider_currency_still_writes_tr(sf, monkeypatch):  # Kontrolle
+    from services.market_data import return_provenance as rp
+
+    # D1-12: ein eigenes Symbol braucht einen hinterlegten Handelsplatz (nur fuer den Test).
+    monkeypatch.setitem(rp.PROXY_TRADING_VENUES, "CH1", "XNYS")
     with sf() as s:
         backfill_annual_returns(s, _Agg({"CH1": _bars("chf")}), from_year=2020, to_year=2020,
                                 symbol_map={"Aktien": "CH1"})

@@ -219,6 +219,10 @@ def resolve_report_projection_gate(
             inputs_stale = cause is not None
             stale = inputs_stale
     if stale:
+        if inputs_stale and isinstance(cause, Mapping) \
+                and cause.get("kind") == input_staleness.POLICY_NOT_CURRENT_KIND:
+            # H-318b P1-2: dieselbe Ursache wie der Depot-Check, Gate-Urteil wie bisher.
+            return ProjectionGate(STATUS_BLOCKED, "policy_not_current", _NOTE_POLICY_NOT_CURRENT)
         if inputs_stale:
             return ProjectionGate(STATUS_STALE, "inputs", _inputs_stale_note(cause))
         return ProjectionGate(STATUS_STALE, "assessment", _NOTE_ASSESSMENT_STALE)
@@ -235,7 +239,7 @@ def resolve_report_projection_gate(
             if policy_id
             else None
         )
-        if policy is None or int(getattr(policy, "is_current", 0) or 0) != 1:
+        if input_staleness.policy_not_current(allocation, policy):
             return ProjectionGate(
                 STATUS_BLOCKED, "policy_not_current", _NOTE_POLICY_NOT_CURRENT,
             )

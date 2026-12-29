@@ -5,7 +5,7 @@ Advisory-Report») druckte bei Vermoegensverzehr «Erw. Rendite −100.0 %» und
 «Max Drawdown 100.0 %»; der Kunden-PDF-Waechter
 (tests/test_livetest_kn3_b_customer_pdf_guard.py) fand dasselbe im Depotcheck
 («MAX. DRAWDOWN MODELL -100.0 %»). Jetzt steht dort «nicht aussagekräftig –
-Vermögen aufgebraucht ab JJJJ» wie in Anlagestrategie und Vertrag.
+Vermögen aufgebraucht bis Ende JJJJ» wie in Anlagestrategie und Vertrag.
 
 Gegenprobe: ``depleted`` im Advisory-Report bzw. Depotcheck nicht anwenden ->
 diese Tests und der Waechter werden rot.
@@ -42,10 +42,10 @@ METRICS = {"risky_fraction_bps": 6280, "zielerreichung_bps": None, "exp_vol_bps"
 
 
 def test_advisory_kpis_show_not_meaningful_on_depletion():
-    text = _kpis(METRICS, "Vermögen aufgebraucht ab 2037")
+    text = _kpis(METRICS, "Vermögen aufgebraucht bis Ende 2036")
     assert "100.0" not in text, text
     assert text.count("nicht aussagekräftig") == 2, text
-    assert "Vermögen aufgebraucht ab 2037" in text
+    assert "Vermögen aufgebraucht bis Ende 2036" in text
     assert "Median-Rendite (simuliert)" in text and "Erw. Rendite" not in text
     # Unveraendert: Risikoanteil, Volatilitaet, VaR.
     assert "62.8" in text and "10.3" in text and "10.8" in text
@@ -66,7 +66,7 @@ def test_advisory_depletion_note_comes_from_the_same_report_fan():
 
     payload = {"goal_based_investing": {"monte_carlo_paths": {
         "data_pending": False, "time_axis": LABELS, "p50": DEPLETING}}}
-    assert _report_depletion_note(payload) == "Vermögen aufgebraucht ab 2030"
+    assert _report_depletion_note(payload) == "Vermögen aufgebraucht bis Ende 2029"  # H-325 N3: Achsenjahr
     assert _report_depletion_note({"goal_based_investing": {"monte_carlo_paths": {"data_pending": True}}}) is None
     assert _report_depletion_note({}) is None
 
@@ -77,7 +77,7 @@ def test_depotcheck_drawdown_not_meaningful_on_depletion():
     base = {"expected_return_bps": 212, "expected_vol_bps": 1034, "horizon_years": 10,
             "max_drawdown_bps": 10_000, "var_95_bps": 1076}
     text = _text([make_risk_kpis("Ausgewogen", {**base, "median_cagr_bps": -10_000,
-                                                 "depletion_note": "Vermögen aufgebraucht ab 2037"})])
-    assert "-100.0" not in text and "nicht aussagekräftig – Vermögen aufgebraucht ab 2037" in text, text
+                                                 "depletion_note": "Vermögen aufgebraucht bis Ende 2036"})])
+    assert "-100.0" not in text and "nicht aussagekräftig – Vermögen aufgebraucht bis Ende 2036" in text, text
     healthy = _text([make_risk_kpis("Ausgewogen", {**base, "max_drawdown_bps": 1830, "median_cagr_bps": 412})])
     assert "-18.3" in healthy and "nicht aussagekräftig" not in healthy, healthy

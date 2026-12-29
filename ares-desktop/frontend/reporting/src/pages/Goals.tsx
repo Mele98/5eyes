@@ -95,6 +95,20 @@ export function Goals({ data, projectionGate, mandateId }: GoalsProps) {
           {mc.depletion_note}
         </p>
       ) : null}
+      {/* W4-4 / Integrationsbefund 3: derselbe Horizont-Satz wie App und PDF (Server). */}
+      {!projectionsHidden && hasRealPaths && mc?.horizon_note ? (
+        <p data-testid="goals-horizon-note" className="mt-2 text-caption text-ink-muted">
+          {mc.horizon_note}
+        </p>
+      ) : null}
+      {/* W4-4 (H-314): Planungs- und Vergleichsjahr der Lebensdauer, Sätze vom Server. */}
+      {!projectionsHidden && hasRealPaths && mc?.longevity?.lines?.length ? (
+        <div data-testid="goals-longevity" className="mt-2 text-caption text-ink-muted">
+          {(mc?.longevity?.lines ?? []).map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+        </div>
+      ) : null}
       {/* A-9 (H-283): Steuerbasis von Fächer und Zielerreichung, Text vom Server. */}
       {!projectionsHidden && mc?.tax_disclosure ? (
         <p data-testid="goals-tax-disclosure" className="mt-2 text-caption text-ink-muted">

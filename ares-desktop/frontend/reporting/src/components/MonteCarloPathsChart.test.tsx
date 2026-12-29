@@ -207,10 +207,10 @@ describe('MonteCarloPathsChart — Goal-Marker', () => {
 });
 
 describe('MonteCarloPathsChart — Legende', () => {
-  it('Legacy-Payload (nur p5/p50/p75): Band ehrlich als 70 %, asymmetrisch', () => {
+  it('Legacy-Payload (nur p5/p50/p75): Band als Schwellen 5-%- bis 75-%-Wert, asymmetrisch', () => {
     render(<MonteCarloPathsChart paths={makeMc()} goals={[]} />);
     const legend = screen.getByTestId('mc-paths-legend');
-    expect(legend).toHaveTextContent('Bandbreite P5–P75 (70 % der Verläufe, asymmetrisch)');
+    expect(legend).toHaveTextContent('Bandbreite zwischen 5-%- und 75-%-Wert (asymmetrisch)');
     expect(legend).toHaveTextContent(/Median \(P50\)/);
     // P5c / N-930-01: keine Status-Legende ohne Ziele (kein Faecher-Statuswort).
     expect(legend.textContent).not.toMatch(/Schwierig|erreichbar|Knapp/);
@@ -223,10 +223,10 @@ describe('MonteCarloPathsChart — Legende', () => {
   it('Fan-Payload: symmetrische Baender P10–P90 (80 %) und P25–P75 (50 %)', () => {
     render(<MonteCarloPathsChart paths={makeMcFan()} goals={[]} />);
     expect(screen.getByTestId('mc-paths-legend-outer')).toHaveTextContent(
-      'Bandbreite P10–P90 (8 von 10 Verläufen)',
+      'Bandbreite zwischen 10-%- und 90-%-Wert',
     );
     expect(screen.getByTestId('mc-paths-legend-inner')).toHaveTextContent(
-      'Kernbereich P25–P75 (5 von 10 Verläufen)',
+      'Kernbereich zwischen 25-%- und 75-%-Wert',
     );
     expect(screen.getByTestId('mc-paths-legend')).not.toHaveTextContent(/P5–/);
     expect(screen.getByLabelText(/Quantilen P10, P25, P50, P75 und P90/)).toBeInTheDocument();

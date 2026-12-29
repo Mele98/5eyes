@@ -49,7 +49,7 @@ def test_benchmark_fee_with_vat_is_deducted_and_named(sf):  # noqa: F811
     oracle = Fraction(w0) * Fraction(105, 100) * (1 - Fraction("43.24") / 10_000)
     assert abs(Fraction(_path(res["benchmark"])[1]) - oracle) <= Fraction(1, 2)
     assert "Benchmark nach angenommener Gebühr von 0.40 % zzgl. MWST 8.1 % = 0.43 % p.a." in _costs(res)
-    assert res["input_evidence"]["kind"] == "ares.backtest.input.v5"
+    assert res["input_evidence"]["kind"] == "ares.backtest.input.v6"  # v6 (H-328)
     plain = _bt(sf, mid, benchmark_fee_bps=40)
     assert plain["input_evidence_hash"] != res["input_evidence_hash"]  # MWST gehoert zum Fingerabdruck
 

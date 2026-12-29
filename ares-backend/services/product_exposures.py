@@ -21,6 +21,12 @@ import logging
 import re
 from typing import Mapping
 
+from core.customer_terms import (
+    EXPOSURE_STATEMENT_MIN_COVERAGE_PCT,
+    exposure_coverage_legacy_text,
+    exposure_coverage_too_low_text,
+)
+
 logger = logging.getLogger(__name__)
 
 # ===== COUNTRY EXPOSURE (bps, sum = 10000) =====
@@ -408,16 +414,63 @@ UNASSIGNED_EXPOSURE_KEY = "nicht zugeordnet"
 #: H-310b A2: unter dieser Abdeckung (zugeordneter Anteil, bps) gibt es je
 #: Dimension keine Ueber-/Untergewichtsaussage -- der nicht zugeordnete Teil
 #: koennte jede Abweichung erklaeren oder aufheben.
-EXPOSURE_STATEMENT_MIN_COVERAGE_BPS = 8000
+EXPOSURE_STATEMENT_MIN_COVERAGE_BPS = EXPOSURE_STATEMENT_MIN_COVERAGE_PCT * 100
 
 
-def coverage_too_low_note(dimension_label: str, coverage_bps: int) -> str:
-    """Kundentext, wenn die Abdeckung fuer eine Gewichtsaussage nicht reicht."""
-    return (
-        f"{dimension_label}: keine Aussage zu Über- oder Untergewichten – nur "
-        f"{coverage_bps / 100:.1f} % zugeordnet (mindestens "
-        f"{EXPOSURE_STATEMENT_MIN_COVERAGE_BPS / 100:.0f} % nötig)."
-    )
+def coverage_too_low_note(dimension_label: str, assigned: int, total: int) -> str:
+    """Kundentext, wenn die Abdeckung fuer eine Gewichtsaussage nicht reicht.
+
+    C-H333-09: ``assigned``/``total`` sind ungerundete Betraege; die gedruckte
+    Quote ist abgerundet und bleibt damit unter der Schwelle."""
+    return exposure_coverage_too_low_text(dimension_label, assigned, total)
+
+
+def coverage_block_note(dimension_label: str, assignment: Mapping[str, int]) -> str:
+    """C-H343-01: Kundentext zur verfehlten Mindestabdeckung. Mit exakten
+    Betraegen die abgerundete Quote (``coverage_too_low_note``); aus nur
+    gerundeten Altdaten (``assignment_from_coverage_bps``) nie eine Quote,
+    an der Schwelle «nicht sicher bestimmbar»."""
+    if assignment.get("gerundet_bps") is not None:
+        return exposure_coverage_legacy_text(dimension_label, int(assignment["gerundet_bps"]))
+    return coverage_too_low_note(dimension_label, int(assignment["zugeordnet"]), int(assignment["gesamt"]))
+
+
+def exposure_assignment(
+    position_weights: Mapping[str, int],
+    exposure_per_position: Mapping[str, dict[str, int]],
+) -> dict[str, int]:
+    """C-H333-09: zugeordnetes Gewicht und Gesamtgewicht, ungerundet.
+
+    Dieselbe Regel wie ``aggregate_exposures``: eine Position ohne
+    Exposure-Daten zaehlt ganz zu «nicht zugeordnet», jede andere ganz zum
+    zugeordneten Teil. Grundlage aller Grenzaussagen zur Abdeckung (die bps
+    in ``aggregate_exposures`` sind gerundet)."""
+    total = 0
+    assigned = 0
+    for pos_id, weight in position_weights.items():
+        w = max(0, int(weight or 0))
+        if w <= 0:
+            continue
+        total += w
+        exp = exposure_per_position.get(pos_id) or {}
+        if sum(max(0, int(v or 0)) for v in exp.values()) > 0:
+            assigned += w
+    return {"zugeordnet": assigned, "gesamt": total}
+
+
+def assignment_from_coverage_bps(coverage_bps: int) -> dict[str, int]:
+    """Untergrenze einer nur gerundet vorliegenden Abdeckung (Altdaten):
+    ``coverage_bps`` kann bis 0.5 bp ueber dem wahren Wert liegen.
+    C-H343-01: ``gerundet_bps`` kennzeichnet die Herkunft (keine Betraege) --
+    daraus wird nie eine tatsaechliche Quote behauptet (``coverage_block_note``)."""
+    return {"zugeordnet": max(0, 2 * int(coverage_bps or 0) - 1), "gesamt": 20000,
+            "gerundet_bps": int(coverage_bps or 0)}
+
+
+def coverage_reaches_statement_minimum(assignment: Mapping[str, int]) -> bool:
+    """C-H333-09: exakt ``zugeordnet / gesamt >= 80 %`` (ganze Zahlen, keine Rundung)."""
+    total = int(assignment.get("gesamt") or 0)
+    return total > 0 and int(assignment.get("zugeordnet") or 0) * 10000 >= EXPOSURE_STATEMENT_MIN_COVERAGE_BPS * total
 
 
 def aggregate_exposures(

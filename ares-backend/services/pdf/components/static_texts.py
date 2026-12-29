@@ -537,9 +537,9 @@ KENNZAHLEN_DEFINITIONS = [
         # H-340 C-H340-06: Schwelle statt Haeufigkeit; Verlust (positive
         # Zahl) klar von der negativen Rendite getrennt.
         "Ausgewiesen ist ein Verlust in Prozent des Vermögens, als positive "
-        "Zahl, zum Konfidenzniveau 95 %. Grundlage ist das 5-%-Quantil der "
-        "simulierten Renditen im ersten Jahr, ohne Ein- und Auszahlungen: dem "
-        "Wert, den 5 % der Verläufe nicht überschreiten. Ist diese Rendite "
+        "Zahl, zum Konfidenzniveau 95 %. Grundlage ist der 5-%-Wert (5-%-Quantil, "
+        "eine Schwelle) der simulierten Renditen im ersten Jahr, ohne Ein- und "
+        "Auszahlungen. Ist diese Rendite "
         "negativ, etwa −8 %, beträgt der VaR 8 %; ist sie null oder positiv, "
         "wird 0 % ausgewiesen. Wie hoch Verluste jenseits dieser Schwelle "
         "ausfallen, sagt der VaR nicht.",
@@ -573,8 +573,7 @@ KENNZAHLEN_DEFINITIONS = [
         "Fehlbetrag im ungünstigen Szenario (P25)",
         # H-340 C-H340-06: Perzentil als Schwelle, keine Haeufigkeit.
         "Der Fehlbetrag ist die Differenz zwischen dem Zielbetrag und dem "
-        "25. Perzentil der simulierten Werte: dem Wert, den 25 % der Verläufe "
-        "nicht überschreiten. Er ist ein "
+        "25-%-Wert (25. Perzentil, eine Schwelle) der simulierten Werte. Er ist ein "
         "nominaler Betrag zum Zeitpunkt der Fälligkeit und nicht auf heute "
         "abgezinst; ein real definiertes Ziel ist bis zur Fälligkeit mit der "
         "Teuerung fortgeschrieben.",

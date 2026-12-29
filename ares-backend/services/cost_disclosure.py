@@ -18,12 +18,26 @@ from sqlalchemy import text as _sql_text
 from sqlalchemy.orm import Session
 
 from core import product_evidence
+from core import customer_terms as _terms
+from core.cost_impact import cost_impact_table, horizons_with, run_inputs as run_cost_impact_inputs
+from core.fee_schedule import (
+    annual_fee_float, annual_fee_rappen, effective_fee_bps, schedule_amount_text, schedule_tiers_text,
+    whole_mode_drop_limits,
+    whole_mode_drops,
+)
 from core.fee_agreement import (  # R-00c: eine MWST-Quelle fuer Kostenausweis und Prognose
+    FEE_SCHEDULE_CURRENCY_MISMATCH,
+    FORECAST_TRANSACTION_KEYS,
+    FeeScheduleInvalid,
     TENANT_VAT_SQL,
+    normalize_fee_schedule,
+    schedule_currency,
     tenant_vat_from_row,
     tenant_vat_id,
     valid_vat_rate_bps,
 )
+from core.customer_terms import (
+    TURNOVER_GROUND_TEXTS, TURNOVER_NOT_VALUED_TEXT as _TERMS_NOT_VALUED_TEXT, cost_display_amounts)
 from core.reason_codes import DomainError, ReasonCode
 
 
@@ -322,16 +336,14 @@ TURNOVER_GROUND_NOT_VALUED = "keine_bewertung"
 TURNOVER_GROUND_NOT_RECORDED = "bestand_nicht_erfasst"
 TURNOVER_GROUND_PARTIAL = "teilbewertet"
 TURNOVER_GROUND_OTHER_RUN = "anderer_lauf"
-TURNOVER_NOT_VALUED_TEXT = (
-    "Transaktionskosten nicht ausweisbar – Depot zuerst bewerten (Depotcheck)."
-)
+# H-318b P0: Grund- und Hinweistexte in core.customer_terms (eine Textquelle
+# fuer Kostenausweis, Depotcheck-PDF, App und Reporting).
+TURNOVER_NOT_VALUED_TEXT = _TERMS_NOT_VALUED_TEXT
 _TURNOVER_GROUND_TEXT = {
-    TURNOVER_GROUND_NOT_VALUED: "Für diese Empfehlung liegt keine Bewertung des Depots vor.",
-    TURNOVER_GROUND_NOT_RECORDED: "Der Bestand des Depots ist nicht erfasst.",
-    TURNOVER_GROUND_PARTIAL: (
-        "Nicht jeder Titel des Depots ist bewertet; der Verkauf nicht bewerteter Titel wäre "
-        "in keiner Zahl enthalten."),
-    TURNOVER_GROUND_OTHER_RUN: "Die Bewertung des Depots gehört zu einem anderen Empfehlungslauf.",
+    TURNOVER_GROUND_NOT_VALUED: TURNOVER_GROUND_TEXTS[TURNOVER_GROUND_NOT_VALUED],
+    TURNOVER_GROUND_NOT_RECORDED: TURNOVER_GROUND_TEXTS[TURNOVER_GROUND_NOT_RECORDED],
+    TURNOVER_GROUND_PARTIAL: TURNOVER_GROUND_TEXTS[TURNOVER_GROUND_PARTIAL],
+    TURNOVER_GROUND_OTHER_RUN: TURNOVER_GROUND_TEXTS[TURNOVER_GROUND_OTHER_RUN],
 }
 
 #: H-310b A1: Bewertung des Depots (``services.depot_check.valued_turnover_basis``),
@@ -501,7 +513,7 @@ def build_cost_disclosure(
     # bereits ausgehaendigten Dokuments.
     frozen, snapshot_reason = load_frozen_cost_disclosure(best_run)
     if frozen is not None:
-        return frozen
+        return with_cost_display_amounts(frozen)
     if snapshot_reason is not None:
         # Snapshot vorhanden, aber unbrauchbar (kaputtes JSON oder Hash
         # passt nicht zum Inhalt). Hier NICHT live weiterrechnen: der Lauf
@@ -547,7 +559,17 @@ def build_cost_disclosure(
                 "ausgewiesenen abweichen -- für einen belegbaren Ausweis die "
                 "Strategie neu berechnen und finalisieren."
             )
-    return live
+    return with_cost_display_amounts(live)
+
+
+def with_cost_display_amounts(payload: dict) -> dict:
+    """H-318b: Anzeigebetraege (Zeilen = Total, groesster Rest, ganze Einheiten)
+    fuer App und Reporting; dieselbe Funktion rendert die PDFs. Abgeleitet,
+    nie Teil des eingefrorenen Nachweises (Hash ueber den Nachweis allein)."""
+    display = cost_display_amounts(payload)
+    if display is not None:
+        payload["display_amounts"] = display
+    return payload
 
 
 def _position_amount_rappen(position: Any) -> int:
@@ -762,6 +784,8 @@ def build_cost_disclosure_for_run(
     # HTTP 500 abreisst -- der Berater saehe eine Fehlerseite statt des
     # Grundes. Deshalb fail-closed mit Begruendung, Hausmuster
     # `_pending_payload` (is_complete bleibt False) statt Absturz.
+    # H-314 W4-3: µ (CMA des Laufs) und Prognosehorizont fuer die Kostenwirkung.
+    impact_inputs = run_cost_impact_inputs(db, mandate, latest_run, target_allocation)
     try:
         return calculate_cost_disclosure(
             advisory_wealth_rappen=advisory_wealth,
@@ -780,8 +804,13 @@ def build_cost_disclosure_for_run(
             currency=currency,
             vat=tenant_vat_setting(db, getattr(mandate, "tenant_id", None)),
             turnover_basis=turnover_basis,
+            cost_impact=impact_inputs,
         )
     except CostDisclosureDomainError as exc:
+        if exc.reason_code == FEE_SCHEDULE_CURRENCY_MISMATCH:  # H-329 N1: typisiert, Kundentext
+            payload = _pending_payload(str(exc), currency=currency)
+            payload["pending_reason_code"] = FEE_SCHEDULE_CURRENCY_MISMATCH
+            return payload
         return _pending_payload(
             f"Das Gebührenmodell der Empfehlung enthält einen unverwertbaren "
             f"Wert ({exc.location}: {exc.reason_code}). Der Kostenausweis "
@@ -805,8 +834,15 @@ def calculate_cost_disclosure(
     currency: str = "CHF",
     vat: Mapping[str, Any] | None = None,
     turnover_basis: Mapping[str, Any] | None = None,
+    cost_impact: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Calculate one-time, annual and first-year cost totals.
+
+    H-314 W4-3: ``cost_impact`` (``{"mu_bps": int | None, "horizon_years":
+    int | None}``) schaltet die Tabelle ``cost_impact_over_time`` ein; ohne
+    Angabe bleibt der Payload wie bisher. Eine Gebuehrenstaffel
+    (``schedule`` im Gebuehrenmodell) ergibt die Jahreszeile F(B) aus
+    ``core.fee_schedule``.
 
     H-306 AUD-DC-05: ``turnover_basis`` ist die Umschlagsbasis des Aufrufers
     mit Bewertung (``gehandeltes_volumen_rappen``, ``quelle``, ``stichtag``,
@@ -865,11 +901,13 @@ def calculate_cost_disclosure(
     warnings: list[str] = []
 
     configured_annual_keys: set[str] = set()
+    linear_rates: dict[str, int] = {}  # H-340: sonstige Jahressaetze fuer die Sprungpruefung
     for keys, label in _ANNUAL_RATE_KEYS:
         key, rate = _first_present_rate(fee_data, keys)
         if key is None:
             continue
         configured_annual_keys.add(key)
+        linear_rates[key] = int(rate or 0)
         items.append(_rate_item(
             key=key,
             label=label,
@@ -881,6 +919,50 @@ def calculate_cost_disclosure(
             source="Gebührenmodell der Empfehlung",
             is_estimate=False,
         ))
+
+    # H-314 W4-3b: gestaffelte Gebuehr -- Betrag F(B) aus core.fee_schedule
+    # (eine Rechenstelle), effektiver Satz nur zur Anzeige.
+    fee_schedule = _schedule_from_fee_model(fee_data, configured_annual_keys)
+    if fee_schedule is not None and schedule_currency(fee_schedule) != currency:
+        # H-329 N1: Schwellen/Minimum/Pauschale nie still in eine andere Waehrung.
+        raise CostDisclosureDomainError(
+            _terms.COST_DISCLOSURE_FEE_SCHEDULE_CURRENCY_TEXT.format(
+                schedule=schedule_currency(fee_schedule), mandate=currency),
+            reason_code=FEE_SCHEDULE_CURRENCY_MISMATCH, location="schedule.currency")
+    fee_schedule_summary = None
+    if fee_schedule is not None:
+        schedule_agreement = {"rates": {}, "schedule": fee_schedule}
+        configured_annual_keys.add(fee_schedule["applies_to"])
+        label = dict((keys[0], text) for keys, text in _ANNUAL_RATE_KEYS)[fee_schedule["applies_to"]]
+        item = _rate_item(
+            key=fee_schedule["applies_to"],
+            label=f"{label} (gestaffelt)",
+            category="Dienstleistungskosten",
+            frequency="jährlich",
+            rate_bps=effective_fee_bps(schedule_agreement, advisory_wealth) or 0,
+            basis_rappen=advisory_wealth,
+            basis_label=advisory_basis_label,
+            source="Gebührenmodell der Empfehlung (Staffel)",
+            is_estimate=False,
+            amount_rappen=annual_fee_rappen(schedule_agreement, advisory_wealth),
+        )
+        items.append(item)
+        fee_schedule_summary = {
+            "mode": fee_schedule["mode"],
+            "applies_to": fee_schedule["applies_to"],
+            "currency": schedule_currency(fee_schedule),
+            "tiers": fee_schedule["tiers"],
+            "minimum_fee_rappen": fee_schedule["minimum_fee_rappen"],
+            "flat_fee_rappen": fee_schedule["flat_fee_rappen"],
+            "fee_rappen": item["amount_rappen"],
+            # P2-1 (H-324): derselbe ganze bp-Wert wie die Kostenzeile (eine Quelle, kein Float-Weg)
+            "effective_bps": item["rate_bps"],
+            "tiers_text": schedule_tiers_text(fee_schedule),
+            "whole_drop_limits_rappen": whole_mode_drop_limits(fee_schedule, linear_rates),  # H-324 P2-7
+            # H-340 C-H340-02: beide effektiven Betraege je Grenze (Beleg fuer den Text)
+            "whole_drops": [{"limit_rappen": lim, "fee_at_rappen": at, "fee_above_rappen": above}
+                            for lim, at, above in whole_mode_drops(fee_schedule, linear_rates)],
+        }
 
     service_fee_known = bool(configured_annual_keys)
     if not service_fee_known:
@@ -1225,6 +1307,28 @@ def calculate_cost_disclosure(
     )
     first_year_amount = one_time_amount + annual_amount
 
+    impact_block = None
+    if cost_impact is not None:
+        impact_block = _cost_impact_block(
+            fee_data=fee_data,
+            fee_schedule=fee_schedule,
+            vat_summary=vat_summary,
+            advisory_wealth=advisory_wealth,
+            one_time_amount=one_time_amount,
+            first_year_amount=first_year_amount,
+            ter_cost_rappen=ter_cost_rappen,
+            ter_coverage_bps=ter_coverage_bps,
+            ter_fully_known=ter_fully_known,
+            ter_gap_in_warnings=invested_amount > 0,  # dann steht die TER-Luecke in ``warnings``
+            transaction_gap_in_warnings=any(str(w).startswith(TURNOVER_NOT_VALUED_TEXT) for w in warnings),
+            currency=currency,
+            mu_bps=cost_impact.get("mu_bps"),
+            horizon_years=cost_impact.get("horizon_years"),
+            ic_released=cost_impact.get("ic_released", True),
+        )
+    if fee_schedule_summary is not None:
+        fee_schedule_summary["texts"] = _fee_schedule_texts(fee_schedule_summary, vat_summary, advisory_wealth)
+
     return {
         "data_pending": False,
         "currency": currency,
@@ -1272,7 +1376,202 @@ def calculate_cost_disclosure(
         "warnings": warnings,
         **({"product_retrocessions": retro_summary} if retro_summary is not None else {}),
         **({"vat": vat_summary} if vat_summary is not None else {}),
+        **({"cost_impact_over_time": impact_block} if impact_block is not None else {}),
+        **({"fee_schedule": fee_schedule_summary} if fee_schedule_summary is not None else {}),
     }
+
+
+def _schedule_from_fee_model(fee_data: Mapping[str, Any], linear_keys: set[str]) -> dict[str, Any] | None:
+    """H-314 W4-3b: Staffel des Gebuehrenmodells pruefen (FEE_SCHEDULE_INVALID)."""
+    raw = fee_data.get("schedule")
+    if raw is None:
+        return None
+    try:
+        schedule = normalize_fee_schedule(raw)
+    except FeeScheduleInvalid as exc:
+        raise CostDisclosureDomainError(str(exc), reason_code=FeeScheduleInvalid.reason_code, location="schedule") from exc
+    aliases = dict((keys[0], keys) for keys, _label in _ANNUAL_RATE_KEYS)[schedule["applies_to"]]
+    if linear_keys & set(aliases):
+        raise CostDisclosureDomainError(
+            "Gebührenstaffel und linearer Satz für dieselbe Gebühr.",
+            reason_code=FeeScheduleInvalid.reason_code, location="schedule.applies_to",
+        )
+    return schedule
+
+
+def _pct_text(bps_x100: int | float) -> str:
+    return f"{bps_x100 / 100:.2f}"
+
+
+def _bps_text(bps: int) -> str:
+    """Ganze bp -> «0.73» (Prozent mit zwei Stellen, ganzzahlig formatiert)."""
+    sign = "-" if bps < 0 else ""
+    whole, frac = divmod(abs(int(bps)), 100)
+    return f"{sign}{whole}.{frac:02d}"
+
+
+def _fee_schedule_texts(summary: Mapping[str, Any], vat_summary: Mapping[str, Any] | None, basis: int) -> list[str]:
+    """H-314 §10 Staffeltext; c_eff hier ohne MWST (die MWST steht als eigene Zeile)."""
+    ccy = str(summary.get("currency") or "CHF")  # H-329 N1: Waehrung der Staffel
+    texts = [_terms.FEE_SCHEDULE_TEXT.format(tiers=summary["tiers_text"])]
+    if summary.get("minimum_fee_rappen"):  # H-340: Minimum 0 = kein Minimum, kein Satz «EUR 0»
+        texts.append(_terms.FEE_SCHEDULE_MINIMUM_TEXT.format(
+            minimum=schedule_amount_text(summary["minimum_fee_rappen"], ccy)))
+    if summary.get("flat_fee_rappen"):
+        texts.append(_terms.FEE_SCHEDULE_FLAT_TEXT.format(flat=schedule_amount_text(summary["flat_fee_rappen"], ccy)))
+    if summary.get("effective_bps") is not None:
+        texts.append(_terms.FEE_SCHEDULE_EFFECTIVE_TEXT.format(c_eff=_bps_text(int(summary["effective_bps"]))))
+    limits = set(summary.get("whole_drop_limits_rappen") or [])
+    schedule = {key: summary.get(key) for key in ("mode", "tiers", "minimum_fee_rappen", "flat_fee_rappen")}
+    drops = [{"limit_rappen": lim, "fee_at_rappen": at, "fee_above_rappen": above}
+             for lim, at, above in whole_mode_drops(schedule) if lim in limits] if limits else []
+    for drop in drops:  # H-340: nur belegte Spruenge (Liste schon effektiv geprueft), mit Betraegen
+        texts.append(_terms.FEE_SCHEDULE_WHOLE_DROP_TEXT.format(
+            limit=schedule_amount_text(drop["limit_rappen"], ccy),
+            at=schedule_amount_text(drop["fee_at_rappen"], ccy),
+            above=schedule_amount_text(drop["fee_above_rappen"], ccy)))
+    return texts
+
+
+def _cost_impact_block(
+    *,
+    fee_data: Mapping[str, Any],
+    fee_schedule: Mapping[str, Any] | None,
+    vat_summary: Mapping[str, Any] | None,
+    advisory_wealth: int,
+    one_time_amount: int,
+    first_year_amount: int,
+    ter_cost_rappen: int,
+    ter_coverage_bps: int,
+    ter_fully_known: bool,
+    mu_bps: Any,
+    horizon_years: Any,
+    ic_released: bool,
+    ter_gap_in_warnings: bool = False,
+    transaction_gap_in_warnings: bool = False,
+    currency: str = "CHF",
+) -> dict[str, Any]:
+    """H-314 W4-3: Tabelle «Wirkung der Kosten über die Zeit» (core.cost_impact).
+
+    Dienstleistung F_MWST(N) aus core.fee_schedule (lineare Jahressaetze plus
+    Staffel), MWST nur darauf; TER als Satz auf das Beratungsvermoegen
+    (bekannte Produktkosten / Basis); Transaktionskosten p.a. nur, wenn eine
+    Umschlagsannahme erfasst ist (sonst «nicht erfasst», WM-13)."""
+    linear_bps = 0
+    for keys, _label in _ANNUAL_RATE_KEYS:
+        key, rate = _first_present_rate(fee_data, keys)
+        if key is not None:
+            linear_bps += int(rate)
+    agreement = {"rates": {"default_advisory_fee_bps": linear_bps}}
+    if fee_schedule is not None:
+        agreement["schedule"] = dict(fee_schedule)
+    vat_rate = (vat_summary or {}).get("rate_bps") if (vat_summary or {}).get("complete") else None
+    transaction_bps = None
+    for key in FORECAST_TRANSACTION_KEYS:
+        if fee_data.get(key) is not None:
+            transaction_bps = _require_rate_bps(fee_data.get(key), location=key)
+            break
+    ter_bps = (ter_cost_rappen * 10_000 / advisory_wealth) if advisory_wealth > 0 else 0.0
+    mu = mu_bps if isinstance(mu_bps, int) and not isinstance(mu_bps, bool) else None
+    table = cost_impact_table(
+        advisory_wealth, one_time_amount, mu,
+        lambda basis: annual_fee_float(agreement, basis, vat_rate),
+        ter_bps, transaction_bps, horizons_with(horizon_years),
+        first_year_rappen=first_year_amount,  # P1-3 (H-324): Jahr 1 = «Gesamtkosten im ersten Jahr»
+    )
+    reasons: list[str] = []
+    notes: list[str] = []
+    if mu is None:
+        reasons.append({"reason_code": ReasonCode.COST_IMPACT_RETURN_ASSUMPTION_MISSING.value,
+                        "text": _terms.COST_IMPACT_RETURN_MISSING_TEXT})
+        notes.append(_terms.COST_IMPACT_RETURN_MISSING_TEXT)
+        intro = None
+    else:
+        intro = _terms.COST_IMPACT_INTRO_TEXT.format(mu=_pct_text(mu))
+        notes.append(_terms.COST_IMPACT_RIY_TEXT)
+        # P2-2 (H-324): «grösser als der Kostensatz» gilt nur bei konstantem Satz;
+        # mit Staffel/Mindestgebuehr sinkt der Satz mit dem Vermoegen.
+        notes.append(_terms.COST_IMPACT_RIY_ABOVE_RATE_TEXT if fee_schedule is None
+                     else _terms.COST_IMPACT_RIY_SCHEDULE_TEXT)
+    if fee_schedule is not None and fee_schedule.get("minimum_fee_rappen") is not None and mu is not None:
+        # H-329 N3: der Mindestgebuehr-Vorbehalt gehoert zum Staffel-Hinweis (eine Zeile).
+        notes[-1] = _terms.COST_IMPACT_RIY_SCHEDULE_MINIMUM_TEXT
+    notes.append(_terms.COST_IMPACT_FIRST_YEAR_TEXT)
+    gaps: list[str] = []
+    referenced: list[str] = []  # H-336 a: schon unter «Annahmen und Datenqualität»
+    if not ter_fully_known:
+        missing = 10_000 - max(0, min(10_000, int(ter_coverage_bps)))
+        ter_text = _terms.COST_IMPACT_TER_INCOMPLETE_TEXT.format(x=f"{missing / 100:.1f}")
+        reasons.append({"reason_code": ReasonCode.COST_IMPACT_TER_INCOMPLETE.value, "text": ter_text})
+        # H-329 N3: der Ausweis nennt die TER-Luecke unter «Annahmen und
+        # Datenqualität»; die Kostenwirkung verweist nur darauf (einmal genannt).
+        if ter_gap_in_warnings:
+            referenced.append(_terms.COST_IMPACT_GAP_TER_ITEM)
+        else:
+            gaps.append(_terms.COST_IMPACT_GAP_TER_TEXT.format(x=f"{missing / 100:.1f}"))
+    if transaction_bps is None:
+        if transaction_gap_in_warnings:
+            referenced.append(_terms.COST_IMPACT_GAP_TRANSACTION_ITEM)
+        else:
+            gaps.append(_terms.COST_IMPACT_GAP_TRANSACTION_TEXT)
+    if referenced:
+        gaps.insert(0, _terms.COST_IMPACT_GAP_SEE_ASSUMPTIONS_TEXT.format(items=" und ".join(referenced)))
+    if gaps:
+        # P2-5 (H-324): Luecken in EINEM Satz (Untergrenze), keine Doppelung.
+        notes.append(_terms.COST_IMPACT_GAPS_TEXT.format(gaps=" und ".join(gaps)))
+    if fee_schedule is not None and fee_schedule.get("minimum_fee_rappen") is not None and mu is None:
+        notes.append(_terms.COST_IMPACT_MINIMUM_FEE_LIMIT_TEXT)
+    supplement = _terms.COST_IMPACT_SUPPLEMENT_TEXT
+    if mu is not None:
+        notes.append((_terms.COST_IMPACT_LIMIT_TEXT if fee_schedule is None
+                      else _terms.COST_IMPACT_LIMIT_SCHEDULE_TEXT).format(currency=currency))
+        if not ic_released:
+            supplement = f"{_terms.IC_UNRELEASED_FOOTER}. {supplement}"  # H-329 N3: eine Zeile
+    notes.append(supplement)
+    table.update({
+        "title": _terms.COST_IMPACT_TITLE,
+        "columns": list(_terms.COST_IMPACT_COLUMNS),
+        "intro": intro,
+        "notes": notes,
+        "reasons": reasons,
+        "horizon_years": horizon_years if isinstance(horizon_years, int) else None,
+        "vat_rate_bps": vat_rate,
+        "ter_coverage_bps": int(ter_coverage_bps),
+        # WM-13: ehrlich unvollstaendig, solange Renditeannahme, TER oder
+        # laufende Transaktionskosten fehlen.
+        "is_complete": mu is not None and ter_fully_known and transaction_bps is not None,
+    })
+    table.pop("reason_code", None)
+    for row in table["rows"]:
+        row["cells"] = _cost_impact_cells(row)
+    return table
+
+
+def _money_cell(rappen: Any) -> str:
+    if rappen is None:
+        return "–"
+    sign = "-" if rappen < 0 else ""
+    whole, cents = divmod(abs(int(rappen)), 100)
+    return f"{sign}{whole:,}".replace(",", "'") + f".{cents:02d}"
+
+
+def _cost_impact_cells(row: Mapping[str, Any]) -> list[str]:
+    """Anzeigezellen der Kostenwirkung: Beträge mit zwei Stellen (Rappen),
+    Renditeminderung in % mit zwei Stellen. Alle Kanäle zeigen genau diese."""
+    riy = row.get("riy_bps_x100")
+    riy_text = "–" if riy is None else _pct_cell(int(riy))
+    return [
+        str(row["years"]), _money_cell(row.get("gross_rappen")), _money_cell(row.get("net_rappen")),
+        _money_cell(row.get("difference_rappen")), _money_cell(row.get("paid_costs_rappen")), riy_text,
+    ]
+
+
+def _pct_cell(bps_x100: int) -> str:
+    """Hundertstel-bp -> «1.56 %» (kaufmännisch auf 0.01 %)."""
+    sign = "-" if bps_x100 < 0 else ""
+    hundredths_pct = (abs(bps_x100) + 50) // 100  # 1 bp = 0.01 %
+    whole, frac = divmod(hundredths_pct, 100)
+    return f"{sign}{whole}.{frac:02d} %"
 
 
 # EXE-P (H-187): ohne Gebuehrenvereinbarung (kein jaehrlicher Dienstleistungs-
@@ -1305,14 +1604,16 @@ def _rate_item(
     basis_label: str,
     source: str,
     is_estimate: bool,
+    amount_rappen: int | None = None,
 ) -> dict[str, Any]:
+    # H-314 W4-3b: mit Staffel ist der Betrag F(B) (core.fee_schedule), nicht rate*B.
     return {
         "key": key,
         "label": label,
         "category": category,
         "frequency": frequency,
         "rate_bps": rate_bps,
-        "amount_rappen": int(round(basis_rappen * rate_bps / 10000)),
+        "amount_rappen": int(round(basis_rappen * rate_bps / 10000)) if amount_rappen is None else int(amount_rappen),
         "basis_rappen": basis_rappen,
         "basis_label": basis_label,
         "source": source,
@@ -1474,8 +1775,9 @@ def _utc_now_iso() -> str:
 # 2026-10-13 finalisierte Laeufe so eingefroren wurden -- aber auch V1 muss
 # die Lauf-Bindung bestehen. Jede andere Version ist unbekannte Semantik und
 # wird fail-closed verworfen, nie "wie V1" gelesen.
-COST_SNAPSHOT_SCHEMA_VERSION = 2
-COST_SNAPSHOT_SUPPORTED_SCHEMA_VERSIONS = frozenset({1, 2})
+# H-314 W4-3: v3 traegt ``cost_impact_over_time``; v1/v2 bleiben lesbar (ohne Tabelle).
+COST_SNAPSHOT_SCHEMA_VERSION = 3
+COST_SNAPSHOT_SUPPORTED_SCHEMA_VERSIONS = frozenset({1, 2, 3})
 
 # Begruendungscodes fuer einen unbrauchbaren Snapshot -- maschinenlesbar,
 # damit ein Aufrufer nicht auf Meldungstexte matchen muss. Werte stabil
@@ -1651,6 +1953,9 @@ def load_frozen_cost_disclosure(run: Any) -> tuple[dict[str, Any] | None, str | 
     frozen["content_hash"] = stored_hash
     frozen["frozen_at"] = envelope.get("frozen_at")
     frozen["snapshot_schema_version"] = version
+    if version < 3 and "cost_impact_over_time" not in frozen:
+        # H-314 W4-3: v1/v2 bleiben bitgleich (ohne Tabelle), mit Satz.
+        frozen["cost_impact_note"] = _terms.COST_IMPACT_NOT_COMPUTED_TEXT
     return frozen, None
 
 

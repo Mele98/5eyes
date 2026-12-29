@@ -100,6 +100,11 @@ class AssetClassAnnualReturn(Base):
     # NULL = Altbestand ohne belegbare Angabe (Verbraucher fail-closed).
     return_currency = Column(String, nullable=True)
     return_basis = Column(String, nullable=True)
+    # D1-12: Handelsplatz (MIC) und Kalenderversion, nach denen Basis- und
+    # Endkurs als letzte Handelstage belegt wurden (NULL = Altbestand oder
+    # manuell erfasst).
+    trading_venue = Column(String, nullable=True)
+    calendar_version = Column(String, nullable=True)
 
 
 class AssetClassAnnualReturnQuarantine(Base):
@@ -151,6 +156,21 @@ class AssetClassPriceHistory(Base):
     # gemaess symbol_catalog.SUB_ASSET_CATALOG. NULL = Top-Level-Aggregat
     # (Backwards-Compat zu pre-Sprint-Daten).
     sub_asset_class = Column(String, nullable=True)
+    # H-328 P0-1a: Herkunft je Kurszeile (Segment). NULL = Altbestand ohne
+    # belegte Herkunft ("Basis unbekannt"); der Tagesmodus raet nichts dazu.
+    # ``provider`` = liefernder Anbieter (Bar.source, z. B. "yfinance"),
+    # ``symbol`` = Ticker beim Anbieter, ``return_basis`` = "TR" (ausschuettungs-
+    # bereinigter Schlusskurs) oder "PR" (Schlusskurs ohne Ausschuettungen),
+    # ``adjustment_as_of`` = Stand der Bereinigung (Abrufzeit des vollstaendigen
+    # Ladens, auf den die TR-Skala bezogen ist; PR: NULL), ``fetched_at`` =
+    # Abrufzeit dieser Zeile, ``raw_close_rappen`` = unbereinigter Schlusskurs
+    # x 100 (Sprungpruefung: Marktbewegung gegen Bereinigungssprung).
+    provider = Column(String, nullable=True)
+    symbol = Column(String, nullable=True)
+    return_basis = Column(String, nullable=True)
+    adjustment_as_of = Column(String, nullable=True)
+    fetched_at = Column(String, nullable=True)
+    raw_close_rappen = Column(BigInteger, nullable=True)
 
 
 class AssetClassFxHistory(Base):

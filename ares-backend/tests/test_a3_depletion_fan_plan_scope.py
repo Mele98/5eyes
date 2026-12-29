@@ -142,11 +142,13 @@ def test_depletion_year_when_the_payment_of_the_previous_year_is_only_partly_cov
 
 
 def test_surface_states_the_calendar_convention_of_the_depletion_year():
-    """Die Oberflaeche nennt die Konvention: Zelle "(ab Anfang JJJJ)" und die
-    Erklaerung an der Zeile «Verzehr-Risiko»."""
+    """Die Oberflaeche nennt die Konvention: Zelle "(bis Ende JJJJ)" im Jahr der
+    Faecher-Achse (H-325 N3: Anfang JJJJ = bis Ende JJJJ-1, ausser am Stichtag)
+    und die Erklaerung an der Zeile «Verzehr-Risiko»."""
     from tests.monolith_source import read_monolith_bundle
 
     bundle = read_monolith_bundle()
-    assert "' (ab Anfang '+year+')'" in bundle
-    assert "' (ab '+year+')'" not in bundle
-    assert "«ab Anfang JJJJ»: im Median dieser Pfade ist es Anfang JJJJ aufgebraucht; der letzte Abfluss fällt ins Vorjahr" in bundle
+    assert "' (bis Ende '+(year-(year>mc.start_year))+')'" in bundle
+    assert "' (ab '+year+')'" not in bundle and "ab Anfang" not in bundle
+    assert ("«bis Ende JJJJ»: im Median dieser Pfade ist es bis Ende JJJJ aufgebraucht; "
+            "der letzte Abfluss fällt in dieses Jahr") in bundle

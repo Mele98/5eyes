@@ -23,6 +23,7 @@ from core.goal_metric_contract import (
 from services.pdf.components.header import _esc
 from core.presentation_rounding import format_amount_minor
 from services.pdf.styles import (
+    HeadKeepingTable,  # H-325 N2
     COLOR_BORDER,
     COLOR_TABLE_HEADER_BG,
     COLOR_TEXT,
@@ -155,7 +156,7 @@ def make_ziele_section(goals: Iterable[Mapping], *, base_currency: str = "CHF") 
         table_width * 0.15,
         table_width * 0.20,
     ]
-    table = Table(rows, colWidths=col_widths)
+    table = HeadKeepingTable(rows, colWidths=col_widths, repeatRows=1)  # H-325 N2
     table.setStyle(TableStyle([
         ("FONTNAME", (0, 0), (-1, 0), FONT_BOLD),
         ("FONTSIZE", (0, 0), (-1, 0), FONT_SIZE_TABLE_HEADER),

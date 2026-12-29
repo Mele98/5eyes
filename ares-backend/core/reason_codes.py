@@ -54,6 +54,15 @@ class ReasonCode(StrEnum):
     AUTHORITY_ARES_EXCLUSIVE = "AUTHORITY_ARES_EXCLUSIVE"
     BACKEND_STARTUP_FAILED = "BACKEND_STARTUP_FAILED"
     BACKTEST_BENCHMARK_WEIGHTS_INVALID = "BACKTEST_BENCHMARK_WEIGHTS_INVALID"
+    # H-324 P1-2: Strategie nach Gebuehren gegen Benchmark vor Gebuehren --
+    # Information Ratio und Renditedifferenzen nicht ausgewiesen (H-315).
+    BACKTEST_COMPARISON_NOT_EQUIVALENT = "BACKTEST_COMPARISON_NOT_EQUIVALENT"
+    # H-328 P0-1b: unerklaerte Tagesbewegung (weder Marktbewegung im Rohkurs
+    # noch Ausschuettung/Split) -- Fenster gesperrt.
+    BACKTEST_DAILY_PRICE_JUMP_UNEXPLAINED = "BACKTEST_DAILY_PRICE_JUMP_UNEXPLAINED"
+    # H-328 P0-1a: Tagesreihe aus Segmenten verschiedener Basis, Anbieter oder
+    # Bereinigungsstaende -- wird nicht verkettet.
+    BACKTEST_DAILY_SERIES_SPLICED = "BACKTEST_DAILY_SERIES_SPLICED"
     # H-306 AUD-BT-02: Luecke in den Jahresrenditen des gewaehlten Zeitraums.
     BACKTEST_DATA_GAP = "BACKTEST_DATA_GAP"
     # H-306 AUD-BT-06: gespeicherter Kurs zu grob fuer eine exakte Umrechnung.
@@ -64,14 +73,37 @@ class ReasonCode(StrEnum):
     # H-306 Rest 2: gewaehlter Zeitraum ausserhalb der vorhandenen Daten.
     BACKTEST_PERIOD_OUTSIDE_DATA = "BACKTEST_PERIOD_OUTSIDE_DATA"
     BACKTEST_PERIOD_TOO_SHORT = "BACKTEST_PERIOD_TOO_SHORT"
+    # H-314 W4-2: weniger als 2 gemeinsame Perioden -> TE/IR nicht messbar.
+    BACKTEST_RELATIVE_NOT_MEASURABLE = "BACKTEST_RELATIVE_NOT_MEASURABLE"
     BACKTEST_RESOLUTION_INVALID = "BACKTEST_RESOLUTION_INVALID"
     BACKTEST_RETURN_CURRENCY_SWITCH = "BACKTEST_RETURN_CURRENCY_SWITCH"
     BACKTEST_RETURN_CURRENCY_UNKNOWN = "BACKTEST_RETURN_CURRENCY_UNKNOWN"
     # H-306 AUD-BT-05: keine Liquiditaetsreihe in der Referenzwaehrung -> kein
     # risikofreier Satz, keine Sharpe-Ratio (nie ein umgerechneter Fremdsatz).
     BACKTEST_RISK_FREE_CURRENCY_MISMATCH = "BACKTEST_RISK_FREE_CURRENCY_MISMATCH"
+    # H-340 C-H340-04: genug volle Jahre, aber mit Luecke -> kein Rollfenster.
+    BACKTEST_ROLLING_WINDOW_GAP = "BACKTEST_ROLLING_WINDOW_GAP"
+    # H-314 W4-2: Rollfenster (5/10 Jahre) laenger als die vollen Jahre.
+    BACKTEST_ROLLING_WINDOW_SHORT = "BACKTEST_ROLLING_WINDOW_SHORT"
+    # H-328 (Koordinator-Entscheid): gewichtete Reihe ohne belegte
+    # Gesamtrendite (Kursrendite, geschaetzt oder Basis unbekannt) -- Backtest
+    # bzw. Benchmark wird nicht gerechnet.
+    BACKTEST_SERIES_PRICE_RETURN_ONLY = "BACKTEST_SERIES_PRICE_RETURN_ONLY"
     # H-306 AUD-BT-04: Sub-Asset-Benchmark gibt es nur aus Jahresrenditen.
     BACKTEST_SUB_ASSET_DAILY_UNAVAILABLE = "BACKTEST_SUB_ASSET_DAILY_UNAVAILABLE"
+    # H-314 W4-2: Tracking Error 0 -> Information Ratio nicht definiert.
+    BACKTEST_TE_ZERO = "BACKTEST_TE_ZERO"
+    # H-334 P2-5: volle Kalenderjahre wegen fehlendem/unbestaetigtem
+    # Handelskalender nicht belegbar (nicht «Zeitraum zu kurz»).
+    BACKTEST_TRADING_CALENDAR_MISSING = "BACKTEST_TRADING_CALENDAR_MISSING"
+    # H-314 W4-2 (E-9): Kunden-PDF nur im festen Standardfenster.
+    BACKTEST_WINDOW_NOT_ALLOWED_CLIENT_PDF = "BACKTEST_WINDOW_NOT_ALLOWED_CLIENT_PDF"
+    # H-341 P2-C: genug Jahre im Zeitraum, aber zu wenige davon vollstaendig
+    # belegt (Basis- oder Schlusstag fehlt) -- nicht «Zeitraum zu kurz».
+    BACKTEST_YEARS_INCOMPLETE = "BACKTEST_YEARS_INCOMPLETE"
+    # H-341 P2-D: automatisch abgerufene Jahresrendite ohne Kalendernachweis
+    # (vor D1-12 geschrieben) -- neu laden mit «überschreiben».
+    BACKTEST_YEAR_END_UNPROVEN = "BACKTEST_YEAR_END_UNPROVEN"
     BENCHMARK_RESOLUTION_FAILED = "BENCHMARK_RESOLUTION_FAILED"
     CCX_ALLOCATION_BAND_VIOLATED = "CCX_ALLOCATION_BAND_VIOLATED"
     CCX_ALLOCATION_CONTEXT_INVALID = "CCX_ALLOCATION_CONTEXT_INVALID"
@@ -172,6 +204,9 @@ class ReasonCode(StrEnum):
     COST_DISCLOSURE_DEGRADED = "COST_DISCLOSURE_DEGRADED"
     COST_DISCLOSURE_PENDING = "COST_DISCLOSURE_PENDING"
     COST_EVIDENCE_INVALID = "COST_EVIDENCE_INVALID"
+    # H-314 W4-3: Kostenwirkung ueber die Zeit (services/cost_disclosure._cost_impact_block).
+    COST_IMPACT_RETURN_ASSUMPTION_MISSING = "COST_IMPACT_RETURN_ASSUMPTION_MISSING"
+    COST_IMPACT_TER_INCOMPLETE = "COST_IMPACT_TER_INCOMPLETE"
     CUSTOMER_CHANNEL_NOT_CONFIGURED = "CUSTOMER_CHANNEL_NOT_CONFIGURED"
     CUSTOMER_DECLINED = "CUSTOMER_DECLINED"
     DB_CHECK_CONSTRAINT_VIOLATION = "DB_CHECK_CONSTRAINT_VIOLATION"
@@ -226,12 +261,17 @@ class ReasonCode(StrEnum):
     FEE_RATE_NEGATIVE = "fee_rate_negative"
     FEE_RATE_NOT_A_NUMBER = "fee_rate_not_a_number"
     FEE_RATE_NOT_INTEGRAL = "fee_rate_not_integral"
+    FEE_SCHEDULE_CURRENCY_MISMATCH = "FEE_SCHEDULE_CURRENCY_MISMATCH"  # H-329 N1: Staffel in anderer Referenzwaehrung, nicht umgerechnet
+    FEE_SCHEDULE_INVALID = "FEE_SCHEDULE_INVALID"  # H-314 W4-3: ungueltige Gebuehrenstaffel
     FOLLOWUP_BLOCKED_DELIVERY_PENDING = "FOLLOWUP_BLOCKED_DELIVERY_PENDING"
     # R-00c (H-307 Q2): Kostenbasis der Prognose (core/fee_agreement.forecast_cost_basis).
     FORECAST_COST_BASIS_NOT_RECORDED = "FORECAST_COST_BASIS_NOT_RECORDED"  # H-310c: Altlauf ohne gespeicherte Kostenbasis
     FORECAST_FEES_NOT_RECORDED = "FORECAST_FEES_NOT_RECORDED"
     FORECAST_FEE_AGREEMENT_INCOMPLETE = "FORECAST_FEE_AGREEMENT_INCOMPLETE"
     FORECAST_FEE_AGREEMENT_INVALID = "FORECAST_FEE_AGREEMENT_INVALID"
+    FORECAST_FEE_SCHEDULE_EFFECTIVE_RATE = "FORECAST_FEE_SCHEDULE_EFFECTIVE_RATE"  # H-324 P1-1 (c): benannter Ersatzsatz
+    # H-314 W4-3: Staffel/Mindestgebuehr in Prognose und MC noch nicht abgebildet -> brutto.
+    FORECAST_FEE_SCHEDULE_NOT_MODELLED = "FORECAST_FEE_SCHEDULE_NOT_MODELLED"
     FORM_REQUIRES_QES_OR_WET_INK = "FORM_REQUIRES_QES_OR_WET_INK"
     FOUNDATION_EXAMPLE_INCOMPLETE = "FOUNDATION_EXAMPLE_INCOMPLETE"
     FOUR_EYES_REQUIRED = "FOUR_EYES_REQUIRED"
@@ -334,6 +374,13 @@ class ReasonCode(StrEnum):
     # H-299 (#1135): Lebensende-Horizont ohne anwendbare BFS-Sterbetafel bzw. ohne Geschlecht.
     LIFE_EXPECTANCY_SEX_UNKNOWN = "LIFE_EXPECTANCY_SEX_UNKNOWN"
     LIFE_EXPECTANCY_TABLE_UNAVAILABLE = "LIFE_EXPECTANCY_TABLE_UNAVAILABLE"
+    # W4-4 (H-314): Simulation (80 %) gegen laengeren Planungsstandard der
+    # Firma (90 %) bzw. Sterbetafel ohne Pruefung gegen die amtliche Quelle
+    # (Hinweis, keine Sperre).
+    LONGEVITY_QUANTILE_CONFLICT = "LONGEVITY_QUANTILE_CONFLICT"
+    # H-321 P2-8: Mandat ohne Firma -> Standard der Migration, sichtbar gemeldet.
+    LONGEVITY_QUANTILE_DEFAULT_NO_FIRM = "LONGEVITY_QUANTILE_DEFAULT_NO_FIRM"
+    LONGEVITY_TABLE_UNVERIFIED = "LONGEVITY_TABLE_UNVERIFIED"
     MACHINE_ACCESS_DISABLED = "MACHINE_ACCESS_DISABLED"
     MACHINE_CLIENT_EXISTS = "MACHINE_CLIENT_EXISTS"
     MACHINE_CLIENT_INACTIVE = "MACHINE_CLIENT_INACTIVE"
@@ -351,6 +398,9 @@ class ReasonCode(StrEnum):
     MACHINE_TOKEN_POLICY_MISSING = "MACHINE_TOKEN_POLICY_MISSING"
     MACHINE_TOKEN_REVOKED = "MACHINE_TOKEN_REVOKED"
     # H-292: externe Datenquelle ohne Pflicht-Konfiguration (z.B. FRED_API_KEY), 503.
+    # H-328 P0-1b: Backfill einer Tagesreihe abgelehnt (Segmente unvereinbar,
+    # Neuladen unvollstaendig, Abstufung TR -> PR); nichts geschrieben.
+    MARKET_DATA_DAILY_SERIES_REFUSED = "MARKET_DATA_DAILY_SERIES_REFUSED"
     MARKET_DATA_SOURCE_NOT_CONFIGURED = "MARKET_DATA_SOURCE_NOT_CONFIGURED"
     MORTGAGE_INTEREST_RATE_MISSING = "MORTGAGE_INTEREST_RATE_MISSING"
     MORTGAGE_TYPE_MIXED_REJECTED = "MORTGAGE_TYPE_MIXED_REJECTED"
@@ -484,6 +534,8 @@ class ReasonCode(StrEnum):
     RETENTION_POLICY_MISSING = "RETENTION_POLICY_MISSING"
     RETROCESSION_DISCLOSURE_INCOMPLETE = "RETROCESSION_DISCLOSURE_INCOMPLETE"
     RETROCESSION_EVIDENCE_UNAVAILABLE = "RETROCESSION_EVIDENCE_UNAVAILABLE"
+    # H-345 N1: Altzeile ohne Kalendernachweis beim Neuladen in die Quarantaene.
+    RETURN_LEGACY_ROW_RETIRED = "RETURN_LEGACY_ROW_RETIRED"
     RISKY_FRACTION_MISSING = "RISKY_FRACTION_MISSING"
     RISK_ANSWER_HORIZON_MISMATCH = "RISK_ANSWER_HORIZON_MISMATCH"
     RISK_ANSWER_POINTS_MISMATCH = "RISK_ANSWER_POINTS_MISMATCH"
@@ -541,6 +593,11 @@ class ReasonCode(StrEnum):
     SIGNATURE_ARTIFACT_MISSING = "SIGNATURE_ARTIFACT_MISSING"
     # H-314: IST-Kennzahl ohne Zahl, weil das heutige Depot nicht vollstaendig bewertet ist.
     STRESS_EXPOSURE_NOT_VALUED = "STRESS_EXPOSURE_NOT_VALUED"
+    # H-314 W4-1: hypothetische Szenarien und CHF-Ereignisse ohne Zahl.
+    STRESS_HISTORY_DATA_MISSING = "STRESS_HISTORY_DATA_MISSING"
+    STRESS_HYPO_REFERENCE_CURRENCY_UNSUPPORTED = "STRESS_HYPO_REFERENCE_CURRENCY_UNSUPPORTED"
+    STRESS_RATE_DURATION_MISSING = "STRESS_RATE_DURATION_MISSING"
+    STRESS_SOLL_NOT_AVAILABLE = "STRESS_SOLL_NOT_AVAILABLE"
     SUBJECT_REQUEST_ACTION_MISSING = "SUBJECT_REQUEST_ACTION_MISSING"
     SUBJECT_REQUEST_ERASURE_CASE_INVALID = "SUBJECT_REQUEST_ERASURE_CASE_INVALID"
     SUBJECT_REQUEST_EXTENSION_TOO_LATE = "SUBJECT_REQUEST_EXTENSION_TOO_LATE"

@@ -128,6 +128,12 @@ export function MonteCarloPathsChart({
   const p50 = paths.p50 ?? [];
   const p75 = paths.p75 ?? [];
   const time_axis = paths.time_axis ?? [];
+  // Integrationsbefund 2 (#1169): Achsenmarken als Jahresende vom Server
+  // (axis_year_labels), gleich wie im PDF; sonst die Rohachse.
+  const axisLabels =
+    paths.axis_year_labels && paths.axis_year_labels.length === time_axis.length
+      ? paths.axis_year_labels
+      : time_axis;
 
   // Defensive: wenn die Daten nicht aligned sind, rendern wir nichts.
   // Die aufrufende Komponente sollte vorher pruefen, aber wir sind robust.
@@ -187,8 +193,12 @@ export function MonteCarloPathsChart({
     (_, k) => k * yStep,
   );
   const formatYTick = makeYTickFormatter(maxValue, yStep, currency);
-  // X-Achse Ticks: maximal 6 Beschriftungen (sonst ueberfuellt)
-  const xTickIndices = _spacedIndices(n, 6);
+  // H-321 P2-3: regelmaessige Marken vom Server (axis_tick_indices, gleich wie
+  // PDF und App); fehlt das Feld (Altbestand), wenige gleichmaessige Marken.
+  const serverTicks = (paths.axis_tick_indices ?? []).filter(
+    (i) => Number.isInteger(i) && i >= 0 && i < n,
+  );
+  const xTickIndices = serverTicks.length ? serverTicks : _spacedIndices(n, 6);
   const anyGoalAboveScale = goalTargetsInHorizon.some((v) => v > maxValue);
 
   // Endwerte am rechten Rand (Median immer; P90/P10 nur beim symmetrischen
@@ -417,7 +427,7 @@ export function MonteCarloPathsChart({
             fill={COLOR_INK_SUBTLE}
             style={TABULAR_NUMS}
           >
-            {time_axis[i]}
+            {axisTickText(axisLabels, i)}
           </text>
         ))}
 
@@ -545,7 +555,8 @@ export function selectFanBands(paths: MonteCarloPaths, n: number): FanBands | nu
       outerHi: p75,
       innerLo: null,
       innerHi: null,
-      outerLegend: 'Bandbreite P5–P75 (70 % der Verläufe, asymmetrisch)',
+      // Texte wortgleich zu core/customer_terms (FAN_BAND_*, C-H340-06).
+      outerLegend: 'Bandbreite zwischen 5-%- und 75-%-Wert (asymmetrisch)',
       innerLegend: null,
       quantileList: 'P5, P50 und P75',
     };
@@ -560,8 +571,9 @@ export function selectFanBands(paths: MonteCarloPaths, n: number): FanBands | nu
     outerHi: p90,
     innerLo: p25,
     innerHi: p75,
-    outerLegend: 'Bandbreite P10–P90 (8 von 10 Verläufen)',
-    innerLegend: 'Kernbereich P25–P75 (5 von 10 Verläufen)',
+    // C-H340-06: Quantil-Schwellen, keine Haeufigkeit (Bindungen bei 0).
+    outerLegend: 'Bandbreite zwischen 10-%- und 90-%-Wert',
+    innerLegend: 'Kernbereich zwischen 25-%- und 75-%-Wert',
     quantileList: 'P10, P25, P50, P75 und P90',
   };
 }
@@ -663,6 +675,17 @@ export function makeYTickFormatter(
  * Liefert ~ n_max gleichmaessig verteilte Indizes in [0, length-1] (mit
  * Endpunkten). Anti-Cluster fuer X-Achsen-Ticks.
  */
+/**
+ * H-325 N4: die erste Marke ist der Stichtag (Spalte 0), alle anderen ein
+ * Jahresende -- beschriftet «heute» wie PDF und App
+ * (core/depletion_display.FAN_AXIS_TODAY_LABEL).
+ */
+export const FAN_AXIS_TODAY_LABEL = "heute";
+
+export function axisTickText(axisLabels: readonly (string | number)[], index: number): string {
+  return index === 0 && axisLabels.length > 1 ? FAN_AXIS_TODAY_LABEL : String(axisLabels[index]);
+}
+
 function _spacedIndices(length: number, n_max: number): number[] {
   if (length <= n_max) return Array.from({ length }, (_, i) => i);
   const step = (length - 1) / (n_max - 1);

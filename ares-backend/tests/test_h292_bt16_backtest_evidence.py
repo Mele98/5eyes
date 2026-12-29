@@ -99,9 +99,10 @@ def test_result_carries_deterministic_input_fingerprint(sf):
     assert isinstance(h, str) and len(h) == 64
     assert h == b.get("input_evidence_hash")
     ev = a.get("input_evidence") or {}
-    assert ev.get("kind") == "ares.backtest.input.v5"  # H-294: + Methodenversion; v3: + fee_basis; v4: + fee_origin; v5 (H-316): + Benchmark-Seitengebuehr
+    assert ev.get("kind") == "ares.backtest.input.v6"  # H-294: + Methodenversion; v3: + fee_basis; v4: + fee_origin; v5 (H-316): + Benchmark-Seitengebuehr; v6 (H-328): Werte statt Zeitstempel, nur genutzte Reihen
     assert ev.get("annual_return_rows") == 30
-    assert ev.get("fx_rate_rows") == 1
+    # H-328 v6: die USD-Zeile wird nicht gelesen (alle Reihen CHF, Seed) -> nicht im Fingerabdruck.
+    assert ev.get("fx_rate_rows") == 0
 
 
 def test_fingerprint_changes_with_parameters(sf):
@@ -127,7 +128,10 @@ def test_fingerprint_changes_when_data_row_is_overwritten(sf):
         fx = s.query(AssetClassFxHistory).one()
         fx.rate_to_chf_x10000 = 9700
         s.commit()
-    assert _run(sf, mid)["input_evidence_hash"] != after_return, "FX-Kurs nicht im Fingerabdruck"
+    # H-328 v6 (P2-1): ein Kurs einer nicht verwendeten Waehrung (alle Reihen in
+    # CHF) gehoert nicht zu den Eingaben; ein verwendeter Kurs aendert den
+    # Fingerabdruck (tests/test_h328_daily_provenance.py).
+    assert _run(sf, mid)["input_evidence_hash"] == after_return, "ungenutzter FX-Kurs im Fingerabdruck"
 
 
 def test_fingerprint_ignores_rows_outside_window(sf):

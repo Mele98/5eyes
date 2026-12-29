@@ -63,13 +63,22 @@ def test_daily_short_period_is_gated(sf):
 
 
 def test_full_calendar_years_daily():
-    _full_calendar_years_daily = bts._full_calendar_years_daily
-    # H-318a F-3: am Rand keine Toleranz nach innen -- Basis 02.01.2018 laesst
-    # die Rendite des 02.01. aus (2018 ist ein Teiljahr), Ende 30.11.2022 ebenso.
-    assert _full_calendar_years_daily(date(2017, 12, 29), date(2022, 12, 30)) == 5
-    assert _full_calendar_years_daily(date(2018, 1, 2), date(2022, 12, 30)) == 4
-    assert _full_calendar_years_daily(date(2018, 3, 1), date(2022, 12, 30)) == 4
-    assert _full_calendar_years_daily(date(2018, 1, 2), date(2022, 11, 30)) == 3
+    # C-H333-02: volle Jahre aus dem Handelskalender (NYSE): letzter Handelstag
+    # 2017 = 29.12., 2022 = 30.12. Basis 02.01.2018 laesst die Rendite des
+    # 02.01. aus (2018 Teiljahr), Ende 30.11.2022 ebenso.
+    from services.backtest_year_coverage import daily_year_coverage, full_years
+
+    nyse_year_ends = [date(2018, 12, 31), date(2019, 12, 31), date(2020, 12, 31), date(2021, 12, 31)]
+
+    def n(anchor, last):
+        mid = [date(y, 6, 30) for y in range(2018, last.year + 1) if anchor < date(y, 6, 30) < last]
+        dates = sorted({anchor, last, *mid, *nyse_year_ends})
+        return len(full_years(daily_year_coverage(dates, {"equities": "XNYS"})))
+
+    assert n(date(2017, 12, 29), date(2022, 12, 30)) == 5
+    assert n(date(2018, 1, 2), date(2022, 12, 30)) == 4
+    assert n(date(2018, 3, 1), date(2022, 12, 30)) == 4
+    assert n(date(2018, 1, 2), date(2022, 11, 30)) == 3
 
 
 def test_pdf_shows_dash_not_zero_for_suppressed_metrics():

@@ -55,7 +55,7 @@ def test_bt_render_does_not_bail_out_on_missing_soll_when_benchmark_present():
     assert "if(btHasSoll && showNoRebal){" in src
     assert "'ausgeblendet'" in src
     # Gate-Hinweis kommt ueber die Warnings auch im Benchmark-only-Fall.
-    assert "btRenderWarnings(data.warnings || []);" in src.split(
+    assert "btRenderWarnings(data.warnings || [], data.advisor_notes || []);" in src.split(
         "if(!btHasSoll && !data.benchmark){"
     )[1]
 

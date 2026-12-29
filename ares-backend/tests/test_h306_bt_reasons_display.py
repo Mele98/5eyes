@@ -45,7 +45,7 @@ def test_pdf_names_risk_free_currency_reason_instead_of_number(sf):  # noqa: F81
     mid = _mandate(sf, base_currency="EUR", weights=BALANCED)
     flat = _pdf_flat(sf, mid, "EUR", start_year=2015, end_year=2024)
     assert "Sharpe-Ratio nicht messbar" in flat
-    assert "nicht messbar: Kein risikofreier Satz in EUR" in flat
+    assert "«nicht messbar» – Kein risikofreier Satz in EUR" in flat  # H-340
 
 
 def test_pdf_names_data_gap(sf):  # noqa: F811

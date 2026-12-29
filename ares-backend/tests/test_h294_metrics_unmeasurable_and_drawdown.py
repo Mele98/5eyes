@@ -39,14 +39,14 @@ def test_pdf_none_metrics_are_not_measurable_with_reason():
         assert all("nicht messbar" in c for c in cells), (label, cells)
         assert not any("0.00" in c or "0.0 %" in c for c in cells), (label, cells)
     blob = "\n".join(" ".join(r) for r in rows)
-    assert f"nicht messbar: {REASON}" in blob
+    assert f"«nicht messbar» – {REASON}" in blob  # H-340: kein zweiter Doppelpunkt
     # Gemessene Werte bleiben Werte.
     assert "nicht messbar" not in " ".join(_row(rows, "Gesamtrendite")[1:])
 
 
 def test_pdf_none_without_reason_uses_default_reason():
     blob = "\n".join(" ".join(r) for r in _rows(make_backtest_metrics_table({"vol_bps": None})))
-    assert "nicht messbar: Für diese Kennzahl liegen nicht genügend Beobachtungen vor." in blob
+    assert "«nicht messbar» – Für diese Kennzahl liegen nicht genügend Beobachtungen vor." in blob
 
 
 def test_pdf_full_metrics_have_no_not_measurable_row():

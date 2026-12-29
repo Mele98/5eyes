@@ -66,6 +66,15 @@ function forecastFeeScopeNote(result){
   return (basis&&typeof basis.note==='string'&&basis.note)?basis.note:FORECAST_FEE_SCOPE_NOTE;
 }
 
+// H-318b A2/A4 (H-326): Differenz zweier Quoten in Prozentpunkten aus EINER Quelle
+// (AresRounding = PDF/React). Mit `base`: Differenz der ANGEZEIGTEN Werte v - base
+// (half-up je Zelle), damit die Zeile aufgeht; ohne `base`: v ist schon die Differenz.
+function fmtPp(v,d,base){
+  if(v===null||v===undefined||v==='')return '\u2014';
+  var o={typography:'screen'},n=(d==null)?1:d;
+  return base==null?AresRounding.formatPpBps(v,n,o):AresRounding.formatPpDifferenceBps(v,base,n,o);
+}
+
 // R-00c: TER-Zeile des A/B-Vergleichs. Ohne gebundene Produktauswahl liefert der
 // Server expected_ter_bps = null (nie 0 als Ersatz): «nicht gebunden» statt Zahl;
 // sonst der echte Wert. Rueckgabe [A, B, Delta-Text, Delta-bps]. Gleiche Regel
@@ -75,7 +84,7 @@ function abTerCells(a,b,diff){
   var na=(a&&a.expected_ter_bps==null)||(b&&b.expected_ter_bps==null)||!a||!b;
   if(na)return [TER_NOT_BOUND_LABEL,TER_NOT_BOUND_LABEL,TER_NOT_BOUND_LABEL,0];
   var d=(diff&&diff.delta_expected_ter_bps)||0;
-  return [fmtPct(a.expected_ter_bps,2),fmtPct(b.expected_ter_bps,2),fmtSignedPct(d,2),d];
+  return [fmtPct(a.expected_ter_bps,2),fmtPct(b.expected_ter_bps,2),fmtPp(b.expected_ter_bps,2,a.expected_ter_bps),d];
 }
 
 // H-331 N10: ohne geladenen Lauf (Seitenaufbau, Mandatswechsel: null) steht kein
@@ -237,5 +246,128 @@ function renderGoalHeadlineTile(summary){
   if(label){
     label.textContent='Erfolgs-Wkt. \u00b7 Plan-Solvenz';
     label.title='Erfolgswahrscheinlichkeit je Ziel (gewichtet): '+GOAL_WEIGHTED_SUCCESS_NOTE+' Plan-Solvenz (alle Ziele gemeinsam): '+PLAN_SOLVENCY_NOTE;
+  }
+}
+
+// W4-4 (H-314) + Integrationsbefund 3 (#1169): Prognosehorizont mit DEMSELBEN
+// Satz wie der Beratungsbericht (Backend: projection_horizon.sentence,
+// «Prognosehorizont bis Ende JJJJ (N Kalenderjahre JJJJ–JJJJ), hergeleitet
+// aus …»), darunter Planungs- und Vergleichsjahr der Lebensdauer samt
+// Verzehrwahrscheinlichkeit (projection_horizon.longevity.lines). Reine
+// Anzeige: keine Jahres-, Quantil- oder Wahrscheinlichkeitsrechnung im Browser.
+// Hier statt im Monolithen (Budget Toleranz 0); simulationPayload aus
+// goal-review-runtime.js wird erst beim Aufruf aufgeloest.
+function renderSimulationHorizonInfo(result){
+  var el=document.getElementById('aa-sim-horizon-info');
+  if(!el)return;
+  var info=result&&result.projection_horizon&&typeof result.projection_horizon==='object'?result.projection_horizon:null;
+  var sim=simulationPayload(result);
+  var sentence=info&&typeof info.sentence==='string'?info.sentence.trim():'';
+  var years=parseInt(String((info&&info.years)||(sim&&sim.horizon_years)||''),10);
+  renderLongevityPlanningLines(el,info&&info.longevity);
+  el.title='';
+  if(sentence){el.textContent=sentence;return;}
+  if(isFinite(years)&&years>0){el.textContent='Prognosehorizont: '+years+' Kalenderjahre (aus Risikoprofil, Zielen und Lebenserwartung)';return;}
+  el.textContent='Wird aus Risikoprofil, Zielen und Lebenserwartung hergeleitet';
+}
+function renderLongevityPlanningLines(anchor,longevity){
+  var doc=typeof document!=='undefined'?document:null;
+  var box=doc&&doc.getElementById?doc.getElementById('aa-longevity-info'):null;
+  // H-325 N7: advisor_lines (Herkunft des Planungsstandards) nur hier in der
+  // Beratersicht, nie im Kundendokument.
+  var lines=longevity?[].concat(longevity.lines||[],longevity.advisor_lines||[]).filter(function(line){return typeof line==='string'&&line;}):[];
+  if(!box&&lines.length&&anchor&&anchor.parentNode&&doc.createElement){
+    // Unter dem Raster, ueber die ganze Kartenbreite (die Horizont-Zelle ist eine von vier Spalten).
+    var grid=anchor.parentNode.parentNode,host=grid&&grid.parentNode?grid.parentNode:anchor.parentNode,after=grid&&grid.parentNode?grid:anchor;
+    box=doc.createElement('div');
+    box.id='aa-longevity-info';
+    box.style.cssText='font-size:12px;line-height:1.5;color:var(--n6);border-top:1px solid var(--b1);margin-top:12px;padding-top:8px';
+    host.insertBefore(box,after.nextSibling);
+  }
+  if(!box)return;
+  box.textContent='';
+  lines.forEach(function(line){
+    var row=doc.createElement('div');
+    row.textContent=line;
+    box.appendChild(row);
+  });
+  box.style.display=lines.length?'':'none';
+}
+// H-321 P1-1/P2-3: Jahresachse der Projektionsgrafiken (Faecher SOLL/IST und
+// IST-Kurve) wie PDF und Reporting. Die Datenlabels bleiben year_labels
+// (Jahresanfang, fuer Ziel- und Cashflow-Zuordnung); beschriftet wird das
+// Server-Feld monte_carlo.axis_year_labels (Spalte 0 = Stichtag, Spalte c = Stand
+// Ende Jahr, core/depletion_display.fan_axis_year_labels) mit den Marken
+// axis_tick_indices. Kuerzt der Berater-Override die Achse oder fehlt das Feld,
+// gilt dieselbe Regel (Paritaetstest gegen Python), nie year_labels selbst.
+var FAN_AXIS_MAX_TICKS=8, FAN_AXIS_TICK_STEPS=[1,2,5,10,20];
+// H-325 N4: die erste Marke ist der Stichtag (Spalte 0), beschriftet «heute» wie
+// PDF und Reporting (core/depletion_display.FAN_AXIS_TODAY_LABEL).
+var FAN_AXIS_TODAY_LABEL='heute';
+function projectionAxisTickText(axis,index){
+  return index===0&&axis.length>1?FAN_AXIS_TODAY_LABEL:String(axis[index]);
+}
+function _axisYearOf(label){
+  var runs=String(label==null?'':label).match(/\d+/g)||[];
+  for(var k=0;k<runs.length;k++){var v=Number(runs[k]);if(runs[k].length===4&&v>=1900&&v<=2999)return runs[k];}
+  return null;
+}
+function projectionAxisYearLabels(labels){
+  return (Array.isArray(labels)?labels:[]).map(function(label,i){
+    var y=_axisYearOf(label);
+    return y==null?String(label==null?'':label):(i===0?y:String(Number(y)-1));
+  });
+}
+function projectionAxisTickIndices(axis){
+  var n=axis.length,out=[0],seen={},step=FAN_AXIS_TICK_STEPS[FAN_AXIS_TICK_STEPS.length-1];
+  if(n<=1)return axis.map(function(_,i){return i;});
+  var years=axis.map(_axisYearOf);
+  if(years.some(function(y){return y==null;}))return [0,n-1];
+  var first=Number(years[0]),last=Number(years[n-1]),span=last-first;
+  if(last===first)return [n-1];
+  for(var k=0;k<FAN_AXIS_TICK_STEPS.length;k++){if(Math.floor(span/FAN_AXIS_TICK_STEPS[k])+1<=FAN_AXIS_MAX_TICKS){step=FAN_AXIS_TICK_STEPS[k];break;}}
+  seen[first]=true;
+  for(var i=1;i<n-1;i++){
+    var y=Number(years[i]);
+    if(seen[y]||y%step)continue;
+    if(5*(y-first)>=2*step&&5*(last-y)>=2*step){out.push(i);seen[y]=true;}
+  }
+  out.push(n-1);
+  return out;
+}
+function _serverAxisSource(){
+  var s=(typeof strategyState!=='undefined')?strategyState:null;
+  var mc=s&&s.allocation&&s.allocation.monte_carlo;
+  return mc&&Array.isArray(mc.year_labels)&&Array.isArray(mc.axis_year_labels)?mc:null;
+}
+function projectionChartAxis(chart){
+  var labels=((chart&&chart.data&&chart.data.labels)||[]).map(String);
+  var mc=_serverAxisSource(),n=labels.length;
+  var same=!!mc&&mc.year_labels.length>=n&&labels.every(function(l,i){return String(mc.year_labels[i])===l;});
+  var axis=same?mc.axis_year_labels.slice(0,n).map(String):projectionAxisYearLabels(labels);
+  var full=same&&mc.year_labels.length===n&&Array.isArray(mc.axis_tick_indices);
+  return {labels:axis,ticks:full?mc.axis_tick_indices.slice():projectionAxisTickIndices(axis)};
+}
+function applyProjectionYearAxis(chart,opts){
+  var o=chart&&chart.options,x=o&&o.scales&&o.scales.x;
+  if(!x)return;
+  if(!x.ticks)x.ticks={};
+  x.ticks.autoSkip=false;x.ticks.maxRotation=0;
+  delete x.ticks.maxTicksLimit;
+  x.ticks.callback=function(value,index){
+    var ax=projectionChartAxis(chart);
+    if(ax.ticks.indexOf(index)<0)return null;
+    var lbl=ax.labels[index],text=projectionAxisTickText(ax.labels,index);
+    var out=(opts&&opts.ages&&typeof projectionAgeAxisLabel==='function')?projectionAgeAxisLabel(lbl):lbl;
+    if(Array.isArray(out)){out=out.slice();out[0]=text;return out;}
+    return text;
+  };
+  var tip=o.plugins&&o.plugins.tooltip;
+  if(tip){
+    if(!tip.callbacks)tip.callbacks={};
+    tip.callbacks.title=function(items){
+      var i=items&&items[0]?items[0].dataIndex:null,lbl=i==null?null:projectionChartAxis(chart).labels[i];
+      return lbl==null?'':(i===0?FAN_AXIS_TODAY_LABEL+' ('+lbl+')':'Ende '+lbl);
+    };
   }
 }

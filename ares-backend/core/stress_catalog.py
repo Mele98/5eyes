@@ -25,8 +25,11 @@ from typing import Mapping
 # - Liquiditaet: Geldmarkt Schweiz, SARON taeglich aufgezinst (SNB-Daten);
 #   1974 Euromarkt-Satz CHF 1 Monat (Jahresmittel), 1973 nicht belegbar -> 0
 # Je Phase nennt ``sources`` pro Anlageklasse Proxy, Quelle und Quellenguete
-# (``secondary`` = vor der Kundenfreigabe Primaerbeleg nachholen; Kunden-
-# dokumente zeigen «Sekundärquelle»). Kuerzel in ``source`` (Datenquellen):
+# (``STRESS_SOURCE_QUALITIES``: ``primary`` = Primaerbeleg; ``secondary`` = vor
+# der Kundenfreigabe Primaerbeleg nachholen, Kundendokumente zeigen
+# «Sekundärquelle»; ``assumption`` = kein Beleg, gesetzter Ersatzwert, Kunden-
+# dokumente nennen die Annahme -- Codex C-H333-03: Liquiditaet 1973 ist eine
+# Annahme von 0 %, keine beobachtete Rendite). Kuerzel in ``source`` (Datenquellen):
 # M-N/M-A MSCI-World-Factsheets (netto), W Wikipedia-Tabelle MSCI World brutto
 # (sekundaer), Y Kursdaten der Proxy-Fonds URTH/AGG/VNQ/GLD (Yahoo, adjusted
 # close, sekundaer), UA Jahrestabelle Bloomberg US Aggregate (Hartford Funds/
@@ -45,6 +48,18 @@ from typing import Mapping
 #
 # Format: jedes Szenario hat eine Phasenliste (Jahr, bucket -> return_bps).
 # Engine multipliziert mit aktuellen Bucket-Weights, kumuliert.
+#: Codex C-H333-03 (27.12.2026): Quellenguete je Zelle, abschliessend.
+STRESS_SOURCE_QUALITIES = ("primary", "secondary", "assumption")
+#: Version des Katalogs. Jede gespeicherte Analyse bindet den Katalog ueber
+#: ``services.backtest_stress.stress_catalog_hash`` und zeigt ihre gespeicherten
+#: Szenarien samt Hinweis unveraendert (``depot_check_snapshot.bound_inputs_note``
+#: nennt einen seither geaenderten Katalog). Fruehere Versionen mit ihrem Hash:
+STRESS_CATALOG_VERSION = "H-317/2026-12-27"
+STRESS_CATALOG_PRIOR_HASHES: dict[str, str] = {
+    # H-317 25.12.: Liquiditaet 1973 (Annahme 0 %) noch als «primary» klassifiziert
+    "H-317/2026-12-25": "30a38a9b15747abc8a3ce36b5d05baa3bc2a60fe2428c3456cad44db61415ed6",
+}
+
 STRESS_CATALOG: list[dict] = [
     {
         "id": "dotcom_2000_2002",
@@ -187,7 +202,7 @@ STRESS_CATALOG: list[dict] = [
                     "bonds": {"proxy": {"name": "Anleihen USA (Staatsanleihen, lange Laufzeit)", "currency": "USD", "hedged": False, "window": "Kalenderjahr 1973"}, "source": "H-317 IB 1973 (Ersatzreihe lange US-Staatsanleihen)", "source_quality": "primary", "note": "Ersatzreihen, US-Daten"},
                     "real_estate": {"proxy": {"name": "Immobilienaktien USA (REIT)", "currency": "USD", "hedged": False, "window": "Kalenderjahr 1973"}, "source": "H-317 NR 1973", "source_quality": "primary", "note": "Ersatzreihen, US-Daten"},
                     "alternatives": {"proxy": {"name": "Gold", "currency": "USD", "hedged": False, "window": "Kalenderjahr 1973"}, "source": "H-317 D 1973", "source_quality": "secondary"},
-                    "liquidity": {"proxy": {"name": "Geldmarkt Schweiz", "currency": "CHF", "hedged": False, "window": "Kalenderjahr 1973"}, "source": "H-317 S1: kein CHF-Satz 1973 belegbar", "source_quality": "primary", "note": "Geldmarkt Schweiz 1973 nicht belegbar, mit 0 % angesetzt"},
+                    "liquidity": {"proxy": {"name": "Geldmarkt Schweiz", "currency": "CHF", "hedged": False, "window": "Kalenderjahr 1973"}, "source": "H-317 S1: kein CHF-Satz 1973 belegbar", "source_quality": "assumption", "note": "Geldmarkt Schweiz 1973 nicht belegbar, mit 0 % angesetzt"},
                 },
             },
             {
