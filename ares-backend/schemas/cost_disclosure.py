@@ -241,6 +241,10 @@ class CostDisclosureResponse(BaseModel):
     as_of: Optional[str] = None
     source_run_id: Optional[str] = None
     transaction_cost_basis: Optional[TransactionCostBasisResponse] = None
+    # fee6d: belegte Herkunft der Gebuehren des Laufs und der Umfangsatz daraus
+    # (beim Lesen abgeleitet, nie Teil des eingefrorenen Nachweises).
+    fee_origin: Optional[str] = None
+    scope_included: Optional[str] = None
     source_run_status: Optional[str] = Field(
         None,
         description=(

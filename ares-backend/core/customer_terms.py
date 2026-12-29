@@ -663,6 +663,11 @@ NOTICE_FEE_SOURCE_MANDATE = (
     "Gebührenannahme: Gebührenvereinbarung dieses Mandats (festgehalten im aktuellen "
     "Empfehlungslauf, wie im Kostenausweis)."
 )
+# fee6d: Lauf, dessen Gebuehren belegt die Policy des Laufs sind.
+NOTICE_FEE_SOURCE_RUN_FIRM = (
+    "Gebührenannahme: Gebührenvorgabe der Firma, festgehalten im aktuellen Empfehlungslauf "
+    "(wie im Kostenausweis), nicht mandatsspezifisch vereinbart."
+)
 NOTICE_FEE_SOURCE_FIRM = (
     "Gebührenannahme: aktuelle Gebührenvorgabe der Firma, nicht mandatsspezifisch vereinbart "
     "(für dieses Mandat liegt kein Empfehlungslauf zur aktuellen Strategie vor)."
@@ -686,9 +691,41 @@ NOTICE_FEE_SOURCE_STRATEGY_MANDATE = (
 FEE_SOURCE_NOTICES = {
     "mandate_recommendation_run": NOTICE_FEE_SOURCE_MANDATE,
     "strategy_cost_basis_mandate_agreement": NOTICE_FEE_SOURCE_STRATEGY_MANDATE,
+    "recommendation_run_firm_policy": NOTICE_FEE_SOURCE_RUN_FIRM,
     "firm_current_policy": NOTICE_FEE_SOURCE_FIRM,
     "strategy_cost_basis": NOTICE_FEE_SOURCE_STRATEGY,
 }
+# fee6d (H-311 WM-13): Umfang des Kostenausweises -- die Gebuehren nennen die
+# belegte Herkunft des Laufs (core.fee_agreement.recommendation_run_fee_origin),
+# nie fest «gemäss Gebührenvereinbarung». Dieselben Saetze rendern PDF
+# (services/pdf/components/kostenausweis.py) und Reporting (Kostenausweis.tsx,
+# Text vom Server; Rueckfall ohne Serverfeld = unbelegt, Gleichheit per Test).
+COST_SCOPE_FEES_UNDOCUMENTED = "Gebühren (Herkunft nicht dokumentiert)"
+COST_SCOPE_INCLUDED_TEMPLATE = (
+    "Enthalten: {fees}, Produktkosten (TER), geschätzte Transaktionskosten der Umsetzung "
+    "und MWST, soweit ausgewiesen."
+)
+# Rueckfall des Reporting ohne Serverfeld: nennt keine Herkunft (der React-
+# Kanal behauptet selbst keine, fee6c); PDF ohne Feld: unbelegt.
+COST_SCOPE_INCLUDED_NO_ORIGIN = (  # = COST_SCOPE_INCLUDED_TEMPLATE mit «Gebühren» (Test)
+    "Enthalten: Gebühren, Produktkosten (TER), geschätzte Transaktionskosten der Umsetzung "
+    "und MWST, soweit ausgewiesen."
+)
+COST_SCOPE_NOT_CAPTURED = (
+    "Nicht erfasst: Ausgabe- und Rücknahmekommissionen, Ausstiegs- und "
+    "Saldierungskosten, Performance Fees, produktinterne Transaktionskosten "
+    "ausserhalb der TER und Kosten späteren Rebalancings."
+)
+
+
+def cost_scope_included(origin: str | None) -> str:
+    """«Enthalten: Gebühren gemäss Vereinbarung|Firmenvorgabe, …» bzw.
+    «Gebühren (Herkunft nicht dokumentiert)» fuer jede andere Herkunft."""
+    lead = FEE_ORIGIN_LEADS.get(str(origin or ""))
+    fees = f"Gebühren {lead}" if lead else COST_SCOPE_FEES_UNDOCUMENTED
+    return COST_SCOPE_INCLUDED_TEMPLATE.format(fees=fees)
+
+
 NOTICE_BENCHMARK_GROSS = "Benchmark vor Gebühren (brutto)."
 # H-318a F-2 (TER-Teil): die Standardreihen sind Kurse boersengehandelter
 # Indexfonds (services/market_data/annual_returns_backfill.py); deren Fondskosten
@@ -962,7 +999,7 @@ FEE_ORIGIN_NONE = "none"
 FEE_ORIGIN_UNDOCUMENTED = "agreement_origin_undocumented"
 # Herkunft je ``fee_source`` (services.backtest_data.FEE_SOURCE_*): nur der Lauf
 # des Mandats belegt eine Mandatsvereinbarung.
-_FEE_SOURCES_FIRM = ("firm_current_policy", "strategy_cost_basis")
+_FEE_SOURCES_FIRM = ("firm_current_policy", "strategy_cost_basis", "recommendation_run_firm_policy")  # fee6d: Lauf mit Policy-Kopie
 # Spiegel von core.fee_agreement.FEE_ORIGIN_LEADS / FORECAST_ORIGIN_UNDOCUMENTED /
 # with_fee_origin (beide reine Blaetter; Gleichheit per Test
 # tests/test_fee6_fee_origin_channels.py).

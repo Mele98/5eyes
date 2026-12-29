@@ -553,6 +553,10 @@ class RecommendationRun(Base):
     optimizer_version = Column(String)
     weighting_regime = Column(String)
     fee_assumptions_json = Column(String)
+    # fee6d: Herkunft von ``fee_assumptions_json`` beim Schreiben des Laufs
+    # (core.fee_agreement.run_fee_origin_evidence: Art, Kennung, Fassung,
+    # Pruefwert). NULL = Altlauf -> «Herkunft nicht dokumentiert».
+    fee_origin_json = Column(String)
     # WP1 (Home-Bias/CMA-Parametrisierung pro Jurisdiktion, 2026-07-30): JSON-
     # Warnhinweis, wenn dieser Lauf provisorische (noch nicht IC-geprueft,
     # siehe CapitalMarketAssumption.status) CMA- oder Home-Bias-Daten

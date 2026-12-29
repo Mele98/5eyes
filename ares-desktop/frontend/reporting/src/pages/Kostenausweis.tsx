@@ -29,10 +29,13 @@ import { formatBpsAsPct } from '@/lib/format';
 import { formatStoredAmount } from '@/lib/presentationRounding';
 
 /** H-311 WM-13: Umfang des Ausweises -- welche Kostenarten enthalten sind und
- * welche nicht. Wortgleich mit services/pdf/components/kostenausweis.py
- * (COST_SCOPE_INCLUDED / COST_SCOPE_NOT_CAPTURED; Gleichheit per Backend-Test). */
+ * welche nicht. fee6d: der Satz «Enthalten: …» nennt die belegte Herkunft der
+ * Gebuehren und kommt vom Server (``scope_included``); ohne Feld ein Satz ohne
+ * Herkunft (dieser Kanal behauptet selbst keine). Wortgleich mit
+ * core/customer_terms.py (COST_SCOPE_INCLUDED_NO_ORIGIN /
+ * COST_SCOPE_NOT_CAPTURED; Gleichheit per Backend-Test). */
 const COST_SCOPE_INCLUDED =
-  'Enthalten: Gebühren gemäss Gebührenvereinbarung, Produktkosten (TER), geschätzte Transaktionskosten der Umsetzung und MWST, soweit ausgewiesen.';
+  'Enthalten: Gebühren, Produktkosten (TER), geschätzte Transaktionskosten der Umsetzung und MWST, soweit ausgewiesen.';
 const COST_SCOPE_NOT_CAPTURED =
   'Nicht erfasst: Ausgabe- und Rücknahmekommissionen, Ausstiegs- und Saldierungskosten, Performance Fees, produktinterne Transaktionskosten ausserhalb der TER und Kosten späteren Rebalancings.';
 
@@ -183,7 +186,7 @@ export function Kostenausweis({ data }: KostenausweisProps) {
           <CostImpactBlock block={data.cost_impact_over_time} note={data.cost_impact_note} />
 
           <p className="mt-block text-caption text-ink-muted" data-testid="cost-scope">
-            <span className="font-semibold">Umfang des Ausweises.</span> {COST_SCOPE_INCLUDED} {COST_SCOPE_NOT_CAPTURED}
+            <span className="font-semibold">Umfang des Ausweises.</span> {data.scope_included || COST_SCOPE_INCLUDED} {COST_SCOPE_NOT_CAPTURED}
           </p>
 
           {warnings.length > 0 ? (

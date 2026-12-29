@@ -285,12 +285,13 @@ def test_wm13_cost_pdf_names_included_and_not_captured_kinds():
 
 
 def test_wm13_reporting_and_desktop_name_the_scope():
-    from services.pdf.components.kostenausweis import COST_SCOPE_INCLUDED, COST_SCOPE_NOT_CAPTURED
+    from core.customer_terms import COST_SCOPE_INCLUDED_NO_ORIGIN as COST_SCOPE_INCLUDED  # fee6d
+    from services.pdf.components.kostenausweis import COST_SCOPE_NOT_CAPTURED
 
     tsx = (REPORTING / "pages" / "Kostenausweis.tsx").read_text(encoding="utf-8")
     assert f"'{COST_SCOPE_INCLUDED}'" in tsx
     assert f"'{COST_SCOPE_NOT_CAPTURED}'" in tsx
-    assert "{COST_SCOPE_INCLUDED} {COST_SCOPE_NOT_CAPTURED}" in tsx
+    assert "{data.scope_included || COST_SCOPE_INCLUDED} {COST_SCOPE_NOT_CAPTURED}" in tsx  # fee6d: Serversatz
     from tests.monolith_source import read_monolith_bundle
 
     html = read_monolith_bundle()

@@ -31,13 +31,15 @@ from core.fee_agreement import (  # R-00c: eine MWST-Quelle fuer Kostenausweis u
     FeeScheduleInvalid,
     TENANT_VAT_SQL,
     normalize_fee_schedule,
+    recommendation_run_fee_origin,
     schedule_currency,
     tenant_vat_from_row,
     tenant_vat_id,
     valid_vat_rate_bps,
 )
 from core.customer_terms import (
-    TURNOVER_GROUND_TEXTS, TURNOVER_NOT_VALUED_TEXT as _TERMS_NOT_VALUED_TEXT, cost_display_amounts)
+    TURNOVER_GROUND_TEXTS, TURNOVER_NOT_VALUED_TEXT as _TERMS_NOT_VALUED_TEXT, cost_display_amounts,
+    cost_scope_included)
 from core.reason_codes import DomainError, ReasonCode
 
 
@@ -513,7 +515,7 @@ def build_cost_disclosure(
     # bereits ausgehaendigten Dokuments.
     frozen, snapshot_reason = load_frozen_cost_disclosure(best_run)
     if frozen is not None:
-        return with_cost_display_amounts(frozen)
+        return with_fee_origin_scope(with_cost_display_amounts(frozen), best_run, mandate.id)
     if snapshot_reason is not None:
         # Snapshot vorhanden, aber unbrauchbar (kaputtes JSON oder Hash
         # passt nicht zum Inhalt). Hier NICHT live weiterrechnen: der Lauf
@@ -559,7 +561,20 @@ def build_cost_disclosure(
                 "ausgewiesenen abweichen -- für einen belegbaren Ausweis die "
                 "Strategie neu berechnen und finalisieren."
             )
-    return with_cost_display_amounts(live)
+    return with_fee_origin_scope(with_cost_display_amounts(live), best_run, mandate.id)
+
+
+def with_fee_origin_scope(payload: dict, run: Any, mandate_id: Any) -> dict:
+    """fee6d: belegte Herkunft der Gebuehren des Laufs und der Umfangsatz
+    daraus (core.fee_agreement.recommendation_run_fee_origin ->
+    core.customer_terms.cost_scope_included). Abgeleitet beim Lesen, nie Teil
+    des eingefrorenen Nachweises (Hash und Zahlen unveraendert)."""
+    if payload.get("data_pending"):
+        return payload
+    origin = recommendation_run_fee_origin(run, mandate_id)
+    payload["fee_origin"] = origin
+    payload["scope_included"] = cost_scope_included(origin)
+    return payload
 
 
 def with_cost_display_amounts(payload: dict) -> dict:
@@ -2473,7 +2488,8 @@ VAT_NET_BASIS_LABEL = "Dienstleistungskosten netto (exkl. MWST)"
 VAT_RATE_MISSING_NOTE = (
     "Die Firma ist als mehrwertsteuerpflichtig erfasst, aber ohne gültigen MWST-Satz. "
     "Die Mehrwertsteuer ist deshalb NICHT ausgewiesen und nicht im Total enthalten "
-    "(MWST-Satz in der Gebührenvereinbarung der Firma erfassen)."
+    # fee6d: Hinweis auf die Erfassungsstelle, keine Aussage ueber eine Vereinbarung.
+    "(MWST-Satz in den Gebührenvorgaben der Firma unter Administration erfassen)."
 )
 _VAT_FREQUENCIES = (("jährlich", "annual", "vat_annual"), ("einmalig", "one_time", "vat_one_time"))
 

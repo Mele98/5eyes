@@ -46,9 +46,11 @@ from core.fee_agreement import (  # noqa: E402
     FEE_ORIGIN_FIRM_POLICY,
     FEE_ORIGIN_NONE,
     FEE_ORIGIN_UNDOCUMENTED,
+    RUN_FEE_SOURCE_MANDATE,
     STRATEGY_BASIS_RECORD_RUN,
     forecast_cost_basis,
     forecast_cost_fields,
+    run_fee_origin_evidence,
     strategy_cost_basis_origin,
 )
 
@@ -106,6 +108,9 @@ def _channels(session_factory, monkeypatch, suffix, *, evidence=None, sha=None, 
             s.add(RecommendationRun(id=run_id, mandate_id=owner, client_id=m.client_id,
                                     target_allocation_id="frueher", policy_id=policy_id, run_type="t",
                                     fee_assumptions_json=FEES, result_status="Superseded",
+                                    # fee6d: der Lauf ist ein Vereinbarungsdatensatz seines Mandats
+                                    fee_origin_json=run_fee_origin_evidence(RUN_FEE_SOURCE_MANDATE, "v-1", FEES,
+                                                                            mandate_id=owner),
                                     created_by=advisor_id, created_at="2026-01-01", updated_at="2026-01-01"))
             s.commit()
         write = engine.forecast_cost_basis_for_wealth
@@ -188,7 +193,8 @@ def test_decision_checks_the_record_itself():
     basis = forecast_cost_basis(FEES)
     sha = basis["fee_agreement_sha256"]
     ref = {"kind": STRATEGY_BASIS_RECORD_RUN, "id": "r1", "mandate_id": "m1"}
-    rec = {"kind": STRATEGY_BASIS_RECORD_RUN, "id": "r1", "mandate_id": "m1", "fee_model_json": FEES}
+    rec = {"kind": STRATEGY_BASIS_RECORD_RUN, "id": "r1", "mandate_id": "m1", "fee_model_json": FEES,
+           "origin": FEE_ORIGIN_AGREED_MANDATE}
     other_fees = FEES.replace('"custody_fee_bps": 40', '"custody_fee_bps": 41')
     decide = strategy_cost_basis_origin
     cases = [
@@ -201,6 +207,9 @@ def test_decision_checks_the_record_itself():
         (dict(basis, agreement_record=ref), dict(mandate_id="m1", mandate_record=dict(rec, fee_model_json=other_fees)),
          FEE_ORIGIN_UNDOCUMENTED),
         (dict(basis, agreement_record=ref), dict(mandate_id="m1"), FEE_ORIGIN_UNDOCUMENTED),  # Datensatz fehlt
+        # fee6d: ein Lauf ist nur mit eigener Mandatsherkunft ein Vereinbarungsdatensatz.
+        (dict(basis, agreement_record=ref), dict(mandate_id="m1", mandate_record=dict(rec, origin=FEE_ORIGIN_FIRM_POLICY)),
+         FEE_ORIGIN_UNDOCUMENTED),
         (dict(basis, agreement_record=ref), dict(mandate_id="m1", mandate_record=dict(rec, fee_model_json=other_fees),
                                                 policy_fee_model_json=FEES), FEE_ORIGIN_FIRM_POLICY),
         (basis, dict(mandate_id="m1", policy_fee_model_json=FEES), FEE_ORIGIN_FIRM_POLICY),

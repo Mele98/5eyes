@@ -130,7 +130,7 @@ from models.allocation import CapitalMarketAssumption, OptimizerPolicy, TargetAl
 from core import sustainability_preference as _sustainability
 from core.product_evidence import bound_rate_terms, bound_term
 from core.fee_agreement import TENANT_VAT_SQL, FeeAgreementInvalid, forecast_cost_basis, parse_fee_model_json, tenant_vat_from_row, tenant_vat_id
-from core.fee_agreement import STRATEGY_BASIS_RECORD_RUN, strategy_cost_basis_origin  # fee6b
+from core.fee_agreement import STRATEGY_BASIS_RECORD_RUN, recommendation_run_fee_origin, strategy_cost_basis_origin  # fee6b/fee6d
 from core.fee_schedule import effective_fee_bps
 from core import cost_impact as _cost_impact
 from models.mandates import Mandate
@@ -2036,7 +2036,8 @@ def strategy_basis_origin_for(db: Session, mandate_id: Any, policy_id: Any, basi
         run = db.query(RecommendationRun).filter(RecommendationRun.id == str(ref["id"])).first()
         if run is not None:
             record = {"kind": STRATEGY_BASIS_RECORD_RUN, "id": run.id, "mandate_id": run.mandate_id,
-                      "fee_model_json": run.fee_assumptions_json}
+                      "fee_model_json": run.fee_assumptions_json,
+                      "origin": recommendation_run_fee_origin(run, mandate_id)}  # fee6d
     policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.id == str(policy_id)).first() if policy_id else None
     return strategy_cost_basis_origin(basis, mandate_id=mandate_id, mandate_record=record,
                                       policy_fee_model_json=getattr(policy, "fee_model_json", None))

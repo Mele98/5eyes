@@ -106,7 +106,8 @@ def test_no_basis_at_all_is_gross_with_reason_never_todays_policy(sf):  # noqa: 
 
 def test_run_still_wins(sf):  # noqa: F811
     res = _run(sf, _seed(sf, ta_policy_fee=100, run_fee=90))
-    assert res["strategy_fee_bps"] == 110 and res["fee_source"] == "mandate_recommendation_run"
+    # fee6d: Altlauf ohne festgehaltene Herkunft -- Gebuehren des Laufs, Herkunft unbelegt.
+    assert res["strategy_fee_bps"] == 110 and res["fee_source"] == "recommendation_run_origin_undocumented"
 
 
 # ---------------------------------------------------------------------------

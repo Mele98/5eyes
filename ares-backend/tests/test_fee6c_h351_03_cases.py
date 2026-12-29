@@ -92,7 +92,7 @@ def test_zero_fee_keeps_mandate_firm_and_unknown_apart():
     basis = fa.forecast_cost_basis(ZERO, None)
     assert basis["status"] == fa.FORECAST_COST_NET and basis["annual_cost_bps"] == 0
     ref = {"kind": fa.STRATEGY_BASIS_RECORD_RUN, "id": "r1", "mandate_id": "m1"}
-    run = {**ref, "fee_model_json": ZERO}
+    run = {**ref, "fee_model_json": ZERO, "origin": AGREED}
     decided = {
         AGREED: fa.strategy_cost_basis_origin({**basis, "agreement_record": ref}, mandate_id="m1", mandate_record=run),
         FIRM: fa.strategy_cost_basis_origin(basis, mandate_id="m1", policy_fee_model_json=ZERO),
@@ -113,6 +113,8 @@ def _superseded_run(SF, mid, fee_json) -> str:
         ta = s.query(TargetAllocation).filter(TargetAllocation.mandate_id == mid).one()
         s.add(RecommendationRun(id=run_id, mandate_id=mid, client_id=m.client_id, target_allocation_id="frueher",
                                 policy_id=ta.policy_id, run_type="t", fee_assumptions_json=fee_json,
+                                fee_origin_json=fa.run_fee_origin_evidence(fa.RUN_FEE_SOURCE_MANDATE, "v-1", fee_json,
+                                                                           mandate_id=mid),
                                 result_status="Superseded", created_by=ta.set_by, created_at="2026-01-01",
                                 updated_at="2026-01-01"))
         s.commit()
@@ -205,6 +207,8 @@ def _http_case(SF, client, advisor, monkeypatch, origin) -> tuple[str, dict]:
         s.add(RecommendationRun(id=run_id, mandate_id=mid, client_id=m.client_id, target_allocation_id="frueher",
                                 policy_id=s.query(OptimizerPolicy).first().id, run_type="t",
                                 fee_assumptions_json=FEES, result_status="Superseded", created_by=advisor.id,
+                                fee_origin_json=fa.run_fee_origin_evidence(fa.RUN_FEE_SOURCE_MANDATE, "v-1", FEES,
+                                                                           mandate_id=mid),
                                 created_at="2026-01-01", updated_at="2026-01-01"))
         s.commit()
     write = pe.forecast_cost_basis_for_wealth

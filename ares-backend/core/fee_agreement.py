@@ -787,11 +787,87 @@ def strategy_cost_basis_origin(basis: Any, *, mandate_id: Any, mandate_record: A
         and str(ref.get("id") or "") and str(ref.get("id")) == str(mandate_record.get("id") or "")
         and str(ref.get("mandate_id") or "") == mandate == str(mandate_record.get("mandate_id") or "")
         and agreement_record_sha256(mandate_record.get("fee_model_json")) == sha
+        # fee6d: der Lauf ist nur dann ein Vereinbarungsdatensatz dieses
+        # Mandats, wenn seine eigene Herkunft belegt Mandat ist (run_fee_origin).
+        and mandate_record.get("origin") == FEE_ORIGIN_AGREED_MANDATE
     ):
         return FEE_ORIGIN_AGREED_MANDATE
     if agreement_record_sha256(policy_fee_model_json) == sha:
         return FEE_ORIGIN_FIRM_POLICY
     return FEE_ORIGIN_UNDOCUMENTED
+
+
+# fee6d (Koordinator 29.12., Befundklasse C-H340-05/C-H351-03): Herkunft der
+# Gebuehren eines EMPFEHLUNGSLAUFS. Der Lauf haelt beim Schreiben fest, woher
+# seine ``fee_assumptions_json`` stammt (``fee_origin_json``: Art, Kennung,
+# Fassung, Pruefwert); geraten wird nie. Massstab wie
+# ``strategy_cost_basis_origin``:
+# - Mandat nur mit Beleg auf eine Gebuehrenvereinbarung DIESES Mandats
+#   (Art ``mandate_fee_agreement``, Mandats-ID = Lauf = gelesenes Mandat,
+#   Pruefwert = Vereinbarung des Laufs). Ares fuehrt heute keine solche
+#   Vereinbarung; kein Schreibpfad setzt diese Art.
+# - Firmenvorgabe: Beleg auf die Policy des Laufs (Kennung = ``policy_id``)
+#   mit dem Pruefwert der Vereinbarung des Laufs (Kopie der Policy).
+# - Lauf ohne eigene (gueltige) Vereinbarung: gelesen wird die Policy des
+#   Laufs (Kostenausweis, Backtest) -> Firmenvorgabe.
+# - sonst «Herkunft nicht dokumentiert»: Altlauf ohne Beleg, Beleg
+#   unlesbar, Pruefwert oder Kennung abweichend, freie Eingabe.
+RUN_FEE_SOURCE_POLICY = "optimizer_policy"
+RUN_FEE_SOURCE_MANDATE = "mandate_fee_agreement"
+RUN_FEE_ORIGIN_VERSION = 1
+
+
+def run_fee_origin_evidence(kind: str, source_id: Any, fee_model_json: Any, *, version: Any = None,
+                            mandate_id: Any = None) -> str | None:
+    """Beleg zum Schreiben des Laufs (kanonisches JSON); ohne gueltige
+    Vereinbarung oder Kennung None (der Lauf bleibt «nicht dokumentiert»)."""
+    sha = agreement_record_sha256(fee_model_json)
+    if kind not in (RUN_FEE_SOURCE_POLICY, RUN_FEE_SOURCE_MANDATE) or not sha or not str(source_id or ""):
+        return None
+    body = {"v": RUN_FEE_ORIGIN_VERSION, "kind": kind, "id": str(source_id), "fee_agreement_sha256": sha}
+    if version is not None:
+        body["version"] = int(version)
+    if kind == RUN_FEE_SOURCE_MANDATE:
+        if not str(mandate_id or ""):
+            return None
+        body["mandate_id"] = str(mandate_id)
+    return json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
+def run_fee_origin(evidence_json: Any, fee_model_json: Any, *, run_mandate_id: Any, run_policy_id: Any,
+                   mandate_id: Any) -> str:
+    """Herkunft der Gebuehren eines Laufs (siehe oben); ``fee_model_json`` =
+    die eigene Vereinbarung des Laufs (``fee_assumptions_json``)."""
+    try:
+        ev = json.loads(evidence_json) if isinstance(evidence_json, str) and evidence_json else None
+    except ValueError:
+        ev = None
+    sha = agreement_record_sha256(fee_model_json)
+    if not sha:
+        # Lauf ohne eigene Vereinbarung: Kostenausweis und Backtest lesen die
+        # Gebuehrenordnung der Policy DES LAUFS -- der Datensatz ist die
+        # Firmenvorgabe selbst.
+        return FEE_ORIGIN_FIRM_POLICY if str(run_policy_id or "") else FEE_ORIGIN_UNDOCUMENTED
+    if not isinstance(ev, Mapping) or ev.get("v") != RUN_FEE_ORIGIN_VERSION \
+            or ev.get("fee_agreement_sha256") != sha or not str(ev.get("id") or ""):
+        return FEE_ORIGIN_UNDOCUMENTED
+    mandate = str(mandate_id or "")
+    if ev.get("kind") == RUN_FEE_SOURCE_MANDATE:
+        if mandate and str(ev.get("mandate_id") or "") == mandate == str(run_mandate_id or ""):
+            return FEE_ORIGIN_AGREED_MANDATE
+        return FEE_ORIGIN_UNDOCUMENTED
+    if ev.get("kind") == RUN_FEE_SOURCE_POLICY and str(ev["id"]) == str(run_policy_id or ""):
+        return FEE_ORIGIN_FIRM_POLICY
+    return FEE_ORIGIN_UNDOCUMENTED
+
+
+def recommendation_run_fee_origin(run: Any, mandate_id: Any) -> str:
+    """``run_fee_origin`` fuer eine Lauf-Zeile (Attribute wie
+    ``models.review.RecommendationRun``); eine Stelle fuer Backtest,
+    Kostenausweis und die Strategie-Kostenbasis."""
+    return run_fee_origin(getattr(run, "fee_origin_json", None), getattr(run, "fee_assumptions_json", None),
+                          run_mandate_id=getattr(run, "mandate_id", None),
+                          run_policy_id=getattr(run, "policy_id", None), mandate_id=mandate_id)
 
 
 def with_strategy_basis_origin(basis: Any, origin: str) -> dict[str, Any]:
@@ -1755,6 +1831,12 @@ __all__ = [
     "policy_basis_origin",
     "strategy_cost_basis_origin",
     "with_strategy_basis_origin",
+    "RUN_FEE_SOURCE_POLICY",
+    "RUN_FEE_SOURCE_MANDATE",
+    "RUN_FEE_ORIGIN_VERSION",
+    "run_fee_origin_evidence",
+    "run_fee_origin",
+    "recommendation_run_fee_origin",
     "STRESS_FEE_SCOPE_NOTE",
     "TER_NOT_BOUND_LABEL",
     "TER_NOT_BOUND_REASON",

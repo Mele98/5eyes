@@ -2648,6 +2648,8 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
         # (gleicher Spaltentyp/-Stil, gleiche Klasse).
         'recommendation_runs': [
             ('provisional_data_warning', 'TEXT'),
+            # fee6d: Herkunft der Gebuehren des Laufs (Alembic e8f1c5a9d3b6).
+            ('fee_origin_json', 'TEXT'),
             # COST-CONTEXT-001b / COST-EVIDENCE-001 (2026-10-13): der bei der
             # Finalisierung eingefrorene Kostenausweis, siehe
             # models/review.py::RecommendationRun.

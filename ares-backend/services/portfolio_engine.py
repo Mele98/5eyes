@@ -2996,7 +2996,7 @@ from services.portfolio_engine_reserve import (  # noqa: F401,E402
 from services.reserve_funding_ledger import compile_goal_set_funding, compile_reserve_funding_ledger_for_inputs  # noqa: E402
 from services.reserve_funding_ledger_snapshot import ledger_reference, ledger_snapshot_columns, replay_reserve_funding_ledger  # noqa: E402
 from services.reporting_model_basis_replay import replay_reporting_model_basis, reporting_replay_warnings  # noqa: E402
-from core.fee_agreement import policy_basis_origin, with_strategy_basis_origin, forecast_annual_cost_rate, ist_fee_blend_from_positions, provider_fee_hash_part, stored_forecast_cost_basis, with_current_side_fee  # noqa: E402  R-00c (H-307 Q2) / H-310c / H-316 / H-318c (IST-Anbietergebuehr)
+from core.fee_agreement import RUN_FEE_SOURCE_POLICY, run_fee_origin_evidence, policy_basis_origin, with_strategy_basis_origin, forecast_annual_cost_rate, ist_fee_blend_from_positions, provider_fee_hash_part, stored_forecast_cost_basis, with_current_side_fee  # noqa: E402  R-00c (H-307 Q2) / H-310c / H-316 / H-318c (IST-Anbietergebuehr)
 from services.reserve_split_snapshot import generation_reserve_ceiling_bps, generation_reserve_split, replay_allocation_reserve_split  # noqa: E402
 
 
@@ -6765,6 +6765,7 @@ def generate_recommendation_run(
         optimizer_version=policy.optimizer_engine,
         weighting_regime="Ranked-Weight",
         fee_assumptions_json=policy.fee_model_json,
+        fee_origin_json=run_fee_origin_evidence(RUN_FEE_SOURCE_POLICY, policy.id, policy.fee_model_json, version=policy.version),  # fee6d: Kopie der Policy = Firmenvorgabe
         other_assets_included=1,
         result_status="Draft",
         provisional_data_warning=provisional_data_warning,

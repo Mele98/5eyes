@@ -20,6 +20,7 @@ from database import get_db, new_uuid
 from models.users import User
 from core.http_filenames import content_disposition
 from core.product_beta import format_equity_beta
+from core.fee_agreement import RUN_FEE_SOURCE_POLICY, agreement_record_sha256, run_fee_origin_evidence  # fee6d
 from core import sustainability_preference
 from core.reason_codes import DomainError, ReasonCode
 from models.mandates import Mandate
@@ -5394,10 +5395,18 @@ def create_recommendation_run(
     if not payload.get("capital_market_assumptions_id"):
         payload["capital_market_assumptions_id"] = cma.id
     now = _now()
+    # fee6d: Herkunft nur, wenn die erfasste Vereinbarung die der Policy ist
+    # (Pruefwert gleich); eine freie Eingabe bleibt «Herkunft nicht dokumentiert».
+    fee_origin_json = None
+    if agreement_record_sha256(payload.get("fee_assumptions_json")) is not None and agreement_record_sha256(
+            payload.get("fee_assumptions_json")) == agreement_record_sha256(policy.fee_model_json):
+        fee_origin_json = run_fee_origin_evidence(RUN_FEE_SOURCE_POLICY, policy.id, policy.fee_model_json,
+                                                  version=policy.version)
     run = RecommendationRun(
         id=new_uuid(),
         mandate_id=mandate_id,
         client_id=mandate.client_id,
+        fee_origin_json=fee_origin_json,
         result_status="Draft",
         other_assets_included=1 if body.other_assets_included else 0,
         created_by=current_user.id,

@@ -10863,6 +10863,8 @@ export interface components {
              * @description Diskriminierter Nachweis-Status (COST-SNAPSHOT-BINDING-001): 'certified' = eingefrorener, an Lauf/Version/Hash gebundener Nachweis; 'preview' = Entwurf, live; 'legacy_unverified' = freigegebener Lauf ohne Snapshot, live; 'blocked' = Snapshot vorhanden, aber ungueltig (keine Zahlen, siehe `evidence_error`); 'pending' = keine Empfehlung/Kostenbasis.
              */
             evidence_status?: ("certified" | "preview" | "legacy_unverified" | "blocked" | "pending") | null;
+            /** Fee Origin */
+            fee_origin?: string | null;
             /** @description Gebührenstaffel der Vereinbarung (H-314 W4-3), sonst None. */
             fee_schedule?: components["schemas"]["FeeScheduleSummary"] | null;
             /** Fidleg Basis */
@@ -10899,6 +10901,8 @@ export interface components {
             product_cost_coverage_bps?: number;
             /** @description Retrozession je empfohlenem Produkt (AUDIT-2026-11 P1). None, wenn der Ausweis ohne Produktbezug entstand oder vor P1 eingefroren wurde. */
             product_retrocessions?: components["schemas"]["ProductRetrocessionDisclosure"] | null;
+            /** Scope Included */
+            scope_included?: string | null;
             /**
              * Snapshot Schema Version
              * @description Schema-Version des verifizierten Snapshots (nur 'certified').

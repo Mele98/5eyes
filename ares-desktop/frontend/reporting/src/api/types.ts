@@ -1244,6 +1244,12 @@ export interface CostDisclosureData {
   /** H-310b A1 / H-318b P0: Herkunft der Transaktionskosten-Basis;
    * 'nicht_ausweisbar' -> eigene Zeile «nicht ausweisbar», Totale gekennzeichnet. */
   transaction_cost_basis?: { status: string; grund?: string | null } | null;
+  /** fee6d: belegte Herkunft der Gebuehren des Laufs (core.fee_agreement.
+   * recommendation_run_fee_origin) und der Umfangsatz daraus
+   * (core.customer_terms.cost_scope_included); fehlt bei blockierten oder
+   * aelteren Payloads -> unbelegt. */
+  fee_origin?: string | null;
+  scope_included?: string | null;
 }
 
 /** C2-Wiring (2026-06-07): Stub-Type fuer engine_configuration.
