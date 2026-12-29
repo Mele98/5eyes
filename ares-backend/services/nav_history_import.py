@@ -59,6 +59,7 @@ import json
 import math
 import re
 import time
+import unicodedata
 import uuid
 from dataclasses import dataclass, field
 from datetime import date as Date
@@ -69,6 +70,7 @@ from typing import Any, Iterable, Mapping, Optional
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from core.customer_terms import (
@@ -97,7 +99,7 @@ from services.audit import log as audit_log
 from services.backtest_data import ASSET_CLASS_DE_TO_EN, BUCKET_LABELS_DE, DAILY_JUMP_THRESHOLDS
 from services.machine_auth import count_window_hit
 from services.market_data.return_provenance import NON_TR_PRICE_RETURN, source_with_trading_venue
-from services.trading_calendar import is_known_calendar, is_trading_day, venue_label
+from services.trading_calendar import is_known_calendar, is_trading_day, undetermined_day, venue_label
 
 NAV_IMPORT_ACTION = "nav_history_import"
 FORMAT_VERSION = "ares-nav-import/1"
@@ -123,7 +125,12 @@ _ZURICH = ZoneInfo("Europe/Zurich")
 # Anlageklasse der Anteilsklasse (Produktdaten, auch mit Umlaut) -> Reihe der Schranke.
 _ASSET_BUCKETS = {**ASSET_CLASS_DE_TO_EN, "Liquidität": "liquidity"}
 _BATCH_KEYS = {"share_class", "currency", "nav_frequency", "return_basis", "source", "valuation_calendars",
-               "mode", "rows"}
+               "mode", "rows", "distributions_complete"}
+# H-352 P2-1: Steuer-, Format-, Ersatz- und Zeilentrennzeichen in Freitexten
+# (NUL, ESC, Zeilenumbruch, Bidi-Overrides, Nullbreite); PostgreSQL lehnt NUL in
+# Text ab, Bidi/ESC verfaelschen Anzeige, Pruefspur und Export.
+_REJECTED_TEXT_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Zl", "Zp"})
+
 _ROW_KEYS = set(CSV_COLUMNS)
 _CALENDAR_KEYS = {"calendar", "reference", "valid_from"}
 
@@ -281,6 +288,8 @@ class ParsedBatch:
     source: Optional[str] = None
     calendars: list[CalendarSpec] = field(default_factory=list)
     mode: str = "auto"
+    # H-352 P2-3: bei Basis PR mit Ausschuettungen Pflicht (True/False).
+    distributions_complete: Optional[bool] = None
     rows: list[ParsedRow] = field(default_factory=list)
     issues: list[Issue] = field(default_factory=list)
 
@@ -303,6 +312,8 @@ class ParsedBatch:
             "share_class": {"isin": self.isin, "internal_id": self.internal_id},
             "currency": self.currency, "nav_frequency": self.nav_frequency, "return_basis": self.return_basis,
             "source": self.source, "mode": self.mode,
+            **({"distributions_complete": self.distributions_complete}
+               if self.distributions_complete is not None else {}),
             "valuation_calendars": [{"calendar": c.calendar, "reference": c.reference,
                                      "valid_from": c.valid_from.isoformat()} for c in self.calendars],
             "rows": [{"date": r.date.isoformat() if r.date else None, "nav": r.nav_text,
@@ -324,6 +335,12 @@ def _text_field(batch: ParsedBatch, value: Any, name: str, max_length: int, *, r
                     row=row, field_name=name)
         return None
     text = value.strip()
+    bad = next((ch for ch in text if unicodedata.category(ch) in _REJECTED_TEXT_CATEGORIES), None)
+    if bad is not None:
+        batch.flag_error(ReasonCode.NAV_TEXT_CONTROL,
+                         message("NAV_TEXT_CONTROL", field=name, character=f"U+{ord(bad):04X}"),
+                         row=row, field_name=name)
+        return None
     if _formula(value):
         batch.flag_error(ReasonCode.NAV_TEXT_FORMULA, message("NAV_TEXT_FORMULA"), row=row, field_name=name)
         return None
@@ -432,6 +449,13 @@ def _read_header(batch: ParsedBatch, body: Mapping[str, Any]) -> None:
                     message("NAV_BODY_INVALID", detail="return_basis: TR oder PR (Pflicht)."),
                     field_name="return_basis")
     batch.source = _text_field(batch, body.get("source"), "source", MAX_SOURCE_LENGTH, required=True)
+    complete = body.get("distributions_complete")
+    if complete is None or isinstance(complete, bool):
+        batch.distributions_complete = complete
+    else:
+        batch.flag_error(ReasonCode.NAV_BODY_INVALID,
+                    message("NAV_BODY_INVALID", detail="distributions_complete: true oder false."),
+                    field_name="distributions_complete")
     mode = body.get("mode", "auto")
     if mode in ("auto", "replace"):
         batch.mode = mode
@@ -530,6 +554,12 @@ def csv_rows(data: bytes) -> list[dict]:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
         raise _fail(ReasonCode.NAV_CSV_ENCODING, 422, message("NAV_CSV_ENCODING")) from None
+    # H-352 P3-6: genaue Meldung statt «Kopfzeile» (UTF-16 ohne BOM ist gueltiges
+    # UTF-8 mit Nullbytes; reine CR-Zeilenenden ergeben eine einzige Zeile).
+    if "\x00" in text:
+        raise _fail(ReasonCode.NAV_CSV_ENCODING, 422, message("NAV_CSV_NUL"))
+    if re.search(r"\r(?!\n)", text):
+        raise _fail(ReasonCode.NAV_CSV_LINE_ENDING, 422, message("NAV_CSV_LINE_ENDING"))
     first = text.split("\n", 1)[0].rstrip("\r")
     delimiter = next((d for d in (";", ",") if first == d.join(CSV_COLUMNS)), None)
     if delimiter is None:
@@ -547,8 +577,13 @@ def csv_rows(data: bytes) -> list[dict]:
             out.append({k: (v if v.strip() else None) for k, v in zip(CSV_COLUMNS, cells)})
             if len(out) > MAX_ROWS:
                 raise _fail(ReasonCode.NAV_TOO_MANY_ROWS, 413, message("NAV_TOO_MANY_ROWS", max_rows=MAX_ROWS))
-    except csv.Error:
-        raise _fail(ReasonCode.NAV_CSV_HEADER, 422, message("NAV_CSV_HEADER", expected=";".join(CSV_COLUMNS))) from None
+    except csv.Error as exc:
+        line = reader.line_num
+        if "field larger than field limit" in str(exc):
+            raise _fail(ReasonCode.NAV_CSV_CELL_TOO_LONG, 422,
+                        message("NAV_CSV_CELL_TOO_LONG", line=line, max_length=f"{csv.field_size_limit():,}".replace(",", "'"))
+                        ) from None
+        raise _fail(ReasonCode.NAV_CSV_QUOTING, 422, message("NAV_CSV_QUOTING", line=line)) from None
     return out
 
 
@@ -587,6 +622,22 @@ def _valuation_day(calendars: list[CalendarSpec], day: Date) -> Optional[bool]:
     return None if spec is None else is_trading_day(spec.calendar, day)
 
 
+def _undetermined(calendars: list[CalendarSpec], day: Date) -> Optional[CalendarSpec]:
+    """H-352: Kalender, in dem ``day`` ein Schliesstag mit «Beleg offen» ist
+    (``trading_calendar.undetermined_day``), sonst ``None``."""
+    spec = _active_calendar(calendars, day)
+    return spec if spec is not None and undetermined_day(spec.calendar, day) else None
+
+
+def _period_label(frequency: str, day: Date) -> str:
+    if frequency == "weekly":
+        iso = day.isocalendar()
+        return f"derselben Kalenderwoche ({iso[1]}/{iso[0]})"
+    if frequency == "monthly":
+        return f"demselben Monat ({day.month:02d}.{day.year})"
+    return f"demselben Quartal (Q{(day.month - 1) // 3 + 1} {day.year})"
+
+
 def _period_key(frequency: str, day: Date) -> tuple[int, int]:
     if frequency == "weekly":
         iso = day.isocalendar()
@@ -597,21 +648,28 @@ def _period_key(frequency: str, day: Date) -> tuple[int, int]:
 
 
 def _gap(calendars: list[CalendarSpec], frequency: str, prev: Date, cur: Date
-         ) -> tuple[int, Optional[Date], Optional[int]]:
-    """(fehlende Termine, erster fehlender Bewertungstag, Jahr ohne Kalender)
-    zwischen zwei Werten, gemessen am Rhythmus und am Kalender."""
+         ) -> tuple[int, Optional[Date], Optional[Date], list[Date]]:
+    """(fehlende Termine, erster fehlender Bewertungstag, erster Tag ohne
+    belegten Kalender, unbestimmte Tage) zwischen zwei Werten, gemessen am
+    Rhythmus und am Kalender. H-352: ein Schliesstag mit «Beleg offen» ohne
+    NAV ist weder Luecke noch bestaetigter Schliesstag («unbestimmt», je Tag
+    gemeldet); ein Jahr ohne belegten Kalender bleibt fail-closed."""
     missing_days: list[Date] = []
-    unproven: Optional[int] = None
+    unproven: Optional[Date] = None
+    undetermined: list[Date] = []
     day = prev + timedelta(days=1)
     while day < cur:
         valuation = _valuation_day(calendars, day)
-        if valuation is None and unproven is None:
-            unproven = day.year
+        if valuation is None:
+            if _undetermined(calendars, day) is not None:
+                undetermined.append(day)
+            elif unproven is None:
+                unproven = day
         if valuation:
             missing_days.append(day)
         day += timedelta(days=1)
     if frequency == "daily":
-        return len(missing_days), (missing_days[0] if missing_days else None), unproven
+        return len(missing_days), (missing_days[0] if missing_days else None), unproven, undetermined
     own = {_period_key(frequency, prev), _period_key(frequency, cur)}
     periods: dict[tuple[int, int], Date] = {}
     for d in missing_days:
@@ -619,14 +677,16 @@ def _gap(calendars: list[CalendarSpec], frequency: str, prev: Date, cur: Date
         if key not in own:
             periods.setdefault(key, d)
     first = min(periods.values()) if periods else None
-    return len(periods), first, unproven
+    return len(periods), first, unproven, undetermined
 
 
 def _steps(calendars: list[CalendarSpec], prev: Date, cur: Date) -> int:
-    """Bewertungstage in (prev, cur] -- Mass der Zeit zwischen zwei Werten."""
+    """Bewertungstage in (prev, cur] -- Mass der Zeit zwischen zwei Werten.
+    ``cur`` traegt einen Wert und zaehlt immer (H-352: auch ein unbestimmter
+    Tag, den der eigene NAV belegt)."""
     count, day = 0, prev + timedelta(days=1)
     while day <= cur:
-        if _valuation_day(calendars, day):
+        if day == cur or _valuation_day(calendars, day):
             count += 1
         day += timedelta(days=1)
     return max(count, 1)
@@ -725,7 +785,10 @@ class Plan:
     def report(self) -> dict:
         issues = sorted(self.batch.issues, key=lambda i: (i.row is not None, i.row or 0))
         product = self.product
-        tr_note = None if self.total_return_admissible in (None, True) else message("NAV_NO_TOTAL_RETURN")
+        tr_note = None
+        if self.total_return_admissible is False:
+            tr_note = message("NAV_NO_TOTAL_RETURN_INCOMPLETE" if any(
+                p.distribution_micros is not None for p in self.points) else "NAV_NO_TOTAL_RETURN")
         return {
             "ok": self.errors == 0,
             "mode": self.mode, "mode_label": NAV_MODE_LABELS.get(self.mode or ""),
@@ -740,23 +803,32 @@ class Plan:
                 "internal_id": product.internal_product_id, "currency": product.currency},
             "return_basis": self.batch.return_basis,
             "return_basis_label": NAV_BASIS_LABELS.get(self.batch.return_basis or ""),
+            "distributions_complete": self.batch.distributions_complete,
             "total_return": {"admissible": self.total_return_admissible, "message": tr_note},
             "series_state_before": self.state_before, "series_state_after": self.state_after,
             "issues": [i.out() for i in issues],
         }
 
 
-def total_return_admissible(return_basis: Optional[str], distribution_count: int) -> bool:
-    """TR-Regel (#1177): Gesamtrendite nur mit Basis TR oder mit erfassten
-    Ausschuettungen; eine PR-Reihe ohne Ausschuettung ist Kursrendite."""
-    return return_basis == "TR" or distribution_count > 0
+def total_return_admissible(return_basis: Optional[str], distribution_count: int,
+                            distributions_complete: Optional[bool] = None) -> bool:
+    """TR-Regel (#1177, H-352 P2-3): Gesamtrendite nur mit Basis TR oder mit
+    erfassten Ausschuettungen UND der Angabe «Ausschuettungen vollstaendig:
+    ja». Eine PR-Reihe ohne diese Angabe ist Kursrendite (eine fehlende von
+    mehreren Ausschuettungen faellt sonst durch keine Sprungschranke auf)."""
+    return return_basis == "TR" or (distribution_count > 0 and distributions_complete is True)
 
 
 def series_state_sha256(currency: str, frequency: str, basis: str, source: str,
-                        calendars: Iterable[CalendarSpec], points: Iterable[PointState]) -> str:
-    """Pruefwert des ganzen Inhalts einer Reihe (Angaben, Kalender, Werte)."""
+                        calendars: Iterable[CalendarSpec], points: Iterable[PointState],
+                        distributions_complete: Optional[bool] = None) -> str:
+    """Pruefwert des ganzen Inhalts einer Reihe (Angaben, Kalender, Werte).
+    ``distributions_complete`` nur, wenn angegeben (Pruefwerte ohne Angabe
+    bleiben gleich)."""
     canonical = {"format": FORMAT_VERSION, "currency": currency, "nav_frequency": frequency,
                  "return_basis": basis, "source": source,
+                 **({"distributions_complete": distributions_complete}
+                    if distributions_complete is not None else {}),
                  "calendars": [list(c.key()) for c in calendars],
                  "points": [p.canonical() for p in sorted(points, key=lambda p: p.date)]}
     return evidence_hash(canonical, scheme=SCHEME_V1)
@@ -781,7 +853,8 @@ def _stored_calendars(db: Session, series: FundNavSeries) -> list[CalendarSpec]:
 
 def stored_state_sha256(db: Session, series: FundNavSeries) -> str:
     return series_state_sha256(series.currency, series.nav_frequency, series.return_basis, series.source,
-                               _stored_calendars(db, series), _stored_points(db, series))
+                               _stored_calendars(db, series), _stored_points(db, series),
+                               series.distributions_complete)
 
 
 def _resolve_product(db: Session, tenant_id: str, batch: ParsedBatch) -> Optional[Product]:
@@ -801,6 +874,13 @@ def _resolve_product(db: Session, tenant_id: str, batch: ParsedBatch) -> Optiona
                     field_name="share_class")
         return None
     if len(matches) > 1:
+        # H-352 P3-9: eine spaeter im gemeinsamen Katalog angelegte ISIN, die die
+        # Firma schon fuehrt -- als solche erkennen (fail-closed, eigener Hinweis).
+        own = [p for p in matches if p.tenant_id == tenant_id]
+        if own and len(own) < len(matches):
+            batch.flag_error(ReasonCode.NAV_SHARE_CLASS_CATALOG_DUPLICATE,
+                             message("NAV_SHARE_CLASS_CATALOG_DUPLICATE"), field_name="share_class")
+            return None
         batch.flag_error(ReasonCode.NAV_SHARE_CLASS_AMBIGUOUS, message("NAV_SHARE_CLASS_AMBIGUOUS"),
                     field_name="share_class")
         return None
@@ -818,6 +898,8 @@ def _metadata_differences(series: FundNavSeries, stored_calendars: list[Calendar
         fields.append("Basis")
     if series.source != batch.source:
         fields.append("Herkunft")
+    if series.distributions_complete is not None and series.distributions_complete != batch.distributions_complete:
+        fields.append("Ausschüttungen vollständig")
     old = [c.key() for c in stored_calendars]
     new = [c.key() for c in batch.calendars]
     extended = (new[:len(old)] == old and last_stored is not None
@@ -871,7 +953,7 @@ def plan_import(db: Session, tenant_id: str, batch: ParsedBatch, *, today: Optio
         stored_calendars = _stored_calendars(db, plan.series)
         plan.state_before = series_state_sha256(plan.series.currency, plan.series.nav_frequency,
                                                 plan.series.return_basis, plan.series.source,
-                                                stored_calendars, stored)
+                                                stored_calendars, stored, plan.series.distributions_complete)
         differences = _metadata_differences(plan.series, stored_calendars, batch,
                                             stored[-1].date if stored else None)
         if differences and batch.mode != "replace":
@@ -975,13 +1057,21 @@ def plan_import(db: Session, tenant_id: str, batch: ParsedBatch, *, today: Optio
         _check_step(batch, plan.calendars, batch.nav_frequency or "daily", bucket, prev, point, row)
 
     plan.points = ordered
-    plan.total_return_admissible = total_return_admissible(
-        batch.return_basis, sum(1 for p in ordered if p.distribution_micros is not None))
+    distributions = sum(1 for p in ordered if p.distribution_micros is not None)
+    if batch.return_basis == "TR" and batch.distributions_complete is not None:
+        batch.flag_error(ReasonCode.NAV_BODY_INVALID, message("NAV_DISTRIBUTIONS_COMPLETE_ON_TR"),
+                         field_name="distributions_complete")
+    elif batch.return_basis == "PR" and distributions and batch.distributions_complete is None:
+        batch.flag_error(ReasonCode.NAV_DISTRIBUTIONS_COMPLETE_MISSING, message("NAV_DISTRIBUTIONS_COMPLETE_MISSING"),
+                         field_name="distributions_complete")
+    plan.total_return_admissible = total_return_admissible(batch.return_basis, distributions,
+                                                           batch.distributions_complete)
     if plan.total_return_admissible is False:
-        batch.flag_note(ReasonCode.NAV_NO_TOTAL_RETURN, message("NAV_NO_TOTAL_RETURN"))
+        key = "NAV_NO_TOTAL_RETURN_INCOMPLETE" if distributions else "NAV_NO_TOTAL_RETURN"
+        batch.flag_note(ReasonCode.NAV_NO_TOTAL_RETURN, message(key))
     if plan.errors == 0:
         plan.state_after = series_state_sha256(batch.currency, batch.nav_frequency, batch.return_basis,
-                                               batch.source, plan.calendars, ordered)
+                                               batch.source, plan.calendars, ordered, batch.distributions_complete)
         if plan.series is not None and plan.state_after == plan.state_before:
             plan.mode = "unchanged"
     return plan
@@ -995,9 +1085,15 @@ def _check_calendar(batch: ParsedBatch, calendars: list[CalendarSpec], row: Pars
                     row=row, date=day, field_name="date")
         return
     valuation = is_trading_day(spec.calendar, day)
-    if valuation is None:
+    if valuation is None and undetermined_day(spec.calendar, day):
+        # H-352: «Beleg offen» -- der eigene NAV belegt den Tag fuer diese Reihe.
+        batch.flag_note(ReasonCode.NAV_DAY_SELF_EVIDENCED,
+                        message("NAV_DAY_SELF_EVIDENCED", date=ch_date(day), calendar=venue_label(spec.calendar)),
+                        row=row, date=day)
+    elif valuation is None:
         batch.flag_error(ReasonCode.NAV_CALENDAR_UNPROVEN,
-                    message("NAV_CALENDAR_UNPROVEN", year=day.year, calendar=venue_label(spec.calendar)),
+                    message("NAV_CALENDAR_UNPROVEN", date=ch_date(day), year=day.year,
+                            calendar=venue_label(spec.calendar)),
                     row=row, date=day, field_name="date")
     elif not valuation:
         batch.flag_error(ReasonCode.NAV_DATE_NOT_VALUATION_DAY,
@@ -1007,12 +1103,25 @@ def _check_calendar(batch: ParsedBatch, calendars: list[CalendarSpec], row: Pars
 
 def _check_step(batch: ParsedBatch, calendars: list[CalendarSpec], frequency: str, bucket: Optional[str],
                 prev: PointState, point: PointState, row: ParsedRow) -> None:
-    missing, first_missing, unproven = _gap(calendars, frequency, prev.date, point.date)
+    missing, first_missing, unproven, undetermined = _gap(calendars, frequency, prev.date, point.date)
     if unproven is not None:
-        spec = _active_calendar(calendars, point.date) or calendars[0]
+        spec = _active_calendar(calendars, unproven) or calendars[0]
         batch.flag_error(ReasonCode.NAV_CALENDAR_UNPROVEN,
-                    message("NAV_CALENDAR_UNPROVEN", year=unproven, calendar=venue_label(spec.calendar)),
+                    message("NAV_CALENDAR_UNPROVEN", date=ch_date(unproven), year=unproven.year,
+                            calendar=venue_label(spec.calendar)),
                     row=row, date=point.date)
+    for day in undetermined:
+        spec = _undetermined(calendars, day)
+        batch.flag_note(ReasonCode.NAV_DAY_UNDETERMINED,
+                        message("NAV_DAY_UNDETERMINED", date=ch_date(day), calendar=venue_label(spec.calendar)),
+                        row=row, date=day)
+    if frequency != "daily" and _period_key(frequency, prev.date) == _period_key(frequency, point.date):
+        # H-352 P3-2: ein Wert je Woche, Monat bzw. Quartal.
+        batch.flag_error(ReasonCode.NAV_PERIOD_DUPLICATE,
+                    message("NAV_PERIOD_DUPLICATE", period=_period_label(frequency, point.date),
+                            previous=ch_date(prev.date), date=ch_date(point.date),
+                            frequency=NAV_FREQUENCY_LABELS[frequency]),
+                    row=row, date=point.date, field_name="date")
     if missing:
         singular, plural = NAV_GAP_UNITS[frequency]
         batch.flag_error(ReasonCode.NAV_GAP,
@@ -1111,6 +1220,11 @@ def batch_out(db: Session, batch: FundNavImportBatch) -> dict:
     }
 
 
+def _complete_text(value: Optional[bool]) -> str:
+    """Pruefspur: Angabe «Ausschuettungen vollstaendig» (H-352 P2-3)."""
+    return "-" if value is None else ("ja" if value else "nein")
+
+
 def _check_idempotency_key(key: Optional[str]) -> str:
     text = (key or "").strip()
     if not _IDEMPOTENCY_KEY.fullmatch(text):
@@ -1155,7 +1269,8 @@ def stage_import(db: Session, user: User, tenant_id: str, batch: ParsedBatch, *,
               record_id=record.id, action="CREATE", field_name=f"nav_import:{plan.mode}",
               old_value=f"state={plan.state_before or '-'}",
               new_value=(f"state={plan.state_after}; content={record.content_sha256}; product={record.product_id}; "
-                         f"neu={plan.added} geändert={plan.changed} entfernt={plan.removed}"),
+                         f"neu={plan.added} geändert={plan.changed} entfernt={plan.removed}; "
+                         f"Ausschüttungen vollständig={_complete_text(batch.distributions_complete)}"),
               tenant_id=tenant_id)
     if record.status == "staged":
         request = dual_control.create_request(db, user, NAV_IMPORT_ACTION, {"batch_id": record.id})
@@ -1202,6 +1317,19 @@ def _prepare(db: Session, tenant_id: str, params: dict) -> tuple[str, dict]:
     return f"nav-import:{record.id}", canonical
 
 
+def _lock_for_write(db: Session, record: FundNavImportBatch) -> None:
+    """H-352 P3-5: Auftrag und Reihe der Anteilsklasse vor dem Neuplanen
+    sperren (PostgreSQL ``SELECT ... FOR UPDATE``; SQLite serialisiert
+    Schreiber ohnehin). Zwei Freigaben verschiedener Auftraege derselben
+    Reihe laufen so nacheinander; die zweite sieht den neuen Stand (409)."""
+    (db.query(FundNavImportBatch)
+     .filter(FundNavImportBatch.id == record.id, FundNavImportBatch.tenant_id == record.tenant_id)
+     .with_for_update().one())
+    (db.query(FundNavSeries)
+     .filter(FundNavSeries.tenant_id == record.tenant_id, FundNavSeries.product_id == record.product_id)
+     .with_for_update().one_or_none())
+
+
 def _execute(db: Session, request: Any, payload: dict) -> dict:
     record = _batch_for(db, request.tenant_id, payload["batch_id"])
     approver = str(request.decided_by_user_id)
@@ -1212,6 +1340,7 @@ def _execute(db: Session, request: Any, payload: dict) -> dict:
     if approver == str(record.submitted_by):
         raise DomainError(ReasonCode.DUAL_CONTROL_SAME_PERSON,
                           "Antrag und Freigabe müssen von zwei verschiedenen Personen stammen.", http_status=403)
+    _lock_for_write(db, record)
     plan = _replan(db, record)
     approver_user = db.query(User).filter(User.id == approver).one_or_none()
     now = _iso_now()
@@ -1222,13 +1351,19 @@ def _execute(db: Session, request: Any, payload: dict) -> dict:
                                isin=plan.product.isin, internal_id=plan.product.internal_product_id,
                                currency=batch.currency, nav_frequency=batch.nav_frequency,
                                return_basis=batch.return_basis, source=batch.source,
+                               distributions_complete=batch.distributions_complete,
                                state_sha256=plan.state_after, version=1, created_at=now, created_by=approver,
                                updated_at=now)
-        db.add(series)
-        db.flush()
+        try:
+            with db.begin_nested():  # H-352 P3-5: gleichzeitige Neuanlage -> 409 statt 500
+                db.add(series)
+                db.flush()
+        except IntegrityError:
+            raise _fail(ReasonCode.NAV_BATCH_STATE_CHANGED, 409, message("NAV_BATCH_STATE_CHANGED")) from None
     else:
         series.currency, series.nav_frequency = batch.currency, batch.nav_frequency
         series.return_basis, series.source = batch.return_basis, batch.source
+        series.distributions_complete = batch.distributions_complete
         series.state_sha256, series.version, series.updated_at = plan.state_after, int(series.version) + 1, now
     stored_rows = {r.nav_date: r for r in db.query(FundNavPoint).filter(FundNavPoint.series_id == series.id,
                                                                         FundNavPoint.tenant_id == series.tenant_id)}
@@ -1272,7 +1407,8 @@ def _execute(db: Session, request: Any, payload: dict) -> dict:
               old_value=f"state={plan.state_before or '-'}",
               new_value=(f"state={plan.state_after}; Auftrag {record.id}; eingereicht von {record.submitted_by}; "
                          f"freigegeben von {approver} (Antrag {request.id}); neu={plan.added} "
-                         f"geändert={plan.changed} entfernt={plan.removed}"),
+                         f"geändert={plan.changed} entfernt={plan.removed}; "
+                         f"Ausschüttungen vollständig={_complete_text(batch.distributions_complete)}"),
               tenant_id=series.tenant_id)
     db.flush()
     return {"batch_id": record.id, "series_id": series.id, "mode": plan.mode, "added": plan.added,
@@ -1316,6 +1452,8 @@ def series_metadata(db: Session, series: FundNavSeries) -> dict:
     return {"share_class": {"isin": series.isin, "internal_id": series.internal_id},
             "currency": series.currency, "nav_frequency": series.nav_frequency,
             "return_basis": series.return_basis, "source": series.source,
+            **({"distributions_complete": series.distributions_complete}
+               if series.distributions_complete is not None else {}),
             "valuation_calendars": [{"calendar": c.calendar, "reference": c.reference,
                                      "valid_from": c.valid_from.isoformat()} for c in _stored_calendars(db, series)]}
 
@@ -1355,12 +1493,15 @@ class NavSeriesView:
     version: int
     calendars: tuple[tuple[str, str, Date], ...]
     points: tuple[NavPointView, ...]
+    # H-352 P2-3: Angabe «Ausschuettungen vollstaendig» (Herkunft).
+    distributions_complete: Optional[bool] = None
 
     @property
     def total_return_gap(self) -> Optional[str]:
         """``None`` = Gesamtrendite zulaessig; sonst ``price_return`` (TR-Regel
         #1177: PR ohne Ausschuettungsdaten ist keine Gesamtrendite)."""
-        if total_return_admissible(self.return_basis, sum(1 for p in self.points if p.distribution is not None)):
+        if total_return_admissible(self.return_basis, sum(1 for p in self.points if p.distribution is not None),
+                                   self.distributions_complete):
             return None
         return NON_TR_PRICE_RETURN
 
@@ -1384,7 +1525,7 @@ class NavSeriesView:
         NAV_t-1, Ausschuettung zum NAV des Bewertungstags wiederangelegt.
         Ohne Zulassung (``total_return_gap``) ``ValueError``."""
         if self.total_return_gap is not None:
-            raise ValueError("Reihe ist keine Gesamtrendite (Basis PR ohne Ausschüttungen).")
+            raise ValueError("Reihe ist keine Gesamtrendite (Basis PR ohne vollständig erfasste Ausschüttungen).")
         out: list[tuple[Date, Fraction]] = []
         level = Fraction(1)
         for i, point in enumerate(self.points):
@@ -1417,4 +1558,5 @@ def read_nav_series(db: Session, tenant_id: str, *, product_id: Optional[str] = 
     calendars = tuple((c.calendar, c.reference, c.valid_from) for c in _stored_calendars(db, series))
     return NavSeriesView(series.id, series.tenant_id, series.product_id, series.isin, series.internal_id,
                          series.currency, series.nav_frequency, series.return_basis, series.source,
-                         series.state_sha256, int(series.version), calendars, points)
+                         series.state_sha256, int(series.version), calendars, points,
+                         series.distributions_complete)

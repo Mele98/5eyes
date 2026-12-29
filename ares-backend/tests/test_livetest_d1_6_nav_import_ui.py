@@ -84,10 +84,11 @@ def _fill(page, csv_text, *, source="Fondsleitung, NAV-Mitteilung", mode="auto")
     page.fill("#nav-form [name='currency']", "CHF")
     page.select_option("#nav-form [name='nav_frequency']", "daily")
     page.select_option("#nav-form [name='return_basis']", "PR")
+    page.select_option("#nav-form [name='distributions_complete']", "true")  # H-352 P2-3
     page.fill("#nav-form [name='source']", source)
     page.select_option("#nav-form [name='calendar']", "XSWX")
     page.fill("#nav-form [name='reference']", "Fondsvertrag § 16 Ziff. 1")
-    page.fill("#nav-form [name='valid_from']", "2020-01-01")
+    page.fill("#nav-form [name='valid_from']", "01.01.2020")  # H-352: Text TT.MM.JJJJ
     page.select_option("#nav-form [name='mode']", mode)
     page.set_input_files("#nav-form [name='file']", files=[{"name": "nav.csv", "mimeType": "text/csv",
                                                              "buffer": csv_text.encode("utf-8")}])
@@ -99,15 +100,25 @@ def _points(server):
                             "FROM fund_nav_points").fetchone()
 
 
-def _approve_in_browser(page, errors):
+def _approve_in_browser(page, errors, *, keyboard=False):
     page.wait_for_selector("#nav-imports", timeout=15000)
-    page.locator("#nav-imports button", has_text="Freigeben").click()
-    page.wait_for_function(
-        "() => [...document.querySelectorAll('#nav-imports button')].some(b => /bestätigen und freigeben/.test(b.textContent))",
-        timeout=5000)
-    page.locator("#nav-imports button", has_text="bestätigen und freigeben").click()
+    if keyboard:  # H-352: per Tastatur; der Fokus bleibt in der Maske
+        page.locator("#nav-imports button", has_text="Freigeben").focus()
+        page.keyboard.press("Enter")
+        page.wait_for_function(
+            "() => /bestätigen und freigeben/.test((document.activeElement || {}).textContent || '')", timeout=5000)
+        page.keyboard.press("Enter")
+    else:
+        page.locator("#nav-imports button", has_text="Freigeben").click()
+        page.wait_for_function(
+            "() => [...document.querySelectorAll('#nav-imports button')].some(b => /bestätigen und freigeben/.test(b.textContent))",
+            timeout=5000)
+        page.locator("#nav-imports button", has_text="bestätigen und freigeben").click()
     page.wait_for_function("() => /Freigegeben/.test(document.getElementById('nav-message').textContent)",
                            timeout=30000)
+    if keyboard:
+        page.wait_for_function("() => document.activeElement && document.activeElement.id === 'nav-message'",
+                               timeout=5000)
     page.wait_for_function("() => /geschrieben/.test((document.querySelector('#nav-imports') || {}).innerText || '')",
                            timeout=15000)
     assert errors == [], errors
@@ -129,6 +140,22 @@ def test_dry_run_errors_submit_approve_and_replace(server):
             page.on("pageerror", lambda exc: errors.append(str(exc)))
             _login(page, server["base"], sync_api, USER, PWD)
 
+            # H-352 UI: Raster, deutscher Dateiknopf, Datum als Text TT.MM.JJJJ
+            assert page.inner_text("#nav-file-button") == "Datei wählen"
+            assert page.inner_text("#nav-file-name") == "Keine Datei gewählt"
+            assert page.locator("#nav-form input[type='date']").count() == 0
+            assert page.get_attribute("#nav-form [name='valid_from']", "placeholder") == "TT.MM.JJJJ"
+            gap = page.evaluate("""() => { const i = document.querySelector("#nav-form [name='isin']");
+                const l = document.querySelector('label[for="' + i.id + '"]');
+                return i.getBoundingClientRect().left - l.getBoundingClientRect().right; }""")
+            assert gap >= 8, gap
+            page.wait_for_timeout(800)  # Einblenden der Administration abwarten
+            _shot(page, "h352_01_maske")
+            page.fill("#nav-form [name='valid_from']", "31.02.2020")
+            page.click("#nav-dry-run")
+            page.wait_for_function("() => /TT.MM.JJJJ/.test(document.getElementById('nav-message').textContent)",
+                                   timeout=5000)
+
             # 1. Probelauf mit Fehlern: Grund je Zeile im Klartext, nichts gespeichert
             bad = HEADER + "2022-03-07;71.69;;;\n2022-03-08;1'000.00;;;\n2022-03-10;71.50;;;\n2022-03-12;71.40;;;\n"
             _fill(page, bad)
@@ -140,6 +167,12 @@ def test_dry_run_errors_submit_approve_and_replace(server):
             assert "12.03.2022 ist laut Bewertungskalender" in table
             assert "NAV_" not in table and "NAV_" not in page.inner_text("#nav-report")
             assert "Probelauf mit Fehlern" in page.inner_text("#nav-message")
+            assert page.inner_text("#nav-file-name") == "nav.csv"
+            summary = page.inner_text("#nav-report-summary")
+            assert "neu " not in summary and "4 Zeilen geprüft" in summary  # H-352: keine Wirkung bei Fehlern
+            cells = page.evaluate("""() => [...document.querySelectorAll('#nav-report-issues th, #nav-report-issues td')]
+                .map(c => [getComputedStyle(c).textAlign, parseFloat(getComputedStyle(c).paddingLeft)])""")
+            assert all(a in ("left", "start") and p >= 8 for a, p in cells), cells
             _shot(page, "d1_6_01_probelauf_fehler")
             assert _points(server)[0] == 0
 
@@ -154,6 +187,13 @@ def test_dry_run_errors_submit_approve_and_replace(server):
                                    timeout=15000)
             row = page.inner_text("#nav-imports")
             assert "wartet auf zweite Person" in row and "Zurückziehen" in row and "Freigeben" not in row
+            # H-352: breite Tabellen ragen nicht ueber den Rand der Maske
+            wide = page.evaluate("""() => { const p = document.getElementById('sec-nav-import');
+                const r = p.getBoundingClientRect().right;
+                return [p.scrollWidth, p.clientWidth, [...p.querySelectorAll('*')]
+                  .filter(e => e.getBoundingClientRect().right > r + 1)
+                  .map(e => e.tagName + '#' + e.id + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().right - r)).slice(0, 12)]; }""")
+            assert wide[0] <= wide[1] + 1, wide
             _shot(page, "d1_6_02_eingereicht")
             assert _points(server)[0] == 0
             assert errors == [], errors
@@ -162,7 +202,7 @@ def test_dry_run_errors_submit_approve_and_replace(server):
             second = browser.new_context(viewport={"width": 1400, "height": 1000}).new_page()
             second.on("pageerror", lambda exc: errors.append(str(exc)))
             _login(second, server["base"], sync_api, B_USER, B_PWD2)
-            _approve_in_browser(second, errors)
+            _approve_in_browser(second, errors, keyboard=True)
             count, source, submitted, approved = _points(server)
             assert count == 217 and source == "Fondsleitung, NAV-Mitteilung" and submitted != approved
             second.wait_for_selector("#nav-series", timeout=15000)

@@ -2782,6 +2782,10 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
             ('resolved_at', 'TEXT'),
             ('previous_next_due_at', 'TEXT'),
         ],
+        # H-352 P2-3: Angabe «Ausschuettungen vollstaendig» (NULL = keine Angabe).
+        'fund_nav_series': [
+            ('distributions_complete', 'BOOLEAN'),
+        ],
     }
     # H-226 B5f (AC-66): tenant_id der 30 bisher abgeleiteten Tabellen
     # (Rueckfuellung: core/pg002_tenant_direct.ensure_sqlite_pg002_tenant_direct).

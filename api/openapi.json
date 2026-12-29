@@ -51623,6 +51623,13 @@
                     "pattern": "^[A-Z]{3}$",
                     "type": "string"
                   },
+                  "distributions_complete": {
+                    "description": "Nur Basis PR: Ausschüttungen im Zeitraum vollständig erfasst (ja/nein). Pflicht, sobald die Reihe Ausschüttungen enthält; ohne «ja» keine Gesamtrendite.",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
                   "mode": {
                     "default": "auto",
                     "enum": [
@@ -51917,6 +51924,13 @@
                   "currency": {
                     "pattern": "^[A-Z]{3}$",
                     "type": "string"
+                  },
+                  "distributions_complete": {
+                    "description": "Nur Basis PR: Ausschüttungen im Zeitraum vollständig erfasst (ja/nein). Pflicht, sobald die Reihe Ausschüttungen enthält; ohne «ja» keine Gesamtrendite.",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
                   },
                   "mode": {
                     "default": "auto",

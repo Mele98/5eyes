@@ -22,6 +22,8 @@ folgt mit Paket 7 (P0-2b). Die Lese-Schnittstelle dafür steht am Schluss.
 4. **Freigabe** durch eine zweite Person, die Firmen-Admin ist:
    `POST /admin/dual-control/requests/{dual_control_request_id}/approve`. Alternativ in Ares unter
    «Administration > NAV-Historie eigener Fonds».
+   In der Maske ist «Kalender gültig ab» als TT.MM.JJJJ einzugeben; bei Basis PR fragt die Maske
+   «Ausschüttungen vollständig» ab (keine Angabe / ja / nein), wie das Feld `distributions_complete`.
    - Ares prüft den Auftrag erneut gegen den aktuellen Stand.
    - Geschrieben wird nur, wenn die Reihe noch genau den Stand vom Einreichen hat.
    - Alles wird in einer Transaktion geschrieben.
@@ -37,8 +39,11 @@ nimmt ausschliesslich Integrationsclients an und enthält den NAV-Import nicht.
 
 | Aufruf | Rolle |
 |---|---|
-| Vorlage, Probelauf, Liste der Aufträge, Reihen, Export, Einreichen | Firmen-Admin |
+| Vorlage, Probelauf, Liste der Aufträge, Reihen, Export, Einreichen | Firmen-Admin (Rolle `admin`) |
 | Freigabe, Ablehnung | Firmen-Admin; eine **andere Person** als die einreichende |
+
+- **Plattformbetreiber** (`super_admin`): gesperrt (`403`), auch im Mehrfirmenbetrieb. NAV-Historien
+  sind Daten einer Firma; die Plattformrolle hätte keinen ausdrücklich gewählten Mandanten.
 
 - **Mandant:** Ares nimmt den Mandanten immer aus der Anmeldung (Sitzungstoken) und nie aus dem Auftrag.
   Ein Feld `tenant_id` im Auftrag wird als unbekanntes Feld abgelehnt.
@@ -65,6 +70,7 @@ nimmt ausschliesslich Integrationsclients an und enthält den NAV-Import nicht.
   "nav_frequency": "daily",
   "return_basis": "PR",
   "source": "Fondsleitung, NAV-Mitteilung",
+  "distributions_complete": true,
   "valuation_calendars": [
     {"calendar": "XSWX", "reference": "Fondsvertrag § 16 Ziff. 1", "valid_from": "2020-01-01"}
   ],
@@ -84,6 +90,7 @@ nimmt ausschliesslich Integrationsclients an und enthält den NAV-Import nicht.
 | `nav_frequency` | ja | `daily`, `weekly`, `monthly`, `quarterly`. Er muss dem erfassten Rhythmus der Anteilsklasse entsprechen. |
 | `return_basis` | ja | `TR`: thesaurierend bzw. Ausschüttungen reinvestiert, die Reihe ist bereits Gesamtrendite. `PR`: Anteilswert ohne Ausschüttungen, Ausschüttungen getrennt erfasst. |
 | `source` | ja | Herkunft der Werte, höchstens 200 Zeichen. |
+| `distributions_complete` | bei `PR` mit Ausschüttungen | `true` oder `false`: Sind alle Ausschüttungen des Zeitraums erfasst? Nur bei `PR`. Ohne `true` gilt die Reihe nicht als Gesamtrendite. Die Angabe gehört zur Herkunft der Reihe: Sie steht im Prüfwert, in der Prüfspur und in den Angaben der Reihe. |
 | `valuation_calendars` | ja | Bewertungskalender mit Fundstelle und Gültig-ab, aufsteigend. Erlaubt sind ein Handelsplatz (`XSWX`, `XETR`, `XLON`, `XNYS`), `NAV-CAL:CALENDAR_DAYS` (jeder Kalendertag) oder `NAV-CAL:<MIC>+DEC31` (Handelstage plus 31.12.). Ändert der Fondsvertrag den Kalender, wird ein weiterer Eintrag mit späterem `valid_from` angefügt. |
 | `mode` | nein | `auto`: neue Reihe oder verlängern (Standard). `replace`: ersetzen. |
 | `rows[].date` | ja | Bewertungstag `JJJJ-MM-TT`. |
@@ -94,6 +101,11 @@ nimmt ausschliesslich Integrationsclients an und enthält den NAV-Import nicht.
 
 Zahlen werden exakt gespeichert, als Dezimaltext und als ganze Millionstel. Ares rechnet mit ihnen nie
 in Gleitkomma.
+
+**Freitexte** (`source`, `reference`, `jump_reason`, `internal_id`) dürfen keine Steuer-, Format- oder
+Zeilentrennzeichen enthalten: Zeilenumbruch, Tabulator, NUL, Escape, Richtungszeichen (Bidi) und
+Nullbreitenzeichen werden je Feld mit `NAV_TEXT_CONTROL` abgelehnt, mit Angabe des Zeichens (`U+…`).
+Leerzeichen und geschütztes Leerzeichen sind erlaubt.
 
 ## Auftrag (CSV)
 
@@ -115,6 +127,9 @@ date;nav;distribution;ex_date;jump_reason
   eindeutig.
 - Kodierung UTF-8, mit oder ohne BOM. Leere Zeilen werden übersprungen.
 - Dezimalpunkt ist Pflicht: `1'000.00`, `100,25`, `1e2` und `+100` werden abgelehnt.
+- Zeilenende LF oder CR+LF. Reine CR-Zeilenenden: `NAV_CSV_LINE_ENDING`. Nullbytes (z. B. eine als
+  UTF-16 gespeicherte Datei): `NAV_CSV_ENCODING`. Eine Zelle über 131 072 Zeichen:
+  `NAV_CSV_CELL_TOO_LONG` mit Zeile. Fehlerhafte Anführungszeichen: `NAV_CSV_QUOTING` mit Zeile.
 
 Der Export hat dasselbe Format: `;`, Zeilenende LF, UTF-8 ohne BOM. Eine Zelle, die mit `=`, `+`, `-`,
 `@`, Tabulator oder Wagenrücklauf beginnt, wird mit einem vorangestellten `'` entschärft
@@ -134,7 +149,10 @@ zusätzlich einen stabilen Code für Ihre Software (`code`). **Fehler** verhinde
 | `NAV_DATE_NOT_ASCENDING` | Fehler | Datum nicht aufsteigend. |
 | `NAV_DATE_BEFORE_CALENDAR` | Fehler | Datum vor dem ersten `valid_from`. |
 | `NAV_DATE_NOT_VALUATION_DAY` | Fehler | Kein Bewertungstag des gültigen Kalenders, z. B. 24.12., 26.12. oder 31.12. bei SIX. |
-| `NAV_CALENDAR_UNPROVEN` | Fehler | Für das Jahr ist der Kalender nicht belegt (SIX ab 1998). Der Wert ist nicht prüfbar. |
+| `NAV_CALENDAR_UNPROVEN` | Fehler | Für diesen Tag ist der Kalender nicht belegt, weil das Jahr ausserhalb des belegten Kalenders liegt (z. B. SIX vor 1998). Die Meldung nennt den ersten solchen Tag. Der Wert ist nicht prüfbar. |
+| `NAV_DAY_SELF_EVIDENCED` | Hinweis | Die Schliessung des Kalenders an diesem Tag ist nicht belegt («Beleg offen»); der NAV des Tages belegt ihn als Bewertungstag dieser Reihe. |
+| `NAV_DAY_UNDETERMINED` | Hinweis | Die Schliessung an diesem Tag ist nicht belegt, und es ist kein NAV erfasst. Der Tag zählt weder als Lücke noch als bestätigter Schliesstag. |
+| `NAV_PERIOD_DUPLICATE` | Fehler | Zwei Werte in derselben ISO-Woche, demselben Monat bzw. Quartal bei wöchentlichem, monatlichem bzw. quartalsweisem Rhythmus. |
 | `NAV_VALUE_MISSING` / `NAV_VALUE_FORMAT` / `NAV_VALUE_NOT_POSITIVE` | Fehler | NAV fehlt, ist kein Dezimaltext mit Punkt oder ist nicht grösser als 0. |
 | `NAV_DISTRIBUTION_FORMAT` / `NAV_DISTRIBUTION_NOT_POSITIVE` | Fehler | Ausschüttung ungültig. |
 | `NAV_DISTRIBUTION_ON_TR` | Fehler | Ausschüttung bei Basis `TR`. Dort ist sie bereits im NAV enthalten. |
@@ -147,17 +165,29 @@ zusätzlich einen stabilen Code für Ihre Software (`code`). **Fehler** verhinde
 | `NAV_JUMP_REASON_UNUSED` | Fehler | `jump_reason` ist angegeben, aber es gibt keine Bewegung über der Schranke. |
 | `NAV_CURRENCY_MISMATCH` / `NAV_FREQUENCY_MISMATCH` | Fehler | Angabe weicht von der Anteilsklasse ab. |
 | `NAV_ASSET_CLASS_UNSUPPORTED` | Fehler | Für die Anlageklasse der Anteilsklasse ist keine Schranke hinterlegt. |
-| `NAV_NO_TOTAL_RETURN` | Hinweis | Basis `PR` ohne jede Ausschüttung: Die Reihe ist keine Gesamtrendite und erhält keine TR-Zulassung. |
+| `NAV_NO_TOTAL_RETURN` | Hinweis | Basis `PR` ohne jede Ausschüttung oder mit `distributions_complete: false`: Die Reihe ist keine Gesamtrendite und erhält keine TR-Zulassung. |
+| `NAV_DISTRIBUTIONS_COMPLETE_MISSING` | Fehler | Basis `PR` mit Ausschüttungen, aber ohne Angabe `distributions_complete`. Bei `TR` ist die Angabe nicht zulässig (`NAV_BODY_INVALID`). |
 | `NAV_OVERLAP_SAME` | Hinweis | Der Wert ist bereits gespeichert (Abweichung höchstens 1 bp) und bleibt unverändert. |
 | `NAV_OVERLAP_OTHER_SOURCE` | Fehler | Der gespeicherte Wert dieses Tages hat eine andere Herkunft (geprüft je Zeile). Übernehmen geht nur mit `mode: replace`. |
 | `NAV_OVERLAP_DIFFERS` | Fehler | Der gespeicherte Wert weicht um mehr als 1 bp ab, oder Ausschüttung bzw. Ex-Tag weichen ab. Übernehmen geht nur mit `mode: replace`. |
 | `NAV_SERIES_METADATA_DIFFERS` | Fehler | Herkunft, Währung, Rhythmus, Basis oder Kalender weichen von der gespeicherten Reihe ab. Übernehmen geht nur mit `mode: replace`. |
 | `NAV_TEXT_FORMULA` / `NAV_TEXT_TOO_LONG` | Fehler | Der Text beginnt mit `=`, `+`, `-`, `@` oder einem Steuerzeichen, oder er ist zu lang. |
+| `NAV_TEXT_CONTROL` | Fehler | Der Text enthält ein Steuer-, Format- oder Zeilentrennzeichen (siehe Freitexte). |
 | `NAV_BODY_INVALID` / `NAV_CALENDAR_INVALID` / `NAV_ROWS_EMPTY` / `NAV_CSV_COLUMNS` | Fehler | Der Auftrag oder die Zeile ist unvollständig oder ungültig. |
 | `NAV_SHARE_CLASS_UNKNOWN` / `NAV_SHARE_CLASS_AMBIGUOUS` | Fehler | Die Anteilsklasse ist in Ihrer Verwaltung nicht erfasst oder nicht eindeutig. |
+| `NAV_SHARE_CLASS_CATALOG_DUPLICATE` | Fehler | Die ISIN steht in Ihrer Verwaltung und im gemeinsamen Katalog (z. B. später in den Katalog aufgenommen). Bitte `internal_id` Ihrer Anteilsklasse angeben. |
 
 **Lücken.** Massgebend sind die Bewertungstage des Kalenders. Ein geschlossener Tag wie Karfreitag ist
 nie eine Lücke.
+
+**Schliesstage ohne Beleg.** Für einzelne historische Schliesstage fehlt ein Beleg der Börse («Beleg
+offen», Liste im Runbook `docs/HANDELSKALENDER_JAHRESPFLEGE.md`; heute nur Xetra 3.10.2014, 10.6.2019,
+3.10.2019, 1.6.2020 und 24.5.2021). Hat die Reihe an einem solchen Tag einen NAV, ist er ihr
+Bewertungstag (`NAV_DAY_SELF_EVIDENCED`). Ohne NAV ist der Tag «unbestimmt» (`NAV_DAY_UNDETERMINED`,
+mit Datum): weder Lücke noch bestätigter Schliesstag. Hängt der letzte Bewertungstag eines Jahres an
+einem solchen Tag, bleibt das Jahr in Bewertung und Backtest gesperrt. Seit H-352 ist der Martin Luther
+King Jr. Day an der NYSE ab 1998 belegt (SEC Release No. 34-38818) und ein bestätigter Schliesstag:
+tägliche US-Fonds sind über das ganze Jahr importierbar.
 
 | Rhythmus | Was als Lücke zählt |
 |---|---|
@@ -192,7 +222,10 @@ Die Wochen, Monate oder Quartale der beiden benachbarten Werte zählen nicht mit
   erklärt. 100.00 auf 80.00 mit 10.00 Ausschüttung ist ein Fehler.
 
 **Gesamtrendite.** Ares bildet sie aus NAV und Ausschüttung, wiederangelegt zum NAV des Bewertungstags,
-exakt gerechnet: `TR_t = TR_t-1 · (NAV_t + Ausschüttung_t) / NAV_t-1`.
+exakt gerechnet: `TR_t = TR_t-1 · (NAV_t + Ausschüttung_t) / NAV_t-1`. Bei Basis `PR` nur mit
+`distributions_complete: true`: Fehlt eine von mehreren Ausschüttungen, fällt das an keiner
+Sprungschranke auf (übliche Ausschüttungen 1–3 % liegen unter 6 % bzw. 15 %), die Gesamtrendite wäre
+still zu tief.
 
 ## Verlängern und Ersetzen
 
@@ -209,8 +242,8 @@ exakt gerechnet: `TR_t = TR_t-1 · (NAV_t + Ausschüttung_t) / NAV_t-1`.
 - **Prüfspur:** Jeder Import, jede Freigabe und jedes Ersetzen steht im Audit-Log.
   - Einreichen: Tabelle `fund_nav_import_batches`, Aktion `CREATE`.
   - Freigabe: Tabelle `fund_nav_series`, Aktion `APPROVE`, beim Ersetzen `REPLACE`.
-  - Jeder Eintrag enthält den Prüfwert (SHA-256) vorher und nachher sowie die einreichende und die
-    freigebende Person.
+  - Jeder Eintrag enthält den Prüfwert (SHA-256) vorher und nachher, die einreichende und die
+    freigebende Person sowie die Angabe «Ausschüttungen vollständig» (`ja`, `nein` oder `-`).
   - Der Export wird mit Aktion `EXPORT` protokolliert.
 
 ## Antworten
@@ -254,7 +287,8 @@ zusätzlich der Prüfbericht in `detail.report`.
 | 403 | `DUAL_CONTROL_SAME_PERSON` | Freigabe durch die einreichende Person. |
 | 413 | `NAV_PAYLOAD_TOO_LARGE` / `NAV_TOO_MANY_ROWS` | Grössengrenze überschritten. |
 | 422 | `NAV_IMPORT_INVALID` | Der Auftrag enthält Fehler. Der Prüfbericht steht in `detail.report`. |
-| 422 | `NAV_BODY_INVALID` / `NAV_CSV_HEADER` / `NAV_CSV_ENCODING` | Kein gültiges JSON, die Kopfzeile entspricht nicht der Vorlage, oder die Datei ist nicht UTF-8. |
+| 422 | `NAV_BODY_INVALID` / `NAV_CSV_HEADER` / `NAV_CSV_ENCODING` | Kein gültiges JSON, die Kopfzeile entspricht nicht der Vorlage, oder die Datei ist nicht UTF-8 bzw. enthält Nullbytes. |
+| 422 | `NAV_CSV_LINE_ENDING` / `NAV_CSV_CELL_TOO_LONG` / `NAV_CSV_QUOTING` | Reine CR-Zeilenenden, eine zu lange Zelle oder fehlerhafte Anführungszeichen (mit Zeile). |
 | 429 | `NAV_RATE_LIMITED` | Zu viele Anfragen. Die Wartezeit steht in `Retry-After`. |
 
 ## Beispiel mit curl
@@ -280,10 +314,31 @@ wird nie gelesen.
   - `ex_date`, `jump_reason`;
   - Herkunft: `source`, `batch_id`, `submitted_by`, `approved_by`, `created_at`.
 - `total_return_gap`: `None`, wenn die Reihe als Gesamtrendite zugelassen ist. Sonst `price_return`
-  (TR-Regel #1177: PR ohne Ausschüttungen).
+  (TR-Regel #1177 und H-352: PR ohne Ausschüttungen oder ohne `distributions_complete: true`).
+- `distributions_complete`: die Angabe der Firma (`True`, `False` oder `None`).
 - `total_return_index()`: Gesamtrendite-Index exakt als `Fraction`, Start 1. Ohne Zulassung wird
   `ValueError` ausgelöst.
 - `calendar_source(datum)`: Quellenangabe mit erklärtem Kalender
   (`nav:<ISIN>@<Kalender>[;fundstelle=…;ab=…]`), lesbar mit
   `services.market_data.return_provenance.series_calendar`.
 - `state_sha256`, `version`: Prüfwert und Version der Reihe, für Snapshots und Nachvollzug.
+
+## Betrieb: doppelte ISIN je Mandant
+
+Die Migration `f2a6c9e4b8d1` legt den Index `ux_products_tenant_isin_active` an: eine aktive ISIN je
+Mandant (gemeinsamer Katalog als eigener Bereich). Auf PostgreSQL gab es vorher keinen ISIN-Index;
+Doppel innerhalb eines Mandanten sind dort möglich (z. B. Übernahme von Referenzdaten, gleichzeitige
+Anlage). Vor jeder Änderung prüft die Migration das. Bei Doppeln bricht sie ab und nennt je Fall
+Mandant, ISIN und Anzahl; es wird nichts geändert und nichts gelöscht (PostgreSQL-DDL ist
+transaktional).
+
+Lösung je gemeldetem Fall:
+
+1. Die Produkte der ISIN im Mandanten auflisten (`SELECT id, product_name, internal_product_id,
+   created_at FROM products WHERE COALESCE(tenant_id, '') = '<Mandant>' AND isin = '<ISIN>' AND
+   deleted_at IS NULL`).
+2. Mit der Firma klären, welches Produkt gilt. Das andere in Ares unter «Produkte» löschen (setzt
+   `deleted_at`, Daten bleiben erhalten) oder seine ISIN berichtigen.
+3. Die Migration erneut starten.
+
+Auf SQLite war die ISIN vorher global eindeutig; dort kann kein Doppel entstehen.

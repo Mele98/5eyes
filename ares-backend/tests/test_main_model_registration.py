@@ -447,7 +447,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "c6bd25e5fcfea993dcdd595aa6b56de9b50d4aef775823d68
 # POST /products (ISIN je Tenant, P1-6) geaendert; kein Feld entfernt, kein
 # bestehender Pfad geaendert (api/openapi.json per export_openapi.py, TS-Typen
 # per gen-api-types). Vorher 155547f0...8fa6.
-GOLDEN_OPENAPI_SHA256 = "c813dec1562bd5dc37decf4b56701b79059c1ade950bfb08dee1e0115a09153a"
+# H-352 P2-3: Feld distributions_complete im JSON-Schema von Probelauf und
+# Einreichen (api/openapi.json: 14 hinzugefuegte Zeilen, 0 entfernte; TS-Typen
+# per gen-api-types). Vorher c813dec1...153a.
+GOLDEN_OPENAPI_SHA256 = "c2127b05be2afe5d27df137ecb5af38be071366b358b6e8b988c4732836eaeb9"
 
 _PROBE = """
 import hashlib, json

@@ -28319,6 +28319,8 @@ export interface operations {
             content: {
                 "application/json": {
                     currency: string;
+                    /** @description Nur Basis PR: Ausschüttungen im Zeitraum vollständig erfasst (ja/nein). Pflicht, sobald die Reihe Ausschüttungen enthält; ohne «ja» keine Gesamtrendite. */
+                    distributions_complete?: boolean | null;
                     /**
                      * @default auto
                      * @enum {string}
@@ -28450,6 +28452,8 @@ export interface operations {
             content: {
                 "application/json": {
                     currency: string;
+                    /** @description Nur Basis PR: Ausschüttungen im Zeitraum vollständig erfasst (ja/nein). Pflicht, sobald die Reihe Ausschüttungen enthält; ohne «ja» keine Gesamtrendite. */
+                    distributions_complete?: boolean | null;
                     /**
                      * @default auto
                      * @enum {string}

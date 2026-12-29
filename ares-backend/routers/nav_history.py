@@ -11,8 +11,8 @@ wie die Vier-Augen-Endpunkte (ein Modul fuer die versionierten Schnittstellen).
 
 * Angemeldete Personen (Sitzungstoken); der Mandant kommt aus der Anmeldung,
   nie aus dem Auftrag.
-* Probelauf, Lesen und Export: Produktdatenpflege (Firmen-Admin, Portfolio
-  Management). Einreichen: Firmen-Admin; es entsteht ein Vier-Augen-Antrag
+* Probelauf, Lesen, Export und Einreichen: nur Firmen-Admin (Rolle ``admin``,
+  H-352 P3-8; ``super_admin`` gesperrt); es entsteht ein Vier-Augen-Antrag
   ``nav_history_import``, den eine zweite Person ueber
   ``/admin/dual-control/requests/{id}/approve`` freigibt -- erst dann wird
   geschrieben (alles oder nichts).
@@ -21,7 +21,7 @@ wie die Vier-Augen-Endpunkte (ein Modul fuer die versionierten Schnittstellen).
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Header, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
@@ -37,6 +37,16 @@ from services.audit import log as audit_log
 from services.auth import _resolve_tenant_id_for_user, require_admin
 
 router = APIRouter(prefix="/nav-history/v1", tags=["NAV-Historie eigener Fonds"])
+
+
+def require_firm_admin(current_user: User = Depends(require_admin)) -> User:
+    """H-352 P3-8: NAV-Historien sind Firmendaten. Nur der Firmen-Admin (Rolle
+    ``admin``) handelt, im Mandanten seiner Anmeldung. Die Plattformrolle
+    ``super_admin`` ist gesperrt: im Mehrfirmenbetrieb liesse ``require_admin``
+    sie zu, sie haette aber keinen ausdruecklich gewaehlten Mandanten."""
+    if current_user.role != "admin":
+        raise HTTPException(status_code=403, detail=nav.message("NAV_FIRM_ADMIN_ONLY"))
+    return current_user
 
 _CALENDAR_SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["calendar", "reference", "valid_from"],
@@ -67,6 +77,10 @@ _METADATA_PROPERTIES = {
     "nav_frequency": {"type": "string", "enum": list(nav.NAV_FREQUENCIES)},
     "return_basis": {"type": "string", "enum": list(nav.NAV_RETURN_BASES)},
     "source": {"type": "string", "maxLength": nav.MAX_SOURCE_LENGTH},
+    "distributions_complete": {"type": ["boolean", "null"],
+                               "description": "Nur Basis PR: Ausschüttungen im Zeitraum vollständig erfasst (ja/nein). "
+                                              "Pflicht, sobald die Reihe Ausschüttungen enthält; ohne «ja» keine "
+                                              "Gesamtrendite."},
     "valuation_calendars": {"type": "array", "minItems": 1, "items": _CALENDAR_SCHEMA},
     "mode": {"type": "string", "enum": ["auto", "replace"], "default": "auto"},
 }
@@ -140,13 +154,13 @@ def _dry_run(db: Session, user: User, batch: nav.ParsedBatch) -> dict:
 
 
 @router.get("/template.csv", summary="CSV-Vorlage (Kopfzeile)")
-def template(user: User = Depends(require_admin)) -> Response:
+def template(user: User = Depends(require_firm_admin)) -> Response:
     return Response(nav.template_csv(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": 'attachment; filename="nav-vorlage.csv"'})
 
 
 @router.post("/dry-run", summary="Probelauf (JSON): prüfen, nichts schreiben", openapi_extra=_JSON_BODY)
-async def dry_run(request: Request, user: User = Depends(require_admin),
+async def dry_run(request: Request, user: User = Depends(require_firm_admin),
                   db: Session = Depends(get_db)) -> dict:
     nav.check_rate_limit(db, user)
     batch, _raw = await _json_batch(request)
@@ -154,7 +168,7 @@ async def dry_run(request: Request, user: User = Depends(require_admin),
 
 
 @router.post("/dry-run/csv", summary="Probelauf (CSV): prüfen, nichts schreiben", openapi_extra=_CSV_BODY)
-async def dry_run_csv(request: Request, user: User = Depends(require_admin),
+async def dry_run_csv(request: Request, user: User = Depends(require_firm_admin),
                       db: Session = Depends(get_db)) -> dict:
     nav.check_rate_limit(db, user)
     batch, _raw = await _csv_batch(request)
@@ -184,7 +198,7 @@ def _stage(db: Session, user: User, batch: nav.ParsedBatch, raw: bytes, key: str
              openapi_extra={**_JSON_BODY, **_IDEMPOTENCY})
 async def create_import(request: Request, idempotency_key: str | None = Header(default=None, alias="Idempotency-Key",
                                                                                include_in_schema=False),
-                        user: User = Depends(require_admin), db: Session = Depends(get_db)) -> Response:
+                        user: User = Depends(require_firm_admin), db: Session = Depends(get_db)) -> Response:
     nav.check_rate_limit(db, user)
     batch, raw = await _json_batch(request)
     return _stage(db, user, batch, raw, idempotency_key)
@@ -195,14 +209,14 @@ async def create_import(request: Request, idempotency_key: str | None = Header(d
 async def create_import_csv(request: Request,
                             idempotency_key: str | None = Header(default=None, alias="Idempotency-Key",
                                                                  include_in_schema=False),
-                            user: User = Depends(require_admin), db: Session = Depends(get_db)) -> Response:
+                            user: User = Depends(require_firm_admin), db: Session = Depends(get_db)) -> Response:
     nav.check_rate_limit(db, user)
     batch, raw = await _csv_batch(request)
     return _stage(db, user, batch, raw, idempotency_key)
 
 
 @router.get("/imports", summary="Importaufträge des Mandanten")
-def list_imports(status: str | None = None, user: User = Depends(require_admin),
+def list_imports(status: str | None = None, user: User = Depends(require_firm_admin),
                  db: Session = Depends(get_db)) -> dict:
     query = db.query(FundNavImportBatch).filter(FundNavImportBatch.tenant_id == _tenant(user))
     items = [nav.batch_out(db, b) for b in
@@ -215,7 +229,7 @@ def list_imports(status: str | None = None, user: User = Depends(require_admin),
 
 
 @router.get("/imports/{batch_id}", summary="Importauftrag mit Prüfbericht")
-def read_import(batch_id: str, user: User = Depends(require_admin),
+def read_import(batch_id: str, user: User = Depends(require_firm_admin),
                 db: Session = Depends(get_db)) -> dict:
     return nav.batch_out(db, nav._batch_for(db, _tenant(user), batch_id))
 
@@ -228,25 +242,26 @@ def _series_out(db: Session, series: FundNavSeries) -> dict:
         .filter(FundNavPoint.series_id == series.id, FundNavPoint.tenant_id == series.tenant_id).one())
     return {"id": series.id, "product_id": series.product_id, "version": series.version,
             "state_sha256": series.state_sha256, "points": int(count), "first_date": first, "last_date": last,
-            "total_return_admissible": nav.total_return_admissible(series.return_basis, int(distributions or 0)),
+            "total_return_admissible": nav.total_return_admissible(series.return_basis, int(distributions or 0),
+                                                                 series.distributions_complete),
             "updated_at": series.updated_at, "metadata": nav.series_metadata(db, series)}
 
 
 @router.get("/series", summary="Gespeicherte Reihen des Mandanten")
-def list_series(user: User = Depends(require_admin), db: Session = Depends(get_db)) -> dict:
+def list_series(user: User = Depends(require_firm_admin), db: Session = Depends(get_db)) -> dict:
     rows = (db.query(FundNavSeries).filter(FundNavSeries.tenant_id == _tenant(user))
             .order_by(FundNavSeries.updated_at.desc()).limit(500).all())
     return {"items": [_series_out(db, s) for s in rows]}
 
 
 @router.get("/series/{series_id}", summary="Reihe mit Angaben")
-def read_series(series_id: str, user: User = Depends(require_admin),
+def read_series(series_id: str, user: User = Depends(require_firm_admin),
                 db: Session = Depends(get_db)) -> dict:
     return _series_out(db, nav.series_for(db, _tenant(user), series_id))
 
 
 @router.get("/series/{series_id}/export.csv", summary="Export der Werte (CSV nach Vorlage)")
-def export_series(series_id: str, user: User = Depends(require_admin),
+def export_series(series_id: str, user: User = Depends(require_firm_admin),
                   db: Session = Depends(get_db)) -> Response:
     nav.check_rate_limit(db, user)
     series = nav.series_for(db, _tenant(user), series_id)

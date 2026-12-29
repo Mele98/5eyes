@@ -17,8 +17,13 @@ Vier neue, strikt tenant-gebundene Tabellen (``models/nav_history.py``):
 
 ``products``: ISIN eindeutig je Tenant (``ux_products_tenant_isin_active``;
 gemeinsamer Katalog = Bereich ''). Auf PostgreSQL gab es keinen globalen
-ISIN-Index (nur im SQLite-Bootstrap, dort entfernt der Runtime-Patch ihn);
-bestehende Daten erfuellen den neuen Index immer.
+ISIN-Index (nur im SQLite-Bootstrap, dort entfernt der Runtime-Patch ihn).
+H-352 P2-4: Auf PostgreSQL koennen deshalb Doppel je Mandant bestehen
+(Referenzdaten-Uebernahme ohne Konfliktpruefung, gleichzeitige Anlage). Vor
+jeder Aenderung prueft ``assert_no_isin_duplicates`` das und bricht mit
+Klartext ab (Mandant, ISIN, Anzahl, Loesungsweg im Runbook
+docs/api/nav-import.md, «Betrieb: doppelte ISIN je Mandant»); es wird nichts
+geaendert und nichts geloescht.
 
 Postgres-RLS: alle vier Tabellen strikt (``tenant_isolation`` wie
 ``services/postgres_rls.py::rls_policy_sql``), hier eingefroren wie in
@@ -57,7 +62,62 @@ def _is_postgres() -> bool:
     return op.get_context().dialect.name.startswith("postgresql")
 
 
+ISIN_DUPLICATES_SQL = (
+    "SELECT COALESCE(tenant_id, '') AS tenant, isin, COUNT(*) AS n FROM products "
+    f"WHERE {_ISIN_WHERE} GROUP BY COALESCE(tenant_id, ''), isin HAVING COUNT(*) > 1 "
+    "ORDER BY COALESCE(tenant_id, ''), isin"
+)
+RUNBOOK = "docs/api/nav-import.md, Abschnitt «Betrieb: doppelte ISIN je Mandant»"
+
+
+def isin_duplicates(bind) -> list[tuple[str, str, int]]:
+    """Aktive Produkte mit gleicher ISIN im selben Mandanten (gemeinsamer
+    Katalog = ''): ``[(Mandant, ISIN, Anzahl)]``."""
+    if not sa.inspect(bind).has_table("products"):
+        return []
+    return [(str(r[0]), str(r[1]), int(r[2])) for r in bind.execute(sa.text(ISIN_DUPLICATES_SQL))]
+
+
+def assert_no_isin_duplicates(bind) -> None:
+    """H-352 P2-4: Vorpruefung des Unique-Index, vor jeder Aenderung."""
+    duplicates = isin_duplicates(bind)
+    if not duplicates:
+        return
+    cases = "; ".join(f"Mandant {t or '(gemeinsamer Katalog)'}: ISIN {i} {n}-mal aktiv" for t, i, n in duplicates[:50])
+    more = f"; und {len(duplicates) - 50} weitere" if len(duplicates) > 50 else ""
+    raise RuntimeError(
+        f"Migration f2a6c9e4b8d1 abgebrochen, nichts geaendert: {len(duplicates)} ISIN sind je Mandant nicht "
+        f"eindeutig ({cases}{more}). Vor dem Upgrade je Fall ein Produkt als geloescht markieren oder die ISIN "
+        f"berichtigen, siehe {RUNBOOK}."
+    )
+
+
+def _offline_guard_sql() -> str:
+    """Offline (``alembic upgrade --sql``): dieselbe Vorpruefung als
+    SQL-Block, der beim Einspielen mit Klartext abbricht, statt still
+    uebersprungen zu werden (Muster BT-18 c5a8e3f2b7d4)."""
+    text = (f"Migration f2a6c9e4b8d1 abgebrochen, nichts geaendert: Mandant %: ISIN % %-mal aktiv "
+            f"(ISIN je Mandant nicht eindeutig). Vor dem Upgrade je Fall ein Produkt als geloescht markieren "
+            f"oder die ISIN berichtigen, siehe {RUNBOOK}.").replace("'", "''")
+    return ("DO $$ DECLARE r record; BEGIN " + ISIN_DUPLICATES_SQL.replace(
+                "SELECT COALESCE(tenant_id, '') AS tenant, isin, COUNT(*) AS n FROM products ",
+                "SELECT COALESCE(tenant_id, '') AS tenant, isin, COUNT(*) AS n INTO r FROM products ")
+            + f" LIMIT 1; IF FOUND THEN RAISE EXCEPTION '{text}', r.tenant, r.isin, r.n; END IF; END $$;")
+
+
 def upgrade() -> None:
+    offline = bool(getattr(op.get_context(), "as_sql", False))
+    if _is_postgres():
+        # products steht unter FORCE RLS: Vorpruefung ueber alle Mandanten nur
+        # mit Operator-Bypass (nur in dieser Transaktion).
+        op.execute("SET LOCAL app.rls_bypass = 'on'")
+        if offline:
+            op.execute(_offline_guard_sql())
+        else:
+            assert_no_isin_duplicates(op.get_bind())
+        op.execute("SET LOCAL app.rls_bypass = 'off'")
+    elif not offline:
+        assert_no_isin_duplicates(op.get_bind())
     op.create_table(
         SERIES,
         sa.Column("id", sa.String(), nullable=False),
@@ -69,6 +129,7 @@ def upgrade() -> None:
         sa.Column("nav_frequency", sa.String(), nullable=False),
         sa.Column("return_basis", sa.String(), nullable=False),
         sa.Column("source", sa.String(), nullable=False),
+        sa.Column("distributions_complete", sa.Boolean(), nullable=True),
         sa.Column("state_sha256", sa.String(64), nullable=False),
         sa.Column("version", sa.Integer(), nullable=False),
         sa.Column("created_at", sa.String(), nullable=False),

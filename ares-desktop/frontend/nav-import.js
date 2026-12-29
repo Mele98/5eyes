@@ -21,6 +21,9 @@
   var CALENDARS = [['XSWX', 'Bankwerktage SIX Swiss Exchange'], ['XETR', 'Börsentage Xetra'],
     ['XLON', 'Börsentage London Stock Exchange'], ['XNYS', 'Börsentage New York Stock Exchange'],
     ['NAV-CAL:CALENDAR_DAYS', 'jeder Kalendertag']];
+  var COMPLETE = [['', 'keine Angabe'], ['true', 'ja, alle Ausschüttungen erfasst'], ['false', 'nein']];
+  // H-352: Tabellenzellen mit Abstand, alle Spalten linksbuendig.
+  var CELL = 'padding:4px 8px;text-align:left;vertical-align:top';
   var STATUS = {staged: 'wartet auf zweite Person', applied: 'geschrieben', rejected: 'abgelehnt/zurückgezogen',
     expired: 'abgelaufen', unchanged: 'nichts zu tun'};
 
@@ -98,11 +101,55 @@
     return 'ui-' + Array.prototype.map.call(bytes, function(b){ return ('0' + b.toString(16)).slice(-2); }).join('');
   }
 
+  // H-352: Etikett und Feld als Raster (Etikett links, Feld rechts, mit Abstand).
+  var fieldCount = 0;
   function field(parent, label, input){
-    var wrap = el('label', label, {'style': 'display:block;margin-top:6px;font-size:12px'});
+    var id = input.id || ('nav-f-' + (++fieldCount));
+    var target = input.querySelector ? (input.querySelector('input,select') || input) : input;
+    if (!target.id) target.id = id;
+    parent.appendChild(el('label', label, {'for': target.id, 'style': 'font-size:12px;padding-top:4px'}));
+    parent.appendChild(input);
+    return target;
+  }
+
+  // H-352: breite Tabellen scrollen in der Maske, statt ueber den Rand zu ragen.
+  function scroller(table){
+    // width:0 + min-width:100%: traegt nichts zur Mindestbreite der Maske bei
+    // und fuellt doch deren ganze Breite.
+    var wrap = el('div', null, {'style': 'width:0;min-width:100%;overflow-x:auto'});
+    wrap.appendChild(table);
+    return wrap;
+  }
+
+  function th(label){ return el('th', label, {'style': CELL}); }
+  function td(value){ return el('td', value, {'style': CELL}); }
+
+  // H-352: Datum als Text TT.MM.JJJJ (unabhaengig von der Browsersprache),
+  // geprueft und als JJJJ-MM-TT gesendet; leer/ungueltig -> null.
+  function isoFromSwiss(value){
+    var m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(String(value || '').trim());
+    if (!m) return null;
+    var d = new Date(Date.UTC(+m[3], +m[2] - 1, +m[1]));
+    if (d.getUTCFullYear() !== +m[3] || d.getUTCMonth() !== +m[2] - 1 || d.getUTCDate() !== +m[1]) return null;
+    return m[3] + '-' + m[2] + '-' + m[1];
+  }
+
+  // H-352: eigener deutscher Dateiknopf statt «Choose File / No file chosen».
+  function filePicker(){
+    var wrap = el('span', null, {'style': 'display:inline-flex;gap:8px;align-items:center'});
+    var input = el('input', null, {'type': 'file', 'name': 'file', 'accept': '.csv,text/csv', 'id': 'nav-file',
+      'style': 'position:absolute;width:1px;height:1px;opacity:0;pointer-events:none', 'tabindex': '-1',
+      'aria-hidden': 'true'});
+    var button = el('button', 'Datei wählen', {'type': 'button', 'class': 'btn', 'id': 'nav-file-button'});
+    var name = el('span', 'Keine Datei gewählt', {'id': 'nav-file-name', 'aria-live': 'polite'});
+    button.addEventListener('click', function(){ input.click(); });
+    input.addEventListener('change', function(){
+      name.textContent = input.files && input.files[0] ? input.files[0].name : 'Keine Datei gewählt';
+    });
     wrap.appendChild(input);
-    parent.appendChild(wrap);
-    return input;
+    wrap.appendChild(button);
+    wrap.appendChild(name);
+    return {wrap: wrap, input: input, button: button};
   }
 
   function select(name, options, value){
@@ -121,11 +168,15 @@
     var share = {};
     if (v('isin')) share.isin = v('isin');
     if (v('internal_id')) share.internal_id = v('internal_id');
-    return {
+    var out = {
       share_class: share, currency: v('currency').toUpperCase(), nav_frequency: v('nav_frequency'),
       return_basis: v('return_basis'), source: v('source'), mode: v('mode'),
-      valuation_calendars: [{calendar: v('calendar'), reference: v('reference'), valid_from: v('valid_from')}]
+      valuation_calendars: [{calendar: v('calendar'), reference: v('reference'),
+        valid_from: isoFromSwiss(v('valid_from')) || v('valid_from')}]
     };
+    // H-352 P2-3: Angabe «Ausschuettungen vollstaendig» nur bei Basis PR.
+    if (out.return_basis === 'PR' && v('distributions_complete')) out.distributions_complete = v('distributions_complete') === 'true';
+    return out;
   }
 
   function renderReport(box, report, heading){
@@ -133,34 +184,41 @@
     if (!report) return;
     var s = report.summary || {};
     box.appendChild(el('h3', heading));
-    var line = report.ok
-      ? 'Keine Fehler. ' + (report.mode_label ? 'Wirkung: ' + report.mode_label + '. ' : '')
-      : (report.message || 'Der Auftrag enthält Fehler; nichts wurde gespeichert.') + ' ';
-    line += s.rows + ' Zeilen; neu ' + s.added + ', geändert ' + s.changed + ', entfernt ' + s.removed
-      + ', unverändert ' + s.unchanged + '.';
+    var line;
+    if (report.ok) {
+      line = 'Keine Fehler. ' + (report.mode_label ? 'Wirkung: ' + report.mode_label + '. ' : '') +
+        s.rows + ' Zeilen; neu ' + s.added + ', geändert ' + s.changed + ', entfernt ' + s.removed +
+        ', unverändert ' + s.unchanged + '.';
+    } else {
+      // H-352: Wirkung («neu n») nur bei einem fehlerfreien Auftrag.
+      line = (report.message || 'Der Auftrag enthält Fehler; nichts wurde gespeichert.') + ' ' + s.rows +
+        ' Zeilen geprüft.';
+    }
     box.appendChild(el('p', line, {'id': 'nav-report-summary'}));
     if (report.share_class) {
       box.appendChild(el('p', 'Anteilsklasse: ' + report.share_class.product_name + ' (' +
         (report.share_class.isin || report.share_class.internal_id || '') + ', ' + report.share_class.currency + ')'));
     }
-    if (report.total_return && report.total_return.message) box.appendChild(el('p', report.total_return.message));
-    var issues = report.issues || [];
+    var trText = report.total_return && report.total_return.message;
+    if (trText) box.appendChild(el('p', trText));
+    // H-352: derselbe Hinweis nicht ein zweites Mal als Zeile «Auftrag».
+    var issues = (report.issues || []).filter(function(i){ return !(i.row == null && trText && i.message === trText); });
     if (!issues.length) return;
     var table = el('table', null, {'class': 'data-table', 'id': 'nav-report-issues'});
     var head = el('tr');
-    ['Zeile', 'Datum', 'Art', 'Grund'].forEach(function(h){ head.appendChild(el('th', h)); });
+    ['Zeile', 'Datum', 'Art', 'Grund'].forEach(function(h){ head.appendChild(th(h)); });
     table.appendChild(head);
     issues.forEach(function(i){
       var row = el('tr');
-      row.appendChild(el('td', i.row == null ? 'Auftrag' : i.row));
-      row.appendChild(el('td', i.date ? i.date.split('-').reverse().join('.') : ''));
-      var kind = el('td', i.severity === 'error' ? 'Fehler' : 'Hinweis');
+      row.appendChild(td(i.row == null ? 'Auftrag' : i.row));
+      row.appendChild(td(i.date ? i.date.split('-').reverse().join('.') : ''));
+      var kind = td(i.severity === 'error' ? 'Fehler' : 'Hinweis');
       kind.style.color = i.severity === 'error' ? 'var(--err,#b42318)' : 'inherit';
       row.appendChild(kind);
-      row.appendChild(el('td', i.message));
+      row.appendChild(td(i.message));
       table.appendChild(row);
     });
-    box.appendChild(table);
+    box.appendChild(scroller(table));
   }
 
   function renderForm(panel, msg, reportBox, reload){
@@ -174,26 +232,40 @@
       download(BASE + '/template.csv', 'nav-vorlage.csv').catch(function(e){ setMessage(msg, problemOf(e).text, false); });
     });
     card.appendChild(template);
-    var form = el('form', null, {'id': 'nav-form'});
+    var form = el('form', null, {'id': 'nav-form', 'style':
+      'display:grid;grid-template-columns:max-content minmax(240px,420px);gap:8px 14px;align-items:start;margin-top:10px'});
     field(form, 'ISIN der Anteilsklasse', text('isin', 'CH…'));
     field(form, 'oder interne Produkt-ID', text('internal_id'));
     field(form, 'Währung', text('currency', 'ISO-Code, 3 Buchstaben'));
     field(form, 'NAV-Rhythmus', select('nav_frequency', FREQUENCIES, 'daily'));
     field(form, 'Basis', select('return_basis', BASES, 'PR'));
+    field(form, 'Ausschüttungen vollständig (nur PR)', select('distributions_complete', COMPLETE, ''));
     field(form, 'Herkunft der Werte', text('source', 'z. B. Fondsleitung, NAV-Mitteilung'));
     field(form, 'Bewertungskalender', select('calendar', CALENDARS, 'XSWX'));
     field(form, 'Fundstelle (Fondsvertrag/Prospekt)', text('reference', 'z. B. Fondsvertrag § 16'));
-    field(form, 'Kalender gültig ab', el('input', null, {'type': 'date', 'name': 'valid_from'}));
+    var validFrom = field(form, 'Kalender gültig ab', el('input', null, {'type': 'text', 'name': 'valid_from',
+      'inputmode': 'numeric', 'autocomplete': 'off', 'placeholder': 'TT.MM.JJJJ', 'maxlength': '10'}));
     field(form, 'Wirkung', select('mode', MODES, 'auto'));
-    var file = field(form, 'CSV-Datei', el('input', null, {'type': 'file', 'name': 'file', 'accept': '.csv,text/csv'}));
+    var picker = filePicker();
+    form.appendChild(el('label', 'CSV-Datei', {'for': 'nav-file-button', 'style': 'font-size:12px;padding-top:4px'}));
+    form.appendChild(picker.wrap);
+    var file = picker.input;
     var dry = el('button', 'Probelauf', {'type': 'button', 'class': 'btn', 'id': 'nav-dry-run'});
     var submit = el('button', 'Einreichen (Vier-Augen)', {'type': 'button', 'class': 'btn btn-primary', 'id': 'nav-submit'});
-    form.appendChild(dry);
-    form.appendChild(submit);
+    var actions = el('div', null, {'style': 'grid-column:2;display:flex;gap:8px'});
+    actions.appendChild(dry);
+    actions.appendChild(submit);
+    form.appendChild(actions);
     card.appendChild(form);
     panel.appendChild(card);
 
     function payload(){
+      var given = String(validFrom.value || '').trim();
+      validFrom.removeAttribute('aria-invalid');
+      if (given && !isoFromSwiss(given)) {
+        validFrom.setAttribute('aria-invalid', 'true');
+        throw new Error('«Kalender gültig ab» bitte als TT.MM.JJJJ angeben, z. B. 01.01.2020.');
+      }
       if (!file.files || !file.files[0]) throw new Error('Bitte eine CSV-Datei wählen.');
       var data = new FormData();
       data.append('metadata', JSON.stringify(metadataOf(form)));
@@ -263,6 +335,9 @@
     var listed = await reload();
     if (saved && listed !== true) textOut = 'Entscheid gespeichert; Liste nicht aktualisiert.';
     setMessage(msg, textOut, ok);
+    // H-352: die Liste wird neu aufgebaut -- der Fokus bleibt in der Maske
+    // (Meldung), statt auf das Seitenbanner zu springen.
+    msg.focus();
   }
 
   function renderImports(box, items, msg, reload){
@@ -270,21 +345,21 @@
     if (!items.length) { box.appendChild(el('p', 'Keine Importaufträge.')); return; }
     var table = el('table', null, {'class': 'data-table', 'id': 'nav-imports'});
     var head = el('tr');
-    ['Eingereicht', 'Von', 'Wirkung', 'Werte', 'Neu/geändert/entfernt', 'Status', 'Prüfwert', ''].forEach(function(h){
-      head.appendChild(el('th', h));
+    ['Eingereicht', 'Von', 'Wirkung', 'Werte', 'Neu / geändert / entfernt', 'Status', 'Prüfwert', ''].forEach(function(h){
+      head.appendChild(th(h));
     });
     table.appendChild(head);
     var me = currentUserId();
     items.forEach(function(item){
       var row = el('tr');
-      row.appendChild(el('td', stamp(item.submitted_at)));
-      row.appendChild(el('td', item.submitted_by_name || item.submitted_by));
-      row.appendChild(el('td', item.mode_label || item.mode));
-      row.appendChild(el('td', item.rows));
-      row.appendChild(el('td', item.added + ' / ' + item.changed + ' / ' + item.removed));
-      row.appendChild(el('td', STATUS[item.status] || item.status));
-      row.appendChild(el('td', String(item.series_state_after || '').slice(0, 12)));
-      var cell = el('td');
+      row.appendChild(td(stamp(item.submitted_at)));
+      row.appendChild(td(item.submitted_by_name || item.submitted_by));
+      row.appendChild(td(item.mode_label || item.mode));
+      row.appendChild(td(item.rows));
+      row.appendChild(td(item.added + ' / ' + item.changed + ' / ' + item.removed));
+      row.appendChild(td(STATUS[item.status] || item.status));
+      row.appendChild(td(String(item.series_state_after || '').slice(0, 12)));
+      var cell = td(null);
       if (item.status === 'staged' && item.dual_control_request_id) {
         if (item.submitted_by !== me) {
           cell.appendChild(confirmButton('Freigeben', 'Prüfwert ' + String(item.series_state_after || '').slice(0, 12) +
@@ -297,7 +372,7 @@
       row.appendChild(cell);
       table.appendChild(row);
     });
-    box.appendChild(table);
+    box.appendChild(scroller(table));
   }
 
   function renderSeries(box, items, msg){
@@ -306,20 +381,21 @@
     var table = el('table', null, {'class': 'data-table', 'id': 'nav-series'});
     var head = el('tr');
     ['Anteilsklasse', 'Werte', 'Von', 'Bis', 'Basis', 'Gesamtrendite', 'Version', ''].forEach(function(h){
-      head.appendChild(el('th', h));
+      head.appendChild(th(h));
     });
     table.appendChild(head);
     items.forEach(function(s){
       var row = el('tr');
       var share = s.metadata.share_class;
-      row.appendChild(el('td', share.isin || share.internal_id || s.product_id));
-      row.appendChild(el('td', s.points));
-      row.appendChild(el('td', s.first_date ? s.first_date.split('-').reverse().join('.') : ''));
-      row.appendChild(el('td', s.last_date ? s.last_date.split('-').reverse().join('.') : ''));
-      row.appendChild(el('td', s.metadata.return_basis));
-      row.appendChild(el('td', s.total_return_admissible ? 'zulässig' : 'nicht zulässig (keine Ausschüttungen)'));
-      row.appendChild(el('td', s.version));
-      var cell = el('td');
+      row.appendChild(td(share.isin || share.internal_id || s.product_id));
+      row.appendChild(td(s.points));
+      row.appendChild(td(s.first_date ? s.first_date.split('-').reverse().join('.') : ''));
+      row.appendChild(td(s.last_date ? s.last_date.split('-').reverse().join('.') : ''));
+      row.appendChild(td(s.metadata.return_basis));
+      row.appendChild(td(s.total_return_admissible ? 'zulässig'
+        : 'nicht zulässig (Ausschüttungen fehlen oder nicht als vollständig angegeben)'));
+      row.appendChild(td(s.version));
+      var cell = td(null);
       var exportBtn = el('button', 'Export CSV', {'type': 'button', 'class': 'btn'});
       exportBtn.addEventListener('click', function(){
         download(BASE + '/series/' + encodeURIComponent(s.id) + '/export.csv', 'nav-' + (share.isin || s.id) + '.csv')
@@ -329,7 +405,7 @@
       row.appendChild(cell);
       table.appendChild(row);
     });
-    box.appendChild(table);
+    box.appendChild(scroller(table));
   }
 
   async function loadNavImport(){
@@ -337,7 +413,7 @@
     if (!panel) return;
     clear(panel);
     panel.appendChild(el('h2', 'NAV-Historie eigener Fonds'));
-    var msg = el('p', '', {'id': 'nav-message', 'role': 'status'});
+    var msg = el('p', '', {'id': 'nav-message', 'role': 'status', 'tabindex': '-1'});
     panel.appendChild(msg);
     var reportBox = el('div', null, {'id': 'nav-report'});
     var imports = el('div', null, {'id': 'nav-imports-box'});

@@ -128,7 +128,11 @@ def body(rows, **over):
     basis = "PR" if any(isinstance(r, dict) and r.get("distribution") for r in rows) else "TR"
     out = {"share_class": {"isin": ISIN}, "currency": "CHF", "nav_frequency": "daily", "return_basis": basis,
            "source": "Fondsleitung, Monatsreporting", "valuation_calendars": [SIX], "rows": rows}
+    if basis == "PR":  # H-352 P2-3: Angabe Pflicht, sobald Ausschuettungen erfasst sind
+        out["distributions_complete"] = True
     out.update(over)
+    if out.get("return_basis") == "TR" or out.get("distributions_complete", True) is None:
+        out.pop("distributions_complete", None)
     return out
 
 
@@ -769,7 +773,7 @@ def test_csv_template_and_parsing(env):
     call, _ = env
     template = call("adm-a", "GET", "/nav-history/v1/template.csv")
     assert template.status_code == 200 and template.content == b"date;nav;distribution;ex_date;jump_reason\n"
-    ok = _csv_call(call, "/nav-history/v1/dry-run/csv", _meta(return_basis="PR"),
+    ok = _csv_call(call, "/nav-history/v1/dry-run/csv", _meta(return_basis="PR", distributions_complete=True),
                    "\ufeffdate;nav;distribution;ex_date;jump_reason\r\n2022-03-07;100.00;;;\r\n\r\n"
                    "2022-03-08;99.50;0.40;;\r\n".encode())
     assert ok.status_code == 200 and ok.json()["ok"] is True, ok.text

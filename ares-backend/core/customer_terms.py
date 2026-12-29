@@ -1715,7 +1715,14 @@ NAV_IMPORT_MESSAGES = {
     "NAV_DATE_NOT_ASCENDING": "Datum nicht aufsteigend: {date} liegt nicht nach {previous}.",
     "NAV_DATE_BEFORE_CALENDAR": "Für den {date} ist kein Bewertungskalender erfasst (erster ab {valid_from}).",
     "NAV_DATE_NOT_VALUATION_DAY": "Der {date} ist laut Bewertungskalender ({calendar}) kein Bewertungstag.",
-    "NAV_CALENDAR_UNPROVEN": "Für das Jahr {year} ist der Kalender ({calendar}) nicht belegt; der Wert ist nicht prüfbar.",
+    "NAV_CALENDAR_UNPROVEN": ("Kalender ({calendar}) für den {date} nicht belegt (Jahr {year} ausserhalb des "
+                              "belegten Kalenders); der Wert ist nicht prüfbar."),
+    # H-352: Schliesstag ohne Beleg («Beleg offen») -- belegt nur der eigene Wert.
+    "NAV_DAY_SELF_EVIDENCED": ("Die Schliessung ({calendar}) am {date} ist nicht belegt; der NAV dieses Tages "
+                               "belegt ihn als Bewertungstag der Reihe."),
+    "NAV_DAY_UNDETERMINED": ("Die Schliessung ({calendar}) am {date} ist nicht belegt und für diesen Tag ist kein NAV "
+                             "erfasst; der Tag zählt weder als Lücke noch als Schliesstag."),
+    "NAV_PERIOD_DUPLICATE": "Zwei Werte in {period} ({previous} und {date}) bei NAV-Rhythmus {frequency}.",
     # Zeile: Werte
     "NAV_VALUE_MISSING": "NAV fehlt.",
     "NAV_VALUE_FORMAT": ("NAV im Dezimalformat mit Punkt angeben, z. B. 104.25: ohne Tausendertrennzeichen "
@@ -1731,6 +1738,13 @@ NAV_IMPORT_MESSAGES = {
     "NAV_DISTRIBUTION_NOT_BELOW_NAV": "Ausschüttung ({distribution}) ist nicht kleiner als der vorherige NAV ({previous_nav}).",
     "NAV_TEXT_FORMULA": "Text beginnt mit =, +, -, @ oder einem Steuerzeichen; solche Texte werden nicht angenommen.",
     "NAV_TEXT_TOO_LONG": "Text ist länger als {max_length} Zeichen.",
+    "NAV_TEXT_CONTROL": ("{field}: enthält ein Steuer- oder unsichtbares Formatzeichen ({character}, z. B. "
+                         "Zeilenumbruch, Escape, Richtungs- oder Nullbreitenzeichen); solche Texte werden nicht "
+                         "angenommen."),
+    "NAV_DISTRIBUTIONS_COMPLETE_MISSING": ("Basis «Anteilswert ohne Ausschüttungen» mit Ausschüttungen: Angabe "
+                                           "«Ausschüttungen vollständig» (ja oder nein) fehlt."),
+    "NAV_DISTRIBUTIONS_COMPLETE_ON_TR": ("Angabe «Ausschüttungen vollständig» nur bei Basis «Anteilswert ohne "
+                                         "Ausschüttungen»."),
     # Zeile: Reihe
     "NAV_GAP": "Lücke vor dem {date}: {missing} ohne NAV ({frequency}), erster fehlender Termin {first_missing}.",
     "NAV_JUMP_UNEXPLAINED": ("Bewegung von {move} gegenüber dem {previous} liegt über der Plausibilitätsschranke "
@@ -1749,6 +1763,8 @@ NAV_IMPORT_MESSAGES = {
     "NAV_IMPORT_INVALID": "Der Auftrag enthält {errors} Fehler; nichts wurde gespeichert.",
     "NAV_BODY_INVALID": "Auftrag unvollständig oder ungültig: {detail}",
     "NAV_SHARE_CLASS_UNKNOWN": "Für diese Kennung ist in Ihrer Verwaltung keine Anteilsklasse erfasst.",
+    "NAV_SHARE_CLASS_CATALOG_DUPLICATE": ("Die ISIN ist in Ihrer Verwaltung und im gemeinsamen Katalog erfasst; bitte "
+                                          "die interne Produkt-ID Ihrer Anteilsklasse angeben."),
     "NAV_SHARE_CLASS_AMBIGUOUS": ("Die Kennung passt auf mehrere Anteilsklassen in Ihrer Verwaltung; bitte die "
                                   "interne Produkt-ID angeben."),
     "NAV_CURRENCY_MISMATCH": "Währung {currency} entspricht nicht der Währung der Anteilsklasse ({expected}).",
@@ -1762,6 +1778,11 @@ NAV_IMPORT_MESSAGES = {
     "NAV_PAYLOAD_TOO_LARGE": "Der Auftrag ist grösser als {max_bytes} Bytes.",
     "NAV_CSV_HEADER": "Kopfzeile der CSV-Datei entspricht nicht der Vorlage ({expected}).",
     "NAV_CSV_ENCODING": "CSV-Datei ist nicht als UTF-8 lesbar.",
+    "NAV_CSV_NUL": ("CSV-Datei enthält Nullbytes (z. B. als UTF-16 gespeichert); bitte als UTF-8 speichern."),
+    "NAV_CSV_LINE_ENDING": ("CSV-Datei hat Zeilenenden nur mit Wagenrücklauf (CR); bitte mit LF oder CR+LF "
+                            "speichern."),
+    "NAV_CSV_CELL_TOO_LONG": "CSV-Datei: eine Zelle in Zeile {line} ist länger als {max_length} Zeichen.",
+    "NAV_CSV_QUOTING": ("CSV-Datei ab Zeile {line} nicht lesbar: Anführungszeichen oder Trennzeichen fehlerhaft."),
     "NAV_CSV_COLUMNS": "Zeile hat {found} statt {expected} Spalten.",
     "NAV_IDEMPOTENCY_KEY_MISSING": "Kopfzeile Idempotency-Key fehlt (8 bis 128 Zeichen: Buchstaben, Ziffern, - und _).",
     "NAV_IDEMPOTENCY_CONFLICT": "Dieser Idempotency-Key wurde bereits für einen anderen Inhalt verwendet.",
@@ -1770,9 +1791,12 @@ NAV_IMPORT_MESSAGES = {
     "NAV_BATCH_STATE_CHANGED": "Die Reihe hat sich seit dem Einreichen geändert; bitte den Auftrag neu einreichen.",
     "NAV_RATE_LIMITED": "Zu viele Importanfragen in kurzer Zeit; bitte in einer Minute erneut versuchen.",
     "NAV_SERIES_UNKNOWN": "Reihe unbekannt.",
+    "NAV_FIRM_ADMIN_ONLY": "NAV-Historien pflegt nur der Firmen-Admin der eigenen Firma.",
     # Hinweise im Pruefbericht
     "NAV_NO_TOTAL_RETURN": ("Basis «Anteilswert ohne Ausschüttungen» ohne erfasste Ausschüttung: Die Reihe gilt nicht "
                             "als Gesamtrendite und wird nicht als solche verwendet."),
+    "NAV_NO_TOTAL_RETURN_INCOMPLETE": ("Ausschüttungen als nicht vollständig angegeben: Die Reihe gilt nicht als "
+                                       "Gesamtrendite und wird nicht als solche verwendet."),
     "NAV_UNCHANGED": "Alle Werte sind bereits gespeichert; der Auftrag ändert nichts.",
 }
 NAV_FREQUENCY_LABELS = {"daily": "täglich", "weekly": "wöchentlich", "monthly": "monatlich",

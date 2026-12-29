@@ -21,7 +21,7 @@ Schema identisch in Alembic ``f2a6c9e4b8d1`` (SQLite legt die Tabellen ueber
 """
 from __future__ import annotations
 
-from sqlalchemy import BigInteger, CheckConstraint, Column, ForeignKey, Index, Integer, String, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, Column, ForeignKey, Index, Integer, String, UniqueConstraint
 
 from database import Base
 
@@ -60,6 +60,10 @@ class FundNavSeries(Base):
     # Herkunft der Reihe (z. B. «Fondsleitung, NAV-Mitteilung»): Verlaengern
     # nur bei gleicher Herkunft, sonst Ersetzen mit Vier-Augen-Freigabe.
     source = Column(String, nullable=False)
+    # H-352 P2-3: Angabe der Firma «Ausschuettungen im Zeitraum vollstaendig
+    # erfasst» (nur Basis PR; NULL = keine Angabe). Ohne «ja» ist eine PR-Reihe
+    # keine Gesamtrendite. Teil der Herkunft und des Pruefwerts.
+    distributions_complete = Column(Boolean, nullable=True)
     # Inhaltspruefwert aller Werte und Kalender (SHA-256 ueber die kanonische
     # Form, services.nav_history_import.series_state_sha256).
     state_sha256 = Column(String(64), nullable=False)
