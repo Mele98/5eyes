@@ -308,13 +308,13 @@ def test_calendar_start_years_and_special_days():
     assert venue_holidays("XNYS", 1984) is None and venue_holidays("XLON", 1984) is None
     assert venue_holidays("XETR", 1999) is None
     assert is_trading_day("XNYS", Date(1997, 1, 20)) is True  # MLK erst ab 1998 geschlossen
-    # H-349: MLK-Regel und Nixon 1994 sind «Beleg offen» -> geschlossen laut
-    # Regel, aber nicht als bestaetigter Schliesstag (``None``).
+    # H-352: MLK-Regel primaer (SR-NYSE-97-22) und Nixon 1994 sekundaer belegt
+    # -> bestaetigte Schliesstage.
     assert Date(1998, 1, 19) in venue_holidays("XNYS", 1998)
-    assert is_trading_day("XNYS", Date(1998, 1, 19)) is None
+    assert is_trading_day("XNYS", Date(1998, 1, 19)) is False
     assert is_trading_day("XNYS", Date(1985, 9, 27)) is False  # Hurrikan Gloria
     assert Date(1994, 4, 27) in venue_holidays("XNYS", 1994)
-    assert is_trading_day("XNYS", Date(1994, 4, 27)) is None  # Staatstrauer Nixon, Beleg offen
+    assert is_trading_day("XNYS", Date(1994, 4, 27)) is False  # Staatstrauer Nixon, sekundaer (H-352)
     assert is_trading_day("XLON", Date(1995, 5, 1)) is True  # VE-Day: auf den 8.5. verschoben
     assert is_trading_day("XLON", Date(1995, 5, 8)) is False
     assert is_trading_day("XLON", Date(1999, 12, 31)) is False  # Jahrtausendwechsel
@@ -396,9 +396,8 @@ def test_h345_n10_every_special_day_has_a_reference():
     assert set(SPECIAL_DAY_SOURCES) <= set(days)  # keine Fundstelle ohne Sondertag
     still_open = sorted((v, d.isoformat()) for v, d in days if special_day_source(v, d).startswith("Beleg offen"))
     assert still_open == [
-        ("XETR", "2007-05-28"), ("XETR", "2014-10-03"), ("XETR", "2018-10-03"),
+        ("XETR", "2014-10-03"),
         ("XETR", "2019-06-10"), ("XETR", "2019-10-03"), ("XETR", "2020-06-01"), ("XETR", "2021-05-24"),
-        ("XNYS", "1994-04-27"),
     ]
     primary = [d for v, d in days if special_day_source(v, d).startswith("primaer")]
     assert len(primary) == 12
