@@ -71,7 +71,8 @@ export function makeAusgangslage(): AusgangslageData {
   return {
     client_info: {
       alter: 49,
-      anlagehorizont_jahre: 16,
+      jahre_bis_pensionierung: 16,
+      anlagehorizont_risikoprofil_jahre: 15,
       risikoprofil: 'Defensiv',
       anlageziel: 'Frühpension mit 60',
       liquiditaetsbedarf_rappen: 6_600_000,

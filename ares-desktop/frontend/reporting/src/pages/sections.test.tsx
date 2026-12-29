@@ -131,6 +131,9 @@ describe('Section 4: Ausgangslage', () => {
     render(withRouter(<Ausgangslage data={makeAusgangslage()} />));
     expect(screen.getByText('49 Jahre')).toBeInTheDocument();
     expect(screen.getByText('16 Jahre')).toBeInTheDocument();
+    expect(screen.getByText('Jahre bis Pensionierung')).toBeInTheDocument();
+    expect(screen.getByText('15 Jahre')).toBeInTheDocument();
+    expect(screen.getByText('Anlagehorizont gemäss Risikoprofil')).toBeInTheDocument();
     expect(screen.getByText('Defensiv')).toBeInTheDocument();
     expect(screen.getByText('Frühpension mit 60')).toBeInTheDocument();
     expect(screen.getByText("CHF 66'000")).toBeInTheDocument();

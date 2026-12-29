@@ -61,6 +61,7 @@ from services.pdf.components.header import _esc, make_banner_header
 from services.pdf.components.text_sections import make_backtest_disclaimer_section
 from services.pdf.components.wealth_chart import make_wealth_chart
 from services.pdf.provisional_notice import make_provisional_notice_flowables
+from core.bucket_apportionment import weights_texts  # C-H355-04
 from core.presentation_rounding import (
     format_amount_minor,
     format_bps_as_pct,
@@ -656,12 +657,10 @@ def _benchmark_summary(data: BacktestData) -> str | None:
 def _weights_summary(weights_bps) -> str:
     if not weights_bps:
         return "—"
-    parts = []
-    for bucket in BUCKET_ORDER:
-        bps = int((weights_bps or {}).get(bucket, 0) or 0)
-        if bps <= 0:
-            continue
-        parts.append(f"{BUCKET_LABELS_DE.get(bucket, bucket)} {format_bps_as_pct(bps, decimals=0)}")
+    shown = {bucket: int((weights_bps or {}).get(bucket, 0) or 0) for bucket in BUCKET_ORDER}
+    shown = {bucket: bps for bucket, bps in shown.items() if bps > 0}
+    texts = weights_texts(shown)  # C-H355-04: Summe der Anzeige 100.0 % (vorher 101 %)
+    parts = [f"{BUCKET_LABELS_DE.get(bucket, bucket)} {texts[bucket]}" for bucket in shown]
     return " · ".join(parts) if parts else "—"
 
 

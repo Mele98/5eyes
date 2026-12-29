@@ -17,6 +17,9 @@ Risikoprofil, Building Blocks, Weiteres Vorgehen) folgen in U-P26 PR B-F.
 from __future__ import annotations
 
 from core.customer_terms import (
+    HORIZON_RISK_PROFILE_LABEL,  # C-H355-01
+    YEARS_TO_RETIREMENT_LABEL,
+    years_text,
     longevity_horizon_lines,
     STRESS_RECOVERY_SHORT_LABEL,
     HYPO_NOTE_CONTINUED,
@@ -835,13 +838,11 @@ def _report_depletion_note(payload: dict) -> str | None:
 
 def _build_client_info_block(client_info: dict, styles: dict, *, currency: str = "CHF"):
     """Linke Spalte der Sektion 4 — 7 Label-Wert-Paare in einer Tabelle."""
-    horizont = client_info.get("anlagehorizont_jahre")
     rows = [
         ("Alter", _format_age(client_info.get("alter"))),
-        (
-            "Anlagehorizont",
-            f"{format_integer(horizont)} Jahre" if horizont else "—",
-        ),
+        # C-H355-01: zwei getrennte Groessen, ohne Beleg «nicht erfasst».
+        (YEARS_TO_RETIREMENT_LABEL, years_text(client_info.get("jahre_bis_pensionierung"))),
+        (HORIZON_RISK_PROFILE_LABEL, years_text(client_info.get("anlagehorizont_risikoprofil_jahre"))),
         ("Risikoprofil", _safe_string(client_info.get("risikoprofil"))),
         ("Anlageziel", _safe_string(client_info.get("anlageziel"))),
         (

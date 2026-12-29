@@ -548,6 +548,14 @@ def test_documents_agree_on_bands_bars_and_metrics(session_factory, case):  # no
         flat = _flat(text[name])
         assert not re.search(r"des Toleranzbandes|ausserhalb des Bandes|Toleranzband:|im Band\b", flat), name
 
+    # 1b) C-H355-01: Horizonte -- gleiches Etikett, gleicher Wert; kein Horizont ohne Etikett
+    horizon = {name: set(re.findall(r"(?i)Anlagehorizont gemäss Risikoprofil (\d+ Jahre|nicht erfasst)", _flat(body)))
+               for name, body in text.items()}
+    assert len(set().union(*horizon.values())) == 1 and all(horizon.values()), horizon
+    assert re.findall(r"Jahre bis Pensionierung (\d+ Jahre|nicht erfasst)", _flat(text["advisory"])), "Pensionierung"
+    for name, body in text.items():
+        assert not re.search(r"(?i)Anlagehorizont(?: \(Risikoprofil\))? \d+ Jahre", _flat(body)), name
+
     # 2) Balken: Summe der Anzeige genau 100.0 %
     for title in ("Länderallokation", "Sektorallokation", "Währungsallokation"):
         assert _page_pct_sum(docs["depotcheck"], title) == 1000, title
@@ -570,3 +578,168 @@ def test_documents_agree_on_bands_bars_and_metrics(session_factory, case):  # no
         assert not re.search(r"\d%", flat), (name, re.findall(r".{0,30}\d%", flat)[:5])
         assert "Erw. Volatilität" not in flat and "ERWARTETE VOLATILITÄT" not in flat, name
         assert "üblicher Bandbreite" not in flat and "Gewichtete TER" not in flat, name
+
+
+# --------------------------------------------------------------------------- H-355 (Codex)
+def _backtest_pdf_text(soll, benchmark, resolution):
+    import datetime as _dt
+    from io import BytesIO
+
+    from pypdf import PdfReader
+
+    from services.pdf.base import BacktestData, PDFContext
+    from services.pdf.reportlab_renderer import ReportLabRenderer
+
+    ctx = PDFContext(mandate_name="Test", advisor_name="A", report_date=_dt.date(2026, 12, 21), base_currency="CHF")
+    data = BacktestData(
+        mandate_number="M-1", initial_value_rappen=1_000_000_00, soll_weights_bps=soll,
+        start_year=2010, end_year=2022, resolution_used=resolution,
+        soll_wealth_path_rappen=[(2009, 1_000_000_00), (2022, 1_600_000_00)],
+        soll_metrics={"cagr_bps": 370, "vol_bps": 900, "max_drawdown_bps": 1200, "years_count": 13},
+        benchmark_weights_bps=benchmark,
+        benchmark_wealth_path_rappen=[(2009, 1_000_000_00), (2022, 1_500_000_00)],
+    )
+    pdf = ReportLabRenderer().render_backtest(ctx, data)
+    return " ".join(" ".join((p.extract_text() or "") for p in PdfReader(BytesIO(pdf)).pages).split())
+
+
+def _summary_pcts(flat: str, head: str) -> list[str]:
+    part = flat.split(head + ":", 1)[1]
+    for stop in ("Benchmark:", "Auflösung:"):
+        part = part.split(stop, 1)[0]
+    return re.findall(r"(\d+(?:\.\d+)?) %", part)
+
+
+@pytest.mark.parametrize("weights, shown", [
+    # C-H355-04: einzeln gerundet 75+11+9+3+3 = 101 %
+    ({"equities": 7451, "bonds": 1059, "real_estate": 926, "alternatives": 300, "liquidity": 264},
+     ["74.5", "10.6", "9.3", "3.0", "2.6"]),
+    # einzeln gerundet 33+33+33 = 99 %
+    ({"equities": 3334, "bonds": 3333, "real_estate": 3333}, ["33.4", "33.3", "33.3"]),
+    # kleine Position und Gleichstand
+    ({"equities": 4995, "bonds": 4995, "liquidity": 10}, None),
+    ({"equities": 6000, "bonds": 4000}, ["60.0", "40.0"]),
+])
+@pytest.mark.parametrize("resolution", ["annual", "monthly"])
+def test_backtest_weight_summaries_add_up_to_100_in_the_pdf(weights, shown, resolution):
+    """C-H355-04: SOLL und Vergleich im echten Backtest-PDF summieren auf genau
+    100.0 % (Orakel: Summe der Anzeige; Lage: groesster Rest); beide Aufloesungen."""
+    from fractions import Fraction
+
+    flat = _backtest_pdf_text(weights, dict(weights), resolution)
+    for head in ("SOLL", "Benchmark"):
+        pcts = _summary_pcts(flat, head)
+        assert sum(Fraction(x) for x in pcts) == 100, (head, pcts)
+        assert len(pcts) == len(weights), (head, pcts)
+        for x, bps in zip(pcts, [weights[k] for k in weights]):
+            assert abs(Fraction(x) * 100 - bps) < 10, (x, bps)  # hoechstens 0.1 Pp vom Rohwert
+        if shown:
+            assert pcts == shown, pcts
+
+
+def test_incomplete_weight_vectors_are_not_silently_normalised():
+    """C-H355-04: summiert ein Vektor nicht auf 100 %, zeigt die Anzeige die
+    exakten Werte (Summe = echte Summe), keine stille Normalisierung."""
+    from core.bucket_apportionment import weights_texts
+    from services.backtest_strategy import _weights_summary
+
+    assert weights_texts({"a": 6000, "b": 3900}) == {"a": "60.00 %", "b": "39.00 %"}
+    assert weights_texts({"a": 6000, "b": 4100}) == {"a": "60.00 %", "b": "41.00 %"}
+    assert _weights_summary([{"label": "Aktien", "weight_bps": 7451}, {"label": "Obligationen", "weight_bps": 1059},
+                             {"label": "Immobilien", "weight_bps": 926}, {"label": "Alternative", "weight_bps": 300},
+                             {"label": "Liquidität", "weight_bps": 264}]) == (
+        "Aktien 74.5 % · Obligationen 10.6 % · Immobilien 9.3 % · Alternative 3.0 % · Liquidität 2.6 %")
+
+
+@pytest.mark.parametrize("bench, strat, gap", [(5000, 7001, "20.01"), (7001, 5000, "20.01"), (5000, 7000, None),
+                                               (5000, 6999, None), (2999, 5000, "20.01"), (10000, 1500, "85.00")])
+def test_benchmark_gap_note_shows_numbers_that_prove_the_statement(bench, strat, gap):
+    """C-H355-06: «50.00 % gegenüber 70.01 % … 20.01 Prozentpunkte» (vorher
+    «50 % gegenüber 70 % … über 20 Prozentpunkte»); beide Richtungen, Trigger unveraendert."""
+    from services.backtest_strategy import _suitability_warning
+
+    text = _suitability_warning(bench, strat)
+    assert (text is not None) is (gap is not None)
+    if text:
+        b, s = (f"{v // 100}.{v % 100:02d} %" for v in (bench, strat))
+        assert f"Aktienanteil des Benchmarks {b} gegenüber {s} in der Strategie" in text
+        assert f"(Abweichung {gap} Prozentpunkte, über 20 Prozentpunkte)" in text
+        assert Fraction_gap(text) > 20
+
+
+def Fraction_gap(text):  # noqa: N802
+    from fractions import Fraction
+
+    return Fraction(re.search(r"Abweichung (\d+\.\d+) Prozentpunkte", text).group(1))
+
+
+def test_horizon_texts_never_invent_a_value():
+    """C-H355-01: ohne Beleg «nicht erfasst», nie 0 oder 10."""
+    from core.customer_terms import years_text
+
+    assert [years_text(x) for x in (13, 1, 0, None, -3, "x", True)] == [
+        "13 Jahre", "1 Jahr", "nicht erfasst", "nicht erfasst", "nicht erfasst", "nicht erfasst", "nicht erfasst"]
+
+
+def test_horizon_components_show_not_recorded_when_missing():
+    from services.pdf.components.depotcheck_soll import make_risk_kpis
+    from services.pdf.components.risikoprofil_box import make_risikoprofil_box
+    from services.pdf.documents.advisory_report import _build_client_info_block, make_advisory_styles
+    from io import BytesIO
+
+    from pypdf import PdfReader
+    from reportlab.platypus import SimpleDocTemplate
+
+    def text(flowables):
+        buf = BytesIO()
+        SimpleDocTemplate(buf).build(list(flowables))
+        return " ".join(" ".join((p.extract_text() or "") for p in PdfReader(BytesIO(buf.getvalue())).pages).split())
+
+    kpis = text([make_risk_kpis("Ausgewogen", {"investment_horizon_years": None})])
+    assert "ANLAGEHORIZONT GEMÄSS RISIKOPROFIL" in kpis and "nicht erfasst" in kpis and "0 Jahre" not in kpis
+    box = text(make_risikoprofil_box(score_x10=50, profile_label="Ausgewogen", horizon_years=None,
+                                     mandate_type="Anlageberatung"))
+    assert "ANLAGEHORIZONT GEMÄSS RISIKOPROFIL" in box and "nicht erfasst" in box
+    info = text([_build_client_info_block(
+        {"jahre_bis_pensionierung": None, "anlagehorizont_risikoprofil_jahre": None}, make_advisory_styles())])
+    assert info.count("nicht erfasst") == 2 and "Jahre bis Pensionierung" in info
+
+
+def test_three_horizons_stay_apart_in_the_advisory_report(session_factory):  # noqa: F811
+    """C-H355-01: Pensionierung 13 J., Risikoprofil 15 J., Lebensdauerplanung 45
+    Kalenderjahre -- jede Groesse unter ihrem Etikett, keine unter einer anderen."""
+    from datetime import date
+
+    from services.advisory_report import compute_advisory_report
+    from tests.test_h306_dc_rechnung import _foundation
+
+    with session_factory() as s:
+        m, adv = _foundation(s)
+        m.retirement_year = date.today().year + 13
+        m.life_expectancy_year = date.today().year + 44
+        s.commit()
+        info = compute_advisory_report(s, m, advisor=adv)["ausgangslage"]["client_info"]
+    assert info["jahre_bis_pensionierung"] == 13
+    assert info["anlagehorizont_risikoprofil_jahre"] == 15
+    assert "anlagehorizont_jahre" not in info  # das gemischte Feld gibt es nicht mehr
+
+
+def test_retirement_years_without_evidence_are_not_recorded(session_factory, monkeypatch):  # noqa: F811
+    """C-H355-01: ohne Pensionsjahr «nicht erfasst», nie die Lebensdauerplanung
+    (45 Kalenderjahre) oder der Modellhorizont."""
+    from datetime import date
+
+    from services.advisory_report import compute_advisory_report
+    from tests.test_h306_dc_rechnung import _foundation
+
+    # ohne Pensionsjahr: «nicht erfasst», nie die Lebensdauerplanung (45 J.) oder der Modellhorizont
+    import services.advisory_report as ar
+
+    monkeypatch.setattr(ar, "_retirement_year_from_planning", lambda *_a, **_k: None)
+    with session_factory() as s:
+        m, adv = _foundation(s)
+        m.retirement_year = None
+        m.life_expectancy_year = date.today().year + 45
+        s.commit()
+        info = compute_advisory_report(s, m, advisor=adv)["ausgangslage"]["client_info"]  # neue DB je Test
+    assert info["jahre_bis_pensionierung"] is None and info["anlagehorizont_risikoprofil_jahre"] == 15

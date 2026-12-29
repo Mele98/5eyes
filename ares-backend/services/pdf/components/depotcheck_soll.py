@@ -13,6 +13,8 @@ from reportlab.platypus import Paragraph, Table, TableStyle
 from core.depletion_display import depleted, not_meaningful_text
 from core.bucket_apportionment import exposure_rows
 from core.customer_terms import (  # W4h Runde 2: bucket_band_statements
+    HORIZON_RISK_PROFILE_LABEL,  # C-H355-01
+    years_text,
     bucket_band_statements,
     EXPOSURE_ROW_TERMS,
     MAX_DRAWDOWN_SIMULATED_LABEL,
@@ -486,7 +488,8 @@ def make_risk_kpis(profile: str | None, metrics: Mapping[str, object]) -> Table:
         ("RISIKOPROFIL", profile or "Nicht dokumentiert"),
         ("ERWARTETE RENDITE P.A.", _fmt_bps(metrics.get("expected_return_bps"))),
         (VOLATILITY_MODEL_LABEL.upper(), _fmt_bps(metrics.get("expected_vol_bps"))),  # W4h: Modell, Name wie Strategie
-        ("ANLAGEHORIZONT", f'{int(metrics.get("horizon_years") or 0)} Jahre'),
+        # C-H355-01: Anlagehorizont gemaess Risikoprofil (vorher Modellwert 10 / Fehlwert 0)
+        (HORIZON_RISK_PROFILE_LABEL.upper(), years_text(metrics.get("investment_horizon_years"))),
         (MAX_DRAWDOWN_SIMULATED_LABEL.upper(), drawdown),  # W4h: Median der Simulation, Name wie Bericht
         (VAR_LABEL.upper(), _fmt_negative_bps(metrics.get("var_95_bps"))),  # W4h Runde 2: ein Etikett
     ]

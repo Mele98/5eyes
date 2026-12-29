@@ -101,11 +101,19 @@ export function Ausgangslage({ data, projectionGate }: AusgangslageProps) {
 
 // ---------------------------------------------------------------------------
 
+function yearsText(years: number | null | undefined): string {
+  const n = Math.round(Number(years));
+  if (years === null || years === undefined || !Number.isFinite(n) || n <= 0) return 'nicht erfasst';
+  return n === 1 ? '1 Jahr' : formatHorizon(n);
+}
+
 function ClientInfoBlock({ ci }: { ci: AusgangslageData['client_info'] }) {
   const currency = useReportCurrency(); // N-894-10
   const rows: Array<[string, string]> = [
     ['Alter', formatAge(ci.alter)],
-    ['Anlagehorizont', formatHorizon(ci.anlagehorizont_jahre)],
+    // C-H355-01: Etiketten wie die PDFs, ohne Beleg «nicht erfasst».
+    ['Jahre bis Pensionierung', yearsText(ci.jahre_bis_pensionierung)],
+    ['Anlagehorizont gemäss Risikoprofil', yearsText(ci.anlagehorizont_risikoprofil_jahre)],
     ['Risikoprofil', ci.risikoprofil || '—'],
     ['Anlageziel', ci.anlageziel || '—'],
     // G7 N4: Rohsumme der Ausgaben-Cashflows -> deren Waehrung (Server), nicht Mandatswaehrung.

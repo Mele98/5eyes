@@ -142,6 +142,19 @@ def share_column(values: Mapping[str, int]) -> dict[str, tuple[int, str]]:
     return {key: (tenths[key], share_text(clean[key], total, tenths[key])) for key in keys}
 
 
+def weights_texts(values: Mapping[str, int]) -> dict[str, str]:
+    """C-H355-04: Anteilstexte einer Gewichtsliste in bp (Backtest SOLL und
+    Vergleich, PDF und App). Summiert der Vektor genau auf 10'000 bp, nach
+    ``share_column`` (Zehntelprozent, Summe der Anzeige genau 100.0 %: aus
+    7451/1059/926/300/264 bp wird 74.5/10.6/9.3/3.0/2.6 % statt 75+11+9+3+3 =
+    101 %). Sonst keine stille Normalisierung: jeder Wert exakt mit zwei Stellen
+    (die Anzeige summiert auf die echte Summe)."""
+    clean = {str(key): max(0, int(value or 0)) for key, value in values.items()}
+    if sum(clean.values()) == 10000:
+        return {key: text for key, (_tenths, text) in share_column(clean).items()}
+    return {key: f"{bps // 100}.{bps % 100:02d} %" for key, bps in clean.items()}
+
+
 def exposure_rows(weights: Mapping[str, int] | None, labels: Mapping[str, str] | None = None, *,
                   max_rows: int, rest_label: str, rest_unassigned_label: str, unassigned_key: str) -> list[dict]:
     """W4h (H-348 Punkt 6): Zeilen der Laender-, Sektor- und Waehrungsbalken --

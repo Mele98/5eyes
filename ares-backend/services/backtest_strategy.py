@@ -47,6 +47,7 @@ from core.backtest_relative import (  # H-314 W4-2: eine Rechenstelle (reines Bl
     standard_windows,
 )
 from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
+    benchmark_equity_gap_text,  # C-H355-06
     ADVISOR_ACTION_MAINTAIN_DAILY,
     BACKTEST_DAILY_FALLBACK_TEXT,
     BACKTEST_DAILY_STANDARD_TEXT,
@@ -97,6 +98,7 @@ from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
     is_agreed_origin,
     required_notices,
 )
+from core.bucket_apportionment import weights_texts  # C-H355-04
 from core.presentation_rounding import format_bps_as_pct
 from core.fee_agreement import (  # H-316: Gebuehr je Vergleichsseite
     CONVENTION_YEAR_END,
@@ -2796,8 +2798,8 @@ class BacktestBenchmarkContext:
 
 
 def _weights_summary(components: list[dict]) -> str:
-    return " · ".join(f"{c['label']} {format_bps_as_pct(c['weight_bps'], decimals=0)}"
-                      for c in components)
+    texts = weights_texts({str(i): int(c["weight_bps"]) for i, c in enumerate(components)})  # C-H355-04
+    return " · ".join(f"{c['label']} {texts[str(i)]}" for i, c in enumerate(components))
 
 
 def _bucket_components(weights: Mapping[str, Any]) -> list[dict]:
@@ -2846,13 +2848,7 @@ def _suitability_warning(benchmark_bps: int | None, strategy_bps: int | None) ->
         return None
     if abs(benchmark_bps - strategy_bps) <= SUITABILITY_EQUITY_GAP_BPS:
         return None
-    return (
-        "Benchmark passt nicht zur Strategie: Aktienanteil des Benchmarks "
-        f"{format_bps_as_pct(benchmark_bps, decimals=0)} gegenüber "
-        f"{format_bps_as_pct(strategy_bps, decimals=0)} in der Strategie "
-        "(Abweichung über 20 Prozentpunkte). Der Vergleich ist für dieses "
-        "Risikoprofil nur bedingt aussagekräftig."
-    )
+    return benchmark_equity_gap_text(benchmark_bps, strategy_bps, SUITABILITY_EQUITY_GAP_BPS)
 
 
 def reference_mismatch(result: Mapping[str, Any], reference: Mapping[str, Any]) -> str | None:

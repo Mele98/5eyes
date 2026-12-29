@@ -3194,7 +3194,7 @@ def _build_depotcheck_data(
         "expected_vol_bps": int(strategy.cma_expected_vol_bps or 0),
         "max_drawdown_bps": strategy.max_drawdown_bps,
         "var_95_bps": strategy.var_95_bps,
-        "horizon_years": int(strategy.horizon_years or 0),
+        "investment_horizon_years": getattr(strategy, "investment_horizon_years", None),  # C-H355-01
         # KN3-B / N-917R2-02: E2E2-03-Regel auch im Depotcheck (Verzehr).
         "median_cagr_bps": getattr(strategy, "median_cagr_bps", None),
         "depletion_note": getattr(strategy, "target_depletion_note", None),

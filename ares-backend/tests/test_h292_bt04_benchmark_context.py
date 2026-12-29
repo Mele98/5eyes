@@ -103,10 +103,10 @@ def test_json_result_carries_typed_benchmark_context(sf):
     assert none["benchmark_context"]["result_key"] is None
     ctx = free["benchmark_context"]
     assert ctx["kind"] == "free_mix" and ctx["result_key"] == "benchmark"
-    assert ctx["label"] == "Explorativer Vergleich – frei gewählt, nicht freigegeben: Aktien 60 % · Obligationen 40 %"  # BT-09: Kennzeichnung freie Wahl
+    assert ctx["label"] == "Explorativer Vergleich – frei gewählt, nicht freigegeben: Aktien 60.0 % · Obligationen 40.0 %"  # BT-09: Kennzeichnung freie Wahl
     ctx = sub["benchmark_context"]
     assert ctx["kind"] == "free_sub_asset_mix" and ctx["result_key"] == "benchmark_sub_asset"
-    assert ctx["label"] == "Explorativer Vergleich – frei gewählt, nicht freigegeben: Aktien Welt (Proxy) 60 % · Obligationen CH Investment Grade 40 %"  # BT-09: Kennzeichnung freie Wahl
+    assert ctx["label"] == "Explorativer Vergleich – frei gewählt, nicht freigegeben: Aktien Welt (Proxy) 60.0 % · Obligationen CH Investment Grade 40.0 %"  # BT-09; C-H355-04: Summe 100.0 %
     assert ctx["sub_weights_bps"] == SUB
     assert ctx["resolution_used"] == "annual"
     assert ctx["benchmark_fee_bps"] == 25
@@ -157,7 +157,7 @@ def test_pdf_shows_benchmark_label_and_resolution(sf):
                                     benchmark_weights_bps=None, benchmark_sub_weights_bps=SUB,
                                     resolution="annual")
     text = _pdf_text(data)
-    assert "Aktien Welt (Proxy) 60 % · Obligationen CH Investment Grade 40 %" in text
+    assert "Aktien Welt (Proxy) 60.0 % · Obligationen CH Investment Grade 40.0 %" in text  # C-H355-04
     assert "Auflösung:</font> jährlich" in text
 
 

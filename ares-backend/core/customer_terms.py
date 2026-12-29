@@ -2256,6 +2256,51 @@ RISK_KPI_DECIMALS = 2
 # Median des simulierten maximalen Drawdowns (Depotcheck hiess ihn «Modell»,
 # die Anlagestrategie «Median, simuliert»: dieselbe Zahl, ein Name).
 # W4h Runde 2: Median-Rendite und VaR je mit EINEM Etikett in allen Kanaelen.
+#: C-H355-01: drei getrennte Horizonte -- nie unter einem Etikett vermischt,
+#: nie mit erfundenem Wert (0 oder 10): fehlt der Beleg, «nicht erfasst».
+HORIZON_RISK_PROFILE_LABEL = "Anlagehorizont gemäss Risikoprofil"
+YEARS_TO_RETIREMENT_LABEL = "Jahre bis Pensionierung"
+NOT_RECORDED_TEXT = "nicht erfasst"
+
+
+def years_text(years) -> str:
+    """«13 Jahre» / «1 Jahr»; ohne belegten positiven Wert «nicht erfasst»."""
+    try:
+        n = int(years)
+    except (TypeError, ValueError):
+        return NOT_RECORDED_TEXT
+    if isinstance(years, bool) or n <= 0:
+        return NOT_RECORDED_TEXT
+    return "1 Jahr" if n == 1 else f"{n} Jahre"
+
+
+#: C-H355-06: Passungshinweis Benchmark/Strategie. Zahlen mit zwei Stellen,
+#: damit die Aussage sichtbar stimmt (50.00 % gegenüber 70.01 %, Abweichung
+#: 20.01 Prozentpunkte -- vorher «50 % gegenüber 70 % … über 20 Prozentpunkte»).
+BENCHMARK_EQUITY_GAP_TEXT = (
+    "Benchmark passt nicht zur Strategie: Aktienanteil des Benchmarks {benchmark} gegenüber "
+    "{strategy} in der Strategie (Abweichung {gap} Prozentpunkte, über {limit} Prozentpunkte). "
+    "Der Vergleich ist für dieses Risikoprofil nur bedingt aussagekräftig."
+)
+
+
+def _bps_two_decimals(bps: int) -> str:
+    bps = int(bps)
+    sign = "-" if bps < 0 else ""
+    return f"{sign}{abs(bps) // 100}.{abs(bps) % 100:02d}"
+
+
+def benchmark_equity_gap_text(benchmark_bps: int, strategy_bps: int, limit_bps: int) -> str:
+    """C-H355-06: Satz zum Hinweis; Anteile und Abweichung exakt aus den bp
+    (zwei Stellen), die Grenze ohne Nachkommastellen, wenn sie ganz ist."""
+    limit = _bps_two_decimals(limit_bps)
+    if int(limit_bps) % 100 == 0:
+        limit = str(int(limit_bps) // 100)
+    return BENCHMARK_EQUITY_GAP_TEXT.format(
+        benchmark=_bps_two_decimals(benchmark_bps) + " %", strategy=_bps_two_decimals(strategy_bps) + " %",
+        gap=_bps_two_decimals(abs(int(benchmark_bps) - int(strategy_bps))), limit=limit)
+
+
 MEDIAN_RETURN_SIMULATED_LABEL = "Rendite p.a. (Median, simuliert)"
 VAR_LABEL = "VaR 95 %"
 MAX_DRAWDOWN_SIMULATED_LABEL = "Max. Drawdown (Median, simuliert)"

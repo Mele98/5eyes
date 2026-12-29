@@ -190,7 +190,9 @@ export interface InhaltsverzeichnisData {
 
 export interface ClientInfo {
   alter: number;
-  anlagehorizont_jahre: number;
+  /** C-H355-01: getrennte Groessen; null = nicht erfasst. */
+  jahre_bis_pensionierung: number | null;
+  anlagehorizont_risikoprofil_jahre: number | null;
   risikoprofil: string;
   anlageziel: string;
   liquiditaetsbedarf_rappen: number;

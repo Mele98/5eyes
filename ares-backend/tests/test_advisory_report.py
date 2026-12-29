@@ -1831,11 +1831,12 @@ def test_ausgangslage_derives_horizon_from_retirement_year(session_factory):
         mandate.retirement_year = date.today().year + 15
         s.commit()
         report = compute_advisory_report(s, mandate, advisor=advisor)
-    assert report["ausgangslage"]["client_info"]["anlagehorizont_jahre"] == 15
+    assert report["ausgangslage"]["client_info"]["jahre_bis_pensionierung"] == 15
 
 
-def test_ausgangslage_horizon_falls_back_to_life_expectancy(session_factory):
-    """Ohne `retirement_year` → `life_expectancy_year` greift."""
+def test_ausgangslage_retirement_years_never_fall_back_to_life_expectancy(session_factory):
+    """C-H355-01: ohne Pensionsjahr ist «Jahre bis Pensionierung» nicht erfasst --
+    die Lebenserwartung ist eine eigene Groesse (vorher Fallback, gleiches Etikett)."""
     from datetime import date
 
     with session_factory() as s:
@@ -1844,7 +1845,7 @@ def test_ausgangslage_horizon_falls_back_to_life_expectancy(session_factory):
         mandate.life_expectancy_year = date.today().year + 30
         s.commit()
         report = compute_advisory_report(s, mandate, advisor=advisor)
-    assert report["ausgangslage"]["client_info"]["anlagehorizont_jahre"] == 30
+    assert report["ausgangslage"]["client_info"]["jahre_bis_pensionierung"] is None
 
 
 def _engine_horizon(s, mandate):
@@ -1855,18 +1856,18 @@ def _engine_horizon(s, mandate):
     return int(_simulation_horizon_derivation(goals, mandate)["years"])
 
 
-def test_ausgangslage_horizon_without_retirement_uses_engine_horizon(session_factory):
-    """K-41 (H-282): ohne `retirement_year` und `life_expectancy_year` zeigte der
-    Report erfundene 10 Jahre. Jetzt derselbe Prognosehorizont wie Solver und
-    Zielanalyse."""
+def test_ausgangslage_retirement_years_without_evidence_are_not_recorded(session_factory):
+    """K-41 (H-282) / C-H355-01: ohne Pensionsjahr weder erfundene 10 Jahre noch
+    der Modellhorizont unter dem Etikett «Jahre bis Pensionierung»."""
     with session_factory() as s:
         mandate, client, advisor = _seed_minimal_mandate(s)
         mandate.retirement_year = None
         mandate.life_expectancy_year = None
         s.commit()
         report = compute_advisory_report(s, mandate, advisor=advisor)
-        expected = _engine_horizon(s, mandate)
-    assert report["ausgangslage"]["client_info"]["anlagehorizont_jahre"] == expected
+        model = _engine_horizon(s, mandate)
+    assert model > 0
+    assert report["ausgangslage"]["client_info"]["jahre_bis_pensionierung"] is None
 
 
 def test_k41_horizon_follows_dated_goal_not_invented_ten_years(session_factory):
@@ -1893,9 +1894,9 @@ def test_k41_horizon_follows_dated_goal_not_invented_ten_years(session_factory):
         s.commit()
         report = compute_advisory_report(s, mandate, advisor=advisor)
         expected = _engine_horizon(s, mandate)
-    horizon = report["ausgangslage"]["client_info"]["anlagehorizont_jahre"]
-    assert expected >= 29
-    assert horizon == expected
+    assert expected >= 29  # Modellhorizont folgt dem Ziel ...
+    # ... und steht nie unter «Jahre bis Pensionierung» (C-H355-01)
+    assert report["ausgangslage"]["client_info"]["jahre_bis_pensionierung"] is None
 
 
 def test_ausgangslage_horizon_derives_from_planning_assumption(session_factory):
@@ -1937,7 +1938,7 @@ def test_ausgangslage_horizon_derives_from_planning_assumption(session_factory):
         s.commit()
         report = compute_advisory_report(s, mandate, advisor=advisor)
     # Pension bei 63, Kunde 49 → Horizont 14 Jahre
-    horizon = report["ausgangslage"]["client_info"]["anlagehorizont_jahre"]
+    horizon = report["ausgangslage"]["client_info"]["jahre_bis_pensionierung"]
     assert horizon == 14, (
         f"Erwartet 14 Jahre (Pension 63 - Alter 49), gefunden {horizon}"
     )
@@ -1945,7 +1946,7 @@ def test_ausgangslage_horizon_derives_from_planning_assumption(session_factory):
 
 def test_ausgangslage_horizon_planning_assumption_ignored_without_dob(session_factory):
     """Edge-Case: PlanningAssumption ohne Geburtsdatum → kein Ableitungspfad,
-    fällt auf den Prognosehorizont der Engine zurück (K-41)."""
+    nicht erfasst (C-H355-01; vorher Prognosehorizont der Engine)."""
     from models.wealth import PlanningAssumption
 
     with session_factory() as s:
@@ -1973,8 +1974,7 @@ def test_ausgangslage_horizon_planning_assumption_ignored_without_dob(session_fa
         )
         s.commit()
         report = compute_advisory_report(s, mandate, advisor=advisor)
-        expected = _engine_horizon(s, mandate)
-    assert report["ausgangslage"]["client_info"]["anlagehorizont_jahre"] == expected
+    assert report["ausgangslage"]["client_info"]["jahre_bis_pensionierung"] is None  # C-H355-01
 
 
 def test_ausgangslage_derives_primary_goal_label_from_lowest_rank(session_factory):

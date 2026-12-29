@@ -102,10 +102,10 @@ def test_free_unsuitable_benchmark_is_labelled_and_warned(sf):
     ctx = res["benchmark_context"]
     assert ctx["kind"] == "free_mix"
     assert ctx["approval"] == "exploratory"
-    assert ctx["label"] == "Explorativer Vergleich – frei gewählt, nicht freigegeben: Aktien 100 %"
+    assert ctx["label"] == "Explorativer Vergleich – frei gewählt, nicht freigegeben: Aktien 100.0 %"  # C-H355-04
     assert (ctx["equity_share_bps"], ctx["strategy_equity_share_bps"]) == (10000, 1500)
     assert ctx["suitability_warning"] in res["warnings"]
-    assert "Aktienanteil des Benchmarks 100 % gegenüber 15 % in der Strategie" in ctx["suitability_warning"]
+    assert "Aktienanteil des Benchmarks 100.00 % gegenüber 15.00 % in der Strategie" in ctx["suitability_warning"]
 
 
 def test_free_benchmark_within_20pp_has_no_warning(sf):
@@ -134,7 +134,7 @@ def test_reference_benchmark_is_labelled_as_house_matrix(sf):
     ctx = res["benchmark_context"]
     assert ctx["kind"] == "house_matrix_reference"
     assert ctx["approval"] == "house_matrix_reference"
-    assert ctx["label"] == "Referenz der Hausmatrix (Konservativ): Aktien 10 % · Obligationen 90 %"
+    assert ctx["label"] == "Referenz der Hausmatrix (Konservativ): Aktien 10.0 % · Obligationen 90.0 %"  # C-H355-04
     assert ctx["reference"] == ref
     assert ctx["suitability_warning"] is None
 

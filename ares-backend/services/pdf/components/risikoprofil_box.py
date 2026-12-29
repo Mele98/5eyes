@@ -11,6 +11,7 @@ from reportlab.lib import colors
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
+from core.customer_terms import HORIZON_RISK_PROFILE_LABEL, years_text  # C-H355-01
 from services.pdf.components.header import _esc
 from services.pdf.styles import (
     COLOR_BORDER,
@@ -66,15 +67,15 @@ def make_risikoprofil_box(
         ))
 
     right_content = []
-    if horizon_years:
-        right_content.append(Paragraph(
-            f'<font name="{FONT_DEFAULT}" size="7" color="#64748b">ANLAGEHORIZONT (RISIKOPROFIL)</font>',
-            _para_size(7, after=1),
-        ))
-        right_content.append(Paragraph(
-            f'<font name="{FONT_BOLD}" size="11" color="#0f172a">{horizon_years} Jahre</font>',
-            _para_size(11, after=4),
-        ))
+    # C-H355-01: Etikett wie Bericht und Depotcheck, ohne Beleg «nicht erfasst».
+    right_content.append(Paragraph(
+        f'<font name="{FONT_DEFAULT}" size="7" color="#64748b">{HORIZON_RISK_PROFILE_LABEL.upper()}</font>',
+        _para_size(7, after=1),
+    ))
+    right_content.append(Paragraph(
+        f'<font name="{FONT_BOLD}" size="11" color="#0f172a">{years_text(horizon_years)}</font>',
+        _para_size(11, after=4),
+    ))
     if mandate_type:
         right_content.append(Paragraph(
             f'<font name="{FONT_DEFAULT}" size="7" color="#64748b">MANDAT</font>',

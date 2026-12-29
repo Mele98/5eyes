@@ -200,7 +200,7 @@ def build_anlagestrategie_flowables(
         flowables.extend(make_risikoprofil_box(
             score_x10=data.risk_score_x10,
             profile_label=data.risk_profile_label,
-            horizon_years=data.investment_horizon_years or data.horizon_years,
+            horizon_years=data.investment_horizon_years,  # C-H355-01: kein Modellwert-Fallback
             mandate_type=data.mandate_type,
             is_overridden=data.risk_is_overridden,
             override_reason=data.risk_override_reason,
@@ -417,7 +417,7 @@ def _build_anlagestrategie_flowables_template_order(
         flowables.extend(make_risikoprofil_box(
             score_x10=data.risk_score_x10,
             profile_label=data.risk_profile_label,
-            horizon_years=data.investment_horizon_years or data.horizon_years,
+            horizon_years=data.investment_horizon_years,  # C-H355-01: kein Modellwert-Fallback
             mandate_type=data.mandate_type,
             is_overridden=data.risk_is_overridden,
             override_reason=data.risk_override_reason,
