@@ -5037,9 +5037,9 @@ async function adminUpdateStatus(quiet) {
 
 
 
-// ════════════════════════════════════════════════════════════
+// ════════════
 // SECTION: RISK SCORING
-// ════════════════════════════════════════════════════════════
+// ════════════
 // Implementiert die Ares Scoring-Logik aus risk_scoring.py
 // ============================================================
 var _riskScoreResult = null;
@@ -6206,9 +6206,9 @@ async function goFromRiskProfileToAllocation(){
 }
 
 // Neues Mandat anlegen
-// ════════════════════════════════════════════════════════════
+// ════════════
 // SECTION: MANDATE & USER CREATION (createNewMandate, createNewUser)
-// ════════════════════════════════════════════════════════════
+// ════════════
 
 async function createNewMandate() {
   var firstName = (document.getElementById('nc-firstname')||{value:''}).value.trim();
