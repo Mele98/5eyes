@@ -134,8 +134,13 @@ def test_provider_contract_against_recorded_response():
 
 def test_rejected_chf_funds_have_duplicated_distributions():
     """Belegter Ausschlussgrund: CH-Fondsreihen mit doppelt erfassten Ausschuettungen."""
-    for symbol in ("CHSPI.SW", "CSSMI.SW", "CHCORP.SW", "CSBGC7.SW", "CSBGC0.SW", "CSBGC3.SW"):
+    from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
+    rejected = ("CHSPI.SW", "CSSMI.SW", "CHCORP.SW", "CSBGC7.SW", "CSBGC0.SW", "CSBGC3.SW")
+    for symbol in rejected:
         assert len(META[symbol]["duplicate_dividend_events"]) >= 11, symbol
+    # keine abgelehnte (und keine delistete) Fondsreihe im Katalog
+    used = {ps.symbol for sub in SUB_ASSET_CATALOG.values() for ps in sub.provider_symbols}
+    assert used.isdisjoint({*rejected, "CSBGC.SW"})
 
 
 # ---------------------------------------------------------------------------
@@ -153,6 +158,9 @@ def _num(text: str) -> Fraction:
 
 
 def test_sshi_matches_official_spi_year_end_levels():
+    from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
+    first = SUB_ASSET_CATALOG["Aktien_CH"].provider_symbols[0]
+    assert (first.symbol, first.is_total_return, first.currency) == ("^SSHI", True, "CHF")
     for year, (level, change) in SPI_OFFICIAL.items():
         excerpt = " ".join(SIX[str(year)]["excerpts"])
         assert level in excerpt and change.rstrip("%") in excerpt
@@ -170,6 +178,8 @@ def test_chf_fund_adjusted_close_overstates_spi():
     sshi = _year_end("^SSHI", 2020, 1) / _year_end("^SSHI", 2019, 1) - 1
     fund = _year_end("CHSPI.SW", 2020) / _year_end("CHSPI.SW", 2019) - 1
     assert fund - sshi > 0.03
+    from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
+    assert all(ps.instrument_kind == "INDEX" for ps in SUB_ASSET_CATALOG["Aktien_CH"].provider_symbols)
 
 
 # ---------------------------------------------------------------------------
@@ -641,3 +651,17 @@ def test_sub_asset_labels_single_source_in_all_channels():
     app = dict(re.findall(r"key: '([A-Za-z_]+)',\s+top: '[A-Za-z]+',\s+label: '([^']+)'", block))
     assert app == SUB_ASSET_CLASS_LABELS
     assert "Emerging Markets" not in block and "(Proxy)" not in block
+
+
+def test_proxy_set_never_substitutes_a_foreign_currency_sub_row():
+    """Eine Sub-Asset-Zeile in anderer Waehrung ist keine Schweizer Reihe:
+    das Jahr fehlt (gewichtet -> entfernt), keine Ersetzung."""
+    from services.backtest_data import apply_reference_proxy_set
+    matrix = {2020: {"bonds": {"bps": 100, "currency": "USD"}, "equities": {"bps": 50, "currency": "USD"}},
+              2021: {"bonds": {"bps": 200, "currency": "USD"}, "equities": {"bps": 60, "currency": "USD"}}}
+    sub = {2020: {"Obligationen_CH_IG": {"bps": 30, "currency": "USD"}},
+           2021: {"Obligationen_CH_IG": {"bps": 40, "currency": "CHF"}}}
+    out, meta = apply_reference_proxy_set(matrix, sub, "CHF", {"bonds", "equities"})
+    assert sorted(out) == [2021]
+    assert out[2021]["bonds"] == {"bps": 40, "currency": "CHF", "series_key": "Obligationen_CH_IG"}
+    assert meta["bonds"]["missing_years"] == [2020] and meta["bonds"]["substituted_years"] == [2021]
