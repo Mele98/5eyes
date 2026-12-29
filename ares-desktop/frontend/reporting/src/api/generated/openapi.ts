@@ -10963,6 +10963,8 @@ export interface components {
             snapshot_id: string;
             /** Status */
             status: Record<string, unknown>;
+            /** Unavailable Reason */
+            unavailable_reason?: string | null;
         };
         /** DualControlCreate */
         DualControlCreate: {
