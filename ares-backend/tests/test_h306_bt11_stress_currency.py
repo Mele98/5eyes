@@ -22,6 +22,8 @@ from tests.stress_fx_helpers import seed_flat_stress_fx
 from tests.test_h292_bt01_backtest_fx import _mandate, sf  # noqa: F401
 
 BAL = {"equities": 4500, "bonds": 3500, "real_estate": 1000, "alternatives": 500, "liquidity": 500}
+# d1chf2 (H-354 P2-D): ohne Obligationen (CHF-Obligationen = Anleihen Schweiz)
+BAL_FX = {"equities": 8000, "bonds": 0, "real_estate": 1000, "alternatives": 500, "liquidity": 500}
 EUR_NOTE = ("Szenariorenditen in EUR: Katalogwerte (Aktien, Obligationen, Immobilien und Alternative "
             "Anlagen in USD, Liquidität in CHF) mit den Wechselkursen des Stresszeitraums (Kurs zu Beginn "
             "und Ende jeder Phase) in EUR umgerechnet, Währungsrisiko ungesichert.")
@@ -44,17 +46,28 @@ def _full_note(note: str) -> str:
 def test_api_declares_currency_basis_and_numbers_stay_unchanged(sf):  # noqa: F811
     from services.backtest_stress import compute_stress_replays
 
-    mid = _mandate(sf, weights=BAL)
+    from services.backtest_stress import StressFx, compute_stress_bundle
+
+    mid = _mandate(sf, weights=BAL_FX)
     with sf() as s:
         seed_flat_stress_fx(s)
         s.commit()
         mandate = s.get(Mandate, mid)
         chf = compute_stress_replays(s, mandate)
+        chf_bonds = compute_stress_bundle(BAL, StressFx(s, "CHF"))
         mandate.base_currency = "EUR"  # gleiche Gewichte, Referenzwaehrung EUR
         eur = compute_stress_replays(s, mandate)
+        eur_bonds = compute_stress_bundle(BAL, StressFx(s, "EUR"))
     # Flache Kurse (1 USD = 1 EUR = 1 CHF): keine Waehrungswirkung, gleiche Zahlen.
+    assert len(chf["scenarios"]) == 5
     assert [x["cumulative_return_bps"] for x in chf["scenarios"]] == [
         x["cumulative_return_bps"] for x in eur["scenarios"]]
+    # d1chf2: mit Obligationen unterscheidet sich CHF nur um die Anleihenzelle 2022:
+    # 35 % x (Anleihen Schweiz -12.10 % - Katalog -13.01 %) = +31.85 bp.
+    (c22,) = chf_bonds["scenarios"]
+    e22 = next(x for x in eur_bonds["scenarios"] if x["id"] == "bonds_crash_2022")
+    assert c22["id"] == "bonds_crash_2022" and len(eur_bonds["scenarios"]) == 5
+    assert abs(c22["cumulative_return_bps"] - e22["cumulative_return_bps"] - 31.85) <= 1
     assert eur["reference_currency"] == "EUR" and chf["reference_currency"] == "CHF"
     assert eur["scenario_return_currency"] == "reference_currency_unhedged"
     assert eur["currency_converted"] is True

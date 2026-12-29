@@ -18,6 +18,11 @@ from tests.test_h292_bt01_backtest_fx import _annual, _fx, _mandate, _run, sf  #
 
 BACKEND = Path(__file__).resolve().parents[1]
 BAL = {"equities": 4500, "bonds": 3500, "real_estate": 1000, "alternatives": 500, "liquidity": 500}
+# d1chf2 (H-354 P2-D): Ein CHF-Mandat rechnet die Obligationen im Stress mit der
+# Schweizer Reihe (ohne Jahreswert: Szenario «nicht berechnet»). Die Kurs-Tests
+# fuer CHF nehmen deshalb Gewichte ohne Obligationen (Anteil in USD-Aktien),
+# damit die Umrechnung weiter die Sperre bzw. die Zahl bestimmt.
+BAL_FX = {"equities": 8000, "bonds": 0, "real_estate": 1000, "alternatives": 500, "liquidity": 500}
 
 # ---------------------------------------------------------------------------
 # Punkt 7: keine Drittindex-/Anbieternamen im Stress-Katalog (Markenregel).
@@ -166,10 +171,11 @@ def _replays(SF, mid):
 @pytest.mark.parametrize("ref", ["CHF", "EUR"])
 def test_stress_gfc_is_converted_into_reference_currency(sf, ref):  # noqa: F811
     _seed_fx(sf)
-    mid = _mandate(sf, base_currency=ref, weights=BAL)
+    weights = BAL_FX if ref == "CHF" else BAL
+    mid = _mandate(sf, base_currency=ref, weights=weights)
     out = _replays(sf, mid)
     gfc = {s["id"]: s for s in out["scenarios"]}["global_financial_crisis_2008"]
-    cum, mdd = _oracle(_GFC, [("2007-12-31", "2008-12-31"), ("2008-12-31", "2009-12-31")], BAL, ref)
+    cum, mdd = _oracle(_GFC, [("2007-12-31", "2008-12-31"), ("2008-12-31", "2009-12-31")], weights, ref)
     assert abs(gfc["cumulative_return_bps"] - cum) <= 1, (gfc["cumulative_return_bps"], cum)
     assert abs(gfc["max_drawdown_bps"] - mdd) <= 1, (gfc["max_drawdown_bps"], mdd)
     assert out["reference_currency"] == ref and out["currency_converted"] is True
@@ -179,20 +185,20 @@ def test_stress_gfc_is_converted_into_reference_currency(sf, ref):  # noqa: F811
 
 def test_stress_covid_phases_use_phase_rates(sf):  # noqa: F811
     _seed_fx(sf)
-    mid = _mandate(sf, base_currency="CHF", weights=BAL)
+    mid = _mandate(sf, base_currency="CHF", weights=BAL_FX)
     covid = {s["id"]: s for s in _replays(sf, mid)["scenarios"]}["covid_2020"]
     entries = [  # H-317: belegte Phasenwerte (exakt auf die Kursfenster)
         {"equities": -3178, "bonds": 66, "real_estate": -3819, "alternatives": 238, "liquidity": -16},
         {"equities": 6989, "bonds": 680, "real_estate": 4884, "alternatives": 2128, "liquidity": -54},
     ]
-    cum, mdd = _oracle(entries, [("2019-12-31", "2020-03-23"), ("2020-03-23", "2020-12-31")], BAL, "CHF")
+    cum, mdd = _oracle(entries, [("2019-12-31", "2020-03-23"), ("2020-03-23", "2020-12-31")], BAL_FX, "CHF")
     assert abs(covid["cumulative_return_bps"] - cum) <= 1
     assert abs(covid["max_drawdown_bps"] - mdd) <= 1
 
 
 def test_stress_without_fx_for_period_is_typed_not_local(sf):  # noqa: F811
     _seed_fx(sf)  # keine Kurse vor 2007 -> Dotcom und 1973/74 nicht umrechenbar
-    mid = _mandate(sf, base_currency="CHF", weights=BAL)
+    mid = _mandate(sf, base_currency="CHF", weights=BAL_FX)
     out = _replays(sf, mid)
     shown = {s["id"] for s in out["scenarios"]}
     missing = {u["id"]: u for u in out["unavailable_scenarios"]}
@@ -203,9 +209,10 @@ def test_stress_without_fx_for_period_is_typed_not_local(sf):  # noqa: F811
 
 
 def test_stress_no_fx_at_all_gives_warning_not_numbers(sf):  # noqa: F811
-    mid = _mandate(sf, base_currency="CHF", weights=BAL)
+    mid = _mandate(sf, base_currency="CHF", weights=BAL_FX)
     out = _replays(sf, mid)
     assert out["scenarios"] == [] and len(out["unavailable_scenarios"]) == 5
+    assert {u["reason_code"] for u in out["unavailable_scenarios"]} == {"BACKTEST_FX_RATE_MISSING"}
     assert out["warning"] == out["currency_note"]
 
 
@@ -241,7 +248,7 @@ def test_ab_stress_diff_never_fills_missing_side_with_zero():
 def test_stress_stale_year_end_rate_is_not_carried_forward(sf):  # noqa: F811
     # USD-Kurs per Ende 2008 fehlt (letzte Beobachtung 30.11.) -> GFC nicht umrechenbar.
     _fx(sf, "USD", [("2007-12-31", 11300), ("2008-11-30", 10600), ("2009-12-31", 10300)])
-    mid = _mandate(sf, base_currency="CHF", weights=BAL)
+    mid = _mandate(sf, base_currency="CHF", weights=BAL_FX)
     out = _replays(sf, mid)
     assert "global_financial_crisis_2008" in {u["id"] for u in out["unavailable_scenarios"]}
     assert "global_financial_crisis_2008" not in {s["id"] for s in out["scenarios"]}

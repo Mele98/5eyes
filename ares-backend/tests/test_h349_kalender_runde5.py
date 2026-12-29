@@ -36,8 +36,9 @@ def test_every_catalog_row_declares_its_instrument_kind():
     from services.market_data.symbol_catalog import INSTRUMENT_KINDS, SUB_ASSET_CATALOG, ProviderSymbol
 
     rows = [ps for sub in SUB_ASSET_CATALOG.values() for ps in sub.provider_symbols]
-    # D1-8/D1-9: + ^SSHI, SPI, SARON (SNB), amtliche Anleihenzahlen; - CSBGC.SW (delistet), ^SPIEX (tot)
-    assert len(rows) == 49 and all(ps.instrument_kind in INSTRUMENT_KINDS for ps in rows)
+    # D1-8/D1-9: + ^SSHI, SPI, SARON (SNB), amtliche Anleihenzahlen; - CSBGC.SW (delistet), ^SPIEX (tot);
+    # d1chf2 (H-354 P1-B): - SSARON/SF0001M (Liquiditaet CHF nur SARON der SNB)
+    assert len(rows) == 47 and all(ps.instrument_kind in INSTRUMENT_KINDS for ps in rows)
     kind = {ps.symbol: ps.instrument_kind for ps in rows}
     assert [kind[s] for s in ("EEM", "URTH", "GLD", "SRECHA.SW", "HYG")] == ["ETF"] * 5
     assert [kind[s] for s in ("SPXT Index", "^SP500TR", "MXEF Index", "MXWO Index", "SBR14T Index")] == ["INDEX"] * 5
@@ -90,7 +91,7 @@ def _seed_series(sf, sub_sources, chf_set=True):  # noqa: F811
             _annual(sf, y, {key: 210 + 53 * i - y % 3}, currency=ccy, source=src, sub=True)
     # D1-8: CHF-Mandat rechnet Obligationen und Liquiditaet mit Schweizer Reihen.
     if chf_set:
-        _chf_proxy_set(sf, range(2015, 2025), liquidity_bps=40,
+        _chf_proxy_set(sf, range(2015, 2025), liquidity_bps=40, real_estate_bps=None if "Immobilien_CH" in sub_sources else 260,
                        bonds_bps=None if "Obligationen_CH_IG" in sub_sources else 120)
     _fx_usd(sf)
 
@@ -125,7 +126,8 @@ def test_sub_asset_benchmark_names_kind_and_cost_basis_per_series(sf, bloomberg)
     assert "Alternative: Ersatzreihe Gold (ETF, nach Fondskosten) (USD)" in text
     assert "Gold: Ersatzreihe Gold (ETF, nach Fondskosten) (USD)" in text
     assert "Ersatzreihe Gold (USD)" not in text
-    ch_kind = "(Index, Gesamtrendite)"
+    # d1chf2 (H-354 P3-4/P2-F): frei = veroeffentlichte Jahreswerte mit Quelle; lizenziert = Indexreihe
+    ch_kind = "(Index, Gesamtrendite)" if bloomberg else "(Index, Gesamtrendite; Quelle: SIX, veröffentlichte Jahreswerte)"
     assert f"Ersatzreihe Anleihen Schweiz (Investment Grade) {ch_kind} (CHF)" in text
     # Index im Benchmark: nie «nach Fondskosten» (Spaltenkopf und Kostensatz)
     assert res["series_cost_basis"]["benchmark"] == "vor Gebühren"

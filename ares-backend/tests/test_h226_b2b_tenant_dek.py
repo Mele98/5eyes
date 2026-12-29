@@ -195,7 +195,7 @@ def _run_migrator_cli(engine, monkeypatch, capsys):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     for name in ("require_process_role", "refuse_owner_db_settings", "ensure_tenant_master_kek",
-                 "require_tenant_master_kek", "seed_default_tax_parameter_sets"):
+                 "require_tenant_master_kek", "seed_reference_data"):  # d1chf2: Steuer- und Referenzdaten-Seed
         monkeypatch.setattr(module, name, lambda *a, **k: None)
     monkeypatch.setattr(module, "run_migrator", lambda *_a, **_k: {"status": "migrated"})
     monkeypatch.setattr(module, "rewrap_client_pii_keys", lambda *_a, **_k: {})

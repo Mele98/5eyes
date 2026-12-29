@@ -102,12 +102,14 @@ def _annual(SF, year, bps_by_key, *, currency, basis="TR", sub=False, source="te
         s.commit()
 
 
-def _chf_proxy_set(SF, years, *, bonds_bps=None, liquidity_bps=None):
+def _chf_proxy_set(SF, years, *, bonds_bps=None, liquidity_bps=None, real_estate_bps=None):
     """D1-8 (H-328 P1-1): Schweizer Reihen eines CHF-Mandats (Anleihen Schweiz,
-    amtliche Jahreskennzahl; SARON ueber Kalendertage) wie vom Backfill
-    geschrieben. ``*_bps``: Zahl oder {Jahr: bp}; ``None`` = Reihe nicht anlegen."""
+    amtliche Jahreskennzahl; SARON ueber Kalendertage; d1chf2: Immobilien
+    Schweiz, Gesamtrendite-ETF in CHF) wie vom Backfill geschrieben.
+    ``*_bps``: Zahl oder {Jahr: bp}; ``None`` = Reihe nicht anlegen."""
     for key, value, source, basis, cal in (
         ("Obligationen_CH_IG", bonds_bps, "backfill:reference:SBR14T", "TR", "amtliche-jahreskennzahl"),
+        ("Immobilien_CH", real_estate_bps, "backfill:yfinance:SRECHA.SW", "TR", "ares-trading-calendar/test"),
         ("Liquiditaet_CHF", liquidity_bps, "backfill:snb:zirepo/D0(H0):yield_accrual", "MODEL_ACCRUAL",
          "kalendertage-act360"),
     ):

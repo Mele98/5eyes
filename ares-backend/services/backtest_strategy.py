@@ -49,7 +49,7 @@ from core.backtest_relative import (  # H-314 W4-2: eine Rechenstelle (reines Bl
 from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
     ADVISOR_ACTION_MAINTAIN_DAILY,
     BACKTEST_DAILY_FALLBACK_TEXT,
-    BACKTEST_DAILY_REFERENCE_SERIES_TEXT,
+    backtest_daily_reference_series_text,
     SUB_ASSET_CLASS_LABELS,
     BACKTEST_DAILY_STANDARD_TEXT,
     BACKTEST_FEW_YEARS_TEXT,
@@ -2118,7 +2118,7 @@ def _run_strategy_backtest(
                 requested_end_year=end_year,
             )
         if daily_foreign:
-            warnings.append(BACKTEST_DAILY_REFERENCE_SERIES_TEXT)
+            warnings.append(backtest_daily_reference_series_text(daily_foreign))
         else:
             warnings.append(BACKTEST_DAILY_FALLBACK_TEXT)
             advisor_notes.append(ADVISOR_ACTION_MAINTAIN_DAILY)  # «Tageskurse in der Administration pflegen.»
@@ -2142,15 +2142,19 @@ def _run_strategy_backtest(
             lo = start_year if start_year is not None else (all_years[0] if all_years else 0)
             hi = end_year if end_year is not None else (all_years[-1] if all_years else 0)
             requested_span = range(int(lo), int(hi) + 1)
+        # d1chf2 (H-354 P2-C): ohne gewaehlten Zeitraum sperrt es auch, wenn
+        # nach dem Verwerfen kein belegtes Jahr bleibt (statt «keine
+        # vollstaendigen Jahresrenditen»): der Grund nennt alle fehlenden Reihen.
         missing = reference_proxy_missing(reference_proxy_meta, weighted_buckets, ref, requested_span,
-                                          blocked=requested_span is not None)
+                                          blocked=requested_span is not None or not matrix,
+                                          covered_years=sorted(matrix))
         if isinstance(missing, BacktestBlocked):
             return _blocked_result(
                 mandate, missing, warnings=warnings, advisor_notes=advisor_notes, resolution_used="annual",
                 reference_currency=ref, available_years=sorted(matrix),
             )
-        for _bucket, _years, text in missing or ():
-            warnings.append(text)
+        if missing:
+            warnings.append(missing[0])
     available_years_all = sorted(matrix.keys())
     if not available_years_all:
         return {

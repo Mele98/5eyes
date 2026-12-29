@@ -24,14 +24,21 @@ SYMBOLS = {"Aktien": "URTH", "Obligationen": "AGG", "Immobilien": "VNQ", "Altern
 # CHF-Mandat rechnet Obligationen/Liquiditaet mit Schweizer Reihen (vorher:
 # «Anleihen USA (Gesamtmarkt, Investment Grade) (ETF, nach Fondskosten) (USD),
 # ungesichert in CHF umgerechnet»).
-LINE_BONDS = "Obligationen: Ersatzreihe Anleihen Schweiz (Investment Grade) (Index, Gesamtrendite) (CHF), ohne Umrechnung"
+# d1chf2 (H-354 P3-4/P2-F): veroeffentlichte Jahreswerte mit Quelle; Immobilien Schweiz in CHF.
+LINE_BONDS = ("Obligationen: Ersatzreihe Anleihen Schweiz (Investment Grade) (Index, Gesamtrendite; Quelle: SIX, "
+              "veröffentlichte Jahreswerte) (CHF), ohne Umrechnung")
+LINE_REAL_ESTATE = ("Immobilien: Ersatzreihe Immobilien Schweiz (Fonds und Gesellschaften) (ETF, nach Fondskosten) "
+                    "(CHF), ohne Umrechnung")
 LINE_LIQUIDITY = "Liquidität: Ersatzreihe Geldmarkt Schweiz (Zinssatz, Ertrag modelliert) (CHF), ohne Umrechnung"
 # H-318a F-2: Indexfonds-Kurse sind benannt; die Ersatzreihen bilden das Mandat nicht ab.
 METHOD = ("Renditen börsengehandelter Indexfonds (nach deren laufenden Fondskosten), keine Indexwerte: "
           "Aktien, Immobilien, Alternative. Die Ersatzreihen bilden nicht die Anlageklassen des Mandats in CHF ab.")
 TABLE_ROWS = ("Aktien Aktien Welt (Industrieländer) ETF (nach Fondskosten) USD ungesichert in CHF umgerechnet Gesamtrendite",
-              "Obligationen Anleihen Schweiz (Investment Grade) Index CHF keine (in CHF) Gesamtrendite",
-              "Liquidität Geldmarkt Schweiz Zinssatz CHF keine (in CHF) Zinsertrag modelliert")
+              "Obligationen Anleihen Schweiz (Investment Grade) Index (veröffentlichte Jahreswerte) CHF keine (in CHF) "
+              "Gesamtrendite",
+              "Immobilien Immobilien Schweiz (Fonds und Gesellschaften) ETF (nach Fondskosten) CHF keine (in CHF) "
+              "Gesamtrendite",
+              "Liquidität Geldmarkt Schweiz Zinssatz CHF keine (in CHF) modellierter Zinsertrag (SARON)")
 
 
 def _usd_proxies(SF, chf_set=True):
@@ -41,7 +48,7 @@ def _usd_proxies(SF, chf_set=True):
     _fx(SF, "USD", [(f"{y}-12-31", 9000 + (y - 2014) * 50) for y in range(2014, 2025)])
     if chf_set:
         # D1-8 (H-328 P1-1): CHF-Mandat -> Obligationen/Liquiditaet aus Schweizer Reihen.
-        _chf_proxy_set(SF, range(2015, 2025), bonds_bps=150, liquidity_bps=40)
+        _chf_proxy_set(SF, range(2015, 2025), bonds_bps=150, liquidity_bps=40, real_estate_bps=260)
 
 
 def _notice(res, key="data_source"):
@@ -52,7 +59,7 @@ def test_json_notice_names_proxy_currency_and_conversion(sf):  # noqa: F811
     _usd_proxies(sf)
     res = _run(sf, _mandate(sf, weights=BALANCED), start_year=2015, end_year=2024)
     text = _notice(res)
-    assert LINE_BONDS in text and LINE_LIQUIDITY in text
+    assert LINE_BONDS in text and LINE_LIQUIDITY in text and LINE_REAL_ESTATE in text
     assert ("Aktien: Ersatzreihe Aktien Welt (Industrieländer) (ETF, nach Fondskosten) (USD), ungesichert in CHF "
             "umgerechnet") in text
     assert "Anleihen USA" not in text and "Geldmarkt USA" not in text
@@ -60,7 +67,7 @@ def test_json_notice_names_proxy_currency_and_conversion(sf):  # noqa: F811
     for brand in ("URTH", "AGG", "VNQ", "GLD", "BIL", "iShares", "MSCI", "Vanguard", "SPDR"):
         assert not re.search(rf"\b{brand}\b", text), brand
     assert res["data_source_series"][1] == ["Obligationen", "Anleihen Schweiz (Investment Grade)", ["CHF"],
-                                            "index_total_return"]
+                                            "index_published_annual"]
 
 
 def test_native_series_without_proxy_name_has_no_method_claim(sf):  # noqa: F811

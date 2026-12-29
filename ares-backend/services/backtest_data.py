@@ -45,6 +45,7 @@ from core.customer_terms import (
 from core.fee_schedule import WealthFee, effective_fee_bps
 from core.customer_terms import year_end_unproven_text
 from core.customer_terms import reference_series_missing_text, reference_series_shortened_text
+from core.customer_terms import ADVISOR_ACTION_FILL_SWISS_SERIES
 from core.reason_codes import DomainError, ReasonCode
 from core.risk_parameter_set import ReferenceDataPackageMissing
 from models.allocation import OptimizerPolicy, TargetAllocation
@@ -71,7 +72,10 @@ from services.backtest_year_coverage import full_years as coverage_full_years  #
 from services.backtest_year_coverage import metrics_block_cause as coverage_metrics_block_cause  # noqa: F401
 from services.backtest_year_coverage import partial_years as coverage_partial_years  # noqa: F401
 from services.backtest_year_coverage import series_year_ends
-from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
+from services.market_data.symbol_catalog import (
+    PROVIDER_REFERENCE, REFERENCE_ANNUAL_RETURNS, REFERENCE_PACKAGE_VERSION, SUB_ASSET_CATALOG,
+    reference_annual_return_bps,
+)
 from services.recommendation_run_resolver import resolve_current_recommendation_run
 
 
@@ -222,16 +226,38 @@ def load_annual_return_rows(
 # Rueckfall auf die umgerechnete Fremdwaehrungsreihe. Aktien bleiben die
 # Welt-Reihe (eine Aktienquote ist nicht ausschliesslich Schweiz), sichtbar
 # als ungesichert umgerechnet. EUR- und USD-Mandate bleiben unveraendert.
+# d1chf2 (H-354 P2-E): Immobilien eines CHF-Mandats = Immobilien Schweiz
+# (Gesamtrendite-ETF in CHF, belegt ab 2015); vor dem belegten Beginn
+# gesperrt (gewaehlter Zeitraum) bzw. gekuerzt mit Hinweis -- nie die US-REIT-
+# Reihe als stiller Ersatz. Gold bleibt USD ungesichert (fachlich richtig).
 REFERENCE_PROXY_SETS: dict[str, dict[str, str]] = {
-    CHF: {"bonds": "Obligationen_CH_IG", "liquidity": "Liquiditaet_CHF"},
+    CHF: {"bonds": "Obligationen_CH_IG", "real_estate": "Immobilien_CH", "liquidity": "Liquiditaet_CHF"},
 }
-REFERENCE_PROXY_SET_VERSION = "reference-proxy-set.v1:CHF=bonds:Obligationen_CH_IG,liquidity:Liquiditaet_CHF"
+REFERENCE_PROXY_SET_VERSION = (
+    "reference-proxy-set.v2:CHF=bonds:Obligationen_CH_IG,real_estate:Immobilien_CH,liquidity:Liquiditaet_CHF"
+)
 assert all(key in SUB_ASSET_CATALOG for keys in REFERENCE_PROXY_SETS.values() for key in keys.values())
 
 
 def reference_proxy_buckets(reference_currency: str) -> dict[str, str]:
     """{Bucket: Sub-Asset-Schluessel} der Referenzwaehrung (leer = keine Ersetzung)."""
     return dict(REFERENCE_PROXY_SETS.get(str(reference_currency or "").upper(), {}))
+
+
+def reference_bucket_annual_bps(reference_currency: str, bucket: str) -> dict[str, Any] | None:
+    """d1chf2 (H-354 P2-D): Jahreswerte des Referenzpakets fuer die Ersatzreihe
+    ``bucket`` der Referenzwaehrung (CHF: Obligationen = Anleihen Schweiz) --
+    dieselben Werte, die der Backfill bzw. der Start-Seed fuer den Backtest
+    schreibt. ``None``, wenn die Klasse keine Ersatzreihe mit Referenzpaket hat.
+    Rueckgabe: ``{"series_key", "version", "bps": {Jahr: bp}}``."""
+    key = reference_proxy_buckets(reference_currency).get(bucket)
+    sub = SUB_ASSET_CATALOG.get(key) if key else None
+    row = next((ps for ps in (sub.provider_symbols if sub else ()) if ps.provider == PROVIDER_REFERENCE), None)
+    if row is None:
+        return None
+    years = REFERENCE_ANNUAL_RETURNS.get((row.provider, row.symbol), {})
+    return {"series_key": key, "version": REFERENCE_PACKAGE_VERSION,
+            "bps": {int(y): reference_annual_return_bps(row, y) for y in years}}
 
 
 def apply_reference_proxy_set(
@@ -280,29 +306,42 @@ def apply_reference_proxy_set(
 
 def reference_proxy_missing(
     meta: Mapping[str, Mapping[str, Any]], weighted: Iterable[str], reference_currency: str,
-    years: Iterable[int] | None = None, *, blocked: bool,
-) -> list[tuple[str, list[int], str]] | BacktestBlocked | None:
+    years: Iterable[int] | None = None, *, blocked: bool, covered_years: Iterable[int] = (),
+) -> tuple[str, list[tuple[str, list[int]]]] | BacktestBlocked | None:
     """Fehlende Jahre gewichteter Buckets (im Zeitraum ``years``, sonst alle):
-    ``blocked`` -> ``BacktestBlocked`` (gewaehlter Zeitraum), sonst Warntexte
-    ``[(Bucket, Jahre, Text)]``; ``None`` ohne Fehljahre."""
+    ``blocked`` -> ``BacktestBlocked`` (gewaehlter Zeitraum oder kein belegtes
+    Jahr), sonst ``(Warntext, [(Bucket, Jahre)])``; ``None`` ohne Fehljahre.
+
+    d1chf2 (H-354 P2-C): Text und ``extra`` nennen ALLE fehlenden Reihen. Fehlt
+    eine Reihe ganz (kein ersetztes Jahr, typisch nach dem Update vor dem
+    Backfill), traegt die Sperre den Handlungsweg fuer die Beratung
+    (``advisor_action``); ``covered_years``: belegte Jahre (Rat «Zeitraum
+    waehlen» nur, wenn es sie gibt)."""
     ref = str(reference_currency or "").upper()
     span = set(years) if years is not None else None
     found = []
     for bucket in sorted(set(weighted) & set(meta)):
         miss = [y for y in meta[bucket]["missing_years"] if span is None or y in span]
         if miss:
-            found.append((bucket, miss, series_label(meta[bucket]["series_key"])))
+            found.append((bucket, miss, meta[bucket]["series_key"]))
     if not found:
         return None
+    items = [(series_label(key), miss, key) for _b, miss, key in found]
     if blocked:
-        bucket, miss, name = found[0]
+        absent = [key for _b, _m, key in found if not meta[_b]["substituted_years"]]
+        extra: dict[str, Any] = {
+            "missing": [{"series": b, "series_key": key, "years": m} for b, m, key in found],
+            "reference_currency": ref,
+        }
+        if absent:
+            extra["advisor_action"] = ADVISOR_ACTION_FILL_SWISS_SERIES.format(
+                series=", ".join(series_label(k) for k in absent))
         return BacktestBlocked(
             ReasonCode.BACKTEST_REFERENCE_SERIES_MISSING,
-            reference_series_missing_text(name, miss, ref),
-            extra={"missing": [{"series": b, "series_key": meta[b]["series_key"], "years": m}
-                               for b, m, _n in found], "reference_currency": ref},
+            reference_series_missing_text(items, ref, sorted(covered_years)),
+            extra=extra,
         )
-    return [(b, m, reference_series_shortened_text(n, m, ref)) for b, m, n in found]
+    return reference_series_shortened_text(items, ref), [(b, m) for b, m, _k in found]
 
 
 class _FxTable:

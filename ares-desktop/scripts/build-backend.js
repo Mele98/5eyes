@@ -257,6 +257,14 @@ const releasePolicyFiles = [
   'config/onsite_signature_policy.json',
 ];
 
+// d1chf2 (H-354 P2-G): versioniertes Referenzpaket der Jahresrenditen
+// (Schweizer Anleihen, amtliche Jahreswerte). Der Lader
+// (services/market_data/symbol_catalog.py) liest es relativ zum Backend-Root;
+// fehlt es, bleibt die Reihe leer und der CHF-Backtest gesperrt (fail-closed).
+const referenceDataFiles = [
+  'config/reference_returns_sbi_aaa_bbb_tr.json',
+];
+
 // K-16 (Drittlizenzen): ohne aktuelle Hinweisdatei kein Build. `check` prueft
 // das Inventar gegen die Lockdateien, die Lizenz-Positivliste und dass
 // ares-backend/THIRD_PARTY_NOTICES.md dem Inventar entspricht.
@@ -327,7 +335,8 @@ for (const manifest of jurisdictionPackManifests) {
   pyInstallerArgs.push('--add-data', isWindows ? `${manifest};${targetDir}` : `${manifest}:${targetDir}`);
 }
 
-for (const file of [...privacyConfigFiles, ...releasePolicyFiles]) {
+// d1chf2 (H-354 P2-G): + versioniertes Referenzpaket (referenceDataFiles).
+for (const file of [...privacyConfigFiles, ...releasePolicyFiles, ...referenceDataFiles]) {
   pyInstallerArgs.push('--add-data', isWindows ? `${file};config` : `${file}:config`);
 }
 

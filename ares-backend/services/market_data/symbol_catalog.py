@@ -24,8 +24,10 @@ Schaetzungen ist im docstring jedes Sub-Assets verlinkt.
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
-from typing import Mapping, Optional
+from pathlib import Path
+from typing import Any, Mapping, Optional
 
 
 # Codex H-297 / C297-05: Quotierungen von Zinssatzreihen (Prozent p.a.).
@@ -111,8 +113,9 @@ INSTRUMENT_KINDS: frozenset[str] = frozenset({KIND_ETF, KIND_INDEX, KIND_FUTURE,
 
 # D1-8 (H-328 P1-1): Anbieter ausserhalb des Marktdaten-Aggregators.
 # ``snb``: SNB-Datenportal (Wuerfel ``zirepo``, SARON), Symbol
-# ``<Wuerfel>/<Dimensionsauswahl>``. ``reference``: eingebettete amtliche
-# Jahreswerte (services.market_data.ch_reference_returns), kein Netzabruf.
+# ``<Wuerfel>/<Dimensionsauswahl>``. ``reference``: amtliche Jahreswerte aus
+# dem versionierten Referenzpaket ``config/reference_returns_sbi_aaa_bbb_tr.json``
+# (Lader ``load_reference_package`` unten), kein Netzabruf.
 PROVIDER_SNB = "snb"
 PROVIDER_REFERENCE = "reference"
 
@@ -344,10 +347,11 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
             # nur fuer die letzten 5 Tage.
             # Frei belegt sind die amtlichen Jahreskennzahlen des
             # Indexanbieters (Jahresrendite der Gesamtrendite-Reihe, auf 0.1 %
-            # gerundet) fuer 2018-2024: eingebettet in
-            # services.market_data.ch_reference_returns, kein Netzabruf.
+            # gerundet) fuer 2014-2025 (d1chf2, H-354 P1-A): versioniertes
+            # Referenzpaket config/reference_returns_sbi_aaa_bbb_tr.json,
+            # kein Netzabruf.
             ProviderSymbol(PROVIDER_REFERENCE, "SBR14T", instrument_kind=KIND_INDEX, currency="CHF",
-                           data_starts=2018, is_total_return=True, trading_venue="XSWX"),
+                           data_starts=2014, is_total_return=True, trading_venue="XSWX"),
             ProviderSymbol("bloomberg", "SBR14T Index", instrument_kind=KIND_INDEX, currency="CHF", data_starts=2007, is_total_return=True, trading_venue="XSWX"),
         ),
         notes="SBI AAA-BBB Total Return Index. Pre-2007 Daten waeren nur "
@@ -423,10 +427,26 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1995,
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            ProviderSymbol("yfinance", "SRECHA.SW", instrument_kind=KIND_ETF, currency="CHF", data_starts=2010, is_total_return=True, trading_venue="XSWX"),
+            # d1chf2 (H-354 P2-E): Gesamtrendite-ETF in CHF (Ausschuettungs-
+            # klasse, bereinigter Kurs). Aufgezeichnete Anbieterantwort
+            # (29.12.2026): Kurse ab 3.11.2009, aber der 7:1-Split vom 1.9.2021
+            # ist vor 2010 nicht nachgefuehrt (2010 «-85 %»), 2010-2012 fehlen
+            # die Ausschuettungen ganz, 2013 und 2014 sind sie unvollstaendig
+            # (0.039 bzw. 0.157 gegen 0.21-0.23 ab 2015). Belegt ist die Reihe
+            # erst ab dem Renditejahr 2015: genau eine Ausschuettung je Jahr,
+            # keine doppelt erfasste, und die Jahresrenditen 2019 (+20.65 %)
+            # und 2022 (-15.42 %) stimmen nach Fondskosten mit einer
+            # unabhaengigen Indexquelle (in EUR, mit den Jahresend-Kursen in
+            # CHF umgerechnet: +20.85 % bzw. -15.37 %) ueberein (Beleg im Test
+            # tests/test_d1chf2_reference_package.py, Fixture
+            # d1chf2_srecha_2026-12-29.json). Davor: keine Jahresrendite.
+            # data_starts = erstes Jahresende mit verwendbarem Kurs (2014); die
+            # Rendite 2015 enthaelt nur die Ausschuettung 2015 (Bereinigung
+            # beider Stichtage um spaetere Ausschuettungen gleich).
+            ProviderSymbol("yfinance", "SRECHA.SW", instrument_kind=KIND_ETF, currency="CHF", data_starts=2014, is_total_return=True, trading_venue="XSWX"),
             ProviderSymbol("bloomberg", "REAL Index", instrument_kind=KIND_INDEX, currency="CHF", data_starts=1995, is_total_return=True, trading_venue="XSWX"),
         ),
-        notes="SXI Real Estate Funds TR. ETF (SRECHA) erst ab 2010 — "
+        notes="SXI Real Estate Funds TR. ETF (SRECHA) belegt ab Renditejahr 2015 — "
               "Bloomberg REAL Index seit 1995.",
     ),
     "Immobilien_Welt": SubAssetClass(
@@ -516,23 +536,27 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1999,
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            # Quotierung (C297-05): SARON und CHF-LIBOR sind Geldmarktsaetze
-            # in Prozent p.a., Zinsberechnung ACT/360.
-            ProviderSymbol("bloomberg", "SSARON Index", instrument_kind=KIND_RATE, currency="CHF", data_starts=2017, is_total_return=True,
-                           is_yield=True, yield_quote=YIELD_QUOTE_MONEY_MARKET_ACT360),
-            ProviderSymbol("bloomberg", "SF0001M Index", instrument_kind=KIND_RATE, currency="CHF", data_starts=1989, is_total_return=True,
-                           is_yield=True, yield_quote=YIELD_QUOTE_MONEY_MARKET_ACT360),
-            # D1-8 (H-328 P1-1): SARON-Schlusssatz aus dem SNB-Datenportal
-            # (frei, Fixings ab 21.6.1999, erstes volles Jahr 2000), ueber
-            # Kalendertage aufgezinst -- dieselbe Definition und Funktion
-            # (sub_asset_backfill.money_market_period_return) wie die
-            # Liquiditaet im Stresskatalog.
+            # d1chf2 (H-354 P1-B, Koordinator-Entscheid): EINE Reihe, SARON
+            # ueber Nacht (Schlusssatz) aus dem SNB-Datenportal -- auch fuer
+            # Firmen mit Bloomberg. Kalendertage aufgezinst, dieselbe Definition
+            # und Funktion (sub_asset_backfill.money_market_period_return) wie
+            # die Liquiditaet im Stresskatalog. Quotierung (C297-05):
+            # Geldmarktsatz in Prozent p.a., ACT/360. Fixings ab 21.6.1999,
+            # erstes volles Jahr 2000.
+            # Entfernt: «SF0001M Index» (CHF-LIBOR 1 Monat, Ende 2021
+            # eingestellt) -- eine andere Reihe; vor 2017 verkettet waere das ein
+            # Methodenwechsel innerhalb der Reihe (LIBOR -> SARON). «SSARON
+            # Index» ist zwar derselbe Satz, hat aber keinen belegten
+            # Handelskalender und keine belegte Kalendertag-Aufzinsung; als
+            # erste Zeile sperrte er jeden CHF-Backtest mit Liquiditaet
+            # (RETURN_TRADING_CALENDAR_MISSING). Er faellt deshalb aus der
+            # Bezugsreihenfolge, bis beides belegt ist.
             ProviderSymbol(PROVIDER_SNB, "zirepo/D0(H0)", instrument_kind=KIND_RATE, currency="CHF", data_starts=1999,
                            is_total_return=True, is_yield=True, yield_quote=YIELD_QUOTE_MONEY_MARKET_ACT360,
                            calendar_day_accrual=True),
         ),
-        notes="SARON ab 2017. Vor-2017 SAR-LIBOR (Bloomberg SF0001M). "
-              "Frei: SARON (SNB-Datenportal) ab 1999.",
+        notes="SARON ueber Nacht (SNB-Datenportal) ab 1999, fuer alle Firmen; "
+              "keine Verkettung mit CHF-LIBOR.",
     ),
     "Liquiditaet_USD": SubAssetClass(
         key="Liquiditaet_USD",
@@ -556,32 +580,95 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
 }
 
 
-# ---------- D1-8: eingebettete amtliche Jahreswerte ----------
+# ---------- D1-8 / d1chf2 (H-354 P2-G): versioniertes Referenzpaket ----------
 #
 # Jahresrendite (Prozent, wie publiziert: eine Nachkommastelle) und
 # Jahresendstand (eine Nachkommastelle) der Gesamtrendite-Reihe der
 # Schweizer Anleihen (Investment Grade, Gesamtmarkt) aus den amtlichen
-# Jahreskennzahlen des Indexanbieters. Abgerufen am 28.12.2026; Fundstellen
-# (URL) und Wortlaut in tests/fixtures/market_data/
-# six_year_end_key_figures_2018_2024.json. Jahre ohne publizierte Zahl
-# (vor 2018, ab 2025) fehlen -> der Backfill schreibt nichts (typisiert),
-# der CHF-Backtest sperrt diese Jahre ehrlich.
-# Rundung: die Rendite ist auf 0.1 Prozentpunkte publiziert (+-5 bp); der
-# Wert wird so gespeichert (nie aus den gerundeten Staenden nachgerechnet)
-# und ist mit den Staenden konsistent (Rundungsintervalle geschnitten, Test).
+# Jahreskennzahlen des Indexanbieters. Die Werte stehen NICHT im Code, sondern
+# im versionierten Referenzpaket ``config/reference_returns_sbi_aaa_bbb_tr.json``
+# (je Jahr Wert, Stand, Fundstelle mit Dokumenttitel und Veroeffentlichungs-
+# datum, Wortlaut, Abrufdatum; Paketversion). Jede Aenderung der Datei braucht
+# eine Review (Hash-Pin im Test tests/test_d1chf2_reference_package.py). Die
+# Links zu den Fundstellen stehen im Runbook
+# (docs/HANDELSKALENDER_JAHRESPFLEGE.md, Abschnitt Referenzwerte).
+# Massgebend ist die publizierte Jahresrendite (+-5 bp); der Stand ist mit
+# 0.1 Punkten groeber (~7 bp) und dient nur der Konsistenzpruefung. Jahre ohne
+# publizierte Zahl fehlen -> der Backfill schreibt nichts (typisiert), der
+# CHF-Backtest sperrt diese Jahre ehrlich. Ist das Paket nicht ladbar oder
+# unvollstaendig, ist die Tabelle leer (fail-closed, Grund in
+# ``REFERENCE_PACKAGE_ERROR``).
 REFERENCE_SOURCE_KIND = "amtliche Jahreskennzahl"
 REFERENCE_RETURN_DECIMALS = 1
-REFERENCE_ANNUAL_RETURNS: Mapping[tuple[str, str], Mapping[int, tuple[str, str]]] = {
-    (PROVIDER_REFERENCE, "SBR14T"): {
-        2018: ("0.1", "136.5"),
-        2019: ("3.1", "140.7"),
-        2020: ("0.9", "141.9"),
-        2021: ("-1.8", "139.3"),
-        2022: ("-12.1", "122.5"),
-        2023: ("7.4", "131.5"),
-        2024: ("5.4", "138.5"),
-    },
-}
+REFERENCE_PACKAGE_FILE = "reference_returns_sbi_aaa_bbb_tr.json"
+REFERENCE_PACKAGE_SCHEMA_VERSION = 1
+_REFERENCE_YEAR_FIELDS = ("return_pct", "level", "wording", "retrieved")
+_REFERENCE_SOURCE_FIELDS = ("title", "published", "locator")
+
+
+class ReferencePackageInvalid(ValueError):
+    """Referenzpaket fehlt, ist kein gueltiges JSON oder eine Zeile ohne Beleg."""
+
+
+def _reference_package_path() -> Path:
+    return Path(__file__).resolve().parents[2] / "config" / REFERENCE_PACKAGE_FILE
+
+
+def _decimal_text_ok(text: Any, decimals: int) -> bool:
+    if not isinstance(text, str):
+        return False
+    body = text[1:] if text.startswith("-") else text
+    whole, sep, frac = body.partition(".")
+    return whole.isdigit() and sep == "." and len(frac) == decimals and frac.isdigit()
+
+
+def load_reference_package(path: Optional[Path] = None) -> dict:
+    """Liest und prueft das Referenzpaket. Jede Jahreszeile braucht Rendite
+    und Stand (Dezimaltext, eine Nachkommastelle), Wortlaut, Abrufdatum und
+    eine Fundstelle (Dokumenttitel, Veroeffentlichungsdatum, Stelle) -- sonst
+    ``ReferencePackageInvalid`` (nie eine Zeile ohne Beleg)."""
+    target = path if path is not None else _reference_package_path()
+    try:
+        data = json.loads(Path(target).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ReferencePackageInvalid(f"Referenzpaket nicht ladbar: {exc}") from exc
+    if not isinstance(data, dict) or data.get("schema_version") != REFERENCE_PACKAGE_SCHEMA_VERSION:
+        raise ReferencePackageInvalid("Referenzpaket: Schema-Version fehlt oder unbekannt")
+    version, series, years = data.get("version"), data.get("series"), data.get("years")
+    if not isinstance(version, str) or not version.strip():
+        raise ReferencePackageInvalid("Referenzpaket ohne Version")
+    if not isinstance(series, dict) or not series.get("provider") or not series.get("symbol"):
+        raise ReferencePackageInvalid("Referenzpaket ohne Reihe (Anbieter, Symbol)")
+    if not isinstance(years, dict) or not years:
+        raise ReferencePackageInvalid("Referenzpaket ohne Jahreswerte")
+    for year, row in years.items():
+        if not (isinstance(year, str) and year.isdigit() and len(year) == 4 and isinstance(row, dict)):
+            raise ReferencePackageInvalid(f"Referenzpaket: Jahr {year!r} ungueltig")
+        missing = [f for f in _REFERENCE_YEAR_FIELDS if not str(row.get(f) or "").strip()]
+        source = row.get("source") if isinstance(row.get("source"), dict) else {}
+        missing += [f"source.{f}" for f in _REFERENCE_SOURCE_FIELDS if not str(source.get(f) or "").strip()]
+        if missing:
+            raise ReferencePackageInvalid(f"Referenzpaket {year}: ohne {', '.join(missing)}")
+        if not (_decimal_text_ok(row["return_pct"], REFERENCE_RETURN_DECIMALS)
+                and _decimal_text_ok(row["level"], 1)):
+            raise ReferencePackageInvalid(f"Referenzpaket {year}: Rendite oder Stand kein Dezimaltext")
+    return data
+
+
+def _reference_tables(path: Optional[Path] = None) -> tuple[dict, Optional[str], Optional[str]]:
+    try:
+        data = load_reference_package(path)
+    except ReferencePackageInvalid as exc:
+        return {}, None, str(exc)
+    key = (str(data["series"]["provider"]), str(data["series"]["symbol"]))
+    table = {int(y): (row["return_pct"], row["level"]) for y, row in sorted(data["years"].items())}
+    return {key: table}, str(data["version"]), None
+
+
+REFERENCE_ANNUAL_RETURNS: Mapping[tuple[str, str], Mapping[int, tuple[str, str]]]
+REFERENCE_PACKAGE_VERSION: Optional[str]
+REFERENCE_PACKAGE_ERROR: Optional[str]
+REFERENCE_ANNUAL_RETURNS, REFERENCE_PACKAGE_VERSION, REFERENCE_PACKAGE_ERROR = _reference_tables()
 
 
 def reference_annual_return_bps(ps: ProviderSymbol, year: int) -> Optional[int]:

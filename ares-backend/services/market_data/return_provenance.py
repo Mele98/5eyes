@@ -31,7 +31,8 @@ from urllib.parse import quote, unquote
 from core.presentation_rounding import CURRENCY_EXPONENTS
 from core.customer_terms import SUB_ASSET_CLASS_LABELS
 from services.market_data.symbol_catalog import (
-    KIND_ETF, KIND_FUTURE, KIND_INDEX, KIND_RATE, KIND_SPOT, SUB_ASSET_CATALOG, ProviderSymbol,
+    KIND_ETF, KIND_FUTURE, KIND_INDEX, KIND_RATE, KIND_SPOT, PROVIDER_REFERENCE, SUB_ASSET_CATALOG,
+    ProviderSymbol,
     yield_series_symbols,
 )
 # H-334: Handelskalender; ``calendar_maintenance_status`` ist ueber
@@ -343,6 +344,9 @@ def proxy_neutral_name(source: Optional[str], series_key: Optional[str] = None) 
 # «hat einen Proxy-Namen». ``index_fund`` = ETF (Kurse nach Fondskosten).
 PROXY_KIND_INDEX_FUND = "index_fund"
 PROXY_KIND_INDEX_TOTAL_RETURN = "index_total_return"
+# d1chf2 (H-354 P3-4): Index, aber nur als publizierte, auf 0.1 % gerundete
+# Jahreswerte belegt (Referenzpaket) -- die Art sagt das in jedem Kanal.
+PROXY_KIND_INDEX_PUBLISHED_ANNUAL = "index_published_annual"
 PROXY_KIND_INDEX_PRICE_RETURN = "index_price_return"
 PROXY_KIND_FUTURE = "future"
 PROXY_KIND_SPOT = "spot"
@@ -355,6 +359,8 @@ _KIND_BY_INSTRUMENT = {KIND_ETF: PROXY_KIND_INDEX_FUND, KIND_FUTURE: PROXY_KIND_
 
 def instrument_proxy_kind(ps: ProviderSymbol) -> str:
     """Art der Ersatzreihe einer Katalogzeile (Index nach Gesamt- bzw. Kursrendite)."""
+    if ps.instrument_kind == KIND_INDEX and ps.provider == PROVIDER_REFERENCE:
+        return PROXY_KIND_INDEX_PUBLISHED_ANNUAL
     if ps.instrument_kind == KIND_INDEX:
         return PROXY_KIND_INDEX_TOTAL_RETURN if ps.is_total_return else PROXY_KIND_INDEX_PRICE_RETURN
     return _KIND_BY_INSTRUMENT[ps.instrument_kind]

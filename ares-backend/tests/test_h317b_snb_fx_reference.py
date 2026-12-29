@@ -35,11 +35,16 @@ import models  # noqa: F401  (alle Tabellen registrieren)
 
 BACKEND = Path(__file__).resolve().parents[1]
 W = {"equities": 4000, "bonds": 3000, "real_estate": 1000, "alternatives": 1000, "liquidity": 1000}
+# d1chf2 (H-354 P2-D): CHF-Obligationen im Stress = Anleihen Schweiz (ohne
+# Jahreswert vor 2014 «nicht berechnet»). Die Kursquellen-Proben fuer CHF laufen
+# auf W_FX (Obligationen-Anteil in USD-Aktien); Orakel mit exakten Bruechen aus
+# denselben Kursen (test_h317_stress_chf_real_fx.ORACLE_CHF_FX).
+# Vorher (W, US-Obligationen umgerechnet): Dotcom -1493.985 / 1723.607,
+# 1973/74 -3186.187 / 3186.187.
+from tests.test_h317_stress_chf_real_fx import ORACLE_CHF_FX, W_FX  # noqa: E402
+
 # (kumuliert, MDD) in bp, exakte Brueche (Toleranz 1 bp)
-ORACLE_SNB = {
-    "dotcom_2000_2002": (Fraction(-1493985, 1000), Fraction(1723607, 1000)),
-    "stagflation_1973_1974": (Fraction(-3186187, 1000), Fraction(3186187, 1000)),
-}
+ORACLE_SNB = {sid: ORACLE_CHF_FX[sid] for sid in ("dotcom_2000_2002", "stagflation_1973_1974")}
 SNB_LABEL = "Schweizerische Nationalbank, Monatsende"
 
 
@@ -78,11 +83,11 @@ def _seed_daily(sf, rates, source="backfill:CHF=X"):
         s.commit()
 
 
-def _bundle(sf, ccy="CHF"):
+def _bundle(sf, ccy="CHF"):  # CHF: W_FX, sonst W
     from services.backtest_stress import StressFx, compute_stress_bundle
 
     with sf() as s:
-        return compute_stress_bundle(W, StressFx(s, ccy))
+        return compute_stress_bundle(W_FX if ccy == "CHF" else W, StressFx(s, ccy))
 
 
 # --- Quelle: Rohdatei, Pruefsumme, Einheit ---------------------------------------
@@ -155,7 +160,8 @@ def test_chf_oracle_dotcom_and_1973_from_snb_month_ends_fresh_db(sf):
 
 
 def test_daily_series_stays_authoritative_snb_fills_only_before_it(sf):
-    from tests.test_h317_stress_chf_real_fx import ORACLE_CHF, USD_CHF
+    from tests.test_h317_stress_chf_real_fx import USD_CHF
+    ORACLE_CHF = ORACLE_CHF_FX  # noqa: N806
 
     _import_snb(sf)
     daily = {d: x for d, x in USD_CHF.items() if d >= "2003-09-16"}
@@ -290,7 +296,7 @@ def test_app_api_and_both_pdfs_show_the_same_snb_numbers_and_sources(sf, monkeyp
     monkeypatch.setattr(ar, "_allocation_projection_hidden", lambda db, m: False)
     _import_snb(sf)
     _seed_daily(sf, {d: x for d, x in USD_CHF.items() if d >= "2003-09-16"} | {"2003-09-16": 13950})
-    mid = _mandate(sf, weights=W, base_currency="CHF")
+    mid = _mandate(sf, weights=W_FX, base_currency="CHF")
     with sf() as s:
         mandate = s.get(Mandate, mid)
         api = compute_stress_replays(s, mandate)  # API (Stress-Replay) und App lesen dieses Payload
@@ -299,8 +305,8 @@ def test_app_api_and_both_pdfs_show_the_same_snb_numbers_and_sources(sf, monkeyp
         == [(x["id"], x["cumulative_return_bps"], x["max_drawdown_bps"], x["fx_source"]) for x in report["scenarios"]]
     assert api["currency_note"] == report["currency_note"]
     by_id = {x["id"]: x for x in api["scenarios"]}
-    assert by_id["dotcom_2000_2002"]["cumulative_return_bps"] == -1494
-    assert by_id["stagflation_1973_1974"]["cumulative_return_bps"] == -3186
+    assert by_id["dotcom_2000_2002"]["cumulative_return_bps"] == -3387
+    assert by_id["stagflation_1973_1974"]["cumulative_return_bps"] == -4023
     note_flat = " ".join(api["currency_note"].split())
 
     buf = BytesIO()
@@ -329,7 +335,7 @@ def test_reused_stress_fx_keeps_the_source_per_scenario(sf):
     _import_snb(sf)
     with sf() as s:
         fx = StressFx(s, "CHF")
-        first = compute_stress_bundle(W, fx)
+        first = compute_stress_bundle(W_FX, fx)
         second = compute_stress_bundle({"equities": 10000}, fx)
     assert [x["fx_source"] for x in first["scenarios"]] == [x["fx_source"] for x in second["scenarios"]]
     assert all(x["fx_source"]["as_of"] == "2026-12-01" for x in second["scenarios"])
@@ -341,7 +347,7 @@ def _usage_view(bundle):
             bundle["fx_basis"], bundle["currency_note"])
 
 
-@pytest.mark.parametrize("other", [W, {"equities": 10000}])
+@pytest.mark.parametrize("other", [W, W_FX, {"equities": 10000}])
 def test_shared_stress_fx_usage_is_per_call_and_per_scenario(sf, other):
     """Codex C-H333-06: A allein, B allein, A/B und B/A auf DERSELBEN Instanz ->
     identische Verwendungsliste, Quellenausgabe und Hinweise. Reine CHF-

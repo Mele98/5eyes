@@ -70,6 +70,9 @@ from services.market_data.return_provenance import (
 from services.market_data.symbol_catalog import (
     PROVIDER_REFERENCE,
     PROVIDER_SNB,
+    REFERENCE_ANNUAL_RETURNS,
+    REFERENCE_PACKAGE_ERROR,
+    REFERENCE_PACKAGE_VERSION,
     REFERENCE_SOURCE_KIND,
     RETURN_SERIES_CURRENCY_MISMATCH,
     SUB_ASSET_CATALOG,
@@ -313,6 +316,13 @@ REFERENCE_CALENDAR_VERSION = "amtliche-jahreskennzahl"
 RETURN_REFERENCE_YEAR_MISSING = "RETURN_REFERENCE_YEAR_MISSING"
 
 
+def reference_calendar_version() -> str:
+    """d1chf2 (H-354 P2-G): Kalenderkennung einer Referenzzeile mit der
+    Paketversion -- die gespeicherte Zeile und damit der Fingerabdruck des
+    Backtests (``_annual_rows``) binden die Version des Werteblocks."""
+    return f"{REFERENCE_CALENDAR_VERSION}:{REFERENCE_PACKAGE_VERSION or 'nicht-ladbar'}"
+
+
 def money_market_period_return(
     fixings: Iterable[tuple[Date, Decimal]], start: Date, end: Date,
     quote: Optional[str] = YIELD_QUOTE_MONEY_MARKET_ACT360,
@@ -383,8 +393,9 @@ def _external_year_return(ps: ProviderSymbol, year: int, bars: list) -> Optional
     if ps.provider == PROVIDER_REFERENCE:
         bps = reference_annual_return_bps(ps, year)
         if bps is None:
+            detail = f" ({REFERENCE_PACKAGE_ERROR})" if REFERENCE_PACKAGE_ERROR else ""
             return (None, {"code": RETURN_REFERENCE_YEAR_MISSING, "provider": ps.provider, "symbol": ps.symbol,
-                           "reason": (f"Keine {REFERENCE_SOURCE_KIND} für {year} hinterlegt; keine "
+                           "reason": (f"Keine {REFERENCE_SOURCE_KIND} für {year} hinterlegt{detail}; keine "
                                       "Jahresrendite gespeichert.")})
         return (bps, None)
     if not ps.calendar_day_accrual:
@@ -635,7 +646,7 @@ def backfill_sub_asset_annual_returns(
                     "return_basis": RETURN_BASIS_MODEL_ACCRUAL if chosen.is_yield else RETURN_BASIS_TR,
                     "trading_venue": chosen.trading_venue,
                     "calendar_version": (MONEY_MARKET_CALENDAR_VERSION if chosen.calendar_day_accrual
-                                         else REFERENCE_CALENDAR_VERSION),
+                                         else reference_calendar_version()),
                 }
                 written, action = (False, "dry_run") if dry_run else _upsert_sub_asset_return(
                     db, year=year, asset_class=sub_asset.top_level, sub_asset_class=key,
@@ -810,6 +821,47 @@ def backfill_sub_asset_annual_returns(
         "finished_at": finished_at,
         "dry_run": dry_run,
     }
+
+
+def seed_reference_annual_returns(db: Session) -> dict:
+    """d1chf2 (H-354 P2-C): Jahresrenditen aus dem Referenzpaket beim Start
+    bzw. Deploy (Seed wie die Steuerparameter, main.lifespan und
+    scripts/server_migrate.py) -- ohne Netz. Bestehende CHF-Mandate rechnen
+    nach dem Update damit ohne manuellen Backfill fuer die Obligationen.
+
+    Schreibt je Paketjahr die Zeile der Sub-Anlageklasse, wenn sie fehlt oder
+    selbst aus dem Referenzpaket stammt (dann auf den aktuellen Paketwert);
+    eine Zeile aus einer anderen Quelle (lizenzierter Anbieter, manuell) bleibt
+    unveraendert. Rueckgabe: ``{"created", "updated", "kept", "version",
+    "error"}``; bei nicht ladbarem Paket nichts geschrieben (fail-closed)."""
+    out = {"created": 0, "updated": 0, "kept": 0, "version": REFERENCE_PACKAGE_VERSION,
+           "error": REFERENCE_PACKAGE_ERROR}
+    if REFERENCE_PACKAGE_ERROR:
+        return out
+    calendar = reference_calendar_version()
+    for key, sub_asset in SUB_ASSET_CATALOG.items():
+        for ps in sub_asset.provider_symbols:
+            if ps.provider != PROVIDER_REFERENCE:
+                continue
+            source = f"backfill:{ps.provider}:{ps.symbol}"
+            for year in sorted(REFERENCE_ANNUAL_RETURNS.get((ps.provider, ps.symbol), {})):
+                bps = reference_annual_return_bps(ps, year)
+                existing = (db.query(AssetClassAnnualReturn)
+                            .filter_by(year=year, asset_class=sub_asset.top_level, sub_asset_class=key).first())
+                if existing is not None and str(existing.source or "") != source:
+                    out["kept"] += 1
+                    continue
+                if existing is not None and (existing.return_bps, existing.calendar_version,
+                                             existing.return_currency, existing.return_basis) == (
+                        bps, calendar, sub_asset.currency, RETURN_BASIS_TR):
+                    out["kept"] += 1
+                    continue
+                _written, action = _upsert_sub_asset_return(
+                    db, year=year, asset_class=sub_asset.top_level, sub_asset_class=key, return_bps=bps,
+                    source=source, overwrite=True, return_currency=sub_asset.currency,
+                    return_basis=RETURN_BASIS_TR, trading_venue=ps.trading_venue, calendar_version=calendar)
+                out[action] += 1
+    return out
 
 
 def backfill_all_annual_returns(

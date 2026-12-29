@@ -151,7 +151,12 @@ def test_frozen_yield_symbol_lists_match_catalog():
     accrual_only = {(ps.provider, ps.symbol) for sub in SUB_ASSET_CATALOG.values()
                     for ps in sub.provider_symbols if ps.calendar_day_accrual}
     assert accrual_only == {("snb", "zirepo/D0(H0)")}
-    frozen = set(yield_series_symbols()) - accrual_only
+    # d1chf2 (H-354 P1-B): die Bloomberg-Saetze der Liquiditaet CHF sind aus dem
+    # Katalog entfernt; die eingefrorenen Listen behalten sie (Altzeilen dieser
+    # Quellen werden weiter als Zinssatz-als-Kurs erkannt).
+    removed = {("bloomberg", "SF0001M Index"), ("bloomberg", "SSARON Index")}
+    assert not removed & set(yield_series_symbols())
+    frozen = (set(yield_series_symbols()) - accrual_only) | removed
     assert set(database.YIELD_SERIES_LEGACY_SYMBOLS) == frozen
     assert set(_migration_module().YIELD_SERIES_SYMBOLS) == frozen
 
