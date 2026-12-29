@@ -84,7 +84,9 @@ CH_PACK_HASH = "sha256:e0d83f27c5b0d943bfa671bcd168826ea9025a804b3219a54753776e1
 # Produktunterlagen (N7); SICAV-Unterlagen «Statuten und Anlagereglement» -- Text; pack.yaml unveraendert.
 # H-335 (Pruefer PK-01 Runde 3, 2026-12-27): US-Person nach den Verkaufsbeschraenkungen des
 # Produkts (F6), Liquiditaets- und Emittentenrisiko (F9) -- Text; pack.yaml unveraendert.
-CH_REFERENCES_FINGERPRINT = "sha256:b88f2833774e04fd9a2b75dd7689be7f4b36148eca6b120abfec7a8d8135a1f8"
+# H-355 (Codex, Zusatz Fusszeilen, 2026-12-29): FIDLEG_DISCLAIMER (Fusszeile) neutral «der Information
+# im Rahmen der Beratung» statt «der mit Ihnen vereinbarten Dienstleistung» -- Text; pack.yaml unveraendert.
+CH_REFERENCES_FINGERPRINT = "sha256:53c64475e0bc554de12020581ab13d202a9f47fd6405e5d5990139450d8150a6"
 
 
 def _legacy(mandate) -> object:

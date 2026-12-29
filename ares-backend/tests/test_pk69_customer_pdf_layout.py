@@ -808,3 +808,48 @@ def test_position_groups_keep_title_head_first_row_and_total_at_every_start_heig
                 bad.append((gap, n, "Titel/Total ohne letzte Zeile"))
     assert splits > 10  # die Abtastung trifft wirklich Seitenumbrueche
     assert not bad, bad[:6]
+
+
+@pytest.mark.parametrize("audit_hash,expected", [
+    ("0123456789abcdef0123", "Dokument-Nr. 0123456789ab"), (None, ""), ("", ""), ("n/a", ""), ("N/A", ""),
+])
+def test_footer_shows_document_number_never_audit_or_placeholder(audit_hash, expected):
+    """Codex H-355 (Zusatz): unten links «Dokument-Nr. <kurz>» (dieselbe Kennung wie
+    bisher, rueckverfolgbar), nie «Audit:» und nie der Platzhalter «n/a»."""
+    from datetime import date
+    from types import SimpleNamespace
+
+    from services.pdf.components.footer import make_footer_callback
+
+    drawn: list[str] = []
+    canvas = SimpleNamespace(
+        getPageNumber=lambda: 1, saveState=lambda: None, restoreState=lambda: None, setFont=lambda *a: None,
+        setFillColor=lambda *a: None, setStrokeColor=lambda *a: None, setLineWidth=lambda *a: None,
+        line=lambda *a: None, setFillColorRGB=lambda *a: None,
+        drawString=lambda x, y, t: drawn.append(t), drawRightString=lambda x, y, t: drawn.append(t),
+        drawCentredString=lambda x, y, t: drawn.append(t))
+    ctx = SimpleNamespace(audit_hash=audit_hash, report_date=date(2026, 12, 29), mandate_type="Anlageberatung",
+                          decision_ref=None, watermark_mode="none", view_reason=None)
+    make_footer_callback(ctx)(canvas, None)
+    text = " ".join(drawn)
+    assert "Audit" not in text and "n/a" not in text.casefold() and "Prüfnummer" not in text, text
+    assert (expected in text) if expected else ("Dokument-Nr." not in text), text
+
+
+@pytest.mark.parametrize("mandate_type", [None, "Vermögensverwaltung", "Anlageberatung", "Finanzplanung",
+                                          "Reporting only", "unbekannt"])
+def test_footer_disclaimer_claims_no_agreement(mandate_type):
+    """Codex H-355 (Zusatz): die Fusszeile behauptet keine Vereinbarung und keinen
+    Auftrag («der mit Ihnen vereinbarten Dienstleistung», «im Rahmen des …auftrags»)."""
+    from jurisdictions.documents import default_documents
+    from services.pdf.components.footer import footer_disclaimer_key
+
+    text = default_documents().text(footer_disclaimer_key(mandate_type))
+    assert text.startswith("Dieses Dokument dient der Information im Rahmen d"), text
+    assert not re.search(r"vereinbart|[Aa]uftrag|besprochen|Dokumentation", text), text
+    assert forbidden_hits(text) == []
+    assert forbidden_hits("Dieses Dokument dient der Dokumentation der mit Ihnen vereinbarten Dienstleistung")
+    assert forbidden_hits("Dieses Dokument dient der Dokumentation im Rahmen des Anlageberatungsauftrags")
+    assert forbidden_hits("Audit: n/a")
+    assert any(h.startswith("audit-placeholder:") for h in forbidden_hits("Dokument-Nr. n/a"))  # ohne «Audit:»
+    assert any(h.startswith("conversation-claim:") for h in forbidden_hits("und mit Ihnen besprochen."))

@@ -40,7 +40,7 @@ _HEX_RE = re.compile(r"\b[0-9a-fA-F]{16,}\b")
 # Audit-Kurzhash im PDF-Fuss (aus der Mandats-ID abgeleitet).
 _AUDIT_RE = re.compile(r"(Audit:\s*)[0-9a-fA-F]{6,}\b")
 # PK-06: neutrale Pruefnummer im Fuss (ersetzt «Audit: …»), gleich maskiert.
-_CHECK_NUMBER_RE = re.compile(r"(Prüfnummer\s*)[0-9a-fA-F]{6,}\b")
+_CHECK_NUMBER_RE = re.compile(r"((?:Prüfnummer|Dokument-Nr\.)\s*)[0-9a-fA-F]{6,}\b")  # H-355: Dokument-Nr. im Fuss
 _WS_RE = re.compile(r"\s+")
 
 

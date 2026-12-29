@@ -168,7 +168,8 @@ def test_backtest_pdf_consulting_prints_matching_disclaimer():
     ctx = _ctx(mandate_type="Finanzplanung", jurisdiction="CH")
     data = BacktestData(mandate_number="M-100001", initial_value_rappen=500_000_00)
     text = _pdf_text(ReportLabRenderer().render_backtest(ctx, data))
-    assert "Finanzplanungsauftrags" in text
+    assert "im Rahmen der Finanzplanung" in text  # H-355: Fusszeile neutral
+    assert "auftrags" not in text
     assert "keine Haftung" not in text
     assert "Anlageberatung im rechtlichen Sinne" not in text
 
@@ -230,12 +231,14 @@ def test_pdf_context_builder_carries_mandate_type_and_jurisdiction(monkeypatch):
 # Disclaimer (keine "Anlageberatung nach FIDLEG" bei anderen Mandaten).
 # ---------------------------------------------------------------------------
 
+# Codex H-355 (Zusatz): neutral «der Information im Rahmen der …» -- keine
+# Behauptung eines Auftrags oder einer Vereinbarung ohne Nachweis.
 FOOTER_EXPECT = {
-    "Vermögensverwaltung": "im Rahmen des Vermögensverwaltungsauftrags",
-    "Anlageberatung": "im Rahmen des Anlageberatungsauftrags",
-    "Finanzplanung": "im Rahmen des Finanzplanungsauftrags",
-    "Reporting only": "im Rahmen des Reporting-Auftrags",
-    None: "der mit Ihnen vereinbarten Dienstleistung",
+    "Vermögensverwaltung": "der Information im Rahmen der Vermögensverwaltung",
+    "Anlageberatung": "der Information im Rahmen der Anlageberatung",
+    "Finanzplanung": "der Information im Rahmen der Finanzplanung",
+    "Reporting only": "der Information im Rahmen des Reportings",
+    None: "der Information im Rahmen der Beratung",
 }
 
 
@@ -248,8 +251,7 @@ def test_footer_matches_mandate_type_on_rendered_pdf(mandate_type, jurisdiction)
     assert FOOTER_EXPECT[mandate_type] in text
     assert "FIDLEG" not in text
     assert "Dokumentation der Anlageberatung" not in text
-    if mandate_type != "Anlageberatung":
-        assert "Anlageberatungsauftrags" not in text
+    assert "Auftrags" not in text and "auftrags" not in text and "vereinbarten" not in text  # H-355
 
 
 def test_pdf_context_resolves_null_jurisdiction_via_central_resolver(monkeypatch):

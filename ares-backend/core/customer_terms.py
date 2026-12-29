@@ -196,6 +196,9 @@ def decision_footer_label(decision_ref) -> str:
 # «keiner versiegelt»; eine Pruefnummer erscheint nur, wenn sie vorhanden ist.
 # ``decision_footer_label`` bleibt fuer API/Kanalumschlag unveraendert.
 DOCUMENT_CHECK_NUMBER_LABEL = "Prüfnummer"
+#: Codex H-355 (Zusatz): Kennung des Dokuments in der Kunden-Fusszeile (statt
+#: «Audit: <hash>»), dieselbe Kurzkennung -- rueckverfolgbar, ohne interne Angabe.
+DOCUMENT_NUMBER_LABEL = "Dokument-Nr."
 
 
 def customer_decision_footer_label(decision_ref) -> str:
@@ -424,6 +427,14 @@ ADVISORY_BUILDING_BLOCKS_EMPTY_TEXT = "Keine Bausteine erfasst."
 HOME_BIAS_TITLE = "Übergewicht des Heimmarkts"
 #: Kennzahl wie im Glossar «Erläuterungen zu den Kennzahlen» (static_texts).
 MAX_DRAWDOWN_LABEL = "Max. Drawdown"
+
+
+def document_number_text(audit_hash) -> str:
+    """Kunden-Fusszeile: «Dokument-Nr. <erste 12 Zeichen>», sonst leer (nie «n/a»)."""
+    value = str(audit_hash or "").strip()
+    if value.casefold() in {"n/a", "na", "none", "null", "-", "—"}:
+        return ""
+    return f"{DOCUMENT_NUMBER_LABEL} {value[:12]}" if value else ""
 
 
 def document_check_number_text(audit_hash) -> str:

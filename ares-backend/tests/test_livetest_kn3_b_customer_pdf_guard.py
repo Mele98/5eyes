@@ -763,8 +763,9 @@ TECHNICAL_ALLOWLIST: dict[tuple[str, str], str] = {
 # nur aus Ziffern, schlug das Muster «lange Kennzahl» an (H-179, lokal mit
 # 020970979213). Ohne Etikett bleibt jede lange Zahl rot.
 # PK-06: «Prüfnummer» ist die neutrale Kennung im Fuss (statt «Audit: …»).
+# Codex H-355: «Dokument-Nr.» ist die Kennung im Fuss (statt «Audit:»/«Prüfnummer»).
 _SHORT_REFERENCE_LABELS = ("Audit:", "Beratungsentscheid:", "FX-Basis", "Prüfwert", "Prüfsumme", "Entscheid-Nr.",
-                           "Prüfnummer")
+                           "Prüfnummer", "Dokument-Nr.")
 _SHORT_REFERENCE = re.compile(
     "(" + "|".join(re.escape(label) for label in _SHORT_REFERENCE_LABELS) + ")"
     + r":? ?[0-9a-f]{8,12}(?![0-9a-f])"

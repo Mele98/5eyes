@@ -21,7 +21,7 @@ from core.customer_terms import (  # noqa: F401 -- CCX P5; Entwurfstexte: eine Q
     VORVERTRAG_TEXT,
     customer_decision_footer_label,
     decision_footer_label,  # noqa: F401 -- Re-Export (bestehende Importe)
-    document_check_number_text,
+    document_number_text,
     draft_headline,
 )
 from jurisdictions.documents import default_documents
@@ -109,14 +109,15 @@ def make_footer_callback(ctx: PDFContext, disclaimer: str | None = None):
 
     Footer-Layout:
         <FIDLEG-Disclaimer>                                 Seite N
-    Prüfnummer <hash kurz> (nur wenn vorhanden)   Erzeugt: YYYY-MM-DD HH:MM
+    Dokument-Nr. <hash kurz> (nur wenn vorhanden)   Erzeugt: YYYY-MM-DD HH:MM
     """
     text = disclaimer if disclaimer is not None else default_documents().text(
         footer_disclaimer_key(getattr(ctx, "mandate_type", None)),
     )
     # PK-06: keine Rohwerte («Audit: n/a», «keiner versiegelt») im Kunden-PDF;
-    # die Pruefnummer erscheint nur, wenn sie vorhanden ist.
-    check_label = document_check_number_text(ctx.audit_hash)
+    # die Dokument-Nr. erscheint nur, wenn sie vorhanden ist (Codex H-355: statt
+    # «Audit:»/«Prüfnummer», dieselbe Kurzkennung).
+    check_label = document_number_text(ctx.audit_hash)
     decision_label = customer_decision_footer_label(getattr(ctx, "decision_ref", None))
     # P2-7 (H-284): Erzeugungszeit in Europe/Zurich, nicht in der Zone des Servers.
     generated_at = datetime.now(ZoneInfo("Europe/Zurich")).strftime("%Y-%m-%d %H:%M")

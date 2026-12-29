@@ -4423,7 +4423,7 @@ function buildAnlagestrategieDocHtml(allocation,risk,persona,mandateData,recomme
     +'</div></div>';
   // Footer / disclaimer
   var footerHtml='<div style="margin-top:36px;padding-top:12px;border-top:1px solid #e2e8f0">'
-    +'<div style="font-size:12px;color:#94a3b8;line-height:1.6">Dieses Dokument wurde in Übereinstimmung mit dem Bundesgesetz über die Finanzdienstleistungen (FIDLEG) erstellt. Es dient der Dokumentation der Anlageberatung und stellt keine Garantie für Anlageergebnisse dar. Vergangenheitswerte sind kein verlässlicher Indikator für zukünftige Ergebnisse. Erstellt am '+escapeHtml(today)+'.</div>'
+    +'<div style="font-size:12px;color:#94a3b8;line-height:1.6">Dieses Dokument dient der Information im Rahmen der Beratung und stellt keine Garantie für Anlageergebnisse dar. Vergangenheitswerte sind kein verlässlicher Indikator für zukünftige Ergebnisse. Erstellt am '+escapeHtml(today)+'.</div>'
     +'</div>';
   return headerHtml+'\n<div style="padding:28px 36px 36px">'+keHtml+riskHtml+allocHtml+portfolioHtml+goalsHtml+mcHtml+sigHtml+footerHtml+'</div>';
 }

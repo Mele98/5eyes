@@ -14,6 +14,10 @@ import re
 CUSTOMER_PDF_FORBIDDEN_PATTERNS: tuple[tuple[str, str, str], ...] = (
     ("audit-label", r"\bAudit:", "interner Prüfwert im Fuss («Audit: n/a» / Rohhash)"),
     ("unsealed-decision", r"keiner versiegelt", "interner Zustand des Beratungsentscheids"),
+    ("audit-placeholder", r"\bn/a\b", "Platzhalter «n/a» (z. B. «Audit: n/a»)"),
+    ("agreement-claim", r"dient der Dokumentation (?:der mit Ihnen vereinbarten|im Rahmen des)",
+     "Fusszeile behauptet Vereinbarung/Auftrag ohne Nachweis (Codex H-355)"),
+    ("conversation-claim", r"mit Ihnen besprochen", "Behauptung eines Gesprächs ohne Nachweis (C-H355-05)"),
     ("not-deliverable", r"nicht auslieferbar", "interner Auslieferungsstatus"),
     ("admin-path", r"Admin\s*>", "Arbeitsanweisung an den Berater (Menüpfad)"),
     ("annual-returns", r"Annual-Returns", "interner Datenbegriff"),
