@@ -22,7 +22,7 @@ import pytest
 
 from models.snapshots import AssetClassAnnualReturn, AssetClassFxHistory
 from tests.test_d1_12_annual_calendar_year_end import _Agg, sf  # noqa: F401
-from tests.test_h292_bt01_backtest_fx import _annual, _mandate, _now, _run
+from tests.test_h292_bt01_backtest_fx import _annual, _chf_proxy_set, _mandate, _now, _run
 
 W = {"equities": 4000, "bonds": 3000, "real_estate": 1000, "alternatives": 1000, "liquidity": 1000}
 MAIN = {"Aktien": "backfill:URTH", "Obligationen": "backfill:AGG", "Immobilien": "backfill:VNQ",
@@ -36,9 +36,10 @@ def test_every_catalog_row_declares_its_instrument_kind():
     from services.market_data.symbol_catalog import INSTRUMENT_KINDS, SUB_ASSET_CATALOG, ProviderSymbol
 
     rows = [ps for sub in SUB_ASSET_CATALOG.values() for ps in sub.provider_symbols]
-    assert len(rows) == 47 and all(ps.instrument_kind in INSTRUMENT_KINDS for ps in rows)
+    # D1-8/D1-9: + ^SSHI, SPI, SARON (SNB), amtliche Anleihenzahlen; - CSBGC.SW (delistet), ^SPIEX (tot)
+    assert len(rows) == 49 and all(ps.instrument_kind in INSTRUMENT_KINDS for ps in rows)
     kind = {ps.symbol: ps.instrument_kind for ps in rows}
-    assert [kind[s] for s in ("EEM", "URTH", "GLD", "CSBGC.SW", "HYG")] == ["ETF"] * 5
+    assert [kind[s] for s in ("EEM", "URTH", "GLD", "SRECHA.SW", "HYG")] == ["ETF"] * 5
     assert [kind[s] for s in ("SPXT Index", "^SP500TR", "MXEF Index", "MXWO Index", "SBR14T Index")] == ["INDEX"] * 5
     assert (kind["GC=F"], kind["BTC-USD"], kind["^IRX"]) == ("FUTURE", "SPOT", "RATE")
     # Fehlt die Angabe, ist das ein Fehler (kein Rueckfall auf eine Annahme).
@@ -81,18 +82,22 @@ def _fx_usd(sf):  # noqa: F811
         s.commit()
 
 
-def _seed_series(sf, sub_sources):  # noqa: F811
+def _seed_series(sf, sub_sources, chf_set=True):  # noqa: F811
     for y in range(2015, 2025):
         for i, (key, src) in enumerate(MAIN.items()):
             _annual(sf, y, {key: 150 + 37 * i + y % 5}, currency="USD", source=src)
         for i, (key, (src, ccy)) in enumerate(sub_sources.items()):
             _annual(sf, y, {key: 210 + 53 * i - y % 3}, currency=ccy, source=src, sub=True)
+    # D1-8: CHF-Mandat rechnet Obligationen und Liquiditaet mit Schweizer Reihen.
+    if chf_set:
+        _chf_proxy_set(sf, range(2015, 2025), liquidity_bps=40,
+                       bonds_bps=None if "Obligationen_CH_IG" in sub_sources else 120)
     _fx_usd(sf)
 
 
-def _bench(sf, sub_sources, weights):  # noqa: F811
-    _seed_series(sf, sub_sources)
-    res = _run(sf, _mandate(sf, weights=W), start_year=2015, end_year=2024,
+def _bench(sf, sub_sources, weights, base_currency="CHF"):  # noqa: F811
+    _seed_series(sf, sub_sources, chf_set=base_currency == "CHF")
+    res = _run(sf, _mandate(sf, weights=W, base_currency=base_currency), start_year=2015, end_year=2024,
                benchmark_sub_weights_bps=weights)
     assert res.get("blocked") is None, res.get("blocked")
     notice = {n["key"]: n["text"] for n in res["required_notices"]}
@@ -106,20 +111,21 @@ SUB_W = {"Aktien_US_Large": 2000, "Aktien_EM": 1500, "Aktien_Welt": 1500, "Alter
 @pytest.mark.parametrize("bloomberg", [False, True])
 def test_sub_asset_benchmark_names_kind_and_cost_basis_per_series(sf, bloomberg):  # noqa: F811
     us = "backfill:bloomberg:SPXT Index" if bloomberg else "backfill:yfinance:^SP500TR"
-    ch = "backfill:bloomberg:SBR14T Index" if bloomberg else "backfill:yfinance:CSBGC.SW"
+    # D1-9: frei = amtliche Jahreskennzahlen (Index), CSBGC.SW ist nicht mehr gelistet.
+    ch = "backfill:bloomberg:SBR14T Index" if bloomberg else "backfill:reference:SBR14T"
     res, notice = _bench(sf, {
         "Aktien_US_Large": (us, "USD"), "Aktien_EM": ("backfill:yfinance:EEM", "USD"),
         "Aktien_Welt": ("backfill:yfinance:URTH", "USD"), "Alternative_Gold": ("backfill:yfinance:GLD", "USD"),
         "Obligationen_CH_IG": (ch, "CHF")}, SUB_W)
     text = notice["data_source"]
-    assert "Aktien Emerging Markets: Ersatzreihe Aktien Schwellenländer (ETF, nach Fondskosten) (USD)" in text
+    assert "Aktien Schwellenländer: Ersatzreihe Aktien Schwellenländer (ETF, nach Fondskosten) (USD)" in text
     assert "Ersatzreihe Aktien Welt (Industrieländer) (ETF, nach Fondskosten) (USD)" in text
     assert "Ersatzreihe Aktien USA (grosse Unternehmen) (Index, Gesamtrendite) (USD)" in text
     # P3-1: Gold in Hauptreihe und Sub-Asset-Benchmark gleich benannt
     assert "Alternative: Ersatzreihe Gold (ETF, nach Fondskosten) (USD)" in text
     assert "Gold: Ersatzreihe Gold (ETF, nach Fondskosten) (USD)" in text
     assert "Ersatzreihe Gold (USD)" not in text
-    ch_kind = "(Index, Gesamtrendite)" if bloomberg else "(ETF, nach Fondskosten)"
+    ch_kind = "(Index, Gesamtrendite)"
     assert f"Ersatzreihe Anleihen Schweiz (Investment Grade) {ch_kind} (CHF)" in text
     # Index im Benchmark: nie «nach Fondskosten» (Spaltenkopf und Kostensatz)
     assert res["series_cost_basis"]["benchmark"] == "vor Gebühren"
@@ -130,7 +136,10 @@ def test_sub_asset_benchmark_names_kind_and_cost_basis_per_series(sf, bloomberg)
 def test_all_etf_sub_asset_benchmark_is_after_fund_costs(sf):  # noqa: F811
     res, notice = _bench(sf, {"Aktien_EM": ("backfill:yfinance:EEM", "USD"),
                               "Alternative_Gold": ("backfill:yfinance:GLD", "USD")},
-                         {"Aktien_EM": 6000, "Alternative_Gold": 4000})
+                         {"Aktien_EM": 6000, "Alternative_Gold": 4000},
+                         # D1-8: im CHF-Mandat ist die Hauptreihe Obligationen ein Index (Schweizer
+                         # Reihe) -> nicht mehr nur Fonds; die reine ETF-Basis gilt im USD-Mandat.
+                         base_currency="USD")
     assert res["series_cost_basis"]["benchmark"] == "nach Fondskosten, ohne Vermögensverwaltungsgebühr"
     assert "Fondskosten sind bereits enthalten" in notice["costs"]
 

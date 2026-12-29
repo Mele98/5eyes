@@ -26,6 +26,7 @@ from core.customer_terms import (  # STRESS_RECOVERY_LABEL: Re-Export (H-292 BT-
     STRESS_RETURN_CURRENCY_BASIS,
     stress_source_note,
     STRESS_RECOVERY_LABEL,  # noqa: F401
+    STRESS_RECOVERY_STATUS_NOT_COMPUTED,
     stress_recovery_status,
     stress_recovery_text,
 )
@@ -126,7 +127,11 @@ def _compute_scenario_path(
         },
         "annual_breakdown": years_in_period,
     }
-    out["recovery_status"] = stress_recovery_status(out)
+    if max_drawdown_bps > 0 and scenario.get("recovery_basis") != STRESS_RECOVERY_TOTAL_RETURN:
+        # D1-8 (H-328 P1-1): nur Kursindex belegt -> nicht berechnet.
+        out["recovery_status"] = STRESS_RECOVERY_STATUS_NOT_COMPUTED
+    else:
+        out["recovery_status"] = stress_recovery_status(out)
     out["recovery_text"] = stress_recovery_text(out)
     return out
 
@@ -258,9 +263,16 @@ def select_stress_fx_source(fx: Any, scenario: Mapping) -> dict | None:
     return select(scenario) if callable(select) else None
 
 
+# D1-8 (H-328 P1-1): Katalogwert der Erholungsdauer nur, wenn sie aus der
+# Gesamtrendite-Reihe des Referenzereignisses stammt (Katalogfeld
+# ``recovery_basis``); aus einem Kursindex -> None, Status «nicht berechnet».
+STRESS_RECOVERY_TOTAL_RETURN = "total_return"
+
+
 def _recovery_months(scenario: Mapping, max_drawdown_bps: int) -> int | None:
-    """Katalogwert nur bei Verlust und beobachteter Erholung (> 0 Monate)."""
-    if max_drawdown_bps <= 0:
+    """Katalogwert nur bei Verlust, beobachteter Erholung (> 0 Monate) und
+    Gesamtrendite-Basis des Referenzereignisses."""
+    if max_drawdown_bps <= 0 or scenario.get("recovery_basis") != STRESS_RECOVERY_TOTAL_RETURN:
         return None
     months = scenario.get("recovery_months")
     return int(months) if isinstance(months, int) and not isinstance(months, bool) and months > 0 else None

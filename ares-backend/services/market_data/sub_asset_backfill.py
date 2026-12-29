@@ -27,7 +27,7 @@ Persistenz:
 """
 from __future__ import annotations
 
-from datetime import date as Date, datetime
+from datetime import date as Date, datetime, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING, Iterable, Mapping, Optional
 from uuid import uuid4
@@ -56,6 +56,7 @@ from services.market_data.annual_returns_backfill import (
 )
 import services.market_data.annual_returns_backfill as annual_returns_backfill
 from services.market_data.exceptions import MarketDataError
+from services.market_data.macro.providers.snb import SNBMacroProvider
 from services.market_data.return_provenance import (
     PRICE_RETURN_SOURCE_SUFFIX,
     TRADING_CALENDAR_VERSION,
@@ -67,6 +68,9 @@ from services.market_data.return_provenance import (
     last_trading_day,
 )
 from services.market_data.symbol_catalog import (
+    PROVIDER_REFERENCE,
+    PROVIDER_SNB,
+    REFERENCE_SOURCE_KIND,
     RETURN_SERIES_CURRENCY_MISMATCH,
     SUB_ASSET_CATALOG,
     YIELD_QUOTE_DISCOUNT_ACT360,
@@ -74,6 +78,7 @@ from services.market_data.symbol_catalog import (
     ProviderSymbol,
     SubAssetClass,
     get_sub_asset,
+    reference_annual_return_bps,
     series_currency_label,
     series_matches_sub_asset,
 )
@@ -296,6 +301,58 @@ def _yield_accrual_return_bps(
     return (int(round(float(growth - Decimal("1")) * 10000)), None)
 
 
+# D1-8 (H-328 P1-1): EINE Definition der Liquiditaet CHF fuer Backtest und
+# Stresskatalog (core.stress_catalog, Liquiditaet «SARON taeglich aufgezinst»):
+# jeder Kalendertag im Zeitraum [Beginn, Ende) traegt den Satz des letzten
+# Fixings an oder vor diesem Tag, je Fixing-Intervall einfach verzinst
+# (ACT/360), die Intervalle zusammengesetzt. Kalenderjahr: Beginn 31.12. des
+# Vorjahres, Ende 31.12. des Jahres. Die Stresswerte sind die Ausgabe genau
+# dieser Funktion auf den SNB-Daten (Beleg tests/test_h328_d1_8_chf_proxys.py).
+MONEY_MARKET_CALENDAR_VERSION = "kalendertage-act360"
+REFERENCE_CALENDAR_VERSION = "amtliche-jahreskennzahl"
+RETURN_REFERENCE_YEAR_MISSING = "RETURN_REFERENCE_YEAR_MISSING"
+
+
+def money_market_period_return(
+    fixings: Iterable[tuple[Date, Decimal]], start: Date, end: Date,
+    quote: Optional[str] = YIELD_QUOTE_MONEY_MARKET_ACT360,
+) -> tuple[Optional[Decimal], Optional[str]]:
+    """Modellierter Geldmarktertrag (Wachstum - 1, exakt als Decimal) ueber
+    Kalendertage; ``(None, Grund)``, wenn ein Fixing am Beginn, im Zeitraum
+    oder vor dem Ende laenger als ``YIELD_MAX_GAP_DAYS`` fehlt, ein Satz
+    unplausibel oder die Quotierung nicht belegt ist."""
+    if quote != YIELD_QUOTE_MONEY_MARKET_ACT360:
+        return (None, "Quotierung der Zinssatzreihe nicht belegt")
+    if end <= start:
+        return (None, "leerer Zeitraum")
+    points = sorted({d: Decimal(r) for d, r in fixings if d < end}.items())
+    before = [p for p in points if p[0] <= start]
+    if not before or (start - before[-1][0]).days > YIELD_MAX_GAP_DAYS:
+        return (None, f"kein Fixing bis {YIELD_MAX_GAP_DAYS} Tage vor dem {start.isoformat()}")
+    window = [before[-1]] + [p for p in points if p[0] > start]
+    growth = Decimal("1")
+    for i, (day, rate) in enumerate(window):
+        nxt = window[i + 1][0] if i + 1 < len(window) else end
+        if (nxt - day).days > YIELD_MAX_GAP_DAYS:
+            return (None, f"Zinssatzreihe zu lückenhaft ({(nxt - day).days} Tage ohne Fixing nach {day.isoformat()})")
+        if not (YIELD_MIN_PCT <= rate <= YIELD_MAX_PCT):
+            return (None, f"Zinssatz {rate} % am {day.isoformat()} unplausibel")
+        days = (nxt - max(day, start)).days
+        growth *= _holding_growth(rate, days, quote)
+    return (growth - Decimal("1"), None)
+
+
+def money_market_return_bps(growth_minus_one: Decimal) -> int:
+    """Gespeicherte Jahresrendite in ganzen bp (wie jede Renditezeile)."""
+    return int(round(float(growth_minus_one) * 10000))
+
+
+def _snb_fixings(snb: SNBMacroProvider, ps: ProviderSymbol, start: Date, end: Date) -> list:
+    """SNB-Reihe als Liste ``(Datum, Satz)``; Abruf ab einem Monat vor ``start``."""
+    points = snb.get_series(ps.symbol, start - timedelta(days=31), end)
+    return [(p.date, Decimal(p.value)) for p in points]
+
+
 def _is_sanity_ok(return_bps: int) -> bool:
     return SANITY_MIN_RETURN_BPS <= return_bps <= SANITY_MAX_RETURN_BPS
 
@@ -318,6 +375,27 @@ def _adjust_for_total_return(
     return (return_bps + sub_asset.pre_tr_dividend_yield_bps, True)
 
 
+def _external_year_return(ps: ProviderSymbol, year: int, bars: list) -> Optional[tuple[Optional[int], Optional[dict]]]:
+    """D1-8: Jahresrendite einer Reihe ausserhalb des Kursabgleichs --
+    ``None`` fuer gewoehnliche Kursreihen; sonst ``(bp, None)`` oder
+    ``(None, Fehler)``. SNB-Zinssatz: Kalendertage 31.12.-31.12.
+    (``money_market_period_return``); eingebettete Reihe: publizierte Zahl."""
+    if ps.provider == PROVIDER_REFERENCE:
+        bps = reference_annual_return_bps(ps, year)
+        if bps is None:
+            return (None, {"code": RETURN_REFERENCE_YEAR_MISSING, "provider": ps.provider, "symbol": ps.symbol,
+                           "reason": (f"Keine {REFERENCE_SOURCE_KIND} für {year} hinterlegt; keine "
+                                      "Jahresrendite gespeichert.")})
+        return (bps, None)
+    if not ps.calendar_day_accrual:
+        return None
+    growth, reason = money_market_period_return(bars, Date(year - 1, 12, 31), Date(year, 12, 31), ps.yield_quote)
+    if growth is None:
+        return (None, {"code": YIELD_SERIES_NOT_CONVERTIBLE, "provider": ps.provider, "symbol": ps.symbol,
+                       "reason": f"{reason} (Provider {ps.provider}, Symbol {ps.symbol})."})
+    return (money_market_return_bps(growth), None)
+
+
 def backfill_sub_asset_annual_returns(
     db: Session,
     aggregator: MarketDataAggregator,
@@ -328,6 +406,7 @@ def backfill_sub_asset_annual_returns(
     overwrite: bool = True,
     dry_run: bool = False,
     as_of: Optional[Date] = None,
+    snb_provider: Optional[SNBMacroProvider] = None,
 ) -> dict:
     """Backfillt asset_class_annual_returns fuer Sub-Anlageklassen.
 
@@ -369,6 +448,9 @@ def backfill_sub_asset_annual_returns(
             raise ValueError(f"Unbekannter Sub-Asset-Schluessel: {key!r}")
 
     active_providers = frozenset(p.name for p in aggregator.providers)
+    # D1-8: SNB-Datenportal und eingebettete amtliche Jahreswerte stehen
+    # ausserhalb des Aggregators und sind immer verfuegbar.
+    choosable = active_providers | {PROVIDER_SNB, PROVIDER_REFERENCE}
     started_at = datetime.utcnow().isoformat()
     processed: list[dict] = []
     errors: list[dict] = []
@@ -415,7 +497,7 @@ def backfill_sub_asset_annual_returns(
         provider_choice_per_year: dict[int, Optional[ProviderSymbol]] = {}
         for year in years_to_fetch:
             provider_choice_per_year[year] = _provider_available_for_year(
-                cascade, year, active_providers
+                cascade, year, choosable
             )
 
         # Zweite Pass: pro einzigartigem Provider-Symbol einen fetch
@@ -453,6 +535,21 @@ def backfill_sub_asset_annual_returns(
         bars_cache: dict[ProviderSymbol, list] = {}
         fetched: set[ProviderSymbol] = set()  # Abruf mit Kursen (kein voruebergehender Fehler)
         for ps in used_symbols:
+            if ps.provider == PROVIDER_REFERENCE:
+                # D1-8: eingebettete Jahreswerte, kein Abruf.
+                bars_cache[ps] = []
+                fetched.add(ps)
+                continue
+            if ps.provider == PROVIDER_SNB:
+                try:
+                    bars_cache[ps] = _snb_fixings(snb_provider or SNBMacroProvider(), ps, fetch_start, fetch_end)
+                    if bars_cache[ps]:
+                        fetched.add(ps)
+                except MarketDataError as exc:
+                    errors.append({"sub_asset_class": key, "provider": ps.provider, "symbol": ps.symbol,
+                                   "reason": f"history-Fehler: {exc}"})
+                    bars_cache[ps] = []
+                continue
             provider = _provider_by_name(aggregator, ps.provider)
             if provider is None:
                 errors.append({
@@ -489,6 +586,8 @@ def backfill_sub_asset_annual_returns(
         # Handelstag seines Platzes (Phantom-Bars ignoriert und vermerkt).
         year_end_points_per_symbol: dict[ProviderSymbol, tuple[dict, dict]] = {}
         for ps, bars in bars_cache.items():
+            if ps.provider in (PROVIDER_SNB, PROVIDER_REFERENCE):
+                continue  # D1-8: Kalendertage bzw. amtliche Jahreswerte, kein Kursabgleich
             points, point_errors, ignored = year_end_points(
                 bars, years_to_fetch, ps.trading_venue,
                 sub_asset_class=key, provider=ps.provider, symbol=ps.symbol)
@@ -517,6 +616,33 @@ def backfill_sub_asset_annual_returns(
                 # gerade nicht konfiguriert ist.
                 if not _provable_by_catalog(cascade, year):
                     _retire(year, error)
+                continue
+            # D1-8: Zinssatz ueber Kalendertage bzw. amtliche Jahreszahl -- kein
+            # Kursniveau des Vorjahres, also auch kein Anbieterwechsel-Problem.
+            external = _external_year_return(chosen, year, bars_cache.get(chosen, []))
+            if external is not None:
+                return_bps, ext_error = external
+                if ext_error is not None:
+                    errors.append({"year": year, "sub_asset_class": key, **ext_error})
+                    continue
+                source_label = f"backfill:{chosen.provider}:{chosen.symbol}"
+                if chosen.is_yield:
+                    source_label += YIELD_ACCRUAL_SOURCE_SUFFIX
+                record = {
+                    "year": year, "sub_asset_class": key, "asset_class": sub_asset.top_level,
+                    "provider": chosen.provider, "symbol": chosen.symbol, "return_bps": return_bps,
+                    "tr_adjusted": False, "source": source_label, "return_currency": sub_asset.currency,
+                    "return_basis": RETURN_BASIS_MODEL_ACCRUAL if chosen.is_yield else RETURN_BASIS_TR,
+                    "trading_venue": chosen.trading_venue,
+                    "calendar_version": (MONEY_MARKET_CALENDAR_VERSION if chosen.calendar_day_accrual
+                                         else REFERENCE_CALENDAR_VERSION),
+                }
+                written, action = (False, "dry_run") if dry_run else _upsert_sub_asset_return(
+                    db, year=year, asset_class=sub_asset.top_level, sub_asset_class=key,
+                    return_bps=return_bps, source=source_label, overwrite=overwrite,
+                    return_currency=sub_asset.currency, return_basis=record["return_basis"],
+                    trading_venue=chosen.trading_venue, calendar_version=record["calendar_version"])
+                processed.append({**record, "action": action, "written": written})
                 continue
             # Wenn Vorjahr von anderem Provider abgedeckt, koennen wir nicht
             # ueber Provider-Grenzen hinweg Returns berechnen — Price-Niveaus

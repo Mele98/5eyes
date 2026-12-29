@@ -190,13 +190,17 @@ def test_bt05_eur_mandate_with_chf_liquidity_has_no_sharpe_typed(sf):
     assert m["cagr_bps"] is not None and m["vol_bps"] is not None  # uebrige Kennzahlen bleiben
 
 
-def test_bt05_chf_mandate_with_usd_liquidity_proxy_has_no_sharpe(sf):
+def test_bt05_chf_mandate_with_usd_liquidity_proxy_is_blocked(sf):
+    """D1-8 (H-328 P1-1): Liquiditaet eines CHF-Mandats nur aus SARON (CHF);
+    eine USD-Geldmarktreihe wird nicht umgerechnet verwendet -> gesperrt
+    (vorher: gerechnet, nur Sharpe ohne Wert)."""
+    from core.reason_codes import ReasonCode
+
     _ten_years(sf, liq_currency="USD")
     _fx(sf, "USD", [(f"{y}-12-31", 9000 + (y - 2014) * 50) for y in range(2014, 2025)])
     res = _run(sf, _mandate(sf, weights=BALANCED), start_year=2015, end_year=2024)
-    assert res["risk_free_bps"] is None
-    assert res["soll"]["rebalanced"]["metrics"]["sharpe_x100"] is None
-    assert res["risk_free_status"]["series_currencies"] == ["USD"]
+    assert res["blocked"]["reason_code"] == ReasonCode.BACKTEST_REFERENCE_SERIES_MISSING.value
+    assert res["soll"] is None
 
 
 def test_bt05_eur_mandate_with_eur_liquidity_keeps_historical_rate(sf):

@@ -150,7 +150,8 @@ def test_bar_on_closed_day_with_other_price_is_a_conflict(sf):  # noqa: F811
 
 
 # H-341 P1-2: Waehrung und Absicherung je Katalogzeile (None = wie die Klasse).
-EXPECTED_MISMATCH = {("yfinance", "AGGG.L"): "USD, Absicherung nicht belegt",
+# D1-9: AGGG.L laut aufgezeichneter Anbieterantwort ungesichert in USD (Anteilsklasse «USD (Dist)»).
+EXPECTED_MISMATCH = {("yfinance", "AGGG.L"): "USD",
                      ("bloomberg", "LPX50TR Index"): "EUR"}
 
 
@@ -183,7 +184,7 @@ def test_h345_n9_every_catalog_row_declares_its_currency():
     )
 
     rows = [(sub, ps) for sub in SUB_ASSET_CATALOG.values() for ps in sub.provider_symbols]
-    assert len(rows) == 47
+    assert len(rows) == 49  # D1-8/D1-9: + ^SSHI, SPI, SARON (SNB), amtliche Anleihenzahlen; - CSBGC.SW, ^SPIEX
     assert [ps.symbol for _sub, ps in rows if ps.currency not in KNOWN_RETURN_CURRENCIES] == []
     us = SUB_ASSET_CATALOG["Aktien_US_Large"]
     spx = us.provider_symbols[0]
@@ -232,7 +233,7 @@ def test_usd_series_is_never_stored_as_chf_hedged(sf):  # noqa: F811
     codes = [(e.get("code"), e.get("symbol")) for e in res["errors"]]
     assert ("RETURN_SERIES_CURRENCY_MISMATCH", "AGGG.L") in codes
     reason = next(e["reason"] for e in res["errors"] if e.get("symbol") == "AGGG.L")
-    assert reason == ("Reihe AGGG.L lautet auf USD, Absicherung nicht belegt, die Anlageklasse auf CHF gehedgt; sie wird nie "
+    assert reason == ("Reihe AGGG.L lautet auf USD, die Anlageklasse auf CHF gehedgt; sie wird nie "
                       "als Ersatz verwendet.")
 
 

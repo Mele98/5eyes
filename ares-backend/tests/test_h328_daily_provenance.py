@@ -36,6 +36,13 @@ import pytest
 from tests.test_h292_bt01_backtest_fx import DE, _mandate, _now, _run, sf  # noqa: F401
 
 BONDS = {"equities": 0, "bonds": 10000, "real_estate": 0, "alternatives": 0, "liquidity": 0}
+EQUITY = {"equities": 10000, "bonds": 0, "real_estate": 0, "alternatives": 0, "liquidity": 0}
+# D1-8 (H-328 P1-1): ein CHF-Mandat rechnet Obligationen nur mit Reihen in CHF
+# (Tageskurse in USD -> Jahresaufloesung mit Schweizer Reihen). Die Tagesmechanik
+# (Bereinigung, Naht, Spruenge) pruefen diese Tests darum mit einem USD-Mandat auf
+# derselben USD-Reihe; die Wechselkurs-Faelle mit einem CHF-Mandat auf der
+# Aktienreihe (gleiche Kurse, Umrechnung USD -> CHF).
+USD_REF = "USD"
 SYMBOLS = {"Aktien": "URTH", "Obligationen": "AGG", "Immobilien": "VNQ", "Alternative": "GLD",
            "Liquiditaet": "BIL"}
 END_2022 = dt.date(2022, 12, 30)
@@ -122,7 +129,7 @@ def _oracle_pr(year: int) -> Fraction:
 
 
 def _bt_2023(SF):
-    mid = _mandate(SF, weights=BONDS)
+    mid = _mandate(SF, weights=BONDS, base_currency=USD_REF)
     return _run(SF, mid, resolution="daily", start_year=2023, end_year=2023, strategy_fee_bps=0)
 
 
@@ -339,7 +346,7 @@ def test_fx_jump_above_threshold_blocks(sf):
     from models.snapshots import AssetClassFxHistory, AssetClassPriceHistory
     import uuid
 
-    mid = _mandate(sf, weights=BONDS)
+    mid = _mandate(sf, weights=EQUITY)
     _flat(sf, DAYS3, **TR_PROV)
     t = _now()
     with sf() as s:
@@ -395,7 +402,7 @@ def test_identical_backfill_keeps_fingerprint_real_change_alters_it(sf):
     from models.snapshots import AssetClassPriceHistory
 
     _backfill(sf, Agg(), 2022, 2023)
-    mid = _mandate(sf, weights=BONDS)
+    mid = _mandate(sf, weights=BONDS, base_currency=USD_REF)
     run = lambda: _run(sf, mid, resolution="daily", start_year=2023, end_year=2023)  # noqa: E731
     base = run()
     _backfill(sf, Agg(), 2022, 2023)  # identisch
@@ -419,7 +426,7 @@ def test_used_fx_rate_is_part_of_the_fingerprint(sf):
     from models.snapshots import AssetClassFxHistory
 
     _backfill(sf, Agg(), 2022, 2023)
-    mid = _mandate(sf, weights=BONDS)
+    mid = _mandate(sf, weights=EQUITY)
     base = _run(sf, mid, resolution="daily", start_year=2023, end_year=2023)
     assert base["input_evidence"]["fx_rate_rows"] > 0
     with sf() as s:
@@ -439,7 +446,7 @@ def test_app_api_and_pdf_show_the_same_provenance(sf):
     from services.pdf.documents.backtest import _notices
 
     _backfill(sf, Agg(), 2022, 2023)
-    mid = _mandate(sf, weights=BONDS)
+    mid = _mandate(sf, weights=BONDS, base_currency=USD_REF)
     res = _run(sf, mid, resolution="daily", start_year=2023, end_year=2023)
     api = next(n["text"] for n in res["required_notices"] if n["key"] == "data_source")
     stamp = res["series_provenance"]["bonds"]["adjustment_as_of"][:10]
@@ -448,7 +455,7 @@ def test_app_api_and_pdf_show_the_same_provenance(sf):
     with sf() as s:
         data = _build_backtest_data(s.get(Mandate, mid), s, start_year=2023, end_year=2023,
                                     benchmark_weights_bps=None, resolution="daily", strategy_fee_bps=0)
-    ctx = PDFContext(mandate_name="T", advisor_name="A", report_date=dt.date(2026, 12, 27), base_currency="CHF")
+    ctx = PDFContext(mandate_name="T", advisor_name="A", report_date=dt.date(2026, 12, 27), base_currency=USD_REF)
     pdf = next(n["text"] for n in _notices(ctx, data) if n["key"] == "data_source")
     assert pdf == api
     for internal in ("yfinance", "stooq", "AGG", "TR", "backfill:", "BACKTEST_"):

@@ -3724,30 +3724,32 @@ document.addEventListener('input', function(e){
 });
 
 // Phase 4: Spiegel von services/market_data/symbol_catalog.py (Backend fuehrt).
+// D1-8/D1-9: Bezeichnungen = core/customer_terms.py SUB_ASSET_CLASS_LABELS (Test).
 var BT_SUB_ASSET_CATALOG = [
-  // Aktien (7)
-  { key: 'Aktien_CH_Large',        top: 'Aktien',        label: 'Aktien CH gross (Proxy)' },
-  { key: 'Aktien_CH_SmallMid',     top: 'Aktien',        label: 'Aktien CH klein/mittel (Proxy)' },
-  { key: 'Aktien_EU_Large',        top: 'Aktien',        label: 'Aktien Europa gross (Proxy)' },
-  { key: 'Aktien_US_Large',        top: 'Aktien',        label: 'Aktien USA gross (Proxy)' },
-  { key: 'Aktien_US_Small',        top: 'Aktien',        label: 'Aktien USA klein (Proxy)' },
-  { key: 'Aktien_EM',              top: 'Aktien',        label: 'Aktien Emerging Markets' },
-  { key: 'Aktien_Welt',            top: 'Aktien',        label: 'Aktien Welt (Proxy)' },
+  // Aktien (8)
+  { key: 'Aktien_CH',              top: 'Aktien',        label: 'Aktien Schweiz (Gesamtmarkt)' },
+  { key: 'Aktien_CH_Large',        top: 'Aktien',        label: 'Aktien Schweiz (grosse Unternehmen)' },
+  { key: 'Aktien_CH_SmallMid',     top: 'Aktien',        label: 'Aktien Schweiz (kleine und mittlere Unternehmen)' },
+  { key: 'Aktien_EU_Large',        top: 'Aktien',        label: 'Aktien Europa (grosse Unternehmen)' },
+  { key: 'Aktien_US_Large',        top: 'Aktien',        label: 'Aktien USA (grosse Unternehmen)' },
+  { key: 'Aktien_US_Small',        top: 'Aktien',        label: 'Aktien USA (kleine Unternehmen)' },
+  { key: 'Aktien_EM',              top: 'Aktien',        label: 'Aktien Schwellenländer' },
+  { key: 'Aktien_Welt',            top: 'Aktien',        label: 'Aktien Welt (Industrieländer)' },
   // Obligationen (4)
-  { key: 'Obligationen_CH_IG',              top: 'Obligationen', label: 'Obligationen CH Investment Grade' },
-  { key: 'Obligationen_Welt_IG_HedgedCHF',  top: 'Obligationen', label: 'Obligationen Welt IG (CHF gehedgt)' },
-  { key: 'Obligationen_Welt_HY',            top: 'Obligationen', label: 'Obligationen Welt High Yield' },
-  { key: 'Obligationen_EM',                 top: 'Obligationen', label: 'Obligationen Emerging Markets' },
+  { key: 'Obligationen_CH_IG',              top: 'Obligationen', label: 'Anleihen Schweiz (Investment Grade)' },
+  { key: 'Obligationen_Welt_IG_HedgedCHF',  top: 'Obligationen', label: 'Anleihen Welt (Investment Grade, in CHF abgesichert)' },
+  { key: 'Obligationen_Welt_HY',            top: 'Obligationen', label: 'Anleihen Welt (Hochzins)' },
+  { key: 'Obligationen_EM',                 top: 'Obligationen', label: 'Anleihen Schwellenländer' },
   // Immobilien (2)
-  { key: 'Immobilien_CH',          top: 'Immobilien',    label: 'Immobilien Schweiz (Fonds + AG)' },
-  { key: 'Immobilien_Welt',        top: 'Immobilien',    label: 'Immobilien Welt (Listed REITs)' },
+  { key: 'Immobilien_CH',          top: 'Immobilien',    label: 'Immobilien Schweiz (Fonds und Gesellschaften)' },
+  { key: 'Immobilien_Welt',        top: 'Immobilien',    label: 'Immobilienaktien Welt (REIT)' },
   // Alternative (3)
   { key: 'Alternative_Gold',          top: 'Alternative', label: 'Gold' },
-  { key: 'Alternative_Krypto',        top: 'Alternative', label: 'Krypto (Bitcoin)' },
-  { key: 'Alternative_PrivateEquity', top: 'Alternative', label: 'Private Equity (Listed)' },
+  { key: 'Alternative_Krypto',        top: 'Alternative', label: 'Kryptowährung (Bitcoin)' },
+  { key: 'Alternative_PrivateEquity', top: 'Alternative', label: 'Private Equity (börsenkotiert)' },
   // Liquiditaet (2)
-  { key: 'Liquiditaet_CHF',        top: 'Liquiditaet',   label: 'Liquidität CHF (Proxy)' },
-  { key: 'Liquiditaet_USD',        top: 'Liquiditaet',   label: 'Liquidität USD (T-Bill)' },
+  { key: 'Liquiditaet_CHF',        top: 'Liquiditaet',   label: 'Geldmarkt Schweiz' },
+  { key: 'Liquiditaet_USD',        top: 'Liquiditaet',   label: 'Geldmarkt USA (Staatspapiere 1–3 Monate)' },
 ];
 
 function btBuildSubAssetGrid(){

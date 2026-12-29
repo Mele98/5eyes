@@ -218,8 +218,10 @@ def test_standard_proxies_are_named_index_funds_without_brands(sf):
     from core import customer_terms as ct
     from tests.test_h306_bt_proxy_source import _notice, _usd_proxies
 
-    _usd_proxies(sf)
-    res = _run(sf, _mandate(sf, weights=BALANCED), start_year=2015, end_year=2024)
+    # D1-8: nur ohne Schweizer Reihen sind alle Reihen Indexfonds -> USD-Mandat
+    # (CHF-Mandat: Obligationen/Liquiditaet aus Schweizer Reihen, eigener Test).
+    _usd_proxies(sf, chf_set=False)
+    res = _run(sf, _mandate(sf, weights=BALANCED, base_currency="USD"), start_year=2015, end_year=2024)
     text = _notice(res)
     assert ct.NOTICE_PROXY_INDEX_FUNDS_ALL in text
     assert "Renditen börsengehandelter Indexfonds" in text and "keine Indexwerte" in text

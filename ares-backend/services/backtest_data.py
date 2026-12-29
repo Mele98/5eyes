@@ -39,6 +39,7 @@ from core.customer_terms import (
     total_return_gap_text,
 )
 from core.customer_terms import year_end_unproven_text
+from core.customer_terms import reference_series_missing_text, reference_series_shortened_text
 from core.reason_codes import DomainError, ReasonCode
 from core.risk_parameter_set import ReferenceDataPackageMissing
 from models.allocation import OptimizerPolicy, TargetAllocation
@@ -203,6 +204,100 @@ def load_annual_return_rows(
     return complete
 
 
+# ---------------------------------------------------------------------------
+# D1-8 (H-328 P1-1): Ersatzreihen nach Referenzwaehrung
+# ---------------------------------------------------------------------------
+# Ein Mandat in CHF rechnet Obligationen und Liquiditaet mit Schweizer Reihen
+# in CHF (Sub-Anlageklassen des Katalogs): Anleihen Schweiz (Gesamtrendite)
+# und SARON-Geldmarkt (Kalendertage, dieselbe Funktion wie der Stresskatalog).
+# Eine Hauptreihe in CHF (Seed, manuell) bleibt; eine Fremdwaehrungs-Reihe
+# (Standard-Proxy, z. B. USD) wird ersetzt. Fehlt die Schweizer Reihe in
+# einem Jahr, ist das Jahr fuer eine gewichtete Klasse nicht belegt -- nie
+# Rueckfall auf die umgerechnete Fremdwaehrungsreihe. Aktien bleiben die
+# Welt-Reihe (eine Aktienquote ist nicht ausschliesslich Schweiz), sichtbar
+# als ungesichert umgerechnet. EUR- und USD-Mandate bleiben unveraendert.
+REFERENCE_PROXY_SETS: dict[str, dict[str, str]] = {
+    CHF: {"bonds": "Obligationen_CH_IG", "liquidity": "Liquiditaet_CHF"},
+}
+REFERENCE_PROXY_SET_VERSION = "reference-proxy-set.v1:CHF=bonds:Obligationen_CH_IG,liquidity:Liquiditaet_CHF"
+assert all(key in SUB_ASSET_CATALOG for keys in REFERENCE_PROXY_SETS.values() for key in keys.values())
+
+
+def reference_proxy_buckets(reference_currency: str) -> dict[str, str]:
+    """{Bucket: Sub-Asset-Schluessel} der Referenzwaehrung (leer = keine Ersetzung)."""
+    return dict(REFERENCE_PROXY_SETS.get(str(reference_currency or "").upper(), {}))
+
+
+def apply_reference_proxy_set(
+    matrix: Mapping[int, Mapping[str, Mapping[str, Any]]],
+    sub_matrix: Mapping[int, Mapping[str, Mapping[str, Any]]],
+    reference_currency: str,
+    weighted: Iterable[str],
+) -> tuple[dict[int, dict[str, dict[str, Any]]], dict[str, dict[str, Any]]]:
+    """Ersetzt in ``matrix`` (Hauptreihen je Jahr) Fremdwaehrungs-Zellen der
+    Buckets aus ``REFERENCE_PROXY_SETS`` durch die Sub-Asset-Zelle in der
+    Referenzwaehrung (``series_key`` = Sub-Asset-Schluessel fuer Name und
+    Art). Jahre ohne diese Zelle entfallen fuer gewichtete Buckets
+    (``weighted``); ungewichtete behalten ihre Zelle (rechnet nicht mit, die
+    Liquiditaet dann ohne risikofreien Satz in der Referenzwaehrung).
+
+    Rueckgabe: (neue Matrix, {Bucket: {"series_key", "substituted_years",
+    "missing_years"}}) -- Meta leer ohne Ersetzung (EUR/USD unveraendert)."""
+    ref = str(reference_currency or "").upper()
+    buckets = reference_proxy_buckets(ref)
+    out = {y: dict(cells) for y, cells in matrix.items()}
+    if not buckets:
+        return out, {}
+    weighted = set(weighted)
+    meta: dict[str, dict[str, Any]] = {}
+    for bucket, key in buckets.items():
+        substituted: list[int] = []
+        missing: list[int] = []
+        for year in sorted(matrix):
+            cell = matrix[year].get(bucket)
+            if cell is None or cell.get("currency") == ref:
+                continue
+            sub = (sub_matrix.get(year) or {}).get(key)
+            if sub is not None and sub.get("currency") == ref:
+                out[year][bucket] = {**sub, "series_key": key}
+                substituted.append(year)
+            else:
+                missing.append(year)
+        if substituted or missing:
+            meta[bucket] = {"series_key": key, "substituted_years": substituted, "missing_years": missing}
+    dropped = {y for bucket, m in meta.items() if bucket in weighted for y in m["missing_years"]}
+    for year in dropped:
+        out.pop(year, None)
+    return out, meta
+
+
+def reference_proxy_missing(
+    meta: Mapping[str, Mapping[str, Any]], weighted: Iterable[str], reference_currency: str,
+    years: Iterable[int] | None = None, *, blocked: bool,
+) -> list[tuple[str, list[int], str]] | BacktestBlocked | None:
+    """Fehlende Jahre gewichteter Buckets (im Zeitraum ``years``, sonst alle):
+    ``blocked`` -> ``BacktestBlocked`` (gewaehlter Zeitraum), sonst Warntexte
+    ``[(Bucket, Jahre, Text)]``; ``None`` ohne Fehljahre."""
+    ref = str(reference_currency or "").upper()
+    span = set(years) if years is not None else None
+    found = []
+    for bucket in sorted(set(weighted) & set(meta)):
+        miss = [y for y in meta[bucket]["missing_years"] if span is None or y in span]
+        if miss:
+            found.append((bucket, miss, series_label(meta[bucket]["series_key"])))
+    if not found:
+        return None
+    if blocked:
+        bucket, miss, name = found[0]
+        return BacktestBlocked(
+            ReasonCode.BACKTEST_REFERENCE_SERIES_MISSING,
+            reference_series_missing_text(name, miss, ref),
+            extra={"missing": [{"series": b, "series_key": meta[b]["series_key"], "years": m}
+                               for b, m, _n in found], "reference_currency": ref},
+        )
+    return [(b, m, reference_series_shortened_text(n, m, ref)) for b, m, n in found]
+
+
 class _FxTable:
     """FX-Reihen ``1 <ccy> = rate CHF`` aus ``asset_class_fx_history``; liefert
     Kurse ``<ccy> -> <Referenzwaehrung>`` (CHF hat implizit Kurs 1)."""
@@ -299,14 +394,16 @@ def convert_annual_returns(
     for y in years:
         for k in keys:
             cell = rows_by_year[y][k]
+            # D1-8: ersetzte Zelle (Referenzwaehrungs-Set) traegt ihren Sub-Asset-Schluessel.
+            series = cell.get("series_key") or k
             bases_by_key[k].add(cell["basis"])
-            gap = total_return_gap(cell["basis"], k, source=str(cell.get("source") or ""))
+            gap = total_return_gap(cell["basis"], series, source=str(cell.get("source") or ""))
             if gap is not None:
                 tr_gaps.setdefault(k, {}).setdefault(gap, []).append(int(y))
             elif cell["basis"] == RETURN_BASIS_PR:
                 pr_equals_tr.add(k)
-            proxies_by_key[k].add(proxy_neutral_name(cell.get("source"), series_key=k))
-            kinds_by_key[k].add(proxy_series_kind(cell.get("source"), series_key=k))
+            proxies_by_key[k].add(proxy_neutral_name(cell.get("source"), series_key=series))
+            kinds_by_key[k].add(proxy_series_kind(cell.get("source"), series_key=series))
             if cell["currency"]:
                 ccys_by_key[k].add(cell["currency"])
             if not cell["currency"]:

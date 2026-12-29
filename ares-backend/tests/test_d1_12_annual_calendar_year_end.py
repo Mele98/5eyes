@@ -212,6 +212,8 @@ EXPECTED_WITHOUT_VENUE = {
     ("yfinance", "BTC-USD"), ("bloomberg", "XBT Curncy"), ("bloomberg", "LPX50TR Index"),
     ("bloomberg", "SSARON Index"), ("bloomberg", "SF0001M Index"),
     ("yfinance", "^IRX"), ("bloomberg", "USGG3M Index"),
+    # D1-8: SARON ueber Kalendertage (31.12.-31.12.), kein Handelskalender noetig.
+    ("snb", "zirepo/D0(H0)"),
 }
 
 

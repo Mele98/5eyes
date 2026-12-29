@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 
 from reportlab.lib.units import mm
-from reportlab.platypus import Flowable, KeepTogether, PageBreak, Paragraph, Spacer
+from reportlab.platypus import Flowable, KeepTogether, PageBreak, Paragraph, Spacer, Table, TableStyle
 
 from core.customer_terms import (
     FEE_BASIS_AGREEMENT,
@@ -22,7 +22,10 @@ from core.customer_terms import (
     NOTICE_BENCHMARK_FUNDS,
     NOTICE_BENCHMARK_GROSS,
     NOTICE_FEE_DEDUCTION_CONVENTION,
+    DATA_BASIS_TABLE_HEADER,
     backtest_period_label,
+    data_basis_table,
+    data_basis_table_note,
     drawdown_label,
     fee_vat_clause,
     fund_cost_basis,
@@ -53,6 +56,8 @@ from core.presentation_rounding import (
 )
 from services.pdf.styles import (
     BUCKET_LABELS_DE,
+    COLOR_BORDER,
+    COLOR_TABLE_HEADER_BG,
     FONT_BOLD,
     FONT_DEFAULT,
     PAGE_SIZE,
@@ -134,14 +139,28 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
     # H-292 BT-07 (D5): Pflichthinweise direkt unter der Meta-Zeile.
     # H-318a (Koordinator): gegliedert statt Textwand -- dieselben Texte,
     # nach Thema in kurzen Absaetzen (keine Information weggelassen).
-    for heading, texts in _grouped_notices(_notices(ctx, data)):
+    # D1-8 (H-328 P1-1): Herkunft und Renditebasis je Reihe als Tabelle
+    # «Datengrundlage» statt Textwand (dieselben Felder wie die Hinweise).
+    basis_rows = data_basis_table(data.data_source_series, data.return_basis_series,
+                                  data.return_currency or ctx.base_currency)
+    notices = _notices(ctx, data)
+    if basis_rows:
+        notices = [n for n in notices if n.get("key") not in DATA_BASIS_TABLE_KEYS]
+    basis_note = data_basis_table_note(data.data_source_series, data.return_currency or ctx.base_currency)
+    for heading, texts in _grouped_notices(notices):
+        if heading == "Datengrundlage" and basis_rows and basis_note:
+            texts = [*texts, basis_note]  # Satz zur Abbildung des Mandats vor der Tabelle
         flowables.append(Paragraph(
-            f'<font name="{FONT_DEFAULT}" size="8.5" color="#475569">'
+            f'<font name="{FONT_DEFAULT}" size="9" color="#475569">'
             f'<font name="{FONT_BOLD}">{_esc(heading)}:</font> '
             + ' '.join(_esc(t) for t in texts)
             + '</font>',
             styles["small_muted"],
         ))
+        if heading == "Datengrundlage" and basis_rows:
+            # Abstand: Unterlaengen der letzten Zeile nicht unter dem Tabellenkopf
+            flowables.append(Spacer(1, 1.2 * mm))
+            flowables.append(_data_basis_table(basis_rows))
     flowables.append(Spacer(1, 3 * mm))
 
     if soll_hidden:
@@ -506,6 +525,36 @@ NOTICE_GROUPS = (
     ("Berechnung", ("resolution", "drawdown_basis")),
     ("Grenzen", ("method_limits", "past_performance")),
 )
+
+
+# D1-8: diese Hinweise zeigt die Tabelle «Datengrundlage» (je Reihe).
+DATA_BASIS_TABLE_KEYS = ("data_source", "return_basis")
+DATA_BASIS_COL_FRACTIONS = (0.12, 0.30, 0.16, 0.07, 0.21, 0.14)
+
+
+def _data_basis_table(rows) -> Table:
+    """Tabelle «Datengrundlage» (9 pt), eine Zeile je gezeigter Reihe."""
+    from reportlab.lib import colors
+    from reportlab.lib.styles import ParagraphStyle
+    cell = ParagraphStyle("BTBasisCell", fontName=FONT_DEFAULT, fontSize=9, leading=10.5,
+                          textColor=colors.HexColor("#334155"))
+    head = ParagraphStyle("BTBasisHead", parent=cell, fontName=FONT_BOLD)
+    width = PAGE_SIZE[0] - 24 * mm
+    body = [[Paragraph(_esc(h), head) for h in DATA_BASIS_TABLE_HEADER]]
+    body += [[Paragraph(_esc(v), cell) for v in row] for row in rows]
+    table = Table(body, colWidths=[width * f for f in DATA_BASIS_COL_FRACTIONS], repeatRows=1,
+                  spaceAfter=1.5 * mm)
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), COLOR_TABLE_HEADER_BG),
+        ("LINEBELOW", (0, 0), (-1, 0), 0.8, COLOR_BORDER),
+        ("LINEBELOW", (0, 1), (-1, -1), 0.3, COLOR_BORDER),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("TOPPADDING", (0, 0), (-1, -1), 1),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5),
+        ("LEFTPADDING", (0, 0), (-1, -1), 4),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+    ]))
+    return table
 
 
 def _grouped_notices(notices: list[dict]) -> list[tuple[str, list[str]]]:

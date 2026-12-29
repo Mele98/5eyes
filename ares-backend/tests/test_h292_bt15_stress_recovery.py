@@ -37,10 +37,15 @@ def test_no_loss_portfolio_has_no_recovery_months():
 
 
 def test_loss_portfolio_keeps_reference_event_recovery():
-    eq = _scenario(EQUITY)
+    # D1-8 (H-328 P1-1): Katalogwert nur aus einer Gesamtrendite-Reihe (Covid 2020: 5 Mt.).
+    eq = _scenario(EQUITY, "covid_2020")
     assert eq["max_drawdown_bps"] > 0
-    assert eq["recovery_months"] == 49  # H-317: belegt (Kursindex, Tief 9.10.2002 bis 22.11.2006); vorher 56
+    assert eq["recovery_months"] == 5
     assert eq.get("recovery_basis") == STRESS_RECOVERY_BASIS
+    # Dotcom: nur Kursindex belegt (Tief 9.10.2002 bis 22.11.2006, 49 Mt.) -> nicht berechnet
+    dotcom = _scenario(EQUITY)
+    assert dotcom["max_drawdown_bps"] > 0 and dotcom["recovery_months"] is None
+    assert (dotcom["recovery_status"], dotcom["recovery_text"]) == ("not_computed", "nicht berechnet")
 
 
 def _texts(table) -> list[str]:
@@ -54,11 +59,11 @@ def _texts(table) -> list[str]:
 def test_depotcheck_stress_table_header_and_dash():
     from services.pdf.components.stress_table import make_stress_table
 
-    texts = _texts(make_stress_table([_scenario(CASH), _scenario(EQUITY)]))
+    texts = _texts(make_stress_table([_scenario(CASH), _scenario(EQUITY, "covid_2020")]))
     blob = "\n".join(texts)
     # H-317 (G5): PDF-Kopf kurz, Definition im Hinweis zur Datengrundlage.
     assert STRESS_RECOVERY_SHORT_LABEL in blob
-    assert "49 Mt." in blob  # Aktien-Portfolio: Marktwert des Referenzereignisses
+    assert "5 Mt." in blob  # Aktien-Portfolio: Marktwert des Referenzereignisses (Gesamtrendite)
     # Liquiditaets-Portfolio: «nicht anwendbar» (H-294), keine Katalogzahl
     cash_row = texts[5:10]
     assert any("nicht anwendbar" in t for t in cash_row[-1:]), cash_row
@@ -92,9 +97,9 @@ NOT_RECOVERED = "bis Stichtag nicht erholt"
 
 
 def test_h294_engine_names_status_event_resolution_and_source():
-    cash, eq = _scenario(CASH), _scenario(EQUITY)
+    cash, eq = _scenario(CASH), _scenario(EQUITY, "covid_2020")
     assert (cash.get("recovery_status"), cash.get("recovery_text")) == ("not_applicable", NOT_APPLICABLE)
-    assert (eq.get("recovery_status"), eq.get("recovery_text")) == ("recovered", "49 Mt.")  # H-317: belegter Wert
+    assert (eq.get("recovery_status"), eq.get("recovery_text")) == ("recovered", "5 Mt.")  # D1-8: Gesamtrendite
     ref = eq.get("recovery_reference") or {}
     assert ref.get("event") == eq["label"]
     assert ref.get("resolution") == "monthly" and ref.get("source") == "ares_stress_catalog"
@@ -106,6 +111,7 @@ def test_h294_unobserved_recovery_is_not_zero_months(monkeypatch):
     catalog = copy.deepcopy(_bs._SCENARIOS)
     for s in catalog:
         s["recovery_months"] = None if s["id"] == "dotcom_2000_2002" else 0
+        s["recovery_basis"] = "total_return"  # D1-8: sonst «nicht berechnet» (eigener Test)
     monkeypatch.setattr(_bs, "_SCENARIOS", catalog)
     for s in compute_stress_for_weights(EQUITY, IDENTITY_FX):
         assert s["recovery_status"] == "not_recovered", s

@@ -318,6 +318,10 @@ STRESS_RECOVERY_SHORT_LABEL = "Erholung (Mt.)"
 # «bis Stichtag nicht erholt». Aufloesung und Quelle werden genannt.
 STRESS_RECOVERY_NOT_APPLICABLE = "nicht anwendbar"
 STRESS_RECOVERY_NOT_RECOVERED = "bis Stichtag nicht erholt"
+# D1-8 (H-328 P1-1 / H-340): Erholungsdauer nur aus einer Gesamtrendite-Reihe;
+# ist fuer das Referenzereignis nur ein Kursindex belegt, wird sie nicht
+# berechnet (nie die laengere Kursindex-Dauer als Erholung gezeigt).
+STRESS_RECOVERY_NOT_COMPUTED = "nicht berechnet"
 STRESS_RECOVERY_DETAIL = "in Monaten, Leitindex des Ereignisses, Quelle: Ares-Szenariokatalog"
 # H-306 AUD-BT-11 / Rest 1: Waehrungsbasis der Szenariozahlen. Der Katalog
 # fuehrt Marktrenditen je Anlageklasse in der Notierungswaehrung ihrer
@@ -354,7 +358,7 @@ STRESS_RECOVERY_DEFINITION = (
     "in Monaten vom Tiefpunkt bis zum Wiedererreichen des Vorkrisenhochs "
     "der Aktienreihe (Gesamtrendite, Erträge wieder angelegt)"
 )
-STRESS_RECOVERY_PRICE_INDEX_NOTE = "Kursindex, ohne Dividenden – Dauer eher länger"
+STRESS_RECOVERY_PRICE_INDEX_NOTE = "nur Kursindex ohne Dividenden belegt – Erholungsdauer nicht berechnet"
 
 
 def _stress_source_parts(catalog, proxy_names) -> dict:
@@ -560,6 +564,7 @@ def stress_currency_note(currency, catalog_currency, unavailable_labels=()) -> s
 STRESS_RECOVERY_STATUS_NOT_APPLICABLE = "not_applicable"
 STRESS_RECOVERY_STATUS_NOT_RECOVERED = "not_recovered"
 STRESS_RECOVERY_STATUS_RECOVERED = "recovered"
+STRESS_RECOVERY_STATUS_NOT_COMPUTED = "not_computed"
 
 
 def stress_recovery_status(scenario) -> str:
@@ -567,7 +572,7 @@ def stress_recovery_status(scenario) -> str:
     Ergebnisse ohne ``recovery_status``)."""
     status = scenario.get("recovery_status")
     if status in (STRESS_RECOVERY_STATUS_NOT_APPLICABLE, STRESS_RECOVERY_STATUS_NOT_RECOVERED,
-                  STRESS_RECOVERY_STATUS_RECOVERED):
+                  STRESS_RECOVERY_STATUS_RECOVERED, STRESS_RECOVERY_STATUS_NOT_COMPUTED):
         return status
     try:
         drawdown = int(scenario.get("max_drawdown_bps") or 0)
@@ -588,6 +593,8 @@ def stress_recovery_text(scenario) -> str:
         return STRESS_RECOVERY_NOT_APPLICABLE
     if status == STRESS_RECOVERY_STATUS_NOT_RECOVERED:
         return STRESS_RECOVERY_NOT_RECOVERED
+    if status == STRESS_RECOVERY_STATUS_NOT_COMPUTED:
+        return STRESS_RECOVERY_NOT_COMPUTED
     return f"{int(scenario['recovery_months'])} Mt."
 
 # ---------------------------------------------------------------------------
@@ -1058,6 +1065,71 @@ def _proxy_method_text(items: list, ccy: str) -> str:
     return lead + " " + NOTICE_PROXY_METHOD.format(ccy=ccy)
 
 
+# D1-8 (H-328 P1-1): «Datengrundlage» als Tabelle statt Textwand (Backtest-
+# PDF). Eine Zeile je gezeigter Reihe: Anlageklasse | Ersatzreihe | Art |
+# Waehrung | Absicherung | Basis -- aus denselben Feldern wie die Hinweise
+# ``data_source_notice`` und ``return_basis_notice`` (eine Quelle je Wert).
+DATA_BASIS_TABLE_HEADER = ("Anlageklasse", "Ersatzreihe", "Art", "Währung", "Absicherung", "Basis")
+DATA_BASIS_KIND_SHORT = {
+    PROXY_KIND_INDEX_FUND: "ETF (nach Fondskosten)",
+    PROXY_KIND_INDEX_TOTAL_RETURN: "Index",
+    PROXY_KIND_INDEX_PRICE_RETURN: "Index",
+    PROXY_KIND_FUTURE: "Terminkontrakt",
+    PROXY_KIND_SPOT: "Kassakurs",
+    PROXY_KIND_RATE: "Zinssatz",
+}
+DATA_BASIS_KIND_UNKNOWN = "nicht belegt"
+DATA_BASIS_RECORDED_SERIES = "erfasste Renditereihe"
+DATA_BASIS_BASIS_SHORT = {
+    "TR": "Gesamtrendite",
+    "TR_EST": "geschätzte Gesamtrendite",
+    "PR": "Kursrendite",
+    "PR_NO_DISTRIBUTION": "Kursrendite ohne Ausschüttung (= Gesamtrendite)",
+    "MODEL_ACCRUAL": "Zinsertrag modelliert",
+    "gemischt": "gemischt",
+}
+DATA_BASIS_BASIS_UNKNOWN = "nicht belegt"
+DATA_BASIS_HEDGE_NONE_NEEDED = "keine (in {ccy})"
+DATA_BASIS_HEDGE_UNHEDGED = "ungesichert in {ccy} umgerechnet"
+DATA_BASIS_HEDGE_UNKNOWN = "Umrechnung nicht belegt"
+
+
+def data_basis_table(data_source_series, return_basis_series, currency: str) -> list[tuple[str, ...]] | None:
+    """Zeilen (ohne Kopf) der Tabelle «Datengrundlage»; ``None`` ohne
+    Herkunftsangabe (blockiert, aeltere Ergebnisse) -- dann bleibt der Text."""
+    if not data_source_series:
+        return None
+    ccy = str(currency or "CHF").upper()
+    basis_by_label = {str(item[0]): item[1] for item in (return_basis_series or ()) if len(item) > 1}
+    rows = []
+    for item in data_source_series:
+        label, proxy, ccys, kind = _data_source_item(item)
+        ccys = [str(c) for c in (ccys or [])]
+        if not ccys:
+            hedge = DATA_BASIS_HEDGE_UNKNOWN
+        elif any(c != ccy for c in ccys):
+            hedge = DATA_BASIS_HEDGE_UNHEDGED.format(ccy=ccy)
+        else:
+            hedge = DATA_BASIS_HEDGE_NONE_NEEDED.format(ccy=ccy)
+        basis = basis_by_label.get(str(label))
+        rows.append((
+            str(label),
+            str(proxy) if proxy else DATA_BASIS_RECORDED_SERIES,
+            DATA_BASIS_KIND_SHORT.get(kind, DATA_BASIS_KIND_UNKNOWN) if proxy else "—",
+            ", ".join(ccys) if ccys else "nicht hinterlegt",
+            hedge,
+            DATA_BASIS_BASIS_SHORT.get(basis, DATA_BASIS_BASIS_UNKNOWN),
+        ))
+    return rows
+
+
+def data_basis_table_note(data_source_series, currency: str) -> str | None:
+    """Satz unter der Tabelle: Ersatzreihen bilden das Mandat nicht ab."""
+    if not any(_data_source_item(item)[1] for item in (data_source_series or ())):
+        return None
+    return NOTICE_PROXY_METHOD.format(ccy=str(currency or "CHF").upper())
+
+
 # H-328 P0-1a: Herkunft der Tageskurse (Tagesmodus) -- Anbieterart, Basis und
 # Stand der Ausschuettungsbereinigung je Reihe. Keine Anbieter- oder
 # Produktnamen im Kundentext; der technische Anbieter steht in der API
@@ -1268,6 +1340,80 @@ def year_end_unproven_text(cells) -> str:
         "in der Administration die Jahresrenditen mit «überschreiben» neu laden; nicht mehr "
         "belegbare Jahre werden dabei mit Grund in die Prüfspur verschoben und fehlen danach."
     )
+
+
+# ---------------------------------------------------------------------------
+# D1-8 (H-328 P1-1): Ersatzreihen nach Referenzwaehrung. Ein Mandat in CHF
+# rechnet Obligationen und Liquiditaet nur mit Schweizer Reihen in CHF (nie
+# mit einer ungesichert umgerechneten Fremdwaehrungsreihe).
+# ---------------------------------------------------------------------------
+def reference_series_missing_text(series_name: str, years, currency: str) -> str:
+    """Sperrgrund: fuer gewichtete Anlageklassen fehlt in einzelnen Jahren
+    die belegte Gesamtrendite in der Referenzwaehrung."""
+    return (
+        f"Backtest gesperrt: Für {series_name} liegt für {_year_ranges(years)} keine belegte "
+        f"Gesamtrendite in {currency} vor. Eine Reihe in anderer Währung wird dafür nicht "
+        "ersatzweise verwendet. Bitte einen Zeitraum mit belegten Jahren wählen."
+    )
+
+
+def reference_series_shortened_text(series_name: str, years, currency: str) -> str:
+    """Warnung ohne gewaehlten Zeitraum: Jahre ohne belegte Reihe entfallen."""
+    return (
+        f"Für {series_name} liegt für {_year_ranges(years)} keine belegte Gesamtrendite in "
+        f"{currency} vor; diese Jahre sind nicht im Backtest. Eine Reihe in anderer Währung "
+        "wird dafür nicht ersatzweise verwendet."
+    )
+
+
+# D1-8 (H-328 P1-1 / D1-9): Kundenbezeichnung der Sub-Anlageklassen -- EINE
+# Quelle fuer App (Benchmark-Auswahl), API, Backtest-PDF und Datenherkunft
+# (services.market_data.return_provenance.SUB_ASSET_PROXY_NEUTRAL_NAMES und
+# services.backtest_strategy.SUB_ASSET_LABELS_DE lesen diese Tabelle; die App
+# spiegelt sie, Test tests/test_h328_d1_8_chf_proxys.py). Ohne Produkt-,
+# Index- oder Referenzsatzmarken (BT-19/D7).
+SUB_ASSET_CLASS_LABELS = {
+    "Aktien_CH": "Aktien Schweiz (Gesamtmarkt)",
+    "Aktien_CH_Large": "Aktien Schweiz (grosse Unternehmen)",
+    "Aktien_CH_SmallMid": "Aktien Schweiz (kleine und mittlere Unternehmen)",
+    "Aktien_EU_Large": "Aktien Europa (grosse Unternehmen)",
+    "Aktien_US_Large": "Aktien USA (grosse Unternehmen)",
+    "Aktien_US_Small": "Aktien USA (kleine Unternehmen)",
+    "Aktien_EM": "Aktien Schwellenländer",
+    "Aktien_Welt": "Aktien Welt (Industrieländer)",
+    "Obligationen_CH_IG": "Anleihen Schweiz (Investment Grade)",
+    "Obligationen_Welt_IG_HedgedCHF": "Anleihen Welt (Investment Grade, in CHF abgesichert)",
+    "Obligationen_Welt_HY": "Anleihen Welt (Hochzins)",
+    "Obligationen_EM": "Anleihen Schwellenländer",
+    "Immobilien_CH": "Immobilien Schweiz (Fonds und Gesellschaften)",
+    "Immobilien_Welt": "Immobilienaktien Welt (REIT)",
+    "Alternative_Gold": "Gold",
+    "Alternative_Krypto": "Kryptowährung (Bitcoin)",
+    "Alternative_PrivateEquity": "Private Equity (börsenkotiert)",
+    "Liquiditaet_CHF": "Geldmarkt Schweiz",
+    "Liquiditaet_USD": "Geldmarkt USA (Staatspapiere 1–3 Monate)",
+}
+
+
+# D1-8 (H-328 P1-1): Drift-Ampel nur aus Hauptreihen in der Mandatswaehrung
+# mit belegter Gesamtrendite (wie der Backtest, ohne Umrechnung) -- sonst
+# keine Drift (fail-closed), mit Grund.
+DRIFT_UNAVAILABLE_TEXTS = {
+    "currency": "Drift nicht berechnet: Jahresrenditen liegen nicht in der Mandatswährung vor "
+                "(eine Umrechnung erfolgt hier nicht).",
+    "basis": "Drift nicht berechnet: für mindestens eine Anlageklasse ist keine belegte "
+             "Gesamtrendite hinterlegt.",
+    "incomplete": "Drift nicht berechnet: Jahresrenditen sind nicht für alle Anlageklassen und "
+                  "Jahre lückenlos vorhanden.",
+    "year_end_unproven": "Drift nicht berechnet: automatisch abgerufene Jahresrenditen ohne "
+                         "Nachweis des Jahresendkurses.",
+}
+
+
+BACKTEST_DAILY_REFERENCE_SERIES_TEXT = (
+    "Für Obligationen und Liquidität in CHF gibt es keine belegten täglichen Kurse in CHF — "
+    "der Backtest wird auf jährlicher Auflösung mit Schweizer Reihen gerechnet."
+)
 
 
 def annual_backfill_note(sub_asset_rows_written: int, sub_asset_errors: int, retired_cells) -> str:

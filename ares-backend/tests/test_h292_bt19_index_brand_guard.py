@@ -94,8 +94,9 @@ def test_backtest_benchmark_selection_has_no_reference_rate_brand():
 
 def test_backtest_catalog_uses_neutral_proxy_labels():
     section = _backtest_ui_sections()
-    assert "label: 'Aktien Welt (Proxy)'" in section
-    assert "label: 'Liquidität CHF (Proxy)'" in section
+    # D1-8/D1-9: Bezeichnungen aus core.customer_terms.SUB_ASSET_CLASS_LABELS.
+    assert "label: 'Aktien Welt (Industrieländer)'" in section
+    assert "label: 'Geldmarkt Schweiz'" in section
     assert "btSetSubAssetPreset('ch100')" in section
     # Vorgabe-Schluessel und Knopf zeigen auf dieselbe Funktion
     assert "if(preset === 'ch100'){" in section
@@ -115,5 +116,6 @@ def test_gegenprobe_patterns_detect_the_old_labels():
         assert INDEX_BRANDS.search(label), label
     assert _RATE_NAME.search("Liquidität CHF (SA" + "RON)")
     # keine Fehltreffer auf neutralen Texten oder Bezeichnern
-    for neutral in ("Aktien Welt (Proxy)", "equitiesSmid", "smid", "SMIC", "Liquidität CHF (Proxy)"):
+    for neutral in ("Aktien Welt (Industrieländer)", "equitiesSmid", "smid", "SMIC", "Geldmarkt Schweiz",
+                    "Aktien Schweiz (Gesamtmarkt)"):
         assert not INDEX_BRANDS.search(neutral) and not _RATE_NAME.search(neutral), neutral

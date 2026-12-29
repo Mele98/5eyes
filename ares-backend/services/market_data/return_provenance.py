@@ -29,6 +29,7 @@ from typing import Any, Optional
 from urllib.parse import quote, unquote
 
 from core.presentation_rounding import CURRENCY_EXPONENTS
+from core.customer_terms import SUB_ASSET_CLASS_LABELS
 from services.market_data.symbol_catalog import (
     KIND_ETF, KIND_FUTURE, KIND_INDEX, KIND_RATE, KIND_SPOT, SUB_ASSET_CATALOG, ProviderSymbol,
     yield_series_symbols,
@@ -283,26 +284,9 @@ PROXY_NEUTRAL_NAMES: dict[str, str] = {
 # H-310a (d): neutrale Bezeichnung der Sub-Asset-Reihen (Schluessel aus
 # ``SUB_ASSET_CATALOG``) fuer Kundentexte, ohne Produkt-, Index- oder
 # Referenzsatzmarken (BT-19/D7) -- wie ``PROXY_NEUTRAL_NAMES`` der Hauptreihen.
-SUB_ASSET_PROXY_NEUTRAL_NAMES: dict[str, str] = {
-    "Aktien_CH_Large": "Aktien Schweiz (grosse Unternehmen)",
-    "Aktien_CH_SmallMid": "Aktien Schweiz (kleine und mittlere Unternehmen)",
-    "Aktien_EU_Large": "Aktien Europa (grosse Unternehmen)",
-    "Aktien_US_Large": "Aktien USA (grosse Unternehmen)",
-    "Aktien_US_Small": "Aktien USA (kleine Unternehmen)",
-    "Aktien_EM": "Aktien Schwellenländer",
-    "Aktien_Welt": "Aktien Welt (Industrieländer)",
-    "Obligationen_CH_IG": "Anleihen Schweiz (Investment Grade)",
-    "Obligationen_Welt_IG_HedgedCHF": "Anleihen Welt (Investment Grade, in CHF abgesichert)",
-    "Obligationen_Welt_HY": "Anleihen Welt (Hochzins)",
-    "Obligationen_EM": "Anleihen Schwellenländer",
-    "Immobilien_CH": "Immobilien Schweiz (Fonds und Gesellschaften)",
-    "Immobilien_Welt": "Immobilienaktien Welt (REIT)",
-    "Alternative_Gold": "Gold",
-    "Alternative_Krypto": "Kryptowährung (Bitcoin)",
-    "Alternative_PrivateEquity": "Private Equity (börsenkotiert)",
-    "Liquiditaet_CHF": "Geldmarkt Schweiz",
-    "Liquiditaet_USD": "Geldmarkt USA (Staatspapiere 1–3 Monate)",
-}
+# D1-8: eine Quelle (core.customer_terms.SUB_ASSET_CLASS_LABELS).
+SUB_ASSET_PROXY_NEUTRAL_NAMES: dict[str, str] = dict(SUB_ASSET_CLASS_LABELS)
+assert set(SUB_ASSET_PROXY_NEUTRAL_NAMES) == set(SUB_ASSET_CATALOG)
 
 
 # H-349 P2-1: Instrumentart der Standard-Proxies der Hauptreihen (wie

@@ -122,7 +122,7 @@ def test_free_sub_asset_benchmark_is_checked_on_equity_share(sf):
     res = _run(sf, mid, benchmark_sub_weights_bps={"Aktien_Welt": 10000})
     ctx = res["benchmark_context"]
     assert ctx["kind"] == "free_sub_asset_mix" and ctx["approval"] == "exploratory"
-    assert ctx["label"].startswith("Explorativer Vergleich – frei gewählt, nicht freigegeben: Aktien Welt (Proxy)")
+    assert ctx["label"].startswith("Explorativer Vergleich – frei gewählt, nicht freigegeben: Aktien Welt (Industrieländer)")
     assert ctx["suitability_warning"] in res["warnings"]
 
 

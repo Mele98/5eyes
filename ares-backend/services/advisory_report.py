@@ -4119,6 +4119,8 @@ def _build_stress_replay(db: Session, mandate: Mandate, dc: Mapping[str, Any] | 
             "cumulative_return_bps": int(scenario.get("cumulative_return_bps") or 0),
             "max_drawdown_bps": int(scenario.get("max_drawdown_bps") or 0),
             "recovery_months": scenario.get("recovery_months"),
+            # D1-8: Status und Text des Stress-Ergebnisses (z. B. «nicht berechnet»).
+            **({"recovery_status": scenario["recovery_status"]} if scenario.get("recovery_status") else {}),
             "annual_breakdown": list(scenario.get("annual_breakdown") or []),
             # H-317b: Kursquelle des Szenarios (Tagesreihe bzw. SNB-Monatsende)
             **({"fx_source": dict(scenario["fx_source"])} if scenario.get("fx_source") else {}),

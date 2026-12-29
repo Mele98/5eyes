@@ -91,3 +91,5 @@ class DriftResult(BaseModel):
     chart_spi_proxy: list
     chart_conservative: list
     has_drift_data: bool
+    # D1-8 (H-328 P1-1): Grund, wenn keine Drift berechnet wird (fail-closed).
+    unavailable_reason: Optional[str] = None

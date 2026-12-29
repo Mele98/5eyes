@@ -42,6 +42,8 @@ from datetime import date as Date, timedelta
 from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
     ADVISOR_ACTION_MAINTAIN_DAILY,
     BACKTEST_DAILY_FALLBACK_TEXT,
+    BACKTEST_DAILY_REFERENCE_SERIES_TEXT,
+    SUB_ASSET_CLASS_LABELS,
     BACKTEST_METRIC_PCT_DECIMALS,
     VARIANT_LABELS,
     backtest_period_label,
@@ -89,6 +91,10 @@ from models.wealth import WealthPosition
 # H-292 BT-01: Datenquelle und Waehrungsumrechnung liegen in services.backtest_data;
 # die Namen bleiben hier importierbar (Aufrufer und Tests).
 from services.backtest_data import (  # noqa: F401
+    apply_reference_proxy_set,
+    reference_proxy_buckets,
+    reference_proxy_missing,
+    REFERENCE_PROXY_SET_VERSION,
     coverage_full_years,
     coverage_metrics_block_cause,
     coverage_partial_years,
@@ -1790,6 +1796,12 @@ def _run_strategy_backtest(
     cost_context["fee_components"] = fee_components
     cost_context["fee_source"] = fee_source
 
+    # D1-8 (H-328 P1-1): gewichtete Buckets (SOLL oder Benchmark) und
+    # Ersatzreihen der Referenzwaehrung (CHF: Obligationen, Liquiditaet).
+    weighted_buckets = {k for k in BUCKETS if max(
+        soll_weights.get(k, 0), (_normalize_benchmark_weights(benchmark_weights_bps) or {}).get(k, 0)) > 0}
+    proxy_buckets = reference_proxy_buckets(ref)
+
     # --- Daily-Modus (U-P19): persistierte tägliche Serie, sonst Fallback ---
     if requested_resolution == "daily":
         try:
@@ -1801,6 +1813,16 @@ def _run_strategy_backtest(
                 mandate, exc, warnings=warnings, advisor_notes=advisor_notes,
                 resolution_used="daily", reference_currency=ref,
             )
+        # D1-8 (H-328 P1-1): gewichtete Obligationen/Liquiditaet eines CHF-
+        # Mandats nur aus Reihen in CHF. Tageskurse in Fremdwaehrung (Standard-
+        # Proxies) -> Jahresaufloesung mit den Schweizer Reihen, nie die
+        # umgerechnete Fremdwaehrungsreihe.
+        daily_foreign = sorted(
+            b for b in weighted_buckets & set(proxy_buckets)
+            if set(((fx_meta.get("series_provenance") or {}).get(b) or {}).get("currencies") or ()) != {ref}
+        ) if anchor is not None and daily_series else []
+        if daily_foreign:
+            anchor, daily_series = None, []
         # H-328 P2-1: Naht- und Sprungbefunde sperren nur gewichtete Reihen;
         # danach nur Gesamtrenditen (gewichtete Reihen von SOLL und Benchmark).
         daily_weights = (soll_weights, _normalize_benchmark_weights(benchmark_weights_bps))
@@ -2006,8 +2028,11 @@ def _run_strategy_backtest(
                 requested_start_year=start_year,
                 requested_end_year=end_year,
             )
-        warnings.append(BACKTEST_DAILY_FALLBACK_TEXT)
-        advisor_notes.append(ADVISOR_ACTION_MAINTAIN_DAILY)  # «Tageskurse in der Administration pflegen.»
+        if daily_foreign:
+            warnings.append(BACKTEST_DAILY_REFERENCE_SERIES_TEXT)
+        else:
+            warnings.append(BACKTEST_DAILY_FALLBACK_TEXT)
+            advisor_notes.append(ADVISOR_ACTION_MAINTAIN_DAILY)  # «Tageskurse in der Administration pflegen.»
 
     # Phase 3 Sub-Asset-Sprint (2026-06-09): Wenn der Caller ein Sub-Asset-
     # Benchmark mitgibt, laden wir ZUSAETZLICH die Sub-Asset-Annual-Returns
@@ -2015,6 +2040,28 @@ def _run_strategy_backtest(
     # auf Top-Level (5 Buckets), weil TargetAllocation aktuell nur Top-Level-
     # Gewichte kennt. Sub-Asset-SOLL ist eine spaetere Sprint-Erweiterung.
     matrix = load_annual_return_rows(db, production_mode=production_mode)
+    reference_proxy_meta: dict = {}
+    if proxy_buckets and matrix:
+        matrix, reference_proxy_meta = apply_reference_proxy_set(
+            matrix, load_annual_return_rows(db, production_mode=production_mode, sub_assets=True),
+            ref, weighted_buckets,
+        )
+        requested_span = None
+        if start_year is not None or end_year is not None:
+            all_years = sorted({y for m in reference_proxy_meta.values()
+                                for y in m["missing_years"] + m["substituted_years"]} | set(matrix))
+            lo = start_year if start_year is not None else (all_years[0] if all_years else 0)
+            hi = end_year if end_year is not None else (all_years[-1] if all_years else 0)
+            requested_span = range(int(lo), int(hi) + 1)
+        missing = reference_proxy_missing(reference_proxy_meta, weighted_buckets, ref, requested_span,
+                                          blocked=requested_span is not None)
+        if isinstance(missing, BacktestBlocked):
+            return _blocked_result(
+                mandate, missing, warnings=warnings, advisor_notes=advisor_notes, resolution_used="annual",
+                reference_currency=ref, available_years=sorted(matrix),
+            )
+        for _bucket, _years, text in missing or ():
+            warnings.append(text)
     available_years_all = sorted(matrix.keys())
     if not available_years_all:
         return {
@@ -2238,6 +2285,10 @@ def _run_strategy_backtest(
         "return_basis": fx_meta["return_basis"],
         "return_basis_by_series": fx_meta["return_basis_by_series"],
         "series_provenance": fx_meta.get("series_provenance") or {},
+        # D1-8 (H-328 P1-1): Ersatzreihen der Referenzwaehrung (leer = keine).
+        **({"reference_proxy_set": {"version": REFERENCE_PROXY_SET_VERSION, "buckets": {
+            b: {**m, "substituted_years": [y for y in m["substituted_years"] if y in years_in_range]}
+            for b, m in reference_proxy_meta.items()}}} if reference_proxy_meta else {}),
         "model_accrual_series": fx_meta["model_accrual_series"],
         # H-328: Kursrendite von Instrumenten ohne Ausschuettung (= Gesamtrendite).
         "price_equals_total_return_series": fx_meta.get("price_equals_total_return_series") or [],
@@ -2431,26 +2482,9 @@ _BUCKET_LABELS_DE = {
 
 # Neutrale Bezeichnungen der Sub-Anlageklassen (gleich wie die Auswahl in der
 # App, ares-main-12.js BT_SUB_ASSET_CATALOG; Entscheid D7: keine Indexnamen).
-SUB_ASSET_LABELS_DE: dict[str, str] = {
-    "Aktien_CH_Large": "Aktien CH gross (Proxy)",
-    "Aktien_CH_SmallMid": "Aktien CH klein/mittel (Proxy)",
-    "Aktien_EU_Large": "Aktien Europa gross (Proxy)",
-    "Aktien_US_Large": "Aktien USA gross (Proxy)",
-    "Aktien_US_Small": "Aktien USA klein (Proxy)",
-    "Aktien_EM": "Aktien Emerging Markets",
-    "Aktien_Welt": "Aktien Welt (Proxy)",
-    "Obligationen_CH_IG": "Obligationen CH Investment Grade",
-    "Obligationen_Welt_IG_HedgedCHF": "Obligationen Welt IG (CHF gehedgt)",
-    "Obligationen_Welt_HY": "Obligationen Welt High Yield",
-    "Obligationen_EM": "Obligationen Emerging Markets",
-    "Immobilien_CH": "Immobilien Schweiz (Fonds + AG)",
-    "Immobilien_Welt": "Immobilien Welt (Listed REITs)",
-    "Alternative_Gold": "Gold",
-    "Alternative_Krypto": "Krypto (Bitcoin)",
-    "Alternative_PrivateEquity": "Private Equity (Listed)",
-    "Liquiditaet_CHF": "Liquidität CHF (Proxy)",
-    "Liquiditaet_USD": "Liquidität USD (T-Bill)",
-}
+# D1-8 / D1-9: dieselben Kundenbezeichnungen wie Datenherkunft und App
+# (core.customer_terms.SUB_ASSET_CLASS_LABELS, eine Quelle).
+SUB_ASSET_LABELS_DE: dict[str, str] = dict(SUB_ASSET_CLASS_LABELS)
 
 
 @dataclass(frozen=True)
@@ -2976,6 +3010,9 @@ def backtest_input_evidence(
     resolution_used = str(result.get("resolution_used") or "")
     sub_meta = result.get("benchmark_sub_asset_meta") or {}
     sub_keys = sorted(str(k) for k in (sub_meta.get("sub_asset_keys") or []))
+    # D1-8: ersetzte Reihen der Referenzwaehrung gehoeren zu den Eingaben.
+    proxy_set = result.get("reference_proxy_set") or {}
+    proxy_keys = sorted({str(m.get("series_key")) for m in (proxy_set.get("buckets") or {}).values()})
     # Sub-Asset-Benchmark kann eigene Jahre haben -> Fenster ueber beide.
     sub_start = _year(sub_meta.get("start_year"))
     sub_end = _year(sub_meta.get("end_year"))
@@ -2987,7 +3024,7 @@ def backtest_input_evidence(
     fx: list[list] = []
     if starts and ends:
         lo, hi = min(starts), max(ends)
-        annual = _annual_rows(db, lo, hi, sub_keys)
+        annual = _annual_rows(db, lo, hi, sorted(set(sub_keys) | set(proxy_keys)))
         # Ankerjahr (Vorjahresende) gehoert zum Zeitraum: Jahres- und
         # Tagesrenditen rechnen ab dem letzten Wert des Vorjahres.
         window = (f"{lo - 1:04d}-01-01", f"{hi:04d}-12-31")
@@ -3021,6 +3058,7 @@ def backtest_input_evidence(
             "soll_weights_bps": dict(result.get("soll_weights_bps") or {}),
             "benchmark_weights_bps": _weights(result.get("benchmark")),
 
+            **({"reference_proxy_set": proxy_set} if proxy_set else {}),
             "benchmark_sub_asset_meta": {
                 "sub_asset_keys": sub_keys,
                 "sub_weights_bps": dict(sub_meta.get("sub_weights_bps") or {}),

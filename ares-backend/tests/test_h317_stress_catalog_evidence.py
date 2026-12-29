@@ -117,7 +117,9 @@ def test_customer_text_names_gold_and_sources_in_every_channel():
     assert "Alternative: Gold als Ersatzreihe" in note
     assert "Sekundärquelle" in note and "Ersatzreihen, US-Daten" in note
     assert "in Monaten vom Tiefpunkt bis zum Wiedererreichen des Vorkrisenhochs" in note  # G5: Kopf «Erholung (Mt.)»
-    assert "Kursindex, ohne Dividenden – Dauer eher länger" in note
+    # D1-8 (H-328 P1-1): Erholungsdauer nie aus dem Kursindex (vorher «Dauer eher länger»).
+    assert "nur Kursindex ohne Dividenden belegt – Erholungsdauer nicht berechnet" in note
+    assert "Dauer eher länger" not in note
     assert "aus der belegten Jahresrendite 2020 abgeleitet" in note
     assert "nicht belegbar, mit 0 % angesetzt" in note
     # Replay/A-B/Depotcheck/Beratungsbericht zeigen currency_note, das Optimierer-Panel source_note.
