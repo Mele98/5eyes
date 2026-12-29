@@ -630,7 +630,7 @@
       return depletionPhrase(p50, mid) + ' (mittlerer Verlauf); auch im günstigen Verlauf (90-%-Wert) bis Ende ' + high + '.' + tail;
     }
     if (Number(p50[last]) < 0 && mid) {
-      return depletionPhrase(p50, mid) + ' (mittlerer Verlauf, in mehr als der Hälfte der Verläufe).' + tail;
+      return depletionPhrase(p50, mid) + ' (mittlerer Verlauf).' + tail; // C-H351-02: nur Median
     }
     return low ? 'Im ungünstigen Verlauf (10-%-Wert): ' + depletionPhrase(p10, low) + '.' + tail : '';
   }

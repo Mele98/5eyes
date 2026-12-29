@@ -278,8 +278,8 @@ def _priority_funded_success(
 # P25 = kleinster Wert, den 75 % der (gewichteten) Verlaeufe nicht ueberschreiten.
 # Daraus folgt: Erfolg >= 75 % <=> Fehlbetrag P25 = 0.
 SHORTFALL_QUANTILE = 0.75
+_Q_NUM, _Q_DEN = SHORTFALL_QUANTILE.as_integer_ratio()  # 3/4, exakt (C-H355-02)
 SHORTFALL_POLICY_VERSION = "shortfall_p25_same_paths_v1"
-_QUANTILE_TOL = 1e-12
 
 
 def _group_due_by_column(goal: GoalLiability, liabilities: Sequence[GoalLiability]) -> list[float]:
@@ -337,10 +337,23 @@ def weighted_shortfall_p25(shortfall: np.ndarray, weights_arr: np.ndarray | None
     values = np.asarray(shortfall, dtype=np.float64).reshape(-1)
     if values.size == 0:
         return 0
-    weights = np.ones_like(values) if weights_arr is None else np.asarray(weights_arr, dtype=np.float64)
     order = np.argsort(values, kind="stable")
-    cumulative = np.cumsum(weights[order]) / float(np.sum(weights))
-    position = int(np.searchsorted(cumulative, SHORTFALL_QUANTILE - _QUANTILE_TOL, side="left"))
+    if weights_arr is None:
+        # Gleichgewichtung: erste Position k (0-basiert) mit 4 * (k + 1) >= 3 * N.
+        position = -(-_Q_NUM * values.size // _Q_DEN) - 1
+    else:
+        # C-H355-02: exakt, ohne Gleitkomma-Toleranz -- die Gewichte sind
+        # Binaerbrueche; auf einen gemeinsamen Nenner gebracht sind die
+        # kumulierten Gewichte ganze Zahlen: 4 * kumuliert >= 3 * Summe.
+        ratios = [float(w).as_integer_ratio() for w in np.asarray(weights_arr, dtype=np.float64).reshape(-1)[order]]
+        denominator = max(den for _num, den in ratios)
+        running, total = 0, sum(num * (denominator // den) for num, den in ratios)
+        position = values.size - 1
+        for k, (num, den) in enumerate(ratios):
+            running += num * (denominator // den)
+            if _Q_DEN * running >= _Q_NUM * total:
+                position = k
+                break
     value = float(values[order[min(position, values.size - 1)]])
     return 0 if value <= 0.0 else max(1, int(round(value)))
 

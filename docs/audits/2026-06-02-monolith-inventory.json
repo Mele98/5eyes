@@ -9501,8 +9501,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/advisor-guidance.js",
-      "sha256": "11a80b89a6ec3f51ddf06d15934997306102ed207328318223cf20c3e17a3c9f",
-      "size_bytes": 46208
+      "sha256": "6f7df59bfb52c28604b9a8131eaacf3282162cb4740d0576b7968114a17f1989",
+      "size_bytes": 46194
     },
     {
       "kind": "js",

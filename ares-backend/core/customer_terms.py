@@ -2155,6 +2155,34 @@ FAN_APP_FOOTNOTE_TEXT = "Ungünstiger und günstiger Verlauf sind der 10-%- und 
 FAN_APP_P90_TITLE_TEXT = "Günstiges Szenario: 90-%-Wert der simulierten Endwerte"
 FAN_APP_P10_TITLE_TEXT = "Ungünstiges Szenario: 10-%-Wert der simulierten Endwerte – keine Untergrenze"
 FAN_RANGE_SENTENCE_TEXT = "{year} liegen der 10-%- und der 90-%-Wert Ihres Vermögens bei {range}"
+# C-H351-02 (H-355 «Häufigkeit»): Verzehrsatz unter dem App-Faecher nennt nur
+# den Median. Ein interpolierter Median unter null belegt keine Mehrheit
+# (5 x -200, 5 x 100: Median -50, negativ 5 von 10); eine Haeufigkeit stuende
+# nur aus Pfadzaehlern fuer genau dieses Jahr, die der Faecher nicht hat.
+FAN_DEPLETION_MEDIAN_TEXT = " (mittlerer Verlauf)."
+# C-H355-02 / C-H351-07: EIN Textvertrag fuer den Fehlbetrag P25 (Glossar,
+# Zieltabelle Beratungsbericht/Anlagestrategie, Reporting ``shortfall_note``).
+# Simulationswert: Zielbetrag minus 25-%-Wert -- eine Schwelle, keine
+# Haeufigkeit (bei 1'002 Pfaden liegen 251 darunter). Optimiererwert:
+# gewichtetes Quantil des Fehlbetrags (services/optimizer/goal_attribution
+# ``weighted_shortfall_p25``); die Aussage spricht vom Szenariogewicht, nie
+# von «x % der Verläufe» (Gewichte 0.8/0.1/0.05/0.05: Schwelle 0, obwohl nur
+# 1 von 4 Pfaden darunter liegt). Die Schwelle gilt vor der Rundung.
+GOAL_SHORTFALL_PERCENTILE_TEXT = (
+    "Differenz zwischen dem Zielbetrag und dem 25-%-Wert (25. Perzentil, eine "
+    "Schwelle) der simulierten Werte"
+)
+_GOAL_SHORTFALL_WEIGHTED_THRESHOLD = (
+    "die Schwelle (vor Rundung), bis zu der die Fehlbeträge der Szenarien "
+    "mindestens 75 % des Szenariogewichts abdecken"
+)
+GOAL_SHORTFALL_WEIGHTED_TEXT = "Der ausgewiesene Fehlbetrag ist " + _GOAL_SHORTFALL_WEIGHTED_THRESHOLD
+GOAL_SHORTFALL_GLOSSARY_TEXT = (
+    "Der Fehlbetrag ist die " + GOAL_SHORTFALL_PERCENTILE_TEXT + "; stammt er aus "
+    "der Optimierung, ist er " + _GOAL_SHORTFALL_WEIGHTED_THRESHOLD + ". Er ist ein "
+    "nominaler Betrag zum Zeitpunkt der Fälligkeit und nicht auf heute abgezinst; "
+    "ein real definiertes Ziel ist bis zur Fälligkeit mit der Teuerung fortgeschrieben."
+)
 LONGEVITY_DEFAULT_SOURCE_TEXT = "Herkunft des Planungsstandards: Standard (keine Firmeneinstellung)."
 # H-325 N5 / C-H333-01: nach dem Ende der Simulation nur, was gezaehlt ist --
 # Gegenstand, gezaehlte Verlaeufe am Ende der Simulation (die Reihe ist kumuliert:

@@ -12,6 +12,8 @@ Wortlaut prueft vor dem Launch Recht/Compliance (Dok. 104).
 """
 from __future__ import annotations
 
+from core.customer_terms import GOAL_SHORTFALL_GLOSSARY_TEXT  # C-H355-02: ein Textvertrag
+
 # H-335 F3 / H-340 C-H340-05: Herkunft der Mandatsgebuehren -- dieselbe Quelle
 # wie das Kostenbasis-Etikett beim Ergebnis (core.fee_agreement, reines Blatt).
 from core.fee_agreement import forecast_fee_origin_phrase
@@ -571,12 +573,9 @@ KENNZAHLEN_DEFINITIONS = [
         # R-00d (H-307 Q4): Etikett = core/goal_metric_contract.GOAL_SHORTFALL_LABEL;
         # der gespeicherte Wert ist nominal zur Faelligkeit, nicht auf heute abgezinst.
         "Fehlbetrag im ungünstigen Szenario (P25)",
-        # H-340 C-H340-06: Perzentil als Schwelle, keine Haeufigkeit.
-        "Der Fehlbetrag ist die Differenz zwischen dem Zielbetrag und dem "
-        "25-%-Wert (25. Perzentil, eine Schwelle) der simulierten Werte. Er ist ein "
-        "nominaler Betrag zum Zeitpunkt der Fälligkeit und nicht auf heute "
-        "abgezinst; ein real definiertes Ziel ist bis zur Fälligkeit mit der "
-        "Teuerung fortgeschrieben.",
+        # H-340 C-H340-06: Perzentil als Schwelle, keine Haeufigkeit;
+        # C-H355-02: Textvertrag in core/customer_terms (auch Zieltabelle).
+        GOAL_SHORTFALL_GLOSSARY_TEXT,
     ),
 ]
 

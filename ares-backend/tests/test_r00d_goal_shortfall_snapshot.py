@@ -320,7 +320,7 @@ def _assert_parity(ch: dict, expected: dict[str, int | None]):
         flat = " ".join(text.split())
         i = flat.find("Differenz zwischen Zielbetrag")
         assert "Währung CHF" in flat and "Bezugsgrösse nominal, zum Zeitpunkt der Fälligkeit" in flat, flat[i - 100:i + 400]
-        assert "75 % der simulierten Verläufe" in flat
+        assert "mindestens 75 % des Szenariogewichts" in flat and "75 % der simulierten Verläufe" not in flat  # C-H355-02
 
 
 def test_all_channels_show_the_persisted_shortfall(session_factory, monkeypatch):

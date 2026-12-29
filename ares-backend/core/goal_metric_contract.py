@@ -427,6 +427,18 @@ GOAL_METRIC_LABELS: dict[str, str] = {
 # nominaler Betrag zum Zeitpunkt der Faelligkeit (Ziel minus P25-Wert).
 GOAL_SHORTFALL_VALUE_BASIS = "nominal_at_due"
 GOAL_SHORTFALL_VALUE_BASIS_LABEL = "nominal, zum Zeitpunkt der Fälligkeit"
+# C-H355-02: Definition des Fehlbetrags je Quelle. Textvertrag in
+# core/customer_terms (GOAL_SHORTFALL_PERCENTILE_TEXT/_WEIGHTED_TEXT); dieses
+# Stdlib-Blatt darf nicht importieren, darum wortgleiche Kopie, gepinnt in
+# tests/test_w4g_quantile_texts.py.
+GOAL_SHORTFALL_PERCENTILE_TEXT = (
+    "Differenz zwischen dem Zielbetrag und dem 25-%-Wert (25. Perzentil, eine "
+    "Schwelle) der simulierten Werte"
+)
+GOAL_SHORTFALL_WEIGHTED_TEXT = (
+    "Der ausgewiesene Fehlbetrag ist die Schwelle (vor Rundung), bis zu der die "
+    "Fehlbeträge der Szenarien mindestens 75 % des Szenariogewichts abdecken"
+)
 GOAL_SHORTFALL_EVALUATED = "evaluated"
 GOAL_SHORTFALL_NOT_EVALUATED = "not_evaluated"
 GOAL_SHORTFALL_NOT_EVALUATED_TEXT = "nicht bewertet"
@@ -711,14 +723,28 @@ def goal_shortfall_note(entries: Iterable[Mapping[str, Any] | None]) -> str | No
         return None
     cost_text = goal_shortfall_cost_text(entry.get("cost_basis"))
     return (
-        f"{GOAL_SHORTFALL_LABEL}: Differenz zwischen Zielbetrag und dem Wert, der in 75 % "
-        "der simulierten Verläufe mindestens erreicht wird. "
+        f"{GOAL_SHORTFALL_LABEL}: {goal_shortfall_definition_text(entries)}. "
         f"Währung {entry.get('currency') or 'unbekannt'}, Stand {_as_of_label(entry.get('as_of'))}, "
         f"Bezugsgrösse {GOAL_SHORTFALL_VALUE_BASIS_LABEL}."
         + _stream_reference_sentence(entries)
         + (f" Kostenbasis: {cost_text.rstrip('.')}." if cost_text else "")
         + f" Ein Ziel ohne Bewertung ist als «{GOAL_SHORTFALL_NOT_EVALUATED_TEXT}» ausgewiesen."
     )
+
+
+def goal_shortfall_definition_text(entries: Iterable[Mapping[str, Any] | None]) -> str:
+    """C-H355-02: Definition je Quelle der bewerteten Werte (Textvertrag in
+    core/customer_terms). Optimierer: gewichtetes Quantil -> Szenariogewicht;
+    Simulation: 25-%-Wert als Schwelle. Gemischt: beide, je mit Quelle. Nie
+    «in 75 % der Verläufe» (falsch bei Gewichten und bei Interpolation)."""
+    sources = {str(item.get("source") or "") for item in entries or [] if isinstance(item, Mapping)
+               and item.get("evaluation_status") == GOAL_SHORTFALL_EVALUATED}
+    optimizer = "optimizer" in sources
+    simulation = bool(sources - {"optimizer"})
+    if optimizer and simulation:
+        return ("Wert aus der Optimierung: " + GOAL_SHORTFALL_WEIGHTED_TEXT[0].lower() + GOAL_SHORTFALL_WEIGHTED_TEXT[1:]
+                + "; Wert aus der Simulation: " + GOAL_SHORTFALL_PERCENTILE_TEXT)
+    return GOAL_SHORTFALL_WEIGHTED_TEXT if optimizer else GOAL_SHORTFALL_PERCENTILE_TEXT
 
 
 def _stream_reference_sentence(entries: Iterable[Mapping[str, Any] | None]) -> str:
