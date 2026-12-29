@@ -102,7 +102,7 @@ export function Ausgangslage({ data, projectionGate }: AusgangslageProps) {
 // ---------------------------------------------------------------------------
 
 function yearsText(years: number | null | undefined): string {
-  const n = Math.round(Number(years));
+  const n = Number(years); // ganze Jahre aus dem Backend; Rundung in formatHorizon
   if (years === null || years === undefined || !Number.isFinite(n) || n <= 0) return 'nicht erfasst';
   return n === 1 ? '1 Jahr' : formatHorizon(n);
 }
