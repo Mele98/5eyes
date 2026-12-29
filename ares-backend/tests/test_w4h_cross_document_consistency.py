@@ -335,7 +335,8 @@ def _page_pct_sum(pages: list[str], title: str) -> int | None:
         lines = [x.strip() for x in page.splitlines()]
         if title in lines:
             start = lines.index(title)
-            vals = [x for x in lines[start:] if re.fullmatch(r"[<>]? ?\d+\.\d %", x)]
+            # Wert am Zeilenende, mit oder ohne Etikett davor (pypdf-Versionen trennen verschieden)
+            vals = [m.group(1) for x in lines[start:] if (m := re.search(r"(?:^|\s)((?:[<>] )?\d+\.\d %)$", x))]
             return sum(_pct_tenths(v) for v in vals)
     return None
 
