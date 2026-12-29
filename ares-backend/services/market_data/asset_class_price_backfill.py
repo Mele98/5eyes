@@ -48,8 +48,11 @@ from services.market_data.annual_returns_backfill import (  # noqa: F401 - RETUR
     DEFAULT_SYMBOL_MAP,
     RETURN_BASIS_PR,
     RETURN_BASIS_TR,
+    catalog_series_terms,
+    is_trading_day,
     series_source_symbol,
     source_symbol_conflict,
+    symbol_trading_venue,
 )
 from services.market_data.exceptions import MarketDataError
 
@@ -73,12 +76,67 @@ DEFAULT_CURRENCY_MAP: dict[str, str] = {
 }
 
 
-def _resolve_currency(asset_class: str, bar_currency: str | None) -> str | None:
-    """Explizite Proxy-Waehrung bevorzugen, sonst die Provider-Angabe (Fallback)."""
-    explicit = DEFAULT_CURRENCY_MAP.get(asset_class)
-    if explicit:
-        return explicit
+def _resolve_currency(asset_class: str, bar_currency: str | None, symbol: str | None = None) -> str | None:
+    """Belegte Waehrung bevorzugen, sonst die Provider-Angabe.
+
+    Codex C-H351-05: die explizite Klassenwaehrung gilt nur fuer das
+    Standard-Proxy der Klasse (ohne ``symbol``: Altaufruf, das Proxy), ein
+    Katalogsymbol traegt seine eigene Katalogwaehrung; ein anderes Symbol
+    erhaelt nie still die Klassenwaehrung (``SYN`` in CHF bleibt CHF)."""
+    terms = series_terms(asset_class, symbol if symbol is not None else DEFAULT_SYMBOL_MAP.get(asset_class))
+    if terms is not None and terms["currency"]:
+        return terms["currency"]
     return (str(bar_currency or "").upper() or None)
+
+
+#: w41b (C-H351-04): Beobachtungsstatus je Kurszeile (``observation``).
+OBSERVATION_OBSERVED = "observed"
+OBSERVATION_CARRIED = "carried"
+OBSERVATION_VALUES = (OBSERVATION_OBSERVED, OBSERVATION_CARRIED)
+
+
+def series_terms(asset_class: str, symbol: str | None, provider: str | None = None) -> dict | None:
+    """Codex C-H351-05: belegte Waehrung, Renditebasis und Handelsplatz eines
+    Symbols. Quelle: Sub-Asset-Katalog (Anbieter und Symbol, sonst Symbol mit
+    eindeutigen Angaben), fuer das Standard-Proxy der Klasse zusaetzlich die
+    explizite Klassenwaehrung. ``basis`` nur, wenn der Katalog sie belegt
+    (``PR`` = Kursindex ohne Ausschuettungen). ``None`` = kein Beleg."""
+    text = str(symbol or "").strip()
+    if not text:
+        return None
+    found = catalog_series_terms(text, provider)
+    currency, basis = found if found is not None else (None, None)
+    if DEFAULT_SYMBOL_MAP.get(asset_class) == text:
+        explicit = DEFAULT_CURRENCY_MAP.get(asset_class)
+        if currency is not None and explicit is not None and currency != explicit:
+            currency = None  # Katalog und Klassenangabe widersprechen sich: kein Beleg
+        else:
+            currency = currency or explicit
+    elif found is None:
+        return None
+    if currency is None and basis is None:
+        return None
+    return {"currency": currency, "basis": basis, "venue": symbol_trading_venue(text)}
+
+
+def bar_observation(bar, venue: str | None = None, *, fx: bool = False) -> str | None:
+    """w41b (C-H351-04): Status eines Anbieterbalkens an seinem Datum.
+
+    ``carried`` (fortgeschrieben/gefuellt): Kurs an einem Tag, an dem der
+    Handelsplatz laut Kalender geschlossen ist, Kurs mit Umsatz 0 bzw. ein
+    Wechselkurs am Wochenende. ``None`` (Herkunft unbekannt): der Kalender
+    des Handelsplatzes belegt den Tag nicht. Sonst ``observed``. Ein gleicher
+    Schlusskurs wie am Vortag ist fuer sich kein Beleg einer Fortschreibung
+    (und kein Feiertag)."""
+    day = bar.date
+    if fx:
+        return OBSERVATION_CARRIED if day.weekday() >= 5 else OBSERVATION_OBSERVED
+    if getattr(bar, "volume", None) == 0:
+        return OBSERVATION_CARRIED
+    session = is_trading_day(venue, day) if venue else True
+    if session is False:
+        return OBSERVATION_CARRIED
+    return OBSERVATION_OBSERVED if session else None
 
 
 def _fx_symbol_for(currency: str) -> str:
@@ -138,6 +196,7 @@ def _upsert_price(
     adjustment_as_of: str | None = None,
     fetched_at: str | None = None,
     raw_close_rappen: int | None = None,
+    observation: str | None = None,
 ) -> tuple[bool, str]:
     """Schreibt einen Daily-Price-Eintrag. Returns (was_written, action)
     mit action ∈ {'created', 'updated', 'unchanged', 'skipped_exists'}.
@@ -163,7 +222,7 @@ def _upsert_price(
     values = {
         "close_rappen": close_rappen, "currency": currency, "provider": provider, "symbol": symbol,
         "return_basis": return_basis, "adjustment_as_of": adjustment_as_of,
-        "raw_close_rappen": raw_close_rappen,
+        "raw_close_rappen": raw_close_rappen, "observation": observation,
     }
     if existing:
         if not overwrite:
@@ -196,8 +255,12 @@ def _upsert_fx(
     rate_to_chf_x10000: int,
     source: str,
     overwrite: bool,
+    observation: str | None = None,
 ) -> bool:
-    """Schreibt einen FX→CHF-Tageseintrag. Returns was_written."""
+    """Schreibt einen FX→CHF-Tageseintrag. Returns was_written.
+
+    w41b: ``observation`` (Beobachtungsstatus) wird auch bei gleichem Kurs
+    nachgetragen, wenn er fehlt oder abweicht (Altbestand ohne Status)."""
     now = datetime.utcnow().isoformat()
     existing = (
         db.query(AssetClassFxHistory)
@@ -205,9 +268,13 @@ def _upsert_fx(
         .first()
     )
     if existing:
-        if not overwrite or int(existing.rate_to_chf_x10000) == int(rate_to_chf_x10000):
+        same_rate = int(existing.rate_to_chf_x10000) == int(rate_to_chf_x10000)
+        same_status = observation is None or getattr(existing, "observation", None) == observation
+        if not overwrite or (same_rate and same_status):
             return False  # H-328 P2-1: gleicher Kurs -> kein neuer Zeitstempel
         existing.rate_to_chf_x10000 = rate_to_chf_x10000
+        if observation is not None:
+            existing.observation = observation
         existing.updated_at = now
         return True
     db.add(AssetClassFxHistory(
@@ -218,6 +285,7 @@ def _upsert_fx(
         source=source,
         created_at=now,
         updated_at=now,
+        observation=observation,
     ))
     return True
 
@@ -260,7 +328,8 @@ def _backfill_fx_series(
             if rate_x <= 0:
                 continue
             if _upsert_fx(db, currency=ccy.upper(), price_date=bar.date.isoformat(),
-                          rate_to_chf_x10000=rate_x, source=f"backfill:{symbol}", overwrite=overwrite):
+                          rate_to_chf_x10000=rate_x, source=f"backfill:{symbol}", overwrite=overwrite,
+                          observation=bar_observation(bar, fx=True)):
                 fx_rows_written += 1
             dates.append(bar.date.isoformat())
         if dates:
@@ -293,7 +362,8 @@ SEAM_TOLERANCE_RAPPEN = 1
 SEAM_TOLERANCE_BPS = 1
 SERIES_COVERAGE_SLACK_DAYS = 7  # wie backtest_data.DAILY_MAX_GAP_DAYS (Feiertagsbloecke)
 REFUSAL_CAUSES = ("provider_mixed", "adjustment_partial", "basis_downgrade",
-                  "gap_fill_incompatible", "reload_incomplete", "symbol_mismatch")
+                  "gap_fill_incompatible", "reload_incomplete", "symbol_mismatch",
+                  "currency_unproven", "currency_mixed")
 _REFUSAL_TEXTS = {
     "provider_mixed": "Der Abruf enthält Kurse mehrerer Anbieter; eine Reihe stammt aus genau einem Anbieter.",
     "adjustment_partial": "Der Abruf enthält bereinigte und unbereinigte Kurse gemischt.",
@@ -304,6 +374,14 @@ _REFUSAL_TEXTS = {
     "gap_fill_incompatible": (
         "«Nur Lücken füllen» würde Kurse verschiedener Basis, Anbieter oder Bereinigungsstände "
         "verketten. Die ganze Reihe mit «überschreiben» neu laden."
+    ),
+    "currency_unproven": (
+        "Für das Symbol ist weder im Katalog noch beim Anbieter eine Notierungswährung belegt. "
+        "Nichts geschrieben."
+    ),
+    "currency_mixed": (
+        "Der Abruf enthält Kurse in mehreren Währungen; eine Reihe notiert in genau einer Währung. "
+        "Nichts geschrieben."
     ),
     "symbol_mismatch": (
         "Quelle und Symbol der Kurszeilen widersprechen sich; eine Reihe stammt aus genau einem "
@@ -329,21 +407,40 @@ def _existing_series(db: Session, asset_class: str, source: str) -> list:
 
 
 def _fresh_series(asset_class: str, bars) -> tuple[dict, str | None, str | None, str | None, dict | None]:
-    """{Datum: (Kurs, Rohkurs, Waehrung)}, Anbieter, Basis, Waehrung, Ablehnung."""
-    fresh: dict[str, tuple[int, int | None, str | None]] = {}
+    """{Datum: (Kurs, Rohkurs, Waehrung, Beobachtung)}, Anbieter, Basis, Waehrung, Ablehnung.
+
+    Codex C-H351-05: Waehrung und Basis je Balken (Symbol, Datum, Quelle)
+    gegen den Katalog abgeglichen (``series_terms``). Belegt der Katalog
+    eine Waehrung, gilt sie (Anbieter raten fuer Nicht-US-Symbole oft USD);
+    ohne Beleg gilt die Anbieterangabe, nie still die Klassenwaehrung. Fehlt
+    beides oder wechselt die Waehrung innerhalb der Reihe: abgelehnt. Belegt
+    der Katalog einen Kursindex (``PR``), wird der Rohkurs als PR gespeichert,
+    auch wenn der Anbieter einen «bereinigten» Kurs liefert."""
+    fresh: dict[str, tuple[int, int | None, str | None, str]] = {}
     providers: set[str] = set()
     bases: set[str] = set()
+    currencies: set[str] = set()
     currency: str | None = None
     for bar in bars:
-        close_rappen = _bar_close_rappen(bar)
+        provider = str(getattr(bar, "source", None) or "unknown")
+        terms = series_terms(asset_class, getattr(bar, "symbol", None), provider)
+        price_only = terms is not None and terms["basis"] == RETURN_BASIS_PR
+        close_rappen = _bar_raw_close_rappen(bar) if price_only else _bar_close_rappen(bar)
         if close_rappen is None or close_rappen <= 0:
             continue
-        ccy = _resolve_currency(asset_class, getattr(bar, "currency", None))
-        if ccy:
-            currency = ccy
-        providers.add(str(getattr(bar, "source", None) or "unknown"))
-        bases.add(bar_return_basis(bar))
-        fresh[bar.date.isoformat()] = (close_rappen, _bar_raw_close_rappen(bar), ccy)
+        stated = str(getattr(bar, "currency", None) or "").upper() or None
+        ccy = terms["currency"] if terms is not None and terms["currency"] else stated
+        if ccy is None:
+            return fresh, None, None, None, {"cause": "currency_unproven", "date": bar.date.isoformat(),
+                                              "symbol": getattr(bar, "symbol", None)}
+        currencies.add(ccy)
+        currency = ccy
+        providers.add(provider)
+        bases.add(RETURN_BASIS_PR if price_only else bar_return_basis(bar))
+        fresh[bar.date.isoformat()] = (close_rappen, _bar_raw_close_rappen(bar), ccy,
+                                       bar_observation(bar, terms["venue"] if terms else None))
+    if len(currencies) > 1:
+        return fresh, None, None, None, {"cause": "currency_mixed", "currencies": sorted(currencies)}
     if len(providers) > 1:
         return fresh, None, None, currency, {"cause": "provider_mixed", "providers": sorted(providers)}
     if len(bases) > 1:
@@ -439,14 +536,22 @@ def _write_series(db: Session, plan: str, *, asset_class: str, source: str, symb
         for price_date in sorted(fresh):
             if price_date in known:
                 continue
-            close_rappen, raw_close_rappen, ccy = fresh[price_date]
+            entry = fresh[price_date]
+            close_rappen, raw_close_rappen, ccy = entry[:3]
             ok, _action = _upsert_price(
                 db, asset_class=asset_class, price_date=price_date, close_rappen=close_rappen,
                 currency=ccy, source=source, overwrite=True, provider=provider, symbol=symbol,
                 return_basis=basis, adjustment_as_of=epoch, fetched_at=fetched_at,
-                raw_close_rappen=raw_close_rappen,
+                raw_close_rappen=raw_close_rappen, observation=entry[3] if len(entry) > 3 else None,
             )
             written += int(ok)
+        if plan == "extended":
+            # w41b: bestaetigte Tage ohne Status (Stand vor w41b) erhalten den
+            # Status des bestaetigenden Abrufs; Kurse bleiben unveraendert.
+            for row in existing:
+                entry = fresh.get(row.price_date)
+                if entry is not None and len(entry) > 3 and getattr(row, "observation", None) is None:
+                    row.observation = entry[3]
     skipped = sum(1 for r in existing if r.price_date in fresh) if plan == "extended" else 0
     return written, skipped, epoch
 

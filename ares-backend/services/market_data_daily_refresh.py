@@ -19,6 +19,9 @@ from services.market_data.asset_class_price_backfill import (
     DEFAULT_SYMBOL_MAP,
     RETURN_BASIS_PR,
     _bar_raw_close_rappen,
+    _resolve_currency,
+    bar_observation,
+    series_terms,
     _fx_symbol_for,
     _upsert_fx,
     _upsert_price,
@@ -214,7 +217,8 @@ def _refresh_asset_class_prices(db: Session, aggregator: Any, errors: list[dict]
                     asset_class=asset_class,
                     price_date=bar.date.isoformat(),
                     close_rappen=close_rappen,
-                    currency=(str(getattr(bar, "currency", "") or "").upper() or None),
+                    # Codex C-H351-05: belegte Waehrung des Symbols, sonst die Anbieterangabe.
+                    currency=_resolve_currency(asset_class, getattr(bar, "currency", None), symbol),
                     source=f"{DAILY_PRICE_SOURCE_PREFIX}:{symbol}",
                     overwrite=True,
                     provider=str(getattr(bar, "source", None) or "unknown"),
@@ -222,6 +226,8 @@ def _refresh_asset_class_prices(db: Session, aggregator: Any, errors: list[dict]
                     return_basis=RETURN_BASIS_PR,
                     fetched_at=datetime.utcnow().isoformat(),
                     raw_close_rappen=close_rappen,
+                    observation=bar_observation(
+                        bar, (series_terms(asset_class, symbol) or {}).get("venue")),
                 )
         except Exception as exc:  # noqa: BLE001
             errors.append({
@@ -275,6 +281,7 @@ def _refresh_fx_rates(
                     rate_to_chf_x10000=rate,
                     source=f"{DAILY_PRICE_SOURCE_PREFIX}:{symbol}",
                     overwrite=True,
+                    observation=bar_observation(bar, fx=True),
                 )
         except Exception as exc:  # noqa: BLE001
             errors.append({

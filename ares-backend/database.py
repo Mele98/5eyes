@@ -2481,6 +2481,12 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
             ('adjustment_as_of', 'TEXT'),
             ('fetched_at', 'TEXT'),
             ('raw_close_rappen', 'INTEGER'),
+            # w41b (C-H351-04): Beobachtungsstatus je Stichtag und Quelle
+            # (NULL = Altbestand, Herkunft unbekannt); wie Alembic e7b2c9d4a6f1.
+            ('observation', 'TEXT'),
+        ],
+        'asset_class_fx_history': [
+            ('observation', 'TEXT'),
         ],
         # Sprint 2026-06-09 (Phase 1 Sub-Asset): Annual-Returns auch fuer
         # Sub-Anlageklassen. NULL = Top-Level-Aggregat (Bisheriges Verhalten).

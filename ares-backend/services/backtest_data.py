@@ -57,6 +57,7 @@ from services.market_data.return_provenance import (
     is_trading_day,
     resolve_row_provenance,
     series_source_symbol,
+    source_symbol_conflict,
     total_return_gap,
     series_calendar,
     series_label,
@@ -1275,40 +1276,93 @@ def load_daily_returns_series(
     return (anchor, series, fx_meta)
 
 
+#: w41b (Codex C-H351-04): nur beobachtete Ereigniskurse. Gespeichert im
+#: Ereignisergebnis (``observation_rule``); gebundene Altstaende tragen keinen
+#: oder einen frueheren Wert und werden unveraendert gelesen.
+EVENT_OBSERVATION_RULE_VERSION = (
+    "event-observation.v1:observed-only,carried-excluded,unknown-blocked,"
+    "tr-and-provenance-per-row,fx-conflict-over-100bp-blocked"
+)
+EVENT_OBSERVED = "observed"
+EVENT_CARRIED = "carried"
+
+
+def event_row_problem(bucket: str, source: str, row: Mapping[str, Any]) -> str | None:
+    """w41b: Grund, warum ein Stichtagskurs fuer E1/E2 nicht zaehlt, sonst ``None``.
+
+    Je Zeile (H-343: nie die erste Zeile fuer alle): Beobachtungsstatus
+    ``observed`` (``carried`` = fortgeschrieben, ``None`` = Herkunft
+    unbekannt), Herkunft (Anbieter, Basis, Symbol passend zur Quelle) und
+    Gesamtrendite (``total_return_gap``, #1177 v3)."""
+    status = row.get("observation")
+    if status == EVENT_CARRIED:
+        return "fortgeschrieben/gefuellt"
+    if status != EVENT_OBSERVED:
+        return "Herkunft unbekannt (kein Beobachtungsstatus)"
+    provider, basis, symbol = row.get("provider"), row.get("return_basis"), row.get("symbol")
+    if provider is None or basis is None:
+        return "Herkunft unbekannt (Anbieter oder Basis fehlt)"
+    if source_symbol_conflict(source, symbol):
+        return f"Symbol {symbol!r} widerspricht der Quelle {source}"
+    gap = total_return_gap(basis, bucket, provider=provider, symbol=symbol)
+    if gap is not None:
+        return f"keine Gesamtrendite ({gap})"
+    return None
+
+
+_EVENT_ROW_FIELDS = ("close_rappen", "observation", "provider", "symbol", "return_basis")
+
+
 def load_event_closes(db: Session, dates: Iterable[str]) -> dict[str, dict]:
     """H-314 W4-1 (E1/E2): Schlusskurse je Anlageklasse an genau ``dates``.
 
     Je Klasse EINE Quelle nach ``PRICE_SOURCE_PRIORITY_VERSION`` -- dieselbe
     Wahl wie ``load_daily_returns_series`` ueber die ganze Reihe (H-310a c).
-    Returns ``{bucket: {"source", "proxy_name", "currency", "closes": {iso: close}}}``;
-    ``currency`` leer, wenn die Reihe keine oder mehrere Waehrungen traegt."""
+    w41b (C-H351-04): ``closes`` traegt nur Kurse, die ``event_row_problem``
+    besteht; die uebrigen Stichtage stehen mit Grund in ``excluded`` (der
+    Rechner sperrt dann das Ereignis, nie ein Ersatzwert, nie eine zweite
+    Quelle). Returns ``{bucket: {"source", "proxy_name", "currency",
+    "closes": {iso: close}, "excluded": {iso: grund}}}``; ``currency`` leer,
+    wenn die Reihe keine oder mehrere Waehrungen traegt."""
     # Eine Abfrage, aggregiert: je (Klasse, Quelle, Waehrung) die Zahl der
-    # Kurse (Quellenwahl ueber die ganze Reihe) und die Schlusskurse genau an
-    # den Stichtagen -- die Reihe selbst wird nicht geladen.
+    # Kurse (Quellenwahl ueber die ganze Reihe) und je Stichtag Kurs, Status
+    # und Herkunft -- die Reihe selbst wird nicht geladen.
     wanted = sorted({str(d) for d in dates})
     h = AssetClassPriceHistory
     rows = db.query(
         h.asset_class, h.source, h.currency, func.count(h.id),
-        *[func.max(case((h.price_date == d, h.close_rappen), else_=None)) for d in wanted],
+        *[func.max(case((h.price_date == d, getattr(h, f)), else_=None))
+          for d in wanted for f in _EVENT_ROW_FIELDS],
     ).filter(h.close_rappen > 0).group_by(h.asset_class, h.source, h.currency).all()
     groups: dict[str, dict[str, dict]] = {}
-    for asset_class, source, currency, count, *closes in rows:
+    width = len(_EVENT_ROW_FIELDS)
+    for asset_class, source, currency, count, *cells in rows:
         bucket = ASSET_CLASS_DE_TO_EN.get(str(asset_class or "").strip())
         if not bucket:
             continue
         entry = groups.setdefault(bucket, {}).setdefault(
-            str(source or ""), {"count": 0, "currencies": set(), "closes": {}})
+            str(source or ""), {"count": 0, "currencies": set(), "rows": {}})
         entry["count"] += int(count or 0)
         entry["currencies"].add(str(currency or "").upper())
-        entry["closes"].update({d: int(c) for d, c in zip(wanted, closes) if c is not None})
+        for i, d in enumerate(wanted):
+            row = dict(zip(_EVENT_ROW_FIELDS, cells[i * width:(i + 1) * width]))
+            if row["close_rappen"] is not None:
+                entry["rows"][d] = row
     out: dict[str, dict] = {}
     for bucket in sorted(groups):
         source = min(groups[bucket], key=lambda src: price_source_key(src, groups[bucket][src]["count"]))
         entry = groups[bucket][source]
+        closes, excluded = {}, {}
+        for d, row in sorted(entry["rows"].items()):
+            problem = event_row_problem(bucket, source, row)
+            if problem is None:
+                closes[d] = int(row["close_rappen"])
+            else:
+                excluded[d] = problem
         out[bucket] = {
             "source": source, "proxy_name": proxy_neutral_name(source),
             "currency": next(iter(entry["currencies"])) if len(entry["currencies"]) == 1 else "",
-            "closes": dict(sorted(entry["closes"].items())),
+            "closes": closes, "excluded": excluded,
         }
     return out
 
@@ -1317,15 +1371,24 @@ def load_event_fx(db: Session, currencies: Iterable[str], dates: Iterable[str]) 
     """H-314 W4-1 (E1/E2): Tageswechselkurse ``<ccy> -> CHF`` genau an
     ``dates``, je Quelle getrennt (die Wahl EINER Quelle je Ereignis trifft der
     Aufrufer). Ohne amtliche Monatsendreihe. Eine Abfrage.
+    w41b (C-H351-04): nur beobachtete Kurse (``observation = observed``);
+    fortgeschriebene und solche ohne Status liefert ``load_event_fx_detail``.
     Returns ``{ccy: {source: {iso: rate_to_chf}}}``."""
+    return load_event_fx_detail(db, currencies, dates)[0]
+
+
+def load_event_fx_detail(db: Session, currencies: Iterable[str], dates: Iterable[str]) -> tuple[dict, dict]:
+    """w41b: ``(Kurse wie load_event_fx, {ccy: {source: {iso: grund}}})`` --
+    die zweite Abbildung nennt die nicht verwendeten Stichtagskurse."""
     ccys = sorted({str(c).upper() for c in currencies if c and str(c).upper() != "CHF"})
     if not ccys:
-        return {}
+        return {}, {}
     h = AssetClassFxHistory
-    rows = db.query(h.currency, h.source, h.price_date, h.rate_to_chf_x10000).filter(
+    rows = db.query(h.currency, h.source, h.price_date, h.rate_to_chf_x10000, h.observation).filter(
         h.currency.in_(ccys), h.price_date.in_(sorted({str(d) for d in dates}))).all()
     out: dict[str, dict[str, dict[str, float]]] = {}
-    for currency, source, price_date, rate_x10000 in rows:
+    excluded: dict[str, dict[str, dict[str, str]]] = {}
+    for currency, source, price_date, rate_x10000, observation in rows:
         if is_monthly_reference_fx_source(source):
             continue
         try:
@@ -1334,8 +1397,13 @@ def load_event_fx(db: Session, currencies: Iterable[str], dates: Iterable[str]) 
             continue
         if rate <= 0:
             continue
+        if observation != EVENT_OBSERVED:
+            reason = ("fortgeschrieben/gefuellt" if observation == EVENT_CARRIED
+                      else "Herkunft unbekannt (kein Beobachtungsstatus)")
+            excluded.setdefault(str(currency), {}).setdefault(str(source or ""), {})[str(price_date)] = reason
+            continue
         out.setdefault(str(currency), {}).setdefault(str(source or ""), {})[str(price_date)] = rate
-    return out
+    return out, excluded
 
 
 def _daily_total_return_fields(daily_provenance: Mapping[str, Mapping[str, Any]],

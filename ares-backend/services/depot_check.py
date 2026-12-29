@@ -45,6 +45,12 @@ from core.customer_terms import depot_check_view  # H-318b: Anzeige des Depotche
 from core.bucket_apportionment import largest_remainder, largest_remainder_visible
 from core.presentation_rounding import format_amount_minor, format_bps_as_pct, format_bps_signed_pct, format_number
 from core.stress_hypothetical import HYPOTHETICAL_STRESS_CATALOG  # H-314 W4-1
+# H-347 N-P2-4: Anzeigeschicht der Bonitaet (Zeilen, Satz, Hinweise) im Blatt core.credit_quality_display.
+from core import credit_quality_display as _cqd
+from core.credit_quality_display import (  # noqa: F401 - Re-Export
+    CREDIT_STATUS_COMPUTED, HIGH_YIELD as _HIGH_YIELD, INVESTMENT_GRADE as _INVESTMENT_GRADE,
+    RATING_CLASSES, RATING_GROUPS as _RATING_GROUPS, RATING_KEYS, RATING_NOT_RECORDED,
+)
 from models.allocation import CapitalMarketAssumption, TargetAllocation
 from models.review import Product, RecommendationHolding, RecommendationPosition, RecommendationRun
 from models.wealth import WealthPosition
@@ -401,13 +407,30 @@ def _init_result_dict(mandate: Mandate) -> dict:
 
 
 # --- H-314 W4-6: Bonitaetsverteilung der Obligationen ------------------------
-#: Erfasste Werte wie ``schemas.review._CREDIT_RATINGS``; leer = «nicht erfasst».
-RATING_CLASSES = ("AAA", "AA", "A", "BBB", "BB", "B", "CCC", "NR")
-RATING_NOT_RECORDED = "nicht_erfasst"
-RATING_KEYS = RATING_CLASSES + (RATING_NOT_RECORDED,)
-_INVESTMENT_GRADE = ("AAA", "AA", "A", "BBB")
-_HIGH_YIELD = ("BB", "B", "CCC")
-_RATING_GROUPS = ("investment_grade", "high_yield", "nr", "nicht_erfasst")
+#: Kontext der Anzeige (Texte, Rundung, Format aus je einer Quelle).
+_CREDIT_CTX = {
+    "apportion": largest_remainder_visible, "pct_tenths": lambda t: format_bps_as_pct(int(t) * 10, decimals=1),
+    "labels": _terms.CREDIT_GROUP_LABELS, "parts": _terms.CREDIT_QUALITY_PARTS, "lead": _terms.CREDIT_QUALITY_LEAD,
+    "no_value": _terms.CREDIT_NO_STRATEGY_VALUE, "threshold_text": _terms.CREDIT_THRESHOLD_TEXT,
+    "basis_text": _terms.CREDIT_THRESHOLD_BASIS_TEXT, "rounding_text": _terms.CREDIT_ROUNDING_TEXT,
+    "ic": _terms.IC_UNRELEASED_FOOTER,
+}
+
+
+def _credit_group_tenths(distribution):
+    return _cqd.credit_group_tenths(distribution, _CREDIT_CTX)
+
+
+def _credit_tenths_text(view, group):
+    return _cqd.credit_tenths_text(view, group, _CREDIT_CTX)
+
+
+def credit_quality_view(block):
+    return _cqd.credit_quality_view(block, _CREDIT_CTX)
+
+
+def _credit_quality_sentence(ist):
+    return _cqd.credit_quality_sentence(ist, _CREDIT_CTX)
 #: Katalogwert mit Version (Vorschlag E-15 an die IC, nicht freigegeben):
 #: Hinweis, wenn High Yield + ohne Rating mehr als X des Obligationenbetrags sind.
 CREDIT_QUALITY_CATALOG = {
@@ -416,7 +439,6 @@ CREDIT_QUALITY_CATALOG = {
     "ic_released": False,
 }
 CREDIT_QUALITY_CATALOG_HASH = evidence_hash(CREDIT_QUALITY_CATALOG)
-CREDIT_STATUS_COMPUTED = "berechnet"
 CREDIT_STATUS_NOT_APPLICABLE = "nicht_anwendbar"
 CREDIT_STATUS_NOT_COMPUTED = "nicht_berechnet"
 
@@ -463,59 +485,6 @@ def _rating_distribution(position_amounts: Mapping[str, int], position_rating: M
     }
 
 
-def _credit_group_tenths(distribution: Mapping | None) -> dict[str, int] | None:
-    """C-H333-07: Gruppenanteile in Zehntelprozent (Summe 1000) nach groesstem
-    Rest aus den Rohbetraegen (``betrag_je_klasse_rappen``), nie aus einzeln
-    gerundeten bp (33.3 + 33.3 + 33.3 = 99.9 %)."""
-    if not distribution:
-        return None
-    raw = distribution.get("betrag_je_klasse_rappen") or {}
-    group_amounts = {
-        "investment_grade": sum(int(raw.get(k) or 0) for k in _INVESTMENT_GRADE),
-        "high_yield": sum(int(raw.get(k) or 0) for k in _HIGH_YIELD),
-        "nr": int(raw.get("NR") or 0),
-        "nicht_erfasst": int(raw.get(RATING_NOT_RECORDED) or 0),
-    }
-    return {"amounts": group_amounts, "tenths": largest_remainder(1000, group_amounts, _RATING_GROUPS)}
-
-
-def _credit_tenths_text(view: Mapping, group: str) -> str:
-    """Anzeigewert einer Gruppe; H-332: ein Betrag > 0 nie «0.0 %», ein Teil nie
-    «100.0 %» (Grenzfall «< 0.1 %» bzw. «> 99.9 %»)."""
-    amount, tenths, total = view["amounts"][group], view["tenths"][group], sum(view["amounts"].values())
-    if amount > 0 and tenths == 0:
-        return "< " + format_bps_as_pct(10, decimals=1)
-    if 0 < amount < total and tenths == 1000:
-        return "> " + format_bps_as_pct(9990, decimals=1)
-    return format_bps_as_pct(tenths * 10, decimals=1)
-
-
-def credit_quality_view(block: Mapping | None) -> list[dict] | None:
-    """C-H333-07: Zeilen der Bonitaetstabelle fuer PDF und App (eine Quelle):
-    Zehntelprozent je Gruppe, Summe je Spalte 100.0 %; eine Gruppe ohne Betrag
-    heute UND in der Strategie entfaellt (keine Nullkategorie)."""
-    if not block or block.get("status") != CREDIT_STATUS_COMPUTED:
-        return None
-    ist, soll = _credit_group_tenths(block.get("ist")), _credit_group_tenths(block.get("soll"))
-    rows = []
-    for group in _RATING_GROUPS:
-        held = ist["amounts"][group] if ist else 0
-        planned = soll["amounts"][group] if soll else 0
-        if held <= 0 and planned <= 0:
-            continue
-        rows.append({"gruppe": group, "label": _terms.CREDIT_GROUP_LABELS[group],
-                     "heute": _credit_tenths_text(ist, group) if ist else _terms.CREDIT_NO_STRATEGY_VALUE,
-                     "strategie": _credit_tenths_text(soll, group) if soll else _terms.CREDIT_NO_STRATEGY_VALUE})
-    return rows
-
-
-def _credit_quality_sentence(ist: Mapping) -> str:
-    view = _credit_group_tenths(ist)
-    parts = [_terms.CREDIT_QUALITY_PARTS[g].format(v=_credit_tenths_text(view, g))
-             for g in _RATING_GROUPS if view["amounts"][g] > 0]
-    return _terms.CREDIT_QUALITY_LEAD + ", ".join(parts) + "."
-
-
 def _credit_quality_unavailable(reason_code: str) -> dict:
     """Bonitaet ohne Zahl: «nicht anwendbar» (keine Obligationen) oder
     «nicht berechnet» (IST nicht vollstaendig bewertet)."""
@@ -543,22 +512,9 @@ def _credit_quality_block(result: dict, ist_amounts: Mapping[str, int], soll_amo
     depot = int(result.get("total_advisory_wealth_rappen") or 0)
     threshold = CREDIT_QUALITY_CATALOG["hy_unrated_hint_threshold_bps"]
     exceeded = ist["high_yield_ohne_rating_rappen"] * 10000 > threshold * ist["betrag_rappen"]
-    pct = lambda bps: format_bps_as_pct(bps, decimals=1)  # noqa: E731
-    hints = []
-    if exceeded:
-        # C-H333-07: dieselben Zehntelprozent wie Tabelle und Satz (groesster Rest
-        # aus den Rappen), damit der Hinweis zur Summe der gezeigten Zeilen passt.
-        view = _credit_group_tenths(ist)
-        z = pct(sum(view["tenths"][g] for g in ("high_yield", "nr", "nicht_erfasst")) * 10)
-        if z == pct(threshold):
-            # C-H333-07: gedruckte Quote = Schwelle, die Ueberschreitung liegt in den
-            # Rappen -- Vergleichsgrundlage offenlegen statt «10.0 % … Schwelle 10.0 %».
-            ccy = str(currency or "CHF").upper()
-            z = _terms.CREDIT_THRESHOLD_BASIS_TEXT.format(
-                z=z, part=_amount_text(ccy, ist["high_yield_ohne_rating_rappen"]),
-                total=_amount_text(ccy, ist["betrag_rappen"]))
-        hints.append(_terms.CREDIT_THRESHOLD_TEXT.format(
-            z=z, x=pct(threshold), ic=_terms.IC_UNRELEASED_FOOTER))
+    # C-H351-01: Quote aus den Rohbetraegen, Rundungshinweis bei Abweichung von den Zeilen.
+    hints = (_cqd.credit_threshold_hints(ist, format_bps_as_pct(threshold, decimals=1), currency, _CREDIT_CTX)
+             if exceeded else [])
     if subclass_hy_unrated:
         hints.append(_terms.CREDIT_SUBCLASS_HY_TEXT.format(n=subclass_hy_unrated))
     block = {

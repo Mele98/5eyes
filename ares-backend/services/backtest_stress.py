@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from datetime import date as Date
+from fractions import Fraction
 from typing import Any, Mapping
 
 from sqlalchemy.orm import Session
@@ -40,7 +41,8 @@ from models.allocation import TargetAllocation
 # das Mandat nur als Duck-Type (Fan-out-Ratsche bleibt bei 3 Modulkanten).
 from services.backtest_data import BacktestBlocked, _fx_missing, _load_fx_to_chf, _precise_rate
 from services.backtest_data import (  # H-314 W4-1 (E1/E2)
-    PRICE_SOURCE_PRIORITY_VERSION, load_event_closes, load_event_fx, price_source_key,
+    EVENT_OBSERVATION_RULE_VERSION, PRICE_SOURCE_PRIORITY_VERSION, load_event_closes, load_event_fx_detail,
+    price_source_key,
 )
 from core import customer_terms as _terms  # H-314 W4-1: Texte der CHF-Ereignisse
 from core.stress_chf_events import (
@@ -350,9 +352,21 @@ class _EventDataMissing(Exception):
 #: ist unplausibel und wird nie gewaehlt. Steht im Ergebnis (``fx_source_priority``).
 CHF_EVENT_FX_PRIORITY_VERSION = (
     # v2 (H-342 N-P1-1): Konstanz auf den Stichtagen DIESES Ereignisses geprueft.
-    "fx-event-source-priority.v2:all-event-dates,constant-on-event-dates-excluded,"
-    "backfill>daily>other,most-observations,alpha"
+    # v3 (w41b, Codex C-H351-04): nur beobachtete Kurse zaehlen (fortgeschriebene
+    # und solche ohne Status nie; Gleichheit zweier Kurse ist kein Fuellbeleg);
+    # widersprechen sich zwei vollstaendige Quellen um mehr als 1 % an einem
+    # Stichtag, wird gesperrt statt gewaehlt. Gebundene v2-Staende bleiben.
+    "fx-event-source-priority.v3:observed-only,all-event-dates,constant-on-event-dates-excluded,"
+    "conflict-over-100bp-blocked,backfill>daily>other,most-observations,alpha"
 )
+#: w41b: Widerspruchsgrenze zweier Quellen am selben Stichtag (exakt, ganzzahlig:
+#: 10000 * |a - b| > CHF_EVENT_FX_CONFLICT_BPS * min(a, b)).
+CHF_EVENT_FX_CONFLICT_BPS = 100
+
+
+def _fx_conflict(a: float, b: float) -> bool:
+    fa, fb = Fraction(str(a)), Fraction(str(b))
+    return 10000 * abs(fa - fb) > CHF_EVENT_FX_CONFLICT_BPS * min(fa, fb)
 
 
 def _constant_rate(rates: Mapping[str, float]) -> bool:
@@ -373,7 +387,8 @@ class ChfEventFx:
     Monatsendreihe traegt keinen der Stichtage und wird nicht verwendet."""
 
     def __init__(self, db: Session, currencies):
-        self._by_source = load_event_fx(db, currencies, chf_event_dates())
+        # w41b: nur beobachtete Kurse; die uebrigen mit Grund (fuer die Meldung).
+        self._by_source, self._excluded = load_event_fx_detail(db, currencies, chf_event_dates())
 
     def window(self, dates) -> "_ChfEventWindowFx":
         return _ChfEventWindowFx(self, tuple(sorted(set(dates))))
@@ -382,7 +397,11 @@ class ChfEventFx:
         sources = self._by_source.get(ccy) or {}
         covering = {src: rates for src, rates in sources.items() if all(d in rates for d in dates)}
         if not covering:
-            raise _EventDataMissing(f"keine einzelne Kursquelle {ccy}/CHF fuer alle Stichtage {', '.join(dates)}")
+            excluded = (getattr(self, "_excluded", None) or {}).get(ccy) or {}
+            notes = sorted(f"{src} {d}: {why}" for src, by_date in excluded.items()
+                           for d, why in by_date.items() if d in dates)
+            raise _EventDataMissing(f"keine einzelne Kursquelle {ccy}/CHF mit beobachtetem Kurs fuer alle "
+                                    f"Stichtage {', '.join(dates)}" + (f" ({'; '.join(notes)})" if notes else ""))
         # H-342 N-P1-1: konstant auf den Stichtagen dieses Ereignisses (etwa vorwaerts
         # gefuellt: 16.1. = 14.1.) schliesst aus, auch wenn andere Ereignisse variieren.
         plausible = [src for src, rates in covering.items()
@@ -390,6 +409,12 @@ class ChfEventFx:
         if not plausible:
             raise _EventDataMissing(f"nur Kursquellen {ccy}/CHF mit konstantem Kurs fuer die Stichtage "
                                     f"{', '.join(dates)}")
+        # w41b (C-H351-04): widersprechen sich zwei beobachtete Quellen, sperren statt waehlen.
+        for d in dates:
+            for i, a in enumerate(plausible):
+                for b in plausible[i + 1:]:
+                    if _fx_conflict(covering[a][d], covering[b][d]):
+                        raise _EventDataMissing(f"Kursquellen {a} und {b} {ccy}/CHF widersprechen sich am {d}")
         return min(plausible, key=lambda src: price_source_key(src, len(covering[src])))
 
     def rate(self, ccy: str, source: str, iso: str) -> float:
@@ -447,6 +472,8 @@ def compute_chf_event_bundle(weights_bps: Mapping[str, int], fx: ChfEventFx | No
         # H-332: Quellenwahl offengelegt und versioniert (gebunden mit dem Ergebnis).
         "price_source_priority": PRICE_SOURCE_PRIORITY_VERSION,
         "fx_source_priority": CHF_EVENT_FX_PRIORITY_VERSION,
+        # w41b (C-H351-04): nur beobachtete Stichtagskurse (versioniert, gebunden).
+        "observation_rule": EVENT_OBSERVATION_RULE_VERSION,
         "scenarios": [], "unavailable_scenarios": [], "fx_basis": [], "price_basis": [],
     }
     if ref != CHF_EVENT_REFERENCE_CURRENCY:
@@ -473,7 +500,9 @@ def compute_chf_event_bundle(weights_bps: Mapping[str, int], fx: ChfEventFx | No
                     series = prices.get(bucket) or {}
                     closes = series.get("closes") or {}
                     if start not in closes or end not in closes:
-                        raise _EventDataMissing(f"Tageskurs {bucket} am {start if start not in closes else end}")
+                        day = start if start not in closes else end
+                        why = (series.get("excluded") or {}).get(day)
+                        raise _EventDataMissing(f"Tageskurs {bucket} am {day}" + (f": {why}" if why else ""))
                     ccy = str(series.get("currency") or "")
                     if not ccy:
                         raise _EventDataMissing(f"Waehrung der Tageskurse {bucket}")

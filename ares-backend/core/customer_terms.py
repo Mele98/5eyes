@@ -1872,6 +1872,12 @@ CREDIT_THRESHOLD_TEXT = (
     "High Yield und Obligationen ohne Rating machen {z} der Obligationen aus "
     "(Hinweisschwelle {x}; {ic})."
 )
+# C-H351-01: die Quote {z} ist aus den ungerundeten Betraegen gerechnet; die
+# gerundeten Tabellenzeilen ergeben zusammen {s} (nur wenn beides abweicht).
+CREDIT_ROUNDING_TEXT = (
+    "Die Quote {z} ist aus den ungerundeten Beträgen gerechnet; die gerundeten Zeilen "
+    "High Yield und ohne Rating der Tabelle ergeben zusammen {s}."
+)
 CREDIT_SUBCLASS_HY_TEXT = (
     "Bei {n} Obligationenposition(en) ohne erfasstes Rating deutet die Sub-Klasse auf "
     "High Yield hin (nur Hinweis, nicht in der Verteilung)."
@@ -2483,7 +2489,8 @@ HYPO_STRESS_REASON_TEXTS = {
     "STRESS_SOLL_NOT_AVAILABLE": "kein aktueller Vorschlag mit Produkten vorhanden",
     "STRESS_HISTORY_DATA_MISSING": (
         "nicht ausgewiesen, weil ein Tages- oder Wechselkurs an einem Stichtag des Ereignisses fehlt, "
-        "nicht aus einer einzigen Quelle stammt oder unplausibel konstant ist"),
+        "nicht als beobachteter Kurs belegt ist, nicht aus einer einzigen Quelle stammt, "
+        "mehreren Quellen widerspricht oder unplausibel konstant ist"),
 }
 # {side}: Seite; {titel}: HYPO_STRESS_TITLE; {grund}: Grundtext (H-332: ohne «Depotcheck»,
 # derselbe Satz steht auch im Beratungsbericht).
