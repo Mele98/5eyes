@@ -54,15 +54,15 @@ class ReasonCode(StrEnum):
     AUTHORITY_ARES_EXCLUSIVE = "AUTHORITY_ARES_EXCLUSIVE"
     BACKEND_STARTUP_FAILED = "BACKEND_STARTUP_FAILED"
     BACKTEST_BENCHMARK_WEIGHTS_INVALID = "BACKTEST_BENCHMARK_WEIGHTS_INVALID"
+    # H-324 P1-2: Strategie nach Gebuehren gegen Benchmark vor Gebuehren --
+    # Information Ratio und Renditedifferenzen nicht ausgewiesen (H-315).
+    BACKTEST_COMPARISON_NOT_EQUIVALENT = "BACKTEST_COMPARISON_NOT_EQUIVALENT"
     # H-328 P0-1b: unerklaerte Tagesbewegung (weder Marktbewegung im Rohkurs
     # noch Ausschuettung/Split) -- Fenster gesperrt.
     BACKTEST_DAILY_PRICE_JUMP_UNEXPLAINED = "BACKTEST_DAILY_PRICE_JUMP_UNEXPLAINED"
     # H-328 P0-1a: Tagesreihe aus Segmenten verschiedener Basis, Anbieter oder
     # Bereinigungsstaende -- wird nicht verkettet.
     BACKTEST_DAILY_SERIES_SPLICED = "BACKTEST_DAILY_SERIES_SPLICED"
-    # H-324 P1-2: Strategie nach Gebuehren gegen Benchmark vor Gebuehren --
-    # Information Ratio und Renditedifferenzen nicht ausgewiesen (H-315).
-    BACKTEST_COMPARISON_NOT_EQUIVALENT = "BACKTEST_COMPARISON_NOT_EQUIVALENT"
     # H-306 AUD-BT-02: Luecke in den Jahresrenditen des gewaehlten Zeitraums.
     BACKTEST_DATA_GAP = "BACKTEST_DATA_GAP"
     # H-306 AUD-BT-06: gespeicherter Kurs zu grob fuer eine exakte Umrechnung.
@@ -81,23 +81,23 @@ class ReasonCode(StrEnum):
     # H-306 AUD-BT-05: keine Liquiditaetsreihe in der Referenzwaehrung -> kein
     # risikofreier Satz, keine Sharpe-Ratio (nie ein umgerechneter Fremdsatz).
     BACKTEST_RISK_FREE_CURRENCY_MISMATCH = "BACKTEST_RISK_FREE_CURRENCY_MISMATCH"
-    # H-328 (Koordinator-Entscheid): gewichtete Reihe ohne belegte
-    # Gesamtrendite (Kursrendite, geschaetzt oder Basis unbekannt) -- Backtest
-    # bzw. Benchmark wird nicht gerechnet.
-    BACKTEST_SERIES_PRICE_RETURN_ONLY = "BACKTEST_SERIES_PRICE_RETURN_ONLY"
     # H-340 C-H340-04: genug volle Jahre, aber mit Luecke -> kein Rollfenster.
     BACKTEST_ROLLING_WINDOW_GAP = "BACKTEST_ROLLING_WINDOW_GAP"
     # H-314 W4-2: Rollfenster (5/10 Jahre) laenger als die vollen Jahre.
     BACKTEST_ROLLING_WINDOW_SHORT = "BACKTEST_ROLLING_WINDOW_SHORT"
+    # H-328 (Koordinator-Entscheid): gewichtete Reihe ohne belegte
+    # Gesamtrendite (Kursrendite, geschaetzt oder Basis unbekannt) -- Backtest
+    # bzw. Benchmark wird nicht gerechnet.
+    BACKTEST_SERIES_PRICE_RETURN_ONLY = "BACKTEST_SERIES_PRICE_RETURN_ONLY"
     # H-306 AUD-BT-04: Sub-Asset-Benchmark gibt es nur aus Jahresrenditen.
     BACKTEST_SUB_ASSET_DAILY_UNAVAILABLE = "BACKTEST_SUB_ASSET_DAILY_UNAVAILABLE"
     # H-314 W4-2: Tracking Error 0 -> Information Ratio nicht definiert.
     BACKTEST_TE_ZERO = "BACKTEST_TE_ZERO"
-    # H-314 W4-2 (E-9): Kunden-PDF nur im festen Standardfenster.
-    BACKTEST_WINDOW_NOT_ALLOWED_CLIENT_PDF = "BACKTEST_WINDOW_NOT_ALLOWED_CLIENT_PDF"
     # H-334 P2-5: volle Kalenderjahre wegen fehlendem/unbestaetigtem
     # Handelskalender nicht belegbar (nicht «Zeitraum zu kurz»).
     BACKTEST_TRADING_CALENDAR_MISSING = "BACKTEST_TRADING_CALENDAR_MISSING"
+    # H-314 W4-2 (E-9): Kunden-PDF nur im festen Standardfenster.
+    BACKTEST_WINDOW_NOT_ALLOWED_CLIENT_PDF = "BACKTEST_WINDOW_NOT_ALLOWED_CLIENT_PDF"
     # H-341 P2-C: genug Jahre im Zeitraum, aber zu wenige davon vollstaendig
     # belegt (Basis- oder Schlusstag fehlt) -- nicht «Zeitraum zu kurz».
     BACKTEST_YEARS_INCOMPLETE = "BACKTEST_YEARS_INCOMPLETE"
