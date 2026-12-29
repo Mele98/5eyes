@@ -415,7 +415,15 @@ def make_gross_net_metrics_table(
         rows.append(out)
 
     year = (lambda k: (lambda m: f" ({m[k]})" if m.get(k) else ""))
-    metric_row("Gesamtrendite", "total_return_bps", lambda v: _fmt_signed_pct_bps(v, decimals=_DEC["total_return_bps"]))
+    # int4c (#1175 x #1178, H-341 P2-E): Hinweis an gemessenen Kennzahlen
+    # (fortgeschriebener Devisenkurs am Schlusstag) -- «¹» an Gesamtrendite und
+    # Endwert wie in make_backtest_metrics_table, Fussnote unter der Tabelle.
+    measured_note = next((str((m.get("metric_notes") or {}).get("total_return_bps"))
+                          for _l, m, _r, _ref in columns
+                          if m and m.get("total_return_bps") is not None
+                          and (m.get("metric_notes") or {}).get("total_return_bps")), None)
+    mark = " ¹" if measured_note else ""
+    metric_row("Gesamtrendite" + mark, "total_return_bps", lambda v: _fmt_signed_pct_bps(v, decimals=_DEC["total_return_bps"]))
     metric_row("CAGR (annualisiert)", "cagr_bps", lambda v: _fmt_signed_pct_bps(v, decimals=_DEC["cagr_bps"]))
     metric_row("Volatilität (annualisiert)", "vol_bps", lambda v: _fmt_pct_bps(v, decimals=_DEC["vol_bps"]))
     metric_row(sharpe_label, "sharpe_x100", lambda v: format_minor_number(v, decimals=2))
@@ -432,8 +440,8 @@ def make_gross_net_metrics_table(
         relative_row("Information Ratio", "ir_x100")
         relative_row("Differenz CAGR zur Vergleichsgrösse", "cagr_diff_bps")
     metric_row("Startwert", "start_value_rappen", lambda v: _fmt_chf(v, currency, value_basis))
-    metric_row("Endwert", "end_value_rappen", lambda v: _fmt_chf(v, currency, value_basis), bold=True)
-    foot: list[str] = []
+    metric_row("Endwert" + mark, "end_value_rappen", lambda v: _fmt_chf(v, currency, value_basis), bold=True)
+    foot: list[str] = [f"¹ {measured_note}"] if measured_note else []
     if na_seen:
         base = (unmeasurable_reasons([m for _l, m, _r, _ref in columns], unmeasurable_reason)
                 if base_na else [])
