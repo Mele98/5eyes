@@ -15,13 +15,12 @@
   'use strict';
 
   var BASE = '/nav-history/v1';
-  var FREQUENCIES = [['daily', 'täglich'], ['weekly', 'wöchentlich'], ['monthly', 'monatlich'], ['quarterly', 'quartalsweise']];
-  var BASES = [['PR', 'Anteilswert, Ausschüttungen getrennt (PR)'], ['TR', 'thesaurierend/reinvestiert (TR)']];
+  // Bezeichnungen von Basis, Ausschüttungs-Angabe und Rhythmus liefert der
+  // Server (GET /nav-history/v1/terms, core/customer_terms.py): keine eigenen Kundentexte hier.
   var MODES = [['auto', 'neu oder verlängern'], ['replace', 'ersetzen (Vier-Augen, Prüfspur)']];
   var CALENDARS = [['XSWX', 'Bankwerktage SIX Swiss Exchange'], ['XETR', 'Börsentage Xetra'],
     ['XLON', 'Börsentage London Stock Exchange'], ['XNYS', 'Börsentage New York Stock Exchange'],
     ['NAV-CAL:CALENDAR_DAYS', 'jeder Kalendertag']];
-  var COMPLETE = [['', 'keine Angabe'], ['true', 'ja, alle Ausschüttungen erfasst'], ['false', 'nein']];
   // H-352: Tabellenzellen mit Abstand, alle Spalten linksbuendig.
   var CELL = 'padding:4px 8px;text-align:left;vertical-align:top';
   var STATUS = {staged: 'wartet auf zweite Person', applied: 'geschrieben', rejected: 'abgelehnt/zurückgezogen',
@@ -221,7 +220,7 @@
     box.appendChild(scroller(table));
   }
 
-  function renderForm(panel, msg, reportBox, reload){
+  function renderForm(panel, msg, reportBox, reload, terms){
     var card = el('div', null, {'class': 'card'});
     card.appendChild(el('h3', 'Werte prüfen und einreichen'));
     card.appendChild(el('p', 'CSV nach Vorlage (Spalten date;nav;distribution;ex_date;jump_reason, Dezimalpunkt, ' +
@@ -237,9 +236,9 @@
     field(form, 'ISIN der Anteilsklasse', text('isin', 'CH…'));
     field(form, 'oder interne Produkt-ID', text('internal_id'));
     field(form, 'Währung', text('currency', 'ISO-Code, 3 Buchstaben'));
-    field(form, 'NAV-Rhythmus', select('nav_frequency', FREQUENCIES, 'daily'));
-    field(form, 'Basis', select('return_basis', BASES, 'PR'));
-    field(form, 'Ausschüttungen vollständig (nur PR)', select('distributions_complete', COMPLETE, ''));
+    field(form, 'NAV-Rhythmus', select('nav_frequency', terms.frequencies, 'daily'));
+    field(form, 'Basis', select('return_basis', terms.return_bases, 'PR'));
+    field(form, terms.distributions_complete_label + ' (nur PR)', select('distributions_complete', terms.distributions_complete, ''));
     field(form, 'Herkunft der Werte', text('source', 'z. B. Fondsleitung, NAV-Mitteilung'));
     field(form, 'Bewertungskalender', select('calendar', CALENDARS, 'XSWX'));
     field(form, 'Fundstelle (Fondsvertrag/Prospekt)', text('reference', 'z. B. Fondsvertrag § 16'));
@@ -431,7 +430,9 @@
         return false;
       }
     }
-    renderForm(panel, msg, reportBox, reload);
+    var terms = null;
+    try { terms = await API.get(BASE + '/terms'); } catch (e) { setMessage(msg, problemOf(e).text, false); }
+    if (terms) renderForm(panel, msg, reportBox, reload, terms);
     panel.appendChild(reportBox);
     panel.appendChild(el('h3', 'Importaufträge'));
     panel.appendChild(imports);

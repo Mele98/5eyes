@@ -5729,6 +5729,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/nav-history/v1/terms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Bezeichnungen der Auswahlfelder (eine Quelle: customer_terms)
+         * @description A1184b P2-B: Die Maske fuehrt keine eigenen Kundentexte; Basis, Angabe
+         *     «Ausschuettungen vollstaendig» und Rhythmus kommen von hier.
+         */
+        get: operations["terms_nav_history_v1_terms_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/onsite-signature/policy": {
         parameters: {
             query?: never;
@@ -28690,6 +28711,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    terms_nav_history_v1_terms_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, unknown>;
                 };
             };
         };

@@ -52367,6 +52367,34 @@
         ]
       }
     },
+    "/nav-history/v1/terms": {
+      "get": {
+        "description": "A1184b P2-B: Die Maske fuehrt keine eigenen Kundentexte; Basis, Angabe\n«Ausschuettungen vollstaendig» und Rhythmus kommen von hier.",
+        "operationId": "terms_nav_history_v1_terms_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Terms Nav History V1 Terms Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Bezeichnungen der Auswahlfelder (eine Quelle: customer_terms)",
+        "tags": [
+          "NAV-Historie eigener Fonds"
+        ]
+      }
+    },
     "/onsite-signature/policy": {
       "get": {
         "operationId": "get_onsite_signature_policy_onsite_signature_policy_get",

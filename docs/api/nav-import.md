@@ -13,7 +13,7 @@ folgt mit Paket 7 (P0-2b). Die Lese-Schnittstelle dafür steht am Schluss.
 
 ## Ablauf
 
-1. **Vorlage holen:** `GET /nav-history/v1/template.csv`
+1. **Vorlage holen:** `GET /nav-history/v1/template.csv`. Die Bezeichnungen der Auswahlfelder (Basis, «Ausschüttungen vollständig», Rhythmus) liefert `GET /nav-history/v1/terms`; es gibt je Basis genau eine Bezeichnung.
 2. **Probelauf:** `POST /nav-history/v1/dry-run` (JSON) oder `…/dry-run/csv` (CSV). Der Probelauf
    prüft alles und schreibt nichts.
 3. **Einreichen:** `POST /nav-history/v1/imports` (JSON) oder `…/imports/csv` (CSV), jeweils mit
@@ -105,7 +105,9 @@ in Gleitkomma.
 **Freitexte** (`source`, `reference`, `jump_reason`, `internal_id`) dürfen keine Steuer-, Format- oder
 Zeilentrennzeichen enthalten: Zeilenumbruch, Tabulator, NUL, Escape, Richtungszeichen (Bidi) und
 Nullbreitenzeichen werden je Feld mit `NAV_TEXT_CONTROL` abgelehnt, mit Angabe des Zeichens (`U+…`).
-Leerzeichen und geschütztes Leerzeichen sind erlaubt.
+Leerzeichen und geschütztes Leerzeichen sind erlaubt. Leerzeichen am Rand werden still entfernt; gespeichert
+wird der getrimmte Wert. Steuerzeichen werden nie still entfernt: Geprüft wird der Rohwert vor dem Trimmen, ein
+Zeilenumbruch, Tabulator oder Richtungszeichen am Anfang oder Ende wird ebenfalls abgelehnt.
 
 ## Auftrag (CSV)
 
@@ -167,6 +169,7 @@ zusätzlich einen stabilen Code für Ihre Software (`code`). **Fehler** verhinde
 | `NAV_ASSET_CLASS_UNSUPPORTED` | Fehler | Für die Anlageklasse der Anteilsklasse ist keine Schranke hinterlegt. |
 | `NAV_NO_TOTAL_RETURN` | Hinweis | Basis `PR` ohne jede Ausschüttung oder mit `distributions_complete: false`: Die Reihe ist keine Gesamtrendite und erhält keine TR-Zulassung. |
 | `NAV_DISTRIBUTIONS_COMPLETE_MISSING` | Fehler | Basis `PR` mit Ausschüttungen, aber ohne Angabe `distributions_complete`. Bei `TR` ist die Angabe nicht zulässig (`NAV_BODY_INVALID`). |
+| `NAV_DISTRIBUTIONS_COMPLETE_NO_ROWS` | Fehler | Basis `PR`, `distributions_complete: true`, aber keine Ausschüttung erfasst (weder im Auftrag noch gespeichert). Basis `TR` wählen oder Ausschüttungen erfassen. Es wird nichts gespeichert. |
 | `NAV_OVERLAP_SAME` | Hinweis | Der Wert ist bereits gespeichert (Abweichung höchstens 1 bp) und bleibt unverändert. |
 | `NAV_OVERLAP_OTHER_SOURCE` | Fehler | Der gespeicherte Wert dieses Tages hat eine andere Herkunft (geprüft je Zeile). Übernehmen geht nur mit `mode: replace`. |
 | `NAV_OVERLAP_DIFFERS` | Fehler | Der gespeicherte Wert weicht um mehr als 1 bp ab, oder Ausschüttung bzw. Ex-Tag weichen ab. Übernehmen geht nur mit `mode: replace`. |

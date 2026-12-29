@@ -450,7 +450,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "c6bd25e5fcfea993dcdd595aa6b56de9b50d4aef775823d68
 # H-352 P2-3: Feld distributions_complete im JSON-Schema von Probelauf und
 # Einreichen (api/openapi.json: 14 hinzugefuegte Zeilen, 0 entfernte; TS-Typen
 # per gen-api-types). Vorher c813dec1...153a.
-GOLDEN_OPENAPI_SHA256 = "c2127b05be2afe5d27df137ecb5af38be071366b358b6e8b988c4732836eaeb9"
+# A1184b P2-B: neuer Pfad GET /nav-history/v1/terms (Bezeichnungen der
+# Auswahlfelder aus customer_terms; api/openapi.json: 28 hinzugefuegte Zeilen,
+# 0 entfernte; TS-Typen per gen-api-types). Vorher c2127b05...eaeb9.
+GOLDEN_OPENAPI_SHA256 = "2046a66917b2b1290b5d576c87008466b2a4527529c5d0e32e3151782929b504"
 
 _PROBE = """
 import hashlib, json

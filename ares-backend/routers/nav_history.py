@@ -27,6 +27,12 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from core.customer_terms import (
+    NAV_BASIS_LABELS,
+    NAV_COMPLETE_FIELD_LABEL,
+    NAV_COMPLETE_OPTIONS,
+    NAV_FREQUENCY_LABELS,
+)
 from core.db_integrity import raise_if_check_violation
 from core.reason_codes import DomainError, ReasonCode
 from database import get_db
@@ -157,6 +163,18 @@ def _dry_run(db: Session, user: User, batch: nav.ParsedBatch) -> dict:
 def template(user: User = Depends(require_firm_admin)) -> Response:
     return Response(nav.template_csv(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": 'attachment; filename="nav-vorlage.csv"'})
+
+
+@router.get("/terms", summary="Bezeichnungen der Auswahlfelder (eine Quelle: customer_terms)")
+def terms(user: User = Depends(require_firm_admin)) -> dict:
+    """A1184b P2-B: Die Maske fuehrt keine eigenen Kundentexte; Basis, Angabe
+    «Ausschuettungen vollstaendig» und Rhythmus kommen von hier."""
+    return {
+        "return_bases": [[k, NAV_BASIS_LABELS[k]] for k in ("PR", "TR")],
+        "distributions_complete_label": NAV_COMPLETE_FIELD_LABEL,
+        "distributions_complete": [[v, t] for v, t in NAV_COMPLETE_OPTIONS],
+        "frequencies": [[k, NAV_FREQUENCY_LABELS[k]] for k in ("daily", "weekly", "monthly", "quarterly")],
+    }
 
 
 @router.post("/dry-run", summary="Probelauf (JSON): prüfen, nichts schreiben", openapi_extra=_JSON_BODY)

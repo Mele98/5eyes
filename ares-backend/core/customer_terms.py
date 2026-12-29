@@ -1707,6 +1707,15 @@ def not_computed_line(title: str, reason_text: str | None = None) -> str:
 # docs/api/nav-import.md. Platzhalter werden im Dienst gefuellt
 # (services.nav_history_import.message).
 # ---------------------------------------------------------------------------
+# H-352 A1184b P2-B: eine Bezeichnung je Basis. Dropdown (Maske holt sie per
+# GET /nav-history/v1/terms), Pruefbericht und alle Meldungen verwenden genau diese.
+NAV_BASIS_LABELS = {"TR": "Gesamtrendite, thesaurierend/reinvestiert (TR)",
+                    "PR": "Anteilswert ohne Ausschüttungen, Ausschüttungen getrennt (PR)"}
+NAV_COMPLETE_FIELD_LABEL = "Ausschüttungen vollständig"
+# Auswahl der Maske: (Wert, Bezeichnung); "" = keine Angabe.
+NAV_COMPLETE_OPTIONS = (("", "keine Angabe"), ("true", "ja, alle Ausschüttungen erfasst"), ("false", "nein"))
+_NAV_PR, _NAV_TR, _NAV_COMPLETE = NAV_BASIS_LABELS["PR"], NAV_BASIS_LABELS["TR"], NAV_COMPLETE_FIELD_LABEL
+
 NAV_IMPORT_MESSAGES = {
     # Zeile: Datum
     "NAV_DATE_INVALID": "Datum ungültig: erwartet wird JJJJ-MM-TT, z. B. 2024-12-30.",
@@ -1731,7 +1740,7 @@ NAV_IMPORT_MESSAGES = {
     "NAV_DISTRIBUTION_FORMAT": ("Ausschüttung im Dezimalformat mit Punkt angeben, z. B. 0.68: ohne "
                                 "Tausendertrennzeichen, höchstens sechs Nachkommastellen."),
     "NAV_DISTRIBUTION_NOT_POSITIVE": "Ausschüttung muss grösser als 0 sein (leer lassen, wenn keine).",
-    "NAV_DISTRIBUTION_ON_TR": ("Basis «thesaurierend/reinvestiert»: Ausschüttungen sind im NAV enthalten und "
+    "NAV_DISTRIBUTION_ON_TR": ("Basis «" + _NAV_TR + "»: Ausschüttungen sind im NAV enthalten und "
                                "werden nicht getrennt erfasst."),
     "NAV_DISTRIBUTION_WITHOUT_PREVIOUS": ("Ausschüttung am ersten Wert der Reihe ist nicht verwendbar (kein "
                                           "Vortageswert für die Wiederanlage)."),
@@ -1741,10 +1750,11 @@ NAV_IMPORT_MESSAGES = {
     "NAV_TEXT_CONTROL": ("{field}: enthält ein Steuer- oder unsichtbares Formatzeichen ({character}, z. B. "
                          "Zeilenumbruch, Escape, Richtungs- oder Nullbreitenzeichen); solche Texte werden nicht "
                          "angenommen."),
-    "NAV_DISTRIBUTIONS_COMPLETE_MISSING": ("Basis «Anteilswert ohne Ausschüttungen» mit Ausschüttungen: Angabe "
-                                           "«Ausschüttungen vollständig» (ja oder nein) fehlt."),
-    "NAV_DISTRIBUTIONS_COMPLETE_ON_TR": ("Angabe «Ausschüttungen vollständig» nur bei Basis «Anteilswert ohne "
-                                         "Ausschüttungen»."),
+    "NAV_DISTRIBUTIONS_COMPLETE_MISSING": ("Basis «" + _NAV_PR + "» mit Ausschüttungen: Angabe «"
+                                           + _NAV_COMPLETE + "» (ja oder nein) fehlt."),
+    "NAV_DISTRIBUTIONS_COMPLETE_ON_TR": ("Angabe «" + _NAV_COMPLETE + "» nur bei Basis «" + _NAV_PR + "»."),
+    "NAV_DISTRIBUTIONS_COMPLETE_NO_ROWS": ("«" + _NAV_COMPLETE + "» = ja, aber keine Ausschüttung erfasst: Basis «"
+                                           + _NAV_TR + "» wählen oder Ausschüttungen erfassen."),
     # Zeile: Reihe
     "NAV_GAP": "Lücke vor dem {date}: {missing} ohne NAV ({frequency}), erster fehlender Termin {first_missing}.",
     "NAV_JUMP_UNEXPLAINED": ("Bewegung von {move} gegenüber dem {previous} liegt über der Plausibilitätsschranke "
@@ -1793,7 +1803,7 @@ NAV_IMPORT_MESSAGES = {
     "NAV_SERIES_UNKNOWN": "Reihe unbekannt.",
     "NAV_FIRM_ADMIN_ONLY": "NAV-Historien pflegt nur der Firmen-Admin der eigenen Firma.",
     # Hinweise im Pruefbericht
-    "NAV_NO_TOTAL_RETURN": ("Basis «Anteilswert ohne Ausschüttungen» ohne erfasste Ausschüttung: Die Reihe gilt nicht "
+    "NAV_NO_TOTAL_RETURN": ("Basis «" + _NAV_PR + "» ohne erfasste Ausschüttung: Die Reihe gilt nicht "
                             "als Gesamtrendite und wird nicht als solche verwendet."),
     "NAV_NO_TOTAL_RETURN_INCOMPLETE": ("Ausschüttungen als nicht vollständig angegeben: Die Reihe gilt nicht als "
                                        "Gesamtrendite und wird nicht als solche verwendet."),
@@ -1803,7 +1813,5 @@ NAV_FREQUENCY_LABELS = {"daily": "täglich", "weekly": "wöchentlich", "monthly"
                         "quarterly": "quartalsweise"}
 NAV_GAP_UNITS = {"daily": ("Bewertungstag", "Bewertungstage"), "weekly": ("Woche", "Wochen"),
                  "monthly": ("Monat", "Monate"), "quarterly": ("Quartal", "Quartale")}
-NAV_BASIS_LABELS = {"TR": "thesaurierend/reinvestiert (Gesamtrendite)",
-                    "PR": "Anteilswert ohne Ausschüttungen, Ausschüttungen getrennt"}
 NAV_MODE_LABELS = {"create": "neue Reihe", "extend": "verlängern", "replace": "ersetzen",
                    "unchanged": "unverändert"}

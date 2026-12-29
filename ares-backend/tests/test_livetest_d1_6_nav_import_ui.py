@@ -151,6 +151,25 @@ def test_dry_run_errors_submit_approve_and_replace(server):
             assert gap >= 8, gap
             page.wait_for_timeout(800)  # Einblenden der Administration abwarten
             _shot(page, "h352_01_maske")
+
+            # A1184b P2-B: Dropdowns tragen genau die Bezeichnungen aus customer_terms
+            from core.customer_terms import NAV_BASIS_LABELS, NAV_COMPLETE_OPTIONS
+            options = page.evaluate("""n => [...document.querySelectorAll('#nav-form [name="' + n + '"] option')]
+                .map(o => [o.value, o.textContent])""", "return_basis")
+            assert options == [["PR", NAV_BASIS_LABELS["PR"]], ["TR", NAV_BASIS_LABELS["TR"]]], options
+            complete = page.evaluate("""() => [...document.querySelectorAll('#nav-form [name="distributions_complete"] option')]
+                .map(o => [o.value, o.textContent])""")
+            assert complete == [list(o) for o in NAV_COMPLETE_OPTIONS], complete
+
+            # A1184b P2-A: PR + «vollstaendig = ja» ohne Ausschuettung wird mit Hinweis abgelehnt
+            _fill(page, HEADER + "2022-03-07;71.69;;;\n2022-03-08;71.70;;;\n")
+            page.click("#nav-dry-run")
+            page.wait_for_selector("#nav-report-issues", timeout=15000)
+            hint = page.inner_text("#nav-report")
+            assert NAV_BASIS_LABELS["TR"] in hint and "Ausschüttungen erfassen" in hint, hint
+            assert "NAV_" not in hint and "Probelauf mit Fehlern" in page.inner_text("#nav-message")
+            _shot(page, "a1184b_01_ja_ohne_ausschuettung")
+            assert _points(server)[0] == 0
             page.fill("#nav-form [name='valid_from']", "31.02.2020")
             page.click("#nav-dry-run")
             page.wait_for_function("() => /TT.MM.JJJJ/.test(document.getElementById('nav-message').textContent)",

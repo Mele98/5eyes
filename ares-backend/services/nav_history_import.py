@@ -335,15 +335,17 @@ def _text_field(batch: ParsedBatch, value: Any, name: str, max_length: int, *, r
         batch.flag_error(ReasonCode.NAV_BODY_INVALID, message("NAV_BODY_INVALID", detail=f"{name} muss Text sein."),
                     row=row, field_name=name)
         return None
+    # A1184b P3-b: zuerst auf dem Rohwert pruefen, dann trimmen (str.strip()
+    # entfernt sonst Steuerzeichen am Rand still, bevor die Pruefung greift).
+    bad = next((ch for ch in value if unicodedata.category(ch) in _REJECTED_TEXT_CATEGORIES), None)
     text = value.strip()
-    bad = next((ch for ch in text if unicodedata.category(ch) in _REJECTED_TEXT_CATEGORIES), None)
+    if _formula(value):  # Formelbeginn (auch nach Leerraum/Tab) bleibt NAV_TEXT_FORMULA
+        batch.flag_error(ReasonCode.NAV_TEXT_FORMULA, message("NAV_TEXT_FORMULA"), row=row, field_name=name)
+        return None
     if bad is not None:
         batch.flag_error(ReasonCode.NAV_TEXT_CONTROL,
                          message("NAV_TEXT_CONTROL", field=name, character=f"U+{ord(bad):04X}"),
                          row=row, field_name=name)
-        return None
-    if _formula(value):
-        batch.flag_error(ReasonCode.NAV_TEXT_FORMULA, message("NAV_TEXT_FORMULA"), row=row, field_name=name)
         return None
     if len(text) > max_length:
         batch.flag_error(ReasonCode.NAV_TEXT_TOO_LONG, message("NAV_TEXT_TOO_LONG", max_length=max_length),
@@ -787,7 +789,8 @@ class Plan:
         issues = sorted(self.batch.issues, key=lambda i: (i.row is not None, i.row or 0))
         product = self.product
         tr_note = None
-        if self.total_return_admissible is False:
+        no_rows = any(i.code == ReasonCode.NAV_DISTRIBUTIONS_COMPLETE_NO_ROWS.value for i in self.batch.issues)
+        if self.total_return_admissible is False and not no_rows:  # NO_ROWS nennt den Grund selbst
             tr_note = message("NAV_NO_TOTAL_RETURN_INCOMPLETE" if any(
                 p.distribution_micros is not None for p in self.points) else "NAV_NO_TOTAL_RETURN")
         return {
@@ -1065,9 +1068,16 @@ def plan_import(db: Session, tenant_id: str, batch: ParsedBatch, *, today: Optio
     elif batch.return_basis == "PR" and distributions and batch.distributions_complete is None:
         batch.flag_error(ReasonCode.NAV_DISTRIBUTIONS_COMPLETE_MISSING, message("NAV_DISTRIBUTIONS_COMPLETE_MISSING"),
                          field_name="distributions_complete")
+    elif (batch.return_basis == "PR" and batch.distributions_complete is True and not distributions
+          and not plan.errors):  # sonst waere eine fehlerhafte Zeile die Ursache
+        # A1184b P2-A: «ja» ohne jede Ausschuettung waere ein gespeicherter
+        # Widerspruch (vollstaendig=ja, aber nie als Gesamtrendite verwendbar).
+        batch.flag_error(ReasonCode.NAV_DISTRIBUTIONS_COMPLETE_NO_ROWS, message("NAV_DISTRIBUTIONS_COMPLETE_NO_ROWS"),
+                         field_name="distributions_complete")
     plan.total_return_admissible = total_return_admissible(batch.return_basis, distributions,
                                                            batch.distributions_complete)
-    if plan.total_return_admissible is False:
+    if plan.total_return_admissible is False and not any(
+            i.code == ReasonCode.NAV_DISTRIBUTIONS_COMPLETE_NO_ROWS.value for i in batch.issues):
         key = "NAV_NO_TOTAL_RETURN_INCOMPLETE" if distributions else "NAV_NO_TOTAL_RETURN"
         batch.flag_note(ReasonCode.NAV_NO_TOTAL_RETURN, message(key))
     if plan.errors == 0:
