@@ -41,7 +41,8 @@ def _payload(integrity_verified=_MISSING, integrity_hash=INTEGRITY_HASH) -> dict
         entry["integrity_verified"] = integrity_verified
     payload = _make_minimal_payload()
     payload["beratungsprotokoll"] = {
-        "total_active": 1, "retention_audit_ok": True, "latest_entry": entry}
+        # bound_entries: Nachweis an diesen Lauf gebunden (Codex-Protokollentscheid).
+        "total_active": 1, "bound_entries": 1, "retention_audit_ok": True, "latest_entry": entry}
     return payload
 
 

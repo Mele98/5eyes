@@ -40,6 +40,17 @@ CUSTOMER_PDF_FORBIDDEN_PATTERNS: tuple[tuple[str, str, str], ...] = (
     ("abbrev-no-space", r"\b(?:z\.B|d\.h|u\.a|z\.T)\.", "Schreibweise «z. B.», «d. h.» mit Leerzeichen"),
     # H-350 P3-4/P3-5: Reason-Codes in Klammern (Kundenfassung ueber customer_notice_text).
     ("reason-code-paren", r"\((?:[\w./\[\]-]+:\s*)?[A-Z][A-Z0-9]+(?:_[A-Z0-9]+)+\)", "interner Reason-Code"),
+    # C-H351-06: Arbeitsanweisungen an den Berater im ganzen Dokument (Verben wie
+    # in core.customer_terms._INSTRUCTION_VERBS; «anlegen» steht woertlich im
+    # Risikofragebogen und fehlt darum hier).
+    ("fill-in-instruction", r"\bausfüllen\b", "Arbeitsanweisung an den Berater («… ausfüllen»)"),
+    ("add-later-instruction", r"\bnachtragen\b", "Arbeitsanweisung an den Berater"),
+    ("recompute-instruction", r"\bneu berechnen\b", "Arbeitsanweisung an den Berater"),
+    ("finalize-instruction", r"\bfinalisieren\b", "Arbeitsanweisung an den Berater"),
+    ("release-instruction", r"\bfreigeben\b", "Arbeitsanweisung an den Berater"),
+    ("correct-instruction", r"\bkorrigieren\b", "Arbeitsanweisung an den Berater"),
+    ("complete-instruction", r"\bergänzen\b", "Arbeitsanweisung an den Berater"),
+    ("please-instruction", r"\bbitte\b", "Arbeitsanweisung an den Berater («— bitte …»)"),
 )
 
 _COMPILED = tuple((name, re.compile(pattern), why) for name, pattern, why in CUSTOMER_PDF_FORBIDDEN_PATTERNS)

@@ -823,6 +823,43 @@ def get_latest_active_entry(
     )
 
 
+def count_bound_protocol_entries(db: Session, *, mandate_id: str, run, version=None) -> int:
+    """Codex-Protokollentscheid (H-351/H-355): Anzahl gueltiger Beratungsnachweise
+    fuer die finale Fassung. Die Fassung ist der Lauf des Berichts (``run``),
+    ohne Lauf die aktuelle Zielallokation (``version``). Gezaehlt wird ein
+    aktiver Beratungseintrag (nicht ueberholt, kein System-Ereignis) desselben
+    Mandats, der
+
+    - an den Lauf dieses Berichts gebunden ist (``recommendation_run_id``), oder
+    - ohne Laufbindung nach dem Entstehen dieser Fassung erfasst wurde.
+
+    Ein Eintrag zu einem anderen Lauf (fremder Nachweis) oder vor dieser
+    Fassung (veralteter Nachweis) zaehlt nicht; ohne Fassung gibt es keinen."""
+    anchor = run if run is not None else version
+    if anchor is None:
+        return 0
+    run_id = str(getattr(run, "id", "") or "") if run is not None else ""
+    created = str(getattr(anchor, "created_at", "") or "")
+    entries = (
+        db.query(AdvisoryLog)
+        .filter(
+            AdvisoryLog.mandate_id == mandate_id,
+            AdvisoryLog.superseded_by_id.is_(None),
+            AdvisoryLog.system_event.is_(None),
+        )
+        .all()
+    )
+    count = 0
+    for entry in entries:
+        bound = str(entry.recommendation_run_id or "")
+        if bound:
+            count += bool(run_id) and bound == run_id
+        else:
+            at = str(entry.entry_datetime or entry.created_at or "")
+            count += bool(created) and at >= created
+    return count
+
+
 def count_active_entries(db: Session, *, mandate_id: str) -> int:
     """Anzahl aktiver (non-superseded) AdvisoryLog-Köpfe."""
     return (

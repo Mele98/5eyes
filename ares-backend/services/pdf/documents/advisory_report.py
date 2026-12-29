@@ -25,6 +25,7 @@ from core.customer_terms import (
     stress_omitted_reason,
     OMITTED_SECTIONS_TITLE,
     PROTOCOL_NO_ENTRY_TEXT,
+    customer_notice_text,
     longevity_horizon_lines,
     STRESS_RECOVERY_SHORT_LABEL,
     HYPO_NOTE_CONTINUED,
@@ -3688,7 +3689,7 @@ def _build_ab_backtest_flowables(ab: dict, styles: dict) -> list[Any]:
     if ab.get("data_pending"):
         out.append(_editorial_note(
             "Szenariovergleich (Erwartungswerte)",
-            str(ab.get("note") or "Szenariovergleich (Erwartungswerte) aktuell nicht verfügbar."),
+            customer_notice_text(ab.get("note") or "") or "Szenariovergleich (Erwartungswerte) aktuell nicht verfügbar.",
             styles,
         ))
         return out
@@ -3730,10 +3731,13 @@ def _build_ab_backtest_flowables(ab: dict, styles: dict) -> list[Any]:
                 _escape(str(ab["stress_currency_note"])),
                 _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
             ))
-    for warning in ab.get("warnings") or []:
+    # C-H351-06: gespeicherte Warntexte nie ungefiltert (Kundenfassung ohne Anweisung).
+    for warning in (customer_notice_text(w) for w in ab.get("warnings") or []):
+        if not warning:
+            continue
         out.append(Spacer(1, 4 * mm))
-        out.append(_editorial_note("Hinweis", str(warning), styles))
-    note = str(ab.get("note") or "")
+        out.append(_editorial_note("Hinweis", warning, styles))
+    note = customer_notice_text(ab.get("note") or "")
     if note:
         out.append(Spacer(1, 4 * mm))
         out.append(Paragraph(

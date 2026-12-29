@@ -56,12 +56,20 @@ def test_final_pdf_without_protocol_is_blocked_and_the_draft_renders():
     assert exc.value.reason_code == "ADVISORY_PROTOCOL_MISSING"
     assert exc.value.http_status == 409
     assert exc.value.as_detail()["message"] == ADVISORY_FINAL_PROTOCOL_MISSING_MESSAGE
+    # Codex-Protokollentscheid: ein aktiver Eintrag eines anderen Laufs oder vor
+    # dieser Fassung (bound_entries 0) gibt die finale Fassung nicht frei.
+    stale = _minimal_payload()
+    stale["beratungsprotokoll"]["bound_entries"] = 0
+    assert stale["beratungsprotokoll"]["total_active"] == 3
+    with pytest.raises(DomainError) as exc_stale:
+        render_advisory_report_pdf_from_payload(stale, watermark_mode="none")
+    assert exc_stale.value.reason_code == "ADVISORY_PROTOCOL_MISSING"
     # Entwurf und Lesende Ansicht bleiben erlaubt.
     for mode in ("entwurf", "gebuehren"):
         assert render_advisory_report_pdf_from_payload(payload, watermark_mode=mode)[:5] == b"%PDF-"
-    # Ein aktiver Eintrag (Zaehler oder letzter Eintrag) gibt das Final frei.
+    # Ein an diesen Lauf gebundener Eintrag gibt das Final frei (Codex-Protokollentscheid).
     ok = _minimal_payload()
-    assert ok["beratungsprotokoll"]["total_active"] == 3
+    assert ok["beratungsprotokoll"]["bound_entries"] == 3
     assert render_advisory_report_pdf_from_payload(ok, watermark_mode="none")[:5] == b"%PDF-"
 
 
@@ -117,7 +125,13 @@ def test_client_portal_blocks_a_final_report_without_protocol(monkeypatch):
 
 
 def test_client_portal_delivers_with_protocol_or_as_draft(monkeypatch):
-    with_entry = {"beratungsprotokoll": {"total_active": 1, "latest_entry": None}}
+    unbound = {"beratungsprotokoll": {"total_active": 1, "latest_entry": {"id": "l"}, "bound_entries": 0}}
+    cp, db, user, audits = _portal(monkeypatch, unbound)
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException):  # aktiver, aber fremder/veralteter Eintrag: gesperrt
+        cp.client_portal_mandate_report("m-h350", db=db, current_user=user)
+    with_entry = {"beratungsprotokoll": {"total_active": 1, "latest_entry": None, "bound_entries": 1}}
     cp, db, user, audits = _portal(monkeypatch, with_entry)
     assert cp.client_portal_mandate_report("m-h350", db=db, current_user=user)["beratungsprotokoll"]["total_active"] == 1
     assert audits == []
@@ -406,7 +420,8 @@ def test_label_is_hyphenated_at_a_syllable_never_broken_silently():
     ("Summen gesperrt: Bewertung fehlt (positions: VALUATION_MISSING).", "Summen gesperrt: Bewertung fehlt."),
     ("Die Liquidität (z. B. Konto) ist hoch. Ende.", "Die Liquidität (z. B. Konto) ist hoch. Ende."),
     ("Keine vollständigen Jahresrenditen gepflegt — bitte Admin > Annual-Returns ausfüllen.",
-     "Für diesen Zeitraum liegen keine vollständigen Jahresrenditen vor."),
+     "Für den gewählten Zeitraum fehlen vollständige Jahresrenditen."),
+    ("Keine vollständigen Jahresrenditen vorhanden.", "Für den gewählten Zeitraum fehlen vollständige Jahresrenditen."),
     ("Strategie neu berechnen.", ""),
 ])
 def test_customer_notice_text_removes_instructions_sentence_by_sentence(raw, expected):

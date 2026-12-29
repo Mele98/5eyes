@@ -777,8 +777,12 @@ export interface BeratungsprotokollData {
   suitability_cap_check?: SuitabilityCapCheckData;
   retention_audit_ok: boolean;
   /** H-350 A1: Sperre der finalen Fassung (FIDLEG Art. 15) -- gesetzt, solange
-   *  kein Protokolleintrag erfasst ist; gleiche Regel wie PDF und Kundenportal. */
+   *  kein an diesen Lauf gebundener Protokolleintrag erfasst ist (Codex-
+   *  Protokollentscheid); gleiche Regel wie PDF und Kundenportal. */
   final_report_notice?: string | null;
+  /** Anzahl an diesen Lauf (diese Fassung) gebundener Eintraege. */
+  bound_entries?: number;
+  bound_run_id?: string | null;
 }
 
 export type SuitabilityCapCheckStatus =

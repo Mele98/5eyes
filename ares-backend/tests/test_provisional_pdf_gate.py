@@ -149,7 +149,7 @@ def _minimal_cover_payload(*, with_notice: bool) -> dict:
         },
         "disclaimer": {"hinweise": ["Test-Hinweis."]},
         # H-350 A1: die finale Fassung setzt einen erfassten Protokolleintrag voraus.
-        "beratungsprotokoll": {"total_active": 1},
+        "beratungsprotokoll": {"total_active": 1, "bound_entries": 1},
     }
     if with_notice:
         payload["provisional_notice"] = {

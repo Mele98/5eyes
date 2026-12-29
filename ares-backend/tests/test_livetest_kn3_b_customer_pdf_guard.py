@@ -272,6 +272,15 @@ ADVISORY_LOG_ENTRY = {
 }
 
 
+def advisory_log_entry_now() -> dict:
+    """Codex-Protokollentscheid (H-351/H-355): ein Nachweis ohne Laufbindung zaehlt
+    nur, wenn er nach dem Lauf erfasst wurde -- das Gespraech findet jetzt statt."""
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    return {**ADVISORY_LOG_ENTRY, "entry_datetime": now}
+
+
 SYNTHETIC_PRICE_RAPPEN = 100_00  # synthetischer Kurs CHF 100.00 je Anteil (Testvektor)
 
 
@@ -373,7 +382,7 @@ def _seed_case(api, db_path, advisor_id, case):
         detail = (_json.loads(body) if isinstance(body, (bytes, str)) else body).get("detail") or {}
         assert detail.get("reason_code") == "ADVISORY_PROTOCOL_MISSING", body
         assert "Beratungsprotokoll" in detail.get("message", ""), body
-        status, body = api("POST", f"/mandates/{mid}/advisory-log", ADVISORY_LOG_ENTRY)
+        status, body = api("POST", f"/mandates/{mid}/advisory-log", advisory_log_entry_now())
         assert status == 201, body
         assert body["integrity_hash"] and body["integrity_verified"] is True, body
     return {"mid": mid, "generate": generate, "holdings": recorded}

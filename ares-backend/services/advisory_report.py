@@ -102,14 +102,28 @@ PROTOCOL_TEXT_FAILURES_KEY = "protocol_text_integrity_failures"
 
 
 def advisory_protocol_has_entries(protocol: Any) -> bool:
-    """H-350 A1: mindestens ein aktiver Protokolleintrag (eine Regel fuer
-    Abschnittsplan, PDF-Sperre, Payload-Hinweis und Kundenportal)."""
+    """H-350 A1: mindestens ein aktiver Protokolleintrag (Abschnittsplan: der
+    Abschnitt zeigt die erfassten Eintraege, auch im Entwurf)."""
     bp = protocol if isinstance(protocol, dict) else {}
     try:
         total = int(bp.get("total_active") or 0)
     except (TypeError, ValueError):
         total = 0
     return total > 0 or bool(bp.get("latest_entry"))
+
+
+def advisory_protocol_is_bound(protocol: Any) -> bool:
+    """Codex-Protokollentscheid (H-351/H-355): gueltiger Beratungsnachweis fuer
+    die finale Fassung -- an Mandat, Lauf und Fassung gebunden (``bound_entries``,
+    siehe ``advisory_log_service.count_bound_protocol_entries``). Ein Eintrag
+    eines anderen Laufs oder vor dieser Fassung zaehlt nicht; fehlt das Feld,
+    gilt kein Nachweis (fail-closed).
+    Eine Regel fuer PDF-Sperre, Payload-Hinweis und Kundenportal."""
+    bp = protocol if isinstance(protocol, dict) else {}
+    try:
+        return int(bp.get("bound_entries") or 0) > 0
+    except (TypeError, ValueError):
+        return False
 
 
 def assert_final_advisory_protocol(payload: Any) -> None:
@@ -119,7 +133,7 @@ def assert_final_advisory_protocol(payload: Any) -> None:
     Backtest H-294). Der Entwurf bleibt erlaubt; der Aufrufer prueft die
     Finalitaet."""
     protocol = payload.get("beratungsprotokoll") if isinstance(payload, dict) else None
-    if not advisory_protocol_has_entries(protocol):
+    if not advisory_protocol_is_bound(protocol):
         from core.reason_codes import DomainError, ReasonCode
 
         raise DomainError(ReasonCode.ADVISORY_PROTOCOL_MISSING, ADVISORY_FINAL_PROTOCOL_MISSING_MESSAGE)
@@ -3856,6 +3870,7 @@ def _build_beratungsprotokoll(db: Session, mandate: Mandate) -> dict[str, Any]:
 
     from services.advisory_log_service import (
         count_active_entries,
+        count_bound_protocol_entries,
         evaluate_suitability_mismatches,
         get_latest_active_entry,
         serialize_response,
@@ -3883,6 +3898,10 @@ def _build_beratungsprotokoll(db: Session, mandate: Mandate) -> dict[str, Any]:
 
     # Retention-Audit: schauen ob ältester ablaufender Eintrag in <30 Tagen
     retention_audit_ok = _check_retention_audit(db, mandate.id)
+    run = _cached_latest_recommendation_run(db, mandate)
+    bound_entries = count_bound_protocol_entries(
+        db, mandate_id=mandate.id, run=run, version=_cached_current_ta(db, mandate),
+    )
 
     return {
         "total_active": total_active,
@@ -3899,9 +3918,13 @@ def _build_beratungsprotokoll(db: Session, mandate: Mandate) -> dict[str, Any]:
         "retention_audit_ok": retention_audit_ok,
         # H-350 A1: neues Feld (nichts umgedeutet) -- die Sperre der finalen
         # Fassung, gleiche Regel wie PDF und Kundenportal; die App zeigt den Text.
-        "final_report_notice": None if advisory_protocol_has_entries(
-            {"total_active": total_active, "latest_entry": latest}) else ADVISORY_FINAL_PROTOCOL_MISSING_MESSAGE,
+        # Codex-Protokollentscheid (H-351/H-355): gueltige Nachweise zu diesem
+        # Mandat, Lauf und dieser Fassung; nur sie geben die finale Fassung frei.
+        "bound_entries": bound_entries,
+        "bound_run_id": str(getattr(run, "id", "") or "") or None,
+        "final_report_notice": None if bound_entries else ADVISORY_FINAL_PROTOCOL_MISSING_MESSAGE,
     }
+
 
 
 # ---------------------------------------------------------------------------

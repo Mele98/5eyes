@@ -853,10 +853,12 @@ ZUSAMMENFASSUNG_TEXT = zusammenfassung_paragraphs(None)
 INVESTITIONSANSATZ_TEXT = investitionsansatz_paragraphs(None)
 
 
-# PK-01: eigene Zeile, ohne unbelegte Erfahrungsangabe (gilt fuer jede Firma).
+# PK-01: eigene Zeile, ohne unbelegte Erfahrungsangabe (gilt fuer jede Firma);
+# C-H355-05 (P1): neutral -- keine Aussage, dass ein Gespraech stattfand (gilt
+# fuer Entwurf, neue Fassung, Archiv und Auszuege gleich).
 COVER_TAGLINE = (
-    "Ihre Ziele, Ihr Vermögen, Ihre Strategie: nachvollziehbar berechnet und "
-    "mit Ihnen besprochen."
+    "Ihre Ziele, Ihr Vermögen, Ihre Strategie: nachvollziehbar berechnet, "
+    "als Grundlage für das Beratungsgespräch."
 )
 
 

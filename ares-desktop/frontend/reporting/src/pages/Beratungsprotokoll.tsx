@@ -81,7 +81,16 @@ export function Beratungsprotokoll({
       {!data.retention_audit_ok ? <RetentionWarning /> : null}
 
       {data.latest_entry ? (
-        <LatestEntry entry={data.latest_entry} />
+        <>
+          <LatestEntry entry={data.latest_entry} />
+          {/* Codex-Protokollentscheid: ein Eintrag zu einem anderen Lauf oder vor
+              dieser Fassung gibt die finale Fassung nicht frei -- Grund sichtbar. */}
+          {data.final_report_notice ? (
+            <p role="status" className="mt-section text-caption font-medium text-ink">
+              {data.final_report_notice}
+            </p>
+          ) : null}
+        </>
       ) : (
         <NoEntryHint finalNotice={data.final_report_notice} />
       )}

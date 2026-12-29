@@ -326,6 +326,7 @@ def _make_minimal_payload() -> dict:
         # Sektion 16 — Beratungsprotokoll (Sprint U-FINMA-2.3)
         "beratungsprotokoll": {
             "total_active": 3,
+            "bound_entries": 3,  # Codex-Protokollentscheid: an diesen Lauf gebunden
             "last_review_date": "2026-05-15",
             "days_since_last_review": 13,
             "suitability_mismatches": [],

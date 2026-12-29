@@ -87,6 +87,10 @@ def _render(session_factory, case: str, monkeypatch) -> dict[str, bytes]:  # noq
                 render_advisory_report_pdf(s, m, adv, watermark_mode="none")
             except Exception as exc:  # noqa: BLE001 - Pruefung im Test
                 _FINAL_GATE[case]["error"] = exc
+            # Codex-Protokollentscheid: ein Eintrag vor dieser Fassung (ohne Laufbindung)
+            # ist kein Nachweis -- die Sperre bleibt.
+            add_protocol_entry(s, m, adv, bind=False, entry_datetime="2020-01-06T10:00:00.000Z")
+            _FINAL_GATE[case]["notice_stale"] = compute_advisory_report(s, m, advisor=adv)["beratungsprotokoll"]
             add_protocol_entry(s, m, adv)
             _FINAL_GATE[case]["notice_after"] = compute_advisory_report(s, m, advisor=adv)["beratungsprotokoll"]
             docs["advisory_final"] = render_advisory_report_pdf(s, m, adv, watermark_mode="none")
@@ -442,7 +446,11 @@ def test_final_without_protocol_is_blocked_draft_stays(session_factory, case, mo
     assert error.message == ADVISORY_FINAL_PROTOCOL_MISSING_MESSAGE
     assert not re.search(r"[A-Z]{3,}_[A-Z]", error.message)  # kein interner Code in der Meldung
     assert gate["notice_before"]["final_report_notice"] == ADVISORY_FINAL_PROTOCOL_MISSING_MESSAGE
+    stale = gate["notice_stale"]
+    assert stale["total_active"] == 1 and stale["bound_entries"] == 0, stale  # veraltet: kein Nachweis
+    assert stale["final_report_notice"] == ADVISORY_FINAL_PROTOCOL_MISSING_MESSAGE
     assert gate["notice_after"]["final_report_notice"] is None
+    assert gate["notice_after"]["bound_entries"] == 1 and gate["notice_after"]["bound_run_id"]
     assert docs["advisory"][:5] == b"%PDF-"  # Entwurf ohne Protokoll
     final = _flat("\n".join(_pages(docs["advisory_final"])))
     assert "Letzter Eintrag" in final and "Erstgespräch Anlagestrategie" in final
@@ -638,3 +646,165 @@ def test_fit_or_flow_keeps_deferred_note_part_without_new_page():
     parts = _fit_split([title, NoteColumns(sections, overflow=overflow)], 150)
     assert overflow, "Rest wurde nicht abgelegt"
     assert parts and not any(isinstance(p, PageBreak) for p in parts), parts
+
+
+# --- Codex H-355 / H-351 ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("case", ("foundation", "mixed"))
+def test_position_table_never_ends_a_page_with_its_head(session_factory, case, monkeypatch):  # noqa: F811
+    """C-H355-03: Codex-Probe (proof355.py rows) -- keine Seite des Beratungsberichts
+    endet mit dem Tabellenkopf «Position ISIN Anteil Wert» ohne Datenzeile."""
+    docs = _render(session_factory, case, monkeypatch)
+    orphan = re.compile(r"Position\s+ISIN\s+Anteil\s+Wert\s*$")
+    assert not orphan.search("Position\nISIN\nAnteil\nWert\nZeile 1")  # Positivkontrolle
+    assert orphan.search("Alternative Anlagen\nPosition\nISIN\nAnteil\nWert\n")
+    for name in ("advisory", "advisory_final"):
+        hits = [i for i, text in enumerate(_pages(docs[name]), 1) if orphan.search(text or "")]
+        assert not hits, (name, hits)
+
+
+@pytest.mark.parametrize("case", ("foundation", "mixed"))
+def test_cover_never_claims_a_conversation(session_factory, case, monkeypatch):  # noqa: F811
+    """C-H355-05 (P1): kein Deckblatt behauptet ein Gespraech («mit Ihnen besprochen»);
+    die Zeile ist neutral -- im Entwurf, im Final und in den Auszuegen gleich."""
+    from services.pdf.components.static_texts import COVER_TAGLINE
+
+    assert "besprochen" not in COVER_TAGLINE and "Grundlage für das Beratungsgespräch" in COVER_TAGLINE
+    docs = _render(session_factory, case, monkeypatch)
+    for name, pdf in docs.items():
+        first = " ".join((_pages(pdf)[0] or "").split())
+        assert "mit Ihnen besprochen" not in first, name
+    for name in ("anlagestrategie", "backtest"):
+        assert "Grundlage für das Beratungsgespräch" in " ".join(_pages(docs[name])[0].split()), name
+
+
+def test_guard_catches_advisor_instructions_anywhere():
+    """C-H351-06: der Text-Guard findet Arbeitsanweisungen im ganzen Dokument."""
+    text = "Annahmen und Datenqualität - Keine vollständigen Jahresrenditen gepflegt — bitte Admin > Annual-Returns ausfüllen."
+    names = {hit.split(":", 1)[0] for hit in forbidden_hits(text)}
+    assert {"admin-path", "annual-returns", "fill-in-instruction", "please-instruction"} <= names
+    for word in ("nachtragen", "neu berechnen", "finalisieren", "freigeben", "korrigieren", "ergänzen"):
+        assert forbidden_hits(f"Werte {word}."), word
+    assert not forbidden_hits("Für den gewählten Zeitraum fehlen vollständige Jahresrenditen.")
+
+
+def test_bound_protocol_entries_follow_mandate_run_and_version():
+    """Codex-Protokollentscheid (H-351/H-355): Nachweis an Lauf und Fassung gebunden;
+    ein fremder oder veralteter Eintrag zaehlt nicht, ohne Lauf gibt es keinen."""
+    from types import SimpleNamespace
+
+    from services.advisory_log_service import count_bound_protocol_entries
+
+    def db(*entries):
+        rows = list(entries)
+        return SimpleNamespace(query=lambda *_a: SimpleNamespace(filter=lambda *_f: SimpleNamespace(all=lambda: rows)))
+
+    def entry(run=None, at=None, created="2026-12-29T09:00:00.000Z"):
+        return SimpleNamespace(recommendation_run_id=run, entry_datetime=at, created_at=created)
+
+    run = SimpleNamespace(id="run-b", created_at="2026-12-29T08:00:00.000000")
+    count = lambda *e: count_bound_protocol_entries(db(*e), mandate_id="m", run=run)  # noqa: E731
+    assert count(entry(run="run-b")) == 1                                  # an diesen Lauf gebunden
+    assert count(entry(run="run-a")) == 0                                  # anderer Lauf (fremd)
+    assert count(entry(at="2026-12-29T10:00:00.000Z")) == 1                # ohne Bindung, nach dem Lauf
+    assert count(entry(at="2026-12-20T10:00:00.000Z")) == 0                # ohne Bindung, vor dem Lauf
+    assert count(entry(at=None, created="2026-12-28T10:00:00.000Z")) == 0  # Erfassung vor dem Lauf
+    assert count(entry(run="run-a"), entry(run="run-b"), entry(at="2026-12-29T11:00:00Z")) == 2
+    assert count_bound_protocol_entries(db(entry(run="run-b")), mandate_id="m", run=None) == 0
+    # Ohne Lauf ist die aktuelle Zielallokation die Fassung; eine Laufbindung zaehlt dann nie.
+    ta = SimpleNamespace(created_at="2026-12-29T08:00:00.000Z")
+    by_ta = lambda *e: count_bound_protocol_entries(db(*e), mandate_id="m", run=None, version=ta)  # noqa: E731
+    assert by_ta(entry(at="2026-12-29T09:00:00.000Z")) == 1
+    assert by_ta(entry(at="2026-12-28T09:00:00.000Z")) == 0
+    assert by_ta(entry(run="run-b")) == 0
+
+
+@pytest.mark.parametrize("protocol,allowed", [
+    ({}, False), (None, False), ({"total_active": 3}, False), ({"total_active": 1, "latest_entry": {"id": "l"}}, False),
+    ({"bound_entries": 0}, False), ({"bound_entries": "x"}, False), ({"bound_entries": 1}, True),
+])
+def test_final_gate_needs_a_bound_entry(protocol, allowed):
+    """Eine Regel fuer PDF-Sperre, Payload-Hinweis und Kundenportal; aktive, aber
+    ungebundene Eintraege geben die finale Fassung nicht frei."""
+    from services.advisory_report import advisory_protocol_is_bound
+
+    assert advisory_protocol_is_bound(protocol) is allowed
+
+
+
+@pytest.mark.parametrize("ab", [
+    {"data_pending": True, "note": "Vergleich offen — bitte Admin > Annual-Returns ausfüllen."},
+    {"policy_a": {}, "policy_b": {}, "warnings": ["Keine vollständigen Jahresrenditen gepflegt — bitte Admin > Annual-Returns ausfüllen."],
+     "note": "Werte fehlen. Strategie neu berechnen."},
+])
+def test_scenario_comparison_never_prints_stored_warnings_unfiltered(ab):
+    """C-H351-06: gespeicherte Warntexte (Szenariovergleich im Beratungsbericht)
+    erscheinen nur in der Kundenfassung, ohne Anweisung an den Berater."""
+    from services.pdf.documents.advisory_report import _build_ab_backtest_flowables
+    from services.pdf.components.advisory_palette import make_advisory_styles
+
+    flow = _build_ab_backtest_flowables(ab, make_advisory_styles())
+    text = " ".join(_flowable_text(f) for f in flow)
+    assert "Admin" not in text and "ausfüllen" not in text and "neu berechnen" not in text, text
+    assert not forbidden_hits(text), forbidden_hits(text)
+
+
+def _flowable_text(flowable) -> str:
+    texts = []
+    for attr in ("text", "_text"):
+        if isinstance(getattr(flowable, attr, None), str):
+            texts.append(getattr(flowable, attr))
+    for cell_row in getattr(flowable, "_cellvalues", None) or []:
+        for cell in cell_row:
+            items = cell if isinstance(cell, (list, tuple)) else [cell]
+            texts.extend(_flowable_text(item) if not isinstance(item, str) else item for item in items)
+    for child in getattr(flowable, "_content", None) or []:
+        texts.append(_flowable_text(child))
+    return " ".join(texts)
+
+
+def test_position_groups_keep_title_head_first_row_and_total_at_every_start_height():
+    """C-H355-03 (P2): Positionstabelle des Beratungsberichts bei jeder Starthoehe
+    (0..248 mm): nie Gruppentitel/Spaltenkopf ohne Datenzeile am Seitenende, jede
+    Seite mit Positionen traegt den Spaltenkopf, die letzte Gruppe mit einer Zeile
+    steht mit dem Total auf derselben Seite (Codex-Probe proof355.py rows)."""
+    import io
+
+    from pypdf import PdfReader
+    from reportlab.lib.units import mm
+    from reportlab.platypus import SimpleDocTemplate, Spacer
+
+    from services.pdf.components.advisory_palette import make_advisory_styles
+    from services.pdf.documents.advisory_report import (
+        MARGIN_LEFT, MARGIN_RIGHT, PAGE_SIZE, _build_positionen_flowables,
+    )
+
+    def pos(i, g):
+        return {"product_name": f"Fonds {g}{i:02d}", "isin": f"CH00000{g}{i:04d}", "currency": "CHF",
+                "provider": "Haus", "share_bps": 100, "market_value_rappen": 1_000_000}
+
+    data = {"total_rappen": 100_000_000, "groups": [
+        {"key": "aktien", "label": "Aktien", "share_bps": 6000, "total_rappen": 60_000_000,
+         "positions": [pos(i, 1) for i in range(9)]},
+        {"key": "alt", "label": "Alternative Anlagen", "share_bps": 4000, "total_rappen": 40_000_000,
+         "positions": [pos(0, 2)]},
+    ]}
+    orphan = re.compile(r"Position\s+ISIN\s+Anteil\s+Wert\s*$")
+    bad, splits = [], 0
+    for gap in range(0, 250, 2):
+        buf = io.BytesIO()
+        SimpleDocTemplate(buf, pagesize=PAGE_SIZE, leftMargin=MARGIN_LEFT, rightMargin=MARGIN_RIGHT,
+                          topMargin=20 * mm, bottomMargin=20 * mm).build(
+            [Spacer(1, gap * mm), *_build_positionen_flowables(data, make_advisory_styles())])
+        pages = [page.extract_text() or "" for page in PdfReader(io.BytesIO(buf.getvalue())).pages]
+        splits += sum("CH00000" in text for text in pages) > 1
+        for n, text in enumerate(pages):
+            if orphan.search(text):
+                bad.append((gap, n, "Kopf ohne Datenzeile"))
+            if "CH00000" in text and not re.search(r"Position\s+ISIN\s+Anteil\s+Wert", text):
+                bad.append((gap, n, "Positionen ohne Spaltenkopf"))
+            if ("Total:" in text or "Alternative Anlagen" in text) and "Fonds 200" not in text:
+                bad.append((gap, n, "Titel/Total ohne letzte Zeile"))
+    assert splits > 10  # die Abtastung trifft wirklich Seitenumbrueche
+    assert not bad, bad[:6]

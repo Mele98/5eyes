@@ -24,7 +24,7 @@ from models.clients import Client
 from models.mandates import Mandate
 from models.users import User
 from services.advisory_report import (
-    AdvisoryLogIntegrityFailed, advisory_protocol_has_entries, assert_report_advisory_log_integrity,
+    AdvisoryLogIntegrityFailed, advisory_protocol_is_bound, assert_report_advisory_log_integrity,
     compute_advisory_report)
 # Bugfix 2026-08-07 (CEO/CFO/CIO-Audit): Quell-IP fuer die Kunden-Unterschrift
 # (rechtlich relevant -- Eignungspruefungs-Nachweis).
@@ -144,7 +144,7 @@ def client_portal_mandate_report(
     # erfasstes Beratungsprotokoll gibt es keine (gleiche Regel wie das PDF).
     # Der Entwurf vor Vertragsabschluss (``draft_notice``) bleibt sichtbar.
     report_protocol = report.get("beratungsprotokoll") if isinstance(report, dict) else None
-    if draft_notice is None and not advisory_protocol_has_entries(report_protocol):
+    if draft_notice is None and not advisory_protocol_is_bound(report_protocol):
         _block_portal_report(db, mandate, client, current_user, "ADVISORY_PROTOCOL_MISSING")
     # N-897-12: ohne jede KYC-Bestaetigung als Entwurf vor Vertragsabschluss.
     if isinstance(report, dict):

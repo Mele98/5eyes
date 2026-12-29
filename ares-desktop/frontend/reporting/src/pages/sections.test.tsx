@@ -800,6 +800,23 @@ describe('Section 16: Beratungsprotokoll (U-FINMA-2.3)', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('Codex-Protokollentscheid: Eintrag ohne Bindung an diese Fassung zeigt die Sperre', () => {
+    const notice = 'Die finale Fassung setzt ein Beratungsprotokoll zu dieser Empfehlung voraus.';
+    const base = makeBeratungsprotokoll();
+    const entry = {
+      id: 'log-alt', entry_type: 'Jahresreview', title: 'Älteres Gespräch', description: '', decision: null,
+      status: 'Empfohlen', entry_datetime: '2020-01-06T10:00:00.000Z', duration_minutes: 30,
+      communication_channel: 'persoenlich', language: 'de', location: null, participants: [], topics: [],
+      risk_warnings_given: [], cost_disclosure_given: 0, conflict_disclosure_ids: [], suitability_check_id: null,
+      integrity_hash: null, retain_until: null, version: 1, supersedes_id: null, superseded_by_id: null,
+      last_read_at: null, last_read_by: null, created_at: '2020-01-06T10:00:00.000Z', updated_at: '2020-01-06T10:00:00.000Z',
+    };
+    const data = { ...base, total_active: 1, bound_entries: 0, final_report_notice: notice, latest_entry: entry };
+    render(withRouter(<Beratungsprotokoll data={data} mandateId="test-m" onReload={() => {}} />));
+    expect(screen.getByText('Älteres Gespräch')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(notice);
+  });
+
   const kn9Entry = (overrides: Record<string, unknown>) => ({
     ...makeBeratungsprotokoll(),
     total_active: 1,

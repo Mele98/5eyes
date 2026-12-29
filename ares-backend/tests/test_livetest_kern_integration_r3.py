@@ -37,8 +37,8 @@ from pathlib import Path
 from product_evidence_test_support import generate_with_evidence
 from tests.test_livetest_k2_kernkette_ui import CLOSE, _sync_api
 from tests.test_livetest_kn3_b_customer_pdf_guard import (
-    ADVISORY_LOG_ENTRY, CLEAN_LEGAL_PROFILE, COMPANY, CUSTOMER_PDFS, _Api, _dependency_rows, _free_port, _pdf_text,
-    _stop, umlaut_transliterations,
+    CLEAN_LEGAL_PROFILE, COMPANY, CUSTOMER_PDFS, _Api, _dependency_rows, _free_port, _pdf_text, _stop,
+    advisory_log_entry_now, umlaut_transliterations,
 )
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -210,7 +210,7 @@ def test_kern_integration_r3_band_pdfs_restart_and_amounts():
         assert st == 200, depot
         # H-350 A1: die finale Fassung des Beratungsberichts setzt ein erfasstes
         # Beratungsprotokoll voraus (ohne Eintrag 409 ADVISORY_PROTOCOL_MISSING).
-        st, body = api("POST", f"/mandates/{mid}/advisory-log", ADVISORY_LOG_ENTRY)
+        st, body = api("POST", f"/mandates/{mid}/advisory-log", advisory_log_entry_now())
         assert st == 201, body
         pdfs = {}
         for name in CUSTOMER_PDFS:

@@ -218,10 +218,14 @@ def customer_decision_footer_label(decision_ref) -> str:
 BACKTEST_NO_WEALTH_PATH_TEXT = "Keine Wertentwicklung verfügbar."
 BACKTEST_START_NOT_COMPUTED_TEXT = "nicht gerechnet"  # PK-06: nie «Startkapital CHF 0»
 BACKTEST_START_NOT_COMPUTED_METHOD_TEXT = "Ohne Rechnung ist kein Startkapital ausgewiesen."
-BACKTEST_NO_ANNUAL_RETURNS_CUSTOMER = "Für diesen Zeitraum liegen keine vollständigen Jahresrenditen vor."
+#: C-H351-06: ein Satz fuer den Kunden; die technische Ursache steht nur in der
+#: Berateransicht (``advisor_notes``). Gespeicherte Warnungen alter Laeufe tragen
+#: noch die Anweisung und werden hier ersetzt, nie ungefiltert gedruckt.
+BACKTEST_NO_ANNUAL_RETURNS_CUSTOMER = "Für den gewählten Zeitraum fehlen vollständige Jahresrenditen."
 _CUSTOMER_NOTICE_REPLACEMENTS = {
     "Keine vollständigen Jahresrenditen gepflegt — bitte Admin > Annual-Returns ausfüllen.":
         BACKTEST_NO_ANNUAL_RETURNS_CUSTOMER,
+    "Keine vollständigen Jahresrenditen vorhanden.": BACKTEST_NO_ANNUAL_RETURNS_CUSTOMER,
 }
 # H-350 P3-2: Arbeitsanweisungen werden satzweise entfernt, der Befund und
 # jeder folgende Satz bleiben vollstaendig (nie «… prüfen und.»).
@@ -402,10 +406,13 @@ def stress_omitted_reason(note) -> str:
 # fail-closed): ohne erfasstes Beratungsprotokoll gibt es keine finale Fassung
 # des Beratungsberichts -- PDF, API und Kundenportal sperren gleich; der Entwurf
 # bleibt erlaubt. Meldung an die Beraterin, ohne interne Codes.
+# Codex-Protokollentscheid (H-351/H-355): der Nachweis gehoert zu diesem Mandat,
+# dieser Berechnung und dieser Fassung; ein aelterer oder fremder Eintrag zaehlt nicht.
 ADVISORY_FINAL_PROTOCOL_MISSING_MESSAGE = (
     "Die finale Fassung des Beratungsberichts setzt ein erfasstes Beratungsprotokoll "
-    "voraus. Bitte zuerst das Beratungsgespräch im Beratungsprotokoll erfassen; als "
-    "Entwurf ist der Bericht weiterhin verfügbar."
+    "zu dieser Empfehlung voraus (gleiches Mandat, gleiche Berechnung, nach deren "
+    "Erstellung erfasst). Bitte zuerst das Beratungsgespräch im Beratungsprotokoll "
+    "erfassen; als Entwurf ist der Bericht weiterhin verfügbar."
 )
 
 # H-350 A3 (P2-1): Abschnittstitel und Begriffe in Kundensprache -- eine Quelle
