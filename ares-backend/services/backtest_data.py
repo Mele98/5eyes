@@ -261,7 +261,8 @@ def apply_reference_proxy_set(
         missing: list[int] = []
         for year in sorted(matrix):
             cell = matrix[year].get(bucket)
-            if cell is None or cell.get("currency") == ref:
+            # ohne Waehrung (Altbestand): unveraendert -> BACKTEST_RETURN_CURRENCY_UNKNOWN
+            if cell is None or not cell.get("currency") or cell.get("currency") == ref:
                 continue
             sub = (sub_matrix.get(year) or {}).get(key)
             if sub is not None and sub.get("currency") == ref:

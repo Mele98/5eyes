@@ -665,3 +665,12 @@ def test_proxy_set_never_substitutes_a_foreign_currency_sub_row():
     assert sorted(out) == [2021]
     assert out[2021]["bonds"] == {"bps": 40, "currency": "CHF", "series_key": "Obligationen_CH_IG"}
     assert meta["bonds"]["missing_years"] == [2020] and meta["bonds"]["substituted_years"] == [2021]
+
+
+def test_proxy_set_leaves_rows_without_currency_to_the_currency_check():
+    """Altbestand ohne Waehrung ist keine Fremdwaehrung: keine Ersetzung, kein
+    Jahresverlust -- die Waehrungspruefung sperrt danach (UNKNOWN)."""
+    from services.backtest_data import apply_reference_proxy_set
+    matrix = {2022: {"bonds": {"bps": 300, "currency": None}, "liquidity": {"bps": 300, "currency": None}}}
+    out, meta = apply_reference_proxy_set(matrix, {}, "CHF", {"bonds", "liquidity"})
+    assert out == matrix and meta == {}
