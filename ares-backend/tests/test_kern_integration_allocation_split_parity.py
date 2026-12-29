@@ -76,7 +76,7 @@ def _assert_parity(cat, cases, *, empty_ok):
     mismatches = []
     for values, verdict in zip(cases, ui):
         if not verdict["ok"]:
-            assert "100%" in verdict["msg"], (values, verdict["msg"])  # nur die Aufteilungsregel
+            assert "100 %" in verdict["msg"], (values, verdict["msg"])  # nur die Aufteilungsregel
         total = sum(_bps(values))
         server_ok = (empty_ok and total == 0) or allocation_total_is_100(total)
         if verdict["ok"] != server_ok:

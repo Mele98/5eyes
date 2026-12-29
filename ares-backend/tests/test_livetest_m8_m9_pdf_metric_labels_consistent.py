@@ -44,7 +44,7 @@ def _text() -> str:
 
 def test_var_explanation_matches_computed_confidence_level():
     text = _text()
-    assert "VaR 95%" in text or "VAR 95%" in text
+    assert "VaR 95 %" in text or "VAR 95 %" in text  # W4h Runde 2: ein Etikett «VaR 95 %»
     assert "99%" not in text and "99 %" not in text, "Erlaeuterung nennt 99 %, gerechnet wird 95 %"
     # PK-01 / H-340 C-H340-06: Konfidenzniveau genannt, Quantil als Schwelle
     # (keine Wahrscheinlichkeits- oder Haeufigkeitsaussage).
