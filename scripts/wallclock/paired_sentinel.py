@@ -258,7 +258,12 @@ def make_probe_runner(trees: dict[str, Path], python: str, timeout_s: int, workd
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--target", default=os.environ.get("GITHUB_BASE_REF") or "develop")
+    # Zielbranch der Basis: ausdruecklicher Integrationszweig (versioniert im
+    # Workflow, ARES_SENTINEL_TARGET) vor dem GitHub-Ziel des PR. Solange
+    # Aenderungen ueber einen Integrationszweig laufen, ist develop nicht der
+    # Stand, auf den der Kopf aufsetzt (CI-Lauf 52607676568: Basis develop
+    # 1907049f, Kopf = Integrationsstand -> Payload-Hash verschieden, rot).
+    ap.add_argument("--target", default=os.environ.get("ARES_SENTINEL_TARGET") or os.environ.get("GITHUB_BASE_REF") or "develop")
     ap.add_argument("--remote", default="origin")
     ap.add_argument("--out", required=True)
     ap.add_argument("--workdir", default=None)
@@ -282,6 +287,7 @@ def main(argv: list[str] | None = None) -> int:
         "base_sha": base_sha,
         "base_resolution": base_how,
         "target": args.target,
+        "github_base_ref": os.environ.get("GITHUB_BASE_REF") or None,
         "runner": runner,
         "pinned_env": PINNED_ENV,
         "python": platform.python_version(),

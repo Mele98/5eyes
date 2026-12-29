@@ -325,8 +325,11 @@ def test_paired_sentinel_job_is_blocking_and_uploads_evidence(workflow):
             assert job["env"][key] == value
     checkout = next(s for s in job["steps"] if s.get("uses", "").startswith("actions/checkout@"))
     assert checkout["with"]["fetch-depth"] == 0  # Merge-Base braucht die Historie
-    run = next(s["run"] for s in job["steps"] if "paired_sentinel.py" in (s.get("run") or ""))
-    assert "--out" in run and "--rerun" not in run
+    step = next(s for s in job["steps"] if "paired_sentinel.py" in (s.get("run") or ""))
+    run = step["run"]
+    assert "--out" in run and "--rerun" not in run and "--target" not in run
+    # Zielbranch der Basis ist versioniert im Workflow festgelegt
+    assert step["env"]["ARES_SENTINEL_TARGET"].strip()
     uploads = [s for s in job["steps"] if s.get("uses", "").startswith("actions/upload-artifact@")]
     assert uploads and uploads[0]["if"] == "always()"
     assert uploads[0]["with"]["name"] == "foundation-paired-sentinel"

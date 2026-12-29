@@ -518,7 +518,14 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
 
+      # Basis = Merge-Base mit dem Integrationszweig, auf den die PRs
+      # aufsetzen (nicht mit develop, solange develop weit hinter dem
+      # Integrationsstand liegt). Existiert der Zweig nicht, ist die Basis
+      # nicht bestimmbar -> rot. Wechsel des Integrationszweigs = Review
+      # dieser Zeile (CODEOWNERS /.github/).
       - name: Paired base/head measurement
+        env:
+          ARES_SENTINEL_TARGET: tester/2026-12-27a
         run: |
           mkdir -p ci-out/sentinel
           python scripts/wallclock/paired_sentinel.py --out ci-out/sentinel/evidence.json --workdir ci-out/sentinel/runs
