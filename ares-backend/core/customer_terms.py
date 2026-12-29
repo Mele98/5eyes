@@ -2132,6 +2132,29 @@ def longevity_quantile_label(bps) -> str:
 # den Verzehr wie ihre Endwerte mit der externen Reserve; nennt sie dadurch ein
 # anderes Jahr als Faecher und App, steht das dabei.
 DEPLETION_WITH_RESERVE_SUFFIX = " (einschliesslich externer Reserve)"
+# H-338 N1 / C-H340-01: Faecher mit vielen Zielen (Nummern statt Namen). Der
+# Schluessel unter der Achse uebernimmt bei einem Ziel ueber der Skala den
+# Betrag samt Kennzeichnung; die Legende verspricht nur, was gezeigt wird.
+FAN_ABOVE_SCALE_LABEL_TEXT = "{name} · Ziel {amount} (über Skala)"
+FAN_KEY_ABOVE_SCALE_TEXT = "{name} – Ziel {amount}, über der Skala"
+FAN_KEY_UNNAMED_GOAL_TEXT = "Ziel ohne Bezeichnung"
+FAN_LEGEND_ABOVE_SCALE_LABELLED_TEXT = "Ziel über der Skala (Wert beschriftet)"
+FAN_LEGEND_ABOVE_SCALE_KEYED_TEXT = "Ziel über der Skala (Wert im Schlüssel)"
+# H-340 / C-H340-06: Die Baender des Faechers sind Quantile, keine Haeufigkeit.
+# Bei Bindungen (nach dem Verzehr liegen viele Pfade genau bei 0) umfasst das
+# Band mehr als 8 bzw. 5 von 10 Verlaeufen; die Legende nennt daher die
+# Schwellen. Wortgleich in PDF-Faecher, App (Chart.js), Report und
+# Anlagestrategie (test_h340_fan_quantile_wording).
+FAN_BAND_OUTER_LEGEND_TEXT = "Bandbreite zwischen 10-%- und 90-%-Wert"
+FAN_BAND_INNER_LEGEND_TEXT = "Kernbereich zwischen 25-%- und 75-%-Wert"
+FAN_BAND_LEGACY_LEGEND_TEXT = "Bandbreite zwischen 5-%- und 75-%-Wert (asymmetrisch)"
+# Satz unter dem Faecher (App und Report): {year} wie die Achse, {range} etwa
+# «CHF 1.60 und 3.40 Mio.»; ein Schlusspunkt folgt, wenn {range} keinen hat.
+# App (ares.html): Fussnote unter dem Faecher und Titel der Szenario-Zeilen.
+FAN_APP_FOOTNOTE_TEXT = "Ungünstiger und günstiger Verlauf sind der 10-%- und der 90-%-Wert der simulierten Verläufe; keine Garantie."
+FAN_APP_P90_TITLE_TEXT = "Günstiges Szenario: 90-%-Wert der simulierten Endwerte"
+FAN_APP_P10_TITLE_TEXT = "Ungünstiges Szenario: 10-%-Wert der simulierten Endwerte – keine Untergrenze"
+FAN_RANGE_SENTENCE_TEXT = "{year} liegen der 10-%- und der 90-%-Wert Ihres Vermögens bei {range}"
 LONGEVITY_DEFAULT_SOURCE_TEXT = "Herkunft des Planungsstandards: Standard (keine Firmeneinstellung)."
 # H-325 N5 / C-H333-01: nach dem Ende der Simulation nur, was gezaehlt ist --
 # Gegenstand, gezaehlte Verlaeufe am Ende der Simulation (die Reihe ist kumuliert:

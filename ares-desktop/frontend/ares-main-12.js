@@ -8950,7 +8950,7 @@ function fanRangeSentence(year,p10Chf,p90Chf){
   var lo=formatCompactCHFAmount(p10Chf), hi=formatCompactCHFAmount(p90Chf), MIO=' Mio.';
   var isMio=function(t){return t.length>=MIO.length&&t.slice(-MIO.length)===MIO;};
   var c=appCurrency(),range=(isMio(lo)&&isMio(hi))?(c+' '+lo.slice(0,-MIO.length)+' und '+hi):(c+' '+lo+' und '+c+' '+hi);
-  return 'In 8 von 10 Verläufen liegt Ihr Vermögen '+y+' zwischen '+range+(range.slice(-1)==='.'?'':'.');
+  return y+' liegen der 10-%- und der 90-%-Wert Ihres Vermögens bei '+range+(range.slice(-1)==='.'?'':'.');
 }
 function fanSpreadLabelYs(ys,gap,top,bottom){
   var order=(ys||[]).map(function(y,i){return {y:Number(y),i:i};}).sort(function(a,b){return (a.y-b.y)||(a.i-b.i);});
@@ -9933,7 +9933,7 @@ function wireProjectionChartHoverSync(){
   }catch(e){/* defensiv */}
 }
 // AA-UX-NUMBERS-001: einheitliche Szenario-Namen fuer Faecher, Tabelle und
-// Aria. P10 ist keine Untergrenze (1 von 10 Verlaeufen liegt darunter).
+// Aria. P10 ist keine Untergrenze (Quantil, keine Haeufigkeit).
 function aaScenarioLabel(key){
   if(key==='p90')return 'Günstiges Szenario (P90)';
   if(key==='p10')return 'Ungünstiges Szenario (P10)';
