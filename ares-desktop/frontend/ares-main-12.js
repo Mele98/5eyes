@@ -3724,33 +3724,32 @@ document.addEventListener('input', function(e){
 });
 
 // Phase 4: Spiegel von services/market_data/symbol_catalog.py (Backend fuehrt).
-// D1-8/D1-9: Bezeichnungen = core/customer_terms.py SUB_ASSET_CLASS_LABELS (Test).
 var BT_SUB_ASSET_CATALOG = [
-  // Aktien (8)
-  { key: 'Aktien_CH',              top: 'Aktien',        label: 'Aktien Schweiz (Gesamtmarkt)' },
-  { key: 'Aktien_CH_Large',        top: 'Aktien',        label: 'Aktien Schweiz (grosse Unternehmen)' },
-  { key: 'Aktien_CH_SmallMid',     top: 'Aktien',        label: 'Aktien Schweiz (kleine und mittlere Unternehmen)' },
-  { key: 'Aktien_EU_Large',        top: 'Aktien',        label: 'Aktien Europa (grosse Unternehmen)' },
-  { key: 'Aktien_US_Large',        top: 'Aktien',        label: 'Aktien USA (grosse Unternehmen)' },
-  { key: 'Aktien_US_Small',        top: 'Aktien',        label: 'Aktien USA (kleine Unternehmen)' },
-  { key: 'Aktien_EM',              top: 'Aktien',        label: 'Aktien Schwellenländer' },
-  { key: 'Aktien_Welt',            top: 'Aktien',        label: 'Aktien Welt (Industrieländer)' },
-  // Obligationen (4)
-  { key: 'Obligationen_CH_IG',              top: 'Obligationen', label: 'Anleihen Schweiz (Investment Grade)' },
-  { key: 'Obligationen_Welt_IG_HedgedCHF',  top: 'Obligationen', label: 'Anleihen Welt (Investment Grade, in CHF abgesichert)' },
-  { key: 'Obligationen_Welt_HY',            top: 'Obligationen', label: 'Anleihen Welt (Hochzins)' },
-  { key: 'Obligationen_EM',                 top: 'Obligationen', label: 'Anleihen Schwellenländer' },
-  // Immobilien (2)
-  { key: 'Immobilien_CH',          top: 'Immobilien',    label: 'Immobilien Schweiz (Fonds und Gesellschaften)' },
-  { key: 'Immobilien_Welt',        top: 'Immobilien',    label: 'Immobilienaktien Welt (REIT)' },
-  // Alternative (3)
-  { key: 'Alternative_Gold',          top: 'Alternative', label: 'Gold' },
-  { key: 'Alternative_Krypto',        top: 'Alternative', label: 'Kryptowährung (Bitcoin)' },
-  { key: 'Alternative_PrivateEquity', top: 'Alternative', label: 'Private Equity (börsenkotiert)' },
-  // Liquiditaet (2)
-  { key: 'Liquiditaet_CHF',        top: 'Liquiditaet',   label: 'Geldmarkt Schweiz' },
-  { key: 'Liquiditaet_USD',        top: 'Liquiditaet',   label: 'Geldmarkt USA (Staatspapiere 1–3 Monate)' },
-];
+  // Aktien
+  ['Aktien_CH','Aktien','Aktien Schweiz (Gesamtmarkt)'],
+  ['Aktien_CH_Large','Aktien','Aktien Schweiz (grosse Unternehmen)'],
+  ['Aktien_CH_SmallMid','Aktien','Aktien Schweiz (kleine und mittlere Unternehmen)'],
+  ['Aktien_EU_Large','Aktien','Aktien Europa (grosse Unternehmen)'],
+  ['Aktien_US_Large','Aktien','Aktien USA (grosse Unternehmen)'],
+  ['Aktien_US_Small','Aktien','Aktien USA (kleine Unternehmen)'],
+  ['Aktien_EM','Aktien','Aktien Schwellenländer'],
+  ['Aktien_Welt','Aktien','Aktien Welt (Industrieländer)'],
+  // Obligationen
+  ['Obligationen_CH_IG','Obligationen','Anleihen Schweiz (Investment Grade)'],
+  ['Obligationen_Welt_IG_HedgedCHF','Obligationen','Anleihen Welt (Investment Grade, in CHF abgesichert)'],
+  ['Obligationen_Welt_HY','Obligationen','Anleihen Welt (Hochzins)'],
+  ['Obligationen_EM','Obligationen','Anleihen Schwellenländer'],
+  // Immobilien
+  ['Immobilien_CH','Immobilien','Immobilien Schweiz (Fonds und Gesellschaften)'],
+  ['Immobilien_Welt','Immobilien','Immobilienaktien Welt (REIT)'],
+  // Alternative
+  ['Alternative_Gold','Alternative','Gold'],
+  ['Alternative_Krypto','Alternative','Kryptowährung (Bitcoin)'],
+  ['Alternative_PrivateEquity','Alternative','Private Equity (börsenkotiert)'],
+  // Liquiditaet
+  ['Liquiditaet_CHF','Liquiditaet','Geldmarkt Schweiz'],
+  ['Liquiditaet_USD','Liquiditaet','Geldmarkt USA (Staatspapiere 1–3 Monate)'],
+].map(function(r){ return { key: r[0], top: r[1], label: r[2] }; });
 
 function btBuildSubAssetGrid(){
   var grid = document.getElementById('bt-bm-sub-grid');

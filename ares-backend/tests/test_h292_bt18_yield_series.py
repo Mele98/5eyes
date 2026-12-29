@@ -143,10 +143,17 @@ def _migration_module():
 
 
 def test_frozen_yield_symbol_lists_match_catalog():
-    from services.market_data.symbol_catalog import yield_series_symbols
+    from services.market_data.symbol_catalog import SUB_ASSET_CATALOG, yield_series_symbols
 
-    assert set(database.YIELD_SERIES_LEGACY_SYMBOLS) == set(yield_series_symbols())
-    assert set(_migration_module().YIELD_SERIES_SYMBOLS) == set(yield_series_symbols())
+    # D1-8: SARON (SNB) ist nach den eingefrorenen Listen hinzugekommen und wird
+    # nur als Zinsertrag ueber Kalendertage geschrieben (Quelle ``...:yield_accrual``),
+    # nie als Kurs -- keine Altzeilen zu quarantaenieren. Die Listen bleiben eingefroren.
+    accrual_only = {(ps.provider, ps.symbol) for sub in SUB_ASSET_CATALOG.values()
+                    for ps in sub.provider_symbols if ps.calendar_day_accrual}
+    assert accrual_only == {("snb", "zirepo/D0(H0)")}
+    frozen = set(yield_series_symbols()) - accrual_only
+    assert set(database.YIELD_SERIES_LEGACY_SYMBOLS) == frozen
+    assert set(_migration_module().YIELD_SERIES_SYMBOLS) == frozen
 
 
 _ROWS = [

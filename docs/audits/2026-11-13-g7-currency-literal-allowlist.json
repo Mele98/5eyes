@@ -914,14 +914,14 @@
   },
   {
    "file": "ares-desktop/frontend/ares-main-12.js",
-   "code": "{ key: 'Liquiditaet_CHF',        top: 'Liquiditaet',   label: 'Liquidität CHF (Proxy)' },",
+   "code": "['Liquiditaet_CHF','Liquiditaet','Geldmarkt Schweiz'],",
    "count": 1,
    "context": "btUpdateBenchmarkSum",
    "reason": "ares-main-12.js btUpdateBenchmarkSum: Name einer Anlageklasse/eines CMA-Segments (CHF-Obligationen, SARON-Liquiditaet, CHF-gehedgt) -- Segmentname, kein Betragsformat."
   },
   {
    "file": "ares-desktop/frontend/ares-main-12.js",
-   "code": "{ key: 'Obligationen_Welt_IG_HedgedCHF',  top: 'Obligationen', label: 'Obligationen Welt IG (CHF gehedgt)' },",
+   "code": "['Obligationen_Welt_IG_HedgedCHF','Obligationen','Anleihen Welt (Investment Grade, in CHF abgesichert)'],",
    "count": 1,
    "context": "btUpdateBenchmarkSum",
    "reason": "ares-main-12.js btUpdateBenchmarkSum: Name einer Anlageklasse/eines CMA-Segments (CHF-Obligationen, SARON-Liquiditaet, CHF-gehedgt) -- Segmentname, kein Betragsformat."

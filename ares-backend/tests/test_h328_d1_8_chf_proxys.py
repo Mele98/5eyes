@@ -648,7 +648,7 @@ def test_sub_asset_labels_single_source_in_all_channels():
     js = (ROOT / "ares-desktop" / "frontend" / "ares-main-12.js").read_text(encoding="utf-8")
     block = js[js.index("var BT_SUB_ASSET_CATALOG = ["):]
     block = block[:block.index("];")]
-    app = dict(re.findall(r"key: '([A-Za-z_]+)',\s+top: '[A-Za-z]+',\s+label: '([^']+)'", block))
+    app = dict(re.findall(r"\['([A-Za-z_]+)','[A-Za-z]+','([^']+)'\],", block))
     assert app == SUB_ASSET_CLASS_LABELS
     assert "Emerging Markets" not in block and "(Proxy)" not in block
 
