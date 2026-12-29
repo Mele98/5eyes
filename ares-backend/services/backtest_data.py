@@ -1285,6 +1285,35 @@ EVENT_OBSERVATION_RULE_VERSION = (
 )
 EVENT_OBSERVED = "observed"
 EVENT_CARRIED = "carried"
+#: w41b2: Ursache je nicht ausgewiesenem Ereignis (Schluessel der Kundentexte
+#: ``CHF_EVENT_CAUSE_TEXTS``; PK «spezifischer Stressgrund»).
+EVENT_CAUSE_MISSING = "kurs_fehlt"
+EVENT_CAUSE_CARRIED = "fortgeschrieben"
+EVENT_CAUSE_UNKNOWN = "herkunft_unbekannt"
+EVENT_CAUSE_PRICE_RETURN = "ohne_gesamtrendite"
+EVENT_CAUSE_CONFLICT = "quellen_widersprechen"
+EVENT_CAUSE_NO_SINGLE_SOURCE = "keine_einzelne_quelle"
+EVENT_CAUSE_CONSTANT = "konstant"
+EVENT_CARRIED_TEXT = "fortgeschrieben/gefuellt"
+EVENT_UNKNOWN_TEXT = "Herkunft unbekannt (kein Beobachtungsstatus)"
+
+
+def event_row_check(bucket: str, source: str, row: Mapping[str, Any]) -> tuple[str, str] | None:
+    """w41b2: ``(Ursache, Grund)`` wie ``event_row_problem``, sonst ``None``."""
+    status = row.get("observation")
+    if status == EVENT_CARRIED:
+        return EVENT_CAUSE_CARRIED, EVENT_CARRIED_TEXT
+    if status != EVENT_OBSERVED:
+        return EVENT_CAUSE_UNKNOWN, EVENT_UNKNOWN_TEXT
+    provider, basis, symbol = row.get("provider"), row.get("return_basis"), row.get("symbol")
+    if provider is None or basis is None:
+        return EVENT_CAUSE_UNKNOWN, "Herkunft unbekannt (Anbieter oder Basis fehlt)"
+    if source_symbol_conflict(source, symbol):
+        return EVENT_CAUSE_UNKNOWN, f"Symbol {symbol!r} widerspricht der Quelle {source}"
+    gap = total_return_gap(basis, bucket, provider=provider, symbol=symbol)
+    if gap is not None:
+        return EVENT_CAUSE_PRICE_RETURN, f"keine Gesamtrendite ({gap})"
+    return None
 
 
 def event_row_problem(bucket: str, source: str, row: Mapping[str, Any]) -> str | None:
@@ -1294,20 +1323,8 @@ def event_row_problem(bucket: str, source: str, row: Mapping[str, Any]) -> str |
     ``observed`` (``carried`` = fortgeschrieben, ``None`` = Herkunft
     unbekannt), Herkunft (Anbieter, Basis, Symbol passend zur Quelle) und
     Gesamtrendite (``total_return_gap``, #1177 v3)."""
-    status = row.get("observation")
-    if status == EVENT_CARRIED:
-        return "fortgeschrieben/gefuellt"
-    if status != EVENT_OBSERVED:
-        return "Herkunft unbekannt (kein Beobachtungsstatus)"
-    provider, basis, symbol = row.get("provider"), row.get("return_basis"), row.get("symbol")
-    if provider is None or basis is None:
-        return "Herkunft unbekannt (Anbieter oder Basis fehlt)"
-    if source_symbol_conflict(source, symbol):
-        return f"Symbol {symbol!r} widerspricht der Quelle {source}"
-    gap = total_return_gap(basis, bucket, provider=provider, symbol=symbol)
-    if gap is not None:
-        return f"keine Gesamtrendite ({gap})"
-    return None
+    check = event_row_check(bucket, source, row)
+    return None if check is None else check[1]
 
 
 _EVENT_ROW_FIELDS = ("close_rappen", "observation", "provider", "symbol", "return_basis")
@@ -1352,17 +1369,17 @@ def load_event_closes(db: Session, dates: Iterable[str]) -> dict[str, dict]:
     for bucket in sorted(groups):
         source = min(groups[bucket], key=lambda src: price_source_key(src, groups[bucket][src]["count"]))
         entry = groups[bucket][source]
-        closes, excluded = {}, {}
+        closes, excluded, causes = {}, {}, {}
         for d, row in sorted(entry["rows"].items()):
-            problem = event_row_problem(bucket, source, row)
+            problem = event_row_check(bucket, source, row)
             if problem is None:
                 closes[d] = int(row["close_rappen"])
             else:
-                excluded[d] = problem
+                causes[d], excluded[d] = problem
         out[bucket] = {
             "source": source, "proxy_name": proxy_neutral_name(source),
             "currency": next(iter(entry["currencies"])) if len(entry["currencies"]) == 1 else "",
-            "closes": closes, "excluded": excluded,
+            "closes": closes, "excluded": excluded, "excluded_cause": causes,
         }
     return out
 
@@ -1398,8 +1415,7 @@ def load_event_fx_detail(db: Session, currencies: Iterable[str], dates: Iterable
         if rate <= 0:
             continue
         if observation != EVENT_OBSERVED:
-            reason = ("fortgeschrieben/gefuellt" if observation == EVENT_CARRIED
-                      else "Herkunft unbekannt (kein Beobachtungsstatus)")
+            reason = EVENT_CARRIED_TEXT if observation == EVENT_CARRIED else EVENT_UNKNOWN_TEXT
             excluded.setdefault(str(currency), {}).setdefault(str(source or ""), {})[str(price_date)] = reason
             continue
         out.setdefault(str(currency), {}).setdefault(str(source or ""), {})[str(price_date)] = rate

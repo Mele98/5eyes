@@ -6,7 +6,7 @@ import threading
 import time
 from io import StringIO
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 from urllib.parse import quote
@@ -1430,6 +1430,7 @@ def start_price_scheduler() -> None:
         replace_existing=True,
     )
     _register_market_data_jobs(scheduler)
+    _register_event_observation_followup(scheduler)
     scheduler.start()
     logger.info(
         "Price scheduler started for %02d:%02d %s",
@@ -1481,11 +1482,10 @@ def _daily_market_data_refresh_wrapper() -> dict[str, Any]:
     if skipped is not None:
         return skipped
     try:
-        from services.market_data_daily_refresh import run_daily_market_data_refresh
         # H-226 B5f: Systemjob ueber alle Mandanten (Referenzkurse der
         # Positionen); recommendation_positions steht unter RLS.
         with system_session() as db:
-            return run_daily_market_data_refresh(db)
+            return _daily_refresh_module().run_daily_market_data_refresh(db)
     except Exception:  # noqa: BLE001
         logger.exception("daily_market_data_refresh failed")
         return {
@@ -1496,6 +1496,46 @@ def _daily_market_data_refresh_wrapper() -> dict[str, Any]:
             "errors": [{"scope": "scheduler", "reason": "daily_market_data_refresh failed"}],
             "finished_at": utc_now_iso(),
         }
+
+
+def _daily_refresh_module():
+    """Spaeter Import (Zyklus mit services.market_data_daily_refresh), an einem Ort."""
+    import services.market_data_daily_refresh as module
+
+    return module
+
+
+def _event_observation_followup_wrapper() -> dict[str, Any]:
+    """w41b2: Nachlauf Beobachtungsstatus (idempotent, Fehler gefangen)."""
+    skipped = _restore_staged_skip("event_observation_followup")
+    if skipped is not None:
+        return skipped
+    try:
+        with system_session() as db:
+            return _daily_refresh_module().run_event_observation_followup(db)
+    except Exception:  # noqa: BLE001
+        logger.exception("event_observation_followup failed")
+        return {"status": "failed", "errors": [{"scope": "scheduler", "reason": "event_observation_followup failed"}]}
+
+
+def _register_event_observation_followup(target_scheduler: Any) -> None:
+    """w41b2: einmal kurz nach dem Start (erster Start nach dem Update) und
+    taeglich nach dem Marktdaten-Refresh, solange Altzeilen offen sind; nur
+    wenn der taegliche Marktdatenabruf eingeschaltet ist (gleiche Freigabe)."""
+    if CronTrigger is None or not settings.market_data_daily_refresh_enabled:
+        return
+    target_scheduler.add_job(
+        _event_observation_followup_wrapper, trigger="date",
+        run_date=datetime.now(timezone.utc) + timedelta(minutes=2),
+        id="event_observation_followup_start", replace_existing=True, misfire_grace_time=3600,
+    )
+    minute = settings.market_data_daily_refresh_minute + 30
+    target_scheduler.add_job(
+        _event_observation_followup_wrapper,
+        trigger=CronTrigger(hour=(settings.market_data_daily_refresh_hour + minute // 60) % 24, minute=minute % 60,
+                            timezone=settings.price_scheduler_timezone),
+        id="event_observation_followup", replace_existing=True, misfire_grace_time=7200,
+    )
 
 
 def _register_market_data_jobs(target_scheduler: Any) -> None:

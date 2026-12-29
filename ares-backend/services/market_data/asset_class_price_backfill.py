@@ -34,6 +34,7 @@ from sqlalchemy.orm import Session
 
 from core.customer_terms import STRESS_FX_SNB_MONTHLY_LABEL
 from core.reason_codes import ReasonCode
+from core.stress_chf_events import chf_event_dates
 from core.snb_fx_reference import (
     SNB_DEVKUM_AS_OF,
     SNB_DEVKUM_M1,
@@ -688,6 +689,69 @@ def backfill_asset_class_prices(
             "resolution=daily im Strategie-Backtest."
         ),
     }
+
+
+# ---------------------------------------------------------------------------
+# w41b2: Nachlauf fuer Altbestand ohne Beobachtungsstatus. Die Franken-Ereignisse
+# rechnen nur mit beobachteten Kursen; Zeilen aus der Zeit vor dem Status
+# (``observation`` NULL) sperren E1/E2. Der Nachlauf laedt die betroffenen
+# Reihen aus der Quelle neu (dieselben Regeln wie der Backfill: ganze Reihe,
+# Nahtstelle, atomar) und schreibt so den Status des Abrufs -- nie einen aus
+# dem Altwert geratenen. Ohne Netz oder bei einem Fehler bleibt die Sperre;
+# idempotent (ohne offene Zeilen kein Abruf).
+# ---------------------------------------------------------------------------
+_BACKFILL_SOURCE_PREFIX = "backfill:"
+
+
+def pending_event_observation(db: Session) -> dict:
+    """Offene Altzeilen an den Stichtagen der Ereignisse, die der Nachlauf neu
+    laden kann (Quelle ``backfill:<Symbol>``); andere Quellen zaehlen nur."""
+    dates = sorted(chf_event_dates())
+    prices: set[tuple[str, str]] = set()
+    fx: set[str] = set()
+    other = 0
+    p = AssetClassPriceHistory
+    for asset_class, source in db.query(p.asset_class, p.source).filter(
+            p.price_date.in_(dates), p.observation.is_(None)).distinct().all():
+        source = str(source or "")
+        if source.startswith(_BACKFILL_SOURCE_PREFIX) and len(source) > len(_BACKFILL_SOURCE_PREFIX):
+            prices.add((str(asset_class), source[len(_BACKFILL_SOURCE_PREFIX):]))
+        else:
+            other += 1
+    f = AssetClassFxHistory
+    for currency, source in db.query(f.currency, f.source).filter(
+            f.price_date.in_(dates), f.observation.is_(None)).distinct().all():
+        ccy = str(currency or "").upper()
+        if ccy and ccy != BASE_CURRENCY and str(source or "") == f"{_BACKFILL_SOURCE_PREFIX}{_fx_symbol_for(ccy)}":
+            fx.add(ccy)
+        else:
+            other += 1
+    return {"prices": sorted(prices), "fx": sorted(fx), "not_reloadable": other}
+
+
+def backfill_event_observation(db: Session, aggregator: MarketDataAggregator) -> dict:
+    """Laedt die Reihen mit offenen Altzeilen neu (Transaktion beim Aufrufer).
+    Returns ``{status, pending_before, pending_after, errors}``; ``status``
+    ``nothing_pending`` | ``done`` | ``blocked`` (offen nach dem Lauf)."""
+    before = pending_event_observation(db)
+    if not before["prices"] and not before["fx"]:
+        return {"status": "nothing_pending", "pending_before": before, "pending_after": before, "errors": []}
+    years = sorted({int(d[:4]) for d in chf_event_dates()})
+    errors: list[dict] = []
+    for asset_class, symbol in before["prices"]:
+        result = backfill_asset_class_prices(db, aggregator, from_year=years[0], to_year=years[-1],
+                                             symbol_map={asset_class: symbol}, overwrite=True)
+        errors.extend(result["errors"])
+    db.flush()
+    open_fx = pending_event_observation(db)["fx"]
+    if open_fx:
+        _backfill_fx_series(db, aggregator, currencies=set(open_fx), fetch_start=Date(years[0], 1, 1),
+                            fetch_end=Date(years[-1], 12, 31), overwrite=True, errors=errors)
+        db.flush()
+    after = pending_event_observation(db)
+    blocked = bool(after["prices"] or after["fx"])
+    return {"status": "blocked" if blocked else "done", "pending_before": before, "pending_after": after,
+            "errors": errors}
 
 
 # ---------------------------------------------------------------------------

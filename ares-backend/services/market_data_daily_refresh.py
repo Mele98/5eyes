@@ -25,6 +25,8 @@ from services.market_data.asset_class_price_backfill import (
     _fx_symbol_for,
     _upsert_fx,
     _upsert_price,
+    backfill_event_observation,
+    pending_event_observation,
 )
 
 logger = logging.getLogger(__name__)
@@ -296,6 +298,13 @@ def _refresh_fx_rates(
     return rows_written
 
 
+def _default_aggregator():
+    """Ein Ort fuer den spaeten Import (zur Aufrufzeit, ersetzbar in Tests)."""
+    from services.market_data.factory import build_default_aggregator
+
+    return build_default_aggregator()
+
+
 def run_daily_market_data_refresh(db: Session) -> dict[str, Any]:
     """Refresh product prices, asset-class proxy prices and FX rates.
 
@@ -307,12 +316,10 @@ def run_daily_market_data_refresh(db: Session) -> dict[str, Any]:
     errors: list[dict] = []
     max_symbols = int(getattr(settings, "market_data_daily_refresh_max_symbols", 500) or 500)
 
-    from services.market_data.factory import build_default_aggregator
-
     products = _active_position_products(db, max_symbols=max_symbols)
     product_counts = _refresh_product_prices(db, products, errors)
 
-    aggregator = build_default_aggregator()
+    aggregator = _default_aggregator()
     prices_added = _refresh_asset_class_prices(db, aggregator, errors)
     fx_added = _refresh_fx_rates(db, aggregator, errors)
 
@@ -349,3 +356,24 @@ def run_daily_market_data_refresh(db: Session) -> dict[str, Any]:
         len(errors),
     )
     return summary
+
+
+def run_event_observation_followup(db: Session) -> dict[str, Any]:
+    """w41b2: Nachlauf Beobachtungsstatus (Ereignisfenster E1/E2) nach dem
+    Update. Ohne offene Altzeilen kein Netzabruf; ein Fehler (kein Netz,
+    Anbieter) laesst die Sperre bestehen und wird beim naechsten Lauf erneut
+    versucht. Je Reihe atomar (Backfill-Regeln); eine Reihe mit Fehler bleibt
+    gesperrt, die uebrigen erhalten den Status."""
+    pending = pending_event_observation(db)
+    if not pending["prices"] and not pending["fx"]:
+        return {"status": "nothing_pending", "pending_before": pending, "pending_after": pending, "errors": []}
+    try:
+        result = backfill_event_observation(db, _default_aggregator())
+        db.commit()
+    except Exception as exc:  # noqa: BLE001 - Sperre bleibt, naechster Lauf versucht erneut
+        db.rollback()
+        logger.warning("event_observation_followup failed: %s", exc)
+        return {"status": "failed", "pending_before": pending, "pending_after": pending,
+                "errors": [{"scope": "event_observation_followup", "reason": str(exc)}]}
+    logger.info("event_observation_followup: %s (errors=%s)", result["status"], len(result["errors"]))
+    return result

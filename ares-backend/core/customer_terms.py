@@ -2489,8 +2489,40 @@ HYPO_STRESS_REASON_TEXTS = {
     "STRESS_SOLL_NOT_AVAILABLE": "kein aktueller Vorschlag mit Produkten vorhanden",
     "STRESS_HISTORY_DATA_MISSING": (
         "nicht ausgewiesen, weil ein Tages- oder Wechselkurs an einem Stichtag des Ereignisses fehlt, "
-        "nicht als beobachteter Kurs belegt ist, nicht aus einer einzigen Quelle stammt, "
-        "mehreren Quellen widerspricht oder unplausibel konstant ist"),
+        "nicht aus einer einzigen Quelle stammt oder unplausibel konstant ist"),
+}
+# w41b2 (PK «spezifischer Stressgrund»): je nicht ausgewiesenem Franken-Ereignis
+# genau der zutreffende Grund (Schluessel = ``cause`` im Ereignisergebnis).
+# Kundentext neutral; der Behebungsweg steht nur in CHF_EVENT_ADVISOR_HINTS.
+CHF_EVENT_CAUSE_TEXTS = {
+    "kurs_fehlt": "nicht ausgewiesen, weil an einem Stichtag des Ereignisses ein Tages- oder Wechselkurs fehlt",
+    "fortgeschrieben": ("nicht ausgewiesen, weil an einem Stichtag des Ereignisses nur ein fortgeschriebener, "
+                        "kein beobachteter Kurs vorliegt"),
+    "herkunft_unbekannt": "nicht ausgewiesen, weil die Herkunft der Kurse an den Stichtagen nicht belegt ist",
+    "ohne_gesamtrendite": ("nicht ausgewiesen, weil die Kurse an den Stichtagen keine Gesamtrendite "
+                           "(mit Ausschüttungen) belegen"),
+    "quellen_widersprechen": "nicht ausgewiesen, weil sich zwei Kursquellen an einem Stichtag widersprechen",
+    "keine_einzelne_quelle": ("nicht ausgewiesen, weil keine einzelne Kursquelle alle Stichtage des "
+                              "Ereignisses abdeckt"),
+    "konstant": "nicht ausgewiesen, weil der Wechselkurs über die Stichtage unplausibel konstant ist",
+}
+# Nur fuer die Beratung (App), nie im Kundendokument: Behebungsweg je Grund.
+CHF_EVENT_ADVISOR_TITLE = "Für die Beratung"
+_CHF_EVENT_RELOAD = ("Systemverwaltung, «Historische Tageskurse»: «Nur Lücken» ausschalten und "
+                     "«Aus Marktdaten füllen» (Netz nötig)")
+CHF_EVENT_ADVISOR_HINTS = {
+    "kurs_fehlt": f"Die Quelle liefert für einen Stichtag keinen Kurs. Behebung: {_CHF_EVENT_RELOAD}.",
+    "fortgeschrieben": (f"Am Stichtag liegt nur ein fortgeschriebener Kurs vor. Behebung: {_CHF_EVENT_RELOAD}; "
+                        "liefert die Quelle keinen beobachteten Kurs, bleibt das Ereignis ohne Zahl."),
+    "herkunft_unbekannt": ("Kurse aus der Zeit vor dem Beobachtungsstatus. Ares lädt die Ereignisfenster "
+                           "automatisch neu, sobald die Marktdaten erreichbar sind. Sofort beheben: "
+                           f"{_CHF_EVENT_RELOAD}."),
+    "ohne_gesamtrendite": ("Die Reihe ist ein Kursindex ohne Ausschüttungen. Behebung: eine Reihe mit "
+                           f"Gesamtrendite zuordnen, dann {_CHF_EVENT_RELOAD}."),
+    "quellen_widersprechen": ("Zwei vollständige Kursquellen weichen um mehr als 1 % voneinander ab. "
+                              f"Behebung: die abweichende Quelle prüfen, dann {_CHF_EVENT_RELOAD}."),
+    "keine_einzelne_quelle": f"Die Stichtage verteilen sich auf mehrere Quellen. Behebung: {_CHF_EVENT_RELOAD}.",
+    "konstant": (f"Die Kursquelle zeigt an allen Stichtagen denselben Kurs (gefüllt). Behebung: {_CHF_EVENT_RELOAD}."),
 }
 # {side}: Seite; {titel}: HYPO_STRESS_TITLE; {grund}: Grundtext (H-332: ohne «Depotcheck»,
 # derselbe Satz steht auch im Beratungsbericht).

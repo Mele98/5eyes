@@ -127,7 +127,8 @@ def test_conflicting_observed_sources_block_instead_of_choosing(session_factory)
     (u,) = got["unavailable_scenarios"]
     assert u["id"] == "E1" and u["reason_code"] == "STRESS_HISTORY_DATA_MISSING"
     assert "widersprechen sich am 2011-08-10" in u["message"]
-    assert "nicht als beobachteter Kurs belegt" in u["grund"] and "mehreren Quellen widerspricht" in u["grund"]
+    # w41b2: genau der zutreffende Grund (nicht mehr der Sammelsatz).
+    assert u["cause"] == "quellen_widersprechen" and "Kursquellen" in u["grund"] and "widersprechen" in u["grund"]
 
 
 @pytest.mark.parametrize("delta,blocked", [(120, False), (121, True)])

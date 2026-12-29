@@ -41,8 +41,9 @@ from models.allocation import TargetAllocation
 # das Mandat nur als Duck-Type (Fan-out-Ratsche bleibt bei 3 Modulkanten).
 from services.backtest_data import BacktestBlocked, _fx_missing, _load_fx_to_chf, _precise_rate
 from services.backtest_data import (  # H-314 W4-1 (E1/E2)
-    EVENT_OBSERVATION_RULE_VERSION, PRICE_SOURCE_PRIORITY_VERSION, load_event_closes, load_event_fx_detail,
-    price_source_key,
+    EVENT_CARRIED_TEXT, EVENT_CAUSE_CARRIED, EVENT_CAUSE_CONFLICT, EVENT_CAUSE_CONSTANT, EVENT_CAUSE_MISSING,
+    EVENT_CAUSE_NO_SINGLE_SOURCE, EVENT_CAUSE_UNKNOWN, EVENT_OBSERVATION_RULE_VERSION, EVENT_UNKNOWN_TEXT,
+    PRICE_SOURCE_PRIORITY_VERSION, load_event_closes, load_event_fx_detail, price_source_key,
 )
 from core import customer_terms as _terms  # H-314 W4-1: Texte der CHF-Ereignisse
 from core.stress_chf_events import (
@@ -342,7 +343,12 @@ def chf_event_windows_hash() -> str:
 
 
 class _EventDataMissing(Exception):
-    pass
+    """Ereignis ohne Zahl; ``cause`` (w41b2) waehlt den Kundengrund
+    (``CHF_EVENT_CAUSE_TEXTS``), die Meldung bleibt technisch (Beratung/Log)."""
+
+    def __init__(self, message: str, cause: str = EVENT_CAUSE_MISSING):
+        super().__init__(message)
+        self.cause = cause
 
 
 #: H-332: Wahl EINER Wechselkursquelle je Ereignis und Waehrung -- dieselbe
@@ -400,21 +406,34 @@ class ChfEventFx:
             excluded = (getattr(self, "_excluded", None) or {}).get(ccy) or {}
             notes = sorted(f"{src} {d}: {why}" for src, by_date in excluded.items()
                            for d, why in by_date.items() if d in dates)
+            reasons = {why for by_date in excluded.values() for d, why in by_date.items() if d in dates}
+            # w41b2: der zutreffende Grund -- Herkunft unbekannt vor fortgeschrieben
+            # vor «mehrere Quellen noetig» vor «Kurs fehlt».
+            if EVENT_UNKNOWN_TEXT in reasons:
+                cause = EVENT_CAUSE_UNKNOWN
+            elif EVENT_CARRIED_TEXT in reasons:
+                cause = EVENT_CAUSE_CARRIED
+            elif all(any(d in rates for rates in sources.values()) for d in dates):
+                cause = EVENT_CAUSE_NO_SINGLE_SOURCE
+            else:
+                cause = EVENT_CAUSE_MISSING
             raise _EventDataMissing(f"keine einzelne Kursquelle {ccy}/CHF mit beobachtetem Kurs fuer alle "
-                                    f"Stichtage {', '.join(dates)}" + (f" ({'; '.join(notes)})" if notes else ""))
+                                    f"Stichtage {', '.join(dates)}" + (f" ({'; '.join(notes)})" if notes else ""),
+                                    cause)
         # H-342 N-P1-1: konstant auf den Stichtagen dieses Ereignisses (etwa vorwaerts
         # gefuellt: 16.1. = 14.1.) schliesst aus, auch wenn andere Ereignisse variieren.
         plausible = [src for src, rates in covering.items()
                      if not _constant_rate({d: rates[d] for d in dates})]
         if not plausible:
             raise _EventDataMissing(f"nur Kursquellen {ccy}/CHF mit konstantem Kurs fuer die Stichtage "
-                                    f"{', '.join(dates)}")
+                                    f"{', '.join(dates)}", EVENT_CAUSE_CONSTANT)
         # w41b (C-H351-04): widersprechen sich zwei beobachtete Quellen, sperren statt waehlen.
         for d in dates:
             for i, a in enumerate(plausible):
                 for b in plausible[i + 1:]:
                     if _fx_conflict(covering[a][d], covering[b][d]):
-                        raise _EventDataMissing(f"Kursquellen {a} und {b} {ccy}/CHF widersprechen sich am {d}")
+                        raise _EventDataMissing(f"Kursquellen {a} und {b} {ccy}/CHF widersprechen sich am {d}",
+                                                EVENT_CAUSE_CONFLICT)
         return min(plausible, key=lambda src: price_source_key(src, len(covering[src])))
 
     def rate(self, ccy: str, source: str, iso: str) -> float:
@@ -438,10 +457,16 @@ class _ChfEventWindowFx:
         return rate
 
 
-def _event_unavailable(window: Mapping, reason_code: str, message: str) -> dict:
+def _event_unavailable(window: Mapping, reason_code: str, message: str, *, cause: str | None = None) -> dict:
+    """w41b2: mit ``cause`` steht der zutreffende Kundengrund (CHF_EVENT_CAUSE_TEXTS)
+    und fuer die Beratung der Behebungsweg (``berater_hinweis``, nie im PDF)."""
     wid = window["id"]
-    return {"id": wid, "label": _terms.CHF_EVENT_LABELS[wid], "period": _terms.CHF_EVENT_PERIODS[wid],
-            "reason_code": reason_code, "grund": _terms.HYPO_STRESS_REASON_TEXTS[reason_code], "message": message}
+    out = {"id": wid, "label": _terms.CHF_EVENT_LABELS[wid], "period": _terms.CHF_EVENT_PERIODS[wid],
+           "reason_code": reason_code, "grund": _terms.HYPO_STRESS_REASON_TEXTS[reason_code], "message": message}
+    if cause is not None:
+        out.update(cause=cause, grund=_terms.CHF_EVENT_CAUSE_TEXTS[cause],
+                   berater_hinweis=_terms.CHF_EVENT_ADVISOR_HINTS[cause])
+    return out
 
 
 def compute_chf_event_bundle(weights_bps: Mapping[str, int], fx: ChfEventFx | None, prices: Mapping | None,
@@ -502,10 +527,11 @@ def compute_chf_event_bundle(weights_bps: Mapping[str, int], fx: ChfEventFx | No
                     if start not in closes or end not in closes:
                         day = start if start not in closes else end
                         why = (series.get("excluded") or {}).get(day)
-                        raise _EventDataMissing(f"Tageskurs {bucket} am {day}" + (f": {why}" if why else ""))
+                        raise _EventDataMissing(f"Tageskurs {bucket} am {day}" + (f": {why}" if why else ""),
+                                                (series.get("excluded_cause") or {}).get(day) or EVENT_CAUSE_MISSING)
                     ccy = str(series.get("currency") or "")
                     if not ccy:
-                        raise _EventDataMissing(f"Waehrung der Tageskurse {bucket}")
+                        raise _EventDataMissing(f"Waehrung der Tageskurse {bucket}", EVENT_CAUSE_UNKNOWN)
                     r = closes[end] / closes[start] - 1.0
                     if bucket == "equities":
                         r *= beta / 10000.0
@@ -524,7 +550,7 @@ def compute_chf_event_bundle(weights_bps: Mapping[str, int], fx: ChfEventFx | No
                                "start": start, "end": end, "return_bps": int(round(portfolio * 10000))})
         except _EventDataMissing as exc:
             out["unavailable_scenarios"].append(
-                _event_unavailable(window, ReasonCode.STRESS_HISTORY_DATA_MISSING.value, str(exc)))
+                _event_unavailable(window, ReasonCode.STRESS_HISTORY_DATA_MISSING.value, str(exc), cause=exc.cause))
             continue
         except BacktestBlocked as exc:  # Kurspraezision (AUD-BT-06): typisiert, ohne Zahl
             out["unavailable_scenarios"].append(
@@ -565,6 +591,14 @@ def _with_event_texts(out: dict) -> dict:
         by_reason.setdefault(u["grund"], []).append(u["label"])
     lines.extend(f"{' und '.join(labels)}: {grund}." for grund, labels in by_reason.items())
     out["texte"] = lines
+    # w41b2: Behebungsweg nur fuer die Beratung (App), nie im Kundendokument.
+    hints: dict[str, list[str]] = {}
+    for u in out["unavailable_scenarios"]:
+        if u.get("berater_hinweis"):
+            hints.setdefault(u["berater_hinweis"], []).append(u["label"])
+    if hints:
+        out["berater_titel"] = _terms.CHF_EVENT_ADVISOR_TITLE
+        out["berater_hinweise"] = [f"{' und '.join(labels)}: {hint}" for hint, labels in hints.items()]
     return out
 
 
