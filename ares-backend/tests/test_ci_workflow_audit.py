@@ -51,7 +51,7 @@ def test_setup_python_uses_pip_cache(workflow_yaml):
     jobs = workflow_yaml["jobs"]
     # F0-3: die Suite laeuft in den Shard-/Plan-/Wallclock-Jobs; jeder Job,
     # der requirements installiert, braucht den pip-Cache.
-    for job_id in ("backend-test-plan", "backend-test-shard", "backend-test-wallclock"):
+    for job_id in ("backend-test-plan", "backend-test-shard", "backend-test-wallclock", "backend-foundation-sentinel"):
         setup_step = next(
             s for s in jobs[job_id]["steps"]
             if s.get("uses", "").startswith("actions/setup-python@")
@@ -210,7 +210,7 @@ _PINNING = {
 
 
 @pytest.mark.parametrize(
-    "job_id", ["backend-test-plan", "backend-test-shard", "backend-test-wallclock", "coverage"]
+    "job_id", ["backend-test-plan", "backend-test-shard", "backend-test-wallclock", "backend-foundation-sentinel", "coverage"]
 )
 def test_test_jobs_keep_determinism_pinning(workflow_yaml, job_id):
     """Thread-Pinning + fixer OpenBLAS-Kernel auf Job-Ebene, damit jeder
@@ -241,7 +241,8 @@ def test_aggregate_check_keeps_its_name_and_gates_completeness(workflow_yaml):
     job = workflow_yaml["jobs"]["pytest"]
     assert job["name"] == "Backend Tests"
     assert job["strategy"]["matrix"]["python-version"] == ["3.12"]
-    assert set(job["needs"]) == {"backend-test-plan", "backend-test-shard", "backend-test-wallclock"}
+    assert set(job["needs"]) == {
+        "backend-test-plan", "backend-test-shard", "backend-test-wallclock", "backend-foundation-sentinel"}
     assert job["if"] == "always()"
     runs = " ".join(s.get("run", "") for s in job["steps"])
     assert "scripts/ci_test_shard_gate.py" in runs
@@ -414,7 +415,7 @@ def test_postgres_rls_database_name_is_consistent(workflow_yaml):
 # Pflicht-Check nicht rot faerben; ein zweiter Fehlschlag bleibt rot.
 # ---------------------------------------------------------------------------
 
-_GATE_UPLOAD_JOBS = ("backend-test-plan", "backend-test-shard", "backend-test-wallclock", "pytest")
+_GATE_UPLOAD_JOBS = ("backend-test-plan", "backend-test-shard", "backend-test-wallclock", "backend-foundation-sentinel", "pytest")
 
 
 def _uploads(job: dict) -> list[dict]:

@@ -446,31 +446,6 @@ jobs:
             python -m pytest tests/ -p no:xdist -m wallclock_budget --tb=short --maxfail=50 \
             -o junit_family=xunit1 --junit-xml=ci-out/junit/wallclock.xml
 
-      # F17 (Pruefrunde H4): Messwerte der Sentinels als Trend in der Job-
-      # Zusammenfassung (und im Artefakt ci-out/junit/wallclock.xml);
-      # Fruehwarnung ab 13000 ms als ::warning:: -- nicht rot, hart bleibt
-      # die Assertion im Test (15000 ms).
-      - name: Report wallclock measurements
-        if: always()
-        working-directory: ares-backend
-        run: |
-          python - <<'PY'
-          import os, xml.etree.ElementTree as ET
-          path = "ci-out/junit/wallclock.xml"
-          if not os.path.exists(path):
-              raise SystemExit(0)
-          lines = ["### Wallclock-Messwerte", "", "| Test | elapsed_ms | verdict |", "|---|---|---|"]
-          for case in ET.parse(path).iter("testcase"):
-              props = {p.get("name"): p.get("value") for p in case.iter("property")}
-              if "elapsed_ms" not in props:
-                  continue
-              lines.append(f"| {case.get('name')} | {props['elapsed_ms']} | {props.get('verdict', '')} |")
-              if int(props["elapsed_ms"]) > 13000:
-                  print(f"::warning::{case.get('name')}: elapsed_ms {props['elapsed_ms']} > 13000 (Fruehwarnung, hart 15000)")
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
-              fh.write("\n".join(lines) + "\n")
-          PY
-
       # CI-ARTIFACT-UPLOAD-001: siehe Job backend-test-plan.
       - name: Upload results
         id: upload_wallclock
@@ -497,11 +472,109 @@ jobs:
           if-no-files-found: warn
           overwrite: true
 
+  # H-351 #1176 (Methodenwechsel F17): gepaarter Foundation-Laufzeit-
+  # Sentinel. Ersetzt die klassenblinde Grenze elapsed_ms <= 15000 des
+  # frueheren pytest-Sentinels (rot ohne fachlichen Grund auf langsamen
+  # Runnerklassen: 15037/15094/15272/15911 ms bei gepaart unveraendertem Code).
+  # Basis = Merge-Base mit dem Zielbranch als Worktree im SELBEN Job; Basis und
+  # Kopf abwechselnd, identisches Messgeschirr (scripts/wallclock/
+  # foundation_probe.py), feste Threads/Aufwaermung/Paarzahl. Beide
+  # Bedingungen muessen halten: Median der gepaarten Quotienten <= 1.15 UND
+  # absolute Grenze der erkannten Runnerklasse (scripts/wallclock/
+  # runner_classes.json, Ratchet in tests/test_paired_wallclock_sentinel.py).
+  # Fehlende Basis, unbekannte Klasse, Ergebnisabweichung (Payload-Hash) oder
+  # Zeitueberschreitung: rot. Kein Rerun. Eigener Job, weil 12 serielle
+  # Messungen (~15 min) den Wallclock-Job ueber +5 min verlaengern wuerden; er
+  # laeuft parallel zu den Shards. Beleg: Artefakt foundation-paired-sentinel.
+  backend-foundation-sentinel:
+    name: Backend Foundation Wallclock Sentinel (paired)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      OPENBLAS_CORETYPE: "Haswell"
+      ARES_STRICT_LEAK_GUARD: "1"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            ares-backend/requirements.txt
+            ares-backend/requirements-dev.txt
+
+      - name: Install dependencies
+        working-directory: ares-backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Paired base/head measurement
+        run: |
+          mkdir -p ci-out/sentinel
+          python scripts/wallclock/paired_sentinel.py --out ci-out/sentinel/evidence.json --workdir ci-out/sentinel/runs
+
+      - name: Report paired measurement
+        if: always()
+        run: |
+          python - <<'PY'
+          import json, os
+          path = "ci-out/sentinel/evidence.json"
+          if not os.path.exists(path):
+              raise SystemExit(0)
+          ev = json.load(open(path, encoding="utf-8"))
+          r = ev["result"]
+          lines = ["### Foundation-Sentinel (gepaart)", "",
+                   f"- Runnerklasse: `{ev['runner']['class_id']}`",
+                   f"- Basis `{ev['base_sha']}` ({ev['base_resolution']}), Kopf `{ev['head_sha']}`",
+                   f"- Quotienten Kopf/Basis: {r['ratios']} -> Median {r['median_ratio']} (max {r['max_median_ratio']})",
+                   f"- Kopf ms: {r['head_ms']} -> Median {r['median_head_ms']} (Klassengrenze {r['abs_limit_ms']})",
+                   f"- Basis ms: {r['base_ms']}",
+                   f"- Ergebnis: **{r['status']}** {r['failures']}"]
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+              fh.write("\n".join(lines) + "\n")
+          PY
+
+      # CI-ARTIFACT-UPLOAD-001: siehe Job backend-test-plan.
+      - name: Upload sentinel evidence
+        id: upload_sentinel
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: foundation-paired-sentinel
+          path: ci-out/sentinel/
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Upload sentinel evidence (pause before retry)
+        if: always() && steps.upload_sentinel.outcome == 'failure'
+        run: sleep 20
+
+      - name: Upload sentinel evidence (retry)
+        if: always() && steps.upload_sentinel.outcome == 'failure'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: foundation-paired-sentinel
+          path: ci-out/sentinel/
+          retention-days: 30
+          if-no-files-found: warn
+          overwrite: true
+
   pytest:
     # Aggregat-Job = Pflicht-Check mit dem historischen Namen
     # "Backend Tests (3.12)" (Name + Matrix-Suffix bewusst unveraendert).
     name: Backend Tests
-    needs: [backend-test-plan, backend-test-shard, backend-test-wallclock]
+    needs: [backend-test-plan, backend-test-shard, backend-test-wallclock, backend-foundation-sentinel]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -516,9 +589,10 @@ jobs:
           PLAN: ${{ needs.backend-test-plan.result }}
           SHARDS: ${{ needs.backend-test-shard.result }}
           WALLCLOCK: ${{ needs.backend-test-wallclock.result }}
+          SENTINEL: ${{ needs.backend-foundation-sentinel.result }}
         run: |
-          echo "plan=$PLAN shards=$SHARDS wallclock=$WALLCLOCK"
-          test "$PLAN" = success && test "$SHARDS" = success && test "$WALLCLOCK" = success
+          echo "plan=$PLAN shards=$SHARDS wallclock=$WALLCLOCK sentinel=$SENTINEL"
+          test "$PLAN" = success && test "$SHARDS" = success && test "$WALLCLOCK" = success && test "$SENTINEL" = success
 
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         name: Checkout

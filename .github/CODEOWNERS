@@ -4,6 +4,7 @@
 /.github/                                   @Mele98
 /scripts/packaging_smoke.py                 @Mele98
 /scripts/packaging_release_checks.py        @Mele98
+/scripts/wallclock/                         @Mele98
 /ares-desktop/main.js                       @Mele98
 /ares-desktop/preload.js                    @Mele98
 /ares-desktop/ipc-sender-guard.js           @Mele98
