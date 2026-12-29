@@ -107,3 +107,156 @@ function btWarningsHtml(warnings, advisorNotes){
   return box(warnings, 'Hinweise', 'rgba(146,64,14,0.08)', 'var(--neg)', '⚠ ', '')
     + box((Array.isArray(advisorNotes) ? advisorNotes : []).filter(Boolean), 'Für die Beratung (nicht im Kundendokument)', 'var(--surface)', 'var(--n5)', '', ' data-bt-advisor-notes="1"');
 }
+// H-314 W4-2: Jahresrenditen, feste Zeitfenster und Tracking Error /
+// Information Ratio vor und nach Gebuehren. Werte und Texte vom Server
+// (relative_metrics, annual_table, windows), keine eigene Rechnung hier;
+// gleiche Formate wie im PDF (services/pdf/components/backtest_metrics.py).
+// Nur createElement/textContent (CSP, kein innerHTML).
+var BT_NM = 'nicht messbar', BT_NS = 'nicht ausgewiesen';
+function btEl(tag, text, style){
+  var e = document.createElement(tag);
+  if(text != null) e.textContent = String(text);
+  if(style) e.setAttribute('style', style);
+  return e;
+}
+function btRelCell(rel, key, reasons, hidden){
+  if(!rel) return BT_NM;
+  var v = rel[key], ns = rel.not_shown;
+  if(v == null && ns && (ns.keys || []).indexOf(key) >= 0){
+    if(hidden && ns.text && hidden.indexOf(ns.text + '.') < 0) hidden.push(ns.text + '.');
+    return BT_NS;
+  }
+  if(v == null){
+    if(rel.note && reasons.indexOf(String(rel.note)) < 0) reasons.push(String(rel.note));
+    return BT_NM;
+  }
+  if(key === 'te_bps') return fmtPct(v, 2);
+  if(key === 'ir_x100') return fmtNumber(v / 100, 2);
+  return fmtSignedPct(v, 2);
+}
+function btGrossOnly(data){ return !(data && data.soll && data.soll.gross); }
+function btTable(head, rows, testid){
+  var td = 'padding:4px 6px;border:1px solid var(--b1);text-align:right';
+  var t = btEl('table', null, 'width:100%;border-collapse:collapse;font-size:12px;margin-bottom:6px');
+  if(testid) t.setAttribute('data-testid', testid);
+  var thead = btEl('thead'), tr = btEl('tr', null, 'background:var(--bg2)');
+  head.forEach(function(h, i){ tr.appendChild(btEl('th', h, td + (i === 0 ? ';text-align:left' : ''))); });
+  thead.appendChild(tr); t.appendChild(thead);
+  var tb = btEl('tbody');
+  rows.forEach(function(r){
+    var row = btEl('tr');
+    r.forEach(function(c, i){ row.appendChild(btEl('td', c, td + (i === 0 ? ';text-align:left;font-weight:600' : ''))); });
+    tb.appendChild(row);
+  });
+  t.appendChild(tb);
+  return t;
+}
+function btRelativeEls(data){
+  var out = [], rel = data.relative_metrics || {}, win = data.windows || {}, cmp = data.comparison || {};
+  var gl = cmp.group_labels || {gross: 'vor Gebühren', net: 'nach Gebühren'}, bl = cmp.benchmark_labels || gl;
+  var bases = btGrossOnly(data) ? [['gross', gl.gross]] : [['gross', gl.gross], ['net', gl.net]];
+  var warn = (!btGrossOnly(data) && cmp.net_equivalent === false && cmp.text) ? cmp.text : '';
+  function btWarn(){ if(warn) out.push(btEl('div', warn, 'font-size:12px;color:var(--rd,#7f1d1d)')); }
+  if(rel.available){
+    var head = ['Fenster', 'Zeitraum'], rows = [], reasons = [], hidden = [];
+    bases.forEach(function(b){ head.push('Differenz CAGR ' + b[1], 'Tracking Error ' + b[1], 'Information Ratio ' + b[1]); });
+    ['standard', 'rolling_5', 'rolling_10'].forEach(function(k){
+      var w = win[k] || {}, r = [w.label || k];
+      if(w.start_year == null){ r.push(w.note || BT_NM); bases.forEach(function(){ r.push('', '', ''); }); }
+      else {
+        r.push(w.span_text || (w.start_year + '–' + w.end_year + ' (' + w.years + ' J.)'));
+        bases.forEach(function(b){
+          var blk = (rel[k] || {})[b[0]];
+          ['cagr_diff_bps', 'te_bps', 'ir_x100'].forEach(function(m){ r.push(btRelCell(blk, m, reasons, hidden)); });
+        });
+      }
+      rows.push(r);
+    });
+    out.push(btTable(head, rows, 'bt-relative-table'));
+    // H-340: ganze Laufzeit mit Lücke benannt (Rollfenster nur lückenlos)
+    if((win.standard || {}).start_year != null && win.standard.note) out.push(btEl('div', win.standard.note, 'font-size:12px;color:var(--n5)'));
+    // H-340: «nicht messbar» – Gründe als ganze Sätze (wie PDF, core.customer_terms.not_measurable_foot)
+    if(reasons.length) out.push(btEl('div', '«' + BT_NM + '» – ' + reasons.map(function(t){ t = String(t).trim(); return t.charAt(0).toUpperCase() + t.slice(1); }).join(' '), 'font-size:12px;color:var(--n5)'));
+    // H-329 N5: der Warnsatz sagt schon, was nicht ausgewiesen ist (kein Doppel);
+    // ohne verborgenen Wert (alles «nicht messbar») kein Warnsatz.
+    if(hidden.length && !warn) out.push(btEl('div', hidden.join(' '), 'font-size:12px;color:var(--n5)'));
+    if(hidden.length) btWarn();
+    if(rel.daily_note) out.push(btEl('div', rel.daily_note, 'font-size:12px;color:var(--n5)'));
+  } else if(rel.note){
+    out.push(btEl('div', rel.note, 'font-size:12px;color:var(--n5)'));
+  }
+  var tab = data.annual_table || {}, ar = tab.rows || [];
+  if(ar.length){
+    var withBm = ar[0].benchmark_net_bps != null, h = ['Jahr'], anyHidden = false;
+    bases.forEach(function(b){ h.push('Strategie ' + b[1]); if(withBm) h.push('Benchmark ' + bl[b[0]], 'Differenz ' + b[1]); });
+    var yr = ar.map(function(row){
+      var r = [String(row.year)];
+      bases.forEach(function(b){
+        r.push(fmtSignedPct(row['strategy_' + b[0] + '_bps'], 2));
+        var a = row['active_' + b[0] + '_bps'];
+        if(withBm && a == null) anyHidden = true;
+        if(withBm) r.push(fmtSignedPct(row['benchmark_' + b[0] + '_bps'], 2), a == null ? BT_NS : fmtSignedPct(a, 2));
+      });
+      return r;
+    });
+    out.push(btEl('div', 'Jahresrenditen', 'font-size:12px;font-weight:700;color:var(--n8);margin:8px 0 6px;text-transform:uppercase;letter-spacing:0.06em'));
+    out.push(btTable(h, yr, 'bt-annual-table'));
+    if(withBm && anyHidden) btWarn();
+    if(tab.rounding_note_text) out.push(btEl('div', tab.rounding_note_text, 'font-size:12px;color:var(--n5)'));
+  }
+  return out;
+}
+// Freies Zeitfenster: in der App erlaubt, aber als explorativ beschriftet;
+// das Kunden-PDF rechnet nur im festen Standardfenster (422 sonst).
+function btWindowLabel(){
+  var sy = document.getElementById('bt-start-year'), ey = document.getElementById('bt-end-year');
+  return (sy && sy.value) || (ey && ey.value) ? 'Freier Zeitraum: explorativ, nicht für Kundendokumente.' : '';
+}
+if(typeof btRender === 'function'){
+  var _w42BtRender = btRender;
+  btRender = function(data){
+    _w42BtRender(data);
+    var t = typeof document !== 'undefined' && document.getElementById('bt-metrics-table');
+    if(!t || !t.parentNode || !data) return;
+    var el = document.getElementById('bt-relative');
+    if(!el){ el = document.createElement('div'); el.id = 'bt-relative'; el.style.margin = '6px 0 12px';
+      t.parentNode.insertBefore(el, t.nextSibling); }
+    while(el.firstChild) el.removeChild(el.firstChild);
+    var label = btWindowLabel();
+    if(label) el.appendChild(btEl('div', label, 'font-size:12px;font-weight:600;color:var(--warn);margin-bottom:4px'));
+    btRelativeEls(data).forEach(function(n){ el.appendChild(n); });
+  };
+}
+
+// H-345 N5: fortgeschriebener Devisenkurs an einer GEMESSENEN Kennzahl
+// (Gesamtrendite, Endwert): Zeichen ¹ an der Kennzahl und Fussnote wie im PDF,
+// Text vom Server (metric_notes). Nur textContent (H-217).
+var BT_MARKED_ROWS = {total_return_bps: 'Gesamtrendite', end_value_rappen: 'Endwert'};
+function btMeasuredNotes(cols){
+  var out = [];
+  (cols || []).forEach(function(c){
+    var m = c.metrics || {}, n = m.metric_notes || {};
+    Object.keys(BT_MARKED_ROWS).forEach(function(k){
+      if(m[k] != null && n[k] && out.indexOf(String(n[k])) < 0) out.push(String(n[k]));
+    });
+  });
+  return out;
+}
+function btMarkMeasured(cols){
+  var box = document.getElementById('bt-metrics-table'), notes = btMeasuredNotes(cols);
+  if(!box || !notes.length) return;
+  var marked = {};
+  (cols || []).forEach(function(c){
+    var m = c.metrics || {}, n = m.metric_notes || {};
+    Object.keys(BT_MARKED_ROWS).forEach(function(k){ if(m[k] != null && n[k]) marked[BT_MARKED_ROWS[k]] = 1; });
+  });
+  Array.prototype.forEach.call(box.querySelectorAll('tbody tr'), function(tr){
+    var cell = tr.firstElementChild;
+    if(cell && marked[cell.textContent]) cell.textContent = cell.textContent + ' ¹';
+  });
+  var foot = document.createElement('div');
+  foot.className = 'bt-fx-carried-note';
+  foot.style.cssText = 'font-size:12px;color:var(--n5);margin-top:4px';
+  foot.textContent = '¹ ' + notes.join(' ');
+  box.appendChild(foot);
+}

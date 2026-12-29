@@ -40,6 +40,23 @@ from services.market_data.sub_asset_backfill import backfill_sub_asset_annual_re
 MIGRATION = BACKEND_ROOT / "alembic" / "versions" / "c5a8e3f2b7d4_yield_series_return_quarantine.py"
 
 
+@pytest.fixture(autouse=True)
+def _yield_series_test_venue(monkeypatch):
+    """D1-12: Zinssatzreihen haben keinen hinterlegten Handelskalender und
+    werden produktiv gesperrt (test_d1_12_annual_calendar_year_end). Damit die
+    Zinsabgrenzung selbst pruefbar bleibt, fuehren sie hier -- nur im Test --
+    den NYSE-Kalender (Jahresenden der Testreihen: 31.12.2004, 30.12.2005)."""
+    import dataclasses
+
+    from services.market_data import symbol_catalog as sc
+
+    sub = sc.SUB_ASSET_CATALOG["Liquiditaet_USD"]
+    symbols = tuple(dataclasses.replace(ps, trading_venue="XNYS") if ps.is_yield else ps
+                    for ps in sub.provider_symbols)
+    monkeypatch.setitem(sc.SUB_ASSET_CATALOG, "Liquiditaet_USD",
+                        dataclasses.replace(sub, provider_symbols=symbols))
+
+
 @pytest.fixture()
 def sf(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'bt18.db'}")

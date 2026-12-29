@@ -3741,7 +3741,7 @@ var BT_SUB_ASSET_CATALOG = [
   { key: 'Immobilien_CH',          top: 'Immobilien',    label: 'Immobilien Schweiz (Fonds + AG)' },
   { key: 'Immobilien_Welt',        top: 'Immobilien',    label: 'Immobilien Welt (Listed REITs)' },
   // Alternative (3)
-  { key: 'Alternative_Gold',          top: 'Alternative', label: 'Gold (Spot)' },
+  { key: 'Alternative_Gold',          top: 'Alternative', label: 'Gold' },
   { key: 'Alternative_Krypto',        top: 'Alternative', label: 'Krypto (Bitcoin)' },
   { key: 'Alternative_PrivateEquity', top: 'Alternative', label: 'Private Equity (Listed)' },
   // Liquiditaet (2)
@@ -4108,7 +4108,7 @@ function btRenderMetricsTable(data, showRebal, showNoRebal){
     html += '<tr>';
     html += '<td style="padding:4px 6px;border:1px solid var(--b1);font-weight:600">' + escapeHtml(row.label) + '</td>';
     cols.forEach(function(c){
-      // H-294: null = nicht messbar (mit Grund), nie 0
+      // H-294: null = nicht messbar
       var na = c.metrics[row.k] == null, v = na ? 'nicht messbar' : row.fn(c.metrics);
       if(na) naSeen = 1;
       var style = 'padding:4px 6px;border:1px solid var(--b1);text-align:right';
@@ -4119,8 +4119,8 @@ function btRenderMetricsTable(data, showRebal, showNoRebal){
     html += '</tr>';
   });
   html += '</tbody></table>';
-  if(naSeen) html += '<div style="font-size:12px;color:var(--n5);margin-top:4px">nicht messbar: ' + escapeHtml(btNaReasons(cols, data.metrics_status && data.metrics_status.message)) + '</div>';
-  document.getElementById('bt-metrics-table').innerHTML = html;
+  if(naSeen) html += '<div style="font-size:12px;color:var(--n5);margin-top:4px">«nicht messbar» – ' + escapeHtml(btNaReasons(cols, data.metrics_status && data.metrics_status.message)) + '</div>';
+  document.getElementById('bt-metrics-table').innerHTML = html; btMarkMeasured(cols);
 }
 
 // Sprint U-P17c (2026-05-22): Backtest-PDF mit aktuellem Modal-State
@@ -4437,7 +4437,6 @@ async function adminPolicyCloneConfirm(){
 }
 
 
-// Sprint U-P11a (2026-05-22): Annual-Returns aus Marktdaten füllen
 async function backfillAdminAnnualReturns() {
   var btn = document.getElementById('btn-admin-ar-backfill');
   var errEl = document.getElementById('admin-ar-error');
@@ -4446,16 +4445,15 @@ async function backfillAdminAnnualReturns() {
     'Annual-Returns aus Marktdaten laden?',
     'Lädt die letzten 20 Jahre via yfinance/stooq (USD-Total-Return-Approximation). '
       + (gapsOnly ? 'Nur fehlende Werte werden ergänzt — manuell gepflegte Zellen bleiben erhalten.'
-                  : 'ACHTUNG: Bestehende Werte (auch manuell gepflegte) werden überschrieben.')
+                  : 'ACHTUNG: Bestehende Werte (auch manuell gepflegte) werden überschrieben. Automatische Werte ohne Nachweis, die nicht mehr belegbar sind, kommen in die Prüfspur und zählen nicht mehr.')
   ))) return;
   if (btn) { btn.disabled = true; btn.textContent = 'Lädt…'; }
   if (errEl) errEl.style.display = 'none';
   try {
-    // overwrite ist Query-Param (kein Body-Model) — siehe routers/system.py.
     var res = await API.post('/admin/system/annual-returns/backfill?overwrite=' + (gapsOnly ? 'false' : 'true'), {});
     var s = (res && res.summary) || {rows_written:0, error_count:0};
     var msg = 'Backfill abgeschlossen: ' + (s.rows_written||0) + ' Werte geschrieben';
-    if (s.error_count) msg += ', ' + s.error_count + ' Fehler';
+    if (s.error_count) msg += ', ' + s.error_count + ' Fehler'; if (s.note) msg += '. ' + s.note;
     if (res && res.errors && res.errors.length) {
       var sample = res.errors.slice(0,3).map(function(e){
         return (e.year ? e.year+' ' : '') + (e.asset_class||'') + ': ' + (e.reason||'?');
@@ -4522,6 +4520,7 @@ function renderAdminAssetClassPriceStatus(payload) {
       + '<span style="margin-left:8px">' + loaded + ' von ' + keys.length + ' Anlageklassen mit Tagesdaten. '
       + fmtLocaleCH(totalPoints) + ' Datenpunkte insgesamt.</span>'
       + (payload && payload.unknown_basis_notice ? '<div data-acp-unknown-basis="1" style="margin-top:6px">' + adminPill('neu laden', 'warn') + '<span style="margin-left:8px">' + escapeHtml(payload.unknown_basis_notice) + '</span></div>' : '');  // H-328 Runbook: Basis «unbekannt»
+    var calNotice = payload && payload.trading_calendar && payload.trading_calendar.notice; if (calNotice) { var calEl = document.createElement('div'); calEl.className = 'admin-summary-note'; calEl.id = 'admin-acp-calendar-notice'; calEl.textContent = calNotice; summaryEl.appendChild(calEl); } // H-334 P2-4 / H-345 N7: Ueberschrift vom Server
   }
   if (gridEl) {
     gridEl.innerHTML = keys.map(function(ac) {
@@ -5037,9 +5036,9 @@ async function adminUpdateStatus(quiet) {
 
 
 
-// ════════════════════════════════════════════════════════════
+// ════════════
 // SECTION: RISK SCORING
-// ════════════════════════════════════════════════════════════
+// ════════════
 // Implementiert die Ares Scoring-Logik aus risk_scoring.py
 // ============================================================
 var _riskScoreResult = null;
@@ -6206,9 +6205,9 @@ async function goFromRiskProfileToAllocation(){
 }
 
 // Neues Mandat anlegen
-// ════════════════════════════════════════════════════════════
+// ════════════
 // SECTION: MANDATE & USER CREATION (createNewMandate, createNewUser)
-// ════════════════════════════════════════════════════════════
+// ════════════
 
 async function createNewMandate() {
   var firstName = (document.getElementById('nc-firstname')||{value:''}).value.trim();
@@ -8950,7 +8949,7 @@ function fanRangeSentence(year,p10Chf,p90Chf){
   var lo=formatCompactCHFAmount(p10Chf), hi=formatCompactCHFAmount(p90Chf), MIO=' Mio.';
   var isMio=function(t){return t.length>=MIO.length&&t.slice(-MIO.length)===MIO;};
   var c=appCurrency(),range=(isMio(lo)&&isMio(hi))?(c+' '+lo.slice(0,-MIO.length)+' und '+hi):(c+' '+lo+' und '+c+' '+hi);
-  return 'In 8 von 10 Verläufen liegt Ihr Vermögen '+y+' zwischen '+range+(range.slice(-1)==='.'?'':'.');
+  return y+' liegen der 10-%- und der 90-%-Wert Ihres Vermögens bei '+range+(range.slice(-1)==='.'?'':'.');
 }
 function fanSpreadLabelYs(ys,gap,top,bottom){
   var order=(ys||[]).map(function(y,i){return {y:Number(y),i:i};}).sort(function(a,b){return (a.y-b.y)||(a.i-b.i);});
@@ -9933,7 +9932,7 @@ function wireProjectionChartHoverSync(){
   }catch(e){/* defensiv */}
 }
 // AA-UX-NUMBERS-001: einheitliche Szenario-Namen fuer Faecher, Tabelle und
-// Aria. P10 ist keine Untergrenze (1 von 10 Verlaeufen liegt darunter).
+// Aria. P10 ist keine Untergrenze (Quantil, keine Haeufigkeit).
 function aaScenarioLabel(key){
   if(key==='p90')return 'Günstiges Szenario (P90)';
   if(key==='p10')return 'Ungünstiges Szenario (P10)';

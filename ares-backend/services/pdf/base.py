@@ -78,7 +78,9 @@ from core.depletion_display import depletion_note  # noqa: E402,F401
 # H-335 (27.12., dritte Fassung): Zielgroesse statt Risikomass bei max_return,
 # Vorsatz nur belegt, Gebuehrenherkunft ein Begriff, VV-/AB-Ueberpruefung,
 # US-Definition aus den Produktunterlagen, Liquiditaets-/Emittentenrisiko.
-ANLAGESTRATEGIE_TEMPLATE_VERSION = "ares.anlagestrategie.pdf.2026-12-27c"
+# H-340 (Codex 27.12.): Gebuehrenherkunft ohne unbelegte Vereinbarung
+# (Firmenvorgabe / Herkunft nicht dokumentiert), Quantile als Schwelle, VaR als Verlust.
+ANLAGESTRATEGIE_TEMPLATE_VERSION = "ares.anlagestrategie.pdf.2026-12-27d"
 
 
 def _stored_constraints(effective_constraints: object) -> dict | None:
@@ -788,7 +790,10 @@ class RisikoprofilData:
 # H-331 N8 (27.12., zweite Fassung): Ersatzreihen und Rueckschau statt
 # Produktabsaetzen (vorher 2026-12-27 H-327, davor 2026-12-26 PK-01).
 # H-335 (dritte Fassung): Ersatzreihe ohne Klammer, Liquiditaets-/Emittentenrisiko.
-BACKTEST_TEMPLATE_VERSION = "ares.backtest.pdf.2026-12-27c"
+# int4c (#1175 x H-331/H-335 x #1176 H-340): W4-2 Ergebnis zuerst, Jahresrenditen,
+# TE/IR, Anhang (2026-12-26), dritte Fassung der Ersatzreihen (2026-12-27c) und
+# SOLL-Seitentext bei Firmenvorgabe ohne Vertragsbehauptung (2026-12-27d).
+BACKTEST_TEMPLATE_VERSION = "ares.backtest.pdf.2026-12-29"
 
 
 @dataclass(frozen=True)
@@ -904,6 +909,17 @@ class BacktestData:
     # H-310a (f): typisierte Ablehnung des Backtests (``blocked`` des Ergebnisses:
     # reason_code, message, ...); ``None`` = gerechnet.
     blocked: Mapping[str, object] | None = None
+    # H-314 W4-2: Jahresrenditetabelle, feste Fenster und relative Kennzahlen
+    # (TE/IR/Differenz CAGR) aus dem Rechenkern (core.backtest_relative), wie API/App.
+    annual_table: Mapping[str, object] | None = None
+    windows: Mapping[str, object] | None = None
+    relative_metrics: Mapping[str, object] | None = None
+    # H-324 P1-2: Gleichwertigkeit netto (Beschriftung, nicht ausgewiesene Werte).
+    relative_comparison: Mapping[str, object] | None = None
+    # H-324 P1-1 (b): Staffel im Backtest (Kostenhinweis nennt sie und ihre Abzugsregel).
+    fee_schedule: Mapping[str, object] | None = None
+    # H-336 d: Staffel in anderer Waehrung nicht angewendet (Grund im Kopf).
+    fee_schedule_not_applied: Mapping[str, object] | None = None
 
 
 @runtime_checkable

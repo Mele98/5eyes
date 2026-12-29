@@ -9,7 +9,7 @@ Umrechnung in die Referenzwaehrung des Mandats ueber die CHF-Kreuzkurse aus
 """
 from __future__ import annotations
 
-import math
+import hashlib
 import sys
 from bisect import bisect_right
 from datetime import date as Date
@@ -24,6 +24,7 @@ from core.fee_agreement import (
     TENANT_VAT_SQL,
     FeeAgreementInvalid,
     fee_agreement_gaps,
+    fee_model_json_from_agreement,
     parse_fee_model_json,
     tenant_vat_from_row,
     tenant_vat_id,
@@ -33,11 +34,16 @@ from core.customer_terms import (
     ADVISOR_ACTION_LOAD_TOTAL_RETURN,
     ADVISOR_ACTION_RELOAD_SERIES,
     ADVISOR_ACTION_REVIEW_SERIES,
+    DAILY_JUMP_FX_TEXT,
+    DAILY_JUMP_SPLIT_SUSPECT_TEXT,
+    DAILY_SERIES_SPLICE_SYMBOL_TEXT,
     ch_date,
     fx_source_conflict_notice,
     price_source_conflict_notice,
     total_return_gap_text,
 )
+from core.fee_schedule import WealthFee, effective_fee_bps
+from core.customer_terms import year_end_unproven_text
 from core.reason_codes import DomainError, ReasonCode
 from core.risk_parameter_set import ReferenceDataPackageMissing
 from models.allocation import OptimizerPolicy, TargetAllocation
@@ -48,9 +54,22 @@ from services.market_data.return_provenance import (
     RETURN_BASIS_TR,
     proxy_neutral_name,
     proxy_series_kind,
+    is_trading_day,
     resolve_row_provenance,
+    series_source_symbol,
     total_return_gap,
+    series_calendar,
+    series_label,
+    year_end_unproven,
 )
+# Codex H-333 C-H333-02: Jahresentscheidung aus dem Handelskalender; ueber
+# dieses Modul fuer services.backtest_strategy verfuegbar.
+from services.backtest_year_coverage import calendar_blocked_years as coverage_calendar_blocked_years  # noqa: F401
+from services.backtest_year_coverage import daily_year_coverage  # noqa: F401
+from services.backtest_year_coverage import full_years as coverage_full_years  # noqa: F401
+from services.backtest_year_coverage import metrics_block_cause as coverage_metrics_block_cause  # noqa: F401
+from services.backtest_year_coverage import partial_years as coverage_partial_years  # noqa: F401
+from services.backtest_year_coverage import series_year_ends
 from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
 from services.recommendation_run_resolver import resolve_current_recommendation_run
 
@@ -165,8 +184,13 @@ def load_annual_return_rows(
         # BT-01: Waehrung/Basis je Zeile (explizite Spalten, sonst eindeutige
         # Ableitung aus der Quelle; unbekannt -> None -> Ablehnung).
         currency, basis = resolve_row_provenance(row)
-        by_year.setdefault(year, {})[key] = {"bps": bps, "currency": currency, "basis": basis,
-                                             "source": str(row.source or "")}
+        source = str(row.source or "")
+        by_year.setdefault(year, {})[key] = {
+            "bps": bps, "currency": currency, "basis": basis, "source": source,
+            # H-341 P2-D: automatisch abgerufene Zeile ohne Kalendernachweis
+            # (vor D1-12 mit der Datumsfaustregel geschrieben) -> unbelegt.
+            "year_end_unproven": year_end_unproven(source, getattr(row, "calendar_version", None)),
+        }
     if sub_assets:
         return by_year
     # Filter: nur vollständige Jahre (alle 5 Buckets vorhanden)
@@ -301,6 +325,13 @@ def convert_annual_returns(
                 )
             currencies.add(cell["currency"])
             bases.add(cell["basis"])
+    unproven = [(y, k) for y in years for k in keys if rows_by_year[y][k].get("year_end_unproven")]
+    if unproven:
+        raise BacktestBlocked(
+            ReasonCode.BACKTEST_YEAR_END_UNPROVEN,
+            year_end_unproven_text([(y, series_label(k)) for y, k in unproven]),
+            extra={"unproven": [{"year": y, "series": k} for y, k in unproven]},
+        )
     fx = _FxTable(db, currencies | {ref})
     out: list[tuple[int, dict[str, float]]] = []
     for y in years:
@@ -691,10 +722,12 @@ _SPLICE_TEXTS = {
     "provider": "Kurse verschiedener Anbieter",
     "basis": "Kurse mit und ohne Ausschüttungen",
     "adjustment": "bereinigte Kurse aus verschiedenen Abrufständen",
+    "symbol": DAILY_SERIES_SPLICE_SYMBOL_TEXT,
 }
 
 
-def daily_series_provenance(series: str, segments: Mapping[str, DailySegment]) -> dict:
+def daily_series_provenance(series: str, segments: Mapping[str, DailySegment], *,
+                            source: str | None = None) -> dict:
     """Herkunft einer Tagesreihe im Fenster: ``{"return_basis", "provider",
     "symbol", "adjustment_as_of", "first_date", "last_date"}``; Altbestand
     ohne Herkunft: alle Angaben None («Basis unbekannt», nichts geraten).
@@ -702,7 +735,13 @@ def daily_series_provenance(series: str, segments: Mapping[str, DailySegment]) -
     verschiedene Anbieter oder Basen, Altbestand neben belegten Zeilen, bei
     TR verschiedene Bereinigungsstaende (die Skala einer bereinigten Reihe
     gilt nur innerhalb eines Abrufstands). Ein solcher Befund steht als
-    ``BacktestBlocked`` unter ``"finding"`` (Herkunft dann unbekannt)."""
+    ``BacktestBlocked`` unter ``"finding"`` (Herkunft dann unbekannt).
+
+    H-343 (C-H343-04): das Symbol wird JE ZEILE geprueft, nie aus der ersten
+    Zeile uebernommen. Befund ``symbol``, wenn eine belegte Zeile kein Symbol
+    traegt, ein anderes als die Quelle ``source`` vorgibt oder -- ohne Vorgabe
+    der Quelle -- die Zeilen verschiedene Symbole tragen; an jeder Stelle der
+    Reihe, auch in der Mitte."""
     dates = sorted(segments)
     out = {"return_basis": None, "provider": None, "symbol": None, "adjustment_as_of": None,
            "first_date": dates[0] if dates else None, "last_date": dates[-1] if dates else None}
@@ -719,6 +758,8 @@ def daily_series_provenance(series: str, segments: Mapping[str, DailySegment]) -
         cause = "basis"
     elif not legacy and next(iter(kinds))[1] == RETURN_BASIS_TR and len({seg[2] for seg in segments.values()}) > 1:
         cause = "adjustment"
+    elif not legacy and _symbol_mismatch(segments, series_source_symbol(source)):
+        cause = "symbol"
     if cause is not None:
         # H-328 P2-1: Befund statt sofortiger Sperre -- sperren nur Reihen mit
         # Gewicht (``daily_series_blocked``); Herkunft dann «unbekannt».
@@ -732,9 +773,20 @@ def daily_series_provenance(series: str, segments: Mapping[str, DailySegment]) -
     return out
 
 
+def _symbol_mismatch(segments: Mapping[str, DailySegment], expected: str | None) -> bool:
+    """H-343 (C-H343-04): je Zeile -- fehlendes Symbol, Abweichung von der
+    Vorgabe der Quelle oder (ohne Vorgabe) mehr als ein Symbol."""
+    symbols = [seg[3] for seg in segments.values()]
+    if any(sym is None for sym in symbols):
+        return True
+    if expected is not None:
+        return any(sym != expected for sym in symbols)
+    return len(set(symbols)) > 1
+
+
 def _splice_blocked(series: str, segments: Mapping[str, DailySegment], cause: str) -> BacktestBlocked:
     key = {"legacy_mixed": lambda g: (g[0] is None or g[1] is None), "provider": lambda g: g[0],
-           "basis": lambda g: g[1], "adjustment": lambda g: g[2]}[cause]
+           "basis": lambda g: g[1], "adjustment": lambda g: g[2], "symbol": lambda g: g[3]}[cause]
     parts: list[dict] = []
     for d in sorted(segments):
         k = key(segments[d])
@@ -777,7 +829,11 @@ DAILY_JUMP_THRESHOLDS: dict[str, float] = {
 # Jahresausschuettungen, ohne einen Bereinigungssprung zu verdecken.
 DAILY_JUMP_DISTRIBUTION_TOLERANCE = 0.03
 # Wechselkurse: geprueft JE BEIN (Kurs der Waehrung gegen CHF), nie auf dem
-# Kreuzkurs, symmetrisch in Log-Rendite |ln r| <= ln(1.30) (−23.1 % / +30 %).
+# Kreuzkurs, symmetrisch als Faktor 1.3 in beide Richtungen: Sperre, wenn
+# max(a, b) / min(a, b) > 13/10, d. h. Anstieg ueber +30 % oder Rueckgang ueber
+# 1 - 10/13 = 23.0769... % (Kehrwert, nicht 23 %). H-343 (C-H343-02): exakt
+# als Ganzzahlvergleich auf den Festkommakursen (x10000), ``fx_leg_jump``;
+# frueher Gleitkomma-Logarithmus, der 13'000 -> 10'000 am Rand sperrte.
 # Die groesste Tagesbewegung einer Hauptwaehrung gegen CHF seit 1971 ist die
 # Aufhebung des Mindestkurses am 15.1.2015 (Schlusskurse 15./16.1.2015:
 # EURCHF 1.2008 -> 0.9942 = ln −0.189, USDCHF 1.01893 -> 0.8544 = ln −0.176;
@@ -785,25 +841,39 @@ DAILY_JUMP_DISTRIBUTION_TOLERANCE = 0.03
 # EUR-Mandats mit CHF-Reihen bewegte sich +20.8 % -- ein echter Markttag,
 # kein Datenfehler (Pruefer A1177 A2). Ein groesserer Schritt eines Beins ist
 # ein Datenfehler (z. B. vertauschte Quotierung) -> Sperre.
-DAILY_FX_LEG_LOG_THRESHOLD = math.log(1.30)
-# Uebliche Split- und Zusammenlegungsverhaeltnisse (Rohkursverhaeltnis nach/vor).
-_SPLIT_RATIOS = (1 / 10, 1 / 5, 1 / 4, 1 / 3, 1 / 2, 2 / 3, 3 / 2, 2.0, 3.0, 4.0, 5.0, 10.0)
-# H-328 P2-7: ein unbereinigter Split trifft das Verhaeltnis im Rohkurs genau
-# (bis auf die Rundung auf Rappen); eine Marktbewegung von z. B. −33 % trifft
-# 2:3 nur zufaellig so genau. Toleranz: 0.05 % oder die Rundung zweier
-# Rohkurse (2 Rp. auf den kleineren Kurs), was groesser ist.
-SPLIT_RATIO_TOLERANCE = 0.0005
+DAILY_FX_LEG_JUMP_FACTOR = (13, 10)  # Faktor 1.3 als Bruch (Zaehler, Nenner)
+
+
+def fx_leg_jump(prev_x10000: int, cur_x10000: int) -> bool:
+    """H-343 (C-H343-02): ``True``, wenn sich ein positiver Festkommakurs
+    (x10000) an einem Tag um mehr als den Faktor 13/10 aendert -- exakt
+    ``10 * max(a, b) > 13 * min(a, b)``, in beide Richtungen gleich."""
+    num, den = DAILY_FX_LEG_JUMP_FACTOR
+    a, b = int(prev_x10000), int(cur_x10000)
+    return den * max(a, b) > num * min(a, b)
+
+
+# Uebliche Split- und Zusammenlegungsverhaeltnisse (Rohkursverhaeltnis
+# nach/vor) als Bruch p/q.
+_SPLIT_RATIOS: tuple[tuple[int, int], ...] = (
+    (1, 10), (1, 5), (1, 4), (1, 3), (1, 2), (2, 3), (3, 2), (2, 1), (3, 1), (4, 1), (5, 1), (10, 1))
+# H-343 (C-H343-03): Splitverdacht nur, wenn die Rundungsintervalle beider
+# Rohkurse (je +-0.5 der kleinsten Kurseinheit, Rappen) ein Paar im exakten
+# Verhaeltnis p/q enthalten: es gibt alt' in [alt-1/2, alt+1/2] und neu' in
+# [neu-1/2, neu+1/2] mit q*neu' = p*alt' genau dann, wenn
+# 2*|q*neu - p*alt| <= p + q (Ganzzahlvergleich, keine Mindesttoleranz).
+# Ohne Beleg eines Split-Ereignisses heisst das Ergebnis Splitverdacht.
 DAILY_JUMP_POLICY_VERSION = (
-    "daily-jump-check.v2:eq15,bd6,re25,alt15,liq2;fx-leg-vs-chf-log130;dist3;"
-    "split-exact(5bp|2rp);raw-close-confirmation;weighted-series-only"
+    "daily-jump-check.v3:eq15,bd6,re25,alt15,liq2;fx-leg-vs-chf-factor13/10-int;dist3;"
+    "split-suspect-rounding-interval-int;raw-close-confirmation;weighted-series-only;symbol-per-row"
 )
 
 
 def _split_like(raw_prev: int, raw_cur: int) -> bool:
-    """Rohkursverhaeltnis trifft ein Split-Verhaeltnis genau (P2-7)."""
-    ratio = raw_cur / raw_prev
-    tolerance = max(SPLIT_RATIO_TOLERANCE, 2.0 / min(raw_prev, raw_cur))
-    return any(abs(ratio / r - 1.0) <= tolerance for r in _SPLIT_RATIOS)
+    """Splitverdacht (H-343 C-H343-03): die Rundungsintervalle beider
+    Rohkurse schneiden ein Split-Verhaeltnis p/q, exakt in Ganzzahlen."""
+    alt, neu = int(raw_prev), int(raw_cur)
+    return any(2 * abs(q * neu - p * alt) <= p + q for p, q in _SPLIT_RATIOS)
 
 
 def _check_jump(series: str, d_prev: str, d_cur: str, ratio: float,
@@ -816,7 +886,7 @@ def _check_jump(series: str, d_prev: str, d_cur: str, ratio: float,
     if raw_ratio is None:
         cause = "raw_close_missing"
     elif _split_like(raw_prev, raw_cur):
-        cause = "split"
+        cause = "split_suspect"
     elif abs(ratio / raw_ratio - 1.0) > DAILY_JUMP_DISTRIBUTION_TOLERANCE:
         cause = "adjustment_jump"
     else:
@@ -831,10 +901,9 @@ def _check_jump(series: str, d_prev: str, d_cur: str, ratio: float,
 
 _JUMP_TEXTS = {
     "raw_close_missing": "ohne belegten Rohkurs (Altbestand), daher nicht als Marktbewegung prüfbar",
-    "split": "im Verhältnis eines Aktiensplits, der in der Reihe nicht bereinigt ist",
+    "split_suspect": DAILY_JUMP_SPLIT_SUSPECT_TEXT,
     "adjustment_jump": "ohne entsprechende Bewegung des Rohkurses (Bereinigungssprung, keine Marktbewegung)",
-    "fx_jump": "über der Schranke für Wechselkurse gegen CHF (mehr als −23 % bzw. +30 % an einem Tag; "
-               "Datenfehler, keine Marktbewegung)",
+    "fx_jump": DAILY_JUMP_FX_TEXT,
 }
 
 
@@ -854,6 +923,54 @@ def _jump_blocked(series: str, d_prev: str, d_cur: str, ratio: float, cause: str
                "move_bps": exact_bps(ratio - 1.0),
                "raw_move_bps": exact_bps(raw_ratio - 1.0) if raw_ratio is not None else None},
     )
+def _value_at_own_year_end(
+    days: list[Date],
+    by_class: dict[str, dict[str, int]],
+    venues: Mapping[str, str],
+    valid_from: Mapping[str, Date],
+) -> tuple[list[Date], dict[str, dict[str, str]], dict[int, list[str]]]:
+    """H-345 N6: jede Reihe an ihrem EIGENEN letzten Handelstag L_i(Y) bewerten
+    (letzter Bewertungskurs je Instrument am Periodenende), statt fuer alle
+    Reihen einen gemeinsamen Tag zu verlangen.
+
+    Schliessen die Kalender das Jahr an verschiedenen Tagen (z. B. SIX am
+    30.12., NYSE oder ein Fonds mit Bewertung per 31.12. am 31.12.), ist der
+    Jahresschluss der Achse E(Y) = spaetester L_i(Y). Eine Reihe mit frueherem
+    L_i(Y) traegt an E(Y) ihren Kurs vom L_i(Y) -- nur wenn sie an L_i(Y)
+    selbst einen Kurs hat und zwischen L_i(Y) und E(Y) keinen abweichenden
+    (sonst Widerspruch, das Jahr wird Teiljahr). Nichts wird geraten: fehlt
+    ein eigener Jahresendkurs, bleibt die Achse unveraendert und die
+    Jahresentscheidung macht das Jahr zum Teiljahr.
+
+    Returns (Tagesachse, {Jahr: {Reihe: Bewertungstag}}, {Jahr: [Reihen mit
+    Widerspruch]})."""
+    present = set(days)
+    valuation: dict[str, dict[str, str]] = {}
+    conflicts: dict[int, list[str]] = {}
+    for year in sorted({d.year for d in days}):
+        own, _why = series_year_ends(venues, year, valid_from)
+        if not own:
+            continue
+        end = max(own.values())
+        if all(d == end for d in own.values()):
+            continue
+        if any(own[b].isoformat() not in by_class[b] for b in own):
+            continue
+        clash = sorted(
+            b for b, last in own.items() if last < end
+            and any(by_class[b].get(iso) not in (None, by_class[b][last.isoformat()])
+                    for iso in (Date.fromordinal(n).isoformat()
+                                for n in range(last.toordinal() + 1, end.toordinal() + 1)))
+        )
+        if clash:
+            conflicts[year] = clash
+            continue
+        end_iso = end.isoformat()
+        for b, last in own.items():
+            by_class[b].setdefault(end_iso, by_class[b][last.isoformat()])
+        present.add(end)
+        valuation[str(year)] = {b: own[b].isoformat() for b in sorted(own)}
+    return sorted(present), valuation, conflicts
 
 
 def load_daily_returns_series(
@@ -953,6 +1070,30 @@ def load_daily_returns_series(
             all_common.append(Date.fromisoformat(ds))
         except ValueError:
             continue
+    # H-341 P1-1 (Tagesmodus): Ein Kurs an einem Tag, an dem die Plaetze ALLER
+    # Reihen laut Kalender geschlossen sind, ist kein Handelstag, wenn keine
+    # Reihe sich gegenueber dem Vortag bewegt (Anbieter fuehren z. B. den SMI
+    # am geschlossenen 24. und 31.12. mit dem Vortageskurs). Er wird entfernt
+    # und vermerkt. Bewegt sich eine Reihe, bleibt der Tag: die
+    # Jahresentscheidung macht das Jahr dann zum Teiljahr (nie still verworfen).
+    calendars = {b: series_calendar(chosen_source[b]) for b in BUCKETS}
+    venues = {b: (c.calendar if c else None) for b, c in calendars.items()}
+    valid_from = {b: c.valid_from for b, c in calendars.items() if c and c.valid_from}
+    non_session_ignored: list[str] = []
+    if all(venues.values()):
+        kept: list[Date] = []
+        for d in all_common:
+            closed = all(is_trading_day(v, d) is False for v in venues.values())
+            if closed and kept and all(by_class[b][d.isoformat()] == by_class[b][kept[-1].isoformat()]
+                                       for b in BUCKETS):
+                non_session_ignored.append(d.isoformat())
+                continue
+            kept.append(d)
+        all_common = kept
+        all_common, year_end_valuation, year_end_conflicts = _value_at_own_year_end(
+            all_common, by_class, venues, valid_from)
+    else:
+        year_end_valuation, year_end_conflicts = {}, {}
     dated = [
         d for d in all_common
         if (start_year is None or d.year >= int(start_year))
@@ -975,11 +1116,21 @@ def load_daily_returns_series(
     # H-328 P0-1a: Herkunft je Reihe im verwendeten Fenster; Segmente
     # verschiedener Basis, Anbieter oder Bereinigungsstaende -> Ablehnung.
     window_lo, window_hi = dated[0].isoformat(), dated[-1].isoformat()
+    # int4c I-5 (H-349 P2-INT-1): am fortgeschriebenen Jahresschluss E(Y)
+    # (H-345 N6) hat eine Reihe mit frueherem L_i(Y) keinen eigenen Kurs; Rohkurs
+    # und Datum fuer die Sprungpruefung sind die ihres letzten Handelstags.
+    own_day = {b: {} for b in BUCKETS}
+    for per_series in year_end_valuation.values():
+        end_iso = max(per_series.values())
+        for b, own_iso in per_series.items():
+            if own_iso != end_iso:
+                own_day[b][end_iso] = own_iso
     segments = {
-        b: {d: seg for d, seg in provenance_by_source[(b, chosen_source[b])].items() if window_lo <= d <= window_hi}
+        b: {d: seg for d, seg in provenance_by_source[(b, chosen_source[b])].items()
+            if own_day[b].get(window_lo, window_lo) <= d <= window_hi}
         for b in BUCKETS
     }
-    daily_provenance = {b: daily_series_provenance(b, segments[b]) for b in BUCKETS}
+    daily_provenance = {b: daily_series_provenance(b, segments[b], source=chosen_source[b]) for b in BUCKETS}
 
     # FX-Reihen für alle benötigten Nicht-CHF-Währungen laden
     ref = str(reference_currency or CHF).upper()
@@ -1007,6 +1158,12 @@ def load_daily_returns_series(
             raise _fx_missing(ccy, ref, f"keine Tageskursreihe {ccy}/CHF")
         converted[b] = ccy
 
+    def _to_chf_x10000(ccy: str, d_iso: str) -> int | None:
+        """Festkommakurs (x10000) des Speichers; ``rate_by_date`` traegt ihn
+        als ganzzahligen Speicherwert / 10000, die Rundung stellt ihn exakt her."""
+        rate = _to_chf(ccy, d_iso)
+        return int(round(rate * 10000)) if rate else None
+
     def _to_chf(ccy: str, d_iso: str) -> float | None:
         if ccy == CHF:
             return 1.0
@@ -1031,10 +1188,10 @@ def load_daily_returns_series(
     def _leg_finding(leg: str, d_prev: str, d_cur: str) -> BacktestBlocked | None:
         key = (leg, d_cur)
         if key not in leg_findings:
-            prev, cur = _to_chf(leg, d_prev), _to_chf(leg, d_cur)
-            ratio = cur / prev if prev and cur else 1.0
-            leg_findings[key] = (_jump_blocked(f"fx:{leg}/CHF", d_prev, d_cur, ratio, "fx_jump")
-                                 if abs(math.log(ratio)) > DAILY_FX_LEG_LOG_THRESHOLD else None)
+            prev, cur = _to_chf_x10000(leg, d_prev), _to_chf_x10000(leg, d_cur)
+            jump = bool(prev and cur) and fx_leg_jump(prev, cur)
+            leg_findings[key] = (_jump_blocked(f"fx:{leg}/CHF", d_prev, d_cur, cur / prev, "fx_jump")
+                                 if jump else None)
         return leg_findings[key]
 
     anchor = dated[0]
@@ -1072,7 +1229,8 @@ def load_daily_returns_series(
                         findings.setdefault(b, []).append(leg_finding)
             native_ratio = p_cur / p_prev
             if abs(native_ratio - 1.0) > DAILY_JUMP_THRESHOLDS[b]:
-                check = _check_jump(b, d_prev, d_cur, native_ratio, segments[b])
+                check = _check_jump(b, own_day[b].get(d_prev, d_prev), own_day[b].get(d_cur, d_cur),
+                                    native_ratio, segments[b])
                 if "finding" in check:
                     findings.setdefault(b, []).append(check.pop("finding"))
                 jump_checks.append(check)
@@ -1095,8 +1253,25 @@ def load_daily_returns_series(
                "series_findings": {b: [f.as_detail() for f in fs] for b, fs in findings.items()},
                # dieselben Befunde als Ausnahme (nur intern, nicht im Ergebnis).
                "series_blockers": {b: list(fs) for b, fs in findings.items()},
+               # Codex H-333 C-H333-02: Eingaben der Jahresentscheidung
+               # (services.backtest_year_coverage) -- Handelsplatz je Reihe und
+               # die Tage mit erfasstem Devisenkurs je benoetigter Waehrung.
+               "trading_venues": venues,
+               "valuation_calendar_valid_from": valid_from,
+               "non_session_dates_ignored": non_session_ignored,
+               # H-345 N6: Bewertungstag je Reihe an Jahresenden mit
+               # verschiedenen letzten Handelstagen, und Widersprueche.
+               "year_end_valuation": year_end_valuation,
+               "year_end_conflicts": year_end_conflicts,
+               # H-334 P2-2: nur Waehrungen, die in die Umrechnung eingehen
+               # (``_fx_at``: Notierungswaehrung und, falls umgerechnet wird,
+               # die Referenzwaehrung gegen CHF).
+               "fx_observed_dates": {c: frozenset(fx_series[c][0])
+                                     for c in sorted(set(converted.values())
+                                                     | (({ref} - {CHF}) if converted else set()))
+                                     if c != CHF},
                # H-328: wie im Jahresmodus, Zeitraum = erster/letzter Kurstag.
-               **_daily_total_return_fields(daily_provenance)}
+               **_daily_total_return_fields(daily_provenance, segments)}
     return (anchor, series, fx_meta)
 
 
@@ -1161,13 +1336,23 @@ def load_event_fx(db: Session, currencies: Iterable[str], dates: Iterable[str]) 
             continue
         out.setdefault(str(currency), {}).setdefault(str(source or ""), {})[str(price_date)] = rate
     return out
-def _daily_total_return_fields(daily_provenance: Mapping[str, Mapping[str, Any]]) -> dict:
+
+
+def _daily_total_return_fields(daily_provenance: Mapping[str, Mapping[str, Any]],
+                               segments: Mapping[str, Mapping[str, DailySegment]] | None = None) -> dict:
+    """H-343 (C-H343-04): die Positivliste «Kursrendite = Gesamtrendite» gilt
+    JE ZEILE (Anbieter, Symbol, Basis der Zeile), nie nach der ersten Zeile;
+    die schwerste Ursache einer Zeile gilt fuer die Reihe."""
     gaps: dict[str, dict[str, list[str]]] = {}
     pr_equals_tr: list[str] = []
     for b in BUCKETS:
         prov = daily_provenance[b]
         gap = total_return_gap(prov.get("return_basis"), b, provider=prov.get("provider"),
                                symbol=prov.get("symbol"))
+        if prov.get("return_basis") is not None and segments is not None:
+            row_gaps = {total_return_gap(seg[1], b, provider=seg[0], symbol=seg[3])
+                        for seg in segments.get(b, {}).values()}
+            gap = next((g for g in _GAP_ORDER if g in row_gaps), None)
         if gap is not None:
             gaps[b] = {gap: [str(prov.get("first_date") or ""), str(prov.get("last_date") or "")]}
         elif prov.get("return_basis") == RETURN_BASIS_PR:
@@ -1297,6 +1482,11 @@ FEE_SOURCE_FIRM_POLICY = "firm_current_policy"
 # Prognose, nie die heutige Policy); fehlt sie, bleibt der Backtest brutto.
 FEE_SOURCE_STRATEGY_BASIS = "strategy_cost_basis"
 FEE_SOURCE_STRATEGY_BASIS_MISSING = "strategy_cost_basis_not_recorded"
+# H-314 W4-3 / H-324 P1-1 (b): die Staffel wirkt im Backtest pfadabhaengig
+# (``resolve_fee_terms``). Dieser Grund bleibt nur fuer eine Strategie, deren
+# gespeicherte Kostenbasis die Staffel noch nicht abbildete (vor H-324
+# berechnet) bzw. deren Vereinbarung seither geaendert wurde: brutto, mit Grund.
+FEE_SOURCE_SCHEDULE_NOT_MODELLED = "fee_schedule_not_modelled"
 BACKTEST_COST_BASIS_NOT_RECORDED_TEXT = (
     "Kostenbasis der Strategie nicht gespeichert (Strategie vor der Kostenbindung berechnet): "
     "Backtest vor Gebühren; nie die heutige Gebührenvereinbarung der Firma. Strategie neu berechnen."
@@ -1341,12 +1531,25 @@ def fee_agreement_annual_components(
 def resolve_fee_agreement(
     db: Session, mandate: Any = None, target_allocation_id: Any = None,
 ) -> tuple[list[dict[str, Any]] | None, str | None]:
+    """(Komponenten, Herkunft) wie ``resolve_fee_terms`` (eine Staffel hat
+    keine festen Komponenten: ``None`` mit der Herkunft der Vereinbarung)."""
+    components, source, _schedule = resolve_fee_terms(db, mandate, target_allocation_id)
+    return components, source
+
+
+def resolve_fee_terms(
+    db: Session, mandate: Any = None, target_allocation_id: Any = None,
+) -> tuple[list[dict[str, Any]] | None, str | None, dict[str, Any] | None]:
     """(Komponenten, Herkunft). Herkunft ``FEE_SOURCE_MANDATE_RUN`` (Lauf der
     aktuellen Soll-Allokation des Mandats; dessen eingefrorene Vereinbarung,
     sonst die Fassung seiner Policy), ``FEE_SOURCE_STRATEGY_BASIS`` (Soll-Allokation
     ohne Lauf: ihre gespeicherte Kostenbasis, H-318a F-1; fehlt sie:
     ``(None, FEE_SOURCE_STRATEGY_BASIS_MISSING)``) oder ``FEE_SOURCE_FIRM_POLICY``
-    (ohne Mandat/Soll-Allokation). Unvollständige Vereinbarung -> (None, None)."""
+    (ohne Mandat/Soll-Allokation). Unvollständige Vereinbarung -> (None, None).
+
+    Dritter Wert (H-324 P1-1 b): die kanonische Vereinbarung mit Staffel
+    (``core.fee_schedule.WealthFee``), sonst ``None``; die Komponenten sind
+    dann ``None`` (die Staffel wirkt auf das Pfadvermoegen jedes Jahres)."""
     raw, source = None, None
     if mandate is not None and target_allocation_id:
         run = resolve_current_recommendation_run(db, getattr(mandate, "id", None), target_allocation_id)
@@ -1357,7 +1560,7 @@ def resolve_fee_agreement(
                 policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.id == run.policy_id).first()
                 raw = getattr(policy, "fee_model_json", None)
         if source is None:
-            return _strategy_basis_components(db, target_allocation_id)
+            return _strategy_basis_terms(db, target_allocation_id)
     if source is None:
         policy = (
             db.query(OptimizerPolicy)
@@ -1366,12 +1569,48 @@ def resolve_fee_agreement(
             .first()
         )
         raw, source = getattr(policy, "fee_model_json", None), FEE_SOURCE_FIRM_POLICY
+    schedule = _schedule_agreement(raw)
+    if schedule is not None:
+        return None, source, schedule
     components = _annual_components(raw)
-    return (components, source) if components is not None else (None, None)
+    return (components, source, None) if components is not None else (None, None, None)
+
+
+def schedule_fee_terms(agreement: Mapping[str, Any], start_rappen: int,
+                       vat_rate_bps: int | None) -> tuple[list[dict[str, Any]], Any]:
+    """H-324 P1-1 (b): (Komponenten auf dem Startvermoegen, Gebuehrenfunktion).
+
+    Die Gebuehrenfunktion (``WealthFee``) wirkt jedes Jahr auf das Vermoegen
+    des Pfads am Jahresende vor Gebuehr (Konvention wie der lineare Satz);
+    die Komponenten nennen die linearen Saetze und die Staffelzeile mit dem
+    effektiven Rest auf ``start_rappen`` (Summe = c_eff(V0), exkl. MWST),
+    nur fuer Audit und Texte."""
+    rates = agreement.get("rates") or {}
+    labels = {key: label for key, _kind, label in FEE_FIELDS}
+    components = [{"key": k, "label": labels[k], "bps": int(rates[k])}
+                  for k in ANNUAL_FEE_KEYS if k in rates and int(rates[k]) > 0]
+    effective = int(effective_fee_bps(agreement, int(start_rappen)) or 0)
+    applies_to = str(agreement["schedule"]["applies_to"])
+    components.append({"key": applies_to, "label": f"{labels[applies_to]} (Staffel, effektiv)",
+                       "bps": max(0, effective - sum(c["bps"] for c in components))})
+    # Audit-Satz in ganzen bp inkl. MWST (eine Rundung, H-324 P2-1).
+    audit = int(effective_fee_bps(agreement, int(start_rappen), vat_rate_bps) or 0)
+    return components, WealthFee(agreement, vat_rate_bps, audit_bps=audit)
+
+
+def _schedule_agreement(raw: Any) -> dict[str, Any] | None:
+    """Vollstaendige Vereinbarung mit Staffel (kanonisch), sonst ``None``."""
+    try:
+        agreement = parse_fee_model_json(raw, allow_legacy=True)
+    except FeeAgreementInvalid:
+        return None
+    if not agreement or not agreement.get("schedule") or fee_agreement_gaps(agreement):
+        return None
+    return agreement
 
 
 
-def _strategy_basis_components(db: Session, target_allocation_id: Any) -> tuple[list | None, str | None]:
+def _strategy_basis_terms(db: Session, target_allocation_id: Any) -> tuple[list | None, str | None, dict | None]:
     """H-318a F-1: Kostenbasis der Strategie -- ``mandate_cost_basis`` der
     Soll-Allokation (H-310c, dieselbe Quelle wie die Prognose), bei Altbestand
     ohne Basis die Policy-Version der Soll-Allokation; nie die heutige Policy.
@@ -1388,17 +1627,41 @@ def _strategy_basis_components(db: Session, target_allocation_id: Any) -> tuple[
         # Altbestand ohne gespeicherte Basis: die Policy-Version, an der die
         # Strategie haengt (nicht die heutige); ohne sie brutto mit Grund.
         policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.id == getattr(ta, "policy_id", None)).first()
+        schedule = _schedule_agreement(getattr(policy, "fee_model_json", None)) if policy is not None else None
+        if schedule is not None:  # H-324 P1-1 (b): Staffel der Policy-Version der Strategie
+            return None, FEE_SOURCE_STRATEGY_BASIS, schedule
         components = _annual_components(getattr(policy, "fee_model_json", None)) if policy is not None else None
         if components is not None:
-            return components, FEE_SOURCE_STRATEGY_BASIS
-        return None, FEE_SOURCE_STRATEGY_BASIS_MISSING
+            return components, FEE_SOURCE_STRATEGY_BASIS, None
+        return None, FEE_SOURCE_STRATEGY_BASIS_MISSING, None
     if basis.get("status") != "net_of_mandate_fees":
-        return None, None  # gespeichert brutto (keine/ungueltige Vereinbarung): wie die Prognose
+        if basis.get("reason_code") == "FORECAST_FEE_SCHEDULE_NOT_MODELLED":
+            # H-324 P2-3: Staffel vor ihrer Abbildung gespeichert -> eigener Grund.
+            return None, FEE_SOURCE_SCHEDULE_NOT_MODELLED, None
+        if basis.get("reason_code") != "FEE_SCHEDULE_CURRENCY_MISMATCH":
+            return None, None, None  # gespeichert brutto (keine/ungueltige Vereinbarung): wie die Prognose
+        # H-329 N1: Staffel in anderer Waehrung -- die Staffel weiterreichen, der
+        # Backtest weist sie mit Grund ab (brutto), wie die Prognose.
+    if isinstance(basis.get("fee_schedule"), Mapping) or basis.get("reason_code") == "FEE_SCHEDULE_CURRENCY_MISMATCH":
+        # H-324 P1-1 (b): gespeichert ist der Ersatzsatz der Prognose; der
+        # Backtest rechnet die Staffel selbst -- aus der Policy-Fassung der
+        # Strategie, nur wenn sie die gespeicherte Vereinbarung ist (Pruefwert).
+        policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.id == getattr(ta, "policy_id", None)).first()
+        raw = getattr(policy, "fee_model_json", None)
+        schedule = _schedule_agreement(raw)
+        canonical = fee_model_json_from_agreement(schedule) if schedule is not None else None
+        if canonical is None or _sha256(canonical) != basis.get("fee_agreement_sha256"):
+            return None, FEE_SOURCE_SCHEDULE_NOT_MODELLED, None
+        return None, FEE_SOURCE_STRATEGY_BASIS, schedule
     components = [
         {"key": str(c["key"]), "label": str(c["label"]), "bps": int(c["rate_bps"])}
         for c in basis.get("components") or [] if isinstance(c, Mapping) and int(c.get("rate_bps") or 0) > 0
     ]
-    return components, FEE_SOURCE_STRATEGY_BASIS
+    return components, FEE_SOURCE_STRATEGY_BASIS, None
+
+
+def _sha256(text_value: str) -> str:
+    return hashlib.sha256(text_value.encode("utf-8")).hexdigest()
 
 
 def _annual_components(raw: Any) -> list[dict[str, Any]] | None:
@@ -1407,6 +1670,10 @@ def _annual_components(raw: Any) -> list[dict[str, Any]] | None:
     except FeeAgreementInvalid:
         return None
     if not agreement or fee_agreement_gaps(agreement):
+        return None
+    if agreement.get("schedule"):
+        # H-314 W4-3: eine Staffel ist kein linearer Satz -- hier nie still
+        # ohne sie (der Backtest liest sie ueber ``resolve_fee_terms``).
         return None
     rates = agreement.get("rates") or {}
     labels = {key: label for key, _kind, label in FEE_FIELDS}

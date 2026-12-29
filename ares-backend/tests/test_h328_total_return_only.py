@@ -135,8 +135,10 @@ def _daily_all(SF, bonds_prov, gold_prov=None):
     for cls in DE:
         prov = bonds_prov if cls == "Obligationen" else (gold_prov if cls == "Alternative" and gold_prov
                                                           else {**TR_PROV, "symbol": cls})
+        # H-343 (C-H343-04): Quelle und Symbol je Zeile stimmen ueberein.
+        source = f"backfill:{prov['symbol']}" if prov.get("symbol") else "backfill:X"
         _rows(SF, cls, [(d, 100_00 + i, {"raw_close_rappen": 100_00 + i}) for i, d in enumerate(DAYS3)],
-              **prov)
+              source=source, **prov)
 
 
 @pytest.mark.parametrize("prov,cause", [

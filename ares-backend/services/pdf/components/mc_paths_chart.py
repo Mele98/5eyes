@@ -42,6 +42,16 @@ from services.pdf.components.advisory_palette import (
 )
 from core.depletion_display import fan_depletion_note, fan_depletion_points  # noqa: F401 (H-318c, Re-Export)
 from core.depletion_display import depletion_by_end_text, fan_axis_tick_indices, fan_axis_tick_text, fan_axis_year_labels  # H-321 P2-3, H-325
+from core.customer_terms import (  # H-338 N1 / C-H340-01
+    FAN_ABOVE_SCALE_LABEL_TEXT,
+    FAN_BAND_INNER_LEGEND_TEXT,
+    FAN_BAND_LEGACY_LEGEND_TEXT,
+    FAN_BAND_OUTER_LEGEND_TEXT,
+    FAN_KEY_ABOVE_SCALE_TEXT,
+    FAN_KEY_UNNAMED_GOAL_TEXT,
+    FAN_LEGEND_ABOVE_SCALE_KEYED_TEXT,
+    FAN_LEGEND_ABOVE_SCALE_LABELLED_TEXT,
+)
 from core.goal_metric_contract import goal_status_fields
 from services.pdf.components.goal_classification import classify_goals
 from services.pdf.components.swiss_numbers import format_chf_rappen
@@ -79,20 +89,33 @@ def build_mc_paths_drawing(
     H-330 R1: Finden die Namen der Ziele keinen freien Platz (Text auf Text,
     auf einer Achsenmarke oder ausserhalb der Flaeche), stehen im Faecher
     Nummern und die Namen in einem Schluessel unter der Achse.
+
+    H-338 N2/N3: Stufen in fester Reihenfolge -- Namen, Nummern, dann Nummern
+    benachbarter Zielpunkte zusammengefasst («3–5»), mit wachsendem Abstand.
+    Gewaehlt wird die erste Stufe ohne harten (Text auf Text, Achsenmarke,
+    ausserhalb) und ohne weichen Konflikt (fremder Zielpunkt verdeckt,
+    Fuehrungslinien kreuzen sich oder laufen durch einen Text, Linie zu lang);
+    gibt es keine, die mit den wenigsten harten, dann weichen Konflikten.
     """
-    built = _build_mc_paths_drawing(paths, goals, width_mm=width_mm, height_mm=height_mm,
-                                    currency=currency, numbered=False)
-    if built is None:
-        return None
-    drawing, conflicts = built
-    if conflicts:
-        drawing, _ = _build_mc_paths_drawing(paths, goals, width_mm=width_mm, height_mm=height_mm,
-                                             currency=currency, numbered=True)
-    return drawing
+    best = None
+    for numbered, merge in PLACEMENT_STAGES:
+        built = _build_mc_paths_drawing(paths, goals, width_mm=width_mm, height_mm=height_mm,
+                                        currency=currency, numbered=numbered, merge_mm=merge)
+        if built is None:
+            return None
+        drawing, hard, soft = built
+        if not hard and not soft:
+            return drawing
+        if best is None or (hard, soft) < best[1:]:
+            best = (drawing, hard, soft)
+    return best[0]
 
 
-def _build_mc_paths_drawing(paths, goals, *, width_mm, height_mm, currency, numbered: bool):
-    """Ein Durchgang: (Drawing, Anzahl Beschriftungen mit Konflikt) oder None."""
+def _build_mc_paths_drawing(paths, goals, *, width_mm, height_mm, currency, numbered: bool,
+                            merge_mm: float | None = None):
+    """Ein Durchgang: (Drawing, harte Konflikte, weiche Konflikte) oder None.
+    ``merge_mm``: im Nummern-Modus aufeinanderfolgende Nummern, deren Punkte
+    hoechstens so viele Millimeter auseinander liegen, zusammenfassen."""
     if not paths or paths.get("data_pending"):
         return None
 
@@ -136,7 +159,8 @@ def _build_mc_paths_drawing(paths, goals, *, width_mm, height_mm, currency, numb
     # "CHF 12.25 Mio." nicht abgeschnitten wird.
     widest_tick = max(stringWidth(format_y_tick(v), FONT_SANS_TABULAR, 7) for v in y_tick_values)
     pad_left = max(17.5 * mm, widest_tick + 5 * mm)
-    key_lines = _goal_key_lines(classifications, goal_by_id, width - pad_left - pad_right) if numbered else []
+    rows = _goal_rows(classifications, goal_by_id, max_value, currency)
+    key_lines = _goal_key_lines(rows, width - pad_left - pad_right) if numbered else []
     pad_bottom += KEY_LINE_HEIGHT * max(0, len(key_lines) - 1)
     plot_w = width - pad_left - pad_right
     plot_h = height - pad_top - pad_bottom
@@ -197,19 +221,10 @@ def _build_mc_paths_drawing(paths, goals, *, width_mm, height_mm, currency, numb
     pending_labels: list[dict[str, Any]] = []
     goal_line_xs: list[float] = []
     dot_boxes: list[tuple[float, float, float, float]] = []
-    for classification in classifications:
-        t_index = classification.get("t_index")
-        if t_index is None:
-            continue
-        goal = goal_by_id.get(str(classification.get("goal_id") or ""))
-        if not goal:
-            continue
-        target_amount = _as_float(goal.get("target_amount_rappen"))
-        if target_amount is None:
-            continue
+    for row in rows:
+        goal, t_index, target_amount, above_scale = row["goal"], row["t_index"], row["target"], row["above_scale"]
         marker_color = colors.HexColor(goal_status_fields(goal)["status_color"])
         x = x_for(int(t_index))
-        above_scale = float(target_amount) > max_value
         any_above_scale = any_above_scale or above_scale
         y_target = y_for(min(max(float(target_amount), min_value), max_value))
         drawing.add(Line(
@@ -232,18 +247,13 @@ def _build_mc_paths_drawing(paths, goals, *, width_mm, height_mm, currency, numb
             drawing.add(Circle(x, y_target, 3.6, fillColor=marker_color, strokeColor=None))
             dot_boxes.append((x - 3.6, y_target - 3.6, x + 3.6, y_target + 3.6))
 
-        label = str(goal.get("label") or goal.get("goal_id") or "").strip()
-        if above_scale:
-            label = (
-                f"{_shorten(label, 24)} · Ziel "
-                f"{_tick_amount(int(round(float(target_amount))), currency)} (über Skala)"
-            ).strip(" ·")
-        else:
-            label = _shorten(label, 30)
-        if label:
-            if numbered:
-                label = str(len(pending_labels) + 1)
-            pending_labels.append({"x": x, "y": y_target, "text": label, "above_scale": above_scale})
+        if numbered:
+            # H-338 N1: jede Nummer hat einen Eintrag im Schluessel (auch ohne Namen).
+            pending_labels.append({"x": x, "y": y_target, "number": row["number"], "t_index": int(t_index),
+                                   "above_scale": above_scale, "marker": len(dot_boxes) - 1})
+        elif row["label"]:
+            pending_labels.append({"x": x, "y": y_target, "text": row["label"], "above_scale": above_scale,
+                                   "marker": len(dot_boxes) - 1})
 
     median_depleted = next((d for d in depletion if d["key"] == "p50"), None)
     depletion_x = x_for(int(median_depleted["index"])) if median_depleted is not None else None
@@ -255,6 +265,7 @@ def _build_mc_paths_drawing(paths, goals, *, width_mm, height_mm, currency, numb
             fillColor=COLOR_P50, strokeColor=None,
         ))
         dot_boxes.append((depletion_x - 3.2, plot_bottom - 0.5, depletion_x + 3.2, plot_bottom + 4.5))
+    depletion_marker = len(dot_boxes) - 1
 
     # Integrationsbefund 2 (#1169): Marken als Jahresende (Server-Feld
     # axis_year_labels), damit die Achse beim Jahr des Horizont-Satzes endet.
@@ -296,17 +307,28 @@ def _build_mc_paths_drawing(paths, goals, *, width_mm, height_mm, currency, numb
             (anchor, depletion_x + side * 3 * mm, plot_bottom + 2.2 * mm + lift, _displacement_cost(lift, side))
             for lift in DEPLETION_LIFTS for anchor, side in (("start", 1), ("end", -1))
         ]
-        placer.place(text, candidates, COLOR_P50, own_x=depletion_x)
-    for item in pending_labels:
-        x, y_target = item["x"], item["y"]
-        offsets = LABEL_OFFSETS_ABOVE_SCALE if item["above_scale"] else LABEL_OFFSETS
-        text_w = stringWidth(item["text"], FONT_SANS_BOLD, LABEL_FONT_SIZE)
+        placer.place(text, candidates, COLOR_P50, own_x=depletion_x, own_markers=(depletion_marker,))
+    groups = _number_groups(pending_labels, merge_mm) if numbered else [[item] for item in pending_labels]
+    for group in groups:
+        # Bezugspunkt: der oberste Punkt der Gruppe; Linien zu jedem Punkt.
+        ref = max(group, key=lambda item: (item["y"], -item["x"]))
+        x, y_target = ref["x"], ref["y"]
+        text = _group_text(group) if numbered else ref["text"]
+        if ref["above_scale"]:
+            offsets = LABEL_OFFSETS_ABOVE_SCALE
+        else:
+            offsets = NUMBER_OFFSETS if numbered else LABEL_OFFSETS
+        steps = NUMBER_SIDE_STEPS if numbered else LABEL_SIDE_STEPS
+        text_w = stringWidth(text, FONT_SANS_BOLD, LABEL_FONT_SIZE)
         candidates = [
             (anchor, x + side * (2.5 * mm + step * (text_w + TEXT_MIN_GAP_X)), y_target + dy,
              _displacement_cost(dy - offsets[0], side) + step * (LABEL_COST_LEADER + LABEL_COST_PER_MM * (text_w + TEXT_MIN_GAP_X) / mm))
-            for step in LABEL_SIDE_STEPS for dy in offsets for anchor, side in (("start", 1), ("end", -1))
+            for step in steps for dy in offsets for anchor, side in (("start", 1), ("end", -1))
         ]
-        placer.place(item["text"], candidates, COLOR_INK, own_x=x, anchor_point=(x, y_target))
+        # Eine Linie zum Bezugspunkt; die Punkte der Gruppe liegen benachbart.
+        placer.place(text, candidates, COLOR_INK, own_x=[item["x"] for item in group],
+                     anchor_points=[(x, y_target)], own_markers=[item["marker"] for item in group],
+                     numeric=numbered)
 
     placer.draw(drawing)
     for row, entries in enumerate(key_lines):
@@ -323,8 +345,8 @@ def _build_mc_paths_drawing(paths, goals, *, width_mm, height_mm, currency, numb
         strokeWidth=1,
     ))
 
-    _draw_legend(drawing, pad_left, height - 5 * mm, fan, any_above_scale)
-    return drawing, placer.conflicts
+    _draw_legend(drawing, pad_left, height - 5 * mm, fan, any_above_scale, keyed=numbered)
+    return drawing, placer.hard_conflicts, placer.soft_conflicts
 
 
 # H-325 N1: Platzierung der Beschriftungen im Faecher. Jede Beschriftung hat
@@ -353,6 +375,13 @@ LABEL_OFFSETS = tuple(v * mm for v in (2.5, -4.6, 5.6, -7.6, 8.7, -10.6, 11.8, 1
 LABEL_OFFSETS_ABOVE_SCALE = tuple(v * mm for v in (-4.5, -7.8, -11.1, -14.4))
 DEPLETION_LIFTS = tuple(v * mm for v in (0.0, 3.6, 7.2, 10.8, 14.4))
 LABEL_SIDE_STEPS = (0, 1, 2)  # H-330 R1: 0/1/2 Beschriftungsbreiten neben dem Punkt
+NUMBER_SIDE_STEPS = (0, 1, 2, 3, 4)  # H-338 N2: Nummern sind schmal, mehr Schritte
+NUMBER_OFFSETS = tuple(v * mm for v in (2.5, 4.2, 5.9, -4.6, 7.6, -6.3, 9.3, 11.0, -8.0, 12.7, 14.9))
+LABEL_COST_SOFT = 900.0  # H-338 N3: weicher Konflikt (loest die naechste Stufe aus), billiger als Text auf Text
+LEADER_MAX_LEN = 18.0 * mm  # H-338 N3: laengere Fuehrungslinien gelten als Konflikt
+NUMBER_MIN_GAP_X = 1.5 * mm  # H-338 N2: Mindestabstand zweier Nummern (dazu je 1 pt weisser Rand)
+# H-338 N2/N3: (Nummern-Modus, Abstand der Punkte fuer Gruppen) in fester Reihenfolge.
+PLACEMENT_STAGES = ((False, None), (True, None), (True, 4 * mm), (True, 8 * mm), (True, 12 * mm))
 LEADER_MIN_GAP_Y = 3.0 * mm  # senkrechter Abstand Punkt-Beschriftung ab dem eine Linie hilft
 KEY_LINE_HEIGHT = 3.6 * mm  # Schluessel «1 Name · 2 Name» unter der Achse
 TICK_FONT_SIZE = 7
@@ -425,23 +454,56 @@ class _LabelPlacer:
         self.marker_boxes = marker_boxes
         self.obstacles = list(obstacles)
         self.placed: list[tuple[float, float, float, float]] = []
+        self.numeric: list[bool] = []
+        self.leaders: list[tuple[float, float, float, float]] = []
         self.items: list[dict] = []
-        self.conflicts = 0
+        self.hard_conflicts = 0
+        self.soft_conflicts = 0
+        self.soft_log: list[tuple[str, list[str]]] = []
 
-    def cost(self, box, own_x: float | None) -> float:
+    @property
+    def conflicts(self) -> int:
+        return self.hard_conflicts + self.soft_conflicts
+
+    def cost(self, box, own_x=None, *, leaders=(), own_markers=(), numeric=False) -> tuple[float, bool, bool]:
+        """(Kosten, harter Konflikt, weicher Konflikt) einer Lage."""
         x0, y0, x1, y1 = self.bounds
+        own_xs = [] if own_x is None else (list(own_x) if isinstance(own_x, (list, tuple)) else [own_x])
         cost = 0.0
-        if box[0] < x0 or box[2] > x1 or box[1] < y0 or box[3] > y1:
+        outside = box[0] < x0 or box[2] > x1 or box[1] < y0 or box[3] > y1
+        if outside:
             cost += LABEL_COST_OUTSIDE
-        cost += LABEL_COST_TEXT * sum(boxes_too_close(box, other) for other in self.placed + self.obstacles)
+        close = sum(
+            boxes_too_close(box, other, NUMBER_MIN_GAP_X if numeric and other_numeric else TEXT_MIN_GAP_X)
+            for other, other_numeric in zip(self.placed, self.numeric)
+        ) + sum(boxes_too_close(box, other) for other in self.obstacles)
+        cost += LABEL_COST_TEXT * close
         cost += LABEL_COST_MARKER * sum(boxes_overlap(box, marker) for marker in self.marker_boxes)
+        soft = len(self.soft_reasons(box, leaders, own_markers))
+        cost += LABEL_COST_SOFT * soft
         cost += LABEL_COST_GOAL_LINE * sum(
-            box[0] < gx < box[2] for gx in self.goal_line_xs if own_x is None or abs(gx - own_x) > 0.01
+            box[0] < gx < box[2] for gx in self.goal_line_xs if not any(abs(gx - ox) <= 0.01 for ox in own_xs)
         )
         cost += sum(weight for points, weight in self.series if polyline_hits_box(points, box))
-        return cost
+        return cost, bool(outside or close), bool(soft)
 
-    def place(self, text: str, candidates, color, *, own_x: float | None = None, anchor_point=None):
+    def soft_reasons(self, box, leaders=(), own_markers=()) -> list[str]:
+        """H-338 N3: fremder Zielpunkt verdeckt, Text ueber einer fremden Linie,
+        Linien kreuzen sich, laufen durch einen Text oder sind zu lang."""
+        own = set(own_markers)
+        reasons = ["Zielpunkt" for k, marker in enumerate(self.marker_boxes)
+                   if k not in own and boxes_overlap(box, marker)]
+        reasons += ["Text auf Linie" for line in self.leaders if segment_hits_box(*line, box)]
+        for line in leaders:
+            if math.hypot(line[2] - line[0], line[3] - line[1]) > LEADER_MAX_LEN:
+                reasons.append("lange Linie")
+            reasons += ["Kreuzung" for other in self.leaders if segments_cross(line, other)]
+            reasons += ["Linie durch Text" for other in self.placed if segment_hits_box(*line, other)]
+        return reasons
+
+    def place(self, text: str, candidates, color, *, own_x=None, anchor_point=None, anchor_points=None,
+              own_markers=(), numeric=False):
+        points = list(anchor_points or ([anchor_point] if anchor_point is not None else []))
         best = None
         for rank, (anchor, lx, ly, penalty) in enumerate(candidates):
             box = label_box(lx, ly, text, anchor)
@@ -452,35 +514,28 @@ class _LabelPlacer:
                 lx += shift
                 box = (box[0] + shift, box[1], box[2] + shift, box[3])
                 penalty += LABEL_COST_PER_MM * abs(shift) / mm
-            hard = self.cost(box, own_x)
-            score = (hard + penalty, rank)
+            leaders = [line for line in (_leader_line(box, point) for point in points) if line is not None]
+            cost, hard, soft = self.cost(box, own_x, leaders=leaders, own_markers=own_markers, numeric=numeric)
+            score = (cost + penalty, rank)
             if best is None or score < best[0]:
-                best = (score, anchor, lx, ly, box, hard)
-        _, anchor, lx, ly, box, hard = best
-        if hard >= LABEL_COST_TEXT:
-            self.conflicts += 1
-        leader = None
-        if anchor_point is not None:
-            px, py = anchor_point
-            # Fuehrungslinie, sobald die Beschriftung nicht mehr unmittelbar am
-            # Punkt steht (waagrecht abgesetzt oder mehr als eine Zeile hoeher/tiefer).
-            gap_x = box[0] - px if box[0] > px else (px - box[2] if px > box[2] else 0.0)
-            gap_y = box[1] - py if box[1] > py else (py - box[3] if py > box[3] else 0.0)
-            if gap_x > 3.5 * mm or gap_y > LEADER_MIN_GAP_Y:
-                edge_x = min(max(px, box[0]), box[2])
-                edge_y = min(max(py, box[1]), box[3])
-                if gap_x > 3.5 * mm:
-                    edge_x = box[0] if box[0] > px else box[2]
-                leader = (px, py, edge_x, edge_y)
+                best = (score, anchor, lx, ly, box, hard, soft, leaders)
+        _, anchor, lx, ly, box, hard, soft, leaders = best
+        if hard:
+            self.hard_conflicts += 1
+        elif soft:
+            self.soft_conflicts += 1
+            self.soft_log.append((text, self.soft_reasons(box, leaders, own_markers)))
         self.items.append({"text": text, "anchor": anchor, "x": lx, "y": ly, "box": box,
-                           "color": color, "leader": leader})
+                           "color": color, "leaders": leaders})
         self.placed.append(box)
+        self.numeric.append(bool(numeric))
+        self.leaders.extend(leaders)
         return box
 
     def draw(self, drawing: Drawing) -> None:
         for item in self.items:
-            if item["leader"] is not None:
-                drawing.add(Line(*item["leader"], strokeColor=COLOR_INK_SUBTLE, strokeWidth=0.4))
+            for line in item["leaders"]:
+                drawing.add(Line(*line, strokeColor=COLOR_INK_SUBTLE, strokeWidth=0.4))
         for item in self.items:
             box = item["box"]
             drawing.add(Rect(box[0], box[1], box[2] - box[0], box[3] - box[1], rx=1, ry=1,
@@ -489,19 +544,99 @@ class _LabelPlacer:
                                fontName=FONT_SANS_BOLD, fontSize=LABEL_FONT_SIZE, fillColor=item["color"]))
 
 
-def _goal_key_lines(classifications, goal_by_id, max_width: float) -> list[list[tuple[str, str]]]:
-    """H-330 R1: Schluessel der Nummern «1 Name», umbrochen auf ``max_width``.
-    Gleiche Reihenfolge und Auswahl wie die Beschriftungen im Faecher."""
-    entries: list[tuple[str, str]] = []
+def _leader_line(box, point):
+    """Fuehrungslinie vom Punkt zum Rand der Beschriftung, sobald diese nicht
+    mehr unmittelbar am Punkt steht (waagrecht abgesetzt oder mehr als eine
+    Zeile hoeher/tiefer); sonst None."""
+    px, py = point
+    gap_x = box[0] - px if box[0] > px else (px - box[2] if px > box[2] else 0.0)
+    gap_y = box[1] - py if box[1] > py else (py - box[3] if py > box[3] else 0.0)
+    if gap_x <= 3.5 * mm and gap_y <= LEADER_MIN_GAP_Y:
+        return None
+    edge_x = min(max(px, box[0]), box[2])
+    edge_y = min(max(py, box[1]), box[3])
+    if gap_x > 3.5 * mm:
+        edge_x = box[0] if box[0] > px else box[2]
+    return (px, py, edge_x, edge_y)
+
+
+def segments_cross(a, b) -> bool:
+    """Zwei Strecken schneiden sich echt (gemeinsamer Anfangspunkt zaehlt nicht)."""
+    (x1, y1, x2, y2), (x3, y3, x4, y4) = a, b
+    if (abs(x1 - x3) < 0.01 and abs(y1 - y3) < 0.01) or (abs(x2 - x4) < 0.01 and abs(y2 - y4) < 0.01):
+        return False
+
+    def orient(ax, ay, bx, by, cx, cy):
+        return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+
+    d1 = orient(x3, y3, x4, y4, x1, y1)
+    d2 = orient(x3, y3, x4, y4, x2, y2)
+    d3 = orient(x1, y1, x2, y2, x3, y3)
+    d4 = orient(x1, y1, x2, y2, x4, y4)
+    return d1 * d2 < 0 and d3 * d4 < 0
+
+
+def _goal_rows(classifications, goal_by_id, max_value: float, currency) -> list[dict]:
+    """Die gezeichneten Ziele mit Name, Beschriftung, Schluesseltext und Nummer.
+    H-338 N1: dieselbe Auswahl fuer Faecher und Schluessel; Nummern in der
+    Zeitfolge (dann Betrag), damit benachbarte Ziele benachbarte Nummern haben."""
+    rows: list[dict] = []
     for classification in classifications:
-        if classification.get("t_index") is None:
+        t_index = classification.get("t_index")
+        if t_index is None:
             continue
         goal = goal_by_id.get(str(classification.get("goal_id") or ""))
-        if not goal or _as_float(goal.get("target_amount_rappen")) is None:
+        if not goal:
             continue
-        label = _shorten(str(goal.get("label") or goal.get("goal_id") or "").strip(), 40)
-        if label:
-            entries.append((str(len(entries) + 1), label))
+        target = _as_float(goal.get("target_amount_rappen"))
+        if target is None:
+            continue
+        name = str(goal.get("label") or goal.get("goal_id") or "").strip()
+        above_scale = float(target) > max_value
+        if above_scale:
+            amount = _tick_amount(int(round(float(target))), currency)
+            label = FAN_ABOVE_SCALE_LABEL_TEXT.format(name=_shorten(name, 24), amount=amount).strip(" ·")
+            key = FAN_KEY_ABOVE_SCALE_TEXT.format(name=_shorten(name or FAN_KEY_UNNAMED_GOAL_TEXT, 40), amount=amount)
+        else:
+            label = _shorten(name, 30)
+            key = _shorten(name, 40) or FAN_KEY_UNNAMED_GOAL_TEXT
+        rows.append({"goal": goal, "t_index": int(t_index), "target": float(target), "above_scale": above_scale,
+                     "label": label, "key": key})
+    order = sorted(range(len(rows)), key=lambda k: (rows[k]["t_index"], rows[k]["target"], k))
+    for number, k in enumerate(order, start=1):
+        rows[k]["number"] = number
+    return rows
+
+
+def _number_groups(items: list[dict], merge_mm: float | None) -> list[list[dict]]:
+    """H-338 N2: Nummern in Folge zu Gruppen, solange die Punkte zweier
+    aufeinanderfolgender Ziele hoechstens ``merge_mm`` auseinander liegen."""
+    ordered = sorted(items, key=lambda item: item["number"])
+    if merge_mm is None:
+        return [[item] for item in ordered]
+    groups: list[list[dict]] = []
+    for item in ordered:
+        last = groups[-1][-1] if groups else None
+        if last is not None and math.hypot(item["x"] - last["x"], item["y"] - last["y"]) <= merge_mm:
+            groups[-1].append(item)
+        else:
+            groups.append([item])
+    return groups
+
+
+def _group_text(group: list[dict]) -> str:
+    numbers = [item["number"] for item in group]
+    if len(numbers) == 1:
+        return str(numbers[0])
+    if len(numbers) == 2:
+        return f"{numbers[0]}, {numbers[1]}"
+    return f"{numbers[0]}–{numbers[-1]}"
+
+
+def _goal_key_lines(rows: list[dict], max_width: float) -> list[list[tuple[str, str]]]:
+    """H-330 R1 / H-338 N1: Schluessel «1 Name», bei einem Ziel ueber der Skala
+    mit Betrag und Kennzeichnung, nach Nummer, umbrochen auf ``max_width``."""
+    entries = [(str(row["number"]), row["key"]) for row in sorted(rows, key=lambda row: row["number"])]
     lines: list[list[tuple[str, str]]] = []
     width = 0.0
     for number, label in entries:
@@ -546,7 +681,7 @@ def select_fan_bands(paths: dict[str, Any], n: int) -> dict[str, Any] | None:
             "outer_hi": p75,
             "inner_lo": None,
             "inner_hi": None,
-            "outer_legend": "Bandbreite P5–P75 (70 % der Verläufe, asymmetrisch)",
+            "outer_legend": FAN_BAND_LEGACY_LEGEND_TEXT,  # C-H340-06
             "inner_legend": None,
         }
     parsed: dict[str, list[float]] = {}
@@ -560,8 +695,8 @@ def select_fan_bands(paths: dict[str, Any], n: int) -> dict[str, Any] | None:
         "outer_hi": parsed["p90"],
         "inner_lo": parsed["p25"],
         "inner_hi": p75,
-        "outer_legend": "Bandbreite P10–P90 (8 von 10 Verläufen)",
-        "inner_legend": "Kernbereich P25–P75 (5 von 10 Verläufen)",
+        "outer_legend": FAN_BAND_OUTER_LEGEND_TEXT,  # C-H340-06: Schwelle statt Haeufigkeit
+        "inner_legend": FAN_BAND_INNER_LEGEND_TEXT,
     }
 
 
@@ -628,7 +763,7 @@ def _band_points(lo, hi, x_for, y_for) -> list[float]:
 
 
 def _draw_legend(
-    drawing: Drawing, x: float, y: float, fan: dict[str, Any], any_above_scale: bool,
+    drawing: Drawing, x: float, y: float, fan: dict[str, Any], any_above_scale: bool, *, keyed: bool = False,
 ) -> None:
     font_size = 7
     gap = 5 * mm
@@ -668,7 +803,7 @@ def _draw_legend(
             strokeColor=None,
         ))
         drawing.add(String(
-            x + 12, y2 - 2, "Ziel über der Skala (Wert beschriftet)",
+            x + 12, y2 - 2, FAN_LEGEND_ABOVE_SCALE_KEYED_TEXT if keyed else FAN_LEGEND_ABOVE_SCALE_LABELLED_TEXT,
             fontName=FONT_SANS, fontSize=font_size, fillColor=COLOR_INK_SUBTLE,
         ))
 

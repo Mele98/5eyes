@@ -580,6 +580,22 @@ FeeKey = Literal[
 ]
 
 
+class FeeScheduleInput(BaseModel):
+    """H-324 P1-1 (d): Gebuehrenstaffel (H-314 §2). Stufen ``[bis_rappen|null,
+    bps]`` (letzte offen), Minimum und Pauschale in Rappen. Die inhaltliche
+    Pruefung (FEE_SCHEDULE_INVALID) macht ``core.fee_agreement`` -- eine Regel."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    applies_to: Literal["management_fee_bps", "default_advisory_fee_bps"]
+    mode: Literal["marginal", "whole"]
+    tiers: list[list[Optional[int]]] = Field(..., min_length=1, max_length=20)
+    minimum_fee_rappen: Optional[int] = Field(None, ge=0)
+    flat_fee_rappen: Optional[int] = Field(None, ge=0)
+    # H-329 N1: Waehrung der Betraege; Format prueft core.fee_agreement (eine Regel).
+    currency: str = Field("CHF", min_length=3, max_length=3)
+
+
 class FeeAgreementInput(BaseModel):
     """H-206 S3: typisierte Gebuehrenvereinbarung (Basispunkte, keine Defaults).
 
@@ -595,6 +611,7 @@ class FeeAgreementInput(BaseModel):
     onboarding_fee_bps: Optional[int] = Field(None, ge=0, le=10000)
     entry_fee_bps: Optional[int] = Field(None, ge=0, le=10000)
     not_applicable: list[FeeKey] = Field(default_factory=list)
+    schedule: Optional[FeeScheduleInput] = None  # H-324 P1-1 (d)
 
     @model_validator(mode="after")
     def _validate_agreement(self):
@@ -744,6 +761,135 @@ class OptimizerPolicyResponse(BaseResponse):
             except FeeAgreementInvalid as exc:
                 self.fee_agreement_error = str(exc)
         return self
+
+
+class FeeSchedulePreviewRequest(BaseModel):
+    """H-324 P1-1 (d): Vorschau der Staffel fuer einen Beispielbetrag (Admin)."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    fee_agreement: dict
+    amount_rappen: int = Field(..., ge=1, le=10**13)
+
+
+class FeeSchedulePreviewResponse(BaseModel):
+    valid: bool
+    reason_code: Optional[str] = None
+    message: Optional[str] = None
+    fee_rappen: Optional[int] = None
+    effective_bps: Optional[int] = None
+    text: Optional[str] = None
+    tiers_text: Optional[str] = None
+    warnings: list[str] = Field(default_factory=list)
+
+
+# ── H-324 P2-9: typisierte Backtest-Antwort (W4-2 relative Kennzahlen) ───────
+# ``extra="allow"``: die bestehende, untypisierte Antwort bleibt vollstaendig;
+# typisiert sind die neuen Bloecke (OpenAPI/TS-Typen fuer App und Reporting).
+
+class _BacktestOpen(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+
+class BacktestWindowOut(_BacktestOpen):
+    label: str
+    start_year: Optional[int] = None
+    end_year: Optional[int] = None
+    years: Optional[int] = None
+    # H-340 C-H340-04: fehlende volle gemeinsame Jahre in der Spanne (nur Standard).
+    gap_years: list[int] = Field(default_factory=list)
+    span_text: Optional[str] = None  # H-340: Zeitraum als Kundentext
+    reason_code: Optional[str] = None
+    note: Optional[str] = None
+
+
+class BacktestWindowsOut(_BacktestOpen):
+    full_years: Optional[int] = None  # Anzahl voller Kalenderjahre
+    standard: Optional[BacktestWindowOut] = None
+    rolling_5: Optional[BacktestWindowOut] = None
+    rolling_10: Optional[BacktestWindowOut] = None
+
+
+class BacktestNotShownOut(_BacktestOpen):
+    reason_code: str
+    keys: list[str] = Field(default_factory=list)
+    text: str
+
+
+class BacktestRelativeBasisOut(_BacktestOpen):
+    periods: Optional[int] = None
+    periods_per_year: Optional[int] = None
+    active_mean_bps: Optional[float] = None
+    te_bps: Optional[int] = None
+    ir_x100: Optional[int] = None
+    cagr_diff_bps: Optional[int] = None
+    reason_code: Optional[str] = None
+    ir_status: Optional[dict] = None
+    note: Optional[str] = None
+    not_shown: Optional[BacktestNotShownOut] = None
+
+
+class BacktestRelativeWindowOut(_BacktestOpen):
+    gross: Optional[BacktestRelativeBasisOut] = None
+    net: Optional[BacktestRelativeBasisOut] = None
+
+
+class BacktestRelativeMetricsOut(_BacktestOpen):
+    available: bool
+    note: Optional[str] = None
+    daily_note: Optional[str] = None
+    standard: Optional[BacktestRelativeWindowOut] = None
+    rolling_5: Optional[BacktestRelativeWindowOut] = None
+    rolling_10: Optional[BacktestRelativeWindowOut] = None
+
+
+class BacktestAnnualRowOut(_BacktestOpen):
+    year: int
+    strategy_gross_bps: int
+    strategy_net_bps: int
+    benchmark_gross_bps: Optional[int] = None
+    benchmark_net_bps: Optional[int] = Field(
+        None,
+        description=(
+            "Benchmark auf der Netto-Seite des Vergleichs. Ohne eigene Benchmark-Gebuehr gleich "
+            "benchmark_gross_bps (Beschriftung «vor Gebuehren»); dann ist comparison.net_equivalent "
+            "false und active_net_bps null (H-336, docs/methodology/2026-12-27-gebuehrenstaffel-waehrung.md)."
+        ),
+    )
+    active_gross_bps: Optional[int] = None
+    active_net_bps: Optional[int] = None
+
+
+class BacktestAnnualTableOut(_BacktestOpen):
+    rows: list[BacktestAnnualRowOut] = Field(default_factory=list)
+    rounding_note: bool = False
+    rounding_note_text: Optional[str] = None
+    intro_text: Optional[str] = None  # H-340: nennt eine Lücke statt «jedes Kalenderjahr»
+    partial_periods: list[dict] = Field(default_factory=list)
+
+
+class BacktestComparisonOut(_BacktestOpen):
+    net_equivalent: bool
+    reason_code: Optional[str] = None
+    text: Optional[str] = None
+    not_shown_text: Optional[str] = None
+    group_labels: dict[str, str] = Field(default_factory=dict)
+    benchmark_labels: dict[str, str] = Field(default_factory=dict)
+
+
+class BacktestFeeScheduleOut(_BacktestOpen):
+    start_effective_bps: int
+    vat_rate_bps: Optional[int] = None
+    text: str
+
+
+class StrategyBacktestResponse(_BacktestOpen):
+    mandate_id: Optional[str] = None
+    windows: Optional[BacktestWindowsOut] = None
+    annual_table: Optional[BacktestAnnualTableOut] = None
+    relative_metrics: Optional[BacktestRelativeMetricsOut] = None
+    comparison: Optional[BacktestComparisonOut] = None
+    fee_schedule: Optional[BacktestFeeScheduleOut] = None
 
 
 class OptimizerPolicyDetailResponse(OptimizerPolicyResponse):

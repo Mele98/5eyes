@@ -85,8 +85,8 @@ def test_fan_payload_draws_p10_p90_and_p25_p75_exactly():
     drawing = build_mc_paths_drawing(paths, [])
     assert drawing is not None
     texts = _texts(drawing)
-    assert "Bandbreite P10–P90 (8 von 10 Verläufen)" in texts
-    assert "Kernbereich P25–P75 (5 von 10 Verläufen)" in texts
+    assert "Bandbreite zwischen 10-%- und 90-%-Wert" in texts
+    assert "Kernbereich zwischen 25-%- und 75-%-Wert" in texts
     assert "Median (P50)" in texts
     assert not any("p5" in t.lower() and "p75" in t.lower() for t in texts)
 
@@ -106,7 +106,7 @@ def test_legacy_payload_keeps_p5_p75_but_labels_it_honestly():
     drawing = build_mc_paths_drawing(paths, [])
     assert drawing is not None
     texts = _texts(drawing)
-    assert "Bandbreite P5–P75 (70 % der Verläufe, asymmetrisch)" in texts
+    assert "Bandbreite zwischen 5-%- und 75-%-Wert (asymmetrisch)" in texts
     assert "Band p5-p75" not in texts
     bands = _band_polygons(drawing)
     assert len(bands) == 1

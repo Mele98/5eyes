@@ -153,6 +153,7 @@ STANDALONE_FRONTEND_MODULES: dict[str, str] = {
     "product-evidence.js": "C-COMP-02 Produktnachweise, test_c_comp_02_frontend.py",
     "presentation-rounding.js": "G7 Rundungsformatter (Policy ares-rounding/1), test_presentation_rounding_parity.py",
     "admin-house-policy.js": "H-206 Gebuehrenvereinbarung + IC-Freigabe (Referenzpakete), test_h206_frontend.py",
+    "admin-fee-schedule.js": "H-324 P1-1 (d) Gebuehrenstaffel-Editor (Vorschau nur Server, vitest adminFeeSchedule.test.ts), test_h324_fee_schedule_paths.py",
     "dual-control.js": "C-H260-01 Vier-Augen-Entscheide (Administration), test_h226_b5g_dual_control_ui.py",
     "backup-recovery.js": "K-05 Wiederherstellungsschluessel (Administration), test_k05_frontend_backup_recovery.py",
     "fund-universe-admin.js": "K-46 Fondsuniversum: Freigabe-Dialog, Deaktivieren/Aktivieren, test_k46_fund_approve_deactivate.py",

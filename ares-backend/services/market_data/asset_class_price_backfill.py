@@ -48,6 +48,8 @@ from services.market_data.annual_returns_backfill import (  # noqa: F401 - RETUR
     DEFAULT_SYMBOL_MAP,
     RETURN_BASIS_PR,
     RETURN_BASIS_TR,
+    series_source_symbol,
+    source_symbol_conflict,
 )
 from services.market_data.exceptions import MarketDataError
 
@@ -88,6 +90,11 @@ def _fx_symbol_for(currency: str) -> str:
     return f"{ccy}CHF=X"
 
 logger = logging.getLogger(__name__)
+
+
+class SeriesSymbolMismatch(ValueError):
+    """H-343 (C-H343-04): Quelle und Symbol einer Kurszeile widersprechen sich
+    (z. B. ``backfill:GLD`` mit Symbol ``GC=F``). Nichts geschrieben."""
 
 
 def _bar_close_rappen(bar) -> int | None:
@@ -137,7 +144,15 @@ def _upsert_price(
 
     H-328 P2-1: ein unveraenderter Wert (gleicher Kurs, gleiche Herkunft)
     wird nicht neu gestempelt (``updated_at`` bleibt), damit ein identisches
-    Nachladen den Eingangs-Fingerabdruck nicht aendert."""
+    Nachladen den Eingangs-Fingerabdruck nicht aendert.
+
+    H-343 (C-H343-04): Quelle und Symbol werden je Zeile abgeglichen; gibt die
+    Systemquelle ein Symbol vor und traegt die Zeile ein anderes oder keines,
+    wird die Zeile abgelehnt (``SeriesSymbolMismatch``)."""
+    if source_symbol_conflict(source, symbol):
+        raise SeriesSymbolMismatch(
+            f"Quelle {source} gibt das Symbol {series_source_symbol(source)} vor, die Zeile traegt {symbol!r}."
+        )
     now = datetime.utcnow().isoformat()
     existing = (
         db.query(AssetClassPriceHistory)
@@ -278,7 +293,7 @@ SEAM_TOLERANCE_RAPPEN = 1
 SEAM_TOLERANCE_BPS = 1
 SERIES_COVERAGE_SLACK_DAYS = 7  # wie backtest_data.DAILY_MAX_GAP_DAYS (Feiertagsbloecke)
 REFUSAL_CAUSES = ("provider_mixed", "adjustment_partial", "basis_downgrade",
-                  "gap_fill_incompatible", "reload_incomplete")
+                  "gap_fill_incompatible", "reload_incomplete", "symbol_mismatch")
 _REFUSAL_TEXTS = {
     "provider_mixed": "Der Abruf enthält Kurse mehrerer Anbieter; eine Reihe stammt aus genau einem Anbieter.",
     "adjustment_partial": "Der Abruf enthält bereinigte und unbereinigte Kurse gemischt.",
@@ -289,6 +304,10 @@ _REFUSAL_TEXTS = {
     "gap_fill_incompatible": (
         "«Nur Lücken füllen» würde Kurse verschiedener Basis, Anbieter oder Bereinigungsstände "
         "verketten. Die ganze Reihe mit «überschreiben» neu laden."
+    ),
+    "symbol_mismatch": (
+        "Quelle und Symbol der Kurszeilen widersprechen sich; eine Reihe stammt aus genau einem "
+        "Instrument. Nichts geschrieben."
     ),
     "reload_incomplete": (
         "Der neue Abruf deckt das gespeicherte Fenster nicht ab; die Reihe kann nicht einheitlich "
@@ -338,16 +357,26 @@ def _seam_tolerance(stored_rappen: int) -> float:
 
 
 def plan_series_write(existing, fresh: Mapping[str, tuple], *, provider: str | None, basis: str | None,
-                      overwrite: bool) -> tuple[str | None, dict | None]:
+                      overwrite: bool, symbol: str | None = None,
+                      source: str | None = None) -> tuple[str | None, dict | None]:
     """H-328 P0-1b: ``("inserted" | "extended" | "replaced", None)`` oder
     ``(None, {"cause": ..., ...})``. ``existing`` = Zeilen der Reihe (Datum
-    aufsteigend), ``fresh`` = {Datum: (Kurs, Rohkurs, Waehrung)} des Abrufs."""
+    aufsteigend), ``fresh`` = {Datum: (Kurs, Rohkurs, Waehrung)} des Abrufs.
+
+    H-343 (C-H343-04): mit ``symbol``/``source`` je Zeile abgeglichen. Gibt die
+    Quelle ein anderes Symbol vor als der Abruf: ``symbol_mismatch``. Eine
+    gespeicherte Zeile mit anderem oder fehlendem Symbol wird nie verlaengert
+    (nur als Ganzes ersetzt, sonst abgelehnt)."""
+    if source is not None and symbol is not None and source_symbol_conflict(source, symbol):
+        return None, {"cause": "symbol_mismatch", "source": source, "symbol": symbol}
     if not existing:
         return "inserted", None
     legacy = any(r.provider is None or r.return_basis is None for r in existing)
     kinds = {(r.provider, r.return_basis) for r in existing}
     epochs = {r.adjustment_as_of for r in existing}
-    same_kind = not legacy and kinds == {(provider, basis)} and (basis != RETURN_BASIS_TR or len(epochs) == 1)
+    same_symbol = symbol is None or all(getattr(r, "symbol", None) == symbol for r in existing)
+    same_kind = (not legacy and same_symbol and kinds == {(provider, basis)}
+                 and (basis != RETURN_BASIS_TR or len(epochs) == 1))
     overlap = [r for r in existing if r.price_date in fresh]
     deviations = [r for r in overlap
                   if abs(int(r.close_rappen) - int(fresh[r.price_date][0])) > _seam_tolerance(int(r.close_rappen))]
@@ -359,6 +388,8 @@ def plan_series_write(existing, fresh: Mapping[str, tuple], *, provider: str | N
         return "extended", None
     detail = {"legacy_rows": sum(1 for r in existing if r.return_basis is None),
               "overlap_days": len(overlap), "deviating_days": len(deviations)}
+    if not same_symbol:
+        detail["symbol_rows"] = sum(1 for r in existing if getattr(r, "symbol", None) != symbol)
     if deviations:
         r = deviations[0]
         detail["first_deviation"] = {"date": r.price_date, "stored_rappen": int(r.close_rappen),
@@ -490,7 +521,7 @@ def backfill_asset_class_prices(
         fresh, provider, basis, asset_currency, refusal = _fresh_series(asset_class, bars)
         if refusal is None:
             plan, refusal = plan_series_write(existing, fresh, provider=provider, basis=basis,
-                                              overwrite=overwrite)
+                                              overwrite=overwrite, symbol=symbol, source=source_label)
         if refusal is not None:
             errors.append(_refusal_error(asset_class, symbol, refusal))
             series_report[asset_class] = {"action": "refused", "cause": refusal["cause"]}

@@ -40,7 +40,7 @@ describe('Mandatswaehrung im React-Bericht', () => {
 
   it('Faecher-Saetze und Achse in Mandatswaehrung', () => {
     expect(fanRangeSentence(2046, 2290000, 5610000, 'EUR')).toBe(
-      'In 8 von 10 Verläufen liegt Ihr Vermögen 2046 zwischen EUR 2.29 und 5.61 Mio.',
+      '2046 liegen der 10-%- und der 90-%-Wert Ihres Vermögens bei EUR 2.29 und 5.61 Mio.',
     );
     expect(fanRangeSentence(2046, 345340000, 847900000, 'JPY')).toContain('JPY 345.34 und 847.90 Mio.');
     expect(fanAboveScaleText(5000000, 'EUR')).toBe('▲ EUR 5.00 Mio. über Skala');

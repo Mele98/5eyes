@@ -1414,7 +1414,7 @@ def _resolve_jurisdiction_context(db: Session, mandate: Mandate, jurisdiction: s
 # bereits von den Schritten 4 (Reserve) und 5 (MC-Simulation) per Lazy-Import
 # zurueckgeholt -- deren Ketten funktionieren nur, wenn ALLE hier gelistet sind.
 from services.portfolio_engine_payload import (  # noqa: F401,E402
-    mandate_vat_setting,  # R-00c: MWST-Status (Quelle wie Kostenausweis)
+    mandate_vat_setting, forecast_cost_basis_for_wealth, schedule_effective_bps, mandate_reference_currency,  # R-00c: MWST-Status (Quelle wie Kostenausweis); H-324 P1-1 (c) Staffel-Ersatzsatz
     _annualize_goal_amount,
     _average_ter_bps,
     _build_asset_class_assumptions,
@@ -2996,7 +2996,7 @@ from services.portfolio_engine_reserve import (  # noqa: F401,E402
 from services.reserve_funding_ledger import compile_goal_set_funding, compile_reserve_funding_ledger_for_inputs  # noqa: E402
 from services.reserve_funding_ledger_snapshot import ledger_reference, ledger_snapshot_columns, replay_reserve_funding_ledger  # noqa: E402
 from services.reporting_model_basis_replay import replay_reporting_model_basis, reporting_replay_warnings  # noqa: E402
-from core.fee_agreement import FEE_ORIGIN_AGREED_MANDATE, forecast_annual_cost_rate, forecast_cost_basis, ist_fee_blend_from_positions, provider_fee_hash_part, stored_forecast_cost_basis, with_current_side_fee  # noqa: E402  R-00c (H-307 Q2) / H-310c / H-316 / H-318c (IST-Anbietergebuehr)
+from core.fee_agreement import FEE_ORIGIN_AGREED_MANDATE, forecast_annual_cost_rate, ist_fee_blend_from_positions, provider_fee_hash_part, stored_forecast_cost_basis, with_current_side_fee  # noqa: E402  R-00c (H-307 Q2) / H-310c / H-316 / H-318c (IST-Anbietergebuehr)
 from services.reserve_split_snapshot import generation_reserve_ceiling_bps, generation_reserve_split, replay_allocation_reserve_split  # noqa: E402
 
 
@@ -3496,7 +3496,7 @@ def generate_target_allocation(
         for bucket in BUCKET_FIELDS
     }
 
-    cost_basis = with_current_side_fee(forecast_cost_basis(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate), FEE_ORIGIN_AGREED_MANDATE), ist_fee_blend_from_positions(inputs["advisory_positions"], lambda p: _convert_position_amount_to_target_currency(p, inputs["cashflow_fx_source"], inputs["cashflow_target_currency"]), advisory_summary.total_rappen))  # R-00c: ein Kostenvektor je Mandat; H-318c P2-6: Policy der Allokation = Vereinbarung des Laufs (wie Backtest); H-316: IST-Seite nur mit erfasster Gebuehr
+    cost_basis = with_current_side_fee(forecast_cost_basis_for_wealth(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate), FEE_ORIGIN_AGREED_MANDATE, basis_rappen=int(advisory_wealth_rappen), basis_currency=mandate_reference_currency(mandate)), ist_fee_blend_from_positions(inputs["advisory_positions"], lambda p: _convert_position_amount_to_target_currency(p, inputs["cashflow_fx_source"], inputs["cashflow_target_currency"]), advisory_summary.total_rappen))  # R-00c: ein Kostenvektor je Mandat; H-318c P2-6: Policy der Allokation = Vereinbarung des Laufs (wie Backtest); H-316: IST-Seite nur mit erfasster Gebuehr
     optimizer_result = _run_stochastic_optimizer_pass(
         optimizer_mode=optimizer_mode,
         apply_targets=apply_stochastic,
@@ -5328,7 +5328,7 @@ def evaluate_goal_sensitivity(
             # der gemeinsame Szenarioraum eine Zeile darueber. Ein Delta ist
             # nur zwischen zwei Laeufen derselben Mathematik definiert.
             objective_contract=sensitivity_objective_contract, house_anchor_bps=house_anchor,  # R-00c: dieselben Mandatskosten
-            annual_cost_rate=forecast_annual_cost_rate(forecast_cost_basis(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate))),
+            annual_cost_rate=forecast_annual_cost_rate(forecast_cost_basis_for_wealth(getattr(policy, "fee_model_json", None), mandate_vat_setting(db, mandate), basis_rappen=int(inputs["advisory_wealth_rappen"]), basis_currency=mandate_reference_currency(mandate))),
             **sensitivity_mortality_kwargs,
             **sensitivity_tax_kwargs,
         )

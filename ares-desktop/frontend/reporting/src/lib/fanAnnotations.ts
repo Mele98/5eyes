@@ -6,13 +6,15 @@
  *  - Endwerte direkt am rechten Rand: „2.41 Mio. · Median"
  *  - Zielmarker als Pille mit Erfolgswahrscheinlichkeit: „Ruhestand · 82 %"
  *  - Ziel oberhalb der Skala: „▲ CHF 5.00 Mio. über Skala"
- *  - Klartext aus P10/P90 des Endjahres: „In 8 von 10 Verläufen liegt Ihr
- *    Vermögen 2050 zwischen CHF 1.60 und 3.40 Mio."
+ *  - Klartext aus P10/P90 des Endjahres: „2050 liegen der 10-%- und der
+ *    90-%-Wert Ihres Vermögens bei CHF 1.60 und 3.40 Mio." (C-H340-06: Schwellen,
+ *    keine Haeufigkeit -- bei Bindungen, etwa vielen Pfaden bei 0, liegen mehr als
+ *    8 von 10 Verlaeufen im Band)
  *
  * Die Falltabelle fanAnnotations.contract.json wird gegen BEIDE
  * Implementierungen ausgefuehrt (vitest + ares-backend/tests/
  * test_monolith_fan_annotations_contract.py). Keine Zusicherung: der Satz
- * beschreibt nur die simulierte Verteilung (8 von 10 Verlaeufen).
+ * beschreibt nur die simulierte Verteilung (Quantile).
  */
 import { fmtChfCompactAmount, fmtProbPct } from './format';
 
@@ -110,7 +112,8 @@ export function fanRangeSentence(
       ? `${currency} ${lo.slice(0, -MIO.length)} und ${hi}`
       : `${currency} ${lo} und ${currency} ${hi}`;
   const end = range.endsWith('.') ? '' : '.';
-  return `In 8 von 10 Verläufen liegt Ihr Vermögen ${y} zwischen ${range}${end}`;
+  // C-H340-06: wortgleich zu core/customer_terms.FAN_RANGE_SENTENCE_TEXT.
+  return `${y} liegen der 10-%- und der 90-%-Wert Ihres Vermögens bei ${range}${end}`;
 }
 
 /**

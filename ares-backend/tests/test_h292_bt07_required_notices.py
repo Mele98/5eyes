@@ -30,11 +30,9 @@ def _blob(currency="CHF", **kw) -> str:
         soll_metrics={"cagr_bps": 370, "vol_bps": 900, "max_drawdown_bps": 1200, "years_count": 13},
     )
     base.update(kw)
-    out = []
-    for f in build_backtest_flowables(_ctx(currency), BacktestData(**base)):
-        txt = getattr(f, "text", None)
-        if txt:
-            out.append(str(txt))
+    from tests.pdf_flowable_text import flowable_texts  # H-314 W4-2: echte Tabelle
+
+    out = flowable_texts(build_backtest_flowables(_ctx(currency), BacktestData(**base)))
     return " ".join(" ".join(out).split())
 
 

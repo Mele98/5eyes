@@ -56,7 +56,7 @@ describe('fanAnnotations — gemeinsamer Vertrag App/Report', () => {
   it('keine Garantie-/Zusicherungsformulierung im Klartext-Satz', () => {
     const s = fanRangeSentence('2050', 1_600_000, 3_400_000, 'CHF');
     expect(s).not.toMatch(/garant|sicher|gewiss|wird .* erreich/i);
-    expect(s).toMatch(/^In 8 von 10 Verläufen/);
+    expect(s).toMatch(/^2050 liegen der 10-%- und der 90-%-Wert Ihres Vermögens bei /);
   });
 });
 

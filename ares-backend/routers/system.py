@@ -14,13 +14,21 @@ from database import ActiveDatabaseNotFileBacked, SessionLocal, get_db
 from models.review import AuditLog
 from models.snapshots import AssetClassAnnualReturn, AssetClassPriceHistory
 from models.users import User
-from services.market_data.annual_returns_backfill import (
+from core.customer_terms import (
+    annual_backfill_note,
+    annual_year_end_unproven_notice,
+    trading_calendar_maintenance_notice,
+)
+from services.market_data.sub_asset_backfill import (
     KNOWN_RETURN_CURRENCIES,
     MANUAL_SOURCE_PREFIX,
     RETURN_BASIS_VALUES,
+    calendar_maintenance_status,
     is_completed_year,
     normalize_basis,
     normalize_currency,
+    series_label,
+    year_end_unproven,
 )
 from schemas.review import (
     AuditAnchorExport,
@@ -787,6 +795,12 @@ def get_annual_returns(
             # H-292 BT-12: Waehrung und Renditebasis (TR/PR/TR_EST/MODEL_ACCRUAL, NULL = unbekannt).
             'return_currency': row.return_currency,
             'return_basis': row.return_basis,
+            # H-341 P2-D: Kalendernachweis der Zeile (D1-12); automatisch
+            # abgerufene Zeilen ohne Nachweis sperren den Backtest, bis sie mit
+            # «überschreiben» neu geladen sind.
+            'trading_venue': row.trading_venue,
+            'calendar_version': row.calendar_version,
+            'year_end_unproven': year_end_unproven(row.source, row.calendar_version),
         }
     return result
 
@@ -835,15 +849,16 @@ def backfill_annual_returns_endpoint(
 
     Audit-Log-Eintrag wird geschrieben (Action=BACKFILL).
     """
-    from services.market_data.annual_returns_backfill import backfill_annual_returns
     from services.market_data.factory import ProviderConfigurationError, build_default_aggregator
+    from services.market_data.sub_asset_backfill import backfill_all_annual_returns
 
     current_year = datetime.utcnow().year
     fy = from_year if from_year is not None else current_year - 20
     ty = to_year if to_year is not None else current_year - 1
     try:
         aggregator = build_default_aggregator()
-        result = backfill_annual_returns(
+        # H-345 N1: derselbe Lauf fuellt die Sub-Anlageklassen.
+        result = backfill_all_annual_returns(
             db, aggregator,
             from_year=int(fy), to_year=int(ty),
             overwrite=bool(overwrite),
@@ -852,6 +867,11 @@ def backfill_annual_returns_endpoint(
         raise _market_data_config_http_error(exc, endpoint="annual-returns/backfill", db=db) from None
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    summary = result["summary"]
+    retired = result["legacy_rows_retired"]
+    summary["note"] = annual_backfill_note(
+        summary["sub_asset_rows_written"], summary["sub_asset_error_count"],
+        [(r["year"], series_label(r["series"])) for r in retired])
     # N-865-2 (Pruefrunde #865): BACKFILL ueberschreibt globale Referenz-
     # daten, die in CMA/Optimizer/Backtest jedes Tenants einfliessen. Das
     # hand-gerollte AuditLog(...) liess sequence/previous_hash/integrity_hash
@@ -865,7 +885,9 @@ def backfill_annual_returns_endpoint(
         table_name="asset_class_annual_returns",
         record_id=f"{fy}-{ty}",
         action="BACKFILL",
-        new_value=f"rows_written={result['summary']['rows_written']} errors={result['summary']['error_count']}",
+        new_value=(f"rows_written={summary['rows_written']} errors={summary['error_count']} "
+                   f"sub_asset_rows_written={summary['sub_asset_rows_written']} "
+                   f"legacy_rows_retired={len(retired)}"),
         ip_address=_extract_client_ip(request),
         tenant_id=getattr(current_user, "tenant_id", None),
     )
@@ -1090,8 +1112,30 @@ def get_asset_class_prices_status(
         "Benchmark rechnen mit diesen Reihen nicht. Jahresrenditen und Tageskurse mit «überschreiben» neu "
         "laden (Runbook docs/deploy/runbook-h328-renditereihen-neu-laden.md)."
     ) if parts else None
+    # H-334 P2-4: Pflegestand des Handelskalenders (Hinweis ab 1.12.).
+    calendar = calendar_maintenance_status(datetime.utcnow().date())
+    # H-341 P2-D: automatisch abgerufene Jahresrenditen ohne Kalendernachweis
+    # (vor D1-12) benennen -- sie sperren den Backtest bis zum Neuladen.
+    unproven = sorted(
+        (str(r.sub_asset_class or r.asset_class), int(r.year))
+        for r in db.query(AssetClassAnnualReturn).filter(
+            AssetClassAnnualReturn.source.like('backfill:%'),
+            AssetClassAnnualReturn.calendar_version.is_(None),
+        )
+        if year_end_unproven(r.source, r.calendar_version)
+    )
+    calendar["annual_year_end_unproven"] = [{"series": k, "year": y} for k, y in unproven]
+    # H-345 N7: je Hinweis die eigene Ueberschrift (die App zeigt den Text
+    # unveraendert), Reihen mit Kundenbezeichnung.
+    maintenance = trading_calendar_maintenance_notice(calendar)
+    legacy = annual_year_end_unproven_notice([(y, series_label(k)) for k, y in unproven])
+    calendar["notice"] = " ".join(filter(None, (
+        maintenance and f"Handelskalender: {maintenance}",
+        legacy and f"Marktdaten: {legacy}",
+    ))) or None
     return {"coverage": coverage, "complete": complete, "segments": provenance,
-            "unknown_basis": {"daily": unknown_daily, "annual": unknown_annual}, "unknown_basis_notice": notice}
+            "unknown_basis": {"daily": unknown_daily, "annual": unknown_annual}, "unknown_basis_notice": notice,
+            "trading_calendar": calendar}
 
 
 @router.post('/asset-class-prices/backfill')

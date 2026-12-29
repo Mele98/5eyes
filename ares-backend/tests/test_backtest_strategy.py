@@ -508,7 +508,7 @@ def _seed_daily_prices(session_factory, prices_by_de_class):
             for ds, close in points:
                 s.add(AssetClassPriceHistory(
                     id=str(uuid.uuid4()), asset_class=ac_de, price_date=ds,
-                    close_rappen=int(close), currency="CHF", source="test",
+                    close_rappen=int(close), currency="CHF", source="backfill:SYN",
                     raw_close_rappen=int(close),  # H-328: Rohkurs belegt die Marktbewegung
                     provider="test", symbol="SYN", return_basis="TR", adjustment_as_of="2026-12-26T00:00:00",  # H-328: belegte Gesamtrendite
                     created_at=now, updated_at=now,
@@ -522,16 +522,30 @@ def _flat_year_step_prices(years, ret_bps_by_de, start_price=1_000_000_00):
     bleiben. So realisiert der Daily-Backtest genau diese Jahresrenditen."""
     from tests.test_h292_bt01_backtest_fx import _dense
 
+    def last_weekday(y):  # NYSE: letzter Handelstag = letzter Werktag im Dezember
+        d = _dt.date(y, 12, 31)
+        while d.weekday() >= 5:
+            d -= _dt.timedelta(days=1)
+        return d.isoformat()
+
+    def first_weekday(y):
+        d = _dt.date(y, 1, 2)
+        while d.weekday() >= 5:
+            d += _dt.timedelta(days=1)
+        return d.isoformat()
+
     out = {}
     for ac_de, r in ret_bps_by_de.items():
         pts, price = [], float(start_price)
-        # H-318a F-3: Basis am Vorjahresende, sonst ist das erste Jahr ein Teiljahr.
-        pts.append((f"{years[0] - 1}-12-31", int(round(price))))
+        # H-318a F-3 / C-H333-02: Basis am letzten Handelstag des Vorjahres und
+        # Jahresende am letzten Handelstag (Kalender der Testreihe: NYSE), sonst
+        # ist das Jahr ein Teiljahr (Kurse an Wochenenden sind keine Handelstage).
+        pts.append((last_weekday(years[0] - 1), int(round(price))))
         for y in years:
             start = int(round(price))
             price *= (1.0 + r / 10000.0)
             # H-310a: Tageskurse ueber das Jahr (Schritt > 7 Tage waere eine Luecke)
-            pts.extend(_dense([(f"{y}-01-02", start), (f"{y}-12-31", int(round(price)))]))
+            pts.extend(_dense([(first_weekday(y), start), (last_weekday(y), int(round(price)))]))
         out[ac_de] = pts
     return out
 
@@ -752,7 +766,7 @@ def _seed_priced_usd(session_factory, price_pts_by_de, fx_pts):
         for ac_de, pts in price_pts_by_de.items():
             for ds, close in pts:
                 s.add(AssetClassPriceHistory(id=str(uuid.uuid4()), asset_class=ac_de,
-                      price_date=ds, close_rappen=close, currency="USD", source="t",
+                      price_date=ds, close_rappen=close, currency="USD", source="backfill:SYN",
                       raw_close_rappen=close, created_at=now, updated_at=now,
                       provider="test", symbol="SYN", return_basis="TR",  # H-328: belegte Gesamtrendite
                       adjustment_as_of="2026-12-26T00:00:00"))

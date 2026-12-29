@@ -106,7 +106,7 @@ describe('Ehrlicher Faecher — Klartext-Satz', () => {
     render(<MonteCarloPathsChart paths={makeMcFan()} goals={[]} />);
     expect(screen.getByTestId('mc-paths-range-sentence')).toHaveTextContent(
       // H9 Nachtrag 2: gleiche Horizont-Beschriftung wie die Hauptapp (Label 2050 = Ende 2049).
-      'In 8 von 10 Verläufen liegt Ihr Vermögen Ende 2049 zwischen CHF 1.60 und 3.40 Mio.',
+      'Ende 2049 liegen der 10-%- und der 90-%-Wert Ihres Vermögens bei CHF 1.60 und 3.40 Mio.',
     );
     expect(screen.getByTestId('mc-paths-range-sentence').textContent).not.toMatch(/garant/i);
   });

@@ -31,12 +31,9 @@ def _blob(**kw) -> str:
         fee_basis="fee_agreement",  # H-292 BT-07/D2: Kostenblock nur mit Vereinbarung
     )
     base.update(kw)
-    out = []
-    for f in build_backtest_flowables(ctx, BacktestData(**base)):
-        txt = getattr(f, "text", None)
-        if txt:
-            out.append(str(txt))
-    return "\n".join(out)
+    from tests.pdf_flowable_text import flowable_texts  # H-314 W4-2: echte Tabelle
+
+    return "\n".join(flowable_texts(build_backtest_flowables(ctx, BacktestData(**base))))
 
 
 def test_fee_section_title_is_customer_text_without_ticket():
