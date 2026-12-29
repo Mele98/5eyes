@@ -137,7 +137,12 @@ def daily_year_coverage(
                           if d.isoformat() not in obs]
             if fx_missing:
                 reasons.append(REASON_FX_NOT_OBSERVED)
+            # H-352: die konkreten Schliesstage mit «Beleg offen», an denen der
+            # Jahresschluss haengt (Meldung nennt den Tag, nicht nur das Jahr).
+            open_days = sorted({d.isoformat() for y in (year - 1, year) for v in series.values() if v
+                                for d in (year_end_unproven_closure(v, y),) if d is not None})
             years.append({
+                **({"unproven_closures": open_days} if open_days else {}),
                 "year": year,
                 "full": not reasons,
                 "from_date": prev.isoformat(),
@@ -176,6 +181,7 @@ def partial_years(coverage: Mapping | None) -> list[dict]:
         {k: y.get(k) for k in ("year", "from_date", "to_date", "expected_from_date",
                                "expected_to_date", "reasons", "fx_missing",
                                "series_without_calendar", "year_end_conflicts")}
+        | ({"unproven_closures": list(y["unproven_closures"])} if y.get("unproven_closures") else {})
         for y in (coverage or {}).get("years") or () if not y.get("full")
     ]
 

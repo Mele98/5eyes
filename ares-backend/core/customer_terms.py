@@ -1066,7 +1066,9 @@ def trading_calendar_missing_text(blocked_parts, full_years: int, min_full_years
     if "calendar_not_valid" in reasons:
         why.append("gilt der Bewertungskalender eines Fonds noch nicht")
     if "calendar_closure_unproven" in reasons:
-        why.append("ist eine Börsenschliessung vor dem Jahresende nicht belegt")
+        days = sorted({d for p in parts for d in (p.get("unproven_closures") or ())})
+        why.append(f"ist die Börsenschliessung am {_join_de([ch_date(d) for d in days])} nicht belegt"
+                   if days else "ist eine Börsenschliessung vor dem Jahresende nicht belegt")
     if "venues_disagree" in reasons:
         why.append("schliessen die Handelsplätze der Kursreihen das Jahr an verschiedenen Tagen")
     if not why:
@@ -1228,6 +1230,7 @@ def _merge_calendar_runs(partial_years) -> list:
                 and list(prev.get("reasons") or ()) == reasons
                 and list(prev.get("series_without_calendar") or ())
                 == list(part.get("series_without_calendar") or ())
+                and list(prev.get("unproven_closures") or ()) == list(part.get("unproven_closures") or ())
                 and int(prev.get("last_year", prev["year"])) + 1 == int(part["year"])):
             out[-1] = {**prev, "last_year": int(part["year"]), "to_date": part.get("to_date")}
             continue
@@ -1279,6 +1282,9 @@ def _partial_year_reason(code: str, part) -> str | None:
     if code == "calendar_not_valid":
         return "Bewertungskalender eines Fonds gilt für dieses Jahr noch nicht"
     if code == "calendar_closure_unproven":
+        days = [ch_date(d) for d in part.get("unproven_closures") or ()]
+        if days:  # H-352: der konkrete Tag, nicht nur das Jahr
+            return f"Börsenschliessung am {_join_de(days)} nicht belegt, letzter Handelstag nicht belegt"
         return "Börsenschliessung vor dem Jahresende nicht belegt, letzter Handelstag nicht belegt"
     if code == "year_end_price_conflict":
         series = _series_labels(part.get("year_end_conflicts"))
