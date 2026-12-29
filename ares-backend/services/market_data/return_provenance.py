@@ -23,10 +23,23 @@ und PostgreSQL identisch; der Bestand selbst wird nicht umgeschrieben.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
+from datetime import date as Date
 from typing import Any, Optional
+from urllib.parse import quote, unquote
 
 from core.presentation_rounding import CURRENCY_EXPONENTS
-from services.market_data.symbol_catalog import SUB_ASSET_CATALOG, yield_series_symbols
+from services.market_data.symbol_catalog import (
+    KIND_ETF, KIND_FUTURE, KIND_INDEX, KIND_RATE, KIND_SPOT, SUB_ASSET_CATALOG, ProviderSymbol,
+    yield_series_symbols,
+)
+# H-334: Handelskalender; ``calendar_maintenance_status`` ist ueber
+# annual_returns_backfill (Re-Export) fuer die Administration erreichbar.
+from services.trading_calendar import VENUES as TRADING_VENUES
+from services.trading_calendar import VALUATION_CALENDAR_PREFIX, is_known_calendar
+from services.trading_calendar import calendar_maintenance_status  # noqa: F401
+from services.trading_calendar import TRADING_CALENDAR_VERSION, is_trading_day, last_trading_day, venue_label  # noqa: F401 - Jahres-Backfill (D1-12), Tagesmodus (H-341 P1-1)
+from services.trading_calendar import year_end_unproven_closure  # noqa: F401 - H-349 «Beleg offen»
 
 RETURN_BASIS_TR = "TR"
 RETURN_BASIS_PR = "PR"
@@ -97,6 +110,165 @@ DEFAULT_PROXY_CURRENCY: dict[str, str] = {
     "BIL": "USD",
 }
 
+# Codex H-333 C-H333-02: Handelsplatz der Standard-Proxies (MIC des
+# Handelskalenders, services.trading_calendar). Alle fuenf sind an der NYSE
+# Arca kotiert, die den Feiertagskalender der NYSE fuehrt. Ein anderes Symbol
+# hat keinen hinterlegten Handelsplatz: ohne Kalender ist kein Jahr voll (nie
+# aus Symbol-Suffixen geraten, vgl. DEFAULT_CURRENCY_MAP im Tageskurs-Backfill).
+PROXY_TRADING_VENUES: dict[str, str] = {
+    "URTH": "XNYS",
+    "AGG": "XNYS",
+    "VNQ": "XNYS",
+    "GLD": "XNYS",
+    "BIL": "XNYS",
+}
+
+
+# Handelsplaetze mit hinterlegtem Kalender.
+KNOWN_TRADING_VENUES: frozenset[str] = frozenset(TRADING_VENUES)
+
+# H-334 P2-3 / H-341 / H-345: ausdruecklich erklaerter Kalender einer Reihe in
+# ihrer Quellenangabe, «<Quelle>@<Kalender>»: ein Handelsplatz (MIC, z. B.
+# «nav:CH0012345678@XSWX») oder ein Bewertungskalender eines eigenen Fonds
+# («nav:CH0012345678@NAV-CAL:XSWX+DEC31;fundstelle=…;ab=2019-01-01», siehe
+# services.trading_calendar). Ein Bewertungskalender braucht die Fundstelle
+# (Fondsvertrag/Prospekt) und das Gueltig-ab-Datum (H-345 N6): Fondsvertraege
+# aendern ihn. Der Import schreibt die Angabe mit ``source_with_trading_venue``,
+# gelesen wird sie mit ``series_calendar`` -- demselben Aufloeser.
+TRADING_VENUE_SOURCE_SEPARATOR = "@"
+_CALENDAR_FIELD_SEPARATOR = ";"
+_FIELD_REFERENCE = "fundstelle"
+_FIELD_VALID_FROM = "ab"
+# Automatisch abgerufene Reihen: ihr Kalender kommt nur aus dem Katalog
+# (H-345 N4). Eine erklaerte Angabe muss ihm entsprechen; ohne Katalogeintrag
+# ist sie nicht belegt.
+_VENUE_PREFIXES = ("backfill:", "daily:")
+
+
+@dataclass(frozen=True)
+class SeriesCalendar:
+    """Belegter Kalender einer Reihe. ``reference``/``valid_from`` nur beim
+    Bewertungskalender eines eigenen Fonds (Fundstelle, gueltig ab)."""
+    calendar: str
+    reference: Optional[str] = None
+    valid_from: Optional[Date] = None
+
+
+def _calendar_declaration(calendar: str, reference: Optional[str], valid_from: Optional[Date]) -> str:
+    if not calendar.startswith(VALUATION_CALENDAR_PREFIX):
+        if reference is not None or valid_from is not None:
+            raise ValueError("Fundstelle und Gültig-ab gehören nur zu einem Bewertungskalender.")
+        return calendar
+    ref = str(reference or "").strip()
+    if not ref:
+        raise ValueError("Bewertungskalender ohne Fundstelle (Fondsvertrag oder Prospekt).")
+    if not isinstance(valid_from, Date):
+        raise ValueError("Bewertungskalender ohne Gültig-ab-Datum.")
+    return (f"{calendar}{_CALENDAR_FIELD_SEPARATOR}{_FIELD_REFERENCE}={quote(ref, safe='')}"
+            f"{_CALENDAR_FIELD_SEPARATOR}{_FIELD_VALID_FROM}={valid_from.isoformat()}")
+
+
+def source_with_trading_venue(source: str, venue: str, *, reference: Optional[str] = None,
+                              valid_from: Optional[Date] = None) -> str:
+    """Quellenangabe mit erklaertem Kalender fuer Importe (D1-6).
+
+    Leere Quelle, bereits gesetzter Kalender, unbekannter Kalender, ein
+    Bewertungskalender ohne Fundstelle oder Gueltig-ab, oder eine Angabe, die
+    der Leser nicht genau so belegt (z. B. Widerspruch zum Katalog einer
+    automatisch abgerufenen Reihe): ``ValueError`` -- nie eine Angabe
+    schreiben, die beim Lesen nicht gilt (H-345 N4)."""
+    text = str(source or "").strip()
+    calendar = str(venue or "").strip()
+    if calendar.upper() in KNOWN_TRADING_VENUES:
+        calendar = calendar.upper()
+    if not text or TRADING_VENUE_SOURCE_SEPARATOR in text:
+        raise ValueError(f"Quellenangabe ungültig für einen Handelskalender: {source!r}")
+    if not is_known_calendar(calendar):
+        raise ValueError(f"Kalender nicht hinterlegt: {venue!r}")
+    result = f"{text}{TRADING_VENUE_SOURCE_SEPARATOR}{_calendar_declaration(calendar, reference, valid_from)}"
+    if series_calendar(result) != SeriesCalendar(calendar, reference and str(reference).strip(), valid_from):
+        raise ValueError(
+            f"Kalender {calendar!r} widerspricht der hinterlegten Angabe der Reihe {text!r}.")
+    return result
+
+
+def _symbol_of_source(text: str) -> Optional[str]:
+    """Symbol einer Backfill-/Tageskurs-Quelle (``backfill:<Symbol>``,
+    ``daily:<Symbol>``, auch mit ``:price_return``); sonst ``None``."""
+    for prefix in _VENUE_PREFIXES:
+        if text.startswith(prefix):
+            symbol = text[len(prefix):]
+            if symbol.endswith(PRICE_RETURN_SOURCE_SUFFIX):
+                symbol = symbol[: -len(PRICE_RETURN_SOURCE_SUFFIX)]
+            return symbol
+    return None
+
+
+def _parse_declaration(declaration: str) -> Optional[SeriesCalendar]:
+    calendar, *fields = declaration.split(_CALENDAR_FIELD_SEPARATOR)
+    if not is_known_calendar(calendar):
+        return None
+    if not calendar.startswith(VALUATION_CALENDAR_PREFIX):
+        return None if fields else SeriesCalendar(calendar)
+    values: dict[str, str] = {}
+    for field in fields:
+        key, sep, value = field.partition("=")
+        if not sep or key in values or key not in (_FIELD_REFERENCE, _FIELD_VALID_FROM):
+            return None
+        values[key] = value
+    reference = unquote(values.get(_FIELD_REFERENCE, "")).strip()
+    try:
+        valid_from = Date.fromisoformat(values.get(_FIELD_VALID_FROM, ""))
+    except ValueError:
+        return None
+    if not reference or len(fields) != 2:
+        return None
+    return SeriesCalendar(calendar, reference, valid_from)
+
+
+def series_calendar(source: Optional[str]) -> Optional[SeriesCalendar]:
+    """H-341 / H-345: der eine Aufloeser fuer den Kalender einer Reihe (Schreiben
+    und Lesen); ``None`` = nicht belegt.
+
+    * automatisch abgerufene Reihe (``backfill:``/``daily:``): der im Katalog
+      hinterlegte Platz des Symbols; eine erklaerte Angabe muss ihm genau
+      entsprechen, ohne Katalogeintrag oder bei Widerspruch -> ``None``;
+    * sonst nur ein erklaerter Kalender «<Quelle>@<Kalender>» (genau ein «@»,
+      nicht leere Quelle; Bewertungskalender mit Fundstelle und Gueltig-ab)."""
+    text = str(source or "").strip()
+    base, sep, declaration = text.partition(TRADING_VENUE_SOURCE_SEPARATOR)
+    if sep and not base:
+        return None
+    symbol = _symbol_of_source(base)
+    if symbol is not None:
+        recorded = symbol_trading_venue(symbol)
+        if recorded is None or (sep and declaration != recorded):
+            return None
+        return SeriesCalendar(recorded)
+    return _parse_declaration(declaration) if sep else None
+
+
+def series_trading_venue(source: Optional[str]) -> Optional[str]:
+    """Kalender einer Reihe laut ``series_calendar``; ``None`` = nicht belegt."""
+    resolved = series_calendar(source)
+    return resolved.calendar if resolved else None
+
+
+def symbol_trading_venue(symbol: Optional[str]) -> Optional[str]:
+    """D1-12 / H-341 P2-A: hinterlegter Handelsplatz eines Provider-Symbols
+    (Jahres-Backfill und, ueber ``series_trading_venue``, Tagesmodus).
+
+    Standard-Proxies aus ``PROXY_TRADING_VENUES``, sonst der im Sub-Asset-
+    Katalog hinterlegte Platz (nur wenn eindeutig). ``None`` = kein Kalender
+    hinterlegt -> kein Jahreswert."""
+    text = str(symbol or "").strip()
+    if text in PROXY_TRADING_VENUES:
+        return PROXY_TRADING_VENUES[text]
+    venues = {ps.trading_venue for sub in SUB_ASSET_CATALOG.values()
+              for ps in sub.provider_symbols if ps.symbol == text}
+    return venues.pop() if len(venues) == 1 else None
+
+
 # H-306 (CIO-Punkt): neutrale Bezeichnung der Standard-Proxies fuer Kunden-
 # texte (keine Produkt- oder Indexmarken, BT-19/D7).
 PROXY_NEUTRAL_NAMES: dict[str, str] = {
@@ -133,6 +305,28 @@ SUB_ASSET_PROXY_NEUTRAL_NAMES: dict[str, str] = {
 }
 
 
+# H-349 P2-1: Instrumentart der Standard-Proxies der Hauptreihen (wie
+# ``ProviderSymbol.instrument_kind`` im Katalog; alle fuenf sind ETF).
+PROXY_INSTRUMENT_KINDS: dict[str, str] = {
+    "URTH": KIND_ETF,
+    "AGG": KIND_ETF,
+    "VNQ": KIND_ETF,
+    "GLD": KIND_ETF,
+    "BIL": KIND_ETF,
+}
+assert set(PROXY_INSTRUMENT_KINDS) == set(PROXY_NEUTRAL_NAMES)
+
+
+_TOP_LEVEL_SERIES_LABELS = {"Liquiditaet": "Liquidität"}
+
+
+def series_label(key: Optional[str]) -> str:
+    """H-345 N7: Kundenbezeichnung einer Renditereihe (Sub-Asset-Schluessel ueber
+    die neutralen Namen, Hauptreihe mit Umlaut), nie der rohe Schluessel."""
+    text = str(key or "")
+    return SUB_ASSET_PROXY_NEUTRAL_NAMES.get(text) or _TOP_LEVEL_SERIES_LABELS.get(text, text)
+
+
 def proxy_neutral_name(source: Optional[str], series_key: Optional[str] = None) -> Optional[str]:
     """Neutrale Proxy-Bezeichnung einer Quelle; ``None`` = keine Standard-Proxy-Quelle.
 
@@ -159,28 +353,52 @@ def proxy_neutral_name(source: Optional[str], series_key: Optional[str] = None) 
     return PROXY_NEUTRAL_NAMES.get(symbol)
 
 
-# H-318a F-2: Art der Ersatzreihe fuer den Kundentext (Werte wie
-# core.customer_terms.PROXY_KIND_*). Die Standard-Proxies der Hauptreihen
-# (``PROXY_NEUTRAL_NAMES``) sind boersengehandelte Indexfonds: Kurse nach
-# deren laufenden Fondskosten. Sub-Asset-Reihen mischen Index- und Fondsdaten
-# und heissen neutral «Marktreihe».
+# H-318a F-2 / H-349 P2-1: Art der Ersatzreihe fuer Kundentext und
+# Kostenbasis (Werte wie core.customer_terms.PROXY_KIND_*), je Reihe aus der
+# Instrumentart der Katalogzeile bzw. ``PROXY_INSTRUMENT_KINDS`` -- nie aus
+# «hat einen Proxy-Namen». ``index_fund`` = ETF (Kurse nach Fondskosten).
 PROXY_KIND_INDEX_FUND = "index_fund"
+PROXY_KIND_INDEX_TOTAL_RETURN = "index_total_return"
+PROXY_KIND_INDEX_PRICE_RETURN = "index_price_return"
+PROXY_KIND_FUTURE = "future"
+PROXY_KIND_SPOT = "spot"
+PROXY_KIND_RATE = "rate"
+# Altbestand gespeicherter Ergebnisse (vor H-349): Sub-Asset-Reihe ohne Art.
 PROXY_KIND_MARKET_SERIES = "market_series"
+_KIND_BY_INSTRUMENT = {KIND_ETF: PROXY_KIND_INDEX_FUND, KIND_FUTURE: PROXY_KIND_FUTURE,
+                       KIND_SPOT: PROXY_KIND_SPOT, KIND_RATE: PROXY_KIND_RATE}
+
+
+def instrument_proxy_kind(ps: ProviderSymbol) -> str:
+    """Art der Ersatzreihe einer Katalogzeile (Index nach Gesamt- bzw. Kursrendite)."""
+    if ps.instrument_kind == KIND_INDEX:
+        return PROXY_KIND_INDEX_TOTAL_RETURN if ps.is_total_return else PROXY_KIND_INDEX_PRICE_RETURN
+    return _KIND_BY_INSTRUMENT[ps.instrument_kind]
+
+
+def _catalog_row(series_key: str, provider: str, symbol: str) -> Optional[ProviderSymbol]:
+    sub = SUB_ASSET_CATALOG.get(series_key)
+    rows = [ps for ps in (sub.provider_symbols if sub else ()) if (ps.provider, ps.symbol) == (provider, symbol)]
+    return rows[0] if len(rows) == 1 else None
 
 
 def proxy_series_kind(source: Optional[str], series_key: Optional[str] = None) -> Optional[str]:
-    """``"index_fund"`` fuer einen Standard-Proxy der Hauptreihen (Kurse eines
-    Indexfonds, auch als Kursrendite), ``"market_series"`` fuer eine andere
-    benannte Ersatzreihe, ``None`` ohne Ersatzreihe (erfasst/Seed)."""
+    """Art der benannten Ersatzreihe (``PROXY_KIND_*``); ``None`` ohne
+    Ersatzreihe (erfasst/Seed) oder wenn die Zeile im Katalog fehlt (nicht
+    belegt, keine Annahme)."""
     name = proxy_neutral_name(source, series_key=series_key)
     if name is None:
         return None
     symbol = str(source or "").strip()[len("backfill:"):]
-    if symbol.endswith(PRICE_RETURN_SOURCE_SUFFIX):
-        symbol = symbol[: -len(PRICE_RETURN_SOURCE_SUFFIX)]
-    if (series_key is None or series_key not in SUB_ASSET_PROXY_NEUTRAL_NAMES) and symbol in PROXY_NEUTRAL_NAMES:
-        return PROXY_KIND_INDEX_FUND
-    return PROXY_KIND_MARKET_SERIES
+    if series_key is None or series_key not in SUB_ASSET_PROXY_NEUTRAL_NAMES:
+        if symbol.endswith(YIELD_ACCRUAL_SOURCE_SUFFIX):
+            return PROXY_KIND_RATE  # modellierter Zinsertrag, kein Fondskurs
+        if symbol.endswith(PRICE_RETURN_SOURCE_SUFFIX):
+            symbol = symbol[: -len(PRICE_RETURN_SOURCE_SUFFIX)]
+        return _KIND_BY_INSTRUMENT[PROXY_INSTRUMENT_KINDS[symbol]]
+    provider, _sep, rest = symbol.partition(":")
+    row = _catalog_row(series_key, provider, rest.split(":", 1)[0].split("+", 1)[0])
+    return instrument_proxy_kind(row) if row is not None else None
 
 
 # Start-Seeding des Quellbetriebs (database.SEED_ASSET_CLASS_RETURNS):
@@ -367,3 +585,15 @@ def total_return_gap(basis: Any, series: Optional[str] = None, *, source: Option
     if norm == RETURN_BASIS_TR_EST:
         return NON_TR_ESTIMATED
     return NON_TR_UNKNOWN
+# H-341 P2-D: Quellen des automatischen Jahres-Backfills. Eine solche Zeile
+# ohne ``calendar_version`` stammt aus der Zeit vor D1-12 (Jahresende per
+# Datumsfaustregel «ab dem 20.12.») und gilt als unbelegt, bis sie mit
+# «überschreiben» neu geladen ist (Runbook docs/HANDELSKALENDER_JAHRESPFLEGE.md).
+AUTOMATIC_ANNUAL_SOURCE_PREFIX = "backfill:"
+
+
+def year_end_unproven(source: Optional[str], calendar_version: Optional[str]) -> bool:
+    """Automatisch abgerufene Jahreszeile ohne Kalendernachweis?"""
+    return (str(source or "").startswith(AUTOMATIC_ANNUAL_SOURCE_PREFIX)
+            and not str(calendar_version or "").strip())
+

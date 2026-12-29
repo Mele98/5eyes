@@ -353,3 +353,22 @@ def _c_comp_02_synthetic_product_evidence(request):
         return
     with support.synthetic_evidence_for_existing_flows():
         yield
+
+
+# Codex H-333 C-H333-02: synthetische Tageskursreihen der Tests heissen
+# ``backfill:SYN`` bzw. ``backfill:ALT``. Ihre Tage folgen dem Montag-bis-
+# Freitag-Raster, dessen Jahresenden mit dem NYSE-Kalender uebereinstimmen.
+# Nur fuer Tests als NYSE-kotiert hinterlegt (das Produkt kennt nur die
+# Standard-Proxies); Proben ohne Kalender nutzen ein anderes Symbol.
+TEST_ONLY_TRADING_VENUES = {"SYN": "XNYS", "ALT": "XNYS"}
+
+
+@_pytest.fixture(autouse=True)
+def _cdx02_test_only_trading_venues():
+    from services.market_data import return_provenance as _rp
+
+    added = {k: v for k, v in TEST_ONLY_TRADING_VENUES.items() if k not in _rp.PROXY_TRADING_VENUES}
+    _rp.PROXY_TRADING_VENUES.update(added)
+    yield
+    for key in added:
+        _rp.PROXY_TRADING_VENUES.pop(key, None)

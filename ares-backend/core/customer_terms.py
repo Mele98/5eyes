@@ -699,16 +699,34 @@ NOTICE_BENCHMARK_FUNDS = (
 
 
 def fund_cost_basis(series: list | tuple | None) -> str | None:
-    """``data_source_series`` -> ``funds`` (alle gezeigten Reihen sind
-    Indexfonds-Proxys), ``mixed``, ``index`` oder ``None`` (nicht belegt)."""
+    """``data_source_series`` -> ``funds`` (alle gezeigten Reihen sind ETF,
+    Kurse nach Fondskosten), ``mixed``, ``index`` oder ``None`` (nicht belegt).
+
+    H-349 P2-1: entscheidend ist die Art je Reihe (viertes Element), nicht ob
+    die Reihe einen Proxy-Namen hat. Eine benannte Ersatzreihe ohne belegte
+    Art (aeltere Ergebnisse, «market_series») -> ``None``: keine Aussage
+    «nach Fondskosten»."""
     if not series:
         return None
-    proxies = [bool(item[1]) for item in series if len(item) > 1]
-    if not proxies:
+    funds = []
+    for item in series:
+        if len(item) < 2:
+            continue
+        if not item[1]:
+            funds.append(False)  # erfasste Renditereihe: keine Fondsreihe belegt
+            continue
+        kind = item[3] if len(item) > 3 else None
+        if kind == PROXY_KIND_INDEX_FUND:
+            funds.append(True)
+        elif kind in PROXY_KINDS_NOT_FUND:
+            funds.append(False)
+        else:
+            return None
+    if not funds:
         return None
-    if all(proxies):
+    if all(funds):
         return FUND_BASIS_FUNDS
-    return FUND_BASIS_MIXED if any(proxies) else FUND_BASIS_INDEX
+    return FUND_BASIS_MIXED if any(funds) else FUND_BASIS_INDEX
 
 
 def strategy_basis_short(fee_bps, fee_basis, fee_source=None) -> str:
@@ -1023,7 +1041,33 @@ NOTICE_BLOCKED_DATA_SOURCE = "Datenquellen: entfällt, weil der Backtest nicht g
 # boersengehandelter Indexfonds: deren Fondskosten sind im Kurs schon
 # enthalten -- das sagt der Text, statt «Indizes» zu behaupten.
 PROXY_KIND_INDEX_FUND = "index_fund"
+# H-349 P2-1: Art je Reihe aus der Instrumentart der Katalogzeile.
+PROXY_KIND_INDEX_TOTAL_RETURN = "index_total_return"
+PROXY_KIND_INDEX_PRICE_RETURN = "index_price_return"
+PROXY_KIND_FUTURE = "future"
+PROXY_KIND_SPOT = "spot"
+PROXY_KIND_RATE = "rate"
+# Aeltere gespeicherte Ergebnisse: Sub-Asset-Reihe ohne belegte Art.
 PROXY_KIND_MARKET_SERIES = "market_series"
+PROXY_KINDS_NOT_FUND = frozenset({PROXY_KIND_INDEX_TOTAL_RETURN, PROXY_KIND_INDEX_PRICE_RETURN,
+                                  PROXY_KIND_FUTURE, PROXY_KIND_SPOT, PROXY_KIND_RATE})
+# Bezeichnung der Art hinter dem neutralen Namen, in allen Kanaelen gleich
+# (Hauptreihe und Sub-Asset-Benchmark; App, PDF und Reporting lesen diesen Text).
+PROXY_KIND_SUFFIX = {
+    PROXY_KIND_INDEX_FUND: "(ETF, nach Fondskosten)",
+    PROXY_KIND_INDEX_TOTAL_RETURN: "(Index, Gesamtrendite)",
+    PROXY_KIND_INDEX_PRICE_RETURN: "(Index, Kursrendite)",
+    PROXY_KIND_FUTURE: "(Terminkontrakt)",
+    PROXY_KIND_SPOT: "(Kassakurs)",
+    PROXY_KIND_RATE: "(Zinssatz, Ertrag modelliert)",
+}
+
+
+def proxy_series_name(proxy: str, kind: str | None) -> str:
+    """«Gold (ETF, nach Fondskosten)», «Aktien USA (grosse Unternehmen) (Index,
+    Gesamtrendite)»; ohne belegte Art nur der neutrale Name."""
+    suffix = PROXY_KIND_SUFFIX.get(kind)
+    return f"{proxy} {suffix}" if suffix else str(proxy)
 NOTICE_PROXY_METHOD = (
     "Die Ersatzreihen bilden nicht die Anlageklassen des Mandats in {ccy} ab."
 )
@@ -1113,7 +1157,7 @@ def data_source_notice(series: list | tuple | None, currency: str) -> str:
     parts = []
     for label, proxy, ccys, _kind in items:
         ccys = [str(c) for c in (ccys or [])]
-        origin = f"Ersatzreihe {proxy}" if proxy else "erfasste Renditereihe"
+        origin = f"Ersatzreihe {proxy_series_name(proxy, _kind)}" if proxy else "erfasste Renditereihe"
         shown = ", ".join(ccys) if ccys else "Währung nicht hinterlegt"
         if not ccys:
             moved = "Umrechnung nicht belegt"
@@ -1138,7 +1182,7 @@ def data_source_notice(series: list | tuple | None, currency: str) -> str:
 # Kurstag; Teiljahre am Rand sichtbar (App, API und PDF lesen diese Texte).
 # ---------------------------------------------------------------------------
 NOTICE_PARTIAL_YEARS = (
-    "Teiljahre: {parts}. Für diese Jahre liegen nicht alle Kurstage vor; ihre Rendite gilt nur "
+    "Teiljahre: {parts}. Diese Jahre sind nicht vollständig belegt; ihre Rendite gilt nur "
     "für den genannten Abschnitt (nicht annualisiert) und zählt weder als bestes oder "
     "schlechtestes Jahr noch zum Anteil positiver Jahre. Die CAGR rechnet über die exakte "
     "Laufzeit vom ersten bis zum letzten Kurstag."
@@ -1170,27 +1214,280 @@ def backtest_period_label(start_year, end_year, period_dates: dict | None = None
     return years
 
 
+def _year_ranges(years) -> str:
+    """[2020, 2021, 2022, 2024] -> «2020–2022, 2024»."""
+    ys = sorted(int(y) for y in years)
+    out: list[str] = []
+    i = 0
+    while i < len(ys):
+        j = i
+        while j + 1 < len(ys) and ys[j + 1] == ys[j] + 1:
+            j += 1
+        out.append(str(ys[i]) if i == j else f"{ys[i]}–{ys[j]}")
+        i = j + 1
+    return ", ".join(out)
+
+
+_COUNT_WORDS = {1: "einer", 2: "zwei", 3: "drei", 4: "vier", 5: "fünf", 6: "sechs",
+                7: "sieben", 8: "acht", 9: "neun", 10: "zehn", 11: "elf", 12: "zwölf"}
+
+
+def _series_labels(keys) -> list[str]:
+    keys = set(keys or ())
+    labels = [label for key, label in STRESS_BUCKET_LABELS.items() if key in keys]
+    return labels + sorted(keys - set(STRESS_BUCKET_LABELS))
+
+
+def trading_calendar_missing_text(blocked_parts, full_years: int, min_full_years: int) -> str:
+    """H-334 P2-5 / H-341 P2-C: Sperrgrund, wenn volle Jahre am Handelskalender
+    scheitern -- nicht «Zeitraum zu kurz». ``blocked_parts``: die Teiljahre mit
+    Kalendergrund (services.backtest_year_coverage.partial_years); Anzahl der
+    Reihen und Grund stehen in deren gespeicherter Entscheidung."""
+    parts = list(blocked_parts or ())
+    years = [int(p["year"]) for p in parts]
+    reasons = {code for p in parts for code in (p.get("reasons") or ())}
+    series = _series_labels({k for p in parts for k in (p.get("series_without_calendar") or ())})
+    why: list[str] = []
+    if "calendar_unknown" in reasons:
+        if series:
+            count = _COUNT_WORDS.get(len(series), str(len(series)))
+            word = "Kursreihe" if len(series) == 1 else "Kursreihen"
+            why.append(f"ist der Handelskalender von {count} {word} ({_join_de(series)}) nicht hinterlegt")
+        else:
+            why.append("ist der Handelskalender einer Kursreihe nicht hinterlegt")
+    if "calendar_not_confirmed" in reasons:
+        why.append("ist der Handelskalender noch nicht bestätigt")
+    if "calendar_not_valid" in reasons:
+        why.append("gilt der Bewertungskalender eines Fonds noch nicht")
+    if "calendar_closure_unproven" in reasons:
+        why.append("ist eine Börsenschliessung vor dem Jahresende nicht belegt")
+    if "venues_disagree" in reasons:
+        why.append("schliessen die Handelsplätze der Kursreihen das Jahr an verschiedenen Tagen")
+    if not why:
+        why.append("ist der Handelskalender nicht belegt")
+    return (
+        f"Kennzahlen gesperrt: Für {_year_ranges(years)} {_join_de(why)}, volle Kalenderjahre "
+        f"sind dort nicht belegbar. Belegt sind {full_years} volle Kalenderjahre, mindestens "
+        f"{min_full_years} sind nötig. Es wird nur der Verlauf gezeigt, ohne Rendite p.a., "
+        "Volatilität, Sharpe-Ratio und Drawdown."
+    )
+
+
+def _unproven_cells_text(cells) -> str:
+    """``cells``: Paare (Jahr, Reihe); die Reihe kommt als Kundenbezeichnung
+    (H-345 N7: Aufrufer loesen Sub-Asset-Schluessel ueber die neutralen Namen
+    auf, nie roh «Aktien EU Large»)."""
+    by_series: dict[str, list[int]] = {}
+    for year, key in cells:
+        by_series.setdefault(str(key), []).append(int(year))
+    return _join_de([
+        f"{STRESS_BUCKET_LABELS.get(key, key)} {_year_ranges(sorted(years))}"
+        for key, years in by_series.items()
+    ])
+
+
+# H-345 N1: was «überschreiben» bewirkt (Administration, Sperrgrund, Runbook).
+OVERWRITE_EFFECT_TEXT = (
+    "«Aus Marktdaten füllen» mit «überschreiben» lädt sie neu. Ist ein Jahr nach der Regel "
+    "«Kurs am letzten Handelstag» nicht mehr belegbar, wird die alte Zeile mit Grund in die "
+    "Prüfspur verschoben und zählt nicht mehr; das Jahr fehlt dann."
+)
+
+
+def annual_year_end_unproven_notice(cells) -> str | None:
+    """H-341 P2-D / H-345 N1: Hinweis in der Administration (``cells``: Paare
+    (Jahr, Reihe)); ``None`` ohne solche Zeilen."""
+    if not cells:
+        return None
+    return (
+        f"Jahresrenditen ohne Nachweis des Jahresendkurses am letzten Handelstag: "
+        f"{_unproven_cells_text(cells)}. Sie wurden vor dieser Prüfung automatisch abgerufen und "
+        f"sperren den Jahres-Backtest. {OVERWRITE_EFFECT_TEXT}"
+    )
+
+
+def year_end_unproven_text(cells) -> str:
+    """H-341 P2-D: Sperrgrund, wenn automatisch abgerufene Jahresrenditen aus
+    der Zeit vor dem Handelskalender-Nachweis stammen (``cells``: Paare
+    (Jahr, Reihe))."""
+    shown = _unproven_cells_text(cells)
+    return (
+        f"Backtest gesperrt: Die Jahresrenditen {shown} wurden automatisch abgerufen, bevor der "
+        "Jahresendkurs am letzten Handelstag nachgewiesen wurde; sie sind nicht belegt. Bitte "
+        "in der Administration die Jahresrenditen mit «überschreiben» neu laden; nicht mehr "
+        "belegbare Jahre werden dabei mit Grund in die Prüfspur verschoben und fehlen danach."
+    )
+
+
+def annual_backfill_note(sub_asset_rows_written: int, sub_asset_errors: int, retired_cells) -> str:
+    """H-345 N1: Zusatz zur Backfill-Meldung -- Sub-Anlageklassen im selben
+    Lauf und ausser Gebrauch genommene Altzeilen (``retired_cells``: Paare
+    (Jahr, Reihe))."""
+    text = f"Sub-Anlageklassen: {sub_asset_rows_written} Werte geschrieben"
+    if sub_asset_errors:
+        text += f", {sub_asset_errors} nicht berechenbar"
+    if retired_cells:
+        text += (f". Nicht mehr belegbar und in die Prüfspur verschoben: "
+                 f"{_unproven_cells_text(retired_cells)}")
+    return text
+
+
+_INCOMPLETE_REASON_SHORT = {
+    "fx_not_observed": "Devisenkurs nicht erfasst",
+    "start_not_previous_year_end": "Basistag fehlt",
+    "end_not_last_trading_day": "letzter Handelstag fehlt",
+    "calendar_unknown": "Handelskalender nicht hinterlegt",
+    "calendar_not_confirmed": "Handelskalender nicht bestätigt",
+    "calendar_not_valid": "Bewertungskalender noch nicht gültig",
+    "calendar_closure_unproven": "Börsenschliessung vor dem Jahresende nicht belegt",
+    "year_end_price_conflict": "abweichender Kurs nach dem letzten Handelstag",
+    "venues_disagree": "Handelsplätze schliessen das Jahr an verschiedenen Tagen",
+}
+
+
+def incomplete_years_text(parts, full_years: int, min_full_years: int) -> str:
+    """H-341 P2-C: genug Jahre im Zeitraum, aber zu wenige vollstaendig belegt
+    (z. B. fehlender Devisenkurs) -- nicht «Zeitraum zu kurz»."""
+    parts = list(parts or ())
+    total = full_years + len(parts)
+    reasons: list[str] = []
+    for p in parts:
+        for code in p.get("reasons") or ():
+            short = _INCOMPLETE_REASON_SHORT.get(code, "Jahr nicht vollständig belegt")
+            if short not in reasons:
+                reasons.append(short)
+    years = _year_ranges([int(p["year"]) for p in parts])
+    return (
+        f"Kennzahlen gesperrt: nur {full_years} der {total} Kalenderjahre sind vollständig "
+        f"belegt, mindestens {min_full_years} sind nötig. Nicht vollständig: {years} "
+        f"({'; '.join(reasons)}, siehe Teiljahre). Es wird nur der Verlauf gezeigt, ohne "
+        "Rendite p.a., Volatilität, Sharpe-Ratio und Drawdown."
+    )
+
+
+def fx_carried_end_note(carried) -> str | None:
+    """H-341 P2-E: Hinweis an Gesamtrendite und Endwert, wenn der Devisenkurs
+    am Schlusstag nicht erfasst ist und der letzte Kurs davor verwendet wird."""
+    items = [c for c in carried or () if c.get("currency") and c.get("date")]
+    if not items:
+        return None
+    shown = _join_de([
+        f"{c['currency']} am {ch_date(c['date'])} nicht erfasst, verwendet ist der Kurs vom "
+        f"{ch_date(c['rate_date'])}" if c.get("rate_date")
+        else f"{c['currency']} am {ch_date(c['date'])} nicht erfasst"
+        for c in items
+    ])
+    return f"Gesamtrendite und Endwert: Devisenkurs {shown}."
+
+
+def trading_calendar_maintenance_notice(status) -> str | None:
+    """H-334 P2-4: Hinweis in der Administration (Tageskurse), wenn der
+    Handelskalender fuer das Folgejahr zu bestaetigen ist; sonst ``None``."""
+    if not status or not status.get("confirmation_due"):
+        return None
+    year = int(status["next_year"])
+    if status.get("overdue"):
+        return (
+            f"Handelskalender {year} nicht bestätigt: Backtests werten {year} als Teiljahr, bis "
+            "der Kalender gemäss Jahrespflege-Checkliste bestätigt und ausgeliefert ist."
+        )
+    return (
+        f"Handelskalender {year} bestätigen: vor dem 31.12.{year} gemäss Jahrespflege-"
+        f"Checkliste prüfen und ausliefern, sonst gilt {year} in Backtests als Teiljahr."
+    )
+
+
 def partial_years_notice(partial_years: list | tuple | None) -> str | None:
-    """``[{"year", "from_date", "to_date"}]`` -> Hinweis, sonst ``None``."""
+    """``[{"year", "from_date", "to_date", "expected_from_date",
+    "expected_to_date", "reasons"}]`` -> Hinweis, sonst ``None``."""
     if not partial_years:
         return None
-    parts = ", ".join(_partial_year_text(p) for p in partial_years)
+    parts = ", ".join(_partial_year_text(p) for p in _merge_calendar_runs(partial_years))
     return NOTICE_PARTIAL_YEARS.format(parts=parts)
 
 
+_CALENDAR_ONLY_REASONS = ("calendar_unknown", "calendar_not_confirmed", "calendar_not_valid",
+                          "venues_disagree", "calendar_closure_unproven")
+
+
+def _merge_calendar_runs(partial_years) -> list:
+    """Aufeinanderfolgende Jahre mit demselben einzigen Kalendergrund (z. B.
+    Handelskalender nicht hinterlegt) als ein Abschnitt «2020–2024», statt den
+    Grund je Jahr zu wiederholen."""
+    out: list = []
+    for part in partial_years:
+        reasons = list(part.get("reasons") or ())
+        prev = out[-1] if out else None
+        if (prev is not None and len(reasons) == 1 and reasons[0] in _CALENDAR_ONLY_REASONS
+                and list(prev.get("reasons") or ()) == reasons
+                and list(prev.get("series_without_calendar") or ())
+                == list(part.get("series_without_calendar") or ())
+                and int(prev.get("last_year", prev["year"])) + 1 == int(part["year"])):
+            out[-1] = {**prev, "last_year": int(part["year"]), "to_date": part.get("to_date")}
+            continue
+        out.append(dict(part))
+    return out
+
+
 def _partial_year_text(part) -> str:
-    """«2015 (ab 09.01.2015)», «2024 (bis 19.12.2024)» oder beides. Basis im
-    Vorjahr = das Jahr beginnt vollstaendig; letzter Kurstag ab 28.12. = das
-    Jahr endet vollstaendig (Regel services.backtest_strategy)."""
+    """«2015 (ab 09.01.2015; …)», «2024 (bis 30.12.2024; …)» oder beides, mit
+    Grund. Codex H-333 C-H333-02: ob Beginn oder Ende fehlt, steht in der
+    gespeicherten Entscheidung (``reasons``, services.backtest_year_coverage),
+    nie aus dem Datum geraten."""
     year = int(part["year"])
+    last_year = int(part.get("last_year") or year)
+    label = f"{year}–{last_year}" if last_year != year else str(year)
     start, end = str(part.get("from_date") or ""), str(part.get("to_date") or "")
-    starts_full = start[:4].isdigit() and int(start[:4]) < year or start[5:] == "01-01"
-    ends_full = end[5:] >= "12-28"
-    if starts_full:
-        return f"{year} (bis {ch_date(end)})"
-    if ends_full:
-        return f"{year} (ab {ch_date(start)})"
-    return f"{year} ({ch_date(start)}–{ch_date(end)})"
+    reasons = list(part.get("reasons") or ())
+    start_short = "start_not_previous_year_end" in reasons
+    end_short = "end_not_last_trading_day" in reasons
+    if end_short and not start_short:
+        span = f"bis {ch_date(end)}"
+    elif start_short and not end_short:
+        span = f"ab {ch_date(start)}"
+    else:
+        span = f"{ch_date(start)}–{ch_date(end)}"
+    why = [_partial_year_reason(code, part) for code in reasons]
+    return f"{label} ({'; '.join([span] + [w for w in why if w])})"
+
+
+def _partial_year_reason(code: str, part) -> str | None:
+    """Kundentext je Grund (Codes aus services.backtest_year_coverage)."""
+    start, end = str(part.get("from_date") or ""), str(part.get("to_date") or "")
+    exp_start = str(part.get("expected_from_date") or "")
+    exp_end = str(part.get("expected_to_date") or "")
+    if code == "start_not_previous_year_end":
+        return f"Basistag {ch_date(exp_start)} fehlt"
+    if code == "end_not_last_trading_day":
+        if end > exp_end:
+            return f"Kurs vom {ch_date(end)} nach dem letzten Handelstag {ch_date(exp_end)}"
+        return f"letzter Handelstag {ch_date(exp_end)} fehlt"
+    if code == "calendar_unknown":
+        series = _series_labels(part.get("series_without_calendar"))
+        if not series:
+            return "Handelskalender einer Kursreihe nicht hinterlegt"
+        word = "Kursreihe" if len(series) == 1 else "Kursreihen"
+        return f"Handelskalender der {word} {_join_de(series)} nicht hinterlegt"
+    if code == "calendar_not_confirmed":
+        return "Handelskalender für dieses Jahr noch nicht bestätigt"
+    if code == "calendar_not_valid":
+        return "Bewertungskalender eines Fonds gilt für dieses Jahr noch nicht"
+    if code == "calendar_closure_unproven":
+        return "Börsenschliessung vor dem Jahresende nicht belegt, letzter Handelstag nicht belegt"
+    if code == "year_end_price_conflict":
+        series = _series_labels(part.get("year_end_conflicts"))
+        shown = f" ({_join_de(series)})" if series else ""
+        return (f"Kurs einer Kursreihe{shown} nach ihrem letzten Handelstag weicht ab, "
+                "Jahresendkurs nicht belegt")
+    if code == "venues_disagree":
+        return "Handelsplätze der Kursreihen schliessen das Jahr an verschiedenen Tagen"
+    if code == "fx_not_observed":
+        missing = [m for m in part.get("fx_missing") or () if m.get("currency") and m.get("date")]
+        if not missing:
+            return f"Devisenkurs am {ch_date(start)} oder {ch_date(end)} nicht erfasst"
+        shown = _join_de([f"{m['currency']} am {ch_date(m['date'])}" for m in missing])
+        return f"Devisenkurs {shown} nicht erfasst"
+    return "Jahr nicht vollständig belegt"
 
 
 # H-318a F-5: dieselben Begriffe in App und PDF fuer die zwei gerechneten Pfade

@@ -43,6 +43,7 @@ from core.customer_terms import (
     total_return_gap_text,
 )
 from core.fee_schedule import WealthFee, effective_fee_bps
+from core.customer_terms import year_end_unproven_text
 from core.reason_codes import DomainError, ReasonCode
 from core.risk_parameter_set import ReferenceDataPackageMissing
 from models.allocation import OptimizerPolicy, TargetAllocation
@@ -53,10 +54,22 @@ from services.market_data.return_provenance import (
     RETURN_BASIS_TR,
     proxy_neutral_name,
     proxy_series_kind,
+    is_trading_day,
     resolve_row_provenance,
     series_source_symbol,
     total_return_gap,
+    series_calendar,
+    series_label,
+    year_end_unproven,
 )
+# Codex H-333 C-H333-02: Jahresentscheidung aus dem Handelskalender; ueber
+# dieses Modul fuer services.backtest_strategy verfuegbar.
+from services.backtest_year_coverage import calendar_blocked_years as coverage_calendar_blocked_years  # noqa: F401
+from services.backtest_year_coverage import daily_year_coverage  # noqa: F401
+from services.backtest_year_coverage import full_years as coverage_full_years  # noqa: F401
+from services.backtest_year_coverage import metrics_block_cause as coverage_metrics_block_cause  # noqa: F401
+from services.backtest_year_coverage import partial_years as coverage_partial_years  # noqa: F401
+from services.backtest_year_coverage import series_year_ends
 from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
 from services.recommendation_run_resolver import resolve_current_recommendation_run
 
@@ -171,8 +184,13 @@ def load_annual_return_rows(
         # BT-01: Waehrung/Basis je Zeile (explizite Spalten, sonst eindeutige
         # Ableitung aus der Quelle; unbekannt -> None -> Ablehnung).
         currency, basis = resolve_row_provenance(row)
-        by_year.setdefault(year, {})[key] = {"bps": bps, "currency": currency, "basis": basis,
-                                             "source": str(row.source or "")}
+        source = str(row.source or "")
+        by_year.setdefault(year, {})[key] = {
+            "bps": bps, "currency": currency, "basis": basis, "source": source,
+            # H-341 P2-D: automatisch abgerufene Zeile ohne Kalendernachweis
+            # (vor D1-12 mit der Datumsfaustregel geschrieben) -> unbelegt.
+            "year_end_unproven": year_end_unproven(source, getattr(row, "calendar_version", None)),
+        }
     if sub_assets:
         return by_year
     # Filter: nur vollständige Jahre (alle 5 Buckets vorhanden)
@@ -307,6 +325,13 @@ def convert_annual_returns(
                 )
             currencies.add(cell["currency"])
             bases.add(cell["basis"])
+    unproven = [(y, k) for y in years for k in keys if rows_by_year[y][k].get("year_end_unproven")]
+    if unproven:
+        raise BacktestBlocked(
+            ReasonCode.BACKTEST_YEAR_END_UNPROVEN,
+            year_end_unproven_text([(y, series_label(k)) for y, k in unproven]),
+            extra={"unproven": [{"year": y, "series": k} for y, k in unproven]},
+        )
     fx = _FxTable(db, currencies | {ref})
     out: list[tuple[int, dict[str, float]]] = []
     for y in years:
@@ -898,6 +923,54 @@ def _jump_blocked(series: str, d_prev: str, d_cur: str, ratio: float, cause: str
                "move_bps": exact_bps(ratio - 1.0),
                "raw_move_bps": exact_bps(raw_ratio - 1.0) if raw_ratio is not None else None},
     )
+def _value_at_own_year_end(
+    days: list[Date],
+    by_class: dict[str, dict[str, int]],
+    venues: Mapping[str, str],
+    valid_from: Mapping[str, Date],
+) -> tuple[list[Date], dict[str, dict[str, str]], dict[int, list[str]]]:
+    """H-345 N6: jede Reihe an ihrem EIGENEN letzten Handelstag L_i(Y) bewerten
+    (letzter Bewertungskurs je Instrument am Periodenende), statt fuer alle
+    Reihen einen gemeinsamen Tag zu verlangen.
+
+    Schliessen die Kalender das Jahr an verschiedenen Tagen (z. B. SIX am
+    30.12., NYSE oder ein Fonds mit Bewertung per 31.12. am 31.12.), ist der
+    Jahresschluss der Achse E(Y) = spaetester L_i(Y). Eine Reihe mit frueherem
+    L_i(Y) traegt an E(Y) ihren Kurs vom L_i(Y) -- nur wenn sie an L_i(Y)
+    selbst einen Kurs hat und zwischen L_i(Y) und E(Y) keinen abweichenden
+    (sonst Widerspruch, das Jahr wird Teiljahr). Nichts wird geraten: fehlt
+    ein eigener Jahresendkurs, bleibt die Achse unveraendert und die
+    Jahresentscheidung macht das Jahr zum Teiljahr.
+
+    Returns (Tagesachse, {Jahr: {Reihe: Bewertungstag}}, {Jahr: [Reihen mit
+    Widerspruch]})."""
+    present = set(days)
+    valuation: dict[str, dict[str, str]] = {}
+    conflicts: dict[int, list[str]] = {}
+    for year in sorted({d.year for d in days}):
+        own, _why = series_year_ends(venues, year, valid_from)
+        if not own:
+            continue
+        end = max(own.values())
+        if all(d == end for d in own.values()):
+            continue
+        if any(own[b].isoformat() not in by_class[b] for b in own):
+            continue
+        clash = sorted(
+            b for b, last in own.items() if last < end
+            and any(by_class[b].get(iso) not in (None, by_class[b][last.isoformat()])
+                    for iso in (Date.fromordinal(n).isoformat()
+                                for n in range(last.toordinal() + 1, end.toordinal() + 1)))
+        )
+        if clash:
+            conflicts[year] = clash
+            continue
+        end_iso = end.isoformat()
+        for b, last in own.items():
+            by_class[b].setdefault(end_iso, by_class[b][last.isoformat()])
+        present.add(end)
+        valuation[str(year)] = {b: own[b].isoformat() for b in sorted(own)}
+    return sorted(present), valuation, conflicts
 
 
 def load_daily_returns_series(
@@ -997,6 +1070,30 @@ def load_daily_returns_series(
             all_common.append(Date.fromisoformat(ds))
         except ValueError:
             continue
+    # H-341 P1-1 (Tagesmodus): Ein Kurs an einem Tag, an dem die Plaetze ALLER
+    # Reihen laut Kalender geschlossen sind, ist kein Handelstag, wenn keine
+    # Reihe sich gegenueber dem Vortag bewegt (Anbieter fuehren z. B. den SMI
+    # am geschlossenen 24. und 31.12. mit dem Vortageskurs). Er wird entfernt
+    # und vermerkt. Bewegt sich eine Reihe, bleibt der Tag: die
+    # Jahresentscheidung macht das Jahr dann zum Teiljahr (nie still verworfen).
+    calendars = {b: series_calendar(chosen_source[b]) for b in BUCKETS}
+    venues = {b: (c.calendar if c else None) for b, c in calendars.items()}
+    valid_from = {b: c.valid_from for b, c in calendars.items() if c and c.valid_from}
+    non_session_ignored: list[str] = []
+    if all(venues.values()):
+        kept: list[Date] = []
+        for d in all_common:
+            closed = all(is_trading_day(v, d) is False for v in venues.values())
+            if closed and kept and all(by_class[b][d.isoformat()] == by_class[b][kept[-1].isoformat()]
+                                       for b in BUCKETS):
+                non_session_ignored.append(d.isoformat())
+                continue
+            kept.append(d)
+        all_common = kept
+        all_common, year_end_valuation, year_end_conflicts = _value_at_own_year_end(
+            all_common, by_class, venues, valid_from)
+    else:
+        year_end_valuation, year_end_conflicts = {}, {}
     dated = [
         d for d in all_common
         if (start_year is None or d.year >= int(start_year))
@@ -1145,6 +1242,23 @@ def load_daily_returns_series(
                "series_findings": {b: [f.as_detail() for f in fs] for b, fs in findings.items()},
                # dieselben Befunde als Ausnahme (nur intern, nicht im Ergebnis).
                "series_blockers": {b: list(fs) for b, fs in findings.items()},
+               # Codex H-333 C-H333-02: Eingaben der Jahresentscheidung
+               # (services.backtest_year_coverage) -- Handelsplatz je Reihe und
+               # die Tage mit erfasstem Devisenkurs je benoetigter Waehrung.
+               "trading_venues": venues,
+               "valuation_calendar_valid_from": valid_from,
+               "non_session_dates_ignored": non_session_ignored,
+               # H-345 N6: Bewertungstag je Reihe an Jahresenden mit
+               # verschiedenen letzten Handelstagen, und Widersprueche.
+               "year_end_valuation": year_end_valuation,
+               "year_end_conflicts": year_end_conflicts,
+               # H-334 P2-2: nur Waehrungen, die in die Umrechnung eingehen
+               # (``_fx_at``: Notierungswaehrung und, falls umgerechnet wird,
+               # die Referenzwaehrung gegen CHF).
+               "fx_observed_dates": {c: frozenset(fx_series[c][0])
+                                     for c in sorted(set(converted.values())
+                                                     | (({ref} - {CHF}) if converted else set()))
+                                     if c != CHF},
                # H-328: wie im Jahresmodus, Zeitraum = erster/letzter Kurstag.
                **_daily_total_return_fields(daily_provenance, segments)}
     return (anchor, series, fx_meta)

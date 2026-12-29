@@ -7,8 +7,9 @@ Strategie-Backtests.
   die tatsaechliche Art (Indexfonds nach deren Fondskosten / Marktreihe /
   erfasste Reihe), ohne Fonds-, Index- oder Anbietermarken.
 * F-3: Im Tagesmodus zaehlten unvollstaendige Rand-Jahre (Daten ab 09.01.,
-  bis 19.12.) still als volles Jahr. Jetzt: Basis spaetestens 1. Januar,
-  letztes Jahr erst ab 28. Dezember voll; Teiljahre als Hinweis mit Daten,
+  bis 19.12.) still als volles Jahr. Jetzt (seit Codex H-333 C-H333-02 aus dem
+  Handelskalender): Basis am letzten Handelstag des Vorjahres, Ende am
+  letzten Handelstag des Jahres; Teiljahre als Hinweis mit Daten und Grund,
   Zeitraum mit erstem und letztem Kurstag in API, App und PDF. Eigenes
   numpy-Orakel fuer die CAGR ueber die exakte Laufzeit und die
   Teiljahresrenditen.
@@ -67,9 +68,14 @@ def test_daily_start_after_january_first_is_a_partial_year(sf):
     assert m["years_count"] == 9
     assert 2015 not in (m["best_year_label"], m["worst_year_label"])
     assert res["period"]["full_calendar_years"] == 9
-    assert res["partial_years"] == [{"year": 2015, "from_date": "2015-01-09", "to_date": "2015-12-31"}]
+    assert res["partial_years"] == [{"year": 2015, "from_date": "2015-01-09", "to_date": "2015-12-31",
+                                     "expected_from_date": "2014-12-31", "expected_to_date": "2015-12-31",
+                                     "reasons": ["start_not_previous_year_end"],
+                                     "fx_missing": [], "series_without_calendar": [],
+                                     "year_end_conflicts": []}]
     assert res["period_label"] == "2015–2024 (Kurse 09.01.2015–31.12.2024)"
-    assert any(w.startswith("Teiljahre: 2015 (ab 09.01.2015).") for w in res["warnings"])
+    assert any(w.startswith("Teiljahre: 2015 (ab 09.01.2015; Basistag 31.12.2014 fehlt).")
+               for w in res["warnings"])
 
 
 def test_daily_end_before_december_28_is_a_partial_year(sf):
@@ -79,7 +85,8 @@ def test_daily_end_before_december_28_is_a_partial_year(sf):
     assert m["years_count"] == 9
     assert res["period_label"] == "2015–2024 (Kurse 31.12.2014–19.12.2024)"
     assert m["partial_periods"][0]["from_date"] == "2023-12-29"  # Basis: letzter Kurstag 2023
-    assert any(w.startswith("Teiljahre: 2024 (bis 19.12.2024).") for w in res["warnings"])
+    assert any(w.startswith("Teiljahre: 2024 (bis 19.12.2024; letzter Handelstag 31.12.2024 fehlt).")
+               for w in res["warnings"])
 
 
 def test_daily_explicit_start_without_prior_day_is_partial(sf):
@@ -101,25 +108,48 @@ def test_partial_year_texts():
     from core.customer_terms import partial_years_notice
 
     text = partial_years_notice([
-        {"year": 2015, "from_date": "2015-01-09", "to_date": "2015-12-31"},
-        {"year": 2024, "from_date": "2023-12-29", "to_date": "2024-12-19"},
-        {"year": 2030, "from_date": "2030-03-02", "to_date": "2030-06-30"},
+        {"year": 2015, "from_date": "2015-01-09", "to_date": "2015-12-31",
+         "expected_from_date": "2014-12-31", "expected_to_date": "2015-12-31",
+         "reasons": ["start_not_previous_year_end"]},
+        {"year": 2024, "from_date": "2023-12-29", "to_date": "2024-12-19",
+         "expected_from_date": "2023-12-29", "expected_to_date": "2024-12-31",
+         "reasons": ["end_not_last_trading_day"]},
+        {"year": 2030, "from_date": "2030-03-02", "to_date": "2030-06-30",
+         "expected_from_date": None, "expected_to_date": None, "reasons": ["calendar_not_confirmed"]},
     ])
-    assert text.startswith("Teiljahre: 2015 (ab 09.01.2015), 2024 (bis 19.12.2024), "
-                           "2030 (02.03.2030–30.06.2030).")
+    assert text.startswith("Teiljahre: 2015 (ab 09.01.2015; Basistag 31.12.2014 fehlt), "
+                           "2024 (bis 19.12.2024; letzter Handelstag 31.12.2024 fehlt), "
+                           "2030 (02.03.2030–30.06.2030; Handelskalender für dieses Jahr noch nicht "
+                           "bestätigt).")
     assert "nicht annualisiert" in text and partial_years_notice([]) is None
 
 
 def test_last_trading_day_rule_and_full_years_count():
-    from services import backtest_strategy as bts
+    """C-H333-02: Das Jahresende kommt aus dem Kalender des Handelsplatzes. Der
+    28.12.2018 ist der letzte Handelstag an der SIX (31.12. geschlossen), an der
+    NYSE nicht (31.12.2018 offen)."""
+    from services.backtest_year_coverage import daily_year_coverage, full_years
 
-    # 31.12.2018 war ein Montag (SIX geschlossen): letzter Handelstag 28.12. -> voll.
-    assert bts._full_calendar_years_daily(date(2013, 12, 31), date(2018, 12, 28)) == 5
-    assert bts._full_calendar_years_daily(date(2013, 12, 31), date(2018, 12, 27)) == 4
-    assert bts._full_calendar_years_daily(date(2014, 1, 1), date(2018, 12, 28)) == 5
-    assert bts._full_calendar_years_daily(date(2014, 1, 2), date(2018, 12, 28)) == 4
-    assert bts.daily_partial_years([date(2014, 1, 2), date(2014, 6, 30), date(2014, 12, 30)]) == [
-        {"year": 2014, "from_date": "2014-01-02", "to_date": "2014-12-30"}]
+    def cov(dates, venue):
+        return daily_year_coverage(dates, {k: venue for k in KEYS})
+
+    # Letzte SIX-Handelstage laut Boersenkalender (unabhaengig von Ares notiert).
+    ends = [date(2013, 12, 30), date(2014, 12, 30), date(2015, 12, 30), date(2016, 12, 30),
+            date(2017, 12, 29), date(2018, 12, 28)]
+    six = sorted(ends + [date(y, 6, 30) for y in range(2014, 2019)])
+    assert full_years(cov(six, "XSWX")) == {2014, 2015, 2016, 2017, 2018}
+    # NYSE: 2013-2015 und 2018 enden am 31.12.; nur 2017 (Basis 30.12.2016,
+    # Ende 29.12.2017) faellt mit der SIX zusammen.
+    assert full_years(cov(six, "XNYS")) == {2017}
+    short = six[:-1] + [date(2018, 12, 27)]
+    assert full_years(cov(short, "XSWX")) == {2014, 2015, 2016, 2017}
+    p = cov([date(2014, 1, 3), date(2014, 6, 30), date(2014, 12, 30)], "XSWX")["years"]
+    assert p == [{"year": 2014, "full": False, "from_date": "2014-01-03", "to_date": "2014-12-30",
+                  "expected_from_date": "2013-12-30", "expected_to_date": "2014-12-30",
+                  "reasons": ["start_not_previous_year_end"], "fx_missing": [],
+                  "series_without_calendar": [],
+                  # H-345 N6: Bewertungstag je Reihe (alle SIX: 30.12.2014).
+                  "series_year_end": {k: "2014-12-30" for k in KEYS}, "year_end_conflicts": []}]
 
 
 def _oracle(prices, days, weights):
@@ -193,7 +223,7 @@ def test_standard_proxies_are_named_index_funds_without_brands(sf):
     text = _notice(res)
     assert ct.NOTICE_PROXY_INDEX_FUNDS_ALL in text
     assert "Renditen börsengehandelter Indexfonds" in text and "keine Indexwerte" in text
-    assert "Aktien: Ersatzreihe Aktien Welt (Industrieländer) (USD)" in text
+    assert "Aktien: Ersatzreihe Aktien Welt (Industrieländer) (ETF, nach Fondskosten) (USD)" in text
     assert all(row[3] == ct.PROXY_KIND_INDEX_FUND for row in res["data_source_series"])
     simulated = _notice(res, "simulated")
     assert "Indexdaten" not in simulated and "Indizes" not in simulated
@@ -227,9 +257,14 @@ def test_proxy_kind_of_sources():
 
     assert proxy_series_kind("backfill:URTH") == "index_fund"
     assert proxy_series_kind("backfill:AGG:price_return") == "index_fund"
-    assert proxy_series_kind("backfill:BIL:yield_accrual") == "market_series"
+    # H-349 P2-1: Art je Reihe aus dem Katalog, nie «hat einen Proxy-Namen».
+    assert proxy_series_kind("backfill:BIL:yield_accrual") == "rate"
     assert proxy_series_kind("backfill:stooq:^smi+div_estimate_250bps", series_key="Aktien_CH_Large") == \
-        "market_series"
+        "index_price_return"
+    assert proxy_series_kind("backfill:yfinance:EEM", series_key="Aktien_EM") == "index_fund"
+    assert proxy_series_kind("backfill:bloomberg:SPXT Index", series_key="Aktien_US_Large") == "index_total_return"
+    assert proxy_series_kind("backfill:yfinance:GC=F:price_return", series_key="Alternative_Gold") == "future"
+    assert proxy_series_kind("backfill:yfinance:XYZ", series_key="Aktien_EM") is None  # nicht im Katalog
     assert proxy_series_kind("seed") is None and proxy_series_kind("admin") is None
 
 

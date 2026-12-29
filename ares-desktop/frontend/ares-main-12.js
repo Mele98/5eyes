@@ -3742,7 +3742,7 @@ var BT_SUB_ASSET_CATALOG = [
   { key: 'Immobilien_CH',          top: 'Immobilien',    label: 'Immobilien Schweiz (Fonds + AG)' },
   { key: 'Immobilien_Welt',        top: 'Immobilien',    label: 'Immobilien Welt (Listed REITs)' },
   // Alternative (3)
-  { key: 'Alternative_Gold',          top: 'Alternative', label: 'Gold (Spot)' },
+  { key: 'Alternative_Gold',          top: 'Alternative', label: 'Gold' },
   { key: 'Alternative_Krypto',        top: 'Alternative', label: 'Krypto (Bitcoin)' },
   { key: 'Alternative_PrivateEquity', top: 'Alternative', label: 'Private Equity (Listed)' },
   // Liquiditaet (2)
@@ -4109,7 +4109,7 @@ function btRenderMetricsTable(data, showRebal, showNoRebal){
     html += '<tr>';
     html += '<td style="padding:4px 6px;border:1px solid var(--b1);font-weight:600">' + escapeHtml(row.label) + '</td>';
     cols.forEach(function(c){
-      // H-294: null = nicht messbar (mit Grund), nie 0
+      // H-294: null = nicht messbar
       var na = c.metrics[row.k] == null, v = na ? 'nicht messbar' : row.fn(c.metrics);
       if(na) naSeen = 1;
       var style = 'padding:4px 6px;border:1px solid var(--b1);text-align:right';
@@ -4121,7 +4121,7 @@ function btRenderMetricsTable(data, showRebal, showNoRebal){
   });
   html += '</tbody></table>';
   if(naSeen) html += '<div style="font-size:12px;color:var(--n5);margin-top:4px">«nicht messbar» – ' + escapeHtml(btNaReasons(cols, data.metrics_status && data.metrics_status.message)) + '</div>';
-  document.getElementById('bt-metrics-table').innerHTML = html;
+  document.getElementById('bt-metrics-table').innerHTML = html; btMarkMeasured(cols);
 }
 
 // Sprint U-P17c (2026-05-22): Backtest-PDF mit aktuellem Modal-State
@@ -4438,7 +4438,6 @@ async function adminPolicyCloneConfirm(){
 }
 
 
-// Sprint U-P11a (2026-05-22): Annual-Returns aus Marktdaten füllen
 async function backfillAdminAnnualReturns() {
   var btn = document.getElementById('btn-admin-ar-backfill');
   var errEl = document.getElementById('admin-ar-error');
@@ -4447,16 +4446,15 @@ async function backfillAdminAnnualReturns() {
     'Annual-Returns aus Marktdaten laden?',
     'Lädt die letzten 20 Jahre via yfinance/stooq (USD-Total-Return-Approximation). '
       + (gapsOnly ? 'Nur fehlende Werte werden ergänzt — manuell gepflegte Zellen bleiben erhalten.'
-                  : 'ACHTUNG: Bestehende Werte (auch manuell gepflegte) werden überschrieben.')
+                  : 'ACHTUNG: Bestehende Werte (auch manuell gepflegte) werden überschrieben. Automatische Werte ohne Nachweis, die nicht mehr belegbar sind, kommen in die Prüfspur und zählen nicht mehr.')
   ))) return;
   if (btn) { btn.disabled = true; btn.textContent = 'Lädt…'; }
   if (errEl) errEl.style.display = 'none';
   try {
-    // overwrite ist Query-Param (kein Body-Model) — siehe routers/system.py.
     var res = await API.post('/admin/system/annual-returns/backfill?overwrite=' + (gapsOnly ? 'false' : 'true'), {});
     var s = (res && res.summary) || {rows_written:0, error_count:0};
     var msg = 'Backfill abgeschlossen: ' + (s.rows_written||0) + ' Werte geschrieben';
-    if (s.error_count) msg += ', ' + s.error_count + ' Fehler';
+    if (s.error_count) msg += ', ' + s.error_count + ' Fehler'; if (s.note) msg += '. ' + s.note;
     if (res && res.errors && res.errors.length) {
       var sample = res.errors.slice(0,3).map(function(e){
         return (e.year ? e.year+' ' : '') + (e.asset_class||'') + ': ' + (e.reason||'?');
@@ -4523,6 +4521,7 @@ function renderAdminAssetClassPriceStatus(payload) {
       + '<span style="margin-left:8px">' + loaded + ' von ' + keys.length + ' Anlageklassen mit Tagesdaten. '
       + fmtLocaleCH(totalPoints) + ' Datenpunkte insgesamt.</span>'
       + (payload && payload.unknown_basis_notice ? '<div data-acp-unknown-basis="1" style="margin-top:6px">' + adminPill('neu laden', 'warn') + '<span style="margin-left:8px">' + escapeHtml(payload.unknown_basis_notice) + '</span></div>' : '');  // H-328 Runbook: Basis «unbekannt»
+    var calNotice = payload && payload.trading_calendar && payload.trading_calendar.notice; if (calNotice) { var calEl = document.createElement('div'); calEl.className = 'admin-summary-note'; calEl.id = 'admin-acp-calendar-notice'; calEl.textContent = calNotice; summaryEl.appendChild(calEl); } // H-334 P2-4 / H-345 N7: Ueberschrift vom Server
   }
   if (gridEl) {
     gridEl.innerHTML = keys.map(function(ac) {

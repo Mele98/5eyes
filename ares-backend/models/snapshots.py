@@ -100,6 +100,11 @@ class AssetClassAnnualReturn(Base):
     # NULL = Altbestand ohne belegbare Angabe (Verbraucher fail-closed).
     return_currency = Column(String, nullable=True)
     return_basis = Column(String, nullable=True)
+    # D1-12: Handelsplatz (MIC) und Kalenderversion, nach denen Basis- und
+    # Endkurs als letzte Handelstage belegt wurden (NULL = Altbestand oder
+    # manuell erfasst).
+    trading_venue = Column(String, nullable=True)
+    calendar_version = Column(String, nullable=True)
 
 
 class AssetClassAnnualReturnQuarantine(Base):

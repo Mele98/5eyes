@@ -217,8 +217,15 @@ def make_backtest_metrics_table(
     def year_label(key: str):
         return lambda m: f' ({m[key]})' if m.get(key) else ""
 
+    # H-341 P2-E: Hinweis an gemessenen Kennzahlen (z. B. fortgeschriebener
+    # Devisenkurs am Schlusstag) -- Fussnote «¹» an Gesamtrendite und Endwert.
+    measured_note = next((str((m.get("metric_notes") or {}).get("total_return_bps"))
+                          for m in (soll_metrics, benchmark_metrics)
+                          if m and m.get("total_return_bps") is not None
+                          and (m.get("metric_notes") or {}).get("total_return_bps")), None)
+    mark = " ¹" if measured_note else ""
     # H-318a F-8: Nachkommastellen aus einer Quelle (core.customer_terms, wie App).
-    add_row("Gesamtrendite", measured(
+    add_row("Gesamtrendite" + mark, measured(
         "total_return_bps", lambda v, m: _fmt_signed_pct_bps(v, decimals=_DEC["total_return_bps"])))
     add_row("CAGR (annualisiert)",
             measured("cagr_bps", lambda v, m: _fmt_signed_pct_bps(v, decimals=_DEC["cagr_bps"])))
@@ -255,9 +262,14 @@ def make_backtest_metrics_table(
                      + f' ({int(m.get("positive_years", 0) or 0)}/{int(m.get("years_count", 0) or 0)})'))
     add_row("Startwert",
             measured("start_value_rappen", lambda v, m: _fmt_chf(v, currency, value_basis)))
-    add_row("Endwert",
+    add_row("Endwert" + mark,
             measured("end_value_rappen", lambda v, m: _fmt_chf(v, currency, value_basis)),
             bold=True)
+    note_row = None
+    if measured_note:
+        note_row = len(rows)
+        rows.append([Paragraph(f'<font color="#475569">¹ {_esc(measured_note)}</font>', _cell_style())]
+                    + [""] * len(cols))
     if na_seen:
         # H-306: konkrete Gruende des Rechenkerns je Kennzahl (metric_notes,
         # z. B. kein risikofreier Satz in der Referenzwaehrung) statt Pauschaltext.
@@ -290,6 +302,7 @@ def make_backtest_metrics_table(
         ("LEFTPADDING", (0, 0), (-1, -1), 6),
         ("RIGHTPADDING", (0, 0), (-1, -1), 6),
         *([("SPAN", (0, len(rows) - 1), (-1, len(rows) - 1))] if na_seen else []),
+        *([("SPAN", (0, note_row), (-1, note_row))] if note_row is not None else []),
     ]))
     return table
 

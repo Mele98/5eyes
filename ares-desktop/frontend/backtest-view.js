@@ -227,3 +227,36 @@ if(typeof btRender === 'function'){
     btRelativeEls(data).forEach(function(n){ el.appendChild(n); });
   };
 }
+
+// H-345 N5: fortgeschriebener Devisenkurs an einer GEMESSENEN Kennzahl
+// (Gesamtrendite, Endwert): Zeichen ¹ an der Kennzahl und Fussnote wie im PDF,
+// Text vom Server (metric_notes). Nur textContent (H-217).
+var BT_MARKED_ROWS = {total_return_bps: 'Gesamtrendite', end_value_rappen: 'Endwert'};
+function btMeasuredNotes(cols){
+  var out = [];
+  (cols || []).forEach(function(c){
+    var m = c.metrics || {}, n = m.metric_notes || {};
+    Object.keys(BT_MARKED_ROWS).forEach(function(k){
+      if(m[k] != null && n[k] && out.indexOf(String(n[k])) < 0) out.push(String(n[k]));
+    });
+  });
+  return out;
+}
+function btMarkMeasured(cols){
+  var box = document.getElementById('bt-metrics-table'), notes = btMeasuredNotes(cols);
+  if(!box || !notes.length) return;
+  var marked = {};
+  (cols || []).forEach(function(c){
+    var m = c.metrics || {}, n = m.metric_notes || {};
+    Object.keys(BT_MARKED_ROWS).forEach(function(k){ if(m[k] != null && n[k]) marked[BT_MARKED_ROWS[k]] = 1; });
+  });
+  Array.prototype.forEach.call(box.querySelectorAll('tbody tr'), function(tr){
+    var cell = tr.firstElementChild;
+    if(cell && marked[cell.textContent]) cell.textContent = cell.textContent + ' ¹';
+  });
+  var foot = document.createElement('div');
+  foot.className = 'bt-fx-carried-note';
+  foot.style.cssText = 'font-size:12px;color:var(--n5);margin-top:4px';
+  foot.textContent = '¹ ' + notes.join(' ');
+  box.appendChild(foot);
+}
