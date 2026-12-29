@@ -126,6 +126,25 @@ def test_followup_reloads_legacy_rows_and_events_return(session_factory, monkeyp
         assert len(agg.calls) == calls and _rows(s) == snapshot  # idempotent, kein Abruf
 
 
+def test_followup_reloads_fx_only_legacy_rows(session_factory, monkeypatch):
+    """Nur die Wechselkurse sind Altbestand (Kurse beobachtet): der Nachlauf
+    laedt allein die FX-Reihe neu."""
+    from models.snapshots import AssetClassPriceHistory
+    from services.market_data_daily_refresh import run_event_observation_followup
+
+    agg = _Aggregator()
+    _use(monkeypatch, agg)
+    with session_factory() as s:
+        _seed_legacy(s)
+        for row in s.query(AssetClassPriceHistory).filter_by(asset_class="Aktien").all():
+            row.provider, row.return_basis, row.observation, row.symbol = "yfinance", "TR", "observed", SYMBOL
+        s.commit()
+        result = run_event_observation_followup(s)
+        assert result["pending_before"] == {"prices": [], "fx": ["EUR"], "not_reloadable": 0}
+        assert result["status"] == "done" and agg.calls == ["EURCHF=X"], (result, agg.calls)
+        assert _got(_bundle(s)) == _oracle()
+
+
 def test_network_error_keeps_the_block_unchanged_and_idempotent(session_factory, monkeypatch):
     from services.market_data_daily_refresh import run_event_observation_followup
 
@@ -193,8 +212,21 @@ def test_sources_that_cannot_be_reloaded_cost_no_network(session_factory, monkey
                                   rate_to_chf_x10000=RATES[0], source="ecb:alt", created_at=NOW, updated_at=NOW))
         s.commit()
         result = run_event_observation_followup(s)
-    assert result["status"] == "nothing_pending" and agg.calls == []
-    assert result["pending_before"]["not_reloadable"] == 1
+        assert result["status"] == "nothing_pending" and agg.calls == []
+        assert result["pending_before"]["not_reloadable"] == 1
+        # Ohne offene Zeilen wird nicht einmal ein Anbieter aufgebaut ...
+        import services.market_data.factory as factory
+
+        def no_provider():
+            raise AssertionError("kein Anbieter ohne offene Zeilen")
+
+        monkeypatch.setattr(factory, "build_default_aggregator", no_provider)
+        assert run_event_observation_followup(s)["status"] == "nothing_pending"
+        # ... und der Nachlauf selbst ruft nichts ab.
+        from services.market_data.asset_class_price_backfill import backfill_event_observation
+
+        direct = backfill_event_observation(s, agg)
+        assert direct["status"] == "nothing_pending" and agg.calls == []
 
 
 def test_scheduler_registers_start_and_daily_followup(monkeypatch):
