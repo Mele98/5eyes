@@ -275,7 +275,10 @@ def test_kostenausweis_pdf_component_shows_blocked_error_not_pending():
     )
     text = " ".join(text.split())
     assert "Kostennachweis ung" in text, text
-    assert "snapshot_run_mismatch" in text.replace(" ", "")
+    # H-350 P3-4 (#1182): der Grund-Code bleibt im Payload (API/App), das
+    # Kunden-PDF zeigt nur den Kundentext (customer_notice_text, ohne Code).
+    assert "snapshot_run_mismatch" in repr(payload)
+    assert "snapshot_run_mismatch" not in text.replace(" ", "")
     assert "Daten ausstehend" not in text
 
 
