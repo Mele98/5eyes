@@ -1148,7 +1148,7 @@ DATA_BASIS_KIND_SHORT = {
     PROXY_KIND_INDEX_FUND: "ETF (nach Fondskosten)",
     PROXY_KIND_INDEX_TOTAL_RETURN: "Index",
     PROXY_KIND_INDEX_PRICE_RETURN: "Index",
-    PROXY_KIND_INDEX_PUBLISHED_ANNUAL: "Index (veröffentlichte Jahreswerte)",
+    PROXY_KIND_INDEX_PUBLISHED_ANNUAL: "Index (veröffentlichte Jahreswerte; Quelle: SIX)",  # d1chf2 P2-F
     PROXY_KIND_FUTURE: "Terminkontrakt",
     PROXY_KIND_SPOT: "Kassakurs",
     PROXY_KIND_RATE: "Zinssatz",

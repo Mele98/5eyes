@@ -662,7 +662,7 @@ def test_data_basis_table_rows(sf):
     assert rows == [
         ("Aktien", "Aktien Welt (Industrieländer)", "ETF (nach Fondskosten)", "USD",
          "ungesichert in CHF umgerechnet", "Gesamtrendite"),
-        ("Obligationen", "Anleihen Schweiz (Investment Grade)", "Index (veröffentlichte Jahreswerte)", "CHF",
+        ("Obligationen", "Anleihen Schweiz (Investment Grade)", "Index (veröffentlichte Jahreswerte; Quelle: SIX)", "CHF",
          "keine (in CHF)", "Gesamtrendite"),
         ("Immobilien", "Immobilien Schweiz (Fonds und Gesellschaften)", "ETF (nach Fondskosten)", "CHF",
          "keine (in CHF)", "Gesamtrendite"),

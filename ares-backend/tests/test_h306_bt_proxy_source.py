@@ -34,7 +34,7 @@ LINE_LIQUIDITY = "Liquidität: Ersatzreihe Geldmarkt Schweiz (Zinssatz, Ertrag m
 METHOD = ("Renditen börsengehandelter Indexfonds (nach deren laufenden Fondskosten), keine Indexwerte: "
           "Aktien, Immobilien, Alternative. Die Ersatzreihen bilden nicht die Anlageklassen des Mandats in CHF ab.")
 TABLE_ROWS = ("Aktien Aktien Welt (Industrieländer) ETF (nach Fondskosten) USD ungesichert in CHF umgerechnet Gesamtrendite",
-              "Obligationen Anleihen Schweiz (Investment Grade) Index (veröffentlichte Jahreswerte) CHF keine (in CHF) "
+              "Obligationen Anleihen Schweiz (Investment Grade) Index (veröffentlichte Jahreswerte; Quelle: SIX) CHF keine (in CHF) "
               "Gesamtrendite",
               "Immobilien Immobilien Schweiz (Fonds und Gesellschaften) ETF (nach Fondskosten) CHF keine (in CHF) "
               "Gesamtrendite",

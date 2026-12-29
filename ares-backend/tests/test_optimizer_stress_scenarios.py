@@ -243,7 +243,8 @@ def test_solver_attaches_stress_evaluations_when_converged():
 
     from services.optimizer.solver import build_optimizer_context, run_solver
     from services.optimizer.stress_scenarios import convert_stress_scenarios
-    from tests.stress_fx_helpers import IDENTITY_FX
+    from core.reason_codes import ReasonCode
+    from tests.stress_fx_helpers import CHF_BOND_UNBACKED_SCENARIOS, IDENTITY_FX
 
     kwargs = _solver_kwargs()
     ctx = replace(build_optimizer_context(**kwargs),
@@ -251,6 +252,14 @@ def test_solver_attaches_stress_evaluations_when_converged():
     result = run_solver(**kwargs, optimizer_context=ctx)
     if result.status == "converged":
         assert result.stress_evaluations is not None
+        # d1chf2 (H-354 P2-D): CHF-Mandat mit Obligationen -> Schweizer
+        # Anleihenreihe; Szenarien ohne deren Jahreswert sind «nicht berechnet».
+        bonds = result.weights_bps["bonds"] > 0
         for name in STRESS_SCENARIOS:
             assert name in result.stress_evaluations
-            assert result.stress_evaluations[name]["available"] is True
+            ev = result.stress_evaluations[name]
+            if bonds and name in CHF_BOND_UNBACKED_SCENARIOS:
+                assert ev["available"] is False
+                assert ev["reason_code"] == ReasonCode.STRESS_REFERENCE_SERIES_MISSING
+            else:
+                assert ev["available"] is True

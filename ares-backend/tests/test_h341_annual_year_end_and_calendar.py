@@ -184,7 +184,9 @@ def test_h345_n9_every_catalog_row_declares_its_currency():
     )
 
     rows = [(sub, ps) for sub in SUB_ASSET_CATALOG.values() for ps in sub.provider_symbols]
-    assert len(rows) == 49  # D1-8/D1-9: + ^SSHI, SPI, SARON (SNB), amtliche Anleihenzahlen; - CSBGC.SW, ^SPIEX
+    # D1-8/D1-9: + ^SSHI, SPI, SARON (SNB), amtliche Anleihenzahlen; - CSBGC.SW, ^SPIEX;
+    # d1chf2 (H-354 P1-B): - SSARON, SF0001M
+    assert len(rows) == 47
     assert [ps.symbol for _sub, ps in rows if ps.currency not in KNOWN_RETURN_CURRENCIES] == []
     us = SUB_ASSET_CATALOG["Aktien_US_Large"]
     spx = us.provider_symbols[0]
