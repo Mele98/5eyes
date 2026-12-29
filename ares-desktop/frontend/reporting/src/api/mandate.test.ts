@@ -2,6 +2,7 @@
  * Tests für den Mandate-API-Client (Track #65).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setSessionToken } from './session';
 import {
   createMandate,
   fetchMandate,
@@ -11,7 +12,6 @@ import {
 import type { MandateCreatePayload } from './types';
 
 const fetchMock = vi.fn();
-const STORAGE_KEY = 'ares.token';
 
 function jsonResponse(body: unknown, init: { ok?: boolean; status?: number } = {}): Response {
   return {
@@ -27,6 +27,7 @@ beforeEach(() => {
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
   window.sessionStorage.clear();
+  setSessionToken(null);
   window.localStorage.clear();
   delete (window as { desktop?: unknown }).desktop;
 });
@@ -34,11 +35,12 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   window.sessionStorage.clear();
+  setSessionToken(null);
 });
 
 describe('listMandates', () => {
   it('GETtet /clients/{id}/mandates + setzt Bearer', async () => {
-    window.sessionStorage.setItem(STORAGE_KEY, 'jwt-5');
+    setSessionToken('jwt-5');
     fetchMock.mockResolvedValue(jsonResponse([{ id: 'm1' }]));
     const rows = await listMandates('c1');
     expect(rows).toHaveLength(1);
