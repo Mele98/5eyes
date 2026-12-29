@@ -1116,8 +1116,18 @@ def load_daily_returns_series(
     # H-328 P0-1a: Herkunft je Reihe im verwendeten Fenster; Segmente
     # verschiedener Basis, Anbieter oder Bereinigungsstaende -> Ablehnung.
     window_lo, window_hi = dated[0].isoformat(), dated[-1].isoformat()
+    # int4c I-5 (H-349 P2-INT-1): am fortgeschriebenen Jahresschluss E(Y)
+    # (H-345 N6) hat eine Reihe mit frueherem L_i(Y) keinen eigenen Kurs; Rohkurs
+    # und Datum fuer die Sprungpruefung sind die ihres letzten Handelstags.
+    own_day = {b: {} for b in BUCKETS}
+    for per_series in year_end_valuation.values():
+        end_iso = max(per_series.values())
+        for b, own_iso in per_series.items():
+            if own_iso != end_iso:
+                own_day[b][end_iso] = own_iso
     segments = {
-        b: {d: seg for d, seg in provenance_by_source[(b, chosen_source[b])].items() if window_lo <= d <= window_hi}
+        b: {d: seg for d, seg in provenance_by_source[(b, chosen_source[b])].items()
+            if own_day[b].get(window_lo, window_lo) <= d <= window_hi}
         for b in BUCKETS
     }
     daily_provenance = {b: daily_series_provenance(b, segments[b], source=chosen_source[b]) for b in BUCKETS}
@@ -1219,7 +1229,8 @@ def load_daily_returns_series(
                         findings.setdefault(b, []).append(leg_finding)
             native_ratio = p_cur / p_prev
             if abs(native_ratio - 1.0) > DAILY_JUMP_THRESHOLDS[b]:
-                check = _check_jump(b, d_prev, d_cur, native_ratio, segments[b])
+                check = _check_jump(b, own_day[b].get(d_prev, d_prev), own_day[b].get(d_cur, d_cur),
+                                    native_ratio, segments[b])
                 if "finding" in check:
                     findings.setdefault(b, []).append(check.pop("finding"))
                 jump_checks.append(check)
