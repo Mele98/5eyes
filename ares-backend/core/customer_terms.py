@@ -678,8 +678,14 @@ NOTICE_FEE_SOURCE_UNDOCUMENTED = (
     "Gebührenannahme: Herkunft nicht dokumentiert; ob die Sätze mit diesem Mandat "
     "vereinbart sind, ist nicht belegt."
 )
+# fee6b: gespeicherte Strategie-Kostenbasis, belegt auf der Vereinbarung dieses Mandats.
+NOTICE_FEE_SOURCE_STRATEGY_MANDATE = (
+    "Gebührenannahme: Gebührenvereinbarung dieses Mandats, auf der die gespeicherte "
+    "Kostenbasis dieser Strategie beruht (wie in der Prognose)."
+)
 FEE_SOURCE_NOTICES = {
     "mandate_recommendation_run": NOTICE_FEE_SOURCE_MANDATE,
+    "strategy_cost_basis_mandate_agreement": NOTICE_FEE_SOURCE_STRATEGY_MANDATE,
     "firm_current_policy": NOTICE_FEE_SOURCE_FIRM,
     "strategy_cost_basis": NOTICE_FEE_SOURCE_STRATEGY,
 }
@@ -969,6 +975,10 @@ COST_BASIS_NET = "net"
 COST_BASIS_ASSUMED = "assumed"
 COST_BASIS_GROSS = "gross"
 _FEE_SOURCE_MANDATE_RUN = "mandate_recommendation_run"
+# fee6b: gespeicherte Strategie-Kostenbasis, am Datensatz dieses Mandats belegt
+# (services.backtest_data.FEE_SOURCE_STRATEGY_BASIS_MANDATE; Entscheidung in
+# core.fee_agreement.strategy_cost_basis_origin, wie die Prognose).
+_FEE_SOURCES_MANDATE = (_FEE_SOURCE_MANDATE_RUN, "strategy_cost_basis_mandate_agreement")
 # MWST (Koordinator 24.12.): die Saetze der Vereinbarung sind netto exkl.
 # MWST. Ist die Firma steuerpflichtig mit bekanntem Satz, zieht der Backtest
 # wie Prognose und Kostenausweis Satz x (1 + MWST) ab (Status ``included``);
@@ -1025,7 +1035,7 @@ def fee_origin(fee_basis: str | None, fee_source: str | None = None) -> str:
     Mandats, Firma nur mit belegter Firmenquelle; ohne Quellangabe (aeltere
     Ergebnisse) «Herkunft nicht dokumentiert», nie «gemäss Vereinbarung»."""
     if fee_basis == FEE_BASIS_AGREEMENT:
-        if fee_source == _FEE_SOURCE_MANDATE_RUN:
+        if fee_source in _FEE_SOURCES_MANDATE:
             return FEE_ORIGIN_AGREED_MANDATE
         return FEE_ORIGIN_FIRM_POLICY if fee_source in _FEE_SOURCES_FIRM else FEE_ORIGIN_UNDOCUMENTED
     if fee_basis == FEE_BASIS_USER_INPUT:

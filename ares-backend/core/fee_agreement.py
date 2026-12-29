@@ -446,6 +446,10 @@ FORECAST_LEGACY_HEADS = (
      FEE_ORIGIN_FIRM_POLICY),
     ("nach Mandatsgebühren gemäss Vereinbarung (Mandat)", FEE_ORIGIN_AGREED_MANDATE),
     ("nach Mandatsgebühren gemäss Vereinbarung", None),
+    # fee6b: auch die heutigen Koepfe folgen der belegten Herkunft beim Lesen
+    # (die gespeicherte Strategie-Basis traegt ihre Herkunft nicht selbst).
+    ("nach Mandatsgebühren gemäss Firmenvorgabe", FEE_ORIGIN_FIRM_POLICY),
+    (f"nach Mandatsgebühren ({FORECAST_ORIGIN_UNDOCUMENTED})", None),
 )
 
 
@@ -726,6 +730,77 @@ def forecast_cost_basis(fee_model_json: Any, vat: Any = None, fee_origin: str | 
         # Nur im Staffel-Fall (Hash und Basis ohne Staffel bitgleich).
         **({"fee_schedule": schedule_block} if schedule_block is not None else {}),
     }
+
+
+# fee6b (Koordinator 29.12.): Herkunft der GESPEICHERTEN Strategie-Kostenbasis
+# (``mandate_cost_basis`` der Soll-Allokation) -- EINE Entscheidung fuer
+# Prognose und Backtest. Die gespeicherte Herkunft der Basis zaehlt nicht; der
+# Beleg wird am Datensatz selbst geprueft (Mandats-ID und Pruefwert der
+# kanonischen Vereinbarung):
+# - Mandat nur, wenn die Basis auf einen Gebuehrenvereinbarungs-Datensatz
+#   DIESES Mandats zeigt (``agreement_record``: Art, Kennung, Mandats-ID), der
+#   Datensatz diesem Mandat gehoert und seine Vereinbarung den Pruefwert der
+#   Basis traegt;
+# - Firmenvorgabe, wenn die Policy-Fassung der Strategie den Pruefwert traegt;
+# - sonst (kein Pruefwert, Datensatz fehlt, fremdes Mandat, Pruefwert
+#   abweichend) «Herkunft nicht dokumentiert». Brutto: keine Herkunft.
+# Der Beleg ist eine Vorbedingung, keine Rangfolge (H-341/H-343).
+STRATEGY_BASIS_RECORD_RUN = "recommendation_run"
+
+
+def agreement_record_sha256(fee_model_json: Any) -> str | None:
+    """Pruefwert der kanonischen Vereinbarung eines Datensatzes (wie
+    ``forecast_cost_basis``); ohne gueltige Vereinbarung None."""
+    basis = forecast_cost_basis(fee_model_json)
+    if basis.get("reason_code") in ("FORECAST_FEES_NOT_RECORDED", "FORECAST_FEE_AGREEMENT_INVALID"):
+        return None
+    return basis.get("fee_agreement_sha256") or None
+
+
+def policy_basis_origin(policy_fee_model_json: Any) -> str:
+    """Herkunft einer Kostenbasis, die beim Speichern aus der Policy-Fassung
+    der Strategie gerechnet wird: der Datensatz ist die Firmenvorgabe."""
+    return strategy_cost_basis_origin(
+        {"status": FORECAST_COST_NET, "fee_agreement_sha256": agreement_record_sha256(policy_fee_model_json)},
+        mandate_id=None, policy_fee_model_json=policy_fee_model_json,
+    )
+
+
+def strategy_cost_basis_origin(basis: Any, *, mandate_id: Any, mandate_record: Any = None,
+                               policy_fee_model_json: Any = None) -> str:
+    """Herkunft der gespeicherten Strategie-Kostenbasis (siehe oben).
+
+    ``mandate_record``: der Datensatz, auf den ``basis["agreement_record"]``
+    zeigt, vom Aufrufer gelesen: ``{"kind", "id", "mandate_id",
+    "fee_model_json"}``; ``policy_fee_model_json``: Gebuehrenordnung der
+    Policy-Fassung der Strategie."""
+    if not isinstance(basis, Mapping) or basis.get("status") != FORECAST_COST_NET:
+        return FEE_ORIGIN_NONE
+    sha = basis.get("fee_agreement_sha256")
+    if not isinstance(sha, str) or not sha:
+        return FEE_ORIGIN_UNDOCUMENTED
+    ref = basis.get("agreement_record")
+    mandate = str(mandate_id or "")
+    if (
+        mandate and isinstance(ref, Mapping) and isinstance(mandate_record, Mapping)
+        and ref.get("kind") == STRATEGY_BASIS_RECORD_RUN == mandate_record.get("kind")
+        and str(ref.get("id") or "") and str(ref.get("id")) == str(mandate_record.get("id") or "")
+        and str(ref.get("mandate_id") or "") == mandate == str(mandate_record.get("mandate_id") or "")
+        and agreement_record_sha256(mandate_record.get("fee_model_json")) == sha
+    ):
+        return FEE_ORIGIN_AGREED_MANDATE
+    if agreement_record_sha256(policy_fee_model_json) == sha:
+        return FEE_ORIGIN_FIRM_POLICY
+    return FEE_ORIGIN_UNDOCUMENTED
+
+
+def with_strategy_basis_origin(basis: Any, origin: str) -> dict[str, Any]:
+    """Gelesene Basis mit der belegten Herkunft (Etikett und Notiz folgen ihr
+    ueber ``forecast_cost_fields``); Zahlen und Pruefwert unveraendert."""
+    out = dict(basis) if isinstance(basis, Mapping) else {}
+    if out.get("status") == FORECAST_COST_NET:
+        out["fee_origin"] = origin
+    return out
 
 
 def _schedule_proxy_note(block: Mapping[str, Any] | None) -> str:
@@ -1675,6 +1750,11 @@ __all__ = [
     "forecast_fee_on_reserve",
     "legacy_forecast_cost_basis",
     "stored_forecast_cost_basis",
+    "STRATEGY_BASIS_RECORD_RUN",
+    "agreement_record_sha256",
+    "policy_basis_origin",
+    "strategy_cost_basis_origin",
+    "with_strategy_basis_origin",
     "STRESS_FEE_SCOPE_NOTE",
     "TER_NOT_BOUND_LABEL",
     "TER_NOT_BOUND_REASON",

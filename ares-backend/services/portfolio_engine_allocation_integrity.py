@@ -32,6 +32,7 @@ import math
 import logging
 
 from core.evidence import SCHEME_V1_ASCII_STR_DEFAULT, evidence_hash
+from core.fee_agreement import FORECAST_COST_NET, current_forecast_cost_text  # fee6b
 from models.allocation import TargetAllocation
 from core.goal_metric_contract import (
     INDIVIDUAL_SCOPE,
@@ -575,7 +576,7 @@ def bound_goal_shortfall_snapshot(allocation, monte_carlo: dict | None = None) -
             "Fehlbetrags-Snapshot der Allokation %s passt nicht zur Simulation (Seed/Pfade/Kostenbasis): "
             "nicht verfuegbar", getattr(allocation, "id", "?"))
         return {}
-    entries = goal_shortfall_entries(raw)
+    entries = _with_read_cost_origin(goal_shortfall_entries(raw), monte_carlo)
     if not any(entry.get("source") == "optimizer" for entry in entries.values()):
         return entries
     try:
@@ -591,6 +592,25 @@ def bound_goal_shortfall_snapshot(allocation, monte_carlo: dict | None = None) -
             continue
         bound[goal_id] = entry
     return bound
+
+
+def _with_read_cost_origin(entries: dict[str, dict], monte_carlo: dict | None) -> dict[str, dict]:
+    """fee6b: das eingefrorene Kosten-Etikett des Fehlbetrags nennt die beim
+    Lesen belegte Herkunft der Strategie-Kostenbasis (dieselbe wie Prognose
+    und Backtest, ``core.fee_agreement.strategy_cost_basis_origin``); Zahlen
+    und Hash-Grundlage bleiben unveraendert."""
+    cost = monte_carlo.get("cost_basis") if isinstance(monte_carlo, dict) else None
+    if not isinstance(cost, dict) or cost.get("status") != FORECAST_COST_NET:
+        return entries
+    out = {}
+    for goal_id, entry in entries.items():
+        basis = entry.get("cost_basis") if isinstance(entry.get("cost_basis"), dict) else {}
+        label = basis.get("cost_basis_label")
+        if isinstance(label, str) and label:
+            entry = {**entry, "cost_basis": {**basis, "cost_basis_label": current_forecast_cost_text(
+                label, cost.get("fee_origin"))}}
+        out[goal_id] = entry
+    return out
 
 
 def _stored_individual_probabilities(rows: list) -> dict[str, float]:

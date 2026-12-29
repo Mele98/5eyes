@@ -485,6 +485,9 @@ GOAL_SHORTFALL_LEGACY_HEADS = (
      "nach Mandatsgebühren gemäss Vereinbarung (Mandat)"),
     ("nach Mandatsgebühren gemäss Vereinbarung",
      "nach Mandatsgebühren (Herkunft nicht dokumentiert)"),
+    # fee6b: heutige Koepfe (bleiben; die belegte Herkunft setzt der Leser).
+    ("nach Mandatsgebühren gemäss Firmenvorgabe", "nach Mandatsgebühren gemäss Firmenvorgabe"),
+    ("nach Mandatsgebühren (Herkunft nicht dokumentiert)", "nach Mandatsgebühren (Herkunft nicht dokumentiert)"),
 )
 GOAL_SHORTFALL_COST_TEXT_GROSS = "vor Mandatsgebühren"
 GOAL_SHORTFALL_COST_TEXT_LEGACY = "vor Mandatsgebühren (Lauf vor Einführung der Kostenbasis berechnet)"

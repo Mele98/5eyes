@@ -21,6 +21,8 @@ from sqlalchemy.orm import Session
 from core.fee_agreement import (
     ANNUAL_FEE_KEYS,
     FEE_FIELDS,
+    FEE_ORIGIN_AGREED_MANDATE,
+    FEE_ORIGIN_UNDOCUMENTED,
     TENANT_VAT_SQL,
     FeeAgreementInvalid,
     fee_agreement_gaps,
@@ -72,6 +74,7 @@ from services.backtest_year_coverage import partial_years as coverage_partial_ye
 from services.backtest_year_coverage import series_year_ends
 from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
 from services.recommendation_run_resolver import resolve_current_recommendation_run
+from services.portfolio_engine_payload import strategy_basis_origin_for  # fee6b: eine Lesestelle mit der Prognose
 
 
 BUCKETS = ("equities", "bonds", "real_estate", "alternatives", "liquidity")
@@ -1482,6 +1485,13 @@ FEE_SOURCE_FIRM_POLICY = "firm_current_policy"
 # Prognose, nie die heutige Policy); fehlt sie, bleibt der Backtest brutto.
 FEE_SOURCE_STRATEGY_BASIS = "strategy_cost_basis"
 FEE_SOURCE_STRATEGY_BASIS_MISSING = "strategy_cost_basis_not_recorded"
+# fee6b (Koordinator 29.12.): Herkunft der gespeicherten Basis am Datensatz
+# belegt (``services.portfolio_engine_payload.strategy_basis_origin_for`` ->
+# ``core.fee_agreement.strategy_cost_basis_origin``, dieselbe Stelle wie die
+# Prognose): Mandatsvereinbarung bzw. ohne Beleg; ``FEE_SOURCE_STRATEGY_BASIS``
+# = Firmenvorgabe (auch die Policy-Fassung eines Altbestands ohne Basis).
+FEE_SOURCE_STRATEGY_BASIS_MANDATE = "strategy_cost_basis_mandate_agreement"
+FEE_SOURCE_STRATEGY_BASIS_UNDOCUMENTED = "strategy_cost_basis_origin_undocumented"
 # H-314 W4-3 / H-324 P1-1 (b): die Staffel wirkt im Backtest pfadabhaengig
 # (``resolve_fee_terms``). Dieser Grund bleibt nur fuer eine Strategie, deren
 # gespeicherte Kostenbasis die Staffel noch nicht abbildete (vor H-324
@@ -1610,6 +1620,10 @@ def _schedule_agreement(raw: Any) -> dict[str, Any] | None:
 
 
 
+_STRATEGY_BASIS_SOURCES = {FEE_ORIGIN_AGREED_MANDATE: FEE_SOURCE_STRATEGY_BASIS_MANDATE,
+                           FEE_ORIGIN_UNDOCUMENTED: FEE_SOURCE_STRATEGY_BASIS_UNDOCUMENTED}
+
+
 def _strategy_basis_terms(db: Session, target_allocation_id: Any) -> tuple[list | None, str | None, dict | None]:
     """H-318a F-1: Kostenbasis der Strategie -- ``mandate_cost_basis`` der
     Soll-Allokation (H-310c, dieselbe Quelle wie die Prognose), bei Altbestand
@@ -1642,6 +1656,8 @@ def _strategy_basis_terms(db: Session, target_allocation_id: Any) -> tuple[list 
             return None, None, None  # gespeichert brutto (keine/ungueltige Vereinbarung): wie die Prognose
         # H-329 N1: Staffel in anderer Waehrung -- die Staffel weiterreichen, der
         # Backtest weist sie mit Grund ab (brutto), wie die Prognose.
+    source = _STRATEGY_BASIS_SOURCES.get(strategy_basis_origin_for(  # fee6b: wie die Prognose
+        db, getattr(ta, "mandate_id", None), getattr(ta, "policy_id", None), basis), FEE_SOURCE_STRATEGY_BASIS)
     if isinstance(basis.get("fee_schedule"), Mapping) or basis.get("reason_code") == "FEE_SCHEDULE_CURRENCY_MISMATCH":
         # H-324 P1-1 (b): gespeichert ist der Ersatzsatz der Prognose; der
         # Backtest rechnet die Staffel selbst -- aus der Policy-Fassung der
@@ -1652,12 +1668,12 @@ def _strategy_basis_terms(db: Session, target_allocation_id: Any) -> tuple[list 
         canonical = fee_model_json_from_agreement(schedule) if schedule is not None else None
         if canonical is None or _sha256(canonical) != basis.get("fee_agreement_sha256"):
             return None, FEE_SOURCE_SCHEDULE_NOT_MODELLED, None
-        return None, FEE_SOURCE_STRATEGY_BASIS, schedule
+        return None, source, schedule
     components = [
         {"key": str(c["key"]), "label": str(c["label"]), "bps": int(c["rate_bps"])}
         for c in basis.get("components") or [] if isinstance(c, Mapping) and int(c.get("rate_bps") or 0) > 0
     ]
-    return components, FEE_SOURCE_STRATEGY_BASIS, None
+    return components, source, None
 
 
 def _sha256(text_value: str) -> str:

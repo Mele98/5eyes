@@ -98,16 +98,16 @@ def test_risk_variant_run_names_its_risk_measure(session_factory, monkeypatch):
     assert "das gewählte Risikomass (möglichst geringe Schwankung) statistisch gesichert" in text
 
 
-def test_net_run_with_firm_policy_names_one_fee_origin_throughout(session_factory, monkeypatch):
+def test_net_run_with_firm_policy_names_one_fee_origin_throughout(session_factory):
     """H-335 F3 / H-340 C-H340-05: echter Netto-Lauf mit Herkunft Firmenvorgabe
-    (Altlauf-Fall) -- Investitionsansatz, Kostenbasis beim Ergebnis und Glossar
+    (fee6b: Regelfall ohne Mandatsbeleg) -- Investitionsansatz, Kostenbasis beim Ergebnis und Glossar
     nennen die Herkunft im selben Begriff und behaupten keine Vereinbarung."""
     import json as _json
 
-    import services.portfolio_engine as engine
     from core.fee_agreement import FEE_ORIGIN_FIRM_POLICY
 
-    monkeypatch.setattr(engine, "FEE_ORIGIN_AGREED_MANDATE", FEE_ORIGIN_FIRM_POLICY)
+    # fee6b: die Kostenbasis aus der Policy-Fassung ist belegt Firmenvorgabe
+    # (core.fee_agreement.policy_basis_origin) -- ohne Eingriff.
     fees = _json.dumps({"default_advisory_fee_bps": 80, "management_fee_bps": 0, "custody_fee_bps": 40,
                         "platform_fee_bps": 0, "onboarding_fee_bps": 0, "entry_fee_bps": 0})
     data, _stored = _generate_and_build(session_factory, "h335", fee_model_json=fees)
