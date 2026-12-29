@@ -279,8 +279,12 @@ def test_result_first_and_appendix_without_repetition(sf, benchmark_fee):  # noq
     assert flat.count("Datengrundlage:") == 1
     assert flat.count("Produktkosten (TER) der Anlageinstrumente sind nicht abgezogen") == 1
     assert flat.index("CAGR (annualisiert)") < flat.index("Methodik und Grenzen")
-    # Punkt 4: Indexsatz nur bei Benchmark brutto
-    assert ("nicht direkt investierbar" in flat) is (not benchmark_fee)
+    # Punkt 4: Indexsatz «brutto nicht investierbar» nur bei Benchmark brutto.
+    # int4c (#1175 x #1165 C-H333-04): eine Benchmark netto nennt ihre nicht
+    # investierbare Indexgrundlage getrennt (eigener Satz, nie der Brutto-Satz).
+    from core.customer_terms import NOTICE_INDEX_COMPARISON_GROSS, NOTICE_INDEX_COMPARISON_NET
+    assert (NOTICE_INDEX_COMPARISON_GROSS in flat) is (not benchmark_fee)
+    assert (NOTICE_INDEX_COMPARISON_NET in flat) is benchmark_fee
     # Punkt 6: Sharpe-Konvention eindeutig
     assert "arithmetisches Mittel der Überrenditen je Periode, nicht aus der CAGR" in flat
     assert len(pages) == 5

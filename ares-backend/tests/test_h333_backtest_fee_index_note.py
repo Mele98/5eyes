@@ -31,7 +31,11 @@ def _path(end):
 
 
 _INDEX = (("Aktien", None, ["CHF"]), ("Obligationen", None, ["CHF"]))
-_FUNDS = (("Aktien", "Indexfonds Aktien", ["CHF"]), ("Obligationen", "Indexfonds Obligationen", ["CHF"]))
+# int4c (#1165 x #1185 H-349 P2-1): «Indexfonds» gilt nur mit belegter Art je
+# Reihe (viertes Element), nicht schon wegen des Proxy-Namens.
+_FUND_KIND = __import__("core.customer_terms", fromlist=["x"]).PROXY_KIND_INDEX_FUND
+_FUNDS = (("Aktien", "Indexfonds Aktien", ["CHF"], _FUND_KIND),
+          ("Obligationen", "Indexfonds Obligationen", ["CHF"], _FUND_KIND))
 
 
 def _data(variant: str, series=_INDEX):
@@ -51,10 +55,24 @@ def _data(variant: str, series=_INDEX):
 def _note(data) -> str:
     from reportlab.lib.styles import getSampleStyleSheet
 
-    from services.pdf.documents.backtest import _make_fee_comparison_block
+    from reportlab.platypus import Paragraph
+
+    # int4c (#1165 x #1175): #1175 (W4-2) rendert den Block Brutto/netto als
+    # Tabelle (``_fee_comparison_flowables``, Titel + Tabelle + Satz als
+    # KeepTogether); der Satz zur Investierbarkeit ist dessen letzter Paragraph.
+    from services.pdf.documents.backtest import _fee_comparison_flowables
 
     styles = {"body": getSampleStyleSheet()["Normal"], "small_muted": getSampleStyleSheet()["Normal"]}
-    return _make_fee_comparison_block(data, styles, "CHF")[-1].getPlainText()
+    from services.pdf.base import PDFContext
+    from services.pdf.documents.backtest import _appendix_sections
+
+    block = _fee_comparison_flowables(data, styles, "CHF")
+    paragraphs = [f for f in (block[0]._content if block else []) if isinstance(f, Paragraph)]
+    sentence = paragraphs[-1].getPlainText() if paragraphs else ""
+    # Die Kostensaetze (Benchmark netto/brutto) stehen seit W4-2 im Anhang «Kosten».
+    ctx = PDFContext(mandate_name="T", advisor_name="A", report_date=_dt.date(2026, 12, 27), base_currency="CHF")
+    costs = dict(_appendix_sections(ctx, data)).get("Kosten") or []
+    return " ".join(filter(None, [sentence, *costs]))
 
 
 @pytest.mark.parametrize("variant,expected,absent", [
