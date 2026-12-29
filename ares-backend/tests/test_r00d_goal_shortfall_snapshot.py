@@ -150,7 +150,8 @@ def test_each_goal_metric_has_its_own_label_and_note_names_basis():
     raw = json.dumps(build_goal_shortfall_snapshot([_row()], currency="EUR", as_of="2026-12-23",
                                                    model_basis={"cost_basis_id": "net-fees/1"}))
     note = goal_shortfall_note(goal_shortfall_entries(raw).values())
-    for part in (LABEL, "75 %", "Währung EUR", "Stand 23.12.2026", "nominal, zum Zeitpunkt der Fälligkeit",
+    # C-H355-02: Simulationswert = 25-%-Wert als Schwelle (keine «75 % der Verläufe»).
+    for part in (LABEL, "25-%-Wert (25. Perzentil, eine Schwelle)", "Währung EUR", "Stand 23.12.2026", "nominal, zum Zeitpunkt der Fälligkeit",
                  "«nicht bewertet»"):
         assert part in note, part
     assert "net-fees/1" not in note  # [INT] 3d: Kennung nie im Kundentext
@@ -163,8 +164,14 @@ def test_pdf_explanations_do_not_call_the_nominal_shortfall_a_present_value():
     from pathlib import Path
 
     backend = Path(__file__).resolve().parents[1]
+    from core.customer_terms import GOAL_SHORTFALL_GLOSSARY_TEXT
+
     for rel in ("services/pdf/components/static_texts.py", "services/pdf/documents/anlagestrategie.py"):
         src = (backend / rel).read_text(encoding="utf-8")
+        # C-H355-02: der Glossartext steht im Textvertrag (core/customer_terms).
+        if rel.endswith("static_texts.py"):
+            assert "GOAL_SHORTFALL_GLOSSARY_TEXT" in src, rel
+            src += GOAL_SHORTFALL_GLOSSARY_TEXT
         assert "zusätzliches Kapital aus" not in src, rel
         assert "Fehlbetrag ungünstig (P25)" not in src, rel
         assert "nominaler Betrag zum Zeitpunkt der Fälligkeit" in src, rel
