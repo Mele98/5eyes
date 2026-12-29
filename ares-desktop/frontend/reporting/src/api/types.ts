@@ -321,6 +321,8 @@ export interface AssetAllocationItem {
   ist_text?: string | null;
   soll_text?: string | null;
   drift_text?: string | null;
+  /** W4h Runde 2: Bandaussage samt Basis («Strategie: …»), null ohne Urteil. */
+  band_aussage?: string | null;
 }
 
 export interface AssetAllocationData {

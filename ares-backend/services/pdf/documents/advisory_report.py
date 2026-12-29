@@ -24,6 +24,7 @@ from core.customer_terms import (
     stress_note_blocks,
     stress_recovery_text,
     MAX_DRAWDOWN_SIMULATED_LABEL, RISK_KPI_DECIMALS, VOLATILITY_MODEL_LABEL, VOLATILITY_SIMULATED_LABEL,  # W4h (H-348 Punkt 9)
+    MEDIAN_RETURN_SIMULATED_LABEL, VAR_LABEL,  # W4h Runde 2
     READONLY_VIEW_MODE, customer_term, decision_footer_label, is_final_document, normalize_mode, short_reference,
 )
 from core.fee_agreement import FORECAST_FEE_SCOPE_NOTE, STRESS_FEE_SCOPE_NOTE, TER_NOT_BOUND_LABEL, TER_NOT_BOUND_REASON
@@ -934,7 +935,7 @@ def _build_key_metrics_row(metrics: dict, styles: dict, *, depletion: str | None
     Rendite (-100 %) und der Drawdown (100 %) nicht aussagekraeftig -- statt
     der Zahl steht "nicht aussagekräftig – Vermögen aufgebraucht bis Ende JJJJ" (H-325 N3).
     Die Kachel zeigt den simulierten Median (``mc_exp_return_bps``), daher
-    "Median-Rendite (simuliert)" statt "Erw. Rendite"."""
+    «Rendite p.a. (Median, simuliert)» statt "Erw. Rendite"."""
     page_width, _ = PAGE_SIZE
     inner_width = page_width - MARGIN_LEFT - MARGIN_RIGHT
     per_row = 4
@@ -951,11 +952,11 @@ def _build_key_metrics_row(metrics: dict, styles: dict, *, depletion: str | None
         # W4h (H-348 Punkt 9): simulierte 1-Jahres-Volatilitaet -- eigener Name
         # neben der Modell-Volatilitaet der Strategie, eine Genauigkeit in allen Dokumenten.
         (VOLATILITY_SIMULATED_LABEL, format_bps_as_pct(metrics.get("exp_vol_bps"), decimals=RISK_KPI_DECIMALS)),
-        ("Median-Rendite (simuliert)", na or format_bps_as_pct(exp_return, decimals=RISK_KPI_DECIMALS)),
+        (MEDIAN_RETURN_SIMULATED_LABEL, na or format_bps_as_pct(exp_return, decimals=RISK_KPI_DECIMALS)),
         # W4h (H-348): Verluste mit Vorzeichen wie Anlagestrategie und Depotcheck
         # (vorher «VaR 95 % 12.04 %» positiv, dort «−12.04 %»); Glossar: VaR = Rendite.
         (MAX_DRAWDOWN_SIMULATED_LABEL, na or _loss_kpi(metrics.get("max_drawdown_bps"))),
-        ("VaR 95 %", _loss_kpi(metrics.get("var_95_bps"))),
+        (VAR_LABEL, _loss_kpi(metrics.get("var_95_bps"))),
     ]
     cells = [
         # Der Verzehr-Hinweis ist laenger als eine Zahl: kleinere Schrift,

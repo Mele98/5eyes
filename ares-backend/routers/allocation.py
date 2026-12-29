@@ -157,6 +157,7 @@ from services.depot_check import (
     SideFeeWriteError,
     benchmark_fee_overview,
     compute_depot_check,
+    band_statements_display,  # W4h Runde 2
     exposure_display_all,  # W4h
     soll_event_basis,  # H-314 W4-1
     external_holdings_overview,
@@ -1702,6 +1703,7 @@ def get_depot_check(
         result.get("sector_exposure_bps"), result.get("soll_sector_exposure_bps"))
     # W4h (H-348 Punkt 6): Balkenzeilen wie im PDF (eine Regel, nur Antwort).
     result["exposure_anzeige"] = exposure_display_all(result)
+    result["band_aussagen"] = band_statements_display(result)  # W4h Runde 2: Basis je Bandaussage
     # H-310b A2: Ueberleitung je Vermoegensposition (nur Antwort).
     result["vermoegensbasis_aufschluesselung"] = wealth_basis_breakdown(db, mandate, result)
     # H-316 §5.1: Kostenvergleich heute (Anbietergebuehr) gegen vorgeschlagen (nur Antwort).

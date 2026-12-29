@@ -150,7 +150,7 @@ describe('Section 4: Ausgangslage', () => {
     expect(screen.getByText('Plan-Solvenz (alle Ziele gemeinsam)')).toBeInTheDocument();
     expect(screen.queryByText('Erfolgs-Wkt. gesamt')).toBeNull();
     expect(screen.getByText('Volatilität 1 Jahr (simuliert)')).toBeInTheDocument();
-    expect(screen.getByText('Median-Rendite (simuliert)')).toBeInTheDocument();
+    expect(screen.getByText('Rendite p.a. (Median, simuliert)')).toBeInTheDocument();
     expect(screen.getByText('Max. Drawdown (Median, simuliert)')).toBeInTheDocument();
     expect(screen.getByText('VaR 95 %')).toBeInTheDocument();
   });

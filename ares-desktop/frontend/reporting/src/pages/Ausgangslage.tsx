@@ -34,7 +34,7 @@ const PROBABILITY_KPIS = new Set([SUCCESS_KPI_LABEL, PLAN_KPI_LABEL]);
 // VOLATILITY_SIMULATED_LABEL, RISK_KPI_DECIMALS); «Erw. Volatilität» hiess der
 // simulierte Wert, «Volatilität (Modell)» der Strategie war 11.80 %.
 const VOLATILITY_SIMULATED_LABEL = 'Volatilität 1 Jahr (simuliert)';
-const MEDIAN_RETURN_LABEL = 'Median-Rendite (simuliert)';
+const MEDIAN_RETURN_LABEL = 'Rendite p.a. (Median, simuliert)';
 const RISK_KPI_DECIMALS = 2;
 const MAX_DRAWDOWN_LABEL = 'Max. Drawdown (Median, simuliert)';
 const VAR_LABEL = 'VaR 95 %';

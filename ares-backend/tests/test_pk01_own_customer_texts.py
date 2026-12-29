@@ -662,7 +662,7 @@ def test_net_cost_sentence_follows_the_fee_origin(origin, expected):
     gross = st.investitionsansatz_paragraphs("CHF", cost_basis_status=None, fee_origin=origin)[1]
     assert "Mandatsgebühren und Produktkosten (TER) sind dabei nicht abgezogen" in gross
     # H-335 F3: Glossar und Kostenbasis-Etikett im selben Begriff.
-    cagr = dict(st.kennzahlen_definitions("net_of_mandate_fees", fee_origin=origin))["Median Rendite CAGR"]
+    cagr = dict(st.kennzahlen_definitions("net_of_mandate_fees", fee_origin=origin))["Rendite p.a. (Median, simuliert)"]
     assert f"Mandatsgebühren {fa.forecast_fee_origin_phrase(origin)}" in text
     expected_cagr = {
         "agreed_mandate": "nach Mandatsgebühren gemäss Vereinbarung (Mandat; Kostenbasis beim Ergebnis)",
@@ -835,7 +835,7 @@ def test_quantile_texts_explain_a_threshold_not_a_frequency():
         assert not _FREQUENCY_CLAIM.search(text), _FREQUENCY_CLAIM.search(text)
     glossary = dict(st.kennzahlen_definitions(None))
     assert "der mittlere Wert, wenn man die simulierten Verläufe nach ihrer Rendite ordnet" in glossary[
-        "Median Rendite CAGR"]
+        "Rendite p.a. (Median, simuliert)"]
     assert "dem 25-%-Wert (25. Perzentil, eine Schwelle) der simulierten Werte" in glossary[
         "Fehlbetrag im ungünstigen Szenario (P25)"]
     samples = ([-100] * 100, [0, 1, 2, 3], [0, 0, 0, 1], list(range(-100, 0)), [7], [5, -3, 5, -3, 0])

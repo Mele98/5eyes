@@ -12,7 +12,7 @@ from __future__ import annotations
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
-from core.customer_terms import VOLATILITY_MODEL_LABEL  # W4h (H-348 Punkt 9)
+from core.customer_terms import MEDIAN_RETURN_SIMULATED_LABEL, VAR_LABEL, VOLATILITY_MODEL_LABEL  # W4h
 from core.fee_agreement import FORECAST_FEE_SCOPE_NOTE
 from services.pdf.components.header import _esc
 from services.pdf.components.sollist_vergleich import NOT_MEANINGFUL, depleted
@@ -55,8 +55,8 @@ def make_risiko_metriken_section(
         # H-291 §4 / R-00c: vor TER (keine Produktauswahl gebunden) und vor
         # Gebuehren -- kein Nettoergebnis.
         ("Erwartete Rendite", _fmt_pct(expected_return_bps), "p.a., vor TER und Gebühren", COLOR_BORDER),
-        ("Median CAGR", na_text, na_sub, COLOR_BORDER) if depleted_mc
-        else ("Median CAGR", _fmt_mc_pct(median_cagr_bps), "geometrisch", COLOR_BORDER),
+        (MEDIAN_RETURN_SIMULATED_LABEL, na_text, na_sub, COLOR_BORDER) if depleted_mc
+        else (MEDIAN_RETURN_SIMULATED_LABEL, _fmt_mc_pct(median_cagr_bps), "geometrisch", COLOR_BORDER),
         # Live-Test 2026-11 M8: Modell-Volatilitaet sqrt(w'Sigma w) der SAA --
         # nicht identisch mit der in der Simulation realisierten 1-Jahres-
         # Volatilitaet im SOLL/IST-Vergleich; daher eindeutig beschriftet.
@@ -68,7 +68,7 @@ def make_risiko_metriken_section(
         # historische Beobachtung fliesst hier ein.
         ("Max. Drawdown", na_text, na_sub, COLOR_BORDER_WARN) if depleted_mc
         else ("Max. Drawdown", _fmt_mc_pct(max_drawdown_bps, neg=True), "Median, simuliert", COLOR_BORDER_WARN),
-        ("VaR 95%", _fmt_mc_pct(var_95_bps, neg=True), "1-Jahres-Risiko", COLOR_BORDER_DANGER),
+        (VAR_LABEL, _fmt_mc_pct(var_95_bps, neg=True), "1-Jahres-Risiko", COLOR_BORDER_DANGER),
     ]
 
     metric_widgets = []
@@ -168,7 +168,7 @@ def _fmt_mc_pct(bps: int | None, *, neg: bool = False) -> str:
     if bps is None:
         return "—"
     if bps == 0:
-        return "0.00%"
+        return "0.00 %"  # W4h Runde 2: Prozent mit Leerzeichen
     return _fmt_pct(bps, neg=neg)
 
 

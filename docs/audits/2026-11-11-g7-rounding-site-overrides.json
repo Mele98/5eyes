@@ -628,7 +628,7 @@
   },
   {
    "file": "ares-desktop/frontend/ares-main-12.js",
-   "source": "return (Math.abs(pct-Math.round(pct))<0.05?String(Math.round(pct)):pct.toFixed(1))+'%';",
+   "source": "return (Math.abs(pct-Math.round(pct))<0.05?String(Math.round(pct)):pct.toFixed(1))+' %';",
    "class": "COMPUTATION_KEEP",
    "status": "",
    "reason": "formatBandPercent: `Math.round(pct)` -> Rueckgabewert; formatBandPercent: nur Wert/data-initial der Band-Editor-Eingabefelder (Roundtrip mit parseBandPercentInput); Anzeigen nutzen fmtPct"

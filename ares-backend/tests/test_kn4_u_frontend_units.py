@@ -241,8 +241,8 @@ def test_n917r3_08_depot_split_exactly_100_after_rounding_to_tenth():
         """)
     assert run("[33.33,33.33,33.34,0,0]") == "ok"
     assert run("[33.33,33.33,33.33,0,0]") == "ok"       # 99.99 % -> 100.0 % nach Rundung (wie Server KN4-B)
-    assert run("[50,49.9,0,0,0]").startswith("Allokation muss 100%")   # 99.9 % (alte Toleranz 0.5 % liess das durch)
-    assert run("[50,50.4,0,0,0]").startswith("Allokation muss 100%")
+    assert run("[50,49.9,0,0,0]").startswith("Allokation muss 100 %")   # 99.9 % (alte Toleranz 0.5 % liess das durch)
+    assert run("[50,50.4,0,0,0]").startswith("Allokation muss 100 %")
 
 
 def test_ci_runs_kn4u_livetest_in_its_own_job():

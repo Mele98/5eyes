@@ -46,7 +46,7 @@ def test_advisory_kpis_show_not_meaningful_on_depletion():
     assert "100.0" not in text, text
     assert text.count("nicht aussagekräftig") == 2, text
     assert "Vermögen aufgebraucht bis Ende 2036" in text
-    assert "Median-Rendite (simuliert)" in text and "Erw. Rendite" not in text
+    assert "Rendite p.a. (Median, simuliert)" in text and "Erw. Rendite" not in text
     # Unveraendert: Risikoanteil, Volatilitaet, VaR.
     # W4h: Risikokennzahlen mit zwei Stellen, VaR als Verlust (negativ) wie im Depotcheck.
     assert "62.8" in text and "10.34 %" in text and "-10.76 %" in text.replace("\u2212", "-")

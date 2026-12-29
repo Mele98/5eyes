@@ -117,12 +117,12 @@ CTX = PDFContext(mandate_name="Muster", advisor_name="Berater", advisor_org="Mus
 def _metric_cells_not_meaningful(flat: str, target_year: str, current_year: str) -> bool:
     cells = (f" nicht aussagekräftig – Vermögen aufgebraucht bis Ende {target_year}"
              f" nicht aussagekräftig – Vermögen aufgebraucht bis Ende {current_year} ")
-    labels = (r"Rendite p\.a\. \(Median\)", r"Rendite/Risiko \(Sharpe[^)]*\)")
+    labels = (r"Rendite p\.a\. \(Median, simuliert\)", r"Rendite/Risiko \(Sharpe[^)]*\)")
     return all(re.search(label + re.escape(cells), flat) for label in labels)
 
 
 def test_metric_cell_check_controls():
-    ok = ("Erzeugt: 2026-11-28 Rendite p.a. (Median) nicht aussagekräftig – Vermögen aufgebraucht bis Ende 2043"
+    ok = ("Erzeugt: 2026-11-28 Rendite p.a. (Median, simuliert) nicht aussagekräftig – Vermögen aufgebraucht bis Ende 2043"
           " nicht aussagekräftig – Vermögen aufgebraucht bis Ende 2040 Volatilität 1 Jahr 3.57 %"
           " Rendite/Risiko (Sharpe, risikofrei 0.8 %) nicht aussagekräftig – Vermögen aufgebraucht bis Ende 2043"
           " nicht aussagekräftig – Vermögen aufgebraucht bis Ende 2040 Ende")

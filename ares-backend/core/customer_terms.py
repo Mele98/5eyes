@@ -2090,16 +2090,123 @@ def depot_check_view(buckets) -> dict:
             for key, info in (buckets or {}).items()}
 
 
+# W4h Runde 2 (Koordinator, P2-8 bleibt): jede Bandaussage nennt ihre Basis.
+# «Strategie» = Ziel und Band der Strategie (Beratungsbericht, Reporting,
+# Depotcheck ohne Depotbasis); «Heutiges Depot» = Ziel und Band auf den
+# Depotwert umgerechnet (H-318b ``depot_basis``). Das Wort selbst entscheidet
+# ``in_band`` (core.band_rule, ungerundet); liegt der angezeigte Anteil auf der
+# gerundeten Grenze, steht «knapp über/unter der Grenze von x %» daneben.
+BAND_BASIS_STRATEGY = "strategy"
+BAND_BASIS_DEPOT = "depot"
+BAND_BASIS_LABELS = {BAND_BASIS_STRATEGY: "Strategie", BAND_BASIS_DEPOT: "Heutiges Depot"}
+BAND_BASIS_NOTES = {BAND_BASIS_STRATEGY: "", BAND_BASIS_DEPOT: " (in % des Depotwerts)"}
+BAND_WORDS = {True: "innerhalb", False: "ausserhalb"}
+BAND_EDGE_TEXTS = {"high": "knapp über der Grenze von {g}", "low": "knapp unter der Grenze von {g}"}
+
+
+def band_basis(info) -> str:
+    """Basis einer Anlageklasse des Depotchecks: Depotbasis, wo sie gilt."""
+    return BAND_BASIS_DEPOT if isinstance(info, dict) and info.get("depot_basis") else BAND_BASIS_STRATEGY
+
+
+def _band_tenths(bps) -> int:
+    return (int(bps) + 5) // 10  # 1 Nachkommastelle, kaufmaennisch (bps >= 0)
+
+
+def _band_pct(bps) -> str:
+    t = _band_tenths(bps)
+    return f"{t // 10}.{t % 10} %"
+
+
+def band_range_text(low, high) -> str:
+    """``500, 2000 -> «5.0–20.0 %»``; Punktband ``340, 340 -> «3.4 %»``. Vor
+    dem Prozentzeichen ein geschuetztes Leerzeichen: der Bereich bricht im PDF
+    nicht zwischen Zahl und «%» um."""
+    if int(low) == int(high):
+        return _band_pct(low).replace(" %", "\u00a0%")
+    lo = _band_pct(low)[:-2]
+    return f"{lo}–{_band_pct(high)}".replace(" %", "\u00a0%")
+
+
+def _shown_tenths(shown_text):
+    text = str(shown_text or "").strip()
+    if not text.endswith(" %"):
+        return None
+    whole, _, frac = text[:-2].partition(".")
+    if not (whole.isdigit() and len(frac) == 1 and frac.isdigit()):
+        return None
+    return int(whole) * 10 + int(frac)
+
+
+def band_edge_text(in_band, low, high, *, ist_bps=None, shown_text=None):
+    """«knapp über der Grenze von 20.0 %», wenn der Anteil ungerundet ausserhalb
+    liegt, angezeigt aber auf die gerundete Grenze faellt; sonst ``None``."""
+    shown = _shown_tenths(shown_text)
+    if in_band is not False or shown is None or ist_bps is None or low is None or high is None:
+        return None
+    side = "high" if 2 * int(ist_bps) >= int(low) + int(high) else "low"
+    bound = high if side == "high" else low
+    if shown != _band_tenths(bound):
+        return None
+    return BAND_EDGE_TEXTS[side].format(g=_band_pct(bound))
+
+
+def band_statement(basis, in_band, low, high, *, ist_bps=None, shown_text=None):
+    """«Strategie: innerhalb der Bandbreite 5.0–20.0 %» bzw. «Heutiges Depot:
+    ausserhalb der Bandbreite 4.9–19.4 % (in % des Depotwerts)»; ohne Urteil ``None``."""
+    if in_band is None or low is None or high is None:
+        return None
+    what = "der Vorgabe" if int(low) == int(high) else "der Bandbreite"
+    text = (f"{BAND_BASIS_LABELS[basis]}: {BAND_WORDS[bool(in_band)]} {what} "
+            f"{band_range_text(low, high)}{BAND_BASIS_NOTES[basis]}")
+    edge = band_edge_text(in_band, low, high, ist_bps=ist_bps, shown_text=shown_text)
+    return f"{text}, {edge}" if edge else text
+
+
+def band_list_statement(basis, outside) -> str:
+    """Sammelaussage: ``outside`` = [(Bezeichnung, low, high, Randtext|None)]."""
+    head = f"{BAND_BASIS_LABELS[basis]}{BAND_BASIS_NOTES[basis]}: "
+    if not outside:
+        return head + "alle Anlageklassen innerhalb der Bandbreite."
+    n = len(outside)
+    parts = [f"{label} ({band_range_text(low, high)}{', ' + edge if edge else ''})"
+             for label, low, high, edge in outside]
+    return head + f"{n} Anlageklasse{'n' if n > 1 else ''} ausserhalb der Bandbreite: " + ", ".join(parts) + "."
+
+
+def bucket_band_statements(buckets, shown_rows=None) -> dict:
+    """Je Anlageklasse des Depotchecks die Bandaussage samt Basis (eine Quelle
+    fuer API ``band_aussagen``, App, PDF-Tabelle und Hinweise)."""
+    out = {}
+    for key, raw in (buckets or {}).items():
+        if not isinstance(raw, dict):
+            continue
+        basis = band_basis(raw)
+        info = {**raw, **raw["depot_basis"]} if basis == BAND_BASIS_DEPOT else raw
+        in_band = info.get("in_band")
+        shown = ((shown_rows or {}).get(key) or {}).get("anteil_text")
+        low, high = info.get("band_min_bps"), info.get("band_max_bps")
+        out[key] = {
+            "basis": basis,
+            "basis_label": BAND_BASIS_LABELS[basis],
+            "wort": None if in_band is None else BAND_WORDS[bool(in_band)],
+            "text": band_statement(basis, in_band, low, high, ist_bps=info.get("ist_bps"), shown_text=shown),
+            "rand": band_edge_text(in_band, low, high, ist_bps=info.get("ist_bps"), shown_text=shown),
+        }
+    return out
+
+
 # W4h (H-348 Punkt 2, P1): Zeile «Alternative Anlagen» der Erkenntnisse. Das
-# Bandwort kommt aus ``in_band`` der Depotcheck-Sicht (ungerundet entschieden),
-# nie aus einer eigenen Schwelle; {x}: angezeigter Anteil samt Zeichen.
+# Bandwort kommt aus ``in_band`` (ungerundet entschieden), nie aus einer
+# eigenen Schwelle; {x}: angezeigter Anteil samt Zeichen, {band}: Bandaussage
+# samt Basis (``band_statement``).
 ALT_FINDING_TEXTS = {
-    "in_band": "Anteil {x}, innerhalb des Toleranzbandes.",
-    "in_band_high": "Anteil {x}, innerhalb des Toleranzbandes, aber über Mittelmass.",
-    "out_of_band": "Anteil {x}, ausserhalb des Toleranzbandes.",
-    "over_cap": "Anteil {x}, ausserhalb des Toleranzbandes und über 25 %.",
+    "in_band": "Anteil {x}; {band}.",
+    "in_band_high": "Anteil {x}; {band}, aber über Mittelmass.",
+    "out_of_band": "Anteil {x}; {band}.",
+    "over_cap": "Anteil {x}; {band}, und über 25 %.",
     "over_cap_only": "Anteil {x}, über 25 %.",
-    "not_assessable": "Anteil {x}; ob er im Toleranzband liegt, ist nicht beurteilbar.",
+    "not_assessable": "Anteil {x}; ob er in der Bandbreite liegt, ist nicht beurteilbar.",
     "unknown": "Anteil Alternative Anlagen nicht bewertbar.",
 }
 ALT_FINDING_ACTIONS = {
@@ -2121,7 +2228,7 @@ TER_COVERAGE_TEXT = "{x} (belegt für {c} des Depots)"
 
 # W4h: Kurzwort unter der Abweichung einer Klasse ausserhalb des Bandes (PDF
 # Sektion 8 wie Reporting «ausserhalb Band»).
-BAND_OUTSIDE_SHORT = "ausserhalb Band"
+BAND_OUTSIDE_SHORT = "Strategie: ausserhalb"  # Rueckfall ohne Bandaussage (W4h Runde 2: mit Basis)
 
 # W4h (H-348 Punkt 6): Sammelzeile der Länder-, Sektor- und Währungsbalken.
 # Zeilen ab der zwölften stehen gesammelt darin, die Summe der Zeilen ist
@@ -2148,6 +2255,9 @@ VOLATILITY_SIMULATED_LABEL = "Volatilität 1 Jahr (simuliert)"
 RISK_KPI_DECIMALS = 2
 # Median des simulierten maximalen Drawdowns (Depotcheck hiess ihn «Modell»,
 # die Anlagestrategie «Median, simuliert»: dieselbe Zahl, ein Name).
+# W4h Runde 2: Median-Rendite und VaR je mit EINEM Etikett in allen Kanaelen.
+MEDIAN_RETURN_SIMULATED_LABEL = "Rendite p.a. (Median, simuliert)"
+VAR_LABEL = "VaR 95 %"
 MAX_DRAWDOWN_SIMULATED_LABEL = "Max. Drawdown (Median, simuliert)"
 VOLATILITY_GLOSSARY = (
     "Zwei Werte: «" + VOLATILITY_MODEL_LABEL + "» aus den Kapitalmarktannahmen, «"

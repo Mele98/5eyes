@@ -104,4 +104,4 @@ def test_outer_gate_shows_computed_zero_metrics():
     pdf = ReportLabRenderer().render_anlagestrategie(CTX, data)
     flat = " ".join(" ".join((pg.extract_text() or "") for pg in PdfReader(BytesIO(pdf)).pages).split()).upper()
     assert "NOCH KEINE MONTE-CARLO-SIMULATION" not in flat
-    assert "VAR 95% 0.00%" in flat
+    assert "VAR 95 % 0.00 %" in flat

@@ -170,7 +170,7 @@ buildQT('qt-modal');
 var shown=INPUTS.filter(function(i){return i.getAttribute('data-bucket')==='liquidity'&&i.getAttribute('data-field')==='max_bps';})[0].value;
 console.log(JSON.stringify({shown:shown,collected:collectBandOverridesFromModal()}));
 """)
-    assert out["shown"] == "1%"
+    assert out["shown"] == "1 %"
     assert out["collected"] == {"liquidity": {"max_bps": 100}}
 
 

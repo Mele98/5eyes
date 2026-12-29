@@ -989,6 +989,9 @@ def test_app_depot_check_table_uses_the_depot_basis(session_factory):
     with session_factory() as s:
         m, _adv = _mixed_case(s)
         dc = compute_depot_check(s, m)
+    from services.depot_check import band_statements_display
+
+    dc["band_aussagen"] = band_statements_display(dc)  # W4h Runde 2: wie Router und Snapshot
     assert dc["buckets"]["real_estate"]["in_band"] is True and dc["buckets"]["real_estate"]["depot_basis"]["in_band"] is False
     html = run_js(["dcRenderBucketDrift"], """
       dcRenderBucketDrift(DC.buckets, DC, '');
@@ -998,6 +1001,7 @@ def test_app_depot_check_table_uses_the_depot_basis(session_factory):
     rows = {label: row for row in html.split("<tr>")[1:] for label in
             ("Aktien", "Obligationen", "Immobilien", "Alternative Anlagen", "Liquidität") if f">{label}<" in row}
     assert "ausserhalb" in rows["Immobilien"] and "im Band" not in rows["Immobilien"], rows["Immobilien"]
+    assert "Heutiges Depot" in rows["Immobilien"]  # W4h Runde 2: Basis sichtbar
     assert "9.0 %" in rows["Immobilien"] and "+11.0 Pp" in rows["Immobilien"]
     assert "5.4 %" in rows["Liquidität"] and "+4.6 Pp" in rows["Liquidität"]
     assert "Annahme: Die fixe Liquiditätsreserve der Strategie (CHF 54&#x27;203)" in html or \
@@ -1023,7 +1027,8 @@ def test_depot_check_pdf_keeps_the_basis_note_with_the_table(session_factory):
     # Platz reicht: Tabelle samt Hinweis bleibt bei den Kennzahlen (keine halbleere Seite davor)
     assert "BEWERTUNGSSTICHTAG" in table.upper(), index
     assert "5.4 %" in table and "+4.6 Pp" in table
-    # Band und Status der Depotbasis (Strategie: 5.0 % - 20.0 %, im Band)
+    # Band und Status der Depotbasis (Strategie: 5.0 % - 20.0 %, innerhalb); W4h Runde 2: Basis im Spaltenkopf
+    assert "Status (Heutiges Depot)" in table, table
     assert re.search(r"Immobilien CHF 200'000 20\.0 % 9\.0 % \+11\.0 Pp 4\.9 % - 19\.4 % ausserhalb", table), table
 
 

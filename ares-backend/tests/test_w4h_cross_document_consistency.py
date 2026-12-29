@@ -95,7 +95,8 @@ def test_alternatives_row_says_what_section_7_and_8_say(strategy_in_band):
     word = "innerhalb" if strategy_in_band else "ausserhalb"
     assert _alt_word(dc) == word
     case = "in_band" if strategy_in_band else "out_of_band"
-    assert _check_alternative_anlagen(dc)["beurteilung"] == ALT_FINDING_TEXTS[case].format(x="2.9 %")
+    band = f"Strategie: {word} der Bandbreite 3.0–10.0\u00a0%"  # Basis sichtbar (Runde 2)
+    assert _check_alternative_anlagen(dc)["beurteilung"] == ALT_FINDING_TEXTS[case].format(x="2.9 %", band=band)
     row = _check_asset_allocation(dc, None)["beurteilung"]
     assert (("Alternative Anlagen" in row) and ("ausserhalb" in row)) is (not strategy_in_band), row
     items = {it["key"]: it for it in _build_asset_allocation(dc)["items"]}
@@ -136,6 +137,117 @@ def test_section8_ist_from_depot_check_display_soll_from_strategy():
                                                      "abweichung_text": "-0.3 Pp"}}}
     item = {it["key"]: it for it in _build_asset_allocation(dc)["items"]}["alternatives"]
     assert (item["ist_text"], item["soll_text"], item["drift_text"]) == ("2.6 %", "3.0 %", "-0.4 Pp")
+
+
+@pytest.mark.parametrize("basis, label, note", [("strategy", "Strategie", ""),
+                                                  ("depot", "Heutiges Depot", " (in % des Depotwerts)")])
+def test_every_band_statement_names_its_basis(basis, label, note):
+    """Runde 2: jede Bandaussage traegt ihre Basis und ihre Bandbreite."""
+    from core.customer_terms import band_list_statement, band_statement
+
+    assert band_statement(basis, True, 500, 2000) == f"{label}: innerhalb der Bandbreite 5.0–20.0\u00a0%{note}"
+    assert band_statement(basis, False, 490, 1940) == f"{label}: ausserhalb der Bandbreite 4.9–19.4\u00a0%{note}"
+    assert band_statement(basis, None, 500, 2000) is None
+    assert band_list_statement(basis, []).startswith(f"{label}{note}: ")
+    assert band_list_statement(basis, [("Aktien", 6000, 7500, None)]) == (
+        f"{label}{note}: 1 Anlageklasse ausserhalb der Bandbreite: Aktien (60.0–75.0\u00a0%).")
+
+
+def test_depot_check_statements_follow_their_own_basis():
+    """Runde 2: Depotcheck je Klasse mit seiner Basis -- Depotbasis, wo sie gilt
+    (Wort aus deren ``in_band``), sonst Strategie (Wort aus dem Bucket)."""
+    from core.customer_terms import bucket_band_statements
+
+    buckets = {
+        "real_estate": {"in_band": True, "band_min_bps": 500, "band_max_bps": 2000, "ist_bps": 2000,
+                        "depot_basis": {"in_band": False, "band_min_bps": 490, "band_max_bps": 1940}},
+        "bonds": {"in_band": True, "band_min_bps": 1000, "band_max_bps": 2500, "ist_bps": 2000},
+    }
+    out = bucket_band_statements(buckets, {"real_estate": {"anteil_text": "20.0 %"}})
+    assert (out["real_estate"]["basis_label"], out["real_estate"]["wort"]) == ("Heutiges Depot", "ausserhalb")
+    assert out["real_estate"]["text"] == "Heutiges Depot: ausserhalb der Bandbreite 4.9–19.4\u00a0% (in % des Depotwerts)"
+    assert (out["bonds"]["basis_label"], out["bonds"]["wort"]) == ("Strategie", "innerhalb")
+
+
+@pytest.mark.parametrize("held, edge", [
+    (200_000_01, "knapp über der Grenze von 20.0 %"),   # 20.000001 %: angezeigt 20.0 %, ungerundet ausserhalb
+    (200_499_99, "knapp über der Grenze von 20.0 %"),   # 20.04999 %: angezeigt 20.0 %
+    (200_500_00, None),                                 # 20.05 %: angezeigt 20.1 %, verschieden von der Grenze
+    (200_000_00, None),                                 # genau 20 %: innerhalb
+    (49_999_99, "knapp unter der Grenze von 5.0 %"),    # 4.99999 %: angezeigt 5.0 %
+    (49_500_00, "knapp unter der Grenze von 5.0 %"),    # 4.95 %: kaufmaennisch angezeigt 5.0 %
+    (49_000_00, None),                                  # 4.9 %: angezeigt 4.9 %, verschieden von der Grenze
+])
+def test_edge_note_when_shown_value_equals_rounded_bound(held, edge):
+    """Grenzwort aus ungerundeten Werten (Fraction-Orakel); steht der angezeigte
+    Anteil auf der gerundeten Grenze, nennt der Satz «knapp über/unter …»."""
+    from core.bucket_apportionment import share_text
+    from core.customer_terms import band_edge_text, band_statement
+
+    depot, low, high = 1_000_000_00, 500, 2000
+    in_band = _oracle_in_band(held, depot, low, high)
+    shown = share_text(held, depot, (held * 1000 * 2 + depot) // (2 * depot))
+    ist_bps = round(held * 10000 / depot)
+    got = band_edge_text(in_band, low, high, ist_bps=ist_bps, shown_text=shown)
+    bound = "20.0 %" if 2 * held * 10000 >= depot * (low + high) else "5.0 %"
+    oracle = (f"knapp {'über' if bound == '20.0 %' else 'unter'} der Grenze von {bound}"
+              if not in_band and shown == bound else None)
+    assert got == oracle
+    if edge is not None:
+        assert got == edge
+    text = band_statement("strategy", in_band, low, high, ist_bps=ist_bps, shown_text=shown)
+    assert ("ausserhalb" in text) is (not in_band) and (("knapp" in text) is (oracle is not None))
+
+
+def test_one_label_for_median_return_and_var_in_every_channel():
+    """Runde 2: «Rendite p.a. (Median, simuliert)» und «VaR 95 %» als einzige Etiketten."""
+    from core.customer_terms import MEDIAN_RETURN_SIMULATED_LABEL, VAR_LABEL
+    from tests.monolith_source import read_monolith_bundle
+
+    assert (MEDIAN_RETURN_SIMULATED_LABEL, VAR_LABEL) == ("Rendite p.a. (Median, simuliert)", "VaR 95 %")
+    sources = {rel: (ROOT / rel).read_text(encoding="utf-8") for rel in (
+        "ares-backend/services/pdf/components/risiko_metriken.py",
+        "ares-backend/services/pdf/components/sollist_vergleich.py",
+        "ares-backend/services/pdf/components/depotcheck_soll.py",
+        "ares-backend/services/pdf/documents/advisory_report.py",
+        "ares-desktop/frontend/reporting/src/pages/Ausgangslage.tsx")}
+    sources["app"] = read_monolith_bundle()
+    for rel, src in sources.items():
+        for old in ('"Median CAGR"', '"Rendite p.a. (Median)"', '"Median-Rendite (simuliert)"', "'Median-Rendite (simuliert)'",
+                    '"VaR 95%"', '"VALUE-AT-RISK 95%"', ">VaR 95% (1J)<", "Rendite p.a. (Median, zeitgewichtet)",
+                    "'Median-Rendite '"):
+            assert old not in src, (rel, old)
+    assert f"'{MEDIAN_RETURN_SIMULATED_LABEL}'" in sources["ares-desktop/frontend/reporting/src/pages/Ausgangslage.tsx"]
+    assert f">{MEDIAN_RETURN_SIMULATED_LABEL}<" in sources["app"] and f">{VAR_LABEL}<" in sources["app"]
+
+
+_APP_PCT = re.compile(r"\+\s*'%'|\+\s*\"%\"|'%\s[A-Za-zäöüÄÖÜ]|\d%\s?[A-Za-zäöü(<]|\d%['\"]")
+_CSS = re.compile(r"width|left:|right:|top:|height|color-mix|gradient|transform|opacity|%;|style\.|font-size|"
+                  r"margin|padding|flex|translate|keyframes|max-|min-|cutout|u00a0")
+
+
+def test_app_shows_no_percent_without_space():
+    """Runde 2 (Guard): sichtbare Prozentzahlen der App mit Leerzeichen («65.3 %»);
+    CSS-Breiten und das Rundungsmodul (eigener Trenner) ausgenommen."""
+    from tests.monolith_source import read_frontend_sources, rounding_module_source
+
+    rounding = set(rounding_module_source().replace("\r\n", "\n").splitlines())
+    found = []
+    for n, line in enumerate(read_frontend_sources().splitlines(), 1):
+        if line.lstrip().startswith("//") or line in rounding:
+            continue
+        for m in _APP_PCT.finditer(line):
+            ctx = line[max(0, m.start() - 60):m.end() + 20]
+            if not _CSS.search(ctx):
+                found.append(f"{n}: {ctx.strip()[:100]}")
+    assert found == []
+
+
+def test_customer_texts_in_code_have_no_percent_without_space():
+    """Runde 2 (Guard): Kundentexte der Erkenntnisse und Depotcheck-Hinweise."""
+    for rel in ("services/advisory_report.py", "services/depot_check.py"):
+        src = (ROOT / "ares-backend" / rel).read_text(encoding="utf-8")
+        assert not re.search(r"\}%", src), rel
 
 
 # --------------------------------------------------------------------------- Teil A: Balken
@@ -302,31 +414,53 @@ def extract_pairs(text: str) -> dict[str, set[str]]:
     return out
 
 
-def band_statements(advisory: str, depotcheck: str | None) -> dict[str, set[str]]:
-    """Werkzeug: jede Bandaussage je Klasse (Beratungsbericht; Depotcheck nur,
-    wenn er nicht auf die Depotbasis umrechnet)."""
+_LIST = r"(?:alle Anlageklassen innerhalb der Bandbreite|\d+ Anlageklassen? ausserhalb der Bandbreite: ((?:[^()]+\([^()]*\)(?:, )?)+))\."
+
+
+def _list_out(group: str | None) -> set[str]:
+    return {x.strip() for x in re.findall(r"(?:^|, )([^(),]+?) \(", group or "")}
+
+
+def band_statements(advisory: str) -> dict[str, set[str]]:
+    """Werkzeug: jede Bandaussage des Beratungsberichts je Klasse -- jede traegt
+    die Basis «Strategie:» (Erkenntnisse «Asset Allocation» und «Alternative
+    Anlagen», Sektion 8 Einordnung und Balken)."""
     flat_a = _flat(advisory)
     said: dict[str, set[str]] = {c: set() for c in CLASSES}
-    m = re.search(r"Asset Allocation (?:\S+ ){1,2}?(?:\d+ Anlageklassen? liegen ausserhalb des Bandes|"
-                  r"\d+ Anlageklasse\(n\) ausserhalb des Bandes): (.*?)\.", flat_a)
-    out = {x.strip() for x in m.group(1).split(",")} if m else set()
-    for c in CLASSES:
-        said[c].add("ausserhalb" if c in out else "innerhalb")
-    m = re.search(r"Folgende Anlageklassen liegen ausserhalb des Toleranzbandes: (.*?)\. Eine", flat_a)
-    out8 = {x.strip() for x in m.group(1).split(",")} if m else set()
-    for c in CLASSES:
-        said[c].add("ausserhalb" if c in out8 else "innerhalb")
-    m = re.search(r"Alternative Anlagen (?:\S+ ){1,2}?Anteil \S+ ?%,? (innerhalb|ausserhalb)", flat_a)
+    m7 = re.search(r"Asset Allocation (?:\S+ ){1,2}?Strategie: " + _LIST, flat_a)
+    m8 = re.search(r"EINORDNUNG Strategie: " + _LIST, flat_a)
+    assert m7 and m8, "Sammelaussage mit Basis nicht gefunden"
+    for m in (m7, m8):
+        out = _list_out(m.group(1))
+        for c in CLASSES:
+            said[c].add("ausserhalb" if c in out else "innerhalb")
+    m = re.search(r"Alternative Anlagen (?:\S+ ){1,2}?Anteil \S+ %; Strategie: (innerhalb|ausserhalb) der", flat_a)
     assert m, "Zeile «Alternative Anlagen» der Erkenntnisse nicht gefunden"
     said["Alternative Anlagen"].add(m.group(1))
-    if depotcheck is None:
-        return said
-    flat_d = _flat(depotcheck)
-    table = flat_d[flat_d.index("ANLAGEKLASSEN HEUTE, ZIEL UND ABWEICHUNG"):]
+    sec8 = flat_a[flat_a.index("Sektion 8 Asset Allocation"):flat_a.index("EINORDNUNG", flat_a.index("Sektion 8 Asset Allocation"))]
     for c in CLASSES:
-        m = re.search(re.escape(c) + r" CHF [\d']+ .*?(im Band|ausserhalb)", table)
-        assert m, c
-        said[c].add("innerhalb" if m.group(1) == "im Band" else "ausserhalb")
+        m = re.search(re.escape(c) + r" IST +\S+ % SOLL \S+ % \S+ Pp( Strategie: ausserhalb)?", sec8)
+        assert m, (c, sec8)
+        said[c].add("ausserhalb" if m.group(1) else "innerhalb")
+    return said
+
+
+def depot_check_statements(depotcheck: str) -> dict[str, set[tuple[str, str]]]:
+    """Werkzeug: Bandaussagen des Depotchecks je Klasse als (Basis, Wort) --
+    Tabelle «Anlageklassen heute» und Hinweise."""
+    flat_d = _flat(depotcheck)
+    said: dict[str, set[tuple[str, str]]] = {c: set() for c in CLASSES}
+    table = flat_d[flat_d.index("ANLAGEKLASSEN HEUTE, ZIEL UND ABWEICHUNG"):]
+    head = re.search(r"Status(?: \((Strategie|Heutiges Depot)\))? ", table)
+    assert head, table[:400]
+    for c in CLASSES:
+        m = re.search(re.escape(c) + r" CHF [\d']+ .*?(innerhalb|ausserhalb)(?: (Strategie|Heutiges Depot))?", table)
+        assert m, (c, table[:600])
+        basis = m.group(2) or head.group(1)
+        assert basis, (c, "Bandwort ohne Basis")
+        said[c].add((basis, m.group(1)))
+    for m in re.finditer(r"- ([A-Za-zäöüÄÖÜ ]+), Anteil \S+ % – (Strategie|Heutiges Depot): (innerhalb|ausserhalb) der", flat_d):
+        said[m.group(1).strip()].add((m.group(2), m.group(3)))
     return said
 
 
@@ -351,31 +485,39 @@ def _bar_column_sums(pages: list[str], kicker: str, title: str) -> tuple[int, in
     return None
 
 
-def _render(session_factory, case):
-    from io import BytesIO
-
-    from pypdf import PdfReader
-
+def _render_pdfs(session_factory, case):
+    """PDF-Bytes der drei Dokumente und die API-Antwort des Depotchecks (derselbe
+    Analyse-Snapshot wie das Depotcheck-PDF) samt Strategie-Buckets."""
+    from routers.allocation import get_depot_check
     from routers.pdf_reports import get_advisory_report_pdf, get_anlagestrategie_pdf, get_depotcheck_pdf
+    from services.depot_check import compute_depot_check
     from services.recommendation_release_gate import mandate_tenant_id
     from tests.client_onboarding_fixture import ensure_test_legal_profile, satisfy_contract_layer
     from tests.test_h306_dc_rechnung import EXT_A, HOLD_A, _request, _seed, _snapshot_and_analysis
     from tests.test_h318b_depotcheck import _mixed_case
 
-    def pages(pdf: bytes) -> list[str]:
-        return [p.extract_text() or "" for p in PdfReader(BytesIO(pdf)).pages]
-
     with session_factory() as s:
         m, adv = _seed(s, HOLD_A, EXT_A[:3]) if case == "foundation" else _mixed_case(s)
         _snap, ana = _snapshot_and_analysis(s, m, adv)
-        out = {"depotcheck": pages(get_depotcheck_pdf(m.id, _request(), analysis_snapshot_id=ana["analysis_snapshot_id"],
-                                                      db=s, current_user=adv).body)}
+        out = {"depotcheck": get_depotcheck_pdf(m.id, _request(), analysis_snapshot_id=ana["analysis_snapshot_id"],
+                                                db=s, current_user=adv).body}
+        api = get_depot_check(m.id, analysis_snapshot_id=ana["analysis_snapshot_id"], db=s, current_user=adv)
         ensure_test_legal_profile(s, mandate_tenant_id(s, m))
         satisfy_contract_layer(s, m)
         s.commit()
-        out["advisory"] = pages(get_advisory_report_pdf(m.id, request=_request(), db=s, current_user=adv).body)
-        out["anlagestrategie"] = pages(get_anlagestrategie_pdf(m.id, _request(), db=s, current_user=adv).body)
-    return out
+        out["advisory"] = get_advisory_report_pdf(m.id, request=_request(), db=s, current_user=adv).body
+        out["anlagestrategie"] = get_anlagestrategie_pdf(m.id, _request(), db=s, current_user=adv).body
+        api["_strategie_buckets"] = (compute_depot_check(s, m) or {}).get("buckets") or {}
+    return out, api
+
+
+def _render(session_factory, case):
+    from io import BytesIO
+
+    from pypdf import PdfReader
+
+    pdfs, api = _render_pdfs(session_factory, case)
+    return {name: [p.extract_text() or "" for p in PdfReader(BytesIO(pdf)).pages] for name, pdf in pdfs.items()}, api
 
 
 from tests.test_h306_dc_rechnung import session_factory  # noqa: E402,F401  (Fixture)
@@ -383,17 +525,28 @@ from tests.test_h306_dc_rechnung import session_factory  # noqa: E402,F401  (Fix
 
 @pytest.mark.parametrize("case", ["foundation", "mixed"])
 def test_documents_agree_on_bands_bars_and_metrics(session_factory, case):  # noqa: F811
-    docs = _render(session_factory, case)
+    docs, api = _render(session_factory, case)
     text = {name: "\n".join(p) for name, p in docs.items()}
 
-    # 1) Bandwort: jede Aussage je Klasse gleich (Bericht 7 + 8 + Zeile
-    # Alternative; Depotcheck, ausser er rechnet erklaert auf die Depotbasis um)
-    said = band_statements(text["advisory"], None)
-    assert {c: v for c, v in said.items() if len(v) != 1} == {}, said
-    both = band_statements(text["advisory"], text["depotcheck"])  # Depotcheck: ein Wort je Klasse lesbar
-    if "Ziel, Abweichung und Bandbreite in % des Depotwerts" not in _flat(text["depotcheck"]):
-        assert both == said, both
-    assert "Bandbreite in % des Depotwerts" not in _flat(text["advisory"])  # Bericht: Strategiequoten
+    # 1) Bandwort je Basis (Koordinator Runde 2, P2-8 bleibt): der Bericht spricht
+    # fuer die Strategie, der Depotcheck je Klasse fuer seine Basis -- beide
+    # gegen das Orakel ihrer Basis, und fuer dieselbe Basis dasselbe Wort.
+    from core.customer_terms import BAND_BASIS_LABELS
+
+    label_of = {v: k for k, v in KEY_OF.items()}
+    strategy = {label_of[k]: ("innerhalb" if b["in_band"] else "ausserhalb")
+                for k, b in api["_strategie_buckets"].items() if k in label_of and b.get("in_band") is not None}
+    said = band_statements(text["advisory"])
+    assert {c: v for c, v in said.items() if v != {strategy[c]}} == {}, (said, strategy)
+    depot = {label_of[k]: (v["basis_label"], v["wort"]) for k, v in api["band_aussagen"].items() if v.get("wort")}
+    dsaid = depot_check_statements(text["depotcheck"])
+    assert {c: v for c, v in dsaid.items() if v != {depot[c]}} == {}, (dsaid, depot)
+    for c, (basis, word) in depot.items():
+        if basis == BAND_BASIS_LABELS["strategy"]:
+            assert word == strategy[c], c  # dieselbe Basis, dasselbe Wort
+    for name in ("advisory", "depotcheck"):
+        flat = _flat(text[name])
+        assert not re.search(r"des Toleranzbandes|ausserhalb des Bandes|Toleranzband:|im Band\b", flat), name
 
     # 2) Balken: Summe der Anzeige genau 100.0 %
     for title in ("Länderallokation", "Sektorallokation", "Währungsallokation"):
@@ -413,5 +566,7 @@ def test_documents_agree_on_bands_bars_and_metrics(session_factory, case):  # no
             "TER der Empfehlung", "TER des heutigen Depots"} <= set(pairs), pairs
     for name, body in text.items():
         flat = _flat(body)
+        # Runde 2 (Guard): keine Prozentzahl ohne Leerzeichen in den Kunden-PDFs
+        assert not re.search(r"\d%", flat), (name, re.findall(r".{0,30}\d%", flat)[:5])
         assert "Erw. Volatilität" not in flat and "ERWARTETE VOLATILITÄT" not in flat, name
         assert "üblicher Bandbreite" not in flat and "Gewichtete TER" not in flat, name

@@ -239,7 +239,7 @@ def test_top_positions_hhi_yields_warning_with_top_3_share():
     _aggregate_warnings(result)
     msg = next(w for w in result["warnings"] if "Top-3-Positionen" in w)
     # 3000+2000+1000 = 6000bps = 60%
-    assert "60.0%" in msg
+    assert "60.0 %" in msg
 
 
 def test_illiquid_above_threshold_yields_warning():
@@ -262,7 +262,7 @@ def test_bucket_out_of_band_yields_warning():
     }
     _aggregate_warnings(result)
     msg = next(w for w in result["warnings"] if "Aktien" in w)
-    assert "ausserhalb Toleranzband" in msg or "außerhalb Toleranzband" in msg
+    assert "Strategie: ausserhalb der Bandbreite" in msg  # W4h Runde 2: Basis sichtbar
 
 
 def test_country_drift_above_threshold_yields_warning():

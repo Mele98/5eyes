@@ -17,6 +17,7 @@ Wird in PDF-Sektionen 8 (Asset Allocation), 9 (Risikowährungen) und
 from __future__ import annotations
 
 from core.customer_terms import BAND_OUTSIDE_SHORT, customer_term
+from xml.sax.saxutils import escape as _esc_xml
 from typing import Sequence
 
 from reportlab.graphics.shapes import Drawing, Rect
@@ -111,6 +112,7 @@ def make_bar_chart_ist_soll(
             drift_bps, drift_threshold_bps,
             None if ist_bps is None else (it.get("drift_text") or format_pp_difference_bps(ist_bps, soll_bps)),
             in_band=it.get("in_band") if show_bands else None,
+            band_text=it.get("band_aussage"),
         )
         rows.append([label_cell, bars_cell, drift_cell])
 
@@ -141,7 +143,7 @@ def _label_cell(label: str) -> Paragraph:
 
 
 def _drift_cell(drift_bps: int | None, threshold_bps: int, text: str | None = None,
-                in_band: bool | None = None) -> Paragraph:
+                in_band: bool | None = None, band_text: str | None = None) -> Paragraph:
     """Mono-Font, Vorzeichen; Farbe nach dem Bandstatus des Servers (wie das
     Reporting, BarChartIstSoll.tsx BarRow), ohne Band nach Schwelle (None -> "—").
     W4h (H-348): vorher +11.0 Pp grau und +4.6 Pp gruen, obwohl «ausserhalb»."""
@@ -150,7 +152,8 @@ def _drift_cell(drift_bps: int | None, threshold_bps: int, text: str | None = No
                                                color=COLOR_INK_SUBTLE))
     if in_band is False:
         col = COLOR_STATUS_ROT
-        text = (text if text is not None else format_pp_bps(drift_bps)) + "<br/>" + BAND_OUTSIDE_SHORT
+        # W4h Runde 2: Bandaussage samt Basis («Strategie: ausserhalb der Bandbreite …»).
+        text = (text if text is not None else format_pp_bps(drift_bps)) + "<br/>" + _esc_xml(band_text or BAND_OUTSIDE_SHORT)
     elif in_band is True:
         col = COLOR_INK_MUTED
     elif abs(drift_bps) >= threshold_bps:

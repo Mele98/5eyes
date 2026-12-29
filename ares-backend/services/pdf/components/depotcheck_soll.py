@@ -12,9 +12,11 @@ from reportlab.platypus import Paragraph, Table, TableStyle
 
 from core.depletion_display import depleted, not_meaningful_text
 from core.bucket_apportionment import exposure_rows
-from core.customer_terms import (
+from core.customer_terms import (  # W4h Runde 2: bucket_band_statements
+    bucket_band_statements,
     EXPOSURE_ROW_TERMS,
     MAX_DRAWDOWN_SIMULATED_LABEL,
+    VAR_LABEL,
     RISK_KPI_DECIMALS,
     VOLATILITY_MODEL_LABEL,
     NOT_DISCLOSABLE_TEXT,
@@ -280,6 +282,20 @@ def make_exposure_bars(
     return drawing
 
 
+def _band_status_cell(statement: Mapping, *, with_basis: bool):
+    """W4h Runde 2: Wort aus ``bucket_band_statements``; die Basis («Strategie» /
+    «Heutiges Depot») steht im Spaltenkopf, wenn sie fuer alle Zeilen gilt,
+    sonst in der Zelle; dazu ggf. der Randtext («knapp über der Grenze von 20.0 %»)."""
+    word = str(statement.get("wort") or "-")
+    extra = ([str(statement.get("basis_label") or "")] if with_basis else []) + (
+        [str(statement["rand"])] if statement.get("rand") else [])
+    if not extra:
+        return word
+    style = _cell_style()
+    style.alignment = 2  # rechtsbuendig wie die Spalte
+    return Paragraph("<br/>".join([_esc(word)] + [f'<font size="6.5">{_esc(x)}</font>' for x in extra]), style)
+
+
 def make_ist_bucket_table(buckets: Mapping[str, Mapping[str, object]], base_currency: str,
                           *, soll_hidden: bool = False, display: Mapping | None = None) -> Table:
     """H-306 AUD-DC-02: Anlageklassen des heutigen Depots mit Ziel, Abweichung
@@ -287,13 +303,16 @@ def make_ist_bucket_table(buckets: Mapping[str, Mapping[str, object]], base_curr
     Anteile und Werte nach groesstem Rest (``services.depot_check.
     ist_bucket_display``, dieselbe Anzeige wie die App) mit Summenzeile; der
     Status kommt aus dem ungerundeten Wert. Bei veralteter Zielallokation nur IST."""
-    buckets = depot_check_view(buckets)  # H-318b (A318b2): Depotbasis, wo sie gilt
     shown = dict(display or {})
     rows_shown = shown.get("zeilen") or {}
+    statements = bucket_band_statements(buckets, rows_shown)  # W4h Runde 2: Wort samt Basis
+    buckets = depot_check_view(buckets)  # H-318b (A318b2): Depotbasis, wo sie gilt
     if soll_hidden:
         rows = [["Anlageklasse", "Wert heute", "Anteil heute"]]
     else:
-        rows = [["Anlageklasse", "Wert heute", "Anteil heute", "Ziel", "Abweichung", "Bandbreite", "Status"]]
+        bases = {str(v.get("basis_label")) for v in statements.values() if v.get("wort")}
+        status_head = f"Status ({next(iter(bases))})" if len(bases) == 1 else "Status"
+        rows = [["Anlageklasse", "Wert heute", "Anteil heute", "Ziel", "Abweichung", "Bandbreite", status_head]]
     for bucket in BUCKET_ORDER:
         item = buckets.get(bucket)
         if not item:
@@ -321,7 +340,8 @@ def make_ist_bucket_table(buckets: Mapping[str, Mapping[str, object]], base_curr
                 disp.get("abweichung_text")
                 or format_pp_bps(int(item.get("drift_bps") or 0)),
                 band_text,
-                "im Band" if in_band is True else ("ausserhalb" if in_band is False else "-"),
+                (_band_status_cell(statements.get(bucket) or {}, with_basis=len(bases) != 1)
+                 if in_band is not None else "-"),
             ]
         rows.append(row)
     if len(rows) == 1:
@@ -468,7 +488,7 @@ def make_risk_kpis(profile: str | None, metrics: Mapping[str, object]) -> Table:
         (VOLATILITY_MODEL_LABEL.upper(), _fmt_bps(metrics.get("expected_vol_bps"))),  # W4h: Modell, Name wie Strategie
         ("ANLAGEHORIZONT", f'{int(metrics.get("horizon_years") or 0)} Jahre'),
         (MAX_DRAWDOWN_SIMULATED_LABEL.upper(), drawdown),  # W4h: Median der Simulation, Name wie Bericht
-        ("VALUE-AT-RISK 95%", _fmt_negative_bps(metrics.get("var_95_bps"))),
+        (VAR_LABEL.upper(), _fmt_negative_bps(metrics.get("var_95_bps"))),  # W4h Runde 2: ein Etikett
     ]
     width = (PAGE_SIZE[0] - 24 * mm) / 3
     cells = []

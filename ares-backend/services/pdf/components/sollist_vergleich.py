@@ -16,7 +16,7 @@ from typing import Mapping, Sequence
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
-from core.customer_terms import RISK_KPI_DECIMALS, VOLATILITY_SIMULATED_LABEL  # W4h (H-348 Punkt 9)
+from core.customer_terms import MEDIAN_RETURN_SIMULATED_LABEL, RISK_KPI_DECIMALS, VOLATILITY_SIMULATED_LABEL  # W4h (H-348 Punkt 9)
 from services.pdf.components.header import _esc
 from services.pdf.components.swiss_numbers import (
     format_bps_as_pct,
@@ -170,7 +170,7 @@ def make_sollist_kennzahlen_table(
     ))
     cell_style = make_paragraph_styles().get("small_muted") or make_paragraph_styles().get("body")
     rows.append([
-        Paragraph(_esc("Rendite p.a. (Median)"), cell_style),
+        Paragraph(_esc(MEDIAN_RETURN_SIMULATED_LABEL), cell_style),
         Paragraph(_esc(target_na if target_depleted else format_bps_as_pct(target_cagr_bps, decimals=2)),
                   cell_style),
         Paragraph(_esc(current_na if current_depleted else format_bps_as_pct(current_cagr_bps, decimals=2)),

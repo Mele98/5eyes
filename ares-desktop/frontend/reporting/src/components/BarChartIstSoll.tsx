@@ -41,12 +41,14 @@ export interface BarChartItem {
   drift_bps: number;
   band_min_bps?: number | null;
   band_max_bps?: number | null;
-  /** Backend-Bandstatus (depot_check_view, ungerundet entschieden). */
+  /** Backend-Bandstatus (core.band_rule, ungerundet entschieden). */
   in_band?: boolean | null;
   /** W4h (H-348): Anzeige vom Server (Spalte summiert auf 100.0 %). */
   ist_text?: string | null;
   soll_text?: string | null;
   drift_text?: string | null;
+  /** W4h Runde 2: Bandaussage samt Basis vom Server («Strategie: ausserhalb der Bandbreite …»). */
+  band_aussage?: string | null;
 }
 
 export interface BarChartIstSollProps {
@@ -187,7 +189,7 @@ function BarRow({ item, sollText, driftText, showBands, driftThresholdBps }: Bar
         <div data-testid="bar-drift">{driftText}</div>
         {status === 'outside' ? (
           <div className="font-sans text-micro uppercase tracking-wider">
-            ausserhalb Band
+            {item.band_aussage ?? 'Strategie: ausserhalb'}
           </div>
         ) : null}
       </div>

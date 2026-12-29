@@ -272,10 +272,10 @@ async function createFoundationExampleCase(){
     }
     foundationExampleStatus(
       (result.client_name||'Foundation Case')+' - Risiko '+String(result.risk_score||'?')+'/10 - Advisory '+formatRappen(result.advisory_wealth_rappen||0)
-        +' - Erfolgs-Wkt. '+String(result.goal_score_weighted_pct||0)+'%'
-        +' - Downside '+String(result.target_downside_probability_pct||0)+'%'
+        +' - Erfolgs-Wkt. '+String(result.goal_score_weighted_pct||0)+' %'
+        +' - Downside '+String(result.target_downside_probability_pct||0)+' %'
         +' - P50 '+String(result.projection_end_year||'')+' '+formatRappen(result.target_terminal_p50_rappen||0)
-        +' - Fresh '+String(result.market_data_fresh_coverage_pct||0)+'%'
+        +' - Fresh '+String(result.market_data_fresh_coverage_pct||0)+' %'
         +' - MissingPx '+String(result.market_data_missing_price_count||0),
       false
     );
@@ -3058,10 +3058,10 @@ function buildEngineSummaryCards(result, sim, mc){
     {label:'Risikobehafteter Anteil',value:formatBpsPercent(result.risky_fraction_total_bps||0),sub:'Spielraum bis Risikobudget '+formatBpsPercent(result.risky_fraction_headroom_bps||0)},
     {label:'Liquiditätsbedarf',value:formatRappen(result.reserve_needed_rappen||0),sub:'Laufend '+formatRappen(result.recurring_net_cashflow_rappen!=null?result.recurring_net_cashflow_rappen:result.annual_net_cashflow_rappen||0)+' · Kapital '+formatRappen(result.capital_net_cashflow_rappen||0)},
     {label:'Beratungsvermögen',value:formatCompactCHF(advisoryChf),sub:aresWealthShareText(result,'Gesamtvermögens','Kein Gesamtvermögen')},
-    {label:'Rendite / Volatilität (Modell)',value:fmtPct(result.expected_return_bps||0,2)+' / '+fmtPct(result.expected_volatility_bps||0,2),sub:engineProjectionHorizonSub(result,sim)},
+    {label:'Rendite / Volatilität (Modell)',value:fmtPct(result.expected_return_bps,2)+' / '+fmtPct(result.expected_volatility_bps,2),sub:engineProjectionHorizonSub(result,sim)},
     {label:'Aktiengewicht',value:formatBpsPercent((result.asset_class_risky_weights_bps||{}).equities||0),sub:'Risikobehafteter Anteil aus Aktien'},
     {label:'Rebalancing',value:rebalanceCount?String(rebalanceCount)+(rebalanceCount===1?' Anpassung':' Anpassungen'):'Innerhalb Bandbreiten',sub:sim?('Modus: '+engineRebalanceModeLabel(sim.rebalance_mode)):'Noch keine Simulation'},
-    {label:'Simulation',value:mc?(String(mc.simulations||0)+' Verläufe'):'n/a',sub:mc?('Median-Rendite '+(fmtPct(Number(mc.target_annualized_return_p50_bps||0),1))+' p.a.'):'Noch keine Simulation'},
+    {label:'Simulation',value:mc?(String(mc.simulations||0)+' Verläufe'):'n/a',sub:mc?'Rendite p.a. (Median, simuliert) '+fmtPct(mc.target_annualized_return_p50_bps,2):'Noch keine Simulation'},
     {label:'Verlustrisiko',value:mc?fmtProbPct(mc.target_downside_probability_pct||0):'n/a',sub:'Anteil der Verläufe unter Startwert'}
   ];
 }
@@ -3097,7 +3097,7 @@ function buildMarketRuntimeHtml(result){
     marketCards.push(
       engineMarketRuntimeCard(
         'Preisqualität',
-        String(quality.fresh_coverage_pct||0)+'% fresh',
+        String(quality.fresh_coverage_pct||0)+' % fresh',
         'Aktiv '+String(quality.active_products_count||0)+' / stale '+String(quality.stale_products_count||0)+' / ohne Preis '+String(quality.missing_price_count||0)
       ),
       engineMarketRuntimeCard(
@@ -3156,7 +3156,7 @@ function buildMonteCarloSummaryHtml(mc){
     'Pfade: '+String(mc.simulations||0)+' / Seed '+String(mc.seed||'n/a')+' / Horizont '+String(mc.horizon_years||0)+' Jahre',
     'Terminalband Soll: P10 '+formatRappen(mcTargetP10)+' / P50 '+formatRappen(mcTargetP50)+' / P90 '+formatRappen(mcTargetP90),
     'P50-Rendite: '+(fmtPct(Number(mc.target_annualized_return_p50_bps||0),1))+' p.a. / Downside '+fmtProbPct(mc.target_downside_probability_pct||0),
-    '1J Risiko: VaR 95 '+formatRiskLossBps(mc.target_var_95_1y_bps)+' / CVaR 95 '+formatRiskLossBps(mc.target_cvar_95_1y_bps)+' / Verlust-Wkeit '+formatProbabilityPct(mc.target_loss_probability_1y_pct),
+    '1J Risiko: VaR 95 % '+formatRiskLossBps(mc.target_var_95_1y_bps)+' / CVaR 95 % '+formatRiskLossBps(mc.target_cvar_95_1y_bps)+' / Verlust-Wkeit '+formatProbabilityPct(mc.target_loss_probability_1y_pct),
     'Max Drawdown: P50 '+formatRiskLossBps(mc.target_max_drawdown_p50_bps)+' / Stress P95 '+formatRiskLossBps(mc.target_max_drawdown_p95_bps),
     'Methodik: Umsetzungsprojektion ('+dynamics+', '+tail+'); getrennt von der Allokationsentscheidung.'
   ]);
@@ -4368,7 +4368,7 @@ function buildAnlagestrategieDocHtml(allocation,risk,persona,mandateData,recomme
       +(cagrBps!==null?'<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px"><div style="font-size:12px;text-transform:uppercase;color:#94a3b8;margin-bottom:4px">Median CAGR</div><div style="font-size:18px;font-weight:700;color:#0f172a">'+fmtPct(cagrBps,1)+'</div><div style="font-size:12px;color:#64748b">geometrisch</div></div>':'')
       +'<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px"><div style="font-size:12px;text-transform:uppercase;color:#94a3b8;margin-bottom:4px">Volatilität (Modell)</div><div style="font-size:18px;font-weight:700;color:#0f172a">'+volPct+'</div><div style="font-size:12px;color:#64748b">p.a. annualisiert</div></div>'
       +(maxDDPct?'<div style="background:#fef9f0;border:1px solid #fde68a;border-radius:8px;padding:12px 14px"><div style="font-size:12px;text-transform:uppercase;color:#94a3b8;margin-bottom:4px">Max. Drawdown</div><div style="font-size:18px;font-weight:700;color:#92400e">'+maxDDPct+'</div><div style="font-size:12px;color:#64748b">historisch</div></div>':'')
-      +(varPct?'<div style="background:#fff5f5;border:1px solid #fecaca;border-radius:8px;padding:12px 14px"><div style="font-size:12px;text-transform:uppercase;color:#94a3b8;margin-bottom:4px">VaR 95%</div><div style="font-size:18px;font-weight:700;color:#991b1b">'+varPct+'</div><div style="font-size:12px;color:#64748b">1-Jahres-Risiko</div></div>':'')
+      +(varPct?'<div style="background:#fff5f5;border:1px solid #fecaca;border-radius:8px;padding:12px 14px"><div style="font-size:12px;text-transform:uppercase;color:#94a3b8;margin-bottom:4px">VaR 95 %</div><div style="font-size:18px;font-weight:700;color:#991b1b">'+varPct+'</div><div style="font-size:12px;color:#64748b">1-Jahres-Risiko</div></div>':'')
       +'</div></div>';
   }
   // Section 5: Ziele

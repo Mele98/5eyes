@@ -93,7 +93,7 @@ describe('BarChartIstSoll — Drift-Farbe nach Bandbreite (REPORT-DRIFT-BAND-COL
     const row = screen.getByTestId('bar-row-Liquidität');
     expect(row.getAttribute('data-band-status')).toBe('outside');
     expect(screen.getByTestId('bar-drift').closest('.text-status-rot')).not.toBeNull();
-    expect(row).toHaveTextContent('ausserhalb Band');
+    expect(row).toHaveTextContent('Strategie: ausserhalb');
   });
 
   it('grosser Drift INNERHALB einer breiten Bandbreite: neutral, nicht rot', () => {
@@ -105,7 +105,7 @@ describe('BarChartIstSoll — Drift-Farbe nach Bandbreite (REPORT-DRIFT-BAND-COL
     expect(row.querySelector('.text-status-rot')).toBeNull();
     expect(row.querySelector('.text-status-gruen')).toBeNull();
     expect(screen.getByTestId('bar-drift').closest('.text-ink-muted')).not.toBeNull();
-    expect(row).not.toHaveTextContent('ausserhalb Band');
+    expect(row).not.toHaveTextContent('ausserhalb');
   });
 
   it('W4h (H-348): ohne Backend-Flag kein Bandstatus -- keine zweite Regel auf gerundeten bps', () => {

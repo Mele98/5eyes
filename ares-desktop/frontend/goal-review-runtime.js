@@ -52,7 +52,7 @@ function goalBadgeHtml(goal){
   var prob=goal&&goal.probability_pct;
   if(prob!=null&&Number(prob)<100){
     var probClamped=Math.max(0,Math.min(100,Number(prob)));
-    badges.push('<span style="font-size:10px;font-weight:700;color:#7c2d12;background:rgba(234,88,12,0.10);border-radius:999px;padding:2px 6px;white-space:nowrap" title="Bedingtes Ziel: Reserve-Beitrag wird mit '+probClamped+'% gewichtet.">BEDINGT '+probClamped+'%</span>');
+    badges.push('<span style="font-size:10px;font-weight:700;color:#7c2d12;background:rgba(234,88,12,0.10);border-radius:999px;padding:2px 6px;white-space:nowrap" title="Bedingtes Ziel: Reserve-Beitrag wird mit '+probClamped+' % gewichtet.">BEDINGT '+probClamped+'%</span>');
   }
   var pillar=goal&&goal.pension_pillar;
   if(pillar&&['AHV','BVG','3a','1e','FZG'].indexOf(String(pillar))>=0){
@@ -128,7 +128,7 @@ function goalEditorHorizonYears(){
     if(!isNaN(end.getTime())){
       // GOAL-PAST-DATE-UI-001: ein gesetztes Zieldatum ist die massgebliche
       // Quelle. Bei Datum in der Vergangenheit (years<=0) darf NICHT auf den
-      // u.U. veralteten #nz-horizon-Rohwert zurueckgefallen werden -- das
+      // ggf. alten #nz-horizon-Rohwert zurueckgefallen werden -- das
       // taeuschte bisher einen plausiblen positiven Horizont vor (z.B. den
       // beim Modal-Reset gesetzten Default 10) fuer ein Ziel, dessen Datum
       // tatsaechlich in der Vergangenheit liegt. Live reproduziert: Zieldatum
@@ -1275,7 +1275,7 @@ function renderActionCards(reasoning){
     var expectedVol=fmtPct((Number(allocation.expected_volatility_bps||0)),1);
     var varText=formatRiskLossBps(mc&&mc.target_var_95_1y_bps);
     var ddText=formatRiskLossBps(mc&&mc.target_max_drawdown_p50_bps);
-    var riskBody='Die Strategie rechnet langfristig mit rund '+expectedReturn+' p.a. bei einer Volatilität von '+expectedVol+'. In einem schwachen Jahr liegt der modellierte VaR 95% bei '+varText+', der mediane Max Drawdown bei '+ddText+'.';
+    var riskBody='Die Strategie rechnet langfristig mit rund '+expectedReturn+' p.a. bei einer Volatilität von '+expectedVol+'. In einem schwachen Jahr liegt der modellierte VaR 95 % bei '+varText+', der mediane Max Drawdown bei '+ddText+'.';
     pushCard('Ertrag & Risiko','Relevant','ta',riskBody,'');
   }
   var leftoverReasoning=(Array.isArray(reasoning)?reasoning:[]).filter(function(text){

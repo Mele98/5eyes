@@ -26,6 +26,10 @@ from __future__ import annotations
 from core.customer_terms import (  # H-306 rest2: deutsche Sektornamen; W4h: Bandwort/TER
     ALT_FINDING_ACTIONS,
     ALT_FINDING_TEXTS,
+    BAND_BASIS_STRATEGY,
+    band_edge_text,
+    band_list_statement,
+    band_statement,
     TER_COVERAGE_TEXT,
     TER_TODAY_LABEL,
     sector_label,
@@ -2070,18 +2074,18 @@ def _check_asset_allocation(dc: dict[str, Any], mandate: Mandate) -> dict[str, A
     if not out_of_band:
         return _verdict(
             "Asset Allocation", "gruen",
-            "Alle Anlageklassen liegen innerhalb des Toleranzbandes.",
+            band_list_statement(BAND_BASIS_STRATEGY, []),
             "Keine Massnahme erforderlich.",
         )
     liquid_out = [item for item in out_of_band if not _erkenntnisse_is_illiquid_bucket(item[0])]
-    labels = ", ".join(str(b.get("label", "")) for _, b in out_of_band)
+    labels = _out_of_band_statement(dc, out_of_band)  # W4h Runde 2: Basis und Bandbreite je Klasse
     discretionary = _erkenntnisse_is_discretionary_mandate(mandate)
     if not liquid_out:
         # Nur illiquide (Immobilien-)Abweichungen: nie 'rot', keine
         # Rebalancing-Sprache -- unabhaengig vom Mandatstyp.
         return _verdict(
             "Asset Allocation", "gelb",
-            f"{len(out_of_band)} Anlageklasse(n) ausserhalb des Bandes: {labels}.",
+            labels,
             "Bei nächster Transaktion oder im Kundengespräch berücksichtigen — "
             "keine kurzfristige Rebalancing-Massnahme möglich.",
         )
@@ -2094,14 +2098,29 @@ def _check_asset_allocation(dc: dict[str, Any], mandate: Mandate) -> dict[str, A
     if len(liquid_out) <= 2:
         return _verdict(
             "Asset Allocation", "gelb",
-            f"{len(out_of_band)} Anlageklasse(n) ausserhalb des Bandes: {labels}.",
+            labels,
             rebalance_gelb,
         )
     return _verdict(
         "Asset Allocation", "rot",
-        f"{len(out_of_band)} Anlageklassen liegen ausserhalb des Bandes: {labels}.",
+        labels,
         rebalance_rot,
     )
+
+
+def _out_of_band_statement(dc: dict[str, Any], out_of_band: list[tuple[str, dict[str, Any]]]) -> str:
+    """W4h Runde 2: «Strategie: 2 Anlageklassen ausserhalb der Bandbreite:
+    Alternative Anlagen (3.0–10.0 %), …» -- Basis, Bandbreite und Randtext je Klasse."""
+    shown = (dc.get("ist_anzeige") or {}).get("zeilen") or {}
+    rows = []
+    for key, b in out_of_band:
+        low, high = b.get("band_min_bps"), b.get("band_max_bps")
+        if low is None or high is None:
+            continue
+        edge = band_edge_text(False, low, high, ist_bps=b.get("ist_bps"),
+                              shown_text=(shown.get(key) or {}).get("anteil_text"))
+        rows.append((str(b.get("label", "")), low, high, edge))
+    return band_list_statement(BAND_BASIS_STRATEGY, rows)
 
 
 def _check_waehrungsstruktur(dc: dict[str, Any]) -> dict[str, Any]:
@@ -2120,20 +2139,20 @@ def _check_waehrungsstruktur(dc: dict[str, Any]) -> dict[str, Any]:
     if chf_bps >= 5000:
         return _verdict(
             "Währungsstruktur", "gruen",
-            f"CHF-Anteil {chf_bps/100:.1f}%. Fremdwährungsrisiko begrenzt.",
+            f"CHF-Anteil {chf_bps/100:.1f} %. Fremdwährungsrisiko begrenzt.",
             "Keine Massnahme erforderlich.",
         )
     if chf_bps >= 3000 and dominant_fx[1] < 5000:
         return _verdict(
             "Währungsstruktur", "gelb",
-            f"CHF-Anteil {chf_bps/100:.1f}%, dominanter FX {dominant_fx[0]} "
-            f"= {dominant_fx[1]/100:.1f}%.",
+            f"CHF-Anteil {chf_bps/100:.1f} %, dominanter FX {dominant_fx[0]} "
+            f"= {dominant_fx[1]/100:.1f} %.",
             "Währungsabsicherung diskutieren, insbesondere bei kurzem Horizont.",
         )
     return _verdict(
         "Währungsstruktur", "rot",
-        f"CHF-Anteil nur {chf_bps/100:.1f}%, dominanter FX {dominant_fx[0]} "
-        f"= {dominant_fx[1]/100:.1f}%.",
+        f"CHF-Anteil nur {chf_bps/100:.1f} %, dominanter FX {dominant_fx[0]} "
+        f"= {dominant_fx[1]/100:.1f} %.",
         "Hedging-Strategie für Fremdwährungs-Exposure prüfen.",
     )
 
@@ -2159,7 +2178,7 @@ def _suggest_hedge_ratio_bps(fx_total_bps: int, horizon_years: int | None) -> tu
     # Sehr kleine FX-Exposure: Hedging selten wirtschaftlich
     if fx_total_bps < 1500:
         return 0, (
-            f"Fremdwährungs-Anteil {fx_total_bps/100:.1f}% — Hedging wirtschaftlich "
+            f"Fremdwährungs-Anteil {fx_total_bps/100:.1f} % — Hedging wirtschaftlich "
             "wenig sinnvoll bei dieser Grösse."
         )
     if horizon_years is None:
@@ -2240,7 +2259,7 @@ def _check_waehrungsabsicherung(
     fx_pct = fx_total_bps / 100
     hedge_pct = hedge_bps / 100
     beurteilung = (
-        f"Fremdwährungs-Exposition {fx_pct:.1f}%. "
+        f"Fremdwährungs-Exposition {fx_pct:.1f} %. "
         + rationale
     )
     # PO-06 (Audit 2026-11): Herkunft des Exposures offenlegen -- abgesicherte
@@ -2249,7 +2268,7 @@ def _check_waehrungsabsicherung(
     proxy_bps = int((dc.get("currency_exposure_source_bps") or {}).get("sub_klassen_proxy", 0) or 0)
     if proxy_bps > 0:
         beurteilung += (
-            f" Herkunft: {proxy_bps / 100:.1f}% des Depots ohne Produktdaten zur "
+            f" Herkunft: {proxy_bps / 100:.1f} % des Depots ohne Produktdaten zur "
             "Währung (Schätzung aus der Sub-Anlageklasse)."
         )
     if hedge_bps == 0:
@@ -2259,8 +2278,8 @@ def _check_waehrungsabsicherung(
         bewertung = "gruen" if fx_total_bps < 1500 else "gelb"
     else:
         handlung = (
-            f"Empfohlene Hedge-Quote: {hedge_pct:.0f}% der Fremdwährungs-Position "
-            f"(~{(fx_total_bps * hedge_bps // 10000)/100:.1f}% des Beratungsvermögens). "
+            f"Empfohlene Hedge-Quote: {hedge_pct:.0f} % der Fremdwährungs-Position "
+            f"(~{(fx_total_bps * hedge_bps // 10000)/100:.1f} % des Beratungsvermögens). "
             "Mit Kunde besprechen — Hedge-Kosten gegen Volatilitäts-Reduktion abwägen."
         )
         # Gelb wenn Hedge mittel/klein, rot wenn hohe Quote bei kurzem Horizont noetig
@@ -2338,24 +2357,24 @@ def _check_liquiditaet(dc: dict[str, Any]) -> dict[str, Any]:
     if daily >= 8000 and illiquid <= 1000:
         return _verdict(
             "Liquidität", "gruen",
-            f"Täglich liquide {daily/100:.1f}%, illiquid {illiquid/100:.1f}%.",
+            f"Täglich liquide {daily/100:.1f} %, illiquid {illiquid/100:.1f} %.",
             "Keine Massnahme erforderlich.",
         )
     if illiquid > 3000:
         return _verdict(
             "Liquidität", "rot",
-            f"Illiquider Anteil {illiquid/100:.1f}%. Liquiditätsbedarf gefährdet.",
+            f"Illiquider Anteil {illiquid/100:.1f} %. Liquiditätsbedarf gefährdet.",
             "Illiquide Anlagen reduzieren oder Liquiditätsreserve aufstocken.",
         )
     if daily >= 5000:
         return _verdict(
             "Liquidität", "gelb",
-            f"Täglich liquide {daily/100:.1f}%. Komfortzone leicht angespannt.",
+            f"Täglich liquide {daily/100:.1f} %. Komfortzone leicht angespannt.",
             "Liquiditätsreserve gegen erwartete Cashflows prüfen.",
         )
     return _verdict(
         "Liquidität", "rot",
-        f"Täglich liquide nur {daily/100:.1f}%.",
+        f"Täglich liquide nur {daily/100:.1f} %.",
         "Liquiditätsbuffer prüfen, illiquide Anteile abbauen.",
     )
 
@@ -2386,17 +2405,23 @@ def _check_alternative_anlagen(dc: dict[str, Any]) -> dict[str, Any]:
     else:
         over_cap, high = int(ist_bps) > 2500, int(ist_bps) > 1500
     in_band = alt.get("in_band")
+    # W4h Runde 2: Bandaussage mit Basis (Strategie, wie Sektion 7/8 dieses Berichts).
+    band = band_statement(BAND_BASIS_STRATEGY, in_band, alt.get("band_min_bps"), alt.get("band_max_bps"),
+                          ist_bps=int(ist_bps), shown_text=x)
+    if band is None:
+        in_band = None
     if over_cap:
-        return _alt_verdict("rot", "over_cap" if in_band is False else "over_cap_only", x)
+        return _alt_verdict("rot", "over_cap" if in_band is False else "over_cap_only", x, band)
     if in_band is None:
         return _alt_verdict("nicht_beurteilbar", "not_assessable", x)
     if in_band is False:
-        return _alt_verdict("gelb", "out_of_band", x)
-    return _alt_verdict("gelb", "in_band_high", x) if high else _alt_verdict("gruen", "in_band", x)
+        return _alt_verdict("gelb", "out_of_band", x, band)
+    return _alt_verdict("gelb", "in_band_high", x, band) if high else _alt_verdict("gruen", "in_band", x, band)
 
 
-def _alt_verdict(bewertung: str, case: str, x: str) -> dict[str, Any]:
-    return _verdict("Alternative Anlagen", bewertung, ALT_FINDING_TEXTS[case].format(x=x), ALT_FINDING_ACTIONS[case])
+def _alt_verdict(bewertung: str, case: str, x: str, band: str | None = None) -> dict[str, Any]:
+    text = ALT_FINDING_TEXTS[case].format(x=x, band=band)
+    return _verdict("Alternative Anlagen", bewertung, text, ALT_FINDING_ACTIONS[case])
 
 
 def _check_gebuehren(dc: dict[str, Any]) -> dict[str, Any]:
@@ -2405,7 +2430,7 @@ def _check_gebuehren(dc: dict[str, Any]) -> dict[str, Any]:
     if covered < 5000:
         return _verdict(
             "Gebühren", "nicht_beurteilbar",
-            f"Nur {covered/100:.1f}% der Positionen mit gepflegtem TER.",
+            f"Nur {covered/100:.1f} % der Positionen mit gepflegtem TER.",
             "Produkt-TER vervollständigen, bevor Aussage möglich ist.",
         )
     # W4h: Name und Belegung wie im Depotcheck -- nicht «gewichtete TER», die im
@@ -2619,6 +2644,10 @@ def _build_asset_allocation(
             "in_band": b.get("in_band"),
         })
     _apply_share_texts(items, ist_shown={k: (v or {}).get("anteil_text") for k, v in shown.items()})
+    for it in items:  # W4h Runde 2: Bandaussage mit Basis «Strategie» (PDF Sektion 8, Reporting)
+        args = (it["in_band"], it["band_min_bps"], it["band_max_bps"])
+        it["band_aussage"] = band_statement(BAND_BASIS_STRATEGY, *args, ist_bps=it["ist_bps"], shown_text=it["ist_text"])
+        it["band_rand"] = band_edge_text(*args, ist_bps=it["ist_bps"], shown_text=it["ist_text"])
     if ist_basiert_auf_soll:
         # KN4-B / E2E4-04: ein (teilweise) aus Zielbetraegen abgeleitetes IST wird
         # nie als "IST" gedruckt -- nur SOLL und der Hinweis.
@@ -2649,6 +2678,7 @@ def _build_asset_allocation(
             it["band_max_bps"] = None
             it["in_band"] = None
             it["soll_text"] = it["drift_text"] = None
+            it["band_aussage"] = it["band_rand"] = None
             if hide_ist:
                 it["ist_bps"] = None
                 it["ist_text"] = None
@@ -2770,6 +2800,7 @@ def _hide_derived_ist(items: list[dict[str, Any]]) -> None:
         it["ist_text"] = it["drift_text"] = None  # W4h: keine Anzeige ohne Wert
         if "in_band" in it:
             it["in_band"] = None
+            it["band_aussage"] = it["band_rand"] = None
 
 
 def _apply_share_texts(items: list[dict[str, Any]], ist_shown: dict[str, Any] | None = None) -> None:
@@ -2950,15 +2981,13 @@ def _default_anmerkungen_asset_allocation(items: list[dict[str, Any]]) -> str:
         )
     if not out_of_band:
         return (
-            "Die aktuelle Allokation liegt innerhalb der definierten "
-            "Toleranzbänder. Es besteht aus Sicht der strategischen "
-            "Allokation kein unmittelbarer Handlungsbedarf."
+            band_list_statement(BAND_BASIS_STRATEGY, [])
+            + " Es besteht aus Sicht der strategischen Allokation kein unmittelbarer Handlungsbedarf."
         )
-    return (
-        "Folgende Anlageklassen liegen ausserhalb des Toleranzbandes: "
-        + ", ".join(out_of_band)
-        + ". Eine Eignungsprüfung im Rahmen des Rebalancings ist sinnvoll."
-    )
+    # W4h Runde 2: Basis und Bandbreite je Klasse (wie Erkenntnisse «Asset Allocation»).
+    rows = [(it["label"], it.get("band_min_bps"), it.get("band_max_bps"), it.get("band_rand"))
+            for it in items if it.get("in_band") is False and it.get("band_min_bps") is not None]
+    return band_list_statement(BAND_BASIS_STRATEGY, rows) + " Eine Eignungsprüfung im Rahmen des Rebalancings ist sinnvoll."
 
 
 def _default_erklaerung_waehrungen(items: list[dict[str, Any]]) -> str:
@@ -5198,7 +5227,7 @@ def _build_reserve_explainability(db: Session, mandate: Mandate) -> dict[str, An
         external_reserve_recommended = external_reserve_rappen > 0
         external_reserve_reason = (
             "Der Liquiditätsbedarf übersteigt die strategische SAA-Liquiditäts-"
-            f"Obergrenze von {saa_ceiling_bps / 100:.1f}%. Der Überschuss wird als "
+            f"Obergrenze von {saa_ceiling_bps / 100:.1f} %. Der Überschuss wird als "
             "externe Reserve ausserhalb des Beratungsmandats empfohlen."
             if external_reserve_recommended else None
         )

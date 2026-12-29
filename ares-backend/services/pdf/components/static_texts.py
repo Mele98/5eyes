@@ -14,7 +14,7 @@ from __future__ import annotations
 
 # H-335 F3 / H-340 C-H340-05: Herkunft der Mandatsgebuehren -- dieselbe Quelle
 # wie das Kostenbasis-Etikett beim Ergebnis (core.fee_agreement, reines Blatt).
-from core.customer_terms import VOLATILITY_GLOSSARY  # W4h
+from core.customer_terms import MEDIAN_RETURN_SIMULATED_LABEL, VOLATILITY_GLOSSARY  # W4h
 from core.fee_agreement import forecast_fee_origin_phrase
 
 
@@ -512,7 +512,7 @@ KENNZAHLEN_DEFINITIONS = [
         "Marktverläufe nach der Grösse ihres grössten Rückgangs ordnet.",
     ),
     (
-        "Median Rendite CAGR",
+        MEDIAN_RETURN_SIMULATED_LABEL,  # W4h Runde 2: Etikett wie in allen Kanaelen
         # H-291 §4 (Codex): "nach Gebuehren" war ein falsches Netto.
         # R-00c (H-307 Q2): die Simulation zieht die Mandatsgebuehren der
         # Gebuehrenvereinbarung ab (ohne Vereinbarung brutto, sichtbar beim

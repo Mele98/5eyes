@@ -504,7 +504,7 @@ function formatAdminMarketSummary(priceStatus, productStatus) {
     statusCard('Preisruntime', adminProviderName(priceRole.current && priceRole.current.primary), 'Ziel: ' + adminProviderName(priceRole.target && priceRole.target.primary)),
     statusCard('Referenzdaten', adminProviderName(refRole.current && refRole.current.primary), 'Ziel: ' + adminProviderName(refRole.target && refRole.target.primary)),
     statusCard('Identifier-Mapping', adminProviderName(mapRole.current && mapRole.current.primary), 'Ziel: ' + adminProviderName(mapRole.target && mapRole.target.primary)),
-    statusCard('Preisqualität', String(quality.coverage_pct || 0) + '% Abdeckung / ' + String(quality.fresh_coverage_pct || 0) + '% fresh', 'Fehlende Preise: ' + String(quality.missing_price_count || 0) + ' · Marktprofil-Lücken: ' + String(quality.mapping_gap_count || 0)),
+    statusCard('Preisqualität', String(quality.coverage_pct || 0) + ' % Abdeckung / ' + String(quality.fresh_coverage_pct || 0) + ' % fresh', 'Fehlende Preise: ' + String(quality.missing_price_count || 0) + ' · Marktprofil-Lücken: ' + String(quality.mapping_gap_count || 0)),
     statusCard('Währungs-Abgleich', String(productStatus && productStatus.currency_mismatch_count || 0) + (productStatus && productStatus.currency_mismatch_count ? ' Konflikt(e)' : ' ok'), 'Stammdaten-Währung vs. Börse (SW/VX/DE/L/...) — rein lokaler Abgleich, kein Live-Kurs-Call.'),
     statusCard('OpenFIGI & EODHD', 'Mapping ' + String(productStatus && productStatus.openfigi_mapped_count || 0) + ' / Sync ' + String(productStatus && productStatus.reference_synced_count || 0), 'Offen: OpenFIGI ' + String(productStatus && productStatus.openfigi_pending_count || 0) + ' · EODHD ' + String(productStatus && productStatus.reference_pending_count || 0)),
     statusCard('Lookup-Overrides', String(productStatus && productStatus.lookup_mode_override_count || 0), 'Direkt ' + String(quality.direct_symbol_lookup_products_count || 0) + ' · ISIN ' + String(quality.direct_isin_lookup_products_count || 0) + ' · Proxy ' + String(quality.proxy_lookup_products_count || 0)),
@@ -662,7 +662,7 @@ var ADMIN_CMA_SUBASSET_DEFAULTS = [
 ];
 function adminPercentLabelFromBps(value) {
   var display = adminBpsToPercentValue(value);
-  return display ? display + '%' : 'n/a';
+  return display ? display + ' %' : 'n/a';
 }
 function adminSafeJsonParse(raw, allowArray) {
   if (!raw) return allowArray ? [] : {};
@@ -3281,10 +3281,9 @@ function dcRenderBucketDrift(buckets, data, noIst){
     var b = Object.assign({}, buckets[key], (buckets[key]||{}).depot_basis), sh = ((data.ist_anzeige || {}).zeilen || {})[key] || {};
     var ist = (b.ist_bps || 0)/100, soll = (b.soll_bps || 0)/100, drift = (b.drift_bps || 0)/100;
     var bandText = b.band_fixed_label ? escapeHtml(b.band_fixed_label) + ' ' + fmtPct(b.band_min_bps, 1) : (b.band_min_bps != null && b.band_max_bps != null) ? fmtPct(b.band_min_bps, 1) + ' – ' + fmtPct(b.band_max_bps, 1) : '—';
-    var statusBadge;
+    var ba = (data.band_aussagen || {})[key] || {}, statusBadge;
     if(noIst) statusBadge = '—';
-    else if(b.in_band === true) statusBadge = '<span style="color:var(--pos)">✓ im Band</span>';
-    else if(b.in_band === false) statusBadge = '<span style="color:var(--neg);font-weight:600">✗ ausserhalb</span>';
+    else if(ba.wort) statusBadge = '<span style="color:var(--' + (b.in_band ? 'pos)">✓ ' : 'neg);font-weight:600">✗ ') + ba.wort + '</span><div style="font-size:11px">' + escapeHtml(ba.basis_label + (ba.rand ? ', ' + ba.rand : '')) + '</div>';
     else statusBadge = '<span style="color:var(--n5)">—</span>';
     var color = DC_BUCKET_COLORS[key] || 'var(--ac-oth)';
     html += '<tr>'
@@ -3302,7 +3301,7 @@ function dcRenderBucketDrift(buckets, data, noIst){
   document.getElementById('dc-bucket-drift').innerHTML = html;
 }
 
-function dcRenderExposureList(elId, rows){ // W4h: Zeilen vom Server
+function dcRenderExposureList(elId, rows){
   var entries = (rows || []).filter(function(row){ return row && row.bps > 0; });
   var el = document.getElementById(elId);
   if(!el) return;
@@ -3315,7 +3314,7 @@ function dcRenderExposureList(elId, rows){ // W4h: Zeilen vom Server
     var color = DC_GENERIC_COLORS[idx % DC_GENERIC_COLORS.length];
     return '<div style="display:flex;justify-content:space-between;align-items:center;padding:2px 0">'
       + '<div style="display:flex;align-items:center;gap:6px"><span style="display:inline-block;width:8px;height:8px;background:'+color+';border-radius:50%"></span>' + escapeHtml(row.label) + '</div>'
-      + '<div style="font-weight:600">' + escapeHtml(row.text) + '</div>'
+      + '<div style="font-weight:600;white-space:nowrap">' + escapeHtml(row.text) + '</div>'
       + '</div>'
       + '<div style="height:3px;background:var(--bg2);border-radius:2px;overflow:hidden;margin-bottom:4px"><div style="width:'+width+'%;background:'+color+';height:100%"></div></div>';
   }).join('');
@@ -3804,7 +3803,7 @@ function btUpdateSubAssetSum(){
     el.textContent = 'Total 100% ✓';
     el.style.color = 'var(--pos)';
   } else {
-    el.textContent = 'Total ' + AresRounding.formatPercent(total,1,{typography:'screen'}) + ' — wird auf 100% normalisiert';
+    el.textContent = 'Total ' + AresRounding.formatPercent(total,1,{typography:'screen'}) + ' — wird auf 100 % normalisiert';
     el.style.color = 'var(--warn)';
   }
 }
@@ -7825,7 +7824,7 @@ function mergeAllocationPreferences(base,override){
 }
 function formatBandPercent(bps){
   var pct=Number(bps||0)/100;
-  return (Math.abs(pct-Math.round(pct))<0.05?String(Math.round(pct)):pct.toFixed(1))+'%';
+  return (Math.abs(pct-Math.round(pct))<0.05?String(Math.round(pct)):pct.toFixed(1))+' %';
 }
 function parseBandPercentInput(value){
   if(typeof value==='number'&&isFinite(value))return Math.round(Math.abs(value)>100?value:value*100);
@@ -10283,8 +10282,8 @@ function renderAaProjectionEndValues(result){
   setText('aa-proj-current-p90',cP90?formatCompactCHF(cP90/100):'—');
   setText('aa-proj-p10',tP10?formatCompactCHF(tP10/100):'—');
   setText('aa-proj-current-p10',cP10?formatCompactCHF(cP10/100):'—');
-  setText('aa-proj-cagr',tCagr==null?'—':(fmtPct(tCagr,1)));
-  setText('aa-proj-current-cagr',cCagr==null?'—':(fmtPct(cCagr,1)));
+  setText('aa-proj-cagr',tCagr==null?'—':(fmtPct(tCagr,2)));
+  setText('aa-proj-current-cagr',cCagr==null?'—':(fmtPct(cCagr,2)));
   setText('aa-proj-delta-label','Differenz der Median-Endwerte SOLL − IST'+(yearText?(' '+yearText):''));
   var deltaEl=document.getElementById('aa-proj-delta-value');
   if(deltaEl){
@@ -10449,20 +10448,20 @@ function portfolioPriceQualityMeta(quality){
     return {
       label:'Teilweise veraltet',
       color:'#f6ad55',
-      sub:String(staleCount)+' veraltet · '+String(freshCoverage)+'% frisch'+(latestDate?' · Stand '+latestDate:'')
+      sub:String(staleCount)+' veraltet · '+String(freshCoverage)+' % frisch'+(latestDate?' · Stand '+latestDate:'')
     };
   }
   if(fallbackCount>0){
     return {
       label:'Abgedeckt',
       color:'#d4b06a',
-      sub:String(freshCoverage)+'% frisch'+(latestDate?' · Stand '+latestDate:'')+' · '+String(fallbackCount)+' via Fallback'
+      sub:String(freshCoverage)+' % frisch'+(latestDate?' · Stand '+latestDate:'')+' · '+String(fallbackCount)+' via Fallback'
     };
   }
   return {
     label:freshCoverage>0?'Live':'Ausstehend',
     color:'#d4b06a',
-    sub:(freshCoverage>0?String(freshCoverage)+'% frisch':'Preisstände werden geladen')+(latestDate?' · Stand '+latestDate:'')
+    sub:(freshCoverage>0?String(freshCoverage)+' % frisch':'Preisstände werden geladen')+(latestDate?' · Stand '+latestDate:'')
   };
 }
 function portfolioEstimatedPnlRappen(row){
@@ -11653,7 +11652,7 @@ function applyAllocationEngineResult(result){
   renderAaProjectionEndValues(result);
   // 2026-06-14: Risikometriken zweispaltig SOLL vs IST (gleiche MC-Methodik).
   // Volatilität = MC-1J-Streuung (target/current_volatility_1y_bps) für saubere
-  // Vergleichbarkeit; W4h: ohne Simulation '—', kein Rueckfall auf die Modell-Vola, 2 Stellen.
+  // Vergleichbarkeit; W4h: ohne Simulation '—'.
   var _tVol=mc&&mc.target_volatility_1y_bps!=null?mc.target_volatility_1y_bps:null;
   setText('aa-proj-vol',_tVol==null?'—':fmtPct(Number(_tVol),2));
   setText('aa-proj-current-vol',mc&&mc.current_volatility_1y_bps!=null?fmtPct(Number(mc.current_volatility_1y_bps),2):'—');
@@ -14002,10 +14001,10 @@ function buildWealthPositionPayload(cat,typ,note){
   if(posType!=='Depot'&&posType!=='Vorsorge'){akt=0;obl=0;imm=0;liq=0;alt=0;}
   var tot=akt+obl+imm+liq+alt;
   if(posType==='Depot'&&tot>0&&!aresSplitIs100([akt,obl,imm,liq,alt])){
-    throw new Error('Allokation muss 100% ergeben (aktuell: '+AresRounding.formatPercent(tot,0,{typography:'screen'})+'). Bitte die Anlageklassen-Aufschlüsselung auf 100% aufteilen.'); // E2E3-08: keine automatische Annahme (KN3-B lehnt 0 % mit Meldung ab)
+    throw new Error('Allokation muss 100 % ergeben (aktuell: '+AresRounding.formatPercent(tot,0,{typography:'screen'})+'). Bitte die Anlageklassen-Aufschlüsselung auf 100 % aufteilen.'); // E2E3-08: keine automatische Annahme (KN3-B lehnt 0 % mit Meldung ab)
   }
   if(posType==='Vorsorge'&&tot>0&&!aresSplitIs100([akt,obl,imm,liq,alt])){
-    throw new Error('Vorsorge-Aufteilung muss 100% ergeben (aktuell: '+AresRounding.formatPercent(tot,0,{typography:'screen'})+') oder ganz leer bleiben (dann zählt die Vorsorge nicht ins Anlage-Exposure).');
+    throw new Error('Vorsorge-Aufteilung muss 100 % ergeben (aktuell: '+AresRounding.formatPercent(tot,0,{typography:'screen'})+') oder ganz leer bleiben (dann zählt die Vorsorge nicht ins Anlage-Exposure).');
   }
   // CURRENCY-CLOBBER-001/K2: Maskenfeld, sonst Position, sonst Mandat.
   var existingWealthPos=currentWealthEditId

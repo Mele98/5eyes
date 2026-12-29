@@ -30,14 +30,14 @@ TAILS = [(None, st.TAIL_TEXT_UNKNOWN), ("tail", st.TAIL_TEXT_TAIL), ("partial", 
 def test_definitions_follow_cost_basis_and_tail_state_together(cost, cagr, tail, tail_text):
     defs = st.kennzahlen_definitions(cost, tail_state=tail)
     d = dict(defs)
-    assert d["Median Rendite CAGR"] == cagr
+    assert d["Rendite p.a. (Median, simuliert)"] == cagr
     assert tail_text in d["Standardabweichung"]
     others = [t for t in st._TAIL_TEXTS.values() if t != tail_text]
     assert not any(t in d["Standardabweichung"] for t in others)
     # sonst nichts veraendert: gleiche Labels, gleiche Reihenfolge, uebrige Texte gleich
     assert [label for label, _ in defs] == [label for label, _ in st.KENNZAHLEN_DEFINITIONS]
     for (label, text), (_l, base) in zip(defs, st.KENNZAHLEN_DEFINITIONS):
-        if label not in ("Median Rendite CAGR", "Standardabweichung"):
+        if label not in ("Rendite p.a. (Median, simuliert)", "Standardabweichung"):
             assert text == base
 
 

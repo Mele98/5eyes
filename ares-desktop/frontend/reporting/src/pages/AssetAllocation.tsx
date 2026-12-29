@@ -72,7 +72,7 @@ export function AssetAllocation({
 export function toBarChartItems(
   items: Array<
     Pick<AssetAllocationItem, 'label' | 'ist_bps' | 'soll_bps' | 'drift_bps'> &
-      Partial<Pick<AssetAllocationItem, 'band_min_bps' | 'band_max_bps' | 'in_band' | 'ist_text' | 'soll_text' | 'drift_text'>>
+      Partial<Pick<AssetAllocationItem, 'band_min_bps' | 'band_max_bps' | 'in_band' | 'ist_text' | 'soll_text' | 'drift_text' | 'band_aussage'>>
   >,
 ): BarChartItem[] {
   return items.map((it) => ({
@@ -87,6 +87,7 @@ export function toBarChartItems(
     ist_text: it.ist_text ?? null,
     soll_text: it.soll_text ?? null,
     drift_text: it.drift_text ?? null,
+    band_aussage: it.band_aussage ?? null,
   }));
 }
 
