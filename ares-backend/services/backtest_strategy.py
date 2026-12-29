@@ -39,9 +39,42 @@ from sqlalchemy.orm import Session
 
 from datetime import date as Date, timedelta
 
+from core.backtest_relative import (  # H-314 W4-2: eine Rechenstelle (reines Blatt)
+    FEW_YEARS_THRESHOLD,
+    WINDOW_KEYS,
+    annual_return_table,
+    compute_relative_metrics,
+    standard_windows,
+)
 from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
     ADVISOR_ACTION_MAINTAIN_DAILY,
     BACKTEST_DAILY_FALLBACK_TEXT,
+    BACKTEST_DAILY_STANDARD_TEXT,
+    BACKTEST_FEW_YEARS_TEXT,
+    BACKTEST_FEE_SCHEDULE_APPLIED_DAILY_TEXT,
+    BACKTEST_FEE_SCHEDULE_APPLIED_TEXT,
+    BACKTEST_FEE_SCHEDULE_CURRENCY_TEXT,
+    BACKTEST_FEE_SCHEDULE_INDEX_TEXT,
+    BACKTEST_FEE_SCHEDULE_NOT_MODELLED_TEXT,
+    BACKTEST_GROUP_GROSS_LABEL,
+    BACKTEST_GROUP_NET_LABEL,
+    BACKTEST_NO_BENCHMARK_TEXT,
+    BACKTEST_NOT_EQUIVALENT_NOT_SHOWN_TEXT,
+    BACKTEST_NOT_EQUIVALENT_TABLE_TEXT,
+    BACKTEST_RELATIVE_NOT_MEASURABLE_TEXT,
+    BACKTEST_ROLLING_GAP_TEXT,  # H-340
+    BACKTEST_ROLLING_SHORT_TEXT,
+    BACKTEST_ANNUAL_TABLE_GAP_TEXT,  # H-340
+    BACKTEST_ANNUAL_TABLE_TEXT,  # H-340
+    BACKTEST_WINDOW_GAP_NOTE_TEXT,  # H-340
+    BACKTEST_WINDOW_GAPS_NOTE_TEXT,  # H-340
+    BACKTEST_WINDOW_SPAN_GAP_TEXT,  # H-340
+    BACKTEST_WINDOW_SPAN_TEXT,  # H-340
+    gap_years_text,  # H-340
+    BACKTEST_WINDOW_WHOLE_PERIOD_LABEL,  # H-340
+    BACKTEST_ROUNDING_NOTE_TEXT,
+    BACKTEST_TE_ZERO_TEXT,
+    BACKTEST_WINDOW_LABELS,
     BACKTEST_METRIC_PCT_DECIMALS,
     VARIANT_LABELS,
     backtest_period_label,
@@ -64,6 +97,7 @@ from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
 from core.presentation_rounding import format_bps_as_pct
 from core.fee_agreement import (  # H-316: Gebuehr je Vergleichsseite
     CONVENTION_YEAR_END,
+    FEE_SCHEDULE_CURRENCY_MISMATCH,
     FEE_ORIGIN_NONE,
     SIDE_BENCHMARK,
     SIDE_SOLL,
@@ -75,6 +109,8 @@ from core.fee_agreement import (  # H-316: Gebuehr je Vergleichsseite
     parse_side_fee_json,
     side_fee,
     side_fee_from_agreement,
+    schedule_currency,
+    schedule_currency_mismatch,
     side_fee_from_canonical,
     with_side_fee_notices,
 )
@@ -97,6 +133,7 @@ from services.backtest_data import (  # noqa: F401
     SEED_ANNUAL_RETURN_SOURCE,
     BacktestBlocked,
     BACKTEST_COST_BASIS_NOT_RECORDED_TEXT,
+    FEE_SOURCE_SCHEDULE_NOT_MODELLED,
     FEE_BASIS_AGREEMENT,
     FEE_SOURCE_STRATEGY_BASIS_MISSING,
     FEE_BASIS_GROSS,
@@ -120,7 +157,8 @@ from services.backtest_data import (  # noqa: F401
     load_daily_returns_series,
     load_sub_asset_annual_returns_matrix,
     model_accrual_note,
-    resolve_fee_agreement,
+    resolve_fee_terms,
+    schedule_fee_terms,
     validate_backtest_inputs,
     # [INT] BT-16 x Engine: Modelle ueber die Datenschicht (Fan-out-Ratsche <= 5).
     AssetClassAnnualReturn,
@@ -409,6 +447,34 @@ def _fee_value(fee_bps_per_year: Any) -> int | float:
     return int(value) if value.is_integer() else value
 
 
+def _schedule_fee(fee: Any) -> Any:
+    """H-314 W4-3: Gebuehrenfunktion des Vermoegens (Staffel, Mindest- und
+    Pauschalgebuehr; ``core.fee_schedule.WealthFee``) statt eines festen Satzes."""
+    return fee if callable(getattr(fee, "annual_fee_rappen", None)) else None
+
+
+def _has_fee(fee: Any) -> bool:
+    return _schedule_fee(fee) is not None or _fee_value(fee) > 0
+
+
+def _fee_audit(fee: Any) -> int | float:
+    """Satz fuer den Audit-Trail: fester Satz bzw. effektiver Satz der Staffel
+    auf dem Startvermoegen (``WealthFee.audit_bps``)."""
+    schedule = _schedule_fee(fee)
+    return schedule.audit_bps if schedule is not None else _fee_value(fee)
+
+
+def _fee_keep(fee: Any, value: float) -> float:
+    """Anteil, der nach der Jahresgebuehr bleibt: 1 - F(V)/V (Staffel auf dem
+    Wert ``value``) bzw. 1 - Satz."""
+    schedule = _schedule_fee(fee)
+    if schedule is None:
+        return 1.0 - _fee_value(fee) / 10000.0
+    if value <= 0:
+        return 1.0
+    return max(0.0, 1.0 - schedule.annual_fee_rappen(value) / value)
+
+
 def compound_wealth_path(
     initial_value_rappen: int,
     weights_bps: Mapping[str, int],
@@ -471,8 +537,10 @@ def compound_wealth_path(
 
     # Bug-#8a (2026-06-07): Gebuehrenfaktor pro Jahr clampen, damit absurde
     # Eingaben (negativ oder >100%) die Pfade nicht zerstoeren.
-    fee_bps_clamped = _fee_value(fee_bps_per_year)
-    fee_factor = 1.0 - (fee_bps_clamped / 10000.0)
+    # H-314 W4-3: mit Staffel haengt der Faktor vom Jahresendwert vor Gebuehren ab.
+    fee_bps_clamped = _fee_audit(fee_bps_per_year)
+    schedule = _schedule_fee(fee_bps_per_year)
+    fee_factor = _fee_keep(fee_bps_per_year, 0.0) if schedule is None else None
 
     for year, ret_map in years_returns:
         prev_total = sum(bucket_values.values())
@@ -492,8 +560,9 @@ def compound_wealth_path(
         }
         # Bug-#8a: Jahres-Fee proportional auf alle Buckets anwenden (TER
         # wirkt am NAV, nicht selektiv auf einzelne Klassen).
-        if fee_factor != 1.0:
-            new_values = {b: v * fee_factor for b, v in new_values.items()}
+        factor = fee_factor if schedule is None else _fee_keep(schedule, sum(new_values.values()))
+        if factor != 1.0:
+            new_values = {b: v * factor for b, v in new_values.items()}
         new_total = sum(new_values.values())
         portfolio_ret = (new_total - prev_total) / prev_total
         annual_returns_bps.append(int(round(portfolio_ret * 10000)))
@@ -799,8 +868,8 @@ def compound_daily_path(
         values["liquidity"] += total - allocated  # float-drift-Korrektur
         return values
 
-    fee_bps_clamped = _fee_value(fee_bps_per_year)
-    fee_keep = 1.0 - fee_bps_clamped / 10000.0
+    fee_bps_clamped = _fee_audit(fee_bps_per_year)
+    has_fee = _has_fee(fee_bps_per_year)
     bucket_values = _alloc_to_weights(float(initial_value_rappen))
     wealth_path: list[tuple[float, int]] = [
         (_float_year_label(anchor_date), int(round(sum(bucket_values.values()))))
@@ -826,11 +895,15 @@ def compound_daily_path(
             prev_year = d.year
             continue
         label = _float_year_label(d)
-        step_fee = fee_keep ** max(0.0, label - prev_label) if fee_bps_clamped else 1.0
         bucket_values = {
-            b: bucket_values[b] * (1.0 + float(ret_map.get(b, 0) or 0) / 10000.0) * step_fee
+            b: bucket_values[b] * (1.0 + float(ret_map.get(b, 0) or 0) / 10000.0)
             for b in BUCKETS
         }
+        # H-314 W4-3: Staffel zeitanteilig auf dem Wert vor Gebuehren (fester
+        # Satz: (1 - f) ** Jahresanteil wie bisher).
+        if has_fee:
+            step_fee = _fee_keep(fee_bps_per_year, sum(bucket_values.values())) ** max(0.0, label - prev_label)
+            bucket_values = {b: v * step_fee for b, v in bucket_values.items()}
         new_total = sum(bucket_values.values())
         period_returns_bps.append(int(round((new_total - prev_total) / prev_total * 10000)))
         exact_returns.append(exact_bps((new_total - prev_total) / prev_total))
@@ -875,13 +948,20 @@ def _last_year_end_ok(year: int, end_label: float) -> bool:
 
 def _calendar_year_returns(
     wealth_path: list[tuple[float, float]],
+    full_years: Iterable[int] | None = None,
 ) -> tuple[list[tuple[int, float]], list[dict]]:
     """(vollstaendige Jahre [(jahr, rendite_bps)], Teilperioden [{year,
     return_bps, from_label, to_label, from_date, to_date}]). Basis eines
     Jahres ist die letzte Beobachtung davor (Ankertag oder Vorjahresende).
     H-306 AUD-BT-01: die Jahresrenditen bleiben exakt (Gleitkomma-bps);
     gerundet wird in der Ausgabe. H-318a F-3: eine Teilperiode ist die
-    Rendite vom Basis- bis zum letzten Kurstag, nicht annualisiert."""
+    Rendite vom Basis- bis zum letzten Kurstag, nicht annualisiert.
+
+    H-340 C-H340-03: ``full_years`` ist die Jahresentscheidung des Aufrufers
+    (z. B. aus dem Handelskalender); ist sie gegeben, zaehlt GENAU diese Liste
+    als volle Jahre, sonst die Datumsregel. Jede Seite und jede Variante
+    erhaelt dieselbe Entscheidung (``_daily_full_year_decision``)."""
+    decided = None if full_years is None else frozenset(int(y) for y in full_years)
     by_year: dict[int, list[tuple[float, float]]] = {}
     for label, value in wealth_path[1:]:
         by_year.setdefault(int(math.floor(float(label))), []).append((float(label), float(value)))
@@ -896,7 +976,7 @@ def _calendar_year_returns(
             start_ok = yr - 1 + YEAR_END_MIN_FRAC <= prev_label <= yr + YEAR_START_MAX_FRAC
             end_ok = (_last_year_end_ok(yr, end_label) if yr == years[-1]
                       else end_label >= yr + YEAR_END_MIN_FRAC)
-            if start_ok and end_ok:
+            if (start_ok and end_ok) if decided is None else (yr in decided):
                 yearly.append((yr, ret))
             else:
                 partial.append({"year": yr, "return_bps": int(round(ret)),
@@ -905,6 +985,14 @@ def _calendar_year_returns(
                                 "to_date": _date_of_label(end_label).isoformat()})
         prev_label, prev_val = end_label, end_val
     return yearly, partial
+
+
+def _year_returns(wealth_path: list[tuple[float, float]], full_years: Iterable[int] | None):
+    """H-340 C-H340-03: einzige Weiche zur Jahresentscheidung (ohne Liste die
+    Datumsregel, sonst genau die uebergebene Liste)."""
+    if full_years is None:
+        return _calendar_year_returns(wealth_path)
+    return _calendar_year_returns(wealth_path, full_years)
 
 
 # H-294: hoechstens DAILY_MAX_GAP_DAYS Kalendertage zwischen zwei Beobachtungen,
@@ -935,6 +1023,7 @@ def compute_metrics_daily(
     *,
     risk_free_bps: int | Sequence[float] | None,
     periods_per_year: int = DAILY_PERIODS_PER_YEAR,
+    full_years: Iterable[int] | None = None,
 ) -> dict:
     """Asset-Manager-Metriken für den täglichen Pfad.
 
@@ -1000,7 +1089,7 @@ def compute_metrics_daily(
     # Kalenderjahre (Basis spaetestens Anfang Januar bzw. Ende Vorjahr, letzte
     # Beobachtung ab ~20. Dezember). Der Ankertag ist Basis, keine Jahresrendite;
     # Teilperioden stehen gesondert in partial_periods.
-    yearly, partial_periods = _calendar_year_returns(wealth_path_rappen)
+    yearly, partial_periods = _year_returns(wealth_path_rappen, full_years)  # H-340
 
     if yearly:
         best = max(yearly, key=lambda t: t[1])
@@ -1085,6 +1174,7 @@ def _build_daily_path_views(
     series: list[tuple[Date, Mapping[str, int]]],
     risk_free_bps: int | Sequence[int] | None,
     fee_bps_per_year: float = 0,
+    full_years: Iterable[int] | None = None,
 ) -> dict:
     """Rebal- + No-Rebal-Pfad für den Daily-Modus inkl. Metriken (Vollpfad)
     und downgesampelten Chart-Pfaden. BT-02: Kosten wie im Jahresmodus; bei
@@ -1101,19 +1191,28 @@ def _build_daily_path_views(
             # H-306 AUD-BT-01: Kennzahlen aus dem exakten Pfad, nicht aus Rappen-/bp-Rundungen.
             metrics = compute_metrics_daily(
                 path["wealth_path_exact"], path["period_returns_exact_bps"], risk_free_bps=risk_free_bps,
+                full_years=full_years,  # H-340: dieselbe Jahresentscheidung in jeder Variante
             )
             drawdown_full = compute_drawdown_path_float(full_wealth)
+            exact = path["wealth_path_exact"]
+            yearly, partial = _year_returns(exact, full_years)
             views[key] = {
                 "wealth_path_rappen": _downsample_points(full_wealth, MAX_PATH_POINTS, 1),
                 "annual_returns_bps": path["annual_returns_bps"],
                 "drawdown_path_bps": _downsample_points(drawdown_full, MAX_PATH_POINTS, "drawdown_bps"),
                 "metrics": metrics,
+                # H-314 W4-2: Tagesrenditen (TE/IR mit sqrt(252)) und volle Kalenderjahre.
+                EXACT_KEY: {"periods_per_year": DAILY_PERIODS_PER_YEAR,
+                            "labels": [float(label) for label, _v in exact[1:]],
+                            "returns": list(path["period_returns_exact_bps"]),
+                            "span_years": float(exact[-1][0]) - float(exact[0][0]) if len(exact) > 1 else 0.0,
+                            "yearly": yearly, "partial": partial},
             }
         return views
 
-    out = {"weights_bps": dict(weights_bps), "fee_bps_per_year": _fee_value(fee_bps_per_year)}
-    out.update(_views(_fee_value(fee_bps_per_year)))
-    if _fee_value(fee_bps_per_year) > 0:
+    out = {"weights_bps": dict(weights_bps), "fee_bps_per_year": _fee_audit(fee_bps_per_year)}
+    out.update(_views(fee_bps_per_year))
+    if _has_fee(fee_bps_per_year):
         out["gross"] = _views(0)
     return out
 
@@ -1202,6 +1301,26 @@ def _normalize_benchmark_weights(weights: Mapping[str, int] | None) -> dict[str,
     return _largest_remainder_bps(raw)
 
 
+#: H-314 W4-2: exakte Periodenrenditen je Pfad fuer relative Kennzahlen und
+#: Jahrestabelle -- nur intern, ``run_strategy_backtest`` entfernt den
+#: Schluessel vor der Ausgabe (Payload unveraendert schlank).
+EXACT_KEY = "_exact"
+
+
+def _annual_variant(path: dict, risk_free_bps: int | Sequence[int] | None) -> dict:
+    """Ein Pfad (Jahreswerte) mit Kennzahlen und Drawdown wie bisher."""
+    return {
+        "wealth_path_rappen": path["wealth_path_rappen"],
+        "annual_returns_bps": path["annual_returns_bps"],
+        "drawdown_path_bps": compute_drawdown_path_bps(path["wealth_path_rappen"]),
+        "metrics": compute_metrics(path["wealth_path_exact"], path["period_returns_exact_bps"],
+                                   risk_free_bps=risk_free_bps),
+        EXACT_KEY: {"periods_per_year": 1,
+                    "labels": [int(y) for y, _v in path["wealth_path_exact"][1:]],
+                    "returns": list(path["period_returns_exact_bps"])},
+    }
+
+
 def _build_path_views(
     initial_value_rappen: int,
     weights_bps: Mapping[str, int],
@@ -1214,44 +1333,18 @@ def _build_path_views(
     Bug-#8a (2026-06-07): `fee_bps_per_year` wird an `compound_wealth_path`
     durchgereicht. Damit der Berater Brutto vs. Netto vergleichen kann,
     liefert die Funktion bei fee>0 zusaetzlich einen `gross`-Block (gleicher
-    Backtest mit fee=0) — wichtig fuer die Aussage 'Strategie schlaegt
-    Benchmark erst nach Fee-Adjustierung'.
+    Backtest mit fee=0).
     """
-    rebal = compound_wealth_path(initial_value_rappen, weights_bps, years_data, rebalance=True, fee_bps_per_year=fee_bps_per_year)
-    norebal = compound_wealth_path(initial_value_rappen, weights_bps, years_data, rebalance=False, fee_bps_per_year=fee_bps_per_year)
-    view = {
-        "weights_bps": dict(weights_bps),
-        "fee_bps_per_year": _fee_value(fee_bps_per_year),
-        "rebalanced": {
-            "wealth_path_rappen": rebal["wealth_path_rappen"],
-            "annual_returns_bps": rebal["annual_returns_bps"],
-            "drawdown_path_bps": compute_drawdown_path_bps(rebal["wealth_path_rappen"]),
-            "metrics": compute_metrics(rebal["wealth_path_exact"], rebal["period_returns_exact_bps"], risk_free_bps=risk_free_bps),
-        },
-        "no_rebalance": {
-            "wealth_path_rappen": norebal["wealth_path_rappen"],
-            "annual_returns_bps": norebal["annual_returns_bps"],
-            "drawdown_path_bps": compute_drawdown_path_bps(norebal["wealth_path_rappen"]),
-            "metrics": compute_metrics(norebal["wealth_path_exact"], norebal["period_returns_exact_bps"], risk_free_bps=risk_free_bps),
-        },
-    }
-    if _fee_value(fee_bps_per_year) > 0:
-        gross_rebal = compound_wealth_path(initial_value_rappen, weights_bps, years_data, rebalance=True, fee_bps_per_year=0)
-        gross_norebal = compound_wealth_path(initial_value_rappen, weights_bps, years_data, rebalance=False, fee_bps_per_year=0)
-        view["gross"] = {
-            "rebalanced": {
-                "wealth_path_rappen": gross_rebal["wealth_path_rappen"],
-                "annual_returns_bps": gross_rebal["annual_returns_bps"],
-                "drawdown_path_bps": compute_drawdown_path_bps(gross_rebal["wealth_path_rappen"]),
-                "metrics": compute_metrics(gross_rebal["wealth_path_exact"], gross_rebal["period_returns_exact_bps"], risk_free_bps=risk_free_bps),
-            },
-            "no_rebalance": {
-                "wealth_path_rappen": gross_norebal["wealth_path_rappen"],
-                "annual_returns_bps": gross_norebal["annual_returns_bps"],
-                "drawdown_path_bps": compute_drawdown_path_bps(gross_norebal["wealth_path_rappen"]),
-                "metrics": compute_metrics(gross_norebal["wealth_path_exact"], gross_norebal["period_returns_exact_bps"], risk_free_bps=risk_free_bps),
-            },
-        }
+    def variants(fee) -> dict:
+        return {key: _annual_variant(compound_wealth_path(
+                    initial_value_rappen, weights_bps, years_data, rebalance=rebal, fee_bps_per_year=fee,
+                ), risk_free_bps)
+                for key, rebal in (("rebalanced", True), ("no_rebalance", False))}
+
+    view = {"weights_bps": dict(weights_bps), "fee_bps_per_year": _fee_audit(fee_bps_per_year),
+            **variants(fee_bps_per_year)}
+    if _has_fee(fee_bps_per_year):
+        view["gross"] = variants(0)
     return view
 
 
@@ -1267,54 +1360,22 @@ def _build_sub_asset_path_views(
     Liefert rebalanced + no_rebalance + (bei fee>0) gross-Block, analog
     zur Top-Level-Variante.
     """
-    rebal = compound_sub_asset_wealth_path(
-        initial_value_rappen, sub_weights_bps, sub_years_data,
-        rebalance=True, fee_bps_per_year=fee_bps_per_year,
-    )
-    norebal = compound_sub_asset_wealth_path(
-        initial_value_rappen, sub_weights_bps, sub_years_data,
-        rebalance=False, fee_bps_per_year=fee_bps_per_year,
-    )
+    def run(rebal: bool, fee) -> dict:
+        return compound_sub_asset_wealth_path(
+            initial_value_rappen, sub_weights_bps, sub_years_data, rebalance=rebal, fee_bps_per_year=fee,
+        )
+
+    rebal = run(True, fee_bps_per_year)
     view = {
         "sub_weights_bps": dict(sub_weights_bps),
         "sub_asset_keys": rebal["sub_asset_keys"],
         "fee_bps_per_year": _fee_value(fee_bps_per_year),
-        "rebalanced": {
-            "wealth_path_rappen": rebal["wealth_path_rappen"],
-            "annual_returns_bps": rebal["annual_returns_bps"],
-            "drawdown_path_bps": compute_drawdown_path_bps(rebal["wealth_path_rappen"]),
-            "metrics": compute_metrics(rebal["wealth_path_exact"], rebal["period_returns_exact_bps"], risk_free_bps=risk_free_bps),
-        },
-        "no_rebalance": {
-            "wealth_path_rappen": norebal["wealth_path_rappen"],
-            "annual_returns_bps": norebal["annual_returns_bps"],
-            "drawdown_path_bps": compute_drawdown_path_bps(norebal["wealth_path_rappen"]),
-            "metrics": compute_metrics(norebal["wealth_path_exact"], norebal["period_returns_exact_bps"], risk_free_bps=risk_free_bps),
-        },
+        "rebalanced": _annual_variant(rebal, risk_free_bps),
+        "no_rebalance": _annual_variant(run(False, fee_bps_per_year), risk_free_bps),
     }
     if _fee_value(fee_bps_per_year) > 0:
-        gross_rebal = compound_sub_asset_wealth_path(
-            initial_value_rappen, sub_weights_bps, sub_years_data,
-            rebalance=True, fee_bps_per_year=0,
-        )
-        gross_norebal = compound_sub_asset_wealth_path(
-            initial_value_rappen, sub_weights_bps, sub_years_data,
-            rebalance=False, fee_bps_per_year=0,
-        )
-        view["gross"] = {
-            "rebalanced": {
-                "wealth_path_rappen": gross_rebal["wealth_path_rappen"],
-                "annual_returns_bps": gross_rebal["annual_returns_bps"],
-                "drawdown_path_bps": compute_drawdown_path_bps(gross_rebal["wealth_path_rappen"]),
-                "metrics": compute_metrics(gross_rebal["wealth_path_exact"], gross_rebal["period_returns_exact_bps"], risk_free_bps=risk_free_bps),
-            },
-            "no_rebalance": {
-                "wealth_path_rappen": gross_norebal["wealth_path_rappen"],
-                "annual_returns_bps": gross_norebal["annual_returns_bps"],
-                "drawdown_path_bps": compute_drawdown_path_bps(gross_norebal["wealth_path_rappen"]),
-                "metrics": compute_metrics(gross_norebal["wealth_path_exact"], gross_norebal["period_returns_exact_bps"], risk_free_bps=risk_free_bps),
-            },
-        }
+        view["gross"] = {"rebalanced": _annual_variant(run(True, 0), risk_free_bps),
+                         "no_rebalance": _annual_variant(run(False, 0), risk_free_bps)}
     return view
 
 
@@ -1331,10 +1392,21 @@ _PERIOD_GATED_METRICS = (
 )
 
 
-def _full_calendar_years_daily(anchor: Date, last: Date) -> int:
+def _daily_full_year_decision(anchor: Date, dates: Sequence[Date]) -> list[int] | None:
+    """H-340 C-H340-03: EINE Jahresentscheidung je Tageslauf, an alle Stellen
+    durchgereicht (Kennzahlen, Jahreszeilen, Fenster, Periodenzaehler; beide
+    Vergleichsseiten, netto/brutto, mit/ohne Neugewichtung). ``None`` = die
+    Datumsregel von ``_calendar_year_returns``; der Handelskalender liefert hier
+    spaeter die Liste der vollen Jahre."""
+    return None
+
+
+def _full_calendar_years_daily(anchor: Date, last: Date, full_years: Iterable[int] | None = None) -> int:
     """Volle Kalenderjahre eines Tagespfads (Regel wie ``_calendar_year_returns``,
     H-318a F-3): Basis spaetestens am 1. Januar, das letzte Jahr nur mit
-    Beobachtung ab dem 28. Dezember."""
+    Beobachtung ab dem 28. Dezember. Mit ``full_years`` (H-340) genau diese."""
+    if full_years is not None:
+        return sum(1 for y in set(int(v) for v in full_years) if anchor.year <= y <= last.year)
     return sum(
         1 for y in range(anchor.year, last.year + 1)
         if anchor <= Date(y, 1, 1)
@@ -1342,13 +1414,13 @@ def _full_calendar_years_daily(anchor: Date, last: Date) -> int:
     )
 
 
-def daily_partial_years(dates: Sequence[Date]) -> list[dict]:
+def daily_partial_years(dates: Sequence[Date], full_years: Iterable[int] | None = None) -> list[dict]:
     """H-318a F-3: Teiljahre der Tagesachse ``[Anker, erster Kurstag, ...]``
     nach derselben Regel wie die Jahresrenditen (``_calendar_year_returns``):
     ``[{"year", "from_date", "to_date"}]`` (Basis- und letzter Kurstag)."""
     if len(dates) < 2:
         return []
-    _yearly, partial = _calendar_year_returns([(_float_year_label(d), 1.0) for d in dates])
+    _yearly, partial = _year_returns([(_float_year_label(d), 1.0) for d in dates], full_years)
     return [{"year": p["year"], "from_date": p["from_date"], "to_date": p["to_date"]} for p in partial]
 
 
@@ -1729,13 +1801,31 @@ def _run_strategy_backtest(
     # eine freie Eingabe bleibt eine Annahme (user_input), keine Vereinbarung.
     fee_components: list[dict] = []
     fee_source: str | None = None
+    fee_schedule, schedule_vat, fee_schedule_blocked = None, None, None
     if strategy_fee_bps is None:
         # H-306 AUD-BT-10: abgezogene Saetze einzeln (Kundentext nennt genau diese).
         # H-306 Rest 6: Vereinbarung des Mandats (Lauf der aktuellen Soll-
         # Allokation), sonst die der Firma -- mit ausgewiesener Herkunft.
-        agreed, fee_source = resolve_fee_agreement(db, mandate, getattr(ta, "id", None))
+        agreed, fee_source, fee_schedule = resolve_fee_terms(db, mandate, getattr(ta, "id", None))
         if agreed is None and fee_source == FEE_SOURCE_STRATEGY_BASIS_MISSING:  # H-318a F-1
             warnings.append(BACKTEST_COST_BASIS_NOT_RECORDED_TEXT)
+        if agreed is None and fee_source == FEE_SOURCE_SCHEDULE_NOT_MODELLED:  # H-314 W4-3 / H-324 P2-3
+            warnings.append(BACKTEST_FEE_SCHEDULE_NOT_MODELLED_TEXT)
+        if fee_schedule is not None and value_basis == "index":
+            # H-324 P1-1 (b): eine Staffel braucht Betraege (Schwellen, Minimum).
+            warnings.append(BACKTEST_FEE_SCHEDULE_INDEX_TEXT)
+            fee_schedule, fee_source = None, None
+        elif fee_schedule is not None and schedule_currency_mismatch(fee_schedule.get("schedule"), ref):
+            # H-329 N1: Staffel in anderer Waehrung -- keine stille Umrechnung.
+            warnings.append(BACKTEST_FEE_SCHEDULE_CURRENCY_TEXT.format(
+                schedule=schedule_currency(fee_schedule.get("schedule")), mandate=ref))
+            fee_schedule_blocked = {"reason_code": FEE_SCHEDULE_CURRENCY_MISMATCH,
+                                    "schedule_currency": schedule_currency(fee_schedule.get("schedule")),
+                                    "reference_currency": ref}
+            fee_schedule, fee_source = None, None
+        elif fee_schedule is not None:
+            schedule_vat = mandate_fee_vat(db, mandate)  # einmal abgefragt, unten wiederverwendet
+            agreed, fee_schedule = schedule_fee_terms(fee_schedule, int(initial_value), schedule_vat[1])
         fee_components = agreed or []
         agreed_fee = min(sum(c["bps"] for c in agreed), 10_000) if agreed is not None else None
         strategy_fee_used = agreed_fee or 0
@@ -1748,11 +1838,18 @@ def _run_strategy_backtest(
     benchmark_fee_used = int(bench_side["annual_bps"]) if bench_side else 0
     if fee_basis != FEE_BASIS_AGREEMENT:
         fee_source = None
-    fee_vat = mandate_fee_vat(db, mandate) if fee_basis == FEE_BASIS_AGREEMENT else None
+    fee_vat = (schedule_vat or mandate_fee_vat(db, mandate)) if fee_basis == FEE_BASIS_AGREEMENT else None
     cost_context = _cost_context(strategy_fee_used, benchmark_fee_used, fee_basis, fee_source, fee_vat, bench_side)
     benchmark_fee_deducted = cost_context["fee_deduction"]["benchmark"]["effective_annual_bps"]
     # Abzug inkl. MWST (vereinbarte Saetze); ``strategy_fee_bps`` bleibt der Satz exkl. MWST.
     strategy_fee_deducted = cost_context["fee_deduction"]["strategy"]["effective_annual_bps"]
+    if strategy_fee_bps is None and fee_schedule is not None and fee_basis == FEE_BASIS_AGREEMENT:
+        # H-324 P1-1 (b): Staffel jedes Jahr auf das Pfadvermoegen (Jahresende vor Gebuehr).
+        strategy_fee_deducted = fee_schedule
+        cost_context["fee_deduction"]["strategy"]["effective_annual_bps"] = int(fee_schedule.audit_bps)
+        cost_context["fee_schedule"] = _schedule_block(int(fee_schedule.audit_bps), fee_schedule.vat_rate_bps)
+    if fee_schedule_blocked is not None:
+        cost_context["fee_schedule_not_applied"] = fee_schedule_blocked
     cost_context["fee_components"] = fee_components
     cost_context["fee_source"] = fee_source
 
@@ -1856,6 +1953,8 @@ def _run_strategy_backtest(
                     "requested_sub_asset_keys": sorted(benchmark_sub_weights_bps or {}),
                 }
                 warnings.append(sub_daily_status["message"])
+            # H-340 C-H340-03: eine Jahresentscheidung fuer alle Kanaele dieses Laufs.
+            year_decision = _daily_full_year_decision(anchor, [d for d, _r in daily_series])
             result = {
                 "mandate_id": str(mandate.id),
                 "initial_value_rappen": initial_value,
@@ -1868,18 +1967,18 @@ def _run_strategy_backtest(
                 **(_RISK_FREE_CONTEXT if rf_status is None else _risk_free_unavailable_context(rf_status)),
                 "strategy_fee_bps": strategy_fee_used,
                 "benchmark_fee_bps": benchmark_fee_used,
-                **cost_context,
+                **_daily_cost_context(cost_context),
                 "soll": (
                     None if soll_hidden else
                     _build_daily_path_views(
                         initial_value, soll_weights, anchor, daily_series, risk_free_bps,
-                        fee_bps_per_year=strategy_fee_deducted,
+                        fee_bps_per_year=strategy_fee_deducted, full_years=year_decision,
                     )
                 ),
                 "benchmark": (
                     _build_daily_path_views(
                         initial_value, benchmark_norm, anchor, daily_series, risk_free_bps,
-                        fee_bps_per_year=benchmark_fee_deducted,
+                        fee_bps_per_year=benchmark_fee_deducted, full_years=year_decision,
                     )
                     if benchmark_norm is not None else None
                 ),
@@ -1940,13 +2039,13 @@ def _run_strategy_backtest(
                                       "last_date": daily_series[-1][0].isoformat()}
             # H-318a F-3: Rand-Jahre ohne alle Kurstage sind Teiljahre -- nie
             # still als volles Jahr, sichtbar als Hinweis (App, API, PDF).
-            result["partial_years"] = daily_partial_years([anchor] + [d for d, _r in daily_series])
+            result["partial_years"] = daily_partial_years([anchor] + [d for d, _r in daily_series], year_decision)
             partial_note = partial_years_notice(result["partial_years"])
             if partial_note:
                 warnings.append(partial_note)
             return _finalize_period(
                 result,
-                full_years=_full_calendar_years_daily(anchor, daily_series[-1][0]),
+                full_years=_full_calendar_years_daily(anchor, daily_series[-1][0], year_decision),
                 available_years=daily_years,
                 requested_start_year=start_year,
                 requested_end_year=end_year,
@@ -2273,6 +2372,10 @@ def run_strategy_backtest(
     context = benchmark_context_with_governance(
         result, reference=benchmark_reference, binding_reference=binding_reference,
     )
+    # H-314 W4-2: feste Fenster, Jahresrenditen und relative Kennzahlen gegen den
+    # Benchmark des Kontexts (eine Rechenstelle, alle Kanaele lesen sie).
+    result.update(relative_backtest_payload(result, context.result_key))
+    _strip_exact(result)
     warnings = result.setdefault("warnings", [])
     if context.suitability_warning:
         warnings.append(context.suitability_warning)
@@ -2319,6 +2422,225 @@ def run_strategy_backtest(
         "projection_hidden": bool(projection_gate is not None and projection_gate.is_hidden),
     }))
     return result
+
+# ---------------------------------------------------------------------------
+# H-314 W4-2: Jahresrenditen, feste Fenster, Tracking Error / Information Ratio
+# ---------------------------------------------------------------------------
+def _exact_side(view: Any, basis: str) -> dict | None:
+    """Exakte Renditen des rebalancierten Pfads: ``gross`` = vor Gebuehren
+    (ohne Gebuehr ist der Pfad selbst brutto), ``net`` = wie konfiguriert."""
+    if not isinstance(view, Mapping):
+        return None
+    block = (view.get("gross") or view) if basis == "gross" else view
+    return ((block.get("rebalanced") or {}) if isinstance(block, Mapping) else {}).get(EXACT_KEY)
+
+
+def _full_years(exact: Mapping[str, Any]) -> dict[int, float]:
+    if int(exact["periods_per_year"]) == 1:
+        return {int(y): float(r) for y, r in zip(exact["labels"], exact["returns"])}
+    return {int(y): float(r) for y, r in exact.get("yearly") or ()}
+
+
+def _window_series(exact: Mapping[str, Any], key: str, window: tuple[int, int]) -> tuple[list, float | None]:
+    """Renditen eines Fensters und Laufzeit fuer die CAGR. Standardfenster =
+    die ganze Laufzeit (wie die Kennzahlen); Rollfenster = volle Kalenderjahre."""
+    p = int(exact["periods_per_year"])
+    if key == "standard":
+        return list(exact["returns"]), (exact.get("span_years") if p != 1 else None)
+    y0, y1 = window
+    picked = [float(r) for label, r in zip(exact["labels"], exact["returns"])
+              if y0 <= int(math.floor(float(label))) <= y1]
+    return picked, (float(y1 - y0 + 1) if p != 1 else None)
+
+
+def _relative_with_texts(metrics: dict, result: Mapping[str, Any]) -> dict:
+    """Gruende als Kundentext; unter der Mindestdauer (BT-08) keine Kennzahl."""
+    if metrics["reason_code"] is None and result.get("metrics_status"):
+        status = result["metrics_status"]
+        metrics.update(te_bps=None, ir_x100=None, cagr_diff_bps=None, active_mean_bps=None,
+                       reason_code=status.get("reason_code"),
+                       ir_status={"reason_code": status.get("reason_code")})
+        metrics["note"] = status.get("message")
+        return metrics
+    if metrics["reason_code"] == ReasonCode.BACKTEST_RELATIVE_NOT_MEASURABLE.value:
+        metrics["note"] = BACKTEST_RELATIVE_NOT_MEASURABLE_TEXT
+    elif (metrics["ir_status"] or {}).get("reason_code") == ReasonCode.BACKTEST_TE_ZERO.value:
+        metrics["note"] = BACKTEST_TE_ZERO_TEXT
+    elif metrics["periods_per_year"] == 1 and metrics["periods"] < FEW_YEARS_THRESHOLD:
+        metrics["note"] = BACKTEST_FEW_YEARS_TEXT.format(n=metrics["periods"])
+    else:
+        metrics["note"] = None
+    return metrics
+
+
+def _has_fee_side(view: Any) -> bool:
+    """Seite mit Gebuehrenabzug: neben dem Pfad steht die Brutto-Variante."""
+    return isinstance(view, Mapping) and isinstance(view.get("gross"), Mapping) and bool(view.get("gross"))
+
+
+#: H-324 P1-2: bei nicht gleichwertigem Netto-Vergleich nicht ausgewiesen.
+# H-329 N2: auch die mittlere Ueberrendite und die Benchmark-CAGR netto (gleich
+# brutto) fehlen -- aus dem Netto-Block ist keine Differenz ableitbar; die
+# Benchmark-CAGR steht im Brutto-Block («vor Gebühren»).
+NOT_EQUIVALENT_KEYS = ("ir_x100", "cagr_diff_bps", "active_mean_bps", "cagr_benchmark_bps")
+
+
+def _comparison_block(soll: Any, bench: Any) -> dict[str, Any]:
+    """H-324 P1-2 (H-315 §1/§6): netto ist nur gleichwertig, wenn beide Seiten
+    nach Gebuehren stehen (oder keine Seite eine Gebuehr traegt)."""
+    equivalent = bench is None or not _has_fee_side(soll) or _has_fee_side(bench)
+    return {
+        "net_equivalent": equivalent,
+        "reason_code": None if equivalent else ReasonCode.BACKTEST_COMPARISON_NOT_EQUIVALENT.value,
+        "text": None if equivalent else BACKTEST_NOT_EQUIVALENT_TABLE_TEXT,
+        "not_shown_text": None if equivalent else BACKTEST_NOT_EQUIVALENT_NOT_SHOWN_TEXT,
+        "group_labels": {"gross": BACKTEST_GROUP_GROSS_LABEL, "net": BACKTEST_GROUP_NET_LABEL},
+        "benchmark_labels": {"gross": BACKTEST_GROUP_GROSS_LABEL,
+                             "net": BACKTEST_GROUP_NET_LABEL if equivalent else BACKTEST_GROUP_GROSS_LABEL},
+    }
+
+
+def _schedule_block(start_effective_bps: int, vat_rate_bps: Any, *, daily: bool = False) -> dict[str, Any]:
+    """H-324 P1-1 (b) / H-329 N4: Staffel-Hinweis je Aufloesung (Jahresende bzw.
+    zeitanteilig auf dem Tageswert)."""
+    whole, frac = divmod(int(start_effective_bps), 100)
+    template = BACKTEST_FEE_SCHEDULE_APPLIED_DAILY_TEXT if daily else BACKTEST_FEE_SCHEDULE_APPLIED_TEXT
+    return {"start_effective_bps": int(start_effective_bps), "vat_rate_bps": vat_rate_bps,
+            "text": template.format(c_eff=f"{whole}.{frac:02d}", vat=" inkl. MWST" if vat_rate_bps else "")}
+
+
+def _daily_cost_context(cost_context: Mapping[str, Any]) -> dict[str, Any]:
+    out = dict(cost_context)
+    block = out.get("fee_schedule")
+    if isinstance(block, Mapping):
+        out["fee_schedule"] = _schedule_block(block["start_effective_bps"], block.get("vat_rate_bps"), daily=True)
+    return out
+
+
+def _mark_not_equivalent(block: dict) -> dict:
+    """IR und Differenz CAGR netto nicht ausweisen (TE bleibt als Risikomass)."""
+    for key in NOT_EQUIVALENT_KEYS:
+        block[key] = None
+    block["not_shown"] = {"reason_code": ReasonCode.BACKTEST_COMPARISON_NOT_EQUIVALENT.value,
+                          "keys": list(NOT_EQUIVALENT_KEYS), "text": BACKTEST_NOT_EQUIVALENT_NOT_SHOWN_TEXT}
+    return block
+
+
+def relative_backtest_payload(result: Mapping[str, Any], benchmark_key: str | None) -> dict[str, Any]:
+    """``windows``, ``annual_table`` und ``relative_metrics`` (H-314 W4-2 §5).
+
+    Brutto = Strategie vor Gebuehren gegen Benchmark vor Gebuehren; netto =
+    Strategie nach Gebuehren gegen den Benchmark wie konfiguriert (Index vor
+    Kosten bzw. nach seiner Seitengebuehr). Ohne Strategie-Pfad keine Werte.
+    Steht der Benchmark vor Gebuehren, die Strategie nach Gebuehren, ist netto
+    nicht gleichwertig (``comparison``): IR, Differenz CAGR und jaehrliche
+    Differenz netto werden nicht ausgewiesen (H-324 P1-2)."""
+    soll = result.get("soll")
+    s_net = _exact_side(soll, "net")
+    if s_net is None:
+        return {"windows": None, "annual_table": None, "relative_metrics": None, "comparison": None}
+    bench = result.get(benchmark_key) if benchmark_key else None
+    comparison = _comparison_block(soll, bench if _exact_side(bench, "net") is not None else None)
+    sides = {basis: (_exact_side(soll, basis), _exact_side(bench, basis)) for basis in ("gross", "net")}
+    years_s = _full_years(s_net)
+    years_b = _full_years(sides["net"][1]) if sides["net"][1] is not None else None
+    common = sorted(set(years_s) & set(years_b)) if years_b is not None else sorted(years_s)
+    windows = standard_windows(common)
+    out_windows: dict[str, Any] = {"full_years": windows["full_years"]}
+    gap_text = gap_years_text(windows["gap_years"]) if windows["gap_years"] else ""
+    for key in WINDOW_KEYS:
+        span = windows.get(key)
+        status = windows["status"].get(key)
+        gap = bool(status) and status["reason_code"] == ReasonCode.BACKTEST_ROLLING_WINDOW_GAP.value
+        out_windows[key] = {
+            # H-340 C-H340-04: mit Luecke ist das Standardfenster die ganze Laufzeit (so beschriftet).
+            "label": (BACKTEST_WINDOW_WHOLE_PERIOD_LABEL if key == "standard" and gap_text
+                      else BACKTEST_WINDOW_LABELS[key]),
+            "start_year": span[0] if span else None, "end_year": span[1] if span else None,
+            "years": (span[1] - span[0] + 1) if span else None,
+            "gap_years": list(windows["gap_years"]) if key == "standard" else [],
+            # H-340: Zeitraum-Zelle als Kundentext (PDF und App gleich)
+            "span_text": ((BACKTEST_WINDOW_SPAN_GAP_TEXT if key == "standard" and gap_text
+                           else BACKTEST_WINDOW_SPAN_TEXT).format(
+                start=span[0], end=span[1], years=span[1] - span[0] + 1, full=windows["full_years"])
+                if span else None),
+            "reason_code": (ReasonCode.BACKTEST_ROLLING_WINDOW_GAP.value if gap
+                            else ReasonCode.BACKTEST_ROLLING_WINDOW_SHORT.value if status else None),
+            "note": (BACKTEST_ROLLING_GAP_TEXT.format(gap=gap_text, start=status["block"][0],
+                                                      end=status["block"][1], n=status["contiguous_years"])
+                     if gap else BACKTEST_ROLLING_SHORT_TEXT.format(n=status["full_years"]) if status
+                     else (BACKTEST_WINDOW_GAPS_NOTE_TEXT if len(windows["gap_years"]) > 1
+                           else BACKTEST_WINDOW_GAP_NOTE_TEXT).format(gap=gap_text)
+                     if key == "standard" and gap_text and span else None),
+        }
+    gross_s, gross_b = (_full_years(e) if e is not None else None for e in sides["gross"])
+    table = annual_return_table(
+        common, [gross_s[y] for y in common], [years_s[y] for y in common],
+        [gross_b[y] for y in common] if gross_b is not None else None,
+        [years_b[y] for y in common] if years_b is not None else None,
+    )
+    gross_partial = {p["year"]: p["return_bps"] for p in ((sides["gross"][0] or {}).get("partial") or ())}
+    table["partial_periods"] = [
+        {"year": p["year"], "from_date": p["from_date"], "to_date": p["to_date"],
+         "strategy_gross_bps": gross_partial.get(p["year"]), "strategy_net_bps": p["return_bps"]}
+        for p in (s_net.get("partial") or ())]
+    if not comparison["net_equivalent"]:
+        for row in table["rows"]:
+            row["active_net_bps"] = None
+        table["rounding_note"] = any(
+            row.get("active_gross_bps") is not None
+            and row["active_gross_bps"] != row["strategy_gross_bps"] - row["benchmark_gross_bps"]
+            for row in table["rows"])
+    table["rounding_note_text"] = BACKTEST_ROUNDING_NOTE_TEXT if table["rounding_note"] else None
+    # H-340: «jedes Kalenderjahr» nur ohne Lücke; sonst wird sie genannt.
+    table["intro_text"] = (BACKTEST_ANNUAL_TABLE_GAP_TEXT.format(gap=gap_text) if gap_text
+                           else BACKTEST_ANNUAL_TABLE_TEXT)
+    if bench is None or sides["net"][1] is None:
+        return {"windows": out_windows, "annual_table": table, "comparison": comparison,
+                "relative_metrics": {"available": False, "note": BACKTEST_NO_BENCHMARK_TEXT}}
+    relative: dict[str, Any] = {"available": True, "note": None,
+                                "daily_note": BACKTEST_DAILY_STANDARD_TEXT
+                                if int(s_net["periods_per_year"]) != 1 else None}
+    daily = int(s_net["periods_per_year"]) != 1
+    for key in WINDOW_KEYS:
+        span = windows.get(key)
+        if span is None and key == "standard" and daily and s_net.get("labels"):
+            # Tagesmodus: das Standardfenster ist die ganze Laufzeit (daily_note),
+            # auch ohne volles Kalenderjahr -- sonst stuende «nicht messbar» ohne Grund.
+            span = (int(math.floor(float(s_net["labels"][0]))), int(math.floor(float(s_net["labels"][-1]))))
+        block: dict[str, Any] = {}
+        for basis, (s_exact, b_exact) in sides.items():
+            if span is None:
+                block[basis] = None
+                continue
+            s_ret, s_span = _window_series(s_exact, key, span)
+            b_ret, _b_span = _window_series(b_exact, key, span)
+            block[basis] = _relative_with_texts(compute_relative_metrics(
+                s_ret, b_ret, int(s_exact["periods_per_year"]), span_years=s_span), result)
+            if basis == "net" and not comparison["net_equivalent"] and block[basis]["reason_code"] is None:
+                _mark_not_equivalent(block[basis])
+        if (out_windows[key]["start_year"] is None and span is not None and block.get("gross")
+                and block["gross"]["reason_code"] == ReasonCode.BACKTEST_PERIOD_TOO_SHORT.value):
+            # Tagesmodus ohne volles Jahr (immer unter der Mindestdauer, BT-08): der
+            # Grund steht beim Fenster (App/PDF zeigen ihn).
+            out_windows[key].update(reason_code=ReasonCode.BACKTEST_PERIOD_TOO_SHORT.value,
+                                    note=block["gross"]["note"])
+        relative[key] = block
+    return {"windows": out_windows, "annual_table": table, "relative_metrics": relative,
+            "comparison": comparison}
+
+
+def _strip_exact(result: dict) -> None:
+    """Interne exakte Reihen vor der Ausgabe entfernen."""
+    for key in ("soll", "benchmark", "benchmark_sub_asset"):
+        view = result.get(key)
+        if not isinstance(view, dict):
+            continue
+        for block in (view, view.get("gross") or {}):
+            for variant in ("rebalanced", "no_rebalance"):
+                if isinstance(block.get(variant), dict):
+                    block[variant].pop(EXACT_KEY, None)
+
 
 # ---------------------------------------------------------------------------
 # H-292 BT-04: Benchmark-Kontext (frueher services/backtest_context.py; hier,
@@ -2664,6 +2986,7 @@ def required_notices_for_result(result: Mapping[str, Any], *, currency: str) -> 
         data_source_series=data_source_series_for_result(result),
         daily_price_provenance=daily_price_provenance_for_result(result),
         blocked=bool(result.get("blocked")),
+        fee_schedule=bool(result.get("fee_schedule")),  # H-324 P1-1 (b)
     )
     return _with_side_fee_notices(notices, result, benchmark_present)
 
@@ -2810,7 +3133,9 @@ BACKTEST_INPUT_EVIDENCE_KIND = "ares.backtest.input.v6"  # v5 (H-316): + Benchma
 # gleiche Eingaben ergeben andere (genaue) Kennzahlen, daher neue Methodenversion.
 # Sie umfasst auch die feste FX-Quellenprioritaet (AUD-BT-07,
 # services.backtest_data.FX_SOURCE_PRIORITY_VERSION).
-BACKTEST_METHOD_VERSION = "ares.backtest.method.2026-12-22"
+# H-314 W4-2/W4-3 (26.12.): + Jahresrenditetabelle, feste Fenster, TE/IR und
+# Gebuehrenstaffel im Netto-Pfad -- neue Felder und neue PDF-Gliederung.
+BACKTEST_METHOD_VERSION = "ares.backtest.method.2026-12-26"
 BACKTEST_INPUT_EVIDENCE_HASH_SCHEME = SCHEME_V1_STR_DEFAULT  # Inventar: test_core_evidence_byte_equality
 
 # Spalten, die das Daten-Schema-Paket (H-292 BT-01/BT-12) ergaenzt; vorher

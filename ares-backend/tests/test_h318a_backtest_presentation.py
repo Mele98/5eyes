@@ -496,11 +496,14 @@ def test_pdf_has_no_lonely_fee_block_or_single_legal_line(resolution, with_warni
         over["period_dates"] = {"anchor_date": "2014-12-31", "first_return_date": "2015-01-02",
                                 "last_date": "2024-12-31"}
     pages = _pages(_fee_data(first=2014 if resolution == "daily" else 2004, **over))
+    # H-314 W4-2 (Koordinator Punkte 1-3): der Kostenvergleich steht direkt bei
+    # den Kennzahlen (nicht allein), der Anhang «Methodik und Grenzen» folgt.
     fee_page = next(p for p in pages if "Brutto und netto nach Kosten" in p)
-    assert "Methodik & Hinweise" in fee_page
+    assert "CAGR (annualisiert)" in fee_page
     proof_page = next(p for p in pages if "Prüfnummer der Eingangsdaten" in p)
     assert "Rechtliche Hinweise" in proof_page
-    method = next(p for p in pages if "Methodik & Hinweise" in p)
+    start = next(i for i, p in enumerate(pages) if "Methodik und Grenzen" in p)
+    method = " ".join(pages[start:])
     assert "jährliche Rückführung auf die Strategie" in method
     assert "repräsentativer Indizes" not in method
     main = pages[1]
@@ -514,16 +517,21 @@ def test_pdf_has_no_lonely_fee_block_or_single_legal_line(resolution, with_warni
 
 def test_pdf_notices_are_grouped_without_loss():
     from services.pdf.base import PDFContext
-    from services.pdf.documents.backtest import _grouped_notices, _notices
+    from services.pdf.documents.backtest import _appendix_sections, _notices
 
     data = _fee_data()
     ctx = PDFContext(mandate_name="T", advisor_name="A", report_date=date(2026, 12, 25),
                      base_currency="CHF")
     notices = _notices(ctx, data)
-    groups = _grouped_notices(notices)
-    assert [h for h, _t in groups] == ["Datengrundlage", "Kosten", "Berechnung", "Grenzen"]
-    flat = [t for _h, texts in groups for t in texts]
-    assert sorted(flat) == sorted(n["text"] for n in notices)
-    main = _pages(data)[1]
-    for heading in ("Datengrundlage:", "Kosten:", "Berechnung:", "Grenzen:"):
-        assert heading in main
+    # H-314 W4-2 (Koordinator Punkt 1): Gliederung im Anhang «Methodik und Grenzen».
+    groups = _appendix_sections(ctx, data)
+    assert [h for h, _t in groups] == ["Datengrundlage", "Kosten", "Berechnung", "Kennzahlen", "Grenzen"]
+    flat = " ".join(t for _h, texts in groups for t in texts)
+    for n in notices:  # ohne Verlust: jeder Pflichthinweis steht im Anhang
+        assert n["text"] in flat, n["key"]
+    pages = _pages(data)
+    start = next(i for i, p in enumerate(pages) if "Methodik und Grenzen" in p)
+    appendix = " ".join(pages[start:])
+    for heading in ("Datengrundlage:", "Kosten:", "Berechnung:", "Kennzahlen:", "Grenzen:"):
+        assert heading in appendix
+    assert "Datengrundlage:" not in pages[1], "Hinweise stehen wieder vor dem Ergebnis"

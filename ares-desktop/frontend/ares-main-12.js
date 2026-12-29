@@ -4120,7 +4120,7 @@ function btRenderMetricsTable(data, showRebal, showNoRebal){
     html += '</tr>';
   });
   html += '</tbody></table>';
-  if(naSeen) html += '<div style="font-size:12px;color:var(--n5);margin-top:4px">nicht messbar: ' + escapeHtml(btNaReasons(cols, data.metrics_status && data.metrics_status.message)) + '</div>';
+  if(naSeen) html += '<div style="font-size:12px;color:var(--n5);margin-top:4px">«nicht messbar» – ' + escapeHtml(btNaReasons(cols, data.metrics_status && data.metrics_status.message)) + '</div>';
   document.getElementById('bt-metrics-table').innerHTML = html;
 }
 

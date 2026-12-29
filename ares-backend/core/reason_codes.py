@@ -60,6 +60,9 @@ class ReasonCode(StrEnum):
     # H-328 P0-1a: Tagesreihe aus Segmenten verschiedener Basis, Anbieter oder
     # Bereinigungsstaende -- wird nicht verkettet.
     BACKTEST_DAILY_SERIES_SPLICED = "BACKTEST_DAILY_SERIES_SPLICED"
+    # H-324 P1-2: Strategie nach Gebuehren gegen Benchmark vor Gebuehren --
+    # Information Ratio und Renditedifferenzen nicht ausgewiesen (H-315).
+    BACKTEST_COMPARISON_NOT_EQUIVALENT = "BACKTEST_COMPARISON_NOT_EQUIVALENT"
     # H-306 AUD-BT-02: Luecke in den Jahresrenditen des gewaehlten Zeitraums.
     BACKTEST_DATA_GAP = "BACKTEST_DATA_GAP"
     # H-306 AUD-BT-06: gespeicherter Kurs zu grob fuer eine exakte Umrechnung.
@@ -70,6 +73,8 @@ class ReasonCode(StrEnum):
     # H-306 Rest 2: gewaehlter Zeitraum ausserhalb der vorhandenen Daten.
     BACKTEST_PERIOD_OUTSIDE_DATA = "BACKTEST_PERIOD_OUTSIDE_DATA"
     BACKTEST_PERIOD_TOO_SHORT = "BACKTEST_PERIOD_TOO_SHORT"
+    # H-314 W4-2: weniger als 2 gemeinsame Perioden -> TE/IR nicht messbar.
+    BACKTEST_RELATIVE_NOT_MEASURABLE = "BACKTEST_RELATIVE_NOT_MEASURABLE"
     BACKTEST_RESOLUTION_INVALID = "BACKTEST_RESOLUTION_INVALID"
     BACKTEST_RETURN_CURRENCY_SWITCH = "BACKTEST_RETURN_CURRENCY_SWITCH"
     BACKTEST_RETURN_CURRENCY_UNKNOWN = "BACKTEST_RETURN_CURRENCY_UNKNOWN"
@@ -80,8 +85,16 @@ class ReasonCode(StrEnum):
     # Gesamtrendite (Kursrendite, geschaetzt oder Basis unbekannt) -- Backtest
     # bzw. Benchmark wird nicht gerechnet.
     BACKTEST_SERIES_PRICE_RETURN_ONLY = "BACKTEST_SERIES_PRICE_RETURN_ONLY"
+    # H-340 C-H340-04: genug volle Jahre, aber mit Luecke -> kein Rollfenster.
+    BACKTEST_ROLLING_WINDOW_GAP = "BACKTEST_ROLLING_WINDOW_GAP"
+    # H-314 W4-2: Rollfenster (5/10 Jahre) laenger als die vollen Jahre.
+    BACKTEST_ROLLING_WINDOW_SHORT = "BACKTEST_ROLLING_WINDOW_SHORT"
     # H-306 AUD-BT-04: Sub-Asset-Benchmark gibt es nur aus Jahresrenditen.
     BACKTEST_SUB_ASSET_DAILY_UNAVAILABLE = "BACKTEST_SUB_ASSET_DAILY_UNAVAILABLE"
+    # H-314 W4-2: Tracking Error 0 -> Information Ratio nicht definiert.
+    BACKTEST_TE_ZERO = "BACKTEST_TE_ZERO"
+    # H-314 W4-2 (E-9): Kunden-PDF nur im festen Standardfenster.
+    BACKTEST_WINDOW_NOT_ALLOWED_CLIENT_PDF = "BACKTEST_WINDOW_NOT_ALLOWED_CLIENT_PDF"
     BENCHMARK_RESOLUTION_FAILED = "BENCHMARK_RESOLUTION_FAILED"
     CCX_ALLOCATION_BAND_VIOLATED = "CCX_ALLOCATION_BAND_VIOLATED"
     CCX_ALLOCATION_CONTEXT_INVALID = "CCX_ALLOCATION_CONTEXT_INVALID"
@@ -182,6 +195,9 @@ class ReasonCode(StrEnum):
     COST_DISCLOSURE_DEGRADED = "COST_DISCLOSURE_DEGRADED"
     COST_DISCLOSURE_PENDING = "COST_DISCLOSURE_PENDING"
     COST_EVIDENCE_INVALID = "COST_EVIDENCE_INVALID"
+    # H-314 W4-3: Kostenwirkung ueber die Zeit (services/cost_disclosure._cost_impact_block).
+    COST_IMPACT_RETURN_ASSUMPTION_MISSING = "COST_IMPACT_RETURN_ASSUMPTION_MISSING"
+    COST_IMPACT_TER_INCOMPLETE = "COST_IMPACT_TER_INCOMPLETE"
     CUSTOMER_CHANNEL_NOT_CONFIGURED = "CUSTOMER_CHANNEL_NOT_CONFIGURED"
     CUSTOMER_DECLINED = "CUSTOMER_DECLINED"
     DB_CHECK_CONSTRAINT_VIOLATION = "DB_CHECK_CONSTRAINT_VIOLATION"
@@ -236,12 +252,17 @@ class ReasonCode(StrEnum):
     FEE_RATE_NEGATIVE = "fee_rate_negative"
     FEE_RATE_NOT_A_NUMBER = "fee_rate_not_a_number"
     FEE_RATE_NOT_INTEGRAL = "fee_rate_not_integral"
+    FEE_SCHEDULE_CURRENCY_MISMATCH = "FEE_SCHEDULE_CURRENCY_MISMATCH"  # H-329 N1: Staffel in anderer Referenzwaehrung, nicht umgerechnet
+    FEE_SCHEDULE_INVALID = "FEE_SCHEDULE_INVALID"  # H-314 W4-3: ungueltige Gebuehrenstaffel
     FOLLOWUP_BLOCKED_DELIVERY_PENDING = "FOLLOWUP_BLOCKED_DELIVERY_PENDING"
     # R-00c (H-307 Q2): Kostenbasis der Prognose (core/fee_agreement.forecast_cost_basis).
     FORECAST_COST_BASIS_NOT_RECORDED = "FORECAST_COST_BASIS_NOT_RECORDED"  # H-310c: Altlauf ohne gespeicherte Kostenbasis
     FORECAST_FEES_NOT_RECORDED = "FORECAST_FEES_NOT_RECORDED"
     FORECAST_FEE_AGREEMENT_INCOMPLETE = "FORECAST_FEE_AGREEMENT_INCOMPLETE"
     FORECAST_FEE_AGREEMENT_INVALID = "FORECAST_FEE_AGREEMENT_INVALID"
+    FORECAST_FEE_SCHEDULE_EFFECTIVE_RATE = "FORECAST_FEE_SCHEDULE_EFFECTIVE_RATE"  # H-324 P1-1 (c): benannter Ersatzsatz
+    # H-314 W4-3: Staffel/Mindestgebuehr in Prognose und MC noch nicht abgebildet -> brutto.
+    FORECAST_FEE_SCHEDULE_NOT_MODELLED = "FORECAST_FEE_SCHEDULE_NOT_MODELLED"
     FORM_REQUIRES_QES_OR_WET_INK = "FORM_REQUIRES_QES_OR_WET_INK"
     FOUNDATION_EXAMPLE_INCOMPLETE = "FOUNDATION_EXAMPLE_INCOMPLETE"
     FOUR_EYES_REQUIRED = "FOUR_EYES_REQUIRED"

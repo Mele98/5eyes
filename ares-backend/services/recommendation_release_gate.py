@@ -2144,7 +2144,9 @@ def _client_information_fee_missing(db: Session, mandate: Any) -> bool:
         except (TypeError, ValueError):
             model = None
         if isinstance(model, dict) and model:
-            return not any(model.get(key) is not None for key in _ANNUAL_FEE_MODEL_KEYS)
+            # H-324 P2-8: eine Gebuehrenstaffel ist eine erfasste Jahresgebuehr.
+            return not (isinstance(model.get("schedule"), dict)
+                        or any(model.get(key) is not None for key in _ANNUAL_FEE_MODEL_KEYS))
     return True
 
 

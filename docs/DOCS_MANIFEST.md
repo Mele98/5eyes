@@ -257,6 +257,7 @@ derzeit 3 Dateien, deren Pfad einen frueheren Produktnamen enthaelt.
 | `docs/handbuch/notfall.md` | KEEP | Administrator/Betreiber: Notfall und Wiederherstellung (K-29) |
 | `docs/methodology/2026-06-19-tax-plugin-integration-interface.md` | KEEP | Methodik: Schnittstelle Steuer-Plugin zur Engine |
 | `docs/methodology/2026-07-19-methodik-whitepaper.md` | KEEP | Methodik: Whitepaper fuer Aufsicht, Compliance und Berater |
+| `docs/methodology/2026-12-27-gebuehrenstaffel-waehrung.md` | KEEP | Methodik: Währung der Gebührenstaffel, Grenzen je Kanal (H-336) |
 | `docs/methodology/engine-whitepaper.md` | KEEP | Methodik: Beschreibung der Anlagestrategie-Engine |
 | `docs/planning/2026-04-01-audit-log-viewer.md` | ARCHIVE | Planung/Spec, historisch |
 | `docs/planning/2026-04-01-decision-template-modal.md` | ARCHIVE | Planung/Spec, historisch |

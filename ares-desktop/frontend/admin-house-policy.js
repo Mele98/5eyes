@@ -95,6 +95,8 @@
     if (el('btn-fee-save')) el('btn-fee-save').addEventListener('click', saveFees);
     if (el('btn-fee-activate')) el('btn-fee-activate').addEventListener('click', activateTarget);
     mountVat();
+    // H-324 P1-1 (d): Staffel-Editor (eigenes Modul admin-fee-schedule.js).
+    if (window.AresFeeSchedule && el('fee-gaps')) window.AresFeeSchedule.mount(el('fee-vat') || el('fee-gaps'), refreshFeeHints);
   }
 
   // ------------------------------------------------- Mehrwertsteuer (K-25c)
@@ -171,9 +173,20 @@
       if (status) { status.textContent = on ? 'Gespeichert: mehrwertsteuerpflichtig.' : 'Gespeichert: nicht mehrwertsteuerpflichtig.'; status.style.color = 'var(--pos)'; }
     } catch (e) { fail(e, 'MWST-Status konnte nicht gespeichert werden.', status); }
   }
+  function scheduleKey(){ return window.AresFeeSchedule ? window.AresFeeSchedule.appliesTo() : null; }
   function readFees(){
-    var body = {not_applicable: []}, errors = [];
+    var body = linearFees(), sched = window.AresFeeSchedule ? window.AresFeeSchedule.read() : {schedule: undefined, errors: []};
+    var errors = body._errors.concat(sched.errors);
+    delete body._errors;
+    // H-324 P1-1 (a): die Staffel geht immer mit -- ohne Editor die gespeicherte (bitgleich).
+    var schedule = sched.schedule === undefined ? ((state.target && state.target.fee_agreement) || {}).schedule : sched.schedule;
+    if (schedule) body.schedule = schedule;
+    return {body: body, errors: errors};
+  }
+  function linearFees(){
+    var body = {not_applicable: []}, errors = [], skip = scheduleKey();
     FEES.forEach(function(f){
+      if (f[0] === skip) return;  // vom Staffel-Editor ersetzt
       var raw = String((el(f[1]) || {}).value || '').trim();
       var na = !!(el(f[1] + '-na') || {}).checked;
       if (na && raw !== '') errors.push('Ein Satz kann nicht zugleich einen Wert haben und «nicht anwendbar» sein.');
@@ -182,26 +195,31 @@
       if (!/^\d+$/.test(raw) || Number(raw) > 10000) { errors.push('Nur ganze Basispunkte von 0 bis 10000.'); return; }
       body[f[0]] = Number(raw);
     });
-    return {body: body, errors: errors};
+    body._errors = errors;
+    return body;
   }
+  window.adminFeeAgreementBody = function(){ var b = linearFees(); delete b._errors; return b; };
   function feeGaps(body){
     var gaps = [];
+    var sk = body.schedule ? body.schedule.applies_to : null;
     FEES.forEach(function(f){
-      if (body[f[0]] === undefined && body.not_applicable.indexOf(f[0]) < 0) gaps.push(f[0]);
+      if (f[0] !== sk && body[f[0]] === undefined && body.not_applicable.indexOf(f[0]) < 0) gaps.push(f[0]);
     });
-    var annual = FEES.some(function(f){ return ANNUAL.indexOf(f[0]) >= 0 && body[f[0]] !== undefined; });
+    var annual = !!sk || FEES.some(function(f){ return ANNUAL.indexOf(f[0]) >= 0 && body[f[0]] !== undefined; });
     return {missing: gaps, annual: annual};
   }
   function refreshFeeHints(){
     FEES.forEach(function(f){
-      var input = el(f[1]), na = el(f[1] + '-na'), out = el(f[1] + '-pct');
+      var input = el(f[1]), na = el(f[1] + '-na'), out = el(f[1] + '-pct'), staffel = f[0] === scheduleKey();
       if (!input) return;
-      input.disabled = !!(na && na.checked);
-      if (out) out.textContent = (na && na.checked) ? '' : (input.value === '' ? 'nicht erfasst' : '= ' + pct(input.value));
+      input.disabled = !!(na && na.checked) || staffel;
+      if (na) na.disabled = staffel;
+      if (out) out.textContent = staffel ? 'nach Staffel (unten)' : (na && na.checked) ? '' : (input.value === '' ? 'nicht erfasst' : '= ' + pct(input.value));
     });
     var read = readFees(), node = el('fee-gaps');
     if (!node) return;
-    if (read.errors.length) { node.textContent = read.errors[0]; node.style.color = 'var(--neg)'; return; }
+    var bad = read.errors[0] || (window.AresFeeSchedule && window.AresFeeSchedule.invalidMessage ? window.AresFeeSchedule.invalidMessage() : '');
+    if (bad) { node.textContent = bad; node.style.color = 'var(--neg)'; return; }
     var gaps = feeGaps(read.body);
     var missingLabels = gaps.missing.length ? gaps.missing.length + ' Satz/Sätze weder erfasst noch «nicht anwendbar»' : '';
     var text = [missingLabels, gaps.annual ? '' : 'mindestens ein jährlicher Satz braucht einen Wert (0 ist zulässig)']
@@ -223,6 +241,7 @@
       if (input) input.value = agreement.rates && agreement.rates[f[0]] != null ? String(agreement.rates[f[0]]) : '';
       if (na) na.checked = (agreement.not_applicable || []).indexOf(f[0]) >= 0;
     });
+    if (window.AresFeeSchedule) window.AresFeeSchedule.fill(agreement.schedule || null);
     refreshFeeHints();
   }
   async function loadFees(){

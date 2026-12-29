@@ -124,6 +124,10 @@
    "scope": "tenant",
    "why": "Vier-Augen-Antraege der eigenen Firma"
   },
+  "POST /admin/fee-schedule/preview": {
+   "scope": "tenant",
+   "why": "reine Rechnung der Gebuehrenstaffel-Vorschau (H-324), liest und schreibt keine Daten; Firmen-Admin bleibt zugelassen"
+  },
   "POST /admin/optimizer-policies": {
    "scope": "platform",
    "why": "globale Referenzdaten ohne tenant_id (H-224)"

@@ -57,7 +57,10 @@ def test_native_series_without_proxy_name_has_no_method_claim(sf):  # noqa: F811
         _annual(sf, y, {de: 300 for de in SYMBOLS}, currency="CHF", source="admin")
     res = _run(sf, _mandate(sf, weights=BALANCED), start_year=2015, end_year=2024)
     text = _notice(res)
-    assert "Obligationen: erfasste Renditereihe (CHF), ohne Umrechnung" in text
+    # H-314 W4-2 Punkt 1: gleiche Datengrundlage aller Reihen in einem Satz.
+    assert text.startswith("Datenquelle für alle Reihen (")
+    assert "Obligationen" in text.split("):")[0]
+    assert "erfasste Renditereihe (CHF), ohne Umrechnung" in text
     assert "Proxy" not in text and "Ersatzreihe" not in text
 
 
