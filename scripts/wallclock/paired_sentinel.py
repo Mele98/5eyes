@@ -102,10 +102,20 @@ class Measurement:
     payload_sha256: str | None
     verdict_notes: list
     error: str | None = None
+    verdict: str | None = None
 
 
 def _timing_only(notes: list) -> bool:
     return all("elapsed_ms" in str(n) for n in notes)
+
+
+def fachlich_rot(m: Measurement) -> bool:
+    """Rot aus einem anderen Grund als der Laufzeit (die prueft dieser
+    Sentinel selbst relativ/absolut). Gruen/gelb sind zulaessig wie im
+    frueheren Sentinel; ein unbekanntes Verdikt zaehlt als rot."""
+    if m.verdict not in {"green", "yellow", "red"}:
+        return True
+    return m.verdict == "red" and not _timing_only(m.verdict_notes)
 
 
 def evaluate(measurements: list[Measurement], calibration: dict, runner: dict, *, base_sha: str | None) -> dict:
@@ -141,8 +151,8 @@ def evaluate(measurements: list[Measurement], calibration: dict, runner: dict, *
         failures.append("result_mismatch: Payload-Hash Basis != Kopf (ungleiche Arbeit, kein Laufzeitvergleich)")
 
     for m in measurements:
-        if m.tree == "head" and not m.error and not _timing_only(m.verdict_notes):
-            failures.append(f"head_verdict_fachlich_rot: {m.verdict_notes}")
+        if m.tree == "head" and not m.error and fachlich_rot(m):
+            failures.append(f"head_verdict_fachlich_rot: {m.verdict} {m.verdict_notes}")
             break
 
     ratios = [pairs[i]["head"].elapsed_ms / pairs[i]["base"].elapsed_ms for i in complete]
@@ -182,7 +192,8 @@ def run_schedule(probe: Callable[[str], dict], *, pairs: int, warmup: int) -> li
     def one(tree: str, phase: str, pair: int | None) -> None:
         try:
             r = probe(tree)
-            out.append(Measurement(tree, phase, pair, int(r["elapsed_ms"]), r["payload_sha256"], list(r.get("verdict_notes") or [])))
+            out.append(Measurement(tree, phase, pair, int(r["elapsed_ms"]), r["payload_sha256"],
+                                   list(r.get("verdict_notes") or []), verdict=r.get("verdict")))
         except Exception as exc:  # jede Abweichung wird ein Befund, nie still
             out.append(Measurement(tree, phase, pair, None, None, [], error=f"{type(exc).__name__}: {exc}"))
 

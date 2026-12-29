@@ -65,8 +65,14 @@ def _sim_probe(*, base_ms: float, factor: float, seed: int, noise: float = 0.04,
             raise TimeoutError("Messung > 600 s")
         level = base_ms * (1.0 + drift_per_call * state["n"])
         ms = level * (factor if tree == "head" else 1.0) * math.exp(rng.gauss(0.0, noise))
+        if ms > 15000:
+            verdict, notes = "red", ["elapsed_ms > 15000"]
+        elif ms > 8000:
+            verdict, notes = "yellow", ["8000 < elapsed_ms <= 15000"]
+        else:  # echte Notiz des gruenen Verdikts (CI-Lauf 52607676568)
+            verdict, notes = "green", ["Methodology-Schwellen erfuellt"]
         return {"elapsed_ms": int(ms), "payload_sha256": head_hash if tree == "head" else base_hash,
-                "verdict_notes": ["elapsed_ms > 15000"] if ms > 15000 else []}
+                "verdict": verdict, "verdict_notes": notes}
 
     return probe
 
@@ -105,7 +111,7 @@ def test_missing_base_is_red():
     def no_base(tree):
         if tree == "base":
             raise RuntimeError("worktree fehlt")
-        return {"elapsed_ms": 6000, "payload_sha256": HASH, "verdict_notes": []}
+        return {"elapsed_ms": 6000, "payload_sha256": HASH, "verdict": "green", "verdict_notes": []}
     result, _ = _decide(no_base)
     assert result["status"] == "FAIL"
     assert any(f.startswith("base_missing") for f in result["failures"])
@@ -133,7 +139,7 @@ def test_unstable_result_within_a_tree_is_red():
     hashes = iter(["a" * 64, "d" * 64] * 20)
 
     def probe(tree):
-        return {"elapsed_ms": 6000, "payload_sha256": next(hashes) if tree == "head" else HASH, "verdict_notes": []}
+        return {"elapsed_ms": 6000, "payload_sha256": next(hashes) if tree == "head" else HASH, "verdict": "green", "verdict_notes": []}
     result, _ = _decide(probe)
     assert result["status"] == "FAIL"
     assert any(f.startswith("result_unstable") for f in result["failures"])
@@ -157,11 +163,24 @@ def test_absolute_limit_holds_independently_of_ratio():
 
 def test_fachlich_red_head_is_red():
     def probe(tree):
-        return {"elapsed_ms": 6000, "payload_sha256": HASH,
-                "verdict_notes": ["n_hard_unreachable_st > 0"] if tree == "head" else []}
+        red = tree == "head"
+        return {"elapsed_ms": 6000, "payload_sha256": HASH, "verdict": "red" if red else "green",
+                "verdict_notes": ["n_hard_unreachable_st > 0"] if red else ["Methodology-Schwellen erfuellt"]}
     result, _ = _decide(probe)
     assert result["status"] == "FAIL"
     assert any(f.startswith("head_verdict_fachlich_rot") for f in result["failures"])
+
+
+@pytest.mark.parametrize("verdict,notes,red", [
+    ("green", ["Methodology-Schwellen erfuellt"], False),
+    ("yellow", ["8000 < elapsed_ms <= 15000"], False),
+    ("red", ["elapsed_ms > 15000"], False),  # nur Laufzeit: entscheidet der Sentinel selbst
+    ("red", ["elapsed_ms > 15000", "total_drift_bps > 500"], True),
+    (None, [], True),
+])
+def test_fachlich_rot_uses_verdict_not_only_notes(verdict, notes, red):
+    m = ps.Measurement("head", "pair", 0, 6000, HASH, notes, verdict=verdict)
+    assert ps.fachlich_rot(m) is red
 
 
 def test_schedule_is_fixed_warmup_then_alternating_pairs():
@@ -169,7 +188,7 @@ def test_schedule_is_fixed_warmup_then_alternating_pairs():
 
     def probe(tree):
         calls.append(tree)
-        return {"elapsed_ms": 6000, "payload_sha256": HASH, "verdict_notes": []}
+        return {"elapsed_ms": 6000, "payload_sha256": HASH, "verdict": "green", "verdict_notes": []}
     ms = ps.run_schedule(probe, pairs=5, warmup=1)
     assert calls == ["base", "head", "base", "head", "head", "base", "base", "head", "head", "base", "base", "head"]
     assert [m.phase for m in ms[:2]] == ["warmup", "warmup"]
@@ -215,7 +234,7 @@ def test_probe_runner_uses_absolute_output_path(tmp_path, monkeypatch):
         seen["cwd"], seen["out"] = cwd, env["ARES_WALLCLOCK_PROBE_OUT"]
         assert "DB_PATH" not in env and env["OMP_NUM_THREADS"] == "1"
         Path(env["ARES_WALLCLOCK_PROBE_OUT"]).write_text(
-            json.dumps({"elapsed_ms": 1, "payload_sha256": HASH, "verdict_notes": []}), encoding="utf-8")
+            json.dumps({"elapsed_ms": 1, "payload_sha256": HASH, "verdict": "green", "verdict_notes": []}), encoding="utf-8")
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
     monkeypatch.chdir(tmp_path)
