@@ -45,12 +45,32 @@ CUSTOMER_PDF_FORBIDDEN_PATTERNS: tuple[tuple[str, str, str], ...] = (
 _COMPILED = tuple((name, re.compile(pattern), why) for name, pattern, why in CUSTOMER_PDF_FORBIDDEN_PATTERNS)
 
 
+#: H-350 A3: Muster, die im woertlich zitierten Risikofragebogen nicht gelten.
+#: Der Fragekatalog ist versioniert und gehasht (``definition_sha256`` in
+#: ``risk_questionnaire_ch.json``, CH-Referenz-Fingerprint); seine Schreibweise
+#: aendert nur eine neue Fragebogen-Version, nicht eine Layout-Korrektur.
+VERBATIM_QUESTIONNAIRE_PATTERNS = frozenset({"abbrev-no-space"})
+
+
+def _questionnaire_texts() -> tuple[str, ...]:
+    from services.pdf.components.eignungspruefung import QUESTION_CATALOG
+
+    return tuple(" ".join(f"{label} {question}".split()) for label, question in QUESTION_CATALOG.values())
+
+
+def _in_questionnaire(flat: str, start: int, end: int) -> bool:
+    window = flat[max(0, start - 30):end + 20]
+    return any(window in question for question in _questionnaire_texts())
+
+
 def forbidden_hits(text: str) -> list[str]:
     """Treffer als «name: …Ausschnitt… (Begruendung)», leer ohne Befund."""
     hits: list[str] = []
     flat = " ".join((text or "").split())
     for name, pattern, why in _COMPILED:
         for match in pattern.finditer(flat):
+            if name in VERBATIM_QUESTIONNAIRE_PATTERNS and _in_questionnaire(flat, match.start(), match.end()):
+                continue
             start = max(0, match.start() - 40)
             hits.append(f"{name}: …{flat[start:match.end() + 40]}… ({why})")
     return hits

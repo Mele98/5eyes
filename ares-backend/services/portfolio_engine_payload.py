@@ -1368,7 +1368,7 @@ def theme_look_through_disclosure(theme_keys) -> str:
     if parts:
         # THEME-MISSINGNESS-001: die fail-closed-Regel gehoert in den Text.
         parts.append(
-            "Andere Produkte (z.B. Einzeltitel) ohne Themen-Zuordnung im "
+            "Andere Produkte (z. B. Einzeltitel) ohne Themen-Zuordnung im "
             "Produktkatalog werden nicht ausgewählt."
         )
     return " ".join(parts)

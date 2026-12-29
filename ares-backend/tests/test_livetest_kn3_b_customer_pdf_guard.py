@@ -222,6 +222,8 @@ DEPLETION_CASE = {
     "client_number": "KN3-DEPL-1", "first_name": "Verena", "last_name": "Verzehr-Fiktiv",
     "date_of_birth": "1960-05-01", "mandate_number": "M-KN3-DEPL-1",
     "depot_rappen": 500_000_00, "expense_rappen": 60_000_00, "preferences": None,
+    # H-350 A1: die finale Fassung setzt ein erfasstes Beratungsprotokoll voraus.
+    "advisory_log": True,
 }
 # KN5: Reserve-Fall -- Mindestreserve ueber dem internen Liquiditaetsdeckel, also
 # eine externe Reserve ausserhalb der Strategie; kein Verzehr.
@@ -230,6 +232,8 @@ RESERVE_CASE = {
     "date_of_birth": "1975-03-01", "mandate_number": "M-KN5-RES-1",
     "depot_rappen": 400_000_00, "expense_rappen": None,
     "preferences": {"limits": {"minReserve": "CHF 150'000"}},
+    # H-350 A1: die finale Fassung setzt ein erfasstes Beratungsprotokoll voraus.
+    "advisory_log": True,
 }
 
 
@@ -360,6 +364,15 @@ def _seed_case(api, db_path, advisor_id, case):
     recorded = _record_holdings(api, db_path, mid) if case.get("holdings") else 0
     _finalize_and_publish(api, db_path, mid)
     if case.get("advisory_log"):
+        # H-350 A1 (live): ohne Protokolleintrag sperrt die echte Route die
+        # finale Fassung mit klarer Meldung (409), danach liefert sie.
+        status, body = api("GET", f"/mandates/{mid}/reports/advisory-report.pdf")
+        assert status == 409, (status, body)
+        import json as _json
+
+        detail = (_json.loads(body) if isinstance(body, (bytes, str)) else body).get("detail") or {}
+        assert detail.get("reason_code") == "ADVISORY_PROTOCOL_MISSING", body
+        assert "Beratungsprotokoll" in detail.get("message", ""), body
         status, body = api("POST", f"/mandates/{mid}/advisory-log", ADVISORY_LOG_ENTRY)
         assert status == 201, body
         assert body["integrity_hash"] and body["integrity_verified"] is True, body

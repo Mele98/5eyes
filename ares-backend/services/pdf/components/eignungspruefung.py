@@ -56,7 +56,7 @@ QUESTION_CATALOG: dict[int, tuple[str, str]] = {
     ),
     6: (
         "Risikofähigkeit",
-        "Vermögen – Wie hoch ist Ihr frei verfügbares Vermögen (z. B. Kontoguthaben, Wertschriften), welches Sie nicht zur Deckung von aktuellen oder zukünftigen finanziellen Verpflichtungen benötigen?",
+        "Vermögen – Wie hoch ist Ihr frei verfügbares Vermögen (z.B. Kontoguthaben, Wertschriften), welches Sie nicht zur Deckung von aktuellen oder zukünftigen finanziellen Verpflichtungen benötigen?",
     ),
     7: (
         "Risikofähigkeit",

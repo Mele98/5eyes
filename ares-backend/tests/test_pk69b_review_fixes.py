@@ -178,7 +178,8 @@ def test_payload_texts_in_customer_language():
     ("13 Statement aus dem Portfoliomanagement", "statement-pm"),
     ("Max Drawdown nicht aussagekräftig", "max-drawdown-no-dot"),
     ("(z.B. Home Bias)", "bias"),
-    ("Vermögen (z.B. Kontoguthaben)", "abbrev-no-space"),
+    ("Andere Produkte (z.B. Einzeltitel) ohne Zuordnung", "abbrev-no-space"),
+    ("Ihr Vermögen (z.B. Kontoguthaben, Wertschriften) im Bericht", "abbrev-no-space"),
     ("Logik (iSAA): Allokation", "isaa"),
     ("Wert (positions[0].ter: COST_FEE_INVALID).", "reason-code-paren"),
 ])
@@ -194,6 +195,18 @@ def test_text_guard_leaves_customer_language_alone(text):
     from tests.customer_pdf_forbidden_patterns import forbidden_hits
 
     assert forbidden_hits(text) == []
+
+
+def test_text_guard_quotes_the_versioned_questionnaire_verbatim():
+    """Der Risikofragebogen ist versioniert und gehasht; im Kunden-PDF steht er
+    woertlich (auch «z.B.»). Die Ausnahme gilt nur fuer den exakten Fragetext."""
+    from services.pdf.components.eignungspruefung import QUESTION_CATALOG
+    from tests.customer_pdf_forbidden_patterns import forbidden_hits
+
+    label, question = QUESTION_CATALOG[6]
+    assert "z.B." in question  # Fragebogen-Version unveraendert (definition_sha256)
+    assert forbidden_hits(f"Frage 6 {label} {question} Antwort CHF 2'000'000 oder mehr") == []
+    assert forbidden_hits(f"Frage 6 {label} {question} Weitere Werte (z.B. Konten)")
 
 
 # --- A3: eine Genauigkeit je Kennzahl ----------------------------------------------
