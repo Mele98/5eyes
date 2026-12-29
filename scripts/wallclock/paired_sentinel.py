@@ -219,6 +219,9 @@ def resolve_base(target: str, remote: str = "origin", cwd: Path = REPO_ROOT) -> 
 
 def make_probe_runner(trees: dict[str, Path], python: str, timeout_s: int, workdir: Path) -> Callable[[str], dict]:
     counter = {"n": 0}
+    # Die Messung laeuft mit cwd=<Baum>/ares-backend: alle Pfade absolut
+    # (CI-Lauf 52603907569: relativer --workdir -> FileNotFoundError, rot).
+    workdir = Path(workdir).resolve()
 
     def probe(tree: str) -> dict:
         counter["n"] += 1
@@ -256,7 +259,7 @@ def main(argv: list[str] | None = None) -> int:
     rel = calibration["relative"]
     timeout_s = args.timeout_s or int(rel["per_measurement_timeout_s"])
     runner = detect_runner_class()
-    workdir = Path(args.workdir or tempfile.mkdtemp(prefix="ares-paired-sentinel-"))
+    workdir = Path(args.workdir or tempfile.mkdtemp(prefix="ares-paired-sentinel-")).resolve()
     workdir.mkdir(parents=True, exist_ok=True)
     base_sha, base_how = resolve_base(args.target, args.remote)
     head_sha = _git("rev-parse", "HEAD")

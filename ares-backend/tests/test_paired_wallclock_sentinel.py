@@ -206,6 +206,28 @@ def test_base_is_merge_base_with_target(tmp_path):
     assert ps.resolve_base("gibt-es-nicht", cwd=tmp_path)[0] is None
 
 
+def test_probe_runner_uses_absolute_output_path(tmp_path, monkeypatch):
+    """Regression CI-Lauf 52603907569: relativer Workdir + cwd im Baum ->
+    Probe fand ihren Ausgabepfad nicht, alle 12 Messungen rot."""
+    seen = {}
+
+    def fake_run(cmd, cwd, env, **kw):
+        seen["cwd"], seen["out"] = cwd, env["ARES_WALLCLOCK_PROBE_OUT"]
+        assert "DB_PATH" not in env and env["OMP_NUM_THREADS"] == "1"
+        Path(env["ARES_WALLCLOCK_PROBE_OUT"]).write_text(
+            json.dumps({"elapsed_ms": 1, "payload_sha256": HASH, "verdict_notes": []}), encoding="utf-8")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("DB_PATH", "/irgendwo/live.db")
+    monkeypatch.setattr(ps.subprocess, "run", fake_run)
+    (tmp_path / "tree" / "ares-backend").mkdir(parents=True)
+    probe = ps.make_probe_runner({"head": tmp_path / "tree"}, sys.executable, 5, Path("rel-runs"))
+    (tmp_path / "rel-runs").mkdir()
+    assert probe("head")["elapsed_ms"] == 1
+    assert Path(seen["out"]).is_absolute()
+
+
 # --- Kalibrierung + Ratchet -------------------------------------------------
 
 # Ratchet: hoechstens diese Werte. Eine Grenze steigt nur, wenn diese Tabelle
