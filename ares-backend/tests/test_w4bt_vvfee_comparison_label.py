@@ -133,7 +133,11 @@ def test_reporting_vitest_literals_are_the_server_texts():
 
 # ── H-324 P2-11: Inhalt kohärent (nie Brutto-Hinweis neben Netto-Satz) ──────
 
-GROSS_MARKERS = ("vor Mandatsgebühren", "nicht abgezogen. Die Werte sind kein Ergebnis")
+# int4c (#1175 x PK-01 H-327/H-335): die Glossar-Definition «Erwartete Rendite»
+# sagt wahr «vor Mandatsgebühren und vor Produktkosten» (CMA-Mittel, brutto) --
+# kein Brutto-Hinweis der Prognose. Marker ist deshalb die Kostenbasis-Form
+# «vor Mandatsgebühren (Grund)» (Etikett und Hinweis der Brutto-Basis).
+GROSS_MARKERS = ("vor Mandatsgebühren (", "nicht abgezogen. Die Werte sind kein Ergebnis")
 
 
 @pytest.mark.parametrize("render", [_strategy_pdf, _advisory_goals], ids=["strategie", "beratung"])
