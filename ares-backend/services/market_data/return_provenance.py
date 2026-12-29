@@ -302,6 +302,28 @@ def source_symbol(source: Optional[str]) -> Optional[str]:
     return parts[1] if parts else None
 
 
+# Quelle des Tagesabrufs (services.market_data_daily_refresh): ``daily:<Symbol>``.
+DAILY_SOURCE_PREFIX = "daily:"
+
+
+def series_source_symbol(source: Optional[str]) -> Optional[str]:
+    """H-343 (C-H343-04): Symbol, das eine Systemquelle einer Kurszeile
+    vorgibt (``backfill:...`` wie ``source_symbol``, Tagesabruf
+    ``daily:<Symbol>``); andere Quellen geben keines vor -> ``None``."""
+    text = str(source or "").strip()
+    if text.startswith(DAILY_SOURCE_PREFIX):
+        return text[len(DAILY_SOURCE_PREFIX):] or None
+    return source_symbol(text)
+
+
+def source_symbol_conflict(source: Optional[str], symbol: Optional[str]) -> bool:
+    """H-343 (C-H343-04): ``True``, wenn eine Zeile mit Systemquelle ein
+    anderes (oder kein) Symbol traegt, als die Quelle vorgibt. Je Zeile
+    geprueft, beim Schreiben (Ablehnung) und beim Lesen (Befund)."""
+    expected = series_source_symbol(source)
+    return expected is not None and symbol != expected
+
+
 # H-328: Ursachen, warum eine Reihe nicht als Gesamtrendite gilt.
 NON_TR_PRICE_RETURN = "price_return"
 NON_TR_ESTIMATED = "estimated"
