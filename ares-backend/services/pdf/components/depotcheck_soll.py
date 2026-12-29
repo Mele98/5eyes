@@ -410,6 +410,14 @@ def make_credit_quality_table(block: Mapping) -> Table:
     ist = block.get("ist") or {}
     soll = block.get("soll")
     rows = [["Bonität", "Heute", "Strategie"]]
+    view = block.get("anzeige")
+    if isinstance(view, list):
+        # C-H333-07 / H-342: Anzeige des Servers (Zehntelprozent nach groesstem Rest
+        # aus den Rohbetraegen, Summe 100.0 %, ohne Nullkategorien) -- dieselbe wie
+        # die App, auch das Zeichen ohne Strategie.
+        rows.extend([row["label"], row["heute"], row["strategie"]] for row in view)
+        return _styled_table(rows, [0.56, 0.22, 0.22], right_from=1)
+    # Aeltere gespeicherte Bloecke ohne ``anzeige``: unveraendert wie gespeichert.
     for label, key in CREDIT_GROUP_ROWS:
         if not int(ist.get(key) or 0) and not (soll and int(soll.get(key) or 0)):
             continue  # PK-06: keine Nullzeile (weder heute noch in der Strategie)

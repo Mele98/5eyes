@@ -117,7 +117,7 @@ def test_origin_change_alone_changes_the_v4_fingerprint(sf):  # noqa: F811
     assert firm["strategy_fee_bps"] == mandate["strategy_fee_bps"] == 50
     assert firm["fee_basis"] == mandate["fee_basis"] == "fee_agreement"
     assert (firm["fee_origin"]["strategy"], mandate["fee_origin"]["strategy"]) == (FIRM, AGREED)
-    assert mandate["input_evidence"]["kind"] == "ares.backtest.input.v5"  # H-316: + Benchmark-Seitengebuehr
+    assert mandate["input_evidence"]["kind"] == "ares.backtest.input.v6"  # H-316: + Benchmark-Seitengebuehr; v6 (H-328): Werte statt Zeitstempel
     assert firm["input_evidence_hash"] != mandate["input_evidence_hash"]
     assert firm["input_parameters_hash"] != mandate["input_parameters_hash"]
 
@@ -235,8 +235,9 @@ def test_forecast_cost_basis_names_the_origin():
 
     firm = forecast_cost_basis(_FEE_JSON, {"liable": True, "rate_bps": 810})
     assert firm["fee_origin"] == FIRM
-    assert firm["label"] == ("nach Mandatsgebühren gemäss Vereinbarung (Firmen-Policy, nicht "
-                             "mandatsspezifisch) 1.20 % p.a. zzgl. MWST 8.1 % = 1.30 % p.a.")
+    # H-340 C-H340-05: Firmenvorgabe ist keine Vereinbarung mit dem Kunden.
+    assert firm["label"] == ("nach Mandatsgebühren gemäss Firmenvorgabe "
+                             "1.20 % p.a. zzgl. MWST 8.1 % = 1.30 % p.a.")
     mandate = forecast_cost_basis(_FEE_JSON, {"liable": False}, fee_origin=AGREED)
     assert mandate["fee_origin"] == AGREED
     assert mandate["label"] == "nach Mandatsgebühren gemäss Vereinbarung (Mandat) 1.20 % p.a."

@@ -52,6 +52,8 @@ def _seed_prices(SF, prices, *, source="backfill:SYN"):
             for d, close in series.items():
                 s.add(AssetClassPriceHistory(id=str(uuid.uuid4()), asset_class=de, price_date=d,
                                              close_rappen=int(close), currency="CHF", source=source,
+                                             raw_close_rappen=int(close),  # H-328: Rohkurs belegt
+                                             provider="test", symbol="SYN", return_basis="TR", adjustment_as_of="2026-12-26T00:00:00",  # H-328: belegte Gesamtrendite
                                              created_at=t, updated_at=t))
         s.commit()
 
@@ -184,7 +186,9 @@ def test_duplicate_price_sources_one_source_for_whole_series(tmp_path, alt_first
     assert conflicts[0]["series"] == "equities" and conflicts[0]["chosen"]["source"] == "backfill:SYN"
     assert conflicts[0]["ignored"][0]["source"] == "backfill:ALT"
     assert results[0]["price_source_priority"].startswith("price-source-priority.v1")
-    assert any("Tageskurse aus mehreren Quellen" in w for w in results[0]["warnings"])
+    # H-337 A1: Kundenhinweis neutral (ohne Quellcodes), Einzelheiten fuer die Beratung.
+    assert any("mehrere Abrufe" in w and "backfill:" not in w for w in results[0]["warnings"])
+    assert any("Tageskurse aus mehreren Quellen" in n and "backfill:ALT" in n for n in results[0]["advisor_notes"])
 
 
 def test_price_source_rank_backfill_before_daily_before_other():
@@ -225,6 +229,7 @@ def test_sub_asset_benchmark_notice_names_proxy(sf):
             s.add(AssetClassAnnualReturn(id=str(uuid.uuid4()), year=y, asset_class="Aktien",
                                          sub_asset_class="Aktien_CH_Large", return_bps=650, return_currency="CHF",
                                          return_basis="TR", source="backfill:provider:SYM_CH",
+                                         calendar_version="ares-trading-calendar/test",  # H-341 P2-D
                                          created_at=t, updated_at=t))
         s.commit()
     r = _run(sf, _mandate(sf, weights=BALANCED), start_year=2015, end_year=2024,

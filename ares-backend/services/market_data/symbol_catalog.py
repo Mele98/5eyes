@@ -64,6 +64,44 @@ class ProviderSymbol:
     is_total_return: bool = True
     is_yield: bool = False
     yield_quote: Optional[str] = None
+    # D1-12: Handelsplatz (MIC) des Kalenders, nach dem die Reihe ihre
+    # Handelstage fuehrt. Der Jahres-Backfill rechnet ein Jahr nur mit Kursen
+    # genau am letzten Handelstag von Vorjahr und Jahr dieses Platzes
+    # (services.trading_calendar). ``None`` = Kalender nicht hinterlegt (z. B.
+    # Indexanbieter mit eigenem Kalender, Futures, Devisen/Edelmetall-Spot,
+    # Krypto, Zinssaetze) -> kein Jahreswert, typisiert gemeldet.
+    # US-Boersen (NYSE, NYSE Arca, Nasdaq) haben dieselben Schliesstage und
+    # fuehren den Kalender XNYS; S&P- und Russell-Indizes werden an diesen
+    # Tagen berechnet, SIX-Indizes (SMI, SPI Extra, SBI, SXI) an SIX-Tagen.
+    trading_venue: Optional[str] = None
+    # H-341 P1-2 / H-345 N9: Notierungswaehrung (Pflicht, ISO-3; ohne Angabe
+    # passt die Reihe nie) und Absicherung (``None`` = ungesichert,
+    # ``HEDGE_UNPROVEN`` = nicht belegt). Eine abweichende oder unbelegte
+    # Reihe wird nie als Ersatz gerechnet.
+    currency: Optional[str] = None
+    hedged_to: Optional[str] = None
+    # H-349 P2-1: Art des Instruments (Pflicht, ``INSTRUMENT_KINDS``). Sie
+    # bestimmt Kundenbezeichnung und Kostenbasis der Reihe (ETF = Kurse nach
+    # Fondskosten, Index = Indexwert ohne Produktkosten); nie aus «hat einen
+    # Proxy-Namen» abgeleitet. Ohne gueltige Angabe ist die Zeile ein Fehler.
+    instrument_kind: Optional[str] = None
+
+    def __post_init__(self) -> None:
+        if self.instrument_kind not in INSTRUMENT_KINDS:
+            raise ValueError(
+                f"Katalogzeile {self.provider}:{self.symbol} ohne gueltige Instrumentart "
+                f"({self.instrument_kind!r}; erlaubt: {sorted(INSTRUMENT_KINDS)})")
+
+
+# H-349 P2-1: Instrumentarten der Katalogzeilen. ETF und Index sind die
+# Kursreihen; Terminkontrakt, Kassakurs und Zinssatz sind weder Fonds noch
+# Index und werden als solche benannt (nie still einer der beiden).
+KIND_ETF = "ETF"
+KIND_INDEX = "INDEX"
+KIND_FUTURE = "FUTURE"
+KIND_SPOT = "SPOT"
+KIND_RATE = "RATE"
+INSTRUMENT_KINDS: frozenset[str] = frozenset({KIND_ETF, KIND_INDEX, KIND_FUTURE, KIND_SPOT, KIND_RATE})
 
 
 @dataclass(frozen=True)
@@ -78,6 +116,8 @@ class SubAssetClass:
     pre_tr_dividend_yield_bps: int  # Annahme fuer Perioden index_start..tr_start-1
     provider_symbols: tuple[ProviderSymbol, ...]
     notes: str = ""
+    # H-341 P1-2: Absicherungswaehrung der Anlageklasse (``None`` = ungesichert).
+    hedged_to: Optional[str] = None
 
     def cascade(self) -> tuple[ProviderSymbol, ...]:
         """Provider-Order fuer Backfill: fruehester Daten-Start zuerst."""
@@ -85,6 +125,42 @@ class SubAssetClass:
             self.provider_symbols,
             key=lambda s: (s.data_starts or 9999, s.provider),
         ))
+
+
+RETURN_SERIES_CURRENCY_MISMATCH = "RETURN_SERIES_CURRENCY_MISMATCH"
+
+
+# H-345 N9: Absicherung einer Reihe nicht belegt -> passt nie.
+HEDGE_UNPROVEN = "unbelegt"
+
+
+def _series_terms(ps: Optional[ProviderSymbol], sub: SubAssetClass) -> tuple[Optional[str], Optional[str]]:
+    """(Waehrung, Absicherung). H-345 N9: eine Katalogzeile erbt nichts von der
+    Klasse -- ohne eigene Waehrungsangabe ist sie nicht belegt."""
+    if ps is None:
+        return sub.currency, sub.hedged_to
+    return ps.currency, ps.hedged_to
+
+
+def series_matches_sub_asset(ps: ProviderSymbol, sub: SubAssetClass) -> bool:
+    """H-341 P1-2 / H-345 N9: Reihe belegt in Waehrung und Absicherung der
+    Sub-Anlageklasse? Ohne Waehrungsangabe oder mit unbelegter Absicherung nie."""
+    currency, hedged = _series_terms(ps, sub)
+    if not currency or hedged == HEDGE_UNPROVEN:
+        return False
+    return (currency, hedged) == _series_terms(None, sub)
+
+
+def series_currency_label(ps: Optional[ProviderSymbol], sub: SubAssetClass) -> str:
+    """«USD», «CHF gehedgt», «USD, Absicherung nicht belegt» -- fuer Meldungen."""
+    currency, hedged = _series_terms(ps, sub)
+    if not currency:
+        return "eine nicht angegebene Währung"
+    if hedged == HEDGE_UNPROVEN:
+        return f"{currency}, Absicherung nicht belegt"
+    if hedged:
+        return f"{currency} (gegen {hedged} abgesichert)" if hedged != currency else f"{currency} gehedgt"
+    return currency
 
 
 # Top-Level-Set MUSS mit _VALID_ASSET_CLASSES in routers/system.py +
@@ -107,10 +183,10 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1999,  # SMIC (SMI Total Return) ab 1999
         pre_tr_dividend_yield_bps=250,  # 2.5% p.a. CH-Dividendenrendite historisch
         provider_symbols=(
-            ProviderSymbol("yfinance", "^SSMI", data_starts=1990, is_total_return=False),
-            ProviderSymbol("stooq", "^smi", data_starts=1988, is_total_return=False),
-            ProviderSymbol("bloomberg", "SMI Index", data_starts=1988, is_total_return=False),
-            ProviderSymbol("bloomberg", "SMIC Index", data_starts=1999, is_total_return=True),
+            ProviderSymbol("yfinance", "^SSMI", instrument_kind=KIND_INDEX, currency="CHF", data_starts=1990, is_total_return=False, trading_venue="XSWX"),
+            ProviderSymbol("stooq", "^smi", instrument_kind=KIND_INDEX, currency="CHF", data_starts=1988, is_total_return=False, trading_venue="XSWX"),
+            ProviderSymbol("bloomberg", "SMI Index", instrument_kind=KIND_INDEX, currency="CHF", data_starts=1988, is_total_return=False, trading_venue="XSWX"),
+            ProviderSymbol("bloomberg", "SMIC Index", instrument_kind=KIND_INDEX, currency="CHF", data_starts=1999, is_total_return=True, trading_venue="XSWX"),
         ),
         notes="SMI Price-Index ab 1988. SMIC (Total Return) erst ab 1999. "
               "Fuer 1988-1998 wird pre_tr_dividend_yield_bps addiert.",
@@ -124,8 +200,8 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=2004,
         pre_tr_dividend_yield_bps=200,
         provider_symbols=(
-            ProviderSymbol("yfinance", "^SPIEX", data_starts=2004, is_total_return=True),
-            ProviderSymbol("bloomberg", "SPIEX Index", data_starts=2004, is_total_return=True),
+            ProviderSymbol("yfinance", "^SPIEX", instrument_kind=KIND_INDEX, currency="CHF", data_starts=2004, is_total_return=True, trading_venue="XSWX"),
+            ProviderSymbol("bloomberg", "SPIEX Index", instrument_kind=KIND_INDEX, currency="CHF", data_starts=2004, is_total_return=True, trading_venue="XSWX"),
         ),
     ),
     "Aktien_EU_Large": SubAssetClass(
@@ -137,10 +213,10 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1991,
         pre_tr_dividend_yield_bps=300,
         provider_symbols=(
-            ProviderSymbol("yfinance", "^STOXX", data_starts=2000, is_total_return=False),
-            ProviderSymbol("stooq", "^stoxx", data_starts=1991, is_total_return=False),
-            ProviderSymbol("bloomberg", "SXXP Index", data_starts=1986, is_total_return=False),
-            ProviderSymbol("bloomberg", "SXXR Index", data_starts=1991, is_total_return=True),
+            ProviderSymbol("yfinance", "^STOXX", instrument_kind=KIND_INDEX, currency="EUR", data_starts=2000, is_total_return=False),
+            ProviderSymbol("stooq", "^stoxx", instrument_kind=KIND_INDEX, currency="EUR", data_starts=1991, is_total_return=False),
+            ProviderSymbol("bloomberg", "SXXP Index", instrument_kind=KIND_INDEX, currency="EUR", data_starts=1986, is_total_return=False),
+            ProviderSymbol("bloomberg", "SXXR Index", instrument_kind=KIND_INDEX, currency="EUR", data_starts=1991, is_total_return=True),
         ),
     ),
     "Aktien_US_Large": SubAssetClass(
@@ -152,11 +228,11 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1988,  # SPXT (S&P 500 TR) tracked ab 1988
         pre_tr_dividend_yield_bps=200,
         provider_symbols=(
-            ProviderSymbol("yfinance", "^GSPC", data_starts=1950, is_total_return=False),
-            ProviderSymbol("yfinance", "^SP500TR", data_starts=1988, is_total_return=True),
-            ProviderSymbol("stooq", "^spx", data_starts=1950, is_total_return=False),
-            ProviderSymbol("bloomberg", "SPX Index", data_starts=1950, is_total_return=False),
-            ProviderSymbol("bloomberg", "SPXT Index", data_starts=1988, is_total_return=True),
+            ProviderSymbol("yfinance", "^GSPC", instrument_kind=KIND_INDEX, currency="USD", data_starts=1950, is_total_return=False, trading_venue="XNYS"),
+            ProviderSymbol("yfinance", "^SP500TR", instrument_kind=KIND_INDEX, currency="USD", data_starts=1988, is_total_return=True, trading_venue="XNYS"),
+            ProviderSymbol("stooq", "^spx", instrument_kind=KIND_INDEX, currency="USD", data_starts=1950, is_total_return=False, trading_venue="XNYS"),
+            ProviderSymbol("bloomberg", "SPX Index", instrument_kind=KIND_INDEX, currency="USD", data_starts=1950, is_total_return=False, trading_venue="XNYS"),
+            ProviderSymbol("bloomberg", "SPXT Index", instrument_kind=KIND_INDEX, currency="USD", data_starts=1988, is_total_return=True, trading_venue="XNYS"),
         ),
     ),
     "Aktien_US_Small": SubAssetClass(
@@ -168,10 +244,10 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1987,
         pre_tr_dividend_yield_bps=150,
         provider_symbols=(
-            ProviderSymbol("yfinance", "^RUT", data_starts=1987, is_total_return=False),
-            ProviderSymbol("yfinance", "IWM", data_starts=2000, is_total_return=True),
-            ProviderSymbol("bloomberg", "RTY Index", data_starts=1987, is_total_return=False),
-            ProviderSymbol("bloomberg", "RU20INTR Index", data_starts=1987, is_total_return=True),
+            ProviderSymbol("yfinance", "^RUT", instrument_kind=KIND_INDEX, currency="USD", data_starts=1987, is_total_return=False, trading_venue="XNYS"),
+            ProviderSymbol("yfinance", "IWM", instrument_kind=KIND_ETF, currency="USD", data_starts=2000, is_total_return=True, trading_venue="XNYS"),
+            ProviderSymbol("bloomberg", "RTY Index", instrument_kind=KIND_INDEX, currency="USD", data_starts=1987, is_total_return=False, trading_venue="XNYS"),
+            ProviderSymbol("bloomberg", "RU20INTR Index", instrument_kind=KIND_INDEX, currency="USD", data_starts=1987, is_total_return=True, trading_venue="XNYS"),
         ),
     ),
     "Aktien_EM": SubAssetClass(
@@ -183,8 +259,9 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1988,  # MSCI Standard Indizes als NTR/GTR verfuegbar
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            ProviderSymbol("yfinance", "EEM", data_starts=2003, is_total_return=True),
-            ProviderSymbol("bloomberg", "MXEF Index", data_starts=1988, is_total_return=True),
+            ProviderSymbol("yfinance", "EEM", instrument_kind=KIND_ETF, currency="USD", data_starts=2003, is_total_return=True, trading_venue="XNYS"),
+            # H-345 N9: MXEF ist der MSCI-EM-KURSindex (Gesamtrendite: NDUEEGF).
+            ProviderSymbol("bloomberg", "MXEF Index", instrument_kind=KIND_INDEX, currency="USD", data_starts=1988, is_total_return=False),
         ),
         notes="ETF (EEM) erst ab 2003. MSCI-EM-Index existiert seit 1988, "
               "aber yfinance hat keine direkten Index-Daten — Bloomberg "
@@ -199,8 +276,9 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1969,
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            ProviderSymbol("yfinance", "URTH", data_starts=2012, is_total_return=True),
-            ProviderSymbol("bloomberg", "MXWO Index", data_starts=1969, is_total_return=True),
+            ProviderSymbol("yfinance", "URTH", instrument_kind=KIND_ETF, currency="USD", data_starts=2012, is_total_return=True, trading_venue="XNYS"),
+            # H-345 N9: MXWO ist der MSCI-World-KURSindex (Gesamtrendite: NDDUWI).
+            ProviderSymbol("bloomberg", "MXWO Index", instrument_kind=KIND_INDEX, currency="USD", data_starts=1969, is_total_return=False),
         ),
         notes="iShares MSCI World (URTH) erst ab 2012. MSCI-World-Index "
               "existiert seit 1969 (Bloomberg).",
@@ -218,8 +296,8 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=2007,
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            ProviderSymbol("yfinance", "CSBGC.SW", data_starts=2007, is_total_return=True),
-            ProviderSymbol("bloomberg", "SBR14T Index", data_starts=2007, is_total_return=True),
+            ProviderSymbol("yfinance", "CSBGC.SW", instrument_kind=KIND_ETF, currency="CHF", data_starts=2007, is_total_return=True, trading_venue="XSWX"),
+            ProviderSymbol("bloomberg", "SBR14T Index", instrument_kind=KIND_INDEX, currency="CHF", data_starts=2007, is_total_return=True, trading_venue="XSWX"),
         ),
         notes="SBI AAA-BBB Total Return Index. Pre-2007 Daten waeren nur "
               "ueber synthetische Yield-zu-Return-Konversion verfuegbar.",
@@ -233,11 +311,22 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=2009,
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            ProviderSymbol("yfinance", "AGGG.L", data_starts=2009, is_total_return=True),
-            ProviderSymbol("bloomberg", "LEGATRCH Index", data_starts=2009, is_total_return=True),
+            # H-341 P1-2: AGGG.L (iShares Core Global Aggregate Bond, London)
+            # notiert in USD, Kurse erst ab 2017 (erstes Renditejahr 2018) --
+            # keine CHF-gehedgte Reihe, daher nie fuer diese Klasse gerechnet.
+            # H-345 N9: welche Anteilsklasse (USD ungesichert oder USD
+            # gesichert) Yahoo unter AGGG.L fuehrt, ist nicht belegt -> die
+            # Absicherung gilt als unbelegt, die Reihe passt nie.
+            ProviderSymbol("yfinance", "AGGG.L", instrument_kind=KIND_ETF, data_starts=2017, is_total_return=True, trading_venue="XLON",
+                           currency="USD", hedged_to=HEDGE_UNPROVEN),
+            # Bloomberg-Index in CHF gehedgt; eigener Indexkalender nicht
+            # belegt -> ohne Handelskalender kein Jahreswert (gesperrt).
+            ProviderSymbol("bloomberg", "LEGATRCH Index", instrument_kind=KIND_INDEX, currency="CHF", data_starts=2009,
+                           is_total_return=True, hedged_to="CHF"),
         ),
         notes="Bloomberg Global Aggregate CHF Hedged. Vorher Welt IG USD "
               "+ FX-Hedge synthetisch.",
+        hedged_to="CHF",
     ),
     "Obligationen_Welt_HY": SubAssetClass(
         key="Obligationen_Welt_HY",
@@ -248,8 +337,8 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1995,
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            ProviderSymbol("yfinance", "HYG", data_starts=2007, is_total_return=True),
-            ProviderSymbol("bloomberg", "LF98TRUU Index", data_starts=1995, is_total_return=True),
+            ProviderSymbol("yfinance", "HYG", instrument_kind=KIND_ETF, currency="USD", data_starts=2007, is_total_return=True, trading_venue="XNYS"),
+            ProviderSymbol("bloomberg", "LF98TRUU Index", instrument_kind=KIND_INDEX, currency="USD", data_starts=1995, is_total_return=True),
         ),
     ),
     "Obligationen_EM": SubAssetClass(
@@ -261,8 +350,8 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1993,
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            ProviderSymbol("yfinance", "EMB", data_starts=2007, is_total_return=True),
-            ProviderSymbol("bloomberg", "JPEIDIVR Index", data_starts=1993, is_total_return=True),
+            ProviderSymbol("yfinance", "EMB", instrument_kind=KIND_ETF, currency="USD", data_starts=2007, is_total_return=True, trading_venue="XNYS"),
+            ProviderSymbol("bloomberg", "JPEIDIVR Index", instrument_kind=KIND_INDEX, currency="USD", data_starts=1993, is_total_return=True),
         ),
         notes="JPMorgan EMBI Diversified. Vor-2007 Bloomberg.",
     ),
@@ -279,8 +368,8 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1995,
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            ProviderSymbol("yfinance", "SRECHA.SW", data_starts=2010, is_total_return=True),
-            ProviderSymbol("bloomberg", "REAL Index", data_starts=1995, is_total_return=True),
+            ProviderSymbol("yfinance", "SRECHA.SW", instrument_kind=KIND_ETF, currency="CHF", data_starts=2010, is_total_return=True, trading_venue="XSWX"),
+            ProviderSymbol("bloomberg", "REAL Index", instrument_kind=KIND_INDEX, currency="CHF", data_starts=1995, is_total_return=True, trading_venue="XSWX"),
         ),
         notes="SXI Real Estate Funds TR. ETF (SRECHA) erst ab 2010 — "
               "Bloomberg REAL Index seit 1995.",
@@ -294,9 +383,9 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1990,
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            ProviderSymbol("yfinance", "VNQ", data_starts=2004, is_total_return=True),
-            ProviderSymbol("yfinance", "IFGL", data_starts=2007, is_total_return=True),
-            ProviderSymbol("bloomberg", "FNERTR Index", data_starts=1990, is_total_return=True),
+            ProviderSymbol("yfinance", "VNQ", instrument_kind=KIND_ETF, currency="USD", data_starts=2004, is_total_return=True, trading_venue="XNYS"),
+            ProviderSymbol("yfinance", "IFGL", instrument_kind=KIND_ETF, currency="USD", data_starts=2007, is_total_return=True, trading_venue="XNYS"),
+            ProviderSymbol("bloomberg", "FNERTR Index", instrument_kind=KIND_INDEX, currency="USD", data_starts=1990, is_total_return=True),
         ),
     ),
 
@@ -305,17 +394,25 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
     # ============================================================
     "Alternative_Gold": SubAssetClass(
         key="Alternative_Gold",
-        display_name="Gold (Spot)",
+        display_name="Gold",
         top_level="Alternative",
         currency="USD",
         index_start_year=1968,  # LBMA Gold Fix
         tr_start_year=1968,  # Spot ist per Definition Total Return
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            ProviderSymbol("yfinance", "GLD", data_starts=2004, is_total_return=True),
-            ProviderSymbol("yfinance", "GC=F", data_starts=2000, is_total_return=True),
-            ProviderSymbol("stooq", "xauusd", data_starts=1985, is_total_return=True),
-            ProviderSymbol("bloomberg", "XAU Curncy", data_starts=1968, is_total_return=True),
+            ProviderSymbol("yfinance", "GLD", instrument_kind=KIND_ETF, currency="USD", data_starts=2004, is_total_return=True, trading_venue="XNYS"),
+            # H-328 P2-8 (Pruefer A1177): GC=F ist ein Future (Rollrendite und
+            # Sicherheitenverzinsung nicht im Kurs), keine Gesamtrendite und
+            # nicht auf der Positivliste -> Kursrendite, Backtest sperrt ehrlich.
+            ProviderSymbol("yfinance", "GC=F", instrument_kind=KIND_FUTURE, currency="USD", data_starts=2000, is_total_return=False),
+            # H-345 (Methodenwahl Gold): stooq «xauusd» und Bloomberg «XAU
+            # Curncy» sind OTC-Kassakurse ohne belegte Schlusszeit (werktags
+            # rund um die Uhr gehandelt) -- kein belegbarer Jahresendkurs, daher
+            # nicht in der Folge. Mit freien Quellen gilt GLD, ausgewiesen als
+            # «Gold (ETF, nach Fondskosten)». LBMA Gold Price PM mit eigenem
+            # IBA-Kalender ist das Folgepaket D1-12c (Lizenz historischer
+            # LBMA-Preise vorher klaeren).
         ),
     ),
     "Alternative_Krypto": SubAssetClass(
@@ -327,8 +424,8 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=2010,
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            ProviderSymbol("yfinance", "BTC-USD", data_starts=2014, is_total_return=True),
-            ProviderSymbol("bloomberg", "XBT Curncy", data_starts=2014, is_total_return=True),
+            ProviderSymbol("yfinance", "BTC-USD", instrument_kind=KIND_SPOT, currency="USD", data_starts=2014, is_total_return=True),
+            ProviderSymbol("bloomberg", "XBT Curncy", instrument_kind=KIND_SPOT, currency="USD", data_starts=2014, is_total_return=True),
         ),
         notes="BTC-USD erst ab 2014 zuverlaessig. Pre-2014 Daten waeren "
               "rein historische Marker.",
@@ -342,8 +439,11 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1998,
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            ProviderSymbol("yfinance", "PSP", data_starts=2006, is_total_return=True),
-            ProviderSymbol("bloomberg", "LPX50TR Index", data_starts=1998, is_total_return=True),
+            ProviderSymbol("yfinance", "PSP", instrument_kind=KIND_ETF, currency="USD", data_starts=2006, is_total_return=True, trading_venue="XNYS"),
+            # H-341 P1-2: LPX 50 TR wird in EUR berechnet -> keine USD-Reihe.
+            # H-345 N8: mit Bloomberg rechnet PE darum mit PSP (Jahresrenditen
+            # ab 2007, wie ohne Bloomberg); 1999-2006 gibt es keine USD-Reihe.
+            ProviderSymbol("bloomberg", "LPX50TR Index", instrument_kind=KIND_INDEX, currency="EUR", data_starts=1998, is_total_return=True),
         ),
         notes="Listed Private Equity als Proxy fuer echte PE. ETF (PSP) "
               "ab 2006, LPX-Index seit 1998 (Bloomberg).",
@@ -363,9 +463,9 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         provider_symbols=(
             # Quotierung (C297-05): SARON und CHF-LIBOR sind Geldmarktsaetze
             # in Prozent p.a., Zinsberechnung ACT/360.
-            ProviderSymbol("bloomberg", "SSARON Index", data_starts=2017, is_total_return=True,
+            ProviderSymbol("bloomberg", "SSARON Index", instrument_kind=KIND_RATE, currency="CHF", data_starts=2017, is_total_return=True,
                            is_yield=True, yield_quote=YIELD_QUOTE_MONEY_MARKET_ACT360),
-            ProviderSymbol("bloomberg", "SF0001M Index", data_starts=1989, is_total_return=True,
+            ProviderSymbol("bloomberg", "SF0001M Index", instrument_kind=KIND_RATE, currency="CHF", data_starts=1989, is_total_return=True,
                            is_yield=True, yield_quote=YIELD_QUOTE_MONEY_MARKET_ACT360),
         ),
         notes="SARON ab 2017. Vor-2017 SAR-LIBOR (Bloomberg SF0001M). "
@@ -380,13 +480,13 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1954,
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            ProviderSymbol("yfinance", "BIL", data_starts=2007, is_total_return=True),
+            ProviderSymbol("yfinance", "BIL", instrument_kind=KIND_ETF, currency="USD", data_starts=2007, is_total_return=True, trading_venue="XNYS"),
             # Quotierung (C297-05): ^IRX ist der Diskontsatz der 13-Wochen-
             # T-Bill (Bankdiskont, ACT/360; vgl. FRED DTB3). Fuer USGG3M ist die
             # Quotierung hier nicht belegt -> kein Rechenfall, bis sie belegt ist.
-            ProviderSymbol("yfinance", "^IRX", data_starts=1960, is_total_return=False,
+            ProviderSymbol("yfinance", "^IRX", instrument_kind=KIND_RATE, currency="USD", data_starts=1960, is_total_return=False,
                            is_yield=True, yield_quote=YIELD_QUOTE_DISCOUNT_ACT360),
-            ProviderSymbol("bloomberg", "USGG3M Index", data_starts=1954, is_total_return=False,
+            ProviderSymbol("bloomberg", "USGG3M Index", instrument_kind=KIND_RATE, currency="USD", data_starts=1954, is_total_return=False,
                            is_yield=True, yield_quote=None),
         ),
     ),

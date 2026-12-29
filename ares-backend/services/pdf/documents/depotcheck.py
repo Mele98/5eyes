@@ -17,6 +17,11 @@ from reportlab.platypus import CondPageBreak, KeepTogether, PageBreak, Paragraph
 from reportlab.platypus.flowables import Flowable, KeepInFrame
 
 from core.customer_terms import (
+    STRESS_NOTES_CONTINUED_TITLE,
+    CHF_EVENTS_TITLE,
+    hypothetical_note_sections,
+    HYPO_STRESS_NOT_COMPUTED_REASON,
+    HYPO_STRESS_TITLE,
     CREDIT_QUALITY_TITLE,
     TE_EXANTE_TITLE,
     cost_display_amounts,
@@ -58,8 +63,14 @@ from services.pdf.components.single_report_disclaimer import (
     make_single_report_cover,
 )
 from services.pdf.components.stress_table import make_stress_table
+from services.pdf.components.stress_table import (  # H-314 W4-1
+    make_chf_event_table,
+    make_hypothetical_table,
+    DeferredNotes,
+    NoteColumns,
+)
 from services.pdf.components.wealth_chart import make_wealth_chart
-from services.pdf.styles import FONT_BOLD, FONT_DEFAULT, make_paragraph_styles
+from services.pdf.styles import FONT_BOLD, FONT_DEFAULT, PAGE_SIZE, make_paragraph_styles
 from services.pdf.styles import FitOrFlow as _FitOrFlow  # PK-09: gemeinsamer Baustein (fonts.py)
 from core.presentation_rounding import allocation_pct_texts, format_amount_minor, format_bps_as_pct
 from core.external_holdings_rule import recommendation_zero_message
@@ -251,6 +262,11 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         flowables.append(_fallback(
             data.stress_note or "Noch keine belastbaren Stress-Szenarien verfügbar."
         ))
+    # H-332: passen die Stress-Hinweise nicht mehr auf die Seite, folgt ihr Rest
+    # nach dem Kopf des naechsten Kapitels (nie darueber, keine duenne Seite).
+    overflow: list = []
+    if not with_ist:
+        _append_hypothetical(flowables, data, with_ist=False, overflow=overflow)
     flowables.append(PageBreak())
 
     _start_page(
@@ -262,6 +278,8 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         "Der Herfindahl-Hirschman-Index (HHI) verdichtet die Konzentration je "
         "Dimension. Je tiefer der Wert, desto breiter ist die Verteilung.",
     )
+    if not with_ist:  # H-332: Rest der Stress-Hinweise direkt unter dem Kapitelkopf
+        flowables.append(DeferredNotes(overflow, _deferred_notes_head, after=6 * mm))
     flowables.append(make_diversification_heatmap(data.soll_concentration_hhi))
     flowables.append(Spacer(1, 6 * mm))
     flowables.extend(_section_block("Grösste Zielpositionen"))
@@ -465,6 +483,16 @@ def _fit_page_bodies(flowables: list) -> list:
                 out.append(_FitOrFlow(body, head=head))
             body = None
             out.append(item)
+        elif isinstance(item, DeferredNotes) and body is not None:
+            # [INT] int4b (#1167 x #1174): DeferredNotes fuegt seinen Inhalt beim
+            # ersten wrap in den Rahmen ein; im _FitOrFlow geschieht das schon
+            # beim Ausmessen und der Rest landete hinter dem ganzen Seiteninhalt
+            # (Titel allein am Seitenende, Hinweise auf duenner Folgeseite).
+            # Darum steht er ausserhalb: zuerst der Rest, dann der Seiteninhalt.
+            if body:
+                out.append(_FitOrFlow(body))
+            out.append(item)
+            body = []
         elif body is not None:
             body.append(item)
         else:
@@ -606,6 +634,8 @@ def _append_ist_part(flowables: list, ctx: PDFContext, data: DepotCheckData, adv
             data.ist_stress_currency_note or stress_legacy_local_note(ctx.base_currency)))
     else:
         flowables.append(_fallback(data.ist_stress_note or "Historische Simulation: nicht verfügbar."))
+    overflow: list = []  # H-332: Rest der Stress-Hinweise folgt im Befund
+    _append_hypothetical(flowables, data, with_ist=True, overflow=overflow)
     flowables.append(PageBreak())
 
     depot = [w for w in data.depot_warnings if str(w).strip()]
@@ -615,6 +645,9 @@ def _append_ist_part(flowables: list, ctx: PDFContext, data: DepotCheckData, adv
     if data.holdings_changed_note:  # H-318b P1-5
         depot = [data.holdings_changed_note, *depot]
     _start_page(flowables, ctx, data, advisory_label, "Befund", _findings_intro(depot + other))
+    # H-332: Rest der Stress-Hinweise direkt unter dem Kapitelkopf (frische Seite:
+    # passt immer, keine duenne Folgeseite, nie ueber dem Kapitelkopf).
+    flowables.append(DeferredNotes(overflow, _deferred_notes_head, after=5 * mm))
     flowables.extend(_section_block("Im heutigen Depot"))
     if depot:
         flowables.extend(_warning_lines(depot))
@@ -846,9 +879,75 @@ def _performance_notices(ctx, performance: dict) -> list[dict]:
         converted_currencies=performance.get("converted_currencies") or (),
         return_basis_series=performance.get("return_basis_series"),
         data_source_series=performance.get("data_source_series"),
+        daily_price_provenance=performance.get("daily_price_provenance"),
         benchmark_side_fee=performance.get("benchmark_side_fee"),
         comparison_equivalence=performance.get("comparison_equivalence"),
+        blocked=bool(performance.get("blocked")),
     )
+
+
+def _hypothetical_computed(data: DepotCheckData) -> bool:
+    return bool(data.hypothetical_stress) and data.hypothetical_stress.get("status") == "berechnet"
+
+
+def _hypothetical_not_computed(data: DepotCheckData) -> str:
+    """H-314 W4-1: aeltere Depot-Checks (vor Version 3) bzw. ohne Ergebnis."""
+    block = data.hypothetical_stress or {}
+    texts = block.get("texte") or [n for note in block.get("hinweise") or [] for n in note["punkte"]][:2]
+    return " ".join(texts) or not_computed_line(HYPO_STRESS_TITLE, HYPO_STRESS_NOT_COMPUTED_REASON)
+
+
+#: H-314 W4-1: Platz, ab dem der Abschnitt noch auf der Stressseite beginnt
+#: (Titel, Einleitung und die Faktortabelle zusammen).
+HYPO_MIN_SPACE = 70 * mm
+
+
+def _append_hypothetical(flowables, data: DepotCheckData, *, with_ist: bool, overflow: list) -> None:
+    """H-314 W4-1: im Fluss nach dem historischen Stress (keine eigene, halb
+    leere Seite) -- Tabellen zuerst (Faktorschocks, Franken-Ereignisse),
+    danach die gegliederten Hinweise als umbrechbare Absaetze. Aeltere
+    Analysen (vor Version 3): ein Satz «nicht berechnet». Ohne Kundenfreigabe
+    (H-294) entfällt der Abschnitt; der Freigabehinweis steht bereits dort.
+    Passen die Hinweise nicht mehr auf die Seite, landet ihr Rest in
+    ``overflow`` (H-332) und folgt an der Stelle von ``DeferredNotes``."""
+    if data.hypothetical_stress is None and data.chf_events_note:
+        return
+    if not _hypothetical_computed(data):
+        flowables.append(Spacer(1, 3 * mm))
+        flowables.append(_fallback(_hypothetical_not_computed(data)))
+        return
+    width = PAGE_SIZE[0] - 24 * mm
+    block = data.hypothetical_stress
+    flowables.append(Spacer(1, 5 * mm))
+    flowables.append(CondPageBreak(HYPO_MIN_SPACE))
+    flowables.append(_section_title(block["titel"]))
+    flowables.append(_fallback(block["einleitung"]))
+    flowables.append(Spacer(1, 2 * mm))
+    sides = None if with_ist else [("soll", "Vorschlag")]
+    flowables.append(KeepTogether([make_hypothetical_table(block, width, sides)]))
+    if block.get("freigabe_text"):  # Freigabevermerk direkt bei den Zahlen
+        flowables.append(Spacer(1, 1.5 * mm))
+        flowables.append(_fallback(block["freigabe_text"]))
+    events = ([("Heutiges Depot", data.chf_events_ist)] if with_ist else []) + [("Vorschlag", data.chf_events_soll)]
+    event_table = make_chf_event_table(events, width)
+    flowables.append(Spacer(1, 3 * mm))
+    flowables.extend(_section_block(CHF_EVENTS_TITLE))
+    if event_table is not None:
+        flowables.append(KeepTogether([event_table]))
+    else:
+        flowables.append(_fallback(data.chf_events_note or "Historische Franken-Ereignisse: nicht verfügbar."))
+    flowables.append(Spacer(1, 2.5 * mm))
+    # H-322 P2-6: gegliederte Hinweise (9 pt, ein Punkt je Satz) in zwei
+    # ausgeglichenen Spalten; Umbruch nur mit Ueberschrift plus mindestens zwei
+    # Punkten, der Rest folgt nach dem naechsten Kapitelkopf (NoteColumns/DeferredNotes).
+    flowables.append(NoteColumns(hypothetical_note_sections(
+        block, events, with_intro=False, sides=("ist", "soll") if with_ist else ("soll",), with_release=False),
+        gap=6 * mm, overflow=overflow))
+
+
+def _deferred_notes_head() -> list:
+    """Kopf des weitergefuehrten Hinweisblocks (H-332)."""
+    return _section_block(STRESS_NOTES_CONTINUED_TITLE)
 
 
 FINDINGS_INTRO = ("Abweichungen des heutigen Depots von der Strategie und Hinweise zur "

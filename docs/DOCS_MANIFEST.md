@@ -73,6 +73,7 @@ derzeit 3 Dateien, deren Pfad einen frueheren Produktnamen enthaelt.
 | `docs/GPT_STAGE5_NOTES.md` | ARCHIVE | Agenten-Notizen |
 | `docs/GPT_STAGE7_NOTES.md` | ARCHIVE | Agenten-Notizen |
 | `docs/GPT_STAGE8_NOTES.md` | ARCHIVE | Agenten-Notizen |
+| `docs/HANDELSKALENDER_JAHRESPFLEGE.md` | KEEP | Betreiber/Entwickler: jaehrliche Bestaetigung des Handelskalenders (Backtest) |
 | `docs/I18N.md` | KEEP | Entwickler: Internationalisierung (von Test gelesen) |
 | `docs/MARKET_DATA_PROVIDER_STRATEGY.md` | KEEP | Entwickler/Betreiber: Rollen der Marktdaten-Provider |
 | `docs/MULTI_PLATFORM_BUILD.md` | KEEP | Entwickler: Builds fuer Windows, macOS, Linux (von Test gelesen) |
@@ -214,6 +215,7 @@ derzeit 3 Dateien, deren Pfad einen frueheren Produktnamen enthaelt.
 | `docs/deploy/postgres-migrations.md` | KEEP | Betreiber: Postgres-Schema-Migrationen |
 | `docs/deploy/promote_operator.py` | KEEP | Betreiber: Werkzeug zur Operator-Freischaltung (von Test gelesen) |
 | `docs/deploy/provisioning-runbook.md` | KEEP | Betreiber: Provisioning- und Onboarding-Runbook |
+| `docs/deploy/runbook-h328-renditereihen-neu-laden.md` | KEEP | Betreiber: Rendite- und Tagesreihen neu laden (H-328) |
 | `docs/deploy/start-external-staging.ps1` | KEEP | Betreiber: Startskript externer Test mit Staging-DB (von Test gelesen) |
 | `docs/deploy/start-external.ps1` | KEEP | Betreiber: Startskript externer Zugriff (von Test gelesen) |
 | `docs/deploy/upgrade-hinweise.md` | KEEP | Betreiber: einmalige Schritte nach dem Deploy einer Version |
@@ -256,6 +258,7 @@ derzeit 3 Dateien, deren Pfad einen frueheren Produktnamen enthaelt.
 | `docs/handbuch/notfall.md` | KEEP | Administrator/Betreiber: Notfall und Wiederherstellung (K-29) |
 | `docs/methodology/2026-06-19-tax-plugin-integration-interface.md` | KEEP | Methodik: Schnittstelle Steuer-Plugin zur Engine |
 | `docs/methodology/2026-07-19-methodik-whitepaper.md` | KEEP | Methodik: Whitepaper fuer Aufsicht, Compliance und Berater |
+| `docs/methodology/2026-12-27-gebuehrenstaffel-waehrung.md` | KEEP | Methodik: Währung der Gebührenstaffel, Grenzen je Kanal (H-336) |
 | `docs/methodology/engine-whitepaper.md` | KEEP | Methodik: Beschreibung der Anlagestrategie-Engine |
 | `docs/planning/2026-04-01-audit-log-viewer.md` | ARCHIVE | Planung/Spec, historisch |
 | `docs/planning/2026-04-01-decision-template-modal.md` | ARCHIVE | Planung/Spec, historisch |

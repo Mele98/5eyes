@@ -3636,6 +3636,584 @@
         "title": "AuditVerificationFindings",
         "type": "object"
       },
+      "BacktestAnnualRowOut": {
+        "additionalProperties": true,
+        "properties": {
+          "active_gross_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Gross Bps"
+          },
+          "active_net_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Net Bps"
+          },
+          "benchmark_gross_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Benchmark Gross Bps"
+          },
+          "benchmark_net_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Benchmark auf der Netto-Seite des Vergleichs. Ohne eigene Benchmark-Gebuehr gleich benchmark_gross_bps (Beschriftung «vor Gebuehren»); dann ist comparison.net_equivalent false und active_net_bps null (H-336, docs/methodology/2026-12-27-gebuehrenstaffel-waehrung.md).",
+            "title": "Benchmark Net Bps"
+          },
+          "strategy_gross_bps": {
+            "title": "Strategy Gross Bps",
+            "type": "integer"
+          },
+          "strategy_net_bps": {
+            "title": "Strategy Net Bps",
+            "type": "integer"
+          },
+          "year": {
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "strategy_gross_bps",
+          "strategy_net_bps"
+        ],
+        "title": "BacktestAnnualRowOut",
+        "type": "object"
+      },
+      "BacktestAnnualTableOut": {
+        "additionalProperties": true,
+        "properties": {
+          "intro_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intro Text"
+          },
+          "partial_periods": {
+            "items": {
+              "type": "object"
+            },
+            "title": "Partial Periods",
+            "type": "array"
+          },
+          "rounding_note": {
+            "default": false,
+            "title": "Rounding Note",
+            "type": "boolean"
+          },
+          "rounding_note_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rounding Note Text"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/BacktestAnnualRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "title": "BacktestAnnualTableOut",
+        "type": "object"
+      },
+      "BacktestComparisonOut": {
+        "additionalProperties": true,
+        "properties": {
+          "benchmark_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Benchmark Labels",
+            "type": "object"
+          },
+          "group_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Group Labels",
+            "type": "object"
+          },
+          "net_equivalent": {
+            "title": "Net Equivalent",
+            "type": "boolean"
+          },
+          "not_shown_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Not Shown Text"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "net_equivalent"
+        ],
+        "title": "BacktestComparisonOut",
+        "type": "object"
+      },
+      "BacktestFeeScheduleOut": {
+        "additionalProperties": true,
+        "properties": {
+          "start_effective_bps": {
+            "title": "Start Effective Bps",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "vat_rate_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vat Rate Bps"
+          }
+        },
+        "required": [
+          "start_effective_bps",
+          "text"
+        ],
+        "title": "BacktestFeeScheduleOut",
+        "type": "object"
+      },
+      "BacktestNotShownOut": {
+        "additionalProperties": true,
+        "properties": {
+          "keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Keys",
+            "type": "array"
+          },
+          "reason_code": {
+            "title": "Reason Code",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason_code",
+          "text"
+        ],
+        "title": "BacktestNotShownOut",
+        "type": "object"
+      },
+      "BacktestRelativeBasisOut": {
+        "additionalProperties": true,
+        "properties": {
+          "active_mean_bps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Mean Bps"
+          },
+          "cagr_diff_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cagr Diff Bps"
+          },
+          "ir_status": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ir Status"
+          },
+          "ir_x100": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ir X100"
+          },
+          "not_shown": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestNotShownOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "periods": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Periods"
+          },
+          "periods_per_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Periods Per Year"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "te_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Te Bps"
+          }
+        },
+        "title": "BacktestRelativeBasisOut",
+        "type": "object"
+      },
+      "BacktestRelativeMetricsOut": {
+        "additionalProperties": true,
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "daily_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Note"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "rolling_10": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestRelativeWindowOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rolling_5": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestRelativeWindowOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "standard": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestRelativeWindowOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "available"
+        ],
+        "title": "BacktestRelativeMetricsOut",
+        "type": "object"
+      },
+      "BacktestRelativeWindowOut": {
+        "additionalProperties": true,
+        "properties": {
+          "gross": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestRelativeBasisOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "net": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestRelativeBasisOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "BacktestRelativeWindowOut",
+        "type": "object"
+      },
+      "BacktestWindowOut": {
+        "additionalProperties": true,
+        "properties": {
+          "end_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Year"
+          },
+          "gap_years": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Gap Years",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "span_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Span Text"
+          },
+          "start_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Year"
+          },
+          "years": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Years"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "title": "BacktestWindowOut",
+        "type": "object"
+      },
+      "BacktestWindowsOut": {
+        "additionalProperties": true,
+        "properties": {
+          "full_years": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Years"
+          },
+          "rolling_10": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestWindowOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rolling_5": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestWindowOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "standard": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestWindowOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "BacktestWindowsOut",
+        "type": "object"
+      },
       "BaselineProposal": {
         "properties": {
           "matrix": {
@@ -9642,6 +10220,29 @@
             "description": "SHA-256 ueber den kanonisierten Payload, nur bei `evidence_frozen=True`. Beim Lesen nachgerechnet; stimmt er nicht, wird der Snapshot verworfen statt ausgeliefert.",
             "title": "Content Hash"
           },
+          "cost_impact_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Satz statt Tabelle bei eingefrorenen Snapshot-Versionen 1 und 2.",
+            "title": "Cost Impact Note"
+          },
+          "cost_impact_over_time": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CostImpactOverTime"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Wirkung der Kosten über die Zeit (H-314 W4-3). None bei Ausweisen ohne Tabelle (eingefrorene Snapshot-Versionen 1 und 2, Entwurf ohne Basis)."
+          },
           "cost_items": {
             "items": {
               "$ref": "#/components/schemas/CostItem"
@@ -9706,6 +10307,17 @@
             "description": "Diskriminierter Nachweis-Status (COST-SNAPSHOT-BINDING-001): 'certified' = eingefrorener, an Lauf/Version/Hash gebundener Nachweis; 'preview' = Entwurf, live; 'legacy_unverified' = freigegebener Lauf ohne Snapshot, live; 'blocked' = Snapshot vorhanden, aber ungueltig (keine Zahlen, siehe `evidence_error`); 'pending' = keine Empfehlung/Kostenbasis.",
             "title": "Evidence Status"
           },
+          "fee_schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeeScheduleSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Gebührenstaffel der Vereinbarung (H-314 W4-3), sonst None."
+          },
           "fidleg_basis": {
             "title": "Fidleg Basis",
             "type": "string"
@@ -9736,6 +10348,18 @@
             "default": false,
             "title": "Is Complete",
             "type": "boolean"
+          },
+          "pending_reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "H-329 N1: maschinenlesbarer Grund, warum kein Kostenausweis gerechnet wird (z. B. FEE_SCHEDULE_CURRENCY_MISMATCH: Gebührenstaffel in anderer Währung als die Referenzwährung des Mandats).",
+            "title": "Pending Reason Code"
           },
           "product_cost_coverage_bps": {
             "default": 0,
@@ -9887,6 +10511,232 @@
           "rule"
         ],
         "title": "CostDisplayAmounts",
+        "type": "object"
+      },
+      "CostImpactOverTime": {
+        "description": "H-314 W4-3: Tabelle «Wirkung der Kosten über die Zeit» (core.cost_impact).\n\nAlle Kanaele zeigen nur diese Zellen und Texte; keiner rechnet nach.",
+        "properties": {
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "horizon_years": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Horizon Years"
+          },
+          "intro": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intro"
+          },
+          "is_complete": {
+            "default": false,
+            "title": "Is Complete",
+            "type": "boolean"
+          },
+          "mu_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mu Bps"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "one_time_rappen": {
+            "default": 0,
+            "title": "One Time Rappen",
+            "type": "integer"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/CostImpactReason"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/CostImpactRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "ter_bps": {
+            "default": 0,
+            "title": "Ter Bps",
+            "type": "number"
+          },
+          "ter_coverage_bps": {
+            "default": 0,
+            "title": "Ter Coverage Bps",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "transaction_cost_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transaction Cost Bps"
+          },
+          "transaction_costs_recorded": {
+            "default": false,
+            "title": "Transaction Costs Recorded",
+            "type": "boolean"
+          },
+          "v0_rappen": {
+            "default": 0,
+            "title": "V0 Rappen",
+            "type": "integer"
+          },
+          "vat_rate_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vat Rate Bps"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "title"
+        ],
+        "title": "CostImpactOverTime",
+        "type": "object"
+      },
+      "CostImpactReason": {
+        "properties": {
+          "reason_code": {
+            "title": "Reason Code",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason_code",
+          "text"
+        ],
+        "title": "CostImpactReason",
+        "type": "object"
+      },
+      "CostImpactRow": {
+        "description": "H-314 W4-3: eine Zeile der Kostenwirkung ueber die Zeit (Rappen bzw. Hundertstel-bp).",
+        "properties": {
+          "cells": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "difference_rappen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difference Rappen"
+          },
+          "gross_rappen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gross Rappen"
+          },
+          "net_rappen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Rappen"
+          },
+          "paid_costs_rappen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid Costs Rappen"
+          },
+          "riy_bps_x100": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Riy Bps X100"
+          },
+          "years": {
+            "title": "Years",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "years"
+        ],
+        "title": "CostImpactRow",
         "type": "object"
       },
       "CostItem": {
@@ -10866,9 +11716,335 @@
               }
             ],
             "title": "Platform Fee Bps"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeeScheduleInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "title": "FeeAgreementInput",
+        "type": "object"
+      },
+      "FeeScheduleInput": {
+        "additionalProperties": false,
+        "description": "H-324 P1-1 (d): Gebuehrenstaffel (H-314 §2). Stufen ``[bis_rappen|null,\nbps]`` (letzte offen), Minimum und Pauschale in Rappen. Die inhaltliche\nPruefung (FEE_SCHEDULE_INVALID) macht ``core.fee_agreement`` -- eine Regel.",
+        "properties": {
+          "applies_to": {
+            "enum": [
+              "management_fee_bps",
+              "default_advisory_fee_bps"
+            ],
+            "title": "Applies To",
+            "type": "string"
+          },
+          "currency": {
+            "default": "CHF",
+            "maxLength": 3,
+            "minLength": 3,
+            "title": "Currency",
+            "type": "string"
+          },
+          "flat_fee_rappen": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flat Fee Rappen"
+          },
+          "minimum_fee_rappen": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum Fee Rappen"
+          },
+          "mode": {
+            "enum": [
+              "marginal",
+              "whole"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "tiers": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Tiers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "applies_to",
+          "mode",
+          "tiers"
+        ],
+        "title": "FeeScheduleInput",
+        "type": "object"
+      },
+      "FeeSchedulePreviewRequest": {
+        "additionalProperties": false,
+        "description": "H-324 P1-1 (d): Vorschau der Staffel fuer einen Beispielbetrag (Admin).",
+        "properties": {
+          "amount_rappen": {
+            "maximum": 10000000000000.0,
+            "minimum": 1.0,
+            "title": "Amount Rappen",
+            "type": "integer"
+          },
+          "fee_agreement": {
+            "title": "Fee Agreement",
+            "type": "object"
+          }
+        },
+        "required": [
+          "fee_agreement",
+          "amount_rappen"
+        ],
+        "title": "FeeSchedulePreviewRequest",
+        "type": "object"
+      },
+      "FeeSchedulePreviewResponse": {
+        "properties": {
+          "effective_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Bps"
+          },
+          "fee_rappen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Rappen"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "tiers_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tiers Text"
+          },
+          "valid": {
+            "title": "Valid",
+            "type": "boolean"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "valid"
+        ],
+        "title": "FeeSchedulePreviewResponse",
+        "type": "object"
+      },
+      "FeeScheduleSummary": {
+        "description": "H-314 W4-3: vereinbarte Gebuehrenstaffel samt Kundentext.",
+        "properties": {
+          "applies_to": {
+            "title": "Applies To",
+            "type": "string"
+          },
+          "currency": {
+            "default": "CHF",
+            "title": "Currency",
+            "type": "string"
+          },
+          "effective_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Bps"
+          },
+          "fee_rappen": {
+            "default": 0,
+            "title": "Fee Rappen",
+            "type": "integer"
+          },
+          "flat_fee_rappen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flat Fee Rappen"
+          },
+          "minimum_fee_rappen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum Fee Rappen"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "texts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Texts",
+            "type": "array"
+          },
+          "tiers": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "title": "Tiers",
+            "type": "array"
+          },
+          "tiers_text": {
+            "default": "",
+            "title": "Tiers Text",
+            "type": "string"
+          },
+          "whole_drop_limits_rappen": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Whole Drop Limits Rappen",
+            "type": "array"
+          },
+          "whole_drops": {
+            "items": {
+              "$ref": "#/components/schemas/FeeScheduleWholeDrop"
+            },
+            "title": "Whole Drops",
+            "type": "array"
+          }
+        },
+        "required": [
+          "mode",
+          "applies_to"
+        ],
+        "title": "FeeScheduleSummary",
+        "type": "object"
+      },
+      "FeeScheduleWholeDrop": {
+        "description": "H-340 C-H340-02: belegter Sprung der effektiven Gebuehr (ohne MWST, gerundet).",
+        "properties": {
+          "fee_above_rappen": {
+            "title": "Fee Above Rappen",
+            "type": "integer"
+          },
+          "fee_at_rappen": {
+            "title": "Fee At Rappen",
+            "type": "integer"
+          },
+          "limit_rappen": {
+            "title": "Limit Rappen",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "limit_rappen",
+          "fee_at_rappen",
+          "fee_above_rappen"
+        ],
+        "title": "FeeScheduleWholeDrop",
         "type": "object"
       },
       "FinalizeRequest": {
@@ -18760,6 +19936,30 @@
             "title": "Asset Class",
             "type": "string"
           },
+          "beta_as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stichtag des Betas (YYYY-MM-DD).",
+            "title": "Beta As Of"
+          },
+          "beta_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Quelle des Betas (Pflicht mit Beta).",
+            "title": "Beta Source"
+          },
           "climate_benchmark": {
             "anyOf": [
               {
@@ -18849,6 +20049,20 @@
               }
             ],
             "title": "Duration Years X10"
+          },
+          "equity_beta_x100": {
+            "anyOf": [
+              {
+                "maximum": 500.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Aktien-Beta x100 (z.B. 115 = 1.15); None = nicht erfasst (Sektor-/Fondsregel).",
+            "title": "Equity Beta X100"
           },
           "esg_rating": {
             "anyOf": [
@@ -21321,6 +22535,28 @@
             "title": "Asset Class",
             "type": "string"
           },
+          "beta_as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Beta As Of"
+          },
+          "beta_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Beta Source"
+          },
           "climate_benchmark": {
             "anyOf": [
               {
@@ -21416,6 +22652,17 @@
               }
             ],
             "title": "Duration Years X10"
+          },
+          "equity_beta_x100": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Equity Beta X100"
           },
           "esg_data_seed_fields": {
             "items": {
@@ -23547,6 +24794,30 @@
             ],
             "title": "Asset Class"
           },
+          "beta_as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stichtag des Betas (YYYY-MM-DD).",
+            "title": "Beta As Of"
+          },
+          "beta_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Quelle des Betas (Pflicht mit Beta).",
+            "title": "Beta Source"
+          },
           "climate_benchmark": {
             "anyOf": [
               {
@@ -23642,6 +24913,20 @@
               }
             ],
             "title": "Duration Years X10"
+          },
+          "equity_beta_x100": {
+            "anyOf": [
+              {
+                "maximum": 500.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Aktien-Beta x100 (z.B. 115 = 1.15); None = nicht erfasst (Sektor-/Fondsregel).",
+            "title": "Equity Beta X100"
           },
           "esg_rating": {
             "anyOf": [
@@ -27760,6 +29045,74 @@
           "vat_status"
         ],
         "title": "SideFeeInput",
+        "type": "object"
+      },
+      "StrategyBacktestResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "annual_table": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestAnnualTableOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "comparison": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestComparisonOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fee_schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestFeeScheduleOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mandate_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mandate Id"
+          },
+          "relative_metrics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestRelativeMetricsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "windows": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestWindowsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "StrategyBacktestResponse",
         "type": "object"
       },
       "StrategyOptionCoverage": {
@@ -35780,6 +37133,53 @@
         "summary": "Reject Dual Control Request",
         "tags": [
           "Vier-Augen"
+        ]
+      }
+    },
+    "/admin/fee-schedule/preview": {
+      "post": {
+        "description": "H-324 P1-1 (d): Pruefung (dieselbe Regel wie beim Speichern,\nFEE_SCHEDULE_INVALID) und effektiver Satz fuer einen Beispielbetrag --\ngerechnet von ``core.fee_schedule`` (eine Rechenstelle, keine im Browser).",
+        "operationId": "preview_fee_schedule_admin_fee_schedule_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeeSchedulePreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeeSchedulePreviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview Fee Schedule",
+        "tags": [
+          "Allokation"
         ]
       }
     },
@@ -44818,7 +46218,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/StrategyBacktestResponse"
+                }
               }
             },
             "description": "Successful Response"

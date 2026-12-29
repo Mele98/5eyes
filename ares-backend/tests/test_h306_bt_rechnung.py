@@ -31,7 +31,8 @@ def _daily_prices(SF, closes_by_day, *, currency="CHF"):
         for d, close in closes_by_day:
             for de in DE:
                 s.add(AssetClassPriceHistory(id=str(uuid.uuid4()), asset_class=de, price_date=d.isoformat(),
-                                             close_rappen=close, currency=currency, source="t",
+                                             close_rappen=close, currency=currency, source="backfill:SYN",
+                                             raw_close_rappen=close, provider="test", symbol="SYN", return_basis="TR", adjustment_as_of="2026-12-26T00:00:00",  # H-328: belegte Gesamtrendite
                                              created_at=t, updated_at=t))
         s.commit()
 
@@ -217,7 +218,8 @@ def test_bt05_daily_eur_mandate_with_chf_liquidity_has_no_sharpe(sf):
                 s.add(AssetClassPriceHistory(id=str(uuid.uuid4()), asset_class=de, price_date=d.isoformat(),
                                              close_rappen=10_000_000 + i * (300 if de != "Liquiditaet" else 5)
                                              + (2000 if i % 3 == 0 else 0),
-                                             currency="EUR" if de != "Liquiditaet" else "CHF", source="t",
+                                             currency="EUR" if de != "Liquiditaet" else "CHF", source="backfill:SYN",
+                                             provider="test", symbol="SYN", return_basis="TR", adjustment_as_of="2026-12-26T00:00:00",  # H-328: belegte Gesamtrendite
                                              created_at=t, updated_at=t))
         s.commit()
     _fx(sf, "EUR", [(d.isoformat(), 10000 + (i % 7) * 3) for i, d in enumerate(days)])
@@ -357,7 +359,9 @@ def test_bt07_insertion_order_does_not_decide(tmp_path):
     assert out[0]["soll"]["rebalanced"]["annual_returns_bps"] == out[1]["soll"]["rebalanced"]["annual_returns_bps"]
     conflicts = out[0]["fx_source_conflicts"]
     assert len(conflicts) == 11 and conflicts[0]["chosen_source"] == "src_a"  # alphabetisch erste
-    assert any("Widersprüchliche Wechselkurse" in w for w in out[0]["warnings"])
+    # H-337 A1: Kunde sieht den neutralen Satz, die Beratung die Quellen.
+    assert any("Wechselkurse aus mehreren Abrufen" in w and "src_a" not in w for w in out[0]["warnings"])
+    assert any("Widersprüchliche Wechselkurse" in n and "src_a" in n for n in out[0]["advisor_notes"])
 
 
 def test_bt07_backfill_beats_daily_and_equal_duplicates_are_no_conflict(sf):

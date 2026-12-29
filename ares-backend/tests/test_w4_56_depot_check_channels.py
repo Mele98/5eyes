@@ -180,20 +180,17 @@ def test_api_app_and_pdf_show_the_same_stored_sentences(stored):
     for line in expected:
         assert line in app, line
         assert " ".join(line.split()) in flat, line
-    # Bonitaetstabelle: gleiche Zeilen und Anteile in App und PDF.
-    # PK-06: im PDF entfaellt eine Zeile, die heute und in der Strategie 0 ist.
-    soll = credit.get("soll") or {}
-    shown = 0
-    for label, key in (("Investment Grade (AAA bis BBB)", "investment_grade_bps"),
-                       ("Kein Rating erfasst", "nicht_erfasst_bps")):
-        share = f"{credit['ist'][key] / 100:.1f} %"
-        assert label in app and share in app
-        if credit["ist"][key] or soll.get(key):
-            assert label in flat and share in flat
-            shown += 1
-        else:
-            assert f"{label} 0.0 %" not in flat
-    assert shown
+    # Bonitaetstabelle: gleiche Zeilen und Anteile in App und PDF -- Codex
+    # C-H333-07: die Serveranzeige (groesster Rest, Summe 100.0 %, ohne
+    # Gruppen ohne Betrag), nicht einzeln gerundete bp.
+    rows = credit["anzeige"]
+    assert rows and sum(round(float(r["heute"].split()[0]) * 10) for r in rows) == 1000
+    labels = {"Investment Grade (AAA bis BBB)", "High Yield (BB bis CCC)", "Ohne Rating (NR)", "Kein Rating erfasst"}
+    for row in rows:
+        assert row["label"] in app and row["label"] in flat
+        assert row["heute"] in app and row["heute"] in flat
+    for missing in labels - {r["label"] for r in rows}:
+        assert missing not in app and missing not in flat, missing
 
 
 def test_rating_column_in_app_and_pdf(stored):
@@ -204,7 +201,7 @@ def test_rating_column_in_app_and_pdf(stored):
     assert "Rating" in flat and "nicht erfasst" in flat
     main = (FRONTEND / "ares-main-12.js").read_text(encoding="utf-8")
     assert "'Rating:left'" in main and "p.credit_rating === 'nicht_erfasst' ? 'nicht erfasst'" in main
-    assert "if(typeof dcRenderKennzahlen==='function') dcRenderKennzahlen(data);" in main
+    assert "if(typeof dcRenderKennzahlen==='function') dcRenderKennzahlen(data, stress);" in main
 
 
 def test_stored_v3_rerenders_bit_identically(stored):
@@ -227,8 +224,9 @@ def test_tampered_cma_binding_is_rejected(stored):
 
 def _as_v2(analysis: dict) -> dict:
     legacy = copy.deepcopy(analysis)
-    for key in ("tracking_error_exante", "bond_credit_quality"):
+    for key in ("tracking_error_exante", "bond_credit_quality", "hypothetical_stress"):  # H-314 W4-1
         legacy["result"].pop(key)
+    legacy["result"].get("fund_characteristics", {}).pop("duration_coverage_bps", None)
     for row in legacy["result"]["top_positions"]:
         row.pop("credit_rating", None)
     # [INT] 3e: V3 bindet auch die Seitengebuehren (#1165) -- V2 hat keinen der

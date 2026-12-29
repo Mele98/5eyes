@@ -55,6 +55,34 @@ def largest_remainder(total: int, weights: Mapping[str, int], keys: Sequence[str
     Fehlende Schluessel zaehlen als Gewicht 0. Ist die Gewichtssumme 0, ist
     das Ergebnis lauter Nullen.
     """
+    # CI-1 (H-344): Schnellweg fuer reine nichtnegative ``int`` (Monte-Carlo-
+    # Heisspfad, Millionen Aufrufe je Lauf). ``_clean_nonnegative_int`` gibt
+    # fuer genau diese Eingaben den Wert unveraendert zurueck; alles andere
+    # (bool, None, float, negativ) nimmt den bisherigen Weg mit denselben
+    # Fehlermeldungen in derselben Reihenfolge (erst ``total``, dann die
+    # Gewichte; H-346 B3). Ohne fehlende Einheiten bleibt
+    # die Sortierung aus: sie verteilt dann nichts.
+    if type(total) is int and total >= 0:
+        clean = {key: weights.get(key, 0) for key in keys}
+        if all(type(w) is int and w >= 0 for w in clean.values()):
+            weight_sum = sum(clean.values())
+            if weight_sum <= 0 or total == 0:
+                return {key: 0 for key in keys}
+            if len(clean) == len(keys):  # Schluessel eindeutig: Index = Position
+                result = {}
+                ranked = []
+                for index, key in enumerate(keys):
+                    weight = clean[key]
+                    result[key], remainder = divmod(total * weight, weight_sum)
+                    ranked.append((-remainder, -weight, index, key))
+                missing = total - sum(result.values())
+                if missing:
+                    # Gleiche Ordnung wie unten (Rest, Gewicht, Position); der
+                    # Index ist eindeutig, der Schluessel wird nie verglichen.
+                    ranked.sort()
+                    for entry in ranked[:missing]:
+                        result[entry[3]] += 1
+                return result
     total = _clean_nonnegative_int(total, what="Betrag")
     clean = {key: _clean_nonnegative_int(weights.get(key, 0), what=f"Gewicht {key}") for key in keys}
     weight_sum = sum(clean.values())
@@ -69,6 +97,25 @@ def largest_remainder(total: int, weights: Mapping[str, int], keys: Sequence[str
     order = sorted(keys, key=lambda k: (-remainders[k], -clean[k], position[k]))
     for key in order[:missing]:
         result[key] += 1
+    return result
+
+
+def largest_remainder_visible(total: int, weights: Mapping[str, int], keys: Sequence[str]) -> dict[str, int]:
+    """Wie ``largest_remainder``, aber jede Klasse mit Gewicht > 0 erhaelt
+    mindestens 1 Einheit (H-342 N-P1-2: ein Anteil > 0 verschwindet nie, und ein
+    Teil heisst damit nie «alles»). Die Einheiten dafuer gibt die jeweils
+    groesste Klasse ab; die Summe bleibt exakt. Hat ``total`` weniger Einheiten
+    als Klassen mit Gewicht > 0, bleibt das Ergebnis von ``largest_remainder``."""
+    result = largest_remainder(total, weights, keys)
+    positive = [key for key in keys if int(weights.get(key, 0) or 0) > 0]
+    if len(positive) > int(total or 0):
+        return result
+    position = {key: index for index, key in enumerate(keys)}
+    for key in positive:
+        if result[key] == 0:
+            donor = max(positive, key=lambda k: (result[k], -position[k]))
+            result[donor] -= 1
+            result[key] = 1
     return result
 
 
@@ -98,6 +145,15 @@ def outside_band(value_rappen: int, total_rappen: int, min_bps: int, max_bps: in
     ``value`` und ``total`` wie fuer die Gewichte: negative Werte zaehlen 0.
     Ohne positives Total ist jedes Gewicht 0 (wie bisher).
     """
+    if type(value_rappen) is int and type(total_rappen) is int and type(min_bps) is int and type(max_bps) is int:
+        # CI-1 (H-344): Schnellweg fuer reine ``int`` -- dieselbe Rechnung ohne
+        # die Umwandlungen, die fuer ``int`` nichts aendern.
+        value = value_rappen if value_rappen > 0 else 0
+        total = total_rappen if total_rappen > 0 else 0
+        scaled = value * BPS_TOTAL
+        if total <= 0:
+            scaled, total = 0, 1
+        return scaled < min_bps * total or scaled > max_bps * total
     value = max(0, int(value_rappen or 0))
     total = max(0, int(total_rappen or 0))
     scaled = value * BPS_TOTAL
@@ -112,5 +168,6 @@ __all__ = [
     "apportion_rappen",
     "apportion_weights_bps",
     "largest_remainder",
+    "largest_remainder_visible",
     "outside_band",
 ]

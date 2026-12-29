@@ -6,6 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, computed_fie
 from typing import Any, Optional, Literal
 from schemas.common import BaseResponse, PERSISTABLE_INT_MAX
 from schemas.allocation import AllocationPreferencesPayload, LiveRebalancingResponse
+from core.customer_terms import equity_beta_error_text
+from core.product_beta import EQUITY_BETA_MAX_X100, EquityBetaFormatError, parse_equity_beta
 
 
 # ---------------------------------------------------------------------------
@@ -1065,7 +1067,7 @@ def format_validation_error_de(exc: ValidationError) -> str:
 _CSV_SWISS_DATE = re.compile(r"^(\d{1,2})\.(\d{1,2})\.(\d{4})$")
 _CSV_PERCENT = re.compile(r"^(\d+(?:[.,]\d+)?)\s*%$")
 _CSV_INTEGER = re.compile(r"^[+-]?\d+$")
-CSV_IMPORT_DATE_FIELDS = ("ter_as_of", "nav_as_of")
+CSV_IMPORT_DATE_FIELDS = ("ter_as_of", "nav_as_of", "beta_as_of")
 CSV_IMPORT_BPS_FIELDS = ("ter_bps", "retrocession_bps", "suitability_max_position_bps")
 
 
@@ -1101,6 +1103,14 @@ def normalize_csv_import_formats(row: dict) -> list[str]:
             "oder ein Prozentwert mit Prozentzeichen (0.20%), höchstens zwei Nachkommastellen."
         )
         row.pop(field)
+    # H-332: Spalte ``equity_beta`` nur dezimal (1.30, 1,30; 1 = 1.00), derselbe
+    # Parser wie das Formular (core.product_beta) -> equity_beta_x100.
+    if "equity_beta" in row:
+        value = row.pop("equity_beta")
+        try:
+            row["equity_beta_x100"] = parse_equity_beta(value)
+        except EquityBetaFormatError as exc:
+            errors.append(f"equity_beta: {equity_beta_error_text(exc.kind, exc.value)}")
     return errors
 
 
@@ -1277,6 +1287,11 @@ def master_data_consistency_errors(fields: dict) -> list[str]:
         errors.append("hedge_currency ist nur bei abgesicherten Anteilsklassen (is_hedged=true) zulaessig")
     if fields.get("ter_as_of") and fields.get("ter_bps") is None:
         errors.append("ter_as_of ohne ter_bps: Stichtag nur zusammen mit einer TER erfassen")
+    # H-314 W4-1: ein erfasstes Beta braucht seine Quelle; Quelle/Stichtag nie ohne Beta.
+    if fields.get("equity_beta_x100") is not None and not fields.get("beta_source"):
+        errors.append("beta_source ist Pflicht, sobald ein Beta (equity_beta_x100) erfasst ist")
+    if (fields.get("beta_source") or fields.get("beta_as_of")) and fields.get("equity_beta_x100") is None:
+        errors.append("beta_source/beta_as_of nur zusammen mit einem Beta (equity_beta_x100) erfassen")
     return errors
 
 
@@ -1357,6 +1372,25 @@ class _ProductMasterDataFields(BaseModel):
     None = nicht erfasst. Validierung: Abschnitt "AUDIT-2026-11 P1" oben.
     Die Auswahl-/Scoring-Logik liest diese Felder in P1 nicht (P13).
     """
+
+    @model_validator(mode="before")
+    @classmethod
+    def _equity_beta_decimal(cls, data):
+        """H-332: Formular (und CSV) liefern das Beta als Dezimaltext
+        ``equity_beta`` (1.30, 1,30; 1 = 1.00) -- derselbe Parser wie der
+        CSV-Import (core.product_beta). Die API kann weiter ganzzahlig
+        ``equity_beta_x100`` senden, aber nie beides."""
+        if not isinstance(data, dict) or "equity_beta" not in data:
+            return data
+        data = dict(data)
+        raw = data.pop("equity_beta")
+        if data.get("equity_beta_x100") is not None:
+            raise ValueError("equity_beta und equity_beta_x100 nicht gleichzeitig senden")
+        try:
+            data["equity_beta_x100"] = parse_equity_beta(raw)
+        except EquityBetaFormatError as exc:
+            raise ValueError(equity_beta_error_text(exc.kind, exc.value)) from None
+        return data
     domicile: Optional[str] = Field(
         default=None, description="Fondsdomizil, ISO 3166-1 alpha-2 (z.B. 'IE', 'LU')."
     )
@@ -1416,6 +1450,13 @@ class _ProductMasterDataFields(BaseModel):
     )
     has_gating: Optional[bool] = Field(default=None, description="Gating/Ruecknahmebeschraenkung moeglich.")
     gating_terms: Optional[str] = Field(default=None, description="Gating-Bedingungen (Freitext, optional).")
+    # H-314 W4-1: erfasstes Aktien-Beta fuer den Titelstress (None = nicht erfasst).
+    equity_beta_x100: Optional[int] = Field(
+        default=None, ge=0, le=EQUITY_BETA_MAX_X100,
+        description="Aktien-Beta x100 (z.B. 115 = 1.15); None = nicht erfasst (Sektor-/Fondsregel).",
+    )
+    beta_source: Optional[str] = Field(default=None, description="Quelle des Betas (Pflicht mit Beta).")
+    beta_as_of: Optional[str] = Field(default=None, description="Stichtag des Betas (YYYY-MM-DD).")
 
     @field_validator("domicile", mode="before")
     @classmethod
@@ -1463,7 +1504,12 @@ class _ProductMasterDataFields(BaseModel):
     def _validate_ter_as_of(cls, v):
         return normalize_as_of_date(v, field_name="ter_as_of")
 
-    @field_validator("ter_source", "retrocession_source", mode="before")
+    @field_validator("beta_as_of", mode="before")
+    @classmethod
+    def _validate_beta_as_of(cls, v):
+        return normalize_as_of_date(v, field_name="beta_as_of")
+
+    @field_validator("ter_source", "retrocession_source", "beta_source", mode="before")
     @classmethod
     def _validate_sources(cls, v, info):
         return normalize_source(v, field_name=info.field_name)
@@ -1718,6 +1764,10 @@ class ProductResponse(BaseResponse):
     notice_period_days: Optional[int] = None
     has_gating: Optional[bool] = None
     gating_terms: Optional[str] = None
+    # H-314 W4-1: Aktien-Beta (None = nicht erfasst).
+    equity_beta_x100: Optional[int] = None
+    beta_source: Optional[str] = None
+    beta_as_of: Optional[str] = None
     is_active: int
     # 2026-08-05 (Fondsuniversum): NULL = globaler/geteilter Katalog,
     # gesetzt = privater Fonds dieses Tenants (server-derived, siehe

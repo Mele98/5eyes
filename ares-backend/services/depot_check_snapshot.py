@@ -28,6 +28,13 @@ ante (``tracking_error_exante``) und bindet in ``inputs`` die verwendeten
 Kapitalmarktannahmen (``cma_hash`` ueber den Inhalt der CMA-Zeile samt
 Korrelation, ``correlation_matrix_digest``). Versionen 1 und 2 bleiben lesbar;
 ihre Antwort zeigt beide Kennzahlen als «für diesen Depotcheck nicht berechnet».
+
+H-314 W4-1 (ebenfalls Version 3): das Ergebnis traegt ``hypothetical_stress``
+(Faktorschocks H1-H6, Titelstress) und ``fund_characteristics.duration_coverage_bps``;
+``inputs`` binden ``hypothetical_stress_catalog_hash`` (Katalog) und
+``chf_event_windows_hash`` (Fenster E1/E2), der Stress-Input die damit
+gerechneten CHF-Ereignisse (``chf_events``). Versionen 1 und 2 zeigen den
+Block als «für diesen Stand nicht berechnet».
 """
 from __future__ import annotations
 
@@ -47,6 +54,7 @@ from core.fee_agreement import SIDE_BENCHMARK, SideFeeInvalid, depot_cost_compar
 from core.reason_codes import DomainError
 from services.depot_check import _select_latest_run, compute_depot_check, has_external_holdings, provider_fee_depots_valued
 from services.depot_check import IST_STATUS_COMPLETE, depot_check_view, fixed_reserve_notes, ist_bucket_display
+from services.depot_check import hypothetical_stress_catalog_hash, soll_event_basis  # H-314 W4-1
 from services.holdings_valuation import (
     ValuationError,
     ValuationProjection,
@@ -62,6 +70,7 @@ from services.depot_snapshot import (
     _canonical,
     _sha256,
     compute_ist_stress,
+    ist_chf_events,
     verify_depot_snapshot,
     verify_persisted_depot_snapshot,
 )
@@ -95,7 +104,10 @@ _INPUT_KEYS_V2 = (
 _SIDE_FEE_INPUT_KEYS = ("side_fees", "side_fees_hash")
 # H-314 W4-5: CMA des Tracking Errors (None, wenn kein TE gerechnet wurde).
 _CMA_INPUT_KEYS = ("cma_hash", "correlation_matrix_digest")
-_INPUT_KEYS = _INPUT_KEYS_V2 + _SIDE_FEE_INPUT_KEYS + _CMA_INPUT_KEYS
+# H-314 W4-1: Katalog der Faktorschocks (Ergebnisblock ``hypothetical_stress``)
+# und Fenster der CHF-Ereignisse (E1/E2 im gebundenen ``stress``).
+_HYPO_INPUT_KEYS = ("hypothetical_stress_catalog_hash", "chf_event_windows_hash")
+_INPUT_KEYS = _INPUT_KEYS_V2 + _SIDE_FEE_INPUT_KEYS + _CMA_INPUT_KEYS + _HYPO_INPUT_KEYS
 _INPUT_KEYS_BY_VERSION = {
     DEPOT_CHECK_ANALYSIS_VERSION_V2: _INPUT_KEYS_V2,
     DEPOT_CHECK_ANALYSIS_VERSION: _INPUT_KEYS,
@@ -111,8 +123,9 @@ _INPUT_KEYS_BY_VERSION = {
 V3_DISPLAY_FIELDS = ("depot_basis", "ist_anzeige", "band_hinweise")
 #: H-314: Kennzahlen, die erst ab Version 3 im Ergebnis stehen.
 _V3_RESULT_BLOCKS = (
-    ("bond_credit_quality", _terms.CREDIT_QUALITY_TITLE),
-    ("tracking_error_exante", _terms.TE_EXANTE_TITLE),
+    ("bond_credit_quality", _terms.CREDIT_QUALITY_TITLE, None),
+    ("tracking_error_exante", _terms.TE_EXANTE_TITLE, None),
+    ("hypothetical_stress", _terms.HYPO_STRESS_TITLE, _terms.HYPO_STRESS_NOT_COMPUTED_REASON),
 )
 # Text wie bisher im PDF-Fallback (routers/pdf_reports.py).
 COST_PENDING_NOTE = "Kostenausweis ist fuer diese Empfehlung noch nicht verfuegbar."
@@ -132,7 +145,11 @@ _INPUT_LABELS = (
     ("stress_catalog_hash", "Stresskatalog"),
     ("side_fees_hash", "Gebühren je Vergleichsseite"),
 )
-_INPUT_LABELS_V3 = _INPUT_LABELS + (("cma_hash", "Kapitalmarktannahmen"),)
+_INPUT_LABELS_V3 = _INPUT_LABELS + (
+    ("cma_hash", "Kapitalmarktannahmen"),
+    ("hypothetical_stress_catalog_hash", "Katalog der hypothetischen Szenarien"),
+    ("chf_event_windows_hash", "Fenster der Franken-Ereignisse"),
+)
 _IDENTITY_KEYS = (
     "analysis_snapshot_id", "analysis_version", "snapshot_id", "snapshot_hash",
     "as_of", "result_hash", "target_allocation_id", "recommendation_run_id",
@@ -213,7 +230,8 @@ def capture_depot_check_inputs(
     """
     from services import backtest_stress
 
-    stress_full = backtest_stress.gated_stress_replays(db, mandate, gate) or {}
+    stress_full = backtest_stress.gated_stress_replays(
+        db, mandate, gate, event_basis=soll_event_basis(db, mandate)) or {}  # H-314 W4-1
     stress = {
         "scenarios": list(stress_full.get("scenarios") or []),
         "warning": stress_full.get("warning"),
@@ -224,6 +242,8 @@ def capture_depot_check_inputs(
         "currency_note": stress_full.get("currency_note"),
         "unavailable_scenarios": list(stress_full.get("unavailable_scenarios") or []),
         "fx_basis": list(stress_full.get("fx_basis") or []),
+        # H-314 W4-1: CHF-Ereignisse E1/E2 der SOLL-Gewichtung (mit Grund, wenn nicht ausweisbar).
+        "chf_events": stress_full.get("chf_events"),
     }
     cost = _cost_disclosure_or_pending(db, mandate, turnover_basis)
     benchmark = _benchmark_reference(db, mandate)
@@ -241,6 +261,8 @@ def capture_depot_check_inputs(
     inputs["side_fees"] = json.loads(_canonical(_side_fees_input(db, mandate)))
     inputs["side_fees_hash"] = _sha256(inputs["side_fees"])
     inputs.update(cma_binding_of({"tracking_error_exante": cma_binding or {}}))
+    inputs["hypothetical_stress_catalog_hash"] = hypothetical_stress_catalog_hash()
+    inputs["chf_event_windows_hash"] = backtest_stress.chf_event_windows_hash()
     return inputs
 
 
@@ -272,6 +294,8 @@ def _verify_inputs(inputs, *, version: str = DEPOT_CHECK_ANALYSIS_VERSION, resul
         raise DepotCheckAnalysisIntegrityError(
             "Gebundene Kapitalmarktannahmen widersprechen dem Tracking Error des Ergebnisses."
         )
+    if version == DEPOT_CHECK_ANALYSIS_VERSION:
+        _verify_hypothetical_binding(inputs, result)
     if not isinstance(inputs["cost_disclosure"], dict):
         raise DepotCheckAnalysisIntegrityError("Gebundener Kostenausweis fehlt.")
     for part, digest in (
@@ -290,6 +314,19 @@ def _verify_inputs(inputs, *, version: str = DEPOT_CHECK_ANALYSIS_VERSION, resul
         date.fromisoformat(str(inputs["captured_on"]))
     except ValueError as exc:
         raise DepotCheckAnalysisIntegrityError("Stand der Depot-Check-Inputs ist ungueltig.") from exc
+
+
+def _verify_hypothetical_binding(inputs: Mapping, result) -> None:
+    """H-314 W4-1: Katalog-Hash des Ergebnisblocks und Fenster der gebundenen
+    CHF-Ereignisse muessen zu den gebundenen Hashes passen."""
+    block = (result or {}).get("hypothetical_stress") or {}
+    if block.get("katalog_hash") != inputs["hypothetical_stress_catalog_hash"]:
+        raise DepotCheckAnalysisIntegrityError(
+            "Gebundener Katalog der hypothetischen Szenarien widerspricht dem Ergebnis.")
+    for events in ((inputs.get("stress") or {}).get("chf_events"), block.get("ist_chf_events")):
+        if events is not None and events.get("windows_hash") != inputs["chf_event_windows_hash"]:
+            raise DepotCheckAnalysisIntegrityError(
+                "Gebundene Fenster der Franken-Ereignisse widersprechen dem Stress-Input.")
 
 
 def bound_inputs_note(analysis: dict, live_inputs: dict) -> str | None:
@@ -326,6 +363,7 @@ def build_depot_check_analysis(
     result = compute_depot_check(db, mandate, holdings_snapshot=snapshot)
     # Wie GET /depot-check: Status der HouseMatrix-Referenz gehoert zum Ergebnis.
     result["house_matrix_benchmark"] = resolve_depotcheck_benchmark(db, mandate).public()
+    _bind_ist_chf_events(db, snapshot, result)
     result = json.loads(_canonical(result))
     run = _select_latest_run(db, mandate)
     body = {
@@ -346,6 +384,17 @@ def build_depot_check_analysis(
     }
     analysis_hash = _sha256(body)
     return {**body, "analysis_hash": analysis_hash, "analysis_snapshot_id": f"dca-{analysis_hash[:24]}"}
+
+
+def _bind_ist_chf_events(db: Session, snapshot: dict, result: dict) -> None:
+    """H-332: IST-E1/E2 mit den Stichtagskursen (samt Quelle) dieser Speicherung
+    binden -- ein gespeichertes PDF rechnet sie nie mit spaeteren Kursen nach.
+    Beta: das gebundene IST-Beta des Faktorschock-Blocks (H-322 P1-3)."""
+    block = result.get("hypothetical_stress")
+    if not isinstance(block, dict):
+        return
+    coverage = ((block.get("ist") or {}).get("coverage") or {})
+    block["ist_chf_events"] = ist_chf_events(db, snapshot, coverage.get("equity_beta_x10000"))
 
 
 def verify_depot_check_analysis(analysis) -> dict:
@@ -380,9 +429,9 @@ def public_depot_check_payload(analysis: dict) -> dict:
         payload["cost_comparison"] = bound_cost_comparison(analysis["inputs"])  # H-316
     # H-314: aeltere Versionen haben die Kennzahlen nicht -- ausdruecklich
     # «nicht berechnet», nie nachgerechnet (nur Antwort, Ergebnis unveraendert).
-    for key, title in _V3_RESULT_BLOCKS:
+    for key, title, reason in _V3_RESULT_BLOCKS:
         if key not in payload:
-            payload[key] = not_computed_block(title)
+            payload[key] = not_computed_block(title, reason)
     # Integration 4a: Anzeigefelder von #1167 fuer aeltere Analysen aus dem
     # gespeicherten Ergebnis (wie das PDF), nur in der Antwort.
     for key, value in stored_display_fields(analysis["result"], analysis.get("currency")).items():
@@ -410,9 +459,9 @@ def stored_display_fields(result: Mapping, currency=None) -> dict:
     }
 
 
-def not_computed_block(title: str) -> dict:
+def not_computed_block(title: str, reason: str | None = None) -> dict:
     """Kennzahl eines Depot-Checks vor Version 3: «für diesen Depotcheck nicht berechnet»."""
-    return {"status": "nicht_berechnet", "reason_code": None, "texte": [_terms.not_computed_line(title)]}
+    return {"status": "nicht_berechnet", "reason_code": None, "texte": [_terms.not_computed_line(title, reason)]}
 
 
 # --- Persistenz (append-only Tabelle depot_check_analysis_snapshots) --------
@@ -564,7 +613,21 @@ def analysis_ist_stress(db: Session, mandate: Mandate, analysis: dict) -> dict |
     snapshot = stored_snapshot_for_analysis(db, mandate, analysis)
     if snapshot is None:
         return None
-    return compute_ist_stress(snapshot, StressFx(db, snapshot["currency"]))
+    # H-322 P1-3: das IST-Beta von E1/E2 ist in der Analyse gebunden (Faktorschock-
+    # Block, Version 3) und wird nie live aus den Produkten nachgerechnet. Aeltere
+    # Versionen kennen E1/E2 nicht: ohne db keine Ereignisse (unveraendert).
+    block = (analysis.get("result") or {}).get("hypothetical_stress")
+    if block is None:
+        return compute_ist_stress(snapshot, StressFx(db, snapshot["currency"]))
+    if "ist_chf_events" in block:  # H-332: E1/E2 samt Stichtagskursen gebunden
+        out = compute_ist_stress(snapshot, StressFx(db, snapshot["currency"]))
+        if block["ist_chf_events"] is not None:
+            out["chf_events"] = block["ist_chf_events"]
+            out["chf_events_hash"] = _sha256(out["chf_events"])
+        return out
+    ist_coverage = (block.get("ist") or {}).get("coverage") or {}
+    return compute_ist_stress(snapshot, StressFx(db, snapshot["currency"]), db=db,
+                              chf_event_beta_x10000=ist_coverage.get("equity_beta_x10000"))
 
 
 def assert_depot_rows_complete(projection: ValuationProjection) -> None:

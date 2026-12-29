@@ -159,7 +159,9 @@ def test_response_schema_and_pdf_carry_the_three_amounts():
 
     styles = build_styles()
     flowables = build_vat_flowables(payload, styles, currency="CHF")
-    table = next(f for f in flowables if hasattr(f, "_cellvalues"))
+    # H-324 P2-5: Titel, Tabelle und Hinweis stehen zusammen (KeepTogether).
+    flat_flow = [inner for f in flowables for inner in (getattr(f, "_content", None) or [f])]
+    table = next(f for f in flat_flow if hasattr(f, "_cellvalues"))
     text = [[getattr(cell, "text", cell) for cell in row] for row in table._cellvalues]
     assert text[0] == ["Dienstleistungskosten", "Netto (exkl. MWST)", "MWST 8.10 %", "Brutto (inkl. MWST)"]
     flat = " | ".join(str(cell).replace("’", "'").replace(" ", " ").replace(" ", " ") for row in text[1:] for cell in row)

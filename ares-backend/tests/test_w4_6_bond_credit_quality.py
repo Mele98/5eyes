@@ -16,6 +16,8 @@ Betraegen (Bruchrechnung), nicht ueber die Produktfunktion.
 """
 from __future__ import annotations
 
+import re
+
 from fractions import Fraction
 
 import pytest
@@ -200,3 +202,98 @@ def test_stale_soll_hides_the_soll_distribution(oracle_block):
 def test_rating_values_match_the_product_schema():
     from schemas.review import _CREDIT_RATINGS
     assert dc.RATING_CLASSES == _CREDIT_RATINGS
+
+
+def _credit(ist_amounts, ratings, soll_amounts=None):
+    from services import depot_check as dc
+
+    result = {"ist_bewertung_status": dc.IST_STATUS_COMPLETE, "total_advisory_wealth_rappen": sum(ist_amounts.values())}
+    return dc._credit_quality_block(result, ist_amounts, soll_amounts or {}, ratings, 0)
+
+
+def _cells(block, side="heute"):
+    return [(r["gruppe"], r[side]) for r in block["anzeige"]]
+
+
+def test_credit_sentence_and_table_drop_zero_groups():
+    """H-332 (Koordinator 27.12.): keine Nullanteile in Satz und Tabelle (API,
+    App, PDF lesen dieselben Texte und Zeilen). Ohne Anteil «ohne Rating» bzw.
+    «nicht erfasst» entfaellt der Satzteil ganz."""
+    block = _credit({"a": 100_000}, {"a": "AA"}, {"a": 100_000})
+    assert block["texte"][0] == "Bonität der Obligationen (gemäss erfasstem Rating): 100.0 % Investment Grade."
+    assert [(r["gruppe"], r["heute"], r["strategie"]) for r in block["anzeige"]] == [
+        ("investment_grade", "100.0 %", "100.0 %")]
+    assert not re.search(r"(?<![\d.])0\.0 %", block["texte"][0]) and "ohne Rating" not in block["texte"][0]
+    mixed = _credit({"a": 60_000, "b": 40_000}, {"a": "AA", "b": "BB"}, {"a": 100_000})
+    assert mixed["texte"][0].endswith(": 60.0 % Investment Grade, 40.0 % High Yield.")
+    assert [(r["gruppe"], r["heute"], r["strategie"]) for r in mixed["anzeige"]] == [
+        ("investment_grade", "60.0 %", "100.0 %"), ("high_yield", "40.0 %", "0.0 %")]
+
+
+def test_credit_tiny_share_reads_below_one_tenth():
+    """Grenzfall: Anteil > 0, aber < 0.05 % -> «< 0.1 %», der Rest nie «100.0 %»;
+    ohne Strategie steht das Zeichen vom Server."""
+    from core.customer_terms import CREDIT_NO_STRATEGY_VALUE
+
+    block = _credit({"a": 9_999_900, "b": 100}, {"a": "AA"})  # b ohne Rating: 0.001 %
+    assert block["texte"][0] == ("Bonität der Obligationen (gemäss erfasstem Rating): > 99.9 % Investment Grade, "
+                                 "für < 0.1 % ist kein Rating erfasst.")
+    assert [(r["gruppe"], r["heute"], r["strategie"]) for r in block["anzeige"]] == [
+        ("investment_grade", "> 99.9 %", CREDIT_NO_STRATEGY_VALUE),
+        ("nicht_erfasst", "< 0.1 %", CREDIT_NO_STRATEGY_VALUE)]
+    tiny = _credit({"a": 10**9, "b": 1}, {"a": "AA", "b": "BB"}, {"a": 10**9})
+    assert [(r["gruppe"], r["heute"], r["strategie"]) for r in tiny["anzeige"]] == [
+        ("investment_grade", "> 99.9 %", "100.0 %"), ("high_yield", "< 0.1 %", "0.0 %")]
+
+
+def _tenths(text):
+    return int(text.replace(" %", "").replace(".", ""))
+
+
+@pytest.mark.parametrize("amounts,ratings,expected", [
+    # H-342 N-P1-3: drei gleiche Positionen -> 33.4 / 33.3 / 33.3 (Summe 100.0 %)
+    ({"a": 100, "b": 100, "c": 100}, {"a": "AA", "b": "BB", "c": "NR"},
+     [("investment_grade", "33.4 %"), ("high_yield", "33.3 %"), ("nr", "33.3 %")]),
+    ({"a": 7, "b": 7, "c": 7}, {"a": "AAA", "b": "B", "c": "nicht_erfasst"},
+     [("investment_grade", "33.4 %"), ("high_yield", "33.3 %"), ("nicht_erfasst", "33.3 %")]),
+    # sechs gleiche Positionen auf vier Gruppen: 2/6, 2/6, 1/6, 1/6
+    ({k: 1 for k in "abcdef"}, {"a": "AA", "b": "A", "c": "BB", "d": "B", "e": "NR"},
+     [("investment_grade", "33.3 %"), ("high_yield", "33.3 %"), ("nr", "16.7 %"), ("nicht_erfasst", "16.7 %")]),
+])
+def test_credit_display_sums_to_exactly_100(amounts, ratings, expected):
+    """Anzeige in Zehntelprozent nach groesstem Rest aus den Rappen (wie #1166
+    ``credit_quality_view``): jede Spalte summiert sich auf genau 100.0 %."""
+    block = _credit(amounts, ratings, amounts)
+    assert _cells(block) == expected and _cells(block, "strategie") == expected
+    for side in ("heute", "strategie"):
+        assert sum(_tenths(r[side]) for r in block["anzeige"]) == 1000
+    assert block["texte"][0].split(": ", 1)[1].startswith(expected[0][1])
+    assert sum(block["ist"]["klassen_bps"].values()) == 10000  # Rechnung unveraendert
+
+
+def test_high_yield_sentence_only_with_high_yield():
+    """H-342 P2-6: «High Yield bedeutet …» nur, wenn ein Titel High Yield ist
+    (heute oder in der Strategie)."""
+    from core.customer_terms import CREDIT_HY_TEXT
+
+    assert CREDIT_HY_TEXT not in _credit({"a": 1, "b": 1}, {"a": "AA", "b": "NR"}, {"a": 1})["texte"]
+    assert CREDIT_HY_TEXT in _credit({"a": 1, "b": 1}, {"a": "AA", "b": "BB"})["texte"]
+    assert CREDIT_HY_TEXT in _credit({"a": 1}, {"a": "AA", "b": "CCC"}, {"b": 1})["texte"]  # nur Strategie
+
+
+def test_credit_rows_render_in_pdf_and_app_alike():
+    """PDF und App zeigen die Serverzeilen unveraendert, auch das Zeichen ohne
+    Strategie (H-342 P2-2: eine Quelle, kein Umschreiben in der App)."""
+    from core.customer_terms import CREDIT_NO_STRATEGY_VALUE
+    from services.pdf.components.depotcheck_soll import make_credit_quality_table
+    from tests.test_w4_56_depot_check_channels import _render_app
+
+    for soll in ({"a": 100_000}, None):
+        block = _credit({"a": 60_000, "b": 40_000}, {"a": "AA", "b": "BB"}, soll)
+        cells = [[str(c) for c in row] for row in make_credit_quality_table(block)._cellvalues[1:]]
+        assert cells == [[r["label"], r["heute"], r["strategie"]] for r in block["anzeige"]]
+        app = _render_app({"bond_credit_quality": block})
+        start = app.index("Strategie") + 1
+        assert app[start:start + 3 * len(block["anzeige"])] == [
+            text for r in block["anzeige"] for text in (r["label"], r["heute"], r["strategie"])]
+    assert cells[0][2] == CREDIT_NO_STRATEGY_VALUE == "—"

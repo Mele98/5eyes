@@ -119,6 +119,7 @@ from core.risk_parameter_set import ParameterSetMissing
 import json
 import logging
 from datetime import date, datetime, timezone
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
@@ -127,7 +128,9 @@ from sqlalchemy.orm import Session
 from models.allocation import CapitalMarketAssumption, OptimizerPolicy, TargetAllocation
 from core import sustainability_preference as _sustainability
 from core.product_evidence import bound_rate_terms, bound_term
-from core.fee_agreement import TENANT_VAT_SQL, tenant_vat_from_row, tenant_vat_id
+from core.fee_agreement import TENANT_VAT_SQL, FeeAgreementInvalid, forecast_cost_basis, parse_fee_model_json, tenant_vat_from_row, tenant_vat_id
+from core.fee_schedule import effective_fee_bps
+from core import cost_impact as _cost_impact
 from models.mandates import Mandate
 from models.review import Product, ProductUniverseEntry
 from models.wealth import Goal, WealthPosition
@@ -450,11 +453,16 @@ def _annualize_goal_amount(goal: Goal) -> int:
     return amount
 
 
-def _goal_timing_label(goal: Goal, years: int) -> str:
-    # Lazy Import (Zirkular-Import-Haertung, siehe Modul-Docstring).
-    from services.portfolio_engine import _norm_text
+def _engine_module():
+    """Lazy Import (Zirkular-Import-Haertung, siehe Modul-Docstring): die Engine
+    als Modul, fuer Stellen, die mehrere ihrer Funktionen brauchen."""
+    import services.portfolio_engine as engine
 
-    goal_type = _norm_text(goal.goal_type).strip()
+    return engine
+
+
+def _goal_timing_label(goal: Goal, years: int) -> str:
+    goal_type = _engine_module()._norm_text(goal.goal_type).strip()
     if goal_type in ("Wiederkehrende_Ausgabe", "Pensionsausgabe"):
         parts = []
         if goal.frequency:
@@ -1938,6 +1946,86 @@ def _tenant_visible_products_query(db: Session, mandate: Mandate):
         Product.is_active == 1,
         (Product.tenant_id.is_(None)) | (Product.tenant_id == tenant_id),
     )
+
+
+def run_cost_impact_inputs(db: Session, mandate: Mandate, run, target_allocation) -> dict:
+    """H-314 W4-3: Eingaben der Kostenwirkung ueber die Zeit fuer einen Lauf.
+
+    * µ = erwartete Rendite VOR TER und Gebuehren aus der CMA des Laufs
+      (``capital_market_assumptions_id``) ueber ``_expected_metrics`` (Feld
+      ``expected_return_gross_bps``) -- dieselbe Rechnung wie die SAA.
+    * Horizont = Prognosehorizont, mit dem die Prognose dieser Strategie
+      gerechnet wurde (``effective_constraints_json.reporting_model_basis.
+      horizon_years``, beim Generieren eingefroren) -- dieselbe Quelle, nie
+      ein zweiter Wert und keine zusaetzliche Abfrage.
+    Fehlt die CMA, ist µ None (``COST_IMPACT_RETURN_ASSUMPTION_MISSING``), nie
+    eine angenommene Rendite. Registriert beim Kostenausweis (unten)."""
+    out = {"mu_bps": None, "horizon_years": None, "ic_released": True}
+    if target_allocation is None:
+        return out
+    try:
+        stored = json.loads(getattr(target_allocation, "effective_constraints_json", None) or "{}")
+    except (TypeError, ValueError):
+        stored = {}
+    basis = stored.get("reporting_model_basis") if isinstance(stored, dict) else None
+    horizon = basis.get("horizon_years") if isinstance(basis, dict) else None
+    if isinstance(horizon, int) and not isinstance(horizon, bool) and horizon >= 1:
+        out["horizon_years"] = horizon
+    cma_id = getattr(run, "capital_market_assumptions_id", None) or getattr(
+        target_allocation, "capital_market_assumptions_id", None)
+    cma = db.get(CapitalMarketAssumption, cma_id) if cma_id else None
+    if cma is None:
+        return out
+    engine = _engine_module()
+    targets = {key: int(getattr(target_allocation, f"target_{key}_bps", 0) or 0) for key in engine.BUCKET_FIELDS}
+    try:
+        subs = json.loads(getattr(target_allocation, "sub_allocations_json", None) or "null")
+    except (TypeError, ValueError):
+        subs = None
+    try:
+        out["mu_bps"] = int(engine._expected_metrics(
+            targets, cma, subs if isinstance(subs, list) else None)["expected_return_gross_bps"])
+    except (KeyError, TypeError, ValueError):
+        out["mu_bps"] = None
+    out["ic_released"] = getattr(cma, "status", None) == "committee_approved"
+    return out
+
+
+_cost_impact.register_inputs_provider(run_cost_impact_inputs)
+
+
+def schedule_effective_bps(fee_model_json: Any, basis_rappen: Any) -> int | None:
+    """H-324 P1-1 (c): c_eff(B) der ganzen Vereinbarung mit Staffel (lineare
+    Saetze + Staffel inkl. Minimum und Pauschale, exkl. MWST) in ganzen bp,
+    kaufmaennisch (``core.fee_schedule``, eine Rechenstelle); sonst ``None``."""
+    if isinstance(basis_rappen, bool) or not isinstance(basis_rappen, int) or basis_rappen <= 0:
+        return None
+    try:
+        agreement = parse_fee_model_json(fee_model_json, allow_legacy=True)
+    except FeeAgreementInvalid:
+        return None
+    if not agreement or not agreement.get("schedule"):
+        return None
+    return int(effective_fee_bps(agreement, basis_rappen))
+
+
+def forecast_cost_basis_for_wealth(fee_model_json: Any, vat: Any = None, fee_origin: str | None = None, *,
+                                   basis_rappen: Any = None, basis_currency: Any = None) -> dict:
+    """Prognose-Kostenbasis; mit Staffel der benannte Ersatzsatz nach H-314
+    §0 (b): effektiver Satz auf dem heutigen Beratungsvermoegen ``basis_rappen``
+    in der Referenzwaehrung ``basis_currency`` (H-329 N1: andere Waehrung als
+    die der Staffel -> brutto mit ``FEE_SCHEDULE_CURRENCY_MISMATCH``).
+    Ohne Staffel bitgleich mit ``forecast_cost_basis`` (Goldens unveraendert)."""
+    effective = schedule_effective_bps(fee_model_json, basis_rappen)
+    if effective is None:
+        return forecast_cost_basis(fee_model_json, vat, fee_origin)
+    return forecast_cost_basis(fee_model_json, vat, fee_origin, schedule_effective_bps=effective,
+                               schedule_basis_rappen=int(basis_rappen), basis_currency=basis_currency)
+
+
+def mandate_reference_currency(mandate: Any) -> str:
+    """Referenzwaehrung des Mandats (wie Kostenausweis und Backtest)."""
+    return str(getattr(mandate, "base_currency", None) or "CHF").strip().upper() or "CHF"
 
 
 def mandate_vat_setting(db: Session, mandate: Mandate) -> dict:

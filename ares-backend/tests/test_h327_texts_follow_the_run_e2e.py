@@ -99,14 +99,13 @@ def test_risk_variant_run_names_its_risk_measure(session_factory, monkeypatch):
 
 
 def test_net_run_with_firm_policy_names_one_fee_origin_throughout(session_factory, monkeypatch):
-    """H-335 F3: echter Netto-Lauf mit Herkunft Firmen-Policy (Altlauf-Fall) --
-    Investitionsansatz, Kostenbasis beim Ergebnis und Glossar nennen die
-    Herkunft im selben Begriff; nirgends «vereinbarten» oder eine Herkunft ohne
-    Firmen-Policy."""
+    """H-335 F3 / H-340 C-H340-05: echter Netto-Lauf mit Herkunft Firmenvorgabe
+    (Altlauf-Fall) -- Investitionsansatz, Kostenbasis beim Ergebnis und Glossar
+    nennen die Herkunft im selben Begriff und behaupten keine Vereinbarung."""
     import json as _json
 
     import services.portfolio_engine as engine
-    from core.fee_agreement import FEE_ORIGIN_FIRM_POLICY, FORECAST_ORIGIN_TEXTS
+    from core.fee_agreement import FEE_ORIGIN_FIRM_POLICY
 
     monkeypatch.setattr(engine, "FEE_ORIGIN_AGREED_MANDATE", FEE_ORIGIN_FIRM_POLICY)
     fees = _json.dumps({"default_advisory_fee_bps": 80, "management_fee_bps": 0, "custody_fee_bps": 40,
@@ -115,13 +114,11 @@ def test_net_run_with_firm_policy_names_one_fee_origin_throughout(session_factor
     assert data.forecast_cost_status == "net_of_mandate_fees"
     assert data.forecast_fee_origin == FEE_ORIGIN_FIRM_POLICY
     text = _pdf_text(data)
-    term = f"gemäss Vereinbarung ({FORECAST_ORIGIN_TEXTS[FEE_ORIGIN_FIRM_POLICY]}"
-    assert f"Die Mandatsgebühren {term}) sind dabei abgezogen" in text          # Investitionsansatz
-    assert f"nach Mandatsgebühren {term}; Kostenbasis beim Ergebnis)" in text  # Glossar
-    assert f"nach Mandatsgebühren {term})" in text                             # Kostenbasis beim Ergebnis
-    assert "vereinbarten Mandatsgebühren" not in text
-    assert "gemäss Vereinbarung (Kostenbasis beim Ergebnis)" not in text
-    assert "(Mandat)" not in text
+    assert "Die Mandatsgebühren gemäss Firmenvorgabe sind dabei abgezogen" in text        # Investitionsansatz
+    assert "nach Mandatsgebühren gemäss Firmenvorgabe (Kostenbasis beim Ergebnis)" in text  # Glossar
+    assert "nach Mandatsgebühren gemäss Firmenvorgabe 1.20 % p.a." in text                # Kostenbasis beim Ergebnis
+    assert "gemäss Vereinbarung" not in text
+    assert "vereinbarten Mandatsgebühren" not in text and "(Mandat" not in text
 
 
 def test_strategy_pdf_approach_follows_the_stored_run(session_factory):
@@ -154,7 +151,7 @@ def test_strategy_pdf_approach_follows_the_stored_run(session_factory):
     net = data.forecast_cost_status == "net_of_mandate_fees"
     approach = "sind dabei abgezogen, die Produktkosten (TER) nicht" if net else (
         "Mandatsgebühren und Produktkosten (TER) sind dabei nicht abgezogen")
-    glossary = "nach Mandatsgebühren gemäss Vereinbarung" if net else "vor Mandatsgebühren (Kostenbasis beim Ergebnis)"
+    glossary = "Kostenbasis beim Ergebnis), vor Produktkosten" if net else "vor Mandatsgebühren (Kostenbasis beim Ergebnis)"
     assert approach in text and glossary in text
     # H-331 N11: die Herkunft der Gebuehren kommt aus der Kostenbasis des Laufs.
     from core.fee_agreement import FEE_ORIGIN_AGREED_MANDATE, FEE_ORIGIN_FIRM_POLICY, FEE_ORIGIN_NONE

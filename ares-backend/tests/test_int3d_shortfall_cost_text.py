@@ -86,9 +86,11 @@ def test_older_snapshot_without_label_uses_plain_status_text():
         note = goal_shortfall_note(goal_shortfall_entries(json.dumps(snap)).values())
         assert f"Kostenbasis: {text}." in note, note
         assert not _INTERNAL.findall(note), _INTERNAL.findall(note)
-    # Netto-Klartext ist der Anfang des Prognose-Labels (eine Quelle).
-    assert forecast_cost_basis(_FEE_JSON, {"liable": False})["label"].startswith(
-        GOAL_SHORTFALL_COST_TEXT_NET)
+    # Netto-Klartext ohne Etikett = Prognose-Kopf ohne belegte Herkunft (eine
+    # Quelle; H-340 C-H340-05: keine Vereinbarung behauptet).
+    from core.fee_agreement import forecast_cost_head
+    assert GOAL_SHORTFALL_COST_TEXT_NET == forecast_cost_head(None)
+    assert "Vereinbarung" not in GOAL_SHORTFALL_COST_TEXT_NET
 
 
 def test_channels_use_the_single_note_function():

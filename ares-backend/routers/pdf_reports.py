@@ -49,7 +49,13 @@ from services.allocation_publication_gate import (
     assert_report_allocation_matches,
     customer_document_watermark,
 )
-from core.customer_terms import DEPLETION_WITH_RESERVE_SUFFIX, READONLY_VIEW_MODE, cost_display_amounts, normalize_mode
+from core.customer_terms import (
+    BACKTEST_WINDOW_NOT_ALLOWED_TEXT,
+    DEPLETION_WITH_RESERVE_SUFFIX,
+    READONLY_VIEW_MODE,
+    cost_display_amounts,
+    normalize_mode,
+)
 from services.document_archive import (
     archive_generated_pdf,
     content_hash_for,
@@ -3323,6 +3329,12 @@ def _build_depotcheck_data(
         if not dc.get("soll_ausgeblendet") else [],
         # H-318b (A318b2 P2-2): Basis bzw. typisierter Grund, direkt unter der Tabelle.
         depot_basis_note=basis_note,
+        # H-294: Stresszahlen im Kundendokument erst nach Kundenfreigabe --
+        # auch die hypothetischen Schocks (selber Abschnitt, Hinweis steht dort).
+        hypothetical_stress=dc.get("hypothetical_stress") if historical_released else None,
+        chf_events_soll=sr.get("chf_events") if historical_released else None,
+        chf_events_ist=(ist_stress or {}).get("chf_events") if historical_released else None,
+        chf_events_note=None if historical_released else BACKTEST_WITHHELD_NOTE,
     )
 
 
@@ -3488,6 +3500,9 @@ def _build_depotcheck_performance(
             [list(x) for x in data.data_source_series]
             if data.data_source_series is not None else None
         ),
+        # H-328: nur im Tagesmodus (Jahresmodus unveraendert).
+        **({"daily_price_provenance": [list(x) for x in data.daily_price_provenance]}
+           if data.daily_price_provenance is not None else {}),
     }
 
 
@@ -3826,6 +3841,7 @@ def _build_backtest_data(
         comparison_equivalence=result.get("comparison_equivalence"),  # H-316
         return_basis_series=result.get("return_basis_series"),
         data_source_series=result.get("data_source_series"),
+        daily_price_provenance=result.get("daily_price_provenance"),
         period_dates=dict(result.get("period_dates") or {}) or None,  # H-318a F-3
         metrics_reason=(result.get("metrics_status") or {}).get("message"),
 
@@ -3834,6 +3850,12 @@ def _build_backtest_data(
         input_parameters_hash=result.get("input_parameters_hash"),
         method_version=(result.get("input_evidence") or {}).get("method_version"),
         blocked=dict(result["blocked"]) if isinstance(result.get("blocked"), dict) else None,
+        annual_table=result.get("annual_table"),  # H-314 W4-2
+        windows=result.get("windows"),
+        relative_metrics=result.get("relative_metrics"),
+        relative_comparison=result.get("comparison"),  # H-324 P1-2
+        fee_schedule=result.get("fee_schedule"),  # H-324 P1-1 (b)
+        fee_schedule_not_applied=result.get("fee_schedule_not_applied"),  # H-336 d
     )
 
 
@@ -3905,9 +3927,11 @@ def get_backtest_pdf(
         resolve_current_allocation_projection_gate,
     )
 
+    # H-314 W4-2: das Kunden-PDF rechnet immer im festen Standardfenster; ein
+    # davon abweichendes freies Fenster wird unten mit 422 abgelehnt.
     data = _build_backtest_data(
         mandate, db,
-        start_year=start_year, end_year=end_year,
+        start_year=None, end_year=None,
         benchmark_weights_bps=benchmark,
         resolution=resolution,
         strategy_fee_bps=strategy_fee_bps,
@@ -3919,6 +3943,7 @@ def get_backtest_pdf(
         benchmark_side_fee=_benchmark_side_fee_query(
             benchmark_fee_bps, benchmark_fee_vat_status, benchmark_fee_vat_rate_bps, benchmark_product_costs_bps),
     )
+    _assert_standard_backtest_window(data, start_year, end_year)
     # H-294 (D10): gleiche Fassung -> archivierte PDF-Bytes unveraendert
     # ausliefern (kein Neu-Rendern). Gleiche Parameter mit anderen Daten ->
     # Neuberechnung, gesondert gekennzeichnet; die alte Fassung bleibt.
@@ -3949,6 +3974,27 @@ def get_backtest_pdf(
         archive_kwargs["binding"] = binding
     archive(ctx, db, **archive_kwargs)
     return _backtest_pdf_response(ctx, pdf_bytes)
+
+
+def _assert_standard_backtest_window(data, start_year: int | None, end_year: int | None) -> None:
+    """H-314 W4-2 (Fenstersperre): ein vom Standardfenster abweichendes
+    ``start_year``/``end_year`` ist im Kunden-PDF nicht zulaessig (422)."""
+    if start_year is None and end_year is None:
+        return
+    win = (getattr(data, "windows", None) or {}).get("standard") or {}
+    standard = (win["start_year"], win["end_year"]) if win.get("start_year") is not None else None
+    window = "keine vollen Kalenderjahre"
+    if standard:
+        y0, y1 = int(standard[0]), int(standard[1])
+        if (start_year is None or int(start_year) == y0) and (end_year is None or int(end_year) == y1):
+            return
+        window = f"{y0}–{y1}"
+    raise DomainError(
+        ReasonCode.BACKTEST_WINDOW_NOT_ALLOWED_CLIENT_PDF.value,
+        BACKTEST_WINDOW_NOT_ALLOWED_TEXT.format(window=window),
+        http_status=422,
+        extra={"standard_window": list(standard) if standard else None},
+    )
 
 
 def _backtest_pdf_response(ctx: PDFContext, pdf_bytes: bytes) -> Response:

@@ -98,7 +98,7 @@ import random
 import sys
 import threading
 from types import SimpleNamespace
-from dataclasses import fields, is_dataclass
+from dataclasses import fields, is_dataclass, replace
 from datetime import date
 from typing import TYPE_CHECKING
 
@@ -2466,11 +2466,29 @@ def _mc_environment_fingerprint() -> list:
     return out
 
 
+# CI-1 (H-344): Felder der Vermoegens-Zusammenfassungen, die die Simulation
+# nie liest (reine Begruendungstexte fuer die Anzeige). Sie stehen nicht im
+# Schluessel: Strategie und Empfehlung uebergeben dieselben Betraege einmal
+# mit, einmal ohne Vorsorge-Hinweistexte, und die zweite, identische
+# Simulation lief bisher erneut. Waechter: tests/test_ci1_mc_memo_display_notes.py
+# (kein Simulationsmodul liest das Feld; Ergebnis mit und ohne Texte gleich).
+_MC_KEY_DISPLAY_ONLY_FIELDS = ("assumption_notes",)
+
+
+def _mc_key_kwargs(kwargs: dict) -> dict:
+    out = dict(kwargs)
+    for name in ("advisory_summary", "total_summary"):
+        summary = out.get(name)
+        if is_dataclass(summary) and any(getattr(summary, f, None) for f in _MC_KEY_DISPLAY_ONLY_FIELDS):
+            out[name] = replace(summary, **{f: () for f in _MC_KEY_DISPLAY_ONLY_FIELDS})
+    return out
+
+
 def memoized_allocation_monte_carlo(**kwargs) -> dict:
     """Memoisiert ``_run_allocation_monte_carlo`` (siehe oben)."""
     try:
         key_payload = json.dumps(
-            [valuation_date().isoformat(), _mc_environment_fingerprint(), _mc_fingerprint(kwargs)],
+            [valuation_date().isoformat(), _mc_environment_fingerprint(), _mc_fingerprint(_mc_key_kwargs(kwargs))],
             sort_keys=True, separators=(",", ":"), ensure_ascii=True,
         )
     except TypeError:

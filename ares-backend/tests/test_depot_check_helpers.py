@@ -135,6 +135,8 @@ def test_init_result_dict_has_all_top_level_keys():
         "country_exposure_coverage_bps",
         "sector_exposure_coverage_bps",
         "currency_exposure_coverage_bps",
+        # C-H333-09: ungerundete Abdeckung (Zaehler/Nenner) je Dimension
+        "exposure_zuordnung",
         "equity_share_bps",
         "equity_sector_exposure_bps",
         "soll_equity_sector_exposure_bps",
@@ -160,6 +162,8 @@ def test_init_result_dict_has_all_top_level_keys():
         "band_hinweise",
         # H-318b (A318b2): Ziel/Band des Depotchecks auf den Depotwert (eigene Felder)
         "depot_basis",
+        # H-314 W4-1: hypothetische Szenarien H1-H6
+        "hypothetical_stress",
     }
     assert expected_keys == set(result.keys())
 

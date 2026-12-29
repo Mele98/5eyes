@@ -518,6 +518,8 @@ def _compute_paths_core(
             for key, row in zip(_QUANTILE_KEYS, pcts)
         },
         "time_axis": time_axis,
+        # Codex C-H333-05: Achse als Jahresende (Spalte 0 = Stichtag), Daten unveraendert.
+        "axis_year_labels": fan_axis_year_labels(time_axis),
         "n_paths": int(n_paths),
         "seed": int(seed),
         "horizon_years": int(horizon_years),

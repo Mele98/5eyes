@@ -9,12 +9,13 @@ Umrechnung in die Referenzwaehrung des Mandats ueber die CHF-Kreuzkurse aus
 """
 from __future__ import annotations
 
+import hashlib
 import sys
 from bisect import bisect_right
 from datetime import date as Date
 from typing import Any, Iterable, Mapping
 
-from sqlalchemy import text
+from sqlalchemy import case, func, text
 from sqlalchemy.orm import Session
 
 from core.fee_agreement import (
@@ -23,21 +24,52 @@ from core.fee_agreement import (
     TENANT_VAT_SQL,
     FeeAgreementInvalid,
     fee_agreement_gaps,
+    fee_model_json_from_agreement,
     parse_fee_model_json,
     tenant_vat_from_row,
     tenant_vat_id,
     vat_status_and_rate,
 )
+from core.customer_terms import (
+    ADVISOR_ACTION_LOAD_TOTAL_RETURN,
+    ADVISOR_ACTION_RELOAD_SERIES,
+    ADVISOR_ACTION_REVIEW_SERIES,
+    DAILY_JUMP_FX_TEXT,
+    DAILY_JUMP_SPLIT_SUSPECT_TEXT,
+    DAILY_SERIES_SPLICE_SYMBOL_TEXT,
+    ch_date,
+    fx_source_conflict_notice,
+    price_source_conflict_notice,
+    total_return_gap_text,
+)
+from core.fee_schedule import WealthFee, effective_fee_bps
+from core.customer_terms import year_end_unproven_text
 from core.reason_codes import DomainError, ReasonCode
 from core.risk_parameter_set import ReferenceDataPackageMissing
 from models.allocation import OptimizerPolicy, TargetAllocation
 from models.snapshots import AssetClassAnnualReturn, AssetClassFxHistory, AssetClassPriceHistory
 from services.market_data.return_provenance import (
     RETURN_BASIS_MODEL_ACCRUAL,
+    RETURN_BASIS_PR,
+    RETURN_BASIS_TR,
     proxy_neutral_name,
     proxy_series_kind,
+    is_trading_day,
     resolve_row_provenance,
+    series_source_symbol,
+    total_return_gap,
+    series_calendar,
+    series_label,
+    year_end_unproven,
 )
+# Codex H-333 C-H333-02: Jahresentscheidung aus dem Handelskalender; ueber
+# dieses Modul fuer services.backtest_strategy verfuegbar.
+from services.backtest_year_coverage import calendar_blocked_years as coverage_calendar_blocked_years  # noqa: F401
+from services.backtest_year_coverage import daily_year_coverage  # noqa: F401
+from services.backtest_year_coverage import full_years as coverage_full_years  # noqa: F401
+from services.backtest_year_coverage import metrics_block_cause as coverage_metrics_block_cause  # noqa: F401
+from services.backtest_year_coverage import partial_years as coverage_partial_years  # noqa: F401
+from services.backtest_year_coverage import series_year_ends
 from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
 from services.recommendation_run_resolver import resolve_current_recommendation_run
 
@@ -152,8 +184,13 @@ def load_annual_return_rows(
         # BT-01: Waehrung/Basis je Zeile (explizite Spalten, sonst eindeutige
         # Ableitung aus der Quelle; unbekannt -> None -> Ablehnung).
         currency, basis = resolve_row_provenance(row)
-        by_year.setdefault(year, {})[key] = {"bps": bps, "currency": currency, "basis": basis,
-                                             "source": str(row.source or "")}
+        source = str(row.source or "")
+        by_year.setdefault(year, {})[key] = {
+            "bps": bps, "currency": currency, "basis": basis, "source": source,
+            # H-341 P2-D: automatisch abgerufene Zeile ohne Kalendernachweis
+            # (vor D1-12 mit der Datumsfaustregel geschrieben) -> unbelegt.
+            "year_end_unproven": year_end_unproven(source, getattr(row, "calendar_version", None)),
+        }
     if sub_assets:
         return by_year
     # Filter: nur vollständige Jahre (alle 5 Buckets vorhanden)
@@ -262,10 +299,18 @@ def convert_annual_returns(
     ccys_by_key: dict[str, set[str]] = {k: set() for k in keys}
     proxies_by_key: dict[str, set[str | None]] = {k: set() for k in keys}
     kinds_by_key: dict[str, set[str | None]] = {k: set() for k in keys}
+    # H-328: Jahre ohne belegte Gesamtrendite je Reihe und Ursache.
+    tr_gaps: dict[str, dict[str, list[int]]] = {}
+    pr_equals_tr: set[str] = set()
     for y in years:
         for k in keys:
             cell = rows_by_year[y][k]
             bases_by_key[k].add(cell["basis"])
+            gap = total_return_gap(cell["basis"], k, source=str(cell.get("source") or ""))
+            if gap is not None:
+                tr_gaps.setdefault(k, {}).setdefault(gap, []).append(int(y))
+            elif cell["basis"] == RETURN_BASIS_PR:
+                pr_equals_tr.add(k)
             proxies_by_key[k].add(proxy_neutral_name(cell.get("source"), series_key=k))
             kinds_by_key[k].add(proxy_series_kind(cell.get("source"), series_key=k))
             if cell["currency"]:
@@ -280,6 +325,13 @@ def convert_annual_returns(
                 )
             currencies.add(cell["currency"])
             bases.add(cell["basis"])
+    unproven = [(y, k) for y in years for k in keys if rows_by_year[y][k].get("year_end_unproven")]
+    if unproven:
+        raise BacktestBlocked(
+            ReasonCode.BACKTEST_YEAR_END_UNPROVEN,
+            year_end_unproven_text([(y, series_label(k)) for y, k in unproven]),
+            extra={"unproven": [{"year": y, "series": k} for y, k in unproven]},
+        )
     fx = _FxTable(db, currencies | {ref})
     out: list[tuple[int, dict[str, float]]] = []
     for y in years:
@@ -313,6 +365,10 @@ def convert_annual_returns(
         "model_accrual_series": sorted(
             k for k, b in bases_by_key.items() if RETURN_BASIS_MODEL_ACCRUAL in b
         ),
+        # H-328: Reihen ohne belegte Gesamtrendite ({Reihe: {Ursache: [Jahre]}})
+        # und Kursrenditen von Instrumenten ohne Ausschuettung (= Gesamtrendite).
+        "total_return_gaps": {k: {c: sorted(v) for c, v in g.items()} for k, g in tr_gaps.items()},
+        "price_equals_total_return_series": sorted(pr_equals_tr),
         # AUD-BT-07: gewaehlte Quelle je widerspruechlichem Stichtag (leer = keiner).
         "fx_source_conflicts": _conflict_list(fx.used_conflicts),
     }
@@ -348,6 +404,16 @@ def _aggregate_basis(bases: set[str | None]) -> str | None:
     if not bases or None in bases:
         return None
     return next(iter(bases)) if len(bases) == 1 else "gemischt"
+
+
+def daily_return_basis_fields(meta: Mapping[str, Any]) -> dict:
+    """H-328: ``return_basis``/``return_basis_by_series`` des Tagesmodus. Ohne
+    jede belegte Herkunft (Altbestand) keine Basis je Reihe -- der Hinweis
+    lautet dann «Renditebasis nicht hinterlegt» (nichts geraten)."""
+    by_series = dict(meta.get("return_basis_by_series") or {})
+    if not any(v is not None for v in by_series.values()):
+        return {"return_basis": None}
+    return {"return_basis": _aggregate_basis(set(by_series.values())), "return_basis_by_series": by_series}
 
 
 def currency_note(meta: Mapping[str, Any]) -> str:
@@ -455,7 +521,15 @@ def _conflict_list(conflicts: Mapping[tuple[str, str], dict]) -> list[dict]:
 
 
 def fx_conflict_note(conflicts: Iterable[Mapping[str, Any]]) -> str | None:
-    """AUD-BT-07: Hinweis auf widerspruechliche Kurse an verwendeten Stichtagen."""
+    """AUD-BT-07 / H-328 A1: Kundenhinweis auf widerspruechliche Kurse an
+    verwendeten Stichtagen -- ohne Quellcodes (Text: core/customer_terms.py);
+    Einzelheiten: ``fx_conflict_detail`` (Beratung) und ``fx_source_conflicts`` (API)."""
+    items = list(conflicts)
+    return fx_source_conflict_notice(len(items)) if items else None
+
+
+def fx_conflict_detail(conflicts: Iterable[Mapping[str, Any]]) -> str | None:
+    """Technische Angaben fuer die Beratung (nie im Kunden-PDF)."""
     items = list(conflicts)
     if not items:
         return None
@@ -552,16 +626,18 @@ def _load_fx_to_chf(
 PRICE_SOURCE_PRIORITY_VERSION = "price-source-priority.v1:backfill>daily>other,most-observations,alpha"
 
 
+def price_source_key(source: str, observations: int) -> tuple:
+    """Rangschluessel nach ``PRICE_SOURCE_PRIORITY_VERSION`` (kleiner = besser)."""
+    return (_fx_source_rank(source)[0], -int(observations), str(source))
+
+
 def _choose_price_sources(
     by_source: Mapping[str, Mapping[str, list]],
 ) -> tuple[dict[str, str], list[dict]]:
     chosen: dict[str, str] = {}
     conflicts: list[dict] = []
     for bucket in sorted(by_source):
-        ranked = sorted(
-            by_source[bucket].items(),
-            key=lambda item: (_fx_source_rank(item[0])[0], -len(item[1]), item[0]),
-        )
+        ranked = sorted(by_source[bucket].items(), key=lambda item: price_source_key(item[0], len(item[1])))
         chosen[bucket] = ranked[0][0]
         if len(ranked) > 1:
             def _info(source: str, obs: list) -> dict:
@@ -576,8 +652,33 @@ def _choose_price_sources(
     return chosen, conflicts
 
 
+def _expected_price_conflict(item: Mapping[str, Any]) -> bool:
+    """Normalbetrieb: historische Reihe (``backfill:``) gewaehlt, daneben nur
+    Zeilen des Tagesabrufs (``daily:``) -- erwartet, kein Kundenhinweis."""
+    return (_fx_source_rank(item["chosen"]["source"])[0] == 0
+            and all(_fx_source_rank(i["source"])[0] == 1 for i in item["ignored"]))
+
+
 def price_source_conflict_note(conflicts: Iterable[Mapping[str, Any]]) -> str | None:
-    """H-310a (c): Hinweis auf Tageskurse einer Klasse aus mehreren Quellen."""
+    """H-310a (c) / H-328 A1: Kundenhinweis auf Tageskurse einer Klasse aus
+    mehreren Abrufen -- ohne Quellcodes und Ticker (Text:
+    core/customer_terms.py). Der erwartete Fall «historische Reihe vor
+    Tagesabruf» ergibt keinen Hinweis; Einzelheiten stehen in
+    ``price_source_conflict_detail`` (Beratung) und ``price_source_conflicts`` (API)."""
+    items = [i for i in conflicts if not _expected_price_conflict(i)]
+    if not items:
+        return None
+    labels = [BUCKET_LABELS_DE.get(i["series"], i["series"]) for i in items]
+    # Gleiche Stufe -> die Reihe mit den meisten Kursen gewinnt («vollstaendiger»).
+    same_rank = all(
+        _fx_source_rank(i["chosen"]["source"])[0] == _fx_source_rank(x["source"])[0]
+        for i in items for x in i["ignored"]
+    )
+    return price_source_conflict_notice(labels, most_complete=same_rank)
+
+
+def price_source_conflict_detail(conflicts: Iterable[Mapping[str, Any]]) -> str | None:
+    """Technische Angaben fuer die Beratung (nie im Kunden-PDF)."""
     items = list(conflicts)
     if not items:
         return None
@@ -596,6 +697,280 @@ def price_source_conflict_note(conflicts: Iterable[Mapping[str, Any]]) -> str | 
         "gilt eine Quelle nach fester Priorität (historische Reihe vor Tagesabruf vor übrigen Quellen, "
         "dann die längste Reihe, sonst alphabetisch); zwischen Quellen wird nie tageweise gewechselt."
     )
+
+
+# ---------------------------------------------------------------------------
+# H-328 P0-1a/b: Herkunft, Nahtstellen und Spruenge der Tagesreihe
+# ---------------------------------------------------------------------------
+class DailySegment(tuple):
+    """(provider, return_basis, adjustment_as_of, symbol, raw_close_rappen)."""
+
+    __slots__ = ()
+
+
+def _row_segment(row: Any) -> DailySegment:
+    raw = getattr(row, "raw_close_rappen", None)
+    return DailySegment((
+        getattr(row, "provider", None), getattr(row, "return_basis", None),
+        getattr(row, "adjustment_as_of", None), getattr(row, "symbol", None),
+        int(raw) if raw is not None else None,
+    ))
+
+
+_SPLICE_TEXTS = {
+    "legacy_mixed": "Kurse ohne Herkunftsangabe (Altbestand) und Kurse mit Herkunft",
+    "provider": "Kurse verschiedener Anbieter",
+    "basis": "Kurse mit und ohne Ausschüttungen",
+    "adjustment": "bereinigte Kurse aus verschiedenen Abrufständen",
+    "symbol": DAILY_SERIES_SPLICE_SYMBOL_TEXT,
+}
+
+
+def daily_series_provenance(series: str, segments: Mapping[str, DailySegment], *,
+                            source: str | None = None) -> dict:
+    """Herkunft einer Tagesreihe im Fenster: ``{"return_basis", "provider",
+    "symbol", "adjustment_as_of", "first_date", "last_date"}``; Altbestand
+    ohne Herkunft: alle Angaben None («Basis unbekannt», nichts geraten).
+    Segmente, die nicht zusammenpassen, sperren (BACKTEST_DAILY_SERIES_SPLICED):
+    verschiedene Anbieter oder Basen, Altbestand neben belegten Zeilen, bei
+    TR verschiedene Bereinigungsstaende (die Skala einer bereinigten Reihe
+    gilt nur innerhalb eines Abrufstands). Ein solcher Befund steht als
+    ``BacktestBlocked`` unter ``"finding"`` (Herkunft dann unbekannt).
+
+    H-343 (C-H343-04): das Symbol wird JE ZEILE geprueft, nie aus der ersten
+    Zeile uebernommen. Befund ``symbol``, wenn eine belegte Zeile kein Symbol
+    traegt, ein anderes als die Quelle ``source`` vorgibt oder -- ohne Vorgabe
+    der Quelle -- die Zeilen verschiedene Symbole tragen; an jeder Stelle der
+    Reihe, auch in der Mitte."""
+    dates = sorted(segments)
+    out = {"return_basis": None, "provider": None, "symbol": None, "adjustment_as_of": None,
+           "first_date": dates[0] if dates else None, "last_date": dates[-1] if dates else None}
+    if not dates:
+        return out
+    kinds = {(seg[0], seg[1]) for seg in segments.values()}
+    legacy = any(p is None or b is None for p, b in kinds)
+    cause = None
+    if legacy and len(kinds) > 1:
+        cause = "legacy_mixed"
+    elif not legacy and len({p for p, _b in kinds}) > 1:
+        cause = "provider"
+    elif not legacy and len({b for _p, b in kinds}) > 1:
+        cause = "basis"
+    elif not legacy and next(iter(kinds))[1] == RETURN_BASIS_TR and len({seg[2] for seg in segments.values()}) > 1:
+        cause = "adjustment"
+    elif not legacy and _symbol_mismatch(segments, series_source_symbol(source)):
+        cause = "symbol"
+    if cause is not None:
+        # H-328 P2-1: Befund statt sofortiger Sperre -- sperren nur Reihen mit
+        # Gewicht (``daily_series_blocked``); Herkunft dann «unbekannt».
+        out["finding"] = _splice_blocked(series, segments, cause)
+        return out
+    if legacy:
+        return out
+    first = segments[dates[0]]
+    out.update(provider=first[0], return_basis=first[1], symbol=first[3],
+               adjustment_as_of=first[2] if first[1] == RETURN_BASIS_TR else None)
+    return out
+
+
+def _symbol_mismatch(segments: Mapping[str, DailySegment], expected: str | None) -> bool:
+    """H-343 (C-H343-04): je Zeile -- fehlendes Symbol, Abweichung von der
+    Vorgabe der Quelle oder (ohne Vorgabe) mehr als ein Symbol."""
+    symbols = [seg[3] for seg in segments.values()]
+    if any(sym is None for sym in symbols):
+        return True
+    if expected is not None:
+        return any(sym != expected for sym in symbols)
+    return len(set(symbols)) > 1
+
+
+def _splice_blocked(series: str, segments: Mapping[str, DailySegment], cause: str) -> BacktestBlocked:
+    key = {"legacy_mixed": lambda g: (g[0] is None or g[1] is None), "provider": lambda g: g[0],
+           "basis": lambda g: g[1], "adjustment": lambda g: g[2], "symbol": lambda g: g[3]}[cause]
+    parts: list[dict] = []
+    for d in sorted(segments):
+        k = key(segments[d])
+        if not parts or parts[-1]["key"] != k:
+            parts.append({"key": k, "from": d, "to": d})
+        else:
+            parts[-1]["to"] = d
+    shown = " / ".join(f"{ch_date(p['from'])}–{ch_date(p['to'])}" for p in parts[:4])
+    return BacktestBlocked(
+        ReasonCode.BACKTEST_DAILY_SERIES_SPLICED,
+        f"Die Tageskurse {BUCKET_LABELS_DE.get(series, series)} bestehen aus Abschnitten, die nicht "
+        f"zusammenpassen ({_SPLICE_TEXTS[cause]}; Abschnitte {shown}). Solche Abschnitte werden nicht "
+        "verkettet, weil an der Nahtstelle ein Kurssprung ohne Marktbewegung entstehen kann; der "
+        "Backtest wird nicht gerechnet.",
+        extra={"series": series, "cause": cause, "advisor_action": ADVISOR_ACTION_RELOAD_SERIES,
+               "segments": [{"from": p["from"], "to": p["to"], "key": str(p["key"])} for p in parts]},
+    )
+
+
+# Plausibilitaetsschranke je Anlageklasse fuer die Tagesbewegung des
+# bereinigten Kurses in Notierungswaehrung. Begruendung: rund das 1.3- bis
+# 1.5-fache der groessten Tagesbewegung der Standard-Ersatzreihen im Datenabzug
+# des Pruefers H-328 (12/2018-12/2026): Aktien Welt 16.3.2020 −11.4 %,
+# Immobilienaktien USA 16.3.2020 −17.7 %, Gold 30.1.2026 −10.3 %, Anleihen USA
+# 12.3.2020 −4.0 %, Geldmarkt USA unter 0.1 %. Eine Bewegung darueber wird
+# geprueft, nicht verworfen: bestaetigt der Rohkurs sie (bis auf eine
+# Ausschuettung am Ex-Tag, DAILY_JUMP_DISTRIBUTION_TOLERANCE), ist sie eine
+# Marktbewegung und wird nur markiert (``price_jump_checks``). Sonst
+# (Bereinigungssprung ohne Rohkursbewegung, Split-Verhaeltnis, kein Rohkurs
+# belegt) wird das Fenster gesperrt.
+DAILY_JUMP_THRESHOLDS: dict[str, float] = {
+    "equities": 0.15,
+    "bonds": 0.06,
+    "real_estate": 0.25,
+    "alternatives": 0.15,
+    "liquidity": 0.02,
+}
+# Groesste Ausschuettung am Ex-Tag der Standard-Ersatzreihen 2019-2026: 2.2 %
+# des Vortageskurses (Aktien Schweiz, USD-Indexfonds); 3 % laesst Spielraum fuer
+# Jahresausschuettungen, ohne einen Bereinigungssprung zu verdecken.
+DAILY_JUMP_DISTRIBUTION_TOLERANCE = 0.03
+# Wechselkurse: geprueft JE BEIN (Kurs der Waehrung gegen CHF), nie auf dem
+# Kreuzkurs, symmetrisch als Faktor 1.3 in beide Richtungen: Sperre, wenn
+# max(a, b) / min(a, b) > 13/10, d. h. Anstieg ueber +30 % oder Rueckgang ueber
+# 1 - 10/13 = 23.0769... % (Kehrwert, nicht 23 %). H-343 (C-H343-02): exakt
+# als Ganzzahlvergleich auf den Festkommakursen (x10000), ``fx_leg_jump``;
+# frueher Gleitkomma-Logarithmus, der 13'000 -> 10'000 am Rand sperrte.
+# Die groesste Tagesbewegung einer Hauptwaehrung gegen CHF seit 1971 ist die
+# Aufhebung des Mindestkurses am 15.1.2015 (Schlusskurse 15./16.1.2015:
+# EURCHF 1.2008 -> 0.9942 = ln −0.189, USDCHF 1.01893 -> 0.8544 = ln −0.176;
+# im Datenabzug H-328 ab 2018 hoechstens −4.1 %). Der Kreuzkurs eines
+# EUR-Mandats mit CHF-Reihen bewegte sich +20.8 % -- ein echter Markttag,
+# kein Datenfehler (Pruefer A1177 A2). Ein groesserer Schritt eines Beins ist
+# ein Datenfehler (z. B. vertauschte Quotierung) -> Sperre.
+DAILY_FX_LEG_JUMP_FACTOR = (13, 10)  # Faktor 1.3 als Bruch (Zaehler, Nenner)
+
+
+def fx_leg_jump(prev_x10000: int, cur_x10000: int) -> bool:
+    """H-343 (C-H343-02): ``True``, wenn sich ein positiver Festkommakurs
+    (x10000) an einem Tag um mehr als den Faktor 13/10 aendert -- exakt
+    ``10 * max(a, b) > 13 * min(a, b)``, in beide Richtungen gleich."""
+    num, den = DAILY_FX_LEG_JUMP_FACTOR
+    a, b = int(prev_x10000), int(cur_x10000)
+    return den * max(a, b) > num * min(a, b)
+
+
+# Uebliche Split- und Zusammenlegungsverhaeltnisse (Rohkursverhaeltnis
+# nach/vor) als Bruch p/q.
+_SPLIT_RATIOS: tuple[tuple[int, int], ...] = (
+    (1, 10), (1, 5), (1, 4), (1, 3), (1, 2), (2, 3), (3, 2), (2, 1), (3, 1), (4, 1), (5, 1), (10, 1))
+# H-343 (C-H343-03): Splitverdacht nur, wenn die Rundungsintervalle beider
+# Rohkurse (je +-0.5 der kleinsten Kurseinheit, Rappen) ein Paar im exakten
+# Verhaeltnis p/q enthalten: es gibt alt' in [alt-1/2, alt+1/2] und neu' in
+# [neu-1/2, neu+1/2] mit q*neu' = p*alt' genau dann, wenn
+# 2*|q*neu - p*alt| <= p + q (Ganzzahlvergleich, keine Mindesttoleranz).
+# Ohne Beleg eines Split-Ereignisses heisst das Ergebnis Splitverdacht.
+DAILY_JUMP_POLICY_VERSION = (
+    "daily-jump-check.v3:eq15,bd6,re25,alt15,liq2;fx-leg-vs-chf-factor13/10-int;dist3;"
+    "split-suspect-rounding-interval-int;raw-close-confirmation;weighted-series-only;symbol-per-row"
+)
+
+
+def _split_like(raw_prev: int, raw_cur: int) -> bool:
+    """Splitverdacht (H-343 C-H343-03): die Rundungsintervalle beider
+    Rohkurse schneiden ein Split-Verhaeltnis p/q, exakt in Ganzzahlen."""
+    alt, neu = int(raw_prev), int(raw_cur)
+    return any(2 * abs(q * neu - p * alt) <= p + q for p, q in _SPLIT_RATIOS)
+
+
+def _check_jump(series: str, d_prev: str, d_cur: str, ratio: float,
+                segments: Mapping[str, DailySegment]) -> dict:
+    """Bewegung ueber der Schranke: Marktbewegung (markiert) oder Befund
+    (``"finding"``: ``BacktestBlocked``; sperrt nur Reihen mit Gewicht)."""
+    raw_prev = segments.get(d_prev, DailySegment((None,) * 5))[4]
+    raw_cur = segments.get(d_cur, DailySegment((None,) * 5))[4]
+    raw_ratio = raw_cur / raw_prev if raw_prev and raw_cur else None
+    if raw_ratio is None:
+        cause = "raw_close_missing"
+    elif _split_like(raw_prev, raw_cur):
+        cause = "split_suspect"
+    elif abs(ratio / raw_ratio - 1.0) > DAILY_JUMP_DISTRIBUTION_TOLERANCE:
+        cause = "adjustment_jump"
+    else:
+        return {"series": series, "date": d_cur, "previous_date": d_prev,
+                "move_bps": exact_bps(ratio - 1.0), "raw_move_bps": exact_bps(raw_ratio - 1.0),
+                "verdict": "market_move"}
+    return {"series": series, "date": d_cur, "previous_date": d_prev,
+            "move_bps": exact_bps(ratio - 1.0),
+            "raw_move_bps": exact_bps(raw_ratio - 1.0) if raw_ratio is not None else None,
+            "verdict": cause, "finding": _jump_blocked(series, d_prev, d_cur, ratio, cause, raw_ratio)}
+
+
+_JUMP_TEXTS = {
+    "raw_close_missing": "ohne belegten Rohkurs (Altbestand), daher nicht als Marktbewegung prüfbar",
+    "split_suspect": DAILY_JUMP_SPLIT_SUSPECT_TEXT,
+    "adjustment_jump": "ohne entsprechende Bewegung des Rohkurses (Bereinigungssprung, keine Marktbewegung)",
+    "fx_jump": DAILY_JUMP_FX_TEXT,
+}
+
+
+def _jump_blocked(series: str, d_prev: str, d_cur: str, ratio: float, cause: str,
+                  raw_ratio: float | None = None) -> BacktestBlocked:
+    if series.startswith("fx:"):
+        label = f"Wechselkurs {series[3:]}"
+    else:
+        label = f"Tageskurs {BUCKET_LABELS_DE.get(series, series)}"
+    move = (ratio - 1.0) * 100.0
+    return BacktestBlocked(
+        ReasonCode.BACKTEST_DAILY_PRICE_JUMP_UNEXPLAINED,
+        f"{label}: Bewegung von {move:+.2f} % vom {ch_date(d_prev)} auf den {ch_date(d_cur)}, "
+        f"{_JUMP_TEXTS[cause]}. Ein Zeitraum mit einer unerklärten Kursbewegung wird nicht gerechnet.",
+        extra={"series": series, "date": d_cur, "previous_date": d_prev, "cause": cause,
+               "advisor_action": ADVISOR_ACTION_REVIEW_SERIES,
+               "move_bps": exact_bps(ratio - 1.0),
+               "raw_move_bps": exact_bps(raw_ratio - 1.0) if raw_ratio is not None else None},
+    )
+def _value_at_own_year_end(
+    days: list[Date],
+    by_class: dict[str, dict[str, int]],
+    venues: Mapping[str, str],
+    valid_from: Mapping[str, Date],
+) -> tuple[list[Date], dict[str, dict[str, str]], dict[int, list[str]]]:
+    """H-345 N6: jede Reihe an ihrem EIGENEN letzten Handelstag L_i(Y) bewerten
+    (letzter Bewertungskurs je Instrument am Periodenende), statt fuer alle
+    Reihen einen gemeinsamen Tag zu verlangen.
+
+    Schliessen die Kalender das Jahr an verschiedenen Tagen (z. B. SIX am
+    30.12., NYSE oder ein Fonds mit Bewertung per 31.12. am 31.12.), ist der
+    Jahresschluss der Achse E(Y) = spaetester L_i(Y). Eine Reihe mit frueherem
+    L_i(Y) traegt an E(Y) ihren Kurs vom L_i(Y) -- nur wenn sie an L_i(Y)
+    selbst einen Kurs hat und zwischen L_i(Y) und E(Y) keinen abweichenden
+    (sonst Widerspruch, das Jahr wird Teiljahr). Nichts wird geraten: fehlt
+    ein eigener Jahresendkurs, bleibt die Achse unveraendert und die
+    Jahresentscheidung macht das Jahr zum Teiljahr.
+
+    Returns (Tagesachse, {Jahr: {Reihe: Bewertungstag}}, {Jahr: [Reihen mit
+    Widerspruch]})."""
+    present = set(days)
+    valuation: dict[str, dict[str, str]] = {}
+    conflicts: dict[int, list[str]] = {}
+    for year in sorted({d.year for d in days}):
+        own, _why = series_year_ends(venues, year, valid_from)
+        if not own:
+            continue
+        end = max(own.values())
+        if all(d == end for d in own.values()):
+            continue
+        if any(own[b].isoformat() not in by_class[b] for b in own):
+            continue
+        clash = sorted(
+            b for b, last in own.items() if last < end
+            and any(by_class[b].get(iso) not in (None, by_class[b][last.isoformat()])
+                    for iso in (Date.fromordinal(n).isoformat()
+                                for n in range(last.toordinal() + 1, end.toordinal() + 1)))
+        )
+        if clash:
+            conflicts[year] = clash
+            continue
+        end_iso = end.isoformat()
+        for b, last in own.items():
+            by_class[b].setdefault(end_iso, by_class[b][last.isoformat()])
+        present.add(end)
+        valuation[str(year)] = {b: own[b].isoformat() for b in sorted(own)}
+    return sorted(present), valuation, conflicts
 
 
 def load_daily_returns_series(
@@ -630,6 +1005,7 @@ def load_daily_returns_series(
     # H-310a (c): je Klasse EINE Quelle fuer die ganze Reihe, nach
     # ``PRICE_SOURCE_PRIORITY_VERSION``; nie tageweise zwischen Quellen mischen.
     by_source: dict[str, dict[str, list[tuple[str, int, str]]]] = {}
+    provenance_by_source: dict[tuple[str, str], dict[str, DailySegment]] = {}
     for row in rows:
         bucket_en = ASSET_CLASS_DE_TO_EN.get(str(row.asset_class or "").strip())
         if not bucket_en:
@@ -643,6 +1019,10 @@ def load_daily_returns_series(
         row_ccy = str(getattr(row, "currency", "") or "").upper()
         by_source.setdefault(bucket_en, {}).setdefault(str(row.source or ""), []).append(
             (str(row.price_date), close, row_ccy)
+        )
+        # H-328 P0-1a: Herkunft je Zeile (Altbestand: alles None).
+        provenance_by_source.setdefault((bucket_en, str(row.source or "")), {})[str(row.price_date)] = (
+            _row_segment(row)
         )
     chosen_source, price_conflicts = _choose_price_sources(by_source)
 
@@ -690,6 +1070,30 @@ def load_daily_returns_series(
             all_common.append(Date.fromisoformat(ds))
         except ValueError:
             continue
+    # H-341 P1-1 (Tagesmodus): Ein Kurs an einem Tag, an dem die Plaetze ALLER
+    # Reihen laut Kalender geschlossen sind, ist kein Handelstag, wenn keine
+    # Reihe sich gegenueber dem Vortag bewegt (Anbieter fuehren z. B. den SMI
+    # am geschlossenen 24. und 31.12. mit dem Vortageskurs). Er wird entfernt
+    # und vermerkt. Bewegt sich eine Reihe, bleibt der Tag: die
+    # Jahresentscheidung macht das Jahr dann zum Teiljahr (nie still verworfen).
+    calendars = {b: series_calendar(chosen_source[b]) for b in BUCKETS}
+    venues = {b: (c.calendar if c else None) for b, c in calendars.items()}
+    valid_from = {b: c.valid_from for b, c in calendars.items() if c and c.valid_from}
+    non_session_ignored: list[str] = []
+    if all(venues.values()):
+        kept: list[Date] = []
+        for d in all_common:
+            closed = all(is_trading_day(v, d) is False for v in venues.values())
+            if closed and kept and all(by_class[b][d.isoformat()] == by_class[b][kept[-1].isoformat()]
+                                       for b in BUCKETS):
+                non_session_ignored.append(d.isoformat())
+                continue
+            kept.append(d)
+        all_common = kept
+        all_common, year_end_valuation, year_end_conflicts = _value_at_own_year_end(
+            all_common, by_class, venues, valid_from)
+    else:
+        year_end_valuation, year_end_conflicts = {}, {}
     dated = [
         d for d in all_common
         if (start_year is None or d.year >= int(start_year))
@@ -708,6 +1112,25 @@ def load_daily_returns_series(
 
     if len(dated) < 2:
         return (None, [], {})
+
+    # H-328 P0-1a: Herkunft je Reihe im verwendeten Fenster; Segmente
+    # verschiedener Basis, Anbieter oder Bereinigungsstaende -> Ablehnung.
+    window_lo, window_hi = dated[0].isoformat(), dated[-1].isoformat()
+    # int4c I-5 (H-349 P2-INT-1): am fortgeschriebenen Jahresschluss E(Y)
+    # (H-345 N6) hat eine Reihe mit frueherem L_i(Y) keinen eigenen Kurs; Rohkurs
+    # und Datum fuer die Sprungpruefung sind die ihres letzten Handelstags.
+    own_day = {b: {} for b in BUCKETS}
+    for per_series in year_end_valuation.values():
+        end_iso = max(per_series.values())
+        for b, own_iso in per_series.items():
+            if own_iso != end_iso:
+                own_day[b][end_iso] = own_iso
+    segments = {
+        b: {d: seg for d, seg in provenance_by_source[(b, chosen_source[b])].items()
+            if own_day[b].get(window_lo, window_lo) <= d <= window_hi}
+        for b in BUCKETS
+    }
+    daily_provenance = {b: daily_series_provenance(b, segments[b], source=chosen_source[b]) for b in BUCKETS}
 
     # FX-Reihen für alle benötigten Nicht-CHF-Währungen laden
     ref = str(reference_currency or CHF).upper()
@@ -735,6 +1158,12 @@ def load_daily_returns_series(
             raise _fx_missing(ccy, ref, f"keine Tageskursreihe {ccy}/CHF")
         converted[b] = ccy
 
+    def _to_chf_x10000(ccy: str, d_iso: str) -> int | None:
+        """Festkommakurs (x10000) des Speichers; ``rate_by_date`` traegt ihn
+        als ganzzahligen Speicherwert / 10000, die Rundung stellt ihn exakt her."""
+        rate = _to_chf(ccy, d_iso)
+        return int(round(rate * 10000)) if rate else None
+
     def _to_chf(ccy: str, d_iso: str) -> float | None:
         if ccy == CHF:
             return 1.0
@@ -753,8 +1182,25 @@ def load_daily_returns_series(
         native, base = _to_chf(ccy, d_iso), _to_chf(ref, d_iso)
         return native / base if native and base else None
 
+    # H-328 A2: Sprungpruefung je Bein (Waehrung gegen CHF), einmal je Tag.
+    leg_findings: dict[tuple[str, str], BacktestBlocked | None] = {}
+
+    def _leg_finding(leg: str, d_prev: str, d_cur: str) -> BacktestBlocked | None:
+        key = (leg, d_cur)
+        if key not in leg_findings:
+            prev, cur = _to_chf_x10000(leg, d_prev), _to_chf_x10000(leg, d_cur)
+            jump = bool(prev and cur) and fx_leg_jump(prev, cur)
+            leg_findings[key] = (_jump_blocked(f"fx:{leg}/CHF", d_prev, d_cur, cur / prev, "fx_jump")
+                                 if jump else None)
+        return leg_findings[key]
+
     anchor = dated[0]
     series: list[tuple[Date, dict[str, float]]] = []
+    jump_checks: list[dict] = []
+    # H-328 P2-1: Befunde je Reihe; sperren nur Reihen mit Gewicht.
+    findings: dict[str, list[BacktestBlocked]] = {
+        b: [daily_provenance[b].pop("finding")] for b in BUCKETS if "finding" in daily_provenance[b]
+    }
     for i in range(1, len(dated)):
         d_prev = dated[i - 1].isoformat()
         d_cur = dated[i].isoformat()
@@ -777,16 +1223,198 @@ def load_daily_returns_series(
                 if fx_cur is None:
                     raise _fx_missing(ccy, ref, f"Tageskurs {d_cur}")
                 fx_ratio = fx_cur / fx_prev
-            ret_map[b] = exact_bps((p_cur / p_prev) * fx_ratio - 1.0)
+                for leg in sorted({ccy, ref} - {CHF}):
+                    leg_finding = _leg_finding(leg, d_prev, d_cur)
+                    if leg_finding is not None:
+                        findings.setdefault(b, []).append(leg_finding)
+            native_ratio = p_cur / p_prev
+            if abs(native_ratio - 1.0) > DAILY_JUMP_THRESHOLDS[b]:
+                check = _check_jump(b, own_day[b].get(d_prev, d_prev), own_day[b].get(d_cur, d_cur),
+                                    native_ratio, segments[b])
+                if "finding" in check:
+                    findings.setdefault(b, []).append(check.pop("finding"))
+                jump_checks.append(check)
+            ret_map[b] = exact_bps(native_ratio * fx_ratio - 1.0)
         series.append((dated[i], ret_map))
 
     fx_meta = {"converted": converted, "unconverted": [], "return_currency": ref,
                "fx_source_conflicts": _conflict_list(used_conflicts),
                "price_source_conflicts": price_conflicts,
-               "series_provenance": {b: _series_provenance([bucket_currency[b]], bucket_proxies.get(b, ()),
-                                                     bucket_kinds.get(b, ()))
-                                     for b in BUCKETS}}
+               "series_provenance": {b: {**_series_provenance([bucket_currency[b]], bucket_proxies.get(b, ()),
+                                                        bucket_kinds.get(b, ())),
+                                         **daily_provenance[b]}
+                                     for b in BUCKETS},
+               # H-328: Basis je Reihe (None = Altbestand ohne Herkunft).
+               "return_basis_by_series": {b: daily_provenance[b]["return_basis"] for b in BUCKETS},
+               "price_sources_used": dict(chosen_source),
+               "price_jump_checks": jump_checks,
+               "price_jump_policy": DAILY_JUMP_POLICY_VERSION,
+               # H-328 P2-1: Befunde (Naht, Sprung) je Reihe; ``daily_series_blocked``.
+               "series_findings": {b: [f.as_detail() for f in fs] for b, fs in findings.items()},
+               # dieselben Befunde als Ausnahme (nur intern, nicht im Ergebnis).
+               "series_blockers": {b: list(fs) for b, fs in findings.items()},
+               # Codex H-333 C-H333-02: Eingaben der Jahresentscheidung
+               # (services.backtest_year_coverage) -- Handelsplatz je Reihe und
+               # die Tage mit erfasstem Devisenkurs je benoetigter Waehrung.
+               "trading_venues": venues,
+               "valuation_calendar_valid_from": valid_from,
+               "non_session_dates_ignored": non_session_ignored,
+               # H-345 N6: Bewertungstag je Reihe an Jahresenden mit
+               # verschiedenen letzten Handelstagen, und Widersprueche.
+               "year_end_valuation": year_end_valuation,
+               "year_end_conflicts": year_end_conflicts,
+               # H-334 P2-2: nur Waehrungen, die in die Umrechnung eingehen
+               # (``_fx_at``: Notierungswaehrung und, falls umgerechnet wird,
+               # die Referenzwaehrung gegen CHF).
+               "fx_observed_dates": {c: frozenset(fx_series[c][0])
+                                     for c in sorted(set(converted.values())
+                                                     | (({ref} - {CHF}) if converted else set()))
+                                     if c != CHF},
+               # H-328: wie im Jahresmodus, Zeitraum = erster/letzter Kurstag.
+               **_daily_total_return_fields(daily_provenance, segments)}
     return (anchor, series, fx_meta)
+
+
+def load_event_closes(db: Session, dates: Iterable[str]) -> dict[str, dict]:
+    """H-314 W4-1 (E1/E2): Schlusskurse je Anlageklasse an genau ``dates``.
+
+    Je Klasse EINE Quelle nach ``PRICE_SOURCE_PRIORITY_VERSION`` -- dieselbe
+    Wahl wie ``load_daily_returns_series`` ueber die ganze Reihe (H-310a c).
+    Returns ``{bucket: {"source", "proxy_name", "currency", "closes": {iso: close}}}``;
+    ``currency`` leer, wenn die Reihe keine oder mehrere Waehrungen traegt."""
+    # Eine Abfrage, aggregiert: je (Klasse, Quelle, Waehrung) die Zahl der
+    # Kurse (Quellenwahl ueber die ganze Reihe) und die Schlusskurse genau an
+    # den Stichtagen -- die Reihe selbst wird nicht geladen.
+    wanted = sorted({str(d) for d in dates})
+    h = AssetClassPriceHistory
+    rows = db.query(
+        h.asset_class, h.source, h.currency, func.count(h.id),
+        *[func.max(case((h.price_date == d, h.close_rappen), else_=None)) for d in wanted],
+    ).filter(h.close_rappen > 0).group_by(h.asset_class, h.source, h.currency).all()
+    groups: dict[str, dict[str, dict]] = {}
+    for asset_class, source, currency, count, *closes in rows:
+        bucket = ASSET_CLASS_DE_TO_EN.get(str(asset_class or "").strip())
+        if not bucket:
+            continue
+        entry = groups.setdefault(bucket, {}).setdefault(
+            str(source or ""), {"count": 0, "currencies": set(), "closes": {}})
+        entry["count"] += int(count or 0)
+        entry["currencies"].add(str(currency or "").upper())
+        entry["closes"].update({d: int(c) for d, c in zip(wanted, closes) if c is not None})
+    out: dict[str, dict] = {}
+    for bucket in sorted(groups):
+        source = min(groups[bucket], key=lambda src: price_source_key(src, groups[bucket][src]["count"]))
+        entry = groups[bucket][source]
+        out[bucket] = {
+            "source": source, "proxy_name": proxy_neutral_name(source),
+            "currency": next(iter(entry["currencies"])) if len(entry["currencies"]) == 1 else "",
+            "closes": dict(sorted(entry["closes"].items())),
+        }
+    return out
+
+
+def load_event_fx(db: Session, currencies: Iterable[str], dates: Iterable[str]) -> dict[str, dict[str, dict[str, float]]]:
+    """H-314 W4-1 (E1/E2): Tageswechselkurse ``<ccy> -> CHF`` genau an
+    ``dates``, je Quelle getrennt (die Wahl EINER Quelle je Ereignis trifft der
+    Aufrufer). Ohne amtliche Monatsendreihe. Eine Abfrage.
+    Returns ``{ccy: {source: {iso: rate_to_chf}}}``."""
+    ccys = sorted({str(c).upper() for c in currencies if c and str(c).upper() != "CHF"})
+    if not ccys:
+        return {}
+    h = AssetClassFxHistory
+    rows = db.query(h.currency, h.source, h.price_date, h.rate_to_chf_x10000).filter(
+        h.currency.in_(ccys), h.price_date.in_(sorted({str(d) for d in dates}))).all()
+    out: dict[str, dict[str, dict[str, float]]] = {}
+    for currency, source, price_date, rate_x10000 in rows:
+        if is_monthly_reference_fx_source(source):
+            continue
+        try:
+            rate = int(rate_x10000) / 10000.0
+        except (TypeError, ValueError):
+            continue
+        if rate <= 0:
+            continue
+        out.setdefault(str(currency), {}).setdefault(str(source or ""), {})[str(price_date)] = rate
+    return out
+
+
+def _daily_total_return_fields(daily_provenance: Mapping[str, Mapping[str, Any]],
+                               segments: Mapping[str, Mapping[str, DailySegment]] | None = None) -> dict:
+    """H-343 (C-H343-04): die Positivliste «Kursrendite = Gesamtrendite» gilt
+    JE ZEILE (Anbieter, Symbol, Basis der Zeile), nie nach der ersten Zeile;
+    die schwerste Ursache einer Zeile gilt fuer die Reihe."""
+    gaps: dict[str, dict[str, list[str]]] = {}
+    pr_equals_tr: list[str] = []
+    for b in BUCKETS:
+        prov = daily_provenance[b]
+        gap = total_return_gap(prov.get("return_basis"), b, provider=prov.get("provider"),
+                               symbol=prov.get("symbol"))
+        if prov.get("return_basis") is not None and segments is not None:
+            row_gaps = {total_return_gap(seg[1], b, provider=seg[0], symbol=seg[3])
+                        for seg in segments.get(b, {}).values()}
+            gap = next((g for g in _GAP_ORDER if g in row_gaps), None)
+        if gap is not None:
+            gaps[b] = {gap: [str(prov.get("first_date") or ""), str(prov.get("last_date") or "")]}
+        elif prov.get("return_basis") == RETURN_BASIS_PR:
+            pr_equals_tr.append(b)
+    return {"total_return_gaps": gaps, "price_equals_total_return_series": pr_equals_tr}
+
+
+_GAP_ORDER = ("price_return", "estimated", "unknown")
+
+
+def daily_series_blocked(
+    meta: Mapping[str, Any],
+    weights: Iterable[Mapping[str, Any] | None],
+) -> BacktestBlocked | None:
+    """H-328 P2-1 (Pruefer A1177): Naht- und Sprungbefunde der Tagesreihe
+    sperren nur Reihen mit Gewicht > 0 in SOLL oder Benchmark -- dieselbe
+    Regel wie ``total_return_blocked``. Der erste Befund (Reihenfolge der
+    Anlageklassen, dann Datum) wird zur Sperre; Befunde ungewichteter Reihen
+    bleiben in ``series_findings`` sichtbar (API), sperren aber nicht."""
+    found = meta.get("series_blockers") or {}
+    weighted = {k for w in weights if w for k, v in w.items() if int(v or 0) > 0}
+    for b in BUCKETS:
+        if b in weighted and found.get(b):
+            return found[b][0]
+    return None
+
+
+def total_return_blocked(
+    meta: Mapping[str, Any],
+    weights: Iterable[Mapping[str, Any] | None],
+    *,
+    labels: Mapping[str, str] | None = None,
+    scope: str = "backtest",
+) -> BacktestBlocked | None:
+    """H-328 (Koordinator-Entscheid 27.12.2026): Backtest, Benchmark und
+    Sub-Asset-Benchmark rechnen nur mit Gesamtrenditen. Jede Reihe mit
+    Gewicht > 0 in einer der ``weights`` und einer Luecke aus
+    ``meta["total_return_gaps"]`` sperrt (``BACKTEST_SERIES_PRICE_RETURN_ONLY``);
+    Reihen ohne Gewicht zaehlen nicht."""
+    gaps = meta.get("total_return_gaps") or {}
+    weighted = {k for w in weights if w for k, v in w.items() if int(v or 0) > 0}
+    hit = [k for k in gaps if k in weighted]
+    if not hit:
+        return None
+    names = dict(BUCKET_LABELS_DE)
+    names.update(labels or {})
+    items: list[tuple[str, str, str | None]] = []
+    detail: list[dict] = []
+    for k in hit:
+        for cause in sorted(gaps[k], key=_GAP_ORDER.index):
+            span = gaps[k][cause]
+            if span and isinstance(span[0], int):
+                period = f"{min(span)}–{max(span)}" if min(span) != max(span) else str(span[0])
+            else:
+                period = f"{ch_date(span[0])}–{ch_date(span[-1])}" if span and span[0] else None
+            items.append((names.get(k) or k.replace("_", " "), cause, period))
+            detail.append({"series": k, "cause": cause, "period": list(span)})
+    return BacktestBlocked(
+        ReasonCode.BACKTEST_SERIES_PRICE_RETURN_ONLY,
+        total_return_gap_text(items, scope=scope),
+        extra={"series": detail, "advisor_action": ADVISOR_ACTION_LOAD_TOTAL_RETURN},
+    )
 
 
 RESOLUTIONS = ("annual", "daily")
@@ -854,6 +1482,11 @@ FEE_SOURCE_FIRM_POLICY = "firm_current_policy"
 # Prognose, nie die heutige Policy); fehlt sie, bleibt der Backtest brutto.
 FEE_SOURCE_STRATEGY_BASIS = "strategy_cost_basis"
 FEE_SOURCE_STRATEGY_BASIS_MISSING = "strategy_cost_basis_not_recorded"
+# H-314 W4-3 / H-324 P1-1 (b): die Staffel wirkt im Backtest pfadabhaengig
+# (``resolve_fee_terms``). Dieser Grund bleibt nur fuer eine Strategie, deren
+# gespeicherte Kostenbasis die Staffel noch nicht abbildete (vor H-324
+# berechnet) bzw. deren Vereinbarung seither geaendert wurde: brutto, mit Grund.
+FEE_SOURCE_SCHEDULE_NOT_MODELLED = "fee_schedule_not_modelled"
 BACKTEST_COST_BASIS_NOT_RECORDED_TEXT = (
     "Kostenbasis der Strategie nicht gespeichert (Strategie vor der Kostenbindung berechnet): "
     "Backtest vor Gebühren; nie die heutige Gebührenvereinbarung der Firma. Strategie neu berechnen."
@@ -898,12 +1531,25 @@ def fee_agreement_annual_components(
 def resolve_fee_agreement(
     db: Session, mandate: Any = None, target_allocation_id: Any = None,
 ) -> tuple[list[dict[str, Any]] | None, str | None]:
+    """(Komponenten, Herkunft) wie ``resolve_fee_terms`` (eine Staffel hat
+    keine festen Komponenten: ``None`` mit der Herkunft der Vereinbarung)."""
+    components, source, _schedule = resolve_fee_terms(db, mandate, target_allocation_id)
+    return components, source
+
+
+def resolve_fee_terms(
+    db: Session, mandate: Any = None, target_allocation_id: Any = None,
+) -> tuple[list[dict[str, Any]] | None, str | None, dict[str, Any] | None]:
     """(Komponenten, Herkunft). Herkunft ``FEE_SOURCE_MANDATE_RUN`` (Lauf der
     aktuellen Soll-Allokation des Mandats; dessen eingefrorene Vereinbarung,
     sonst die Fassung seiner Policy), ``FEE_SOURCE_STRATEGY_BASIS`` (Soll-Allokation
     ohne Lauf: ihre gespeicherte Kostenbasis, H-318a F-1; fehlt sie:
     ``(None, FEE_SOURCE_STRATEGY_BASIS_MISSING)``) oder ``FEE_SOURCE_FIRM_POLICY``
-    (ohne Mandat/Soll-Allokation). Unvollständige Vereinbarung -> (None, None)."""
+    (ohne Mandat/Soll-Allokation). Unvollständige Vereinbarung -> (None, None).
+
+    Dritter Wert (H-324 P1-1 b): die kanonische Vereinbarung mit Staffel
+    (``core.fee_schedule.WealthFee``), sonst ``None``; die Komponenten sind
+    dann ``None`` (die Staffel wirkt auf das Pfadvermoegen jedes Jahres)."""
     raw, source = None, None
     if mandate is not None and target_allocation_id:
         run = resolve_current_recommendation_run(db, getattr(mandate, "id", None), target_allocation_id)
@@ -914,7 +1560,7 @@ def resolve_fee_agreement(
                 policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.id == run.policy_id).first()
                 raw = getattr(policy, "fee_model_json", None)
         if source is None:
-            return _strategy_basis_components(db, target_allocation_id)
+            return _strategy_basis_terms(db, target_allocation_id)
     if source is None:
         policy = (
             db.query(OptimizerPolicy)
@@ -923,12 +1569,48 @@ def resolve_fee_agreement(
             .first()
         )
         raw, source = getattr(policy, "fee_model_json", None), FEE_SOURCE_FIRM_POLICY
+    schedule = _schedule_agreement(raw)
+    if schedule is not None:
+        return None, source, schedule
     components = _annual_components(raw)
-    return (components, source) if components is not None else (None, None)
+    return (components, source, None) if components is not None else (None, None, None)
+
+
+def schedule_fee_terms(agreement: Mapping[str, Any], start_rappen: int,
+                       vat_rate_bps: int | None) -> tuple[list[dict[str, Any]], Any]:
+    """H-324 P1-1 (b): (Komponenten auf dem Startvermoegen, Gebuehrenfunktion).
+
+    Die Gebuehrenfunktion (``WealthFee``) wirkt jedes Jahr auf das Vermoegen
+    des Pfads am Jahresende vor Gebuehr (Konvention wie der lineare Satz);
+    die Komponenten nennen die linearen Saetze und die Staffelzeile mit dem
+    effektiven Rest auf ``start_rappen`` (Summe = c_eff(V0), exkl. MWST),
+    nur fuer Audit und Texte."""
+    rates = agreement.get("rates") or {}
+    labels = {key: label for key, _kind, label in FEE_FIELDS}
+    components = [{"key": k, "label": labels[k], "bps": int(rates[k])}
+                  for k in ANNUAL_FEE_KEYS if k in rates and int(rates[k]) > 0]
+    effective = int(effective_fee_bps(agreement, int(start_rappen)) or 0)
+    applies_to = str(agreement["schedule"]["applies_to"])
+    components.append({"key": applies_to, "label": f"{labels[applies_to]} (Staffel, effektiv)",
+                       "bps": max(0, effective - sum(c["bps"] for c in components))})
+    # Audit-Satz in ganzen bp inkl. MWST (eine Rundung, H-324 P2-1).
+    audit = int(effective_fee_bps(agreement, int(start_rappen), vat_rate_bps) or 0)
+    return components, WealthFee(agreement, vat_rate_bps, audit_bps=audit)
+
+
+def _schedule_agreement(raw: Any) -> dict[str, Any] | None:
+    """Vollstaendige Vereinbarung mit Staffel (kanonisch), sonst ``None``."""
+    try:
+        agreement = parse_fee_model_json(raw, allow_legacy=True)
+    except FeeAgreementInvalid:
+        return None
+    if not agreement or not agreement.get("schedule") or fee_agreement_gaps(agreement):
+        return None
+    return agreement
 
 
 
-def _strategy_basis_components(db: Session, target_allocation_id: Any) -> tuple[list | None, str | None]:
+def _strategy_basis_terms(db: Session, target_allocation_id: Any) -> tuple[list | None, str | None, dict | None]:
     """H-318a F-1: Kostenbasis der Strategie -- ``mandate_cost_basis`` der
     Soll-Allokation (H-310c, dieselbe Quelle wie die Prognose), bei Altbestand
     ohne Basis die Policy-Version der Soll-Allokation; nie die heutige Policy.
@@ -945,17 +1627,41 @@ def _strategy_basis_components(db: Session, target_allocation_id: Any) -> tuple[
         # Altbestand ohne gespeicherte Basis: die Policy-Version, an der die
         # Strategie haengt (nicht die heutige); ohne sie brutto mit Grund.
         policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.id == getattr(ta, "policy_id", None)).first()
+        schedule = _schedule_agreement(getattr(policy, "fee_model_json", None)) if policy is not None else None
+        if schedule is not None:  # H-324 P1-1 (b): Staffel der Policy-Version der Strategie
+            return None, FEE_SOURCE_STRATEGY_BASIS, schedule
         components = _annual_components(getattr(policy, "fee_model_json", None)) if policy is not None else None
         if components is not None:
-            return components, FEE_SOURCE_STRATEGY_BASIS
-        return None, FEE_SOURCE_STRATEGY_BASIS_MISSING
+            return components, FEE_SOURCE_STRATEGY_BASIS, None
+        return None, FEE_SOURCE_STRATEGY_BASIS_MISSING, None
     if basis.get("status") != "net_of_mandate_fees":
-        return None, None  # gespeichert brutto (keine/ungueltige Vereinbarung): wie die Prognose
+        if basis.get("reason_code") == "FORECAST_FEE_SCHEDULE_NOT_MODELLED":
+            # H-324 P2-3: Staffel vor ihrer Abbildung gespeichert -> eigener Grund.
+            return None, FEE_SOURCE_SCHEDULE_NOT_MODELLED, None
+        if basis.get("reason_code") != "FEE_SCHEDULE_CURRENCY_MISMATCH":
+            return None, None, None  # gespeichert brutto (keine/ungueltige Vereinbarung): wie die Prognose
+        # H-329 N1: Staffel in anderer Waehrung -- die Staffel weiterreichen, der
+        # Backtest weist sie mit Grund ab (brutto), wie die Prognose.
+    if isinstance(basis.get("fee_schedule"), Mapping) or basis.get("reason_code") == "FEE_SCHEDULE_CURRENCY_MISMATCH":
+        # H-324 P1-1 (b): gespeichert ist der Ersatzsatz der Prognose; der
+        # Backtest rechnet die Staffel selbst -- aus der Policy-Fassung der
+        # Strategie, nur wenn sie die gespeicherte Vereinbarung ist (Pruefwert).
+        policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.id == getattr(ta, "policy_id", None)).first()
+        raw = getattr(policy, "fee_model_json", None)
+        schedule = _schedule_agreement(raw)
+        canonical = fee_model_json_from_agreement(schedule) if schedule is not None else None
+        if canonical is None or _sha256(canonical) != basis.get("fee_agreement_sha256"):
+            return None, FEE_SOURCE_SCHEDULE_NOT_MODELLED, None
+        return None, FEE_SOURCE_STRATEGY_BASIS, schedule
     components = [
         {"key": str(c["key"]), "label": str(c["label"]), "bps": int(c["rate_bps"])}
         for c in basis.get("components") or [] if isinstance(c, Mapping) and int(c.get("rate_bps") or 0) > 0
     ]
-    return components, FEE_SOURCE_STRATEGY_BASIS
+    return components, FEE_SOURCE_STRATEGY_BASIS, None
+
+
+def _sha256(text_value: str) -> str:
+    return hashlib.sha256(text_value.encode("utf-8")).hexdigest()
 
 
 def _annual_components(raw: Any) -> list[dict[str, Any]] | None:
@@ -964,6 +1670,10 @@ def _annual_components(raw: Any) -> list[dict[str, Any]] | None:
     except FeeAgreementInvalid:
         return None
     if not agreement or fee_agreement_gaps(agreement):
+        return None
+    if agreement.get("schedule"):
+        # H-314 W4-3: eine Staffel ist kein linearer Satz -- hier nie still
+        # ohne sie (der Backtest liest sie ueber ``resolve_fee_terms``).
         return None
     rates = agreement.get("rates") or {}
     labels = {key: label for key, _kind, label in FEE_FIELDS}

@@ -159,8 +159,11 @@ def test_tracking_error_and_credit_quality_blocks_are_never_torn_apart(session_f
         resp = get_depotcheck_pdf(m.id, _request(), analysis_snapshot_id=created["analysis_snapshot_id"], db=s,
                                   current_user=adv)
     pages = [re.sub(r"\s+", " ", p.extract_text() or "") for p in PdfReader(BytesIO(resp.body)).pages]
-    # PK-06: Nullzeilen entfallen; der Grundfall hat nur Obligationen ohne Rating.
-    blocks = {"BONITÄT DER OBLIGATIONEN": ("Kein Rating erfasst", "Bei Fonds ist ein einziges"),
+    # int4b (#1166 C-H333-07): Gruppen ohne Betrag entfallen -- im Fall Foundation
+    # (nur Obligationen ohne erfasstes Rating) gibt es keine Zeile «Investment
+    # Grade»; geprueft werden Tabellenkopf, die gezeigte Zeile und der Fondshinweis.
+    blocks = {"BONITÄT DER OBLIGATIONEN": ("Bonität Heute Strategie", "Kein Rating erfasst 100.0 % 100.0 %",
+                                           "Bei Fonds ist ein einziges"),
               "ABWEICHUNG VON DER STRATEGIE": ("Grösster Beitrag:", "Modellwert;")}
     for title, parts in blocks.items():
         hits = [i for i, page in enumerate(pages) if title in page.upper()]

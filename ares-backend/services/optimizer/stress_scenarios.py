@@ -268,9 +268,15 @@ def convert_stress_scenarios(fx) -> StressScenarioSet:
     converted: dict[str, np.ndarray] = {}
     years: dict[str, tuple[int, ...]] = {}
     unavailable: list[dict] = []
+    # Codex C-H333-06: Verwendungsliste je Aufruf und Szenario (eine geteilte
+    # Instanz traegt sonst die Kurse frueherer Rechnungen mit); nur Kurse
+    # ausgewiesener Szenarien gehoeren zur Kursbasis.
+    used: dict = {}
     for scenario in STRESS_CATALOG:
         name = scenario["id"]
         path = _catalog_factor_path(scenario)
+        if hasattr(fx, "used"):
+            fx.used = {}
         # H-317b: eine Kursquelle je Szenario (wie compute_stress_bundle; Duck-Type,
         # keine Kante Optimierer -> Backtest-Service).
         select = getattr(fx, "select_source", None)
@@ -296,7 +302,7 @@ def convert_stress_scenarios(fx) -> StressScenarioSet:
             continue
         converted[name] = path
         years[name] = tuple(int(e["year"]) for e in scenario["annual_returns_bps"])
-    used = getattr(fx, "used", None) or {}
+        used.update(getattr(fx, "used", None) or {})
     return StressScenarioSet(
         reference_currency=ref,
         scenarios=converted,

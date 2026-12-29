@@ -2473,6 +2473,14 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
         'asset_class_price_history': [
             ('currency', 'TEXT'),
             ('sub_asset_class', 'TEXT'),
+            # H-328 P0-1a: Herkunft je Kurszeile (NULL = Altbestand, Basis
+            # unbekannt); gleiche DDL wie Alembic c4d8e2a6f9b1.
+            ('provider', 'TEXT'),
+            ('symbol', 'TEXT'),
+            ('return_basis', 'TEXT'),
+            ('adjustment_as_of', 'TEXT'),
+            ('fetched_at', 'TEXT'),
+            ('raw_close_rappen', 'INTEGER'),
         ],
         # Sprint 2026-06-09 (Phase 1 Sub-Asset): Annual-Returns auch fuer
         # Sub-Anlageklassen. NULL = Top-Level-Aggregat (Bisheriges Verhalten).
@@ -2482,6 +2490,8 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
             # (siehe services/market_data/return_provenance.py).
             ('return_currency', 'TEXT'),
             ('return_basis', 'TEXT'),
+            ('trading_venue', 'TEXT'),
+            ('calendar_version', 'TEXT'),
         ],
         'mandates': [
             # Sprint T1 (2026-06-08): tenant_id fuer 3-Tier-Architektur.
@@ -2722,6 +2732,10 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
             ('notice_period_days', 'INTEGER'),
             ('has_gating', 'INTEGER'),
             ('gating_terms', 'TEXT'),
+            # H-314 W4-1: Aktien-Beta, Alembic b4d8e2f6a1c3 (NULL = nicht erfasst).
+            ('equity_beta_x100', 'INTEGER'),
+            ('beta_source', 'TEXT'),
+            ('beta_as_of', 'TEXT'),
             # Codex H-297 C297-01: Pruefstatus der Produktdaten je wesentlicher
             # Version, Alembic d7a1c4e9b2f6. Ohne Default: NULL = Version 0.
             ('product_data_version', 'INTEGER'),
