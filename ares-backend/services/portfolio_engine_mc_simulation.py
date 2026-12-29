@@ -2059,11 +2059,12 @@ def _monte_carlo_goal_summary(
         # berechneten Score als der deterministische Bericht fuer dasselbe
         # Ziel. Fix: identische Formel wie _goal_reserve_for_goal (target *
         # Wahrscheinlichkeitsfaktor), damit beide Berichte konsistent sind.
-        base_target = max(1, int(
+        # w4g2: Ziel nominal zur Faelligkeit wie die Deckung (vorher Rohbetrag).
+        base_target = max(1, _real_expense_value_rappen(goal, (
             _annualize_goal_amount(goal)
             if goal_type in ("Wiederkehrende_Ausgabe", "Pensionsausgabe")
             else int(goal.target_amount_rappen or 0)
-        ))
+        ), inflation_series_bps))
         target = base_target
         available = _goal_reserve_for_goal(goal, inflation_series_bps)
         success_rate_pct = 100 if available >= base_target else 0
@@ -2259,8 +2260,12 @@ def _monte_carlo_goal_summary(
         # von der staatlichen Saeule, nicht vom Portfolio. Fehlbetrag =
         # Ziel minus das, was _goal_reserve_for_goal als gedeckt ausweist
         # (0, ausser das Ziel ist bedingt/wahrscheinlichkeitsgewichtet).
+        # w4g2: «(P25)» = Ziel minus 25-%-Wert der Deckung je Pfad (staatlich,
+        # auf jedem Pfad gleich), dieselbe Funktion wie sonst -- nicht der auf
+        # 4 Stellen gerundete Median-Deckungsgrad.
         median_achievement_pct = max(0, min(100, int(round(funded_ratio_p50 * 100))))
-        pessimistic_shortfall_rappen = max(0, int(target) - int(round(target * funded_ratio_p50)))
+        coverage_p25 = _percentile([available] * max(1, len(scaled_values)), 0.25)
+        pessimistic_shortfall_rappen = max(0, int(target) - int(coverage_p25))
     elif goal_type == "Renditeziel":
         if target <= 0:
             median_achievement_pct = 100
