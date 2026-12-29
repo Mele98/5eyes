@@ -163,6 +163,8 @@ def test_no_quantile_is_worded_as_a_frequency_in_any_channel():
     (".js", "var t = ' (mittlerer Verlauf, in mehr als der Hälfte der Verläufe).';"),
     (".js", "var t = 'in mehr als ' +\n   'der Hälfte der Verläufe';"),
     (".js", "var t = 'in ' + pct + ' % der Verläufe';"),
+    (".js", "var t = 'höchstens ein ' +\n   'Viertel liegt darunter';"),  # nur nach Zusammenziehen
+    (".js", "var t = 'Median unter null: mehr als die Hälfte';"),
     (".ts", "const t = `höchstens ein Viertel liegt darunter`;"),
     (".tsx", "const t = `${k} von ${n} Verläufen`;"),
     (".ts", "const t = `drei Viertel\n der Szenarien`;"),
