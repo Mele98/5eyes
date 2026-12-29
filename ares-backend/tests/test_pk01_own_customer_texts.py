@@ -804,7 +804,9 @@ def test_glossary_names_what_is_measured():
     assert "gerechnet ohne Ein- und Auszahlungen" in glossary["Max. Drawdown"]
     assert "des Vermögens" not in glossary["Max. Drawdown"]
     assert "im ersten Jahr" in glossary["VaR"]
-    assert "dem Wert, den 5 % der Verläufe nicht überschreiten" in glossary["VaR"]
+    # int4c (#1176 x #1173): Schwelle ohne Anteil der Verlaeufe (Waechter H-340 C-H340-06).
+    assert "der 5-%-Wert (5-%-Quantil, eine Schwelle) der simulierten Renditen im ersten Jahr" in glossary["VaR"]
+    assert "% der Verläufe" not in glossary["VaR"]
     assert "Ausgewiesen ist ein Verlust in Prozent des Vermögens, als positive Zahl, zum Konfidenzniveau 95 %." in glossary["VaR"]
     assert "simulierten Jahren" not in glossary["VaR"]
     assert "vor Mandatsgebühren und vor Produktkosten (TER" in glossary["Erwartete Rendite"]
@@ -819,8 +821,9 @@ _FREQUENCY_CLAIM = re.compile(
 def test_quantile_texts_explain_a_threshold_not_a_frequency():
     """H-340 C-H340-06: ein Quantil ist eine Schwelle. Mit Bindungen (100
     gleiche Werte, 0/1/2/3, 0/0/0/1) stimmt keine Haeufigkeit «x von 100
-    liegen darunter/darueber» -- wohl aber «der Wert, den q der Verläufe nicht
-    überschreiten» (Anteil <= Schwelle mindestens q)."""
+    liegen darunter/darueber» -- die Texte nennen deshalb den q-Wert als
+    Schwelle (Anteil <= Schwelle mindestens q, unten nachgerechnet; int4c:
+    ohne «x % der Verläufe», Waechter aus #1173)."""
     from services.pdf.components import static_texts as st
     from services.pdf.documents import anlagestrategie as doc
     from services.portfolio_engine_mc_simulation import _percentile
@@ -833,7 +836,7 @@ def test_quantile_texts_explain_a_threshold_not_a_frequency():
     glossary = dict(st.kennzahlen_definitions(None))
     assert "der mittlere Wert, wenn man die simulierten Verläufe nach ihrer Rendite ordnet" in glossary[
         "Median Rendite CAGR"]
-    assert "25. Perzentil der simulierten Werte: dem Wert, den 25 % der Verläufe nicht überschreiten" in glossary[
+    assert "dem 25-%-Wert (25. Perzentil, eine Schwelle) der simulierten Werte" in glossary[
         "Fehlbetrag im ungünstigen Szenario (P25)"]
     samples = ([-100] * 100, [0, 1, 2, 3], [0, 0, 0, 1], list(range(-100, 0)), [7], [5, -3, 5, -3, 0])
     strict_matches = 0

@@ -956,8 +956,7 @@ def _make_kennzahlen_hinweise_section(styles) -> list:
             "Fehlbetrag im ungünstigen Szenario (P25)",
             # H-340 C-H340-06: Perzentil als Schwelle, keine Haeufigkeit.
             "Der Fehlbetrag ist die Differenz zwischen dem Zielbetrag und dem "
-            "25. Perzentil der simulierten Werte, dem Wert, den 25 % der Verläufe "
-            "nicht überschreiten. Er ist "
+            "25-%-Wert (25. Perzentil, eine Schwelle) der simulierten Werte. Er ist "
             "ein nominaler Betrag zum Zeitpunkt der Fälligkeit, nicht auf heute "
             "abgezinst, eine Orientierungsgrösse und keine Garantie."
         ),
