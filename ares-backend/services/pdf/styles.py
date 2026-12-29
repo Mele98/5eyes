@@ -67,14 +67,8 @@ GOAL_COLOR_ORANGE = colors.HexColor("#92400e")   # 45-69
 GOAL_COLOR_RED = colors.HexColor("#991b1b")      # <45
 
 
-def goal_color(score: float | int):
-    """Returns Farbe basierend auf Score 0-100."""
-    s = float(score or 0)
-    if s >= 70:
-        return GOAL_COLOR_GREEN
-    if s >= 45:
-        return GOAL_COLOR_ORANGE
-    return GOAL_COLOR_RED
+# P5c / N-930-01: goal_color (Ampel 70/45 auf dem Score) entfallen -- Zielfarben
+# kommen aus core/goal_metric_contract.GOAL_STATUS_DISPLAY (M-3).
 
 
 # ---- Typography ----
@@ -189,3 +183,61 @@ def asset_class_label(asset_class: str) -> str:
     """Returns deutschen Bucket-Label oder Original-String."""
     key = str(asset_class or "").strip().lower()
     return BUCKET_LABELS_DE.get(key, str(asset_class or ""))
+
+
+def nice_axis_ticks(lo: float, hi: float, *, target: int = 5, min_step: float = 1.0) -> list[int]:
+    """H-306 (CIO-Sicht): runde Achsenteilstriche im 1-2-5-Raster.
+
+    Vorher teilte die Achse ``[min - 5 %, max + 5 %]`` in fuenf gleiche Teile;
+    die Beschriftung waren krumme Betraege (CHF 96'843 ...). Jetzt ist die
+    Schrittweite 1, 2 oder 5 mal eine Zehnerpotenz (mindestens ``min_step``),
+    der unterste Strich die naechste runde Zahl <= ``lo``, der oberste die
+    naechste runde Zahl >= ``hi``. Rueckgabe aufsteigend, ganzzahlig (Minor-
+    Einheiten bzw. bps)."""
+    import math
+
+    lo, hi = float(lo), float(hi)
+    if hi < lo:
+        lo, hi = hi, lo
+    span = hi - lo
+    if span <= 0:
+        span = max(abs(hi) * 0.1, min_step)
+        lo, hi = lo - span / 2, hi + span / 2
+    raw = span / max(int(target), 1)
+    exp = 10 ** math.floor(math.log10(raw))
+    step = next(m * exp for m in (1, 2, 5, 10) if m * exp >= raw - 1e-9)
+    step = max(step, float(min_step))
+    first = math.floor(lo / step + 1e-9) * step
+    last = math.ceil(hi / step - 1e-9) * step
+    n = int(round((last - first) / step))
+    return [int(round(first + i * step)) for i in range(n + 1)]
+
+
+def year_axis_labels(x_min: float, x_max: float, resolution: str | None = None) -> list[tuple[float, str]]:
+    """H-318a F-6 (c, e): Jahresbeschriftung der Backtest-Zeitachse als
+    ``[(x, «2005»)]``.
+
+    * ``"annual"``: x = Jahresende (Startwert Ende 2004 bei x = 2004); das
+      Jahr Y belegt [Y-1, Y] und wird in der Mitte beschriftet -- die Achse
+      beginnt so beim ersten Jahr des Zeitraums (2005), nicht bei 2004.
+    * ``"daily"``: x = Kalenderdatum als Jahresbruch; das Jahr Y belegt
+      [Y, Y+1), beschriftet in der Mitte des beobachteten Abschnitts.
+    * sonst (Altaufrufer): ganze Jahre an ihrer Position wie bisher.
+
+    Ein Jahr mit weniger als einem Viertel Ueberdeckung bleibt unbeschriftet
+    (kein Etikett am Rand, das in die Y-Beschriftung laeuft)."""
+    import math
+
+    if resolution not in ("annual", "daily"):
+        years = list(range(int(math.floor(x_min)), int(math.ceil(x_max)) + 1))
+        stride = 1 if len(years) <= 12 else max(1, len(years) // 12)
+        return [(float(y), str(y)) for i, y in enumerate(years)
+                if (i % stride == 0 or i == len(years) - 1) and x_min <= y <= x_max]
+    offset = -1 if resolution == "annual" else 0
+    spans = []
+    for y in range(int(math.floor(x_min)) - 1, int(math.ceil(x_max)) + 2):
+        lo, hi = max(float(y + offset), x_min), min(float(y + offset + 1), x_max)
+        if hi - lo >= 0.25:
+            spans.append(((lo + hi) / 2.0, str(y)))
+    stride = 1 if len(spans) <= 24 else int(math.ceil(len(spans) / 24))
+    return [item for i, item in enumerate(spans) if i % stride == 0]

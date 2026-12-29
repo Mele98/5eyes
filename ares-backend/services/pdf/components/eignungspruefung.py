@@ -205,7 +205,16 @@ def _answer_text(
     return "Nicht beantwortet"
 
 
+# KN6 / N-917R5-03: Die Erfassungsmaske speichert die Anlagehorizont-Antwort
+# (Frage 8) mit dem internen Zusatz «· Matrix-Faktor» (gespeicherte Daten,
+# bleiben unverändert). Im Kunden-PDF steht nur die Antwort.
+_INTERNAL_ANSWER_SUFFIXES = (" · Matrix-Faktor", " - Matrix-Faktor")
+
+
 def _clean_answer_label(question_number: int, label: str) -> str:
+    for suffix in _INTERNAL_ANSWER_SUFFIXES:
+        if label.endswith(suffix):
+            label = label[: -len(suffix)].rstrip()
     if question_number not in (1, 2):
         return label
     if ":" not in label:
@@ -219,6 +228,130 @@ def _clean_answer_label(question_number: int, label: str) -> str:
     except (TypeError, ValueError, json.JSONDecodeError):
         return label
     return _knowledge_summary(parsed)
+
+
+def _knowledge_item_stated(value) -> bool:
+    """Dieselbe Regel wie die gedruckte Antwort: ohne Kenntnis und ohne
+    Aufklärung steht im Dokument «keine Angabe»."""
+    if isinstance(value, Mapping):
+        return bool(
+            value.get("known") or value.get("kenntnis") or value.get("kenntnisse")
+            or value.get("informed") or value.get("aufklaerung") or value.get("aufklärung")
+        )
+    return bool(value)
+
+
+def _knowledge_items(question_number: int, answer: Mapping | None, fallback: Mapping) -> Mapping | None:
+    """Positionen der Fragen 1/2 aus derselben Quelle wie ``_answer_text``.
+
+    ``None`` = die gespeicherte Antwort ist Freitext (keine Positionsliste).
+    """
+    label = str((answer or {}).get("answer_label", "") or "").strip()
+    if not label:
+        return fallback or {}
+    if ":" not in label:
+        return None
+    payload = label.split(":", 1)[1].strip()
+    if not payload.startswith("{"):
+        return None
+    try:
+        parsed = json.loads(payload)
+    except (TypeError, ValueError):
+        return None
+    return parsed if isinstance(parsed, Mapping) else None
+
+
+def knowledge_answer_coverage(
+    *,
+    answers: Iterable[Mapping] | None = None,
+    services_knowledge: Mapping | None = None,
+    instruments_knowledge: Mapping | None = None,
+) -> tuple[int, int]:
+    """H285-05: (Positionen mit Angabe, Positionen gesamt) der Fragen 1 und 2.
+
+    Gezählt wird genau, was die Fragebogen-Tabelle druckt: eine Position ohne
+    Kenntnis und ohne Aufklärung erscheint dort als «keine Angabe». Eine
+    Freitext-Antwort zählt als eine Position mit Angabe; eine fehlende Antwort
+    («Nicht beantwortet») als eine Position ohne Angabe.
+    """
+    by_number: dict[int, Mapping] = {}
+    for answer in answers or []:
+        if not isinstance(answer, Mapping):
+            continue
+        try:
+            by_number[int(answer.get("question_number", 0))] = answer
+        except (TypeError, ValueError):
+            continue
+    stated = total = 0
+    for number, fallback in ((1, services_knowledge or {}), (2, instruments_knowledge or {})):
+        items = _knowledge_items(number, by_number.get(number), fallback)
+        if items is None:
+            stated += 1
+            total += 1
+        elif not items:
+            total += 1
+        else:
+            total += len(items)
+            stated += sum(1 for value in items.values() if _knowledge_item_stated(value))
+    return stated, total
+
+
+def _income_source_stated(answers: Iterable[Mapping] | None) -> bool:
+    """Frage 4 (ohne Punkte): leer oder «Herkunft: Keine Angabe» = keine Angabe."""
+    for answer in answers or []:
+        if not isinstance(answer, Mapping):
+            continue
+        try:
+            if int(answer.get("question_number", 0)) != 4:
+                continue
+        except (TypeError, ValueError):
+            continue
+        label = str(answer.get("answer_label", "") or "").strip()
+        if ":" in label:
+            label = label.split(":", 1)[1].strip()
+        return bool(label) and label.casefold() != "keine angabe"
+    return False
+
+
+_DOCUMENTED_CORE = "Risikofähigkeit, Risikobereitschaft und Anlagehorizont wurden dokumentiert."
+
+
+def suitability_documentation_note(
+    *,
+    answers: Iterable[Mapping] | None = None,
+    services_knowledge: Mapping | None = None,
+    instruments_knowledge: Mapping | None = None,
+) -> str:
+    """H285-05: Satz der Beraterdokumentation -- sagt nur, was erfasst ist.
+
+    Drei Fälle für Kenntnisse und Erfahrungen (Fragen 1 und 2): vollständig
+    erfasst, teilweise erfasst (mit Anzahl), keine Angabe. Keine Wertung und
+    keine Aussage über den Kunden -- nur der Stand der Erfassung.
+    """
+    stated, total = knowledge_answer_coverage(
+        answers=answers,
+        services_knowledge=services_knowledge,
+        instruments_knowledge=instruments_knowledge,
+    )
+    if total and stated == total:
+        note = (
+            "Risikofähigkeit, Risikobereitschaft, Anlagehorizont "
+            "sowie Kenntnisse und Erfahrungen wurden dokumentiert."
+        )
+    elif stated == 0:
+        note = (
+            f"{_DOCUMENTED_CORE} Zu Kenntnissen und Erfahrungen "
+            "(Fragen 1 und 2) liegt keine Angabe vor."
+        )
+    else:
+        note = (
+            f"{_DOCUMENTED_CORE} Zu Kenntnissen und Erfahrungen (Fragen 1 und 2) "
+            f"liegen Angaben zu {stated} von {total} Positionen vor; "
+            "zu den übrigen Positionen liegt keine Angabe vor."
+        )
+    if not _income_source_stated(answers):
+        note += " Zur Herkunft des Einkommens (Frage 4) liegt keine Angabe vor."
+    return note
 
 
 def _knowledge_summary(items: Mapping) -> str:
