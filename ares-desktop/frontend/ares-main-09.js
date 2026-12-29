@@ -3058,7 +3058,7 @@ function buildEngineSummaryCards(result, sim, mc){
     {label:'Risikobehafteter Anteil',value:formatBpsPercent(result.risky_fraction_total_bps||0),sub:'Spielraum bis Risikobudget '+formatBpsPercent(result.risky_fraction_headroom_bps||0)},
     {label:'Liquiditätsbedarf',value:formatRappen(result.reserve_needed_rappen||0),sub:'Laufend '+formatRappen(result.recurring_net_cashflow_rappen!=null?result.recurring_net_cashflow_rappen:result.annual_net_cashflow_rappen||0)+' · Kapital '+formatRappen(result.capital_net_cashflow_rappen||0)},
     {label:'Beratungsvermögen',value:formatCompactCHF(advisoryChf),sub:aresWealthShareText(result,'Gesamtvermögens','Kein Gesamtvermögen')},
-    {label:'Rendite / Volatilität (Modell)',value:(fmtPct(Number(result.expected_return_bps||0),2))+' / '+(fmtPct(Number(result.expected_volatility_bps||0),2)),sub:engineProjectionHorizonSub(result,sim)},
+    {label:'Rendite / Volatilität (Modell)',value:fmtPct(result.expected_return_bps||0,2)+' / '+fmtPct(result.expected_volatility_bps||0,2),sub:engineProjectionHorizonSub(result,sim)},
     {label:'Aktiengewicht',value:formatBpsPercent((result.asset_class_risky_weights_bps||{}).equities||0),sub:'Risikobehafteter Anteil aus Aktien'},
     {label:'Rebalancing',value:rebalanceCount?String(rebalanceCount)+(rebalanceCount===1?' Anpassung':' Anpassungen'):'Innerhalb Bandbreiten',sub:sim?('Modus: '+engineRebalanceModeLabel(sim.rebalance_mode)):'Noch keine Simulation'},
     {label:'Simulation',value:mc?(String(mc.simulations||0)+' Verläufe'):'n/a',sub:mc?('Median-Rendite '+(fmtPct(Number(mc.target_annualized_return_p50_bps||0),1))+' p.a.'):'Noch keine Simulation'},
@@ -4357,7 +4357,7 @@ function buildAnlagestrategieDocHtml(allocation,risk,persona,mandateData,recomme
   var mcHtml='';
   if(expectedReturnBps||expectedVolBps){
     var retPct=fmtPct(expectedReturnBps,1);
-    var volPct=fmtPct(expectedVolBps,2); // W4h (H-348 Punkt 9): Modell-Volatilitaet, 2 Stellen wie PDF
+    var volPct=fmtPct(expectedVolBps,2);
     var maxDDPct=sim&&sim.max_drawdown_bps!=null?fmtPct(sim.max_drawdown_bps||0,1):null;
     var varPct=sim&&sim.var_95_bps!=null?fmtPct(sim.var_95_bps||0,1):null;
     var cagrBps=sim?simulationCagrBps(sim.target_mix_series_rappen):null;

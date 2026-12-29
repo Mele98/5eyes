@@ -188,7 +188,10 @@ def test_simulation_returns_and_volatility_have_one_decimal():
         for line in lines:
             assert "toFixed(2)" not in line, line
             if "/100" in line or "fmtPct(" in line or "Bps" in line or "_bps" in line or "Vol" in line:
-                assert "fmtPct(" in line and ",1)" in line, line
+                # W4h (H-348 Punkt 9): «Volatilität 1 Jahr (simuliert)» hat zwei Stellen
+                # wie in Anlagestrategie und Beratungsbericht (eine Kennzahl, eine Genauigkeit).
+                digits = ",2)" if el_id in ("aa-proj-vol", "aa-proj-current-vol") else ",1)"
+                assert "fmtPct(" in line and digits in line, line
 
 
 def test_band_editor_ist_not_raw():

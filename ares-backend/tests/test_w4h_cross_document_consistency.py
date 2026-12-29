@@ -253,6 +253,10 @@ def test_volatility_names_are_one_source_in_every_channel():
                                      VOLATILITY_SIMULATED_LABEL)
 
     assert VOLATILITY_MODEL_LABEL != VOLATILITY_SIMULATED_LABEL and RISK_KPI_DECIMALS == 2
+    from services.pdf.components.static_texts import kennzahlen_definitions
+
+    glossary = dict(kennzahlen_definitions())["Standardabweichung"]
+    assert f"«{VOLATILITY_MODEL_LABEL}»" in glossary and f"«{VOLATILITY_SIMULATED_LABEL}»" in glossary
     react = (ROOT / "ares-desktop/frontend/reporting/src/pages/Ausgangslage.tsx").read_text(encoding="utf-8")
     assert f"'{VOLATILITY_SIMULATED_LABEL}'" in react and f"'{MAX_DRAWDOWN_SIMULATED_LABEL}'" in react
     assert "'Erw. Volatilität'" not in react and "'Max Drawdown'" not in react
@@ -347,7 +351,9 @@ def _bar_column_sums(pages: list[str], kicker: str, title: str) -> tuple[int, in
 
 
 def _render(session_factory, case):
-    import pymupdf
+    from io import BytesIO
+
+    from pypdf import PdfReader
 
     from routers.pdf_reports import get_advisory_report_pdf, get_anlagestrategie_pdf, get_depotcheck_pdf
     from services.recommendation_release_gate import mandate_tenant_id
@@ -356,7 +362,7 @@ def _render(session_factory, case):
     from tests.test_h318b_depotcheck import _mixed_case
 
     def pages(pdf: bytes) -> list[str]:
-        return [p.get_text() for p in pymupdf.open(stream=pdf, filetype="pdf")]
+        return [p.extract_text() or "" for p in PdfReader(BytesIO(pdf)).pages]
 
     with session_factory() as s:
         m, adv = _seed(s, HOLD_A, EXT_A[:3]) if case == "foundation" else _mixed_case(s)

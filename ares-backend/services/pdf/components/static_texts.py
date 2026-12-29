@@ -540,12 +540,11 @@ KENNZAHLEN_DEFINITIONS = [
     (
         "Standardabweichung",
         "Die Standardabweichung (Volatilität) misst, wie weit die "
-        "Jahresrenditen typischerweise um ihren Mittelwert streuen. Je grösser "
-        "sie ist, desto breiter liegen gute und schlechte Jahre auseinander. "
-        "Sie beschreibt nur diese Streuung: " + TAIL_TEXT_UNKNOWN,
+        "Jahresrenditen typischerweise um ihren Mittelwert streuen. "
+        # W4h (H-348 Punkt 9): zwei Volatilitaeten, zwei Namen (customer_terms).
+        + VOLATILITY_GLOSSARY
+        + "Sie beschreibt nur diese Streuung: " + TAIL_TEXT_UNKNOWN,
     ),
-    # W4h (H-348 Punkt 9): zwei Volatilitaeten, zwei Namen -- je mit Erklaerung.
-    *VOLATILITY_GLOSSARY,
     (
         "Zielerreichung",
         # Leiste = achievement_score 0..100 (services/pdf/components/ziele_table.py,

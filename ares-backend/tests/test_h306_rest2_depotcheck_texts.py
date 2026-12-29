@@ -258,7 +258,7 @@ def test_app_sector_list_uses_backend_labels():
     # bewertbaren Bestand, dcRenderExposureList faengt fehlende Werte ab).
     # W4h: die Zeilen kommen fertig vom Server (exposure_anzeige, Sektornamen aus
     # sector_labels in services.depot_check.exposure_display_all).
-    assert "dcRenderExposureList('dc-sector-list', shownRows.sector);" in js
+    assert "dcRenderExposureList('dc-sector-list', (d.exposure_anzeige || {}).sector);" in js
     assert "escapeHtml(row.label)" in js
 
 

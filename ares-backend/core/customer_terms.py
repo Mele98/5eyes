@@ -1698,13 +1698,8 @@ RISK_KPI_DECIMALS = 2
 # die Anlagestrategie «Median, simuliert»: dieselbe Zahl, ein Name).
 MAX_DRAWDOWN_SIMULATED_LABEL = "Max. Drawdown (Median, simuliert)"
 VOLATILITY_GLOSSARY = (
-    ("Volatilität (Modell)",
-     "Erwartete Schwankung der Jahresrendite, berechnet aus den Kapitalmarktannahmen "
-     "(Renditen, Volatilitäten und Korrelationen der Anlageklassen) und den Gewichten der Strategie."),
-    ("Volatilität 1 Jahr (simuliert)",
-     "Schwankung der Jahresrendite, wie sie sich in den simulierten Verläufen der "
-     "Monte-Carlo-Simulation ergibt. Sie ist eine eigene Kennzahl und kann von der "
-     "Modell-Volatilität abweichen."),
+    "Zwei Werte: «" + VOLATILITY_MODEL_LABEL + "» aus den Kapitalmarktannahmen, «"
+    + VOLATILITY_SIMULATED_LABEL + "» aus den simulierten Verläufen. "
 )
 
 
