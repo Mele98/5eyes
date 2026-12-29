@@ -483,7 +483,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # Integration 4c (+ #1175): nachgemessen (Felder beider Seiten; api/openapi.json =
 # export_openapi.py; gegenueber HEAD nur das leere Antwortschema der Backtest-Route ersetzt,
 # gegenueber #1175 0 entfernte Zeilen). Vorher 740db07d...16d0 (4b) bzw. 60c2e9ad...b109 (#1175).
-GOLDEN_OPENAPI_SHA256 = "68a8ed4011b52940496e54a4a74daca30995833c49e21267bca530b3def7f479"
+# fee6d: nur Zusaetze -- CostDisclosureResponse.fee_origin und .scope_included
+# (belegte Gebuehrenherkunft des Laufs, Umfangsatz). Feld-Diff api/openapi.json:
+# 22 hinzugefuegte Zeilen, keine entfernt. Vorher 68a8ed40...f479.
+GOLDEN_OPENAPI_SHA256 = "6b56c63a639f1ee0ecde911aca2c4cfccaf80ec84b76e436adcbdd7d992ad5c8"
 
 _PROBE = """
 import hashlib, json
