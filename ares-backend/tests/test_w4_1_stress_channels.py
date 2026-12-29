@@ -953,12 +953,24 @@ def test_depotcheck_data_gaps_keep_notes_below_the_next_chapter_head(gap_pdf):
     flat = [" ".join(" ".join(t for _y, _x, t in spots).split()) for spots in pages]
     (start,) = [i for i, text in enumerate(flat) if hypo["titel"].upper() in text]
     cont_title = STRESS_NOTES_CONTINUED_TITLE.upper()
-    (cont,) = [i for i, text in enumerate(flat) if cont_title in text]
-    assert cont == start + 1, "der Rest folgt auf der naechsten Seite, im naechsten Kapitel"
-    banner_y = max(y for y, _x, t in pages[cont] if t == "Depot-Check")
-    cont_y = max(y for y, _x, t in pages[cont] if cont_title in t)
-    assert banner_y > cont_y, "der Rest steht unter dem Kapitelkopf, nie darueber"
-    assert _top(pages[cont]) != "" and not _top(pages[cont]).startswith(("•", *[h for h, _ in sections]))
+    conts = [i for i, text in enumerate(flat) if cont_title in text]
+    if conts:
+        (cont,) = conts
+        assert cont == start + 1, "der Rest folgt auf der naechsten Seite, im naechsten Kapitel"
+        banner_y = max(y for y, _x, t in pages[cont] if t == "Depot-Check")
+        cont_y = max(y for y, _x, t in pages[cont] if cont_title in t)
+        assert banner_y > cont_y, "der Rest steht unter dem Kapitelkopf, nie darueber"
+        assert _top(pages[cont]) != "" and not _top(pages[cont]).startswith(("•", *[h for h, _ in sections]))
+    else:
+        # H-350 (#1182, PK-09): passt der Stressteil nicht auf eine Seite, setzt er
+        # auf einer Folgeseite mit Seitenkopf fort; passen die Hinweise dort ganz,
+        # bleibt kein Rest fuer das naechste Kapitel. Dann stehen alle Hinweise auf
+        # der Stressseite oder ihrer Folgeseite, jede mit Banner.
+        lines = [" ".join(line.split()) for _h, items in sections for line in items]
+        note_pages = sorted({i for i, text in enumerate(flat) for line in lines if line in text})
+        assert note_pages and min(note_pages) >= start and max(note_pages) <= start + 1, note_pages
+        for i in note_pages:
+            assert any(t == "Depot-Check" for _y, _x, t in pages[i]), f"S.{i + 1} ohne Seitenkopf"
     text = " ".join(flat[start:])
     for line in (" ".join(line.split()) for _h, items in sections for line in items):
         assert text.count(line) == 1, line

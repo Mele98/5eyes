@@ -323,11 +323,15 @@ def _assert_parity(ch: dict, expected: dict[str, int | None]):
                 assert abs(int(cell.split()[1]) - value / 100) <= 1, cell
                 # H-310c (7.1): Zahlungsstrom = Summe aller fehlenden Zahlungen.
                 assert cell.endswith("(Summe)") == (label == "Pension"), cell
-    for text in (ch["advisory_pdf"], ch["strategy_pdf"]):
+    for name, text in (("advisory", ch["advisory_pdf"]), ("strategy", ch["strategy_pdf"])):
         flat = " ".join(text.split())
         i = flat.find("Differenz zwischen Zielbetrag")
         assert "Währung CHF" in flat and "Bezugsgrösse nominal, zum Zeitpunkt der Fälligkeit" in flat, flat[i - 100:i + 400]
-        assert "75 % der simulierten Verläufe" in flat
+        if name == "advisory":
+            assert "75 % der simulierten Verläufe" in flat
+        else:  # PK-09: Definition nur im Glossar (H-340: Schwelle, nicht Häufigkeit)
+            assert "Erklärung im Anhang «Erläuterungen zu den Kennzahlen»" in flat
+            assert flat.count("Fehlbetrag ist die Differenz zwischen dem Zielbetrag und dem 25-%-Wert") == 1
 
 
 def test_all_channels_show_the_persisted_shortfall(session_factory, monkeypatch):

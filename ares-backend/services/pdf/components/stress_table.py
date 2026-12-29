@@ -254,8 +254,6 @@ class NoteColumns(Flowable):
     Ohne ``overflow`` laeuft der Rest wie gewohnt auf die naechste Seite."""
 
     MIN_ITEMS = 2
-    #: Beim Teilen entstehen allenfalls einzelne Absaetze (``FitOrFlow`` setzt sie einzeln).
-    flattens = True
 
     def __init__(self, sections: list[tuple[str, list[str]]], *, gap: float = 6 * mm,
                  overflow: list | None = None):
@@ -364,13 +362,14 @@ class NoteColumns(Flowable):
             for k in range(len(self._entries) - 1, 0, -1):
                 if (not strict or self._cut_ok(k)) and self._pack(k, aH) is not None:
                     return self._pieces(k)
-        if self._h and max(self._h) > aH:
-            # H-350 (G5, #1182 x int4c): ein Eintrag ist hoeher als die Spalte
-            # (z. B. 200 Fremdtitel in einem Satz) -- dann fliessen die Hinweise
-            # einspaltig und brechen auch mitten im Eintrag um, statt ohne
-            # Seitenkopf auf die naechste Seite zu springen.
-            return note_paragraphs(self._sections)
         return []
+
+    def single_column(self) -> list:
+        """H-350 (G5, #1182 x int4c): die Hinweise als einzelne Absaetze ueber die
+        ganze Breite. ``FitOrFlow`` nutzt das direkt unter einem Seitenkopf, wenn
+        ein Eintrag hoeher als die Spalte ist (z. B. 200 Fremdtitel in einem
+        Satz) -- mehr Platz gibt es dort nicht, der Eintrag bricht mitten um."""
+        return note_paragraphs(self._sections)
 
     def _defer(self, aH) -> list:
         for k in range(len(self._entries) - 1, 0, -1):

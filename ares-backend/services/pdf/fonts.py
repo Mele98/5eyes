@@ -564,10 +564,12 @@ class FitOrFlow(Flowable):
     ``_FIT_MIN_SCALE``) auf den Rest der Seite, steht er dort ganz; sonst
     fliesst er normal (Tabellen brechen mit wiederholtem Kopf um)."""
 
-    def __init__(self, content: list, head=None):
+    def __init__(self, content: list, head=None, *, continued: bool = False):
         super().__init__()
         self._content = list(content)
         self._head = head
+        #: Folgeteil direkt unter dem Seitenkopf: mehr Platz gibt es nicht.
+        self._continued = continued
         # Fuer das Einpassen zaehlt der Inhalt: Einheiten (KeepTogether melden
         # beim Umbruch absichtlich eine Riesenhoehe) und Bedingungsumbrueche
         # werden aufgeloest -- auf einer Seite sind sie ohnehin erfuellt.
@@ -643,6 +645,12 @@ class FitOrFlow(Flowable):
                 items = [*item._content, *items]  # noqa: SLF001 - verschachtelte Seiteneinheit aufloesen
                 continue
             parts = [] if isinstance(item, KeepTogether) else item.splitOn(canv, aW, aH - used - space)
+            if not parts and self._continued and hasattr(item, "single_column"):
+                # H-350 (G5): ein zweispaltiger Hinweisblock passt auch unter dem
+                # Seitenkopf nicht (ein Eintrag hoeher als die Spalte) -- einspaltig
+                # weiter, statt ohne Kopf auf die naechste Seite zu springen.
+                items = [*item.single_column(), *items]
+                continue
             if len(parts) == 1 and parts[0] is not item:
                 # Der passende Teil steht hier, der Rest liegt anderswo (H-332:
                 # NoteColumns mit ``overflow`` zeigt ihn nach dem naechsten
@@ -651,9 +659,6 @@ class FitOrFlow(Flowable):
                 prefix.append(piece)
                 used += piece.wrapOn(canv, aW, aH - used)[1] + space
                 continue
-            if len(parts) >= 2 and getattr(item, "flattens", False) and not any(p is item for p in parts):
-                items = [*parts, *items]  # einzelne Absaetze: so viele wie passen stehen hier
-                continue
             if len(parts) >= 2 and not isinstance(parts[0], KeepTogether):
                 prefix.append(parts[0])
                 rest = [*parts[1:], *items]
@@ -661,10 +666,15 @@ class FitOrFlow(Flowable):
                 rest = [item, *items]
             break
         if not prefix:
-            return []
+            if self._continued or getattr(getattr(self, "_frame", None), "_atTop", 0):
+                return []
+            # Nichts passt mehr auf diese Seite (z. B. nach eingeschobenen
+            # Stress-Hinweisen, H-332): die Einheit beginnt auf der Folgeseite
+            # mit dem Seitenkopf, nie ohne Kopf.
+            return [PageBreak(), *self._head(), FitOrFlow(self._content, head=self._head, continued=True)]
         if all(isinstance(x, Spacer) for x in rest):  # nur Abstand uebrig: keine Folgeseite nur mit Kopf
             return prefix
-        return [*prefix, PageBreak(), *self._head(), FitOrFlow(rest, head=self._head)]
+        return [*prefix, PageBreak(), *self._head(), FitOrFlow(rest, head=self._head, continued=True)]
 
     def draw(self):
         self._fit_box.drawOn(self.canv, 0, 0)
