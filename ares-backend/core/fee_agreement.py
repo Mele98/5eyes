@@ -415,10 +415,60 @@ def valid_vat_rate_bps(value: Any) -> int | None:
 FEE_ORIGIN_AGREED_MANDATE = "agreed_mandate"
 FEE_ORIGIN_FIRM_POLICY = "firm_policy_not_mandate_specific"
 FEE_ORIGIN_NONE = "none"
+# H-340 C-H340-05 (Codex 27.12.): «gemäss Vereinbarung» nur, wenn der Lauf eine
+# dokumentierte Mandatsvereinbarung traegt; eine Firmenvorgabe ist keine
+# Vereinbarung mit dem Kunden; fehlt die Herkunft, steht genau das. EINE Quelle
+# fuer Investitionsansatz, Glossar, Etikett beim Ergebnis und Seitentexte
+# (``forecast_fee_origin_phrase``).
 FORECAST_ORIGIN_TEXTS = {
-    FEE_ORIGIN_AGREED_MANDATE: "Mandat",
-    FEE_ORIGIN_FIRM_POLICY: "Firmen-Policy, nicht mandatsspezifisch",
+    FEE_ORIGIN_AGREED_MANDATE: "gemäss Vereinbarung (Mandat)",
+    FEE_ORIGIN_FIRM_POLICY: "gemäss Firmenvorgabe",
 }
+FORECAST_ORIGIN_UNDOCUMENTED = "Herkunft nicht dokumentiert"
+# Fruehere Etikett-Koepfe (beim Lauf eingefroren) -> Herkunft, die ihre Klammer
+# belegte; der Kopf ohne Klammer belegt keine Herkunft.
+FORECAST_LEGACY_HEADS = (
+    ("nach Mandatsgebühren gemäss Vereinbarung (Firmen-Policy, nicht mandatsspezifisch)",
+     FEE_ORIGIN_FIRM_POLICY),
+    ("nach Mandatsgebühren gemäss Vereinbarung (Mandat)", FEE_ORIGIN_AGREED_MANDATE),
+    ("nach Mandatsgebühren gemäss Vereinbarung", None),
+)
+
+
+def forecast_fee_origin_phrase(fee_origin: Any, *, suffix: str = "") -> str:
+    """Herkunft der Mandatsgebuehren im Kundentext: «gemäss Vereinbarung
+    (Mandat[; suffix])», «gemäss Firmenvorgabe[ (suffix)]» bzw. «(Herkunft
+    nicht dokumentiert[; suffix])»."""
+    origin = str(fee_origin or "")
+    if origin == FEE_ORIGIN_AGREED_MANDATE:
+        lead, parts = "gemäss Vereinbarung", ["Mandat"]
+    elif origin == FEE_ORIGIN_FIRM_POLICY:
+        lead, parts = "gemäss Firmenvorgabe", []
+    else:
+        lead, parts = "", [FORECAST_ORIGIN_UNDOCUMENTED]
+    if suffix:
+        parts.append(suffix)
+    bracket = f"({'; '.join(parts)})" if parts else ""
+    return " ".join(p for p in (lead, bracket) if p)
+
+
+def forecast_cost_head(fee_origin: Any) -> str:
+    """Kopf des Netto-Etiketts beim Ergebnis (H-340 C-H340-05)."""
+    return f"nach Mandatsgebühren {forecast_fee_origin_phrase(fee_origin)}"
+
+
+def current_forecast_cost_text(text: Any, fee_origin: Any = None, *, infer: bool = False) -> str:
+    """Eingefrorenes Etikett/Notiz eines Laufs mit dem heutigen Herkunftsbegriff.
+
+    ``fee_origin`` = gespeicherte Herkunft des Laufs; ``infer`` liest sie bei
+    Snapshots ohne Herkunftsfeld aus der frueheren Klammer. Andere Texte
+    (brutto, Altlauf) bleiben unveraendert."""
+    text = str(text or "")
+    for head, legacy_origin in FORECAST_LEGACY_HEADS:
+        if head in text:
+            origin = legacy_origin if infer else fee_origin
+            return text.replace(head, forecast_cost_head(origin), 1)
+    return text
 
 
 def vat_status_and_rate(vat: Any) -> tuple[str, int | None]:
@@ -607,7 +657,7 @@ def forecast_cost_basis(fee_model_json: Any, vat: Any = None, fee_origin: str | 
     annual_bps = min(MAX_BPS, sum(item["rate_bps"] for item in components))
     vat_status, vat_rate = _forecast_vat(vat)
     origin = fee_origin if fee_origin in FORECAST_ORIGIN_TEXTS else FEE_ORIGIN_FIRM_POLICY
-    head = f"nach Mandatsgebühren gemäss Vereinbarung ({FORECAST_ORIGIN_TEXTS[origin]})"
+    head = forecast_cost_head(origin)  # H-340 C-H340-05
     if schedule_block is not None:
         head += f", {FORECAST_FEE_SCHEDULE_PROXY_HEAD}"
     if vat_rate is not None:
@@ -680,9 +730,12 @@ def forecast_cost_fields(basis: Any) -> dict[str, Any]:
     """Felder fuer Bericht und PDF (gleicher Text wie die App)."""
     if not isinstance(basis, Mapping):
         return {}
+    # H-340 C-H340-05: eingefrorene Netto-Etiketten mit dem Begriff der
+    # gespeicherten Herkunft (ohne Herkunft: «Herkunft nicht dokumentiert»).
+    origin = basis.get("fee_origin")
     return {
-        "cost_disclosure": str(basis.get("note") or ""),
-        "cost_basis_label": str(basis.get("label") or ""),
+        "cost_disclosure": current_forecast_cost_text(basis.get("note"), origin),
+        "cost_basis_label": current_forecast_cost_text(basis.get("label"), origin),
         "cost_basis_status": str(basis.get("status") or ""),
         "cost_basis_reason_code": basis.get("reason_code"),
         "cost_basis_version": str(basis.get("version") or ""),
@@ -1071,7 +1124,7 @@ def side_fee_text(fee: Mapping[str, Any], *, product_costs: bool = True) -> str:
     elif origin == FEE_ORIGIN_AGREED_MANDATE:
         text += " gemäss Vereinbarung"
     elif origin == FEE_ORIGIN_FIRM_POLICY:
-        text += " gemäss Vereinbarung (Firmen-Policy, nicht mandatsspezifisch)"
+        text += " " + forecast_fee_origin_phrase(origin)  # H-340: keine Vertragsbehauptung
     if product_costs and fee.get("product_costs_bps") is not None:
         text += (f"; Produktkosten (TER) {_pct(fee['product_costs_bps'])} p.a. offengelegt, nicht "
                  "abgezogen (beide Reihen sind Indexreihen vor Produktkosten)")
@@ -1571,6 +1624,12 @@ __all__ = [
     "side_fee_audit_text",
     "side_fee_json",
     "side_fee_text",
+    "FORECAST_ORIGIN_TEXTS",
+    "FORECAST_ORIGIN_UNDOCUMENTED",
+    "FORECAST_LEGACY_HEADS",
+    "forecast_fee_origin_phrase",
+    "forecast_cost_head",
+    "current_forecast_cost_text",
     "with_current_side_fee",
     "ANNUAL_FEE_KEYS",
     "FEE_FIELDS",

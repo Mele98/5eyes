@@ -954,8 +954,10 @@ def _make_kennzahlen_hinweise_section(styles) -> list:
         (
             # R-00d (H-307 Q4): wie static_texts -- nominal zur Faelligkeit, nicht abgezinst.
             "Fehlbetrag im ungünstigen Szenario (P25)",
-            "Der Fehlbetrag ist die Differenz zwischen dem Zielbetrag und dem Wert, "
-            "der in 75 % der simulierten Verläufe mindestens erreicht wird. Er ist "
+            # H-340 C-H340-06: Perzentil als Schwelle, keine Haeufigkeit.
+            "Der Fehlbetrag ist die Differenz zwischen dem Zielbetrag und dem "
+            "25. Perzentil der simulierten Werte, dem Wert, den 25 % der Verläufe "
+            "nicht überschreiten. Er ist "
             "ein nominaler Betrag zum Zeitpunkt der Fälligkeit, nicht auf heute "
             "abgezinst, eine Orientierungsgrösse und keine Garantie."
         ),

@@ -78,7 +78,9 @@ from core.depletion_display import depletion_note  # noqa: E402,F401
 # H-335 (27.12., dritte Fassung): Zielgroesse statt Risikomass bei max_return,
 # Vorsatz nur belegt, Gebuehrenherkunft ein Begriff, VV-/AB-Ueberpruefung,
 # US-Definition aus den Produktunterlagen, Liquiditaets-/Emittentenrisiko.
-ANLAGESTRATEGIE_TEMPLATE_VERSION = "ares.anlagestrategie.pdf.2026-12-27c"
+# H-340 (Codex 27.12.): Gebuehrenherkunft ohne unbelegte Vereinbarung
+# (Firmenvorgabe / Herkunft nicht dokumentiert), Quantile als Schwelle, VaR als Verlust.
+ANLAGESTRATEGIE_TEMPLATE_VERSION = "ares.anlagestrategie.pdf.2026-12-27d"
 
 
 def _stored_constraints(effective_constraints: object) -> dict | None:
@@ -788,8 +790,9 @@ class RisikoprofilData:
 # H-331 N8 (27.12., zweite Fassung): Ersatzreihen und Rueckschau statt
 # Produktabsaetzen (vorher 2026-12-27 H-327, davor 2026-12-26 PK-01).
 # H-335 (dritte Fassung): Ersatzreihe ohne Klammer, Liquiditaets-/Emittentenrisiko.
-# int4c (#1175 x H-331/H-335): W4-2 Ergebnis zuerst, Jahresrenditen, TE/IR, Anhang
-# (vorher 2026-12-26) zusammen mit der dritten Fassung der Ersatzreihen (2026-12-27c).
+# int4c (#1175 x H-331/H-335 x #1176 H-340): W4-2 Ergebnis zuerst, Jahresrenditen,
+# TE/IR, Anhang (2026-12-26), dritte Fassung der Ersatzreihen (2026-12-27c) und
+# SOLL-Seitentext bei Firmenvorgabe ohne Vertragsbehauptung (2026-12-27d).
 BACKTEST_TEMPLATE_VERSION = "ares.backtest.pdf.2026-12-29"
 
 

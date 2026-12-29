@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import hashlib
 import html
+import inspect
 import json
 import re
 import unicodedata
@@ -643,12 +644,12 @@ def test_variant_sentence_names_risk_measure_or_target_per_mode(mode):
 
 @pytest.mark.parametrize("origin, expected", [
     ("agreed_mandate", "Die Mandatsgebühren gemäss Vereinbarung (Mandat) sind dabei abgezogen"),
-    ("firm_policy_not_mandate_specific",
-     "Die Mandatsgebühren gemäss Vereinbarung (Firmen-Policy, nicht mandatsspezifisch) sind dabei abgezogen"),
-    (None, "Die Mandatsgebühren gemäss Vereinbarung sind dabei abgezogen"),
+    ("firm_policy_not_mandate_specific", "Die Mandatsgebühren gemäss Firmenvorgabe sind dabei abgezogen"),
+    (None, "Die Mandatsgebühren (Herkunft nicht dokumentiert) sind dabei abgezogen"),
 ])
 def test_net_cost_sentence_follows_the_fee_origin(origin, expected):
-    """H-331 N11: «vereinbarte» nur bei Herkunft Mandat."""
+    """H-331 N11 / H-340 C-H340-05: «gemäss Vereinbarung» nur bei
+    dokumentierter Mandatsvereinbarung."""
     from core import fee_agreement as fa
     from services.pdf.components import static_texts as st
 
@@ -661,15 +662,78 @@ def test_net_cost_sentence_follows_the_fee_origin(origin, expected):
     gross = st.investitionsansatz_paragraphs("CHF", cost_basis_status=None, fee_origin=origin)[1]
     assert "Mandatsgebühren und Produktkosten (TER) sind dabei nicht abgezogen" in gross
     # H-335 F3: Glossar und Kostenbasis-Etikett im selben Begriff.
-    from core.fee_agreement import FORECAST_ORIGIN_TEXTS
     cagr = dict(st.kennzahlen_definitions("net_of_mandate_fees", fee_origin=origin))["Median Rendite CAGR"]
-    phrase = st.fee_agreement_phrase(origin)
-    assert f"Mandatsgebühren {phrase}" in text
+    assert f"Mandatsgebühren {fa.forecast_fee_origin_phrase(origin)}" in text
+    expected_cagr = {
+        "agreed_mandate": "nach Mandatsgebühren gemäss Vereinbarung (Mandat; Kostenbasis beim Ergebnis)",
+        "firm_policy_not_mandate_specific": "nach Mandatsgebühren gemäss Firmenvorgabe (Kostenbasis beim Ergebnis)",
+        None: "nach Mandatsgebühren (Herkunft nicht dokumentiert; Kostenbasis beim Ergebnis)",
+    }[origin]
+    assert expected_cagr in cagr
+    assert ("gemäss Vereinbarung" in text + cagr) is (origin == "agreed_mandate")
+
+
+_NET_FEE_JSON = ('{"default_advisory_fee_bps": 100, "custody_fee_bps": 20, "not_applicable": '
+                 '["management_fee_bps", "platform_fee_bps", "onboarding_fee_bps", "entry_fee_bps"]}')
+
+
+@pytest.mark.parametrize("origin, term", [
+    ("agreed_mandate", "gemäss Vereinbarung (Mandat)"),
+    ("firm_policy_not_mandate_specific", "gemäss Firmenvorgabe"),
+    (None, "(Herkunft nicht dokumentiert)"),
+])
+def test_rendered_net_pdf_names_the_fee_origin_without_unproven_agreement(origin, term):
+    """H-340 C-H340-05 (Codex fee340): netto x Mandat/Firma/fehlend auf dem
+    Renderer-Eingang -- S. 7, Glossar und Etikett beim Ergebnis nennen
+    denselben Begriff; «gemäss Vereinbarung» nur mit Mandatsvereinbarung.
+    Das Etikett kommt aus einem eingefrorenen Altlauf-Label (Firmen-Policy-
+    Kopf) und wird mit der gespeicherten Herkunft neu benannt."""
+    from core import fee_agreement as fa
+    from services.pdf.reportlab_renderer import ReportLabRenderer
+
+    basis = fa.forecast_cost_basis(_NET_FEE_JSON, {"liable": False}, fee_origin=fa.FEE_ORIGIN_FIRM_POLICY)
+    frozen = dict(basis, label=basis["label"].replace(
+        "gemäss Firmenvorgabe", "gemäss Vereinbarung (Firmen-Policy, nicht mandatsspezifisch)"))
+    frozen["note"] = basis["note"].replace(basis["label"], frozen["label"])
+    frozen.pop("fee_origin")
     if origin:
-        assert f"nach Mandatsgebühren gemäss Vereinbarung ({FORECAST_ORIGIN_TEXTS[origin]}; " \
-               "Kostenbasis beim Ergebnis)" in cagr
-    else:
-        assert "nach Mandatsgebühren gemäss Vereinbarung (Kostenbasis beim Ergebnis)" in cagr
+        frozen["fee_origin"] = origin
+    note = fa.forecast_cost_fields(frozen)["cost_disclosure"]
+    assert f"nach Mandatsgebühren {term} 1.20 % p.a." in note
+    for mandate_type in ("Vermögensverwaltung", "Anlageberatung"):
+        data = replace(_anlagestrategie_data(), forecast_cost_status="net_of_mandate_fees",
+                       forecast_fee_origin=origin, forecast_cost_note=note)
+        text = _flat(_pdf_text(ReportLabRenderer().render_anlagestrategie(
+            _ctx(mandate_type=mandate_type, jurisdiction="CH"), data)))
+        assert f"Die Mandatsgebühren {term} sind dabei abgezogen" in text, mandate_type       # S. 7
+        assert f"nach Mandatsgebühren {term[:-1] if term.endswith(')') else term}" in text      # Glossar
+        assert f"nach Mandatsgebühren {term} 1.20 % p.a." in text, mandate_type              # Ergebnis
+        assert ("gemäss Vereinbarung" in text) is (origin == "agreed_mandate"), mandate_type
+        assert "Firmen-Policy" not in text
+
+
+def test_frozen_labels_get_the_current_origin_term_in_every_channel():
+    """H-340 C-H340-05: eingefrorene Etiketten (Prognose und Fehlbetrags-
+    Snapshot) tragen den heutigen Begriff; die Spiegel-Tabelle in
+    core.goal_metric_contract entspricht core.fee_agreement."""
+    from core import fee_agreement as fa
+    from core import goal_metric_contract as gm
+
+    assert gm.GOAL_SHORTFALL_LEGACY_HEADS == tuple(
+        (head, fa.forecast_cost_head(origin)) for head, origin in fa.FORECAST_LEGACY_HEADS)
+    assert gm.GOAL_SHORTFALL_COST_TEXT_NET == fa.forecast_cost_head(None)
+    for head, origin in fa.FORECAST_LEGACY_HEADS:
+        frozen = f"{head} 1.20 % p.a."
+        current = f"{fa.forecast_cost_head(origin)} 1.20 % p.a."
+        assert fa.current_forecast_cost_text(frozen, infer=True) == current
+        assert gm.goal_shortfall_cost_text({"cost_basis_label": frozen}) == current
+        # Idempotent: der heutige Begriff bleibt unveraendert.
+        assert fa.current_forecast_cost_text(current, origin) == current
+    assert fa.current_forecast_cost_text("vor Mandatsgebühren", None) == "vor Mandatsgebühren"
+    # Seitentext (Depotcheck/Backtest-Seite SOLL) ohne Vertragsbehauptung.
+    firm_side = fa.side_fee_text(fa.side_fee("soll", origin=fa.FEE_ORIGIN_FIRM_POLICY, annual_bps=100,
+                                             vat_status="no_vat"))
+    assert firm_side.endswith("gemäss Firmenvorgabe") and "Vereinbarung" not in firm_side
 
 
 @pytest.mark.parametrize("cost", _COSTS)
@@ -680,7 +744,7 @@ def test_strategy_pdf_states_one_cost_basis_in_approach_and_glossary(cost):
 
     data = replace(_anlagestrategie_data(), forecast_cost_status=cost)
     text = _flat(_pdf_text(ReportLabRenderer().render_anlagestrategie(_ctx(), data)))
-    net_claims = ("sind dabei abgezogen, die Produktkosten (TER) nicht", "nach Mandatsgebühren gemäss Vereinbarung")
+    net_claims = ("sind dabei abgezogen, die Produktkosten (TER) nicht", "Kostenbasis beim Ergebnis), vor Produktkosten")
     gross_claims = ("Mandatsgebühren und Produktkosten (TER) sind dabei nicht abgezogen",
                     "vor Mandatsgebühren (Kostenbasis beim Ergebnis)")
     expected, forbidden = (net_claims, gross_claims) if cost == "net_of_mandate_fees" else (gross_claims, net_claims)
@@ -740,11 +804,62 @@ def test_glossary_names_what_is_measured():
     assert "gerechnet ohne Ein- und Auszahlungen" in glossary["Max. Drawdown"]
     assert "des Vermögens" not in glossary["Max. Drawdown"]
     assert "im ersten Jahr" in glossary["VaR"]
-    assert "In 5 von 100 simulierten Verläufen ist das erste Jahr schlechter" in glossary["VaR"]
+    assert "dem Wert, den 5 % der Verläufe nicht überschreiten" in glossary["VaR"]
+    assert "Ausgewiesen ist ein Verlust in Prozent des Vermögens, als positive Zahl, zum Konfidenzniveau 95 %." in glossary["VaR"]
     assert "simulierten Jahren" not in glossary["VaR"]
-    assert "über null, wird 0 % ausgewiesen" in glossary["VaR"]
     assert "vor Mandatsgebühren und vor Produktkosten (TER" in glossary["Erwartete Rendite"]
     assert "gewichtet nach der Wichtigkeit" not in glossary["Zielerreichung"]
+
+
+_FREQUENCY_CLAIM = re.compile(
+    r"\d+ von 100|Hälfte der Verläufe|Hälfte weniger|Viertel|in \d+ % der (?:simulierten )?Verläufe"
+    r"|mit \d+ % Wahrscheinlichkeit|liegen darunter")
+
+
+def test_quantile_texts_explain_a_threshold_not_a_frequency():
+    """H-340 C-H340-06: ein Quantil ist eine Schwelle. Mit Bindungen (100
+    gleiche Werte, 0/1/2/3, 0/0/0/1) stimmt keine Haeufigkeit «x von 100
+    liegen darunter/darueber» -- wohl aber «der Wert, den q der Verläufe nicht
+    überschreiten» (Anteil <= Schwelle mindestens q)."""
+    from services.pdf.components import static_texts as st
+    from services.pdf.documents import anlagestrategie as doc
+    from services.portfolio_engine_mc_simulation import _percentile
+
+    texts = [t for cost in (None, "net_of_mandate_fees") for o in (None, "agreed_mandate")
+             for _label, t in st.kennzahlen_definitions(cost, fee_origin=o)]
+    texts.append(inspect.getsource(doc._make_kennzahlen_hinweise_section))
+    for text in texts:
+        assert not _FREQUENCY_CLAIM.search(text), _FREQUENCY_CLAIM.search(text)
+    glossary = dict(st.kennzahlen_definitions(None))
+    assert "der mittlere Wert, wenn man die simulierten Verläufe nach ihrer Rendite ordnet" in glossary[
+        "Median Rendite CAGR"]
+    assert "25. Perzentil der simulierten Werte: dem Wert, den 25 % der Verläufe nicht überschreiten" in glossary[
+        "Fehlbetrag im ungünstigen Szenario (P25)"]
+    samples = ([-100] * 100, [0, 1, 2, 3], [0, 0, 0, 1], list(range(-100, 0)), [7], [5, -3, 5, -3, 0])
+    strict_matches = 0
+    for values in samples:
+        for q in (0.05, 0.25, 0.5):
+            v = _percentile(values, q)
+            # Schwelle: mindestens der Anteil q liegt auf oder unter ihr.
+            assert sum(x <= v for x in values) >= q * len(values), (values, q, v)
+            strict_matches += sum(x < v for x in values) == q * len(values)
+    # Haeufigkeitslesart («q liegen darunter») trifft bei Bindungen nicht zu.
+    assert sum(x < _percentile([-100] * 100, 0.05) for x in [-100] * 100) == 0
+    assert sum(x > _percentile([0, 0, 0, 1], 0.5) for x in [0, 0, 0, 1]) == 1
+    assert strict_matches < 3 * len(samples)
+
+
+@pytest.mark.parametrize("returns, var_bps", [([-800] * 100, 800), ([300] * 100, 0), ([0] * 100, 0)])
+def test_var_text_names_a_loss_not_a_negative_return(returns, var_bps):
+    """H-340 C-H340-06: VaR = Verlust als positive Zahl aus dem 5-%-Quantil der
+    Renditen (max(0, -Quantil)); der Text nennt Vorzeichen und Untergrenze 0."""
+    from services.pdf.components import static_texts as st
+    from services.portfolio_engine_mc_simulation import _percentile
+
+    assert max(0, -_percentile(returns, 0.05)) == var_bps
+    var = dict(st.kennzahlen_definitions(None))["VaR"]
+    assert "Ist diese Rendite negativ, etwa −8 %, beträgt der VaR 8 %" in var
+    assert "ist sie null oder positiv, wird 0 % ausgewiesen" in var
 
 
 def test_rendered_backtest_names_no_strategy_parts_and_the_currency_risk():
