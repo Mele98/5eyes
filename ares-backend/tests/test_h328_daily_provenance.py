@@ -237,7 +237,7 @@ def test_reload_that_does_not_cover_the_stored_window_is_refused(sf):
         assert s.query(AssetClassPriceHistory).filter(AssetClassPriceHistory.price_date >= "2023-01-01").count() == 0
 
 
-def _rows(SF, cls, points, **prov):
+def _rows(SF, cls, points, *, source="backfill:X", **prov):
     from models.snapshots import AssetClassPriceHistory
     import uuid
 
@@ -245,7 +245,7 @@ def _rows(SF, cls, points, **prov):
     with SF() as s:
         for d, close, extra in points:
             s.add(AssetClassPriceHistory(id=str(uuid.uuid4()), asset_class=cls, price_date=d,
-                                         close_rappen=close, currency="CHF", source="backfill:X",
+                                         close_rappen=close, currency="CHF", source=source,
                                          created_at=t, updated_at=t, **{**prov, **extra}))
         s.commit()
 
@@ -287,14 +287,14 @@ def test_segments_that_do_not_match_are_never_spliced(sf, second, cause):
 @pytest.mark.parametrize("raw_cur,cause", [
     (None, "raw_close_missing"),        # Altbestand: nicht pruefbar
     (100_00, "adjustment_jump"),        # Rohkurs ruhig: Bereinigungssprung
-    (50_00, "split"),                   # Split nicht bereinigt
+    (50_00, "split_suspect"),           # Splitverdacht: nicht bereinigt
 ])
 def test_unexplained_jump_blocks_the_window(sf, raw_cur, cause):
     from core.reason_codes import ReasonCode
 
     mid = _mandate(sf, weights=BONDS)
     _flat(sf, DAYS3, skip=("Obligationen",), **TR_PROV)
-    move = 50_00 if cause == "split" else 86_74  # -50 % bzw. -13.26 % (H-328 Fall B)
+    move = 50_00 if cause == "split_suspect" else 86_74  # -50 % bzw. -13.26 % (H-328 Fall B)
     _rows(sf, "Obligationen", [("2023-01-02", 100_00, {"raw_close_rappen": 100_00}),
                                ("2023-01-03", move, {"raw_close_rappen": raw_cur}),
                                ("2023-01-04", move, {"raw_close_rappen": raw_cur})], **TR_PROV)

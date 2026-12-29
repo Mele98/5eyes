@@ -9,7 +9,6 @@ Umrechnung in die Referenzwaehrung des Mandats ueber die CHF-Kreuzkurse aus
 """
 from __future__ import annotations
 
-import math
 import sys
 from bisect import bisect_right
 from datetime import date as Date
@@ -33,6 +32,9 @@ from core.customer_terms import (
     ADVISOR_ACTION_LOAD_TOTAL_RETURN,
     ADVISOR_ACTION_RELOAD_SERIES,
     ADVISOR_ACTION_REVIEW_SERIES,
+    DAILY_JUMP_FX_TEXT,
+    DAILY_JUMP_SPLIT_SUSPECT_TEXT,
+    DAILY_SERIES_SPLICE_SYMBOL_TEXT,
     ch_date,
     fx_source_conflict_notice,
     price_source_conflict_notice,
@@ -53,6 +55,7 @@ from services.market_data.return_provenance import (
     resolve_row_provenance,
     series_calendar,
     series_label,
+    series_source_symbol,
     total_return_gap,
     year_end_unproven,
 )
@@ -762,10 +765,12 @@ _SPLICE_TEXTS = {
     "provider": "Kurse verschiedener Anbieter",
     "basis": "Kurse mit und ohne Ausschüttungen",
     "adjustment": "bereinigte Kurse aus verschiedenen Abrufständen",
+    "symbol": DAILY_SERIES_SPLICE_SYMBOL_TEXT,
 }
 
 
-def daily_series_provenance(series: str, segments: Mapping[str, DailySegment]) -> dict:
+def daily_series_provenance(series: str, segments: Mapping[str, DailySegment], *,
+                            source: str | None = None) -> dict:
     """Herkunft einer Tagesreihe im Fenster: ``{"return_basis", "provider",
     "symbol", "adjustment_as_of", "first_date", "last_date"}``; Altbestand
     ohne Herkunft: alle Angaben None («Basis unbekannt», nichts geraten).
@@ -773,7 +778,13 @@ def daily_series_provenance(series: str, segments: Mapping[str, DailySegment]) -
     verschiedene Anbieter oder Basen, Altbestand neben belegten Zeilen, bei
     TR verschiedene Bereinigungsstaende (die Skala einer bereinigten Reihe
     gilt nur innerhalb eines Abrufstands). Ein solcher Befund steht als
-    ``BacktestBlocked`` unter ``"finding"`` (Herkunft dann unbekannt)."""
+    ``BacktestBlocked`` unter ``"finding"`` (Herkunft dann unbekannt).
+
+    H-343 (C-H343-04): das Symbol wird JE ZEILE geprueft, nie aus der ersten
+    Zeile uebernommen. Befund ``symbol``, wenn eine belegte Zeile kein Symbol
+    traegt, ein anderes als die Quelle ``source`` vorgibt oder -- ohne Vorgabe
+    der Quelle -- die Zeilen verschiedene Symbole tragen; an jeder Stelle der
+    Reihe, auch in der Mitte."""
     dates = sorted(segments)
     out = {"return_basis": None, "provider": None, "symbol": None, "adjustment_as_of": None,
            "first_date": dates[0] if dates else None, "last_date": dates[-1] if dates else None}
@@ -790,6 +801,8 @@ def daily_series_provenance(series: str, segments: Mapping[str, DailySegment]) -
         cause = "basis"
     elif not legacy and next(iter(kinds))[1] == RETURN_BASIS_TR and len({seg[2] for seg in segments.values()}) > 1:
         cause = "adjustment"
+    elif not legacy and _symbol_mismatch(segments, series_source_symbol(source)):
+        cause = "symbol"
     if cause is not None:
         # H-328 P2-1: Befund statt sofortiger Sperre -- sperren nur Reihen mit
         # Gewicht (``daily_series_blocked``); Herkunft dann «unbekannt».
@@ -803,9 +816,20 @@ def daily_series_provenance(series: str, segments: Mapping[str, DailySegment]) -
     return out
 
 
+def _symbol_mismatch(segments: Mapping[str, DailySegment], expected: str | None) -> bool:
+    """H-343 (C-H343-04): je Zeile -- fehlendes Symbol, Abweichung von der
+    Vorgabe der Quelle oder (ohne Vorgabe) mehr als ein Symbol."""
+    symbols = [seg[3] for seg in segments.values()]
+    if any(sym is None for sym in symbols):
+        return True
+    if expected is not None:
+        return any(sym != expected for sym in symbols)
+    return len(set(symbols)) > 1
+
+
 def _splice_blocked(series: str, segments: Mapping[str, DailySegment], cause: str) -> BacktestBlocked:
     key = {"legacy_mixed": lambda g: (g[0] is None or g[1] is None), "provider": lambda g: g[0],
-           "basis": lambda g: g[1], "adjustment": lambda g: g[2]}[cause]
+           "basis": lambda g: g[1], "adjustment": lambda g: g[2], "symbol": lambda g: g[3]}[cause]
     parts: list[dict] = []
     for d in sorted(segments):
         k = key(segments[d])
@@ -848,7 +872,11 @@ DAILY_JUMP_THRESHOLDS: dict[str, float] = {
 # Jahresausschuettungen, ohne einen Bereinigungssprung zu verdecken.
 DAILY_JUMP_DISTRIBUTION_TOLERANCE = 0.03
 # Wechselkurse: geprueft JE BEIN (Kurs der Waehrung gegen CHF), nie auf dem
-# Kreuzkurs, symmetrisch in Log-Rendite |ln r| <= ln(1.30) (−23.1 % / +30 %).
+# Kreuzkurs, symmetrisch als Faktor 1.3 in beide Richtungen: Sperre, wenn
+# max(a, b) / min(a, b) > 13/10, d. h. Anstieg ueber +30 % oder Rueckgang ueber
+# 1 - 10/13 = 23.0769... % (Kehrwert, nicht 23 %). H-343 (C-H343-02): exakt
+# als Ganzzahlvergleich auf den Festkommakursen (x10000), ``fx_leg_jump``;
+# frueher Gleitkomma-Logarithmus, der 13'000 -> 10'000 am Rand sperrte.
 # Die groesste Tagesbewegung einer Hauptwaehrung gegen CHF seit 1971 ist die
 # Aufhebung des Mindestkurses am 15.1.2015 (Schlusskurse 15./16.1.2015:
 # EURCHF 1.2008 -> 0.9942 = ln −0.189, USDCHF 1.01893 -> 0.8544 = ln −0.176;
@@ -856,25 +884,39 @@ DAILY_JUMP_DISTRIBUTION_TOLERANCE = 0.03
 # EUR-Mandats mit CHF-Reihen bewegte sich +20.8 % -- ein echter Markttag,
 # kein Datenfehler (Pruefer A1177 A2). Ein groesserer Schritt eines Beins ist
 # ein Datenfehler (z. B. vertauschte Quotierung) -> Sperre.
-DAILY_FX_LEG_LOG_THRESHOLD = math.log(1.30)
-# Uebliche Split- und Zusammenlegungsverhaeltnisse (Rohkursverhaeltnis nach/vor).
-_SPLIT_RATIOS = (1 / 10, 1 / 5, 1 / 4, 1 / 3, 1 / 2, 2 / 3, 3 / 2, 2.0, 3.0, 4.0, 5.0, 10.0)
-# H-328 P2-7: ein unbereinigter Split trifft das Verhaeltnis im Rohkurs genau
-# (bis auf die Rundung auf Rappen); eine Marktbewegung von z. B. −33 % trifft
-# 2:3 nur zufaellig so genau. Toleranz: 0.05 % oder die Rundung zweier
-# Rohkurse (2 Rp. auf den kleineren Kurs), was groesser ist.
-SPLIT_RATIO_TOLERANCE = 0.0005
+DAILY_FX_LEG_JUMP_FACTOR = (13, 10)  # Faktor 1.3 als Bruch (Zaehler, Nenner)
+
+
+def fx_leg_jump(prev_x10000: int, cur_x10000: int) -> bool:
+    """H-343 (C-H343-02): ``True``, wenn sich ein positiver Festkommakurs
+    (x10000) an einem Tag um mehr als den Faktor 13/10 aendert -- exakt
+    ``10 * max(a, b) > 13 * min(a, b)``, in beide Richtungen gleich."""
+    num, den = DAILY_FX_LEG_JUMP_FACTOR
+    a, b = int(prev_x10000), int(cur_x10000)
+    return den * max(a, b) > num * min(a, b)
+
+
+# Uebliche Split- und Zusammenlegungsverhaeltnisse (Rohkursverhaeltnis
+# nach/vor) als Bruch p/q.
+_SPLIT_RATIOS: tuple[tuple[int, int], ...] = (
+    (1, 10), (1, 5), (1, 4), (1, 3), (1, 2), (2, 3), (3, 2), (2, 1), (3, 1), (4, 1), (5, 1), (10, 1))
+# H-343 (C-H343-03): Splitverdacht nur, wenn die Rundungsintervalle beider
+# Rohkurse (je +-0.5 der kleinsten Kurseinheit, Rappen) ein Paar im exakten
+# Verhaeltnis p/q enthalten: es gibt alt' in [alt-1/2, alt+1/2] und neu' in
+# [neu-1/2, neu+1/2] mit q*neu' = p*alt' genau dann, wenn
+# 2*|q*neu - p*alt| <= p + q (Ganzzahlvergleich, keine Mindesttoleranz).
+# Ohne Beleg eines Split-Ereignisses heisst das Ergebnis Splitverdacht.
 DAILY_JUMP_POLICY_VERSION = (
-    "daily-jump-check.v2:eq15,bd6,re25,alt15,liq2;fx-leg-vs-chf-log130;dist3;"
-    "split-exact(5bp|2rp);raw-close-confirmation;weighted-series-only"
+    "daily-jump-check.v3:eq15,bd6,re25,alt15,liq2;fx-leg-vs-chf-factor13/10-int;dist3;"
+    "split-suspect-rounding-interval-int;raw-close-confirmation;weighted-series-only;symbol-per-row"
 )
 
 
 def _split_like(raw_prev: int, raw_cur: int) -> bool:
-    """Rohkursverhaeltnis trifft ein Split-Verhaeltnis genau (P2-7)."""
-    ratio = raw_cur / raw_prev
-    tolerance = max(SPLIT_RATIO_TOLERANCE, 2.0 / min(raw_prev, raw_cur))
-    return any(abs(ratio / r - 1.0) <= tolerance for r in _SPLIT_RATIOS)
+    """Splitverdacht (H-343 C-H343-03): die Rundungsintervalle beider
+    Rohkurse schneiden ein Split-Verhaeltnis p/q, exakt in Ganzzahlen."""
+    alt, neu = int(raw_prev), int(raw_cur)
+    return any(2 * abs(q * neu - p * alt) <= p + q for p, q in _SPLIT_RATIOS)
 
 
 def _check_jump(series: str, d_prev: str, d_cur: str, ratio: float,
@@ -887,7 +929,7 @@ def _check_jump(series: str, d_prev: str, d_cur: str, ratio: float,
     if raw_ratio is None:
         cause = "raw_close_missing"
     elif _split_like(raw_prev, raw_cur):
-        cause = "split"
+        cause = "split_suspect"
     elif abs(ratio / raw_ratio - 1.0) > DAILY_JUMP_DISTRIBUTION_TOLERANCE:
         cause = "adjustment_jump"
     else:
@@ -902,10 +944,9 @@ def _check_jump(series: str, d_prev: str, d_cur: str, ratio: float,
 
 _JUMP_TEXTS = {
     "raw_close_missing": "ohne belegten Rohkurs (Altbestand), daher nicht als Marktbewegung prüfbar",
-    "split": "im Verhältnis eines Aktiensplits, der in der Reihe nicht bereinigt ist",
+    "split_suspect": DAILY_JUMP_SPLIT_SUSPECT_TEXT,
     "adjustment_jump": "ohne entsprechende Bewegung des Rohkurses (Bereinigungssprung, keine Marktbewegung)",
-    "fx_jump": "über der Schranke für Wechselkurse gegen CHF (mehr als −23 % bzw. +30 % an einem Tag; "
-               "Datenfehler, keine Marktbewegung)",
+    "fx_jump": DAILY_JUMP_FX_TEXT,
 }
 
 
@@ -1074,7 +1115,7 @@ def load_daily_returns_series(
         b: {d: seg for d, seg in provenance_by_source[(b, chosen_source[b])].items() if window_lo <= d <= window_hi}
         for b in BUCKETS
     }
-    daily_provenance = {b: daily_series_provenance(b, segments[b]) for b in BUCKETS}
+    daily_provenance = {b: daily_series_provenance(b, segments[b], source=chosen_source[b]) for b in BUCKETS}
 
     # FX-Reihen für alle benötigten Nicht-CHF-Währungen laden
     ref = str(reference_currency or CHF).upper()
@@ -1102,6 +1143,12 @@ def load_daily_returns_series(
             raise _fx_missing(ccy, ref, f"keine Tageskursreihe {ccy}/CHF")
         converted[b] = ccy
 
+    def _to_chf_x10000(ccy: str, d_iso: str) -> int | None:
+        """Festkommakurs (x10000) des Speichers; ``rate_by_date`` traegt ihn
+        als ganzzahligen Speicherwert / 10000, die Rundung stellt ihn exakt her."""
+        rate = _to_chf(ccy, d_iso)
+        return int(round(rate * 10000)) if rate else None
+
     def _to_chf(ccy: str, d_iso: str) -> float | None:
         if ccy == CHF:
             return 1.0
@@ -1126,10 +1173,10 @@ def load_daily_returns_series(
     def _leg_finding(leg: str, d_prev: str, d_cur: str) -> BacktestBlocked | None:
         key = (leg, d_cur)
         if key not in leg_findings:
-            prev, cur = _to_chf(leg, d_prev), _to_chf(leg, d_cur)
-            ratio = cur / prev if prev and cur else 1.0
-            leg_findings[key] = (_jump_blocked(f"fx:{leg}/CHF", d_prev, d_cur, ratio, "fx_jump")
-                                 if abs(math.log(ratio)) > DAILY_FX_LEG_LOG_THRESHOLD else None)
+            prev, cur = _to_chf_x10000(leg, d_prev), _to_chf_x10000(leg, d_cur)
+            jump = bool(prev and cur) and fx_leg_jump(prev, cur)
+            leg_findings[key] = (_jump_blocked(f"fx:{leg}/CHF", d_prev, d_cur, cur / prev, "fx_jump")
+                                 if jump else None)
         return leg_findings[key]
 
     anchor = dated[0]
@@ -1208,17 +1255,25 @@ def load_daily_returns_series(
                                                      | (({ref} - {CHF}) if converted else set()))
                                      if c != CHF},
                # H-328: wie im Jahresmodus, Zeitraum = erster/letzter Kurstag.
-               **_daily_total_return_fields(daily_provenance)}
+               **_daily_total_return_fields(daily_provenance, segments)}
     return (anchor, series, fx_meta)
 
 
-def _daily_total_return_fields(daily_provenance: Mapping[str, Mapping[str, Any]]) -> dict:
+def _daily_total_return_fields(daily_provenance: Mapping[str, Mapping[str, Any]],
+                               segments: Mapping[str, Mapping[str, DailySegment]] | None = None) -> dict:
+    """H-343 (C-H343-04): die Positivliste «Kursrendite = Gesamtrendite» gilt
+    JE ZEILE (Anbieter, Symbol, Basis der Zeile), nie nach der ersten Zeile;
+    die schwerste Ursache einer Zeile gilt fuer die Reihe."""
     gaps: dict[str, dict[str, list[str]]] = {}
     pr_equals_tr: list[str] = []
     for b in BUCKETS:
         prov = daily_provenance[b]
         gap = total_return_gap(prov.get("return_basis"), b, provider=prov.get("provider"),
                                symbol=prov.get("symbol"))
+        if prov.get("return_basis") is not None and segments is not None:
+            row_gaps = {total_return_gap(seg[1], b, provider=seg[0], symbol=seg[3])
+                        for seg in segments.get(b, {}).values()}
+            gap = next((g for g in _GAP_ORDER if g in row_gaps), None)
         if gap is not None:
             gaps[b] = {gap: [str(prov.get("first_date") or ""), str(prov.get("last_date") or "")]}
         elif prov.get("return_basis") == RETURN_BASIS_PR:
