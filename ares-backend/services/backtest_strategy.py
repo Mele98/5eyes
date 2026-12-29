@@ -977,10 +977,10 @@ def _calendar_year_returns(
 
 
 def _year_returns(wealth_path: list[tuple[float, float]], full_years: Iterable[int] | None):
-    """H-340 C-H340-03: einzige Weiche zur Jahresentscheidung (ohne Liste die
-    Datumsregel, sonst genau die uebergebene Liste)."""
-    if full_years is None:
-        return _calendar_year_returns(wealth_path)
+    """H-340 C-H340-03: einzige Weiche zur Jahresentscheidung: genau die
+    uebergebene Liste. int4c K1 (#1175 x #1178, C-H333-02): ohne Liste gibt es
+    keine Datumsregel mehr -- kein Jahr ist voll (fail-closed); der Tageslauf
+    uebergibt immer ``_daily_full_year_decision``."""
     return _calendar_year_returns(wealth_path, full_years)
 
 
@@ -1382,13 +1382,14 @@ _PERIOD_GATED_METRICS = (
 )
 
 
-def _daily_full_year_decision(anchor: Date, dates: Sequence[Date]) -> list[int] | None:
+def _daily_full_year_decision(year_coverage: Mapping[str, Any]) -> list[int]:
     """H-340 C-H340-03: EINE Jahresentscheidung je Tageslauf, an alle Stellen
-    durchgereicht (Kennzahlen, Jahreszeilen, Fenster, Periodenzaehler; beide
-    Vergleichsseiten, netto/brutto, mit/ohne Neugewichtung). ``None`` = die
-    Datumsregel von ``_calendar_year_returns``; der Handelskalender liefert hier
-    spaeter die Liste der vollen Jahre."""
-    return None
+    durchgereicht (Kennzahlen, Jahreszeilen, Fenster, Teiljahre,
+    Periodenzaehler, Mindestdauer; beide Vergleichsseiten, netto/brutto,
+    mit/ohne Neugewichtung). int4c K1 (#1175 x #1178): die Entscheidung ist die
+    des Handelskalenders (``daily_year_coverage``, C-H333-02) -- volle Jahre
+    nur mit belegtem Basis- und Schlusshandelstag, nie eine Datumsregel."""
+    return sorted(coverage_full_years(year_coverage))
 
 
 def _finalize_period(
@@ -1961,7 +1962,8 @@ def _run_strategy_backtest(
                 valid_from=fx_meta.get("valuation_calendar_valid_from") or {},
                 year_end_conflicts=fx_meta.get("year_end_conflicts") or {},
             )
-            covered_years = coverage_full_years(year_coverage)
+            # int4c K1: die eine Jahresentscheidung dieses Laufs (H-340 C-H340-03).
+            year_decision = _daily_full_year_decision(year_coverage)
             # H-306 AUD-BT-05: Satz nur aus einer Liquiditaetsreihe in der Referenzwaehrung.
             rf_status = _risk_free_in_reference_currency(
                 [fx_meta.get("converted", {}).get("liquidity") or ref], ref,
@@ -1988,8 +1990,6 @@ def _run_strategy_backtest(
                     "requested_sub_asset_keys": sorted(benchmark_sub_weights_bps or {}),
                 }
                 warnings.append(sub_daily_status["message"])
-            # H-340 C-H340-03: eine Jahresentscheidung fuer alle Kanaele dieses Laufs.
-            year_decision = _daily_full_year_decision(anchor, [d for d, _r in daily_series])
             result = {
                 "mandate_id": str(mandate.id),
                 "initial_value_rappen": initial_value,
@@ -2007,13 +2007,13 @@ def _run_strategy_backtest(
                     None if soll_hidden else
                     _build_daily_path_views(
                         initial_value, soll_weights, anchor, daily_series, risk_free_bps,
-                        fee_bps_per_year=strategy_fee_deducted, full_years=covered_years,
+                        fee_bps_per_year=strategy_fee_deducted, full_years=year_decision,
                     )
                 ),
                 "benchmark": (
                     _build_daily_path_views(
                         initial_value, benchmark_norm, anchor, daily_series, risk_free_bps,
-                        fee_bps_per_year=benchmark_fee_deducted, full_years=covered_years,
+                        fee_bps_per_year=benchmark_fee_deducted, full_years=year_decision,
                     )
                     if benchmark_norm is not None else None
                 ),
@@ -2079,7 +2079,9 @@ def _run_strategy_backtest(
             # H-318a F-3 / C-H333-02: Jahre ohne belegten Basis- und
             # Schlusshandelstag sind Teiljahre -- nie still als volles Jahr,
             # sichtbar mit Grund (App, API, PDF).
-            result["partial_years"] = coverage_partial_years(year_coverage)
+            # int4c K1: Teiljahre folgen derselben Entscheidung wie Jahreszeilen und Zaehler.
+            result["partial_years"] = [p for p in coverage_partial_years(year_coverage)
+                                       if p["year"] not in set(year_decision)]
             _apply_fx_carried_note(result, _carried_fx_at(
                 fx_meta.get("fx_observed_dates"), daily_series[-1][0]))
             partial_note = partial_years_notice(result["partial_years"])
@@ -2087,7 +2089,7 @@ def _run_strategy_backtest(
                 warnings.append(partial_note)
             return _finalize_period(
                 result,
-                full_years=len(covered_years),
+                full_years=len(year_decision),
                 year_coverage=year_coverage,
                 available_years=daily_years,
                 requested_start_year=start_year,

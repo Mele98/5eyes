@@ -181,7 +181,8 @@ def _views(full_years):
 def test_injected_year_list_reaches_every_variant():
     from services.backtest_strategy import EXACT_KEY
 
-    for decision, expected in ((None, [2020, 2021, 2022, 2023, 2024]),
+    # int4c K1 (C-H333-02): ohne Entscheidung keine Datumsregel -- kein Jahr voll.
+    for decision, expected in ((None, []),
                                ([2020, 2021, 2023, 2024], [2020, 2021, 2023, 2024])):
         data = _views(decision)
         for block in (data, data["gross"]):
@@ -189,7 +190,7 @@ def test_injected_year_list_reaches_every_variant():
                 assert [y for y, _r in block[key][EXACT_KEY]["yearly"]] == expected, (decision, key)
                 assert block[key]["metrics"]["years_count"] == len(expected)
                 assert [p["year"] for p in block[key][EXACT_KEY]["partial"]] == (
-                    [] if decision is None else [2022])
+                    [2020, 2021, 2022, 2023, 2024] if decision is None else [2022])
 
 
 def test_injected_year_list_is_the_same_on_both_sides_in_the_backtest(sf, monkeypatch):  # noqa: F811
@@ -202,8 +203,8 @@ def test_injected_year_list_is_the_same_on_both_sides_in_the_backtest(sf, monkey
     decided = [2020, 2021, 2023, 2024]
     seen = []
 
-    def decision(anchor, dates):
-        seen.append((anchor, dates[-1]))
+    def decision(year_coverage):  # int4c K1: Entscheidung aus dem Kalender des Laufs
+        seen.append(year_coverage)
         return decided
 
     monkeypatch.setattr(bt, "_daily_full_year_decision", decision)
@@ -225,6 +226,8 @@ def test_injected_year_list_is_the_same_on_both_sides_in_the_backtest(sf, monkey
     assert res["windows"]["standard"]["gap_years"] == [2022]
     assert res["period"]["full_calendar_years"] == 4
     assert 2022 in [p["year"] for p in res["partial_years"]]
+    # int4c K1: Teiljahre folgen derselben Entscheidung (kein entschiedenes Jahr als Teiljahr).
+    assert not {p["year"] for p in res["partial_years"]} & set(decided)
 
 
 # ── C-H340-07: Benchmark nur vor Gebühren -> Netto «nicht berechnet» ────────
@@ -294,7 +297,7 @@ def test_backtest_pdf_with_a_gap_reads_correctly(sf, monkeypatch):  # noqa: F811
     from tests.test_w4_2_backtest_relative import BENCH_W
 
     monkeypatch.setattr(bt, "_daily_full_year_decision",
-                        lambda a, d: [2017, 2018, 2019, 2020, 2021, 2023, 2024])
+                        lambda year_coverage: [2017, 2018, 2019, 2020, 2021, 2023, 2024])
     mid = _seed_schedule(sf)
     _daily(sf, "CHF", _dense([("2016-12-30", 100_00), ("2019-06-28", 120_00), ("2022-12-30", 110_00),
                               ("2024-12-31", 140_00)]))

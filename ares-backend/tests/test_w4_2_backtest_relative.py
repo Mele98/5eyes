@@ -408,10 +408,13 @@ def test_partial_calendar_year_never_enters_the_annual_table():
 
     end = 364 / 365  # 31.12. als Jahresbruchteil
     path = [(2019 + end, 100.0), (2020 + end, 110.0), (2021 + end, 121.0), (2022.4959, 127.05)]
-    yearly, partial = _calendar_year_returns(path)
+    # int4c K1 (C-H333-02): die vollen Jahre entscheidet der Kalender des Laufs.
+    yearly, partial = _calendar_year_returns(path, [2020, 2021])
     assert [y for y, _r in yearly] == [2020, 2021]
     assert [p["year"] for p in partial] == [2022]
     assert partial[0]["return_bps"] == 500
+    # ohne Entscheidung keine Datumsregel: kein Jahr voll
+    assert _calendar_year_returns(path)[0] == []
 
 
 # ---------------------------------------------------------------------------
