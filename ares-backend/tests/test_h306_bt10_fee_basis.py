@@ -47,7 +47,7 @@ def test_engine_names_deducted_components_and_no_ter(sf):  # noqa: F811
     assert [(c["key"], c["bps"]) for c in res["fee_components"]] == [
         ("default_advisory_fee_bps", 100), ("custody_fee_bps", 20)]
     costs = _costs(res)
-    assert "Wertentwicklung nach Gebühren gemäss Vereinbarung (1.20 % p.a.)" in costs
+    assert "Wertentwicklung nach Gebühren gemäss Firmenvorgabe (1.20 % p.a.)" in costs  # fee6: Firma
     assert COMPONENTS in costs
     assert "Benchmark vor Gebühren (brutto)." in costs
     assert "TER+" not in res["note"] and "inkl. TER" not in json.dumps(res, ensure_ascii=False)
@@ -81,7 +81,7 @@ def test_pdf_states_exact_cost_basis_for_strategy_and_benchmark(sf):  # noqa: F8
     assert "inkl. TER" not in flat
     assert COMPONENTS in flat
     assert "Benchmark vor Gebühren (brutto)." in flat
-    assert "SOLL-Strategie (nach Gebühren gemäss Vereinbarung)" in flat
+    assert "SOLL-Strategie (nach Gebühren gemäss Firmenvorgabe)" in flat  # fee6: Firma, keine Vertragsbehauptung
     assert "Benchmark (vor Gebühren)" in flat
     # H-314 W4-2 (Koordinator Punkt 1): die Aussage steht einmal, im Kostenhinweis
     # des Anhangs (vorher zusaetzlich als «Die Reihe netto zieht ...» wiederholt).

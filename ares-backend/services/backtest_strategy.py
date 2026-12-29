@@ -87,14 +87,15 @@ from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
     series_cost_basis,
     FEE_ORIGIN_ASSUMED,
     FEE_ORIGIN_FIRM_POLICY,
+    FEE_ORIGIN_UNDOCUMENTED,
     FEE_VAT_INCLUDED,
     FEE_VAT_NOT_APPLICABLE,
     FEE_VAT_UNKNOWN,
     benchmark_fee_origin,
     cost_basis_for_origin,
     drawdown_label,
+    deducts_agreement_fee,
     fee_origin,
-    is_agreed_origin,
     required_notices,
 )
 from core.presentation_rounding import format_bps_as_pct
@@ -1606,7 +1607,7 @@ def _cost_context(
     }
     fees = {"strategy": max(0, int(strategy_fee_bps or 0)), "benchmark": max(0, int(benchmark_fee_bps or 0))}
     # MWST nur auf vereinbarte Saetze (exkl. MWST); ohne Angabe «unbekannt».
-    if is_agreed_origin(origin["strategy"]):
+    if deducts_agreement_fee(origin["strategy"]):  # fee6: Rechenbasis, nicht Herkunftstext
         vat_status, vat_rate = vat if vat is not None else (FEE_VAT_UNKNOWN, None)
     else:
         vat_status, vat_rate = FEE_VAT_NOT_APPLICABLE, None
@@ -1615,7 +1616,7 @@ def _cost_context(
         benchmark_side_fee and benchmark_side_fee.get("vat_status") == SIDE_VAT_PLUS) else (FEE_VAT_NOT_APPLICABLE, None)
     vats = {"strategy": (vat_status, vat_rate), "benchmark": bench_vat}
     source = {FEE_ORIGIN_AGREED_MANDATE: "vereinbarung", FEE_ORIGIN_FIRM_POLICY: "firmenvereinbarung",
-              FEE_ORIGIN_ASSUMED: "eingabe"}
+              FEE_ORIGIN_UNDOCUMENTED: "herkunft_nicht_dokumentiert", FEE_ORIGIN_ASSUMED: "eingabe"}
     return {
         "fee_basis": fee_basis,
         "benchmark_fee_basis": benchmark_fee_basis,

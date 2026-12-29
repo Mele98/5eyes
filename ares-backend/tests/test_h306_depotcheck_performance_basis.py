@@ -67,7 +67,7 @@ def test_cost_and_return_basis_are_stated():
         fee_components=[{"key": "default_advisory_fee_bps", "label": "Beratungsgebühr", "bps": 100},
                         {"key": "custody_fee_bps", "label": "Depot-/Verwahrgebühr", "bps": 20}],
     ))
-    assert "SOLL-Strategie (nach Gebühren gemäss Vereinbarung)" in flat
+    assert "SOLL-Strategie (nach Gebühren, Herkunft nicht dokumentiert)" in flat  # fee6: ohne fee_source
     assert "Benchmark (vor Gebühren)" in flat
     assert "Produktkosten (TER) der Anlageinstrumente sind nicht abgezogen." in flat
     assert "Benchmark vor Gebühren (brutto)." in flat

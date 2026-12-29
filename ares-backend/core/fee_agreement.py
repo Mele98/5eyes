@@ -112,7 +112,7 @@ SCHEDULE_MAX_TIERS = 20
 SCHEDULE_DEFAULT_CURRENCY = "CHF"
 FEE_SCHEDULE_CURRENCY_MISMATCH = "FEE_SCHEDULE_CURRENCY_MISMATCH"
 FEE_SCHEDULE_CURRENCY_MISMATCH_WHY = (
-    "Gebührenstaffel in {schedule} vereinbart, Referenzwährung des Mandats {mandate}; nicht umgerechnet"
+    "Gebührenstaffel in {schedule} erfasst, Referenzwährung des Mandats {mandate}; nicht umgerechnet"
 )
 
 
@@ -415,6 +415,10 @@ def valid_vat_rate_bps(value: Any) -> int | None:
 FEE_ORIGIN_AGREED_MANDATE = "agreed_mandate"
 FEE_ORIGIN_FIRM_POLICY = "firm_policy_not_mandate_specific"
 FEE_ORIGIN_NONE = "none"
+# fee6 (H-353 Befund 1, C-H340-05 Folge): abgezogen aus einer Vereinbarung,
+# deren Herkunft der Lauf nicht belegt (aeltere Ergebnisse ohne ``fee_source``)
+# -- weder Mandat noch Firma behauptet.
+FEE_ORIGIN_UNDOCUMENTED = "agreement_origin_undocumented"
 # H-340 C-H340-05 (Codex 27.12.): «gemäss Vereinbarung» nur, wenn der Lauf eine
 # dokumentierte Mandatsvereinbarung traegt; eine Firmenvorgabe ist keine
 # Vereinbarung mit dem Kunden; fehlt die Herkunft, steht genau das. EINE Quelle
@@ -425,6 +429,16 @@ FORECAST_ORIGIN_TEXTS = {
     FEE_ORIGIN_FIRM_POLICY: "gemäss Firmenvorgabe",
 }
 FORECAST_ORIGIN_UNDOCUMENTED = "Herkunft nicht dokumentiert"
+# fee6: EINE Herkunftsregel fuer alle Kanaele (Prognose, Backtest-Kopf,
+# Legende, Spaltenkopf, Pflichthinweis, Seitengebuehr). «gemäss Vereinbarung»
+# nur mit dokumentierter Mandatsvereinbarung; Firmenvorgabe ohne
+# Vertragsbehauptung; alles andere «Herkunft nicht dokumentiert». Gespiegelt in
+# core.customer_terms (reines Blatt, kein Import; Gleichheit per Test
+# tests/test_fee6_fee_origin_channels.py).
+FEE_ORIGIN_LEADS = {
+    FEE_ORIGIN_AGREED_MANDATE: "gemäss Vereinbarung",
+    FEE_ORIGIN_FIRM_POLICY: "gemäss Firmenvorgabe",
+}
 # Fruehere Etikett-Koepfe (beim Lauf eingefroren) -> Herkunft, die ihre Klammer
 # belegte; der Kopf ohne Klammer belegt keine Herkunft.
 FORECAST_LEGACY_HEADS = (
@@ -435,21 +449,33 @@ FORECAST_LEGACY_HEADS = (
 )
 
 
-def forecast_fee_origin_phrase(fee_origin: Any, *, suffix: str = "") -> str:
+def fee_origin_phrase(fee_origin: Any, *, suffix: str = "") -> str:
     """Herkunft der Mandatsgebuehren im Kundentext: «gemäss Vereinbarung
     (Mandat[; suffix])», «gemäss Firmenvorgabe[ (suffix)]» bzw. «(Herkunft
     nicht dokumentiert[; suffix])»."""
     origin = str(fee_origin or "")
     if origin == FEE_ORIGIN_AGREED_MANDATE:
-        lead, parts = "gemäss Vereinbarung", ["Mandat"]
+        lead, parts = FEE_ORIGIN_LEADS[origin], ["Mandat"]
     elif origin == FEE_ORIGIN_FIRM_POLICY:
-        lead, parts = "gemäss Firmenvorgabe", []
+        lead, parts = FEE_ORIGIN_LEADS[origin], []
     else:
         lead, parts = "", [FORECAST_ORIGIN_UNDOCUMENTED]
     if suffix:
         parts.append(suffix)
     bracket = f"({'; '.join(parts)})" if parts else ""
     return " ".join(p for p in (lead, bracket) if p)
+
+
+forecast_fee_origin_phrase = fee_origin_phrase  # Name der Prognose (H-340)
+
+
+def with_fee_origin(text: Any, fee_origin: Any) -> str:
+    """Kurzform hinter einem Satz oder Begriff (Backtest-Kopf, Legende,
+    Spaltenkopf, Pflichthinweis, Seitengebuehr): «… gemäss Vereinbarung» nur
+    beim Mandat, «… gemäss Firmenvorgabe», sonst «…, Herkunft nicht
+    dokumentiert» (auch fuer jede unbekannte Herkunft: nie eine Behauptung)."""
+    lead = FEE_ORIGIN_LEADS.get(str(fee_origin or ""))
+    return f"{text} {lead}" if lead else f"{text}, {FORECAST_ORIGIN_UNDOCUMENTED}"
 
 
 def forecast_cost_head(fee_origin: Any) -> str:
@@ -656,6 +682,8 @@ def forecast_cost_basis(fee_model_json: Any, vat: Any = None, fee_origin: str | 
                           "flat_fee_rappen": schedule.get("flat_fee_rappen")}
     annual_bps = min(MAX_BPS, sum(item["rate_bps"] for item in components))
     vat_status, vat_rate = _forecast_vat(vat)
+    # Ohne Angabe ist ``fee_model_json`` die Gebuehrenordnung einer Policy
+    # (Firmenvorgabe); jeder Lauf mit Kundentext uebergibt seine Herkunft.
     origin = fee_origin if fee_origin in FORECAST_ORIGIN_TEXTS else FEE_ORIGIN_FIRM_POLICY
     head = forecast_cost_head(origin)  # H-340 C-H340-05
     if schedule_block is not None:
@@ -1070,7 +1098,7 @@ def side_fee_from_forecast_basis(basis: Any, side: str = SIDE_SOLL) -> dict[str,
     if not isinstance(basis, Mapping) or basis.get("status") != FORECAST_COST_NET:
         return side_fee(side, origin=FEE_ORIGIN_NONE)
     fee = side_fee_from_agreement(
-        side, origin=str(basis.get("fee_origin") or FEE_ORIGIN_FIRM_POLICY),
+        side, origin=str(basis.get("fee_origin") or FEE_ORIGIN_UNDOCUMENTED),  # fee6
         annual_bps=int(basis.get("annual_cost_bps") or 0), vat_status=basis.get("vat_status"),
         vat_rate_bps=basis.get("vat_rate_bps"),
     )
@@ -1121,10 +1149,8 @@ def side_fee_text(fee: Mapping[str, Any], *, product_costs: bool = True) -> str:
         text += f" (laut Kundenunterlagen vom {_ch_date(fee.get('as_of'))})"
     elif origin == FEE_ORIGIN_ASSUMED:
         text = "angenommene Gebühr " + text
-    elif origin == FEE_ORIGIN_AGREED_MANDATE:
-        text += " gemäss Vereinbarung"
-    elif origin == FEE_ORIGIN_FIRM_POLICY:
-        text += " " + forecast_fee_origin_phrase(origin)  # H-340: keine Vertragsbehauptung
+    elif origin in (FEE_ORIGIN_AGREED_MANDATE, FEE_ORIGIN_FIRM_POLICY, FEE_ORIGIN_UNDOCUMENTED):
+        text = with_fee_origin(text, origin)  # fee6: eine Herkunftsregel
     if product_costs and fee.get("product_costs_bps") is not None:
         text += (f"; Produktkosten (TER) {_pct(fee['product_costs_bps'])} p.a. offengelegt, nicht "
                  "abgezogen (beide Reihen sind Indexreihen vor Produktkosten)")
@@ -1562,7 +1588,9 @@ def policy_net_return(policy_side: str, fee_model_json: Any, vat: Any, expected_
     Gebuehrenvereinbarung (Konvention wie Prognose: Satz auf Vermoegen zu
     Jahresbeginn, ein Jahr: r - c). Ohne gueltige Vereinbarung: kein Nettowert.
     Mit Staffel (H-324 P1-1 b): der benannte Ersatzsatz wie in der Prognose."""
-    basis = forecast_cost_basis(fee_model_json, vat, schedule_effective_bps=schedule_effective_bps,
+    # fee6: die eigene Gebuehrenordnung einer Policy ist eine Firmenvorgabe.
+    basis = forecast_cost_basis(fee_model_json, vat, FEE_ORIGIN_FIRM_POLICY,
+                                schedule_effective_bps=schedule_effective_bps,
                                 schedule_basis_rappen=schedule_basis_rappen, basis_currency=basis_currency)
     side = side_fee_from_forecast_basis(basis, policy_side)
     out: dict[str, Any] = {"fee_side": side, "fee_text": side_fee_text(side), "expected_return_net_bps": None}
@@ -1628,6 +1656,10 @@ __all__ = [
     "FORECAST_ORIGIN_UNDOCUMENTED",
     "FORECAST_LEGACY_HEADS",
     "forecast_fee_origin_phrase",
+    "fee_origin_phrase",
+    "with_fee_origin",
+    "FEE_ORIGIN_LEADS",
+    "FEE_ORIGIN_UNDOCUMENTED",
     "forecast_cost_head",
     "current_forecast_cost_text",
     "with_current_side_fee",

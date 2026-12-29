@@ -81,8 +81,8 @@ def test_no_run_uses_the_policy_version_of_the_strategy_never_todays(sf):  # noq
     assert end == 11_135_797
     assert res["fee_source"] == "strategy_cost_basis"
     costs = _costs(res)
-    assert "Gebührenvereinbarung bei der Berechnung dieser Strategie" in costs
-    assert "aktuelle Gebührenvereinbarung der Firma" not in costs
+    assert "Gebührenvorgabe der Firma bei der Berechnung dieser Strategie" in costs  # fee6
+    assert "aktuelle Gebührenvorgabe der Firma" not in costs
 
 
 def test_no_run_prefers_the_stored_cost_basis_of_the_strategy(sf):  # noqa: F811
@@ -267,7 +267,7 @@ def test_acceptance_same_weights_soll_net_vs_benchmark_gross_is_named_not_equiva
     assert not eq["equivalent"]
     assert eq["label"] == ("Vergleich nicht gleichwertig: Ares-Strategie nach Gebühren, Benchmark vor Gebühren. "
                            "Die Differenz ist kein Ergebnis nach Gebühren beider Seiten.")
-    assert res["series_cost_basis"] == {"soll": "nach Gebühren gemäss Vereinbarung", "benchmark": "vor Gebühren"}
+    assert res["series_cost_basis"] == {"soll": "nach Gebühren gemäss Firmenvorgabe", "benchmark": "vor Gebühren"}  # fee6
     with sf() as s:
         data = _build_backtest_data(s.get(Mandate, mid), s, start_year=None, end_year=None,
                                     benchmark_weights_bps=dict(W))
@@ -280,7 +280,7 @@ def test_acceptance_same_weights_soll_net_vs_benchmark_gross_is_named_not_equiva
     assert f'size="8.5" color="#7f1d1d">{eq["label"]}</font>' in blob
     assert "1.20 % zzgl. MWST 8.1 % = 1.30 %" in blob
     legend = _legend(data)
-    assert "SOLL-Strategie (nach Gebühren gemäss Vereinbarung)" in legend and "Benchmark (vor Gebühren)" in legend
+    assert "SOLL-Strategie (nach Gebühren gemäss Firmenvorgabe)" in legend and "Benchmark (vor Gebühren)" in legend
 
     side = {"annual_bps": 120, "vat_status": "plus_vat", "vat_rate_bps": 810, "fee_origin": "assumed_user_input"}
     both = _run(sf, mid, benchmark_weights_bps=dict(W), benchmark_fee_bps=120, benchmark_side_fee=side)

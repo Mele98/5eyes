@@ -793,7 +793,9 @@ class RisikoprofilData:
 # int4c (#1175 x H-331/H-335 x #1176 H-340): W4-2 Ergebnis zuerst, Jahresrenditen,
 # TE/IR, Anhang (2026-12-26), dritte Fassung der Ersatzreihen (2026-12-27c) und
 # SOLL-Seitentext bei Firmenvorgabe ohne Vertragsbehauptung (2026-12-27d).
-BACKTEST_TEMPLATE_VERSION = "ares.backtest.pdf.2026-12-29"
+# fee6 (H-353 Befund 1): Kopf, Legende, Spaltenkopf und Kostenhinweis nennen
+# «gemäss Vereinbarung» nur beim Mandat (2026-12-29b).
+BACKTEST_TEMPLATE_VERSION = "ares.backtest.pdf.2026-12-29b"
 
 
 @dataclass(frozen=True)
