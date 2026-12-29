@@ -80,6 +80,7 @@ from core.customer_terms import (
     NAV_IMPORT_MESSAGES,
     NAV_MODE_LABELS,
 )
+from core.db_integrity import raise_if_check_violation
 from core.evidence import SCHEME_V1, evidence_hash
 from core.reason_codes import DomainError, ReasonCode
 from models.nav_history import (
@@ -1358,7 +1359,8 @@ def _execute(db: Session, request: Any, payload: dict) -> dict:
             with db.begin_nested():  # H-352 P3-5: gleichzeitige Neuanlage -> 409 statt 500
                 db.add(series)
                 db.flush()
-        except IntegrityError:
+        except IntegrityError as exc:
+            raise_if_check_violation(exc)  # CHECK-Verstoss bleibt 422, kein Konflikt
             raise _fail(ReasonCode.NAV_BATCH_STATE_CHANGED, 409, message("NAV_BATCH_STATE_CHANGED")) from None
     else:
         series.currency, series.nav_frequency = batch.currency, batch.nav_frequency
