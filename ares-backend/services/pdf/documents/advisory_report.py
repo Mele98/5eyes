@@ -610,18 +610,26 @@ def _build_planned_flowables(
     # die Eignungspruefung (eine Box) fliesst an das Protokoll an.
     flowing = {"risikowaehrungen", "beratungsprotokoll", "suitability_summary", "cost_disclosure",
                "compliance_audit", "signature"}
+    appendix: list[Any] = []
     for sid, _title in plan.sections:
         if sid == "compliance_audit":
             start(sid, page_break=False)
             render_compliance_audit_section(payload, flowables, styles, kicker=_sektion(19))
-            flowables.extend(_omitted_sections_flowables(plan.omitted, styles))
+            appendix = _omitted_sections_flowables(plan.omitted, styles)
+            flowables.extend(appendix)
             continue
         if sid == "signature":
             # U-93: Signatur-Block am Bericht-Ende.
             # H-193 Fixrunde 1 (N-939-01): Unterschriften nur in der finalen Fassung.
             # PK-09: Anker und Block als Einheit -- der Block steht dort, wo er
             # ganz Platz hat, und die Seitenzahl im Inhaltsverzeichnis stimmt.
+            # H-350 A5: der letzte Anhangpunkt direkt davor gehoert zur Einheit --
+            # die Unterschrift steht nie allein auf der letzten Seite.
+            tail = []
+            if appendix and flowables and flowables[-1] is appendix[-1]:
+                tail = [flowables.pop()]
             flowables.append(KeepTogether([
+                *tail,
                 _toc_anchor(toc_collector, sid, title_of[sid]),
                 Spacer(1, 6 * mm),
                 *make_signature_block(document_state),
@@ -650,12 +658,12 @@ def _omitted_sections_flowables(omitted: list, styles: dict) -> list[Any]:
                   _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED))
         for _sid, title, reason in omitted
     ]
-    return [KeepTogether([
-        Spacer(1, 6 * mm),
-        Paragraph(_escape(OMITTED_SECTIONS_TITLE), styles["h2"]),
-        Spacer(1, 2 * mm),
-        *items,
-    ])]
+    head = [Spacer(1, 6 * mm), Paragraph(_escape(OMITTED_SECTIONS_TITLE), styles["h2"]), Spacer(1, 2 * mm)]
+    if len(items) < 2:
+        return [KeepTogether([*head, *items])]
+    # H-350 A5: der letzte Punkt steht einzeln -- er bildet mit der Unterschrift
+    # eine Einheit (die Unterschrift steht nie allein auf der letzten Seite).
+    return [KeepTogether([*head, *items[:-1]]), items[-1]]
 
 
 def _toc_anchor(

@@ -380,6 +380,11 @@ def test_label_is_hyphenated_at_a_syllable_never_broken_silently():
 @pytest.mark.parametrize("raw,expected", [
     ("Kurs fehlt — bitte Kurs erfassen. Zweiter Satz.", "Kurs fehlt. Zweiter Satz."),  # M-F
     ("Kurs fehlt -- bitte Kurs erfassen. Zweiter Satz.", "Kurs fehlt. Zweiter Satz."),
+    # G5-Sichtung Depot-Check: Anweisung mit Begruendung nach dem Komma.
+    ("Einstufung unklar für 59.0 % des Depots (Hinweisschwelle 30 %) -- Produkt-/Positions-Metadaten "
+     "pflegen, verdeckte Illiquidität kann andernfalls unerkannt bleiben.",
+     "Einstufung unklar für 59.0 % des Depots (Hinweisschwelle 30 %)."),
+    ("Befund -- Werte, die fehlen, bleiben offen.", "Befund -- Werte, die fehlen, bleiben offen."),
     ("Kurs fehlt (Tageskurse in der Administration pflegen) und weiter.", "Kurs fehlt und weiter."),
     ("Die Strategie ist veraltet. Risikoprofil prüfen und Strategie neu berechnen.", "Die Strategie ist veraltet."),
     ("Die Strategie ist veraltet. Bitte Strategie neu berechnen.", "Die Strategie ist veraltet."),

@@ -331,7 +331,10 @@ def _customer_sentence(sentence: str) -> str:
         value = value.replace(insert, "")
     for dash in _INSTRUCTION_DASHES:
         index = value.find(dash)
-        if index > 0 and _is_instruction(value[index + len(dash):]):
+        tail = value[index + len(dash):]
+        # Anweisung mit angehaengter Begruendung («-- Metadaten pflegen, sonst …»)
+        # entfaellt ganz; die Begruendung richtet sich an den Berater.
+        if index > 0 and (_is_instruction(tail) or _is_instruction(tail.split(", ", 1)[0])):
             value = value[:index].rstrip(" .,;:-—") + "."
     if not _is_instruction(value):
         return value

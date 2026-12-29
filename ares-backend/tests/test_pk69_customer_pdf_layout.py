@@ -458,6 +458,11 @@ def test_final_report_toc_matches_pages_and_protocol_flows(session_factory, monk
     nr, page = by_title["Beratungsprotokoll"]
     assert re.search(rf"Sektion\s*{nr}\s*Beratungsprotokoll", _flat(pages[page - 1]))
     assert by_title["Eignungsprüfung"] == (nr + 1, page)  # fliesst an das Protokoll an
+    # H-350 A5: die Unterschrift steht nie allein -- der letzte Anhangpunkt
+    # steht mit ihr auf derselben Seite.
+    sig_page = next(_flat(p) for p in pages if "BESTÄTIGUNG & UNTERSCHRIFT" in _flat(p).upper())
+    before_sig = sig_page.split("Ares Beratungsbericht", 2)[-1].upper().split("BESTÄTIGUNG & UNTERSCHRIFT")[0]
+    assert re.search(r"[A-ZÄÖÜ][^:]{3,60}: \S", before_sig), sig_page[:300]
 
 
 def test_stress_omission_names_the_concrete_reason(session_factory, monkeypatch):  # noqa: F811

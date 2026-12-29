@@ -66,7 +66,7 @@ def build_vertrag_flowables(ctx: PDFContext, data) -> list:
     doc_type = str(getattr(data, "document_type", "") or "")
     flowables.append(Paragraph(
         f'<font name="{FONT_BOLD}" size="16" color="#0f172a">{_esc(doc_title)}</font>',
-        _para_compact(after=2),
+        _para_compact(after=2, leading=TITLE_LEADING),
     ))
     if doc_type:
         flowables.append(Paragraph(
@@ -207,15 +207,20 @@ def _section_title(text: str):
     )
 
 
-def _para_compact(after: float = 2):
+def _para_compact(after: float = 2, leading: float = 12):
     from reportlab.lib.styles import ParagraphStyle
     return ParagraphStyle(
         "VertCell",
         fontName=FONT_DEFAULT,
         fontSize=FONT_SIZE_BODY,
-        leading=12,
+        leading=leading,
         spaceAfter=after,
     )
+
+
+#: H-350 (G5-Sichtung): Zeilenabstand der 16-pt-Dokumenttitel -- mit 12 pt
+#: ueberlagerte der Titel die Unterzeile.
+TITLE_LEADING = 20
 
 
 # ---------------------------------------------------------------------------
@@ -338,7 +343,7 @@ def build_kundeninformation_flowables(ctx: PDFContext, data) -> list:
     flowables.append(Paragraph(
         f'<font name="{FONT_BOLD}" size="16" color="#0f172a">'
         'Kundeninformation vor Vertragsabschluss</font>',
-        _para_compact(after=2),
+        _para_compact(after=2, leading=TITLE_LEADING),
     ))
     flowables.append(Paragraph(
         f'<font name="{FONT_DEFAULT}" size="9" color="#64748b">'
