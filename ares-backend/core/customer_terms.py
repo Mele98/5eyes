@@ -2172,16 +2172,16 @@ GOAL_SHORTFALL_PERCENTILE_TEXT = (
     "Differenz zwischen dem Zielbetrag und dem 25-%-Wert (25. Perzentil, eine "
     "Schwelle) der simulierten Werte"
 )
-_GOAL_SHORTFALL_WEIGHTED_THRESHOLD = (
-    "die Schwelle (vor Rundung), bis zu der die Fehlbeträge der Szenarien "
-    "mindestens 75 % des Szenariogewichts abdecken"
+GOAL_SHORTFALL_WEIGHTED_TEXT = (
+    "Der ausgewiesene Fehlbetrag ist die Schwelle (vor Rundung), bis zu der die "
+    "Fehlbeträge der Szenarien mindestens 75 % des Szenariogewichts abdecken"
 )
-GOAL_SHORTFALL_WEIGHTED_TEXT = "Der ausgewiesene Fehlbetrag ist " + _GOAL_SHORTFALL_WEIGHTED_THRESHOLD
+# Glossar: Laenge wie bisher (die Seite «Erläuterungen zu den Kennzahlen» der
+# Anlagestrategie ist voll; eine dritte Zeile erzeugt eine verwaiste Seite).
 GOAL_SHORTFALL_GLOSSARY_TEXT = (
-    "Der Fehlbetrag ist die " + GOAL_SHORTFALL_PERCENTILE_TEXT + "; stammt er aus "
-    "der Optimierung, ist er " + _GOAL_SHORTFALL_WEIGHTED_THRESHOLD + ". Er ist ein "
-    "nominaler Betrag zum Zeitpunkt der Fälligkeit und nicht auf heute abgezinst; "
-    "ein real definiertes Ziel ist bis zur Fälligkeit mit der Teuerung fortgeschrieben."
+    "Der Fehlbetrag ist die " + GOAL_SHORTFALL_PERCENTILE_TEXT + " nach Szenariogewicht. "
+    "Er ist ein nominaler Betrag zum Zeitpunkt der Fälligkeit, nicht abgezinst; ein "
+    "real definiertes Ziel ist bis zur Fälligkeit mit der Teuerung fortgeschrieben."
 )
 LONGEVITY_DEFAULT_SOURCE_TEXT = "Herkunft des Planungsstandards: Standard (keine Firmeneinstellung)."
 # H-325 N5 / C-H333-01: nach dem Ende der Simulation nur, was gezaehlt ist --
