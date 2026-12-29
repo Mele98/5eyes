@@ -1709,12 +1709,13 @@ def not_computed_line(title: str, reason_text: str | None = None) -> str:
 # ---------------------------------------------------------------------------
 # H-352 A1184b P2-B: eine Bezeichnung je Basis. Dropdown (Maske holt sie per
 # GET /nav-history/v1/terms), Pruefbericht und alle Meldungen verwenden genau diese.
-NAV_BASIS_LABELS = {"TR": "Gesamtrendite, thesaurierend/reinvestiert (TR)",
-                    "PR": "Anteilswert ohne Ausschüttungen, Ausschüttungen getrennt (PR)"}
-NAV_COMPLETE_FIELD_LABEL = "Ausschüttungen vollständig"
+_NAV_TR = "Gesamtrendite, thesaurierend/reinvestiert (TR)"
+_NAV_PR = "Anteilswert ohne Ausschüttungen, Ausschüttungen getrennt (PR)"
+_NAV_COMPLETE = "Ausschüttungen vollständig"
+NAV_BASIS_LABELS = {"TR": _NAV_TR, "PR": _NAV_PR}
+NAV_COMPLETE_FIELD_LABEL = _NAV_COMPLETE
 # Auswahl der Maske: (Wert, Bezeichnung); "" = keine Angabe.
 NAV_COMPLETE_OPTIONS = (("", "keine Angabe"), ("true", "ja, alle Ausschüttungen erfasst"), ("false", "nein"))
-_NAV_PR, _NAV_TR, _NAV_COMPLETE = NAV_BASIS_LABELS["PR"], NAV_BASIS_LABELS["TR"], NAV_COMPLETE_FIELD_LABEL
 
 NAV_IMPORT_MESSAGES = {
     # Zeile: Datum

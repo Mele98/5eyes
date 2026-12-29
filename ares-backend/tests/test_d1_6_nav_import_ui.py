@@ -61,6 +61,13 @@ def test_report_shows_plain_text_never_codes():
 
 
 def test_choices_match_the_server():
-    freq = re.findall(r"\['([a-z]+)', '[^']+'\]", MODULE.split("var FREQUENCIES = ", 1)[1].split(";", 1)[0])
-    bases = re.findall(r"\['([A-Z]+)', '[^']+'\]", MODULE.split("var BASES = ", 1)[1].split(";", 1)[0])
-    assert tuple(freq) == NAV_FREQUENCIES and tuple(bases) == tuple(reversed(NAV_RETURN_BASES))
+    # A1184b P2-B: die Maske fuehrt keine eigenen Listen; sie holt Basis, Angabe und Rhythmus
+    # von GET /nav-history/v1/terms (core/customer_terms.py). Die Werte dort sind die des Modells.
+    from routers.nav_history import terms
+
+    data = terms(user=None)
+    assert tuple(k for k, _ in data["frequencies"]) == NAV_FREQUENCIES
+    assert tuple(k for k, _ in data["return_bases"]) == tuple(reversed(NAV_RETURN_BASES))
+    assert "/nav-history/v1/terms" in {route.path for route in router.routes}
+    assert "API.get(BASE + '/terms')" in MODULE
+    assert not re.search(r"\bvar\s+(BASES|COMPLETE|FREQUENCIES)\b", MODULE)
