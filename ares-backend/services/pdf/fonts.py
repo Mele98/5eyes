@@ -643,14 +643,27 @@ class FitOrFlow(Flowable):
                 items = [*item._content, *items]  # noqa: SLF001 - verschachtelte Seiteneinheit aufloesen
                 continue
             parts = [] if isinstance(item, KeepTogether) else item.splitOn(canv, aW, aH - used - space)
+            if len(parts) == 1 and parts[0] is not item:
+                # Der passende Teil steht hier, der Rest liegt anderswo (H-332:
+                # NoteColumns mit ``overflow`` zeigt ihn nach dem naechsten
+                # Kapitelkopf) -- keine Folgeseite fuer diesen Eintrag.
+                piece = parts[0]
+                prefix.append(piece)
+                used += piece.wrapOn(canv, aW, aH - used)[1] + space
+                continue
+            if len(parts) >= 2 and getattr(item, "flattens", False) and not any(p is item for p in parts):
+                items = [*parts, *items]  # einzelne Absaetze: so viele wie passen stehen hier
+                continue
             if len(parts) >= 2 and not isinstance(parts[0], KeepTogether):
                 prefix.append(parts[0])
                 rest = [*parts[1:], *items]
             else:
                 rest = [item, *items]
             break
-        if not prefix or not rest:
+        if not prefix:
             return []
+        if all(isinstance(x, Spacer) for x in rest):  # nur Abstand uebrig: keine Folgeseite nur mit Kopf
+            return prefix
         return [*prefix, PageBreak(), *self._head(), FitOrFlow(rest, head=self._head)]
 
     def draw(self):

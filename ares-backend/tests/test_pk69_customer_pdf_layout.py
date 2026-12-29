@@ -351,7 +351,7 @@ def test_depotcheck_every_page_has_a_header(session_factory, case, monkeypatch):
 
 def test_shortfall_definition_once_in_anlagestrategie(session_factory, monkeypatch):  # noqa: F811
     flat = " ".join("\n".join(_pages(_render(session_factory, "foundation", monkeypatch)["anlagestrategie"])).split())
-    definition = "Differenz zwischen dem Zielbetrag und dem Wert, der in 75 %"
+    definition = "Fehlbetrag ist die Differenz zwischen dem Zielbetrag und dem 25-%-Wert"
     assert flat.count(definition) == 1, flat.count(definition)
     assert "Differenz zwischen Zielbetrag und dem Wert" not in flat
     assert "Ihre persönliche Ausgangslage Ihre persönliche" not in flat
@@ -402,15 +402,17 @@ def test_currency_text_without_hedge_advice_at_full_chf():
 
 
 def test_credit_quality_table_has_no_zero_rows():
+    """PK-06: keine Nullzeile. Seit H-333/H-342 liefert der Server die Anzeige
+    ohne Nullkategorien; aeltere gespeicherte Bloecke ohne ``anzeige`` bleiben
+    unveraendert wie gespeichert (test_h333_credit_quality_display)."""
+    from services.depot_check import _credit_quality_block
     from services.pdf.components.depotcheck_soll import CREDIT_GROUP_ROWS, make_credit_quality_table
 
-    keys = [key for _label, key in CREDIT_GROUP_ROWS]
-    ist = {keys[0]: 6000, keys[-1]: 4000}
-    soll = {keys[0]: 10000}
-    table = make_credit_quality_table({"ist": ist, "soll": soll})
-    labels = [row[0] for row in table._cellvalues[1:]]  # noqa: SLF001
-    expected = [label for label, key in CREDIT_GROUP_ROWS if key in ist or key in soll]
-    assert labels == expected and len(labels) < len(CREDIT_GROUP_ROWS)
+    amounts = {"a": 6000, "b": 4000}
+    result = {"ist_bewertung_status": "vollstaendig", "total_advisory_wealth_rappen": 10000}
+    block = _credit_quality_block(result, amounts, {}, {"a": "AAA", "b": "NR"}, 0)
+    labels = [row[0] for row in make_credit_quality_table(block)._cellvalues[1:]]  # noqa: SLF001
+    assert labels == [CREDIT_GROUP_ROWS[0][0], CREDIT_GROUP_ROWS[2][0]], labels
 
 
 def test_currency_rows_without_any_share_are_dropped():
@@ -541,3 +543,98 @@ def test_many_positions_never_orphan_a_group_title(session_factory, layout, monk
     low = [f"S.{i + 1}: {_fill(reader.pages[i]):.0%}" for i in range(1, len(reader.pages) - 1)
            if _fill(reader.pages[i]) < MIN_FILL]
     assert not low, low
+
+
+# --- G5 auf dem Integrationsstand (int4c x #1182): Depot-Check mit 200 Fremdtiteln ---
+
+
+def test_depotcheck_200_external_titles_every_page_has_head_and_content(session_factory, monkeypatch):  # noqa: F811
+    """H-332-Rest (NoteColumns/DeferredNotes) x PK-09-Seitenkopf: keine leere
+    Folgeseite (nur Kopf), keine Seite ohne Kopf, keine Mittelseite unter 25 %."""
+    from pypdf import PdfReader
+
+    import config
+    from routers.pdf_reports import get_depotcheck_pdf
+    from tests.test_h306_dc_rechnung import _ext
+
+    monkeypatch.setattr(config.settings, "backtest_customer_release", True)
+    classes = [("Aktien", "CHF"), ("Aktien", "USD"), ("Obligationen", "CHF"), ("Obligationen", "EUR"),
+               ("Immobilien", "CHF"), ("Alternative Anlagen", "CHF")]
+    ext = [_ext(f"Fremdtitel {i:03d} Namenaktie Langname AG", classes[i % 6][0], classes[i % 6][1],
+                5_000 + 37 * i, f"CH{i:09d}") for i in range(200)]
+    with session_factory() as s:
+        m, adv = _seed(s, HOLD_A, ext)
+        _snap, ana = _snapshot_and_analysis(s, m, adv)
+        pdf = get_depotcheck_pdf(m.id, _request(), analysis_snapshot_id=ana["analysis_snapshot_id"],
+                                 db=s, current_user=adv)
+    pdf = getattr(pdf, "body", pdf)
+    pages = PdfReader(BytesIO(pdf)).pages
+    texts = [" ".join((p.extract_text() or "").split()) for p in pages]
+    for index, text in enumerate(texts[1:], start=2):  # Deckblatt ohne Banner
+        assert "KUNDENDOSSIER" in text, f"S.{index} ohne Seitenkopf"
+    fills = [_fill(p) for p in pages]
+    assert not [i for i, f in enumerate(fills[1:-1], start=2) if f < 0.25], fills
+
+
+def test_not_for_signature_box_stays_inside_the_type_area(session_factory, monkeypatch):  # noqa: F811
+    """int4c (H-353) Befund 1: der Kasten «Nicht zur Unterzeichnung» auf der
+    letzten Seite des Beratungsberichts ragte links ueber den Rand. Sein Text
+    beginnt nie links vom Fliesstext und endet innerhalb der Seite."""
+    from pypdf import PdfReader
+
+    pdf = _render(session_factory, "foundation", monkeypatch)["advisory"]
+    page = PdfReader(BytesIO(pdf)).pages[-1]
+    xs: dict[str, list[float]] = {"box": [], "body": []}
+
+    def visit(text, _cm, tm, _font, _size):
+        if text.strip():
+            key = "box" if ("Nicht zur Unterzeichnung" in text or "unterzeichnet" in text) else "body"
+            xs[key].append(float(tm[4]))
+
+    page.extract_text(visitor_text=visit)
+    assert xs["box"] and xs["body"], xs
+    left_margin = min(xs["body"])
+    assert min(xs["box"]) >= left_margin - 0.5, (xs["box"], left_margin)
+    assert max(xs["box"]) < float(page.mediabox.width) - left_margin
+
+
+def _fit_split(content, aH):
+    from reportlab.pdfgen.canvas import Canvas
+    from reportlab.platypus import Paragraph
+
+    from services.pdf.fonts import FitOrFlow
+    from services.pdf.styles import make_paragraph_styles
+
+    unit = FitOrFlow(content, head=lambda: [Paragraph("KOPF", make_paragraph_styles()["body"])])
+    unit.canv = Canvas(BytesIO())
+    unit.wrap(400, aH)
+    return unit.split(400, aH)
+
+
+def test_fit_or_flow_opens_no_page_only_for_trailing_space():
+    """int4c x #1182: bleibt nach dem passenden Teil nur Abstand uebrig, folgt
+    keine Seite, die nur den Kopf traegt."""
+    from reportlab.platypus import PageBreak, Paragraph, Spacer
+
+    from services.pdf.styles import make_paragraph_styles
+
+    body = make_paragraph_styles()["body"]
+    parts = _fit_split([Paragraph("Inhalt " * 40, body), Spacer(1, 400)], 120)
+    assert parts and not any(isinstance(p, PageBreak) for p in parts), parts
+
+
+def test_fit_or_flow_keeps_deferred_note_part_without_new_page():
+    """H-332 x PK-09: ``NoteColumns`` mit ``overflow`` legt den Rest ab
+    (``DeferredNotes`` zeigt ihn spaeter) -- der passende Teil steht hier, keine
+    Folgeseite mit Kopf fuer diesen Block."""
+    from reportlab.platypus import PageBreak, Paragraph
+
+    from services.pdf.components.stress_table import NoteColumns
+    from services.pdf.styles import make_paragraph_styles
+
+    overflow: list = []
+    sections = [(f"Abschnitt {i}", [f"Punkt {i}.{k} mit etwas Text" for k in range(6)]) for i in range(8)]
+    title = Paragraph("Hypothetische Szenarien", make_paragraph_styles()["body"])
+    parts = _fit_split([title, NoteColumns(sections, overflow=overflow)], 150)
+    assert overflow, "Rest wurde nicht abgelegt"
+    assert parts and not any(isinstance(p, PageBreak) for p in parts), parts

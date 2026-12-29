@@ -419,8 +419,6 @@ def make_credit_quality_table(block: Mapping) -> Table:
         return _styled_table(rows, [0.56, 0.22, 0.22], right_from=1)
     # Aeltere gespeicherte Bloecke ohne ``anzeige``: unveraendert wie gespeichert.
     for label, key in CREDIT_GROUP_ROWS:
-        if not int(ist.get(key) or 0) and not (soll and int(soll.get(key) or 0)):
-            continue  # PK-06: keine Nullzeile (weder heute noch in der Strategie)
         rows.append([
             label,
             format_bps_as_pct(int(ist.get(key) or 0), decimals=1),

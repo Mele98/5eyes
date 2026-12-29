@@ -491,6 +491,7 @@ def _fit_page_bodies(flowables: list) -> list:
             # Darum steht er ausserhalb: zuerst der Rest, dann der Seiteninhalt.
             if body:
                 out.append(_FitOrFlow(body))
+            item.page_head = head  # H-350 (G5): auch der Rest traegt den Seitenkopf
             out.append(item)
             body = []
         elif body is not None:

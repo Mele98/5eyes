@@ -14,6 +14,7 @@ from core.customer_terms import HYPO_NOTE_CONTINUED, STRESS_RECOVERY_SHORT_LABEL
 from core.presentation_rounding import format_bps_loss_pct, format_bps_signed_pct
 from services.pdf.styles import (
     COLOR_BORDER,
+    FitOrFlow,
     COLOR_TABLE_HEADER_BG,
     COLOR_TEXT,
     COLOR_TEXT_LIGHT,
@@ -253,6 +254,8 @@ class NoteColumns(Flowable):
     Ohne ``overflow`` laeuft der Rest wie gewohnt auf die naechste Seite."""
 
     MIN_ITEMS = 2
+    #: Beim Teilen entstehen allenfalls einzelne Absaetze (``FitOrFlow`` setzt sie einzeln).
+    flattens = True
 
     def __init__(self, sections: list[tuple[str, list[str]]], *, gap: float = 6 * mm,
                  overflow: list | None = None):
@@ -361,6 +364,12 @@ class NoteColumns(Flowable):
             for k in range(len(self._entries) - 1, 0, -1):
                 if (not strict or self._cut_ok(k)) and self._pack(k, aH) is not None:
                     return self._pieces(k)
+        if self._h and max(self._h) > aH:
+            # H-350 (G5, #1182 x int4c): ein Eintrag ist hoeher als die Spalte
+            # (z. B. 200 Fremdtitel in einem Satz) -- dann fliessen die Hinweise
+            # einspaltig und brechen auch mitten im Eintrag um, statt ohne
+            # Seitenkopf auf die naechste Seite zu springen.
+            return note_paragraphs(self._sections)
         return []
 
     def _defer(self, aH) -> list:
@@ -400,14 +409,20 @@ class DeferredNotes(Flowable):
         Flowable.__init__(self)
         self._overflow, self._head, self._gap, self._after = overflow, head, gap, after
         self._done = False
+        #: H-350 (G5, #1182 x int4c): Seitenkopf einer Folgeseite; reicht der
+        #: Rest ueber die Seite hinaus, beginnt die Folgeseite mit Kopf.
+        self.page_head = None
 
     def wrap(self, aW, aH):
         frame = self._doctemplateAttr("frame")
         if not self._done and self._overflow and frame is not None:
             self._done = True
             sections = [section for part in self._overflow for section in part]
-            frame.add_generated_content(*self._head(), NoteColumns(sections, gap=self._gap),
-                                        *([Spacer(1, self._after)] if self._after else []))
+            content = [*self._head(), NoteColumns(sections, gap=self._gap),
+                       *([Spacer(1, self._after)] if self._after else [])]
+            if self.page_head is not None:
+                content = [FitOrFlow(content, head=self.page_head)]
+            frame.add_generated_content(*content)
         return 0, 0
 
     def draw(self):
