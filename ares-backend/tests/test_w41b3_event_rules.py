@@ -320,7 +320,16 @@ def test_observed_needs_a_venue_calendar_or_fx_source_and_weekday():
     assert bar_observation(_bar("SYN", wed, 1)) is None            # kein Handelsplatz: nie observed
     assert bar_observation(_bar("SYN", sat, 1)) == "carried"
     assert bar_observation(_bar("URTH", wed, 1), "XNYS") == "observed"
-    assert bar_observation(_bar("URTH", "2027-01-05", 1), "XNYS") is None  # Kalender ohne Abdeckung
+    # Kalender ohne Abdeckung: erster Werktag ab dem 9.1. nach dem letzten belegten
+    # NYSE-Jahr. int4d (#1190 x #1193): fest «2027-01-05» war ab #1193 (NYSE bis 2028
+    # belegt) ein Handelstag und damit zu Recht «observed».
+    from datetime import date, timedelta
+    from services.trading_calendar import CALENDAR_CONFIRMED_THROUGH_YEAR_BY_VENUE
+    beyond = date(CALENDAR_CONFIRMED_THROUGH_YEAR_BY_VENUE["XNYS"] + 1, 1, 9)
+    while beyond.weekday() >= 5:
+        beyond += timedelta(days=1)
+    assert bar_observation(_bar("URTH", beyond.isoformat(), 1), "XNYS") is None
+    assert bar_observation(_bar("URTH", "2027-01-05", 1), "XNYS") == "observed"  # ab #1193 belegt
     assert bar_observation(_bar("CHF=X", wed, 1), fx=True) == "observed"
     assert bar_observation(_bar("CHF=X", wed, 1, source=""), fx=True) is None  # Quelle nicht belegt
     for day in (sat, "2024-01-14", "2024-01-01", "2024-12-25"):
