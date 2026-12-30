@@ -1,23 +1,5 @@
 [
   {
-    "directory": "ares-desktop",
-    "package": "plist",
-    "installed": {
-      "node_modules/plist": "3.1.0"
-    },
-    "severity": "high",
-    "advisories": [
-      "GHSA-rwwr-mcmf-whxp"
-    ],
-    "reason": "GHSA-rwwr-mcmf-whxp (CVE-2026-124078, GitHub-geprueft 2026-12-21): unkontrollierte Rekursion im Parser fuer binaere Property-Listen (parseBinary), behoben in plist 5.0.1. app-builder-lib (electron-builder 26.18.0, aktuell) pinnt plist exakt 3.1.0, @electron/osx-sign und @electron/universal verlangen ^3; plist 5 ist ein ESM-only-Major. Ein Override wuerde den Build brechen. plist 3.1.0 enthaelt keinen Binaer-Parser (nur lib/parse.js fuer XML, lib/build.js) -- der betroffene Code ist in der installierten Version nicht vorhanden. Im Lockfile genau eine Kopie: node_modules/plist 3.1.0 (dev).",
-    "exposure": "Nur Build-Werkzeug (devDependency von electron-builder), nur in macOS-Pfaden (Signatur, Universal-Build, Info.plist); Ares baut ausschliesslich Windows (nsis, portable). Nichts davon laeuft beim Kunden, keine fremden plist-Dateien.",
-    "compensation": "Build nur aus gepinntem Checkout (40-Hex-Actions, persist-credentials:false), Packaging-Smoke prueft das Artefakt. Ausnahme gebunden an plist 3.1.0 und genau diese Kennung; abhaengige Pakete (app-builder-lib, @electron/osx-sign, @electron/universal) sind nur ueber plist betroffen und werden vom Gate ueber diese Ausnahme gedeckt, sonst rot.",
-    "owner": "Release-Verantwortlicher",
-    "reviewed": "2026-12-22",
-    "expires": "2027-01-19",
-    "upgrade_path": "plist >= 5.0.1 sobald electron-builder/app-builder-lib es zulassen (Dependabot); Packaging-Smoke als Abnahme"
-  },
-  {
     "ecosystem": "pypi",
     "directory": "ares-backend",
     "package": "pillow",

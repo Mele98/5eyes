@@ -409,9 +409,34 @@ def test_h302_derived_findings_stay_fail_closed(case, report, exceptions):
         assert "app: dep (high) ohne gueltige Ausnahme" in errors, errors
 
 
+# int4d: Die plist-Ausnahme ist aus .github/dependency-exceptions.json entfernt --
+# das Gate meldete sie ab #1192 als «wird nicht mehr benoetigt» (npm audit meldet
+# GHSA-rwwr-mcmf-whxp fuer plist 3.1.0 nicht mehr). Der Test prueft weiter die
+# Ableitungslogik des Gates mit dem realen Bericht vom 22.12. und der damaligen
+# Ausnahme als festem Eintrag (Stand 2026-12-22).
+PLIST_EXCEPTION_2026_12_22 = {
+    "directory": "ares-desktop",
+    "package": "plist",
+    "installed": {
+        "node_modules/plist": "3.1.0"
+    },
+    "severity": "high",
+    "advisories": [
+        "GHSA-rwwr-mcmf-whxp"
+    ],
+    "reason": "GHSA-rwwr-mcmf-whxp (CVE-2026-124078, GitHub-geprueft 2026-12-21): unkontrollierte Rekursion im Parser fuer binaere Property-Listen (parseBinary), behoben in plist 5.0.1. app-builder-lib (electron-builder 26.18.0, aktuell) pinnt plist exakt 3.1.0, @electron/osx-sign und @electron/universal verlangen ^3; plist 5 ist ein ESM-only-Major. Ein Override wuerde den Build brechen. plist 3.1.0 enthaelt keinen Binaer-Parser (nur lib/parse.js fuer XML, lib/build.js) -- der betroffene Code ist in der installierten Version nicht vorhanden. Im Lockfile genau eine Kopie: node_modules/plist 3.1.0 (dev).",
+    "exposure": "Nur Build-Werkzeug (devDependency von electron-builder), nur in macOS-Pfaden (Signatur, Universal-Build, Info.plist); Ares baut ausschliesslich Windows (nsis, portable). Nichts davon laeuft beim Kunden, keine fremden plist-Dateien.",
+    "compensation": "Build nur aus gepinntem Checkout (40-Hex-Actions, persist-credentials:false), Packaging-Smoke prueft das Artefakt. Ausnahme gebunden an plist 3.1.0 und genau diese Kennung; abhaengige Pakete (app-builder-lib, @electron/osx-sign, @electron/universal) sind nur ueber plist betroffen und werden vom Gate ueber diese Ausnahme gedeckt, sonst rot.",
+    "owner": "Release-Verantwortlicher",
+    "reviewed": "2026-12-22",
+    "expires": "2027-01-19",
+    "upgrade_path": "plist >= 5.0.1 sobald electron-builder/app-builder-lib es zulassen (Dependabot); Packaging-Smoke als Abnahme"
+}
+
+
 def test_h302_plist_exception_covers_the_reported_chain():
     """Realer Bericht vom 22.12. (gekuerzt): plist direkt, drei Pakete nur ueber plist."""
-    entries = json.loads((ROOT / ".github" / "dependency-exceptions.json").read_text(encoding="utf-8"))
+    entries = [PLIST_EXCEPTION_2026_12_22]
     lock = json.loads((ROOT / "ares-desktop" / "package-lock.json").read_text(encoding="utf-8"))
     plist = {"severity": "high", "nodes": ["node_modules/plist"],
              "via": [{"source": 1, "name": "plist", "severity": "high",
