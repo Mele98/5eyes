@@ -1338,9 +1338,10 @@ def test_stress_replay_returns_foundation_scenarios_from_current_ta(session_fact
     sr = report["stress_replay"]
     assert sr["data_pending"] is False
     assert sr["weights_bps"]["equities"] == 5500
-    # d1chf2 (H-354 P2-D): CHF-Mandat mit Obligationen -> nur 2022 hat die
-    # Schweizer Anleihenreihe; die uebrigen 4 Szenarien mit Grund, ohne Zahl.
-    assert [scenario["id"] for scenario in sr["scenarios"]] == ["bonds_crash_2022"]
+    # d1chf2 (H-354 P2-D): CHF-Mandat mit Obligationen -> nur Szenarien mit
+    # Schweizer Anleihenreihe; d1chf3 (B-1): 2008/09 und Covid mit der
+    # Modellreihe, 2000-2002 und 1973/74 mit Grund, ohne Zahl.
+    assert [scenario["id"] for scenario in sr["scenarios"]] == ["global_financial_crisis_2008", "covid_2020", "bonds_crash_2022"]
     assert {u["id"]: u["reason_code"] for u in sr["unavailable_scenarios"]} == {
         sid: "STRESS_REFERENCE_SERIES_MISSING" for sid in CHF_BOND_UNBACKED_SCENARIOS}
     assert any("Dotcom" in u["label"] for u in sr["unavailable_scenarios"])
@@ -1408,7 +1409,7 @@ def test_ab_backtest_returns_policy_diff_from_current_and_comparison_policy(sess
     assert ab["policy_a"]["is_current"] is False
     assert ab["policy_b"]["is_current"] is True
     assert len(ab["buckets_diff"]) == 5
-    assert [row["id"] for row in ab["stress_diff"]] == ["bonds_crash_2022"]  # d1chf2: CHF mit Obligationen
+    assert [row["id"] for row in ab["stress_diff"]] == ["global_financial_crisis_2008", "covid_2020", "bonds_crash_2022"]  # d1chf3: CHF mit Obligationen
     assert sum(row["a_bps"] for row in ab["buckets_diff"]) == 10000
     assert sum(row["b_bps"] for row in ab["buckets_diff"]) == 10000
     assert any(row["delta_bps"] != 0 for row in ab["buckets_diff"])

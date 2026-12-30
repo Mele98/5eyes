@@ -132,16 +132,47 @@ def test_chf_mandate_with_real_usd_chf_rates_matches_hand_oracle(sf):
     assert "in CHF umgerechnet, Währungsrisiko ungesichert" in bundle["currency_note"]
 
 
+# d1chf3 (H-354 B-1): Obligationen Schweiz je Phase in CHF (Modellreihe SNB,
+# Covid Phase 2 = Rest bis zur veroeffentlichten Jahresrendite 2020 von 0.90 %).
+MODEL_BONDS_BPS = {"global_financial_crisis_2008": (377, 918), "covid_2020": (-294, 396)}
+_WINDOWS = {"global_financial_crisis_2008": (("2007-12-31", "2008-12-31"), ("2008-12-31", "2009-12-31")),
+            "covid_2020": (("2019-12-31", "2020-03-23"), ("2020-03-23", "2020-12-31"))}
+
+
+def _oracle_with_chf_bonds(sid, bonds_bps):
+    """Eigene Rechnung mit Bruechen: USD-Klassen (1 + r) * FX_Ende / FX_Beginn - 1,
+    Obligationen Schweiz und Liquiditaet ohne Umrechnung."""
+    from core.stress_catalog import STRESS_CATALOG
+    cells = next(c for c in STRESS_CATALOG if c["id"] == sid)["annual_returns_bps"]
+    value = Fraction(1)
+    for cell, (a, b), bond in zip(cells, _WINDOWS[sid], bonds_bps):
+        fx = Fraction(USD_CHF[b], USD_CHF[a])
+        r = sum(Fraction(W[k], 10000) * ((1 + Fraction(cell[k], 10000)) * fx - 1)
+                for k in ("equities", "real_estate", "alternatives"))
+        r += Fraction(W["bonds"], 10000) * Fraction(bond, 10000)
+        r += Fraction(W["liquidity"], 10000) * Fraction(cell["liquidity"], 10000)
+        value *= 1 + r
+    return (value - 1) * 10000
+
+
 def test_chf_with_bonds_uses_swiss_bonds_2022_and_never_the_us_cell(sf):
     """d1chf2 (H-354 P2-D): 40/30/10/10/10 in CHF -> 2022 mit Anleihen Schweiz
-    (-12.10 % in CHF), die anderen Szenarien «nicht berechnet»."""
+    (-12.10 % in CHF); d1chf3: 2008/09 und Covid mit der Modellreihe, 2000-2002
+    und 1973/74 «nicht berechnet»."""
     _seed(sf, USD_CHF)
     bundle = _bundle(sf, W)
-    (sc,) = bundle["scenarios"]
-    assert sc["id"] == "bonds_crash_2022"
+    by_id = {sc["id"]: sc for sc in bundle["scenarios"]}
+    # d1chf3 (H-354 B-1): 2008/09 und Covid mit der Modellreihe Obligationen Schweiz
+    assert list(by_id) == ["global_financial_crisis_2008", "covid_2020", "bonds_crash_2022"]
+    sc = by_id["bonds_crash_2022"]
     assert abs(sc["cumulative_return_bps"] - ORACLE_CHF_2022_SBI) <= Fraction(1, 2)
     assert sc["cumulative_return_bps"] != round(ORACLE_CHF["bonds_crash_2022"][0])  # nicht die US-Zelle
-    assert {u["id"] for u in bundle["unavailable_scenarios"]} == set(ORACLE_CHF) - {"bonds_crash_2022"}
+    assert {u["id"] for u in bundle["unavailable_scenarios"]} == {"dotcom_2000_2002", "stagflation_1973_1974"}
+    for sid, bonds in MODEL_BONDS_BPS.items():
+        want = _oracle_with_chf_bonds(sid, bonds)
+        got = by_id[sid]["cumulative_return_bps"]
+        assert abs(got - want) <= Fraction(1, 2), (sid, got, float(want))
+        assert got != round(ORACLE_CHF[sid][0])  # nicht die US-Zelle
     assert {u["reason_code"] for u in bundle["unavailable_scenarios"]} == {"STRESS_REFERENCE_SERIES_MISSING"}
 
 

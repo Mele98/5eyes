@@ -29,10 +29,12 @@ LINE_BONDS = ("Obligationen: Ersatzreihe Anleihen Schweiz (Investment Grade) (In
               "veröffentlichte Jahreswerte) (CHF), ohne Umrechnung")
 LINE_REAL_ESTATE = ("Immobilien: Ersatzreihe Immobilien Schweiz (Fonds und Gesellschaften) (ETF, nach Fondskosten) "
                     "(CHF), ohne Umrechnung")
-LINE_LIQUIDITY = "Liquidität: Ersatzreihe Geldmarkt Schweiz (Zinssatz, Ertrag modelliert) (CHF), ohne Umrechnung"
+# d1chf3 (H-354 B-6): derselbe Begriff wie in der Tabelle «Datengrundlage» des PDF.
+LINE_LIQUIDITY = "Liquidität: Ersatzreihe Geldmarkt Schweiz (Zinssatz, modellierter Zinsertrag) (CHF), ohne Umrechnung"
 # H-318a F-2: Indexfonds-Kurse sind benannt; die Ersatzreihen bilden das Mandat nicht ab.
+# d1chf3 (H-354 B-7): Reihen schon in CHF -> ohne «in CHF» (vorher: «... des Mandats in CHF ab»).
 METHOD = ("Renditen börsengehandelter Indexfonds (nach deren laufenden Fondskosten), keine Indexwerte: "
-          "Aktien, Immobilien, Alternative. Die Ersatzreihen bilden nicht die Anlageklassen des Mandats in CHF ab.")
+          "Aktien, Immobilien, Alternative. Die Ersatzreihen bilden nicht die Anlageklassen des Mandats ab.")
 TABLE_ROWS = ("Aktien Aktien Welt (Industrieländer) ETF (nach Fondskosten) USD ungesichert in CHF umgerechnet Gesamtrendite",
               "Obligationen Anleihen Schweiz (Investment Grade) Index (veröffentlichte Jahreswerte; Quelle: SIX) CHF keine (in CHF) "
               "Gesamtrendite",
@@ -105,7 +107,7 @@ def test_pdf_backtest_and_depotcheck_show_the_lines(sf):  # noqa: F811
     bt = flat(ReportLabRenderer().render_backtest(ctx, data))
     # D1-8: Backtest-PDF zeigt die Herkunft als Tabelle «Datengrundlage».
     assert all(row in bt for row in TABLE_ROWS), bt
-    assert "Die Ersatzreihen bilden nicht die Anlageklassen des Mandats in CHF ab." in bt
+    assert "Die Ersatzreihen bilden nicht die Anlageklassen des Mandats ab." in bt  # d1chf3 (B-7)
     perf = _presentation(data_source_series=[list(x) for x in data.data_source_series])
     dc = flat(ReportLabRenderer().render_depotcheck(ctx, DepotCheckData(
         mandate_number="M-1", total_advisory_wealth_rappen=1_000_000_00,

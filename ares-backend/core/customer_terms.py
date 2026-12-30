@@ -447,6 +447,19 @@ STRESS_NOTE_HEADINGS = ("Was gezeigt wird", "Datengrundlage", "Wechselkurse", "G
 # Jahres, Jahre ohne Wert), wird es nicht berechnet.
 # d1chf2 (H-354 P2-F): Quelle der veroeffentlichten Jahreswerte genannt (Owner-Liste: Lizenz).
 STRESS_REFERENCE_PROXY_SUFFIX = "Quelle: SIX, veröffentlichte Jahreswerte, in {ccy}"
+# d1chf3 (H-354 B-1): Stressphasen ohne veroeffentlichten Jahreswert rechnen
+# mit einer kalibrierten Modellreihe aus SNB-Renditen (services.market_data.
+# stress_bond_model); jede so gerechnete Phase traegt diesen Hinweis.
+STRESS_REFERENCE_MODEL_SUFFIX = "ohne veröffentlichten Jahreswert modelliert (Quelle: SNB)"
+STRESS_BOND_MODEL_NOTE = (
+    "Obligationen Schweiz modelliert aus Renditen von CHF-Anleihen nach Schuldnerkategorie "
+    "(Quelle: SNB; Duration 7 Jahre, Kategorien gleich gewichtet), nicht der Index selbst; "
+    "Kreditaufschläge nur, soweit die Schuldnerkategorien sie abbilden"
+)
+STRESS_BOND_MODEL_REST_NOTE = (
+    "Obligationen Schweiz: Rest bis zur veröffentlichten Jahresrendite des Index (Quelle: SIX), "
+    "Phase davor modelliert (Quelle: SNB)"
+)
 
 
 def stress_reference_series_missing_text(series_names, currency) -> str:
@@ -833,6 +846,12 @@ def index_comparison_note(*, benchmark_shown: bool, benchmark_fee_bps, funds: bo
 
 
 NOTICE_CURRENCY_CONVERTED = "Renditen in {ccy} umgerechnet, Währungsrisiko ungesichert."
+# d1chf3 (H-354 B-7): ein Teil der Reihen notiert schon in der Referenzwaehrung
+# (CHF: Obligationen, Immobilien, Liquiditaet) -- nur die uebrigen sind umgerechnet.
+NOTICE_CURRENCY_CONVERTED_SOME = (
+    "Renditen der Reihen in {foreign} in {ccy} umgerechnet, Währungsrisiko ungesichert; "
+    "Reihen in {ccy} ohne Umrechnung."
+)
 NOTICE_CURRENCY_NATIVE = "Renditen in {ccy}, keine Währungsumrechnung erforderlich."
 NOTICE_CURRENCY_UNCONVERTED = (
     "Renditen der Ersatzreihen ohne Umrechnung in {ccy}; Währungseffekte sind nicht berücksichtigt."
@@ -1096,7 +1115,7 @@ PROXY_KIND_SUFFIX = {
     PROXY_KIND_INDEX_PUBLISHED_ANNUAL: "(Index, Gesamtrendite; Quelle: SIX, veröffentlichte Jahreswerte)",
     PROXY_KIND_FUTURE: "(Terminkontrakt)",
     PROXY_KIND_SPOT: "(Kassakurs)",
-    PROXY_KIND_RATE: "(Zinssatz, Ertrag modelliert)",
+    PROXY_KIND_RATE: "(Zinssatz, modellierter Zinsertrag)",  # d1chf3 (H-354 B-6): ein Begriff
 }
 
 
@@ -1108,6 +1127,25 @@ def proxy_series_name(proxy: str, kind: str | None) -> str:
 NOTICE_PROXY_METHOD = (
     "Die Ersatzreihen bilden nicht die Anlageklassen des Mandats in {ccy} ab."
 )
+# d1chf3 (H-354 B-7): gemischte Waehrungen -- der Satz behauptet keine Fremdwaehrung.
+NOTICE_PROXY_METHOD_MIXED = "Die Ersatzreihen bilden nicht die Anlageklassen des Mandats ab."
+
+
+def _series_currency_mix(items, ccy: str) -> tuple[list[str], bool]:
+    """(Fremdwaehrungen der Reihen, mindestens eine Reihe in ``ccy``?)."""
+    foreign: list[str] = []
+    native = False
+    for _label, _proxy, ccys, _kind in (_data_source_item(i) for i in (items or ())):
+        codes = [str(c).upper() for c in (ccys or ())]
+        if codes and all(c == ccy for c in codes):
+            native = True
+        foreign.extend(c for c in codes if c != ccy and c not in foreign)
+    return foreign, native
+
+
+def _proxy_method_sentence(items, ccy: str) -> str:
+    foreign, native = _series_currency_mix(items, ccy)
+    return NOTICE_PROXY_METHOD_MIXED if (native and foreign) else NOTICE_PROXY_METHOD.format(ccy=ccy)
 NOTICE_PROXY_INDEX_FUNDS_ALL = (
     "Die Ersatzreihen sind Renditen börsengehandelter Indexfonds (nach deren laufenden "
     "Fondskosten), keine Indexwerte."
@@ -1136,7 +1174,7 @@ def _proxy_method_text(items: list, ccy: str) -> str:
         lead = NOTICE_PROXY_INDEX_FUNDS_SOME.format(labels=", ".join(funds))
     else:
         lead = NOTICE_PROXY_MARKET_SERIES
-    return lead + " " + NOTICE_PROXY_METHOD.format(ccy=ccy)
+    return lead + " " + _proxy_method_sentence(items, ccy)
 
 
 # D1-8 (H-328 P1-1): «Datengrundlage» als Tabelle statt Textwand (Backtest-
@@ -1209,7 +1247,7 @@ def data_basis_table_note(data_source_series, currency: str) -> str | None:
     """Satz unter der Tabelle: Ersatzreihen bilden das Mandat nicht ab."""
     if not any(_data_source_item(item)[1] for item in (data_source_series or ())):
         return None
-    return NOTICE_PROXY_METHOD.format(ccy=str(currency or "CHF").upper())
+    return _proxy_method_sentence(data_source_series, str(currency or "CHF").upper())
 
 
 # H-328 P0-1a: Herkunft der Tageskurse (Tagesmodus) -- Anbieterart, Basis und
@@ -1830,9 +1868,13 @@ def required_notices(
     elif fee_label or (benchmark_present and benchmark_fee_label):
         costs += " " + NOTICE_FEE_DEDUCTION_CONVENTION
     if return_currency and str(return_currency).upper() == ccy:
-        currency_text = (
-            NOTICE_CURRENCY_CONVERTED if converted_currencies else NOTICE_CURRENCY_NATIVE
-        ).format(ccy=ccy)
+        foreign, native = _series_currency_mix(data_source_series, ccy)
+        if converted_currencies and native and foreign:
+            currency_text = NOTICE_CURRENCY_CONVERTED_SOME.format(foreign=_join_de(foreign), ccy=ccy)
+        else:
+            currency_text = (
+                NOTICE_CURRENCY_CONVERTED if converted_currencies else NOTICE_CURRENCY_NATIVE
+            ).format(ccy=ccy)
     else:
         currency_text = NOTICE_CURRENCY_UNCONVERTED.format(ccy=ccy)
     daily = str(resolution_used or "annual") == "daily"

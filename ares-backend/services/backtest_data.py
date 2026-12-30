@@ -54,6 +54,7 @@ from services.market_data.return_provenance import (
     RETURN_BASIS_MODEL_ACCRUAL,
     RETURN_BASIS_PR,
     RETURN_BASIS_TR,
+    YIELD_ACCRUAL_SOURCE_SUFFIX,
     proxy_neutral_name,
     proxy_series_kind,
     is_trading_day,
@@ -76,6 +77,8 @@ from services.market_data.symbol_catalog import (
     PROVIDER_REFERENCE, REFERENCE_ANNUAL_RETURNS, REFERENCE_PACKAGE_VERSION, SUB_ASSET_CATALOG,
     reference_annual_return_bps,
 )
+# d1chf3 (H-354 B-1): kalibrierte Modellreihe Obligationen CHF fuer den Stress (Re-Export).
+from services.market_data.stress_bond_model import STRESS_BOND_MODEL, round_bps  # noqa: F401
 from services.recommendation_run_resolver import resolve_current_recommendation_run
 
 
@@ -239,6 +242,18 @@ REFERENCE_PROXY_SET_VERSION = (
 assert all(key in SUB_ASSET_CATALOG for keys in REFERENCE_PROXY_SETS.values() for key in keys.values())
 
 
+def reference_series_sources(series_key: str) -> frozenset[str]:
+    """d1chf3 (H-354 B-8): Quellen, aus denen eine Ersatzzeile der Klasse
+    ``series_key`` stammen darf -- nur aktive Katalogzeilen (Backfill-Kennung
+    wie ``sub_asset_backfill``: ``backfill:<Anbieter>:<Symbol>``, Zinssatz mit
+    ``:yield_accrual``). Altzeilen entfernter Reihen (z. B. ein frueherer
+    Geldmarktsatz eines lizenzierten Anbieters) gelten nie als Beleg."""
+    sub = SUB_ASSET_CATALOG.get(series_key)
+    return frozenset(
+        f"backfill:{ps.provider}:{ps.symbol}" + (YIELD_ACCRUAL_SOURCE_SUFFIX if ps.is_yield else "")
+        for ps in (sub.provider_symbols if sub else ()))
+
+
 def reference_proxy_buckets(reference_currency: str) -> dict[str, str]:
     """{Bucket: Sub-Asset-Schluessel} der Referenzwaehrung (leer = keine Ersetzung)."""
     return dict(REFERENCE_PROXY_SETS.get(str(reference_currency or "").upper(), {}))
@@ -283,6 +298,7 @@ def apply_reference_proxy_set(
     weighted = set(weighted)
     meta: dict[str, dict[str, Any]] = {}
     for bucket, key in buckets.items():
+        allowed = reference_series_sources(key)
         substituted: list[int] = []
         missing: list[int] = []
         for year in sorted(matrix):
@@ -291,7 +307,7 @@ def apply_reference_proxy_set(
             if cell is None or not cell.get("currency") or cell.get("currency") == ref:
                 continue
             sub = (sub_matrix.get(year) or {}).get(key)
-            if sub is not None and sub.get("currency") == ref:
+            if sub is not None and sub.get("currency") == ref and sub.get("source") in allowed:
                 out[year][bucket] = {**sub, "series_key": key}
                 substituted.append(year)
             else:

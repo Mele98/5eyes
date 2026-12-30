@@ -24,6 +24,7 @@ Schaetzungen ist im docstring jedes Sub-Assets verlinkt.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -602,6 +603,9 @@ REFERENCE_SOURCE_KIND = "amtliche Jahreskennzahl"
 REFERENCE_RETURN_DECIMALS = 1
 REFERENCE_PACKAGE_FILE = "reference_returns_sbi_aaa_bbb_tr.json"
 REFERENCE_PACKAGE_SCHEMA_VERSION = 1
+# d1chf3 (H-354 B-9): Hash-Pin der Paketdatei (Bytes), zur Laufzeit beim Laden
+# geprueft -- ein abweichender Inhalt liefert keine Werte (fail-closed).
+REFERENCE_PACKAGE_SHA256 = "13f34fc4343c6d438d162da5c5d9b2b725271aeae4e252eaa81f699ce9c6903a"
 _REFERENCE_YEAR_FIELDS = ("return_pct", "level", "wording", "retrieved")
 _REFERENCE_SOURCE_FIELDS = ("title", "published", "locator")
 
@@ -622,15 +626,22 @@ def _decimal_text_ok(text: Any, decimals: int) -> bool:
     return whole.isdigit() and sep == "." and len(frac) == decimals and frac.isdigit()
 
 
-def load_reference_package(path: Optional[Path] = None) -> dict:
+def load_reference_package(path: Optional[Path] = None, *, expected_sha256: Optional[str] = None) -> dict:
     """Liest und prueft das Referenzpaket. Jede Jahreszeile braucht Rendite
     und Stand (Dezimaltext, eine Nachkommastelle), Wortlaut, Abrufdatum und
     eine Fundstelle (Dokumenttitel, Veroeffentlichungsdatum, Stelle) -- sonst
-    ``ReferencePackageInvalid`` (nie eine Zeile ohne Beleg)."""
+    ``ReferencePackageInvalid`` (nie eine Zeile ohne Beleg). Ohne ``path``
+    gilt der Hash-Pin ``REFERENCE_PACKAGE_SHA256``."""
     target = path if path is not None else _reference_package_path()
+    pin = REFERENCE_PACKAGE_SHA256 if path is None else expected_sha256
     try:
-        data = json.loads(Path(target).read_text(encoding="utf-8"))
+        raw = Path(target).read_bytes()
+        if pin is not None and hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest() != pin:
+            raise ReferencePackageInvalid("Referenzpaket weicht vom Hash-Pin ab")
+        data = json.loads(raw.decode("utf-8"))
     except (OSError, ValueError) as exc:
+        if isinstance(exc, ReferencePackageInvalid):
+            raise
         raise ReferencePackageInvalid(f"Referenzpaket nicht ladbar: {exc}") from exc
     if not isinstance(data, dict) or data.get("schema_version") != REFERENCE_PACKAGE_SCHEMA_VERSION:
         raise ReferencePackageInvalid("Referenzpaket: Schema-Version fehlt oder unbekannt")

@@ -222,7 +222,7 @@ def test_same_crisis_same_numbers_optimizer_and_backtest(sf, ccy):  # noqa: F811
     if ccy == "CHF":
         # d1chf2 (H-354 P2-D): Obligationen = Anleihen Schweiz in beiden Kanaelen;
         # ohne Jahreswert in beiden «nicht berechnet» mit demselben Grund.
-        assert [sc["id"] for sc in bundle["scenarios"]] == ["bonds_crash_2022"]
+        assert [sc["id"] for sc in bundle["scenarios"]] == ["global_financial_crisis_2008", "covid_2020", "bonds_crash_2022"]  # d1chf3: Modellreihe
         for u in bundle["unavailable_scenarios"]:
             opt = evals[u["id"]]
             assert opt["available"] is False and opt["reason_code"] == u["reason_code"] == \
@@ -267,7 +267,7 @@ def test_engine_generate_persists_reference_currency_stress(monkeypatch, tmp_pat
     from database import Base
     from models.allocation import TargetAllocation
     from models.mandates import Mandate
-    from services.backtest_stress import StressFx
+    from services.backtest_stress import StressFx, compute_stress_bundle
     from tests.test_optimizer_phase6 import _seed_mandate, generate_target_allocation
 
     engine = create_engine(f"sqlite:///{tmp_path / 'p.db'}", connect_args={"check_same_thread": False})
@@ -287,12 +287,21 @@ def test_engine_generate_persists_reference_currency_stress(monkeypatch, tmp_pat
             fc = stress[GFC]
             w = result["target_allocation"]
             weights = [getattr(w, f"target_{b}_bps") / 10000 for b in BUCKETS]
-            # d1chf2 (H-354 P2-D): CHF-Strategie mit Obligationen -> GFC ohne
-            # Schweizer Anleihenwert 2008/2009 «nicht berechnet» (wie Backtest-Stress).
+            # d1chf2 (H-354 P2-D): CHF-Strategie mit Obligationen -> Obligationen
+            # Schweiz wie im Backtest-Stress; d1chf3 (B-1): GFC mit der Modellreihe,
+            # 2000-2002 und 1973/74 ohne Reihe «nicht berechnet».
             assert weights[BUCKETS.index("bonds")] > 0
-            assert fc["available"] is False and fc["reference_currency"] == "CHF"
-            assert fc["reason_code"] == "STRESS_REFERENCE_SERIES_MISSING"
-            assert stress["covid_2020"]["available"] is False
+            # Kurse nur fuer die Fenster der Finanzkrise geseedet: die anderen
+            # Szenarien fehlen mangels Kurs oder Reihe.
+            assert fc["available"] is True and fc["reference_currency"] == "CHF", fc
+            # (ohne Kurs fuer diese Fenster nennt der Grund zuerst den Kurs)
+            for sid in ("dotcom_2000_2002", "covid_2020", "bonds_crash_2022", "stagflation_1973_1974"):
+                assert stress[sid]["available"] is False
+                assert stress[sid]["reason_code"] == "BACKTEST_FX_RATE_MISSING", stress[sid]
+            weights_bps = {b: getattr(w, f"target_{b}_bps") for b in BUCKETS}
+            bundle = {sc["id"]: sc for sc in compute_stress_bundle(weights_bps, StressFx(s, "CHF"))["scenarios"]}
+            assert list(bundle) == [GFC]
+            assert abs(fc["cumulative_return_bps"] - bundle[GFC]["cumulative_return_bps"]) <= 1
             ta = s.query(TargetAllocation).filter(TargetAllocation.id == w.id).first()
             assert json.loads(ta.stress_evaluations_json) == stress
             # Kursprobe der Optimierer-Umrechnung auf derselben Strategie ohne Obligationen

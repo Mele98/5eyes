@@ -143,6 +143,13 @@ def _provider_available_for_year(
 
     None wenn weder TR- noch Price-Symbol fuer year verfuegbar.
     """
+    # d1chf3 (H-354 B-9): veroeffentlichte Jahreswerte des Referenzpakets gehen
+    # vor, wo das Paket das Jahr belegt -- auch bei lizenzierten Anbietern. So
+    # rechnen Backtest und Stress (der die Paketwerte liest) aus derselben Quelle.
+    for ps in cascade:
+        if (ps.provider == PROVIDER_REFERENCE and ps.provider in active_providers
+                and reference_annual_return_bps(ps, year) is not None):
+            return ps
     # Tier 1: TR-Symbole, Tier 2: Price-Only-Symbole
     for total_return in (True, False):
         for ps in cascade:
@@ -658,15 +665,20 @@ def backfill_sub_asset_annual_returns(
             # Wenn Vorjahr von anderem Provider abgedeckt, koennen wir nicht
             # ueber Provider-Grenzen hinweg Returns berechnen — Price-Niveaus
             # sind nicht vergleichbar.
-            if chosen_prev != chosen:
-                errors.append({
-                    "year": year,
-                    "sub_asset_class": key,
-                    "reason": (
-                        f"Provider-Wechsel zwischen Jahresende {year-1} und {year} "
-                        f"erlaubt keine Return-Berechnung."
-                    ),
-                })
+            # d1chf3 (H-354 B-9): Vorjahr aus amtlichen Jahreswerten (kein Kurs) ->
+            # die gewaehlte Reihe braucht nur ihren eigenen Vorjahreskurs.
+            prev_is_annual_value = (chosen_prev is not None
+                                    and chosen_prev.provider in (PROVIDER_REFERENCE, PROVIDER_SNB)
+                                    and chosen.data_starts is not None and chosen.data_starts <= year - 1)
+            if chosen_prev != chosen and not prev_is_annual_value:
+                if chosen.data_starts is not None and chosen.data_starts >= year:
+                    # d1chf3 (H-354 B-5): kein Anbieterwechsel -- die Reihe beginnt erst.
+                    reason = (f"Reihe erst ab Renditejahr {chosen.data_starts + 1} belegt "
+                              f"(erster Jahresendkurs {chosen.data_starts}).")
+                else:
+                    reason = (f"Provider-Wechsel zwischen Jahresende {year-1} und {year} "
+                              f"erlaubt keine Return-Berechnung.")
+                errors.append({"year": year, "sub_asset_class": key, "reason": reason})
                 continue
             points, point_errors = year_end_points_per_symbol.get(chosen, ({}, {}))
             # D1-12: Basis und Ende genau am letzten Handelstag des Platzes der Reihe.

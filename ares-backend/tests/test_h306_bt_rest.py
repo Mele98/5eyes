@@ -38,6 +38,67 @@ def test_stress_catalog_source_names_no_third_party_index():
     assert hits == [], f"Drittindex-Namen in backtest_stress.py: {hits}"
 
 
+# d1chf3 (H-354 B-3, Owner-Entscheid 30.12.2026): Pflichtangaben zu
+# Datenquellen (Indexanbieter SIX, Nationalbank SNB, Referenzsatz SARON) sind
+# erlaubt -- die Markenregel gilt fuer Mitbewerber und Vorlagen. Der Waechter
+# deckt auch die Kundentexte in core/customer_terms.py ab: jede Nennung ist an
+# EINE Konstante gebunden (Position) und begruendet; jede andere Nennung und
+# jeder andere Drittname bleibt verboten.
+_CUSTOMER_TERMS_NAMES = re.compile(
+    _THIRD_PARTY_INDEX_NAMES.pattern + r"|\bSIX\b|\bSNB\b|Nareit|Morningstar|Ibbotson|Damodaran|Hartford",
+)
+_SOURCE_NAME_ALLOWLIST = {
+    ("STRESS_REFERENCE_PROXY_SUFFIX", "SIX"): "Quelle der veroeffentlichten Jahreswerte (Stress)",
+    ("PROXY_KIND_SUFFIX", "SIX"): "Quelle der veroeffentlichten Jahreswerte (Datenquelle je Reihe)",
+    ("DATA_BASIS_KIND_SHORT", "SIX"): "Quelle der veroeffentlichten Jahreswerte (Tabelle Datengrundlage)",
+    ("DATA_BASIS_MODEL_ACCRUAL_BY_SERIES", "SARON"): "Referenzsatz der Liquiditaet CHF (Basis)",
+    ("REFERENCE_SERIES_MEASURE", "SARON"): "Referenzsatz der Liquiditaet CHF (Sperr- und Kuerzungstext)",
+    ("STRESS_REFERENCE_MODEL_SUFFIX", "SNB"): "Quelle der Modellreihe Obligationen (Stress)",
+    ("STRESS_BOND_MODEL_NOTE", "SNB"): "Quelle der Modellreihe Obligationen (Stress-Hinweis)",
+    ("STRESS_BOND_MODEL_REST_NOTE", "SNB"): "Quelle der Modellreihe Obligationen (Stress-Hinweis)",
+    ("STRESS_BOND_MODEL_REST_NOTE", "SIX"): "Quelle der veroeffentlichten Jahresrendite (Stress-Hinweis)",
+}
+
+
+def customer_terms_source_names(source: str) -> set[tuple[str, str]]:
+    """(Konstante bzw. Funktion, Name) jeder Nennung in Zeichenketten."""
+    import ast
+
+    found = set()
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.Assign):
+            owners = [t.id for t in node.targets if isinstance(t, ast.Name)]
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            owners = [node.target.id]
+        elif isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            owners = [node.name]
+        else:
+            owners = ["<modul>"]
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+                for m in _CUSTOMER_TERMS_NAMES.finditer(sub.value):
+                    found |= {(owner, m.group(0)) for owner in owners}
+    return found
+
+
+def test_customer_terms_name_only_allowlisted_data_sources():
+    text = (BACKEND / "core" / "customer_terms.py").read_text(encoding="utf-8")
+    found = customer_terms_source_names(text)
+    assert found - set(_SOURCE_NAME_ALLOWLIST) == set(), "nicht freigegebene Drittnamen in Kundentexten"
+    # Freigabe nur, solange die Nennung noch an dieser Stelle steht.
+    assert set(_SOURCE_NAME_ALLOWLIST) - found == set()
+
+
+@pytest.mark.parametrize("snippet", [
+    'NOTICE_X = "Vergleich mit MSCI World"\n',
+    'PROXY_KIND_SUFFIX_OLD = {"a": "Quelle: SIX"}\n',
+    'def f():\n    return "Daten von Bloomberg"\n',
+])
+def test_customer_terms_guard_catches_unlisted_names(snippet):
+    found = customer_terms_source_names(snippet)
+    assert found and not found <= set(_SOURCE_NAME_ALLOWLIST)
+
+
 # ---------------------------------------------------------------------------
 # Punkt 2: Zeitraum vor Datenbeginn bzw. nach Datenende -> typisiert abgelehnt
 # (nie still gekuerzt); Schnellwahl nur bei vorhandenen Daten.

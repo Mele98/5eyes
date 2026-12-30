@@ -263,6 +263,8 @@ const releasePolicyFiles = [
 // fehlt es, bleibt die Reihe leer und der CHF-Backtest gesperrt (fail-closed).
 const referenceDataFiles = [
   'config/reference_returns_sbi_aaa_bbb_tr.json',
+  // d1chf3 (H-354 B-1): Modellreihe Obligationen CHF fuer den Stress (SNB-Renditen).
+  'config/stress_model_bonds_chf.json',
 ];
 
 // K-16 (Drittlizenzen): ohne aktuelle Hinweisdatei kein Build. `check` prueft

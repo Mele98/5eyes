@@ -715,15 +715,17 @@ def test_chf_stress_bonds_use_the_backtest_series_or_are_not_computed():
     from services.market_data.symbol_catalog import REFERENCE_PACKAGE_VERSION
     from tests.stress_fx_helpers import IDENTITY_FX
     bundle = compute_stress_bundle(W_40_30, IDENTITY_FX)
-    assert [s["id"] for s in bundle["scenarios"]] == ["bonds_crash_2022"]
-    (sc,) = bundle["scenarios"]
+    # d1chf3 (H-354 B-1): 2008/09 und Covid mit der Modellreihe (eigene Tests in
+    # test_d1chf3_stress_model.py), 2000-2002 und 1973/74 ohne Reihe.
+    assert [s["id"] for s in bundle["scenarios"]] == ["global_financial_crisis_2008", "covid_2020", "bonds_crash_2022"]
+    sc = bundle["scenarios"][-1]
     cat = next(c for c in STRESS_CATALOG if c["id"] == "bonds_crash_2022")["annual_returns_bps"][0]
     oracle = sum(Fraction(W_40_30[b], 10000) * Fraction(SBI_BPS[2022] if b == "bonds" else cat[b], 10000)
                  for b in W_40_30)
     assert sc["annual_breakdown"][0]["return_bps"] == _round_half_away(oracle * 10000)
     assert sc["cumulative_return_bps"] == _round_half_away(oracle * 10000)
     missing = {u["id"]: u for u in bundle["unavailable_scenarios"]}
-    assert set(missing) == {c["id"] for c in STRESS_CATALOG} - {"bonds_crash_2022"}
+    assert set(missing) == {"dotcom_2000_2002", "stagflation_1973_1974"}
     for u in missing.values():
         assert u["reason_code"] == RC.STRESS_REFERENCE_SERIES_MISSING
         assert u["message"].startswith("Nicht berechnet: Für Anleihen Schweiz (Investment Grade) liegt")
@@ -832,11 +834,12 @@ def test_proxy_set_never_substitutes_a_foreign_currency_sub_row():
     from services.backtest_data import apply_reference_proxy_set
     matrix = {2020: {"bonds": {"bps": 100, "currency": "USD"}, "equities": {"bps": 50, "currency": "USD"}},
               2021: {"bonds": {"bps": 200, "currency": "USD"}, "equities": {"bps": 60, "currency": "USD"}}}
-    sub = {2020: {"Obligationen_CH_IG": {"bps": 30, "currency": "USD"}},
-           2021: {"Obligationen_CH_IG": {"bps": 40, "currency": "CHF"}}}
+    src = "backfill:reference:SBR14T"  # d1chf3 (B-8): Quelle der Katalogzeile
+    sub = {2020: {"Obligationen_CH_IG": {"bps": 30, "currency": "USD", "source": src}},
+           2021: {"Obligationen_CH_IG": {"bps": 40, "currency": "CHF", "source": src}}}
     out, meta = apply_reference_proxy_set(matrix, sub, "CHF", {"bonds", "equities"})
     assert sorted(out) == [2021]
-    assert out[2021]["bonds"] == {"bps": 40, "currency": "CHF", "series_key": "Obligationen_CH_IG"}
+    assert out[2021]["bonds"] == {"bps": 40, "currency": "CHF", "source": src, "series_key": "Obligationen_CH_IG"}
     assert meta["bonds"]["missing_years"] == [2020] and meta["bonds"]["substituted_years"] == [2021]
 
 

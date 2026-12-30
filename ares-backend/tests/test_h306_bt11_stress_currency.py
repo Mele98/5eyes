@@ -64,7 +64,9 @@ def test_api_declares_currency_basis_and_numbers_stay_unchanged(sf):  # noqa: F8
         x["cumulative_return_bps"] for x in eur["scenarios"]]
     # d1chf2: mit Obligationen unterscheidet sich CHF nur um die Anleihenzelle 2022:
     # 35 % x (Anleihen Schweiz -12.10 % - Katalog -13.01 %) = +31.85 bp.
-    (c22,) = chf_bonds["scenarios"]
+    # d1chf3 (H-354 B-1): 2008/09 und Covid mit der Modellreihe Obligationen Schweiz.
+    assert [x["id"] for x in chf_bonds["scenarios"]] == ["global_financial_crisis_2008", "covid_2020", "bonds_crash_2022"]
+    c22 = chf_bonds["scenarios"][-1]
     e22 = next(x for x in eur_bonds["scenarios"] if x["id"] == "bonds_crash_2022")
     assert c22["id"] == "bonds_crash_2022" and len(eur_bonds["scenarios"]) == 5
     assert abs(c22["cumulative_return_bps"] - e22["cumulative_return_bps"] - 31.85) <= 1

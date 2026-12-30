@@ -227,3 +227,34 @@ Massgebend ist die veröffentlichte Jahresrendite (eine Nachkommastelle, ±5 bp)
 Die Monatsstatistik bezeichnet nur die Zahlen der Handelssegmente als vorläufig. Für die Indizes nennt die Jahresspalte die Veränderung seit Jahresbeginn. Vor 2014 ist kein Jahreswert des Gesamtrendite-Index frei belegt. Mit einem lizenzierten Anbieter deckt dessen Indexreihe die Jahre ab 2007.
 
 Die Lizenzfrage (Speicherung und Kundenanzeige der Jahreswerte) steht auf der Owner-Liste (H-354 P2-F).
+
+## Modellreihe Obligationen Schweiz im Stress (d1chf3, H-354 B-1)
+
+Für Stressphasen ohne veröffentlichte Jahresrendite des Index rechnet Ares eine kalibrierte Modellreihe. Das betrifft die Finanzkrise 2008/09 und Covid bis zum Tiefpunkt am 23.3.2020. Das Paket liegt in `ares-backend/config/stress_model_bonds_chf.json`, der Hash-Pin steht im Produkt (`services/market_data/stress_bond_model.py`, geprüft beim Laden) und im Test.
+
+- **Quelle:** SNB-Datenportal, Würfel `rendoblid`, Renditen von CHF-Obligationen nach Schuldnerkategorie, täglich. Verwendet werden die acht Kategorien Eidgenossenschaft, Kantone, Pfandbriefinstitute, Geschäftsbanken, Industrie/Kraftwerke/Handel sowie ausländische Schuldner AAA, AA und A, gleich gewichtet. Abruf: https://data.snb.ch/api/cube/rendoblid/data/json/en
+- **Formel:** Je Schritt gilt `r = y0·Δt − D·Δy + ½·C·Δy²` mit D = 7 (modifizierte Duration wie der Index), C = 56 und Δt = Tage/365. Die Stützstellen sind Fensterbeginn, jedes Monatsende und Fensterende, die Schritte werden verkettet. Gespeichert ist je Stützstelle und Kategorie das beobachtete Datum und der publizierte Wert.
+- **Kalibrierung:** Für 2014–2024 wird die Modellreihe gegen die veröffentlichte Jahresrendite des Index gerechnet. Die Schwellen sind höchstens 200 bp je Jahr und höchstens 50 bp im Mittel. Wird eine Schwelle verfehlt, rechnet Ares nicht mit der Modellreihe; die Szenarien bleiben «nicht berechnet».
+  - Stand 30.12.2026: grösste Abweichung +181 bp (2014), Mittel +0.1 bp.
+  - Nur mit Bundesrenditen, also ohne Kreditaufschläge, würde die Reihe die Schwelle verfehlen: −246 bp im Jahr 2019, −72 bp im Mittel.
+- **Covid:** Phase 1 ist modelliert. Phase 2 ist der Rest bis zur veröffentlichten Jahresrendite 2020, wie im Katalog.
+- **Nicht berechnet:** 2000–2002, weil die Kategorienrenditen erst ab 29.12.2000 vorliegen, und 1973/74, weil die SNB-Tagesreihen erst 1988 beginnen.
+- **Pflege:**
+  1. Würfel neu abrufen.
+  2. `python scripts/build_stress_model_bonds_chf.py rendoblid.json <Abrufdatum>` ausführen.
+  3. Hash-Pin in Produkt und Test nachführen.
+  4. Kalibrierungstabelle im Pull Request zeigen.
+
+### Immobilien im Stress (H-354 B-2): Recherche
+
+Für die Stresszeiträume (2000–2002, 2008/09, Covid bis zum 23.3.2020, 1973/74) wurde keine öffentlich abrufbare, belegte CH-Immobilienreihe gefunden.
+
+| Quelle | Ergebnis (30.12.2026) |
+|---|---|
+| SIX, Real-Estate-Indizes | Historie nur über das Index Data Center (Lizenz). Die alten CSV-Pfade leiten auf die Startseite um. |
+| SIX-Kennzahlen 2014–2025 | Keine Real-Estate-Indexwerte. |
+| Yahoo `SWIIT.SW` | Nur der aktuelle Kurs, keine Historie. |
+| Curvo | Nur Sekundärwerte in EUR. |
+| SRECHA.SW | Belegt erst ab 2015. |
+
+Covid bräuchte ohnehin einen Tageswert am 23.3.2020. Der Stress verwendet für Immobilien deshalb weiter die Ersatzreihe «Immobilienaktien USA (REIT)», beschriftet als Ersatzreihe und in CHF umgerechnet.

@@ -13,6 +13,7 @@ KEINE Datenmodell-Änderungen. Reiner Service auf existierender TargetAllocation
 from __future__ import annotations
 
 from bisect import bisect_right
+from fractions import Fraction
 from datetime import date as Date
 from typing import Any, Mapping
 
@@ -47,7 +48,10 @@ from services.backtest_data import (  # H-314 W4-1 (E1/E2)
     PRICE_SOURCE_PRIORITY_VERSION, load_event_closes, load_event_fx, price_source_key,
 )
 from services.backtest_data import reference_bucket_annual_bps  # d1chf2 (H-354 P2-D)
+from services.backtest_data import STRESS_BOND_MODEL, round_bps  # d1chf3 (H-354 B-1)
 from core import customer_terms as _terms  # H-314 W4-1: Texte der CHF-Ereignisse
+from core.customer_terms import STRESS_BOND_MODEL_NOTE, STRESS_BOND_MODEL_REST_NOTE  # d1chf3 (H-354 B-1)
+from core.customer_terms import STRESS_REFERENCE_MODEL_SUFFIX  # d1chf3 (H-354 B-1)
 from core.stress_chf_events import (
     CHF_EVENT_REFERENCE_CURRENCY,
     CHF_EVENT_WINDOWS,
@@ -307,7 +311,9 @@ STRESS_REFERENCE_BUCKETS = ("bonds",)
 
 def stress_reference_overlays(weights_bps: Mapping[str, int], reference_currency: str) -> dict[str, dict]:
     """Je gewichteter Klasse aus ``STRESS_REFERENCE_BUCKETS`` die Jahreswerte der
-    Referenzreihe (``reference_bucket_annual_bps``) -- leer fuer EUR/USD."""
+    Referenzreihe (``reference_bucket_annual_bps``) -- leer fuer EUR/USD.
+    d1chf3 (H-354 B-1): dazu die kalibrierte Modellreihe derselben Klasse
+    (``model``: bp je Fenster), falls vorhanden; sonst ``None``."""
     ref = str(reference_currency or "CHF").upper()
     out = {}
     for bucket in STRESS_REFERENCE_BUCKETS:
@@ -315,34 +321,74 @@ def stress_reference_overlays(weights_bps: Mapping[str, int], reference_currency
             continue
         found = reference_bucket_annual_bps(ref, bucket)
         if found is not None:
-            out[bucket] = {**found, "currency": ref}
+            model = STRESS_BOND_MODEL if (
+                STRESS_BOND_MODEL is not None and STRESS_BOND_MODEL["series_key"] == found["series_key"]) else None
+            out[bucket] = {**found, "currency": ref, "model": model}
     return out
+
+
+def _reference_cell(overlay: Mapping, year: int, window: tuple[str, str],
+                    earlier: list[tuple[int, int, bool]]) -> tuple[int, dict, bool] | None:
+    """(bp, Quelle, modelliert?) einer Phase aus der Referenzreihe der Klasse,
+    sonst ``None``:
+
+    1. ganzes Kalenderjahr mit veroeffentlichtem Wert -> Indexwert;
+    2. Fenster der kalibrierten Modellreihe -> Modellwert;
+    3. letzte Phase eines Jahres mit Indexwert, dessen fruehere Phasen
+       modelliert sind -> Rest bis zum Jahreswert ((1 + Jahr) / Produkt - 1),
+       wie der Katalog die Covid-Erholung aus der Jahresrendite ableitet."""
+    name = SUB_ASSET_CLASS_LABELS[overlay["series_key"]]
+    proxy = {"name": name, "currency": overlay["currency"], "hedged": False}
+    annual = overlay["bps"].get(year)
+    if tuple(window) == (f"{year - 1:04d}-12-31", f"{year:04d}-12-31") and annual is not None:
+        return int(annual), {"proxy": {**proxy, "window": f"Kalenderjahr {year}"},
+                             "source": f"Referenzpaket {overlay['version']} {year}",
+                             "source_quality": "primary"}, False
+    model = overlay.get("model")
+    if not model:
+        return None
+    window_text = f"{window[0]} bis {window[1]}"
+    if tuple(window) in model["windows"]:
+        return int(model["windows"][tuple(window)]), {
+            "proxy": {**proxy, "window": window_text},
+            "source": f"Modellreihe {model['version']} {window_text}", "source_quality": "primary",
+            "note": STRESS_BOND_MODEL_NOTE}, True
+    same_year = [(bps, modelled) for y, bps, modelled in earlier if y == year]
+    if (annual is not None and window[1] == f"{year:04d}-12-31" and same_year
+            and all(modelled for _bps, modelled in same_year)):
+        product = Fraction(1)
+        for bps, _modelled in same_year:
+            product *= 1 + Fraction(bps, 10000)
+        rest = (1 + Fraction(int(annual), 10000)) / product - 1
+        return round_bps(rest), {
+            "proxy": {**proxy, "window": window_text},
+            "source": f"Referenzpaket {overlay['version']} {year} und Modellreihe {model['version']}",
+            "source_quality": "primary", "note": STRESS_BOND_MODEL_REST_NOTE}, True
+    return None
 
 
 def scenario_with_reference_series(scenario: Mapping, overlays: Mapping[str, Mapping]) -> dict | None:
     """Kopie von ``scenario`` mit den Zellen der Referenzreihen; ``None``, wenn
-    eine Phase kein ganzes Kalenderjahr ist oder ein Jahr keinen Wert hat
-    (dann nicht berechnet -- nie die Katalogzelle in Fremdwaehrung)."""
+    eine Phase weder einen veroeffentlichten Jahreswert noch einen Wert der
+    kalibrierten Modellreihe hat (dann nicht berechnet -- nie die Katalogzelle
+    in Fremdwaehrung)."""
     windows = fx_windows(scenario)
     entries = []
+    earlier: dict[str, list[tuple[int, int, bool]]] = {b: [] for b in overlays}
     for idx, entry in enumerate(scenario.get("annual_returns_bps", [])):
         year = int(entry.get("year", 0))
-        if tuple(windows[idx]) != (f"{year - 1:04d}-12-31", f"{year:04d}-12-31"):
-            return None
         cell = dict(entry)
         sources = dict(entry.get("sources") or {})
         currencies = dict(entry.get("return_currency") or {})
         for bucket, overlay in overlays.items():
-            bps = overlay["bps"].get(year)
-            if bps is None:
+            found = _reference_cell(overlay, year, tuple(windows[idx]), earlier[bucket])
+            if found is None:
                 return None
+            bps, source, modelled = found
+            earlier[bucket].append((year, int(bps), modelled))
             cell[bucket] = int(bps)
             currencies[bucket] = overlay["currency"]
-            sources[bucket] = {
-                "proxy": {"name": SUB_ASSET_CLASS_LABELS[overlay["series_key"]], "currency": overlay["currency"],
-                          "hedged": False, "window": f"Kalenderjahr {year}"},
-                "source": f"Referenzpaket {overlay['version']} {year}", "source_quality": "primary",
-            }
+            sources[bucket] = source
         cell["sources"], cell["return_currency"] = sources, currencies
         entries.append(cell)
     return {**dict(scenario), "annual_returns_bps": entries}
@@ -365,8 +411,11 @@ def reference_stress_catalog(reference_currency: str, weights_bps: Mapping[str, 
     names = [SUB_ASSET_CLASS_LABELS[o["series_key"]] for o in overlays.values()]
     scenarios = {sc["id"]: scenario_with_reference_series(sc, overlays) for sc in _SCENARIOS}
     used = [sc for sc in scenarios.values() if sc is not None]
+    modelled = {b for b in overlays for sc in used for e in sc["annual_returns_bps"]
+                if "Modellreihe" in str(((e.get("sources") or {}).get(b) or {}).get("source", ""))}
     proxy_names = {**STRESS_CATALOG_PROXY_NAMES, **{
-        b: f"{SUB_ASSET_CLASS_LABELS[o['series_key']]}, {STRESS_REFERENCE_PROXY_SUFFIX.format(ccy=o['currency'])}"
+        b: (f"{SUB_ASSET_CLASS_LABELS[o['series_key']]}, {STRESS_REFERENCE_PROXY_SUFFIX.format(ccy=o['currency'])}"
+            + (f"; {STRESS_REFERENCE_MODEL_SUFFIX}" if b in modelled else ""))
         for b, o in overlays.items()}}
     return {
         "buckets": tuple(overlays),
