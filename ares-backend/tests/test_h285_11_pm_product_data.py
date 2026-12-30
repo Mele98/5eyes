@@ -176,16 +176,25 @@ def test_two_firms_product_matrix_for_own_foreign_and_global_products(session_fa
                 assert client.put(f"/products/{foreign_id}", json={"ter_bps": 99}).status_code == 404
                 assert client.post(f"/products/{foreign_id}/evidence",
                                    json=_evidence_body(session_factory, foreign_id)).status_code == 404
+            # D1-6 (H-328 P1-6): ISIN je Firma eindeutig. Dieselbe ISIN legt eine
+            # eigene, unabhaengige Anteilsklasse der Firma an; das Produkt der
+            # anderen Firma bleibt unberuehrt (Pruefung am Ende).
             imported = client.post("/products/import/csv", files={"file": ("f.csv", FOREIGN_CSV, "text/csv")})
             assert imported.status_code in (200, 201), imported.text
-            assert (imported.json()["created"], imported.json()["updated"], imported.json()["failed"]) == (0, 0, 1)
+            assert (imported.json()["created"], imported.json()["updated"], imported.json()["failed"]) == (1, 0, 0)
+            with session_factory() as db:
+                imported_id = db.query(Product).filter(Product.isin == "ZZ000H285133",
+                                                       Product.tenant_id == FIRM).one().id
+            assert imported_id != foreign_id
+            mine = {own_id, global_id, imported_id}
+            assert _ids(client.get("/products")) == mine
             # Globaler Katalog: im Mehrfirmenbetrieb nur der Plattformbetrieb.
             changed_global = client.put(f"/products/{global_id}", json={"ter_bps": 77})
             assert changed_global.status_code == (403 if strict else 200), changed_global.text
         # Leserechte der eigenen Firma: Beratung und Lesende sehen dieselbe Menge, die andere Firma ihre.
         for role in ("admin", "advisor", "readonly"):
             with _client_for(session_factory, user_id=f"u-{role}", tenant_id=FIRM, role=role) as client:
-                assert _ids(client.get("/products")) == {own_id, global_id}, role
+                assert _ids(client.get("/products")) == mine, role
         with _client_for(session_factory, user_id="u-pm-b", tenant_id=OTHER, role=PM) as client:
             assert _ids(client.get("/products")) == {foreign_id, global_id}
             if strict:
@@ -195,4 +204,5 @@ def test_two_firms_product_matrix_for_own_foreign_and_global_products(session_fa
     with session_factory() as db:
         assert db.get(Product, foreign_id).ter_bps == 25 and db.get(Product, foreign_id).tenant_id == OTHER
         assert db.get(Product, own_id).ter_bps == 25
-        assert db.query(Product).filter(Product.isin == "ZZ000H285133").count() == 1
+        assert {(p.tenant_id, p.ter_bps) for p in db.query(Product).filter(Product.isin == "ZZ000H285133")} == {
+            (OTHER, 25), (FIRM, 99)}

@@ -1880,6 +1880,11 @@ REPORT_ROUTE_CLASSIFICATION: dict[str, tuple[str, str]] = {
     "GET /products/export/csv": (REPORT_INTERNAL, "Export des Produktstamms (Referenzdaten), kein Kundenbezug"),
     "GET /products/import/csv/template": (REPORT_INTERNAL, "leere CSV-Vorlage für den Produktimport"),
     "POST /products/import/csv": (REPORT_INTERNAL, "Import von Produktstammdaten (Admin), kein Bericht"),
+    # D1-6 (H-328 P0-2a): NAV-Historie eigener Fonds -- Marktdaten, kein Kundenbezug.
+    "GET /nav-history/v1/template.csv": (REPORT_INTERNAL, "leere CSV-Vorlage für den NAV-Import"),
+    "POST /nav-history/v1/dry-run/csv": (REPORT_INTERNAL, "Probelauf eines NAV-Imports (schreibt nichts), kein Bericht"),
+    "POST /nav-history/v1/imports/csv": (REPORT_INTERNAL, "Einreichen eines NAV-Imports (Admin, Vier-Augen), kein Bericht"),
+    "GET /nav-history/v1/series/{series_id}/export.csv": (REPORT_INTERNAL, "Export einer NAV-Reihe eigener Fonds (Marktdaten), kein Kundenbezug"),
     "POST /products/sustainability/attributes/import/csv": (REPORT_INTERNAL, (
         "Import von Nachhaltigkeitsmerkmalen der Produkte (Admin), kein Bericht")),
 }

@@ -45,6 +45,7 @@ from core.customer_terms import (
     fx_source_conflict_notice,
     price_source_conflict_notice,
     total_return_gap_text,
+    year_end_unproven_text,
 )
 from core.fee_schedule import WealthFee, effective_fee_bps
 from core.customer_terms import year_end_unproven_text
@@ -65,6 +66,8 @@ from services.market_data.return_provenance import (
     total_return_gap,
     series_calendar,
     series_label,
+    series_source_symbol,
+    total_return_gap,
     year_end_unproven,
 )
 # Codex H-333 C-H333-02: Jahresentscheidung aus dem Handelskalender; ueber

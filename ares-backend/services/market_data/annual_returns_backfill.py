@@ -189,9 +189,9 @@ def year_end_points(bars: list, years: list[int], venue: str | None,
             continue
         conflict = None
         for day in sorted(d for d in by_date if d.year == year and d.month == 12):
-            if is_trading_day(venue, day):
-                continue
-            sessions = [d for d in by_date if d < day and is_trading_day(venue, d)]
+            if is_trading_day(venue, day) is not False:
+                continue  # True = Handelstag; None = unbestimmt, nie als Schliesstag behandeln (A1184b P3-a)
+            sessions = [d for d in by_date if d < day and is_trading_day(venue, d) is True]
             ref_day = max(sessions) if sessions else None
             price = _bar_price(by_date[day])[0]
             ref = _bar_price(by_date[ref_day])[0] if ref_day else None

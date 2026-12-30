@@ -10,6 +10,8 @@ Spalten. Renditewerte bleiben unveraendert.
 
 Integration int4c (H-349 I-1): haengt hinter ``c4d8e2a6f9b1`` (#1177
 Tageskurs-Herkunft, hinter W4-1); im PR setzte sie auf ``a9e4c2f7b316`` auf.
+Eine DB, die schon auf ``d3b9f6a1c8e7`` (alte Kette) steht, vor dem Upgrade
+auf ``a9e4c2f7b316`` zuruecksetzen oder neu erzeugen (H-345 §8).
 
 Revision ID: d3b9f6a1c8e7
 Revises: c4d8e2a6f9b1

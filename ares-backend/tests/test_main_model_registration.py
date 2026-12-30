@@ -118,7 +118,10 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 # exakt der B2c-Pin 30f0752a...
 # H-292 BT-18: eine neue Tabelle (asset_class_annual_return_quarantine), 146
 # Tabellen; ohne sie exakt der B9-Pin 5c769a82...
-GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86fb3a16ce2d8757ff"
+# D1-6 (H-328 P0-2a): vier neue Tabellen (fund_nav_series,
+# fund_nav_calendar_periods, fund_nav_points, fund_nav_import_batches), 150
+# Tabellen; keine bestehende Tabelle umbenannt/entfernt. Vorher 1aa3070f...
+GOLDEN_SORTED_TABLES_SHA256 = "c6bd25e5fcfea993dcdd595aa6b56de9b50d4aef775823d68c8772e8cb2c9675"
 # N-869-0 (Pruefrunde #869): nachgefuehrt fuer GET /admin/system/audit-log/verify
 # und die Schemas AuditChainGap/AuditChainSection/AuditChainVerification/
 # AuditLegacySection (H-865-2). Kein bestehender Pfad, kein bestehendes Schema
@@ -486,7 +489,21 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # fee6d: nur Zusaetze -- CostDisclosureResponse.fee_origin und .scope_included
 # (belegte Gebuehrenherkunft des Laufs, Umfangsatz). Feld-Diff api/openapi.json:
 # 22 hinzugefuegte Zeilen, keine entfernt. Vorher 68a8ed40...f479.
-GOLDEN_OPENAPI_SHA256 = "6b56c63a639f1ee0ecde911aca2c4cfccaf80ec84b76e436adcbdd7d992ad5c8"
+# D1-6 (H-328 P0-2a): neue Pfade /nav-history/v1/... (Vorlage, Probelauf,
+# Einreichen JSON/CSV, Auftraege, Reihen, Export); Beschreibung von
+# POST /products (ISIN je Tenant, P1-6) geaendert; kein Feld entfernt, kein
+# bestehender Pfad geaendert (api/openapi.json per export_openapi.py, TS-Typen
+# per gen-api-types). Vorher 155547f0...8fa6.
+# H-352 P2-3: Feld distributions_complete im JSON-Schema von Probelauf und
+# Einreichen (api/openapi.json: 14 hinzugefuegte Zeilen, 0 entfernte; TS-Typen
+# per gen-api-types). Vorher c813dec1...153a.
+# A1184b P2-B: neuer Pfad GET /nav-history/v1/terms (Bezeichnungen der
+# Auswahlfelder aus customer_terms; api/openapi.json: 28 hinzugefuegte Zeilen,
+# 0 entfernte; TS-Typen per gen-api-types). Vorher c2127b05...eaeb9.
+# Integration 4d (+ #1190/#1176/#1184): nachgemessen (Felder aller Seiten, keine entfernt;
+# api/openapi.json = export_openapi.py ohne Drift, openapi.ts per check:api-types aktuell).
+# Vorher 6b56c63a...ad5c8 (int4c + #1176) bzw. 2046a669...b504 (#1184).
+GOLDEN_OPENAPI_SHA256 = "1f9c8ff93162c4c7b4711f0a2e9ee70f48ccb8603d15d6b9cc26b969fc791ab1"
 
 _PROBE = """
 import hashlib, json

@@ -69,6 +69,9 @@ ALLOWLIST: dict[tuple[str, str, str, str], tuple[int, str]] = {
     ('dual-control.js', 'el', 'DYNAMIC_ATTR_NAME',
      "Object.keys(attrs || {}).forEach(function(k){ node.setAttribute(k, attrs[k]); });"):
         (1, "Hilfsfunktion el(tag, text, attrs): wie advisor-closing.js."),
+    ('nav-import.js', 'el', 'DYNAMIC_ATTR_NAME',
+     "Object.keys(attrs || {}).forEach(function(k){ node.setAttribute(k, attrs[k]); });"):
+        (1, "D1-6: Hilfsfunktion el(tag, text, attrs) wie dual-control.js; alle Aufrufer geben attrs als Objektliteral mit den Schluesseln type/class/id/name/href/download/style/accept/autocomplete/placeholder (am Code geprueft), kein Handler."),
     ('universe-readiness.js', 'el', 'DYNAMIC_ATTR_NAME',
      "if (k === 'style') node.style.cssText = attrs[k]; else node.setAttribute(k, attrs[k]);"):
         (1, "Hilfsfunktion el(tag, attrs, text): wie advisor-closing.js."),

@@ -1656,8 +1656,11 @@ CREATE TABLE IF NOT EXISTS products (
     updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
     deleted_at      TEXT
 );
-CREATE UNIQUE INDEX IF NOT EXISTS ux_products_isin_active
-    ON products(isin) WHERE isin IS NOT NULL AND deleted_at IS NULL;
+-- D1-6 (H-328 P1-6): ISIN eindeutig je Tenant, nie global (gemeinsamer
+-- Katalog = Bereich ''). Den Index ux_products_tenant_isin_active legt der
+-- Runtime-Patch an (database.PRODUCT_ISIN_INDEX_DDL), weil products.tenant_id
+-- erst dort hinzukommt; er entfernt auch den frueheren globalen Index
+-- ux_products_isin_active bestehender Installationen.
 
 CREATE TABLE IF NOT EXISTS product_suitability (
     id                      TEXT PRIMARY KEY,

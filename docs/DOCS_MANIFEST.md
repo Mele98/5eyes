@@ -88,6 +88,7 @@ derzeit 3 Dateien, deren Pfad einen frueheren Produktnamen enthaelt.
 | `docs/SCHEMA_MIGRATIONS.md` | KEEP | Entwickler: Alembic-Migrationen (von Test gelesen) |
 | `docs/SQLCIPHER_PREP.md` | KEEP | Betreiber: SQLCipher-Verschluesselung |
 | `docs/STORYBOOK.md` | KEEP | Entwickler: Storybook (von Test gelesen) |
+| `docs/api/nav-import.md` | KEEP | Vermoegensverwalter/Entwickler: Schnittstelle NAV-Historie eigener Fonds (D1-6) |
 | `docs/adr/ADR-001-aggregator-pattern.md` | KEEP | Architekturentscheid (Ordner wird von Test gelesen) |
 | `docs/adr/ADR-002-compliance-stack-3-layer.md` | KEEP | Architekturentscheid (Ordner wird von Test gelesen) |
 | `docs/adr/ADR-003-anlagephilosophie-no-market-timing.md` | KEEP | Architekturentscheid (Ordner wird von Test gelesen) |

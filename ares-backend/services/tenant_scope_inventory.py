@@ -135,6 +135,12 @@ TENANT_DIRECT_TABLES: frozenset[str] = frozenset({
     "investment_preference_decisions",
     # AUDIT-2026-11 T1: Hausstandard Nachhaltigkeitsschwellen je Tenant.
     "sustainability_exclusion_standards",
+    # D1-6 (H-328 P0-2a): NAV-Historie eigener Fonds je Mandant (Reihen,
+    # Bewertungskalender, Werte, Importauftraege; Alembic f2a6c9e4b8d1).
+    "fund_nav_series",
+    "fund_nav_calendar_periods",
+    "fund_nav_points",
+    "fund_nav_import_batches",
     "tenant_legal_profiles",
     "users",
     # H-226 B4a: Integrationsclient mit festem Mandanten (einzige Mandantenquelle).

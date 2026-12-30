@@ -119,6 +119,7 @@
       "frontend/admin-fee-schedule.js",
       "frontend/admin-house-policy.js",
       "frontend/dual-control.js",
+      "frontend/nav-import.js",
       "frontend/fund-universe-admin.js",
       "frontend/backtest-view.js",
       "frontend/side-fees.js",

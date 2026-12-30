@@ -180,6 +180,10 @@ _VALID_ROW_VALUES: dict[str, dict[str, object]] = {
     "product_evidence_items": {
         "source_document_sha256": "0" * 64, "canonical_payload_hash": "0" * 64, "status": "draft",
     },
+    # D1-6 (H-328 P0-2a): ISO-Waehrung (length = 3), NAV > 0, Ausschuettung
+    # nur mit Ex-Tag (beides leer).
+    "fund_nav_series": {"currency": "EUR"},
+    "fund_nav_points": {"nav_micros": 1_000_000, "distribution_micros": None, "distribution_ex_date": None},
     # H10 Nachtrag 1: Einwert-CHECK (result = 'BLOCKED') erkennt der Regex nicht.
     "privacy_egress_events": {"result": "BLOCKED"},
     "risk_override_decisions": {
