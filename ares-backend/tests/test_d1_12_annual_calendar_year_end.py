@@ -136,12 +136,13 @@ def test_unmapped_symbol_is_blocked_with_reason(sf):
 
 
 def test_year_outside_confirmed_calendar_is_blocked(sf):
-    bars = [_bar(Date(2026, 12, 31), "100"), _bar(Date(2027, 12, 31), "110")]
-    res = _annual(sf, bars, "URTH", 2027, as_of=Date(2028, 1, 10))
+    # H-359: NYSE ist bis 2028 bestaetigt; 2029 nicht.
+    bars = [_bar(Date(2028, 12, 29), "100"), _bar(Date(2029, 12, 31), "110")]
+    res = _annual(sf, bars, "URTH", 2029, as_of=Date(2030, 1, 10))
     assert res["summary"]["rows_written"] == 0
     err = res["errors"][0]
-    assert (err["code"], err["year"]) == ("RETURN_TRADING_CALENDAR_MISSING", 2027)
-    assert "New Yorker Börse für 2027 nicht hinterlegt oder noch nicht bestätigt" in err["reason"]
+    assert (err["code"], err["year"]) == ("RETURN_TRADING_CALENDAR_MISSING", 2029)
+    assert "New Yorker Börse für 2029 nicht hinterlegt oder noch nicht bestätigt" in err["reason"]
     assert err["calendar_version"] == TRADING_CALENDAR_VERSION and TRADING_CALENDAR_VERSION not in err["reason"]
     # Basis vor dem ersten Kalenderjahr der NYSE (L(1984)) ist ebenso nicht belegt.
     res2 = _annual(sf, [_bar(Date(1984, 12, 31), "100"), _bar(Date(1985, 12, 31), "90")], "URTH", 1985)

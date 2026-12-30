@@ -7,11 +7,29 @@ Der Tagesbacktest zählt ein Kalenderjahr nur dann als voll, wenn für jede Kurs
 - Ebenso ist das Jahr ein Teiljahr, wenn eine Reihe danach noch einen abweichenden Kurs hat («Kurs einer Kursreihe nach ihrem letzten Handelstag weicht ab»).
 - Der Bewertungstag je Reihe steht in `period_dates.year_coverage.years[].series_year_end`.
 
-Bestätigt ist der Kalender bis `CALENDAR_CONFIRMED_THROUGH_YEAR`. Für ein späteres Jahr gibt es keinen belegten letzten Handelstag. Backtests weisen dieses Jahr deshalb als Teiljahr aus («Handelskalender für dieses Jahr noch nicht bestätigt»), und die Kennzahlen sind gesperrt, wenn dadurch die Mindestdauer fehlt.
+Bestätigt ist der Kalender je Platz bis `CALENDAR_CONFIRMED_THROUGH_YEAR_BY_VENUE` (H-359); `CALENDAR_CONFIRMED_THROUGH_YEAR` ist das letzte Jahr, das an allen Plätzen bestätigt ist. Für ein späteres Jahr eines Platzes gibt es keinen belegten Handelstag (`is_trading_day` und `last_trading_day` liefern «nicht belegt»). Backtests weisen dieses Jahr deshalb als Teiljahr aus («Handelskalender für dieses Jahr noch nicht bestätigt»), und die Kennzahlen sind gesperrt, wenn dadurch die Mindestdauer fehlt. Neue Tageskurse an solchen Tagen haben keinen Beobachtungsstatus, der NAV-Import sperrt mit `NAV_CALENDAR_UNPROVEN`.
 
-Ab dem 1.12. des letzten bestätigten Jahres zeigt die Administration unter «Tageskurse» einen Hinweis. Er bleibt, bis die Bestätigung ausgeliefert ist. Grundlage ist `calendar_maintenance_status`.
+Ab dem **1.10.** des letzten bestätigten Jahres eines Platzes (`CALENDAR_MAINTENANCE_LEAD`) zeigt die Administration unter «Tageskurse» einen Hinweis mit Platz, Jahr und Frist. Er bleibt, bis die Bestätigung ausgeliefert ist. Grundlage ist `calendar_maintenance_status`. Ab demselben Tag wird der Wächtertest `tests/test_h359_kalender_2027_2028.py::test_reach_watchdog_wall_clock` rot (einziger Test mit Systemzeit, absichtlich): so wird die Pflege drei Monate vor dem Jahreswechsel erzwungen und nie wieder vergessen (Zeitbombe 01.01.2027, H-359 A1190-05).
 
-## Checkliste (jährlich, bis spätestens 31.12. des Folgejahres)
+## Stand der Jahrespflege (H-359, abgerufen 30.12.2026)
+
+| Platz | bestätigt bis | 2027 (Schliesstage Mo–Fr) | 2028 (Schliesstage Mo–Fr) | Quelle |
+|---|---|---|---|---|
+| NYSE (XNYS) | 2028 | 10: 1.1., 18.1., 15.2., 26.3., 31.5., 18.6., 5.7., 6.9., 25.11., 24.12. | 9: 17.1., 21.2., 14.4., 29.5., 19.6., 4.7., 4.9., 23.11., 25.12. (Neujahr 2028 an einem Samstag: kein Ersatztag, 31.12.2027 ist Handelstag) | NYSE «Holidays & Trading Hours» (Tabelle 2027–2029) |
+| SIX (XSWX) | **2027** | 7: 1.1., 26.3., 29.3., 6.5., 17.5., 24.12., 31.12. | **nicht veröffentlicht – bleibt unbestätigt** | SIX «Trading Calendar 2027» (Trading Guide S. 38) |
+| LSE (XLON) | 2028 | 8: 1.1., 26.3., 29.3., 3.5., 31.5., 30.8., 27.12., 28.12. | 8: 3.1., 14.4., 17.4., 1.5., 29.5., 28.8., 25.12., 26.12. | LSE «Business days» (Tabelle 2026–2029) |
+| Xetra (XETR) | 2028 | 5: 1.1., 26.3., 29.3., 24.12., 31.12. | 5: 14.4., 17.4., 1.5., 25.12., 26.12. | Deutsche Börse «Trading Calendar 2027»; Tabelle «Non-trading days» 2027–2033 |
+
+Fundstellen (abgerufen 30.12.2026; SHA-256 der Abrufe gekürzt):
+- NYSE: https://www.nyse.com/markets/hours-calendars («All NYSE markets observe U.S. holidays as listed below for 2027, 2028, and 2029»; HTML `c7f175cb…07d2`). Frühschluss 13:00: 26.11.2027, 3.7.2028, 24.11.2028 (Handelstage).
+  - **Widerspruch in der Quelle:** Die Tabelle nennt für Independence Day 2028 «Tuesday, July 5» (und 2029 «Wednesday, July 5»). Der 5.7.2028 ist ein Mittwoch. Belegt ist der **4.7.2028**: Wochentag der Tabelle, Frühschluss am Montag, 3.7.2028 (Fussnote 5, «the day before»), und NYSE Rule 7.2 («The Exchange will not be open for business on … Independence Day …»; an einem Dienstag keine Verschiebung), Federal Register Bd. 86 Nr. 190 S. 55068 vom 5.10.2021, SEC Release No. 34-93183, SR-NYSE-2021-56: https://www.govinfo.gov/content/pkg/FR-2021-10-05/html/2021-21742.htm. Test `test_nyse_independence_day_2028_is_july_4`.
+- SIX: Übersicht https://www.six-group.com/en/products-services/the-swiss-stock-exchange/trading/trading-provisions/regulation.html (verlinkt nur «Trading Calendar 2026» und «Trading Calendar 2027»); 2027: https://www.six-group.com/dam/download/the-swiss-stock-exchange/trading/trading-provisions/regulation/trading-guides/trading-calendar-2027.pdf (PDF `cd2fdca6…8037`, Kalenderblatt «Market Holiday», dunkle Felder per Zeichnung ausgelesen und am Bild geprüft). Die gleiche Adresse für 2028 liefert HTTP 404 → SIX 2028 bleibt unbestätigt, nichts aus der Regel geraten. Halbtage führt die SIX nicht.
+- LSE: https://www.londonstockexchange.com/equities-trading/business-days (HTML `f994c711…3883`). Halbtage («Markets closing process commences from 12:30 London time»): 24.12. und 31.12.2027, 22.12. und 29.12.2028 – Handelstage, letzter Handelstag 31.12.2027 bzw. 29.12.2028.
+- Xetra: https://cashmarket.deutsche-boerse.com/cash-en/trading/trading-calendar-and-trading-hours (HTML `e8bb5f23…9bac`, Tabelle «Non-trading days … 2027–2033», Vorbehalt «Changes for future years are not excluded»); 2027: https://www.cashmarket.deutsche-boerse.com/resource/blob/5674438/db983db1c0f7a3819ff84f8460793062/data/deutsche-boerse-trading-calendar-2027.pdf (PDF `8fbec47b…f851`, «trading Mondays to Fridays in 2027, with the exception of January 1, March 26, March 29, December 24 and December 31»). Handel an Auffahrt, Pfingstmontag, Fronleichnam 2027 (6.5., 17.5., 27.5.) und am 30.12.2027 ggf. andere Zeiten – Handelstage. Wegen des Vorbehalts für 2028 bei der Jahrespflege 2028 erneut gegen den «Trading Calendar 2028» prüfen.
+- Orakel: `ares-backend/tests/fixtures/trading_calendar_official_2027_2028.json` (von Hand aus den Quellen abgeschrieben), Tag für Tag gegen den Code; die Referenzbibliothek (Fixture 2000–2030) stimmt für alle Plätze und beide Jahre überein (Gegenprobe, keine Quelle).
+- Halbtage: Das Modell führt nur Schliesstage. Ein verkürzter Handelstag ist ein Handelstag; der letzte Handelstag eines Jahres ändert sich dadurch nie.
+
+## Checkliste (jährlich, ab 1.10., spätestens bis 31.12. des letzten bestätigten Jahres)
 
 1. **Veröffentlichte Kalender beschaffen.** Für das Folgejahr die Kalender der Börsen holen und Fundstelle sowie Abrufdatum notieren:
    - NYSE «Holidays and Trading Hours» (gilt auch für NYSE Arca);
@@ -25,8 +43,8 @@ Ab dem 1.12. des letzten bestätigten Jahres zeigt die Administration unter «Ta
 
    Die Abweichungen werden als Regel bzw. Ausnahmeliste nachgetragen.
 3. **Gegen Referenz prüfen.** Die Schliesstage des Folgejahres gegen eine unabhängige Referenz prüfen. Bisher wurde exchange_calendars verwendet, nur in der Prüfung und nicht als Produktabhängigkeit. Die Referenzdatei `ares-backend/tests/fixtures/trading_calendar_reference_2000_2030.json` bei Bedarf nachführen.
-4. **Grenze und Version anheben.** `CALENDAR_CONFIRMED_THROUGH_YEAR` um 1 erhöhen und `TRADING_CALENDAR_VERSION` auf das Prüfdatum setzen.
-5. **Tests laufen lassen.** `tests/test_cdx02_trading_calendar_year_end.py` laufen lassen und den Prüfbeleg ablegen: Quelle, Abrufdatum, Abweichungen. Danach mit dem nächsten Release ausliefern.
+4. **Grenze und Version anheben.** Je Platz `CALENDAR_CONFIRMED_THROUGH_YEAR_BY_VENUE` auf das letzte veröffentlichte Jahr setzen (nie ein Jahr ohne Veröffentlichung), `CALENDAR_YEAR_SOURCES` um die Fundstelle je Platz und Jahr ergänzen (ohne Link im Code), das Orakel `tests/fixtures/trading_calendar_official_2027_2028.json` nachführen und `TRADING_CALENDAR_VERSION` auf das Prüfdatum setzen.
+5. **Tests laufen lassen.** `tests/test_h359_kalender_2027_2028.py` und `tests/test_cdx02_trading_calendar_year_end.py` laufen lassen und den Prüfbeleg ablegen: Quelle, Abrufdatum, Abweichungen. Danach mit dem nächsten Release ausliefern.
 
 Gespeicherte Backtests behalten ihre Entscheidung mit der Kalenderversion (`period_dates.year_coverage`). Eine spätere Bestätigung ändert sie nicht.
 
@@ -114,7 +132,7 @@ Nach dem Deploy sind alle Jahres-Backtests gesperrt, die eine alte automatische 
       - 148/2017 (Pfingstmontag 21.5.2018): https://www.eurex.com/resource/blob/217576/6f083f53dda95981c68292faa4181ca1/data/er17148d.pdf
       - Die Rundschreiben regeln den Handel an Eurex; für Xetra gelten sie als Beleg der Gruppe (sekundär).
   - 1985 bis 1999 sind Tag für Tag gegen exchange_calendars und pandas_market_calendars geprüft.
-  - Die letzten Handelstage 1985 bis 2026 stehen als Referenztabelle im Test.
+  - Die letzten Handelstage 1985 bis 2026 stehen als Referenztabelle im Test, 2027 und 2028 in `tests/test_h359_kalender_2027_2028.py` (`LAST_DAY`).
 - **SIX ab 1998** (H-345 N2). Für 1996 und 1997 fand sich kein Primärbeleg der SIX-Feiertage (die Referenzbibliotheken sind keine Primärquelle). Erste SIX-Jahresrendite ist deshalb 1999 (Basis L(1998) = 30.12.1998). Echte SMI-Schlusskurse 31.12.1996 = 3942.2 und 31.12.1997 = 6265.5 liegen im Test: 1997 und 1998 werden mit `RETURN_TRADING_CALENDAR_MISSING` gesperrt, nie aus diesen Kursen gerechnet.
 - **Xetra ab 2000** wie bisher.
 

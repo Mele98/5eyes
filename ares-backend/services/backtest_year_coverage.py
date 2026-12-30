@@ -29,7 +29,9 @@ from typing import Iterable, Mapping, Sequence
 
 from services.trading_calendar import (
     CALENDAR_CONFIRMED_THROUGH_YEAR,
+    CALENDAR_CONFIRMED_THROUGH_YEAR_BY_VENUE,
     TRADING_CALENDAR_VERSION,
+    calendar_base_venue,
     last_trading_day,
     year_end_unproven_closure,
 )
@@ -162,6 +164,11 @@ def daily_year_coverage(
         "version": YEAR_COVERAGE_VERSION,
         "calendar_version": TRADING_CALENDAR_VERSION,
         "calendar_confirmed_through_year": CALENDAR_CONFIRMED_THROUGH_YEAR,
+        # H-359: Reichweite je Platz der Reihen (die Gesamtzahl ist das an allen
+        # Plaetzen bestaetigte Jahr).
+        "calendar_confirmed_through_year_by_venue": {
+            v: CALENDAR_CONFIRMED_THROUGH_YEAR_BY_VENUE[v]
+            for v in sorted({calendar_base_venue(x) for x in series.values() if x} - {None})},
         "venues": series,
         "fx_currencies": sorted(fx_sets),
         "years": years,

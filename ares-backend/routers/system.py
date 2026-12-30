@@ -1112,7 +1112,7 @@ def get_asset_class_prices_status(
         "Benchmark rechnen mit diesen Reihen nicht. Jahresrenditen und Tageskurse mit «überschreiben» neu "
         "laden (Runbook docs/deploy/runbook-h328-renditereihen-neu-laden.md)."
     ) if parts else None
-    # H-334 P2-4: Pflegestand des Handelskalenders (Hinweis ab 1.12.).
+    # H-334 P2-4 / H-359: Pflegestand des Handelskalenders (Hinweis ab 1.10.).
     calendar = calendar_maintenance_status(datetime.utcnow().date())
     # H-341 P2-D: automatisch abgerufene Jahresrenditen ohne Kalendernachweis
     # (vor D1-12) benennen -- sie sperren den Backtest bis zum Neuladen.
