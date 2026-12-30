@@ -126,6 +126,12 @@ def test_bridge_overlap_gets_its_own_label():
     labels = [r[0] for r in total_wealth_bridge(ws, strategy_base_rappen=None, reserve_rappen=0)["rows"]]
     assert "Vorsorge ausserhalb des Beratungsvermögens" in labels and "Vorsorge" not in labels
     assert "Immobilien" in labels
+    # dasselbe für Immobilien (z. B. Immobilienfonds im Beratungsvermögen)
+    ws = _ws(beratungsvermoegen_rappen=300_000_000, gesamtvermoegen_rappen=617_000_000,
+             ausserhalb_beratung_rappen={"immobilien": 210_000_000, "vorsorge": 197_000_000, "uebrige": 0})
+    labels = [r[0] for r in total_wealth_bridge(ws, strategy_base_rappen=None, reserve_rappen=0)["rows"]]
+    assert "Immobilien ausserhalb des Beratungsvermögens" in labels and "Immobilien" not in labels
+    assert "Vorsorge" in labels
 
 
 @pytest.mark.parametrize("ws,status", [
@@ -361,6 +367,11 @@ def test_strategy_document_shows_total_wealth_like_the_report(session_factory): 
     # Reserve der Seite 5 = Zeile der Überleitung
     reserve = re.search(r"Liquiditätsreserve \(ausserhalb der Anlagestrategie\) CHF ([\d']+)", " ".join(flat)).group(1)
     assert f"davon Liquiditätsreserve (ausserhalb der Anlagestrategie) CHF {reserve}" in page
+    # SOLL Liquidität (Gesamtvermögen) = Reserve + Liquidität der Strategiebasis (Seite 5)
+    strat_liq = re.search(r"● Liquidität \d+\.\d % CHF ([\d']+) Total Anlagestrategie", " ".join(flat)).group(1)
+    soll_liq = re.search(r"Liquidität CHF [\d']+ \d+\.\d % CHF ([\d']+) \d+\.\d %", page).group(1)
+    chf = lambda text: int(text.replace("'", ""))  # noqa: E731
+    assert chf(soll_liq) == chf(reserve) + chf(strat_liq), (soll_liq, reserve, strat_liq)
     verlauf = next(i for i, p in enumerate(flat) if "VERLAUF UND KENNZAHLEN JE VERMÖGENSBASIS" in p)
     table = " ".join(flat[verlauf:verlauf + 2])
     empfehlung = next(p for p in flat if "SOLL/IST-VERGLEICH" in p)
@@ -369,3 +380,22 @@ def test_strategy_document_shows_total_wealth_like_the_report(session_factory): 
     median_soll, median_ist = re.search(
         r"Erwartetes Endvermögen Ende \d{4} \(Median\) (CHF -?[\d']+) (CHF -?[\d']+)", empfehlung).groups()
     assert re.search(rf"\(Median\) {median_ist} {median_soll} CHF", table), (median_ist, median_soll)
+
+
+def test_generate_keeps_the_reserve_in_the_total_soll(session_factory):  # noqa: F811
+    """Auch der generate-Pfad (App) hält die Reserve ausserhalb der Strategie im
+    SOLL des Gesamtvermögens als Liquidität (der Rebuild fürs PDF: E2E oben)."""
+    from models.users import User
+    from services.portfolio_engine import generate_target_allocation
+    from tests.test_portfolio_generate_after_saa_recalc import _seed_foundation
+
+    with session_factory() as s:
+        mandate = _seed_foundation(s)
+        adv = s.query(User).filter(User.id == "advisor-1").one()
+        gen = generate_target_allocation(db=s, mandate=mandate, user_id=adv.id, preferences=None)
+    total = gen["total_allocation"]
+    reserve = int(gen["external_reserve_rappen"])
+    assert reserve > 0 and int(total["reserve_kept_rappen"]) == reserve
+    liquidity = total["allocation"][_BUCKETS.index("liquidity")]
+    assert int(liquidity["target_amount_rappen"]) >= reserve
+    assert sum(int(r["target_amount_rappen"]) for r in total["allocation"]) == int(total["total_base_rappen"])
