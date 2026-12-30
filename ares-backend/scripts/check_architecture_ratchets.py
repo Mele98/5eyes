@@ -242,7 +242,11 @@ FAN_OUT_EXEMPT_LEAVES = frozenset(
      # feste Fenster, Jahresrenditen), Gebuehrenstaffel mit Mindestgebuehr und
      # Kostenwirkung ueber die Zeit als reine Blaetter -- eine Rechnung fuer
      # Backtest, Kostenausweis und alle Kanaele ohne neue Modulkanten.
-     "core.backtest_relative", "core.fee_schedule", "core.cost_impact"}
+     "core.backtest_relative", "core.fee_schedule", "core.cost_impact",
+     # w41b (H-347 N-P2-4): Anzeige der Bonitaetsverteilung (Zeilen, Satz,
+     # Hinweisquote aus Rohbetraegen) als reines Blatt aus services.depot_check
+     # -- Depotcheck, PDF und App lesen dieselbe Quelle ohne neue Modulkante.
+     "core.credit_quality_display"}
 )
 _STDLIB = frozenset(sys.stdlib_module_names) | {"__future__"}
 _DYNAMIC_IMPORT_CALLS = frozenset({"__import__", "import_module"})

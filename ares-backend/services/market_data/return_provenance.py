@@ -269,6 +269,19 @@ def symbol_trading_venue(symbol: Optional[str]) -> Optional[str]:
     return venues.pop() if len(venues) == 1 else None
 
 
+def catalog_series_terms(symbol: Optional[str], provider: Optional[str] = None) -> Optional[tuple]:
+    """Codex C-H351-05: ``(Waehrung, Basis)`` eines Kurssymbols laut Sub-Asset-
+    Katalog (Zinssaetze ausgenommen): Anbieter und Symbol, sonst das Symbol,
+    wenn alle Katalogzeilen dasselbe sagen. ``Basis`` ``TR`` oder ``PR``
+    (Kursindex ohne Ausschuettungen). ``None`` = nicht oder widerspruechlich belegt."""
+    text = str(symbol or "").strip()
+    rows = [ps for sub in SUB_ASSET_CATALOG.values() for ps in sub.provider_symbols
+            if ps.symbol == text and not ps.is_yield] if text else []
+    pick = [ps for ps in rows if provider and ps.provider == provider] or rows
+    found = {(ps.currency, RETURN_BASIS_TR if ps.is_total_return else RETURN_BASIS_PR) for ps in pick}
+    return next(iter(found)) if len(found) == 1 else None
+
+
 # H-306 (CIO-Punkt): neutrale Bezeichnung der Standard-Proxies fuer Kunden-
 # texte (keine Produkt- oder Indexmarken, BT-19/D7).
 PROXY_NEUTRAL_NAMES: dict[str, str] = {

@@ -175,6 +175,11 @@
       ((events.scenarios || []).length ? [events.einleitung] : []).concat(events.texte || []).forEach(function (line) {
         box.appendChild(el('div', muted, '• ' + line));
       });
+      // w41b2: Behebungsweg je nicht ausgewiesenem Ereignis -- nur in der App, nie im PDF.
+      if ((events.berater_hinweise || []).length) {
+        box.appendChild(el('div', muted + ';font-weight:600;margin-top:4px', events.berater_titel));
+        events.berater_hinweise.forEach(function (line) { box.appendChild(el('div', muted, '• ' + line)); });
+      }
     }
     if (block && block.freigabe_text) box.appendChild(el('div', muted, block.freigabe_text));
     return box;

@@ -33,7 +33,7 @@ def test_single_head_and_migration_round_trip(tmp_path):
 
     script = ScriptDirectory.from_config(alembic_cfg("sqlite://"))
     assert script.get_heads() == ["f2a6c9e4b8d1"]
-    assert script.get_revision("f2a6c9e4b8d1").down_revision == "d3b9f6a1c8e7"
+    assert script.get_revision("f2a6c9e4b8d1").down_revision == "e7b2c9d4a6f1"  # [INT] pk36 hinter #1190 (im PR d3b9f6a1c8e7)
     path = tmp_path / "d1_6.db"
     cfg = alembic_cfg(f"sqlite:///{path}")
     command.upgrade(cfg, "head")

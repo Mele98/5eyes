@@ -119,10 +119,13 @@ def test_tiny_group_reads_below_one_tenth_and_the_rest_never_reads_all():
 
 
 def test_threshold_hint_matches_the_rows_shown():
-    """Drei gleich grosse Teile: Tabelle 33.4/33.3/33.3 -> Hinweis 66.6 % (Summe
-    der gezeigten Zeilen HY + NR), nicht 66.7 % aus einer zweiten Rundung."""
+    """Drei gleich grosse Teile: Tabelle 33.4/33.3/33.3. C-H351-01: die Quote kommt
+    aus den Rohbetraegen (2/3 -> 66.7 %), der Rundungshinweis nennt die Summe der
+    gezeigten Zeilen HY + NR (66.6 %)."""
     block = _block({"a": 1, "b": 1, "c": 1}, {"a": "AAA", "b": "BB", "c": "NR"})
-    assert block["hinweise"][0].startswith("High Yield und Obligationen ohne Rating machen 66.6 % der Obligationen")
+    assert block["hinweise"][0].startswith("High Yield und Obligationen ohne Rating machen 66.7 % der Obligationen")
+    assert block["hinweise"][1] == ("Die Quote 66.7 % ist aus den ungerundeten Beträgen gerechnet; die gerundeten "
+                                    "Zeilen High Yield und ohne Rating der Tabelle ergeben zusammen 66.6 %.")
 
 
 def test_pdf_and_app_show_the_server_rows():
@@ -163,9 +166,10 @@ def test_threshold_is_exact_and_names_the_basis_when_the_printed_share_equals_it
     assert bool(block["hinweise"]) is exceeded
     if exceeded:
         hint = block["hinweise"][0]
-        printed = _oracle_tenths([100_000 - hy_rappen, hy_rappen])[1]  # wie in der Tabelle
+        # C-H351-01: Quote aus dem Rohbetrag (half-up), P3-2: beide Betraege mit Rappen.
+        printed = int(Fraction(1000 * hy_rappen, 100_000) + Fraction(1, 2))
         if printed == 100:
             francs, rappen = divmod(hy_rappen, 100)
-            assert f"machen 10.0 % (CHF {francs}.{rappen:02d} von CHF 1'000) der Obligationen" in hint, hint
+            assert f"machen 10.0 % (CHF {francs}.{rappen:02d} von CHF 1'000.00) der Obligationen" in hint, hint
         else:
             assert f"machen {_pct(printed)} der Obligationen aus (Hinweisschwelle 10.0 %" in hint, hint

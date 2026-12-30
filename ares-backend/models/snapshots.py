@@ -171,6 +171,12 @@ class AssetClassPriceHistory(Base):
     adjustment_as_of = Column(String, nullable=True)
     fetched_at = Column(String, nullable=True)
     raw_close_rappen = Column(BigInteger, nullable=True)
+    # w41b (C-H351-04): Beobachtungsstatus dieses Kurses an diesem Tag aus
+    # dieser Quelle: ``observed`` (Anbieterbalken genau an diesem Tag, nicht
+    # vom Kalender oder Volumen 0 widerlegt) oder ``carried`` (fortgeschrieben/
+    # gefuellt: Balken an einem geschlossenen Tag oder ohne Umsatz). NULL =
+    # Altbestand, Herkunft unbekannt. Gleichheit zweier Kurse setzt nie einen Status.
+    observation = Column(String, nullable=True)
 
 
 class AssetClassFxHistory(Base):
@@ -194,6 +200,8 @@ class AssetClassFxHistory(Base):
     source = Column(String)
     created_at = Column(String, nullable=False)
     updated_at = Column(String, nullable=False)
+    # w41b (C-H351-04): wie AssetClassPriceHistory.observation (Wochenende = carried).
+    observation = Column(String, nullable=True)
 
 
 class DepotSnapshot(Base):
