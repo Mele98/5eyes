@@ -31,7 +31,7 @@ import math
 import re
 from typing import Any, Mapping
 
-from core.goal_metric_contract import GOAL_SHORTFALL_LABEL, goal_shortfall_reason_text
+from core.goal_metric_contract import GOAL_FAILURE_CAUSE_NOTE_TEXT, GOAL_SHORTFALL_LABEL, goal_shortfall_reason_text
 
 KIND_LIQUIDITY = "liquiditaetsengpass"
 KIND_THRESHOLD = "zielschwelle"
@@ -45,10 +45,8 @@ FAILURE_CAUSE_INTRO = (
     "In den simulierten Verläufen, in denen das Ziel verfehlt wird, "
     "tritt zuerst ein"
 )
-FAILURE_CAUSE_NOTE = (
-    "Anteile der verfehlten Verläufe nach dem ersten eingetretenen Ereignis; "
-    "beschreibt den Verlauf, keine Ursache im engeren Sinn."
-)
+# H-358 F5: die Anteile sind gewichtet (``weighted_mass``) -- Textvertrag.
+FAILURE_CAUSE_NOTE = GOAL_FAILURE_CAUSE_NOTE_TEXT
 
 
 def _classify(event_id: str) -> tuple[str, int | None] | None:

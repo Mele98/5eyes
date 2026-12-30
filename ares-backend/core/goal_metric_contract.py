@@ -427,6 +427,29 @@ GOAL_METRIC_LABELS: dict[str, str] = {
 # nominaler Betrag zum Zeitpunkt der Faelligkeit (Ziel minus P25-Wert).
 GOAL_SHORTFALL_VALUE_BASIS = "nominal_at_due"
 GOAL_SHORTFALL_VALUE_BASIS_LABEL = "nominal, zum Zeitpunkt der Fälligkeit"
+# C-H355-02 / H-358 F2: Definition des Fehlbetrags je Quelle. Textvertrag in
+# core/customer_terms (GOAL_SHORTFALL_*_TEXT, GOAL_SHORTFALL_DEFINITION_*);
+# dieses Stdlib-Blatt darf nicht importieren, darum wortgleiche Kopie, gepinnt
+# in tests/test_w4g_quantile_texts.py.
+GOAL_SHORTFALL_PERCENTILE_TEXT = (
+    "der kleinste Betrag, den die Fehlbeträge der simulierten Verläufe mit zusammen "
+    "mindestens 75 % des Szenariogewichts nicht überschreiten (alle Verläufe gleich gewichtet)"
+)
+GOAL_SHORTFALL_WEIGHTED_TEXT = (
+    "der kleinste Betrag, den die Fehlbeträge der Szenarien mit zusammen "
+    "mindestens 75 % des Szenariogewichts nicht überschreiten (vor Rundung)"
+)
+GOAL_SHORTFALL_DEFINITION_OPTIMIZER = "Der Fehlbetrag ist " + GOAL_SHORTFALL_WEIGHTED_TEXT + "."
+GOAL_SHORTFALL_DEFINITION_SIMULATION = "Der Fehlbetrag ist " + GOAL_SHORTFALL_PERCENTILE_TEXT + "."
+GOAL_SHORTFALL_DEFINITION_MIXED = (
+    "Der Fehlbetrag ist bei Werten aus der Optimierung " + GOAL_SHORTFALL_WEIGHTED_TEXT
+    + ", bei Werten aus der Simulation " + GOAL_SHORTFALL_PERCENTILE_TEXT + "."
+)
+GOAL_SHORTFALL_NOMINAL_TEXT = (
+    "Er ist ein nominaler Betrag zum Zeitpunkt der Fälligkeit, nicht abgezinst; ein "
+    "real definiertes Ziel ist bis zur Fälligkeit mit der Teuerung fortgeschrieben. "
+    "Er ist eine Orientierungsgrösse und keine Garantie."
+)
 GOAL_SHORTFALL_EVALUATED = "evaluated"
 GOAL_SHORTFALL_NOT_EVALUATED = "not_evaluated"
 GOAL_SHORTFALL_NOT_EVALUATED_TEXT = "nicht bewertet"
@@ -445,7 +468,25 @@ GOAL_WEIGHTED_SUCCESS_NOTE = (
     "kein Mass für den Erfolg des ganzen Plans."
 )
 PLAN_SOLVENCY_LABEL = "Plan-Solvenz (alle Ziele gemeinsam)"
-PLAN_SOLVENCY_NOTE = "Anteil der simulierten Verläufe, in denen alle Ziele gemeinsam finanziert sind."
+# H-358 F5: wortgleiche Kopie aus core/customer_terms (gepinnt in
+# tests/test_w4g_quantile_texts.py): gewichteter Anteil, nie nur «der Verläufe».
+GOAL_PROBABILITY_WEIGHT_NOTE_TEXT = "jeder Verlauf zählt mit seinem Szenariogewicht"
+GOAL_SUCCESS_PROBABILITY_TEXT = (
+    "Gewichteter Anteil der simulierten Verläufe, in denen das Ziel vollständig erreicht wird ("
+    + GOAL_PROBABILITY_WEIGHT_NOTE_TEXT + ")"
+)
+PLAN_SOLVENCY_SHORT_TEXT = "Gewichteter Anteil der simulierten Verläufe, in denen alle Ziele gemeinsam finanziert sind."
+PLAN_SOLVENCY_NOTE = (
+    "Gewichteter Anteil der simulierten Verläufe, in denen alle Ziele gemeinsam finanziert sind ("
+    + GOAL_PROBABILITY_WEIGHT_NOTE_TEXT + ")."
+)
+GOAL_PRIORITY_PROBABILITY_TEXT = (
+    "den gewichteten Anteil der simulierten Verläufe, in denen es vollständig erreicht wird"
+)
+GOAL_FAILURE_CAUSE_NOTE_TEXT = (
+    "Gewichtete Anteile der verfehlten Verläufe nach dem ersten eingetretenen Ereignis ("
+    + GOAL_PROBABILITY_WEIGHT_NOTE_TEXT + "); beschreibt den Verlauf, keine Ursache im engeren Sinn."
+)
 # R-00d (CIO 24.12.): ein nicht bewertetes Ziel nennt seinen Grund.
 GOAL_SHORTFALL_NOT_EVALUATED_REASONS = {
     "due_after_path_end": "die Fälligkeit liegt nach dem Ende der simulierten Verläufe",
@@ -711,14 +752,36 @@ def goal_shortfall_note(entries: Iterable[Mapping[str, Any] | None]) -> str | No
         return None
     cost_text = goal_shortfall_cost_text(entry.get("cost_basis"))
     return (
-        f"{GOAL_SHORTFALL_LABEL}: Differenz zwischen Zielbetrag und dem Wert, der in 75 % "
-        "der simulierten Verläufe mindestens erreicht wird. "
+        f"{GOAL_SHORTFALL_LABEL}: {goal_shortfall_definition_text(entries)} "
         f"Währung {entry.get('currency') or 'unbekannt'}, Stand {_as_of_label(entry.get('as_of'))}, "
         f"Bezugsgrösse {GOAL_SHORTFALL_VALUE_BASIS_LABEL}."
         + _stream_reference_sentence(entries)
         + (f" Kostenbasis: {cost_text.rstrip('.')}." if cost_text else "")
         + f" Ein Ziel ohne Bewertung ist als «{GOAL_SHORTFALL_NOT_EVALUATED_TEXT}» ausgewiesen."
     )
+
+
+def goal_shortfall_definition_text(entries: Iterable[Mapping[str, Any] | None]) -> str:
+    """C-H355-02 / H-358 F2: EIN Satz je Quelle der bewerteten Werte
+    (Textvertrag in core/customer_terms), fuer Note und Glossar gleich.
+    Optimierer: gewichtetes Quantil -> Szenariogewicht; Simulation: 25-%-Wert
+    als Schwelle; gemischt oder ohne bewerteten Wert: beide, je mit Quelle.
+    Nie «in 75 % der Verläufe» (falsch bei Gewichten und bei Interpolation)."""
+    sources = {str(item.get("source") or "") for item in entries or [] if isinstance(item, Mapping)
+               and item.get("evaluation_status") == GOAL_SHORTFALL_EVALUATED}
+    optimizer = "optimizer" in sources
+    simulation = bool(sources - {"optimizer"})
+    if optimizer and not simulation:
+        return GOAL_SHORTFALL_DEFINITION_OPTIMIZER
+    if simulation and not optimizer:
+        return GOAL_SHORTFALL_DEFINITION_SIMULATION
+    return GOAL_SHORTFALL_DEFINITION_MIXED
+
+
+def goal_shortfall_glossary_text(entries: Iterable[Mapping[str, Any] | None]) -> str:
+    """Glossareintrag «Fehlbetrag im ungünstigen Szenario (P25)»: derselbe
+    Satz wie in der Note der Zieltabelle, dazu die Bezugsgroesse."""
+    return goal_shortfall_definition_text(entries) + " " + GOAL_SHORTFALL_NOMINAL_TEXT
 
 
 def _stream_reference_sentence(entries: Iterable[Mapping[str, Any] | None]) -> str:
@@ -760,6 +823,10 @@ __all__ = [
     "GOAL_WEIGHTED_SUCCESS_NOTE",
     "PLAN_SOLVENCY_LABEL",
     "PLAN_SOLVENCY_NOTE",
+    "PLAN_SOLVENCY_SHORT_TEXT",
+    "GOAL_SUCCESS_PROBABILITY_TEXT",
+    "GOAL_PRIORITY_PROBABILITY_TEXT",
+    "GOAL_FAILURE_CAUSE_NOTE_TEXT",
     "GOAL_SHORTFALL_NOT_EVALUATED_TEXT",
     "GOAL_SHORTFALL_SNAPSHOT_VERSION",
     "GOAL_SHORTFALL_UNAVAILABLE_TEXT",

@@ -135,6 +135,19 @@ export function formatProbabilityPct(valuePct: Numeric, opts: FormatOptions = {}
   if (v > 0 && v <= 0.5) return `<${sep}1${sep}%`;
   return formatPercent(valuePct, 0, opts);
 }
+/** H-358 N1: Erfolgs-Wkt. eines Ziels neben seinem Fehlbetrag (P25). Exakter Anteil >= 3/4
+ * <=> Fehlbetrag 0 (wie core/presentation_rounding.format_goal_probability_pct): bei
+ * Fehlbetrag > 0 und gerundet «75 %» steht «< 75 %». */
+export function formatGoalProbabilityPct(
+  valuePct: Numeric,
+  shortfallP25Rappen: number | null | undefined,
+  opts: FormatOptions = {},
+): string {
+  const text = formatProbabilityPct(valuePct, opts);
+  if (shortfallP25Rappen == null || !(Number(shortfallP25Rappen) > 0)) return text;
+  const sep = glyphs(opts.typography).pctSep;
+  return text === formatProbabilityPct(75, opts) ? `<${sep}75${sep}%` : text;
+}
 export function currencyExponent(currency: string): number {
   const c = String(currency ?? '').toUpperCase().trim();
   if (!(c in CURRENCY_EXPONENTS)) throw new Error(`Minor-Unit-Exponent unbekannt: ${currency}`);
@@ -352,6 +365,7 @@ export function runCase(fn: string, args: unknown[], typography: Typography): st
     case 'pp_difference_bps': return formatPpDifferenceBps(a[0], a[1], opt(2, 1), o);
     case 'percent': return formatPercent(a[0], opt(1, 1), o);
     case 'probability_pct': return formatProbabilityPct(a[0], o);
+    case 'goal_probability_pct': return formatGoalProbabilityPct(a[0], a[1] as number | null, o);
     case 'money_minor':
       return formatMoneyMinor(a[0], String(args[1]), Number(args[2]), args.length > 3 ? Number(args[3]) : null, o);
     case 'signed_money_minor':

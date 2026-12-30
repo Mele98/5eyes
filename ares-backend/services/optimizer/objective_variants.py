@@ -176,8 +176,10 @@ OBJECTIVE_DESCRIPTIONS: dict[str, str] = {
         "Szenarien (Standard)."
     ),
     OBJECTIVE_CVAR_RETURN: (
-        "Minimiert den Expected Shortfall der Jahresrendite: das Mittel der "
-        f"schlechtesten {int(CVAR_TAIL_FRACTION * 100)} % Szenarien."
+        # H-358 N3: 5 % der Gewichtsmasse mit anteiligem Grenzpfad
+        # (weighted_lower_tail_mean), nicht 5 % der Szenarien.
+        "Minimiert den Expected Shortfall der Jahresrendite: das gewichtete Mittel "
+        f"der schlechtesten Szenarien mit zusammen {int(CVAR_TAIL_FRACTION * 100)} % des Szenariogewichts."
     ),
     OBJECTIVE_MAX_DRAWDOWN: (
         "Minimiert den erwarteten maximalen Peak-to-Trough-Verlust des "

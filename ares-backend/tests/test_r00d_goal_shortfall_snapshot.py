@@ -150,7 +150,8 @@ def test_each_goal_metric_has_its_own_label_and_note_names_basis():
     raw = json.dumps(build_goal_shortfall_snapshot([_row()], currency="EUR", as_of="2026-12-23",
                                                    model_basis={"cost_basis_id": "net-fees/1"}))
     note = goal_shortfall_note(goal_shortfall_entries(raw).values())
-    for part in (LABEL, "75 %", "Währung EUR", "Stand 23.12.2026", "nominal, zum Zeitpunkt der Fälligkeit",
+    # C-H355-02 / H-358 N1: Simulationswert als Schwelle (keine «75 % der Verläufe»), ohne Interpolation.
+    for part in (LABEL, "mindestens 75 % des Szenariogewichts nicht überschreiten (alle Verläufe gleich gewichtet)", "Währung EUR", "Stand 23.12.2026", "nominal, zum Zeitpunkt der Fälligkeit",
                  "«nicht bewertet»"):
         assert part in note, part
     assert "net-fees/1" not in note  # [INT] 3d: Kennung nie im Kundentext
@@ -163,8 +164,18 @@ def test_pdf_explanations_do_not_call_the_nominal_shortfall_a_present_value():
     from pathlib import Path
 
     backend = Path(__file__).resolve().parents[1]
+    from core.customer_terms import GOAL_SHORTFALL_GLOSSARY_TEXT
+
     for rel in ("services/pdf/components/static_texts.py", "services/pdf/documents/anlagestrategie.py"):
         src = (backend / rel).read_text(encoding="utf-8")
+        # C-H355-02: der Glossartext steht im Textvertrag (core/customer_terms).
+        if rel.endswith("static_texts.py"):
+            assert "GOAL_SHORTFALL_GLOSSARY_TEXT" in src, rel
+            src += GOAL_SHORTFALL_GLOSSARY_TEXT
+        else:
+            # H-358 F2: keine eigene Definition mehr, Glossarsatz je Quelle aus dem Vertrag.
+            assert "Der Fehlbetrag ist" not in src and "goal_shortfall_glossary_for_rows(" in src, rel
+            src += GOAL_SHORTFALL_GLOSSARY_TEXT
         assert "zusätzliches Kapital aus" not in src, rel
         assert "Fehlbetrag ungünstig (P25)" not in src, rel
         assert "nominaler Betrag zum Zeitpunkt der Fälligkeit" in src, rel
@@ -239,7 +250,8 @@ def _node_app_cells(rows: list[dict]) -> list[str]:
               + "console.log(el.innerHTML);")
     proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, encoding="utf-8")
     assert proc.returncode == 0, proc.stderr[-2000:]
-    cells = re.findall(r'title="Fehlbetrag im ungünstigen Szenario \(P25\), SOLL / IST">([^<]*) / ', proc.stdout)
+    # H-358 F6: SOLL und IST in getrennten Spalten; hier die SOLL-Zelle (Snapshot).
+    cells = re.findall(r'<td data-shortfall="soll"[^>]*>([^<]*)</td>', proc.stdout)
     assert len(cells) == len(rows), proc.stdout[-2000:]
     return cells
 
@@ -320,7 +332,7 @@ def _assert_parity(ch: dict, expected: dict[str, int | None]):
         flat = " ".join(text.split())
         i = flat.find("Differenz zwischen Zielbetrag")
         assert "Währung CHF" in flat and "Bezugsgrösse nominal, zum Zeitpunkt der Fälligkeit" in flat, flat[i - 100:i + 400]
-        assert "75 % der simulierten Verläufe" in flat
+        assert "mindestens 75 % des Szenariogewichts" in flat and "75 % der simulierten Verläufe" not in flat  # C-H355-02
 
 
 def test_all_channels_show_the_persisted_shortfall(session_factory, monkeypatch):

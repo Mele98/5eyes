@@ -1272,6 +1272,24 @@ def _percentile(values: list[int | float], quantile: float) -> int:
     return int(round(value))
 
 
+def _shortfall_threshold_value(values: list[int | float]) -> int:
+    """H-358 N1: Schwelle des Fehlbetrags (P25) ohne Interpolation.
+
+    Groesster Wert v, den mindestens 75 % der simulierten Werte erreichen
+    (Anteil der Werte >= v mindestens 3/4): aufsteigend sortiert der Wert an
+    Position floor(N/4) (0-basiert), weil N - ceil(3N/4) = floor(N/4). Der
+    Fehlbetrag Ziel - Schwelle ist damit derselbe wie die Definition der
+    Optimierung bei gleichen Gewichten (kleinster Betrag, den die
+    Fehlbetraege von zusammen mindestens 75 % nicht ueberschreiten), und es
+    gilt exakt: Anteil der Werte >= Ziel mindestens 3/4 <=> Fehlbetrag 0.
+    ``_percentile`` interpoliert zwischen zwei Werten; bei genau 750 von
+    1'000 erreichten Pfaden ergab das einen Fehlbetrag > 0 neben 75 %."""
+    if not values:
+        return 0
+    ordered = sorted(values)
+    return int(round(float(ordered[len(ordered) // 4])))
+
+
 def _annualized_return_bps(start_value: int, end_value: int, years: int) -> int:
     # #AA-6 Fix (2026-06-12): Aufgebrauchte Pfade (end_value <= 0) sind ein
     # Totalverlust und muessen mit -100% (-10000 bps) einfliessen, nicht mit 0
@@ -1818,7 +1836,8 @@ def _goal_scope_success(
     return {
         "success_rate_pct": int(round(reached / samples * 100)),
         "own_total_rappen": own_total,
-        "paid_on_time_p25": _percentile(paid, 0.25),
+        # H-358 N1: Schwelle ohne Interpolation (siehe _shortfall_threshold_value).
+        "paid_on_time_p25": _shortfall_threshold_value(paid),
         "paid_on_time_p50": _percentile(paid, 0.50),
     }
 
@@ -1984,7 +2003,6 @@ def _monte_carlo_goal_summary(
     _goal_hardness_key = helpers._goal_hardness_key
     _goal_pension_state_funded = helpers._goal_pension_state_funded
     _goal_probability_factor = helpers._goal_probability_factor
-    _goal_reserve_for_goal = helpers._goal_reserve_for_goal
     _goal_target_wealth_rappen = helpers._goal_target_wealth_rappen
     _goal_uses_total_scope = helpers._goal_uses_total_scope
     _norm_text = helpers._norm_text
@@ -2048,26 +2066,29 @@ def _monte_carlo_goal_summary(
             hardness_key=hardness_key,
         )
     elif pension_state_funded_goal:
-        # 2026-07-24 (goals-1, Formel-Audit): AHV/Renten-Goals sind staatlich
-        # gedeckt -- der deterministische Pfad (_goal_reserve_for_goal,
-        # Sprint B3) behandelt sie deshalb als voll erfuellt (keine
-        # Portfolio-Finanzierung noetig), UNABHAENGIG von den Jahren bis
-        # Zieleintritt. Der MC-Pfad rief _goal_pension_state_funded nie ab
-        # und bewertete dasselbe Goal wie ein normales, voll aus dem
-        # simulierten Portfolio zu finanzierendes Ausgabenziel -- Folge: der
-        # MC-Bericht zeigte einen unabhaengig (und meist niedrigeren)
-        # berechneten Score als der deterministische Bericht fuer dasselbe
-        # Ziel. Fix: identische Formel wie _goal_reserve_for_goal (target *
-        # Wahrscheinlichkeitsfaktor), damit beide Berichte konsistent sind.
-        base_target = max(1, int(
-            _annualize_goal_amount(goal)
-            if goal_type in ("Wiederkehrende_Ausgabe", "Pensionsausgabe")
-            else int(goal.target_amount_rappen or 0)
-        ))
-        target = base_target
-        available = _goal_reserve_for_goal(goal, inflation_series_bps)
-        success_rate_pct = 100 if available >= base_target else 0
-        funded_ratio_p50 = round(available / base_target, 4)
+        # Re-Entry-Punkt fuer PENSION-AHV-001 Phase 1, heute unerreichbar
+        # (PENSION_PILLAR_STATE_FUNDED = (), Waechter
+        # tests/test_w4g2_state_funded_shortfall.py). H-358 N5: «Deckung = Ziel»
+        # ist hier eine ANNAHME, keine Rechnung -- Ares erfasst keinen
+        # AHV-Leistungsbetrag, und die AHV-Altersrente ist plafoniert. Der Zweig
+        # darf erst mit einem Benefit-Abgleich (erfasster Leistungsbetrag je
+        # Zahlung gegen die Faelligkeit) wieder aktiviert werden; bis dahin
+        # bleibt er fail-closed stillgelegt. Der fruehere Hinweis «identische
+        # Formel wie _goal_reserve_for_goal» gilt nicht mehr: die Reserve rechnet
+        # Jahresbetrag x Wahrscheinlichkeit, dieser Zweig (w4g3, H-358 F3)
+        # dieselbe Groesse wie der Ausgabenzweig unten, die Summe der
+        # Faelligkeiten im Horizont (Teuerung je Zahlung, Wahrscheinlichkeit je
+        # Zahlung im Enumerator); ohne Faelligkeit im Horizont «nicht bewertet».
+        target = _recurring_outflow_total_rappen(
+            goal, start_year, horizon_years,
+            inflation_series_bps if str(getattr(goal, "value_mode", "") or "").strip().lower() == "real" else None,
+        )
+        if target <= 0:
+            return not_evaluated_summary(goal.id, goal.label, index, start_year, horizon_years)
+        target = max(1, int(target))
+        available = target
+        success_rate_pct = 100
+        funded_ratio_p50 = 1.0
         funded_ratio_pct = max(0, min(200, int(round(funded_ratio_p50 * 100))))
         score = _compute_goal_score(
             success_rate_pct=success_rate_pct,
@@ -2256,11 +2277,12 @@ def _monte_carlo_goal_summary(
     if pension_state_funded_goal:
         # 2026-07-24 (goals-1): der "pessimistische" Fehlbetrag darf hier
         # NICHT vom simulierten Portfolio-P25 abhaengen -- die Deckung kommt
-        # von der staatlichen Saeule, nicht vom Portfolio. Fehlbetrag =
-        # Ziel minus das, was _goal_reserve_for_goal als gedeckt ausweist
-        # (0, ausser das Ziel ist bedingt/wahrscheinlichkeitsgewichtet).
+        # von der staatlichen Saeule, nicht vom Portfolio. w4g3: die Deckung
+        # ist auf jedem Pfad gleich und deckt jede faellige Zahlung, der
+        # Fehlbetrag (Ziel - Deckung) ist also 0, auch bei bedingten Zielen
+        # (die Wahrscheinlichkeit sitzt wie im Ausgabenzweig auf dem Ziel).
         median_achievement_pct = max(0, min(100, int(round(funded_ratio_p50 * 100))))
-        pessimistic_shortfall_rappen = max(0, int(target) - int(round(target * funded_ratio_p50)))
+        pessimistic_shortfall_rappen = max(0, int(target) - int(available))
     elif goal_type == "Renditeziel":
         if target <= 0:
             median_achievement_pct = 100
@@ -2268,7 +2290,7 @@ def _monte_carlo_goal_summary(
         else:
             median_achievement_pct = max(0, min(100, int(round(funded_ratio_p50 * 100))))
             pessimistic_return_bps = (
-                _percentile(annualized_return_samples_bps, 0.25)
+                _shortfall_threshold_value(annualized_return_samples_bps)  # H-358 N1
                 if annualized_return_samples_bps
                 else -10000
             )
@@ -2282,7 +2304,11 @@ def _monte_carlo_goal_summary(
         pessimistic_shortfall_rappen = 0
     else:
         median_achievement_pct = max(0, min(100, int(round(funded_ratio_p50 * 100))))
-        pessimistic_shortfall_rappen = max(0, int(target) - int(p25 if shortfall_p25 is None else shortfall_p25))
+        # H-358 N1: Schwelle ohne Interpolation auf denselben Werten wie der
+        # Erfolgsanteil (``value >= target``); ``p25`` bleibt die Fächergrenze.
+        pessimistic_shortfall_rappen = max(0, int(target) - int(
+            _shortfall_threshold_value(scaled_values) if shortfall_p25 is None else shortfall_p25
+        ))
         if goal_type in ("Einmalige_Ausgabe", "Wiederkehrende_Ausgabe", "Pensionsausgabe"):
             # Ein Ausgabenziel kann hoechstens um den faelligen Betrag verfehlt werden.
             pessimistic_shortfall_rappen = min(max(0, int(target)), pessimistic_shortfall_rappen)

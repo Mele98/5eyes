@@ -345,10 +345,11 @@ def test_wm19_success_probability_whole_percent_display_only():
     # H-318c P2-5: ganze Prozent ueber format_bps_as_probability (wie
     # format_bps_as_pct mit decimals=0, aber nie «100 %»/«0 %» bei 9950..9999
     # bzw. 1..50 bps).
-    assert 'format_bps_as_probability(g.get("probability_bps"))' in src
+    # H-358 N1: mit der 75-%-Grenze des Fehlbetrags derselben Auswertung.
+    assert 'format_goal_bps_as_probability(g.get("probability_bps"), _optimizer_shortfall(g.get("goal_shortfall")))' in src
     assert 'format_bps_as_probability(metrics.get("zielerreichung_bps"))' in src
     goals = (REPORTING / "pages" / "Goals.tsx").read_text(encoding="utf-8")
-    assert "formatBpsAsProbability(g.probability_bps)" in goals
+    assert "formatGoalBpsAsProbability(g.probability_bps, optimizerShortfall(g.goal_shortfall))" in goals  # H-358 N1
     from core.presentation_rounding import format_bps_as_probability
 
     assert format_bps_as_probability(7640).replace("\xa0", " ") == "76 %"

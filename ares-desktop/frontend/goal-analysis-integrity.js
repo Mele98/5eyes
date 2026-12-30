@@ -154,10 +154,24 @@ async function refreshGoalAnalysisIntegrity(mid){
   }
 }
 
+// UX-1 (Befund 8) / H-358 F5: Primaerkennzahl, wortgleich core/goal_metric_contract
+// GOAL_SUCCESS_PROBABILITY_TEXT (gewichteter Anteil); aus ares-main-09.js hierher.
+var GOAL_SUCCESS_PROBABILITY_TOOLTIP='Gewichteter Anteil der simulierten Verl\u00e4ufe, in denen das Ziel vollst\u00e4ndig erreicht wird (jeder Verlauf z\u00e4hlt mit seinem Szenariogewicht)';
 // #36/PAR-3 (2026-06-15): Zielerreichung je Ziel SOLL vs IST. Liest result.goal_analysis
 // (SOLL) + result.current_goal_analysis (IST, vom Backend deterministisch). Graceful:
 // bleibt versteckt, solange das IST-Payload fehlt (kein Regress fuer Alt-Berechnungen).
 function renderGoalAchievementSollIst(result){
+  // H-358 F6: Fehlbetrag-Definition je Quelle, wortgleich core/goal_metric_contract
+  // (goal_shortfall_definition_text), lokal in der Funktion. SOLL kommt aus der
+  // Optimierung (gewichtet) oder der Simulation, IST aus der Simulation der heutigen Anlage.
+  var GOAL_SHORTFALL_DEFINITION_OPTIMIZER='Der Fehlbetrag ist der kleinste Betrag, den die Fehlbetr\u00e4ge der Szenarien mit zusammen mindestens 75 % des Szenariogewichts nicht \u00fcberschreiten (vor Rundung).';
+  var GOAL_SHORTFALL_DEFINITION_SIMULATION='Der Fehlbetrag ist der kleinste Betrag, den die Fehlbetr\u00e4ge der simulierten Verl\u00e4ufe mit zusammen mindestens 75 % des Szenariogewichts nicht \u00fcberschreiten (alle Verl\u00e4ufe gleich gewichtet).';
+  var GOAL_SHORTFALL_DEFINITION_MIXED='Der Fehlbetrag ist bei Werten aus der Optimierung der kleinste Betrag, den die Fehlbetr\u00e4ge der Szenarien mit zusammen mindestens 75 % des Szenariogewichts nicht \u00fcberschreiten (vor Rundung), bei Werten aus der Simulation der kleinste Betrag, den die Fehlbetr\u00e4ge der simulierten Verl\u00e4ufe mit zusammen mindestens 75 % des Szenariogewichts nicht \u00fcberschreiten (alle Verl\u00e4ufe gleich gewichtet).';
+  function goalShortfallDefinitionText(entries){
+    var opt=false,sim=false;
+    (entries||[]).forEach(function(e){ if(!e||e.evaluation_status!=='evaluated')return; if(String(e.source||'')==='optimizer')opt=true; else sim=true; });
+    return opt&&!sim?GOAL_SHORTFALL_DEFINITION_OPTIMIZER:(sim&&!opt?GOAL_SHORTFALL_DEFINITION_SIMULATION:GOAL_SHORTFALL_DEFINITION_MIXED);
+  }
   renderForecastFeeScopeNotes(result);
   var el=document.getElementById('aa-goal-sollist'); if(!el)return;
   var soll=(result&&Array.isArray(result.goal_analysis))?result.goal_analysis:[];
@@ -165,7 +179,9 @@ function renderGoalAchievementSollIst(result){
   if(!soll.length||!ist.length){ el.style.display='none'; el.innerHTML=''; return; }
   var istById={}; ist.forEach(function(g){ if(g&&g.goal_id!=null) istById[String(g.goal_id)]=g; });
   var pct=function(v){ var n=Number(v); return v!=null&&isFinite(n)?fmtProbPct(Math.max(0,Math.min(100,n))):'—'; };  // Rundung im Formatter (Half-up); H301-02: null nie 0 %
-  var chf=function(r){ var n=Number(r||0); return n>0?formatRappen(n):'—'; };
+  // H-358 F6: 0 wie beim SOLL als Betrag (vorher IST «—», SOLL «CHF 0»); fehlend «—».
+  var chf=function(r){ var n=Number(r); return r!=null&&isFinite(n)?formatRappen(Math.max(0,n)):'—'; };
+  var sollDefinition=goalShortfallDefinitionText(soll.map(function(g){ return g&&g.goal_shortfall; }));
   // R-00d (H-307 Q4): SOLL-Fehlbetrag aus dem gespeicherten Snapshot (goal_shortfall),
   // derselben Quelle wie Reporting und PDF; nicht bewertet nie 0, ohne Snapshot "nicht verfügbar".
   var shortfallSoll=function(g){ var e=g&&g.goal_shortfall; if(!e)return 'nicht verf\u00fcgbar';
@@ -181,7 +197,16 @@ function renderGoalAchievementSollIst(result){
   // H-310c (7.5): SOLL zeigt die Erfolgs-Wkt. DERSELBEN Auswertung wie Status und
   // Fehlbetrag (Optimierer, nach Prioritaet); nur ohne sie den Simulationswert.
   var successSoll=function(g){ return g&&g.success_probability_source==='optimizer'&&g.success_probability!=null?Number(g.success_probability)*100:successOf(g); };
-  var successCell=function(v,strong,color){ return '<td style="text-align:right;padding:6px 8px;'+(strong?'font-weight:600;':'')+'color:'+(v==null?'var(--n5)':(color||'var(--n6)'))+'">'+(v==null?'—':pct(v))+'</td>'; };
+  // H-358 N1: Erfolg und Fehlbetrag (P25) folgen derselben Schwelle (exakter Anteil >= 3/4
+  // <=> Fehlbetrag 0, core/presentation_rounding.format_goal_probability_pct). Fehlbetrag > 0
+  // heisst exakt unter 75 %; ergaebe die Rundung 75 %, steht «< 75 %».
+  var goalPct=function(v,shortfall){ var t=pct(v); if(v==null||!(Number(shortfall)>0))return t;
+    var at=fmtProbPct(75); return t===at?'<'+at.slice(2,at.length-1)+at:t; };
+  // SOLL: Fehlbetrag nur aus derselben Auswertung wie die Erfolgs-Wkt. (Optimierung bzw. Simulation).
+  var sollShortfall=function(g){ var e=g&&g.goal_shortfall; if(!e||e.evaluation_status!=='evaluated')return null;
+    var opt=g.success_probability_source==='optimizer'&&g.success_probability!=null;
+    return (String(e.source||'')==='optimizer')===opt?e.shortfall_p25_rappen:null; };
+  var successCell=function(v,strong,color,shortfall){ return '<td style="text-align:right;padding:6px 8px;'+(strong?'font-weight:600;':'')+'color:'+(v==null?'var(--n5)':(color||'var(--n6)'))+'">'+(v==null?'—':escapeHtml(goalPct(v,shortfall)))+'</td>'; };
   var rows=soll.map(function(g){
     var i=istById[String(g.goal_id)]||{};
     return '<tr style="border-bottom:1px solid var(--bg2)">'
@@ -189,10 +214,12 @@ function renderGoalAchievementSollIst(result){
       // mit Bezug Gesamtvermoegen) sichtbar in der Zeile, nicht nur im Payload.
       +'<td style="padding:6px 8px;font-family:var(--f);color:var(--n7)">'+escapeHtml(g.label||'Ziel')+(g.evaluation_status==='not_evaluated'?' <span style="color:var(--n5)" title="'+escapeHtml(g.evaluation_note||'')+'">(nicht bewertet)</span>':'')
       +(g.evaluation_note?'<div data-evaluation-note="1" style="font-size:12px;color:var(--n5);margin-top:2px;line-height:1.4">'+escapeHtml(String(g.evaluation_note))+'</div>':'')+'</td>'
-      +successCell(successSoll(g),true,goalStatusView(g).tone)
-      +successCell(successOf(i),false)
+      +successCell(successSoll(g),true,goalStatusView(g).tone,sollShortfall(g))
+      +successCell(successOf(i),false,null,i.pessimistic_shortfall_rappen)
       +'<td style="text-align:right;padding:6px 8px;color:var(--n6)" title="Erreichungsgrad im mittleren Szenario (Median), SOLL / IST">'+pct(g.median_achievement_pct)+' / '+pct(i.median_achievement_pct)+'</td>'
-      +'<td style="text-align:right;padding:6px 8px;color:var(--n6)" title="Fehlbetrag im ung\u00fcnstigen Szenario (P25), SOLL / IST">'+escapeHtml(shortfallSoll(g))+' / '+chf(i.pessimistic_shortfall_rappen)+'</td>'
+      +'<td data-shortfall="soll" style="text-align:right;padding:6px 8px;color:var(--n6)">'+escapeHtml(shortfallSoll(g))+'</td>'
+      // H-358 N6: Zahlungsstrom auch beim IST als Summe aller fehlenden Zahlungen gekennzeichnet.
+      +'<td data-shortfall="ist" style="text-align:right;padding:6px 8px;color:var(--n6)">'+escapeHtml(chf(i.pessimistic_shortfall_rappen)+(i.pessimistic_shortfall_rappen!=null&&g.goal_shortfall&&g.goal_shortfall.reference_kind==='payment_stream_total_nominal'?' (Summe)':''))+'</td>'
       +'</tr>';
   }).join('');
   el.style.display='';
@@ -203,8 +230,10 @@ function renderGoalAchievementSollIst(result){
     +'<th style="text-align:right;padding:5px 8px;font-size:12px;color:var(--soll)" title="'+escapeHtml(GOAL_SUCCESS_PROBABILITY_TOOLTIP)+' (SOLL-Strategie)">Erfolgs-Wkt. SOLL</th>'
     +'<th style="text-align:right;padding:5px 8px;font-size:12px;color:var(--n6)" title="'+escapeHtml(GOAL_SUCCESS_PROBABILITY_TOOLTIP)+' (heutige Anlage)">IST</th>'
     +'<th style="text-align:right;padding:5px 8px;font-size:12px;text-transform:uppercase;color:var(--n4)" title="Erreichungsgrad im mittleren Szenario (Median), SOLL / IST">Erreichungsgrad (Median) S/I</th>'
-    +'<th style="text-align:right;padding:5px 8px;font-size:12px;text-transform:uppercase;color:var(--n4)" title="Fehlbetrag im ung\u00fcnstigen Szenario (P25), SOLL / IST">Fehlbetrag ung\u00fcnstig (P25) S/I</th></tr>'
+    +'<th style="text-align:right;padding:5px 8px;font-size:12px;text-transform:uppercase;color:var(--n4)" title="Fehlbetrag im ung\u00fcnstigen Szenario (P25), SOLL-Strategie: '+escapeHtml(sollDefinition)+'">Fehlbetrag (P25) SOLL</th>'
+    +'<th style="text-align:right;padding:5px 8px;font-size:12px;text-transform:uppercase;color:var(--n4)" title="Fehlbetrag im ung\u00fcnstigen Szenario (P25), heutige Anlage: '+escapeHtml(GOAL_SHORTFALL_DEFINITION_SIMULATION)+'">Fehlbetrag (P25) IST</th></tr>'
     +'</thead><tbody style="font-family:var(--f-d)">'+rows+'</tbody></table>'
+    +'<div data-shortfall-definition="1" style="padding:4px 8px 0;font-size:12px;color:var(--n5)">Fehlbetrag (P25) SOLL: '+escapeHtml(sollDefinition)+' Fehlbetrag (P25) IST: '+escapeHtml(GOAL_SHORTFALL_DEFINITION_SIMULATION)+'</div>'
     +'<div style="padding:4px 8px 6px">'+goalAmpelLegendHtml()+'</div>'
     +'<div data-fee-scope="1" style="padding:0 8px 6px;font-size:12px;color:var(--n5)">'+escapeHtml(forecastFeeScopeNote(result))+'</div></div>';
 }
@@ -214,7 +243,7 @@ function renderGoalAchievementSollIst(result){
 // nebeneinander, je mit Definition (Texte wie core/goal_metric_contract);
 // keine neue Rechnung -- der Planwert ist die joint_plan-Zeile der Allokation.
 var GOAL_WEIGHTED_SUCCESS_NOTE='Nach Zielgewicht gemittelte Erfolgswahrscheinlichkeit der einzelnen Ziele; kein Mass f\u00fcr den Erfolg des ganzen Plans.';
-var PLAN_SOLVENCY_NOTE='Anteil der simulierten Verl\u00e4ufe, in denen alle Ziele gemeinsam finanziert sind.';
+var PLAN_SOLVENCY_NOTE='Gewichteter Anteil der simulierten Verl\u00e4ufe, in denen alle Ziele gemeinsam finanziert sind (jeder Verlauf z\u00e4hlt mit seinem Szenariogewicht).';
 function goalHeadlineCell(value,caption,note,kind){
   var cell=document.createElement('div');
   cell.setAttribute('data-kpi',kind);

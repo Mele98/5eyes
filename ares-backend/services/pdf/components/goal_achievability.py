@@ -24,9 +24,11 @@ from reportlab.lib import colors
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
-from core.goal_metric_contract import GOAL_STATUS_LEGACY, goal_status_display, goal_status_fields
+from core.goal_metric_contract import (
+    GOAL_PRIORITY_PROBABILITY_TEXT, GOAL_STATUS_LEGACY, PLAN_SOLVENCY_NOTE, goal_status_display, goal_status_fields,
+)
 from services.pdf.components.header import _esc
-from core.presentation_rounding import format_probability_pct
+from core.presentation_rounding import format_goal_probability_pct, format_probability_pct
 from services.pdf.styles import (
     HeadKeepingTable,  # H-325 N2
     COLOR_BORDER,
@@ -148,7 +150,9 @@ def _label_style(base):
     return ParagraphStyle("GoalAchievabilityLabel", parent=base, textColor=COLOR_TEXT, fontSize=FONT_SIZE_TABLE)
 
 
-def _probability_bar_drawing(probability: float | None, color_hex: str | None) -> Drawing:
+def _probability_bar_drawing(
+    probability: float | None, color_hex: str | None, shortfall_p25_rappen: int | None = None,
+) -> Drawing:
     """Sprint C1 (2026-06-07): visueller Ampel-Balken fuer eine Wahrscheinlichkeit.
 
     Returns ein ReportLab Drawing das in eine Table-Cell eingebettet werden
@@ -201,7 +205,9 @@ def _probability_bar_drawing(probability: float | None, color_hex: str | None) -
 
     # Prozent-Text rechts vom Balken
     pct = prob * 100.0
-    pct_text = format_probability_pct(pct)  # H-311 WM-19: ganze Prozent; H-318c P2-5
+    # H-311 WM-19: ganze Prozent; H-318c P2-5; H-358 N1: Grenze 75 % mit dem
+    # Fehlbetrag (P25) derselben Zeile («< 75 %» statt «75 %» bei Fehlbetrag > 0).
+    pct_text = format_goal_probability_pct(pct, shortfall_p25_rappen)
     drawing.add(String(
         (w_mm + 2) * mm, 0.5 * mm,
         pct_text, fontSize=8,
@@ -240,9 +246,10 @@ def make_plan_solvency_line(achievability: Iterable[Mapping]) -> Paragraph:
         f'<b>{_esc(PLAN_SOLVENCY_LABEL)}:</b> {_esc(_prob_cell(plan_row.get("probability")))}'
         f'</font>'
         f'<font name="{FONT_DEFAULT}" size="8" color="#475569"><br/>'
-        f'Anteil der simulierten Verläufe, in denen alle Ziele gemeinsam finanziert sind. '
-        f'Die Spalte &laquo;{_esc(PRIORITY_COLUMN_LABEL)}&raquo; zeigt je Ziel den Anteil der '
-        f'simulierten Verläufe, in denen es vollständig erreicht wird &ndash; nachdem alle '
+        # H-358 F5: Textvertrag (gewichteter Anteil), kein eigenes Literal.
+        f'{_esc(PLAN_SOLVENCY_NOTE)} '
+        f'Die Spalte &laquo;{_esc(PRIORITY_COLUMN_LABEL)}&raquo; zeigt je Ziel '
+        f'{_esc(GOAL_PRIORITY_PROBABILITY_TEXT)} &ndash; nachdem alle '
         f'höher priorisierten Ziele finanziert sind (Rang 1 zuerst).'
         f'</font>',
         style,
@@ -296,7 +303,7 @@ def make_goal_achievability_table(achievability: Iterable[Mapping]) -> Table:
             else:
                 fields = goal_status_fields(goal)
             prob_bar = _probability_bar_drawing(
-                goal.get("probability"), fields["status_color"],
+                goal.get("probability"), fields["status_color"], goal.get("shortfall_p25_rappen"),
             )
             status = _status_cell(fields)
             cell_style = make_paragraph_styles().get("small_muted") or make_paragraph_styles().get("body")

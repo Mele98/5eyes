@@ -275,11 +275,23 @@ def _priority_funded_success(
 # DERSELBEN Pfadmenge, mit DENSELBEN Gewichten und demselben Scope-Pfad wie
 # die publizierte Erfolgswahrscheinlichkeit (und damit der M-3-Status). Je Pfad
 # ist der Fehlbetrag 0 genau dann, wenn das Ziel auf diesem Pfad erreicht ist;
-# P25 = kleinster Wert, den 75 % der (gewichteten) Verlaeufe nicht ueberschreiten.
-# Daraus folgt: Erfolg >= 75 % <=> Fehlbetrag P25 = 0.
+# P25 = kleinster Wert, den Pfade mit zusammen mindestens 75 % des
+# Szenariogewichts nicht ueberschreiten. Daraus folgt exakt: gewichteter
+# Erfolgsanteil (als Bruch) >= 3/4 <=> Fehlbetrag P25 = 0.
+# H-358 F7: die publizierte Erfolgswahrscheinlichkeit ist dagegen die
+# Gleitkomma-Summe aus objective.goal_achievability_status (dieselbe Zahl wie
+# Chance-Penalty und Status, bitgleich zur Zielfunktion). Sie kann an der
+# Grenze um Rundungsfehler von diesem Bruch abweichen (Pruefer-Gitter mit
+# Dezimalgewichten: 48 von 20'000 Faellen, etwa 0.75 neben 100 Rp. Fehlbetrag).
+# Die Aequivalenz gilt deshalb nur fuer den exakten Anteil, nicht fuer die
+# gerundete Anzeige; eine exakte Rechnung in der Zielfunktion haette die
+# Optimierung selbst veraendert (Goldens) und waere je Auswertung zu langsam.
+# H-358 N1: die Anzeige liest deshalb die Grenze aus dem exakten Fehlbetrag
+# (core.presentation_rounding.format_goal_probability_pct): Fehlbetrag > 0
+# heisst exakt unter 75 %, und eine Rundung auf «75 %» wird zu «< 75 %».
 SHORTFALL_QUANTILE = 0.75
+_Q_NUM, _Q_DEN = SHORTFALL_QUANTILE.as_integer_ratio()  # 3/4, exakt (C-H355-02)
 SHORTFALL_POLICY_VERSION = "shortfall_p25_same_paths_v1"
-_QUANTILE_TOL = 1e-12
 
 
 def _group_due_by_column(goal: GoalLiability, liabilities: Sequence[GoalLiability]) -> list[float]:
@@ -333,14 +345,40 @@ def goal_shortfall_per_path(
 def weighted_shortfall_p25(shortfall: np.ndarray, weights_arr: np.ndarray | None) -> int:
     """Kleinster Fehlbetrag v mit Anteil(Fehlbetrag <= v) >= 75 % (gewichtet).
 
-    Ein positiver Fehlbetrag wird nie auf 0 gerundet (mindestens 1 Rappen)."""
+    Ein positiver Fehlbetrag wird nie auf 0 gerundet (mindestens 1 Rappen).
+    H-358 F10: Werte endlich, Gewichte endlich, >= 0, gleich viele und mit
+    positiver Summe -- sonst ValueError mit Fachtext statt eines stillen
+    Ergebnisses (negative Gewichte, NaN als groesster Wert sortiert)."""
     values = np.asarray(shortfall, dtype=np.float64).reshape(-1)
+    if not np.all(np.isfinite(values)):
+        raise ValueError("Fehlbetrag P25: Fehlbeträge je Pfad müssen endliche Zahlen sein (NaN/unendlich).")
+    if weights_arr is not None:
+        weights = np.asarray(weights_arr, dtype=np.float64).reshape(-1)
+        if weights.size != values.size:
+            raise ValueError("Fehlbetrag P25: Anzahl Gewichte und Pfade stimmt nicht überein.")
+        if not np.all(np.isfinite(weights)) or np.any(weights < 0.0):
+            raise ValueError("Fehlbetrag P25: Szenariogewichte müssen endlich und nicht negativ sein.")
+        if values.size and not np.any(weights > 0.0):
+            raise ValueError("Fehlbetrag P25: die Summe der Szenariogewichte muss positiv sein.")
     if values.size == 0:
         return 0
-    weights = np.ones_like(values) if weights_arr is None else np.asarray(weights_arr, dtype=np.float64)
     order = np.argsort(values, kind="stable")
-    cumulative = np.cumsum(weights[order]) / float(np.sum(weights))
-    position = int(np.searchsorted(cumulative, SHORTFALL_QUANTILE - _QUANTILE_TOL, side="left"))
+    if weights_arr is None:
+        # Gleichgewichtung: erste Position k (0-basiert) mit 4 * (k + 1) >= 3 * N.
+        position = -(-_Q_NUM * values.size // _Q_DEN) - 1
+    else:
+        # C-H355-02: exakt, ohne Gleitkomma-Toleranz -- die Gewichte sind
+        # Binaerbrueche; auf einen gemeinsamen Nenner gebracht sind die
+        # kumulierten Gewichte ganze Zahlen: 4 * kumuliert >= 3 * Summe.
+        ratios = [float(w).as_integer_ratio() for w in np.asarray(weights_arr, dtype=np.float64).reshape(-1)[order]]
+        denominator = max(den for _num, den in ratios)
+        running, total = 0, sum(num * (denominator // den) for num, den in ratios)
+        position = values.size - 1
+        for k, (num, den) in enumerate(ratios):
+            running += num * (denominator // den)
+            if _Q_DEN * running >= _Q_NUM * total:
+                position = k
+                break
     value = float(values[order[min(position, values.size - 1)]])
     return 0 if value <= 0.0 else max(1, int(round(value)))
 

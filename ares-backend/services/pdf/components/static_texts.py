@@ -12,6 +12,8 @@ Wortlaut prueft vor dem Launch Recht/Compliance (Dok. 104).
 """
 from __future__ import annotations
 
+from core.customer_terms import GOAL_SHORTFALL_GLOSSARY_TEXT  # C-H355-02: ein Textvertrag
+
 # H-335 F3 / H-340 C-H340-05: Herkunft der Mandatsgebuehren -- dieselbe Quelle
 # wie das Kostenbasis-Etikett beim Ergebnis (core.fee_agreement, reines Blatt).
 from core.fee_agreement import forecast_fee_origin_phrase
@@ -571,24 +573,24 @@ KENNZAHLEN_DEFINITIONS = [
         # R-00d (H-307 Q4): Etikett = core/goal_metric_contract.GOAL_SHORTFALL_LABEL;
         # der gespeicherte Wert ist nominal zur Faelligkeit, nicht auf heute abgezinst.
         "Fehlbetrag im ungünstigen Szenario (P25)",
-        # H-340 C-H340-06: Perzentil als Schwelle, keine Haeufigkeit.
-        "Der Fehlbetrag ist die Differenz zwischen dem Zielbetrag und dem "
-        "25-%-Wert (25. Perzentil, eine Schwelle) der simulierten Werte. Er ist ein "
-        "nominaler Betrag zum Zeitpunkt der Fälligkeit und nicht auf heute "
-        "abgezinst; ein real definiertes Ziel ist bis zur Fälligkeit mit der "
-        "Teuerung fortgeschrieben.",
+        # H-340 C-H340-06: Perzentil als Schwelle, keine Haeufigkeit;
+        # C-H355-02 / H-358 F2: Textvertrag in core/customer_terms (auch Zieltabelle).
+        GOAL_SHORTFALL_GLOSSARY_TEXT,
     ),
 ]
 
 
 def kennzahlen_definitions(
     cost_basis_status: str | None = None, *, tail_state: str | None = None,
-    fee_origin: str | None = None,
+    fee_origin: str | None = None, shortfall_text: str | None = None,
 ) -> list[tuple[str, str]]:
     """Glossar des Laufs. H-310c: CAGR netto nur bei ``net_of_mandate_fees``,
     sonst «vor Mandatsgebühren». H-311 WM-01: der Satz zur Verteilungsform
     passt zum gerechneten Zustand (``tail_state``). H-335 F3: die Herkunft der
-    Gebuehren steht im selben Begriff wie im Investitionsansatz."""
+    Gebuehren steht im selben Begriff wie im Investitionsansatz. H-358 F2:
+    ``shortfall_text`` ist der Satz der Zieltabelle je Quelle
+    (core/goal_metric_contract ``goal_shortfall_glossary_text``); ohne Angabe
+    beide Definitionen."""
     tail_text = tail_distribution_text(tail_state)
     net = cost_basis_status == "net_of_mandate_fees"
 
@@ -601,6 +603,8 @@ def kennzahlen_definitions(
                 fee_agreement_phrase(fee_origin, suffix="Kostenbasis beim Ergebnis"))
         if label == "Standardabweichung":
             text = text.replace(TAIL_TEXT_UNKNOWN, tail_text)
+        if text == GOAL_SHORTFALL_GLOSSARY_TEXT and shortfall_text:
+            text = shortfall_text
         return text
 
     return [

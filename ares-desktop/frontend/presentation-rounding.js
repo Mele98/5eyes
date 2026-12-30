@@ -131,6 +131,14 @@
     if (v > 0 && v <= 0.5) return '<' + sep + '1' + sep + '%';
     return formatPercent(valuePct, 0, opts);
   }
+  // H-358 N1: Erfolgs-Wkt. eines Ziels neben seinem Fehlbetrag (P25); exakter Anteil >= 3/4
+  // <=> Fehlbetrag 0. Bei Fehlbetrag > 0 und gerundet "75 %" steht "< 75 %".
+  function formatGoalProbabilityPct(valuePct, shortfallP25Rappen, opts) {
+    var text = formatProbabilityPct(valuePct, opts);
+    if (shortfallP25Rappen === null || shortfallP25Rappen === undefined || !(Number(shortfallP25Rappen) > 0)) return text;
+    var sep = glyphs((opts || {}).typography).pctSep;
+    return text === formatProbabilityPct(75, opts) ? '<' + sep + '75' + sep + '%' : text;
+  }
   function currencyExponent(currency) {
     var c = String(currency || '').toUpperCase().trim();
     if (!(c in CURRENCY_EXPONENTS)) throw new Error('Minor-Unit-Exponent unbekannt: ' + currency);
@@ -379,6 +387,7 @@
       case 'pp_difference_bps': return formatPpDifferenceBps(args[0], args[1], args.length > 2 ? args[2] : 1, o);
       case 'percent': return formatPercent(args[0], args.length > 1 ? args[1] : 1, o);
       case 'probability_pct': return formatProbabilityPct(args[0], o);
+      case 'goal_probability_pct': return formatGoalProbabilityPct(args[0], args[1], o);
       case 'money_minor': return formatMoneyMinor(args[0], args[1], args[2], args.length > 3 ? args[3] : null, o);
       case 'signed_money_minor': return formatSignedMoneyMinor(args[0], args[1], args[2], args.length > 3 ? args[3] : null, o);
       case 'money_compact_minor': return formatMoneyCompactMinor(args[0], args[1], args[2], o);
@@ -406,6 +415,7 @@
     formatPercent: formatPercent,
     formatPercentBps: formatPercentBps,
     formatProbabilityPct: formatProbabilityPct,
+    formatGoalProbabilityPct: formatGoalProbabilityPct,
     formatPpBps: formatPpBps,
     formatPpDifferenceBps: formatPpDifferenceBps,
     currencyExponent: currencyExponent,

@@ -54,6 +54,10 @@ def _cross_cases() -> list[list]:
         cases.append(["percent", [v, 1]])
         cases.append(["percent", [v, 2]])
         cases.append(["probability_pct", [v]])
+    # H-358 N1: Grenze 75 % neben dem Fehlbetrag (P25).
+    for v in (74.4, 74.5, 74.9, 74.99, 74.999999, 75, 75.4, 75.5, 99.6, 0.3, 50):
+        for shortfall in (None, 0, 1, 4_000_000):
+            cases.append(["goal_probability_pct", [v, shortfall]])
     rng = random.Random(20261111)
     for minor in list(range(-1000, 1001, 7)) + [rng.randint(-10**12, 10**12) for _ in range(400)] + [250, 150, -150, -250, 50, -50]:
         cases.append(["money_minor", [minor, "CHF", 2, 0]])
