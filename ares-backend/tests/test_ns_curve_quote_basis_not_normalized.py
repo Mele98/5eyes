@@ -84,7 +84,7 @@ def test_yield_curve_points_carry_no_quote_basis_metadata(monkeypatch):
     it. It does not: the tuple is always exactly 2 fields wide."""
     us_codes = [c for _, c in dp._YIELD_CURVE_REGISTRY["US"][1]]
     de_codes = [c for _, c in dp._YIELD_CURVE_REGISTRY["DE"][1]]
-    monkeypatch.setattr(dp, "_build_fred_provider", lambda: _flat_provider(us_codes, 5.0))
+    monkeypatch.setattr(dp, "_build_fred_provider", lambda api_key=None: _flat_provider(us_codes, 5.0))
     monkeypatch.setattr(dp, "_build_ecb_provider", lambda: _flat_provider(de_codes, 5.0))
 
     us_points = dp.fetch_yield_curve_for_jurisdiction("US")
@@ -173,7 +173,7 @@ def test_identical_raw_quotes_different_conventions_yield_different_short_rate(m
     """
     us_codes = [c for _, c in dp._YIELD_CURVE_REGISTRY["US"][1]]
     de_codes = [c for _, c in dp._YIELD_CURVE_REGISTRY["DE"][1]]
-    monkeypatch.setattr(dp, "_build_fred_provider", lambda: _flat_provider(us_codes, 5.0))
+    monkeypatch.setattr(dp, "_build_fred_provider", lambda api_key=None: _flat_provider(us_codes, 5.0))
     monkeypatch.setattr(dp, "_build_ecb_provider", lambda: _flat_provider(de_codes, 5.0))
 
     us_points = dp.fetch_yield_curve_for_jurisdiction("US")  # "BEY par" per FRED docs

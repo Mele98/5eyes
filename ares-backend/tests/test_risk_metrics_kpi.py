@@ -232,20 +232,41 @@ def test_calmar_small_value_not_confused_with_not_computable():
 
 def test_extended_metrics_returns_3_keys():
     out = compute_extended_risk_metrics(return_bps=600, vol_bps=1200, risk_free_bps=100)
-    assert set(out.keys()) == {"sortino_ratio_x100", "calmar_ratio_x100", "information_ratio_x100"}
+    assert set(out.keys()) == {
+        "sortino_ratio_x100", "calmar_ratio_x100", "information_ratio_x100",
+        "extended_risk_metrics_reasons",  # H-311 WM-18
+    }
 
 
-def test_extended_metrics_all_ints():
+def test_extended_metrics_ints_or_none_with_reason():
+    """H-311 WM-18: Sortino/Calmar berechenbar (int); die Information Ratio
+    ohne Benchmark und Tracking Error nicht messbar (None mit Grund) statt
+    der frueheren Sharpe-Kopie."""
     out = compute_extended_risk_metrics(return_bps=600, vol_bps=1200, risk_free_bps=100)
-    for v in out.values():
-        assert isinstance(v, int)
+    assert isinstance(out["sortino_ratio_x100"], int)
+    assert isinstance(out["calmar_ratio_x100"], int)
+    assert out["information_ratio_x100"] is None
+    assert set(out["extended_risk_metrics_reasons"]) == {"information_ratio_x100"}
 
 
-def test_extended_metrics_zero_vol_yields_zeros():
+def test_extended_metrics_zero_vol_yields_none_with_reason():
+    """H-311 WM-18: nicht berechenbar = None mit Grund, nie 0."""
     out = compute_extended_risk_metrics(return_bps=600, vol_bps=0, risk_free_bps=100)
-    assert out["sortino_ratio_x100"] == 0
-    assert out["calmar_ratio_x100"] == 0
-    assert out["information_ratio_x100"] == 0
+    assert out["sortino_ratio_x100"] is None
+    assert out["calmar_ratio_x100"] is None
+    assert out["information_ratio_x100"] is None
+    reasons = out["extended_risk_metrics_reasons"]
+    assert set(reasons) == {"sortino_ratio_x100", "calmar_ratio_x100", "information_ratio_x100"}
+    assert all("nicht messbar" in text for text in reasons.values())
+
+
+def test_extended_metrics_information_ratio_with_benchmark_and_te():
+    out = compute_extended_risk_metrics(
+        return_bps=600, vol_bps=1200, risk_free_bps=100,
+        benchmark_return_bps=400, tracking_error_vol_bps=200,
+    )
+    assert out["information_ratio_x100"] == 100
+    assert "information_ratio_x100" not in out["extended_risk_metrics_reasons"]
 
 
 def test_extended_metrics_passes_explicit_drawdown():

@@ -1,0 +1,21 @@
+# H-217 C-G1-06: sicherheits- und releasekritische Bereiche brauchen ein Review
+# des Repository-Owners (bei wachsendem Team: zweite unabhaengige Rolle eintragen).
+# Wirksam erst zusammen mit der Branch-Regel "Review from Code Owners" (Owner-Einstellung).
+/.github/                                   @Mele98
+/scripts/packaging_smoke.py                 @Mele98
+/scripts/packaging_release_checks.py        @Mele98
+/ares-desktop/main.js                       @Mele98
+/ares-desktop/preload.js                    @Mele98
+/ares-desktop/ipc-sender-guard.js           @Mele98
+/ares-desktop/update-gate.js                @Mele98
+/ares-desktop/package.json                  @Mele98
+/ares-backend/config.py                     @Mele98
+/ares-backend/main.py                       @Mele98
+/ares-backend/database.py                   @Mele98
+/ares-backend/core/middleware.py            @Mele98
+/ares-backend/services/auth.py              @Mele98
+/ares-backend/services/tenant_crypto.py     @Mele98
+/ares-backend/services/postgres_rls.py      @Mele98
+/ares-backend/alembic/                      @Mele98
+/ares-backend/migrations/                   @Mele98
+/ares-backend/requirements.txt              @Mele98
