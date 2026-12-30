@@ -235,7 +235,9 @@ def test_sub_asset_benchmark_notice_names_proxy(sf):
     r = _run(sf, _mandate(sf, weights=BALANCED), start_year=2015, end_year=2024,
              benchmark_sub_weights_bps={"Aktien_CH_Large": 10000})
     notice = " ".join(next(n["text"] for n in r["required_notices"] if n["key"] == "data_source").split())
-    assert "Aktien CH gross (Proxy): Ersatzreihe Aktien Schweiz (grosse Unternehmen) (CHF), ohne Umrechnung" in notice
+    # D1-8: Bezeichnung der Sub-Anlageklasse kanalgleich (customer_terms.SUB_ASSET_CLASS_LABELS)
+    assert ("Aktien Schweiz (grosse Unternehmen): Ersatzreihe Aktien Schweiz (grosse Unternehmen) (CHF), "
+            "ohne Umrechnung") in notice
 
 
 # ---------------------------------------------------------------------------

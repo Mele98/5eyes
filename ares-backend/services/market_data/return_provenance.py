@@ -29,8 +29,10 @@ from typing import Any, Optional
 from urllib.parse import quote, unquote
 
 from core.presentation_rounding import CURRENCY_EXPONENTS
+from core.customer_terms import SUB_ASSET_CLASS_LABELS
 from services.market_data.symbol_catalog import (
-    KIND_ETF, KIND_FUTURE, KIND_INDEX, KIND_RATE, KIND_SPOT, SUB_ASSET_CATALOG, ProviderSymbol,
+    KIND_ETF, KIND_FUTURE, KIND_INDEX, KIND_RATE, KIND_SPOT, PROVIDER_REFERENCE, SUB_ASSET_CATALOG,
+    ProviderSymbol,
     yield_series_symbols,
 )
 # H-334: Handelskalender; ``calendar_maintenance_status`` ist ueber
@@ -296,26 +298,9 @@ PROXY_NEUTRAL_NAMES: dict[str, str] = {
 # H-310a (d): neutrale Bezeichnung der Sub-Asset-Reihen (Schluessel aus
 # ``SUB_ASSET_CATALOG``) fuer Kundentexte, ohne Produkt-, Index- oder
 # Referenzsatzmarken (BT-19/D7) -- wie ``PROXY_NEUTRAL_NAMES`` der Hauptreihen.
-SUB_ASSET_PROXY_NEUTRAL_NAMES: dict[str, str] = {
-    "Aktien_CH_Large": "Aktien Schweiz (grosse Unternehmen)",
-    "Aktien_CH_SmallMid": "Aktien Schweiz (kleine und mittlere Unternehmen)",
-    "Aktien_EU_Large": "Aktien Europa (grosse Unternehmen)",
-    "Aktien_US_Large": "Aktien USA (grosse Unternehmen)",
-    "Aktien_US_Small": "Aktien USA (kleine Unternehmen)",
-    "Aktien_EM": "Aktien Schwellenländer",
-    "Aktien_Welt": "Aktien Welt (Industrieländer)",
-    "Obligationen_CH_IG": "Anleihen Schweiz (Investment Grade)",
-    "Obligationen_Welt_IG_HedgedCHF": "Anleihen Welt (Investment Grade, in CHF abgesichert)",
-    "Obligationen_Welt_HY": "Anleihen Welt (Hochzins)",
-    "Obligationen_EM": "Anleihen Schwellenländer",
-    "Immobilien_CH": "Immobilien Schweiz (Fonds und Gesellschaften)",
-    "Immobilien_Welt": "Immobilienaktien Welt (REIT)",
-    "Alternative_Gold": "Gold",
-    "Alternative_Krypto": "Kryptowährung (Bitcoin)",
-    "Alternative_PrivateEquity": "Private Equity (börsenkotiert)",
-    "Liquiditaet_CHF": "Geldmarkt Schweiz",
-    "Liquiditaet_USD": "Geldmarkt USA (Staatspapiere 1–3 Monate)",
-}
+# D1-8: eine Quelle (core.customer_terms.SUB_ASSET_CLASS_LABELS).
+SUB_ASSET_PROXY_NEUTRAL_NAMES: dict[str, str] = dict(SUB_ASSET_CLASS_LABELS)
+assert set(SUB_ASSET_PROXY_NEUTRAL_NAMES) == set(SUB_ASSET_CATALOG)
 
 
 # H-349 P2-1: Instrumentart der Standard-Proxies der Hauptreihen (wie
@@ -372,6 +357,9 @@ def proxy_neutral_name(source: Optional[str], series_key: Optional[str] = None) 
 # «hat einen Proxy-Namen». ``index_fund`` = ETF (Kurse nach Fondskosten).
 PROXY_KIND_INDEX_FUND = "index_fund"
 PROXY_KIND_INDEX_TOTAL_RETURN = "index_total_return"
+# d1chf2 (H-354 P3-4): Index, aber nur als publizierte, auf 0.1 % gerundete
+# Jahreswerte belegt (Referenzpaket) -- die Art sagt das in jedem Kanal.
+PROXY_KIND_INDEX_PUBLISHED_ANNUAL = "index_published_annual"
 PROXY_KIND_INDEX_PRICE_RETURN = "index_price_return"
 PROXY_KIND_FUTURE = "future"
 PROXY_KIND_SPOT = "spot"
@@ -384,6 +372,8 @@ _KIND_BY_INSTRUMENT = {KIND_ETF: PROXY_KIND_INDEX_FUND, KIND_FUTURE: PROXY_KIND_
 
 def instrument_proxy_kind(ps: ProviderSymbol) -> str:
     """Art der Ersatzreihe einer Katalogzeile (Index nach Gesamt- bzw. Kursrendite)."""
+    if ps.instrument_kind == KIND_INDEX and ps.provider == PROVIDER_REFERENCE:
+        return PROXY_KIND_INDEX_PUBLISHED_ANNUAL
     if ps.instrument_kind == KIND_INDEX:
         return PROXY_KIND_INDEX_TOTAL_RETURN if ps.is_total_return else PROXY_KIND_INDEX_PRICE_RETURN
     return _KIND_BY_INSTRUMENT[ps.instrument_kind]

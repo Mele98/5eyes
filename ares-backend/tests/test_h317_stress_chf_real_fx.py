@@ -42,7 +42,31 @@ USD_CHF = {
     "2021-12-31": 9127, "2022-12-31": 9233,
 }
 W = {"equities": 4000, "bonds": 3000, "real_estate": 1000, "alternatives": 1000, "liquidity": 1000}
-# (kumuliert, MDD) in bp, exakte Brueche gerundet auf 1/1000 bp
+# d1chf2 (H-354 P2-D): Ein CHF-Mandat rechnet die Obligationen im Stress mit der
+# Schweizer Anleihenreihe (veroeffentlichte Jahreswerte in CHF, ohne Umrechnung);
+# ohne Jahreswert ist das Szenario «nicht berechnet». Die Kursprobe aller fuenf
+# Fenster laeuft deshalb auf W_FX (Obligationen-Anteil in USD-Aktien); das
+# Orakel W_FX ist mit exakten Bruechen nachgerechnet (Katalogzellen x Kurse oben;
+# dieselbe Rechnung ergibt fuer W die fruehere Zahl 2022 = -1267.701 bp).
+W_FX = {"equities": 7000, "bonds": 0, "real_estate": 1000, "alternatives": 1000, "liquidity": 1000}
+ORACLE_CHF_FX = {
+    "dotcom_2000_2002": (Fraction(-3387288, 1000), Fraction(3387288, 1000)),
+    "global_financial_crisis_2008": (Fraction(-2020746, 1000), Fraction(3530480, 1000)),
+    "covid_2020": (Fraction(576668, 1000), Fraction(2492842, 1000)),
+    "bonds_crash_2022": (Fraction(-1423389, 1000), Fraction(1423389, 1000)),
+    "stagflation_1973_1974": (Fraction(-4022673, 1000), Fraction(4022673, 1000)),
+}
+ORACLE_PHASES_FX = {
+    "dotcom_2000_2002": (Fraction(-47625, 100), Fraction(-79243, 100), Fraction(-245904, 100)),
+    "global_financial_crisis_2008": (Fraction(-353048, 100), Fraction(233361, 100)),
+    "covid_2020": (Fraction(-249284, 100), Fraction(408878, 100)),
+    "bonds_crash_2022": (Fraction(-142339, 100),),
+    "stagflation_1973_1974": (Fraction(-164437, 100), Fraction(-284635, 100)),
+}
+LOCAL_1973_FX = -1559  # W_FX ohne Umrechnung (-1558.616 bp)
+# W mit Obligationen 2022: Anleihen Schweiz -12.10 % in CHF, Rest umgerechnet
+ORACLE_CHF_2022_SBI = Fraction(-1270710, 1000)
+# vor d1chf2 (Obligationen = US-Katalogzelle umgerechnet), zur Nachvollziehbarkeit:
 ORACLE_CHF = {
     "dotcom_2000_2002": (Fraction(-1493985, 1000), Fraction(1723607, 1000)),
     "global_financial_crisis_2008": (Fraction(-972518, 1000), Fraction(2237891, 1000)),
@@ -81,11 +105,11 @@ def _seed(sf, rates):
         s.commit()
 
 
-def _bundle(sf):
+def _bundle(sf, weights=W_FX):
     from services.backtest_stress import StressFx, compute_stress_bundle
 
     with sf() as s:
-        return compute_stress_bundle(W, StressFx(s, "CHF"))
+        return compute_stress_bundle(weights, StressFx(s, "CHF"))
 
 
 def test_chf_mandate_with_real_usd_chf_rates_matches_hand_oracle(sf):
@@ -93,19 +117,63 @@ def test_chf_mandate_with_real_usd_chf_rates_matches_hand_oracle(sf):
     bundle = _bundle(sf)
     assert not bundle["unavailable_scenarios"]
     by_id = {sc["id"]: sc for sc in bundle["scenarios"]}
-    assert set(by_id) == set(ORACLE_CHF)
-    for sid, (cum, mdd) in ORACLE_CHF.items():
+    assert set(by_id) == set(ORACLE_CHF_FX)
+    for sid, (cum, mdd) in ORACLE_CHF_FX.items():
         assert abs(by_id[sid]["cumulative_return_bps"] - cum) <= Fraction(1, 2), sid
         assert abs(by_id[sid]["max_drawdown_bps"] - mdd) <= Fraction(1, 2), sid
         phases = [y["return_bps"] for y in by_id[sid]["annual_breakdown"]]
-        assert len(phases) == len(ORACLE_PHASES[sid])
-        for got, want in zip(phases, ORACLE_PHASES[sid]):
+        assert len(phases) == len(ORACLE_PHASES_FX[sid])
+        for got, want in zip(phases, ORACLE_PHASES_FX[sid]):
             assert abs(got - want) <= Fraction(1, 2), (sid, phases)
-    # USD-Zerfall 1973/74 ist entscheidend: in CHF fast zehnmal tiefer als lokal
-    assert by_id["stagflation_1973_1974"]["cumulative_return_bps"] < 9 * LOCAL_1973
+    # USD-Zerfall 1973/74 ist entscheidend: in CHF mehr als doppelt so tief wie lokal
+    assert by_id["stagflation_1973_1974"]["cumulative_return_bps"] < Fraction(25, 10) * LOCAL_1973_FX
     used = {(u["currency"], u["date"]) for u in bundle["fx_basis"]}
     assert ("USD", "1972-12-31") in used and ("USD", "2020-03-23") in used
     assert "in CHF umgerechnet, Währungsrisiko ungesichert" in bundle["currency_note"]
+
+
+# d1chf3 (H-354 B-1): Obligationen Schweiz je Phase in CHF (Modellreihe SNB,
+# Covid Phase 2 = Rest bis zur veroeffentlichten Jahresrendite 2020 von 0.90 %).
+MODEL_BONDS_BPS = {"global_financial_crisis_2008": (377, 918), "covid_2020": (-294, 396)}
+_WINDOWS = {"global_financial_crisis_2008": (("2007-12-31", "2008-12-31"), ("2008-12-31", "2009-12-31")),
+            "covid_2020": (("2019-12-31", "2020-03-23"), ("2020-03-23", "2020-12-31"))}
+
+
+def _oracle_with_chf_bonds(sid, bonds_bps):
+    """Eigene Rechnung mit Bruechen: USD-Klassen (1 + r) * FX_Ende / FX_Beginn - 1,
+    Obligationen Schweiz und Liquiditaet ohne Umrechnung."""
+    from core.stress_catalog import STRESS_CATALOG
+    cells = next(c for c in STRESS_CATALOG if c["id"] == sid)["annual_returns_bps"]
+    value = Fraction(1)
+    for cell, (a, b), bond in zip(cells, _WINDOWS[sid], bonds_bps):
+        fx = Fraction(USD_CHF[b], USD_CHF[a])
+        r = sum(Fraction(W[k], 10000) * ((1 + Fraction(cell[k], 10000)) * fx - 1)
+                for k in ("equities", "real_estate", "alternatives"))
+        r += Fraction(W["bonds"], 10000) * Fraction(bond, 10000)
+        r += Fraction(W["liquidity"], 10000) * Fraction(cell["liquidity"], 10000)
+        value *= 1 + r
+    return (value - 1) * 10000
+
+
+def test_chf_with_bonds_uses_swiss_bonds_2022_and_never_the_us_cell(sf):
+    """d1chf2 (H-354 P2-D): 40/30/10/10/10 in CHF -> 2022 mit Anleihen Schweiz
+    (-12.10 % in CHF); d1chf3: 2008/09 und Covid mit der Modellreihe, 2000-2002
+    und 1973/74 «nicht berechnet»."""
+    _seed(sf, USD_CHF)
+    bundle = _bundle(sf, W)
+    by_id = {sc["id"]: sc for sc in bundle["scenarios"]}
+    # d1chf3 (H-354 B-1): 2008/09 und Covid mit der Modellreihe Obligationen Schweiz
+    assert list(by_id) == ["global_financial_crisis_2008", "covid_2020", "bonds_crash_2022"]
+    sc = by_id["bonds_crash_2022"]
+    assert abs(sc["cumulative_return_bps"] - ORACLE_CHF_2022_SBI) <= Fraction(1, 2)
+    assert sc["cumulative_return_bps"] != round(ORACLE_CHF["bonds_crash_2022"][0])  # nicht die US-Zelle
+    assert {u["id"] for u in bundle["unavailable_scenarios"]} == {"dotcom_2000_2002", "stagflation_1973_1974"}
+    for sid, bonds in MODEL_BONDS_BPS.items():
+        want = _oracle_with_chf_bonds(sid, bonds)
+        got = by_id[sid]["cumulative_return_bps"]
+        assert abs(got - want) <= Fraction(1, 2), (sid, got, float(want))
+        assert got != round(ORACLE_CHF[sid][0])  # nicht die US-Zelle
+    assert {u["reason_code"] for u in bundle["unavailable_scenarios"]} == {"STRESS_REFERENCE_SERIES_MISSING"}
 
 
 def test_windows_without_rates_are_not_shown_never_flat(sf):

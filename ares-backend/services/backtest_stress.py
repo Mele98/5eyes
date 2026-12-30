@@ -13,6 +13,7 @@ KEINE Datenmodell-Änderungen. Reiner Service auf existierender TargetAllocation
 from __future__ import annotations
 
 from bisect import bisect_right
+from fractions import Fraction
 from datetime import date as Date
 from fractions import Fraction
 from typing import Any, Mapping
@@ -27,8 +28,12 @@ from core.customer_terms import (  # STRESS_RECOVERY_LABEL: Re-Export (H-292 BT-
     STRESS_RETURN_CURRENCY_BASIS,
     stress_source_note,
     STRESS_RECOVERY_LABEL,  # noqa: F401
+    STRESS_RECOVERY_STATUS_NOT_COMPUTED,
+    STRESS_REFERENCE_PROXY_SUFFIX,
+    SUB_ASSET_CLASS_LABELS,
     stress_recovery_status,
     stress_recovery_text,
+    stress_reference_series_missing_text,
 )
 from core.evidence import SCHEME_V1_ASCII, evidence_hash
 from core.presentation_rounding import format_bps_loss_pct, format_bps_signed_pct  # H-314 W4-1
@@ -45,7 +50,11 @@ from services.backtest_data import (  # H-314 W4-1 (E1/E2)
     EVENT_CAUSE_NO_SINGLE_SOURCE, EVENT_CAUSE_UNKNOWN, EVENT_OBSERVATION_RULE_VERSION, EVENT_UNKNOWN_TEXT,
     PRICE_SOURCE_PRIORITY_VERSION, load_event_closes, load_event_fx_full, price_source_key,
 )
+from services.backtest_data import reference_bucket_annual_bps  # d1chf2 (H-354 P2-D)
+from services.backtest_data import STRESS_BOND_MODEL, round_bps  # d1chf3 (H-354 B-1)
 from core import customer_terms as _terms  # H-314 W4-1: Texte der CHF-Ereignisse
+from core.customer_terms import STRESS_BOND_MODEL_NOTE, STRESS_BOND_MODEL_REST_NOTE  # d1chf3 (H-354 B-1)
+from core.customer_terms import STRESS_REFERENCE_MODEL_SUFFIX  # d1chf3 (H-354 B-1)
 from core.stress_chf_events import (
     CHF_EVENT_REFERENCE_CURRENCY,
     CHF_EVENT_WINDOWS,
@@ -92,7 +101,8 @@ def _compute_scenario_path(
             if w <= 0:
                 continue
             r = float(year_entry.get(bucket, 0) or 0) / 10000.0
-            ccy = STRESS_CATALOG_CURRENCY[bucket]
+            # d1chf2: Zelle aus der Reihe der Referenzwaehrung (bereits in ihr notiert).
+            ccy = (year_entry.get("return_currency") or {}).get(bucket) or STRESS_CATALOG_CURRENCY[bucket]
             if ccy != fx.reference_currency:
                 r = (1.0 + r) * fx.ratio(ccy, start, end) - 1.0
             portfolio_return += w * r
@@ -129,7 +139,11 @@ def _compute_scenario_path(
         },
         "annual_breakdown": years_in_period,
     }
-    out["recovery_status"] = stress_recovery_status(out)
+    if max_drawdown_bps > 0 and scenario.get("recovery_basis") != STRESS_RECOVERY_TOTAL_RETURN:
+        # D1-8 (H-328 P1-1): nur Kursindex belegt -> nicht berechnet.
+        out["recovery_status"] = STRESS_RECOVERY_STATUS_NOT_COMPUTED
+    else:
+        out["recovery_status"] = stress_recovery_status(out)
     out["recovery_text"] = stress_recovery_text(out)
     return out
 
@@ -176,6 +190,11 @@ class StressFx:
         self._tier = STRESS_FX_SOURCE_DAILY
         self._series, self._sources = self._tiers[self._tier]
         self.used: dict[tuple[str, str], dict] = {}
+
+    def reference_stress_catalog(self) -> dict | None:
+        """d1chf2: Referenzreihen-Zellen fuer das Optimierer-Panel (Duck-Type,
+        keine Kante Optimierer -> Backtest-Service)."""
+        return reference_stress_catalog(self.reference_currency)
 
     def _observed(self, series, ccy: str, iso: str) -> str | None:
         if ccy == "CHF":
@@ -261,9 +280,16 @@ def select_stress_fx_source(fx: Any, scenario: Mapping) -> dict | None:
     return select(scenario) if callable(select) else None
 
 
+# D1-8 (H-328 P1-1): Katalogwert der Erholungsdauer nur, wenn sie aus der
+# Gesamtrendite-Reihe des Referenzereignisses stammt (Katalogfeld
+# ``recovery_basis``); aus einem Kursindex -> None, Status «nicht berechnet».
+STRESS_RECOVERY_TOTAL_RETURN = "total_return"
+
+
 def _recovery_months(scenario: Mapping, max_drawdown_bps: int) -> int | None:
-    """Katalogwert nur bei Verlust und beobachteter Erholung (> 0 Monate)."""
-    if max_drawdown_bps <= 0:
+    """Katalogwert nur bei Verlust, beobachteter Erholung (> 0 Monate) und
+    Gesamtrendite-Basis des Referenzereignisses."""
+    if max_drawdown_bps <= 0 or scenario.get("recovery_basis") != STRESS_RECOVERY_TOTAL_RETURN:
         return None
     months = scenario.get("recovery_months")
     return int(months) if isinstance(months, int) and not isinstance(months, bool) and months > 0 else None
@@ -279,6 +305,133 @@ STRESS_REPLAY_SCOPE_LABEL = (
 )
 
 
+# d1chf2 (H-354 P2-D): Klassen, deren Stresszelle fuer die Referenzwaehrung
+# aus derselben Reihe kommt wie im Backtest (CHF: Obligationen = Anleihen
+# Schweiz, Referenzpaket). Immobilien bleiben hier Katalogwert (offener Punkt,
+# keine belegte Jahresreihe fuer die Katalogjahre).
+STRESS_REFERENCE_BUCKETS = ("bonds",)
+
+
+def stress_reference_overlays(weights_bps: Mapping[str, int], reference_currency: str) -> dict[str, dict]:
+    """Je gewichteter Klasse aus ``STRESS_REFERENCE_BUCKETS`` die Jahreswerte der
+    Referenzreihe (``reference_bucket_annual_bps``) -- leer fuer EUR/USD.
+    d1chf3 (H-354 B-1): dazu die kalibrierte Modellreihe derselben Klasse
+    (``model``: bp je Fenster), falls vorhanden; sonst ``None``."""
+    ref = str(reference_currency or "CHF").upper()
+    out = {}
+    for bucket in STRESS_REFERENCE_BUCKETS:
+        if int(weights_bps.get(bucket, 0) or 0) <= 0:
+            continue
+        found = reference_bucket_annual_bps(ref, bucket)
+        if found is not None:
+            model = STRESS_BOND_MODEL if (
+                STRESS_BOND_MODEL is not None and STRESS_BOND_MODEL["series_key"] == found["series_key"]) else None
+            out[bucket] = {**found, "currency": ref, "model": model}
+    return out
+
+
+def _reference_cell(overlay: Mapping, year: int, window: tuple[str, str],
+                    earlier: list[tuple[int, int, bool]]) -> tuple[int, dict, bool] | None:
+    """(bp, Quelle, modelliert?) einer Phase aus der Referenzreihe der Klasse,
+    sonst ``None``:
+
+    1. ganzes Kalenderjahr mit veroeffentlichtem Wert -> Indexwert;
+    2. Fenster der kalibrierten Modellreihe -> Modellwert;
+    3. letzte Phase eines Jahres mit Indexwert, dessen fruehere Phasen
+       modelliert sind -> Rest bis zum Jahreswert ((1 + Jahr) / Produkt - 1),
+       wie der Katalog die Covid-Erholung aus der Jahresrendite ableitet."""
+    name = SUB_ASSET_CLASS_LABELS[overlay["series_key"]]
+    proxy = {"name": name, "currency": overlay["currency"], "hedged": False}
+    annual = overlay["bps"].get(year)
+    if tuple(window) == (f"{year - 1:04d}-12-31", f"{year:04d}-12-31") and annual is not None:
+        return int(annual), {"proxy": {**proxy, "window": f"Kalenderjahr {year}"},
+                             "source": f"Referenzpaket {overlay['version']} {year}",
+                             "source_quality": "primary"}, False
+    model = overlay.get("model")
+    if not model:
+        return None
+    window_text = f"{window[0]} bis {window[1]}"
+    if tuple(window) in model["windows"]:
+        return int(model["windows"][tuple(window)]), {
+            "proxy": {**proxy, "window": window_text},
+            "source": f"Modellreihe {model['version']} {window_text}", "source_quality": "primary",
+            "note": STRESS_BOND_MODEL_NOTE}, True
+    same_year = [(bps, modelled) for y, bps, modelled in earlier if y == year]
+    if (annual is not None and window[1] == f"{year:04d}-12-31" and same_year
+            and all(modelled for _bps, modelled in same_year)):
+        product = Fraction(1)
+        for bps, _modelled in same_year:
+            product *= 1 + Fraction(bps, 10000)
+        rest = (1 + Fraction(int(annual), 10000)) / product - 1
+        return round_bps(rest), {
+            "proxy": {**proxy, "window": window_text},
+            "source": f"Referenzpaket {overlay['version']} {year} und Modellreihe {model['version']}",
+            "source_quality": "primary", "note": STRESS_BOND_MODEL_REST_NOTE}, True
+    return None
+
+
+def scenario_with_reference_series(scenario: Mapping, overlays: Mapping[str, Mapping]) -> dict | None:
+    """Kopie von ``scenario`` mit den Zellen der Referenzreihen; ``None``, wenn
+    eine Phase weder einen veroeffentlichten Jahreswert noch einen Wert der
+    kalibrierten Modellreihe hat (dann nicht berechnet -- nie die Katalogzelle
+    in Fremdwaehrung)."""
+    windows = fx_windows(scenario)
+    entries = []
+    earlier: dict[str, list[tuple[int, int, bool]]] = {b: [] for b in overlays}
+    for idx, entry in enumerate(scenario.get("annual_returns_bps", [])):
+        year = int(entry.get("year", 0))
+        cell = dict(entry)
+        sources = dict(entry.get("sources") or {})
+        currencies = dict(entry.get("return_currency") or {})
+        for bucket, overlay in overlays.items():
+            found = _reference_cell(overlay, year, tuple(windows[idx]), earlier[bucket])
+            if found is None:
+                return None
+            bps, source, modelled = found
+            earlier[bucket].append((year, int(bps), modelled))
+            cell[bucket] = int(bps)
+            currencies[bucket] = overlay["currency"]
+            sources[bucket] = source
+        cell["sources"], cell["return_currency"] = sources, currencies
+        entries.append(cell)
+    return {**dict(scenario), "annual_returns_bps": entries}
+
+
+def reference_stress_catalog(reference_currency: str, weights_bps: Mapping[str, int] | None = None) -> dict | None:
+    """d1chf2 (H-354 P2-D): EINE Definition der Stresszellen aus Referenzreihen
+    fuer Backtest-Stress (``compute_stress_bundle``) und Optimierer-Panel
+    (``convert_stress_scenarios`` ueber ``fx.reference_stress_catalog``).
+
+    ``weights_bps=None``: alle Klassen aus ``STRESS_REFERENCE_BUCKETS`` (der
+    Optimierer waehlt erst mit den Gewichten). ``None`` ohne Referenzreihe
+    (EUR/USD oder Klasse ungewichtet). Sonst: ersetzte Szenarien je Id
+    (``None`` = nicht berechnet), Waehrung je Klasse, Namen, Hinweise."""
+    ref = str(reference_currency or "CHF").upper()
+    weights = weights_bps if weights_bps is not None else {b: 1 for b in STRESS_REFERENCE_BUCKETS}
+    overlays = stress_reference_overlays(weights, ref)
+    if not overlays:
+        return None
+    names = [SUB_ASSET_CLASS_LABELS[o["series_key"]] for o in overlays.values()]
+    scenarios = {sc["id"]: scenario_with_reference_series(sc, overlays) for sc in _SCENARIOS}
+    used = [sc for sc in scenarios.values() if sc is not None]
+    modelled = {b for b in overlays for sc in used for e in sc["annual_returns_bps"]
+                if "Modellreihe" in str(((e.get("sources") or {}).get(b) or {}).get("source", ""))}
+    proxy_names = {**STRESS_CATALOG_PROXY_NAMES, **{
+        b: (f"{SUB_ASSET_CLASS_LABELS[o['series_key']]}, {STRESS_REFERENCE_PROXY_SUFFIX.format(ccy=o['currency'])}"
+            + (f"; {STRESS_REFERENCE_MODEL_SUFFIX}" if b in modelled else ""))
+        for b, o in overlays.items()}}
+    return {
+        "buckets": tuple(overlays),
+        "overlays": overlays,
+        "series_names": names,
+        "scenarios": scenarios,
+        "catalog_currency": {**STRESS_CATALOG_CURRENCY, **{b: o["currency"] for b, o in overlays.items()}},
+        "proxy_names": proxy_names,
+        "source_note": stress_source_note(used, proxy_names),
+        "missing_message": stress_reference_series_missing_text(names, ref),
+    }
+
+
 def compute_stress_bundle(weights_bps: Mapping[str, int], fx: StressFx) -> dict:
     """Stress-Replay einer Bucket-Gewichtung in der Referenzwaehrung von ``fx``.
 
@@ -290,7 +443,25 @@ def compute_stress_bundle(weights_bps: Mapping[str, int], fx: StressFx) -> dict:
     unavailable: list[dict] = []
     fx_sources: list[tuple[str, str]] = []
     bundle_used: dict[tuple[str, str], dict] = {}
-    for scenario in _SCENARIOS:
+    reference_currency = str(getattr(fx, "reference_currency", None) or "CHF").upper()
+    ref_catalog = reference_stress_catalog(reference_currency, weights_bps)
+    overlays = ref_catalog["overlays"] if ref_catalog else {}
+    overlay_names = ref_catalog["series_names"] if ref_catalog else []
+    used_catalog: list[dict] = []
+    reference_missing: list[dict] = []
+    for catalog_scenario in _SCENARIOS:
+        scenario = catalog_scenario
+        if ref_catalog:
+            scenario = ref_catalog["scenarios"][catalog_scenario["id"]]
+            if scenario is None:
+                reference_missing.append({
+                    "id": catalog_scenario["id"], "label": catalog_scenario["label"],
+                    "period": catalog_scenario["period"],
+                    "reason_code": ReasonCode.STRESS_REFERENCE_SERIES_MISSING,
+                    "message": ref_catalog["missing_message"],
+                })
+                continue
+        used_catalog.append(scenario)
         # Codex C-H333-06: eigene Verwendungsliste je Aufruf UND Szenario -- nie
         # Eintraege einer frueheren Rechnung derselben Instanz (A/B, B/A).
         reset_stress_fx_usage(fx)
@@ -318,12 +489,23 @@ def compute_stress_bundle(weights_bps: Mapping[str, int], fx: StressFx) -> dict:
                 ),
                 "message": exc.message,
             })
-    return {
+    catalog_currency = ref_catalog["catalog_currency"] if ref_catalog else None
+    proxy_names = ref_catalog["proxy_names"] if ref_catalog else None
+    out = {
         "scenarios": scenarios,
-        "unavailable_scenarios": unavailable,
-        **stress_currency_context(fx.reference_currency, unavailable, fx_sources or None),
+        "unavailable_scenarios": unavailable + reference_missing,
+        **stress_currency_context(
+            reference_currency, unavailable, fx_sources or None,
+            catalog=used_catalog if overlays else None, proxy_names=proxy_names,
+            catalog_currency=catalog_currency,
+            reference_unavailable=([u["label"] for u in reference_missing], overlay_names)),
         "fx_basis": [bundle_used[k] for k in sorted(bundle_used)],
     }
+    if overlays:
+        # d1chf2: Herkunft der ersetzten Stresszellen (gebunden mit dem Ergebnis).
+        out["reference_series"] = {b: {"series_key": o["series_key"], "version": o["version"],
+                                       "currency": o["currency"]} for b, o in overlays.items()}
+    return out
 
 
 # --- H-314 W4-1: CHF-historische Ereignisse E1/E2 (datengetrieben) ----------
@@ -744,7 +926,10 @@ def _bundle_with_warning(bundle: dict) -> dict:
 
 
 def stress_currency_context(reference_currency: str, unavailable: list[dict] = (),
-                            fx_sources: list[tuple[str, str]] | None = None) -> dict:
+                            fx_sources: list[tuple[str, str]] | None = None, *,
+                            catalog: list[dict] | None = None, proxy_names: Mapping | None = None,
+                            catalog_currency: Mapping | None = None,
+                            reference_unavailable=None) -> dict:
     """H-306 AUD-BT-11 / Rest 1: Waehrungsbasis der Szenariozahlen. Die
     Katalogwerte sind in die Referenzwaehrung umgerechnet (ungesichert);
     ``unavailable`` sind die mangels Kursen nicht ausgewiesenen Szenarien.
@@ -754,16 +939,21 @@ def stress_currency_context(reference_currency: str, unavailable: list[dict] = (
     # H-317: Datengrundlage (Proxy je Anlageklasse, Sekundaerquellen, Ableitungen,
     # Erholungsdefinition) haengt am Waehrungshinweis, den jeder Stress-Kanal
     # (App, PDF, A/B, Depotcheck, Beratungsbericht) bereits zeigt.
-    source_note = stress_source_note(_SCENARIOS, STRESS_CATALOG_PROXY_NAMES)
+    # d1chf2 (H-354 P2-D): mit Referenzreihen der Katalog der gerechneten
+    # Szenarien, ihre Notierungswaehrung und Bezeichnung (sonst der Katalog).
+    used = catalog if catalog is not None else _SCENARIOS
+    names = proxy_names if proxy_names is not None else STRESS_CATALOG_PROXY_NAMES
+    currencies = dict(catalog_currency if catalog_currency is not None else STRESS_CATALOG_CURRENCY)
+    source_note = stress_source_note(used, names)
     return {
         "reference_currency": ccy,
         "scenario_return_currency": STRESS_RETURN_CURRENCY_BASIS,
         "currency_converted": True,
-        "catalog_currency": dict(STRESS_CATALOG_CURRENCY),
+        "catalog_currency": currencies,
         "source_note": source_note,
         "currency_note": stress_note(
-            ccy, STRESS_CATALOG_CURRENCY, _SCENARIOS, STRESS_CATALOG_PROXY_NAMES,
-            [u["label"] for u in unavailable], fx_sources),
+            ccy, currencies, used, names,
+            [u["label"] for u in unavailable], fx_sources, reference_unavailable=reference_unavailable),
     }
 
 

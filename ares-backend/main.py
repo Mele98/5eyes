@@ -189,14 +189,18 @@ async def lifespan(app: FastAPI):
         logger.warning('Tax-Plugin-Discovery skipped due to error: %s', exc)
     try:
         from database import SessionLocal
-        from services.tax.parameters import seed_default_tax_parameter_sets
+        # d1chf2 (H-354 P2-C): Steuerparameter UND Jahresrenditen aus dem
+        # Referenzpaket (Schweizer Anleihen) -- bestehende CHF-Mandate rechnen
+        # nach dem Update ohne manuellen Backfill.
+        from services.reference_data_seed import seed_reference_data
 
         if plan.seed_reference_data:  # Serverprofil: seedet nur der Migrator
             with SessionLocal() as db:
-                seed_default_tax_parameter_sets(db)
+                seeded = seed_reference_data(db)
                 db.commit()
+            logger.info('Referenzdaten: %s', seeded.get('reference_annual_returns'))
     except Exception as exc:  # noqa: BLE001 - reference seed must not stop boot
-        logger.warning('Tax-Parameter-Seed skipped due to error: %s', exc)
+        logger.warning('Referenzdaten-Seed skipped due to error: %s', exc)
     # H-865-2 (Pruefrunde #865): leichte Startpruefung der Audit-Kette.
     # Blockiert den Start bewusst NICHT (Verfuegbarkeit, Begruendung in
     # services/audit.py::run_startup_audit_chain_check); ein Bruch wird als

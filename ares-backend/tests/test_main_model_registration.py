@@ -500,10 +500,15 @@ GOLDEN_SORTED_TABLES_SHA256 = "c6bd25e5fcfea993dcdd595aa6b56de9b50d4aef775823d68
 # A1184b P2-B: neuer Pfad GET /nav-history/v1/terms (Bezeichnungen der
 # Auswahlfelder aus customer_terms; api/openapi.json: 28 hinzugefuegte Zeilen,
 # 0 entfernte; TS-Typen per gen-api-types). Vorher c2127b05...eaeb9.
-# Integration 4d (+ #1190/#1176/#1184): nachgemessen (Felder aller Seiten, keine entfernt;
+# D1-8 (H-328 P1-1): DriftResult.unavailable_reason (optional, Text aus
+# customer_terms); kein Pfad, kein Feld entfernt (Feld-Diff api/openapi.json:
+# 11 hinzugefuegte, 0 entfernte Zeilen; export_openapi.py; TS-Typen per
+# gen-api-types). Vorher 68a8ed40...f479.
+# Integration 4d (+ #1190/#1176/#1184/#1186): nachgemessen (Felder aller Seiten, keine entfernt;
 # api/openapi.json = export_openapi.py ohne Drift, openapi.ts per check:api-types aktuell).
-# Vorher 6b56c63a...ad5c8 (int4c + #1176) bzw. 2046a669...b504 (#1184).
-GOLDEN_OPENAPI_SHA256 = "1f9c8ff93162c4c7b4711f0a2e9ee70f48ccb8603d15d6b9cc26b969fc791ab1"
+# Vorher 6b56c63a...ad5c8 (int4c + #1176) bzw. 2046a669...b504 (#1184); nach #1184
+# 1f9c8ff9...1ab1, dazu #1186 (e287b851...c62a).
+GOLDEN_OPENAPI_SHA256 = "6e78710324264618cd1b17cd2fca6fcd635dc9b3393b9115e3863209970c8ff2"
 
 _PROBE = """
 import hashlib, json

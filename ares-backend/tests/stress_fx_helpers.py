@@ -24,8 +24,33 @@ class _IdentityFx:
     def ratio(self, ccy: str, start: str, end: str) -> float:  # noqa: ARG002
         return 1.0
 
+    def reference_stress_catalog(self):
+        # wie StressFx: Referenzreihen-Zellen fuer das Optimierer-Panel (d1chf2)
+        from services.backtest_stress import reference_stress_catalog
+        return reference_stress_catalog(self.reference_currency)
+
 
 IDENTITY_FX = _IdentityFx()
+
+
+class _IdentityFxUsd(_IdentityFx):
+    """d1chf2 (H-354 P2-D): Katalog-Arithmetik in der Katalogwaehrung.
+
+    Fuer eine CHF-Referenz rechnet der Stress die Obligationen mit der
+    Schweizer Reihe des Backtests (nur Jahre mit Wert, sonst «nicht
+    berechnet»). Tests, die die Katalogwerte selbst pruefen, rechnen deshalb
+    mit Referenz USD (= Katalogwaehrung) und Kursverhaeltnis 1."""
+
+    reference_currency = "USD"
+
+
+IDENTITY_FX_USD = _IdentityFxUsd()
+
+# Szenarien, die fuer ein CHF-Mandat mit Obligationen ohne Schweizer Reihe
+# «nicht berechnet» sind. d1chf3 (H-354 B-1): 2008/09 und Covid rechnen mit der
+# kalibrierten Modellreihe (SNB); 2000-2002 (Kategorienrenditen erst ab
+# 29.12.2000) und 1973/74 (vor den SNB-Tagesreihen) bleiben ohne Reihe.
+CHF_BOND_UNBACKED_SCENARIOS = frozenset({"dotcom_2000_2002", "stagflation_1973_1974"})
 
 
 def stress_window_dates() -> list[str]:

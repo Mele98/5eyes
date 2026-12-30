@@ -250,11 +250,16 @@ class StressScenarioSet:
     years: Mapping[str, tuple[int, ...]] = None  # type: ignore[assignment]
     unavailable: tuple[dict, ...] = ()
     fx_basis: tuple[dict, ...] = ()
+    # d1chf2 (H-354 P2-D): Szenarien mit den Referenzreihen der Klassen
+    # ``buckets`` (CHF: Obligationen = Anleihen Schweiz, wie im Backtest).
+    # Gilt, sobald eine dieser Klassen gewichtet ist: ``scenarios`` ersetzt die
+    # Pfade, ``missing`` (Name -> Grund) ist «nicht berechnet».
+    reference: Mapping | None = None
 
 
-def _catalog_meta(name: str) -> dict:
+def _catalog_meta(name: str, note: str | None = None) -> dict:
     # H-317: Datengrundlage wie im Backtest-Stress (Panel zeigt sie unter der Tabelle).
-    note = stress_source_note(STRESS_CATALOG, STRESS_CATALOG_PROXY_NAMES)
+    note = note or stress_source_note(STRESS_CATALOG, STRESS_CATALOG_PROXY_NAMES)
     for sc in STRESS_CATALOG:
         if sc["id"] == name:
             return {"label": sc["label"], "period": scenario_period(sc), "source_note": note}  # H-311 WM-03
@@ -272,9 +277,15 @@ def convert_stress_scenarios(fx) -> StressScenarioSet:
     # Instanz traegt sonst die Kurse frueherer Rechnungen mit); nur Kurse
     # ausgewiesener Szenarien gehoeren zur Kursbasis.
     used: dict = {}
+    # d1chf2 (H-354 P2-D): dieselben Referenzreihen-Zellen wie der Backtest-Stress.
+    ref_source = getattr(fx, "reference_stress_catalog", None)
+    ref_catalog = ref_source() if callable(ref_source) else None
+    ref_paths: dict[str, np.ndarray] = {}
     for scenario in STRESS_CATALOG:
         name = scenario["id"]
         path = _catalog_factor_path(scenario)
+        overlaid = ref_catalog["scenarios"].get(name) if ref_catalog else None
+        ref_path = _catalog_factor_path(overlaid) if overlaid is not None else None
         if hasattr(fx, "used"):
             fx.used = {}
         # H-317b: eine Kursquelle je Szenario (wie compute_stress_bundle; Duck-Type,
@@ -288,6 +299,8 @@ def convert_stress_scenarios(fx) -> StressScenarioSet:
                     ccy = STRESS_CATALOG_CURRENCY[bucket]
                     if ccy != ref:
                         path[i, j] = path[i, j] * float(fx.ratio(ccy, start, end))
+                    if ref_path is not None and ref_catalog["catalog_currency"][bucket] != ref:
+                        ref_path[i, j] = ref_path[i, j] * float(fx.ratio(ccy, start, end))
         except DomainError as exc:
             unavailable.append({
                 "scenario_name": name,
@@ -301,14 +314,26 @@ def convert_stress_scenarios(fx) -> StressScenarioSet:
             })
             continue
         converted[name] = path
+        if ref_path is not None:
+            ref_paths[name] = ref_path
         years[name] = tuple(int(e["year"]) for e in scenario["annual_returns_bps"])
         used.update(getattr(fx, "used", None) or {})
+    reference = None
+    if ref_catalog:
+        reference = {
+            "buckets": tuple(ref_catalog["buckets"]),
+            "scenarios": ref_paths,
+            "missing": {n: ref_catalog["missing_message"] for n, sc in ref_catalog["scenarios"].items()
+                        if sc is None},
+            "source_note": ref_catalog["source_note"],
+        }
     return StressScenarioSet(
         reference_currency=ref,
         scenarios=converted,
         years=years,
         unavailable=tuple(unavailable),
         fx_basis=tuple(used[k] for k in sorted(used)),
+        reference=reference,
     )
 
 
@@ -337,21 +362,39 @@ def evaluate_stress_set(
     if stress_set is None:
         return None
     years = stress_set.years or {}
-    annual = {n: _annual_factor_path(p, years.get(n)) for n, p in stress_set.scenarios.items()}
-    results = evaluate_stress_scenarios(**evaluate_kwargs, scenarios=annual)
     weights = np.asarray(evaluate_kwargs["weights"], dtype=np.float64).reshape(N_BUCKETS)
+    ref = stress_set.reference
+    use_ref = bool(ref) and any(weights[BUCKET_ORDER.index(b)] > 0 for b in ref["buckets"])
+    paths = dict(stress_set.scenarios)
+    missing: dict[str, str] = {}
+    note = None
+    if use_ref:
+        missing = {n: m for n, m in ref["missing"].items() if n in paths}
+        paths = {n: ref["scenarios"].get(n, p) for n, p in paths.items() if n not in missing}
+        note = ref["source_note"]
+    annual = {n: _annual_factor_path(p, years.get(n)) for n, p in paths.items()}
+    results = evaluate_stress_scenarios(**evaluate_kwargs, scenarios=annual)
     ccy = stress_set.reference_currency
     payload = {}
     for name, entry in stress_results_to_dict(results).items():
         # Portfolio-Kennzahlen auf den Katalogphasen wie der Backtest-Stress
         # (Tiefpunkt innerhalb 2020 sichtbar); gleiche Krise = gleiche Zahl.
-        dd, cum = _portfolio_index_metrics(weights, np.asarray(stress_set.scenarios[name]))
+        dd, cum = _portfolio_index_metrics(weights, np.asarray(paths[name]))
         payload[name] = {**entry, "max_drawdown_bps": dd, "cumulative_return_bps": cum,
-                         **_catalog_meta(name), "available": True,
+                         **_catalog_meta(name, note), "available": True,
                          "reference_currency": ccy, "currency_converted": True}
+    for name, message in missing.items():
+        # d1chf2: Referenzreihe ohne Wert -> nicht berechnet (nie die Katalogzelle)
+        payload[name] = {
+            "scenario_name": name, "reason_code": ReasonCode.STRESS_REFERENCE_SERIES_MISSING,
+            "message": message, **_catalog_meta(name, note), "available": False,
+            "reference_currency": ccy, "currency_converted": False,
+        }
     for item in stress_set.unavailable:
+        if item["scenario_name"] in missing:
+            continue  # wie compute_stress_bundle: fehlende Referenzreihe vor Kursgrund
         payload[item["scenario_name"]] = {
-            **item, **_catalog_meta(item["scenario_name"]), "available": False,
+            **item, **_catalog_meta(item["scenario_name"], note), "available": False,
             "reference_currency": ccy, "currency_converted": False,
         }
     order = list(STRESS_SCENARIOS)

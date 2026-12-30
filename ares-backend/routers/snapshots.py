@@ -3,6 +3,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
+from core.customer_terms import DRIFT_UNAVAILABLE_TEXTS
 from database import annual_returns_release_required, get_db
 from services.auth import get_current_user, get_mandate_for_user_or_404, require_advisor
 from services.audit import log
@@ -188,7 +189,7 @@ def get_drift(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    _get_mandate(mandate_id, db, current_user)
+    mandate = _get_mandate(mandate_id, db, current_user)
 
     snapshot = (
         db.query(StrategySnapshot)
@@ -207,9 +208,12 @@ def get_drift(
     snapshot_year = int(snapshot.snapshot_date[:4])
     current_year = datetime.now(timezone.utc).year
 
+    # D1-8 (H-328 P1-1): nur Hauptreihen (Sub-Anlageklassen ueberschrieben
+    # frueher still die Hauptreihe ihrer Klasse).
     returns_query = db.query(AssetClassAnnualReturn).filter(
         AssetClassAnnualReturn.year >= snapshot_year,
         AssetClassAnnualReturn.year < current_year,
+        AssetClassAnnualReturn.sub_asset_class.is_(None),
     )
     if annual_returns_release_required():
         # N-935R-03 (ROL-b): in Produktion/EXE nie Jahresrenditen aus dem
@@ -225,6 +229,13 @@ def get_drift(
         if row.year not in returns_by_year:
             returns_by_year[row.year] = {}
         returns_by_year[row.year][row.asset_class] = row.return_bps
+
+    # D1-8: Waehrung, Basis und Jahresende wie im Backtest, ohne Umrechnung
+    # -> sonst fail-closed (keine Drift, Grund benannt).
+    unavailable = _drift_unavailable_cause(
+        returns_rows, returns_by_year, str(getattr(mandate, "base_currency", None) or "CHF"))
+    if unavailable is not None:
+        returns_by_year = {}
 
     has_drift_data = len(returns_by_year) > 0
     sorted_years = sorted(returns_by_year.keys())
@@ -303,4 +314,29 @@ def get_drift(
         chart_spi_proxy=chart_spi,
         chart_conservative=chart_cons,
         has_drift_data=has_drift_data,
+        unavailable_reason=DRIFT_UNAVAILABLE_TEXTS[unavailable] if unavailable else None,
     )
+
+
+# D1-8: belegte Renditebasen (Gesamtrendite bzw. modellierter Geldmarktertrag).
+_DRIFT_BASES = ("TR", "MODEL_ACCRUAL")
+
+
+def _drift_unavailable_cause(rows, returns_by_year, currency: str) -> str | None:
+    """Grund (Schluessel von ``DRIFT_UNAVAILABLE_TEXTS``) oder ``None``."""
+    if not rows:
+        return None
+    years = sorted(returns_by_year)
+    if years != list(range(years[0], years[0] + len(years))) or any(
+            set(returns_by_year[y]) != set(ASSET_CLASSES) for y in years):
+        return "incomplete"
+    for row in rows:
+        if str(row.return_currency or "").upper() != currency.upper():
+            return "currency"
+    for row in rows:
+        if str(row.return_basis or "").upper() not in _DRIFT_BASES:
+            return "basis"
+    for row in rows:
+        if str(row.source or "").startswith("backfill:") and not str(getattr(row, "calendar_version", None) or "").strip():
+            return "year_end_unproven"
+    return None

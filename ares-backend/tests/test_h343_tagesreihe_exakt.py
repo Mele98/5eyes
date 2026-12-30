@@ -24,7 +24,7 @@ import pytest
 
 from tests import test_h292_bt01_backtest_fx as _bt01
 from tests.test_h292_bt01_backtest_fx import _mandate, _run, sf  # noqa: F401
-from tests.test_h328_daily_provenance import BONDS, DAYS3, TR_PROV
+from tests.test_h328_daily_provenance import BONDS, DAYS3, EQUITY, TR_PROV  # noqa: F401
 from tests.test_h337_tagesreihe_auflagen import DE, LIQ, SNB, SNB_DAYS, _fx, _put
 
 GLD, FUT = "GLD", "GC=F"  # GLD steht auf der Positivliste, der Future GC=F nicht
@@ -213,7 +213,7 @@ def test_fx_leg_threshold_daily_path_historic_combinations_and_both_borders(tmp_
     seen = []
     for i, SF in _fresh_dbs(tmp_path, len(FX_CASES)):
         base, ccy, quotes = FX_CASES[i]
-        mid = _mandate(SF, base_currency=base, weights=BONDS)
+        mid = _mandate(SF, base_currency=base, weights=EQUITY)  # D1-8: Aktienreihe, alle Reihen gleich
         for cls in DE:
             _put(SF, cls, [(d, 10000, 10000) for d in SNB_DAYS], source="backfill:X", currency=ccy, **TR_PROV)
         for c, rates in quotes.items():

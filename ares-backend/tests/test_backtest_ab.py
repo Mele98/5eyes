@@ -46,7 +46,7 @@ from models.profiling import RiskAssessment, RiskAssessmentAnswer
 from models.users import User
 from services.backtest_ab import run_ab_backtest, BUCKETS
 from services.portfolio_engine import ensure_runtime_reference_data
-from tests.stress_fx_helpers import seed_flat_stress_fx  # noqa: E402  (H-306 Rest 1)
+from tests.stress_fx_helpers import CHF_BOND_UNBACKED_SCENARIOS, seed_flat_stress_fx  # noqa: E402  (H-306 Rest 1)
 
 
 def _now() -> str:
@@ -210,14 +210,13 @@ def test_run_ab_backtest_returns_full_diff_structure(session_factory):
         assert sum(view["weights_bps"].values()) == 10000
         assert view["expected_return_bps"] >= 0
         assert view["expected_volatility_bps"] > 0
-        assert len(view["stress_scenarios"]) == 5
-        assert {s["id"] for s in view["stress_scenarios"]} == {
-            "dotcom_2000_2002",
-            "global_financial_crisis_2008",
-            "covid_2020",
-            "bonds_crash_2022",
-            "stagflation_1973_1974",
-        }
+        # d1chf2 (H-354 P2-D): CHF-Mandat mit Obligationen -> nur Szenarien mit der
+        # Schweizer Anleihenreihe; die uebrigen Szenarien sind mit Grund
+        # «nicht berechnet» (vorher: alle 5 mit der US-Reihe).
+        # d1chf3 (B-1): 2008/09 und Covid mit der Modellreihe Obligationen Schweiz.
+        assert [s["id"] for s in view["stress_scenarios"]] == ["global_financial_crisis_2008", "covid_2020", "bonds_crash_2022"]
+        assert {u["id"]: u["reason_code"] for u in view["stress_unavailable_scenarios"]} == {
+            sid: "STRESS_REFERENCE_SERIES_MISSING" for sid in CHF_BOND_UNBACKED_SCENARIOS}
 
     # Bucket-Diff: Equity hat sich um ~+1000 bps verschoben, Bonds um -1000
     bd = result["buckets_diff"]
@@ -240,8 +239,8 @@ def test_run_ab_backtest_returns_full_diff_structure(session_factory):
         assert view["ter_status"] == "not_bound"
         assert view["ter_reason"] == "keine Produktauswahl gebunden"
 
-    # Stress-Diff: 5 Szenarien
-    assert len(result["stress_diff"]) == 5
+    # Stress-Diff: CHF mit Obligationen ohne 2000-2002 und 1973/74 (d1chf2: nur 2022; d1chf3: Modellreihe)
+    assert [sc["id"] for sc in result["stress_diff"]] == ["global_financial_crisis_2008", "covid_2020", "bonds_crash_2022"]
     for sc in result["stress_diff"]:
         assert "id" in sc and "label" in sc and "period" in sc
         assert "a_cumulative_return_bps" in sc
@@ -336,9 +335,9 @@ def test_run_ab_backtest_does_not_create_target_allocation(session_factory):
 
 def test_compute_stress_for_weights_matches_existing_engine():
     from services.backtest_stress import compute_stress_for_weights
-    from tests.stress_fx_helpers import IDENTITY_FX
+    from tests.stress_fx_helpers import IDENTITY_FX_USD
     weights = {"equities": 6000, "bonds": 3000, "real_estate": 500, "alternatives": 0, "liquidity": 500}
-    scenarios = compute_stress_for_weights(weights, IDENTITY_FX)
+    scenarios = compute_stress_for_weights(weights, IDENTITY_FX_USD)  # d1chf2: Katalogwaehrung
     assert len(scenarios) == 5
     # Sanity: Dotcom + GFC -> negativ, Covid -> leicht positiv (durch Erholung)
     by_id = {s["id"]: s for s in scenarios}
@@ -382,7 +381,7 @@ def test_covid_2020_scenario_preserves_original_full_year_net_outcome():
     zu verifizierende) Jahresend-Nettoergebnis NICHT veraendern -- nur der
     zuvor unsichtbare Tiefpunkt innerhalb des Jahres wird jetzt erfasst."""
     from services.backtest_stress import compute_stress_for_weights
-    from tests.stress_fx_helpers import IDENTITY_FX
+    from tests.stress_fx_helpers import IDENTITY_FX_USD as IDENTITY_FX  # d1chf2: Katalogwaehrung
     cases = [
         # H-317: belegte Jahresrenditen 2020 der Proxy-Reihen (Phase 2 daraus abgeleitet);
         # vorher 1500/750/-800/700/-10.

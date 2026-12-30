@@ -211,8 +211,10 @@ EXPECTED_WITHOUT_VENUE = {
     ("bloomberg", "LF98TRUU Index"), ("bloomberg", "JPEIDIVR Index"), ("bloomberg", "FNERTR Index"),
     ("yfinance", "GC=F"),  # H-345: xauusd und XAU Curncy entfernt (Schlusszeit unbelegt)
     ("yfinance", "BTC-USD"), ("bloomberg", "XBT Curncy"), ("bloomberg", "LPX50TR Index"),
-    ("bloomberg", "SSARON Index"), ("bloomberg", "SF0001M Index"),
+    # d1chf2 (H-354 P1-B): SSARON/SF0001M aus der Liquiditaet CHF entfernt.
     ("yfinance", "^IRX"), ("bloomberg", "USGG3M Index"),
+    # D1-8: SARON ueber Kalendertage (31.12.-31.12.), kein Handelskalender noetig.
+    ("snb", "zirepo/D0(H0)"),
 }
 
 

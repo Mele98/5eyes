@@ -50,7 +50,7 @@ from services.portfolio_engine import ensure_runtime_reference_data
 from tests.risk_fixture_helpers import derive_current_risk_fields
 
 
-from tests.stress_fx_helpers import seed_flat_stress_fx  # noqa: E402  (H-306 Rest 1)
+from tests.stress_fx_helpers import CHF_BOND_UNBACKED_SCENARIOS, seed_flat_stress_fx  # noqa: E402  (H-306 Rest 1)
 
 
 @pytest.fixture()
@@ -1338,8 +1338,13 @@ def test_stress_replay_returns_foundation_scenarios_from_current_ta(session_fact
     sr = report["stress_replay"]
     assert sr["data_pending"] is False
     assert sr["weights_bps"]["equities"] == 5500
-    assert len(sr["scenarios"]) == 5
-    assert any("Dotcom" in scenario["label"] for scenario in sr["scenarios"])
+    # d1chf2 (H-354 P2-D): CHF-Mandat mit Obligationen -> nur Szenarien mit
+    # Schweizer Anleihenreihe; d1chf3 (B-1): 2008/09 und Covid mit der
+    # Modellreihe, 2000-2002 und 1973/74 mit Grund, ohne Zahl.
+    assert [scenario["id"] for scenario in sr["scenarios"]] == ["global_financial_crisis_2008", "covid_2020", "bonds_crash_2022"]
+    assert {u["id"]: u["reason_code"] for u in sr["unavailable_scenarios"]} == {
+        sid: "STRESS_REFERENCE_SERIES_MISSING" for sid in CHF_BOND_UNBACKED_SCENARIOS}
+    assert any("Dotcom" in u["label"] for u in sr["unavailable_scenarios"])
     first = sr["scenarios"][0]
     assert {
         "id", "label", "period", "cumulative_return_bps",
@@ -1404,7 +1409,7 @@ def test_ab_backtest_returns_policy_diff_from_current_and_comparison_policy(sess
     assert ab["policy_a"]["is_current"] is False
     assert ab["policy_b"]["is_current"] is True
     assert len(ab["buckets_diff"]) == 5
-    assert len(ab["stress_diff"]) == 5
+    assert [row["id"] for row in ab["stress_diff"]] == ["global_financial_crisis_2008", "covid_2020", "bonds_crash_2022"]  # d1chf3: CHF mit Obligationen
     assert sum(row["a_bps"] for row in ab["buckets_diff"]) == 10000
     assert sum(row["b_bps"] for row in ab["buckets_diff"]) == 10000
     assert any(row["delta_bps"] != 0 for row in ab["buckets_diff"])

@@ -260,7 +260,9 @@ def test_scan_ignores_docstrings_and_finds_path_segments(tmp_path, monkeypatch):
 def test_old_build_script_would_be_red():
     """Gegenprobe: ohne die neue Liste meldet die Pruefung genau die zwei Dateien."""
     script = _script_source()
-    old = script.replace("[...privacyConfigFiles, ...releasePolicyFiles]", "privacyConfigFiles")
+    # d1chf2: die Schleife fuehrt zusaetzlich das Referenzpaket (bleibt in der Gegenprobe)
+    old = script.replace("[...privacyConfigFiles, ...releasePolicyFiles, ...referenceDataFiles]",
+                         "[...privacyConfigFiles, ...referenceDataFiles]")
     assert old != script
     packaged = packaged_data_files(old)
     missing = sorted(

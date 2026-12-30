@@ -201,7 +201,7 @@ Jede Katalogzeile trägt ihre Instrumentart (`instrument_kind`: ETF, Index, Term
 - Bloomberg Global Aggregate CHF hedged;
 - US HY, EM-Anleihen;
 - FTSE Nareit;
-- XBT, SF0001M.
+- XBT. (SF0001M ist seit d1chf2 nicht mehr im Katalog: CHF-Geldmarkt = SARON der SNB für alle Firmen.)
 
 **Private Equity mit Bloomberg** (H-345 N8): LPX 50 TR (EUR) passt nicht zu «Private Equity USD» und wird nie gerechnet; die Reihe wechselt deshalb auf PSP (USD, Kurse ab 2006, Jahresrenditen ab 2007), 1999–2006 gesperrt (bisher aus LPX 50 TR in EUR). Das ist eine Methodikänderung gegenüber dem bisherigen Stand und wird hier offen ausgewiesen.
 
@@ -219,3 +219,67 @@ Bisher sprang der Backfill dort auf den ETF. Diese Methodikänderung wird nicht 
 Zinssatzreihen (SARON, 1M-Satz, T-Bill-Diskont) haben einen eigenen Fixing-Kalender. Für sie fehlen eine eigene Fixing-Regel (Fixing-Tag, Publikationszeit) und die Zinsabgrenzung nach Marktkonvention. Bis dahin werden sie gesperrt.
 
 Weggefallene Jahre lassen sich nur wiederherstellen, indem man den Kalender des Platzes bzw. Index in `services/trading_calendar.py` hinterlegt und gegen eine Referenz prüft. Geraten wird nie.
+
+## Referenzwerte Schweizer Anleihen (d1chf2, H-354): Jahrespflege
+
+Die Jahresrenditen der Schweizer Anleihen (Investment Grade, Gesamtrendite) stammen aus den veröffentlichten Jahreskennzahlen des Indexanbieters. Sie stehen im versionierten Referenzpaket `ares-backend/config/reference_returns_sbi_aaa_bbb_tr.json`, nicht im Code.
+
+Massgebend ist die veröffentlichte Jahresrendite (eine Nachkommastelle, ±5 bp). Der veröffentlichte Indexstand hat ebenfalls eine Nachkommastelle und ist damit gröber (etwa ±4 bp je Stand). Er dient nur der Konsistenzprüfung.
+
+**Jährlich (nach der Veröffentlichung Anfang Januar):**
+
+1. Das neue Jahr mit Wert, Stand, Fundstelle (Titel, Datum, Stelle), Wortlaut und Abrufdatum eintragen. `version` erhöhen.
+2. Den Hash-Pin in `tests/test_d1chf2_reference_package.py` nachführen. Die Review im Pull Request ist die zweite Prüfung (vier Augen).
+3. Nach dem Deploy übernimmt der Start den neuen Wert; ein Backfill ist nicht nötig.
+
+**Fundstellen (Abruf 29.12.2026):**
+
+| Jahr | Fundstelle |
+|---|---|
+| 2014 | https://www.six-group.com/dam/download/media/press-releases/2015/0105-e-keyfigures-2014.pdf |
+| 2015 | https://www.six-group.com/dam/download/media/press-releases/2016/0104-e-keyfigures-2015.pdf |
+| 2016 | https://www.six-group.com/dam/download/media/press-releases/2017/0103-e-keyfigures-2016.pdf |
+| 2017 | https://www.six-group.com/en/newsroom/archive/2018/20180103-keyfigures-ssx-2017.html |
+| 2018 | https://www.six-group.com/en/newsroom/media-releases/2019/20190103-keyfigures-2018.html |
+| 2019 | https://www.six-group.com/en/newsroom/media-releases/2020/20200103-keyfigures-2019.html |
+| 2020 | https://www.six-group.com/en/newsroom/media-releases/2021/20210104-keyfigures-exchange-2020.html |
+| 2021 | https://www.six-group.com/en/newsroom/media-releases/2022/20220103-keyfigures-six-swiss-exchange-2021.html |
+| 2022 | https://www.six-group.com/en/newsroom/media-releases/2023/20230103-keyfigures-six-swiss-exchange-2022.html |
+| 2023 | https://www.six-group.com/en/newsroom/media-releases/2024/20240103-keyfigures-exchange-december-2023.html |
+| 2024 | https://www.six-group.com/en/newsroom/media-releases/2025/20250103-keyfigures-exchange-december-2024.html |
+| 2025 | https://www.six-group.com/dam/download/media/exchanges-figures/2512-six-exchanges-figures.pdf (Monatsstatistik Dezember 2025, Seite 2) |
+
+Die Monatsstatistik bezeichnet nur die Zahlen der Handelssegmente als vorläufig. Für die Indizes nennt die Jahresspalte die Veränderung seit Jahresbeginn. Vor 2014 ist kein Jahreswert des Gesamtrendite-Index frei belegt. Mit einem lizenzierten Anbieter deckt dessen Indexreihe die Jahre ab 2007.
+
+Die Lizenzfrage (Speicherung und Kundenanzeige der Jahreswerte) steht auf der Owner-Liste (H-354 P2-F).
+
+## Modellreihe Obligationen Schweiz im Stress (d1chf3, H-354 B-1)
+
+Für Stressphasen ohne veröffentlichte Jahresrendite des Index rechnet Ares eine kalibrierte Modellreihe. Das betrifft die Finanzkrise 2008/09 und Covid bis zum Tiefpunkt am 23.3.2020. Das Paket liegt in `ares-backend/config/stress_model_bonds_chf.json`, der Hash-Pin steht im Produkt (`services/market_data/stress_bond_model.py`, geprüft beim Laden) und im Test.
+
+- **Quelle:** SNB-Datenportal, Würfel `rendoblid`, Renditen von CHF-Obligationen nach Schuldnerkategorie, täglich. Verwendet werden die acht Kategorien Eidgenossenschaft, Kantone, Pfandbriefinstitute, Geschäftsbanken, Industrie/Kraftwerke/Handel sowie ausländische Schuldner AAA, AA und A, gleich gewichtet. Abruf: https://data.snb.ch/api/cube/rendoblid/data/json/en
+- **Formel:** Je Schritt gilt `r = y0·Δt − D·Δy + ½·C·Δy²` mit D = 7 (modifizierte Duration wie der Index), C = 56 und Δt = Tage/365. Die Stützstellen sind Fensterbeginn, jedes Monatsende und Fensterende, die Schritte werden verkettet. Gespeichert ist je Stützstelle und Kategorie das beobachtete Datum und der publizierte Wert.
+- **Kalibrierung:** Für 2014–2024 wird die Modellreihe gegen die veröffentlichte Jahresrendite des Index gerechnet. Die Schwellen sind höchstens 200 bp je Jahr und höchstens 50 bp im Mittel. Wird eine Schwelle verfehlt, rechnet Ares nicht mit der Modellreihe; die Szenarien bleiben «nicht berechnet».
+  - Stand 30.12.2026: grösste Abweichung +181 bp (2014), Mittel +0.1 bp.
+  - Nur mit Bundesrenditen, also ohne Kreditaufschläge, würde die Reihe die Schwelle verfehlen: −246 bp im Jahr 2019, −72 bp im Mittel.
+- **Covid:** Phase 1 ist modelliert. Phase 2 ist der Rest bis zur veröffentlichten Jahresrendite 2020, wie im Katalog.
+- **Nicht berechnet:** 2000–2002, weil die Kategorienrenditen erst ab 29.12.2000 vorliegen, und 1973/74, weil die SNB-Tagesreihen erst 1988 beginnen.
+- **Pflege:**
+  1. Würfel neu abrufen.
+  2. `python scripts/build_stress_model_bonds_chf.py rendoblid.json <Abrufdatum>` ausführen.
+  3. Hash-Pin in Produkt und Test nachführen.
+  4. Kalibrierungstabelle im Pull Request zeigen.
+
+### Immobilien im Stress (H-354 B-2): Recherche
+
+Für die Stresszeiträume (2000–2002, 2008/09, Covid bis zum 23.3.2020, 1973/74) wurde keine öffentlich abrufbare, belegte CH-Immobilienreihe gefunden.
+
+| Quelle | Ergebnis (30.12.2026) |
+|---|---|
+| SIX, Real-Estate-Indizes | Historie nur über das Index Data Center (Lizenz). Die alten CSV-Pfade leiten auf die Startseite um. |
+| SIX-Kennzahlen 2014–2025 | Keine Real-Estate-Indexwerte. |
+| Yahoo `SWIIT.SW` | Nur der aktuelle Kurs, keine Historie. |
+| Curvo | Nur Sekundärwerte in EUR. |
+| SRECHA.SW | Belegt erst ab 2015. |
+
+Covid bräuchte ohnehin einen Tageswert am 23.3.2020. Der Stress verwendet für Immobilien deshalb weiter die Ersatzreihe «Immobilienaktien USA (REIT)», beschriftet als Ersatzreihe und in CHF umgerechnet.

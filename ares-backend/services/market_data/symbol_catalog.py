@@ -1,6 +1,6 @@
 """Sub-Asset-Catalog (Phase 1 von SMI-1988 + Sub-Anlageklassen-Sprint).
 
-Mappt 18 Berater-relevante Sub-Anlageklassen auf konkrete Index-/ETF-Symbole
+Mappt 19 Berater-relevante Sub-Anlageklassen auf konkrete Index-/ETF-Symbole
 pro Provider. Pro Sub-Asset eine Cascade-Order: Provider mit fruehestem
 Daten-Start gewinnt fuer historische Jahre, taegliche Aktualisierungen
 laufen dann ueber den schnellsten Provider.
@@ -24,8 +24,11 @@ Schaetzungen ist im docstring jedes Sub-Assets verlinkt.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass, field
-from typing import Mapping, Optional
+from pathlib import Path
+from typing import Any, Mapping, Optional
 
 
 # Codex H-297 / C297-05: Quotierungen von Zinssatzreihen (Prozent p.a.).
@@ -85,6 +88,12 @@ class ProviderSymbol:
     # Fondskosten, Index = Indexwert ohne Produktkosten); nie aus «hat einen
     # Proxy-Namen» abgeleitet. Ohne gueltige Angabe ist die Zeile ein Fehler.
     instrument_kind: Optional[str] = None
+    # D1-8 (H-328 P1-1): Zinssatzreihe, deren Ertrag ueber KALENDERTAGE vom
+    # 31.12. des Vorjahres bis zum 31.12. des Jahres aufgezinst wird (Satz des
+    # letzten Fixings an oder vor jedem Kalendertag, ACT/360) -- dieselbe
+    # Definition wie die Liquiditaet im Stresskatalog. Braucht keinen
+    # Handelskalender (``trading_venue`` bleibt ``None``).
+    calendar_day_accrual: bool = False
 
     def __post_init__(self) -> None:
         if self.instrument_kind not in INSTRUMENT_KINDS:
@@ -102,6 +111,14 @@ KIND_FUTURE = "FUTURE"
 KIND_SPOT = "SPOT"
 KIND_RATE = "RATE"
 INSTRUMENT_KINDS: frozenset[str] = frozenset({KIND_ETF, KIND_INDEX, KIND_FUTURE, KIND_SPOT, KIND_RATE})
+
+# D1-8 (H-328 P1-1): Anbieter ausserhalb des Marktdaten-Aggregators.
+# ``snb``: SNB-Datenportal (Wuerfel ``zirepo``, SARON), Symbol
+# ``<Wuerfel>/<Dimensionsauswahl>``. ``reference``: amtliche Jahreswerte aus
+# dem versionierten Referenzpaket ``config/reference_returns_sbi_aaa_bbb_tr.json``
+# (Lader ``load_reference_package`` unten), kein Netzabruf.
+PROVIDER_SNB = "snb"
+PROVIDER_REFERENCE = "reference"
 
 
 @dataclass(frozen=True)
@@ -191,6 +208,30 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         notes="SMI Price-Index ab 1988. SMIC (Total Return) erst ab 1999. "
               "Fuer 1988-1998 wird pre_tr_dividend_yield_bps addiert.",
     ),
+    # D1-8 (H-328 P1-1): Schweizer Aktien gesamt (SPI, Gesamtrendite). Die
+    # Yahoo-Reihe ^SSHI ist der Indexwert selbst: ihre Jahresendstaende
+    # 2018-2024 stimmen mit den amtlichen Jahreskennzahlen des Indexanbieters
+    # auf die publizierte Stelle ueberein (tests/test_h328_d1_8_chf_proxys.py,
+    # Beleg-Fixture). Kurse ab 5.3.2013, erstes Renditejahr 2014.
+    # Fonds-Reihen auf denselben Index (CHSPI.SW, CSSMI.SW) fuehren beim
+    # Anbieter doppelt erfasste Ausschuettungen (bereinigter Kurs 1.6-3.3
+    # Pp. p.a. zu hoch) und sind nicht im Katalog.
+    "Aktien_CH": SubAssetClass(
+        key="Aktien_CH",
+        display_name="Aktien CH (Gesamtmarkt)",
+        top_level="Aktien",
+        currency="CHF",
+        index_start_year=1987,
+        tr_start_year=1987,
+        pre_tr_dividend_yield_bps=0,
+        provider_symbols=(
+            ProviderSymbol("yfinance", "^SSHI", instrument_kind=KIND_INDEX, currency="CHF", data_starts=2013,
+                           is_total_return=True, trading_venue="XSWX"),
+            ProviderSymbol("bloomberg", "SPI Index", instrument_kind=KIND_INDEX, currency="CHF", data_starts=1987,
+                           is_total_return=True, trading_venue="XSWX"),
+        ),
+        notes="SPI (Performance-Index = Gesamtrendite) ab 1987; frei ab 2013.",
+    ),
     "Aktien_CH_SmallMid": SubAssetClass(
         key="Aktien_CH_SmallMid",
         display_name="Aktien CH Small/Mid Cap",
@@ -200,7 +241,8 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=2004,
         pre_tr_dividend_yield_bps=200,
         provider_symbols=(
-            ProviderSymbol("yfinance", "^SPIEX", instrument_kind=KIND_INDEX, currency="CHF", data_starts=2004, is_total_return=True, trading_venue="XSWX"),
+            # D1-9 (H-328 P1-3): ^SPIEX liefert beim Anbieter keine Kurse mehr
+            # (Abruf 28.12.2026: keine Daten, Vertragstest); entfernt.
             ProviderSymbol("bloomberg", "SPIEX Index", instrument_kind=KIND_INDEX, currency="CHF", data_starts=2004, is_total_return=True, trading_venue="XSWX"),
         ),
     ),
@@ -213,7 +255,7 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1991,
         pre_tr_dividend_yield_bps=300,
         provider_symbols=(
-            ProviderSymbol("yfinance", "^STOXX", instrument_kind=KIND_INDEX, currency="EUR", data_starts=2000, is_total_return=False),
+            ProviderSymbol("yfinance", "^STOXX", instrument_kind=KIND_INDEX, currency="EUR", data_starts=2004, is_total_return=False),
             ProviderSymbol("stooq", "^stoxx", instrument_kind=KIND_INDEX, currency="EUR", data_starts=1991, is_total_return=False),
             ProviderSymbol("bloomberg", "SXXP Index", instrument_kind=KIND_INDEX, currency="EUR", data_starts=1986, is_total_return=False),
             ProviderSymbol("bloomberg", "SXXR Index", instrument_kind=KIND_INDEX, currency="EUR", data_starts=1991, is_total_return=True),
@@ -296,7 +338,21 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=2007,
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            ProviderSymbol("yfinance", "CSBGC.SW", instrument_kind=KIND_ETF, currency="CHF", data_starts=2007, is_total_return=True, trading_venue="XSWX"),
+            # D1-9 (H-328 P1-3): CSBGC.SW ist beim Anbieter nicht mehr gelistet
+            # (Abruf 28.12.2026: «Quote not found»), entfernt. Freie Ersatz-
+            # kandidaten verworfen (Beleg im PR): ETF auf Teilindizes
+            # (Staatsanleihen 0-3/3-7/7-15 J., Unternehmensanleihen) bilden
+            # nicht den Gesamtmarkt ab und fuehren ab 2020 doppelt erfasste
+            # Ausschuettungen; der ESG-ETF wechselte den Index; der Indexfonds
+            # hat Kurse erst ab 2022; die Indexreihe selbst liefert der Anbieter
+            # nur fuer die letzten 5 Tage.
+            # Frei belegt sind die amtlichen Jahreskennzahlen des
+            # Indexanbieters (Jahresrendite der Gesamtrendite-Reihe, auf 0.1 %
+            # gerundet) fuer 2014-2025 (d1chf2, H-354 P1-A): versioniertes
+            # Referenzpaket config/reference_returns_sbi_aaa_bbb_tr.json,
+            # kein Netzabruf.
+            ProviderSymbol(PROVIDER_REFERENCE, "SBR14T", instrument_kind=KIND_INDEX, currency="CHF",
+                           data_starts=2014, is_total_return=True, trading_venue="XSWX"),
             ProviderSymbol("bloomberg", "SBR14T Index", instrument_kind=KIND_INDEX, currency="CHF", data_starts=2007, is_total_return=True, trading_venue="XSWX"),
         ),
         notes="SBI AAA-BBB Total Return Index. Pre-2007 Daten waeren nur "
@@ -314,11 +370,15 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
             # H-341 P1-2: AGGG.L (iShares Core Global Aggregate Bond, London)
             # notiert in USD, Kurse erst ab 2017 (erstes Renditejahr 2018) --
             # keine CHF-gehedgte Reihe, daher nie fuer diese Klasse gerechnet.
-            # H-345 N9: welche Anteilsklasse (USD ungesichert oder USD
-            # gesichert) Yahoo unter AGGG.L fuehrt, ist nicht belegt -> die
-            # Absicherung gilt als unbelegt, die Reihe passt nie.
+            # D1-9 (H-328 P1-3): die aufgezeichnete Anbieterantwort (28.12.2026)
+            # nennt die Anteilsklasse «... ETF USD (Dist)» -- ungesichert in
+            # USD (eine gesicherte Klasse traegt «Hedged» im Namen). Die Reihe
+            # passt damit belegt nicht zu «in CHF abgesichert» und wird nie
+            # gerechnet. Eine freie, CHF-abgesicherte Gesamtrendite-Reihe gibt
+            # es nicht: ohne Bloomberg bleibt die Klasse gesperrt (keine
+            # Gleichsetzung abgesichert = ungesichert).
             ProviderSymbol("yfinance", "AGGG.L", instrument_kind=KIND_ETF, data_starts=2017, is_total_return=True, trading_venue="XLON",
-                           currency="USD", hedged_to=HEDGE_UNPROVEN),
+                           currency="USD", hedged_to=None),
             # Bloomberg-Index in CHF gehedgt; eigener Indexkalender nicht
             # belegt -> ohne Handelskalender kein Jahreswert (gesperrt).
             ProviderSymbol("bloomberg", "LEGATRCH Index", instrument_kind=KIND_INDEX, currency="CHF", data_starts=2009,
@@ -368,10 +428,26 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1995,
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            ProviderSymbol("yfinance", "SRECHA.SW", instrument_kind=KIND_ETF, currency="CHF", data_starts=2010, is_total_return=True, trading_venue="XSWX"),
+            # d1chf2 (H-354 P2-E): Gesamtrendite-ETF in CHF (Ausschuettungs-
+            # klasse, bereinigter Kurs). Aufgezeichnete Anbieterantwort
+            # (29.12.2026): Kurse ab 3.11.2009, aber der 7:1-Split vom 1.9.2021
+            # ist vor 2010 nicht nachgefuehrt (2010 «-85 %»), 2010-2012 fehlen
+            # die Ausschuettungen ganz, 2013 und 2014 sind sie unvollstaendig
+            # (0.039 bzw. 0.157 gegen 0.21-0.23 ab 2015). Belegt ist die Reihe
+            # erst ab dem Renditejahr 2015: genau eine Ausschuettung je Jahr,
+            # keine doppelt erfasste, und die Jahresrenditen 2019 (+20.65 %)
+            # und 2022 (-15.42 %) stimmen nach Fondskosten mit einer
+            # unabhaengigen Indexquelle (in EUR, mit den Jahresend-Kursen in
+            # CHF umgerechnet: +20.85 % bzw. -15.37 %) ueberein (Beleg im Test
+            # tests/test_d1chf2_reference_package.py, Fixture
+            # d1chf2_srecha_2026-12-29.json). Davor: keine Jahresrendite.
+            # data_starts = erstes Jahresende mit verwendbarem Kurs (2014); die
+            # Rendite 2015 enthaelt nur die Ausschuettung 2015 (Bereinigung
+            # beider Stichtage um spaetere Ausschuettungen gleich).
+            ProviderSymbol("yfinance", "SRECHA.SW", instrument_kind=KIND_ETF, currency="CHF", data_starts=2014, is_total_return=True, trading_venue="XSWX"),
             ProviderSymbol("bloomberg", "REAL Index", instrument_kind=KIND_INDEX, currency="CHF", data_starts=1995, is_total_return=True, trading_venue="XSWX"),
         ),
-        notes="SXI Real Estate Funds TR. ETF (SRECHA) erst ab 2010 — "
+        notes="SXI Real Estate Funds TR. ETF (SRECHA) belegt ab Renditejahr 2015 — "
               "Bloomberg REAL Index seit 1995.",
     ),
     "Immobilien_Welt": SubAssetClass(
@@ -461,15 +537,27 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         tr_start_year=1999,
         pre_tr_dividend_yield_bps=0,
         provider_symbols=(
-            # Quotierung (C297-05): SARON und CHF-LIBOR sind Geldmarktsaetze
-            # in Prozent p.a., Zinsberechnung ACT/360.
-            ProviderSymbol("bloomberg", "SSARON Index", instrument_kind=KIND_RATE, currency="CHF", data_starts=2017, is_total_return=True,
-                           is_yield=True, yield_quote=YIELD_QUOTE_MONEY_MARKET_ACT360),
-            ProviderSymbol("bloomberg", "SF0001M Index", instrument_kind=KIND_RATE, currency="CHF", data_starts=1989, is_total_return=True,
-                           is_yield=True, yield_quote=YIELD_QUOTE_MONEY_MARKET_ACT360),
+            # d1chf2 (H-354 P1-B, Koordinator-Entscheid): EINE Reihe, SARON
+            # ueber Nacht (Schlusssatz) aus dem SNB-Datenportal -- auch fuer
+            # Firmen mit Bloomberg. Kalendertage aufgezinst, dieselbe Definition
+            # und Funktion (sub_asset_backfill.money_market_period_return) wie
+            # die Liquiditaet im Stresskatalog. Quotierung (C297-05):
+            # Geldmarktsatz in Prozent p.a., ACT/360. Fixings ab 21.6.1999,
+            # erstes volles Jahr 2000.
+            # Entfernt: «SF0001M Index» (CHF-LIBOR 1 Monat, Ende 2021
+            # eingestellt) -- eine andere Reihe; vor 2017 verkettet waere das ein
+            # Methodenwechsel innerhalb der Reihe (LIBOR -> SARON). «SSARON
+            # Index» ist zwar derselbe Satz, hat aber keinen belegten
+            # Handelskalender und keine belegte Kalendertag-Aufzinsung; als
+            # erste Zeile sperrte er jeden CHF-Backtest mit Liquiditaet
+            # (RETURN_TRADING_CALENDAR_MISSING). Er faellt deshalb aus der
+            # Bezugsreihenfolge, bis beides belegt ist.
+            ProviderSymbol(PROVIDER_SNB, "zirepo/D0(H0)", instrument_kind=KIND_RATE, currency="CHF", data_starts=1999,
+                           is_total_return=True, is_yield=True, yield_quote=YIELD_QUOTE_MONEY_MARKET_ACT360,
+                           calendar_day_accrual=True),
         ),
-        notes="SARON ab 2017. Vor-2017 SAR-LIBOR (Bloomberg SF0001M). "
-              "yfinance hat keine direkte CHF-Money-Market-Serie.",
+        notes="SARON ueber Nacht (SNB-Datenportal) ab 1999, fuer alle Firmen; "
+              "keine Verkettung mit CHF-LIBOR.",
     ),
     "Liquiditaet_USD": SubAssetClass(
         key="Liquiditaet_USD",
@@ -491,6 +579,119 @@ SUB_ASSET_CATALOG: Mapping[str, SubAssetClass] = {
         ),
     ),
 }
+
+
+# ---------- D1-8 / d1chf2 (H-354 P2-G): versioniertes Referenzpaket ----------
+#
+# Jahresrendite (Prozent, wie publiziert: eine Nachkommastelle) und
+# Jahresendstand (eine Nachkommastelle) der Gesamtrendite-Reihe der
+# Schweizer Anleihen (Investment Grade, Gesamtmarkt) aus den amtlichen
+# Jahreskennzahlen des Indexanbieters. Die Werte stehen NICHT im Code, sondern
+# im versionierten Referenzpaket ``config/reference_returns_sbi_aaa_bbb_tr.json``
+# (je Jahr Wert, Stand, Fundstelle mit Dokumenttitel und Veroeffentlichungs-
+# datum, Wortlaut, Abrufdatum; Paketversion). Jede Aenderung der Datei braucht
+# eine Review (Hash-Pin im Test tests/test_d1chf2_reference_package.py). Die
+# Links zu den Fundstellen stehen im Runbook
+# (docs/HANDELSKALENDER_JAHRESPFLEGE.md, Abschnitt Referenzwerte).
+# Massgebend ist die publizierte Jahresrendite (+-5 bp); der Stand ist mit
+# 0.1 Punkten groeber (~7 bp) und dient nur der Konsistenzpruefung. Jahre ohne
+# publizierte Zahl fehlen -> der Backfill schreibt nichts (typisiert), der
+# CHF-Backtest sperrt diese Jahre ehrlich. Ist das Paket nicht ladbar oder
+# unvollstaendig, ist die Tabelle leer (fail-closed, Grund in
+# ``REFERENCE_PACKAGE_ERROR``).
+REFERENCE_SOURCE_KIND = "amtliche Jahreskennzahl"
+REFERENCE_RETURN_DECIMALS = 1
+REFERENCE_PACKAGE_FILE = "reference_returns_sbi_aaa_bbb_tr.json"
+REFERENCE_PACKAGE_SCHEMA_VERSION = 1
+# d1chf3 (H-354 B-9): Hash-Pin der Paketdatei (Bytes), zur Laufzeit beim Laden
+# geprueft -- ein abweichender Inhalt liefert keine Werte (fail-closed).
+REFERENCE_PACKAGE_SHA256 = "13f34fc4343c6d438d162da5c5d9b2b725271aeae4e252eaa81f699ce9c6903a"
+_REFERENCE_YEAR_FIELDS = ("return_pct", "level", "wording", "retrieved")
+_REFERENCE_SOURCE_FIELDS = ("title", "published", "locator")
+
+
+class ReferencePackageInvalid(ValueError):
+    """Referenzpaket fehlt, ist kein gueltiges JSON oder eine Zeile ohne Beleg."""
+
+
+def _reference_package_path() -> Path:
+    return Path(__file__).resolve().parents[2] / "config" / REFERENCE_PACKAGE_FILE
+
+
+def _decimal_text_ok(text: Any, decimals: int) -> bool:
+    if not isinstance(text, str):
+        return False
+    body = text[1:] if text.startswith("-") else text
+    whole, sep, frac = body.partition(".")
+    return whole.isdigit() and sep == "." and len(frac) == decimals and frac.isdigit()
+
+
+def load_reference_package(path: Optional[Path] = None, *, expected_sha256: Optional[str] = None) -> dict:
+    """Liest und prueft das Referenzpaket. Jede Jahreszeile braucht Rendite
+    und Stand (Dezimaltext, eine Nachkommastelle), Wortlaut, Abrufdatum und
+    eine Fundstelle (Dokumenttitel, Veroeffentlichungsdatum, Stelle) -- sonst
+    ``ReferencePackageInvalid`` (nie eine Zeile ohne Beleg). Ohne ``path``
+    gilt der Hash-Pin ``REFERENCE_PACKAGE_SHA256``."""
+    target = path if path is not None else _reference_package_path()
+    pin = REFERENCE_PACKAGE_SHA256 if path is None else expected_sha256
+    try:
+        raw = Path(target).read_bytes()
+        if pin is not None and hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest() != pin:
+            raise ReferencePackageInvalid("Referenzpaket weicht vom Hash-Pin ab")
+        data = json.loads(raw.decode("utf-8"))
+    except (OSError, ValueError) as exc:
+        if isinstance(exc, ReferencePackageInvalid):
+            raise
+        raise ReferencePackageInvalid(f"Referenzpaket nicht ladbar: {exc}") from exc
+    if not isinstance(data, dict) or data.get("schema_version") != REFERENCE_PACKAGE_SCHEMA_VERSION:
+        raise ReferencePackageInvalid("Referenzpaket: Schema-Version fehlt oder unbekannt")
+    version, series, years = data.get("version"), data.get("series"), data.get("years")
+    if not isinstance(version, str) or not version.strip():
+        raise ReferencePackageInvalid("Referenzpaket ohne Version")
+    if not isinstance(series, dict) or not series.get("provider") or not series.get("symbol"):
+        raise ReferencePackageInvalid("Referenzpaket ohne Reihe (Anbieter, Symbol)")
+    if not isinstance(years, dict) or not years:
+        raise ReferencePackageInvalid("Referenzpaket ohne Jahreswerte")
+    for year, row in years.items():
+        if not (isinstance(year, str) and year.isdigit() and len(year) == 4 and isinstance(row, dict)):
+            raise ReferencePackageInvalid(f"Referenzpaket: Jahr {year!r} ungueltig")
+        missing = [f for f in _REFERENCE_YEAR_FIELDS if not str(row.get(f) or "").strip()]
+        source = row.get("source") if isinstance(row.get("source"), dict) else {}
+        missing += [f"source.{f}" for f in _REFERENCE_SOURCE_FIELDS if not str(source.get(f) or "").strip()]
+        if missing:
+            raise ReferencePackageInvalid(f"Referenzpaket {year}: ohne {', '.join(missing)}")
+        if not (_decimal_text_ok(row["return_pct"], REFERENCE_RETURN_DECIMALS)
+                and _decimal_text_ok(row["level"], 1)):
+            raise ReferencePackageInvalid(f"Referenzpaket {year}: Rendite oder Stand kein Dezimaltext")
+    return data
+
+
+def _reference_tables(path: Optional[Path] = None) -> tuple[dict, Optional[str], Optional[str]]:
+    try:
+        data = load_reference_package(path)
+    except ReferencePackageInvalid as exc:
+        return {}, None, str(exc)
+    key = (str(data["series"]["provider"]), str(data["series"]["symbol"]))
+    table = {int(y): (row["return_pct"], row["level"]) for y, row in sorted(data["years"].items())}
+    return {key: table}, str(data["version"]), None
+
+
+REFERENCE_ANNUAL_RETURNS: Mapping[tuple[str, str], Mapping[int, tuple[str, str]]]
+REFERENCE_PACKAGE_VERSION: Optional[str]
+REFERENCE_PACKAGE_ERROR: Optional[str]
+REFERENCE_ANNUAL_RETURNS, REFERENCE_PACKAGE_VERSION, REFERENCE_PACKAGE_ERROR = _reference_tables()
+
+
+def reference_annual_return_bps(ps: ProviderSymbol, year: int) -> Optional[int]:
+    """Publizierte Jahresrendite in bp (exakt: «7.4» -> 740), ``None`` ohne
+    publizierte Zahl. Ganzzahlig aus dem Dezimaltext, nie ueber Gleitkomma."""
+    row = REFERENCE_ANNUAL_RETURNS.get((ps.provider, ps.symbol), {}).get(int(year))
+    if row is None:
+        return None
+    whole, _sep, frac = row[0].lstrip("-").partition(".")
+    frac = (frac + "0" * REFERENCE_RETURN_DECIMALS)[:REFERENCE_RETURN_DECIMALS]
+    bps = int(whole) * 100 + int(frac) * 10
+    return -bps if row[0].startswith("-") else bps
 
 
 # ---------- Helper-API ----------

@@ -56,3 +56,32 @@ Gilt ab dem Stand mit Tagesreihen-Herkunft (H-328 P0-1a/b, Migration
   Neben der historischen Reihe ist das der erwartete Normalfall und ergibt
   keinen Kundenhinweis. Die Einzelheiten stehen für die Beratung in der App
   (`advisor_notes`) und in der API (`price_source_conflicts`).
+
+## Nachtrag d1chf2 (H-354): Schweizer Reihen für CHF-Mandate
+
+Ab diesem Stand rechnet ein CHF-Mandat Obligationen, Immobilien und Liquidität
+nur mit Schweizer Reihen in CHF:
+
+- Anleihen Schweiz: veröffentlichte Jahreswerte aus dem Referenzpaket;
+- Immobilien Schweiz: Gesamtrendite-ETF in CHF, belegt ab 2015;
+- Geldmarkt Schweiz: SARON über Nacht der SNB, über Kalendertage aufgezinst.
+
+Fehlt eine dieser Reihen, ist der Backtest gesperrt. Der Sperrgrund nennt alle
+fehlenden Reihen. Fehlt eine Reihe ganz, steht für die Beratung der
+Handlungsweg in `advisor_notes`.
+
+1. **Automatisch beim Start bzw. Deploy:** Die Desktop-App (beim Start) und
+   im Serverprofil der Migrator (`scripts/server_migrate.py`, Feld
+   `reference_data`) legen die Jahresrenditen der Schweizer Anleihen aus dem
+   Referenzpaket `ares-backend/config/reference_returns_sbi_aaa_bbb_tr.json`
+   an. Das geschieht ohne Netz. Zeilen eines lizenzierten Anbieters oder
+   manuelle Zeilen bleiben unverändert. Zeilen aus einem älteren Paket werden
+   auf den Paketstand gebracht.
+2. **Einmal nach dem Update:** Jahresrenditen «Aus Marktdaten füllen»
+   (`POST /admin/system/annual-returns/backfill?overwrite=true`). Dieser
+   Schritt lädt Geldmarkt Schweiz (SNB-Datenportal) und Immobilien Schweiz
+   (Kursanbieter); beide Ziele stehen im Egress-Manifest
+   (`macro_data.snb`, `market_data.yfinance`).
+3. **Kontrolle:** Ein CHF-Backtest 2019–2025 mit Obligationen, Immobilien und
+   Liquidität läuft. Die Tabelle «Datengrundlage» zeigt die drei Schweizer
+   Reihen «keine (in CHF)».

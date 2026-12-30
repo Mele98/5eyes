@@ -773,6 +773,10 @@ def gap_pdf(tmp_path_factory):
     """Datenluecken-Fall mit Franken-Ereignissen: keine Duration, kein Rating,
     synthetische Ereigniskurse fuer alle Anlageklassen (keine historischen
     Werte) -- die Hinweise reichen ueber die Seite."""
+    yield from _gap_pdf_build(tmp_path_factory)
+
+
+def _gap_pdf_build(tmp_path_factory):
     from routers.pdf_reports import _build_depotcheck_data
     from services import depot_check_snapshot as dca
     from tests.test_depot_e2e_snapshot_identity import _seed_with_holdings, _store_analysis
@@ -787,6 +791,32 @@ def gap_pdf(tmp_path_factory):
             yield {"analysis": analysis, "pdf": _build_depotcheck_data(mandate, session, analysis=analysis)}
     finally:
         engine.dispose()
+
+
+@pytest.fixture(scope="module")
+def gap_pdf_full_stress(tmp_path_factory):
+    """Wie ``gap_pdf``, aber mit allen fuenf Stresszeilen je Tabelle (Layout-Fall
+    «Hinweise reichen ueber die Seite»). d1chf2 (H-354 P2-D): Seit die CHF-
+    Obligationen im Stress die Schweizer Anleihenreihe nutzen, zeigt dieser
+    Bestand nur noch 2022 -- die Hinweise passen dann auf die Seite. Fuer die
+    Seitenumbruch-Probe rechnet der Stress hier ohne Referenzreihe (Katalog)."""
+    from services import backtest_stress
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(backtest_stress, "STRESS_REFERENCE_BUCKETS", ())
+        yield from _gap_pdf_build(tmp_path_factory)
+
+
+def test_gap_pdf_chf_bonds_show_only_the_backed_scenario(gap_pdf):
+    """d1chf2: derselbe Bestand im Standardfall -- 2022 berechnet, Szenarien ohne
+    Schweizer Reihe «nicht berechnet» mit Grund in den Grenzen. d1chf3 (B-1):
+    2008/09 und Covid mit der Modellreihe, beschriftet mit Quelle."""
+    data = gap_pdf["pdf"]
+    _raw, text = _render_pdf(data)
+    assert "Nicht berechnet: Dotcom-Crash 2000-2002 und Ölkrise + Stagflation 1973-1974." in text
+    assert "Globale Finanzkrise 2008" in text.split("Nicht berechnet:")[0]
+    assert "Quelle: SIX, veröffentlichte Jahreswerte, in CHF" in text
+    assert "Obligationen Schweiz modelliert aus Renditen von CHF-Anleihen nach Schuldnerkategorie" in text
 
 
 def test_soll_events_use_target_amounts_not_strategy_weights(gap_pdf, monkeypatch):
@@ -933,7 +963,7 @@ def _top(spots) -> str:
     return min(spots, key=lambda s: (-round(s[0]), s[1]))[2] if spots else ""
 
 
-def test_depotcheck_data_gaps_keep_notes_below_the_next_chapter_head(gap_pdf):
+def test_depotcheck_data_gaps_keep_notes_below_the_next_chapter_head(gap_pdf_full_stress):
     """Koordinator 27.12. (H-332): Datenluecken (keine Duration, kein Rating,
     mit Franken-Ereignissen). Passen die Hinweise nicht auf die Stressseite,
     folgt ihr Rest nach dem Kopf des naechsten Kapitels -- nie darueber und
@@ -944,8 +974,8 @@ def test_depotcheck_data_gaps_keep_notes_below_the_next_chapter_head(gap_pdf):
     from core.customer_terms import CHF_EVENTS_TITLE, STRESS_NOTES_CONTINUED_TITLE
     from services.pdf.styles import MARGIN_BOTTOM, MARGIN_TOP, PAGE_SIZE
 
-    hypo = gap_pdf["analysis"]["result"]["hypothetical_stress"]
-    data = gap_pdf["pdf"]
+    hypo = gap_pdf_full_stress["analysis"]["result"]["hypothetical_stress"]
+    data = gap_pdf_full_stress["pdf"]
     events = [("Heutiges Depot", data.chf_events_ist), ("Vorschlag", data.chf_events_soll)]
     assert all(bundle and bundle.get("scenarios") for _side, bundle in events)  # Ereignistabelle gezeigt
     sections = hypothetical_note_sections(hypo, events, with_intro=False, with_release=False)

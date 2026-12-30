@@ -218,13 +218,44 @@ def test_same_crisis_same_numbers_optimizer_and_backtest(sf, ccy):  # noqa: F811
     bundle = compute_stress_bundle(weights_bps, _stress_fx(sf, ccy))
     evals = _eval(convert_stress_scenarios(_stress_fx(sf, ccy)),
                   np.array([weights_bps[b] / 10000 for b in BUCKETS]))
-    assert bundle["scenarios"] and not bundle["unavailable_scenarios"]
+    assert bundle["scenarios"]
+    if ccy == "CHF":
+        # d1chf2 (H-354 P2-D): Obligationen = Anleihen Schweiz in beiden Kanaelen;
+        # ohne Jahreswert in beiden «nicht berechnet» mit demselben Grund.
+        assert [sc["id"] for sc in bundle["scenarios"]] == ["global_financial_crisis_2008", "covid_2020", "bonds_crash_2022"]  # d1chf3: Modellreihe
+        for u in bundle["unavailable_scenarios"]:
+            opt = evals[u["id"]]
+            assert opt["available"] is False and opt["reason_code"] == u["reason_code"] == \
+                "STRESS_REFERENCE_SERIES_MISSING", u["id"]
+            assert opt["message"] == u["message"]
+        assert {u["id"] for u in bundle["unavailable_scenarios"]} == {
+            n for n, e in evals.items() if not e["available"]}
+        assert next(iter(evals.values()))["source_note"] == bundle["source_note"]
+    else:
+        assert not bundle["unavailable_scenarios"]
     for sc in bundle["scenarios"]:
         opt = evals[sc["id"]]
         assert opt["available"] is True, sc["id"]
         assert opt["cumulative_return_bps"] == sc["cumulative_return_bps"], sc["id"]
         assert opt["max_drawdown_bps"] == sc["max_drawdown_bps"], sc["id"]
         assert opt["label"] == sc["label"]
+
+
+def test_optimizer_panel_chf_without_bonds_keeps_all_catalog_scenarios(sf):  # noqa: F811
+    """d1chf2: ohne Obligationen-Gewicht gelten die Katalogzellen (alle Szenarien)."""
+    from core.stress_catalog import STRESS_CATALOG, fx_windows
+    from services.backtest_stress import compute_stress_bundle
+    from services.optimizer.stress_scenarios import convert_stress_scenarios
+
+    dates = sorted({d for sc in STRESS_CATALOG for w in fx_windows(sc) for d in w})
+    _fx(sf, "USD", [(d, 10000 + 37 * i) for i, d in enumerate(dates)])
+    weights_bps = {"equities": 7500, "bonds": 0, "real_estate": 1000, "alternatives": 500, "liquidity": 1000}
+    bundle = compute_stress_bundle(weights_bps, _stress_fx(sf, "CHF"))
+    evals = _eval(convert_stress_scenarios(_stress_fx(sf, "CHF")),
+                  np.array([weights_bps[b] / 10000 for b in BUCKETS]))
+    assert len(bundle["scenarios"]) == len(STRESS_CATALOG) and all(e["available"] for e in evals.values())
+    for sc in bundle["scenarios"]:
+        assert evals[sc["id"]]["cumulative_return_bps"] == sc["cumulative_return_bps"], sc["id"]
 
 
 def test_engine_generate_persists_reference_currency_stress(monkeypatch, tmp_path):
@@ -236,7 +267,7 @@ def test_engine_generate_persists_reference_currency_stress(monkeypatch, tmp_pat
     from database import Base
     from models.allocation import TargetAllocation
     from models.mandates import Mandate
-    from services.backtest_stress import StressFx
+    from services.backtest_stress import StressFx, compute_stress_bundle
     from tests.test_optimizer_phase6 import _seed_mandate, generate_target_allocation
 
     engine = create_engine(f"sqlite:///{tmp_path / 'p.db'}", connect_args={"check_same_thread": False})
@@ -254,10 +285,33 @@ def test_engine_generate_persists_reference_currency_stress(monkeypatch, tmp_pat
             stress = result.get("stress_evaluations")
             assert stress is not None, result.get("reasoning")
             fc = stress[GFC]
-            assert fc["available"] is True and fc["reference_currency"] == "CHF"
-            assert stress["covid_2020"]["available"] is False
             w = result["target_allocation"]
             weights = [getattr(w, f"target_{b}_bps") / 10000 for b in BUCKETS]
+            # d1chf2 (H-354 P2-D): CHF-Strategie mit Obligationen -> Obligationen
+            # Schweiz wie im Backtest-Stress; d1chf3 (B-1): GFC mit der Modellreihe,
+            # 2000-2002 und 1973/74 ohne Reihe «nicht berechnet».
+            assert weights[BUCKETS.index("bonds")] > 0
+            # Kurse nur fuer die Fenster der Finanzkrise geseedet: die anderen
+            # Szenarien fehlen mangels Kurs oder Reihe.
+            assert fc["available"] is True and fc["reference_currency"] == "CHF", fc
+            # (ohne Kurs fuer diese Fenster nennt der Grund zuerst den Kurs)
+            for sid in ("dotcom_2000_2002", "covid_2020", "bonds_crash_2022", "stagflation_1973_1974"):
+                assert stress[sid]["available"] is False
+                assert stress[sid]["reason_code"] == "BACKTEST_FX_RATE_MISSING", stress[sid]
+            weights_bps = {b: getattr(w, f"target_{b}_bps") for b in BUCKETS}
+            bundle = {sc["id"]: sc for sc in compute_stress_bundle(weights_bps, StressFx(s, "CHF"))["scenarios"]}
+            assert list(bundle) == [GFC]
+            assert abs(fc["cumulative_return_bps"] - bundle[GFC]["cumulative_return_bps"]) <= 1
+            ta = s.query(TargetAllocation).filter(TargetAllocation.id == w.id).first()
+            assert json.loads(ta.stress_evaluations_json) == stress
+            # Kursprobe der Optimierer-Umrechnung auf derselben Strategie ohne Obligationen
+            from services.optimizer.stress_scenarios import convert_stress_scenarios
+            no_bonds = list(weights)
+            no_bonds[0] += no_bonds[BUCKETS.index("bonds")]
+            no_bonds[BUCKETS.index("bonds")] = 0.0
+            fc = _eval(convert_stress_scenarios(StressFx(s, "CHF")), np.array(no_bonds))[GFC]
+            assert fc["available"] is True and fc["reference_currency"] == "CHF"
+            weights = no_bonds
             # H-317: belegte Katalogwerte 2008/2009 (vorher -42/10/-37/-23/2 und 30/7/35/16/0.5 %).
             cat = {0: (-0.4071, 0.0524, -0.3773, 0.0432, 0.0158), 1: (0.2999, 0.0593, 0.2799, 0.2504, 0.0002)}
             idx = 1.0
@@ -267,8 +321,6 @@ def test_engine_generate_persists_reference_currency_stress(monkeypatch, tmp_pat
                            for j, (wj, rj) in enumerate(zip(weights, cat[i])))
             # Gerundete Gewichte vs. Solver-Gewichte: hoechstens 2 bp Abstand.
             assert abs(fc["cumulative_return_bps"] - round((idx - 1) * 10000)) <= 2
-            ta = s.query(TargetAllocation).filter(TargetAllocation.id == w.id).first()
-            assert json.loads(ta.stress_evaluations_json) == stress
     finally:
         engine.dispose()
 

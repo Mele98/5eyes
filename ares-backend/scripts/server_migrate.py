@@ -47,7 +47,7 @@ from services.server_profile import (  # noqa: E402
     run_migrator,
     verify_kek_versions,
 )
-from services.tax.parameters import seed_default_tax_parameter_sets  # noqa: E402
+from services.reference_data_seed import seed_reference_data  # noqa: E402
 from services.tenant_context import operator_bypass  # noqa: E402
 from services.tenant_crypto import TenantCryptoError, rewrap_tenant_deks_to_provider  # noqa: E402
 
@@ -61,7 +61,8 @@ def main(argv: list[str] | None = None) -> int:
         require_tenant_master_kek(settings)
         result = run_migrator(engine)
         with Session(bind=engine) as db:
-            seed_default_tax_parameter_sets(db)
+            # d1chf2 (H-354 P2-C): Steuerparameter und Referenz-Jahresrenditen.
+            result["reference_data"] = seed_reference_data(db)
             db.commit()
         # H-226 B2: Kundenschluessel verpacken (Altbestand) bzw. auf die aktuelle
         # Schluesselversion umverpacken; Ergebnis ohne Schluesselmaterial.

@@ -224,7 +224,11 @@ def test_soll_replay_stays_target_based_and_ist_stress_follows_holdings(session_
     # Option 1: SOLL bleibt SOLL -- identisch, unabhaengig von den Bestaenden.
     assert soll_a["scope"] == soll_b["scope"] == "approved_target_allocation"
     assert soll_a["weights_bps"] == soll_b["weights_bps"]
-    assert _gfc(soll_a) == _gfc(soll_b)
+    # d1chf2 (H-354 P2-D): SOLL mit Obligationen in CHF -> nur Szenarien mit
+    # Schweizer Reihe (d1chf3: 2008/09, Covid, 2022; ohne 2000-2002 und 1973/74).
+    assert soll_a["scenarios"] == soll_b["scenarios"]
+    assert [sc["id"] for sc in soll_a["scenarios"]] == ["global_financial_crisis_2008", "covid_2020", "bonds_crash_2022"]
+    assert soll_a["unavailable_scenarios"] == soll_b["unavailable_scenarios"]
 
     # Option 2: IST folgt dem bewerteten Depot.
     assert ist_a["scope"] == ist_b["scope"] == "current_holdings_snapshot"
@@ -235,5 +239,10 @@ def test_soll_replay_stays_target_based_and_ist_stress_follows_holdings(session_
     assert _gfc(ist_a)["max_drawdown_bps"] == 4071
     assert _gfc(ist_b)["max_drawdown_bps"] == 0
     assert _gfc(ist_a)["cumulative_return_bps"] != _gfc(ist_b)["cumulative_return_bps"]
-    # Gleiche Szenarien wie der SOLL-Replay.
-    assert [sc["id"] for sc in ist_a["scenarios"]] == [sc["id"] for sc in soll_a["scenarios"]]
+    # Gleicher Katalog wie der SOLL-Replay (dort ohne Schweizer Anleihenwert
+    # nicht berechnet, IST ohne Obligationen vollstaendig).
+    from core.stress_catalog import STRESS_CATALOG
+    catalog_ids = [sc["id"] for sc in STRESS_CATALOG]
+    assert [sc["id"] for sc in ist_a["scenarios"]] == catalog_ids
+    assert sorted([sc["id"] for sc in soll_a["scenarios"]] + [u["id"] for u in soll_a["unavailable_scenarios"]]) \
+        == sorted(catalog_ids)

@@ -184,8 +184,9 @@ def _yield_symbols():
 def test_catalog_distinguishes_quoting_per_source():
     found = _yield_symbols()
     assert found[("yfinance", "^IRX")].yield_quote == YIELD_QUOTE_DISCOUNT_ACT360
-    assert found[("bloomberg", "SSARON Index")].yield_quote == YIELD_QUOTE_MONEY_MARKET_ACT360
-    assert found[("bloomberg", "SF0001M Index")].yield_quote == YIELD_QUOTE_MONEY_MARKET_ACT360
+    # d1chf2 (H-354 P1-B): CHF-Geldmarkt nur noch SARON (SNB), Geldmarktsatz ACT/360.
+    assert found[("snb", "zirepo/D0(H0)")].yield_quote == YIELD_QUOTE_MONEY_MARKET_ACT360
+    assert ("bloomberg", "SSARON Index") not in found and ("bloomberg", "SF0001M Index") not in found
     assert found[("bloomberg", "USGG3M Index")].yield_quote is None  # nicht belegt
     for ps in found.values():
         assert ps.yield_quote is None or ps.yield_quote in YIELD_QUOTES
