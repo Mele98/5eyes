@@ -218,9 +218,48 @@ def _chf_depot(value_rappen=15000000):
             "alloc_equities_bps": 6000, "alloc_bonds_bps": 3000, "alloc_liquidity_bps": 1000}
 
 
+DIAG_TRACER = r"""() => { if (window.__tr) return; window.__tr = []; var seq = 0;
+  function now(){ return Math.round(performance.now()); }
+  function tw(obj, name, label){ var o = obj[name]; if (typeof o !== 'function') return;
+    obj[name] = function(){ var id = ++seq; var arg = String(arguments[0]||'').slice(0,80);
+      window.__tr.push(now()+' #'+id+' start '+(label||name)+' '+arg);
+      var r; try { r = o.apply(this, arguments); } catch(e){ window.__tr.push(now()+' #'+id+' throw '+e); throw e; }
+      if (r && typeof r.then === 'function') r.then(function(v){ window.__tr.push(now()+' #'+id+' ok'); }, function(e){ window.__tr.push(now()+' #'+id+' err '+(e&&e.status||e)); });
+      return r; }; }
+  ['loadClientById','aresClientSwitchAllowed','aresConfirmDiscard','uiConfirm','uiDialogOpen','loadCurrentRiskAssessment','loadCurrentAllocationResult','aresPoVisit','loadClients','refreshStrategyData'].forEach(function(n){ tw(window, n); });
+  tw(API, 'fetch', 'API.fetch'); tw(window, 'fetch', 'window.fetch');
+  var P = Response.prototype; ['json','text'].forEach(function(m){ var o = P[m]; P[m] = function(){ var id = ++seq; window.__tr.push(now()+' #'+id+' start Response.'+m+' '+this.url.slice(-60));
+     var r = o.apply(this, arguments); r.then(function(){ window.__tr.push(now()+' #'+id+' ok'); }, function(e){ window.__tr.push(now()+' #'+id+' err '+e); }); return r; }; });
+}"""
+
+
+def _diag_dump(page, label):
+    import json
+    try:
+        page.wait_for_timeout(6000)
+        info = page.evaluate("""() => ({tr: (window.__tr||[]).slice(-300), cur: typeof currentClientId!=='undefined'?currentClientId:null,
+          mid: typeof currentMandateId!=='undefined'?currentMandateId:null, tok: typeof liveClientLoadToken!=='undefined'?liveClientLoadToken:null,
+          dlg: uiDialogState.active && uiDialogState.active.opts, dirty: typeof riskAssessmentUiDirty!=='undefined'?riskAssessmentUiDirty:null,
+          btn: (document.getElementById('btn-save-riskprofile')||{}).textContent,
+          overlays: Array.prototype.map.call(document.querySelectorAll('.overlay.open'), function(o){return o.id;}),
+          login: (document.getElementById('login-overlay')||{style:{}}).style.display})""")
+        tr = info.pop("tr")
+        done = {t.split()[1] for t in tr if " ok" in t or " err" in t or " throw" in t}
+        print(f"\nDIAG[{label}] state:", json.dumps(info, ensure_ascii=False))
+        print(f"DIAG[{label}] pending:", json.dumps([t for t in tr if " start " in t and t.split()[1] not in done], ensure_ascii=False, indent=0))
+        print(f"DIAG[{label}] trace:", json.dumps(tr[-160:], ensure_ascii=False, indent=0))
+    except Exception as exc:  # noqa: BLE001
+        print(f"DIAG[{label}] dump failed: {exc}")
+
+
 def _load(page, cid, pg):
     page.evaluate(CLOSE)
-    page.evaluate(f"loadClientById('{cid}')")
+    page.evaluate(DIAG_TRACER)
+    try:
+        page.evaluate(f"loadClientById('{cid}')")
+    except Exception:
+        _diag_dump(page, "load")
+        raise
     page.wait_for_timeout(2500)
     page.evaluate(CLOSE)
     page.evaluate(f"go('{pg}')")

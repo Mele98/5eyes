@@ -89,7 +89,12 @@ def test_kn4u_new_mandate_from_open_client_starts_empty_and_never_stale(server):
             page.evaluate("(r)=>{hydrateRiskQuestionnaire(r);}", risk)
             page.wait_for_timeout(800)
             page.click("#btn-save-riskprofile")
-            page.wait_for_function("() => /Gespeichert/.test(document.getElementById('btn-save-riskprofile').textContent)", timeout=30000)
+            try:
+                page.wait_for_function("() => /Gespeichert/.test(document.getElementById('btn-save-riskprofile').textContent)", timeout=30000)
+            except Exception:
+                from tests.test_livetest_k2_kernkette_ui import _diag_dump
+                _diag_dump(page, "risk-save")
+                raise
             _go(page, "al", 3000)
             after = page.evaluate("""() => ({dirty:(function(){var b=document.getElementById('al-dirty-banner');return b?getComputedStyle(b).display:'none';})(),
               leg:(document.getElementById('dnleg')||{innerText:''}).innerText, center:document.querySelector('.dcv').innerText,
@@ -303,8 +308,9 @@ def test_demo_b4_advisor_client_switch_without_403_and_b1_terms(server):
             page.on("pageerror", lambda exc: errors.append(str(exc)))
             page.on("response", lambda r: bad.append(f"{r.status} {r.url}") if r.status == 403 else None)
             page.on("console", lambda m: console.append(m.text) if m.type == "error" else None)
-            from tests.test_livetest_k2_kernkette_ui import _open
+            from tests.test_livetest_k2_kernkette_ui import _open, DIAG_TRACER
             _open(page, server["base"], sync_api)
+            page.evaluate(DIAG_TRACER)
             page.fill("#login-username", user)
             page.fill("#login-password", pwd)
             page.evaluate("document.getElementById('btn-login-submit').click()")

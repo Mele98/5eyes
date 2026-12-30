@@ -144,6 +144,9 @@ def _page(browser, srv, sync_api, errors):
     page = browser.new_page(viewport={"width": 1440, "height": 900})
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     _open(page, srv["base"], sync_api)
+    from tests.test_livetest_k2_kernkette_ui import DIAG_TRACER
+    page.evaluate(DIAG_TRACER)
+    page.on("console", lambda m: print("CONSOLE", m.type, m.text[:300]) if m.type in ("error", "warning") else None)
     _login(page)
     return page
 
