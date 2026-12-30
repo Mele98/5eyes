@@ -483,7 +483,11 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # Integration 4c (+ #1175): nachgemessen (Felder beider Seiten; api/openapi.json =
 # export_openapi.py; gegenueber HEAD nur das leere Antwortschema der Backtest-Route ersetzt,
 # gegenueber #1175 0 entfernte Zeilen). Vorher 740db07d...16d0 (4b) bzw. 60c2e9ad...b109 (#1175).
-GOLDEN_OPENAPI_SHA256 = "68a8ed4011b52940496e54a4a74daca30995833c49e21267bca530b3def7f479"
+# H-358 w4g5: nur Zusaetze -- GoalAnalysisResponse.path_success_rate_bps und
+# MonteCarloGoalSummaryResponse.success_rate_bps (Anzeige-bps der Simulation, exakt
+# half-up); kein Feld/Pfad geaendert. Feld-Diff api/openapi.json: 22 hinzugefuegte
+# Zeilen, keine entfernt (export_openapi.py). Vorher 68a8ed40...f479.
+GOLDEN_OPENAPI_SHA256 = "bd4303b17a8747f728ab6630b676c5ced84c21a80697c20e2af3187bed2113a5"
 
 _PROBE = """
 import hashlib, json

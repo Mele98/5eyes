@@ -1716,6 +1716,8 @@ class GoalAnalysisResponse(BaseModel):
     timing_label: Optional[str] = None
     success_rate_pct: Optional[int] = None
     path_success_rate_pct: Optional[int] = None
+    # H-358 w4g5: Anzeigewert der Simulation in bps (exakt half-up aus dem Anteil).
+    path_success_rate_bps: Optional[int] = None
     # GOAL-STATUS-BY-SUCCESS-001: kanonische Erfolgs-Wkt. (Optimizer-Evidenz,
     # sonst Simulation) + Quelle; Gewicht wie im Bericht (Goal.weight_bps roh).
     success_probability: Optional[float] = None
@@ -1742,6 +1744,8 @@ class MonteCarloGoalSummaryResponse(BaseModel):
     years: int
     # H301-02: Kennzahlen None, wenn evaluation_status == "not_evaluated".
     success_rate_pct: Optional[int] = None
+    # H-358 w4g5: Anzeigewert in bps (exakt half-up aus dem Anteil der Pfade).
+    success_rate_bps: Optional[int] = None
     funded_ratio_p50: Optional[float] = None
     median_achievement_pct: Optional[int] = None
     pessimistic_shortfall_rappen: Optional[int] = None

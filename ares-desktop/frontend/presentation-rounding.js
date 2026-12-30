@@ -131,6 +131,29 @@
     if (v > 0 && v <= 0.5) return '<' + sep + '1' + sep + '%';
     return formatPercent(valuePct, 0, opts);
   }
+  // H-358 w4g5: EINE Regel fuer jede Wahrscheinlichkeit: 0..1 -> ganze bps exakt half-up
+  // (Zahl ueber String(n) = Python repr), nur exakt 0/1 wird 0/10000 (H-318c).
+  function clampProbabilityBps(bps, positive, belowOne) {
+    bps = Math.max(0, Math.min(10000, bps));
+    if (belowOne && bps >= 10000) return 9999;
+    if (positive && bps <= 0) return 1;
+    return bps;
+  }
+  function probabilityBps(probability) {
+    var d = toDecimal(probability);
+    if (d === null) return null;
+    var r = roundUnits(scale(d, 4), 0);
+    if (r.neg) return 0;
+    var belowOne = d.neg || (d.exp >= 0 ? d.coef * pow10(d.exp) < ONE : d.coef < pow10(-d.exp));
+    return clampProbabilityBps(Number(r.units), !d.neg && d.coef !== ZERO, belowOne);
+  }
+  function shareProbabilityBps(numerator, denominator) {
+    var den = Math.trunc(Number(denominator)), num = Math.trunc(Number(numerator));
+    if (!(den > 0)) return null;
+    num = Math.max(0, Math.min(den, num));
+    var b = (BigInt(20000) * BigInt(num) + BigInt(den)) / (TWO * BigInt(den));
+    return clampProbabilityBps(Number(b), num > 0, num < den);
+  }
   // H-358 N1: Erfolgs-Wkt. eines Ziels neben seinem Fehlbetrag (P25); exakter Anteil >= 3/4
   // <=> Fehlbetrag 0. Bei Fehlbetrag > 0 und gerundet "75 %" steht "< 75 %".
   function formatGoalProbabilityPct(valuePct, shortfallP25Rappen, opts) {
@@ -138,6 +161,9 @@
     if (shortfallP25Rappen === null || shortfallP25Rappen === undefined || !(Number(shortfallP25Rappen) > 0)) return text;
     var sep = glyphs((opts || {}).typography).pctSep;
     return text === formatProbabilityPct(75, opts) ? '<' + sep + '75' + sep + '%' : text;
+  }
+  function probabilityCase(bps, shortfall, o) {
+    return [bps === null ? NO_VALUE : String(bps), bps === null ? NO_VALUE : formatGoalProbabilityPct(bps / 100, shortfall, o)];
   }
   function currencyExponent(currency) {
     var c = String(currency || '').toUpperCase().trim();
@@ -388,6 +414,8 @@
       case 'percent': return formatPercent(args[0], args.length > 1 ? args[1] : 1, o);
       case 'probability_pct': return formatProbabilityPct(args[0], o);
       case 'goal_probability_pct': return formatGoalProbabilityPct(args[0], args[1], o);
+      case 'probability_bps': return probabilityCase(probabilityBps(args[0]), args.length > 1 ? args[1] : null, o);
+      case 'share_probability_bps': return probabilityCase(shareProbabilityBps(args[0], args[1]), args.length > 2 ? args[2] : null, o);
       case 'money_minor': return formatMoneyMinor(args[0], args[1], args[2], args.length > 3 ? args[3] : null, o);
       case 'signed_money_minor': return formatSignedMoneyMinor(args[0], args[1], args[2], args.length > 3 ? args[3] : null, o);
       case 'money_compact_minor': return formatMoneyCompactMinor(args[0], args[1], args[2], o);
@@ -416,6 +444,8 @@
     formatPercentBps: formatPercentBps,
     formatProbabilityPct: formatProbabilityPct,
     formatGoalProbabilityPct: formatGoalProbabilityPct,
+    probabilityBps: probabilityBps,
+    shareProbabilityBps: shareProbabilityBps,
     formatPpBps: formatPpBps,
     formatPpDifferenceBps: formatPpDifferenceBps,
     currencyExponent: currencyExponent,

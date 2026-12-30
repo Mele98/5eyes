@@ -128,6 +128,7 @@ from sqlalchemy.orm import Session
 from models.allocation import CapitalMarketAssumption, OptimizerPolicy, TargetAllocation
 from core import sustainability_preference as _sustainability
 from core.product_evidence import bound_rate_terms, bound_term
+from core.presentation_rounding import probability_bps  # H-358 w4g5
 from core.fee_agreement import TENANT_VAT_SQL, FeeAgreementInvalid, forecast_cost_basis, parse_fee_model_json, tenant_vat_from_row, tenant_vat_id
 from core.fee_schedule import effective_fee_bps
 from core import cost_impact as _cost_impact
@@ -796,6 +797,8 @@ def _merge_goal_analysis_with_monte_carlo(
                 "achievement_score": int(summary.get("score", item.get("achievement_score") or 0)),
                 "success_rate_pct": int(summary.get("success_rate_pct") or 0),
                 "path_success_rate_pct": int(summary.get("success_rate_pct") or 0),
+                # H-358 w4g5: Anzeigewert (bps, exakt half-up aus dem Anteil).
+                "path_success_rate_bps": _summary_success_bps(summary),
                 "funded_ratio_p50": float(summary.get("funded_ratio_p50") or 0),
                 "median_achievement_pct": int(summary.get("median_achievement_pct") or 0),
                 "pessimistic_shortfall_rappen": max(0, int(summary.get("pessimistic_shortfall_rappen") or 0)),
@@ -810,10 +813,12 @@ def _merge_goal_analysis_with_monte_carlo(
         probability = None if not_evaluated else canonical.get(str(item.get("goal_id") or ""))
         source = SUCCESS_SOURCE_OPTIMIZER
         if probability is None and summary and not not_evaluated:
-            probability = max(0.0, min(1.0, float(summary.get("success_rate_pct") or 0) / 100.0))
+            # H-358 w4g5: aus den exakten Anzeige-bps (wie path_success_rate_bps).
+            probability = max(0.0, min(1.0, _summary_success_bps(summary) / 10000.0))
             source = SUCCESS_SOURCE_SIMULATION
         if probability is not None:
-            pct = int(round(probability * 100))
+            # H-358 w4g5: ganze Prozent kaufmaennisch aus den bps (eine Regel).
+            pct = (probability_bps(probability) + 50) // 100
             row.update({
                 "success_probability": probability,
                 "success_probability_pct": pct,
@@ -823,6 +828,12 @@ def _merge_goal_analysis_with_monte_carlo(
                                                     canonical_shortfall.get(str(item.get("goal_id") or ""))))
         merged.append(row)
     return apply_m3_goal_status(merged, achievability)
+
+
+def _summary_success_bps(summary: dict) -> int:
+    """H-358 w4g5: Anzeige-bps der Simulation; Altbestand ohne bps: ganze Prozent."""
+    bps = summary.get("success_rate_bps")
+    return int(bps) if bps is not None else int(summary.get("success_rate_pct") or 0) * 100
 
 
 def _shortfall_of_probability_source(row: dict, summary: dict | None, source: str | None,

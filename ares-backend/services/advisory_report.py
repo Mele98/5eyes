@@ -34,6 +34,7 @@ from core.goal_metric_contract import (
 
 from core.holdings_rule import ist_partially_derived
 from core.presentation_rounding import format_bps_as_pct, format_pp_difference_bps
+from core.presentation_rounding import probability_bps as _canonical_probability_bps  # H-358 w4g5
 
 import json
 from datetime import datetime, timezone
@@ -1348,12 +1349,9 @@ def _probability_bps(probability: float) -> int:
     """Wahrscheinlichkeit 0..1 -> bps. H-318c P2-5: nur exakt 0/1 wird 0/10000
     -- ein Wert knapp unter 1 (z. B. 0.99996) bleibt 9999 und erscheint als
     «> 99 %», nie als «100 %» (gilt sinngemaess fuer knapp ueber 0)."""
-    bps = int(round(probability * 10000))
-    if probability < 1 and bps >= 10000:
-        return 9999
-    if probability > 0 and bps <= 0:
-        return 1
-    return bps
+    # H-358 w4g5: eine Regel fuer jede Wahrscheinlichkeit (kaufmaennisch half-up,
+    # exakt ueber repr; vorher Banker's Rounding auf bps-Ebene).
+    return _canonical_probability_bps(probability)
 
 
 def _plan_solvency_payload(plan_row: dict | None) -> dict[str, Any] | None:

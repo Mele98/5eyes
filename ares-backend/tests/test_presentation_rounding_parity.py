@@ -58,6 +58,21 @@ def _cross_cases() -> list[list]:
     for v in (74.4, 74.5, 74.9, 74.99, 74.999999, 75, 75.4, 75.5, 99.6, 0.3, 50):
         for shortfall in (None, 0, 1, 4_000_000):
             cases.append(["goal_probability_pct", [v, shortfall]])
+    # H-358 w4g5: EINE Regel fuer jede Wahrscheinlichkeit (Optimierer-Gleitkomma und
+    # exakter Simulationsanteil): bps half-up, Anzeige half-up, «< 75 %» neben Fehlbetrag.
+    for p in (0.745, 745 / 1000, 0.7449999999999999, 0.74505, 0.744949, 0.7455, 0.125, 0.99996, 0.99995,
+              0.00004, 0.00005, 0.0, 1.0, 0, 1, 0.5, 0.2345, -0.1, 1.2, None):
+        for shortfall in (None, 4_000_000):
+            cases.append(["probability_bps", [p, shortfall]])
+    share_rng = random.Random(20261230)
+    shares = [(745, 1000), (749, 1000), (750, 1000), (751, 1000), (999, 1000), (1, 1000), (9999, 10000),
+              (1, 100000), (0, 5), (5, 5), (1, 3), (14901, 20000), (3, 0)]
+    shares += [(share_rng.randint(0, n), n) for n in (share_rng.randint(1, 20000) for _ in range(400))]
+    for num, den in shares:
+        for shortfall in (None, 4_000_000):
+            cases.append(["share_probability_bps", [num, den, shortfall]])
+            if den > 0:
+                cases.append(["probability_bps", [num / den, shortfall]])
     rng = random.Random(20261111)
     for minor in list(range(-1000, 1001, 7)) + [rng.randint(-10**12, 10**12) for _ in range(400)] + [250, 150, -150, -250, 50, -50]:
         cases.append(["money_minor", [minor, "CHF", 2, 0]])
@@ -319,3 +334,26 @@ def test_contract_module_name_reexports_core_and_returns_decimals():
 def test_artifact_rows_carry_raw_unit_policy_and_display():
     row = R.presentation_artifact(1225, "bps", R.format_percent_bps(1225))
     assert row == {"raw": 1225, "unit": "bps", "policy_version": "ares-rounding/1", "display": "12.3 %"}
+
+
+def test_same_exact_share_is_shown_identically_as_simulation_share_and_optimizer_float():
+    """H-358 w4g5: derselbe exakte Anteil ergibt dieselben bps und denselben Text,
+    ob er als Gleitkomma der Optimierung (num/den) oder als Zaehler/Nenner der
+    Simulation kommt; kaufmaennisch gerundet (745 von 1000 -> 74.5 % -> 75 %)."""
+    from fractions import Fraction
+
+    share_rng = random.Random(7)
+    pairs = [(745, 1000), (749, 1000), (750, 1000), (999, 1000), (1, 1000), (1, 3), (2, 3)]
+    pairs += [(share_rng.randint(0, n), n) for n in (share_rng.randint(1, 10000) for _ in range(3000))]
+    for num, den in pairs:
+        exact = R.share_probability_bps(num, den)
+        assert R.probability_bps(num / den) == exact, (num, den)
+        q = Fraction(num * 10000, den)
+        half_up = int(q) + (1 if q - int(q) >= Fraction(1, 2) else 0)
+        expected = 9999 if num < den and half_up >= 10000 else (1 if num > 0 and half_up <= 0 else half_up)
+        assert exact == expected, (num, den)
+    assert R.share_probability_bps(745, 1000) == 7450
+    assert R.format_bps_as_probability(7450) == "75 %"
+    assert R.format_goal_bps_as_probability(7450, 4_000_000) == "< 75 %"
+    assert R.format_bps_as_probability(R.share_probability_bps(999, 1000)) == "> 99 %"
+

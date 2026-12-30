@@ -8926,15 +8926,15 @@ function fanGoalPillText(label,probPct,estimate){
   if(!_fanFinite(probPct))return l;
   return l+' · '+(estimate?'~':'')+fmtProbPct(probPct);
 }
-// CIO-Entscheid (gilt auch fuer #667): kanonisch ist die priorisierte, vom
-// Optimizer publizierte Erfolgswahrscheinlichkeit (goal_achievability,
-// priority_funded) -- derselbe Wert wie probability_bps im Report. Nur ohne
-// diese Evidenz: Simulationswert als Schaetzung ("~82 %"), sonst nur Label.
-// Priorisiert, aber ausserhalb des Horizonts: nur Label (0 ist Konvention).
+// CIO (#667): kanonisch die priorisierte Optimizer-Wkt.
+// (goal_achievability, priority_funded), bps wie im Report
+// (H-358 w4g5: eine Regel, half-up). Sonst Simulation als
+// Schaetzung ("~82 %"), sonst nur Label.
+// Ausserhalb des Horizonts: nur Label.
 function fanGoalProbability(canonical,simulationPct){
   if(canonical&&canonical.evaluation_scope==='priority_funded'){
     if(canonical.outside_simulation_horizon)return null;
-    if(_fanFinite(canonical.probability))return {pct:Math.round(canonical.probability*10000)/100,estimate:false};
+    if(_fanFinite(canonical.probability))return {pct:AresRounding.probabilityBps(canonical.probability)/100,estimate:false};
   }
   if(_fanFinite(simulationPct))return {pct:simulationPct,estimate:true};
   return null;
@@ -10015,7 +10015,7 @@ function aaFanAnnotationsHidden(){
 }
 // Zielmarker fuer den SOLL-Faecher: Jahr aus target_date, Wert in K (wie die
 // Serien), Erfolgswahrscheinlichkeit kanonisch aus goal_achievability
-// (fanGoalProbability), Fallback path_success_rate_pct als Schaetzung.
+// (fanGoalProbability), sonst Simulation (bps) als Schaetzung.
 function aaFanGoalMarkers(result,labels){
   var list=Array.isArray(result&&result.goal_analysis)?result.goal_analysis:[];
   var lbl=(labels||[]).map(function(l){return String(l);});
@@ -10031,7 +10031,7 @@ function aaFanGoalMarkers(result,labels){
     if(!isFinite(yr))return;
     var idx=lbl.indexOf(String(yr));
     if(idx<0)return;
-    var pr=fanGoalProbability(achById[String(g.goal_id)]||null,g.path_success_rate_pct);
+    var pr=fanGoalProbability(achById[String(g.goal_id)]||null,g.path_success_rate_bps!=null?g.path_success_rate_bps/100:g.path_success_rate_pct);
     out.push({id:String(g.goal_id||g.label||idx),index:idx,valueK:target/100000,label:g.label||'Ziel',prob:pr?pr.pct:null,estimate:!!(pr&&pr.estimate),color:goalStatusView(g).tone});
   });
   return out;

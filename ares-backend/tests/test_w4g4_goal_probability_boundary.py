@@ -28,7 +28,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from core.presentation_rounding import format_goal_bps_as_probability, format_goal_probability_pct
+from core.presentation_rounding import format_goal_bps_as_probability, format_goal_probability_pct, probability_bps
 from services.optimizer.goal_attribution import weighted_shortfall_p25
 from services.optimizer.objective import certify_success_indicator
 from services.portfolio_engine import _monte_carlo_goal_summary
@@ -133,11 +133,13 @@ def test_ist_success_and_shortfall_follow_the_same_threshold(count):
     assert summary["success_rate_pct"] == int(round(count / N * 100))
     shortfall = summary["pessimistic_shortfall_rappen"]
     assert (shortfall == 0) == (exact >= Fraction(3, 4)), (count, shortfall)
-    text = format_goal_probability_pct(summary["success_rate_pct"], shortfall)
-    assert text == _oracle_text(exact, shortfall > 0) or (count == 745 and text == "74 %"), (count, text)
+    # H-358 w4g5: angezeigt wird success_rate_bps (exakt half-up), nie das Float-round.
+    assert summary["success_rate_bps"] == count * 10
+    text = format_goal_bps_as_probability(summary["success_rate_bps"], shortfall)
+    assert text == _oracle_text(exact, shortfall > 0), (count, text)
     if count == 750:
         assert text == "75 %" and shortfall == 0  # vorher «75 %» neben CHF 25'000 (Interpolation)
-    if count in (746, 749):
+    if count in (745, 749):
         assert text == "< 75 %" and shortfall == T
 
 
@@ -213,16 +215,18 @@ def test_app_soll_and_ist_columns_at_the_boundary():
                           "goal_shortfall": {"evaluation_status": "evaluated", "source": "optimizer",
                                              "shortfall_p25_rappen": p25, "currency": "CHF"}})
         ist_rows.append({"goal_id": f"g{count}", "path_success_rate_pct": summary["success_rate_pct"],
+                         "path_success_rate_bps": summary["success_rate_bps"],
                          "pessimistic_shortfall_rappen": summary["pessimistic_shortfall_rappen"]})
         expected.append((
-            format_goal_probability_pct(probability * 100, p25, typography="screen"),
-            format_goal_probability_pct(summary["success_rate_pct"], summary["pessimistic_shortfall_rappen"],
+            format_goal_probability_pct(probability_bps(probability) / 100, p25, typography="screen"),
+            format_goal_probability_pct(summary["success_rate_bps"] / 100, summary["pessimistic_shortfall_rappen"],
                                         typography="screen"),
         ))
     cells = _app_cells(soll_rows, ist_rows)
     assert cells == expected  # App == Python, Zeichen fuer Zeichen
     flat = [(_screen(s), _screen(i)) for s, i in cells]
-    assert flat == [("< 75 %", "74 %"), ("< 75 %", "< 75 %"), ("75 %", "75 %"), ("75 %", "75 %")], flat
+    # H-358 w4g5: derselbe Anteil, dieselbe Anzeige in SOLL und IST (vorher IST «74 %» bei 745).
+    assert flat == [("< 75 %", "< 75 %"), ("< 75 %", "< 75 %"), ("75 %", "75 %"), ("75 %", "75 %")], flat
 
 
 def test_app_soll_rule_only_with_shortfall_of_the_same_source():
@@ -275,7 +279,7 @@ def test_advisory_pdf_goal_table_at_the_boundary():
         probability, p25, _exact = _soll(count, None)
         goals.append({"label": f"Ziel {count}", "goal_type": "Vermoegensziel", "target_date": "2031-12-31",
                       "target_amount_rappen": 40_000_00, "hardness": "primär", "status": "knapp",
-                      "probability_bps": int(round(probability * 10_000)),
+                      "probability_bps": probability_bps(probability),
                       "goal_shortfall": {"evaluation_status": "evaluated", "source": "optimizer",
                                          "shortfall_p25_rappen": p25, "currency": "CHF",
                                          "reference_kind": "target_amount_nominal"}})
@@ -310,10 +314,10 @@ def test_ist_payment_stream_scope_paid_on_time_follows_the_same_threshold(count)
     result = _goal_scope_success(plan_entry, [[[0] * N, column]])
     exact = Fraction(count, N)
     assert result["success_rate_pct"] == int(round(count / N * 100))
+    assert result["success_rate_bps"] == count * 10  # H-358 w4g5
     shortfall = own - result["paid_on_time_p25"]
     assert (shortfall == 0) == (exact >= Fraction(3, 4)), (count, shortfall)
-    assert format_goal_probability_pct(result["success_rate_pct"], shortfall) in (
-        _oracle_text(exact, shortfall > 0), "74 %")
+    assert format_goal_bps_as_probability(result["success_rate_bps"], shortfall) == _oracle_text(exact, shortfall > 0)
     if count == 750:
         assert shortfall == 0  # interpoliert waeren es 25'000 Rappen
 

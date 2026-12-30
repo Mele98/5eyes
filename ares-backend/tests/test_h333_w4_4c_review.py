@@ -146,7 +146,9 @@ def test_engine_counts_come_from_the_same_offsets():
         counts = _depletion_cumulative_paths(offsets, columns)
         assert counts["paths"] == len(offsets) and len(counts["depleted"]) == columns
         assert counts["depleted"] == sorted(counts["depleted"]) and counts["depleted"][-1] <= len(offsets)
-        assert _depletion_cumulative_pct(offsets, columns) == [int(round(k / len(offsets) * 100)) for k in counts["depleted"]]
+        # H-358 w4g5: kaufmaennisch (half-up) aus dem exakten Anteil, nie Float-round.
+        n = len(offsets)
+        assert _depletion_cumulative_pct(offsets, columns) == [(200 * k + n) // (2 * n) for k in counts["depleted"]]
         assert counts["depleted"][-1] == sum(1 for o in offsets if o is not None and 0 <= o < columns)
         if all(o is None or o < columns for o in offsets):
             assert _depletion_cumulative_pct(offsets, columns)[-1] == _sequence_of_returns_depletion(offsets, 2026)[0]

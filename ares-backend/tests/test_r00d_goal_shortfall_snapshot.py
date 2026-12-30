@@ -240,7 +240,9 @@ def _node_app_cells(rows: list[dict]) -> list[str]:
              "var fmtProbPct=function(v){return Math.round(Number(v))+' %';};"
              "var GOAL_SUCCESS_PROBABILITY_TOOLTIP='t';var goalStatusView=function(){return {tone:'x'};};"
              "var goalAmpelLegendHtml=function(){return '';};var renderForecastFeeScopeNotes=function(){};"
-             "var FORECAST_FEE_SCOPE_NOTE='';")
+             "var FORECAST_FEE_SCOPE_NOTE='';"
+             # H-358 w4g5: die Tabelle liest die Wahrscheinlichkeit ueber AresRounding.probabilityBps.
+             "var AresRounding=require(" + json.dumps(str(_FRONTEND / "presentation-rounding.js")) + ");")
     # [INT] 3c (#1154 x #1152): renderGoalAchievementSollIst ruft seit R-00c
     # forecastFeeScopeNote (gleiche Datei); echte Quelle mitladen statt Stub.
     script = (stubs + _function_source(integrity, "forecastFeeScopeNote") + ";"

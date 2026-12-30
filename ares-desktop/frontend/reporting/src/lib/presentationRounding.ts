@@ -138,6 +138,33 @@ export function formatProbabilityPct(valuePct: Numeric, opts: FormatOptions = {}
 /** H-358 N1: Erfolgs-Wkt. eines Ziels neben seinem Fehlbetrag (P25). Exakter Anteil >= 3/4
  * <=> Fehlbetrag 0 (wie core/presentation_rounding.format_goal_probability_pct): bei
  * Fehlbetrag > 0 und gerundet «75 %» steht «< 75 %». */
+// H-358 w4g5: EINE Regel fuer jede Wahrscheinlichkeit: 0..1 -> ganze bps exakt half-up
+// (Zahl ueber String(n) = Python repr), nur exakt 0/1 wird 0/10000 (H-318c).
+function clampProbabilityBps(bps: number, positive: boolean, belowOne: boolean): number {
+  const b = Math.max(0, Math.min(10000, bps));
+  if (belowOne && b >= 10000) return 9999;
+  if (positive && b <= 0) return 1;
+  return b;
+}
+
+export function probabilityBps(probability: Numeric | Dec): number | null {
+  const d = toDecimal(probability);
+  if (d === null) return null;
+  const r = roundUnits(scale(d, 4), 0);
+  if (r.neg) return 0;
+  const belowOne = d.neg || (d.exp >= 0 ? d.coef * pow10(d.exp) < ONE : d.coef < pow10(-d.exp));
+  return clampProbabilityBps(Number(r.units), !d.neg && d.coef !== ZERO, belowOne);
+}
+
+export function shareProbabilityBps(numerator: number, denominator: number): number | null {
+  const den = Math.trunc(Number(denominator));
+  let num = Math.trunc(Number(numerator));
+  if (!(den > 0)) return null;
+  num = Math.max(0, Math.min(den, num));
+  const b = (BigInt(20000) * BigInt(num) + BigInt(den)) / (TWO * BigInt(den));
+  return clampProbabilityBps(Number(b), num > 0, num < den);
+}
+
 export function formatGoalProbabilityPct(
   valuePct: Numeric,
   shortfallP25Rappen: number | null | undefined,
@@ -352,6 +379,10 @@ export function presentationArtifact(raw: unknown, unit: string, display: string
 }
 
 /** Golden-Fall ausfuehren (gleiche Funktionsnamen wie Python/Classic). */
+function probabilityCase(bps: number | null, shortfall: number | null, o: FormatOptions): string[] {
+  return [bps === null ? NO_VALUE : String(bps), bps === null ? NO_VALUE : formatGoalProbabilityPct(bps / 100, shortfall, o)];
+}
+
 export function runCase(fn: string, args: unknown[], typography: Typography): string | string[] {
   const o: FormatOptions = { typography };
   const a = args as Numeric[];
@@ -366,6 +397,9 @@ export function runCase(fn: string, args: unknown[], typography: Typography): st
     case 'percent': return formatPercent(a[0], opt(1, 1), o);
     case 'probability_pct': return formatProbabilityPct(a[0], o);
     case 'goal_probability_pct': return formatGoalProbabilityPct(a[0], a[1] as number | null, o);
+    case 'probability_bps': return probabilityCase(probabilityBps(a[0]), args.length > 1 ? (args[1] as number | null) : null, o);
+    case 'share_probability_bps':
+      return probabilityCase(shareProbabilityBps(Number(a[0]), Number(a[1])), args.length > 2 ? (args[2] as number | null) : null, o);
     case 'money_minor':
       return formatMoneyMinor(a[0], String(args[1]), Number(args[2]), args.length > 3 ? Number(args[3]) : null, o);
     case 'signed_money_minor':

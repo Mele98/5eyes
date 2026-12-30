@@ -49,7 +49,8 @@ GOAL_EVALUATED = "evaluated"
 GOAL_NOT_EVALUATED = "not_evaluated"
 NOT_EVALUATED_DUE_AFTER_PATH_END = "due_after_path_end"
 GOAL_METRIC_FIELDS = (
-    "success_rate_pct", "path_success_rate_pct", "funded_ratio_p50", "median_achievement_pct",
+    "success_rate_pct", "path_success_rate_pct", "success_rate_bps", "path_success_rate_bps",  # H-358 w4g5
+    "funded_ratio_p50", "median_achievement_pct",
     "pessimistic_shortfall_rappen", "projected_value_p10_rappen", "projected_value_p25_rappen",
     "projected_value_p50_rappen", "projected_value_p90_rappen", "score",
 )
@@ -93,7 +94,7 @@ def not_evaluated_summary(goal_id, label, years, start_year, path_horizon_years)
     """MC-Zielzeile ohne Messung: alle Kennzahlen ``None``, Grund typisiert."""
     return {
         "goal_id": goal_id, "label": label, "years": int(years),
-        **{name: None for name in GOAL_METRIC_FIELDS if name != "path_success_rate_pct"},
+        **{name: None for name in GOAL_METRIC_FIELDS if name not in ("path_success_rate_pct", "path_success_rate_bps")},
         "evaluation_note": not_evaluated_note(start_year, path_horizon_years),
         "evaluation_status": GOAL_NOT_EVALUATED,
         "not_evaluated_reason": NOT_EVALUATED_DUE_AFTER_PATH_END,

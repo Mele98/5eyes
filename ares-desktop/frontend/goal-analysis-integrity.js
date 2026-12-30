@@ -193,10 +193,14 @@ function renderGoalAchievementSollIst(result){
   // nur aus der Simulation; ohne Simulationswert '—', kein deterministischer 0/100-Ersatz).
   // Sekundaer: Erreichungsgrad im mittleren Szenario (median_achievement_pct = Median,
   // NICHT P25) und der Fehlbetrag im unguenstigen Szenario (P25-Pfad).
-  var successOf=function(g){ return g&&g.path_success_rate_pct!=null?g.path_success_rate_pct:null; };
+  // H-358 w4g5: eine Regel fuer jede Wahrscheinlichkeit -- Simulation aus den exakten
+  // Anzeige-bps (path_success_rate_bps), Optimierung ueber AresRounding.probabilityBps;
+  // derselbe Anteil ergibt in SOLL und IST denselben Text (kaufmaennisch).
+  var successOf=function(g){ if(!g)return null; if(g.path_success_rate_bps!=null)return Number(g.path_success_rate_bps)/100;
+    return g.path_success_rate_pct!=null?g.path_success_rate_pct:null; };
   // H-310c (7.5): SOLL zeigt die Erfolgs-Wkt. DERSELBEN Auswertung wie Status und
   // Fehlbetrag (Optimierer, nach Prioritaet); nur ohne sie den Simulationswert.
-  var successSoll=function(g){ return g&&g.success_probability_source==='optimizer'&&g.success_probability!=null?Number(g.success_probability)*100:successOf(g); };
+  var successSoll=function(g){ return g&&g.success_probability_source==='optimizer'&&g.success_probability!=null?AresRounding.probabilityBps(g.success_probability)/100:successOf(g); };
   // H-358 N1: Erfolg und Fehlbetrag (P25) folgen derselben Schwelle (exakter Anteil >= 3/4
   // <=> Fehlbetrag 0, core/presentation_rounding.format_goal_probability_pct). Fehlbetrag > 0
   // heisst exakt unter 75 %; ergaebe die Rundung 75 %, steht «< 75 %».

@@ -140,6 +140,8 @@ def test_report_matches_fan_contract_and_monolith(tmp_path):
     fan_copy.write_text(
         FAN_TS.read_text(encoding="utf-8").replace(
             "from './format';", "from " + json.dumps((LIB / "format.ts").as_uri()) + ";"
+        ).replace(  # H-358 w4g5: gemeinsame Wahrscheinlichkeitsregel
+            "from './presentationRounding';", "from " + json.dumps((LIB / "presentationRounding.ts").as_uri()) + ";"
         ),
         encoding="utf-8",
     )

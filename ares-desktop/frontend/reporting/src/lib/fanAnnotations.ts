@@ -17,6 +17,7 @@
  * beschreibt nur die simulierte Verteilung (Quantile).
  */
 import { fmtChfCompactAmount, fmtProbPct } from './format';
+import { probabilityBps } from './presentationRounding';
 
 export type FanEndKey = 'p90' | 'p50' | 'p10';
 
@@ -78,8 +79,9 @@ export function fanGoalProbability(
   if (canonical && canonical.evaluation_scope === 'priority_funded') {
     if (canonical.outside_simulation_horizon) return null;
     if (finite(canonical.probability)) {
-      // bps-genau wie probability_bps im Report (kein 82.00000000000001)
-      return { pct: Math.round(canonical.probability * 10000) / 100, estimate: false };
+      // bps-genau wie probability_bps im Report (kein 82.00000000000001);
+      // H-358 w4g5: dieselbe Regel (exakt half-up) wie Python und App.
+      return { pct: (probabilityBps(canonical.probability) ?? 0) / 100, estimate: false };
     }
   }
   if (finite(simulationPct)) return { pct: simulationPct, estimate: true };

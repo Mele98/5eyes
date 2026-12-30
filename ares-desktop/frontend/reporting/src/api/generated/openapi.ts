@@ -11585,6 +11585,8 @@ export interface components {
             median_achievement_pct?: number | null;
             /** Not Evaluated Reason */
             not_evaluated_reason?: string | null;
+            /** Path Success Rate Bps */
+            path_success_rate_bps?: number | null;
             /** Path Success Rate Pct */
             path_success_rate_pct?: number | null;
             /** Pessimistic Shortfall Rappen */
@@ -13203,6 +13205,8 @@ export interface components {
             projected_value_p90_rappen?: number | null;
             /** Score */
             score?: number | null;
+            /** Success Rate Bps */
+            success_rate_bps?: number | null;
             /** Success Rate Pct */
             success_rate_pct?: number | null;
             /** Years */

@@ -295,6 +295,42 @@
    },
    null,
    null
+  ],
+  [
+   {
+    "probability": 0.745,
+    "evaluation_scope": "priority_funded",
+    "outside_simulation_horizon": false
+   },
+   null,
+   {
+    "pct": 74.5,
+    "estimate": false
+   }
+  ],
+  [
+   {
+    "probability": 0.00145,
+    "evaluation_scope": "priority_funded",
+    "outside_simulation_horizon": false
+   },
+   null,
+   {
+    "pct": 0.15,
+    "estimate": false
+   }
+  ],
+  [
+   {
+    "probability": 0.99996,
+    "evaluation_scope": "priority_funded",
+    "outside_simulation_horizon": false
+   },
+   null,
+   {
+    "pct": 99.99,
+    "estimate": false
+   }
   ]
  ]
 }

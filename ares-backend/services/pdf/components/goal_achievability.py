@@ -28,7 +28,9 @@ from core.goal_metric_contract import (
     GOAL_PRIORITY_PROBABILITY_TEXT, GOAL_STATUS_LEGACY, PLAN_SOLVENCY_NOTE, goal_status_display, goal_status_fields,
 )
 from services.pdf.components.header import _esc
-from core.presentation_rounding import format_goal_probability_pct, format_probability_pct
+from core.presentation_rounding import (
+    format_bps_as_probability, format_goal_bps_as_probability, probability_bps,
+)
 from services.pdf.styles import (
     HeadKeepingTable,  # H-325 N2
     COLOR_BORDER,
@@ -128,10 +130,11 @@ def _prob_cell(probability: float | None) -> str:
     if probability is None:
         return "—"
     try:
-        pct = max(0.0, min(1.0, float(probability))) * 100.0
+        prob = max(0.0, min(1.0, float(probability)))
     except (TypeError, ValueError):
         return "—"
-    return format_probability_pct(pct)  # H-318c P2-5: > 99 % / < 1 %
+    # H-318c P2-5: > 99 % / < 1 %; H-358 w4g5: eine Regel (bps half-up) fuer alle Kanaele.
+    return format_bps_as_probability(probability_bps(prob))
 
 
 # Sprint C1 (2026-06-07): Goal-Achievability-Ampel-Balken (visuell)
@@ -204,10 +207,10 @@ def _probability_bar_drawing(
         ))
 
     # Prozent-Text rechts vom Balken
-    pct = prob * 100.0
     # H-311 WM-19: ganze Prozent; H-318c P2-5; H-358 N1: Grenze 75 % mit dem
-    # Fehlbetrag (P25) derselben Zeile («< 75 %» statt «75 %» bei Fehlbetrag > 0).
-    pct_text = format_goal_probability_pct(pct, shortfall_p25_rappen)
+    # Fehlbetrag (P25) derselben Zeile («< 75 %» statt «75 %» bei Fehlbetrag > 0);
+    # H-358 w4g5: ueber die bps derselben Regel wie Bericht, App und Reporting.
+    pct_text = format_goal_bps_as_probability(probability_bps(prob), shortfall_p25_rappen)
     drawing.add(String(
         (w_mm + 2) * mm, 0.5 * mm,
         pct_text, fontSize=8,

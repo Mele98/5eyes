@@ -413,7 +413,8 @@ def test_depletion_series_is_cumulative_so_the_lower_bound_holds():
         assert len(series) == columns
         assert all(a <= b for a, b in zip(series, series[1:])), series
         counted = sum(1 for o in offsets if o is not None and o < columns)
-        assert series[-1] == int(round(counted / len(offsets) * 100))
+        # H-358 w4g5: ganze Prozent kaufmaennisch (half-up) aus dem exakten Anteil.
+        assert series[-1] == (200 * counted + len(offsets)) // (2 * len(offsets))
         if all(o is None or o < columns for o in offsets):
             assert series[-1] == _sequence_of_returns_depletion(offsets, 2026)[0]
 

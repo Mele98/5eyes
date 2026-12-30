@@ -12262,6 +12262,17 @@
             ],
             "title": "Not Evaluated Reason"
           },
+          "path_success_rate_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path Success Rate Bps"
+          },
           "path_success_rate_pct": {
             "anyOf": [
               {
@@ -17570,6 +17581,17 @@
               }
             ],
             "title": "Score"
+          },
+          "success_rate_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Success Rate Bps"
           },
           "success_rate_pct": {
             "anyOf": [

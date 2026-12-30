@@ -103,6 +103,7 @@ from datetime import date
 from typing import TYPE_CHECKING
 
 from core.bucket_apportionment import apportion_rappen, apportion_weights_bps, outside_band
+from core.presentation_rounding import share_probability_bps, share_whole_pct  # H-358 w4g5
 from services.valuation_clock import valuation_date
 from services.cashflow_timeline import (
     recurring_occurrence_series,
@@ -1835,6 +1836,8 @@ def _goal_scope_success(
     paid = [_paid_on_time_rappen(plan_entry, columns, k) for k in range(samples)]
     return {
         "success_rate_pct": int(round(reached / samples * 100)),
+        # H-358 w4g5: Anzeige-bps exakt aus dem Anteil (kaufmaennisch, wie SOLL).
+        "success_rate_bps": share_probability_bps(reached, samples),
         "own_total_rappen": own_total,
         # H-358 N1: Schwelle ohne Interpolation (siehe _shortfall_threshold_value).
         "paid_on_time_p25": _shortfall_threshold_value(paid),
@@ -2051,12 +2054,16 @@ def _monte_carlo_goal_summary(
         and _goal_pension_state_funded(goal)
     )
 
+    # H-358 w4g5: success_rate_pct bleibt die Rechengroesse des Scores (unveraendert);
+    # angezeigt wird success_rate_bps (exakt half-up aus dem Anteil).
+    success_rate_bps: int | None = None
     # B5: Score = alpha * success_rate_pct + (1-alpha) * funded_ratio_pct
     # Pro Goal-Typ: success_rate_pct (binaer/MC) und funded_ratio_pct als
     # einheitliche Inputs in _compute_goal_score.
     if goal_type == "Renditeziel":
         target = int(goal.target_return_bps or 0)
         success_rate_pct = int(round(sum(1 for sample in annualized_return_samples_bps if sample >= target) / max(1, len(annualized_return_samples_bps)) * 100))
+        success_rate_bps = share_probability_bps(sum(1 for sample in annualized_return_samples_bps if sample >= target), len(annualized_return_samples_bps))
         median_return = _percentile(annualized_return_samples_bps, 0.50) if annualized_return_samples_bps else 0
         funded_ratio_p50 = 0.0 if target <= 0 else round(max(0.0, min(2.0, median_return / target)), 4)
         funded_ratio_pct = 100 if target <= 0 else max(0, min(200, int(round(median_return / target * 100))))
@@ -2137,10 +2144,12 @@ def _monte_carlo_goal_summary(
                     # Faelligkeit bezahlter Betrag / faelliger Betrag (0..100 %);
                     # ein spaeter Zufluss heilt keine verpasste Rate.
                     success_rate_pct = scope_result["success_rate_pct"]
+                    success_rate_bps = scope_result["success_rate_bps"]
                     funded_ratio_p50 = round(min(1.0, scope_result["paid_on_time_p50"] / target), 4)
                     shortfall_p25 = scope_result["paid_on_time_p25"]
                 else:
                     success_rate_pct = int(round(sum(1 for value in scaled_values if value >= target) / max(1, len(scaled_values)) * 100))
+                    success_rate_bps = share_probability_bps(sum(1 for value in scaled_values if value >= target), len(scaled_values))
                     funded_ratio_p50 = round(max(0.0, p50 / target), 4)
                 funded_ratio_pct = max(0, min(200, int(round(funded_ratio_p50 * 100))))
                 score = _compute_goal_score(
@@ -2170,10 +2179,12 @@ def _monte_carlo_goal_summary(
                 # anderen Abfluessen negativ (-2.67) und der Fehlbetrag
                 # groesser als das Ziel (1.1 Mio. bei 300'000).
                 success_rate_pct = scope_result["success_rate_pct"]
+                success_rate_bps = scope_result["success_rate_bps"]
                 funded_ratio_p50 = round(min(1.0, scope_result["paid_on_time_p50"] / target), 4)
                 shortfall_p25 = scope_result["paid_on_time_p25"]
             else:
                 success_rate_pct = int(round(sum(1 for value in scaled_values if value >= target) / max(1, len(scaled_values)) * 100))
+                success_rate_bps = share_probability_bps(sum(1 for value in scaled_values if value >= target), len(scaled_values))
                 funded_ratio_p50 = round(max(0.0, p50 / target), 4)
             funded_ratio_pct = max(0, min(200, int(round(funded_ratio_p50 * 100))))
             score = _compute_goal_score(
@@ -2249,6 +2260,7 @@ def _monte_carlo_goal_summary(
             funded_ratio_pct = 200
         else:
             success_rate_pct = int(round(sum(1 for value in scaled_values if value >= target) / max(1, len(scaled_values)) * 100))
+            success_rate_bps = share_probability_bps(sum(1 for value in scaled_values if value >= target), len(scaled_values))
             funded_ratio_p50 = round(p50 / target, 4)
             funded_ratio_pct = max(0, min(200, int(round(funded_ratio_p50 * 100))))
         score = _compute_goal_score(
@@ -2326,6 +2338,9 @@ def _monte_carlo_goal_summary(
         "label": goal.label,
         "years": index,
         "success_rate_pct": success_rate_pct,
+        # H-358 w4g5: exakte Anzeige-bps (half-up aus dem Anteil); ohne
+        # Simulationsanteil (deterministische Zweige) die ganzen Prozent.
+        "success_rate_bps": success_rate_bps if success_rate_bps is not None else int(success_rate_pct) * 100,
         "funded_ratio_p50": funded_ratio_p50,
         "median_achievement_pct": median_achievement_pct,
         "pessimistic_shortfall_rappen": pessimistic_shortfall_rappen,
@@ -2386,7 +2401,8 @@ def _depletion_cumulative_pct(depletion_offsets: list[int | None], columns: int)
     ``target_depletion_probability_pct``). Gerundet: nur als Anzeigewert, nie
     als Schranke (C-H333-01, dafuer ``_depletion_cumulative_paths``)."""
     n = max(1, len(depletion_offsets))
-    return [int(round(running / n * 100)) for running in _depletion_cumulative_counts(depletion_offsets, columns)]
+    # H-358 w4g5: kaufmaennisch (half-up) aus dem exakten Anteil, nie Float-round.
+    return [share_whole_pct(running, n) for running in _depletion_cumulative_counts(depletion_offsets, columns)]
 
 
 def _depletion_cumulative_counts(depletion_offsets: list[int | None], columns: int) -> list[int]:
@@ -2427,7 +2443,7 @@ def _sequence_of_returns_depletion(
     Ende Vorjahr <= 0) -- nicht das Jahr des letzten Abflusses."""
     n = max(1, len(depletion_offsets))
     depleted = sorted(offset for offset in depletion_offsets if offset is not None)
-    probability_pct = int(round(len(depleted) / n * 100))
+    probability_pct = share_whole_pct(len(depleted), n)  # H-358 w4g5: half-up wie die Anzeige
     median_year = (start_year + int(depleted[len(depleted) // 2])) if depleted else None
     return probability_pct, median_year
 
