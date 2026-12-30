@@ -223,6 +223,16 @@ def test_explicit_nominal_choice_for_spending_goal_is_respected():
     assert out == {"ok": True, "vm": "nominal"}
 
 
+def test_next_new_goal_starts_again_from_default_not_from_previous_choice():
+    out = _run(
+        "resetGoalModal();__fill('Einmalige_Ausgabe',{'nz-label':'Auto','nz-amount':'40000',"
+        "'nz-target-date':'2030-06-30','nz-prio':'2'});"
+        "document.getElementById('nz-vm-nominal').checked=true;await saveGoal();"
+        "resetGoalModal();return {first:__calls[0].p.value_mode,second_default:__vm()};"
+    )
+    assert out == {"first": "nominal", "second_default": "real"}
+
+
 @pytest.mark.parametrize("stored", ["real", "nominal"])
 def test_edit_roundtrip_keeps_stored_value_mode_of_spending_goal(stored):
     goal = {
