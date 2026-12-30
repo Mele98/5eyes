@@ -88,7 +88,7 @@ nimmt ausschliesslich Integrationsclients an und enthält den NAV-Import nicht.
 | `share_class.isin` / `share_class.internal_id` | eines davon | ISIN mit gültiger Prüfziffer oder interne Produkt-ID Ihrer Firma. Bei mehrdeutiger ISIN die interne ID angeben. |
 | `currency` | ja | ISO-Code. Er muss der Währung der Anteilsklasse entsprechen. |
 | `nav_frequency` | ja | `daily`, `weekly`, `monthly`, `quarterly`. Er muss dem erfassten Rhythmus der Anteilsklasse entsprechen. |
-| `return_basis` | ja | `TR`: thesaurierend bzw. Ausschüttungen reinvestiert, die Reihe ist bereits Gesamtrendite. `PR`: Anteilswert ohne Ausschüttungen, Ausschüttungen getrennt erfasst. |
+| `return_basis` | ja | `TR`: thesaurierend bzw. Ausschüttungen reinvestiert, die Reihe ist bereits Gesamtrendite. `PR`: «Anteilswert (PR), Ausschüttungen separat», die Ausschüttungen werden getrennt erfasst. |
 | `source` | ja | Herkunft der Werte, höchstens 200 Zeichen. |
 | `distributions_complete` | bei `PR` mit Ausschüttungen | `true` oder `false`: Sind alle Ausschüttungen des Zeitraums erfasst? Nur bei `PR`. Ohne `true` gilt die Reihe nicht als Gesamtrendite. Die Angabe gehört zur Herkunft der Reihe: Sie steht im Prüfwert, in der Prüfspur und in den Angaben der Reihe. |
 | `valuation_calendars` | ja | Bewertungskalender mit Fundstelle und Gültig-ab, aufsteigend. Erlaubt sind ein Handelsplatz (`XSWX`, `XETR`, `XLON`, `XNYS`), `NAV-CAL:CALENDAR_DAYS` (jeder Kalendertag) oder `NAV-CAL:<MIC>+DEC31` (Handelstage plus 31.12.). Ändert der Fondsvertrag den Kalender, wird ein weiterer Eintrag mit späterem `valid_from` angefügt. |
@@ -108,6 +108,14 @@ Nullbreitenzeichen werden je Feld mit `NAV_TEXT_CONTROL` abgelehnt, mit Angabe d
 Leerzeichen und geschütztes Leerzeichen sind erlaubt. Leerzeichen am Rand werden still entfernt; gespeichert
 wird der getrimmte Wert. Steuerzeichen werden nie still entfernt: Geprüft wird der Rohwert vor dem Trimmen, ein
 Zeilenumbruch, Tabulator oder Richtungszeichen am Anfang oder Ende wird ebenfalls abgelehnt.
+
+**Jedes Feld, nicht nur Freitexte** (Codex H-356, C-H356-01): Dieselbe Prüfung auf dem Rohfeld gilt vor jeder
+Normalisierung auch für Betrag (`nav`, `distribution`), Datum (`date`, `ex_date`, `valid_from`), Kennung
+(`share_class.isin`), Währung, Codes (`nav_frequency`, `return_basis`, `mode`, `calendar`). `1` mit
+angehängtem Tabulator ist also `NAV_TEXT_CONTROL` (Probelauf: Fehler in der Zeile; Einreichen: 422), nicht
+der Betrag 1. Ein Feld nur aus Tabulator oder Zeilentrenner gilt nicht als leer. In der CSV sind LF und
+CR+LF Zeilentrenner; ein einzelnes CR, ein NUL oder ein NEL in einer Zelle ist Feldinhalt und wird je Zeile und
+Feld abgelehnt.
 
 ## Auftrag (CSV)
 
@@ -129,8 +137,9 @@ date;nav;distribution;ex_date;jump_reason
   eindeutig.
 - Kodierung UTF-8, mit oder ohne BOM. Leere Zeilen werden übersprungen.
 - Dezimalpunkt ist Pflicht: `1'000.00`, `100,25`, `1e2` und `+100` werden abgelehnt.
-- Zeilenende LF oder CR+LF. Reine CR-Zeilenenden: `NAV_CSV_LINE_ENDING`. Nullbytes (z. B. eine als
-  UTF-16 gespeicherte Datei): `NAV_CSV_ENCODING`. Eine Zelle über 131 072 Zeichen:
+- Zeilenende LF oder CR+LF. Reine CR-Zeilenenden: `NAV_CSV_LINE_ENDING`. Nullbytes in der Kopfzeile (z. B.
+  eine als UTF-16 gespeicherte Datei): `NAV_CSV_ENCODING`; ein NUL oder einzelnes CR in einer Zelle:
+  `NAV_TEXT_CONTROL` in der Zeile. Eine Zelle über 131 072 Zeichen:
   `NAV_CSV_CELL_TOO_LONG` mit Zeile. Fehlerhafte Anführungszeichen: `NAV_CSV_QUOTING` mit Zeile.
 
 Der Export hat dasselbe Format: `;`, Zeilenende LF, UTF-8 ohne BOM. Eine Zelle, die mit `=`, `+`, `-`,
@@ -167,7 +176,7 @@ zusätzlich einen stabilen Code für Ihre Software (`code`). **Fehler** verhinde
 | `NAV_JUMP_REASON_UNUSED` | Fehler | `jump_reason` ist angegeben, aber es gibt keine Bewegung über der Schranke. |
 | `NAV_CURRENCY_MISMATCH` / `NAV_FREQUENCY_MISMATCH` | Fehler | Angabe weicht von der Anteilsklasse ab. |
 | `NAV_ASSET_CLASS_UNSUPPORTED` | Fehler | Für die Anlageklasse der Anteilsklasse ist keine Schranke hinterlegt. |
-| `NAV_NO_TOTAL_RETURN` | Hinweis | Basis `PR` ohne jede Ausschüttung oder mit `distributions_complete: false`: Die Reihe ist keine Gesamtrendite und erhält keine TR-Zulassung. |
+| `NAV_NO_TOTAL_RETURN` | Hinweis | Basis `PR` ohne jede Ausschüttung oder mit `distributions_complete: false`: «Gesamtrendite nicht verfügbar: Vollständigkeit der Ausschüttungen nicht bestätigt.» Die Reihe erhält keine TR-Zulassung. |
 | `NAV_DISTRIBUTIONS_COMPLETE_MISSING` | Fehler | Basis `PR` mit Ausschüttungen, aber ohne Angabe `distributions_complete`. Bei `TR` ist die Angabe nicht zulässig (`NAV_BODY_INVALID`). |
 | `NAV_DISTRIBUTIONS_COMPLETE_NO_ROWS` | Fehler | Basis `PR`, `distributions_complete: true`, aber keine Ausschüttung erfasst (weder im Auftrag noch gespeichert). Basis `TR` wählen oder Ausschüttungen erfassen. Es wird nichts gespeichert. |
 | `NAV_OVERLAP_SAME` | Hinweis | Der Wert ist bereits gespeichert (Abweichung höchstens 1 bp) und bleibt unverändert. |
