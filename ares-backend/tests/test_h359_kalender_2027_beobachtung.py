@@ -37,3 +37,26 @@ def _bar(day, volume=1000):
 ])
 def test_observation_status_from_the_2027_2028_calendar(venue, day, expected):
     assert backfill.bar_observation(_bar(day), venue) == expected
+
+
+def test_import_path_writes_observed_for_new_year_2027():
+    """Importpfad (#1190 ``_fresh_series``): Anbieterbalken NYSE (URTH) und SIX
+    (^SSMI) um den Jahreswechsel; 4.1.2027 beobachtet, Neujahr fortgeschrieben."""
+    import datetime
+    from decimal import Decimal
+
+    from services.market_data.base import Bar
+
+    def bar(symbol, day, close, ccy):
+        c = Decimal(close)
+        return Bar(symbol=symbol, date=datetime.date.fromisoformat(day), open=c, high=c, low=c, close=c,
+                   adjusted_close=c, currency=ccy, volume=10, source="yfinance")
+
+    fresh, *_r = backfill._fresh_series("Aktien", [bar("URTH", "2026-12-31", "100", "USD"),
+                                                   bar("URTH", "2027-01-01", "100", "USD"),
+                                                   bar("URTH", "2027-01-04", "101", "USD")])
+    assert {d: fresh[d][3] for d in sorted(fresh)} == {
+        "2026-12-31": "observed", "2027-01-01": "carried", "2027-01-04": "observed"}
+    fresh, *_r = backfill._fresh_series("Aktien", [bar("^SSMI", "2027-01-04", "12000", "CHF"),
+                                                   bar("^SSMI", "2028-01-04", "12100", "CHF")])
+    assert fresh["2027-01-04"][3] == "observed" and fresh["2028-01-04"][3] is None
