@@ -30,7 +30,7 @@ Postgres-RLS: alle vier Tabellen strikt (``tenant_isolation`` wie
 ``d7f3b1a9c5e2``. SQLite: kein RLS, Tabellen ueber ``Base.metadata.create_all``.
 
 Revision ID: f2a6c9e4b8d1
-Revises: d3b9f6a1c8e7
+Revises: e8f1c5a9d3b6 (int4d: linear hinter #1176 fee6d; im PR d3b9f6a1c8e7)
 Create Date: 2026-12-27
 """
 from typing import Sequence, Union
@@ -40,7 +40,7 @@ import sqlalchemy as sa
 
 
 revision: str = "f2a6c9e4b8d1"
-down_revision: Union[str, Sequence[str], None] = "d3b9f6a1c8e7"
+down_revision: Union[str, Sequence[str], None] = "e8f1c5a9d3b6"  # int4d: hinter #1176 (im PR d3b9f6a1c8e7)
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
