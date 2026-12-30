@@ -678,6 +678,9 @@ def _render_texts(builder, data) -> str:
                         walk(c)
         elif isinstance(item, str):
             out.append(item)
+        elif hasattr(item, "_content"):  # pk69d: KeepTogether (Unterschrift + letzter Absatz)
+            for c in item._content:
+                walk(c)
 
     for flowable in builder(ctx, data):
         walk(flowable)

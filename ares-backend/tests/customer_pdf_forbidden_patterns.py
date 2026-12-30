@@ -10,6 +10,16 @@ from __future__ import annotations
 
 import re
 
+#: pk69d (Koordinator): begruendete Ausnahmen der Hash-Sperre «hex-hash» -- die
+#: einzigen Kennungen, die ein Kunde sieht. Jede Erweiterung braucht eine
+#: Begruendung hier und im Pruefer-Handoff (Codex erhaelt sie zur Kenntnis).
+HEX_REFERENCE_ALLOWLIST: tuple[tuple[str, str], ...] = (
+    ("Dokument-Nr. ", "die eine Dokumentnummer der Fusszeile (PK-06)"),
+    ("Beratungsentscheid: ", "Nummer des Beratungsentscheids in der Fusszeile: der Vertrag "
+     "(§8) verweist auf den dokumentierten Entscheid; nur so ist nachvollziehbar, welcher "
+     "Entscheid und welche Fassung dem Dokument zugrunde liegt (CCX P5)"),
+)
+
 #: (Name, Muster, Begruendung). Muster gelten auf dem extrahierten Seitentext.
 CUSTOMER_PDF_FORBIDDEN_PATTERNS: tuple[tuple[str, str, str], ...] = (
     ("audit-label", r"\bAudit:", "interner Prüfwert im Fuss («Audit: n/a» / Rohhash)"),
@@ -29,11 +39,11 @@ CUSTOMER_PDF_FORBIDDEN_PATTERNS: tuple[tuple[str, str, str], ...] = (
     ("wealth-index", r"Wealth-", "interner Begriff «Wealth-Index/-Pfad/-Daten»"),
     ("dca-ref", r"dca-w\d", "interne Kennung"),
     ("fx-basis-hash", r"FX-Basis\s+[0-9a-f]{6,}", "interner Hash der Wechselkursbasis"),
-    # pk69c (Koordinator): kein Hex-Hash ab 8 Zeichen beim Kunden, ausser der
-    # einen «Dokument-Nr.» der Fusszeile (Ziffer und Buchstabe a-f verlangt,
-    # damit Betraege, Jahreszahlen und Woerter nicht treffen). Ausnahme: die
-    # vertragliche Entscheid-Nummer «Beratungsentscheid: <12>» (CCX P5, Vertrag §8).
-    ("hex-hash", r"(?<!Dokument-Nr\. )(?<!Beratungsentscheid: )(?<![0-9A-Za-z])(?=[0-9a-fA-F]*\d)(?=[0-9a-fA-F]*[a-fA-F])"
+    # pk69c (Koordinator): kein Hex-Hash ab 8 Zeichen beim Kunden, ausser den
+    # Eintraegen von HEX_REFERENCE_ALLOWLIST (Ziffer und Buchstabe a-f verlangt,
+    # damit Betraege, Jahreszahlen und Woerter nicht treffen).
+    ("hex-hash", "".join(f"(?<!{re.escape(prefix)})" for prefix, _why in HEX_REFERENCE_ALLOWLIST)
+                 + r"(?<![0-9A-Za-z])(?=[0-9a-fA-F]*\d)(?=[0-9a-fA-F]*[a-fA-F])"
                  r"[0-9a-fA-F]{8,}(?![0-9A-Za-z])", "interner Hash/Pruefwert statt der einen Dokument-Nr."),
     ("percent-without-space", r"\d%", "Rohformat «40.0%» statt «40.0 %»"),
     ("band-raw-format", r"\(Band:", "Rohformat «(Band: 60.0%-75.0%)»"),

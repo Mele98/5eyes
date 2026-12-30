@@ -18,7 +18,11 @@ from services.pdf.components.header import _esc, make_banner_header
 from services.pdf.components.single_report_disclaimer import make_single_report_cover
 # H-193 Fixrunde 1: Text und Box stehen zentral in components/unterschrift.py
 # (NOT_FOR_SIGNATURE_TEXT hier nur noch Re-Export fuer Bestandsaufrufer).
-from services.pdf.components.unterschrift import NOT_FOR_SIGNATURE_TEXT, make_signature_block  # noqa: F401
+from services.pdf.components.unterschrift import (  # noqa: F401
+    NOT_FOR_SIGNATURE_TEXT,
+    append_signature_block,
+    make_signature_block,
+)
 from core.presentation_rounding import allocation_pct_texts, format_amount_minor, format_bps_as_pct
 from services.pdf.styles import (
     COLOR_BORDER,
@@ -154,7 +158,7 @@ def build_contract_signoff_flowables(
     # N-910-01 / H-193 Fixrunde 1 (N-939-01): nur die finale Fassung traegt
     # Unterschriftsfelder; nicht publiziert, Ansicht durch "Lesend" und jeder
     # andere Entwurf zeigen "Nicht zur Unterzeichnung" (zentrale Regel).
-    flowables.extend(make_signature_block(
+    append_signature_block(flowables, make_signature_block(
         ctx,
         client_confirm_text=(
             "Ich bestätige, dass mir Risikoprofil, Zielallokation, "

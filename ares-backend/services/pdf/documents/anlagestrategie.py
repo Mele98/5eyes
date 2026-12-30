@@ -48,7 +48,7 @@ from services.pdf.components.text_sections import (
     make_kennzahlen_erlaeuterungen_section,
     make_zusammenfassung_section,
 )
-from services.pdf.components.unterschrift import make_signature_block
+from services.pdf.components.unterschrift import append_signature_block, make_signature_block
 from services.pdf.components.ziele_table import make_goal_shortfall_section, make_ziele_section
 
 #: PK-09: Mindestplatz fuer den Beginn eines fliessenden Textabschnitts
@@ -353,7 +353,7 @@ def build_anlagestrategie_flowables(
     flowables.extend(make_zusammenfassung_section(
         ctx.mandate_type or data.mandate_type, contract_concluded=ctx.contract_concluded))
     flowables.append(PageBreak())
-    flowables.extend(make_signature_block(ctx))
+    append_signature_block(flowables, make_signature_block(ctx))
     flowables.append(PageBreak())
 
     # ============================================================

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from reportlab.lib import colors
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import CondPageBreak, KeepTogether, PageBreak, Paragraph, Spacer, Table, TableStyle
 
 from core.customer_terms import READONLY_VIEW_MODE, draft_headline, is_final_document, normalize_mode
 from services.pdf.components.header import _esc
@@ -100,54 +100,50 @@ def make_unterschrift_section(
     advisor_confirm_text: str = ADVISOR_CONFIRM_TEXT,
     signature_space_mm: float = 16,
 ) -> list:
-    """Returns Flowables: Section-Title + 2-Spalten-Unterschriftsblock."""
-    styles = make_paragraph_styles()
-    flowables = [_section_title("Bestätigung & Unterschrift")]
+    """Returns Flowables: Section-Title + 2-Spalten-Unterschriftsblock.
 
-    # Pro Seite: Bestätigung-Text + Spacer für Unterschrift + Labels
-    left_col = [
-        Paragraph(
-            f'<font name="{FONT_DEFAULT}" size="{FONT_SIZE_BODY}" color="#334155">'
-            f'{_esc(client_confirm_text)}</font>',
-            _para_compact(),
-        ),
-        Spacer(1, signature_space_mm * mm),  # Platz fuer Unterschrift
-        _signature_line(),
-        Paragraph(
-            f'<font name="{FONT_DEFAULT}" size="{FONT_SIZE_SMALL}" color="#64748b">'
-            'Ort, Datum / Klient/in</font>',
-            _para_compact(after=0),
-        ),
-    ]
-    right_col = [
-        Paragraph(
-            f'<font name="{FONT_DEFAULT}" size="{FONT_SIZE_BODY}" color="#334155">'
-            f'{_esc(advisor_confirm_text)}</font>',
-            _para_compact(),
-        ),
-        Spacer(1, signature_space_mm * mm),
-        _signature_line(),
-        Paragraph(
-            f'<font name="{FONT_DEFAULT}" size="{FONT_SIZE_SMALL}" color="#64748b">'
-            'Ort, Datum / Anlageberater</font>',
-            _para_compact(after=0),
-        ),
-    ]
+    pk69d: Bestaetigungstext, Unterschriftslinie und Etikett stehen in je einer
+    eigenen Tabellenzeile -- die beiden Linien liegen so immer auf derselben
+    Hoehe, auch wenn die Bestaetigungstexte verschieden lang sind (vorher
+    standen sie in der Kundeninformation versetzt). Titel und Block sind eine
+    Einheit."""
+    def text(value: str, size, color: str, after: float = 2) -> Paragraph:
+        return Paragraph(f'<font name="{FONT_DEFAULT}" size="{size}" color="{color}">{value}</font>',
+                         _para_compact(after=after))
 
+    rows = [
+        [text(_esc(client_confirm_text), FONT_SIZE_BODY, "#334155"),
+         text(_esc(advisor_confirm_text), FONT_SIZE_BODY, "#334155")],
+        # Platz fuer die Unterschrift, darunter die Linie (gleiche Zeile = gleiche Hoehe).
+        [[Spacer(1, signature_space_mm * mm), _signature_line()],
+         [Spacer(1, signature_space_mm * mm), _signature_line()]],
+        [text("Ort, Datum / Klient/in", FONT_SIZE_SMALL, "#64748b", after=0),
+         text("Ort, Datum / Anlageberater", FONT_SIZE_SMALL, "#64748b", after=0)],
+    ]
     # PK-06: zwei gleiche Spalten im Satzspiegel (relativ zur verfuegbaren Breite).
-    composite = Table(
-        [[left_col, right_col]],
-        colWidths=["50%", "50%"],
-    )
+    composite = Table(rows, colWidths=["50%", "50%"])
     composite.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LEFTPADDING", (0, 0), (-1, -1), 0),
         ("RIGHTPADDING", (0, 0), (-1, -1), 20 * mm),
-        ("TOPPADDING", (0, 0), (-1, -1), 4),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ("TOPPADDING", (0, 0), (-1, -1), 0),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+        ("TOPPADDING", (0, 0), (-1, 0), 4),
+        ("BOTTOMPADDING", (0, -1), (-1, -1), 4),
     ]))
-    flowables.append(composite)
-    return flowables
+    return [_section_title("Bestätigung & Unterschrift"), composite]
+
+
+def append_signature_block(flowables: list, block: list) -> None:
+    """pk69d (Koordinator): der Unterschriftsblock steht nie allein auf einer
+    Seite -- er bildet mit dem letzten Absatz davor (und dem Abstand) eine
+    Einheit. Ein Seiten- oder Bedingungsumbruch davor bleibt, wie er ist."""
+    tail: list = []
+    while flowables and isinstance(flowables[-1], Spacer):
+        tail.insert(0, flowables.pop())
+    if flowables and not isinstance(flowables[-1], (PageBreak, CondPageBreak)):
+        tail.insert(0, flowables.pop())
+    flowables.append(KeepTogether([*tail, *block]))
 
 
 def _signature_line():

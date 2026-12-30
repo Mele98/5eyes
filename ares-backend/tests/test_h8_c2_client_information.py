@@ -662,7 +662,10 @@ TEMPLATE_TEXT_PINS = {
     # Unterzeile, Wortlaut unveraendert). Aus dem Tree neu berechnet.
     # pk69c (#1182, Version weiterhin unveroeffentlicht): rechtliche Angaben nur mit
     # Revision, ohne Hash; «Stand» des Kostenausweises als TT.MM.JJJJ. Aus dem Tree neu berechnet.
-    "ARES-KI-FIDLEG-6": "c93c0bbdf0b0d5dbb4c9f1f54f8e02ecf6313f55e250cf7d34157b0593777b12",
+    # pk69d (#1182, Version weiterhin unveroeffentlicht): nur der Aufruf des
+    # Unterschriftsblocks (append_signature_block bindet ihn an den letzten Absatz);
+    # Wortlaut unveraendert. Aus dem Tree neu berechnet.
+    "ARES-KI-FIDLEG-6": "dcedd175e79842857cb5d56124d467315b15f9e687f44b4f3617e211670a4159",
 }
 
 

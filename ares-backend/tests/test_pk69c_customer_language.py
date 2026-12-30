@@ -394,3 +394,15 @@ def test_contract_signoff_consultation_dates_are_swiss():
                                  {"status": "offen", "title": "Folgetermin"}])
     cells = [row[0] for row in table._cellvalues[1:]]
     assert cells == ["30.12.2026", "offen"]
+
+
+def test_hex_allowlist_is_exactly_the_two_justified_references():
+    """pk69d: die Hash-Sperre kennt genau zwei begruendete Ausnahmen; eine neue
+    Ausnahme braucht eine Begruendung (und faellt hier auf)."""
+    from tests.customer_pdf_forbidden_patterns import CUSTOMER_PDF_FORBIDDEN_PATTERNS, HEX_REFERENCE_ALLOWLIST
+
+    assert [prefix for prefix, _why in HEX_REFERENCE_ALLOWLIST] == ["Dokument-Nr. ", "Beratungsentscheid: "]
+    assert all(len(why) > 20 for _prefix, why in HEX_REFERENCE_ALLOWLIST)
+    hex_pattern = dict((name, pattern) for name, pattern, _ in CUSTOMER_PDF_FORBIDDEN_PATTERNS)["hex-hash"]
+    assert re.search(hex_pattern, "Beratungsentscheid: 3f9a1c2b7d4e · Fassung 2") is None
+    assert re.search(hex_pattern, "Entscheid 3f9a1c2b7d4e") is not None

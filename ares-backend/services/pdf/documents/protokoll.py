@@ -14,7 +14,7 @@ from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
 
 from services.pdf.base import PDFContext
 from services.pdf.components.header import _esc, make_banner_header
-from services.pdf.components.unterschrift import make_signature_block
+from services.pdf.components.unterschrift import append_signature_block, make_signature_block
 from core.presentation_rounding import format_amount_minor
 from services.pdf.styles import (
     COLOR_BORDER,
@@ -259,7 +259,7 @@ def build_protokoll_flowables(ctx: PDFContext, data) -> list:
             ))
 
     flowables.append(Spacer(1, 8 * mm))
-    flowables.extend(make_signature_block(ctx))
+    append_signature_block(flowables, make_signature_block(ctx))
     return flowables
 
 

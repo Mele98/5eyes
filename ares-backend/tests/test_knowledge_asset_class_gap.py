@@ -336,7 +336,12 @@ def test_protokoll_pdf_renders_knowledge_gap_section():
     hint = ("Kenntnislücke [KNOWLEDGE_GAP_ASSET_CLASS]: Die SAA enthält Private Equity (3,0 %), "
             "… Kunde über Private Equity informieren und dokumentieren.")
     data = ProtokollData(mandate_number="M-1", knowledge_gap_hints=[hint])
-    texts = [getattr(f, "text", "") for f in build_protokoll_flowables(ctx, data)]
+    def flat(flowables):
+        # pk69d: der letzte Absatz steht mit der Unterschrift in einem KeepTogether.
+        for f in flowables:
+            yield from flat(f._content) if hasattr(f, "_content") else [f]
+
+    texts = [getattr(f, "text", "") for f in flat(build_protokoll_flowables(ctx, data))]
     assert any("KENNTNISSE ZU DEN ANLAGEKLASSEN DER STRATEGIE" in t.upper() for t in texts)
     assert any("Kunde über Private Equity informieren und dokumentieren." in t for t in texts)
     # KN5 / N-917R4-01: der Reason-Code bleibt im Reasoning, nicht im Kunden-PDF.
@@ -344,7 +349,7 @@ def test_protokoll_pdf_renders_knowledge_gap_section():
     assert any("Kenntnislücke: Die SAA enthält Private Equity" in t for t in texts)
     assert any("Allokation wurde dadurch nicht" in t for t in texts)
 
-    empty = [getattr(f, "text", "") for f in build_protokoll_flowables(ctx, ProtokollData())]
+    empty = [getattr(f, "text", "") for f in flat(build_protokoll_flowables(ctx, ProtokollData()))]
     assert not any("KENNTNISSE ZU DEN ANLAGEKLASSEN DER STRATEGIE" in t.upper() for t in empty)
 
 

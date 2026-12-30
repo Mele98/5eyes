@@ -1108,3 +1108,186 @@ def test_comparison_note_stays_with_the_sollist_table():
     assert with_note, "Hinweis fehlt"
     assert all("SOLL/IST-VERGLEICH" in pages[i] for i in with_note), [pages[i][:200] for i in with_note]
     assert lone_text_pages("anlagestrategie", pdf) == []
+
+
+# --- pk69d (Koordinator): Unterschriftsblock nie allein, Linien auf gleicher Hoehe ---
+
+SIGNATURE_BLOCK_MARKERS = ("BESTÄTIGUNG & UNTERSCHRIFT", "Nicht zur Unterzeichnung")
+
+
+#: Hoehe des Unterschriftsblocks ueber den Etiketten «Ort, Datum /»: Titel,
+#: Bestaetigungstext (bis vier Zeilen) und 16 mm Platz fuer die Unterschrift.
+SIGNATURE_BLOCK_HEIGHT_PT = 110.0
+
+
+def _body_texts(page, top: float, bottom: float) -> list[tuple[float, str]]:
+    height = float(page.mediabox.height)
+    found: list[tuple[float, str]] = []
+
+    def text_visitor(text, cm, tm, _font, _size):
+        if text.strip() and text.strip() != "ENTWURF":
+            y = _mul(tm, cm)[5]
+            if bottom < y < height - top:
+                found.append((y, text.strip()))
+
+    page.extract_text(visitor_text=text_visitor)
+    return found
+
+
+def signature_alone_pages(name: str, pdf: bytes) -> list[str]:
+    """Seiten, auf denen der Unterschriftsblock ohne den Absatz davor steht
+    (nichts ueber dem Block), und Seiten mit Unterschriftsfeldern ohne den
+    Titel des Blocks (Block von seinem Titel getrennt)."""
+    from pypdf import PdfReader
+
+    top, bottom = (v * 72 / 25.4 for v in _CHROME_MM["advisory" if name.startswith("advisory") else "standard"])
+    found = []
+    for number, page in enumerate(PdfReader(BytesIO(pdf)).pages, 1):
+        texts = _body_texts(page, top, bottom)
+        labels = [y for y, t in texts if t.startswith("Ort, Datum /")]
+        boxes = [y for y, t in texts if t.startswith(SIGNATURE_BLOCK_MARKERS[1])]
+        if labels:
+            limit = max(labels) + SIGNATURE_BLOCK_HEIGHT_PT
+        elif boxes:
+            limit = max(boxes) + 2
+        else:
+            continue
+        above = [t for y, t in texts if y > limit and SIGNATURE_BLOCK_MARKERS[0] not in t.upper()]
+        if not above:
+            found.append(f"{name} S. {number}: Unterschriftsblock allein auf der Seite")
+            continue
+        text = page.extract_text() or ""
+        if labels and SIGNATURE_BLOCK_MARKERS[0] not in text.upper():
+            found.append(f"{name} S. {number}: Unterschriftsfelder ohne ihren Titel")
+    return found
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_signature_block_never_stands_alone(session_factory, case, monkeypatch):  # noqa: F811
+    """pk69d: kein Kunden-PDF beginnt eine Seite mit dem Unterschriftsblock."""
+    docs = _render(session_factory, case, monkeypatch)
+    found = [hit for name, pdf in docs.items() for hit in signature_alone_pages(name, pdf)]
+    assert found == [], found
+
+
+def _signature_doc(bind: bool) -> bytes:
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+
+    from services.pdf.components.unterschrift import append_signature_block, make_unterschrift_section
+    from services.pdf.styles import MARGIN_LEFT, MARGIN_RIGHT, PAGE_SIZE, make_paragraph_styles
+
+    body = make_paragraph_styles()["body"]
+    frame_height = PAGE_SIZE[1] - 2 * 72  # SimpleDocTemplate: 1 inch oben und unten
+    story = [Spacer(1, frame_height - 40 * mm), Paragraph("Letzter Absatz vor der Unterschrift.", body),
+             Spacer(1, 6 * mm)]
+    block = make_unterschrift_section()
+    if bind:
+        append_signature_block(story, block)
+    else:
+        story.extend(block)
+    buf = BytesIO()
+    SimpleDocTemplate(buf, pagesize=PAGE_SIZE, leftMargin=MARGIN_LEFT, rightMargin=MARGIN_RIGHT).build(story)
+    del mm
+    return buf.getvalue()
+
+
+def test_signature_check_and_binding_selftest():
+    """Selbsttest: ungebunden rutscht der Block allein auf die Folgeseite (wird
+    gemeldet); mit append_signature_block kommt der letzte Absatz mit."""
+    assert signature_alone_pages("anlagestrategie", _signature_doc(bind=False))
+    assert signature_alone_pages("anlagestrategie", _signature_doc(bind=True)) == []
+
+
+def _horizontal_lines(page, min_length: float = 60.0) -> list[tuple[float, float, float]]:
+    """Gestrichene waagrechte Linien (y, x0, x1) einer Seite."""
+    from pypdf.generic import ContentStream
+
+    lines: list[tuple[float, float, float]] = []
+
+    def walk(contents, resources, ctm, depth=0):
+        if contents is None or depth > 4:
+            return
+        stack, path = [], []
+        xobjects = (resources.get("/XObject") or {}) if resources else {}
+        for operands, op in ContentStream(contents, page.pdf).operations:
+            if op == b"q":
+                stack.append(list(ctm))
+            elif op == b"Q":
+                ctm = stack.pop() if stack else ctm
+            elif op == b"cm":
+                ctm = _mul([float(v) for v in operands], ctm)
+            elif op in (b"m", b"l"):
+                path.append(_pt(ctm, float(operands[0]), float(operands[1])))
+            elif op in (b"S", b"s"):
+                if len(path) == 2 and abs(path[0][1] - path[1][1]) < 0.01 \
+                        and abs(path[1][0] - path[0][0]) >= min_length:
+                    lines.append((path[0][1], min(p[0] for p in path), max(p[0] for p in path)))
+                path = []
+            elif op in (b"f", b"F", b"f*", b"B", b"B*", b"b", b"b*", b"n", b"re"):
+                path = [] if op != b"re" else path
+            elif op == b"Do":
+                xo = xobjects.get(operands[0])
+                if xo is not None and xo.get_object().get("/Subtype") == "/Form":
+                    xo = xo.get_object()
+                    matrix = [float(v) for v in xo.get("/Matrix", [1, 0, 0, 1, 0, 0])]
+                    walk(xo, xo.get("/Resources") or resources, _mul(matrix, ctm), depth + 1)
+
+    walk(page.get_contents(), page.get("/Resources") or {}, [1, 0, 0, 1, 0, 0])
+    return lines
+
+
+def _signature_line_heights(pdf: bytes) -> list[float]:
+    """y der beiden Unterschriftslinien (Seite mit «Ort, Datum /»): die zwei
+    Linien unmittelbar ueber den Etiketten."""
+    from pypdf import PdfReader
+
+    for page in PdfReader(BytesIO(pdf)).pages:
+        labels: list[float] = []
+
+        def visitor(text, cm, tm, _font, _size):
+            if text.strip().startswith("Ort, Datum /"):
+                labels.append(_mul(tm, cm)[5])
+
+        page.extract_text(visitor_text=visitor)
+        if labels:
+            label_y = max(labels)
+            near = [y for y, _x0, _x1 in _horizontal_lines(page) if 0 < y - label_y < 20]
+            return sorted(near)
+    return []
+
+
+def test_signature_lines_lie_on_the_same_height():
+    """pk69d (KI S. 3): verschieden lange Bestaetigungstexte -- die beiden
+    Unterschriftslinien liegen trotzdem auf derselben Hoehe (+-0.5 pt)."""
+    from reportlab.platypus import SimpleDocTemplate
+
+    from services.pdf.components.unterschrift import make_unterschrift_section
+    from services.pdf.styles import MARGIN_LEFT, MARGIN_RIGHT, PAGE_SIZE
+
+    buf = BytesIO()
+    SimpleDocTemplate(buf, pagesize=PAGE_SIZE, leftMargin=MARGIN_LEFT, rightMargin=MARGIN_RIGHT).build(
+        make_unterschrift_section(
+            client_confirm_text="Ich bestätige, diese Kundeninformation vor Abschluss des Vertrags erhalten "
+                                "zu haben, und habe die Unterlagen gelesen und verstanden.",
+            advisor_confirm_text="Übergeben durch:"))
+    heights = _signature_line_heights(buf.getvalue())
+    assert len(heights) == 2, heights
+    assert abs(heights[0] - heights[1]) <= 0.5, heights
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_customer_signature_lines_lie_on_the_same_height(session_factory, case, monkeypatch):  # noqa: F811
+    """pk69d: in jedem Kunden-PDF mit Unterschriftsfeldern liegen beide Linien
+    auf derselben Hoehe (+-0.5 pt); die Kundeninformation hat immer welche."""
+    docs = _render(session_factory, case, monkeypatch)
+    checked, bad = [], []
+    for name, pdf in docs.items():
+        heights = _signature_line_heights(pdf)
+        if not heights:
+            continue
+        checked.append(name)
+        if len(heights) != 2 or abs(heights[0] - heights[1]) > 0.5:
+            bad.append((name, heights))
+    assert "kundeninformation" in checked or case == "no_holdings", checked  # no_holdings: ohne Felder
+    assert bad == [], bad
