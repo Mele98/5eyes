@@ -9,7 +9,7 @@ dokumentiert». Gleiche DDL wie database.py (SQLite-Laufzeitpatch) und
 ares_schema.sql. Bestehende, mandantengebundene Tabelle (keine neue RLS-Policy).
 
 Revision ID: e8f1c5a9d3b6
-Revises: d3b9f6a1c8e7
+Revises: e7b2c9d4a6f1 (int4d: linear hinter #1190 w41b; im PR d3b9f6a1c8e7)
 Create Date: 2026-12-29
 """
 from __future__ import annotations
@@ -21,7 +21,7 @@ from alembic import op
 
 
 revision: str = "e8f1c5a9d3b6"
-down_revision: Union[str, Sequence[str], None] = "d3b9f6a1c8e7"
+down_revision: Union[str, Sequence[str], None] = "e7b2c9d4a6f1"  # int4d: hinter #1190 (im PR d3b9f6a1c8e7)
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
