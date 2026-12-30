@@ -509,7 +509,7 @@ EXTRACTED_PART_BUDGETS = {
     "session-boundary.js": (150, 7494),
     "ist-projection-basis.js": (95, 5190),  # K-24: aresWealthShareText (aus main-09/12)
     "unsaved-changes.js": (82, 4342),
-    "goal-review-runtime.js": (1548, 83593),  # H-325: gesenkt
+    "goal-review-runtime.js": (1514, 82148),  # H-325: gesenkt; PK-10: toter Code reviewImplementationHotspots entfernt (gesenkt)
     "client-compliance.js": (467, 29887),  # H-287: data-internal-block (+132 B, #1046 x #1051)
     "kyc-review-policy.js": (428, 25905),  # H-282 §8: Land ohne 2-Zeichen-Kuerzung (aresCountryCode)
     "owner-content.js": (336, 21165),

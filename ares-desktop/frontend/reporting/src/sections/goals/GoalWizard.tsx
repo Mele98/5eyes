@@ -18,6 +18,7 @@ import { ApiError } from '@/api/client';
 import { createGoal, updateGoal } from '@/api/goals';
 import {
   buildGoalPayload,
+  defaultValueModeFor,
   goalFieldErrorsFromApi,
   goalTypeKey,
   validateGoalFormFields,
@@ -77,7 +78,7 @@ function emptyState(): WizardState {
     rank: 1,
     hardness: 'Primär',
     goal_scope: 'Beratungsvermögen',
-    value_mode: 'nominal',
+    value_mode: defaultValueModeFor('Vermögensziel'),
     amountChf: '',
     wealthChf: '',
     returnPct: '',
@@ -224,7 +225,7 @@ export function GoalWizard({ open, mandateId, editing, onClose, onSaved }: GoalW
       isOngoing: false,
       targetDate: '',
       horizonYears: '',
-      value_mode: 'nominal',
+      value_mode: defaultValueModeFor(goal_type),
     }));
     setErrors([]);
   };
@@ -430,18 +431,20 @@ export function GoalWizard({ open, mandateId, editing, onClose, onSaved }: GoalW
                     />
                     {renderFieldError('target_wealth_rappen')}
                   </label>
-                  <label className="block text-caption text-ink-muted">
-                    Wertbasis
-                    <select
-                      value={state.value_mode}
-                      onChange={(e) => set('value_mode', e.target.value as GoalValueMode)}
-                      className={inputClass}
-                    >
-                      <option value="nominal">nominal</option>
-                      <option value="real">real</option>
-                    </select>
-                  </label>
                 </>
+              )}
+              {(isWealth || typeKey === 'einmalige_ausgabe' || isCashflowRecurring) && (
+                <label className="block text-caption text-ink-muted">
+                  Wertbasis
+                  <select
+                    value={state.value_mode}
+                    onChange={(e) => set('value_mode', e.target.value as GoalValueMode)}
+                    className={inputClass}
+                  >
+                    <option value="nominal">nominal</option>
+                    <option value="real">real</option>
+                  </select>
+                </label>
               )}
               {isCashflowRecurring && (
                 <>

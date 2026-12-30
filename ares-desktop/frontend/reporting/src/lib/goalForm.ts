@@ -102,6 +102,18 @@ function isWealthType(type: GoalType): boolean {
   return WEALTH_TYPE_KEYS.has(goalTypeKey(type));
 }
 
+/**
+ * PK-10 (H-323 C6): Standard-Wertbasis eines NEUEN Ziels, gleiche Regel wie
+ * die Classic-App (goal-review-runtime.js, syncGoalModalState): Ausgaben
+ * (einmalig, wiederkehrend, Pension) real, Vermögensziele nominal; ohne
+ * Betrag (Rendite, Maximierung) gibt es keine Wertbasis (nominal). Ein
+ * bestehendes Ziel behält seinen gespeicherten Wert.
+ */
+export function defaultValueModeFor(type: GoalType): GoalValueMode {
+  const key = goalTypeKey(type);
+  return key === 'einmalige_ausgabe' || isStreamTypeKey(key) ? 'real' : 'nominal';
+}
+
 /** Eingabe des Wizards (UI-nah; rappen/bps sind bereits umgerechnet). */
 export interface GoalFormInput {
   goal_type: GoalType;
