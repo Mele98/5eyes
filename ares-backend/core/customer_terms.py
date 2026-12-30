@@ -3134,3 +3134,103 @@ BACKTEST_FEE_SCHEDULE_INDEX_TEXT = (
     "Gebührenstaffel vereinbart, aber ohne Startbetrag (indexierte Darstellung) nicht anwendbar: "
     "Backtest vor Gebühren."
 )
+
+
+# ---------------------------------------------------------------------------
+# PK-02 / PK-08 (H-323 M3-M5, H-361): Gesamtvermögen und Verlauf je
+# Vermögensbasis im Strategiedokument. Etiketten wie im Beratungsbericht
+# (Gesamtvermögen, Beratungsvermögen, Immobilien, Vorsorge, Kredite) und wie
+# die Strategieseite (Strategiebasis, Liquiditätsreserve). A1188-01: «IST» und
+# «SOLL» tragen immer ihre Basis.
+# ---------------------------------------------------------------------------
+TOTAL_WEALTH_PAGE_TITLE = "Gesamtvermögen"
+TOTAL_WEALTH_BRIDGE_TITLE = "Zusammensetzung des Gesamtvermögens"
+TOTAL_WEALTH_ALLOCATION_TITLE = "Aufteilung IST und SOLL auf dem Gesamtvermögen"
+TOTAL_WEALTH_LABEL = "Gesamtvermögen"
+ADVISORY_WEALTH_LABEL = "Beratungsvermögen"
+BRIDGE_STRATEGY_BASE_LABEL = "davon Anlagestrategie (Strategiebasis)"
+BRIDGE_RESERVE_LABEL = "davon Liquiditätsreserve (ausserhalb der Anlagestrategie)"
+BRIDGE_PROPERTY_LABEL = "Immobilien"
+BRIDGE_PENSION_LABEL = "Vorsorge"
+#: Liegt eine Immobilie bzw. Vorsorge auch im Beratungsvermögen, zeigt die
+#: Überleitung nur den Teil ausserhalb -- mit eigenem Etikett (anderer Wert).
+BRIDGE_PROPERTY_OUTSIDE_LABEL = "Immobilien ausserhalb des Beratungsvermögens"
+BRIDGE_PENSION_OUTSIDE_LABEL = "Vorsorge ausserhalb des Beratungsvermögens"
+BRIDGE_OTHER_LABEL = "Übrige Vermögenswerte"
+BRIDGE_GROSS_LABEL = "Vermögenswerte brutto"
+BRIDGE_LIABILITIES_LABEL = "Kredite"
+BRIDGE_ROUNDING_LABEL = "Rundungsdifferenz"
+TOTAL_EQUALS_ADVISORY_TEXT = (
+    "Gesamtvermögen = Beratungsvermögen ({amount}). Es sind weder weiteres "
+    "Vermögen noch Kredite erfasst; IST und SOLL stehen auf den Seiten "
+    "«Vermögensstruktur»."
+)
+TOTAL_WEALTH_BLOCKED_TEXT = (
+    "Das Gesamtvermögen wird nicht ausgewiesen: Wechselkurs fehlt oder ist "
+    "nicht aktuell."
+)
+TOTAL_WEALTH_NON_POSITIVE_TEXT = (
+    "Die Kredite übersteigen die Vermögenswerte; eine Aufteilung des "
+    "Gesamtvermögens in Anteile ist nicht aussagekräftig."
+)
+TOTAL_WEALTH_MISMATCH_TEXT = (
+    "Die Aufteilung IST und SOLL wird nicht ausgewiesen: Die Basis der "
+    "Strategie ({basis}) stimmt nicht mit dem erfassten Gesamtvermögen "
+    "({total}) überein. Bitte die Strategie neu berechnen."
+)
+IST_TOTAL_LABEL = "IST (Gesamtvermögen)"
+SOLL_TOTAL_LABEL = "SOLL (Gesamtvermögen)"
+IST_ADVISORY_SCOPE_LABEL = "IST (Beratungsvermögen)"
+SOLL_ADVISORY_SCOPE_LABEL = "SOLL (Beratungsvermögen)"
+SHARE_COLUMN_LABEL = "Anteil"
+ASSET_CLASS_COLUMN_LABEL = "Anlageklasse"
+TOTAL_ROW_LABEL = "Total Gesamtvermögen"
+PROPERTY_WITH_FOUNDATION_LABEL = "Immobilien inkl. Fundament"
+PROPERTY_LISTED_LABEL = "Immobilien (kotierte Anlagen)"
+IST_TOTAL_NOTE = (
+    "IST (Gesamtvermögen): heutige, erfasste Aufteilung der Vermögenspositionen. "
+    "Den bewerteten Depotbestand weist der Depotcheck aus."
+)
+SOLL_TOTAL_NOTE = (
+    "SOLL (Gesamtvermögen): Anlagestrategie auf der Strategiebasis; die "
+    "Liquiditätsreserve bleibt Liquidität."
+)
+SOLL_TOTAL_OTHER_NOTE = (
+    "Übrige Vermögenswerte ausserhalb des Beratungsvermögens sind im SOLL wie "
+    "die Anlagestrategie aufgeteilt."
+)
+FOUNDATION_NOTE = (
+    "Fundament: direkt gehaltene Immobilien abzüglich Hypotheken ({amount}); "
+    "in IST und SOLL unverändert."
+)
+PENSION_FIXED_NOTE = "Vorsorge (gebunden): nicht verwaltet, in IST und SOLL unverändert."
+
+SCOPE_PROJECTION_TITLE = "Verlauf und Kennzahlen je Vermögensbasis"
+SCOPE_CHART_TITLE = "{scope}: Verlauf IST gegen SOLL"
+SCOPE_LEGEND_SOLL_MEDIAN = "SOLL Median"
+SCOPE_LEGEND_SOLL_BAND = "SOLL " + FAN_BAND_OUTER_LEGEND_TEXT
+SCOPE_LEGEND_IST_MEDIAN = "IST Median"
+SCOPE_LEGEND_IST_BAND = "IST 10-%- und 90-%-Wert"
+SCOPE_METRIC_COLUMN_LABEL = "Kennzahl"
+SCOPE_IST_COLUMN = "IST"
+SCOPE_SOLL_COLUMN = "SOLL"
+#: Gleicher Wortlaut wie die Kennzahlen des Beratungsberichts (W4h, #1188).
+SCOPE_RETURN_LABEL = "Rendite p.a. (Median, simuliert)"
+SCOPE_VAR_LABEL = "VaR 95 %"
+SCOPE_VOLATILITY_LABEL = "Volatilität 1 Jahr (simuliert)"
+SCOPE_END_MEDIAN_LABEL = "Erwartetes Endvermögen{end} (Median)"
+SCOPE_END_P90_LABEL = "Endvermögen{end} optimistisch (P90)"
+SCOPE_END_P10_LABEL = "Endvermögen{end} pessimistisch (P10)"
+SCOPE_NOT_COMPUTED_TEXT = "nicht berechnet"
+SCOPE_METRICS_NOTE = (
+    "Rendite, VaR 95 %, Volatilität und maximaler Verlust sind auf dem "
+    "Beratungsvermögen simuliert, IST mit der heutigen Aufteilung, SOLL mit "
+    "der Anlagestrategie. Für das Gesamtvermögen zeigt Ares die simulierten "
+    "Endwerte; Immobilien und Hypotheken gehen dort ohne Schwankung ein, "
+    "Rendite- und Risikokennzahlen sind dafür nicht berechnet."
+)
+SCOPE_NEGATIVE_END_NOTE = (
+    "Endwerte unter null zeigen die Finanzierungslücke: Die erfassten Ausgaben "
+    "übersteigen in diesem Verlauf das Vermögen."
+)
+SCOPE_TOTAL_UNAVAILABLE_TEXT = "Für das Gesamtvermögen liegt im Berechnungslauf kein Verlauf vor."

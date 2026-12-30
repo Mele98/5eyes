@@ -1409,7 +1409,23 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
                 "goal_shortfall": shortfall_entries.get(item["goal_id"]),
             } for item in goals_list if item.get("goal_id")]
 
+    # PK-02 / PK-08: Gesamtvermoegen und Verlauf je Basis -- Ueberleitung aus
+    # derselben Funktion wie Sektion 4 des Berichts, Rest aus derselben Payload.
+    from services.advisory_report import _build_wealth_summary, _load_client_or_raise
+    from services.strategy_scope_view import scope_projection, total_wealth_allocation_rows, total_wealth_bridge
+
+    total_bridge = total_wealth_bridge(
+        _build_wealth_summary(db, mandate, _load_client_or_raise(db, mandate)),
+        strategy_base_rappen=presentation_amounts["strategy_base_rappen"],
+        reserve_rappen=presentation_amounts["external_reserve_rappen"],
+    )
+    total_rows = total_wealth_allocation_rows((engine_payload or {}).get("total_allocation"))
+    projection_view = scope_projection(engine_payload)
+
     return AnlagestrategieData(
+        total_wealth_bridge=total_bridge,
+        total_wealth_allocation=total_rows,
+        scope_projection=projection_view,
         target_allocation_bps=target_alloc_bps,
         cma_expected_return_bps=cma_return,
         cma_expected_vol_bps=cma_vol,

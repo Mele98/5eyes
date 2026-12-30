@@ -4300,7 +4300,7 @@ def generate_target_allocation(
             "alternatives": int(getattr(target_allocation, "target_alternatives_bps", 0) or 0),
             "liquidity": int(getattr(target_allocation, "target_liquidity_bps", 0) or 0),
         },
-        foundation_projection=external_foundation_projection,
+        foundation_projection=external_foundation_projection, external_reserve_rappen=external_reserve_rappen,  # PK-02
         # TOTAL-WEALTH-LIABILITY-001: uebrige Schulden stecken in
         # total_wealth_rappen und muessen auch im IST abgezogen werden.
         other_liabilities_rappen=max(
@@ -6157,7 +6157,7 @@ def build_target_payload_from_allocation(
         reason_validator=validate_override_reason_quality, score_bucket=score_bucket, only_if_missing=True)  # aus dem Snapshot
     total_allocation_payload = _build_total_wealth_allocation(
         total_summary, mortgage_liabilities_rappen, total_wealth_rappen, targets,
-        foundation_projection=external_foundation_projection,
+        foundation_projection=external_foundation_projection, external_reserve_rappen=external_reserve_rappen,  # PK-02
         # TOTAL-WEALTH-LIABILITY-001: siehe generate-Pfad.
         other_liabilities_rappen=max(
             0, total_liabilities_rappen - mortgage_liabilities_rappen

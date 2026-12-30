@@ -41,6 +41,10 @@ from services.pdf.components.cashflows_ziele import (
     make_ziele_overview_section,
 )
 from services.pdf.components.vermoegensuebersicht import make_vermoegensuebersicht_section
+from services.pdf.components.gesamtvermoegen_scope import (  # PK-02 / PK-08
+    make_scope_projection_section,
+    make_total_wealth_section,
+)
 from services.pdf.components.text_sections import (
     make_anlageuniversum_section,
     make_disclaimer_section,
@@ -548,51 +552,15 @@ def _build_anlagestrategie_flowables_template_order(
         empty_section("Kapitalzuflüsse & Ziele", "Noch keine Cashflow-Ereignisse oder Anlageziele erfasst.")
     flowables.append(PageBreak())
 
-    # 13 Gesamtvermoegen: Asset-Allokation zuerst (gross nach klein)
-    header("Vermögensstruktur")
-    if data.target_allocation_bps and sum(data.target_allocation_bps.values()) > 0:
-        flowables.extend(make_saa_bar_table(
-            data.target_allocation_bps,
-            bucket_bands_bps=data.bucket_bands_bps,
-            bucket_amounts_rappen=data.bucket_amounts_rappen,
-            base_currency=ctx.base_currency,
-            advisory_wealth_rappen=data.advisory_wealth_rappen,
-            show_bands=_has_band_overrides(data.allocation_preferences),
-            external_reserve_rappen=data.external_reserve_rappen,
-            basis_note=getattr(data, "strategy_basis_note", None),
-        ))
-    else:
-        empty_section("Vermögensstruktur Gesamtvermögen", "Noch keine Soll-Allokation berechnet.")
-    flowables.append(PageBreak())
-
-    # 14 Gesamtvermoegen: Subanlageklassen und IST/SOLL-Visualisierung
-    header("Vermögensstruktur")
-    if data.target_allocation_bps and sum(data.target_allocation_bps.values()) > 0:
-        from reportlab.platypus import KeepTogether
-        title_para = Paragraph(
-            '<font color="#475569" size="9"><b>SUBANLAGEKLASSEN - GESAMTVERMÖGEN</b></font>',
-            styles["section_title"],
-        )
-        if data.current_allocation_bps and sum(int(v or 0) for v in data.current_allocation_bps.values()) > 0:
-            total_donuts = make_two_donuts_comparison(
-                data.current_allocation_bps,
-                data.target_allocation_bps,
-                current_products=data.advisory_positions + data.other_wealth_positions,
-                target_products=_saa_sub_products(data),
-                diameter_mm=42.0,
-            )
-            flowables.append(KeepTogether([title_para, *total_donuts]))
-        else:
-            flowables.append(KeepTogether([
-                title_para,
-                make_saa_donut_with_legend(
-                    data.target_allocation_bps,
-                    products=_saa_sub_products(data),
-                    diameter_mm=48.0,
-                ),
-            ]))
-    else:
-        empty_section("Vermögensstruktur Gesamtvermögen", "Noch keine Soll-Allokation berechnet.")
+    # 13 Gesamtvermoegen (PK-02, H-323 M3): Ueberleitung wie Sektion 4 des
+    # Beratungsberichts und IST/SOLL auf dem Gesamtvermoegen aus total_allocation.
+    # Vorher wiederholten die Seiten 13/14 unter dem Titel «Gesamtvermögen» die
+    # Seiten 5/6 (nur Beratungsvermoegen) -- eine falsche Aussage im
+    # unterschriebenen Dokument. Ohne weiteres Vermoegen: ein Satz, keine Wiederholung.
+    header("Gesamtvermögen")
+    flowables.extend(make_total_wealth_section(
+        getattr(data, "total_wealth_bridge", None), getattr(data, "total_wealth_allocation", None),
+    ))
     flowables.append(PageBreak())
 
     # 15 Empfehlung
@@ -686,6 +654,18 @@ def _build_anlagestrategie_flowables_template_order(
             notes.append(make_forecast_fee_scope_note(comparison_label))
         # pk69c: die Hinweise stehen als Einheit; das Glossar fliesst direkt an.
         flowables.append(KeepTogether(notes))
+    # PK-08 (H-323 M4/M5): Verlauf IST gegen SOLL und Kennzahlen je
+    # Vermoegensbasis (Beratungs-/Gesamtvermoegen), dieselbe Payload.
+    scope_flowables = make_scope_projection_section(
+        getattr(data, "scope_projection", None), currency=ctx.base_currency,
+        target_depletion_note=getattr(data, "target_depletion_note", None),
+        current_depletion_note=getattr(data, "current_depletion_note", None),
+    )
+    if scope_flowables:
+        # Teil der Empfehlung: fliesst an (keine Seite nur fuer einen Rest);
+        # Diagramme und Tabelle stehen je als Einheit.
+        flowables.append(Spacer(1, 6 * mm))
+        flowables.extend(scope_flowables)
     # PK-09: das Glossar fliesst an die Empfehlung an (keine halbleere Seite).
     flowables.append(Spacer(1, 6 * mm))
     flowables.append(CondPageBreak(TEXT_SECTION_MIN_START))

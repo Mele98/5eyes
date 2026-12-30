@@ -1274,6 +1274,7 @@ def _build_wealth_summary(
     immobilien = 0
     vorsorge = 0
     kredite = 0
+    outside = {"immobilien": 0, "vorsorge": 0, "uebrige": 0}
     for wp, converted in ([] if fx_status else converted_rows):
         amount = max(0, _safe_int(converted))
         assignment = str(getattr(wp, "assignment", "") or "").strip()
@@ -1283,11 +1284,17 @@ def _build_wealth_summary(
             gesamtvermoegen -= amount
             continue
         gesamtvermoegen += amount
+        is_property = "immobilie" in position_type
+        is_pension = any(key in position_type for key in ("vorsorge", "pensionskasse", "3a", "saeule"))
         if assignment == "Beratungsvermögen":
             beratungsvermoegen += amount
-        if "immobilie" in position_type:
+        else:
+            # PK-02: disjunkte Zerlegung ausserhalb des Beratungsvermoegens
+            # (Ueberleitung im Strategiedokument, Summe sichtbar).
+            outside["immobilien" if is_property else "vorsorge" if is_pension else "uebrige"] += amount
+        if is_property:
             immobilien += amount
-        if any(key in position_type for key in ("vorsorge", "pensionskasse", "3a", "saeule")):
+        if is_pension:
             vorsorge += amount
 
     cashflow_rows = _cached_active_cashflows(db, str(client.id))
@@ -1322,6 +1329,9 @@ def _build_wealth_summary(
         "immobilien_rappen": None if blocked else immobilien,
         "vorsorge_rappen": None if blocked else vorsorge,
         "kredite_rappen": None if blocked else kredite,
+        # PK-02: Aktiven ausserhalb des Beratungsvermoegens, disjunkt (Immobilie
+        # vor Vorsorge vor uebrigen); Beratung + Summe - Kredite = Gesamtvermoegen.
+        "ausserhalb_beratung_rappen": None if blocked else dict(outside),
         # CCX-P3-FX: Betrag, Waehrung, FX-Basis und Bewertungsstichtag stets
         # gemeinsam; Browser und PDF rechnen nicht nach.
         "amount_currency": None if blocked else target_currency,

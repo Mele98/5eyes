@@ -401,6 +401,15 @@ class AnlagestrategieData:
     tail | partial | lognormal | unknown) fuer das Kennzahlen-Glossar.
     None = nicht belegt (neutraler Satz)."""
 
+    # ---- PK-02 / PK-08 (H-323 M3-M5) ----
+    total_wealth_bridge: dict | None = None
+    """Überleitung Beratungsvermögen -> Gesamtvermögen (services.strategy_scope_view.
+    total_wealth_bridge; Quelle wie Sektion 4 des Beratungsberichts). None = nicht belegt."""
+    total_wealth_allocation: dict | None = None
+    """IST/SOLL auf dem Gesamtvermögen aus ``total_allocation`` der Strategie-Payload."""
+    scope_projection: dict | None = None
+    """Verlauf IST/SOLL und Kennzahlen je Vermögensbasis (``monte_carlo`` der Payload)."""
+
     # ---- H-327 ----
     optimization_state: str | None = None
     """Herleitung der Allokation (optimization_disclosure_state oben

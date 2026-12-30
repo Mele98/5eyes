@@ -96,6 +96,7 @@ def _build_total_wealth_allocation(
     direct_property_rappen: int | None = None,
     other_liabilities_rappen: int = 0,
     foundation_projection: dict | None = None,
+    external_reserve_rappen: int = 0,
 ) -> dict:
     """Gesamtvermögens-Allokation mit der Immobilie als fixem Fundament (Sockel).
 
@@ -105,6 +106,12 @@ def _build_total_wealth_allocation(
     ("Fundament", netto Hypothek) — identisch in IST und SOLL. Kotierte
     Immobilienfonds/REITs bleiben dagegen Teil des investierbaren Finanzmixes
     und erhalten die normale SAA-Immobilienquote.
+
+    PK-02 (H-323 M3): ``external_reserve_rappen`` ist die Liquiditaetsreserve
+    ausserhalb der Anlagestrategie (Teil des Beratungsvermoegens). Die SAA-
+    Gewichte beziehen sich auf die Strategiebasis ohne Reserve; im SOLL bleibt
+    die Reserve deshalb Liquiditaet und nur der Rest der Finanzbasis folgt der
+    SAA. Vorher wurde die Reserve im SOLL wie die Strategie investiert.
 
     Verbindlichkeiten (TOTAL-WEALTH-LIABILITY-001):
     - `total_liabilities_rappen` = NUR Hypotheken (GESAMTVERMOEGEN-FOUNDATION-
@@ -202,10 +209,18 @@ def _build_total_wealth_allocation(
     tgt = _total_financial_target_weights(target_weights_bps)
     target_amounts = {k: 0 for k in BUCKET_FIELDS}
     target_amounts["real_estate"] = foundation_in_net_wealth
-    if sum(tgt.values()) > 0 and financial_base_rappen > 0:
+    has_financial_target = sum(tgt.values()) > 0 and financial_base_rappen > 0
+    # PK-02: die Reserve bleibt Liquiditaet, die SAA gilt fuer den Rest.
+    reserve_kept = (
+        min(financial_base_rappen, max(0, int(external_reserve_rappen or 0)))
+        if has_financial_target else 0
+    )
+    if has_financial_target:
+        strategy_financial = financial_base_rappen - reserve_kept
+        target_amounts["liquidity"] += reserve_kept
         for k in BUCKET_FIELDS:
             target_amounts[k] += int(
-                round(financial_base_rappen * tgt[k] / 10_000)
+                round(strategy_financial * tgt[k] / 10_000)
             )
         # Rundungsrest dem grössten Finanz-Bucket zuschlagen -> Summe exakt = Finanzbasis.
         allocated_financial = sum(target_amounts.values()) - foundation_in_net_wealth
@@ -281,6 +296,8 @@ def _build_total_wealth_allocation(
         "foundation_in_net_wealth_rappen": int(foundation_in_net_wealth),
         "foundation_charged_other_liabilities_rappen": int(foundation_charged),
         "financial_base_rappen": int(financial_base_rappen),
+        # PK-02: im SOLL als Liquiditaet gehaltene Reserve (0 = keine Reserve).
+        "reserve_kept_rappen": int(reserve_kept),
         "total_base_rappen": int(total_base),
         "net_wealth_non_positive": total_base <= 0,
         "uncovered_liabilities_rappen": int(uncovered_liabilities),
