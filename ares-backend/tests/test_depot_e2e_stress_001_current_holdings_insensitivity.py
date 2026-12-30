@@ -224,8 +224,10 @@ def test_soll_replay_stays_target_based_and_ist_stress_follows_holdings(session_
     # Option 1: SOLL bleibt SOLL -- identisch, unabhaengig von den Bestaenden.
     assert soll_a["scope"] == soll_b["scope"] == "approved_target_allocation"
     assert soll_a["weights_bps"] == soll_b["weights_bps"]
-    # d1chf2 (H-354 P2-D): SOLL mit Obligationen in CHF -> nur 2022 berechnet.
-    assert soll_a["scenarios"] == soll_b["scenarios"] and len(soll_a["scenarios"]) == 1
+    # d1chf2 (H-354 P2-D): SOLL mit Obligationen in CHF -> nur Szenarien mit
+    # Schweizer Reihe (d1chf3: 2008/09, Covid, 2022; ohne 2000-2002 und 1973/74).
+    assert soll_a["scenarios"] == soll_b["scenarios"]
+    assert [sc["id"] for sc in soll_a["scenarios"]] == ["global_financial_crisis_2008", "covid_2020", "bonds_crash_2022"]
     assert soll_a["unavailable_scenarios"] == soll_b["unavailable_scenarios"]
 
     # Option 2: IST folgt dem bewerteten Depot.

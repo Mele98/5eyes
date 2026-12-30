@@ -210,7 +210,7 @@ def test_run_ab_backtest_returns_full_diff_structure(session_factory):
         assert sum(view["weights_bps"].values()) == 10000
         assert view["expected_return_bps"] >= 0
         assert view["expected_volatility_bps"] > 0
-        # d1chf2 (H-354 P2-D): CHF-Mandat mit Obligationen -> nur 2022 hat die
+        # d1chf2 (H-354 P2-D): CHF-Mandat mit Obligationen -> nur Szenarien mit der
         # Schweizer Anleihenreihe; die uebrigen Szenarien sind mit Grund
         # «nicht berechnet» (vorher: alle 5 mit der US-Reihe).
         # d1chf3 (B-1): 2008/09 und Covid mit der Modellreihe Obligationen Schweiz.
