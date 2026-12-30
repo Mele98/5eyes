@@ -17612,6 +17612,17 @@
             "title": "Current Annualized Return P50 Bps",
             "type": "integer"
           },
+          "current_cvar_99_1y_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Cvar 99 1Y Bps"
+          },
           "current_depletion_median_year": {
             "anyOf": [
               {
@@ -17663,6 +17674,17 @@
             },
             "title": "Current P90 Series Rappen",
             "type": "array"
+          },
+          "current_var_99_1y_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Var 99 1Y Bps"
           },
           "current_volatility_1y_bps": {
             "anyOf": [
@@ -17761,6 +17783,17 @@
             "title": "Target Cvar 95 1Y Bps",
             "type": "integer"
           },
+          "target_cvar_99_1y_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Cvar 99 1Y Bps"
+          },
           "target_depletion_median_year": {
             "anyOf": [
               {
@@ -17825,6 +17858,17 @@
           "target_var_95_1y_bps": {
             "title": "Target Var 95 1Y Bps",
             "type": "integer"
+          },
+          "target_var_99_1y_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Var 99 1Y Bps"
           },
           "target_volatility_1y_bps": {
             "anyOf": [
@@ -33131,6 +33175,17 @@
             ],
             "title": "Max Users"
           },
+          "min_risk_score_for_mandate_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Risk Score For Mandate Bps"
+          },
           "single_person_firm": {
             "default": 0,
             "title": "Single Person Firm",
@@ -33358,6 +33413,17 @@
             ],
             "title": "Max Users"
           },
+          "min_risk_score_for_mandate_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Risk Score For Mandate Bps"
+          },
           "single_person_firm": {
             "default": 0,
             "title": "Single Person Firm",
@@ -33525,6 +33591,19 @@
               }
             ],
             "title": "Max Users"
+          },
+          "min_risk_score_for_mandate_bps": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Risk Score For Mandate Bps"
           },
           "single_person_firm": {
             "anyOf": [
@@ -33771,6 +33850,19 @@
               }
             ],
             "title": "Max Users"
+          },
+          "min_risk_score_for_mandate_bps": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Risk Score For Mandate Bps"
           },
           "single_person_firm": {
             "anyOf": [

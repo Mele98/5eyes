@@ -483,7 +483,12 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # Integration 4c (+ #1175): nachgemessen (Felder beider Seiten; api/openapi.json =
 # export_openapi.py; gegenueber HEAD nur das leere Antwortschema der Backtest-Route ersetzt,
 # gegenueber #1175 0 entfernte Zeilen). Vorher 740db07d...16d0 (4b) bzw. 60c2e9ad...b109 (#1175).
-GOLDEN_OPENAPI_SHA256 = "68a8ed4011b52940496e54a4a74daca30995833c49e21267bca530b3def7f479"
+# PK-12 / PK-17 (H-361): MonteCarloResponse.target_/current_var_99_1y_bps und
+# _cvar_99_1y_bps (optional), TenantUpdate/TenantSelfServiceUpdate/TenantResponse
+# .min_risk_score_for_mandate_bps (optional); kein Pfad, kein Feld entfernt
+# (Feld-Diff api/openapi.json: 92 hinzugefuegte, 0 entfernte Zeilen;
+# export_openapi.py; TS-Typen per gen-api-types). Vorher 68a8ed40...f479.
+GOLDEN_OPENAPI_SHA256 = "d88365a4504ce9b439cba1f65664998a883e4babac60dcbb54223310d2115efe"
 
 _PROBE = """
 import hashlib, json

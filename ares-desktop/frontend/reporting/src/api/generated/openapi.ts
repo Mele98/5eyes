@@ -13214,6 +13214,8 @@ export interface components {
             comparison_label?: string | null;
             /** Current Annualized Return P50 Bps */
             current_annualized_return_p50_bps: number;
+            /** Current Cvar 99 1Y Bps */
+            current_cvar_99_1y_bps?: number | null;
             /** Current Depletion Median Year */
             current_depletion_median_year?: number | null;
             /** Current Depletion Probability Pct */
@@ -13226,6 +13228,8 @@ export interface components {
             current_p50_series_rappen: number[];
             /** Current P90 Series Rappen */
             current_p90_series_rappen: number[];
+            /** Current Var 99 1Y Bps */
+            current_var_99_1y_bps?: number | null;
             /** Current Volatility 1Y Bps */
             current_volatility_1y_bps?: number | null;
             /** External Reserve Balance Series Rappen */
@@ -13254,6 +13258,8 @@ export interface components {
             target_annualized_return_p50_bps: number;
             /** Target Cvar 95 1Y Bps */
             target_cvar_95_1y_bps: number;
+            /** Target Cvar 99 1Y Bps */
+            target_cvar_99_1y_bps?: number | null;
             /** Target Depletion Median Year */
             target_depletion_median_year?: number | null;
             /** Target Depletion Probability Pct */
@@ -13274,6 +13280,8 @@ export interface components {
             target_p90_series_rappen: number[];
             /** Target Var 95 1Y Bps */
             target_var_95_1y_bps: number;
+            /** Target Var 99 1Y Bps */
+            target_var_99_1y_bps?: number | null;
             /** Target Volatility 1Y Bps */
             target_volatility_1y_bps?: number | null;
             /** Total Current P10 Series Rappen */
@@ -17919,6 +17927,8 @@ export interface components {
             max_mandates?: number | null;
             /** Max Users */
             max_users?: number | null;
+            /** Min Risk Score For Mandate Bps */
+            min_risk_score_for_mandate_bps?: number | null;
             /**
              * Single Person Firm
              * @default 0
@@ -18008,6 +18018,8 @@ export interface components {
             max_mandates?: number | null;
             /** Max Users */
             max_users?: number | null;
+            /** Min Risk Score For Mandate Bps */
+            min_risk_score_for_mandate_bps?: number | null;
             /**
              * Single Person Firm
              * @default 0
@@ -18059,6 +18071,8 @@ export interface components {
             manual_valuation_max_age_days?: number | null;
             /** Max Users */
             max_users?: number | null;
+            /** Min Risk Score For Mandate Bps */
+            min_risk_score_for_mandate_bps?: number | null;
             /** Single Person Firm */
             single_person_firm?: boolean | null;
             /** Sustainability Review Months */
@@ -18105,6 +18119,8 @@ export interface components {
             max_mandates?: number | null;
             /** Max Users */
             max_users?: number | null;
+            /** Min Risk Score For Mandate Bps */
+            min_risk_score_for_mandate_bps?: number | null;
             /** Single Person Firm */
             single_person_firm?: boolean | null;
             /** Storage Quota Mb */
