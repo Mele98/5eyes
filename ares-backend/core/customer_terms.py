@@ -17,8 +17,8 @@ KN7 (H-181-Pruefung, CTO-Nachtrag): zusaetzlich die Kundentexte der
 Geeignetheitspruefung je Pruefgrundlage (``customer_suitability_text``, seit
 KN6; genutzt von Advisory-Report Sektion 19/27 und Beratungsentscheid) und die
 Anzeigeform interner Kennungen in Kunden-PDFs (``short_reference``,
-``customer_reference_text``: UUID/Hash -> 8 Zeichen, Hash-Angaben «SHA-256 …»
-entfallen, pk69c).
+``customer_reference_text``: UUID/Hash und Hash-Angaben «SHA-256 …» entfallen,
+pk69c; beim Kunden bleibt nur die Dokument-Nr. der Fusszeile).
 
 pk69c (Koordinator 29.12.): Kundensprache in allen Kundenkanaelen (PDF,
 Portal, Reporting): «Maximaler Verlust» statt «Max. Drawdown», kein
@@ -143,8 +143,11 @@ def _is_uuid(text: str) -> bool:
 
 
 def customer_reference_text(text) -> str:
-    """Kürzt Kennungen in einem Kundentext: UUID und Hex-Folgen ab 16 Zeichen
-    -> erste 8 Zeichen, «SHA-256 » -> «Prüfsumme ». (Nur Standardbibliothek;
+    """Entfernt Kennungen aus einem Kundentext: UUID und Hex-Folgen ab 16
+    Zeichen sowie Hash-Angaben «SHA-256 …». pk69c (Koordinator): beim Kunden
+    steht keine Kennung ausser der einen «Dokument-Nr.» der Fusszeile; Teile
+    (« · »), die danach nur noch «Nr.» sind, entfallen. Die vollen Werte
+    stehen in DB, Audit-Log und Berater-Fassung. (Nur Standardbibliothek;
     reines Blatt, daher ohne ``re``.)"""
     value = str(text)
     out: list[str] = []
@@ -153,14 +156,13 @@ def customer_reference_text(text) -> str:
         if _is_word_char(value[i]) and (i == 0 or not _is_word_char(value[i - 1])):
             candidate = value[i:i + 36]
             if _is_uuid(candidate) and (i + 36 == n or not _is_word_char(value[i + 36])):
-                out.append(candidate[:REFERENCE_CHARS])
                 i += 36
                 continue
             j = i
             while j < n and _is_word_char(value[j]):
                 j += 1
             word = value[i:j]
-            out.append(word[:REFERENCE_CHARS] if len(word) >= 16 and _is_hex(word) else word)
+            out.append("" if len(word) >= 16 and _is_hex(word) else word)
             i = j
             continue
         out.append(value[i])
@@ -169,11 +171,11 @@ def customer_reference_text(text) -> str:
 
 
 def _drop_hash_parts(value: str) -> str:
-    """pk69c: Hash-Angaben («SHA-256 <Wert>», auch in Klammern) entfallen im
-    Kundentext -- keine «Prüfsumme»; die Nummer (z. B. «Nr. …») bleibt."""
+    """pk69c: Hash-Angaben («SHA-256 <Wert>», auch in Klammern) und leere
+    Nummern-Teile («Nr.» ohne Wert) entfallen im Kundentext."""
     parts = []
     for part in value.split(" · "):
-        if part.startswith("SHA-256 "):
+        if part.startswith("SHA-256") or part.strip() in {"", "Nr.", "Nr. -", "-"}:
             continue
         start = part.find(" (SHA-256 ")
         while start != -1:
@@ -182,8 +184,12 @@ def _drop_hash_parts(value: str) -> str:
                 break
             part = part[:start] + part[end + 1:]
             start = part.find(" (SHA-256 ")
-        parts.append(part)
-    return " · ".join(parts).replace("SHA-256 ", "Nr. ")
+        part = " ".join(part.replace("SHA-256", "").split())
+        if part.endswith(" Nr."):
+            part = part[:-4]
+        if part:
+            parts.append(part)
+    return " · ".join(parts)
 
 
 # CCX P5 (Vertrag §8): jedes Kunden-PDF nennt den versiegelten Beratungsentscheid,

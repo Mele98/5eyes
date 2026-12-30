@@ -220,8 +220,11 @@ def test_customer_references_drop_hashes_and_the_word_pruefsumme():
     uuid = "3f2b9c1e-1111-2222-3333-444455556666"
     text = terms.customer_reference_text(
         f"Nr. {uuid} · SHA-256 {'ab' * 32} · Nachweis geprüft · signiert 2026-12-01")
-    assert text == "Nr. 3f2b9c1e · Nachweis geprüft · signiert 01.12.2026"
-    assert terms.customer_reference_text(f"Entscheid {uuid} (SHA-256 {'cd' * 6})") == "Entscheid 3f2b9c1e"
+    # Zusatz Koordinator: keine Kennung beim Kunden, auch nicht gekuerzt.
+    assert text == "Nachweis geprüft · signiert 01.12.2026"
+    assert terms.customer_reference_text(f"Entscheid {uuid} (SHA-256 {'cd' * 6})") == "Entscheid"
+    assert terms.customer_reference_text(f"Signoff {uuid} · geprüft") == "Signoff · geprüft"
+    assert terms.customer_reference_text("Präferenz erfasst") == "Präferenz erfasst"
     assert "Prüfsumme" not in terms.customer_reference_text("SHA-256 abc")
 
 
@@ -382,3 +385,12 @@ def test_backtest_pdf_has_no_input_fingerprint():
     text = _pdf_text(ReportLabRenderer().render_backtest(_ctx(mandate_type="Anlageberatung",
                                                               jurisdiction="CH"), data))
     assert "Prüfnummer" not in text and "abababab" not in text.replace(" ", "")
+
+
+def test_contract_signoff_consultation_dates_are_swiss():
+    from services.pdf.documents.contract_signoff import _consultation_table
+
+    table = _consultation_table([{"entry_date": "2026-12-30", "title": "Jahresgespräch"},
+                                 {"status": "offen", "title": "Folgetermin"}])
+    cells = [row[0] for row in table._cellvalues[1:]]
+    assert cells == ["30.12.2026", "offen"]

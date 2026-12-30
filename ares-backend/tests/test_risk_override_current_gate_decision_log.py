@@ -557,7 +557,8 @@ def test_risikoprofil_pdf_override_table_shows_decision_reference():
     assert ("ab" * 32) in joined
     assert "verifiziert" in joined
     customer = _joined()
-    assert "Entscheid-Nr. rod-123 · Nachweis geprüft" in customer and ("ab" * 32) not in customer
+    assert "Entscheid dokumentiert · Nachweis geprüft" in customer and ("ab" * 32) not in customer  # pk69c
+    assert "rod-123" not in customer
 
 
 def test_risikoprofil_pdf_flags_unverified_decision_hash():

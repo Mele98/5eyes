@@ -857,9 +857,11 @@ def test_every_customer_pdf_renders_for_the_holdings_esg_case(live):
     # Depot-Snapshot im Depotcheck) und eine dokumentierte ESG-Abweichung.
     assert live["holdings_esg"]["holdings"] > 0
     # H-306 AUD-DC-07: Bewertungs- und Bestandsstichtag getrennt.
+    # pk69c: ohne Prüfsumme (nur die Dokument-Nr. der Fusszeile).
     assert re.search(r"Datenstand: Bewertungsstichtag \d{2}\.\d{2}\.\d{4}, "
-                     r"Bestandsstichtag \d{2}\.\d{2}\.\d{4}, Prüfsumme [0-9a-f]{8}\.",
+                     r"Bestandsstichtag \d{2}\.\d{2}\.\d{4}\.",
                      texts["depotcheck"]), texts["depotcheck"][-1500:]
+    assert "Prüfsumme" not in texts["depotcheck"]
     assert "Abweichungen von der ESG-Vorgabe" in texts["anlagestrategie"]
     assert "Tabak bewusst zugelassen" in texts["anlagestrategie"]
     assert "Verteidigung übergewichtet" in texts["anlagestrategie"]
@@ -914,14 +916,14 @@ def test_no_uuid_or_long_hex_in_customer_pdfs(rendered_all):
         if hits:
             offenders[f"{case}/{name}"] = sorted(set(hits))[:6]
     assert not offenders, offenders
-    # Positivkontrolle: die Kurzform steht da (Protokoll: Nachhaltigkeits-Nachweis).
+    # pk69c: die Nachweiszeile mit Hashes entfaellt im Protokoll (keine «Prüfsumme»).
     protokoll = " ".join(_texts(rendered_all)[("verzehr", "protokoll")].split())
-    assert re.search(r"Prüfsumme Definition [0-9a-f]{8} · Erfassung [0-9a-f]{8}", protokoll), protokoll[-1200:]
+    assert len(protokoll) > 500 and "Prüfsumme" not in protokoll, protokoll[-1200:]
     # KN8 / N-929-01: Sektion 16 mit Protokolleintrag (Fall «Bestand + ESG») --
-    # 8-stellige Pruefsumme und das echte Pruefergebnis des Dienstes.
+    # echtes Pruefergebnis des Dienstes, pk69c: ohne Pruefsumme.
     advisory = " ".join(_texts(rendered_all)[("bestand_esg", "advisory-report")].split())
     assert "AKTIVE EINTRÄGE 1" in advisory, advisory[-2500:]
-    assert re.search(r"INTEGRITÄT Prüfsumme [0-9a-f]{8} · verifiziert", advisory), advisory[-2500:]
+    assert "INTEGRITÄT verifiziert" in advisory and "Prüfsumme" not in advisory, advisory[-2500:]
     assert "Persönlich" in advisory
 
 
@@ -1009,8 +1011,9 @@ def test_signed_risk_profile_lines_are_customer_language(rendered_all):
         text = " ".join(texts[("bestand_esg", name)].split())
         assert "Signatur-Status Signiert" in text, (name, text[-2000:])
         assert re.search(
-            r"Signatur-Nachweis Nr\. [0-9a-f]{8} · Prüfsumme [0-9a-f]{8} · Nachweis geprüft: "
+            r"Signatur-Nachweis Nachweis geprüft: "  # pk69c: ohne Kennung und Prüfsumme
             r"unverändert und an das aktuelle Risikoprofil gebunden", text), (name, text[-2000:])
+        assert "Prüfsumme" not in text, (name, text[-2000:])
         assert "Keine Übersteuerung (Ergebnis des Fragebogens signiert)" in text
         # KN9a / N-934-05: ohne Rücksicht auf Gross-/Kleinschreibung (Titel
         # stehen in Grossbuchstaben, «RISIKOPROFIL-SIGNOFF» rutschte durch).

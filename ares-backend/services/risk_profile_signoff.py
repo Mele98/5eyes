@@ -655,7 +655,7 @@ def signoff_view_lines(view: dict[str, Any]) -> list[tuple[str, str]]:
     """(Label, Text)-Zeilen -- identisch in Risikoprofil- und
     Beratungsprotokoll-PDF. KN9: Kundensprache mit Umlauten, ohne
     Technikwoerter. Kennungen stehen als «Nr. <ID> · SHA-256 <Hash>»; das
-    Kunden-PDF kuerzt sie (customer_reference_text: 8 Zeichen, «Prüfsumme»),
+    Kunden-PDF laesst sie weg (customer_reference_text, pk69c),
     die Audit-Fassung zeigt sie voll."""
     state = view.get("state") or STATE_UNSIGNED
     lines: list[tuple[str, str]] = [("Signatur-Status", STATE_LABELS.get(state, state))]

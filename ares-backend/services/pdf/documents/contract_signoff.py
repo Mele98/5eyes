@@ -1,7 +1,7 @@
 """Customer sign-off document for the final advisory decision."""
 from __future__ import annotations
 
-from core.customer_terms import customer_suitability_text
+from core.customer_terms import customer_suitability_text, swiss_date_text
 from core.preference_labels import method_label
 from reportlab.lib import colors
 from reportlab.lib.units import mm
@@ -269,7 +269,8 @@ def _consultation_table(items: list) -> Table:
             rows.append(["-", "Beratungsinhalt", item])
             continue
         rows.append([
-            str(item.get("entry_date") or item.get("status") or "-"),
+            # pk69c: Datum im Kunden-PDF als TT.MM.JJJJ.
+            swiss_date_text(item.get("entry_date")) or str(item.get("status") or "-"),
             Paragraph(_esc(item.get("title") or item.get("entry_type") or "-"), _cell_style()),
             Paragraph(
                 _esc(item.get("decision") or item.get("description") or "-"),

@@ -521,13 +521,13 @@ def test_api_audit_advisory_log_strategy_and_pdfs_share_one_reference(seeded):
         risk_signoff_state=view["state"], risk_signoff_id=view["signoff_id"],
         risk_signoff_hash=view["signoff_hash"], risk_signoff_lines=view["lines"],
     ))
-    # KN7 (H-181, CTO-Nachtrag Punkte 3/4): Kunden-PDFs (Risikoprofil,
-    # Beratungsprotokoll) zeigen dieselbe Referenz gekuerzt auf 8 Zeichen; die
-    # vollen Werte stehen in der Berater-/Audit-Fassung und unveraendert in
-    # View, Audit und Strategie-Meldung (oben).
+    # KN7 (H-181) / pk69c (Koordinator): Kunden-PDFs (Risikoprofil,
+    # Beratungsprotokoll) zeigen keine Kennung, auch nicht gekuerzt (nur die
+    # Dokument-Nr. der Fusszeile); die vollen Werte stehen in der Berater-/
+    # Audit-Fassung und unveraendert in View, Audit und Strategie-Meldung (oben).
     for texts in (risk_texts, proto_texts):
-        assert all(full[:8] in texts for full in (sid, shash, did, dhash))
-        assert not any(full in texts for full in (sid, shash, did, dhash))
+        assert "Nachweis geprüft: unverändert" in texts
+        assert not any(full[:8] in texts for full in (sid, shash, did, dhash))
     from functools import partial
 
     audit_texts = _render_texts(partial(build_risikoprofil_flowables, advisor_annex=True), RisikoprofilData(

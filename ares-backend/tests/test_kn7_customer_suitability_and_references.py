@@ -6,7 +6,7 @@
 * Punkt 2 / N-928-01 -- Advisory-Report: Leerzustand von Sektion 27 je
   Pruefgrundlage; Waechter: Sektion 19 und Sektion 27 widersprechen sich nie
   (alle Grundlagen, mit und ohne erfassten Pruefdatensatz).
-* Punkt 3 -- Risikoprofil-PDF bei Override: «Entscheid-Nr. <8 Zeichen>»; volle
+* Punkt 3 -- Risikoprofil-PDF bei Override: «Entscheid dokumentiert» (pk69c: ohne Kennung); volle
   Decision-ID/SHA-256 nur in der Berater-/Audit-Fassung.
 * Punkt 4 / N-928-02 -- Beratungsprotokoll: 8-stellige Pruefsumme statt voller
   SHA-256; allgemeine Regel ``internal_id_hits`` (keine UUID, keine Hex-Folge ab
@@ -60,7 +60,7 @@ def test_customer_reference_text_shortens_ids_and_hashes():
     from core.customer_terms import customer_reference_text, short_reference
 
     out = customer_reference_text(f"{DECISION_ID} · SHA-256 {DECISION_HASH} · Hash verifiziert")
-    assert out == f"{DECISION_ID[:8]} · Hash verifiziert"  # pk69c: Hash-Angabe entfaellt
+    assert out == "Hash verifiziert"  # pk69c: Kennung und Hash entfallen
     assert internal_id_hits(out) == []
     assert short_reference(None) == "-" and short_reference(DECISION_HASH) == DECISION_HASH[:8]
 
@@ -290,10 +290,11 @@ def _risk_pdf(data, **kw) -> str:
     return _flat(ReportLabRenderer().render_risikoprofil(_ctx(), data, **kw))
 
 
-def test_risk_profile_customer_pdf_shows_short_decision_number_only():
+def test_risk_profile_customer_pdf_shows_no_decision_id():
     text = _risk_pdf(_risk_data())
     compact = text.replace(" ", "")
-    assert f"Entscheid-Nr. {DECISION_ID[:8]} · Nachweis geprüft" in text
+    assert "Entscheid dokumentiert · Nachweis geprüft" in text  # pk69c: ohne Kennung
+    assert DECISION_ID[:8] not in compact
     assert DECISION_ID not in compact and DECISION_HASH not in compact
     assert "SHA-256" not in text and "RiskOverrideDecisionV1" not in text and "Override-Entscheid" not in text
     assert internal_id_hits(text) == []
@@ -332,7 +333,7 @@ def test_protocol_shows_eight_char_checksum_instead_of_full_hashes():
     text = _flat(ReportLabRenderer().render_protokoll(_ctx(), data))
     # pk69c: die Nachweiszeile (Hashes) entfaellt im Kunden-PDF; die Nummer bleibt.
     assert "Prüfsumme" not in text and f"Erfassung {decision[:8]}" not in text
-    assert f"{DECISION_ID[:8]} · geprüft" in text
+    assert "Signoff-Referenz" in text and DECISION_ID[:8] not in text  # pk69c: ohne Kennung
     compact = text.replace(" ", "")
     assert definition not in compact and decision not in compact and DECISION_ID not in compact
     assert internal_id_hits(text) == []

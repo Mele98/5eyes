@@ -12,7 +12,7 @@ from services.pdf.components.eignungspruefung import (
 )
 from services.pdf.components.header import _esc, make_banner_header
 from services.pdf.components.unterschrift import make_signature_block
-from core.customer_terms import customer_reference_text, horizon_display_label, short_reference
+from core.customer_terms import customer_reference_text, horizon_display_label
 from core.presentation_rounding import format_amount_minor
 from services.pdf.styles import (
     COLOR_BORDER,
@@ -264,7 +264,8 @@ def customer_decision_reference_text(data: RisikoprofilData) -> str:
         if data.override_decision_verified
         else "Nachweis nicht bestätigt – Ihr Berater prüft den Entscheid"
     )
-    return f"Entscheid-Nr. {short_reference(data.override_decision_id)} · {status}"
+    # pk69c: keine Kennung beim Kunden (nur die Dokument-Nr. der Fusszeile).
+    return f"Entscheid dokumentiert · {status}"
 
 
 def _decision_reference_text(data: RisikoprofilData) -> str:

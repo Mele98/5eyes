@@ -2764,7 +2764,7 @@ def _protocol_advice_sections(db: Session, mandate: Mandate, ta, document: str =
     ), {"mid": str(mandate.id)}).mappings().all():
         information.append(
             f"Kundeninformation ({delivery['template_version']}) übergeben am "
-            f"{str(delivery['delivered_at'] or '')[:10]} "
+            f"{swiss_date_text(delivery['delivered_at'])} "  # pk69c: TT.MM.JJJJ
             f"({_KI_CHANNEL_LABELS.get(str(delivery['delivery_channel']), 'Kanal nicht erfasst')})."
         )
     cost = db.execute(sql_text(
