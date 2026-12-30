@@ -1374,7 +1374,7 @@ def _build_asset_allocation_flowables(aa: dict, styles: dict) -> list[Any]:
         nr=8, kicker="Sektion 8", title="Asset Allocation",
         subtitle=(
             "IST-Portfolio gegen strategische SOLL-Allokation, "
-            "Drift gegenüber Toleranzband."
+            "Drift gegenüber der Bandbreite."
         ),
         items=aa.get("items") or [],
         ist_basiert_auf_soll=bool(aa.get("ist_basiert_auf_soll")),

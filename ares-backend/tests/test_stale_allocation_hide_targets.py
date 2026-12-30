@@ -280,7 +280,7 @@ def test_depot_check_stale_inputs_hides_bucket_targets(session):  # noqa: F811
         # IST ist keine Zielzahl und bleibt.
         assert isinstance(b["ist_bps"], int)
     # Keine Band-Warnungen gegen die alten Baender, aber der Hinweis.
-    assert not any("Toleranzband" in w for w in dc["warnings"]), dc["warnings"]
+    assert not any("Bandbreite" in w or "Toleranzband" in w for w in dc["warnings"]), dc["warnings"]
     assert any("Strategie neu berechnen" in w for w in dc["warnings"])
 
 
@@ -394,7 +394,7 @@ def test_monolith_depot_check_hides_targets_when_stale():
     assert "Strategie neu berechnen" in html
     assert "Vermögen, Cashflows oder Ziele" in html
     assert "SOLL" not in html
-    assert "Toleranzband" not in html.split("</div></div>", 1)[1]
+    assert "Bandbreite" not in html.split("</div></div>", 1)[1]
     assert ">0.0\u00a0%<" not in html and ">0.0%<" not in html  # keine genullten Soll-/Drift-Spalten
     assert "Drift</th>" not in html
     assert "20.0\u00a0%" in html  # IST bleibt sichtbar

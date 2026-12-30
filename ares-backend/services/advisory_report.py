@@ -2966,7 +2966,7 @@ def _default_anmerkungen_asset_allocation(items: list[dict[str, Any]]) -> str:
     if not out_of_band and any(it.get("in_band") is None for it in items):
         # H-172 / KN4-B: ohne bewertbares IST keine Bandaussage.
         return (
-            "Die Einhaltung der Toleranzbänder kann nicht beurteilt werden: "
+            "Die Einhaltung der Bandbreiten kann nicht beurteilt werden: "
             "Der Bestand je Titel der Empfehlung ist nicht vollständig erfasst."
         )
     if not out_of_band:
@@ -3769,7 +3769,7 @@ def _build_statement_pm() -> dict[str, Any]:
                 "key": "disziplin",
                 "title": "Disziplin",
                 "body": (
-                    "Die Allokation wird über das definierte Toleranzband "
+                    "Die Allokation wird über die definierte Bandbreite "
                     "kontrolliert. Rebalancing erfolgt regelgebunden, nicht "
                     "stimmungsabhängig."
                 ),

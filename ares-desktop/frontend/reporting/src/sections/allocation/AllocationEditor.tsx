@@ -226,7 +226,7 @@ export function AllocationEditor({ mandateId }: AllocationEditorProps) {
       ) : draft ? (
         <>
           <table className="mt-block w-full border-collapse text-body" aria-label="SOLL-Allokation pro Anlageklasse">
-            <caption className="sr-only">Editierbare Ziel-Quoten und Toleranzbänder in Prozent</caption>
+            <caption className="sr-only">Editierbare Ziel-Quoten und Bandbreiten in Prozent</caption>
             <thead>
               <tr className="border-b border-rule text-left text-caption text-ink-subtle">
                 <th scope="col" className="py-2">Anlageklasse</th>

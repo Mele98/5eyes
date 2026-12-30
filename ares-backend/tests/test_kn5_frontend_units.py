@@ -53,7 +53,7 @@ function reviewAssetClassSortKey(){return 0;}
 function aresBandNumber(v){return v==null?null:Number(v);}
 function appCurrency(){return 'CHF';}
 function reviewBandStateMeta(){return {};}
-function _rvHeroCommonChips(a,rows){return [String(rows.length)+'/'+String(rows.length)+' Anlageklassen im Band'];}
+function _rvHeroCommonChips(a,rows){return [String(rows.length)+'/'+String(rows.length)+' Anlageklassen in der Bandbreite (Strategie)'];}
 function renderSrImplementationDecision(){document.getElementById('sr-implementation-steps').innerHTML='<div>Karte</div>';}
 var strategyState={allocation:null};
 """
@@ -98,7 +98,7 @@ def test_n917r4_02_without_reserve_nothing_changes():
         chips:_rvHeroCommonChips(allocation,rows,[],[])};
     """, prelude=REVIEW_PRELUDE + MOUNT + IIFE)
     assert out == {"current": [30000000, 20000000], "extra": 0, "note": "", "card": "<div>Karte</div>",
-                   "chips": ["2/2 Anlageklassen im Band"]}, out
+                   "chips": ["2/2 Anlageklassen in der Bandbreite (Strategie)"]}, out
 
 
 def test_n917r4_02_response_schema_carries_reserve_fields():

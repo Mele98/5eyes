@@ -1361,8 +1361,6 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
         if isinstance(raw_current_goal_analysis, list):
             current_goal_analysis = [item for item in raw_current_goal_analysis if isinstance(item, dict)]
 
-    horizon = int(getattr(mandate, "investment_horizon_years", 10) or 10)
-
     # Stage 7: Achievability + Limiting-Factor aus persistierter TA lesen.
     # `limiting_factor` wird in ALLEN Modi gesetzt (auch house_matrix-Default —
     # dort typisch "bandbreite" oder "risikoprofil"); `goal_achievability_json`
@@ -1409,7 +1407,9 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
         target_allocation_bps=target_alloc_bps,
         cma_expected_return_bps=cma_return,
         cma_expected_vol_bps=cma_vol,
-        horizon_years=horizon,
+        # W4h3: der Horizont kommt nur aus dem Risikoprofil (investment_horizon_years);
+        # kein erfundener Standardwert 10 mehr (Mandate tragen kein Horizontfeld).
+        horizon_years=investment_horizon,
         monte_carlo_stats=None,
         optimizer_reasoning=None,
         risk_profile_label=risk_label,

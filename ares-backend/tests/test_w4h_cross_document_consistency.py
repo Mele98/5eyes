@@ -215,7 +215,7 @@ def test_one_label_for_median_return_and_var_in_every_channel():
     for rel, src in sources.items():
         for old in ('"Median CAGR"', '"Rendite p.a. (Median)"', '"Median-Rendite (simuliert)"', "'Median-Rendite (simuliert)'",
                     '"VaR 95%"', '"VALUE-AT-RISK 95%"', ">VaR 95% (1J)<", "Rendite p.a. (Median, zeitgewichtet)",
-                    "'Median-Rendite '"):
+                    "'Median-Rendite '", ">Median CAGR<"):  # W4h3: Legacy-Demo
             assert old not in src, (rel, old)
     assert f"'{MEDIAN_RETURN_SIMULATED_LABEL}'" in sources["ares-desktop/frontend/reporting/src/pages/Ausgangslage.tsx"]
     assert f">{MEDIAN_RETURN_SIMULATED_LABEL}<" in sources["app"] and f">{VAR_LABEL}<" in sources["app"]
@@ -574,6 +574,7 @@ def test_documents_agree_on_bands_bars_and_metrics(session_factory, case):  # no
             "TER der Empfehlung", "TER des heutigen Depots"} <= set(pairs), pairs
     for name, body in text.items():
         flat = _flat(body)
+        assert raw_enum_hits(body) == [], (name, raw_enum_hits(body))  # W4h3: kein Enum-Rohwert
         # Runde 2 (Guard): keine Prozentzahl ohne Leerzeichen in den Kunden-PDFs
         assert not re.search(r"\d%", flat), (name, re.findall(r".{0,30}\d%", flat)[:5])
         assert "Erw. Volatilität" not in flat and "ERWARTETE VOLATILITÄT" not in flat, name
@@ -743,3 +744,139 @@ def test_retirement_years_without_evidence_are_not_recorded(session_factory, mon
         s.commit()
         info = compute_advisory_report(s, m, advisor=adv)["ausgangslage"]["client_info"]  # neue DB je Test
     assert info["jahre_bis_pensionierung"] is None and info["anlagehorizont_risikoprofil_jahre"] == 15
+
+
+# --------------------------------------------------------------------------- W4h3: Enum-Rohwerte
+#: Rohwerte aus Enums (Aufloesung, Frequenz, Basis, Modus, Status), die nie im
+#: Kundentext stehen duerfen -- dazu jedes snake_case-Token.
+RAW_ENUM_VALUES = (
+    "annual", "annually", "monthly", "daily", "weekly", "quarterly", "yearly", "semiannual", "illiquid", "unknown",
+    "strategy", "depot", "stochastic", "shadow", "house_matrix", "jaehrlich", "halbjaehrlich", "vierteljaehrlich",
+    "woechentlich", "taeglich", "zielbetraege", "Income", "Expense", "einmalig_", "true", "false", "None",
+)
+_SNAKE = re.compile(r"\b[a-z]+(?:_[a-z0-9]+)+\b")
+
+
+def raw_enum_hits(text: str) -> list[str]:
+    flat = _flat(text)
+    hits = [m.group(0) for m in _SNAKE.finditer(flat)]
+    hits += [w for w in RAW_ENUM_VALUES if re.search(r"(?<![\w-])" + re.escape(w) + r"(?![\w-])", flat)]
+    return hits
+
+
+def test_raw_enum_guard_controls():
+    assert raw_enum_hits("Auflösung: monthly") == ["monthly"]
+    assert raw_enum_hits("Kosten gross_of_mandate_fees") == ["gross_of_mandate_fees"]
+    assert raw_enum_hits("Auflösung: monatlich · Heutiges Depot · Strategie: innerhalb") == []
+
+
+@pytest.mark.parametrize("resolution, word", [("annual", "jährlich"), ("monthly", "monatlich"), ("daily", "täglich")])
+def test_backtest_resolution_is_german_and_no_raw_enum_in_the_pdf(resolution, word):
+    """W4h3: «Auflösung: monthly» war Englisch im Kunden-PDF."""
+    flat = _backtest_pdf_text({"equities": 6000, "bonds": 4000}, {"equities": 6000, "bonds": 4000}, resolution)
+    assert f"Auflösung: {word}" in flat
+    assert raw_enum_hits(flat) == [], raw_enum_hits(flat)
+
+
+def test_frequency_and_resolution_labels_translate_every_raw_value():
+    from core.customer_terms import FREQUENCY_LABELS, backtest_resolution_label, frequency_label
+
+    for raw, shown in FREQUENCY_LABELS.items():
+        assert frequency_label(raw) == shown and not raw_enum_hits(shown)
+        assert frequency_label(raw.upper()) == shown
+    assert frequency_label(None) == "-" and frequency_label("", empty="nicht erfasst") == "nicht erfasst"
+    assert frequency_label("alle zwei Jahre") == "alle zwei Jahre"  # freier Text bleibt
+    assert [backtest_resolution_label(v) for v in ("annual", "monthly", "daily", "x", None)] == [
+        "jährlich", "monatlich", "täglich", "nicht angegeben", "nicht angegeben"]
+
+
+def test_further_customer_pdfs_carry_no_raw_enum_value(session_factory):  # noqa: F811
+    """W4h3-Waechter auch fuer Risikoprofil, Portfolio und Kostenausweis (Fall «mixed»)."""
+    from io import BytesIO
+
+    from pypdf import PdfReader
+
+    from routers.pdf_reports import get_cost_disclosure_pdf, get_portfolio_pdf, get_risikoprofil_pdf
+    from services.recommendation_release_gate import mandate_tenant_id
+    from tests.client_onboarding_fixture import ensure_test_legal_profile, satisfy_contract_layer
+    from tests.test_h306_dc_rechnung import _request
+    from tests.test_h318b_depotcheck import _mixed_case
+
+    with session_factory() as s:
+        m, adv = _mixed_case(s)
+        ensure_test_legal_profile(s, mandate_tenant_id(s, m))
+        satisfy_contract_layer(s, m)
+        s.commit()
+        bodies = {name: fn(m.id, _request(), db=s, current_user=adv).body for name, fn in (
+            ("risikoprofil", get_risikoprofil_pdf), ("portfolio", get_portfolio_pdf),
+            ("kostenausweis", get_cost_disclosure_pdf))}
+    for name, pdf in bodies.items():
+        text = " ".join((p.extract_text() or "") for p in PdfReader(BytesIO(pdf)).pages)
+        assert raw_enum_hits(text) == [], (name, raw_enum_hits(text))
+
+
+def test_one_band_term_bandbreite_in_app_and_backend_texts():
+    """W4h3: App sagte «Toleranzband», PDF «Bandbreite» -- ein Begriff: «Bandbreite»."""
+    from tests.monolith_source import read_frontend_sources
+
+    reporting = ROOT / "ares-desktop" / "frontend" / "reporting" / "src"
+    sources = [("app", read_frontend_sources())]
+    sources += [(p.name, p.read_text(encoding="utf-8")) for p in sorted(reporting.rglob("*.tsx"))
+                if ".test." not in p.name]
+    sources += [(p.name, p.read_text(encoding="utf-8")) for d in ("services", "core", "routers")
+                for p in sorted((ROOT / "ares-backend" / d).rglob("*.py"))]
+    hits = []
+    for name, text in sources:
+        for n, line in enumerate(text.splitlines(), 1):
+            code = line.strip()
+            if code.startswith(("#", "//", "*", "/*", "-", "\"\"\"")) or "Toleranzb" not in code:
+                continue
+            if re.search(r"['\"`>][^'\"`<]*Toleranzb", code):
+                hits.append(f"{name}:{n}: {code[:120]}")
+    # Ausnahme: Frage 11 des Risikoprofils (Verlusttoleranz), kein Allokationsband.
+    hits = [h for h in hits if "Frage 11" not in h]
+    assert hits == [], hits
+
+
+def test_anlagestrategie_horizon_has_no_default_ten(session_factory):  # noqa: F811
+    """W4h3: ``horizon_years`` war immer 10 (Mandate tragen kein Horizontfeld).
+    Jetzt nur der Risikoprofil-Horizont; ohne Wert None."""
+    import dataclasses
+
+    from routers.pdf_reports import _build_anlagestrategie_data
+    from services.pdf.base import AnlagestrategieData
+    from tests.test_h306_dc_rechnung import _foundation
+
+    field = {f.name: f for f in dataclasses.fields(AnlagestrategieData)}["horizon_years"]
+    assert field.default is None
+    with session_factory() as s:
+        m, _adv = _foundation(s)
+        data = _build_anlagestrategie_data(m, s)
+    assert data.horizon_years == data.investment_horizon_years == 15
+
+
+def test_cost_tables_translate_raw_frequency_values():
+    """W4h3: Turnus aus Enum/Erfassung («annual», «monthly», «jaehrlich») erscheint
+    in Depotcheck-Kostentabelle, Kostenausweis und Retrozessionszeile deutsch."""
+    from reportlab.platypus import Table
+
+    from services.cost_disclosure import calculate_cost_disclosure
+    from services.pdf.components import kostenausweis
+    from services.pdf.components.depotcheck_soll import make_cost_table
+
+    costs = {"cost_items": [
+        {"label": "Vermögensverwaltung", "frequency": "annual", "rate_bps": 100, "amount_rappen": 10_000},
+        {"label": "Depotgebühr", "frequency": "monthly", "rate_bps": 10, "amount_rappen": 1_000},
+        {"label": "Ausgabe", "frequency": "einmalig", "rate_bps": 5, "amount_rappen": 500}], "totals": {}}
+    table = make_cost_table(costs)
+    assert isinstance(table, Table)
+    cells = [str(getattr(c, "text", c)) for row in table._cellvalues[1:4] for c in row[1:2]]
+    assert cells == ["jährlich", "monatlich", "einmalig"], cells
+    assert [kostenausweis._frequency_label(v) for v in ("jaehrlich", "annual", "monthly", None)] == [
+        "jährlich", "jährlich", "monatlich", "—"]
+    data = calculate_cost_disclosure(
+        advisory_wealth_rappen=100_000_000, positions=[{"amount_rappen": 50_000_000, "ter_bps": 20}],
+        fee_model={"default_advisory_fee_bps": 75},
+        inducements=[{"amount_rappen": 10_000, "frequency": "monthly", "reimbursed_to_client": True, "provider": "X"}])
+    retro = [i for i in data["cost_items"] if i["category"] == "Vergütungen von Dritten"]
+    assert [i["frequency"] for i in retro] == ["monatlich"] and retro[0]["included_in_total"] is False

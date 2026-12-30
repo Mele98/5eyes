@@ -2256,6 +2256,39 @@ RISK_KPI_DECIMALS = 2
 # Median des simulierten maximalen Drawdowns (Depotcheck hiess ihn «Modell»,
 # die Anlagestrategie «Median, simuliert»: dieselbe Zahl, ein Name).
 # W4h Runde 2: Median-Rendite und VaR je mit EINEM Etikett in allen Kanaelen.
+#: W4h3: Aufloesung des Backtests im Kundentext (nie der Rohwert «monthly»).
+BACKTEST_RESOLUTION_LABELS = {"annual": "jährlich", "monthly": "monatlich", "daily": "täglich"}
+
+
+def backtest_resolution_label(value) -> str:
+    """Deutscher Name der Aufloesung; unbekannter Wert -> «nicht angegeben»."""
+    return BACKTEST_RESOLUTION_LABELS.get(str(value or ""), "nicht angegeben")
+
+
+#: W4h3: Frequenzen im Kundentext. Rohwerte (Enum, englisch oder ASCII-Umschrift)
+#: werden uebersetzt; freier Text eines Beraters bleibt, wie er ist.
+FREQUENCY_LABELS = {
+    "einmalig": "einmalig", "once": "einmalig", "one_time": "einmalig",
+    "jährlich": "jährlich", "jaehrlich": "jährlich", "annual": "jährlich", "annually": "jährlich",
+    "yearly": "jährlich",
+    "halbjährlich": "halbjährlich", "halbjaehrlich": "halbjährlich", "semiannual": "halbjährlich",
+    "semiannually": "halbjährlich",
+    "quartalsweise": "quartalsweise", "vierteljaehrlich": "quartalsweise", "vierteljährlich": "quartalsweise",
+    "quarterly": "quartalsweise",
+    "monatlich": "monatlich", "monthly": "monatlich",
+    "wöchentlich": "wöchentlich", "woechentlich": "wöchentlich", "weekly": "wöchentlich",
+    "täglich": "täglich", "taeglich": "täglich", "daily": "täglich",
+}
+
+
+def frequency_label(value, *, empty: str = "-") -> str:
+    """Kundentext einer Frequenz; leer -> ``empty``."""
+    raw = str(value or "").strip()
+    if not raw:
+        return empty
+    return FREQUENCY_LABELS.get(raw.lower(), raw)
+
+
 #: C-H355-01: drei getrennte Horizonte -- nie unter einem Etikett vermischt,
 #: nie mit erfundenem Wert (0 oder 10): fehlt der Beleg, «nicht erfasst».
 HORIZON_RISK_PROFILE_LABEL = "Anlagehorizont gemäss Risikoprofil"

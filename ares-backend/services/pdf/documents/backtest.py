@@ -62,6 +62,7 @@ from services.pdf.components.text_sections import make_backtest_disclaimer_secti
 from services.pdf.components.wealth_chart import make_wealth_chart
 from services.pdf.provisional_notice import make_provisional_notice_flowables
 from core.bucket_apportionment import weights_texts  # C-H355-04
+from core.customer_terms import backtest_resolution_label  # W4h3
 from core.presentation_rounding import (
     format_amount_minor,
     format_bps_as_pct,
@@ -80,7 +81,6 @@ BUCKET_ORDER = ("equities", "bonds", "real_estate", "alternatives", "liquidity")
 # H-292 BT-04: Aufloesung und Benchmark-Art kommen als Daten im BacktestData
 # (resolution_used, benchmark_context); "none" = services.backtest_strategy.
 # BENCHMARK_KIND_NONE (Test haelt beide gleich, ohne neue Modulkante).
-RESOLUTION_LABELS_DE = {"annual": "jährlich", "daily": "täglich"}
 BENCHMARK_KIND_NONE = "none"
 
 
@@ -141,7 +141,7 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
     # H-292 BT-04: tatsaechlich verwendete Aufloesung (wie in der App).
     meta_parts.append(
         f'<font name="{FONT_BOLD}">Auflösung:</font> '
-        f'{_esc(RESOLUTION_LABELS_DE.get(data.resolution_used, data.resolution_used))}'
+        f'{_esc(backtest_resolution_label(data.resolution_used))}'  # W4h3: nie Rohwert
     )
     meta_parts.append(f'<font name="{FONT_BOLD}">Kosten:</font> {_esc(_head_cost_text(data))}')
     flowables.append(Paragraph(

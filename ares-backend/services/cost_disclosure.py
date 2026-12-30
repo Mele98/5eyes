@@ -1154,7 +1154,7 @@ def calculate_cost_disclosure(
         # gerechnet, mit Warnung statt stillschweigender Annahme).
         frequency_unspecified = frequency_raw == ""
         is_annual = frequency_raw in ("jährlich", "jaehrlich", "annual", "annually", "yearly")
-        frequency_display = "jährlich" if is_annual else (frequency_raw or "nicht erfasst")
+        frequency_display = "jährlich" if is_annual else _terms.frequency_label(frequency_raw, empty="nicht erfasst")
         reimbursed = bool(inducement.get("reimbursed_to_client"))
         provider = str(inducement.get("provider") or "Produktanbieter").strip() or "Produktanbieter"
         if reimbursed:

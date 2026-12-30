@@ -76,12 +76,12 @@ def test_e2e3_01_point_band_zero_is_a_band_card_and_header_agree():
     assert now["labels"]["immobilien"] == ["Im Band", "Keine Aktion"], now["labels"]  # 0 % bei Obergrenze 0
     # Kopfzeile zaehlt dieselbe Bewertung: Aktien, Obligationen, Liquiditaet verletzt, Alternative eng.
     assert "4 Anlageklassen weichen von der Zielallokation ab" in now["html"], now["html"]
-    assert "1/5 Anlageklassen im Band" in now["html"], now["html"]
+    assert "1/5 Anlageklassen in der Bandbreite (Strategie)" in now["html"], now["html"]
     plain = now["html"].replace(" ", " ").replace(" ", " ")
     assert "Obligationen: aktuell 44.4 % / Ziel 93.3 %" in plain, now["html"]
     # Gegenprobe rot: der Befund aus Dok. 118 (Karte "Im Band · Beobachten", Kopfzeile 2/5).
     assert old["labels"]["aktien"] == ["Im Band", "Beobachten"], old["labels"]
-    assert "2/5 Anlageklassen im Band" in old["html"], old["html"]
+    assert "2/5 Anlageklassen in der Bandbreite (Strategie)" in old["html"], old["html"]
 
 
 def test_e2e3_01_missing_band_is_no_band_and_h6_point_band_still_violated():

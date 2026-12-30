@@ -142,7 +142,7 @@ def test_n917r3_05_missing_current_is_not_evaluable_on_card_and_header():
       function strategyMedianProjectionRappen(){return 0;}function projectionHorizonYearLabel(){return '';}function monteCarloPayload(){return null;}
     """ + MOUNT + _iife(KN4))
     assert out["labels"] == ["Nicht bewertbar", "Im Band"], out
-    assert out["chips"][0] == "1/2 Anlageklassen im Band · 1 nicht bewertbar", out
+    assert out["chips"][0] == "1/2 Anlageklassen in der Bandbreite (Strategie) · 1 nicht bewertbar", out
 
 
 # ---------------------------------------------------------------- E2E4-06

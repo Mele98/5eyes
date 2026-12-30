@@ -180,8 +180,8 @@ class AnlagestrategieData:
     cma_expected_vol_bps: int
     """Erwartete Portfolio-Volatilitaet in bps p.a."""
 
-    horizon_years: int
-    """Anlagehorizont"""
+    horizon_years: int | None = None
+    """W4h3: Anlagehorizont gemaess Risikoprofil; ohne Wert None (nie ein Standardwert)."""
 
     monte_carlo_stats: Mapping[str, float] | None = None
     """Optional: {'p10': ..., 'p50': ..., 'p90': ...} - End-Wealth-Statistik"""

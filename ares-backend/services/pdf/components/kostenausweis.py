@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 
 from core.customer_terms import (
+    frequency_label,  # W4h3
     COST_IMPACT_TITLE,
     NOT_DISCLOSABLE_TEXT,
     TOTAL_WITHOUT_TRANSACTION_TEXT,
@@ -451,10 +452,7 @@ def _th(text: str, styles) -> Paragraph:
 
 
 def _frequency_label(value: Any) -> str:
-    return {
-        "einmalig": "einmalig",
-        "jährlich": "jährlich",
-    }.get(str(value or ""), str(value or "—"))
+    return frequency_label(value, empty="—")  # W4h3: Rohwerte uebersetzt
 
 
 # CERT-COST-PUBLICATION-001 (COST-RENDER-SEMANTICS-001): ISO-4217-Code ->

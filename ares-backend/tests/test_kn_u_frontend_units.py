@@ -357,13 +357,13 @@ def test_review_tile_shows_depletion_instead_of_negative_wealth():
 
 def test_review_without_strategy_claims_no_band_status():
     out = _run("""
-      EL['sr-implementation-steps'].innerHTML='Alle Anlageklassen im Band';
+      EL['sr-implementation-steps'].innerHTML='Alle Anlageklassen in der Bandbreite (Strategie)';
       EL['sr-decision-meta'].textContent='Empfehlung vom —';
       strategyState.allocation=null;
       renderSrImplementationDecision();
       return {steps:EL['sr-implementation-steps'].innerHTML, meta:EL['sr-decision-meta'].textContent};
     """)
-    assert "im Band" not in out["steps"] and "Noch keine Soll-Allokation" in out["steps"], out
+    assert "Bandbreite" not in out["steps"] and "im Band" not in out["steps"] and "Noch keine Soll-Allokation" in out["steps"], out
     assert out["meta"] == "Noch keine Empfehlung erfasst", out
 
 

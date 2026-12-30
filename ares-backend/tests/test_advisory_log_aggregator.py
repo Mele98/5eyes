@@ -149,7 +149,7 @@ def test_no_mismatch_for_in_budget_allocation(session_factory):
         warnings = detect_suitability_mismatches(s, mandate)
     assert len(warnings) == 1, warnings
     assert "HouseMatrix-Cap nicht pruefbar (RISK_PROFILE_MISSING)" in warnings[0]
-    assert not any("Toleranzband" in w or "Risikobudget" in w for w in warnings)
+    assert not any("Bandbreite" in w or "Risikobudget" in w for w in warnings)
 
 
 def test_mismatch_when_risky_exceeds_budget(session_factory):
@@ -169,7 +169,7 @@ def test_mismatch_when_bucket_outside_band(session_factory):
         ta.band_equities_min_bps = 3600
         s.commit()
         warnings = detect_suitability_mismatches(s, mandate)
-    assert any("Toleranzband" in w for w in warnings)
+    assert any("Bandbreite" in w for w in warnings)
 
 
 def test_no_mismatches_when_no_target_allocation(session_factory):

@@ -310,7 +310,7 @@ def test_kern_integration_r3_band_pdfs_restart_and_amounts():
     assert "kein Depot erfasst" not in drift and "im Band" not in drift, drift[:3000]
     advisory = " ".join(pdfs["advisory-report"][1].split())
     assert "innerhalb der definierten Toleranzbänder" not in advisory, advisory[:3000]
-    assert "Die Einhaltung der Toleranzbänder kann nicht beurteilt werden" in advisory, advisory[:3000]
+    assert "Die Einhaltung der Bandbreiten kann nicht beurteilt werden" in advisory, advisory[:3000]
     assert "Alle Anlageklassen liegen innerhalb des Toleranzbandes" not in advisory
     aktien_cards = [c for c in cards if "Aktien" in c]
     assert aktien_cards and all("Verletzt" in c and "Im Band" not in c for c in aktien_cards), cards

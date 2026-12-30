@@ -14,6 +14,7 @@ from core.depletion_display import depleted, not_meaningful_text
 from core.bucket_apportionment import exposure_rows
 from core.customer_terms import (  # W4h Runde 2: bucket_band_statements
     HORIZON_RISK_PROFILE_LABEL,  # C-H355-01
+    frequency_label,  # W4h3
     years_text,
     bucket_band_statements,
     EXPOSURE_ROW_TERMS,
@@ -668,7 +669,7 @@ def make_cost_table(costs: Mapping[str, object], base_currency: str = "CHF") -> 
             rate = item.get("rate_bps")
             rows.append([
                 Paragraph(_esc(item.get("label") or "Kosten"), _cell_style()),
-                str(item.get("frequency") or "-"),
+                frequency_label(item.get("frequency")),  # W4h3: nie Rohwert
                 # COST-RENDER-SEMANTICS-001: kein Satz (None) ist nie «0.00 %».
                 format_bps_as_pct(int(rate), decimals=2) if rate is not None else "-",
                 _cost_amount(display["items"][index] if display else None, item.get("amount_rappen")),
@@ -678,7 +679,7 @@ def make_cost_table(costs: Mapping[str, object], base_currency: str = "CHF") -> 
         # H-318b P0: nicht ausweisbare Transaktionskosten als Zeile, nie CHF 0.
         missing = not_disclosable_transaction_row(costs)
         if missing:
-            rows.append([Paragraph(_esc(missing["label"]), _cell_style()), missing["frequency"],
+            rows.append([Paragraph(_esc(missing["label"]), _cell_style()), frequency_label(missing["frequency"]),
                          NOT_DISCLOSABLE_TEXT, NOT_DISCLOSABLE_TEXT,
                          Paragraph(_esc(missing["basis_label"]), _cell_style())])
         totals = costs.get("totals") or {}

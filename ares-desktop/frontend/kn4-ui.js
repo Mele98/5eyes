@@ -1,5 +1,5 @@
 /* Ares -- Kernkette Runde 4, Classic-Berateroberflaeche (KN4-U, Dok. 119 / H-172-Pruefung).
- * Teil des Monolith-Bundles (eigenes Budget, direkt nach kn3-ui.js). Haengt sich selbst
+ * Teil des Monolith-Bundles (eigenes Budget, nach kn3-ui.js). Haengt sich selbst
  * ein und nutzt die globalen Helfer erst beim Aufruf. Zahlen, Baender und Frische bleiben
  * Serverwahrheit; hier wird nur zurueckgesetzt, gerundet (eine Quelle) und angezeigt.
  *
@@ -12,7 +12,7 @@
  * E2E4-08  Cashflow-Seite: bei belegten Kursen kein "Umrechnung offen".
  * E2E4-09  Portfolio bei veralteter Strategie: Ursache, gesperrt, kein "CHF 0" und kein
  *          "konnte nicht generiert werden".
- * E2E4-14  Leere Soll-Prognose ohne Achsenbeschriftung ("1k 1k ... 0k").
+ * E2E4-14  Leere Soll-Prognose ohne Achsenwerte ("1k 1k ... 0k").
  * N-917R3-05  Review-Karte und Kopfzeile: fehlendes Ist = "nicht bewertbar", nie im Band.
  * DEMO-B1  Portfolio: Sub-Anlageklassen/Produktnamen aus den Daten ueber aresTerm (Umlaute).
  * DEMO-B4  Preisstatus (Admin-Route) nur fuer die Rolle admin abfragen (kein 403 fuer Berater).
@@ -131,8 +131,8 @@ function aresPortfolioDisplayPositions(positions,allocation){
         var chips = orig.apply(this, arguments);
         if (!unknown) return chips;
         return chips.map(function(c){
-          var m = /^(\d+)\/(\d+) Anlageklassen im Band$/.exec(c);
-          return m ? (Number(m[1]) - unknown) + '/' + m[2] + ' Anlageklassen im Band · ' + unknown + ' nicht bewertbar' : c;
+          var m = /^(\d+)\/(\d+)( Anlageklassen in der Bandbreite \(Strategie\))$/.exec(c);
+          return m ? (Number(m[1]) - unknown) + '/' + m[2] + m[3] + ' · ' + unknown + ' nicht bewertbar' : c;
         });
       };
     });

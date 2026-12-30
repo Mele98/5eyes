@@ -2,7 +2,7 @@
 
 Befund: IST zu 100 % Konto-Liquiditaet (0 % in allen Risikoklassen). Der
 Review zeigte trotzdem "Immobilien weicht von der Zielallokation ab.
-Immobilien: aktuell 5.0 % / Ziel 5.0 %" und "4/5 Anlageklassen im Band".
+Immobilien: aktuell 5.0 % / Ziel 5.0 %" und "4/5 Anlageklassen in der Bandbreite (Strategie)".
 
 Ursache (ares.html):
 1. ``reviewStrategyComparisonRows`` bevorzugte ``live_rebalancing.bucket_drifts``.
@@ -76,7 +76,7 @@ def test_review_checks_bands_against_real_ist_without_holdings():
     assert labels["liquiditaet"] == "Verletzt", "Punktband 3.2-3.2 % bei 100 % IST nicht als verletzt erkannt"
     assert "5 Anlageklassen weichen von der Zielallokation ab" in out["html"]
     assert "Immobilien weicht" not in out["html"]
-    assert "0/5 Anlageklassen im Band" in out["html"]
+    assert "0/5 Anlageklassen in der Bandbreite (Strategie)" in out["html"]
 
 
 def test_live_view_used_when_fully_backed_by_real_holdings():

@@ -275,7 +275,7 @@ def build_anlagestrategie_flowables(
             flowables.append(KeepTogether([title_para, donut_widget]))
     else:
         flowables.append(_section_title_with_fallback(
-            "Soll-Allokation & Toleranzbänder",
+            "Soll-Allokation & Bandbreiten",
             "Noch keine Soll-Allokation berechnet.",
             styles,
         ))

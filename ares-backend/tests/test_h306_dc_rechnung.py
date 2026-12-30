@@ -322,7 +322,7 @@ def test_aud_dc_09_depot_c_not_fully_valued_has_no_percentages(session_factory):
     assert live["currency_exposure_bps"] == {} and live["country_exposure_drift_bps"] == {}
     assert all(p["weight_bps"] is None for p in live["top_positions"])
     assert set(live["liquidity_profile"].values()) == {None}
-    assert not [w for w in live["warnings"] if "Herfindahl" in w or "Toleranzband" in w], live["warnings"]
+    assert not [w for w in live["warnings"] if "Herfindahl" in w or "Bandbreite" in w or "Toleranzband" in w], live["warnings"]
 
 
 def test_aud_dc_09_positive_control_fully_valued_depot_keeps_quotes(session_factory):

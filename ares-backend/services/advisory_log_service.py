@@ -845,7 +845,7 @@ def detect_suitability_mismatches(db: Session, mandate) -> list[str]:
 
     Beispiele:
     - „Risky-Fraction 47 % überschreitet HouseMatrix-Cap 45 % (Defensiv)"
-    - „Aktien-Anteil 28 % verlässt Toleranzband 15-25 %"
+    - „Aktien-Anteil 28 % verlässt die Bandbreite 15-25 %"
     - „HouseMatrix-Cap nicht pruefbar (SCORE_BUCKET_MISSING): ..."
     """
     return evaluate_suitability_mismatches(db, mandate)["warnings"]
@@ -929,7 +929,7 @@ def evaluate_suitability_mismatches(db: Session, mandate) -> dict:
                 bucket_label = bucket_key.replace("_", " ").title()
                 warnings.append(
                     f"{bucket_label}-Anteil {target / 100:.1f} % verlässt "
-                    f"Toleranzband {band_min / 100:.1f}-{band_max / 100:.1f} %."
+                    f"die Bandbreite {band_min / 100:.1f}-{band_max / 100:.1f} %."
                 )
 
     return {"warnings": warnings, "cap_check": cap_check}

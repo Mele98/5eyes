@@ -3263,7 +3263,7 @@ function dcRenderBucketDrift(buckets, data, noIst){
       : 'Sie basiert auf einem früheren, nicht mehr aktuellen Risikoprofil.';
     var hidden = '<div id="dc-soll-hidden" role="alert" style="border:1px solid var(--neg);padding:8px 10px;margin-bottom:8px;font-size:12px">'
       + '<div style="color:var(--neg);font-weight:600">Soll-Allokation veraltet &ndash; Strategie neu berechnen.</div>'
-      + '<div style="color:var(--n6);margin-top:2px">' + escapeHtml(reason) + ' Zielgewichte, Drift und Toleranzbänder werden bis zur Neuberechnung nicht angezeigt.</div></div>'
+      + '<div style="color:var(--n6);margin-top:2px">' + escapeHtml(reason) + ' Zielgewichte, Drift und Bandbreiten werden bis zur Neuberechnung nicht angezeigt.</div></div>'
       + '<table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr style="background:var(--bg2)"><th style="padding:5px;text-align:left;border:1px solid var(--b1)">Anlageklasse</th><th style="padding:5px;text-align:right;border:1px solid var(--b1)">IST</th></tr></thead><tbody>';
     ['equities','bonds','real_estate','alternatives','liquidity'].forEach(function(key){
       var hb = buckets[key] || {};
@@ -3276,7 +3276,7 @@ function dcRenderBucketDrift(buckets, data, noIst){
     return;
   }
   var html = (noIst ? '<div id="dc-no-ist" role="alert" style="color:var(--neg);font-weight:600;margin-bottom:6px">' + escapeHtml(noIst) + '</div>' : '') + '<table style="width:100%;border-collapse:collapse;font-size:12px">'
-    + '<thead><tr style="background:var(--bg2)">' + ['Anlageklasse:left','IST:right','SOLL:right','Abweichung:right','Toleranzband:left','Status:center'].map(function(h){ h = h.split(':'); return '<th style="padding:5px;text-align:' + h[1] + ';border:1px solid var(--b1)">' + h[0] + '</th>'; }).join('') + '</tr></thead><tbody>';
+    + '<thead><tr style="background:var(--bg2)">' + ['Anlageklasse:left','IST:right','SOLL:right','Abweichung:right','Bandbreite:left','Status:center'].map(function(h){ h = h.split(':'); return '<th style="padding:5px;text-align:' + h[1] + ';border:1px solid var(--b1)">' + h[0] + '</th>'; }).join('') + '</tr></thead><tbody>';
   ['equities','bonds','real_estate','alternatives','liquidity'].forEach(function(key){
     var b = Object.assign({}, buckets[key], (buckets[key]||{}).depot_basis), sh = ((data.ist_anzeige || {}).zeilen || {})[key] || {};
     var ist = (b.ist_bps || 0)/100, soll = (b.soll_bps || 0)/100, drift = (b.drift_bps || 0)/100;
@@ -11413,7 +11413,7 @@ function renderSrImplementationDecision(entry){
   }
   if(!cards.length){
     cards.push(isDiscretionary
-      ? '<div style="grid-column:1/-1;border:1px solid rgba(14,107,65,0.2);border-radius:var(--r2);padding:12px;background:var(--pos-lt)"><div style="font-size:12px;color:var(--n8);font-weight:500;margin-bottom:4px">Alle Anlageklassen im Band</div><div style="font-size:12px;color:var(--n6)">Heute kein Rebalancing erforderlich. Governance, Eignung und Dokumentation stehen im Vordergrund.</div></div>'
+      ? '<div style="grid-column:1/-1;border:1px solid rgba(14,107,65,0.2);border-radius:var(--r2);padding:12px;background:var(--pos-lt)"><div style="font-size:12px;color:var(--n8);font-weight:500;margin-bottom:4px">Alle Anlageklassen in der Bandbreite (Strategie)</div><div style="font-size:12px;color:var(--n6)">Heute kein Rebalancing erforderlich. Governance, Eignung und Dokumentation stehen im Vordergrund.</div></div>'
       : '<div style="grid-column:1/-1;border:1px solid rgba(14,107,65,0.2);border-radius:var(--r2);padding:12px;background:var(--pos-lt)"><div style="font-size:12px;color:var(--n8);font-weight:500;margin-bottom:4px">Empfehlung entspricht der Zielallokation</div><div style="font-size:12px;color:var(--n6)">Alle Anlageklassen liegen im empfohlenen Band. Heute stehen Beratungsgespräch und Dokumentation im Vordergrund.</div></div>');
   }
   steps.innerHTML=cards.join('');
@@ -15108,16 +15108,9 @@ function renderReviewDetailsAccordion(result){
     'Optimizer-Status: '+String(ta.optimization_status||result.optimization_status||'-')
   ];
   var reasoning=Array.isArray(result.reasoning)?result.reasoning.slice(0,5):[];
-  // Produktumsetzungs-Hinweise (2026-08-22, Fund Holger Mueller): waren
-  // bisher ausschliesslich in renderRecommendationWarnings() gesammelt und
-  // NIRGENDS gerendert (nur strategyState.internalImplementationNotes /
-  // ein ungenutztes dataset-Attribut). Fallback-/Suitability-Override-
-  // Faelle bei der Produktselektion (z.B. "kein hedgingRequired-konformes
-  // Produkt gefunden, Core-Fallback verwendet") blieben dadurch fuer den
-  // Berater komplett unsichtbar. Hier im Solver-Trace-Bereich ergaenzt --
-  // interner Beratungs-/Audit-Kontext, bewusst NICHT in der Kundenansicht
-  // (siehe renderRecommendationWarnings()-Kommentar zur Client/Internal-
-  // Trennung).
+  // Produktumsetzungs-Hinweise (2026-08-22): Fallback-/Suitability-Override-Faelle der
+  // Produktselektion wurden nirgends gerendert; hier im Solver-Trace-Bereich ergaenzt --
+  // interner Beratungs-/Audit-Kontext, bewusst NICHT in der Kundenansicht.
   var implementationNotes=(typeof strategyState!=='undefined'&&strategyState&&Array.isArray(strategyState.internalImplementationNotes))
     ?strategyState.internalImplementationNotes.filter(Boolean)
     :[];
@@ -15168,7 +15161,7 @@ function _rvHeroChipsHtml(chips){
 }
 function _rvHeroCommonChips(allocation,rows,violated,tight){
   var chips=[];
-  if(rows.length)chips.push(String(rows.length-violated.length-tight.length)+'/'+String(rows.length)+' Anlageklassen im Band');
+  if(rows.length)chips.push(String(rows.length-violated.length-tight.length)+'/'+String(rows.length)+' Anlageklassen in der Bandbreite (Strategie)');  // W4h3: Basis benannt
   var retBps=allocation?Number(allocation.expected_return_bps||0):0;
   if(retBps)chips.push('Rendite p.a. '+fmtPct(retBps,1));
   var projRappen=allocation?strategyMedianProjectionRappen(allocation):0, projYear=allocation?projectionHorizonYearLabel(monteCarloPayload(allocation)||allocation):'';

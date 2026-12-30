@@ -258,7 +258,7 @@ def test_kn3u_kapitalschutz_band_review_causes_and_banner_reset(server):
     aktien = [c for c in cards if "Aktien" in c]
     assert aktien and all("Verletzt" in c and "Im Band" not in c for c in aktien), cards
     in_band_cards = [c for c in cards if c.startswith("Im Band")]
-    m = __import__("re").search(r"(\d+)/(\d+) Anlageklassen im Band", hero)
+    m = __import__("re").search(r"(\d+)/(\d+) Anlageklassen in der Bandbreite \(Strategie\)", hero)
     assert m, hero
     assert int(m.group(1)) <= int(m.group(2)) - 1, hero  # Aktien zaehlt nicht als "im Band"
     assert "Aktien" not in " ".join(in_band_cards), cards

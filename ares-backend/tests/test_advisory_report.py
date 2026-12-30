@@ -1054,7 +1054,7 @@ def test_asset_allocation_returns_5_buckets_in_stable_order(session_factory):
     # Ohne Daten: alle Werte 0, Default-Anmerkung neutral
     assert all(it["ist_bps"] == 0 for it in aa["items"])
     assert all(it["soll_bps"] == 0 for it in aa["items"])
-    assert "Toleranzbänder" in aa["anmerkungen"] or "Toleranzband" in aa["anmerkungen"]
+    assert "Bandbreiten" in aa["anmerkungen"]  # W4h3: ein Begriff
 
 
 def test_asset_allocation_carries_drift_and_band_info(session_factory):

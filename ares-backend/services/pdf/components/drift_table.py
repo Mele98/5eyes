@@ -1,6 +1,6 @@
 """Sprint U-P16: Bucket-Drift-Tabelle für Depot-Check-PDF.
 
-IST vs SOLL mit Toleranzband + Status-Badge.
+IST vs SOLL mit Bandbreite + Status-Badge.
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ BUCKET_ORDER = ("equities", "bonds", "real_estate", "alternatives", "liquidity")
 
 def make_drift_table(buckets: Mapping[str, Mapping]) -> Table:
     """Returns Table mit Bucket | IST | SOLL | Drift | Band | Status."""
-    rows = [["Bucket", "IST", "SOLL", "Drift", "Toleranzband", "Status"]]
+    rows = [["Bucket", "IST", "SOLL", "Drift", "Bandbreite", "Status"]]
     buckets = depot_check_view(buckets)  # H-318b (H-326 H2): Depotbasis, wo sie gilt
     # G7 N-894-02: IST- und SOLL-Spalte je gemeinsam apportioniert (Summe 100.0 %).
     ist_text = allocation_pct_texts({k: int((buckets.get(k) or {}).get("ist_bps", 0) or 0) for k in BUCKET_ORDER})

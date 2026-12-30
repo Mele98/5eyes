@@ -29,7 +29,7 @@ export function AssetAllocation({
       nr={8}
       kicker="Asset Allocation"
       title="Asset Allocation"
-      subtitle="IST-Portfolio gegen strategische SOLL-Allokation und Toleranzband."
+      subtitle="IST-Portfolio gegen strategische SOLL-Allokation und Bandbreite."
       toolbar={
         <SingleFieldEditWrapper
           mandateId={mandateId}

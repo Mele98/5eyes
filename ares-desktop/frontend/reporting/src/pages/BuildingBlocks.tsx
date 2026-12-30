@@ -24,7 +24,7 @@ export function BuildingBlocks({ data }: BuildingBlocksProps) {
       nr={13}
       kicker="Building Blocks"
       title="Building Blocks"
-      subtitle="Strategische Allokation auf Anlageklassen-Ebene mit Toleranzbändern."
+      subtitle="Strategische Allokation auf Anlageklassen-Ebene mit Bandbreiten."
     >
       {data.soll_ausgeblendet ? (
         // STALE-ALLOCATION-HIDE-TARGETS-001: keine alten Zielgewichte.
