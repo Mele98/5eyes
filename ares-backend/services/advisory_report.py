@@ -605,6 +605,12 @@ def compute_advisory_report(
     db.info[_CACHE_KEY] = {"_client_facing": client_facing}
     try:
         result = _compute_advisory_report_inner(db, mandate, advisor=advisor)
+        if client_facing:
+            # w41b3 (A1190-04): E1/E2 im Kundenportal nur mit dem neutralen
+            # Kundengrund -- kein Beraterhinweis, keine technische Quellenmeldung.
+            from services.backtest_stress import customer_chf_events_in
+
+            result = customer_chf_events_in(result)
         return _apply_hidden_sections_filter(result, mandate)
     finally:
         db.info.pop(_CACHE_KEY, None)

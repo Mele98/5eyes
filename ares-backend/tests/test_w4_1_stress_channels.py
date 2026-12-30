@@ -62,6 +62,9 @@ BD["2011-08-10"] = 1020
 FX = {("EUR", "2011-06-30"): 1.2071, ("EUR", "2011-08-10"): 1.0451, ("EUR", "2011-09-06"): 1.2036,
       ("EUR", "2015-01-14"): 1.2010, ("EUR", "2015-01-16"): 1.0128}
 WEIGHTS = {"equities": 6000, "bonds": 4000}
+# w41b (C-H351-04): Ereigniskurse zaehlen nur beobachtet und mit Herkunft (Gesamtrendite).
+PRICE_OBS = {"provider": "yfinance", "return_basis": "TR", "observation": "observed"}
+FX_OBS = {"observation": "observed"}
 
 
 def _prices(eq=EQ, bd=BD):
@@ -152,14 +155,14 @@ def test_db_series_exact_date_and_one_source(session_factory):
         for d, close in EQ.items():
             s.add(AssetClassPriceHistory(id=str(uuid.uuid4()), asset_class="Aktien", price_date=d,
                                          close_rappen=close * 100, currency="EUR", source="yfinance:test", updated_at=now,
-                                         created_at=now))
+                                         created_at=now, **PRICE_OBS))
             s.add(AssetClassPriceHistory(id=str(uuid.uuid4()), asset_class="Obligationen", price_date=d,
                                          close_rappen=BD[d] * 100, currency="CHF", source="yfinance:test", updated_at=now,
-                                         created_at=now))
+                                         created_at=now, **PRICE_OBS))
         for (ccy, d), rate in FX.items():
             s.add(AssetClassFxHistory(id=str(uuid.uuid4()), currency=ccy, price_date=d,
                                       rate_to_chf_x10000=round(rate * 10000), source="ecb:test",
-                                      created_at=now, updated_at=now))
+                                      created_at=now, updated_at=now, **FX_OBS))
         s.commit()
         got = chf_event_bundle_for(s, WEIGHTS, "CHF")
         assert [(x["id"], x["cumulative_return_bps"]) for x in got["scenarios"]] == [
@@ -592,13 +595,13 @@ def test_mixed_fx_sources_are_not_combined(session_factory):
             for ac, value, ccy in (("Aktien", close, "EUR"), ("Obligationen", BD[d], "CHF")):
                 s.add(AssetClassPriceHistory(id=str(uuid.uuid4()), asset_class=ac, price_date=d,
                                              close_rappen=value * 100, currency=ccy, source="yfinance:test",
-                                             updated_at=now, created_at=now))
+                                             updated_at=now, created_at=now, **PRICE_OBS))
         for (ccy, d), rate in FX.items():
             # E1 vollständig bei der EZB; E2 gemischt: 14.1. nur yahoo, 16.1. nur EZB.
             src = "yahoo:test" if d == "2015-01-14" else "ecb:test"
             s.add(AssetClassFxHistory(id=str(uuid.uuid4()), currency=ccy, price_date=d,
                                       rate_to_chf_x10000=round(rate * 10000), source=src,
-                                      created_at=now, updated_at=now))
+                                      created_at=now, updated_at=now, **FX_OBS))
         s.commit()
         got = chf_event_bundle_for(s, WEIGHTS, "CHF")
         assert [x["id"] for x in got["scenarios"]] == ["E1"]
@@ -609,7 +612,7 @@ def test_mixed_fx_sources_are_not_combined(session_factory):
         for d in e2:
             s.add(AssetClassFxHistory(id=str(uuid.uuid4()), currency="EUR", price_date=d,
                                       rate_to_chf_x10000=round(FX[("EUR", d)] * 10000) + 7, source="daily:test",
-                                      created_at=now, updated_at=now))
+                                      created_at=now, updated_at=now, **FX_OBS))
         s.commit()
         got = chf_event_bundle_for(s, WEIGHTS, "CHF")
         assert [x["id"] for x in got["scenarios"]] == ["E1", "E2"]
@@ -627,12 +630,12 @@ def test_event_closes_load_only_the_window_dates(session_factory):
         for i, d in enumerate(["2011-06-29", "2011-06-30", "2011-07-01", "2015-01-16"]):
             s.add(AssetClassPriceHistory(id=str(uuid.uuid4()), asset_class="Aktien", price_date=d,
                                          close_rappen=1000 + i, currency="EUR", source="yfinance:z",
-                                         updated_at=now, created_at=now))
+                                         updated_at=now, created_at=now, **PRICE_OBS))
         # Kürzere Reihe einer gleichrangigen Quelle (alphabetisch vorne): verliert,
         # weil sie weniger Beobachtungen hat.
         s.add(AssetClassPriceHistory(id=str(uuid.uuid4()), asset_class="Aktien", price_date="2011-06-30",
                                      close_rappen=5, currency="EUR", source="yfinance:a",
-                                     updated_at=now, created_at=now))
+                                     updated_at=now, created_at=now, **PRICE_OBS))
         s.commit()
         got = load_event_closes(s, chf_event_dates())
     assert got["equities"]["source"] == "yfinance:z"
@@ -845,12 +848,12 @@ def _seed_gap_market(session) -> None:
             session.add(AssetClassPriceHistory(
                 id=str(uuid.uuid4()), asset_class=asset_class, price_date=d,
                 close_rappen=(EQ[d] if asset_class == "Aktien" else 1000) * 100, currency=ccy,
-                source="yfinance:test", created_at=now, updated_at=now))
+                source="yfinance:test", created_at=now, updated_at=now, **PRICE_OBS))
     for ccy, rates in (("EUR", (12071, 10451, 12036, 12010, 10128)), ("USD", (8410, 7274, 7920, 8528, 8571))):
         for d, rate in zip(EQ, rates):
             session.add(AssetClassFxHistory(id=str(uuid.uuid4()), currency=ccy, price_date=d,
                                             rate_to_chf_x10000=rate, source="ecb:test",
-                                            created_at=now, updated_at=now))
+                                            created_at=now, updated_at=now, **FX_OBS))
     session.commit()
 
 
@@ -1033,7 +1036,8 @@ def test_event_bundle_discloses_both_source_priorities():
     got = compute_chf_event_bundle(WEIGHTS, _Fx(FX), _prices(), reference_currency="CHF")
     assert got["price_source_priority"] == PRICE_SOURCE_PRIORITY_VERSION
     assert got["fx_source_priority"] == CHF_EVENT_FX_PRIORITY_VERSION
-    assert CHF_EVENT_FX_PRIORITY_VERSION.startswith("fx-event-source-priority.v2:")
+    # w41b (C-H351-04): v3 -- nur beobachtete Kurse, Widerspruch sperrt.
+    assert CHF_EVENT_FX_PRIORITY_VERSION.startswith("fx-event-source-priority.v3:observed-only")
     assert "constant-on-event-dates-excluded" in CHF_EVENT_FX_PRIORITY_VERSION
 
 
@@ -1188,17 +1192,20 @@ def test_advisory_long_notes_continue_with_heading():
     from core.customer_terms import HYPO_NOTE_CONTINUED
     from services.pdf.documents.advisory_report import _hypothetical_notes, make_advisory_styles
 
-    extra = [f"Zusatzhinweis {i:02d} zur Prüfung des Seitenumbruchs mit einem längeren Satz." for i in range(90)]
+    extra = [f"Zusatzhinweis {i:03d} zur Prüfung des Seitenumbruchs mit einem längeren Satz." for i in range(150)]
     events = compute_chf_event_bundle(WEIGHTS, _Fx(FX), _prices(), reference_currency="CHF")
     events["texte"] = list(events["texte"]) + extra
     buffer = BytesIO()
     SimpleDocTemplate(buffer).build(_hypothetical_notes(None, events, make_advisory_styles()))
     pages = [" ".join(t for _y, _x, t in sorted(spots, key=lambda s: (-s[0], s[1]))) for spots in _pdf_spots(buffer.getvalue())]
-    assert len(pages) >= 3
+    assert len(pages) >= 4  # H-347 N-P2-3: mindestens drei Folgeseiten
     text = " ".join(pages)
     positions = [text.index(line) for line in extra]
     assert positions == sorted(positions) and all(text.count(line) == 1 for line in extra)
     continued = HYPO_NOTE_CONTINUED.format(heading="Franken-Ereignisse")
+    suffix = HYPO_NOTE_CONTINUED.format(heading="").strip()
     for page in pages[1:]:
         assert page.count(continued) == 1 and page.lstrip().startswith(continued), page[:120]
+        # H-347 N-P2-3 (Mutant D8): ab der dritten Seite nie «(Fortsetzung) (Fortsetzung)».
+        assert page.count(suffix) == 1, page[:160]
     assert continued not in pages[0]

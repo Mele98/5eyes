@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date as Date
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Mapping
 from uuid import uuid4
@@ -34,6 +34,7 @@ from sqlalchemy.orm import Session
 
 from core.customer_terms import STRESS_FX_SNB_MONTHLY_LABEL
 from core.reason_codes import ReasonCode
+from core.stress_chf_events import chf_event_dates
 from core.snb_fx_reference import (
     SNB_DEVKUM_AS_OF,
     SNB_DEVKUM_M1,
@@ -48,8 +49,11 @@ from services.market_data.annual_returns_backfill import (  # noqa: F401 - RETUR
     DEFAULT_SYMBOL_MAP,
     RETURN_BASIS_PR,
     RETURN_BASIS_TR,
+    catalog_series_terms,
+    is_trading_day,
     series_source_symbol,
     source_symbol_conflict,
+    symbol_trading_venue,
 )
 from services.market_data.exceptions import MarketDataError
 
@@ -73,12 +77,82 @@ DEFAULT_CURRENCY_MAP: dict[str, str] = {
 }
 
 
-def _resolve_currency(asset_class: str, bar_currency: str | None) -> str | None:
-    """Explizite Proxy-Waehrung bevorzugen, sonst die Provider-Angabe (Fallback)."""
-    explicit = DEFAULT_CURRENCY_MAP.get(asset_class)
-    if explicit:
-        return explicit
+def _resolve_currency(asset_class: str, bar_currency: str | None, symbol: str | None = None) -> str | None:
+    """Belegte Waehrung bevorzugen, sonst die Provider-Angabe.
+
+    Codex C-H351-05: die explizite Klassenwaehrung gilt nur fuer das
+    Standard-Proxy der Klasse (ohne ``symbol``: Altaufruf, das Proxy), ein
+    Katalogsymbol traegt seine eigene Katalogwaehrung; ein anderes Symbol
+    erhaelt nie still die Klassenwaehrung (``SYN`` in CHF bleibt CHF)."""
+    terms = series_terms(asset_class, symbol if symbol is not None else DEFAULT_SYMBOL_MAP.get(asset_class))
+    if terms is not None and terms["currency"]:
+        return terms["currency"]
     return (str(bar_currency or "").upper() or None)
+
+
+#: w41b (C-H351-04): Beobachtungsstatus je Kurszeile (``observation``).
+OBSERVATION_OBSERVED = "observed"
+OBSERVATION_CARRIED = "carried"
+OBSERVATION_VALUES = (OBSERVATION_OBSERVED, OBSERVATION_CARRIED)
+
+
+def series_terms(asset_class: str, symbol: str | None, provider: str | None = None) -> dict | None:
+    """Codex C-H351-05: belegte Waehrung, Renditebasis und Handelsplatz eines
+    Symbols. Quelle: Sub-Asset-Katalog (Anbieter und Symbol, sonst Symbol mit
+    eindeutigen Angaben), fuer das Standard-Proxy der Klasse zusaetzlich die
+    explizite Klassenwaehrung. ``basis`` nur, wenn der Katalog sie belegt
+    (``PR`` = Kursindex ohne Ausschuettungen). ``None`` = kein Beleg."""
+    text = str(symbol or "").strip()
+    if not text:
+        return None
+    found = catalog_series_terms(text, provider)
+    currency, basis = found if found is not None else (None, None)
+    if DEFAULT_SYMBOL_MAP.get(asset_class) == text:
+        explicit = DEFAULT_CURRENCY_MAP.get(asset_class)
+        if currency is not None and explicit is not None and currency != explicit:
+            currency = None  # Katalog und Klassenangabe widersprechen sich: kein Beleg
+        else:
+            currency = currency or explicit
+    elif found is None:
+        return None
+    if currency is None and basis is None:
+        return None
+    return {"currency": currency, "basis": basis, "venue": symbol_trading_venue(text)}
+
+
+#: w41b3 (A1190-05): ohne Interbanken-Fixing (Neujahr, Weihnachten) -- ein
+#: Anbieterbalken an diesen Tagen ist fortgeschrieben, nie beobachtet.
+FX_NO_FIXING_DAYS = ((1, 1), (12, 25))
+
+
+def bar_observation(bar, venue: str | None = None, *, fx: bool = False) -> str | None:
+    """w41b (C-H351-04): Status eines Anbieterbalkens an seinem Datum.
+
+    ``observed`` heisst genau: ein Balken des Anbieters an einem Tag, an dem
+    gehandelt wurde, und nicht als gefuellt erkennbar -- bei Kursen belegt
+    der Kalender des Handelsplatzes den Handelstag, bei Wechselkursen ein
+    Werktag mit Fixing und eine belegte Quelle des Balkens.
+    ``carried`` (fortgeschrieben/gefuellt): Handelsplatz laut Kalender
+    geschlossen, Umsatz 0, Wochenende (Kurse ohne Handelsplatz und
+    Wechselkurse) bzw. Wechselkurs an Neujahr/Weihnachten. ``None`` (Herkunft
+    unbekannt): kein Handelsplatz bekannt, der Kalender belegt den Tag nicht
+    (etwa ausserhalb seiner Pflege) oder die Quelle des Wechselkurses fehlt.
+    Ein gleicher Schlusskurs wie am Vortag ist fuer sich kein Beleg einer
+    Fortschreibung (und kein Feiertag)."""
+    day = bar.date
+    weekend = day.weekday() >= 5
+    if fx:
+        if weekend or (day.month, day.day) in FX_NO_FIXING_DAYS:
+            return OBSERVATION_CARRIED
+        return OBSERVATION_OBSERVED if str(getattr(bar, "source", None) or "").strip() else None
+    if getattr(bar, "volume", None) == 0:
+        return OBSERVATION_CARRIED
+    if not venue:  # A1190-05 (a): ohne Handelsplatz nie «observed»
+        return OBSERVATION_CARRIED if weekend else None
+    session = is_trading_day(venue, day)
+    if session is False:
+        return OBSERVATION_CARRIED
+    return OBSERVATION_OBSERVED if session else None
 
 
 def _fx_symbol_for(currency: str) -> str:
@@ -138,6 +212,7 @@ def _upsert_price(
     adjustment_as_of: str | None = None,
     fetched_at: str | None = None,
     raw_close_rappen: int | None = None,
+    observation: str | None = None,
 ) -> tuple[bool, str]:
     """Schreibt einen Daily-Price-Eintrag. Returns (was_written, action)
     mit action ∈ {'created', 'updated', 'unchanged', 'skipped_exists'}.
@@ -163,7 +238,7 @@ def _upsert_price(
     values = {
         "close_rappen": close_rappen, "currency": currency, "provider": provider, "symbol": symbol,
         "return_basis": return_basis, "adjustment_as_of": adjustment_as_of,
-        "raw_close_rappen": raw_close_rappen,
+        "raw_close_rappen": raw_close_rappen, "observation": observation,
     }
     if existing:
         if not overwrite:
@@ -196,8 +271,12 @@ def _upsert_fx(
     rate_to_chf_x10000: int,
     source: str,
     overwrite: bool,
+    observation: str | None = None,
 ) -> bool:
-    """Schreibt einen FX→CHF-Tageseintrag. Returns was_written."""
+    """Schreibt einen FX→CHF-Tageseintrag. Returns was_written.
+
+    w41b: ``observation`` (Beobachtungsstatus) wird auch bei gleichem Kurs
+    nachgetragen, wenn er fehlt oder abweicht (Altbestand ohne Status)."""
     now = datetime.utcnow().isoformat()
     existing = (
         db.query(AssetClassFxHistory)
@@ -205,9 +284,13 @@ def _upsert_fx(
         .first()
     )
     if existing:
-        if not overwrite or int(existing.rate_to_chf_x10000) == int(rate_to_chf_x10000):
+        same_rate = int(existing.rate_to_chf_x10000) == int(rate_to_chf_x10000)
+        same_status = observation is None or getattr(existing, "observation", None) == observation
+        if not overwrite or (same_rate and same_status):
             return False  # H-328 P2-1: gleicher Kurs -> kein neuer Zeitstempel
         existing.rate_to_chf_x10000 = rate_to_chf_x10000
+        if observation is not None:
+            existing.observation = observation
         existing.updated_at = now
         return True
     db.add(AssetClassFxHistory(
@@ -218,6 +301,7 @@ def _upsert_fx(
         source=source,
         created_at=now,
         updated_at=now,
+        observation=observation,
     ))
     return True
 
@@ -260,7 +344,8 @@ def _backfill_fx_series(
             if rate_x <= 0:
                 continue
             if _upsert_fx(db, currency=ccy.upper(), price_date=bar.date.isoformat(),
-                          rate_to_chf_x10000=rate_x, source=f"backfill:{symbol}", overwrite=overwrite):
+                          rate_to_chf_x10000=rate_x, source=f"backfill:{symbol}", overwrite=overwrite,
+                          observation=bar_observation(bar, fx=True)):
                 fx_rows_written += 1
             dates.append(bar.date.isoformat())
         if dates:
@@ -293,7 +378,8 @@ SEAM_TOLERANCE_RAPPEN = 1
 SEAM_TOLERANCE_BPS = 1
 SERIES_COVERAGE_SLACK_DAYS = 7  # wie backtest_data.DAILY_MAX_GAP_DAYS (Feiertagsbloecke)
 REFUSAL_CAUSES = ("provider_mixed", "adjustment_partial", "basis_downgrade",
-                  "gap_fill_incompatible", "reload_incomplete", "symbol_mismatch")
+                  "gap_fill_incompatible", "reload_incomplete", "symbol_mismatch",
+                  "currency_unproven", "currency_mixed", "currency_switch")
 _REFUSAL_TEXTS = {
     "provider_mixed": "Der Abruf enthält Kurse mehrerer Anbieter; eine Reihe stammt aus genau einem Anbieter.",
     "adjustment_partial": "Der Abruf enthält bereinigte und unbereinigte Kurse gemischt.",
@@ -304,6 +390,20 @@ _REFUSAL_TEXTS = {
     "gap_fill_incompatible": (
         "«Nur Lücken füllen» würde Kurse verschiedener Basis, Anbieter oder Bereinigungsstände "
         "verketten. Die ganze Reihe mit «überschreiben» neu laden."
+    ),
+    "currency_unproven": (
+        "Für das Symbol ist weder im Katalog noch beim Anbieter eine Notierungswährung belegt. "
+        "Nichts geschrieben."
+    ),
+    "currency_mixed": (
+        "Der Abruf enthält Kurse in mehreren Währungen; eine Reihe notiert in genau einer Währung. "
+        "Nichts geschrieben."
+    ),
+    "currency_switch": (
+        "Die gespeicherte Reihe notiert in einer anderen Währung als der neue Abruf. Ohne Beleg der "
+        "neuen Währung im Katalog wird weder verlängert noch ersetzt. Nichts geschrieben. Ist der "
+        "Wechsel gewollt: per Vier-Augen-Antrag «Gespeicherte Tagesreihe verwerfen» verwerfen und danach "
+        "neu laden."
     ),
     "symbol_mismatch": (
         "Quelle und Symbol der Kurszeilen widersprechen sich; eine Reihe stammt aus genau einem "
@@ -329,21 +429,40 @@ def _existing_series(db: Session, asset_class: str, source: str) -> list:
 
 
 def _fresh_series(asset_class: str, bars) -> tuple[dict, str | None, str | None, str | None, dict | None]:
-    """{Datum: (Kurs, Rohkurs, Waehrung)}, Anbieter, Basis, Waehrung, Ablehnung."""
-    fresh: dict[str, tuple[int, int | None, str | None]] = {}
+    """{Datum: (Kurs, Rohkurs, Waehrung, Beobachtung)}, Anbieter, Basis, Waehrung, Ablehnung.
+
+    Codex C-H351-05: Waehrung und Basis je Balken (Symbol, Datum, Quelle)
+    gegen den Katalog abgeglichen (``series_terms``). Belegt der Katalog
+    eine Waehrung, gilt sie (Anbieter raten fuer Nicht-US-Symbole oft USD);
+    ohne Beleg gilt die Anbieterangabe, nie still die Klassenwaehrung. Fehlt
+    beides oder wechselt die Waehrung innerhalb der Reihe: abgelehnt. Belegt
+    der Katalog einen Kursindex (``PR``), wird der Rohkurs als PR gespeichert,
+    auch wenn der Anbieter einen «bereinigten» Kurs liefert."""
+    fresh: dict[str, tuple[int, int | None, str | None, str]] = {}
     providers: set[str] = set()
     bases: set[str] = set()
+    currencies: set[str] = set()
     currency: str | None = None
     for bar in bars:
-        close_rappen = _bar_close_rappen(bar)
+        provider = str(getattr(bar, "source", None) or "unknown")
+        terms = series_terms(asset_class, getattr(bar, "symbol", None), provider)
+        price_only = terms is not None and terms["basis"] == RETURN_BASIS_PR
+        close_rappen = _bar_raw_close_rappen(bar) if price_only else _bar_close_rappen(bar)
         if close_rappen is None or close_rappen <= 0:
             continue
-        ccy = _resolve_currency(asset_class, getattr(bar, "currency", None))
-        if ccy:
-            currency = ccy
-        providers.add(str(getattr(bar, "source", None) or "unknown"))
-        bases.add(bar_return_basis(bar))
-        fresh[bar.date.isoformat()] = (close_rappen, _bar_raw_close_rappen(bar), ccy)
+        stated = str(getattr(bar, "currency", None) or "").upper() or None
+        ccy = terms["currency"] if terms is not None and terms["currency"] else stated
+        if ccy is None:
+            return fresh, None, None, None, {"cause": "currency_unproven", "date": bar.date.isoformat(),
+                                              "symbol": getattr(bar, "symbol", None)}
+        currencies.add(ccy)
+        currency = ccy
+        providers.add(provider)
+        bases.add(RETURN_BASIS_PR if price_only else bar_return_basis(bar))
+        fresh[bar.date.isoformat()] = (close_rappen, _bar_raw_close_rappen(bar), ccy,
+                                       bar_observation(bar, terms["venue"] if terms else None))
+    if len(currencies) > 1:
+        return fresh, None, None, None, {"cause": "currency_mixed", "currencies": sorted(currencies)}
     if len(providers) > 1:
         return fresh, None, None, currency, {"cause": "provider_mixed", "providers": sorted(providers)}
     if len(bases) > 1:
@@ -358,7 +477,7 @@ def _seam_tolerance(stored_rappen: int) -> float:
 
 def plan_series_write(existing, fresh: Mapping[str, tuple], *, provider: str | None, basis: str | None,
                       overwrite: bool, symbol: str | None = None,
-                      source: str | None = None) -> tuple[str | None, dict | None]:
+                      source: str | None = None, currency_proven: bool = False) -> tuple[str | None, dict | None]:
     """H-328 P0-1b: ``("inserted" | "extended" | "replaced", None)`` oder
     ``(None, {"cause": ..., ...})``. ``existing`` = Zeilen der Reihe (Datum
     aufsteigend), ``fresh`` = {Datum: (Kurs, Rohkurs, Waehrung)} des Abrufs.
@@ -366,16 +485,26 @@ def plan_series_write(existing, fresh: Mapping[str, tuple], *, provider: str | N
     H-343 (C-H343-04): mit ``symbol``/``source`` je Zeile abgeglichen. Gibt die
     Quelle ein anderes Symbol vor als der Abruf: ``symbol_mismatch``. Eine
     gespeicherte Zeile mit anderem oder fehlendem Symbol wird nie verlaengert
-    (nur als Ganzes ersetzt, sonst abgelehnt)."""
+    (nur als Ganzes ersetzt, sonst abgelehnt).
+
+    w41b3 (A1190-01): Waehrung je Zeile gegen den Abruf. Weicht sie ab, wird
+    nie verlaengert; ersetzt (als Ganzes, mit «ueberschreiben») nur, wenn der
+    Katalog die neue Waehrung belegt (``currency_proven``), sonst
+    ``currency_switch``. Die Basis gilt wie bisher je Zeile (``same_kind``)."""
     if source is not None and symbol is not None and source_symbol_conflict(source, symbol):
         return None, {"cause": "symbol_mismatch", "source": source, "symbol": symbol}
     if not existing:
         return "inserted", None
+    fresh_ccys = {str(v[2]).upper() for v in fresh.values() if len(v) > 2 and v[2]}
+    stored_ccys = {str(getattr(r, "currency", None)).upper() for r in existing if getattr(r, "currency", None)}
+    if fresh_ccys and stored_ccys and stored_ccys != fresh_ccys and (not currency_proven or not overwrite):
+        return None, {"cause": "currency_switch", "stored": sorted(stored_ccys), "fetched": sorted(fresh_ccys)}
+    currency_switch = bool(fresh_ccys) and bool(stored_ccys) and stored_ccys != fresh_ccys
     legacy = any(r.provider is None or r.return_basis is None for r in existing)
     kinds = {(r.provider, r.return_basis) for r in existing}
     epochs = {r.adjustment_as_of for r in existing}
     same_symbol = symbol is None or all(getattr(r, "symbol", None) == symbol for r in existing)
-    same_kind = (not legacy and same_symbol and kinds == {(provider, basis)}
+    same_kind = (not legacy and same_symbol and not currency_switch and kinds == {(provider, basis)}
                  and (basis != RETURN_BASIS_TR or len(epochs) == 1))
     overlap = [r for r in existing if r.price_date in fresh]
     deviations = [r for r in overlap
@@ -439,14 +568,22 @@ def _write_series(db: Session, plan: str, *, asset_class: str, source: str, symb
         for price_date in sorted(fresh):
             if price_date in known:
                 continue
-            close_rappen, raw_close_rappen, ccy = fresh[price_date]
+            entry = fresh[price_date]
+            close_rappen, raw_close_rappen, ccy = entry[:3]
             ok, _action = _upsert_price(
                 db, asset_class=asset_class, price_date=price_date, close_rappen=close_rappen,
                 currency=ccy, source=source, overwrite=True, provider=provider, symbol=symbol,
                 return_basis=basis, adjustment_as_of=epoch, fetched_at=fetched_at,
-                raw_close_rappen=raw_close_rappen,
+                raw_close_rappen=raw_close_rappen, observation=entry[3] if len(entry) > 3 else None,
             )
             written += int(ok)
+        if plan == "extended":
+            # w41b: bestaetigte Tage ohne Status (Stand vor w41b) erhalten den
+            # Status des bestaetigenden Abrufs; Kurse bleiben unveraendert.
+            for row in existing:
+                entry = fresh.get(row.price_date)
+                if entry is not None and len(entry) > 3 and getattr(row, "observation", None) is None:
+                    row.observation = entry[3]
     skipped = sum(1 for r in existing if r.price_date in fresh) if plan == "extended" else 0
     return written, skipped, epoch
 
@@ -520,8 +657,11 @@ def backfill_asset_class_prices(
         fetched_at = datetime.utcnow().isoformat()
         fresh, provider, basis, asset_currency, refusal = _fresh_series(asset_class, bars)
         if refusal is None:
-            plan, refusal = plan_series_write(existing, fresh, provider=provider, basis=basis,
-                                              overwrite=overwrite, symbol=symbol, source=source_label)
+            terms = series_terms(asset_class, symbol, provider)
+            plan, refusal = plan_series_write(
+                existing, fresh, provider=provider, basis=basis, overwrite=overwrite, symbol=symbol,
+                source=source_label,
+                currency_proven=bool(terms and terms["currency"] and terms["currency"] == asset_currency))
         if refusal is not None:
             errors.append(_refusal_error(asset_class, symbol, refusal))
             series_report[asset_class] = {"action": "refused", "cause": refusal["cause"]}
@@ -583,6 +723,170 @@ def backfill_asset_class_prices(
             "resolution=daily im Strategie-Backtest."
         ),
     }
+
+
+# ---------------------------------------------------------------------------
+# w41b2/w41b3: Nachlauf fuer Altbestand ohne Beobachtungsstatus. Die Franken-
+# Ereignisse rechnen nur mit beobachteten Kursen; Zeilen aus der Zeit vor dem
+# Status (``observation`` NULL) sperren E1/E2. Der Nachlauf traegt NUR den
+# Status nach (A1190-03): er ruft die Reihe um die Stichtage ab und setzt den
+# Status des Abrufs genau dort, wo der Abruf den gespeicherten Wert bestaetigt
+# (Wechselkurs exakt; Kurs in der Nahttoleranz, gleiche Waehrung, gleicher
+# Anbieter und gleiche Basis; fehlende Herkunftsangaben des Altbestands aus
+# dem bestaetigenden Abruf, vorhandene nie). Kein gespeicherter Wert wird geaendert, auch
+# nicht ausserhalb der Stichtage; eine Abweichung wird protokolliert
+# (``conflicts``) und die Ereignissperre bleibt. Ganze Reihen ersetzt nur der
+# bewusste Admin-Weg (Backfill «ueberschreiben»). Ohne Netz oder bei einem
+# Fehler bleibt die Sperre; idempotent (ohne offene Zeilen kein Abruf).
+# ---------------------------------------------------------------------------
+_BACKFILL_SOURCE_PREFIX = "backfill:"
+
+
+def pending_event_observation(db: Session) -> dict:
+    """Offene Altzeilen an den Stichtagen der Ereignisse, die der Nachlauf neu
+    laden kann (Quelle ``backfill:<Symbol>``); andere Quellen zaehlen nur."""
+    dates = sorted(chf_event_dates())
+    prices: set[tuple[str, str]] = set()
+    fx: set[str] = set()
+    other = 0
+    p = AssetClassPriceHistory
+    for asset_class, source in db.query(p.asset_class, p.source).filter(
+            p.price_date.in_(dates), p.observation.is_(None)).distinct().all():
+        source = str(source or "")
+        if source.startswith(_BACKFILL_SOURCE_PREFIX) and len(source) > len(_BACKFILL_SOURCE_PREFIX):
+            prices.add((str(asset_class), source[len(_BACKFILL_SOURCE_PREFIX):]))
+        else:
+            other += 1
+    f = AssetClassFxHistory
+    for currency, source in db.query(f.currency, f.source).filter(
+            f.price_date.in_(dates), f.observation.is_(None)).distinct().all():
+        ccy = str(currency or "").upper()
+        if ccy and ccy != BASE_CURRENCY and str(source or "") == f"{_BACKFILL_SOURCE_PREFIX}{_fx_symbol_for(ccy)}":
+            fx.add(ccy)
+        else:
+            other += 1
+    return {"prices": sorted(prices), "fx": sorted(fx), "not_reloadable": other}
+
+
+def _event_window(dates) -> tuple[Date, Date]:
+    days = sorted(Date.fromisoformat(d) for d in dates)
+    return days[0] - timedelta(days=SERIES_COVERAGE_SLACK_DAYS), days[-1] + timedelta(days=SERIES_COVERAGE_SLACK_DAYS)
+
+
+def _confirm_price_status(db: Session, aggregator: MarketDataAggregator, asset_class: str, symbol: str,
+                          dates, errors: list[dict], conflicts: list[dict]) -> int:
+    rows = (db.query(AssetClassPriceHistory)
+            .filter(AssetClassPriceHistory.asset_class == asset_class,
+                    AssetClassPriceHistory.source == f"{_BACKFILL_SOURCE_PREFIX}{symbol}",
+                    AssetClassPriceHistory.price_date.in_(dates),
+                    AssetClassPriceHistory.observation.is_(None)).all())
+    if not rows:
+        return 0
+    start, end = _event_window(r.price_date for r in rows)
+    try:
+        bars = aggregator.get_history(symbol, start, end)
+    except Exception as exc:  # noqa: BLE001 - Sperre bleibt
+        errors.append({"asset_class": asset_class, "symbol": symbol, "reason": f"history-Fehler: {exc}"})
+        return 0
+    fresh, provider, basis, _ccy, refusal = _fresh_series(asset_class, bars or [])
+    if refusal is not None:
+        errors.append(_refusal_error(asset_class, symbol, refusal))
+        return 0
+    confirmed = 0
+    for row in rows:
+        entry = fresh.get(row.price_date)
+        base = {"asset_class": asset_class, "symbol": symbol, "date": row.price_date}
+        if entry is None or entry[3] is None:
+            conflicts.append({**base, "reason": "kein beobachteter Kurs im Abruf"})
+            continue
+        stored = int(row.close_rappen)
+        if (str(row.currency or "").upper() != str(entry[2] or "").upper()
+                or abs(stored - int(entry[0])) > _seam_tolerance(stored)
+                or (row.provider is not None and row.provider != provider)
+                or (row.return_basis is not None and row.return_basis != basis)):
+            conflicts.append({**base, "reason": "Abruf bestaetigt den gespeicherten Kurs nicht",
+                              "stored_rappen": stored, "fetched_rappen": int(entry[0]),
+                              "stored_currency": row.currency, "fetched_currency": entry[2]})
+            continue
+        # Nur der Status; der Kurs bleibt unveraendert. Fehlende Herkunftsangaben
+        # (Altbestand vor H-328) kommen aus dem bestaetigenden Abruf, vorhandene nie.
+        row.observation = entry[3]
+        row.provider = row.provider or provider
+        row.return_basis = row.return_basis or basis
+        row.symbol = row.symbol or symbol
+        row.updated_at = datetime.utcnow().isoformat()
+        confirmed += 1
+    return confirmed
+
+
+def _confirm_fx_status(db: Session, aggregator: MarketDataAggregator, currency: str, dates,
+                       errors: list[dict], conflicts: list[dict]) -> int:
+    symbol = _fx_symbol_for(currency)
+    rows = (db.query(AssetClassFxHistory)
+            .filter(AssetClassFxHistory.currency == currency,
+                    AssetClassFxHistory.source == f"{_BACKFILL_SOURCE_PREFIX}{symbol}",
+                    AssetClassFxHistory.price_date.in_(dates),
+                    AssetClassFxHistory.observation.is_(None)).all())
+    if not rows:
+        return 0
+    start, end = _event_window(r.price_date for r in rows)
+    try:
+        bars = aggregator.get_history(symbol, start, end)
+    except Exception as exc:  # noqa: BLE001 - Sperre bleibt
+        errors.append({"currency": currency, "symbol": symbol, "reason": f"FX-history-Fehler: {exc}"})
+        return 0
+    by_date = {}
+    for bar in bars or []:
+        price = bar.adjusted_close if getattr(bar, "adjusted_close", None) is not None else bar.close
+        try:
+            by_date[bar.date.isoformat()] = (int(round(float(Decimal(price)) * 10000)), bar_observation(bar, fx=True))
+        except (ArithmeticError, ValueError, TypeError):
+            continue
+    confirmed = 0
+    for row in rows:
+        got = by_date.get(row.price_date)
+        base = {"currency": currency, "symbol": symbol, "date": row.price_date}
+        if got is None or got[1] is None:
+            conflicts.append({**base, "reason": "kein beobachteter Wechselkurs im Abruf"})
+            continue
+        if int(row.rate_to_chf_x10000) != got[0]:
+            conflicts.append({**base, "reason": "Abruf bestaetigt den gespeicherten Wechselkurs nicht",
+                              "stored_x10000": int(row.rate_to_chf_x10000), "fetched_x10000": got[0]})
+            continue
+        row.observation = got[1]  # nur der Status; der Kurs bleibt unveraendert
+        row.updated_at = datetime.utcnow().isoformat()
+        confirmed += 1
+    return confirmed
+
+
+def backfill_event_observation(db: Session, aggregator: MarketDataAggregator) -> dict:
+    """Traegt den Beobachtungsstatus offener Altzeilen nach (Transaktion beim
+    Aufrufer; je Reihe ein SAVEPOINT -- ein DB-Fehler laesst nur diese Reihe
+    offen). Returns ``{status, pending_before, pending_after, confirmed,
+    conflicts, errors}``; ``status`` ``nothing_pending`` | ``done`` |
+    ``blocked`` (offen nach dem Lauf)."""
+    before = pending_event_observation(db)
+    if not before["prices"] and not before["fx"]:
+        return {"status": "nothing_pending", "pending_before": before, "pending_after": before,
+                "confirmed": 0, "conflicts": [], "errors": []}
+    dates = sorted(chf_event_dates())
+    errors: list[dict] = []
+    conflicts: list[dict] = []
+    confirmed = 0
+    jobs = ([(_confirm_price_status, (asset_class, symbol)) for asset_class, symbol in before["prices"]]
+            + [(_confirm_fx_status, (ccy,)) for ccy in before["fx"]])
+    for fn, args in jobs:
+        try:
+            with db.begin_nested():
+                confirmed += fn(db, aggregator, *args, dates, errors, conflicts)
+        except Exception as exc:  # noqa: BLE001 - nur diese Reihe bleibt offen
+            errors.append({"series": list(args), "reason": f"DB-Fehler: {exc}"})
+    db.flush()
+    after = pending_event_observation(db)
+    for conflict in conflicts:
+        logger.warning("event_observation_followup: %s", conflict)
+    return {"status": "blocked" if (after["prices"] or after["fx"]) else "done", "pending_before": before,
+            "pending_after": after, "confirmed": confirmed, "conflicts": conflicts, "errors": errors}
 
 
 # ---------------------------------------------------------------------------
