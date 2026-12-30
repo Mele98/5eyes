@@ -26,6 +26,8 @@ from core.presentation_rounding import (  # noqa: F401  (Re-Export fuer bestehen
     format_money_minor,
     format_number,
     format_pct_value,
+    format_pp_bps,
+    format_pp_difference_bps,
     sub_allocation_pct_texts,
     to_decimal,
 )

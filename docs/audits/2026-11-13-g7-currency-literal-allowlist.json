@@ -1016,6 +1016,13 @@
    "count": 1,
    "context": "aresTerm",
    "reason": "kn3-ui.js aresTerm: (aus mandate-view.js umgezogen) Anzeige-Uebersetzung des Sub-Anlageklassen-Namens 'Hedged CHF' bzw. '(CHF gehedgt)' in 'waehrungsgesichert in CHF' (KN-U E2E2-14); Teil eines Namens, keine Betrags- oder Formatwaehrung."
+  },
+  {
+   "file": "ares-desktop/frontend/admin-fee-schedule.js",
+   "code": "var CURRENCIES = ['CHF', 'EUR', 'USD', 'GBP'];",
+   "count": 1,
+   "context": "CURRENCIES",
+   "reason": "admin-fee-schedule.js CURRENCIES: Auswahlliste der Waehrung einer Gebuehrenstaffel (H-329 N1, schedule.currency, Standard CHF); ISO-Codes als Optionswerte, kein formatierter Betrag. Alle Beschriftungen nennen die gewaehlte Waehrung dynamisch (ccy())."
   }
  ]
 }

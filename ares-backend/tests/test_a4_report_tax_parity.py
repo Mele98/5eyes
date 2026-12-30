@@ -456,6 +456,24 @@ def _without_h310c_shortfall_reference(result: dict) -> tuple[dict, list]:
 
 def test_without_contract_results_are_bit_identical_to_before():
     stripped, added = _without_h310c_shortfall_reference(_stochastic_case())
+    # W4-4 (H-314): das Ergebnis traegt neu die kumulierte Verzehrreihe je
+    # Spalte (dieselben Pfade, letzte Spalte = target_depletion_probability_pct);
+    # sonst identisch. Der Pin bleibt, der neue Schluessel wird hier geprueft.
+    cumulative = stripped.pop("target_depletion_cumulative_pct_by_column")
+    assert cumulative[-1] == stripped["target_depletion_probability_pct"]
+    assert cumulative == sorted(cumulative) and len(cumulative) == len(stripped["year_labels"])
+    # C-H333-01: Zaehler und Nenner derselben Reihe (keine neuen Zufallszahlen);
+    # die gerundeten Prozente sind genau ihr Anzeigewert.
+    counts = stripped.pop("target_depletion_cumulative_paths_by_column")
+    assert counts["paths"] == stripped["simulations"] and len(counts["depleted"]) == len(cumulative)
+    assert cumulative == [int(round(k / counts["paths"] * 100)) for k in counts["depleted"]]
+    # H-321 P1-1/P2-3: Achse als Jahresende und ihre Marken (reine Ableitung der
+    # year_labels, core.depletion_display); hier geprueft, dann wie oben entfernt.
+    from core.depletion_display import fan_axis_tick_indices, fan_axis_year_labels
+
+    axis = stripped.pop("axis_year_labels")
+    assert axis == fan_axis_year_labels(stripped["year_labels"])
+    assert stripped.pop("axis_tick_indices") == fan_axis_tick_indices(axis)
     assert _digest(stripped) == PRE_A4_DIGEST
     # Bezugsgroesse = Zielbetrag/Summe der Zahlungen (vom Bewertungsdatum
     # abhaengig, darum kein fester Wert): SOLL und IST dieselbe, je Ziel > 0.

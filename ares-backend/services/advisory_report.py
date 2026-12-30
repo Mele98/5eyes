@@ -33,6 +33,7 @@ from core.goal_metric_contract import (
 )
 
 from core.holdings_rule import ist_partially_derived
+from core.presentation_rounding import format_bps_as_pct, format_pp_difference_bps
 
 import json
 from datetime import datetime, timezone
@@ -42,7 +43,7 @@ from typing import Any, Mapping
 from sqlalchemy import or_, text as _sql_text
 from sqlalchemy.orm import Session
 
-from config import BACKTEST_WITHHELD_NOTE, backtest_customer_release, backtest_withheld, objective_customer_text, reasoning_reports_variant_fallback
+from config import BACKTEST_WITHHELD_NOTE, OBJECTIVE_CUSTOMER_LABELS, backtest_customer_release, backtest_withheld, objective_customer_text, reasoning_reports_variant_fallback
 from models.clients import Client
 from models.mandates import Mandate
 from core.product_evidence import bound_rate_terms, bound_term
@@ -52,9 +53,11 @@ from models.allocation import OptimizerPolicy
 from models.wealth import Cashflow, WealthInflow, WealthPosition
 from services.fx_basis import FxBasisError, compute_wealth_totals, load_fx_basis, strict_model_fx_source
 from services.product_exposures import (  # H-306 AUD-DC-01 / H-310b A2
-    EXPOSURE_STATEMENT_MIN_COVERAGE_BPS,
     UNASSIGNED_EXPOSURE_KEY,
-    coverage_too_low_note,
+    assignment_from_coverage_bps,
+    coverage_block_note,
+    coverage_reaches_statement_minimum,
+    exposure_assignment,
 )
 from services.portfolio_engine_mc_simulation import _simulation_horizon_derivation  # K-41
 # A-7 Auflage (Codex H-291, #1050): Bewertungsbasis eines Ausgabenziels mit
@@ -676,7 +679,9 @@ def _compute_advisory_report_inner(
     # Depot-Check einmal berechnen, an mehrere Sektionen weiterreichen
     # (Erkenntnisse-Ampel, Asset Allocation, Währungen, Branchen).
     from services.depot_check import compute_depot_check
-    dc = compute_depot_check(db, mandate) or {}
+    # H-314 W4-1: aktuelle Soll-Allokation aus dem call-scoped Cache (die
+    # Tageskurse der Franken-Ereignisse kosten eine Abfrage, die TA keine zweite).
+    dc = compute_depot_check(db, mandate, current_ta=_cached_current_ta(db, mandate)) or {}
     # MC-CONTEXT-001: Projektionssektionen (4/7/11/17) urteilen ueber
     # _cached_projection_gate mit GENAU diesem Depot-Check-Ergebnis.
     _call_cache = db.info.get(_CACHE_KEY)
@@ -710,6 +715,8 @@ def _compute_advisory_report_inner(
         "ist": dc.get("equity_sector_exposure_bps") or {},
         "soll": dc.get("soll_equity_sector_exposure_bps") or {},
         "anteil_aktien_bps": int(dc.get("equity_share_bps") or 0),
+        # C-H333-09: ungerundete Abdeckung der Aktiensektoren (Schwelle 80 %)
+        "zuordnung": (dc.get("exposure_zuordnung") or {}).get("equity_sector"),
     } if "equity_sector_exposure_bps" in dc else _build_equity_sector_context(db, mandate))
     # Sprint U-P28 PR B: Berater-Overrides werden EINMAL geladen und an die
     # vier betroffenen Sektion-Builder weitergegeben. Leere/fehlende Felder
@@ -784,7 +791,7 @@ def _compute_advisory_report_inner(
         # --- Sektion 16 (additiv, U-FINMA-2.2)
         "beratungsprotokoll": _build_beratungsprotokoll(db, mandate),
         # --- Sektion 17 (additiv, U-70)
-        "stress_replay": _build_stress_replay(db, mandate),
+        "stress_replay": _build_stress_replay(db, mandate, dc=dc),
         # --- Sektion 18 (additiv, U-68): FIDLEG Art. 9/26 Interessenkonflikte
         "conflict_disclosures": _build_conflict_disclosures(db, mandate),
         # --- Kostenausweis Ex-ante (FIDLEG Art. 8/9): bisher nur im PDF-Renderer
@@ -826,6 +833,12 @@ def _compute_advisory_report_inner(
         payload[PROTOCOL_TEXT_FAILURES_KEY] = failures
     from services.report_projection_redaction import redact_projection_channels
     return redact_projection_channels(payload, projection_gate)
+
+
+def objective_customer_label(mode: str | None) -> str | None:
+    """H-331 N5: Kundenetikett der Zielfunktion (eine Quelle:
+    config.OBJECTIVE_CUSTOMER_LABELS); unbekannt -> None."""
+    return OBJECTIVE_CUSTOMER_LABELS.get(mode) if isinstance(mode, str) else None
 
 
 def strategy_objective_text(allocation: Any) -> str | None:
@@ -1023,6 +1036,10 @@ def _build_equity_sector_context(db: Session, mandate: Mandate) -> dict[str, Any
             soll_weights[row_id] = int(round(target_amount / target_equity_amount * 10000))
 
     return {
+        # C-H333-09: Abdeckung aus den Betraegen, nicht aus den gerundeten Gewichten
+        "zuordnung": exposure_assignment(
+            {str(getattr(rec_pos, "id", "") or ""): amount for rec_pos, _product, amount in equity_rows},
+            sector_inputs),
         "ist": aggregate_exposures(ist_weights, sector_inputs) if ist_weights else {},
         "soll": aggregate_exposures(soll_weights, sector_inputs) if soll_weights else {},
         "anteil_aktien_bps": int(round(equity_amount / total_amount * 10000)),
@@ -2818,7 +2835,9 @@ def _build_branchen(
         # KN4-B / E2E4-04: ein (teilweise) aus Zielbetraegen abgeleitetes IST wird
         # nie als "IST" gedruckt -- nur SOLL und der Hinweis.
         _hide_derived_ist(items)
-    default_analyse = _hidden_ist_note(dc) if ist_basiert_auf_soll else _default_analyse_branchen(items)
+    default_analyse = _hidden_ist_note(dc) if ist_basiert_auf_soll else _default_analyse_branchen(
+        items, (dc.get("exposure_zuordnung") or {}).get("sector") if equity_sector_context is None
+        else equity_sector_context.get("zuordnung"))
     analyse = _override_or_default(
         getattr(notes, "branchen_analyse", None) if notes is not None else None,
         default_analyse,
@@ -2898,7 +2917,7 @@ def _default_erklaerung_waehrungen(items: list[dict[str, Any]]) -> str:
             "keine Produkt-Währungs-Exposures gepflegt sind."
         )
     return (
-        f"Der CHF-Anteil beträgt {chf['ist_bps']/100:.1f}%. "
+        f"Der CHF-Anteil beträgt {format_bps_as_pct(chf['ist_bps'])}. "  # H-326: wie die Zeile (half-up)
         "Fremdwährungs-Exposure wirkt auf Volatilität und Kaufkraft. "
         "Eine Absicherung kann je nach Anlagehorizont und "
         "Liquiditätsbedarf sinnvoll sein."
@@ -2913,11 +2932,11 @@ def _sector_basis_note(anteil_aktien_bps: int) -> str:
         )
     return (
         "Sektor-Verteilung basiert auf "
-        f"{anteil_aktien_bps / 100:.1f}% Aktien-Allokation."
+        f"{format_bps_as_pct(anteil_aktien_bps)} Aktien-Allokation."
     )
 
 
-def _default_analyse_branchen(items: list[dict[str, Any]]) -> str:
+def _default_analyse_branchen(items: list[dict[str, Any]], assignment: dict[str, int] | None = None) -> str:
     """Hebt grösste Sektor-Übergewichtung hervor (institutionell-knapp)."""
     if not items or all(it["ist_bps"] == 0 for it in items):
         return (
@@ -2926,10 +2945,13 @@ def _default_analyse_branchen(items: list[dict[str, Any]]) -> str:
         )
     # H-310b A2: unter der Abdeckungsschwelle keine Ueber-/Untergewichtsaussage
     # (dieselbe Regel wie die Depotcheck-Hinweise), mit Grund.
-    unassigned = sum(int(it.get("ist_bps") or 0) for it in items if it["label"] == UNASSIGNED_EXPOSURE_KEY)
-    coverage = max(0, 10000 - unassigned)
-    if coverage < EXPOSURE_STATEMENT_MIN_COVERAGE_BPS:
-        return coverage_too_low_note("Sektoren der Aktien", coverage)
+    # C-H333-09: Schwelle aus den ungerundeten Betraegen; ohne sie (Altdaten)
+    # die Untergrenze der gerundeten Quote, nie die gerundete Quote selbst.
+    if not assignment or int(assignment.get("gesamt") or 0) <= 0:
+        unassigned = sum(int(it.get("ist_bps") or 0) for it in items if it["label"] == UNASSIGNED_EXPOSURE_KEY)
+        assignment = assignment_from_coverage_bps(max(0, 10000 - unassigned))
+    if not coverage_reaches_statement_minimum(assignment):
+        return coverage_block_note("Sektoren der Aktien", assignment)
     # H-306 AUD-DC-01: «nicht zugeordnet» ist kein Sektor und keine Abweichung.
     drift_sorted = sorted((it for it in items if it["label"] != UNASSIGNED_EXPOSURE_KEY),
                           key=lambda it: -abs(it["drift_bps"])) or [{"label": "", "drift_bps": 0}]
@@ -2941,10 +2963,12 @@ def _default_analyse_branchen(items: list[dict[str, Any]]) -> str:
         )
     direction = "Übergewicht" if top["drift_bps"] > 0 else "Untergewicht"
     label = top["label"]
-    drift_pp = abs(top["drift_bps"]) / 100
+    # H-326 A4: die Zahl ist die Abweichung der angezeigten Quoten (wie die Zeile).
+    drift_pp = format_pp_difference_bps(top.get("ist_bps") or 0, top.get("soll_bps") or 0)
+    drift_pp = drift_pp.lstrip("+-").removesuffix(" Pp")
     return (
         f"Grösste Abweichung im Sektor {label}: "
-        f"{direction} von {drift_pp:.1f} Prozentpunkten "
+        f"{direction} von {drift_pp} Prozentpunkten "
         "gegenüber der Zielstruktur. Sektor-Balance prüfen."
     )
 
@@ -3316,6 +3340,9 @@ def _build_monte_carlo_paths_section(
     result = report_fan_from_artifact(payload)
     result["projection_status"] = "current"
     result["horizon_note"] = horizon["sentence"]
+    # W4-4 (H-314): Planungs-/Vergleichsjahr und Verzehr aus der Payload der
+    # Strategie (dieselben Pfade wie der Faecher; App liest dieselbe Stelle).
+    result["longevity"] = (payload.get("projection_horizon") or {}).get("longevity")
     result["amount_currency"] = basis.target_currency
     result["fx_basis_hash"] = basis.fx_basis_hash
     result["valuation_as_of"] = basis.as_of
@@ -4010,7 +4037,18 @@ def _check_retention_audit(db: Session, mandate_id: str) -> bool:
 # Sektion 17 — Historische Stress-Szenarien (Sprint U-70)
 # ---------------------------------------------------------------------------
 
-def _build_stress_replay(db: Session, mandate: Mandate) -> dict[str, Any]:
+def _soll_hypothetical(dc: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """H-314 W4-1: Block der hypothetischen Szenarien aus dem Depot-Check
+    (eine Rechenstelle); im Beratungsbericht nur die Spalte «Vorschlag»."""
+    dc = dc or {}
+    block = dc.get("hypothetical_stress")
+    # MC-CONTEXT-001: Soll-Werte nur bei projizierbarer, aktueller Allokation.
+    if not block or dc.get("soll_ausgeblendet") or dc.get("target_allocation_stale"):
+        return None
+    return dict(block)
+
+
+def _build_stress_replay(db: Session, mandate: Mandate, dc: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Historische Stress-Replays für den Advisory-Report.
 
     Konsumiert den bestehenden U-P13-Service unverändert und mappt dessen
@@ -4019,7 +4057,8 @@ def _build_stress_replay(db: Session, mandate: Mandate) -> dict[str, Any]:
     zeigt dann einen Hinweis statt einer Tabelle.
     """
     if not backtest_customer_release():
-        # H-294: historische Stresszahlen erst nach Kundenfreigabe.
+        # H-294: Stresszahlen im Kundendokument erst nach Kundenfreigabe --
+        # auch die hypothetischen Schocks (sie stehen im selben Abschnitt).
         return backtest_withheld(weights_bps={}, scenarios=[])
     gate = _cached_projection_gate(db, mandate)
     if _allocation_projection_hidden(db, mandate):
@@ -4032,11 +4071,15 @@ def _build_stress_replay(db: Session, mandate: Mandate) -> dict[str, Any]:
             "scenarios": [],
         }
     try:
-        from services.backtest_stress import compute_stress_replays
+        from services.backtest_stress import compute_stress_replays, event_basis_of
 
         # H-306 Rest 1: aktuelle Soll-Allokation aus dem call-scoped Cache --
         # die Kurse des Stresszeitraums kosten eine Abfrage, die TA keine zweite.
-        raw = compute_stress_replays(db, mandate, current_ta=_cached_current_ta(db, mandate)) or {}
+        hypothetical = _soll_hypothetical(dc)
+        # H-314 W4-1 / H-322 P2: E1/E2 des Vorschlags auf die Zielbetraege des
+        # Laufs -- Gewichte und Beta aus demselben Block wie H1-H6.
+        raw = compute_stress_replays(db, mandate, current_ta=_cached_current_ta(db, mandate),
+                                     event_basis=event_basis_of(hypothetical, "soll")) or {}
     except Exception as exc:  # pragma: no cover - defensive report boundary
         return {
             "data_pending": True,
@@ -4056,6 +4099,8 @@ def _build_stress_replay(db: Session, mandate: Mandate) -> dict[str, Any]:
             ),
             "weights_bps": dict(raw.get("weights_bps") or {}),
             "scenarios": [],
+            "hypothetical": hypothetical,
+            "chf_events": raw.get("chf_events"),
         }
 
     scenarios: list[dict[str, Any]] = []
@@ -4090,6 +4135,9 @@ def _build_stress_replay(db: Session, mandate: Mandate) -> dict[str, Any]:
         "currency_note": str(raw.get("currency_note") or ""),
         # H-306 Rest 1: mangels Kursen nicht ausgewiesene Szenarien (mit Grund).
         "unavailable_scenarios": list(raw.get("unavailable_scenarios") or []),
+        # H-314 W4-1: Faktorschocks (Depot-Check, SOLL) und CHF-Ereignisse E1/E2.
+        "hypothetical": hypothetical,
+        "chf_events": raw.get("chf_events"),
     }
 
 

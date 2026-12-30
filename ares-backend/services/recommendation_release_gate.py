@@ -753,7 +753,9 @@ CLIENT_INFORMATION_DOCUMENT_TYPE = "Kundeninformation"
 # fehlender Betrag "—" statt 0) und Mandatswaehrung ohne CHF-Ersatz.
 # H-179 -4: Abschnitt Datenbearbeitung (Art. 19 DSG) und Zuwendungen der Depotbank.
 # N-935-03 (H-187 Fixrunde 1): ohne Gebuehrenvereinbarung "Dienstleistungsgebühr: nicht vereinbart" statt Total.
-CLIENT_INFORMATION_TEMPLATE_VERSION = "ARES-KI-FIDLEG-5"
+# H-318b: Kostenzeilen per groesstem Rest auf das ausgewiesene Total (Zeilen = Total);
+# eine Zeile kann um eine ganze Einheit vom Einzelrunden abweichen -> neue Fassung.
+CLIENT_INFORMATION_TEMPLATE_VERSION = "ARES-KI-FIDLEG-6"
 # Dokumenttypen, deren Unterzeichnung den Vertragsabschluss markiert. Die
 # Kundeninformation muss VOR der ersten Unterschrift auf einem davon liegen.
 CONTRACT_CONCLUSION_DOCUMENT_TYPES = frozenset({
@@ -2147,7 +2149,9 @@ def _client_information_fee_missing(db: Session, mandate: Any) -> bool:
         except (TypeError, ValueError):
             model = None
         if isinstance(model, dict) and model:
-            return not any(model.get(key) is not None for key in _ANNUAL_FEE_MODEL_KEYS)
+            # H-324 P2-8: eine Gebuehrenstaffel ist eine erfasste Jahresgebuehr.
+            return not (isinstance(model.get("schedule"), dict)
+                        or any(model.get(key) is not None for key in _ANNUAL_FEE_MODEL_KEYS))
     return True
 
 

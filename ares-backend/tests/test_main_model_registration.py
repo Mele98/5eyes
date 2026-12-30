@@ -442,6 +442,50 @@ GOLDEN_SORTED_TABLES_SHA256 = "c6bd25e5fcfea993dcdd595aa6b56de9b50d4aef775823d68
 # (0-500 bp), MonteCarloResponse.comparison_label (optional); Feld-Diff
 # api/openapi.json: 685 hinzugefuegte, 0 entfernte Zeilen (export_openapi.py;
 # TS-Typen per gen-api-types). Vorher 640a7176...df53b9.
+# H-318b (#1167): CostDisplayAmounts + optionales display_amounts im Kostenausweis;
+# kein Feld entfernt, kein Pfad geaendert (Feld-Diff api/openapi.json: 60 hinzugefuegte,
+# 0 entfernte Zeilen; export_openapi.py; TS-Typen per gen-api-types). Vorher 640a7176...df53b9.
+# Runde 3 (A318b2 P2-7): CostDisplayAmounts.hinweis (optional, +12 Zeilen, 0 entfernt).
+# Integration 4a (#1165/#1166 aus 3e + #1167): nachgemessen (Felder beider Seiten, keine entfernt;
+# api/openapi.json = export_openapi.py).
+# W4-4 (H-314): TenantUpdate/TenantSelfServiceUpdate.longevity_planning_quantile_bps
+# (optional, enum 5000/8000/9000) und TenantResponse.longevity_planning_quantile_bps
+# (Default 5000); kein Pfad, kein Feld entfernt (Feld-Diff api/openapi.json: 42
+# hinzugefuegte, 0 entfernte Zeilen; export_openapi.py; TS-Typen per gen-api-types).
+# Vorher 155547f0...fe8fa6.
+# Integration 4a (+ #1173): nachgemessen (Felder aller Seiten, keine entfernt; api/openapi.json = export_openapi.py).
+# H-314 W4-1 (Titelstress): Produktfelder equity_beta_x100 (0-500), beta_source,
+# beta_as_of in Create/Update/Response (alle optional); kein Pfad geaendert,
+# kein Feld entfernt (Feld-Diff api/openapi.json: 109 hinzugefuegte, 0 entfernte
+# Zeilen; export_openapi.py; TS-Typen per gen-api-types). Vorher 155547f0...4fe8fa6.
+# Integration 4b (+ #1174): nachgemessen (Felder beider Seiten, keine entfernt;
+# api/openapi.json = export_openapi.py). Vorher 47d322e5...0ac8 (4a) bzw. 583672fa...de2c (#1174).
+# H-314 W4-2/W4-3: Backtest relative_metrics/annual_table/windows, Kostenausweis
+# cost_impact_over_time/cost_impact_note/fee_schedule (alle optional); kein Pfad
+# geaendert; Feld-Diff api/openapi.json: 346 hinzugefuegte, 0 entfernte Zeilen
+# (export_openapi.py; TS-Typen per gen-api-types). Vorher 155547f0...4fe8fa6.
+# H-324 (Pruefer #1175): GET .../backtest/strategy typisiert (StrategyBacktestResponse,
+# extra erlaubt: windows/annual_table/relative_metrics/comparison/fee_schedule, alle
+# optional, Antwort unveraendert); neuer Pfad POST /admin/fee-schedule/preview;
+# FeeAgreementInput.schedule (optional); FeeScheduleSummary.effective_bps number ->
+# integer (P2-1) und whole_drop_limits_rappen (P2-7). Feld-Diff api/openapi.json:
+# 864 hinzugefuegte, 2 entfernte Zeilen (number->integer; leeres Antwortschema der
+# Backtest-Route ersetzt). Vorher bbb7474b...34c2ee.
+# H-329 N1 (Pruefer #1175 Runde 2): FeeScheduleInput.currency (Standard CHF, 3 Zeichen),
+# FeeScheduleSummary.currency und CostDisclosureResponse.pending_reason_code (optional);
+# kein Pfad geaendert. Feld-Diff api/openapi.json: 24 hinzugefuegte, 0 entfernte Zeilen
+# (export_openapi.py; TS-Typen per gen-api-types). Vorher 23ca7730...45693b92.
+# H-336 e: BacktestAnnualRowOut.benchmark_net_bps mit Beschreibung (Bedeutung bei
+# Benchmark vor Gebuehren); kein Feld/Pfad geaendert. Feld-Diff api/openapi.json:
+# 1 hinzugefuegte Zeile. Vorher 92a7265f...6fdbd4e.
+# H-340: nur Zusaetze -- BacktestWindowOut.gap_years (C-H340-04) und
+# FeeScheduleSummary.whole_drops + Schema FeeScheduleWholeDrop (C-H340-02).
+# Feld-Diff api/openapi.json: 54 hinzugefuegte Zeilen, keine entfernt. Vorher 22fdbfcc...223a40.
+# H-340 (Koordinator, Lueckentexte): BacktestWindowOut.span_text und
+# BacktestAnnualTableOut.intro_text; 22 hinzugefuegte Zeilen, keine entfernt. Vorher 7b8d2116...782e4d.
+# Integration 4c (+ #1175): nachgemessen (Felder beider Seiten; api/openapi.json =
+# export_openapi.py; gegenueber HEAD nur das leere Antwortschema der Backtest-Route ersetzt,
+# gegenueber #1175 0 entfernte Zeilen). Vorher 740db07d...16d0 (4b) bzw. 60c2e9ad...b109 (#1175).
 # D1-6 (H-328 P0-2a): neue Pfade /nav-history/v1/... (Vorlage, Probelauf,
 # Einreichen JSON/CSV, Auftraege, Reihen, Export); Beschreibung von
 # POST /products (ISIN je Tenant, P1-6) geaendert; kein Feld entfernt, kein
@@ -453,7 +497,9 @@ GOLDEN_SORTED_TABLES_SHA256 = "c6bd25e5fcfea993dcdd595aa6b56de9b50d4aef775823d68
 # A1184b P2-B: neuer Pfad GET /nav-history/v1/terms (Bezeichnungen der
 # Auswahlfelder aus customer_terms; api/openapi.json: 28 hinzugefuegte Zeilen,
 # 0 entfernte; TS-Typen per gen-api-types). Vorher c2127b05...eaeb9.
-GOLDEN_OPENAPI_SHA256 = "2046a66917b2b1290b5d576c87008466b2a4527529c5d0e32e3151782929b504"
+# Integration pk36 (#1184 x tester/2026-12-27a via #1192/#1190): nachgemessen (Felder beider
+# Seiten, keine entfernt; api/openapi.json = export_openapi.py). Vorher 2046a669...b504 (#1184) bzw. 68a8ed40...f479 (27a).
+GOLDEN_OPENAPI_SHA256 = "a687b2536858e0c8b60be23ca265da2e5de6df6a69591872af5769763414dc78"
 
 _PROBE = """
 import hashlib, json

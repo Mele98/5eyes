@@ -727,9 +727,10 @@ def test_k2_flow_guidance_without_dead_ends(server):
     assert "UBS" not in json.dumps(banks) and "ZKB" not in json.dumps(banks) and "UBS" not in ums_text
     assert sample["visible"] and "1 von 2 Positionen sind Musterprodukte" in sample["warn"]
     assert "Musterprodukt – nicht zur Umsetzung" in sample["rows"] and sample["okVisible"] is False
-    assert depletion["all"].startswith("Vermögen aufgebraucht ab 2028"), depletion
-    assert "ab 2028" in depletion["low"] and "ungünstigen" in depletion["low"] and depletion["none"] == ""
-    assert tile == {"year": "2028", "label": "Vermögen aufgebraucht ab 2028", "positive": None}, tile
+    # H-325 N3: Jahr wie die Faecher-Achse (Spalte 2 = Stand Ende 2027).
+    assert depletion["all"].startswith("Vermögen aufgebraucht bis Ende 2027"), depletion
+    assert "bis Ende 2027" in depletion["low"] and "ungünstigen" in depletion["low"] and depletion["none"] == ""
+    assert tile == {"year": "2027", "label": "Vermögen aufgebraucht bis Ende 2027", "positive": None}, tile
     assert horizon["withSim"] == "= auto bis Ende 2055 (Simulationshorizont)", horizon  # KN-U E2E-11: Jahreswechsel-Label 2056 = Ende 2055
     assert "Simulationshorizont" not in horizon["without"]
     assert len(captured) == 2

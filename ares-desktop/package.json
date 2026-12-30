@@ -23,6 +23,9 @@
     "electron": "^45.6.0",
     "electron-builder": "^26.18.0"
   },
+  "overrides": {
+    "tar": "^8.2.3"
+  },
   "build": {
     "appId": "ch.ares.desktop",
     "copyright": "Ares",
@@ -113,6 +116,7 @@
       "frontend/product-master-data.js",
       "frontend/product-evidence.js",
       "frontend/backup-recovery.js",
+      "frontend/admin-fee-schedule.js",
       "frontend/admin-house-policy.js",
       "frontend/dual-control.js",
       "frontend/nav-import.js",

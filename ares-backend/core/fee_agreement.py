@@ -64,13 +64,12 @@ MAX_BPS = 10_000
 # Die App fuehrt denselben Wortlaut (ares-desktop/frontend/
 # goal-analysis-integrity.js); test_h291_forecast_fee_scope haelt beide gleich.
 FORECAST_FEE_SCOPE_NOTE = (
-    "Kosten in der Prognose: Mandats- und Beratungsgebühren sowie Produktkosten "
-    "(TER) sind in Simulation, Endwerten und Erfolgswahrscheinlichkeit nicht "
-    "abgezogen. Die Werte sind kein Ergebnis nach Abzug aller Kosten."
+    "Kosten in der Prognose: Mandatsgebühren und Produktkosten (TER) sind in "
+    "Simulation, Endwerten und Erfolgswahrscheinlichkeit nicht abgezogen. Die Werte sind kein Ergebnis nach Abzug aller Kosten."
 )
 EXPECTED_RETURN_FEE_SCOPE_NOTE = (
     "Erwartete Rendite vor Produktkosten (TER), keine Produktauswahl gebunden, "
-    "und vor Mandats- und Beratungsgebühren; kein Ergebnis nach Abzug aller Kosten."
+    "und vor Mandatsgebühren; kein Ergebnis nach Abzug aller Kosten."
 )
 # R-00c Nachtrag: Stress-Szenarien (historischer Stress-Replay, Optimizer-
 # Stresstests) rechnen brutto -- sichtbar beschriftet, Rechnung unveraendert.
@@ -83,13 +82,121 @@ STRESS_FEE_SCOPE_NOTE = (
 TER_NOT_BOUND_LABEL = "nicht gebunden"
 TER_NOT_BOUND_REASON = "keine Produktauswahl gebunden"
 FEE_SCOPE_NOTE = (
-    "Mandats- und Beratungsgebühren sind nicht abgezogen; die Werte sind kein "
-    "Ergebnis nach Abzug aller Kosten."
+    "Mandatsgebühren sind nicht abgezogen; die Werte sind kein Ergebnis nach "
+    "Abzug aller Kosten."
 )
 
 
 class FeeAgreementInvalid(ValueError):
     reason_code = "FEE_AGREEMENT_INVALID"
+
+
+class FeeScheduleInvalid(FeeAgreementInvalid):
+    """H-314 W4-3: ungueltige Gebuehrenstaffel -- die Vereinbarung ist wie bei
+    ``FeeAgreementInvalid`` nicht aktivierbar."""
+
+    reason_code = "FEE_SCHEDULE_INVALID"
+
+
+# H-314 W4-3: optionale Gebuehrenstaffel mit Mindest- und Pauschalgebuehr.
+# Rechnung: core.fee_schedule (eine Rechenstelle); hier nur Pruefung und
+# kanonische Form. Ohne ``schedule`` bleibt alles exakt wie vorher.
+SCHEDULE_KEY = "schedule"
+SCHEDULE_MODES = ("marginal", "whole")
+SCHEDULE_APPLIES_TO = ("management_fee_bps", "default_advisory_fee_bps")
+SCHEDULE_FIELDS = ("applies_to", "currency", "flat_fee_rappen", "minimum_fee_rappen", "mode", "tiers")
+SCHEDULE_MAX_TIERS = 20
+# H-329 N1: die Staffel traegt ihre Waehrung (Schwellen, Minimum, Pauschale sind
+# Betraege). Fehlt sie (Altbestand), gilt CHF. Sie wirkt nur bei gleicher
+# Referenzwaehrung des Mandats; sonst fail-closed, nie still umgerechnet.
+SCHEDULE_DEFAULT_CURRENCY = "CHF"
+FEE_SCHEDULE_CURRENCY_MISMATCH = "FEE_SCHEDULE_CURRENCY_MISMATCH"
+FEE_SCHEDULE_CURRENCY_MISMATCH_WHY = (
+    "Gebührenstaffel in {schedule} vereinbart, Referenzwährung des Mandats {mandate}; nicht umgerechnet"
+)
+
+
+def schedule_currency(schedule: Any) -> str:
+    """Waehrung der Staffel (Altbestand ohne Angabe: CHF)."""
+    raw = schedule.get("currency") if isinstance(schedule, Mapping) else None
+    return str(raw or SCHEDULE_DEFAULT_CURRENCY).strip().upper() or SCHEDULE_DEFAULT_CURRENCY
+
+
+def schedule_currency_mismatch(schedule: Any, reference_currency: Any) -> bool:
+    """Wahr, wenn eine Staffel in einer anderen Waehrung als der Referenzwaehrung
+    des Mandats vereinbart ist; ohne Referenzwaehrung (unbekannt) ebenfalls wahr."""
+    if not isinstance(schedule, Mapping):
+        return False
+    ref = str(reference_currency or "").strip().upper()
+    return ref != schedule_currency(schedule)
+
+
+def _schedule_currency_value(value: Any) -> str:
+    if value is None:
+        return SCHEDULE_DEFAULT_CURRENCY
+    if not isinstance(value, str) or len(value) != 3 or not ("A" <= value[0] <= "Z" and "A" <= value[1] <= "Z"
+                                                              and "A" <= value[2] <= "Z"):
+        raise FeeScheduleInvalid("Gebührenstaffel: «currency» muss ein Währungscode aus drei Grossbuchstaben sein (z. B. CHF).")
+    return value
+
+
+def _schedule_int(value: Any, what: str, *, low: int = 0, high: int | None = None) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < low or (high is not None and value > high):
+        bound = f"{low} bis {high}" if high is not None else f"mindestens {low}"
+        raise FeeScheduleInvalid(f"Gebührenstaffel: {what} muss eine ganze Zahl sein ({bound}).")
+    return value
+
+
+def normalize_fee_schedule(data: Any) -> dict[str, Any]:
+    """Staffel pruefen: streng monotone Grenzen (Rappen, letzte offen), ganze bp
+    0..10000, Betraege >= 0, keine unbekannten Felder."""
+    if not isinstance(data, Mapping):
+        raise FeeScheduleInvalid("Gebührenstaffel: muss ein Objekt sein.")
+    unknown = sorted(set(map(str, data)) - set(SCHEDULE_FIELDS))
+    if unknown:
+        raise FeeScheduleInvalid(f"Gebührenstaffel: unbekanntes Feld «{unknown[0]}».")
+    mode = data.get("mode")
+    if mode not in SCHEDULE_MODES:
+        raise FeeScheduleInvalid("Gebührenstaffel: «mode» muss «marginal» oder «whole» sein.")
+    applies_to = data.get("applies_to")
+    if applies_to not in SCHEDULE_APPLIES_TO:
+        raise FeeScheduleInvalid(
+            "Gebührenstaffel: «applies_to» muss «management_fee_bps» oder «default_advisory_fee_bps» sein.")
+    tiers = data.get("tiers")
+    if not isinstance(tiers, list) or not 1 <= len(tiers) <= SCHEDULE_MAX_TIERS:
+        raise FeeScheduleInvalid(f"Gebührenstaffel: «tiers» braucht 1 bis {SCHEDULE_MAX_TIERS} Stufen.")
+    out_tiers: list[list[Any]] = []
+    previous = 0
+    for index, tier in enumerate(tiers):
+        try:
+            out_tiers.append(_schedule_tier(tier, index, len(tiers), previous))
+        except FeeScheduleInvalid as exc:  # H-329 N5: die Meldung nennt die Stufe
+            raise FeeScheduleInvalid(str(exc).replace("Gebührenstaffel:", f"Gebührenstaffel, Stufe {index + 1}:", 1)) from None
+        previous = out_tiers[-1][0] if out_tiers[-1][0] is not None else previous
+    out: dict[str, Any] = {"applies_to": applies_to, "currency": _schedule_currency_value(data.get("currency")),
+                           "mode": mode, "tiers": out_tiers}
+    for key in ("minimum_fee_rappen", "flat_fee_rappen"):
+        value = data.get(key)
+        out[key] = None if value is None else _schedule_int(value, f"«{key}»")
+    return out
+
+
+def _schedule_tier(tier: Any, index: int, count: int, previous: int) -> list[Any]:
+    """Eine Stufe ``[bis_rappen | None, bps]`` pruefen (Grenze > ``previous``)."""
+    if not isinstance(tier, list) or len(tier) != 2:
+        raise FeeScheduleInvalid("Gebührenstaffel: jede Stufe ist [bis_rappen oder null, bps].")
+    upper, bps = tier
+    last = index == count - 1
+    if upper is None:
+        if not last:
+            raise FeeScheduleInvalid("Gebührenstaffel: nur die letzte Stufe darf offen sein (null).")
+    else:
+        upper = _schedule_int(upper, "die Stufengrenze", low=1)
+        if upper <= previous:
+            raise FeeScheduleInvalid("Gebührenstaffel: die Stufengrenzen müssen streng aufsteigen.")
+        if last:
+            raise FeeScheduleInvalid("Gebührenstaffel: die letzte Stufe muss offen sein (null).")
+    return [upper, _schedule_int(bps, "der Satz", high=MAX_BPS)]
 
 
 def _rate(key: str, value: Any) -> int:
@@ -112,8 +219,12 @@ def normalize_fee_agreement(
         raise FeeAgreementInvalid("Die Gebührenvereinbarung muss ein Objekt sein.")
     rates: dict[str, int] = {}
     not_applicable: list[str] = []
+    schedule: dict[str, Any] | None = None
     for raw_key, value in data.items():
         key = str(raw_key)
+        if key == SCHEDULE_KEY:
+            schedule = None if value is None else normalize_fee_schedule(value)
+            continue
         if key == NOT_APPLICABLE_KEY:
             if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
                 raise FeeAgreementInvalid("«not_applicable» muss eine Liste von Gebührenschlüsseln sein.")
@@ -138,10 +249,18 @@ def normalize_fee_agreement(
             "Ein Gebührensatz kann nicht zugleich einen Wert haben und nicht anwendbar sein: "
             + ", ".join(both) + "."
         )
-    return {
+    if schedule is not None and (schedule["applies_to"] in rates or schedule["applies_to"] in not_applicable):
+        raise FeeScheduleInvalid(
+            f"Gebührenstaffel: «{schedule['applies_to']}» ist zugleich als linearer Satz bzw. "
+            "«nicht anwendbar» erfasst."
+        )
+    out = {
         "rates": {key: rates[key] for key in FEE_KEYS if key in rates},
         "not_applicable": [key for key in FEE_KEYS if key in not_applicable],
     }
+    if schedule is not None:
+        out[SCHEDULE_KEY] = schedule
+    return out
 
 
 def parse_fee_model_json(raw: Any, *, allow_legacy: bool = False) -> dict[str, Any] | None:
@@ -172,11 +291,15 @@ def fee_model_json_from_agreement(agreement: Mapping[str, Any] | None) -> str | 
         return None
     rates = dict(agreement.get("rates") or {})
     not_applicable = list(agreement.get("not_applicable") or [])
-    if not rates and not not_applicable:
+    schedule = agreement.get(SCHEDULE_KEY)
+    if not rates and not not_applicable and not schedule:
         return None
     body: dict[str, Any] = {key: rates[key] for key in FEE_KEYS if key in rates}
     if not_applicable:
         body[NOT_APPLICABLE_KEY] = [key for key in FEE_KEYS if key in not_applicable]
+    if schedule:
+        # H-314 W4-3: Teil des kanonischen JSON -- der Hash aendert sich nur mit Staffel.
+        body[SCHEDULE_KEY] = schedule
     return json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 
 
@@ -186,12 +309,14 @@ def fee_agreement_gaps(agreement: Mapping[str, Any] | None) -> list[str]:
         return ["Es ist keine Gebührenvereinbarung erfasst."]
     rates = agreement.get("rates") or {}
     not_applicable = set(agreement.get("not_applicable") or [])
+    # H-314 W4-3: ein gestaffelter Satz ist erfasst (als Staffel).
+    scheduled = {(agreement.get(SCHEDULE_KEY) or {}).get("applies_to")} - {None}
     gaps = [
         f"{label}: weder Satz noch «nicht anwendbar» erfasst"
         for key, _kind, label in FEE_FIELDS
-        if key not in rates and key not in not_applicable
+        if key not in rates and key not in not_applicable and key not in scheduled
     ]
-    if not any(key in rates for key in ANNUAL_FEE_KEYS):
+    if not any(key in rates for key in ANNUAL_FEE_KEYS) and not scheduled:
         gaps.append("Mindestens ein jährlicher Dienstleistungssatz braucht einen Wert (0 ist zulässig).")
     return gaps
 
@@ -290,10 +415,60 @@ def valid_vat_rate_bps(value: Any) -> int | None:
 FEE_ORIGIN_AGREED_MANDATE = "agreed_mandate"
 FEE_ORIGIN_FIRM_POLICY = "firm_policy_not_mandate_specific"
 FEE_ORIGIN_NONE = "none"
+# H-340 C-H340-05 (Codex 27.12.): «gemäss Vereinbarung» nur, wenn der Lauf eine
+# dokumentierte Mandatsvereinbarung traegt; eine Firmenvorgabe ist keine
+# Vereinbarung mit dem Kunden; fehlt die Herkunft, steht genau das. EINE Quelle
+# fuer Investitionsansatz, Glossar, Etikett beim Ergebnis und Seitentexte
+# (``forecast_fee_origin_phrase``).
 FORECAST_ORIGIN_TEXTS = {
-    FEE_ORIGIN_AGREED_MANDATE: "Mandat",
-    FEE_ORIGIN_FIRM_POLICY: "Firmen-Policy, nicht mandatsspezifisch",
+    FEE_ORIGIN_AGREED_MANDATE: "gemäss Vereinbarung (Mandat)",
+    FEE_ORIGIN_FIRM_POLICY: "gemäss Firmenvorgabe",
 }
+FORECAST_ORIGIN_UNDOCUMENTED = "Herkunft nicht dokumentiert"
+# Fruehere Etikett-Koepfe (beim Lauf eingefroren) -> Herkunft, die ihre Klammer
+# belegte; der Kopf ohne Klammer belegt keine Herkunft.
+FORECAST_LEGACY_HEADS = (
+    ("nach Mandatsgebühren gemäss Vereinbarung (Firmen-Policy, nicht mandatsspezifisch)",
+     FEE_ORIGIN_FIRM_POLICY),
+    ("nach Mandatsgebühren gemäss Vereinbarung (Mandat)", FEE_ORIGIN_AGREED_MANDATE),
+    ("nach Mandatsgebühren gemäss Vereinbarung", None),
+)
+
+
+def forecast_fee_origin_phrase(fee_origin: Any, *, suffix: str = "") -> str:
+    """Herkunft der Mandatsgebuehren im Kundentext: «gemäss Vereinbarung
+    (Mandat[; suffix])», «gemäss Firmenvorgabe[ (suffix)]» bzw. «(Herkunft
+    nicht dokumentiert[; suffix])»."""
+    origin = str(fee_origin or "")
+    if origin == FEE_ORIGIN_AGREED_MANDATE:
+        lead, parts = "gemäss Vereinbarung", ["Mandat"]
+    elif origin == FEE_ORIGIN_FIRM_POLICY:
+        lead, parts = "gemäss Firmenvorgabe", []
+    else:
+        lead, parts = "", [FORECAST_ORIGIN_UNDOCUMENTED]
+    if suffix:
+        parts.append(suffix)
+    bracket = f"({'; '.join(parts)})" if parts else ""
+    return " ".join(p for p in (lead, bracket) if p)
+
+
+def forecast_cost_head(fee_origin: Any) -> str:
+    """Kopf des Netto-Etiketts beim Ergebnis (H-340 C-H340-05)."""
+    return f"nach Mandatsgebühren {forecast_fee_origin_phrase(fee_origin)}"
+
+
+def current_forecast_cost_text(text: Any, fee_origin: Any = None, *, infer: bool = False) -> str:
+    """Eingefrorenes Etikett/Notiz eines Laufs mit dem heutigen Herkunftsbegriff.
+
+    ``fee_origin`` = gespeicherte Herkunft des Laufs; ``infer`` liest sie bei
+    Snapshots ohne Herkunftsfeld aus der frueheren Klammer. Andere Texte
+    (brutto, Altlauf) bleiben unveraendert."""
+    text = str(text or "")
+    for head, legacy_origin in FORECAST_LEGACY_HEADS:
+        if head in text:
+            origin = legacy_origin if infer else fee_origin
+            return text.replace(head, forecast_cost_head(origin), 1)
+    return text
 
 
 def vat_status_and_rate(vat: Any) -> tuple[str, int | None]:
@@ -355,6 +530,22 @@ def _forecast_transaction_bps(data: dict) -> int | None:
     return found
 
 
+FORECAST_FEE_SCHEDULE_NOT_MODELLED = "FORECAST_FEE_SCHEDULE_NOT_MODELLED"
+FORECAST_FEE_SCHEDULE_WHY = "Gebührenstaffel in der Prognose noch nicht abgebildet"
+# H-324 P1-1 (c), H-314 §0 (b): benannter Ersatzsatz bis zur pfadabhaengigen
+# Staffel -- effektiver Satz der Staffel (inkl. Minimum und Pauschale) auf dem
+# heutigen Beratungsvermoegen. Texte hier, weil dieses Modul ein Blatt ist
+# (keine Projektimporte); Gleichheit mit customer_terms per Test.
+FORECAST_FEE_SCHEDULE_PROXY_VERSION = "fee_schedule_effective_rate_on_current_wealth_v1"
+FORECAST_FEE_SCHEDULE_PROXY_REASON = "FORECAST_FEE_SCHEDULE_EFFECTIVE_RATE"
+FORECAST_FEE_SCHEDULE_PROXY_HEAD = "Gebühr nach Staffel: effektiver Satz auf dem heutigen Vermögen"
+FORECAST_FEE_SCHEDULE_PROXY_TEXT = (
+    "Gebühr nach Staffel: effektiver Satz {c_eff} % p.a. auf dem heutigen Vermögen; die Staffel "
+    "wirkt bei steigendem Vermögen tiefer."
+)
+FORECAST_FEE_SCHEDULE_PROXY_MINIMUM_TEXT = "Bei sinkendem Vermögen wirkt die Mindestgebühr stärker."
+
+
 # H-310c (6.5): Lauf ohne gespeicherte Kostenbasis = vor R-00c gerechnet
 # (brutto). Er wird beim Lesen brutto nachgerechnet, nie mit der heutigen Policy.
 FORECAST_COST_BASIS_NOT_RECORDED = "FORECAST_COST_BASIS_NOT_RECORDED"
@@ -388,11 +579,23 @@ def forecast_fee_on_reserve(basis: Any) -> bool:
     )
 
 
-def forecast_cost_basis(fee_model_json: Any, vat: Any = None, fee_origin: str | None = None) -> dict[str, Any]:
+def forecast_cost_basis(fee_model_json: Any, vat: Any = None, fee_origin: str | None = None, *,
+                        schedule_effective_bps: int | None = None,
+                        schedule_basis_rappen: int | None = None,
+                        basis_currency: str | None = None) -> dict[str, Any]:
     """Kostenbasis der Prognose aus der Gebuehrenvereinbarung (reine Funktion).
 
     ``vat``: MWST-Status der Firma, vom Aufrufer uebergeben (siehe
-    ``tenant_vat_from_row``); ohne Uebergabe «Mandatsgebühren ohne MWST»."""
+    ``tenant_vat_from_row``); ohne Uebergabe «Mandatsgebühren ohne MWST».
+
+    Mit Staffel: ``schedule_effective_bps`` = effektiver Satz der ganzen
+    Vereinbarung (lineare Saetze + Staffel inkl. Minimum und Pauschale, exkl.
+    MWST) auf ``schedule_basis_rappen`` (heutiges Beratungsvermoegen), vom
+    Aufrufer aus ``core.fee_schedule`` (eine Rechenstelle; siehe
+    ``services.portfolio_engine_payload.forecast_cost_basis_for_wealth``).
+    Ohne ihn bleibt es fail-closed brutto. ``basis_currency`` (H-329 N1):
+    Referenzwaehrung des Vermoegens; weicht die Waehrung der Staffel ab (oder
+    fehlt sie), brutto mit ``FEE_SCHEDULE_CURRENCY_MISMATCH``."""
     if fee_model_json is None or (isinstance(fee_model_json, str) and not fee_model_json.strip()):
         return _forecast_gross("FORECAST_FEES_NOT_RECORDED", "keine Gebührenvereinbarung erfasst", None, None)
     raw = fee_model_json if isinstance(fee_model_json, str) else repr(fee_model_json)
@@ -419,16 +622,44 @@ def forecast_cost_basis(fee_model_json: Any, vat: Any = None, fee_origin: str | 
         return _forecast_gross(
             "FORECAST_FEE_AGREEMENT_INCOMPLETE", "Gebührenvereinbarung unvollständig", sha, transaction_bps,
         )
+    schedule = agreement.get(SCHEDULE_KEY)
+    if schedule and schedule_effective_bps is not None and schedule_currency_mismatch(schedule, basis_currency):
+        return _forecast_gross(FEE_SCHEDULE_CURRENCY_MISMATCH, FEE_SCHEDULE_CURRENCY_MISMATCH_WHY.format(
+            schedule=schedule_currency(schedule), mandate=str(basis_currency or "unbekannt").strip().upper()),
+            sha, transaction_bps)
+    if schedule and not (isinstance(schedule_effective_bps, int) and not isinstance(schedule_effective_bps, bool)
+                         and 0 <= schedule_effective_bps <= MAX_BPS):
+        # H-314 W4-3: ohne effektiven Satz auf einem bekannten Vermoegen bleibt
+        # die Prognose mit Staffel fail-closed brutto (nie ein stiller linearer Satz).
+        return _forecast_gross(
+            "FORECAST_FEE_SCHEDULE_NOT_MODELLED", FORECAST_FEE_SCHEDULE_WHY, sha, transaction_bps,
+        )
     rates = agreement["rates"]
     labels = {key: label for key, _kind, label in FEE_FIELDS}
     components = [
         {"key": key, "label": labels[key], "rate_bps": int(rates[key])}
         for key in ANNUAL_FEE_KEYS if key in rates
     ]
+    schedule_block = None
+    if schedule:
+        # H-324 P1-1 (c): benannter Ersatzsatz (H-314 §0 b); die Staffelzeile
+        # traegt den Rest bis zum effektiven Gesamtsatz (Summe = Gesamtsatz).
+        linear_sum = sum(item["rate_bps"] for item in components)
+        components.append({"key": str(schedule["applies_to"]),
+                           "label": f"{labels[schedule['applies_to']]} (Staffel, effektiv)",
+                           "rate_bps": max(0, int(schedule_effective_bps) - linear_sum)})
+        schedule_block = {"version": FORECAST_FEE_SCHEDULE_PROXY_VERSION,
+                          "reason_code": FORECAST_FEE_SCHEDULE_PROXY_REASON,
+                          "basis_rappen": int(schedule_basis_rappen or 0),
+                          "effective_bps": int(schedule_effective_bps),
+                          "minimum_fee_rappen": schedule.get("minimum_fee_rappen"),
+                          "flat_fee_rappen": schedule.get("flat_fee_rappen")}
     annual_bps = min(MAX_BPS, sum(item["rate_bps"] for item in components))
     vat_status, vat_rate = _forecast_vat(vat)
     origin = fee_origin if fee_origin in FORECAST_ORIGIN_TEXTS else FEE_ORIGIN_FIRM_POLICY
-    head = f"nach Mandatsgebühren gemäss Vereinbarung ({FORECAST_ORIGIN_TEXTS[origin]})"
+    head = forecast_cost_head(origin)  # H-340 C-H340-05
+    if schedule_block is not None:
+        head += f", {FORECAST_FEE_SCHEDULE_PROXY_HEAD}"
     if vat_rate is not None:
         effective = annual_bps * (10_000 + vat_rate) / 10_000
         label = (
@@ -462,9 +693,22 @@ def forecast_cost_basis(fee_model_json: Any, vat: Any = None, fee_origin: str | 
             f"Kostenbasis der Prognose: {label}, jährlich "
             "vom ganzen Beratungsvermögen zu Jahresbeginn abgezogen, im SOLL "
             "einschliesslich Reservekonto (SOLL und IST gleich, wie im Kostenausweis). "
-            f"{vat_note} {FORECAST_TER_NOTE} {FORECAST_TRANSACTION_NOTE}"
+            f"{_schedule_proxy_note(schedule_block)}{vat_note} {FORECAST_TER_NOTE} {FORECAST_TRANSACTION_NOTE}"
         ),
+        # Nur im Staffel-Fall (Hash und Basis ohne Staffel bitgleich).
+        **({"fee_schedule": schedule_block} if schedule_block is not None else {}),
     }
+
+
+def _schedule_proxy_note(block: Mapping[str, Any] | None) -> str:
+    """Benannter Ersatzsatz der Staffel (H-314 §0 b), sonst leer."""
+    if block is None:
+        return ""
+    whole, frac = divmod(int(block["effective_bps"]), 100)
+    text = FORECAST_FEE_SCHEDULE_PROXY_TEXT.format(c_eff=f"{whole}.{frac:02d}")
+    if block.get("minimum_fee_rappen") is not None:
+        text += " " + FORECAST_FEE_SCHEDULE_PROXY_MINIMUM_TEXT
+    return text + " "
 
 
 def forecast_annual_cost_rate(basis: Any) -> float:
@@ -486,9 +730,12 @@ def forecast_cost_fields(basis: Any) -> dict[str, Any]:
     """Felder fuer Bericht und PDF (gleicher Text wie die App)."""
     if not isinstance(basis, Mapping):
         return {}
+    # H-340 C-H340-05: eingefrorene Netto-Etiketten mit dem Begriff der
+    # gespeicherten Herkunft (ohne Herkunft: «Herkunft nicht dokumentiert»).
+    origin = basis.get("fee_origin")
     return {
-        "cost_disclosure": str(basis.get("note") or ""),
-        "cost_basis_label": str(basis.get("label") or ""),
+        "cost_disclosure": current_forecast_cost_text(basis.get("note"), origin),
+        "cost_basis_label": current_forecast_cost_text(basis.get("label"), origin),
         "cost_basis_status": str(basis.get("status") or ""),
         "cost_basis_reason_code": basis.get("reason_code"),
         "cost_basis_version": str(basis.get("version") or ""),
@@ -822,11 +1069,15 @@ def side_fee_from_forecast_basis(basis: Any, side: str = SIDE_SOLL) -> dict[str,
     """SOLL der Prognose aus ``forecast_cost_basis`` (net/gross)."""
     if not isinstance(basis, Mapping) or basis.get("status") != FORECAST_COST_NET:
         return side_fee(side, origin=FEE_ORIGIN_NONE)
-    return side_fee_from_agreement(
+    fee = side_fee_from_agreement(
         side, origin=str(basis.get("fee_origin") or FEE_ORIGIN_FIRM_POLICY),
         annual_bps=int(basis.get("annual_cost_bps") or 0), vat_status=basis.get("vat_status"),
         vat_rate_bps=basis.get("vat_rate_bps"),
     )
+    if isinstance(basis.get("fee_schedule"), Mapping):
+        # H-324 P1-1 (c): der Ersatzsatz der Staffel ist in jedem Kanal benannt.
+        fee["text"] = f"{side_fee_text(fee)}. {_schedule_proxy_note(basis['fee_schedule']).strip()}"
+    return fee
 
 
 def _pct(q: Any, decimals: int = 2) -> str:
@@ -873,7 +1124,7 @@ def side_fee_text(fee: Mapping[str, Any], *, product_costs: bool = True) -> str:
     elif origin == FEE_ORIGIN_AGREED_MANDATE:
         text += " gemäss Vereinbarung"
     elif origin == FEE_ORIGIN_FIRM_POLICY:
-        text += " gemäss Vereinbarung (Firmen-Policy, nicht mandatsspezifisch)"
+        text += " " + forecast_fee_origin_phrase(origin)  # H-340: keine Vertragsbehauptung
     if product_costs and fee.get("product_costs_bps") is not None:
         text += (f"; Produktkosten (TER) {_pct(fee['product_costs_bps'])} p.a. offengelegt, nicht "
                  "abgezogen (beide Reihen sind Indexreihen vor Produktkosten)")
@@ -1303,13 +1554,22 @@ def _round_half_even(num: int, den: int) -> int:
     return q
 
 
-def policy_net_return(policy_side: str, fee_model_json: Any, vat: Any, expected_return_bps: int) -> dict[str, Any]:
+def policy_net_return(policy_side: str, fee_model_json: Any, vat: Any, expected_return_bps: int, *,
+                      schedule_effective_bps: int | None = None,
+                      schedule_basis_rappen: int | None = None,
+                      basis_currency: str | None = None) -> dict[str, Any]:
     """H-316 §5.4: erwartete Rendite einer Policy nach ihrer EIGENEN
     Gebuehrenvereinbarung (Konvention wie Prognose: Satz auf Vermoegen zu
-    Jahresbeginn, ein Jahr: r - c). Ohne gueltige Vereinbarung: kein Nettowert."""
-    basis = forecast_cost_basis(fee_model_json, vat)
+    Jahresbeginn, ein Jahr: r - c). Ohne gueltige Vereinbarung: kein Nettowert.
+    Mit Staffel (H-324 P1-1 b): der benannte Ersatzsatz wie in der Prognose."""
+    basis = forecast_cost_basis(fee_model_json, vat, schedule_effective_bps=schedule_effective_bps,
+                                schedule_basis_rappen=schedule_basis_rappen, basis_currency=basis_currency)
     side = side_fee_from_forecast_basis(basis, policy_side)
     out: dict[str, Any] = {"fee_side": side, "fee_text": side_fee_text(side), "expected_return_net_bps": None}
+    if basis.get("reason_code") == FEE_SCHEDULE_CURRENCY_MISMATCH:
+        # H-329 N1: Staffel in anderer Waehrung -- kein Nettowert, Grund benannt.
+        out["fee_reason_code"] = FEE_SCHEDULE_CURRENCY_MISMATCH
+        out["fee_text"] = f"{side_fee_text(side)} ({basis['label']})"
     if side.get("recorded"):
         num, den = side_effective_q(side)
         out["expected_return_net_bps"] = _round_half_even(int(expected_return_bps) * den - num, den)
@@ -1364,6 +1624,12 @@ __all__ = [
     "side_fee_audit_text",
     "side_fee_json",
     "side_fee_text",
+    "FORECAST_ORIGIN_TEXTS",
+    "FORECAST_ORIGIN_UNDOCUMENTED",
+    "FORECAST_LEGACY_HEADS",
+    "forecast_fee_origin_phrase",
+    "forecast_cost_head",
+    "current_forecast_cost_text",
     "with_current_side_fee",
     "ANNUAL_FEE_KEYS",
     "FEE_FIELDS",
@@ -1400,5 +1666,12 @@ __all__ = [
     "forecast_cost_fields",
     "fee_model_json_from_agreement",
     "normalize_fee_agreement",
+    "normalize_fee_schedule",
+    "FEE_SCHEDULE_CURRENCY_MISMATCH",
+    "FEE_SCHEDULE_CURRENCY_MISMATCH_WHY",
+    "SCHEDULE_DEFAULT_CURRENCY",
+    "schedule_currency",
+    "schedule_currency_mismatch",
+    "FeeScheduleInvalid",
     "parse_fee_model_json",
 ]

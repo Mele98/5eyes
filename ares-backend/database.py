@@ -2253,6 +2253,9 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
             # nicht steuerpflichtig; Satz nur bei vat_liable=1.
             ('vat_liable', 'INTEGER', 0),
             ('vat_rate_bps', 'INTEGER'),
+            # W4-4 (Alembic b7d4e2a9c615): Planungsstandard der Lebensdauer in bp.
+            # Default 5000 = bisheriger Standard (Median), im Datensatz sichtbar.
+            ('longevity_planning_quantile_bps', 'INTEGER', 5000),
         ],
         # H12 N-910-14: Schluesselversion des Approval-Bindings (Alembic
         # b3f1c9d2e4a7). Nullable, kein Backfill: Altpublikationen gelten als
@@ -2740,6 +2743,10 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
             ('notice_period_days', 'INTEGER'),
             ('has_gating', 'INTEGER'),
             ('gating_terms', 'TEXT'),
+            # H-314 W4-1: Aktien-Beta, Alembic b4d8e2f6a1c3 (NULL = nicht erfasst).
+            ('equity_beta_x100', 'INTEGER'),
+            ('beta_source', 'TEXT'),
+            ('beta_as_of', 'TEXT'),
             # Codex H-297 C297-01: Pruefstatus der Produktdaten je wesentlicher
             # Version, Alembic d7a1c4e9b2f6. Ohne Default: NULL = Version 0.
             ('product_data_version', 'INTEGER'),

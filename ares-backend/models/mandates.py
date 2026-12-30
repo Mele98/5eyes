@@ -79,6 +79,9 @@ class Mandate(Base):
     deleted_at = Column(String)
 
     client = relationship("Client", back_populates="mandates")
+    # W4-4 (H-314): Firma des Mandats (nur lesend), Quelle des Planungsstandards
+    # der Lebensdauer (services.mortality.horizon.planning_quantile_bps_for).
+    tenant = relationship("Tenant", viewonly=True, lazy="select")
     risk_assessments = relationship("RiskAssessment", back_populates="mandate")
     goals = relationship("Goal", back_populates="mandate")
     planning_assumptions = relationship("PlanningAssumption", back_populates="mandate")

@@ -194,8 +194,8 @@ def test_optimizer_paths_are_the_replay_catalog():
     # Katalog-Hash (Golden in test_core_evidence_golden_hashes). H-310a: neu, weil
     # die Covid-Etiketten jetzt die Kursfenster nennen (nur Text, keine Zahl).
     # H-317: bewusst neu (belegte Werte der Backtest-Proxies, proxy/source je Zelle);
-    # vorher 6a521179... (#1158).
-    assert stress_catalog_hash() == "30a38a9b15747abc8a3ce36b5d05baa3bc2a60fe2428c3456cad44db61415ed6"
+    # vorher 6a521179... (#1158). Codex C-H333-03: 1973 Liquiditaet «assumption»; vorher 30a38a9b...
+    assert stress_catalog_hash() == "a91da739e780ae9345cb24e34ea9ae0217fbe08e41f7c523faafcfc8dc402816"
     # 2008 ausgeschrieben (H-317): Aktien -40.71 %, Obligationen +5.24 %, Immobilien -37.73 %,
     # Alternative (Gold) +4.32 %, Geldmarkt Schweiz +1.58 %.
     gfc = STRESS_SCENARIOS[GFC]

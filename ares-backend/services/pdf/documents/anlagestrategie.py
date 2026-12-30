@@ -31,6 +31,7 @@ from services.pdf.components.sollist_vergleich import (
 )
 from services.pdf.components.saa_bar_table import make_saa_bar_table
 from core.presentation_rounding import format_amount_minor, format_bps_as_pct
+from core.customer_terms import LONGEVITY_TITLE, longevity_horizon_lines
 from services.pdf.components.saa_donut import (
     make_saa_donut_with_legend,
     make_two_donuts_comparison,
@@ -49,6 +50,21 @@ from services.pdf.components.text_sections import (
 )
 from services.pdf.components.unterschrift import make_signature_block
 from services.pdf.components.ziele_table import make_goal_shortfall_section, make_ziele_section
+
+
+def _investitionsansatz_section(ctx, data) -> list:
+    """Investitionsansatz des Laufs: Kostenbasis wie der Glossar (H-327 P1-2),
+    Herleitung wie gespeichert (H-327 P1-1), Herkunft der Gebuehren,
+    Risikomass und Mandatstyp (H-331)."""
+    return make_investitionsansatz_section(
+        ctx.base_currency,
+        mandate_type=ctx.mandate_type or getattr(data, "mandate_type", None),
+        cost_basis_status=getattr(data, "forecast_cost_status", None),
+        fee_origin=getattr(data, "forecast_fee_origin", None),
+        optimization_state=getattr(data, "optimization_state", None),
+        objective_label=getattr(data, "optimization_objective_label", None),
+        objective_mode=getattr(data, "optimization_objective_mode", None),
+    )
 
 
 def _has_risk_metrics(data) -> bool:
@@ -321,7 +337,7 @@ def build_anlagestrategie_flowables(
     # ============================================================
     # TEIL C — METHODIK
     # ============================================================
-    flowables.extend(make_investitionsansatz_section(ctx.base_currency))
+    flowables.extend(_investitionsansatz_section(ctx, data))
     flowables.append(PageBreak())
 
     flowables.extend(make_anlageuniversum_section(ctx.base_currency))
@@ -330,7 +346,7 @@ def build_anlagestrategie_flowables(
     # ============================================================
     # TEIL D — BESTAETIGUNG
     # ============================================================
-    flowables.extend(make_zusammenfassung_section())
+    flowables.extend(make_zusammenfassung_section(ctx.mandate_type or data.mandate_type))
     flowables.append(PageBreak())
     flowables.extend(make_signature_block(ctx))
     flowables.append(PageBreak())
@@ -341,6 +357,7 @@ def build_anlagestrategie_flowables(
     flowables.extend(make_kennzahlen_erlaeuterungen_section(
         getattr(data, "forecast_cost_status", None),  # H-310c
         tail_state=getattr(data, "tail_distribution_state", None),  # H-311 WM-01
+        fee_origin=getattr(data, "forecast_fee_origin", None),  # H-335 F3
     ))
     flowables.append(PageBreak())
 
@@ -473,7 +490,7 @@ def _build_anlagestrategie_flowables_template_order(
     flowables.append(PageBreak())
 
     # 7 Investitionsansatz
-    flowables.extend(make_investitionsansatz_section(ctx.base_currency))
+    flowables.extend(_investitionsansatz_section(ctx, data))
     flowables.append(PageBreak())
 
     # 8 Anlageuniversum
@@ -481,7 +498,7 @@ def _build_anlagestrategie_flowables_template_order(
     flowables.append(PageBreak())
 
     # 9 Zusammenfassung + Unterschrift
-    flowables.extend(make_zusammenfassung_section())
+    flowables.extend(make_zusammenfassung_section(ctx.mandate_type or data.mandate_type))
     flowables.append(Spacer(1, 6 * mm))
     flowables.extend(make_signature_block(ctx))
     flowables.append(PageBreak())
@@ -612,6 +629,8 @@ def _build_anlagestrategie_flowables_template_order(
         flowables.append(Spacer(1, 6 * mm))
         flowables.append(make_sollist_section_title())
         flowables.extend(sollist_kennzahlen)
+    flowables.extend(_longevity_section(getattr(data, "longevity", None), styles,  # W4-4
+                                        horizon_sentence=getattr(data, "horizon_sentence", None)))
 
     flowables.append(Spacer(1, 4 * mm))
     if data.goal_analysis:
@@ -650,6 +669,7 @@ def _build_anlagestrategie_flowables_template_order(
     flowables.extend(make_kennzahlen_erlaeuterungen_section(
         getattr(data, "forecast_cost_status", None),  # H-310c
         tail_state=getattr(data, "tail_distribution_state", None),  # H-311 WM-01
+        fee_origin=getattr(data, "forecast_fee_origin", None),  # H-335 F3
     ))
     flowables.append(PageBreak())
     flowables.extend(_make_kennzahlen_hinweise_section(styles))
@@ -934,8 +954,9 @@ def _make_kennzahlen_hinweise_section(styles) -> list:
         (
             # R-00d (H-307 Q4): wie static_texts -- nominal zur Faelligkeit, nicht abgezinst.
             "Fehlbetrag im ungünstigen Szenario (P25)",
-            "Der Fehlbetrag ist die Differenz zwischen dem Zielbetrag und dem Wert, "
-            "der in 75 % der simulierten Verläufe mindestens erreicht wird. Er ist "
+            # H-340 C-H340-06: Perzentil als Schwelle, keine Haeufigkeit.
+            "Der Fehlbetrag ist die Differenz zwischen dem Zielbetrag und dem "
+            "25-%-Wert (25. Perzentil, eine Schwelle) der simulierten Werte. Er ist "
             "ein nominaler Betrag zum Zeitpunkt der Fälligkeit, nicht auf heute "
             "abgezinst, eine Orientierungsgrösse und keine Garantie."
         ),
@@ -1032,6 +1053,31 @@ GOAL_ANALYSIS_UNAVAILABLE_REASON = (
     "Fehlbetrag noch eine Deckung der Ziele aus; das Fehlen dieser Angabe "
     "bedeutet nicht, dass die Ziele erreicht werden."
 )
+
+
+def _longevity_section(longevity, styles, *, horizon_sentence=None) -> list:
+    """W4-4 (H-314): Planungsjahr, Vergleichsjahr und Verzehr an beiden Jahren
+    samt Grenzen der Annahme -- Saetze vom Server
+    (``projection_horizon.longevity``), wortgleich zu App und Bericht. Keine
+    Rechnung hier. H-330 H2: endet der Prognosehorizont am Planungsjahr, steht
+    wie im Beratungsbericht EIN Satz (``longevity_horizon_lines``)."""
+    if not isinstance(longevity, dict):
+        return []
+    lines = longevity_horizon_lines(horizon_sentence, longevity) or longevity.get("lines") or []
+    lines = [str(line) for line in lines if str(line).strip()]
+    limits = [str(line) for line in longevity.get("limit_lines") or [] if str(line).strip()]
+    if not lines:
+        return []
+    out = [Spacer(1, 4 * mm), Paragraph(
+        f'<font color="#475569" size="9"><b>{_esc(LONGEVITY_TITLE).upper()}</b></font>', styles["section_title"],
+    )]
+    out.extend(Paragraph(f'<font name="{FONT_DEFAULT}" size="9" color="#334155">{_esc(line)}</font>', styles["body"]) for line in lines)
+    if limits:
+        out.append(Paragraph(
+            f'<font name="{FONT_DEFAULT}" size="8" color="#64748b"><b>Grenzen der Lebensdauer-Annahme:</b> '
+            f'{_esc(" ".join(limits))}</font>', styles["body"],
+        ))
+    return [KeepTogether(out)]
 
 
 def _goal_analysis_unavailable_section(styles):

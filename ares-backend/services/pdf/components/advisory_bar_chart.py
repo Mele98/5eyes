@@ -44,7 +44,8 @@ from services.pdf.components.advisory_palette import (
 )
 from services.pdf.components.swiss_numbers import (
     format_bps_as_pct,
-    format_bps_signed_pct,
+    format_pp_bps,
+    format_pp_difference_bps,
 )
 
 
@@ -102,7 +103,11 @@ def make_bar_chart_ist_soll(
             band_min_bps=band_min if isinstance(band_min, (int, float)) else None,
             band_max_bps=band_max if isinstance(band_max, (int, float)) else None,
         )
-        drift_cell = _drift_cell(drift_bps, drift_threshold_bps)
+        # H-318b A4: Text aus den angezeigten Quoten (Zeile geht auf), Farbe ungerundet.
+        drift_cell = _drift_cell(
+            drift_bps, drift_threshold_bps,
+            None if ist_bps is None else format_pp_difference_bps(ist_bps, soll_bps),
+        )
         rows.append([label_cell, bars_cell, drift_cell])
 
     table = Table(rows, colWidths=[label_col, bars_col, drift_col])
@@ -131,7 +136,7 @@ def _label_cell(label: str) -> Paragraph:
     )
 
 
-def _drift_cell(drift_bps: int | None, threshold_bps: int) -> Paragraph:
+def _drift_cell(drift_bps: int | None, threshold_bps: int, text: str | None = None) -> Paragraph:
     """Mono-Font, Vorzeichen, Threshold-basierte Farbe (None -> "—")."""
     if drift_bps is None:
         return Paragraph("—", _paragraph_style("BarChartDrift", font=FONT_SANS_TABULAR, size=FONT_SIZE_CAPTION,
@@ -143,7 +148,8 @@ def _drift_cell(drift_bps: int | None, threshold_bps: int) -> Paragraph:
     else:
         col = COLOR_STATUS_GRUEN
     return Paragraph(
-        format_bps_signed_pct(drift_bps),
+        # H-318b P2-8/A2: Abweichung zweier Quoten in Prozentpunkten (eine Quelle).
+        text if text is not None else format_pp_bps(drift_bps),
         _paragraph_style(
             "BarChartDrift",
             font=FONT_SANS_TABULAR,

@@ -3,7 +3,15 @@ from __future__ import annotations
 
 import re
 
-from core.customer_terms import customer_term
+from core.customer_terms import (
+    COST_IMPACT_TITLE,
+    NOT_DISCLOSABLE_TEXT,
+    TOTAL_WITHOUT_TRANSACTION_TEXT,
+    cost_display_amounts,
+    cost_rate_rounding_note,
+    customer_term,
+    not_disclosable_transaction_row,
+)
 from typing import Any
 
 from reportlab.lib.colors import HexColor
@@ -127,20 +135,30 @@ def build_kostenausweis_flowables(
         styles,
         currency=currency,
         compact=compact,
+        missing=not_disclosable_transaction_row(data),
+        display=cost_display_amounts(data),
     ))
+    shown = cost_display_amounts(data)
+    if shown and shown.get("hinweis"):  # H-318b P2-7: Fussnote zur Verteilung
+        out.append(Spacer(1, 1.5 * mm))
+        out.append(Paragraph(_escape(shown["hinweis"]), _style(styles["caption"], color=COLOR_INK_MUTED)))
 
     # AUDIT-2026-11 P1 (L1): Retrozession je Produkt -- eigener Baustein
     # (Abschnitt am Dateiende), rendert nichts ohne
     # payload["product_retrocessions"].
     out.extend(build_vat_flowables(data, styles, currency=currency, compact=compact))
+    out.extend(build_fee_schedule_flowables(data, styles, compact=compact))
     out.extend(build_retrocession_flowables(data, styles, compact=compact))
+    out.extend(build_cost_impact_flowables(data, styles, currency=currency, compact=compact))
 
     warnings = [str(item) for item in data.get("warnings") or [] if str(item).strip()]
     if warnings:
-        out.append(Spacer(1, (2 if compact else 4) * mm))
+        out.append(Spacer(1, (1.5 if compact else 4) * mm))
         out.append(_assumptions_panel(warnings, styles, compact=compact))
 
-    out.append(Spacer(1, (3 if compact else 5) * mm))
+    # H-329 N3: im Einzeldokument knapp, damit der Rechtliche Hinweis nicht
+    # allein auf eine Folgeseite rutscht.
+    out.append(Spacer(1, (2 if compact else 5) * mm))
     out.append(_legal_note(styles, compact=compact, with_scope=True))  # H-311 WM-13
     return out
 
@@ -167,12 +185,31 @@ def _scope_note_xml() -> str:
     )
 
 
+def _shown_amount(display: dict | None, key: str, totals: dict, currency: str) -> str:
+    """H-318b: Total aus der gemeinsamen Anzeigeverteilung (Zeilen = Total)."""
+    if display is None:
+        return format_chf_rappen(totals.get(key), currency=currency)
+    return _display_money(display, display[key], currency)
+
+
+def _display_money(display: dict, value: Any, currency: str) -> str:
+    if value is None:
+        return format_chf_rappen(None, currency=currency)
+    if display.get("decimals"):
+        return format_amount_minor(int(value), currency, decimals=2)
+    return format_chf_rappen(value, currency=currency)
+
+
 def _summary_metrics(data: dict, totals: dict, styles, *, currency: str = "CHF", compact: bool) -> Table:
+    # H-318b P0: ohne ausweisbare Transaktionskosten sind die Kacheln mit
+    # einmaligen Kosten gekennzeichnet (nie eine stille Untergrenze).
+    note = f" ({TOTAL_WITHOUT_TRANSACTION_TEXT})" if not_disclosable_transaction_row(data) else ""
+    display = cost_display_amounts(data)
     metrics = [
         ("ANLAGEBASIS", format_chf_rappen(data.get("advisory_wealth_rappen"), currency=currency)),
-        ("EINMALIG", format_chf_rappen(totals.get("one_time_rappen"), currency=currency)),
-        ("LAUFEND P.A.", format_chf_rappen(totals.get("annual_rappen"), currency=currency)),
-        ("ERSTES JAHR", format_chf_rappen(totals.get("first_year_rappen"), currency=currency)),
+        ("EINMALIG", _shown_amount(display, "one_time_rappen", totals, currency) + note),
+        ("LAUFEND P.A.", _shown_amount(display, "annual_rappen", totals, currency)),
+        ("ERSTES JAHR", _shown_amount(display, "first_year_rappen", totals, currency) + note),
     ]
     cells = []
     for label, value in metrics:
@@ -209,6 +246,8 @@ def _cost_table(
     *,
     currency: str = "CHF",
     compact: bool,
+    missing: dict | None = None,
+    display: dict | None = None,
 ) -> Table:
     rows: list[list[Any]] = [[
         _th("Kostenart", styles),
@@ -217,7 +256,7 @@ def _cost_table(
         _th("Betrag", styles),
         _th("Berechnungsbasis", styles),
     ]]
-    for item in items:
+    for index, item in enumerate(items):
         label = str(item.get("label") or item.get("category") or "Kosten")
         if item.get("is_estimate"):
             label += " *"
@@ -229,19 +268,35 @@ def _cost_table(
             Paragraph(_escape(format_bps_as_pct(item.get("rate_bps"), decimals=2)), _style(
                 styles["caption_tabular"], color=COLOR_INK,
             )),
-            Paragraph(_escape(format_chf_rappen(item.get("amount_rappen"), currency=currency)), _style(
+            Paragraph(_escape(
+                format_chf_rappen(item.get("amount_rappen"), currency=currency) if display is None
+                else _display_money(display, display["items"][index], currency)), _style(
                 styles["caption_tabular"], color=COLOR_INK,
             )),
-            Paragraph(_escape(str(item.get("basis_label") or "—")), _style(
+            Paragraph(_escape("; ".join(t for t in (str(item.get("basis_label") or "—"),
+                                                     cost_rate_rounding_note(item)) if t)), _style(
                 styles["micro"], color=COLOR_INK_SUBTLE,
             )),
         ])
 
+    if missing:
+        # H-318b P0: nicht ausweisbare Transaktionskosten als Zeile, nie CHF 0.
+        rows.append([
+            Paragraph(_escape(missing["label"]), _style(styles["caption"], color=COLOR_INK)),
+            Paragraph(_escape(_frequency_label(missing["frequency"])), _style(
+                styles["caption"], color=COLOR_INK_MUTED,
+            )),
+            Paragraph(_escape(NOT_DISCLOSABLE_TEXT), _style(styles["caption_tabular"], color=COLOR_INK)),
+            Paragraph(_escape(NOT_DISCLOSABLE_TEXT), _style(styles["caption_tabular"], color=COLOR_INK)),
+            Paragraph(_escape(missing["basis_label"]), _style(styles["micro"], color=COLOR_INK_SUBTLE)),
+        ])
+    suffix = f" {TOTAL_WITHOUT_TRANSACTION_TEXT}" if missing else ""
     rows.extend([
         _total_row(
-            "Total einmalige Kosten",
+            "Total einmalige Kosten" + suffix,
             totals.get("one_time_bps"),
-            totals.get("one_time_rappen"),
+            (totals.get("one_time_rappen") if display is None
+             else _display_money(display, display["one_time_rappen"], currency)),
             styles,
             currency=currency,
             strong=False,
@@ -249,15 +304,17 @@ def _cost_table(
         _total_row(
             "Total laufende Kosten p.a.",
             totals.get("annual_bps"),
-            totals.get("annual_rappen"),
+            (totals.get("annual_rappen") if display is None
+             else _display_money(display, display["annual_rappen"], currency)),
             styles,
             currency=currency,
             strong=False,
         ),
         _total_row(
-            "Gesamtkosten im ersten Jahr",
+            "Gesamtkosten im ersten Jahr" + suffix,
             totals.get("first_year_bps"),
-            totals.get("first_year_rappen"),
+            (totals.get("first_year_rappen") if display is None
+             else _display_money(display, display["first_year_rappen"], currency)),
             styles,
             currency=currency,
             strong=True,
@@ -303,7 +360,8 @@ def _total_row(label: str, bps: Any, amount: Any, styles, *, currency: str = "CH
         Paragraph(_escape(format_bps_as_pct(bps, decimals=2)), _style(
             styles["caption_tabular"], font=font, color=COLOR_INK,
         )),
-        Paragraph(_escape(format_chf_rappen(amount, currency=currency)), _style(
+        # H-318b: ein bereits ausgewiesener Betrag (Anzeigeverteilung) kommt als Text.
+        Paragraph(_escape(amount if isinstance(amount, str) else format_chf_rappen(amount, currency=currency)), _style(
             styles["caption_tabular"], font=font, color=COLOR_INK,
         )),
         Paragraph(
@@ -331,8 +389,8 @@ def _assumptions_panel(warnings: list[str], styles, *, compact: bool) -> Table:
         ("BOX", (0, 0), (-1, -1), 0.5, COLOR_GOLD),
         ("LEFTPADDING", (0, 0), (-1, -1), 10),
         ("RIGHTPADDING", (0, 0), (-1, -1), 10),
-        ("TOPPADDING", (0, 0), (-1, -1), 6 if compact else 8),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 6 if compact else 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 5 if compact else 8),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5 if compact else 8),
     ]))
     return table
 
@@ -361,8 +419,8 @@ def _legal_note(styles, *, compact: bool = False, with_scope: bool = False) -> T
         ("LINEABOVE", (0, 0), (-1, 0), 0.7, COLOR_ACCENT),
         ("LEFTPADDING", (0, 0), (-1, -1), 9),
         ("RIGHTPADDING", (0, 0), (-1, -1), 9),
-        ("TOPPADDING", (0, 0), (-1, -1), 6 if compact else 8),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 6 if compact else 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 5 if compact else 8),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5 if compact else 8),
     ]))
     return KeepTogether([table])
 
@@ -696,14 +754,95 @@ def build_vat_flowables(
         "Die Mehrwertsteuer ist oben als eigene Zeile ausgewiesen und in den Totalen enthalten. "
         "Produktkosten (TER) und Transaktionskosten sind hier nicht Bemessungsgrundlage."
     )
+    # H-324 P2-5: Ueberschrift nie allein am Seitenfuss (mit Tabelle zusammen).
     return [
         Spacer(1, (2 if compact else 4) * mm),
-        Paragraph(
-            _escape(VAT_TITLE.upper()),
-            _retro_style(styles["micro"], font=FONT_SANS_BOLD, color=COLOR_INK_SUBTLE),
-        ),
-        Spacer(1, 1.5 * mm),
-        table,
-        Spacer(1, 1.5 * mm),
-        Paragraph(_escape(note), _retro_style(styles["micro"], color=COLOR_INK_MUTED)),
+        KeepTogether([
+            Paragraph(
+                _escape(VAT_TITLE.upper()),
+                _retro_style(styles["micro"], font=FONT_SANS_BOLD, color=COLOR_INK_SUBTLE),
+            ),
+            Spacer(1, 1.5 * mm),
+            table,
+            Spacer(1, 1.5 * mm),
+            Paragraph(_escape(note), _retro_style(styles["micro"], color=COLOR_INK_MUTED)),
+        ]),
     ]
+
+
+# ---------------------------------------------------------------------------
+# H-314 W4-3: Gebuehrenstaffel und Wirkung der Kosten ueber die Zeit. Die
+# Zellen und Texte kommen fertig aus ``cost_impact_over_time`` bzw.
+# ``fee_schedule`` (services.cost_disclosure); hier wird nichts gerechnet.
+# ---------------------------------------------------------------------------
+def build_fee_schedule_flowables(data: dict[str, Any] | None, styles, *, compact: bool = False) -> list[Any]:
+    schedule = (data or {}).get("fee_schedule")
+    if not isinstance(schedule, dict) or not schedule.get("texts"):
+        return []
+    return [
+        Spacer(1, (2 if compact else 3) * mm),
+        Paragraph(
+            _escape(" ".join(str(t) for t in schedule["texts"])),
+            _retro_style(styles["caption"], color=COLOR_INK),
+        ),
+    ]
+
+
+def build_cost_impact_flowables(
+    data: dict[str, Any] | None,
+    styles,
+    *,
+    currency: str,
+    compact: bool = False,
+) -> list[Any]:
+    data = data or {}
+    block = data.get("cost_impact_over_time")
+    title = Paragraph(
+        _escape(COST_IMPACT_TITLE.upper()),
+        _retro_style(styles["micro"], font=FONT_SANS_BOLD, color=COLOR_INK_SUBTLE),
+    )
+    if not isinstance(block, dict):
+        note = data.get("cost_impact_note")
+        if not note:
+            return []
+        return [
+            Spacer(1, (2 if compact else 4) * mm),
+            KeepTogether([title, Spacer(1, 1.5 * mm),
+                          Paragraph(_escape(note), _retro_style(styles["caption"], color=COLOR_INK_MUTED))]),
+        ]
+    columns = list(block.get("columns") or [])
+    if columns:
+        columns[1] = f"{columns[1]} ({currency})"
+        columns[2] = f"{columns[2]} ({currency})"
+        columns[3] = f"{columns[3]} ({currency})"
+        columns[4] = f"{columns[4]} ({currency})"
+    rows: list[list[Any]] = [[_th(c, styles) for c in columns]]
+    for row in block.get("rows") or []:
+        rows.append([
+            Paragraph(_escape(cell), _retro_style(styles["caption_tabular"], color=COLOR_INK))
+            for cell in row.get("cells") or []
+        ])
+    parts: list[Any] = [title, Spacer(1, 1.5 * mm)]
+    if block.get("intro"):
+        parts += [Paragraph(_escape(block["intro"]), _retro_style(styles["caption"], color=COLOR_INK)),
+                  Spacer(1, 1.5 * mm)]
+    if len(rows) > 1:
+        width = _inner_width()
+        table = Table(rows, colWidths=[width * 0.08] + [width * 0.19] * 4 + [width * 0.16], repeatRows=1)
+        table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), COLOR_INK),
+            ("LINEBELOW", (0, 1), (-1, -1), 0.3, COLOR_RULE),
+            ("ALIGN", (0, 1), (-1, -1), "RIGHT"),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 5),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+            ("TOPPADDING", (0, 0), (-1, -1), 3 if compact else 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3 if compact else 4),
+        ]))
+        parts += [table, Spacer(1, 1.5 * mm)]
+    # H-324 P2-5: Hinweise gegliedert (je Hinweis eine Zeile), keine Textwand.
+    # H-329 N3: zusammengehalten nur Titel, Einleitung und Tabelle; die Hinweise
+    # fliessen, damit kein ganzer Block eine fast leere Folgeseite erzwingt.
+    notes = [Paragraph("– " + _escape(note), _retro_style(styles["micro"], color=COLOR_INK_MUTED))
+             for note in (str(n) for n in block.get("notes") or [] if str(n).strip())]
+    return [Spacer(1, (2 if compact else 4) * mm), KeepTogether(parts), *notes]

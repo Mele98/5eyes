@@ -80,14 +80,10 @@ def _sample_path(end_rappen: int):
 
 def _flowable_text_blob(flowables) -> str:
     """Sammelt Paragraph-Texte in einem String fuer Assertions."""
-    out = []
-    for f in flowables:
-        txt = getattr(f, "text", None)
-        if txt:
-            out.append(str(txt))
-        elif hasattr(f, "_text"):
-            out.append(str(f._text))
-    return "\n".join(out)
+    # H-314 W4-2: der Kostenvergleich ist eine echte Tabelle in einem Block.
+    from tests.pdf_flowable_text import flowable_texts
+
+    return "\n".join(flowable_texts(flowables))
 
 
 def test_pdf_kein_fee_block_wenn_keine_fees():

@@ -54,19 +54,19 @@ def _sessions(mic: str, start: date, end: date) -> list[date]:
 
 def _seed(SF, prices, *, source, currency="CHF"):
     t = _now()
-    # Merge #1177 (C-H343-04): das Symbol jeder Zeile ist das, das die
-    # Systemquelle vorgibt (``backfill:[<Anbieter>:]<Symbol>``, ``daily:<Symbol>``);
-    # sonst gilt die Reihe zu Recht als Mischreihe. Wie int4c I-3c.
+    # int4c I-3c (#1177 v3 C-H343-04): das Symbol jeder Zeile ist das, das die
+    # Systemquelle vorgibt (``backfill:[<Anbieter>:]<Symbol>``, ``daily:<Symbol>``).
     symbol = source.rsplit(":", 1)[-1] if source.startswith(("backfill:", "daily:")) else "SYN"
     with SF() as s:
         for de, series in prices.items():
             for d, close in series.items():
+                # int4c I-3: Herkunft wie der heutige Tagesabruf (#1177: nur
+                # belegte Gesamtrenditen rechnen, Rohkurs belegt Bewegungen).
                 s.add(AssetClassPriceHistory(id=str(uuid.uuid4()), asset_class=de, price_date=d,
                                              close_rappen=int(close), currency=currency, source=source,
-                                             created_at=t, updated_at=t,
-                                             # [INT] H-328: belegte Gesamtrendite mit Rohkurs
                                              raw_close_rappen=int(close), provider="test", symbol=symbol,
-                                             return_basis="TR", adjustment_as_of="2026-12-26T00:00:00"))
+                                             return_basis="TR", adjustment_as_of="2026-12-26T00:00:00",
+                                             created_at=t, updated_at=t))
         s.commit()
 
 

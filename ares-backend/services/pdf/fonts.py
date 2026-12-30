@@ -24,7 +24,7 @@ from pathlib import Path
 
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import SimpleDocTemplate
+from reportlab.platypus import SimpleDocTemplate, Table
 
 logger = logging.getLogger(__name__)
 
@@ -330,3 +330,62 @@ def make_doc_template(filename, **kwargs) -> SimpleDocTemplate:
     if "invariant" in kwargs:
         raise TypeError("invariant wird zentral gesetzt (services/pdf/fonts.py)")
     return SimpleDocTemplate(filename, invariant=1, **kwargs)
+
+
+# ---- Tabellen-Umbruch (H-325 N2) ----
+MIN_ROWS_BEFORE_BREAK = 2
+
+
+class HeadKeepingTable(Table):
+    """``Table``, die am Seitenende nie mit nur einer Zeile beginnt oder endet.
+
+    Bricht die Tabelle um, stehen auf der ersten Seite der Kopf und mindestens
+    ``MIN_ROWS_BEFORE_BREAK`` Datenzeilen und auf der Folgeseite ebenso viele
+    (Codex C-H333-05, mit ``repeatRows`` samt Kopf); sonst beginnt die ganze
+    Tabelle auf der Folgeseite. Reine Umbruchregel (``Table.split``), keine Aenderung an
+    Inhalt, Breiten oder Stil. Hier neben der Dokumentvorlage, weil jede
+    PDF-Seite dieses Modul ohnehin laedt (keine neue Abhaengigkeit).
+    """
+
+    def split(self, availWidth, availHeight):  # noqa: N803 (ReportLab-Signatur)
+        parts = super().split(availWidth, availHeight)
+        if not parts:
+            return parts
+        head = getattr(self, "repeatRows", 0) or 0
+        head = len(head) if isinstance(head, (tuple, list)) else int(head)
+        data_rows = len(self._cellvalues) - head
+        if self._on_fresh_frame():
+            # H-330 R2: oben auf einer Seite hilft Aufschieben nicht mehr --
+            # dann normal teilen statt eines LayoutError (sehr hohe Zeilen).
+            return self._keep_tail(parts, availWidth, head, data_rows, postpone=False)
+        first_rows = len(parts[0]._cellvalues) - head
+        if first_rows < min(MIN_ROWS_BEFORE_BREAK, data_rows):
+            return []
+        return self._keep_tail(parts, availWidth, head, data_rows, postpone=True)
+
+    def _keep_tail(self, parts, avail_width, head, data_rows, *, postpone):
+        """Codex C-H333-05: auch der Rest auf der Folgeseite traegt mindestens
+        ``MIN_ROWS_BEFORE_BREAK`` Datenzeilen (dort mit wiederholtem Kopf) --
+        sonst wird frueher umgebrochen; reicht das nicht fuer beide Teile, beginnt
+        die Tabelle (wenn moeglich) ganz auf der Folgeseite."""
+        if len(parts) != 2 or data_rows <= MIN_ROWS_BEFORE_BREAK:
+            return parts
+        first_rows = len(parts[0]._cellvalues) - head
+        if data_rows - first_rows >= MIN_ROWS_BEFORE_BREAK:
+            return parts
+        keep = data_rows - MIN_ROWS_BEFORE_BREAK
+        if keep >= MIN_ROWS_BEFORE_BREAK or (keep >= 1 and not postpone):
+            heights = getattr(self, "_rowHeights", None) or []
+            if len(heights) >= head + keep:
+                shorter = super().split(avail_width, sum(heights[:head + keep]) + 1e-6)
+                if len(shorter) == 2 and len(shorter[0]._cellvalues) - head == keep:
+                    return shorter
+        return [] if postpone else parts
+
+    def _on_fresh_frame(self) -> bool:
+        """Steht die Tabelle oben im Rahmen (``Frame._atTop``) oder wurde sie
+        schon einmal aufgeschoben (``_postponed`` von ReportLab)?"""
+        if getattr(self, "_postponed", False):
+            return True
+        doc = getattr(getattr(self, "canv", None), "_doctemplate", None)
+        return bool(getattr(getattr(doc, "frame", None), "_atTop", False))

@@ -8,10 +8,8 @@ nach welchem Kalender das belegt wurde. Altbestand und manuell erfasste Werte
 bleiben NULL; auf SQLite ergaenzt ``database.ensure_runtime_columns`` die
 Spalten. Renditewerte bleiben unveraendert.
 
-Integration [INT] D1-6: haengt hinter ``c4d8e2a6f9b1`` (#1177,
-Tageskurs-Herkunft); beide setzten urspruenglich auf ``a9e4c2f7b316`` auf.
-Eine DB, die schon auf ``d3b9f6a1c8e7`` (alte Kette) steht, vor dem Upgrade
-auf ``a9e4c2f7b316`` zuruecksetzen oder neu erzeugen (H-345 §8).
+Integration int4c (H-349 I-1): haengt hinter ``c4d8e2a6f9b1`` (#1177
+Tageskurs-Herkunft, hinter W4-1); im PR setzte sie auf ``a9e4c2f7b316`` auf.
 
 Revision ID: d3b9f6a1c8e7
 Revises: c4d8e2a6f9b1

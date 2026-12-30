@@ -112,9 +112,11 @@ def test_anlagestrategie_pdf_title_metadata(ctx, saa_data):
     assert b"Anlagestrategie" in pdf
 
 
-def test_anlagestrategie_reference_structure_has_20_pages(ctx):
+def test_anlagestrategie_reference_structure_has_19_pages(ctx):
     # R-00d (H-307 Q4): die praezisierte Fehlbetrag-Definition (nominal zur
-    # Faelligkeit, nicht abgezinst) verlaengert den Kennzahlen-Anhang um eine Seite.
+    # Faelligkeit, nicht abgezinst) verlaengerte den Kennzahlen-Anhang um eine Seite.
+    # PK-01: die eigenen, kuerzeren Glossartexte passen samt Fehlbetrag auf eine
+    # Seite; die Seite mit dem einzelnen uebergelaufenen Eintrag entfaellt (19).
     data = AnlagestrategieData(
         target_allocation_bps={
             "equities": 7100,
@@ -175,7 +177,7 @@ def test_anlagestrategie_reference_structure_has_20_pages(ctx):
     )
     pdf = ReportLabRenderer().render_anlagestrategie(ctx, data)
     reader = PdfReader(BytesIO(pdf))
-    assert len(reader.pages) == 20
+    assert len(reader.pages) == 19
 
     page5 = reader.pages[4].extract_text() or ""
     page6 = reader.pages[5].extract_text() or ""

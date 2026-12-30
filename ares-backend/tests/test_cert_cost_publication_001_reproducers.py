@@ -166,7 +166,7 @@ def _render_kostenausweis_pdf(data: dict) -> bytes:
 def test_monolith_format_rappen_ignores_payload_currency():
     _require_node()
     html = _html()
-    fn_src = _extract_balanced_block(html, "function _formatRappenChf(rappen, currency){")
+    fn_src = _extract_balanced_block(html, "function _formatRappenChf(rappen, currency, d){")  # H-318b P2-4: + Nachkommastellen
     assert "currency" in fn_src, (
         "Sanity: _formatRappenChf's signature/body changed shape -- update "
         "this extraction before trusting the assertion below"

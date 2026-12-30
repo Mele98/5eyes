@@ -18,13 +18,14 @@ WealthPosition + RecommendationPosition + Product-Tabellen.
 from __future__ import annotations
 
 from datetime import date as _date
+from fractions import Fraction
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Iterable, Mapping
 
 from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
-from core.band_rule import fixed_band_label, in_band_measured, is_fixed_band
+from core.band_rule import fixed_band_label, in_band_amount, is_fixed_band
 from core import external_holdings_rule as external_rule
 from core.external_holdings_rule import (
     ORIGIN_EXTERNAL,
@@ -35,24 +36,32 @@ from core.external_holdings_rule import (
 )
 from core.holdings_rule import DERIVED_IST_STATUS, ist_fully_derived, ist_partially_derived, select_valuation_runs  # noqa: F401
 from core.reason_codes import DomainError, ReasonCode
+from core.presentation_rounding import (
+    allocation_pct_texts, format_amount_minor, format_pp_bps, split_largest_remainder, whole_units,
+)
 from core.customer_terms import sector_label  # H-306 rest2: deutsche Sektornamen
-from core import customer_terms as _terms
-from core.bucket_apportionment import largest_remainder
-from core.presentation_rounding import format_bps_as_pct, format_number
+from core import customer_terms as _terms  # H-318b (A318b2): Texte der Depotbasis
+from core.customer_terms import depot_check_view  # H-318b: Anzeige des Depotchecks (eine Quelle)
+from core.bucket_apportionment import largest_remainder, largest_remainder_visible
+from core.presentation_rounding import format_amount_minor, format_bps_as_pct, format_bps_signed_pct, format_number
+from core.stress_hypothetical import HYPOTHETICAL_STRESS_CATALOG  # H-314 W4-1
 from models.allocation import CapitalMarketAssumption, TargetAllocation
 from models.review import Product, RecommendationHolding, RecommendationPosition, RecommendationRun
 from models.wealth import WealthPosition
 from services import cost_disclosure as _cost_disclosure
-from core.evidence import SCHEME_V1, evidence_hash
+from core.evidence import SCHEME_V1, SCHEME_V1_ASCII, evidence_hash
 from services.fx_basis import FxBasisError, load_fx_basis, normalize_currency
+from core.customer_terms import EXPOSURE_OPEN_SHARE_BELOW_TEXT, incomplete_valuation_text
 from services.product_exposures import (
-    EXPOSURE_STATEMENT_MIN_COVERAGE_BPS,
     UNASSIGNED_EXPOSURE_KEY,
     aggregate_exposures,
     assigned_exposure,
+    assignment_from_coverage_bps,
     country_exposure_for_product,
-    coverage_too_low_note,
+    coverage_block_note,
+    coverage_reaches_statement_minimum,
     currency_exposure_with_source,
+    exposure_assignment,
     exposure_coverage_bps,
     herfindahl_hirschman_index,
     sector_exposure_for_product,
@@ -293,6 +302,12 @@ def _init_result_dict(mandate: Mandate) -> dict:
         # STALE-ALLOCATION-HIDE-TARGETS-001: True = Bucket-Zielzahlen
         # (soll/drift/band/in_band) sind genullt, weil veraltet.
         "soll_ausgeblendet": False,
+        # H-318b P2-2 / P1-6: Anzeige der IST-Tabelle (gerundet, Summe exakt)
+        # und Erklaerung des Punktbands in CHF -- eine Quelle fuer App und PDF.
+        "ist_anzeige": None,
+        "band_hinweise": [],
+        # H-318b (A318b2): Ziel/Band des Depotchecks auf den Depotwert (None = Strategiequoten gelten).
+        "depot_basis": None,
         "buckets": {},  # bucket → {ist_bps, soll_bps, ist_rappen, drift_bps, in_band, band}
         "country_exposure_bps": {},
         "sector_exposure_bps": {},
@@ -308,6 +323,10 @@ def _init_result_dict(mandate: Mandate) -> dict:
         "country_exposure_coverage_bps": 0,
         "sector_exposure_coverage_bps": 0,
         "currency_exposure_coverage_bps": 0,
+        # C-H333-09: ungerundete Grundlage der Abdeckung je Dimension
+        # ({"zugeordnet": Betrag, "gesamt": Betrag}; "equity_sector" fuer die
+        # Sektoren der Aktienquote). Nur daraus Grenzaussagen («unter 80 %»).
+        "exposure_zuordnung": {},
         # Sprint U-P20 (2026-05-24): SOLL-Exposures + IST-SOLL-Drift pro
         # Country/Sector/Currency. Berechnet aus RecommendationPositions
         # target_amount_rappen (statt current_amount_rappen). Bleibt leer,
@@ -339,6 +358,10 @@ def _init_result_dict(mandate: Mandate) -> dict:
             "weighted_duration_years_x10": 0,
             "weighted_esg_score_x10": 0,
             "covered_share_bps": 0,  # % der Positionen mit gepflegtem TER/Duration/ESG
+            # H-314 W4-1: Anteil der Obligationen (Betrag) mit erfasster Duration
+            # (NULL fehlt, 0 ist gueltig); None = keine Obligationen/IST nicht bewertet.
+            "duration_coverage_bps": None,
+            "duration_coverage_text": None,  # H-322 P2-11: App-Hinweis bei Teilabdeckung
         },
         "liquidity_profile": {
             "daily_bps": 0,
@@ -370,6 +393,9 @@ def _init_result_dict(mandate: Mandate) -> dict:
         "bond_credit_quality": _credit_quality_unavailable(ReasonCode.RATING_NO_BOND_EXPOSURE.value),
         # H-314 W4-5: Tracking Error IST gegenueber SOLL (ex ante, CMA des Laufs).
         "tracking_error_exante": _tracking_error_unavailable(ReasonCode.TE_EXANTE_SOLL_HIDDEN.value),
+        # H-314 W4-1: hypothetische Szenarien H1-H6 (IST/SOLL, siehe _hypo).
+        "hypothetical_stress": factor_stress_unavailable(
+            ReasonCode.STRESS_EXPOSURE_NOT_VALUED.value, reference_currency=_mandate_currency(mandate)),
         "warnings": [],
     }
 
@@ -437,6 +463,59 @@ def _rating_distribution(position_amounts: Mapping[str, int], position_rating: M
     }
 
 
+def _credit_group_tenths(distribution: Mapping | None) -> dict[str, int] | None:
+    """C-H333-07: Gruppenanteile in Zehntelprozent (Summe 1000) nach groesstem
+    Rest aus den Rohbetraegen (``betrag_je_klasse_rappen``), nie aus einzeln
+    gerundeten bp (33.3 + 33.3 + 33.3 = 99.9 %)."""
+    if not distribution:
+        return None
+    raw = distribution.get("betrag_je_klasse_rappen") or {}
+    group_amounts = {
+        "investment_grade": sum(int(raw.get(k) or 0) for k in _INVESTMENT_GRADE),
+        "high_yield": sum(int(raw.get(k) or 0) for k in _HIGH_YIELD),
+        "nr": int(raw.get("NR") or 0),
+        "nicht_erfasst": int(raw.get(RATING_NOT_RECORDED) or 0),
+    }
+    return {"amounts": group_amounts, "tenths": largest_remainder(1000, group_amounts, _RATING_GROUPS)}
+
+
+def _credit_tenths_text(view: Mapping, group: str) -> str:
+    """Anzeigewert einer Gruppe; H-332: ein Betrag > 0 nie «0.0 %», ein Teil nie
+    «100.0 %» (Grenzfall «< 0.1 %» bzw. «> 99.9 %»)."""
+    amount, tenths, total = view["amounts"][group], view["tenths"][group], sum(view["amounts"].values())
+    if amount > 0 and tenths == 0:
+        return "< " + format_bps_as_pct(10, decimals=1)
+    if 0 < amount < total and tenths == 1000:
+        return "> " + format_bps_as_pct(9990, decimals=1)
+    return format_bps_as_pct(tenths * 10, decimals=1)
+
+
+def credit_quality_view(block: Mapping | None) -> list[dict] | None:
+    """C-H333-07: Zeilen der Bonitaetstabelle fuer PDF und App (eine Quelle):
+    Zehntelprozent je Gruppe, Summe je Spalte 100.0 %; eine Gruppe ohne Betrag
+    heute UND in der Strategie entfaellt (keine Nullkategorie)."""
+    if not block or block.get("status") != CREDIT_STATUS_COMPUTED:
+        return None
+    ist, soll = _credit_group_tenths(block.get("ist")), _credit_group_tenths(block.get("soll"))
+    rows = []
+    for group in _RATING_GROUPS:
+        held = ist["amounts"][group] if ist else 0
+        planned = soll["amounts"][group] if soll else 0
+        if held <= 0 and planned <= 0:
+            continue
+        rows.append({"gruppe": group, "label": _terms.CREDIT_GROUP_LABELS[group],
+                     "heute": _credit_tenths_text(ist, group) if ist else _terms.CREDIT_NO_STRATEGY_VALUE,
+                     "strategie": _credit_tenths_text(soll, group) if soll else _terms.CREDIT_NO_STRATEGY_VALUE})
+    return rows
+
+
+def _credit_quality_sentence(ist: Mapping) -> str:
+    view = _credit_group_tenths(ist)
+    parts = [_terms.CREDIT_QUALITY_PARTS[g].format(v=_credit_tenths_text(view, g))
+             for g in _RATING_GROUPS if view["amounts"][g] > 0]
+    return _terms.CREDIT_QUALITY_LEAD + ", ".join(parts) + "."
+
+
 def _credit_quality_unavailable(reason_code: str) -> dict:
     """Bonitaet ohne Zahl: «nicht anwendbar» (keine Obligationen) oder
     «nicht berechnet» (IST nicht vollstaendig bewertet)."""
@@ -450,7 +529,8 @@ def _credit_quality_unavailable(reason_code: str) -> dict:
 
 
 def _credit_quality_block(result: dict, ist_amounts: Mapping[str, int], soll_amounts: Mapping[str, int],
-                          position_rating: Mapping[str, str], subclass_hy_unrated: int) -> dict:
+                          position_rating: Mapping[str, str], subclass_hy_unrated: int,
+                          currency: str = "CHF") -> dict:
     """W4-6: Bonitaetsblock des Depot-Checks (eine Rechenstelle, API/App/PDF
     lesen ihn). Bezug O = Obligationen des bewerteten IST inklusive
     Fremdtitel (ohne Rating = «nicht erfasst»); SOLL aus den Zielbetraegen."""
@@ -466,12 +546,22 @@ def _credit_quality_block(result: dict, ist_amounts: Mapping[str, int], soll_amo
     pct = lambda bps: format_bps_as_pct(bps, decimals=1)  # noqa: E731
     hints = []
     if exceeded:
-        share = int(round(ist["high_yield_ohne_rating_rappen"] / ist["betrag_rappen"] * 10000))
+        # C-H333-07: dieselben Zehntelprozent wie Tabelle und Satz (groesster Rest
+        # aus den Rappen), damit der Hinweis zur Summe der gezeigten Zeilen passt.
+        view = _credit_group_tenths(ist)
+        z = pct(sum(view["tenths"][g] for g in ("high_yield", "nr", "nicht_erfasst")) * 10)
+        if z == pct(threshold):
+            # C-H333-07: gedruckte Quote = Schwelle, die Ueberschreitung liegt in den
+            # Rappen -- Vergleichsgrundlage offenlegen statt «10.0 % … Schwelle 10.0 %».
+            ccy = str(currency or "CHF").upper()
+            z = _terms.CREDIT_THRESHOLD_BASIS_TEXT.format(
+                z=z, part=_amount_text(ccy, ist["high_yield_ohne_rating_rappen"]),
+                total=_amount_text(ccy, ist["betrag_rappen"]))
         hints.append(_terms.CREDIT_THRESHOLD_TEXT.format(
-            z=pct(share), x=pct(threshold), ic=_terms.IC_UNRELEASED_FOOTER))
+            z=z, x=pct(threshold), ic=_terms.IC_UNRELEASED_FOOTER))
     if subclass_hy_unrated:
         hints.append(_terms.CREDIT_SUBCLASS_HY_TEXT.format(n=subclass_hy_unrated))
-    return {
+    block = {
         "status": CREDIT_STATUS_COMPUTED, "reason_code": None,
         "ist": ist, "soll": soll,
         # Anteil High Yield + ohne Rating am ganzen Depot V (bp von V).
@@ -480,14 +570,17 @@ def _credit_quality_block(result: dict, ist_amounts: Mapping[str, int], soll_amo
         "schwelle_bps": threshold, "schwelle_ueberschritten": exceeded,
         "katalog_version": CREDIT_QUALITY_CATALOG["version"], "katalog_hash": CREDIT_QUALITY_CATALOG_HASH,
         "texte": [
-            _terms.CREDIT_QUALITY_TEXT.format(
-                ig=pct(ist["investment_grade_bps"]), hy=pct(ist["high_yield_bps"]),
-                nr=pct(ist["nr_bps"]), ne=pct(ist["nicht_erfasst_bps"])),
-            _terms.CREDIT_HY_TEXT,
+            # C-H333-07: Satz aus denselben Anzeigewerten wie die Tabelle.
+            _credit_quality_sentence(ist),
+            # H-342 P2-6: die Erklaerung zu High Yield nur, wenn ein Titel High Yield ist.
+            *([_terms.CREDIT_HY_TEXT] if any(view["amounts"]["high_yield"] > 0 for view in
+                                             (_credit_group_tenths(ist), _credit_group_tenths(soll)) if view) else []),
             _terms.CREDIT_FUND_LIMIT_TEXT,
         ],
         "hinweise": hints,
     }
+    block["anzeige"] = credit_quality_view(block)
+    return block
 
 
 # --- H-314 W4-5: Tracking Error IST gegenueber SOLL (ex ante) -----------------
@@ -558,6 +651,561 @@ IST_STATUS_DERIVED = "abgeleitet"
 IST_STATUS_NONE = "kein_bestand"
 
 
+# --- H-314 W4-1: hypothetische Faktorschocks H1-H6 und Titelstress -----------
+#
+# Eine Rechenstelle (Architektur-Ratsche: keine neue Modulkante des
+# Depot-Checks, daher hier statt in einem eigenen Modul). ``compute_factor_stress``
+# ist eine reine Funktion ueber eine Positionsliste (Betrag in Rappen der
+# Referenzwaehrung, Anlageklasse, Waehrungs-Exposure, Duration, Rating, Beta).
+# Exakt in ``Fraction``; gerundet wird genau einmal je ausgegebener Zahl mit
+# ``round`` (half-even). Verluste sind negativ. Fehlende Daten (H-314 §4): nie 0
+# und nie ein stiller Ersatzwert -- Referenzwaehrung != CHF: H1-H3 nicht
+# anwendbar; Obligation ohne Duration: H4/H6 ohne Zahl (Positionen benannt);
+# ohne Rating die strenge Annahme; nicht zugeordnete Waehrung zaehlt in H1-H3
+# als betroffen; Aktie ohne Produktdaten mit dem strengen Beta.
+
+FS_STATUS_COMPUTED = "berechnet"
+FS_STATUS_NOT_COMPUTED = "nicht_berechnet"
+FS_CELL_NOT_SHOWN = "nicht_ausgewiesen"
+
+BETA_ORIGIN_PRODUCT = "produktdaten"
+BETA_ORIGIN_SECTOR = "sektor_proxy"
+BETA_ORIGIN_NO_SECTOR = "ohne_branchendaten"  # H-332: Einzeltitel/Thema ohne Sektordaten
+BETA_ORIGIN_FUND = "fonds"
+BETA_ORIGIN_NO_PRODUCT = "ohne_produktdaten"
+BETA_ORIGINS = (BETA_ORIGIN_PRODUCT, BETA_ORIGIN_SECTOR, BETA_ORIGIN_NO_SECTOR, BETA_ORIGIN_FUND,
+                BETA_ORIGIN_NO_PRODUCT)
+
+DURATION_ORIGIN_PRODUCT = "produktdaten"
+DURATION_ORIGIN_PROXY = "proxy"
+DURATION_ORIGIN_MISSING = "fehlt"
+DURATION_ORIGINS = (DURATION_ORIGIN_PRODUCT, DURATION_ORIGIN_PROXY, DURATION_ORIGIN_MISSING)
+
+FS_SINGLE_STOCK_TYPE = "Einzeltitel"
+FS_THEME_PREFIX = "Thema "
+
+
+# --- Beta (Titelstress) -----------------------------------------------------
+
+def _fs_x100(value: int) -> Fraction:
+    return Fraction(int(value), 100)
+
+
+def _fs_sector_beta(sector_exposure: Mapping[str, int], catalog: Mapping) -> Fraction:
+    """Sektor-Beta gewichtet über das Sektor-Exposure; Anteil ohne Katalog-Beta
+    (nicht zugeordnet) mit dem strengen Wert ``sector_beta_unassigned_x100``."""
+    table = catalog["sector_beta_x100"]
+    unassigned = _fs_x100(catalog["sector_beta_unassigned_x100"])
+    weights = {str(k): max(0, int(v or 0)) for k, v in (sector_exposure or {}).items()}
+    total = sum(weights.values())
+    if total <= 0:
+        return unassigned
+    beta = Fraction(0)
+    for sector, weight in weights.items():
+        beta += Fraction(weight, total) * (_fs_x100(table[sector]) if sector in table else unassigned)
+    return beta
+
+
+def _fs_single_stock_beta(base: Fraction, catalog: Mapping) -> Fraction:
+    return max(_fs_x100(catalog["single_stock_floor_x100"]), base) + _fs_x100(catalog["single_stock_surcharge_x100"])
+
+
+def equity_beta(product, catalog: Mapping = HYPOTHETICAL_STRESS_CATALOG) -> tuple[Fraction, str]:
+    """Beta einer Aktienposition und seine Herkunft (H-314 §2, Rangfolge).
+
+    1. erfasstes ``equity_beta_x100`` (Einzeltitel: Boden 1.00);
+    2. Einzeltitel oder Themenprodukt: Sektor-Beta (Einzeltitel zusätzlich
+       ``max(1.00, β) + 0.20``);
+    3. sonst (breiter Fonds/ETF) 1.00."""
+    single = str(getattr(product, "product_type", "") or "").strip() == FS_SINGLE_STOCK_TYPE
+    recorded = getattr(product, "equity_beta_x100", None)
+    if recorded is not None:
+        beta = _fs_x100(recorded)
+        if single:
+            beta = max(beta, _fs_x100(catalog["single_stock_floor_x100"]))
+        return beta, BETA_ORIGIN_PRODUCT
+    theme = str(getattr(product, "sub_asset_class", "") or "").startswith(FS_THEME_PREFIX)
+    if single or theme:
+        sectors = sector_exposure_for_product(
+            getattr(product, "sector_exposure_json", None), getattr(product, "sub_asset_class", None))
+        beta = _fs_sector_beta(sectors, catalog)
+        # H-332: ohne Sektordaten ist es die strenge Annahme, kein Branchenwert.
+        known = any(max(0, int(v or 0)) for v in (sectors or {}).values())
+        return ((_fs_single_stock_beta(beta, catalog) if single else beta),
+                BETA_ORIGIN_SECTOR if known else BETA_ORIGIN_NO_SECTOR)
+    return _fs_x100(catalog["fund_beta_x100"]), BETA_ORIGIN_FUND
+
+
+def equity_beta_without_product(catalog: Mapping = HYPOTHETICAL_STRESS_CATALOG) -> tuple[Fraction, str]:
+    """Aktie ohne Produktdaten: strenge Annahme wie Einzeltitel ohne Sektordaten."""
+    return _fs_single_stock_beta(_fs_x100(catalog["sector_beta_unassigned_x100"]), catalog), BETA_ORIGIN_NO_PRODUCT
+
+
+# --- Positionen ---------------------------------------------------------------
+
+def position_from_product(key: str, label: str, amount_rappen: int, bucket: str, product,
+                          currency_exposure: Mapping[str, int], rating: str) -> dict:
+    """Positionseintrag für ``compute_factor_stress`` aus einem Produkt."""
+    raw_duration = getattr(product, "duration_years_x10", None)
+    beta, origin = equity_beta(product) if bucket == "equities" else (None, None)
+    recorded = origin == BETA_ORIGIN_PRODUCT
+    return {
+        "key": str(key), "label": str(label or "—"), "amount_rappen": int(amount_rappen), "bucket": bucket,
+        "currency_exposure": dict(currency_exposure or {}),
+        # H-314 §3: NULL fehlt, 0 ist eine gültige Duration.
+        "duration_years_x10": None if raw_duration is None else int(raw_duration),
+        "sub_asset_class": str(getattr(product, "sub_asset_class", "") or ""),
+        "rating": rating or RATING_NOT_RECORDED, "beta": beta, "beta_origin": origin,
+        # Herkunft eines erfassten Betas (Grenzen-Satz; gebunden im Ergebnis).
+        "beta_source": (str(getattr(product, "beta_source", "") or "").strip() or None) if recorded else None,
+        "beta_as_of": (str(getattr(product, "beta_as_of", "") or "").strip() or None) if recorded else None,
+    }
+
+
+def position_without_product(key: str, label: str, amount_rappen: int, bucket: str,
+                             currency_exposure: Mapping[str, int]) -> dict:
+    """Fremdtitel bzw. Vermögensposition: keine Duration, kein Rating, strenges Beta."""
+    beta, origin = equity_beta_without_product() if bucket == "equities" else (None, None)
+    return {
+        "key": str(key), "label": str(label or "—"), "amount_rappen": int(amount_rappen), "bucket": bucket,
+        "currency_exposure": dict(currency_exposure or {}), "duration_years_x10": None,
+        "sub_asset_class": "", "rating": RATING_NOT_RECORDED, "beta": beta, "beta_origin": origin,
+        "beta_source": None, "beta_as_of": None,
+    }
+
+
+def _fs_event_basis(rows: Iterable[Mapping]) -> tuple[dict[str, int], int | None]:
+    """Gewichte je Anlageklasse (bp, Summe 10000) und mittleres Aktien-Beta
+    (x10000) einer Positionsliste -- die Bezugsgrösse von E1/E2 für den
+    Vorschlag (dieselben Zielbeträge wie H1-H6)."""
+    amounts: dict[str, int] = {}
+    equity, weighted = 0, Fraction(0)
+    for p in rows:
+        amount = int(p.get("amount_rappen") or 0)
+        if amount <= 0:
+            continue
+        amounts[p["bucket"]] = amounts.get(p["bucket"], 0) + amount
+        if p["bucket"] == "equities":
+            equity += amount
+            weighted += p["beta"] * amount
+    weights = largest_remainder(10000, amounts, sorted(amounts)) if amounts else {}
+    return weights, (int(round(weighted / equity * 10000)) if equity else None)
+
+
+def _fs_shares(exposure: Mapping[str, int]) -> tuple[dict[str, Fraction], Fraction]:
+    """Exposure einer Position als Anteile (normiert innerhalb der Position wie
+    ``aggregate_exposures``) und der nicht zugeordnete Anteil."""
+    clean = {str(k).strip(): max(0, int(v or 0)) for k, v in (exposure or {}).items()}
+    total = sum(clean.values())
+    if total <= 0:
+        return {}, Fraction(1)
+    return {k: Fraction(v, total) for k, v in clean.items() if v > 0}, Fraction(0)
+
+
+def _fs_duration(position: Mapping, catalog: Mapping) -> tuple[Fraction | None, str]:
+    raw = position.get("duration_years_x10")
+    if raw is not None:
+        return Fraction(int(raw), 10), DURATION_ORIGIN_PRODUCT
+    proxies = catalog.get("duration_proxy_years_x100") or {}
+    sub = position.get("sub_asset_class") or ""
+    if catalog.get("duration_proxy_released") and sub in proxies:
+        return Fraction(int(proxies[sub]), 100), DURATION_ORIGIN_PROXY
+    return None, DURATION_ORIGIN_MISSING
+
+
+# --- Rechnung -----------------------------------------------------------------
+
+def _fs_cell(loss: Fraction, value: int, currency: str) -> dict:
+    loss_rappen = int(round(loss))
+    loss_bps = int(round(loss / value * 10000))
+    return {
+        "status": FS_STATUS_COMPUTED, "loss_rappen": loss_rappen, "loss_bps": loss_bps,
+        "betrag_text": format_amount_minor(loss_rappen, currency),
+        "prozent_text": format_bps_signed_pct(loss_bps, decimals=1),
+    }
+
+
+def _fs_not_shown(reason_code: str, positions: Iterable[str] = ()) -> dict:
+    return {"status": FS_CELL_NOT_SHOWN, "reason_code": reason_code, "loss_rappen": None, "loss_bps": None,
+            "betrag_text": "—", "prozent_text": "—",
+            "grund": _terms.HYPO_STRESS_REASON_TEXTS[reason_code], "positionen": list(positions)}
+
+
+def compute_factor_stress(positions: list[Mapping[str, Any]], *, reference_currency: str,
+                          catalog: Mapping = HYPOTHETICAL_STRESS_CATALOG) -> dict:
+    """Verlust je Szenario H1-H6 für eine Positionsliste (H-314 §2).
+
+    ``positions``: Einträge aus ``position_from_product`` /
+    ``position_without_product``, ``amount_rappen > 0`` in der
+    Referenzwährung. V = Σ amount. Liefert ``scenarios`` (je ID eine Zelle),
+    ``coverage`` (Anteile in bp) und die Positionen ohne Duration."""
+    ref = str(reference_currency or "CHF").upper()
+    rows = [p for p in positions if int(p.get("amount_rappen") or 0) > 0]
+    value = sum(int(p["amount_rappen"]) for p in rows)
+    if value <= 0:
+        raise ValueError("compute_factor_stress braucht einen positiven Depotwert")
+    bonds = [p for p in rows if p["bucket"] == "bonds"]
+    equities = [p for p in rows if p["bucket"] == "equities"]
+    durations = {p["key"]: _fs_duration(p, catalog) for p in bonds}
+    missing = [p for p in sorted(bonds, key=lambda p: (-int(p["amount_rappen"]), p["label"]))
+               if durations[p["key"]][0] is None]
+    spreads = catalog["spread_widening_bps"]
+
+    scenarios: dict[str, dict] = {}
+    for sc in catalog["scenarios"]:
+        sid, kind = sc["id"], sc["kind"]
+        if sc.get("currency_scope") and ref != sc["currency_scope"]:
+            scenarios[sid] = _fs_not_shown(ReasonCode.STRESS_HYPO_REFERENCE_CURRENCY_UNSUPPORTED.value)
+            continue
+        if kind in ("rates", "spread") and missing:
+            scenarios[sid] = _fs_not_shown(ReasonCode.STRESS_RATE_DURATION_MISSING.value,
+                                        [p["label"] for p in missing])
+            continue
+        loss = Fraction(0)
+        if kind in ("fx_all", "fx_single"):
+            shock = Fraction(int(sc["shock_bps"]), 10000)
+            for p in rows:
+                shares, unassigned = _fs_shares(p["currency_exposure"])
+                if kind == "fx_all":
+                    affected = sum((s for c, s in shares.items() if c != ref), Fraction(0))
+                else:
+                    affected = shares.get(sc["currency"], Fraction(0))
+                loss -= shock * int(p["amount_rappen"]) * (affected + unassigned)
+        elif kind == "rates":
+            shift = Fraction(int(sc["shift_bps"]), 10000)
+            for p in bonds:
+                loss -= durations[p["key"]][0] * shift * int(p["amount_rappen"])
+        elif kind == "spread":
+            for p in bonds:
+                widening = Fraction(int(spreads.get(p.get("rating") or RATING_NOT_RECORDED,
+                                                    spreads[RATING_NOT_RECORDED])), 10000)
+                loss -= durations[p["key"]][0] * widening * int(p["amount_rappen"])
+        elif kind == "equity":
+            shock = Fraction(int(sc["shock_bps"]), 10000)
+            for p in equities:
+                loss -= shock * p["beta"] * int(p["amount_rappen"])
+        else:  # pragma: no cover - Katalogvertrag
+            raise ValueError(f"unbekannte Szenarioart {kind!r}")
+        scenarios[sid] = _fs_cell(loss, value, ref)
+
+    unassigned_amount = sum((_fs_shares(p["currency_exposure"])[1] * int(p["amount_rappen"]) for p in rows), Fraction(0))
+    bond_amount = sum(int(p["amount_rappen"]) for p in bonds)
+    equity_amount = sum(int(p["amount_rappen"]) for p in equities)
+    duration_amounts = {o: 0 for o in DURATION_ORIGINS}
+    for p in bonds:
+        duration_amounts[durations[p["key"]][1]] += int(p["amount_rappen"])
+    beta_amounts = {o: 0 for o in BETA_ORIGINS}
+    for p in equities:
+        beta_amounts[p["beta_origin"]] += int(p["amount_rappen"])
+    # H-342 N-P1-2: Anteile aus den Betraegen; ein Betrag > 0 bleibt >= 1 bp, ein Teil
+    # damit < 10'000 bp -- nie «100.0 % erfasst» neben «Keine Duration erfasst für …».
+    duration_bps = largest_remainder_visible(10000, duration_amounts, DURATION_ORIGINS) if bond_amount else None
+    beta_bps = largest_remainder_visible(10000, beta_amounts, BETA_ORIGINS) if equity_amount else None
+    unrated = sum(int(p["amount_rappen"]) for p in bonds if (p.get("rating") or RATING_NOT_RECORDED) == RATING_NOT_RECORDED)
+    bucket_weights, beta_x10000 = _fs_event_basis(rows)
+    recorded = [p for p in equities if p["beta_origin"] == BETA_ORIGIN_PRODUCT]
+    recorded_dates = sorted(p["beta_as_of"] for p in recorded if p.get("beta_as_of"))
+    coverage = {
+        "depot_value_rappen": value,
+        "currency_unassigned_bps": _fs_share_bps(unassigned_amount, value),
+        "bond_amount_rappen": bond_amount,
+        "duration_coverage_bps": duration_bps[DURATION_ORIGIN_PRODUCT] if duration_bps else None,
+        "duration_proxy_bps": duration_bps[DURATION_ORIGIN_PROXY] if duration_bps else None,
+        "duration_missing_bps": duration_bps[DURATION_ORIGIN_MISSING] if duration_bps else None,
+        "rating_missing_bps": _fs_share_bps(unrated, bond_amount) if bond_amount else None,
+        "equity_amount_rappen": equity_amount,
+        "beta_origin_bps": beta_bps,
+        # Mittleres Beta (x10000); E1/E2 rechnen genau mit diesem Wert.
+        "equity_beta_x10000": beta_x10000,
+        # Herkunft erfasster Betas: Quellen, ältester Stichtag, ob einer fehlt.
+        "beta_sources": sorted({p["beta_source"] for p in recorded if p.get("beta_source")}),
+        "beta_as_of_min": recorded_dates[0] if recorded_dates else None,
+        "beta_as_of_missing": any(not p.get("beta_as_of") for p in recorded),
+        # Gewichte je Anlageklasse (bp): Bezugsgrösse von E1/E2 für diese Seite.
+        "bucket_weights_bps": bucket_weights,
+    }
+    return {"status": FS_STATUS_COMPUTED, "scenarios": scenarios, "coverage": coverage,
+            "missing_duration_positions": [p["label"] for p in missing]}
+
+
+# --- Block für den Depot-Check -------------------------------------------------
+
+def _fs_share_bps(part, total) -> int:
+    """Anteil in bp, gerundet; H-332: ein Teil > 0 bleibt > 0 bp, ein Teil
+    unter dem Ganzen bleibt < 10'000 bp (sonst fiele er weg bzw. hiesse «alle»)."""
+    share = Fraction(part) / Fraction(total) * 10000
+    bps = int(round(share))
+    if 0 < share and bps == 0:
+        return 1
+    if share < 10000 and bps == 10000:
+        return 9999
+    return bps
+
+
+def _fs_pct(bps) -> str:
+    """Anteil mit einer Nachkommastelle; H-332 (Grenzaussagen): ein Teil wird nie
+    als «100.0 %» bzw. «0.0 %» ausgewiesen, wenn er es nicht genau ist."""
+    text = format_bps_as_pct(bps, decimals=1)
+    if bps is None:
+        return text
+    if 0 < int(bps) < 10000 and text == format_bps_as_pct(10000, decimals=1):
+        return "> " + format_bps_as_pct(9990, decimals=1)
+    if 0 < int(bps) and text == format_bps_as_pct(0, decimals=1):
+        return "< " + format_bps_as_pct(10, decimals=1)
+    return text
+
+
+def duration_coverage_text(bps) -> str | None:
+    """App-Hinweis zur Duration (H-322 P2-11): nur bei Teilabdeckung."""
+    if bps is None or not 0 < int(bps) < 10000:
+        return None
+    return _terms.DC_DURATION_COVERAGE_TEXT.format(x=_fs_pct(bps))
+
+
+def coverage_lines(scope: Mapping) -> list[str]:
+    """Abdeckungssätze eines Ergebnisses (Kundentexte, aus den bp formatiert)."""
+    cov = scope["coverage"]
+    lines = []
+    if cov["bond_amount_rappen"]:
+        shares = (("erfasst", cov["duration_coverage_bps"]), ("annahme", cov["duration_proxy_bps"]),
+                  ("fehlt", cov["duration_missing_bps"]))
+        lines.append(_terms.HYPO_DURATION_COVERAGE_TEXT.format(teile=", ".join(
+            _terms.HYPO_DURATION_COVERAGE_PARTS[key].format(x=_fs_pct(bps)) for key, bps in shares if bps)))
+        if scope["missing_duration_positions"]:
+            lines.append(_terms.HYPO_DURATION_MISSING_POSITIONS_TEXT.format(
+                names=", ".join(scope["missing_duration_positions"])))
+        if cov["rating_missing_bps"]:
+            lines.append(_terms.HYPO_RATING_MISSING_TEXT.format(x=_fs_pct(cov["rating_missing_bps"])))
+    if cov["currency_unassigned_bps"]:
+        lines.append(_terms.HYPO_CURRENCY_UNASSIGNED_TEXT.format(x=_fs_pct(cov["currency_unassigned_bps"])))
+    return lines
+
+
+def _fs_swiss_date(iso: str) -> str:
+    year, month, day = (int(part) for part in str(iso).split("-"))
+    return f"{day:02d}.{month:02d}.{year}"  # wie alle Daten im Dokument: 30.06.2025
+
+
+def beta_origin_parts(cov: Mapping) -> str | None:
+    """Herkunft des Betas nach Anteil (nur Anteile > 0), mit Quelle und
+    ältestem Stichtag erfasster Betas; ohne Aktien ``None``."""
+    if not cov.get("equity_amount_rappen"):
+        return None
+    origin = cov["beta_origin_bps"]
+    parts = []
+    for key in BETA_ORIGINS:
+        if not origin.get(key):
+            continue
+        fmt = _terms.HYPO_BETA_ORIGIN_PARTS[key]
+        if key == BETA_ORIGIN_PRODUCT:
+            oldest = cov.get("beta_as_of_min")
+            if not oldest:
+                stand = _terms.HYPO_BETA_STAND_MISSING
+            elif cov.get("beta_as_of_missing"):
+                stand = _terms.HYPO_BETA_STAND_PARTLY.format(stand=_fs_swiss_date(oldest))
+            else:
+                stand = _terms.HYPO_BETA_STAND_OLDEST.format(stand=_fs_swiss_date(oldest))
+            parts.append(fmt.format(x=_fs_pct(origin[key]), stand=stand,
+                                    quelle="; ".join(cov.get("beta_sources") or []) or _terms.HYPO_BETA_SOURCE_MISSING))
+        else:
+            parts.append(fmt.format(x=_fs_pct(origin[key])))
+    return f"{cov['equity_beta_x10000'] / 10000:.2f}; " + ", ".join(parts)
+
+
+def factor_stress_block(ist_positions: list[Mapping] | None, soll_positions: list[Mapping] | None, *,
+                        reference_currency: str, ist_reason: str | None = None,
+                        soll_reason: str | None = None,
+                        catalog: Mapping = HYPOTHETICAL_STRESS_CATALOG) -> dict:
+    """Block ``hypothetical_stress`` des Depot-Checks: IST und SOLL je Szenario,
+    Abdeckung, gegliederte Hinweise und der Freigabevermerk."""
+    ref = str(reference_currency or "CHF").upper()
+
+    def _scope(positions, reason, reason_code):
+        # ``reason``: Grund des Aufrufers; ``reason_code``: Grund dieser Seite,
+        # wenn sie keine Positionen hat (IST: nicht bewertet, SOLL: kein Vorschlag).
+        if reason:
+            return None, reason
+        if not positions or sum(int(p.get("amount_rappen") or 0) for p in positions) <= 0:
+            return None, reason_code
+        return compute_factor_stress(positions, reference_currency=ref, catalog=catalog), None
+
+    ist, ist_code = _scope(ist_positions, ist_reason, ReasonCode.STRESS_EXPOSURE_NOT_VALUED.value)
+    soll, soll_code = _scope(soll_positions, soll_reason, ReasonCode.STRESS_SOLL_NOT_AVAILABLE.value)
+    rows = []
+    for sc in catalog["scenarios"]:
+        sid = sc["id"]
+        rows.append({
+            "id": sid, "label": _terms.HYPO_STRESS_LABELS[sid], "beschreibung": _terms.HYPO_STRESS_DESCRIPTIONS[sid],
+            "ist": ist["scenarios"][sid] if ist else _fs_not_shown(ist_code),
+            "soll": soll["scenarios"][sid] if soll else _fs_not_shown(soll_code),
+        })
+    side_label = {"ist": _terms.HYPO_SIDE_LABELS["ist"], "soll": _terms.HYPO_SIDE_LABELS["soll"]}
+    scope_code = {"ist": ist_code, "soll": soll_code}
+    # Abdeckung: (Satz, Seite) -- Seite "ist"/"soll"/"beide", damit ein Kanal
+    # mit nur einer Spalte (Beratungsbericht: Vorschlag) nur deren Saetze zeigt.
+    items: list[tuple[str, str]] = []
+    for side in ("ist", "soll"):
+        if scope_code[side]:
+            items.append((_terms.HYPO_SIDE_NOT_COMPUTED_TEXT.format(
+                side=side_label[side], titel=_terms.HYPO_STRESS_TITLE,
+                grund=_terms.HYPO_STRESS_REASON_TEXTS[scope_code[side]]), side, None))
+    # Nicht ausgewiesene Zellen: je Grund EIN Satz mit den betroffenen Szenarien.
+    grouped: dict[tuple[str, str], list[str]] = {}
+    for row in rows:
+        for side in ("ist", "soll"):
+            cell = row[side]
+            if cell["status"] == FS_CELL_NOT_SHOWN and cell["reason_code"] != scope_code[side]:
+                grouped.setdefault((side, cell["grund"]), []).append(row["label"])
+    done: set[tuple[str, str]] = set()
+    for (side, grund), labels in grouped.items():
+        if (side, grund) in done:
+            continue
+        other = "soll" if side == "ist" else "ist"
+        if grouped.get((other, grund)) == labels:
+            done.add((other, grund))
+            items.append((_terms.HYPO_CELLS_NOT_SHOWN_TEXT.format(
+                side=_terms.HYPO_BOTH_SIDES_LABEL, labels=", ".join(labels), grund=grund), "beide",
+                {s: _terms.HYPO_CELLS_NOT_SHOWN_TEXT.format(side=side_label[s], labels=", ".join(labels), grund=grund)
+                 for s in ("ist", "soll")}))
+        else:
+            items.append((_terms.HYPO_CELLS_NOT_SHOWN_TEXT.format(
+                side=side_label[side], labels=", ".join(labels), grund=grund), side, None))
+    # Abdeckung je Seite; ein für beide Seiten gleicher Satz steht einmal.
+    cov_lines = {side: coverage_lines(scope) for side, scope in (("ist", ist), ("soll", soll)) if scope}
+    shared = [line for line in cov_lines.get("ist", []) if line in cov_lines.get("soll", [])]
+    for line in shared:
+        items.append((f"{_terms.HYPO_BOTH_SIDES_LABEL}: {line}", "beide",
+                      {s: f"{side_label[s]}: {line}" for s in ("ist", "soll")}))
+    for side, lines in cov_lines.items():
+        items.extend((f"{side_label[side]}: {line}", side, None) for line in lines if line not in shared)
+    # Grenzen: Herkunft des Betas nach tatsächlichem Anteil je Seite (gleich: ein Satz).
+    limits: list[tuple] = []
+    origin_parts = {side: beta_origin_parts(scope["coverage"]) for side, scope in (("ist", ist), ("soll", soll))
+                    if scope and beta_origin_parts(scope["coverage"])}
+    if len(origin_parts) == 2 and origin_parts["ist"] == origin_parts["soll"]:
+        limits.append((_terms.HYPO_BETA_ORIGIN_TEXT.format(side=_terms.HYPO_BOTH_SIDES_LABEL, teile=origin_parts["ist"]),
+                       "beide", {s: _terms.HYPO_BETA_ORIGIN_TEXT.format(side=side_label[s], teile=origin_parts[s])
+                                 for s in ("ist", "soll")}))
+    else:
+        limits.extend((_terms.HYPO_BETA_ORIGIN_TEXT.format(side=side_label[s], teile=t), s, None)
+                      for s, t in origin_parts.items())
+    limits.extend((line, "beide", None) for line in _terms.HYPO_LIMIT_TEXTS)
+    notes = [(_terms.HYPO_NOTE_HEADINGS[0], items), (_terms.HYPO_NOTE_HEADINGS[1], limits)]
+    released = bool(catalog.get("ic_released"))
+    return {
+        "status": FS_STATUS_COMPUTED if (ist or soll) else FS_STATUS_NOT_COMPUTED,
+        "titel": _terms.HYPO_STRESS_TITLE, "einleitung": _terms.HYPO_STRESS_INTRO,
+        "katalog_version": catalog["version"], "katalog_hash": hypothetical_stress_catalog_hash(),
+        "ic_freigegeben": released, "fusstext": None if released else _terms.IC_UNRELEASED_FOOTER,
+        "freigabe_text": None if released else _terms.HYPO_RELEASE_TEXT.format(fusstext=_terms.IC_UNRELEASED_FOOTER),
+        "referenzwaehrung": ref,
+        "ist": ist, "ist_reason_code": ist_code, "soll": soll, "soll_reason_code": soll_code,
+        "zeilen": rows,
+        # ``einzeln``: für Sätze beider Seiten die Fassung je Seite (Kanal mit nur
+        # einer Spalte, z. B. Beratungsbericht); sonst None.
+        "hinweise": [{"titel": title, "punkte": [entry[0] for entry in entries],
+                      "seiten": [entry[1] for entry in entries],
+                      "einzeln": [entry[2] for entry in entries]} for title, entries in notes if entries],
+    }
+
+
+def factor_stress_unavailable(reason_code: str, *, reference_currency: str) -> dict:
+    """Block ohne IST und SOLL (z. B. Bewertung gesperrt)."""
+    return factor_stress_block(None, None, reference_currency=reference_currency,
+                               ist_reason=reason_code, soll_reason=reason_code)
+
+
+def soll_event_basis(db: Session, mandate) -> dict | None:
+    """Bezugsgrösse von E1/E2 für den Vorschlag: Gewichte je Anlageklasse und
+    mittleres Aktien-Beta aller Zielbeträge des massgebenden Laufs -- derselbe
+    Lauf, dieselben Positionen (auch ungehaltene) und dieselbe Beta-Regel wie
+    der SOLL-Block der Faktorschocks. Ohne Lauf bzw. Zielbeträge ``None``."""
+    run, _has_holdings, _external = _select_latest_run_holdings_external(db, mandate)
+    if run is None:
+        return None
+    rows = (
+        db.query(RecommendationPosition, Product)
+        .join(Product, Product.id == RecommendationPosition.product_id)
+        .filter(RecommendationPosition.run_id == run.id)
+        .all()
+    )
+    positions = [position_from_product(pos.id, getattr(product, "product_name", None),
+                                       _safe_int(getattr(pos, "target_amount_rappen", 0)),
+                                       _bucket_key_from_product(product), product, {}, None)
+                 for pos, product in rows if _safe_int(getattr(pos, "target_amount_rappen", 0)) > 0]
+    weights, beta = _fs_event_basis(positions)
+    return {"weights_bps": weights, "equity_beta_x10000": beta} if weights else None
+
+
+
+def ist_equity_beta_from_snapshot(db: Session, snapshot: Mapping) -> int | None:
+    """Mittleres Aktien-Beta des IST aus einem Depot-Snapshot (E1/E2 des
+    heutigen Depots): Aktienanteil je Position x Betrag, Beta nach
+    ``equity_beta``; Fremdtitel (ohne Produkt) mit der strengen Annahme.
+    Ohne Aktien ``None``."""
+    positions = list(snapshot.get("positions") or [])
+    ids = sorted({str(p["product_id"]) for p in positions if p.get("product_id")})
+    products = {p.id: p for p in db.query(Product).filter(Product.id.in_(ids)).all()} if ids else {}
+    total, weighted = Fraction(0), Fraction(0)
+    for p in positions:
+        share = Fraction(_safe_int((p.get("bucket_weights_bps") or {}).get("equities", 0)), 10000)
+        amount = _safe_int(p.get("amount_base_rappen"))
+        if share <= 0 or amount <= 0:
+            continue
+        product = products.get(str(p.get("product_id") or ""))
+        beta = equity_beta(product)[0] if product is not None else equity_beta_without_product()[0]
+        total += share * amount
+        weighted += share * amount * beta
+    return int(round(weighted / total * 10000)) if total else None
+
+
+def hypothetical_stress_catalog_hash() -> str:
+    """Pruefwert des Katalogs (Bindung im DepotCheckAnalysisV3)."""
+    return evidence_hash(HYPOTHETICAL_STRESS_CATALOG, scheme=SCHEME_V1_ASCII)
+
+
+def _product_currency_exposure(prod) -> tuple[dict, str]:
+    """PO-06 (Audit 2026-11): Exposure aus den Produktdaten (gepflegtes JSON,
+    sonst Absicherungs-Kennzeichen + Produktwaehrung); der Sub-Klassen-Proxy
+    nur, wenn Produktdaten fehlen. Liefert (Exposure, Herkunft)."""
+    return currency_exposure_with_source(
+        getattr(prod, "currency_exposure_json", None),
+        getattr(prod, "sub_asset_class", None),
+        product_currency=getattr(prod, "currency", None),
+        product_name=getattr(prod, "product_name", None),
+        product_type=getattr(prod, "product_type", None),
+        # N-856-1: Stammdatenfeld (P1), dreiwertig; None = unbekannt -> Namens-Heuristik/Proxy.
+        is_hedged=getattr(prod, "is_hedged", None),
+        hedge_currency=getattr(prod, "hedge_currency", None),
+    )
+
+
+def _hypothetical_stress_block(result: dict, mandate, stress_ist: list[dict], soll_pairs,
+                               position_currency_exp: Mapping, position_rating: Mapping) -> dict:
+    """H-314 W4-1: Faktorschocks H1-H6 auf das bewertete IST (dieselben Betraege
+    wie das Exposure) und auf ALLE Zielbetraege des Laufs (SOLL) -- auch auf
+    Titel, die (noch) nicht gehalten werden."""
+    soll = []
+    for rec_pos, prod in soll_pairs:
+        target = _safe_int(getattr(rec_pos, "target_amount_rappen", 0))
+        if target <= 0:
+            continue
+        bucket = _bucket_key_from_product(prod)
+        exposure = position_currency_exp.get(rec_pos.id)
+        rating = position_rating.get(rec_pos.id)
+        if exposure is None:  # nicht im IST-Durchlauf (ungehalten): dieselbe Regel
+            exposure = _product_currency_exposure(prod)[0]
+            rating = _credit_rating_class(prod) if bucket == "bonds" else None
+        soll.append(position_from_product(
+            rec_pos.id, getattr(prod, "product_name", None), target, bucket, prod, exposure or {}, rating))
+    complete = result.get("ist_bewertung_status") == IST_STATUS_COMPLETE
+    return factor_stress_block(
+        stress_ist if complete else None, soll if not result.get("soll_ausgeblendet") else None,
+        reference_currency=_mandate_currency(mandate),
+        ist_reason=None if complete else ReasonCode.STRESS_EXPOSURE_NOT_VALUED.value,
+        soll_reason=ReasonCode.STRESS_SOLL_NOT_AVAILABLE.value if result.get("soll_ausgeblendet") or not soll else None)
+
+
 def _withhold_partial_ist(result: dict) -> None:
     """H-306 AUD-DC-09: ist ein Titel nicht bewertbar, gibt es keine Aussage
     ueber das ganze Depot -- kein Total, keine Quote, kein HHI, kein Exposure,
@@ -570,6 +1218,7 @@ def _withhold_partial_ist(result: dict) -> None:
         result[f"{dim}_exposure_bps"] = {}
         result[f"{dim}_exposure_drift_bps"] = {}
         result[f"{dim}_exposure_coverage_bps"] = None
+    result["exposure_zuordnung"] = {}
     result["currency_exposure_source_bps"] = {}
     result["equity_share_bps"] = None
     result["equity_sector_exposure_bps"] = {}
@@ -623,19 +1272,223 @@ def _amount_text(currency: str, minor, *, whole: bool = False) -> str:
     return f"{currency} " + f"{francs:,}".replace(",", "'") + (f".{rappen:02d}" if rappen else "")
 
 
+def ist_bucket_display(buckets: Mapping, total_rappen) -> dict | None:
+    """H-318b P2-2: Anzeige der IST-Tabelle (Anlageklassen heute) -- gerundet
+    wird NUR die Anzeige, Status und Hinweise bleiben ungerundet:
+
+    * «Anteil heute» in Zehntelprozent nach groesstem Rest auf den exakten
+      Betraegen (Summe exakt 100.0 %), «Wert heute» in ganzen Einheiten nach
+      groesstem Rest (Summe = Depotwert in ganzen Einheiten);
+    * «Ziel» wie ueberall apportioniert (``allocation_pct_texts``), die
+      «Abweichung» aus den angezeigten Werten (IST − Ziel geht in der Zeile auf).
+
+    EINE Quelle fuer API/App (``ist_anzeige``), PDF und Hinweistexte; ``None``
+    ohne bewerteten Bestand."""
+    total = int(total_rappen or 0) if total_rappen is not None else 0
+    keys = [key for key in BUCKET_LABELS if key in (buckets or {})]
+    if total <= 0 or not keys:
+        return None
+    amounts = [max(0, int((buckets[key] or {}).get("ist_rappen") or 0)) for key in keys]
+    tenths = split_largest_remainder(1000, amounts, keys)
+    units = split_largest_remainder(whole_units(total), amounts, keys)
+    soll = {key: int((buckets[key] or {}).get("soll_bps") or 0) for key in keys
+            if (buckets[key] or {}).get("soll_bps") is not None}
+    soll_text = allocation_pct_texts(soll) if any(soll.values()) else {}
+    rows = {}
+    for key, tenth, unit in zip(keys, tenths, units):
+        row = {"anteil_text": f"{tenth // 10}.{tenth % 10} %", "anteil_zehntel": tenth, "wert_einheiten": unit}
+        if key in soll_text:
+            soll_tenths = int(round(float(soll_text[key].replace("%", "").strip()) * 10))
+            drift = tenth - soll_tenths
+            row["ziel_text"] = soll_text[key]
+            row["abweichung_text"] = format_pp_bps(drift * 10)  # H-318b A2: eine Einheit
+        rows[key] = row
+    return {"zeilen": rows, "total": {"anteil_text": "100.0 %", "wert_einheiten": whole_units(total)}}
+
+
+def ist_position_display(display: Mapping | None, records, bucket_of) -> dict:
+    """H-318b P2-3: Anteil und Wert je Position, apportioniert auf den
+    angezeigten Wert ihrer Anlageklasse (``ist_bucket_display``): eine Position,
+    die allein eine Anlageklasse bildet, zeigt in beiden Tabellen dieselbe Zahl,
+    und die Positionen einer Klasse summieren auf die Klassenzeile.
+    ``records`` = alle bewerteten Positionen, ``bucket_of(record)`` = Klasse."""
+    rows = (display or {}).get("zeilen") or {}
+    members: dict[str, list] = {}
+    for rec in records or []:
+        bucket = bucket_of(rec)
+        if bucket in rows and int(rec.get("amount_rappen") or 0) > 0:
+            members.setdefault(bucket, []).append(rec)
+    out: dict[str, dict] = {}
+    for bucket, recs in members.items():
+        amounts = [int(r["amount_rappen"]) for r in recs]
+        ids = [str(r["position_id"]) for r in recs]
+        tenths = split_largest_remainder(int(rows[bucket]["anteil_zehntel"]), amounts, ids)
+        units = split_largest_remainder(int(rows[bucket]["wert_einheiten"]), amounts, ids)
+        for pid, tenth, unit in zip(ids, tenths, units):
+            out[pid] = {"anteil_text": f"{tenth // 10}.{tenth % 10} %", "wert_einheiten": unit}
+    return out
+
+
+def depot_check_basis(ta, target_bucket_rappen: Mapping, buckets: Mapping, depot_rappen,
+                      ist_status: str | None, currency: str) -> dict | None:
+    """H-318b (Pruefer A318b2, Koordinator-Entscheide P1-1/P1-2/P2-1/P2-3):
+    Ziel und Band des DEPOTCHECKS auf den Depotwert D. Die Strategiequoten in
+    ``buckets[*].soll_bps/band_*/in_band`` bleiben unveraendert (Beratungsbericht,
+    Erkenntnisse, Reporting lesen sie); die Depotbasis steht in eigenen Feldern.
+
+    Annahme (offengelegt): die fixe Reserve R der Strategie liegt ganz in
+    diesem Depot. Dann ist das Ziel der Reserve R_b / D, die uebrigen Klassen
+    teilen den Rest D - R im Verhaeltnis ihrer Strategiequoten w_b:
+    w_b x (D - R) / (D x W), W = Summe der w_b ausserhalb der Reserve. Die Ziele
+    ergeben zusammen exakt 100 % (groesster Rest auf 10000 bps). Bei D <= R ist
+    das Ziel 100 % Reserve (mehrere Reserven anteilig R_b / R), die uebrigen
+    Klassen 0 % -- Status «ausserhalb», sobald dort Bestand liegt.
+
+    ``None``: ohne Punktband mit Reserve, ohne Depotwert, bei D = S (die
+    Strategiequoten gelten unveraendert), bei einer Strategie nur aus Reserve
+    mit D > R oder mit ausgeblendetem Soll. Ist der
+    Bestand unvollstaendig bewertet oder abgeleitet, gibt es keine Umrechnung,
+    nur den typisierten Grund (``status`` nicht_bewertbar, ``grund``)."""
+    terms = _terms
+    if ta is None:
+        return None
+    fixed = [bucket for bucket in BUCKET_LABELS
+             if is_fixed_band(getattr(ta, f"band_{bucket}_min_bps", None), getattr(ta, f"band_{bucket}_max_bps", None))
+             and int(target_bucket_rappen.get(bucket) or 0) > 0]
+    if not fixed:
+        return None
+    strategy = sum(max(0, int(v or 0)) for v in target_bucket_rappen.values())
+    reserve_by_bucket = {bucket: int(target_bucket_rappen[bucket]) for bucket in fixed}
+    reserve = sum(reserve_by_bucket.values())
+    ccy = str(currency or "CHF").upper()
+    out = {"status": None, "grund": None, "hinweis": None, "erlaeuterung": None, "depot_basis_rappen": None,
+           "strategie_rappen": strategy, "reserve_rappen": reserve}
+    if ist_status in (IST_STATUS_INCOMPLETE, IST_STATUS_DERIVED):
+        grund = (terms.DEPOT_BASIS_REASON_INCOMPLETE if ist_status == IST_STATUS_INCOMPLETE
+                 else terms.DEPOT_BASIS_REASON_DERIVED)
+        return {**out, "status": terms.DEPOT_BASIS_NOT_ASSESSABLE, "grund": grund,
+                "hinweis": terms.DEPOT_BASIS_TEXTS[grund]}
+    depot = int(depot_rappen or 0)
+    if depot <= 0 or depot == strategy:
+        return None
+    weights = {bucket: max(0, _safe_int(getattr(ta, f"target_{bucket}_bps", 0)))
+               for bucket in BUCKET_LABELS if bucket not in fixed}
+    total_weight = sum(weights.values())
+    if total_weight <= 0 and depot > reserve:
+        # H-326 N4: Strategie nur aus Reserve -- keine Klasse traegt den Rest D - R;
+        # die Strategiequoten gelten (Reserve per Betragsvergleich), kein «reicht nicht».
+        return None
+    below = depot <= reserve
+    keys = list(BUCKET_LABELS)
+    numerators = {bucket: reserve_by_bucket[bucket] * (1 if below else total_weight) for bucket in fixed}
+    numerators.update({bucket: 0 if below else weights[bucket] * (depot - reserve) for bucket in weights})
+    targets = dict(zip(keys, split_largest_remainder(10000, [numerators[k] for k in keys], keys)))
+    rows = {}
+    for bucket in keys:
+        info = (buckets or {}).get(bucket) or {}
+        amount = int(info.get("ist_rappen") or 0)
+        if bucket in fixed:
+            low = high = targets[bucket]
+            in_band = info.get("in_band")  # Punktband: Betragsvergleich, unabhaengig von der Basis
+        elif below:
+            low = high = 0
+            in_band = in_band_amount(amount, depot, 0, 0)  # Ziel 0 %: im Band nur ohne Bestand
+        else:
+            raw_min = getattr(ta, f"band_{bucket}_min_bps", None)
+            raw_max = getattr(ta, f"band_{bucket}_max_bps", None)
+
+            def scaled(bps):
+                return None if bps is None else (2 * int(bps) * (depot - reserve) * 10000 + depot * total_weight) \
+                    // (2 * depot * total_weight)
+            low, high = scaled(raw_min), scaled(raw_max)
+            # ungerundet: Anteil a / D gegen Grenze x (D - R) / (D x W)  <=>  a x W gegen Grenze x (D - R)
+            in_band = in_band_amount(amount * total_weight, (depot - reserve) * 10000, raw_min, raw_max)
+        ist_bps = info.get("ist_bps")
+        rows[bucket] = {"soll_bps": targets[bucket], "band_min_bps": low, "band_max_bps": high,
+                        "in_band": in_band, "drift_bps": None if ist_bps is None else int(ist_bps) - targets[bucket]}
+    grund = terms.DEPOT_BASIS_REASON_BELOW_RESERVE if below else None
+    amounts = {"depot": _whole(ccy, depot), "reserve": _whole(ccy, reserve),
+               "rest": _whole(ccy, max(0, depot - reserve)), "strategy": _whole(ccy, strategy)}
+    key = grund or terms.DEPOT_BASIS_APPLIED
+    return {**out, "status": terms.DEPOT_BASIS_APPLIED, "grund": grund,
+            "hinweis": terms.DEPOT_BASIS_TEXTS[key].format(**amounts),
+            "erlaeuterung": terms.DEPOT_BASIS_DETAIL_TEXTS[key].format(**amounts),
+            "depot_basis_rappen": depot, "zeilen": rows}
+
+
+def _apply_depot_check_basis(result: dict, ta, target_bucket_rappen: Mapping, depot_rappen, currency: str) -> None:
+    basis = None if result.get("soll_ausgeblendet") else depot_check_basis(
+        ta, target_bucket_rappen, result["buckets"], depot_rappen, result.get("ist_bewertung_status"), currency)
+    rows = (basis or {}).pop("zeilen", None) or {}
+    result["depot_basis"] = basis
+    for bucket, info in result["buckets"].items():
+        info["depot_basis"] = rows.get(bucket)
+
+
+def fixed_reserve_notes(buckets: Mapping, currency: str) -> list[str]:
+    """H-310b / H-318b P1-6: Punktband als Frankenbetrag erklaert -- verlangt,
+    gehalten und Differenz in der Mandatswaehrung auf den Rappen (P2-6: keine
+    ganzen Franken neben einer Rappendifferenz), geprueft mit Toleranz +/- 1
+    (core.band_rule). EINE Textquelle fuer App (``band_hinweise``) und PDF."""
+    ccy = str(currency or "CHF").upper()
+    notes = []
+    for bucket in BUCKET_LABELS:
+        item = (buckets or {}).get(bucket) or {}
+        reserve = item.get("band_fixed_reserve_rappen")
+        if not item.get("band_fixed_label") or reserve is None or item.get("in_band") is None:
+            continue
+        held = int(item.get("ist_rappen") or 0)
+        gap = held - int(reserve)
+        sign = "+" if gap > 0 else "−" if gap < 0 else ""
+
+        def exact(minor: int) -> str:
+            return f"{ccy} " + f"{minor // 100:,}".replace(",", "'") + f".{minor % 100:02d}"
+        notes.append(
+            f"{item.get('label') or BUCKET_LABELS[bucket]}: {item['band_fixed_label']} (Reservebetrag der "
+            f"Strategie) {exact(int(reserve))}, gehalten {exact(held)}, Differenz "
+            f"{sign}{exact(abs(gap))} – {'im Band' if item.get('in_band') else 'ausserhalb'}. "
+            f"Geprüft wird der Betrag (Toleranz ± {ccy} 1.00); die Prozentangaben sind gerundete Quoten."
+        )
+    return notes
+
+
+def _whole(ccy: str, minor) -> str:
+    return format_amount_minor(int(minor or 0), ccy)
+
+
 def _mandate_currency(mandate) -> str:
     return str(getattr(mandate, "base_currency", None) or "CHF").upper()
 
 
-def _incomplete_valuation_note(result: dict, mandate, valued_rappen: int) -> str:
+def _incomplete_valuation_note(result: dict) -> str:
     """H-306 AUD-DC-09: Kundenhinweis statt "IST aus Zielbetraegen" -- das
-    Depot ist erfasst, aber nicht jeder Titel hat einen belegten Wert."""
-    count = int(result.get("fremdbestand_nicht_bewertbar") or 0)
-    return (
-        f"Depot nicht vollständig bewertet: {count} Titel ohne belegten Wert, bewerteter "
-        f"Teilbestand {_amount_text(_mandate_currency(mandate), valued_rappen)}. Quoten, "
-        "Abweichungen und Konzentration sind erst mit vollständiger Bewertung beurteilbar."
-    )
+    Depot ist erfasst, aber nicht jeder Titel hat einen belegten Wert.
+    C-H333-08: nur Anzahl und Grund; der bewertete Teilbestand ist kein
+    Kundenwert (er bleibt intern in ``bewerteter_teilbestand_rappen``)."""
+    return incomplete_valuation_text(int(result.get("fremdbestand_nicht_bewertbar") or 0))
+
+
+def _exposure_assignment_of(result: dict, dim: str) -> dict[str, int]:
+    """C-H333-09: ungerundete Abdeckung; fehlt sie (Altdaten), die Untergrenze
+    aus den gerundeten bps -- nie die gerundete Quote als Schranke."""
+    exact = (result.get("exposure_zuordnung") or {}).get(dim)
+    if exact and int(exact.get("gesamt") or 0) > 0:
+        return {"zugeordnet": int(exact["zugeordnet"]), "gesamt": int(exact["gesamt"])}
+    # Wie bisher: zugeordnet = 10000 - «nicht zugeordnet» (gerundete bp der IST-Verteilung).
+    open_bps = int((result.get(f"{dim}_exposure_bps") or {}).get(UNASSIGNED_EXPOSURE_KEY, 0) or 0)
+    return assignment_from_coverage_bps(10000 - open_bps)
+
+
+def _exposure_has_open_part(result: dict, dim: str) -> bool:
+    exact = (result.get("exposure_zuordnung") or {}).get(dim)
+    if exact and int(exact.get("gesamt") or 0) > 0:
+        return int(exact["zugeordnet"]) < int(exact["gesamt"])
+    return int(result.get(f"{dim}_exposure_coverage_bps") or 0) < 10000
+
+
+def _open_share_text(result: dict, dim: str) -> str:
+    shown = f"{(10000 - int(result.get(f'{dim}_exposure_coverage_bps') or 0)) / 100:.1f} %"
+    return EXPOSURE_OPEN_SHARE_BELOW_TEXT if shown == "0.0 %" else shown
 
 
 def _wealth_basis_reconciliation(basis: dict, currency: str) -> list[str]:
@@ -717,12 +1570,31 @@ def wealth_basis_breakdown(db: Session, mandate: Mandate, result: Mapping) -> li
         lines.append(f"Veränderung seit Berechnung der Strategie: {'+' if diff > 0 else '−'}{amount(abs(diff))}")
     depot = basis.get("depotwert_ist_rappen")
     if depot is not None and depot_rows:
-        diff = int(depot) - depot_recorded
-        lines.append(
-            f"Depotwert IST {amount(depot)} = erfasster Depot-Vermögenswert {amount(depot_recorded)} "
-            f"{'+' if diff >= 0 else '−'} Bewertungsdifferenz {amount(abs(diff))} (Stück × Kurs × FX heute)"
-        )
+        lines.extend(_depot_value_reconciliation(int(depot), depot_recorded, result, amount))
     return lines
+
+
+def _depot_value_reconciliation(depot: int, depot_recorded: int, result: Mapping, amount) -> list[str]:
+    """H-318b P1-3: Depotwert IST gegen den erfassten Depot-Vermoegenswert.
+    Ohne Titel mit 0 ist die ganze Differenz Bewertung (Stueck x Kurs x FX
+    heute). Zaehlen Titel der Empfehlung ohne erfassten Bestand mit 0, steckt
+    ihr Wert im erfassten Depot-Vermoegenswert, aber in keinem Titel: die
+    Differenz heisst dann «nicht durch erfasste Titel belegt» und nennt beide
+    Ursachen -- eine Frankenaufteilung braeuchte einen Wert je Titel, den es
+    ohne Bestand nicht gibt (keine erfundene Zahl). Die Gleichung geht auf."""
+    diff = depot - depot_recorded
+    sign = "+" if diff >= 0 else "−"
+    zero = list(result.get("empfehlung_ohne_bestand") or [])
+    if not zero or diff >= 0:
+        return [f"Depotwert IST {amount(depot)} = erfasster Depot-Vermögenswert {amount(depot_recorded)} "
+                f"{sign} Bewertungsdifferenz {amount(abs(diff))} (Stück × Kurs × FX heute)"]
+    return [
+        f"Depotwert IST {amount(depot)} = erfasster Depot-Vermögenswert {amount(depot_recorded)} "
+        f"− nicht durch erfasste Titel belegt {amount(abs(diff))}",
+        f"davon {len(zero)} Titel der Empfehlung ohne erfassten Bestand (mit 0 gezählt, Wert nicht "
+        "erfasst) und die Bewertungsdifferenz der erfassten Titel (Stück × Kurs × FX heute); "
+        "getrennt bezifferbar erst mit erfasstem Bestand je Titel",
+    ]
 
 
 #: H-306 AUD-DC-05: Quelle der Umschlagsbasis.
@@ -852,15 +1724,24 @@ def valued_turnover_basis(db: Session, mandate: Mandate, run) -> dict:
         return {**not_disclosable, "grund": _cost_disclosure.TURNOVER_GROUND_NOT_RECORDED}
     if run is not None and basis.get("recommendation_run_id") != str(getattr(run, "id", "")):
         return {**not_disclosable, "grund": _cost_disclosure.TURNOVER_GROUND_OTHER_RUN}
-    if (basis.get("status") == _cost_disclosure.TURNOVER_BASIS_NOT_DISCLOSABLE
-            and basis.get("kein_bestand_erfasst") and not _advisory_depot_recorded(db, mandate)):
-        # Neugeld: weder Bestand noch Titel ausserhalb der Empfehlung noch ein
-        # Wertschriftendepot im Beratungsvermoegen -- es gibt nichts zu
-        # bewerten; die Kaeufe der Erstumsetzung sind der ganze Umschlag.
-        # Mit erfasstem Depot ohne Bestand bleibt es «nicht ausweisbar»
-        # (dieselbe Regel wie die Handelsliste, HANDOFF-NEWMONEY).
-        return _cost_disclosure.initial_turnover_basis(run)
+    # H-318b P0: die Erstumsetzung (Neugeld ohne Depot) entscheidet
+    # compute_depot_check selbst (_is_initial_investment) -- dieselbe Basis wie
+    # im Depotcheck-PDF.
     return dict(basis)
+
+
+def _is_initial_investment(db: Session, mandate: Mandate, basis: dict | None, depot_value,
+                           prefetched=None) -> bool:
+    """Neugeld: weder Bestand noch Titel ausserhalb der Empfehlung noch ein
+    Wertschriftendepot im Beratungsvermoegen -- es gibt nichts zu bewerten.
+    Mit erfasstem Depot ohne Bestand bleibt es «Obergrenze» bzw. «nicht
+    ausweisbar» (dieselbe Regel wie die Handelsliste, HANDOFF-NEWMONEY)."""
+    if not basis or basis.get("status") != _cost_disclosure.TURNOVER_BASIS_NOT_DISCLOSABLE \
+            or not basis.get("kein_bestand_erfasst") or depot_value:
+        return False
+    if prefetched is not None and len(prefetched) >= 6 and not prefetched[3]:
+        return True  # Lauf-Abfrage: kein Depot mit Wert im Beratungsvermoegen (keine Abfrage)
+    return not _advisory_depot_recorded(db, mandate)
 
 
 def _advisory_depot_recorded(db: Session, mandate: Mandate) -> bool:
@@ -1083,9 +1964,14 @@ def external_holdings_valuation(db: Session, mandate: Mandate, run, *, convert=N
 def _recommendation_titles_counted_zero(positions_with_products, held_amounts: Mapping[str, int] | None,
                                         *, snapshot: bool) -> list[str]:
     """K3 / N-937-02: Titel der Empfehlung, die bei erfasstem Fremdbestand
-    ohne erfassten Bestand mit 0 zaehlen (Reihenfolge der Empfehlung, ohne Doppel)."""
+    ohne erfassten Bestand mit 0 zaehlen (ohne Doppel). H-318b P2-4: Reihenfolge
+    der Empfehlung nach Zielbetrag absteigend, dann Name -- live und im Snapshot
+    gleich (vorher Abfrage- bzw. Produkt-ID-Reihenfolge)."""
     names: list[str] = []
-    for rec_pos, prod in positions_with_products:
+    ordered = sorted(positions_with_products, key=lambda pair: (
+        -_safe_int(getattr(pair[0], "target_amount_rappen", 0)),
+        " ".join(str(getattr(pair[1], "product_name", "") or "").split())))
+    for rec_pos, prod in ordered:
         if not snapshot and str(rec_pos.id) in (held_amounts or {}):
             continue
         if _safe_int(getattr(rec_pos, "current_amount_rappen", 0)) > 0:
@@ -1239,7 +2125,7 @@ def _position_amount(rec_pos, held_amounts: Mapping[str, int], *, depot_recorded
 
 def _load_positions(
     db: Session, mandate: Mandate, held_amounts: Mapping[str, int] | None = None, *, latest_run=False,
-    depot_recorded: bool = False,
+    depot_recorded: bool = False, soll_pairs: list | None = None,
 ) -> tuple[list[tuple[RecommendationPosition, Product]], list[tuple[WealthPosition, str]], int]:
     """Sprint U-39 (2026-06-06): Laedt Holdings + berechnet total_rappen.
 
@@ -1269,6 +2155,8 @@ def _load_positions(
             prod = products_map.get(rec_pos.product_id)
             if prod is None:
                 continue
+            if soll_pairs is not None:  # H-314 W4-1: alle Laufpositionen fuer das SOLL
+                soll_pairs.append((rec_pos, prod))
             # KN4-B / EXT-01: Holding-Bestand (Live-Bewertung) vor current_amount,
             # Rueckfall auf target_amount nur ohne jeden erfassten Bestand.
             current_amount = _position_amount(rec_pos, held_amounts or {}, depot_recorded=depot_recorded)
@@ -1311,11 +2199,14 @@ def _load_positions(
 
 
 _DIMENSION_PLURAL = {"country": "Länder", "sector": "Sektoren", "currency": "Währungen"}
+#: H-318b P1-4: Bezug der Kennzahl-Hinweise ohne erfassten Bestand (IST = Zielbetraege).
+DERIVED_BASIS_TEXT = "auf Basis der Empfehlung (kein Depotbestand erfasst)"
 
 
 def stale_inputs_cause_text(result: dict | None) -> str | None:
-    """H-310 «bfs»: konkreter Veraltet-Grund aus dem Depot-Check (nur der
-    Tafelgrund hat einen eigenen Text), sonst None = bisheriger Hinweis."""
+    """H-310 «bfs» / H-318b P1-1/P1-2: konkreter Veraltet-Grund aus dem
+    Depot-Check (Sterbetafel, Wechselkurs mit Waehrung, Berechnungsgrundlage,
+    Policy nicht mehr aktuell), sonst None = bisheriger Hinweis (Eingaben)."""
     cause = (result or {}).get("target_allocation_inputs_stale_cause")
     return (cause.get("text") or None) if isinstance(cause, dict) else None
 
@@ -1344,40 +2235,49 @@ def _aggregate_warnings(result: dict) -> None:
 
     if result.get("ist_bewertung_status") == IST_STATUS_INCOMPLETE:
         return  # H-306 AUD-DC-09: keine Kennzahl-Hinweise aus einem Teilbestand
+    if result.get("ist_teilweise_abgeleitet") and not result.get("ist_basiert_auf_soll"):
+        return  # H-318b P1-4: gemischt aus Bestand und Zielbetraegen -- weder Depot noch Empfehlung
+    # H-318b P1-4: ohne erfassten Bestand (IST = Zielbetraege, z. B. Erstanlage)
+    # gibt es kein Depot -- die Kennzahlen beschreiben die Empfehlung.
+    of_whole = "der Empfehlung (kein Depotbestand erfasst)" if result.get("ist_basiert_auf_soll") else "des Depots"
+    basis = f" {DERIVED_BASIS_TEXT}" if result.get("ist_basiert_auf_soll") else ""
     hhi = result["concentration_hhi"]
     if hhi["country"] > _HHI_COUNTRY_WARNING_THRESHOLD:
         result["warnings"].append(
             # KN6 / N-917R5-03: Kundentext statt «Single-Country-dominiert».
             # H-306 AUD-DC-12: dieselbe Stufe wie PDF und App.
-            f"Erhöhte Länder-Konzentration (Herfindahl-Index {hhi['country']}; "
+            f"Erhöhte Länder-Konzentration{basis} (Herfindahl-Index {hhi['country']}; "
             f"über {_HHI_COUNTRY_WARNING_THRESHOLD} dominiert ein einzelnes Land)"
         )
     if hhi["sector"] > _HHI_SECTOR_WARNING_THRESHOLD:
         result["warnings"].append(
-            f"Erhöhte Sektor-Konzentration (Herfindahl-Index {hhi['sector']}; "
+            f"Erhöhte Sektor-Konzentration{basis} (Herfindahl-Index {hhi['sector']}; "
             f"über {_HHI_SECTOR_WARNING_THRESHOLD} wenig diversifiziert)"
         )
     if hhi["top_positions"] > _HHI_TOP_POSITIONS_WARNING_THRESHOLD:
         top_3_weight = sum(p["weight_bps"] for p in result["top_positions"][:3])
         result["warnings"].append(
-            f"Top-3-Positionen = {top_3_weight/100:.1f}% des Depots (Konzentrations-Risiko)"
+            f"Top-3-Positionen = {top_3_weight/100:.1f}% " + (
+                "der Empfehlung (Konzentrations-Risiko; kein Depotbestand erfasst)"
+                if result.get("ist_basiert_auf_soll") else "des Depots (Konzentrations-Risiko)")
         )
     if result["liquidity_profile"]["illiquid_bps"] > _ILLIQUID_WARNING_THRESHOLD_BPS:
         result["warnings"].append(
-            f"Illiquider Anteil = {result['liquidity_profile']['illiquid_bps']/100:.1f}% "
+            f"Illiquider Anteil{basis} = {result['liquidity_profile']['illiquid_bps']/100:.1f}% "
             f"(>{_ILLIQUID_WARNING_THRESHOLD_BPS//100}%)"
         )
     if result["liquidity_profile"]["unknown_bps"] > _UNKNOWN_LIQUIDITY_WARNING_THRESHOLD_BPS:
         result["warnings"].append(
             f"Liquiditäts-Einstufung unklar für "
-            f"{result['liquidity_profile']['unknown_bps']/100:.1f}% des Depots "
+            f"{result['liquidity_profile']['unknown_bps']/100:.1f}% {of_whole} "
             f"(>{_UNKNOWN_LIQUIDITY_WARNING_THRESHOLD_BPS//100}%) -- Produkt-/"
             "Positions-Metadaten pflegen, verdeckte Illiquidität kann "
             "andernfalls unerkannt bleiben."
         )
 
     # Bandbreiten-Verstoesse
-    for bucket_info in result["buckets"].values():
+    shown = ((result.get("ist_anzeige") or {}).get("zeilen")) or {}
+    for bucket_key, bucket_info in depot_check_view(result["buckets"]).items():  # H-318b: wie die Tabelle
         if bucket_info.get("in_band") is False:
             ist_pct = bucket_info["ist_bps"] / 100
             band_text = (
@@ -1395,11 +2295,13 @@ def _aggregate_warnings(result: dict) -> None:
                     f"{_amount_text(ccy, reserve, whole=True)} (Toleranz ± {ccy} 1)."
                 )
                 continue
+            # H-318b P2-2: derselbe Anteil wie in der Tabelle (eine Anzeige je Position).
+            ist_text = shown.get(bucket_key, {}).get("anteil_text", "").replace(" %", "%") or f"{ist_pct:.1f}%"
             result["warnings"].append(
                 f"{bucket_info['label']} ausserhalb Toleranzband: "
-                f"{ist_pct:.1f}% (Band: {band_text})" if not fixed else
+                f"{ist_text} (Band: {band_text})" if not fixed else
                 f"{bucket_info['label']} weicht von der Zielquote ab: "
-                f"{ist_pct:.1f}% ({fixed} {bucket_info['band_min_bps']/100:.1f}%)"
+                f"{ist_text} ({fixed} {bucket_info['band_min_bps']/100:.1f}%)"
             )
 
     # Drift-Warnings fuer Country/Sector/Currency-Einzelpositionen.
@@ -1412,14 +2314,18 @@ def _aggregate_warnings(result: dict) -> None:
     # Handlungsbedarfs. Jetzt: ALLE Ausreisser pro Dimension, absteigend
     # nach Betrag sortiert.
     # H-306 AUD-DC-01: Abdeckung offenlegen statt hochrechnen.
+    # C-H333-09: offen ist ein Teil, sobald ein Betrag ohne Zuordnung bleibt
+    # (ungerundet); eine Quote, die auf 0.0 % rundet, heisst «unter 0.1 %».
     open_parts = [
-        f"{label} {(10000 - int(result.get(f'{dim}_exposure_coverage_bps') or 0)) / 100:.1f} %"
+        f"{label} {_open_share_text(result, dim)}"
         for label, dim in (("Länder", "country"), ("Sektoren", "sector"), ("Währungen", "currency"))
-        if result.get(f"{dim}_exposure_bps") and int(result.get(f"{dim}_exposure_coverage_bps") or 0) < 10000
+        if result.get(f"{dim}_exposure_bps") and _exposure_has_open_part(result, dim)
     ]
     if open_parts:
         result["warnings"].append(
-            "Ohne Zuordnung (Anteil am Depot): " + ", ".join(open_parts)
+            ("Ohne Zuordnung (Anteil an der Empfehlung, kein Depotbestand erfasst): "
+             if result.get("ist_basiert_auf_soll") else "Ohne Zuordnung (Anteil am Depot): ")
+            + ", ".join(open_parts)
             + ". Konzentration und Abweichungen dieser Dimensionen beziehen sich nur auf den zugeordneten Teil."
         )
     for dimension_label, dim in (("Land", "country"), ("Sektor", "sector"), ("Währung", "currency")):
@@ -1434,9 +2340,12 @@ def _aggregate_warnings(result: dict) -> None:
         # gegen eine Empfehlung mit Laender-Daten: kein «Unterhang CH».)
         ist_open = int((result.get(f"{dim}_exposure_bps") or {}).get(UNASSIGNED_EXPOSURE_KEY, 0) or 0)
         soll_open = int((result.get(f"soll_{dim}_exposure_bps") or {}).get(UNASSIGNED_EXPOSURE_KEY, 0) or 0)
-        if 10000 - ist_open < EXPOSURE_STATEMENT_MIN_COVERAGE_BPS:
+        # C-H333-09: Schwelle aus den ungerundeten Betraegen (79'999 von
+        # 100'000 ist «unter 80 %», auch wenn die bps auf 8000 runden).
+        assignment = _exposure_assignment_of(result, dim)
+        if not coverage_reaches_statement_minimum(assignment):
             # H-310b A2: zu wenig zugeordnet -- keine Gewichtsaussage, mit Grund.
-            result["warnings"].append(coverage_too_low_note(_DIMENSION_PLURAL[dim], 10000 - ist_open))
+            result["warnings"].append(coverage_block_note(_DIMENSION_PLURAL[dim], assignment))
             continue
 
         def _proven(value: int) -> bool:
@@ -1458,8 +2367,12 @@ def _aggregate_warnings(result: dict) -> None:
             )
 
 
+_LOAD_CURRENT_TA = object()
+
+
 def compute_depot_check(
     db: Session, mandate: Mandate, *, holdings_snapshot: Mapping | None = None,
+    current_ta: Any = _LOAD_CURRENT_TA,
 ) -> dict:
     """Liefert eine vollständige Depot-Check-Analyse für einen Mandanten.
 
@@ -1494,7 +2407,9 @@ def compute_depot_check(
             db, mandate, holdings_snapshot,
         )
         external_items = _snapshot_external_items(holdings_snapshot)
+        soll_pairs = list(positions_with_products)  # Snapshot: alle Laufprodukte (auch ungehalten)
     else:
+        soll_pairs = []
         try:
             # KN4-B / EXT-01: dieselbe Bestandsquelle wie das Live-Rebalancing.
             run, run_has_holdings, external_prefetched = _select_latest_run_holdings_external(db, mandate)
@@ -1506,7 +2421,7 @@ def compute_depot_check(
             depots = _external_depots(db, mandate, external_prefetched)
             depot_recorded = any(external_rule.parse_items(raw) for _id, raw in depots)
             positions_with_products, wealth_only_positions, total_rappen = _load_positions(
-                db, mandate, held_amounts, latest_run=run, depot_recorded=depot_recorded)
+                db, mandate, held_amounts, latest_run=run, depot_recorded=depot_recorded, soll_pairs=soll_pairs)
             # N-937-04: Doppel-Pruefung gegen die bereits geladenen Produkte des Laufs
             # (bei erfasstem Depot sind alle Positionen mit Produkt geladen) -- keine Abfrage.
             external = external_holdings_valuation(
@@ -1557,7 +2472,7 @@ def compute_depot_check(
             result["warnings"].append(unvalued_message(external_items))
             result["total_advisory_wealth_rappen"] = None  # H-306 AUD-DC-09: kein Depotwert
             result["ist_bewertung_status"] = IST_STATUS_INCOMPLETE
-            result["ist_bewertung_hinweis"] = _incomplete_valuation_note(result, mandate, 0)
+            result["ist_bewertung_hinweis"] = _incomplete_valuation_note(result)
             result["bond_credit_quality"] = _credit_quality_unavailable(ReasonCode.STRESS_EXPOSURE_NOT_VALUED.value)
             result["tracking_error_exante"] = _tracking_error_unavailable(ReasonCode.STRESS_EXPOSURE_NOT_VALUED.value)
             return result
@@ -1578,6 +2493,7 @@ def compute_depot_check(
     position_rating: dict[str, str] = {}
     subclass_hy_unrated = 0
     position_records_for_top: list[dict] = []
+    stress_ist: list[dict] = []  # H-314 W4-1: Positionen fuer die Faktorschocks (IST)
     ter_weighted_sum = 0
     duration_weighted_sum = 0
     esg_weighted_sum = 0
@@ -1619,17 +2535,7 @@ def compute_depot_check(
         # PO-06 (Audit 2026-11): Exposure aus den Produktdaten (gepflegtes
         # JSON, sonst Absicherungs-Kennzeichen + Produktwaehrung); der
         # Sub-Klassen-Proxy nur, wenn Produktdaten fehlen. Herkunft je Position.
-        position_currency_exp[rec_pos.id], currency_source = currency_exposure_with_source(
-            getattr(prod, "currency_exposure_json", None),
-            getattr(prod, "sub_asset_class", None),
-            product_currency=getattr(prod, "currency", None),
-            product_name=getattr(prod, "product_name", None),
-            product_type=getattr(prod, "product_type", None),
-            # N-856-1: kuenftiges Stammdatenfeld (P1), dreiwertig; fehlt es
-            # (heute immer), gilt None = unbekannt -> Namens-Heuristik/Proxy.
-            is_hedged=getattr(prod, "is_hedged", None),
-            hedge_currency=getattr(prod, "hedge_currency", None),
-        )
+        position_currency_exp[rec_pos.id], currency_source = _product_currency_exposure(prod)
         position_currency_source[rec_pos.id] = currency_source
         if _bucket_key_from_product(prod) == "bonds":  # W4-6: auch fuer den SOLL-Vergleich
             position_rating[rec_pos.id] = _credit_rating_class(prod)
@@ -1664,9 +2570,11 @@ def compute_depot_check(
         if ter is not None:
             ter_weighted_sum += ter * amount
             covered_amount += amount
-        duration = _safe_int(getattr(prod, "duration_years_x10", 0))
-        if duration > 0:
-            duration_weighted_sum += duration * amount
+        # H-314 W4-1: NULL = fehlt, 0 = gueltige Duration (Geldmarkt, Floater);
+        # Bezug sind die Obligationen (eine Duration auf Aktien verduennte sonst).
+        duration = getattr(prod, "duration_years_x10", None)
+        if bucket == "bonds" and duration is not None:
+            duration_weighted_sum += _safe_int(duration) * amount
             duration_covered_amount += amount
         esg = _safe_int(getattr(prod, "esg_score_x10", 0))
         if esg > 0:
@@ -1674,6 +2582,9 @@ def compute_depot_check(
             esg_covered_amount += amount
         tier = _product_liquidity_tier(prod, bucket)
         liquidity_buckets[tier] += amount
+        stress_ist.append(position_from_product(
+            rec_pos.id, getattr(prod, "product_name", None), amount, bucket, prod,
+            position_currency_exp[rec_pos.id], position_rating.get(rec_pos.id)))
 
     if external_items:
         _apply_external_items(result, external_items, total_rappen, bucket_amounts_rappen,
@@ -1692,6 +2603,8 @@ def compute_depot_check(
             (position_country_exp[key], position_sector_exp[key],
              position_currency_exp[key]) = _exposures_without_product_data(item["bucket"], item.get("currency"))
             position_currency_source[key] = CURRENCY_SOURCE_EXTERNAL_TRADING_CURRENCY
+            stress_ist.append(position_without_product(
+                key, item.get("label"), int(amount), item["bucket"], position_currency_exp[key]))
 
     # Fallback aus WealthPositions (kein Produkt → keine Exposure-Tiefe)
     for wp, bucket, amount in wealth_only_positions:  # amount in Mandatswaehrung (N-913-04)
@@ -1702,6 +2615,8 @@ def compute_depot_check(
             (position_country_exp[key], position_sector_exp[key],
              position_currency_exp[key]) = _exposures_without_product_data(bucket, getattr(wp, "currency", None))
             position_currency_source[key] = CURRENCY_SOURCE_WEALTH_POSITION
+            stress_ist.append(position_without_product(
+                key, getattr(wp, "label", None), int(amount), bucket, position_currency_exp[key]))
         bucket_amounts_rappen[bucket] = bucket_amounts_rappen.get(bucket, 0) + amount
         weight_bps = int(round(amount / total_rappen * 10000))
         position_records_for_top.append({
@@ -1718,8 +2633,10 @@ def compute_depot_check(
         tier = _wealth_position_liquidity_tier(wp, bucket)
         liquidity_buckets[tier] += amount
 
-    # 4. Bucket-Drift gegen TargetAllocation (Soll)
-    ta = (
+    # 4. Bucket-Drift gegen TargetAllocation (Soll). ``current_ta``: bereits
+    # geladene aktuelle Soll-Allokation (Beratungsbericht, call-scoped Cache,
+    # gleicher Filter); sonst wird sie hier geladen.
+    ta = current_ta if current_ta is not _LOAD_CURRENT_TA else (
         db.query(TargetAllocation)
         .filter(
             TargetAllocation.mandate_id == mandate.id,
@@ -1767,8 +2684,10 @@ def compute_depot_check(
         ist_bps = int(round(amount_rappen / total_rappen * 10000)) if total_rappen > 0 else 0
         fixed_reserve_rappen = None
         soll_bps = 0
-        band_min_bps = 0
-        band_max_bps = 0
+        # H-318b P2-9: ohne Soll-Allokation gibt es keine Grenze (None), nie
+        # 0/0 -- das hiesse nach core/band_rule.py «Obergrenze 0».
+        band_min_bps = None
+        band_max_bps = None
         in_band = None  # ohne Soll-Allokation: nicht bewertbar
         if ta is not None:
             soll_bps = _safe_int(getattr(ta, f"target_{bucket}_bps", 0))
@@ -1782,8 +2701,8 @@ def compute_depot_check(
                 fixed_reserve_rappen = target_bucket_rappen[bucket]
             in_band = None if (result.get("ist_basiert_auf_soll") or result.get("ist_teilweise_abgeleitet")
                                or result.get("fremdbestand_nicht_bewertbar")) \
-                else in_band_measured(ist_bps, raw_min, raw_max, current_rappen=amount_rappen,
-                                      reserve_rappen=fixed_reserve_rappen)  # H-310b: Punktband in CHF
+                else in_band_amount(amount_rappen, total_rappen, raw_min, raw_max,
+                                    reserve_rappen=fixed_reserve_rappen)  # H-318b: ungerundet; H-310b: Punktband in CHF
         result["buckets"][bucket] = {
             "label": BUCKET_LABELS[bucket],
             "ist_bps": ist_bps,
@@ -1821,6 +2740,7 @@ def compute_depot_check(
                              ("currency", position_currency_exp)):
             result[f"{dim}_exposure_bps"] = aggregate_exposures(position_weights, exp_map)
             result[f"{dim}_exposure_coverage_bps"] = exposure_coverage_bps(result[f"{dim}_exposure_bps"])
+            result["exposure_zuordnung"][dim] = exposure_assignment(position_weights, exp_map)
         # PO-06: Herkunft des Waehrungs-Exposures (Anteil am Depot je Quelle, bps).
         source_amounts: dict[str, int] = {}
         for pos_id, amount in position_weights.items():
@@ -1877,6 +2797,7 @@ def compute_depot_check(
                    and _safe_int(getattr(rec_pos, "target_amount_rappen", 0)) > 0}
     result["equity_share_bps"] = int(round(sum(equity_ist.values()) / total_rappen * 10000))
     result["equity_sector_exposure_bps"] = aggregate_exposures(equity_ist, position_sector_exp)
+    result["exposure_zuordnung"]["equity_sector"] = exposure_assignment(equity_ist, position_sector_exp)
     result["soll_equity_sector_exposure_bps"] = aggregate_exposures(equity_soll, position_sector_exp)
     if result["soll_ausgeblendet"]:
         result["soll_equity_sector_exposure_bps"] = {}
@@ -1914,6 +2835,7 @@ def compute_depot_check(
 
     # 7. Top-Positionen (sortiert nach amount, top 10)
     position_records_for_top.sort(key=lambda p: -p["amount_rappen"])
+    all_position_records = list(position_records_for_top)
     result["top_positions"] = position_records_for_top[:10]
 
     # 8. Fund-Characteristics
@@ -1933,7 +2855,7 @@ def compute_depot_check(
     result["bewerteter_teilbestand_rappen"] = total_rappen
     if result.get("fremdbestand_nicht_bewertbar"):
         _withhold_partial_ist(result)
-        result["ist_bewertung_hinweis"] = _incomplete_valuation_note(result, mandate, total_rappen)
+        result["ist_bewertung_hinweis"] = _incomplete_valuation_note(result)
     elif result.get("ist_basiert_auf_soll") or result.get("ist_teilweise_abgeleitet"):
         result["ist_bewertung_status"] = IST_STATUS_DERIVED
     else:
@@ -1945,9 +2867,15 @@ def compute_depot_check(
         {key: amount for key, amount in position_weights.items() if position_bucket.get(key) == "bonds"},
         {rec_pos.id: _safe_int(getattr(rec_pos, "target_amount_rappen", 0))
          for rec_pos, prod in positions_with_products if rec_pos.id in position_rating},
-        position_rating, subclass_hy_unrated,
+        position_rating, subclass_hy_unrated, _mandate_currency(mandate),
     )
     result["warnings"].extend(result["bond_credit_quality"]["hinweise"])
+    result["hypothetical_stress"] = _hypothetical_stress_block(
+        result, mandate, stress_ist, soll_pairs, position_currency_exp, position_rating)
+    result["fund_characteristics"]["duration_coverage_bps"] = (
+        ((result["hypothetical_stress"].get("ist") or {}).get("coverage") or {}).get("duration_coverage_bps"))
+    result["fund_characteristics"]["duration_coverage_text"] = duration_coverage_text(
+        result["fund_characteristics"]["duration_coverage_bps"])
     valuation_run = db.get(RecommendationRun, valuation_run_id) if valuation_run_id else None
     result["tracking_error_exante"] = _tracking_error_block(
         db, result, ta, getattr(valuation_run, "capital_market_assumptions_id", None),
@@ -1965,8 +2893,33 @@ def compute_depot_check(
             result, turnover_pairs, source=TURNOVER_SOURCE_LIVE, as_of=_date.today().isoformat(),
             run_id=valuation_run_id)
     if (result["umschlagsbasis"] or {}).get("grund") == _cost_disclosure.TURNOVER_GROUND_NOT_RECORDED:
-        result["umschlagsbasis"] = upper_bound_turnover_basis(
-            result["umschlagsbasis"], turnover_pairs, _advisory_depot_value(db, mandate, depot_value_prefetched))
+        depot_value = _advisory_depot_value(db, mandate, depot_value_prefetched)
+        result["umschlagsbasis"] = upper_bound_turnover_basis(result["umschlagsbasis"], turnover_pairs, depot_value)
+        if holdings_snapshot is None and _is_initial_investment(
+                db, mandate, result["umschlagsbasis"], depot_value, depot_value_prefetched):
+            # H-318b P0: Erstanlage ohne Depot -- die Kaeufe der Erstumsetzung
+            # sind der ganze Umschlag. EINE Quelle fuer Depotcheck-PDF,
+            # Kostenausweis und Kundeninformation (valued_turnover_basis).
+            result["umschlagsbasis"] = _cost_disclosure.initial_turnover_basis(
+                SimpleNamespace(id=valuation_run_id))
+    # H-318b (A318b2): Depotbasis des Depotchecks in eigenen Feldern, erst nach
+    # dem Entscheid ueber die Bewertung (Teilbestand/abgeleitet: nur der Grund).
+    _apply_depot_check_basis(result, ta, target_bucket_rappen, total_rappen, _mandate_currency(mandate))
+    # H-318b P2-2: gerundete Anzeige der IST-Tabelle (Summe exakt), nur mit Bestand;
+    # P2-3: die Positionen auf den Wert ihrer Klasse apportioniert.
+    result["ist_anzeige"] = (ist_bucket_display(depot_check_view(result["buckets"]), total_rappen)
+                             if result["ist_bewertung_status"] == IST_STATUS_COMPLETE else None)
+    if result["ist_anzeige"] is not None:
+        label_bucket = {label: key for key, label in BUCKET_LABELS.items()}
+        shown = ist_position_display(
+            result["ist_anzeige"], all_position_records,
+            lambda rec: position_bucket.get(rec["position_id"]) or label_bucket.get(rec.get("asset_class")))
+        result["ist_anzeige"]["positionen"] = {
+            str(rec["position_id"]): shown[str(rec["position_id"])]
+            for rec in result["top_positions"] if str(rec["position_id"]) in shown}
+    basis = result["depot_basis"] or {}
+    basis_notes = [text for text in (basis.get("hinweis"), basis.get("erlaeuterung")) if text]
+    result["band_hinweise"] = basis_notes + fixed_reserve_notes(result["buckets"], _mandate_currency(mandate))
     # Sprint U-39 (2026-06-06): Warnings-Aggregation extrahiert.
     _aggregate_warnings(result)
     return result

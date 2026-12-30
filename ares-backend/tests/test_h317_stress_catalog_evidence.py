@@ -69,7 +69,10 @@ def test_every_cell_names_proxy_source_and_quality():
             for b in B:
                 cell = e["sources"][b]
                 assert cell["source"].startswith("H-317 "), (sid, b)
-                assert cell["source_quality"] in ("primary", "secondary"), (sid, b)
+                assert cell["source_quality"] in ("primary", "secondary", "assumption"), (sid, b)
+                # Codex C-H333-03: ein nicht belegter Ersatzwert ist nie ein Beleg.
+                unproven = "nicht belegbar" in (cell.get("note") or "") or "belegbar" in cell["source"]
+                assert (cell["source_quality"] == "assumption") is unproven, (sid, b, cell)
                 proxy = cell["proxy"]
                 assert proxy["currency"] == STRESS_CATALOG_CURRENCY[b] and proxy["hedged"] is False
                 assert proxy["window"], (sid, b)
@@ -84,6 +87,7 @@ def test_decisions_gold_liquidity_1973_and_covid_windows():
     assert (st[0]["alternatives"], st[1]["alternatives"]) == (7296, 6615)
     assert st[0]["sources"]["alternatives"]["source_quality"] == "secondary"
     assert st[0]["liquidity"] == 0 and "nicht belegbar" in st[0]["sources"]["liquidity"]["note"]
+    assert st[0]["sources"]["liquidity"]["source_quality"] == "assumption"  # Codex C-H333-03
     assert "Ersatzreihen, US-Daten" in cat["stagflation_1973_1974"]["period"]
     p1, p2 = cat["covid_2020"]["annual_returns_bps"]
     assert -3300 <= p1["equities"] <= -3100  # Crash bis Tiefpunkt ca. -32 %
@@ -142,3 +146,47 @@ def test_optimizer_panel_renders_source_note():
     assert "aresStressSourceNote(stressEvals)" in runtime[start:runtime.index("\n}\n", start)]
     helper = (front / "goal-analysis-integrity.js").read_text(encoding="utf-8")
     assert "function aresStressSourceNote(" in helper and "e.source_note" in helper
+
+
+def test_assumption_is_its_own_class_and_named_in_every_channel():
+    """Codex C-H333-03: 50 Zellen = 24 Primaer-, 25 Sekundaerbelege und genau eine
+    Annahme (Liquiditaet 1973, 0 %). Kunden- und Beratertext nennen die Annahme
+    ausdruecklich; der Ersatzwert und sein Hinweis bleiben."""
+    from collections import Counter
+
+    from core.stress_catalog import STRESS_SOURCE_QUALITIES
+    from services.backtest_stress import stress_currency_context
+    from services.optimizer.stress_scenarios import _catalog_meta
+
+    assert STRESS_SOURCE_QUALITIES == ("primary", "secondary", "assumption")
+    quality = Counter()
+    assumed = []
+    for sid, sc in _by_id().items():
+        for e in sc["annual_returns_bps"]:
+            for b in B:
+                quality[e["sources"][b]["source_quality"]] += 1
+                if e["sources"][b]["source_quality"] == "assumption":
+                    assumed.append((sid, e["year"], b, e[b]))
+    assert quality == {"primary": 24, "secondary": 25, "assumption": 1}
+    assert assumed == [("stagflation_1973_1974", 1973, "liquidity", 0)]
+    note = stress_currency_context("CHF", [])["source_note"]
+    assert "Annahme ohne Beleg: Liquidität 1973 (Ölkrise + Stagflation 1973-1974)." in note
+    assert "nicht belegbar, mit 0 % angesetzt" in note
+    assert _catalog_meta("stagflation_1973_1974")["source_note"] == note  # Optimierer-Panel (Berater)
+
+
+def test_catalog_is_versioned_and_bound_analyses_keep_their_catalog():
+    """Neuer Katalog = neuer Hash; eine mit dem frueheren Katalog gespeicherte
+    Analyse liest ihre gebundenen Szenarien unveraendert und nennt die Aenderung."""
+    from core.stress_catalog import STRESS_CATALOG_PRIOR_HASHES, STRESS_CATALOG_VERSION
+    from services.backtest_stress import stress_catalog_hash
+    from services.depot_check_snapshot import bound_inputs_note
+
+    prior = STRESS_CATALOG_PRIOR_HASHES["H-317/2026-12-25"]
+    assert STRESS_CATALOG_VERSION == "H-317/2026-12-27"
+    assert stress_catalog_hash() not in STRESS_CATALOG_PRIOR_HASHES.values()
+    stored = {"captured_on": "2026-12-25", "cost_disclosure_hash": "c", "benchmark_hash": "b",
+              "stress_catalog_hash": prior}
+    note = bound_inputs_note({"inputs": stored}, {**stored, "stress_catalog_hash": stress_catalog_hash()})
+    assert note.startswith("Stand vom 25.12.2026: Stresskatalog seit dem gespeicherten Depot-Check geaendert.")
+    assert bound_inputs_note({"inputs": stored}, stored) is None

@@ -566,6 +566,10 @@ export interface MonteCarloPaths {
   p90?: number[];
   /** ISO-Jahresstrings, Laenge = horizon_years + 1, gleich-laenge wie pX. */
   time_axis?: string[];
+  /** Integrationsbefund 2: Achsenmarken als Jahresende (Spalte 0 = Stichtag). */
+  axis_year_labels?: string[];
+  /** H-321 P2-3: Indizes der beschrifteten Marken (Startjahr, 5/10-Jahres-Schritte, Endjahr). */
+  axis_tick_indices?: number[];
   /** U-11 metadata fuer Audit / Reproduktion. */
   n_paths?: number;
   seed?: number | null;
@@ -581,10 +585,17 @@ export interface MonteCarloPaths {
   /** SIM-HORIZON-FROM-RISK-PROFILE-001: bestimmende Groesse des Horizonts. */
   horizon_note?: string;
   /**
-   * H-318c P1-3: «Vermögen im Median aufgebraucht ab JJJJ» (P25/P10); die
+   * H-318c P1-3 / H-321 P2-2: «Vermögen im Median aufgebraucht bis Ende JJJJ» (P25/P10); die
    * Grafik zeigt kein negatives Vermögen. Fehlt, wenn kein Quantil aufgebraucht ist.
    */
   depletion_note?: string | null;
+  /**
+   * W4-4 (H-314): Planungs- und Vergleichsjahr der Lebensdauer samt
+   * Verzehrwahrscheinlichkeit an beiden Jahren (Saetze vom Server, gleich in
+   * App und PDF; keine Rechnung im Reporting). Grenzen getrennt.
+   * ``advisor_lines`` (H-325 N7) nur fuer die Beratersicht der App, im Reporting nie gezeigt.
+   */
+  longevity?: { lines?: string[]; limit_lines?: string[]; advisor_lines?: string[] } | null;
   /**
    * A-9 (H-283): Steuerbasis der Pfadsimulation (reporting.tax_disclosure der
    * Modellbasis). Nur gesetzt, wenn Faecher und Zielerreichung nach der
@@ -1129,6 +1140,20 @@ export interface CostDisclosureTotals {
   first_year_bps: number | null;
 }
 
+/** H-318b: ausgewiesene Betraege der Kostentabelle (core/customer_terms.py::
+ * cost_display_amounts). Die Zeilen ergeben exakt die Totale (groesster Rest,
+ * ganze Einheiten bei decimals 0); `items` parallel zu cost_items. */
+export interface CostDisclosureDisplayAmounts {
+  rule: string;
+  decimals: number;
+  items: (number | null)[];
+  one_time_rappen: number;
+  annual_rappen: number;
+  first_year_rappen: number;
+  /** H-318b P2-7: Fussnote zur Verteilung auf ganze Einheiten. */
+  hinweis?: string | null;
+}
+
 /** K-25c: Mehrwertsteuer auf die Dienstleistungskosten der Firma (Rappen). */
 export interface CostDisclosureVatAmounts {
   net_rappen: number;
@@ -1145,7 +1170,42 @@ export interface CostDisclosureVat {
   one_time?: CostDisclosureVatAmounts | null;
 }
 
+/** H-314 W4-3: Zeile der Kostenwirkung ueber die Zeit; ``cells`` sind die
+ * fertigen Anzeigezellen des Servers (alle Kanaele zeigen genau diese). */
+export interface CostImpactRow {
+  years: number;
+  gross_rappen: number | null;
+  net_rappen: number | null;
+  difference_rappen: number | null;
+  paid_costs_rappen: number | null;
+  riy_bps_x100: number | null;
+  cells: string[];
+}
+
+export interface CostImpactOverTime {
+  version: string;
+  title: string;
+  columns: string[];
+  intro: string | null;
+  notes: string[];
+  reasons: { reason_code: string; text: string }[];
+  rows: CostImpactRow[];
+  mu_bps: number | null;
+  horizon_years: number | null;
+  is_complete: boolean;
+}
+
+export interface CostFeeSchedule {
+  mode: string;
+  applies_to: string;
+  texts: string[];
+}
+
 export interface CostDisclosureData {
+  /** H-314 W4-3: Wirkung der Kosten ueber die Zeit (fehlt bei Snapshot v1/v2). */
+  cost_impact_over_time?: CostImpactOverTime | null;
+  cost_impact_note?: string | null;
+  fee_schedule?: CostFeeSchedule | null;
   /** Fehlt, wenn die Firma nicht mehrwertsteuerpflichtig ist. */
   vat?: CostDisclosureVat | null;
   data_pending: boolean;
@@ -1160,6 +1220,8 @@ export interface CostDisclosureData {
   product_cost_coverage_bps: number;
   cost_items: CostDisclosureItem[];
   totals: CostDisclosureTotals;
+  /** H-318b: fehlt bei aelteren Payloads (dann gilt der Rohbetrag). */
+  display_amounts?: CostDisclosureDisplayAmounts | null;
   is_complete: boolean;
   has_estimates: boolean;
   warnings: string[];
@@ -1179,6 +1241,9 @@ export interface CostDisclosureData {
   frozen_at?: string | null;
   source_run_status?: string | null;
   snapshot_schema_version?: number | null;
+  /** H-310b A1 / H-318b P0: Herkunft der Transaktionskosten-Basis;
+   * 'nicht_ausweisbar' -> eigene Zeile «nicht ausweisbar», Totale gekennzeichnet. */
+  transaction_cost_basis?: { status: string; grund?: string | null } | null;
 }
 
 /** C2-Wiring (2026-06-07): Stub-Type fuer engine_configuration.

@@ -109,6 +109,23 @@ def in_band_measured(current_bps, min_bps, max_bps, *, current_rappen=None, rese
     return in_band(current_bps, min_bps, max_bps)
 
 
+def in_band_amount(current_rappen, total_rappen, min_bps, max_bps, *, reserve_rappen=None):
+    """H-318b (Koordinator: gerundet wird nur die Anzeige): ``in_band`` aus dem
+    UNGERUNDETEN Anteil ``current_rappen / total_rappen`` -- ganzzahliger
+    Kreuzvergleich ``current x 10000`` gegen ``Grenze x total``, keine
+    Rundung auf ganze bps (75.004999 % ist ueber einer Obergrenze von 75 %).
+    Punktband: Frankenbetrag wie ``in_band_measured``. ``None`` = nicht
+    bewertbar (fehlende Grenze, kein Total)."""
+    if is_fixed_band(min_bps, max_bps) and current_rappen is not None and reserve_rappen is not None:
+        return fixed_reserve_in_band(current_rappen, reserve_rappen)
+    current, total = _as_int(current_rappen), _as_int(total_rappen)
+    low, high = _as_int(min_bps), _as_int(max_bps)
+    if current is None or total is None or total <= 0 or low is None or high is None or low > high:
+        return None
+    scaled = current * 10000
+    return low * total <= scaled <= high * total
+
+
 def fixed_band_label(bucket: str) -> str:
     """Anzeigewort eines Punktbands (Liquiditaet: «fixe Liquiditätsreserve»)."""
     return FIXED_LIQUIDITY_RESERVE_LABEL if bucket == "liquidity" else FIXED_BAND_LABEL

@@ -15,7 +15,7 @@ ohne tenant_id (keine RLS-Policy). Gleiche DDL wie database.py
 (SQLite-Laufzeitpatch).
 
 Revision ID: c4d8e2a6f9b1
-Revises: a9e4c2f7b316
+Revises: b4d8e2f6a1c3 (int4b; im PR a9e4c2f7b316)
 Create Date: 2026-12-27
 """
 from __future__ import annotations
@@ -27,7 +27,7 @@ from alembic import op
 
 
 revision: str = "c4d8e2a6f9b1"
-down_revision: Union[str, Sequence[str], None] = "a9e4c2f7b316"
+down_revision: Union[str, Sequence[str], None] = "b4d8e2f6a1c3"  # int4b: hinter W4-1 (#1174), vorher a9e4c2f7b316
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

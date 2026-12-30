@@ -66,6 +66,103 @@ class PDFContext:
 from core.depletion_display import depletion_note  # noqa: E402,F401
 
 
+# PK-01 (H-323 M2): Version der Anlagestrategie-Vorlage (statische Kundentexte
+# in services/pdf/components/static_texts.py und produkte.py). Teil des
+# Archiv-Inhalts-Hashes (document_archive.content_hash_for): ohne sie lieferte
+# das Archiv nach einer reinen Textaenderung die alte Fassung als "inhalts-
+# gleich" zurueck. Bei jeder sichtbaren Textaenderung erhoehen. Bereits
+# archivierte und uebergebene Fassungen bleiben unveraendert gueltig.
+# H-331 (27.12., zweite Fassung des Tages): Herleitung ohne Luecke und je Grund,
+# Risikomass benannt, Kosten je Herkunft, Investitionsansatz je Mandatstyp,
+# US-Satz eingegrenzt (vorher 2026-12-27 H-327, davor 2026-12-26 PK-01).
+# H-335 (27.12., dritte Fassung): Zielgroesse statt Risikomass bei max_return,
+# Vorsatz nur belegt, Gebuehrenherkunft ein Begriff, VV-/AB-Ueberpruefung,
+# US-Definition aus den Produktunterlagen, Liquiditaets-/Emittentenrisiko.
+# H-340 (Codex 27.12.): Gebuehrenherkunft ohne unbelegte Vereinbarung
+# (Firmenvorgabe / Herkunft nicht dokumentiert), Quantile als Schwelle, VaR als Verlust.
+ANLAGESTRATEGIE_TEMPLATE_VERSION = "ares.anlagestrategie.pdf.2026-12-27d"
+
+
+def _stored_constraints(effective_constraints: object) -> dict | None:
+    import json
+
+    data = effective_constraints
+    if isinstance(data, (str, bytes)):
+        try:
+            data = json.loads(data or "{}")
+        except (TypeError, ValueError):
+            return None
+    return data if isinstance(data, dict) else None
+
+
+def optimization_disclosure_state(effective_constraints: object) -> str:
+    """Herleitung der gespeicherten Allokation (``effective_constraints_json``
+    der TargetAllocation, als JSON-Text oder dict). Liest nur gespeicherte
+    Entscheide; was nicht belegt ist, ergibt ``unknown`` (neutraler Satz).
+    Rueckgabewerte = static_texts.OPTIMIZATION_* (H-327 P1-1, H-331)."""
+    data = _stored_constraints(effective_constraints)
+    if data is None:
+        return "unknown"
+    method = str(data.get("active_method") or "")
+    if method == "house_matrix":
+        return "house_only"
+    if method == "fallback_house_matrix":  # H-331 N6: Optimierung lief, verworfen
+        return "house_fallback"
+    if method == "manual_override":
+        return "manual"
+    basis = data.get("optimization_model_basis")
+    resampling = basis.get("resampling") if isinstance(basis, dict) else None
+    if method != "stochastic" or not isinstance(resampling, dict):
+        return "unknown"
+    decision = str(resampling.get("decision") or "")
+    prior = resampling.get("house_prior")
+    significance = resampling.get("significance")
+    reason = ""
+    if decision.startswith("house_prior") and isinstance(prior, dict):
+        reason = str(prior.get("reason") or "")
+    elif isinstance(significance, dict):
+        reason = str(significance.get("reason") or "")
+    if reason in ("identical_to_house_anchor", "within_solver_tolerance_of_house_anchor"):
+        return "no_deviation"
+    if decision == "house_prior":
+        if reason == "not_significantly_worse_than_house":
+            return "house_prior"
+        if reason == "disclosure_disabled":
+            return "house_prior_untested"
+        return "unknown"
+    # H-331 N1: ohne Validierungswuerfel gab es keine Pruefstichprobe.
+    if decision == "house_prior_fail_closed" or (
+            decision == "house_matrix" and reason == "no_validation_cube"):
+        return "house_kept_unverified"
+    if decision in ("house_prior_guard", "house_matrix"):
+        return "house_kept"
+    if decision == "optimizer" and isinstance(significance, dict):
+        if significance.get("decision_level") == "risk_measure_only":
+            return "optimizer_risk_measure"
+        return "optimizer_significant"
+    if decision == "optimizer_untested":  # H-331 N4: Grund wie gespeichert
+        if reason == "test_disabled":
+            return "optimizer_untested_disabled"
+        if reason in ("no_house_anchor", "invalid_house_anchor", "house_anchor_not_projectable"):
+            return "optimizer_untested_no_anchor"
+        return "optimizer_untested"
+    return "unknown"
+
+
+def optimization_objective_mode(effective_constraints: object) -> str | None:
+    """H-331 N5: gespeicherte Zielfunktion der Allokation
+    (``optimization_model_basis.objective.mode``, dieselbe Quelle wie
+    services.advisory_report.strategy_objective_text). ``goal_shortfall`` ist
+    kein Risikomass und ergibt None."""
+    data = _stored_constraints(effective_constraints)
+    basis = data.get("optimization_model_basis") if data else None
+    objective = basis.get("objective") if isinstance(basis, dict) else None
+    mode = objective.get("mode") if isinstance(objective, dict) else None
+    if not isinstance(mode, str) or not mode or mode == "goal_shortfall":
+        return None
+    return mode
+
+
 @dataclass(frozen=True)
 class AnlagestrategieData:
     """Daten-Bundle fuer Anlagestrategie-PDF (Sprint 11 vollumfaenglich).
@@ -263,7 +360,9 @@ class AnlagestrategieData:
 
     target_depletion_note: str | None = None
     current_depletion_note: str | None = None
-    """E2E2-03: "Vermögen aufgebraucht ab JJJJ" (bzw. "Finanzierungslücke ab
+    longevity: dict | None = None  # W4-4: projection_horizon.longevity des Laufs (Saetze vom Server)
+    horizon_sentence: str | None = None  # H-330 H2: projection_horizon.sentence (erste Zeile wie im Bericht)
+    """E2E2-03 / H-325 N3: "Vermögen aufgebraucht bis Ende JJJJ" (bzw. "Finanzierungslücke ab
     JJJJ"), wenn der mittlere Verlauf (P50) unter null faellt -- gleiche Regel
     wie die App (advisor-guidance.js ``depletionYear``). Dann sind Median-
     Rendite, Drawdown und Sharpe nicht aussagekraeftig (sonst -100 %)."""
@@ -297,6 +396,26 @@ class AnlagestrategieData:
     """Verteilungsform der Simulation (static_texts.tail_distribution_state:
     tail | partial | lognormal | unknown) fuer das Kennzahlen-Glossar.
     None = nicht belegt (neutraler Satz)."""
+
+    # ---- H-327 ----
+    optimization_state: str | None = None
+    """Herleitung der Allokation (optimization_disclosure_state oben
+    aus effective_constraints_json). None = nicht belegt (neutraler Satz)."""
+
+    # ---- H-331 ----
+    optimization_objective_mode: str | None = None
+    """Gespeicherte Zielfunktion (optimization_objective_mode; H-335 F1:
+    Risikomass oder Zielgroesse)."""
+    optimization_objective_label: str | None = None
+    """Kundenetikett des Risikomasses (config.OBJECTIVE_CUSTOMER_LABELS zum
+    gespeicherten objective.mode); None = nicht genannt."""
+    forecast_fee_origin: str | None = None
+    """Herkunft der abgezogenen Mandatsgebuehren (monte_carlo.cost_basis.
+    fee_origin, core/fee_agreement.FEE_ORIGIN_*); None = nicht belegt."""
+
+    # ---- PK-01 ----
+    template_version: str | None = ANLAGESTRATEGIE_TEMPLATE_VERSION
+    """Vorlagenversion der statischen Texte (Teil des Archiv-Hashes)."""
 
 
 @dataclass(frozen=True)
@@ -593,6 +712,22 @@ class DepotCheckData:
     # (Tracking Error ex ante, Bonitaet der Obligationen); None = Version vor 3.
     tracking_error_exante: dict | None = None
     bond_credit_quality: dict | None = None
+    # H-318b P1-5: gespeicherter Depot-Check, der heutige Bestand weicht ab
+    # («Stand der Analyse vom ...; der Bestand hat sich seither geändert»).
+    holdings_changed_note: str | None = None
+    # H-318b P1-6/P2-6: Punktband-Erklaerung (dieselben Saetze wie in der App).
+    band_notes: list[str] = field(default_factory=list)
+    # H-318b (A318b2): Depotbasis bzw. Grund ohne Umrechnung, unter der IST-Tabelle.
+    depot_basis_note: str | None = None
+    # H-318b P2-2: Anzeige der IST-Tabelle (services.depot_check.ist_bucket_display).
+    ist_display: Mapping[str, object] | None = None
+    # H-314 W4-1: gespeicherter Block der hypothetischen Szenarien (None =
+    # Version vor 3) und die CHF-Ereignisse E1/E2 (SOLL aus dem gebundenen
+    # Stress-Input, IST aus dem Snapshot; None = nicht freigegeben/nicht gebunden).
+    hypothetical_stress: dict | None = None
+    chf_events_soll: dict | None = None
+    chf_events_ist: dict | None = None
+    chf_events_note: str | None = None
 
 
 @dataclass(frozen=True)
@@ -652,7 +787,13 @@ class RisikoprofilData:
 # H-294 (D10): Version der Backtest-PDF-Vorlage (services/pdf/documents/
 # backtest.py). Bei jeder sichtbaren Aenderung der Vorlage erhoehen; sie ist
 # Teil des Archiv-Hashes und des Archiv-Manifests.
-BACKTEST_TEMPLATE_VERSION = "ares.backtest.pdf.2026-12-25"  # H-318a: Zeitraum mit Kurstagen, Layout
+# H-331 N8 (27.12., zweite Fassung): Ersatzreihen und Rueckschau statt
+# Produktabsaetzen (vorher 2026-12-27 H-327, davor 2026-12-26 PK-01).
+# H-335 (dritte Fassung): Ersatzreihe ohne Klammer, Liquiditaets-/Emittentenrisiko.
+# int4c (#1175 x H-331/H-335 x #1176 H-340): W4-2 Ergebnis zuerst, Jahresrenditen,
+# TE/IR, Anhang (2026-12-26), dritte Fassung der Ersatzreihen (2026-12-27c) und
+# SOLL-Seitentext bei Firmenvorgabe ohne Vertragsbehauptung (2026-12-27d).
+BACKTEST_TEMPLATE_VERSION = "ares.backtest.pdf.2026-12-29"
 
 
 @dataclass(frozen=True)
@@ -768,6 +909,17 @@ class BacktestData:
     # H-310a (f): typisierte Ablehnung des Backtests (``blocked`` des Ergebnisses:
     # reason_code, message, ...); ``None`` = gerechnet.
     blocked: Mapping[str, object] | None = None
+    # H-314 W4-2: Jahresrenditetabelle, feste Fenster und relative Kennzahlen
+    # (TE/IR/Differenz CAGR) aus dem Rechenkern (core.backtest_relative), wie API/App.
+    annual_table: Mapping[str, object] | None = None
+    windows: Mapping[str, object] | None = None
+    relative_metrics: Mapping[str, object] | None = None
+    # H-324 P1-2: Gleichwertigkeit netto (Beschriftung, nicht ausgewiesene Werte).
+    relative_comparison: Mapping[str, object] | None = None
+    # H-324 P1-1 (b): Staffel im Backtest (Kostenhinweis nennt sie und ihre Abzugsregel).
+    fee_schedule: Mapping[str, object] | None = None
+    # H-336 d: Staffel in anderer Waehrung nicht angewendet (Grund im Kopf).
+    fee_schedule_not_applied: Mapping[str, object] | None = None
 
 
 @runtime_checkable

@@ -497,8 +497,9 @@ def test_migration_up_down_up_and_runtime_patch_agree(tmp_path):
 
     cols = ("provider", "symbol", "return_basis", "adjustment_as_of", "fetched_at", "raw_close_rappen")
     script = ScriptDirectory.from_config(alembic_cfg("sqlite://"))
-    assert script.get_heads() == ["f2a6c9e4b8d1"]  # D1-6 NAV-Historie eigener Fonds hinter D1-12 hinter H-328
-    assert script.get_revision("c4d8e2a6f9b1").down_revision == "a9e4c2f7b316"
+    assert script.get_heads() == ["f2a6c9e4b8d1"]  # D1-6 NAV-Historie eigener Fonds hinter int4c: D1-12 haengt hinter H-328
+    # int4b: H-328 haengt hinter W4-1 (#1174, b4d8e2f6a1c3), im PR an a9e4c2f7b316.
+    assert script.get_revision("c4d8e2a6f9b1").down_revision == "b4d8e2f6a1c3"
     path = tmp_path / "h328.db"
     cfg = alembic_cfg(f"sqlite:///{path}")
 
@@ -508,8 +509,10 @@ def test_migration_up_down_up_and_runtime_patch_agree(tmp_path):
 
     command.upgrade(cfg, "head")
     assert set(cols) <= _have()
-    command.downgrade(cfg, "a9e4c2f7b316")
+    command.downgrade(cfg, "b4d8e2f6a1c3")
     assert not set(cols) & _have()
+    with sqlite3.connect(path) as conn:  # int4b: nur H-328 zurueck, W4-1 bleibt
+        assert "equity_beta_x100" in {r[1] for r in conn.execute("PRAGMA table_info(products)")}
     command.upgrade(cfg, "head")
     assert set(cols) <= _have()
     source = Path(database.__file__).read_text(encoding="utf-8")

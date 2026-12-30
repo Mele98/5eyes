@@ -540,7 +540,7 @@ async function saveGoal(options){
   var amountRaw=getInputValue('nz-amount').trim();
   var returnRaw=getInputValue('nz-target-return-bps').trim();
   // GOAL-HORIZON-STALE-001 (2026-10-07): Horizont aus goalEditorHorizonYears() wie die
-  // Live-Diagnose (Single Source of Truth), nicht der nie nachgefuehrte Rohwert aus #nz-horizon.
+  // Live-Diagnose, nicht der nie nachgefuehrte Rohwert aus #nz-horizon.
   var horizonFloat=goalEditorHorizonYears();
   var horizon=horizonFloat>0?Math.max(1,Math.round(horizonFloat)):null;
   var startDate=normalizeCashflowDateValue(getInputValue('nz-start-date'));
@@ -776,12 +776,12 @@ function projectionRunwayInfo(seriesRappen,yearLabels){
   var labels=Array.isArray(yearLabels)?yearLabels:[];
   if(series.length<2)return {label:'-',yearLabel:null,years:null,isDepleted:false};
   for(var idx=1;idx<series.length;idx++){
-    if(Number(series[idx]||0)<=0){
-      var yearLabel=labels[idx]!=null?String(labels[idx]):('Jahr '+idx);
+    if(Number(series[idx]||0)<0){
+      var yearLabel=labels[idx]!=null?'bis '+projectionEndOfYearText(labels[idx]):('Jahr '+idx);
       return {label:yearLabel+' / '+idx+' J.',yearLabel:yearLabel,years:idx,isDepleted:true};
     }
   }
-  var lastLabel=labels.length?String(labels[labels.length-1]):'Horizont';
+  var lastLabel=labels.length?projectionEndOfYearText(labels[labels.length-1]):'Horizont';
   return {label:'> '+lastLabel,yearLabel:lastLabel,years:labels.length?labels.length-1:series.length-1,isDepleted:false};
 }
 function currentCashflowCoverageInfo(){
@@ -1338,7 +1338,7 @@ function reviewBandStateMeta(bucket,assetKey){
   var bandSpan=hasBand?(max-min):1000;
   var edgeBuffer=Math.max(100,Math.round(bandSpan*0.2));
   var nearEdge=hasBand?Math.min(Math.abs(current-min),Math.abs(max-current)):9999;
-  if(hasBand&&!pointBand&&nearEdge<=edgeBuffer&&Math.abs(delta)>=50){ // "Band eng" nur bei echter Abweichung vom Ziel (Live-Test H6)
+  if(hasBand&&!pointBand&&nearEdge<=edgeBuffer&&Math.abs(delta)>=50){ // "Band eng" nur bei echter Abweichung (Live-Test H6)
     return {
       label:'Band eng',
       tagClass:'ta',

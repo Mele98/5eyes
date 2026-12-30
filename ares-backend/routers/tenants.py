@@ -275,6 +275,27 @@ def _apply_vat_setting(db: Session, user: User, tenant: Tenant, request: Request
     )
 
 
+def _apply_longevity_quantile(db: Session, user: User, tenant: Tenant, request: Request, updates: dict) -> None:
+    """W4-4 (H-314): Planungsstandard der Lebensdauer setzen, auditiert mit
+    altem und neuem Wert. ``None`` aendert nichts (kein Zuruecksetzen auf einen
+    still angenommenen Wert). Bestehende Empfehlungen werden ueber den
+    Pruefwert veraltet (typisierter Grund «Planungsstandard der Lebensdauer
+    geändert»)."""
+    new = updates.pop("longevity_planning_quantile_bps", None)
+    if new is None:
+        return
+    old = int(getattr(tenant, "longevity_planning_quantile_bps", None) or 5000)
+    if int(new) == old:
+        return
+    tenant.longevity_planning_quantile_bps = int(new)
+    log(
+        db, user_id=user.id, user_name=user.full_name, table_name="tenants", record_id=tenant.id,
+        action="UPDATE", field_name="tenant.longevity_planning_quantile_bps",
+        old_value=str(old), new_value=str(int(new)),
+        ip_address=_extract_client_ip(request), tenant_id=tenant.id,
+    )
+
+
 def _audit_single_person_firm(db: Session, user: User, tenant: Tenant, request: Request,
                               old: int, new: int) -> None:
     """Eigener Audit-Eintrag mit altem und neuem Wert (Governance der
@@ -313,6 +334,7 @@ def update_my_tenant(
     single_person_change = _single_person_firm_change(db, tenant, updates)
     user_limit_change = _user_limit_change(db, tenant, updates)
     _apply_vat_setting(db, current_user, tenant, request, updates)
+    _apply_longevity_quantile(db, current_user, tenant, request, updates)
     for field, value in updates.items():
         setattr(tenant, field, int(value) if field == "single_person_firm" else value)
     tenant.updated_at = _now_iso()
@@ -467,6 +489,7 @@ def update_tenant(
     updates = body.model_dump(exclude_unset=True)
     single_person_change = _single_person_firm_change(db, tenant, updates)
     _apply_vat_setting(db, current_user, tenant, request, updates)
+    _apply_longevity_quantile(db, current_user, tenant, request, updates)
     for field, value in updates.items():
         setattr(tenant, field, int(value) if field == "single_person_firm" else value)
     tenant.updated_at = _now_iso()

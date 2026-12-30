@@ -99,7 +99,8 @@ def test_review_card_delta_is_built_from_displayed_values():
         {"assetKey": "liquiditaet", "currentWeightBps": 1930, "targetWeightBps": 202},
     ]
     out = run_js((), "return AresRounding.istSollText(" + json.dumps(rows) + ",'aktien',{typography:'plain'});")
-    assert out == "IST 46.7 % → SOLL 69.4 % · Delta -22.7 %"  # Roh-bps-Delta waere -22.6 %
+    # H-318b A2: Differenz zweier Quoten in Prozentpunkten.
+    assert out == "IST 46.7 % → SOLL 69.4 % · Delta -22.7 Pp"  # Roh-bps-Delta waere -22.6
     html = read_monolith_bundle()
     assert "AresRounding.istSollText(reviewStrategyComparisonRows(allocation),item.assetKey" in html
 
@@ -111,7 +112,7 @@ def test_classic_fan_sentences_use_mandate_currency(currency):
         "return {r:fanRangeSentence(2046,2290000,5610000), a:fanAboveScaleText(5000000)};",
         prelude="var currentMandateData={base_currency:'" + currency + "'};",
     )
-    assert _plain(out["r"]) == f"In 8 von 10 Verläufen liegt Ihr Vermögen 2046 zwischen {currency} 2.29 und 5.61 Mio."
+    assert _plain(out["r"]) == f"2046 liegen der 10-%- und der 90-%-Wert Ihres Vermögens bei {currency} 2.29 und 5.61 Mio."
     assert _plain(out["a"]) == f"▲ {currency} 5.00 Mio. über Skala"
 
 
@@ -147,13 +148,14 @@ def test_pdf_mc_axis_and_wealth_chart_use_mandate_currency(currency):
 
 def test_pdf_backtest_fee_row_and_reference_currency_text():
     from services.pdf.components.text_sections import make_anlageuniversum_section
-    from services.pdf.documents.backtest import _fee_row
+    from services.pdf.documents.backtest import _fee_values
 
-    row = _fee_row(label="Strategie", fee_bps=100, gross_path=[(2020, 0), (2021, 12_345_600)],
-                   net_path=[(2020, 0), (2021, 12_000_000)], currency="EUR")
+    # H-314 W4-2: Zeile der echten Tabelle (vorher Absatzzeile _fee_row).
+    row = " ".join(_fee_values("Strategie", "1.00 % p.a.", [(2020, 0), (2021, 12_345_600)],
+                               [(2020, 0), (2021, 12_000_000)], "EUR"))
     assert "EUR 123'456" in row and "CHF" not in row
     paras = " ".join(getattr(f, "text", "") for f in make_anlageuniversum_section("EUR"))
-    assert "Die Referenzwährung ist der Euro." in paras
+    assert "Referenzwährung ist der Euro." in paras  # PK-01: eigene Fassung
     assert "{currency}" not in paras
 
 

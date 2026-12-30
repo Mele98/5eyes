@@ -148,7 +148,8 @@ def test_household_change_marks_recommendation_stale_with_reason(tmp_path, monke
         _set_partner(s, mandate, partner_date_of_birth="1990-04-05")
         offset_after = expected_death_year_offset_from_mandate(mandate, client=mandate.client)
         assert (offset_before, offset_after) == (48, 59)
-        assert allocation_inputs_stale_cause(s, mandate, ta) == {"kind": "household", "text": HOUSEHOLD_STALE_CAUSE}
+        assert allocation_inputs_stale_cause(s, mandate, ta) == {  # [INT] 4a: #1167 nennt die Waehrungen mit
+            "kind": "household", "text": HOUSEHOLD_STALE_CAUSE, "currencies": []}
         reason = allocation_inputs_stale_reason(s, mandate, ta)
         assert reason.cause_text == HOUSEHOLD_STALE_CAUSE
 
@@ -166,7 +167,8 @@ def test_household_change_marks_recommendation_stale_with_reason(tmp_path, monke
         _set_partner(s, mandate, partner_date_of_birth="1978-04-05")
         assert allocation_inputs_stale_cause(s, mandate, ta) is None
         _set_partner(s, mandate, salutation="Frau")
-        assert allocation_inputs_stale_cause(s, mandate, ta) == {"kind": "household", "text": HOUSEHOLD_STALE_CAUSE}
+        assert allocation_inputs_stale_cause(s, mandate, ta) == {  # [INT] 4a: #1167 nennt die Waehrungen mit
+            "kind": "household", "text": HOUSEHOLD_STALE_CAUSE, "currencies": []}
         _set_partner(s, mandate, salutation="Herr")
 
         # Alte Hash-Variante (foundation/legacy, ohne Projektionskontext): nie
@@ -219,9 +221,12 @@ def test_p1_3_depletion_years_per_quantile_and_note():
     from core.depletion_display import fan_depletion_note, fan_depletion_points
 
     points = {p["key"]: p["year"] for p in fan_depletion_points(FAN)}
-    assert points == {"p50": "2029", "p25": "2028", "p10": "2028"}
+    # H-321 P2-2: Jahr der Achse (Spalte c = Stand Ende Jahr time_axis[0] + c - 1).
+    assert points == {"p50": "2028", "p25": "2027", "p10": "2027"}
     note = fan_depletion_note(FAN)
-    assert note.startswith("Vermögen im Median aufgebraucht ab 2029 (ungünstige Verläufe: P25 ab 2028, P10 ab 2028).")
+    assert note.startswith(
+        "Vermögen im Median aufgebraucht bis Ende 2028 (ungünstige Verläufe: P25 bis Ende 2027, P10 bis Ende 2027)."
+    )
     assert "endet bei null" in note
     assert fan_depletion_note({**FAN, "p50": [1, 1, 1, 1, 1], "p25": [1] * 5, "p10": [1] * 5}) is None
 

@@ -19,6 +19,7 @@ from config import settings
 from database import get_db, new_uuid
 from models.users import User
 from core.http_filenames import content_disposition
+from core.product_beta import format_equity_beta
 from core import sustainability_preference
 from core.reason_codes import DomainError, ReasonCode
 from models.mandates import Mandate
@@ -3400,6 +3401,10 @@ _PRODUCT_IMPORT_CSV_FIELDS = (
     # Owner-Anforderung P1: eigene Fonds, Bewertung, Liquiditaetsrhythmus.
     "listing_status", "internal_product_id", "price_source", "nav_frequency", "nav_as_of",
     "redemption_period_days", "notice_period_days", "has_gating", "gating_terms",
+    # H-314 W4-1 / H-322 P1-3: erfasstes Aktien-Beta mit Quelle und Stichtag
+    # (Faktorschock H5, CHF-Ereignisse). Am Ende angehaengt. H-332: das Beta
+    # nur dezimal (1.30; 1 = 1.00), Import und Export (core.product_beta).
+    "equity_beta", "beta_source", "beta_as_of",
 )
 _PRODUCT_IMPORT_SUITABILITY_FIELDS = (
     "suitability_profile_from", "suitability_profile_to", "suitability_service_modes",
@@ -3963,7 +3968,9 @@ def download_products_csv_template(
         "720,PAB,,"
         "IE,ja,CHF,Basisinformationsblatt,2026-01-31,0,Bestätigung Anbieter,nein,"
         "accumulating,,,"
-        "listed,,market,daily,,,,,"
+        "listed,,market,daily,,,,,,"
+        # H-322 P1-3: Aktien-Beta mit Quelle und Stichtag (leer = nicht erfasst).
+        "1.05,Factsheet Anbieter,2026-11-30"
     )
     example_unlisted = (
         "Privatmarkt-Anlagestiftung,Beispiel Asset Management,Fonds,Alternative,"
@@ -3972,7 +3979,8 @@ def download_products_csv_template(
         ",,,"
         "CH,nein,,Factsheet,2026-01-31,,,ja,"
         "accumulating,,10000000,"
-        "unlisted,PM-ANST-01,manual_nav,quarterly,2026-09-30,30,90,ja,Rücknahmen je Quartal begrenzbar"
+        "unlisted,PM-ANST-01,manual_nav,quarterly,2026-09-30,30,90,ja,Rücknahmen je Quartal begrenzbar,"
+        ",,"
     )
     csv_content = "\n".join([header, example_listed, example_unlisted]) + "\n"
     return Response(
@@ -4040,7 +4048,9 @@ def export_products_csv(
                 row.append("")
                 continue
             value = getattr(product, field, None)
-            if field in _PRODUCT_FLAG_FIELDS and value is not None:
+            if field == "equity_beta":  # H-332: dezimal wie beim Import
+                value = format_equity_beta(product.equity_beta_x100) or None
+            elif field in _PRODUCT_FLAG_FIELDS and value is not None:
                 value = "ja" if int(value) else "nein"
             elif field == "theme_tags" and value:
                 try:
@@ -4067,6 +4077,7 @@ _PRODUCT_CLEARABLE_MASTER_DATA_FIELDS = (
     "distribution_policy", "valor", "minimum_investment_minor_units",
     "listing_status", "internal_product_id", "price_source", "nav_frequency", "nav_as_of",
     "redemption_period_days", "notice_period_days", "has_gating", "gating_terms",
+    "equity_beta_x100", "beta_source", "beta_as_of",  # H-314 W4-1
 )
 
 

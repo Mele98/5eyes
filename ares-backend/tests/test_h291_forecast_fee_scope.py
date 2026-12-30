@@ -38,12 +38,12 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 FRONTEND = REPO_ROOT / "ares-desktop" / "frontend"
 
 FORECAST_NOTE = (
-    "Kosten in der Prognose: Mandats- und Beratungsgebühren sowie Produktkosten (TER) "
+    "Kosten in der Prognose: Mandatsgebühren und Produktkosten (TER) "
     "sind in Simulation, Endwerten und Erfolgswahrscheinlichkeit nicht abgezogen. "
     "Die Werte sind kein Ergebnis nach Abzug aller Kosten."
 )
 GENERIC_NOTE = (
-    "Mandats- und Beratungsgebühren sind nicht abgezogen; die Werte sind kein "
+    "Mandatsgebühren sind nicht abgezogen; die Werte sind kein "
     "Ergebnis nach Abzug aller Kosten."
 )
 
@@ -70,11 +70,11 @@ def test_metric_explanations_do_not_claim_net_of_fees():
     definitions = {label: _flat(text) for label, text in KENNZAHLEN_DEFINITIONS}
     for label in ("Median Rendite CAGR", "Erwartete Rendite"):
         assert "nach Gebühren" not in definitions[label], label
-    assert "vor Mandats- und Beratungsgebühren" in definitions["Erwartete Rendite"]
+    assert "vor Mandatsgebühren und vor Produktkosten (TER" in definitions["Erwartete Rendite"]  # H-327 P2-4: ein Begriff
     # R-00c (H-307 Q2): die Simulation (CAGR) ist nach den Mandatsgebuehren der
     # Vereinbarung; ohne Vereinbarung brutto -- beides steht beim Ergebnis.
     assert (
-        "nach Mandatsgebühren gemäss Vereinbarung (Kostenbasis beim Ergebnis), "
+        "nach Mandatsgebühren (Herkunft nicht dokumentiert; Kostenbasis beim Ergebnis), "
         "vor Produktkosten (TER)"
     ) in definitions["Median Rendite CAGR"]
     assert "vor Produktkosten (TER)" in definitions["Median Rendite CAGR"]
@@ -213,10 +213,13 @@ renderGoalAchievementSollIst({
   goal_analysis:[{goal_id:'g1',label:'Hauskauf',path_success_rate_pct:82,median_achievement_pct:90,pessimistic_shortfall_rappen:0}],
   current_goal_analysis:[{goal_id:'g1',path_success_rate_pct:60}]
 });
+var projectionLoaded=(DOM['aa-fee-scope-projection']||{}).textContent||null;
 renderGoalAchievementSollIst(null); // idempotent: kein zweiter Hinweis
 var notes=card.children.filter(function(n){return n.attrs['data-fee-scope']==='1';});
 console.log(JSON.stringify({
-  projection:(DOM['aa-fee-scope-projection']||{}).textContent||null,
+  projection:projectionLoaded,
+  projectionAfterReset:(DOM['aa-fee-scope-projection']||{}).textContent,
+  projectionHiddenAfterReset:(DOM['aa-fee-scope-projection']||{style:{}}).style.display==='none',
   projectionAfterTable:card.children.indexOf(DOM['aa-fee-scope-projection'])===card.children.indexOf(table)+1,
   projectionCount:notes.length,
   expected:(DOM['ub-fee-scope']||{}).textContent||null,
@@ -225,6 +228,9 @@ console.log(JSON.stringify({
 }));
 """)
     assert out["projection"] == FORECAST_NOTE
+    # H-331 N10: ohne Lauf (Mandatswechsel, Seitenaufbau) kein Bruttotext.
+    assert out["projectionAfterReset"] == ""
+    assert out["projectionHiddenAfterReset"] is True
     assert out["projectionAfterTable"] is True
     assert out["projectionCount"] == 1
     assert out["expected"] == GENERIC_NOTE
@@ -265,3 +271,34 @@ def test_backend_and_app_use_the_same_wording():
     module = (FRONTEND / "goal-analysis-integrity.js").read_text(encoding="utf-8")
     assert f"var FORECAST_FEE_SCOPE_NOTE='{FORECAST_NOTE}';" in module
     assert f"var FEE_SCOPE_NOTE='{GENERIC_NOTE}';" in module
+
+
+def test_app_shows_no_gross_forecast_note_before_a_run_is_loaded():
+    """H-331 N10: beim Seitenaufbau (DOMContentLoaded) ist noch kein Lauf geladen;
+    der Prognose-Hinweis bleibt leer, statt kurz den Bruttotext zu zeigen. Der
+    Hinweis zur IST-Rendite haengt an keinem Lauf und bleibt."""
+    code = _HARNESS.replace("readyState:'complete'", "readyState:'loading',"
+                            "addEventListener:function(n,f){if(n==='DOMContentLoaded')window_ready=f;}")
+    script = r"""
+window_ready();
+console.log(JSON.stringify({
+  projection:(DOM['aa-fee-scope-projection']||{}).textContent,
+  hidden:(DOM['aa-fee-scope-projection']||{style:{}}).style.display==='none',
+  generic:(DOM['ub-fee-scope']||{}).textContent||null
+}));
+"""
+    if shutil.which("node") is None:
+        pytest.skip("node binary not available")
+    source = "var window_ready=null;" + code + (FRONTEND / "goal-analysis-integrity.js").read_text(encoding="utf-8") + "\n" + script
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as handle:
+        handle.write(source)
+        path = handle.name
+    try:
+        done = subprocess.run(["node", path], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    finally:
+        Path(path).unlink(missing_ok=True)
+    assert done.returncode == 0, done.stderr
+    out = json.loads(done.stdout.strip().splitlines()[-1])
+    assert out["projection"] == ""
+    assert out["hidden"] is True
+    assert out["generic"] == GENERIC_NOTE

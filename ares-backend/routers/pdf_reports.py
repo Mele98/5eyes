@@ -49,7 +49,13 @@ from services.allocation_publication_gate import (
     assert_report_allocation_matches,
     customer_document_watermark,
 )
-from core.customer_terms import READONLY_VIEW_MODE, normalize_mode
+from core.customer_terms import (
+    BACKTEST_WINDOW_NOT_ALLOWED_TEXT,
+    DEPLETION_WITH_RESERVE_SUFFIX,
+    READONLY_VIEW_MODE,
+    cost_display_amounts,
+    normalize_mode,
+)
 from services.document_archive import (
     archive_generated_pdf,
     content_hash_for,
@@ -59,7 +65,7 @@ from services.cost_disclosure import build_cost_disclosure, fee_agreement_missin
 from core import sustainability_preference as sustainability
 from core.reason_codes import DomainError, ReasonCode
 from services.portfolio_engine_payload import ESG_CUSTOMER_CLAIM_LABELS, run_ter_lookup
-from services.depot_check import wealth_basis_breakdown
+from services.depot_check import fixed_reserve_notes, wealth_basis_breakdown
 from services.portfolio_data_release_gate import holdings_age_note, mark_stale_external_values
 from services.recommendation_release_gate import (
     firm_display_name,
@@ -110,6 +116,7 @@ from services.pdf.documents.advisory_report import (
     assert_shown_entries_intact,
     conflict_text_view,
     customer_protocol_entry,
+    objective_customer_label,
     ProtocolReader,
     render_advisory_report_pdf,
     suitability_compliance_for_mandate,
@@ -139,6 +146,8 @@ from services.recommendation_run_resolver import (
 from services.house_matrix_benchmark import resolve_house_matrix_reference
 from services.pdf.base import (
     depletion_note,
+    optimization_disclosure_state,
+    optimization_objective_mode,
     resolve_pdf_jurisdiction,
     AnlagestrategieData,
     BacktestData,
@@ -1283,11 +1292,14 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
     target_depletion_note = current_depletion_note = None
     risk_free_bps = risk_free_source = risk_free_missing_reason = None  # K-25a
     forecast_cost_note = forecast_cost_status = forecast_comparison_label = None  # R-00c / H-316
+    forecast_fee_origin = None  # H-331 N11: Herkunft der abgezogenen Gebuehren
     tail_state = _tail_distribution_state(snapshot_cma, engine_payload, tail_distribution_state)  # H-311 WM-01
     if engine_payload is not None:
         mc = engine_payload.get("monte_carlo") or {}
         forecast_cost_note = forecast_cost_fields(mc.get("cost_basis")).get("cost_disclosure") or None
         forecast_cost_status = forecast_cost_fields(mc.get("cost_basis")).get("cost_basis_status") or None  # H-310c
+        if isinstance(mc.get("cost_basis"), dict):
+            forecast_fee_origin = mc["cost_basis"].get("fee_origin") or None
         forecast_comparison_label = with_fee_parity(  # H-316 (F7: Paritaet zur Vereinbarung des Laufs)
             forecast_cost_fields(mc.get("cost_basis")), mc.get("cost_basis"),
             getattr(last_run, "fee_assumptions_json", None)).get("comparison_label") or None
@@ -1338,7 +1350,7 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
             current_p90_end_rappen = _last("current_p90_series_rappen")
             current_p10_end_rappen = _last("current_p10_series_rappen")
             # E2E2-03: Verzehr im mittleren Verlauf -> Kennzahlen nicht aussagekraeftig.
-            target_depletion_note = depletion_note(_mc_labels, mc.get("target_p50_series_rappen"), reserve_rappen)
+            target_depletion_note = strategy_target_depletion_note(_mc_labels, mc.get("target_p50_series_rappen"), reserve_rappen)
             current_depletion_note = depletion_note(_mc_labels, mc.get("current_p50_series_rappen"))
         except (TypeError, ValueError) as exc:
             logger.warning(
@@ -1445,10 +1457,18 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
         projection_end_year_label=projection_end_year_label,
         target_depletion_note=target_depletion_note,
         current_depletion_note=current_depletion_note,
+        longevity=((engine_payload or {}).get("projection_horizon") or {}).get("longevity"),  # W4-4
+        horizon_sentence=((engine_payload or {}).get("projection_horizon") or {}).get("sentence"),  # H-330 H2
         risk_free_bps=risk_free_bps,
         risk_free_source=risk_free_source,
         risk_free_missing_reason=risk_free_missing_reason,
         forecast_cost_note=forecast_cost_note, forecast_cost_status=forecast_cost_status,
+        optimization_state=optimization_disclosure_state(getattr(ta_obj, "effective_constraints_json", None)),  # H-327 P1-1
+        optimization_objective_mode=optimization_objective_mode(  # H-335 F1
+            getattr(ta_obj, "effective_constraints_json", None)),
+        optimization_objective_label=objective_customer_label(  # H-331 N5: Risikomass benennen
+            optimization_objective_mode(getattr(ta_obj, "effective_constraints_json", None))),
+        forecast_fee_origin=forecast_fee_origin,  # H-331 N11
         forecast_comparison_label=forecast_comparison_label,
         band_house_deviations=list(band_disclosure["deviations"]),
         band_house_profile=band_disclosure["profile"],
@@ -1661,6 +1681,18 @@ def _assert_client_pdf_output_unchanged(db: Session, mandate: Mandate, current_u
     ``product_data_changed_at``). Beides sperrt; ausgeliefert wird nur, was
     vollstaendig aus der freigegebenen Version stammt."""
     _assert_client_pdf_product_data(db, mandate, current_user, request=request)
+
+
+def strategy_target_depletion_note(year_labels, series, reserve_rappen: int) -> str | None:
+    """H-330 R4: Verzehr der SOLL-Strategie wie ihre Endwerte (Altlauf: plus
+    externe Reserve, ``reserve_rappen``; neue Laeufe tragen das Reservekonto
+    im Pfad, dann 0 und gleich wie Faecher und App). Nennt die Reserve ein
+    anderes Jahr als der Pfad ohne sie, steht «einschliesslich externer
+    Reserve» dabei -- nie stillschweigend ein anderes Jahr als im Faecher."""
+    note = depletion_note(year_labels, series, reserve_rappen)
+    if note and reserve_rappen and note != depletion_note(year_labels, series):
+        return note + DEPLETION_WITH_RESERVE_SUFFIX
+    return note
 
 
 @router.get(
@@ -3073,6 +3105,7 @@ def _build_depotcheck_data(
     analysis: dict | None = None,
     without_holdings: bool = False,
     gate: tuple | None = None,
+    stored: bool = False,
 ) -> DepotCheckData:
     """Build the client-facing analysis of the recommended target portfolio.
 
@@ -3096,6 +3129,9 @@ def _build_depotcheck_data(
         bound_inputs_note,
         capture_depot_check_inputs,
         cma_binding_of,
+        holdings_changed_note,
+        holdings_changed_since_analysis,
+        stored_display_fields,
     )
 
     dc, projection_gate = gate or _depotcheck_gate(mandate, db)
@@ -3166,6 +3202,8 @@ def _build_depotcheck_data(
     # H-310b (Pruefer B 5.2): Bewertungsdatum je Fremdtitel gegen PORTFOLIO-DATA-001.
     external_rows, stale_value_notes = mark_stale_external_values(
         list(dc.get("fremdbestand") or []), identity.get("as_of") or date.today().isoformat())
+    shown = stored_display_fields(dc, identity.get("currency")) if analysis is not None else None
+    basis_note = ((shown["depot_basis"] if shown is not None else dc.get("depot_basis")) or {}).get("hinweis")
     return DepotCheckData(
         mandate_number=str(getattr(mandate, "mandate_number", "") or "") or None,
         total_advisory_wealth_rappen=int(
@@ -3178,7 +3216,7 @@ def _build_depotcheck_data(
         sub_allocations=_aggregate_depotcheck_sub_allocations(positions),
         risk_profile_label=str(strategy.risk_profile_label or "") or None,
         risk_metrics=risk_metrics,
-        buckets=dc.get("buckets") or {},
+        buckets=dc.get("buckets") or {},  # H-318b: die Tabelle wendet depot_check_view selbst an
         country_exposure_bps=dc.get("country_exposure_bps") or {},
         sector_exposure_bps=dc.get("sector_exposure_bps") or {},
         currency_exposure_bps=dc.get("currency_exposure_bps") or {},
@@ -3273,6 +3311,30 @@ def _build_depotcheck_data(
         # «für diesen Depotcheck nicht berechnet»).
         tracking_error_exante=dc.get("tracking_error_exante"),
         bond_credit_quality=dc.get("bond_credit_quality"),
+        # H-318b P1-5: ein gespeicherter (nicht soeben erzeugter) Depot-Check
+        # zum geaenderten Bestand traegt den Stand der Analyse sichtbar.
+        holdings_changed_note=(
+            holdings_changed_note(analysis) if analysis is not None and stored
+            and holdings_changed_since_analysis(db, mandate, analysis, as_of=date.fromisoformat(validity_day()))
+            else None),
+        # H-318b P2-2/P2-3: die Anzeige der Analyse (wie App/API); aeltere
+        # gespeicherte Analysen ohne ``ist_anzeige`` rechnen sie gleich nach.
+        # Integration 4a: eine gespeicherte Analyse zeigt ihre gespeicherten
+        # Anzeigefelder; aeltere ohne #1167-Felder dieselbe Ableitung wie die
+        # API (services.depot_check_snapshot.stored_display_fields).
+        ist_display=(shown["ist_anzeige"] if shown is not None else None),
+        band_notes=([note for note in shown["band_hinweise"] if note != basis_note] if shown is not None else
+                    [note for note in [(dc.get("depot_basis") or {}).get("erlaeuterung")] if note]
+                    + fixed_reserve_notes(dc.get("buckets") or {}, getattr(mandate, "base_currency", None)))
+        if not dc.get("soll_ausgeblendet") else [],
+        # H-318b (A318b2 P2-2): Basis bzw. typisierter Grund, direkt unter der Tabelle.
+        depot_basis_note=basis_note,
+        # H-294: Stresszahlen im Kundendokument erst nach Kundenfreigabe --
+        # auch die hypothetischen Schocks (selber Abschnitt, Hinweis steht dort).
+        hypothetical_stress=dc.get("hypothetical_stress") if historical_released else None,
+        chf_events_soll=sr.get("chf_events") if historical_released else None,
+        chf_events_ist=(ist_stress or {}).get("chf_events") if historical_released else None,
+        chf_events_note=None if historical_released else BACKTEST_WITHHELD_NOTE,
     )
 
 
@@ -3567,7 +3629,7 @@ def get_depotcheck_pdf(
     try:
         if analysis_snapshot_id is not None:
             analysis = load_depot_check_analysis(db, mandate, analysis_snapshot_id)
-            data = _build_depotcheck_data(mandate, db, analysis=analysis)
+            data = _build_depotcheck_data(mandate, db, analysis=analysis, stored=True)
         else:
             # Strategie-Gates zuerst (ihre Meldung hat Vorrang, nichts wird gespeichert).
             gate = _depotcheck_gate(mandate, db)
@@ -3580,11 +3642,13 @@ def get_depotcheck_pdf(
                         created_by=current_user.id, created_at=_now_iso(), gate=gate[1],
                     )
                     _log_depot_check_rows(db, request, mandate, current_user, new_rows)
+                    stored = False
                 else:
                     analysis = load_depot_check_analysis(db, mandate)
                     if analysis is None:
                         raise ValueError(NO_ANALYSIS_MESSAGE)
-                data = _build_depotcheck_data(mandate, db, analysis=analysis, gate=gate)
+                    stored = True
+                data = _build_depotcheck_data(mandate, db, analysis=analysis, gate=gate, stored=stored)
                 db.commit()
     except LookupError as exc:
         db.rollback()
@@ -3786,6 +3850,12 @@ def _build_backtest_data(
         input_parameters_hash=result.get("input_parameters_hash"),
         method_version=(result.get("input_evidence") or {}).get("method_version"),
         blocked=dict(result["blocked"]) if isinstance(result.get("blocked"), dict) else None,
+        annual_table=result.get("annual_table"),  # H-314 W4-2
+        windows=result.get("windows"),
+        relative_metrics=result.get("relative_metrics"),
+        relative_comparison=result.get("comparison"),  # H-324 P1-2
+        fee_schedule=result.get("fee_schedule"),  # H-324 P1-1 (b)
+        fee_schedule_not_applied=result.get("fee_schedule_not_applied"),  # H-336 d
     )
 
 
@@ -3857,9 +3927,11 @@ def get_backtest_pdf(
         resolve_current_allocation_projection_gate,
     )
 
+    # H-314 W4-2: das Kunden-PDF rechnet immer im festen Standardfenster; ein
+    # davon abweichendes freies Fenster wird unten mit 422 abgelehnt.
     data = _build_backtest_data(
         mandate, db,
-        start_year=start_year, end_year=end_year,
+        start_year=None, end_year=None,
         benchmark_weights_bps=benchmark,
         resolution=resolution,
         strategy_fee_bps=strategy_fee_bps,
@@ -3871,6 +3943,7 @@ def get_backtest_pdf(
         benchmark_side_fee=_benchmark_side_fee_query(
             benchmark_fee_bps, benchmark_fee_vat_status, benchmark_fee_vat_rate_bps, benchmark_product_costs_bps),
     )
+    _assert_standard_backtest_window(data, start_year, end_year)
     # H-294 (D10): gleiche Fassung -> archivierte PDF-Bytes unveraendert
     # ausliefern (kein Neu-Rendern). Gleiche Parameter mit anderen Daten ->
     # Neuberechnung, gesondert gekennzeichnet; die alte Fassung bleibt.
@@ -3901,6 +3974,27 @@ def get_backtest_pdf(
         archive_kwargs["binding"] = binding
     archive(ctx, db, **archive_kwargs)
     return _backtest_pdf_response(ctx, pdf_bytes)
+
+
+def _assert_standard_backtest_window(data, start_year: int | None, end_year: int | None) -> None:
+    """H-314 W4-2 (Fenstersperre): ein vom Standardfenster abweichendes
+    ``start_year``/``end_year`` ist im Kunden-PDF nicht zulaessig (422)."""
+    if start_year is None and end_year is None:
+        return
+    win = (getattr(data, "windows", None) or {}).get("standard") or {}
+    standard = (win["start_year"], win["end_year"]) if win.get("start_year") is not None else None
+    window = "keine vollen Kalenderjahre"
+    if standard:
+        y0, y1 = int(standard[0]), int(standard[1])
+        if (start_year is None or int(start_year) == y0) and (end_year is None or int(end_year) == y1):
+            return
+        window = f"{y0}–{y1}"
+    raise DomainError(
+        ReasonCode.BACKTEST_WINDOW_NOT_ALLOWED_CLIENT_PDF.value,
+        BACKTEST_WINDOW_NOT_ALLOWED_TEXT.format(window=window),
+        http_status=422,
+        extra={"standard_window": list(standard) if standard else None},
+    )
 
 
 def _backtest_pdf_response(ctx: PDFContext, pdf_bytes: bytes) -> Response:
@@ -4287,6 +4381,12 @@ def _ki_money(rappen: int | None, currency: str) -> str:
     return format_amount_minor(rappen, currency)
 
 
+def _ki_shown(display: dict | None, rappen: int | None, currency: str) -> str:
+    if display and display.get("decimals") and rappen is not None:
+        return format_amount_minor(rappen, currency, decimals=2)
+    return _ki_money(rappen, currency)
+
+
 def _ki_bps(bps: int | None) -> str:
     # RC-CH-1 Teil 2b (G7): wie Kostenausweis (format_bps_as_pct, 2 Stellen).
     return format_bps_as_pct(bps, decimals=2)
@@ -4333,13 +4433,16 @@ def _kundeninformation_cost_parts(db: Session, mandate: Mandate, profile: dict) 
     except Exception as exc:  # noqa: BLE001 -- Kundeninformation darf nicht crashen
         logger.warning("Kundeninformation: Kostenausweis nicht verfuegbar: %s", exc)
         payload = {"data_pending": True}
+    # H-318b: Zeilen und Total aus der gemeinsamen Anzeigeverteilung (Summe geht auf).
+    display = cost_display_amounts(payload)
     if not payload.get("data_pending") and payload.get("evidence_status") != "blocked":
-        for item in payload.get("cost_items") or []:
+        for index, item in enumerate(payload.get("cost_items") or []):
             if not item.get("included_in_total", True):
                 continue
             cost_lines.append((
                 f"{item.get('label') or 'Kosten'} ({item.get('frequency') or ''})".strip(),
-                f"{_ki_bps(item.get('rate_bps'))} · {_ki_money(item.get('amount_rappen'), currency)}",
+                f"{_ki_bps(item.get('rate_bps'))} · "
+                f"{_ki_shown(display, display['items'][index] if display else item.get('amount_rappen'), currency)}",
             ))
     fee_missing = fee_agreement_missing(payload) and payload.get("evidence_status") != "blocked"
     if fee_missing:
@@ -4352,7 +4455,8 @@ def _kundeninformation_cost_parts(db: Session, mandate: Mandate, profile: dict) 
         cost_lines.append((
             "Total erstes Jahr",
             f"{_ki_bps(totals.get('first_year_bps'))} · "
-            f"{_ki_money(totals.get('first_year_rappen'), currency)}",
+            f"{_ki_shown(display, display['first_year_rappen'] if display else totals.get('first_year_rappen'),
+                         currency)}",
         ))
         note = (
             "Stand des aktuellen Ex-ante-Kostenausweises "
@@ -4360,6 +4464,8 @@ def _kundeninformation_cost_parts(db: Session, mandate: Mandate, profile: dict) 
             + ("; vorläufig, Empfehlung noch nicht freigegeben" if payload.get("source_run_status") != "Final" else "")
             + "). Massgebend ist der Kostenausweis."
         )
+        if display and display.get("hinweis"):
+            note += " " + display["hinweis"]  # H-318b P2-7: Verteilung auf ganze Einheiten erklaert
     retro: list[str] = []
     # N-890-04: Grundsatz der Firma (tenants.default_retrocession_reimbursement).
     if int(profile.get("tenant_default_retrocession_reimbursement") or 0):

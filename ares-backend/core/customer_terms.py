@@ -21,6 +21,7 @@ Anzeigeform interner Kennungen in Kunden-PDFs (``short_reference``,
 """
 from __future__ import annotations
 
+
 # (Umschrift in den Daten, Anzeigeform) -- nur eindeutige Namensbestandteile
 # von Sub-Anlageklassen/Musterprodukten (wie ``aresTerm``). Bewusst kein
 # allgemeines Wort wie "Liquiditaet": das kaeme auch in Prosa vor und wuerde
@@ -345,6 +346,9 @@ def _join_de(items) -> str:
 # Definition der Erholungsdauer. Aus dem Katalog erzeugt (eine Quelle).
 STRESS_ALTERNATIVE_GOLD_TEXT = "Alternative: Gold als Ersatzreihe"
 STRESS_SECONDARY_SOURCE_TEXT = "Sekundärquelle"
+# Codex C-H333-03: Zellen ohne Beleg mit gesetztem Ersatzwert (Quellenguete
+# ``assumption``) werden als Annahme benannt, nie als Beleg.
+STRESS_ASSUMPTION_SOURCE_TEXT = "Annahme ohne Beleg"
 STRESS_RECOVERY_DEFINITION = (
     "Erholung (Mt.) = Erholungsdauer des Referenzereignisses (Markt, Quelle: Ares-Szenariokatalog) "
     "in Monaten vom Tiefpunkt bis zum Wiedererreichen des Vorkrisenhochs "
@@ -372,6 +376,13 @@ def _stress_source_parts(catalog, proxy_names) -> dict:
         if hits:
             where = "alle Szenarien" if len(hits) == len(scenarios) else _join_de(hits)
             secondary.append(f"{label} ({where})")
+    # Codex C-H333-03 (#1164): Zellen mit Quellenguete ``assumption`` als Annahme benennen.
+    assumed = []
+    for bucket, label in STRESS_BUCKET_LABELS.items():
+        hits = [f"{label} {e['year']} ({sc['label']})" if e.get("year") else f"{label} ({sc['label']})"
+                for sc in scenarios for e in sc.get("annual_returns_bps", [])
+                if ((e.get("sources") or {}).get(bucket) or {}).get("source_quality") == "assumption"]
+        assumed.extend(hits)
     scenario_notes = []
     for sc in scenarios:
         notes = []
@@ -386,6 +397,7 @@ def _stress_source_parts(catalog, proxy_names) -> dict:
     return {
         "proxies": "Ersatzreihen je Anlageklasse (" + "; ".join(proxies) + ")",
         "secondary": f"{STRESS_SECONDARY_SOURCE_TEXT}: {'; '.join(secondary)}" if secondary else None,
+        "assumed": f"{STRESS_ASSUMPTION_SOURCE_TEXT}: {'; '.join(assumed)}" if assumed else None,
         "scenario_notes": scenario_notes,
         "price_index": f"{_join_de(price)}: {STRESS_RECOVERY_PRICE_INDEX_NOTE}" if price else None,
     }
@@ -397,6 +409,8 @@ def stress_source_note(catalog, proxy_names) -> str:
     text = f"Datengrundlage: {parts['proxies']}."
     if parts["secondary"]:
         text += f" {parts['secondary']}."
+    if parts["assumed"]:
+        text += f" {parts['assumed']}."
     for note in parts["scenario_notes"]:
         text += f" {note}."
     text += f" {STRESS_RECOVERY_DEFINITION}"
@@ -438,6 +452,8 @@ def stress_note(currency, catalog_currency, catalog, proxy_names, unavailable_la
     basis = [parts["proxies"]]
     if parts["secondary"]:
         basis.append(parts["secondary"])
+    if parts["assumed"]:  # int4b: Codex C-H333-03 auch im Kundenhinweis
+        basis.append(parts["assumed"])
     rates: list[str] = []
     if converted:
         by_kind: dict[str, list[str]] = {}
@@ -622,6 +638,19 @@ NOTICE_FEE_DEDUCTION_CONVENTION = (
     "(1 + Rendite brutto) × (1 − Satz) − 1 (bei Tageswerten zeitanteilig); "
     "die Prognose zieht den Satz vom Vermögen zu Jahresbeginn ab."
 )
+# H-324 P1-1 (b): Staffel im Backtest -- Gebuehr F(V) auf dem Jahresendwert.
+NOTICE_FEE_SCHEDULE_RATE_PREFIX = "Gebühr nach Staffel, auf dem Startvermögen effektiv "
+NOTICE_FEE_SCHEDULE_DEDUCTION = (
+    "Abzug: die Gebühr nach Staffel (Mindest- und Pauschalgebühr eingeschlossen) jedes Jahr auf "
+    "dem Jahresendwert vor Gebühren V, d. h. Rendite netto = (1 + Rendite brutto) × "
+    "(1 − Gebühr(V) / V) − 1; die Prognose rechnet mit dem effektiven Satz auf dem heutigen Vermögen."
+)
+NOTICE_FEE_SCHEDULE_DEDUCTION_DAILY = (
+    "Abzug: die Gebühr nach Staffel (Mindest- und Pauschalgebühr eingeschlossen) zeitanteilig auf "
+    "dem Tageswert vor Gebühren V, d. h. je Tag Rendite netto = (1 + Rendite brutto) × "
+    "(1 − Gebühr(V) / V)^(Tage/Jahr) − 1; die Prognose rechnet mit dem effektiven Satz auf dem "
+    "heutigen Vermögen."
+)
 # H-306 AUD-BT-10: genau die abgezogenen Saetze nennen, keine Produktkosten
 # behaupten; die Kostenbasis des Benchmarks steht immer daneben.
 NOTICE_AGREEMENT_COMPONENTS = (
@@ -708,6 +737,20 @@ def strategy_basis_short(fee_bps, fee_basis, fee_source=None) -> str:
     return "nach angenommener Gebühr" if int(fee_bps or 0) > 0 else "vor Gebühren"
 
 
+def gap_years_text(years) -> str:
+    """«2022» bzw. «2021 und 2022» bzw. «2019, 2021 und 2022»."""
+    items = [str(int(y)) for y in years]
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " und " + items[-1]
+
+
+def not_measurable_foot(reasons) -> str:
+    """H-340: «nicht messbar» – Gründe als ganze Sätze (Satzanfang gross)."""
+    sentences = []
+    for reason in dict.fromkeys(str(r).strip() for r in reasons if r):
+        sentences.append(reason[:1].upper() + reason[1:])
+    return METRIC_NOT_MEASURABLE_FOOT_TEXT.format(reasons=" ".join(sentences))
+
+
 def benchmark_basis_short(fee_bps, data_source_series=None) -> str:
     """H-318a F-2/F-7: Kostenbasis des Vergleichsindex -- bei Indexfonds-Reihen
     «nach Fondskosten», nie «brutto»."""
@@ -737,6 +780,25 @@ def product_cost_sentence(fund_basis: str | None) -> str:
     return NOTICE_TER_NOT_DEDUCTED
 # C305-01 (Codex H-305): frei eingegebene Saetze heissen «angenommene Gebühr».
 NOTICE_BENCHMARK_ASSUMED = "Benchmark nach angenommener Gebühr von {fee} p.a. (frei eingegeben)."
+# Codex C-H333-04: Aussage zur Investierbarkeit der Indexgrundlage nur, wenn eine
+# Vergleichsreihe gezeigt wird, und passend zu ihrer Kostenbasis: brutto ist der
+# Indexvergleich selbst nicht investierbar; netto beruht die Reihe auf dieser
+# Indexgrundlage, abgezogen ist allein die angenommene Gebuehr.
+NOTICE_INDEX_COMPARISON_GROSS = "Der Indexvergleich brutto ist nicht direkt investierbar."
+NOTICE_INDEX_COMPARISON_NET = (
+    "Die Benchmark netto beruht auf einer nicht direkt investierbaren Indexreihe; "
+    "abgezogen ist nur die angenommene Gebühr."
+)
+
+
+def index_comparison_note(*, benchmark_shown: bool, benchmark_fee_bps, funds: bool) -> str:
+    """Satz zur Indexgrundlage der Vergleichsreihe (leer ohne Vergleich oder bei
+    Indexfonds, die nach Fondskosten investierbar sind)."""
+    if not benchmark_shown or funds:
+        return ""
+    return NOTICE_INDEX_COMPARISON_NET if int(benchmark_fee_bps or 0) > 0 else NOTICE_INDEX_COMPARISON_GROSS
+
+
 NOTICE_CURRENCY_CONVERTED = "Renditen in {ccy} umgerechnet, Währungsrisiko ungesichert."
 NOTICE_CURRENCY_NATIVE = "Renditen in {ccy}, keine Währungsumrechnung erforderlich."
 NOTICE_CURRENCY_UNCONVERTED = (
@@ -842,10 +904,13 @@ NOTICE_DRAWDOWN_DAILY = "Max. Drawdown auf Tageswerten berechnet."
 # H-311 WM-09: Grenzen der Methode (services/backtest_strategy.py: heutige
 # SOLL-Gewichte auf die Vergangenheit, kein Transaktions-/Rebalancingabzug,
 # keine Steuern des Anlegers).
+# H-314 W4-2 §10: Pflichtsatz «damals hätte die Strategie anders ausgesehen»
+# ergaenzt (ein Satz, keine zweite Fassung derselben Grenze).
 NOTICE_METHOD_LIMITS = (
     "Rückschau: Die heute festgelegten Strategiegewichte werden rückwirkend auf "
-    "die Vergangenheit angewendet. Transaktions- und Rebalancingkosten sind nicht "
-    "abgezogen; Steuern des Anlegers sind nicht berücksichtigt."
+    "die Vergangenheit angewendet; damals hätte die Strategie anders ausgesehen. "
+    "Transaktions- und Rebalancingkosten sind nicht abgezogen; Steuern des Anlegers "
+    "sind nicht berücksichtigt."
 )
 # --- Ende Owner-/Rechtsfreigabe ausstehend ----------------------------------
 
@@ -1100,8 +1165,13 @@ def data_source_notice(series: list | tuple | None, currency: str) -> str:
             moved = f"ungesichert in {ccy} umgerechnet"
         else:
             moved = "ohne Umrechnung"
-        parts.append(f"{label}: {origin} ({shown}), {moved}")
-    text = "Datenquelle je Reihe: " + "; ".join(parts) + "."
+        parts.append((label, f"{origin} ({shown}), {moved}"))
+    # Koordinator 26.12. (Textwand): gleiche Grundlage fuer alle Reihen -> ein Satz.
+    if len(parts) > 1 and len({text for _label, text in parts}) == 1:
+        text = (f"Datenquelle für alle Reihen ({', '.join(label for label, _t in parts)}): "
+                f"{parts[0][1]}.")
+    else:
+        text = "Datenquelle je Reihe: " + "; ".join(f"{label}: {t}" for label, t in parts) + "."
     if any(proxy for _label, proxy, _c, _k in items):
         text += " " + _proxy_method_text(items, ccy)
     return text
@@ -1495,6 +1565,7 @@ def required_notices(
     fee_vat_status: str | None = None,
     fee_vat_rate_bps: int | None = None,
     blocked: bool = False,
+    fee_schedule: bool = False,
 ) -> list[dict[str, str]]:
     """Pflichthinweise in fester Reihenfolge (``NOTICE_KEYS``) als
     ``[{"key", "text"}]``. ``fee_label``: Kosten p.a. bereits formatiert
@@ -1510,6 +1581,8 @@ def required_notices(
         if fee_label and fee_bps is not None:
             # MWST wie Prognose/Kostenausweis (Satz x (1 + MWST)), gleiche Form.
             fee_text = agreed_fee_label(int(fee_bps), fee_vat_status, fee_vat_rate_bps)
+        if fee_text and fee_schedule:
+            fee_text = NOTICE_FEE_SCHEDULE_RATE_PREFIX + fee_text
         costs = NOTICE_NET_AGREEMENT.format(fee=fee_text) if fee_text else NOTICE_NET_AGREEMENT_ZERO
         if fee_text and fee_vat_status in FEE_VAT_NOTES:
             costs += " " + FEE_VAT_NOTES[fee_vat_status]
@@ -1529,7 +1602,12 @@ def required_notices(
     if benchmark_present:
         costs += " " + (NOTICE_BENCHMARK_ASSUMED.format(fee=benchmark_fee_label) if benchmark_fee_label
                         else NOTICE_BENCHMARK_FUNDS if fund == FUND_BASIS_FUNDS else NOTICE_BENCHMARK_GROSS)
-    if fee_label or (benchmark_present and benchmark_fee_label):
+    if fee_schedule and fee_label and is_agreed_origin(fee_origin(fee_basis, fee_source)):
+        costs += " " + (NOTICE_FEE_SCHEDULE_DEDUCTION_DAILY if str(resolution_used or "annual") == "daily"
+                        else NOTICE_FEE_SCHEDULE_DEDUCTION)
+        if benchmark_present and benchmark_fee_label:
+            costs += " " + NOTICE_FEE_DEDUCTION_CONVENTION
+    elif fee_label or (benchmark_present and benchmark_fee_label):
         costs += " " + NOTICE_FEE_DEDUCTION_CONVENTION
     if return_currency and str(return_currency).upper() == ccy:
         currency_text = (
@@ -1558,6 +1636,104 @@ def required_notices(
         {"key": "drawdown_basis", "text": NOTICE_DRAWDOWN_DAILY if daily else NOTICE_DRAWDOWN_ANNUAL},
         {"key": "method_limits", "text": NOTICE_METHOD_LIMITS},  # H-311 WM-09
     ]
+
+
+# ---------------------------------------------------------------------------
+# H-314 W4-2: Jahresrenditen, festes Standardfenster, Tracking Error und
+# Information Ratio (App, API und PDF lesen diese Texte; Rechnung in
+# core.backtest_relative).
+# ---------------------------------------------------------------------------
+BACKTEST_ANNUAL_TABLE_TEXT = (
+    "Jahresrenditen der simulierten Strategie und der Vergleichsgrösse. Jedes Kalenderjahr "
+    "ist einzeln aufgeführt, auch die Verlustjahre."
+)
+# H-340 (Koordinator): mit Lücke stimmt «jedes Kalenderjahr» nicht -- die Lücke wird genannt.
+BACKTEST_ANNUAL_TABLE_GAP_TEXT = (
+    "Jahresrenditen der simulierten Strategie und der Vergleichsgrösse. Jedes volle gemeinsame "
+    "Kalenderjahr ist einzeln aufgeführt, auch die Verlustjahre. Nicht aufgeführt ist {gap} "
+    "(kein volles Jahr, Daten unvollständig)."
+)
+BACKTEST_RELATIVE_DEFINITION_TEXT = (
+    "Tracking Error: Wie stark die jährlichen Renditen der Strategie von der Vergleichsgrösse "
+    "abweichen (Standardabweichung der Differenz). Information Ratio: durchschnittliche Mehr- "
+    "oder Minderrendite je Einheit Tracking Error."
+)
+# Konvention der Kennzahlen (Koordinator 26.12., Punkt 6): eindeutig, welche
+# Mittelwerte gelten (Sharpe und IR arithmetisch, CAGR geometrisch).
+BACKTEST_RATIO_CONVENTION_TEXT = (
+    "Sharpe-Ratio und Information Ratio: arithmetisches Mittel der Periodenrenditen "
+    "(Überrendite gegenüber dem risikofreien Satz bzw. gegenüber der Vergleichsgrösse) "
+    "geteilt durch deren Standardabweichung (Stichprobe, n − 1), annualisiert mit der Wurzel "
+    "der Perioden pro Jahr. Die CAGR ist die geometrische Durchschnittsrendite p.a.; sie ist "
+    "deshalb nicht der Zähler der Sharpe-Ratio."
+)
+BACKTEST_SHARPE_SHORT = "Mittel der Überrenditen / Standardabweichung"
+# H-340 C-H340-04: Standard = ganze Laufzeit, Rollfenster nur lückenlos (wahr auch mit Lücke).
+BACKTEST_WINDOW_TEXT = (
+    "Die Zeitfenster sind fest vorgegeben: die ganze Laufzeit und zusätzlich die letzten 5 und 10 "
+    "vollen Kalenderjahre ohne Lücke. Sie wurden nicht ausgewählt."
+)
+# H-324 P2-13 (H-314 §0): Fussnote, wenn die Kostenwirkung (aus ungerundeten
+# Endwerten) von der Differenz der gerundeten Endwerte abweicht.
+BACKTEST_FEE_ROUNDING_NOTE_TEXT = (
+    "Beträge auf ganze Franken gerundet; die Kostenwirkung ist aus den ungerundeten Endwerten "
+    "gerechnet und kann um 1 Franken von der Differenz der gerundeten Werte abweichen."
+)
+BACKTEST_CAGR_DIFF_TEXT = "Differenz CAGR: einfache Differenz der CAGR von Strategie und Vergleichsgrösse."
+BACKTEST_NO_BENCHMARK_TEXT = "kein Benchmark"
+BACKTEST_RELATIVE_NOT_MEASURABLE_TEXT = (
+    "Weniger als zwei gemeinsame Perioden von Strategie und Benchmark: Tracking Error und "
+    "Information Ratio nicht messbar."
+)
+# H-340 (Koordinator): ganzer Satz, kein Rohformat «Tracking Error 0:».
+BACKTEST_TE_ZERO_TEXT = (
+    "Ohne Abweichung zwischen Strategie und Benchmark (Tracking Error 0 %) ist die Information "
+    "Ratio nicht definiert."
+)
+# Fussnote «nicht messbar» -- ohne zusätzlichen Doppelpunkt vor den Gründen.
+METRIC_NOT_MEASURABLE_FOOT_TEXT = "«nicht messbar» – {reasons}"
+# H-324 P1-2 (H-315): Benchmark vor Gebühren, Strategie nach Gebühren.
+BACKTEST_NOT_SHOWN_CELL = "nicht ausgewiesen"
+BACKTEST_NOT_EQUIVALENT_NOT_SHOWN_TEXT = (
+    "nicht ausgewiesen – Vergleich nicht gleichwertig (Benchmark vor Gebühren)"
+)
+BACKTEST_NOT_EQUIVALENT_TABLE_TEXT = (
+    "Vergleich nicht gleichwertig (Strategie nach, Benchmark vor Gebühren): Information Ratio "
+    "und Differenzen nach Gebühren nicht ausgewiesen; der Tracking Error bleibt als Risikomass."
+)
+BACKTEST_GROUP_GROSS_LABEL = "vor Gebühren"
+BACKTEST_GROUP_NET_LABEL = "nach Gebühren"
+BACKTEST_ROLLING_SHORT_TEXT = "nicht verfügbar (nur {n} volle Jahre)"
+# H-340 C-H340-07: Seite nur vor Gebühren gerechnet -> Netto und Kostenwirkung
+# nicht berechnet (keine Bruttokopie, keine 0); «—» in den Zellen.
+BACKTEST_FEE_NOT_CALCULATED_TEXT = "nicht berechnet ({basis})"
+BACKTEST_FEE_NOT_CALCULATED_CELL = "—"
+# H-340 C-H340-04: Rollfenster nur aus dem letzten lückenlosen Block voller Jahre.
+BACKTEST_ROLLING_GAP_TEXT = "nicht verfügbar (Lücke {gap}; lückenlos nur {start}–{end}, {n} volle Jahre)"
+# Ganze Laufzeit mit Lücke: nicht als «Standardfenster» beschriften.
+BACKTEST_WINDOW_WHOLE_PERIOD_LABEL = "Ganze Laufzeit"
+BACKTEST_WINDOW_GAP_NOTE_TEXT = "{gap} ist kein volles gemeinsames Jahr."
+BACKTEST_WINDOW_GAPS_NOTE_TEXT = "{gap} sind keine vollen gemeinsamen Jahre."
+# Zeitraum-Zelle: Kalenderjahre und volle Jahre getrennt (keine 8 «volle» Jahre bei Lücke).
+BACKTEST_WINDOW_SPAN_TEXT = "{start}–{end} ({years} J.)"
+BACKTEST_WINDOW_SPAN_GAP_TEXT = "{start}–{end} ({years} Kalenderjahre, davon {full} volle)"
+BACKTEST_FEW_YEARS_TEXT = "aus {n} Jahreswerten, statistisch unsicher"
+BACKTEST_WINDOW_NOT_ALLOWED_TEXT = (
+    "Im Kunden-PDF gilt das feste Zeitfenster des Backtests ({window}); ein frei gewählter "
+    "Zeitraum ist nur in der App als explorativer Vergleich möglich."
+)
+BACKTEST_EXPLORATORY_WINDOW_TEXT = "explorativ, nicht für Kundendokumente"
+BACKTEST_ROUNDING_NOTE_TEXT = (
+    "Differenzen aus den ungerundeten Renditen; sie können um 0.01 Prozentpunkte von der "
+    "Differenz der gerundeten Werte abweichen."
+)
+BACKTEST_DAILY_STANDARD_TEXT = (
+    "Tagesauflösung: Tracking Error und Information Ratio des Standardfensters aus den "
+    "Tagesrenditen der ganzen Laufzeit (inkl. Teiljahre), Rollfenster über volle Kalenderjahre."
+)
+BACKTEST_WINDOW_LABELS = {"standard": "Standardfenster", "rolling_5": "Letzte 5 Jahre",
+                          "rolling_10": "Letzte 10 Jahre"}
+BACKTEST_BASIS_LABELS = {"gross": "vor Gebühren", "net": "nach Gebühren"}
 
 
 # H-294 (Codex-Audit C294-03): nicht messbare Kennzahl (Wert ``None``) ist
@@ -1665,11 +1841,29 @@ TE_EXANTE_REASON_TEXTS = {
 }
 
 CREDIT_QUALITY_TITLE = "Bonität der Obligationen"
-# {ig}/{hy}/{nr}/{ne}: Prozentwerte samt Zeichen («75.0 %»).
-CREDIT_QUALITY_TEXT = (
-    "Bonität der Obligationen (gemäss erfasstem Rating): {ig} Investment Grade, {hy} High "
-    "Yield, {nr} ohne Rating, für {ne} ist kein Rating erfasst."
-)
+# Anzeige der Verteilung in Zehntelprozent nach groesstem Rest aus den
+# Rohbetraegen (Summe 100.0 %, C-H333-07 / H-342 N-P1-3); Gruppen ohne Betrag
+# (heute und Strategie) entfallen in Tabelle und Satz (H-332). Grenzfall: ein
+# Betrag > 0 heisst nie «0.0 %» («< 0.1 %»), ein Teil nie «100.0 %» («> 99.9 %»).
+CREDIT_GROUP_LABELS = {
+    "investment_grade": "Investment Grade (AAA bis BBB)",
+    "high_yield": "High Yield (BB bis CCC)",
+    "nr": "Ohne Rating (NR)",
+    "nicht_erfasst": "Kein Rating erfasst",
+}
+CREDIT_QUALITY_LEAD = "Bonität der Obligationen (gemäss erfasstem Rating): "
+# {v}: Prozentwert samt Zeichen («75.0 %», Grenzfall «< 0.1 %»).
+CREDIT_QUALITY_PARTS = {
+    "investment_grade": "{v} Investment Grade",
+    "high_yield": "{v} High Yield",
+    "nr": "{v} ohne Rating",
+    "nicht_erfasst": "für {v} ist kein Rating erfasst",
+}
+# Zelle «Strategie» ohne Strategie (PDF und App zeigen dasselbe Zeichen, H-342 P2-2).
+CREDIT_NO_STRATEGY_VALUE = "—"
+# Gleicht die gedruckte Quote der Schwelle (Ueberschreitung unter 0.05 Pp), nennt
+# der Hinweis die Vergleichsgrundlage in Rappen: {z} wird zu «10.0 % (CHF … von CHF …)».
+CREDIT_THRESHOLD_BASIS_TEXT = "{z} ({part} von {total})"
 CREDIT_HY_TEXT = "High Yield bedeutet tiefere Bonität: höhere Zinsen, aber ein höheres Ausfallrisiko."
 CREDIT_FUND_LIMIT_TEXT = (
     "Bei Fonds ist ein einziges, durchschnittliches Rating erfasst. Einzelne Anlagen im "
@@ -1816,3 +2010,909 @@ NAV_GAP_UNITS = {"daily": ("Bewertungstag", "Bewertungstage"), "weekly": ("Woche
                  "monthly": ("Monat", "Monate"), "quarterly": ("Quartal", "Quartale")}
 NAV_MODE_LABELS = {"create": "neue Reihe", "extend": "verlängern", "replace": "ersetzen",
                    "unchanged": "unverändert"}
+# H-318b P0 (Koordinator): ist eine Kostenart nicht ausweisbar, steht in der
+# Kostentabelle «nicht ausweisbar» (nie CHF 0 / 0.00 %), und die Totale, die
+# sie enthalten muessten, sind gekennzeichnet. Eine Textquelle fuer Kosten-
+# ausweis, Depotcheck-PDF, App und Reporting (services.cost_disclosure liest
+# Grundtexte und Satz von hier).
+NOT_DISCLOSABLE_TEXT = "nicht ausweisbar"
+TRANSACTION_NOT_DISCLOSABLE_LABEL = "Transaktionskosten Umsetzung"
+TOTAL_WITHOUT_TRANSACTION_TEXT = "ohne Transaktionskosten (nicht ausweisbar)"
+TURNOVER_NOT_VALUED_TEXT = "Transaktionskosten nicht ausweisbar – Depot zuerst bewerten (Depotcheck)."
+TURNOVER_GROUND_TEXTS = {
+    "keine_bewertung": "Für diese Empfehlung liegt keine Bewertung des Depots vor.",
+    "bestand_nicht_erfasst": "Der Bestand des Depots ist nicht erfasst.",
+    "teilbewertet": (
+        "Nicht jeder Titel des Depots ist bewertet; der Verkauf nicht bewerteter Titel wäre "
+        "in keiner Zahl enthalten."),
+    "anderer_lauf": "Die Bewertung des Depots gehört zu einem anderen Empfehlungslauf.",
+}
+
+
+def not_disclosable_transaction_row(payload) -> dict | None:
+    """Zeile «Transaktionskosten Umsetzung: nicht ausweisbar» mit Grund, wenn ein
+    berechneter Kostenausweis die Transaktionskosten nicht beziffern kann
+    (``transaction_cost_basis.status == "nicht_ausweisbar"``); sonst None."""
+    if not isinstance(payload, dict) or payload.get("data_pending"):
+        return None
+    basis = payload.get("transaction_cost_basis")
+    if not isinstance(basis, dict) or basis.get("status") != "nicht_ausweisbar":
+        return None
+    ground = TURNOVER_GROUND_TEXTS.get(str(basis.get("grund") or ""), "")
+    return {"label": TRANSACTION_NOT_DISCLOSABLE_LABEL, "frequency": "einmalig",
+            "basis_label": f"{TURNOVER_NOT_VALUED_TEXT} {ground}".strip()}
+
+
+def cost_total_label(label: str, payload) -> str:
+    """Totalzeile mit einmaligen Kosten; sind die Transaktionskosten nicht
+    ausweisbar, traegt sie den Vermerk «ohne Transaktionskosten»."""
+    if not_disclosable_transaction_row(payload) is not None:
+        return f"{label} {TOTAL_WITHOUT_TRANSACTION_TEXT}"
+    return label
+
+
+def cost_rate_rounding_note(item) -> str | None:
+    """H-318b P2-6: der Satz eines Kostenpostens ist auf ganze Basispunkte
+    gerundet; ergibt Satz x Basis nicht den ausgewiesenen Betrag, nennt die
+    Zeile den exakten Satz (4 Nachkommastellen), damit Satz und Betrag
+    nachrechenbar zusammenpassen. Sonst None."""
+    if not isinstance(item, dict):
+        return None
+    rate, amount, basis = item.get("rate_bps"), item.get("amount_rappen"), item.get("basis_rappen")
+    if rate is None or amount is None or not basis or int(basis) <= 0:
+        return None
+    if abs(int(rate) * int(basis) - int(amount) * 10000) <= 5000:  # auf den halben Rappen genau
+        return None
+    exact = int(amount) * 1_000_000 // int(basis)  # in 1/10000 %, kaufmaennisch gerundet
+    rest = (int(amount) * 1_000_000) % int(basis) * 2 >= int(basis)
+    exact += 1 if rest else 0
+    return f"Satz gerundet, exakt {exact // 10000}.{exact % 10000:04d} %"
+
+
+# H-318b (Koordinator-Selbstpruefung): die ausgewiesenen Zeilenbetraege einer
+# Kostentabelle ergeben in jedem Kanal exakt das ausgewiesene Total. Jede Zeile
+# einzeln kaufmaennisch zu runden, liess die Summe der Zeilen vom gerundeten
+# Total abweichen (Erstanlage: 21'600 + 1'750 + 4'872 = 28'222 bei «Total
+# laufend p.a.» CHF 28'221). Regel: «Gesamtkosten erstes Jahr» ist das
+# kaufmaennisch gerundete exakte Total; es wird per groesstem Rest auf
+# einmalig und laufend verteilt, diese je auf ihre Zeilen (ganze Einheiten).
+# Stimmen die Teilsummen mit der Einzelrundung ueberein, ergibt der groesste
+# Rest genau die kaufmaennische Rundung. Prozentsaetze bleiben exakt.
+COST_DISPLAY_RULE = "groesster_rest_ganze_einheiten"
+_COST_DISPLAY_UNIT = 100  # Rappen/Cents je ganze Einheit
+_COST_GROUPS = (("one_time_rappen", "einmalig"), ("annual_rappen", "jährlich"))
+
+
+def _half_up_units(minor: int) -> int:
+    return (2 * minor + _COST_DISPLAY_UNIT) // (2 * _COST_DISPLAY_UNIT)
+
+
+def _largest_remainder_units(target_units: int, amounts: list[int]) -> list[int]:
+    """Ganze Einheiten je Betrag, Summe exakt ``target_units``: abgerundete
+    Einheiten, die fehlenden an die groessten Reste (bei Gleichstand der
+    groessere Betrag, dann die fruehere Zeile)."""
+    floors = [amount // _COST_DISPLAY_UNIT for amount in amounts]
+    rests = [amount % _COST_DISPLAY_UNIT for amount in amounts]
+    order = sorted(range(len(amounts)), key=lambda i: (-rests[i], -amounts[i], i))
+    missing = target_units - sum(floors)
+    if not 0 <= missing <= len(amounts):
+        raise ValueError("Ziel ausserhalb der Rundungsspanne")
+    for index in order[:missing]:
+        floors[index] += 1
+    return floors
+
+
+def cost_display_amounts(payload) -> dict | None:
+    """Anzeigebetraege (Rappen, Vielfache einer ganzen Einheit) einer
+    Kostentabelle: ``items`` parallel zu ``cost_items`` (None ohne Betrag),
+    dazu die drei Totale. Zeilen ausserhalb des Totals behalten ihren Betrag
+    (der Formatter rundet sie einzeln wie bisher).
+    Enthaelt eine Total-Gruppe einen Betrag unter einer Einheit, zeigt die
+    Tabelle Rappen (``decimals`` 2, exakt), damit nie «CHF 0» fuer einen
+    Betrag steht. None ohne berechneten Ausweis oder bei Totalen, die nicht
+    die Summe ihrer Zeilen sind (dann gilt der Rohbetrag)."""
+    if not isinstance(payload, dict) or payload.get("data_pending") or payload.get("evidence_status") == "blocked":
+        return None
+    items = [item if isinstance(item, dict) else {} for item in (payload.get("cost_items") or [])]
+    totals = payload.get("totals") if isinstance(payload.get("totals"), dict) else {}
+    members: dict[str, list[int]] = {key: [] for key, _freq in _COST_GROUPS}
+    for index, item in enumerate(items):
+        if item.get("amount_rappen") is None or not item.get("included_in_total", True):
+            continue
+        for key, frequency in _COST_GROUPS:
+            if item.get("frequency") == frequency:
+                members[key].append(index)
+    exact = {key: sum(int(items[i]["amount_rappen"]) for i in idx) for key, idx in members.items()}
+    if any(int(totals.get(key) or 0) != exact[key] for key in exact) or \
+            int(totals.get("first_year_rappen") or 0) != sum(exact.values()):
+        return None
+    shown: list[int | None] = [
+        None if item.get("amount_rappen") is None else int(item["amount_rappen"]) for item in items]
+    if any(0 < abs(shown[i]) < _COST_DISPLAY_UNIT for idx in members.values() for i in idx):
+        return {"rule": COST_DISPLAY_RULE, "decimals": 2, "items": shown, **exact,
+                "first_year_rappen": sum(exact.values()), "hinweis": None}
+    keys = [key for key, _freq in _COST_GROUPS]
+    first_year_units = _half_up_units(sum(exact.values()))
+    try:
+        group_units = dict(zip(keys, _largest_remainder_units(first_year_units, [exact[k] for k in keys])))
+        for key in keys:
+            idx = members[key]
+            for index, units in zip(idx, _largest_remainder_units(group_units[key], [shown[i] for i in idx])):
+                shown[index] = units * _COST_DISPLAY_UNIT
+    except ValueError:
+        return None
+    return {"rule": COST_DISPLAY_RULE, "decimals": 0, "items": shown,
+            **{key: group_units[key] * _COST_DISPLAY_UNIT for key in keys},
+            "first_year_rappen": first_year_units * _COST_DISPLAY_UNIT,
+            "hinweis": cost_display_note(payload.get("currency"))}
+
+
+# H-318b P2-7 (Pruefer A318b2): die Verteilung wird unter jeder Kostentabelle
+# erklaert -- wer Satz x Basis nachrechnet, kann eine Zeile um weniger als eine
+# Einheit anders runden.
+_WHOLE_UNIT_NAMES = {"CHF": "Franken", "EUR": "Euro", "USD": "Dollar", "GBP": "Pfund"}
+
+
+def cost_display_note(currency) -> str:
+    """Fussnote unter der Kostentabelle (alle Kanaele, eine Quelle)."""
+    ccy = str(currency or "CHF").upper().strip() or "CHF"
+    unit = _WHOLE_UNIT_NAMES.get(ccy, f"ganze Einheiten {ccy}")
+    unit = unit if unit.startswith("ganze") else f"ganze {unit}"
+    return (f"Beträge auf {unit} so verteilt, dass sie das Total ergeben; "
+            f"Abweichung je Zeile unter {ccy} 1.")
+
+
+# H-318b (Pruefer A318b2 P1-1/P1-2/P2-1/P2-3): Texte zur Depotbasis des
+# Depotchecks. Die Strategiequoten (Beratungsbericht, Strategie) bleiben
+# unveraendert; nur der Depotcheck rechnet Ziel und Band auf den Depotwert um.
+# Platzhalter: {depot}, {reserve}, {rest}, {strategy} (formatierte Betraege).
+DEPOT_BASIS_APPLIED = "angewendet"
+DEPOT_BASIS_NOT_ASSESSABLE = "nicht_bewertbar"
+DEPOT_BASIS_REASON_INCOMPLETE = "ist_unvollstaendig"
+DEPOT_BASIS_REASON_DERIVED = "ist_abgeleitet"
+DEPOT_BASIS_REASON_BELOW_RESERVE = "depot_unter_reserve"
+DEPOT_BASIS_ASSUMPTION_TEXT = (
+    "Annahme: Die fixe Liquiditätsreserve der Strategie ({reserve}) wird ganz in diesem Depot gehalten."
+)
+# Kurzer Hinweis direkt unter der Tabelle (eine Zeile, haengt an der Tabelle);
+# die Erlaeuterung steht bei den Hinweisen darunter.
+DEPOT_BASIS_TEXTS = {
+    DEPOT_BASIS_APPLIED: "Ziel, Abweichung und Bandbreite in % des Depotwerts {depot}. " + DEPOT_BASIS_ASSUMPTION_TEXT,
+    # H-326 H1: auch das Band 0 % / 100 % steht auf der Depotbasis -> derselbe Wortlaut.
+    DEPOT_BASIS_REASON_BELOW_RESERVE: (
+        "Ziel, Abweichung und Bandbreite in % des Depotwerts {depot}. " + DEPOT_BASIS_ASSUMPTION_TEXT
+    ),
+    DEPOT_BASIS_REASON_INCOMPLETE: (
+        "Ziel und Bandbreite sind Quoten der Strategie, nicht auf das Depot umgerechnet: Der Bestand"
+        " ist nicht vollständig bewertet, der Depotwert ist daher nicht bekannt."
+    ),
+    DEPOT_BASIS_REASON_DERIVED: (
+        "Ziel und Bandbreite sind Quoten der Strategie, nicht auf das Depot umgerechnet: Der Bestand"
+        " ist ganz oder teilweise aus Zielbeträgen abgeleitet."
+    ),
+}
+DEPOT_BASIS_DETAIL_TEXTS = {
+    DEPOT_BASIS_APPLIED: (
+        "Die übrigen Anlageklassen teilen den Rest des Depots ({rest}) im Verhältnis der Strategie;"
+        " die Strategie selbst umfasst {strategy}."
+    ),
+    DEPOT_BASIS_REASON_BELOW_RESERVE: (
+        "Der Depotwert reicht nicht für die Reserve: Ziel ist 100 % Reserve, die übrigen Anlageklassen"
+        " haben Ziel 0 %."
+    ),
+}
+
+
+def depot_check_view(buckets) -> dict:
+    """H-318b (A318b2 P1-1): Anlageklassen, wie der DEPOTCHECK sie zeigt (API-
+    Anzeige, App, PDF): ``depot_basis`` ueberschreibt Ziel, Band, Status und
+    Abweichung, wo sie gilt; sonst die Strategiequoten. Beratungsbericht und
+    Reporting lesen ``buckets`` direkt (Strategiequoten)."""
+    return {key: ({**info, **info["depot_basis"]} if isinstance(info, dict) and info.get("depot_basis") else info)
+            for key, info in (buckets or {}).items()}
+
+
+# ---------------------------------------------------------------------------
+# W4-4 (H-314 §10): Langlebigkeit -- Planungsjahr, Vergleichsjahr und
+# Verzehrwahrscheinlichkeit an beiden Jahren. Eine Quelle fuer API, App, PDF
+# und Reporting: ``longevity_lines`` baut die Saetze aus dem Datensatz
+# ``services.mortality.horizon.longevity_planning_summary`` (samt Verzehr aus
+# derselben Monte-Carlo-Reihe); kein Kanal rechnet nach.
+LONGEVITY_TITLE = "Planungshorizont (Lebensdauer)"
+LONGEVITY_TABLE_LIMIT_TEXT = (
+    "Grundlage ist die Sterbetafel {period} des Bundesamts für Statistik, eine Periodentafel: "
+    "Sie unterstellt, dass die Sterblichkeit auf dem heutigen Stand bleibt. Steigt die "
+    "Lebenserwartung weiter, wie es in der Vergangenheit der Fall war, wird die Lebensdauer "
+    "damit unterschätzt. Eine Generationentafel ist nicht hinterlegt."
+)
+LONGEVITY_COUPLE_LIMIT_TEXT = (
+    "Bei Paaren zählt die Person, die länger lebt; die Sterblichkeit der beiden Personen "
+    "wird als unabhängig angenommen."
+)
+LONGEVITY_HEALTH_LIMIT_TEXT = "Gesundheitszustand und Einkommen sind nicht berücksichtigt."
+LONGEVITY_TABLE_UNVERIFIED_TEXT = (
+    "Hinweis: Die verwendete Sterbetafel ist nicht gegen die amtliche Quelle geprüft. "
+    "Die Werte sind deshalb mit Vorsicht zu lesen."
+)
+LONGEVITY_QUANTILE_CONFLICT_TEXT = (
+    "Die Mortalitäts-Simulation dieses Mandats rechnet mit dem 80-%-Wert der Lebensdauer; "
+    "der Planungsstandard der Firma ({firm}) ist länger. Bitte die Mortalitäts-Simulation "
+    "ausschalten oder den Planungsstandard der Firma anpassen."
+)
+LONGEVITY_QUANTILE_STALE_CAUSE_TEXT = (
+    "Planungsstandard der Lebensdauer geändert ({old} → {new}) – Planungshorizont neu berechnen"
+)
+
+
+def longevity_quantile_label(bps) -> str:
+    """«Median» bzw. «80-%-Wert» (aus bp, ohne zweite Rechnung)."""
+    bps = int(bps)
+    return "Median" if bps == 5000 else f"{bps // 100}-%-Wert"
+
+
+# H-330 R4: Altlauf ohne Reservekonto im SOLL-Pfad -- die Anlagestrategie rechnet
+# den Verzehr wie ihre Endwerte mit der externen Reserve; nennt sie dadurch ein
+# anderes Jahr als Faecher und App, steht das dabei.
+DEPLETION_WITH_RESERVE_SUFFIX = " (einschliesslich externer Reserve)"
+# H-338 N1 / C-H340-01: Faecher mit vielen Zielen (Nummern statt Namen). Der
+# Schluessel unter der Achse uebernimmt bei einem Ziel ueber der Skala den
+# Betrag samt Kennzeichnung; die Legende verspricht nur, was gezeigt wird.
+FAN_ABOVE_SCALE_LABEL_TEXT = "{name} · Ziel {amount} (über Skala)"
+FAN_KEY_ABOVE_SCALE_TEXT = "{name} – Ziel {amount}, über der Skala"
+FAN_KEY_UNNAMED_GOAL_TEXT = "Ziel ohne Bezeichnung"
+FAN_LEGEND_ABOVE_SCALE_LABELLED_TEXT = "Ziel über der Skala (Wert beschriftet)"
+FAN_LEGEND_ABOVE_SCALE_KEYED_TEXT = "Ziel über der Skala (Wert im Schlüssel)"
+# H-340 / C-H340-06: Die Baender des Faechers sind Quantile, keine Haeufigkeit.
+# Bei Bindungen (nach dem Verzehr liegen viele Pfade genau bei 0) umfasst das
+# Band mehr als 8 bzw. 5 von 10 Verlaeufen; die Legende nennt daher die
+# Schwellen. Wortgleich in PDF-Faecher, App (Chart.js), Report und
+# Anlagestrategie (test_h340_fan_quantile_wording).
+FAN_BAND_OUTER_LEGEND_TEXT = "Bandbreite zwischen 10-%- und 90-%-Wert"
+FAN_BAND_INNER_LEGEND_TEXT = "Kernbereich zwischen 25-%- und 75-%-Wert"
+FAN_BAND_LEGACY_LEGEND_TEXT = "Bandbreite zwischen 5-%- und 75-%-Wert (asymmetrisch)"
+# Satz unter dem Faecher (App und Report): {year} wie die Achse, {range} etwa
+# «CHF 1.60 und 3.40 Mio.»; ein Schlusspunkt folgt, wenn {range} keinen hat.
+# App (ares.html): Fussnote unter dem Faecher und Titel der Szenario-Zeilen.
+FAN_APP_FOOTNOTE_TEXT = "Ungünstiger und günstiger Verlauf sind der 10-%- und der 90-%-Wert der simulierten Verläufe; keine Garantie."
+FAN_APP_P90_TITLE_TEXT = "Günstiges Szenario: 90-%-Wert der simulierten Endwerte"
+FAN_APP_P10_TITLE_TEXT = "Ungünstiges Szenario: 10-%-Wert der simulierten Endwerte – keine Untergrenze"
+FAN_RANGE_SENTENCE_TEXT = "{year} liegen der 10-%- und der 90-%-Wert Ihres Vermögens bei {range}"
+LONGEVITY_DEFAULT_SOURCE_TEXT = "Herkunft des Planungsstandards: Standard (keine Firmeneinstellung)."
+# H-325 N5 / C-H333-01: nach dem Ende der Simulation nur, was gezaehlt ist --
+# Gegenstand, gezaehlte Verlaeufe am Ende der Simulation (die Reihe ist kumuliert:
+# was bis dahin aufgebraucht ist, bleibt es) und der Weg zum Wert. Nie ein
+# gerundeter Anteil als «mindestens» (996 von 1'000 ist nicht «mindestens 100 %»).
+LONGEVITY_BEYOND_SIMULATION_TEXT = (
+    "Bis Ende {end} ist das Vermögen der Anlagestrategie {paths}; die Jahre danach "
+    "bis Ende {year} sind nicht simuliert{hint}."
+)
+# Altdaten ohne Zaehler: keine Schranke, nur der Grund.
+LONGEVITY_NOT_COMPUTED_TEXT = (
+    "Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie bis Ende {year} aufgebraucht ist: "
+    "nicht berechnet (die Simulation reicht bis Ende {end}{hint})."
+)
+# H-330 R3: nur beim Planungsstandard (nie bei einer Vorgabe im Mandat -- dort
+# aendert ein anderer Standard nichts).
+LONGEVITY_NOT_COMPUTED_HINT_TEXT = "; mit dem Planungsstandard {basis} reicht die Simulation bis Ende {year}"
+
+
+def _swiss_int(value: int) -> str:
+    return f"{int(value):,}".replace(",", "'")
+
+
+def longevity_paths_text(depleted: int, paths: int) -> str:
+    """C-H333-01: «in 996 von 1'000 simulierten Verläufen aufgebraucht» -- an
+    den Raendern «in keinem der …» (k = 0) und «in allen …» (k = N)."""
+    depleted, paths = int(depleted), int(paths)
+    if depleted <= 0:
+        return f"in keinem der {_swiss_int(paths)} simulierten Verläufe aufgebraucht"
+    if depleted >= paths:
+        return f"in allen {_swiss_int(paths)} simulierten Verläufen aufgebraucht"
+    return f"in {_swiss_int(depleted)} von {_swiss_int(paths)} simulierten Verläufen aufgebraucht"
+
+
+def longevity_probability_text(pct, depleted=None, paths=None) -> str:
+    """Anteil in ganzen % fuer die Simulationsjahre. Mit Zaehlern nie 0 % bzw.
+    100 %, ausser exakt (wie ``format_probability_pct``, H-318c P2-5):
+    ab 99.5 % «> 99 %», ueber 0 bis 0.5 % «< 1 %»."""
+    if isinstance(depleted, int) and isinstance(paths, int) and paths > 0 and 0 <= depleted <= paths:
+        if depleted == 0:
+            return "0 %"
+        if depleted == paths:
+            return "100 %"
+        if 1000 * depleted >= 995 * paths:
+            return "> 99 %"
+        if 1000 * depleted <= 5 * paths:
+            return "< 1 %"
+    return f"{int(pct)} %"
+
+
+def _longevity_ages_text(ages) -> str:
+    ages = [int(a) for a in ages]
+    if len(ages) >= 2 and len(set(ages)) == 1:
+        return f"beide {ages[0]} Jahre"
+    return " bzw. ".join(str(a) for a in ages) + " Jahre"
+
+
+def _longevity_share_text(share, couple: bool, year, ages=None) -> str:
+    """H-321 P2-4 / H-325 N6: der ganzzahlig gerundete Anteil S(t) aus derselben
+    Ueberlebenskurve wie das Jahr (``*_share_longer_pct``), nie «etwa». S(t) ist
+    der Anteil, der das Alter des Jahres ``year`` erreicht (Alter = Kalenderjahr
+    minus Geburtsjahr), also den Geburtstag im Jahr ``year`` erlebt -- weder
+    «laenger» noch «Ende des Jahres» (das waere S(t+1) bzw. dazwischen)."""
+    if share is None:
+        return ""
+    share = int(share)
+    # Raender: 0 = unter 0.5 von 100 (nie exakt null), 100 = ab 99.5 (nie alle).
+    count = "weniger als 1" if share < 1 else "mehr als 99" if share >= 100 else str(share)
+    if ages:  # H-330 H1: das Alter im Jahr nennen
+        if couple:
+            return (
+                f" Bei {count} von 100 Paaren Ihres Alters und Geschlechts erlebt nach der "
+                f"verwendeten Sterbetafel mindestens eine Person im Jahr {year} noch ihren "
+                f"Geburtstag ({_longevity_ages_text(ages)})."
+            )
+        verb = "wird" if share == 1 else "werden"
+        return (
+            f" {count[0].upper() + count[1:]} von 100 Personen Ihres Alters und Geschlechts {verb} "
+            f"nach der verwendeten Sterbetafel im Jahr {year} noch {int(ages[0])} Jahre alt."
+        )
+    if couple:
+        return (
+            f" Bei {count} von 100 Paaren Ihres Alters und Geschlechts erlebt nach der "
+            f"verwendeten Sterbetafel mindestens eine Person ihren Geburtstag im Jahr {year}."
+        )
+    verb = "erlebt" if share == 1 else "erleben"
+    return (
+        f" {count[0].upper() + count[1:]} von 100 Personen Ihres Alters und Geschlechts {verb} "
+        f"nach der verwendeten Sterbetafel ihren Geburtstag im Jahr {year}."
+    )
+
+
+def _longevity_depletion_part(item) -> str:
+    return f"bis Ende {item['year']}: " + longevity_probability_text(
+        item["pct"], item.get("depleted_paths"), item.get("paths"))
+
+
+def _ages_in_year(summary, year):
+    """H-330 H1: Alter jeder Person im Jahr ``year`` (Alter = Kalenderjahr minus
+    Geburtsjahr, wie S(t)); ``None`` ohne Angabe (Altdaten)."""
+    ages, ref = summary.get("ages_at_reference"), summary.get("reference_year")
+    if not isinstance(ages, list) or not ages or ref is None or year is None:
+        return None
+    return [int(a) + int(year) - int(ref) for a in ages]
+
+
+def _longevity_basis_label(summary) -> str:
+    basis = summary.get("planning_basis")
+    if basis == "override":
+        return "Vorgabe im Mandat"
+    source = " der Mortalitäts-Simulation" if basis == "mortality_simulation" else ""
+    return longevity_quantile_label(int(summary["planning_quantile_bps"])) + source
+
+
+def longevity_lines(summary) -> list[str]:
+    """Kundensaetze zum Planungshorizont (Reihenfolge: Planung, Vergleich,
+    Verzehr, Hinweis unverifizierte Tafel). Grenzen stehen getrennt
+    (``longevity_limit_lines``), damit sie im Anhang stehen koennen. Die
+    Herkunft des Planungsstandards steht nicht hier (Kundendokument), sondern
+    in ``longevity_advisor_lines`` (App, Beratersicht; H-325 N7)."""
+    if not isinstance(summary, dict) or summary.get("planning_year") is None:
+        return []
+    couple = bool(summary.get("couple"))
+    year = int(summary["planning_year"])
+    basis = summary.get("planning_basis")
+    basis_label = _longevity_basis_label(summary)
+    lines: list[str] = []
+    if basis == "override":
+        lines.append(f"Planungshorizont: bis Ende {year} (Vorgabe im Mandat).")
+    else:
+        lines.append(f"Planungshorizont: bis Ende {year} ({basis_label})." + _longevity_share_text(
+            summary.get("planning_share_longer_pct"), couple, year, _ages_in_year(summary, year),
+        ))
+    comparison_year = summary.get("comparison_year")
+    comparison_label = None
+    if comparison_year is not None:
+        comparison_label = longevity_quantile_label(int(summary["comparison_quantile_bps"]))
+        lines.append(
+            f"Zum Vergleich ({comparison_label} nach Sterbetafel): bis Ende "
+            f"{int(comparison_year)}." + _longevity_share_text(
+                summary.get("comparison_share_longer_pct"), couple, int(comparison_year),
+                _ages_in_year(summary, comparison_year),
+            )
+        )
+    depletion = summary.get("depletion")
+    if isinstance(depletion, dict):
+        items = list(depletion.get("items") or [])
+        parts = [_longevity_depletion_part(item) for item in items if item.get("pct") is not None]
+        if parts:
+            lines.append(
+                "Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie aufgebraucht ist, "
+                + "; ".join(parts) + "."
+            )
+        # H-321 P1-2 / H-325 N5 / C-H333-01: nach dem Ende der Simulation nur
+        # die gezaehlten Verlaeufe (bzw. ohne Zaehler «nicht berechnet»).
+        end = depletion.get("horizon_end_year")
+        for item in items:
+            if item.get("pct") is not None or end is None or int(item["year"]) <= int(end):
+                continue
+            hint = (
+                LONGEVITY_NOT_COMPUTED_HINT_TEXT.format(basis=comparison_label, year=item["year"])
+                if basis != "override" and comparison_label and comparison_year is not None
+                and int(item["year"]) == int(comparison_year)
+                else ""
+            )
+            if isinstance(item.get("depleted_paths"), int) and isinstance(item.get("paths"), int) and item["paths"] > 0:
+                lines.append(LONGEVITY_BEYOND_SIMULATION_TEXT.format(
+                    end=end, year=item["year"], hint=hint,
+                    paths=longevity_paths_text(item["depleted_paths"], item["paths"]),
+                ))
+            else:
+                lines.append(LONGEVITY_NOT_COMPUTED_TEXT.format(year=item["year"], end=end, hint=hint))
+    if summary.get("table_verified") is False:
+        lines.append(LONGEVITY_TABLE_UNVERIFIED_TEXT)
+    return lines
+
+
+def longevity_advisor_lines(summary) -> list[str]:
+    """H-325 N7: Saetze nur fuer die Beratersicht (App) und die Daten des Laufs,
+    nie im Kundendokument: die Herkunft des Planungsstandards ohne Firma."""
+    if not isinstance(summary, dict) or summary.get("planning_year") is None:
+        return []
+    if summary.get("planning_basis") == "firm" and summary.get("firm_quantile_source") == "default":
+        return [LONGEVITY_DEFAULT_SOURCE_TEXT]  # H-321 P2-8
+    return []
+
+
+def longevity_horizon_lines(horizon_sentence, summary) -> list[str] | None:
+    """H-325 (Nebenbefund): unter dem Faecher EIN Satz statt «Prognosehorizont
+    bis Ende JJJJ (…)» und «Planungshorizont: bis Ende JJJJ (…)» fuer dieselbe
+    Groesse. Nur wenn der Prognosehorizont am Planungsjahr endet: «Planungshorizont
+    bis Ende JJJJ (N Kalenderjahre JJJJ–JJJJ; <Grundlage> der Lebensdauer),
+    hergeleitet aus …» samt Anteil, danach die uebrigen Saetze. Sonst None (beide
+    Saetze bleiben, sie meinen dann verschiedene Jahre)."""
+    lines = list((summary or {}).get("lines") or []) if isinstance(summary, dict) else []
+    if not lines or not isinstance(horizon_sentence, str) or summary.get("planning_year") is None:
+        return None
+    year = int(summary["planning_year"])
+    head = f"Prognosehorizont bis Ende {year} ("
+    close = horizon_sentence.find(")", len(head))
+    span = horizon_sentence[len(head):close]
+    if not horizon_sentence.startswith(head) or close < 0 or " Kalenderjahre " not in span:
+        return None
+    basis = summary.get("planning_basis")
+    if basis == "override":
+        detail = "Vorgabe im Mandat"
+    else:
+        detail = longevity_quantile_label(int(summary["planning_quantile_bps"])) + " der Lebensdauer"
+        if basis == "mortality_simulation":
+            detail += ", Mortalitäts-Simulation"
+    merged = f"Planungshorizont bis Ende {year} ({span}; {detail})" + horizon_sentence[close + 1:]
+    if basis != "override":
+        merged += _longevity_share_text(summary.get("planning_share_longer_pct"), bool(summary.get("couple")), year,
+                                        _ages_in_year(summary, year))
+    return [merged, *lines[1:]]
+
+
+def longevity_limit_lines(summary) -> list[str]:
+    """Grenzen der Lebensdauer-Annahme (Periodentafel, Paarannahme)."""
+    if not isinstance(summary, dict) or summary.get("planning_year") is None:
+        return []
+    if summary.get("planning_basis") == "override" and summary.get("comparison_year") is None:
+        return []
+    lines = [LONGEVITY_TABLE_LIMIT_TEXT.format(period=summary.get("table_period") or "")]
+    if summary.get("couple"):
+        lines.append(LONGEVITY_COUPLE_LIMIT_TEXT)
+    lines.append(LONGEVITY_HEALTH_LIMIT_TEXT)
+    return lines
+
+
+# C-H333-08/-09 (Codex 27.12.): Grenzaussagen des Depotchecks nur aus
+# ungerundeten Betraegen. Die Mindestabdeckung fuer eine Ueber-/Unter-
+# gewichtsaussage wird mit Zaehler und Nenner geprueft; die gedruckte Quote
+# ist abgerundet, damit sie nie die Schwelle erreicht, wenn diese verfehlt ist.
+EXPOSURE_STATEMENT_MIN_COVERAGE_PCT = 80
+EXPOSURE_COVERAGE_TOO_LOW_TEXT = (
+    "{dimension}: keine Aussage zu Über- oder Untergewichten – zugeordnet sind unter "
+    "{minimum} % ({shown} %, abgerundet)."
+)
+# C-H343-01 (Codex 28.12.): nur gerundete Altdaten (bps ohne Betraege). Die
+# gerundete Quote c belegt nur das Intervall [c - 0.5, c + 0.5] bp; eine
+# tatsaechliche Quote wird nie daraus behauptet. Liegt die Schwelle im
+# Intervall (z. B. genau 8000 bp), ist die Lage nicht sicher bestimmbar.
+EXPOSURE_COVERAGE_TOO_LOW_LEGACY_TEXT = (
+    "{dimension}: keine Aussage zu Über- oder Untergewichten – zugeordnet sind unter "
+    "{minimum} % (aus gerundeten Altdaten, ohne genaue Quote)."
+)
+EXPOSURE_COVERAGE_UNDETERMINED_LEGACY_TEXT = (
+    "{dimension}: keine Aussage zu Über- oder Untergewichten – Abdeckung aus gerundeten "
+    "Altdaten nicht sicher bestimmbar (Schwelle {minimum} %)."
+)
+EXPOSURE_OPEN_SHARE_BELOW_TEXT = "unter 0.1 %"
+INCOMPLETE_VALUATION_TEXT = (
+    "Depot nicht vollständig bewertet: {count} Titel ohne belegten Wert. Quoten, "
+    "Abweichungen und Konzentration sind erst mit vollständiger Bewertung beurteilbar."
+)
+
+
+def share_tenths_floor(part: int, total: int) -> str:
+    """Anteil ``part/total`` in Zehntelprozent, abgerundet (nie hoeher als belegt)."""
+    tenths = (max(0, int(part)) * 1000) // int(total) if int(total) > 0 else 0
+    return f"{tenths // 10}.{tenths % 10}"
+
+
+def exposure_coverage_too_low_text(dimension: str, assigned: int, total: int) -> str:
+    return EXPOSURE_COVERAGE_TOO_LOW_TEXT.format(
+        dimension=dimension, minimum=EXPOSURE_STATEMENT_MIN_COVERAGE_PCT,
+        shown=share_tenths_floor(assigned, total))
+
+
+def exposure_coverage_legacy_text(dimension: str, coverage_bps: int) -> str:
+    """C-H343-01: Text, wenn nur die gerundete Abdeckung ``coverage_bps``
+    vorliegt und deren Untergrenze die Schwelle verfehlt. Sicher darunter
+    nur, wenn auch die Obergrenze ``coverage_bps + 0.5`` unter der Schwelle
+    liegt (Ganzzahlvergleich in halben bp); sonst nicht sicher bestimmbar."""
+    minimum_half_bps = 2 * EXPOSURE_STATEMENT_MIN_COVERAGE_PCT * 100
+    below = 2 * int(coverage_bps) + 1 < minimum_half_bps
+    template = EXPOSURE_COVERAGE_TOO_LOW_LEGACY_TEXT if below else EXPOSURE_COVERAGE_UNDETERMINED_LEGACY_TEXT
+    return template.format(dimension=dimension, minimum=EXPOSURE_STATEMENT_MIN_COVERAGE_PCT)
+
+
+def incomplete_valuation_text(count: int) -> str:
+    """Kundentext bei nicht bewertbaren Titeln: nur Anzahl und Grund, kein Teilbetrag."""
+    return INCOMPLETE_VALUATION_TEXT.format(count=int(count or 0))
+# --- H-314 W4-1: hypothetische Szenarien und CHF-Ereignisse -------------------
+#
+# Eine Quelle fuer API, App und PDF: der Depot-Check bzw. der Stress-Replay legt
+# die fertigen Saetze in sein Ergebnis; App und PDF zeigen sie unveraendert.
+HYPO_STRESS_TITLE = "Hypothetische Szenarien (sofortiger Schock, Annahmen)"
+HYPO_STRESS_NOT_COMPUTED_REASON = "Stand vor 2026-12"
+HYPO_STRESS_INTRO = (
+    "Die Tabelle zeigt, wie stark sich der Wert Ihres Depots sofort ändern würde, wenn nur "
+    "der genannte Markt sich wie beschrieben bewegt. Das sind gesetzte Annahmen und keine "
+    "Prognosen. Alle anderen Märkte bleiben unverändert. Erholungen, Kosten und "
+    "Umschichtungen sind nicht berücksichtigt."
+)
+HYPO_STRESS_LABELS = {
+    "H1": "Franken +15 % gegenüber allen Währungen",
+    "H2": "Euro −15 % gegenüber dem Franken",
+    "H3": "US-Dollar −15 % gegenüber dem Franken",
+    "H4": "Zinsen +2 Prozentpunkte",
+    "H5": "Aktienmärkte −30 %",
+    "H6": "Kreditaufschläge steigen",
+}
+HYPO_STRESS_DESCRIPTIONS = {
+    "H1": ("Franken wertet gegenüber allen anderen Währungen um 15 % auf. Betroffen ist der "
+           "nicht abgesicherte Fremdwährungsanteil."),
+    "H2": "Euro verliert gegenüber dem Franken 15 %. Betroffen ist der nicht abgesicherte Euro-Anteil.",
+    "H3": ("US-Dollar verliert gegenüber dem Franken 15 %. Betroffen ist der nicht abgesicherte "
+           "Dollar-Anteil."),
+    "H4": ("Zinsen steigen über alle Laufzeiten um 2 Prozentpunkte. Gerechnet ist der Kursverlust "
+           "der Obligationen über die Duration, ohne Zinsertrag danach."),
+    "H5": ("Aktienmärkte fallen um 30 %. Einzeltitel und Branchenprodukte sind mit einem höheren "
+           "Faktor gerechnet (Beta), weil sie stärker schwanken können als der Gesamtmarkt."),
+    "H6": ("Die Zinsaufschläge für Schuldner steigen je nach Bonität (AAA +0.25, AA +0.5, A +1, "
+           "BBB +2, BB +4.5, B und ohne Rating +6.5, CCC +10 Prozentpunkte)."),
+}
+# H-332: ohne zweiten Doppelpunkt -- die Saetze stehen hinter «<Szenario>: ».
+HYPO_STRESS_REASON_TEXTS = {
+    "STRESS_HYPO_REFERENCE_CURRENCY_UNSUPPORTED": (
+        "nicht anwendbar, weil die Franken-Szenarien nur für Mandate mit Referenzwährung CHF gelten"),
+    "STRESS_RATE_DURATION_MISSING": (
+        "nicht ausgewiesen, weil für mindestens eine Obligation keine Duration erfasst ist; eine "
+        "Teilzahl würde den Verlust unterschätzen"),
+    "STRESS_EXPOSURE_NOT_VALUED": "das heutige Depot ist nicht vollständig bewertet",
+    "STRESS_SOLL_NOT_AVAILABLE": "kein aktueller Vorschlag mit Produkten vorhanden",
+    "STRESS_HISTORY_DATA_MISSING": (
+        "nicht ausgewiesen, weil ein Tages- oder Wechselkurs an einem Stichtag des Ereignisses fehlt, "
+        "nicht aus einer einzigen Quelle stammt oder unplausibel konstant ist"),
+}
+# {side}: Seite; {titel}: HYPO_STRESS_TITLE; {grund}: Grundtext (H-332: ohne «Depotcheck»,
+# derselbe Satz steht auch im Beratungsbericht).
+HYPO_SIDE_NOT_COMPUTED_TEXT = "{side}: {titel} nicht berechnet ({grund})."
+# {x}/{y}/{z}: Prozentwerte samt Zeichen.
+# Duration der Obligationen, nur Anteile > 0 (in % der Obligationen), mit Komma verbunden.
+HYPO_DURATION_COVERAGE_TEXT = "Duration der Obligationen {teile}."
+HYPO_DURATION_COVERAGE_PARTS = {"erfasst": "für {x} erfasst", "annahme": "für {x} mit Annahme je Anlagekategorie",
+                                "fehlt": "für {x} nicht erfasst"}
+HYPO_DURATION_MISSING_POSITIONS_TEXT = "Keine Duration erfasst für {names}."
+#: H-332: Meldungen des Beta-Parsers (core.product_beta) fuer Formular und CSV.
+EQUITY_BETA_ERROR_TEXTS = {
+    "format": ("Aktien-Beta «{value}» ist nicht lesbar: erwartet wird eine Dezimalzahl von 0 bis 5.00 "
+               "mit höchstens zwei Nachkommastellen (z. B. 1.30 oder 1,30); eine ganze Zahl gilt als "
+               "Beta (1 = 1.00)."),
+    "range": ("Aktien-Beta «{value}» liegt ausserhalb von 0 bis 5.00: erwartet wird eine Dezimalzahl "
+              "(z. B. 1.30 oder 1,30); das Hundertstel-Format (130 = 1.30) gilt nicht."),
+}
+
+
+def equity_beta_error_text(kind: str, value: str) -> str:
+    """Meldung zu ``core.product_beta.EquityBetaFormatError`` (``kind``, ``value``)."""
+    return EQUITY_BETA_ERROR_TEXTS[kind].format(value=value)
+
+
+#: H-322 P2-11: Kennzahl «Duration» im Depot-Check der App bei Teilabdeckung
+#: ({x}: Anteil der Obligationen mit erfasster Duration).
+DC_DURATION_COVERAGE_TEXT = "für {x} der Obligationen erfasst"
+HYPO_RATING_MISSING_TEXT = (
+    "Für {x} der Obligationen ist kein Rating erfasst; dafür gilt die strenge Annahme wie "
+    "für tiefe Bonität."
+)
+HYPO_CURRENCY_UNASSIGNED_TEXT = (
+    "Für {x} des Depots ist die Währung nicht zugeordnet; dieser Anteil ist in allen "
+    "Währungsszenarien als betroffen gerechnet."
+)
+# Mittleres Beta und Herkunft (Grenzen), nur Anteile > 0, in % der Aktien.
+# {side}: Seite(n); {beta}: mittleres Beta mit zwei Nachkommastellen;
+# {teile}: die Teile aus HYPO_BETA_ORIGIN_PARTS, mit Komma verbunden.
+HYPO_BETA_ORIGIN_TEXT = "{side}: Aktienfaktor (Beta) im Durchschnitt {teile}."
+# {stand}: HYPO_BETA_STAND_OLDEST, _PARTLY oder _MISSING.
+HYPO_BETA_ORIGIN_PARTS = {
+    "produktdaten": "{x} aus Produktdaten ({quelle}, {stand}), nicht nachgemessen",
+    "sektor_proxy": "{x} aus Branchenwerten, keine Messung je Titel",
+    "ohne_branchendaten": "{x} ohne Branchendaten mit strenger Annahme",
+    "fonds": "{x} breite Fonds mit 1.00",
+    "ohne_produktdaten": "{x} ohne Produktdaten mit der strengen Annahme 1.40",
+}
+HYPO_BETA_STAND_OLDEST = "ältester Stand {stand}"
+HYPO_BETA_STAND_MISSING = "ohne Stichtag"
+HYPO_BETA_SOURCE_MISSING = "Quelle nicht erfasst"
+HYPO_BETA_STAND_PARTLY = "ältester Stand {stand}, teils ohne Stichtag"
+HYPO_LIMIT_TEXTS = (
+    "Die Schocks sind isoliert, linear und sofort; Konvexität, Optionen bei strukturierten "
+    "Produkten und Kündigungsrechte fehlen.",
+    "Das Emittentenrisiko einzelner Titel ist nicht enthalten.",
+    "Bei Fonds stammt das Rating aus einem einzigen erfassten Wert; tiefere Bonitäten im "
+    "Fonds sind nicht sichtbar.",
+)
+# H-332: «Grenzen der hypothetischen Szenarien» -- der historische Stress hat eigene «Grenzen».
+HYPO_NOTE_HEADINGS = ("Abdeckung", "Grenzen der hypothetischen Szenarien")
+HYPO_SIDE_LABELS = {"ist": "Heutiges Depot", "soll": "Vorschlag"}
+HYPO_BOTH_SIDES_LABEL = "Heutiges Depot und Vorschlag"
+# {side}: Seite(n); {labels}: betroffene Szenarien; {grund}: Grundtext.
+HYPO_CELLS_NOT_SHOWN_TEXT = "{side}, {labels}: {grund}."
+HYPO_SHOWN_HEADING = "Was gezeigt wird"
+HYPO_RELEASE_HEADING = "Freigabe"
+# {fusstext}: Freigabevermerk der Parameter (IC_UNRELEASED_FOOTER).
+HYPO_RELEASE_TEXT = "Parameter der hypothetischen Szenarien: {fusstext}."
+
+CHF_EVENTS_TITLE = "Historische Franken-Ereignisse"
+CHF_EVENTS_NOTE_HEADING = "Franken-Ereignisse"
+CHF_EVENTS_INTRO = "Wertänderung der gezeigten Anlageklassen-Gewichte über das Zeitfenster, in Franken."
+CHF_EVENT_LABELS = {
+    "E1": "Franken-Höchststand und Mindestkurs 2011",
+    "E2": "Aufhebung des Mindestkurses 2015",
+}
+CHF_EVENT_PERIODS = {
+    "E1": "30.6.2011 – 6.9.2011 (Tiefpunkt 10.8.2011)",
+    "E2": "14.1.2015 – 16.1.2015 (Schlusskurse)",
+}
+CHF_EVENT_PHASE_LABELS = {
+    ("E1", "a"): "Aufwertung bis 10.8.2011",
+    ("E1", "b"): "Mindestkurs 6.9.2011",
+    ("E2", "a"): "Aufhebung 15.1.2015",
+}
+CHF_EVENT_LIMIT_TEXT = (
+    "Ebene Anlageklassen mit den Gewichten von heute, nicht das Depot von damals."
+)
+CHF_EVENT_HEDGE_TEXT = "Ohne Währungsabsicherung der Produkte: Kurse ungesichert in Franken umgerechnet."
+# {beta}: Aktienfaktor mit zwei Nachkommastellen; {wovon}: CHF_EVENT_BETA_OF[Seite].
+CHF_EVENT_BETA_TEXT = "Aktien mit dem Aktienfaktor (Beta) {beta} {wovon} gerechnet."
+CHF_EVENT_BETA_OF = {"ist": "des heutigen Depots",
+                     "soll": "der Zielbeträge des Vorschlags (wie die hypothetischen Szenarien)"}
+CHF_EVENT_BETA_CLASS_TEXT = "Aktien mit dem Faktor 1.00 der Anlageklasse gerechnet (ohne Titelstress)."
+# Bezugsgrösse des Vorschlags (H1-H6 rechnen immer auf die Zielbeträge des Laufs);
+# «zielbetraege» nur ohne Aktien-Beta-Satz (sonst nennt ihn CHF_EVENT_BETA_OF).
+CHF_EVENT_BASIS_TEXTS = {
+    "zielbetraege": ("Vorschlag: gerechnet auf die Zielbeträge des Produktlaufs, dieselbe "
+                     "Grundlage wie die hypothetischen Szenarien."),
+    "strategie": ("Vorschlag: ohne aktuellen Produktlauf auf die Gewichte der Strategie gerechnet; "
+                  "die hypothetischen Szenarien zeigen dafür keine Zahl."),
+}
+# H-332: exakt fuer beide Reihen -- Anlageklassen wie im Backtest (eine Quelle
+# ueber die ganze Reihe), Wechselkurse je Ereignis (fx-event-source-priority.v2).
+CHF_EVENT_SOURCE_TEXT = (
+    "Tageskurse des Ares-Kursspeichers genau an den Stichtagen: je Anlageklasse dieselbe Reihe wie "
+    "im Backtest, je Ereignis und Währung ein Wechselkurs aus einer einzigen Quelle, nie aus einer "
+    "Quelle mit konstantem Kurs; fehlt einer dieser Kurse, entfällt das Ereignis."
+)
+#: H-322 (Koordinator 27.12.): Ueberschrift eines Hinweisabschnitts, der auf der
+#: naechsten Seite weiterlaeuft.
+HYPO_NOTE_CONTINUED = "{heading} (Fortsetzung)"
+#: H-332: Titel des Rests der Stress-Hinweise, der nach dem Kopf des naechsten
+#: Kapitels folgt (nie darueber).
+STRESS_NOTES_CONTINUED_TITLE = "Weitere Hinweise zu den Stress-Szenarien"
+
+
+def hypothetical_note_sections(block: dict | None, events: list[tuple[str, dict | None]] = (), *,
+                               with_intro: bool = True, sides=("ist", "soll"),
+                               with_release: bool = True) -> list[tuple[str, list[str]]]:
+    """Gegliederte Hinweise unter den Tabellen: Einleitung (ohne ``with_intro``
+    steht sie ueber der Tabelle), Abdeckung, Grenzen, Franken-Ereignisse,
+    Freigabevermerk -- jede Zeile genau einmal. ``sides``: gezeigte Spalten;
+    Saetze nur einer nicht gezeigten Seite entfallen (sie gehoeren zu keiner
+    Zahl des Kanals). ``with_release=False``: der Kanal zeigt den Freigabevermerk
+    selbst direkt unter der Tabelle."""
+    sections: list[tuple[str, list[str]]] = []
+    if block and block.get("status") == "berechnet":
+        if with_intro:
+            sections.append((HYPO_SHOWN_HEADING, [block["einleitung"]]))
+        for note in block.get("hinweise") or []:
+            seiten = note.get("seiten") or ["beide"] * len(note["punkte"])
+            einzeln = note.get("einzeln") or [None] * len(note["punkte"])
+            kept = []
+            for line, side, single in zip(note["punkte"], seiten, einzeln):
+                if side == "beide" and single and not {"ist", "soll"} <= set(sides):
+                    kept.extend(single[s] for s in sides if s in single)  # nur die gezeigte Seite
+                elif side == "beide" or side in sides:
+                    kept.append(line)
+            if kept:
+                sections.append((note["titel"], kept))
+    shown = [(label, bundle) for label, bundle in events if bundle is not None]
+    # H-332: Einleitung, dann die Saetze je Seite (Bezugsgroesse, Beta), dann die
+    # gemeinsamen Methodensaetze, zuletzt die Gruende nicht ausgewiesener Ereignisse.
+    method = {CHF_EVENT_SOURCE_TEXT, CHF_EVENT_HEDGE_TEXT, CHF_EVENT_LIMIT_TEXT}
+    per_side: list[str] = []
+    common: list[str] = []
+    reasons: list[str] = []
+    for label, bundle in shown:
+        texts = list(bundle.get("texte") or [])
+        n_reasons = len({u.get("grund") for u in bundle.get("unavailable_scenarios") or []})
+        own, tail = (texts[:len(texts) - n_reasons], texts[len(texts) - n_reasons:]) if n_reasons else (texts, [])
+        # Der Beta-Satz nennt seine Seite selbst; nur der Satz ohne Depot-Beta
+        # (Faktor der Anlageklasse) traegt bei zwei Seiten die Seite davor.
+        per_side.extend(f"{label}: {line}" if len(shown) > 1 and line == CHF_EVENT_BETA_CLASS_TEXT else line
+                        for line in own if line not in method)
+        common.extend(line for line in own if line in method)
+        reasons.extend(tail)
+    # H-342 P2-3: die Einleitung nur, wenn mindestens ein Ereignis ausgewiesen ist
+    # (EUR-Mandat: nur der Grund, keine Einleitung zu einer leeren Tabelle).
+    intro = [shown[0][1]["einleitung"]] if any(b.get("scenarios") for _l, b in shown) else []
+    event_lines = intro + per_side + common + reasons
+    seen: set[str] = set()
+    event_lines = [line for line in event_lines if not (line in seen or seen.add(line))]
+    if event_lines:
+        sections.append((CHF_EVENTS_NOTE_HEADING, event_lines))
+    if with_release and block and block.get("freigabe_text"):
+        sections.append((HYPO_RELEASE_HEADING, [block["freigabe_text"]]))
+    return sections
+# ---------------------------------------------------------------------------
+# H-314 W4-3: Kostenwirkung über die Zeit, Gebührenstaffel (H-314 §10).
+# Die Texte stehen fertig im Payload ``cost_impact_over_time``; App, PDF und
+# Reporting zeigen sie nur.
+# ---------------------------------------------------------------------------
+COST_IMPACT_TITLE = "Wirkung der Kosten über die Zeit"
+# {mu}: erwartete Rendite vor Kosten, z. B. «4.00».
+COST_IMPACT_INTRO_TEXT = (
+    "Wirkung der Kosten über die Zeit (Annahme: erwartete Rendite {mu} % p.a. vor Kosten, "
+    "arithmetischer Erwartungswert der Kapitalmarktannahmen, jedes Jahr gleich; keine Ein- und "
+    "Auszahlungen). Die Kosten werden jedes Jahr zu Jahresbeginn vom "
+    "Vermögen abgezogen. Deshalb fehlen Ihnen nicht nur die bezahlten Beträge, sondern "
+    "auch die Rendite darauf."
+)
+COST_IMPACT_RIY_TEXT = (
+    "Renditeminderung: um so viel ist die jährliche Rendite nach Kosten tiefer als vor Kosten."
+)
+COST_IMPACT_RIY_ABOVE_RATE_TEXT = (
+    "Die Renditeminderung ist grösser als der Kostensatz, weil die Kosten auf dem Vermögen "
+    "zu Jahresbeginn anfallen und die Rendite darauf entgeht."
+)
+# H-324 P2-2: mit Staffel bzw. Mindestgebühr ist der Satz nicht konstant.
+COST_IMPACT_RIY_SCHEDULE_TEXT = (
+    "Mit der Gebührenstaffel sinkt der Gebührensatz bei steigendem Vermögen; die "
+    "Renditeminderung kann deshalb tiefer sein als der heutige Kostensatz."
+)
+# H-329 N3: mit Mindestgebuehr in derselben Zeile (Pfad steigt; faellt er, wirkt sie staerker).
+COST_IMPACT_RIY_SCHEDULE_MINIMUM_TEXT = (
+    "Mit der Gebührenstaffel sinkt der Satz bei steigendem Vermögen, die Renditeminderung kann "
+    "deshalb tiefer sein als der heutige Kostensatz; fällt das Vermögen, wirkt die Mindestgebühr stärker."
+)
+# H-324 P1-3: Jahr 1 = «Gesamtkosten im ersten Jahr» (einmalige und laufende Kosten).
+COST_IMPACT_FIRST_YEAR_TEXT = (
+    "Bezahlte Kosten im ersten Jahr: einmalige und laufende Kosten, gleich wie «Erstes Jahr» oben."
+)
+# H-324 P2-5: Lücken in einem Satz; {gaps} z. B. «Produktkosten für 12.5 % des
+# Volumens und laufende Transaktionskosten».
+COST_IMPACT_GAPS_TEXT = "Die Kosten sind mindestens so hoch: {gaps} nicht erfasst."
+# H-329 N3 / H-336 a: Luecken, die schon unter «Annahmen und Datenqualität»
+# stehen (TER, Transaktionskosten), hier nur als Verweis -- jede einmal genannt.
+COST_IMPACT_GAP_SEE_ASSUMPTIONS_TEXT = "fehlende {items} (siehe «Annahmen und Datenqualität»)"
+COST_IMPACT_GAP_TER_ITEM = "Produktkosten"
+COST_IMPACT_GAP_TRANSACTION_ITEM = "Transaktionskosten"
+COST_IMPACT_GAP_TER_TEXT = "Produktkosten für {x} % des Volumens"
+COST_IMPACT_GAP_TRANSACTION_TEXT = "laufende Transaktionskosten"
+# H-336 c: Waehrung des Mandats statt «Franken»; mit Staffel/Mindest-/Pauschalgebuehr
+# ist der Satz nicht unveraendert (kleineres Vermoegen -> eher hoeherer Satz).
+COST_IMPACT_LIMIT_TEXT = (
+    "Die Rendite ist eine Annahme und nicht garantiert. Mit einer tieferen Rendite sind die "
+    "Kosten in Prozent unverändert, in {currency} etwas tiefer."
+)
+COST_IMPACT_LIMIT_SCHEDULE_TEXT = (
+    "Die Rendite ist eine Annahme und nicht garantiert. Mit einer tieferen Rendite ist das "
+    "Vermögen kleiner: die Kosten in {currency} sind meist etwas tiefer, in Prozent wegen Staffel, "
+    "Mindest- oder Pauschalgebühr eher höher."
+)
+COST_IMPACT_SUPPLEMENT_TEXT = (
+    "Zusatzinformation, keine gesetzliche Pflichtangabe; deterministisch, ohne Schwankung "
+    "und ohne Steuern."
+)
+COST_IMPACT_RETURN_MISSING_TEXT = (
+    "Keine Renditeannahme des Laufs vorhanden: ausgewiesen sind nur die bezahlten Kosten "
+    "im ersten Jahr."
+)
+# {x}: Anteil des Volumens ohne erfasste Produktkosten, z. B. «12.5».
+COST_IMPACT_TER_INCOMPLETE_TEXT = (
+    "Kosten mindestens so hoch; Produktkosten für {x} % des Volumens nicht erfasst."
+)
+COST_IMPACT_MINIMUM_FEE_LIMIT_TEXT = (
+    "Im gerechneten Pfad steigt das Vermögen; fällt es, wirkt die Mindestgebühr stärker."
+)
+COST_IMPACT_NOT_COMPUTED_TEXT = "Kostenwirkung über die Zeit für diesen Ausweis nicht berechnet."
+COST_IMPACT_COLUMNS = (
+    "Jahre", "Vermögen vor Kosten", "Vermögen nach Kosten",
+    "Kostenwirkung inkl. entgangener Rendite", "Bezahlte Kosten", "Renditeminderung p.a.",
+)
+# {tiers}: Stufen; {minimum}: «CHF 5'000»; {c_eff}: «1.83».
+FEE_SCHEDULE_TEXT = "Ihre Verwaltungsgebühr ist gestaffelt: {tiers}."
+FEE_SCHEDULE_MINIMUM_TEXT = "Es gilt eine Mindestgebühr von {minimum} pro Jahr."
+FEE_SCHEDULE_FLAT_TEXT = "Dazu kommt eine Pauschale von {flat} pro Jahr."
+FEE_SCHEDULE_EFFECTIVE_TEXT = "Bei Ihrem Vermögen entspricht das {c_eff} % p.a."
+# H-324 P1-1 (d): Vorschau im Admin-Editor (ohne MWST; die MWST steht separat).
+FEE_SCHEDULE_PREVIEW_TEXT = "Bei {amount}: Gebühr {fee} pro Jahr = effektiv {c_eff} % p.a. (ohne MWST)."
+# H-324 P2-7 / H-340 C-H340-02: Modus «ganzes Vermögen» mit fallenden Sätzen ist
+# nicht stetig. Nur wenn die effektiven Beträge (Minimum, Pauschale, Rundung) wirklich
+# sinken -- und dann mit beiden Beträgen belegt.
+FEE_SCHEDULE_WHOLE_DROP_TEXT = (
+    "Der Satz der Stufe gilt auf das ganze Vermögen: knapp über {limit} ist die Gebühr tiefer als "
+    "bei {limit} ({above} statt {at} pro Jahr, ohne MWST)."
+)
+# H-324 P1-1 (c), H-314 §0 (b): benannter Ersatzsatz der Prognose (Wortlaut
+# gleich ``core.fee_agreement.FORECAST_FEE_SCHEDULE_PROXY_TEXT``, per Test).
+FEE_SCHEDULE_FORECAST_TEXT = (
+    "Gebühr nach Staffel: effektiver Satz {c_eff} % p.a. auf dem heutigen Vermögen; die Staffel "
+    "wirkt bei steigendem Vermögen tiefer."
+)
+FEE_SCHEDULE_FORECAST_MINIMUM_TEXT = "Bei sinkendem Vermögen wirkt die Mindestgebühr stärker."
+# H-324 P2-3: Strategie mit Staffel vor deren Abbildung gespeichert bzw.
+# Vereinbarung seither geaendert -> brutto mit Grund.
+BACKTEST_FEE_SCHEDULE_NOT_MODELLED_TEXT = (
+    "Gebührenstaffel vereinbart, aber die Kostenbasis der Strategie bildet sie nicht ab "
+    "(Strategie vor der Staffel berechnet oder Vereinbarung seither geändert): Backtest vor "
+    "Gebühren, kein linearer Ersatzsatz. Strategie neu berechnen."
+)
+# H-324 P1-1 (b): die Staffel wirkt im Backtest auf das Pfadvermoegen.
+BACKTEST_FEE_SCHEDULE_APPLIED_TEXT = (
+    "Gebühr nach Staffel: jedes Jahr auf dem Vermögen am Jahresende vor Gebühr berechnet "
+    "(Mindest- und Pauschalgebühr eingeschlossen); auf dem Startvermögen effektiv {c_eff} % p.a.{vat}."
+)
+# H-329 N4: Tageswerte -- die Staffel wirkt zeitanteilig auf jeden Tageswert.
+BACKTEST_FEE_SCHEDULE_APPLIED_DAILY_TEXT = (
+    "Gebühr nach Staffel: zeitanteilig auf dem Tageswert vor Gebühr berechnet, d. h. je Tag der "
+    "Jahressatz Gebühr(V) / V zum Tageswert V (Mindest- und Pauschalgebühr eingeschlossen); auf "
+    "dem Startvermögen effektiv {c_eff} % p.a.{vat}."
+)
+# H-329 N1: Staffel in anderer Waehrung als die Referenzwaehrung des Mandats --
+# keine stille Umrechnung, fail-closed in jedem Kanal.
+FEE_SCHEDULE_CURRENCY_MISMATCH_TEXT = (
+    "Die Gebührenstaffel ist in {schedule} vereinbart, die Referenzwährung dieses Mandats ist "
+    "{mandate}. Schwellen, Mindest- und Pauschalgebühr werden nicht umgerechnet; die Staffel ist "
+    "hier nicht abgebildet."
+)
+BACKTEST_FEE_SCHEDULE_CURRENCY_TEXT = FEE_SCHEDULE_CURRENCY_MISMATCH_TEXT + " Backtest vor Gebühren."
+# H-336 d: Grund schon im Kopf des Backtest-PDF.
+BACKTEST_HEAD_FEE_SCHEDULE_CURRENCY_TEXT = (
+    "Strategie vor Gebühren – Gebührenstaffel in {schedule}, Mandat in {mandate} (siehe Hinweise)"
+)
+# Spiegel des Leaf-Texts core.fee_agreement.FEE_SCHEDULE_CURRENCY_MISMATCH_WHY
+# (Prognose-/A/B-Kostenbasis «vor Mandatsgebühren (…)»; Gleichheit per Test).
+FEE_SCHEDULE_CURRENCY_MISMATCH_WHY_TEXT = (
+    "Gebührenstaffel in {schedule} vereinbart, Referenzwährung des Mandats {mandate}; nicht umgerechnet"
+)
+COST_DISCLOSURE_FEE_SCHEDULE_CURRENCY_TEXT = (
+    FEE_SCHEDULE_CURRENCY_MISMATCH_TEXT + " Der Kostenausweis wird nicht mit einer angenommenen "
+    "Gebühr berechnet – Gebührenstaffel in der Referenzwährung des Mandats vereinbaren."
+)
+BACKTEST_FEE_SCHEDULE_INDEX_TEXT = (
+    "Gebührenstaffel vereinbart, aber ohne Startbetrag (indexierte Darstellung) nicht anwendbar: "
+    "Backtest vor Gebühren."
+)

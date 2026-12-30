@@ -2,7 +2,7 @@
 Zusammenfassung, Kennzahlen-Erlaeuterungen, Disclaimer.
 
 Erzeugt PageBreak-getrennte Sektionen mit den statischen Texten aus
-static_texts.py (woertlich aus User-Vorlage).
+static_texts.py (eigene Ares-Texte, PK-01).
 """
 from __future__ import annotations
 
@@ -17,14 +17,16 @@ from services.pdf.components.static_texts import (
     ANLAGEUNIVERSUM_TITLE,
     DISCLAIMER_TEXT,
     DISCLAIMER_TITLE,
+    DOCUMENT_BACKTEST,
+    DOCUMENT_STRATEGY,
     disclaimer_paragraphs,
-    INVESTITIONSANSATZ_TEXT,
     INVESTITIONSANSATZ_TITLE,
+    investitionsansatz_paragraphs,
     KENNZAHLEN_TITLE,
     kennzahlen_definitions,
-    ZUSAMMENFASSUNG_TEXT,
     ZUSAMMENFASSUNG_TITLE,
     with_reference_currency,
+    zusammenfassung_paragraphs,
 )
 from services.pdf.styles import (
     FONT_BOLD,
@@ -34,10 +36,26 @@ from services.pdf.styles import (
 )
 
 
-def make_investitionsansatz_section(currency: str | None = None) -> list:
+def make_investitionsansatz_section(
+    currency: str | None = None,
+    *,
+    mandate_type: str | None = None,
+    cost_basis_status: str | None = None,
+    fee_origin: str | None = None,
+    optimization_state: str | None = None,
+    objective_label: str | None = None,
+    objective_mode: str | None = None,
+) -> list:
     # N-894-15: Referenzwaehrung aus dem Mandat (Dokument reicht ctx.base_currency).
+    # H-327: Kostenbasis wie der Glossar, Herleitung wie gespeichert.
+    # H-331: Gebuehrenherkunft, Risikomass und Mandatstyp.
     return _make_text_section(
-        INVESTITIONSANSATZ_TITLE, [with_reference_currency(p, currency) for p in INVESTITIONSANSATZ_TEXT],
+        INVESTITIONSANSATZ_TITLE,
+        investitionsansatz_paragraphs(
+            currency, mandate_type=mandate_type, cost_basis_status=cost_basis_status,
+            fee_origin=fee_origin, optimization_state=optimization_state,
+            objective_label=objective_label, objective_mode=objective_mode,
+        ),
     )
 
 
@@ -70,12 +88,14 @@ def make_anlageuniversum_section(currency: str | None = None) -> list:
     return flowables
 
 
-def make_zusammenfassung_section() -> list:
-    return _make_text_section(ZUSAMMENFASSUNG_TITLE, ZUSAMMENFASSUNG_TEXT)
+def make_zusammenfassung_section(mandate_type: str | None = None) -> list:
+    # PK-01: dritter Absatz (Sub-Anlageklassen) je Mandatstyp; ohne Angabe neutral.
+    return _make_text_section(ZUSAMMENFASSUNG_TITLE, zusammenfassung_paragraphs(mandate_type))
 
 
 def make_kennzahlen_erlaeuterungen_section(
     cost_basis_status: str | None = None, tail_state: str | None = None,
+    fee_origin: str | None = None,
 ) -> list:
     """7 Definitionen — kompakte Beschreibungs-Liste. H-310c: die CAGR-
     Definition folgt der Kostenbasis des Laufs (``cost_basis_status``).
@@ -83,7 +103,8 @@ def make_kennzahlen_erlaeuterungen_section(
     den Satz zur Verteilungsform; ohne Angabe der neutrale «nicht belegt»-Satz."""
     styles = make_paragraph_styles()
     flowables = [_section_heading(KENNZAHLEN_TITLE)]
-    for label, definition in kennzahlen_definitions(cost_basis_status, tail_state=tail_state):
+    for label, definition in kennzahlen_definitions(
+            cost_basis_status, tail_state=tail_state, fee_origin=fee_origin):
         flowables.append(KeepTogether([
             Paragraph(
                 f'<font name="{FONT_BOLD}" size="{FONT_SIZE_BODY}" color="#0f172a">'
@@ -98,14 +119,23 @@ def make_kennzahlen_erlaeuterungen_section(
 
 def make_disclaimer_section(
     mandate_type: str | None = None, jurisdiction: str | None = None,
+    *, document: str = DOCUMENT_STRATEGY,
 ) -> list:
     """H7 C-3: Disclaimer je Mandatstyp und Jurisdiktion (ohne Angaben:
-    neutraler CH-Standard ``DISCLAIMER_TEXT``)."""
-    if mandate_type is None and jurisdiction is None:
+    neutraler CH-Standard ``DISCLAIMER_TEXT``); H-327: je Dokument."""
+    if mandate_type is None and jurisdiction is None and document == DOCUMENT_STRATEGY:
         paragraphs = DISCLAIMER_TEXT
     else:
-        paragraphs = disclaimer_paragraphs(mandate_type, jurisdiction)
+        paragraphs = disclaimer_paragraphs(mandate_type, jurisdiction, document=document)
     return _make_text_section(DISCLAIMER_TITLE, paragraphs, small=True)
+
+
+def make_backtest_disclaimer_section(
+    mandate_type: str | None = None, jurisdiction: str | None = None,
+) -> list:
+    """H-327 P2-9: Hinweise des Backtest-PDFs (keine Teile der Anlagestrategie,
+    historische statt kuenftige Annahmen)."""
+    return make_disclaimer_section(mandate_type, jurisdiction, document=DOCUMENT_BACKTEST)
 
 
 # ---- Helpers ----
