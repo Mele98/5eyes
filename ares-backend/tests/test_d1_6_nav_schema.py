@@ -33,7 +33,8 @@ def test_single_head_and_migration_round_trip(tmp_path):
 
     script = ScriptDirectory.from_config(alembic_cfg("sqlite://"))
     assert script.get_heads() == ["f2a6c9e4b8d1"]
-    assert script.get_revision("f2a6c9e4b8d1").down_revision == "d3b9f6a1c8e7"
+    # int4d: linear d3b9 -> e7b2 (#1190) -> e8f1 (#1176) -> f2a6 (#1184).
+    assert script.get_revision("f2a6c9e4b8d1").down_revision == "e8f1c5a9d3b6"
     path = tmp_path / "d1_6.db"
     cfg = alembic_cfg(f"sqlite:///{path}")
     command.upgrade(cfg, "head")
@@ -44,7 +45,7 @@ def test_single_head_and_migration_round_trip(tmp_path):
     engine.dispose()
     assert _product_indexes(path) >= {"ux_products_tenant_isin_active"}
     assert "ux_products_isin_active" not in _product_indexes(path)
-    command.downgrade(cfg, "d3b9f6a1c8e7")
+    command.downgrade(cfg, "e8f1c5a9d3b6")
     engine = create_engine(f"sqlite:///{path}")
     inspector = inspect(engine)
     assert not any(inspector.has_table(name) for name in TABLES)
