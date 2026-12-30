@@ -288,3 +288,27 @@ def test_reporting_goals_table_uses_the_boundary_formatter_with_the_optimizer_sh
     src = (_FRONT / "reporting" / "src" / "pages" / "Goals.tsx").read_text(encoding="utf-8")
     assert "formatGoalBpsAsProbability(g.probability_bps, optimizerShortfall(g.goal_shortfall))" in src
     assert "entry.source !== 'optimizer'" in src
+
+
+@pytest.mark.parametrize("count", COUNTS)
+def test_ist_payment_stream_scope_paid_on_time_follows_the_same_threshold(count):
+    """IST/SOLL-Simulation, Ausgabe auf dem Scope-Pfad (K-01): Erfolg = an jeder
+    Faelligkeit gedeckt, Fehlbetrag = Ziel - Schwelle der puenktlich bezahlten
+    Betraege (ohne Interpolation)."""
+    from services.portfolio_engine_mc_simulation import _goal_scope_success
+
+    own = 100_000
+    rng = random.Random(2000 + count)
+    column = [0] * count + [-own] * (N - count)  # 0: gedeckt, -own: Rate ganz unbezahlt
+    rng.shuffle(column)
+    plan_entry = {"scope": 0, "due_columns": (1,), "own_total_rappen": own, "own_by_column": {1: own},
+                  "rank_by_column": {1: own}, "member_key": ("g",), "rank_members_by_column": {}}
+    result = _goal_scope_success(plan_entry, [[[0] * N, column]])
+    exact = Fraction(count, N)
+    assert result["success_rate_pct"] == int(round(count / N * 100))
+    shortfall = own - result["paid_on_time_p25"]
+    assert (shortfall == 0) == (exact >= Fraction(3, 4)), (count, shortfall)
+    assert format_goal_probability_pct(result["success_rate_pct"], shortfall) in (
+        _oracle_text(exact, shortfall > 0), "74 %")
+    if count == 750:
+        assert shortfall == 0  # interpoliert waeren es 25'000 Rappen
