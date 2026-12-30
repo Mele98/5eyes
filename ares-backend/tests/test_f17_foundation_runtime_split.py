@@ -2,8 +2,10 @@
 Fachtest / Laufzeit-Sentinel des Foundation-Smoketests.
 
 - Die Fachtests in test_stage8_foundation_smoketest.py laufen mit injizierter
-  Laufzeit im normalen Shard (kein wallclock_budget-Marker), der Sentinel
-  traegt den Marker und laeuft damit nur im seriellen Job.
+  Laufzeit im normalen Shard (kein wallclock_budget-Marker). Die echte
+  Wanduhr misst seit H-351 #1176 (Methodenwechsel) der gepaarte Sentinel
+  scripts/wallclock/paired_sentinel.py im eigenen Job; dessen Logik,
+  Kalibrierung und Ratchet prueft tests/test_paired_wallclock_sentinel.py.
 - Kein Rerun verdeckt einen roten Erstlauf: weder ein flaky-Marker an diesen
   Tests noch --reruns/--last-failed in den CI-Workflows oder in addopts.
 - Der serielle Job dokumentiert seine Runnerklasse (runs-on + Erfassung der
@@ -21,7 +23,7 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = BACKEND_ROOT.parent
 SMOKETEST = BACKEND_ROOT / "tests" / "test_stage8_foundation_smoketest.py"
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
-SENTINEL = "test_foundation_wallclock_budget_sentinel"
+OLD_SENTINEL = "test_foundation_wallclock_budget_sentinel"
 
 
 def _decorator_names(node: ast.FunctionDef) -> list[str]:
@@ -41,18 +43,19 @@ def smoketest_tests() -> dict[str, ast.FunctionDef]:
     }
 
 
-def test_sentinel_is_serial_wallclock_and_fachtests_are_not(smoketest_tests):
-    assert SENTINEL in smoketest_tests
+def test_fachtests_carry_no_wallclock_marker_and_old_sentinel_is_replaced(smoketest_tests):
+    # H-351 #1176: der klassenblinde 15000-ms-Sentinel ist durch den gepaarten
+    # Sentinel (eigener CI-Job) ersetzt, nicht angehoben.
+    assert OLD_SENTINEL not in smoketest_tests
     for name, node in smoketest_tests.items():
-        marked = any("wallclock_budget" in d for d in _decorator_names(node))
-        assert marked == (name == SENTINEL), name
+        assert not any("wallclock_budget" in d for d in _decorator_names(node)), name
+    workflow = (WORKFLOWS / "test.yml").read_text(encoding="utf-8")
+    assert "scripts/wallclock/paired_sentinel.py" in workflow
 
 
 def test_fachtest_uses_injected_runtime(smoketest_tests):
     source = ast.unparse(smoketest_tests["test_foundation_case_yields_green_or_yellow_verdict"])
     assert "INJECTED_ELAPSED_MS" in source
-    sentinel = ast.unparse(smoketest_tests[SENTINEL])
-    assert "elapsed_ms=None" in sentinel and "record_property" in sentinel
 
 
 def test_no_flaky_marker_on_foundation_tests(smoketest_tests):
@@ -125,6 +128,10 @@ def test_wallclock_job_documents_runner_class():
     assert job["runs-on"] == "ubuntu-latest"
     step = next(s for s in job["steps"] if s.get("name") == "Record runner class")
     assert "nproc --all" in step["run"] and "GITHUB_STEP_SUMMARY" in step["run"]
-    report = next(s for s in job["steps"] if s.get("name") == "Report wallclock measurements")
+    # Der gepaarte Sentinel haelt Runnerklasse, Quotienten und Messwerte im
+    # JSON-Beleg und in der Job-Zusammenfassung fest.
+    sentinel = workflow["jobs"]["backend-foundation-sentinel"]
+    assert sentinel["runs-on"] == "ubuntu-latest"
+    report = next(s for s in sentinel["steps"] if s.get("name") == "Report paired measurement")
     assert report.get("if") == "always()"
-    assert "elapsed_ms" in report["run"] and "::warning::" in report["run"] and "13000" in report["run"]
+    assert "class_id" in report["run"] and "ratios" in report["run"] and "GITHUB_STEP_SUMMARY" in report["run"]
