@@ -176,7 +176,7 @@ zusätzlich einen stabilen Code für Ihre Software (`code`). **Fehler** verhinde
 | `NAV_JUMP_REASON_UNUSED` | Fehler | `jump_reason` ist angegeben, aber es gibt keine Bewegung über der Schranke. |
 | `NAV_CURRENCY_MISMATCH` / `NAV_FREQUENCY_MISMATCH` | Fehler | Angabe weicht von der Anteilsklasse ab. |
 | `NAV_ASSET_CLASS_UNSUPPORTED` | Fehler | Für die Anlageklasse der Anteilsklasse ist keine Schranke hinterlegt. |
-| `NAV_NO_TOTAL_RETURN` | Hinweis | Basis `PR` ohne jede Ausschüttung oder mit `distributions_complete: false`: «Gesamtrendite nicht verfügbar: Vollständigkeit der Ausschüttungen nicht bestätigt.» Die Reihe erhält keine TR-Zulassung. |
+| `NAV_NO_TOTAL_RETURN` | Hinweis | Basis `PR` ohne jede Ausschüttung oder mit `distributions_complete: false`: ohne Ausschüttung «Gesamtrendite nicht verfügbar: Basis «Anteilswert (PR), Ausschüttungen separat» ohne erfasste Ausschüttung.», mit `false` «Gesamtrendite nicht verfügbar: Vollständigkeit der Ausschüttungen nicht bestätigt.» Die Reihe erhält keine TR-Zulassung. |
 | `NAV_DISTRIBUTIONS_COMPLETE_MISSING` | Fehler | Basis `PR` mit Ausschüttungen, aber ohne Angabe `distributions_complete`. Bei `TR` ist die Angabe nicht zulässig (`NAV_BODY_INVALID`). |
 | `NAV_DISTRIBUTIONS_COMPLETE_NO_ROWS` | Fehler | Basis `PR`, `distributions_complete: true`, aber keine Ausschüttung erfasst (weder im Auftrag noch gespeichert). Basis `TR` wählen oder Ausschüttungen erfassen. Es wird nichts gespeichert. |
 | `NAV_OVERLAP_SAME` | Hinweis | Der Wert ist bereits gespeichert (Abweichung höchstens 1 bp) und bleibt unverändert. |

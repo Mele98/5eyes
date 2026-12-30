@@ -1808,8 +1808,9 @@ NAV_IMPORT_MESSAGES = {
     "NAV_SERIES_UNKNOWN": "Reihe unbekannt.",
     "NAV_FIRM_ADMIN_ONLY": "NAV-Historien pflegt nur der Firmen-Admin der eigenen Firma.",
     # Hinweise im Pruefbericht
-    "NAV_NO_TOTAL_RETURN": (NAV_TOTAL_RETURN_UNAVAILABLE + " Basis «" + _NAV_PR
-                            + "» ohne erfasste Ausschüttung."),
+    # Ohne jede Ausschuettung nennt der Hinweis den Grund selbst (auch nach «ja»
+    # in einem Probelauf mit Fehlern widerspricht er der Angabe nicht).
+    "NAV_NO_TOTAL_RETURN": "Gesamtrendite nicht verfügbar: Basis «" + _NAV_PR + "» ohne erfasste Ausschüttung.",
     "NAV_NO_TOTAL_RETURN_INCOMPLETE": NAV_TOTAL_RETURN_UNAVAILABLE,
     "NAV_UNCHANGED": "Alle Werte sind bereits gespeichert; der Auftrag ändert nichts.",
 }

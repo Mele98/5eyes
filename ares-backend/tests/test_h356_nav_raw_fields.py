@@ -265,23 +265,27 @@ def test_wording_basis_label_and_missing_evidence_sentence():
     assert ct.NAV_BASIS_LABELS["PR"] == PR_LABEL
     assert ct.NAV_TOTAL_RETURN_UNAVAILABLE == TR_UNAVAILABLE
     assert ct.NAV_IMPORT_MESSAGES["NAV_NO_TOTAL_RETURN_INCOMPLETE"] == TR_UNAVAILABLE
-    assert ct.NAV_IMPORT_MESSAGES["NAV_NO_TOTAL_RETURN"].startswith(TR_UNAVAILABLE)
+    assert ct.NAV_IMPORT_MESSAGES["NAV_NO_TOTAL_RETURN"] == (
+        "Gesamtrendite nicht verfügbar: Basis «" + PR_LABEL + "» ohne erfasste Ausschüttung.")
     every = " ".join([*ct.NAV_IMPORT_MESSAGES.values(), *ct.NAV_BASIS_LABELS.values()])
     assert "Anteilswert ohne Ausschüttungen" not in every and "Ausschüttungen getrennt" not in every
 
 
-@pytest.mark.parametrize("rows,complete", [
+@pytest.mark.parametrize("rows,complete,key", [
     ([{"date": "2022-03-07", "nav": "100.00"}, {"date": "2022-03-08", "nav": "99.70", "distribution": "0.40"}],
-     False),
-    ([{"date": "2022-03-07", "nav": "100.00"}, {"date": "2022-03-08", "nav": "100.10"}], None),
+     False, "NAV_NO_TOTAL_RETURN_INCOMPLETE"),
+    ([{"date": "2022-03-07", "nav": "100.00"}, {"date": "2022-03-08", "nav": "100.10"}], None, "NAV_NO_TOTAL_RETURN"),
 ])
-def test_wording_in_the_report_when_completeness_is_not_confirmed(raw_env, rows, complete):
+def test_wording_in_the_report_when_completeness_is_not_confirmed(raw_env, rows, complete, key):
+    from core import customer_terms as ct
+
     call, _factory = raw_env
     report = call("adm-a", "POST", "/nav-history/v1/dry-run",
                   body(rows, return_basis="PR", distributions_complete=complete)).json()
     assert report["ok"] is True and report["return_basis_label"] == PR_LABEL
     assert report["total_return"]["admissible"] is False
-    assert report["total_return"]["message"].startswith(TR_UNAVAILABLE)
+    assert report["total_return"]["message"] == ct.NAV_IMPORT_MESSAGES[key]
+    assert report["total_return"]["message"].startswith("Gesamtrendite nicht verfügbar: ")
 
 
 def test_wording_terms_endpoint_serves_series_list_labels(raw_env):
