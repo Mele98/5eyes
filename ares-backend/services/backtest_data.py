@@ -13,7 +13,10 @@ import hashlib
 import sys
 from bisect import bisect_right
 from datetime import date as Date
+from datetime import datetime
+from fractions import Fraction
 from typing import Any, Iterable, Mapping
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import case, func, text
 from sqlalchemy.orm import Session
@@ -37,6 +40,10 @@ from core.customer_terms import (
     DAILY_JUMP_FX_TEXT,
     DAILY_JUMP_SPLIT_SUSPECT_TEXT,
     DAILY_SERIES_SPLICE_SYMBOL_TEXT,
+    FUND_SERIES_ADVISOR_ACTION,
+    FUND_SERIES_BLOCK_TEXTS,
+    FUND_SERIES_DAY_UNPROVEN_TEXT,
+    FUND_SERIES_MIN_FULL_YEARS,
     ch_date,
     fx_source_conflict_notice,
     price_source_conflict_notice,
@@ -48,7 +55,10 @@ from core.customer_terms import year_end_unproven_text
 from core.reason_codes import DomainError, ReasonCode
 from core.risk_parameter_set import ReferenceDataPackageMissing
 from models.allocation import OptimizerPolicy, TargetAllocation
+from models.review import Product, RecommendationPosition
+from models.tenant import DEFAULT_TENANT_ID
 from models.snapshots import AssetClassAnnualReturn, AssetClassFxHistory, AssetClassPriceHistory
+from services.fund_nav_series import FundSeriesUnavailable, read_fund_series
 from services.market_data.return_provenance import (
     RETURN_BASIS_MODEL_ACCRUAL,
     RETURN_BASIS_PR,
@@ -88,6 +98,9 @@ ASSET_CLASS_DE_TO_EN: dict[str, str] = {
     "Liquiditaet": "liquidity",
 }
 ASSET_CLASS_EN_TO_DE: dict[str, str] = {v: k for k, v in ASSET_CLASS_DE_TO_EN.items()}
+# D1-6/PK-36: Anlageklasse eines Produkts (Stammdaten deutsch, auch «Liquidität»)
+# -> Bucket. Eine Zuordnung fuer NAV-Import und Backtest.
+NAV_PRODUCT_BUCKETS: dict[str, str] = {**ASSET_CLASS_DE_TO_EN, "Liquidität": "liquidity"}
 
 BUCKET_LABELS_DE = {
     "equities": "Aktien",
@@ -1779,3 +1792,220 @@ def _annual_components(raw: Any) -> list[dict[str, Any]] | None:
         {"key": k, "label": labels[k], "bps": int(rates[k])}
         for k in ANNUAL_FEE_KEYS if k in rates and int(rates[k]) > 0
     ]
+
+
+# ---------------------------------------------------------------------------
+# PK-36 (H-361 Paket 7, H-328 P0-2b): eigene Fonds im Jahres-Backtest
+# ---------------------------------------------------------------------------
+# Eine Position der Soll-Strategie, deren Produkt im Mandanten eine
+# freigegebene NAV-Reihe hat, rechnet mit der Gesamtrendite dieser Reihe statt
+# mit der Ersatzreihe ihrer Anlageklasse («Sleeve» im Bucket, Gewicht =
+# Bucketgewicht x Anteil der Position im Bucket, exakt als Bruch).
+#
+# Entscheide (H-361 PK-36, Codex H-356 «Paket 7»):
+# * Jahresrendite der Fondsreihe = TR(L_Y) / TR(L_Y-1) - 1 mit L_Y = letzter
+#   Bewertungstag des Jahres laut dem Bewertungskalender der Reihe; beide
+#   Werte muessen genau an diesem Tag vorliegen (nie ein Nachbarwert).
+# * Fremdwaehrung: beobachteter Wechselkurs (``observation = observed``,
+#   #1190) am letzten Tag <= L_Y im selben Fenster wie die Klassenreihen
+#   (``FX_YEAR_END_WINDOW_DAYS``); fortgeschriebene Kurse und solche ohne
+#   Status zaehlen nicht.
+# * Mischung (Variante b, ausdruecklich deklariert): Jahre VOR dem ersten Wert
+#   der Reihe rechnen mit der Ersatzreihe der Anlageklasse, je Jahr gespeichert
+#   und im PDF ausgewiesen («Fondsdaten ab JJJJ, davor Ersatzreihe»,
+#   Methodenwechsel). Fehlt danach ein Jahr (Luecke am Jahresende, Reihe nicht
+#   bis zum Ende des Zeitraums nachgefuehrt, Kurs fehlt) wird gesperrt -- nie
+#   still die Ersatzreihe.
+# * Mindestabdeckung: FUND_SERIES_MIN_FULL_YEARS volle Kalenderjahre. Mit
+#   weniger Fondsjahren traegt die Reihe zu Volatilitaet und Verlust kaum bei;
+#   die Position rechnet dann ganz mit der Ersatzreihe, ebenfalls deklariert.
+# * PR ohne bestaetigt vollstaendige Ausschuettungen: Sperre (TR-Regel #1177).
+FUND_SLEEVE_PREFIX = "fund:"
+FUND_SERIES_METHOD_VERSION = "fund-series.v1:tr-at-calendar-year-end,observed-fx,proxy-before-inception,min-3y"
+
+
+def soll_fund_positions(db: Session, mandate: Any, target_allocation: Any, *,
+                        known_at: str | None = None) -> list[dict[str, Any]]:
+    """Positionen des Laufs der aktuellen Soll-Allokation, deren Produkt im
+    Mandanten des Mandats eine NAV-Reihe hat: ``[{product_id, label, bucket,
+    share (Anteil im Bucket, Bruch), snapshot | unavailable}]``. Leer ohne
+    Lauf oder ohne Reihe (dann rechnet der Backtest wie bisher)."""
+    # Mandant wie der Produktpool des Empfehlungslaufs (mandate.tenant_id,
+    # sonst die Standardfirma; services.product_eligibility.mandate_tenant_id).
+    tenant_id = getattr(mandate, "tenant_id", None) or DEFAULT_TENANT_ID
+    run = resolve_current_recommendation_run(db, getattr(mandate, "id", None), getattr(target_allocation, "id", None))
+    if run is None:
+        return []
+    rows = (db.query(RecommendationPosition.product_id, RecommendationPosition.target_weight_bps, Product.asset_class,
+                     Product.product_name)
+            .join(Product, Product.id == RecommendationPosition.product_id)
+            .filter(RecommendationPosition.run_id == run.id).all())
+    weight: dict[str, int] = {}
+    meta: dict[str, tuple[str, str]] = {}
+    bucket_total: dict[str, int] = {}
+    for product_id, w, asset_class, name in rows:
+        bucket = NAV_PRODUCT_BUCKETS.get(str(asset_class or "").strip())
+        if bucket is None or int(w or 0) <= 0:
+            continue
+        pid = str(product_id)
+        weight[pid] = weight.get(pid, 0) + int(w)
+        meta[pid] = (bucket, str(name or ""))
+        bucket_total[bucket] = bucket_total.get(bucket, 0) + int(w)
+    series = read_fund_series(db, str(tenant_id), sorted(weight), known_at=known_at)
+    return [{"product_id": pid, "label": meta[pid][1], "bucket": meta[pid][0],
+             "share": Fraction(weight[pid], bucket_total[meta[pid][0]]), "series": series[pid]}
+            for pid in sorted(series)]
+
+
+def _fund_blocked(cause: str, position: Mapping[str, Any], **fields: Any) -> BacktestBlocked:
+    return BacktestBlocked(
+        ReasonCode.BACKTEST_FUND_SERIES_UNUSABLE,
+        FUND_SERIES_BLOCK_TEXTS[cause].format(fund=position.get("label") or "Eigener Fonds", **fields),
+        extra={"cause": cause, "product_id": position.get("product_id"),
+               "advisor_action": FUND_SERIES_ADVISOR_ACTION,
+               **{k: v for k, v in fields.items() if k not in ("fund",)}},
+    )
+
+
+def _observed_fx_to_chf(db: Session, ccy: str, days: Iterable[Date]) -> dict[Date, tuple[str, int, str]]:
+    """Je Stichtag der letzte beobachtete Kurs ``<ccy> -> CHF`` am oder vor dem
+    Tag (hoechstens ``FX_YEAR_END_WINDOW_DAYS`` Kalendertage zurueck, im selben
+    Jahr): ``{Tag: (Kursdatum, Kurs x 10000, Quelle)}``; je Kursdatum die
+    Quelle nach ``FX_SOURCE_PRIORITY_VERSION``. CHF hat implizit 1."""
+    days = sorted(set(days))
+    if not days:
+        return {}
+    if ccy == CHF:
+        return {d: (d.isoformat(), FX_RATE_SCALE, "") for d in days}
+    lo = Date.fromordinal(days[0].toordinal() - FX_YEAR_END_WINDOW_DAYS).isoformat()
+    h = AssetClassFxHistory
+    rows = (db.query(h.price_date, h.rate_to_chf_x10000, h.source)
+            .filter(h.currency == ccy, h.observation == EVENT_OBSERVED, h.price_date >= lo,
+                    h.price_date <= days[-1].isoformat(), h.rate_to_chf_x10000 > 0).all())
+    best: dict[str, tuple[tuple[int, str], int]] = {}
+    for price_date, rate, source in rows:
+        if is_monthly_reference_fx_source(source):
+            continue
+        rank = _fx_source_rank(source)
+        if str(price_date) not in best or rank < best[str(price_date)][0]:
+            best[str(price_date)] = (rank, int(rate))
+    dates = sorted(best)
+    out: dict[Date, tuple[str, int, str]] = {}
+    for d in days:
+        idx = bisect_right(dates, d.isoformat()) - 1
+        if idx < 0:
+            continue
+        found = dates[idx]
+        if found[:4] != f"{d.year:04d}" or Date.fromisoformat(found).toordinal() <= d.toordinal() - FX_YEAR_END_WINDOW_DAYS:
+            continue
+        rank, rate = best[found]
+        out[d] = (found, rate, rank[1])
+    return out
+
+
+def _fx_factor(db: Session, ccy: str, ref: str, days: Iterable[Date], position: Mapping[str, Any]
+               ) -> tuple[dict[Date, Fraction], dict[str, dict[str, Any]]]:
+    """Exakter Kurs ``<ccy> -> <ref>`` je Stichtag (Kreuzkurs ueber CHF) und
+    die verwendeten Beobachtungen; fehlt eine -> Sperre (nie geraten)."""
+    days = sorted(set(days))
+    if ccy == ref:
+        return {d: Fraction(1) for d in days}, {}
+    native, base = _observed_fx_to_chf(db, ccy, days), _observed_fx_to_chf(db, ref, days)
+    factors: dict[Date, Fraction] = {}
+    used: dict[str, dict[str, Any]] = {}
+    for d in days:
+        if d not in native or d not in base:
+            raise _fund_blocked("fx", position, ccy=ccy, ref=ref, day=ch_date(d.isoformat()))
+        for c, (when, rate, _src) in ((ccy, native[d]), (ref, base[d])):
+            if c != CHF:
+                _precise_rate(c, rate / FX_RATE_SCALE, when)
+        factors[d] = Fraction(native[d][1], base[d][1])
+        used[d.isoformat()] = {"native": list(native[d]), "reference": list(base[d])}
+    return factors, used
+
+
+def fund_sleeve_annual(db: Session, positions: Iterable[Mapping[str, Any]], years: Iterable[int],
+                       bucket_weights: Mapping[str, int], reference_currency: str,
+                       year_returns: Mapping[int, Mapping[str, Any]]) -> tuple[dict, dict, list]:
+    """PK-36: ``(Sleeves {Schluessel: (Bucket, Gewicht in bp als Bruch)},
+    Renditen {Jahr: {Schluessel: bps}}, Herkunft [je Position])``.
+
+    ``year_returns`` sind die umgerechneten Klassenrenditen (Ersatzreihe der
+    Jahre vor dem ersten Fondswert). Sperre als ``BacktestBlocked``."""
+    years = sorted(int(y) for y in years)
+    ref = str(reference_currency).upper()
+    sleeves: dict[str, tuple[str, Fraction]] = {}
+    returns: dict[int, dict[str, float]] = {y: {} for y in years}
+    provenance: list[dict[str, Any]] = []
+    for pos in positions:
+        bucket = str(pos["bucket"])
+        weight = Fraction(int(bucket_weights.get(bucket, 0) or 0)) * pos["share"]
+        if weight <= 0:
+            continue
+        snap = pos["series"]
+        if isinstance(snap, FundSeriesUnavailable):
+            raise _fund_blocked(snap.cause, pos)
+        if not snap.points:
+            raise _fund_blocked("state_inconsistent", pos)
+        if not snap.total_return:
+            raise _fund_blocked("price_return", pos)
+        first, last = snap.points[0].date, snap.points[-1].date
+        levels = snap.levels()
+        data_years: list[int] = []
+        valuation: dict[str, str] = {}
+        for y in years:
+            start, end = snap.year_end_day(y - 1), snap.year_end_day(y)
+            if (start is not None and first > start) or (start is None and first > Date(y - 1, 12, 31)):
+                continue  # vor dem ersten Wert der Reihe: Ersatzreihe (deklariert)
+            if start is None or start not in levels:
+                raise _fund_blocked("year_end", pos, year=y - 1,
+                                    day=ch_date(start.isoformat()) if start else FUND_SERIES_DAY_UNPROVEN_TEXT)
+            if end is None:
+                raise _fund_blocked("year_end", pos, year=y, day=FUND_SERIES_DAY_UNPROVEN_TEXT)
+            if end not in levels:
+                if last < end:
+                    raise _fund_blocked("stale", pos, last=ch_date(last.isoformat()), year=y)
+                raise _fund_blocked("year_end", pos, year=y, day=ch_date(end.isoformat()))
+            data_years.append(y)
+            valuation[str(y - 1)], valuation[str(y)] = start.isoformat(), end.isoformat()
+        short = len(data_years) < FUND_SERIES_MIN_FULL_YEARS
+        used = [] if short else data_years
+        key = f"{FUND_SLEEVE_PREFIX}{pos['product_id']}"
+        sleeves[key] = (bucket, weight)
+        fx_used: dict[str, dict[str, Any]] = {}
+        exact: dict[str, str] = {}
+        if used:
+            days = [Date.fromisoformat(valuation[str(y)]) for y in [used[0] - 1, *used]]
+            fx, fx_used = _fx_factor(db, snap.currency, ref, days, pos)
+        for y in years:
+            if y in used:
+                d0, d1 = Date.fromisoformat(valuation[str(y - 1)]), Date.fromisoformat(valuation[str(y)])
+                growth = levels[d1] / levels[d0] * fx[d1] / fx[d0]
+                exact[str(y)] = f"{(growth - 1).numerator}/{(growth - 1).denominator}"
+                returns[y][key] = exact_bps(float(growth - 1))
+            else:
+                returns[y][key] = year_returns[y][bucket]
+        provenance.append({
+            "key": key, "product_id": pos["product_id"], "label": pos["label"], "bucket": bucket,
+            "weight_bps": float(weight), "weight_bps_exact": f"{weight.numerator}/{weight.denominator}",
+            "share_of_bucket": f"{pos['share'].numerator}/{pos['share'].denominator}",
+            "status": "proxy_short" if short else ("mixed" if len(used) < len(years) else "fund"),
+            "years": {str(y): ("fund" if y in used else "proxy") for y in years},
+            "fund_years": used, "proxy_years": [y for y in years if y not in used], "data_years": data_years,
+            "method_change_year": used[0] if used and used[0] != years[0] else None,
+            "approved_on": _zurich_date(snap.approved_at),
+            "valuation_days": {k: v for k, v in valuation.items() if int(k) >= (used[0] - 1 if used else 10**6)},
+            "returns_exact": exact, "fx_used": fx_used,
+            "min_full_years": FUND_SERIES_MIN_FULL_YEARS, "method_version": FUND_SERIES_METHOD_VERSION,
+            **snap.binding(),
+        })
+    return sleeves, returns, provenance
+
+
+def _zurich_date(iso_utc: str) -> str:
+    """Freigabezeitpunkt (UTC, ``...Z``) -> Kalenderdatum in Zuerich (ISO)."""
+    text = str(iso_utc or "").replace("Z", "+00:00")
+    try:
+        return datetime.fromisoformat(text).astimezone(ZoneInfo("Europe/Zurich")).date().isoformat()
+    except ValueError:
+        return text[:10]

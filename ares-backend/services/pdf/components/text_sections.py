@@ -119,23 +119,23 @@ def make_kennzahlen_erlaeuterungen_section(
 
 def make_disclaimer_section(
     mandate_type: str | None = None, jurisdiction: str | None = None,
-    *, document: str = DOCUMENT_STRATEGY,
+    *, document: str = DOCUMENT_STRATEGY, own_funds: bool = False,
 ) -> list:
     """H7 C-3: Disclaimer je Mandatstyp und Jurisdiktion (ohne Angaben:
     neutraler CH-Standard ``DISCLAIMER_TEXT``); H-327: je Dokument."""
     if mandate_type is None and jurisdiction is None and document == DOCUMENT_STRATEGY:
         paragraphs = DISCLAIMER_TEXT
     else:
-        paragraphs = disclaimer_paragraphs(mandate_type, jurisdiction, document=document)
+        paragraphs = disclaimer_paragraphs(mandate_type, jurisdiction, document=document, own_funds=own_funds)
     return _make_text_section(DISCLAIMER_TITLE, paragraphs, small=True)
 
 
 def make_backtest_disclaimer_section(
-    mandate_type: str | None = None, jurisdiction: str | None = None,
+    mandate_type: str | None = None, jurisdiction: str | None = None, *, own_funds: bool = False,
 ) -> list:
     """H-327 P2-9: Hinweise des Backtest-PDFs (keine Teile der Anlagestrategie,
-    historische statt kuenftige Annahmen)."""
-    return make_disclaimer_section(mandate_type, jurisdiction, document=DOCUMENT_BACKTEST)
+    historische statt kuenftige Annahmen); PK-36: mit eigenen Fondsreihen."""
+    return make_disclaimer_section(mandate_type, jurisdiction, document=DOCUMENT_BACKTEST, own_funds=own_funds)
 
 
 # ---- Helpers ----

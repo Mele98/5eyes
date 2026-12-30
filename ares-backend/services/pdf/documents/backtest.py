@@ -29,6 +29,8 @@ from core.customer_terms import (
     FEE_BASIS_AGREEMENT,
     METHOD_REBALANCING_TEXT,
     FUND_BASIS_FUNDS,
+    FUND_SERIES_HEADERS,
+    FUND_SERIES_TITLE,
     NOTICE_BENCHMARK_ASSUMED,
     NOTICE_BENCHMARK_FUNDS,
     NOTICE_BENCHMARK_GROSS,
@@ -41,6 +43,7 @@ from core.customer_terms import (
     index_comparison_note,
     product_cost_sentence,
     short_reference,
+    with_fund_series_notices,
 )
 from services.pdf.base import BacktestData, PDFContext
 from services.pdf.components.backtest_metrics import (
@@ -52,6 +55,7 @@ from services.pdf.components.backtest_metrics import (
     make_annual_returns_table,
     make_backtest_metrics_table,
     make_fee_comparison_table,
+    make_fund_series_table,
     make_gross_net_metrics_table,
     make_windows_table,
 )
@@ -421,6 +425,11 @@ def _build_appendix_flowables(ctx, data: BacktestData, styles, advisory_label, l
             document_title="Strategie-Backtest",
         ))
     flowables.extend(lead)
+    if data.fund_series_rows and not data.blocked:
+        # PK-36: Herkunft der Renditen je Position mit eigenem Fonds.
+        flowables.append(KeepTogether([_section_title(FUND_SERIES_TITLE),
+                                       make_fund_series_table(data.fund_series_rows, FUND_SERIES_HEADERS)]))
+        flowables.append(Spacer(1, 4 * mm))
     flowables.append(_title_kept_with_next("Anhang: Methodik und Grenzen"))
     for heading, texts in _appendix_sections(ctx, data):
         flowables.append(Paragraph(
@@ -464,7 +473,8 @@ def _build_appendix_flowables(ctx, data: BacktestData, styles, advisory_label, l
     # Koordinator 26.12. (Punkt 3, int3e-Befund 4): Rechtliche Hinweise fliessen
     # absatzweise (vorher ein Block mit der Pruefnummer, der eine halbe Seite
     # frei liess); der Titel bleibt bei seinem ersten Absatz.
-    legal = list(make_backtest_disclaimer_section(ctx.mandate_type, ctx.jurisdiction))  # H-327 P2-9
+    legal = list(make_backtest_disclaimer_section(  # H-327 P2-9; PK-36 eigene Fonds
+        ctx.mandate_type, ctx.jurisdiction, own_funds=bool(data.fund_series_rows) and not data.blocked))
     if legal:
         legal[0].keepWithNext = True
     flowables.extend(legal)
@@ -496,9 +506,10 @@ def _appendix_sections(ctx, data: BacktestData) -> list[tuple[str, list[str]]]:
     if not _fee_table_rows(data, ctx.base_currency):
         costs = " ".join(filter(None, [costs, _investability_text(data).strip()]))
     known = {"simulated", "data_source", "return_basis", "currency", "costs", "resolution",
-             "drawdown_basis", "method_limits", "past_performance"}
+             "drawdown_basis", "method_limits", "past_performance", "fund_series"}
     sections = [
-        ("Datengrundlage", [notices.get(k) for k in ("simulated", "data_source", "return_basis", "currency")]),
+        ("Datengrundlage", [notices.get(k) for k in ("simulated", "data_source", "return_basis", "currency",
+                                                     "fund_series")]),
         ("Kosten", [costs]),
         ("Berechnung", [_method_text(ctx, data), notices.get("resolution"), notices.get("drawdown_basis")]),
         ("Kennzahlen", [BACKTEST_RATIO_CONVENTION_TEXT, BACKTEST_RELATIVE_DEFINITION_TEXT,
@@ -612,7 +623,7 @@ def _drawdown_path(wealth_path) -> tuple[dict, ...]:
 def _notices(ctx, data: BacktestData) -> list[dict]:
     # H-306 AUD-BT-10/-03: genau die abgezogenen Saetze, Benchmark-Kostenbasis
     # und Renditebasis je Reihe (gleicher Text wie JSON/App und Depotcheck).
-    return backtest_notices(
+    return with_fund_series_notices(backtest_notices(  # PK-36: wie API
         currency=ctx.base_currency,
         resolution_used=data.resolution_used,
         strategy_fee_bps=data.strategy_fee_bps,
@@ -631,7 +642,7 @@ def _notices(ctx, data: BacktestData) -> list[dict]:
         comparison_equivalence=data.comparison_equivalence,
         blocked=bool(data.blocked),
         fee_schedule=bool(getattr(data, "fee_schedule", None)),
-    )
+    ), bool(data.fund_series_rows) and not data.blocked)
 
 
 def _fee_component_labels(data: BacktestData) -> list[tuple[str, str]]:

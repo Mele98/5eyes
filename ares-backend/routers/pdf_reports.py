@@ -3503,6 +3503,10 @@ def _build_depotcheck_performance(
         # H-328: nur im Tagesmodus (Jahresmodus unveraendert).
         **({"daily_price_provenance": [list(x) for x in data.daily_price_provenance]}
            if data.daily_price_provenance is not None else {}),
+        # PK-36: eigene Fonds -- Herkunft je Position und je Kennzahl.
+        **({"fund_series_rows": [list(r) for r in data.fund_series_rows],
+            "fund_metric_origin_rows": [list(r) for r in data.fund_metric_origin_rows or ()]}
+           if data.fund_series_rows else {}),
     }
 
 
@@ -3856,6 +3860,8 @@ def _build_backtest_data(
         relative_comparison=result.get("comparison"),  # H-324 P1-2
         fee_schedule=result.get("fee_schedule"),  # H-324 P1-1 (b)
         fee_schedule_not_applied=result.get("fee_schedule_not_applied"),  # H-336 d
+        fund_series_rows=result.get("fund_series_rows"),  # PK-36
+        fund_metric_origin_rows=result.get("fund_metric_origin_rows"),  # PK-36
     )
 
 

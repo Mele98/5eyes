@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import asdict, dataclass, field, replace
+from fractions import Fraction
 from typing import Any, Iterable, Mapping, Sequence
 
 from sqlalchemy import or_
@@ -48,6 +49,13 @@ from core.backtest_relative import (  # H-314 W4-2: eine Rechenstelle (reines Bl
 )
 from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
     ADVISOR_ACTION_MAINTAIN_DAILY,
+    FUND_SERIES_DAILY_FALLBACK_TEXT,
+    FUND_SERIES_HEADERS,
+    FUND_SERIES_METRIC_HEADERS,
+    FUND_SERIES_TITLE,
+    fund_metric_origin_rows,
+    fund_series_rows,
+    with_fund_series_notices,
     BACKTEST_DAILY_FALLBACK_TEXT,
     BACKTEST_DAILY_STANDARD_TEXT,
     BACKTEST_FEW_YEARS_TEXT,
@@ -167,6 +175,10 @@ from services.backtest_data import (  # noqa: F401
     resolve_fee_terms,
     schedule_fee_terms,
     validate_backtest_inputs,
+    # PK-36: eigene Fonds der Soll-Strategie (NAV-Reihe statt Ersatzreihe).
+    FUND_SERIES_METHOD_VERSION,
+    fund_sleeve_annual,
+    soll_fund_positions,
     # [INT] BT-16 x Engine: Modelle ueber die Datenschicht (Fan-out-Ratsche <= 5).
     AssetClassAnnualReturn,
     AssetClassFxHistory,
@@ -489,6 +501,7 @@ def compound_wealth_path(
     *,
     rebalance: bool,
     fee_bps_per_year: float = 0,
+    sleeves: Mapping[str, str] | None = None,
 ) -> dict:
     """Berechnet Wealth-Index-Pfad + jährliche Portfolio-Renditen.
 
@@ -514,14 +527,24 @@ def compound_wealth_path(
         }
     """
     initial_value_rappen = int(initial_value_rappen)
-    total_weight = sum(int(weights_bps.get(b, 0) or 0) for b in BUCKETS)
+    # PK-36: ``sleeves`` {Schluessel: Bucket} -- Positionen mit eigener
+    # Fondsreihe als eigene Teile des Pfads (Gewicht in ``weights_bps``, Rendite
+    # in ``years_returns`` unter demselben Schluessel); ohne sleeves unveraendert.
+    keys: tuple[str, ...] = BUCKETS if not sleeves else (*BUCKETS, *sorted(sleeves))
+    total_weight = sum(int(weights_bps.get(b, 0) or 0) for b in keys)
     if total_weight <= 0:
         raise ValueError("Bucket-Gewichte summieren auf 0 — Backtest unmöglich.")
+
+    def _by_bucket(values: Mapping[str, float]) -> dict[str, int]:
+        if not sleeves:
+            return {b: int(round(values[b])) for b in BUCKETS}
+        return {b: int(round(values[b] + sum(values[k] for k in sorted(sleeves) if sleeves[k] == b)))
+                for b in BUCKETS}
 
     # Initial-Bucket-Werte (gerundet auf Rappen). Round-Off geht auf liquidity.
     bucket_values: dict[str, float] = {}
     allocated = 0
-    for b in BUCKETS:
+    for b in keys:
         share = (int(weights_bps.get(b, 0) or 0) / total_weight)
         amount = int(round(initial_value_rappen * share))
         bucket_values[b] = float(amount)
@@ -540,7 +563,7 @@ def compound_wealth_path(
     initial_total = int(round(sum(bucket_values.values())))
     wealth_path.append((start_label if start_label is not None else 0, initial_total))
     exact_path.append((start_label if start_label is not None else 0, float(sum(bucket_values.values()))))
-    bucket_path.append({"year": start_label, **{b: int(round(bucket_values[b])) for b in BUCKETS}})
+    bucket_path.append({"year": start_label, **_by_bucket(bucket_values)})
 
     # Bug-#8a (2026-06-07): Gebuehrenfaktor pro Jahr clampen, damit absurde
     # Eingaben (negativ oder >100%) die Pfade nicht zerstoeren.
@@ -563,7 +586,7 @@ def compound_wealth_path(
         # Anwenden der Bucket-Returns
         new_values = {
             b: bucket_values[b] * (1.0 + float(ret_map.get(b, 0) or 0) / 10000.0)
-            for b in BUCKETS
+            for b in keys
         }
         # Bug-#8a: Jahres-Fee proportional auf alle Buckets anwenden (TER
         # wirkt am NAV, nicht selektiv auf einzelne Klassen).
@@ -579,7 +602,7 @@ def compound_wealth_path(
             # Reset Bucket-Werte auf Soll-Gewichte des neuen Total-Wealth
             bucket_values = {}
             allocated_f = 0.0
-            for b in BUCKETS:
+            for b in keys:
                 share = int(weights_bps.get(b, 0) or 0) / total_weight
                 bucket_values[b] = new_total * share
                 allocated_f += bucket_values[b]
@@ -591,7 +614,7 @@ def compound_wealth_path(
         total_int = int(round(sum(bucket_values.values())))
         wealth_path.append((year, total_int))
         exact_path.append((year, float(sum(bucket_values.values()))))
-        bucket_path.append({"year": year, **{b: int(round(bucket_values[b])) for b in BUCKETS}})
+        bucket_path.append({"year": year, **_by_bucket(bucket_values)})
 
     return {
         "start_year_label": start_label,
@@ -1317,17 +1340,25 @@ def _build_path_views(
     years_data: list[tuple[int, Mapping[str, int]]],
     risk_free_bps: int | Sequence[int] | None,
     fee_bps_per_year: float = 0,
+    sleeves: Mapping[str, tuple[str, Any]] | None = None,
 ) -> dict:
     """Erzeugt sowohl Rebal als auch No-Rebal Pfad + Metriken + Drawdown-Pfad.
+
+    PK-36: ``sleeves`` {Schluessel: (Bucket, Gewicht in bp als Bruch)} --
+    Positionen mit eigener Fondsreihe; ihr Gewicht wird exakt aus dem Bucket
+    herausgeloest (gemeinsamer Nenner, ganze Einheiten).
 
     Bug-#8a (2026-06-07): `fee_bps_per_year` wird an `compound_wealth_path`
     durchgereicht. Damit der Berater Brutto vs. Netto vergleichen kann,
     liefert die Funktion bei fee>0 zusaetzlich einen `gross`-Block (gleicher
     Backtest mit fee=0).
     """
+    path_weights, sleeve_buckets = _sleeve_weights(weights_bps, sleeves)
+
     def variants(fee) -> dict:
         return {key: _annual_variant(compound_wealth_path(
-                    initial_value_rappen, weights_bps, years_data, rebalance=rebal, fee_bps_per_year=fee,
+                    initial_value_rappen, path_weights, years_data, rebalance=rebal, fee_bps_per_year=fee,
+                    sleeves=sleeve_buckets,
                 ), risk_free_bps)
                 for key, rebal in (("rebalanced", True), ("no_rebalance", False))}
 
@@ -1336,6 +1367,25 @@ def _build_path_views(
     if _has_fee(fee_bps_per_year):
         view["gross"] = variants(0)
     return view
+
+
+def _sleeve_weights(weights_bps: Mapping[str, int], sleeves: Mapping[str, tuple[str, Any]] | None
+                    ) -> tuple[Mapping[str, int], dict[str, str] | None]:
+    """PK-36: ganze Gewichtseinheiten fuer Buckets und Sleeves (Summe = Summe
+    der Bucketgewichte x gemeinsamer Nenner); ohne Sleeves unveraendert."""
+    if not sleeves:
+        return weights_bps, None
+    scale = 1
+    for _bucket, weight in sleeves.values():
+        scale = math.lcm(scale, Fraction(weight).denominator)
+    units = {b: int(weights_bps.get(b, 0) or 0) * scale for b in BUCKETS}
+    for key, (bucket, weight) in sleeves.items():
+        part = Fraction(weight) * scale
+        units[bucket] -= int(part)
+        units[key] = int(part)
+    if any(v < 0 for v in units.values()):
+        raise ValueError("Fondsanteil groesser als das Bucketgewicht.")
+    return units, {key: bucket for key, (bucket, _w) in sleeves.items()}
 
 
 def _build_sub_asset_path_views(
@@ -1729,8 +1779,13 @@ def _run_strategy_backtest(
     projection_gate: Any = None,
     production_mode: bool | None = None,
     benchmark_side_fee: Mapping[str, Any] | None = None,
+    known_at: str | None = None,
 ) -> dict:
     """Master-Service: führt den SOLL-Strategie-Backtest für das Mandat aus.
+
+    known_at: PK-36 Wissensstand der NAV-Reihen eigener Fonds (ISO-Zeitstempel
+        UTC wie die Freigaben; ``None`` = heutiger Stand). Nur bis dahin
+        freigegebene Werte zaehlen; eine seither ersetzte Reihe sperrt.
 
     projection_gate: optional ``services.report_projection_gate.ProjectionGate``
         (MC-CONTEXT-001). Ist es ausgeblendet (``is_hidden``: stale, blocked,
@@ -1875,6 +1930,15 @@ def _run_strategy_backtest(
         cost_context["fee_schedule_not_applied"] = fee_schedule_blocked
     cost_context["fee_components"] = fee_components
     cost_context["fee_source"] = fee_source
+
+    # PK-36: Positionen mit eigener NAV-Reihe (Mandant des Mandats, Lauf der
+    # aktuellen Soll-Allokation, Wissensstand ``known_at``).
+    fund_positions = [] if soll_hidden else soll_fund_positions(db, mandate, ta, known_at=known_at)
+    if fund_positions and requested_resolution == "daily":
+        # Tagesmodell rechnet nur Klassenreihen: nie still die Ersatzreihe,
+        # sondern ausdruecklich Jahreswerte (mit Fondsreihe).
+        warnings.append(FUND_SERIES_DAILY_FALLBACK_TEXT)
+        requested_resolution = "annual"
 
     # --- Daily-Modus (U-P19): persistierte tägliche Serie, sonst Fallback ---
     if requested_resolution == "daily":
@@ -2231,9 +2295,30 @@ def _run_strategy_backtest(
     if accrual_note:
         warnings.append(accrual_note)
 
+    # PK-36: Fondsreihen der Soll-Positionen (Sperre statt stiller Ersatzreihe).
+    sleeves, fund_series = None, []
+    if fund_positions:
+        try:
+            sleeves, sleeve_returns, fund_series = fund_sleeve_annual(
+                db, fund_positions, years_in_range, soll_weights, ref, dict(years_data))
+        except BacktestBlocked as exc:
+            if (exc.extra or {}).get("advisor_action"):
+                advisor_notes.append(str(exc.extra["advisor_action"]))
+            return _blocked_result(
+                mandate, exc, warnings=warnings, advisor_notes=advisor_notes, resolution_used="annual",
+                reference_currency=ref, available_years=available_years_all,
+            )
+        years_data = [(y, {**r, **sleeve_returns.get(y, {})}) for y, r in years_data]
+        # Umgerechnete Fondswaehrungen gehoeren in Waehrungshinweis und Angaben.
+        fund_ccys = {str(i["currency"]) for i in fund_series if i["fund_years"] and str(i["currency"]) != ref}
+        if fund_ccys - set(fx_meta["converted_currencies"]):
+            fx_meta = {**fx_meta,
+                       "source_currencies": sorted(set(fx_meta["source_currencies"]) | fund_ccys),
+                       "converted_currencies": sorted(set(fx_meta["converted_currencies"]) | fund_ccys)}
+
     soll_view = None if soll_hidden else _build_path_views(
         initial_value, soll_weights, years_data, risk_free_bps,
-        fee_bps_per_year=strategy_fee_deducted,
+        fee_bps_per_year=strategy_fee_deducted, sleeves=sleeves,
     )
 
     benchmark_view = None
@@ -2322,6 +2407,9 @@ def _run_strategy_backtest(
         "warnings": warnings,
         "advisor_notes": advisor_notes,
         "resolution_used": "annual",
+        # PK-36: Herkunft je Position mit eigener Fondsreihe (Fassung, Jahre).
+        **({"fund_series": fund_series, "fund_series_method_version": FUND_SERIES_METHOD_VERSION}
+           if fund_series else {}),
         "drawdown_basis": DRAWDOWN_BASIS["annual"],
         "return_currency": ref,
         "return_basis": fx_meta["return_basis"],
@@ -2384,6 +2472,7 @@ def run_strategy_backtest(
     benchmark_note: str | None = None,
     binding_reference: Mapping[str, Any] | None = None,
     benchmark_side_fee: Mapping[str, Any] | None = None,
+    known_at: str | None = None,
 ) -> dict:
     """Oeffentlicher Einstieg; siehe ``_run_strategy_backtest``.
 
@@ -2409,6 +2498,7 @@ def run_strategy_backtest(
         projection_gate=projection_gate,
         production_mode=production_mode,
         benchmark_side_fee=benchmark_side_fee,
+        known_at=known_at,
     )
     if projection_gate is not None:
         result["projection_gate"] = projection_gate.to_payload()
@@ -2435,6 +2525,21 @@ def run_strategy_backtest(
     result["data_source_series"] = data_source_series_for_result(result)
     result["daily_price_provenance"] = daily_price_provenance_for_result(result)  # H-328 (App, PDF)
     result["series_cost_basis"] = series_cost_basis(result)  # H-318a F-7: Legende/Spaltenkopf App
+    # PK-36: Herkunft je Position mit eigenem Fonds (App und PDF, eine Textquelle).
+    total_soll = sum(int(v or 0) for v in (result.get("soll_weights_bps") or {}).values())
+    for item in result.get("fund_series") or ():
+        num, den = (int(x) for x in str(item["weight_bps_exact"]).split("/"))
+        # Anteil an der Soll-Strategie in bp, exakt als Dezimaltext (Rundung im Formatierer)
+        share = Fraction(num * 10000, den * max(total_soll, 1))
+        item["share_text"] = format_bps_as_pct(
+            f"{share.numerator // share.denominator}.{(share.numerator % share.denominator) * 10**12 // share.denominator:012d}",
+            decimals=2)
+    rows = fund_series_rows(result.get("fund_series"), str(result.get("return_currency") or _reference_currency(mandate)))
+    if rows:
+        result["fund_series_rows"] = rows
+        result["fund_metric_origin_rows"] = fund_metric_origin_rows(result.get("fund_series"))
+        result["fund_series_labels"] = {"title": FUND_SERIES_TITLE, "headers": list(FUND_SERIES_HEADERS),
+                                        "metric_headers": list(FUND_SERIES_METRIC_HEADERS)}
     # H-292 BT-07 (D5): Pflichthinweise (simuliert, Kosten, Waehrung,
     # Aufloesung, Basis des maximalen Verlusts) -- gleicher Text wie im PDF.
     result["required_notices"] = required_notices_for_result(
@@ -2465,6 +2570,7 @@ def run_strategy_backtest(
         ),
         "production_mode": production_mode,
         "projection_hidden": bool(projection_gate is not None and projection_gate.is_hidden),
+        **({"known_at": known_at} if known_at is not None else {}),
     }))
     return result
 
@@ -3033,7 +3139,8 @@ def required_notices_for_result(result: Mapping[str, Any], *, currency: str) -> 
         blocked=bool(result.get("blocked")),
         fee_schedule=bool(result.get("fee_schedule")),  # H-324 P1-1 (b)
     )
-    return _with_side_fee_notices(notices, result, benchmark_present)
+    return with_fund_series_notices(_with_side_fee_notices(notices, result, benchmark_present),  # PK-36
+                                    bool(result.get("fund_series")) and not result.get("blocked"))
 
 
 def _benchmark_fee_label(result: Mapping[str, Any]) -> str | None:
@@ -3345,6 +3452,16 @@ def backtest_input_evidence(
         },
         "data": {"annual_returns": annual, "daily_prices": prices, "fx_rates": fx},
     }
+    if result.get("fund_series"):
+        # PK-36: gebundene Fassung je Fondsreihe (Reihe, Version, Pruefwert,
+        # Freigabe, Wissensstand) und die verwendeten Werte -- eine spaetere
+        # Nachlieferung oder ein Ersatz aendert den Fingerabdruck.
+        payload["data"]["fund_series"] = [
+            {k: item.get(k) for k in ("product_id", "series_id", "version", "state_sha256", "points_sha256",
+                                      "point_count", "approved_at",
+                                      "known_at", "years", "valuation_days", "returns_exact", "fx_used",
+                                      "share_of_bucket", "method_version")}
+            for item in result["fund_series"]]
     if resolution_used == "daily":
         # H-328 P2-3 (Pruefer A1177): nicht gewaehlte Tagesquellen gehen nicht
         # in die Zahlen ein, loesen aber Hinweise aus -> Konfliktliste (Quelle,

@@ -22,12 +22,17 @@ from core.customer_terms import (
     HYPO_STRESS_NOT_COMPUTED_REASON,
     HYPO_STRESS_TITLE,
     CREDIT_QUALITY_TITLE,
+    FUND_SERIES_DEPOT_INTRO,
+    FUND_SERIES_HEADERS,
+    FUND_SERIES_METRIC_HEADERS,
+    FUND_SERIES_TITLE,
     TE_EXANTE_TITLE,
     cost_display_amounts,
     not_computed_line,
     sector_display_map,
     stress_legacy_local_note,
     stress_note_blocks,
+    with_fund_series_notices,
 )
 from core.fee_agreement import FEE_SCOPE_NOTE, STRESS_FEE_SCOPE_NOTE
 from services.backtest_stress import STRESS_REPLAY_SCOPE_LABEL
@@ -36,6 +41,7 @@ from services.pdf.components.backtest_metrics import (
     backtest_notices,
     cost_basis_short,
     make_backtest_metrics_table,
+    make_fund_series_table,
 )
 from services.pdf.components.depotcheck_soll import (
     dc_bucket_label,
@@ -368,6 +374,16 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         flowables.append(_fallback(
             str(hm_benchmark.get("note") or "Vergleich mit der Hausmatrix nicht möglich.")
         ))
+    if performance.get("fund_series_rows") and not performance.get("data_pending"):
+        # PK-36: Herkunft je Position mit eigenem Fonds und je Kennzahl, als
+        # Fortsetzung des Performancevergleichs (eigene Seite mit Kopf).
+        flowables.append(PageBreak())
+        _start_page(flowables, ctx, data, advisory_label, _proposal_title(data, FUND_SERIES_TITLE),
+                    FUND_SERIES_DEPOT_INTRO)
+        flowables.append(make_fund_series_table(performance["fund_series_rows"], FUND_SERIES_HEADERS))
+        flowables.append(Spacer(1, 4 * mm))
+        flowables.append(make_fund_series_table(performance.get("fund_metric_origin_rows") or [],
+                                                FUND_SERIES_METRIC_HEADERS, widths=(0.3, 0.7)))
     flowables.append(PageBreak())
 
     _start_page(
@@ -886,8 +902,9 @@ def _section_title(text: str):
 
 
 def _performance_notices(ctx, performance: dict) -> list[dict]:
-    """H-306: Pflichthinweise des Performancevergleichs (wie Backtest-PDF)."""
-    return backtest_notices(
+    """H-306: Pflichthinweise des Performancevergleichs (wie Backtest-PDF);
+    PK-36: mit eigenen Fondsreihen wie im Backtest ergaenzt."""
+    return with_fund_series_notices(backtest_notices(
         currency=ctx.base_currency,
         resolution_used=performance.get("resolution_used") or "annual",
         strategy_fee_bps=performance.get("strategy_fee_bps"),
@@ -906,7 +923,7 @@ def _performance_notices(ctx, performance: dict) -> list[dict]:
         benchmark_side_fee=performance.get("benchmark_side_fee"),
         comparison_equivalence=performance.get("comparison_equivalence"),
         blocked=bool(performance.get("blocked")),
-    )
+    ), bool(performance.get("fund_series_rows")) and not performance.get("blocked"))
 
 
 def _hypothetical_computed(data: DepotCheckData) -> bool:

@@ -920,6 +920,9 @@ class BacktestData:
     fee_schedule: Mapping[str, object] | None = None
     # H-336 d: Staffel in anderer Waehrung nicht angewendet (Grund im Kopf).
     fee_schedule_not_applied: Mapping[str, object] | None = None
+    # PK-36: Herkunft je Position mit eigenem Fonds ([Position, Anteil, Herkunft, Basis]).
+    fund_series_rows: Sequence[Sequence[str]] | None = None
+    fund_metric_origin_rows: Sequence[Sequence[str]] | None = None
 
 
 @runtime_checkable

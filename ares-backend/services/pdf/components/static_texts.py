@@ -14,6 +14,7 @@ from __future__ import annotations
 
 # H-335 F3 / H-340 C-H340-05: Herkunft der Mandatsgebuehren -- dieselbe Quelle
 # wie das Kostenbasis-Etikett beim Ergebnis (core.fee_agreement, reines Blatt).
+from core.customer_terms import FUND_SERIES_TITLE
 from core.fee_agreement import forecast_fee_origin_phrase
 
 
@@ -792,11 +793,20 @@ _DISCLAIMER_SERVICE_BACKTEST = (
 # zeigt keine Produkte -- statt Fondsunterlagen und US-Absatz zu
 # «aufgeführten» Produkten: Ersatzreihen, Rueckschau und der Hinweis fuer eine
 # spaetere Umsetzung.
-_DISCLAIMER_BACKTEST_BASIS = (
-    "Der Backtest rechnet je Anlageklasse mit einer Ersatzreihe, nicht mit "
-    "den Produkten einer Umsetzung. Die Gewichte sind die "
+_DISCLAIMER_BACKTEST_WEIGHTS = (
+    "Die Gewichte sind die "
     "heute empfohlenen und werden rückwirkend angewendet; zu Beginn des "
     "Zeitraums war diese Strategie nicht bekannt."
+)
+_DISCLAIMER_BACKTEST_BASIS = (
+    "Der Backtest rechnet je Anlageklasse mit einer Ersatzreihe, nicht mit "
+    "den Produkten einer Umsetzung. " + _DISCLAIMER_BACKTEST_WEIGHTS
+)
+# PK-36: mit eigenen Fonds rechnen deren Positionen mit der freigegebenen NAV-Reihe.
+_DISCLAIMER_BACKTEST_BASIS_FUNDS = (
+    "Der Backtest rechnet je Anlageklasse mit einer Ersatzreihe; Positionen mit eigenem Fonds rechnen "
+    "mit dessen freigegebener NAV-Reihe (Tabelle «" + FUND_SERIES_TITLE + "»), die übrigen Positionen "
+    "nicht mit den Produkten einer Umsetzung. " + _DISCLAIMER_BACKTEST_WEIGHTS
 )
 _DISCLAIMER_BACKTEST_PRODUCTS = (
     "Setzen Sie die Strategie mit Produkten um, gelten deren Unterlagen und "
@@ -820,6 +830,7 @@ DOCUMENT_BACKTEST = "backtest"
 
 def disclaimer_paragraphs(
     mandate_type: str | None, jurisdiction: str | None, *, document: str = DOCUMENT_STRATEGY,
+    own_funds: bool = False,
 ) -> list[str]:
     """Disclaimer-Absaetze fuer Mandatstyp x Jurisdiktion (H7 C-3) und
     Dokument (H-327: der Backtest nennt keine Teile der Anlagestrategie)."""
@@ -830,7 +841,7 @@ def disclaimer_paragraphs(
         return [
             f"{_DISCLAIMER_SERVICE_BACKTEST} {_DISCLAIMER_CARE_BACKTEST}",
             _DISCLAIMER_HISTORICAL,
-            _DISCLAIMER_BACKTEST_BASIS,
+            _DISCLAIMER_BACKTEST_BASIS_FUNDS if own_funds else _DISCLAIMER_BACKTEST_BASIS,  # PK-36
             f"{_DISCLAIMER_DOMICILE_BACKTEST.get(code, _DISCLAIMER_DOMICILE_BACKTEST_OTHER)} "
             f"{_DISCLAIMER_BACKTEST_PRODUCTS}",
         ]

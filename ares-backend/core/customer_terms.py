@@ -2958,3 +2958,125 @@ BACKTEST_FEE_SCHEDULE_INDEX_TEXT = (
     "Gebührenstaffel vereinbart, aber ohne Startbetrag (indexierte Darstellung) nicht anwendbar: "
     "Backtest vor Gebühren."
 )
+
+
+# ---------------------------------------------------------------------------
+# PK-36 (H-361 Paket 7, H-328 P0-2b): eigene Fonds rechnen im Backtest und im
+# Performancevergleich des Depot-Checks mit ihrer freigegebenen NAV-Reihe.
+# Herkunft je Position und je Jahr; Kundentexte ohne interne Kennungen und
+# ohne ISO-Daten (Datum TT.MM.JJJJ). Eine Quelle fuer API, App und PDF.
+# ---------------------------------------------------------------------------
+FUND_SERIES_MIN_FULL_YEARS = 3
+FUND_SERIES_TITLE = "Datengrundlage eigener Fonds"
+FUND_SERIES_HEADERS = ("Position", "Anteil", "Herkunft der Renditen", "Basis")
+FUND_SERIES_DEPOT_INTRO = ("Herkunft der Renditen im Performancevergleich: je Position mit eigenem Fonds und je "
+                           "Kennzahl der SOLL-Strategie. Der Anteil bezieht sich auf die Zielstrategie.")
+FUND_SERIES_FUND_TEXT = "Fondsdaten (eigene NAV-Reihe, freigegeben am {approved})"
+FUND_SERIES_PROXY_TEXT = "Ersatzreihe Anlageklasse"
+FUND_SERIES_MIXED_TEXT = ("Fondsdaten ab {first} (eigene NAV-Reihe, freigegeben am {approved}), "
+                          "davor Ersatzreihe Anlageklasse ({proxy_span}); Methodenwechsel ab {first}")
+FUND_SERIES_SHORT_TEXT = ("Ersatzreihe Anlageklasse: Fondsdaten erst ab {first}, das sind {fund_years} von "
+                          "mindestens {min_years} vollen Kalenderjahren")
+FUND_SERIES_NONE_TEXT = "Ersatzreihe Anlageklasse: im Zeitraum kein volles Kalenderjahr mit Fondsdaten"
+FUND_SERIES_BASIS_TR_TEXT = "Gesamtrendite (thesaurierend)"
+FUND_SERIES_BASIS_PR_TEXT = "Gesamtrendite (Anteilswert mit wiederangelegten Ausschüttungen)"
+FUND_SERIES_CURRENCY_TEXT = "in {ref} umgerechnet (Fondswährung {ccy})"
+FUND_SERIES_METHOD_TEXT = (
+    "Positionen mit eigenem Fonds rechnen mit der freigegebenen NAV-Reihe des Fonds: Gesamtrendite je "
+    "Kalenderjahr vom letzten Bewertungstag des Vorjahres bis zum letzten Bewertungstag des Jahres, "
+    "Ausschüttungen zum NAV des Bewertungstags wiederangelegt, Fremdwährung mit dem beobachteten "
+    "Wechselkurs dieses Tages umgerechnet. Jahre ohne Fondsdaten rechnen mit der Ersatzreihe der "
+    "Anlageklasse; das steht je Position in der Tabelle «" + FUND_SERIES_TITLE + "».")
+FUND_SERIES_DAILY_FALLBACK_TEXT = (
+    "Tägliche Auflösung mit eigenen Fondsreihen nicht verfügbar: Der Backtest wird mit Jahreswerten gerechnet.")
+FUND_SERIES_ADVISOR_ACTION = "NAV-Reihe des Fonds in der Administration prüfen bzw. nachführen."
+FUND_SERIES_BLOCK_TEXTS = {
+    "price_return": ("{fund}: Gesamtrendite nicht verfügbar: Vollständigkeit der Ausschüttungen nicht "
+                     "bestätigt. Der Backtest wird nicht mit einer Kursreihe gerechnet."),
+    "stale": ("{fund}: Die Fondsdaten reichen bis {last}; für {year} fehlt der Wert am letzten "
+              "Bewertungstag des Jahres. Der Backtest wird nicht gerechnet."),
+    "year_end": ("{fund}: Für {year} fehlt der Fondswert am letzten Bewertungstag des Jahres ({day}). "
+                 "Der Backtest wird nicht gerechnet."),
+    "fx": ("{fund}: Für die Umrechnung von {ccy} in {ref} fehlt ein beobachteter Wechselkurs per {day}. "
+           "Der Backtest wird nicht gerechnet."),
+    "version_unavailable": ("{fund}: Die Fassung der Fondsdaten zu diesem Wissensstand ist nicht mehr "
+                            "gespeichert (Reihe seither ersetzt). Der Backtest wird nicht gerechnet."),
+    "state_inconsistent": ("{fund}: Gespeicherte Fondsdaten und Freigabe stimmen nicht überein. Der "
+                           "Backtest wird nicht gerechnet."),
+}
+FUND_SERIES_DAY_UNPROVEN_TEXT = "Bewertungskalender nicht belegt"
+
+
+def _fund_years_span(years) -> str:
+    years = sorted(int(y) for y in years)
+    if not years:
+        return ""
+    return str(years[0]) if len(years) == 1 else f"{years[0]}–{years[-1]}"
+
+
+def fund_series_rows(fund_series, reference_currency: str) -> list[list[str]] | None:
+    """PK-36: Tabelle «Datengrundlage eigener Fonds» (App und PDF): je
+    Position ``[Bezeichnung, Anteil, Herkunft, Basis]``; ``None`` ohne eigene
+    Fonds. Der Anteil steht in Prozent mit zwei Stellen (Anteil an der
+    Soll-Strategie, wie gerechnet)."""
+    items = [i for i in (fund_series or ()) if isinstance(i, dict)]
+    if not items:
+        return None
+    rows = []
+    for item in items:
+        approved = ch_date(item.get("approved_on"))
+        fund_years, proxy_years = item.get("fund_years") or [], item.get("proxy_years") or []
+        data_years = item.get("data_years") or []
+        if item.get("status") == "proxy_short" and data_years:
+            origin = FUND_SERIES_SHORT_TEXT.format(first=min(data_years), fund_years=len(data_years),
+                                                   min_years=FUND_SERIES_MIN_FULL_YEARS)
+        elif item.get("status") == "proxy_short":
+            origin = FUND_SERIES_NONE_TEXT
+        elif proxy_years:
+            origin = FUND_SERIES_MIXED_TEXT.format(first=min(fund_years), approved=approved,
+                                                   proxy_span=_fund_years_span(proxy_years))
+        else:
+            origin = FUND_SERIES_FUND_TEXT.format(approved=approved)
+        basis = FUND_SERIES_BASIS_TR_TEXT if item.get("return_basis") == "TR" else FUND_SERIES_BASIS_PR_TEXT
+        ccy = str(item.get("currency") or "")
+        if ccy and ccy != reference_currency and item.get("status") != "proxy_short":
+            basis = f"{basis}, {FUND_SERIES_CURRENCY_TEXT.format(ref=reference_currency, ccy=ccy)}"
+        rows.append([str(item.get("label") or ""), str(item.get("share_text") or ""), origin, basis])
+    return rows
+
+
+FUND_SERIES_METRIC_HEADERS = ("Kennzahl der SOLL-Strategie", "Herkunft")
+# Bezeichnungen wie in der Kennzahlentabelle (Jahresmodus: eigene Fonds nur mit Jahreswerten).
+FUND_SERIES_METRIC_LABELS = (("cagr", "CAGR (annualisiert)"), ("volatility", "Volatilität (annualisiert)"),
+                             ("max_drawdown", DRAWDOWN_LABEL_ANNUAL))
+FUND_SERIES_METRIC_ORIGIN_TEXT = "Fondsdaten: {funds}; übrige Positionen: Ersatzreihe Anlageklasse"
+FUND_SERIES_METRIC_PROXY_TEXT = "Ersatzreihe Anlageklasse (eigene Fonds ohne verwendbare Fondsjahre)"
+
+
+def fund_metric_origin_rows(fund_series) -> list[list[str]] | None:
+    """PK-36 Depot-Check: Herkunft je historischer Kennzahl (Rendite,
+    Volatilität, maximaler Verlust); alle drei rechnen auf demselben Pfad,
+    die Herkunft nennt je Kennzahl die Fonds mit ihren Fondsjahren."""
+    items = [i for i in (fund_series or ()) if isinstance(i, dict)]
+    if not items:
+        return None
+    parts = [f"{i.get('label') or ''} ({_fund_years_span(i.get('fund_years') or [])})"
+             for i in items if i.get("fund_years")]
+    origin = FUND_SERIES_METRIC_ORIGIN_TEXT.format(funds=", ".join(parts)) if parts else FUND_SERIES_METRIC_PROXY_TEXT
+    return [[label, origin] for _key, label in FUND_SERIES_METRIC_LABELS]
+
+
+NOTICE_SIMULATED_WITH_FUNDS = (
+    "Simulierte, hypothetische Wertentwicklung auf Basis historischer Marktdaten (eine Ersatzreihe je "
+    "Anlageklasse, für Positionen mit eigenem Fonds dessen NAV-Reihe) – keine tatsächlich erzielte Rendite."
+)
+
+
+def with_fund_series_notices(notices: list, has_fund_series: bool) -> list:
+    """PK-36: mit eigenen Fondsreihen nennt der Hinweis «simuliert» auch die
+    NAV-Reihe, und der Methodensatz kommt dazu (API, App, Backtest- und
+    Depot-Check-PDF gleich). Ohne eigene Fonds unveraendert."""
+    if not has_fund_series:
+        return notices
+    out = [{**n, "text": NOTICE_SIMULATED_WITH_FUNDS} if n.get("key") == "simulated" else n for n in notices]
+    return [*out, {"key": "fund_series", "text": FUND_SERIES_METHOD_TEXT}]

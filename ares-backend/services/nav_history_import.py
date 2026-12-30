@@ -97,7 +97,9 @@ from models.users import User
 from schemas.review import isin_is_valid
 from services import dual_control
 from services.audit import log as audit_log
-from services.backtest_data import ASSET_CLASS_DE_TO_EN, BUCKET_LABELS_DE, DAILY_JUMP_THRESHOLDS
+from services.backtest_data import BUCKET_LABELS_DE, DAILY_JUMP_THRESHOLDS, NAV_PRODUCT_BUCKETS
+# PK-36: TR-Regel und Gesamtrendite-Index an einer Stelle (Import, Backtest, Bewertung).
+from services.fund_nav_series import total_return_admissible, total_return_levels  # noqa: F401
 from services.machine_auth import count_window_hit
 from services.market_data.return_provenance import NON_TR_PRICE_RETURN, source_with_trading_venue
 from services.trading_calendar import is_known_calendar, is_trading_day, undetermined_day, venue_label
@@ -124,7 +126,7 @@ _IDEMPOTENCY_KEY = re.compile(r"[A-Za-z0-9_-]{8,128}")
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 _ZURICH = ZoneInfo("Europe/Zurich")
 # Anlageklasse der Anteilsklasse (Produktdaten, auch mit Umlaut) -> Reihe der Schranke.
-_ASSET_BUCKETS = {**ASSET_CLASS_DE_TO_EN, "Liquidität": "liquidity"}
+_ASSET_BUCKETS = NAV_PRODUCT_BUCKETS  # PK-36: dieselbe Zuordnung wie der Backtest
 _BATCH_KEYS = {"share_class", "currency", "nav_frequency", "return_basis", "source", "valuation_calendars",
                "mode", "rows", "distributions_complete"}
 # H-352 P2-1: Steuer-, Format-, Ersatz- und Zeilentrennzeichen in Freitexten
@@ -812,15 +814,6 @@ class Plan:
             "series_state_before": self.state_before, "series_state_after": self.state_after,
             "issues": [i.out() for i in issues],
         }
-
-
-def total_return_admissible(return_basis: Optional[str], distribution_count: int,
-                            distributions_complete: Optional[bool] = None) -> bool:
-    """TR-Regel (#1177, H-352 P2-3): Gesamtrendite nur mit Basis TR oder mit
-    erfassten Ausschuettungen UND der Angabe «Ausschuettungen vollstaendig:
-    ja». Eine PR-Reihe ohne diese Angabe ist Kursrendite (eine fehlende von
-    mehreren Ausschuettungen faellt sonst durch keine Sprungschranke auf)."""
-    return return_basis == "TR" or (distribution_count > 0 and distributions_complete is True)
 
 
 def series_state_sha256(currency: str, frequency: str, basis: str, source: str,
@@ -1538,14 +1531,7 @@ class NavSeriesView:
         Ohne Zulassung (``total_return_gap``) ``ValueError``."""
         if self.total_return_gap is not None:
             raise ValueError("Reihe ist keine Gesamtrendite (Basis PR ohne vollständig erfasste Ausschüttungen).")
-        out: list[tuple[Date, Fraction]] = []
-        level = Fraction(1)
-        for i, point in enumerate(self.points):
-            if i:
-                prev = self.points[i - 1]
-                level *= (point.nav + (point.distribution or 0)) / prev.nav
-            out.append((point.date, level))
-        return out
+        return total_return_levels((p.date, p.nav, p.distribution) for p in self.points)
 
 
 def read_nav_series(db: Session, tenant_id: str, *, product_id: Optional[str] = None,

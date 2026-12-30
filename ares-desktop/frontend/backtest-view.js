@@ -260,3 +260,42 @@ function btMarkMeasured(cols){
   foot.textContent = '¹ ' + notes.join(' ');
   box.appendChild(foot);
 }
+
+// PK-36 (H-361 Paket 7): Herkunft der Renditen je Position mit eigenem Fonds
+// und je Kennzahl -- Texte vom Server (core/customer_terms.py, wie im PDF),
+// ohne interne Kennungen. Nur createElement/textContent (CSP).
+function btFundSeriesEls(data){
+  var rows = data && data.fund_series_rows, labels = (data && data.fund_series_labels) || {};
+  if(!rows || !rows.length || data.blocked) return [];
+  var out = [btEl('div', labels.title || '', 'font-size:12px;font-weight:700;color:var(--n8);margin:8px 0 4px;text-transform:uppercase;letter-spacing:0.06em')];
+  // Text links, nur «Anteil» (2. Spalte der Positionstabelle) rechts und ohne Umbruch.
+  function align(t, share){
+    Array.prototype.forEach.call(t.querySelectorAll('th,td'), function(c){
+      var right = share && c.cellIndex === 1;
+      c.style.textAlign = right ? 'right' : 'left';
+      if(right) c.style.whiteSpace = 'nowrap';
+    });
+    return t;
+  }
+  out.push(align(btTable(labels.headers || [], rows, 'bt-fund-series-table'), true));
+  if(data.fund_metric_origin_rows && data.fund_metric_origin_rows.length){
+    out.push(align(btTable(labels.metric_headers || [], data.fund_metric_origin_rows, 'bt-fund-metric-origin'), false));
+  }
+  return out;
+}
+if(typeof btRender === 'function'){
+  var _pk36BtRender = btRender;
+  btRender = function(data){
+    _pk36BtRender(data);
+    var t = typeof document !== 'undefined' && document.getElementById('bt-metrics-table');
+    var old = typeof document !== 'undefined' && document.getElementById('bt-fund-series');
+    if(old && old.parentNode) old.parentNode.removeChild(old);
+    if(!t || !t.parentNode || !data) return;
+    var els = btFundSeriesEls(data);
+    if(!els.length) return;
+    var el = document.createElement('div'); el.id = 'bt-fund-series'; el.style.margin = '6px 0 12px';
+    var after = document.getElementById('bt-relative') || t;
+    after.parentNode.insertBefore(el, after.nextSibling);
+    els.forEach(function(n){ el.appendChild(n); });
+  };
+}

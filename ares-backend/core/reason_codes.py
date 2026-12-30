@@ -65,6 +65,10 @@ class ReasonCode(StrEnum):
     BACKTEST_DAILY_SERIES_SPLICED = "BACKTEST_DAILY_SERIES_SPLICED"
     # H-306 AUD-BT-02: Luecke in den Jahresrenditen des gewaehlten Zeitraums.
     BACKTEST_DATA_GAP = "BACKTEST_DATA_GAP"
+    # PK-36 (H-361 Paket 7): NAV-Reihe eines eigenen Fonds der Soll-Strategie
+    # nicht verwendbar (Ursache in ``extra.cause``: Basis, Jahresende, Stand,
+    # Wechselkurs, Fassung) -- nie still die Ersatzreihe.
+    BACKTEST_FUND_SERIES_UNUSABLE = "BACKTEST_FUND_SERIES_UNUSABLE"
     # H-306 AUD-BT-06: gespeicherter Kurs zu grob fuer eine exakte Umrechnung.
     BACKTEST_FX_PRECISION_INSUFFICIENT = "BACKTEST_FX_PRECISION_INSUFFICIENT"
     BACKTEST_FX_RATE_MISSING = "BACKTEST_FX_RATE_MISSING"

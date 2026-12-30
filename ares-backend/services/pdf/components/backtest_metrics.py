@@ -498,6 +498,20 @@ def make_fee_comparison_table(rows: list[tuple[str, str, str, str, str, str]], *
     return table
 
 
+def make_fund_series_table(rows, headers, *, row_padding: float = 1.6,
+                           widths: tuple[float, ...] = (0.24, 0.10, 0.40, 0.26)) -> Table:
+    """PK-36: Herkunft der Renditen je Position mit eigenem Fonds
+    (Texte vom Server, ``core.customer_terms.fund_series_rows``)."""
+    right = 1 if len(headers) == 4 else -1  # Spalte «Anteil» rechtsbuendig
+    data = [[_text_cell(h, right=i == right, bold=True) for i, h in enumerate(headers)]]
+    data += [[_text_cell(v, right=i == right) for i, v in enumerate(r)] for r in rows]
+    page_width, _ = PAGE_SIZE
+    w = page_width - 24 * mm
+    table = Table(data, colWidths=[w * f for f in widths], repeatRows=1)
+    table.setStyle(_grid_style(row_padding))
+    return table
+
+
 def _group_labels(comparison: Mapping | None) -> tuple[dict, dict]:
     """Spaltengruppen und Benchmark-Beschriftung je Basis vom Server (H-324 P1-2)."""
     comparison = comparison or {}
