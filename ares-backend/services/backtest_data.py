@@ -545,7 +545,7 @@ def fx_conflict_detail(conflicts: Iterable[Mapping[str, Any]]) -> str | None:
 
 
 def _load_fx_to_chf(
-    db: Session, currencies: set[str], *, monthly_reference: bool = False,
+    db: Session, currencies: set[str], *, monthly_reference: bool = False, exclude_carried: bool = False,
 ) -> dict[str, tuple[list[str], dict[str, float]]]:
     """Lädt pro Währung die tägliche FX→CHF-Reihe. Returns
     {ccy: (sorted_iso_dates, {iso_date: rate_to_chf})}. ISO-Datumsstrings
@@ -555,7 +555,10 @@ def _load_fx_to_chf(
     H-317b: Zeilen der amtlichen Monatsendreihe («reference:*») gehoeren nie
     zur Tagesreihe. Mit ``monthly_reference`` (nur Stress) kommen sie als
     eigene Reihe ``.reference``, beschraenkt auf Stichtage vor dem ersten Kurs
-    der Tagesreihe derselben Waehrung (ohne Tagesreihe: alle)."""
+    der Tagesreihe derselben Waehrung (ohne Tagesreihe: alle).
+    ``exclude_carried`` (nur Stress, Codex H-356): als fortgeschrieben markierte
+    Zeilen (``observation = carried``) sind keine Beobachtung und fehlen in der
+    Reihe; der Backtest bleibt unveraendert."""
     out = _FxSeriesMap()
     out.conflicts = {}
     out.sources = {}
@@ -576,6 +579,8 @@ def _load_fx_to_chf(
             except (TypeError, ValueError):
                 continue
             if rate <= 0:
+                continue
+            if exclude_carried and getattr(row, "observation", None) == EVENT_CARRIED:
                 continue
             if is_monthly_reference_fx_source(row.source):
                 reference.setdefault(str(row.price_date), []).append((str(row.source), rate))
