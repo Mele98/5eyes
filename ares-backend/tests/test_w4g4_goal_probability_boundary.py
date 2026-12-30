@@ -163,6 +163,17 @@ def test_threshold_is_the_largest_value_reached_by_three_quarters(n):
 
 
 def _app_cells(soll_rows, ist_rows):
+    import html as _html
+    import re
+
+    out = _app_html(soll_rows, ist_rows)
+    assert "<\u00a075" not in out and "< 75" not in out  # «<» escaped im HTML
+    rows = re.findall(r"<tr style=\"border-bottom:1px solid var\(--bg2\)\">(.*?)</tr>", out)
+    cells = [[_html.unescape(c) for c in re.findall(r"<td[^>]*>([^<]*)", row)] for row in rows]
+    return [(c[1], c[2]) for c in cells]
+
+
+def _app_html(soll_rows, ist_rows):
     if shutil.which("node") is None:
         pytest.skip("node fehlt")
     harness = (
@@ -185,14 +196,7 @@ def _app_cells(soll_rows, ist_rows):
               + ");console.log(JSON.stringify(DOM['aa-goal-sollist'].innerHTML));")
     done = subprocess.run(["node", "-e", script], capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert done.returncode == 0, done.stderr[-2000:]
-    import html as _html
-    import re
-
-    out = json.loads(done.stdout.strip().splitlines()[-1])
-    assert "<\u00a075" not in out and "< 75" not in out  # «<» escaped im HTML
-    rows = re.findall(r"<tr style=\"border-bottom:1px solid var\(--bg2\)\">(.*?)</tr>", out)
-    cells = [[_html.unescape(c) for c in re.findall(r"<td[^>]*>([^<]*)", row)] for row in rows]
-    return [(c[1], c[2]) for c in cells]
+    return json.loads(done.stdout.strip().splitlines()[-1])
 
 
 def _screen(text: str) -> str:
@@ -312,3 +316,26 @@ def test_ist_payment_stream_scope_paid_on_time_follows_the_same_threshold(count)
         _oracle_text(exact, shortfall > 0), "74 %")
     if count == 750:
         assert shortfall == 0  # interpoliert waeren es 25'000 Rappen
+
+
+def test_app_ist_payment_stream_shortfall_is_marked_as_sum():
+    """H-358 N6: auch die IST-Zelle eines Zahlungsstroms nennt «(Summe)»; ein
+    Einmalziel nicht, ein fehlender Wert bleibt «—»."""
+    def soll(goal_id, kind):
+        return {"goal_id": goal_id, "label": goal_id, "path_success_rate_pct": 60,
+                "goal_shortfall": {"evaluation_status": "evaluated", "source": "simulation",
+                                   "shortfall_p25_rappen": 100_000, "currency": "CHF", "reference_kind": kind}}
+    rows = [soll("strom", "payment_stream_total_nominal"), soll("haus", "target_amount_nominal"),
+            soll("leer", "payment_stream_total_nominal")]
+    ist = [{"goal_id": "strom", "path_success_rate_pct": 55, "pessimistic_shortfall_rappen": 150_000},
+           {"goal_id": "haus", "path_success_rate_pct": 55, "pessimistic_shortfall_rappen": 150_000},
+           {"goal_id": "leer", "path_success_rate_pct": None, "pessimistic_shortfall_rappen": None}]
+    if shutil.which("node") is None:
+        pytest.skip("node fehlt")
+    import re
+
+    cells = _app_cells(rows, ist)  # (SOLL-Wkt., IST-Wkt.) -- Fehlbetrag-Zellen separat lesen
+    assert len(cells) == 3
+    script_out = _app_html(rows, ist)
+    ist_cells = re.findall(r'<td data-shortfall="ist"[^>]*>([^<]*)</td>', script_out)
+    assert ist_cells == ["CHF 1500 (Summe)", "CHF 1500", "—"], ist_cells
