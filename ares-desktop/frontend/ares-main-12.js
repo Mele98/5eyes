@@ -3280,7 +3280,7 @@ function dcRenderBucketDrift(buckets, data, noIst){
   ['equities','bonds','real_estate','alternatives','liquidity'].forEach(function(key){
     var b = Object.assign({}, buckets[key], (buckets[key]||{}).depot_basis), sh = ((data.ist_anzeige || {}).zeilen || {})[key] || {};
     var ist = (b.ist_bps || 0)/100, soll = (b.soll_bps || 0)/100, drift = (b.drift_bps || 0)/100;
-    var bandText = b.band_fixed_label ? escapeHtml(b.band_fixed_label) + ' ' + fmtPct(b.band_min_bps, 1) : (b.band_min_bps != null && b.band_max_bps != null) ? fmtPct(b.band_min_bps, 1) + ' – ' + fmtPct(b.band_max_bps, 1) : '—';
+    var bandText = b.band_fixed_label ? escapeHtml(b.band_fixed_label) + ' ' + fmtPct(b.band_min_bps, 1) : (b.band_min_bps != null && b.band_max_bps != null) ? fmtPct(b.band_min_zehntel != null ? b.band_min_zehntel * 10 : b.band_min_bps, 1) + ' – ' + fmtPct(b.band_max_zehntel != null ? b.band_max_zehntel * 10 : b.band_max_bps, 1) : '—'; /* W4h4: Depotbasis-Grenze einmal gerundet (Server) */
     var ba = (data.band_aussagen || {})[key] || {}, statusBadge;
     if(noIst) statusBadge = '—';
     else if(ba.wort) statusBadge = '<span style="color:var(--' + (b.in_band ? 'pos)">✓ ' : 'neg);font-weight:600">✗ ') + ba.wort + '</span><div style="font-size:11px">' + escapeHtml(ba.basis_label + (ba.rand ? ', ' + ba.rand : '')) + '</div>';

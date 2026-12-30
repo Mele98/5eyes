@@ -18,6 +18,7 @@ from core.customer_terms import (  # W4h Runde 2: bucket_band_statements
     years_text,
     risk_horizon_text,  # W4h4
     bucket_band_statements,
+    band_shown_bounds,  # W4h4
     EXPOSURE_ROW_TERMS,
     MAX_DRAWDOWN_SIMULATED_LABEL,
     VAR_LABEL,
@@ -334,8 +335,10 @@ def make_ist_bucket_table(buckets: Mapping[str, Mapping[str, object]], base_curr
         if not soll_hidden:
             low, high = item.get("band_min_bps"), item.get("band_max_bps")
             in_band = item.get("in_band")
-            band_text = (f"{format_bps_as_pct(int(low), decimals=1)} - {format_bps_as_pct(int(high), decimals=1)}"
-                         if low is not None and high is not None else "keine Grenze")
+            bounds = band_shown_bounds(item)  # W4h4: Depotbasis-Grenze einmal gerundet
+            band_text = ("keine Grenze" if bounds is None else
+                         f"{format_bps_as_pct(bounds[0] * 10, decimals=1)} - "
+                         f"{format_bps_as_pct(bounds[1] * 10, decimals=1)}")
             if item.get("band_fixed_label") and low is not None:
                 # [INT] 3c (#1153 rest2 x #1148): Punktband benannt wie in der
                 # Drift-Tabelle und der App («fixe Liquiditätsreserve 2.6 %»).
