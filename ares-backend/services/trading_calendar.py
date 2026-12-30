@@ -31,7 +31,7 @@ from datetime import date as Date
 from datetime import timedelta
 from functools import lru_cache
 
-TRADING_CALENDAR_VERSION = "ares-trading-calendar/2026-12-28"
+TRADING_CALENDAR_VERSION = "ares-trading-calendar/2026-12-29"
 CALENDAR_FIRST_YEAR = 1985
 CALENDAR_CONFIRMED_THROUGH_YEAR = 2026
 
@@ -227,7 +227,9 @@ _GAZETTE = "Notice "
 _OPEN = "Beleg offen (nur Gegenprobe der zwei Referenzbibliotheken)"
 SPECIAL_DAY_SOURCES: dict[tuple[str, Date], str] = {
     (VENUE_NYSE, Date(1985, 9, 27)): "sekundaer: Presse (AP/CBS News) zur Schliessung wegen Hurrikan Gloria",
-    (VENUE_NYSE, Date(1994, 4, 27)): _OPEN,
+    # H-352: Rueckblick im selben NBC-Artikel wie 11.6.2004 («On April 27, 1994, the
+    # exchange closed for Nixon's funeral»); eine Boersenquelle fehlt weiterhin.
+    (VENUE_NYSE, Date(1994, 4, 27)): "sekundaer: NBC News, Artikel wbna5157726 (Rueckblick auf 27.4.1994)",
     **{(VENUE_NYSE, Date(2001, 9, d)): "sekundaer: Fox Business «NYSE closings are rare, a historic look back»"
        for d in (11, 12, 13, 14)},
     (VENUE_NYSE, Date(2004, 6, 11)): "sekundaer: NBC News, Artikel wbna5157726",
@@ -251,6 +253,11 @@ SPECIAL_DAY_SOURCES: dict[tuple[str, Date], str] = {
     (VENUE_LSE, Date(2022, 6, 3)): "primaer: London Gazette, " + _GAZETTE + "3673202",
     (VENUE_LSE, Date(2022, 9, 19)): "primaer: London Gazette, " + _GAZETTE + "4158896",
     (VENUE_LSE, Date(2023, 5, 8)): "primaer: London Gazette, " + _GAZETTE + "4203714",
+    # H-352: Gruppenweite Kundeninformation der Deutschen Boerse «Removal of
+    # Giovannini-Barrier 7 and Whit Monday 2007», Kapitel Xetra (Beschluss der
+    # FWB-Geschaeftsfuehrung: «in 2007 only, trading will be closed on Whit Monday»).
+    (VENUE_XETRA, Date(2007, 5, 28)): "sekundaer (Gruppe Deutsche Boerse): Eurex-Rundschreiben 030/07, "
+                                      "Anhang «Group-wide Customer Information», Kapitel Xetra",
     (VENUE_XETRA, Date(2015, 5, 25)): "sekundaer (Gruppe Deutsche Boerse): Eurex-Rundschreiben 164/2014",
     (VENUE_XETRA, Date(2016, 5, 16)): "sekundaer (Gruppe Deutsche Boerse): Eurex-Rundschreiben 004/2016",
     (VENUE_XETRA, Date(2016, 10, 3)): "sekundaer (Gruppe Deutsche Boerse): Eurex-Rundschreiben 004/2016",
@@ -258,11 +265,18 @@ SPECIAL_DAY_SOURCES: dict[tuple[str, Date], str] = {
     (VENUE_XETRA, Date(2017, 10, 3)): "sekundaer (Gruppe Deutsche Boerse): Eurex-Rundschreiben 128/2016",
     (VENUE_XETRA, Date(2017, 10, 31)): "sekundaer (Gruppe Deutsche Boerse): Eurex-Rundschreiben 128/2016",
     (VENUE_XETRA, Date(2018, 5, 21)): "sekundaer (Gruppe Deutsche Boerse): Eurex-Rundschreiben 148/2017",
+    # H-352: Beschluss «am 3. Oktober 2018 ... an der FWB kein Handel».
+    (VENUE_XETRA, Date(2018, 10, 3)): "sekundaer (Gruppe Deutsche Boerse): Eurex-Rundschreiben 055/2018",
 }
-# Regel «Martin Luther King Jr. Day ab 1998» (NYSE): kein abrufbarer
-# Primaerbeleg; FINRA Notice to Members 97-94 und 99-08 (Feiertagslisten)
-# existieren, wurden aber nicht im Wortlaut geprueft.
-MLK_RULE_SOURCE = _OPEN + "; FINRA NtM 97-94 und 99-08 (nicht im Wortlaut geprueft)"
+# Regel «Martin Luther King Jr. Day ab 1998» (NYSE), H-352: Regelaenderung
+# SR-NYSE-97-22 (Rule 51.10 «Holidays», «The Exchange will observe the holiday
+# on the third Monday in January»), mit Einreichung am 20.6.1997 wirksam; der
+# erste solche Montag danach ist der 19.1.1998. Fundstellen im Wortlaut
+# geprueft (Links im Runbook): SEC Release No. 34-38818, Federal Register
+# Bd. 62 S. 38179 vom 16.7.1997; SEC-Pressemitteilung 97-45 vom 5.6.1997;
+# Gegenprobe NASD Notice to Members 97-93 (Schliessung 19.1.1998).
+MLK_RULE_SOURCE = ("primaer: SEC Release No. 34-38818 (SR-NYSE-97-22), Federal Register 62 FR 38179 "
+                   "vom 16.7.1997; SEC-Pressemitteilung 97-45 vom 5.6.1997; sekundaer: NASD NtM 97-93")
 
 
 def special_days() -> list[tuple[str, Date]]:
@@ -298,7 +312,27 @@ def closure_unproven(venue: str, day: Date) -> bool:
     belegt (``last_trading_day`` -> ``None``, das Jahr sperrt mit Grund)."""
     if (venue, day) in _special_day_set():
         return special_day_source(venue, day).startswith(_OPEN)
-    return venue == VENUE_NYSE and day.year >= 1998 and day == _nth_weekday(day.year, 1, 0, 3)
+    return (venue == VENUE_NYSE and day.year >= 1998 and day == _nth_weekday(day.year, 1, 0, 3)
+            and MLK_RULE_SOURCE.startswith(_OPEN))
+
+
+def undetermined_day(calendar: str | None, day: Date) -> bool:
+    """H-352: ist ``day`` im Kalender ``calendar`` (Handelsplatz oder
+    Bewertungskalender ``NAV-CAL:<MIC>+DEC31``) ein Schliesstag mit «Beleg
+    offen» -- weder bestaetigter Schliesstag noch bestaetigter Handelstag?
+
+    Regel fuer die Verbraucher: Hat eine Reihe an einem solchen Tag selbst
+    einen beobachteten Kurs bzw. NAV, ist er fuer diese Reihe ein Bewertungstag
+    (die Reihe belegt ihn selbst). Ohne Kurs zaehlt er weder als Luecke noch
+    als bestaetigter Schliesstag: er ist «unbestimmt» und wird mit Datum
+    gemeldet. Am Jahresende bleibt die Sperre (``year_end_unproven_closure``)."""
+    kind = _valuation_base(calendar) if isinstance(calendar, str) else None
+    if kind is None or kind[1] is None:
+        return False
+    if kind[0] and (day.month, day.day) == (12, 31):
+        return False
+    holidays = venue_holidays(kind[1], day.year)
+    return holidays is not None and day in holidays and closure_unproven(kind[1], day)
 
 
 def year_end_unproven_closure(venue: str, year: int) -> Date | None:

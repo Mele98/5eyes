@@ -245,7 +245,7 @@ def test_open_evidence_days_are_not_confirmed_closures_and_hit_no_year_end_today
 
     open_days = [(v, d) for v, d in special_days() if special_day_source(v, d).startswith("Beleg offen")]
     assert open_days and all(closure_unproven(v, d) and is_trading_day(v, d) is None for v, d in open_days)
-    assert is_trading_day("XNYS", Date(2024, 1, 15)) is None  # MLK-Regel: Beleg offen
+    assert is_trading_day("XNYS", Date(2024, 1, 15)) is False  # MLK-Regel: primaer belegt (H-352)
     assert is_trading_day("XNYS", Date(2024, 12, 25)) is False  # Regelfeiertag: bestaetigt
     assert is_trading_day("XNYS", Date(2004, 6, 11)) is False  # sekundaer belegt
     hits = [(v, y) for v, first in CALENDAR_FIRST_YEAR_BY_VENUE.items()
