@@ -2094,14 +2094,15 @@ def depot_check_view(buckets) -> dict:
 # «Strategie» = Ziel und Band der Strategie (Beratungsbericht, Reporting,
 # Depotcheck ohne Depotbasis); «Heutiges Depot» = Ziel und Band auf den
 # Depotwert umgerechnet (H-318b ``depot_basis``). Das Wort selbst entscheidet
-# ``in_band`` (core.band_rule, ungerundet); liegt der angezeigte Anteil auf der
-# gerundeten Grenze, steht «knapp über/unter der Grenze von x %» daneben.
+# ``in_band`` (core.band_rule, ungerundet); widersprechen angezeigter Anteil und
+# angezeigte (einmal gerundete) Grenze dem Urteil, steht der Randtext daneben.
 BAND_BASIS_STRATEGY = "strategy"
 BAND_BASIS_DEPOT = "depot"
 BAND_BASIS_LABELS = {BAND_BASIS_STRATEGY: "Strategie", BAND_BASIS_DEPOT: "Heutiges Depot"}
 BAND_BASIS_NOTES = {BAND_BASIS_STRATEGY: "", BAND_BASIS_DEPOT: " (in % des Depotwerts)"}
 BAND_WORDS = {True: "innerhalb", False: "ausserhalb"}
 BAND_EDGE_TEXTS = {"high": "knapp über der Grenze von {g}", "low": "knapp unter der Grenze von {g}"}
+BAND_EDGE_INSIDE_TEXT = "ungerundet knapp innerhalb der Grenze von {g}"
 
 
 def band_basis(info) -> str:
@@ -2113,19 +2114,41 @@ def _band_tenths(bps) -> int:
     return (int(bps) + 5) // 10  # 1 Nachkommastelle, kaufmaennisch (bps >= 0)
 
 
-def _band_pct(bps) -> str:
-    t = _band_tenths(bps)
+def _tenths_pct(t) -> str:
+    t = int(t)
     return f"{t // 10}.{t % 10} %"
 
 
-def band_range_text(low, high) -> str:
+def _band_pct(bps) -> str:
+    return _tenths_pct(_band_tenths(bps))
+
+
+def band_shown_bounds(info):
+    """W4h4 (A1188-05): angezeigte Bandgrenzen in Zehntelprozent. Die Depotbasis
+    traegt ihre Grenze x (D - R) / (D x W) als EINMAL aus dem exakten Bruch
+    gerundete Zehntel (``band_min_zehntel``/``band_max_zehntel``); sonst die
+    ganzzahligen bps der Strategie, einmal kaufmaennisch gerundet. ``None``
+    ohne Grenze."""
+    if not isinstance(info, dict) or info.get("band_min_bps") is None or info.get("band_max_bps") is None:
+        return None
+    lo, hi = info.get("band_min_zehntel"), info.get("band_max_zehntel")
+    return (int(lo) if lo is not None else _band_tenths(info["band_min_bps"]),
+            int(hi) if hi is not None else _band_tenths(info["band_max_bps"]))
+
+
+def _bounds(low, high, shown_bounds):
+    return tuple(int(t) for t in shown_bounds) if shown_bounds is not None else (_band_tenths(low), _band_tenths(high))
+
+
+def band_range_text(low, high, *, shown_bounds=None) -> str:
     """``500, 2000 -> «5.0–20.0 %»``; Punktband ``340, 340 -> «3.4 %»``. Vor
     dem Prozentzeichen ein geschuetztes Leerzeichen: der Bereich bricht im PDF
-    nicht zwischen Zahl und «%» um."""
+    nicht zwischen Zahl und «%» um. ``shown_bounds``: angezeigte Grenzen in
+    Zehnteln (``band_shown_bounds``), sonst aus den bps."""
+    lo_t, hi_t = _bounds(low, high, shown_bounds)
     if int(low) == int(high):
-        return _band_pct(low).replace(" %", "\u00a0%")
-    lo = _band_pct(low)[:-2]
-    return f"{lo}–{_band_pct(high)}".replace(" %", "\u00a0%")
+        return _tenths_pct(lo_t).replace(" %", "\u00a0%")
+    return f"{_tenths_pct(lo_t)[:-2]}–{_tenths_pct(hi_t)}".replace(" %", "\u00a0%")
 
 
 def _shown_tenths(shown_text):
@@ -2138,28 +2161,38 @@ def _shown_tenths(shown_text):
     return int(whole) * 10 + int(frac)
 
 
-def band_edge_text(in_band, low, high, *, ist_bps=None, shown_text=None):
-    """«knapp über der Grenze von 20.0 %», wenn der Anteil ungerundet ausserhalb
-    liegt, angezeigt aber auf die gerundete Grenze faellt; sonst ``None``."""
+def band_edge_text(in_band, low, high, *, ist_bps=None, shown_text=None, shown_bounds=None):
+    """W4h4 (A1188-05): Randtext genau dann, wenn angezeigter Anteil und
+    angezeigte Bandbreite dem ungerundeten Urteil sichtbar widersprechen:
+    ausserhalb, angezeigt aber innerhalb oder auf der Grenze -> «knapp über/unter
+    der Grenze von 20.0 %»; innerhalb, angezeigt aber jenseits der Grenze
+    (Anteil nach groesstem Rest) -> «ungerundet knapp innerhalb der Grenze von
+    20.0 %». Sonst ``None``."""
     shown = _shown_tenths(shown_text)
-    if in_band is not False or shown is None or ist_bps is None or low is None or high is None:
+    if in_band is None or shown is None or low is None or high is None:
         return None
-    side = "high" if 2 * int(ist_bps) >= int(low) + int(high) else "low"
-    bound = high if side == "high" else low
-    if shown != _band_tenths(bound):
-        return None
-    return BAND_EDGE_TEXTS[side].format(g=_band_pct(bound))
+    lo_t, hi_t = _bounds(low, high, shown_bounds)
+    if in_band is False:
+        if ist_bps is None or not lo_t <= shown <= hi_t:
+            return None
+        side = "high" if 2 * int(ist_bps) >= int(low) + int(high) else "low"
+        return BAND_EDGE_TEXTS[side].format(g=_tenths_pct(hi_t if side == "high" else lo_t))
+    if int(low) == int(high) or lo_t <= shown <= hi_t:
+        return None  # Punktband: Betragsvergleich (fixed_reserve_notes)
+    if ist_bps is None or not int(low) <= int(ist_bps) <= int(high):
+        return None  # ungerundet innerhalb liegt auch der Anteil in bps im Band; sonst kein Beleg
+    return BAND_EDGE_INSIDE_TEXT.format(g=_tenths_pct(hi_t if shown > hi_t else lo_t))
 
 
-def band_statement(basis, in_band, low, high, *, ist_bps=None, shown_text=None):
+def band_statement(basis, in_band, low, high, *, ist_bps=None, shown_text=None, shown_bounds=None):
     """«Strategie: innerhalb der Bandbreite 5.0–20.0 %» bzw. «Heutiges Depot:
     ausserhalb der Bandbreite 4.9–19.4 % (in % des Depotwerts)»; ohne Urteil ``None``."""
     if in_band is None or low is None or high is None:
         return None
     what = "der Vorgabe" if int(low) == int(high) else "der Bandbreite"
     text = (f"{BAND_BASIS_LABELS[basis]}: {BAND_WORDS[bool(in_band)]} {what} "
-            f"{band_range_text(low, high)}{BAND_BASIS_NOTES[basis]}")
-    edge = band_edge_text(in_band, low, high, ist_bps=ist_bps, shown_text=shown_text)
+            f"{band_range_text(low, high, shown_bounds=shown_bounds)}{BAND_BASIS_NOTES[basis]}")
+    edge = band_edge_text(in_band, low, high, ist_bps=ist_bps, shown_text=shown_text, shown_bounds=shown_bounds)
     return f"{text}, {edge}" if edge else text
 
 
@@ -2186,12 +2219,15 @@ def bucket_band_statements(buckets, shown_rows=None) -> dict:
         in_band = info.get("in_band")
         shown = ((shown_rows or {}).get(key) or {}).get("anteil_text")
         low, high = info.get("band_min_bps"), info.get("band_max_bps")
+        bounds = band_shown_bounds(info)
         out[key] = {
             "basis": basis,
             "basis_label": BAND_BASIS_LABELS[basis],
             "wort": None if in_band is None else BAND_WORDS[bool(in_band)],
-            "text": band_statement(basis, in_band, low, high, ist_bps=info.get("ist_bps"), shown_text=shown),
-            "rand": band_edge_text(in_band, low, high, ist_bps=info.get("ist_bps"), shown_text=shown),
+            "text": band_statement(basis, in_band, low, high, ist_bps=info.get("ist_bps"), shown_text=shown,
+                                   shown_bounds=bounds),
+            "rand": band_edge_text(in_band, low, high, ist_bps=info.get("ist_bps"), shown_text=shown,
+                                   shown_bounds=bounds),
         }
     return out
 

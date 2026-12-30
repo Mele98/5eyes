@@ -1410,6 +1410,7 @@ def depot_check_basis(ta, target_bucket_rappen: Mapping, buckets: Mapping, depot
     for bucket in keys:
         info = (buckets or {}).get(bucket) or {}
         amount = int(info.get("ist_rappen") or 0)
+        shown_bounds = None
         if bucket in fixed:
             low = high = targets[bucket]
             in_band = info.get("in_band")  # Punktband: Betragsvergleich, unabhaengig von der Basis
@@ -1423,12 +1424,22 @@ def depot_check_basis(ta, target_bucket_rappen: Mapping, buckets: Mapping, depot
             def scaled(bps):
                 return None if bps is None else (2 * int(bps) * (depot - reserve) * 10000 + depot * total_weight) \
                     // (2 * depot * total_weight)
+            def tenths(bps):
+                # W4h4 (A1188-05): angezeigte Grenze EINMAL aus dem exakten Bruch
+                # x (D - R) x 1000 / (D x W) auf Zehntelprozent, kaufmaennisch
+                # (wie _band_tenths/format_bps_as_pct) -- nie aus den gerundeten bps.
+                return None if bps is None else (2 * int(bps) * (depot - reserve) * 1000 + depot * total_weight) \
+                    // (2 * depot * total_weight)
             low, high = scaled(raw_min), scaled(raw_max)
+            if low is not None and high is not None:
+                shown_bounds = (tenths(raw_min), tenths(raw_max))
             # ungerundet: Anteil a / D gegen Grenze x (D - R) / (D x W)  <=>  a x W gegen Grenze x (D - R)
             in_band = in_band_amount(amount * total_weight, (depot - reserve) * 10000, raw_min, raw_max)
         ist_bps = info.get("ist_bps")
         rows[bucket] = {"soll_bps": targets[bucket], "band_min_bps": low, "band_max_bps": high,
                         "in_band": in_band, "drift_bps": None if ist_bps is None else int(ist_bps) - targets[bucket]}
+        if shown_bounds is not None:
+            rows[bucket]["band_min_zehntel"], rows[bucket]["band_max_zehntel"] = shown_bounds
     grund = terms.DEPOT_BASIS_REASON_BELOW_RESERVE if below else None
     amounts = {"depot": _whole(ccy, depot), "reserve": _whole(ccy, reserve),
                "rest": _whole(ccy, max(0, depot - reserve)), "strategy": _whole(ccy, strategy)}
@@ -2321,7 +2332,8 @@ def _aggregate_warnings(result: dict) -> None:
             ist_text = shown.get(bucket_key, {}).get("anteil_text") or f"{ist_pct:.1f} %"
             statement = _terms.band_statement(
                 _terms.band_basis(bucket_info), False, bucket_info["band_min_bps"], bucket_info["band_max_bps"],
-                ist_bps=bucket_info.get("ist_bps"), shown_text=ist_text)
+                ist_bps=bucket_info.get("ist_bps"), shown_text=ist_text,
+                shown_bounds=_terms.band_shown_bounds(bucket_info))
             result["warnings"].append(
                 f"{bucket_info['label']}, Anteil {ist_text} – {statement}." if not fixed else
                 f"{bucket_info['label']} weicht von der Zielquote ab: "
