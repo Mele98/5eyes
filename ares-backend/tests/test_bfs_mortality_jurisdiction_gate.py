@@ -1,4 +1,4 @@
-"""2026-08-07 (CEO/CFO/CIO-Audit): BFS_2020_2022 ist eine Schweizer
+"""2026-08-07 (CEO/CFO/CIO-Audit): BFS_PERIOD_TABLE ist eine Schweizer
 Sterbetafel (services/mortality/bfs.py). Sowohl
 _expected_death_year_offset_from_mandate (portfolio_engine_payload.py) als
 auch der Mortalitaets-Kwargs-Aufbau in
