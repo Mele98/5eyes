@@ -43,6 +43,11 @@ def ensure_account_recovery_columns(db) -> None:
         bind = db.get_bind()
     except Exception:
         return
+    # H-226 B5e: nur SQLite-Altbestaende. PostgreSQL erhaelt die Spalten ueber
+    # Alembic; Web/Worker fuehren dort nie DDL aus (ADR-016 E2) -- vorher lief
+    # hier bei jedem Reset/2FA-Aufruf ein (stilles, scheiterndes) ALTER TABLE.
+    if getattr(getattr(bind, "dialect", None), "name", "") != "sqlite":
+        return
     with bind.connect() as conn:
         try:
             existing = {row[1] for row in conn.execute(text("PRAGMA table_info(users)"))}

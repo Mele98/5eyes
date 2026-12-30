@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from tests.monolith_source import read_frontend_sources  # K-46: inkl. fund-universe-admin.js
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
@@ -25,7 +26,9 @@ HTML_PATH = BACKEND_ROOT.parent / "ares-desktop" / "frontend" / "ares.html"
 
 
 def _html() -> str:
-    return HTML_PATH.read_text(encoding="utf-8")
+    # K-46: Freigabe/Deaktivieren liegen im eigenstaendigen Modul
+    # fund-universe-admin.js (Monolith-Bundle zuerst, dann die Module).
+    return read_frontend_sources()
 
 
 def test_actions_column_exists_in_fund_table_header():
@@ -58,7 +61,7 @@ def test_edit_form_has_dynamic_title_and_button_label():
     assert 'id="pf-form-title"' in text
     assert "Neuen Fonds erfassen" in text
     assert "Fonds bearbeiten: " in text
-    assert "Aenderungen speichern" in text
+    assert "Änderungen speichern" in text
 
 
 def test_edit_state_is_reset_on_cancel_or_reopen():
@@ -89,7 +92,7 @@ def test_table_colspan_updated_for_new_actions_column():
 
     assert 'colspan="6" style="color:var(--n4)">Suchbegriff eingeben' in text
     assert 'colspan="6" style="color:var(--n4)">Keine Fonds gefunden.' in text
-    assert "colspan=\"6\">Suche laeuft..." in text
+    assert "colspan=\"6\">Suche läuft..." in text
     assert "colspan=\"6\">Fehler</td>" in text
 
 
