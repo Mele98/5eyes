@@ -11872,14 +11872,14 @@ async function cancelPortfolioHandoffPrompt(handoffId){
   }
 }
 async function loadCurrentRiskAssessment(mid, renderUi){
-  var requestedMandateId=mid!=null?String(mid):null;
+  var requestedMandateId=mid!=null?String(mid):null,d0=riskAssessmentUiDirty,cur=function(){return String(getActiveMandateId()||'');};// KN4-U d0: spaete Antwort ueberschreibt keine neue Eingabe
   if(!mid || isDemoMandateId(mid)){
-    if(!requestedMandateId||String(getActiveMandateId()||'')===requestedMandateId){
+    if(!requestedMandateId||cur()===requestedMandateId){
       strategyState.currentRisk = null;
       strategyState.risk = null;
     }
     if(renderUi){
-      if(requestedMandateId&&String(getActiveMandateId()||'')!==requestedMandateId)return null;
+      if(requestedMandateId&&cur()!==requestedMandateId)return null;
       hydrateRiskQuestionnaire(null);
       renderRiskSummary(null);
       if(typeof calcRiskScore==='function')calcRiskScore();
@@ -11887,31 +11887,31 @@ async function loadCurrentRiskAssessment(mid, renderUi){
     return null;
   }
   try{
-    var risk = await API.get('/mandates/'+mid+'/risk-assessments/current');
-    var readyRisk=riskAssessmentReadyForStrategy(risk || null, requestedMandateId||getActiveMandateId());
-    if(!requestedMandateId||String(getActiveMandateId()||'')===requestedMandateId){
-      strategyState.currentRisk = risk || null;
-      strategyState.risk = readyRisk ? (risk || null) : null;
+    var risk=(await API.get('/mandates/'+mid+'/risk-assessments/current'))||null;
+    var readyRisk=riskAssessmentReadyForStrategy(risk, requestedMandateId||getActiveMandateId());
+    if(!requestedMandateId||cur()===requestedMandateId){
+      strategyState.currentRisk = risk;
+      strategyState.risk = readyRisk ? risk : null;
     }
     if(renderUi){
-      if(requestedMandateId&&String(getActiveMandateId()||'')!==requestedMandateId)return risk || null;
-      hydrateRiskQuestionnaire(risk || null);
-      renderRiskSummary(readyRisk ? (risk || null) : null);
+      if(requestedMandateId&&cur()!==requestedMandateId||!d0&&riskAssessmentUiDirty)return risk;
+      hydrateRiskQuestionnaire(risk);
+      renderRiskSummary(readyRisk ? risk : null);
       if(readyRisk){
         clearRiskSaveFeedback();
-      }else if(riskBelongsToMandate(risk || null, requestedMandateId||getActiveMandateId())){
-        showRiskSaveFeedback(riskAssessmentRequirementMessage(risk || null, requestedMandateId||getActiveMandateId()), true);
+      }else if(riskBelongsToMandate(risk, requestedMandateId||getActiveMandateId())){
+        showRiskSaveFeedback(riskAssessmentRequirementMessage(risk, requestedMandateId||getActiveMandateId()), true);
       }
     }
-    return risk || null;
+    return risk;
   }catch(e){
     if(e && e.status === 404){
-      if(!requestedMandateId||String(getActiveMandateId()||'')===requestedMandateId){
+      if(!requestedMandateId||cur()===requestedMandateId){
         strategyState.currentRisk = null;
         strategyState.risk = null;
       }
       if(renderUi){
-        if(requestedMandateId&&String(getActiveMandateId()||'')!==requestedMandateId)return null;
+        if(requestedMandateId&&cur()!==requestedMandateId||!d0&&riskAssessmentUiDirty)return null;
         hydrateRiskQuestionnaire(null);
         renderRiskSummary(null);
         if(typeof calcRiskScore==='function')calcRiskScore();

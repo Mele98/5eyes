@@ -33,7 +33,7 @@ import pytest
 
 from product_evidence_test_support import generate_with_evidence
 from tests.test_livetest_e2b_strategy_blocks import _finalize_and_publish
-from tests.test_livetest_k2_kernkette_ui import CLOSE, _Api, _load, _login, _open, _sync_api
+from tests.test_livetest_k2_kernkette_ui import CLOSE, _Api, _load, _login, _open, _settle, _sync_api
 from tests.test_livetest_kern_integration_r2 import _backend
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -148,10 +148,11 @@ def _page(browser, srv, sync_api, errors):
     return page
 
 
-def _go(page, pg, wait=2500):
+def _go(page, pg):
+    """Seitenwechsel; wartet auf Netzruhe (_settle) statt einer festen Zeit."""
     page.evaluate(CLOSE)
-    page.evaluate(f"go('{pg}')")
-    page.wait_for_timeout(wait)
+    page.evaluate(f"() => {{ go('{pg}'); }}")
+    _settle(page)
     page.evaluate(CLOSE)
 
 
@@ -203,7 +204,7 @@ def test_kn3u_kapitalschutz_band_review_causes_and_banner_reset(server):
             page = _page(browser, server, sync_api, errors)
             _load(page, cid, "rv")
             page.wait_for_function("() => document.querySelectorAll('#sr-implementation-steps > div').length >= 1", timeout=60000)
-            page.wait_for_timeout(1500)
+            _settle(page)
             cards = page.evaluate(CARDS)
             hero = page.evaluate("(document.getElementById('rv-hero')||{innerText:''}).innerText")
             _shot(page, "kn3u_01_review_kopfzeile.png")
@@ -217,7 +218,7 @@ def test_kn3u_kapitalschutz_band_review_causes_and_banner_reset(server):
             page.fill("#es-profession", "Gärtnerin (fiktiv)")
             page.click("#btn-es-save")
             page.wait_for_function("() => /Gespeichert/.test((document.getElementById('es-error')||{textContent:''}).textContent)", timeout=30000)
-            page.wait_for_timeout(2500)
+            _settle(page)
             _go(page, "al")
             prof = page.evaluate(f"""({{chip:{CHIP},
               dirty:(function(){{var b=document.getElementById('al-dirty-banner');return b?getComputedStyle(b).display:'none';}})(),
@@ -234,9 +235,9 @@ def test_kn3u_kapitalschutz_band_review_causes_and_banner_reset(server):
             page.fill("#es-dob", "1965-03-10")
             page.click("#btn-es-save")
             page.wait_for_function("() => /Gespeichert/.test((document.getElementById('es-error')||{textContent:''}).textContent)", timeout=30000)
-            page.wait_for_timeout(3000)
+            _settle(page)
             dob_status, dob_cause = _server_cause(api, mid)
-            _go(page, "al", 3500)
+            _go(page, "al")
             page.wait_for_function("() => /Veraltet/.test(" + CHIP + ")", timeout=60000)
             aa_chip = page.evaluate(CHIP)
             _shot(page, "kn3u_06_geburtsdatum_ursache.png")
@@ -318,7 +319,7 @@ def test_kn3u_amounts_reload_after_fx_and_mortgage_change(server):
             page.wait_for_function("() => /490/.test(document.getElementById('page-vg').innerText)", timeout=60000)
             vg = page.evaluate("document.getElementById('page-vg').innerText")
             _shot(page, "kn3u_02_vermoegen_490.png")
-            _go(page, "al", 3000)
+            _go(page, "al")
             page.wait_for_function("() => /490/.test((document.getElementById('dnleg')||{innerText:''}).innerText)", timeout=60000)
             aa = page.evaluate("({leg:(document.getElementById('dnleg')||{innerText:''}).innerText,chip:" + CHIP + ","
                                "center:(document.querySelector('.dcv')||{innerText:''}).innerText})")
@@ -339,7 +340,7 @@ def test_kn3u_amounts_reload_after_fx_and_mortgage_change(server):
             cf_after = page.evaluate("document.getElementById('abfluss-rows').innerText")
             page_now = page.evaluate("(document.querySelector('.tstep.active')||{dataset:{}}).dataset.page")
             _shot(page, "kn3u_07_cashflow_hypothek_neu.png")
-            _go(page, "al", 3000)
+            _go(page, "al")
             # H-185: Ursache nicht einmalig 2,5 s nach dem Speichern lesen, sondern
             # Chip und Status-API gemeinsam pollen, bis beide uebereinstimmen.
             status, cause, aa_chip = _chip_shows_server_cause(page, api, mid)
@@ -388,10 +389,10 @@ def test_kn3u_forms_new_mandate_and_empty_strategy(server):
             page = _page(browser, server, sync_api, errors)
             # E2E3-10/14: Kunde mit Strategie (Achse gross), dann E ohne Strategie.
             _load(page, big_cid, "al")
-            page.wait_for_timeout(2500)
+            _settle(page)
             big_ymax = page.evaluate("(typeof charts!=='undefined'&&charts.opt&&charts.opt.options.scales.y.max)||null")
             _load(page, cid, "al")
-            page.wait_for_timeout(2500)
+            _settle(page)
             e_state = page.evaluate("""() => ({
               dirty:(function(){var b=document.getElementById('al-dirty-banner');return b?getComputedStyle(b).display:'none';})(),
               leg:(document.getElementById('dnleg')||{innerText:''}).innerText,
@@ -400,7 +401,7 @@ def test_kn3u_forms_new_mandate_and_empty_strategy(server):
             _shot(page, "kn3u_14_ohne_strategie.png")
             # Risikoprofil-Speichern ist ein typischer Ausloeser; ohne Strategie bleibt "veraltet" weg.
             page.evaluate("markStrategyDirty('Risikoprofil gespeichert: Strategie neu berechnen.', true)")
-            page.wait_for_timeout(500)
+            _settle(page)
             after_mark = page.evaluate("""() => ({dirty:(function(){var b=document.getElementById('al-dirty-banner');return b?getComputedStyle(b).display:'none';})(),
               leg:(document.getElementById('dnleg')||{innerText:''}).innerText})""")
 
@@ -419,7 +420,7 @@ def test_kn3u_forms_new_mandate_and_empty_strategy(server):
             page.evaluate(CLOSE)
 
             # E2E3-09: KYC ohne "Naechste Aktualisierung" -> Formular bleibt gefuellt.
-            _go(page, "sd", 3000)
+            _go(page, "sd")
             page.wait_for_selector("#kyc-form", state="attached", timeout=60000)
             fill = """()=>{var s=function(id,v){var e=document.getElementById(id);e.value=v;};
               s('kyc-form','A');s('kyc-date','2026-11-01');s('kyc-ref','REF-FIKTIV-1');s('kyc-risk','normal');s('kyc-pep','false');
@@ -428,12 +429,12 @@ def test_kn3u_forms_new_mandate_and_empty_strategy(server):
               .concat([document.getElementById('kyc-ident-ok').checked])"""
             page.evaluate(fill)
             page.evaluate("()=>{createKycConfirmation();}")
-            page.wait_for_timeout(1500)
+            _settle(page)
             kyc_missing = page.evaluate(snap)
             # Serverfehler (Datum vor dem Formulardatum): Panel wird neu gezeichnet, Eingaben bleiben.
             page.evaluate("()=>{document.getElementById('kyc-review').value='2026-10-01';}")
             page.evaluate("()=>{createKycConfirmation();}")
-            page.wait_for_timeout(3000)
+            _settle(page)
             kyc_server = page.evaluate(snap)
             _shot(page, "kn3u_09_kyc_bleibt_gefuellt.png", "#sd-client-compliance")
 
@@ -445,10 +446,10 @@ def test_kn3u_forms_new_mandate_and_empty_strategy(server):
             page.fill("#nc-lastname", "Neuanlage-Fiktiv")
             page.click("#btn-nc-submit")
             page.wait_for_function("() => !document.getElementById('m-nc').classList.contains('open')", timeout=60000)
-            page.wait_for_timeout(1500)
+            _settle(page)
             page.fill("#client-search", first.lower())
             page.evaluate("()=>{filterClientRegister(document.getElementById('client-search').value);}")
-            page.wait_for_timeout(500)
+            _settle(page)
             found = page.evaluate("""(q) => Array.prototype.filter.call(document.querySelectorAll('#sbl .client'), function(el){
               return el.style.display!=='none' && el.innerText.toLowerCase().indexOf(q)>=0;}).length""", first.lower())
             prompt = page.evaluate("(document.getElementById('sb-prompt')||{textContent:''}).textContent")

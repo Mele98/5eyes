@@ -157,12 +157,41 @@ def _shot(page, name, selector=None):
         page.screenshot(path=path)
 
 
+# KN4-U-Flake (r5/kn4u-flake): Warten auf Bedingungen statt fester Zeiten.
+# Zaehlt die laufenden fetch()-Aufrufe der Seite; _settle wartet, bis keiner mehr
+# laeuft und seit dem letzten Start/Ende (oder dem Aufruf) QUIET_MS vergangen sind
+# (dieselbe Regel wie Playwrights "networkidle", hier fuer Ein-Seiten-Wechsel).
+NET_TRACKER = r"""(() => { if (window.__aresNet) return;
+  var n = window.__aresNet = {inflight: 0, started: 0, last: 0, mark: 0};
+  var orig = window.fetch;
+  window.fetch = function(){
+    n.inflight++; n.started++; n.last = performance.now();
+    function fin(){ n.inflight--; n.last = performance.now(); }
+    var p;
+    try { p = orig.apply(this, arguments); } catch (e) { fin(); throw e; }
+    Promise.resolve(p).then(fin, fin);
+    return p;
+  };
+})();"""
+QUIET_MS = 400
+
+
+def _settle(page, timeout=60000):
+    """Wartet, bis die Seite keine Anfrage mehr offen hat und QUIET_MS ruhig war."""
+    page.evaluate("() => { if (window.__aresNet) window.__aresNet.mark = performance.now(); }")
+    page.wait_for_function(
+        """(q) => { var n = window.__aresNet; if (!n) return true;
+          return n.inflight === 0 && performance.now() - Math.max(n.last, n.mark) >= q; }""",
+        arg=QUIET_MS, polling=100, timeout=timeout)
+
+
 def _open(page, base, sync_api):
+    page.add_init_script(NET_TRACKER)
     page.goto(base + "/app/ares.html")
     try:
         page.wait_for_selector("#intro-screen .intro-skip:not([disabled])", timeout=20000)
         page.click("#intro-screen .intro-skip")
-        page.wait_for_timeout(800)
+        page.wait_for_selector("#intro-screen", state="hidden", timeout=20000)
     except sync_api.Error:
         pass
     page.evaluate("document.getElementById('intro-screen')&&document.getElementById('intro-screen').remove()")
@@ -172,7 +201,10 @@ def _login(page):
     page.fill("#login-username", USER)
     page.fill("#login-password", PWD)
     page.evaluate("document.getElementById('btn-login-submit').click()")
-    page.wait_for_timeout(3500)
+    # Anmeldung fertig = Maske weg UND der automatische Erst-Ladevorgang (loadClients ->
+    # loadClientById des ersten Kunden) ist durch; sonst laeuft er in den naechsten _load.
+    page.wait_for_function("() => typeof currentUser !== 'undefined' && !!currentUser", timeout=60000)
+    _settle(page)
     page.evaluate(CLOSE)
 
 
@@ -218,13 +250,34 @@ def _chf_depot(value_rappen=15000000):
             "alloc_equities_bps": 6000, "alloc_bonds_bps": 3000, "alloc_liquidity_bps": 1000}
 
 
+# Startet den Mandatswechsel ohne sein Promise ueber CDP abzuwarten: Playwright meldet
+# sonst "Resulting promise was garbage collected", sobald V8 ein von der Seite nicht mehr
+# referenziertes Promise einsammelt. Das Ende meldet die Seite selbst (__aresLoad).
+START_LOAD = """(cid) => { var s = window.__aresLoad = {cid: cid, done: false, result: null};
+  Promise.resolve(loadClientById(cid)).then(function(v){ s.done = true; s.result = String(v); },
+    function(e){ s.done = true; s.result = 'error: ' + (e && (e.detail || e.message) || e); }); }"""
+LOAD_DONE = """(cid) => !!(window.__aresLoad && window.__aresLoad.cid === cid && window.__aresLoad.done
+  && typeof currentClientId !== 'undefined' && currentClientId === cid)"""
+
+
+def _start_load(page, cid):
+    page.evaluate(START_LOAD, cid)
+
+
+def _await_load(page, cid, timeout=60000):
+    page.wait_for_function(LOAD_DONE, arg=cid, polling=100, timeout=timeout)
+    result = page.evaluate("() => window.__aresLoad.result")
+    assert not str(result).startswith("error"), result
+
+
 def _load(page, cid, pg):
     page.evaluate(CLOSE)
-    page.evaluate(f"loadClientById('{cid}')")
-    page.wait_for_timeout(2500)
+    _start_load(page, cid)
+    _await_load(page, cid)
+    _settle(page)
     page.evaluate(CLOSE)
-    page.evaluate(f"go('{pg}')")
-    page.wait_for_timeout(2000)
+    page.evaluate(f"() => {{ go('{pg}'); }}")
+    _settle(page)
     page.evaluate(CLOSE)
 
 

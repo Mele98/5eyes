@@ -22,7 +22,8 @@ from pathlib import Path
 
 from product_evidence_test_support import provision_database
 from tests.test_livetest_k2_kernkette_ui import (  # noqa: F401  (server = Fixture)
-    CLOSE, PWD, USER, _Api, _chf_depot, _client, _load, _login, _open, _shot, _sync_api, server,
+    CLOSE, PWD, USER, _Api, _await_load, _chf_depot, _client, _load, _login, _open, _settle, _shot, _start_load, _sync_api,
+    server,
 )
 
 
@@ -39,8 +40,14 @@ def _compute(page):
     page.evaluate("()=>{calculateInvestmentStrategy();}")
     page.wait_for_function("() => !!(strategyState&&strategyState.allocation&&strategyState.allocation.target_allocation"
                            "&&strategyState.allocation.target_allocation.id&&!strategyState.loading)", timeout=240000)
-    page.wait_for_timeout(1500)
+    _settle(page)
     page.evaluate(CLOSE)
+
+
+def _wait_session_or_login(page):
+    """Nach page.reload(): fertig, wenn die Sitzung wieder steht oder die Anmeldemaske sichtbar ist."""
+    page.wait_for_function("""() => (typeof currentUser !== 'undefined' && !!currentUser)
+      || !!(document.getElementById('login-username') && document.getElementById('login-username').offsetParent)""", timeout=60000)
 
 
 def _real_click_ok(page, selector):
@@ -71,30 +78,31 @@ def test_kn_u_mandate_switch_banner_and_new_mandate(server):
             _shot(page, "knu_e2e2_02_banner.png")
             # E2E2-02: echte Mausklicks auf Kopfzeile (Admin, Schrittnavigation, + Mandat).
             page.locator("#btn-admin-open").click(timeout=8000)
-            page.wait_for_timeout(1500)
+            _settle(page)
             admin_open = page.evaluate("document.getElementById('m-admin').classList.contains('open')")
             page.evaluate("cm('m-admin')")
             page.locator(".tnav .tstep").nth(1).click(timeout=8000)
-            page.wait_for_timeout(800)
+            _settle(page)
             step_page = page.evaluate("document.querySelector('.page.active')&&document.querySelector('.page.active').id")
             page.evaluate(CLOSE)
 
             # A mit Strategie.
             _load(page, cid_a, "al")
             _compute(page)
-            page.evaluate("go('rv')")
-            page.wait_for_timeout(2500)
+            page.evaluate("() => { go('rv'); }")
+            _settle(page)
             page.evaluate(CLOSE)
             tiles_a = _tiles(page)
             _shot(page, "knu_e2e2_01_review_A.png", "#page-rv")
             # Offener mandatsgebundener Dialog von A (Handelsliste), Wechsel zu B ohne Strategie
             # (wie das automatische Oeffnen: programmatischer Wechsel, der Dialog verdeckt die Seitenleiste).
             page.evaluate("om('m-tl')")
-            page.evaluate(f"loadClientById('{cid_b}')")
-            page.wait_for_timeout(3000)
+            _start_load(page, cid_b)
+            _await_load(page, cid_b)
+            _settle(page)
             tl_after_switch = page.evaluate("document.getElementById('m-tl').classList.contains('open')")
-            page.evaluate("go('rv')")
-            page.wait_for_timeout(2500)
+            page.evaluate("() => { go('rv'); }")
+            _settle(page)
             page.evaluate(CLOSE)
             tiles_b = _tiles(page)
             _shot(page, "knu_e2e2_01_review_B.png", "#page-rv")
@@ -106,17 +114,17 @@ def test_kn_u_mandate_switch_banner_and_new_mandate(server):
             page.fill("#nc-dob", "1980-03-01")
             page.locator("#btn-nc-submit").click(timeout=8000)
             page.wait_for_function("() => !document.getElementById('m-nc').classList.contains('open')", timeout=30000)
-            page.wait_for_timeout(1500)
+            _settle(page)
             page.evaluate(CLOSE)
             new_mandate = page.evaluate("""({ccy:mandateCurrency(),birth:(currentMandateData||{}).client_birth_year||null,
               sidebar:document.getElementById('sbl').innerText})""")
-            page.evaluate("go('rv')")
-            page.wait_for_timeout(2500)
+            page.evaluate("() => { go('rv'); }")
+            _settle(page)
             page.evaluate(CLOSE)
             tiles_c = _tiles(page)
             _shot(page, "knu_e2e2_01_review_C.png", "#page-rv")
-            page.evaluate("go('cf')")
-            page.wait_for_timeout(2000)
+            page.evaluate("() => { go('cf'); }")
+            _settle(page)
             page.evaluate(CLOSE)
             hud_c = _tiles(page)["hud"]
             cf_text = page.evaluate("document.getElementById('page-cf').innerText")
@@ -125,28 +133,33 @@ def test_kn_u_mandate_switch_banner_and_new_mandate(server):
             # Neuladen mit automatisch geoeffnetem Kunden A, dann B.
             _load(page, cid_a, "rv")
             page.reload()
-            page.wait_for_timeout(2500)
+            page.wait_for_load_state("load")
             try:
                 page.click("#intro-screen .intro-skip", timeout=3000)
             except sync_api.Error:
                 pass
             page.evaluate("document.getElementById('intro-screen')&&document.getElementById('intro-screen').remove()")
+            _wait_session_or_login(page)
             if page.is_visible("#login-username"):
                 _login(page)
-            page.wait_for_timeout(3500)
+            _settle(page)
             page.evaluate(CLOSE)
             auto_client = page.evaluate("currentClientId")
-            page.evaluate("go('rv')")
-            page.wait_for_timeout(2000)
+            page.evaluate("() => { go('rv'); }")
+            _settle(page)
             _load(page, cid_b, "rv")
-            page.wait_for_timeout(2500)
+            _settle(page)
             tiles_b2 = _tiles(page)
             _shot(page, "knu_e2e2_01_review_B_nach_reload.png", "#page-rv")
             # Abmelden mit echtem Mausklick (letzter Schritt). H-211: "Abmelden"
             # steht im Kontomenue rechts oben (hud-calm.js) -- erst Menue oeffnen.
             page.locator("#btn-user-menu").click(timeout=8000)
             page.locator("#btn-logout").click(timeout=8000)
-            page.wait_for_timeout(1500)
+            # Abmelden laedt die Seite neu (Sitzungsgrenze); fertig, sobald die Anmeldemaske steht.
+            try:
+                page.wait_for_selector("#login-username", state="visible", timeout=30000)
+            except sync_api.Error:
+                pass
             logged_out = page.is_visible("#login-username")
         finally:
             browser.close()
@@ -202,7 +215,7 @@ def test_kn_u_stale_publication_cause_without_reload(server):
             page.route("**/allocation-publication", lambda route: route.fulfill(
                 status=200, content_type="application/json", body=_json.dumps(published)))
             page.evaluate("()=>refreshAllocationPublication(true)")
-            page.wait_for_timeout(1200)
+            _settle(page)
             chip_before = page.evaluate("document.getElementById('aa-publication-status').textContent")
             # Kurs im Schnelleditor aendern (ohne Neuladen).
             page.evaluate("()=>{openFxQuickEditor(['USD']);}")
@@ -214,7 +227,7 @@ def test_kn_u_stale_publication_cause_without_reload(server):
             page.wait_for_function("() => /Veraltet/.test(document.getElementById('aa-publication-status').textContent)", timeout=60000)
             # KN3-U: der Editor laedt nach dem Neuladen der Betraege neu ("Lädt …"); erst den neuen Stand lesen.
             page.wait_for_function("() => { var t=document.getElementById('fxq-grid').innerText; return /manuell/.test(t) && !/Lädt/.test(t); }", timeout=30000)
-            page.wait_for_timeout(1500)
+            _settle(page)
             page.wait_for_function("() => { var t=document.getElementById('fxq-grid').innerText; return /manuell/.test(t) && !/Lädt/.test(t); }", timeout=30000)
             editor = page.evaluate("document.getElementById('fxq-grid').innerText")
             _shot(page, "knu_e2e2_15_kurseditor_nach_speichern.png", "#m-fx-quick .modal")
@@ -225,29 +238,30 @@ def test_kn_u_stale_publication_cause_without_reload(server):
               hasAlloc:!!strategyState.allocation,
               pubBtn:(document.getElementById('btn-aa-publish')||{style:{}}).style.display})""")
             _shot(page, "knu_e2e2_05_aa_veraltet.png")
-            page.evaluate("go('po')")
-            page.wait_for_timeout(2500)
+            page.evaluate("() => { go('po'); }")
+            _settle(page)
             page.evaluate(CLOSE)
             po = page.evaluate("(document.getElementById('po-status')||{textContent:''}).textContent")
             _shot(page, "knu_e2e2_05_portfolio_veraltet.png")
-            page.evaluate("go('rv')")
-            page.wait_for_timeout(2500)
+            page.evaluate("() => { go('rv'); }")
+            _settle(page)
             page.evaluate(CLOSE)
             rv = page.evaluate("(document.getElementById('rv-hero')||{innerText:''}).innerText")
             _shot(page, "knu_e2e2_05_review_veraltet.png", "#page-rv")
             # Nach Neuladen: dieselbe Ursache (aus dem 409 des Payload-Abrufs).
             page.unroute("**/allocation-publication")
             page.reload()
-            page.wait_for_timeout(2500)
+            page.wait_for_load_state("load")
             try:
                 page.click("#intro-screen .intro-skip", timeout=3000)
             except sync_api.Error:
                 pass
             page.evaluate("document.getElementById('intro-screen')&&document.getElementById('intro-screen').remove()")
+            _wait_session_or_login(page)
             if page.is_visible("#login-username"):
                 _login(page)
             _load(page, cid, "al")
-            page.wait_for_timeout(2500)
+            _settle(page)
             after_reload = page.evaluate("""({body:document.getElementById('al-dirty-banner-body').textContent,
               shown:document.getElementById('al-dirty-banner').style.display,cause:aresStaleCause()})""")
             _shot(page, "knu_e2e2_05_aa_nach_reload.png")
@@ -301,12 +315,12 @@ def test_kn_u_fx_open_texts_and_typed_reasons(server):
             _login(page)
             _load(page, cid_eur, "vg")
             page.wait_for_function("() => !/geprüft …/.test(document.getElementById('asset-view').innerText)", timeout=20000)
-            page.wait_for_timeout(1000)
+            _settle(page)
             eur_view = page.evaluate("document.getElementById('asset-view').innerText")
             eur_kpi = page.evaluate("(document.getElementById('kpi-beratungsvermoegen')||{textContent:''}).textContent")
             _shot(page, "knu_n917_03_vermoegen.png", "#asset-view")
             _load(page, cid_usd, "al")
-            page.wait_for_timeout(2500)
+            _settle(page)
             usd_aa = page.evaluate("(document.getElementById('page-al')||{innerText:''}).innerText")
             _shot(page, "knu_e2e2_07_aa_umrechnung_offen.png")
             _load(page, cid_h, "cf")
@@ -408,27 +422,28 @@ def test_kn_u_no_previous_client_values_on_any_page(server):
             _load(page, cid_a, "al")
             _compute(page)
             provision_database(server.database)  # C-COMP-02: synthetische Nachweise
-            page.evaluate("go('po')")
-            page.wait_for_timeout(1500)
+            page.evaluate("() => { go('po'); }")
+            _settle(page)
             page.evaluate(CLOSE)
             page.evaluate("()=>{refreshPortfolioFromStoredState();}")
             page.wait_for_function("() => (document.getElementById('po-portfolio-sections')||{innerText:''}).innerText.indexOf('Musterprodukt')>=0", timeout=240000)
-            page.wait_for_timeout(1000)
+            _settle(page)
             page.evaluate(CLOSE)
             for pg in ("rv", "cf", "vg"):
-                page.evaluate(f"go('{pg}')")
-                page.wait_for_timeout(1500)
+                page.evaluate(f"() => {{ go('{pg}'); }}")
+                _settle(page)
                 page.evaluate(CLOSE)
             a_seen = page.evaluate(_LEAKS_JS, list(A_MARKERS))
             _shot(page, "knu_n918_01_A_vermoegen.png")
             # Wechsel zu B (wie Seitenleiste/Auto-Oeffnen), dann jede Seite mit echtem Klick.
-            page.evaluate(f"loadClientById('{cid_b}')")
-            page.wait_for_timeout(3500)
+            _start_load(page, cid_b)
+            _await_load(page, cid_b)
+            _settle(page)
             page.evaluate(CLOSE)
             leaks = {"nach Wechsel": page.evaluate(_LEAKS_JS, list(A_MARKERS))}
             for i, pg in enumerate(PAGES):
                 page.locator(".tnav .tstep").nth(i).click(timeout=8000)
-                page.wait_for_timeout(1800)
+                _settle(page)
                 page.evaluate(CLOSE)
                 hits = page.evaluate(_LEAKS_JS, list(A_MARKERS))
                 if hits:
@@ -438,8 +453,10 @@ def test_kn_u_no_previous_client_values_on_any_page(server):
             po_head = page.evaluate("""['po-advisory-wealth','po-position-count','po-average-ter','po-total-footer']
               .map(function(id){var e=document.getElementById(id);return e?e.textContent.trim():null;})""")
             # Schneller Doppelwechsel A -> B.
-            page.evaluate(f"loadClientById('{cid_a}');loadClientById('{cid_b}')")
-            page.wait_for_timeout(4000)
+            page.evaluate(f"() => {{ loadClientById('{cid_a}'); }}")
+            _start_load(page, cid_b)
+            _await_load(page, cid_b)
+            _settle(page)
             page.evaluate(CLOSE)
             double = page.evaluate(_LEAKS_JS, list(A_MARKERS))
         finally:
@@ -478,7 +495,7 @@ def test_kn_u_header_steps_clickable_at_1024_and_1280(server):
                   return {i:i+1,visible:r.width>0&&x<window.innerWidth,own:!!(hit&&s.contains(hit))};
                 }).filter(function(o){return !(o.visible&&o.own);})""")
                 page.locator(".tnav .tstep").nth(6).click(timeout=8000)
-                page.wait_for_timeout(1500)
+                _settle(page)
                 active = page.evaluate("document.querySelector('.page.active')&&document.querySelector('.page.active').id")
                 _shot(page, f"knu_n918_03_kopfzeile_{width}.png", ".topbar")
                 results[width] = {"covered": covered, "active": active}

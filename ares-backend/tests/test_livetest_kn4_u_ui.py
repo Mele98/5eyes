@@ -27,7 +27,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_livetest_k2_kernkette_ui import CLOSE, _Api, _load, _sync_api
+from tests.test_livetest_k2_kernkette_ui import CLOSE, _Api, _await_load, _load, _settle, _start_load, _sync_api
 from tests.test_livetest_kern_integration_r2 import _backend
 from tests.test_livetest_kn3_u_ui import _cashflows, _go, _new_client, _page, _persona_a, _shot
 
@@ -77,20 +77,19 @@ def test_kn4u_new_mandate_from_open_client_starts_empty_and_never_stale(server):
             page.fill("#nc-lastname", "Neuanlage-Fiktiv")
             page.click("#btn-nc-submit")
             page.wait_for_function("() => !document.getElementById('m-nc').classList.contains('open')", timeout=60000)
-            page.wait_for_timeout(2000)
-            _go(page, "al", 3000)
+            _settle(page)
+            _go(page, "al")
             new_al = page.evaluate("""() => ({center:document.querySelector('.dcv').innerText,
               page:document.getElementById('page-al').innerText, total:typeof TOTAL!=='undefined'?TOTAL:null})""")
             _shot(page, "kn4u_01_neues_mandat_aa_leer.png")
             others = page.evaluate("""() => ['sd','vg','cf','po','rv'].map(function(p){go(p);
               return (document.getElementById('page-'+p)||{innerText:''}).innerText;}).join('\\n')""")
             # E2E4-05: Risikoprofil im normalen Ablauf speichern (Fragebogen gefuellt, echter Knopf).
-            _go(page, "rp", 2000)
+            _go(page, "rp")
             page.evaluate("(r)=>{hydrateRiskQuestionnaire(r);}", risk)
-            page.wait_for_timeout(800)
             page.click("#btn-save-riskprofile")
             page.wait_for_function("() => /Gespeichert/.test(document.getElementById('btn-save-riskprofile').textContent)", timeout=30000)
-            _go(page, "al", 3000)
+            _go(page, "al")
             after = page.evaluate("""() => ({dirty:(function(){var b=document.getElementById('al-dirty-banner');return b?getComputedStyle(b).display:'none';})(),
               leg:(document.getElementById('dnleg')||{innerText:''}).innerText, center:document.querySelector('.dcv').innerText,
               yDisplay:(typeof charts!=='undefined'&&charts.opt)?charts.opt.options.scales.y.display:null})""")
@@ -131,12 +130,13 @@ def test_kn4u_late_answers_after_client_switch_write_nothing(server):
                     break
                 page.wait_for_timeout(100)
             page.evaluate(CLOSE)
-            page.evaluate(f"loadClientById('{bcid}')")
+            _start_load(page, bcid)
+            _await_load(page, bcid)
             page.wait_for_function("() => /200/.test(document.getElementById('kpi-reinvermoegen').textContent)", timeout=60000)
             for route in held:
                 route.continue_()
             page.unroute(f"**/clients/{acid}/wealth-summary**")
-            page.wait_for_timeout(3000)
+            _settle(page)  # die zurueckgehaltene Antwort von A ist angekommen und verarbeitet
             leak = page.evaluate("""() => ({kpi:document.getElementById('kpi-reinvermoegen').textContent,
               kpi2:(document.getElementById('kpi-beratungsvermoegen')||{textContent:''}).textContent,
               summary:currentWealthSummary&&currentWealthSummary.client_id, active:currentClientId,
@@ -155,12 +155,12 @@ def test_kn4u_late_answers_after_client_switch_write_nothing(server):
                 if kyc_held:
                     break
                 page.wait_for_timeout(100)
-            page.evaluate(f"loadClientById('{ycid}')")
-            page.wait_for_timeout(3000)
+            _start_load(page, ycid)
+            _await_load(page, ycid)
             for route in kyc_held:
                 route.continue_()
             page.unroute("**/kyc-confirmations")
-            page.wait_for_timeout(3000)
+            _settle(page)  # der zurueckgehaltene KYC-Fehler von X ist angekommen und verarbeitet
             y_form = page.evaluate("""()=>['kyc-form','kyc-date','kyc-ref','kyc-risk','kyc-pep','kyc-review','kyc-ident-date']
               .map(function(id){var e=document.getElementById(id);return e?e.value:null;}).concat([(document.getElementById('kyc-ident-ok')||{}).checked||false,currentClientId])""")
             _shot(page, "kn4u_r3_02_kyc_y_leer.png", "#sd-client-compliance")
@@ -191,7 +191,7 @@ def test_kn4u_one_rounding_source_and_stale_portfolio(server):
             pct = page.evaluate("""() => {var a=strategyState.allocation, b=a.buckets;
               var cards=Array.prototype.map.call(document.querySelectorAll('#sr-implementation-steps > div'),function(c){return c.innerText;});
               return {cards:cards, aa:b.map(function(x){return [assetDisplayName(x.asset_class), sollPct(x.asset_class,x.target_weight_bps,b)];})};}""")
-            _go(page, "po", 3000)
+            _go(page, "po")
             page.wait_for_function("() => document.querySelectorAll('#po-portfolio-sections .ps .psc').length >= 1", timeout=60000)
             po = page.evaluate("""() => {var aa={};aaChartAllocItems().forEach(function(i){aa[i.name]=i.amountChf;});
               var num=function(t){return Number(String(t).replace(/[^0-9-]/g,''))||0;};
@@ -249,7 +249,7 @@ def test_kn4u_cashflow_page_no_open_conversion_when_rates_covered(server):
             page = _page(browser, server, sync_api, errors)
             _load(page, cid, "vg")
             page.wait_for_function("() => /282/.test(document.getElementById('page-vg').innerText)", timeout=60000)
-            _go(page, "cf", 4000)
+            _go(page, "cf")
             cf = page.evaluate("document.getElementById('page-cf').innerText")
             _shot(page, "kn4u_08_cashflow_kurse_belegt.png")
         finally:
@@ -308,12 +308,12 @@ def test_demo_b4_advisor_client_switch_without_403_and_b1_terms(server):
             page.fill("#login-username", user)
             page.fill("#login-password", pwd)
             page.evaluate("document.getElementById('btn-login-submit').click()")
-            page.wait_for_timeout(5000)
+            page.wait_for_function("() => typeof currentUser !== 'undefined' && !!currentUser", timeout=60000)
+            _settle(page)
             page.evaluate(CLOSE)
             role = page.evaluate("currentUser&&currentUser.role")
             for cid in (c1, c2, c1, c2):
                 _load(page, cid, "vg")
-            page.wait_for_timeout(1500)
             # DEMO-B1 an der Render-Stelle: Datenname "Aktien Schwellenlaender" -> "Aktien Schwellenländer".
             po = page.evaluate("""() => { renderPortfolioSections([{asset_class:'Aktien',sub_asset_class:'Aktien Schwellenlaender',
                 product_name:'Aktien Schwellenlaender ETF (Muster)',target_amount_rappen:1000000,target_weight_bps:10000,ter_bps:20}]);
