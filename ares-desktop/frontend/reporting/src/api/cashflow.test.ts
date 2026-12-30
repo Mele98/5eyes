@@ -2,6 +2,7 @@
  * Tests für den Cashflow-API-Client (Track #68).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setSessionToken } from './session';
 import {
   createCashflow,
   deleteCashflow,
@@ -12,7 +13,6 @@ import {
 import type { CashflowCreatePayload } from './types';
 
 const fetchMock = vi.fn();
-const STORAGE_KEY = 'ares.token';
 
 function jsonResponse(body: unknown, init: { ok?: boolean; status?: number } = {}): Response {
   return {
@@ -32,6 +32,7 @@ beforeEach(() => {
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
   window.sessionStorage.clear();
+  setSessionToken(null);
   window.localStorage.clear();
   delete (window as { desktop?: unknown }).desktop;
 });
@@ -39,11 +40,12 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   window.sessionStorage.clear();
+  setSessionToken(null);
 });
 
 describe('fetchCashflows', () => {
   it('liefert die Liste + adressiert /clients/{id}/cashflows', async () => {
-    window.sessionStorage.setItem(STORAGE_KEY, 'jwt-1');
+    setSessionToken('jwt-1');
     fetchMock.mockResolvedValue(jsonResponse([{ id: 'cf1' }]));
     const rows = await fetchCashflows('c1');
     expect(rows).toHaveLength(1);

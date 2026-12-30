@@ -1,8 +1,11 @@
 from datetime import date
 from types import SimpleNamespace
 
+import pytest
+
 from services.planning_horizon import life_expectancy_year_for
 from services.portfolio_engine import _simulation_horizon_years
+from services.valuation_clock import bound_valuation_date
 
 
 def _client(**values):
@@ -27,41 +30,54 @@ def _mandate(client=None, **values):
     return SimpleNamespace(**defaults)
 
 
-def test_man_1960_has_life_expectancy_year_2043():
+# H-299 (Owner-Frage Q7): die folgenden Erwartungen pinnten das flache Modell
+# (Geburtsjahr + 83/85: 2043/2045). Seit H-299 delegiert life_expectancy_year_for
+# an die BFS-Sterbetafel bedingt auf das heutige Alter (Bewertungsjahr 2026);
+# Details: tests/test_h299_life_expectancy_single_source.py.
+# H-310 (24.12.2026): amtliche BFS-Tafel 2025 statt Naeherung; Mann 1960
+# 2046 -> 2047, Frau 1960 2049 -> 2050, Paar 2049 -> 2050.
+
+
+def test_man_1960_has_bfs_life_expectancy_year_2047():
     client = _client(date_of_birth="1960-03-20", salutation="Herr")
-    assert life_expectancy_year_for(client=client) == 2043
+    with bound_valuation_date(date(2026, 1, 1)):
+        assert life_expectancy_year_for(client=client) == 2047
 
 
-def test_woman_1960_has_life_expectancy_year_2045():
+def test_woman_1960_has_bfs_life_expectancy_year_2050():
     client = _client(date_of_birth="1960-03-20", salutation="Frau")
-    assert life_expectancy_year_for(client=client) == 2045
+    with bound_valuation_date(date(2026, 1, 1)):
+        assert life_expectancy_year_for(client=client) == 2050
 
 
-def test_couple_uses_later_calendar_life_expectancy_year():
+def test_couple_uses_last_survivor_median_year():
     client = _client(
         date_of_birth="1960-03-20",
         salutation="Herr",
         partner_date_of_birth="1955-04-10",
         partner_salutation="Frau",
     )
-    # Mann: 2043, Frau: 2040. Der Haushalt laeuft bis zum spaeteren Jahr.
-    assert life_expectancy_year_for(client=client) == 2043
+    # Mann: 2047, Frau (71): 2045. Codex-Auflage #1135: Median des letzten
+    # Ueberlebenden 2050 (vorher das spaetere Einzeljahr 2047).
+    with bound_valuation_date(date(2026, 1, 1)):
+        assert life_expectancy_year_for(client=client) == 2050
 
 
-def test_unknown_salutation_uses_conservative_plus_85():
+def test_unknown_salutation_is_typed_not_plus_85():
+    from services.planning_horizon import LifeExpectancyUnavailableError
+
     client = _client(date_of_birth="1960-03-20", salutation=None)
-    assert life_expectancy_year_for(client=client) == 2045
+    with pytest.raises(LifeExpectancyUnavailableError):
+        life_expectancy_year_for(client=client)
 
 
 def test_missing_client_salutation_falls_back_to_mandate_client_sex():
-    """Kontrollrunde 2026-09-21: mandate.client_sex-Fallback war toter Code
-    (feuerte nur wenn kein Geburtsjahr aufloeste, nie wenn nur salutation
-    fehlte). client.salutation fehlt hier, mandate.client_sex="M" ist
-    gesetzt -> muss jetzt die Maenner-Konstante (+83 -> 2043) nutzen statt
-    der Default-Konstante (+85 -> 2045)."""
+    """Kontrollrunde 2026-09-21: client.salutation fehlt, mandate.client_sex
+    ="M" ist gesetzt -> Maenner-Tafel (2047) statt Frauen-Tafel (2050)."""
     client = _client(date_of_birth="1960-03-20", salutation=None)
     mandate = _mandate(client, client_sex="M")
-    assert life_expectancy_year_for(mandate=mandate) == 2043
+    with bound_valuation_date(date(2026, 1, 1)):
+        assert life_expectancy_year_for(mandate=mandate) == 2047
 
 
 def test_client_salutation_takes_priority_over_mandate_client_sex():
@@ -69,7 +85,8 @@ def test_client_salutation_takes_priority_over_mandate_client_sex():
     wenn mandate.client_sex widersprechen wuerde."""
     client = _client(date_of_birth="1960-03-20", salutation="Frau")
     mandate = _mandate(client, client_sex="M")
-    assert life_expectancy_year_for(mandate=mandate) == 2045
+    with bound_valuation_date(date(2026, 1, 1)):
+        assert life_expectancy_year_for(mandate=mandate) == 2050
 
 
 def test_manual_mandate_year_has_priority():
@@ -81,18 +98,18 @@ def test_manual_mandate_year_has_priority():
 def test_simulation_default_uses_derived_life_expectancy_inclusive():
     """Kontrollrunde 2026-09-23 (Phase 2, Mortalitaetsmodell-
     Vereinheitlichung): _simulation_horizon_years nutzt jetzt
-    services.mortality.horizon (BFS-2020-2022-Sterbetafel) statt
+    services.mortality.horizon (BFS-Sterbetafel) statt
     services.planning_horizon (flach) fuer diesen internen Modell-Floor --
     siehe test_mortality_horizon_client_partner_support.py fuer die
     Modell-Details. 1960 geboren, maennlich, Bewertungsjahr 2026
     (GOAL-AXIS-VALUATION-YEAR-001: gebundener Stichtag, nicht opened_at) ->
-    Sterbejahr 2046 (bestaetigtes Audit-Beispiel), nicht mehr 2043 (altes
-    flaches Modell)."""
+    Sterbejahr 2047 (BFS 2025, H-310; mit der Naeherung 2046), nicht mehr
+    2043 (altes flaches Modell)."""
     from services.valuation_clock import bound_valuation_date
 
     client = _client(date_of_birth="1960-03-20", salutation="Herr")
     mandate = _mandate(client, opened_at="2026-01-01")
-    expected = 2046 - 2026 + 1
+    expected = 2047 - 2026 + 1
     with bound_valuation_date(date(2026, 1, 1)):
         assert _simulation_horizon_years({}, [], mandate) == max(10, expected)
 
