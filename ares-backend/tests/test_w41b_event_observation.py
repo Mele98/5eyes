@@ -258,8 +258,11 @@ def test_missing_or_mixed_currency_is_refused():
 def test_same_close_is_no_holiday_the_calendar_decides():
     """30./31.12.2008 mit identischem Schlusskurs: der 30.12. ist ein SIX-
     Handelstag (beobachtet), der 31.12. geschlossen (fortgeschrieben). Ein
-    gleicher Kurs an einem Handelstag bleibt beobachtet; ein vom Kalender nicht
-    belegter Tag (15.01.2024) bleibt ohne Status (Herkunft unbekannt)."""
+    gleicher Kurs an einem Handelstag bleibt beobachtet. Der 15.01.2024 (Martin
+    Luther King Day) ist seit #1179 R5 (H-352: MLK-Regel primaer belegt, NYSE
+    Rule 7.2) ein belegter Schliesstag: die Bar dieses Tages ist fortgeschrieben
+    («carried»), nicht mehr ohne Status. int4d: Erwartung von None auf «carried»
+    angepasst; ohne Kalenderbeleg bliebe sie None (Herkunft unbekannt)."""
     from services.market_data.asset_class_price_backfill import _fresh_series
 
     fresh, *_r = _fresh_series("Aktien", [_bar("^SSMI", "2008-12-30", 5534.53, currency="CHF"),
@@ -269,7 +272,7 @@ def test_same_close_is_no_holiday_the_calendar_decides():
                                           _bar("URTH", "2024-01-12", 100, adjusted=100, volume=10),
                                           _bar("URTH", "2024-01-15", 100, adjusted=100, volume=10),
                                           _bar("URTH", "2024-01-16", 100, adjusted=100, volume=0)])
-    assert [fresh[d][3] for d in sorted(fresh)] == ["observed", "observed", None, "carried"]
+    assert [fresh[d][3] for d in sorted(fresh)] == ["observed", "observed", "carried", "carried"]
 
 
 def test_fx_weekend_is_carried_and_status_is_written(session_factory):
