@@ -95,8 +95,32 @@ def test_summary_names_the_mandate_only_with_contract():
     assert contract_claim_hits(unknown_pre) == []
     assert "mit Ihnen abgeschlossenen Vertrag" in st.zusammenfassung_paragraphs(None, contract_concluded=True)[2]
     # Anlageberatung nennt keinen Auftrag -- unabhaengig vom Nachweis
-    assert (st.zusammenfassung_paragraphs("Anlageberatung")
-            == st.zusammenfassung_paragraphs("Anlageberatung", contract_concluded=True))
+    assert (st.zusammenfassung_paragraphs("Anlageberatung")[2]
+            == st.zusammenfassung_paragraphs("Anlageberatung", contract_concluded=True)[2])
+
+
+@pytest.mark.parametrize("mandate_type", MANDATE_TYPES)
+def test_strategy_texts_say_agreed_only_with_contract(mandate_type):
+    """pk69d (H-363 W-1, wie C-H355-05): ohne Vertragsnachweis kein «vereinbart»
+    in Investitionsansatz, Zusammenfassung und Rechtlichen Hinweisen; mit
+    Nachweis bleibt der bisherige Wortlaut."""
+    pre = _flat([*st.investitionsansatz_paragraphs("CHF", mandate_type=mandate_type),
+                 *st.zusammenfassung_paragraphs(mandate_type)])
+    assert contract_claim_hits(pre) == [], contract_claim_hits(pre)
+    post = _flat([*st.investitionsansatz_paragraphs("CHF", mandate_type=mandate_type, contract_concluded=True),
+                  *st.zusammenfassung_paragraphs(mandate_type, contract_concluded=True)])
+    if mandate_type in ("Vermögensverwaltung", "Anlageberatung"):
+        assert "dieser Strategie" in pre and "Bandbreiten dieser Strategie" in pre
+        assert "der vereinbarten Strategie" in post and "vereinbarten Bandbreiten" in post
+
+
+def test_agreed_guard_catches_the_claim_and_spares_conditions():
+    assert contract_claim_hits("Wir bleiben bei der vereinbarten Strategie.")
+    assert contract_claim_hits("innerhalb der vereinbarten Bandbreiten")
+    assert contract_claim_hits("den vereinbarten Handlungskorridor")
+    assert contract_claim_hits("erbringen wir nur, wenn sie gesondert vereinbart ist.") == []
+    assert contract_claim_hits("Noch nicht vereinbart.") == []
+    assert contract_claim_hits("Für folgende Anlageklassen wurde mit Ihnen eine Bandbreite vereinbart") == []
 
 
 def _ctx(**overrides) -> PDFContext:
@@ -132,6 +156,8 @@ def test_rendered_strategy_follows_the_contract_flag(mandate_type):
     assert contract_claim_hits(pre) == [], contract_claim_hits(pre)
     assert "informiert Sie im Rahmen unserer Beratung" in pre
     assert contract_claim_hits(post), "mit Vertragsnachweis fehlt der Vertragswortlaut"
+    # pk69d: der Investitionsansatz folgt demselben Nachweis wie die Rechtlichen Hinweise.
+    assert "der vereinbarten Strategie" in post and "dieser Strategie" in pre
 
 
 def test_rendered_backtest_follows_the_contract_flag():

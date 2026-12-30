@@ -45,6 +45,7 @@ def make_investitionsansatz_section(
     optimization_state: str | None = None,
     objective_label: str | None = None,
     objective_mode: str | None = None,
+    contract_concluded: bool = False,
 ) -> list:
     # N-894-15: Referenzwaehrung aus dem Mandat (Dokument reicht ctx.base_currency).
     # H-327: Kostenbasis wie der Glossar, Herleitung wie gespeichert.
@@ -55,6 +56,7 @@ def make_investitionsansatz_section(
             currency, mandate_type=mandate_type, cost_basis_status=cost_basis_status,
             fee_origin=fee_origin, optimization_state=optimization_state,
             objective_label=objective_label, objective_mode=objective_mode,
+            contract_concluded=contract_concluded,  # pk69d
         ),
     )
 

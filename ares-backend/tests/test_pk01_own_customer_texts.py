@@ -763,22 +763,34 @@ def test_review_paragraph_follows_the_mandate_type():
 
     para = lambda m, i: st.investitionsansatz_paragraphs("CHF", mandate_type=m)[i]  # noqa: E731
     vv = para("Vermögensverwaltung", 3)
+    # pk69d (H-363 W-1): ohne Vertragsnachweis «Bandbreiten dieser Strategie»,
+    # mit Nachweis «vereinbarten Bandbreiten» (static_texts.contract_wording).
     assert "Wir richten Ihr Depot nicht nach der Marktlage aus; bei diesen Überprüfungen " \
-           "vergleichen wir es mit den vereinbarten Bandbreiten." in vv
+           "vergleichen wir es mit den Bandbreiten dieser Strategie." in vv
+    assert "vergleichen wir es mit den vereinbarten Bandbreiten." in st.investitionsansatz_paragraphs(
+        "CHF", mandate_type="Vermögensverwaltung", contract_concluded=True)[3]
     assert "Zwischen den Überprüfungen" not in vv and "Überwachung" not in vv
     ab = para("Anlageberatung", 3)
-    assert "Wir überwachen Ihr Depot nicht laufend; massgebend ist Ihr Vertrag." in ab
+    # pk69d: «Ihr Vertrag» nur mit Vertragsnachweis (static_texts.contract_wording).
+    assert "Wir überwachen Ihr Depot nicht laufend; massgebend ist der Vertrag, sobald er abgeschlossen ist." in ab
+    assert "Wir überwachen Ihr Depot nicht laufend; massgebend ist Ihr Vertrag." in st.investitionsansatz_paragraphs(
+        "CHF", mandate_type="Anlageberatung", contract_concluded=True)[3]
     assert "nur mit Ihrem Auftrag" in ab
     for other in ("Finanzplanung", "Reporting only"):
         text = para(other, 3)
-        assert "Wir überwachen Ihr Depot nicht laufend; massgebend ist Ihr Vertrag." in text, other
+        assert "Wir überwachen Ihr Depot nicht laufend; massgebend ist der Vertrag, sobald er abgeschlossen ist." \
+            in text, other
         assert "Eignungsprüfung" not in text and "Bandbreiten" not in text, other
         assert "Wir bleiben" not in para(other, 2) and "reagieren wir" not in para(other, 2), other
     unknown = para(None, 3)
     assert "Überwachung" not in unknown and "Eignungsprüfung" not in unknown
-    assert "richtet sich nach dem mit Ihnen abgeschlossenen Vertrag." in unknown
-    assert "Wir empfehlen Ihnen, bei der vereinbarten Strategie zu bleiben." in para("Anlageberatung", 2)
-    assert "Wir bleiben bei der vereinbarten Strategie." in para("Vermögensverwaltung", 2)
+    assert "richtet sich nach dem Vertrag, sobald er abgeschlossen ist." in unknown
+    assert "Wir empfehlen Ihnen, bei dieser Strategie zu bleiben." in para("Anlageberatung", 2)
+    assert "Wir bleiben bei dieser Strategie." in para("Vermögensverwaltung", 2)
+    agreed = lambda m, i: st.investitionsansatz_paragraphs("CHF", mandate_type=m, contract_concluded=True)[i]  # noqa: E731
+    assert "richtet sich nach dem mit Ihnen abgeschlossenen Vertrag." in agreed(None, 3)
+    assert "Wir empfehlen Ihnen, bei der vereinbarten Strategie zu bleiben." in agreed("Anlageberatung", 2)
+    assert "Wir bleiben bei der vereinbarten Strategie." in agreed("Vermögensverwaltung", 2)
     for m in _MANDATE_TYPES:
         joined = " ".join(st.investitionsansatz_paragraphs("CHF", mandate_type=m))
         assert "findet nicht statt" not in joined and "ist nicht vereinbart" not in joined, m

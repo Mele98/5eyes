@@ -68,6 +68,7 @@ def _investitionsansatz_section(ctx, data) -> list:
         optimization_state=getattr(data, "optimization_state", None),
         objective_label=getattr(data, "optimization_objective_label", None),
         objective_mode=getattr(data, "optimization_objective_mode", None),
+        contract_concluded=getattr(ctx, "contract_concluded", False),  # pk69d
     )
 
 
