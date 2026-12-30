@@ -615,6 +615,11 @@ def _build_anlagestrategie_flowables_template_order(
     # Bildschirm-Popup als Kennzahlen-Tabelle sieht (Roadmap #35/#37). Werte
     # kommen aus demselben engine_payload["monte_carlo"], das oben schon fuer
     # die SOLL-Metriken geladen wird (siehe routers/pdf_reports.py).
+    # pk69c (Pruefer A1189b N8): der Hinweis «Vergleich nicht gleichwertig …»
+    # gehoert zum SOLL/IST-Vergleich und steht direkt unter dessen Tabelle (im
+    # selben Hinweisabsatz), nie allein auf einer Folgeseite.
+    comparison_label = getattr(data, "forecast_comparison_label", None)
+    comparison_note_placed = False
     sollist_kennzahlen = make_sollist_kennzahlen_table(
         target_median_end_rappen=data.target_median_end_rappen,
         target_p90_end_rappen=data.target_p90_end_rappen,
@@ -633,11 +638,14 @@ def _build_anlagestrategie_flowables_template_order(
         end_year_label=getattr(data, "projection_end_year_label", None),
         target_depletion_note=getattr(data, "target_depletion_note", None),
         current_depletion_note=getattr(data, "current_depletion_note", None),
+        comparison_note=comparison_label,
     )
     if sollist_kennzahlen:
+        comparison_note_placed = bool(comparison_label)
         flowables.append(Spacer(1, 6 * mm))
-        flowables.append(make_sollist_section_title())
-        flowables.extend(sollist_kennzahlen)
+        # pk69c: Titel, Tabelle und Hinweise als Seiteneinheit (leicht
+        # verkleinert, wenn sie knapp nicht passt; sonst zusammen auf die Folgeseite).
+        flowables.append(FitOrFlow([KeepTogether([make_sollist_section_title(), *sollist_kennzahlen])]))
     flowables.extend(_longevity_section(getattr(data, "longevity", None), styles,  # W4-4
                                         horizon_sentence=getattr(data, "horizon_sentence", None)))
 
@@ -652,8 +660,13 @@ def _build_anlagestrategie_flowables_template_order(
         )
         if sollist_goals:
             flowables.append(Spacer(1, 6 * mm))
-            flowables.append(make_sollist_section_title())
-            flowables.extend(sollist_goals)
+            unit = [make_sollist_section_title(), *sollist_goals]
+            if comparison_label and not comparison_note_placed:
+                # pk69c: ohne Kennzahlentabelle haengt der Hinweis untrennbar am Zielvergleich.
+                unit[-1] = KeepTogether([unit[-1], Spacer(1, 2 * mm),
+                                         make_forecast_fee_scope_note(comparison_label)])
+                comparison_note_placed = True
+            flowables.append(FitOrFlow(unit))
     elif getattr(data, "goal_shortfall", None):
         # R-00d (H-307 Q4): gespeicherter Fehlbetrag je Ziel (Snapshot der
         # Soll-Allokation, dieselbe Quelle wie App und Beratungsbericht).
@@ -668,10 +681,11 @@ def _build_anlagestrategie_flowables_template_order(
         # H-291 §4 (Codex): "Eine Prognose ohne Gebuehren darf nicht als
         # Nettoergebnis erscheinen." Kostenbasis von Simulation und
         # Erfolgswahrscheinlichkeit offen ausweisen; Zahlen unveraendert.
-        flowables.append(Spacer(1, 3 * mm))
-        flowables.append(make_forecast_fee_scope_note(getattr(data, "forecast_cost_note", None)))
-        if getattr(data, "forecast_comparison_label", None):  # H-316: Vergleich IST gegen SOLL
-            flowables.append(make_forecast_fee_scope_note(data.forecast_comparison_label))
+        notes = [Spacer(1, 3 * mm), make_forecast_fee_scope_note(getattr(data, "forecast_cost_note", None))]
+        if comparison_label and not comparison_note_placed:  # H-316: Vergleich IST gegen SOLL
+            notes.append(make_forecast_fee_scope_note(comparison_label))
+        # pk69c: die Hinweise stehen als Einheit; das Glossar fliesst direkt an.
+        flowables.append(KeepTogether(notes))
     # PK-09: das Glossar fliesst an die Empfehlung an (keine halbleere Seite).
     flowables.append(Spacer(1, 6 * mm))
     flowables.append(CondPageBreak(TEXT_SECTION_MIN_START))

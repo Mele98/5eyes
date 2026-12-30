@@ -126,8 +126,13 @@ def make_sollist_kennzahlen_table(
     end_year_label: object = None,
     target_depletion_note: str | None = None,
     current_depletion_note: str | None = None,
+    comparison_note: str | None = None,
 ) -> list:
     """SOLL/IST-Kennzahlentabelle: Endwerte, Volatilitaet, Rendite, Sharpe.
+
+    pk69c (A1189b N8): ``comparison_note`` («Vergleich nicht gleichwertig …»)
+    steht als letzte Zeile im Hinweisabsatz direkt unter der Tabelle -- nie
+    als eigener Absatz, der allein auf eine Folgeseite rutscht.
 
     Leere Liste (kein Render) wenn weder SOLL- noch IST-Monte-Carlo-Werte
     vorliegen -- z.B. bevor 'Anlagestrategie berechnen' je gelaufen ist.
@@ -215,13 +220,12 @@ def make_sollist_kennzahlen_table(
     ]))
     # K-25a: verwendeter Satz und seine Quelle bzw. der Grund, warum keine
     # Sharpe-Ratio ausgewiesen wird.
-    rate_note = Paragraph(
-        f'<font color="#475569">{_esc(_sharpe_note(risk_free_bps, risk_free_source, risk_free_missing_reason))} '
-        f'{_esc(IST_PATH_METHOD_NOTE)}</font>',
-        cell_style,
-    )
+    comparison_xml = f'<br/><font color="#475569">{_esc(comparison_note)}</font>' if comparison_note else ""
+    rate_xml = (f'<font color="#475569">{_esc(_sharpe_note(risk_free_bps, risk_free_source, risk_free_missing_reason))} '
+                f'{_esc(IST_PATH_METHOD_NOTE)}</font>')
     if not (target_depleted or current_depleted):
-        return [table, rate_note]
+        return [table, Paragraph(rate_xml + comparison_xml, cell_style)]
+    rate_note = Paragraph(rate_xml, cell_style)
     # E2E2-03: Endwerte unter null sind die Finanzierungsluecke (wie in der App).
     notes = [f"{side}: {note}" for side, note in (("SOLL-Strategie", target_depletion_note),
                                                   ("IST-Portfolio", current_depletion_note)) if note]
@@ -229,7 +233,7 @@ def make_sollist_kennzahlen_table(
         "Werte unter null zeigen die Finanzierungslücke. Rendite, maximaler Verlust und Sharpe-Ratio "
         "sind bei aufgebrauchtem Vermögen nicht aussagekräftig."
     )
-    return [table, rate_note, Paragraph(f'<font color="#7c2d12">{_esc(hint)}</font>', cell_style)]
+    return [table, rate_note, Paragraph(f'<font color="#7c2d12">{_esc(hint)}</font>' + comparison_xml, cell_style)]
 
 
 def make_sollist_goal_comparison_table(

@@ -967,3 +967,144 @@ def test_type_area_check_catches_a_block_left_of_the_margin():
     old = (PAGE_SIZE[0] - 24 * mm) / 2 + 30 * mm
     assert type_area_violations("advisory", render([old, old]))
     assert type_area_violations("advisory", render(["50%", "50%"])) == []
+
+
+# --- pk69c (Pruefer A1189b N8): kein Hinweis allein auf einer Seite --------------
+
+#: Kopf- und Fusszone (mm) je Dokumentart; dazwischen liegt der Seiteninhalt.
+_CHROME_MM = {"advisory": (20.0, 20.0), "standard": (12.0, 16.0)}
+#: Hoechstens so viele Textzeilen ohne Tabelle/Grafik gelten als verwaiste Seite.
+LONE_TEXT_MAX_LINES = 2
+#: Begruendete Ausnahmen (Dokument, Seite) -- derzeit keine.
+LONE_TEXT_EXCEPTIONS: dict[tuple[str, int], str] = {}
+
+
+def _body_content(page, top: float, bottom: float) -> tuple[int, int]:
+    """(Textzeilen, Zeichnungen/Bilder) im Inhaltsbereich einer Seite."""
+    from pypdf.generic import ContentStream
+
+    height = float(page.mediabox.height)
+    lines: set[int] = set()
+
+    def text_visitor(text, cm, tm, _font, _size):
+        if text.strip() and text.strip() != "ENTWURF":
+            y = _mul(tm, cm)[5]
+            if bottom < y < height - top:
+                lines.add(round(y))
+
+    page.extract_text(visitor_text=text_visitor)
+    marks = 0
+
+    def inside(y: float) -> bool:
+        return bottom < y < height - top
+
+    def walk(contents, resources, ctm, depth=0):
+        nonlocal marks
+        if contents is None or depth > 4:
+            return
+        stack, path = [], []
+        xobjects = (resources.get("/XObject") or {}) if resources else {}
+        for operands, op in ContentStream(contents, page.pdf).operations:
+            if op == b"q":
+                stack.append(list(ctm))
+            elif op == b"Q":
+                ctm = stack.pop() if stack else ctm
+            elif op == b"cm":
+                ctm = _mul([float(v) for v in operands], ctm)
+            elif op in (b"m", b"l", b"re"):
+                path.append(_pt(ctm, float(operands[0]), float(operands[1]))[1])
+            elif op in (b"S", b"s", b"f", b"F", b"f*", b"B", b"B*", b"b", b"b*"):
+                marks += bool(path) and any(inside(y) for y in path)
+                path = []
+            elif op == b"n":
+                path = []
+            elif op == b"Do":
+                xo = xobjects.get(operands[0])
+                if xo is None:
+                    continue
+                xo = xo.get_object()
+                if xo.get("/Subtype") == "/Form":
+                    matrix = [float(v) for v in xo.get("/Matrix", [1, 0, 0, 1, 0, 0])]
+                    walk(xo, xo.get("/Resources") or resources, _mul(matrix, ctm), depth + 1)
+                else:
+                    marks += inside(ctm[5])
+
+    walk(page.get_contents(), page.get("/Resources") or {}, [1, 0, 0, 1, 0, 0])
+    return len(lines), marks
+
+
+def lone_text_pages(name: str, pdf: bytes) -> list[str]:
+    """Seiten mit hoechstens LONE_TEXT_MAX_LINES Textzeilen und ohne Tabelle
+    oder Grafik (ein verwaister Hinweis bzw. eine Fussnote)."""
+    from pypdf import PdfReader
+
+    top, bottom = (v * 72 / 25.4 for v in _CHROME_MM["advisory" if name.startswith("advisory") else "standard"])
+    found = []
+    for number, page in enumerate(PdfReader(BytesIO(pdf)).pages, 1):
+        if (name, number) in LONE_TEXT_EXCEPTIONS:
+            continue
+        lines, marks = _body_content(page, top, bottom)
+        if lines <= LONE_TEXT_MAX_LINES and marks == 0:
+            text = " ".join((page.extract_text() or "").split())
+            found.append(f"{name} S. {number}: {lines} Zeile(n) ohne Tabelle/Grafik: {text[:120]}")
+    return found
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_no_page_holds_only_a_stray_note(session_factory, case, monkeypatch):  # noqa: F811
+    """pk69c (A1189b N8): keine Kunden-PDF-Seite traegt nur 1-2 Zeilen Text ohne
+    Tabelle oder Grafik (Anlagestrategie S. 17 trug allein «Vergleich nicht
+    gleichwertig …»). Ausnahmen nur begruendet in LONE_TEXT_EXCEPTIONS."""
+    docs = _render(session_factory, case, monkeypatch)
+    found = [hit for name, pdf in docs.items() for hit in lone_text_pages(name, pdf)]
+    assert found == [], found[:10]
+
+
+def test_lone_note_check_catches_a_note_alone_on_a_page():
+    """Selbsttest: eine Seite mit nur einer Hinweiszeile wird gemeldet, eine
+    Seite mit Tabelle und Hinweis nicht."""
+    from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Table, TableStyle
+
+    from services.pdf.styles import MARGIN_LEFT, MARGIN_RIGHT, PAGE_SIZE, make_paragraph_styles
+
+    body = make_paragraph_styles()["body"]
+    note = Paragraph("Vergleich nicht gleichwertig: heutiges Depot und Ares-Strategie vor Gebühren.", body)
+    table = Table([["SOLL", "IST"], ["1", "2"]])
+    table.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.5, "#94a3b8")]))
+    buf = BytesIO()
+    SimpleDocTemplate(buf, pagesize=PAGE_SIZE, leftMargin=MARGIN_LEFT, rightMargin=MARGIN_RIGHT).build(
+        [table, Paragraph("Erläuterung zur Tabelle.", body), PageBreak(), note])
+    found = lone_text_pages("anlagestrategie", buf.getvalue())
+    assert len(found) == 1 and found[0].startswith("anlagestrategie S. 2:"), found
+
+
+def test_comparison_note_stays_with_the_sollist_table():
+    """A1189b N8: «Vergleich nicht gleichwertig …» steht auf derselben Seite
+    wie der SOLL/IST-Vergleich, auch wenn dieser am Seitenende beginnt."""
+    from datetime import date
+
+    from pypdf import PdfReader
+
+    from services.pdf.base import AnlagestrategieData, PDFContext
+    from services.pdf.reportlab_renderer import ReportLabRenderer
+
+    label = "Vergleich nicht gleichwertig: heutiges Depot und Ares-Strategie vor Gebühren."
+    ctx = PDFContext(mandate_name="Hans Muster", advisor_name="Anna Berater", report_date=date(2026, 12, 20))
+    data = AnlagestrategieData(
+        target_allocation_bps={"equities": 6000, "bonds": 3000, "real_estate": 500, "alternatives": 0,
+                               "liquidity": 500},
+        cma_expected_return_bps=485, cma_expected_vol_bps=1120, horizon_years=10,
+        risk_profile_label="Wachstumsorientiert", risk_score_x10=75, mandate_number="M-100001",
+        advisory_wealth_rappen=1_000_000_00, median_cagr_bps=650, max_drawdown_bps=1800, var_95_bps=900,
+        target_median_end_rappen=250_000_00, target_p90_end_rappen=320_000_00,
+        target_p10_end_rappen=190_000_00, current_median_end_rappen=210_000_00,
+        current_p90_end_rappen=260_000_00, current_p10_end_rappen=170_000_00,
+        current_annualized_return_p50_bps=420, target_volatility_1y_bps=1200, current_volatility_1y_bps=900,
+        forecast_comparison_label=label,
+    )
+    pdf = ReportLabRenderer().render_anlagestrategie(ctx, data)
+    pages = [" ".join((p.extract_text() or "").split()) for p in PdfReader(BytesIO(pdf)).pages]
+    with_note = [i for i, text in enumerate(pages) if "Vergleich nicht gleichwertig" in text]
+    assert with_note, "Hinweis fehlt"
+    assert all("SOLL/IST-VERGLEICH" in pages[i] for i in with_note), [pages[i][:200] for i in with_note]
+    assert lone_text_pages("anlagestrategie", pdf) == []
