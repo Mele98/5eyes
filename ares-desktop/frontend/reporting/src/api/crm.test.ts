@@ -2,6 +2,7 @@
  * Tests für den CRM-API-Client (Track #66).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setSessionToken } from './session';
 import {
   deleteClient,
   fetchClient,
@@ -11,7 +12,6 @@ import {
 } from './crm';
 
 const fetchMock = vi.fn();
-const STORAGE_KEY = 'ares.token';
 
 function jsonResponse(body: unknown, init: { ok?: boolean; status?: number } = {}): Response {
   return {
@@ -25,6 +25,7 @@ beforeEach(() => {
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
   window.sessionStorage.clear();
+  setSessionToken(null);
   window.localStorage.clear();
   delete (window as { desktop?: unknown }).desktop;
 });
@@ -32,11 +33,12 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   window.sessionStorage.clear();
+  setSessionToken(null);
 });
 
 describe('listClients', () => {
   it('GETtet /clients ohne Query bei leerer Suche + setzt Bearer', async () => {
-    window.sessionStorage.setItem(STORAGE_KEY, 'jwt-6');
+    setSessionToken('jwt-6');
     fetchMock.mockResolvedValue(jsonResponse([{ id: 'c1' }]));
     await listClients();
     const [url, init] = fetchMock.mock.calls[0];

@@ -111,12 +111,15 @@ def test_init_result_dict_has_all_top_level_keys():
         # einem aelteren, nicht mehr aktuellen Risikoprofil erstellt wurde.
         "target_allocation_stale",
         "target_allocation_inputs_stale",
+        # H-310 «bfs»: typisierte Ursache der Input-Veraltung (Tafelgrund)
+        "target_allocation_inputs_stale_cause",
         # STALE-ALLOCATION-HIDE-TARGETS-001
         "soll_ausgeblendet",
         "buckets",
         "country_exposure_bps",
         "sector_exposure_bps",
         "currency_exposure_bps",
+        "currency_exposure_source_bps",  # PO-06
         "soll_country_exposure_bps",
         "soll_sector_exposure_bps",
         "soll_currency_exposure_bps",
@@ -128,6 +131,29 @@ def test_init_result_dict_has_all_top_level_keys():
         "fund_characteristics",
         "liquidity_profile",
         "warnings",
+        # H-306 AUD-DC-01: Abdeckung je Dimension, Sektoren der Aktienquote
+        "country_exposure_coverage_bps",
+        "sector_exposure_coverage_bps",
+        "currency_exposure_coverage_bps",
+        "equity_share_bps",
+        "equity_sector_exposure_bps",
+        "soll_equity_sector_exposure_bps",
+        # H-306 AUD-DC-09: Status der IST-Bewertung, bewerteter Teilbestand
+        "ist_bewertung_status",
+        "bewerteter_teilbestand_rappen",
+        # H-306 AUD-DC-03: Vermoegensbasis (eine Definition je Etikett)
+        "vermoegensbasis",
+        # [INT] 3c (CIO 24.12.): sichtbare Ueberleitung der Vermoegensgroessen
+        "vermoegensbasis_ueberleitung",
+        # H-306 AUD-DC-05: Umschlagsbasis; AUD-DC-09: Hinweis bei Teilbewertung
+        "umschlagsbasis",
+        "ist_bewertung_hinweis",
+        # H-310b A2: HHI konservativ + nur zugeordnet + Abdeckung je Dimension
+        "concentration_hhi_zugeordnet",
+        "concentration_hhi_abdeckung_bps",
+        # H-314 W4-6 / W4-5: Bonitaet der Obligationen, Tracking Error ex ante
+        "bond_credit_quality",
+        "tracking_error_exante",
     }
     assert expected_keys == set(result.keys())
 
