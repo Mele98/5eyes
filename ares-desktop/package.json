@@ -123,6 +123,7 @@
       "frontend/backtest-view.js",
       "frontend/side-fees.js",
       "frontend/depot-check-kennzahlen.js",
+      "frontend/risk-metrics-99.js",
       "frontend/local-time.js",
       "frontend/user-messages.js",
       "frontend/presentation-rounding.js",

@@ -369,3 +369,8 @@ console.log(JSON.stringify(out));
     assert out["legacy"] == ["nicht berechnet", "nicht berechnet"]
     assert out["reset"] == ["—", "—"]
     assert out["rows"] == 5  # kein zweites Einfuegen
+
+def test_app_module_is_packaged():
+    """Packaging-Smoke (app.asar): das Modul steht in der Dateiliste des Builds."""
+    package = json.loads((FRONT.parent / "package.json").read_text(encoding="utf-8"))
+    assert "frontend/risk-metrics-99.js" in package["build"]["files"]
