@@ -53,7 +53,7 @@ def test_pdf_says_net_only_with_fee_agreement():
     assert "angenommene Kosten" not in assumed
     agreed = _blob(strategy_fee_bps=100, fee_basis="fee_agreement",
                    soll_gross_wealth_path_rappen=[(2009, 1_000_000_00), (2022, 1_800_000_00)])
-    assert "Wertentwicklung nach Gebühren gemäss Vereinbarung (1.00 % p.a.)" in agreed
+    assert "Wertentwicklung nach Gebühren, Herkunft nicht dokumentiert (1.00 % p.a.)" in agreed  # fee6: ohne fee_source
 
 
 def test_pdf_currency_note_follows_conversion_evidence():
@@ -146,4 +146,4 @@ def test_with_fee_agreement_pdf_keeps_net_block():
     blob = _blob(fee_basis="fee_agreement", **_FEES)
     assert "Brutto und netto nach Kosten" in blob
     assert "Endwert netto" in blob
-    assert "Wertentwicklung nach Gebühren gemäss Vereinbarung (1.00 % p.a.)" in blob
+    assert "Wertentwicklung nach Gebühren, Herkunft nicht dokumentiert (1.00 % p.a.)" in blob  # fee6: ohne fee_source

@@ -1697,6 +1697,7 @@ CREATE TABLE IF NOT EXISTS recommendation_runs (
     -- Optimizer-Methodik für Dokumentation
     weighting_regime            TEXT CHECK(weighting_regime IN ('Equal-Weight','Ranked-Weight','Custom')),
     fee_assumptions_json        TEXT CHECK(fee_assumptions_json IS NULL OR json_valid(fee_assumptions_json)),
+    fee_origin_json             TEXT CHECK(fee_origin_json IS NULL OR json_valid(fee_origin_json)),
     other_assets_included       INTEGER NOT NULL DEFAULT 0 CHECK(other_assets_included IN (0,1)),
     product_evidence_snapshot_id TEXT REFERENCES product_evidence_snapshots(id),
     product_evidence_hash       TEXT,

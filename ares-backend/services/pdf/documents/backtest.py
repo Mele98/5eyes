@@ -36,12 +36,14 @@ from core.customer_terms import (
     NOTICE_FEE_SCHEDULE_RATE_PREFIX,
     backtest_period_label,
     drawdown_label,
+    fee_origin,
     fee_vat_clause,
     fund_cost_basis,
     index_comparison_note,
     product_cost_sentence,
     short_reference,
 )
+from core.fee_agreement import with_fee_origin  # fee6: eine Herkunftsregel
 from services.pdf.base import BacktestData, PDFContext
 from services.pdf.components.backtest_metrics import (
     backtest_notices,
@@ -745,10 +747,12 @@ def _head_cost_text(data: BacktestData) -> str:
     if data.fee_basis == FEE_BASIS_AGREEMENT and int(data.strategy_fee_bps or 0) > 0:
         # H-329 N5 / H-336 e: mit Staffel «Strategie – Gebühr nach Staffel …»
         # (nach «Kosten:» kein zweiter Doppelpunkt).
+        # fee6: «gemäss Vereinbarung» nur beim Mandat (H-353 Befund 1).
         sep = " – " if getattr(data, "fee_schedule", None) else " "
-        strategy = f"Strategie{sep}{_deducted_text(data, 'strategy')} gemäss Vereinbarung"
+        strategy = with_fee_origin(f"Strategie{sep}{_deducted_text(data, 'strategy')}",
+                                   fee_origin(data.fee_basis, data.fee_source))
     elif data.fee_basis == FEE_BASIS_AGREEMENT:
-        strategy = "Strategie 0.00 % p.a. gemäss Vereinbarung"
+        strategy = with_fee_origin("Strategie 0.00 % p.a.", fee_origin(data.fee_basis, data.fee_source))
     elif isinstance(getattr(data, "fee_schedule_not_applied", None), Mapping):
         blocked = data.fee_schedule_not_applied
         strategy = BACKTEST_HEAD_FEE_SCHEDULE_CURRENCY_TEXT.format(

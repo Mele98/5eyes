@@ -5,10 +5,12 @@ import re
 
 from core.customer_terms import (
     COST_IMPACT_TITLE,
+    COST_SCOPE_NOT_CAPTURED,
     NOT_DISCLOSABLE_TEXT,
     TOTAL_WITHOUT_TRANSACTION_TEXT,
     cost_display_amounts,
     cost_rate_rounding_note,
+    cost_scope_included,
     customer_term,
     not_disclosable_transaction_row,
 )
@@ -159,7 +161,7 @@ def build_kostenausweis_flowables(
     # H-329 N3: im Einzeldokument knapp, damit der Rechtliche Hinweis nicht
     # allein auf eine Folgeseite rutscht.
     out.append(Spacer(1, (2 if compact else 5) * mm))
-    out.append(_legal_note(styles, compact=compact, with_scope=True))  # H-311 WM-13
+    out.append(_legal_note(styles, compact=compact, with_scope=True, data=data))  # H-311 WM-13; fee6d: belegte Herkunft
     return out
 
 
@@ -167,20 +169,20 @@ def build_kostenausweis_flowables(
 # nicht -- er ist nicht «vollstaendig» im Sinn aller Kostenarten. Dieselben
 # Saetze stehen im Reporting (reporting/src/pages/Kostenausweis.tsx,
 # COST_SCOPE_*; Gleichheit per Test).
-COST_SCOPE_INCLUDED = (
-    "Enthalten: Gebühren gemäss Gebührenvereinbarung, Produktkosten (TER), "
-    "geschätzte Transaktionskosten der Umsetzung und MWST, soweit ausgewiesen."
-)
-COST_SCOPE_NOT_CAPTURED = (
-    "Nicht erfasst: Ausgabe- und Rücknahmekommissionen, Ausstiegs- und "
-    "Saldierungskosten, Performance Fees, produktinterne Transaktionskosten "
-    "ausserhalb der TER und Kosten späteren Rebalancings."
-)
+# fee6d: die Gebuehren nennen die belegte Herkunft des Laufs (Serverfeld
+# ``scope_included`` aus core.customer_terms.cost_scope_included); ohne Feld
+# (blockierter/aelterer Ausweis) unbelegt -- nie «gemäss Gebührenvereinbarung».
+COST_SCOPE_INCLUDED = cost_scope_included(None)
 
 
-def _scope_note_xml() -> str:
+def scope_included_text(data: dict | None) -> str:
+    text = (data or {}).get("scope_included") if isinstance(data, dict) else None
+    return str(text) if isinstance(text, str) and text.strip() else COST_SCOPE_INCLUDED
+
+
+def _scope_note_xml(data: dict | None = None) -> str:
     return (
-        f"<b>Umfang des Ausweises.</b> {_escape(COST_SCOPE_INCLUDED)} "
+        f"<b>Umfang des Ausweises.</b> {_escape(scope_included_text(data))} "
         f"{_escape(COST_SCOPE_NOT_CAPTURED)}"
     )
 
@@ -395,7 +397,7 @@ def _assumptions_panel(warnings: list[str], styles, *, compact: bool) -> Table:
     return table
 
 
-def _legal_note(styles, *, compact: bool = False, with_scope: bool = False) -> Table:
+def _legal_note(styles, *, compact: bool = False, with_scope: bool = False, data: dict | None = None) -> Table:
     text = (
         "<b>Rechtlicher Hinweis.</b> Dieser Ex-ante-Kostenausweis ist eine "
         "vorausschauende Berechnung gemäss Art. 8 und 9 FIDLEG sowie Art. 8 "
@@ -412,7 +414,7 @@ def _legal_note(styles, *, compact: bool = False, with_scope: bool = False) -> T
     if with_scope:
         # H-311 WM-13: Umfang im selben Kasten und in derselben Zelle (kein
         # zusaetzlicher Block, die Seitenzahl des Ausweises bleibt).
-        cell = [Paragraph(_scope_note_xml(), _style(styles["micro"], color=COLOR_INK_MUTED)), content]
+        cell = [Paragraph(_scope_note_xml(data), _style(styles["micro"], color=COLOR_INK_MUTED)), content]
     table = Table([[cell]], colWidths=[_inner_width()])
     table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), COLOR_CANVAS_SUBTLE),

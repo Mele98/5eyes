@@ -197,7 +197,10 @@ def test_api_pdf_depotcheck_manifest_say_the_same(sf, setup):  # noqa: F811
     if agreed:
         # Vereinbarung: dieselbe Aussage in API, PDF und Depotcheck.
         assert pdf_costs == _costs(api["required_notices"])
-        assert "SOLL-Strategie (nach Gebühren gemäss Vereinbarung)" in flat
+        # fee6: «gemäss Vereinbarung» nur beim Mandat, sonst «gemäss Firmenvorgabe».
+        short = "gemäss Vereinbarung" if origin["strategy"] == AGREED else "gemäss Firmenvorgabe"
+        assert f"SOLL-Strategie (nach Gebühren {short})" in flat
+        assert ("gemäss Vereinbarung" in flat) is (origin["strategy"] == AGREED)
         want = "dieses Mandats" if origin["strategy"] == AGREED else "nicht mandatsspezifisch"
         assert want in pdf_costs and want in _costs(api["required_notices"])
     else:
@@ -209,7 +212,8 @@ def test_api_pdf_depotcheck_manifest_say_the_same(sf, setup):  # noqa: F811
         dep_costs = _costs(_performance_notices(ctx, depot))
         assert dep_costs == pdf_costs
         dep_flat = _depot_text(ctx, depot)
-        assert ("SOLL-Strategie (nach Gebühren gemäss Vereinbarung)" in dep_flat) is agreed
+        assert ("SOLL-Strategie (nach Gebühren gemäss Vereinbarung)" in dep_flat) is (origin["strategy"] == AGREED)
+        assert ("SOLL-Strategie (nach Gebühren gemäss Firmenvorgabe)" in dep_flat) is (origin["strategy"] == FIRM)
 
 
 # --- Koordinator 24.12.: gleiche Begriffe in Prognose, MWST im Abzug --------

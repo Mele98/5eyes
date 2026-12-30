@@ -312,21 +312,28 @@ def _firm_fee(SF, advisory, custody):
         s.commit()
 
 
-def _mandate_run(SF, mid, advisory, custody, status="Final"):
+def _mandate_run(SF, mid, advisory, custody, status="Final", evidence="mandate"):
+    """fee6d: ``evidence`` = festgehaltene Herkunft des Laufs: "mandate"
+    (Gebuehrenvereinbarung dieses Mandats), "policy" (Kopie der Policy) oder
+    None (Altlauf ohne Herkunft)."""
+    from core import fee_agreement as _fa
     from models.allocation import TargetAllocation
     from models.clients import Client
     from models.review import RecommendationRun
 
     t = _dt.datetime.now(_dt.UTC).isoformat()
+    fees = _json.dumps({"default_advisory_fee_bps": advisory, "custody_fee_bps": custody, "not_applicable": _NA})
     with SF() as s:
         m = s.get(Mandate, mid)
         ta = s.query(TargetAllocation).filter(TargetAllocation.mandate_id == mid).one()
+        origin = {"mandate": lambda: _fa.run_fee_origin_evidence(_fa.RUN_FEE_SOURCE_MANDATE, "vereinbarung-1", fees,
+                                                                 mandate_id=mid),
+                  "policy": lambda: _fa.run_fee_origin_evidence(_fa.RUN_FEE_SOURCE_POLICY, ta.policy_id, fees),
+                  None: lambda: None}[evidence]()
         s.add(RecommendationRun(
             id=str(_uuid.uuid4()), mandate_id=mid, client_id=m.client_id, target_allocation_id=ta.id,
             policy_id=ta.policy_id, run_type="Initial", result_status=status, created_at=t, updated_at=t,
-            created_by=s.get(Client, m.client_id).advisor_id,
-            fee_assumptions_json=_json.dumps({"default_advisory_fee_bps": advisory, "custody_fee_bps": custody,
-                                              "not_applicable": _NA}),
+            created_by=s.get(Client, m.client_id).advisor_id, fee_assumptions_json=fees, fee_origin_json=origin,
         ))
         s.commit()
 

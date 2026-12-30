@@ -112,7 +112,7 @@ SCHEDULE_MAX_TIERS = 20
 SCHEDULE_DEFAULT_CURRENCY = "CHF"
 FEE_SCHEDULE_CURRENCY_MISMATCH = "FEE_SCHEDULE_CURRENCY_MISMATCH"
 FEE_SCHEDULE_CURRENCY_MISMATCH_WHY = (
-    "Gebührenstaffel in {schedule} vereinbart, Referenzwährung des Mandats {mandate}; nicht umgerechnet"
+    "Gebührenstaffel in {schedule} erfasst, Referenzwährung des Mandats {mandate}; nicht umgerechnet"
 )
 
 
@@ -415,6 +415,10 @@ def valid_vat_rate_bps(value: Any) -> int | None:
 FEE_ORIGIN_AGREED_MANDATE = "agreed_mandate"
 FEE_ORIGIN_FIRM_POLICY = "firm_policy_not_mandate_specific"
 FEE_ORIGIN_NONE = "none"
+# fee6 (H-353 Befund 1, C-H340-05 Folge): abgezogen aus einer Vereinbarung,
+# deren Herkunft der Lauf nicht belegt (aeltere Ergebnisse ohne ``fee_source``)
+# -- weder Mandat noch Firma behauptet.
+FEE_ORIGIN_UNDOCUMENTED = "agreement_origin_undocumented"
 # H-340 C-H340-05 (Codex 27.12.): «gemäss Vereinbarung» nur, wenn der Lauf eine
 # dokumentierte Mandatsvereinbarung traegt; eine Firmenvorgabe ist keine
 # Vereinbarung mit dem Kunden; fehlt die Herkunft, steht genau das. EINE Quelle
@@ -425,6 +429,16 @@ FORECAST_ORIGIN_TEXTS = {
     FEE_ORIGIN_FIRM_POLICY: "gemäss Firmenvorgabe",
 }
 FORECAST_ORIGIN_UNDOCUMENTED = "Herkunft nicht dokumentiert"
+# fee6: EINE Herkunftsregel fuer alle Kanaele (Prognose, Backtest-Kopf,
+# Legende, Spaltenkopf, Pflichthinweis, Seitengebuehr). «gemäss Vereinbarung»
+# nur mit dokumentierter Mandatsvereinbarung; Firmenvorgabe ohne
+# Vertragsbehauptung; alles andere «Herkunft nicht dokumentiert». Gespiegelt in
+# core.customer_terms (reines Blatt, kein Import; Gleichheit per Test
+# tests/test_fee6_fee_origin_channels.py).
+FEE_ORIGIN_LEADS = {
+    FEE_ORIGIN_AGREED_MANDATE: "gemäss Vereinbarung",
+    FEE_ORIGIN_FIRM_POLICY: "gemäss Firmenvorgabe",
+}
 # Fruehere Etikett-Koepfe (beim Lauf eingefroren) -> Herkunft, die ihre Klammer
 # belegte; der Kopf ohne Klammer belegt keine Herkunft.
 FORECAST_LEGACY_HEADS = (
@@ -432,24 +446,40 @@ FORECAST_LEGACY_HEADS = (
      FEE_ORIGIN_FIRM_POLICY),
     ("nach Mandatsgebühren gemäss Vereinbarung (Mandat)", FEE_ORIGIN_AGREED_MANDATE),
     ("nach Mandatsgebühren gemäss Vereinbarung", None),
+    # fee6b: auch die heutigen Koepfe folgen der belegten Herkunft beim Lesen
+    # (die gespeicherte Strategie-Basis traegt ihre Herkunft nicht selbst).
+    ("nach Mandatsgebühren gemäss Firmenvorgabe", FEE_ORIGIN_FIRM_POLICY),
+    (f"nach Mandatsgebühren ({FORECAST_ORIGIN_UNDOCUMENTED})", None),
 )
 
 
-def forecast_fee_origin_phrase(fee_origin: Any, *, suffix: str = "") -> str:
+def fee_origin_phrase(fee_origin: Any, *, suffix: str = "") -> str:
     """Herkunft der Mandatsgebuehren im Kundentext: «gemäss Vereinbarung
     (Mandat[; suffix])», «gemäss Firmenvorgabe[ (suffix)]» bzw. «(Herkunft
     nicht dokumentiert[; suffix])»."""
     origin = str(fee_origin or "")
     if origin == FEE_ORIGIN_AGREED_MANDATE:
-        lead, parts = "gemäss Vereinbarung", ["Mandat"]
+        lead, parts = FEE_ORIGIN_LEADS[origin], ["Mandat"]
     elif origin == FEE_ORIGIN_FIRM_POLICY:
-        lead, parts = "gemäss Firmenvorgabe", []
+        lead, parts = FEE_ORIGIN_LEADS[origin], []
     else:
         lead, parts = "", [FORECAST_ORIGIN_UNDOCUMENTED]
     if suffix:
         parts.append(suffix)
     bracket = f"({'; '.join(parts)})" if parts else ""
     return " ".join(p for p in (lead, bracket) if p)
+
+
+forecast_fee_origin_phrase = fee_origin_phrase  # Name der Prognose (H-340)
+
+
+def with_fee_origin(text: Any, fee_origin: Any) -> str:
+    """Kurzform hinter einem Satz oder Begriff (Backtest-Kopf, Legende,
+    Spaltenkopf, Pflichthinweis, Seitengebuehr): «… gemäss Vereinbarung» nur
+    beim Mandat, «… gemäss Firmenvorgabe», sonst «…, Herkunft nicht
+    dokumentiert» (auch fuer jede unbekannte Herkunft: nie eine Behauptung)."""
+    lead = FEE_ORIGIN_LEADS.get(str(fee_origin or ""))
+    return f"{text} {lead}" if lead else f"{text}, {FORECAST_ORIGIN_UNDOCUMENTED}"
 
 
 def forecast_cost_head(fee_origin: Any) -> str:
@@ -656,6 +686,8 @@ def forecast_cost_basis(fee_model_json: Any, vat: Any = None, fee_origin: str | 
                           "flat_fee_rappen": schedule.get("flat_fee_rappen")}
     annual_bps = min(MAX_BPS, sum(item["rate_bps"] for item in components))
     vat_status, vat_rate = _forecast_vat(vat)
+    # Ohne Angabe ist ``fee_model_json`` die Gebuehrenordnung einer Policy
+    # (Firmenvorgabe); jeder Lauf mit Kundentext uebergibt seine Herkunft.
     origin = fee_origin if fee_origin in FORECAST_ORIGIN_TEXTS else FEE_ORIGIN_FIRM_POLICY
     head = forecast_cost_head(origin)  # H-340 C-H340-05
     if schedule_block is not None:
@@ -698,6 +730,153 @@ def forecast_cost_basis(fee_model_json: Any, vat: Any = None, fee_origin: str | 
         # Nur im Staffel-Fall (Hash und Basis ohne Staffel bitgleich).
         **({"fee_schedule": schedule_block} if schedule_block is not None else {}),
     }
+
+
+# fee6b (Koordinator 29.12.): Herkunft der GESPEICHERTEN Strategie-Kostenbasis
+# (``mandate_cost_basis`` der Soll-Allokation) -- EINE Entscheidung fuer
+# Prognose und Backtest. Die gespeicherte Herkunft der Basis zaehlt nicht; der
+# Beleg wird am Datensatz selbst geprueft (Mandats-ID und Pruefwert der
+# kanonischen Vereinbarung):
+# - Mandat nur, wenn die Basis auf einen Gebuehrenvereinbarungs-Datensatz
+#   DIESES Mandats zeigt (``agreement_record``: Art, Kennung, Mandats-ID), der
+#   Datensatz diesem Mandat gehoert und seine Vereinbarung den Pruefwert der
+#   Basis traegt;
+# - Firmenvorgabe, wenn die Policy-Fassung der Strategie den Pruefwert traegt;
+# - sonst (kein Pruefwert, Datensatz fehlt, fremdes Mandat, Pruefwert
+#   abweichend) «Herkunft nicht dokumentiert». Brutto: keine Herkunft.
+# Der Beleg ist eine Vorbedingung, keine Rangfolge (H-341/H-343).
+STRATEGY_BASIS_RECORD_RUN = "recommendation_run"
+
+
+def agreement_record_sha256(fee_model_json: Any) -> str | None:
+    """Pruefwert der kanonischen Vereinbarung eines Datensatzes (wie
+    ``forecast_cost_basis``); ohne gueltige Vereinbarung None."""
+    basis = forecast_cost_basis(fee_model_json)
+    if basis.get("reason_code") in ("FORECAST_FEES_NOT_RECORDED", "FORECAST_FEE_AGREEMENT_INVALID"):
+        return None
+    return basis.get("fee_agreement_sha256") or None
+
+
+def policy_basis_origin(policy_fee_model_json: Any) -> str:
+    """Herkunft einer Kostenbasis, die beim Speichern aus der Policy-Fassung
+    der Strategie gerechnet wird: der Datensatz ist die Firmenvorgabe."""
+    return strategy_cost_basis_origin(
+        {"status": FORECAST_COST_NET, "fee_agreement_sha256": agreement_record_sha256(policy_fee_model_json)},
+        mandate_id=None, policy_fee_model_json=policy_fee_model_json,
+    )
+
+
+def strategy_cost_basis_origin(basis: Any, *, mandate_id: Any, mandate_record: Any = None,
+                               policy_fee_model_json: Any = None) -> str:
+    """Herkunft der gespeicherten Strategie-Kostenbasis (siehe oben).
+
+    ``mandate_record``: der Datensatz, auf den ``basis["agreement_record"]``
+    zeigt, vom Aufrufer gelesen: ``{"kind", "id", "mandate_id",
+    "fee_model_json"}``; ``policy_fee_model_json``: Gebuehrenordnung der
+    Policy-Fassung der Strategie."""
+    if not isinstance(basis, Mapping) or basis.get("status") != FORECAST_COST_NET:
+        return FEE_ORIGIN_NONE
+    sha = basis.get("fee_agreement_sha256")
+    if not isinstance(sha, str) or not sha:
+        return FEE_ORIGIN_UNDOCUMENTED
+    ref = basis.get("agreement_record")
+    mandate = str(mandate_id or "")
+    if (
+        mandate and isinstance(ref, Mapping) and isinstance(mandate_record, Mapping)
+        and ref.get("kind") == STRATEGY_BASIS_RECORD_RUN == mandate_record.get("kind")
+        and str(ref.get("id") or "") and str(ref.get("id")) == str(mandate_record.get("id") or "")
+        and str(ref.get("mandate_id") or "") == mandate == str(mandate_record.get("mandate_id") or "")
+        and agreement_record_sha256(mandate_record.get("fee_model_json")) == sha
+        # fee6d: der Lauf ist nur dann ein Vereinbarungsdatensatz dieses
+        # Mandats, wenn seine eigene Herkunft belegt Mandat ist (run_fee_origin).
+        and mandate_record.get("origin") == FEE_ORIGIN_AGREED_MANDATE
+    ):
+        return FEE_ORIGIN_AGREED_MANDATE
+    if agreement_record_sha256(policy_fee_model_json) == sha:
+        return FEE_ORIGIN_FIRM_POLICY
+    return FEE_ORIGIN_UNDOCUMENTED
+
+
+# fee6d (Koordinator 29.12., Befundklasse C-H340-05/C-H351-03): Herkunft der
+# Gebuehren eines EMPFEHLUNGSLAUFS. Der Lauf haelt beim Schreiben fest, woher
+# seine ``fee_assumptions_json`` stammt (``fee_origin_json``: Art, Kennung,
+# Fassung, Pruefwert); geraten wird nie. Massstab wie
+# ``strategy_cost_basis_origin``:
+# - Mandat nur mit Beleg auf eine Gebuehrenvereinbarung DIESES Mandats
+#   (Art ``mandate_fee_agreement``, Mandats-ID = Lauf = gelesenes Mandat,
+#   Pruefwert = Vereinbarung des Laufs). Ares fuehrt heute keine solche
+#   Vereinbarung; kein Schreibpfad setzt diese Art.
+# - Firmenvorgabe: Beleg auf die Policy des Laufs (Kennung = ``policy_id``)
+#   mit dem Pruefwert der Vereinbarung des Laufs (Kopie der Policy).
+# - Lauf ohne eigene (gueltige) Vereinbarung: gelesen wird die Policy des
+#   Laufs (Kostenausweis, Backtest) -> Firmenvorgabe.
+# - sonst «Herkunft nicht dokumentiert»: Altlauf ohne Beleg, Beleg
+#   unlesbar, Pruefwert oder Kennung abweichend, freie Eingabe.
+RUN_FEE_SOURCE_POLICY = "optimizer_policy"
+RUN_FEE_SOURCE_MANDATE = "mandate_fee_agreement"
+RUN_FEE_ORIGIN_VERSION = 1
+
+
+def run_fee_origin_evidence(kind: str, source_id: Any, fee_model_json: Any, *, version: Any = None,
+                            mandate_id: Any = None) -> str | None:
+    """Beleg zum Schreiben des Laufs (kanonisches JSON); ohne gueltige
+    Vereinbarung oder Kennung None (der Lauf bleibt «nicht dokumentiert»)."""
+    sha = agreement_record_sha256(fee_model_json)
+    if kind not in (RUN_FEE_SOURCE_POLICY, RUN_FEE_SOURCE_MANDATE) or not sha or not str(source_id or ""):
+        return None
+    body = {"v": RUN_FEE_ORIGIN_VERSION, "kind": kind, "id": str(source_id), "fee_agreement_sha256": sha}
+    if version is not None:
+        body["version"] = int(version)
+    if kind == RUN_FEE_SOURCE_MANDATE:
+        if not str(mandate_id or ""):
+            return None
+        body["mandate_id"] = str(mandate_id)
+    return json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
+def run_fee_origin(evidence_json: Any, fee_model_json: Any, *, run_mandate_id: Any, run_policy_id: Any,
+                   mandate_id: Any) -> str:
+    """Herkunft der Gebuehren eines Laufs (siehe oben); ``fee_model_json`` =
+    die eigene Vereinbarung des Laufs (``fee_assumptions_json``)."""
+    try:
+        ev = json.loads(evidence_json) if isinstance(evidence_json, str) and evidence_json else None
+    except ValueError:
+        ev = None
+    sha = agreement_record_sha256(fee_model_json)
+    if not sha:
+        # Lauf ohne eigene Vereinbarung: Kostenausweis und Backtest lesen die
+        # Gebuehrenordnung der Policy DES LAUFS -- der Datensatz ist die
+        # Firmenvorgabe selbst.
+        return FEE_ORIGIN_FIRM_POLICY if str(run_policy_id or "") else FEE_ORIGIN_UNDOCUMENTED
+    if not isinstance(ev, Mapping) or ev.get("v") != RUN_FEE_ORIGIN_VERSION \
+            or ev.get("fee_agreement_sha256") != sha or not str(ev.get("id") or ""):
+        return FEE_ORIGIN_UNDOCUMENTED
+    mandate = str(mandate_id or "")
+    if ev.get("kind") == RUN_FEE_SOURCE_MANDATE:
+        if mandate and str(ev.get("mandate_id") or "") == mandate == str(run_mandate_id or ""):
+            return FEE_ORIGIN_AGREED_MANDATE
+        return FEE_ORIGIN_UNDOCUMENTED
+    if ev.get("kind") == RUN_FEE_SOURCE_POLICY and str(ev["id"]) == str(run_policy_id or ""):
+        return FEE_ORIGIN_FIRM_POLICY
+    return FEE_ORIGIN_UNDOCUMENTED
+
+
+def recommendation_run_fee_origin(run: Any, mandate_id: Any) -> str:
+    """``run_fee_origin`` fuer eine Lauf-Zeile (Attribute wie
+    ``models.review.RecommendationRun``); eine Stelle fuer Backtest,
+    Kostenausweis und die Strategie-Kostenbasis."""
+    return run_fee_origin(getattr(run, "fee_origin_json", None), getattr(run, "fee_assumptions_json", None),
+                          run_mandate_id=getattr(run, "mandate_id", None),
+                          run_policy_id=getattr(run, "policy_id", None), mandate_id=mandate_id)
+
+
+def with_strategy_basis_origin(basis: Any, origin: str) -> dict[str, Any]:
+    """Gelesene Basis mit der belegten Herkunft (Etikett und Notiz folgen ihr
+    ueber ``forecast_cost_fields``); Zahlen und Pruefwert unveraendert."""
+    out = dict(basis) if isinstance(basis, Mapping) else {}
+    if out.get("status") == FORECAST_COST_NET:
+        out["fee_origin"] = origin
+    return out
 
 
 def _schedule_proxy_note(block: Mapping[str, Any] | None) -> str:
@@ -1070,7 +1249,7 @@ def side_fee_from_forecast_basis(basis: Any, side: str = SIDE_SOLL) -> dict[str,
     if not isinstance(basis, Mapping) or basis.get("status") != FORECAST_COST_NET:
         return side_fee(side, origin=FEE_ORIGIN_NONE)
     fee = side_fee_from_agreement(
-        side, origin=str(basis.get("fee_origin") or FEE_ORIGIN_FIRM_POLICY),
+        side, origin=str(basis.get("fee_origin") or FEE_ORIGIN_UNDOCUMENTED),  # fee6
         annual_bps=int(basis.get("annual_cost_bps") or 0), vat_status=basis.get("vat_status"),
         vat_rate_bps=basis.get("vat_rate_bps"),
     )
@@ -1121,10 +1300,8 @@ def side_fee_text(fee: Mapping[str, Any], *, product_costs: bool = True) -> str:
         text += f" (laut Kundenunterlagen vom {_ch_date(fee.get('as_of'))})"
     elif origin == FEE_ORIGIN_ASSUMED:
         text = "angenommene Gebühr " + text
-    elif origin == FEE_ORIGIN_AGREED_MANDATE:
-        text += " gemäss Vereinbarung"
-    elif origin == FEE_ORIGIN_FIRM_POLICY:
-        text += " " + forecast_fee_origin_phrase(origin)  # H-340: keine Vertragsbehauptung
+    elif origin in (FEE_ORIGIN_AGREED_MANDATE, FEE_ORIGIN_FIRM_POLICY, FEE_ORIGIN_UNDOCUMENTED):
+        text = with_fee_origin(text, origin)  # fee6: eine Herkunftsregel
     if product_costs and fee.get("product_costs_bps") is not None:
         text += (f"; Produktkosten (TER) {_pct(fee['product_costs_bps'])} p.a. offengelegt, nicht "
                  "abgezogen (beide Reihen sind Indexreihen vor Produktkosten)")
@@ -1562,7 +1739,9 @@ def policy_net_return(policy_side: str, fee_model_json: Any, vat: Any, expected_
     Gebuehrenvereinbarung (Konvention wie Prognose: Satz auf Vermoegen zu
     Jahresbeginn, ein Jahr: r - c). Ohne gueltige Vereinbarung: kein Nettowert.
     Mit Staffel (H-324 P1-1 b): der benannte Ersatzsatz wie in der Prognose."""
-    basis = forecast_cost_basis(fee_model_json, vat, schedule_effective_bps=schedule_effective_bps,
+    # fee6: die eigene Gebuehrenordnung einer Policy ist eine Firmenvorgabe.
+    basis = forecast_cost_basis(fee_model_json, vat, FEE_ORIGIN_FIRM_POLICY,
+                                schedule_effective_bps=schedule_effective_bps,
                                 schedule_basis_rappen=schedule_basis_rappen, basis_currency=basis_currency)
     side = side_fee_from_forecast_basis(basis, policy_side)
     out: dict[str, Any] = {"fee_side": side, "fee_text": side_fee_text(side), "expected_return_net_bps": None}
@@ -1628,6 +1807,10 @@ __all__ = [
     "FORECAST_ORIGIN_UNDOCUMENTED",
     "FORECAST_LEGACY_HEADS",
     "forecast_fee_origin_phrase",
+    "fee_origin_phrase",
+    "with_fee_origin",
+    "FEE_ORIGIN_LEADS",
+    "FEE_ORIGIN_UNDOCUMENTED",
     "forecast_cost_head",
     "current_forecast_cost_text",
     "with_current_side_fee",
@@ -1643,6 +1826,17 @@ __all__ = [
     "forecast_fee_on_reserve",
     "legacy_forecast_cost_basis",
     "stored_forecast_cost_basis",
+    "STRATEGY_BASIS_RECORD_RUN",
+    "agreement_record_sha256",
+    "policy_basis_origin",
+    "strategy_cost_basis_origin",
+    "with_strategy_basis_origin",
+    "RUN_FEE_SOURCE_POLICY",
+    "RUN_FEE_SOURCE_MANDATE",
+    "RUN_FEE_ORIGIN_VERSION",
+    "run_fee_origin_evidence",
+    "run_fee_origin",
+    "recommendation_run_fee_origin",
     "STRESS_FEE_SCOPE_NOTE",
     "TER_NOT_BOUND_LABEL",
     "TER_NOT_BOUND_REASON",

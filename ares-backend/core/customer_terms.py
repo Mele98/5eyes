@@ -618,8 +618,10 @@ NOTICE_PAST_PERFORMANCE = (
     "Frühere Wertentwicklung ist kein verlässlicher Indikator für künftige Ergebnisse."
 )
 NOTICE_GROSS = "Wertentwicklung vor Gebühren (brutto)."
+# fee6: ``{basis}`` = ``with_fee_origin("nach Gebühren", Herkunft)`` -- «gemäss
+# Vereinbarung» nur beim Mandat (H-353 Befund 1).
 NOTICE_NET_AGREEMENT = (
-    "Wertentwicklung nach Gebühren gemäss Vereinbarung ({fee}); "
+    "Wertentwicklung {basis} ({fee}); "
     "die Wertentwicklung vor Gebühren steht im Kostenvergleich."
 )
 # Nur App/JSON (Beraterwerkzeug): das Kunden-PDF zeigt ohne Vereinbarung
@@ -661,20 +663,69 @@ NOTICE_FEE_SOURCE_MANDATE = (
     "Gebührenannahme: Gebührenvereinbarung dieses Mandats (festgehalten im aktuellen "
     "Empfehlungslauf, wie im Kostenausweis)."
 )
+# fee6d: Lauf, dessen Gebuehren belegt die Policy des Laufs sind.
+NOTICE_FEE_SOURCE_RUN_FIRM = (
+    "Gebührenannahme: Gebührenvorgabe der Firma, festgehalten im aktuellen Empfehlungslauf "
+    "(wie im Kostenausweis), nicht mandatsspezifisch vereinbart."
+)
 NOTICE_FEE_SOURCE_FIRM = (
-    "Gebührenannahme: aktuelle Gebührenvereinbarung der Firma, nicht mandatsspezifisch "
+    "Gebührenannahme: aktuelle Gebührenvorgabe der Firma, nicht mandatsspezifisch vereinbart "
     "(für dieses Mandat liegt kein Empfehlungslauf zur aktuellen Strategie vor)."
 )
 # H-318a F-1: Soll-Allokation ohne Lauf -- ihre gespeicherte Kostenbasis.
 NOTICE_FEE_SOURCE_STRATEGY = (
-    "Gebührenannahme: Gebührenvereinbarung bei der Berechnung dieser Strategie, nicht "
-    "mandatsspezifisch (für dieses Mandat liegt kein Empfehlungslauf zur aktuellen Strategie vor)."
+    "Gebührenannahme: Gebührenvorgabe der Firma bei der Berechnung dieser Strategie, nicht "
+    "mandatsspezifisch vereinbart (für dieses Mandat liegt kein Empfehlungslauf zur aktuellen "
+    "Strategie vor)."
+)
+# fee6: ohne gespeicherte Herkunft (aeltere Ergebnisse) weder Mandat noch Firma.
+NOTICE_FEE_SOURCE_UNDOCUMENTED = (
+    "Gebührenannahme: Herkunft nicht dokumentiert; ob die Sätze mit diesem Mandat "
+    "vereinbart sind, ist nicht belegt."
+)
+# fee6b: gespeicherte Strategie-Kostenbasis, belegt auf der Vereinbarung dieses Mandats.
+NOTICE_FEE_SOURCE_STRATEGY_MANDATE = (
+    "Gebührenannahme: Gebührenvereinbarung dieses Mandats, auf der die gespeicherte "
+    "Kostenbasis dieser Strategie beruht (wie in der Prognose)."
 )
 FEE_SOURCE_NOTICES = {
     "mandate_recommendation_run": NOTICE_FEE_SOURCE_MANDATE,
+    "strategy_cost_basis_mandate_agreement": NOTICE_FEE_SOURCE_STRATEGY_MANDATE,
+    "recommendation_run_firm_policy": NOTICE_FEE_SOURCE_RUN_FIRM,
     "firm_current_policy": NOTICE_FEE_SOURCE_FIRM,
     "strategy_cost_basis": NOTICE_FEE_SOURCE_STRATEGY,
 }
+# fee6d (H-311 WM-13): Umfang des Kostenausweises -- die Gebuehren nennen die
+# belegte Herkunft des Laufs (core.fee_agreement.recommendation_run_fee_origin),
+# nie fest «gemäss Gebührenvereinbarung». Dieselben Saetze rendern PDF
+# (services/pdf/components/kostenausweis.py) und Reporting (Kostenausweis.tsx,
+# Text vom Server; Rueckfall ohne Serverfeld = unbelegt, Gleichheit per Test).
+COST_SCOPE_FEES_UNDOCUMENTED = "Gebühren (Herkunft nicht dokumentiert)"
+COST_SCOPE_INCLUDED_TEMPLATE = (
+    "Enthalten: {fees}, Produktkosten (TER), geschätzte Transaktionskosten der Umsetzung "
+    "und MWST, soweit ausgewiesen."
+)
+# Rueckfall des Reporting ohne Serverfeld: nennt keine Herkunft (der React-
+# Kanal behauptet selbst keine, fee6c); PDF ohne Feld: unbelegt.
+COST_SCOPE_INCLUDED_NO_ORIGIN = (  # = COST_SCOPE_INCLUDED_TEMPLATE mit «Gebühren» (Test)
+    "Enthalten: Gebühren, Produktkosten (TER), geschätzte Transaktionskosten der Umsetzung "
+    "und MWST, soweit ausgewiesen."
+)
+COST_SCOPE_NOT_CAPTURED = (
+    "Nicht erfasst: Ausgabe- und Rücknahmekommissionen, Ausstiegs- und "
+    "Saldierungskosten, Performance Fees, produktinterne Transaktionskosten "
+    "ausserhalb der TER und Kosten späteren Rebalancings."
+)
+
+
+def cost_scope_included(origin: str | None) -> str:
+    """«Enthalten: Gebühren gemäss Vereinbarung|Firmenvorgabe, …» bzw.
+    «Gebühren (Herkunft nicht dokumentiert)» fuer jede andere Herkunft."""
+    lead = FEE_ORIGIN_LEADS.get(str(origin or ""))
+    fees = f"Gebühren {lead}" if lead else COST_SCOPE_FEES_UNDOCUMENTED
+    return COST_SCOPE_INCLUDED_TEMPLATE.format(fees=fees)
+
+
 NOTICE_BENCHMARK_GROSS = "Benchmark vor Gebühren (brutto)."
 # H-318a F-2 (TER-Teil): die Standardreihen sind Kurse boersengehandelter
 # Indexfonds (services/market_data/annual_returns_backfill.py); deren Fondskosten
@@ -731,9 +782,11 @@ def fund_cost_basis(series: list | tuple | None) -> str | None:
 
 def strategy_basis_short(fee_bps, fee_basis, fee_source=None) -> str:
     """Kostenbasis der SOLL-Reihe fuer Spaltenkopf und Legende (C305-01: nach
-    Herkunft, nicht nach Satz) -- PDF, App und API gleich."""
-    if is_agreed_origin(fee_origin(fee_basis, fee_source)):
-        return "nach Gebühren gemäss Vereinbarung"
+    Herkunft, nicht nach Satz) -- PDF, App und API gleich (fee6: «gemäss
+    Vereinbarung» nur beim Mandat)."""
+    origin = fee_origin(fee_basis, fee_source)
+    if deducts_agreement_fee(origin):
+        return with_fee_origin("nach Gebühren", origin)
     return "nach angenommener Gebühr" if int(fee_bps or 0) > 0 else "vor Gebühren"
 
 
@@ -941,10 +994,28 @@ FEE_ORIGIN_AGREED_MANDATE = "agreed_mandate"
 FEE_ORIGIN_FIRM_POLICY = "firm_policy_not_mandate_specific"
 FEE_ORIGIN_ASSUMED = "assumed_user_input"
 FEE_ORIGIN_NONE = "none"
+# fee6 (H-353 Befund 1): Vereinbarung abgezogen, Herkunft aber nicht belegt
+# (Ergebnis ohne ``fee_source``) -- netto, Text «Herkunft nicht dokumentiert».
+FEE_ORIGIN_UNDOCUMENTED = "agreement_origin_undocumented"
+# Herkunft je ``fee_source`` (services.backtest_data.FEE_SOURCE_*): nur der Lauf
+# des Mandats belegt eine Mandatsvereinbarung.
+_FEE_SOURCES_FIRM = ("firm_current_policy", "strategy_cost_basis", "recommendation_run_firm_policy")  # fee6d: Lauf mit Policy-Kopie
+# Spiegel von core.fee_agreement.FEE_ORIGIN_LEADS / FORECAST_ORIGIN_UNDOCUMENTED /
+# with_fee_origin (beide reine Blaetter; Gleichheit per Test
+# tests/test_fee6_fee_origin_channels.py).
+FEE_ORIGIN_LEADS = {
+    FEE_ORIGIN_AGREED_MANDATE: "gemäss Vereinbarung",
+    FEE_ORIGIN_FIRM_POLICY: "gemäss Firmenvorgabe",
+}
+FEE_ORIGIN_UNDOCUMENTED_TEXT = "Herkunft nicht dokumentiert"
 COST_BASIS_NET = "net"
 COST_BASIS_ASSUMED = "assumed"
 COST_BASIS_GROSS = "gross"
 _FEE_SOURCE_MANDATE_RUN = "mandate_recommendation_run"
+# fee6b: gespeicherte Strategie-Kostenbasis, am Datensatz dieses Mandats belegt
+# (services.backtest_data.FEE_SOURCE_STRATEGY_BASIS_MANDATE; Entscheidung in
+# core.fee_agreement.strategy_cost_basis_origin, wie die Prognose).
+_FEE_SOURCES_MANDATE = (_FEE_SOURCE_MANDATE_RUN, "strategy_cost_basis_mandate_agreement")
 # MWST (Koordinator 24.12.): die Saetze der Vereinbarung sind netto exkl.
 # MWST. Ist die Firma steuerpflichtig mit bekanntem Satz, zieht der Backtest
 # wie Prognose und Kostenausweis Satz x (1 + MWST) ab (Status ``included``);
@@ -990,11 +1061,20 @@ def agreed_fee_label(annual_bps: int, vat_status: str | None, vat_rate_bps: int 
     return text
 
 
+def with_fee_origin(text, origin) -> str:
+    """= core.fee_agreement.with_fee_origin (Spiegel, siehe oben)."""
+    lead = FEE_ORIGIN_LEADS.get(str(origin or ""))
+    return f"{text} {lead}" if lead else f"{text}, {FEE_ORIGIN_UNDOCUMENTED_TEXT}"
+
+
 def fee_origin(fee_basis: str | None, fee_source: str | None = None) -> str:
-    """Herkunft der Strategie-Kosten. Ohne Quellangabe (aeltere Ergebnisse)
-    gilt eine Vereinbarung ehrlich als «nicht mandatsspezifisch»."""
+    """Herkunft der Strategie-Kosten. fee6: Mandat nur mit dem Lauf des
+    Mandats, Firma nur mit belegter Firmenquelle; ohne Quellangabe (aeltere
+    Ergebnisse) «Herkunft nicht dokumentiert», nie «gemäss Vereinbarung»."""
     if fee_basis == FEE_BASIS_AGREEMENT:
-        return FEE_ORIGIN_AGREED_MANDATE if fee_source == _FEE_SOURCE_MANDATE_RUN else FEE_ORIGIN_FIRM_POLICY
+        if fee_source in _FEE_SOURCES_MANDATE:
+            return FEE_ORIGIN_AGREED_MANDATE
+        return FEE_ORIGIN_FIRM_POLICY if fee_source in _FEE_SOURCES_FIRM else FEE_ORIGIN_UNDOCUMENTED
     if fee_basis == FEE_BASIS_USER_INPUT:
         return FEE_ORIGIN_ASSUMED
     return FEE_ORIGIN_NONE
@@ -1007,7 +1087,7 @@ def benchmark_fee_origin(benchmark_fee_bps: object) -> str:
 
 def cost_basis_for_origin(origin: str | None) -> str:
     """Alt-Feld ``cost_basis``: «net» nur mit Vereinbarung."""
-    if origin in (FEE_ORIGIN_AGREED_MANDATE, FEE_ORIGIN_FIRM_POLICY):
+    if deducts_agreement_fee(origin):
         return COST_BASIS_NET
     if origin == FEE_ORIGIN_ASSUMED:
         return COST_BASIS_ASSUMED
@@ -1015,13 +1095,21 @@ def cost_basis_for_origin(origin: str | None) -> str:
 
 
 def is_agreed_origin(origin: str | None) -> bool:
-    return origin in (FEE_ORIGIN_AGREED_MANDATE, FEE_ORIGIN_FIRM_POLICY)
+    """fee6: wahr NUR fuer die dokumentierte Mandatsvereinbarung -- die einzige
+    Herkunft, die «gemäss Vereinbarung» tragen darf."""
+    return origin == FEE_ORIGIN_AGREED_MANDATE
 
 
-# C305-01: vereinbarter Nullsatz -- netto, ohne Kostenvergleich (netto = brutto).
+def deducts_agreement_fee(origin: str | None) -> bool:
+    """Netto aus einer Gebuehrenvereinbarung bzw. -vorgabe abgezogen (Mandat,
+    Firma oder Herkunft nicht dokumentiert) -- Rechenbasis, keine Textaussage."""
+    return origin in (FEE_ORIGIN_AGREED_MANDATE, FEE_ORIGIN_FIRM_POLICY, FEE_ORIGIN_UNDOCUMENTED)
+
+
+# C305-01: Nullsatz aus der Vereinbarung -- netto, ohne Kostenvergleich (netto = brutto).
 NOTICE_NET_AGREEMENT_ZERO = (
-    "Wertentwicklung nach Gebühren gemäss Vereinbarung (0.00 % p.a.); vereinbart ist "
-    "kein jährlicher Satz, die Wertentwicklung netto entspricht der vor Gebühren."
+    "Wertentwicklung {basis} (0.00 % p.a.); ohne jährlichen Satz entspricht die "
+    "Wertentwicklung netto der vor Gebühren."
 )
 
 NOTICE_KEYS = ("simulated", "past_performance", "costs", "currency", "return_basis",
@@ -1590,14 +1678,17 @@ def required_notices(
     fund = fund_cost_basis(data_source_series)  # H-318a F-2
     # C305-01: der Text folgt der Herkunft (``fee_origin``), nicht dem Satz --
     # ein vereinbarter Nullsatz ist «nach Gebühren gemäss Vereinbarung (0.00 %)».
-    if is_agreed_origin(fee_origin(fee_basis, fee_source)):
+    origin = fee_origin(fee_basis, fee_source)
+    if deducts_agreement_fee(origin):
+        basis = with_fee_origin("nach Gebühren", origin)  # fee6
         fee_text = f"{fee_label} p.a." if fee_label else None
         if fee_label and fee_bps is not None:
             # MWST wie Prognose/Kostenausweis (Satz x (1 + MWST)), gleiche Form.
             fee_text = agreed_fee_label(int(fee_bps), fee_vat_status, fee_vat_rate_bps)
         if fee_text and fee_schedule:
             fee_text = NOTICE_FEE_SCHEDULE_RATE_PREFIX + fee_text
-        costs = NOTICE_NET_AGREEMENT.format(fee=fee_text) if fee_text else NOTICE_NET_AGREEMENT_ZERO
+        costs = (NOTICE_NET_AGREEMENT.format(basis=basis, fee=fee_text) if fee_text
+                 else NOTICE_NET_AGREEMENT_ZERO.format(basis=basis))
         if fee_text and fee_vat_status in FEE_VAT_NOTES:
             costs += " " + FEE_VAT_NOTES[fee_vat_status]
         if fee_components:
@@ -1607,8 +1698,8 @@ def required_notices(
         elif fund in (FUND_BASIS_FUNDS, FUND_BASIS_MIXED):
             costs += " " + product_cost_sentence(fund)
         # H-306 Rest 6: Herkunft der Vereinbarung; ohne Angabe (aeltere
-        # Ergebnisse) ehrlich «nicht mandatsspezifisch».
-        costs += " " + FEE_SOURCE_NOTICES.get(str(fee_source or ""), NOTICE_FEE_SOURCE_FIRM)
+        # Ergebnisse) fee6: «Herkunft nicht dokumentiert».
+        costs += " " + FEE_SOURCE_NOTICES.get(str(fee_source or ""), NOTICE_FEE_SOURCE_UNDOCUMENTED)
     else:
         costs = NOTICE_ASSUMED_COSTS.format(fee=fee_label) if fee_label else NOTICE_GROSS
         if fund in (FUND_BASIS_FUNDS, FUND_BASIS_MIXED):
@@ -1616,7 +1707,7 @@ def required_notices(
     if benchmark_present:
         costs += " " + (NOTICE_BENCHMARK_ASSUMED.format(fee=benchmark_fee_label) if benchmark_fee_label
                         else NOTICE_BENCHMARK_FUNDS if fund == FUND_BASIS_FUNDS else NOTICE_BENCHMARK_GROSS)
-    if fee_schedule and fee_label and is_agreed_origin(fee_origin(fee_basis, fee_source)):
+    if fee_schedule and fee_label and deducts_agreement_fee(origin):
         costs += " " + (NOTICE_FEE_SCHEDULE_DEDUCTION_DAILY if str(resolution_used or "annual") == "daily"
                         else NOTICE_FEE_SCHEDULE_DEDUCTION)
         if benchmark_present and benchmark_fee_label:
@@ -2816,8 +2907,8 @@ FEE_SCHEDULE_FORECAST_MINIMUM_TEXT = "Bei sinkendem Vermögen wirkt die Mindestg
 # H-324 P2-3: Strategie mit Staffel vor deren Abbildung gespeichert bzw.
 # Vereinbarung seither geaendert -> brutto mit Grund.
 BACKTEST_FEE_SCHEDULE_NOT_MODELLED_TEXT = (
-    "Gebührenstaffel vereinbart, aber die Kostenbasis der Strategie bildet sie nicht ab "
-    "(Strategie vor der Staffel berechnet oder Vereinbarung seither geändert): Backtest vor "
+    "Gebührenstaffel erfasst, aber die Kostenbasis der Strategie bildet sie nicht ab "
+    "(Strategie vor der Staffel berechnet oder Gebührenbasis seither geändert): Backtest vor "
     "Gebühren, kein linearer Ersatzsatz. Strategie neu berechnen."
 )
 # H-324 P1-1 (b): die Staffel wirkt im Backtest auf das Pfadvermoegen.
@@ -2834,7 +2925,7 @@ BACKTEST_FEE_SCHEDULE_APPLIED_DAILY_TEXT = (
 # H-329 N1: Staffel in anderer Waehrung als die Referenzwaehrung des Mandats --
 # keine stille Umrechnung, fail-closed in jedem Kanal.
 FEE_SCHEDULE_CURRENCY_MISMATCH_TEXT = (
-    "Die Gebührenstaffel ist in {schedule} vereinbart, die Referenzwährung dieses Mandats ist "
+    "Die Gebührenstaffel ist in {schedule} erfasst, die Referenzwährung dieses Mandats ist "
     "{mandate}. Schwellen, Mindest- und Pauschalgebühr werden nicht umgerechnet; die Staffel ist "
     "hier nicht abgebildet."
 )
@@ -2846,13 +2937,13 @@ BACKTEST_HEAD_FEE_SCHEDULE_CURRENCY_TEXT = (
 # Spiegel des Leaf-Texts core.fee_agreement.FEE_SCHEDULE_CURRENCY_MISMATCH_WHY
 # (Prognose-/A/B-Kostenbasis «vor Mandatsgebühren (…)»; Gleichheit per Test).
 FEE_SCHEDULE_CURRENCY_MISMATCH_WHY_TEXT = (
-    "Gebührenstaffel in {schedule} vereinbart, Referenzwährung des Mandats {mandate}; nicht umgerechnet"
+    "Gebührenstaffel in {schedule} erfasst, Referenzwährung des Mandats {mandate}; nicht umgerechnet"
 )
 COST_DISCLOSURE_FEE_SCHEDULE_CURRENCY_TEXT = (
     FEE_SCHEDULE_CURRENCY_MISMATCH_TEXT + " Der Kostenausweis wird nicht mit einer angenommenen "
-    "Gebühr berechnet – Gebührenstaffel in der Referenzwährung des Mandats vereinbaren."
+    "Gebühr berechnet – Gebührenstaffel in der Referenzwährung des Mandats erfassen."
 )
 BACKTEST_FEE_SCHEDULE_INDEX_TEXT = (
-    "Gebührenstaffel vereinbart, aber ohne Startbetrag (indexierte Darstellung) nicht anwendbar: "
+    "Gebührenstaffel erfasst, aber ohne Startbetrag (indexierte Darstellung) nicht anwendbar: "
     "Backtest vor Gebühren."
 )

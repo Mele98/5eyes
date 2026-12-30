@@ -283,7 +283,7 @@ def test_cost_disclosure_refuses_a_schedule_in_another_currency():
     with pytest.raises(CostDisclosureDomainError) as exc:
         _cd("EUR", None)
     assert exc.value.reason_code == MISMATCH
-    assert "in CHF vereinbart, die Referenzwährung dieses Mandats ist EUR" in str(exc.value)
+    assert "in CHF erfasst, die Referenzwährung dieses Mandats ist EUR" in str(exc.value)
 
 
 def test_cost_disclosure_with_eur_schedule_names_eur():
@@ -316,7 +316,7 @@ def test_cost_disclosure_run_path_is_pending_with_the_reason(db_session):  # noq
     result = build_cost_disclosure_for_run(s, mandate, run)
     assert result["pending_reason_code"] == MISMATCH
     assert result["is_complete"] is False
-    assert any("in CHF vereinbart, die Referenzwährung dieses Mandats ist EUR" in w for w in result["warnings"])
+    assert any("in CHF erfasst, die Referenzwährung dieses Mandats ist EUR" in w for w in result["warnings"])
 
 
 # ── N2: keine ableitbare Netto-Differenz gegen eine Brutto-Benchmark ────────

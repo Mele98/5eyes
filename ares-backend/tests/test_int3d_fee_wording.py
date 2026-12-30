@@ -46,7 +46,7 @@ def test_backtest_and_forecast_state_the_rate_in_the_same_form(sf, tenant, vat, 
     _firm_fee(sf, 100, 20)
     _tenant_vat(sf, *tenant)
     costs = _costs(_run(sf, mid, start_year=2015, end_year=2024, production_mode=False)["required_notices"])
-    assert f"Wertentwicklung nach Gebühren gemäss Vereinbarung ({expected});" in costs, costs
+    assert f"Wertentwicklung nach Gebühren gemäss Firmenvorgabe ({expected});" in costs, costs  # fee6: Firma
     assert "ohne MWST p.a." not in costs and "% zzgl." not in costs.replace("% p.a. zzgl.", "")
     # Satz zum MWST-Status wortgleich wie die Prognose (auch «nicht pflichtig»).
     vat_sentence = basis["note"].split("(SOLL und IST gleich, wie im Kostenausweis). ")[1]
@@ -149,7 +149,7 @@ def test_pdf_shows_convention_and_word_order(sf):  # noqa: F811
                          base_currency="CHF")
         pdf = ReportLabRenderer().render_backtest(ctx, data)
     flat = " ".join("\n".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(pdf)).pages).split())
-    assert "Wertentwicklung nach Gebühren gemäss Vereinbarung (1.20 % p.a. ohne MWST);" in flat
+    assert "Wertentwicklung nach Gebühren gemäss Firmenvorgabe (1.20 % p.a. ohne MWST);" in flat  # fee6: Firma
     assert "Abgezogen: Beratungsgebühr 1.00 %, Depot-/Verwahrgebühr 0.20 % p.a.;" in flat
     assert "Die Reihe netto zieht" not in flat  # H-314 W4-2: keine Wiederholung
     assert "ohne MWST p.a." not in flat
