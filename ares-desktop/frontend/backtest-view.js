@@ -11,7 +11,9 @@ function btFormatValue(rappen, data){
 }
 function btStartMeta(data){
   if(btIsIndex(data)) return 'Startwert: <b>Index = 100</b> (kein Beratungsvermögen ermittelbar, ohne Betrag)';
-  return 'Startkapital: <b>' + escapeHtml(btFormatValue(data.initial_value_rappen, data)) + '</b>';
+  // W4h4 (A1188-13): investierte Basis ohne Reserve ausserhalb der Strategie (Text vom Server).
+  return 'Startkapital: <b>' + escapeHtml(btFormatValue(data.initial_value_rappen, data)) + '</b>'
+    + (data.invested_basis_text ? ' – ' + escapeHtml(data.invested_basis_text) : '');
 }
 function btWealthTitle(data){
   var el = document.getElementById('bt-wealth-title');

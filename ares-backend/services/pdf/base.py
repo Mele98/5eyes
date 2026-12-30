@@ -815,6 +815,11 @@ class BacktestData:
     # H-306 AUD-BT-08: ``"index"`` = ohne ermittelbares Beratungsvermoegen auf
     # Start = 100 indexiert (BT-17); dann zeigt das PDF keinen Waehrungsbetrag.
     value_basis: str = "amount"
+    # W4h4 (A1188-13): Startkapital = investiertes Vermoegen (Strategiebasis);
+    # Beratungsvermoegen/Reserve fuer Kopf und Basissatz (None/0 = wie bisher).
+    advisory_wealth_rappen: int | None = None
+    external_reserve_rappen: int = 0
+    invested_basis_text: str | None = None
     soll_weights_bps: Mapping[str, int] = field(default_factory=dict)
     start_year: int | None = None
     end_year: int | None = None
