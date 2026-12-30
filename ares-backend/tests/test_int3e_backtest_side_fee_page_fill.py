@@ -57,5 +57,5 @@ def test_main_page_carries_the_wealth_chart_and_metrics_follow_on_page_3(sf, ben
     # Kennzahlen vor/nach Gebuehren und die Tabelle Brutto/netto als Einheit.
     assert "Kennzahlen" in charts and "Brutto und netto nach Kosten" in charts, \
         "Kennzahlen allein auf einer Folgeseite"
-    assert any("Drawdown-Verlauf" in p for p in pages[2:4])
+    assert any("Rückgang vom Höchststand" in p for p in pages[2:4])  # pk69c
     assert len(pages) == 5

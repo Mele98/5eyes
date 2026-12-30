@@ -131,6 +131,6 @@ def test_section_titles_stay_with_their_content(sf):  # noqa: F811
         pdf = ReportLabRenderer().render_backtest(ctx, data)
     pages = [" ".join((p.extract_text() or "").split()) for p in PdfReader(io.BytesIO(pdf)).pages]
     for title, body in (("Brutto und netto nach Kosten", "Endwert brutto"),
-                        ("Drawdown-Verlauf", "SOLL-Strategie")):
+                        ("Rückgang vom Höchststand", "SOLL-Strategie")):  # pk69c
         page = next(p for p in pages if title in p)
         assert body in page[page.index(title):], title

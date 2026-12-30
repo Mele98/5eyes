@@ -176,7 +176,9 @@ def test_label_geometry_helpers():
 
 def test_fan_height_stays_85_mm_in_the_report():
     source = (BACKEND / "services" / "pdf" / "documents" / "advisory_report.py").read_text(encoding="utf-8")
-    assert "height_mm=FAN_HEIGHT_MM)" in source and "FAN_HEIGHT_WITH_LONGEVITY_MM" not in source
+    # pk69c: Breite = Rahmenbreite (F11), Hoehe unveraendert FAN_HEIGHT_MM.
+    assert "height_mm=FAN_HEIGHT_MM,\n                                   width_mm=inner_width / mm)" in source
+    assert "FAN_HEIGHT_WITH_LONGEVITY_MM" not in source
 
 
 # ------------------------------------------------------------- N2 ----------

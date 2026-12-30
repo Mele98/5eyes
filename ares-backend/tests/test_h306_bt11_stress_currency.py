@@ -32,11 +32,11 @@ def _full_note(note: str) -> str:
     # Sekundaerquellen, Erholungsdefinition) -- eine Quelle fuer alle Kanaele.
     # H-317b: gegliedert («Was gezeigt wird», «Datengrundlage», «Wechselkurse»,
     # «Grenzen»); flache Tageskurse tragen jedes Szenario (Quelle: Tagesreihe).
-    from core.customer_terms import STRESS_NOTE_BULLET, stress_note
+    from core.customer_terms import STRESS_NOTE_BULLET, stress_note, stress_scenario_name
     from core.stress_catalog import STRESS_CATALOG, STRESS_CATALOG_CURRENCY, STRESS_CATALOG_PROXY_NAMES
 
     full = stress_note("EUR", STRESS_CATALOG_CURRENCY, STRESS_CATALOG, STRESS_CATALOG_PROXY_NAMES, (),
-                       [(sc["label"], "daily") for sc in STRESS_CATALOG])
+                       [(stress_scenario_name(sc), "daily") for sc in STRESS_CATALOG])  # pk69c
     assert full.startswith("Was gezeigt wird\n" + STRESS_NOTE_BULLET + note + "\n")
     return full
 

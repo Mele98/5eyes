@@ -810,7 +810,8 @@ def test_pdf_shows_server_converted_amounts_with_currency_and_basis(session_fact
     # H-350 P3-4: Datum im Schweizer Format.
     assert "Bewertungsstand" in text and swiss_date_text(wealth["valuation_as_of"]) in text
     assert re.fullmatch(r"\d{2}\.\d{2}\.\d{4}", swiss_date_text(wealth["valuation_as_of"]))
-    assert wealth["fx_basis_hash"][:12] in text.replace(" ", "")
+    # pk69c (Koordinator): kein Hash der Kursbasis im Kunden-PDF (steht im Snapshot).
+    assert wealth["fx_basis_hash"][:12] not in text.replace(" ", "")
 
 
 # ── Nachtrag 1 (Pruefrunde 4a4a6fce, N-909-01..10) ───────────────────────────
