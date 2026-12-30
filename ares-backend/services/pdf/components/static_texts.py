@@ -279,6 +279,29 @@ _INVESTITIONSANSATZ_GARANTIE = (
 )
 
 
+# pk69d (H-363 W-1, wie C-H355-05): «vereinbarte Strategie/Bandbreiten» und
+# «dem mit Ihnen abgeschlossenen Vertrag» nur mit Vertragsnachweis des Mandats
+# (recommendation_release_gate.contract_concluded_at, ctx.contract_concluded);
+# sonst «dieser Strategie» bzw. «den Bandbreiten dieser Strategie». Die einzige
+# Weiche fuer diese Woerter in Strategie-Texten (Waechter in test_pk69c).
+_PRE_CONTRACT_WORDING: tuple[tuple[str, str], ...] = (
+    ("der vereinbarten Strategie", "dieser Strategie"),
+    ("vereinbarten Bandbreiten", "Bandbreiten dieser Strategie"),
+    ("richtet sich nach dem mit Ihnen abgeschlossenen Vertrag",
+     "richtet sich nach dem Vertrag, sobald er abgeschlossen ist"),
+    ("massgebend ist Ihr Vertrag", "massgebend ist der Vertrag, sobald er abgeschlossen ist"),
+)
+
+
+def contract_wording(text: str, contract_concluded: bool) -> str:
+    """Vertragswortlaut nur mit Nachweis; ohne Nachweis die neutrale Form."""
+    if contract_concluded:
+        return text
+    for agreed, neutral in _PRE_CONTRACT_WORDING:
+        text = text.replace(agreed, neutral)
+    return text
+
+
 def optimization_text(
     state: str | None, *, objective_label: str | None = None, objective_mode: str | None = None,
 ) -> str:
@@ -300,10 +323,11 @@ def investitionsansatz_paragraphs(
     optimization_state: str | None = None,
     objective_label: str | None = None,
     objective_mode: str | None = None,
+    contract_concluded: bool = False,
 ) -> list[str]:
     """Investitionsansatz des Laufs (H-327/H-331): Kostenbasis wie im Glossar,
     Herleitung wie gespeichert, Strategietreue und Ueberpruefung je
-    Mandatstyp."""
+    Mandatstyp. pk69d: «vereinbart» nur mit Vertragsnachweis (``contract_wording``)."""
     if cost_basis_status == "net_of_mandate_fees":
         kosten = _kosten_net(fee_origin)
     else:
@@ -327,13 +351,13 @@ def investitionsansatz_paragraphs(
         ueberpruefung = _INVESTITIONSANSATZ_UEBERPRUEFUNG_SERVICE
     else:
         ueberpruefung = _INVESTITIONSANSATZ_UEBERPRUEFUNG_UNKNOWN
-    return [
+    return [contract_wording(text, contract_concluded) for text in (
         with_reference_currency(_INVESTITIONSANSATZ_ZIEL, currency),
         herleitung,
         _INVESTITIONSANSATZ_STRATEGIETREUE.get(key, _INVESTITIONSANSATZ_STRATEGIETREUE_OTHER),
         ueberpruefung,
         _INVESTITIONSANSATZ_GARANTIE,
-    ]
+    )]
 
 
 
@@ -458,11 +482,11 @@ def zusammenfassung_paragraphs(mandate_type: str | None = None, *,
         sub = _ZUSAMMENFASSUNG_SUBKLASSEN_PRE_CONTRACT[key]
     else:
         sub = _ZUSAMMENFASSUNG_SUBKLASSEN.get(key or "", _ZUSAMMENFASSUNG_SUBKLASSEN_UNKNOWN_PRE_CONTRACT)
-    return [
+    return [contract_wording(text, contract_concluded) for text in (
         _ZUSAMMENFASSUNG_BASIS,
         " ".join(p for p in (_ZUSAMMENFASSUNG_ZIELWERTE, _ZUSAMMENFASSUNG_UMSETZUNG.get(key or "")) if p),
         sub,
-    ]
+    )]
 
 # H-310c (Glossar): die CAGR-Definition folgt der Kostenbasis des Laufs --
 # netto nur mit abgezogenen Mandatsgebuehren, sonst «vor Mandatsgebühren».

@@ -168,7 +168,8 @@ def _make_structure_description(data: AnlagestrategieData):
             f"Hauptanlageklassen. Den grössten Anteil bildet "
             f"{asset_class_label(lead_bucket)} mit {lead_text}. "
             "Die Zielquote markiert den strategischen Mittelpunkt; Min/Max "
-            "definieren den vereinbarten Handlungskorridor. Bewegungen innerhalb "
+            # pk69d (H-363 W-1): ohne behauptete Vereinbarung -- der Korridor gehoert zur Strategie.
+            "definieren den Handlungskorridor der Strategie. Bewegungen innerhalb "
             "dieses Korridors sind kein automatisches Handelssignal."
         )
     table_width = PAGE_SIZE[0] - 24 * mm

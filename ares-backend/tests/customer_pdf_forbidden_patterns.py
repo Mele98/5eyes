@@ -86,6 +86,13 @@ CONTRACT_CLAIM_PATTERNS: tuple[tuple[str, str, str], ...] = (
     ("part-of-mandate", r"Bestandteil des \w*auftrags", "Vertragsbestandteil ohne Vertragsnachweis"),
     ("concluded-contract", r"mit Ihnen abgeschlossenen Vertrag", "abgeschlossener Vertrag ohne Nachweis"),
     ("within-mandate", r"im Rahmen des \w*auftrags", "bestehender Auftrag ohne Vertragsnachweis"),
+    # pk69d (H-363 W-1): «vereinbart*» nur ueber die Weiche static_texts.contract_wording.
+    # Ausgenommen: die Bedingung «nur, wenn sie gesondert vereinbart ist», «noch nicht
+    # vereinbart» und die dokumentierte Bandbreiten-Abweichung (eigener Nachweis je
+    # Abweichung, components/band_deviation.py: «eine Bandbreite vereinbart»/«Vereinbarte Bandbreite»).
+    ("your-contract", r"massgebend ist Ihr Vertrag", "bestehender Vertrag ohne Nachweis"),
+    ("agreed", r"(?<!gesondert )(?<!nicht )(?<!eine Bandbreite )\b[Vv]ereinbart\w*(?! Bandbreite\b)",
+     "«vereinbart» ohne Vertragsnachweis"),
 )
 
 _COMPILED = tuple((name, re.compile(pattern), why) for name, pattern, why in CUSTOMER_PDF_FORBIDDEN_PATTERNS)
