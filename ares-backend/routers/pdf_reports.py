@@ -55,6 +55,7 @@ from core.customer_terms import (
     READONLY_VIEW_MODE,
     cost_display_amounts,
     normalize_mode,
+    swiss_date_text,
 )
 from services.document_archive import (
     archive_generated_pdf,
@@ -68,6 +69,7 @@ from services.portfolio_engine_payload import ESG_CUSTOMER_CLAIM_LABELS, run_ter
 from services.depot_check import fixed_reserve_notes, wealth_basis_breakdown
 from services.portfolio_data_release_gate import holdings_age_note, mark_stale_external_values
 from services.recommendation_release_gate import (
+    contract_concluded_at,
     firm_display_name,
     assert_run_evidence as _assert_run_evidence,
     assert_sustainability_preference_floor as _assert_floor,
@@ -248,6 +250,8 @@ def _build_pdf_context(mandate: Mandate, current_user: User, db: Session, *,
         base_currency=base_currency,
         mandate_type=getattr(mandate, "mandate_type", None),
         jurisdiction=resolve_pdf_jurisdiction(mandate),
+        # pk69c: Vertragswortlaut der Rechtlichen Hinweise nur mit Nachweis.
+        contract_concluded=bool(contract_concluded_at(db, str(mandate.id))),
         # N-897-12: ohne jede KYC-Bestaetigung als Entwurf vor Vertragsabschluss.
         # ROL-b: Abruf durch "Lesend" -> Ansicht (Vorrang).
         watermark_mode=(READONLY_VIEW_MODE if view_only
@@ -2676,9 +2680,10 @@ def _depot_bank_inducement_lines(state: dict) -> tuple:
         core = ("Zuwendungen der Depotbank: Verzicht des Kunden, Bandbreite "
                 f"{format_bps_as_pct(value.get('range_min_bps'), decimals=2)} bis "
                 f"{format_bps_as_pct(value.get('range_max_bps'), decimals=2)}")
-    validity = f"gültig ab {value.get('valid_from')}"
+    # pk69c: Daten im Schweizer Format (TT.MM.JJJJ).
+    validity = f"gültig ab {swiss_date_text(value.get('valid_from'))}"
     if value.get("valid_until"):
-        validity += f" bis {value.get('valid_until')}"
+        validity += f" bis {swiss_date_text(value.get('valid_until'))}"
     return (f"Depotbank {value.get('depot_bank')}: {core} ({validity}; Beleg {value.get('evidence_reference')}).",)
 
 
@@ -4460,7 +4465,7 @@ def _kundeninformation_cost_parts(db: Session, mandate: Mandate, profile: dict) 
         ))
         note = (
             "Stand des aktuellen Ex-ante-Kostenausweises "
-            f"({str(payload.get('as_of') or '')[:10] or 'ohne Datum'}"
+            f"({swiss_date_text(str(payload.get('as_of') or '')[:10]) or 'ohne Datum'}"
             + ("; vorläufig, Empfehlung noch nicht freigegeben" if payload.get("source_run_status") != "Final" else "")
             + "). Massgebend ist der Kostenausweis."
         )

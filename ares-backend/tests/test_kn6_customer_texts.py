@@ -129,7 +129,7 @@ def test_rendered_customer_pdf_per_basis(suitability, expected, pill):
     if expected != CLAIM:
         assert CLAIM not in text
     # PK-09: Abschnittsnummern laufen fortlaufend (keine feste «19»).
-    assert re.search(r"Sektion \d+ Compliance-Audit", text) and "Sektionen 19-23" not in text
+    assert re.search(r"Sektion \d+ Nachweis der Prüfungen", text) and "Sektionen 19-23" not in text  # pk69c
 
 
 def test_old_rule_would_claim_a_check_for_exempt_clients():
@@ -155,7 +155,7 @@ def test_depotcheck_identity_line_is_stichtag_and_checksum():
         snapshot_id="dps-abcdef0123456789abcdef01", snapshot_hash="0a1b2c3d" + "f" * 56, as_of="2026-10-26",
         holdings_as_of="2026-10-23"))
     # H-306 AUD-DC-07: Bewertungs- und Bestandsstichtag getrennt.
-    assert line == "Datenstand: Bewertungsstichtag 26.10.2026, Bestandsstichtag 23.10.2026, Prüfsumme 0a1b2c3d."
+    assert line == "Datenstand: Bewertungsstichtag 26.10.2026, Bestandsstichtag 23.10.2026."  # pk69c: ohne Prüfsumme
     assert "dps-" not in line and "dca-" not in line and "Snapshot" not in line
 
 

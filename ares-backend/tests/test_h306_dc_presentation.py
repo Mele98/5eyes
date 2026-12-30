@@ -48,7 +48,7 @@ def test_dc07_pdf_prints_holdings_date_and_valuation_date_separately():
         holdings_as_of="2019-01-31",
         holdings_age_note="Der Bestand ist per 31.01.2019 erfasst und damit 2059 Bankarbeitstage alt.",
     )))
-    assert "Bewertungsstichtag 22.12.2026, Bestandsstichtag 31.01.2019, Prüfsumme abcdef01." in flat
+    assert "Bewertungsstichtag 22.12.2026, Bestandsstichtag 31.01.2019." in flat and "Prüfsumme" not in flat  # pk69c
     assert "Bestandsstichtag 22.12.2026" not in flat
     assert "2059 Bankarbeitstage alt" in flat
 

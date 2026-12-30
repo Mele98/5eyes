@@ -232,7 +232,7 @@ def test_h294_free_choice_never_replaces_binding_reference(sf):
     ctx = res["benchmark_context"]
     assert ctx["approval"] == "exploratory" and ctx["label"].startswith("Explorativer Vergleich – frei gewählt")
     assert ctx["binding_reference"] == REF
-    note = "Explorativer Vergleich; verbindliche Referenz bleibt die Hausmatrix-Version 3 (Konservativ), gültig ab 2026-01-01, CHF."
+    note = "Explorativer Vergleich; verbindliche Referenz bleibt die Hausmatrix-Version 3 (Konservativ), gültig ab 01.01.2026, CHF."  # pk69c: TT.MM.JJJJ
     assert ctx["binding_note"] == note and note in res["warnings"]
 
 

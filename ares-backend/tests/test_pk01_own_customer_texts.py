@@ -309,9 +309,9 @@ def test_summary_third_paragraph_follows_the_mandate_type():
     nur der Verwaltungsauftrag erlaubt eigenes Ermessen bei Sub-Anlageklassen."""
     from services.pdf.components import static_texts as st
 
-    vv = st.zusammenfassung_paragraphs("Vermoegensverwaltung")[2]
+    vv = st.zusammenfassung_paragraphs("Vermoegensverwaltung", contract_concluded=True)[2]  # pk69c
     ab = st.zusammenfassung_paragraphs("Anlageberatung")[2]
-    neutral = st.zusammenfassung_paragraphs(None)[2]
+    neutral = st.zusammenfassung_paragraphs(None, contract_concluded=True)[2]
     assert "im Rahmen des Vermögensverwaltungsauftrags" in vv
     assert "nur mit Ihrem Auftrag" in ab and "dürfen wir" not in ab
     assert "nach dem mit Ihnen abgeschlossenen Vertrag" in neutral and "dürfen wir" not in neutral
@@ -394,7 +394,7 @@ def _own_texts() -> list[str]:
              *st.ANLAGEUNIVERSUM_OUTRO, *_all_variants(glossary=False)]
     # Fehlbetrag (P25) und die Kostenbasis-Wendungen der Renditen sind bewusst
     # geteilte Vertragstexte (core.goal_metric_contract, core.fee_agreement).
-    neu = {"Max. Drawdown", "VaR", "Standardabweichung", "Zielerreichung"}
+    neu = {"Maximaler Verlust", "VaR", "Standardabweichung", "Zielerreichung"}
     texts += [text for label, text in st.kennzahlen_definitions(None) if label in neu]
     return texts
 
@@ -801,8 +801,8 @@ def test_glossary_names_what_is_measured():
     from services.pdf.components import static_texts as st
 
     glossary = dict(st.kennzahlen_definitions(None))
-    assert "gerechnet ohne Ein- und Auszahlungen" in glossary["Max. Drawdown"]
-    assert "des Vermögens" not in glossary["Max. Drawdown"]
+    assert "gerechnet ohne Ein- und Auszahlungen" in glossary["Maximaler Verlust"]
+    assert "des Vermögens" not in glossary["Maximaler Verlust"]
     assert "im ersten Jahr" in glossary["VaR"]
     # int4c (#1176 x #1173): Schwelle ohne Anteil der Verlaeufe (Waechter H-340 C-H340-06).
     assert "der 5-%-Wert (5-%-Quantil, eine Schwelle) der simulierten Renditen im ersten Jahr" in glossary["VaR"]
@@ -879,7 +879,7 @@ def test_rendered_backtest_names_no_strategy_parts_and_the_currency_risk():
         assert "Modellrechnungen mit historischen Renditen" in text
         assert "Annahmen zum Erstellungsdatum" not in text
         assert "Annahmen über die künftige Entwicklung" not in text
-        assert "keine Garantie" in text and "Haftung richtet sich nach dem" in text
+        assert "keine Garantie" in text and "Haftung richtet sich nach den gesetzlichen Bestimmungen" in text  # pk69c
         # H-331 N8: Ersatzreihen und Rueckschau statt «aufgeführter» Produkte.
         assert "je Anlageklasse mit einer Ersatzreihe, nicht mit den Produkten einer Umsetzung" in text
         assert "(Index oder ETF)" not in text  # H-335 P3: Art je Reihe nicht belegt

@@ -50,7 +50,7 @@ def test_zero_drawdown_and_var_render_as_zero_percent():
         current_annualized_return_p50_bps=0,
     )
     flat = _flat_text(ReportLabRenderer().render_anlagestrategie(CTX, data))
-    assert "Max. Drawdown 0.00 %" in flat or "MAX. DRAWDOWN 0.00 %" in flat.upper()
+    assert "Maximaler Verlust 0.00 %" in flat or "MAXIMALER VERLUST 0.00 %" in flat.upper()  # pk69c
     assert "VAR 95 % 0.00 %" in flat.upper()
     assert "MEDIAN CAGR 0.00 %" in flat.upper()
 

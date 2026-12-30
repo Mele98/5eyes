@@ -154,7 +154,7 @@ def test_wm01_anlagestrategie_pdf_prints_state_text(state, present, absent):
 def test_wm21_max_drawdown_glossary_says_median():
     from services.pdf.components.static_texts import KENNZAHLEN_DEFINITIONS
 
-    text = _flat(dict(KENNZAHLEN_DEFINITIONS)["Max. Drawdown"])
+    text = _flat(dict(KENNZAHLEN_DEFINITIONS)["Maximaler Verlust"])
     assert "erwarteten grössten" not in text
     assert "Median des grössten simulierten Verlusts" in text
 

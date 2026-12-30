@@ -87,7 +87,7 @@ def integrity_claim_violations(line: str, integrity_verified) -> list[str]:
 ])
 def test_section16_status_follows_integrity_verified(state, expected):
     line = _section16(state)
-    assert f"Prüfsumme {SHORT}" in line, line
+    assert "Prüfsumme" not in line and SHORT not in line, line  # pk69c: nur das Ergebnis
     assert expected in line, line
     assert integrity_claim_violations(line, state) == [], line
     assert INTEGRITY_HASH[:16] not in line
@@ -119,7 +119,7 @@ def test_old_rendering_fails_the_rules():
     assert "hex>=16" in integrity_claim_violations(old, True)
     assert "verifiziert ohne True" in integrity_claim_violations(old, False)
     assert "verifiziert ohne True" in integrity_claim_violations(old, None)
-    new_false = f"INTEGRITÄT Prüfsumme {SHORT} · nicht verifiziert"
+    new_false = "INTEGRITÄT nicht verifiziert"  # pk69c
     assert integrity_claim_violations(new_false, False) == []
 
 
@@ -162,7 +162,7 @@ def test_service_value_reaches_the_pdf():
         payload["beratungsprotokoll"]["latest_entry"] = serialized
         text = _flat(render_advisory_report_pdf_from_payload(payload))
         line = text[text.find("INTEGRIT"):text.find("INTEGRIT") + 120]
-        assert f"Prüfsumme {entry.integrity_hash[:8]}" in line, line
+        assert "Prüfsumme" not in line and entry.integrity_hash[:8] not in line, line  # pk69c
         assert integrity_claim_violations(line, expected) == [], line
         assert entry.integrity_hash[:16] not in text
 

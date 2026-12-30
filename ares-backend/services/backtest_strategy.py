@@ -58,6 +58,9 @@ from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
     BACKTEST_FEE_SCHEDULE_NOT_MODELLED_TEXT,
     BACKTEST_GROUP_GROSS_LABEL,
     BACKTEST_GROUP_NET_LABEL,
+    DRAWDOWN_LABEL_ANNUAL,
+    DRAWDOWN_LABEL_DAILY,
+    swiss_date_text,
     BACKTEST_NO_BENCHMARK_TEXT,
     BACKTEST_NOT_EQUIVALENT_NOT_SHOWN_TEXT,
     BACKTEST_NOT_EQUIVALENT_TABLE_TEXT,
@@ -1436,7 +1439,7 @@ def _finalize_period(
         message = (
             f"Zeitraum zu kurz für Kennzahlen: {full_years} volle Kalenderjahre, mindestens "
             f"{MIN_FULL_YEARS_FOR_METRICS} sind nötig. Es wird nur der Verlauf gezeigt, ohne "
-            "Rendite p.a., Volatilität, Sharpe-Ratio und Drawdown."
+            "Rendite p.a., Volatilität, Sharpe-Ratio und maximalen Verlust."
         )
     result["metrics_status"] = {
         "reason_code": reason_code,
@@ -1459,18 +1462,19 @@ def _finalize_period(
     return result
 
 
-# H-294: Basis des maximalen Verlusts; auf Jahresendwerten heisst er
-# «Jahresend-Drawdown» (nicht «grösster zwischenzeitlicher Verlust»).
+# H-294: Basis des maximalen Verlusts; auf Jahresendwerten nennt er die Basis
+# (nicht «grösster zwischenzeitlicher Verlust»). pk69c: Bezeichnung aus
+# core/customer_terms (eine Quelle mit PDF und Glossar).
 DRAWDOWN_BASIS = {
     "annual": {
         "basis": "year_end",
-        "label": "Jahresend-Drawdown",
+        "label": DRAWDOWN_LABEL_ANNUAL,
         "note": "Maximaler Verlust auf Jahresendwerten; Verluste innerhalb eines Jahres "
                 "sind nicht erfasst und können grösser sein.",
     },
     "daily": {
         "basis": "daily_close",
-        "label": "Maximaler Drawdown (Tageswerte)",
+        "label": DRAWDOWN_LABEL_DAILY,
         "note": "Maximaler Verlust auf täglichen Schlusswerten.",
     },
 }
@@ -2876,7 +2880,7 @@ def _binding_note(reference: Mapping[str, Any]) -> str:
     return (
         "Explorativer Vergleich; verbindliche Referenz bleibt die Hausmatrix-Version "
         f"{reference.get('policy_version')}{f' ({profile})' if profile else ''}, "
-        f"gültig ab {reference.get('valid_from') or '—'}, {reference.get('currency') or '—'}."
+        f"gültig ab {swiss_date_text(reference.get('valid_from')) or '—'}, {reference.get('currency') or '—'}."
     )
 
 

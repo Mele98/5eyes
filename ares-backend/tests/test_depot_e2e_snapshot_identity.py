@@ -170,8 +170,10 @@ def test_pdf_one_click_stores_snapshot_and_analysis_idempotently(session_factory
     text = _pdf_text(first)
     # KN6 / N-917R5-02: Kundentext «Bestandsstichtag + Pruefsumme» (8 Zeichen des
     # Snapshot-Hashes) statt interner Kennungen; beide Abrufe zeigen dieselbe.
-    checksum = f"Prüfsumme {analysis['snapshot_hash'][:8]}."
-    assert checksum in text and "Bestandsstichtag" in text
+    # pk69c: ohne Prüfsumme; beide Abrufe zeigen dieselbe Datenstand-Zeile.
+    checksum = text[text.find("Datenstand:"):text.find(".", text.find("Bestandsstichtag")) + 1]
+    assert checksum.startswith("Datenstand: Bewertungsstichtag") and "Prüfsumme" not in text
+    assert analysis["snapshot_hash"][:8] not in text
     assert analysis["snapshot_id"] not in text and analysis["analysis_snapshot_id"] not in text
     assert "kein Depot erfasst" not in text
     assert checksum in _pdf_text(second)

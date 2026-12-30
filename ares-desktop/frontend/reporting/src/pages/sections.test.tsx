@@ -151,7 +151,8 @@ describe('Section 4: Ausgangslage', () => {
     expect(screen.queryByText('Erfolgs-Wkt. gesamt')).toBeNull();
     expect(screen.getByText('Erw. Volatilität')).toBeInTheDocument();
     expect(screen.getByText('Erw. Rendite')).toBeInTheDocument();
-    expect(screen.getByText('Max. Drawdown')).toBeInTheDocument();
+    expect(screen.getByText('Maximaler Verlust')).toBeInTheDocument();
+    expect(screen.queryByText(/Drawdown/)).toBeNull();
     expect(screen.getByText('VaR 95 %')).toBeInTheDocument();
   });
 
@@ -789,10 +790,10 @@ describe('Section 16: Beratungsprotokoll (U-FINMA-2.3)', () => {
     expect(screen.getByText('Beschlossen')).toBeInTheDocument();
     expect(screen.getByText(/SAA.*Pensionsplanung/)).toBeInTheDocument();
     expect(screen.getByText('Marktrisiko')).toBeInTheDocument();
-    // KN9 / N-931-03: Kurzreferenz (8 Zeichen) statt 16 Zeichen Hash; ohne
+    // KN9 / N-931-03, pk69c: kein Hash und keine «Prüfsumme»; ohne
     // integrity_verified kein "verifiziert".
-    expect(screen.getByText('Prüfsumme aaaaaaaa')).toBeInTheDocument();
-    expect(screen.queryByText(/a{9,}/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Prüfsumme/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/aaaaaaaa/)).not.toBeInTheDocument();
     expect(screen.getByText('nicht geprüft')).toBeInTheDocument();
     expect(screen.queryByText('verifiziert')).not.toBeInTheDocument();
     // KN9 / N-931-02: Anzeigeform statt Rohschlüssel («Persoenlich»).
@@ -837,8 +838,8 @@ describe('Section 16: Beratungsprotokoll (U-FINMA-2.3)', () => {
 
   it('KN9: verifizierter Eintrag zeigt Kurzreferenz + verifiziert, keine Warnung', () => {
     render(withRouter(<Beratungsprotokoll data={kn9Entry({})} mandateId="test-m" onReload={() => {}} />));
-    expect(screen.getByText('Prüfsumme 7ad2dd92')).toBeInTheDocument();
-    expect(screen.queryByText(/7ad2dd92624e33ba/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Prüfsumme/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/7ad2dd92/)).not.toBeInTheDocument();
     expect(screen.getByText('verifiziert')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
@@ -846,7 +847,8 @@ describe('Section 16: Beratungsprotokoll (U-FINMA-2.3)', () => {
   it('KN9 / N-931-01: integrity_verified=false warnt beim Eintrag', () => {
     render(withRouter(<Beratungsprotokoll data={kn9Entry({ integrity_verified: false })} mandateId="test-m" onReload={() => {}} />));
     const alert = screen.getByRole('alert');
-    expect(alert).toHaveTextContent('Prüfsumme passt nicht zum Inhalt.');
+    expect(alert).toHaveTextContent('Eintrag stimmt nicht mit dem gespeicherten Nachweis überein.');
+    expect(alert).not.toHaveTextContent('Prüfsumme');
     expect(alert).toHaveTextContent('nicht als Kunden-PDF erzeugt');
     expect(screen.getByText(/nicht verifiziert – Eintrag verändert oder beschädigt/)).toBeInTheDocument();
     expect(screen.queryByText('verifiziert')).not.toBeInTheDocument();

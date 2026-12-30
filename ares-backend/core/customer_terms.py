@@ -17,7 +17,13 @@ KN7 (H-181-Pruefung, CTO-Nachtrag): zusaetzlich die Kundentexte der
 Geeignetheitspruefung je Pruefgrundlage (``customer_suitability_text``, seit
 KN6; genutzt von Advisory-Report Sektion 19/27 und Beratungsentscheid) und die
 Anzeigeform interner Kennungen in Kunden-PDFs (``short_reference``,
-``customer_reference_text``: UUID/Hash -> 8 Zeichen, «SHA-256» -> «Prüfsumme»).
+``customer_reference_text``: UUID/Hash -> 8 Zeichen, Hash-Angaben «SHA-256 …»
+entfallen, pk69c).
+
+pk69c (Koordinator 29.12.): Kundensprache in allen Kundenkanaelen (PDF,
+Portal, Reporting): «Maximaler Verlust» statt «Max. Drawdown», kein
+«Prüfsumme» (die Dokument-Nr. im Fuss identifiziert das Dokument), Daten als
+TT.MM.JJJJ (``swiss_dates_in_text``), Szenario «Zins- und Aktienrückgang 2022».
 """
 from __future__ import annotations
 
@@ -159,7 +165,25 @@ def customer_reference_text(text) -> str:
             continue
         out.append(value[i])
         i += 1
-    return "".join(out).replace("SHA-256 ", "Prüfsumme ")
+    return swiss_dates_in_text(_drop_hash_parts("".join(out)))
+
+
+def _drop_hash_parts(value: str) -> str:
+    """pk69c: Hash-Angaben («SHA-256 <Wert>», auch in Klammern) entfallen im
+    Kundentext -- keine «Prüfsumme»; die Nummer (z. B. «Nr. …») bleibt."""
+    parts = []
+    for part in value.split(" · "):
+        if part.startswith("SHA-256 "):
+            continue
+        start = part.find(" (SHA-256 ")
+        while start != -1:
+            end = part.find(")", start)
+            if end == -1:
+                break
+            part = part[:start] + part[end + 1:]
+            start = part.find(" (SHA-256 ")
+        parts.append(part)
+    return " · ".join(parts).replace("SHA-256 ", "Nr. ")
 
 
 # CCX P5 (Vertrag §8): jedes Kunden-PDF nennt den versiegelten Beratungsentscheid,
@@ -426,7 +450,11 @@ ADVISORY_STATEMENT_PM_TITLE = "Grundsätze des Portfoliomanagements"
 ADVISORY_BUILDING_BLOCKS_EMPTY_TEXT = "Keine Bausteine erfasst."
 HOME_BIAS_TITLE = "Übergewicht des Heimmarkts"
 #: Kennzahl wie im Glossar «Erläuterungen zu den Kennzahlen» (static_texts).
-MAX_DRAWDOWN_LABEL = "Max. Drawdown"
+#: pk69c: Kundensprache statt Fachwort «Max. Drawdown».
+MAX_DRAWDOWN_LABEL = "Maximaler Verlust"
+#: pk69c: Titel der Pruefungssektion im Kunden-PDF (Berater-Fassung und
+#: Berater-Ansicht behalten «Compliance-Audit»).
+COMPLIANCE_PROOF_TITLE = "Nachweis der Prüfungen"
 
 
 def document_number_text(audit_hash) -> str:
@@ -454,13 +482,46 @@ def swiss_date_text(value) -> str:
     return text
 
 
-def valuation_as_of_text(as_of, fx_basis_hash=None) -> str:
-    """PK-06/CCX-P3: Bewertungsstand mit neutraler Pruefnummer der Kursbasis
-    (erste 12 Zeichen), ohne internes Etikett «FX-Basis». H-350 P3-4: das
-    Datum im Schweizer Format (TT.MM.JJJJ) wie ueberall im Bericht."""
-    text = swiss_date_text(as_of)
-    check = document_check_number_text(fx_basis_hash)
-    return f"{text} · Kursbasis {check}" if text and check else text
+#: pk69c: Kundenname eines Stress-Szenarios je Katalog-ID. Der Katalog
+#: (core/stress_catalog) bleibt unveraendert -- sein Hash bindet gespeicherte
+#: Resultate (Golden «backtest_stress.catalog»); die Anzeige folgt hier.
+STRESS_SCENARIO_NAMES = {
+    "bonds_crash_2022": "Zins- und Aktienrückgang 2022",
+}
+
+
+def stress_scenario_name(scenario) -> str:
+    """Anzeigename eines Katalog-Szenarios (Kundensprache, eine Quelle)."""
+    sc = scenario or {}
+    return STRESS_SCENARIO_NAMES.get(str(sc.get("id") or ""), str(sc.get("label") or ""))
+
+
+def swiss_dates_in_text(text) -> str:
+    """pk69c: jedes ISO-Datum «JJJJ-MM-TT» in einem Kundentext -> «TT.MM.JJJJ»
+    (z. B. «Stand 2026-12-28», «2026-01-01 – 2040-12-31»); sonst unveraendert."""
+    value = str(text if text is not None else "")
+    out: list[str] = []
+    i, n = 0, len(value)
+    while i < n:
+        chunk = value[i:i + 10]
+        if (len(chunk) == 10 and chunk[4] == "-" and chunk[7] == "-"
+                and (chunk[:4] + chunk[5:7] + chunk[8:]).isdigit()
+                and (i == 0 or not value[i - 1].isalnum())
+                and (i + 10 == n or not value[i + 10].isdigit())):
+            out.append(f"{chunk[8:]}.{chunk[5:7]}.{chunk[:4]}")
+            i += 10
+            continue
+        out.append(value[i])
+        i += 1
+    return "".join(out)
+
+
+def valuation_as_of_text(as_of) -> str:
+    """PK-06/CCX-P3: Bewertungsstand im Schweizer Format (TT.MM.JJJJ, H-350 P3-4).
+    pk69c (Koordinator, Bildpruefung S. 4): ohne Hash der Kursbasis; der
+    Bezug auf die gebundene Kursbasis steht im Bericht-Snapshot und im Audit,
+    beim Kunden bleibt nur die eine «Dokument-Nr.» der Fusszeile."""
+    return swiss_date_text(as_of)
 
 
 # --- H285-04: Anlagehorizont im Wortlaut der Fragebogen-Antwort -----------------
@@ -642,7 +703,7 @@ def _stress_source_parts(catalog, proxy_names) -> dict:
     scenarios = list(catalog or [])
     secondary = []
     for bucket, label in STRESS_BUCKET_LABELS.items():
-        hits = [sc["label"] for sc in scenarios if any(
+        hits = [stress_scenario_name(sc) for sc in scenarios if any(
             ((e.get("sources") or {}).get(bucket) or {}).get("source_quality") == "secondary"
             for e in sc.get("annual_returns_bps", []))]
         if hits:
@@ -651,7 +712,8 @@ def _stress_source_parts(catalog, proxy_names) -> dict:
     # Codex C-H333-03 (#1164): Zellen mit Quellenguete ``assumption`` als Annahme benennen.
     assumed = []
     for bucket, label in STRESS_BUCKET_LABELS.items():
-        hits = [f"{label} {e['year']} ({sc['label']})" if e.get("year") else f"{label} ({sc['label']})"
+        hits = [f"{label} {e['year']} ({stress_scenario_name(sc)})" if e.get("year")
+                else f"{label} ({stress_scenario_name(sc)})"
                 for sc in scenarios for e in sc.get("annual_returns_bps", [])
                 if ((e.get("sources") or {}).get(bucket) or {}).get("source_quality") == "assumption"]
         assumed.extend(hits)
@@ -664,8 +726,8 @@ def _stress_source_parts(catalog, proxy_names) -> dict:
                 if note and note not in notes:
                     notes.append(note)
         if notes:
-            scenario_notes.append(f"{sc['label']}: {'; '.join(notes)}")
-    price = [sc["label"] for sc in scenarios if sc.get("recovery_basis") == "price"]
+            scenario_notes.append(f"{stress_scenario_name(sc)}: {'; '.join(notes)}")
+    price = [stress_scenario_name(sc) for sc in scenarios if sc.get("recovery_basis") == "price"]
     return {
         "proxies": "Ersatzreihen je Anlageklasse (" + "; ".join(proxies) + ")",
         "secondary": f"{STRESS_SECONDARY_SOURCE_TEXT}: {'; '.join(secondary)}" if secondary else None,
@@ -1169,10 +1231,10 @@ NOTICE_RETURN_BASIS_NOT_RECORDED = (
 NOTICE_RESOLUTION_ANNUAL = "Auflösung: Jahresrenditen je Kalenderjahr."
 NOTICE_RESOLUTION_DAILY = "Auflösung: tägliche Schlusskurse."
 NOTICE_DRAWDOWN_ANNUAL = (
-    "Jahresend-Drawdown: auf Jahresendwerten berechnet; Verluste innerhalb eines "
+    "Maximaler Verlust auf Jahresendwerten berechnet; Verluste innerhalb eines "
     "Jahres sind nicht erfasst und können grösser sein."
 )
-NOTICE_DRAWDOWN_DAILY = "Max. Drawdown auf Tageswerten berechnet."
+NOTICE_DRAWDOWN_DAILY = "Maximaler Verlust auf Tageswerten berechnet."
 # H-311 WM-09: Grenzen der Methode (services/backtest_strategy.py: heutige
 # SOLL-Gewichte auf die Vergangenheit, kein Transaktions-/Rebalancingabzug,
 # keine Steuern des Anlegers).
@@ -1541,7 +1603,7 @@ def trading_calendar_missing_text(blocked_parts, full_years: int, min_full_years
         f"Kennzahlen gesperrt: Für {_year_ranges(years)} {_join_de(why)}, volle Kalenderjahre "
         f"sind dort nicht belegbar. Belegt sind {full_years} volle Kalenderjahre, mindestens "
         f"{min_full_years} sind nötig. Es wird nur der Verlauf gezeigt, ohne Rendite p.a., "
-        "Volatilität, Sharpe-Ratio und Drawdown."
+        "Volatilität, Sharpe-Ratio und maximalen Verlust."
     )
 
 
@@ -1633,7 +1695,7 @@ def incomplete_years_text(parts, full_years: int, min_full_years: int) -> str:
         f"Kennzahlen gesperrt: nur {full_years} der {total} Kalenderjahre sind vollständig "
         f"belegt, mindestens {min_full_years} sind nötig. Nicht vollständig: {years} "
         f"({'; '.join(reasons)}, siehe Teiljahre). Es wird nur der Verlauf gezeigt, ohne "
-        "Rendite p.a., Volatilität, Sharpe-Ratio und Drawdown."
+        "Rendite p.a., Volatilität, Sharpe-Ratio und maximalen Verlust."
     )
 
 
@@ -2008,10 +2070,10 @@ METRIC_NOT_MEASURABLE = "nicht messbar"
 METRIC_NOT_MEASURABLE_DEFAULT_REASON = (
     "Für diese Kennzahl liegen nicht genügend Beobachtungen vor."
 )
-# H-294 (BT-05/08/20): Drawdown auf Jahresendwerten heisst «Jahresend-Drawdown»,
-# nicht grösster (zwischenzeitlicher) Verlust.
-DRAWDOWN_LABEL_ANNUAL = "Jahresend-Drawdown"
-DRAWDOWN_LABEL_DAILY = "Max. Drawdown (Tageswerte)"
+# H-294 (BT-05/08/20): Drawdown auf Jahresendwerten nennt seine Basis, nie
+# grösster (zwischenzeitlicher) Verlust. pk69c: Kundensprache «Maximaler Verlust».
+DRAWDOWN_LABEL_ANNUAL = "Maximaler Verlust (Jahresendwerte)"
+DRAWDOWN_LABEL_DAILY = "Maximaler Verlust (Tageswerte)"
 
 
 def drawdown_label(resolution_used) -> str:

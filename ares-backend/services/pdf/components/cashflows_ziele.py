@@ -13,6 +13,7 @@ from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
 
 from services.pdf.components.header import _esc
 from core.presentation_rounding import format_minor_number, format_pct_value
+from core.customer_terms import swiss_dates_in_text  # pk69c: TT.MM.JJJJ
 from services.pdf.styles import (
     COLOR_BORDER,
     COLOR_TABLE_HEADER_BG,
@@ -66,7 +67,7 @@ def _make_events_table(events: list, *, header: list, base_currency: str):
         name = str(ev.get("name", "—") or "—")
         household = str(ev.get("household_member", "") or "—")
         recurrence = str(ev.get("recurrence", "Einmalig") or "Einmalig")
-        start = str(ev.get("start_label", "") or "—")
+        start = swiss_dates_in_text(ev.get("start_label", "") or "—")
         amount = int(ev.get("amount_rappen", 0) or 0)
         rows.append([
             Paragraph(f'<font name="{FONT_BOLD}">{_esc(name)}</font>', _para_cell()),
@@ -84,7 +85,7 @@ def _make_goals_table(goals: list, base_currency: str):
         name = str(g.get("name", "—") or "—")
         category = str(g.get("category", "") or "—")
         recurrence = str(g.get("recurrence", "") or "—")
-        period = str(g.get("period_label", "") or "—")
+        period = swiss_dates_in_text(g.get("period_label", "") or "—")
         amount = int(g.get("amount_rappen", 0) or 0)
         target_pct = g.get("target_pct", None)
         if amount > 0:

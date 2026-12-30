@@ -161,7 +161,7 @@ def test_customer_titles_are_german_and_shared_with_the_reporting_app():
 
     assert ADVISORY_BUILDING_BLOCKS_TITLE == "Bausteine der Anlagestrategie"
     assert ADVISORY_STATEMENT_PM_TITLE == "Grundsätze des Portfoliomanagements"
-    assert MAX_DRAWDOWN_LABEL == "Max. Drawdown" == KENNZAHLEN_DEFINITIONS[0][0]
+    assert MAX_DRAWDOWN_LABEL == "Maximaler Verlust" == KENNZAHLEN_DEFINITIONS[0][0]  # pk69c
     titles = dict(_SECTION_TITLES)
     assert titles["building_blocks"] == ADVISORY_BUILDING_BLOCKS_TITLE
     assert titles["statement_pm"] == ADVISORY_STATEMENT_PM_TITLE
@@ -203,8 +203,8 @@ def test_text_guard_knows_the_new_patterns(text, name):
     assert any(hit.startswith(name + ":") for hit in forbidden_hits(text)), forbidden_hits(text)
 
 
-@pytest.mark.parametrize("text", ["Max. Drawdown -12.9 %", "z. B. Kontoguthaben", "Bausteine der Anlagestrategie",
-                                  "Hedge-Fonds", "Prüfnummer a74d0a373eba"])
+@pytest.mark.parametrize("text", ["Maximaler Verlust -12.9 %", "z. B. Kontoguthaben", "Bausteine der Anlagestrategie",
+                                  "Hedge-Fonds", "Dokument-Nr. a74d0a373eba"])  # pk69c: nur die Dokument-Nr.
 def test_text_guard_leaves_customer_language_alone(text):
     from tests.customer_pdf_forbidden_patterns import forbidden_hits
 
@@ -530,4 +530,4 @@ def test_swiss_date_text(raw, expected):
 
     assert swiss_date_text(raw) == expected
     if expected:
-        assert valuation_as_of_text(raw, "ab" * 32) == f"{expected} · Kursbasis Prüfnummer abababababab"
+        assert valuation_as_of_text(raw) == expected  # pk69c: ohne Hash der Kursbasis

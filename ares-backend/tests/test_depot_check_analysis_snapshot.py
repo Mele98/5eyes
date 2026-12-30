@@ -311,8 +311,8 @@ def test_pdf_shows_snapshot_identity_and_as_of():
     # Depot-Check/JSON und im Audit-Log, nicht im Kunden-PDF. H-306 AUD-DC-07:
     # Bewertungs- und Bestandsstichtag getrennt (vorher stand der
     # Bewertungsstichtag als «Bestandsstichtag»).
-    assert ("Datenstand: Bewertungsstichtag 26.10.2026, Bestandsstichtag 23.10.2026, "
-            "Prüfsumme ffffffff.") in flat
+    assert ("Datenstand: Bewertungsstichtag 26.10.2026, Bestandsstichtag 23.10.2026."
+            in flat) and "Prüfsumme" not in flat  # pk69c: ohne Prüfsumme
     assert "dps-abcdef0123456789abcdef01" not in flat
     assert "dca-0123456789abcdef01234567" not in flat
 

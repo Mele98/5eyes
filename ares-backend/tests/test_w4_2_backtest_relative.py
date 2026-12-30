@@ -312,7 +312,6 @@ def test_no_statement_of_the_old_pdf_is_lost(sf):  # noqa: F811
         "Cashflows, Spar- und Bezugspläne werden nicht",  # Satz kann ueber den Seitenwechsel laufen
         "Transaktions- und Rebalancingkosten sind nicht abgezogen",
         "Frühere Wertentwicklung ist kein verlässlicher Indikator für künftige Ergebnisse.",
-        "Prüfnummer der Eingangsdaten:",
         "Rechtliche Hinweise",
         "Beide Seiten nach Vermögensverwaltungsgebühr",
         "Endwert brutto", "Endwert netto", "Kostenwirkung gesamt",

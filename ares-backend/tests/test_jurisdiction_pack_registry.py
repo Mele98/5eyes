@@ -86,7 +86,10 @@ CH_PACK_HASH = "sha256:e0d83f27c5b0d943bfa671bcd168826ea9025a804b3219a54753776e1
 # Produkts (F6), Liquiditaets- und Emittentenrisiko (F9) -- Text; pack.yaml unveraendert.
 # H-355 (Codex, Zusatz Fusszeilen, 2026-12-29): FIDLEG_DISCLAIMER (Fusszeile) neutral «der Information
 # im Rahmen der Beratung» statt «der mit Ihnen vereinbarten Dienstleistung» -- Text; pack.yaml unveraendert.
-CH_REFERENCES_FINGERPRINT = "sha256:53c64475e0bc554de12020581ab13d202a9f47fd6405e5d5990139450d8150a6"
+# pk69c (Koordinator, 2026-12-29): DISCLAIMER_TEXT (Mandatstyp unbekannt) ohne Vertragsnachweis
+# neutral «informiert Sie im Rahmen unserer Beratung», Haftung «nach den gesetzlichen Bestimmungen
+# und, sobald er abgeschlossen ist, nach dem Vertrag» -- Text; pack.yaml unveraendert.
+CH_REFERENCES_FINGERPRINT = "sha256:36e9bcd3b2b34dca9719d05fd0c0038a2be677377672e63f79b726f7ca6a2195"
 
 
 def _legacy(mandate) -> object:

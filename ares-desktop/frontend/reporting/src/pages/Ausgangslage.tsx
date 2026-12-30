@@ -42,7 +42,7 @@ export function Ausgangslage({ data, projectionGate }: AusgangslageProps) {
     [PLAN_KPI_LABEL, m.plan_solvency_bps ?? null],
     ['Erw. Volatilität', m.exp_vol_bps],
     ['Erw. Rendite', m.exp_return_bps],
-    ['Max. Drawdown', m.max_drawdown_bps], // H-350 A3: wie PDF und Glossar
+    ['Maximaler Verlust', m.max_drawdown_bps], // H-350 A3 / pk69c: wie PDF und Glossar
     ['VaR 95 %', m.var_95_bps],
   ] as Array<[string, number | null]>).filter(
     (entry): entry is [string, number] => entry[1] != null,

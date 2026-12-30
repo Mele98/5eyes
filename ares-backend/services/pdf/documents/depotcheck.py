@@ -781,15 +781,13 @@ def _snapshot_identity_line(data: DepotCheckData) -> str:
     vollständigen Kennungen bleiben im gespeicherten Depot-Check, im JSON und
     im Audit-Log. H-306 AUD-DC-07: Bewertungsstichtag (Kurse) und
     Bestandsstichtag (ältester Stichtag des Bestands) getrennt; das
-    Erstellungsdatum steht auf dem Deckblatt."""
-    checksum = str(data.snapshot_hash or "")[:8] or "-"
+    Erstellungsdatum steht auf dem Deckblatt. pk69c (Koordinator 29.12.):
+    keine «Prüfsumme» im Kunden-PDF -- die Dokument-Nr. im Fuss identifiziert
+    das Dokument; der Snapshot-Hash bleibt in Depot-Check, JSON und Audit-Log."""
     # Ohne belegten Bestandsstichtag (aeltere Snapshots) wird keiner behauptet.
-    holdings = (f"Bestandsstichtag {_date_text(data.holdings_as_of)}, "
+    holdings = (f", Bestandsstichtag {_date_text(data.holdings_as_of)}"
                 if _date_text(data.holdings_as_of) != "-" else "")
-    return (
-        f"Datenstand: Bewertungsstichtag {_date_text(data.as_of)}, "
-        f"{holdings}Prüfsumme {checksum}."
-    )
+    return f"Datenstand: Bewertungsstichtag {_date_text(data.as_of)}{holdings}."
 
 
 def _date_text(value) -> str:

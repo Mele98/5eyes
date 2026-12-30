@@ -8,7 +8,7 @@ signals visible in the PDF.
 from __future__ import annotations
 
 from core.preference_labels import method_label
-from core.customer_terms import customer_term
+from core.customer_terms import COMPLIANCE_PROOF_TITLE, customer_term
 from typing import Any
 
 from reportlab.lib.colors import HexColor
@@ -58,7 +58,8 @@ def render_compliance_audit_section(payload: dict, story: list, styles, *, advis
     # Kicker «Sektionen 19-23» stimmte nicht. Die Berater-Fassung bleibt.
     # PK-09: im Gesamtbericht laufende Nummer (wie das Inhaltsverzeichnis).
     story.append(Paragraph("Sektionen 19-23" if advisor_annex else (kicker or "Sektion 19"), styles["kicker"]))
-    story.append(Paragraph("Compliance-Audit", styles["h1"]))
+    # pk69c: im Kunden-PDF «Nachweis der Prüfungen»; die Berater-Fassung bleibt.
+    story.append(Paragraph("Compliance-Audit" if advisor_annex else COMPLIANCE_PROOF_TITLE, styles["h1"]))
     story.append(Spacer(1, 4 * mm))
     story.append(_hr())
     story.append(Spacer(1, 5 * mm))

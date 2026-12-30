@@ -44,7 +44,6 @@ from core.customer_terms import (
     fund_cost_basis,
     index_comparison_note,
     product_cost_sentence,
-    short_reference,
 )
 from services.pdf.base import BacktestData, PDFContext
 from services.pdf.components.backtest_metrics import (
@@ -106,7 +105,7 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
     flowables.extend(make_cover_page(
         ctx,
         document_title="Strategie-Backtest",
-        document_subtitle="Historische Rendite- und Drawdown-Analyse",
+        document_subtitle="Historische Rendite- und Verlustanalyse",  # pk69c: Kundensprache
     ))
     # WP-B (2026-08-01): Provisorik-Banner direkt unter dem Cover-Block,
     # noch vor dem PageBreak. Fuer CH ist ctx.provisional_notice IMMER
@@ -252,12 +251,12 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
                 benchmark_label=f"Benchmark ({benchmark_basis_short(data.benchmark_fee_bps, data.data_source_series)})",
             )
         flowables.append(_TitledFitChart(
-            _section_title("Drawdown-Verlauf"), drawdown,
+            _section_title("Rückgang vom Höchststand"), drawdown,
             height=DRAWDOWN_CHART_HEIGHT_MM * mm, min_height=DRAWDOWN_CHART_MIN_HEIGHT_MM * mm,
         ))
     else:
-        flowables.append(_title_kept_with_next("Drawdown-Verlauf"))
-        flowables.append(_fallback_text("Kein Drawdown-Pfad verfügbar."))
+        flowables.append(_title_kept_with_next("Rückgang vom Höchststand"))
+        flowables.append(_fallback_text("Kein Verlauf der Rückgänge verfügbar."))
     flowables.append(Spacer(1, 4 * mm))
 
     # H-324 P2-4: das kompakte Fenster-Raster zuerst (als Einheit), danach die
@@ -394,7 +393,7 @@ def _build_hidden_soll_flowables(data: BacktestData, styles, currency: str) -> l
     ))
     flowables.append(Spacer(1, 3 * mm))
     if data.benchmark_drawdown_path_bps:
-        flowables.append(_section_title("Drawdown-Verlauf Benchmark"))
+        flowables.append(_section_title("Rückgang vom Höchststand – Benchmark"))
         flowables.append(make_drawdown_chart(
             data.benchmark_drawdown_path_bps, None,
             height_mm=38.0, primary_label="Benchmark", resolution=data.resolution_used,
@@ -436,16 +435,10 @@ def _build_appendix_flowables(ctx, data: BacktestData, styles, advisory_label, l
             styles["small_muted"],
         ))
         flowables.append(Spacer(1, 1.2 * mm))
-    # H-292 BT-16 / D10: Pruefnummer der Eingangsdaten (Fingerabdruck ueber
-    # Parameter, Gewichte, Datenzeilen mit Version und FX-Kurse) am Ende des
-    # Anhangs. Kunden-PDF: Kennung gekuerzt (KN3-B, keine langen Hex-Folgen);
-    # der volle Wert steht im JSON und im Archiv (Inhalts-Hash).
-    if data.input_evidence_hash:
-        flowables.append(Paragraph(
-            f'<font name="{FONT_DEFAULT}" size="8" color="#64748b">'
-            f'Prüfnummer der Eingangsdaten: {_esc(short_reference(data.input_evidence_hash))}</font>',
-            styles["small_muted"],
-        ))
+    # H-292 BT-16 / D10: der Fingerabdruck der Eingangsdaten (Parameter,
+    # Gewichte, Datenzeilen mit Version und FX-Kurse) steht im JSON und im
+    # Archiv (Inhalts-Hash). pk69c (Koordinator): im Kunden-PDF kein interner
+    # Pruefwert; es bleibt die eine «Dokument-Nr.» der Fusszeile.
     # H-294 (D10): Neuberechnung nach Datenkorrektur gesondert gekennzeichnet.
     if data.recalculation_note:
         flowables.append(Paragraph(
@@ -470,7 +463,8 @@ def _build_appendix_flowables(ctx, data: BacktestData, styles, advisory_label, l
     # Koordinator 26.12. (Punkt 3, int3e-Befund 4): Rechtliche Hinweise fliessen
     # absatzweise (vorher ein Block mit der Pruefnummer, der eine halbe Seite
     # frei liess); der Titel bleibt bei seinem ersten Absatz.
-    legal = list(make_backtest_disclaimer_section(ctx.mandate_type, ctx.jurisdiction))  # H-327 P2-9
+    legal = list(make_backtest_disclaimer_section(  # H-327 P2-9; pk69c: Vertragsbindung
+        ctx.mandate_type, ctx.jurisdiction, contract_concluded=ctx.contract_concluded))
     if legal:
         legal[0].keepWithNext = True
     flowables.extend(legal)
@@ -526,7 +520,7 @@ def _has_relative(data: BacktestData) -> bool:
 NO_PERIOD_LABEL = "keine Daten verfügbar"
 NO_DATA_TEXT = (
     "Für diesen Backtest stehen keine historischen Daten zur Verfügung. Wertentwicklung, "
-    "Drawdown-Verlauf und Kennzahlen entfallen deshalb. Sobald die Voraussetzungen "
+    "Rückgänge vom Höchststand und Kennzahlen entfallen deshalb. Sobald die Voraussetzungen "
     "erfüllt sind, lässt sich der Backtest erneut erstellen."
 )
 

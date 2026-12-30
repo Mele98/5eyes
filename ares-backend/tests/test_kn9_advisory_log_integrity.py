@@ -87,7 +87,7 @@ def test_real_chain_tampered_entry_blocks_and_untampered_renders():
     payload = _payload()
     payload["beratungsprotokoll"]["latest_entry"] = serialize_response(entry)
     text = _flat(render_advisory_report_pdf_from_payload(payload))
-    assert f"Prüfsumme {entry.integrity_hash[:8]}" in text and "verifiziert" in text
+    assert entry.integrity_hash[:8] not in text and "INTEGRITÄT verifiziert" in text  # pk69c
 
     entry.description = entry.description + " Nachtraeglich geaendert."
     payload["beratungsprotokoll"]["latest_entry"] = serialize_response(entry)
@@ -183,7 +183,7 @@ def test_counterprobe_old_renderer_would_print_the_customer_promise():
     ar.register_editorial_fonts()
     SimpleDocTemplate(buf, pagesize=A4).build([block])
     text = _flat(buf.getvalue())
-    assert "nicht verifiziert" in text and INTEGRITY_HASH[:8] in text
+    assert "nicht verifiziert" in text and INTEGRITY_HASH[:8] not in text  # pk69c: ohne Hash
 
 
 # --- N-931-02: Kanal-Fallback ----------------------------------------------------

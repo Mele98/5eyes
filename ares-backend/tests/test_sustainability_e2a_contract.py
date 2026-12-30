@@ -351,7 +351,7 @@ def test_n10_browser_api_pdf_audit_archive_show_the_same_state(api, scenario, se
     assert sp.STATE_LABELS["preference_stated"] in flat
     # KN7 / N-928-02: Kunden-PDF zeigt die 8-stellige Prüfsumme, nicht den
     # vollen SHA-256 (der bleibt in DB/Audit/Archivbindung).
-    assert "Prüfsumme Definition " in flat and f"Erfassung {decision_hash[:8]}" in flat
+    assert "Prüfsumme" not in flat and f"Erfassung {decision_hash[:8]}" not in flat  # pk69c
     assert decision_hash not in flat.replace(" ", "")
     doc = _protocol_doc(api, session_factory, mid)
     assert doc["bound_preference_decision_hash"] == decision_hash

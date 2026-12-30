@@ -226,7 +226,7 @@ def make_sollist_kennzahlen_table(
     notes = [f"{side}: {note}" for side, note in (("SOLL-Strategie", target_depletion_note),
                                                   ("IST-Portfolio", current_depletion_note)) if note]
     hint = ("; ".join(notes) + " (mittlerer Verlauf). " if notes else "") + (
-        "Werte unter null zeigen die Finanzierungslücke. Rendite, Drawdown und Sharpe-Ratio "
+        "Werte unter null zeigen die Finanzierungslücke. Rendite, maximaler Verlust und Sharpe-Ratio "
         "sind bei aufgebrauchtem Vermögen nicht aussagekräftig."
     )
     return [table, rate_note, Paragraph(f'<font color="#7c2d12">{_esc(hint)}</font>', cell_style)]

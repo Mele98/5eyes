@@ -3872,13 +3872,15 @@ def _build_beratungsprotokoll(db: Session, mandate: Mandate) -> dict[str, Any]:
         count_active_entries,
         count_bound_protocol_entries,
         evaluate_suitability_mismatches,
-        get_latest_active_entry,
+        list_active_protocol_entries,
         serialize_response,
         zurich_calendar_day,
     )
 
     total_active = count_active_entries(db, mandate_id=mandate.id)
-    latest = get_latest_active_entry(db, mandate_id=mandate.id)
+    # pk69c (CI-Budget N+1): eine Abfrage fuer den letzten Termin und die Bindung.
+    active_entries = list_active_protocol_entries(db, mandate_id=mandate.id)
+    latest = active_entries[0] if active_entries else None
     suitability = evaluate_suitability_mismatches(db, mandate)
     mismatches = suitability["warnings"]
     cap_check = suitability["cap_check"]
@@ -3901,6 +3903,7 @@ def _build_beratungsprotokoll(db: Session, mandate: Mandate) -> dict[str, Any]:
     run = _cached_latest_recommendation_run(db, mandate)
     bound_entries = count_bound_protocol_entries(
         db, mandate_id=mandate.id, run=run, version=_cached_current_ta(db, mandate),
+        entries=active_entries,
     )
 
     return {

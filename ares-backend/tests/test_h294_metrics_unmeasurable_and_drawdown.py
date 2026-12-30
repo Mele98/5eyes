@@ -33,7 +33,7 @@ def _row(rows, label):
 def test_pdf_none_metrics_are_not_measurable_with_reason():
     rows = _rows(make_backtest_metrics_table(GATED, GATED, unmeasurable_reason=REASON))
     # H-306: «Win-Rate» heisst im PDF «Anteil positiver Jahre» (nur Beschriftung).
-    for label in ("CAGR", "Volatilität", "Sharpe-Ratio", "Jahresend-Drawdown", "Bestes Jahr",
+    for label in ("CAGR", "Volatilität", "Sharpe-Ratio", "Maximaler Verlust (Jahresendwerte)", "Bestes Jahr",
                   "Anteil positiver Jahre"):
         cells = _row(rows, label)[1:]
         assert all("nicht messbar" in c for c in cells), (label, cells)
@@ -56,10 +56,10 @@ def test_pdf_full_metrics_have_no_not_measurable_row():
 
 def test_pdf_drawdown_label_is_year_end_for_annual_resolution():
     labels = [r[0] for r in _rows(make_backtest_metrics_table(FULL))]
-    assert any("Jahresend-Drawdown" in x for x in labels), labels
+    assert any("Maximaler Verlust (Jahresendwerte)" in x for x in labels), labels  # pk69c
     assert not any(x.strip() == "Max Drawdown" for x in labels)
-    daily = [r[0] for r in _rows(make_backtest_metrics_table(FULL, drawdown_label="Max. Drawdown (Tageswerte)"))]
-    assert any("Max. Drawdown (Tageswerte)" in x for x in daily)
+    daily = [r[0] for r in _rows(make_backtest_metrics_table(FULL, drawdown_label="Maximaler Verlust (Tageswerte)"))]
+    assert any("Maximaler Verlust (Tageswerte)" in x for x in daily)
 
 
 def test_pdf_document_wires_resolution_and_reason():
@@ -75,9 +75,9 @@ def test_pdf_document_wires_resolution_and_reason():
 def test_engine_label_contract():
     from core.customer_terms import drawdown_label
 
-    assert drawdown_label("annual") == "Jahresend-Drawdown"
-    assert drawdown_label(None) == "Jahresend-Drawdown"
-    assert drawdown_label("daily") == "Max. Drawdown (Tageswerte)"
+    assert drawdown_label("annual") == "Maximaler Verlust (Jahresendwerte)"  # pk69c
+    assert drawdown_label(None) == "Maximaler Verlust (Jahresendwerte)"
+    assert drawdown_label("daily") == "Maximaler Verlust (Tageswerte)"
 
 
 def test_route_maps_metrics_reason_into_pdf_data():

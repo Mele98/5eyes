@@ -350,7 +350,8 @@ def build_anlagestrategie_flowables(
     # ============================================================
     # TEIL D — BESTAETIGUNG
     # ============================================================
-    flowables.extend(make_zusammenfassung_section(ctx.mandate_type or data.mandate_type))
+    flowables.extend(make_zusammenfassung_section(
+        ctx.mandate_type or data.mandate_type, contract_concluded=ctx.contract_concluded))
     flowables.append(PageBreak())
     flowables.extend(make_signature_block(ctx))
     flowables.append(PageBreak())
@@ -367,6 +368,7 @@ def build_anlagestrategie_flowables(
 
     flowables.extend(make_disclaimer_section(
         ctx.mandate_type or data.mandate_type, ctx.jurisdiction,
+        contract_concluded=ctx.contract_concluded,  # pk69c
     ))
 
     return flowables
@@ -503,7 +505,8 @@ def _build_anlagestrategie_flowables_template_order(
     flowables.extend(make_anlageuniversum_section(ctx.base_currency))
     flowables.append(Spacer(1, 6 * mm))
     flowables.append(KeepTogether([
-        *make_zusammenfassung_section(ctx.mandate_type or data.mandate_type),
+        *make_zusammenfassung_section(
+        ctx.mandate_type or data.mandate_type, contract_concluded=ctx.contract_concluded),
         Spacer(1, 6 * mm),
         *make_signature_block(ctx),
     ]))
@@ -695,6 +698,7 @@ def _build_anlagestrategie_flowables_template_order(
     # 19 Disclaimer
     flowables.extend(make_disclaimer_section(
         ctx.mandate_type or data.mandate_type, ctx.jurisdiction,
+        contract_concluded=ctx.contract_concluded,  # pk69c
     ))
 
     return flowables

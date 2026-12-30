@@ -535,8 +535,8 @@ def test_pdf_has_no_lonely_fee_block_or_single_legal_line(resolution, with_warni
     # den Kennzahlen (nicht allein), der Anhang «Methodik und Grenzen» folgt.
     fee_page = next(p for p in pages if "Brutto und netto nach Kosten" in p)
     assert "CAGR (annualisiert)" in fee_page
-    proof_page = next(p for p in pages if "Prüfnummer der Eingangsdaten" in p)
-    assert "Rechtliche Hinweise" in proof_page
+    assert any("Rechtliche Hinweise" in p for p in pages)
+    assert not any("Prüfnummer der Eingangsdaten" in p for p in pages)  # pk69c
     start = next(i for i, p in enumerate(pages) if "Methodik und Grenzen" in p)
     method = " ".join(pages[start:])
     assert "jährliche Rückführung auf die Strategie" in method

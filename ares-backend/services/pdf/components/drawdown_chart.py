@@ -66,7 +66,7 @@ def make_drawdown_chart(
     drawing = Drawing(W, H)
 
     if not soll_dd:
-        drawing.add(String(W / 2, H / 2, "Kein Drawdown-Pfad",
+        drawing.add(String(W / 2, H / 2, "Kein Verlauf der Rückgänge",
                            textAnchor="middle", fontName=FONT_DEFAULT, fontSize=9,
                            fillColor=COLOR_TEXT_LIGHT))
         return drawing

@@ -23,7 +23,7 @@ from typing import Mapping
 import numpy as np
 
 from core.reason_codes import DomainError, ReasonCode
-from core.customer_terms import stress_source_note
+from core.customer_terms import stress_scenario_name, stress_source_note
 from core.stress_catalog import (
     STRESS_CATALOG, STRESS_CATALOG_CURRENCY, STRESS_CATALOG_PROXY_NAMES, fx_windows, scenario_period,
 )
@@ -257,7 +257,7 @@ def _catalog_meta(name: str) -> dict:
     note = stress_source_note(STRESS_CATALOG, STRESS_CATALOG_PROXY_NAMES)
     for sc in STRESS_CATALOG:
         if sc["id"] == name:
-            return {"label": sc["label"], "period": scenario_period(sc), "source_note": note}  # H-311 WM-03
+            return {"label": stress_scenario_name(sc), "period": scenario_period(sc), "source_note": note}  # H-311 WM-03
     return {"label": name, "period": None, "source_note": note}
 
 

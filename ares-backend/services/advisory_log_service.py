@@ -798,6 +798,27 @@ def mark_read(db: Session, *, entry: AdvisoryLog, reader: User) -> None:
 # Sprint U-FINMA-2.2 — Detection + Aggregator-Helpers
 # ---------------------------------------------------------------------------
 
+def list_active_protocol_entries(db: Session, *, mandate_id: str) -> list[AdvisoryLog]:
+    """Aktive Beratungseintraege (nicht ueberholt, kein System-Ereignis) eines
+    Mandats, neuester zuerst -- dieselbe Ordnung wie ``get_latest_active_entry``.
+    pk69c (CI-Budget N+1): EINE Abfrage fuer «letzter Termin» und
+    ``count_bound_protocol_entries`` im Aggregator."""
+    return (
+        db.query(AdvisoryLog)
+        .filter(
+            AdvisoryLog.mandate_id == mandate_id,
+            AdvisoryLog.superseded_by_id.is_(None),
+            AdvisoryLog.system_event.is_(None),
+        )
+        .order_by(
+            AdvisoryLog.entry_datetime.desc().nullslast(),
+            AdvisoryLog.entry_date.desc(),
+            AdvisoryLog.created_at.desc(),
+        )
+        .all()
+    )
+
+
 def get_latest_active_entry(
     db: Session, *, mandate_id: str
 ) -> AdvisoryLog | None:
@@ -823,7 +844,8 @@ def get_latest_active_entry(
     )
 
 
-def count_bound_protocol_entries(db: Session, *, mandate_id: str, run, version=None) -> int:
+def count_bound_protocol_entries(db: Session, *, mandate_id: str, run, version=None,
+                                 entries: list | None = None) -> int:
     """Codex-Protokollentscheid (H-351/H-355): Anzahl gueltiger Beratungsnachweise
     fuer die finale Fassung. Die Fassung ist der Lauf des Berichts (``run``),
     ohne Lauf die aktuelle Zielallokation (``version``). Gezaehlt wird ein
@@ -834,21 +856,16 @@ def count_bound_protocol_entries(db: Session, *, mandate_id: str, run, version=N
     - ohne Laufbindung nach dem Entstehen dieser Fassung erfasst wurde.
 
     Ein Eintrag zu einem anderen Lauf (fremder Nachweis) oder vor dieser
-    Fassung (veralteter Nachweis) zaehlt nicht; ohne Fassung gibt es keinen."""
+    Fassung (veralteter Nachweis) zaehlt nicht; ohne Fassung gibt es keinen.
+    ``entries``: bereits geladene ``list_active_protocol_entries`` (keine
+    zweite Abfrage)."""
     anchor = run if run is not None else version
     if anchor is None:
         return 0
     run_id = str(getattr(run, "id", "") or "") if run is not None else ""
     created = str(getattr(anchor, "created_at", "") or "")
-    entries = (
-        db.query(AdvisoryLog)
-        .filter(
-            AdvisoryLog.mandate_id == mandate_id,
-            AdvisoryLog.superseded_by_id.is_(None),
-            AdvisoryLog.system_event.is_(None),
-        )
-        .all()
-    )
+    if entries is None:
+        entries = list_active_protocol_entries(db, mandate_id=mandate_id)
     count = 0
     for entry in entries:
         bound = str(entry.recommendation_run_id or "")

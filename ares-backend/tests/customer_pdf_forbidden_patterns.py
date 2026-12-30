@@ -29,6 +29,12 @@ CUSTOMER_PDF_FORBIDDEN_PATTERNS: tuple[tuple[str, str, str], ...] = (
     ("wealth-index", r"Wealth-", "interner Begriff «Wealth-Index/-Pfad/-Daten»"),
     ("dca-ref", r"dca-w\d", "interne Kennung"),
     ("fx-basis-hash", r"FX-Basis\s+[0-9a-f]{6,}", "interner Hash der Wechselkursbasis"),
+    # pk69c (Koordinator): kein Hex-Hash ab 8 Zeichen beim Kunden, ausser der
+    # einen «Dokument-Nr.» der Fusszeile (Ziffer und Buchstabe a-f verlangt,
+    # damit Betraege, Jahreszahlen und Woerter nicht treffen). Ausnahme: die
+    # vertragliche Entscheid-Nummer «Beratungsentscheid: <12>» (CCX P5, Vertrag §8).
+    ("hex-hash", r"(?<!Dokument-Nr\. )(?<!Beratungsentscheid: )(?<![0-9A-Za-z])(?=[0-9a-fA-F]*\d)(?=[0-9a-fA-F]*[a-fA-F])"
+                 r"[0-9a-fA-F]{8,}(?![0-9A-Za-z])", "interner Hash/Pruefwert statt der einen Dokument-Nr."),
     ("percent-without-space", r"\d%", "Rohformat «40.0%» statt «40.0 %»"),
     ("band-raw-format", r"\(Band:", "Rohformat «(Band: 60.0%-75.0%)»"),
     ("zero-start-capital", r"Startkapital:?\s*CHF 0\b", "gesperrter Backtest zeigt kein Startkapital CHF 0"),
@@ -55,6 +61,21 @@ CUSTOMER_PDF_FORBIDDEN_PATTERNS: tuple[tuple[str, str, str], ...] = (
     ("correct-instruction", r"\bkorrigieren\b", "Arbeitsanweisung an den Berater"),
     ("complete-instruction", r"\bergänzen\b", "Arbeitsanweisung an den Berater"),
     ("please-instruction", r"\bbitte\b", "Arbeitsanweisung an den Berater («— bitte …»)"),
+    # pk69c (Koordinator 29.12.): Kundensprache in allen Kundenkanaelen.
+    ("drawdown", r"Drawdown", "Fachwort statt «Maximaler Verlust»"),
+    ("checksum", r"Prüfsumme", "interner Nachweis; das Dokument trägt die Dokument-Nr."),
+    ("compliance-audit", r"Compliance-Audit", "Berater-Titel statt «Nachweis der Prüfungen»"),
+    ("scenario-english", r"Bond-Crash|Equity-Bear", "englischer Szenarioname statt «Zins- und Aktienrückgang 2022»"),
+    ("iso-date", r"(?<![\w-])\d{4}-\d{2}-\d{2}(?![\w-])", "Datum im Format TT.MM.JJJJ"),
+)
+
+#: pk69c: Vertragswortlaut nur mit Vertragsnachweis des Mandats -- gilt fuer
+#: Dokumente eines Mandats OHNE Vertragsabschluss (``contract_claim_hits``).
+CONTRACT_CLAIM_PATTERNS: tuple[tuple[str, str, str], ...] = (
+    ("agreed-mandate", r"mit Ihnen vereinbarten \w*auftrags", "vereinbarter Auftrag ohne Vertragsnachweis"),
+    ("part-of-mandate", r"Bestandteil des \w*auftrags", "Vertragsbestandteil ohne Vertragsnachweis"),
+    ("concluded-contract", r"mit Ihnen abgeschlossenen Vertrag", "abgeschlossener Vertrag ohne Nachweis"),
+    ("within-mandate", r"im Rahmen des \w*auftrags", "bestehender Auftrag ohne Vertragsnachweis"),
 )
 
 _COMPILED = tuple((name, re.compile(pattern), why) for name, pattern, why in CUSTOMER_PDF_FORBIDDEN_PATTERNS)
@@ -89,6 +110,16 @@ def forbidden_hits(text: str) -> list[str]:
             start = max(0, match.start() - 40)
             hits.append(f"{name}: …{flat[start:match.end() + 40]}… ({why})")
     return hits
+
+
+_CONTRACT_COMPILED = tuple((name, re.compile(pattern), why) for name, pattern, why in CONTRACT_CLAIM_PATTERNS)
+
+
+def contract_claim_hits(text: str) -> list[str]:
+    """pk69c: Vertragswortlaut in einem Dokument ohne Vertragsnachweis."""
+    flat = " ".join((text or "").split())
+    return [f"{name}: …{flat[max(0, m.start() - 40):m.end() + 40]}… ({why})"
+            for name, pattern, why in _CONTRACT_COMPILED for m in pattern.finditer(flat)]
 
 
 # H-350 A3 (P2-2): eine Genauigkeit je Kennzahl im selben Dokument -- Quoten

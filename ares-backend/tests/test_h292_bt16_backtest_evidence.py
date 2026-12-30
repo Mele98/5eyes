@@ -167,8 +167,8 @@ def test_pdf_shows_input_fingerprint():
                         soll_wealth_path_rappen=[(2015, 100_00), (2020, 120_00)],
                         input_evidence_hash="ab" * 32)
     texts = [str(getattr(f, "text", "")) for f in _flat(build_backtest_flowables(ctx, data))]
-    # KN3-B: im Kunden-PDF gekuerzt (8 Zeichen), nie die volle Hex-Folge.
-    assert any("Prüfnummer der Eingangsdaten: " + "ab" * 4 + "<" in t for t in texts), texts
+    # pk69c: im Kunden-PDF kein Pruefwert (weder gekuerzt noch voll); er steht im JSON/Archiv.
+    assert not any("Prüfnummer der Eingangsdaten" in t or "ab" * 4 in t for t in texts), texts
     assert not any("ab" * 32 in t for t in texts)
 
 

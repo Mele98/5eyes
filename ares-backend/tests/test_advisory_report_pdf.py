@@ -812,7 +812,7 @@ def test_ausgangslage_shows_six_key_metrics():
         # H-318c P1-4: nie «gesamt»; Plan-Solvenz gleichrangig daneben.
         "Risikobehafteter Anteil", "Erfolgswahrscheinlichkeit je Ziel (gewichtet)",
         "Plan-Solvenz (alle Ziele gemeinsam)", "Erw. Volatilität",
-        "Median-Rendite (simuliert)", "Max. Drawdown", "VaR 95",  # H-350 A3: wie Glossar
+        "Median-Rendite (simuliert)", "Maximaler Verlust", "VaR 95",  # H-350 A3 / pk69c: wie Glossar
     ]:
         assert label in flat_text, f"KPI-Karte '{label}' fehlt"
     # Werte: 4250 bps -> 42.5 %, 8500 -> 85 % (H-311 WM-19: Erfolgs-Wkt.

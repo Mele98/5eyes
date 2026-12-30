@@ -3157,7 +3157,7 @@ function buildMonteCarloSummaryHtml(mc){
     'Terminalband Soll: P10 '+formatRappen(mcTargetP10)+' / P50 '+formatRappen(mcTargetP50)+' / P90 '+formatRappen(mcTargetP90),
     'P50-Rendite: '+(fmtPct(Number(mc.target_annualized_return_p50_bps||0),1))+' p.a. / Downside '+fmtProbPct(mc.target_downside_probability_pct||0),
     '1J Risiko: VaR 95 '+formatRiskLossBps(mc.target_var_95_1y_bps)+' / CVaR 95 '+formatRiskLossBps(mc.target_cvar_95_1y_bps)+' / Verlust-Wkeit '+formatProbabilityPct(mc.target_loss_probability_1y_pct),
-    'Max Drawdown: P50 '+formatRiskLossBps(mc.target_max_drawdown_p50_bps)+' / Stress P95 '+formatRiskLossBps(mc.target_max_drawdown_p95_bps),
+    'Max. Drawdown: P50 '+formatRiskLossBps(mc.target_max_drawdown_p50_bps)+' / Stress P95 '+formatRiskLossBps(mc.target_max_drawdown_p95_bps),
     'Methodik: Umsetzungsprojektion ('+dynamics+', '+tail+'); getrennt von der Allokationsentscheidung.'
   ]);
 }

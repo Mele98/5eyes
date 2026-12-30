@@ -30,7 +30,7 @@ def test_annual_result_names_year_end_drawdown(sf):
     _annual(sf, 2022, {de: 500 for de in DE}, currency="CHF")
     res = _run(sf, mid)
     assert res["drawdown_basis"]["basis"] == "year_end"
-    assert res["drawdown_basis"]["label"] == "Jahresend-Drawdown"
+    assert res["drawdown_basis"]["label"] == "Maximaler Verlust (Jahresendwerte)"  # pk69c
 
 
 def test_daily_result_names_daily_drawdown(sf):

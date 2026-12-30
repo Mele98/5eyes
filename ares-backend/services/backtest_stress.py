@@ -108,7 +108,7 @@ def _compute_scenario_path(
     max_drawdown_bps = int(round(max_dd * 10000))
     out = {
         "id": scenario["id"],
-        "label": scenario["label"],
+        "label": _terms.stress_scenario_name(scenario),  # pk69c: Kundenname
         "period": scenario_period(scenario),  # H-311 WM-03: Rechenbasis
         "cumulative_return_bps": int(round((cumulative - 1.0) * 10000)),
         "max_drawdown_bps": max_drawdown_bps,
@@ -122,7 +122,7 @@ def _compute_scenario_path(
         # H-294 (D6): Status statt «0 Monate»; Referenzereignis, Aufloesung
         # und Quelle benannt.
         "recovery_reference": {
-            "event": scenario["label"], "resolution": "monthly", "source": STRESS_RECOVERY_SOURCE,
+            "event": _terms.stress_scenario_name(scenario), "resolution": "monthly", "source": STRESS_RECOVERY_SOURCE,
         },
         "annual_breakdown": years_in_period,
     }
@@ -300,12 +300,12 @@ def compute_stress_bundle(weights_bps: Mapping[str, int], fx: StressFx) -> dict:
             if selected is not None and used:
                 # Kursquelle nur, wenn dieses Szenario tatsaechlich umgerechnet hat.
                 path["fx_source"] = fx.source_info(used)
-                fx_sources.append((scenario["label"], path["fx_source"]["kind"]))
+                fx_sources.append((_terms.stress_scenario_name(scenario), path["fx_source"]["kind"]))
             scenarios.append(path)
         except BacktestBlocked as exc:
             unavailable.append({
                 "id": scenario["id"],
-                "label": scenario["label"],
+                "label": _terms.stress_scenario_name(scenario),
                 "period": scenario["period"],
                 # nur Kursgruende (StressFx); statisch aufloesbar fuer den Katalogvertrag
                 "reason_code": (

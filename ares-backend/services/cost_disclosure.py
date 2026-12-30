@@ -1057,7 +1057,8 @@ def calculate_cost_disclosure(
     transaction_cost_basis = dict(basis)
     if basis["status"] == TURNOVER_BASIS_VALUED:
         traded_amount = basis["gehandeltes_volumen_rappen"]
-        stand = f", Stand {basis['stichtag']}" if basis.get("stichtag") else ""
+        # pk69c: Stichtag im Schweizer Format (TT.MM.JJJJ).
+        stand = f", Stand {_terms.swiss_date_text(basis['stichtag'])}" if basis.get("stichtag") else ""
         if transaction_rate > 0 and traded_amount > 0:
             items.append(_rate_item(
                 key="initial_transaction_costs",
@@ -1085,7 +1086,8 @@ def calculate_cost_disclosure(
         # erfasst -- Obergrenze (ganzes Depot verkaufen + alle Zielbetraege
         # kaufen). Nie zu tief; ueberall gleich benannt.
         traded_amount = basis["gehandeltes_volumen_rappen"]
-        stand = f", Stand {basis['stichtag']}" if basis.get("stichtag") else ""
+        # pk69c: Stichtag im Schweizer Format (TT.MM.JJJJ).
+        stand = f", Stand {_terms.swiss_date_text(basis['stichtag'])}" if basis.get("stichtag") else ""
         if transaction_rate > 0 and traded_amount > 0:
             items.append(_rate_item(
                 key="initial_transaction_costs",

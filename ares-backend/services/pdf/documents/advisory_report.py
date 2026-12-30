@@ -20,6 +20,7 @@ from core.customer_terms import (
     ADVISORY_BUILDING_BLOCKS_EMPTY_TEXT,
     ADVISORY_BUILDING_BLOCKS_TITLE,
     ADVISORY_STATEMENT_PM_TITLE,
+    COMPLIANCE_PROOF_TITLE,
     MAX_DRAWDOWN_LABEL,
     OMITTED_SECTION_REASONS,
     stress_omitted_reason,
@@ -461,7 +462,7 @@ _SECTION_TITLES = (
     ("ab_backtest", "Szenariovergleich (Erwartungswerte)"),
     ("suitability_summary", "Eignungsprüfung"),
     ("cost_disclosure", "Kostenausweis ex-ante"),
-    ("compliance_audit", "Compliance-Audit"),
+    ("compliance_audit", COMPLIANCE_PROOF_TITLE),  # pk69c: Kundensprache
     ("signature", "Unterschrift"),
 )
 #: Platzhalter des Aggregators fuer leere Textbloecke (services.advisory_report).
@@ -1055,9 +1056,8 @@ def _build_wealth_summary_block(wealth: dict, styles: dict, *, currency: str = "
     if wealth.get("valuation_as_of"):
         rows.append((
             "Bewertungsstand",
-            # PK-06/CCX-P3: Kursbasis als neutrale Pruefnummer, kein «FX-Basis»-Etikett.
-            _safe_string(valuation_as_of_text(
-                wealth.get("valuation_as_of"), wealth.get("fx_basis_hash"))),
+            # PK-06/CCX-P3, pk69c: nur das Datum, kein Hash der Kursbasis.
+            _safe_string(valuation_as_of_text(wealth.get("valuation_as_of"))),
         ))
     if isinstance(wealth.get("fx_status"), dict):
         rows.append(("Hinweis", _safe_string(
@@ -1804,7 +1804,11 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
     mc = gbi.get("monte_carlo_paths") or {}
     # G7 N4: Pfade in der Waehrung, in der der Server sie liefert (amount_currency), nicht Mandatswaehrung.
     # H-325 N1: der Faecher bleibt FAN_HEIGHT_MM hoch (lesbare Beschriftungen).
-    chart = build_mc_paths_drawing(mc, goals, currency=mc.get("amount_currency"), height_mm=FAN_HEIGHT_MM)
+    # pk69c (Pruefer H-358 F11, Satzspiegel): Breite = Satzspiegel des Berichts;
+    # die Vorgabe 180 mm ragte rechts ueber den Rand (Rahmen 170 mm).
+    inner_width = PAGE_SIZE[0] - MARGIN_LEFT - MARGIN_RIGHT
+    chart = build_mc_paths_drawing(mc, goals, currency=mc.get("amount_currency"), height_mm=FAN_HEIGHT_MM,
+                                   width_mm=inner_width / mm)
     if chart is not None:
         out.append(chart)
         longevity = mc.get("longevity") if isinstance(mc.get("longevity"), dict) else None
@@ -3235,8 +3239,8 @@ def _bp_topics_block(
                     styles["micro"], color=COLOR_INK_SUBTLE, font=FONT_SANS_BOLD,
                 ),
             ),
+            # pk69c: keine «Prüfsumme» im Kunden-PDF; das Pruefergebnis bleibt.
             Paragraph(
-                f"Prüfsumme <font face='{FONT_SANS_TABULAR}'>{_escape(hash_short)}</font>  &middot;  "
                 f"<font color='{status_color}'><b>{_escape(status_text)}</b></font>",
                 _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
             ),

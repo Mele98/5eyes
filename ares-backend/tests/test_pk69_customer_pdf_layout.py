@@ -488,10 +488,11 @@ def test_stress_omission_names_the_concrete_reason(session_factory, monkeypatch)
     assert STRESS_FX_SINGLE_SOURCE_TEXT in flat
 
 
-def test_kundeninformation_hash_has_the_check_number_label(session_factory, monkeypatch):  # noqa: F811
-    """P3-4: der Hash der rechtlichen Angaben steht mit «Prüfnummer»."""
+def test_kundeninformation_names_the_revision_without_hash(session_factory, monkeypatch):  # noqa: F811
+    """P3-4 / pk69c: die rechtlichen Angaben nennen die Revision, keinen Hash."""
     flat = _flat("\n".join(_pages(_render(session_factory, "foundation", monkeypatch)["kundeninformation"])))
-    assert re.search(r"Rechtliche Angaben Revision \d+ · Prüfnummer [0-9a-f]{12}\b", flat), flat[-600:]
+    assert re.search(r"Rechtliche Angaben Revision \d+\b", flat), flat[-600:]
+    assert not re.search(r"Rechtliche Angaben Revision \d+ · Prüfnummer", flat), flat[-600:]
 
 
 def test_shortfall_definition_keeps_the_guarantee_clause(session_factory, monkeypatch):  # noqa: F811
@@ -698,7 +699,9 @@ def test_bound_protocol_entries_follow_mandate_run_and_version():
 
     def db(*entries):
         rows = list(entries)
-        return SimpleNamespace(query=lambda *_a: SimpleNamespace(filter=lambda *_f: SimpleNamespace(all=lambda: rows)))
+        result = SimpleNamespace(all=lambda: rows)
+        result.order_by = lambda *_o: result  # pk69c: list_active_protocol_entries ordnet
+        return SimpleNamespace(query=lambda *_a: SimpleNamespace(filter=lambda *_f: result))
 
     def entry(run=None, at=None, created="2026-12-29T09:00:00.000Z"):
         return SimpleNamespace(recommendation_run_id=run, entry_datetime=at, created_at=created)
@@ -853,3 +856,114 @@ def test_footer_disclaimer_claims_no_agreement(mandate_type):
     assert forbidden_hits("Audit: n/a")
     assert any(h.startswith("audit-placeholder:") for h in forbidden_hits("Dokument-Nr. n/a"))  # ohne «Audit:»
     assert any(h.startswith("conversation-claim:") for h in forbidden_hits("und mit Ihnen besprochen."))
+
+
+def _x_spans(page) -> list[tuple[str, float, float]]:
+    """pk69c (Pruefer H-358 F11): horizontale Lage jedes Elements einer Seite --
+    Textanfang (x0) und Zeichnungen/Bilder (x0, x1), ohne Wasserzeichen."""
+    from pypdf.generic import ContentStream
+
+    spans: list[tuple[str, float, float]] = []
+
+    def text_visitor(text, cm, tm, _font, _size):
+        if text.strip() and text.strip() != "ENTWURF":
+            x = _mul(tm, cm)[4]
+            spans.append(("text " + text.strip()[:30], x, x))
+
+    page.extract_text(visitor_text=text_visitor)
+
+    def walk(contents, resources, ctm, depth=0):
+        if contents is None or depth > 4:
+            return
+        stack, path = [], []
+        xobjects = (resources.get("/XObject") or {}) if resources else {}
+        for operands, op in ContentStream(contents, page.pdf).operations:
+            if op == b"q":
+                stack.append(list(ctm))
+            elif op == b"Q":
+                ctm = stack.pop() if stack else ctm
+            elif op == b"cm":
+                ctm = _mul([float(v) for v in operands], ctm)
+            elif op in (b"m", b"l"):
+                path.append(_pt(ctm, float(operands[0]), float(operands[1])))
+            elif op == b"c":
+                path.append(_pt(ctm, float(operands[4]), float(operands[5])))
+            elif op in (b"v", b"y"):
+                path.append(_pt(ctm, float(operands[2]), float(operands[3])))
+            elif op == b"re":
+                x, y, w, h = (float(v) for v in operands)
+                path += [_pt(ctm, x, y), _pt(ctm, x + w, y + h)]
+            elif op in (b"S", b"s", b"f", b"F", b"f*", b"B", b"B*", b"b", b"b*"):
+                if path:
+                    spans.append(("draw", min(p[0] for p in path), max(p[0] for p in path)))
+                path = []
+            elif op == b"n":
+                path = []
+            elif op == b"Do":
+                xo = xobjects.get(operands[0])
+                if xo is None:
+                    continue
+                xo = xo.get_object()
+                if xo.get("/Subtype") == "/Form":
+                    matrix = [float(v) for v in xo.get("/Matrix", [1, 0, 0, 1, 0, 0])]
+                    walk(xo, xo.get("/Resources") or resources, _mul(matrix, ctm), depth + 1)
+                else:
+                    a, b = _pt(ctm, 0, 0), _pt(ctm, 1, 1)
+                    spans.append(("image", min(a[0], b[0]), max(a[0], b[0])))
+
+    walk(page.get_contents(), page.get("/Resources") or {}, [1, 0, 0, 1, 0, 0])
+    return spans
+
+
+def _type_area(name: str) -> tuple[float, float]:
+    """(linker, rechter) Rand des Satzspiegels je Dokument."""
+    if name.startswith("advisory"):
+        from services.pdf.components.advisory_palette import MARGIN_LEFT, MARGIN_RIGHT
+    else:
+        from services.pdf.styles import MARGIN_LEFT, MARGIN_RIGHT
+    return float(MARGIN_LEFT), float(MARGIN_RIGHT)
+
+
+def type_area_violations(name: str, pdf: bytes) -> list[str]:
+    from pypdf import PdfReader
+
+    left, right = _type_area(name)
+    found = []
+    for number, page in enumerate(PdfReader(BytesIO(pdf)).pages, 1):
+        width = float(page.mediabox.width)
+        for kind, x0, x1 in _x_spans(page):
+            if x0 < left - 0.5 or (kind != "text" and not kind.startswith("text ") and x1 > width - right + 0.5):
+                found.append(f"{name} S. {number}: {kind} x0={x0:.1f} x1={x1:.1f} (Rand {left:.1f}/{width - right:.1f})")
+    return found
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_no_element_outside_the_type_area(session_factory, case, monkeypatch):  # noqa: F811
+    """pk69c (Pruefer H-358 F11): kein Text beginnt links vom Satzspiegel und
+    keine Zeichnung ragt links oder rechts hinaus -- in allen Kunden-PDFs
+    (Unterschriftsblock begann bei x = -3 pt, der Prognosefaecher ragte rechts
+    17 pt ueber den Rand)."""
+    docs = _render(session_factory, case, monkeypatch)
+    found = [hit for name, pdf in docs.items() for hit in type_area_violations(name, pdf)]
+    assert found == [], found[:10]
+
+
+def test_type_area_check_catches_a_block_left_of_the_margin():
+    """Selbsttest: der fruehere Unterschriftsblock (feste Breite PAGE_SIZE - 24 mm)
+    im Rahmen des Beratungsberichts liegt links ausserhalb."""
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Table
+
+    from services.pdf.components.advisory_palette import MARGIN_LEFT, MARGIN_RIGHT
+    from services.pdf.styles import PAGE_SIZE, make_paragraph_styles
+
+    def render(col_widths):
+        buf = BytesIO()
+        doc = SimpleDocTemplate(buf, pagesize=PAGE_SIZE, leftMargin=MARGIN_LEFT, rightMargin=MARGIN_RIGHT)
+        body = make_paragraph_styles()["body"]
+        doc.build([Table([[Paragraph("Links", body), Paragraph("Rechts", body)]], colWidths=col_widths)])
+        return buf.getvalue()
+
+    old = (PAGE_SIZE[0] - 24 * mm) / 2 + 30 * mm
+    assert type_area_violations("advisory", render([old, old]))
+    assert type_area_violations("advisory", render(["50%", "50%"])) == []

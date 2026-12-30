@@ -51,7 +51,7 @@ def test_internal_id_rule_detects_the_old_output():
     ]
     for line in old:
         assert internal_id_hits(line), line
-    clean = ("Datenstand: Bestandsstichtag 21.11.2026, Prüfsumme 4154c79c. Entscheid-Nr. 3f1c2b9a · "
+    clean = ("Datenstand: Bestandsstichtag 21.11.2026. Entscheid-Nr. 3f1c2b9a · "
              "Nachweis geprüft. CHF 1'227'410, M-2026-0001, Seite 3 von 12, ISIN CH0012345678")
     assert internal_id_hits(clean) == []
 
@@ -60,7 +60,7 @@ def test_customer_reference_text_shortens_ids_and_hashes():
     from core.customer_terms import customer_reference_text, short_reference
 
     out = customer_reference_text(f"{DECISION_ID} · SHA-256 {DECISION_HASH} · Hash verifiziert")
-    assert out == f"{DECISION_ID[:8]} · Prüfsumme {DECISION_HASH[:8]} · Hash verifiziert"
+    assert out == f"{DECISION_ID[:8]} · Hash verifiziert"  # pk69c: Hash-Angabe entfaellt
     assert internal_id_hits(out) == []
     assert short_reference(None) == "-" and short_reference(DECISION_HASH) == DECISION_HASH[:8]
 
@@ -330,8 +330,9 @@ def test_protocol_shows_eight_char_checksum_instead_of_full_hashes():
         risk_signoff_lines=(("Signoff-Referenz", f"{DECISION_ID} · SHA-256 {DECISION_HASH} · geprüft"),),
     )
     text = _flat(ReportLabRenderer().render_protokoll(_ctx(), data))
-    assert f"Prüfsumme Definition {definition[:8]} · Erfassung {decision[:8]}" in text
-    assert f"{DECISION_ID[:8]} · Prüfsumme {DECISION_HASH[:8]}" in text
+    # pk69c: die Nachweiszeile (Hashes) entfaellt im Kunden-PDF; die Nummer bleibt.
+    assert "Prüfsumme" not in text and f"Erfassung {decision[:8]}" not in text
+    assert f"{DECISION_ID[:8]} · geprüft" in text
     compact = text.replace(" ", "")
     assert definition not in compact and decision not in compact and DECISION_ID not in compact
     assert internal_id_hits(text) == []

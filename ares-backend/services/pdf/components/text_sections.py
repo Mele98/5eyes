@@ -88,9 +88,12 @@ def make_anlageuniversum_section(currency: str | None = None) -> list:
     return flowables
 
 
-def make_zusammenfassung_section(mandate_type: str | None = None) -> list:
+def make_zusammenfassung_section(mandate_type: str | None = None, *,
+                                contract_concluded: bool = False) -> list:
     # PK-01: dritter Absatz (Sub-Anlageklassen) je Mandatstyp; ohne Angabe neutral.
-    return _make_text_section(ZUSAMMENFASSUNG_TITLE, zusammenfassung_paragraphs(mandate_type))
+    # pk69c: «im Rahmen des …auftrags» nur mit Vertragsnachweis des Mandats.
+    return _make_text_section(ZUSAMMENFASSUNG_TITLE, zusammenfassung_paragraphs(
+        mandate_type, contract_concluded=contract_concluded))
 
 
 def make_kennzahlen_erlaeuterungen_section(
@@ -119,23 +122,27 @@ def make_kennzahlen_erlaeuterungen_section(
 
 def make_disclaimer_section(
     mandate_type: str | None = None, jurisdiction: str | None = None,
-    *, document: str = DOCUMENT_STRATEGY,
+    *, document: str = DOCUMENT_STRATEGY, contract_concluded: bool = False,
 ) -> list:
     """H7 C-3: Disclaimer je Mandatstyp und Jurisdiktion (ohne Angaben:
     neutraler CH-Standard ``DISCLAIMER_TEXT``); H-327: je Dokument."""
-    if mandate_type is None and jurisdiction is None and document == DOCUMENT_STRATEGY:
+    if (mandate_type is None and jurisdiction is None and document == DOCUMENT_STRATEGY
+            and not contract_concluded):
         paragraphs = DISCLAIMER_TEXT
     else:
-        paragraphs = disclaimer_paragraphs(mandate_type, jurisdiction, document=document)
+        paragraphs = disclaimer_paragraphs(mandate_type, jurisdiction, document=document,
+                                           contract_concluded=contract_concluded)
     return _make_text_section(DISCLAIMER_TITLE, paragraphs, small=True)
 
 
 def make_backtest_disclaimer_section(
     mandate_type: str | None = None, jurisdiction: str | None = None,
+    *, contract_concluded: bool = False,
 ) -> list:
     """H-327 P2-9: Hinweise des Backtest-PDFs (keine Teile der Anlagestrategie,
     historische statt kuenftige Annahmen)."""
-    return make_disclaimer_section(mandate_type, jurisdiction, document=DOCUMENT_BACKTEST)
+    return make_disclaimer_section(mandate_type, jurisdiction, document=DOCUMENT_BACKTEST,
+                                   contract_concluded=contract_concluded)
 
 
 # ---- Helpers ----

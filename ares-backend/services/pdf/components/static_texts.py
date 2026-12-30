@@ -421,21 +421,47 @@ _ZUSAMMENFASSUNG_SUBKLASSEN = {
         "schlagen wir Ihnen vor; ausgeführt werden sie nur mit Ihrem Auftrag."
     ),
 }
+# pk69c (Koordinator 29.12.): «im Rahmen des Vermögensverwaltungsauftrags»
+# nur mit Vertragsnachweis des Mandats (recommendation_release_gate.
+# contract_concluded_at); sonst als Bedingung formuliert.
+_ZUSAMMENFASSUNG_SUBKLASSEN_PRE_CONTRACT = {
+    "Vermögensverwaltung": (
+        "Massgebend sind die Gewichte der Anlageklassen. Innerhalb einer "
+        "Anlageklasse dürfen wir nach Abschluss des "
+        "Vermögensverwaltungsauftrags und unter Beachtung Ihrer Präferenzen "
+        "die Aufteilung auf Sub-Anlageklassen anpassen und Sub-Anlageklassen "
+        "ersetzen oder ergänzen, auch durch solche, die in diesem Dokument "
+        "nicht aufgeführt sind."
+    ),
+}
 _ZUSAMMENFASSUNG_SUBKLASSEN_UNKNOWN = (
     "Massgebend sind die Gewichte der Anlageklassen. Wie Änderungen innerhalb "
     "einer Anlageklasse umgesetzt werden, richtet sich nach dem mit Ihnen "
     "abgeschlossenen Vertrag."
 )
+_ZUSAMMENFASSUNG_SUBKLASSEN_UNKNOWN_PRE_CONTRACT = (
+    "Massgebend sind die Gewichte der Anlageklassen. Wie Änderungen innerhalb "
+    "einer Anlageklasse umgesetzt werden, richtet sich nach dem Vertrag, "
+    "sobald er abgeschlossen ist."
+)
 
 
-def zusammenfassung_paragraphs(mandate_type: str | None = None) -> list[str]:
+def zusammenfassung_paragraphs(mandate_type: str | None = None, *,
+                               contract_concluded: bool = False) -> list[str]:
     """Drei Absaetze: Grundlage, Zielwerte/Umsetzung und Sub-Anlageklassen,
-    beide je Mandatstyp."""
+    beide je Mandatstyp. pk69c: ohne Vertragsnachweis des Mandats
+    (``contract_concluded`` False, Vorgabe) nie ein bestehender Auftrag."""
     key = normalize_disclaimer_mandate_type(mandate_type)
+    if contract_concluded:
+        sub = _ZUSAMMENFASSUNG_SUBKLASSEN.get(key or "", _ZUSAMMENFASSUNG_SUBKLASSEN_UNKNOWN)
+    elif key in _ZUSAMMENFASSUNG_SUBKLASSEN_PRE_CONTRACT:
+        sub = _ZUSAMMENFASSUNG_SUBKLASSEN_PRE_CONTRACT[key]
+    else:
+        sub = _ZUSAMMENFASSUNG_SUBKLASSEN.get(key or "", _ZUSAMMENFASSUNG_SUBKLASSEN_UNKNOWN_PRE_CONTRACT)
     return [
         _ZUSAMMENFASSUNG_BASIS,
         " ".join(p for p in (_ZUSAMMENFASSUNG_ZIELWERTE, _ZUSAMMENFASSUNG_UMSETZUNG.get(key or "")) if p),
-        _ZUSAMMENFASSUNG_SUBKLASSEN.get(key or "", _ZUSAMMENFASSUNG_SUBKLASSEN_UNKNOWN),
+        sub,
     ]
 
 # H-310c (Glossar): die CAGR-Definition folgt der Kostenbasis des Laufs --
@@ -657,6 +683,49 @@ _DISCLAIMER_SERVICE_UNKNOWN = (
     "abgeschlossenen Vertrag. Der Teil «Ihre persönliche Ausgangslage» gibt "
     "Ihre Angaben und unsere Einschätzung wieder."
 )
+# pk69c (Koordinator 29.12., wie die Protokollbindung C-H355-03): «im Rahmen
+# des mit Ihnen vereinbarten …auftrags», «Bestandteil des …auftrags» und «dem
+# mit Ihnen abgeschlossenen Vertrag» nur, wenn fuer DIESES Mandat ein
+# Vertragsabschluss belegt ist (recommendation_release_gate.
+# contract_concluded_at: Signatur eines Vertragsdokuments oder Vor-Ort-
+# Signatur). Sonst neutral «informiert Sie im Rahmen unserer Beratung» (nicht
+# woertlich wie der Fuss «dient der Information im Rahmen der …»: PK-01, eine Quelle).
+# WORTLAUT VORLAEUFIG (Owner-Liste: Pruefung durch Recht).
+_DISCLAIMER_SERVICE_PRE_CONTRACT = {
+    "Vermögensverwaltung": (
+        "Dieses Dokument informiert Sie im Rahmen unserer Beratung. Der "
+        "Teil «Ihre persönliche Anlagestrategie» beschreibt die für Sie "
+        "berechnete Strategie; Bestandteil eines "
+        "Vermögensverwaltungsauftrags wird er erst mit dessen Abschluss. Der "
+        "Teil «Ihre persönliche Ausgangslage» gibt Ihre Angaben und unsere "
+        "Einschätzung wieder."
+    ),
+    "Anlageberatung": (
+        "Dieses Dokument informiert Sie im Rahmen unserer Beratung und "
+        "enthält unsere persönliche Empfehlung. Die Anlageentscheide treffen "
+        "Sie selbst; ohne Ihren Auftrag führen wir keine Transaktionen aus. "
+        "Der Teil «Ihre persönliche Ausgangslage» gibt Ihre Angaben und "
+        "unsere Einschätzung wieder."
+    ),
+    "Finanzplanung": (
+        "Dieses Dokument informiert Sie im Rahmen unserer Beratung und "
+        "hält Ihre Angaben, unsere Einschätzung und unsere Empfehlung fest. "
+        "Ein Auftrag zur Vermögensverwaltung ist damit nicht verbunden. "
+        "Enthält das Dokument persönliche Empfehlungen zu Finanzinstrumenten, "
+        "gelten dafür die Pflichten der Anlageberatung."
+    ),
+    "Reporting only": (
+        "Dieses Dokument informiert Sie im Rahmen unserer Beratung. Eine "
+        "Anlageberatung oder Vermögensverwaltung erbringen wir nur, wenn sie "
+        "gesondert vereinbart ist."
+    ),
+}
+_DISCLAIMER_SERVICE_UNKNOWN_PRE_CONTRACT = (
+    "Dieses Dokument informiert Sie im Rahmen unserer Beratung. Art und "
+    "Umfang unserer Dienstleistung ergeben sich aus dem Vertrag, sobald er "
+    "abgeschlossen ist. Der Teil «Ihre persönliche Ausgangslage» gibt Ihre "
+    "Angaben und unsere Einschätzung wieder."
+)
 _DISCLAIMER_MANDATE_TYPE_ALIASES = {
     "vermögensverwaltung": "Vermögensverwaltung",
     "vermoegensverwaltung": "Vermögensverwaltung",
@@ -673,6 +742,15 @@ _DISCLAIMER_CARE = (
     "das Erreichen Ihrer Ziele und für eine bestimmte Wertentwicklung "
     "übernehmen wir keine Garantie. Unsere Haftung richtet sich nach dem mit "
     "Ihnen abgeschlossenen Vertrag und den gesetzlichen Bestimmungen."
+)
+# pk69c: ohne Vertragsnachweis kein «abgeschlossener Vertrag».
+_LIABILITY_CONCLUDED = (
+    "Unsere Haftung richtet sich nach dem mit Ihnen abgeschlossenen Vertrag "
+    "und den gesetzlichen Bestimmungen."
+)
+_LIABILITY_PRE_CONTRACT = (
+    "Unsere Haftung richtet sich nach den gesetzlichen Bestimmungen und, "
+    "sobald er abgeschlossen ist, nach dem Vertrag mit Ihnen."
 )
 # H-327: der Backtest stuetzt sich auf historische Kurse, nicht auf Annahmen
 # ueber die kuenftigen Maerkte.
@@ -790,6 +868,12 @@ _DISCLAIMER_SERVICE_BACKTEST = (
     "entwickelt hätte, und dient Ihrer Information. Art und Umfang unserer "
     "Dienstleistung ergeben sich aus dem mit Ihnen abgeschlossenen Vertrag."
 )
+_DISCLAIMER_SERVICE_BACKTEST_PRE_CONTRACT = (
+    "Dieser Backtest zeigt, wie sich die Strategie mit historischen Kursen "
+    "entwickelt hätte, und informiert Sie im Rahmen unserer Beratung. Art "
+    "und Umfang unserer Dienstleistung ergeben sich aus dem Vertrag, sobald "
+    "er abgeschlossen ist."
+)
 # H-331 N8: der Backtest rechnet je Anlageklasse mit einer Ersatzreihe und
 # zeigt keine Produkte -- statt Fondsunterlagen und US-Absatz zu
 # «aufgeführten» Produkten: Ersatzreihen, Rueckschau und der Hinweis fuer eine
@@ -822,23 +906,32 @@ DOCUMENT_BACKTEST = "backtest"
 
 def disclaimer_paragraphs(
     mandate_type: str | None, jurisdiction: str | None, *, document: str = DOCUMENT_STRATEGY,
+    contract_concluded: bool = False,
 ) -> list[str]:
     """Disclaimer-Absaetze fuer Mandatstyp x Jurisdiktion (H7 C-3) und
-    Dokument (H-327: der Backtest nennt keine Teile der Anlagestrategie)."""
+    Dokument (H-327: der Backtest nennt keine Teile der Anlagestrategie).
+    pk69c: Vertragswortlaut nur mit ``contract_concluded`` (Vertragsabschluss
+    dieses Mandats belegt); Vorgabe ist die neutrale Fassung (fail-closed)."""
     service_key = normalize_disclaimer_mandate_type(mandate_type)
-    service = _DISCLAIMER_SERVICE.get(service_key) if service_key else None
+    services = _DISCLAIMER_SERVICE if contract_concluded else _DISCLAIMER_SERVICE_PRE_CONTRACT
+    service = services.get(service_key) if service_key else None
+    unknown = _DISCLAIMER_SERVICE_UNKNOWN if contract_concluded else _DISCLAIMER_SERVICE_UNKNOWN_PRE_CONTRACT
+    liability = _LIABILITY_CONCLUDED if contract_concluded else _LIABILITY_PRE_CONTRACT
     code = normalize_disclaimer_jurisdiction(jurisdiction)
     if document == DOCUMENT_BACKTEST:
+        backtest_service = (_DISCLAIMER_SERVICE_BACKTEST if contract_concluded
+                            else _DISCLAIMER_SERVICE_BACKTEST_PRE_CONTRACT)
+        care_backtest = _DISCLAIMER_CARE_BACKTEST.replace(_LIABILITY_CONCLUDED, liability)
         return [
-            f"{_DISCLAIMER_SERVICE_BACKTEST} {_DISCLAIMER_CARE_BACKTEST}",
+            f"{backtest_service} {care_backtest}",
             _DISCLAIMER_HISTORICAL,
             _DISCLAIMER_BACKTEST_BASIS,
             f"{_DISCLAIMER_DOMICILE_BACKTEST.get(code, _DISCLAIMER_DOMICILE_BACKTEST_OTHER)} "
             f"{_DISCLAIMER_BACKTEST_PRODUCTS}",
         ]
-    care = _DISCLAIMER_CARE
+    care = _DISCLAIMER_CARE.replace(_LIABILITY_CONCLUDED, liability)
     return [
-        f"{service or _DISCLAIMER_SERVICE_UNKNOWN} {care}",
+        f"{service or unknown} {care}",
         _DISCLAIMER_FORWARD_LOOKING,
         _DISCLAIMER_FUND_DOCUMENTS.get(code, _DISCLAIMER_FUND_DOCUMENTS_OTHER),
         f"{_DISCLAIMER_DOMICILE.get(code, _DISCLAIMER_DOMICILE_OTHER)} {_DISCLAIMER_US_PERSONS}",

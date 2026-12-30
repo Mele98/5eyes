@@ -14,7 +14,6 @@ from reportlab.platypus import KeepTogether, Paragraph, Spacer, Table, TableStyl
 from services.pdf.base import PDFContext
 from services.pdf.components.header import _esc, make_banner_header
 from services.pdf.components.unterschrift import make_signature_block
-from core.customer_terms import document_check_number_text  # H-350 P3-4
 from core.presentation_rounding import format_amount_minor
 from services.pdf.styles import (
     COLOR_BORDER,
@@ -171,7 +170,8 @@ def build_vertrag_flowables(ctx: PDFContext, data) -> list:
         flowables.append(Paragraph(
             f'<font name="{FONT_DEFAULT}" size="7" color="#64748b">'
             f'Vertragsvorlage {_esc(getattr(data, "contract_catalog_version", None) or "")} · '
-            + (f'Prüfwert {_esc(str(template_hash)[:12])}' if template_hash else "nicht freigegeben")
+            # pk69c: kein Pruefwert (Hash) beim Kunden; er steht im Vertrags-Snapshot.
+            + ("freigegeben" if template_hash else "nicht freigegeben")
             + '</font>',
             _para_compact(after=4),
         ))
@@ -420,9 +420,10 @@ def build_kundeninformation_flowables(ctx: PDFContext, data) -> list:
 
     flowables.append(Paragraph(
         f'<font name="{FONT_DEFAULT}" size="7" color="#64748b">'
-        # H-350 P3-4: der Hash steht mit dem Etikett «Prüfnummer» (wie Fusszeilen).
+        # pk69c: ohne Hash der rechtlichen Angaben; beim Kunden bleibt nur die
+        # «Dokument-Nr.» der Fusszeile (der Hash steht im Snapshot/Audit).
         f'Vorlage {_esc(data.template_version)} · Rechtliche Angaben Revision '
-        f'{int(data.legal_profile_revision)} · {_esc(document_check_number_text(data.legal_profile_hash))}</font>',
+        f'{int(data.legal_profile_revision)}</font>',
         _para_compact(after=4),
     ))
     flowables.extend(make_signature_block(

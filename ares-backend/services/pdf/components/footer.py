@@ -109,7 +109,7 @@ def make_footer_callback(ctx: PDFContext, disclaimer: str | None = None):
 
     Footer-Layout:
         <FIDLEG-Disclaimer>                                 Seite N
-    Dokument-Nr. <hash kurz> (nur wenn vorhanden)   Erzeugt: YYYY-MM-DD HH:MM
+    Dokument-Nr. <hash kurz> (nur wenn vorhanden)   Erzeugt: TT.MM.JJJJ HH:MM
     """
     text = disclaimer if disclaimer is not None else default_documents().text(
         footer_disclaimer_key(getattr(ctx, "mandate_type", None)),
@@ -120,7 +120,8 @@ def make_footer_callback(ctx: PDFContext, disclaimer: str | None = None):
     check_label = document_number_text(ctx.audit_hash)
     decision_label = customer_decision_footer_label(getattr(ctx, "decision_ref", None))
     # P2-7 (H-284): Erzeugungszeit in Europe/Zurich, nicht in der Zone des Servers.
-    generated_at = datetime.now(ZoneInfo("Europe/Zurich")).strftime("%Y-%m-%d %H:%M")
+    # pk69c: Datum im Schweizer Format wie im Dokument (TT.MM.JJJJ).
+    generated_at = datetime.now(ZoneInfo("Europe/Zurich")).strftime("%d.%m.%Y %H:%M")
     date_str = ctx.report_date.strftime("%d.%m.%Y")
 
     def _draw_footer(canvas: Canvas, doc):

@@ -85,7 +85,7 @@ def test_with_valued_basis_only_the_turnover_is_charged():
     assert item["amount_rappen"] == 3_000
     assert item["label"] == "Transaktionskosten Umsetzung (Umschlag)"
     assert item["basis_label"] == (
-        "Gehandeltes Volumen (Käufe und Verkäufe gegenüber dem bewerteten Depot, Stand 2026-12-20)")
+        "Gehandeltes Volumen (Käufe und Verkäufe gegenüber dem bewerteten Depot, Stand 20.12.2026)")  # pk69c: TT.MM.JJJJ
     assert result["transaction_cost_basis"] == {
         "status": "bewerteter_bestand", "basisart": "valued", "reason_code": None, "grund": None, "gehandeltes_volumen_rappen": 2_000_000,
         "quelle": "depot_snapshot", "stichtag": "2026-12-20", "inputs_hash": None,

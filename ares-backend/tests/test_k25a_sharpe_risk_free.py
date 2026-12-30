@@ -178,7 +178,7 @@ def test_backtest_pdf_table_shows_rate_or_dash():
     assert "0.34" in text
     none = _text([make_backtest_metrics_table({"sharpe_x100": None, "risk_free_bps": None})])
     # [INT] #1102/H-294 C294-03: «nicht messbar» statt «—», Zeile «Jahresend-Drawdown».
-    sharpe_line = none.split("Sharpe-Ratio")[1].split("Jahresend-Drawdown")[0]
+    sharpe_line = none.split("Sharpe-Ratio")[1].split("Maximaler Verlust (Jahresendwerte)")[0]  # pk69c
     assert sharpe_line.strip() == "nicht messbar"
 
 

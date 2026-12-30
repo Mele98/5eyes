@@ -150,7 +150,7 @@ def test_advisory_pdf_places_cost_disclosure_before_compliance_audit() -> None:
     )
     compliance_page = next(
         index for index, text in enumerate(page_texts)
-        if index > 2 and "Compliance-Audit" in text
+        if index > 2 and "Nachweis der Prüfungen" in text  # pk69c: Kundentitel
     )
 
     assert cost_page < compliance_page

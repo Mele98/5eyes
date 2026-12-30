@@ -660,7 +660,9 @@ TEMPLATE_TEXT_PINS = {
     # H-350 P3-4 (#1182, Version weiterhin unveroeffentlicht): Hash der rechtlichen
     # Angaben mit Etikett «Prüfnummer»; Zeilenabstand des Titels (ueberlagerte die
     # Unterzeile, Wortlaut unveraendert). Aus dem Tree neu berechnet.
-    "ARES-KI-FIDLEG-6": "b0f5931044eac066f567eaceeb73ba2c84dc10ed50fb906f95ebea7206a4e991",
+    # pk69c (#1182, Version weiterhin unveroeffentlicht): rechtliche Angaben nur mit
+    # Revision, ohne Hash; «Stand» des Kostenausweises als TT.MM.JJJJ. Aus dem Tree neu berechnet.
+    "ARES-KI-FIDLEG-6": "c93c0bbdf0b0d5dbb4c9f1f54f8e02ecf6313f55e250cf7d34157b0593777b12",
 }
 
 

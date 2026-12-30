@@ -66,7 +66,7 @@ def test_compliance_audit_minimal_payload_renders_degraded_defaults():
 
     text = _render_text(payload)
 
-    assert "Compliance-Audit" in text
+    assert "Nachweis der Prüfungen" in text and "Compliance-Audit" not in text  # pk69c: Kundentitel
     assert "Geeignetheitsprüfung" in text
     assert "Methodik der Produktempfehlung" in text
     assert "Daten ausstehend" in text
@@ -229,13 +229,13 @@ def test_compliance_audit_changes_pdf_bytes_against_without_section(monkeypatch)
 
     assert original is not no_op
     assert len(with_section) > len(without_section)
-    assert "Compliance-Audit" in _extract_text(with_section)
+    assert "Nachweis der Prüfungen" in _extract_text(with_section)  # pk69c
     # PK-09: das Inhaltsverzeichnis listet den geplanten Abschnitt; ohne
     # Renderer fehlt der Abschnitt selbst (Titelzeile «Sektion n»).
     import re
 
-    assert not re.search(r"Sektion \d+\s*\n\s*Compliance-Audit", _extract_text(without_section))
-    assert re.search(r"Sektion \d+\s*\n\s*Compliance-Audit", _extract_text(with_section))
+    assert not re.search(r"Sektion \d+\s*\n\s*Nachweis der Prüfungen", _extract_text(without_section))
+    assert re.search(r"Sektion \d+\s*\n\s*Nachweis der Prüfungen", _extract_text(with_section))
 
 
 # ---------------------------------------------------------------------------

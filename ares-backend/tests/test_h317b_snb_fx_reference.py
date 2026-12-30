@@ -179,7 +179,7 @@ def test_daily_series_stays_authoritative_snb_fills_only_before_it(sf):
     note = bundle["currency_note"]
     assert f"{SNB_LABEL}: Dotcom-Crash 2000-2002 und Ölkrise + Stagflation 1973-1974." in note
     assert ("Tageskurse des Ares-Kursspeichers: Globale Finanzkrise 2008, Covid-Crash 2020 und "
-            "Bond-Crash + Equity-Bear 2022.") in note
+            "Zins- und Aktienrückgang 2022.") in note  # pk69c: Kundenname
 
 
 def test_window_is_never_mixed_from_two_sources(sf):
