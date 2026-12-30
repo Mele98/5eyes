@@ -30,6 +30,7 @@ from core.customer_terms import (  # H-306 rest2: deutsche Sektornamen; W4h: Ban
     band_edge_text,
     band_list_statement,
     band_statement,
+    goal_date_text,  # W4h3
     TER_COVERAGE_TEXT,
     TER_TODAY_LABEL,
     sector_label,
@@ -73,7 +74,9 @@ from services.product_exposures import (  # H-306 AUD-DC-01 / H-310b A2
 )
 # A-7 Auflage (Codex H-291, #1050): Bewertungsbasis eines Ausgabenziels mit
 # Bezug Gesamtvermoegen -- dieselbe Regel wie die Zielzeile der Simulation.
-from services.portfolio_engine_mc_simulation import expense_goal_advisory_basis_note
+from services.portfolio_engine_mc_simulation import _is_recurring_outflow_goal, expense_goal_advisory_basis_note
+from services.cashflow_timeline import _parse_date as _parse_iso_day, recurring_due_span  # W4h3
+from services.valuation_clock import valuation_date  # W4h3
 # KN9a / N-934-01..02: eine Integritaetsregel fuer alle Kundenkanaele.
 from services.advisory_log_service import (  # noqa: F401  (Re-Export)
     PROTOCOL_TEXT_TAMPERED, AdvisoryLogIntegrityFailed, advisory_log_integrity_message,
@@ -1785,6 +1788,50 @@ def _build_positionen(db: Session, mandate: Mandate) -> dict[str, Any]:
     }
 
 
+def _goal_date_fields(meta, base_year: int) -> dict[str, Any]:
+    """W4h3 (C-H355-01): Datum eines Ziels samt Zahlungsfenster.
+
+    Bei wiederkehrenden Ausgaben (Pension) ist ``target_date`` das Ende des
+    Stroms, keine Zahlung; die Zelle zeigt erste bis letzte Faelligkeit, und
+    die Horizontpruefung nimmt die letzte Faelligkeit."""
+    target = str(getattr(meta, "target_date", "") or "") if meta is not None else ""
+    first = last = None
+    if meta is not None and _is_recurring_outflow_goal(meta):
+        first, last = recurring_due_span(
+            frequency=getattr(meta, "frequency", None),
+            start_date=_parse_iso_day(str(getattr(meta, "start_date", "") or "")[:10] or None),
+            end_date=_parse_iso_day(target[:10] or None),
+            base_year=base_year,
+        )
+    first_iso, last_iso = (first.isoformat() if first else None), (last.isoformat() if last else None)
+    return {
+        "target_date": target,
+        "payment_first_date": first_iso,
+        "payment_last_date": last_iso,
+        "date_text": goal_date_text(target, first_iso, last_iso),
+    }
+
+
+def _goal_due_year(goal: dict) -> int | None:
+    raw = str(goal.get("payment_last_date") or goal.get("target_date") or "")[:4]
+    return int(raw) if raw.isdigit() else None
+
+
+def _mark_goals_beyond_simulated_horizon(goals: list[dict], monte_carlo: dict) -> None:
+    """W4h3 (C-H355-01): jedes bewertete Ziel liegt im simulierten Horizont;
+    sonst «nicht bewertet (ausserhalb des Horizonts)», nie «erreichbar»."""
+    axis = [str(x) for x in (monte_carlo or {}).get("time_axis") or []]
+    years = int((monte_carlo or {}).get("horizon_years") or 0)
+    if (monte_carlo or {}).get("data_pending") or not axis or not axis[0].isdigit() or years <= 0:
+        return
+    end_year = int(axis[0]) + years - 1
+    for goal in goals:
+        due = _goal_due_year(goal)
+        if due is not None and due > end_year and not goal.get("outside_simulation_horizon"):
+            goal.update(outside_simulation_horizon=True, probability_bps=None, goal_shortfall=None,
+                        **goal_status_display("ausserhalb_horizont"))
+
+
 def _goal_value_mode(meta) -> str | None:
     """H-311 WM-17: Wertbasis des Zielbetrags (Goal.value_mode), None ohne Ziel."""
     if meta is None:
@@ -3078,6 +3125,11 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
     shortfall = _stored_goal_shortfall(ta)
 
     goals: list[dict[str, Any]] = []
+    # W4h3: Faecher zuerst -- sein Horizont ist der simulierte, gegen den jedes
+    # bewertete Ziel geprueft wird; sein Startjahr ist das Basisjahr der Termine.
+    monte_carlo_paths = _build_monte_carlo_paths_section(db, mandate)
+    axis0 = str(((monte_carlo_paths or {}).get("time_axis") or [""])[0])
+    base_year = int(axis0) if axis0.isdigit() else valuation_date().year
     if not rows and goal_rows:
         staleness = _goal_section_staleness(db, mandate)
         for meta in goal_rows:
@@ -3092,7 +3144,7 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
                 "target_amount_rappen": target_amount,
                 "target_return_bps": _goal_target_return_bps(meta),
                 "target_value_mode": _goal_value_mode(meta),  # H-311 WM-17
-                "target_date": str(getattr(meta, "target_date", "") or ""),
+                **_goal_date_fields(meta, base_year),  # W4h3
                 "hardness": str(getattr(meta, "hardness", "") or ""),
                 "probability_bps": None,
                 # P5c / N-930-01: ohne M-3 "nicht bewertbar" (fail-closed).
@@ -3117,7 +3169,7 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
             # nie eine gemessene 0 %.
             "goal_achievement_score_bps": None,
             "plan_solvency": None,
-            "monte_carlo_paths": _build_monte_carlo_paths_section(db, mandate),
+            "monte_carlo_paths": monte_carlo_paths,
             "shortfall_note": goal_shortfall_note(g["goal_shortfall"] for g in goals),  # R-00d
             **staleness,
         }
@@ -3147,7 +3199,7 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
             # H-318c: Renditeziel zeigt seine Zielrendite statt «CHF 0».
             "target_return_bps": _goal_target_return_bps(meta),
             "target_value_mode": _goal_value_mode(meta),  # H-311 WM-17
-            "target_date": str(getattr(meta, "target_date", "") or ""),
+            **_goal_date_fields(meta, base_year),  # W4h3
             "hardness": str(r.get("hardness", "") or ""),
             # H301-02: ausserhalb Horizont = nicht bewertet -> None, nie 0 %.
             "probability_bps": (
@@ -3214,6 +3266,8 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
                 goal_shortfall=None,  # R-00d: veralteter Snapshot wird nicht gezeigt
             )
         plan_row = None
+    else:
+        _mark_goals_beyond_simulated_horizon(goals, monte_carlo_paths)
 
     return {
         "goals": goals,
@@ -3225,7 +3279,7 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
         # Engine (services.optimizer.scenario_engine). Bei fehlender TA /
         # CMA / Beratungsvermoegen faellt die Funktion auf data_pending=True
         # mit klarer Begruendung zurueck — UI rendert dann Platzhalter.
-        "monte_carlo_paths": _build_monte_carlo_paths_section(db, mandate),
+        "monte_carlo_paths": monte_carlo_paths,
         # R-00d: Definition, Waehrung, Stand und Bezugsgroesse des Fehlbetrags.
         "shortfall_note": goal_shortfall_note(g["goal_shortfall"] for g in goals),
         **staleness,

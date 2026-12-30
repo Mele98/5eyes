@@ -363,6 +363,38 @@ def recurring_occurrence_series(
     ]
 
 
+def recurring_due_span(
+    *,
+    frequency: str | None,
+    start_date: date | None,
+    end_date: date | None,
+    base_year: int,
+) -> tuple[date | None, date | None]:
+    """W4h3 (C-H355-01): erste und letzte Faelligkeit einer datierten Serie.
+
+    Dieselbe Zaehlung wie ``contribution_for_year`` (Termine vom Anker, nie
+    nach dem Enddatum, nie vor dem Stichtag). Das Enddatum eines Stroms ist
+    keine Zahlung: Serie ab 29.12.2031 jaehrlich bis 22.12.2056 zahlt zuletzt
+    am 29.12.2055. Ohne Start oder Ende (laufend) ``(None, None)``.
+    """
+    if start_date is None or end_date is None or end_date < start_date:
+        return None, None
+    step = {"monatlich": 1, "quartalsweise": 3, "halbjährlich": 6, "jährlich": 12}.get(
+        normalize_frequency(frequency), 12)
+    not_before = _projection_cutoff(int(base_year))
+    first = last = None
+    k = 0
+    while True:
+        occ = _add_months(start_date, k * step)
+        if occ > end_date:
+            break
+        if not_before is None or occ >= not_before:
+            first = first or occ
+            last = occ
+        k += 1
+    return first, last
+
+
 def required_calendar_buckets(
     *,
     amount_per_occurrence_rappen: int,

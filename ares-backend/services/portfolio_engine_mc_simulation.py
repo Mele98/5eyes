@@ -204,7 +204,7 @@ SIMULATION_HORIZON_MIN_YEARS = 10
 _HORIZON_SOURCE_ORDER = ("risk_profile", "goals", "life_expectancy")
 _HORIZON_SOURCE_LABELS = {
     "risk_profile": "dem Anlagehorizont des Risikoprofils",
-    "goals": "dem letzten datierten Ziel",
+    "goals": "der letzten Fälligkeit der Ziele",  # W4h3: Zahlung, nicht Enddatum eines Stroms
     "life_expectancy": "der Lebenserwartung",
     "minimum": f"der Mindestdauer von {SIMULATION_HORIZON_MIN_YEARS} Jahren",
 }

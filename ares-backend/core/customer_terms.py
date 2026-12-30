@@ -2256,6 +2256,21 @@ RISK_KPI_DECIMALS = 2
 # Median des simulierten maximalen Drawdowns (Depotcheck hiess ihn «Modell»,
 # die Anlagestrategie «Median, simuliert»: dieselbe Zahl, ein Name).
 # W4h Runde 2: Median-Rendite und VaR je mit EINEM Etikett in allen Kanaelen.
+def _swiss_date(iso) -> str:
+    raw = str(iso or "")[:10]
+    parts = raw.split("-")
+    return f"{parts[2]}.{parts[1]}.{parts[0]}" if len(parts) == 3 and all(p.isdigit() for p in parts) else raw
+
+
+def goal_date_text(target_date, first_due=None, last_due=None) -> str:
+    """W4h3 (C-H355-01): Datumszelle eines Ziels. Wiederkehrende Ausgaben
+    zeigen erste bis letzte Zahlung (das Enddatum des Stroms ist keine
+    Zahlung), alle anderen ihr Zieldatum; ohne Datum «—»."""
+    if first_due and last_due:
+        return f"{_swiss_date(first_due)}\u00a0– {_swiss_date(last_due)}"  # Strich bleibt beim Startdatum
+    return _swiss_date(target_date) or "—"
+
+
 #: W4h3: Aufloesung des Backtests im Kundentext (nie der Rohwert «monthly»).
 BACKTEST_RESOLUTION_LABELS = {"annual": "jährlich", "monthly": "monatlich", "daily": "täglich"}
 

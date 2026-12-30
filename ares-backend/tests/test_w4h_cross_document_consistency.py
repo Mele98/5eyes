@@ -880,3 +880,70 @@ def test_cost_tables_translate_raw_frequency_values():
         inducements=[{"amount_rappen": 10_000, "frequency": "monthly", "reimbursed_to_client": True, "provider": "X"}])
     retro = [i for i in data["cost_items"] if i["category"] == "Vergütungen von Dritten"]
     assert [i["frequency"] for i in retro] == ["monatlich"] and retro[0]["included_in_total"] is False
+
+
+# --------------------------------------------------------------------------- W4h3: Ziel und Horizont
+def test_pension_stream_end_is_not_a_payment_and_the_horizon_covers_the_last_payment():
+    """Bildpruefung Sektion 11: «Prognosehorizont bis Ende 2055 … letztes datiertes
+    Ziel» neben «Pension 22.12.2056». Das Datum ist das ENDE des Stroms (Start
+    29.12.2031 jaehrlich); die letzte Zahlung ist der 29.12.2055 -- im Horizont."""
+    from datetime import date
+    from types import SimpleNamespace
+
+    from core.customer_terms import goal_date_text
+    from services.cashflow_timeline import recurring_due_span
+    from services.portfolio_engine_mc_simulation import _simulation_horizon_derivation
+    from services.valuation_clock import bound_valuation_date
+
+    goal = SimpleNamespace(goal_type="Pensionsausgabe", target_amount_rappen=24_000_00, frequency="jährlich",
+                           start_date="2031-12-29", target_date="2056-12-22", is_ongoing=0, horizon_years=0)
+    with bound_valuation_date(date(2026, 12, 30)):
+        first, last = recurring_due_span(frequency="jährlich", start_date=date(2031, 12, 29),
+                                         end_date=date(2056, 12, 22), base_year=2026)
+        horizon = _simulation_horizon_derivation([goal], None)
+    assert (first, last) == (date(2031, 12, 29), date(2055, 12, 29))
+    assert horizon["years"] == 30 and "bis Ende 2055" in horizon["sentence"], horizon
+    assert "der letzten Fälligkeit der Ziele" in horizon["sentence"] and "datierten Ziel" not in horizon["sentence"]
+    assert goal_date_text("2056-12-22", first.isoformat(), last.isoformat()) == "29.12.2031\u00a0– 29.12.2055"
+    assert goal_date_text("2036-12-27") == "27.12.2036" and goal_date_text("") == "—"
+    # Monatlich, Ende vor dem Ankertag: letzte Zahlung im Vormonat.
+    assert recurring_due_span(frequency="monatlich", start_date=date(2027, 1, 31), end_date=date(2027, 3, 30),
+                              base_year=2026) == (date(2027, 1, 31), date(2027, 2, 28))
+
+
+def test_goal_after_the_simulated_horizon_is_not_rated_reachable(session_factory, monkeypatch):  # noqa: F811
+    """W4h3: ein Ziel nach dem (bisherigen) Horizontende ist «ausserhalb Horizont»
+    und «nicht bewertet», nie «erreichbar» -- in Bericht und PDF-Tabelle."""
+    from io import BytesIO
+
+    from pypdf import PdfReader
+    from reportlab.platypus import SimpleDocTemplate
+
+    import services.advisory_report as ar
+    from services.pdf.documents.advisory_report import _goals_table
+    from services.pdf.documents.advisory_report import make_advisory_styles
+    from tests.test_h306_dc_rechnung import _foundation
+
+    real = ar._build_monte_carlo_paths_section
+    with session_factory() as s:
+        m, adv = _foundation(s)
+        full = ar._build_goal_based_investing(s, m)
+        # Faecher des alten Laufs: 10 Kalenderjahre 2026-2035.
+        monkeypatch.setattr(ar, "_build_monte_carlo_paths_section",
+                            lambda db, mandate: {**real(db, mandate), "horizon_years": 10})
+        short = ar._build_goal_based_investing(s, m)
+    by_label = {g["label"]: g for g in short["goals"]}
+    before = {g["label"]: g for g in full["goals"]}
+    pension = by_label["Einkommensbrücke Pension"]
+    assert before["Einkommensbrücke Pension"]["status"] != "ausserhalb_horizont"
+    assert pension["payment_last_date"] == "2042-01-01" and pension["date_text"] == "01.01.2033\u00a0– 01.01.2042"
+    assert pension["status"] == "ausserhalb_horizont" and pension["probability_bps"] is None
+    assert pension["outside_simulation_horizon"] is True and pension["goal_shortfall"] is None
+    for label in ("Eigenmittel Ferienhaus 2028", "Familienvermögen 2035"):  # bis 2035 unveraendert
+        assert by_label[label]["status"] == before[label]["status"], label
+    buf = BytesIO()
+    SimpleDocTemplate(buf).build([_goals_table(short["goals"], make_advisory_styles())])
+    text = _flat(" ".join(p.extract_text() or "" for p in PdfReader(BytesIO(buf.getvalue())).pages))
+    row = text[text.index("Einkommensbrücke Pension"):text.index("Mindestrendite")]
+    assert "ausserhalb Horizont" in row and "nicht bewertet" in row and "erreichbar" not in row, row
+    assert "01.01.2033 – 01.01.2042" in text.replace("\u00a0", " ") and "31.12.2042" not in text

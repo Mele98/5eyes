@@ -1919,7 +1919,10 @@ def _goals_table(
             _safe_string(g.get("label")),
             # Technischer Typ-Schluessel ohne Unterstrich (Einmalige_Ausgabe).
             _safe_string(g.get("goal_type")).replace("_", " "),
-            _format_swiss_date(_safe_string(g.get("target_date"))) or "—",
+            # W4h3 (C-H355-01): wiederkehrende Ausgaben mit erster bis letzter
+            # Zahlung (das Enddatum des Stroms ist keine Zahlung).
+            (_safe_string(g["date_text"]) if g.get("date_text")
+             else _format_swiss_date(_safe_string(g.get("target_date"))) or "—"),
             # H-311 WM-17: Betrag ungebrochen, «real» darf umbrechen (die
             # Spaltenbreite bleibt die des Betrags).
             _goal_target_cell(g, currency),
