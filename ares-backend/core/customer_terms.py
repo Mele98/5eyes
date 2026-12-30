@@ -2169,19 +2169,57 @@ FAN_DEPLETION_MEDIAN_TEXT = " (mittlerer Verlauf)."
 # von «x % der Verläufe» (Gewichte 0.8/0.1/0.05/0.05: Schwelle 0, obwohl nur
 # 1 von 4 Pfaden darunter liegt). Die Schwelle gilt vor der Rundung.
 GOAL_SHORTFALL_PERCENTILE_TEXT = (
-    "Differenz zwischen dem Zielbetrag und dem 25-%-Wert (25. Perzentil, eine "
-    "Schwelle) der simulierten Werte"
+    "die Differenz zwischen dem Zielbetrag und dem 25-%-Wert (25. Perzentil, "
+    "eine Schwelle) der simulierten Werte"
 )
+# H-358 F8: «der kleinste Betrag» -- jeder groessere Betrag erfuellt die
+# 75-%-Bedingung auch; gemeint ist das untere gewichtete Quantil.
 GOAL_SHORTFALL_WEIGHTED_TEXT = (
-    "Der ausgewiesene Fehlbetrag ist die Schwelle (vor Rundung), bis zu der die "
-    "Fehlbeträge der Szenarien mindestens 75 % des Szenariogewichts abdecken"
+    "der kleinste Betrag, den die Fehlbeträge der Szenarien mit zusammen "
+    "mindestens 75 % des Szenariogewichts nicht überschreiten (vor Rundung)"
 )
-# Glossar: Laenge wie bisher (die Seite «Erläuterungen zu den Kennzahlen» der
-# Anlagestrategie ist voll; eine dritte Zeile erzeugt eine verwaiste Seite).
-GOAL_SHORTFALL_GLOSSARY_TEXT = (
-    "Der Fehlbetrag ist die " + GOAL_SHORTFALL_PERCENTILE_TEXT + " nach Szenariogewicht. "
+# H-358 F2: je Quelle EIN ganzer Satz -- Zieltabelle (Note) und Glossar
+# beziehen denselben Satz (core/goal_metric_contract
+# ``goal_shortfall_definition_text``, wortgleich gespiegelt und gepinnt).
+GOAL_SHORTFALL_DEFINITION_OPTIMIZER = "Der Fehlbetrag ist " + GOAL_SHORTFALL_WEIGHTED_TEXT + "."
+GOAL_SHORTFALL_DEFINITION_SIMULATION = "Der Fehlbetrag ist " + GOAL_SHORTFALL_PERCENTILE_TEXT + "."
+GOAL_SHORTFALL_DEFINITION_MIXED = (
+    "Der Fehlbetrag ist bei Werten aus der Optimierung " + GOAL_SHORTFALL_WEIGHTED_TEXT
+    + ", bei Werten aus der Simulation " + GOAL_SHORTFALL_PERCENTILE_TEXT + "."
+)
+GOAL_SHORTFALL_NOMINAL_TEXT = (
     "Er ist ein nominaler Betrag zum Zeitpunkt der Fälligkeit, nicht abgezinst; ein "
     "real definiertes Ziel ist bis zur Fälligkeit mit der Teuerung fortgeschrieben."
+)
+# Glossar ohne bekannte Quelle (keine gespeicherten Werte): beide Definitionen.
+GOAL_SHORTFALL_GLOSSARY_TEXT = GOAL_SHORTFALL_DEFINITION_MIXED + " " + GOAL_SHORTFALL_NOMINAL_TEXT
+# H-358 F5: Wahrscheinlichkeiten aus der Optimierung sind gewichtet
+# (Importance Sampling): der Zaehler ist Szenariogewicht, nicht Pfadzahl
+# (0.8/0.1/0.05/0.05: 80 % Gewicht bei 1 von 4 Pfaden). «Anteil des
+# Szenariogewichts» ist bei Gewichten wie bei Gleichgewichtung wahr; die
+# Klammer nennt den Gleichgewichtungsfall. Kein Kanal sagt «Anteil der
+# Verläufe» ohne diese Bedingung.
+GOAL_PROBABILITY_EQUAL_WEIGHT_TEXT = "bei gleich gewichteten Verläufen ist das der Anteil der Verläufe"
+GOAL_SUCCESS_PROBABILITY_TEXT = (
+    "Anteil des Szenariogewichts der simulierten Verläufe, in denen das Ziel vollständig erreicht wird ("
+    + GOAL_PROBABILITY_EQUAL_WEIGHT_TEXT + ")"
+)
+PLAN_SOLVENCY_NOTE_TEXT = (
+    "Anteil des Szenariogewichts der simulierten Verläufe, in denen alle Ziele gemeinsam finanziert sind ("
+    + GOAL_PROBABILITY_EQUAL_WEIGHT_TEXT + ")."
+)
+GOAL_PRIORITY_PROBABILITY_TEXT = (
+    "den Anteil des Szenariogewichts der simulierten Verläufe, in denen es vollständig erreicht wird"
+)
+GOAL_FAILURE_CAUSE_NOTE_TEXT = (
+    "Anteile am Szenariogewicht der verfehlten Verläufe nach dem ersten eingetretenen Ereignis; "
+    "beschreibt den Verlauf, keine Ursache im engeren Sinn."
+)
+# H-358 F12: CVaR-Tooltip der App (ares.html) als Schwelle, nicht «in den
+# schlimmsten 5 % der Fälle» (Haeufigkeit); wortgleich in der App gepinnt.
+CVAR_TOOLTIP_TEXT = (
+    "Conditional VaR / Expected Shortfall: durchschnittlicher Verlust der simulierten "
+    "Renditen im ersten Jahr unterhalb ihres 5-%-Werts (eine Schwelle)"
 )
 LONGEVITY_DEFAULT_SOURCE_TEXT = "Herkunft des Planungsstandards: Standard (keine Firmeneinstellung)."
 # H-325 N5 / C-H333-01: nach dem Ende der Simulation nur, was gezaehlt ist --

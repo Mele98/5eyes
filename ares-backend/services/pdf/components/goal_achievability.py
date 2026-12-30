@@ -24,7 +24,9 @@ from reportlab.lib import colors
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
-from core.goal_metric_contract import GOAL_STATUS_LEGACY, goal_status_display, goal_status_fields
+from core.goal_metric_contract import (
+    GOAL_PRIORITY_PROBABILITY_TEXT, GOAL_STATUS_LEGACY, PLAN_SOLVENCY_NOTE, goal_status_display, goal_status_fields,
+)
 from services.pdf.components.header import _esc
 from core.presentation_rounding import format_probability_pct
 from services.pdf.styles import (
@@ -240,9 +242,10 @@ def make_plan_solvency_line(achievability: Iterable[Mapping]) -> Paragraph:
         f'<b>{_esc(PLAN_SOLVENCY_LABEL)}:</b> {_esc(_prob_cell(plan_row.get("probability")))}'
         f'</font>'
         f'<font name="{FONT_DEFAULT}" size="8" color="#475569"><br/>'
-        f'Anteil der simulierten Verläufe, in denen alle Ziele gemeinsam finanziert sind. '
-        f'Die Spalte &laquo;{_esc(PRIORITY_COLUMN_LABEL)}&raquo; zeigt je Ziel den Anteil der '
-        f'simulierten Verläufe, in denen es vollständig erreicht wird &ndash; nachdem alle '
+        # H-358 F5: Textvertrag (gewichteter Anteil), kein eigenes Literal.
+        f'{_esc(PLAN_SOLVENCY_NOTE)} '
+        f'Die Spalte &laquo;{_esc(PRIORITY_COLUMN_LABEL)}&raquo; zeigt je Ziel '
+        f'{_esc(GOAL_PRIORITY_PROBABILITY_TEXT)} &ndash; nachdem alle '
         f'höher priorisierten Ziele finanziert sind (Rang 1 zuerst).'
         f'</font>',
         style,

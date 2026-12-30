@@ -6,7 +6,7 @@ Spec: docs/planning/2026-05-17-sprint-11-pdf-replikation.md
 from __future__ import annotations
 
 from reportlab.lib.units import mm
-from reportlab.platypus import KeepTogether, PageBreak, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import CondPageBreak, KeepTogether, PageBreak, Paragraph, Spacer, Table, TableStyle
 
 from services.pdf.base import AnlagestrategieData, PDFContext
 from services.pdf.provisional_notice import make_provisional_notice_flowables
@@ -49,7 +49,9 @@ from services.pdf.components.text_sections import (
     make_zusammenfassung_section,
 )
 from services.pdf.components.unterschrift import make_signature_block
-from services.pdf.components.ziele_table import make_goal_shortfall_section, make_ziele_section
+from services.pdf.components.ziele_table import (
+    goal_shortfall_glossary_for_rows, make_goal_shortfall_section, make_ziele_section,
+)
 
 
 def _investitionsansatz_section(ctx, data) -> list:
@@ -358,6 +360,8 @@ def build_anlagestrategie_flowables(
         getattr(data, "forecast_cost_status", None),  # H-310c
         tail_state=getattr(data, "tail_distribution_state", None),  # H-311 WM-01
         fee_origin=getattr(data, "forecast_fee_origin", None),  # H-335 F3
+        # H-358 F2: Fehlbetrag-Satz je Quelle, wie die Note der Zieltabelle.
+        shortfall_text=goal_shortfall_glossary_for_rows(getattr(data, "goal_shortfall", None)),
     ))
     flowables.append(PageBreak())
 
@@ -670,10 +674,15 @@ def _build_anlagestrategie_flowables_template_order(
         getattr(data, "forecast_cost_status", None),  # H-310c
         tail_state=getattr(data, "tail_distribution_state", None),  # H-311 WM-01
         fee_origin=getattr(data, "forecast_fee_origin", None),  # H-335 F3
+        # H-358 F2: Fehlbetrag-Satz je Quelle, wie die Note der Zieltabelle.
+        shortfall_text=goal_shortfall_glossary_for_rows(getattr(data, "goal_shortfall", None)),
     ))
-    flowables.append(PageBreak())
+    # H-358 F2: Einordnung und Dokumentation schliessen das Glossar an (keine
+    # zweite Seite «Erläuterungen zu den Kennzahlen», keine zweite
+    # Fehlbetrag-Definition); die Produkte folgen auf derselben Seite, wenn
+    # Kopf, Kennzahlen und Tabellenbeginn noch Platz haben.
     flowables.extend(_make_kennzahlen_hinweise_section(styles))
-    flowables.append(PageBreak())
+    flowables.append(CondPageBreak(_PRODUCTS_MIN_SPACE))
 
     # 18 Fondsuebersicht
     flowables.extend(make_produkte_section(
@@ -945,21 +954,17 @@ def _make_preferences_section(preferences, styles, products=None) -> list:
     ]
 
 
+_PRODUCTS_MIN_SPACE = 90 * mm
+
+
 def _make_kennzahlen_hinweise_section(styles) -> list:
-    """Second explanation page, mirroring the reference's split metrics appendix."""
+    """Einordnung und Dokumentation, im Stil der Glossareintraege direkt
+    danach (H-358 F2: vorher eine eigene Seite mit zweitem Titel und einer
+    zweiten, literalen Fehlbetrag-Definition)."""
     from services.pdf.components.header import _esc
     from services.pdf.styles import FONT_BOLD, FONT_DEFAULT, FONT_SIZE_BODY
 
     paragraphs = [
-        (
-            # R-00d (H-307 Q4): wie static_texts -- nominal zur Faelligkeit, nicht abgezinst.
-            "Fehlbetrag im ungünstigen Szenario (P25)",
-            # H-340 C-H340-06: Perzentil als Schwelle, keine Haeufigkeit.
-            "Der Fehlbetrag ist die Differenz zwischen dem Zielbetrag und dem "
-            "25-%-Wert (25. Perzentil, eine Schwelle) der simulierten Werte. Er ist "
-            "ein nominaler Betrag zum Zeitpunkt der Fälligkeit, nicht auf heute "
-            "abgezinst, eine Orientierungsgrösse und keine Garantie."
-        ),
         (
             "Einordnung",
             "Die ausgewiesenen Kennzahlen sind Planungs- und Beratungsgrössen. Sie "
@@ -976,19 +981,20 @@ def _make_kennzahlen_hinweise_section(styles) -> list:
         ),
     ]
 
-    flowables = [Paragraph("Erläuterungen zu den Kennzahlen", styles["heading"])]
+    flowables = []
     for title, text in paragraphs:
-        flowables.append(Spacer(1, 3 * mm))
-        flowables.append(Paragraph(
-            f'<font name="{FONT_BOLD}" size="{FONT_SIZE_BODY}" color="#0f172a">'
-            f'{_esc(title)}</font>',
-            styles["subheading"],
-        ))
-        flowables.append(Paragraph(
-            f'<font name="{FONT_DEFAULT}" size="{FONT_SIZE_BODY}" color="#334155">'
-            f'{_esc(text)}</font>',
-            styles["body"],
-        ))
+        flowables.append(KeepTogether([
+            Paragraph(
+                f'<font name="{FONT_BOLD}" size="{FONT_SIZE_BODY}" color="#0f172a">'
+                f'{_esc(title)}:</font>',
+                styles["body"],
+            ),
+            Paragraph(
+                f'<font name="{FONT_DEFAULT}" size="{FONT_SIZE_BODY}" color="#334155">{_esc(text)}</font>',
+                styles["body"],
+            ),
+            Spacer(1, 2 * mm),
+        ]))
     return flowables
 
 

@@ -1984,7 +1984,6 @@ def _monte_carlo_goal_summary(
     _goal_hardness_key = helpers._goal_hardness_key
     _goal_pension_state_funded = helpers._goal_pension_state_funded
     _goal_probability_factor = helpers._goal_probability_factor
-    _goal_reserve_for_goal = helpers._goal_reserve_for_goal
     _goal_target_wealth_rappen = helpers._goal_target_wealth_rappen
     _goal_uses_total_scope = helpers._goal_uses_total_scope
     _norm_text = helpers._norm_text
@@ -2059,16 +2058,24 @@ def _monte_carlo_goal_summary(
         # berechneten Score als der deterministische Bericht fuer dasselbe
         # Ziel. Fix: identische Formel wie _goal_reserve_for_goal (target *
         # Wahrscheinlichkeitsfaktor), damit beide Berichte konsistent sind.
-        # w4g2: Ziel nominal zur Faelligkeit wie die Deckung (vorher Rohbetrag).
-        base_target = max(1, _real_expense_value_rappen(goal, (
-            _annualize_goal_amount(goal)
-            if goal_type in ("Wiederkehrende_Ausgabe", "Pensionsausgabe")
-            else int(goal.target_amount_rappen or 0)
-        ), inflation_series_bps))
-        target = base_target
-        available = _goal_reserve_for_goal(goal, inflation_series_bps)
-        success_rate_pct = 100 if available >= base_target else 0
-        funded_ratio_p50 = round(available / base_target, 4)
+        # w4g3 (H-358 F3): dieselbe Groesse wie im Ausgabenzweig unten, die
+        # Summe der Faelligkeiten im Horizont (Teuerung je Zahlung, die
+        # Wahrscheinlichkeit je Zahlung im Enumerator). Vorher der Jahresbetrag,
+        # als «(Summe)» etikettiert, und die Wahrscheinlichkeit nur auf der
+        # Deckung. Staatlich gedeckt ist nur eine Pensionsausgabe
+        # (_goal_pension_state_funded), also immer ein Zahlungsstrom. Die Saeule
+        # deckt jede faellige Zahlung (wie _goal_reserve_for_goal: «voll
+        # erfuellt»), Deckung = Ziel.
+        target = _recurring_outflow_total_rappen(
+            goal, start_year, horizon_years,
+            inflation_series_bps if str(getattr(goal, "value_mode", "") or "").strip().lower() == "real" else None,
+        )
+        if target <= 0:
+            return not_evaluated_summary(goal.id, goal.label, index, start_year, horizon_years)
+        target = max(1, int(target))
+        available = target
+        success_rate_pct = 100
+        funded_ratio_p50 = 1.0
         funded_ratio_pct = max(0, min(200, int(round(funded_ratio_p50 * 100))))
         score = _compute_goal_score(
             success_rate_pct=success_rate_pct,
@@ -2257,15 +2264,12 @@ def _monte_carlo_goal_summary(
     if pension_state_funded_goal:
         # 2026-07-24 (goals-1): der "pessimistische" Fehlbetrag darf hier
         # NICHT vom simulierten Portfolio-P25 abhaengen -- die Deckung kommt
-        # von der staatlichen Saeule, nicht vom Portfolio. Fehlbetrag =
-        # Ziel minus das, was _goal_reserve_for_goal als gedeckt ausweist
-        # (0, ausser das Ziel ist bedingt/wahrscheinlichkeitsgewichtet).
-        # w4g2: «(P25)» = Ziel minus 25-%-Wert der Deckung je Pfad (staatlich,
-        # auf jedem Pfad gleich), dieselbe Funktion wie sonst -- nicht der auf
-        # 4 Stellen gerundete Median-Deckungsgrad.
+        # von der staatlichen Saeule, nicht vom Portfolio. w4g3: die Deckung
+        # ist auf jedem Pfad gleich und deckt jede faellige Zahlung, der
+        # Fehlbetrag (Ziel - Deckung) ist also 0, auch bei bedingten Zielen
+        # (die Wahrscheinlichkeit sitzt wie im Ausgabenzweig auf dem Ziel).
         median_achievement_pct = max(0, min(100, int(round(funded_ratio_p50 * 100))))
-        coverage_p25 = _percentile([available] * max(1, len(scaled_values)), 0.25)
-        pessimistic_shortfall_rappen = max(0, int(target) - int(coverage_p25))
+        pessimistic_shortfall_rappen = max(0, int(target) - int(available))
     elif goal_type == "Renditeziel":
         if target <= 0:
             median_achievement_pct = 100

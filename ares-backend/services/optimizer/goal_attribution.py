@@ -275,8 +275,17 @@ def _priority_funded_success(
 # DERSELBEN Pfadmenge, mit DENSELBEN Gewichten und demselben Scope-Pfad wie
 # die publizierte Erfolgswahrscheinlichkeit (und damit der M-3-Status). Je Pfad
 # ist der Fehlbetrag 0 genau dann, wenn das Ziel auf diesem Pfad erreicht ist;
-# P25 = kleinster Wert, den 75 % der (gewichteten) Verlaeufe nicht ueberschreiten.
-# Daraus folgt: Erfolg >= 75 % <=> Fehlbetrag P25 = 0.
+# P25 = kleinster Wert, den Pfade mit zusammen mindestens 75 % des
+# Szenariogewichts nicht ueberschreiten. Daraus folgt exakt: gewichteter
+# Erfolgsanteil (als Bruch) >= 3/4 <=> Fehlbetrag P25 = 0.
+# H-358 F7: die publizierte Erfolgswahrscheinlichkeit ist dagegen die
+# Gleitkomma-Summe aus objective.goal_achievability_status (dieselbe Zahl wie
+# Chance-Penalty und Status, bitgleich zur Zielfunktion). Sie kann an der
+# Grenze um Rundungsfehler von diesem Bruch abweichen (Pruefer-Gitter mit
+# Dezimalgewichten: 48 von 20'000 Faellen, etwa 0.75 neben 100 Rp. Fehlbetrag).
+# Die Aequivalenz gilt deshalb nur fuer den exakten Anteil, nicht fuer die
+# gerundete Anzeige; eine exakte Rechnung in der Zielfunktion haette die
+# Optimierung selbst veraendert (Goldens) und waere je Auswertung zu langsam.
 SHORTFALL_QUANTILE = 0.75
 _Q_NUM, _Q_DEN = SHORTFALL_QUANTILE.as_integer_ratio()  # 3/4, exakt (C-H355-02)
 SHORTFALL_POLICY_VERSION = "shortfall_p25_same_paths_v1"
@@ -333,8 +342,21 @@ def goal_shortfall_per_path(
 def weighted_shortfall_p25(shortfall: np.ndarray, weights_arr: np.ndarray | None) -> int:
     """Kleinster Fehlbetrag v mit Anteil(Fehlbetrag <= v) >= 75 % (gewichtet).
 
-    Ein positiver Fehlbetrag wird nie auf 0 gerundet (mindestens 1 Rappen)."""
+    Ein positiver Fehlbetrag wird nie auf 0 gerundet (mindestens 1 Rappen).
+    H-358 F10: Werte endlich, Gewichte endlich, >= 0, gleich viele und mit
+    positiver Summe -- sonst ValueError mit Fachtext statt eines stillen
+    Ergebnisses (negative Gewichte, NaN als groesster Wert sortiert)."""
     values = np.asarray(shortfall, dtype=np.float64).reshape(-1)
+    if not np.all(np.isfinite(values)):
+        raise ValueError("Fehlbetrag P25: Fehlbeträge je Pfad müssen endliche Zahlen sein (NaN/unendlich).")
+    if weights_arr is not None:
+        weights = np.asarray(weights_arr, dtype=np.float64).reshape(-1)
+        if weights.size != values.size:
+            raise ValueError("Fehlbetrag P25: Anzahl Gewichte und Pfade stimmt nicht überein.")
+        if not np.all(np.isfinite(weights)) or np.any(weights < 0.0):
+            raise ValueError("Fehlbetrag P25: Szenariogewichte müssen endlich und nicht negativ sein.")
+        if values.size and not np.any(weights > 0.0):
+            raise ValueError("Fehlbetrag P25: die Summe der Szenariogewichte muss positiv sein.")
     if values.size == 0:
         return 0
     order = np.argsort(values, kind="stable")

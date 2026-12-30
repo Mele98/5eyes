@@ -3175,7 +3175,6 @@ function buildMonteCarloGoalsHtml(mc){
   }).join('');
 }
 // UX-1 (Befund 8): einheitliche Begriffe/Ampel-Legende fuer alle 70/45-Anzeigen.
-var GOAL_SUCCESS_PROBABILITY_TOOLTIP='Anteil der simulierten Verl\u00e4ufe, in denen das Ziel vollst\u00e4ndig erreicht wird';
 var GOAL_AMPEL_LEGEND_TEXT='Status: Einstufung der Zielkennzahl (Untergrenze gegen\u00fcber Zielniveau)';
 // GOAL-STATUS-BY-SUCCESS-001 (#667): EINE Quelle -- Optimizer-Erfolgs-Wkt. (wie Bericht),
 // sonst Simulation mit Hinweis "Schaetzung aus Simulation". Ampel 70/45, nie Mischwert.
@@ -3307,7 +3306,7 @@ function planSolvencyHtml(plan){
   if(!plan)return '';
   var pct=Number(plan.probability||0)*100;
   return '<div class="goal-plan-solvency" data-scope="joint_plan" style="display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--n6);padding:6px 8px;background:var(--bg);border:1px solid var(--b1);border-radius:var(--r)">'
-    +'<span title="Anteil der simulierten Pfade, auf denen alle Ziele gemeinsam finanziert sind.">'+escapeHtml(PLAN_SOLVENCY_LABEL)+'</span>'
+    +'<span title="'+escapeHtml(PLAN_SOLVENCY_NOTE)+'">'+escapeHtml(PLAN_SOLVENCY_LABEL)+'</span>'
     +'<strong style="color:var(--n8)">'+escapeHtml(fmtProbPct(pct))+'</strong>'
     +'</div>';
 }

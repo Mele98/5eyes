@@ -574,7 +574,7 @@ KENNZAHLEN_DEFINITIONS = [
         # der gespeicherte Wert ist nominal zur Faelligkeit, nicht auf heute abgezinst.
         "Fehlbetrag im ungünstigen Szenario (P25)",
         # H-340 C-H340-06: Perzentil als Schwelle, keine Haeufigkeit;
-        # C-H355-02: Textvertrag in core/customer_terms (auch Zieltabelle).
+        # C-H355-02 / H-358 F2: Textvertrag in core/customer_terms (auch Zieltabelle).
         GOAL_SHORTFALL_GLOSSARY_TEXT,
     ),
 ]
@@ -582,12 +582,15 @@ KENNZAHLEN_DEFINITIONS = [
 
 def kennzahlen_definitions(
     cost_basis_status: str | None = None, *, tail_state: str | None = None,
-    fee_origin: str | None = None,
+    fee_origin: str | None = None, shortfall_text: str | None = None,
 ) -> list[tuple[str, str]]:
     """Glossar des Laufs. H-310c: CAGR netto nur bei ``net_of_mandate_fees``,
     sonst «vor Mandatsgebühren». H-311 WM-01: der Satz zur Verteilungsform
     passt zum gerechneten Zustand (``tail_state``). H-335 F3: die Herkunft der
-    Gebuehren steht im selben Begriff wie im Investitionsansatz."""
+    Gebuehren steht im selben Begriff wie im Investitionsansatz. H-358 F2:
+    ``shortfall_text`` ist der Satz der Zieltabelle je Quelle
+    (core/goal_metric_contract ``goal_shortfall_glossary_text``); ohne Angabe
+    beide Definitionen."""
     tail_text = tail_distribution_text(tail_state)
     net = cost_basis_status == "net_of_mandate_fees"
 
@@ -600,6 +603,8 @@ def kennzahlen_definitions(
                 fee_agreement_phrase(fee_origin, suffix="Kostenbasis beim Ergebnis"))
         if label == "Standardabweichung":
             text = text.replace(TAIL_TEXT_UNKNOWN, tail_text)
+        if text == GOAL_SHORTFALL_GLOSSARY_TEXT and shortfall_text:
+            text = shortfall_text
         return text
 
     return [

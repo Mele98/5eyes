@@ -172,6 +172,10 @@ def test_pdf_explanations_do_not_call_the_nominal_shortfall_a_present_value():
         if rel.endswith("static_texts.py"):
             assert "GOAL_SHORTFALL_GLOSSARY_TEXT" in src, rel
             src += GOAL_SHORTFALL_GLOSSARY_TEXT
+        else:
+            # H-358 F2: keine eigene Definition mehr, Glossarsatz je Quelle aus dem Vertrag.
+            assert "Der Fehlbetrag ist" not in src and "goal_shortfall_glossary_for_rows(" in src, rel
+            src += GOAL_SHORTFALL_GLOSSARY_TEXT
         assert "zusätzliches Kapital aus" not in src, rel
         assert "Fehlbetrag ungünstig (P25)" not in src, rel
         assert "nominaler Betrag zum Zeitpunkt der Fälligkeit" in src, rel
@@ -246,7 +250,8 @@ def _node_app_cells(rows: list[dict]) -> list[str]:
               + "console.log(el.innerHTML);")
     proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, encoding="utf-8")
     assert proc.returncode == 0, proc.stderr[-2000:]
-    cells = re.findall(r'title="Fehlbetrag im ungünstigen Szenario \(P25\), SOLL / IST">([^<]*) / ', proc.stdout)
+    # H-358 F6: SOLL und IST in getrennten Spalten; hier die SOLL-Zelle (Snapshot).
+    cells = re.findall(r'<td data-shortfall="soll"[^>]*>([^<]*)</td>', proc.stdout)
     assert len(cells) == len(rows), proc.stdout[-2000:]
     return cells
 

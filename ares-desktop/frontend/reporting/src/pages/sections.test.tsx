@@ -533,7 +533,7 @@ describe('Section 11: Goals', () => {
     expect(head).toHaveTextContent('kein Mass für den Erfolg des ganzen Plans');
     expect(head).toHaveTextContent('in denen alle Ziele gemeinsam finanziert sind');
     expect(screen.getByTestId('goals-scope-note')).toHaveTextContent(
-      'Anteil der simulierten Verläufe, in denen das Ziel vollständig erreicht wird',
+      'Anteil des Szenariogewichts der simulierten Verläufe, in denen das Ziel vollständig erreicht wird (bei gleich gewichteten Verläufen ist das der Anteil der Verläufe)',
     );
     expect(screen.getByTestId('goals-scope-note')).toHaveTextContent('Rangfolge');
     expect(screen.queryByText('Wahrscheinlichkeit')).not.toBeInTheDocument();

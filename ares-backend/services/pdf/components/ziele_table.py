@@ -18,7 +18,8 @@ from reportlab.platypus import KeepTogether, Paragraph, Table, TableStyle
 from reportlab.graphics.shapes import Drawing, Rect
 
 from core.goal_metric_contract import (
-    GOAL_SHORTFALL_LABEL, goal_shortfall_cell_text, goal_shortfall_note, goal_status_fields,
+    GOAL_SHORTFALL_LABEL, goal_shortfall_cell_text, goal_shortfall_glossary_text, goal_shortfall_note,
+    goal_status_fields,
 )
 from services.pdf.components.header import _esc
 from core.presentation_rounding import format_amount_minor
@@ -218,8 +219,16 @@ def make_goal_shortfall_section(rows: Iterable[Mapping]) -> list:
     out = [KeepTogether([_section_title("Anlageziele & Fehlbetrag"), table])]  # Titel nie allein am Seitenende
     note = goal_shortfall_note(g.get("goal_shortfall") for g in rows)
     if note:
-        out.append(Paragraph(f'<font color="#334155" size="8">{_esc(note)}</font>', _para_compact()))
+        # H-358 F8: Kundentext >= 9 pt.
+        out.append(Paragraph(f'<font color="#334155" size="9">{_esc(note)}</font>', _para_compact()))
     return out
+
+
+def goal_shortfall_glossary_for_rows(rows: Iterable[Mapping] | None) -> str:
+    """H-358 F2: Glossarsatz zum Fehlbetrag, aus denselben Snapshot-Zeilen wie
+    die Zieltabelle -- derselbe Satz je Quelle wie deren Note."""
+    return goal_shortfall_glossary_text(
+        g.get("goal_shortfall") for g in (rows or []) if isinstance(g, Mapping))
 
 
 def _format_amount(rappen: int, currency: str = "CHF") -> str:

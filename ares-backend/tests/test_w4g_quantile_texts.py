@@ -19,6 +19,7 @@ import json
 import math
 import random
 from fractions import Fraction
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -136,10 +137,45 @@ def _entry(source, value=0, **over):
             "shortfall_p25_rappen": value, "label": "Haus", **over}
 
 
-def test_leaf_copies_equal_customer_terms():
-    assert G.GOAL_SHORTFALL_PERCENTILE_TEXT == T.GOAL_SHORTFALL_PERCENTILE_TEXT
-    assert G.GOAL_SHORTFALL_WEIGHTED_TEXT == T.GOAL_SHORTFALL_WEIGHTED_TEXT
-    assert T.GOAL_SHORTFALL_PERCENTILE_TEXT in T.GOAL_SHORTFALL_GLOSSARY_TEXT
+_MIRRORED = ("GOAL_SHORTFALL_PERCENTILE_TEXT", "GOAL_SHORTFALL_WEIGHTED_TEXT", "GOAL_SHORTFALL_DEFINITION_OPTIMIZER",
+             "GOAL_SHORTFALL_DEFINITION_SIMULATION", "GOAL_SHORTFALL_DEFINITION_MIXED", "GOAL_SHORTFALL_NOMINAL_TEXT")
+
+
+@pytest.mark.parametrize("name", _MIRRORED)
+def test_leaf_copies_equal_customer_terms(name):
+    assert getattr(G, name) == getattr(T, name)
+
+
+def test_glossary_default_is_both_definitions_with_value_basis():
+    assert T.GOAL_SHORTFALL_GLOSSARY_TEXT == T.GOAL_SHORTFALL_DEFINITION_MIXED + " " + T.GOAL_SHORTFALL_NOMINAL_TEXT
+    assert G.goal_shortfall_glossary_text([]) == T.GOAL_SHORTFALL_GLOSSARY_TEXT
+
+
+def test_weighted_text_names_the_smallest_threshold():
+    """H-358 F8: jede groessere Schwelle erfuellt «mindestens 75 %» auch."""
+    assert T.GOAL_SHORTFALL_WEIGHTED_TEXT.startswith("der kleinste Betrag")
+
+
+@pytest.mark.parametrize("entries, expected", [
+    ([_entry("optimizer")], "GOAL_SHORTFALL_DEFINITION_OPTIMIZER"),
+    ([_entry("simulation", 5)], "GOAL_SHORTFALL_DEFINITION_SIMULATION"),
+    ([_entry("optimizer"), _entry("simulation", 5)], "GOAL_SHORTFALL_DEFINITION_MIXED"),
+    ([_entry("simulation", 5), _entry("optimizer")], "GOAL_SHORTFALL_DEFINITION_MIXED"),
+    ([_entry(None, None, evaluation_status="not_evaluated")], "GOAL_SHORTFALL_DEFINITION_MIXED"),
+    ([], "GOAL_SHORTFALL_DEFINITION_MIXED"),
+])
+def test_definition_sentence_per_source(entries, expected):
+    assert G.goal_shortfall_definition_text(entries) == getattr(T, expected)
+
+
+def test_mixed_sentence_pairs_each_source_with_its_definition():
+    """H-358 F9 (Mutant A11): im Mischfall steht bei «Optimierung» das
+    Szenariogewicht und bei «Simulation» der 25-%-Wert -- nicht vertauscht."""
+    mixed = G.goal_shortfall_definition_text([_entry("optimizer"), _entry("simulation", 5)])
+    assert ("bei Werten aus der Optimierung " + T.GOAL_SHORTFALL_WEIGHTED_TEXT) in mixed
+    assert ("bei Werten aus der Simulation " + T.GOAL_SHORTFALL_PERCENTILE_TEXT) in mixed
+    note = G.goal_shortfall_note([_entry("optimizer"), _entry("simulation", 5)])
+    assert note.count(":") == 2 and note.startswith(G.GOAL_SHORTFALL_LABEL + ": Der Fehlbetrag ist "), note
 
 
 @pytest.mark.parametrize("entries, weighted, percentile", [
@@ -147,7 +183,7 @@ def test_leaf_copies_equal_customer_terms():
     ([_entry("optimizer", 100), _entry("optimizer", 100)], True, False),  # Bindung
     ([_entry("simulation", 12_345)], False, True),
     ([_entry("optimizer"), _entry("simulation", 5)], True, True),
-    ([_entry(None, None, evaluation_status="not_evaluated")], False, True),
+    ([_entry(None, None, evaluation_status="not_evaluated")], True, True),
 ])
 def test_shortfall_note_speaks_of_scenario_weight_never_of_paths(entries, weighted, percentile):
     note = G.goal_shortfall_note(entries)
@@ -166,10 +202,17 @@ def test_rendered_pdf_note_and_glossary_use_the_contract():
             {"rank": 2, "label": "Reise", "goal_shortfall": _entry("optimizer", 0)}]
     texts = [" ".join(f.getPlainText().split()) for f in make_goal_shortfall_section(rows) if hasattr(f, "getPlainText")]
     note = next(t for t in texts if t.startswith(G.GOAL_SHORTFALL_LABEL))
+    # H-358 F8: Note in 9 pt (Kundentext >= 9 pt), vorher 8 pt.
+    note_flow = [f for f in make_goal_shortfall_section(rows) if hasattr(f, "getPlainText")][-1]
+    assert 'size="9"' in note_flow.text and 'size="8"' not in note_flow.text
     assert " ".join(T.GOAL_SHORTFALL_WEIGHTED_TEXT.split()) in note
     assert "Verläufe mindestens" not in note
     glossary = dict(st.kennzahlen_definitions(None))
     assert glossary[G.GOAL_SHORTFALL_LABEL] == T.GOAL_SHORTFALL_GLOSSARY_TEXT
+    from services.pdf.components.ziele_table import goal_shortfall_glossary_for_rows
+    per_source = dict(st.kennzahlen_definitions(None, shortfall_text=goal_shortfall_glossary_for_rows(rows)))
+    assert per_source[G.GOAL_SHORTFALL_LABEL] == T.GOAL_SHORTFALL_DEFINITION_OPTIMIZER + " " + T.GOAL_SHORTFALL_NOMINAL_TEXT
+    assert per_source[G.GOAL_SHORTFALL_LABEL].split(" Er ist ")[0] in note  # derselbe Satz wie die Note
 
 
 # ── C-H351-07: P25 ist eine Schwelle, keine Viertel-Haeufigkeit ────────────
@@ -190,3 +233,219 @@ def test_p25_is_a_threshold_and_the_quarter_reading_fails_at_1002(n):
         assert below == 251 and Fraction(below, n) > Fraction(1, 4)
     glossary = " ".join(t for _l, t in st.kennzahlen_definitions(None))
     assert "Viertel" not in glossary
+
+
+# ── H-358 F10: Eingabepruefung des gewichteten Quantils ────────────────────
+
+
+@pytest.mark.parametrize("values, weights, message", [
+    ([0.0, 100.0], [0.5, -0.1], "nicht negativ"),
+    ([0.0, 100.0], [0.5, float("nan")], "endlich"),
+    ([0.0, 100.0], [0.5, float("inf")], "endlich"),
+    ([0.0, float("nan")], [0.5, 0.5], "endliche Zahlen"),
+    ([0.0, float("inf")], None, "endliche Zahlen"),
+    ([0.0, 100.0], [0.0, 0.0], "Summe"),
+    ([0.0, 100.0], [1.0], "Anzahl"),
+])
+def test_weighted_quantile_rejects_invalid_input_with_a_clear_message(values, weights, message):
+    from services.optimizer.goal_attribution import weighted_shortfall_p25
+
+    with pytest.raises(ValueError, match=message):
+        weighted_shortfall_p25(np.array(values), None if weights is None else np.array(weights))
+
+
+def test_weighted_quantile_accepts_zero_weights_next_to_positive_ones():
+    from services.optimizer.goal_attribution import weighted_shortfall_p25
+
+    assert weighted_shortfall_p25(np.array([0.0, 100.0, 200.0]), np.array([0.0, 1.0, 0.0])) == 100
+
+
+# ── H-358 F7: exakter Anteil <=> P25 = 0, Gleitkomma-Anzeige nur dokumentiert ─
+
+
+def test_exact_success_share_matches_p25_zero_and_float_display_may_differ():
+    """Der Kommentar in goal_attribution behauptet die Aequivalenz nur fuer den
+    exakten Anteil. Orakel: Fraction; Gegenprobe: im Gitter des Pruefers gibt es
+    Faelle, in denen die Gleitkomma-Summe davon abweicht (darum dokumentiert)."""
+    from services.optimizer.goal_attribution import weighted_shortfall_p25
+
+    rng = random.Random(7)
+    float_differs = 0
+    for _ in range(4000):
+        n = rng.choice([3, 4, 7, 8, 10, 20])
+        w = np.array([rng.choice([0.1, 0.2, 0.05, 0.3, 1 / 3, 0.15, 0.7]) for _ in range(n)])
+        s = np.array([float(rng.choice([0, 0, 100])) for _ in range(n)])
+        exact = sum(Fraction(float(x)) for x, v in zip(w, s) if v == 0) / sum(Fraction(float(x)) for x in w)
+        assert (exact >= Fraction(3, 4)) == (weighted_shortfall_p25(s, w) == 0), (list(w), list(s))
+        approx = float(np.sum((s == 0).astype(np.float64) * w) / float(np.sum(w)))
+        float_differs += (approx >= 0.75) != (exact >= Fraction(3, 4))
+    assert float_differs > 0  # die Grenzabweichung der Anzeige existiert wirklich
+    src = (Path(__file__).resolve().parents[1] / "services" / "optimizer" / "goal_attribution.py").read_text(
+        encoding="utf-8")
+    assert "Daraus folgt: Erfolg >= 75 % <=> Fehlbetrag P25 = 0." not in src
+    assert "nur fuer den exakten Anteil" in src
+
+
+# ── H-358 F5/F6/F12: Wahrscheinlichkeiten als Anteil des Szenariogewichts ──
+
+_FRONT = Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend"
+_PROB_TEXTS = ("GOAL_PROBABILITY_EQUAL_WEIGHT_TEXT", "GOAL_SUCCESS_PROBABILITY_TEXT", "GOAL_PRIORITY_PROBABILITY_TEXT",
+               "GOAL_FAILURE_CAUSE_NOTE_TEXT")
+
+
+@pytest.mark.parametrize("name", _PROB_TEXTS)
+def test_probability_texts_mirror_customer_terms(name):
+    assert getattr(G, name) == getattr(T, name)
+
+
+def test_plan_solvency_note_mirrors_customer_terms():
+    assert G.PLAN_SOLVENCY_NOTE == T.PLAN_SOLVENCY_NOTE_TEXT
+    assert "Anteil des Szenariogewichts" in G.PLAN_SOLVENCY_NOTE and T.GOAL_PROBABILITY_EQUAL_WEIGHT_TEXT in G.PLAN_SOLVENCY_NOTE
+
+
+def _channel_texts():
+    from tests.monolith_source import read_monolith_bundle
+    from tests.quantile_frequency_scan import normalize
+
+    files = {
+        "bundle": read_monolith_bundle(),
+        "integrity": (_FRONT / "goal-analysis-integrity.js").read_text(encoding="utf-8"),
+        "goals_tsx": (_FRONT / "reporting" / "src" / "pages" / "Goals.tsx").read_text(encoding="utf-8"),
+        "advisory_pdf": (Path(__file__).resolve().parents[1] / "services" / "pdf" / "documents"
+                         / "advisory_report.py").read_text(encoding="utf-8"),
+        "achievability_pdf": (Path(__file__).resolve().parents[1] / "services" / "pdf" / "components"
+                              / "goal_achievability.py").read_text(encoding="utf-8"),
+    }
+    return {k: normalize(v) for k, v in files.items()}, normalize
+
+
+def test_no_channel_calls_a_weighted_probability_a_share_of_paths():
+    texts, _n = _channel_texts()
+    for name, text in texts.items():
+        for old in ("Anteil der simulierten Verlaeufe, in denen", "Anteile der verfehlten Verlaeufe",
+                    "Anteil der Verlaeufe, in denen alle Ziele", "Anteil der simulierten Pfade, auf denen alle Ziele"):
+            assert old not in text, (name, old)
+
+
+def test_every_channel_uses_the_contract_wording():
+    texts, n = _channel_texts()
+    assert n(G.GOAL_SUCCESS_PROBABILITY_TEXT) in texts["bundle"] + texts["integrity"]
+    assert n(G.GOAL_SUCCESS_PROBABILITY_TEXT) in texts["goals_tsx"]
+    assert n(G.PLAN_SOLVENCY_NOTE) in texts["goals_tsx"] and n(G.PLAN_SOLVENCY_NOTE) in texts["integrity"]
+    assert n(G.GOAL_FAILURE_CAUSE_NOTE_TEXT) in " ".join(texts["goals_tsx"].replace("' + '", "").split())
+    from services.goal_failure_causes import FAILURE_CAUSE_NOTE
+
+    assert FAILURE_CAUSE_NOTE == G.GOAL_FAILURE_CAUSE_NOTE_TEXT
+    for name in ("GOAL_SHORTFALL_DEFINITION_OPTIMIZER", "GOAL_SHORTFALL_DEFINITION_SIMULATION",
+                 "GOAL_SHORTFALL_DEFINITION_MIXED"):
+        assert n(f"var {name}='" + getattr(G, name) + "';") in texts["integrity"], name
+    assert n(T.CVAR_TOOLTIP_TEXT) in texts["bundle"]
+
+
+def test_rendered_pdf_probability_notes_use_the_contract():
+    from services.pdf.components.goal_achievability import make_plan_solvency_line
+
+    para = make_plan_solvency_line([{"evaluation_scope": "joint_plan", "probability": 0.2}])
+    flat = " ".join(para.getPlainText().split())
+    assert G.PLAN_SOLVENCY_NOTE in flat and G.GOAL_PRIORITY_PROBABILITY_TEXT in flat
+
+
+_SOLLIST_HARNESS = r"""
+var DOM={};
+function mk(id){return {id:id,innerHTML:'',style:{},dataset:{},attrs:{},textContent:'',
+  setAttribute:function(k,v){this.attrs[k]=v;},parentNode:null};}
+DOM['aa-goal-sollist']=mk('aa-goal-sollist');
+var document={readyState:'complete',getElementById:function(id){return DOM[id]||null;},createElement:function(){return mk('');}};
+function escapeHtml(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function fmtProbPct(v){return String(v)+' %';}
+function formatRappen(v){return 'CHF '+String(v/100);}
+function goalStatusView(){return {tone:'var(--n6)'};}
+function goalAmpelLegendHtml(){return '';}
+"""
+
+
+def _render_sollist(soll_sources):
+    import shutil
+    import subprocess
+
+    if shutil.which("node") is None:
+        pytest.skip("node fehlt")
+    soll = [{"goal_id": f"g{k}", "label": f"Ziel {k}", "path_success_rate_pct": 50,
+             "goal_shortfall": {"evaluation_status": "evaluated", "source": src, "shortfall_p25_rappen": 0,
+                                "currency": "CHF"}} for k, src in enumerate(soll_sources)]
+    ist = [{"goal_id": f"g{k}", "path_success_rate_pct": 40, "pessimistic_shortfall_rappen": 0}
+           for k in range(len(soll_sources))]
+    script = (_SOLLIST_HARNESS + (_FRONT / "goal-analysis-integrity.js").read_text(encoding="utf-8")
+              + "\nrenderGoalAchievementSollIst(" + json.dumps({"goal_analysis": soll, "current_goal_analysis": ist})
+              + ");console.log(JSON.stringify(DOM['aa-goal-sollist'].innerHTML));")
+    done = subprocess.run(["node", "-e", script], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert done.returncode == 0, done.stderr[-2000:]
+    return json.loads(done.stdout.strip().splitlines()[-1])
+
+
+@pytest.mark.parametrize("sources, soll_definition", [
+    (["optimizer"], "GOAL_SHORTFALL_DEFINITION_OPTIMIZER"),
+    (["simulation"], "GOAL_SHORTFALL_DEFINITION_SIMULATION"),
+    (["optimizer", "simulation"], "GOAL_SHORTFALL_DEFINITION_MIXED"),
+])
+def test_app_sollist_has_separate_defined_shortfall_columns(sources, soll_definition):
+    """H-358 F6: SOLL und IST je eigene Spalte mit eigener Definition aus dem
+    Textvertrag; 0 in beiden Spalten gleich dargestellt."""
+    import html as _html
+
+    out = _html.unescape(_render_sollist(sources))
+    assert "Fehlbetrag (P25) SOLL" in out and "Fehlbetrag (P25) IST" in out and " S/I</th>" not in out.split(
+        "Erreichungsgrad (Median) S/I")[1]
+    assert "Fehlbetrag (P25) SOLL: " + getattr(G, soll_definition) in out
+    assert "Fehlbetrag (P25) IST: " + G.GOAL_SHORTFALL_DEFINITION_SIMULATION in out
+    soll_cells = out.count('data-shortfall="soll" style="text-align:right;padding:6px 8px;color:var(--n6)">CHF 0<')
+    ist_cells = out.count('data-shortfall="ist" style="text-align:right;padding:6px 8px;color:var(--n6)">CHF 0<')
+    assert soll_cells == ist_cells == len(sources)
+
+
+# ── H-358 F2: genau eine Fehlbetrag-Definition je Kunden-PDF ──────────────
+
+
+@pytest.mark.parametrize("sources, definition", [
+    (["optimizer", "optimizer"], "GOAL_SHORTFALL_DEFINITION_OPTIMIZER"),
+    (["optimizer", "simulation"], "GOAL_SHORTFALL_DEFINITION_MIXED"),
+    (["simulation"], "GOAL_SHORTFALL_DEFINITION_SIMULATION"),
+])
+def test_rendered_strategy_pdf_defines_the_shortfall_once_from_the_contract(sources, definition):
+    from datetime import date
+    from io import BytesIO
+
+    from pypdf import PdfReader
+    from reportlab.lib.pagesizes import A4
+    from reportlab.platypus import SimpleDocTemplate
+
+    from services.pdf.base import AnlagestrategieData, PDFContext
+    from services.pdf.documents import anlagestrategie as doc
+
+    ctx = PDFContext(mandate_name="Hans Muster", advisor_name="Anna Berater", advisor_org="Muster Partner AG",
+                     report_date=date(2026, 12, 20), audit_hash="abc123def456789012345678", locale="de-CH")
+    rows = [{"rank": k + 1, "label": f"Ziel {k + 1}", "goal_shortfall": _entry(src, 100 * k)}
+            for k, src in enumerate(sources)]
+    data = AnlagestrategieData(
+        target_allocation_bps={"equities": 6000, "bonds": 3000, "real_estate": 500, "alternatives": 0,
+                               "liquidity": 500},
+        cma_expected_return_bps=485, cma_expected_vol_bps=1120, horizon_years=10,
+        risk_profile_label="Wachstumsorientiert", risk_score_x10=75, mandate_number="M-100001",
+        advisory_wealth_rappen=1_000_000_00, goal_shortfall=rows,
+    )
+    buffer = BytesIO()
+    SimpleDocTemplate(buffer, pagesize=A4).build(doc.build_anlagestrategie_flowables(ctx, data))
+    pages = [" ".join((p.extract_text() or "").split()) for p in PdfReader(BytesIO(buffer.getvalue())).pages]
+    text = " ".join(pages)
+    sentence = getattr(G, definition)
+    assert text.count(G.GOAL_SHORTFALL_LABEL + ":") == 2  # Note der Zieltabelle + genau ein Glossareintrag
+    assert text.count("Erläuterungen zu den Kennzahlen") == 1
+    assert text.count("Der Fehlbetrag ist") == text.count(sentence) == 2  # beide Stellen derselbe Satz
+    assert text.count(sentence + " " + G.GOAL_SHORTFALL_NOMINAL_TEXT) == 1
+    assert "Orientierungsgrösse und keine Garantie" not in text  # altes Literal weg
+    # Einordnung/Dokumentation schliessen das Glossar an, keine Seite nur fuer sie.
+    glossary_page = next(i for i, p in enumerate(pages) if "Erläuterungen zu den Kennzahlen" in p)
+    tail = next(i for i, p in enumerate(pages) if "Dokumentation:" in p)
+    assert tail in (glossary_page, glossary_page + 1)
+    if tail == glossary_page + 1:
+        assert "Produkte zur Umsetzung".upper() in pages[tail].upper()

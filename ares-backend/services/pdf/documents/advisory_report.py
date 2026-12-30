@@ -28,7 +28,8 @@ from core.customer_terms import (
 from core.fee_agreement import FORECAST_FEE_SCOPE_NOTE, STRESS_FEE_SCOPE_NOTE, TER_NOT_BOUND_LABEL, TER_NOT_BOUND_REASON
 from core.goal_metric_contract import (
     GOAL_SHORTFALL_LABEL, GOAL_STATUS_LEGACY, GOAL_WEIGHTED_SUCCESS_LABEL, GOAL_WEIGHTED_SUCCESS_NOTE,
-    PLAN_SOLVENCY_LABEL, PLAN_SOLVENCY_NOTE, goal_shortfall_cell_parts, goal_shortfall_cell_text, goal_status_display, goal_status_fields,
+    GOAL_SUCCESS_PROBABILITY_TEXT, PLAN_SOLVENCY_LABEL, PLAN_SOLVENCY_NOTE,
+    goal_shortfall_cell_parts, goal_shortfall_cell_text, goal_status_display, goal_status_fields,
 )
 import logging
 import time
@@ -1645,13 +1646,12 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
         out.append(_goals_table(goals, styles, currency=currency))
         out.append(Spacer(1, 2 * mm))
         out.append(Paragraph(
-            "<b>Erfolgswahrscheinlichkeit (Erfolgs-Wkt.):</b> Anteil der simulierten "
-            "Verläufe, in denen das Ziel vollständig erreicht wird. Auf jedem "
+            # H-358 F5: Definitionen aus dem Textvertrag (gewichteter Anteil).
+            f"<b>Erfolgswahrscheinlichkeit (Erfolgs-Wkt.):</b> {_escape(GOAL_SUCCESS_PROBABILITY_TEXT)}. Auf jedem "
             "Verlauf werden die Ziele in der festgelegten Rangfolge finanziert "
             "(Rang 1 zuerst); ein Ziel gilt als erreicht, wenn es nach allen "
             "höher priorisierten Zielen vollständig finanziert ist. "
-            "<b>Plan-Solvenz:</b> Anteil der Verläufe, in denen alle Ziele "
-            "gemeinsam finanziert sind.",
+            f"<b>Plan-Solvenz:</b> {_escape(PLAN_SOLVENCY_NOTE)}",
             _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
         ))
         # H-311 WM-17: nominal/real wie gerechnet (Faecher nominal; Zielwerte

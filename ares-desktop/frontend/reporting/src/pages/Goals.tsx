@@ -186,7 +186,7 @@ export function Goals({ data, projectionGate, mandateId }: GoalsProps) {
 // UX-1 (Befund 8): eine Primärkennzahl mit derselben Definition wie im
 // Monolithen (ares.html, GOAL_SUCCESS_PROBABILITY_TOOLTIP).
 const SUCCESS_PROBABILITY_TOOLTIP =
-  'Anteil der simulierten Verläufe, in denen das Ziel vollständig erreicht wird';
+  'Anteil des Szenariogewichts der simulierten Verläufe, in denen das Ziel vollständig erreicht wird (bei gleich gewichteten Verläufen ist das der Anteil der Verläufe)';
 
 // R-00d (H-307 Q4): Etikett wie core/goal_metric_contract.GOAL_SHORTFALL_LABEL.
 // R-00d (CIO 24.12.): Kopfkennzahlen wie core/goal_metric_contract (alle Kanaele gleich).
@@ -194,7 +194,8 @@ const WEIGHTED_SUCCESS_LABEL = 'Erfolgswahrscheinlichkeit je Ziel (gewichtet)';
 const WEIGHTED_SUCCESS_NOTE =
   'Nach Zielgewicht gemittelte Erfolgswahrscheinlichkeit der einzelnen Ziele; kein Mass für den Erfolg des ganzen Plans.';
 const PLAN_SOLVENCY_LABEL = 'Plan-Solvenz (alle Ziele gemeinsam)';
-const PLAN_SOLVENCY_NOTE = 'Anteil der simulierten Verläufe, in denen alle Ziele gemeinsam finanziert sind.';
+const PLAN_SOLVENCY_NOTE =
+  'Anteil des Szenariogewichts der simulierten Verläufe, in denen alle Ziele gemeinsam finanziert sind (bei gleich gewichteten Verläufen ist das der Anteil der Verläufe).';
 const SHORTFALL_LABEL = 'Fehlbetrag im ungünstigen Szenario (P25)';
 
 /** Gespeicherter Fehlbetrag: nicht bewertet nie 0, ohne Snapshot «nicht verfügbar». */
@@ -379,7 +380,7 @@ function GoalStatusPill({ goal }: { goal: GoalEntry }) {
 const FAILURE_CAUSE_INTRO =
   'In den simulierten Verläufen, in denen das Ziel verfehlt wird, tritt zuerst ein';
 const FAILURE_CAUSE_NOTE =
-  'Anteile der verfehlten Verläufe nach dem ersten eingetretenen Ereignis; ' +
+  'Anteile am Szenariogewicht der verfehlten Verläufe nach dem ersten eingetretenen Ereignis; ' +
   'beschreibt den Verlauf, keine Ursache im engeren Sinn.';
 
 /**

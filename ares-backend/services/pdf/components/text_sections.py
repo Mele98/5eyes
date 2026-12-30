@@ -95,7 +95,7 @@ def make_zusammenfassung_section(mandate_type: str | None = None) -> list:
 
 def make_kennzahlen_erlaeuterungen_section(
     cost_basis_status: str | None = None, tail_state: str | None = None,
-    fee_origin: str | None = None,
+    fee_origin: str | None = None, shortfall_text: str | None = None,
 ) -> list:
     """7 Definitionen — kompakte Beschreibungs-Liste. H-310c: die CAGR-
     Definition folgt der Kostenbasis des Laufs (``cost_basis_status``).
@@ -104,7 +104,8 @@ def make_kennzahlen_erlaeuterungen_section(
     styles = make_paragraph_styles()
     flowables = [_section_heading(KENNZAHLEN_TITLE)]
     for label, definition in kennzahlen_definitions(
-            cost_basis_status, tail_state=tail_state, fee_origin=fee_origin):
+            cost_basis_status, tail_state=tail_state, fee_origin=fee_origin,
+            shortfall_text=shortfall_text):
         flowables.append(KeepTogether([
             Paragraph(
                 f'<font name="{FONT_BOLD}" size="{FONT_SIZE_BODY}" color="#0f172a">'
