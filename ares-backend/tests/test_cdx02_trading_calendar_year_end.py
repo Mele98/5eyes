@@ -72,9 +72,10 @@ def _m(res):
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize("mic", ["XNYS", "XSWX", "XLON", "XETR"])
 def test_calendar_equals_reference_day_by_day(mic):
-    from services.trading_calendar import CALENDAR_CONFIRMED_THROUGH_YEAR, venue_holidays
+    from services.trading_calendar import CALENDAR_CONFIRMED_THROUGH_YEAR_BY_VENUE, venue_holidays
 
-    for year in range(2000, CALENDAR_CONFIRMED_THROUGH_YEAR + 1):
+    # H-359: Reichweite je Platz (die Referenz reicht bis 2030).
+    for year in range(2000, CALENDAR_CONFIRMED_THROUGH_YEAR_BY_VENUE[mic] + 1):
         expected = {d for d in CLOSED[mic] if d.year == year}
         assert set(venue_holidays(mic, year)) == expected, (mic, year)
 
@@ -98,11 +99,13 @@ def test_known_closing_days_and_last_trading_days():
 
 def test_calendar_unknown_or_unconfirmed_is_never_guessed():
     from services.trading_calendar import (
-        CALENDAR_CONFIRMED_THROUGH_YEAR, TRADING_CALENDAR_VERSION, is_trading_day, last_trading_day,
+        CALENDAR_CONFIRMED_THROUGH_YEAR_BY_VENUE, TRADING_CALENDAR_VERSION, is_trading_day, last_trading_day,
     )
 
     assert TRADING_CALENDAR_VERSION.startswith("ares-trading-calendar/")
-    assert last_trading_day("XNYS", CALENDAR_CONFIRMED_THROUGH_YEAR + 1) is None
+    for mic, last in CALENDAR_CONFIRMED_THROUGH_YEAR_BY_VENUE.items():  # H-359: je Platz
+        assert last_trading_day(mic, last + 1) is None
+        assert is_trading_day(mic, date(last + 1, 6, 14)) is None
     assert last_trading_day("XNYS", 1984) is None  # H-341: NYSE ab 1985
     assert last_trading_day("XHKG", 2024) is None
     assert is_trading_day("XHKG", date(2024, 12, 31)) is None
@@ -185,8 +188,9 @@ def test_unknown_venue_mixed_venues_and_unconfirmed_years_are_partial():
     assert _years(mixed)[2024] == []
     assert mixed["years"][-1]["series_year_end"] == {"bonds": "2024-12-30", "equities": "2024-12-31"}
     assert mixed["years"][-1]["expected_to_date"] == "2024-12-31"
-    future = _sessions("XNYS", date(2026, 12, 1), date(2027, 1, 29))
-    assert _years(_cov(future))[2027] == ["calendar_not_confirmed"]
+    # H-359: SIX 2028 ist noch nicht veroeffentlicht -> nicht bestaetigt.
+    future = _sessions("XSWX", date(2027, 12, 1), date(2028, 1, 31))
+    assert _years(_cov(future, "XSWX"))[2028] == ["calendar_not_confirmed"]
 
 
 def test_fx_must_be_observed_on_base_and_end_day():
@@ -420,24 +424,28 @@ def test_declared_venue_series_end_to_end(sf):
 
 
 @pytest.mark.parametrize("today,due,overdue", [
-    (date(2026, 11, 30), False, False), (date(2026, 12, 1), True, False),
-    (date(2026, 12, 31), True, False), (date(2027, 1, 4), True, True),
+    (date(2027, 9, 30), False, False), (date(2027, 10, 1), True, False),
+    (date(2027, 12, 31), True, False), (date(2028, 1, 4), True, True),
 ])
-def test_calendar_maintenance_notice_from_december_first(today, due, overdue):
-    """H-334 P2-4: eingefrorenes Datum, kein Bezug auf die Systemzeit."""
+def test_calendar_maintenance_notice_from_october_first(today, due, overdue):
+    """H-334 P2-4, H-359: eingefrorenes Datum, kein Bezug auf die Systemzeit.
+    Faellig ab 1.10. des letzten bestaetigten Jahres (hier SIX 2027)."""
     from core.customer_terms import trading_calendar_maintenance_notice
     from services.trading_calendar import CALENDAR_CONFIRMED_THROUGH_YEAR, calendar_maintenance_status
 
-    assert CALENDAR_CONFIRMED_THROUGH_YEAR == 2026  # Grenzjahr dieser Probe
+    assert CALENDAR_CONFIRMED_THROUGH_YEAR == 2027  # Grenzjahr dieser Probe (SIX)
     status = calendar_maintenance_status(today)
-    assert (status["confirmation_due"], status["overdue"], status["next_year"]) == (due, overdue, 2027)
+    assert (status["confirmation_due"], status["overdue"], status["next_year"]) == (due, overdue, 2028)
+    assert status["due_venues"] == (["XSWX"] if due else [])
     notice = trading_calendar_maintenance_notice(status)
     if not due:
         assert notice is None
     elif overdue:
-        assert notice.startswith("Handelskalender 2027 nicht bestätigt: Backtests werten 2027 als Teiljahr")
+        assert notice == ("Handelskalender 2028 (SIX Swiss Exchange) nicht bestätigt: Backtests werten 2028 als "
+                          "Teiljahr, bis der Kalender gemäss Jahrespflege-Checkliste bestätigt und ausgeliefert ist.")
     else:
-        assert notice.startswith("Handelskalender 2027 bestätigen: vor dem 31.12.2027")
+        assert notice == ("Handelskalender 2028 (SIX Swiss Exchange) bestätigen: bis 31.12.2027 gemäss "
+                          "Jahrespflege-Checkliste prüfen und ausliefern, sonst gilt 2028 in Backtests als Teiljahr.")
 
 
 def test_admin_status_and_app_show_the_calendar_notice():

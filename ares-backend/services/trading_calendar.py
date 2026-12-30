@@ -19,11 +19,17 @@ exchange_calendars und pandas_market_calendars geprueft
 tests/test_cdx02_trading_calendar_year_end.py,
 tests/test_h341_annual_year_end_and_calendar.py.
 
-Stichtag: Der Kalender ist versioniert (``TRADING_CALENDAR_VERSION``). Jahre
-nach ``CALENDAR_CONFIRMED_THROUGH_YEAR`` gelten als nicht bestaetigt (ein
-ausserordentlicher Schliesstag, eine Regelaenderung ist dort noch nicht
-bekannt): ``last_trading_day`` liefert ``None``, das Jahr ist ein Teiljahr.
-Ein Kalender wird nie geraten; ein unbekannter Handelsplatz ergibt ``None``.
+Stichtag: Der Kalender ist versioniert (``TRADING_CALENDAR_VERSION``). Die
+Reichweite gilt je Platz (``CALENDAR_CONFIRMED_THROUGH_YEAR_BY_VENUE``, H-359
+A1190-05): ein Jahr ist nur bestaetigt, wenn die Boerse ihren Handelskalender
+dafuer veroeffentlicht hat und die Regeln Tag fuer Tag mit ihm uebereinstimmen
+(Fundstelle je Platz und Jahr in ``CALENDAR_YEAR_SOURCES``, Links im Runbook).
+Spaetere Jahre gelten als nicht bestaetigt: ``last_trading_day`` und
+``is_trading_day`` liefern ``None``, das Jahr ist ein Teiljahr.
+``CALENDAR_CONFIRMED_THROUGH_YEAR`` ist das letzte Jahr, das an allen Plaetzen
+bestaetigt ist. Ein Kalender wird nie geraten; ein unbekannter Handelsplatz
+ergibt ``None``. Verkuerzte Handelstage (Halbtage) sind Handelstage; das
+Modell fuehrt nur Schliesstage.
 """
 from __future__ import annotations
 
@@ -31,9 +37,8 @@ from datetime import date as Date
 from datetime import timedelta
 from functools import lru_cache
 
-TRADING_CALENDAR_VERSION = "ares-trading-calendar/2026-12-29"
+TRADING_CALENDAR_VERSION = "ares-trading-calendar/2026-12-30"
 CALENDAR_FIRST_YEAR = 1985
-CALENDAR_CONFIRMED_THROUGH_YEAR = 2026
 
 VENUE_NYSE = "XNYS"  # New York Stock Exchange (auch NYSE Arca: gleiche Feiertage)
 VENUE_SIX = "XSWX"  # SIX Swiss Exchange
@@ -53,6 +58,37 @@ VENUES = (VENUE_NYSE, VENUE_SIX, VENUE_LSE, VENUE_XETRA)
 # Renditejahr 1999. Zwei uebereinstimmende Bibliotheken sind keine
 # Primaerquelle. Xetra startete Ende 1997 -> ab 2000 wie bisher.
 CALENDAR_FIRST_YEAR_BY_VENUE = {VENUE_NYSE: 1985, VENUE_LSE: 1985, VENUE_SIX: 1998, VENUE_XETRA: 2000}
+# H-359 A1190-05: letztes bestaetigtes Jahr je Platz (Jahrespflege 30.12.2026).
+# Bis 2026 gegen die Referenzbibliotheken geprueft (tests/fixtures); 2027 und
+# 2028 gegen die von der Boerse veroeffentlichten Kalender (Fundstelle je Jahr
+# in ``CALENDAR_YEAR_SOURCES``). SIX: der Handelskalender 2028 ist noch nicht
+# veroeffentlicht (nur 2026 und 2027) -> 2028 bleibt unbestaetigt, nie aus der
+# Regel geraten.
+CALENDAR_CONFIRMED_THROUGH_YEAR_BY_VENUE = {VENUE_NYSE: 2028, VENUE_LSE: 2028, VENUE_SIX: 2027,
+                                            VENUE_XETRA: 2028}
+# Letztes Jahr, das an allen Plaetzen bestaetigt ist (Kennzahl der Pflege).
+CALENDAR_CONFIRMED_THROUGH_YEAR = min(CALENDAR_CONFIRMED_THROUGH_YEAR_BY_VENUE.values())
+# Fundstelle je Platz und Jahr ab 2027 (abgerufen 30.12.2026, Wortlaut bzw.
+# Kalenderblatt Tag fuer Tag gegen die Regeln geprueft). Links stehen im
+# Runbook docs/HANDELSKALENDER_JAHRESPFLEGE.md (Code ohne Host-Literale,
+# Egress-Manifest). Halbtage (LSE 12:30, NYSE 13:00, Xetra 30.12.2027) sind
+# Handelstage und aendern keinen letzten Handelstag.
+CALENDAR_YEAR_SOURCES: dict[tuple[str, int], str] = {
+    **{(VENUE_NYSE, y): "primaer: NYSE «Holidays & Trading Hours» (Feiertagstabelle 2027-2029); NYSE Rule 7.2 "
+                        "(SEC Release No. 34-93183, SR-NYSE-2021-56)" for y in (2027, 2028)},
+    (VENUE_SIX, 2027): "primaer: SIX Swiss Exchange «Trading Calendar 2027» (Trading Guide S. 38)",
+    **{(VENUE_LSE, y): "primaer: London Stock Exchange «Business days» (Bank holidays and their impact on our "
+                       "trading services, 2026-2029)" for y in (2027, 2028)},
+    (VENUE_XETRA, 2027): "primaer: Deutsche Boerse «Trading Calendar 2027» (Xetra und Boerse Frankfurt); "
+                         "Tabelle «Non-trading days» 2027-2033",
+    (VENUE_XETRA, 2028): "primaer: Deutsche Boerse «Trading Calendar and Trading Hours», Tabelle "
+                         "«Non-trading days» 2027-2033 (Vorbehalt der Boerse: «Changes for future years are not "
+                         "excluded»)",
+}
+# Pflege-Vorlauf: ab diesem Tag (Monat, Tag) des letzten bestaetigten Jahres
+# muss das Folgejahr bestaetigt werden (Hinweis in der Administration und
+# Waechtertest tests/test_h359_kalender_2027_2028.py).
+CALENDAR_MAINTENANCE_LEAD = (10, 1)
 # H-341 P2-F: Klartext je Platz fuer Meldungen in Administration und Beratung
 # (nie der MIC-Code im Text).
 VENUE_LABELS = {VENUE_NYSE: "New Yorker Börse", VENUE_SIX: "SIX Swiss Exchange",
@@ -353,9 +389,10 @@ def year_end_unproven_closure(venue: str, year: int) -> Date | None:
 def venue_holidays(venue: str, year: int) -> frozenset[Date] | None:
     """Schliesstage (Montag bis Freitag) eines Platzes im Jahr; ``None`` =
     Platz unbekannt oder Jahr ausserhalb ``CALENDAR_FIRST_YEAR_BY_VENUE`` bis
-    ``CALENDAR_CONFIRMED_THROUGH_YEAR``."""
+    ``CALENDAR_CONFIRMED_THROUGH_YEAR_BY_VENUE`` (H-359: Reichweite je Platz)."""
     rule = _RULES.get(venue)
-    if rule is None or not CALENDAR_FIRST_YEAR_BY_VENUE[venue] <= year <= CALENDAR_CONFIRMED_THROUGH_YEAR:
+    if rule is None or not (CALENDAR_FIRST_YEAR_BY_VENUE[venue] <= year
+                            <= CALENDAR_CONFIRMED_THROUGH_YEAR_BY_VENUE[venue]):
         return None
     return frozenset(d for d in rule(year) if d.year == year and d.weekday() < 5)
 
@@ -394,6 +431,14 @@ def _valuation_base(calendar: str) -> tuple[bool, str | None] | None:
         if base in _RULES:
             return True, base
     return None
+
+
+def calendar_base_venue(calendar: str | None) -> str | None:
+    """Handelsplatz (MIC) eines Kalenders bzw. Bewertungskalenders
+    ``NAV-CAL:<MIC>+DEC31``; ``None`` = keiner (``NAV-CAL:CALENDAR_DAYS``,
+    unbekannt)."""
+    kind = _valuation_base(calendar) if isinstance(calendar, str) else None
+    return kind[1] if kind is not None else None
 
 
 def is_known_calendar(calendar: str | None) -> bool:
@@ -435,17 +480,32 @@ def last_trading_day(venue: str, year: int) -> Date | None:
 
 
 def calendar_maintenance_status(today: Date) -> dict:
-    """H-334 P2-4: Pflegestand des Kalenders zum Datum ``today``.
+    """H-334 P2-4, H-359: Pflegestand des Kalenders zum Datum ``today``.
 
-    ``confirmation_due``: ab dem 1.12. des letzten bestaetigten Jahres muss das
-    Folgejahr bestaetigt werden (Checkliste docs/
-    HANDELSKALENDER_JAHRESPFLEGE.md). ``overdue``: das Folgejahr hat begonnen
-    und ist noch nicht bestaetigt -- es zaehlt bis dahin als Teiljahr."""
+    Je Platz: ``confirmation_due`` ab dem ``CALENDAR_MAINTENANCE_LEAD``
+    (1.10.) des letzten bestaetigten Jahres -- das Folgejahr muss dann
+    bestaetigt werden (Checkliste docs/HANDELSKALENDER_JAHRESPFLEGE.md);
+    ``overdue``: das Folgejahr hat begonnen und ist noch nicht bestaetigt (es
+    zaehlt bis dahin als Teiljahr, neue Tageskurse sind nicht belegt). Gesamt
+    gilt der frueheste Platz; ``due_venues`` nennt die faelligen Plaetze."""
+    month, day = CALENDAR_MAINTENANCE_LEAD
+    venues = {}
+    for venue in VENUES:
+        confirmed = CALENDAR_CONFIRMED_THROUGH_YEAR_BY_VENUE[venue]
+        venues[venue] = {
+            "label": VENUE_LABELS[venue],
+            "confirmed_through_year": confirmed,
+            "next_year": confirmed + 1,
+            "confirmation_due": today >= Date(confirmed, month, day),
+            "overdue": today.year > confirmed,
+        }
     confirmed = CALENDAR_CONFIRMED_THROUGH_YEAR
     return {
         "calendar_version": TRADING_CALENDAR_VERSION,
         "confirmed_through_year": confirmed,
         "next_year": confirmed + 1,
-        "confirmation_due": today >= Date(confirmed, 12, 1),
+        "confirmation_due": today >= Date(confirmed, month, day),
         "overdue": today.year > confirmed,
+        "due_venues": [v for v in VENUES if venues[v]["confirmation_due"]],
+        "venues": venues,
     }

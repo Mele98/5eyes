@@ -234,7 +234,7 @@ def test_m4_rows_with_calendar_proof_are_never_retired(sf):  # noqa: F811
 # ---------------------------------------------------------------------------
 def test_open_evidence_days_are_not_confirmed_closures_and_hit_no_year_end_today():
     from services.trading_calendar import (
-        CALENDAR_CONFIRMED_THROUGH_YEAR,
+        CALENDAR_CONFIRMED_THROUGH_YEAR_BY_VENUE,
         CALENDAR_FIRST_YEAR_BY_VENUE,
         closure_unproven,
         is_trading_day,
@@ -249,7 +249,7 @@ def test_open_evidence_days_are_not_confirmed_closures_and_hit_no_year_end_today
     assert is_trading_day("XNYS", Date(2024, 12, 25)) is False  # Regelfeiertag: bestaetigt
     assert is_trading_day("XNYS", Date(2004, 6, 11)) is False  # sekundaer belegt
     hits = [(v, y) for v, first in CALENDAR_FIRST_YEAR_BY_VENUE.items()
-            for y in range(first, CALENDAR_CONFIRMED_THROUGH_YEAR + 1)
+            for y in range(first, CALENDAR_CONFIRMED_THROUGH_YEAR_BY_VENUE[v] + 1)
             if year_end_unproven_closure(v, y) is not None]
     assert hits == []
 

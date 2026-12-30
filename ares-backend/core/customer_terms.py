@@ -1189,20 +1189,34 @@ def fx_carried_end_note(carried) -> str | None:
 
 
 def trading_calendar_maintenance_notice(status) -> str | None:
-    """H-334 P2-4: Hinweis in der Administration (Tageskurse), wenn der
-    Handelskalender fuer das Folgejahr zu bestaetigen ist; sonst ``None``."""
+    """H-334 P2-4, H-359: Hinweis in der Administration (Tageskurse), wenn der
+    Handelskalender eines Platzes fuer das Folgejahr zu bestaetigen ist (ab
+    1.10. des letzten bestaetigten Jahres); sonst ``None``. Je Platz mit
+    Klartextname, Jahr und Frist."""
     if not status or not status.get("confirmation_due"):
         return None
-    year = int(status["next_year"])
-    if status.get("overdue"):
-        return (
-            f"Handelskalender {year} nicht bestätigt: Backtests werten {year} als Teiljahr, bis "
-            "der Kalender gemäss Jahrespflege-Checkliste bestätigt und ausgeliefert ist."
-        )
-    return (
-        f"Handelskalender {year} bestätigen: vor dem 31.12.{year} gemäss Jahrespflege-"
-        f"Checkliste prüfen und ausliefern, sonst gilt {year} in Backtests als Teiljahr."
-    )
+    per_venue = status.get("venues") or {}
+    due = [v for v in status.get("due_venues") or () if v in per_venue]
+    if not due:  # aeltere Statusform ohne Plaetze
+        year = int(status["next_year"])
+        due_items = [(year, None, bool(status.get("overdue")))]
+    else:
+        due_items = [(int(per_venue[v]["next_year"]), per_venue[v].get("label"), bool(per_venue[v]["overdue"]))
+                     for v in due]
+    parts = []
+    for year, label, overdue in due_items:
+        name = f"Handelskalender {year}" + (f" ({label})" if label else "")
+        if overdue:
+            parts.append(
+                f"{name} nicht bestätigt: Backtests werten {year} als Teiljahr, bis der Kalender "
+                "gemäss Jahrespflege-Checkliste bestätigt und ausgeliefert ist."
+            )
+        else:
+            parts.append(
+                f"{name} bestätigen: bis 31.12.{year - 1} gemäss Jahrespflege-Checkliste prüfen und "
+                f"ausliefern, sonst gilt {year} in Backtests als Teiljahr."
+            )
+    return " ".join(parts)
 
 
 def partial_years_notice(partial_years: list | tuple | None) -> str | None:

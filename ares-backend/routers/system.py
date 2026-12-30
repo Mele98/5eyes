@@ -1056,7 +1056,7 @@ def get_asset_class_prices_status(
         for ac, first, last, cnt in rows
     }
     complete = all(ac in coverage and coverage[ac]["points"] > 0 for ac in _VALID_ASSET_CLASSES)
-    # H-334 P2-4: Pflegestand des Handelskalenders (Hinweis ab 1.12.).
+    # H-334 P2-4 / H-359: Pflegestand des Handelskalenders (Hinweis ab 1.10.).
     calendar = calendar_maintenance_status(datetime.utcnow().date())
     # H-341 P2-D: automatisch abgerufene Jahresrenditen ohne Kalendernachweis
     # (vor D1-12) benennen -- sie sperren den Backtest bis zum Neuladen.
