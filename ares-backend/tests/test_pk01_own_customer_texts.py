@@ -861,8 +861,15 @@ def test_var_text_names_a_loss_not_a_negative_return(returns, var_bps):
 
     assert max(0, -_percentile(returns, 0.05)) == var_bps
     var = dict(st.kennzahlen_definitions(None))["VaR"]
-    assert "Ist diese Rendite negativ, etwa −8 %, beträgt der VaR 8 %" in var
-    assert "ist sie null oder positiv, wird 0 % ausgewiesen" in var
+    # W4h4 (A1188-02): der Text folgt der Anzeige (Verlust als negative Zahl).
+    from core.presentation_rounding import format_bps_loss_pct
+
+    norm = var.replace("\u2212", "-")
+    shown = format_bps_loss_pct(var_bps, decimals=2).replace("\u2212", "-")
+    assert shown == {800: "-8.00 %", 0: "0.00 %"}[var_bps], shown
+    assert f"dann steht beim VaR {format_bps_loss_pct(800, decimals=2)}".replace("\u2212", "-") in norm
+    assert f"null oder positiv, steht {format_bps_loss_pct(0, decimals=2)}" in norm
+    assert "als negative Zahl" in var and "positive Zahl" not in var
 
 
 def test_rendered_backtest_names_no_strategy_parts_and_the_currency_risk():

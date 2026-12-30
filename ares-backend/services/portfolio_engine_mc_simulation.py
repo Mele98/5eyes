@@ -105,6 +105,8 @@ from typing import TYPE_CHECKING
 from core.bucket_apportionment import apportion_rappen, apportion_weights_bps, outside_band
 from services.valuation_clock import valuation_date
 from services.cashflow_timeline import (
+    _parse_date as _parse_iso_day,  # W4h4
+    recurring_due_span,  # W4h4
     recurring_occurrence_series,
     required_calendar_buckets,
 )
@@ -114,7 +116,7 @@ from services.drawdown_refinement import (
     refine_max_drawdowns,
 )
 from services.mortality.horizon import household_horizon_note, horizon_stale_causes, life_expectancy_year_from_mandate, longevity_planning_summary, mortality_table_constraint_fields, mortality_table_snapshot_fields, mortality_table_stale_cause  # noqa: F401 (H-310/H-318c: Re-Export fuer den Snapshot-Hash)
-from core.customer_terms import longevity_advisor_lines, longevity_limit_lines, longevity_lines  # W4-4, H-325 N7
+from core.customer_terms import goal_date_text, longevity_advisor_lines, longevity_limit_lines, longevity_lines  # W4-4, H-325 N7, W4h4
 from core.longevity_policy import depleted_paths_at_year, depletion_lower_bound_pct, depletion_pct_at_year, depletion_paths  # W4-4, C-H333-01
 from core.depletion_display import fan_axis_tick_indices, fan_axis_year_labels  # H-321 P1-1/P2-3
 from core.fee_agreement import current_side_rate, forecast_annual_cost_rate as annual_cost_rate, forecast_comparison, forecast_fee_on_reserve  # R-00c (H-307 Q2) / H-310c / H-316
@@ -1349,6 +1351,31 @@ def _is_recurring_outflow_goal(goal: Goal) -> bool:
     from services.portfolio_engine import _norm_text
 
     return _norm_text(goal.goal_type).strip() in _RECURRING_GOAL_TYPES
+
+
+def goal_payment_window(meta, base_year: int) -> dict:
+    """W4h3 (C-H355-01) / W4h4 (A1188-04): Datum eines Ziels samt Zahlungsfenster --
+    EINE Quelle fuer Beratungsbericht und Anlagestrategie.
+
+    Bei wiederkehrenden Ausgaben (Pension) ist ``target_date`` das Ende des
+    Stroms, keine Zahlung; die Zelle zeigt erste bis letzte Faelligkeit, und
+    die Horizontpruefung nimmt die letzte Faelligkeit."""
+    target = str(getattr(meta, "target_date", "") or "") if meta is not None else ""
+    first = last = None
+    if meta is not None and _is_recurring_outflow_goal(meta):
+        first, last = recurring_due_span(
+            frequency=getattr(meta, "frequency", None),
+            start_date=_parse_iso_day(str(getattr(meta, "start_date", "") or "")[:10] or None),
+            end_date=_parse_iso_day(target[:10] or None),
+            base_year=base_year,
+        )
+    first_iso, last_iso = (first.isoformat() if first else None), (last.isoformat() if last else None)
+    return {
+        "target_date": target,
+        "payment_first_date": first_iso,
+        "payment_last_date": last_iso,
+        "date_text": goal_date_text(target, first_iso, last_iso),
+    }
 
 
 def _shared_recurring_series(

@@ -54,6 +54,7 @@ FUNCS = (
     "_reviewIsDiscretionaryMandate", "liveRebalancingPayload", "reviewAssetClassSortKey",
     "assetDisplayName", "formatBpsPercent", "_rvHeroConsultingHtml", "_rvHeroCommonChips",
     "_rvHeroChipsHtml", "aresBandOf", "aresBandStatus", "aresBandNumber", "aresReviewPct",  # E2E3-01: gemeinsame Bandlogik
+    "aresIstBasisLabel",  # W4h4
 )
 
 

@@ -23,6 +23,7 @@ from reportlab.lib import colors
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
+from core.customer_terms import IST_ADVISORY_LABEL, IST_DONUT_CENTER, SOLL_DONUT_CENTER  # W4h4
 from services.pdf.components.header import _esc
 from core.presentation_rounding import (
     allocation_pct_texts,
@@ -52,7 +53,7 @@ def make_two_donuts_comparison(
     current_products: Iterable[Mapping] | None = None,
     target_products: Iterable[Mapping] | None = None,
     diameter_mm: float = 45.0,
-    title_left: str = "Ausgangslage (IST)",
+    title_left: str = IST_ADVISORY_LABEL,  # W4h4 A1188-01: Basis benannt
     title_right: str = "Empfehlung (Soll-Allokation)",
 ) -> list:
     """Sprint 14 Phase 2: 2-Donut-Vergleich side-by-side.
@@ -62,7 +63,8 @@ def make_two_donuts_comparison(
     page_width, _ = PAGE_SIZE
     table_width = page_width - 24 * mm
 
-    left_block = _donut_with_label(current_bps, title_left, current_products, diameter_mm)
+    left_block = _donut_with_label(current_bps, title_left, current_products, diameter_mm,
+                                   center=IST_DONUT_CENTER)
     right_block = _donut_with_label(target_bps, title_right, target_products, diameter_mm)
 
     composite = Table(
@@ -80,13 +82,14 @@ def make_two_donuts_comparison(
 
 
 def _donut_with_label(allocation_bps: Mapping[str, int], title: str,
-                      products: Iterable[Mapping] | None, diameter_mm: float):
+                      products: Iterable[Mapping] | None, diameter_mm: float,
+                      *, center: str = SOLL_DONUT_CENTER):
     """Helper: gebrandete Sub-Tabelle mit Titel + Donut + Legende."""
     label_para = Paragraph(
         f'<font name="{FONT_BOLD}" size="9" color="#64748b">{title.upper()}</font>',
         _para_compact(),
     )
-    donut = _make_donut_drawing(allocation_bps, diameter_mm)
+    donut = _make_donut_drawing(allocation_bps, diameter_mm, center=center)
     legend = _make_class_legend(allocation_bps, products or [])
 
     inner = Table(
@@ -136,7 +139,8 @@ def make_saa_donut_with_legend(
     return composite
 
 
-def _make_donut_drawing(allocation_bps: Mapping[str, int], diameter_mm: float) -> Drawing:
+def _make_donut_drawing(allocation_bps: Mapping[str, int], diameter_mm: float,
+                        *, center: str = SOLL_DONUT_CENTER) -> Drawing:
     """Donut-Chart (Pie mit Loch in der Mitte)."""
     size = diameter_mm * mm
     drawing = Drawing(size, size)
@@ -182,7 +186,7 @@ def _make_donut_drawing(allocation_bps: Mapping[str, int], diameter_mm: float) -
         fillColor=colors.HexColor("#0f172a"),
     ))
     drawing.add(String(
-        size / 2, size / 2 - 9, "Soll-Allokation",
+        size / 2, size / 2 - 9, center,  # W4h4 A1188-01: IST-Donut traegt «IST»
         fontSize=5.5, fontName=FONT_DEFAULT, textAnchor="middle",
         fillColor=colors.HexColor("#64748b"),
     ))

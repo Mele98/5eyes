@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from reportlab.lib import colors
 from reportlab.lib.units import mm
-from reportlab.platypus import PageBreak, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import CondPageBreak, PageBreak, Paragraph, Spacer, Table, TableStyle
 
 from services.pdf.base import PDFContext
 from services.pdf.components.header import _esc, make_banner_header
@@ -96,6 +96,9 @@ def build_portfolio_flowables(ctx: PDFContext, data) -> list:
     return flowables
 
 
+_GROUP_MIN_SPACE = 35 * mm
+
+
 def _make_position_group_flowables(positions: list, currency: str) -> list:
     """Gruppiert Produktpositionen wie im Frontend-HUD nach Anlageklasse."""
     flowables: list = []
@@ -107,6 +110,9 @@ def _make_position_group_flowables(positions: list, currency: str) -> list:
         group_weight = sum(_position_weight_bps(p, total_amount) for p in bucket_positions)
         if group_weight <= 0 and total_amount > 0 and group_amount > 0:
             group_weight = int(round(group_amount / total_amount * 10000))
+        # W4h4 (A1188-12): Titel nie allein am Seitenende -- Platz fuer Titel,
+        # Tabellenkopf und erste Zeilen, sonst neue Seite.
+        flowables.append(CondPageBreak(_GROUP_MIN_SPACE))
         flowables.append(_make_group_header(bucket, group_amount, group_weight, currency))
         flowables.append(_make_group_positions_table(bucket_positions, currency, total_amount))
     return flowables

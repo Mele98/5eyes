@@ -112,7 +112,7 @@ def make_footer_callback(ctx: PDFContext, disclaimer: str | None = None):
     text = disclaimer if disclaimer is not None else default_documents().text(
         footer_disclaimer_key(getattr(ctx, "mandate_type", None)),
     )
-    audit_label = ctx.audit_hash[:12] if ctx.audit_hash else "n/a"
+    audit_label = ctx.audit_hash[:12] if ctx.audit_hash else "\u2014"  # W4h4 A1188-09: kein «n/a»
     decision_label = decision_footer_label(getattr(ctx, "decision_ref", None))
     # P2-7 (H-284): Erzeugungszeit in Europe/Zurich, nicht in der Zone des Servers.
     generated_at = datetime.now(ZoneInfo("Europe/Zurich")).strftime("%Y-%m-%d %H:%M")

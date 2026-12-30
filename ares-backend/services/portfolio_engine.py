@@ -1578,7 +1578,7 @@ from services.portfolio_engine_mc_simulation import (  # noqa: F401,E402
     _build_simulation_payload, build_deterministic_projection,  # A-8
     _conditional_percentile_average,
     _goal_duration_years,
-    dated_goal_calendar_buckets,
+    dated_goal_calendar_buckets, goal_payment_window,  # W4h4: Re-Export fuer die PDF-Route
     _recurring_outflow_total_rappen,
     _loss_bps,
     _max_drawdown_bps,

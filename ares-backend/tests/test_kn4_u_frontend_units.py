@@ -125,7 +125,8 @@ def test_n917r3_02_foreign_failed_post_is_not_counted():
 # ---------------------------------------------------------------- N-917R3-05
 NE_FUNCS = ("reviewBandStateMeta", "reviewStrategyComparisonRows", "_reviewIsIlliquidAssetClass", "_reviewIsDiscretionaryMandate",
             "liveRebalancingPayload", "reviewAssetClassSortKey", "assetDisplayName", "formatBpsPercent", "aresBandOf",
-            "aresBandStatus", "aresBandNumber", "_rvHeroCommonChips", "reviewLiveDriftsBackedByHoldings")
+            "aresBandStatus", "aresBandNumber", "_rvHeroCommonChips", "reviewLiveDriftsBackedByHoldings",
+            "aresIstBasisLabel")
 
 
 def test_n917r3_05_missing_current_is_not_evaluable_on_card_and_header():
@@ -142,7 +143,8 @@ def test_n917r3_05_missing_current_is_not_evaluable_on_card_and_header():
       function strategyMedianProjectionRappen(){return 0;}function projectionHorizonYearLabel(){return '';}function monteCarloPayload(){return null;}
     """ + MOUNT + _iife(KN4))
     assert out["labels"] == ["Nicht bewertbar", "Im Band"], out
-    assert out["chips"][0] == "1/2 Anlageklassen in der Bandbreite (Strategie) · 1 nicht bewertbar", out
+    assert out["chips"][0] == ("1/2 Anlageklassen in der Bandbreite (Strategie), IST (Strategiebasis)"
+                               " · 1 nicht bewertbar"), out  # W4h4: IST-Basis benannt
 
 
 # ---------------------------------------------------------------- E2E4-06

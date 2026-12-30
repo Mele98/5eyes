@@ -131,7 +131,7 @@ function aresPortfolioDisplayPositions(positions,allocation){
         var chips = orig.apply(this, arguments);
         if (!unknown) return chips;
         return chips.map(function(c){
-          var m = /^(\d+)\/(\d+)( Anlageklassen in der Bandbreite \(Strategie\))$/.exec(c);
+          var m = /^(\d+)\/(\d+)( Anlageklassen in der Bandbreite .+)$/.exec(c);
           return m ? (Number(m[1]) - unknown) + '/' + m[2] + m[3] + ' · ' + unknown + ' nicht bewertbar' : c;
         });
       };

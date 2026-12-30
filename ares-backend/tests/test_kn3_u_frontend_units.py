@@ -40,6 +40,7 @@ BAND_FUNCS = (
     "_reviewIsIlliquidAssetClass", "_reviewIsDiscretionaryMandate", "liveRebalancingPayload",
     "reviewAssetClassSortKey", "assetDisplayName", "formatBpsPercent", "_rvHeroConsultingHtml",
     "_rvHeroCommonChips", "_rvHeroChipsHtml", "reviewLiveDriftsBackedByHoldings", "aresReviewPct",
+    "aresIstBasisLabel",  # W4h4
 )
 # Persona A (Dok. 118): Kapitalschutz, Ist 35.6 % Aktien, Aktien- und Immobilienband 0/0.
 PERSONA_A = """
@@ -78,7 +79,7 @@ def test_e2e3_01_point_band_zero_is_a_band_card_and_header_agree():
     assert "4 Anlageklassen weichen von der Zielallokation ab" in now["html"], now["html"]
     assert "1/5 Anlageklassen in der Bandbreite (Strategie)" in now["html"], now["html"]
     plain = now["html"].replace(" ", " ").replace(" ", " ")
-    assert "Obligationen: aktuell 44.4 % / Ziel 93.3 %" in plain, now["html"]
+    assert "Obligationen: IST (Strategiebasis) 44.4 % / Ziel 93.3 %" in plain, now["html"]  # W4h4: Basis benannt
     # Gegenprobe rot: der Befund aus Dok. 118 (Karte "Im Band · Beobachten", Kopfzeile 2/5).
     assert old["labels"]["aktien"] == ["Im Band", "Beobachten"], old["labels"]
     assert "2/5 Anlageklassen in der Bandbreite (Strategie)" in old["html"], old["html"]

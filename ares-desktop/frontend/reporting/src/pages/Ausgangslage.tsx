@@ -112,8 +112,8 @@ function ClientInfoBlock({ ci }: { ci: AusgangslageData['client_info'] }) {
   const rows: Array<[string, string]> = [
     ['Alter', formatAge(ci.alter)],
     // C-H355-01: Etiketten wie die PDFs, ohne Beleg «nicht erfasst».
-    ['Jahre bis Pensionierung', yearsText(ci.jahre_bis_pensionierung)],
-    ['Anlagehorizont gemäss Risikoprofil', yearsText(ci.anlagehorizont_risikoprofil_jahre)],
+    ['Jahre bis Pensionierung', ci.jahre_bis_pensionierung_text ?? yearsText(ci.jahre_bis_pensionierung)],
+    ['Anlagehorizont gemäss Risikoprofil', ci.anlagehorizont_risikoprofil_text ?? yearsText(ci.anlagehorizont_risikoprofil_jahre)],
     ['Risikoprofil', ci.risikoprofil || '—'],
     ['Anlageziel', ci.anlageziel || '—'],
     // G7 N4: Rohsumme der Ausgaben-Cashflows -> deren Waehrung (Server), nicht Mandatswaehrung.

@@ -223,11 +223,14 @@ def test_depot_check_uses_the_run_cma_and_states_the_sentences(session_factory):
     largest = max(range(5), key=lambda i: contrib[i])
     assert block["groesster_beitrag"]["bucket"] == KEYS[largest] == "equities"
     pct = f"{round(te_exact) / 100:.2f} %"
-    assert block["texte"] == [
+    # W4h4 (A1188-06): Abweichung aus den angezeigten Werten, Schreibweise «+x.x Pp».
+    import re as _re
+    m = _re.fullmatch(r"Grösster Beitrag: Aktien \(\+(\d+\.\d) Pp gegenüber der Strategie\)\.", block["texte"][1])
+    assert m and abs(float(m.group(1)) - abs(d[0]) / 100) <= 0.1, block["texte"][1]
+    assert block["texte"][:1] + block["texte"][2:] == [
         f"Abweichung von der Strategie (Tracking Error, Modellwert): {pct} p.a. Das ist die erwartete "
         "jährliche Schwankung der Renditedifferenz zwischen Ihrem heutigen Depot und der empfohlenen "
         "Strategie. Grundlage sind die Kapitalmarktannahmen auf Ebene der Anlageklassen.",
-        f"Grösster Beitrag: Aktien ({abs(d[0]) / 100:.1f} Prozentpunkte über der Strategie).",
         "Abweichungen innerhalb einer Anlageklasse (andere Titel, Regionen, Währungen) sind nicht "
         "enthalten. Der tatsächliche Unterschied kann deshalb grösser sein.",
     ]

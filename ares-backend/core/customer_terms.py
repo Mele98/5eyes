@@ -1817,7 +1817,9 @@ TE_EXANTE_TEXT = (
     "und der empfohlenen Strategie. Grundlage sind die Kapitalmarktannahmen auf Ebene "
     "der Anlageklassen."
 )
-TE_LARGEST_TEXT = "Grösster Beitrag: {asset_class} ({y} Prozentpunkte {direction} der Strategie)."
+#: W4h4 (A1188-06): Abweichung wie in Bericht und Tabelle -- aus den angezeigten
+#: Werten, gleiche Schreibweise («−7.4 Pp»).
+TE_LARGEST_TEXT = "Grösster Beitrag: {asset_class} ({pp} gegenüber der Strategie)."
 # {source}: Herkunft der Korrelation; {ic}: Freigabevermerk.
 TE_PROVENANCE_TEXT = "Modellwert; {source}; {ic}."
 TE_CORRELATION_SOURCE_CMA = "Korrelation aus den Kapitalmarktannahmen"
@@ -2311,6 +2313,35 @@ YEARS_TO_RETIREMENT_LABEL = "Jahre bis Pensionierung"
 NOT_RECORDED_TEXT = "nicht erfasst"
 
 
+def risk_horizon_text(years, answer=None) -> str:
+    """W4h4 (A1188-14): «Anlagehorizont gemäss Risikoprofil» = Stuetzwert der
+    Matrix samt Wortlaut der Antwort: «15 Jahre (Antwort: mehr als 12 Jahre)».
+    Ohne Antwort nur der Wert; ohne Wert «nicht erfasst»."""
+    shown = years_text(years)
+    label = horizon_display_label(answer) if answer else ""
+    if shown == NOT_RECORDED_TEXT or not label:
+        return shown
+    return f"{shown} (Antwort: {label[:1].lower()}{label[1:]})"
+
+
+RETIREMENT_THIS_YEAR_TEXT = "im laufenden Jahr"
+RETIRED_TEXT = "bereits pensioniert"
+
+
+def retirement_years_text(years) -> str:
+    """W4h4 (A1188-07): «Jahre bis Pensionierung» -- 0 = im laufenden Jahr,
+    negativ = bereits pensioniert; «nicht erfasst» nur ohne Beleg (None)."""
+    if years is None or isinstance(years, bool):
+        return NOT_RECORDED_TEXT
+    try:
+        n = int(years)
+    except (TypeError, ValueError):
+        return NOT_RECORDED_TEXT
+    if n == 0:
+        return RETIREMENT_THIS_YEAR_TEXT
+    return RETIRED_TEXT if n < 0 else years_text(n)
+
+
 def years_text(years) -> str:
     """«13 Jahre» / «1 Jahr»; ohne belegten positiven Wert «nicht erfasst»."""
     try:
@@ -2351,6 +2382,24 @@ def benchmark_equity_gap_text(benchmark_bps: int, strategy_bps: int, limit_bps: 
 
 MEDIAN_RETURN_SIMULATED_LABEL = "Rendite p.a. (Median, simuliert)"
 VAR_LABEL = "VaR 95 %"
+#: W4h4 (A1188-01): «IST» benennt zwei verschiedene Groessen -- je ein Etikett.
+#: Beratungsvermoegen: erfasste Aufteilung der Vermoegenspositionen (Anlagestrategie);
+#: Depot: bewerteter Bestand (Bericht Sektion 8, Depotcheck, App-Review).
+IST_ADVISORY_LABEL = "IST (Beratungsvermögen, erfasste Aufteilung)"
+IST_DEPOT_LABEL = "IST (Depot)"
+IST_DONUT_CENTER = "IST"
+SOLL_DONUT_CENTER = "Soll-Allokation"
+#: W4h4 (A1188-02): dieselbe Vorzeichenregel wie die Anzeige (Verlust negativ,
+#: ``format_bps_loss_pct``), mit Rechenbeispiel statt eines widersprechenden Werts.
+VAR_GLOSSARY_TEXT = (
+    "Ausgewiesen ist der mögliche Verlust in Prozent des Vermögens zum "
+    "Konfidenzniveau 95 %, als negative Zahl. Grundlage ist der 5-%-Wert "
+    "(5-%-Quantil, eine Schwelle) der simulierten Renditen im ersten Jahr, ohne "
+    "Ein- und Auszahlungen. Rechenbeispiel: Von 1'000 simulierten Jahresrenditen "
+    "liegen 50 bei −8.00 % oder tiefer; dann steht beim VaR −8.00 %. Ist der "
+    "5-%-Wert null oder positiv, steht 0.00 %. Wie hoch Verluste jenseits dieser "
+    "Schwelle ausfallen, sagt der VaR nicht."
+)
 MAX_DRAWDOWN_SIMULATED_LABEL = "Max. Drawdown (Median, simuliert)"
 VOLATILITY_GLOSSARY = (
     "Zwei Werte: «" + VOLATILITY_MODEL_LABEL + "» aus den Kapitalmarktannahmen, «"

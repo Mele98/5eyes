@@ -11,7 +11,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import KeepTogether, Paragraph, Spacer, Table, TableStyle
 
 from services.pdf.components.header import _esc
-from core.presentation_rounding import format_minor_number, format_pct_value
+from core.presentation_rounding import format_minor_number, format_pct_value, split_largest_remainder
 from services.pdf.styles import (
     COLOR_BORDER,
     COLOR_TABLE_HEADER_BG,
@@ -96,6 +96,7 @@ def _make_advisory_table(positions: list, currency: str):
         grand_total += amt
 
     rows = [["Beratungsvermögen", f"Betrag ({currency})", "Anteil"]]
+    hundredths = _shown_hundredths(by_bucket)
 
     for bucket in BUCKET_ORDER:
         subs = by_bucket.get(bucket, {})
@@ -104,7 +105,8 @@ def _make_advisory_table(positions: list, currency: str):
         bucket_total = sum(subs.values())
         # Sub-Zeilen
         for sub, amt in sorted(subs.items(), key=lambda kv: -kv[1]):
-            pct = (amt / grand_total * 100) if grand_total > 0 else 0
+            pct = (hundredths[(bucket, sub)] / 100 if hundredths
+                   else (amt / grand_total * 100) if grand_total > 0 else 0)
             rows.append([
                 Paragraph(
                     f'<font color="#475569">  {_esc(sub)}</font>',
@@ -114,7 +116,8 @@ def _make_advisory_table(positions: list, currency: str):
                 format_pct_value(pct, decimals=2),
             ])
         # Subtotal-Zeile
-        bucket_pct = (bucket_total / grand_total * 100) if grand_total > 0 else 0
+        bucket_pct = (hundredths[bucket] / 100 if hundredths
+                      else (bucket_total / grand_total * 100) if grand_total > 0 else 0)
         rows.append([
             Paragraph(
                 f'<font name="{FONT_BOLD}">{_esc(BUCKET_TOTAL_LABELS.get(bucket, asset_class_label(bucket)))}</font>',
@@ -151,6 +154,25 @@ def _make_advisory_table(positions: list, currency: str):
         ("RIGHTPADDING", (0, 0), (-1, -1), 6),
     ]))
     return table
+
+
+def _shown_hundredths(by_bucket: dict[str, dict[str, int]]) -> dict:
+    """W4h4 (A1188-08): Anteile in Hundertstel-Prozent, zweistufig nach groesstem
+    Rest -- Klassen-Totale summieren auf 100.00 %, die Zeilen jeder Klasse auf
+    ihr angezeigtes Total (vorher 16.67 % + 6.67 % neben «Total 23.33 %»).
+    Leer (Rohrechnung) bei negativen Betraegen oder unbekannter Klasse."""
+    buckets = [b for b in BUCKET_ORDER if by_bucket.get(b)]
+    if (not buckets or set(by_bucket) - set(BUCKET_ORDER)
+            or any(a < 0 for b in buckets for a in by_bucket[b].values())):
+        return {}
+    totals = [sum(by_bucket[b].values()) for b in buckets]
+    out: dict = {}
+    for bucket, share in zip(buckets, split_largest_remainder(10000, totals, buckets)):
+        out[bucket] = share
+        subs = list(by_bucket[bucket])
+        for sub, part in zip(subs, split_largest_remainder(share, [by_bucket[bucket][s] for s in subs], subs)):
+            out[(bucket, sub)] = part
+    return out
 
 
 def _make_other_wealth_table(positions: list, currency: str):

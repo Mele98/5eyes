@@ -11,7 +11,7 @@ from reportlab.lib import colors
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
-from core.customer_terms import HORIZON_RISK_PROFILE_LABEL, years_text  # C-H355-01
+from core.customer_terms import HORIZON_RISK_PROFILE_LABEL, risk_horizon_text  # C-H355-01, W4h4
 from services.pdf.components.header import _esc
 from services.pdf.styles import (
     COLOR_BORDER,
@@ -33,6 +33,7 @@ def make_risikoprofil_box(
     profile_label: str | None,
     horizon_years: int | None,
     mandate_type: str | None,
+    horizon_answer: str | None = None,
     is_overridden: bool = False,
     override_reason: str | None = None,
 ) -> list:
@@ -73,7 +74,7 @@ def make_risikoprofil_box(
         _para_size(7, after=1),
     ))
     right_content.append(Paragraph(
-        f'<font name="{FONT_BOLD}" size="11" color="#0f172a">{years_text(horizon_years)}</font>',
+        f'<font name="{FONT_BOLD}" size="11" color="#0f172a">{_esc(risk_horizon_text(horizon_years, horizon_answer))}</font>',
         _para_size(11, after=4),
     ))
     if mandate_type:

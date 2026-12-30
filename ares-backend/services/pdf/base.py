@@ -212,6 +212,9 @@ class AnlagestrategieData:
     investment_horizon_years: int | None = None
     """Anlagehorizont aus Risk-Assessment (kann von horizon_years abweichen)."""
 
+    investment_horizon_answer: str | None = None
+    """W4h4 (A1188-14): Wortlaut der Antwort zum Horizont («Mehr als 12 Jahre»)."""
+
     mandate_type: str | None = None
     """'Anlageberatung' | 'Vermoegensverwaltung' | etc. fuer Risikoprofil-Box."""
 

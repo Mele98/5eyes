@@ -3,7 +3,7 @@
     "css_selectors": 1164,
     "event_handlers": 435,
     "ids": 1021,
-    "js_functions": 1785,
+    "js_functions": 1786,
     "modal_structures": 102,
     "script_blocks": 58,
     "style_blocks": 1,
@@ -9435,8 +9435,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/ares-main-12.js",
-      "sha256": "94a11f3cf6035b09b7d3104ab785e0922ad64e32c79c7d0376473c14d445e0ae",
-      "size_bytes": 889820
+      "sha256": "dc823e2c33d7e89d71b5fce3472a12a16465107352d869fbb6237d4c5973e148",
+      "size_bytes": 890173
     },
     {
       "kind": "js",
@@ -9519,8 +9519,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/kn4-ui.js",
-      "sha256": "a67a66aa5d7eb38be42ef1f0e592dafd64a444295b2ed283f8cddeae15191f87",
-      "size_bytes": 14022
+      "sha256": "edb72542286fc4568e32b432c2e10e078c8f0fc610d037bf54df88d8198105ab",
+      "size_bytes": 14011
     },
     {
       "kind": "js",
@@ -18391,13 +18391,13 @@
     },
     {
       "declaration": "function",
-      "line": 15597,
+      "line": 15599,
       "name": "_esignCanvasCtx",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15608,
+      "line": 15610,
       "name": "_esignCanvasPoint",
       "source": "ares-main-12.js"
     },
@@ -18487,25 +18487,25 @@
     },
     {
       "declaration": "function",
-      "line": 15162,
+      "line": 15164,
       "name": "_rvHeroCommonChips",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15220,
+      "line": 15222,
       "name": "_rvHeroConsultingHtml",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15180,
+      "line": 15182,
       "name": "_rvHeroWealthmanagementHtml",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15171,
+      "line": 15173,
       "name": "_rvSuitabilityPreflightSummary",
       "source": "ares-main-12.js"
     },
@@ -19519,6 +19519,12 @@
     },
     {
       "declaration": "function",
+      "line": 15163,
+      "name": "aresIstBasisLabel",
+      "source": "ares-main-12.js"
+    },
+    {
+      "declaration": "function",
       "line": 10335,
       "name": "assetDisplayName",
       "source": "ares-main-12.js"
@@ -19783,7 +19789,7 @@
     },
     {
       "declaration": "function",
-      "line": 15468,
+      "line": 15470,
       "name": "buildDemoReviewState",
       "source": "ares-main-12.js"
     },
@@ -19819,7 +19825,7 @@
     },
     {
       "declaration": "function",
-      "line": 15540,
+      "line": 15542,
       "name": "buildTriggerPayload",
       "source": "ares-main-12.js"
     },
@@ -19837,7 +19843,7 @@
     },
     {
       "declaration": "function",
-      "line": 15831,
+      "line": 15833,
       "name": "calculateAgeFromBirthdate",
       "source": "ares-main-12.js"
     },
@@ -19849,7 +19855,7 @@
     },
     {
       "declaration": "function",
-      "line": 15798,
+      "line": 15800,
       "name": "canAutoUpdateStammdatenHorizonField",
       "source": "ares-main-12.js"
     },
@@ -20005,7 +20011,7 @@
     },
     {
       "declaration": "function",
-      "line": 15601,
+      "line": 15603,
       "name": "clearEsignCanvas",
       "source": "ares-main-12.js"
     },
@@ -20083,7 +20089,7 @@
     },
     {
       "declaration": "function",
-      "line": 15845,
+      "line": 15847,
       "name": "computeStammdatenCompleteness",
       "source": "ares-main-12.js"
     },
@@ -20311,7 +20317,7 @@
     },
     {
       "declaration": "function",
-      "line": 15775,
+      "line": 15777,
       "name": "deriveSuggestedMandateHorizonFromModal",
       "source": "ares-main-12.js"
     },
@@ -20353,7 +20359,7 @@
     },
     {
       "declaration": "function",
-      "line": 15717,
+      "line": 15719,
       "name": "documentDecisionTemplate",
       "source": "ares-main-12.js"
     },
@@ -20395,7 +20401,7 @@
     },
     {
       "declaration": "function",
-      "line": 15642,
+      "line": 15644,
       "name": "end",
       "source": "ares-main-12.js"
     },
@@ -20467,7 +20473,7 @@
     },
     {
       "declaration": "function",
-      "line": 15751,
+      "line": 15753,
       "name": "ensureStammdatenPartnerFields",
       "source": "ares-main-12.js"
     },
@@ -20917,7 +20923,7 @@
     },
     {
       "declaration": "function",
-      "line": 15617,
+      "line": 15619,
       "name": "initEsignCanvas",
       "source": "ares-main-12.js"
     },
@@ -21157,7 +21163,7 @@
     },
     {
       "declaration": "var",
-      "line": 15826,
+      "line": 15828,
       "name": "markManual",
       "source": "ares-main-12.js"
     },
@@ -21193,7 +21199,7 @@
     },
     {
       "declaration": "function",
-      "line": 15631,
+      "line": 15633,
       "name": "move",
       "source": "ares-main-12.js"
     },
@@ -21259,7 +21265,7 @@
     },
     {
       "declaration": "function",
-      "line": 15730,
+      "line": 15732,
       "name": "normalizeHouseholdValue",
       "source": "ares-main-12.js"
     },
@@ -21469,13 +21475,13 @@
     },
     {
       "declaration": "function",
-      "line": 15653,
+      "line": 15655,
       "name": "openSignatureModal",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 16090,
+      "line": 16092,
       "name": "openStammdatenModal",
       "source": "ares-main-12.js"
     },
@@ -21817,7 +21823,7 @@
     },
     {
       "declaration": "function",
-      "line": 15493,
+      "line": 15495,
       "name": "refreshReviewUI",
       "source": "ares-main-12.js"
     },
@@ -21967,7 +21973,7 @@
     },
     {
       "declaration": "function",
-      "line": 15489,
+      "line": 15491,
       "name": "renderDemoReviewUI",
       "source": "ares-main-12.js"
     },
@@ -21991,7 +21997,7 @@
     },
     {
       "declaration": "function",
-      "line": 15872,
+      "line": 15874,
       "name": "renderHouseholdGridFromCurrentPersona",
       "source": "ares-main-12.js"
     },
@@ -22117,7 +22123,7 @@
     },
     {
       "declaration": "function",
-      "line": 15264,
+      "line": 15266,
       "name": "renderReviewHero",
       "source": "ares-main-12.js"
     },
@@ -22135,13 +22141,13 @@
     },
     {
       "declaration": "function",
-      "line": 15343,
+      "line": 15345,
       "name": "renderReviewRiskProfileCard",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15314,
+      "line": 15316,
       "name": "renderReviewState",
       "source": "ares-main-12.js"
     },
@@ -22405,7 +22411,7 @@
     },
     {
       "declaration": "function",
-      "line": 15336,
+      "line": 15338,
       "name": "reviewRiskProfileForCard",
       "source": "ares-main-12.js"
     },
@@ -22519,7 +22525,7 @@
     },
     {
       "declaration": "function",
-      "line": 15414,
+      "line": 15416,
       "name": "riskSignoffState",
       "source": "ares-main-12.js"
     },
@@ -22579,7 +22585,7 @@
     },
     {
       "declaration": "function",
-      "line": 15933,
+      "line": 15935,
       "name": "saveClientData",
       "source": "ares-main-12.js"
     },
@@ -22609,7 +22615,7 @@
     },
     {
       "declaration": "function",
-      "line": 15563,
+      "line": 15565,
       "name": "saveReviewTrigger",
       "source": "ares-main-12.js"
     },
@@ -22861,7 +22867,7 @@
     },
     {
       "declaration": "function",
-      "line": 15679,
+      "line": 15681,
       "name": "showErr",
       "source": "ares-main-12.js"
     },
@@ -22885,19 +22891,19 @@
     },
     {
       "declaration": "function",
-      "line": 15715,
+      "line": 15717,
       "name": "signDocumentAsAdvisor",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15716,
+      "line": 15718,
       "name": "signDocumentAsClient",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15423,
+      "line": 15425,
       "name": "signRiskProfile",
       "source": "ares-main-12.js"
     },
@@ -22945,13 +22951,13 @@
     },
     {
       "declaration": "function",
-      "line": 15794,
+      "line": 15796,
       "name": "stampStammdatenHorizonAutoState",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15625,
+      "line": 15627,
       "name": "start",
       "source": "ares-main-12.js"
     },
@@ -23023,7 +23029,7 @@
     },
     {
       "declaration": "function",
-      "line": 15675,
+      "line": 15677,
       "name": "submitEsignSignature",
       "source": "ares-main-12.js"
     },
@@ -23077,19 +23083,19 @@
     },
     {
       "declaration": "function",
-      "line": 15744,
+      "line": 15746,
       "name": "syncStammdatenCivilWarning",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15736,
+      "line": 15738,
       "name": "syncStammdatenPartnerSection",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15803,
+      "line": 15805,
       "name": "syncStammdatenSuggestedHorizon",
       "source": "ares-main-12.js"
     },
@@ -23257,19 +23263,19 @@
     },
     {
       "declaration": "function",
-      "line": 15859,
+      "line": 15861,
       "name": "updateStammdatenCompletenessLabel",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15918,
+      "line": 15920,
       "name": "updateStammdatenHeader",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15785,
+      "line": 15787,
       "name": "updateStammdatenHorizonHint",
       "source": "ares-main-12.js"
     },
@@ -23323,7 +23329,7 @@
     },
     {
       "declaration": "function",
-      "line": 15813,
+      "line": 15815,
       "name": "wireStammdatenHorizonAutofill",
       "source": "ares-main-12.js"
     },

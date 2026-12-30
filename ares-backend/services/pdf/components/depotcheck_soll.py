@@ -16,10 +16,12 @@ from core.customer_terms import (  # W4h Runde 2: bucket_band_statements
     HORIZON_RISK_PROFILE_LABEL,  # C-H355-01
     frequency_label,  # W4h3
     years_text,
+    risk_horizon_text,  # W4h4
     bucket_band_statements,
     EXPOSURE_ROW_TERMS,
     MAX_DRAWDOWN_SIMULATED_LABEL,
     VAR_LABEL,
+    IST_DEPOT_LABEL,  # W4h4
     RISK_KPI_DECIMALS,
     VOLATILITY_MODEL_LABEL,
     NOT_DISCLOSABLE_TEXT,
@@ -311,11 +313,11 @@ def make_ist_bucket_table(buckets: Mapping[str, Mapping[str, object]], base_curr
     statements = bucket_band_statements(buckets, rows_shown)  # W4h Runde 2: Wort samt Basis
     buckets = depot_check_view(buckets)  # H-318b (A318b2): Depotbasis, wo sie gilt
     if soll_hidden:
-        rows = [["Anlageklasse", "Wert heute", "Anteil heute"]]
+        rows = [["Anlageklasse", "Wert heute", IST_DEPOT_LABEL]]  # W4h4 A1188-01
     else:
         bases = {str(v.get("basis_label")) for v in statements.values() if v.get("wort")}
         status_head = f"Status ({next(iter(bases))})" if len(bases) == 1 else "Status"
-        rows = [["Anlageklasse", "Wert heute", "Anteil heute", "Ziel", "Abweichung", "Bandbreite", status_head]]
+        rows = [["Anlageklasse", "Wert heute", IST_DEPOT_LABEL, "Ziel", "Abweichung", "Bandbreite", status_head]]
     for bucket in BUCKET_ORDER:
         item = buckets.get(bucket)
         if not item:
@@ -490,7 +492,8 @@ def make_risk_kpis(profile: str | None, metrics: Mapping[str, object]) -> Table:
         ("ERWARTETE RENDITE P.A.", _fmt_bps(metrics.get("expected_return_bps"))),
         (VOLATILITY_MODEL_LABEL.upper(), _fmt_bps(metrics.get("expected_vol_bps"))),  # W4h: Modell, Name wie Strategie
         # C-H355-01: Anlagehorizont gemaess Risikoprofil (vorher Modellwert 10 / Fehlwert 0)
-        (HORIZON_RISK_PROFILE_LABEL.upper(), years_text(metrics.get("investment_horizon_years"))),
+        (HORIZON_RISK_PROFILE_LABEL.upper(), risk_horizon_text(metrics.get("investment_horizon_years"),
+                                                              metrics.get("investment_horizon_answer"))),
         (MAX_DRAWDOWN_SIMULATED_LABEL.upper(), drawdown),  # W4h: Median der Simulation, Name wie Bericht
         (VAR_LABEL.upper(), _fmt_negative_bps(metrics.get("var_95_bps"))),  # W4h Runde 2: ein Etikett
     ]

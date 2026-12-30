@@ -30,7 +30,8 @@ from core.customer_terms import (  # H-306 rest2: deutsche Sektornamen; W4h: Ban
     band_edge_text,
     band_list_statement,
     band_statement,
-    goal_date_text,  # W4h3
+    retirement_years_text,  # W4h4
+    risk_horizon_text,  # W4h4
     TER_COVERAGE_TEXT,
     TER_TODAY_LABEL,
     sector_label,
@@ -74,8 +75,7 @@ from services.product_exposures import (  # H-306 AUD-DC-01 / H-310b A2
 )
 # A-7 Auflage (Codex H-291, #1050): Bewertungsbasis eines Ausgabenziels mit
 # Bezug Gesamtvermoegen -- dieselbe Regel wie die Zielzeile der Simulation.
-from services.portfolio_engine_mc_simulation import _is_recurring_outflow_goal, expense_goal_advisory_basis_note
-from services.cashflow_timeline import _parse_date as _parse_iso_day, recurring_due_span  # W4h3
+from services.portfolio_engine_mc_simulation import expense_goal_advisory_basis_note, goal_payment_window  # W4h4
 from services.valuation_clock import valuation_date  # W4h3
 # KN9a / N-934-01..02: eine Integritaetsregel fuer alle Kundenkanaele.
 from services.advisory_log_service import (  # noqa: F401  (Re-Export)
@@ -1135,8 +1135,12 @@ def _build_ausgangslage(
         "alter": _derive_age(client),
         # C-H355-01: getrennte Groessen statt eines gemischten «Anlagehorizonts»
         # (vorher Pensionierung -> Lebenserwartung -> Modellhorizont unter einem Etikett).
-        "jahre_bis_pensionierung": _derive_years_to_retirement(mandate, client, db),
+        "jahre_bis_pensionierung": (years_to_retirement := _derive_years_to_retirement(mandate, client, db)),
+        "jahre_bis_pensionierung_text": retirement_years_text(years_to_retirement),  # W4h4 A1188-07
         "anlagehorizont_risikoprofil_jahre": _risk_profile_horizon_years(db, mandate),
+        "anlagehorizont_risikoprofil_text": risk_horizon_text(  # W4h4 A1188-14
+            _risk_profile_horizon_years(db, mandate),
+            getattr(_cached_current_ra_is_current(db, mandate), "investment_horizon_label", None)),
         "risikoprofil": str(getattr(mandate, "risk_profile_label", "") or "")
             or _resolve_risk_profile_from_assessment(db, mandate),
         "anlageziel": _derive_primary_goal_label(db, mandate),
@@ -1503,15 +1507,15 @@ def _derive_years_to_retirement(
     """C-H355-01: «Jahre bis Pensionierung» -- nur aus belegtem Pensionsjahr
     (``mandate.retirement_year``, sonst ``PlanningAssumption.retirement_age_primary``
     + Geburtsdatum). Lebenserwartung und Modellhorizont sind eigene Groessen
-    (vorher Fallback unter demselben Etikett); ohne Beleg ``None`` («nicht erfasst»)."""
-    from datetime import date
-
-    today_year = date.today().year
+    (vorher Fallback unter demselben Etikett); ohne Beleg ``None`` («nicht erfasst»).
+    W4h4 (A1188-07): Stichtag ``valuation_date()``; 0 = im laufenden Jahr,
+    negativ = bereits pensioniert (vorher beides «nicht erfasst»)."""
+    today_year = valuation_date().year
     retirement = _safe_int(getattr(mandate, "retirement_year", None))
-    if retirement and retirement > today_year:
+    if retirement:
         return retirement - today_year
     derived = _retirement_year_from_planning(db, mandate, client)
-    if derived and derived > today_year:
+    if derived:
         return derived - today_year
     return None
 
@@ -1789,27 +1793,9 @@ def _build_positionen(db: Session, mandate: Mandate) -> dict[str, Any]:
 
 
 def _goal_date_fields(meta, base_year: int) -> dict[str, Any]:
-    """W4h3 (C-H355-01): Datum eines Ziels samt Zahlungsfenster.
-
-    Bei wiederkehrenden Ausgaben (Pension) ist ``target_date`` das Ende des
-    Stroms, keine Zahlung; die Zelle zeigt erste bis letzte Faelligkeit, und
-    die Horizontpruefung nimmt die letzte Faelligkeit."""
-    target = str(getattr(meta, "target_date", "") or "") if meta is not None else ""
-    first = last = None
-    if meta is not None and _is_recurring_outflow_goal(meta):
-        first, last = recurring_due_span(
-            frequency=getattr(meta, "frequency", None),
-            start_date=_parse_iso_day(str(getattr(meta, "start_date", "") or "")[:10] or None),
-            end_date=_parse_iso_day(target[:10] or None),
-            base_year=base_year,
-        )
-    first_iso, last_iso = (first.isoformat() if first else None), (last.isoformat() if last else None)
-    return {
-        "target_date": target,
-        "payment_first_date": first_iso,
-        "payment_last_date": last_iso,
-        "date_text": goal_date_text(target, first_iso, last_iso),
-    }
+    """W4h3 (C-H355-01): Datum eines Ziels samt Zahlungsfenster -- W4h4: eine
+    Quelle mit der Anlagestrategie (``goal_payment_window``)."""
+    return goal_payment_window(meta, base_year)
 
 
 def _goal_due_year(goal: dict) -> int | None:
@@ -1912,8 +1898,8 @@ def _build_pruefpunkte() -> dict[str, Any]:
                 "title": "Strategische Asset Allocation",
                 "beschreibung": (
                     "Abgleich der Ist-Allokation mit der zielbasiert "
-                    "optimierten Soll-Allokation, inklusive Toleranz"
-                    "bändern und Risikobudget."
+                    "optimierten Soll-Allokation, inklusive Bandbreiten "
+                    "und Risikobudget."
                 ),
             },
             {

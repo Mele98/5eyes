@@ -11405,7 +11405,7 @@ function renderSrImplementationDecision(entry){
         cards.push('<div style="border:1px solid var(--b1);border-radius:var(--r2);padding:10px">'
           +'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:6px"><span class="tag '+item.meta.tagClass+'">'+escapeHtml(item.meta.label)+'</span><span style="font-size:10px;font-weight:600;color:'+item.meta.tone+'">'+escapeHtml(formatSignedBpsPercent(item.deltaWeightBps))+'</span></div>'
           +'<div style="font-size:12px;color:var(--n8);font-weight:500;margin-bottom:3px">'+escapeHtml(item.assetClass)+'</div>'
-          +'<div style="font-size:12px;color:var(--n6);margin-bottom:4px">Aktuell '+escapeHtml(aresReviewPct(reviewStrategyComparisonRows(allocation),item.assetKey,'ist'))+' · Ziel '+escapeHtml(aresReviewPct(reviewStrategyComparisonRows(allocation),item.assetKey,'soll'))+'</div>'
+          +'<div style="font-size:12px;color:var(--n6);margin-bottom:4px">'+escapeHtml(aresIstBasisLabel(allocation))+' '+escapeHtml(aresReviewPct(reviewStrategyComparisonRows(allocation),item.assetKey,'ist'))+' · Ziel '+escapeHtml(aresReviewPct(reviewStrategyComparisonRows(allocation),item.assetKey,'soll'))+'</div>'
           +'<div style="font-size:12px;color:var(--n5)">'+escapeHtml(item.meta.action)+'</div>'
           +'</div>');
       }
@@ -15159,9 +15159,11 @@ function renderReviewCockpit(state){
 function _rvHeroChipsHtml(chips){
   return chips.length?'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">'+chips.map(function(c){return '<span style="font-size:10.5px;font-weight:600;color:var(--n7);background:rgba(15,23,42,0.06);border-radius:999px;padding:5px 13px">'+escapeHtml(c)+'</span>';}).join('')+'</div>':'';
 }
+// W4h4 A1188-01: Basis des IST wie reviewStrategyComparisonRows (Depot oder Strategiebasis ohne Reserve).
+function aresIstBasisLabel(a){var l=liveRebalancingPayload(a);return reviewLiveDriftsBackedByHoldings(l)&&(l.bucket_drifts||[]).length?'IST (Depot)':'IST (Strategiebasis)';}
 function _rvHeroCommonChips(allocation,rows,violated,tight){
   var chips=[];
-  if(rows.length)chips.push(String(rows.length-violated.length-tight.length)+'/'+String(rows.length)+' Anlageklassen in der Bandbreite (Strategie)');  // W4h3: Basis benannt
+  if(rows.length)chips.push(String(rows.length-violated.length-tight.length)+'/'+String(rows.length)+' Anlageklassen in der Bandbreite (Strategie), '+aresIstBasisLabel(allocation));
   var retBps=allocation?Number(allocation.expected_return_bps||0):0;
   if(retBps)chips.push('Rendite p.a. '+fmtPct(retBps,1));
   var projRappen=allocation?strategyMedianProjectionRappen(allocation):0, projYear=allocation?projectionHorizonYearLabel(monteCarloPayload(allocation)||allocation):'';
@@ -15229,7 +15231,7 @@ function _rvHeroConsultingHtml(rows,violated,tight,allocation,state){
     badge='ANPASSUNG EMPFOHLEN';
     var topInfo=infoRows.slice().sort(function(a,b){return Math.abs(Number(b.deltaWeightBps||0))-Math.abs(Number(a.deltaWeightBps||0));})[0];
     headline=infoRows.length===1?topInfo.assetClass+' weicht von der Zielallokation ab':String(infoRows.length)+' Anlageklassen weichen von der Zielallokation ab';
-    summary=topInfo.assetClass+': aktuell '+aresReviewPct(rows,topInfo.assetKey,'ist')+' / Ziel '+aresReviewPct(rows,topInfo.assetKey,'soll')+'. '+topInfo.meta.action+'.';
+    summary=topInfo.assetClass+': '+aresIstBasisLabel(allocation)+' '+aresReviewPct(rows,topInfo.assetKey,'ist')+' / Ziel '+aresReviewPct(rows,topInfo.assetKey,'soll')+'. '+topInfo.meta.action+'.';
   } else {
     statusKey='ok';bg='var(--pos-lt)';dotColor='var(--pos)';
     badge='EMPFEHLUNG AKTUELL';

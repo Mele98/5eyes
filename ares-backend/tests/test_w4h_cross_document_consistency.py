@@ -221,9 +221,22 @@ def test_one_label_for_median_return_and_var_in_every_channel():
     assert f">{MEDIAN_RETURN_SIMULATED_LABEL}<" in sources["app"] and f">{VAR_LABEL}<" in sources["app"]
 
 
-_APP_PCT = re.compile(r"\+\s*'%'|\+\s*\"%\"|'%\s[A-Za-zäöüÄÖÜ]|\d%\s?[A-Za-zäöü(<]|\d%['\"]")
+_APP_PCT = re.compile(r"\+\s*'%'|\+\s*\"%\"|'%\s[A-Za-zäöüÄÖÜ]|\d%\s?[A-Za-zäöü(<]|\d%['\"]"
+                      r"|\}%|\+\s*'%\)'|\+\s*\"%\)\"")  # W4h4 A1188-09: `${x}%`, + '%)'
 _CSS = re.compile(r"width|left:|right:|top:|height|color-mix|gradient|transform|opacity|%;|style\.|font-size|"
-                  r"margin|padding|flex|translate|keyframes|max-|min-|cutout|u00a0")
+                  r"margin|padding|flex|translate|keyframes|max-width|max-height|min-width|min-height|cutout|u00a0")
+
+
+def app_pct_hits(src: str, *, skip: set | None = None) -> list[str]:
+    found = []
+    for n, line in enumerate(src.splitlines(), 1):
+        if line.lstrip().startswith("//") or (skip and line in skip):
+            continue
+        for m in _APP_PCT.finditer(line):
+            ctx = line[max(0, m.start() - 60):m.end() + 20]
+            if not _CSS.search(ctx):
+                found.append(f"{n}: {ctx.strip()[:100]}")
+    return found
 
 
 def test_app_shows_no_percent_without_space():
@@ -232,15 +245,7 @@ def test_app_shows_no_percent_without_space():
     from tests.monolith_source import read_frontend_sources, rounding_module_source
 
     rounding = set(rounding_module_source().replace("\r\n", "\n").splitlines())
-    found = []
-    for n, line in enumerate(read_frontend_sources().splitlines(), 1):
-        if line.lstrip().startswith("//") or line in rounding:
-            continue
-        for m in _APP_PCT.finditer(line):
-            ctx = line[max(0, m.start() - 60):m.end() + 20]
-            if not _CSS.search(ctx):
-                found.append(f"{n}: {ctx.strip()[:100]}")
-    assert found == []
+    assert app_pct_hits(read_frontend_sources(), skip=rounding) == []
 
 
 def test_customer_texts_in_code_have_no_percent_without_space():
@@ -401,7 +406,7 @@ def extract_pairs(text: str) -> dict[str, set[str]]:
         "Volatilität (Modell)": rf"VOLATILITÄT \(MODELL\) ({PCT})",
         "Volatilität 1 Jahr (simuliert)": rf"Volatilität 1 Jahr \(simuliert\) ({PCT})",
         "Erwartete Rendite": rf"ERWARTETE RENDITE(?: P\.A\.)? ({PCT})",
-        "VaR 95": rf"(?:VaR 95 ?%|VAR 95%|VALUE-AT-RISK 95%) ({PCT})",
+        "VaR 95": rf"(?:VaR 95 ?%|VALUE-AT-RISK 95 ?%) ({PCT})",  # W4h4: jede Schreibweise (IGNORECASE)
         "Max. Drawdown": rf"(?:MAX\. DRAWDOWN \(MEDIAN, SIMULIERT\)|Max\. Drawdown \(Median, simuliert\)|MAX\. DRAWDOWN) ({PCT})",
         "Risikobehafteter Anteil": rf"Risikobehafteter Anteil ({PCT})",
         "TER der Empfehlung": rf"Produktkosten \(gewichtete TER\) jährlich ({PCT})",
@@ -409,7 +414,7 @@ def extract_pairs(text: str) -> dict[str, set[str]]:
     }
     out: dict[str, set[str]] = {}
     for name, pattern in patterns.items():
-        for m in re.finditer(pattern, flat, flags=re.IGNORECASE if name == "Volatilität (Modell)" else 0):
+        for m in re.finditer(pattern, flat, flags=re.IGNORECASE if name in ("Volatilität (Modell)", "VaR 95") else 0):
             out.setdefault(name, set()).add(m.group(1).replace(" ", ""))
     return out
 
@@ -570,11 +575,16 @@ def test_documents_agree_on_bands_bars_and_metrics(session_factory, case):  # no
         for label, values in extract_pairs(text[name]).items():
             pairs.setdefault(label, set()).update(values)
     assert {k: v for k, v in pairs.items() if len(v) > 1} == {}, pairs
+    # W4h4 (A1188-02): der VaR steht in allen drei Dokumenten und wird ueberall erkannt.
+    assert all("VaR 95" in extract_pairs(text[n]) for n in ("advisory", "anlagestrategie", "depotcheck")), {
+        n: sorted(extract_pairs(text[n])) for n in text}
     assert {"Volatilität (Modell)", "Volatilität 1 Jahr (simuliert)", "VaR 95", "Erwartete Rendite",
             "TER der Empfehlung", "TER des heutigen Depots"} <= set(pairs), pairs
     for name, body in text.items():
         flat = _flat(body)
-        assert raw_enum_hits(body) == [], (name, raw_enum_hits(body))  # W4h3: kein Enum-Rohwert
+        # W4h3: kein Enum-Rohwert; ISO-Daten/Hashes an pk69c (A1188-11), dort scharf.
+        assert raw_enum_hits(body, internal_ids=False) == [], (name, raw_enum_hits(body, internal_ids=False))
+        assert not re.search(r"(?i)toleranzb", flat), name  # W4h4 A1188-03: ein Begriff im PDF
         # Runde 2 (Guard): keine Prozentzahl ohne Leerzeichen in den Kunden-PDFs
         assert not re.search(r"\d%", flat), (name, re.findall(r".{0,30}\d%", flat)[:5])
         assert "Erw. Volatilität" not in flat and "ERWARTETE VOLATILITÄT" not in flat, name
@@ -751,16 +761,40 @@ def test_retirement_years_without_evidence_are_not_recorded(session_factory, mon
 #: Kundentext stehen duerfen -- dazu jedes snake_case-Token.
 RAW_ENUM_VALUES = (
     "annual", "annually", "monthly", "daily", "weekly", "quarterly", "yearly", "semiannual", "illiquid", "unknown",
-    "strategy", "depot", "stochastic", "shadow", "house_matrix", "jaehrlich", "halbjaehrlich", "vierteljaehrlich",
-    "woechentlich", "taeglich", "zielbetraege", "Income", "Expense", "einmalig_", "true", "false", "None",
+    "strategy", "stochastic", "shadow", "jaehrlich", "halbjaehrlich", "vierteljaehrlich",
+    "woechentlich", "taeglich", "zielbetraege", "income", "expense", "true", "false", "none", "nan",
 )
-_SNAKE = re.compile(r"\b[a-z]+(?:_[a-z0-9]+)+\b")
+#: Nur kleingeschrieben ein Rohwert (gross ist es ein deutsches Wort: «Depot»).
+RAW_ENUM_LOWER_ONLY = ("depot",)
+#: W4h4 (A1188-09): snake_case in jeder Schreibweise (HOUSE_MATRIX), camelCase,
+#: kebab-case innerhalb einer Zeile (Silbentrennung am Zeilenende ausgenommen),
+#: «null» als Tabellenwert, «n/a», «einmalig_».
+_SNAKE = re.compile(r"\b[A-Za-z]+(?:_[A-Za-z0-9]+)+\b|\beinmalig_")
+_CAMEL = re.compile(r"\b[a-z]{2,}[A-Z][A-Za-z]*\b")
+_KEBAB = re.compile(r"\b[a-z]{2,}(?:-[a-z]{2,})+\b")
+_NULL = re.compile(r"(?:^|[:·|/(]\s*)null\b|\bnull\s*(?:$|[·|)])", re.IGNORECASE | re.MULTILINE)
+_NA = re.compile(r"(?<![\w/])n/a(?![\w/])", re.IGNORECASE)
+#: Interne Kennungen (ISO-Datum, Hash) -- an pk69c (A1188-11); hier nur erkannt.
+_INTERNAL_IDS = re.compile(r"\b\d{4}-\d{2}-\d{2}\b|\b[0-9a-f]{12,}\b")
+#: Gewollte Woerter: Produktnamen (Fondsuniversum der Fixtures), Fachbegriffe.
+_ALLOWED_CAMEL = {"iShares", "eBanking"}
+_ALLOWED_KEBAB = {"ex-ante", "ex-post"}  # Fachbegriffe (Kostenausweis, Tracking Error)
 
 
-def raw_enum_hits(text: str) -> list[str]:
+def raw_enum_hits(text: str, *, internal_ids: bool = True) -> list[str]:
+    """Rohwerte im Kundentext -- jede Schreibweise (W4h4: auch ``.upper()``-Etiketten)."""
     flat = _flat(text)
     hits = [m.group(0) for m in _SNAKE.finditer(flat)]
-    hits += [w for w in RAW_ENUM_VALUES if re.search(r"(?<![\w-])" + re.escape(w) + r"(?![\w-])", flat)]
+    hits += [m.group(0) for m in _CAMEL.finditer(flat) if m.group(0) not in _ALLOWED_CAMEL]
+    for line in text.splitlines():
+        hits += [m.group(0) for m in _KEBAB.finditer(line) if m.group(0) not in _ALLOWED_KEBAB]
+    hits += [m.group(0).strip(" :·|/()") for m in _NULL.finditer(text.replace("\u2212", "-"))]
+    hits += [m.group(0) for m in _NA.finditer(flat)]
+    hits += [w for w in RAW_ENUM_VALUES
+             if re.search(r"(?<![\w-])" + re.escape(w) + r"(?![\w-])", flat, flags=re.IGNORECASE)]
+    hits += [w for w in RAW_ENUM_LOWER_ONLY if re.search(r"(?<![\w-])" + re.escape(w) + r"(?![\w-])", flat)]
+    if internal_ids:
+        hits += [m.group(0) for m in _INTERNAL_IDS.finditer(flat)]
     return hits
 
 
@@ -775,7 +809,7 @@ def test_backtest_resolution_is_german_and_no_raw_enum_in_the_pdf(resolution, wo
     """W4h3: «Auflösung: monthly» war Englisch im Kunden-PDF."""
     flat = _backtest_pdf_text({"equities": 6000, "bonds": 4000}, {"equities": 6000, "bonds": 4000}, resolution)
     assert f"Auflösung: {word}" in flat
-    assert raw_enum_hits(flat) == [], raw_enum_hits(flat)
+    assert raw_enum_hits(flat, internal_ids=False) == [], raw_enum_hits(flat, internal_ids=False)
 
 
 def test_frequency_and_resolution_labels_translate_every_raw_value():
@@ -812,30 +846,86 @@ def test_further_customer_pdfs_carry_no_raw_enum_value(session_factory):  # noqa
             ("kostenausweis", get_cost_disclosure_pdf))}
     for name, pdf in bodies.items():
         text = " ".join((p.extract_text() or "") for p in PdfReader(BytesIO(pdf)).pages)
-        assert raw_enum_hits(text) == [], (name, raw_enum_hits(text))
+        assert raw_enum_hits(text, internal_ids=False) == [], (name, raw_enum_hits(text, internal_ids=False))
+        assert not re.search(r"(?i)toleranzb", text), name  # W4h4 A1188-03
+
+
+_JS_COMMENT = re.compile(r"/\*.*?\*/|(?<![:'\"\\])//[^\n]*", re.DOTALL)
+_JS_JOIN = re.compile(r"(['\"`])\s*\+\s*\1")
+_JS_LITERAL = re.compile(r"'(?:[^'\\\n]|\\.)*'|\"(?:[^\"\\\n]|\\.)*\"|`(?:[^`\\]|\\.)*`|>[^<>{}\n]+<")
+_TOLERANZ = re.compile(r"toleranzb", re.IGNORECASE)
+
+
+def _decode_js(lit: str) -> str:
+    return re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m.group(1), 16)), lit)
+
+
+def python_literal_texts(src: str) -> list[tuple[int, str]]:
+    """Alle String-Literale eines Moduls -- benachbarte Literale verbunden
+    (``ast`` fuegt ``"Toleranz" "bändern"`` zusammen), Escapes aufgeloest;
+    Docstrings ausgenommen."""
+    import ast
+
+    tree = ast.parse(src)
+    docstrings = {id(n.value) for n in ast.walk(tree)  # Docstrings und Attribut-Doku (Ausdrucksanweisung)
+                  if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)}
+    out = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings:
+            out.append((node.lineno, node.value))
+        elif isinstance(node, ast.JoinedStr):
+            out.append((node.lineno, "".join(v.value for v in node.values
+                                             if isinstance(v, ast.Constant) and isinstance(v.value, str))))
+    return out
+
+
+def js_literal_texts(src: str) -> list[str]:
+    """Sichtbare Texte einer JS/TSX-Quelle: Kommentare entfernt, ``'a' + 'b'``
+    verbunden, ``\\u00e4`` aufgeloest, auch JSX-Text zwischen Tags."""
+    code = _JS_JOIN.sub("", _JS_COMMENT.sub("", src))
+    return [_decode_js(m.group(0)) for m in _JS_LITERAL.finditer(code)]
+
+
+def toleranz_hits(name: str, src: str) -> list[str]:
+    """W4h4 (A1188-03/-09): «Toleranzband» in jeder Schreibweise und Zerlegung."""
+    texts = ([t for _n, t in python_literal_texts(src)] if name.endswith(".py") else js_literal_texts(src))
+    # Ausnahme: Frage 11 des Risikoprofils (Verlusttoleranz), kein Allokationsband.
+    return [t[:120] for t in texts if _TOLERANZ.search(t) and "Frage 11" not in t]
 
 
 def test_one_band_term_bandbreite_in_app_and_backend_texts():
-    """W4h3: App sagte «Toleranzband», PDF «Bandbreite» -- ein Begriff: «Bandbreite»."""
+    """W4h3: App sagte «Toleranzband», PDF «Bandbreite» -- ein Begriff: «Bandbreite».
+    W4h4: Literale verbunden, gross/klein egal, Kommentare statt Zeilenanfaenge ausgenommen."""
     from tests.monolith_source import read_frontend_sources
 
     reporting = ROOT / "ares-desktop" / "frontend" / "reporting" / "src"
-    sources = [("app", read_frontend_sources())]
+    sources = [("app.js", read_frontend_sources())]
     sources += [(p.name, p.read_text(encoding="utf-8")) for p in sorted(reporting.rglob("*.tsx"))
                 if ".test." not in p.name]
-    sources += [(p.name, p.read_text(encoding="utf-8")) for d in ("services", "core", "routers")
+    sources += [(str(p.relative_to(ROOT)), p.read_text(encoding="utf-8")) for d in ("services", "core", "routers")
                 for p in sorted((ROOT / "ares-backend" / d).rglob("*.py"))]
-    hits = []
-    for name, text in sources:
-        for n, line in enumerate(text.splitlines(), 1):
-            code = line.strip()
-            if code.startswith(("#", "//", "*", "/*", "-", "\"\"\"")) or "Toleranzb" not in code:
-                continue
-            if re.search(r"['\"`>][^'\"`<]*Toleranzb", code):
-                hits.append(f"{name}:{n}: {code[:120]}")
-    # Ausnahme: Frage 11 des Risikoprofils (Verlusttoleranz), kein Allokationsband.
-    hits = [h for h in hits if "Frage 11" not in h]
+    hits = [(name, h) for name, text in sources for h in toleranz_hits(name, text)]
     assert hits == [], hits
+
+
+def test_guards_catch_the_reviewer_bypasses():
+    """W4h4 (A1188-09): die 15 Umgehungen des Pruefers (B1-B8, T1-T4, P1-P3) sind rot."""
+    for probe in ("AUFLÖSUNG: MONTHLY", "Auflösung: Monthly", "Quelle HOUSE_MATRIX", "Quelle houseMatrix",
+                  "Quelle house-matrix", "Wert NaN % · null", "Erzeugt 2026-12-30 · 097705eb7a3f", "Audit: n/a"):
+        assert raw_enum_hits(probe), probe
+    assert raw_enum_hits("Erzeugt 2026-12-30 · 097705eb7a3f", internal_ids=False) == []  # pk69c-Ausnahme benannt
+    for probe in ('x = ("inklusive Toleranz"\n     "bändern und Risikobudget.")', 'x = "TOLERANZBAND"',
+                  'x = (\n- 1,\n"Toleranzband")', 'x = "Toleranzb\\u00e4nder"'):
+        assert toleranz_hits("probe.py", probe), probe
+    for probe in ("var a = 'inklusive Toleranz' + 'bändern';", "el.textContent = 'TOLERANZBAND';",
+                  "var t = 'Toleranzb\\u00e4nder';", "return <b>Toleranzband</b>;"):
+        assert toleranz_hits("probe.js", probe), probe
+    for probe in ("return `${v.toFixed(1)}%`;", "return '(' + v + '%)';", "return 'max-Gewicht ' + v + '%';"):
+        assert app_pct_hits(probe), probe
+    # Gegenproben: richtige Texte bleiben gruen.
+    assert raw_enum_hits("Auflösung: monatlich · Heutiges Depot · ist sie null oder positiv, steht 0.00 %") == []
+    assert toleranz_hits("ok.py", '"Bandbreite"  # Toleranzband im Kommentar') == []
+    assert app_pct_hits("el.style.width = v + '%';") == [] and app_pct_hits("return v + ' %';") == []
 
 
 def test_anlagestrategie_horizon_has_no_default_ten(session_factory):  # noqa: F811

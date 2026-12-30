@@ -54,6 +54,8 @@ from core.customer_terms import (
     DEPLETION_WITH_RESERVE_SUFFIX,
     READONLY_VIEW_MODE,
     cost_display_amounts,
+    frequency_label,  # W4h4
+    goal_date_text,  # W4h4
     normalize_mode,
 )
 from services.document_archive import (
@@ -104,7 +106,7 @@ from services.allocation_publication_gate import (
     record_channel_publication,
     require_channel_envelope,
 )
-from services.portfolio_engine import run_exclusion_evidence_status
+from services.portfolio_engine import goal_payment_window, run_exclusion_evidence_status, valuation_date  # W4h4
 from sqlalchemy import text as sql_text
 from services.pdf import ReportLabRenderer
 # KN7: Advisory-Report-Dokument auf Modulebene (vorher funktionslokal in
@@ -1165,8 +1167,12 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
                 cashflow_events.append({
                     "name": str(getattr(cf, "label", "—") or "—"),
                     "household_member": "",
-                    "recurrence": str(getattr(cf, "frequency", "") or "—"),
-                    "start_label": str(getattr(cf, "valid_from", "") or "—"),
+                    "recurrence": frequency_label(getattr(cf, "frequency", None), empty="—"),  # W4h4
+                    # W4h4 (A1188-04): Datum TT.MM.JJJJ wie Bericht, mit Ende wenn erfasst.
+                    "start_label": goal_date_text(getattr(cf, "valid_from", None), *(
+                        (getattr(cf, "valid_from", None), getattr(cf, "valid_until", None))
+                        if getattr(cf, "valid_from", None) and getattr(cf, "valid_until", None)
+                        and getattr(cf, "valid_until", None) != getattr(cf, "valid_from", None) else ())),
                     "amount_rappen": int(getattr(cf, "amount_rappen", 0) or 0),
                 })
             inflows = (
@@ -1189,8 +1195,8 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
                 cashflow_events.append({
                     "name": inf_name,
                     "household_member": "",
-                    "recurrence": "Einmalig" if not getattr(inf, "is_recurring", 0) else
-                                  str(getattr(inf, "frequency", "") or "Wiederkehrend"),
+                    "recurrence": "einmalig" if not getattr(inf, "is_recurring", 0) else  # W4h4: eine Schreibweise
+                                  frequency_label(getattr(inf, "frequency", None), empty="wiederkehrend"),
                     "start_label": str(getattr(inf, "expected_year", "") or "—"),
                     "amount_rappen": int(getattr(inf, "amount_rappen", 0) or 0),
                 })
@@ -1213,15 +1219,15 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
             target_pct = getattr(g, "target_return_bps", None)
             if target_pct is not None:
                 target_pct = float(target_pct) / 100.0  # bps→%
-            start = str(getattr(g, "start_date", "") or "—")
-            target_date = str(getattr(g, "target_date", "") or "—")
-            period = f"{start} – {target_date}" if start != "—" or target_date != "—" else "—"
+            # W4h4 (A1188-04): dasselbe Zahlungsfenster wie der Bericht (letzte
+            # Zahlung statt Stromende, TT.MM.JJJJ) -- eine Quelle.
+            period = goal_payment_window(g, valuation_date().year)["date_text"]
             goals_list.append({
                 "goal_id": str(getattr(g, "id", "") or ""),  # R-00d: Zuordnung zum Fehlbetrags-Snapshot
                 "rank": int(getattr(g, "rank", 0) or 0),
                 "name": str(getattr(g, "label", "—") or "—"),
                 "category": str(getattr(g, "goal_family", "") or "—"),
-                "recurrence": str(getattr(g, "frequency", "") or "Einmalig"),
+                "recurrence": frequency_label(getattr(g, "frequency", None), empty="einmalig"),  # W4h4
                 "period_label": period,
                 "amount_rappen": target_amt or target_wealth,
                 "target_pct": target_pct,
@@ -1419,6 +1425,7 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
         advisory_wealth_rappen=advisory_wealth,
         risk_score_x10=risk_score_x10,
         investment_horizon_years=investment_horizon,
+        investment_horizon_answer=str(getattr(ra, "investment_horizon_label", "") or "") or None,  # W4h4
         mandate_type=str(getattr(mandate, "mandate_type", "") or ""),
         knowledge_services=knowledge_services,
         knowledge_instruments=knowledge_instruments,
@@ -3195,6 +3202,7 @@ def _build_depotcheck_data(
         "max_drawdown_bps": strategy.max_drawdown_bps,
         "var_95_bps": strategy.var_95_bps,
         "investment_horizon_years": getattr(strategy, "investment_horizon_years", None),  # C-H355-01
+        "investment_horizon_answer": getattr(strategy, "investment_horizon_answer", None),  # W4h4 A1188-14
         # KN3-B / N-917R2-02: E2E2-03-Regel auch im Depotcheck (Verzehr).
         "median_cagr_bps": getattr(strategy, "median_cagr_bps", None),
         "depletion_note": getattr(strategy, "target_depletion_note", None),

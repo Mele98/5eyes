@@ -192,6 +192,10 @@ export interface ClientInfo {
   alter: number;
   /** C-H355-01: getrennte Groessen; null = nicht erfasst. */
   jahre_bis_pensionierung: number | null;
+  /** W4h4: Servertext («13 Jahre», «im laufenden Jahr», «bereits pensioniert», «nicht erfasst»). */
+  jahre_bis_pensionierung_text?: string | null;
+  /** W4h4: «15 Jahre (Antwort: mehr als 12 Jahre)». */
+  anlagehorizont_risikoprofil_text?: string | null;
   anlagehorizont_risikoprofil_jahre: number | null;
   risikoprofil: string;
   anlageziel: string;

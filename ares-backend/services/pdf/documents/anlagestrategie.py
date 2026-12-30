@@ -201,6 +201,7 @@ def build_anlagestrategie_flowables(
             score_x10=data.risk_score_x10,
             profile_label=data.risk_profile_label,
             horizon_years=data.investment_horizon_years,  # C-H355-01: kein Modellwert-Fallback
+            horizon_answer=getattr(data, "investment_horizon_answer", None),  # W4h4 A1188-14
             mandate_type=data.mandate_type,
             is_overridden=data.risk_is_overridden,
             override_reason=data.risk_override_reason,
@@ -418,6 +419,7 @@ def _build_anlagestrategie_flowables_template_order(
             score_x10=data.risk_score_x10,
             profile_label=data.risk_profile_label,
             horizon_years=data.investment_horizon_years,  # C-H355-01: kein Modellwert-Fallback
+            horizon_answer=getattr(data, "investment_horizon_answer", None),  # W4h4 A1188-14
             mandate_type=data.mandate_type,
             is_overridden=data.risk_is_overridden,
             override_reason=data.risk_override_reason,

@@ -79,7 +79,7 @@ def _make_events_table(events: list, *, header: list, base_currency: str):
 
 
 def _make_goals_table(goals: list, base_currency: str):
-    rows = [["Name", "Kategorie", "Wiederholung", "Beginn – Ende", f"Betrag ({base_currency})"]]
+    rows = [["Name", "Kategorie", "Wiederholung", "Ziel-Datum", f"Betrag ({base_currency})"]]  # W4h4: wie Bericht
     for g in goals:
         name = str(g.get("name", "—") or "—")
         category = str(g.get("category", "") or "—")

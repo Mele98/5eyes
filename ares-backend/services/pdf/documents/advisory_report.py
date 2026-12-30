@@ -19,6 +19,7 @@ from __future__ import annotations
 from core.customer_terms import (
     HORIZON_RISK_PROFILE_LABEL,  # C-H355-01
     YEARS_TO_RETIREMENT_LABEL,
+    retirement_years_text,  # W4h4
     years_text,
     longevity_horizon_lines,
     STRESS_RECOVERY_SHORT_LABEL,
@@ -28,6 +29,7 @@ from core.customer_terms import (
     stress_recovery_text,
     MAX_DRAWDOWN_SIMULATED_LABEL, RISK_KPI_DECIMALS, VOLATILITY_MODEL_LABEL, VOLATILITY_SIMULATED_LABEL,  # W4h (H-348 Punkt 9)
     MEDIAN_RETURN_SIMULATED_LABEL, VAR_LABEL,  # W4h Runde 2
+    IST_DEPOT_LABEL,  # W4h4
     READONLY_VIEW_MODE, customer_term, decision_footer_label, is_final_document, normalize_mode, short_reference,
 )
 from core.fee_agreement import FORECAST_FEE_SCOPE_NOTE, STRESS_FEE_SCOPE_NOTE, TER_NOT_BOUND_LABEL, TER_NOT_BOUND_REASON
@@ -841,8 +843,9 @@ def _build_client_info_block(client_info: dict, styles: dict, *, currency: str =
     rows = [
         ("Alter", _format_age(client_info.get("alter"))),
         # C-H355-01: zwei getrennte Groessen, ohne Beleg «nicht erfasst».
-        (YEARS_TO_RETIREMENT_LABEL, years_text(client_info.get("jahre_bis_pensionierung"))),
-        (HORIZON_RISK_PROFILE_LABEL, years_text(client_info.get("anlagehorizont_risikoprofil_jahre"))),
+        (YEARS_TO_RETIREMENT_LABEL, retirement_years_text(client_info.get("jahre_bis_pensionierung"))),  # W4h4
+        (HORIZON_RISK_PROFILE_LABEL, client_info.get("anlagehorizont_risikoprofil_text")
+         or years_text(client_info.get("anlagehorizont_risikoprofil_jahre"))),  # W4h4 A1188-14
         ("Risikoprofil", _safe_string(client_info.get("risikoprofil"))),
         ("Anlageziel", _safe_string(client_info.get("anlageziel"))),
         (
@@ -1372,9 +1375,9 @@ def _build_asset_allocation_flowables(aa: dict, styles: dict) -> list[Any]:
         )
     return _build_bar_chart_section(
         nr=8, kicker="Sektion 8", title="Asset Allocation",
-        subtitle=(
-            "IST-Portfolio gegen strategische SOLL-Allokation, "
-            "Drift gegenüber der Bandbreite."
+        subtitle=(  # W4h4 A1188-01: Basis des IST benannt (wie Depotcheck)
+            f"{IST_DEPOT_LABEL}: bewerteter Bestand gegen die strategische "
+            "SOLL-Allokation, Drift gegenüber der Bandbreite."
         ),
         items=aa.get("items") or [],
         ist_basiert_auf_soll=bool(aa.get("ist_basiert_auf_soll")),

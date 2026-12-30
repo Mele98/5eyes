@@ -14,7 +14,7 @@ from __future__ import annotations
 
 # H-335 F3 / H-340 C-H340-05: Herkunft der Mandatsgebuehren -- dieselbe Quelle
 # wie das Kostenbasis-Etikett beim Ergebnis (core.fee_agreement, reines Blatt).
-from core.customer_terms import MEDIAN_RETURN_SIMULATED_LABEL, VOLATILITY_GLOSSARY  # W4h
+from core.customer_terms import MEDIAN_RETURN_SIMULATED_LABEL, VAR_GLOSSARY_TEXT, VOLATILITY_GLOSSARY  # W4h
 from core.fee_agreement import forecast_fee_origin_phrase
 
 
@@ -537,13 +537,7 @@ KENNZAHLEN_DEFINITIONS = [
         # (portfolio_engine_mc_simulation: max(0, -Quantil)).
         # H-340 C-H340-06: Schwelle statt Haeufigkeit; Verlust (positive
         # Zahl) klar von der negativen Rendite getrennt.
-        "Ausgewiesen ist ein Verlust in Prozent des Vermögens, als positive "
-        "Zahl, zum Konfidenzniveau 95 %. Grundlage ist der 5-%-Wert (5-%-Quantil, "
-        "eine Schwelle) der simulierten Renditen im ersten Jahr, ohne Ein- und "
-        "Auszahlungen. Ist diese Rendite "
-        "negativ, etwa −8 %, beträgt der VaR 8 %; ist sie null oder positiv, "
-        "wird 0 % ausgewiesen. Wie hoch Verluste jenseits dieser Schwelle "
-        "ausfallen, sagt der VaR nicht.",
+        VAR_GLOSSARY_TEXT,  # W4h4 A1188-02: eine Vorzeichenregel mit der Anzeige
     ),
     (
         "Standardabweichung",

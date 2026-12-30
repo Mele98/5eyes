@@ -626,9 +626,12 @@ def _tracking_error_block(db: Session, result: dict, ta, run_cma_id, exante_trac
         key = max(te["beitraege_bps"], key=lambda k: (te["beitraege_bps"][k], -list(BUCKET_LABELS).index(k)))
         active = te["aktive_gewichte_bps"][key]
         largest = {"bucket": key, "beitrag_bps": te["beitraege_bps"][key], "aktives_gewicht_bps": active}
-        lines.append(_terms.TE_LARGEST_TEXT.format(
-            asset_class=BUCKET_LABELS[key], y=format_number(abs(active) / 100, decimals=1),
-            direction=_terms.TE_DIRECTION_ABOVE if active > 0 else _terms.TE_DIRECTION_BELOW))
+        # W4h4 (A1188-06): die Abweichung der ANGEZEIGTEN Werte (IST-Tabelle gegen die
+        # Strategie, wie Bericht Sektion 8), nicht die Rohdifferenz.
+        shown = ist_bucket_display(result["buckets"], sum(
+            max(0, int((info or {}).get("ist_rappen") or 0)) for info in result["buckets"].values()))
+        pp = ((shown or {}).get("zeilen", {}).get(key) or {}).get("abweichung_text") or format_pp_bps(active)
+        lines.append(_terms.TE_LARGEST_TEXT.format(asset_class=BUCKET_LABELS[key], pp=pp))
     lines.append(_terms.TE_LIMIT_TEXT)
     return {
         "status": TE_STATUS_COMPUTED, "reason_code": None, "te_exante_bps": te["te_exante_bps"],
