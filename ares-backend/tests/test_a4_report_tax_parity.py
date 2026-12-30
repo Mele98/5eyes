@@ -456,6 +456,12 @@ def _without_h310c_shortfall_reference(result: dict) -> tuple[dict, list]:
 
 def test_without_contract_results_are_bit_identical_to_before():
     stripped, added = _without_h310c_shortfall_reference(_stochastic_case())
+    # H-358 w4g5: jede MC-Zielzeile traegt neu ``success_rate_bps`` (Anzeigewert,
+    # exakt half-up aus dem Anteil); sonst identisch. Hier geprueft, dann entfernt.
+    rows = [row for key in ("goal_summaries", "current_goal_summaries") for row in stripped.get(key) or []]
+    for row in rows:
+        bps = row.pop("success_rate_bps")
+        assert isinstance(bps, int) and abs(bps - 100 * row["success_rate_pct"]) <= 50, row
     # W4-4 (H-314): das Ergebnis traegt neu die kumulierte Verzehrreihe je
     # Spalte (dieselben Pfade, letzte Spalte = target_depletion_probability_pct);
     # sonst identisch. Der Pin bleibt, der neue Schluessel wird hier geprueft.
@@ -466,7 +472,9 @@ def test_without_contract_results_are_bit_identical_to_before():
     # die gerundeten Prozente sind genau ihr Anzeigewert.
     counts = stripped.pop("target_depletion_cumulative_paths_by_column")
     assert counts["paths"] == stripped["simulations"] and len(counts["depleted"]) == len(cumulative)
-    assert cumulative == [int(round(k / counts["paths"] * 100)) for k in counts["depleted"]]
+    # H-358 w4g5: kaufmaennisch (half-up) aus dem exakten Anteil.
+    n = counts["paths"]
+    assert cumulative == [(200 * k + n) // (2 * n) for k in counts["depleted"]]
     # H-321 P1-1/P2-3: Achse als Jahresende und ihre Marken (reine Ableitung der
     # year_labels, core.depletion_display); hier geprueft, dann wie oben entfernt.
     from core.depletion_display import fan_axis_tick_indices, fan_axis_year_labels

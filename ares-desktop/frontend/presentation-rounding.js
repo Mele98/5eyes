@@ -144,7 +144,7 @@
     if (d === null) return null;
     var r = roundUnits(scale(d, 4), 0);
     if (r.neg) return 0;
-    var belowOne = d.neg || (d.exp >= 0 ? d.coef * pow10(d.exp) < ONE : d.coef < pow10(-d.exp));
+    var belowOne = d.neg || (d.exp < 0 ? d.coef < pow10(-d.exp) : d.coef * pow10(d.exp) < ONE);
     return clampProbabilityBps(Number(r.units), !d.neg && d.coef !== ZERO, belowOne);
   }
   function shareProbabilityBps(numerator, denominator) {
