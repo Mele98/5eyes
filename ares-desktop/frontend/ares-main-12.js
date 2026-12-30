@@ -10952,7 +10952,7 @@ function allocationPreferencesFromStoredAllocation(result){
   return collectAllocationPreferencesFromUI();
 }
 function recommendationPreferencesForStoredAllocation(result){
-  // PREF-CONTEXT-001: mit Praeferenz-Snapshot ist er serverseitig die einzige Quelle (null = Snapshot); ein abweichender UI-Stand wuerde mit 409 abgelehnt.
+  // PREF-CONTEXT-001: mit Praeferenz-Snapshot einzige Quelle (null = Snapshot); abweichender UI-Stand -> 409.
   if(result&&result.target_allocation&&result.target_allocation.preferences_json)return null;
   return allocationPreferencesFromStoredAllocation(result);
 }
@@ -10985,7 +10985,7 @@ async function refreshPortfolioFromStoredState(){
     var recommendation=await loadCurrentRecommendationResult(mid);
     clearPendingStrategyOutputs();
     if(!applyAllocationEngineResult(allocation))return false;
-    // Live-Test 2026-11 H4: Entwurf/kein Vorschlag -> echter Neulauf (aktuelles Universum); freigegeben ('Final', hat Vorrang) -> nicht still ueberschreiben, klar melden
+    // Live-Test H4: Entwurf -> Neulauf; freigegeben ('Final') -> nicht still ueberschreiben, melden
     var keptReleased=String(recommendation&&recommendation.run&&recommendation.run.result_status||'')==='Final', regenerated=false;
     if(!keptReleased){
       var allocationId=allocation&&allocation.target_allocation&&allocation.target_allocation.id;
@@ -15159,7 +15159,7 @@ function renderReviewCockpit(state){
 function _rvHeroChipsHtml(chips){
   return chips.length?'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">'+chips.map(function(c){return '<span style="font-size:10.5px;font-weight:600;color:var(--n7);background:rgba(15,23,42,0.06);border-radius:999px;padding:5px 13px">'+escapeHtml(c)+'</span>';}).join('')+'</div>':'';
 }
-// W4h4 A1188-01: Basis des IST wie reviewStrategyComparisonRows (Depot oder Strategiebasis ohne Reserve).
+// W4h4 A1188-01: IST-Basis wie reviewStrategyComparisonRows.
 function aresIstBasisLabel(a){var l=liveRebalancingPayload(a);return reviewLiveDriftsBackedByHoldings(l)&&(l.bucket_drifts||[]).length?'IST (Depot)':'IST (Strategiebasis)';}
 function _rvHeroCommonChips(allocation,rows,violated,tight){
   var chips=[];

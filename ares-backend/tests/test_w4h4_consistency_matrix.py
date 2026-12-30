@@ -257,6 +257,17 @@ def matrix_problems(docs: dict[str, list[str]], oracle: dict, persona: str) -> l
     amounts = {n: set(re.findall(r"Beratungsvermögen:? CHF ([\d']{7,})", flat[n]))
                for n in ("advisory", "anlagestrategie", "depotcheck", "kostenausweis", "portfolio")}
     check(len(set().union(*amounts.values())) == 1, ("Beratungsvermögen", amounts))
+
+    # A1188-13: Backtest auf dem investierten Vermoegen = Strategiebasis der Anlagestrategie.
+    base = re.findall(r"Total Anlagestrategie \(Strategiebasis\) 100\.0 % CHF ([\d']+)", flat["anlagestrategie"])
+    bt = re.findall(r"Backtest auf dem investierten Vermögen von CHF ([\d']+)", flat["backtest"])
+    check(base and bt and set(bt) == set(base), ("Backtest-Basis", base, bt))
+    check(re.findall(r"Startkapital: CHF ([\d']+)", flat["backtest"])[:1] == base[:1], ("Startkapital", base))
+
+    # A1188-10: eine Schreibweise fuer Bandbreiten (band_range_text, «9.9–24.8 %»).
+    for n in ("advisory", "anlagestrategie", "depotcheck"):
+        check(not re.search(r"\d\.\d % [-–] \d+\.\d %", flat[n]), (n, "Bandbreite alt",
+                                                                  re.findall(r".{20}\d\.\d % [-–] \d+\.\d %", flat[n])[:3]))
     return bad
 
 
@@ -352,9 +363,9 @@ def test_te_largest_contribution_uses_the_shown_deviation():
     buckets = {k: {"ist_rappen": v, "ist_bps": round(v / 100), "soll_bps": s}
                for (k, v), s in zip(held.items(), (7451, 2549, 0))}
     result = {"ist_bewertung_status": IST_STATUS_COMPLETE, "buckets": buckets}
-    ta = SimpleNamespace(**{f"target_{k}_bps": 0 for k in ("liquidity", "bonds", "equities", "real_estate",
-                                                           "alternatives")}, target_equities_bps=7451,
-                         target_bonds_bps=2549)
+    ta = SimpleNamespace(**{**{f"target_{k}_bps": 0 for k in ("liquidity", "bonds", "equities", "real_estate",
+                                                              "alternatives")},
+                            "target_equities_bps": 7451, "target_bonds_bps": 2549})
     cma = SimpleNamespace(id="c")
 
     def fake_te(ist, soll, _cma):
@@ -397,11 +408,11 @@ def test_anlagestrategie_goal_period_is_the_report_payment_window(session_factor
     from tests.test_h306_dc_rechnung import _foundation
 
     with session_factory() as s:
-        m, _adv = _foundation(s)
-        _make_privat(s, m)
+        m, adv = _foundation(s)
+        _make_privat(s, m, adv)
         with bound_valuation_date(date(2026, 12, 30)):
             data = _build_anlagestrategie_data(m, s)
-    periods = {g["name"]: g["period_label"] for g in data.goals}
+    periods = {g["name"]: g["period_label"] for g in data.goals_list}
     assert periods["Einkommensbrücke Pension"] == "29.12.2031\u00a0– 29.12.2055", periods
     assert not any(re.search(r"\d{4}-\d{2}-\d{2}", p) for p in periods.values()), periods
 

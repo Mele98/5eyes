@@ -30,6 +30,7 @@ from core.customer_terms import (
     MAX_DRAWDOWN_SIMULATED_LABEL, RISK_KPI_DECIMALS, VOLATILITY_MODEL_LABEL, VOLATILITY_SIMULATED_LABEL,  # W4h (H-348 Punkt 9)
     MEDIAN_RETURN_SIMULATED_LABEL, VAR_LABEL,  # W4h Runde 2
     IST_DEPOT_LABEL,  # W4h4
+    band_range_text,  # W4h4
     READONLY_VIEW_MODE, customer_term, decision_footer_label, is_final_document, normalize_mode, short_reference,
 )
 from core.fee_agreement import FORECAST_FEE_SCOPE_NOTE, STRESS_FEE_SCOPE_NOTE, TER_NOT_BOUND_LABEL, TER_NOT_BOUND_REASON
@@ -2394,9 +2395,7 @@ def _building_blocks_table(blocks: list[dict], styles: dict) -> Table:
         band_min = b.get("band_min_bps")
         band_max = b.get("band_max_bps")
         if band_min is not None and band_max is not None:
-            band_text = (
-                f"{format_bps_as_pct(band_min)} – {format_bps_as_pct(band_max)}"
-            )
+            band_text = band_range_text(band_min, band_max)  # W4h4 (A1188-10): eine Schreibweise
         else:
             band_text = "—"
         rows.append([

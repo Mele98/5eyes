@@ -13,6 +13,7 @@ from reportlab.lib import colors
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
+from core.customer_terms import band_range_text  # W4h4
 from services.pdf.components.header import _esc
 from core.presentation_rounding import (
     allocation_pct_texts,
@@ -96,7 +97,7 @@ def make_saa_bar_table(
         row = [asset_cell, shown[bucket], bar_drawing, amount_text]
         if show_bands:
             if min_bps is not None and max_bps is not None:
-                band_text = f"{format_bps_as_pct(min_bps, decimals=0)} - {format_bps_as_pct(max_bps, decimals=0)}"
+                band_text = band_range_text(min_bps, max_bps)  # W4h4 (A1188-10): eine Schreibweise
             else:
                 band_text = "-"
             row.insert(3, band_text)

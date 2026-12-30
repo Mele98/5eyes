@@ -2425,17 +2425,6 @@ IST_ADVISORY_LABEL = "IST (Beratungsvermögen, erfasste Aufteilung)"
 IST_DEPOT_LABEL = "IST (Depot)"
 IST_DONUT_CENTER = "IST"
 SOLL_DONUT_CENTER = "Soll-Allokation"
-#: W4h4 (A1188-02): dieselbe Vorzeichenregel wie die Anzeige (Verlust negativ,
-#: ``format_bps_loss_pct``), mit Rechenbeispiel statt eines widersprechenden Werts.
-VAR_GLOSSARY_TEXT = (
-    "Ausgewiesen ist der mögliche Verlust in Prozent des Vermögens zum "
-    "Konfidenzniveau 95 %, als negative Zahl. Grundlage ist der 5-%-Wert "
-    "(5-%-Quantil, eine Schwelle) der simulierten Renditen im ersten Jahr, ohne "
-    "Ein- und Auszahlungen. Rechenbeispiel: Von 1'000 simulierten Jahresrenditen "
-    "liegen 50 bei −8.00 % oder tiefer; dann steht beim VaR −8.00 %. Ist der "
-    "5-%-Wert null oder positiv, steht 0.00 %. Wie hoch Verluste jenseits dieser "
-    "Schwelle ausfallen, sagt der VaR nicht."
-)
 MAX_DRAWDOWN_SIMULATED_LABEL = "Max. Drawdown (Median, simuliert)"
 VOLATILITY_GLOSSARY = (
     "Zwei Werte: «" + VOLATILITY_MODEL_LABEL + "» aus den Kapitalmarktannahmen, «"

@@ -25,6 +25,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import re
+
 import pytest
 
 from tests.test_ccx_p1_snapshot_hash import session_factory  # noqa: F401,E402
@@ -161,7 +163,8 @@ def test_depot_pdf_shows_zero_band_as_limit():
     buf = BytesIO()
     SimpleDocTemplate(buf).build([make_drift_table(buckets)])
     text = " ".join((p.extract_text() or "") for p in PdfReader(BytesIO(buf.getvalue())).pages)
-    assert "ausserhalb" in text and "0.0 % – 0.0 %" in text, text
+    # W4h4 (A1188-10): eine Schreibweise (band_range_text) -- Band 0/0 als Grenze «0.0 %».
+    assert "ausserhalb" in text and re.search(r"\+35\.6 Pp\s+0\.0\s%\s+ausserhalb", text), text
 
 
 def test_finalization_saa_check_warns_on_zero_band_holding():

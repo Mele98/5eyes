@@ -807,7 +807,8 @@ def test_glossary_names_what_is_measured():
     # int4c (#1176 x #1173): Schwelle ohne Anteil der Verlaeufe (Waechter H-340 C-H340-06).
     assert "der 5-%-Wert (5-%-Quantil, eine Schwelle) der simulierten Renditen im ersten Jahr" in glossary["VaR"]
     assert "% der Verläufe" not in glossary["VaR"]
-    assert "Ausgewiesen ist ein Verlust in Prozent des Vermögens, als positive Zahl, zum Konfidenzniveau 95 %." in glossary["VaR"]
+    assert ("Ausgewiesen ist der mögliche Verlust in Prozent des Vermögens zum Konfidenzniveau 95 %, "
+            "als negative Zahl.") in glossary["VaR"]  # W4h4 A1188-02: Vorzeichen wie die Anzeige
     assert "simulierten Jahren" not in glossary["VaR"]
     assert "vor Mandatsgebühren und vor Produktkosten (TER" in glossary["Erwartete Rendite"]
     assert "gewichtet nach der Wichtigkeit" not in glossary["Zielerreichung"]

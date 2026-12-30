@@ -6,6 +6,8 @@
 der Drift-Hinweis «nicht zugeordnet: nicht zugeordnet»."""
 from __future__ import annotations
 
+import re
+
 
 def test_unassigned_key_keeps_its_name():
     from core.customer_terms import (
@@ -40,4 +42,4 @@ def test_ist_bucket_table_names_the_fixed_reserve_band():
     first = next(p for p in pages if "Ihr heutiges Depot Bewertung" in p)
     assert f"{label} 2.6 %" in first
     assert "2.6 % - 2.6 %" not in first
-    assert "60.0 % - 75.0 %" in first  # echte Bandbreite unveraendert
+    assert re.search(r"60\.0–75\.0\s%", first), first  # echte Bandbreite, W4h4: eine Schreibweise

@@ -10,7 +10,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
 from services.pdf.components.header import _esc
-from core.customer_terms import depot_check_view
+from core.customer_terms import band_range_text, band_shown_bounds, depot_check_view  # W4h4
 from core.presentation_rounding import allocation_pct_texts, format_bps_as_pct, format_pp_difference_bps, to_decimal
 from services.pdf.styles import (
     COLOR_BORDER,
@@ -55,7 +55,7 @@ def make_drift_table(buckets: Mapping[str, Mapping]) -> Table:
         # KN3-B Nachtrag 2: ein bewertetes Band 0/0 ist eine Grenze ("0.0 % – 0.0 %"),
         # "—" nur ohne Bewertung.
         band_text = (
-            f"{format_bps_as_pct(band_min, decimals=1)} – {format_bps_as_pct(band_max, decimals=1)}"
+            band_range_text(band_min, band_max, shown_bounds=band_shown_bounds(b))  # W4h4 (A1188-10)
             if (band_min or band_max or in_band is not None) else "—"
         )
         if b.get("band_fixed_label"):  # H-306 rest2: Punktband benannt statt «2.6 % – 2.6 %»
