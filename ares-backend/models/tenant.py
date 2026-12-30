@@ -171,6 +171,11 @@ class Tenant(Base):
     # Standard (Median; Paar: letzte ueberlebende Person) -- im Datensatz
     # sichtbar, nie still angenommen. Admin-Einstellung, auditiert.
     longevity_planning_quantile_bps = Column(Integer, nullable=False, default=5000, server_default=text("5000"))
+    # PK-17 (H-323 B3): Mindestscore fuer Vermoegensverwaltungsmandate in bp
+    # der Score-Skala 0..100 (2600 = Score 26). NULL = keine Schwelle
+    # (Standard, Kapitalschutz-Loesung wie bisher). Admin-Einstellung, auditiert
+    # (core/minimum_risk_score.py).
+    min_risk_score_for_mandate_bps = Column(Integer, nullable=True)
 
     is_active = Column(Integer, nullable=False, default=1)
     created_at = Column(String, nullable=False)

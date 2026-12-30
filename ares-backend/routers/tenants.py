@@ -51,6 +51,7 @@ from schemas.tenants import (
     TenantUpdate,
     UserAssignTenantRequest,
 )
+from core.minimum_risk_score import normalized_min_risk_score_bps  # PK-17
 from core.reason_codes import DomainError, ReasonCode
 from services.allocation_publication_approval import publication_approver_ids
 from services.audit import log
@@ -296,6 +297,25 @@ def _apply_longevity_quantile(db: Session, user: User, tenant: Tenant, request: 
     )
 
 
+def _apply_min_risk_score(db: Session, user: User, tenant: Tenant, request: Request, updates: dict) -> None:
+    """PK-17 (H-323 B3): Mindestscore fuer VV-Mandate setzen, auditiert mit
+    altem und neuem Wert. Nicht gesendet aendert nichts; 0 entfernt die
+    Schwelle (gespeichert NULL = Kapitalschutz-Loesung wie bisher)."""
+    if "min_risk_score_for_mandate_bps" not in updates:
+        return
+    new = normalized_min_risk_score_bps(updates.pop("min_risk_score_for_mandate_bps"))
+    old = normalized_min_risk_score_bps(getattr(tenant, "min_risk_score_for_mandate_bps", None))
+    if new == old:
+        return
+    tenant.min_risk_score_for_mandate_bps = new
+    log(
+        db, user_id=user.id, user_name=user.full_name, table_name="tenants", record_id=tenant.id,
+        action="UPDATE", field_name="tenant.min_risk_score_for_mandate_bps",
+        old_value="keine" if old is None else str(old), new_value="keine" if new is None else str(new),
+        ip_address=_extract_client_ip(request), tenant_id=tenant.id,
+    )
+
+
 def _audit_single_person_firm(db: Session, user: User, tenant: Tenant, request: Request,
                               old: int, new: int) -> None:
     """Eigener Audit-Eintrag mit altem und neuem Wert (Governance der
@@ -335,6 +355,7 @@ def update_my_tenant(
     user_limit_change = _user_limit_change(db, tenant, updates)
     _apply_vat_setting(db, current_user, tenant, request, updates)
     _apply_longevity_quantile(db, current_user, tenant, request, updates)
+    _apply_min_risk_score(db, current_user, tenant, request, updates)
     for field, value in updates.items():
         setattr(tenant, field, int(value) if field == "single_person_firm" else value)
     tenant.updated_at = _now_iso()
@@ -490,6 +511,7 @@ def update_tenant(
     single_person_change = _single_person_firm_change(db, tenant, updates)
     _apply_vat_setting(db, current_user, tenant, request, updates)
     _apply_longevity_quantile(db, current_user, tenant, request, updates)
+    _apply_min_risk_score(db, current_user, tenant, request, updates)
     for field, value in updates.items():
         setattr(tenant, field, int(value) if field == "single_person_firm" else value)
     tenant.updated_at = _now_iso()

@@ -2245,6 +2245,8 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
             # W4-4 (Alembic b7d4e2a9c615): Planungsstandard der Lebensdauer in bp.
             # Default 5000 = bisheriger Standard (Median), im Datensatz sichtbar.
             ('longevity_planning_quantile_bps', 'INTEGER', 5000),
+            # PK-17 (Alembic f2c6a9d4b871): Mindestscore VV-Mandate in bp, NULL = keine Schwelle.
+            ('min_risk_score_for_mandate_bps', 'INTEGER'),
         ],
         # H12 N-910-14: Schluesselversion des Approval-Bindings (Alembic
         # b3f1c9d2e4a7). Nullable, kein Backfill: Altpublikationen gelten als

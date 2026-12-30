@@ -791,6 +791,9 @@ class RisikoprofilData:
     # H-179 E-1 (W033): (Titel, freigegebener Text der Firma) -- Erklaerung
     # "Angaben wahr / Meldepflicht", Abraten bei kurzem Horizont, Ausschuettung.
     w033_lines: tuple = ()
+    # PK-17 (H-323 B3): (Titel, Ares-Text) zum Mindestscore der Firma fuer eine
+    # Vermoegensverwaltung; leer ohne Schwelle (core/minimum_risk_score.py).
+    min_risk_score_lines: tuple = ()
 
 
 # H-294 (D10): Version der Backtest-PDF-Vorlage (services/pdf/documents/

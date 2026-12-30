@@ -336,7 +336,10 @@ def test_exempt_leaves_allowlist_is_explicit_and_versioned(gate):
          "core.product_beta",
          # H-314 W4-2/W4-3: relative Backtest-Kennzahlen, Gebuehrenstaffel F(B)
          # und Kostenwirkung ueber die Zeit -- je eine Rechenstelle (Review-Entscheid).
-         "core.backtest_relative", "core.fee_schedule", "core.cost_impact"}
+         "core.backtest_relative", "core.fee_schedule", "core.cost_impact",
+         # PK-17 (H-323 B3): Mindestscore der Firma fuer VV-Mandate -- eine Regel
+         # fuer Gate, Firmeneinstellung und Risikoprofil-PDF (Review-Entscheid).
+         "core.minimum_risk_score"}
     )
 
 

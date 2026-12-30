@@ -126,6 +126,7 @@ from services.portfolio_engine import (
     _build_total_wealth_allocation,
     _load_allocation_inputs,
     _current_risk_assessment_or_none,
+    assert_minimum_risk_score_for_assessment,  # PK-17 (services.risk_assessment_semantics)
     _current_target_allocation_or_none,
     build_target_payload_from_allocation,
     ensure_runtime_reference_data,
@@ -499,6 +500,8 @@ def create_target_allocation(
         assessment = require_strategy_ready_assessment(db, mandate_id)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    # PK-17 (H-323 B3): VV-Mandat unter dem Mindestscore der Firma -> 409 typisiert.
+    assert_minimum_risk_score_for_assessment(mandate, assessment)
     # Mega-Audit (2026-08-04): require_strategy_ready_assessment prueft nur
     # VOLLSTAENDIGKEIT (alle 11 Fragen beantwortet), NICHT die 365-Tage-
     # Freshness, die audit_mandate_suitability zusaetzlich verlangt -- ein

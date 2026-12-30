@@ -242,7 +242,11 @@ FAN_OUT_EXEMPT_LEAVES = frozenset(
      # feste Fenster, Jahresrenditen), Gebuehrenstaffel mit Mindestgebuehr und
      # Kostenwirkung ueber die Zeit als reine Blaetter -- eine Rechnung fuer
      # Backtest, Kostenausweis und alle Kanaele ohne neue Modulkanten.
-     "core.backtest_relative", "core.fee_schedule", "core.cost_impact"}
+     "core.backtest_relative", "core.fee_schedule", "core.cost_impact",
+     # PK-17 (H-323 B3): Mindestscore der Firma fuer VV-Mandate (Normierung,
+     # exakter Vergleich, Zustand fuer das Risikoprofil-PDF) als reines Blatt --
+     # Gate, Firmeneinstellung und PDF ohne neue Modulkante.
+     "core.minimum_risk_score"}
 )
 _STDLIB = frozenset(sys.stdlib_module_names) | {"__future__"}
 _DYNAMIC_IMPORT_CALLS = frozenset({"__import__", "import_module"})

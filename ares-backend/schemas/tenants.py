@@ -115,6 +115,8 @@ class TenantUpdate(BaseModel):
     # W4-4 (H-314): Planungsstandard der Lebensdauer (Quantil in bp: Median
     # 5000, 80-%-Wert 8000, 90-%-Wert 9000; core.longevity_policy). Auditiert.
     longevity_planning_quantile_bps: Optional[Literal[5000, 8000, 9000]] = None
+    # PK-17: Mindestscore VV-Mandate in bp der Score-Skala (0 = keine Schwelle).
+    min_risk_score_for_mandate_bps: Optional[int] = Field(default=None, ge=0, le=10000)
 
     @field_validator("hosting_tier")
     @classmethod
@@ -171,6 +173,7 @@ class TenantResponse(BaseModel):
     vat_liable: int = 0
     vat_rate_bps: Optional[int] = None
     longevity_planning_quantile_bps: int = 5000
+    min_risk_score_for_mandate_bps: Optional[int] = None
     is_active: int
     created_at: str
     updated_at: str
@@ -239,6 +242,8 @@ class TenantSelfServiceUpdate(BaseModel):
     # W4-4 (H-314): Planungsstandard der Lebensdauer (Quantil in bp: Median
     # 5000, 80-%-Wert 8000, 90-%-Wert 9000; core.longevity_policy). Auditiert.
     longevity_planning_quantile_bps: Optional[Literal[5000, 8000, 9000]] = None
+    # PK-17: Mindestscore VV-Mandate in bp der Score-Skala (0 = keine Schwelle).
+    min_risk_score_for_mandate_bps: Optional[int] = Field(default=None, ge=0, le=10000)
 
     @field_validator("default_presentation_mode")
     @classmethod

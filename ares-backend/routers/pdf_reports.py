@@ -52,6 +52,8 @@ from services.allocation_publication_gate import (
 from core.customer_terms import (
     BACKTEST_WINDOW_NOT_ALLOWED_TEXT,
     DEPLETION_WITH_RESERVE_SUFFIX,
+    MIN_RISK_SCORE_PDF_TEXT,
+    MIN_RISK_SCORE_PDF_TITLE,
     READONLY_VIEW_MODE,
     cost_display_amounts,
     normalize_mode,
@@ -63,6 +65,7 @@ from services.document_archive import (
 )
 from services.cost_disclosure import build_cost_disclosure, fee_agreement_missing
 from core import sustainability_preference as sustainability
+from core.minimum_risk_score import min_risk_score_state  # PK-17
 from core.reason_codes import DomainError, ReasonCode
 from services.portfolio_engine_payload import ESG_CUSTOMER_CLAIM_LABELS, run_ter_lookup
 from services.depot_check import fixed_reserve_notes, wealth_basis_breakdown
@@ -1538,6 +1541,14 @@ def _assert_client_pdf_kyc_review(db: Session, mandate: Mandate, current_user: U
     )
 
 
+def _min_risk_score_lines(mandate, assessment, score_x10) -> tuple:
+    """PK-17 (H-323 B3): Satz zum Mindestscore der Firma fuer eine
+    Vermoegensverwaltung (ohne Punktewerte). Ohne Schwelle oder ohne
+    Risikoprofilierung leer -- Dokument und Archiv-Hash bitgleich zu heute."""
+    state = min_risk_score_state(mandate, score_x10) if assessment is not None else None
+    return ((MIN_RISK_SCORE_PDF_TITLE, MIN_RISK_SCORE_PDF_TEXT[state]),) if state else ()
+
+
 def _archive_content_hash(data, ctx: PDFContext) -> str:
     """N-897-17: der Markierungszustand ist Teil des Archiv-Schluessels --
     eine Entwurfsfassung ("vorvertrag") hat nie denselben Hash wie die finale."""
@@ -1965,6 +1976,7 @@ def get_risikoprofil_pdf(
         signoff_lines=signoff_view.get("lines", ()),
         capacity_plausibility_note=capacity_plausibility_note,
         w033_lines=_risk_profile_w033_lines(db, mandate),
+        min_risk_score_lines=_min_risk_score_lines(mandate, ra, risk_score_x10),
     )
 
     pdf_bytes = ReportLabRenderer().render_risikoprofil(ctx, risk_data)

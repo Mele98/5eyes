@@ -82,7 +82,7 @@ def build_risikoprofil_flowables(
 
     # H-179 E-1 (W033): freigegebene Texte der Firma (Abraten bei kurzem
     # Horizont, Ausschuettung, Kundenerklaerung "Angaben wahr/Meldepflicht").
-    for title, text in tuple(getattr(data, "w033_lines", ()) or ()):
+    for title, text in tuple(getattr(data, "w033_lines", ()) or ()) + tuple(getattr(data, "min_risk_score_lines", ()) or ()):
         flowables.append(Spacer(1, 4 * mm))
         flowables.append(_section_title(title))
         flowables.append(Paragraph(_esc(text), styles["body"]))

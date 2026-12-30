@@ -223,6 +223,7 @@ from services.review_calendar_feed import (
 from services.risk_assessment_semantics import (
     OVERRIDE_AFTER_ALLOCATION_MESSAGE as _OVERRIDE_AFTER_ALLOCATION_MESSAGE,
     assessment_overridden_after_allocation as _assessment_overridden_after_allocation,
+    assert_minimum_risk_score_for_assessment,  # PK-17
 )
 
 router = APIRouter(tags=["Review & Dokumente"])
@@ -5293,6 +5294,8 @@ def create_recommendation_run(
         assessment = require_strategy_ready_assessment(db, mandate_id)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    # PK-17 (H-323 B3): VV-Mandat unter dem Mindestscore der Firma -> 409 typisiert.
+    assert_minimum_risk_score_for_assessment(mandate, assessment)
     # Mega-Audit (2026-08-04): die obige Pruefung deckt nur VOLLSTAENDIGKEIT
     # ab, nicht die 365-Tage-Freshness aus audit_mandate_suitability -- ein
     # Mandat mit vollstaendigem, aber veraltetem Risikoprofil erzeugte hier

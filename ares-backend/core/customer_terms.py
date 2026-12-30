@@ -2253,6 +2253,25 @@ CVAR_99_TOOLTIP_TEXT = (
     "Conditional VaR / Expected Shortfall 99 %: durchschnittlicher Verlust der simulierten "
     "Renditen im ersten Jahr im ungünstigsten Rand mit 1 % des Szenariogewichts"
 )
+# PK-17 (H-323 B3): Mindestscore der Firma fuer Vermoegensverwaltungsmandate
+# (core/minimum_risk_score.py). Ohne Punktewerte im Kundendokument
+# (Risikoprofil-PDF: «interne Punktewerte werden ... nicht ausgewiesen»).
+MIN_RISK_SCORE_BLOCK_MESSAGE = (
+    "Das Risikoprofil liegt unter dem Mindestscore, den die Firma für "
+    "Vermögensverwaltungsmandate festgelegt hat. Eine Vermögensverwaltung ist "
+    "deshalb nicht möglich; eine Anlageberatung bleibt möglich."
+)
+MIN_RISK_SCORE_PDF_TITLE = "Mindestanforderung für eine Vermögensverwaltung"
+MIN_RISK_SCORE_PDF_BELOW_TEXT = (
+    "Für eine Vermögensverwaltung verlangt unsere Firma ein Risikoprofil mit einem "
+    "Mindestscore. Ihr Risikoprofil erreicht diesen Mindestscore nicht; eine "
+    "Vermögensverwaltung ist deshalb nicht möglich. Eine Anlageberatung bleibt möglich."
+)
+MIN_RISK_SCORE_PDF_MET_TEXT = (
+    "Für eine Vermögensverwaltung verlangt unsere Firma ein Risikoprofil mit einem "
+    "Mindestscore. Ihr Risikoprofil erreicht diesen Mindestscore."
+)
+MIN_RISK_SCORE_PDF_TEXT = {"below": MIN_RISK_SCORE_PDF_BELOW_TEXT, "met": MIN_RISK_SCORE_PDF_MET_TEXT}
 LONGEVITY_DEFAULT_SOURCE_TEXT = "Herkunft des Planungsstandards: Standard (keine Firmeneinstellung)."
 # H-325 N5 / C-H333-01: nach dem Ende der Simulation nur, was gezaehlt ist --
 # Gegenstand, gezaehlte Verlaeufe am Ende der Simulation (die Reihe ist kumuliert:

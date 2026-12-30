@@ -463,6 +463,64 @@
     } catch (e) { fail(e, 'Planungsstandard konnte nicht gespeichert werden.', status); }
   }
 
+  // ---------------------------------- Mindestscore Vermoegensverwaltung (PK-17)
+  // Firmeneinstellung tenants.min_risk_score_for_mandate_bps (PUT /tenants/me,
+  // protokolliert). Nur Auswahl und Anzeige; die Pruefung macht der Server
+  // (409 RISK_SCORE_BELOW_FIRM_MINIMUM bei Optimierung, manueller
+  // Soll-Allokation und Produktempfehlung eines VV-Mandats).
+  var MIN_SCORE_OPTIONS = [
+    [0, 'Keine Mindestschwelle – tiefe Scores führen zur Kapitalschutz-Strategie (bisheriger Standard)'],
+    [1000, 'Score mindestens 10 von 100'],
+    [2000, 'Score mindestens 20 von 100'],
+    [2600, 'Score mindestens 26 von 100'],
+    [3000, 'Score mindestens 30 von 100'],
+    [4000, 'Score mindestens 40 von 100']
+  ];
+  function mountMinRiskScore(){
+    var sec = el('sec-policy');
+    if (!sec || el('policy-min-risk-score')) return;
+    var select = node('select', {'class': 'fi', id: 'policy-min-risk-score-value', style: 'max-width:520px'});
+    MIN_SCORE_OPTIONS.forEach(function(opt){ select.appendChild(node('option', {value: String(opt[0]), text: opt[1]})); });
+    var box = node('fieldset', {id: 'policy-min-risk-score', style: 'border:1px solid var(--b1);border-radius:var(--r);padding:10px 12px;font-size:12px;line-height:1.6'}, [
+      node('legend', {style: 'font-weight:600;padding:0 4px', text: 'Mindestscore für Vermögensverwaltung'}),
+      node('div', {style: 'color:var(--n6);margin-bottom:6px', text:
+        'Liegt der wirksame Risikoscore eines Vermögensverwaltungsmandats unter dieser Schwelle, berechnet Ares keine Strategie und keine Produktempfehlung. '
+        + 'Eine Anlageberatung bleibt möglich. Das Risikoprofil-PDF nennt die Anforderung ohne Punktewerte. Die Änderung wird im Protokoll festgehalten.'}),
+      node('div', {style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap'}, [
+        node('label', {'for': 'policy-min-risk-score-value', text: 'Mindestscore'}),
+        select,
+        node('button', {'class': 'btn', type: 'button', id: 'btn-policy-min-risk-score-save', text: 'Mindestscore speichern'})
+      ]),
+      node('div', {id: 'policy-min-risk-score-status', role: 'status', style: 'margin-top:6px'})
+    ]);
+    sec.appendChild(box);
+    el('btn-policy-min-risk-score-save').addEventListener('click', saveMinRiskScore);
+  }
+  function fillMinRiskScore(t){
+    var select = el('policy-min-risk-score-value');
+    if (!select || !t) return;
+    var v = t.min_risk_score_for_mandate_bps == null ? 0 : Number(t.min_risk_score_for_mandate_bps);
+    var known = MIN_SCORE_OPTIONS.map(function(o){ return o[0]; }).indexOf(v) >= 0;
+    if (!known) select.appendChild(node('option', {value: String(v), text: 'Score mindestens ' + (v / 100) + ' von 100 (gespeicherter Wert)'}));
+    select.value = String(v);
+  }
+  async function loadMinRiskScore(){
+    mountMinRiskScore();
+    try { fillMinRiskScore(await API.get('/tenants/me')); }
+    catch (e) { fail(e, 'Mindestscore konnte nicht geladen werden.', el('policy-min-risk-score-status')); }
+  }
+  async function saveMinRiskScore(){
+    var select = el('policy-min-risk-score-value'), status = el('policy-min-risk-score-status');
+    var value = Number(select && select.value);
+    if (!(value >= 0 && value <= 10000 && Math.floor(value) === value)) { fail({message: 'Mindestscore ungültig.'}, 'Mindestscore ungültig.', status); return; }
+    if (!(await confirmRisk('Mindestscore für Vermögensverwaltung ändern?',
+      'Neue Berechnungen für Vermögensverwaltungsmandate unter der Schwelle werden abgelehnt. Bestehende Empfehlungen bleiben unverändert.'))) { await loadMinRiskScore(); return; }
+    try {
+      fillMinRiskScore(await API.put('/tenants/me', {min_risk_score_for_mandate_bps: value}));
+      if (status) { status.textContent = 'Gespeichert.'; status.style.color = 'var(--pos)'; }
+    } catch (e) { fail(e, 'Mindestscore konnte nicht gespeichert werden.', status); }
+  }
+
   // ------------------------------------------------------------------ Einbau
   function mount(){
     decorateFeeInputs();
@@ -473,6 +531,7 @@
         if (secId === 'sec-fees') loadFees();
         if (secId === 'sec-refpkg') loadPackages();
         if (secId === 'sec-policy') loadLongevity();
+        if (secId === 'sec-policy') loadMinRiskScore();
         return result;
       };
       wrapped.__hp = true;

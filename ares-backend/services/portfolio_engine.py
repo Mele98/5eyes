@@ -121,6 +121,7 @@ from services.risk_matrix import (
 import services.risk_assessment_semantics as risk_assessment_semantics  # noqa: E402 -- depot_check (Laufzeit-Lookup)
 from services.risk_assessment_semantics import (
     OVERRIDE_AFTER_ALLOCATION_MESSAGE,
+    assert_minimum_risk_score_for_assessment,  # PK-17; Re-Export fuer routers.allocation
     assessment_overridden_after_allocation,
     risk_score_bucket_from_validated_score,
     validate_override_reason_quality,
@@ -3110,6 +3111,7 @@ def generate_target_allocation(
     # vollstaendig). Audit-Master hatte den Check nur in den Routern; durch das
     # Aufrufen hier ist er auch fuer direkte Service-Aufrufe wirksam.
     assessment = require_strategy_ready_assessment(db, mandate.id)
+    assert_minimum_risk_score_for_assessment(mandate, assessment)  # PK-17: VV unter Firmen-Mindestscore -> 409
 
     # PREF-CONTEXT-001: None = gleiche Praeferenzen wie die aktuelle TA (nie still Defaults).
     preferences, inherited_preferences = inherit_current_allocation_preferences(db, mandate, preferences)
