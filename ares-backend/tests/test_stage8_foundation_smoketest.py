@@ -24,9 +24,13 @@ Kriterien erfuellt). Getrennt in:
   ``portfolio_engine_optimizer_integration.optimizer_wallclock``) im normalen
   Shard; die Budget-Logik (8000/15000 ms) wird ueber die echte Pipeline und
   an den Grenzen fachlich geprueft;
-- einen echten seriellen Laufzeit-Sentinel unter ``wallclock_budget`` (CI-Job
-  "Backend Test Wallclock Budgets (serial)", Runnerklasse dort dokumentiert),
-  der den Messwert als JUnit-Property ``elapsed_ms`` festhaelt.
+- einen echten Laufzeit-Sentinel. Seit H-351 #1176 (Methodenwechsel) ist das
+  der gepaarte Sentinel ``scripts/wallclock/paired_sentinel.py`` im CI-Job
+  "Backend Foundation Wallclock Sentinel (paired)": Basis (Merge-Base) und
+  Kopf abwechselnd im selben Job, Median der Quotienten <= 1.15 UND absolute
+  Grenze je Runnerklasse (``scripts/wallclock/runner_classes.json``). Die
+  fruehere klassenblinde Grenze 15000 ms der echten Wanduhr gibt es nicht mehr;
+  die fachliche Budget-Logik (8000/15000 ms) bleibt unten mit injizierter Uhr.
 
 Kein Rerun: ein roter Erstlauf bleibt rot (Guard:
 tests/test_f17_foundation_runtime_split.py).
@@ -34,7 +38,6 @@ tests/test_f17_foundation_runtime_split.py).
 from __future__ import annotations
 
 import sys
-import warnings
 from pathlib import Path
 
 import pytest
@@ -124,8 +127,6 @@ def _seed_foundation(session_factory) -> tuple[str, str]:
 # F17: injizierte Optimierer-Laufzeit der Fachtests (weit unter 8000 ms, damit
 # das Verdikt nur von der Fachlogik abhaengt).
 INJECTED_ELAPSED_MS = 1234
-# F17: Fruehwarnschwelle des seriellen Sentinels (Warnung, nicht rot).
-FOUNDATION_EARLY_WARNING_MS = 13000
 
 
 class _InjectedWallclock:
@@ -147,8 +148,7 @@ def _run_shadow_stochastic_on_foundation(
     """Foundation-Case unter shadow_stochastic durchlaufen und Verdict liefern.
 
     Liefert das volle Per-Mandate-Payload aus build_shadow_comparison_payload.
-    ``elapsed_ms``: injizierte Laufzeit (Default); None = echte Wanduhr (nur
-    fuer den seriellen wallclock_budget-Sentinel).
+    ``elapsed_ms``: injizierte Laufzeit (Default); None = echte Wanduhr.
     """
     advisor_id, mandate_id = _seed_foundation(session_factory)
     monkeypatch.setattr(pe.settings, "optimizer_mode", "shadow_stochastic")
@@ -231,8 +231,8 @@ def test_foundation_case_appears_in_aggregate(session_factory, monkeypatch):
 # RC-CH-1 Teil 2b: E2 (05cae042) markierte diesen Test als wallclock_budget,
 # weil er in E2s Basis die echte Wandzeit mass. Seit H4/F17 (Codex-Entscheid
 # Runde 3) laeuft er mit injizierter Laufzeit im normalen Shard; die echte
-# Wandzeit-Schranke prueft der serielle Sentinel
-# test_foundation_wallclock_budget_sentinel ("Backend Test Wallclock Budgets").
+# Wandzeit prueft der gepaarte Sentinel (scripts/wallclock/paired_sentinel.py,
+# CI-Job "Backend Foundation Wallclock Sentinel (paired)").
 def test_foundation_case_yields_green_or_yellow_verdict(
     session_factory, monkeypatch
 ):
@@ -275,7 +275,7 @@ def test_foundation_case_yields_green_or_yellow_verdict(
 
 
 # ---------------------------------------------------------------------------
-# 3b. F17: Laufzeit-Budget fachlich (injizierte Uhr) und als serieller Sentinel
+# 3b. F17: Laufzeit-Budget fachlich (injizierte Uhr); echte Wanduhr: gepaarter Sentinel
 # ---------------------------------------------------------------------------
 
 def test_injected_runtime_over_hard_budget_turns_foundation_red(
@@ -319,31 +319,6 @@ def test_runtime_budget_boundaries_on_foundation_metrics(session_factory, monkey
     for elapsed_ms in (15001, 22447):
         result = classify_shadow_verdict(elapsed_ms=elapsed_ms, **metrics)
         assert result == {"status": "RED", "reasons": ["elapsed_ms > 15000"]}, (elapsed_ms, result)
-
-
-@pytest.mark.wallclock_budget
-def test_foundation_wallclock_budget_sentinel(session_factory, monkeypatch, record_property):
-    """Echter Laufzeit-Sentinel (F17): reale Wanduhr, nur im seriellen Job
-    "Backend Test Wallclock Budgets (serial)" (``-m wallclock_budget``,
-    ``-p no:xdist``; Runnerklasse siehe .github/workflows/test.yml). Der
-    Messwert steht als JUnit-Property ``elapsed_ms`` im Job-Artefakt (Trend).
-    Kein Rerun: rot bleibt rot. Ob der 15-s-Vertrag hart bleibt, entscheidet
-    die Messung auf der freigegebenen Zielhardware (Owner)."""
-    payload = _run_shadow_stochastic_on_foundation(session_factory, monkeypatch, elapsed_ms=None)
-    elapsed = int(payload["elapsed_ms"]["stochastic"])
-    record_property("elapsed_ms", elapsed)
-    record_property("verdict", payload["verdict"])
-    # F17-Empfehlung (Pruefrunde H4): Fruehwarnung ab 13000 ms -- Warnung im
-    # Testbericht (und ::warning:: im CI-Job), NICHT rot. Hart bleibt 15000.
-    record_property("early_warning", elapsed > FOUNDATION_EARLY_WARNING_MS)
-    if elapsed > FOUNDATION_EARLY_WARNING_MS:
-        warnings.warn(
-            f"Foundation-Laufzeit {elapsed} ms > Fruehwarnschwelle "
-            f"{FOUNDATION_EARLY_WARNING_MS} ms (hart: 15000 ms)",
-            stacklevel=1,
-        )
-    assert payload["verdict"] in {"green", "yellow"}, payload.get("verdict_notes")
-    assert elapsed <= 15000, f"Foundation-Laufzeit {elapsed} ms > 15000 ms (Laufzeitbefund)"
 
 
 # ---------------------------------------------------------------------------
