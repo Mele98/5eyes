@@ -102,6 +102,9 @@ EXEC_EXCEPTIONS: dict[str, str] = {
         "CI-Werkzeug: sys.executable mit festem Repo-Skript, kein Produktlauf.",
     "scripts/security_gate.py::main#1":
         "CI-Werkzeug: sys.executable -m pytest, kein Produktlauf.",
+    "scripts/wallclock/paired_sentinel.py::make_probe_runner.probe#1":
+        "CI-Werkzeug (H-351 #1176): Interpreter dieses Laufs (sys.executable bzw. --python) -m pytest "
+        "mit fester Probe-Datei im Basis-/Kopf-Baum, ohne Shell, kein Produktlauf.",
 }
 
 

@@ -247,6 +247,31 @@ def test_probe_runner_uses_absolute_output_path(tmp_path, monkeypatch):
     assert Path(seen["out"]).is_absolute()
 
 
+@pytest.mark.parametrize("env,expected", [
+    ({"ARES_SENTINEL_TARGET": "tester/x", "GITHUB_BASE_REF": "develop"}, "tester/x"),
+    ({"GITHUB_BASE_REF": "main"}, "main"),
+    ({}, "develop"),
+])
+def test_target_precedence_integration_branch_first(monkeypatch, tmp_path, env, expected):
+    """Versionierter Integrationszweig vor dem GitHub-Ziel; ohne beides develop.
+    Ohne kalibrierte Klasse misst main() nicht und ist rot -- hier zaehlt nur
+    das Ziel im Beleg."""
+    for key in ("ARES_SENTINEL_TARGET", "GITHUB_BASE_REF"):
+        monkeypatch.delenv(key, raising=False)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(ps, "detect_runner_class", lambda: {"class_id": "Linux/x86_64/Neue CPU/4cpu"})
+    monkeypatch.setattr(ps, "resolve_base", lambda target, remote="origin": (None, "test"))
+    monkeypatch.setattr(ps, "_git", lambda *a, **k: "f" * 40)
+    out = tmp_path / "ev.json"
+    assert ps.main(["--out", str(out), "--workdir", str(tmp_path / "w")]) == 1
+    ev = json.loads(out.read_text(encoding="utf-8"))
+    assert ev["target"] == expected
+    assert ev["result"]["status"] == "FAIL"
+    assert any(f.startswith("unknown_runner_class") for f in ev["result"]["failures"])
+    assert any(f.startswith("base_missing") for f in ev["result"]["failures"])
+
+
 # --- Kalibrierung + Ratchet -------------------------------------------------
 
 # Ratchet: hoechstens diese Werte. Eine Grenze steigt nur, wenn diese Tabelle
