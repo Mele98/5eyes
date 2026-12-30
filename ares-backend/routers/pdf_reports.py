@@ -982,6 +982,7 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
     # Quelle wie das Freigabe-Gate. Fail-closed (ValueError -> 409).
     from services.portfolio_engine_house_matrix import (
         house_band_deviation_disclosure_for_allocation,
+        risk_budget_disclosure,  # PK-27
     )
 
     band_disclosure = house_band_deviation_disclosure_for_allocation(
@@ -1443,6 +1444,8 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
         var_99_bps=var_99_bps,
         cvar_95_bps=cvar_95_bps,
         cvar_99_bps=cvar_99_bps,
+        # PK-27: genutzt/zulaessig aus der gespeicherten Soll-Allokation (keine Neuberechnung).
+        risk_budget=risk_budget_disclosure(ta_obj, engine_payload.get("sub_allocations")),
         median_cagr_bps=median_cagr_bps,
         risk_answers=risk_answers,
         advisory_positions=advisory_positions,

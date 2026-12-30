@@ -23,7 +23,7 @@ from services.pdf.components.goal_achievability import (
 from services.pdf.components.header import _esc, make_banner_header
 from services.pdf.components.produkte import make_produkte_section
 from services.pdf.components.risiko_metriken import make_forecast_fee_scope_note, make_risiko_metriken_section
-from services.pdf.components.risikoprofil_box import make_risikoprofil_box
+from services.pdf.components.risikoprofil_box import make_risikoprofil_box, make_risk_budget_section  # PK-27
 from services.pdf.components.sollist_vergleich import (
     make_sollist_goal_comparison_table,
     make_sollist_kennzahlen_table,
@@ -207,6 +207,7 @@ def build_anlagestrategie_flowables(
             is_overridden=data.risk_is_overridden,
             override_reason=data.risk_override_reason,
         ))
+        flowables.extend(make_risk_budget_section(getattr(data, "risk_budget", None)))
     else:
         flowables.append(_section_title_with_fallback(
             "Risikoprofil",
@@ -429,6 +430,7 @@ def _build_anlagestrategie_flowables_template_order(
             is_overridden=data.risk_is_overridden,
             override_reason=data.risk_override_reason,
         ))
+        flowables.extend(make_risk_budget_section(getattr(data, "risk_budget", None)))
     else:
         empty_section("Risikoprofil", "Noch kein Risikoprofil gespeichert.")
     flowables.append(PageBreak())

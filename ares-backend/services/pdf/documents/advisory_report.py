@@ -17,6 +17,7 @@ Risikoprofil, Building Blocks, Weiteres Vorgehen) folgen in U-P26 PR B-F.
 from __future__ import annotations
 
 from core.customer_terms import (
+    RISK_BUDGET_USED_DISPLAY_LABEL,
     longevity_horizon_lines,
     STRESS_RECOVERY_SHORT_LABEL,
     HYPO_NOTE_CONTINUED,
@@ -944,7 +945,7 @@ def _build_key_metrics_row(metrics: dict, styles: dict, *, depletion: str | None
     is_depleted = depleted(depletion, _safe_bps(exp_return))
     na = not_meaningful_text(depletion or "Vermögen aufgebraucht") if is_depleted else None
     karten = [
-        ("Risikobehafteter Anteil", format_bps_as_pct(metrics.get("risky_fraction_bps"))),
+        (RISK_BUDGET_USED_DISPLAY_LABEL, format_bps_as_pct(metrics.get("risky_fraction_bps"))),
         # H-311 WM-19: ganze Prozent (nur Anzeige); H-318c P1-4: Etikett wie Sektion 11.
         (GOAL_WEIGHTED_SUCCESS_LABEL, format_bps_as_probability(metrics.get("zielerreichung_bps"))),
         (PLAN_SOLVENCY_LABEL, format_bps_as_probability(metrics.get("plan_solvency_bps"))),
@@ -2137,7 +2138,9 @@ def _build_risikoprofil_flowables(
     if gate.get("projections_hidden") and gate_hint:
         out.append(Spacer(1, 2 * mm))
         out.append(Paragraph(
-            "<b>Risikobudget:</b> " + _escape(gate_hint), styles["body"],
+            # PK-27: ein Begriff je Groesse -- «Risikobudget» ist die Obergrenze,
+            # der gezeigte Wert ist der risikobehaftete Anteil (wie Kennzahl S. 947).
+            "<b>" + RISK_BUDGET_USED_DISPLAY_LABEL + ":</b> " + _escape(gate_hint), styles["body"],
         ))
     out.append(Spacer(1, 4 * mm))
 
@@ -2175,7 +2178,7 @@ def _build_risikoprofil_flowables(
 def _risikoprofil_summary(
     profile_label: str, final_score, risky_bps, styles: dict,
 ) -> Table:
-    """Drei-Spalten-Box: Profil-Name | Score x/100 | Risikobudget."""
+    """Drei-Spalten-Box: Profil-Name | Score x/100 | risikobehafteter Anteil (PK-27)."""
     page_width, _ = PAGE_SIZE
     inner_width = page_width - MARGIN_LEFT - MARGIN_RIGHT
 
@@ -2209,7 +2212,7 @@ def _risikoprofil_summary(
     cells = [
         _cell("Profil", profile_label),
         _cell("Score", score_text),
-        _cell("Risikobudget", risky_text),
+        _cell(RISK_BUDGET_USED_DISPLAY_LABEL, risky_text),
     ]
     box = Table([cells], colWidths=[inner_width / 3] * 3)
     box.setStyle(TableStyle([

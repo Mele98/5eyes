@@ -81,7 +81,8 @@ auf Modul-Ebene importiert (kein Zyklus moeglich). `Goal`/`Mandate`/
 annotations` + `TYPE_CHECKING`, wo kein echter Laufzeit-Gebrauch vorliegt.
 """
 from __future__ import annotations
-from core.risk_parameter_set import ReferenceDataPackageMissing, assert_weights_investable, canonical_bucket_coefficients
+from core.bucket_apportionment import largest_remainder  # PK-27
+from core.risk_parameter_set import BUCKETS, ReferenceDataPackageMissing, assert_weights_investable, bucket_of, canonical_bucket_coefficients
 
 import re
 from collections.abc import Collection
@@ -1559,6 +1560,79 @@ def _risk_budget_from_targets(targets: dict[str, int], asset_risky_weights: dict
     from services.portfolio_engine import BUCKET_FIELDS
 
     return int(round(sum(int(targets[key]) * int(asset_risky_weights.get(key, 0)) for key in BUCKET_FIELDS) / 10000))
+
+
+def risk_budget_disclosure(ta, sub_allocations) -> dict | None:
+    """PK-27 (H-323 B4 / H-361): Risikobudget «genutzt gegenueber zulaessig»
+    fuer das Anlagestrategie-PDF; None, wenn ein Wert fehlt.
+
+    LB-A zeigt «Risikoprofil 80 %, empfohlen 70 %» ohne Herleitung. Ares zeigt
+    dieselben zwei Groessen aus der gespeicherten Soll-Allokation -- zulaessig =
+    ``risk_budget_bps_at_generation`` (Obergrenze beim Erzeugen, gegen die die
+    Engine prueft), genutzt = ``risky_fraction_bps`` (nie neu gerechnet) -- und
+    die Herleitung je Anlageklasse mit den Risikoanteilen der Bausteine
+    (``canonical_bucket_coefficients``, dieselbe Funktion wie die Engine).
+    """
+    used = _disclosure_int(getattr(ta, "risky_fraction_bps", None)) if ta is not None else None
+    allowed = _disclosure_int(getattr(ta, "risk_budget_bps_at_generation", None)) if ta is not None else None
+    if used is None or allowed is None or not (0 <= used <= 10000) or not (0 <= allowed <= 10000):
+        return None
+    if used == allowed:
+        state = "exhausted"
+    elif used < allowed:
+        state = "below"
+    else:
+        state = "above"
+    return {
+        "used_bps": used,
+        "allowed_bps": allowed,
+        "headroom_bps": allowed - used,
+        "state": state,
+        "rows": _risk_budget_derivation_rows(used, sub_allocations),
+    }
+
+
+def _disclosure_int(value) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _risk_budget_derivation_rows(used: int, sub_allocations) -> list[dict] | None:
+    """Gewicht, Risikoanteil und Beitrag je Anlageklasse; die Beitraege sind
+    nach dem groessten Rest auf den genutzten Wert verteilt. Ergibt die
+    Engine-Formel (``_risk_budget_from_targets``) aus den gespeicherten
+    Subklassen nicht exakt den gespeicherten Wert (Altbestand), entfaellt die
+    Herleitung -- nie eine Tabelle, die nicht aufgeht."""
+    rows = [dict(row) for row in (sub_allocations or ()) if isinstance(row, dict)]
+    if not rows or any(row.get("risky_fraction_bps") is None for row in rows if bucket_of(row.get("asset_class"))):
+        return None
+    try:
+        coefficients, _basis = canonical_bucket_coefficients(rows)
+    except Exception:  # noqa: BLE001 -- ungueltige Altdaten: keine Herleitung statt einer falschen
+        return None
+    weights = {bucket: 0 for bucket in BUCKETS}
+    for row in rows:
+        bucket = bucket_of(row.get("asset_class"))
+        if bucket is not None:
+            weights[bucket] += int(row.get("target_weight_bps") or 0)
+    if _risk_budget_from_targets(weights, coefficients) != used:
+        return None
+    keys = [bucket for bucket in BUCKETS if weights[bucket] > 0]
+    products = {bucket: weights[bucket] * int(coefficients[bucket]) for bucket in keys}
+    shares = largest_remainder(used, products, keys)
+    return [
+        {
+            "bucket": bucket,
+            "weight_bps": weights[bucket],
+            "risky_fraction_bps": int(coefficients[bucket]),
+            "contribution_bps": shares[bucket],
+        }
+        for bucket in keys
+    ]
 
 
 def _enforce_risk_budget(

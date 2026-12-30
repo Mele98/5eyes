@@ -2272,6 +2272,36 @@ MIN_RISK_SCORE_PDF_MET_TEXT = (
     "Mindestscore. Ihr Risikoprofil erreicht diesen Mindestscore."
 )
 MIN_RISK_SCORE_PDF_TEXT = {"below": MIN_RISK_SCORE_PDF_BELOW_TEXT, "met": MIN_RISK_SCORE_PDF_MET_TEXT}
+# PK-27 (H-323 B4): Risikobudget «genutzt gegenueber zulaessig» im
+# Anlagestrategie-PDF (portfolio_engine_house_matrix.risk_budget_disclosure). «Risikobudget» ist
+# die Obergrenze des Risikoprofils (wie in allen Meldungen «überschreitet das
+# Risikobudget»); der genutzte Wert heisst «risikobehafteter Anteil».
+RISK_BUDGET_TITLE = "Risikobudget: genutzt gegenüber zulässig"
+RISK_BUDGET_ALLOWED_LABEL = "Risikobudget (zulässig)"
+RISK_BUDGET_ALLOWED_SUB = "Obergrenze gemäss Risikoprofil"
+RISK_BUDGET_USED_LABEL = "Genutzt"
+# Kennzahl-Etikett des genutzten Werts (Beratungsbericht, Reporting), vorher im
+# Beratungsbericht teils «Risikobudget» -- das ist aber die Obergrenze.
+RISK_BUDGET_USED_DISPLAY_LABEL = "Risikobehafteter Anteil"
+RISK_BUDGET_USED_SUB = "risikobehafteter Anteil der Strategie"
+RISK_BUDGET_HEADROOM_LABEL = "Noch frei"
+RISK_BUDGET_HEADROOM_SUB = "zulässig minus genutzt"
+RISK_BUDGET_TABLE_HEADER = ("Anlageklasse", "Gewicht", "Risikoanteil der Bausteine", "Beitrag")
+RISK_BUDGET_TOTAL_LABEL = "Summe = genutzt"
+RISK_BUDGET_STATE_TEXT = {
+    "exhausted": "Das Risikobudget ist ausgeschöpft: der risikobehaftete Anteil entspricht genau der Obergrenze.",
+    "below": "Der risikobehaftete Anteil liegt unter der Obergrenze des Risikoprofils.",
+    "above": "Der risikobehaftete Anteil liegt über der Obergrenze des Risikoprofils.",
+}
+RISK_BUDGET_NOTE_TEXT = (
+    "Beitrag je Anlageklasse = Gewicht × Risikoanteil der Bausteine (gewichtetes Mittel der "
+    "Unterklassen). Die Beiträge sind auf 0.01 % gerundet und nach dem grössten Rest so "
+    "verteilt, dass ihre Summe den genutzten Wert ergibt."
+)
+RISK_BUDGET_NO_DERIVATION_TEXT = (
+    "Die Herleitung je Anlageklasse ist für diese Soll-Allokation nicht gespeichert; "
+    "ausgewiesen sind die gespeicherten Werte."
+)
 LONGEVITY_DEFAULT_SOURCE_TEXT = "Herkunft des Planungsstandards: Standard (keine Firmeneinstellung)."
 # H-325 N5 / C-H333-01: nach dem Ende der Simulation nur, was gezaehlt ist --
 # Gegenstand, gezaehlte Verlaeufe am Ende der Simulation (die Reihe ist kumuliert:

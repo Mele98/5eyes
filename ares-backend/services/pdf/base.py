@@ -276,6 +276,10 @@ class AnlagestrategieData:
     cvar_99_bps: int | None = None
     """PK-12: Conditional VaR 99% (1-Jahr, Randmittel ueber 1 %); None = Lauf vor PK-12."""
 
+    risk_budget: dict | None = None
+    """PK-27: Risikobudget genutzt/zulaessig samt Herleitung
+    (services.portfolio_engine_house_matrix.risk_budget_disclosure); None = nicht verfuegbar."""
+
     median_cagr_bps: int | None = None
     """Median CAGR aus MC-Simulation."""
 
