@@ -1,7 +1,7 @@
 """Tests fuer services/market_data/symbol_catalog.py (Phase 1).
 
 Verifiziert:
-- Catalog-Integritaet (alle 18 Sub-Assets vorhanden)
+- Catalog-Integritaet (alle 19 Sub-Assets vorhanden; D1-8: + Aktien_CH)
 - Top-Level-Konsistenz mit existierenden Asset-Klassen
 - Provider-Cascade-Order (fruehester Start zuerst)
 - Daten-Konsistenz pro Sub-Asset (tr_start >= index_start, etc.)
@@ -37,9 +37,10 @@ def test_top_level_set_matches_existing_classes():
     })
 
 
-def test_catalog_has_18_sub_assets():
-    """Phase 1 Spec: 18 Sub-Assets (7 Aktien + 4 Bonds + 2 Immo + 3 Alt + 2 Liq)."""
-    assert len(SUB_ASSET_CATALOG) == 18
+def test_catalog_has_19_sub_assets():
+    """Phase 1 Spec: 18 Sub-Assets; D1-8 (H-328 P1-1): + Aktien Schweiz gesamt
+    -> 19 (8 Aktien + 4 Bonds + 2 Immo + 3 Alt + 2 Liq)."""
+    assert len(SUB_ASSET_CATALOG) == 19
 
 
 def test_top_level_distribution():
@@ -48,7 +49,7 @@ def test_top_level_distribution():
     for sa in SUB_ASSET_CATALOG.values():
         by_top[sa.top_level] = by_top.get(sa.top_level, 0) + 1
     assert by_top == {
-        "Aktien": 7,
+        "Aktien": 8,
         "Obligationen": 4,
         "Immobilien": 2,
         "Alternative": 3,
@@ -119,7 +120,8 @@ def test_sub_asset_currency_is_iso3(key):
 @pytest.mark.parametrize("key", list(SUB_ASSET_CATALOG.keys()))
 def test_provider_symbols_have_known_provider(key):
     """Provider-Name aus bekannter Menge (matched MarketDataProvider.name)."""
-    known = {"yfinance", "stooq", "alphavantage", "twelvedata", "openfigi", "bloomberg"}
+    # D1-8: SNB-Datenportal (SARON) und eingebettete amtliche Jahreswerte.
+    known = {"yfinance", "stooq", "alphavantage", "twelvedata", "openfigi", "bloomberg", "snb", "reference"}
     sa = SUB_ASSET_CATALOG[key]
     for ps in sa.provider_symbols:
         assert ps.provider in known, f"{key}: unbekannter Provider {ps.provider!r}"
@@ -188,12 +190,12 @@ def test_all_sub_asset_keys_deterministic():
     """all_sub_asset_keys liefert sortierte Liste."""
     keys = all_sub_asset_keys()
     assert list(keys) == sorted(keys)
-    assert len(keys) == 18
+    assert len(keys) == 19
 
 
 def test_sub_assets_for_top_level_returns_correct_count():
     aktien = sub_assets_for_top_level("Aktien")
-    assert len(aktien) == 7
+    assert len(aktien) == 8
     assert all(sa.top_level == "Aktien" for sa in aktien)
 
 

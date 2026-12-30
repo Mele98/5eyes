@@ -222,7 +222,9 @@ def test_legal_basis_block_documents_dsg(session_factory):
     assert "Art. 25" in lb["primary"]
     assert "JSON" in lb["format"].upper()
     assert any("FIDLEG" in s for s in lb["supplementary"])
-    assert any("OR Art. 962" in s for s in lb["supplementary"])
+    # H7 C-6: OR 958f statt OR 962 (Rechnungslegungsstandards).
+    assert any("OR Art. 958f" in s for s in lb["supplementary"])
+    assert not any("962" in s for s in lb["supplementary"])
 
 
 def test_retention_notes_cover_all_section_tables(session_factory):
@@ -233,7 +235,10 @@ def test_retention_notes_cover_all_section_tables(session_factory):
 
     # client ist Sonder-Sektion (dict, nicht Liste der Tabelle "clients")
     section_keys = set(payload["sections"].keys()) - {"client"}
-    retention_keys = set(RETENTION_NOTES.keys()) - {"clients"}
+    # H-224: die Auskunft fuehrt Hinweise auch fuer die Inventar-Sektionen
+    # (payload); RETENTION_NOTES selbst bleibt als CH-Paket-Konstante unveraendert.
+    retention_keys = set(payload["retention_notes"].keys()) - {"clients"}
+    assert set(RETENTION_NOTES) <= set(payload["retention_notes"])
     missing = section_keys - retention_keys
     assert not missing, f"Sektionen ohne Retention-Note: {missing}"
 

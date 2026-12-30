@@ -28,7 +28,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from services.mortality.bfs import BFS_2020_2022
+from services.mortality.bfs import BFS_PERIOD_TABLE
 from services.valuation_clock import bound_valuation_date
 
 
@@ -86,7 +86,7 @@ def _couple_client():
 def _oracle_survival(age: int, sex: str, t: int) -> float:
     s = 1.0
     for k in range(t):
-        s *= 1.0 - float(BFS_2020_2022.qx(age + k, sex))
+        s *= 1.0 - float(BFS_PERIOD_TABLE.qx(age + k, sex))
     return s
 
 
@@ -139,7 +139,7 @@ def test_last_survivor_combination_formula():
 
 @pytest.mark.parametrize(
     "sex,expected_p80,legacy_median",
-    [("M", 26, 20), ("F", 29, 23)],
+    [("M", 28, 21), ("F", 29, 24)],  # H-310: BFS 2025 (Naeherung: M 26/20, F 29/23)
 )
 def test_feature_on_single_uses_p80_instead_of_median(sex, expected_p80, legacy_median):
     from services.mortality.horizon import expected_death_year_offset_from_mandate
@@ -193,16 +193,18 @@ def test_feature_on_couple_matches_independent_oracle(partner_age, partner_sex):
     )
 
 
-def test_feature_off_couple_keeps_legacy_max_of_medians():
+def test_feature_off_couple_uses_last_survivor_median():
     from services.mortality.horizon import expected_death_year_offset_from_mandate
 
     mandate = _mandate(client=_couple_client(), use_mortality_simulation=0)
-    # Legacy-Semantik (explizit uebergebener client): max(20, 24) = 24
+    # Codex-Auflage #1135 (explizit uebergebener client): Median des letzten
+    # Ueberlebenden = 28, vorher max der Einzelmediane max(21, 26) = 26
+    # (H-310, BFS 2025; mit der Naeherung 27 bzw. max(20, 24)).
     assert expected_death_year_offset_from_mandate(
         mandate, client=mandate.client
-    ) == 24
+    ) == _oracle_quantile_offset([(66, "M"), (64, "F")], threshold=0.50) == 28
     # Legacy ohne client-Argument: Partner wird (wie bisher) nicht gelesen
-    assert expected_death_year_offset_from_mandate(mandate) == 20
+    assert expected_death_year_offset_from_mandate(mandate) == 21
 
 
 def test_manual_override_still_wins_with_feature_on():
@@ -266,7 +268,7 @@ def test_simulation_horizon_extends_to_p80_last_survivor_when_feature_on():
     off = _simulation_horizon_years(
         {}, [], _mandate(use_mortality_simulation=0, **common)
     )
-    assert off == 24 + 1  # legacy: max der Mediane (inkl. Partner) + 1
+    assert off == 28 + 1  # #1135: Median letzter Ueberlebender (inkl. Partner) + 1 (H-310: BFS 2025)
     assert on == 32 + 1   # P80 last survivor + 1
 
 
@@ -280,7 +282,7 @@ def test_note_mentions_last_survivor_for_couple():
     note = mortality_planning_horizon_note(_mandate(client=_couple_client()))
     assert note is not None
     assert "80" in note and "Letztversterbend" in note
-    assert "Unabhaengigkeit" in note
+    assert "Unabhängigkeit" in note  # H-318c P2-3: Kundentext mit Umlauten
 
 
 def test_note_flags_single_person_when_partner_data_incomplete():
@@ -291,7 +293,7 @@ def test_note_flags_single_person_when_partner_data_incomplete():
 
     client = _client(partner_first_name="Anna", partner_salutation="Frau")
     mandate = _mandate(client=client)
-    assert expected_death_year_offset_from_mandate(mandate) == 26
+    assert expected_death_year_offset_from_mandate(mandate) == 28  # H-310: BFS 2025 (Naeherung 26)
     note = mortality_planning_horizon_note(mandate)
     assert "Einzelperson" in note and "Partner" in note
 

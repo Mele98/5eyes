@@ -22,3 +22,6 @@ package-lock.json -text
 
 # Generierte API-Typen (U-1): im PR-Diff eingeklappt, nie von Hand editieren
 ares-desktop/frontend/reporting/src/api/generated/openapi.ts linguist-generated=true
+
+# H-317b: amtliche Rohdatei (SNB) byte-genau, Pruefsumme gepinnt (core/snb_fx_reference.py)
+ares-backend/scripts/reference_data/*.csv -text

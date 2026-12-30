@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 
 from models.profiling import RiskAssessmentAnswer
 from services.risk_scoring import HORIZON_YEARS, canonicalize_horizon_label, compute_scores
+from tests.monolith_source import read_monolith_bundle  # H3/I-04: inkl. ausgelagerter Teile
 
 
 CURRENT_RISK_SCHEMA_MARKERS = {
@@ -103,21 +104,17 @@ import re as _re
 from pathlib import Path as _Path
 
 _REPO_ROOT = _Path(__file__).resolve().parents[2]
-# Strukturbasiert (neuer Desktop-Pfad zuerst, sonst der bisherige Monolith).
-MONOLITH_PATH = next(
-    p for p in [_REPO_ROOT / "ares-desktop" / "frontend" / "ares.html",
-                *sorted(_REPO_ROOT.glob("ares-desktop/frontend/ares.html"))]
-    if p.is_file()
-)
+# N-875-06: Monolith wird nur noch ueber read_monolith_bundle() gelesen
+# (ares.html + ausgelagerte Teile); kein eigener Pfad-/Glob-Leser mehr.
 _OPTION_GROUPS = ("rf-income", "rf-oblig", "rf-wealth", "rf-savings", "rf-horizon", "q9", "q10", "q11")
 
 
 def monolith_risk_questionnaire() -> dict:
-    src = MONOLITH_PATH.read_text(encoding="utf-8")
+    src = read_monolith_bundle()
     options = {}
     for group in _OPTION_GROUPS:
         found = _re.findall(
-            r"<div class=\"qopt\" onclick=\"sq\(this,'" + _re.escape(group)
+            r"<div class=\"qopt\" x-click=\"sq\(this,'" + _re.escape(group)
             + r"'\)\"><div class=\"qrad\"></div><span class=\"qtxt\">(.*?)</span></div>",
             src,
         )
@@ -125,7 +122,7 @@ def monolith_risk_questionnaire() -> dict:
         options[group] = [_html.unescape(text).strip() for text in found]
     sources = [
         _html.unescape(text).strip()
-        for text in _re.findall(r"<div class=\"qcb\" onclick=\"[^\"]*\"><div class=\"qbox\"></div>(.*?)</div>", src)
+        for text in _re.findall(r"<div class=\"qcb\" x-click=\"[^\"]*\"><div class=\"qbox\"></div>(.*?)</div>", src)
     ]
     points = {}
     for name in ("RISK_INCOME_POINTS", "RISK_OBLIGATIONS_POINTS", "RISK_WEALTH_POINTS", "RISK_SAVINGS_POINTS"):
