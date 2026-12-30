@@ -24,7 +24,7 @@ from core.fee_agreement import (
     FEE_ORIGIN_AGREED_MANDATE,
     FEE_ORIGIN_FIRM_POLICY,
     FEE_ORIGIN_UNDOCUMENTED,
-    recommendation_run_fee_origin,
+    RUN_FEE_SOURCE_MANDATE,
     TENANT_VAT_SQL,
     FeeAgreementInvalid,
     fee_agreement_gaps,
@@ -76,7 +76,7 @@ from services.backtest_year_coverage import partial_years as coverage_partial_ye
 from services.backtest_year_coverage import series_year_ends
 from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
 from services.recommendation_run_resolver import resolve_current_recommendation_run
-from services.portfolio_engine_payload import strategy_basis_origin_for  # fee6b: eine Lesestelle mit der Prognose
+from services.portfolio_engine_payload import mandate_fee_agreement_by_id, run_fee_origin_for, strategy_basis_origin_for  # fee6b / PK-33: eine Lesestelle mit der Prognose
 
 
 BUCKETS = ("equities", "bonds", "real_estate", "alternatives", "liquidity")
@@ -1572,7 +1572,7 @@ def resolve_fee_terms(
         if run is not None:
             # fee6d: Herkunft am Lauf belegt (core.fee_agreement.run_fee_origin),
             # nie aus dem Lauf allein geraten.
-            source = _RUN_SOURCES[recommendation_run_fee_origin(run, getattr(mandate, "id", None))]
+            source = _RUN_SOURCES[run_fee_origin_for(db, run, getattr(mandate, "id", None))]  # PK-33: Mandatsbeleg nur mit Datensatz
             raw = getattr(run, "fee_assumptions_json", None)
             if not raw:
                 policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.id == run.policy_id).first()
@@ -1671,9 +1671,14 @@ def _strategy_basis_terms(db: Session, target_allocation_id: Any) -> tuple[list 
     if isinstance(basis.get("fee_schedule"), Mapping) or basis.get("reason_code") == "FEE_SCHEDULE_CURRENCY_MISMATCH":
         # H-324 P1-1 (b): gespeichert ist der Ersatzsatz der Prognose; der
         # Backtest rechnet die Staffel selbst -- aus der Policy-Fassung der
-        # Strategie, nur wenn sie die gespeicherte Vereinbarung ist (Pruefwert).
-        policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.id == getattr(ta, "policy_id", None)).first()
-        raw = getattr(policy, "fee_model_json", None)
+        # Strategie bzw. (PK-33) der Mandatsvereinbarung, auf die die Basis
+        # zeigt, nur wenn sie die gespeicherte Vereinbarung ist (Pruefwert).
+        ref = basis.get("agreement_record")
+        if source == FEE_SOURCE_STRATEGY_BASIS_MANDATE and isinstance(ref, Mapping) and ref.get("kind") == RUN_FEE_SOURCE_MANDATE:
+            raw = (mandate_fee_agreement_by_id(db, ref.get("id")) or {}).get("fee_model_json")  # PK-33: Staffel der Mandatsvereinbarung
+        else:
+            policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.id == getattr(ta, "policy_id", None)).first()
+            raw = getattr(policy, "fee_model_json", None)
         schedule = _schedule_agreement(raw)
         canonical = fee_model_json_from_agreement(schedule) if schedule is not None else None
         if canonical is None or _sha256(canonical) != basis.get("fee_agreement_sha256"):

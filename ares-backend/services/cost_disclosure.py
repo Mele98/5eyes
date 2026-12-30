@@ -29,9 +29,12 @@ from core.fee_agreement import (  # R-00c: eine MWST-Quelle fuer Kostenausweis u
     FEE_SCHEDULE_CURRENCY_MISMATCH,
     FORECAST_TRANSACTION_KEYS,
     FeeScheduleInvalid,
+    MANDATE_FEE_AGREEMENT_BY_ID_SQL,
     TENANT_VAT_SQL,
+    mandate_fee_agreement_record,
     normalize_fee_schedule,
     recommendation_run_fee_origin,
+    run_fee_origin_record_id,
     schedule_currency,
     tenant_vat_from_row,
     tenant_vat_id,
@@ -515,7 +518,7 @@ def build_cost_disclosure(
     # bereits ausgehaendigten Dokuments.
     frozen, snapshot_reason = load_frozen_cost_disclosure(best_run)
     if frozen is not None:
-        return with_fee_origin_scope(with_cost_display_amounts(frozen), best_run, mandate.id)
+        return with_fee_origin_scope(with_cost_display_amounts(frozen), best_run, mandate.id, db)
     if snapshot_reason is not None:
         # Snapshot vorhanden, aber unbrauchbar (kaputtes JSON oder Hash
         # passt nicht zum Inhalt). Hier NICHT live weiterrechnen: der Lauf
@@ -561,17 +564,24 @@ def build_cost_disclosure(
                 "ausgewiesenen abweichen -- für einen belegbaren Ausweis die "
                 "Strategie neu berechnen und finalisieren."
             )
-    return with_fee_origin_scope(with_cost_display_amounts(live), best_run, mandate.id)
+    return with_fee_origin_scope(with_cost_display_amounts(live), best_run, mandate.id, db)
 
 
-def with_fee_origin_scope(payload: dict, run: Any, mandate_id: Any) -> dict:
+def with_fee_origin_scope(payload: dict, run: Any, mandate_id: Any, db: Session | None = None) -> dict:
     """fee6d: belegte Herkunft der Gebuehren des Laufs und der Umfangsatz
     daraus (core.fee_agreement.recommendation_run_fee_origin ->
     core.customer_terms.cost_scope_included). Abgeleitet beim Lesen, nie Teil
-    des eingefrorenen Nachweises (Hash und Zahlen unveraendert)."""
+    des eingefrorenen Nachweises (Hash und Zahlen unveraendert). PK-33: ein
+    Mandatsbeleg zaehlt nur mit dem Datensatz, auf den er zeigt (dieselbe
+    Abfrage wie Engine und Backtest)."""
     if payload.get("data_pending"):
         return payload
-    origin = recommendation_run_fee_origin(run, mandate_id)
+    record_id = run_fee_origin_record_id(getattr(run, "fee_origin_json", None))
+    record = None
+    if record_id and db is not None:
+        record = mandate_fee_agreement_record(
+            db.execute(_sql_text(MANDATE_FEE_AGREEMENT_BY_ID_SQL), {"id": record_id}).mappings().first())
+    origin = recommendation_run_fee_origin(run, mandate_id, record)
     payload["fee_origin"] = origin
     payload["scope_included"] = cost_scope_included(origin)
     return payload

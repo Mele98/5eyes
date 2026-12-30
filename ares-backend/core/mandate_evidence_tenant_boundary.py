@@ -57,6 +57,8 @@ MANDATE_BOUND_TENANT_TABLES: tuple[str, ...] = MANDATE_EVIDENCE_TENANT_TABLES + 
     "w033_client_declarations",
     # L2c (H-192): Berichtsnotiz-Versionen, PG-Guard in Alembic e2b7c4d9a1f3.
     "mandate_report_note_versions",
+    # PK-33 (H-361): Gebuehrenvereinbarung je Mandat, PG-Guard in Alembic b4e7d2a9c6f1.
+    "mandate_fee_agreements",
 )
 # Tables bound to a recommendation run (guard: tenant of the run's mandate).
 RUN_BOUND_TENANT_TABLES: tuple[str, ...] = ("product_eligibility_overrides",)

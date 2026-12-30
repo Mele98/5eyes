@@ -122,6 +122,7 @@
       "frontend/fund-universe-admin.js",
       "frontend/backtest-view.js",
       "frontend/side-fees.js",
+      "frontend/mandate-fee-agreement.js",
       "frontend/depot-check-kennzahlen.js",
       "frontend/local-time.js",
       "frontend/user-messages.js",

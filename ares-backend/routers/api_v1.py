@@ -35,6 +35,9 @@ from services import dual_control
 from services.market_data import daily_series_discard  # noqa: F401 - registriert die Vier-Augen-Aktion (H-328 P2-5)
 from services import integration_kernel as kernel
 from services.auth import get_current_user, require_admin
+# PK-33: Gebuehrenvereinbarung je Mandat (Menschen-Schnittstelle, nicht /api/v1);
+# hier gebuendelt wie admin_router, main bindet beide ein.
+from routers.mandate_fee_agreements import router as mandate_fee_agreement_router  # noqa: F401
 from services.machine_auth import MachinePrincipal, machine_principal, require_machine_scope
 
 PROBLEM_MEDIA = "application/problem+json"

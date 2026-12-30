@@ -792,6 +792,13 @@ def strategy_cost_basis_origin(basis: Any, *, mandate_id: Any, mandate_record: A
         and mandate_record.get("origin") == FEE_ORIGIN_AGREED_MANDATE
     ):
         return FEE_ORIGIN_AGREED_MANDATE
+    if (  # PK-33: die Basis zeigt direkt auf die freigegebene Vereinbarung des Mandats
+        mandate and isinstance(ref, Mapping) and ref.get("kind") == RUN_FEE_SOURCE_MANDATE
+        and str(ref.get("mandate_id") or "") == mandate
+        and mandate_agreement_backs(mandate_record, record_id=ref.get("id"), mandate_id=mandate, sha=sha,
+                                    record_sha256=ref.get("record_sha256"))
+    ):
+        return FEE_ORIGIN_AGREED_MANDATE
     if agreement_record_sha256(policy_fee_model_json) == sha:
         return FEE_ORIGIN_FIRM_POLICY
     return FEE_ORIGIN_UNDOCUMENTED
@@ -818,9 +825,11 @@ RUN_FEE_ORIGIN_VERSION = 1
 
 
 def run_fee_origin_evidence(kind: str, source_id: Any, fee_model_json: Any, *, version: Any = None,
-                            mandate_id: Any = None) -> str | None:
+                            mandate_id: Any = None, record_sha256: Any = None) -> str | None:
     """Beleg zum Schreiben des Laufs (kanonisches JSON); ohne gueltige
-    Vereinbarung oder Kennung None (der Lauf bleibt «nicht dokumentiert»)."""
+    Vereinbarung oder Kennung None (der Lauf bleibt «nicht dokumentiert»).
+    PK-33: beim Mandat zusaetzlich der Pruefwert des Datensatzes
+    (``record_sha256``, Pflicht)."""
     sha = agreement_record_sha256(fee_model_json)
     if kind not in (RUN_FEE_SOURCE_POLICY, RUN_FEE_SOURCE_MANDATE) or not sha or not str(source_id or ""):
         return None
@@ -828,16 +837,32 @@ def run_fee_origin_evidence(kind: str, source_id: Any, fee_model_json: Any, *, v
     if version is not None:
         body["version"] = int(version)
     if kind == RUN_FEE_SOURCE_MANDATE:
-        if not str(mandate_id or ""):
+        if not str(mandate_id or "") or not _is_sha256_hex(record_sha256):
             return None
         body["mandate_id"] = str(mandate_id)
+        body["record_sha256"] = str(record_sha256)
     return json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 
 
+def run_fee_origin_record_id(evidence_json: Any) -> str | None:
+    """PK-33: Kennung der Mandatsvereinbarung, auf die der Beleg eines Laufs
+    zeigt (der Aufrufer liest genau diesen Datensatz), sonst None."""
+    try:
+        ev = json.loads(evidence_json) if isinstance(evidence_json, str) and evidence_json else None
+    except ValueError:
+        return None
+    if isinstance(ev, Mapping) and ev.get("kind") == RUN_FEE_SOURCE_MANDATE and str(ev.get("id") or ""):
+        return str(ev["id"])
+    return None
+
+
 def run_fee_origin(evidence_json: Any, fee_model_json: Any, *, run_mandate_id: Any, run_policy_id: Any,
-                   mandate_id: Any) -> str:
+                   mandate_id: Any, mandate_agreement: Any = None) -> str:
     """Herkunft der Gebuehren eines Laufs (siehe oben); ``fee_model_json`` =
-    die eigene Vereinbarung des Laufs (``fee_assumptions_json``)."""
+    die eigene Vereinbarung des Laufs (``fee_assumptions_json``).
+    ``mandate_agreement`` (PK-33): der Datensatz, auf den ein Mandatsbeleg
+    zeigt (``mandate_fee_agreement_record``), vom Aufrufer gelesen; ohne ihn
+    belegt ein Mandatsbeleg nichts."""
     try:
         ev = json.loads(evidence_json) if isinstance(evidence_json, str) and evidence_json else None
     except ValueError:
@@ -853,7 +878,9 @@ def run_fee_origin(evidence_json: Any, fee_model_json: Any, *, run_mandate_id: A
         return FEE_ORIGIN_UNDOCUMENTED
     mandate = str(mandate_id or "")
     if ev.get("kind") == RUN_FEE_SOURCE_MANDATE:
-        if mandate and str(ev.get("mandate_id") or "") == mandate == str(run_mandate_id or ""):
+        if mandate and str(ev.get("mandate_id") or "") == mandate == str(run_mandate_id or "") \
+                and mandate_agreement_backs(mandate_agreement, record_id=ev["id"], mandate_id=mandate, sha=sha,
+                                            record_sha256=ev.get("record_sha256")):
             return FEE_ORIGIN_AGREED_MANDATE
         return FEE_ORIGIN_UNDOCUMENTED
     if ev.get("kind") == RUN_FEE_SOURCE_POLICY and str(ev["id"]) == str(run_policy_id or ""):
@@ -861,13 +888,202 @@ def run_fee_origin(evidence_json: Any, fee_model_json: Any, *, run_mandate_id: A
     return FEE_ORIGIN_UNDOCUMENTED
 
 
-def recommendation_run_fee_origin(run: Any, mandate_id: Any) -> str:
+def recommendation_run_fee_origin(run: Any, mandate_id: Any, mandate_agreement: Any = None) -> str:
     """``run_fee_origin`` fuer eine Lauf-Zeile (Attribute wie
     ``models.review.RecommendationRun``); eine Stelle fuer Backtest,
-    Kostenausweis und die Strategie-Kostenbasis."""
+    Kostenausweis und die Strategie-Kostenbasis. ``mandate_agreement``: der
+    Datensatz zu ``run_fee_origin_record_id(run.fee_origin_json)``."""
     return run_fee_origin(getattr(run, "fee_origin_json", None), getattr(run, "fee_assumptions_json", None),
                           run_mandate_id=getattr(run, "mandate_id", None),
-                          run_policy_id=getattr(run, "policy_id", None), mandate_id=mandate_id)
+                          run_policy_id=getattr(run, "policy_id", None), mandate_id=mandate_id,
+                          mandate_agreement=mandate_agreement)
+
+
+# ---------------------------------------------------------------------------
+# PK-33 (H-361, 30.12.): Gebuehrenvereinbarung JE MANDAT als Rechengrundlage.
+# ---------------------------------------------------------------------------
+# Ares erfasst die mit dem Kunden vereinbarten Konditionen (kein Vertrag, keine
+# Vorlage): Tabelle ``mandate_fee_agreements`` (models.mandates), versioniert,
+# Vier-Augen-Freigabe, unveraenderlich nach der Freigabe. Die Konditionen
+# stehen in derselben kanonischen Form wie die Firmenvorgabe
+# (``fee_model_json``: Saetze, «nicht anwendbar», Staffel mit Mindest- und
+# Pauschalgebuehr); dieselbe Rechnung (core.fee_schedule) gilt.
+#
+# Herkunft «gemäss Vereinbarung» nur, wenn der gelesene Datensatz
+# * zum Mandat gehoert, freigegeben ist und seinen Pruefwert traegt (der
+#   Pruefwert ueber den kanonischen Inhalt wird beim Lesen neu gerechnet),
+# * dieselbe Vereinbarung traegt wie Lauf bzw. Kostenbasis (Pruefwert der
+#   kanonischen Vereinbarung) und
+# * der Beleg genau auf diesen Datensatz und Inhalt zeigt.
+# Sonst «Herkunft nicht dokumentiert». Welche Vereinbarung an einem Stichtag
+# gilt, entscheidet ``select_active_mandate_agreement``; gilt keine, rechnet
+# Ares mit der Firmenvorgabe und benennt das.
+MANDATE_AGREEMENT_FORMAT_VERSION = 1
+MANDATE_AGREEMENT_PENDING = "pending_approval"
+MANDATE_AGREEMENT_APPROVED = "approved"
+MANDATE_AGREEMENT_REJECTED = "rejected"
+MANDATE_AGREEMENT_WITHDRAWN = "withdrawn"
+MANDATE_AGREEMENT_STATUSES = (MANDATE_AGREEMENT_PENDING, MANDATE_AGREEMENT_APPROVED,
+                              MANDATE_AGREEMENT_REJECTED, MANDATE_AGREEMENT_WITHDRAWN)
+# MWST-Behandlung der vereinbarten Saetze. Ares rechnet die MWST aus der
+# Firmeneinstellung (wie Kostenausweis und Prognose); die Vereinbarung muss
+# dazu passen, sonst gilt sie nicht (``mandate_agreement_vat_conflict``).
+MANDATE_VAT_PLUS = "plus_vat"
+MANDATE_VAT_NONE = "no_vat"
+MANDATE_VAT_TREATMENTS = (MANDATE_VAT_PLUS, MANDATE_VAT_NONE)
+MANDATE_BILLING_FREQUENCIES = ("monthly", "quarterly", "semiannual", "annual")
+MANDATE_EVIDENCE_KINDS = ("signed_agreement", "meeting_minutes")
+# Inhalt, ueber den der Pruefwert laeuft (Reihenfolge = Spalten der Tabelle).
+MANDATE_AGREEMENT_CONTENT_FIELDS = (
+    "tenant_id", "mandate_id", "client_id", "version", "supersedes_id", "valid_from", "valid_until",
+    "fee_model_json", "vat_treatment", "billing_frequency", "evidence_kind", "evidence_date",
+    "evidence_reference", "evidence_document_sha256", "created_by", "created_at",
+)
+MANDATE_AGREEMENT_COLUMNS = (
+    "id",
+    "status",
+    "content_sha256",
+    "decided_by",
+    "decided_at",
+    "decision_reason",
+    "tenant_id",
+    "mandate_id",
+    "client_id",
+    "version",
+    "supersedes_id",
+    "valid_from",
+    "valid_until",
+    "fee_model_json",
+    "vat_treatment",
+    "billing_frequency",
+    "evidence_kind",
+    "evidence_date",
+    "evidence_reference",
+    "evidence_document_sha256",
+    "created_by",
+    "created_at",
+)
+# Eine Abfrage fuer alle Leser (Engine, Backtest, Kostenausweis, Maske); unter
+# PostgreSQL-RLS sieht sie nur den Mandanten der Sitzung.
+MANDATE_FEE_AGREEMENTS_SQL = (
+    "SELECT id, status, content_sha256, decided_by, decided_at, decision_reason, tenant_id, "
+    "mandate_id, client_id, version, supersedes_id, valid_from, valid_until, fee_model_json, "
+    "vat_treatment, billing_frequency, evidence_kind, evidence_date, evidence_reference, "
+    "evidence_document_sha256, created_by, created_at FROM mandate_fee_agreements "
+    "WHERE mandate_id = :m ORDER BY version"
+)
+MANDATE_FEE_AGREEMENT_BY_ID_SQL = (
+    "SELECT id, status, content_sha256, decided_by, decided_at, decision_reason, tenant_id, "
+    "mandate_id, client_id, version, supersedes_id, valid_from, valid_until, fee_model_json, "
+    "vat_treatment, billing_frequency, evidence_kind, evidence_date, evidence_reference, "
+    "evidence_document_sha256, created_by, created_at FROM mandate_fee_agreements "
+    "WHERE id = :id"
+)
+# Grund, warum am Stichtag keine Vereinbarung gilt (Text: core.customer_terms).
+MANDATE_AGREEMENT_NONE = "none_recorded"
+MANDATE_AGREEMENT_NOT_YET_VALID = "not_yet_valid"
+MANDATE_AGREEMENT_EXPIRED = "expired"
+MANDATE_AGREEMENT_CONFLICT = "ambiguous"
+MANDATE_AGREEMENT_VAT_CONFLICT = "vat_treatment_conflict"
+MANDATE_AGREEMENT_SOURCE = "mandate_fee_agreements.fee_model_json"
+
+
+def _is_sha256_hex(value: Any) -> bool:
+    return isinstance(value, str) and len(value) == 64 and all(ch in "0123456789abcdef" for ch in value)
+
+
+def mandate_agreement_content_sha256(fields: Mapping[str, Any]) -> str:
+    """Pruefwert ueber den kanonischen Inhalt einer Mandatsvereinbarung
+    (sortiertes JSON der ``MANDATE_AGREEMENT_CONTENT_FIELDS``, Version 1)."""
+    body = {"v": MANDATE_AGREEMENT_FORMAT_VERSION}
+    for key in MANDATE_AGREEMENT_CONTENT_FIELDS:
+        value = fields.get(key)
+        body[key] = int(value) if key == "version" and value is not None else (None if value is None else str(value))
+    raw = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def mandate_fee_agreement_record(row: Any) -> dict[str, Any] | None:
+    """Gelesene Zeile (Mapping der ``MANDATE_AGREEMENT_COLUMNS``) als Datensatz
+    mit ``content_ok`` (Pruefwert neu gerechnet = gespeichert) und
+    ``fee_agreement_sha256`` (Pruefwert der kanonischen Vereinbarung)."""
+    if row is None:
+        return None
+    data = {key: row[key] for key in MANDATE_AGREEMENT_COLUMNS}
+    stored = data.get("content_sha256")
+    data["content_ok"] = _is_sha256_hex(stored) and mandate_agreement_content_sha256(data) == stored
+    data["fee_agreement_sha256"] = agreement_record_sha256(data.get("fee_model_json"))
+    return data
+
+
+def mandate_agreement_backs(record: Any, *, record_id: Any, mandate_id: Any, sha: Any,
+                            record_sha256: Any = None) -> bool:
+    """Belegt ``record`` die Vereinbarung ``sha`` dieses Mandats? Freigegeben,
+    Inhalt unversehrt, gleiche Kennung, gleiches Mandat, gleiche Vereinbarung
+    und gleicher Inhalt (Pruefwert des Datensatzes im Beleg, Pflicht)."""
+    return (
+        isinstance(record, Mapping) and bool(str(record_id or "")) and bool(str(mandate_id or ""))
+        and str(record.get("id") or "") == str(record_id)
+        and str(record.get("mandate_id") or "") == str(mandate_id)
+        and record.get("status") == MANDATE_AGREEMENT_APPROVED
+        and record.get("content_ok") is True
+        and isinstance(sha, str) and bool(sha) and record.get("fee_agreement_sha256") == sha
+        and _is_sha256_hex(record_sha256) and record_sha256 == record.get("content_sha256")
+    )
+
+
+def mandate_agreement_valid_on(record: Mapping[str, Any], day: str) -> bool:
+    """Gueltigkeit ``valid_from <= day <= valid_until`` (inklusiv, ISO-Daten;
+    ohne Ende offen)."""
+    start, end = str(record.get("valid_from") or ""), record.get("valid_until")
+    return bool(start) and start <= day and (end is None or day <= str(end))
+
+
+def select_active_mandate_agreement(records: Any, day: str) -> tuple[dict[str, Any] | None, str]:
+    """Die am Stichtag ``day`` (ISO) geltende Vereinbarung und der Grund.
+
+    Gilt: freigegeben, Inhalt unversehrt, ``day`` im Gueltigkeitsbereich und
+    nicht durch eine freigegebene Nachfolgefassung abgeloest, deren Beginn
+    ``<= day`` liegt (eine Aenderung erzeugt eine neue Fassung mit
+    ``supersedes_id``; die alte bleibt unveraendert). Mehr als eine Kandidatin
+    -> keine (fail-closed, ``ambiguous``). Ohne Kandidatin: Grund
+    ``not_yet_valid`` / ``expired`` (es gibt freigegebene, aber nicht am
+    Stichtag) bzw. ``none_recorded``."""
+    approved = [r for r in (records or ()) if isinstance(r, Mapping)
+                and r.get("status") == MANDATE_AGREEMENT_APPROVED and r.get("content_ok") is True]
+    successors: dict[str, list[str]] = {}
+    for r in approved:
+        if r.get("supersedes_id"):
+            successors.setdefault(str(r["supersedes_id"]), []).append(str(r.get("valid_from") or ""))
+    active = [r for r in approved if mandate_agreement_valid_on(r, day)
+              and not any(start and start <= day for start in successors.get(str(r.get("id")), []))]
+    if len(active) == 1:
+        return dict(active[0]), "active"
+    if len(active) > 1:
+        return None, MANDATE_AGREEMENT_CONFLICT
+    if not approved:
+        return None, MANDATE_AGREEMENT_NONE
+    if any(str(r.get("valid_from") or "") > day for r in approved):
+        return None, MANDATE_AGREEMENT_NOT_YET_VALID
+    return None, MANDATE_AGREEMENT_EXPIRED
+
+
+def mandate_agreement_vat_conflict(record: Mapping[str, Any], vat_status: str) -> bool:
+    """MWST-Behandlung der Vereinbarung passt nicht zur Firmeneinstellung:
+    «zzgl. MWST» bei einer nicht steuerpflichtigen Firma bzw. «ohne MWST» bei
+    einer steuerpflichtigen (``vat_status`` wie ``vat_status_and_rate``)."""
+    treatment = record.get("vat_treatment")
+    if treatment == MANDATE_VAT_PLUS:
+        return vat_status == FORECAST_VAT_NOT_LIABLE
+    if treatment == MANDATE_VAT_NONE:
+        return vat_status != FORECAST_VAT_NOT_LIABLE
+    return True
+
+
+def mandate_agreement_reference(record: Mapping[str, Any]) -> dict[str, Any]:
+    """Verweis der Kostenbasis auf den Datensatz (``agreement_record``)."""
+    return {"kind": RUN_FEE_SOURCE_MANDATE, "id": str(record["id"]), "mandate_id": str(record["mandate_id"]),
+            "version": int(record["version"]), "record_sha256": str(record["content_sha256"])}
 
 
 def with_strategy_basis_origin(basis: Any, origin: str) -> dict[str, Any]:
@@ -1868,4 +2084,33 @@ __all__ = [
     "schedule_currency_mismatch",
     "FeeScheduleInvalid",
     "parse_fee_model_json",
+    "MANDATE_AGREEMENT_FORMAT_VERSION",
+    "MANDATE_AGREEMENT_PENDING",
+    "MANDATE_AGREEMENT_APPROVED",
+    "MANDATE_AGREEMENT_REJECTED",
+    "MANDATE_AGREEMENT_WITHDRAWN",
+    "MANDATE_AGREEMENT_STATUSES",
+    "MANDATE_VAT_PLUS",
+    "MANDATE_VAT_NONE",
+    "MANDATE_VAT_TREATMENTS",
+    "MANDATE_BILLING_FREQUENCIES",
+    "MANDATE_EVIDENCE_KINDS",
+    "MANDATE_AGREEMENT_CONTENT_FIELDS",
+    "MANDATE_AGREEMENT_COLUMNS",
+    "MANDATE_FEE_AGREEMENTS_SQL",
+    "MANDATE_FEE_AGREEMENT_BY_ID_SQL",
+    "MANDATE_AGREEMENT_NONE",
+    "MANDATE_AGREEMENT_NOT_YET_VALID",
+    "MANDATE_AGREEMENT_EXPIRED",
+    "MANDATE_AGREEMENT_CONFLICT",
+    "MANDATE_AGREEMENT_VAT_CONFLICT",
+    "MANDATE_AGREEMENT_SOURCE",
+    "mandate_agreement_content_sha256",
+    "mandate_fee_agreement_record",
+    "mandate_agreement_backs",
+    "mandate_agreement_valid_on",
+    "select_active_mandate_agreement",
+    "mandate_agreement_vat_conflict",
+    "mandate_agreement_reference",
+    "run_fee_origin_record_id",
 ]

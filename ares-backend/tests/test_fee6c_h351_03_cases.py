@@ -24,6 +24,7 @@ import services.portfolio_engine as pe
 from models.allocation import OptimizerPolicy, TargetAllocation
 from models.mandates import Mandate
 from models.review import RecommendationRun
+from tests.pk33_support import add_agreement, mandate_evidence
 from tests.test_backtest_projection_gate import _BENCHMARK_QS, _seed_annual_returns
 from tests.test_h292_bt01_backtest_fx import _run, sf  # noqa: F401
 from tests.test_h318a_backtest_fee_basis import _pdf_data
@@ -113,8 +114,7 @@ def _superseded_run(SF, mid, fee_json) -> str:
         ta = s.query(TargetAllocation).filter(TargetAllocation.mandate_id == mid).one()
         s.add(RecommendationRun(id=run_id, mandate_id=mid, client_id=m.client_id, target_allocation_id="frueher",
                                 policy_id=ta.policy_id, run_type="t", fee_assumptions_json=fee_json,
-                                fee_origin_json=fa.run_fee_origin_evidence(fa.RUN_FEE_SOURCE_MANDATE, "v-1", fee_json,
-                                                                           mandate_id=mid),
+                                fee_origin_json=mandate_evidence(add_agreement(s, mid, fee_json)),  # PK-33
                                 result_status="Superseded", created_by=ta.set_by, created_at="2026-01-01",
                                 updated_at="2026-01-01"))
         s.commit()
@@ -207,11 +207,13 @@ def _http_case(SF, client, advisor, monkeypatch, origin) -> tuple[str, dict]:
         s.add(RecommendationRun(id=run_id, mandate_id=mid, client_id=m.client_id, target_allocation_id="frueher",
                                 policy_id=s.query(OptimizerPolicy).first().id, run_type="t",
                                 fee_assumptions_json=FEES, result_status="Superseded", created_by=advisor.id,
-                                fee_origin_json=fa.run_fee_origin_evidence(fa.RUN_FEE_SOURCE_MANDATE, "v-1", FEES,
-                                                                           mandate_id=mid),
+                                # PK-33: Beleg auf eine freigegebene Fassung nur im Mandatsfall
+                                # (eine geltende Fassung rechnet sonst selbst als Mandat)
+                                fee_origin_json=mandate_evidence(add_agreement(s, mid, FEES)) if origin == AGREED
+                                else None,
                                 created_at="2026-01-01", updated_at="2026-01-01"))
         s.commit()
-    write = pe.forecast_cost_basis_for_wealth
+    write = pe.mandate_forecast_cost_basis  # PK-33: die eine Schreibstelle der Kostenbasis
 
     def with_evidence(*args, **kwargs):
         basis = write(*args, **kwargs)
@@ -221,9 +223,9 @@ def _http_case(SF, client, advisor, monkeypatch, origin) -> tuple[str, dict]:
             basis["fee_agreement_sha256"] = "0" * 64
         return basis
 
-    monkeypatch.setattr(pe, "forecast_cost_basis_for_wealth", with_evidence)
+    monkeypatch.setattr(pe, "mandate_forecast_cost_basis", with_evidence)
     _generate(client, mid, {"stressMultiplier": "1.0"})
-    monkeypatch.setattr(pe, "forecast_cost_basis_for_wealth", write)
+    monkeypatch.setattr(pe, "mandate_forecast_cost_basis", write)
     resp = client.get(f"/mandates/{mid}/backtest/strategy?{_BENCHMARK_QS}")
     assert resp.status_code == 200, resp.text
     return mid, resp.json()

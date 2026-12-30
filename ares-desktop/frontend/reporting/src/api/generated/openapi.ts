@@ -3240,6 +3240,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/mandate-fee-agreements/terms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Texte der Maske (eine Quelle: customer_terms) */
+        get: operations["terms_mandate_fee_agreements_terms_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/mandates/{mandate_id}": {
         parameters: {
             query?: never;
@@ -3984,6 +4001,92 @@ export interface paths {
          */
         put: operations["put_external_holdings_mandates__mandate_id__external_holdings__wp_id__put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mandates/{mandate_id}/fee-agreements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fassungen der Gebührenvereinbarung des Mandats */
+        get: operations["list_agreements_mandates__mandate_id__fee_agreements_get"];
+        put?: never;
+        /** Neue Fassung erfassen (wartet auf die Vier-Augen-Freigabe) */
+        post: operations["create_agreement_mandates__mandate_id__fee_agreements_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mandates/{mandate_id}/fee-agreements/{agreement_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Eine Fassung */
+        get: operations["read_agreement_mandates__mandate_id__fee_agreements__agreement_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mandates/{mandate_id}/fee-agreements/{agreement_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Freigeben (Firmen-Admin, zweite Person) */
+        post: operations["approve_agreement_mandates__mandate_id__fee_agreements__agreement_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mandates/{mandate_id}/fee-agreements/{agreement_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ablehnen (Firmen-Admin, zweite Person, mit Begründung) */
+        post: operations["reject_agreement_mandates__mandate_id__fee_agreements__agreement_id__reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mandates/{mandate_id}/fee-agreements/{agreement_id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Offene Fassung zurückziehen */
+        post: operations["withdraw_agreement_mandates__mandate_id__fee_agreements__agreement_id__withdraw_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -24245,6 +24348,26 @@ export interface operations {
             };
         };
     };
+    terms_mandate_fee_agreements_terms_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, unknown>;
+                };
+            };
+        };
+    };
     get_mandate_mandates__mandate_id__get: {
         parameters: {
             query?: never;
@@ -25535,6 +25658,252 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExternalHoldingsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_agreements_mandates__mandate_id__fee_agreements_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mandate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, unknown>;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_agreement_mandates__mandate_id__fee_agreements_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mandate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    billing_frequency: "monthly" | "quarterly" | "semiannual" | "annual";
+                    evidence: {
+                        /** Format: date */
+                        date: string;
+                        document_sha256?: string | null;
+                        /** @enum {string} */
+                        kind: "signed_agreement" | "meeting_minutes";
+                        reference: string;
+                    };
+                    fees: {
+                        /** @description Satz in % p.a. als Text (z. B. «0.80»), «not_applicable» oder «schedule» (Staffel) */
+                        custody_fee_bps?: string | null;
+                        /** @description Satz in % p.a. als Text (z. B. «0.80»), «not_applicable» oder «schedule» (Staffel) */
+                        default_advisory_fee_bps?: string | null;
+                        /** @description Satz in % p.a. als Text (z. B. «0.80»), «not_applicable» oder «schedule» (Staffel) */
+                        entry_fee_bps?: string | null;
+                        /** @description Satz in % p.a. als Text (z. B. «0.80»), «not_applicable» oder «schedule» (Staffel) */
+                        management_fee_bps?: string | null;
+                        /** @description Satz in % p.a. als Text (z. B. «0.80»), «not_applicable» oder «schedule» (Staffel) */
+                        onboarding_fee_bps?: string | null;
+                        /** @description Satz in % p.a. als Text (z. B. «0.80»), «not_applicable» oder «schedule» (Staffel) */
+                        platform_fee_bps?: string | null;
+                    };
+                    schedule?: {
+                        flat_fee_chf?: string | null;
+                        minimum_fee_chf?: string | null;
+                        /** @enum {string} */
+                        mode?: "marginal" | "whole";
+                        tiers?: {
+                            rate_percent?: string;
+                            /** @description Obergrenze der Stufe in CHF; letzte Stufe leer */
+                            up_to_chf?: string | null;
+                        }[];
+                    } | null;
+                    supersedes_version?: number | null;
+                    /** Format: date */
+                    valid_from: string;
+                    /**
+                     * Format: date
+                     * @description inklusiv; leer = unbefristet
+                     */
+                    valid_until?: string | null;
+                    /** @enum {string} */
+                    vat_treatment: "plus_vat" | "no_vat";
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, unknown>;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_agreement_mandates__mandate_id__fee_agreements__agreement_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mandate_id: string;
+                agreement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, unknown>;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_agreement_mandates__mandate_id__fee_agreements__agreement_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mandate_id: string;
+                agreement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, unknown>;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reject_agreement_mandates__mandate_id__fee_agreements__agreement_id__reject_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mandate_id: string;
+                agreement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, unknown>;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    withdraw_agreement_mandates__mandate_id__fee_agreements__agreement_id__withdraw_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mandate_id: string;
+                agreement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, unknown>;
                 };
             };
             /** @description Validation Error */

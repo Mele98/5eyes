@@ -36,6 +36,7 @@ import core.customer_terms as ct
 import core.fee_agreement as fa
 from models.mandates import Mandate
 from models.review import RecommendationRun
+from tests.pk33_support import add_agreement, mandate_evidence
 from tests.test_h292_bt01_backtest_fx import _mandate, _run, sf  # noqa: F401
 from tests.test_h306_bt_rest import BAL, _firm_fee, _mandate_run, _notice, _years
 from tests.test_audit_z1_strategy_gates import (  # noqa: F401
@@ -54,15 +55,23 @@ SCOPE = {
 }
 
 
-def _origin(evidence, fees=FEES, *, run_mandate="m1", policy="p1", mandate="m1"):
-    return fa.run_fee_origin(evidence, fees, run_mandate_id=run_mandate, run_policy_id=policy, mandate_id=mandate)
+SHA_V1 = "a" * 64
+# PK-33: der gelesene Datensatz der Mandatsvereinbarung «v-1» (freigegeben, unversehrt).
+RECORD = {"id": "v-1", "mandate_id": "m1", "status": "approved", "content_ok": True, "content_sha256": SHA_V1,
+          "fee_agreement_sha256": fa.agreement_record_sha256(FEES)}
+
+
+def _origin(evidence, fees=FEES, *, run_mandate="m1", policy="p1", mandate="m1", record=RECORD):
+    return fa.run_fee_origin(evidence, fees, run_mandate_id=run_mandate, run_policy_id=policy, mandate_id=mandate,
+                             mandate_agreement=record)
 
 
 # --- die eine Entscheidung -------------------------------------------------------
 
 
 def test_run_origin_needs_recorded_evidence_of_this_mandate():
-    mandate_ev = fa.run_fee_origin_evidence(fa.RUN_FEE_SOURCE_MANDATE, "v-1", FEES, mandate_id="m1")
+    mandate_ev = fa.run_fee_origin_evidence(fa.RUN_FEE_SOURCE_MANDATE, "v-1", FEES, mandate_id="m1",
+                                            record_sha256=SHA_V1)
     policy_ev = fa.run_fee_origin_evidence(fa.RUN_FEE_SOURCE_POLICY, "p1", FEES, version=3)
     assert json.loads(policy_ev) == {"v": 1, "kind": "optimizer_policy", "id": "p1", "version": 3,
                                      "fee_agreement_sha256": fa.agreement_record_sha256(FEES)}
@@ -78,6 +87,15 @@ def test_run_origin_needs_recorded_evidence_of_this_mandate():
         "fremde Policy": _origin(policy_ev, policy="p2"),
         "unbekannte Art": _origin(policy_ev.replace("optimizer_policy", "x")),
         "unbekannte Fassung": _origin(policy_ev.replace('"v":1', '"v":2')),
+        # PK-33: ein Mandatsbeleg zaehlt nur mit seinem freigegebenen, unversehrten Datensatz.
+        "Datensatz fehlt": _origin(mandate_ev, record=None),
+        "Datensatz offen": _origin(mandate_ev, record=dict(RECORD, status="pending_approval")),
+        "Datensatz zurueckgezogen": _origin(mandate_ev, record=dict(RECORD, status="withdrawn")),
+        "Datensatz veraendert": _origin(mandate_ev, record=dict(RECORD, content_ok=False)),
+        "Datensatz fremdes Mandat": _origin(mandate_ev, record=dict(RECORD, mandate_id="m2")),
+        "Datensatz andere Kennung": _origin(mandate_ev, record=dict(RECORD, id="v-2")),
+        "Datensatz andere Vereinbarung": _origin(mandate_ev, record=dict(RECORD, fee_agreement_sha256="b" * 64)),
+        "Beleg anderer Inhalt": _origin(mandate_ev.replace(SHA_V1, "c" * 64)),
     }
     assert cases == dict.fromkeys(cases, UNDOC)
     # Lauf ohne eigene Vereinbarung liest die Policy des Laufs: Firmenvorgabe.
@@ -85,7 +103,8 @@ def test_run_origin_needs_recorded_evidence_of_this_mandate():
     # Ohne gueltige Vereinbarung oder Kennung entsteht kein Beleg.
     assert fa.run_fee_origin_evidence(fa.RUN_FEE_SOURCE_POLICY, "p1", None) is None
     assert fa.run_fee_origin_evidence(fa.RUN_FEE_SOURCE_POLICY, "", FEES) is None
-    assert fa.run_fee_origin_evidence(fa.RUN_FEE_SOURCE_MANDATE, "v-1", FEES) is None
+    assert fa.run_fee_origin_evidence(fa.RUN_FEE_SOURCE_MANDATE, "v-1", FEES, record_sha256=SHA_V1) is None
+    assert fa.run_fee_origin_evidence(fa.RUN_FEE_SOURCE_MANDATE, "v-1", FEES, mandate_id="m1") is None  # PK-33
 
 
 def test_strategy_basis_counts_a_run_only_with_its_own_mandate_origin():
@@ -207,8 +226,8 @@ def _set_evidence(session_factory, run_id, kind):  # noqa: F811
         run.fee_assumptions_json = db.get(OptimizerPolicy, run.policy_id).fee_model_json
         assert fa.agreement_record_sha256(run.fee_assumptions_json)
         run.fee_origin_json = {
-            "mandate": lambda: fa.run_fee_origin_evidence(fa.RUN_FEE_SOURCE_MANDATE, "v-1", run.fee_assumptions_json,
-                                                          mandate_id=run.mandate_id),
+            # PK-33: Beleg auf eine freigegebene Fassung dieses Mandats (echter Datensatz).
+            "mandate": lambda: mandate_evidence(add_agreement(db, run.mandate_id, run.fee_assumptions_json)),
             "policy": lambda: fa.run_fee_origin_evidence(fa.RUN_FEE_SOURCE_POLICY, run.policy_id,
                                                          run.fee_assumptions_json),
             None: lambda: None,

@@ -42,6 +42,9 @@ TENANT_DIRECT_TABLES: frozenset[str] = frozenset({
     "advice_rationales",
     # L2c (H-192): Berichtsnotiz-Versionen (append-only, Guard aus dem Mandat).
     "mandate_report_note_versions",
+    # PK-33 (H-361): Gebuehrenvereinbarung je Mandat (versioniert, Vier-Augen,
+    # unveraenderlich nach Freigabe), tenant_id NOT NULL mit INSERT-Guard aus dem Mandat.
+    "mandate_fee_agreements",
     "owner_content_approvals",
     "owner_content_versions",
     "w033_client_declarations",

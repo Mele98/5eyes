@@ -320,14 +320,15 @@ def _mandate_run(SF, mid, advisory, custody, status="Final", evidence="mandate")
     from models.allocation import TargetAllocation
     from models.clients import Client
     from models.review import RecommendationRun
+    from tests.pk33_support import add_agreement, mandate_evidence
 
     t = _dt.datetime.now(_dt.UTC).isoformat()
     fees = _json.dumps({"default_advisory_fee_bps": advisory, "custody_fee_bps": custody, "not_applicable": _NA})
     with SF() as s:
         m = s.get(Mandate, mid)
         ta = s.query(TargetAllocation).filter(TargetAllocation.mandate_id == mid).one()
-        origin = {"mandate": lambda: _fa.run_fee_origin_evidence(_fa.RUN_FEE_SOURCE_MANDATE, "vereinbarung-1", fees,
-                                                                 mandate_id=mid),
+        # PK-33: ein Mandatsbeleg zaehlt nur mit dem freigegebenen Datensatz, auf den er zeigt.
+        origin = {"mandate": lambda: mandate_evidence(add_agreement(s, mid, fees)),
                   "policy": lambda: _fa.run_fee_origin_evidence(_fa.RUN_FEE_SOURCE_POLICY, ta.policy_id, fees),
                   None: lambda: None}[evidence]()
         s.add(RecommendationRun(

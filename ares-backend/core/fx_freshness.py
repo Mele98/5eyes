@@ -217,6 +217,8 @@ FRESHNESS_CAUSE_TEXTS = {
     "building_blocks": "Hausmeinung geändert",
     "benchmark": "Hausmeinung geändert",
     "product_evidence": "Produktnachweis abgelaufen, widerrufen oder ersetzt",
+    # PK-33: services.mandate_fee_agreements.approve_agreement
+    "fee_agreement": "Gebührenvereinbarung des Mandats freigegeben – Kosten neu berechnen",
 }
 
 

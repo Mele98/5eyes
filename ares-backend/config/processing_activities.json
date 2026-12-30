@@ -183,6 +183,7 @@
         "sync_cases",
         "mandates",
         "contract_documents",
+        "mandate_fee_agreements",
         "client_information_deliveries",
         "client_representations",
         "onsite_signature_challenges",

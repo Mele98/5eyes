@@ -39,6 +39,7 @@ from models.mandates import Mandate  # noqa: E402
 from models.review import RecommendationRun  # noqa: E402
 from services.valuation_clock import bound_valuation_date  # noqa: E402
 from test_h292_bt01_backtest_fx import DE, _annual  # noqa: E402
+from tests.pk33_support import add_agreement, mandate_evidence  # noqa: E402
 
 from core.customer_terms import fee_origin as backtest_fee_origin  # noqa: E402
 from core.fee_agreement import (  # noqa: E402
@@ -108,12 +109,12 @@ def _channels(session_factory, monkeypatch, suffix, *, evidence=None, sha=None, 
             s.add(RecommendationRun(id=run_id, mandate_id=owner, client_id=m.client_id,
                                     target_allocation_id="frueher", policy_id=policy_id, run_type="t",
                                     fee_assumptions_json=FEES, result_status="Superseded",
-                                    # fee6d: der Lauf ist ein Vereinbarungsdatensatz seines Mandats
-                                    fee_origin_json=run_fee_origin_evidence(RUN_FEE_SOURCE_MANDATE, "v-1", FEES,
-                                                                            mandate_id=owner),
+                                    # fee6d / PK-33: der Lauf ist ein Vereinbarungsdatensatz seines
+                                    # Mandats (Beleg auf die freigegebene Fassung dieses Mandats)
+                                    fee_origin_json=mandate_evidence(add_agreement(s, owner, FEES)),
                                     created_by=advisor_id, created_at="2026-01-01", updated_at="2026-01-01"))
             s.commit()
-        write = engine.forecast_cost_basis_for_wealth
+        write = engine.mandate_forecast_cost_basis  # PK-33: die eine Schreibstelle der Kostenbasis
 
         def with_evidence(*args, **kwargs):
             basis = write(*args, **kwargs)
@@ -123,12 +124,12 @@ def _channels(session_factory, monkeypatch, suffix, *, evidence=None, sha=None, 
                 basis["fee_agreement_sha256"] = sha
             return basis
 
-        monkeypatch.setattr(engine, "forecast_cost_basis_for_wealth", with_evidence)
+        monkeypatch.setattr(engine, "mandate_forecast_cost_basis", with_evidence)
         with session_factory() as s:
             mandate = s.get(Mandate, mid)
             generate_target_allocation(s, mandate, advisor_id, preferences=None)
             s.commit()
-        monkeypatch.setattr(engine, "forecast_cost_basis_for_wealth", write)
+        monkeypatch.setattr(engine, "mandate_forecast_cost_basis", write)
         with session_factory() as s:
             mandate = s.get(Mandate, mid)
             ta, policy, assessment, cma = _require_strategy_decision_anchors(mandate, s)

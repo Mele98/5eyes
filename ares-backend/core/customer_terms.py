@@ -2885,3 +2885,157 @@ BACKTEST_FEE_SCHEDULE_INDEX_TEXT = (
     "Gebührenstaffel erfasst, aber ohne Startbetrag (indexierte Darstellung) nicht anwendbar: "
     "Backtest vor Gebühren."
 )
+
+
+# ---------------------------------------------------------------------------
+# PK-33 (H-361, 30.12.): Gebührenvereinbarung je Mandat -- Maske, Meldungen,
+# Stichtag. Ares erfasst vereinbarte Konditionen als Rechengrundlage; es
+# erstellt keinen Vertrag und keine Vorlage. Eine Quelle für Server und Maske
+# (``GET /mandate-fee-agreements/terms``); die Maske führt keine eigenen Texte.
+# ---------------------------------------------------------------------------
+MANDATE_FEE_AGREEMENT_LABELS = {
+    "title": "Gebührenvereinbarung des Mandats",
+    "intro": ("Hier werden die mit dem Kunden vereinbarten Gebühren als Rechengrundlage erfasst, mit Nachweis. "
+              "Ares erstellt keinen Vertrag. Nach der Freigabe durch eine zweite Person rechnen Strategie, "
+              "Prognose, Backtest und Kostenausweis mit diesen Konditionen."),
+    "versions": "Fassungen",
+    "none": "Keine Gebührenvereinbarung erfasst. Ares rechnet mit der Firmenvorgabe.",
+    "new": "Neue Fassung erfassen",
+    "version": "Fassung",
+    "status": "Stand",
+    "valid_from": "Gültig ab",
+    "valid_until": "Gültig bis (leer = unbefristet)",
+    "fees": "Gebühren",
+    "fee_kind": "Gebührenart",
+    "fee_choice": "Erfassung",
+    "rate_percent": "Satz in % p.a.",
+    "schedule": "Staffel nach Vermögen",
+    "schedule_applies_to": "Staffel gilt für",
+    "schedule_mode": "Berechnung der Staffel",
+    "tier_up_to": "bis Vermögen (CHF, leer = darüber)",
+    "tier_rate": "Satz in % p.a.",
+    "add_tier": "Stufe hinzufügen",
+    "remove_tier": "Stufe entfernen",
+    "minimum_fee": "Mindestgebühr in CHF p.a. (optional)",
+    "flat_fee": "Pauschale in CHF p.a. (optional)",
+    "vat": "MWST",
+    "billing": "Erhebung",
+    "evidence": "Nachweis",
+    "evidence_kind": "Art des Nachweises",
+    "evidence_date": "Datum des Nachweises",
+    "evidence_reference": "Ablage-Referenz",
+    "evidence_document_sha256": "Prüfwert des Dokuments, SHA-256 (optional)",
+    "supersedes": "Ersetzt Fassung (bei einer Änderung)",
+    "supersedes_none": "keine",
+    "content_sha256": "Prüfwert der Fassung",
+    "created": "Erfasst",
+    "decided": "Entschieden",
+    "reason": "Begründung",
+    "submit": "Zur Freigabe erfassen",
+    "approve": "Freigeben",
+    "reject": "Ablehnen",
+    "withdraw": "Zurückziehen",
+    "cancel": "Abbrechen",
+    "saved": "Erfasst. Die Fassung wartet auf die Freigabe durch eine zweite Person.",
+    "approved_done": "Freigegeben.",
+    "rejected_done": "Abgelehnt.",
+    "withdrawn_done": "Zurückgezogen.",
+    "active_on": "Am Stichtag {date} gilt Fassung {version}.",
+    "inactive_on": "Am Stichtag {date} gilt keine Gebührenvereinbarung: {reason}. Ares rechnet mit der Firmenvorgabe.",
+    "error": "Fehler",
+}
+# Anzeigezeilen einer Fassung (services.mandate_fee_agreements.fees_out).
+MANDATE_FEE_AGREEMENT_LINES = {
+    "rate": "{label}: {rate} % p.a.",
+    "not_applicable": "{label}: nicht anwendbar",
+    "schedule": "{label}: Staffel nach Vermögen, {mode}",
+    "tier": "bis {currency} {up_to}: {rate} % p.a.",
+    "tier_rest": "darüber: {rate} % p.a.",
+    "minimum": "Mindestgebühr {currency} {amount} p.a.",
+    "flat": "Pauschale {currency} {amount} p.a.",
+}
+MANDATE_FEE_AGREEMENT_CHOICES = {"rate": "Satz p.a.", "schedule": "Staffel nach Vermögen",
+                                 "not_applicable": "nicht anwendbar"}
+MANDATE_FEE_AGREEMENT_STATUS_LABELS = {
+    "pending_approval": "zur Freigabe", "approved": "freigegeben", "rejected": "abgelehnt",
+    "withdrawn": "zurückgezogen",
+}
+MANDATE_FEE_VAT_LABELS = {"plus_vat": "zuzüglich MWST", "no_vat": "ohne MWST (nicht steuerpflichtig)"}
+MANDATE_FEE_BILLING_LABELS = {"monthly": "monatlich", "quarterly": "vierteljährlich",
+                              "semiannual": "halbjährlich", "annual": "jährlich"}
+MANDATE_FEE_EVIDENCE_LABELS = {"signed_agreement": "unterzeichnete Vereinbarung",
+                               "meeting_minutes": "Gesprächsprotokoll"}
+MANDATE_FEE_SCHEDULE_MODE_LABELS = {
+    "marginal": "je Stufe (jeder Teil des Vermögens zum Satz seiner Stufe)",
+    "whole": "ganzes Vermögen zum Satz der erreichten Stufe",
+}
+# Grund, warum am Stichtag keine Vereinbarung gilt (core.fee_agreement.MANDATE_AGREEMENT_*).
+MANDATE_FEE_AGREEMENT_REASONS = {
+    "none_recorded": "keine freigegebene Gebührenvereinbarung erfasst",
+    "not_yet_valid": "die erfasste Gebührenvereinbarung gilt erst ab einem späteren Datum",
+    "expired": "die erfasste Gebührenvereinbarung ist abgelaufen",
+    "ambiguous": "mehrere Fassungen gelten zugleich",
+    "vat_treatment_conflict": "die MWST-Behandlung der Vereinbarung passt nicht zur MWST-Einstellung der Firma",
+}
+# Notiz der Kostenbasis, wenn eine erfasste Vereinbarung am Stichtag nicht gilt
+# (ohne erfasste Vereinbarung: keine Notiz, alles wie vorher).
+MANDATE_FEE_AGREEMENT_FALLBACK_NOTE = (
+    "Die Gebührenvereinbarung des Mandats gilt am Stichtag {date} nicht ({reason}); "
+    "gerechnet ist mit der Firmenvorgabe."
+)
+MANDATE_FEE_AGREEMENT_MESSAGES = {
+    "MFA_BODY_TOO_LARGE": "Die Angaben sind zu umfangreich (höchstens {max_bytes} Bytes).",
+    "MFA_BODY_INVALID": "Die Angaben sind kein gültiges JSON-Objekt.",
+    "MFA_UNKNOWN_FIELD": "Unbekanntes Feld «{field}».",
+    "MFA_REQUIRED": "«{field}» fehlt.",
+    "MFA_CHOICE": "«{field}»: ungültige Auswahl.",
+    "MFA_DATE": "«{field}»: Datum im Format JJJJ-MM-TT angeben.",
+    "MFA_VALIDITY": "«Gültig bis» liegt vor «Gültig ab».",
+    "MFA_RATE": ("«{field}»: Satz in Prozent mit höchstens zwei Nachkommastellen angeben "
+                 "(0 bis 100, nicht negativ), z. B. 0.80."),
+    "MFA_AMOUNT": ("«{field}»: Betrag in CHF mit höchstens zwei Nachkommastellen angeben "
+                   "(nicht negativ), z. B. 5000."),
+    "MFA_TEXT_CONTROL": "«{field}»: Steuer- oder Richtungszeichen sind nicht zulässig.",
+    "MFA_TEXT_LENGTH": "«{field}»: höchstens {max_chars} Zeichen.",
+    "MFA_DOCUMENT_SHA": "«{field}»: 64 Zeichen 0-9 und a-f (SHA-256).",
+    "MFA_EVIDENCE_FUTURE": "Das Datum des Nachweises liegt in der Zukunft.",
+    "MFA_VAT_TREATMENT": ("Die MWST-Behandlung passt nicht zur MWST-Einstellung der Firma: «{expected}» "
+                          "wählen oder die Firmeneinstellung anpassen."),
+    "MFA_FEE_MODEL": "Gebühren: {detail}",
+    "MFA_INCOMPLETE": "Die Gebühren sind unvollständig: {gaps}",
+    "MFA_OVERLAP": ("Die Gültigkeit überschneidet sich mit Fassung {version} ({status}). Eine Änderung als "
+                    "neue Fassung erfassen, die diese ersetzt."),
+    "MFA_SUPERSEDES": ("Die ersetzte Fassung muss freigegeben, noch nicht ersetzt und vor «Gültig ab» "
+                       "dieser Fassung gültig geworden sein."),
+    "MFA_PENDING_EXISTS": "Fassung {version} wartet noch auf die Freigabe.",
+    "MFA_NOT_PENDING": "Diese Fassung ist nicht mehr zur Freigabe offen (Stand: {status}).",
+    "MFA_SAME_PERSON": "Die Freigabe muss eine zweite Person geben (Vier-Augen-Prinzip).",
+    "MFA_APPROVER_ROLE": "Freigeben oder ablehnen darf nur der Firmen-Admin.",
+    "MFA_WITHDRAW_ROLE": "Zurückziehen kann nur die erfassende Person oder der Firmen-Admin.",
+    "MFA_WRITE_ROLE": "Erfassen dürfen nur Beraterinnen, Berater und der Firmen-Admin.",
+    "MFA_PLATFORM_ROLE": "Die Plattformrolle hat keinen Zugriff auf Gebührenvereinbarungen von Mandaten.",
+    "MFA_REASON_REQUIRED": "Für die Ablehnung eine Begründung angeben.",
+    "MFA_NOT_FOUND": "Gebührenvereinbarung nicht gefunden.",
+}
+
+
+def mandate_fee_agreement_message(code: str, **values) -> str:
+    """Meldung der Gebührenvereinbarung (eine Quelle für API und Maske)."""
+    return MANDATE_FEE_AGREEMENT_MESSAGES[code].format(**values)
+
+
+def swiss_date(iso_day: str) -> str:
+    """ISO-Datum JJJJ-MM-TT als TT.MM.JJJJ (Kundentext, nie ISO)."""
+    text = str(iso_day or "")[:10]
+    if len(text) == 10 and text[4] == "-" and text[7] == "-":
+        return f"{text[8:10]}.{text[5:7]}.{text[0:4]}"
+    return text
+
+
+def mandate_fee_agreement_fallback_note(reason: str, iso_day: str) -> str:
+    """Notiz, wenn eine erfasste Vereinbarung am Stichtag nicht gilt; sonst leer
+    (keine erfasste Vereinbarung oder eine geltende)."""
+    if reason in (None, "", "active", "none_recorded") or reason not in MANDATE_FEE_AGREEMENT_REASONS:
+        return ""
+    return MANDATE_FEE_AGREEMENT_FALLBACK_NOTE.format(date=swiss_date(iso_day),
+                                                      reason=MANDATE_FEE_AGREEMENT_REASONS[reason])

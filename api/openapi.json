@@ -45290,6 +45290,33 @@
         ]
       }
     },
+    "/mandate-fee-agreements/terms": {
+      "get": {
+        "operationId": "terms_mandate_fee_agreements_terms_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Terms Mandate Fee Agreements Terms Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Texte der Maske (eine Quelle: customer_terms)",
+        "tags": [
+          "Gebührenvereinbarung je Mandat"
+        ]
+      }
+    },
     "/mandates/{mandate_id}": {
       "get": {
         "operationId": "get_mandate_mandates__mandate_id__get",
@@ -47663,6 +47690,533 @@
         "summary": "Put External Holdings",
         "tags": [
           "Allokation"
+        ]
+      }
+    },
+    "/mandates/{mandate_id}/fee-agreements": {
+      "get": {
+        "operationId": "list_agreements_mandates__mandate_id__fee_agreements_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mandate_id",
+            "required": true,
+            "schema": {
+              "title": "Mandate Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response List Agreements Mandates  Mandate Id  Fee Agreements Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Fassungen der Gebührenvereinbarung des Mandats",
+        "tags": [
+          "Gebührenvereinbarung je Mandat"
+        ]
+      },
+      "post": {
+        "operationId": "create_agreement_mandates__mandate_id__fee_agreements_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mandate_id",
+            "required": true,
+            "schema": {
+              "title": "Mandate Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "billing_frequency": {
+                    "enum": [
+                      "monthly",
+                      "quarterly",
+                      "semiannual",
+                      "annual"
+                    ],
+                    "type": "string"
+                  },
+                  "evidence": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "date": {
+                        "format": "date",
+                        "type": "string"
+                      },
+                      "document_sha256": {
+                        "pattern": "^[0-9a-f]{64}$",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "kind": {
+                        "enum": [
+                          "signed_agreement",
+                          "meeting_minutes"
+                        ],
+                        "type": "string"
+                      },
+                      "reference": {
+                        "maxLength": 200,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "date",
+                      "reference"
+                    ],
+                    "type": "object"
+                  },
+                  "fees": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "custody_fee_bps": {
+                        "description": "Satz in % p.a. als Text (z. B. «0.80»), «not_applicable» oder «schedule» (Staffel)",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "default_advisory_fee_bps": {
+                        "description": "Satz in % p.a. als Text (z. B. «0.80»), «not_applicable» oder «schedule» (Staffel)",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "entry_fee_bps": {
+                        "description": "Satz in % p.a. als Text (z. B. «0.80»), «not_applicable» oder «schedule» (Staffel)",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "management_fee_bps": {
+                        "description": "Satz in % p.a. als Text (z. B. «0.80»), «not_applicable» oder «schedule» (Staffel)",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "onboarding_fee_bps": {
+                        "description": "Satz in % p.a. als Text (z. B. «0.80»), «not_applicable» oder «schedule» (Staffel)",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "platform_fee_bps": {
+                        "description": "Satz in % p.a. als Text (z. B. «0.80»), «not_applicable» oder «schedule» (Staffel)",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "schedule": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "flat_fee_chf": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "minimum_fee_chf": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "mode": {
+                        "enum": [
+                          "marginal",
+                          "whole"
+                        ],
+                        "type": "string"
+                      },
+                      "tiers": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "rate_percent": {
+                              "type": "string"
+                            },
+                            "up_to_chf": {
+                              "description": "Obergrenze der Stufe in CHF; letzte Stufe leer",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "maxItems": 20,
+                        "minItems": 1,
+                        "type": "array"
+                      }
+                    },
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "supersedes_version": {
+                    "minimum": 1,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "valid_from": {
+                    "format": "date",
+                    "type": "string"
+                  },
+                  "valid_until": {
+                    "description": "inklusiv; leer = unbefristet",
+                    "format": "date",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "vat_treatment": {
+                    "enum": [
+                      "plus_vat",
+                      "no_vat"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "valid_from",
+                  "fees",
+                  "vat_treatment",
+                  "billing_frequency",
+                  "evidence"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Create Agreement Mandates  Mandate Id  Fee Agreements Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Neue Fassung erfassen (wartet auf die Vier-Augen-Freigabe)",
+        "tags": [
+          "Gebührenvereinbarung je Mandat"
+        ]
+      }
+    },
+    "/mandates/{mandate_id}/fee-agreements/{agreement_id}": {
+      "get": {
+        "operationId": "read_agreement_mandates__mandate_id__fee_agreements__agreement_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mandate_id",
+            "required": true,
+            "schema": {
+              "title": "Mandate Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agreement_id",
+            "required": true,
+            "schema": {
+              "title": "Agreement Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Read Agreement Mandates  Mandate Id  Fee Agreements  Agreement Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Eine Fassung",
+        "tags": [
+          "Gebührenvereinbarung je Mandat"
+        ]
+      }
+    },
+    "/mandates/{mandate_id}/fee-agreements/{agreement_id}/approve": {
+      "post": {
+        "operationId": "approve_agreement_mandates__mandate_id__fee_agreements__agreement_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mandate_id",
+            "required": true,
+            "schema": {
+              "title": "Mandate Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agreement_id",
+            "required": true,
+            "schema": {
+              "title": "Agreement Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Approve Agreement Mandates  Mandate Id  Fee Agreements  Agreement Id  Approve Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Freigeben (Firmen-Admin, zweite Person)",
+        "tags": [
+          "Gebührenvereinbarung je Mandat"
+        ]
+      }
+    },
+    "/mandates/{mandate_id}/fee-agreements/{agreement_id}/reject": {
+      "post": {
+        "operationId": "reject_agreement_mandates__mandate_id__fee_agreements__agreement_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mandate_id",
+            "required": true,
+            "schema": {
+              "title": "Mandate Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agreement_id",
+            "required": true,
+            "schema": {
+              "title": "Agreement Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "reason": {
+                    "maxLength": 500,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Reject Agreement Mandates  Mandate Id  Fee Agreements  Agreement Id  Reject Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Ablehnen (Firmen-Admin, zweite Person, mit Begründung)",
+        "tags": [
+          "Gebührenvereinbarung je Mandat"
+        ]
+      }
+    },
+    "/mandates/{mandate_id}/fee-agreements/{agreement_id}/withdraw": {
+      "post": {
+        "operationId": "withdraw_agreement_mandates__mandate_id__fee_agreements__agreement_id__withdraw_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mandate_id",
+            "required": true,
+            "schema": {
+              "title": "Mandate Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agreement_id",
+            "required": true,
+            "schema": {
+              "title": "Agreement Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Withdraw Agreement Mandates  Mandate Id  Fee Agreements  Agreement Id  Withdraw Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Offene Fassung zurückziehen",
+        "tags": [
+          "Gebührenvereinbarung je Mandat"
         ]
       }
     },

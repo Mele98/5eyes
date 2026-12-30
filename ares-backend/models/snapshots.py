@@ -994,13 +994,42 @@ def invalidate_product_universe_dependents(
             "tenant_id": str(tenant_id), "jurisdiction": str(jurisdiction),
             "default_tenant": default_tenant,
         }).all()
+    return _invalidate_rows(session, rows, source_kind=source_kind, source_table=source_table,
+                            source_object_id=source_object_id, operation=operation)
+
+
+# PK-33: eine freigegebene Gebuehrenvereinbarung aendert die Kostenbasis genau
+# eines Mandats -> nur dessen SEALED/DRAFT-Entscheide werden STALE. Erfassen,
+# Ablehnen und Zurueckziehen einer offenen Fassung rechnen nie (bleiben FRESH).
+_MANDATE_TARGETS_SQL = (
+    "SELECT e.id, e.tenant_id, e.mandate_id FROM advisory_decision_envelopes e "
+    "WHERE e.mandate_id = :mandate_id AND e.status IN ('SEALED', 'DRAFT') ORDER BY e.id"
+)
+
+
+def invalidate_mandate_dependents(
+    session: Session, *, source_kind: str, source_table: str, source_object_id: str, mandate_id: str,
+    operation: str, new_hash: str | None = None,
+) -> int:
+    """Setzt die SEALED/DRAFT-Entscheide eines Mandats STALE (Ereignis und Audit
+    wie der Mutation Hook). Rueckgabe: Anzahl neu invalidierter Entscheide."""
+    if not freshness_tables_present(session.connection()):
+        return 0
+    rows = session.connection().execute(text(_MANDATE_TARGETS_SQL), {"mandate_id": str(mandate_id)}).all()
+    return _invalidate_rows(session, rows, source_kind=source_kind, source_table=source_table,
+                            source_object_id=source_object_id, operation=operation, new_hash=new_hash)
+
+
+def _invalidate_rows(session: Session, rows, *, source_kind: str, source_table: str, source_object_id: str,
+                     operation: str, new_hash: str | None = None) -> int:
+    connection = session.connection()
     actor = session.info.get(ACTOR_INFO_KEY) or SYSTEM_ACTOR
     pending = session.info.setdefault(_PENDING_AUDIT_KEY, [])
     count = 0
     for row in rows:
         sequence = mark_envelope_stale(
             connection, envelope_id=str(row.id), tenant_id=str(row.tenant_id), mandate_id=str(row.mandate_id),
-            source_kind=source_kind, source_object_id=str(source_object_id), old_hash=None, new_hash=None,
+            source_kind=source_kind, source_object_id=str(source_object_id), old_hash=None, new_hash=new_hash,
             actor=actor,
         )
         if sequence is None:
@@ -1009,7 +1038,7 @@ def invalidate_product_universe_dependents(
         pending.append({
             "envelope_id": str(row.id), "tenant_id": str(row.tenant_id), "mandate_id": str(row.mandate_id),
             "source_kind": source_kind, "source_table": source_table, "source_object_id": str(source_object_id),
-            "operation": operation, "old_hash": None, "new_hash": None,
+            "operation": operation, "old_hash": None, "new_hash": new_hash,
             "invalidation_sequence": int(sequence), "actor": str(actor),
         })
     return count

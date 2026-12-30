@@ -118,7 +118,9 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 # exakt der B2c-Pin 30f0752a...
 # H-292 BT-18: eine neue Tabelle (asset_class_annual_return_quarantine), 146
 # Tabellen; ohne sie exakt der B9-Pin 5c769a82...
-GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86fb3a16ce2d8757ff"
+# PK-33: eine neue Tabelle (mandate_fee_agreements), 147 Tabellen; ohne sie
+# exakt der BT-18-Pin 1aa3070f...
+GOLDEN_SORTED_TABLES_SHA256 = "3ab6c6c5e1eddfe3a167aa95328c24f2a180fe1a4f406ad0b0883d4eee4635d9"
 # N-869-0 (Pruefrunde #869): nachgefuehrt fuer GET /admin/system/audit-log/verify
 # und die Schemas AuditChainGap/AuditChainSection/AuditChainVerification/
 # AuditLegacySection (H-865-2). Kein bestehender Pfad, kein bestehendes Schema
@@ -486,7 +488,11 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # fee6d: nur Zusaetze -- CostDisclosureResponse.fee_origin und .scope_included
 # (belegte Gebuehrenherkunft des Laufs, Umfangsatz). Feld-Diff api/openapi.json:
 # 22 hinzugefuegte Zeilen, keine entfernt. Vorher 68a8ed40...f479.
-GOLDEN_OPENAPI_SHA256 = "6b56c63a639f1ee0ecde911aca2c4cfccaf80ec84b76e436adcbdd7d992ad5c8"
+# PK-33: nur Zusaetze -- sieben Pfade /mandates/{id}/fee-agreements (GET/POST, je Fassung
+# GET, approve/reject/withdraw) und GET /mandate-fee-agreements/terms; kein Feld entfernt,
+# kein Pfad geaendert. Feld-Diff api/openapi.json: 554 hinzugefuegte, 0 entfernte Zeilen
+# (export_openapi.py). Vorher 6b56c63a...ad5c8.
+GOLDEN_OPENAPI_SHA256 = "6f0ad51fcc63ba00e34a530bab96c213d85577838dd1a21c751fe43dbd755f50"
 
 _PROBE = """
 import hashlib, json

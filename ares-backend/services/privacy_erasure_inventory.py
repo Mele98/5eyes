@@ -212,6 +212,9 @@ PERSONAL_DATA_INVENTORY: dict[str, TableEntry] = {
     # H8 C-2: Abgabenachweis der Kundeninformation (append-only, keine
     # Personendaten ausser dem Bezug).
     "client_information_deliveries": _t(_MANDATE, _c(RECORD, "mandate_contract")),
+    # PK-33: Gebuehrenvereinbarung je Mandat (Rechengrundlage mit Nachweis-Referenz);
+    # unveraenderlich per Trigger -> Aufbewahrung als Mandatsnachweis, keine Redaktion.
+    "mandate_fee_agreements": _t(_MANDATE, _c(RECORD, "mandate_contract")),
     # H-179 P-1 (Art. 15 FIDLEG): Beduerfnisse/Gruende, append-only. L2b (H-190):
     # versiegelt mit dem Kundenschluessel (pii_vault), geloescht per
     # Crypto-Shredding; das Zeilensiegel bindet den Umschlag und bleibt

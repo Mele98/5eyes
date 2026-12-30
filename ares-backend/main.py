@@ -36,7 +36,7 @@ import models.users  # noqa
 import models.snapshots  # noqa
 import models.tenant  # noqa  Sprint T1 (2026-06-08) — 3-Tier-Foundation
 import models.tax  # noqa
-from routers.api_v1 import admin_router as dual_control_router, router as api_v1_router  # H-226 B4a/C-H260-01
+from routers.api_v1 import admin_router as dual_control_router, mandate_fee_agreement_router, router as api_v1_router  # H-226 B4a/C-H260-01, PK-33
 from routers.oidc import router as oidc_router  # H-226 B3a: Unternehmens-Login
 from routers.scim import router as scim_router  # H-226 B3b: SCIM (Machine Principal)
 from routers.allocation import router as allocation_router, seed_reference_data_at_bootstrap
@@ -297,6 +297,7 @@ app.include_router(eligibility_overrides_router)  # ELIG-OVERRIDE-CAPTURE-001
 app.include_router(cma_policy_router)  # CMA-001 (2026-10-27)
 app.include_router(api_v1_router)  # H-226 B4a: nur Machine Principals (DPoP)
 app.include_router(dual_control_router)  # C-H260-01: Vier-Augen-Entscheide
+app.include_router(mandate_fee_agreement_router)  # PK-33: Gebuehrenvereinbarung je Mandat
 app.include_router(scim_router)  # H-226 B3b: nur Machine Principals (identities:provision)
 
 

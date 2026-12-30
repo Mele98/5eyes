@@ -131,6 +131,13 @@ from core import sustainability_preference as _sustainability
 from core.product_evidence import bound_rate_terms, bound_term
 from core.fee_agreement import TENANT_VAT_SQL, FeeAgreementInvalid, forecast_cost_basis, parse_fee_model_json, tenant_vat_from_row, tenant_vat_id
 from core.fee_agreement import STRATEGY_BASIS_RECORD_RUN, recommendation_run_fee_origin, strategy_cost_basis_origin  # fee6b/fee6d
+from core.fee_agreement import (  # PK-33: Gebuehrenvereinbarung je Mandat
+    FEE_ORIGIN_AGREED_MANDATE, FORECAST_COST_NET, MANDATE_AGREEMENT_SOURCE, MANDATE_AGREEMENT_VAT_CONFLICT,
+    MANDATE_FEE_AGREEMENT_BY_ID_SQL, MANDATE_FEE_AGREEMENTS_SQL, RUN_FEE_SOURCE_MANDATE, RUN_FEE_SOURCE_POLICY,
+    mandate_agreement_reference, mandate_agreement_vat_conflict, mandate_fee_agreement_record, policy_basis_origin,
+    run_fee_origin_evidence, run_fee_origin_record_id, select_active_mandate_agreement, vat_status_and_rate,
+)
+from core.customer_terms import mandate_fee_agreement_fallback_note  # PK-33
 from core.fee_schedule import effective_fee_bps
 from core import cost_impact as _cost_impact
 from models.mandates import Mandate
@@ -2037,10 +2044,91 @@ def strategy_basis_origin_for(db: Session, mandate_id: Any, policy_id: Any, basi
         if run is not None:
             record = {"kind": STRATEGY_BASIS_RECORD_RUN, "id": run.id, "mandate_id": run.mandate_id,
                       "fee_model_json": run.fee_assumptions_json,
-                      "origin": recommendation_run_fee_origin(run, mandate_id)}  # fee6d
+                      "origin": run_fee_origin_for(db, run, mandate_id)}  # fee6d / PK-33
+    elif isinstance(ref, Mapping) and ref.get("kind") == RUN_FEE_SOURCE_MANDATE and ref.get("id"):
+        record = mandate_fee_agreement_by_id(db, ref["id"])  # PK-33: der Datensatz selbst
     policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.id == str(policy_id)).first() if policy_id else None
     return strategy_cost_basis_origin(basis, mandate_id=mandate_id, mandate_record=record,
                                       policy_fee_model_json=getattr(policy, "fee_model_json", None))
+
+
+# ---------------------------------------------------------------------------
+# PK-33 (H-361): Gebuehrenvereinbarung je Mandat -- EINE Lesestelle fuer Engine,
+# Prognose, Empfehlungslauf, Backtest und Kostenausweis (Regeln im Blatt
+# core.fee_agreement). Ohne freigegebene Vereinbarung bleibt alles bitgleich
+# wie vorher (Firmenvorgabe der Policy).
+# ---------------------------------------------------------------------------
+def mandate_fee_agreement_records(db: Session, mandate_id: Any) -> list[dict]:
+    """Alle Fassungen des Mandats (Pruefwert je Datensatz neu gerechnet)."""
+    if not mandate_id:
+        return []
+    rows = db.execute(text(MANDATE_FEE_AGREEMENTS_SQL), {"m": str(mandate_id)}).mappings().all()
+    return [mandate_fee_agreement_record(row) for row in rows]
+
+
+def mandate_fee_agreement_by_id(db: Session, record_id: Any) -> dict | None:
+    """Eine Fassung per Kennung (unter RLS nur im eigenen Mandanten)."""
+    if not record_id:
+        return None
+    row = db.execute(text(MANDATE_FEE_AGREEMENT_BY_ID_SQL), {"id": str(record_id)}).mappings().first()
+    return mandate_fee_agreement_record(row)
+
+
+def run_fee_origin_for(db: Session, run: Any, mandate_id: Any) -> str:
+    """Belegte Herkunft der Gebuehren eines Laufs; ein Mandatsbeleg zaehlt nur
+    mit dem Datensatz, auf den er zeigt (``core.fee_agreement.run_fee_origin``)."""
+    record_id = run_fee_origin_record_id(getattr(run, "fee_origin_json", None))
+    record = mandate_fee_agreement_by_id(db, record_id) if record_id else None
+    return recommendation_run_fee_origin(run, mandate_id, record)
+
+
+def effective_mandate_fees(db: Session, mandate: Any, policy: Any, as_of: Any, vat: Any = None) -> dict:
+    """Konditionen am Stichtag ``as_of`` (date oder ISO): die freigegebene,
+    gueltige Vereinbarung des Mandats (``record``), sonst die Firmenvorgabe der
+    Policy mit dem Grund (``reason``). Eine Vereinbarung, deren MWST-Behandlung
+    nicht zur Firmeneinstellung passt, gilt nicht."""
+    day = as_of.isoformat() if hasattr(as_of, "isoformat") else str(as_of or "")[:10]
+    record, reason = select_active_mandate_agreement(mandate_fee_agreement_records(db, getattr(mandate, "id", None)), day)
+    if record is not None:
+        vat_status = vat_status_and_rate(vat if vat is not None else mandate_vat_setting(db, mandate))[0]
+        if mandate_agreement_vat_conflict(record, vat_status):
+            record, reason = None, MANDATE_AGREEMENT_VAT_CONFLICT
+    if record is not None:
+        return {"fee_model_json": record["fee_model_json"], "record": record, "reason": "active", "day": day}
+    return {"fee_model_json": getattr(policy, "fee_model_json", None), "record": None, "reason": reason, "day": day}
+
+
+def mandate_forecast_cost_basis(db: Session, mandate: Any, policy: Any, as_of: Any, *,
+                                basis_rappen: Any = None, basis_currency: Any = None) -> dict:
+    """Kostenbasis der Strategie (Prognose, Optimierer): Mandatsvereinbarung
+    mit Verweis auf den Datensatz, sonst Firmenvorgabe wie bisher (bitgleich);
+    gilt eine erfasste Vereinbarung am Stichtag nicht, nennt die Notiz das."""
+    vat = mandate_vat_setting(db, mandate)
+    fees = effective_mandate_fees(db, mandate, policy, as_of, vat)
+    record = fees["record"]
+    origin = FEE_ORIGIN_AGREED_MANDATE if record is not None else policy_basis_origin(fees["fee_model_json"])
+    basis = forecast_cost_basis_for_wealth(fees["fee_model_json"], vat, origin, basis_rappen=basis_rappen,
+                                           basis_currency=basis_currency)
+    if record is not None and basis.get("status") == FORECAST_COST_NET:
+        basis["source"] = MANDATE_AGREEMENT_SOURCE
+        basis["agreement_record"] = mandate_agreement_reference(record)
+    note = mandate_fee_agreement_fallback_note(fees["reason"], fees["day"])
+    if note and basis.get("note"):
+        basis["note"] = f"{basis['note']} {note}"
+    return basis
+
+
+def mandate_run_fee_fields(db: Session, mandate: Any, policy: Any, as_of: Any) -> dict:
+    """Gebuehren eines neuen Empfehlungslaufs und ihr Beleg (fee6d): Kopie der
+    am Stichtag geltenden Mandatsvereinbarung, sonst der Policy."""
+    record = effective_mandate_fees(db, mandate, policy, as_of)["record"]
+    if record is not None:
+        return {"fee_assumptions_json": record["fee_model_json"], "fee_origin_json": run_fee_origin_evidence(
+            RUN_FEE_SOURCE_MANDATE, record["id"], record["fee_model_json"], version=record["version"],
+            mandate_id=getattr(mandate, "id", None), record_sha256=record["content_sha256"])}
+    fee_json = getattr(policy, "fee_model_json", None)
+    return {"fee_assumptions_json": fee_json, "fee_origin_json": run_fee_origin_evidence(
+        RUN_FEE_SOURCE_POLICY, policy.id, fee_json, version=policy.version)}  # fee6d: Kopie der Policy
 
 
 def mandate_reference_currency(mandate: Any) -> str:
