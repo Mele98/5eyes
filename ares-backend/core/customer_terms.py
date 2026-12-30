@@ -3147,3 +3147,18 @@ BACKTEST_FEE_SCHEDULE_INDEX_TEXT = (
     "Gebührenstaffel vereinbart, aber ohne Startbetrag (indexierte Darstellung) nicht anwendbar: "
     "Backtest vor Gebühren."
 )
+# W4h4 (A1188-13): Der Backtest rechnet auf dem investierten Vermoegen
+# (Strategiebasis = Beratungsvermoegen minus Liquiditaetsreserve ausserhalb der
+# Strategie), wie Anlagestrategie und Bericht; Betraege formatiert der Aufrufer.
+BACKTEST_INVESTED_BASIS_TEXT = (
+    "Backtest auf dem investierten Vermögen von {invested} (ohne Reserve von {reserve} "
+    "ausserhalb der Strategie)."
+)
+BACKTEST_NO_INVESTED_BASIS_TEXT = (
+    "Die Liquiditätsreserve ({reserve}) umfasst das ganze Beratungsvermögen: keine investierte "
+    "Strategiebasis. Die Wertentwicklung wird indexiert dargestellt (Start = 100), ohne Betrag."
+)
+BACKTEST_INVESTED_BASIS_METHOD_TEXT = (
+    "Das Startkapital entspricht dem investierten Vermögen der Strategie (Beratungsvermögen ohne "
+    "Liquiditätsreserve ausserhalb der Strategie, in {ccy})."
+)

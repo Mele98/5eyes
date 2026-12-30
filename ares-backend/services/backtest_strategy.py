@@ -49,6 +49,8 @@ from core.backtest_relative import (  # H-314 W4-2: eine Rechenstelle (reines Bl
 from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
     benchmark_equity_gap_text,  # C-H355-06
     ADVISOR_ACTION_MAINTAIN_DAILY,
+    BACKTEST_INVESTED_BASIS_TEXT,  # W4h4 (A1188-13)
+    BACKTEST_NO_INVESTED_BASIS_TEXT,  # W4h4 (A1188-13)
     BACKTEST_DAILY_FALLBACK_TEXT,
     BACKTEST_DAILY_STANDARD_TEXT,
     BACKTEST_FEW_YEARS_TEXT,
@@ -99,7 +101,7 @@ from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
     required_notices,
 )
 from core.bucket_apportionment import weights_texts  # C-H355-04
-from core.presentation_rounding import format_bps_as_pct
+from core.presentation_rounding import format_amount_minor, format_bps_as_pct, presentation_amounts
 from core.fee_agreement import (  # H-316: Gebuehr je Vergleichsseite
     CONVENTION_YEAR_END,
     FEE_SCHEDULE_CURRENCY_MISMATCH,
@@ -1263,6 +1265,31 @@ def _resolve_initial_value_rappen(db: Session, mandate: Mandate, ta: TargetAlloc
     return sum(int(getattr(r, "current_value_rappen", 0) or 0) for r in rows)
 
 
+def _invested_basis(ta: TargetAllocation | None, advisory_rappen: int, currency: str) -> dict:
+    """W4h4 (A1188-13): Startkapital = investiertes Vermoegen der Strategie.
+
+    Die SAA-Gewichte beziehen sich auf die Strategiebasis (Beratungsvermoegen
+    minus Liquiditaetsreserve ausserhalb der Strategie, Generierungs-Snapshot
+    ``external_reserve_at_generation_rappen``) -- wie Anlagestrategie-PDF,
+    Bericht und Depotcheck. Die Reserve wird nicht mitgerechnet (sonst laege
+    sie zu den Soll-Gewichten, z. B. zu 74.5 % in Aktien). Ohne Snapshot
+    (Altbestand, ausgeblendete Soll-Allokation) gilt Reserve 0 wie bisher.
+    Text: Betraege wie die Strategie (ganze Einheiten, Reserve = Differenz).
+    """
+    advisory = max(0, int(advisory_rappen or 0))
+    stored = getattr(ta, "external_reserve_at_generation_rappen", None) if ta is not None else None
+    reserve = min(max(0, int(stored or 0)), advisory)
+    fields = {"advisory_wealth_rappen": advisory, "external_reserve_rappen": reserve,
+              "invested_basis_text": None}
+    if reserve <= 0:
+        return {**fields, "invested_rappen": advisory}
+    units = presentation_amounts(advisory, advisory - reserve, [], [])
+    fmt = lambda u: format_amount_minor(u * 100, currency)  # noqa: E731
+    text = (BACKTEST_INVESTED_BASIS_TEXT.format(invested=fmt(units["base_units"]), reserve=fmt(units["reserve_units"]))
+            if reserve < advisory else BACKTEST_NO_INVESTED_BASIS_TEXT.format(reserve=fmt(units["reserve_units"])))
+    return {**fields, "invested_rappen": advisory - reserve, "invested_basis_text": text}
+
+
 def _resolve_risk_free_bps(db: Session, mandate: Mandate | None = None) -> int | None:
     return _resolve_risk_free_reference(db, mandate)["risk_free_bps"]
 
@@ -1804,6 +1831,9 @@ def _run_strategy_backtest(
     initial_value = _resolve_initial_value_rappen(
         db, mandate, None if soll_hidden else ta,
     )
+    # W4h4 (A1188-13): Soll und Benchmark auf dem investierten Vermoegen.
+    basis_fields = _invested_basis(None if soll_hidden else ta, initial_value, ref)
+    initial_value = basis_fields.pop("invested_rappen")
     # H-292 BT-17: kein erfundenes Startkapital (frueher fest «CHF 100'000»,
     # auch bei EUR-Mandaten). Ohne ermittelbares Beratungsvermoegen wird die
     # Wertentwicklung indexiert (Start = 100), ohne Betrag und ohne Waehrung.
@@ -1811,10 +1841,10 @@ def _run_strategy_backtest(
     if initial_value <= 0:
         initial_value = INDEX_START_VALUE
         value_basis = "index"
-        warnings.append(
+        warnings.append(basis_fields["invested_basis_text"] or (
             "Beratungsvermögen-Startwert konnte nicht ermittelt werden — die Wertentwicklung "
             "wird indexiert dargestellt (Start = 100), ohne Betrag."
-        )
+        ))
 
     # H-292 BT-05 (D9): risikofreier Satz = historische Liquiditaetsrendite
     # derselben Periode aus derselben (umgerechneten) Datenreihe, nicht die
@@ -1996,6 +2026,7 @@ def _run_strategy_backtest(
                 "mandate_id": str(mandate.id),
                 "initial_value_rappen": initial_value,
                 "value_basis": value_basis,
+                **basis_fields,
                 "soll_weights_bps": soll_weights,
                 "available_years": daily_years,
                 "start_year": daily_years[0],
@@ -2305,6 +2336,7 @@ def _run_strategy_backtest(
         "mandate_id": str(mandate.id),
         "initial_value_rappen": initial_value,
         "value_basis": value_basis,
+        **basis_fields,
         "soll_weights_bps": soll_weights,
         "available_years": available_years_all,
         "start_year": years_in_range[0],

@@ -3808,6 +3808,9 @@ def _build_backtest_data(
         mandate_number=str(getattr(mandate, "mandate_number", "") or "") or None,
         initial_value_rappen=int(result.get("initial_value_rappen", 0) or 0),
         value_basis=str(result.get("value_basis") or "amount"),
+        advisory_wealth_rappen=result.get("advisory_wealth_rappen"),  # W4h4 (A1188-13)
+        external_reserve_rappen=int(result.get("external_reserve_rappen") or 0),
+        invested_basis_text=result.get("invested_basis_text"),
         soll_weights_bps=result.get("soll_weights_bps") or {},
         start_year=result.get("start_year"),
         end_year=result.get("end_year"),

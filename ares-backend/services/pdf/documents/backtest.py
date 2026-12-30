@@ -15,6 +15,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import CondPageBreak, Flowable, KeepTogether, PageBreak, Paragraph, Spacer
 
 from core.customer_terms import (
+    BACKTEST_INVESTED_BASIS_METHOD_TEXT,  # W4h4 (A1188-13)
     BACKTEST_HEAD_FEE_SCHEDULE_CURRENCY_TEXT,  # H-336 d
     BACKTEST_FEE_NOT_CALCULATED_CELL,  # H-340
     BACKTEST_FEE_NOT_CALCULATED_TEXT,  # H-340
@@ -93,7 +94,9 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
     advisory_label = None
     # H-306 AUD-BT-08: Indexbasis (Start = 100) ist kein Beratungsvermoegen.
     if data.initial_value_rappen and not _is_index(data):
-        advisory_label = _format_chf(data.initial_value_rappen, ctx.base_currency)
+        # W4h4 (A1188-13): Kopf = Beratungsvermoegen, Startkapital = investierte Basis.
+        advisory_label = _format_chf(data.advisory_wealth_rappen or data.initial_value_rappen,
+                                     ctx.base_currency)
 
     # ============================================================
     # 1. COVER
@@ -150,6 +153,11 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
         + '</font>',
         styles["small_muted"],
     ))
+    if data.invested_basis_text and not _is_index(data):  # W4h4 (A1188-13)
+        flowables.append(Paragraph(
+            f'<font name="{FONT_DEFAULT}" size="9" color="#475569">{_esc(data.invested_basis_text)}</font>',
+            styles["small_muted"],
+        ))
     flowables.append(Spacer(1, 3 * mm))
 
     if soll_hidden:
@@ -549,6 +557,8 @@ def _start_value_method_text(ctx: PDFContext, data: BacktestData) -> str:
     if _is_index(data):
         return INDEX_METHOD_TEXT
     ccy = str(ctx.base_currency).upper()  # PDFContext fuehrt die Referenzwaehrung immer
+    if data.invested_basis_text:  # W4h4 (A1188-13): Reserve ausserhalb der Strategie
+        return BACKTEST_INVESTED_BASIS_METHOD_TEXT.format(ccy=ccy)
     return f"Das Startkapital entspricht dem Beratungsvermögen der Strategie (in {ccy})."
 
 
