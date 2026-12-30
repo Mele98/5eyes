@@ -2451,6 +2451,7 @@ function syncAllocationPendingViews(){
   setText('aa-proj-vol','—');
   setText('aa-proj-var95','—');
   setText('aa-proj-cvar95','—');
+  if(window.aresRisk99)aresRisk99(null); // PK-12
   setText('aa-proj-drawdown','—');
   setText('aa-proj-lossprob','—');
   setText('aa-proj-runway-target','—');

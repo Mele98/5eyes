@@ -473,6 +473,11 @@ gemessen gesenkt auf 16180/891088 (DOM-Senken 224 -> 223).
 Integration 4b (#1177 auf W4-4/W4-1): ares-main-12.js gemessen gesenkt auf 16145/890429.
 Integration 4c (#1175 + #1185 Kalender: +345 Bytes ueber dem 4b-Budget): vier Trennlinien-
 Kommentare gekuerzt; ares-main-12.js gemessen gesenkt auf 16144/890191 (nach #1173).
+PK-12 (H-323 F4, VaR/CVaR 99 %): Zeilen, Tooltips und Anzeige im eigenen Modul
+``risk-metrics-99.js``; im Monolithen nur die Einbindung, der falsche VaR-Tooltip
+«max. erwarteter Verlust» entfaellt dort (gemessen gesenkt auf 336995 Bytes). Je ein
+Aufruf in ares-main-09.js (Zuruecksetzen) und ares-main-12.js (Anzeige), dort ein
+Kommentar gekuerzt: ares-main-12.js gemessen gesenkt auf 16144/890190.
 """
 from __future__ import annotations
 
@@ -483,7 +488,7 @@ MONOLITH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
 
 MONOLITH_MAX_LINES = 3661
 TOLERANCE_LINES = 0
-MONOLITH_MAX_BYTES = 337100
+MONOLITH_MAX_BYTES = 336995
 TOLERANCE_BYTES = 0
 
 # Ausgelagerte Teile: Dateiname -> (max. Zeilen, max. Bytes LF-normalisiert).
@@ -501,7 +506,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-09.js": (4866, 284809),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert; R-00d: Kopfkachel nach goal-analysis-integrity.js; H-321: Jahresachse ebendort (gesenkt)
     "ares-main-10.js": (195, 10081),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16144, 890191),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js; W4-4: Horizont-Anzeige -> goal-analysis-integrity.js; H-337 btWarningsHtml -> backtest-view.js (int4b/int4c gemessen gesenkt)
+    "ares-main-12.js": (16144, 890190),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js; W4-4: Horizont-Anzeige -> goal-analysis-integrity.js; H-337 btWarningsHtml -> backtest-view.js (int4b/int4c gemessen gesenkt)
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
     "aa-chart.js": (349, 22541),

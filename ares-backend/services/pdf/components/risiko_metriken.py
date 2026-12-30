@@ -6,6 +6,10 @@ Frontend-Vorlage: "Risikoindikatoren & Prognose (Monte Carlo)"
 - Volatilitaet (p.a. annualisiert)
 - Max. Drawdown (historisch) — orange Akzent
 - VaR 95% (1-Jahres-Risiko) — rot Akzent
+
+PK-12 (H-323 F4): zweite Reihe mit VaR 95 %, VaR 99 %, CVaR 95 % und CVaR 99 %
+(1-Jahres-Risiko). Etiketten und Texte aus core/customer_terms; die Werte
+kommen unveraendert aus der Simulation (keine Formel hier).
 """
 from __future__ import annotations
 
@@ -16,6 +20,16 @@ from core.fee_agreement import FORECAST_FEE_SCOPE_NOTE
 from services.pdf.components.header import _esc
 from services.pdf.components.sollist_vergleich import NOT_MEANINGFUL, depleted
 from core.presentation_rounding import format_bps_as_pct
+from core.customer_terms import (
+    CVAR_95_LABEL,
+    CVAR_99_LABEL,
+    CVAR_SUBTITLE_TEXT,
+    RISK_METRIC_NOT_COMPUTED_SUBTITLE,
+    RISK_METRIC_NOT_COMPUTED_TEXT,
+    VAR_95_LABEL,
+    VAR_99_LABEL,
+    VAR_SUBTITLE_TEXT,
+)
 from services.pdf.styles import (
     COLOR_BORDER,
     COLOR_BORDER_DANGER,
@@ -33,8 +47,11 @@ def make_risiko_metriken_section(
     max_drawdown_bps: int | None,
     var_95_bps: int | None,
     depletion_note: str | None = None,
+    var_99_bps: int | None = None,
+    cvar_95_bps: int | None = None,
+    cvar_99_bps: int | None = None,
 ) -> list:
-    """5 Metric-Boxes in einer Tabellen-Zeile."""
+    """Metric-Boxes in zwei Tabellen-Zeilen (Rendite/Drawdown, 1-Jahres-Risiko)."""
     # N-858-12: Die Monte-Carlo-Kennzahlen sind None, wenn sie fehlen; 0 ist
     # ein gerechneter Wert. Die CMA-Felder sind int ohne None (0 = fehlt).
     if not any([expected_return_bps, volatility_bps]) and all(
@@ -67,21 +84,30 @@ def make_risiko_metriken_section(
         # historische Beobachtung fliesst hier ein.
         ("Max. Drawdown", na_text, na_sub, COLOR_BORDER_WARN) if depleted_mc
         else ("Max. Drawdown", _fmt_mc_pct(max_drawdown_bps, neg=True), "Median, simuliert", COLOR_BORDER_WARN),
-        ("VaR 95%", _fmt_mc_pct(var_95_bps, neg=True), "1-Jahres-Risiko", COLOR_BORDER_DANGER),
     ]
-
-    metric_widgets = []
-    for label, value, subtitle, border_color in boxes:
-        metric_widgets.append(_make_single_metric_with_sub(label, value, subtitle, border_color))
+    # PK-12: 1-Jahres-Risiko in einer eigenen Reihe, je Niveau Schwelle (VaR)
+    # und Randmittel (CVaR). Ein Lauf vor PK-12 hat kein 99-%-Niveau: das ist
+    # «nicht berechnet», nie 0 und nie eine Kopie des 95-%-Werts.
+    risk_boxes = [
+        _risk_box(VAR_95_LABEL, var_95_bps, VAR_SUBTITLE_TEXT, legacy=False),
+        _risk_box(VAR_99_LABEL, var_99_bps, VAR_SUBTITLE_TEXT, legacy=var_95_bps is not None),
+        _risk_box(CVAR_95_LABEL, cvar_95_bps, CVAR_SUBTITLE_TEXT, legacy=False),
+        _risk_box(CVAR_99_LABEL, cvar_99_bps, CVAR_SUBTITLE_TEXT, legacy=var_95_bps is not None),
+    ]
 
     page_width, _ = PAGE_SIZE
     table_width = page_width - 24 * mm
     gap = 2 * mm
-    n = len(metric_widgets)
+    rows = [boxes, risk_boxes]
+    n = max(len(row) for row in rows)
     box_width = (table_width - (n - 1) * gap) / n
 
     metric_table = Table(
-        [metric_widgets],
+        [
+            [_make_single_metric_with_sub(label, value, subtitle, border_color)
+             for label, value, subtitle, border_color in row]
+            for row in rows
+        ],
         colWidths=[box_width] * n,
     )
     metric_table.setStyle(TableStyle([
@@ -89,10 +115,19 @@ def make_risiko_metriken_section(
         ("LEFTPADDING", (0, 0), (-1, -1), 0),
         ("RIGHTPADDING", (0, 0), (-1, -1), gap),
         ("TOPPADDING", (0, 0), (-1, -1), 0),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+        ("BOTTOMPADDING", (0, 0), (-1, 0), gap),
+        ("BOTTOMPADDING", (0, 1), (-1, 1), 0),
     ]))
     flowables.append(metric_table)
     return flowables
+
+
+def _risk_box(label: str, bps: int | None, subtitle: str, *, legacy: bool) -> tuple:
+    """PK-12: eine Risiko-Box. ``legacy``: der Lauf hat das 95-%-Niveau, aber
+    dieses Feld fehlt (Lauf vor PK-12) -> «nicht berechnet» mit Grund."""
+    if bps is None and legacy:
+        return (label, RISK_METRIC_NOT_COMPUTED_TEXT, RISK_METRIC_NOT_COMPUTED_SUBTITLE, COLOR_BORDER_DANGER)
+    return (label, _fmt_mc_pct(bps, neg=True), subtitle, COLOR_BORDER_DANGER)
 
 
 def make_forecast_fee_scope_note(text: str | None = None) -> Paragraph:

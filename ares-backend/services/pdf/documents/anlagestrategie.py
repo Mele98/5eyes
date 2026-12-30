@@ -306,6 +306,9 @@ def build_anlagestrategie_flowables(
             volatility_bps=data.cma_expected_vol_bps,
             max_drawdown_bps=data.max_drawdown_bps,
             var_95_bps=data.var_95_bps,
+            var_99_bps=getattr(data, "var_99_bps", None),
+            cvar_95_bps=getattr(data, "cvar_95_bps", None),
+            cvar_99_bps=getattr(data, "cvar_99_bps", None),
         ))
     else:
         flowables.append(_section_title_with_fallback(
@@ -600,6 +603,9 @@ def _build_anlagestrategie_flowables_template_order(
             volatility_bps=data.cma_expected_vol_bps,
             max_drawdown_bps=data.max_drawdown_bps,
             var_95_bps=data.var_95_bps,
+            var_99_bps=getattr(data, "var_99_bps", None),
+            cvar_95_bps=getattr(data, "cvar_95_bps", None),
+            cvar_99_bps=getattr(data, "cvar_99_bps", None),
             depletion_note=getattr(data, "target_depletion_note", None),
         ))
     else:

@@ -498,6 +498,26 @@ def tail_distribution_text(state: str | None) -> str:
     return _TAIL_TEXTS.get(str(state or ""), TAIL_TEXT_UNKNOWN)
 
 
+# PK-12 (H-323 F4): VaR und CVaR zu 95 % und 99 % (Glossar-Quelle wie die
+# uebrigen Kennzahlen; App-Tooltips in core/customer_terms).
+VAR_GLOSSARY_TEXT = (
+    "Ausgewiesen ist ein Verlust in Prozent des Vermögens, als positive Zahl, zum "
+    "Konfidenzniveau 95 %. Grundlage ist der 5-%-Wert (5-%-Quantil, eine Schwelle) der "
+    "simulierten Renditen im ersten Jahr, ohne Ein- und Auszahlungen. Ist diese Rendite "
+    "negativ, etwa −8 %, beträgt der VaR 8 %; ist sie null oder positiv, wird 0 % "
+    "ausgewiesen. Der VaR 99 % ist ebenso der Verlust zum Konfidenzniveau 99 %; Grundlage "
+    "ist der 1-%-Wert als exakte Schwelle: der höchste Wert, den die Renditen im ersten "
+    "Jahr mit zusammen mindestens 99 % des Szenariogewichts erreichen oder übertreffen "
+    "(alle Verläufe gleich gewichtet). Wie hoch Verluste jenseits dieser Schwellen "
+    "ausfallen, sagt der VaR nicht; das zeigt der CVaR."
+)
+CVAR_GLOSSARY_TEXT = (
+    "Der CVaR (Expected Shortfall) ergänzt den VaR um die Höhe der Verluste jenseits der "
+    "Schwelle: das Mittel der simulierten Renditen im ersten Jahr im ungünstigsten Rand, "
+    "beim CVaR 95 % unterhalb des 5-%-Werts, beim CVaR 99 % über genau 1 % des "
+    "Szenariogewichts, als positive Verlustzahl. Er ist nie kleiner als der VaR zum "
+    "selben Niveau."
+)
 KENNZAHLEN_TITLE = "Erläuterungen zu den Kennzahlen"
 KENNZAHLEN_DEFINITIONS = [
     (
@@ -538,13 +558,14 @@ KENNZAHLEN_DEFINITIONS = [
         # (portfolio_engine_mc_simulation: max(0, -Quantil)).
         # H-340 C-H340-06: Schwelle statt Haeufigkeit; Verlust (positive
         # Zahl) klar von der negativen Rendite getrennt.
-        "Ausgewiesen ist ein Verlust in Prozent des Vermögens, als positive "
-        "Zahl, zum Konfidenzniveau 95 %. Grundlage ist der 5-%-Wert (5-%-Quantil, "
-        "eine Schwelle) der simulierten Renditen im ersten Jahr, ohne Ein- und "
-        "Auszahlungen. Ist diese Rendite "
-        "negativ, etwa −8 %, beträgt der VaR 8 %; ist sie null oder positiv, "
-        "wird 0 % ausgewiesen. Wie hoch Verluste jenseits dieser Schwelle "
-        "ausfallen, sagt der VaR nicht.",
+        # PK-12: beide Niveaus (95 % und 99 %), Text oben (VAR_GLOSSARY_TEXT).
+        VAR_GLOSSARY_TEXT,
+    ),
+    (
+        "CVaR",
+        # PK-12: Randmittel; 95 % unterhalb der Schwelle, 99 % ueber genau 1 %
+        # des Szenariogewichts (portfolio_engine_mc_simulation).
+        CVAR_GLOSSARY_TEXT,
     ),
     (
         "Standardabweichung",

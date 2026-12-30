@@ -1273,6 +1273,7 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
     # immer 0/None fuer CAGR + VaR + Drawdown. Jetzt aus engine_payload.
     max_dd_bps = None
     var_95_bps = None
+    var_99_bps = cvar_95_bps = cvar_99_bps = None  # PK-12
     median_cagr_bps = None
     # Roadmap #57/#58 (Standpunkt 2026-08-07): SOLL/IST-Vergleich + Risiko-
     # Kennzahlen ins PDF -- dieselbe engine_payload["monte_carlo"], die oben
@@ -1317,6 +1318,9 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
             # Angabe" erscheinen. Nur ein fehlender Wert ist None.
             max_dd_bps = _optional_mc_bps(mc, "target_max_drawdown_p50_bps")
             var_95_bps = _optional_mc_bps(mc, "target_var_95_1y_bps")
+            var_99_bps = _optional_mc_bps(mc, "target_var_99_1y_bps")
+            cvar_95_bps = _optional_mc_bps(mc, "target_cvar_95_1y_bps")
+            cvar_99_bps = _optional_mc_bps(mc, "target_cvar_99_1y_bps")
             median_cagr_bps = _optional_mc_bps(mc, "target_annualized_return_p50_bps")
             current_cagr_bps = _optional_mc_bps(mc, "current_annualized_return_p50_bps")
             target_vol_1y_bps = _optional_mc_bps(mc, "target_volatility_1y_bps")
@@ -1433,6 +1437,9 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
         goal_analysis=goal_analysis,
         max_drawdown_bps=max_dd_bps,
         var_95_bps=var_95_bps,
+        var_99_bps=var_99_bps,
+        cvar_95_bps=cvar_95_bps,
+        cvar_99_bps=cvar_99_bps,
         median_cagr_bps=median_cagr_bps,
         risk_answers=risk_answers,
         advisory_positions=advisory_positions,

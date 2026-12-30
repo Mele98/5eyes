@@ -11697,10 +11697,10 @@ function applyAllocationEngineResult(result){
   _colorBetter('aa-proj-vol', _tVol, mc&&mc.current_volatility_1y_bps, false);
   _colorBetter('aa-proj-var95', mc&&mc.target_var_95_1y_bps, mc&&mc.current_var_95_1y_bps, false);
   _colorBetter('aa-proj-cvar95', mc&&mc.target_cvar_95_1y_bps, mc&&mc.current_cvar_95_1y_bps, false);
+  if(window.aresRisk99)aresRisk99(mc,formatRiskLossBps); // PK-12
   _colorBetter('aa-proj-drawdown', mc&&mc.target_max_drawdown_p50_bps, mc&&mc.current_max_drawdown_p50_bps, false);
   _colorBetter('aa-proj-lossprob', mc&&mc.target_loss_probability_1y_pct, mc&&mc.current_loss_probability_1y_pct, false);
-  // DECUM-DEPLETION-001: Number(null)===0 wuerde _colorBetter ein fehlendes Feld
-  // als "0% Verzehr-Risiko" einfaerben lassen -- nur bei zwei echten Werten faerben.
+  // DECUM-DEPLETION-001: nur zwei echte Werte faerben (Number(null)===0 waere "0% Verzehr-Risiko").
   if(mc&&mc.target_depletion_probability_pct!=null&&mc.current_depletion_probability_pct!=null){
     _colorBetter('aa-proj-depletion', mc.target_depletion_probability_pct, mc.current_depletion_probability_pct, false);
   }else{

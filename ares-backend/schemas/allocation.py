@@ -1780,6 +1780,12 @@ class MonteCarloResponse(BaseModel):
     target_annualized_return_p50_bps: int
     target_var_95_1y_bps: int
     target_cvar_95_1y_bps: int
+    # PK-12: 99-%-Niveau (exakte Schwelle bzw. Randmittel ueber 1 % des
+    # Szenariogewichts). None bei Laeufen vor PK-12 (Anzeige «nicht berechnet»).
+    target_var_99_1y_bps: Optional[int] = None
+    target_cvar_99_1y_bps: Optional[int] = None
+    current_var_99_1y_bps: Optional[int] = None
+    current_cvar_99_1y_bps: Optional[int] = None
     target_loss_probability_1y_pct: int
     target_max_drawdown_p50_bps: int
     target_max_drawdown_p95_bps: int

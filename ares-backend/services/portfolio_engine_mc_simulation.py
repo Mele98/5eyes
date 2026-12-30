@@ -99,6 +99,7 @@ import sys
 import threading
 from types import SimpleNamespace
 from dataclasses import fields, is_dataclass, replace
+from fractions import Fraction
 from datetime import date
 from typing import TYPE_CHECKING
 
@@ -1284,10 +1285,51 @@ def _shortfall_threshold_value(values: list[int | float]) -> int:
     gilt exakt: Anteil der Werte >= Ziel mindestens 3/4 <=> Fehlbetrag 0.
     ``_percentile`` interpoliert zwischen zwei Werten; bei genau 750 von
     1'000 erreichten Pfaden ergab das einen Fehlbetrag > 0 neben 75 %."""
+    return _lower_tail_threshold_value(values, 1, 4)
+
+
+def _lower_tail_threshold_value(values: list[int | float], tail_num: int, tail_den: int) -> int:
+    """H-358 N1 verallgemeinert (PK-12): Schwelle eines unteren Quantils ohne
+    Interpolation, gleich gewichtete Werte.
+
+    Groesster Wert v, den mindestens der Anteil 1 - tail_num/tail_den der
+    Werte erreicht (Anzahl der Werte >= v mindestens N * (1 - tail)):
+    aufsteigend sortiert der Wert an Position floor(N * tail_num / tail_den)
+    (0-basiert), weil N - ceil(N * (1 - tail)) = floor(N * tail). Ganzzahlig
+    gerechnet, ohne Gleitkomma-Toleranz an der Grenze. tail = 1/4 ist die
+    Schwelle des Fehlbetrags (P25), tail = 1/100 die Schwelle des VaR 99 %."""
     if not values:
         return 0
+    if not (0 < int(tail_num) < int(tail_den)):
+        raise ValueError("Quantilschwelle: der Randanteil muss zwischen 0 und 1 liegen.")
     ordered = sorted(values)
-    return int(round(float(ordered[len(ordered) // 4])))
+    return int(round(float(ordered[(len(ordered) * int(tail_num)) // int(tail_den)])))
+
+
+def _lower_tail_expected_value(values: list[int | float], tail_num: int, tail_den: int) -> int:
+    """PK-12: Mittel der Werte im unteren Rand mit genau dem Anteil
+    tail_num/tail_den des (gleichen) Szenariogewichts, exakt mit Fraction.
+
+    Der Rand umfasst die floor(m) kleinsten Werte voll und vom naechsten Wert
+    den Bruchteil m - floor(m), m = N * tail (Expected Shortfall nach
+    Acerbi/Tasche). Bindungen an der Schwelle zaehlen damit nur mit der
+    Masse, die zum Rand gehoert. Jeder gemittelte Wert ist <= der Schwelle
+    aus ``_lower_tail_threshold_value`` (Position floor(m)), also gilt
+    Mittel <= Schwelle, d. h. CVaR >= VaR. Rundung: auf ganze bps, bei .5
+    zum kleineren Wert (= zum groesseren Verlust, vorsichtig)."""
+    if not values:
+        return 0
+    if not (0 < int(tail_num) < int(tail_den)):
+        raise ValueError("Randmittel: der Randanteil muss zwischen 0 und 1 liegen.")
+    ordered = [Fraction(value) for value in sorted(values)]
+    mass = Fraction(len(ordered) * int(tail_num), int(tail_den))
+    full = int(mass)  # floor, mass > 0
+    total = sum(ordered[:full], Fraction(0))
+    remainder = mass - full
+    if remainder:
+        total += ordered[full] * remainder
+    mean = total / mass
+    return -math.floor(-mean + Fraction(1, 2))
 
 
 def _annualized_return_bps(start_value: int, end_value: int, years: int) -> int:
@@ -3351,12 +3393,19 @@ def _run_allocation_monte_carlo(
         # statt das echte Tail-Quantil traf.
         "target_var_95_1y_bps": max(0, -_percentile(target_year_one_returns, 0.05)),
         "target_cvar_95_1y_bps": max(0, -_conditional_percentile_average(target_year_one_returns, 0.05, upper_tail=False)),
+        # PK-12 (H-323 F4): zusaetzlich das 99-%-Niveau, als exakte Schwelle
+        # (floor-Regel, keine Interpolation) und als Randmittel ueber genau 1 %
+        # des Szenariogewichts; die 95-%-Werte bleiben unveraendert.
+        "target_var_99_1y_bps": max(0, -_lower_tail_threshold_value(target_year_one_returns, 1, 100)),
+        "target_cvar_99_1y_bps": max(0, -_lower_tail_expected_value(target_year_one_returns, 1, 100)),
         "target_loss_probability_1y_pct": int(round(sum(1 for value in target_year_one_returns if value < 0) / max(1, len(target_year_one_returns)) * 100)),
         "target_max_drawdown_p50_bps": _percentile(target_max_drawdowns, 0.50),
         # 2026-06-14: IST-Risiko symmetrisch (gleiche MC-Methodik) fuer den
         # zweispaltigen SOLL-vs-IST-Kennzahlenvergleich im Frontend.
         "current_var_95_1y_bps": max(0, -_percentile(current_year_one_returns, 0.05)),
         "current_cvar_95_1y_bps": max(0, -_conditional_percentile_average(current_year_one_returns, 0.05, upper_tail=False)),
+        "current_var_99_1y_bps": max(0, -_lower_tail_threshold_value(current_year_one_returns, 1, 100)),
+        "current_cvar_99_1y_bps": max(0, -_lower_tail_expected_value(current_year_one_returns, 1, 100)),
         "current_loss_probability_1y_pct": int(round(sum(1 for value in current_year_one_returns if value < 0) / max(1, len(current_year_one_returns)) * 100)),
         "current_max_drawdown_p50_bps": _percentile(current_max_drawdowns, 0.50),
         "target_volatility_1y_bps": _stddev_bps(target_year_one_returns),

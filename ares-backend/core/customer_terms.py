@@ -2226,6 +2226,33 @@ CVAR_TOOLTIP_TEXT = (
     "Conditional VaR / Expected Shortfall: durchschnittlicher Verlust der simulierten "
     "Renditen im ersten Jahr unterhalb ihres 5-%-Werts (eine Schwelle)"
 )
+# PK-12 (H-323 F4): VaR und CVaR zusaetzlich zum Konfidenzniveau 99 %. Die
+# Simulation gewichtet alle Verlaeufe gleich; der VaR 99 % ist die exakte
+# Schwelle (floor-Regel, portfolio_engine_mc_simulation._lower_tail_threshold_value),
+# der CVaR 99 % das Mittel ueber genau 1 % des Szenariogewichts
+# (_lower_tail_expected_value). Schwelle, keine Haeufigkeit.
+VAR_95_LABEL = "VaR 95%"
+VAR_99_LABEL = "VaR 99%"
+CVAR_95_LABEL = "CVaR 95%"
+CVAR_99_LABEL = "CVaR 99%"
+VAR_SUBTITLE_TEXT = "1-Jahres-Risiko (Schwelle)"
+CVAR_SUBTITLE_TEXT = "1-Jahres-Risiko (Randmittel)"
+RISK_METRIC_NOT_COMPUTED_TEXT = "nicht berechnet"
+RISK_METRIC_NOT_COMPUTED_SUBTITLE = "Lauf vor Einführung des 99-%-Niveaus"
+# PK-12: der alte Tooltip «max. erwarteter Verlust» war falsch (der VaR ist eine
+# Schwelle, kein Hoechstverlust); wortgleich in der App gepinnt.
+VAR_95_TOOLTIP_TEXT = (
+    "Value at Risk 95 %: Verlust im ersten Jahr am 5-%-Wert der simulierten Renditen "
+    "(eine Schwelle, kein Höchstverlust)"
+)
+VAR_99_TOOLTIP_TEXT = (
+    "Value at Risk 99 %: Verlust im ersten Jahr, der mit zusammen mindestens 99 % des "
+    "Szenariogewichts nicht überschritten wird (alle Verläufe gleich gewichtet; eine Schwelle)"
+)
+CVAR_99_TOOLTIP_TEXT = (
+    "Conditional VaR / Expected Shortfall 99 %: durchschnittlicher Verlust der simulierten "
+    "Renditen im ersten Jahr im ungünstigsten Rand mit 1 % des Szenariogewichts"
+)
 LONGEVITY_DEFAULT_SOURCE_TEXT = "Herkunft des Planungsstandards: Standard (keine Firmeneinstellung)."
 # H-325 N5 / C-H333-01: nach dem Ende der Simulation nur, was gezaehlt ist --
 # Gegenstand, gezaehlte Verlaeufe am Ende der Simulation (die Reihe ist kumuliert:

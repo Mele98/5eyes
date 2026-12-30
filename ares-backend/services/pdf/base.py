@@ -267,6 +267,15 @@ class AnlagestrategieData:
     var_95_bps: int | None = None
     """Value-at-Risk 95% (1-Jahr)."""
 
+    var_99_bps: int | None = None
+    """PK-12: Value-at-Risk 99% (1-Jahr, exakte Schwelle); None = Lauf vor PK-12."""
+
+    cvar_95_bps: int | None = None
+    """PK-12: Conditional VaR 95% (1-Jahr)."""
+
+    cvar_99_bps: int | None = None
+    """PK-12: Conditional VaR 99% (1-Jahr, Randmittel ueber 1 %); None = Lauf vor PK-12."""
+
     median_cagr_bps: int | None = None
     """Median CAGR aus MC-Simulation."""
 

@@ -162,6 +162,7 @@ STANDALONE_FRONTEND_MODULES: dict[str, str] = {
     "backtest-view.js": "H-306 Backtest-Darstellung (Indexbasis, Waehrung, Kostenbasis), test_h306_bt08_index_basis.py",
     "side-fees.js": "H-316 VV-Gebuehr je Vergleichsseite (Depotcheck, Backtest, Prognose), test_h316_side_fees_frontend.py",
     "depot-check-kennzahlen.js": "H-314 W4-5/W4-6 Tracking Error und Bonitaet im Depot-Check, test_w4_56_depot_check_channels.py",
+    "risk-metrics-99.js": "PK-12 VaR/CVaR 99 % in der Prognose-Tabelle, test_pk12_var_cvar_99.py",
     "phase0-badge.css": "H-292 Test-Kennzeichen am Logo (nur Stylesheet), test_livetest_h292_phase0_badge_ui.py",
 }
 
