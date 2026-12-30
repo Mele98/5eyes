@@ -3,7 +3,7 @@
     "css_selectors": 1164,
     "event_handlers": 435,
     "ids": 1021,
-    "js_functions": 1785,
+    "js_functions": 1786,
     "modal_structures": 102,
     "script_blocks": 59,
     "style_blocks": 1,
@@ -9441,8 +9441,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/goal-review-runtime.js",
-      "sha256": "f5d5e91b18384039e6eb80d93a2b9e6bd04f71551359aa2272888f78af7261b8",
-      "size_bytes": 83593
+      "sha256": "e23a5a7d2606d62c408d9da9b38affc99a9b18daee3d05a1d0e113bdaff832cf",
+      "size_bytes": 82148
     },
     {
       "kind": "js",
@@ -23353,103 +23353,103 @@
     },
     {
       "declaration": "function",
-      "line": 1307,
+      "line": 1305,
       "name": "_reviewIsDiscretionaryMandate",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 1303,
+      "line": 1301,
       "name": "_reviewIsIlliquidAssetClass",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 770,
+      "line": 768,
       "name": "aaActionCardHtml",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 1204,
+      "line": 1202,
       "name": "aaKnowledgeGapCardBody",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 102,
+      "line": 106,
       "name": "applyGoalTypeVisibility",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 144,
+      "line": 148,
       "name": "bindGoalEditorTyping",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 476,
+      "line": 474,
       "name": "buildDemoGoalRecord",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 787,
+      "line": 785,
       "name": "currentCashflowCoverageInfo",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 821,
+      "line": 819,
       "name": "decumulationCapitalBridgeRows",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 1428,
+      "line": 1394,
       "name": "getColor",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 74,
+      "line": 78,
       "name": "goalAmountLabel",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 188,
+      "line": 192,
       "name": "goalAmountSummary",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 35,
+      "line": 39,
       "name": "goalBadgeHtml",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 64,
+      "line": 68,
       "name": "goalDisplayFrequency",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 124,
+      "line": 128,
       "name": "goalEditorHorizonYears",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 116,
+      "line": 120,
       "name": "goalEditorInitialRappen",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 765,
+      "line": 763,
       "name": "goalEvaluationNoteHtml",
       "source": "goal-review-runtime.js"
     },
@@ -23461,31 +23461,43 @@
     },
     {
       "declaration": "function",
-      "line": 19,
+      "line": 23,
       "name": "goalHardnessTone",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 521,
+      "line": 20,
+      "name": "goalHasValueMode",
+      "source": "goal-review-runtime.js"
+    },
+    {
+      "declaration": "function",
+      "line": 21,
+      "name": "goalRealSuffix",
+      "source": "goal-review-runtime.js"
+    },
+    {
+      "declaration": "function",
+      "line": 519,
       "name": "goalSaveErrorText",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 197,
+      "line": 201,
       "name": "goalTimingLabel",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 25,
+      "line": 29,
       "name": "goalTypeDisplayLabel",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 91,
+      "line": 95,
       "name": "goalTypeVisibilityConfig",
       "source": "goal-review-runtime.js"
     },
@@ -23521,199 +23533,193 @@
     },
     {
       "declaration": "function",
-      "line": 694,
+      "line": 692,
       "name": "loadPlanningAssumptions",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 1468,
+      "line": 1434,
       "name": "loadReviewSpiegel",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 373,
+      "line": 371,
       "name": "openGoalEditor",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "var",
-      "line": 1431,
+      "line": 1397,
       "name": "pm",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 774,
+      "line": 772,
       "name": "projectionRunwayInfo",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "var",
-      "line": 1219,
+      "line": 1217,
       "name": "pushCard",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 669,
+      "line": 667,
       "name": "refreshGoalsUI",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 1212,
+      "line": 1210,
       "name": "renderActionCards",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 880,
+      "line": 878,
       "name": "renderAllocationMethodComparison",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 422,
+      "line": 420,
       "name": "renderGoalList",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 1001,
+      "line": 999,
       "name": "renderOptimizerPanel",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 1473,
+      "line": 1439,
       "name": "renderReviewStrategyComparison",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 1125,
+      "line": 1123,
       "name": "renderSensitivitySlidersForResult",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 1086,
+      "line": 1084,
       "name": "renderStressTable",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 338,
+      "line": 339,
       "name": "resetGoalModal",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 1426,
+      "line": 1392,
       "name": "reviewAllocationPortraitHtml",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 1321,
+      "line": 1319,
       "name": "reviewBandStateMeta",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 1394,
-      "name": "reviewImplementationHotspots",
-      "source": "goal-review-runtime.js"
-    },
-    {
-      "declaration": "function",
-      "line": 1357,
+      "line": 1355,
       "name": "reviewLiveDriftsBackedByHoldings",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 1358,
+      "line": 1356,
       "name": "reviewStrategyComparisonRows",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 1162,
+      "line": 1160,
       "name": "runSensitivityCall",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 533,
+      "line": 531,
       "name": "saveGoal",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 709,
+      "line": 707,
       "name": "savePlanningAssumptions",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 1434,
+      "line": 1400,
       "name": "seg",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 94,
+      "line": 98,
       "name": "setGoalFieldVisible",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 853,
+      "line": 851,
       "name": "setStatusPill",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 1509,
+      "line": 1475,
       "name": "srAcColor2",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 754,
+      "line": 752,
       "name": "strategyGoalTargetText",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 1094,
+      "line": 1092,
       "name": "stressNum",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 1099,
+      "line": 1097,
       "name": "stressSigned",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 224,
+      "line": 228,
       "name": "syncGoalModalState",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 157,
+      "line": 161,
       "name": "updateGoalDerivedDiagnostics",
       "source": "goal-review-runtime.js"
     },
     {
       "declaration": "function",
-      "line": 500,
+      "line": 498,
       "name": "upsertSavedGoal",
       "source": "goal-review-runtime.js"
     },
@@ -27111,8 +27117,8 @@
     }
   ],
   "source_path": "ares-desktop/frontend/ares.html",
-  "source_sha256": "be43b7d77eaf86c4782a4c0d51f3863f38e90fcf16990b0ddc21ccfa177f38d0",
-  "source_size_bytes": 336947,
+  "source_sha256": "b8b1447b88a986759dd8825dfcfee6bbe06d03bbbeb9e6a54c7a5ecac570b482",
+  "source_size_bytes": 336967,
   "sub_sections": [
     {
       "class": "sbb",

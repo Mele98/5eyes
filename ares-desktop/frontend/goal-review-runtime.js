@@ -16,6 +16,10 @@ function isMaxGoalType(type){
 function goalValueMode(value){
   return String(value||'nominal').toLowerCase()==='real'?'real':'nominal';
 }
+// PK-10: Wertbasis je Zieltyp aus GOAL_TYPE_FIELDS; Etikett wie PDF (_goal_target_text).
+function goalHasValueMode(type){return goalTypeVisibilityConfig(type).show.indexOf('value-mode')>=0;}
+function goalRealSuffix(goal){return goalHasValueMode(goal&&goal.goal_type||'')&&goalValueMode(goal&&goal.value_mode)==='real'?' real':'';}
+var goalVmDefaultType=null;
 function goalHardnessTone(goal){
   var hardness=String(goal&&goal.hardness||'').toLowerCase();
   if(hardness.indexOf('hart')===0)return 'hart';
@@ -46,7 +50,7 @@ function goalBadgeHtml(goal){
   }else{
     badges.push('<span style="font-size:10px;font-weight:700;color:#9a3412;background:rgba(154,52,18,0.10);border-radius:999px;padding:2px 6px;white-space:nowrap">PRIM\u00c4R</span>');
   }
-  if(isWealthGoalType(goal&&goal.goal_type||'')&&goalValueMode(goal&&goal.value_mode)==='real'){
+  if(goalRealSuffix(goal)){
     badges.push('<span style="font-size:10px;font-weight:700;color:#1d4ed8;background:rgba(29,78,216,0.08);border-radius:999px;padding:2px 6px;white-space:nowrap">REAL</span>');
   }
   var prob=goal&&goal.probability_pct;
@@ -82,9 +86,9 @@ function goalAmountLabel(type){
 var GOAL_TYPE_FIELDS={
   'Verm\u00f6gensziel':{show:['target-amount','target-date','duration-years','priority-rank','success-prob-min','value-mode'],required:['target-amount'],hardness_hart:true,hint:'Verm\u00f6gensziel: Zielbetrag und Horizont oder Datum definieren den Kapitalbedarf.'},
   'Kapitalerhalt':{show:['target-amount','target-date','duration-years','priority-rank','success-prob-min','value-mode'],required:['target-amount'],hardness_hart:true,hint:'Kapitalerhalt: Mindestverm\u00f6gen mit nominaler oder realer Wertbasis.'},
-  'Einmalige_Ausgabe':{show:['target-amount','target-date','duration-years','priority-rank','success-prob-min'],required:['target-amount','target-date'],hardness_hart:true,hint:'Einmalige Entnahme: Betrag und F\u00e4lligkeit beschreiben den Bedarf.'},
-  'Pensionsausgabe':{show:['target-amount','target-date','start-date','frequency','duration-years','ongoing','priority-rank','success-prob-min'],required:['target-amount','start-date','frequency'],hardness_hart:true,hint:'Pensionsausgabe: periodischer Bedarf mit Beginn, Frequenz und optionalem Ende.'},
-  'Wiederkehrende_Ausgabe':{show:['target-amount','target-date','start-date','frequency','duration-years','ongoing','priority-rank','success-prob-min'],required:['target-amount','frequency'],hardness_hart:true,hint:'Laufende Entnahme: periodischer Cashflow, optional mit Enddatum.'},
+  'Einmalige_Ausgabe':{show:['target-amount','target-date','duration-years','priority-rank','success-prob-min','value-mode'],required:['target-amount','target-date'],hardness_hart:true,hint:'Einmalige Entnahme: Betrag und F\u00e4lligkeit beschreiben den Bedarf.'},
+  'Pensionsausgabe':{show:['target-amount','target-date','start-date','frequency','duration-years','ongoing','priority-rank','success-prob-min','value-mode'],required:['target-amount','start-date','frequency'],hardness_hart:true,hint:'Pensionsausgabe: periodischer Bedarf mit Beginn, Frequenz und optionalem Ende.'},
+  'Wiederkehrende_Ausgabe':{show:['target-amount','target-date','start-date','frequency','duration-years','ongoing','priority-rank','success-prob-min','value-mode'],required:['target-amount','frequency'],hardness_hart:true,hint:'Laufende Entnahme: periodischer Cashflow, optional mit Enddatum.'},
   'Renditeziel':{show:['target-return-bps','target-date','duration-years','priority-rank','success-prob-min'],required:['target-return-bps'],hardness_hart:false,hardness_default:'2',hint:'Renditeziel: Wunsch-Rendite p.a.; echte Bedarfsziele bleiben separat hart priorisiert.'},
   'Maximierung':{show:['priority-rank'],required:[],hardness_hart:false,hardness_default:'3',hint:'Maximierung: kein fixer Zielbetrag, sondern Opportunit\u00e4tsziel innerhalb der Leitplanken.'}
 };
@@ -191,8 +195,8 @@ function goalAmountSummary(goal){
     return goal&&goal.target_return_bps!=null ? formatBpsPercent(goal.target_return_bps)+' p.a.' : 'Renditeziel';
   }
   if(isMaxGoalType(type))return 'Maximierung';
-  if(isWealthGoalType(type))return formatRappen(goal&&goal.target_wealth_rappen||0,mandateCurrency())+(goalValueMode(goal&&goal.value_mode)==='real'?' (real)':'');
-  return formatRappen(goal&&goal.target_amount_rappen||0,mandateCurrency());
+  if(isWealthGoalType(type))return formatRappen(goal&&goal.target_wealth_rappen||0,mandateCurrency())+goalRealSuffix(goal);
+  return formatRappen(goal&&goal.target_amount_rappen||0,mandateCurrency())+goalRealSuffix(goal);
 }
 function goalTimingLabel(goal){
   var direct=String(goal&&goal.timing_label||'').trim();
@@ -234,7 +238,6 @@ function syncGoalModalState(){
   var targetLabel=document.getElementById('nz-target-label');
   var frequencyWrap=document.getElementById('nz-frequency-wrap');
   var ongoingWrap=document.getElementById('nz-ongoing-wrap');
-  var valueModeRow=document.getElementById('nz-value-mode-row');
   var hardnessWarn=document.getElementById('nz-hardness-warn');
   var hardnessHint=document.getElementById('nz-hardness-hint');
   if(!hardnessHint){
@@ -247,7 +250,6 @@ function syncGoalModalState(){
       priorityField.appendChild(hardnessHint);
     }
   }
-  var nominalRadio=document.getElementById('nz-vm-nominal');
   var hint=document.getElementById('nz-date-hint');
   var pensionPillarWrap=document.getElementById('nz-pension-pillar-wrap');
   var ongoing=getInputValue('nz-ongoing')==='true';
@@ -271,8 +273,7 @@ function syncGoalModalState(){
   if(startLabel)startLabel.textContent=isRecurringGoalType(type)?'Beginn *':'Start';
   if(frequencyWrap)frequencyWrap.style.display=isRecurringGoalType(type)?'':'none';
   if(ongoingWrap)ongoingWrap.style.display=isRecurringGoalType(type)?'':'none';
-  if(valueModeRow)valueModeRow.style.display=isWealthGoalType(type)?'':'none';
-  if(!isWealthGoalType(type)&&nominalRadio)nominalRadio.checked=true;
+  if(!currentGoalEditId&&goalVmDefaultType!==type){goalVmDefaultType=type;var dv=document.getElementById('nz-vm-'+(isWealthGoalType(type)?'nominal':'real'));if(dv)dv.checked=true;}
   if(targetWrap){
     if(type==='Einmalige_Ausgabe'||isWealthGoalType(type)||isReturnGoalType(type))targetWrap.style.display='';
     else if(isMaxGoalType(type))targetWrap.style.display='none';
@@ -354,10 +355,7 @@ function resetGoalModal(){
   setInputValue('nz-probability','100');
   setInputValue('nz-success-prob-min','');
   setSelectValue('nz-pension-pillar','');
-  var nominalRadio=document.getElementById('nz-vm-nominal');
-  var realRadio=document.getElementById('nz-vm-real');
-  if(nominalRadio)nominalRadio.checked=true;
-  if(realRadio)realRadio.checked=false;
+  goalVmDefaultType=null;
   var btn=document.getElementById('btn-nz-save');
   if(btn){btn.textContent='Speichern';btn.disabled=false;}
   var err=document.getElementById('nz-error');
@@ -609,7 +607,7 @@ async function saveGoal(options){
     notes:notes||null,
     rank:(function(){var own=isEdit?(currentGoals||[]).find(function(g){return String(g.id||'')===String(goalIdBeforeSave||'');}):null;if(own&&Number(own.rank)>0)return Number(own.rank);return (currentGoals||[]).reduce(function(m,g){return Math.max(m,Number(g.rank||0));},0)+1;})(),
     goal_scope:scope,
-    value_mode:isWealthGoalType(type)?((document.querySelector('input[name=\"nz-value-mode\"]:checked')||{value:'nominal'}).value||'nominal'):'nominal',
+    value_mode:goalHasValueMode(type)?((document.querySelector('input[name=\"nz-value-mode\"]:checked')||{value:'nominal'}).value||'nominal'):'nominal',
     target_amount_rappen:null,
     target_wealth_rappen:null,
     target_return_bps:null,
@@ -758,9 +756,9 @@ function strategyGoalTargetText(goal){
   }
   if(isMaxGoalType(type))return 'Maximierung';
   if(isWealthGoalType(type)&&goal&&goal.target_wealth_rappen!=null){
-    return formatRappen(goal.target_wealth_rappen,mandateCurrency())+(goalValueMode(goal&&goal.value_mode)==='real'?' (real)':'');
+    return formatRappen(goal.target_wealth_rappen,mandateCurrency())+goalRealSuffix(goal);
   }
-  return formatRappen(goal&&goal.target_amount_rappen||0,mandateCurrency());
+  return formatRappen(goal&&goal.target_amount_rappen||0,mandateCurrency())+goalRealSuffix(goal);
 }
 function goalEvaluationNoteHtml(goal,compact){
   var note=String(goal&&goal.evaluation_note||'').trim();
@@ -1390,38 +1388,6 @@ function reviewStrategyComparisonRows(allocation){
   }).sort(function(a,b){
     return reviewAssetClassSortKey(a.assetKey)-reviewAssetClassSortKey(b.assetKey);
   });
-}
-function reviewImplementationHotspots(recommendation){
-  var positions=recommendation&&Array.isArray(recommendation.positions)?recommendation.positions:[];
-  if(!positions.length)return [];
-  var totalCurrent=positions.reduce(function(sum,row){return sum+portfolioMarketValueRappen(row);},0);
-  var totalTarget=positions.reduce(function(sum,row){return sum+Number(row&&row.target_amount_rappen||0);},0);
-  var denominator=Math.max(1,totalCurrent||totalTarget);
-  var groups={};
-  positions.forEach(function(row){
-    var label=String(row.sub_asset_class||row.asset_class||row.product_name||'Umsetzung');
-    if(!groups[label]){
-      groups[label]={
-        label:label,
-        assetClass:assetDisplayName(row.asset_class||'Baustein'),
-        currentRappen:0,
-        targetRappen:0
-      };
-    }
-    groups[label].currentRappen+=portfolioMarketValueRappen(row);
-    groups[label].targetRappen+=Number(row.target_amount_rappen||0);
-  });
-  return Object.keys(groups).map(function(key){
-    var item=groups[key];
-    item.currentWeightBps=Math.round(item.currentRappen/denominator*10000);
-    item.targetWeightBps=Math.round(item.targetRappen/denominator*10000);
-    item.deltaWeightBps=item.currentWeightBps-item.targetWeightBps;
-    return item;
-  }).filter(function(item){
-    return Math.abs(Number(item.deltaWeightBps||0))>=200;
-  }).sort(function(a,b){
-    return Math.abs(Number(b.deltaWeightBps||0))-Math.abs(Number(a.deltaWeightBps||0));
-  }).slice(0,3);
 }
 function reviewAllocationPortraitHtml(rows){
   if(!rows||!rows.length)return '';
