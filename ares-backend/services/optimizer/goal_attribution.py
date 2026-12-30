@@ -286,6 +286,9 @@ def _priority_funded_success(
 # Die Aequivalenz gilt deshalb nur fuer den exakten Anteil, nicht fuer die
 # gerundete Anzeige; eine exakte Rechnung in der Zielfunktion haette die
 # Optimierung selbst veraendert (Goldens) und waere je Auswertung zu langsam.
+# H-358 N1: die Anzeige liest deshalb die Grenze aus dem exakten Fehlbetrag
+# (core.presentation_rounding.format_goal_probability_pct): Fehlbetrag > 0
+# heisst exakt unter 75 %, und eine Rundung auf «75 %» wird zu «< 75 %».
 SHORTFALL_QUANTILE = 0.75
 _Q_NUM, _Q_DEN = SHORTFALL_QUANTILE.as_integer_ratio()  # 3/4, exakt (C-H355-02)
 SHORTFALL_POLICY_VERSION = "shortfall_p25_same_paths_v1"

@@ -185,6 +185,18 @@ def test_goal_without_others_keeps_the_previous_one_off_figures(monkeypatch):
     bleibt wie bisher, die Deckung ist das Vermoegen im Zieljahr / Ziel,
     begrenzt auf 0..100 % (Auflage Abnahme 15.12.)."""
     monkeypatch.setattr(pe, "_monte_carlo_simulations", lambda prefs: 400)
+    # H-358 N1: Fehlbetrag aus der Schwelle ohne Interpolation ueber die bei
+    # Faelligkeit bezahlten Betraege -- mitgeschnitten und unabhaengig nachgerechnet.
+    from services import portfolio_engine_mc_simulation as mcs
+
+    seen: list[list[int]] = []
+    real_threshold = mcs._shortfall_threshold_value
+
+    def spy(values):
+        seen.append(list(values))
+        return real_threshold(values)
+
+    monkeypatch.setattr(mcs, "_shortfall_threshold_value", spy)
     goal = _goal("auto", "Einmalige_Ausgabe", 600_000_00, target_date="2030-12-31")
     result = _run(bucket="equities", start_rappen=500_000_00, cashflows=[0] * 6, goals=[goal],
                   cma=_cma(500, 1500))
@@ -195,8 +207,13 @@ def test_goal_without_others_keeps_the_previous_one_off_figures(monkeypatch):
     assert row["funded_ratio_p50"] == pytest.approx(
         min(1.0, max(0.0, row["projected_value_p50_rappen"] / 600_000_00)), abs=2e-4)
     assert 0.0 <= row["funded_ratio_p50"] <= 1.0
-    assert row["pessimistic_shortfall_rappen"] == max(
-        0, 600_000_00 - max(0, row["projected_value_p25_rappen"]))
+    # Die Werte, deren interpoliertes P25 die Zeile als projected_value_p25 zeigt.
+    values = [v for v in seen if mcs._percentile(v, 0.25) == row["projected_value_p25_rappen"]]
+    assert values, "Schwelle nicht auf den Werten der Zeile gerechnet"
+    n = len(values[-1])
+    threshold = sorted(values[-1])[n // 4]  # groesster Wert, den >= 75 % erreichen
+    assert sum(v >= threshold for v in values[-1]) * 4 >= 3 * n
+    assert row["pessimistic_shortfall_rappen"] == max(0, 600_000_00 - max(0, threshold))
 
 
 def _independent_success(*, start: float, payment: float, payments_from_column: int, columns: int,

@@ -16,7 +16,7 @@ import type {
 import { AmpelPill } from '@/components/AmpelPill';
 import { MonteCarloPathsChart } from '@/components/MonteCarloPathsChart';
 import { ReportPage } from '@/components/ReportPage';
-import { formatBpsAsPct, formatBpsAsProbability, formatChfRappen } from '@/lib/format';
+import { formatBpsAsPct, formatBpsAsProbability, formatChfRappen, formatGoalBpsAsProbability } from '@/lib/format';
 import { GoalAnalysisIntegrityForAdvisor } from '@/sections/goals/GoalAnalysisIntegrityNotice';
 import {
   nextSortConfig,
@@ -186,7 +186,7 @@ export function Goals({ data, projectionGate, mandateId }: GoalsProps) {
 // UX-1 (Befund 8): eine Primärkennzahl mit derselben Definition wie im
 // Monolithen (ares.html, GOAL_SUCCESS_PROBABILITY_TOOLTIP).
 const SUCCESS_PROBABILITY_TOOLTIP =
-  'Anteil des Szenariogewichts der simulierten Verläufe, in denen das Ziel vollständig erreicht wird (bei gleich gewichteten Verläufen ist das der Anteil der Verläufe)';
+  'Gewichteter Anteil der simulierten Verläufe, in denen das Ziel vollständig erreicht wird (jeder Verlauf zählt mit seinem Szenariogewicht)';
 
 // R-00d (H-307 Q4): Etikett wie core/goal_metric_contract.GOAL_SHORTFALL_LABEL.
 // R-00d (CIO 24.12.): Kopfkennzahlen wie core/goal_metric_contract (alle Kanaele gleich).
@@ -195,8 +195,14 @@ const WEIGHTED_SUCCESS_NOTE =
   'Nach Zielgewicht gemittelte Erfolgswahrscheinlichkeit der einzelnen Ziele; kein Mass für den Erfolg des ganzen Plans.';
 const PLAN_SOLVENCY_LABEL = 'Plan-Solvenz (alle Ziele gemeinsam)';
 const PLAN_SOLVENCY_NOTE =
-  'Anteil des Szenariogewichts der simulierten Verläufe, in denen alle Ziele gemeinsam finanziert sind (bei gleich gewichteten Verläufen ist das der Anteil der Verläufe).';
+  'Gewichteter Anteil der simulierten Verläufe, in denen alle Ziele gemeinsam finanziert sind (jeder Verlauf zählt mit seinem Szenariogewicht).';
 const SHORTFALL_LABEL = 'Fehlbetrag im ungünstigen Szenario (P25)';
+
+/** H-358 N1: Fehlbetrag (P25) der Optimierung, dieselbe Auswertung wie probability_bps. */
+function optimizerShortfall(entry: GoalEntry['goal_shortfall']): number | null {
+  if (!entry || entry.evaluation_status !== 'evaluated' || entry.source !== 'optimizer') return null;
+  return entry.shortfall_p25_rappen;
+}
 
 /** Gespeicherter Fehlbetrag: nicht bewertet nie 0, ohne Snapshot «nicht verfügbar». */
 function shortfallText(entry: GoalEntry['goal_shortfall']): string {
@@ -344,7 +350,7 @@ function GoalRow({ g }: { g: GoalEntry }) {
       <td className="py-4 text-right align-top font-mono text-ink">
         {/* H301-02: ausserhalb Horizont = nicht bewertet, nie 0 %. */}
         {/* H-311 WM-19: ganze Prozent (Simulationsgenauigkeit), nur Anzeige. */}
-        {g.outside_simulation_horizon ? 'nicht bewertet' : formatBpsAsProbability(g.probability_bps)}
+        {g.outside_simulation_horizon ? 'nicht bewertet' : formatGoalBpsAsProbability(g.probability_bps, optimizerShortfall(g.goal_shortfall))}
       </td>
       <td className="py-4 pl-4 text-right align-top font-mono text-ink" data-testid="goal-shortfall">
         {shortfallText(g.goal_shortfall)}
@@ -380,8 +386,8 @@ function GoalStatusPill({ goal }: { goal: GoalEntry }) {
 const FAILURE_CAUSE_INTRO =
   'In den simulierten Verläufen, in denen das Ziel verfehlt wird, tritt zuerst ein';
 const FAILURE_CAUSE_NOTE =
-  'Anteile am Szenariogewicht der verfehlten Verläufe nach dem ersten eingetretenen Ereignis; ' +
-  'beschreibt den Verlauf, keine Ursache im engeren Sinn.';
+  'Gewichtete Anteile der verfehlten Verläufe nach dem ersten eingetretenen Ereignis (jeder Verlauf zählt ' +
+  'mit seinem Szenariogewicht); beschreibt den Verlauf, keine Ursache im engeren Sinn.';
 
 /**
  * A-7 Auflage (Codex H-291, #1050): Hinweis zur Bewertungsbasis je Ziel im

@@ -836,7 +836,8 @@ def test_quantile_texts_explain_a_threshold_not_a_frequency():
     glossary = dict(st.kennzahlen_definitions(None))
     assert "der mittlere Wert, wenn man die simulierten Verläufe nach ihrer Rendite ordnet" in glossary[
         "Median Rendite CAGR"]
-    assert "dem 25-%-Wert (25. Perzentil, eine Schwelle) der simulierten Werte" in glossary[
+    # H-358 N1: Simulationswert ohne Interpolation, dieselbe Schwellendefinition wie die Optimierung.
+    assert "Fehlbeträge der simulierten Verläufe mit zusammen mindestens 75 % des Szenariogewichts" in glossary[
         "Fehlbetrag im ungünstigen Szenario (P25)"]
     samples = ([-100] * 100, [0, 1, 2, 3], [0, 0, 0, 1], list(range(-100, 0)), [7], [5, -3, 5, -3, 0])
     strict_matches = 0

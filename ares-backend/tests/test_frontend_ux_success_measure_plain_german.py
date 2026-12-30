@@ -91,9 +91,9 @@ def test_success_probability_is_the_single_defined_primary_measure():
     html = _html()
     assert (
         # H-358 F5: gewichteter Anteil, wortgleich core/goal_metric_contract.
-        "var GOAL_SUCCESS_PROBABILITY_TOOLTIP='Anteil des Szenariogewichts der simulierten Verl\\u00e4ufe, "
-        "in denen das Ziel vollst\\u00e4ndig erreicht wird (bei gleich gewichteten Verl\\u00e4ufen ist das "
-        "der Anteil der Verl\\u00e4ufe)';"
+        "var GOAL_SUCCESS_PROBABILITY_TOOLTIP='Gewichteter Anteil der simulierten Verl\\u00e4ufe, "
+        "in denen das Ziel vollst\\u00e4ndig erreicht wird (jeder Verlauf z\\u00e4hlt mit seinem "
+        "Szenariogewicht)';"
     ) in html
     # P5c / N-930-01: keine Ampel 70/45 mehr; die Legende beschreibt den M-3-Status.
     assert "45\\u201369 % knapp" not in html

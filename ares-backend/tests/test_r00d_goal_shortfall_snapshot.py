@@ -150,8 +150,8 @@ def test_each_goal_metric_has_its_own_label_and_note_names_basis():
     raw = json.dumps(build_goal_shortfall_snapshot([_row()], currency="EUR", as_of="2026-12-23",
                                                    model_basis={"cost_basis_id": "net-fees/1"}))
     note = goal_shortfall_note(goal_shortfall_entries(raw).values())
-    # C-H355-02: Simulationswert = 25-%-Wert als Schwelle (keine «75 % der Verläufe»).
-    for part in (LABEL, "25-%-Wert (25. Perzentil, eine Schwelle)", "Währung EUR", "Stand 23.12.2026", "nominal, zum Zeitpunkt der Fälligkeit",
+    # C-H355-02 / H-358 N1: Simulationswert als Schwelle (keine «75 % der Verläufe»), ohne Interpolation.
+    for part in (LABEL, "mindestens 75 % des Szenariogewichts nicht überschreiten (alle Verläufe gleich gewichtet)", "Währung EUR", "Stand 23.12.2026", "nominal, zum Zeitpunkt der Fälligkeit",
                  "«nicht bewertet»"):
         assert part in note, part
     assert "net-fees/1" not in note  # [INT] 3d: Kennung nie im Kundentext

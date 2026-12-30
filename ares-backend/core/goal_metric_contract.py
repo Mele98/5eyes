@@ -432,8 +432,8 @@ GOAL_SHORTFALL_VALUE_BASIS_LABEL = "nominal, zum Zeitpunkt der Fälligkeit"
 # dieses Stdlib-Blatt darf nicht importieren, darum wortgleiche Kopie, gepinnt
 # in tests/test_w4g_quantile_texts.py.
 GOAL_SHORTFALL_PERCENTILE_TEXT = (
-    "die Differenz zwischen dem Zielbetrag und dem 25-%-Wert (25. Perzentil, "
-    "eine Schwelle) der simulierten Werte"
+    "der kleinste Betrag, den die Fehlbeträge der simulierten Verläufe mit zusammen "
+    "mindestens 75 % des Szenariogewichts nicht überschreiten (alle Verläufe gleich gewichtet)"
 )
 GOAL_SHORTFALL_WEIGHTED_TEXT = (
     "der kleinste Betrag, den die Fehlbeträge der Szenarien mit zusammen "
@@ -447,7 +447,8 @@ GOAL_SHORTFALL_DEFINITION_MIXED = (
 )
 GOAL_SHORTFALL_NOMINAL_TEXT = (
     "Er ist ein nominaler Betrag zum Zeitpunkt der Fälligkeit, nicht abgezinst; ein "
-    "real definiertes Ziel ist bis zur Fälligkeit mit der Teuerung fortgeschrieben."
+    "real definiertes Ziel ist bis zur Fälligkeit mit der Teuerung fortgeschrieben. "
+    "Er ist eine Orientierungsgrösse und keine Garantie."
 )
 GOAL_SHORTFALL_EVALUATED = "evaluated"
 GOAL_SHORTFALL_NOT_EVALUATED = "not_evaluated"
@@ -469,21 +470,22 @@ GOAL_WEIGHTED_SUCCESS_NOTE = (
 PLAN_SOLVENCY_LABEL = "Plan-Solvenz (alle Ziele gemeinsam)"
 # H-358 F5: wortgleiche Kopie aus core/customer_terms (gepinnt in
 # tests/test_w4g_quantile_texts.py): gewichteter Anteil, nie nur «der Verläufe».
-GOAL_PROBABILITY_EQUAL_WEIGHT_TEXT = "bei gleich gewichteten Verläufen ist das der Anteil der Verläufe"
+GOAL_PROBABILITY_WEIGHT_NOTE_TEXT = "jeder Verlauf zählt mit seinem Szenariogewicht"
 GOAL_SUCCESS_PROBABILITY_TEXT = (
-    "Anteil des Szenariogewichts der simulierten Verläufe, in denen das Ziel vollständig erreicht wird ("
-    + GOAL_PROBABILITY_EQUAL_WEIGHT_TEXT + ")"
+    "Gewichteter Anteil der simulierten Verläufe, in denen das Ziel vollständig erreicht wird ("
+    + GOAL_PROBABILITY_WEIGHT_NOTE_TEXT + ")"
 )
+PLAN_SOLVENCY_SHORT_TEXT = "Gewichteter Anteil der simulierten Verläufe, in denen alle Ziele gemeinsam finanziert sind."
 PLAN_SOLVENCY_NOTE = (
-    "Anteil des Szenariogewichts der simulierten Verläufe, in denen alle Ziele gemeinsam finanziert sind ("
-    + GOAL_PROBABILITY_EQUAL_WEIGHT_TEXT + ")."
+    "Gewichteter Anteil der simulierten Verläufe, in denen alle Ziele gemeinsam finanziert sind ("
+    + GOAL_PROBABILITY_WEIGHT_NOTE_TEXT + ")."
 )
 GOAL_PRIORITY_PROBABILITY_TEXT = (
-    "den Anteil des Szenariogewichts der simulierten Verläufe, in denen es vollständig erreicht wird"
+    "den gewichteten Anteil der simulierten Verläufe, in denen es vollständig erreicht wird"
 )
 GOAL_FAILURE_CAUSE_NOTE_TEXT = (
-    "Anteile am Szenariogewicht der verfehlten Verläufe nach dem ersten eingetretenen Ereignis; "
-    "beschreibt den Verlauf, keine Ursache im engeren Sinn."
+    "Gewichtete Anteile der verfehlten Verläufe nach dem ersten eingetretenen Ereignis ("
+    + GOAL_PROBABILITY_WEIGHT_NOTE_TEXT + "); beschreibt den Verlauf, keine Ursache im engeren Sinn."
 )
 # R-00d (CIO 24.12.): ein nicht bewertetes Ziel nennt seinen Grund.
 GOAL_SHORTFALL_NOT_EVALUATED_REASONS = {
@@ -821,6 +823,7 @@ __all__ = [
     "GOAL_WEIGHTED_SUCCESS_NOTE",
     "PLAN_SOLVENCY_LABEL",
     "PLAN_SOLVENCY_NOTE",
+    "PLAN_SOLVENCY_SHORT_TEXT",
     "GOAL_SUCCESS_PROBABILITY_TEXT",
     "GOAL_PRIORITY_PROBABILITY_TEXT",
     "GOAL_FAILURE_CAUSE_NOTE_TEXT",

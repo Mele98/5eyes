@@ -40,18 +40,19 @@ from tests.quantile_frequency_scan import (  # noqa: E402
 FREQUENCY_ALLOWLIST = (
     ("ares-backend/core/customer_terms.py", "in {x} von {x} simulierten Verläufen aufgebraucht", "9f770e26f832",
      "C-H333-01: longevity_paths_text, k und N aus target_depletion_cumulative_paths_by_column gezaehlt"),
-    ("ares-backend/core/customer_terms.py", "von 100 Paaren Ihres Alters und Geschlechts", "3f4445cfec1d",
-     "Sterbetafel: Ueberlebenswahrscheinlichkeit des Paares je Jahr, keine Simulation und kein Quantil"),
-    ("ares-backend/core/customer_terms.py", "von 100 Personen Ihres Alters und Geschlechts", "84b55f406b2b",
-     "Sterbetafel: Ueberlebenswahrscheinlichkeit der Person je Jahr, keine Simulation und kein Quantil"),
     ("ares-backend/services/optimizer/solver.py", "Kish-ESS {x} von {x} Pfaden", "aeb6c3a1c1f6",
      "Audit-Zeile: effektive Stichprobe aus den Gewichten gerechnet, Pfadzahl gezaehlt"),
     ("ares-backend/services/optimizer/solver.py", "unter der Schwelle {x} % der Pfade", "147858745d9e",
      "Audit-Zeile: Schwelle der effektiven Stichprobe als Anteil der gezaehlten Pfade"),
-    ("ares-backend/services/optimizer/objective_variants.py", "das Mittel der schlechtesten {x} % Szenarien",
-     "05909fc46eda",
-     "H-358 F12: Definition des Expected Shortfall (Tail-Masse 5 %, Beraterauswahl der Zielfunktion), "
-     "keine aus einem Quantil abgeleitete Haeufigkeit"),
+    # H-358 N2: Sterbetafel (vorher 3f4445cfec1d / 84b55f406b2b). Seit der Waechter
+    # bedingte Ausdruecke aufloest (``count = "weniger als 1" if ... else ...``),
+    # steht der Rand im Ausschnitt; der Hash bindet die neue Fassung derselben Stelle.
+    ("ares-backend/core/customer_terms.py", "1 von 100 Paaren Ihres Alters und Geschlechts", "3b9b456c98f0",
+     "Sterbetafel (_longevity_share_text, Paar, Rand «weniger als 1»): Ueberlebensanteil, kein Quantil"),
+    ("ares-backend/core/customer_terms.py", "von 100 Personen Ihres Alters und Geschlechts wird", "b064ba572690",
+     "Sterbetafel (_longevity_share_text, Person, mit Alter): Ueberlebensanteil, kein Quantil"),
+    ("ares-backend/services/optimizer/solver.py", "Kish-ESS {x} von {x} Pfaden ({x} %)", "7984841a002a",
+     "Audit-Zeile: effektive Stichprobe aus den Gewichten gerechnet, Pfadzahl gezaehlt"),
     ("ares-desktop/frontend/admin-house-policy.js", "die Hälfte der Personen bzw. Paare lebt länger", "e3b0910118b7",
      "Administration, Sterbetafel: Median der Lebensdauer per Definition, kein simuliertes Quantil"),
     ("ares-desktop/frontend/admin-house-policy.js", "nur etwa 20 von 100 leben länger", "abe02cf8aadc",
@@ -94,7 +95,7 @@ def test_scan_scope_covers_every_customer_text_root():
 
 def test_allowlist_is_bound_to_its_location():
     """H-358 F9 (Mutant A8): eine Ausnahme gilt nur an ihrer Stelle."""
-    entry = FREQUENCY_ALLOWLIST[1]
+    entry = next(e for e in FREQUENCY_ALLOWLIST if e[2] == "3b9b456c98f0")  # Sterbetafel, Paar
     rel = entry[0]
     real = [hit for hit in frequency_hits(rel, _literal_texts(ROOT / rel)) if _allowed(*hit) == entry]
     assert len(real) == 1
@@ -152,6 +153,29 @@ def test_allowlist_is_bound_to_its_location():
     # H-358 F12: «Fälle» als Haeufigkeitsnomen.
     (".html", '<td title="Verlust in den schlimmsten 5% der Fälle">CVaR</td>'),
     (".py", 'X = "in der Hälfte der Fälle"\n'),
+    # H-358 N2 (A1189b bypass_new.py): Markup, Formatierung, Alias, Synonyme.
+    (".html", "<p>in mehr als der <b>Hälfte</b> der Verläufe</p>"),
+    (".tsx", "const C = () => <p>in mehr als der {'Hälfte'} der Verläufe</p>;"),
+    (".json", '{"t": "in mehr als der\\nHälfte der Verläufe"}'),
+    (".html", "<p>in mehr als der Hälf-\nte der Verläufe</p>"),
+    (".js", "var t = `in mehr als der ${'Häl'+'fte'} der Verläufe`;"),
+    (".py", 'X = "in mehr als der %s der Verläufe" % "Hälfte"\n'),
+    (".py", 'X = "in mehr als der {} der Verläufe".format("Hälfte")\n'),
+    (".py", 'X = "in mehr als der {w} der Verläufe".format(w="Hälfte")\n'),
+    (".py", 'X = "in mehr als der XX der Verläufe".replace("XX", "Hälfte")\n'),
+    (".py", 'X = "in mehr als der " + ("Hälfte" if ok else "Mitte") + " der Verläufe"\n'),
+    (".py", 'A = "Hälfte"\nB = A\nX = "in mehr als der " + B + " der Verläufe"\n'),
+    (".js", "var a='Hälfte'; var b=a; var t='in mehr als der '+b+' der Verläufe';"),
+    (".py", 'X = "in 3/4 der Verläufe"\n'),
+    (".py", 'X = "in drei von vier Verläufen"\n'),
+    (".py", 'X = "in fünfundsiebzig von hundert Verläufen"\n'),
+    (".py", 'X = "in Dreiviertel der Verläufe"\n'),
+    (".py", 'X = "im Großteil der Verläufe"\n'),
+    (".py", 'X = "in der überwiegenden Zahl der Szenarien"\n'),
+    (".py", 'X = "Das Ziel wird in den Simulationen meistens erreicht"\n'),
+    (".py", 'X = "in 75 % der Simulationsläufe"\n'),
+    (".py", 'X = "jeder vierte Durchlauf"\n'),
+    (".py", 'X = "in 0.75 der Verläufe"\n'),
 ])
 def test_scanner_finds_multiline_template_and_written_out_frequencies(suffix, source, tmp_path):
     path = tmp_path / f"probe{suffix}"

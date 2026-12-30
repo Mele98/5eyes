@@ -28,7 +28,7 @@ from core.customer_terms import (
 from core.fee_agreement import FORECAST_FEE_SCOPE_NOTE, STRESS_FEE_SCOPE_NOTE, TER_NOT_BOUND_LABEL, TER_NOT_BOUND_REASON
 from core.goal_metric_contract import (
     GOAL_SHORTFALL_LABEL, GOAL_STATUS_LEGACY, GOAL_WEIGHTED_SUCCESS_LABEL, GOAL_WEIGHTED_SUCCESS_NOTE,
-    GOAL_SUCCESS_PROBABILITY_TEXT, PLAN_SOLVENCY_LABEL, PLAN_SOLVENCY_NOTE,
+    GOAL_SUCCESS_PROBABILITY_TEXT, PLAN_SOLVENCY_LABEL, PLAN_SOLVENCY_NOTE, PLAN_SOLVENCY_SHORT_TEXT,
     goal_shortfall_cell_parts, goal_shortfall_cell_text, goal_status_display, goal_status_fields,
 )
 import logging
@@ -103,7 +103,7 @@ from services.pdf.components.advisory_palette import (
     make_advisory_styles,
 )
 from core.presentation_rounding import (
-    allocation_pct_texts, format_bps_as_probability, format_bps_loss_pct, format_pp_bps, format_pp_difference_bps,
+    allocation_pct_texts, format_bps_as_probability, format_goal_bps_as_probability, format_bps_loss_pct, format_pp_bps, format_pp_difference_bps,
 )
 from services.pdf.components.mc_paths_chart import build_mc_paths_drawing, fan_value_basis_note
 from services.pdf.components.swiss_numbers import (
@@ -1651,7 +1651,7 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
             "Verlauf werden die Ziele in der festgelegten Rangfolge finanziert "
             "(Rang 1 zuerst); ein Ziel gilt als erreicht, wenn es nach allen "
             "höher priorisierten Zielen vollständig finanziert ist. "
-            f"<b>Plan-Solvenz:</b> {_escape(PLAN_SOLVENCY_NOTE)}",
+            f"<b>Plan-Solvenz:</b> {_escape(PLAN_SOLVENCY_SHORT_TEXT)}",
             _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
         ))
         # H-311 WM-17: nominal/real wie gerechnet (Faecher nominal; Zielwerte
@@ -1898,7 +1898,9 @@ def _goals_table(
         status_rows.append(status_fields)
         prob = (
             "nicht bewertet" if g.get("outside_simulation_horizon")  # H301-02
-            else format_bps_as_probability(g.get("probability_bps"))  # H-311 WM-19, H-318c P2-5
+            # H-311 WM-19, H-318c P2-5; H-358 N1: Grenze 75 % mit dem Fehlbetrag
+            # (P25) derselben Auswertung (Optimierung, nach Prioritaet).
+            else format_goal_bps_as_probability(g.get("probability_bps"), _optimizer_shortfall(g.get("goal_shortfall")))
         )
         hardness_texts.append(_safe_string(g.get("hardness")) or "—")
         texts.append([
@@ -1966,6 +1968,16 @@ def _goal_target_cell(g: dict, currency: str) -> str:
     return " ".join(filter(None, (_nobreak(format_chf_rappen(g.get("target_amount_rappen"), currency=currency)),
                                   "real" if _goal_target_text(g, currency).endswith(" real") else "")))
 
+
+
+def _optimizer_shortfall(entry) -> int | None:
+    """H-358 N1: Fehlbetrag (P25) aus der Optimierung -- dieselbe Auswertung wie
+    ``probability_bps``; sonst None (keine Grenzregel ueber zwei Quellen)."""
+    if not isinstance(entry, dict) or entry.get("evaluation_status") != "evaluated":
+        return None
+    if str(entry.get("source") or "") != "optimizer":
+        return None
+    return entry.get("shortfall_p25_rappen")
 
 
 def _shortfall_cell(entry) -> str:

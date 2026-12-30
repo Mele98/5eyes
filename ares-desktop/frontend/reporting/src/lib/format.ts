@@ -29,6 +29,7 @@ import {
   formatPercentBps,
   formatStoredAmount,
   formatProbabilityPct,
+  formatGoalProbabilityPct,
 } from './presentationRounding.ts';
 
 // G7: alle Rundungen laufen ueber presentationRounding.ts (Policy
@@ -130,6 +131,15 @@ export function formatBpsAsPct(
 export function formatBpsAsProbability(bps: number | null | undefined): string {
   if (bps === null || bps === undefined || !Number.isFinite(Number(bps))) return '—';
   return fmtProbPct(Number(bps) / 100);
+}
+
+/** H-358 N1: wie formatBpsAsProbability, mit der 75-%-Grenze des Fehlbetrags (P25). */
+export function formatGoalBpsAsProbability(
+  bps: number | null | undefined,
+  shortfallP25Rappen: number | null | undefined,
+): string {
+  if (bps === null || bps === undefined || !Number.isFinite(Number(bps))) return '—';
+  return formatGoalProbabilityPct(Number(bps) / 100, shortfallP25Rappen, SCREEN);
 }
 
 export function formatBpsSignedPct(

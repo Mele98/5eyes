@@ -244,6 +244,41 @@ def format_probability_pct(value_pct: Any, *, typography: str = "plain") -> str:
     return format_percent(value_pct, 0, typography=typography)
 
 
+# H-358 N1: Grenze der Zielerreichung. Erfolgswahrscheinlichkeit und
+# Fehlbetrag (P25) folgen derselben Schwelle: exakter Erfolgsanteil >= 3/4
+# <=> Fehlbetrag P25 = 0 (services.optimizer.goal_attribution.
+# weighted_shortfall_p25, services.portfolio_engine_mc_simulation.
+# _shortfall_threshold_value). Ein Fehlbetrag > 0 heisst also: exakt unter
+# 75 %. Rundet die Anzeige trotzdem auf 75 (74.5 bis unter 75.5, bzw. ein
+# Rundungsfehler der Gleitkommasumme), steht dort «< 75 %» statt «75 %».
+GOAL_SHORTFALL_SUCCESS_THRESHOLD_PCT = 75
+
+
+def format_goal_probability_pct(value_pct: Any, shortfall_p25_rappen: Any = None, *, typography: str = "plain") -> str:
+    """Erfolgswahrscheinlichkeit eines Ziels neben seinem Fehlbetrag (P25).
+
+    Wie ``format_probability_pct``; nur wenn der Fehlbetrag > 0 ist und die
+    gerundete Anzeige 75 % ergaebe, lautet sie «< 75 %» (H-358 N1)."""
+    text = format_probability_pct(value_pct, typography=typography)
+    threshold = GOAL_SHORTFALL_SUCCESS_THRESHOLD_PCT
+    try:
+        positive = shortfall_p25_rappen is not None and int(shortfall_p25_rappen) > 0
+    except (TypeError, ValueError):
+        positive = False
+    if positive and text == format_probability_pct(threshold, typography=typography):
+        sep = _glyphs(typography)["pct_sep"]
+        return f"<{sep}{threshold}{sep}%"
+    return text
+
+
+def format_goal_bps_as_probability(bps: Any, shortfall_p25_rappen: Any = None) -> str:
+    """``format_bps_as_probability`` mit der Grenze aus ``format_goal_probability_pct``."""
+    d = to_decimal(bps)
+    if d is None:
+        return NO_VALUE
+    return format_goal_probability_pct(_scale(d, -2), shortfall_p25_rappen)
+
+
 def _tenths_compare(d: tuple[bool, int, int]) -> tuple[int, int]:
     """Nichtnegativer Wert in Zehnteln als (ganze Zehntel, Rest>0) -- exakt,
     ohne Fliesskomma (vergleichbar mit (995, 0), (1000, 0), (5, 0))."""
@@ -584,6 +619,8 @@ def run_case(fn: str, args: Sequence[Any], typography: str) -> Any:
         return format_percent(args[0], opt(1, 1), typography=t)
     if fn == "probability_pct":
         return format_probability_pct(args[0], typography=t)
+    if fn == "goal_probability_pct":
+        return format_goal_probability_pct(args[0], args[1], typography=t)
     if fn == "money_minor":
         return format_money_minor(args[0], args[1], args[2], args[3] if len(args) > 3 else None, typography=t)
     if fn == "signed_money_minor":
@@ -689,7 +726,7 @@ __all__ = [
     "format_amount_minor", "format_apportioned_percent_bps", "format_bps_as_pct",
     "format_bps_signed_pct", "format_compact_amount", "format_decimal", "format_minor_number",
     "format_money_compact_minor", "format_money_minor", "format_number", "format_pct_value",
-    "format_bps_as_probability", "format_percent", "format_percent_bps", "format_pp_bps", "format_pp_difference_bps", "format_probability_pct", "format_signed_money_minor",
+    "format_bps_as_probability", "format_percent", "format_percent_bps", "format_pp_bps", "format_pp_difference_bps", "format_probability_pct", "format_goal_probability_pct", "format_goal_bps_as_probability", "GOAL_SHORTFALL_SUCCESS_THRESHOLD_PCT", "format_signed_money_minor",
     "golden_path", "golden_vectors", "load_golden", "ordered_for_apportionment",
     "presentation_amounts", "presentation_artifact", "run_case", "split_largest_remainder",
     "sub_allocation_pct_texts", "to_decimal", "whole_units",

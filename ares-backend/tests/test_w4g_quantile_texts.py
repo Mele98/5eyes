@@ -189,9 +189,11 @@ def test_shortfall_note_speaks_of_scenario_weight_never_of_paths(entries, weight
     note = G.goal_shortfall_note(entries)
     flat = " ".join(note.split())
     assert "% der simulierten Verläufe" not in flat and "der Verläufe" not in flat, flat
-    assert ("mindestens 75 % des Szenariogewichts" in flat) == weighted, flat
-    assert ("25-%-Wert (25. Perzentil, eine Schwelle) der simulierten Werte" in flat) == percentile, flat
-    assert "(vor Rundung)" in flat if weighted else True
+    assert ("Fehlbeträge der Szenarien mit zusammen mindestens 75 % des Szenariogewichts" in flat) == weighted, flat
+    # H-358 N1: Simulationswert ohne Interpolation, dieselbe Schwelle wie die Optimierung (gleich gewichtet).
+    assert ("Fehlbeträge der simulierten Verläufe mit zusammen mindestens 75 % des Szenariogewichts nicht "
+            "überschreiten (alle Verläufe gleich gewichtet)" in flat) == percentile, flat
+    assert ("(vor Rundung)" in flat) == weighted, flat
 
 
 def test_rendered_pdf_note_and_glossary_use_the_contract():
@@ -289,7 +291,7 @@ def test_exact_success_share_matches_p25_zero_and_float_display_may_differ():
 # ── H-358 F5/F6/F12: Wahrscheinlichkeiten als Anteil des Szenariogewichts ──
 
 _FRONT = Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend"
-_PROB_TEXTS = ("GOAL_PROBABILITY_EQUAL_WEIGHT_TEXT", "GOAL_SUCCESS_PROBABILITY_TEXT", "GOAL_PRIORITY_PROBABILITY_TEXT",
+_PROB_TEXTS = ("GOAL_PROBABILITY_WEIGHT_NOTE_TEXT", "PLAN_SOLVENCY_SHORT_TEXT", "GOAL_SUCCESS_PROBABILITY_TEXT", "GOAL_PRIORITY_PROBABILITY_TEXT",
                "GOAL_FAILURE_CAUSE_NOTE_TEXT")
 
 
@@ -300,7 +302,8 @@ def test_probability_texts_mirror_customer_terms(name):
 
 def test_plan_solvency_note_mirrors_customer_terms():
     assert G.PLAN_SOLVENCY_NOTE == T.PLAN_SOLVENCY_NOTE_TEXT
-    assert "Anteil des Szenariogewichts" in G.PLAN_SOLVENCY_NOTE and T.GOAL_PROBABILITY_EQUAL_WEIGHT_TEXT in G.PLAN_SOLVENCY_NOTE
+    assert G.PLAN_SOLVENCY_NOTE.startswith("Gewichteter Anteil der simulierten Verläufe")
+    assert "(" + T.GOAL_PROBABILITY_WEIGHT_NOTE_TEXT + ")" in G.PLAN_SOLVENCY_NOTE
 
 
 def _channel_texts():
@@ -320,11 +323,29 @@ def _channel_texts():
 
 
 def test_no_channel_calls_a_weighted_probability_a_share_of_paths():
+    """H-358 F5 / A1189b: jeder «Anteil der … Verläufe» einer Wahrscheinlichkeit ist «gewichtet»."""
+    import re as _re
+
     texts, _n = _channel_texts()
+    unweighted = _re.compile(
+        r"(?<!gewichteter )(?<!gewichteten )(?<!gewichtete )"
+        r"(Anteile? der (simulierten )?Verlaeufe, in denen|Anteile der verfehlten Verlaeufe"
+        r"|Anteil der simulierten Pfade, auf denen alle Ziele)", _re.IGNORECASE)
     for name, text in texts.items():
-        for old in ("Anteil der simulierten Verlaeufe, in denen", "Anteile der verfehlten Verlaeufe",
-                    "Anteil der Verlaeufe, in denen alle Ziele", "Anteil der simulierten Pfade, auf denen alle Ziele"):
-            assert old not in text, (name, old)
+        assert not unweighted.search(text), (name, unweighted.search(text))
+    for name in ("bundle", "integrity", "goals_tsx"):
+        assert "Anteil des Szenariogewichts der simulierten" not in texts[name], name  # alte Langfassung weg
+
+
+def test_weight_note_once_per_paragraph_in_the_report():
+    """A1189b F5-Text: die Klammer zum Szenariogewicht steht je Absatz nur einmal."""
+    src = (Path(__file__).resolve().parents[1] / "services" / "pdf" / "documents" / "advisory_report.py").read_text(
+        encoding="utf-8")
+    caption = src[src.index("<b>Erfolgswahrscheinlichkeit (Erfolgs-Wkt.):</b>"):]
+    caption = caption[:caption.index("_ar_paragraph_style")]
+    assert "GOAL_SUCCESS_PROBABILITY_TEXT" in caption and "PLAN_SOLVENCY_SHORT_TEXT" in caption
+    assert "PLAN_SOLVENCY_NOTE)" not in caption
+    assert T.GOAL_PROBABILITY_WEIGHT_NOTE_TEXT not in G.PLAN_SOLVENCY_SHORT_TEXT
 
 
 def test_every_channel_uses_the_contract_wording():
@@ -442,7 +463,9 @@ def test_rendered_strategy_pdf_defines_the_shortfall_once_from_the_contract(sour
     assert text.count("Erläuterungen zu den Kennzahlen") == 1
     assert text.count("Der Fehlbetrag ist") == text.count(sentence) == 2  # beide Stellen derselbe Satz
     assert text.count(sentence + " " + G.GOAL_SHORTFALL_NOMINAL_TEXT) == 1
-    assert "Orientierungsgrösse und keine Garantie" not in text  # altes Literal weg
+    # H-358 N7: der Halbsatz steht wieder in der EINEN Definition (Textvertrag), nicht als Literal.
+    assert text.count("Er ist eine Orientierungsgrösse und keine Garantie.") == 1
+    assert "Er ist eine Orientierungsgrösse und keine Garantie." in G.GOAL_SHORTFALL_NOMINAL_TEXT
     # Einordnung/Dokumentation schliessen das Glossar an, keine Seite nur fuer sie.
     glossary_page = next(i for i, p in enumerate(pages) if "Erläuterungen zu den Kennzahlen" in p)
     tail = next(i for i, p in enumerate(pages) if "Dokumentation:" in p)
