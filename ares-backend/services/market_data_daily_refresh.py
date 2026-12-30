@@ -358,22 +358,55 @@ def run_daily_market_data_refresh(db: Session) -> dict[str, Any]:
     return summary
 
 
-def run_event_observation_followup(db: Session) -> dict[str, Any]:
-    """w41b2: Nachlauf Beobachtungsstatus (Ereignisfenster E1/E2) nach dem
-    Update. Ohne offene Altzeilen kein Netzabruf; ein Fehler (kein Netz,
-    Anbieter) laesst die Sperre bestehen und wird beim naechsten Lauf erneut
-    versucht. Je Reihe atomar (Backfill-Regeln); eine Reihe mit Fehler bleibt
-    gesperrt, die uebrigen erhalten den Status."""
+#: w41b3 (A1190-09): Backoff -- nach 3 erfolglosen Laeufen hintereinander nur
+#: noch woechentlich (Stand im Prozess; ein Neustart versucht einmal erneut).
+FOLLOWUP_MAX_FAILURES = 3
+FOLLOWUP_BACKOFF = timedelta(days=7)
+_followup_state: dict[str, Any] = {"failures": 0, "last_attempt_at": None, "last_status": None,
+                                   "conflicts": [], "errors": []}
+
+
+def event_observation_followup_status() -> dict[str, Any]:
+    """Stand des Nachlaufs fuer den Admin-Status (Versuche, letzter Grund)."""
+    state = dict(_followup_state)
+    last = state["last_attempt_at"]
+    state["last_attempt_at"] = last.isoformat() if last else None
+    state["backoff_until"] = ((last + FOLLOWUP_BACKOFF).isoformat()
+                              if last and state["failures"] >= FOLLOWUP_MAX_FAILURES else None)
+    return state
+
+
+def run_event_observation_followup(db: Session, *, now: datetime | None = None) -> dict[str, Any]:
+    """w41b2/w41b3: Nachlauf Beobachtungsstatus (Ereignisfenster E1/E2) nach
+    dem Update: traegt nur den Status nach, wo der Abruf den gespeicherten
+    Wert bestaetigt (``backfill_event_observation``). Ohne offene Altzeilen kein
+    Netzabruf. Ein Fehler (kein Netz, Anbieter), eine Abweichung oder eine nicht
+    ladbare Quelle laesst die Sperre bestehen; nach ``FOLLOWUP_MAX_FAILURES``
+    erfolglosen Laeufen nur noch woechentlich. Je Reihe ein SAVEPOINT: eine
+    Reihe mit DB-Fehler bleibt offen, die uebrigen erhalten den Status."""
     pending = pending_event_observation(db)
     if not pending["prices"] and not pending["fx"]:
-        return {"status": "nothing_pending", "pending_before": pending, "pending_after": pending, "errors": []}
+        _followup_state.update(failures=0, last_status="nothing_pending", conflicts=[], errors=[])
+        return {"status": "nothing_pending", "pending_before": pending, "pending_after": pending,
+                "confirmed": 0, "conflicts": [], "errors": []}
+    now = now or datetime.now(timezone.utc)
+    last = _followup_state["last_attempt_at"]
+    if _followup_state["failures"] >= FOLLOWUP_MAX_FAILURES and last is not None and now - last < FOLLOWUP_BACKOFF:
+        return {"status": "backoff", "pending_before": pending, "pending_after": pending, "confirmed": 0,
+                "conflicts": [], "errors": [], "next_attempt_after": (last + FOLLOWUP_BACKOFF).isoformat()}
+    _followup_state["last_attempt_at"] = now
     try:
         result = backfill_event_observation(db, _default_aggregator())
         db.commit()
     except Exception as exc:  # noqa: BLE001 - Sperre bleibt, naechster Lauf versucht erneut
         db.rollback()
         logger.warning("event_observation_followup failed: %s", exc)
-        return {"status": "failed", "pending_before": pending, "pending_after": pending,
-                "errors": [{"scope": "event_observation_followup", "reason": str(exc)}]}
-    logger.info("event_observation_followup: %s (errors=%s)", result["status"], len(result["errors"]))
+        result = {"status": "failed", "pending_before": pending, "pending_after": pending, "confirmed": 0,
+                  "conflicts": [], "errors": [{"scope": "event_observation_followup", "reason": str(exc)}]}
+    failed = result["status"] != "done"
+    _followup_state.update(failures=_followup_state["failures"] + 1 if failed else 0,
+                           last_status=result["status"], conflicts=result["conflicts"][:20],
+                           errors=result["errors"][:20])
+    logger.info("event_observation_followup: %s (confirmed=%s conflicts=%s errors=%s)", result["status"],
+                result["confirmed"], len(result["conflicts"]), len(result["errors"]))
     return result

@@ -3,9 +3,10 @@ nicht ausgewiesene Franken-Ereignis nennt genau seinen Grund.
 
 1. Nachlauf Beobachtungsstatus: Zeilen ohne Status (Stand vor w41b) an den
    Stichtagen von E1/E2 sperren die Ereignisse. Der Nachlauf (einmal nach dem
-   Start, dann taeglich, solange offen) laedt die betroffenen Reihen aus der
-   Quelle neu und schreibt den Status des Abrufs -- nie einen aus dem Altwert
-   geratenen. Ohne Netz bleibt die Sperre, unveraendert und idempotent.
+   Start, dann taeglich, solange offen) ruft die Stichtage aus der Quelle ab
+   und traegt den Status des Abrufs nur dort nach, wo er den gespeicherten Wert
+   bestaetigt (w41b3, A1190-03) -- nie einen aus dem Altwert geratenen, nie ein
+   neuer Wert. Ohne Netz bleibt die Sperre, unveraendert und idempotent.
 2. Spezifischer Grund (PK «spezifischer Stressgrund»): je Ereignis genau der
    zutreffende Kundentext aus ``CHF_EVENT_CAUSE_TEXTS``; der Behebungsweg nur
    fuer die Beratung (App), nie im PDF.
@@ -26,7 +27,11 @@ from tests.test_depot_snapshot_ist_stress import session_factory  # noqa: F401
 from tests.test_w41b_event_observation import DATES, EQ, RATES, WEIGHTS, _got, _oracle
 
 NOW = datetime.datetime(2026, 12, 29, tzinfo=datetime.UTC).isoformat()
-SYMBOL = "SYNEU"  # synthetisches Symbol, nicht im Katalog: Waehrung aus dem Anbieter
+# w41b3 (A1190-05): Standard-Proxy Aktien mit Handelsplatz (XNYS) -- ohne
+# Handelsplatz ist ein Kurs nie «observed». Kurse synthetisch.
+SYMBOL = "URTH"
+CCY = "USD"
+FX_SYMBOL = "CHF=X"
 
 
 def _bar(symbol, day, close, *, currency):
@@ -49,12 +54,21 @@ class _Aggregator:
         if self.raises:
             raise MarketDataError(self.raises)
         if symbol == SYMBOL:
-            bars = [_bar(SYMBOL, d, EQ[i], currency="EUR") for i, d in enumerate(DATES)]
-        elif symbol == "EURCHF=X":
+            bars = [_bar(SYMBOL, d, EQ[i], currency=CCY) for i, d in enumerate(DATES)]
+        elif symbol == FX_SYMBOL:
             bars = [_bar(symbol, d, Decimal(RATES[i]) / 10000, currency="CHF") for i, d in enumerate(DATES)]
         else:
             bars = []
         return [b for b in bars if start <= b.date <= end]
+
+
+@pytest.fixture(autouse=True)
+def _fresh_followup_state(monkeypatch):
+    """w41b3 (A1190-09): Backoff-Zaehler je Test neu (Stand im Prozess)."""
+    import services.market_data_daily_refresh as mdr
+
+    monkeypatch.setattr(mdr, "_followup_state", {"failures": 0, "last_attempt_at": None, "last_status": None,
+                                                 "conflicts": [], "errors": []})
 
 
 def _seed_legacy(s):
@@ -63,14 +77,14 @@ def _seed_legacy(s):
 
     for i, d in enumerate(DATES):
         s.add(AssetClassPriceHistory(
-            id=str(uuid.uuid4()), asset_class="Aktien", price_date=d, close_rappen=EQ[i] * 100, currency="EUR",
+            id=str(uuid.uuid4()), asset_class="Aktien", price_date=d, close_rappen=EQ[i] * 100, currency=CCY,
             source=f"backfill:{SYMBOL}", created_at=NOW, updated_at=NOW))
         s.add(AssetClassPriceHistory(
             id=str(uuid.uuid4()), asset_class="Obligationen", price_date=d, close_rappen=100_000, currency="CHF",
             source="yfinance:test", created_at=NOW, updated_at=NOW,
             provider="yfinance", return_basis="TR", observation="observed"))
-        s.add(AssetClassFxHistory(id=str(uuid.uuid4()), currency="EUR", price_date=d,
-                                  rate_to_chf_x10000=RATES[i], source="backfill:EURCHF=X",
+        s.add(AssetClassFxHistory(id=str(uuid.uuid4()), currency=CCY, price_date=d,
+                                  rate_to_chf_x10000=RATES[i], source=f"backfill:{FX_SYMBOL}",
                                   created_at=NOW, updated_at=NOW))
     s.commit()
 
@@ -112,10 +126,14 @@ def test_followup_reloads_legacy_rows_and_events_return(session_factory, monkeyp
         result = run_event_observation_followup(s)
         assert result["status"] == "done", result
         assert result["pending_before"]["prices"] == [("Aktien", SYMBOL)]
-        assert result["pending_before"]["fx"] == ["EUR"]
+        assert result["pending_before"]["fx"] == [CCY]
+        assert result["confirmed"] == 2 * len(DATES) and result["conflicts"] == []
         prices, fx = _rows(s)
         assert {r[4] for r in prices if r[2] in DATES} == {"observed"}
         assert {r[4] for r in fx if r[2] in DATES} == {"observed"}
+        # nur der Status (und fehlende Herkunft): Kurse unveraendert
+        assert sorted(r[3] for r in prices if r[0] == "Aktien") == sorted(c * 100 for c in EQ)
+        assert sorted(r[3] for r in fx) == sorted(RATES)
         after = _bundle(s)
         assert after["unavailable_scenarios"] == []
         assert _got(after) == _oracle() == (-237, 1584, -1446)
@@ -140,8 +158,8 @@ def test_followup_reloads_fx_only_legacy_rows(session_factory, monkeypatch):
             row.provider, row.return_basis, row.observation, row.symbol = "yfinance", "TR", "observed", SYMBOL
         s.commit()
         result = run_event_observation_followup(s)
-        assert result["pending_before"] == {"prices": [], "fx": ["EUR"], "not_reloadable": 0}
-        assert result["status"] == "done" and agg.calls == ["EURCHF=X"], (result, agg.calls)
+        assert result["pending_before"] == {"prices": [], "fx": [CCY], "not_reloadable": 0}
+        assert result["status"] == "done" and agg.calls == [FX_SYMBOL], (result, agg.calls)
         assert _got(_bundle(s)) == _oracle()
 
 
@@ -208,7 +226,7 @@ def test_sources_that_cannot_be_reloaded_cost_no_network(session_factory, monkey
     agg = _Aggregator()
     _use(monkeypatch, agg)
     with session_factory() as s:
-        s.add(AssetClassFxHistory(id=str(uuid.uuid4()), currency="EUR", price_date=DATES[0],
+        s.add(AssetClassFxHistory(id=str(uuid.uuid4()), currency=CCY, price_date=DATES[0],
                                   rate_to_chf_x10000=RATES[0], source="ecb:alt", created_at=NOW, updated_at=NOW))
         s.commit()
         result = run_event_observation_followup(s)
@@ -235,6 +253,7 @@ def test_scheduler_registers_start_and_daily_followup(monkeypatch):
     import price_updater
 
     fake = MagicMock()
+    monkeypatch.setattr(price_updater.settings, "market_data_event_followup_enabled", True)
     monkeypatch.setattr(price_updater.settings, "market_data_daily_refresh_enabled", True)
     monkeypatch.setattr(price_updater.settings, "market_data_daily_refresh_hour", 23)
     monkeypatch.setattr(price_updater.settings, "market_data_daily_refresh_minute", 50)

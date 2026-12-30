@@ -1280,7 +1280,10 @@ def load_daily_returns_series(
 #: Ereignisergebnis (``observation_rule``); gebundene Altstaende tragen keinen
 #: oder einen frueheren Wert und werden unveraendert gelesen.
 EVENT_OBSERVATION_RULE_VERSION = (
-    "event-observation.v1:observed-only,carried-excluded,unknown-blocked,"
+    # w41b3 (A1190-02): v2 -- ein Wechselkurs ohne Status (beliebige Quelle),
+    # der am Stichtag um mehr als 1 % vom gewaehlten abweicht, sperrt ebenfalls.
+    "event-observation.v2:observed-only,carried-excluded,unknown-blocked(prices),"
+    "fx-unknown-excluded-unless-conflict-over-100bp-then-blocked,"
     "tr-and-provenance-per-row,fx-conflict-over-100bp-blocked"
 )
 EVENT_OBSERVED = "observed"
@@ -1397,14 +1400,22 @@ def load_event_fx(db: Session, currencies: Iterable[str], dates: Iterable[str]) 
 def load_event_fx_detail(db: Session, currencies: Iterable[str], dates: Iterable[str]) -> tuple[dict, dict]:
     """w41b: ``(Kurse wie load_event_fx, {ccy: {source: {iso: grund}}})`` --
     die zweite Abbildung nennt die nicht verwendeten Stichtagskurse."""
+    return load_event_fx_full(db, currencies, dates)[:2]
+
+
+def load_event_fx_full(db: Session, currencies: Iterable[str], dates: Iterable[str]) -> tuple[dict, dict, dict]:
+    """w41b3 (A1190-02): wie ``load_event_fx_detail`` plus die Kurse ohne
+    Beobachtungsstatus ``{ccy: {source: {iso: rate}}}`` -- sie zaehlen nie,
+    widersprechen sie dem gewaehlten Kurs um mehr als 1 %, sperren sie."""
     ccys = sorted({str(c).upper() for c in currencies if c and str(c).upper() != "CHF"})
     if not ccys:
-        return {}, {}
+        return {}, {}, {}
     h = AssetClassFxHistory
     rows = db.query(h.currency, h.source, h.price_date, h.rate_to_chf_x10000, h.observation).filter(
         h.currency.in_(ccys), h.price_date.in_(sorted({str(d) for d in dates}))).all()
     out: dict[str, dict[str, dict[str, float]]] = {}
     excluded: dict[str, dict[str, dict[str, str]]] = {}
+    unknown: dict[str, dict[str, dict[str, float]]] = {}
     for currency, source, price_date, rate_x10000, observation in rows:
         if is_monthly_reference_fx_source(source):
             continue
@@ -1417,9 +1428,11 @@ def load_event_fx_detail(db: Session, currencies: Iterable[str], dates: Iterable
         if observation != EVENT_OBSERVED:
             reason = EVENT_CARRIED_TEXT if observation == EVENT_CARRIED else EVENT_UNKNOWN_TEXT
             excluded.setdefault(str(currency), {}).setdefault(str(source or ""), {})[str(price_date)] = reason
+            if observation != EVENT_CARRIED:
+                unknown.setdefault(str(currency), {}).setdefault(str(source or ""), {})[str(price_date)] = rate
             continue
         out.setdefault(str(currency), {}).setdefault(str(source or ""), {})[str(price_date)] = rate
-    return out, excluded
+    return out, excluded, unknown
 
 
 def _daily_total_return_fields(daily_provenance: Mapping[str, Mapping[str, Any]],

@@ -43,7 +43,7 @@ from services.backtest_data import BacktestBlocked, _fx_missing, _load_fx_to_chf
 from services.backtest_data import (  # H-314 W4-1 (E1/E2)
     EVENT_CARRIED_TEXT, EVENT_CAUSE_CARRIED, EVENT_CAUSE_CONFLICT, EVENT_CAUSE_CONSTANT, EVENT_CAUSE_MISSING,
     EVENT_CAUSE_NO_SINGLE_SOURCE, EVENT_CAUSE_UNKNOWN, EVENT_OBSERVATION_RULE_VERSION, EVENT_UNKNOWN_TEXT,
-    PRICE_SOURCE_PRIORITY_VERSION, load_event_closes, load_event_fx_detail, price_source_key,
+    PRICE_SOURCE_PRIORITY_VERSION, load_event_closes, load_event_fx_full, price_source_key,
 )
 from core import customer_terms as _terms  # H-314 W4-1: Texte der CHF-Ereignisse
 from core.stress_chf_events import (
@@ -394,7 +394,7 @@ class ChfEventFx:
 
     def __init__(self, db: Session, currencies):
         # w41b: nur beobachtete Kurse; die uebrigen mit Grund (fuer die Meldung).
-        self._by_source, self._excluded = load_event_fx_detail(db, currencies, chf_event_dates())
+        self._by_source, self._excluded, self._unknown = load_event_fx_full(db, currencies, chf_event_dates())
 
     def window(self, dates) -> "_ChfEventWindowFx":
         return _ChfEventWindowFx(self, tuple(sorted(set(dates))))
@@ -434,7 +434,17 @@ class ChfEventFx:
                     if _fx_conflict(covering[a][d], covering[b][d]):
                         raise _EventDataMissing(f"Kursquellen {a} und {b} {ccy}/CHF widersprechen sich am {d}",
                                                 EVENT_CAUSE_CONFLICT)
-        return min(plausible, key=lambda src: price_source_key(src, len(covering[src])))
+        chosen = min(plausible, key=lambda src: price_source_key(src, len(covering[src])))
+        # w41b3 (A1190-02, «unknown-blocked»): ein Kurs ohne Status (beliebige
+        # Quelle), der dem gewaehlten am Stichtag um mehr als 1 % widerspricht,
+        # sperrt -- unbekannte Herkunft mit Widerspruch wird nie uebergangen.
+        unknown = (getattr(self, "_unknown", None) or {}).get(ccy) or {}
+        for d in dates:
+            for src in sorted(unknown):
+                if d in unknown[src] and _fx_conflict(unknown[src][d], covering[chosen][d]):
+                    raise _EventDataMissing(f"Kurs ohne Beobachtungsstatus {src} {ccy}/CHF widerspricht {chosen} "
+                                            f"am {d}", EVENT_CAUSE_UNKNOWN)
+        return chosen
 
     def rate(self, ccy: str, source: str, iso: str) -> float:
         return _precise_rate(ccy, self._by_source[ccy][source][iso], iso)
@@ -481,7 +491,17 @@ def compute_chf_event_bundle(weights_bps: Mapping[str, int], fx: ChfEventFx | No
     Hoch-Tief ueber die Phasen. Fehlt ein Kurs genau am Stichtag oder traegt
     keine einzelne Quelle alle Stichtage: ``STRESS_HISTORY_DATA_MISSING`` (nie
     ein Ersatzwert). ``side``: «ist»/«soll» (Beta-Satz); ``basis``: Bezugsgroesse
-    des Vorschlags (``CHF_EVENT_BASIS_TEXTS``), beim IST ``None``."""
+    des Vorschlags (``CHF_EVENT_BASIS_TEXTS``), beim IST ``None``.
+
+    w41b3 (A1190-08) Rangfolge der Gruende: je Ereignis zaehlt der ERSTE Grund
+    in Rechenreihenfolge -- Phase fuer Phase, darin Klasse fuer Klasse
+    (``_EVENT_BUCKETS``), je Klasse zuerst der Tageskurs (Grund der Kurszeile:
+    fortgeschrieben, Herkunft unbekannt, ohne Gesamtrendite, sonst Kurs fehlt),
+    dann die Waehrung, dann der Wechselkurs fuer alle Stichtage des Ereignisses
+    (``ChfEventFx.source_for``: ohne deckende Quelle Herkunft unbekannt vor
+    fortgeschrieben vor «keine einzelne Quelle» vor «Kurs fehlt»; dann konstant;
+    dann Widerspruch beobachteter Quellen; dann Widerspruch eines Kurses ohne
+    Status)."""
     ref = str(reference_currency or "CHF").upper()
     beta = int(equity_beta_x10000) if equity_beta_x10000 is not None else 10000
     out = {
@@ -600,6 +620,35 @@ def _with_event_texts(out: dict) -> dict:
         out["berater_titel"] = _terms.CHF_EVENT_ADVISOR_TITLE
         out["berater_hinweise"] = [f"{' und '.join(labels)}: {hint}" for hint, labels in hints.items()]
     return out
+
+
+#: w41b3 (A1190-04): Felder eines E1/E2-Blocks, die der Kundenkanal zeigt.
+_CUSTOMER_EVENT_KEYS = ("titel", "einleitung", "hinweis_titel", "reference_currency", "side", "basis",
+                        "scenarios", "unavailable_scenarios", "texte")
+_CUSTOMER_UNAVAILABLE_KEYS = ("id", "label", "period", "reason_code", "grund")
+
+
+def customer_chf_events(bundle):
+    """w41b3 (A1190-04): E1/E2 fuer den Kundenkanal -- nur Zahlen, Bezeichnungen
+    und der neutrale Kundengrund; kein Beraterhinweis (``berater_*``), keine
+    technische Meldung (``message``), keine Quellen oder Stichtagskurse."""
+    if not isinstance(bundle, Mapping):
+        return bundle
+    out = {k: bundle[k] for k in _CUSTOMER_EVENT_KEYS if k in bundle}
+    out["unavailable_scenarios"] = [{k: u[k] for k in _CUSTOMER_UNAVAILABLE_KEYS if k in u}
+                                    for u in bundle.get("unavailable_scenarios") or [] if isinstance(u, Mapping)]
+    return out
+
+
+def customer_chf_events_in(payload):
+    """Wendet ``customer_chf_events`` auf jeden E1/E2-Block (``chf_events``,
+    ``ist_chf_events``) einer verschachtelten Nutzlast an; liefert eine Kopie."""
+    if isinstance(payload, Mapping):
+        return {k: (customer_chf_events(v) if k in ("chf_events", "ist_chf_events") and isinstance(v, Mapping)
+                    else customer_chf_events_in(v)) for k, v in payload.items()}
+    if isinstance(payload, list):
+        return [customer_chf_events_in(v) for v in payload]
+    return payload
 
 
 def chf_event_bundle_for(db: Session, weights_bps: Mapping[str, int], reference_currency: str,

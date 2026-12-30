@@ -87,6 +87,9 @@ os.environ["DB_KEY_FILE"] = ""
 # Zustand ("Gate offen = bisheriger Stand"). Der Produktionsstandard (gesperrt)
 # und jeder Kundenkanal mit geschlossenem Gate: tests/test_h294_backtest_customer_release.py.
 os.environ["BACKTEST_CUSTOMER_RELEASE"] = "true"
+# w41b3 (A1190-10): kein Nachlauf-Job (Netzabruf) unter TestClient oder in Tests;
+# die Nachlauf-Tests rufen ihn ausdruecklich auf.
+os.environ["MARKET_DATA_EVENT_FOLLOWUP_ENABLED"] = "false"
 
 
 # W4-c: Die Master-KEK ist Pflicht (kein Rueckfall auf SECRET_KEY). Jede

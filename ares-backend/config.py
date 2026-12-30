@@ -624,6 +624,9 @@ class Settings(BaseSettings):
     market_data_daily_refresh_hour: int = 6
     market_data_daily_refresh_minute: int = 20
     market_data_daily_refresh_max_symbols: int = 500
+    # w41b3 (A1190-10): Nachlauf Beobachtungsstatus der Franken-Ereignisse
+    # (nur mit market_data_daily_refresh_enabled); Tests schalten ihn ab.
+    market_data_event_followup_enabled: bool = True
 
     # P22 — Webhook-Notifier fuer Validation-Alerts. Default leer = no-op.
     market_data_alert_webhook_url: str = Field(default='', repr=False)

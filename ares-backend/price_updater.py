@@ -1394,6 +1394,8 @@ def get_price_runtime_status(db: Session | None = None) -> dict[str, Any]:
         },
         "next_run_at": next_run_at,
         "last_refresh_summary": _last_refresh_summary,
+        # w41b3 (A1190-09): Stand des Nachlaufs Beobachtungsstatus (Versuche, Grund).
+        "event_observation_followup": _daily_refresh_module().event_observation_followup_status(),
     }
     if db is not None:
         payload["quality"] = summarize_price_quality(db)
@@ -1522,8 +1524,9 @@ def _register_event_observation_followup(target_scheduler: Any) -> None:
     """w41b2: einmal kurz nach dem Start (erster Start nach dem Update) und
     taeglich nach dem Marktdaten-Refresh, solange Altzeilen offen sind; nur
     wenn der taegliche Marktdatenabruf eingeschaltet ist (gleiche Freigabe)."""
-    if CronTrigger is None or not settings.market_data_daily_refresh_enabled:
-        return
+    if (CronTrigger is None or not settings.market_data_daily_refresh_enabled
+            or not settings.market_data_event_followup_enabled):
+        return  # w41b3 (A1190-10): in Tests abgeschaltet (conftest)
     target_scheduler.add_job(
         _event_observation_followup_wrapper, trigger="date",
         run_date=datetime.now(timezone.utc) + timedelta(minutes=2),

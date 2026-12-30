@@ -2514,9 +2514,12 @@ CHF_EVENT_ADVISOR_HINTS = {
     "kurs_fehlt": f"Die Quelle liefert für einen Stichtag keinen Kurs. Behebung: {_CHF_EVENT_RELOAD}.",
     "fortgeschrieben": (f"Am Stichtag liegt nur ein fortgeschriebener Kurs vor. Behebung: {_CHF_EVENT_RELOAD}; "
                         "liefert die Quelle keinen beobachteten Kurs, bleibt das Ereignis ohne Zahl."),
-    "herkunft_unbekannt": ("Kurse aus der Zeit vor dem Beobachtungsstatus. Ares lädt die Ereignisfenster "
-                           "automatisch neu, sobald die Marktdaten erreichbar sind. Sofort beheben: "
-                           f"{_CHF_EVENT_RELOAD}."),
+    "herkunft_unbekannt": ("Kurse ohne belegte Herkunft (aus der Zeit vor dem Beobachtungsstatus oder "
+                           "ohne Handelskalender) oder ein solcher Kurs widerspricht einer anderen Quelle. "
+                           "Nach dem täglichen Marktdaten-Update prüft Ares die Stichtage gegen die Quelle und "
+                           "trägt den Status nur dort nach, wo sie den gespeicherten Kurs bestätigt; nach drei "
+                           "erfolglosen Versuchen nur noch wöchentlich. Weicht die Quelle ab, bleibt das "
+                           f"Ereignis ohne Zahl. Behebung: {_CHF_EVENT_RELOAD}."),
     "ohne_gesamtrendite": ("Die Reihe ist ein Kursindex ohne Ausschüttungen. Behebung: eine Reihe mit "
                            f"Gesamtrendite zuordnen, dann {_CHF_EVENT_RELOAD}."),
     "quellen_widersprechen": ("Zwei vollständige Kursquellen weichen um mehr als 1 % voneinander ab. "
