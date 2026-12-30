@@ -296,9 +296,12 @@ def test_glossary_defines_var_and_cvar_once():
 def test_app_table_has_99_rows_with_contract_tooltips():
     """App: eigenes Modul (Monolith-Budget), Tooltips wortgleich zum Textvertrag,
     der falsche Tooltip «max. erwarteter Verlust» ist weg, keine zweite Formel."""
-    html = (FRONT / "ares.html").read_text(encoding="utf-8")
+    from tests.monolith_source import read_monolith_bundle
+
+    html = read_monolith_bundle()
     assert html.count('<script src="./risk-metrics-99.js"></script>') == 1
-    assert html.index('<script src="./risk-metrics-99.js"></script>') > html.index('<script src="./ares-main-12.js"></script>')
+    # nach der Anzeige-Funktion (ares-main-12.js, im Bundle eingesetzt)
+    assert html.index('<script src="./risk-metrics-99.js"></script>') > html.index("function applyAllocationEngineResult(")
     assert "max. erwarteter Verlust" not in html and 'id="aa-proj-cvar95"' in html
     js = (FRONT / "risk-metrics-99.js").read_text(encoding="utf-8")
     for text in (T.VAR_95_TOOLTIP_TEXT, T.VAR_99_TOOLTIP_TEXT, T.CVAR_99_TOOLTIP_TEXT):
