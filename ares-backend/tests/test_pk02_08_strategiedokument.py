@@ -284,6 +284,29 @@ def test_scope_metrics_table_shows_values_and_never_copies_advisory_into_total()
     assert "pessimistisch (P10) CHF 20'000 CHF 10'000 CHF 40'000 CHF 30'000" in flat
 
 
+def test_advisory_only_has_no_total_page_and_one_basis():
+    """Gesamtvermögen = Beratungsvermögen (Stiftung): keine Seite mit nur einem
+    Satz, kein zweiter Gesamtpfad, der dieselben Werte anders zeigt."""
+    from types import SimpleNamespace
+
+    from services.pdf.components.gesamtvermoegen_scope import scope_projection_flowables, total_wealth_flowables
+
+    only = _ws(gesamtvermoegen_rappen=270_000_000, immobilien_rappen=0, vorsorge_rappen=0, kredite_rappen=0,
+               ausserhalb_beratung_rappen={"immobilien": 0, "vorsorge": 0, "uebrige": 0})
+    data = SimpleNamespace(wealth_summary=only, strategy_base_rappen=270_000_000, external_reserve_rappen=0,
+                           total_allocation=None, scope_payload=_payload())
+    assert total_wealth_flowables(data) == []
+    flat = _flat(_text(scope_projection_flowables(data)))
+    assert "Gesamtvermögen = Beratungsvermögen (CHF 2'700'000)" in flat
+    assert "nicht berechnet" not in flat and "Gesamtvermögen: Verlauf" not in flat
+    assert "Erwartetes Endvermögen Ende 2029 (Median) CHF 20'100 CHF 10'100" in flat
+    assert "CHF 40'100" not in flat and "CHF 30'100" not in flat  # Gesamtpfad nicht gezeigt
+    # mit weiterem Vermögen: Seite und beide Basen
+    full = SimpleNamespace(data.__dict__, wealth_summary=_ws())
+    assert total_wealth_flowables(full) != []
+    assert "CHF 40'100" in _flat(_text(scope_projection_flowables(full)))
+
+
 def test_scope_chart_uses_one_axis_for_ist_and_soll():
     from services.pdf.components.gesamtvermoegen_scope import scope_chart
     from reportlab.graphics.shapes import PolyLine

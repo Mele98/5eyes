@@ -3234,3 +3234,12 @@ SCOPE_NEGATIVE_END_NOTE = (
     "übersteigen in diesem Verlauf das Vermögen."
 )
 SCOPE_TOTAL_UNAVAILABLE_TEXT = "Für das Gesamtvermögen liegt im Berechnungslauf kein Verlauf vor."
+SCOPE_METRICS_ADVISORY_ONLY_NOTE = (
+    "Rendite, VaR 95 %, Volatilität und maximaler Verlust sind auf dem "
+    "Beratungsvermögen simuliert, IST mit der heutigen Aufteilung, SOLL mit "
+    "der Anlagestrategie."
+)
+SCOPE_TOTAL_EQUALS_ADVISORY_TEXT = (
+    "Gesamtvermögen = Beratungsvermögen ({amount}): Es sind weder weiteres "
+    "Vermögen noch Kredite erfasst; Verlauf und Kennzahlen gelten für beide."
+)

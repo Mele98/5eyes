@@ -402,13 +402,14 @@ class AnlagestrategieData:
     None = nicht belegt (neutraler Satz)."""
 
     # ---- PK-02 / PK-08 (H-323 M3-M5) ----
-    total_wealth_bridge: dict | None = None
-    """Überleitung Beratungsvermögen -> Gesamtvermögen (services.strategy_scope_view.
-    total_wealth_bridge; Quelle wie Sektion 4 des Beratungsberichts). None = nicht belegt."""
-    total_wealth_allocation: dict | None = None
-    """IST/SOLL auf dem Gesamtvermögen aus ``total_allocation`` der Strategie-Payload."""
-    scope_projection: dict | None = None
-    """Verlauf IST/SOLL und Kennzahlen je Vermögensbasis (``monte_carlo`` der Payload)."""
+    wealth_summary: dict | None = None
+    """Vermögensübersicht wie Sektion 4 des Beratungsberichts (dieselbe Funktion
+    ``services.advisory_report._build_wealth_summary``). None = nicht belegt."""
+    total_allocation: dict | None = None
+    """``total_allocation`` der Strategie-Payload (IST/SOLL auf dem Gesamtvermögen)."""
+    scope_payload: dict | None = None
+    """Strategie-Payload für Verlauf und Kennzahlen je Vermögensbasis
+    (``monte_carlo``, ``external_reserve_rappen``; keine Neuberechnung)."""
 
     # ---- H-327 ----
     optimization_state: str | None = None

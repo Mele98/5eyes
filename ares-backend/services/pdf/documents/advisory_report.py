@@ -75,7 +75,8 @@ from services.advisory_report import (  # noqa: F401  (Re-Export fuer routers.pd
     assert_report_advisory_log_integrity, assert_shown_entries_intact, compute_advisory_report,
     advisory_protocol_has_entries, assert_final_advisory_protocol,
     conflict_text_view, customer_protocol_entry, objective_customer_label, PROTOCOL_TEXT_TAMPERED,
-    ProtocolReader)
+    ProtocolReader,
+    _build_wealth_summary, _load_client_or_raise)  # PK-02: Strategiedokument (keine neue Kante)
 from services.pdf.fonts import (  # HeadKeepingTable: H-325 N2; FitOrFlow/fit_word_font_size: PK-06/09
     FitOrFlow, GapUnlessTop, HeadKeepingTable, SectionPageBreak, exclusive_pdf_build, fit_word_label,
     make_doc_template,

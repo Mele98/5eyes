@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from services.monte_carlo_paths import report_fan_from_artifact
 from core.customer_terms import (
     ADVISORY_WEALTH_LABEL,
     BRIDGE_GROSS_LABEL,
@@ -150,8 +151,6 @@ def scope_projection(payload: Mapping[str, Any] | None) -> dict[str, Any] | None
     ``current_*``-Reihen. Gesamtvermögen: ``total_target_*``/``total_current_*``.
     Kennzahlen nur, wo die Simulation sie liefert; sonst ``None``.
     """
-    from services.monte_carlo_paths import report_fan_from_artifact
-
     if not isinstance(payload, Mapping):
         return None
     mc = payload.get("monte_carlo")

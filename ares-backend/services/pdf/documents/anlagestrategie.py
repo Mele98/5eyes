@@ -13,7 +13,6 @@ from services.pdf.provisional_notice import make_provisional_notice_flowables
 from services.pdf.styles import FONT_BOLD, FONT_DEFAULT, PAGE_SIZE, FitOrFlow  # FitOrFlow: PK-09 (#1167)
 from services.pdf.components.band_deviation import make_band_deviation_section
 from services.pdf.components.cover import make_cover_page, make_section_cover
-from services.pdf.components.effektives_portfolio import make_effektives_portfolio_section
 from services.pdf.components.eignungspruefung import make_eignungspruefung_section
 from services.pdf.components.goal_achievability import (
     make_goal_achievability_table,
@@ -42,8 +41,8 @@ from services.pdf.components.cashflows_ziele import (
 )
 from services.pdf.components.vermoegensuebersicht import make_vermoegensuebersicht_section
 from services.pdf.components.gesamtvermoegen_scope import (  # PK-02 / PK-08
-    make_scope_projection_section,
-    make_total_wealth_section,
+    scope_projection_flowables,
+    total_wealth_flowables,
 )
 from services.pdf.components.text_sections import (
     make_anlageuniversum_section,
@@ -557,11 +556,11 @@ def _build_anlagestrategie_flowables_template_order(
     # Vorher wiederholten die Seiten 13/14 unter dem Titel «Gesamtvermögen» die
     # Seiten 5/6 (nur Beratungsvermoegen) -- eine falsche Aussage im
     # unterschriebenen Dokument. Ohne weiteres Vermoegen: ein Satz, keine Wiederholung.
-    header("Gesamtvermögen")
-    flowables.extend(make_total_wealth_section(
-        getattr(data, "total_wealth_bridge", None), getattr(data, "total_wealth_allocation", None),
-    ))
-    flowables.append(PageBreak())
+    total_section = total_wealth_flowables(data)
+    if total_section:
+        header("Gesamtvermögen")
+        flowables.extend(total_section)
+        flowables.append(PageBreak())
 
     # 15 Empfehlung
     header("Unsere Empfehlung")
@@ -655,17 +654,10 @@ def _build_anlagestrategie_flowables_template_order(
         # pk69c: die Hinweise stehen als Einheit; das Glossar fliesst direkt an.
         flowables.append(KeepTogether(notes))
     # PK-08 (H-323 M4/M5): Verlauf IST gegen SOLL und Kennzahlen je
-    # Vermoegensbasis (Beratungs-/Gesamtvermoegen), dieselbe Payload.
-    scope_flowables = make_scope_projection_section(
-        getattr(data, "scope_projection", None), currency=ctx.base_currency,
-        target_depletion_note=getattr(data, "target_depletion_note", None),
-        current_depletion_note=getattr(data, "current_depletion_note", None),
-    )
-    if scope_flowables:
-        # Teil der Empfehlung: fliesst an (keine Seite nur fuer einen Rest);
-        # Diagramme und Tabelle stehen je als Einheit.
-        flowables.append(Spacer(1, 6 * mm))
-        flowables.extend(scope_flowables)
+    # Vermoegensbasis (Beratungs-/Gesamtvermoegen), dieselbe Payload. Steht
+    # nach den Erlaeuterungen (deren Umbruch bleibt wie bisher); Diagramme und
+    # Tabelle stehen je als Einheit, die nie unter einem Viertel Seite fuellt.
+    scope_flowables = scope_projection_flowables(data, currency=ctx.base_currency)
     # PK-09: das Glossar fliesst an die Empfehlung an (keine halbleere Seite).
     flowables.append(Spacer(1, 6 * mm))
     flowables.append(CondPageBreak(TEXT_SECTION_MIN_START))
@@ -679,6 +671,11 @@ def _build_anlagestrategie_flowables_template_order(
     # PK-09: zweiter Erlaeuterungsteil fliesst direkt an (keine Fuellseite).
     flowables.append(Spacer(1, 4 * mm))
     flowables.extend(_make_kennzahlen_hinweise_section(styles))
+    if scope_flowables:
+        # Eigene Seite (FitOrFlow wie die Fondsuebersicht): Verlauf und
+        # Kennzahlen stehen zusammen, der Umbruch der Erlaeuterungen bleibt.
+        flowables.append(PageBreak())
+        flowables.append(FitOrFlow(scope_flowables))
     flowables.append(PageBreak())
 
     # 18 Fondsuebersicht -- PK-09: als Seiteneinheit (FitOrFlow), damit nicht

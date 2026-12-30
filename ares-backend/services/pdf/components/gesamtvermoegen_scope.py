@@ -40,6 +40,8 @@ from core.customer_terms import (
     SCOPE_PROJECTION_TITLE,
     SCOPE_RETURN_LABEL,
     SCOPE_SOLL_COLUMN,
+    SCOPE_METRICS_ADVISORY_ONLY_NOTE,
+    SCOPE_TOTAL_EQUALS_ADVISORY_TEXT,
     SCOPE_TOTAL_UNAVAILABLE_TEXT,
     SCOPE_VAR_LABEL,
     SCOPE_VOLATILITY_LABEL,
@@ -74,6 +76,8 @@ from services.pdf.components.mc_paths_chart import (
 )
 from services.pdf.components.risiko_metriken import _fmt_mc_pct
 from services.pdf.components.swiss_numbers import format_chf_rappen, format_end_of_year
+from services.portfolio_engine_pension_positions import PENSION_BOUND_LABEL
+from services.strategy_scope_view import scope_projection, total_wealth_allocation_rows, total_wealth_bridge
 from services.pdf.styles import (
     COLOR_BORDER,
     COLOR_TABLE_HEADER_BG,
@@ -210,8 +214,6 @@ def _bridge_table(bridge: Mapping[str, Any], currency: str, *, width: float = TA
 
 
 def _allocation_label(row: Mapping[str, Any]) -> str:
-    from services.portfolio_engine_pension_positions import PENSION_BOUND_LABEL
-
     if row["key"] == "pension_bound":
         return PENSION_BOUND_LABEL
     if row["key"] == "real_estate":
@@ -274,6 +276,39 @@ def _allocation_block(bridge: Mapping[str, Any], allocation: Mapping[str, Any] |
 
 
 # --------------------------------------------------------------- PK-08
+def total_wealth_flowables(data: Any) -> list:
+    """Seite «Gesamtvermögen» aus den Rohdaten des Dokuments: Überleitung aus
+    der Vermögensübersicht des Berichts, IST/SOLL aus ``total_allocation``."""
+    bridge = _bridge(data)
+    if bridge.get("status") == "advisory_only":
+        # Gesamtvermögen = Beratungsvermögen: keine eigene Seite (sie trüge nur
+        # einen Satz); der Satz steht bei Verlauf und Kennzahlen.
+        return []
+    return make_total_wealth_section(bridge, total_wealth_allocation_rows(getattr(data, "total_allocation", None)))
+
+
+def _bridge(data: Any) -> dict[str, Any]:
+    return total_wealth_bridge(
+        getattr(data, "wealth_summary", None),
+        strategy_base_rappen=getattr(data, "strategy_base_rappen", None),
+        reserve_rappen=getattr(data, "external_reserve_rappen", 0),
+    )
+
+
+def scope_projection_flowables(data: Any, *, currency: str = "CHF") -> list:
+    """Verlauf und Kennzahlen je Vermögensbasis aus der Strategie-Payload."""
+    projection = scope_projection(getattr(data, "scope_payload", None))
+    bridge = _bridge(data)
+    if projection and bridge.get("status") == "advisory_only":
+        # Eine Basis: kein zweiter, abweichend gerechneter Gesamtpfad derselben Werte.
+        projection = {**projection, "total": None, "total_equals_advisory_rappen": bridge.get("total_rappen")}
+    return make_scope_projection_section(
+        projection, currency=currency,
+        target_depletion_note=getattr(data, "target_depletion_note", None),
+        current_depletion_note=getattr(data, "current_depletion_note", None),
+    )
+
+
 def make_scope_projection_section(projection: Mapping[str, Any] | None, *, currency: str = "CHF",
                                   target_depletion_note: str | None = None,
                                   current_depletion_note: str | None = None) -> list:
@@ -284,8 +319,8 @@ def make_scope_projection_section(projection: Mapping[str, Any] | None, *, curre
     axis = {k: projection.get(k) for k in ("time_axis", "axis_year_labels", "axis_tick_indices")}
     adv = projection["advisory"]
     total = projection.get("total")
-    half = (TABLE_WIDTH - 6 * mm) / 2
     panels = [(ADVISORY_WEALTH_LABEL, adv)] + ([(TOTAL_WEALTH_LABEL, total)] if total else [])
+    half = (TABLE_WIDTH - 6 * mm) / 2 if len(panels) == 2 else TABLE_WIDTH - 6 * mm
     cells = []
     for scope, fan in panels:
         chart = scope_chart(fan["soll"], fan["ist"], axis, currency=currency, width_mm=half / mm)
@@ -300,10 +335,13 @@ def make_scope_projection_section(projection: Mapping[str, Any] | None, *, curre
         ("TOPPADDING", (0, 0), (-1, -1), 0),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
     ]))
-    # Beide Verläufe nebeneinander mit einer Legende als Einheit, danach die
-    # Kennzahlentabelle als Einheit; das Glossar fliesst an.
+    # Eine Seite: beide Verläufe nebeneinander mit einer Legende, darunter die
+    # Kennzahlentabelle (je als Einheit, falls der Inhalt doch umbrechen muss).
+    title = _section_title(SCOPE_PROJECTION_TITLE)
+    title.keepWithNext = 1
     return [
-        KeepTogether([_section_title(SCOPE_PROJECTION_TITLE), charts, legend_drawing()]),
+        title,
+        KeepTogether([charts, legend_drawing()]),
         Spacer(1, 4 * mm),
         KeepTogether(_metrics_table(projection, currency=currency, target_note=target_depletion_note,
                                     current_note=current_depletion_note)),
@@ -341,7 +379,7 @@ def _draw_legend(d: Drawing, x0: float, y: float) -> None:
 
 
 def scope_chart(soll: Mapping[str, list], ist: Mapping[str, list], axis: Mapping[str, Any], *,
-                currency: str = "CHF", width_mm: float | None = None, height_mm: float = 72) -> Drawing | None:
+                currency: str = "CHF", width_mm: float | None = None, height_mm: float = 60) -> Drawing | None:
     """Ein Diagramm je Basis: SOLL-Band P10-P90 und Median, IST-Median und
     IST-P10/P90 als Linien -- eine y-Achse für IST und SOLL (ab 0, wie der
     Fächer des Berichts; Werte unter 0 liegen auf der Nulllinie)."""
@@ -427,14 +465,27 @@ def _metrics_table(projection: Mapping[str, Any], *, currency: str, target_note:
     for label, q in ((SCOPE_END_MEDIAN_LABEL, "p50"), (SCOPE_END_P90_LABEL, "p90"), (SCOPE_END_P10_LABEL, "p10")):
         rows.append([_cell(label.format(end=end)), _num(last(adv["ist"], q)), _num(last(adv["soll"], q)),
                      _num(last(total and total["ist"], q)), _num(last(total and total["soll"], q))])
-    table = Table(rows, colWidths=[TABLE_WIDTH * w for w in (0.28, 0.18, 0.18, 0.18, 0.18)], repeatRows=2)
+    equals = projection.get("total_equals_advisory_rappen")
+    if equals is not None:
+        # Gesamtvermögen = Beratungsvermögen: eine Basis, drei Spalten.
+        rows = [row[:3] for row in rows]
+        rows[0][1] = _cell(f"{ADVISORY_WEALTH_LABEL} = {TOTAL_WEALTH_LABEL}", bold=True, center=True)
+        widths = (0.40, 0.30, 0.30)
+    else:
+        widths = (0.28, 0.18, 0.18, 0.18, 0.18)
+    table = Table(rows, colWidths=[TABLE_WIDTH * w for w in widths], repeatRows=2)
     style = _table_style(header_rows=2)
     style.add("SPAN", (1, 0), (2, 0))
-    style.add("SPAN", (3, 0), (4, 0))
     style.add("ALIGN", (1, 0), (-1, 0), "CENTER")
-    style.add("LINEBEFORE", (3, 0), (3, -1), 0.8, COLOR_BORDER)
+    if equals is None:
+        style.add("SPAN", (3, 0), (4, 0))
+        style.add("LINEBEFORE", (3, 0), (3, -1), 0.8, COLOR_BORDER)
     table.setStyle(style)
-    notes = [SCOPE_METRICS_NOTE] + ([] if total else [SCOPE_TOTAL_UNAVAILABLE_TEXT])
+    if equals is not None:
+        notes = [SCOPE_METRICS_ADVISORY_ONLY_NOTE,
+                 SCOPE_TOTAL_EQUALS_ADVISORY_TEXT.format(amount=format_chf_rappen(equals, currency=currency))]
+    else:
+        notes = [SCOPE_METRICS_NOTE] + ([] if total else [SCOPE_TOTAL_UNAVAILABLE_TEXT])
     ends = [(fan.get(q) or [0])[-1] for fan in (adv["ist"], adv["soll"], *((total["ist"], total["soll"]) if total else ()))
             for q in ("p10", "p50", "p90")]
     if any(int(v) < 0 for v in ends):
