@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from models.mandates import Mandate
+from tests.stress_fx_helpers import mark_event_days_observed
 from tests.test_h292_bt01_backtest_fx import _annual, _fx, _mandate, _run, sf  # noqa: F401
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -129,6 +130,7 @@ EUR_CHF = {"2007-12-31": 1.6550, "2008-12-31": 1.4850, "2009-12-31": 1.4840,
 def _seed_fx(SF):
     _fx(SF, "USD", [(d, int(round(r * 10000))) for d, r in USD_CHF.items()])
     _fx(SF, "EUR", [(d, int(round(r * 10000))) for d, r in EUR_CHF.items()])
+    mark_event_days_observed(SF)  # A1199-01: Ereignistag beobachtet (wie der Kursabgleich)
 
 
 def _chf_per(ccy, d):

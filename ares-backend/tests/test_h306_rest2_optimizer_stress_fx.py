@@ -21,6 +21,7 @@ import json
 import numpy as np
 import pytest
 
+from tests.stress_fx_helpers import mark_event_days_observed
 from tests.test_h292_bt01_backtest_fx import _fx, sf  # noqa: F401
 
 # Katalog «Globale Finanzkrise 2008» (2008, 2009), ausgeschrieben.
@@ -41,6 +42,7 @@ def _seed(sf, usd=USD, eur=None):  # noqa: F811
     _fx(sf, "USD", list(usd.items()))
     if eur:
         _fx(sf, "EUR", list(eur.items()))
+    mark_event_days_observed(sf)  # A1199-01: Ereignistag beobachtet (wie der Kursabgleich)
 
 
 def _stress_fx(sf, ccy):  # noqa: F811
@@ -214,6 +216,7 @@ def test_same_crisis_same_numbers_optimizer_and_backtest(sf, ccy):  # noqa: F811
     dates = sorted({d for sc in STRESS_CATALOG for w in fx_windows(sc) for d in w})
     _fx(sf, "USD", [(d, 10000 + 37 * i) for i, d in enumerate(dates)])
     _fx(sf, "EUR", [(d, 15000 - 53 * i) for i, d in enumerate(dates)])
+    mark_event_days_observed(sf)  # A1199-01
     weights_bps = {"equities": 4500, "bonds": 3000, "real_estate": 1000, "alternatives": 500, "liquidity": 1000}
     bundle = compute_stress_bundle(weights_bps, _stress_fx(sf, ccy))
     evals = _eval(convert_stress_scenarios(_stress_fx(sf, ccy)),

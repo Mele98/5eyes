@@ -33,6 +33,7 @@ from core.customer_terms import (  # STRESS_RECOVERY_LABEL: Re-Export (H-292 BT-
 from core.evidence import SCHEME_V1_ASCII, evidence_hash
 from core.presentation_rounding import format_bps_loss_pct, format_bps_signed_pct  # H-314 W4-1
 from core.stress_catalog import STRESS_CATALOG, STRESS_CATALOG_CURRENCY, fx_windows  # noqa: F401 (Re-Export)
+from core.stress_catalog import is_year_end_boundary  # A1199-01
 from core.stress_catalog import STRESS_CATALOG_PROXY_NAMES, scenario_period  # H-311 WM-03, H-317
 from core.reason_codes import ReasonCode
 from core.fee_agreement import STRESS_FEE_SCOPE_NOTE  # R-00c: brutto, sichtbar
@@ -42,8 +43,8 @@ from models.allocation import TargetAllocation
 from services.backtest_data import BacktestBlocked, _fx_missing, _load_fx_to_chf, _precise_rate
 from services.backtest_data import (  # H-314 W4-1 (E1/E2)
     EVENT_CARRIED_TEXT, EVENT_CAUSE_CARRIED, EVENT_CAUSE_CONFLICT, EVENT_CAUSE_CONSTANT, EVENT_CAUSE_MISSING,
-    EVENT_CAUSE_NO_SINGLE_SOURCE, EVENT_CAUSE_UNKNOWN, EVENT_OBSERVATION_RULE_VERSION, EVENT_UNKNOWN_TEXT,
-    PRICE_SOURCE_PRIORITY_VERSION, load_event_closes, load_event_fx_full, price_source_key,
+    EVENT_CAUSE_NO_SINGLE_SOURCE, EVENT_CAUSE_UNKNOWN, EVENT_OBSERVATION_RULE_VERSION, EVENT_OBSERVED,
+    EVENT_UNKNOWN_TEXT, PRICE_SOURCE_PRIORITY_VERSION, load_event_closes, load_event_fx_full, price_source_key,
 )
 from core import customer_terms as _terms  # H-314 W4-1: Texte der CHF-Ereignisse
 from core.stress_chf_events import (
@@ -148,6 +149,10 @@ STRESS_RECOVERY_SOURCE = "ares_stress_catalog"
 # genau an diesem Tag -- eine aeltere Beobachtung «innerhalb der Altersgrenze»
 # ist kein Ereigniskurs, und kein Kurs einer anderen Reihe legitimiert sie.
 # Fortgeschriebene Zeilen (``observation = carried``) zaehlen nie.
+# A1199-01 (Paritaet mit E1/E2): am Ereignistag zaehlt nur eine Tageszeile mit
+# Status ``observed``; Altbestand ohne Status (NULL) sperrt, bis der Nachlauf
+# (``pending_event_observation``, Stichtage aus ``stress_event_dates``) ihn
+# bestaetigt. Jahresende und amtliche SNB-Monatszeilen bleiben kalenderbasiert.
 STRESS_FX_MAX_STALENESS_YEAR_END_DAYS = 10
 STRESS_FX_MAX_STALENESS_DAYS = 0
 
@@ -173,16 +178,19 @@ class StressFx:
         needed = (set(STRESS_CATALOG_CURRENCY.values()) | {self.reference_currency}) - {"CHF"}
         self._needed = sorted(needed)
         loaded = _load_fx_to_chf(db, needed, monthly_reference=True, exclude_carried=True)
+        # (Reihe, Quellen, Status je Stichtag); die amtliche Monatsendreihe hat
+        # keinen Beobachtungsstatus (None = keine Statusforderung).
         self._tiers = {
-            STRESS_FX_SOURCE_DAILY: (loaded, getattr(loaded, "sources", {})),
+            STRESS_FX_SOURCE_DAILY: (loaded, getattr(loaded, "sources", {}), getattr(loaded, "observations", {})),
             STRESS_FX_SOURCE_SNB_MONTHLY: (getattr(loaded, "reference", {}),
-                                           getattr(loaded, "reference_sources", {})),
+                                           getattr(loaded, "reference_sources", {}), None),
         }
         self._tier = STRESS_FX_SOURCE_DAILY
-        self._series, self._sources = self._tiers[self._tier]
+        self._series, self._sources, self._observations = self._tiers[self._tier]
         self.used: dict[tuple[str, str], dict] = {}
 
-    def _observed(self, series, ccy: str, iso: str) -> str | None:
+    @staticmethod
+    def _observed(series, ccy: str, iso: str, observations=None) -> str | None:
         if ccy == "CHF":
             return iso
         found = series.get(ccy)
@@ -190,9 +198,14 @@ class StressFx:
             return None
         dates, _rates = found
         idx = bisect_right(dates, iso) - 1
-        limit = (STRESS_FX_MAX_STALENESS_YEAR_END_DAYS if iso.endswith("-12-31")
-                 else STRESS_FX_MAX_STALENESS_DAYS)
+        year_end = is_year_end_boundary(iso)
+        limit = STRESS_FX_MAX_STALENESS_YEAR_END_DAYS if year_end else STRESS_FX_MAX_STALENESS_DAYS
         if idx < 0 or (Date.fromisoformat(iso) - Date.fromisoformat(dates[idx])).days > limit:
+            return None
+        # A1199-01: am Ereignistag nur eine Zeile mit eigenem Status ``observed``
+        # (wie E1/E2); ohne Status (Altbestand) ist es kein Ereigniskurs.
+        if (not year_end and observations is not None
+                and observations.get(ccy, {}).get(dates[idx]) != EVENT_OBSERVED):
             return None
         return dates[idx]
 
@@ -203,12 +216,12 @@ class StressFx:
         dates = sorted({d for window in fx_windows(scenario) for d in window})
         chosen = STRESS_FX_SOURCE_DAILY
         for tier in (STRESS_FX_SOURCE_DAILY, STRESS_FX_SOURCE_SNB_MONTHLY):
-            series, _sources = self._tiers[tier]
-            if all(self._observed(series, c, d) is not None for c in self._needed for d in dates):
+            series, _sources, observations = self._tiers[tier]
+            if all(self._observed(series, c, d, observations) is not None for c in self._needed for d in dates):
                 chosen = tier
                 break
         self._tier = chosen
-        self._series, self._sources = self._tiers[chosen]
+        self._series, self._sources, self._observations = self._tiers[chosen]
         return self.source_info()
 
     def source_info(self, used: Mapping[tuple[str, str], dict] | None = None) -> dict:
@@ -234,7 +247,7 @@ class StressFx:
         if series is None:
             raise _fx_missing(ccy, self.reference_currency, f"keine Kursreihe {ccy}/CHF")
         dates, rate_by_date = series
-        observed = self._observed(self._series, ccy, iso)
+        observed = self._observed(self._series, ccy, iso, self._observations)
         if observed is None:
             raise _fx_missing(ccy, self.reference_currency, f"Kurs {ccy}/CHF per {iso}")
         rate = _precise_rate(ccy, rate_by_date[observed], observed)

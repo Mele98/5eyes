@@ -31,6 +31,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from database import Base
+from tests.stress_fx_helpers import mark_event_days_observed
 import models  # noqa: F401  (alle Tabellen registrieren)
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -76,6 +77,7 @@ def _seed_daily(sf, rates, source="backfill:CHF=X"):
             s.add(AssetClassFxHistory(id=str(uuid.uuid4()), currency="USD", price_date=d, rate_to_chf_x10000=x,
                                       source=source, created_at=now, updated_at=now))
         s.commit()
+    mark_event_days_observed(sf)  # A1199-01: Ereignistag beobachtet (wie der Kursabgleich)
 
 
 def _bundle(sf, ccy="CHF"):

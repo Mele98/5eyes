@@ -558,10 +558,14 @@ def _load_fx_to_chf(
     der Tagesreihe derselben Waehrung (ohne Tagesreihe: alle).
     ``exclude_carried`` (nur Stress, Codex H-356): als fortgeschrieben markierte
     Zeilen (``observation = carried``) sind keine Beobachtung und fehlen in der
-    Reihe; der Backtest bleibt unveraendert."""
+    Reihe; der Backtest bleibt unveraendert.
+    ``.observations`` (A1199-01): Status der gewaehlten Tageszeile je Stichtag
+    ``{ccy: {iso: observation}}`` (``None`` = Altbestand ohne Status); der Stress
+    verlangt am unterjaehrigen Ereignistag ``observed``."""
     out = _FxSeriesMap()
     out.conflicts = {}
     out.sources = {}
+    out.observations = {}
     out.reference = {}
     out.reference_sources = {}
     for ccy in sorted(currencies):
@@ -571,7 +575,7 @@ def _load_fx_to_chf(
             .order_by(AssetClassFxHistory.price_date, AssetClassFxHistory.source)
             .all()
         )
-        candidates: dict[str, list[tuple[tuple[int, str], float]]] = {}
+        candidates: dict[str, list[tuple[tuple[int, str], float, str | None]]] = {}
         reference: dict[str, list[tuple[str, float]]] = {}
         for row in rows:
             try:
@@ -585,24 +589,28 @@ def _load_fx_to_chf(
             if is_monthly_reference_fx_source(row.source):
                 reference.setdefault(str(row.price_date), []).append((str(row.source), rate))
                 continue
-            candidates.setdefault(str(row.price_date), []).append((_fx_source_rank(row.source), rate))
+            candidates.setdefault(str(row.price_date), []).append(
+                (_fx_source_rank(row.source), rate, getattr(row, "observation", None)))
         rate_by_date: dict[str, float] = {}
         source_by_date: dict[str, str] = {}
+        observation_by_date: dict[str, str | None] = {}
         for d, cands in candidates.items():
             cands.sort(key=lambda c: c[0])
             rate_by_date[d] = cands[0][1]
             source_by_date[d] = cands[0][0][1]
-            if len({r for _rank, r in cands}) > 1:
+            observation_by_date[d] = cands[0][2]
+            if len({c[1] for c in cands}) > 1:
                 out.conflicts[(ccy, d)] = {
                     "currency": ccy,
                     "date": d,
                     "chosen_source": cands[0][0][1],
                     "chosen_rate_to_chf": cands[0][1],
-                    "alternatives": [{"source": rk[1], "rate_to_chf": r} for rk, r in cands[1:]],
+                    "alternatives": [{"source": rk[1], "rate_to_chf": r} for rk, r, _obs in cands[1:]],
                 }
         if rate_by_date:
             out[ccy] = (sorted(rate_by_date.keys()), rate_by_date)
             out.sources[ccy] = source_by_date
+            out.observations[ccy] = observation_by_date
         if monthly_reference and reference:
             first_daily = min(rate_by_date) if rate_by_date else None
             ref_rates: dict[str, float] = {}
