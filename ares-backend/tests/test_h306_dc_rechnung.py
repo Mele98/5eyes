@@ -26,11 +26,20 @@ from tests.test_portfolio_generate_after_saa_recalc import (  # noqa: E402,F401
 
 NOW = "2026-12-22T10:00:00.000Z"
 FX = {"USD": 0.88, "EUR": 0.94}
-TODAY = date.today().isoformat()
+#: zb32 (Zeitbombe 02.01.2027): fester Stichtag statt Importtag. Die Handfall-Pins
+#: dieses Moduls und der Module, die die Uhr von hier beziehen (Umschlag
+#: 183_788_412, Reserve 5_420_287 = 264 bps x S 205_313_896, «CHF 54'203»,
+#: Immobilien «9.0 %»), sind Werte des Foundation-SOLL an diesem Stichtag
+#: (gemessen 22.-31.12.2026 identisch). Der Foundation-Fall hat feste Zieldaten
+#: (2028-09-30, 2033-01-01, 2035-12-31 ...); an einem anderen Stichtag ist es
+#: eine andere SAA (02.01.2027: 263 bps x 205_559_009 = 5_406_202, Umschlag
+#: 183_488_269) -- korrekte Stichtagsabhaengigkeit, die generischen Orakel der
+#: Tests halten dort ebenso (Beleg im PR). Werte unveraendert.
+TODAY = date(2026, 12, 22).isoformat()
 
 from tests.import_day_clock import fixed_import_clock  # noqa: E402
 
-_fixed_import_clock = fixed_import_clock(TODAY)  # KN6: Import-Uhr gebunden
+_fixed_import_clock = fixed_import_clock(TODAY)  # KN6: Wanduhr am festen Stichtag (zb32)
 
 
 # ------------------------------------------------------------------ Seed
