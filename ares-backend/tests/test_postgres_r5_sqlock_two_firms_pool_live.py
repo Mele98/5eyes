@@ -122,8 +122,10 @@ def test_two_firms_one_pool_connection_commit_rollback_and_empty_context(pg):
         engine.apply_system_review_refresh(a, mandate, plan)
         a.commit()
         rows = a.query(ReviewTrigger).filter(ReviewTrigger.mandate_id == "m-a").all()
-        assert [(r.trigger_name, r.tenant_id, r.generation) for r in rows] == [
-            (engine.SYSTEM_TRIGGER_REVIEW, "t-a", 0)]
+        assert [(r.trigger_name, r.tenant_id) for r in rows] == [(engine.SYSTEM_TRIGGER_REVIEW, "t-a")]
+        # Anlage (INSERT) plus Setzen der Felder (UPDATE im selben Flush-Zyklus) = 1
+        generation = rows[0].generation
+        assert generation == 1
         a.commit()
         # veraltete Pruefung: neues Ziel nach der Erfassung -> nichts geschrieben
         stale = _plan(a, mandate)
@@ -136,7 +138,7 @@ def test_two_firms_one_pool_connection_commit_rollback_and_empty_context(pg):
         with pytest.raises(engine.SystemReviewInputsChanged):
             engine.apply_system_review_refresh(a, mandate, stale)
         a.rollback()
-        assert a.query(ReviewTrigger.generation).filter(ReviewTrigger.mandate_id == "m-a").scalar() == 0
+        assert a.query(ReviewTrigger.generation).filter(ReviewTrigger.mandate_id == "m-a").scalar() == generation
         a.commit()
     finally:
         a.close()
@@ -173,4 +175,4 @@ def test_two_firms_one_pool_connection_commit_rollback_and_empty_context(pg):
     with pg["owner"].connect() as conn:
         rows = conn.execute(text(
             "SELECT mandate_id, tenant_id, generation FROM review_triggers ORDER BY mandate_id")).all()
-    assert [tuple(r) for r in rows] == [("m-a", "t-a", 0)]
+    assert [tuple(r) for r in rows] == [("m-a", "t-a", 1)]
