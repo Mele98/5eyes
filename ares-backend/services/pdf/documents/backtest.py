@@ -816,7 +816,7 @@ def _relative_block(data: BacktestData, basis: str) -> Mapping | None:
 
 
 def _soll_basis(data: BacktestData) -> str:
-    """Kostenbasis der SOLL-Reihe (A1201 P2-3: mit «eigene Fonds nach TER»)."""
+    """Kostenbasis der SOLL-Reihe (A1201 P2-3: mit «eigene Fonds mit Fondskosten im NAV»)."""
     return cost_basis_short(data.strategy_fee_bps, data.fee_basis, data.fee_source,
                             own_funds_net=bool(data.fund_series_used))
 

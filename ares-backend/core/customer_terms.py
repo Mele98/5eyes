@@ -734,7 +734,7 @@ def fund_cost_basis(series: list | tuple | None) -> str | None:
 def strategy_basis_short(fee_bps, fee_basis, fee_source=None, *, own_funds_net: bool = False) -> str:
     """Kostenbasis der SOLL-Reihe fuer Spaltenkopf und Legende (C305-01: nach
     Herkunft, nicht nach Satz) -- PDF, App und API gleich. A1201 P2-3:
-    ``own_funds_net`` = es rechnen Fondsjahre eigener Fonds mit (NAV nach TER)."""
+    ``own_funds_net`` = es rechnen Fondsjahre eigener Fonds mit (TER im NAV enthalten)."""
     if is_agreed_origin(fee_origin(fee_basis, fee_source)):
         text = "nach Gebühren gemäss Vereinbarung"
     else:
@@ -3160,14 +3160,14 @@ FUND_SERIES_COSTS_FEE_TEXT = (
     "Die abgezogenen Gebühren enthalten keine Produktkosten; die TER eigener Fonds zählt nicht doppelt.")
 FUND_SERIES_COSTS_ASSUMED_FEE_TEXT = (
     "Die angenommene Gebühr ist frei eingegeben; enthält sie Produktkosten, zählen diese für Positionen "
-    "mit eigenem Fonds doppelt (deren NAV ist bereits nach TER).")
-FUND_SERIES_STRATEGY_COST_SUFFIX = "eigene Fonds nach TER"
-FUND_SERIES_NOT_SHOWN_TEXT = "nicht ausgewiesen: eigene Fonds nach TER, Vergleichsgrösse vor Kosten"
+    "mit eigenem Fonds doppelt (die TER ist in deren NAV bereits enthalten).")
+FUND_SERIES_STRATEGY_COST_SUFFIX = "eigene Fonds mit Fondskosten im NAV"
+FUND_SERIES_NOT_SHOWN_TEXT = "nicht ausgewiesen: eigene Fonds mit Fondskosten im NAV, Vergleichsgrösse vor Kosten"
 
 
 def fund_costs_block(fund_series, data_source_series, *, fee_basis=None, fee_source=None, fee_bps=0) -> dict | None:
     """A1201 P2-3: Kostenbasis der Fondsjahre gegen die uebrigen Reihen.
-    ``None`` ohne verwendete Fondsjahre. ``asymmetric``: Fonds nach TER,
+    ``None`` ohne verwendete Fondsjahre. ``asymmetric``: Fonds-NAV mit TER,
     Ersatzreihen bzw. Vergleichsgroesse nicht (nicht als Indexfonds belegt)."""
     if not fund_series_used(fund_series):
         return None

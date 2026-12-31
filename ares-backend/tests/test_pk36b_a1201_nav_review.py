@@ -5,7 +5,7 @@ im Depot-Check.
         (``_FitOrFlow`` gab eine zu lange Tabelle ungeteilt an den Rahmen).
 * P2-1  «Datenquelle für alle Reihen … ohne Umrechnung» trotz USD-Fonds.
 * P2-2  Texte «mit NAV-Reihe» auch ohne verwendetes Fondsjahr.
-* P2-3  Fonds-NAV nach TER gegen Ersatzreihen/Vergleichsgroesse vor Kosten.
+* P2-3  Fonds-NAV (TER enthalten) gegen Ersatzreihen/Vergleichsgroesse vor Kosten.
 * P2-4  ``known_at`` in keinem Produktaufrufer; Textvergleich der Zeitstempel.
 * P2-5  Kreuzkurs (Referenzwaehrung != CHF) ohne Test.
 * P3    Leser gegen doppelte Verzinsung, Spalte «Basis», Herkunft je Kennzahl,
@@ -173,7 +173,7 @@ def test_pdfs_without_used_fund_years_do_not_claim_the_nav_series(sf):
     assert data.fund_series_rows and data.fund_series_used is False and perf["fund_series_used"] is False
     for text in (bt, dc):
         assert "dessen NAV-Reihe" not in text and "rechnen mit der freigegebenen NAV-Reihe" not in text
-        assert "freigegebener NAV-Reihe" not in text and "eigene Fonds nach TER" not in text
+        assert "freigegebener NAV-Reihe" not in text and "eigene Fonds mit Fondskosten im NAV" not in text
         assert "Fondsdaten erst ab 2022, das sind 2 von mindestens 3 vollen Kalenderjahren" in text
     assert "je Anlageklasse mit einer Ersatzreihe, nicht mit den Produkten einer Umsetzung" in bt
 
@@ -186,7 +186,7 @@ def test_app_reads_the_server_notices_and_has_no_own_nav_text():
 
 
 # ---------------------------------------------------------------------------
-# P2-3: brutto/netto -- Fonds nach TER, Vergleich nicht gleichwertig
+# P2-3: brutto/netto -- Fonds-NAV mit TER, Vergleich nicht gleichwertig
 # ---------------------------------------------------------------------------
 def test_fund_years_after_ter_make_cagr_difference_and_ir_not_shown_te_stays(sf):
     _classes(sf)
@@ -198,7 +198,7 @@ def test_fund_years_after_ter_make_cagr_difference_and_ir_not_shown_te_stays(sf)
     assert res["fund_series_used"] is True and res["fund_costs"]["asymmetric"] is True
     block = res["relative_metrics"]["standard"]["gross"]
     assert block["cagr_diff_bps"] is None and block["ir_x100"] is None and block["active_mean_bps"] is None
-    assert block["not_shown"]["text"] == "nicht ausgewiesen: eigene Fonds nach TER, Vergleichsgrösse vor Kosten"
+    assert block["not_shown"]["text"] == "nicht ausgewiesen: eigene Fonds mit Fondskosten im NAV, Vergleichsgrösse vor Kosten"
     # Tracking Error unabhaengig: Stichprobenstd. der jaehrlichen Differenz (bp, exakt) x sqrt(1).
     rows = res["annual_table"]["rows"]
     assert all(r["active_gross_bps"] is None for r in rows)
@@ -206,7 +206,7 @@ def test_fund_years_after_ter_make_cagr_difference_and_ir_not_shown_te_stays(sf)
     mean = sum(diffs) / len(diffs)
     var = sum((d - mean) ** 2 for d in diffs) / (len(diffs) - 1)
     assert block["te_bps"] > 0 and abs(block["te_bps"] - float(var) ** 0.5) <= 1.5  # Jahreswerte je ±0.5 bp
-    assert res["series_cost_basis"]["soll"] == "vor Gebühren, eigene Fonds nach TER"
+    assert res["series_cost_basis"]["soll"] == "vor Gebühren, eigene Fonds mit Fondskosten im NAV"
     notices = {n["key"]: n["text"] for n in res["required_notices"]}
     assert notices["fund_costs"].startswith("Fondsdaten eigener Fonds nach deren laufenden Fondskosten (TER); "
                                             "Ersatzreihen und Vergleichsgrösse vor Kosten.")
@@ -238,8 +238,8 @@ def test_pdf_labels_the_strategy_after_ter_and_hides_the_difference(sf):
     _seed_fund(sf, years=range(2020, 2024))
     _seed_fx(sf)
     data, perf, bt, dc, _b, _d = _pdfs(sf, _mandate(sf))
-    assert "Strategie vor Gebühren, eigene Fonds nach TER" in bt
-    assert "SOLL-Strategie (vor Gebühren, eigene Fonds nach TER)" in dc
+    assert "Strategie vor Gebühren, eigene Fonds mit Fondskosten im NAV" in bt
+    assert "SOLL-Strategie (vor Gebühren, eigene Fonds mit Fondskosten im NAV)" in dc
     assert "nicht ausgewiesen" in bt
     assert "Fondsdaten eigener Fonds nach deren laufenden Fondskosten (TER)" in bt
     assert "Fondsdaten eigener Fonds nach deren laufenden Fondskosten (TER)" in dc

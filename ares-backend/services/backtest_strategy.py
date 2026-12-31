@@ -2712,7 +2712,7 @@ def _mark_not_equivalent(block: dict) -> dict:
 
 
 def _mark_fund_costs_not_equivalent(result: dict) -> None:
-    """A1201 P2-3: Fondsjahre eigener Fonds (NAV nach TER) gegen Ersatzreihen
+    """A1201 P2-3: Fondsjahre eigener Fonds (TER im NAV enthalten) gegen Ersatzreihen
     und Vergleichsgroesse vor Kosten -- auf beiden Basen nicht gleichwertig:
     Differenz CAGR, IR und aktive Rendite nicht ausweisen, die jaehrliche
     Differenz ebenso; der Tracking Error bleibt (Risikomass)."""

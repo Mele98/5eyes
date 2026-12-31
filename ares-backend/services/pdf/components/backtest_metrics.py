@@ -91,7 +91,7 @@ def unmeasurable_reasons(metric_sets, overall_reason: str | None = None) -> list
 def cost_basis_short(fee_bps, fee_basis, fee_source=None, *, own_funds_net: bool = False) -> str:
     """H-306 AUD-BT-10 / C305-01: Kostenbasis im Spaltenkopf (eine Quelle:
     ``core.customer_terms.strategy_basis_short``; ohne ``fee_basis`` nie
-    «gemäss Vereinbarung»). A1201 P2-3: ``own_funds_net`` -- eigene Fonds nach TER."""
+    «gemäss Vereinbarung»). A1201 P2-3: ``own_funds_net`` -- eigene Fonds mit Fondskosten im NAV."""
     return strategy_basis_short(fee_bps, fee_basis, fee_source, own_funds_net=own_funds_net)
 
 
