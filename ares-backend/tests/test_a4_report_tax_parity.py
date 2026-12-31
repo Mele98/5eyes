@@ -443,7 +443,10 @@ def _digest(result: dict) -> str:
 # hier zieht damit einmalig einen anderen, jetzt prozess- und DB-stabilen
 # Wuerfel. Gleiche Mathematik, nur ein anderer Seed (lokal Windows und CI
 # Linux derselbe Wert). Vorher 0a70099bf300...016b6cdc299e2.
-PRE_A4_DIGEST = "6b34b5ac5830904e5dcab346ab4de3e04f08e1e792d211e5da5b07645d713d4f"
+# mcq (H-375 F2): Seed-Schema v3 (Common Random Numbers: nur Horizont,
+# Pfadzahl, Anlageklassen) -- wieder einmalig ein anderer Wuerfel, gleiche
+# Mathematik. Vorher 6b34b5ac5830...b07645d713d4f.
+PRE_A4_DIGEST = "0ecc194f48c6811fdedaef36d103958390e4a1b2103b2c29015f14c457da6f86"
 
 
 def _without_h310c_shortfall_reference(result: dict) -> tuple[dict, list]:

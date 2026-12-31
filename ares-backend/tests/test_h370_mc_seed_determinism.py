@@ -35,9 +35,9 @@ PROBE = Path(__file__).resolve().parent / "h370_mc_seed_probe.py"
 # Seed-Teil aus Wanduhr, Stichtag/Jahr oder Rechnername ergibt hier (anderer
 # Tag, anderes Jahr, CI-Runner) einen anderen Seed. Eine Aenderung dieser
 # Werte ist eine Aenderung der MC-Zahlen jedes Falls: nur mit Begruendung im PR.
-PIN_SEED = 792741732046896579
-PIN_P50_J20_RAPPEN = 88_584_963
-PIN_MC_DIGEST = "d929063a0a096a26eb2d057937131e646417fd43593b5cfbe4414ac3c51cb6d7"
+PIN_SEED = 12392043631707437455
+PIN_P50_J20_RAPPEN = 71_044_468
+PIN_MC_DIGEST = "fd798c45865e531ff856cafadeca5d5f70f3eaeead538a2c1603793a56aca014"
 
 
 def _probe(tmp_dir: Path, hashseed: str, valuation_iso: str = "2027-01-02") -> dict:
@@ -60,6 +60,10 @@ def _probe(tmp_dir: Path, hashseed: str, valuation_iso: str = "2027-01-02") -> d
 def test_foundation_case_is_bit_identical_across_processes_and_hash_seeds(tmp_path):
     first = _probe(tmp_path / "a", "0")
     second = _probe(tmp_path / "b", "12345")
+    # mcq (H-375 F3/F2): anderer Stichtag im selben Jahr -> derselbe Seed
+    # (Horizont und Pfadzahl gleich). Unter v2 war er verschieden, weil die
+    # Strategie um 18 bp anders ausfiel und im Seed stand.
+    later = _probe(tmp_path / "c", "7", "2027-03-15")
 
     # Querschnitt: es sind wirklich zwei Datenbanken mit eigenen IDs ...
     assert first["mandate_id"] != second["mandate_id"]
@@ -81,12 +85,20 @@ def test_foundation_case_is_bit_identical_across_processes_and_hash_seeds(tmp_pa
     assert first["seed"] == PIN_SEED
     assert first["p50"][20] == PIN_P50_J20_RAPPEN
     assert first["mc_digest"] == PIN_MC_DIGEST
+    assert later["valuation_date"] == "2027-03-15"
+    assert len(later["year_labels"]) == len(first["year_labels"])
+    assert later["seed"] == first["seed"]
+    # Querschnitt: der spaetere Stichtag rechnet wirklich mit anderen Eingaben.
+    assert later["mc_digest"] != first["mc_digest"]
 
 
 def test_seed_call_names_no_database_id():
     """Schneller Waechter (ergaenzt den Prozesstest): der Seed-Aufruf der
     Allokations-Simulation nennt keine Datenbank-ID, keine Wanduhr, keine
-    PID und kein ``hash()``/``id()`` und beginnt mit der Schema-Version."""
+    PID und kein ``hash()``/``id()`` und beginnt mit der Schema-Version.
+
+    mcq (H-375 F2, Schema v3): genau Schema, Horizont, Pfadzahl und die
+    Anlageklassen -- kein Strategie-Input (Common Random Numbers)."""
     import inspect
     import re
 
@@ -96,18 +108,16 @@ def test_seed_call_names_no_database_id():
     start = source.index("seed = _monte_carlo_seed(")
     call = source[start:source.index("\n    )\n", start)]
     assert "MC_SEED_SCHEME" in call.splitlines()[1]
-    assert sim.MC_SEED_SCHEME == "allocation-mc-seed-v2-content"
+    assert sim.MC_SEED_SCHEME == "allocation-mc-seed-v3-crn"
+    parts = [line.strip().rstrip(",") for line in call.splitlines()[1:] if line.strip()]
+    assert parts == ["MC_SEED_SCHEME", "horizon_years", "simulations", "list(BUCKET_FIELDS)"], parts
     for forbidden in (
         r"mandate_id", r"\.id\b", r"\bid\(", r"\bhash\(", r"uuid", r"time\(", r"now\(", r"getpid",
         # mcq (H-375 F3): Wanduhr, Stichtag/Jahr, Umgebung und Installation.
         r"today\(", r"\bdate\b", r"environ", r"getenv", r"node\(", r"platform", r"socket",
         r"start_year", r"valuation", r"\bclock\b", r"random\(",
+        # mcq (H-375 F2): Strategie-Inputs.
+        r"targets", r"sub_alloc", r"correlation", r"returns", r"vols", r"stress", r"rebalance",
+        r"transaction_cost", r"cma\b", r"skew", r"kurt",
     ):
         assert not re.search(forbidden, call), forbidden
-    # Momente der CMA statt ihrer ID; kanonisch, unabhaengig von der Dict-Ordnung.
-    signature = sim._mc_cma_moment_signature({"b": 2, "a": 1}, {"a": 3}, [0.1], [0.25])
-    assert signature == sim._mc_cma_moment_signature({"a": 1, "b": 2}, {"a": 3}, [0.1], [0.25])
-    assert json.loads(signature) == {
-        "excess_kurt_bps": [2500], "returns_bps": {"a": 1, "b": 2},
-        "skew_bps": [1000], "vols_bps": {"a": 3},
-    }

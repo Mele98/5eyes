@@ -1251,32 +1251,34 @@ def _monte_carlo_simulations(simulation_prefs: dict | None) -> int:
 
 # mcdet (H-370): Version der Seed-Konstruktion der Allokations-Simulation.
 # v2 = Inhalts-Seed ohne Datenbank-IDs (vorher mandate_id + cma.id).
-MC_SEED_SCHEME = "allocation-mc-seed-v2-content"
+# v3 (mcq, H-375 F2) = Common Random Numbers: der Seed beschreibt nur noch den
+# Zufallsraum -- Horizont (Jahre), Pfadzahl und die Anlageklassen in ihrer
+# Reihenfolge (Dimension der Ziehung). Keine Strategie-Inputs mehr (Gewichte,
+# Sub-Verteilung, CMA-Momente, Korrelation, Stress, Rebalancing, Kosten):
+# jede Strategie desselben Falls laeuft auf denselben Zufallszahlen, ein
+# Vergleich A gegen B misst die Strategie und nicht das MC-Rauschen. Vorher
+# verschob 1 bp von Alternativen zu Obligationen den P50 nach 20 Jahren im
+# Fundament-Fall um CHF 15'390 (neue Wuerfel), jetzt um Franken.
+MC_SEED_SCHEME = "allocation-mc-seed-v3-crn"
 
 
-def _mc_cma_moment_signature(
-    returns: dict[str, int],
-    vols: dict[str, int],
-    skew_per_bucket: list[float],
-    excess_kurt_per_bucket: list[float],
-) -> str:
-    """Kanonische Form der CMA-Momente, die die Simulation tatsaechlich
-    verwendet (bps, ganzzahlig; Schiefe/Kurtosis zurueck auf bps), statt der
-    CMA-Datenbank-ID. Sortierte Schluessel, keine Fliesskomma-Darstellung."""
-    return json.dumps(
-        {
-            "returns_bps": {str(k): int(round(float(v))) for k, v in returns.items()},
-            "vols_bps": {str(k): int(round(float(v))) for k, v in vols.items()},
-            "skew_bps": [int(round(float(v) * 10_000)) for v in skew_per_bucket],
-            "excess_kurt_bps": [int(round(float(v) * 10_000)) for v in excess_kurt_per_bucket],
-        },
-        sort_keys=True,
-        separators=(",", ":"),
-    )
+def _mc_seed_part(part):
+    """F6 (H-375): typtreue, kanonische Form eines Seed-Teils. Vorher
+    ``str(part or "")``: 0, None und "" fielen zusammen (z. B. 0 bp und
+    "kein Wert"), ebenso 1 und "1"."""
+    if part is None or isinstance(part, (bool, str)):
+        return [type(part).__name__, part]
+    if isinstance(part, int):
+        return ["int", int(part)]
+    if isinstance(part, float):
+        return ["float", repr(float(part))]
+    if isinstance(part, (list, tuple)):
+        return ["list", [_mc_seed_part(item) for item in part]]
+    raise TypeError(f"Seed-Teil ohne kanonische Form: {type(part).__name__}")
 
 
 def _monte_carlo_seed(*parts) -> int:
-    payload = "|".join(str(part or "") for part in parts)
+    payload = json.dumps([_mc_seed_part(part) for part in parts], separators=(",", ":"), ensure_ascii=True)
     digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
     return int(digest[:16], 16)
 
@@ -2664,46 +2666,19 @@ def _run_allocation_monte_carlo(
         advisory_summary, target_total_rappen, reserve_release_series_rappen, horizon_years,
     )
     goal_releases = _goal_release_series(reserve_ledger, horizon_years)
-    # C3: Sub-Allocation in den MC-Seed aufnehmen, damit Aenderungen der
-    # tatsaechlichen Sub-Verteilung (z.B. EM-Tilt aktiviert) zu einer
-    # neuen, deterministisch reproduzierbaren Pfadschar fuehren.
-    sub_alloc_signature = json.dumps(
-        sorted(
-            [
-                (
-                    str(item.get("asset_class") or ""),
-                    str(item.get("sub_asset_class") or ""),
-                    int(item.get("target_weight_bps") or 0),
-                )
-                for item in (sub_allocations or [])
-            ]
-        ),
-        sort_keys=True,
-    )
-    # mcdet (H-370): Inhalts-Seed. Frueher gingen ``mandate_id`` und
-    # ``cma.id`` (uuid4 der Datenbank) ein: derselbe Fall mit denselben
-    # Eingaben lieferte nach jeder Neuanlage (Demo-Fall neu geladen, Mandat
-    # neu erfasst, CMA mit identischen Werten neu importiert, andere
-    # Installation) einen anderen Wuerfel -- Fundament-Fall: P50 nach 20 J.
-    # CHF 781k..924k, Aufbrauchjahr 2051/2052 ueber fuenf Prozesse. Jetzt nur
-    # wirtschaftlicher Inhalt (wie ``optimizer_content_seed``: nie
-    # Datenbank-IDs): die CMA ueber ihre verwendeten Momente (bps) plus
-    # Korrelation, Strategie, Sub-Verteilung, Horizont, Pfadzahl, Simulations-
-    # einstellungen. Gleiche Eingaben -> bitgleiche Pfade, in jedem Prozess,
-    # auf jeder Datenbank. Der Stichtag geht bewusst nicht ein (sonst neuer
-    # Wuerfel je Kalendertag, vgl. SAA-SEED-FLOAT-ROBUST-001); er wirkt ueber
-    # Zeitachse und Cashflows, die Reprints binden ihn (valuation_date).
+    # mcq (H-375 F2): Common Random Numbers, Seed-Schema v3 (siehe
+    # ``MC_SEED_SCHEME``). Der Seed beschreibt nur den Zufallsraum: Horizont,
+    # Pfadzahl und die Anlageklassen in ihrer Reihenfolge. Strategie, Sub-
+    # Verteilung, CMA-Momente, Korrelation (F5: geht damit gar nicht mehr ein),
+    # Stress, Rebalancing und Kosten wirken nur ueber die Rechnung auf
+    # denselben Zufallszahlen. Nie Datenbank-IDs, nie Uhr oder Stichtag
+    # (mcdet H-370; der Stichtag wirkt ueber Zeitachse und Cashflows, Reprints
+    # binden ihn ueber ``valuation_date``).
     seed = _monte_carlo_seed(
         MC_SEED_SCHEME,
-        _mc_cma_moment_signature(returns, vols, skew_per_bucket, excess_kurt_per_bucket),
         horizon_years,
         simulations,
-        stress_multiplier,
-        rebalance_mode,
-        json.dumps(targets, sort_keys=True),
-        sub_alloc_signature,
-        transaction_cost_bps,
-        cma.correlation_matrix_json or "",
+        list(BUCKET_FIELDS),
     )
     rng = random.Random(seed)
 

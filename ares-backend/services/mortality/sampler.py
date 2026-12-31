@@ -10,6 +10,8 @@ Vektorisiert via numpy.searchsorted — sehr schnell auch fuer 100k Pfade.
 """
 from __future__ import annotations
 
+import hashlib
+
 import numpy as np
 
 from services.mortality.base import MortalityTable, Sex
@@ -29,7 +31,10 @@ def sample_age_at_death(
         current_age: aktuelles Alter (zum Simulationsbeginn)
         sex: 'M' oder 'F'
         table: MortalityTable-Instanz (z.B. BFS_PERIOD_TABLE)
-        seed: optionaler RNG-Seed fuer Reproduzierbarkeit
+        seed: optionaler RNG-Seed. Ohne Seed (None) zieht die Funktion aus
+            einem Inhalts-Seed (mcq, H-375 F7: Pfadzahl, Alter, Geschlecht,
+            Tafelname und die Ueberlebenskurve selbst) statt aus der
+            OS-Entropie -- gleiche Eingaben liefern dieselben Sterbealter.
 
     Returns:
         ndarray shape (n_paths,) mit Sterbe-Alter (int)
@@ -53,6 +58,8 @@ def sample_age_at_death(
     # Cumulative: F(t) = 1 - S(t)
     cdf = 1.0 - survival  # F[0]=0, F[end]=1
 
+    if seed is None:
+        seed = mortality_content_seed(n_paths, current_age, sex, table, survival)
     rng = np.random.default_rng(seed)
     u = rng.uniform(0.0, 1.0, size=n_paths)
 
@@ -66,6 +73,26 @@ def sample_age_at_death(
 
     death_age = current_age + death_year_relative.astype(np.int32)
     return death_age
+
+
+MORTALITY_SAMPLER_SEED_SCHEME = "mortality-sampler-seed-v1-content"
+
+
+def mortality_content_seed(n_paths: int, current_age: int, sex: Sex, table: MortalityTable,
+                           survival: np.ndarray | None = None) -> int:
+    """F7 (H-375): reproduzierbarer Inhalts-Seed der Sterbealter-Ziehung.
+    Die Ueberlebenskurve geht als exakte Bytes (float64, little-endian) ein,
+    damit zwei Tafeln mit gleichem Namen und anderem Inhalt nie dieselben
+    Wuerfel ziehen. Nie Uhr, Prozess oder Datenbank-ID."""
+    curve = np.asarray(
+        table.survival_curve(current_age, sex) if survival is None else survival, dtype="<f8",
+    )
+    digest = hashlib.sha256()
+    for part in (MORTALITY_SAMPLER_SEED_SCHEME, int(n_paths), int(current_age), str(sex), str(table.name)):
+        digest.update(repr(part).encode("utf-8"))
+        digest.update(b"\x00")
+    digest.update(curve.tobytes())
+    return int.from_bytes(digest.digest()[:8], "big") & 0x7FFFFFFFFFFFFFFF
 
 
 def death_year_index_from_age(
