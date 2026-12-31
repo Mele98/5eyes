@@ -413,13 +413,17 @@ def _legal_note(styles, *, compact: bool = False, with_scope: bool = False) -> T
         "Vertragsunterlagen, Preislisten, Basisinformationsblätter und "
         "Prospekte. Der Ausweis ersetzt keine Ex-post-Kostenabrechnung."
     )
-    content = Paragraph(text, _style(styles["caption"], color=COLOR_INK_MUTED))
+    content = Paragraph(text, _hint_style(styles) if with_scope else _style(styles["caption"], color=COLOR_INK_MUTED))
     cell: Any = content
     if with_scope:
         # H-311 WM-13: Umfang im selben Kasten und in derselben Zelle (kein
         # zusaetzlicher Block, die Seitenzahl des Ausweises bleibt).
-        cell = [Paragraph(_scope_note_xml(), _style(styles["micro"], color=COLOR_INK_MUTED)), content]
-    table = Table([[cell]], colWidths=[_inner_width()])
+        # pk69f (A1182c P3-8): beide Absaetze 9 pt (Umfang vorher 7 pt), Zeilen-
+        # abstand 11 pt, damit der Ausweis auf zwei Seiten bleibt.
+        cell = [Paragraph(_scope_note_xml(), _hint_style(styles)), content]
+    # pk69f: ueber die ganze Satzbreite (wie der Einleitungstext); im Hochformat
+    # gleich _inner_width(), im Querformat des Einzelausweises breiter.
+    table = Table([[cell]], colWidths=["100%"] if with_scope else [_inner_width()])
     table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), COLOR_CANVAS_SUBTLE),
         ("LINEABOVE", (0, 0), (-1, 0), 0.7, COLOR_ACCENT),
@@ -678,7 +682,7 @@ def build_retrocession_flowables(
         gap,
         table,
         Spacer(1, 1.5 * mm),
-        Paragraph(_escape(note), _retro_style(styles["micro"], color=COLOR_INK_MUTED)),
+        Paragraph(_escape(note), _hint_style(styles)),
     ]
 
 
@@ -695,6 +699,16 @@ def _retro_amount(rappen: Any, *, currency: str = "CHF") -> str:
         return "—"
     unit = str(currency or "CHF").upper().strip() or "CHF"
     return format_amount_minor(value, unit, decimals=2)
+
+
+#: pk69f (A1182c P3-8): Hinweise im Kunden-PDF mindestens 9 pt (vorher 7 pt).
+HINT_FONT_SIZE = 9
+
+
+def _hint_style(styles) -> ParagraphStyle:
+    style = _style(styles["micro"], color=COLOR_INK_MUTED, size=HINT_FONT_SIZE)
+    style.leading = HINT_FONT_SIZE + 2  # 11 pt Zeilenabstand: Ausweis bleibt auf zwei Seiten
+    return style
 
 
 def _retro_style(base: ParagraphStyle, *, font: str | None = None, color=None) -> ParagraphStyle:
@@ -777,7 +791,7 @@ def build_vat_flowables(
             Spacer(1, 1.5 * mm),
             table,
             Spacer(1, 1.5 * mm),
-            Paragraph(_escape(note), _retro_style(styles["micro"], color=COLOR_INK_MUTED)),
+            Paragraph(_escape(note), _hint_style(styles)),
         ]),
     ]
 
@@ -855,6 +869,6 @@ def build_cost_impact_flowables(
     # H-324 P2-5: Hinweise gegliedert (je Hinweis eine Zeile), keine Textwand.
     # H-329 N3: zusammengehalten nur Titel, Einleitung und Tabelle; die Hinweise
     # fliessen, damit kein ganzer Block eine fast leere Folgeseite erzwingt.
-    notes = [Paragraph("– " + _escape(note), _retro_style(styles["micro"], color=COLOR_INK_MUTED))
+    notes = [Paragraph("– " + _escape(note), _hint_style(styles))
              for note in (str(n) for n in block.get("notes") or [] if str(n).strip())]
     return [Spacer(1, (2 if compact else 4) * mm), KeepTogether(parts), *notes]

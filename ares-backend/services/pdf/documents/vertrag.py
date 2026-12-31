@@ -54,26 +54,24 @@ def build_vertrag_flowables(ctx: PDFContext, data) -> list:
     advisory_label = None
     if getattr(data, "advisory_wealth_rappen", None):
         advisory_label = _format_amount(data.advisory_wealth_rappen, ctx.base_currency)
+    # pk69f (A1182c P1-1): das Vertrags-PDF ist immer ein Vertrag (der Router
+    # rendert nur Beratungsvertraege) -- Banner «Vertrag», Titel je Mandatstyp
+    # (customer_terms.contract_default_texts). Der interne Dokumenttyp
+    # «Beratungsvertrag» steht nicht als «Dokument-Typ» im Kopf (bei
+    # Vermoegensverwaltung waere er falsch; vorher «Anlagestrategie»).
     flowables.extend(make_banner_header(
         ctx,
         mandate_number=getattr(data, "mandate_number", None),
         advisory_wealth_label=advisory_label,
-        document_title=str(getattr(data, "document_type", None) or "Vertrag"),
+        document_title="Vertrag",
     ))
 
     # ---- Dokument-Titel ----
-    doc_title = str(getattr(data, "document_title", "") or "Beratungsdokument")
-    doc_type = str(getattr(data, "document_type", "") or "")
+    doc_title = str(getattr(data, "document_title", "") or "Vertrag")
     flowables.append(Paragraph(
         f'<font name="{FONT_BOLD}" size="16" color="#0f172a">{_esc(doc_title)}</font>',
         _para_compact(after=2, leading=TITLE_LEADING),
     ))
-    if doc_type:
-        flowables.append(Paragraph(
-            f'<font name="{FONT_DEFAULT}" size="9" color="#64748b">'
-            f'Dokument-Typ: {_esc(doc_type)}</font>',
-            _para_compact(after=4),
-        ))
     flowables.append(Spacer(1, 4 * mm))
 
     # ---- Praeambel ----
@@ -142,12 +140,15 @@ def build_vertrag_flowables(ctx: PDFContext, data) -> list:
     # ---- H-179 V-1: Klauseln der freigegebenen Vertragsvorlage ----
     clauses = tuple(getattr(data, "contract_clauses", ()) or ())
     if clauses:
-        flowables.append(_section_title("Vertragsbestimmungen"))
-        for label, text in clauses:
+        for index, (label, text) in enumerate(clauses):
             body = text if text else "Text der Firma ausstehend (Entwurf, nicht freigegeben)."
             # pk69e (A1182b P2-3): Klauseltitel und Text sind eine Einheit -- der
             # Titel steht nie allein am Seitenende (Vertrag S. 2 «Beendigung»).
+            # pk69f (A1182c §3): der Abschnittstitel gehoert zur ersten Klausel
+            # (vorher «VERTRAGSBESTIMMUNGEN» allein am Ende von S. 1).
+            head = [_section_title("Vertragsbestimmungen")] if index == 0 else []
             flowables.append(KeepTogether([
+                *head,
                 Paragraph(
                     f'<font name="{FONT_BOLD}" size="{FONT_SIZE_BODY}" color="#0f172a">{_esc(label)}</font>',
                     _para_compact(after=1),
@@ -182,7 +183,8 @@ def build_vertrag_flowables(ctx: PDFContext, data) -> list:
         ))
 
     # ---- Bestätigung & Unterschrift (Standard-Komponente) ----
-    append_signature_block(flowables, make_signature_block(ctx))
+    # pk69f (A1182c P2-6): Vertragsformel je Mandatstyp (vorher «Anlagestrategie»).
+    append_signature_block(flowables, make_signature_block(ctx, document="vertrag"))
 
     return flowables
 
@@ -375,7 +377,8 @@ def build_kundeninformation_flowables(ctx: PDFContext, data) -> list:
     service_text = KUNDENINFORMATION_SERVICE_TEXTS.get(str(data.mandate_type or ""))
     flowables.append(_ki_paragraph(
         service_text
-        or f"Vereinbarte Dienstleistung: {data.mandate_type or 'nicht festgelegt'}.",
+        # pk69f (A1182c P3-5): vorvertraglich -- nichts ist schon «vereinbart».
+        or f"Vorgesehene Dienstleistung: {data.mandate_type or 'nicht festgelegt'}.",
         styles,
     ))
     flowables.append(Spacer(1, 3 * mm))

@@ -462,8 +462,9 @@ _ZUSAMMENFASSUNG_SUBKLASSEN = {
     ),
 }
 # pk69c (Koordinator 29.12.): «im Rahmen des Vermögensverwaltungsauftrags»
-# nur mit Vertragsnachweis des Mandats (recommendation_release_gate.
-# contract_concluded_at); sonst als Bedingung formuliert.
+# nur mit Vertragsnachweis des Mandats (pk69f: recommendation_release_gate.
+# contract_concluded_for, Kundenunterschrift; ctx.contract_concluded); sonst
+# als Bedingung formuliert.
 _ZUSAMMENFASSUNG_SUBKLASSEN_PRE_CONTRACT = {
     "Vermögensverwaltung": (
         "Massgebend sind die Gewichte der Anlageklassen. Innerhalb einer "
@@ -727,9 +728,9 @@ _DISCLAIMER_SERVICE_UNKNOWN = (
 # pk69c (Koordinator 29.12., wie die Protokollbindung C-H355-03): «im Rahmen
 # des mit Ihnen vereinbarten …auftrags», «Bestandteil des …auftrags» und «dem
 # mit Ihnen abgeschlossenen Vertrag» nur, wenn fuer DIESES Mandat ein
-# Vertragsabschluss belegt ist (recommendation_release_gate.
-# contract_concluded_at: Signatur eines Vertragsdokuments oder Vor-Ort-
-# Signatur). Sonst neutral «informiert Sie im Rahmen unserer Beratung» (nicht
+# Vertragsabschluss belegt ist (pk69f: recommendation_release_gate.
+# contract_concluded_for -- Unterschrift des KUNDEN auf dem Vertrag, im
+# Dokument oder als Vor-Ort-Nachweis; ctx.contract_concluded). Sonst neutral «informiert Sie im Rahmen unserer Beratung» (nicht
 # woertlich wie der Fuss «dient der Information im Rahmen der …»: PK-01, eine Quelle).
 # WORTLAUT VORLAEUFIG (Owner-Liste: Pruefung durch Recht).
 _DISCLAIMER_SERVICE_PRE_CONTRACT = {

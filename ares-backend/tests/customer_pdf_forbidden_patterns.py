@@ -20,19 +20,34 @@ import unicodedata
 # DRAWDOWN», «verein\u00adbarten», «verein-\nbarten» und «Massgebend» dasselbe Muster.
 _ESCAPED_UNICODE = re.compile(r"\\u([0-9a-fA-F]{4})")
 _INVISIBLE = dict.fromkeys(map(ord, "\u00ad\u200b\u200c\u200d\u2060\ufeff"), None)
+# pk69f (A1182c P2-1): der weiche Trennstrich steht bei der Silbentrennung AM
+# Zeilenende -- mit dem folgenden Umbruch/Leerraum entfernen (vorher wurde aus
+# «verein\u00ad\nbarten» «verein barten»).
+_SOFT_HYPHEN_BREAK = re.compile("\u00ad[ \t]*(?:\r?\n[ \t]*)?")
+# pk69f (A1182c P2-1): U+2010/U+2011 (Bindestrich, geschuetzter Bindestrich) sind
+# Bindestriche -- auch im ISO-Datum «2026\u201112\u201131».
+_HYPHENS = str.maketrans({"\u2010": "-", "\u2011": "-"})
 _FOLD = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss"})
 # «verein-»/«barten» ueber Zeilenende bzw. «verein- barten»; nie vor «und/oder/bzw.»
 # («Ein- und Auszahlungen» bleibt).
 _KEEP_AFTER_HYPHEN = r"(?!(?:und|oder|bzw|sowie|als|bis|wie)\b)"
-_LINE_HYPHEN = re.compile(r"(?<=[a-zäöüß])-[ \t]*\r?\n\s*" + _KEEP_AFTER_HYPHEN + r"(?=[a-zäöü])")
-_SPACE_HYPHEN = re.compile(r"(?<=[a-zäöüß])- " + _KEEP_AFTER_HYPHEN + r"(?=[a-zäöü])")
+# pk69f (A1182c P2-1): auch in GROSSSCHRIFT (Abschnittstitel per .upper():
+# «VEREIN-\nBARTEN»), nur bei gleicher Schreibweise beidseits (ein Eigenname
+# wie «Sub-\nAnlageklassen» bleibt getrennt).
+_LINE_HYPHEN = re.compile(
+    r"(?:(?<=[a-zäöüß])-[ \t]*\r?\n\s*" + _KEEP_AFTER_HYPHEN + r"(?=[a-zäöü])"
+    r"|(?<=[A-ZÄÖÜ])-[ \t]*\r?\n\s*(?!(?:UND|ODER|BZW|SOWIE|ALS|BIS|WIE)\b)(?=[A-ZÄÖÜ]))")
+_SPACE_HYPHEN = re.compile(
+    r"(?:(?<=[a-zäöüß])- " + _KEEP_AFTER_HYPHEN + r"(?=[a-zäöü])"
+    r"|(?<=[A-ZÄÖÜ]{2})- (?!(?:UND|ODER|BZW|SOWIE|ALS|BIS|WIE)\b)(?=[A-ZÄÖÜ]{2}))")
 
 
 def normalize_customer_text(text) -> str:
     """Kanonische Form fuer die Text-Waechter (pk69e, A1182b P2-1)."""
     value = html.unescape(str(text or ""))
     value = _ESCAPED_UNICODE.sub(lambda m: chr(int(m.group(1), 16)), value)
-    value = unicodedata.normalize("NFKC", value).translate(_INVISIBLE)
+    value = _SOFT_HYPHEN_BREAK.sub("", unicodedata.normalize("NFKC", value))
+    value = value.translate(_INVISIBLE).translate(_HYPHENS)
     value = _LINE_HYPHEN.sub("", value)
     value = " ".join(value.split())
     value = _SPACE_HYPHEN.sub("", value)
@@ -136,6 +151,10 @@ CUSTOMER_PDF_FORBIDDEN_PATTERNS: tuple[tuple[str, str, str], ...] = (
     ("compliance-audit", r"Compliance-Audit", "Berater-Titel statt «Nachweis der Prüfungen»"),
     ("scenario-english", r"Bond-Crash|Equity-Bear", "englischer Szenarioname statt «Zins- und Aktienrückgang 2022»"),
     ("iso-date", r"(?<![\w-])\d{4}-\d{2}-\d{2}(?![\w-])", "Datum im Format TT.MM.JJJJ"),
+    # pk69f (A1182c P3-9): Menuepfad auch am Satzanfang («Bitte im Review-Tab …»)
+    # und Reason-Codes ohne Klammern.
+    ("tab-instruction", r"\b(?:im|in den|unter dem|unter) [\w-]*Tab\b", "Arbeitsanweisung an den Berater (Menüpfad)"),
+    ("reason-code", r"(?<![\w(])[A-Z][A-Z0-9]+(?:_[A-Z0-9]+)+(?![\w)])", "interner Reason-Code"),
 )
 
 #: pk69c/pk69e: Vertragswortlaut nur mit Vertragsnachweis des Mandats (Kunden-
@@ -155,10 +174,33 @@ CONTRACT_CLAIM_PATTERNS: tuple[tuple[str, str, str], ...] = (
      "Vereinbarung ohne Vertragsnachweis"),
     # Partizip («die mit Ihnen festgelegte Strategie»), nicht das Praesens des
     # Ablaufs («Wir legen mit Ihnen fest, wie …»).
-    ("agreed-synonym", r"\babgemacht\w*|mit Ihnen (?:festgelegt|fest vereinbart|bestimmt|definiert)\w*"
+    ("agreed-synonym", r"\babgemacht\w*|\bAbmachung|mit Ihnen (?:festgelegt|fest vereinbart|bestimmt|definiert)\w*"
      r"|gemeinsam (?:bestimmt|festgelegt|definiert|vereinbart)\w*",
      "Synonym für «vereinbart» ohne Vertragsnachweis"),
+    # pk69f (A1182c P2-1): weitere Synonyme. Neutrale Formen bleiben frei: «nach
+    # dem Vertrag, sobald er abgeschlossen ist», «nach diesem Vertrag» (Vertrags-
+    # text selbst), «ohne Ihre Zustimmung».
+    ("consented", r"\bzugestimmt\b|\bstimm(?:en|t|e)\b(?: \w+){1,4} zu\b",
+     "Zustimmung ohne Kundennachweis"),
+    ("contractual", r"\bvertraglich\w*|\bvertragsgem\w*", "«vertraglich» ohne Vertragsnachweis"),
+    ("per-agreement", r"\bgemäss (?:\w+ )?Vereinbarung\b|\bvereinbarungsgem\w*",
+     "Herkunft «gemäss Vereinbarung» ohne Kundennachweis (#1197)"),
+    ("per-contract", r"\b(?:nach|laut|gemäss) (?:Ihrem |unserem )?Vertrag\b",
+     "bestehender Vertrag ohne Nachweis"),
+    ("contract-concluded", r"\bVertrag (?:ist|wurde) (?:mit Ihnen )?(?:abgeschlossen|geschlossen)\b",
+     "abgeschlossener Vertrag ohne Nachweis"),
+    ("approved-strategy", r"\b(?:genehmigt|akzeptiert|bestätigt|unterzeichnet|unterschrieben|beschlossen|fixiert|zugesagt)\w*"
+     r" (?:Anlage)?strategie", "Zustimmung zur Strategie ohne Kundennachweis"),
 )
+
+#: pk69f (A1182c P2-1, Kollision mit #1197): der Wortlaut der Liste ist an den
+#: Nachweiszustand gebunden, nicht pauschal verboten. Ohne Kundenunterschrift
+#: («vor Vertrag», «nur Berater») sperrt jedes Muster; mit Kundenunterschrift auf
+#: Vertrag und Fassung ist er zulaessig (z. B. «gemäss Vereinbarung»).
+CONTRACT_STATE_BEFORE_CONTRACT = "vor_vertrag"
+CONTRACT_STATE_ADVISOR_ONLY = "nur_berater"
+CONTRACT_STATE_CLIENT_SIGNED = "kunde_unterschrieben"
+CONTRACT_STATES = (CONTRACT_STATE_BEFORE_CONTRACT, CONTRACT_STATE_ADVISOR_ONLY, CONTRACT_STATE_CLIENT_SIGNED)
 
 #: pk69e (A1182b P2-1): einzige Ausnahmen der Waechter, je an den genauen
 #: (normalisierten) Wortlaut gebunden -- der Treffer zaehlt nur nicht, wenn er
@@ -214,7 +256,7 @@ def _inside(span: tuple[int, int], spans: list[tuple[int, int]]) -> bool:
 #: pk69e: Muster, die bewusst Gross-/Kleinschreibung unterscheiden (alle
 #: anderen gelten ohne): Reason-Codes sind GROSS_MIT_UNTERSTRICH; «bitte» am
 #: Satzanfang («Bitte beachten Sie») ist Kundensprache, die Anweisung «— bitte …» nicht.
-CASE_SENSITIVE_PATTERNS = frozenset({"reason-code-paren", "please-instruction"})
+CASE_SENSITIVE_PATTERNS = frozenset({"reason-code-paren", "reason-code", "please-instruction"})
 
 
 def _compile(name: str, pattern: str):
@@ -266,8 +308,14 @@ def forbidden_hits(text: str, *, references=None) -> list[str]:
 _CONTRACT_COMPILED = tuple((name, _compile(name, pattern), why) for name, pattern, why in CONTRACT_CLAIM_PATTERNS)
 
 
-def contract_claim_hits(text: str) -> list[str]:
-    """pk69c/pk69e: Vertrags- oder Vereinbarungswortlaut in einem Dokument ohne Nachweis."""
+def contract_claim_hits(text: str, *, state: str = CONTRACT_STATE_ADVISOR_ONLY) -> list[str]:
+    """pk69c/pk69e: Vertrags- oder Vereinbarungswortlaut in einem Dokument ohne
+    Nachweis. pk69f: ``state`` ist der Nachweiszustand des Mandats; mit
+    Kundenunterschrift (``CONTRACT_STATE_CLIENT_SIGNED``) ist der Wortlaut belegt."""
+    if state not in CONTRACT_STATES:
+        raise ValueError(f"unbekannter Vertragszustand: {state!r}")
+    if state == CONTRACT_STATE_CLIENT_SIGNED:
+        return []
     flat = normalize_customer_text(text)
     hits = []
     for name, pattern, why in _CONTRACT_COMPILED:

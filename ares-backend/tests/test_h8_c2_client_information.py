@@ -668,7 +668,11 @@ TEMPLATE_TEXT_PINS = {
     # pk69e (A1182b P3-2, #1182, Version weiterhin unveroeffentlicht): VV-Dienstleistungstext
     # vorvertraglich ohne «vereinbart» («das ihm anvertraute Vermögen … im Rahmen der
     # Anlagestrategie, die Sie mit ihm festlegen»). Aus dem Tree neu berechnet.
-    "ARES-KI-FIDLEG-6": "d1de16911cb38343fe22950bcb15053d3a20cf08469ab53ac8f4cd900c56136b",
+    # pk69f (A1182c P3-5/P2-6, #1182, Version weiterhin unveroeffentlicht): Rueckfallsatz
+    # fuer einen unbekannten Mandatstyp vorvertraglich «Vorgesehene Dienstleistung: …»
+    # statt «Vereinbarte …»; Etikett des Finanzdienstleisters je Mandatstyp
+    # (VV «Vermögensverwalter»). Aus dem Tree neu berechnet.
+    "ARES-KI-FIDLEG-6": "bf58d3ad0d3de7c02cd87e574f9e3f6efc4c31ec117451041d37135efe1e3d69",
 }
 
 

@@ -50,6 +50,7 @@ from services.allocation_publication_gate import (
     customer_document_watermark,
 )
 from core.customer_terms import (
+    contract_default_texts,
     BACKTEST_WINDOW_NOT_ALLOWED_TEXT,
     DEPLETION_WITH_RESERVE_SUFFIX,
     READONLY_VIEW_MODE,
@@ -2190,61 +2191,65 @@ def _build_vertrag_data(mandate: Mandate, doc_id: str | None, db: Session) -> Ve
     Wenn doc_id None: nimmt den juengsten Beratungsvertrag fuer das Mandat
     (pk69e, A1182b P3-1: vorher das juengste Dokument JEDER Art -- dann trug
     das Vertrags-PDF Titel und Text z. B. einer archivierten Anlagestrategie).
-    Wenn keine Vertraege da: liefert Standard-Defaults aus dem
-    Frontend-Modal m-contract-edit (Praeambel neutral, ohne «vereinbart»).
+
+    pk69f (A1182c P1-1): das Vertrags-PDF ist IMMER ein Beratungsvertrag
+    (``CONTRACT_DOCUMENT_TYPE``). Ohne gespeicherten Vertrag sind Titel,
+    Praeambel und Haftung die Vertragstexte des Mandatstyps
+    (``customer_terms.contract_default_texts``, bei Vermoegensverwaltung ohne
+    «eigenverantwortlich durch den Kunden»), nie Strategietext; damit laeuft
+    auch diese Fassung durch Vorlage, Entwurfsgrund und Archiv (ohne Ort ist
+    sie ein Entwurf, «Nicht zur Unterzeichnung»). Ein gespeicherter Vertrag
+    ohne eigene Praeambel/Haftung erbt dieselben Vertragstexte. Ein
+    ``doc_id`` eines anderen Dokumenttyps -> 409, ein unbekannter -> 404.
     """
-    document_title = "Persönliche Anlagestrategie – Individuelle Vermögensberatung"
-    document_type = "Anlagestrategie"
-    praeambel = (
-        "Auf Grundlage der gemeinsamen Analyse der persönlichen und finanziellen "
-        "Situation sowie der Anlageziele beschreibt dieses Dokument die "
-        "individuelle Anlagestrategie."
-    )
-    haftungsklausel = (
-        "Diese Empfehlung basiert auf den zum Zeitpunkt der Beratung bekannten "
-        "Informationen und stellt keine Garantie künftiger Wertentwicklungen dar. "
-        "Die Umsetzung erfolgt eigenverantwortlich durch den Kunden."
-    )
+    document_title, praeambel, haftungsklausel = contract_default_texts(
+        getattr(mandate, "mandate_type", None))
+    document_type = CONTRACT_DOCUMENT_TYPE
     sondervereinbarungen = None
     # H-179 V-1: kein Vorgabe-Ort (frueher «Zürich»); Pflichtfeld des Vertrags.
     ort = ""
     source_document_id = None
     datum = date.today().isoformat()
 
-    try:
-        from models.review import ContractDocument
-        q = db.query(ContractDocument).filter(
-            ContractDocument.mandate_id == mandate.id,
-            ContractDocument.deleted_at.is_(None),
-        )
-        if doc_id:
-            doc = q.filter(ContractDocument.id == doc_id).first()
-        else:
-            doc = (q.filter(ContractDocument.document_type == CONTRACT_DOCUMENT_TYPE)
-                   .order_by(ContractDocument.created_at.desc()).first())
-        if doc is not None:
-            source_document_id = str(doc.id)
-            document_title = str(getattr(doc, "title", None) or document_title)
-            document_type = str(getattr(doc, "document_type", None) or document_type)
-            content_raw = getattr(doc, "content_json", None)
-            if content_raw:
-                try:
-                    parsed = json.loads(content_raw)
-                    if isinstance(parsed, dict):
-                        praeambel = str(parsed.get("praeambel", praeambel) or praeambel)
-                        haftungsklausel = str(parsed.get("haftungsklausel", haftungsklausel) or haftungsklausel)
-                        sondervereinbarungen = parsed.get("sondervereinbarungen", None)
-                        if sondervereinbarungen is not None:
-                            sondervereinbarungen = str(sondervereinbarungen)
-                        # H-179: die Vertragsmaske speichert den Ort als "place".
-                        ort = str(
-                            parsed.get("ort_unterzeichnung") or parsed.get("ort") or parsed.get("place") or ort
-                        ).strip()
-                        datum = str(parsed.get("vereinbarungs_datum", parsed.get("datum", datum)) or datum)
-                except (json.JSONDecodeError, TypeError) as exc:
-                    logger.warning("Vertrag content_json parse failed: %s", exc)
-    except Exception as exc:
-        logger.warning("Vertrag data: ContractDocument load failed: %s", exc)
+    from models.review import ContractDocument
+    q = db.query(ContractDocument).filter(
+        ContractDocument.mandate_id == mandate.id,
+        ContractDocument.deleted_at.is_(None),
+    )
+    if doc_id:
+        doc = q.filter(ContractDocument.id == doc_id).first()
+        if doc is None:
+            raise HTTPException(status_code=404, detail="Vertragsdokument nicht gefunden")
+        if str(getattr(doc, "document_type", "") or "") != CONTRACT_DOCUMENT_TYPE:
+            raise HTTPException(status_code=409, detail={
+                "reason_code": "CONTRACT_DOCUMENT_TYPE_MISMATCH",
+                "message": (f"Das Dokument ist kein {CONTRACT_DOCUMENT_TYPE} "
+                            f"({getattr(doc, 'document_type', None) or 'ohne Typ'}); "
+                            "das Vertrags-PDF rendert nur Verträge."),
+            })
+    else:
+        doc = (q.filter(ContractDocument.document_type == CONTRACT_DOCUMENT_TYPE)
+               .order_by(ContractDocument.created_at.desc()).first())
+    if doc is not None:
+        source_document_id = str(doc.id)
+        document_title = str(getattr(doc, "title", None) or document_title)
+        content_raw = getattr(doc, "content_json", None)
+        if content_raw:
+            try:
+                parsed = json.loads(content_raw)
+                if isinstance(parsed, dict):
+                    praeambel = str(parsed.get("praeambel", praeambel) or praeambel)
+                    haftungsklausel = str(parsed.get("haftungsklausel", haftungsklausel) or haftungsklausel)
+                    sondervereinbarungen = parsed.get("sondervereinbarungen", None)
+                    if sondervereinbarungen is not None:
+                        sondervereinbarungen = str(sondervereinbarungen)
+                    # H-179: die Vertragsmaske speichert den Ort als "place".
+                    ort = str(
+                        parsed.get("ort_unterzeichnung") or parsed.get("ort") or parsed.get("place") or ort
+                    ).strip()
+                    datum = str(parsed.get("vereinbarungs_datum", parsed.get("datum", datum)) or datum)
+            except (json.JSONDecodeError, TypeError) as exc:
+                logger.warning("Vertrag content_json parse failed: %s", exc)
 
     # H12 N-910-11: allgemeiner Vertrag ohne Strategie -- Beratungsvermoegen aus
     # der Vermoegenserfassung (strikt, nicht still abgefangen).
@@ -2289,30 +2294,32 @@ def get_vertrag_pdf(
     # Bindung archiviert (Grundlage der Signatur und der P5-Bindung).
     extra_headers: dict[str, str] = {}
     doc = None
-    if data.document_type == CONTRACT_DOCUMENT_TYPE:
-        template = contract_template_state(db, mandate)
-        data = dataclasses.replace(
-            data,
-            contract_clauses=tuple((c["label"], c["text"]) for c in template["clauses"]),
-            contract_catalog_version=template["catalog_version"],
-            contract_template_hash=template["template_hash"],
-        )
-        findings = contract_layer_findings(db, mandate, channel=CHANNEL_SIGNATURE)
-        if not data.ort_unterzeichnung.strip():
-            findings.append({"reason_code": "CONTRACT_PLACE_MISSING"})
-        if findings or not template["template_hash"]:
-            # Vorrang hat ein bereits gesetzter Entwurfsgrund (z.B. "vorvertrag"
-            # ohne KYC-Bestaetigung); auch dann bleibt der Vertrag Entwurf.
-            ctx = _with_draft_reason(ctx, "vertragsvorlage")
-            extra_headers["X-Ares-Draft"] = "vertragsvorlage"
-            extra_headers["X-Ares-Draft-Reasons"] = ",".join(sorted({f["reason_code"] for f in findings}))
-        if template["template_hash"]:
-            extra_headers["X-Ares-Contract-Template-Hash"] = template["template_hash"]
+    # pk69f (A1182c P1-1): immer ein Beratungsvertrag (_build_vertrag_data) --
+    # auch ohne gespeicherten Vertrag laeuft er durch Vorlage, Entwurf und Archiv.
+    if data.document_type != CONTRACT_DOCUMENT_TYPE:  # pragma: no cover - Invariante
+        raise RuntimeError("Vertrags-PDF ohne Beratungsvertrag")
+    template = contract_template_state(db, mandate)
+    data = dataclasses.replace(
+        data,
+        contract_clauses=tuple((c["label"], c["text"]) for c in template["clauses"]),
+        contract_catalog_version=template["catalog_version"],
+        contract_template_hash=template["template_hash"],
+    )
+    findings = contract_layer_findings(db, mandate, channel=CHANNEL_SIGNATURE)
+    if not data.ort_unterzeichnung.strip():
+        findings.append({"reason_code": "CONTRACT_PLACE_MISSING"})
+    if findings or not template["template_hash"]:
+        # Vorrang hat ein bereits gesetzter Entwurfsgrund (z.B. "vorvertrag"
+        # ohne KYC-Bestaetigung); auch dann bleibt der Vertrag Entwurf.
+        ctx = _with_draft_reason(ctx, "vertragsvorlage")
+        extra_headers["X-Ares-Draft"] = "vertragsvorlage"
+        extra_headers["X-Ares-Draft-Reasons"] = ",".join(sorted({f["reason_code"] for f in findings}))
+    if template["template_hash"]:
+        extra_headers["X-Ares-Contract-Template-Hash"] = template["template_hash"]
     pdf_bytes = ReportLabRenderer().render_vertrag(ctx, data)
-    if (
-        data.document_type == CONTRACT_DOCUMENT_TYPE
-        and _ctx_mode(ctx) == "none"
-    ):
+    # Unterschriftsfelder traegt nur die finale Fassung -- und genau sie wird
+    # archiviert (H-193/N-939-01: keine unterschreibbare Fassung ohne Archiv).
+    if _ctx_mode(ctx) == "none":
         binding = contract_template_binding(db, mandate)
         doc = archive_generated_pdf(
             db, mandate_id=mandate.id, document_type=CONTRACT_DOCUMENT_TYPE,
@@ -2382,9 +2389,14 @@ def _build_contract_signoff_data(
         limiting_factor=strategy.limiting_factor,
         target_allocation_bps=dict(strategy.target_allocation_bps or {}),
         bucket_bands_bps=dict(strategy.bucket_bands_bps or {}),
-        sub_allocations=_aggregate_depotcheck_sub_allocations(
-            list(strategy.products or [])
+        # pk69f (A1182c P2-5): Subklassen auf den Klassenbetrag der Strategie-
+        # basis apportioniert -- S. 4 summiert je Klasse auf S. 3.
+        sub_allocations=_signoff_sub_allocations(
+            list(strategy.products or []), dict(strategy.bucket_amounts_rappen or {}),
         ),
+        bucket_amounts_rappen=dict(strategy.bucket_amounts_rappen or {}),
+        strategy_base_rappen=strategy.strategy_base_rappen,
+        external_reserve_rappen=int(strategy.external_reserve_rappen or 0),
         portfolio_orientation=orientation,
         consultation_summary=list(protocol.entries or []),
         final_recommendation=protocol.latest_recommendation_summary,
@@ -3405,6 +3417,27 @@ def _aggregate_depotcheck_sub_allocations(positions: list[dict]) -> list[dict]:
         grouped.values(),
         key=lambda row: (-int(row["weight_bps"]), str(row["sub_asset_class"])),
     )
+
+
+def _signoff_sub_allocations(products: list[dict], bucket_amounts_rappen: dict) -> list[dict]:
+    """pk69f (A1182c P2-5): Subanlageklassen des Beratungsentscheids. Die
+    Betraege je Klasse summieren exakt auf den Zielbetrag der Klasse
+    (Strategiebasis, ganze Franken, Largest Remainder nach Gewicht) -- vorher
+    die Summe der Produktbetraege, die vom Klassenbetrag abweichen konnte."""
+    rows = _aggregate_depotcheck_sub_allocations(products)
+    by_bucket: dict[str, list[dict]] = {}
+    for row in rows:
+        by_bucket.setdefault(_bucket_key(row["asset_class"]) or "", []).append(row)
+    for bucket, members in by_bucket.items():
+        if bucket not in bucket_amounts_rappen:
+            continue
+        split = _largest_remainder_split(
+            int(bucket_amounts_rappen[bucket] or 0) // 100,
+            [int(m["weight_bps"]) for m in members], [str(m["sub_asset_class"]) for m in members],
+        )
+        for member, chf in zip(members, split):
+            member["amount_rappen"] = chf * 100
+    return rows
 
 
 def _hhi_from_bps(values) -> int:

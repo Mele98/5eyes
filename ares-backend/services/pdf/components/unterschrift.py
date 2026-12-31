@@ -1,10 +1,10 @@
 """Sprint 11: Bestaetigung & Unterschrift (2-Spalten-Block).
 
-Frontend-Vorlage:
-- Links: "Ich bestaetige, die vorliegende Anlagestrategie besprochen und
-  verstanden zu haben." + Unterschriftslinie + "Ort, Datum / Klient/in"
-- Rechts: "Der Anlageberater bestaetigt, die Strategie besprochen und
-  dokumentiert zu haben." + Unterschriftslinie + "Ort, Datum / Anlageberater"
+Links die Bestaetigung des Kunden, rechts die des Finanzdienstleisters, je mit
+Unterschriftslinie und Etikett. pk69f (A1182c P2-6): Texte und Etikett je
+Dokumenttyp und Mandatstyp aus ``core.customer_terms`` (``signature_texts``,
+``signature_advisor_label``) -- bei der Vermoegensverwaltung unterschreibt der
+«Vermögensverwalter», nicht der «Anlageberater».
 """
 from __future__ import annotations
 
@@ -12,7 +12,16 @@ from reportlab.lib import colors
 from reportlab.lib.units import mm
 from reportlab.platypus import CondPageBreak, KeepTogether, PageBreak, Paragraph, Spacer, Table, TableStyle
 
-from core.customer_terms import READONLY_VIEW_MODE, draft_headline, is_final_document, normalize_mode
+from core.customer_terms import (
+    READONLY_VIEW_MODE,
+    SIGNATURE_CLIENT_LABEL,
+    SIGNATURE_DOCUMENT_STRATEGY,
+    draft_headline,
+    is_final_document,
+    normalize_mode,
+    signature_advisor_label,
+    signature_texts,
+)
 from services.pdf.components.header import _esc
 from services.pdf.styles import (
     COLOR_BORDER_STRONG,
@@ -26,12 +35,8 @@ from services.pdf.styles import (
 )
 
 
-CLIENT_CONFIRM_TEXT = (
-    "Ich bestätige, die vorliegende Anlagestrategie besprochen und verstanden zu haben."
-)
-ADVISOR_CONFIRM_TEXT = (
-    "Der Anlageberater bestätigt, die Strategie besprochen und dokumentiert zu haben."
-)
+#: Vorgabe (Anlagestrategie, Anlageberatung) -- fuer Aufrufer ohne Dokumenttyp.
+CLIENT_CONFIRM_TEXT, ADVISOR_CONFIRM_TEXT = signature_texts(SIGNATURE_DOCUMENT_STRATEGY, None)
 
 
 NOT_FOR_SIGNATURE_TEXT = "Nicht zur Unterzeichnung"
@@ -49,15 +54,26 @@ _VIEW_NOTICE = (
 )
 
 
-def make_signature_block(ctx, **kwargs) -> list:
+def make_signature_block(ctx, *, document: str | None = None, **kwargs) -> list:
     """H-193 Fixrunde 1 (N-939-01): einziger Weg zum Unterschriftsblock in
     einem Kunden-PDF. Nur die finale Fassung (``is_final_document``) traegt
     Unterschriftsfelder; jede Nicht-Final-Fassung -- nicht publiziert, Ansicht
     durch "Lesend", Entwurf ohne Gebuehrenvereinbarung, ohne freigegebene
     Vertragsvorlage, vor Vertragsabschluss usw. -- bekommt stattdessen den
-    Hinweis "Nicht zur Unterzeichnung" mit dem Grund."""
+    Hinweis "Nicht zur Unterzeichnung" mit dem Grund.
+
+    pk69f (A1182c P2-6): ``document`` (``customer_terms.SIGNATURE_DOCUMENTS``)
+    waehlt die Bestaetigungstexte je Dokument und Mandatstyp
+    (``ctx.mandate_type``); eigene Texte eines Aufrufers gehen vor. Das
+    Etikett des Finanzdienstleisters folgt immer dem Mandatstyp."""
     mode = getattr(ctx, "watermark_mode", None)
     if is_final_document(mode):
+        mandate_type = getattr(ctx, "mandate_type", None)
+        if document is not None:
+            client_text, advisor_text = signature_texts(document, mandate_type)
+            kwargs.setdefault("client_confirm_text", client_text)
+            kwargs.setdefault("advisor_confirm_text", advisor_text)
+        kwargs.setdefault("advisor_label", signature_advisor_label(mandate_type))
         return make_unterschrift_section(**kwargs)
     return [not_for_signature_box(mode, getattr(ctx, "view_reason", None))]
 
@@ -98,6 +114,7 @@ def make_unterschrift_section(
     *,
     client_confirm_text: str = CLIENT_CONFIRM_TEXT,
     advisor_confirm_text: str = ADVISOR_CONFIRM_TEXT,
+    advisor_label: str | None = None,
     signature_space_mm: float = 16,
 ) -> list:
     """Returns Flowables: Section-Title + 2-Spalten-Unterschriftsblock.
@@ -117,8 +134,8 @@ def make_unterschrift_section(
         # Platz fuer die Unterschrift, darunter die Linie (gleiche Zeile = gleiche Hoehe).
         [[Spacer(1, signature_space_mm * mm), _signature_line()],
          [Spacer(1, signature_space_mm * mm), _signature_line()]],
-        [text("Ort, Datum / Klient/in", FONT_SIZE_SMALL, "#64748b", after=0),
-         text("Ort, Datum / Anlageberater", FONT_SIZE_SMALL, "#64748b", after=0)],
+        [text(SIGNATURE_CLIENT_LABEL, FONT_SIZE_SMALL, "#64748b", after=0),
+         text(_esc(advisor_label or signature_advisor_label(None)), FONT_SIZE_SMALL, "#64748b", after=0)],
     ]
     # PK-06: zwei gleiche Spalten im Satzspiegel (relativ zur verfuegbaren Breite).
     composite = Table(rows, colWidths=["50%", "50%"])

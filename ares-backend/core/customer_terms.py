@@ -514,6 +514,27 @@ BAND_DEVIATION_COLUMN_AGREED = "Vereinbarte Bandbreite"
 BAND_DEVIATION_COLUMN_NEUTRAL = "Bandbreite dieser Strategie"
 
 
+#: pk69f (A1182c P3-6): Bestaetigungspunkt im Beratungsentscheid -- dieselbe
+#: Weiche wie Einleitung und Spalte (vorher S. 4 «Vereinbarte Bandbreite»,
+#: S. 8 fest «Bandbreiten dieser Strategie»).
+BAND_DEVIATION_ACK_AGREED = (
+    "Die Abweichung vom Eignungsrahmen des Risikoprofils (vereinbarte "
+    "Bandbreiten ausserhalb des Rahmens des Risikoprofils) und ihre "
+    "dokumentierte Begründung wurden erläutert und vom Kunden bewusst "
+    "bestätigt."
+)
+BAND_DEVIATION_ACK_NEUTRAL = (
+    "Die Abweichung vom Eignungsrahmen des Risikoprofils (Bandbreiten "
+    "dieser Strategie ausserhalb des Rahmens des Risikoprofils) und ihre "
+    "dokumentierte Begründung wurden erläutert und vom Kunden bewusst "
+    "bestätigt."
+)
+
+
+def band_deviation_acknowledgement(agreed: bool) -> str:
+    return BAND_DEVIATION_ACK_AGREED if agreed else BAND_DEVIATION_ACK_NEUTRAL
+
+
 def band_deviation_texts(agreed: bool, profile: str) -> tuple[str, str]:
     """(Einleitung, Spaltentitel) der Bandbreiten-Abweichung je Nachweis."""
     if agreed:
@@ -535,9 +556,82 @@ def document_check_number_text(audit_hash) -> str:
     return f"{DOCUMENT_CHECK_NUMBER_LABEL} {value[:12]}" if value else ""
 
 
+_MONTH_DAYS = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+
+
+def _month_days(year: int, month: int) -> int:
+    leap = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+    return 29 if month == 2 and leap else _MONTH_DAYS[month - 1]
+
+
+def _last_sunday(year: int, month: int) -> int:
+    """Letzter Sonntag des Monats (Sakamoto, 0 = Sonntag)."""
+    last = _month_days(year, month)
+    y = year - 1 if month < 3 else year
+    weekday = (y + y // 4 - y // 100 + y // 400 + (0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4)[month - 1] + last) % 7
+    return last - weekday
+
+
+def _zurich_day_of(text: str) -> str | None:
+    """Zuercher Kalendertag eines ISO-Zeitpunkts (``Z``, ``+HH:MM``/``-HH:MM``
+    oder ohne Zone = UTC, so wird gespeichert), sonst None. Reine Arithmetik
+    (Blatt ohne Zeitzonen-Bibliothek): MEZ = UTC+1, MESZ = UTC+2 vom letzten
+    Sonntag im Maerz bis zum letzten Sonntag im Oktober, je 01:00 UTC."""
+    if len(text) < 16 or text[4] != "-" or text[7] != "-" or text[13] != ":":
+        return None
+    fields = (text[:4], text[5:7], text[8:10], text[11:13], text[14:16])
+    if not all(f.isdigit() for f in fields):
+        return None
+    year, month, day, hour, minute = (int(f) for f in fields)
+    if not (1 <= month <= 12 and 1 <= day <= _month_days(year, month) and hour < 24 and minute < 60):
+        return None
+    rest = text[16:]
+    if rest[:1] == ":" and rest[1:3].isdigit():
+        rest = rest[3:]
+        if rest[:1] == ".":
+            rest = rest[1:].lstrip("0123456789")
+    if rest in ("", "Z"):
+        offset = 0
+    elif len(rest) == 6 and rest[0] in "+-" and rest[3] == ":" and rest[1:3].isdigit() and rest[4:6].isdigit():
+        offset = (int(rest[1:3]) * 60 + int(rest[4:6])) * (1 if rest[0] == "+" else -1)
+    else:
+        return None
+    minutes = hour * 60 + minute - offset  # UTC-Minuten des Tages (darf ueberlaufen)
+    utc = (year, month, day, minutes)
+    summer = (year, 3, _last_sunday(year, 3), 60) <= _normal(utc) < (year, 10, _last_sunday(year, 10), 60)
+    local = _normal((year, month, day, minutes + (120 if summer else 60)))
+    return f"{local[0]:04d}-{local[1]:02d}-{local[2]:02d}"
+
+
+def _normal(value: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
+    """(Jahr, Monat, Tag, Minuten) mit Minuten ausserhalb 0..1439 auf den
+    Kalender umgelegt."""
+    year, month, day, minutes = value
+    while minutes < 0:
+        minutes += 1440
+        day -= 1
+        if day < 1:
+            month -= 1
+            if month < 1:
+                month, year = 12, year - 1
+            day = _month_days(year, month)
+    while minutes >= 1440:
+        minutes -= 1440
+        day += 1
+        if day > _month_days(year, month):
+            day, month = 1, month + 1
+            if month > 12:
+                month, year = 1, year + 1
+    return year, month, day, minutes
+
+
 def swiss_date_text(value) -> str:
-    """«2026-12-28» (auch mit Uhrzeit) -> «28.12.2026»; anderes unveraendert."""
+    """«2026-12-28» (auch mit Uhrzeit) -> «28.12.2026»; anderes unveraendert.
+    pk69f (A1182c P3-4): ein Zeitpunkt zaehlt nach seinem Zuercher
+    Kalendertag («2026-12-31T23:30:00Z» -> «01.01.2027»)."""
     text = str(value or "").strip()
+    if len(text) > 10 and text[10] in "T " and text[:4].isdigit():
+        text = _zurich_day_of(text) or text
     head = text[:10]
     parts = head.split("-")
     if len(parts) == 3 and [len(x) for x in parts] == [4, 2, 2] and all(x.isdigit() for x in parts) \
@@ -3226,3 +3320,163 @@ BACKTEST_FEE_SCHEDULE_INDEX_TEXT = (
     "Gebührenstaffel vereinbart, aber ohne Startbetrag (indexierte Darstellung) nicht anwendbar: "
     "Backtest vor Gebühren."
 )
+
+
+# ---------------------------------------------------------------------------
+# pk69f (A1182c P1-1): Vertrags-PDF ohne erfassten Beratungsvertrag.
+#
+# Ohne Vertragsdokument rendert «vertrag.pdf» den Vertrag des Mandatstyps als
+# Entwurf (Vorlage, Entwurfsgrund, Archiv wie jeder Beratungsvertrag) -- nie
+# eine Strategievorlage. Titel, Praeambel und Haftung je Mandatstyp; die
+# Vermoegensverwaltung kennt keine Umsetzung «eigenverantwortlich durch den
+# Kunden». Ein gespeicherter Beratungsvertrag ohne eigene Praeambel bzw.
+# Haftung erbt dieselben Texte (nie Strategietext).
+# WORTLAUT VORLAEUFIG (Owner-Liste: Pruefung durch Recht).
+# ---------------------------------------------------------------------------
+CONTRACT_MANDATE_DISCRETIONARY = "Vermögensverwaltung"
+CONTRACT_MANDATE_ADVISORY = "Anlageberatung"
+
+CONTRACT_TITLES = {
+    CONTRACT_MANDATE_DISCRETIONARY: "Vermögensverwaltungsvertrag",
+    CONTRACT_MANDATE_ADVISORY: "Anlageberatungsvertrag",
+}
+CONTRACT_TITLE_OTHER = "Dienstleistungsvertrag"
+
+CONTRACT_PREAMBLES = {
+    CONTRACT_MANDATE_DISCRETIONARY: (
+        "Mit diesem Vertrag beauftragt der Kunde den Finanzdienstleister, das "
+        "unten bezeichnete Vermögen nach eigenem Ermessen im Rahmen der mit dem "
+        "Kunden festgelegten Anlagestrategie zu verwalten."
+    ),
+    CONTRACT_MANDATE_ADVISORY: (
+        "Mit diesem Vertrag beauftragt der Kunde den Finanzdienstleister, ihn "
+        "zum unten bezeichneten Vermögen persönlich zu beraten. Die "
+        "Anlageentscheide trifft der Kunde selbst."
+    ),
+}
+CONTRACT_PREAMBLE_OTHER = (
+    "Dieser Vertrag regelt die Dienstleistung des Finanzdienstleisters für "
+    "das unten bezeichnete Mandat."
+)
+
+CONTRACT_LIABILITY = {
+    CONTRACT_MANDATE_DISCRETIONARY: (
+        "Der Finanzdienstleister trifft die Anlageentscheide mit der gebotenen "
+        "Sorgfalt im Rahmen der festgelegten Anlagestrategie. Eine bestimmte "
+        "Wertentwicklung wird nicht geschuldet. Die Haftung richtet sich nach "
+        "diesem Vertrag und den gesetzlichen Bestimmungen."
+    ),
+    CONTRACT_MANDATE_ADVISORY: (
+        "Die Empfehlungen beruhen auf den zum Zeitpunkt der Beratung bekannten "
+        "Angaben und stellen keine Garantie künftiger Wertentwicklungen dar. Die "
+        "Anlageentscheide und ihre Umsetzung trifft der Kunde selbst. Die Haftung "
+        "richtet sich nach diesem Vertrag und den gesetzlichen Bestimmungen."
+    ),
+}
+CONTRACT_LIABILITY_OTHER = (
+    "Eine bestimmte Wertentwicklung wird nicht geschuldet. Die Haftung richtet "
+    "sich nach diesem Vertrag und den gesetzlichen Bestimmungen."
+)
+
+
+def _contract_mandate_key(mandate_type) -> str:
+    value = str(mandate_type or "").strip().casefold()
+    if value in ("vermögensverwaltung", "vermoegensverwaltung"):
+        return CONTRACT_MANDATE_DISCRETIONARY
+    if value == "anlageberatung":
+        return CONTRACT_MANDATE_ADVISORY
+    return ""
+
+
+def contract_default_texts(mandate_type) -> tuple[str, str, str]:
+    """(Titel, Praeambel, Haftung) des Vertrags je Mandatstyp."""
+    key = _contract_mandate_key(mandate_type)
+    return (
+        CONTRACT_TITLES.get(key, CONTRACT_TITLE_OTHER),
+        CONTRACT_PREAMBLES.get(key, CONTRACT_PREAMBLE_OTHER),
+        CONTRACT_LIABILITY.get(key, CONTRACT_LIABILITY_OTHER),
+    )
+
+
+# ---------------------------------------------------------------------------
+# pk69f (A1182c P2-6): Unterschriftsformel je Dokumenttyp und Mandatstyp.
+# Vorher bestaetigte der Kunde in Vertrag, Protokoll und Bericht «die
+# vorliegende Anlagestrategie», und bei der Vermoegensverwaltung unterschrieb
+# «der Anlageberater».
+# ---------------------------------------------------------------------------
+SIGNATURE_DOCUMENT_CONTRACT = "vertrag"
+SIGNATURE_DOCUMENT_STRATEGY = "strategie"
+SIGNATURE_DOCUMENT_PROTOCOL = "protokoll"
+SIGNATURE_DOCUMENT_REPORT = "bericht"
+SIGNATURE_DOCUMENT_RISK_PROFILE = "risikoprofil"
+SIGNATURE_DOCUMENTS = (
+    SIGNATURE_DOCUMENT_CONTRACT, SIGNATURE_DOCUMENT_STRATEGY,
+    SIGNATURE_DOCUMENT_PROTOCOL, SIGNATURE_DOCUMENT_REPORT,
+    SIGNATURE_DOCUMENT_RISK_PROFILE,
+)
+
+SIGNATURE_CLIENT_LABEL = "Ort, Datum / Klient/in"
+_SIGNATURE_ROLE = {
+    CONTRACT_MANDATE_DISCRETIONARY: "Vermögensverwalter",
+    CONTRACT_MANDATE_ADVISORY: "Anlageberater",
+}
+_SIGNATURE_ROLE_OTHER = "Anlageberater"
+
+_SIGNATURE_CLIENT_TEXTS = {
+    SIGNATURE_DOCUMENT_CONTRACT: (
+        "Ich habe den vorliegenden Vertrag gelesen und verstanden und schliesse ihn ab."
+    ),
+    SIGNATURE_DOCUMENT_STRATEGY: (
+        "Ich bestätige, die vorliegende Anlagestrategie besprochen und verstanden zu haben."
+    ),
+    SIGNATURE_DOCUMENT_PROTOCOL: (
+        "Ich bestätige, dass das vorliegende Protokoll das Gespräch richtig wiedergibt."
+    ),
+    SIGNATURE_DOCUMENT_REPORT: (
+        "Ich bestätige, den vorliegenden Bericht erhalten und besprochen zu haben."
+    ),
+    SIGNATURE_DOCUMENT_RISK_PROFILE: (
+        "Ich bestätige, dass die vorstehenden Angaben zu Risikoprofil, "
+        "Kenntnissen und Erfahrungen im Beratungsgespräch besprochen "
+        "und korrekt dokumentiert wurden."
+    ),
+}
+_SIGNATURE_ADVISOR_TEXTS = {
+    SIGNATURE_DOCUMENT_CONTRACT: "Der {role} unterzeichnet den Vertrag für den Finanzdienstleister.",
+    SIGNATURE_DOCUMENT_STRATEGY: "Der {role} bestätigt, die Strategie besprochen und dokumentiert zu haben.",
+    SIGNATURE_DOCUMENT_PROTOCOL: "Der {role} bestätigt, das Gespräch geführt und protokolliert zu haben.",
+    SIGNATURE_DOCUMENT_REPORT: "Der {role} bestätigt, den Bericht erstellt und besprochen zu haben.",
+    SIGNATURE_DOCUMENT_RISK_PROFILE: (
+        "Der {role} bestätigt, das Risikoprofil, allfällige "
+        "Übersteuerungen und die Eignungsprüfung dokumentiert zu haben."
+    ),
+}
+
+
+def signature_role(mandate_type) -> str:
+    """Rolle der unterzeichnenden Person des Finanzdienstleisters."""
+    return _SIGNATURE_ROLE.get(_contract_mandate_key(mandate_type), _SIGNATURE_ROLE_OTHER)
+
+
+def signature_advisor_label(mandate_type) -> str:
+    return f"Ort, Datum / {signature_role(mandate_type)}"
+
+
+def signature_texts(document: str, mandate_type) -> tuple[str, str]:
+    """(Bestaetigung Kunde, Bestaetigung Finanzdienstleister) je Dokument und Mandatstyp."""
+    if document not in _SIGNATURE_CLIENT_TEXTS:
+        raise ValueError(f"unbekannter Dokumenttyp fuer die Unterschrift: {document!r}")
+    return (_SIGNATURE_CLIENT_TEXTS[document],
+            _SIGNATURE_ADVISOR_TEXTS[document].format(role=signature_role(mandate_type)))
+
+
+# ---------------------------------------------------------------------------
+# pk69f (A1182c P2-5): Vermoegensgroessen nach dem Begriffsverzeichnis H-367
+# §3.2. Name und Wortlaut identisch mit PK-02/PK-08 (#1196, 351ef23f); bei der
+# Integration bleibt EINE Definition.
+# ---------------------------------------------------------------------------
+ADVISORY_WEALTH_LABEL = "Beratungsvermögen"
+BRIDGE_STRATEGY_BASE_LABEL = "davon Anlagestrategie (Strategiebasis)"
+BRIDGE_RESERVE_LABEL = "davon Liquiditätsreserve (ausserhalb der Anlagestrategie)"
+#: Spaltenkopf der Zielbetraege je Anlageklasse (Basis: Strategiebasis).
+TARGET_AMOUNT_STRATEGY_BASE_COLUMN = "Zielbetrag (Strategiebasis)"

@@ -107,18 +107,8 @@ def build_risikoprofil_flowables(
         flowables.append(signoff_lines_table(data.signoff_lines, styles, advisor_annex=advisor_annex))
 
     flowables.append(Spacer(1, 8 * mm))
-    append_signature_block(flowables, make_signature_block(
-        ctx,
-        client_confirm_text=(
-            "Ich bestätige, dass die vorstehenden Angaben zu Risikoprofil, "
-            "Kenntnissen und Erfahrungen im Beratungsgespräch besprochen "
-            "und korrekt dokumentiert wurden."
-        ),
-        advisor_confirm_text=(
-            "Der Anlageberater bestätigt, das Risikoprofil, allfällige "
-            "Übersteuerungen und die Eignungsprüfung dokumentiert zu haben."
-        ),
-    ))
+    # pk69f (A1182c P2-6): Texte je Mandatstyp aus core.customer_terms.
+    append_signature_block(flowables, make_signature_block(ctx, document="risikoprofil"))
 
     return flowables
 

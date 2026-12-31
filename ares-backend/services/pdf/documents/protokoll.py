@@ -260,7 +260,8 @@ def build_protokoll_flowables(ctx: PDFContext, data) -> list:
             ))
 
     flowables.append(Spacer(1, 8 * mm))
-    append_signature_block(flowables, make_signature_block(ctx))
+    # pk69f (A1182c P2-6): Protokollformel je Mandatstyp (vorher «Anlagestrategie»).
+    append_signature_block(flowables, make_signature_block(ctx, document="protokoll"))
     return flowables
 
 

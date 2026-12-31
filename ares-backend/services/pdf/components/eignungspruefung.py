@@ -135,7 +135,7 @@ def make_eignungspruefung_section(
         section_rows.append(len(rows))
         rows.append([
             Paragraph(
-                f'<font name="{FONT_BOLD}" size="7.5" color="#0f172a">{_esc(section)}</font>',
+                f'<font name="{FONT_BOLD}" size="9" color="#0f172a">{_esc(section)}</font>',
                 _para_q(),
             ),
             "",
@@ -143,7 +143,9 @@ def make_eignungspruefung_section(
         for qn, question_text, answer_text in sorted(entries, key=lambda x: x[0]):
             rows.append([
                 Paragraph(
-                    f'<font name="{FONT_BOLD}">Frage {qn}</font><br/>{_esc(question_text)}',
+                    # pk69f (A1182c P3-8): Fragenummer auf der Zeile der Frage
+                    # (9 pt, Fragebogen bleibt auf einer Seite)
+                    f'<font name="{FONT_BOLD}">Frage {qn}:</font> {_esc(question_text)}',
                     _para_q(),
                 ),
                 Paragraph(
@@ -156,13 +158,13 @@ def make_eignungspruefung_section(
     table_width = page_width - 24 * mm
     table = Table(
         rows,
-        colWidths=[table_width * 0.55, table_width * 0.45],
+        colWidths=[table_width * 0.6, table_width * 0.4],
         repeatRows=1,
     )
     style_cmds = [
         ("FONTNAME", (0, 0), (-1, 0), FONT_BOLD),
         ("FONTSIZE", (0, 0), (-1, 0), FONT_SIZE_TABLE_HEADER),
-        ("FONTSIZE", (0, 1), (-1, -1), 6.6),
+        ("FONTSIZE", (0, 1), (-1, -1), 9),  # pk69f (A1182c P3-8): vorher 6.6 pt
         ("BACKGROUND", (0, 0), (-1, 0), COLOR_TABLE_HEADER_BG),
         ("TEXTCOLOR", (0, 0), (-1, 0), COLOR_TEXT_LIGHT),
         ("TEXTCOLOR", (0, 1), (-1, -1), COLOR_TEXT),
@@ -443,9 +445,9 @@ def _para_q():
     return ParagraphStyle(
         "EignFrage",
         fontName=FONT_DEFAULT,
-        fontSize=6.6,
+        fontSize=9,  # pk69f (A1182c P3-8): vorher 6.6 pt
         textColor=COLOR_TEXT,
-        leading=7.4,
+        leading=11,
         spaceAfter=0,
     )
 
@@ -455,8 +457,8 @@ def _para_a():
     return ParagraphStyle(
         "EignAntwort",
         fontName=FONT_DEFAULT,
-        fontSize=6.6,
+        fontSize=9,  # pk69f (A1182c P3-8): vorher 6.6 pt
         textColor=COLOR_TEXT,
-        leading=7.4,
+        leading=11,
         spaceAfter=0,
     )

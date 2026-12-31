@@ -176,6 +176,13 @@ def live():
         results = _render_all(api, mid)
         reserve_results = _render_all(api, reserve["mid"])
         holdings_esg_results = _render_all(api, holdings_esg["mid"])
+        # pk69f (A1182c P2-2): Zustand «nur Berater» -- der Berater unterschreibt
+        # ein Dokument der Vertragsschicht, der Kunde nicht. Verzehr-Fall
+        # (Anlageberatung) und ein Vermoegensverwaltungsmandat.
+        advisor_only = {"verzehr": (mid, _advisor_signs(api, db_path, mid))}
+        vv = _seed_case(api, db_path, advisor_id, VV_CASE)
+        advisor_only["vv"] = (vv["mid"], _advisor_signs(api, db_path, vv["mid"]))
+        advisor_only_results = {case: _render_all(api, case_mid) for case, (case_mid, _sig) in advisor_only.items()}
         tamper = _tampered_protocol_probe(api, db_path, holdings_esg["mid"])
         out = os.environ.get("ARES_KN3_PDF_GUARD_OUT")
         if out:
@@ -198,9 +205,12 @@ def live():
         after = (_publication(api, mid), _dependency_rows(db_path))
         yield {"pdfs": results, "restart": (before, after),
                "cases": {"verzehr": results, "reserve": reserve_results,
-                         "bestand_esg": holdings_esg_results},
+                         "bestand_esg": holdings_esg_results,
+                         # pk69f: alle Waechter auch ueber die Vermoegensverwaltung (nur Berater)
+                         "vv_nur_berater": advisor_only_results["vv"]},
                "reserve_generate": reserve["generate"], "holdings_esg": holdings_esg,
-               "tamper": tamper}
+               "tamper": tamper, "advisor_only": advisor_only_results,
+               "advisor_signatures": {case: sig for case, (_m, sig) in advisor_only.items()}}
     finally:
         onboarding.TEST_LEGAL_PROFILE = original_profile
         _stop(proc)
@@ -260,6 +270,40 @@ HOLDINGS_ESG_CASE = {
     # KN9 (H-182 offen): Risikoprofil signiert (Berater erfasst die Bestaetigung).
     "sign_risk_profile": True,
 }
+
+# pk69f (A1182c P2-2): Vermoegensverwaltung im Zustand «nur Berater».
+VV_CASE = {
+    "client_number": "PK69F-VV-1", "first_name": "Viktor", "last_name": "Verwaltung-Fiktiv",
+    "date_of_birth": "1968-02-01", "mandate_number": "M-PK69F-VV-1", "mandate_type": "Vermögensverwaltung",
+    "depot_rappen": 600_000_00, "expense_rappen": None, "preferences": None, "advisory_log": True,
+}
+#: Signaturbild (1x1 PNG) fuer die Berater-Unterschrift im Live-Waechter.
+_SIGNATURE_IMAGE = ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAh"
+                    "KmMIQAAAABJRU5ErkJggg==")
+
+
+def _advisor_signs(api, db_path, mid) -> dict:
+    """pk69f: der Berater unterschreibt ueber die echte Route das erste
+    Dokument der Vertragsschicht (Strategie/Anlagerezept/Vertrag) -- der Kunde
+    nicht. Liefert Dokumenttyp und Unterschriftsflags (Positivkontrolle)."""
+    import sqlite3
+
+    con = sqlite3.connect(str(db_path))
+    try:
+        rows = con.execute("SELECT id, document_type FROM contract_documents WHERE mandate_id = ? AND deleted_at"
+                           " IS NULL ORDER BY created_at", (mid,)).fetchall()
+    finally:
+        con.close()
+    for doc_id, doc_type in rows:
+        if doc_type not in ("Beratungsvertrag", "Anlagestrategie", "Anlagerezept"):
+            continue
+        status, body = api("POST", f"/mandates/{mid}/documents/{doc_id}/sign",
+                           {"signed_by_advisor": True, "signature_image": _SIGNATURE_IMAGE, "signer_name": ADVISOR})
+        if status == 200:
+            return {"document_type": doc_type, "signed_by_advisor": body.get("signed_by_advisor"),
+                    "signed_by_client": body.get("signed_by_client")}
+    return {"document_type": None, "rows": rows}
+
 
 # KN8: fiktiver Protokolleintrag ueber die echte API (Pflichtfelder U-FINMA-2.1).
 ADVISORY_LOG_ENTRY = {
@@ -339,7 +383,8 @@ def _seed_case(api, db_path, advisor_id, case):
     assert status == 201, client
     cid = client["id"]
     status, mandate = api("POST", f"/clients/{cid}/mandates",
-                          {"mandate_number": case["mandate_number"], "mandate_type": "Anlageberatung"})
+                          {"mandate_number": case["mandate_number"],
+                           "mandate_type": case.get("mandate_type", "Anlageberatung")})
     assert status == 201, mandate
     mid = mandate["id"]
     assert api("POST", f"/mandates/{mid}/risk-assessments", standard_risk_payload())[0] == 201
@@ -794,6 +839,36 @@ def test_no_forbidden_customer_patterns_in_live_pdfs(rendered_all):
     from tests.customer_pdf_forbidden_patterns import forbidden_hits
 
     offenders = {key: hits for key, text in _texts(rendered_all).items() if (hits := forbidden_hits(text))}
+    assert not offenders, offenders
+
+
+def test_no_contract_wording_in_any_customer_pdf_while_only_the_advisor_signed(live):
+    """pk69f (A1182c P2-2): im Zustand «nur Berater» (Berater-Unterschrift auf
+    einem Dokument der Vertragsschicht, keine Kundenunterschrift) rendern alle
+    12 Kunden-PDFs, und keines traegt Vertrags- oder Vereinbarungswortlaut
+    (``contract_claim_hits``). Anlageberatung und Vermoegensverwaltung; vorher
+    lief der Vertragswaechter auf keinem gerenderten PDF."""
+    from tests.customer_pdf_forbidden_patterns import CONTRACT_STATE_ADVISOR_ONLY, contract_claim_hits
+
+    for case, signature in live["advisor_signatures"].items():
+        assert signature.get("signed_by_advisor") and not signature.get("signed_by_client"), (case, signature)
+    offenders, failed = {}, {}
+    for case, rendered_case in live["advisor_only"].items():
+        assert {name.removesuffix(SECOND_PASS) for name in rendered_case} == set(CUSTOMER_PDFS)
+        for name, (status, text) in rendered_case.items():
+            if status != 200:
+                failed[(case, name)] = (status, str(text)[:200])
+            elif hits := contract_claim_hits(text, state=CONTRACT_STATE_ADVISOR_ONLY):
+                offenders[(case, name)] = hits
+    assert failed == {} and offenders == {}, (failed, offenders)
+
+
+def test_no_contract_wording_before_any_signature(rendered_all):
+    """pk69f (A1182c P2-2): auch vor jeder Unterschrift (Zustand «vor Vertrag»)."""
+    from tests.customer_pdf_forbidden_patterns import CONTRACT_STATE_BEFORE_CONTRACT, contract_claim_hits
+
+    offenders = {key: hits for key, text in _texts(rendered_all).items()
+                 if (hits := contract_claim_hits(text, state=CONTRACT_STATE_BEFORE_CONTRACT))}
     assert not offenders, offenders
 
 

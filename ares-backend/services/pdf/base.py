@@ -98,7 +98,9 @@ from core.depletion_display import depletion_note  # noqa: E402,F401
 # US-Definition aus den Produktunterlagen, Liquiditaets-/Emittentenrisiko.
 # H-340 (Codex 27.12.): Gebuehrenherkunft ohne unbelegte Vereinbarung
 # (Firmenvorgabe / Herkunft nicht dokumentiert), Quantile als Schwelle, VaR als Verlust.
-ANLAGESTRATEGIE_TEMPLATE_VERSION = "ares.anlagestrategie.pdf.2026-12-27d"
+# pk69f (A1182c, 31.12.): Unterschriftsformel je Mandatstyp (VV: «Vermoegens-
+# verwalter»), Risikofragebogen 9 pt, Vertragswortlaut nur mit Kundennachweis.
+ANLAGESTRATEGIE_TEMPLATE_VERSION = "ares.anlagestrategie.pdf.2026-12-31"
 
 
 def _stored_constraints(effective_constraints: object) -> dict | None:
@@ -530,6 +532,14 @@ class ContractSignoffData:
     suitability_basis: str | None = None
     suitability_is_compliant: bool | None = None
     suitability_audit_degraded: bool = False
+    # pk69f (A1182c P2-5): dieselbe Rechenbasis wie die Anlagestrategie
+    # (routers/pdf_reports._strategy_presentation_amounts). Die Zielbetraege der
+    # Anlageklassen beziehen sich auf die Strategiebasis (Beratungsvermoegen
+    # ohne Liquiditaetsreserve); vorher rechnete S. 3 auf dem Beratungsvermoegen,
+    # S. 4 auf der Strategiebasis. None = keine Angabe (Basis = Beratungsvermoegen).
+    bucket_amounts_rappen: Mapping[str, int] = field(default_factory=dict)
+    strategy_base_rappen: int | None = None
+    external_reserve_rappen: int = 0
 
 
 @dataclass(frozen=True)

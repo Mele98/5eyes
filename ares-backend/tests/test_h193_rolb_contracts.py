@@ -520,6 +520,13 @@ def test_final_client_information_signature_block_is_unchanged(monkeypatch):
     monkeypatch.setattr(unterschrift, "make_unterschrift_section", lambda **kw: calls.append(kw) or ["BLOCK"])
     kwargs = {"left_label": "Kunde", "right_label": "Berater"}
     assert unterschrift.make_signature_block(SimpleNamespace(watermark_mode="none"), **kwargs) == ["BLOCK"]
-    assert calls == [kwargs]
+    # pk69f (A1182c P2-6): einzige Aenderung der finalen Fassung -- das Etikett
+    # des Finanzdienstleisters folgt dem Mandatstyp (VV: «Vermögensverwalter»);
+    # ohne/bei Anlageberatung bleibt es «Ort, Datum / Anlageberater» wie bisher
+    # (ARES-KI-FIDLEG-6 weiterhin unveroeffentlicht, Pin nachgefuehrt).
+    assert calls == [{**kwargs, "advisor_label": "Ort, Datum / Anlageberater"}]
+    unterschrift.make_signature_block(SimpleNamespace(watermark_mode="none", mandate_type="Vermögensverwaltung"),
+                                      **kwargs)
+    assert calls[-1] == {**kwargs, "advisor_label": "Ort, Datum / Vermögensverwalter"}
     assert unterschrift.make_signature_block(SimpleNamespace(watermark_mode="gebuehren"), **kwargs) != ["BLOCK"]
-    assert len(calls) == 1
+    assert len(calls) == 2

@@ -232,6 +232,7 @@ def render_advisory_report_pdf(
         meta["watermark_mode"] = normalize_mode(watermark_mode)
     return render_advisory_report_pdf_from_payload(
         payload, watermark_mode=watermark_mode, decision_ref=decision_ref, view_reason=view_reason,
+        mandate_type=getattr(mandate, "mandate_type", None),
     )
 
 
@@ -284,6 +285,7 @@ def assert_advisory_log_integrity(payload: dict[str, Any]) -> None:
 def render_advisory_report_pdf_from_payload(
     payload: dict[str, Any], *, watermark_mode: str = "none",
     decision_ref: dict | None = None, view_reason: str | None = None,
+    mandate_type: str | None = None,
 ) -> bytes:
     """Pure PDF-Render aus einem bereits berechneten Aggregator-Payload.
 
@@ -332,7 +334,9 @@ def render_advisory_report_pdf_from_payload(
     # Vorher: single-pass mit AdvisoryNumberedCanvas — TOC zeigte nur Titel.
     # H-193 Fixrunde 1 (N-939-01): Markierungszustand fuer Unterschriftsblock
     # (nur final) und Wasserzeichen (jede Seite).
-    document_state = SimpleNamespace(watermark_mode=watermark_mode, view_reason=view_reason)
+    # pk69f (A1182c P2-6): Mandatstyp fuer die Unterschriftsformel.
+    document_state = SimpleNamespace(watermark_mode=watermark_mode, view_reason=view_reason,
+                                     mandate_type=mandate_type)
     # E-4: beide Durchgaenge unter der Bau-Sperre (ReportLab ist nicht threadsicher,
     # siehe services/pdf/fonts.py::exclusive_pdf_build).
     with exclusive_pdf_build():
@@ -637,7 +641,7 @@ def _build_planned_flowables(
                 *tail,
                 _toc_anchor(toc_collector, sid, title_of[sid]),
                 Spacer(1, 6 * mm),
-                *make_signature_block(document_state),
+                *make_signature_block(document_state, document="bericht"),
             ]))
             continue
         start(sid, page_break=sid not in flowing)
@@ -1101,6 +1105,18 @@ def _label_value_table(rows: list[tuple[str, str]], styles: dict) -> Table:
     return table
 
 
+def _loss_text(bps) -> str:
+    """Verlust (als positive oder negative bps gefuehrt) als «−x.xx %» -- das
+    Format von ``risiko_metriken.loss_pct_text`` (Anlagestrategie, Depot-Check;
+    Gleichheit im Test belegt), ohne zusaetzliche Modulabhaengigkeit."""
+    value = _safe_bps(bps)
+    if value is None:
+        return "—"
+    if value == 0:
+        return "0.00 %"
+    return "−" + format_bps_as_pct(abs(value), decimals=2)
+
+
 def _build_key_metrics_row(metrics: dict, styles: dict, *, depletion: str | None = None) -> Table:
     """KPI-Karten in zwei Zeilen zu je vier (Risky-Fraction / Erfolgs-
     wahrscheinlichkeit je Ziel (gewichtet) / Plan-Solvenz / erw. Vol;
@@ -1132,8 +1148,10 @@ def _build_key_metrics_row(metrics: dict, styles: dict, *, depletion: str | None
         (PLAN_SOLVENCY_LABEL, format_bps_as_probability(metrics.get("plan_solvency_bps"))),
         ("Erw. Volatilität", format_bps_as_pct(metrics.get("exp_vol_bps"))),
         ("Median-Rendite (simuliert)", na or format_bps_as_pct(exp_return)),
-        (MAX_DRAWDOWN_LABEL, na or format_bps_as_pct(metrics.get("max_drawdown_bps"))),  # H-350 A3: wie Glossar
-        ("VaR 95 %", format_bps_as_pct(metrics.get("var_95_bps"))),
+        # pk69f (A1182c P3-7, H-367 §3 Regel 5): Verluste wie Anlagestrategie und
+        # Depot-Check «−x.xx %» (U+2212, zwei Stellen), eine Quelle (loss_pct_text).
+        (MAX_DRAWDOWN_LABEL, na or _loss_text(metrics.get("max_drawdown_bps"))),  # H-350 A3: wie Glossar
+        ("VaR 95 %", _loss_text(metrics.get("var_95_bps"))),
     ]
     cells = [
         # Der Verzehr-Hinweis ist laenger als eine Zahl: kleinere Schrift,

@@ -21,19 +21,19 @@ def test_unterschrift_imports_present():
     """Sicherstellen dass Import + Aufruf in advisory_report.py konstant bleibt."""
     src = _read_source()
     assert "from services.pdf.components.unterschrift import make_signature_block" in src
-    assert "make_signature_block(document_state)" in src
+    assert 'make_signature_block(document_state, document="bericht")' in src
 
 
 def test_unterschrift_called_after_compliance_audit():
-    """Source-Parse: make_signature_block(document_state) muss NACH
+    """Source-Parse: make_signature_block(document_state, document="bericht") muss NACH
     render_compliance_audit_section auftauchen (= letzte Sektion)."""
     src = _read_source()
     compliance_idx = src.rfind("render_compliance_audit_section(payload")
-    unterschrift_idx = src.rfind("make_signature_block(document_state)")
+    unterschrift_idx = src.rfind('make_signature_block(document_state, document="bericht")')
     assert compliance_idx > 0, "render_compliance_audit_section call nicht gefunden"
     assert unterschrift_idx > 0, "make_signature_block call nicht gefunden"
     assert unterschrift_idx > compliance_idx, (
-        "make_signature_block(document_state) muss NACH render_compliance_audit_section "
+        "make_signature_block(document_state, document=bericht) muss NACH render_compliance_audit_section "
         f"kommen (compliance@{compliance_idx}, unterschrift@{unterschrift_idx})"
     )
 
@@ -43,7 +43,7 @@ def test_unterschrift_is_one_unit_with_its_toc_anchor():
     mehr, sondern steht als Einheit (KeepTogether mit dem Inhaltsverzeichnis-
     Anker) dort, wo er ganz Platz hat -- nie zerrissen, nie Anker ohne Block."""
     src = _read_source()
-    unterschrift_idx = src.find("make_signature_block(document_state)")
+    unterschrift_idx = src.find('make_signature_block(document_state, document="bericht")')
     assert unterschrift_idx > 0
     before = src[:unterschrift_idx]
     keep = before.rfind("KeepTogether([")

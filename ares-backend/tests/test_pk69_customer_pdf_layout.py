@@ -26,13 +26,23 @@ from io import BytesIO
 import pytest
 
 from tests.advisory_protocol_fixture import add_protocol_entry
-from tests.customer_pdf_forbidden_patterns import dual_precision_hits, forbidden_hits
+from tests.customer_pdf_forbidden_patterns import contract_claim_hits, dual_precision_hits, forbidden_hits
 from tests.test_h306_dc_rechnung import EXT_A, HOLD_A, _request, _seed, _snapshot_and_analysis, session_factory  # noqa: F401
 from tests.test_h318b_depotcheck import _mixed_case
 
 pytestmark = pytest.mark.timeout(900)
 
 CASES = ("foundation", "mixed", "no_holdings")
+#: pk69f (A1182c P2-3): Layout-Sonde und Textwaechter zusaetzlich in einem
+#: Vertragszustand -- Vertrag ueber den regulaeren Pfad archiviert, vom Kunden
+#: unterschrieben, ebenso die Anlagestrategie dieser Fassung (der Vertrags-
+#: wortlaut verlaengert Absaetze und verschiebt Umbrueche).
+CONTRACT_CASE = "contract"
+LAYOUT_CASES = CASES + (CONTRACT_CASE,)
+#: pk69f (A1182c P2-2/P2-3): alle 12 Kunden-PDF-Typen (wie KN3-B CUSTOMER_PDFS).
+MAIN_DOCS = ("depotcheck", "advisory", "anlagestrategie", "kosten", "assetallocation", "kundeninformation",
+             "backtest")
+EXTRA_DOCS = ("vertrag", "risikoprofil", "protokoll", "contract-signoff", "portfolio")
 _CACHE: dict[str, dict[str, bytes]] = {}
 _FINAL_GATE: dict[str, dict] = {}
 MIN_FILL = 0.25
@@ -62,8 +72,60 @@ def _render(session_factory, case: str, monkeypatch) -> dict[str, bytes]:  # noq
 
     with layout_probe() as probe:
         docs = _render_docs(session_factory, case, monkeypatch)
-    _PROBE[case] = {"headings": probe.page_end_headings(), "tables": probe.split_small_tables()}
+    _PROBE[case] = {"headings": probe.page_end_headings(), "tables": probe.split_small_tables(),
+                    "lone_rows": probe.lone_table_rows()}
     return docs
+
+
+def _all_pdfs(case: str) -> dict[str, object]:
+    """pk69f: alle Kunden-PDFs des Falls (Hauptteil und Extras; Extras als Bytes oder Status)."""
+    return {**_CACHE[case], **_EXTRA.get(case, {})}
+
+
+T_CLIENT = "2026-12-20T10:00:00.000Z"
+
+
+def _conclude_contract(s, m, adv) -> dict:
+    """pk69f (A1182c P2-3/P2-4): Vertragszustand ueber die regulaeren Pfade --
+    Anlagestrategie final archiviert (mit Auslieferung unter dem Entscheid),
+    Vertrag aus der Maske (Ort, Datum) final archiviert, danach unterschreibt
+    der Kunde beide (wie der Kunden-Kanal es setzt; Temp-DB)."""
+    import json as _json
+
+    from sqlalchemy import text as _text
+
+    from database import new_uuid
+    from models.review import ContractDocument
+    from routers.pdf_reports import get_anlagestrategie_pdf, get_vertrag_pdf
+    from tests.client_onboarding_fixture import confirm_test_kyc
+
+    confirm_test_kyc(s, m.client_id, actor_id=adv.id)  # finale Fassungen (sonst «vor Vertragsabschluss»)
+    s.commit()
+    get_anlagestrategie_pdf(m.id, _request(), db=s, current_user=adv)
+    created = "2026-12-20T09:00:00.000Z"
+    s.add(ContractDocument(
+        id=new_uuid(), mandate_id=m.id, document_type="Beratungsvertrag", title="Anlageberatungsvertrag",
+        status="Entwurf", content_json=_json.dumps({"place": "Zürich", "vereinbarungs_datum": "2026-12-20"}),
+        created_by=adv.id, created_at=created, updated_at=created,
+    ))
+    s.commit()
+    response = get_vertrag_pdf(m.id, document_id=None, db=s, current_user=adv)
+    contract_id = response.headers.get("X-Ares-Contract-Document-Id")
+    assert contract_id, dict(response.headers)
+    s.execute(_text(
+        "UPDATE contract_documents SET signed_by_client = 1, signature_client_signed_at = :t, signed_by_advisor = 1,"
+        " signed_at = :t, status = 'Unterzeichnet' WHERE mandate_id = :m AND deleted_at IS NULL"
+        " AND (id = :c OR (document_type = 'Anlagestrategie' AND pdf_base64 IS NOT NULL))"),
+        {"t": T_CLIENT, "m": m.id, "c": contract_id})
+    s.commit()
+    from routers.pdf_reports import _build_pdf_context
+
+    ctx = _build_pdf_context(m, adv, s)
+    return {"contract_id": contract_id, "contract_concluded": ctx.contract_concluded,
+            "strategy_agreed": ctx.strategy_wording_agreed}
+
+
+_CONTRACT_STATE: dict[str, dict] = {}
 
 
 def _extra_customer_pdfs(s, m, adv) -> dict[str, object]:
@@ -100,7 +162,7 @@ def _render_docs(session_factory, case: str, monkeypatch) -> dict[str, bytes]:  
 
     docs: dict[str, bytes] = {}
     with session_factory() as s:
-        if case == "foundation":
+        if case in ("foundation", CONTRACT_CASE):
             m, adv = _seed(s, HOLD_A, EXT_A[:3])
         elif case == "mixed":
             m, adv = _mixed_case(s)
@@ -114,6 +176,8 @@ def _render_docs(session_factory, case: str, monkeypatch) -> dict[str, bytes]:  
             docs["depotcheck"] = get_depotcheck_pdf(
                 m.id, _request(), analysis_snapshot_id=ana["analysis_snapshot_id"], db=s, current_user=adv).body
             _legal(s, m)
+            if case == CONTRACT_CASE:
+                _CONTRACT_STATE[case] = _conclude_contract(s, m, adv)
             docs["advisory"] = get_advisory_report_pdf(m.id, request=_request(), db=s, current_user=adv).body
             docs["anlagestrategie"] = get_anlagestrategie_pdf(m.id, _request(), db=s, current_user=adv).body
             docs["kosten"] = get_cost_disclosure_pdf(m.id, _request(), db=s, current_user=adv).body
@@ -287,14 +351,16 @@ def _fill(page) -> float:
     return total / (bottom - top)
 
 
-@pytest.mark.parametrize("case", CASES)
+@pytest.mark.parametrize("case", LAYOUT_CASES)
 def test_customer_pdfs_have_no_internal_texts(session_factory, case, monkeypatch):  # noqa: F811
     docs = _render(session_factory, case, monkeypatch)
     if case != "no_holdings":
         assert "Startkapital: nicht gerechnet" in " ".join("\n".join(_pages(docs["backtest"])).split())
+    # pk69f (A1182c P2-2): auch Vertrag, Risikoprofil, Protokoll, Contract-Signoff, Portfolio.
+    pdfs = {name: pdf for name, pdf in _all_pdfs(case).items() if isinstance(pdf, bytes)}
     hits = [
         f"{name} S.{index}: {hit}"
-        for name, pdf in docs.items()
+        for name, pdf in pdfs.items()
         for index, text in enumerate(_pages(pdf), start=1)
         for hit in forbidden_hits(text)
     ]
@@ -1339,7 +1405,7 @@ def test_customer_signature_lines_lie_on_the_same_height(session_factory, case, 
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("case", CASES)
+@pytest.mark.parametrize("case", LAYOUT_CASES)
 def test_no_customer_pdf_page_ends_with_a_heading(session_factory, case, monkeypatch):  # noqa: F811
     """Keine Seite eines Kunden-PDFs endet mit einer Ueberschrift (Vertrag S. 1,
     Risikoprofil S. 2, Contract-Signoff S. 4 «PORTFOLIOAUSRICHTUNG» vorher)."""
@@ -1347,7 +1413,7 @@ def test_no_customer_pdf_page_ends_with_a_heading(session_factory, case, monkeyp
     assert _PROBE[case]["headings"] == [], _PROBE[case]["headings"][:10]
 
 
-@pytest.mark.parametrize("case", CASES)
+@pytest.mark.parametrize("case", LAYOUT_CASES)
 def test_small_tables_are_never_split(session_factory, case, monkeypatch):  # noqa: F811
     """Tabellen mit hoechstens drei Datenzeilen werden nie geteilt (Depot-Check
     «Vermögensverwaltungskosten heute und vorgeschlagen» stand 1/1)."""
@@ -1355,16 +1421,56 @@ def test_small_tables_are_never_split(session_factory, case, monkeypatch):  # no
     assert _PROBE[case]["tables"] == [], _PROBE[case]["tables"][:10]
 
 
-@pytest.mark.parametrize("case", ("foundation", "mixed"))
+@pytest.mark.parametrize("case", ("foundation", "mixed", CONTRACT_CASE))
 def test_extra_customer_pdfs_render_and_hold_no_stray_page(session_factory, case, monkeypatch):  # noqa: F811
     """Vertrag, Risikoprofil, Protokoll, Contract-Signoff und Portfolio laufen
-    durch die Sonde; was rendert, hat keine verwaiste Seite."""
+    durch die Sonde; was rendert, hat keine verwaiste Seite. pk69f (A1182c
+    P2-3): ALLE 12 Typen rendern -- ein still ausgefallener Typ ist rot."""
     _render(session_factory, case, monkeypatch)
+    pdfs = _all_pdfs(case)
+    missing = {name: pdfs.get(name, "nicht gerendert") for name in MAIN_DOCS + EXTRA_DOCS
+               if not isinstance(pdfs.get(name), bytes)}
+    assert missing == {}, missing
     rendered = {name: pdf for name, pdf in _EXTRA[case].items() if isinstance(pdf, bytes)}
-    assert {"vertrag", "risikoprofil"} <= set(rendered), {k: v for k, v in _EXTRA[case].items()
-                                                          if not isinstance(v, bytes)}
     found = [hit for name, pdf in rendered.items() for hit in lone_text_pages(name, pdf)]
     assert found == [], found[:10]
+
+
+@pytest.mark.parametrize("case", LAYOUT_CASES)
+def test_no_table_leaves_a_single_row_at_a_page_break(session_factory, case, monkeypatch):  # noqa: F811
+    """pk69f (A1182c P2-3): eine umbrechende Tabelle traegt auf jeder Seite
+    mindestens zwei Datenzeilen (nie Kopf + eine Zeile am Seitenende)."""
+    _render(session_factory, case, monkeypatch)
+    assert _PROBE[case]["lone_rows"] == [], _PROBE[case]["lone_rows"][:10]
+
+
+@pytest.mark.parametrize("case", ("foundation", "mixed"))
+def test_no_contract_wording_in_any_pdf_without_client_signature(session_factory, case, monkeypatch):  # noqa: F811
+    """pk69f (A1182c P2-2): ohne Kundenunterschrift steht in keinem der 12
+    Kunden-PDFs Vertrags- oder Vereinbarungswortlaut."""
+    _render(session_factory, case, monkeypatch)
+    pdfs = {name: pdf for name, pdf in _all_pdfs(case).items() if isinstance(pdf, bytes)}
+    assert set(MAIN_DOCS + EXTRA_DOCS) <= set(pdfs), sorted(pdfs)
+    hits = [f"{name} S.{index}: {hit}" for name, pdf in pdfs.items()
+            for index, text in enumerate(_pages(pdf), start=1) for hit in contract_claim_hits(text)]
+    assert hits == [], "\n".join(hits[:20])
+
+
+def test_contract_case_is_a_real_contract_state(session_factory, monkeypatch):  # noqa: F811
+    """pk69f: Positivkontrolle -- im Vertragszustand ist der Vertrag vom Kunden
+    unterschrieben, final (Unterschriftsfelder) und archiviert, und der
+    Vertragswortlaut erscheint. Die «vereinbarte Strategie» bleibt hier aus:
+    sie braucht zusaetzlich die unterschriebene Fassung unter einem
+    versiegelten Beratungsentscheid, den dieser Layout-Fall nicht hat (geprueft
+    in test_pk69e_a1182b mit der CCX-Fixture und in G5 ueber die echte Route)."""
+    _render(session_factory, CONTRACT_CASE, monkeypatch)
+    state = _CONTRACT_STATE[CONTRACT_CASE]
+    assert state["contract_concluded"] and not state["strategy_agreed"], state
+    pdfs = _all_pdfs(CONTRACT_CASE)
+    vertrag = " ".join(" ".join(_pages(pdfs["vertrag"])).split())
+    assert "Ort, Datum / Klient/in" in vertrag and "Nicht zur Unterzeichnung" not in vertrag
+    strategy = " ".join(" ".join(_pages(pdfs["anlagestrategie"])).split())
+    assert contract_claim_hits(strategy), "Vertragswortlaut fehlt im Vertragszustand"
 
 
 def test_depotcheck_without_simulation_has_no_page_for_one_line(session_factory, monkeypatch):  # noqa: F811
@@ -1411,3 +1517,41 @@ def test_layout_probe_catches_heading_at_page_end_and_split_small_table():
     assert split.split_small_tables(), "geteilte Zwei-Zeilen-Tabelle nicht erkannt"
     kept = build([filler(40), KeepTogether([Table(rows, repeatRows=1)])])
     assert kept.split_small_tables() == []
+
+
+@pytest.mark.parametrize("rows", (1, 8, 14, 40))
+@pytest.mark.parametrize("room", (40, 60, 120))
+def test_layout_probe_catches_a_single_row_at_the_page_end(rows, room):
+    """pk69f (A1182c P2-3): Selbsttest mit 1, 8, 14 und 40 Datenzeilen hinter
+    einem Fueller (Raum am Seitenende 40/60/120 pt). Eine gewoehnliche Tabelle
+    laesst bei 40 pt Kopf + eine Zeile stehen -- die Sonde meldet es; die
+    Kopf-haltende Tabelle der Kunden-PDFs (HeadKeepingTable) nie."""
+    from reportlab.platypus import SimpleDocTemplate, Spacer, Table
+
+    from services.pdf.fonts import HeadKeepingTable
+    from services.pdf.styles import PAGE_SIZE
+    from tests.pdf_layout_probe import layout_probe
+
+    height = PAGE_SIZE[1] - 2 * 72 - 12
+    data = [["Position", "Betrag"]] + [[f"Zeile {i}", f"{i * 100}"] for i in range(1, rows + 1)]
+
+    def build(table_cls):
+        with layout_probe() as probe:
+            SimpleDocTemplate(BytesIO(), pagesize=PAGE_SIZE).build(
+                [Spacer(1, height - room), table_cls(data, repeatRows=1)])
+        return probe.lone_table_rows()
+
+    plain = build(Table)
+    if rows > 3 and room == 40:
+        assert plain and "Seitenende mit 1 Datenzeile" in plain[0], plain
+    assert build(HeadKeepingTable) == []
+
+
+def test_layout_probe_reads_repeat_rows_as_tuple():
+    """pk69f (A1182c P3-10): ``repeatRows`` als Folge von Zeilenindizes."""
+    from reportlab.platypus import Table
+
+    from tests.pdf_layout_probe import _data_rows
+
+    table = Table([["Kopf"], ["Unterkopf"], ["a"], ["b"]], repeatRows=(0, 1))
+    assert _data_rows(table) == 2

@@ -181,9 +181,18 @@ def _make_donut_drawing(allocation_bps: Mapping[str, int], diameter_mm: float) -
         fontSize=11, fontName=FONT_BOLD, textAnchor="middle",
         fillColor=colors.HexColor("#0f172a"),
     ))
+    # pk69f (A1182c P3-8): Etikett so gross wie das Loch erlaubt (hoechstens
+    # 8 pt; vorher fest 5.5 pt).
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+
+    center_label = "Soll-Allokation"
+    hole = pie.width * pie.innerRadiusFraction
+    label_size = 8.0
+    while label_size > 6.0 and stringWidth(center_label, FONT_DEFAULT, label_size) > 0.85 * hole:
+        label_size -= 0.5
     drawing.add(String(
-        size / 2, size / 2 - 9, "Soll-Allokation",
-        fontSize=5.5, fontName=FONT_DEFAULT, textAnchor="middle",
+        size / 2, size / 2 - 10, center_label,
+        fontSize=label_size, fontName=FONT_DEFAULT, textAnchor="middle",
         fillColor=colors.HexColor("#64748b"),
     ))
     return drawing

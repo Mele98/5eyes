@@ -174,6 +174,7 @@ def test_contract_signoff_builder_passes_the_audit_basis(monkeypatch):
         advisory_wealth_rappen=1, risk_profile_label="Ausgewogen", risk_is_overridden=False,
         risk_override_reason=None, limiting_factor=None, target_allocation_bps={}, bucket_bands_bps={},
         products=[], band_house_deviations=[], band_house_profile=None, band_deviation_reason=None,
+        bucket_amounts_rappen={}, strategy_base_rappen=1, external_reserve_rappen=0,  # pk69f (A1182c P2-5)
     )
     monkeypatch.setattr(pr, "_build_anlagestrategie_data", lambda *_a, **_k: strategy)
     monkeypatch.setattr(pr, "_build_protokoll_data",

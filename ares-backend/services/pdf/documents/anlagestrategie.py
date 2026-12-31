@@ -361,7 +361,7 @@ def build_anlagestrategie_flowables(
         ctx.mandate_type or data.mandate_type, contract_concluded=ctx.contract_concluded,
         strategy_agreed=bool(getattr(ctx, "strategy_wording_agreed", False))))
     flowables.append(PageBreak())
-    append_signature_block(flowables, make_signature_block(ctx))
+    append_signature_block(flowables, make_signature_block(ctx, document="strategie"))
     flowables.append(PageBreak())
 
     # ============================================================
@@ -519,7 +519,7 @@ def _build_anlagestrategie_flowables_template_order(
         ctx.mandate_type or data.mandate_type, contract_concluded=ctx.contract_concluded,
         strategy_agreed=bool(getattr(ctx, "strategy_wording_agreed", False))),
         Spacer(1, 6 * mm),
-        *make_signature_block(ctx),
+        *make_signature_block(ctx, document="strategie"),
     ]))
     flowables.append(PageBreak())
 

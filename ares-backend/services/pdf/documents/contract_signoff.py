@@ -1,11 +1,19 @@
 """Customer sign-off document for the final advisory decision."""
 from __future__ import annotations
 
-from core.customer_terms import customer_suitability_text, swiss_date_text
+from core.customer_terms import (
+    ADVISORY_WEALTH_LABEL,
+    BRIDGE_RESERVE_LABEL,
+    BRIDGE_STRATEGY_BASE_LABEL,
+    TARGET_AMOUNT_STRATEGY_BASE_COLUMN,
+    band_deviation_acknowledgement,
+    customer_suitability_text,
+    swiss_date_text,
+)
 from core.preference_labels import method_label
 from reportlab.lib import colors
 from reportlab.lib.units import mm
-from reportlab.platypus import PageBreak, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import KeepTogether, PageBreak, Paragraph, Spacer, Table, TableStyle
 
 from services.pdf.base import ContractSignoffData, PDFContext
 from services.pdf.components.band_deviation import make_band_deviation_section
@@ -23,7 +31,7 @@ from services.pdf.components.unterschrift import (  # noqa: F401
     append_signature_block,
     make_signature_block,
 )
-from core.presentation_rounding import allocation_pct_texts, format_amount_minor, format_bps_as_pct
+from core.presentation_rounding import allocation_pct_texts, format_amount_minor, format_bps_as_pct, presentation_amounts
 from services.pdf.styles import (
     heading_style,
     COLOR_BORDER,
@@ -86,15 +94,10 @@ def build_contract_signoff_flowables(
     flowables.append(make_target_allocation_bars(
         data.target_allocation_bps,
         data.bucket_bands_bps,
-        row_height_mm=8.5,
+        row_height_mm=7.5,  # pk69f: Platz fuer die Ueberleitung (Tabelle bleibt auf der Seite)
     ))
     flowables.append(Spacer(1, 6 * mm))
-    flowables.append(_allocation_table(
-        data.target_allocation_bps,
-        data.bucket_bands_bps,
-        data.advisory_wealth_rappen,
-        ctx.base_currency,
-    ))
+    flowables.append(_allocation_table(data, ctx.base_currency))
     # BAND-DEVIATION-REASON-REQUIRED-001: der Kunde bestaetigt die Abweichung
     # vom Eignungsrahmen des Risikoprofils samt Begruendung mit.
     flowables.extend(make_band_deviation_section(
@@ -138,12 +141,8 @@ def build_contract_signoff_flowables(
     flowables.append(Spacer(1, 4 * mm))
     acknowledgements = list(data.client_acknowledgements or _default_acknowledgements(data))
     if data.band_house_deviations and not data.client_acknowledgements:
-        acknowledgements.insert(2, (
-            "Die Abweichung vom Eignungsrahmen des Risikoprofils (Bandbreiten "
-            "dieser Strategie ausserhalb des Rahmens des Risikoprofils) und ihre "
-            "dokumentierte Begründung wurden erläutert und vom Kunden bewusst "
-            "bestätigt."
-        ))
+        acknowledgements.insert(2, band_deviation_acknowledgement(
+            bool(getattr(ctx, "strategy_wording_agreed", False))))  # pk69f (A1182c P3-6)
     for item in acknowledgements:
         flowables.append(_acknowledgement_row(item))
         flowables.append(Spacer(1, 2 * mm))
@@ -241,12 +240,37 @@ def _status_panel(title: str, body: str, bg, accent) -> Table:
     return table
 
 
-def _allocation_table(allocation, bands, wealth, currency) -> Table:
+def signoff_allocation_amounts(data: ContractSignoffData) -> tuple[dict[str, int], int, int, int]:
+    """pk69f (A1182c P2-5): (Zielbetrag je Klasse, Strategiebasis, Reserve,
+    Beratungsvermoegen) in Rappen auf ganze Franken -- dieselbe Basis wie die
+    Anlagestrategie und S. 4. Mit den Betraegen der Strategie
+    (``bucket_amounts_rappen``) genau diese; sonst dieselbe Regel
+    (``presentation_amounts``) auf Strategiebasis und Beratungsvermoegen."""
+    allocation = {b: int(v or 0) for b, v in (data.target_allocation_bps or {}).items() if int(v or 0) > 0}
+    buckets = list(allocation)
+    units = presentation_amounts(int(data.advisory_wealth_rappen or 0), data.strategy_base_rappen,
+                                 [allocation[b] for b in buckets], buckets)
+    given = {b: int(v or 0) for b, v in (data.bucket_amounts_rappen or {}).items()}
+    if given and set(given) >= set(buckets):
+        amounts = {b: given[b] for b in buckets}
+        base = units["base_units"] * 100
+        if sum(amounts.values()) != base:
+            raise ValueError("Zielbetraege summieren nicht auf die Strategiebasis")
+    else:
+        amounts = {b: chf * 100 for b, chf in zip(buckets, units["bucket_units"])}
+        base = units["base_units"] * 100
+    return amounts, base, units["reserve_units"] * 100, units["advisory_units"] * 100
+
+
+def _allocation_table(data: ContractSignoffData, currency):
     from services.pdf.styles import asset_class_label
 
-    rows = [["Hauptanlageklasse", "Zielquote", "Band Min", "Band Max", "Zielbetrag"]]
+    allocation = data.target_allocation_bps or {}
+    bands = data.bucket_bands_bps or {}
+    rows = [["Hauptanlageklasse", "Zielquote", "Band Min", "Band Max", TARGET_AMOUNT_STRATEGY_BASE_COLUMN]]
     # G7: Zielquoten apportioniert (Summe 100.0 %), wie App und Anlagestrategie-PDF.
     shown = allocation_pct_texts({b: int(v or 0) for b, v in allocation.items() if int(v or 0) > 0})
+    amounts, base, reserve, advisory = signoff_allocation_amounts(data)
     for bucket, value in sorted(
         allocation.items(),
         key=lambda item: -int(item[1] or 0),
@@ -255,17 +279,32 @@ def _allocation_table(allocation, bands, wealth, currency) -> Table:
         if bps <= 0:
             continue
         band = bands.get(bucket) or (bps, bps)
-        amount = int((wealth or 0) * bps / 10000)
         rows.append([
             asset_class_label(bucket),
             shown[bucket],
             f"{format_bps_as_pct(int(band[0] or 0), decimals=1)}",
             f"{format_bps_as_pct(int(band[1] or 0), decimals=1)}",
-            _format_amount(amount, currency),
+            _format_amount(amounts[bucket], currency),
         ])
     if len(rows) == 1:
         rows.append(["Keine Zielallokation", "-", "-", "-", "-"])
-    return _table(rows, [0.36, 0.14, 0.14, 0.14, 0.22], numeric_start=1)
+        return _table(rows, [0.36, 0.14, 0.14, 0.14, 0.22], numeric_start=1)
+    # Ueberleitung (H-367 §3.2): Strategiebasis + Liquiditaetsreserve = Beratungsvermoegen.
+    rows.append([Paragraph(_esc(BRIDGE_STRATEGY_BASE_LABEL), _cell_style()), format_bps_as_pct(10000, decimals=1), "", "",
+                 _format_amount(base, currency)])
+    rows.append([Paragraph(_esc(BRIDGE_RESERVE_LABEL), _cell_style()), "", "", "",
+                 _format_amount(reserve, currency)])
+    rows.append([ADVISORY_WEALTH_LABEL, "", "", "", _format_amount(advisory, currency)])
+    table = _table(rows, [0.36, 0.14, 0.14, 0.14, 0.22], numeric_start=1)
+    n = len(rows)
+    table.setStyle(TableStyle([
+        ("LINEABOVE", (0, n - 3), (-1, n - 3), 0.8, COLOR_TEXT),
+        ("FONTNAME", (0, n - 1), (-1, n - 1), FONT_BOLD),
+        # kompakter als die uebrigen Tabellen: Klassen und Ueberleitung auf einer Seite
+        ("TOPPADDING", (0, 1), (-1, -1), 3),
+        ("BOTTOMPADDING", (0, 1), (-1, -1), 3),
+    ]))
+    return KeepTogether([table])
 
 
 def _consultation_table(items: list) -> Table:
