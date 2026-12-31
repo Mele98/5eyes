@@ -252,6 +252,7 @@ def test_optimizer_panel_chf_without_bonds_keeps_all_catalog_scenarios(sf):  # n
 
     dates = sorted({d for sc in STRESS_CATALOG for w in fx_windows(sc) for d in w})
     _fx(sf, "USD", [(d, 10000 + 37 * i) for i, d in enumerate(dates)])
+    mark_event_days_observed(sf)  # [INT] int4e (#1186 x #1199 A1199-01): Ereignistag beobachtet
     weights_bps = {"equities": 7500, "bonds": 0, "real_estate": 1000, "alternatives": 500, "liquidity": 1000}
     bundle = compute_stress_bundle(weights_bps, _stress_fx(sf, "CHF"))
     evals = _eval(convert_stress_scenarios(_stress_fx(sf, "CHF")),

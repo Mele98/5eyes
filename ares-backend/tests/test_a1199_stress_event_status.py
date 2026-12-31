@@ -37,6 +37,13 @@ W = {"equities": 4000, "bonds": 3000, "real_estate": 1000, "alternatives": 1000,
 USD = {"2019-12-31": 9683, EVENT: 9821, "2020-12-31": 8812}
 EUR = {"2019-12-31": 10854, EVENT: 10590, "2020-12-31": 10802}
 FX_SYMBOL = "CHF=X"
+# [INT] int4e (#1186 d1chf2 x #1190 d1chf3 x #1199): fuer eine CHF-Referenz rechnet
+# der Stress die Obligationen mit der Schweizer Reihe in CHF (Covid: Phase 1
+# Modellreihe SNB -294, Phase 2 Rest bis Referenzpaket 2020 = 396; Handwerte wie
+# test_d1chf3_stress_model). Literale, keine Produktfunktion.
+CHF_BONDS_COVID_BPS = (-294, 396)
+# ohne Obligationen-Gewicht gelten die Katalogzellen (alle Szenarien, d1chf2)
+W_NO_BONDS = {"equities": 7000, "bonds": 0, "real_estate": 1000, "alternatives": 1000, "liquidity": 1000}
 
 
 def _fx(s, ccy, d, x10000, obs, source=f"backfill:{FX_SYMBOL}"):
@@ -77,11 +84,13 @@ def _covid_oracle(ref):
 
     path = peak = Fraction(1)
     mdd = Fraction(0)
-    for entry, (d0, d1) in zip(entries, windows):
+    for phase, (entry, (d0, d1)) in enumerate(zip(entries, windows)):
         port = Fraction(0)
         for b, w in W.items():
             r = Fraction(entry[b], 10000)
             c = STRESS_CATALOG_CURRENCY[b]
+            if ref == "CHF" and b == "bonds":  # [INT] int4e: Schweizer Reihe, in CHF
+                r, c = Fraction(CHF_BONDS_COVID_BPS[phase], 10000), "CHF"
             if c != ref:
                 r = (1 + r) * (chf(c, d1) / chf(ref, d1)) / (chf(c, d0) / chf(ref, d0)) - 1
             port += Fraction(w, 10000) * r
@@ -159,7 +168,12 @@ def test_better_ranked_row_without_status_is_not_rescued_by_another_source(sessi
 
 
 def test_snb_monthly_reference_rows_stay_exempt(session_factory):
-    """Amtliche SNB-Monatszeilen (ohne Status) tragen Stagflation/Dotcom weiter."""
+    """Amtliche SNB-Monatszeilen (ohne Status) tragen Stagflation/Dotcom weiter.
+
+    [INT] int4e: Mit Obligationen-Gewicht sind Stagflation/Dotcom fuer CHF seit
+    d1chf2/d1chf3 «nicht berechnet» (keine Schweizer Reihe) -- das ist kein
+    Kursgrund. Die Kursregel wird deshalb ohne Obligationen geprueft (Katalogzellen);
+    mit Obligationen darf der Ausfall nur den Referenzreihen-Grund tragen."""
     from services.market_data.asset_class_price_backfill import import_snb_reference_fx
 
     with session_factory() as s:
@@ -168,9 +182,15 @@ def test_snb_monthly_reference_rows_stay_exempt(session_factory):
         _seed(s)
         from services.backtest_stress import StressFx, compute_stress_bundle
 
-        bundle = compute_stress_bundle(W, StressFx(s, "CHF"))
+        bundle = compute_stress_bundle(W_NO_BONDS, StressFx(s, "CHF"))
+        with_bonds = compute_stress_bundle(W, StressFx(s, "CHF"))
     shown = {sc["id"] for sc in bundle["scenarios"]}
     assert {"stagflation_1973_1974", "dotcom_2000_2002", COVID} <= shown, bundle["unavailable_scenarios"]
+    missing = {u["id"]: str(u["reason_code"]) for u in with_bonds["unavailable_scenarios"]}
+    assert COVID in {sc["id"] for sc in with_bonds["scenarios"]}
+    # (2022 hat in diesem Aufbau keine Kurse; das betrifft die Regel hier nicht)
+    assert {sid: missing.get(sid) for sid in ("stagflation_1973_1974", "dotcom_2000_2002")} == {
+        sid: "STRESS_REFERENCE_SERIES_MISSING" for sid in ("stagflation_1973_1974", "dotcom_2000_2002")}, missing
 
 
 class _Aggregator:
