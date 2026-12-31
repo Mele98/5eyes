@@ -43,6 +43,20 @@ from services.portfolio_engine_payload import _build_goal_analysis  # noqa: E402
 PREFS = {"transactionCostBps": 0, "rebalanceMode": "calendar"}
 
 
+@pytest.fixture(autouse=True)
+def _valuation_date_in_start_year():
+    """[INT] pk36: Stichtag fest im Startjahr 2026 (Lehre H-355). Ohne Bindung
+    las ``calendar_years_until`` die Wanduhr: ab dem 31.12.2026 ist das Ziel
+    31.12.2035 genau 9 statt 10 Jahre entfernt, und die Handrechnung
+    (``_hand_path()[10]``) traf nicht mehr."""
+    import datetime as _dt
+
+    from services.valuation_clock import bound_valuation_date
+
+    with bound_valuation_date(_dt.date(2026, 6, 30)):
+        yield
+
+
 def _cma(bonds_return_bps: int = 0):
     """0 % Volatilitaet; Inflationspfad 0 (die deterministische Projektion
     verlangt einen freigegebenen Pfad)."""
