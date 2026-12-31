@@ -3503,6 +3503,8 @@ def _build_depotcheck_performance(
         # H-328: nur im Tagesmodus (Jahresmodus unveraendert).
         **({"daily_price_provenance": [list(x) for x in data.daily_price_provenance]}
            if data.daily_price_provenance is not None else {}),
+        # PK-33b (A1197 F4): Satz zur rueckwirkend angewendeten Fassung, nur mit Mandatsfassung.
+        **({"fee_version_notice": data.fee_version_notice} if data.fee_version_notice else {}),
     }
 
 
@@ -3835,6 +3837,7 @@ def _build_backtest_data(
         fee_basis=result.get("fee_basis"),
         fee_components=tuple(result.get("fee_components") or ()),
         fee_source=result.get("fee_source"),
+        fee_version_notice=result.get("fee_version_notice"),  # PK-33b (A1197 F4)
         fee_origin=dict(result.get("fee_origin") or {}) or None,  # C305-01
         fee_deduction=dict(result.get("fee_deduction") or {}) or None,  # C305-01 (MWST)
         benchmark_side_fee=result.get("benchmark_side_fee"),  # H-316

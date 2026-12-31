@@ -874,6 +874,8 @@ class BacktestData:
     fee_components: Sequence[Mapping[str, object]] = field(default_factory=tuple)
     # H-306 Rest 6: Herkunft der Gebuehrenannahme (Mandat bzw. Firma).
     fee_source: str | None = None
+    # PK-33b (A1197 F4): Satz zur rueckwirkend angewendeten Fassung (core.customer_terms).
+    fee_version_notice: str | None = None
     # C305-01 (Codex H-305): Herkunft je Seite (``{"strategy", "benchmark"}``,
     # Werte core.customer_terms.FEE_ORIGIN_*), getrennt vom Abzug; gleich wie API.
     fee_origin: Mapping[str, str] | None = None

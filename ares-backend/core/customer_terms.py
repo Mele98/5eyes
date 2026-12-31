@@ -688,9 +688,20 @@ NOTICE_FEE_SOURCE_STRATEGY_MANDATE = (
     "Gebührenannahme: Gebührenvereinbarung dieses Mandats, auf der die gespeicherte "
     "Kostenbasis dieser Strategie beruht (wie in der Prognose)."
 )
+# PK-33b (A1197 F1): Mandatstarif intern freigegeben, Kundennachweis ausstehend.
+NOTICE_FEE_SOURCE_MANDATE_RECORDED = (
+    "Gebührenannahme: erfasstes Gebührenmodell dieses Mandats (Kundenbestätigung ausstehend), "
+    "festgehalten im aktuellen Empfehlungslauf (wie im Kostenausweis)."
+)
+NOTICE_FEE_SOURCE_STRATEGY_MANDATE_RECORDED = (
+    "Gebührenannahme: erfasstes Gebührenmodell dieses Mandats (Kundenbestätigung ausstehend), auf dem "
+    "die gespeicherte Kostenbasis dieser Strategie beruht (wie in der Prognose)."
+)
 FEE_SOURCE_NOTICES = {
     "mandate_recommendation_run": NOTICE_FEE_SOURCE_MANDATE,
     "strategy_cost_basis_mandate_agreement": NOTICE_FEE_SOURCE_STRATEGY_MANDATE,
+    "mandate_recommendation_run_recorded": NOTICE_FEE_SOURCE_MANDATE_RECORDED,
+    "strategy_cost_basis_mandate_recorded": NOTICE_FEE_SOURCE_STRATEGY_MANDATE_RECORDED,
     "recommendation_run_firm_policy": NOTICE_FEE_SOURCE_RUN_FIRM,
     "firm_current_policy": NOTICE_FEE_SOURCE_FIRM,
     "strategy_cost_basis": NOTICE_FEE_SOURCE_STRATEGY,
@@ -997,6 +1008,8 @@ FEE_ORIGIN_NONE = "none"
 # fee6 (H-353 Befund 1): Vereinbarung abgezogen, Herkunft aber nicht belegt
 # (Ergebnis ohne ``fee_source``) -- netto, Text «Herkunft nicht dokumentiert».
 FEE_ORIGIN_UNDOCUMENTED = "agreement_origin_undocumented"
+# PK-33b (A1197 F1): Mandatstarif ohne Kundennachweis (= core.fee_agreement).
+FEE_ORIGIN_MANDATE_RECORDED = "mandate_recorded"
 # Herkunft je ``fee_source`` (services.backtest_data.FEE_SOURCE_*): nur der Lauf
 # des Mandats belegt eine Mandatsvereinbarung.
 _FEE_SOURCES_FIRM = ("firm_current_policy", "strategy_cost_basis", "recommendation_run_firm_policy")  # fee6d: Lauf mit Policy-Kopie
@@ -1006,6 +1019,7 @@ _FEE_SOURCES_FIRM = ("firm_current_policy", "strategy_cost_basis", "recommendati
 FEE_ORIGIN_LEADS = {
     FEE_ORIGIN_AGREED_MANDATE: "gemäss Vereinbarung",
     FEE_ORIGIN_FIRM_POLICY: "gemäss Firmenvorgabe",
+    FEE_ORIGIN_MANDATE_RECORDED: "gemäss erfasstem Gebührenmodell des Mandats (Kundenbestätigung ausstehend)",
 }
 FEE_ORIGIN_UNDOCUMENTED_TEXT = "Herkunft nicht dokumentiert"
 COST_BASIS_NET = "net"
@@ -1016,6 +1030,8 @@ _FEE_SOURCE_MANDATE_RUN = "mandate_recommendation_run"
 # (services.backtest_data.FEE_SOURCE_STRATEGY_BASIS_MANDATE; Entscheidung in
 # core.fee_agreement.strategy_cost_basis_origin, wie die Prognose).
 _FEE_SOURCES_MANDATE = (_FEE_SOURCE_MANDATE_RUN, "strategy_cost_basis_mandate_agreement")
+# PK-33b: dieselben Quellen ohne Kundennachweis (services.backtest_data).
+_FEE_SOURCES_MANDATE_RECORDED = ("mandate_recommendation_run_recorded", "strategy_cost_basis_mandate_recorded")
 # MWST (Koordinator 24.12.): die Saetze der Vereinbarung sind netto exkl.
 # MWST. Ist die Firma steuerpflichtig mit bekanntem Satz, zieht der Backtest
 # wie Prognose und Kostenausweis Satz x (1 + MWST) ab (Status ``included``);
@@ -1074,6 +1090,8 @@ def fee_origin(fee_basis: str | None, fee_source: str | None = None) -> str:
     if fee_basis == FEE_BASIS_AGREEMENT:
         if fee_source in _FEE_SOURCES_MANDATE:
             return FEE_ORIGIN_AGREED_MANDATE
+        if fee_source in _FEE_SOURCES_MANDATE_RECORDED:
+            return FEE_ORIGIN_MANDATE_RECORDED
         return FEE_ORIGIN_FIRM_POLICY if fee_source in _FEE_SOURCES_FIRM else FEE_ORIGIN_UNDOCUMENTED
     if fee_basis == FEE_BASIS_USER_INPUT:
         return FEE_ORIGIN_ASSUMED
@@ -1103,7 +1121,8 @@ def is_agreed_origin(origin: str | None) -> bool:
 def deducts_agreement_fee(origin: str | None) -> bool:
     """Netto aus einer Gebuehrenvereinbarung bzw. -vorgabe abgezogen (Mandat,
     Firma oder Herkunft nicht dokumentiert) -- Rechenbasis, keine Textaussage."""
-    return origin in (FEE_ORIGIN_AGREED_MANDATE, FEE_ORIGIN_FIRM_POLICY, FEE_ORIGIN_UNDOCUMENTED)
+    return origin in (FEE_ORIGIN_AGREED_MANDATE, FEE_ORIGIN_MANDATE_RECORDED, FEE_ORIGIN_FIRM_POLICY,
+                      FEE_ORIGIN_UNDOCUMENTED)
 
 
 # C305-01: Nullsatz aus der Vereinbarung -- netto, ohne Kostenvergleich (netto = brutto).
@@ -1648,6 +1667,7 @@ def required_notices(
     fee_vat_rate_bps: int | None = None,
     blocked: bool = False,
     fee_schedule: bool = False,
+    fee_version_notice: str | None = None,
 ) -> list[dict[str, str]]:
     """Pflichthinweise in fester Reihenfolge (``NOTICE_KEYS``) als
     ``[{"key", "text"}]``. ``fee_label``: Kosten p.a. bereits formatiert
@@ -1680,6 +1700,8 @@ def required_notices(
         # H-306 Rest 6: Herkunft der Vereinbarung; ohne Angabe (aeltere
         # Ergebnisse) fee6: «Herkunft nicht dokumentiert».
         costs += " " + FEE_SOURCE_NOTICES.get(str(fee_source or ""), NOTICE_FEE_SOURCE_UNDOCUMENTED)
+        if fee_version_notice:  # PK-33b (A1197 F4): Fassung rueckwirkend angewendet
+            costs += " " + str(fee_version_notice)
     else:
         costs = NOTICE_ASSUMED_COSTS.format(fee=fee_label) if fee_label else NOTICE_GROSS
         if fund in (FUND_BASIS_FUNDS, FUND_BASIS_MIXED):
@@ -2924,7 +2946,19 @@ MANDATE_FEE_AGREEMENT_LABELS = {
     "evidence_kind": "Art des Nachweises",
     "evidence_date": "Datum des Nachweises",
     "evidence_reference": "Ablage-Referenz",
-    "evidence_document_sha256": "Prüfwert des Dokuments, SHA-256 (optional)",
+    "evidence_document_sha256": "Prüfwert des Dokuments (SHA-256, von Ares aus dem Archiv gerechnet)",
+    # PK-33b (A1197 F1): Kundennachweis = vom Kunden unterzeichnetes Archivdokument.
+    "evidence_document": "Vom Kunden unterzeichnetes Dokument im Archiv",
+    "evidence_document_none": "keines (Kundenbestätigung ausstehend)",
+    "evidence_document_option": "{document_type} «{title}», vom Kunden unterzeichnet am {date}",
+    "client_evidence": "Kundennachweis",
+    "client_evidence_ok": "vom Kunden unterzeichnet am {date} ({document_type} «{title}»)",
+    "client_evidence_missing": ("ausstehend – ausgewiesen wird «gemäss erfasstem Gebührenmodell des Mandats "
+                                "(Kundenbestätigung ausstehend)», noch keine Vereinbarung"),
+    "integrity": "Integritätsprüfung",
+    "integrity_failed": "Integritätsprüfung fehlgeschlagen",
+    "withdraw_reason": "Begründung (Ablehnen oder Zurückziehen)",
+    "schedule_notes": "Hinweise zur Staffel",
     "supersedes": "Ersetzt Fassung (bei einer Änderung)",
     "supersedes_none": "keine",
     "content_sha256": "Prüfwert der Fassung",
@@ -2941,6 +2975,10 @@ MANDATE_FEE_AGREEMENT_LABELS = {
     "rejected_done": "Abgelehnt.",
     "withdrawn_done": "Zurückgezogen.",
     "active_on": "Am Stichtag {date} gilt Fassung {version}.",
+    "active_on_recorded": "Am Stichtag {date} gilt Fassung {version} (Kundenbestätigung ausstehend).",
+    "inactive_integrity": ("Am Stichtag {date}: Integritätsprüfung fehlgeschlagen – eine Fassung dieses Mandats ist "
+                           "beschädigt. Ares berechnet für dieses Mandat keine Gebühren (kein Rückfall auf die "
+                           "Firmenvorgabe), bis der Datenbestand wiederhergestellt ist."),
     "inactive_on": "Am Stichtag {date} gilt keine Gebührenvereinbarung: {reason}. Ares rechnet mit der Firmenvorgabe.",
     "error": "Fehler",
 }
@@ -2976,6 +3014,7 @@ MANDATE_FEE_AGREEMENT_REASONS = {
     "expired": "die erfasste Gebührenvereinbarung ist abgelaufen",
     "ambiguous": "mehrere Fassungen gelten zugleich",
     "vat_treatment_conflict": "die MWST-Behandlung der Vereinbarung passt nicht zur MWST-Einstellung der Firma",
+    "integrity_failed": "Integritätsprüfung fehlgeschlagen (eine Fassung ist beschädigt)",
 }
 # Notiz der Kostenbasis, wenn eine erfasste Vereinbarung am Stichtag nicht gilt
 # (ohne erfasste Vereinbarung: keine Notiz, alles wie vorher).
@@ -2997,8 +3036,20 @@ MANDATE_FEE_AGREEMENT_MESSAGES = {
                    "(nicht negativ), z. B. 5000."),
     "MFA_TEXT_CONTROL": "«{field}»: Steuer- oder Richtungszeichen sind nicht zulässig.",
     "MFA_TEXT_LENGTH": "«{field}»: höchstens {max_chars} Zeichen.",
-    "MFA_DOCUMENT_SHA": "«{field}»: 64 Zeichen 0-9 und a-f (SHA-256).",
     "MFA_EVIDENCE_FUTURE": "Das Datum des Nachweises liegt in der Zukunft.",
+    "MFA_EVIDENCE_DOCUMENT": ("«{field}»: kein vom Kunden unterzeichnetes, nicht gelöschtes Dokument dieses Mandats "
+                              "im Archiv (zulässig: Beratungsvertrag)."),
+    "MFA_EVIDENCE_MINUTES_DOCUMENT": ("Ein Gesprächsprotokoll belegt keine Zustimmung des Kunden. Ein vom Kunden "
+                                      "unterzeichnetes Dokument als «unterzeichnete Vereinbarung» erfassen."),
+    "MFA_EVIDENCE_DATE_MISMATCH": ("Das Datum des Nachweises muss dem Datum der Kundenunterschrift entsprechen "
+                                   "({date})."),
+    "MFA_BACKDATED": ("«Gültig ab» liegt vor dem Datum des Nachweises ({date}). Eine Fassung gilt frühestens ab dem "
+                      "Nachweis."),
+    "MFA_DATE_RANGE": "«{field}» muss zwischen dem {earliest} und dem {latest} liegen.",
+    "MFA_WITHDRAW_REASON_REQUIRED": "Für das Zurückziehen eine Begründung angeben.",
+    "MFA_INTEGRITY_FAILED": ("Integritätsprüfung der Gebührenvereinbarung fehlgeschlagen: eine Fassung dieses Mandats "
+                             "ist beschädigt. Ares berechnet keine Gebühren für dieses Mandat (kein Rückfall auf die "
+                             "Firmenvorgabe). Den Datenbestand durch den Firmen-Admin wiederherstellen lassen."),
     "MFA_VAT_TREATMENT": ("Die MWST-Behandlung passt nicht zur MWST-Einstellung der Firma: «{expected}» "
                           "wählen oder die Firmeneinstellung anpassen."),
     "MFA_FEE_MODEL": "Gebühren: {detail}",
@@ -3032,10 +3083,60 @@ def swiss_date(iso_day: str) -> str:
     return text
 
 
+# PK-33b (A1197 F7): Verweis des Kostenausweises auf die Fassung (nur wenn der
+# Lauf sie belegt; Herkunft wie ``cost_scope_included``).
+FEE_AGREEMENT_VERSION_REFERENCE = {
+    FEE_ORIGIN_AGREED_MANDATE: "Gebühren gemäss Gebührenvereinbarung Fassung {version}, gültig ab {valid_from}.",
+    FEE_ORIGIN_MANDATE_RECORDED: ("Gebühren gemäss erfasstem Gebührenmodell des Mandats, Fassung {version}, gültig ab "
+                                  "{valid_from} (Kundenbestätigung ausstehend)."),
+}
+# PK-33b (A1197 F4): der Backtest wendet EINE Fassung rueckwirkend auf alle
+# Jahre an (wie die Strategiegewichte, NOTICE_METHOD_LIMITS) -- gesagt wird es.
+NOTICE_FEE_VERSION_APPLIED = {
+    FEE_ORIGIN_AGREED_MANDATE: ("Gebühren: Die {which} Gebührenvereinbarung (Fassung {version}, gültig ab "
+                                "{valid_from}) ist für den ganzen Zeitraum angewendet, auch für Jahre vor ihrer "
+                                "Gültigkeit."),
+    FEE_ORIGIN_MANDATE_RECORDED: ("Gebühren: Das {which} erfasste Gebührenmodell des Mandats (Fassung {version}, "
+                                  "gültig ab {valid_from}, Kundenbestätigung ausstehend) ist für den ganzen Zeitraum "
+                                  "angewendet, auch für Jahre vor seiner Gültigkeit."),
+}
+NOTICE_FEE_VERSION_WHICH = {True: "heute geltende", False: "im Empfehlungslauf festgehaltene"}
+
+
+# PK-33b (A1197 F7): die freien Eingabefelder der App («Depot 0 %», «Beratung
+# 0 %») sind eine ANNAHME; leer bzw. 0 heisst «keine Annahme» -- abgezogen ist
+# dann die Gebuehr der Kostenbasis. Der Satz steht neben den Feldern.
+BACKTEST_FEE_INPUT_HINT = "Eingabe 0 %: keine freie Annahme – abgezogen ist die {fee} (siehe Kostenhinweis)."
+
+
+def backtest_fee_input_hint(origin: str | None) -> str:
+    """Satz neben den freien Kostenfeldern, wenn die Kostenbasis abgezogen ist."""
+    return BACKTEST_FEE_INPUT_HINT.format(fee=with_fee_origin("Gebühr", origin))
+
+
+def fee_agreement_version_reference(origin: str | None, record) -> str:
+    """«Gebühren gemäss Gebührenvereinbarung Fassung n, gültig ab TT.MM.JJJJ.»
+    nur fuer eine belegte Mandatsherkunft mit Datensatz, sonst leer."""
+    template = FEE_AGREEMENT_VERSION_REFERENCE.get(str(origin or ""))
+    if not template or not record:
+        return ""
+    return template.format(version=int(record["version"]), valid_from=swiss_date(record["valid_from"]))
+
+
+def fee_version_applied_notice(origin: str | None, version, valid_from, *, current: bool) -> str:
+    """Satz zum rueckwirkenden Gebuehrenansatz im Backtest (A1197 F4)."""
+    template = NOTICE_FEE_VERSION_APPLIED.get(str(origin or ""))
+    if not template or version is None or not valid_from:
+        return ""
+    return template.format(which=NOTICE_FEE_VERSION_WHICH[bool(current)], version=int(version),
+                           valid_from=swiss_date(valid_from))
+
+
 def mandate_fee_agreement_fallback_note(reason: str, iso_day: str) -> str:
     """Notiz, wenn eine erfasste Vereinbarung am Stichtag nicht gilt; sonst leer
     (keine erfasste Vereinbarung oder eine geltende)."""
-    if reason in (None, "", "active", "none_recorded") or reason not in MANDATE_FEE_AGREEMENT_REASONS:
+    if reason in (None, "", "active", "none_recorded", "integrity_failed") \
+            or reason not in MANDATE_FEE_AGREEMENT_REASONS:
         return ""
     return MANDATE_FEE_AGREEMENT_FALLBACK_NOTE.format(date=swiss_date(iso_day),
                                                       reason=MANDATE_FEE_AGREEMENT_REASONS[reason])

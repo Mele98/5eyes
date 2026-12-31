@@ -22,10 +22,12 @@ from core.fee_agreement import (
     ANNUAL_FEE_KEYS,
     FEE_FIELDS,
     FEE_ORIGIN_AGREED_MANDATE,
+    FEE_ORIGIN_MANDATE_RECORDED,
     FEE_ORIGIN_FIRM_POLICY,
     FEE_ORIGIN_UNDOCUMENTED,
     RUN_FEE_SOURCE_MANDATE,
     TENANT_VAT_SQL,
+    run_fee_origin_record_id,
     FeeAgreementInvalid,
     fee_agreement_gaps,
     fee_model_json_from_agreement,
@@ -34,6 +36,7 @@ from core.fee_agreement import (
     tenant_vat_id,
     vat_status_and_rate,
 )
+from core.customer_terms import fee_version_applied_notice  # PK-33b (A1197 F4)
 from core.customer_terms import (
     ADVISOR_ACTION_LOAD_TOTAL_RETURN,
     ADVISOR_ACTION_RELOAD_SERIES,
@@ -76,7 +79,7 @@ from services.backtest_year_coverage import partial_years as coverage_partial_ye
 from services.backtest_year_coverage import series_year_ends
 from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
 from services.recommendation_run_resolver import resolve_current_recommendation_run
-from services.portfolio_engine_payload import mandate_fee_agreement_by_id, run_fee_origin_for, strategy_basis_origin_for  # fee6b / PK-33: eine Lesestelle mit der Prognose
+from services.portfolio_engine_payload import assert_mandate_fee_records_intact, effective_mandate_fees, mandate_fee_agreement_by_id, run_fee_origin_for, strategy_basis_origin_for  # fee6b / PK-33(b): eine Lesestelle mit der Prognose
 
 
 BUCKETS = ("equities", "bonds", "real_estate", "alternatives", "liquidity")
@@ -1498,6 +1501,10 @@ FEE_SOURCE_STRATEGY_BASIS_MISSING = "strategy_cost_basis_not_recorded"
 # = Firmenvorgabe (auch die Policy-Fassung eines Altbestands ohne Basis).
 FEE_SOURCE_STRATEGY_BASIS_MANDATE = "strategy_cost_basis_mandate_agreement"
 FEE_SOURCE_STRATEGY_BASIS_UNDOCUMENTED = "strategy_cost_basis_origin_undocumented"
+# PK-33b (A1197 F1): dieselben Mandatsquellen ohne Kundennachweis
+# («Kundenbestätigung ausstehend», core.customer_terms._FEE_SOURCES_MANDATE_RECORDED).
+FEE_SOURCE_MANDATE_RUN_RECORDED = "mandate_recommendation_run_recorded"
+FEE_SOURCE_STRATEGY_BASIS_MANDATE_RECORDED = "strategy_cost_basis_mandate_recorded"
 # H-314 W4-3 / H-324 P1-1 (b): die Staffel wirkt im Backtest pfadabhaengig
 # (``resolve_fee_terms``). Dieser Grund bleibt nur fuer eine Strategie, deren
 # gespeicherte Kostenbasis die Staffel noch nicht abbildete (vor H-324
@@ -1567,6 +1574,10 @@ def resolve_fee_terms(
     (``core.fee_schedule.WealthFee``), sonst ``None``; die Komponenten sind
     dann ``None`` (die Staffel wirkt auf das Pfadvermoegen jedes Jahres)."""
     raw, source = None, None
+    if mandate is not None:
+        # PK-33b (A1197 F2): eine beschaedigte Fassung des Mandats stoppt den
+        # Backtest (409) -- kein Rueckfall, kein Wiederaufleben einer Altfassung.
+        assert_mandate_fee_records_intact(db, getattr(mandate, "id", None))
     if mandate is not None and target_allocation_id:
         run = resolve_current_recommendation_run(db, getattr(mandate, "id", None), target_allocation_id)
         if run is not None:
@@ -1629,8 +1640,10 @@ def _schedule_agreement(raw: Any) -> dict[str, Any] | None:
 
 
 _RUN_SOURCES = {FEE_ORIGIN_AGREED_MANDATE: FEE_SOURCE_MANDATE_RUN, FEE_ORIGIN_FIRM_POLICY: FEE_SOURCE_RUN_FIRM_POLICY,
-                FEE_ORIGIN_UNDOCUMENTED: FEE_SOURCE_RUN_UNDOCUMENTED}
+                FEE_ORIGIN_UNDOCUMENTED: FEE_SOURCE_RUN_UNDOCUMENTED,
+                FEE_ORIGIN_MANDATE_RECORDED: FEE_SOURCE_MANDATE_RUN_RECORDED}
 _STRATEGY_BASIS_SOURCES = {FEE_ORIGIN_AGREED_MANDATE: FEE_SOURCE_STRATEGY_BASIS_MANDATE,
+                           FEE_ORIGIN_MANDATE_RECORDED: FEE_SOURCE_STRATEGY_BASIS_MANDATE_RECORDED,
                            FEE_ORIGIN_UNDOCUMENTED: FEE_SOURCE_STRATEGY_BASIS_UNDOCUMENTED}
 
 
@@ -1674,7 +1687,8 @@ def _strategy_basis_terms(db: Session, target_allocation_id: Any) -> tuple[list 
         # Strategie bzw. (PK-33) der Mandatsvereinbarung, auf die die Basis
         # zeigt, nur wenn sie die gespeicherte Vereinbarung ist (Pruefwert).
         ref = basis.get("agreement_record")
-        if source == FEE_SOURCE_STRATEGY_BASIS_MANDATE and isinstance(ref, Mapping) and ref.get("kind") == RUN_FEE_SOURCE_MANDATE:
+        if source in (FEE_SOURCE_STRATEGY_BASIS_MANDATE, FEE_SOURCE_STRATEGY_BASIS_MANDATE_RECORDED) \
+                and isinstance(ref, Mapping) and ref.get("kind") == RUN_FEE_SOURCE_MANDATE:
             raw = (mandate_fee_agreement_by_id(db, ref.get("id")) or {}).get("fee_model_json")  # PK-33: Staffel der Mandatsvereinbarung
         else:
             policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.id == getattr(ta, "policy_id", None)).first()
@@ -1689,6 +1703,44 @@ def _strategy_basis_terms(db: Session, target_allocation_id: Any) -> tuple[list 
         for c in basis.get("components") or [] if isinstance(c, Mapping) and int(c.get("rate_bps") or 0) > 0
     ]
     return components, source, None
+
+
+_MANDATE_SOURCES = {FEE_SOURCE_MANDATE_RUN: FEE_ORIGIN_AGREED_MANDATE,
+                    FEE_SOURCE_MANDATE_RUN_RECORDED: FEE_ORIGIN_MANDATE_RECORDED,
+                    FEE_SOURCE_STRATEGY_BASIS_MANDATE: FEE_ORIGIN_AGREED_MANDATE,
+                    FEE_SOURCE_STRATEGY_BASIS_MANDATE_RECORDED: FEE_ORIGIN_MANDATE_RECORDED}
+
+
+def fee_version_notice(db: Session, mandate: Any, target_allocation_id: Any, fee_source: Any,
+                       as_of: Any = None) -> str | None:
+    """PK-33b (A1197 F4): Satz «Die heute geltende Gebührenvereinbarung
+    (Fassung n, gültig ab …) ist für den ganzen Zeitraum angewendet» -- nur wenn
+    der Backtest eine Mandatsfassung abzieht (Quelle mit Mandatsherkunft); die
+    Fassung ist die des Laufs bzw. der Strategiebasis. «heute geltende» nur,
+    wenn sie am Stichtag ``as_of`` gilt, sonst «im Empfehlungslauf festgehaltene»."""
+    origin = _MANDATE_SOURCES.get(str(fee_source or ""))
+    if origin is None or mandate is None or not target_allocation_id:
+        return None
+    record_id = None
+    run = resolve_current_recommendation_run(db, getattr(mandate, "id", None), target_allocation_id)
+    if run is not None:
+        record_id = run_fee_origin_record_id(getattr(run, "fee_origin_json", None))
+    else:
+        import json as _json
+
+        ta = db.query(TargetAllocation).filter(TargetAllocation.id == str(target_allocation_id)).first()
+        try:
+            stored = _json.loads(getattr(ta, "effective_constraints_json", None) or "{}")
+        except (TypeError, ValueError):
+            stored = {}
+        ref = ((stored or {}).get("mandate_cost_basis") or {}).get("agreement_record") if isinstance(stored, Mapping) else None
+        record_id = ref.get("id") if isinstance(ref, Mapping) else None
+    record = mandate_fee_agreement_by_id(db, record_id) if record_id else None
+    if record is None:
+        return None
+    current = effective_mandate_fees(db, mandate, None, as_of or Date.today(), strict=False)["record"]
+    return fee_version_applied_notice(origin, record["version"], record["valid_from"],
+                                      current=current is not None and str(current["id"]) == str(record["id"])) or None
 
 
 def _sha256(text_value: str) -> str:

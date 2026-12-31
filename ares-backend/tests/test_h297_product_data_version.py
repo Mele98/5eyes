@@ -170,7 +170,7 @@ def test_migration_adds_the_version_and_refuses_a_downgrade_with_an_open_version
     from tests.h10_support import alembic_cfg
 
     script = ScriptDirectory.from_config(alembic_cfg("sqlite://"))
-    assert script.get_heads() == ["b4e7d2a9c6f1"]  # PK-33 Gebuehrenvereinbarung hinter fee6d Lauf-Gebuehrenherkunft hinter D1-12 Handelskalender je Jahresrendite hinter H-328 Tageskurs-Herkunft hinter H-314 W4-1 Produkt-Beta hinter W4-4 Planungsstandard Lebensdauer hinter H-316 Seitengebuehren hinter R-00d Fehlbetrags-Snapshot hinter H-297
+    assert script.get_heads() == ["c3a7e5b9d2f4"]  # PK-33b Kundennachweis+Entscheid hinter PK-33 Gebuehrenvereinbarung hinter fee6d Lauf-Gebuehrenherkunft hinter D1-12 Handelskalender je Jahresrendite hinter H-328 Tageskurs-Herkunft hinter H-314 W4-1 Produkt-Beta hinter W4-4 Planungsstandard Lebensdauer hinter H-316 Seitengebuehren hinter R-00d Fehlbetrags-Snapshot hinter H-297
     previous = script.get_revision("d7a1c4e9b2f6").down_revision
     path = tmp_path / "h297.db"
     cfg = alembic_cfg(f"sqlite:///{path}")

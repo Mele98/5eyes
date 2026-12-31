@@ -906,6 +906,7 @@ def _performance_notices(ctx, performance: dict) -> list[dict]:
         benchmark_side_fee=performance.get("benchmark_side_fee"),
         comparison_equivalence=performance.get("comparison_equivalence"),
         blocked=bool(performance.get("blocked")),
+        fee_version_notice=performance.get("fee_version_notice"),  # PK-33b (A1197 F4)
     )
 
 

@@ -4085,7 +4085,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Offene Fassung zurückziehen */
+        /** Offene Fassung zurückziehen (einreichende Person oder Firmen-Admin, mit Begründung) */
         post: operations["withdraw_agreement_mandates__mandate_id__fee_agreements__agreement_id__withdraw_post"];
         delete?: never;
         options?: never;
@@ -10966,6 +10966,8 @@ export interface components {
              * @description Diskriminierter Nachweis-Status (COST-SNAPSHOT-BINDING-001): 'certified' = eingefrorener, an Lauf/Version/Hash gebundener Nachweis; 'preview' = Entwurf, live; 'legacy_unverified' = freigegebener Lauf ohne Snapshot, live; 'blocked' = Snapshot vorhanden, aber ungueltig (keine Zahlen, siehe `evidence_error`); 'pending' = keine Empfehlung/Kostenbasis.
              */
             evidence_status?: ("certified" | "preview" | "legacy_unverified" | "blocked" | "pending") | null;
+            /** Fee Agreement Reference */
+            fee_agreement_reference?: string | null;
             /** Fee Origin */
             fee_origin?: string | null;
             /** @description Gebührenstaffel der Vereinbarung (H-314 W4-3), sonst None. */
@@ -25719,7 +25721,7 @@ export interface operations {
                     evidence: {
                         /** Format: date */
                         date: string;
-                        document_sha256?: string | null;
+                        document_id?: string | null;
                         /** @enum {string} */
                         kind: "signed_agreement" | "meeting_minutes";
                         reference: string;
@@ -25895,7 +25897,13 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

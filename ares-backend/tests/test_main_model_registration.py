@@ -120,7 +120,10 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 # Tabellen; ohne sie exakt der B9-Pin 5c769a82...
 # PK-33: eine neue Tabelle (mandate_fee_agreements), 147 Tabellen; ohne sie
 # exakt der BT-18-Pin 1aa3070f...
-GOLDEN_SORTED_TABLES_SHA256 = "3ab6c6c5e1eddfe3a167aa95328c24f2a180fe1a4f406ad0b0883d4eee4635d9"
+# PK-33b (A1197 F1/F3): mandate_fee_agreements + evidence_document_id (FK
+# contract_documents), decision_sha256, CHECK ck_mandate_fee_agreements_decision,
+# Trigger insert_pending; weiter 147 Tabellen. Vorher 3ab6c6c5...35d9.
+GOLDEN_SORTED_TABLES_SHA256 = "712e81c882c46ce3f9eebfb52aa91ecca4831b31a67377497e8310a6d87c0f7f"
 # N-869-0 (Pruefrunde #869): nachgefuehrt fuer GET /admin/system/audit-log/verify
 # und die Schemas AuditChainGap/AuditChainSection/AuditChainVerification/
 # AuditLegacySection (H-865-2). Kein bestehender Pfad, kein bestehendes Schema
@@ -492,7 +495,12 @@ GOLDEN_SORTED_TABLES_SHA256 = "3ab6c6c5e1eddfe3a167aa95328c24f2a180fe1a4f406ad0b
 # GET, approve/reject/withdraw) und GET /mandate-fee-agreements/terms; kein Feld entfernt,
 # kein Pfad geaendert. Feld-Diff api/openapi.json: 554 hinzugefuegte, 0 entfernte Zeilen
 # (export_openapi.py). Vorher 6b56c63a...ad5c8.
-GOLDEN_OPENAPI_SHA256 = "6f0ad51fcc63ba00e34a530bab96c213d85577838dd1a21c751fe43dbd755f50"
+# PK-33b (A1197): CostDisclosureResponse + fee_agreement_reference (F7);
+# Erfassen: evidence.document_sha256 (eingetippt) ersetzt durch evidence.document_id
+# (Pruefwert vom Server aus den Archiv-Bytes, F1); withdraw verlangt {"reason"} (F6),
+# Summary nachgefuehrt. Nur PK-33-Pfade (unveroeffentlicht, #1197). Feld-Diff
+# api/openapi.json: 33 hinzugefuegte, 3 entfernte Zeilen. Vorher 6f0ad51f...5f50.
+GOLDEN_OPENAPI_SHA256 = "fbaf47662d178c418712d56adde5b10255c1c2201a488f9aa881e0bb9b45da16"
 
 _PROBE = """
 import hashlib, json

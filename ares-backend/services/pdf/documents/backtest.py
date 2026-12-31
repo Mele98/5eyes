@@ -633,6 +633,7 @@ def _notices(ctx, data: BacktestData) -> list[dict]:
         comparison_equivalence=data.comparison_equivalence,
         blocked=bool(data.blocked),
         fee_schedule=bool(getattr(data, "fee_schedule", None)),
+        fee_version_notice=getattr(data, "fee_version_notice", None),  # PK-33b (A1197 F4)
     )
 
 

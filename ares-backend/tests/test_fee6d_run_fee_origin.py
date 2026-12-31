@@ -57,7 +57,9 @@ SCOPE = {
 
 SHA_V1 = "a" * 64
 # PK-33: der gelesene Datensatz der Mandatsvereinbarung «v-1» (freigegeben, unversehrt).
-RECORD = {"id": "v-1", "mandate_id": "m1", "status": "approved", "content_ok": True, "content_sha256": SHA_V1,
+# PK-33b: unversehrt = Inhalt und Entscheid (``intact``), Kundennachweis gebunden.
+RECORD = {"id": "v-1", "mandate_id": "m1", "status": "approved", "content_ok": True, "decision_ok": True,
+          "intact": True, "client_evidence_ok": True, "content_sha256": SHA_V1,
           "fee_agreement_sha256": fa.agreement_record_sha256(FEES)}
 
 
@@ -92,12 +94,15 @@ def test_run_origin_needs_recorded_evidence_of_this_mandate():
         "Datensatz offen": _origin(mandate_ev, record=dict(RECORD, status="pending_approval")),
         "Datensatz zurueckgezogen": _origin(mandate_ev, record=dict(RECORD, status="withdrawn")),
         "Datensatz veraendert": _origin(mandate_ev, record=dict(RECORD, content_ok=False)),
+        "Entscheid veraendert": _origin(mandate_ev, record=dict(RECORD, decision_ok=False, intact=False)),
         "Datensatz fremdes Mandat": _origin(mandate_ev, record=dict(RECORD, mandate_id="m2")),
         "Datensatz andere Kennung": _origin(mandate_ev, record=dict(RECORD, id="v-2")),
         "Datensatz andere Vereinbarung": _origin(mandate_ev, record=dict(RECORD, fee_agreement_sha256="b" * 64)),
         "Beleg anderer Inhalt": _origin(mandate_ev.replace(SHA_V1, "c" * 64)),
     }
     assert cases == dict.fromkeys(cases, UNDOC)
+    # PK-33b (A1197 F1): ohne Kundennachweis belegt der Datensatz den Tarif, nie «Vereinbarung».
+    assert _origin(mandate_ev, record=dict(RECORD, client_evidence_ok=False)) == fa.FEE_ORIGIN_MANDATE_RECORDED
     # Lauf ohne eigene Vereinbarung liest die Policy des Laufs: Firmenvorgabe.
     assert _origin(None, None) == FIRM and _origin(None, None, policy=None) == UNDOC
     # Ohne gueltige Vereinbarung oder Kennung entsteht kein Beleg.
@@ -258,7 +263,10 @@ def test_cost_disclosure_scope_names_the_recorded_origin(session_factory):  # no
         assert payload["scope_included"].startswith(SCOPE[origin]), payload["scope_included"]
         text = _pdf_text(payload)
         assert SCOPE[origin] in text
-        assert "Gebührenvereinbarung" not in text
+        # PK-33b (A1197 F7): Verweis auf die Fassung nur beim Mandatsbeleg, genau einmal.
+        reference = "Gebühren gemäss Gebührenvereinbarung Fassung 1, gültig ab 01.01.2026."
+        assert payload.get("fee_agreement_reference") == (reference if kind == "mandate" else None)
+        assert text.count("Gebührenvereinbarung") == (1 if kind == "mandate" else 0), text
         seen[kind] = (payload["content_hash"], payload["totals"], payload["cost_items"])
         assert _snapshot_raw(session_factory, run_id) == frozen_raw
     assert len({json.dumps(v, sort_keys=True) for v in seen.values()}) == 1, "Zahlen und Hash unveraendert"

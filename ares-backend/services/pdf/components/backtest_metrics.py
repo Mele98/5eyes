@@ -113,7 +113,7 @@ def backtest_notices(*, currency, resolution_used, strategy_fee_bps, fee_basis, 
                      return_basis_series, data_source_series=None, fee_source=None,
                      daily_price_provenance=None,
                      fee_deduction=None, benchmark_side_fee=None, comparison_equivalence=None,
-                     blocked=False, fee_schedule=False) -> list[dict]:
+                     blocked=False, fee_schedule=False, fee_version_notice=None) -> list[dict]:
     """Pflichthinweise der Backtest-Darstellung (Backtest-PDF und Depotcheck),
     Texte aus core/customer_terms.py (H-292 BT-07, H-306)."""
     fee = max(0, int(strategy_fee_bps or 0))
@@ -136,6 +136,7 @@ def backtest_notices(*, currency, resolution_used, strategy_fee_bps, fee_basis, 
         blocked=bool(blocked),
         **strategy_vat(fee, fee_deduction),
         fee_schedule=bool(fee_schedule),
+        fee_version_notice=fee_version_notice,  # PK-33b (A1197 F4)
     )
     # H-316: Gleichwertigkeit und Produktkosten wie API/App (core.fee_agreement).
     return with_side_fee_notices(notices, benchmark_side_fee, comparison_equivalence, bool(benchmark_present),

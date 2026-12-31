@@ -14,6 +14,7 @@ import math
 from numbers import Real
 from typing import Any, Iterable, Mapping
 
+from fastapi import HTTPException
 from sqlalchemy import text as _sql_text
 from sqlalchemy.orm import Session
 
@@ -29,10 +30,11 @@ from core.fee_agreement import (  # R-00c: eine MWST-Quelle fuer Kostenausweis u
     FEE_SCHEDULE_CURRENCY_MISMATCH,
     FORECAST_TRANSACTION_KEYS,
     FeeScheduleInvalid,
-    MANDATE_FEE_AGREEMENT_BY_ID_SQL,
     TENANT_VAT_SQL,
-    mandate_fee_agreement_record,
     normalize_fee_schedule,
+    mandate_agreements_blocked,
+    read_mandate_fee_agreement,
+    read_mandate_fee_agreements,
     recommendation_run_fee_origin,
     run_fee_origin_record_id,
     schedule_currency,
@@ -74,6 +76,16 @@ class CostDisclosureDomainError(ValueError):
 
 def _evidence_query(db: Session):
     return lambda sql, params: db.execute(_sql_text(sql), params).mappings().all()
+
+
+class _MandateFeeAgreementBlocked(HTTPException):
+    """PK-33b (A1197 F2): beschaedigte Fassung -> 409 wie Generate/Backtest
+    (gleicher Code und Text wie ``portfolio_engine_payload.MandateFeeAgreementIntegrityFailed``)."""
+
+    def __init__(self) -> None:
+        super().__init__(status_code=409, detail={
+            "reason_code": "MFA_INTEGRITY_FAILED",
+            "message": _terms.mandate_fee_agreement_message("MFA_INTEGRITY_FAILED")})
 
 
 # H285-17a: Nachweis-Gueltigkeit nach Kalendertag Europe/Zurich (wie die
@@ -578,12 +590,20 @@ def with_fee_origin_scope(payload: dict, run: Any, mandate_id: Any, db: Session 
         return payload
     record_id = run_fee_origin_record_id(getattr(run, "fee_origin_json", None))
     record = None
-    if record_id and db is not None:
-        record = mandate_fee_agreement_record(
-            db.execute(_sql_text(MANDATE_FEE_AGREEMENT_BY_ID_SQL), {"id": record_id}).mappings().first())
+    if db is not None:
+        # PK-33b: Datensatz samt Kundennachweis (eine Lesestelle im Blatt mit
+        # Engine und Backtest); eine beschaedigte Fassung sperrt (409, A1197 F2).
+        rows = _evidence_query(db)
+        if mandate_agreements_blocked(read_mandate_fee_agreements(rows, mandate_id)):
+            raise _MandateFeeAgreementBlocked()
+        record = read_mandate_fee_agreement(rows, record_id) if record_id else None
     origin = recommendation_run_fee_origin(run, mandate_id, record)
     payload["fee_origin"] = origin
     payload["scope_included"] = cost_scope_included(origin)
+    # PK-33b (A1197 F7): Verweis auf die Fassung, nur wenn der Lauf sie belegt.
+    reference = _terms.fee_agreement_version_reference(origin, record)
+    if reference:
+        payload["fee_agreement_reference"] = reference
     return payload
 
 

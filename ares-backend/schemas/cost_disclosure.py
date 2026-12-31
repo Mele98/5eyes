@@ -245,6 +245,9 @@ class CostDisclosureResponse(BaseModel):
     # (beim Lesen abgeleitet, nie Teil des eingefrorenen Nachweises).
     fee_origin: Optional[str] = None
     scope_included: Optional[str] = None
+    # PK-33b (A1197 F7): Verweis auf die Fassung der Gebuehrenvereinbarung des
+    # Laufs (core.customer_terms.fee_agreement_version_reference), sonst None.
+    fee_agreement_reference: Optional[str] = None
     source_run_status: Optional[str] = Field(
         None,
         description=(

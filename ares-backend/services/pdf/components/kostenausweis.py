@@ -180,10 +180,18 @@ def scope_included_text(data: dict | None) -> str:
     return str(text) if isinstance(text, str) and text.strip() else COST_SCOPE_INCLUDED
 
 
+def fee_agreement_reference_text(data: dict | None) -> str:
+    """PK-33b (A1197 F7): Verweis auf die Fassung (Serverfeld, sonst leer)."""
+    text = (data or {}).get("fee_agreement_reference") if isinstance(data, dict) else None
+    return str(text) if isinstance(text, str) and text.strip() else ""
+
+
 def _scope_note_xml(data: dict | None = None) -> str:
+    reference = fee_agreement_reference_text(data)
     return (
         f"<b>Umfang des Ausweises.</b> {_escape(scope_included_text(data))} "
-        f"{_escape(COST_SCOPE_NOT_CAPTURED)}"
+        + (f"{_escape(reference)} " if reference else "")
+        + f"{_escape(COST_SCOPE_NOT_CAPTURED)}"
     )
 
 

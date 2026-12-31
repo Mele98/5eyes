@@ -110,7 +110,16 @@ MANDATE_FEE_AGREEMENT_IMMUTABLE_COLUMNS = (
     "id", "content_sha256", "tenant_id", "mandate_id", "client_id", "version", "supersedes_id",
     "valid_from", "valid_until", "fee_model_json", "vat_treatment", "billing_frequency",
     "evidence_kind", "evidence_date", "evidence_reference", "evidence_document_sha256",
-    "created_by", "created_at",
+    "created_by", "created_at", "evidence_document_id",  # PK-33b
+)
+# PK-33b (A1197 F3, Alembic c3a7e5b9d2f4): der Entscheid ist in der DB erzwungen
+# -- offen ohne Entscheid, entschieden mit Entscheider, Zeitpunkt und Entscheid-
+# Pruefwert, freigegeben nie durch die erfassende Person; INSERT nur offen.
+MANDATE_FEE_AGREEMENT_DECISION_CHECK = (
+    "(status = 'pending_approval' AND decided_by IS NULL AND decided_at IS NULL AND decision_reason IS NULL "
+    "AND decision_sha256 IS NULL) OR (status <> 'pending_approval' AND decided_by IS NOT NULL "
+    "AND decided_at IS NOT NULL AND decision_sha256 IS NOT NULL "
+    "AND (status <> 'approved' OR decided_by <> created_by))"
 )
 
 
@@ -126,6 +135,7 @@ class MandateFeeAgreement(Base):
         CheckConstraint("evidence_kind IN ('signed_agreement','meeting_minutes')",
                         name="ck_mandate_fee_agreements_evidence"),
         CheckConstraint("valid_until IS NULL OR valid_until >= valid_from", name="ck_mandate_fee_agreements_validity"),
+        CheckConstraint(MANDATE_FEE_AGREEMENT_DECISION_CHECK, name="ck_mandate_fee_agreements_decision"),
         UniqueConstraint("mandate_id", "version", name="uq_mandate_fee_agreements_version"),
     )
 
@@ -145,7 +155,11 @@ class MandateFeeAgreement(Base):
     evidence_date = Column(String, nullable=False)
     evidence_reference = Column(String, nullable=False)
     evidence_document_sha256 = Column(String)
+    # PK-33b (A1197 F1): vom Kunden unterzeichnetes Archivdokument (Kundennachweis);
+    # der Pruefwert oben kommt dann aus den archivierten Bytes (serverseitig).
+    evidence_document_id = Column(String, ForeignKey("contract_documents.id"))
     content_sha256 = Column(String(64), nullable=False)
+    decision_sha256 = Column(String(64))  # PK-33b (A1197 F3): Pruefwert des Entscheids
     created_by = Column(String, ForeignKey("users.id"), nullable=False)
     created_at = Column(String, nullable=False)
     decided_by = Column(String, ForeignKey("users.id"))
@@ -161,6 +175,11 @@ MANDATE_FEE_AGREEMENT_SQLITE_TRIGGERS = (
     + " OR ".join(f"NEW.{c} IS NOT OLD.{c}" for c in MANDATE_FEE_AGREEMENT_IMMUTABLE_COLUMNS)
     + f" BEGIN SELECT RAISE(ABORT, '{MANDATE_FEE_AGREEMENT_IMMUTABLE_ERROR}'); END",
     f"CREATE TRIGGER IF NOT EXISTS trg_{_MFA}_no_delete BEFORE DELETE ON {_MFA} FOR EACH ROW "
+    f"BEGIN SELECT RAISE(ABORT, '{MANDATE_FEE_AGREEMENT_IMMUTABLE_ERROR}'); END",
+    # PK-33b (A1197 F3): nie als entschieden einfuegen.
+    f"CREATE TRIGGER IF NOT EXISTS trg_{_MFA}_insert_pending BEFORE INSERT ON {_MFA} FOR EACH ROW "
+    "WHEN NEW.status <> 'pending_approval' OR NEW.decided_by IS NOT NULL OR NEW.decided_at IS NOT NULL "
+    "OR NEW.decision_reason IS NOT NULL OR NEW.decision_sha256 IS NOT NULL "
     f"BEGIN SELECT RAISE(ABORT, '{MANDATE_FEE_AGREEMENT_IMMUTABLE_ERROR}'); END",
 )
 for _ddl in MANDATE_FEE_AGREEMENT_SQLITE_TRIGGERS:

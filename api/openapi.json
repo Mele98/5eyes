@@ -10307,6 +10307,17 @@
             "description": "Diskriminierter Nachweis-Status (COST-SNAPSHOT-BINDING-001): 'certified' = eingefrorener, an Lauf/Version/Hash gebundener Nachweis; 'preview' = Entwurf, live; 'legacy_unverified' = freigegebener Lauf ohne Snapshot, live; 'blocked' = Snapshot vorhanden, aber ungueltig (keine Zahlen, siehe `evidence_error`); 'pending' = keine Empfehlung/Kostenbasis.",
             "title": "Evidence Status"
           },
+          "fee_agreement_reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Agreement Reference"
+          },
           "fee_origin": {
             "anyOf": [
               {
@@ -47775,8 +47786,7 @@
                         "format": "date",
                         "type": "string"
                       },
-                      "document_sha256": {
-                        "pattern": "^[0-9a-f]{64}$",
+                      "document_id": {
                         "type": [
                           "string",
                           "null"
@@ -48186,6 +48196,26 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "reason": {
+                    "maxLength": 500,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -48214,7 +48244,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Offene Fassung zurückziehen",
+        "summary": "Offene Fassung zurückziehen (einreichende Person oder Firmen-Admin, mit Begründung)",
         "tags": [
           "Gebührenvereinbarung je Mandat"
         ]

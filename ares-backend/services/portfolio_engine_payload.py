@@ -123,6 +123,7 @@ from collections.abc import Mapping
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -132,12 +133,13 @@ from core.product_evidence import bound_rate_terms, bound_term
 from core.fee_agreement import TENANT_VAT_SQL, FeeAgreementInvalid, forecast_cost_basis, parse_fee_model_json, tenant_vat_from_row, tenant_vat_id
 from core.fee_agreement import STRATEGY_BASIS_RECORD_RUN, recommendation_run_fee_origin, strategy_cost_basis_origin  # fee6b/fee6d
 from core.fee_agreement import (  # PK-33: Gebuehrenvereinbarung je Mandat
-    FEE_ORIGIN_AGREED_MANDATE, FORECAST_COST_NET, MANDATE_AGREEMENT_SOURCE, MANDATE_AGREEMENT_VAT_CONFLICT,
-    MANDATE_FEE_AGREEMENT_BY_ID_SQL, MANDATE_FEE_AGREEMENTS_SQL, RUN_FEE_SOURCE_MANDATE, RUN_FEE_SOURCE_POLICY,
-    mandate_agreement_reference, mandate_agreement_vat_conflict, mandate_fee_agreement_record, policy_basis_origin,
+    FORECAST_COST_NET, MANDATE_AGREEMENT_INTEGRITY_FAILED, MANDATE_AGREEMENT_SOURCE,
+    MANDATE_AGREEMENT_VAT_CONFLICT, RUN_FEE_SOURCE_MANDATE, RUN_FEE_SOURCE_POLICY, mandate_agreement_origin,
+    mandate_agreement_reference, mandate_agreement_vat_conflict, policy_basis_origin,
     run_fee_origin_evidence, run_fee_origin_record_id, select_active_mandate_agreement, vat_status_and_rate,
+    fee_agreement_drift, mandate_agreements_blocked, read_mandate_fee_agreement, read_mandate_fee_agreements,
 )
-from core.customer_terms import mandate_fee_agreement_fallback_note  # PK-33
+from core.customer_terms import mandate_fee_agreement_fallback_note, mandate_fee_agreement_message  # PK-33
 from core.fee_schedule import effective_fee_bps
 from core import cost_impact as _cost_impact
 from models.mandates import Mandate
@@ -2058,20 +2060,20 @@ def strategy_basis_origin_for(db: Session, mandate_id: Any, policy_id: Any, basi
 # core.fee_agreement). Ohne freigegebene Vereinbarung bleibt alles bitgleich
 # wie vorher (Firmenvorgabe der Policy).
 # ---------------------------------------------------------------------------
+def _rows(db: Session):
+    """``rows(sql, params)`` der Session fuer die Leser im Blatt ``core.fee_agreement``."""
+    return lambda sql, params: db.execute(text(sql), params).mappings().all()
+
+
 def mandate_fee_agreement_records(db: Session, mandate_id: Any) -> list[dict]:
-    """Alle Fassungen des Mandats (Pruefwert je Datensatz neu gerechnet)."""
-    if not mandate_id:
-        return []
-    rows = db.execute(text(MANDATE_FEE_AGREEMENTS_SQL), {"m": str(mandate_id)}).mappings().all()
-    return [mandate_fee_agreement_record(row) for row in rows]
+    """Alle Fassungen des Mandats (Pruefwerte je Datensatz neu gerechnet,
+    Kundennachweis mit echten DB-Zeilen neu geprueft: PK-33b, A1197 F1)."""
+    return read_mandate_fee_agreements(_rows(db), mandate_id)
 
 
 def mandate_fee_agreement_by_id(db: Session, record_id: Any) -> dict | None:
     """Eine Fassung per Kennung (unter RLS nur im eigenen Mandanten)."""
-    if not record_id:
-        return None
-    row = db.execute(text(MANDATE_FEE_AGREEMENT_BY_ID_SQL), {"id": str(record_id)}).mappings().first()
-    return mandate_fee_agreement_record(row)
+    return read_mandate_fee_agreement(_rows(db), record_id)
 
 
 def run_fee_origin_for(db: Session, run: Any, mandate_id: Any) -> str:
@@ -2082,13 +2084,31 @@ def run_fee_origin_for(db: Session, run: Any, mandate_id: Any) -> str:
     return recommendation_run_fee_origin(run, mandate_id, record)
 
 
-def effective_mandate_fees(db: Session, mandate: Any, policy: Any, as_of: Any, vat: Any = None) -> dict:
+class MandateFeeAgreementIntegrityFailed(HTTPException):
+    """PK-33b (A1197 F2): eine Fassung der Gebuehrenvereinbarung des Mandats ist
+    beschaedigt. Generate, Backtest und Kostenbasis stoppen (409, fail-closed):
+    keine Gebuehr «gemäss Vereinbarung», kein stiller Rueckfall auf die
+    Firmenvorgabe."""
+
+    def __init__(self) -> None:
+        super().__init__(status_code=409, detail={
+            "reason_code": "MFA_INTEGRITY_FAILED", "message": mandate_fee_agreement_message("MFA_INTEGRITY_FAILED")})
+
+
+def effective_mandate_fees(db: Session, mandate: Any, policy: Any, as_of: Any, vat: Any = None, *,
+                           strict: bool = True) -> dict:
     """Konditionen am Stichtag ``as_of`` (date oder ISO): die freigegebene,
     gueltige Vereinbarung des Mandats (``record``), sonst die Firmenvorgabe der
     Policy mit dem Grund (``reason``). Eine Vereinbarung, deren MWST-Behandlung
-    nicht zur Firmeneinstellung passt, gilt nicht."""
+    nicht zur Firmeneinstellung passt, gilt nicht. PK-33b: ist eine Fassung
+    beschaedigt, stoppt ``strict`` mit ``MandateFeeAgreementIntegrityFailed``;
+    die Maske (``strict=False``) erhaelt ``fee_model_json`` None und den Grund."""
     day = as_of.isoformat() if hasattr(as_of, "isoformat") else str(as_of or "")[:10]
     record, reason = select_active_mandate_agreement(mandate_fee_agreement_records(db, getattr(mandate, "id", None)), day)
+    if reason == MANDATE_AGREEMENT_INTEGRITY_FAILED:
+        if strict:
+            raise MandateFeeAgreementIntegrityFailed()
+        return {"fee_model_json": None, "record": None, "reason": reason, "day": day}
     if record is not None:
         vat_status = vat_status_and_rate(vat if vat is not None else mandate_vat_setting(db, mandate))[0]
         if mandate_agreement_vat_conflict(record, vat_status):
@@ -2096,6 +2116,25 @@ def effective_mandate_fees(db: Session, mandate: Any, policy: Any, as_of: Any, v
     if record is not None:
         return {"fee_model_json": record["fee_model_json"], "record": record, "reason": "active", "day": day}
     return {"fee_model_json": getattr(policy, "fee_model_json", None), "record": None, "reason": reason, "day": day}
+
+
+def assert_mandate_fee_records_intact(db: Session, mandate_id: Any) -> None:
+    """PK-33b (A1197 F2): Backtest und Kostenausweis eines bestehenden Laufs
+    stoppen, wenn eine Fassung des Mandats beschaedigt ist (409)."""
+    if mandate_agreements_blocked(mandate_fee_agreement_records(db, mandate_id)):
+        raise MandateFeeAgreementIntegrityFailed()
+
+
+def run_fee_agreement_drift(db: Session, mandate: Any, run: Any, as_of: Any) -> str | None:
+    """PK-33b (A1197 F5): gilt am Stichtag eine ANDERE Fassung als die des Laufs?
+    (``core.fee_agreement.fee_agreement_drift``; die Freigabe-Frische ruft das
+    Blatt direkt mit derselben Lesestelle.)"""
+    if run is None or not getattr(mandate, "id", None):
+        return None
+    day = as_of.isoformat() if hasattr(as_of, "isoformat") else str(as_of or "")[:10]
+    vat_status = vat_status_and_rate(mandate_vat_setting(db, mandate))[0]
+    return fee_agreement_drift(mandate_fee_agreement_records(db, mandate.id),
+                               run_fee_origin_record_id(getattr(run, "fee_origin_json", None)), day, vat_status)
 
 
 def mandate_forecast_cost_basis(db: Session, mandate: Any, policy: Any, as_of: Any, *,
@@ -2106,7 +2145,7 @@ def mandate_forecast_cost_basis(db: Session, mandate: Any, policy: Any, as_of: A
     vat = mandate_vat_setting(db, mandate)
     fees = effective_mandate_fees(db, mandate, policy, as_of, vat)
     record = fees["record"]
-    origin = FEE_ORIGIN_AGREED_MANDATE if record is not None else policy_basis_origin(fees["fee_model_json"])
+    origin = mandate_agreement_origin(record) if record is not None else policy_basis_origin(fees["fee_model_json"])
     basis = forecast_cost_basis_for_wealth(fees["fee_model_json"], vat, origin, basis_rappen=basis_rappen,
                                            basis_currency=basis_currency)
     if record is not None and basis.get("status") == FORECAST_COST_NET:

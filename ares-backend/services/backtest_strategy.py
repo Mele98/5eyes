@@ -46,6 +46,7 @@ from core.backtest_relative import (  # H-314 W4-2: eine Rechenstelle (reines Bl
     compute_relative_metrics,
     standard_windows,
 )
+from core.customer_terms import backtest_fee_input_hint  # PK-33b (A1197 F7)
 from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
     ADVISOR_ACTION_MAINTAIN_DAILY,
     BACKTEST_DAILY_FALLBACK_TEXT,
@@ -83,6 +84,7 @@ from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
     incomplete_years_text,
     trading_calendar_missing_text,
     FEE_ORIGIN_AGREED_MANDATE,
+    FEE_ORIGIN_MANDATE_RECORDED,
     fund_cost_basis,
     series_cost_basis,
     FEE_ORIGIN_ASSUMED,
@@ -125,6 +127,7 @@ from models.mandates import Mandate
 from models.wealth import WealthPosition
 # H-292 BT-01: Datenquelle und Waehrungsumrechnung liegen in services.backtest_data;
 # die Namen bleiben hier importierbar (Aufrufer und Tests).
+from services.backtest_data import fee_version_notice  # PK-33b (A1197 F4)
 from services.backtest_data import (  # noqa: F401
     coverage_full_years,
     coverage_metrics_block_cause,
@@ -1616,6 +1619,7 @@ def _cost_context(
         benchmark_side_fee and benchmark_side_fee.get("vat_status") == SIDE_VAT_PLUS) else (FEE_VAT_NOT_APPLICABLE, None)
     vats = {"strategy": (vat_status, vat_rate), "benchmark": bench_vat}
     source = {FEE_ORIGIN_AGREED_MANDATE: "vereinbarung", FEE_ORIGIN_FIRM_POLICY: "firmenvereinbarung",
+              FEE_ORIGIN_MANDATE_RECORDED: "gebuehrenmodell_mandat",  # PK-33b
               FEE_ORIGIN_UNDOCUMENTED: "herkunft_nicht_dokumentiert", FEE_ORIGIN_ASSUMED: "eingabe"}
     return {
         "fee_basis": fee_basis,
@@ -1876,6 +1880,12 @@ def _run_strategy_backtest(
         cost_context["fee_schedule_not_applied"] = fee_schedule_blocked
     cost_context["fee_components"] = fee_components
     cost_context["fee_source"] = fee_source
+    # PK-33b (A1197 F4): eine Mandatsfassung wirkt rueckwirkend auf alle Jahre -- gesagt wird es.
+    _version_notice = fee_version_notice(db, mandate, getattr(ta, "id", None), fee_source)
+    if _version_notice:  # nur mit Mandatsfassung (ohne Vereinbarung bitgleich)
+        cost_context["fee_version_notice"] = _version_notice
+    if strategy_fee_bps is None and fee_basis == FEE_BASIS_AGREEMENT:  # PK-33b (A1197 F7): App-Felder 0 %
+        cost_context["strategy_fee_input_hint"] = backtest_fee_input_hint(cost_context["fee_origin"]["strategy"])
 
     # --- Daily-Modus (U-P19): persistierte tägliche Serie, sonst Fallback ---
     if requested_resolution == "daily":
@@ -3033,6 +3043,7 @@ def required_notices_for_result(result: Mapping[str, Any], *, currency: str) -> 
         daily_price_provenance=daily_price_provenance_for_result(result),
         blocked=bool(result.get("blocked")),
         fee_schedule=bool(result.get("fee_schedule")),  # H-324 P1-1 (b)
+        fee_version_notice=result.get("fee_version_notice"),  # PK-33b (A1197 F4)
     )
     return _with_side_fee_notices(notices, result, benchmark_present)
 

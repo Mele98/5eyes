@@ -74,6 +74,10 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from core.fx_freshness import freshness_cause
+from core.fee_agreement import (  # PK-33b (A1197 F5): Fassungswechsel beim Lesen
+    TENANT_VAT_SQL, fee_agreement_drift, read_mandate_fee_agreements, run_fee_origin_record_id, tenant_vat_from_row,
+    tenant_vat_id, vat_status_and_rate,
+)
 from core.advisory_envelope_codec import (
     CanonicalPayloadError,
     envelope_hash as compute_envelope_hash,
@@ -1059,6 +1063,12 @@ def pull_freshness(
         return ReasonCode.CCX_INPUT_STALE, f"product_evidence={evidence_defect.code}", []
     if bound_hashes.get(PRODUCT_EVIDENCE_BINDING_KIND) != run.product_evidence_hash:
         return ReasonCode.CCX_INPUT_STALE, f"product_evidence={ReasonCode.PRODUCT_EVIDENCE_HASH_MISMATCH.value}", []
+    # PK-33b (A1197 F5): ein zeitgesteuerter Fassungswechsel der Gebuehren-
+    # vereinbarung (oder ihr Ablauf, ihre Sperre) erzeugt keine DB-Mutation --
+    # beim Lesen gegen die am Stichtag geltende Fassung pruefen.
+    fee_drift = _fee_agreement_drift(db, mandate, run)
+    if fee_drift is not None:
+        return ReasonCode.CCX_INPUT_STALE, fee_drift, []
     current_parts = collect_dependency_parts(db, mandate=mandate, run=run, target_allocation=ta)
     # C-COMP-02 kann mehrere Produktnachweis-Kanten derselben Art besitzen.
     # Deshalb ist (Art, Objekt) der Schlüssel; ein Dict nur nach Art würde
@@ -1112,6 +1122,22 @@ def _product_evidence_state(db: Session, run: RecommendationRun):
         # H285-17a: Kalendertag Europe/Zurich derselben Uhr (utc_now) wie die Envelope-Metadaten.
         today=datetime.fromisoformat(utc_now().replace("Z", "+00:00")).astimezone(ZoneInfo("Europe/Zurich")).date().isoformat(),
     )
+
+
+def _fee_agreement_drift(db: Session, mandate: Any, run: RecommendationRun) -> str | None:
+    """PK-33b (A1197 F5): Fassung der Gebuehrenvereinbarung am Kalendertag
+    Europe/Zurich (dieselbe Uhr wie die Produktevidenz) gegen die des Laufs --
+    Lesestelle und Regel im Blatt ``core.fee_agreement``."""
+    mandate_id = getattr(mandate, "id", None)
+    if not mandate_id:
+        return None
+    rows = lambda sql, params: db.execute(text(sql), params).mappings().all()  # noqa: E731
+    vat_row = db.execute(text(TENANT_VAT_SQL), {"t": tenant_vat_id(getattr(mandate, "tenant_id", None))}).first()
+    vat_status = vat_status_and_rate(tenant_vat_from_row(vat_row) or {"liable": False})[0]
+    today = datetime.fromisoformat(utc_now().replace("Z", "+00:00")).astimezone(ZoneInfo("Europe/Zurich")).date()
+    return fee_agreement_drift(read_mandate_fee_agreements(rows, mandate_id),
+                               run_fee_origin_record_id(getattr(run, "fee_origin_json", None)), today.isoformat(),
+                               vat_status)
 
 
 def _freshness_reason(code: str) -> ReasonCode:

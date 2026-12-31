@@ -57,7 +57,7 @@ _BODY_SCHEMA = {
                      "properties": {"kind": {"type": "string", "enum": list(MANDATE_EVIDENCE_KINDS)},
                                     "date": {"type": "string", "format": "date"},
                                     "reference": {"type": "string", "maxLength": mfa.TEXT_MAX_CHARS},
-                                    "document_sha256": {**_TEXT, "pattern": "^[0-9a-f]{64}$"}}},
+                                    "document_id": _TEXT}},
         "supersedes_version": {"type": ["integer", "null"], "minimum": 1},
     },
 }
@@ -160,11 +160,14 @@ async def reject_agreement(mandate_id: str, agreement_id: str, request: Request,
     return _one(db, user, mandate, agreement_id)
 
 
-@router.post("/mandates/{mandate_id}/fee-agreements/{agreement_id}/withdraw",
-             summary="Offene Fassung zurückziehen")
-def withdraw_agreement(mandate_id: str, agreement_id: str, user: User = Depends(require_fee_agreement_writer),
-                       db: Session = Depends(get_db)) -> dict:
+@router.post("/mandates/{mandate_id}/fee-agreements/{agreement_id}/withdraw", openapi_extra=_REJECT_BODY,
+             summary="Offene Fassung zurückziehen (einreichende Person oder Firmen-Admin, mit Begründung)")
+async def withdraw_agreement(mandate_id: str, agreement_id: str, request: Request,
+                             user: User = Depends(require_fee_agreement_writer), db: Session = Depends(get_db)) -> dict:
     mandate = _mandate(mandate_id, db, user)
-    mfa.withdraw_agreement(db, user, mandate, agreement_id)
+    data = await _bounded_json(request)
+    if not isinstance(data, dict) or set(data) - {"reason"}:
+        raise mfa.MandateFeeAgreementError(422, "MFA_BODY_INVALID")
+    mfa.withdraw_agreement(db, user, mandate, agreement_id, data.get("reason"))
     db.commit()
     return _one(db, user, mandate, agreement_id)

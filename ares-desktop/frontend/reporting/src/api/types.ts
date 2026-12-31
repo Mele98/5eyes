@@ -1250,6 +1250,8 @@ export interface CostDisclosureData {
    * aelteren Payloads -> unbelegt. */
   fee_origin?: string | null;
   scope_included?: string | null;
+  /** PK-33b: Verweis auf die Fassung (core.customer_terms.fee_agreement_version_reference). */
+  fee_agreement_reference?: string | null;
 }
 
 /** C2-Wiring (2026-06-07): Stub-Type fuer engine_configuration.

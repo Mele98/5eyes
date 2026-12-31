@@ -123,7 +123,9 @@ def _create(env, body=None, mandate="own", who="adv"):
 def _act(env, aid, action, who="admin", mandate="own", **body):
     client = _as(env, who)
     url = f"/mandates/{env['mids'][mandate]}/fee-agreements/{aid}/{action}"
-    return client.post(url, json=body) if action == "reject" else client.post(url)
+    if action == "withdraw":  # PK-33b: Zurueckziehen begruendet
+        body = body or {"reason": "Fassung irrtuemlich erfasst"}
+    return client.post(url, json=body) if action in ("reject", "withdraw") else client.post(url)
 
 
 # --- 1. Ablauf: erfassen -> Vier-Augen-Freigabe -> aktiv -----------------------------------
@@ -159,7 +161,9 @@ def test_capture_then_four_eyes_approval_makes_it_active(env):
     assert ok.json()["status"] == "approved" and ok.json()["decided_by"] == "pk33-admin"
     listed = _as(env, "adv").get(f"/mandates/{env['mids']['own']}/fee-agreements").json()
     assert listed["active_version"] == 1
-    assert listed["status_text"] == "Am Stichtag 02.01.2027 gilt Fassung 1."
+    # PK-33b (A1197 F1): intern freigegeben, ohne Kundennachweis -- keine «Vereinbarung».
+    assert listed["status_text"] == "Am Stichtag 02.01.2027 gilt Fassung 1 (Kundenbestätigung ausstehend)."
+    assert listed["items"][0]["client_evidence_ok"] is False
     with env["sf"]() as s:
         actions = [r[0] for r in s.execute(text(
             "SELECT action FROM audit_log WHERE table_name = 'mandate_fee_agreements' ORDER BY created_at")).all()]
@@ -234,6 +238,8 @@ def test_pending_exists_is_409_and_withdraw_by_creator(env):
     "UPDATE mandate_fee_agreements SET valid_until = '2027-12-31' WHERE id = :id",
     "UPDATE mandate_fee_agreements SET status = 'withdrawn' WHERE id = :id",
     "UPDATE mandate_fee_agreements SET content_sha256 = 'x' WHERE id = :id",
+    "UPDATE mandate_fee_agreements SET decision_sha256 = 'x' WHERE id = :id",
+    "UPDATE mandate_fee_agreements SET evidence_document_id = 'x' WHERE id = :id",
     "DELETE FROM mandate_fee_agreements WHERE id = :id",
 ])
 def test_approved_agreement_is_immutable_in_the_database(env, sql):
@@ -259,13 +265,19 @@ def test_trigger_columns_match_the_migration():
 
     from models.mandates import MANDATE_FEE_AGREEMENT_IMMUTABLE_COLUMNS
 
-    path = pathlib.Path(__file__).resolve().parents[1] / "alembic" / "versions" / \
-        "b4e7d2a9c6f1_pk33_mandate_fee_agreements.py"
-    ns = runpy.run_path(str(path))
-    assert tuple(ns["IMMUTABLE_COLUMNS"]) == MANDATE_FEE_AGREEMENT_IMMUTABLE_COLUMNS
+    from models.mandates import MANDATE_FEE_AGREEMENT_DECISION_CHECK
+
+    versions = pathlib.Path(__file__).resolve().parents[1] / "alembic" / "versions"
+    ns = runpy.run_path(str(versions / "b4e7d2a9c6f1_pk33_mandate_fee_agreements.py"))
+    assert ns["down_revision"] == "e8f1c5a9d3b6"
+    # PK-33b: die Folgerevision fuehrt Spalten, Trigger und Entscheid-Regel nach.
+    nb = runpy.run_path(str(versions / "c3a7e5b9d2f4_pk33b_fee_agreement_evidence_decision.py"))
+    assert tuple(nb["IMMUTABLE_COLUMNS"]) == MANDATE_FEE_AGREEMENT_IMMUTABLE_COLUMNS
+    assert nb["DECISION_CHECK"] == MANDATE_FEE_AGREEMENT_DECISION_CHECK
+    assert nb["down_revision"] == "b4e7d2a9c6f1"
+    assert tuple(ns["IMMUTABLE_COLUMNS"]) + ("evidence_document_id",) == MANDATE_FEE_AGREEMENT_IMMUTABLE_COLUMNS
     assert set(MANDATE_FEE_AGREEMENT_IMMUTABLE_COLUMNS) == set(fa.MANDATE_AGREEMENT_CONTENT_FIELDS) | {
         "id", "content_sha256"}
-    assert ns["down_revision"] == "e8f1c5a9d3b6"
 
 
 # --- 3. Ungueltige Eingaben: 413 / 422 ------------------------------------------------------
@@ -307,7 +319,16 @@ INVALID = {
     "Gueltig bis vor ab": _with(valid_until="2026-12-31"),
     "Datum ungueltig": _with(valid_from="2027-02-30"),
     "Nachweis in der Zukunft": _with(evidence__date="2027-01-03"),
-    "Pruefwert falsch": _with(evidence__document_sha256="ABC"),
+    # PK-33b (A1197 F1/F4): kein eingetippter Pruefwert, Dokument muss gebunden
+    # sein, Gueltigkeit plausibel und nicht vor dem Nachweis.
+    "Pruefwert eingetippt": _with(evidence__document_sha256="a" * 64),
+    "Dokument unbekannt": _with(evidence__document_id="weg"),
+    "Protokoll mit Dokument": _with(evidence__kind="meeting_minutes", evidence__document_id="weg"),
+    "rueckdatiert": _with(valid_from="2026-12-19"),
+    "vor 2000": _with(valid_from="1999-12-31", evidence__date="1999-12-31"),
+    "ueber 10 Jahre": _with(valid_from="2037-01-03"),
+    "Ende ueber 10 Jahre": _with(valid_until="2037-01-03"),
+    "2099": _with(valid_from="2099-01-01"),
     "unbekanntes Feld": _with(contract_template="x"),
     "unvollstaendig": _with(fees={"management_fee_bps": "schedule"}),
     "Staffel auf Depotgebuehr": _with(fees={"custody_fee_bps": "schedule", "management_fee_bps": "0.50",
@@ -332,7 +353,7 @@ def test_invalid_input_is_422_and_nothing_is_written(env, name):
 
 
 def test_boundary_inputs_are_accepted_exactly(env):
-    body = _with(evidence__date="2027-01-02", evidence__document_sha256="a" * 64, valid_until="2027-01-01",
+    body = _with(evidence__date="2027-01-02", valid_from="2027-01-02", valid_until="2037-01-02",
                  schedule__tiers__1__rate_percent="100", evidence__reference="x" * 200)
     resp = _create(env, body)
     assert resp.status_code == 201, resp.text
@@ -346,11 +367,11 @@ def test_oversized_body_is_413(env):
 
 
 def test_overlap_is_422_and_a_change_is_a_new_version(env):
-    v1 = _create(env, _with(valid_from="2026-01-01")).json()
+    v1 = _create(env, _with(valid_from="2026-01-01", evidence__date="2025-12-20")).json()
     assert _act(env, v1["id"], "approve").status_code == 200
     overlap = _create(env, _with(valid_from="2027-03-01"))
     assert overlap.status_code == 422 and overlap.json()["detail"]["reason_code"] == "MFA_OVERLAP"
-    same_start = _create(env, _with(valid_from="2026-01-01", supersedes_version=1))
+    same_start = _create(env, _with(valid_from="2026-01-01", evidence__date="2025-12-20", supersedes_version=1))
     assert same_start.status_code == 422 and same_start.json()["detail"]["reason_code"] == "MFA_SUPERSEDES"
     v2 = _create(env, _with(valid_from="2027-03-01", supersedes_version=1,
                             schedule__tiers__1__rate_percent="0.70"))
@@ -378,7 +399,7 @@ def _routes(env, aid):
             ("get", f"/mandates/{m}/fee-agreements/{aid}", None),
             ("post", f"/mandates/{m}/fee-agreements/{aid}/approve", None),
             ("post", f"/mandates/{m}/fee-agreements/{aid}/reject", {"reason": "x"}),
-            ("post", f"/mandates/{m}/fee-agreements/{aid}/withdraw", None)]
+            ("post", f"/mandates/{m}/fee-agreements/{aid}/withdraw", {"reason": "x"})]
 
 
 @pytest.mark.parametrize("who", ["f_admin", "f_adv", "adv2"])
@@ -601,7 +622,12 @@ def test_run_origin_needs_the_approved_record_of_this_mandate(env):
                   {"id": row.id})
         s.commit()
         assert run_fee_origin_for(s, run(fields["fee_origin_json"]), m.id) == fa.FEE_ORIGIN_UNDOCUMENTED
-        assert mandate_run_fee_fields(s, m, _Policy(), STICHTAG)["fee_assumptions_json"] == POLICY_JSON
+        # PK-33b (A1197 F2): fail-closed statt stillem Rueckfall auf die Firmenvorgabe.
+        from services.portfolio_engine_payload import MandateFeeAgreementIntegrityFailed
+
+        with pytest.raises(MandateFeeAgreementIntegrityFailed) as blocked:
+            mandate_run_fee_fields(s, m, _Policy(), STICHTAG)
+        assert blocked.value.status_code == 409 and blocked.value.detail["reason_code"] == "MFA_INTEGRITY_FAILED"
 
 
 def test_strategy_basis_points_at_the_record_and_is_checked_on_read(env):
@@ -635,7 +661,8 @@ def test_texts_come_from_customer_terms_only():
     assert dict(terms["vat_treatments"]) == ct.MANDATE_FEE_VAT_LABELS
     assert set(ct.MANDATE_FEE_AGREEMENT_REASONS) == {fa.MANDATE_AGREEMENT_NONE, fa.MANDATE_AGREEMENT_NOT_YET_VALID,
                                                      fa.MANDATE_AGREEMENT_EXPIRED, fa.MANDATE_AGREEMENT_CONFLICT,
-                                                     fa.MANDATE_AGREEMENT_VAT_CONFLICT}
+                                                     fa.MANDATE_AGREEMENT_VAT_CONFLICT,
+                                                     fa.MANDATE_AGREEMENT_INTEGRITY_FAILED}
     for text_value in json.dumps(terms, ensure_ascii=False).split('"'):
         assert "ß" not in text_value and "Vertrag erstellen" not in text_value
     assert "erstellt keinen Vertrag" in ct.MANDATE_FEE_AGREEMENT_LABELS["intro"]

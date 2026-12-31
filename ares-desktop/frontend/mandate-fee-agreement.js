@@ -1,9 +1,5 @@
-// PK-33 (H-361): Gebuehrenvereinbarung des Mandats -- erfassen, Fassungen, Freigabe.
-// Eigenstaendiges Modul (Budget im Test tests/test_pk33_mandate_fee_agreement_frontend.py);
-// haengt sich an go('sd') (Stammdaten), ohne den Monolithen zu vergroessern.
-// Ares erstellt keinen Vertrag: erfasst werden die vereinbarten Konditionen als
-// Rechengrundlage, mit Nachweis. Alle Texte kommen vom Server
-// (GET /mandate-fee-agreements/terms, Quelle core.customer_terms); keine Rechnung hier.
+// PK-33(b): Gebuehrenvereinbarung des Mandats, haengt an go('sd').
+// Texte nur vom Server (core.customer_terms); keine Rechnung hier.
 (function(){
   'use strict';
   var TERMS=null;
@@ -44,15 +40,16 @@
       return h('button',{cls:'btn btn-sm',text:label,name:action,onclick:function(){decide(box,mandateId,it.id,action,needsReason);}});
     };
     if(it.may_approve){actions.push(act('approve',L('approve')));actions.push(act('reject',L('reject'),true));}
-    if(it.may_withdraw)actions.push(act('withdraw',L('withdraw')));
+    if(it.may_withdraw)actions.push(act('withdraw',L('withdraw'),true));
     return h('div',{cls:'card',style:'padding:10px;margin-top:8px'},[
       h('div',{style:'display:flex;justify-content:space-between;gap:8px'},[
         h('b',{text:L('version')+' '+it.version}),h('span',{name:'status-'+it.version,text:it.status_label})]),
       kv(L('valid_from'),it.valid_from_text),kv(L('valid_until'),it.valid_until_text),
       h('div',{style:'font-size:12px;margin:4px 0;white-space:pre'},[(it.fees&&it.fees.lines||[]).join('\n')]),
       kv(L('vat'),it.vat_label),kv(L('billing'),it.billing_label),
-      kv(L('evidence'),it.evidence_text),
-      kv(L('evidence_document_sha256'),it.evidence.document_sha256),
+      kv(L('evidence'),it.evidence_text),kv(L('client_evidence'),it.client_evidence_text),
+      kv(L('evidence_document_sha256'),it.evidence.document_sha256),kv(L('integrity'),it.integrity_text),
+      kv(L('schedule_notes'),(it.fees&&it.fees.notes||[]).join(' ')),
       kv(L('supersedes'),it.supersedes_version),
       kv(L('content_sha256'),it.content_sha256),
       kv(L('created'),it.created_text),
@@ -106,7 +103,7 @@
       h('b',{text:L('evidence')}),
       h('div',{style:'display:flex;gap:8px;flex-wrap:wrap'},[field(L('evidence_kind'),select('evidence_kind',pairs('evidence_kinds'),'signed_agreement')),
         field(L('evidence_date'),input('evidence_date','date')),field(L('evidence_reference'),input('evidence_reference')),
-        field(L('evidence_document_sha256'),input('evidence_sha'))]),
+        field(L('evidence_document'),select('evidence_document',[['',L('evidence_document_none')]].concat(data.evidence_documents||[]),''))]),
       h('div',{},[h('button',{cls:'btn-p',type:'button',name:'submit',text:L('submit'),onclick:function(){submit(box);}})])
     ]));
   }
@@ -122,7 +119,7 @@
     var body={valid_from:val(box,'valid_from'),valid_until:orNull(val(box,'valid_until')),fees:fees,
       vat_treatment:val(box,'vat'),billing_frequency:val(box,'billing'),
       evidence:{kind:val(box,'evidence_kind'),date:val(box,'evidence_date'),reference:val(box,'evidence_reference'),
-        document_sha256:orNull(val(box,'evidence_sha'))}};
+        document_id:orNull(val(box,'evidence_document'))}};
     var sup=val(box,'supersedes');if(sup)body.supersedes_version=Number(sup);
     if(usesSchedule){
       body.schedule={mode:val(box,'schedule_mode'),minimum_fee_chf:orNull(val(box,'minimum_fee')),flat_fee_chf:orNull(val(box,'flat_fee')),
@@ -160,12 +157,12 @@
       if(id!==mid())return;  // Mandat gewechselt
       var body=h('div',{cls:'cbody'},[
         h('div',{style:'font-size:12px;color:var(--n5);line-height:1.6',text:L('intro')}),
-        h('div',{name:'status',style:'font-size:13px;margin-top:8px;font-weight:600',text:data.status_text}),
+        h('div',{name:'status',style:'font-size:13px;margin-top:8px;font-weight:600'+(data.integrity_failed?';color:var(--red,#b42318)':''),text:data.status_text}),
         h('div',{name:'note',style:'font-size:12px;margin-top:6px'}),
         h('div',{style:'margin-top:10px'},[h('b',{text:L('versions')})]),
         data.items.length?null:h('div',{style:'font-size:12px;color:var(--n4)',text:L('none')})
       ].concat(data.items.map(function(it){return itemCard(box,it,id);})).concat([
-        data.items.some(function(it){return it.may_approve;})?field(L('reason'),input('decision-reason')):null,
+        data.items.some(function(it){return it.may_approve||it.may_withdraw;})?field(L('withdraw_reason'),input('decision-reason')):null,
         data.may_create?form(box,data):null
       ]));
       fill(box,[h('div',{cls:'chd'},[h('span',{cls:'cht',text:L('title')})]),body]);

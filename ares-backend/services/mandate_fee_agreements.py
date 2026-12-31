@@ -2,8 +2,13 @@
 
 Ares ist ein Rechner, kein Vertragsprodukt: erfasst werden die mit dem Kunden
 vereinbarten Konditionen als Rechengrundlage, mit Nachweis (Art, Datum,
-Ablage-Referenz, optional Pruefwert des Dokuments). Ares erstellt keinen
-Vertrag und keine Vorlage; die Felder sind generisch.
+Ablage-Referenz, optional ein vom Kunden unterzeichnetes Dokument im Archiv).
+Ares erstellt keinen Vertrag und keine Vorlage; die Felder sind generisch.
+
+PK-33b (A1197 F1): «gemäss Vereinbarung» nur mit gebundenem Kundennachweis
+(``services.client_signature_evidence``); Prüfwert des Dokuments rechnet der
+Server aus den archivierten Bytes, nie eine Eingabe. Ohne Nachweis rechnet
+Ares mit dem Mandatstarif und weist «Kundenbestätigung ausstehend» aus.
 
 Ablauf: Beraterin/Berater erfasst (Stand ``pending_approval``) -> eine zweite
 Person (Firmen-Admin) gibt frei oder lehnt ab; die erfassende Person oder der
@@ -33,6 +38,7 @@ from core import customer_terms as ct
 from core.db_integrity import raise_if_check_violation
 from core.fee_agreement import (
     FEE_FIELDS,
+    FEE_ORIGIN_AGREED_MANDATE,
     MANDATE_AGREEMENT_APPROVED,
     MANDATE_AGREEMENT_CONTENT_FIELDS,
     MANDATE_AGREEMENT_PENDING,
@@ -40,6 +46,9 @@ from core.fee_agreement import (
     MANDATE_AGREEMENT_WITHDRAWN,
     MANDATE_BILLING_FREQUENCIES,
     MANDATE_EVIDENCE_KINDS,
+    MANDATE_EVIDENCE_MINUTES,
+    MANDATE_EVIDENCE_SIGNED,
+    MANDATE_AGREEMENT_INTEGRITY_FAILED,
     MANDATE_VAT_TREATMENTS,
     NOT_APPLICABLE_KEY,
     SCHEDULE_APPLIES_TO,
@@ -52,6 +61,8 @@ from core.fee_agreement import (
     MANDATE_VAT_NONE,
     MANDATE_VAT_PLUS,
     mandate_agreement_content_sha256,
+    mandate_agreement_decision_sha256,
+    mandate_agreement_origin,
     mandate_agreement_vat_conflict,
     normalize_fee_agreement,
     parse_fee_model_json,
@@ -61,7 +72,9 @@ from database import new_uuid
 from models.mandates import Mandate, MandateFeeAgreement
 from models.snapshots import invalidate_mandate_dependents
 from models.users import User
+from core.fee_schedule import whole_mode_drops
 from services.audit import log as audit_log
+from services.client_signature_evidence import client_signed_document, client_signed_documents
 from services.auth import same_person, user_tenant_id
 from services.portfolio_engine_payload import (
     effective_mandate_fees, mandate_fee_agreement_records, mandate_vat_setting,
@@ -80,12 +93,20 @@ INPUT_FIELDS = ("valid_from", "valid_until", "fees", "schedule", "vat_treatment"
                 "evidence", "supersedes_version")
 SCHEDULE_INPUT_FIELDS = ("mode", "tiers", "minimum_fee_chf", "flat_fee_chf")
 TIER_INPUT_FIELDS = ("up_to_chf", "rate_percent")
-EVIDENCE_INPUT_FIELDS = ("kind", "date", "reference", "document_sha256")
+# PK-33b: statt eines eingetippten Pruefwerts die Kennung eines vom Kunden
+# unterzeichneten Archivdokuments (der Server rechnet den Pruefwert).
+EVIDENCE_INPUT_FIELDS = ("kind", "date", "reference", "document_id")
+# PK-33b (A1197 F4): Plausibilitaet der Gueltigkeit. Untergrenze 01.01.2000
+# (vor der Einfuehrung von Ares und vor jeder Datenreihe des Backtests gibt es
+# keine erfassbare Mandatsgebuehr; ein frueheres Datum ist ein Tippfehler),
+# Obergrenze heute + 10 Jahre (eine laengere Vorausfestlegung ist kein
+# praxisnaher Fall; 2099 war ein Tippfehler, der angenommen wurde).
+VALIDITY_EARLIEST = date(2000, 1, 1)
+VALIDITY_MAX_YEARS_AHEAD = 10
 FEE_LABELS = {key: label for key, _kind, label in FEE_FIELDS}
 _RATE_RE = re.compile(r"^(\d{1,3})(?:\.(\d{1,2}))?$")
 _AMOUNT_RE = re.compile(r"^(\d{1,13})(?:\.(\d{1,2}))?$")
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 _THOUSANDS = ("'", "\u2019")
 # Steuer-, Format- (u. a. Richtungs- und Nullbreitenzeichen), private und
 # Ersatzzeichen sowie Zeilen-/Absatztrenner sind in keinem Feld zulaessig.
@@ -267,10 +288,17 @@ def parse_agreement_input(data: Any, *, currency: str, on_day: date) -> dict[str
     evidence_date = parse_iso_day(evidence.get("date"), labels["evidence_date"], required=True)
     if evidence_date > on_day.isoformat():
         raise _invalid("MFA_EVIDENCE_FUTURE")
-    document_sha = clean_text(evidence.get("document_sha256"), labels["evidence_document_sha256"],
-                              required=False, max_chars=64)
-    if document_sha is not None and not _SHA_RE.match(document_sha):
-        raise _invalid("MFA_DOCUMENT_SHA", field=labels["evidence_document_sha256"])
+    latest = _years_ahead(on_day, VALIDITY_MAX_YEARS_AHEAD)
+    for key, value in (("valid_from", valid_from), ("valid_until", valid_until)):
+        if value is not None and not VALIDITY_EARLIEST.isoformat() <= value <= latest.isoformat():
+            raise _invalid("MFA_DATE_RANGE", field=labels[key], earliest=ct.swiss_date(VALIDITY_EARLIEST.isoformat()),
+                           latest=ct.swiss_date(latest.isoformat()))
+    if valid_from < evidence_date:
+        raise _invalid("MFA_BACKDATED", date=ct.swiss_date(evidence_date))
+    document_id = clean_text(evidence.get("document_id"), labels["evidence_document"], required=False, max_chars=64)
+    kind = _choice(evidence.get("kind"), MANDATE_EVIDENCE_KINDS, labels["evidence_kind"])
+    if document_id is not None and kind == MANDATE_EVIDENCE_MINUTES:
+        raise _invalid("MFA_EVIDENCE_MINUTES_DOCUMENT")
     supersedes = data.get("supersedes_version")
     if supersedes is not None and (isinstance(supersedes, bool) or not isinstance(supersedes, int) or supersedes < 1):
         raise _invalid("MFA_CHOICE", field=labels["supersedes"])
@@ -280,12 +308,37 @@ def parse_agreement_input(data: Any, *, currency: str, on_day: date) -> dict[str
         "fee_model_json": _fee_model(data.get("fees"), data.get("schedule"), currency),
         "vat_treatment": _choice(data.get("vat_treatment"), MANDATE_VAT_TREATMENTS, labels["vat"]),
         "billing_frequency": _choice(data.get("billing_frequency"), MANDATE_BILLING_FREQUENCIES, labels["billing"]),
-        "evidence_kind": _choice(evidence.get("kind"), MANDATE_EVIDENCE_KINDS, labels["evidence_kind"]),
+        "evidence_kind": kind,
         "evidence_date": evidence_date,
         "evidence_reference": clean_text(evidence.get("reference"), labels["evidence_reference"], required=True),
-        "evidence_document_sha256": document_sha,
+        "evidence_document_id": document_id,
+        "evidence_document_sha256": None,
         "supersedes_version": supersedes,
     }
+
+
+def _years_ahead(day: date, years: int) -> date:
+    try:
+        return day.replace(year=day.year + years)
+    except ValueError:  # 29. Februar
+        return day.replace(year=day.year + years, day=28)
+
+
+def bind_evidence_document(db: Session, mandate: Mandate, fields: dict[str, Any]) -> None:
+    """PK-33b (A1197 F1): das gewaehlte Dokument muss ein vom KUNDEN
+    unterzeichnetes, nicht geloeschtes Archivdokument dieses Mandats sein; der
+    Pruefwert kommt aus den archivierten Bytes (serverseitig), das Datum des
+    Nachweises ist das Datum der Kundenunterschrift."""
+    if fields.get("evidence_document_id") is None:
+        return
+    labels = ct.MANDATE_FEE_AGREEMENT_LABELS
+    doc = client_signed_document(db, mandate.id, fields["evidence_document_id"], verify_bytes=True)
+    if doc is None:
+        raise _invalid("MFA_EVIDENCE_DOCUMENT", field=labels["evidence_document"])
+    signed_day = str(doc["client_signed_at"])[:10]
+    if fields["evidence_date"] != signed_day:
+        raise _invalid("MFA_EVIDENCE_DATE_MISMATCH", date=ct.swiss_date(signed_day))
+    fields["evidence_document_sha256"] = doc["checksum_sha256"]
 
 
 def loads_body(raw: bytes) -> Any:
@@ -378,6 +431,7 @@ def create_agreement(db: Session, user: User, mandate: Mandate, data: Any) -> Ma
     assert_writer(user)
     currency = str(getattr(mandate, "base_currency", None) or "CHF").strip().upper() or "CHF"
     fields = parse_agreement_input(data, currency=currency, on_day=today())
+    bind_evidence_document(db, mandate, fields)
     records = mandate_fee_agreement_records(db, mandate.id)
     pending = [r for r in records if r.get("status") == MANDATE_AGREEMENT_PENDING]
     if pending:
@@ -397,7 +451,8 @@ def create_agreement(db: Session, user: User, mandate: Mandate, data: Any) -> Ma
         vat_treatment=fields["vat_treatment"], billing_frequency=fields["billing_frequency"],
         evidence_kind=fields["evidence_kind"], evidence_date=fields["evidence_date"],
         evidence_reference=fields["evidence_reference"],
-        evidence_document_sha256=fields["evidence_document_sha256"], created_by=user.id, created_at=_now(),
+        evidence_document_sha256=fields["evidence_document_sha256"],
+        evidence_document_id=fields["evidence_document_id"], created_by=user.id, created_at=_now(),
     )
     row.content_sha256 = mandate_agreement_content_sha256({c: getattr(row, c) for c in MANDATE_AGREEMENT_CONTENT_FIELDS})
     db.add(row)
@@ -428,11 +483,15 @@ def record_for(db: Session, mandate: Mandate, agreement_id: str) -> MandateFeeAg
 
 
 def _decide(db: Session, row: MandateFeeAgreement, user: User, status: str, reason: str | None) -> None:
-    """Bedingter Uebergang aus ``pending_approval``; verloren -> 409."""
+    """Bedingter Uebergang aus ``pending_approval``; verloren -> 409. PK-33b
+    (A1197 F3): der Entscheid traegt seinen Pruefwert (``decision_sha256``)."""
+    decision = {"id": row.id, "content_sha256": row.content_sha256, "status": status, "decided_by": user.id,
+                "decided_at": _now(), "decision_reason": reason}
     result = db.execute(
         update(MandateFeeAgreement)
         .where(MandateFeeAgreement.id == row.id, MandateFeeAgreement.status == MANDATE_AGREEMENT_PENDING)
-        .values(status=status, decided_by=user.id, decided_at=_now(), decision_reason=reason)
+        .values(status=status, decided_by=decision["decided_by"], decided_at=decision["decided_at"],
+                decision_reason=reason, decision_sha256=mandate_agreement_decision_sha256(decision))
         .execution_options(synchronize_session=False)
     )
     if result.rowcount != 1:
@@ -485,14 +544,24 @@ def reject_agreement(db: Session, user: User, mandate: Mandate, agreement_id: st
     return row
 
 
-def withdraw_agreement(db: Session, user: User, mandate: Mandate, agreement_id: str) -> MandateFeeAgreement:
+def may_withdraw(user: User, created_by: Any) -> bool:
+    """Zurueckziehen: nur die einreichende Person oder der Firmen-Admin (A1197
+    F6/M12: nie eine andere Beraterin mit Zugriff auf das Mandat)."""
+    return user.role != "super_admin" and (str(created_by) == str(user.id) or user.role in APPROVER_ROLES)
+
+
+def withdraw_agreement(db: Session, user: User, mandate: Mandate, agreement_id: str,
+                       reason: Any = None) -> MandateFeeAgreement:
     row = record_for(db, mandate, agreement_id)
     if user.role == "super_admin":
         raise MandateFeeAgreementError(403, "MFA_PLATFORM_ROLE")
-    if not (str(row.created_by) == str(user.id) or user.role == "admin"):
+    if not may_withdraw(user, row.created_by):
         raise MandateFeeAgreementError(403, "MFA_WITHDRAW_ROLE")
     _assert_pending(row)
-    _decide(db, row, user, MANDATE_AGREEMENT_WITHDRAWN, None)
+    text = clean_text(reason, ct.MANDATE_FEE_AGREEMENT_LABELS["reason"], required=False, max_chars=REASON_MAX_CHARS)
+    if text is None:
+        raise _invalid("MFA_WITHDRAW_REASON_REQUIRED")  # PK-33b: begruendet
+    _decide(db, row, user, MANDATE_AGREEMENT_WITHDRAWN, text)
     _audit(db, user, row, "WITHDRAW", f"version={row.version}")
     return row
 
@@ -546,6 +615,18 @@ def _fee_lines(rows: list[dict[str, Any]], schedule: Mapping[str, Any] | None) -
     return lines
 
 
+def _schedule_notes(agreement: Mapping[str, Any], schedule: Mapping[str, Any] | None) -> list[str]:
+    """PK-33b (A1197 F7): Hinweis auf jeden Gebuehrensprung an einer
+    Stufengrenze im Modus «ganzes Vermögen» (core.fee_schedule.whole_mode_drops,
+    derselbe Satz wie die Vorschau der Firmenvorgabe)."""
+    if not schedule:
+        return []
+    currency = schedule.get("currency") or "CHF"
+    return [ct.FEE_SCHEDULE_WHOLE_DROP_TEXT.format(limit=f"{currency} {chf_text(lim)}", at=f"{currency} {chf_text(at)}",
+                                                   above=f"{currency} {chf_text(above)}")
+            for lim, at, above in whole_mode_drops(schedule, agreement.get("rates") or {})]
+
+
 def fees_out(fee_model_json: Any) -> dict[str, Any]:
     """Gebuehren einer Fassung fuer die Anzeige (Texte vom Server)."""
     try:
@@ -563,7 +644,8 @@ def fees_out(fee_model_json: Any) -> dict[str, Any]:
             rows.append({"key": key, "label": label, "choice": FEE_CHOICE_NOT_APPLICABLE})
         elif schedule and schedule.get("applies_to") == key:
             rows.append({"key": key, "label": label, "choice": FEE_CHOICE_SCHEDULE})
-    out: dict[str, Any] = {"rows": rows, "schedule": None, "lines": _fee_lines(rows, schedule)}
+    out: dict[str, Any] = {"rows": rows, "schedule": None, "lines": _fee_lines(rows, schedule),
+                           "notes": _schedule_notes(agreement, schedule)}
     if schedule:
         out["schedule"] = {
             "applies_to": schedule["applies_to"], "currency": schedule.get("currency"), "mode": schedule["mode"],
@@ -613,9 +695,14 @@ def agreement_out(record: Mapping[str, Any], user: User, by_id: Mapping[str, Map
         "billing_label": ct.MANDATE_FEE_BILLING_LABELS[record["billing_frequency"]],
         "evidence": {"kind": record["evidence_kind"], "kind_label": ct.MANDATE_FEE_EVIDENCE_LABELS[record["evidence_kind"]],
                      "date": record["evidence_date"], "reference": record["evidence_reference"],
+                     "document_id": record.get("evidence_document_id"),
                      "document_sha256": record.get("evidence_document_sha256")},
+        "client_evidence_ok": bool(record.get("client_evidence_ok")),
+        "client_evidence_text": _client_evidence_text(record),
+        "intact": bool(record.get("intact")),
         "supersedes_version": int(supersedes["version"]) if supersedes else None,
         "content_sha256": record["content_sha256"], "content_ok": bool(record.get("content_ok")),
+        "integrity_text": None if record.get("intact") else ct.MANDATE_FEE_AGREEMENT_LABELS["integrity_failed"],
         "created_by": record["created_by"], "created_at": record["created_at"],
         "decided_by": record.get("decided_by"), "decided_at": record.get("decided_at"),
         "decision_reason": record.get("decision_reason"),
@@ -629,8 +716,25 @@ def agreement_out(record: Mapping[str, Any], user: User, by_id: Mapping[str, Map
         "decided_text": ", ".join((names.get(str(record["decided_by"]), str(record["decided_by"])),
                                    _local_stamp(record["decided_at"]))) if record.get("decided_by") else None,
         "may_approve": pending and user.role in APPROVER_ROLES and str(record["created_by"]) != str(user.id),
-        "may_withdraw": pending and (str(record["created_by"]) == str(user.id) or user.role == "admin"),
+        "may_withdraw": pending and may_withdraw(user, record["created_by"]),
     }
+
+
+def _client_evidence_text(record: Mapping[str, Any]) -> str:
+    labels = ct.MANDATE_FEE_AGREEMENT_LABELS
+    doc = record.get("client_evidence") if record.get("client_evidence_ok") else None
+    if not doc:
+        return labels["client_evidence_missing"]
+    return labels["client_evidence_ok"].format(date=ct.swiss_date(doc["client_signed_at"]),
+                                               document_type=doc["document_type"], title=doc["title"])
+
+
+def evidence_documents_out(db: Session, mandate: Mandate) -> list[list[str]]:
+    """Auswahl der Maske: vom Kunden unterzeichnete Archivdokumente des Mandats."""
+    labels = ct.MANDATE_FEE_AGREEMENT_LABELS
+    return [[doc["id"], labels["evidence_document_option"].format(
+        document_type=doc["document_type"], title=doc["title"], date=ct.swiss_date(doc["client_signed_at"]))]
+        for doc in client_signed_documents(db, mandate.id)]
 
 
 def list_out(db: Session, user: User, mandate: Mandate, policy: Any = None) -> dict[str, Any]:
@@ -639,18 +743,24 @@ def list_out(db: Session, user: User, mandate: Mandate, policy: Any = None) -> d
     by_id = {str(r["id"]): r for r in records}
     names = user_names(db, records)
     day = today()
-    fees = effective_mandate_fees(db, mandate, policy, day)
+    fees = effective_mandate_fees(db, mandate, policy, day, strict=False)
     labels = ct.MANDATE_FEE_AGREEMENT_LABELS
     active = fees["record"]
-    if active is not None:
-        status_text = labels["active_on"].format(date=ct.swiss_date(day.isoformat()), version=active["version"])
+    integrity_failed = fees["reason"] == MANDATE_AGREEMENT_INTEGRITY_FAILED
+    if integrity_failed:
+        status_text = labels["inactive_integrity"].format(date=ct.swiss_date(day.isoformat()))
+    elif active is not None:
+        key = "active_on" if mandate_agreement_origin(active) == FEE_ORIGIN_AGREED_MANDATE else "active_on_recorded"
+        status_text = labels[key].format(date=ct.swiss_date(day.isoformat()), version=active["version"])
     else:
         status_text = labels["inactive_on"].format(date=ct.swiss_date(day.isoformat()),
                                                    reason=ct.MANDATE_FEE_AGREEMENT_REASONS[fees["reason"]])
     return {
         "items": [agreement_out(r, user, by_id, names) for r in reversed(records)],
         "stichtag": day.isoformat(), "active_version": int(active["version"]) if active else None,
-        "active_reason": fees["reason"],
+        "active_reason": fees["reason"], "integrity_failed": integrity_failed,
+        "active_client_evidence_ok": bool(active and active.get("client_evidence_ok")),
+        "evidence_documents": evidence_documents_out(db, mandate),
         "status_text": status_text, "currency": str(getattr(mandate, "base_currency", None) or "CHF"),
         "may_create": user.role in WRITE_ROLES,
         "vat_default": firm_vat_treatment(db, mandate),
