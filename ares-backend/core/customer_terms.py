@@ -1747,12 +1747,26 @@ def trading_calendar_maintenance_notice(status) -> str | None:
         year = int(status["next_year"])
         due_items = [(year, None, bool(status.get("overdue")))]
     else:
-        due_items = [(int(per_venue[v]["next_year"]), per_venue[v].get("label"), bool(per_venue[v]["overdue"]))
-                     for v in due]
+        due_items = []
+        for v in due:
+            if per_venue[v].get("confirmation_due", True):
+                due_items.append((int(per_venue[v]["next_year"]), per_venue[v].get("label"),
+                                  bool(per_venue[v]["overdue"]), False))
+            # C-H357-06: bestaetigtes Jahr unter Aenderungsvorbehalt der Boerse.
+            due_items += [(int(r["year"]), per_venue[v].get("label"), bool(r["overdue"]), True)
+                          for r in per_venue[v].get("recheck_years") or ()]
     parts = []
-    for year, label, overdue in due_items:
+    for year, label, overdue, recheck in due_items:
         name = f"Handelskalender {year}" + (f" ({label})" if label else "")
-        if overdue:
+        if recheck:
+            parts.append(
+                f"{name} nicht erneut abgeglichen: Die Börse behält sich Änderungen vor; gemäss "
+                "Jahrespflege-Checkliste gegen den veröffentlichten Jahreskalender prüfen und ausliefern."
+                if overdue else
+                f"{name} erneut abgleichen: Die Börse behält sich Änderungen vor; vor dem ersten Einsatz "
+                f"{year} bis 31.12.{year - 1} gegen den veröffentlichten Jahreskalender prüfen und ausliefern."
+            )
+        elif overdue:
             parts.append(
                 f"{name} nicht bestätigt: Backtests werten {year} als Teiljahr, bis der Kalender "
                 "gemäss Jahrespflege-Checkliste bestätigt und ausgeliefert ist."

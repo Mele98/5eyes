@@ -298,4 +298,3 @@ def export_series(series_id: str, user: User = Depends(require_firm_admin),
     return Response(data, media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="nav-{series.id}.csv"',
                              "X-Series-State": series.state_sha256})
-

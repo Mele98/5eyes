@@ -148,8 +148,9 @@ def test_special_trading_days_are_sessions():
 
 
 def test_nyse_independence_day_2028_is_july_4():
-    """Die NYSE-Tabelle nennt «Tuesday, July 5» 2028 -- Datum und Wochentag
-    widersprechen sich (5.7.2028 ist ein Mittwoch). Belegt ist der 4.7.2028:
+    """Die Textextraktion des Abrufs vom 30.12.2026 ergab «Tuesday, July 5»
+    2028; die Seite zeigt «Tuesday, July 4» mit Fussnote 5 (historische
+    Extraktion, C-H357-06, kein Quellenfehler). Belegt ist der 4.7.2028:
     Wochentag der Tabelle, Fruehschluss am Montag 3.7.2028 (Fussnote 5) und
     NYSE Rule 7.2 (Independence Day, keine Verschiebung an einem Dienstag)."""
     from services.trading_calendar import is_trading_day
@@ -180,7 +181,7 @@ def _reach_overdue(today):
 
 @pytest.mark.parametrize("today,due", [
     (date(2026, 12, 30), []), (date(2027, 1, 4), []), (date(2027, 9, 30), []),
-    (date(2027, 10, 1), ["XSWX"]), (date(2028, 9, 30), ["XSWX"]),
+    (date(2027, 10, 1), ["XSWX", "XETR"]), (date(2028, 9, 30), ["XSWX", "XETR"]),  # C-H357-06: Xetra 2028 erneut
     (date(2028, 10, 1), ["XNYS", "XSWX", "XLON", "XETR"]),
 ])
 def test_reach_watchdog_on_frozen_dates(today, due):

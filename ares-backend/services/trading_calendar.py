@@ -89,6 +89,18 @@ CALENDAR_YEAR_SOURCES: dict[tuple[str, int], str] = {
 # muss das Folgejahr bestaetigt werden (Hinweis in der Administration und
 # Waechtertest tests/test_h359_kalender_2027_2028.py).
 CALENDAR_MAINTENANCE_LEAD = (10, 1)
+# C-H357-06 (Codex H-357, 30.12.): bestaetigte Jahre unter Aenderungsvorbehalt
+# der Boerse. Vor dem ersten Einsatz des Jahres (ab dem Pflege-Vorlauf des
+# Vorjahres, spaetestens bis 31.12. des Vorjahres) erneut gegen den
+# veroeffentlichten Jahreskalender abgleichen; faellig wird das in
+# ``calendar_maintenance_status`` (Hinweis in der Administration, Waechter),
+# nicht erst bei der Pflege des Folgejahres. Nach dem Abgleich wird der Eintrag
+# entfernt (Fundstelle in ``CALENDAR_YEAR_SOURCES`` nachfuehren). Die Reichweite
+# aendert sich dadurch nicht.
+CALENDAR_RECHECK_BEFORE_USE: dict[tuple[str, int], str] = {
+    (VENUE_XETRA, 2028): "Deutsche Boerse: «Changes for future years are not excluded» (Tabelle «Non-trading "
+                         "days» 2027-2033); vor dem ersten Einsatz 2028 gegen den «Trading Calendar 2028» pruefen",
+}
 # H-341 P2-F: Klartext je Platz fuer Meldungen in Administration und Beratung
 # (nie der MIC-Code im Text).
 VENUE_LABELS = {VENUE_NYSE: "New Yorker Börse", VENUE_SIX: "SIX Swiss Exchange",
@@ -487,7 +499,10 @@ def calendar_maintenance_status(today: Date) -> dict:
     bestaetigt werden (Checkliste docs/HANDELSKALENDER_JAHRESPFLEGE.md);
     ``overdue``: das Folgejahr hat begonnen und ist noch nicht bestaetigt (es
     zaehlt bis dahin als Teiljahr, neue Tageskurse sind nicht belegt). Gesamt
-    gilt der frueheste Platz; ``due_venues`` nennt die faelligen Plaetze."""
+    gilt der frueheste Platz; ``due_venues`` nennt die faelligen Plaetze.
+    ``recheck_years`` (C-H357-06): bestaetigte Jahre unter Aenderungsvorbehalt
+    (``CALENDAR_RECHECK_BEFORE_USE``), faellig ab dem 1.10. des Vorjahres,
+    ``overdue`` ab Beginn des Jahres selbst."""
     month, day = CALENDAR_MAINTENANCE_LEAD
     venues = {}
     for venue in VENUES:
@@ -498,14 +513,21 @@ def calendar_maintenance_status(today: Date) -> dict:
             "next_year": confirmed + 1,
             "confirmation_due": today >= Date(confirmed, month, day),
             "overdue": today.year > confirmed,
+            # C-H357-06: erneuter Abgleich eines bestaetigten Jahres unter Vorbehalt.
+            "recheck_years": [
+                {"year": year, "due_from": Date(year - 1, month, day).isoformat(), "overdue": today.year >= year}
+                for (v, year) in sorted(CALENDAR_RECHECK_BEFORE_USE)
+                if v == venue and today >= Date(year - 1, month, day)
+            ],
         }
     confirmed = CALENDAR_CONFIRMED_THROUGH_YEAR
+    due_venues = [v for v in VENUES if venues[v]["confirmation_due"] or venues[v]["recheck_years"]]
     return {
         "calendar_version": TRADING_CALENDAR_VERSION,
         "confirmed_through_year": confirmed,
         "next_year": confirmed + 1,
-        "confirmation_due": today >= Date(confirmed, month, day),
+        "confirmation_due": today >= Date(confirmed, month, day) or bool(due_venues),
         "overdue": today.year > confirmed,
-        "due_venues": [v for v in VENUES if venues[v]["confirmation_due"]],
+        "due_venues": due_venues,
         "venues": venues,
     }

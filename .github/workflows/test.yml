@@ -522,7 +522,9 @@ jobs:
       # aufsetzen (nicht mit develop, solange develop weit hinter dem
       # Integrationsstand liegt). Existiert der Zweig nicht, ist die Basis
       # nicht bestimmbar -> rot. Wechsel des Integrationszweigs = Review
-      # dieser Zeile (CODEOWNERS /.github/).
+      # dieser Zeile (CODEOWNERS /.github/) UND von base_policy in
+      # scripts/wallclock/runner_classes.json (C-H357-08: Ziel und Anker
+      # freigegeben, Merge-Base je Lauf im Beleg, sonst rot).
       - name: Paired base/head measurement
         env:
           ARES_SENTINEL_TARGET: tester/2026-12-27a
@@ -543,6 +545,8 @@ jobs:
           lines = ["### Foundation-Sentinel (gepaart)", "",
                    f"- Runnerklasse: `{ev['runner']['class_id']}`",
                    f"- Basis `{ev['base_sha']}` ({ev['base_resolution']}), Kopf `{ev['head_sha']}`",
+                   f"- Ziel `{ev['target']}` @ `{ev.get('target_sha')}`, Basispruefung: {(ev.get('base_check') or {}).get('ok')} "
+                   f"(Anker `{(ev.get('base_check') or {}).get('approved_anchor_sha')}`)",
                    f"- Quotienten Kopf/Basis: {r['ratios']} -> Median {r['median_ratio']} (max {r['max_median_ratio']})",
                    f"- Kopf ms: {r['head_ms']} -> Median {r['median_head_ms']} (Klassengrenze {r['abs_limit_ms']})",
                    f"- Basis ms: {r['base_ms']}",

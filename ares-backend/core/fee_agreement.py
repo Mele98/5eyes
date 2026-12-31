@@ -822,7 +822,8 @@ def run_fee_origin_evidence(kind: str, source_id: Any, fee_model_json: Any, *, v
     """Beleg zum Schreiben des Laufs (kanonisches JSON); ohne gueltige
     Vereinbarung oder Kennung None (der Lauf bleibt «nicht dokumentiert»)."""
     sha = agreement_record_sha256(fee_model_json)
-    if kind not in (RUN_FEE_SOURCE_POLICY, RUN_FEE_SOURCE_MANDATE) or not sha or not str(source_id or ""):
+    if kind not in (RUN_FEE_SOURCE_POLICY, RUN_FEE_SOURCE_MANDATE) or not sha or not canonical_record_id(source_id) \
+            or not _evidence_version_ok(version) or (kind == RUN_FEE_SOURCE_MANDATE and not canonical_record_id(mandate_id)):  # C-H357-05
         return None
     body = {"v": RUN_FEE_ORIGIN_VERSION, "kind": kind, "id": str(source_id), "fee_agreement_sha256": sha}
     if version is not None:
@@ -848,8 +849,7 @@ def run_fee_origin(evidence_json: Any, fee_model_json: Any, *, run_mandate_id: A
         # Gebuehrenordnung der Policy DES LAUFS -- der Datensatz ist die
         # Firmenvorgabe selbst.
         return FEE_ORIGIN_FIRM_POLICY if str(run_policy_id or "") else FEE_ORIGIN_UNDOCUMENTED
-    if not isinstance(ev, Mapping) or ev.get("v") != RUN_FEE_ORIGIN_VERSION \
-            or ev.get("fee_agreement_sha256") != sha or not str(ev.get("id") or ""):
+    if not run_fee_origin_evidence_ok(evidence_json, ev, sha):  # C-H357-05: Form, Typen, Kennungen exakt
         return FEE_ORIGIN_UNDOCUMENTED
     mandate = str(mandate_id or "")
     if ev.get("kind") == RUN_FEE_SOURCE_MANDATE:
@@ -877,6 +877,65 @@ def with_strategy_basis_origin(basis: Any, origin: str) -> dict[str, Any]:
     if out.get("status") == FORECAST_COST_NET:
         out["fee_origin"] = origin
     return out
+
+
+# C-H357-05 (Codex H-357, 30.12.): Form des Laufbelegs exakt. Leser und
+# Schreiber verlangen kanonische, nichtleere Kennungen (keine Leer-, Steuer-
+# oder Formatzeichen, kein Rand) und den exakten Typ der Fassung (``int``,
+# nie ``true``/``1.0``/``"1"``); der gespeicherte Text muss genau die
+# kanonische Serialisierung sein (keine doppelten Schluessel, keine
+# Zusatzfelder). Die Bindung an den tatsaechlichen Datensatz (Kennung,
+# Mandat, Fassung, Pruefwert) prueft fuer Mandatsbelege der Leser der
+# Mandatsvereinbarung (PK-33); ohne gueltige Form ist der Lauf «Herkunft
+# nicht dokumentiert».
+RUN_FEE_ORIGIN_KEYS = frozenset({"v", "kind", "id", "fee_agreement_sha256", "version", "mandate_id",
+                                 "record_sha256"})
+_RECORD_ID_MAX_LEN = 128
+
+
+def canonical_record_id(value: Any) -> str | None:
+    """Kennung eines Datensatzes in kanonischer Form, sonst None: Text, 1 bis
+    128 Zeichen, nur druckbare Zeichen ohne Leerraum (U+0020, Tab, NBSP,
+    Nullbreite und andere Format-/Steuerzeichen sind ausgeschlossen)."""
+    if not isinstance(value, str) or not 0 < len(value) <= _RECORD_ID_MAX_LEN:
+        return None
+    if not value.isprintable() or any(ch.isspace() for ch in value):
+        return None
+    return value
+
+
+def _evidence_version_ok(version: Any) -> bool:
+    """Fassung fehlt oder ist eine echte Ganzzahl >= 1 (``bool`` ist keine)."""
+    return version is None or (type(version) is int and version >= 1)
+
+
+def _is_hex64(value: Any) -> bool:
+    return isinstance(value, str) and len(value) == 64 and all(ch in "0123456789abcdef" for ch in value)
+
+
+def run_fee_origin_evidence_ok(evidence_json: Any, ev: Any, sha: Any) -> bool:
+    """Ist ``ev`` (gelesen aus ``evidence_json``) ein formal gueltiger
+    Laufbeleg fuer die Vereinbarung ``sha``? Exakte Fassung (``int`` 1),
+    bekannte Art, kanonische Kennungen, Pruefwerte 64 Hexzeichen, keine
+    fremden Felder, Text = kanonische Serialisierung."""
+    if not isinstance(ev, dict) or not isinstance(evidence_json, str) or not set(ev) <= RUN_FEE_ORIGIN_KEYS:
+        return False
+    v = ev.get("v")
+    if type(v) is not int or v != RUN_FEE_ORIGIN_VERSION:
+        return False
+    kind = ev.get("kind")
+    if kind not in (RUN_FEE_SOURCE_POLICY, RUN_FEE_SOURCE_MANDATE) or canonical_record_id(ev.get("id")) is None:
+        return False
+    if not _is_hex64(sha) or ev.get("fee_agreement_sha256") != sha or not _evidence_version_ok(ev.get("version")):
+        return False
+    if kind == RUN_FEE_SOURCE_MANDATE:
+        if canonical_record_id(ev.get("mandate_id")) is None:
+            return False
+    elif "mandate_id" in ev or "record_sha256" in ev:
+        return False
+    if "record_sha256" in ev and not _is_hex64(ev["record_sha256"]):
+        return False
+    return json.dumps(ev, sort_keys=True, separators=(",", ":"), ensure_ascii=True) == evidence_json
 
 
 def _schedule_proxy_note(block: Mapping[str, Any] | None) -> str:
