@@ -3922,7 +3922,7 @@ async function btRunBacktest(){
         }
       } else {
         var v = btReadBenchmarkPctInputs();
-        // Inputs sind % (0..100). Backend will bps (0..10000) => *100.
+        // % (0..100) -> bps (0..10000): *100
         qs.push('benchmark_equities_bps=' + (v.eq * 100));
         qs.push('benchmark_bonds_bps=' + (v.bd * 100));
         qs.push('benchmark_real_estate_bps=' + (v.re * 100));
@@ -3943,7 +3943,7 @@ async function btRunBacktest(){
     if(statusEl){ statusEl.style.display='none'; }
     if(contentEl) contentEl.style.display='';
   } catch(e){
-    if(statusEl){
+    btFeeInputHint(null); if(statusEl){
       statusEl.textContent = '⚠ ' + (e && (e.detail||e.message) || 'Backtest fehlgeschlagen');
       statusEl.style.color = 'var(--neg)';
     }

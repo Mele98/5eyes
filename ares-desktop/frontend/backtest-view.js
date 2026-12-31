@@ -14,7 +14,8 @@ function btStartMeta(data){
   if(btIsIndex(data)) return 'Startwert: <b>Index = 100</b> (kein Beratungsvermögen ermittelbar, ohne Betrag)';
   return 'Startkapital: <b>' + escapeHtml(btFormatValue(data.initial_value_rappen, data)) + '</b>';
 }
-// PK-33b (A1197 F7): Gebuehrenfelder 0 % = Kostenbasis (Text vom Server).
+// PK-33b (A1197 F7): Gebuehrenfelder 0 % = Kostenbasis (Text vom Server); bei
+// einem Fehler (ares-main-12.js, catch) geleert.
 function btFeeInputHint(data){
   var el = document.getElementById('bt-fee-strategy-sum');
   if(el && typeof btReadFeeBps === 'function' && !btReadFeeBps().strategy) el.textContent = (data && data.strategy_fee_input_hint) || '';
