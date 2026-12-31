@@ -103,7 +103,7 @@ from datetime import date
 from typing import TYPE_CHECKING
 
 from core.bucket_apportionment import apportion_rappen, apportion_weights_bps, outside_band
-from services.valuation_clock import valuation_date
+from services.valuation_clock import parse_valuation_date, valuation_date
 from services.cashflow_timeline import (
     recurring_occurrence_series,
     required_calendar_buckets,
@@ -1175,6 +1175,9 @@ def build_deterministic_projection(
         "base_target": base_paths["target"],
         "base_total_target": base_paths["total_target"],
     })
+    # zb31: Spaltenachse der Pfade (Spalte t = Ende Kalenderjahr start_year+t-1),
+    # als Attribut, nicht als Schluessel (kein Payload-/Hash-Feld).
+    scope_projection.start_year, scope_projection.horizon_years = int(start_year), int(horizon_years)
     inflation_series_bps = _inflation_path_series(cma, horizon_years, start_year)
     return {
         "horizon_years": horizon_years,
@@ -1214,6 +1217,29 @@ class DeterministicGoalScopeProjection(dict):
     ``target`` / ``total_target`` (Pfad je Scope), ``target_ex_reserve`` (SOLL-
     Pfad je Scope ohne Reservekonto, A-10), ``base_target`` /
     ``base_total_target`` (ohne Zielabfluesse)."""
+
+    start_year: int | None = None
+    horizon_years: int | None = None
+
+    def goal_column(self, goal, fallback: int) -> int:
+        """Pfadspalte, an der ein DATIERTES Ziel (ohne wiederkehrenden Strom)
+        gemessen wird: die Kalenderjahr-Spalte seines Zieldatums wie in der
+        Pfadsimulation (``_year_index_for_goal``) und im Solver.
+
+        zb31 (Jahreswechsel 31.12.2026): vorher las die deterministische
+        Zielanalyse die Spalte ``_goal_projection_years`` -- ein Jahrestag-Mass
+        (ADR-1a), auf einer Kalenderjahr-Achse (ADR-2). Liegt Monat/Tag des
+        Zieldatums auf oder vor dem Stichtag (z. B. Ziel 31.12.2035, Stichtag
+        31.12.2026: 9 statt 10), wurde das Ziel ein Jahr zu frueh bewertet und
+        widersprach der Zielerreichung des Faechers. Jenseits des Pfads bleibt
+        die Spalte unbegrenzt (``value`` liefert dann None, Formel-Rueckfall wie
+        bisher). Wiederkehrende/undatierte Ziele: unveraendert ``fallback``."""
+        if self.start_year is None or _is_recurring_outflow_goal(goal):
+            return int(fallback)
+        anchor = parse_valuation_date(getattr(goal, "target_date", None))
+        if anchor is None:
+            return int(fallback)
+        return max(1, int(anchor.year) - int(self.start_year) + 1)
 
     def value(self, goal, column: int, *, total: bool = False) -> int | None:
         """Wert des Ziels auf seinem Scope in Spalte ``column``: Pfad nach
