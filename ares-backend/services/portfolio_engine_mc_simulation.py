@@ -1262,6 +1262,22 @@ class DeterministicGoalScopeProjection(dict):
         own = sum(int(v) for c, v in ((entry or {}).get("own_by_column") or {}).items() if c <= int(column))
         return int(series[int(column)]) + own
 
+    def stream_result(self, goal) -> dict | None:
+        """zielwk: Zahlungsstrom auf dem deterministischen Scope-Pfad nach
+        DERSELBEN Definition wie Faecher (``_goal_scope_success``) und Solver
+        (``goal_attribution.goal_shortfall_per_path``): erfuellt, wenn JEDE
+        Zahlung bis zur letzten Faelligkeit im Pfad gedeckt ist; bezahlt = bei
+        Faelligkeit bezahlte Summe, Bezug = Summe aller Zahlungen im Pfad;
+        Messspalte = letzte Faelligkeit (``_year_index_for_goal``). Vorher las
+        die Zielanalyse den Pfad VOR der ersten Faelligkeit gegen einen
+        Jahresbetrag. None ohne Faelligkeit im Pfad (Formel-Rueckfall)."""
+        entry = self["plan"].get(str(getattr(goal, "id", "")))
+        if not _is_recurring_outflow_goal(goal) or not entry or not entry.get("due_columns"):
+            return None
+        single = [[[int(value)] for value in series] for series in self["target_ex_reserve"]]
+        result = _goal_scope_success(entry, single)
+        return None if result is None else {**result, "column": int(entry["due_columns"][-1])}
+
 
 def _monte_carlo_simulations(simulation_prefs: dict | None) -> int:
     # Lazy Import (Zirkular-Import-Haertung, siehe Modul-Docstring).

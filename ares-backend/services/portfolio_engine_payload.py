@@ -138,7 +138,7 @@ from models.review import Product, ProductUniverseEntry, RecommendationRun
 from models.wealth import Goal, WealthPosition
 from core import external_holdings_rule as _external_rule
 from services.calendar_horizon import calendar_years_until
-from services.cashflow_timeline import future_value_with_cashflow_series, normalize_frequency
+from services.cashflow_timeline import annual_amount_rappen, future_value_with_cashflow_series, normalize_frequency
 from services.goal_success_status import (
     GOAL_EVALUATED,
     GOAL_METRIC_FIELDS,
@@ -444,15 +444,7 @@ def _goal_projection_years(goal: Goal) -> int:
 
 
 def _annualize_goal_amount(goal: Goal) -> int:
-    amount = int(goal.target_amount_rappen or 0)
-    frequency = normalize_frequency(goal.frequency)
-    if frequency == "monatlich":
-        return amount * 12
-    if frequency == "quartalsweise":
-        return amount * 4
-    if frequency in ("halbjaehrlich", "halbjährlich"):
-        return amount * 2
-    return amount
+    return annual_amount_rappen(int(goal.target_amount_rappen or 0), goal.frequency)
 
 
 def _engine_module():
@@ -697,6 +689,19 @@ def _build_goal_analysis(
             target_rappen = _real_expense_value_rappen(goal, (
                 _annualize_goal_amount(goal) if goal_type in ("Wiederkehrende_Ausgabe", "Pensionsausgabe") else int(goal.target_amount_rappen or 0)
             ), inflation_series_bps)
+            stream = scope_projection.stream_result(goal) if scope_projection is not None else None
+            if stream is not None:
+                # zielwk: Zahlungsstrom wie Faecher und Solver -- jede Zahlung
+                # bis zur letzten Faelligkeit, Deckung = bezahlt / Summe aller
+                # Zahlungen; Wert an der letzten Faelligkeit (vorher: Pfad vor
+                # der ersten Faelligkeit gegen EINEN Jahresbetrag). Der
+                # Zielwert bleibt der Jahresbetrag (goal_metric_contract).
+                stream_total = max(1, int(stream["own_total_rappen"]))
+                funded_ratio_pct = max(0, min(200, int(round(round(min(1.0, stream["paid_on_time_p50"] / stream_total), 4) * 100))))
+                projected_rappen = scope_projection.value(goal, stream["column"])
+                analysis.append(_goal_analysis_row(goal, years, target_rappen, projected_rappen, _compute_goal_score(
+                    success_rate_pct=stream["success_rate_pct"], funded_ratio_pct=funded_ratio_pct, hardness_key=hardness_key)))
+                continue
             # C5: zielbezogene Reserve statt globaler reserve_needed_rappen,
             # damit ein grosses Ziel kleinere Ziele nicht unbeabsichtigt
             # auf 'On Track' hebt.
@@ -728,35 +733,38 @@ def _build_goal_analysis(
                 funded_ratio_pct=funded_ratio_pct,
                 hardness_key=hardness_key,
             )
-        # P5c / N-930-01: kein Status aus dem Punktschaetzer; den M-3-Status setzt
-        # _merge_goal_analysis_with_monte_carlo bzw. apply_m3_goal_status.
-        analysis.append(
-            {
-                "goal_id": goal.id,
-                "label": goal.label,
-                "goal_type": goal.goal_type,
-                "goal_scope": goal.goal_scope,
-                "value_mode": getattr(goal, "value_mode", "nominal") or "nominal",
-                "hardness": getattr(goal, "hardness", None),
-                "rank": int(goal.rank or 0),
-                "weight_bps": _goal_weight(goal),
-                # Gewicht der Erfolgs-Wkt. je Ziel (gewichtet) wie im Bericht (AR-2): roh.
-                "success_weight_bps": int(goal.weight_bps or 0),
-                "target_amount_rappen": target_rappen,
-                "target_wealth_rappen": int(goal.target_wealth_rappen) if goal.target_wealth_rappen is not None else None,
-                "target_return_bps": int(goal.target_return_bps) if goal.target_return_bps is not None else None,
-                "projected_value_rappen": projected_rappen,
-                "achievement_score": score,
-                **goal_status_display(GOAL_STATUS_NOT_ASSESSABLE),
-                "start_date": goal.start_date,
-                "target_date": goal.target_date,
-                "horizon_years": years,
-                "is_ongoing": int(goal.is_ongoing or 0),
-                "frequency": goal.frequency,
-                "timing_label": _goal_timing_label(goal, years),
-            }
-        )
+        analysis.append(_goal_analysis_row(goal, years, target_rappen, projected_rappen, score))
     return analysis
+
+
+def _goal_analysis_row(goal: Goal, years: int, target_rappen: int, projected_rappen: int, score) -> dict:
+    """Eine Zeile der deterministischen Zielanalyse. P5c / N-930-01: kein Status
+    aus dem Punktschaetzer; den M-3-Status setzt
+    _merge_goal_analysis_with_monte_carlo bzw. apply_m3_goal_status."""
+    return {
+        "goal_id": goal.id,
+        "label": goal.label,
+        "goal_type": goal.goal_type,
+        "goal_scope": goal.goal_scope,
+        "value_mode": getattr(goal, "value_mode", "nominal") or "nominal",
+        "hardness": getattr(goal, "hardness", None),
+        "rank": int(goal.rank or 0),
+        "weight_bps": _goal_weight(goal),
+        # Gewicht der Erfolgs-Wkt. je Ziel (gewichtet) wie im Bericht (AR-2): roh.
+        "success_weight_bps": int(goal.weight_bps or 0),
+        "target_amount_rappen": target_rappen,
+        "target_wealth_rappen": int(goal.target_wealth_rappen) if goal.target_wealth_rappen is not None else None,
+        "target_return_bps": int(goal.target_return_bps) if goal.target_return_bps is not None else None,
+        "projected_value_rappen": projected_rappen,
+        "achievement_score": score,
+        **goal_status_display(GOAL_STATUS_NOT_ASSESSABLE),
+        "start_date": goal.start_date,
+        "target_date": goal.target_date,
+        "horizon_years": years,
+        "is_ongoing": int(goal.is_ongoing or 0),
+        "frequency": goal.frequency,
+        "timing_label": _goal_timing_label(goal, years),
+    }
 
 
 def _merge_goal_analysis_with_monte_carlo(
@@ -806,7 +814,9 @@ def _merge_goal_analysis_with_monte_carlo(
                 "projected_value_p10_rappen": int(summary.get("projected_value_p10_rappen") or 0),
                 "projected_value_p50_rappen": int(summary.get("projected_value_p50_rappen") or 0),
                 "projected_value_p90_rappen": int(summary.get("projected_value_p90_rappen") or 0),
-                "projected_value_rappen": int(summary.get("projected_value_p50_rappen") or item.get("projected_value_rappen") or 0),
+                # zielwk: ein Median von 0 ist ein Messwert -- vorher fiel er per
+                # ``or`` auf den deterministischen Wert (anderer Zeitpunkt) zurueck.
+                "projected_value_rappen": _summary_projected_value(summary, item),
                 "evaluation_note": summary.get("evaluation_note") or item.get("evaluation_note"),
                 "evaluation_status": GOAL_EVALUATED,
                 "not_evaluated_reason": None,
@@ -827,6 +837,13 @@ def _merge_goal_analysis_with_monte_carlo(
                                                     canonical_shortfall.get(str(item.get("goal_id") or ""))))
         merged.append(row)
     return apply_m3_goal_status(merged, achievability)
+
+
+def _summary_projected_value(summary: dict, item: dict) -> int:
+    """Median der Simulation, auch wenn er 0 ist; nur ohne Simulationswert der
+    deterministische Wert."""
+    value = summary.get("projected_value_p50_rappen")
+    return int(value if value is not None else (item.get("projected_value_rappen") or 0))
 
 
 def _shortfall_of_probability_source(row: dict, summary: dict | None, source: str | None,

@@ -49,6 +49,15 @@ def _add_months(anchor: date, months: int) -> date:
     return date(year, month, day)
 
 
+def annual_amount_rappen(amount_rappen: int, frequency: str | None) -> int:
+    """Jahresbetrag eines Betrags je Zahlung (monatlich x12, quartalsweise x4,
+    halbjaehrlich x2, sonst x1). Einzige Regel fuer Zielanalyse und Bericht
+    (zielwk: der Zielwert eines Zahlungsstroms ist in jedem Kanal der
+    Jahresbetrag, goal_metric_contract)."""
+    factor = {"monatlich": 12, "quartalsweise": 4, "halbjährlich": 2, "halbjaehrlich": 2}
+    return int(amount_rappen or 0) * factor.get(normalize_frequency(frequency), 1)
+
+
 def normalize_frequency(value: str | None) -> str:
     raw = str(value or "").strip()
     normalized = _normalize_token(raw)

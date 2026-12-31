@@ -65,7 +65,8 @@ from services.product_exposures import (  # H-306 AUD-DC-01 / H-310b A2
 from services.portfolio_engine_mc_simulation import _simulation_horizon_derivation  # K-41
 # A-7 Auflage (Codex H-291, #1050): Bewertungsbasis eines Ausgabenziels mit
 # Bezug Gesamtvermoegen -- dieselbe Regel wie die Zielzeile der Simulation.
-from services.portfolio_engine_mc_simulation import expense_goal_advisory_basis_note
+from services.portfolio_engine_mc_simulation import _is_recurring_outflow_goal, expense_goal_advisory_basis_note  # zielwk
+from services.cashflow_timeline import annual_amount_rappen  # zielwk: Jahresbetrag eines Zahlungsstroms
 # KN9a / N-934-01..02: eine Integritaetsregel fuer alle Kundenkanaele.
 from services.advisory_log_service import (  # noqa: F401  (Re-Export)
     PROTOCOL_TEXT_TAMPERED, AdvisoryLogIntegrityFailed, advisory_log_integrity_message,
@@ -877,6 +878,18 @@ def _bind_strategy_objective(payload: dict[str, Any], allocation: Any) -> None:
         aa["strategy_objective_text"] = (
             None if aa.get("soll_ausgeblendet") else strategy_objective_text(allocation)
         )
+
+
+def _goal_target_value_rappen(meta: Any) -> int:
+    """Zielwert eines Ziels im Bericht. zielwk: beim Zahlungsstrom der
+    Jahresbetrag (wie App-Zielanalyse und Textvertrag «der Zielwert ist dort der
+    Jahresbetrag», goal_metric_contract) -- vorher der Betrag JE ZAHLUNG (bei
+    monatlich CHF 6'000 statt 72'000) neben dem Fehlbetrag als Summe aller
+    fehlenden Zahlungen."""
+    amount = _safe_int(getattr(meta, "target_amount_rappen", 0))
+    if amount and _is_recurring_outflow_goal(meta):
+        return annual_amount_rappen(amount, getattr(meta, "frequency", None))
+    return _safe_int(amount or getattr(meta, "target_wealth_rappen", 0))
 
 
 def _goal_target_return_bps(meta: Any) -> int | None:
@@ -3024,10 +3037,7 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
     if not rows and goal_rows:
         staleness = _goal_section_staleness(db, mandate)
         for meta in goal_rows:
-            target_amount = _safe_int(
-                getattr(meta, "target_amount_rappen", 0)
-                or getattr(meta, "target_wealth_rappen", 0)
-            )
+            target_amount = _goal_target_value_rappen(meta)
             goals.append({
                 "goal_id": str(getattr(meta, "id", "") or ""),
                 "label": str(getattr(meta, "label", "") or "") or "—",
@@ -3072,12 +3082,7 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
         # Goal-Typ-spezifisches Zielmass: Vermögensziele nutzen
         # target_wealth_rappen, Cashflow-/Pension-Ziele target_amount_rappen,
         # Rendite-Ziele target_return_bps (= None hier, da kein Rappen-Wert).
-        target_amount = 0
-        if meta is not None:
-            target_amount = _safe_int(
-                getattr(meta, "target_amount_rappen", 0)
-                or getattr(meta, "target_wealth_rappen", 0)
-            )
+        target_amount = _goal_target_value_rappen(meta) if meta is not None else 0
         goals.append({
             "goal_id": gid,
             "label": str(
