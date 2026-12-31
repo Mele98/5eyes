@@ -20,42 +20,35 @@ def _read_source() -> str:
 def test_unterschrift_imports_present():
     """Sicherstellen dass Import + Aufruf in advisory_report.py konstant bleibt."""
     src = _read_source()
-    assert "from services.pdf.components.unterschrift import make_unterschrift_section" in src
-    assert "make_unterschrift_section()" in src
+    assert "from services.pdf.components.unterschrift import make_signature_block" in src
+    assert "make_signature_block(document_state)" in src
 
 
 def test_unterschrift_called_after_compliance_audit():
-    """Source-Parse: make_unterschrift_section() muss NACH
+    """Source-Parse: make_signature_block(document_state) muss NACH
     render_compliance_audit_section auftauchen (= letzte Sektion)."""
     src = _read_source()
     compliance_idx = src.rfind("render_compliance_audit_section(payload")
-    unterschrift_idx = src.rfind("make_unterschrift_section()")
+    unterschrift_idx = src.rfind("make_signature_block(document_state)")
     assert compliance_idx > 0, "render_compliance_audit_section call nicht gefunden"
-    assert unterschrift_idx > 0, "make_unterschrift_section call nicht gefunden"
+    assert unterschrift_idx > 0, "make_signature_block call nicht gefunden"
     assert unterschrift_idx > compliance_idx, (
-        "make_unterschrift_section() muss NACH render_compliance_audit_section "
+        "make_signature_block(document_state) muss NACH render_compliance_audit_section "
         f"kommen (compliance@{compliance_idx}, unterschrift@{unterschrift_idx})"
     )
 
 
-def test_unterschrift_has_pagebreak_before():
-    """Vor dem Signatur-Block muss ein PageBreak stehen damit Unterschrift
-    auf eigener Seite landet (PDF-Druck-Disziplin)."""
+def test_unterschrift_is_one_unit_with_its_toc_anchor():
+    """PK-09 (H-339): der Signatur-Block belegt keine eigene, fast leere Seite
+    mehr, sondern steht als Einheit (KeepTogether mit dem Inhaltsverzeichnis-
+    Anker) dort, wo er ganz Platz hat -- nie zerrissen, nie Anker ohne Block."""
     src = _read_source()
-    unterschrift_idx = src.find("make_unterschrift_section()")
+    unterschrift_idx = src.find("make_signature_block(document_state)")
     assert unterschrift_idx > 0
-    # Suche letzten PageBreak vor make_unterschrift_section()
     before = src[:unterschrift_idx]
-    last_pagebreak = before.rfind("PageBreak()")
-    assert last_pagebreak > 0
-    # Zwischen PageBreak und Unterschrift darf nicht mehr als ein
-    # paar Statements liegen
-    gap = src[last_pagebreak:unterschrift_idx]
-    lines_in_gap = gap.count("\n")
-    assert lines_in_gap < 10, (
-        f"PageBreak und make_unterschrift_section duerfen nicht so weit "
-        f"auseinander stehen (Gap={lines_in_gap} Zeilen)"
-    )
+    keep = before.rfind("KeepTogether([")
+    assert keep > 0 and before.rfind("_toc_anchor(toc_collector, sid") > keep
+    assert src[keep:unterschrift_idx].count("\n") < 6
 
 
 def test_unterschrift_referenced_in_sprint_u93_comment():

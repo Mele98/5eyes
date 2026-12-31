@@ -232,9 +232,14 @@ def test_toc_page_has_clickable_link_annotations():
     toc_page = reader.pages[2]  # Cover=0, Disclaimer=1, TOC=2
     annots = toc_page.get("/Annots") or []
     link_annots = [a for a in annots if a.get_object().get("/Subtype") == "/Link"]
-    # 3 Kapitel im Minimal-Payload x 2 verlinkte Zellen (Titel + Seite)
-    assert len(link_annots) == 6, (
-        f"Erwartet 6 Link-Annotationen (3 Kapitel x Titel+Seite), "
+    # PK-09: das Inhaltsverzeichnis listet jeden gesetzten Abschnitt (eine
+    # Quelle mit den Abschnittsnummern); je Eintrag zwei verlinkte Zellen.
+    import re
+
+    entries = re.findall(r"\.{3,}\s*\d+", toc_page.extract_text() or "")  # Leiter + Seitenzahl
+    assert len(entries) >= 3
+    assert len(link_annots) == 2 * len(entries), (
+        f"Erwartet {2 * len(entries)} Link-Annotationen ({len(entries)} Eintraege x Titel+Seite), "
         f"gefunden: {len(link_annots)}"
     )
 
@@ -266,5 +271,9 @@ def test_toc_links_navigate_to_the_correct_section_pages():
         assert page_num is not None, "Link-Ziel zeigt auf keine bekannte Seite"
         target_pages.add(page_num)
 
-    # Ausgangslage(4) / Positionen(5) / Pruefpunkte(6) aus _make_minimal_payload
-    assert target_pages == {4, 5, 6}
+    # PK-09: Linkziele = die im Inhaltsverzeichnis gedruckten Seitenzahlen.
+    import re
+
+    printed = {int(n) for n in re.findall(r"\.{3,}\s*(\d+)", toc_page.extract_text() or "")}
+    assert {4, 5, 6} <= target_pages
+    assert target_pages == printed

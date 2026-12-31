@@ -299,9 +299,20 @@ def test_require_portfolio_management_allows_admin():
     assert require_portfolio_management(user) is user
 
 
-def test_require_portfolio_management_allows_super_admin():
+def test_require_portfolio_management_allows_super_admin_only_in_multi_firm_operation(monkeypatch):
+    """H-212 C-H212-956-01: Plattformbetreiber pflegt globale Daten nur im
+    Mehrfirmenbetrieb; im Einzelfirmenbetrieb gesperrt."""
+    from config import settings
+
     user = _user("super_admin")
+    monkeypatch.setattr(settings, "strict_tenant_isolation", True)
     assert require_portfolio_management(user) is user
+    monkeypatch.setattr(settings, "strict_tenant_isolation", False)
+    monkeypatch.setattr(settings, "deployment_tier", "tier1", raising=False)
+    monkeypatch.setattr(settings, "tenancy_mode", "single", raising=False)
+    with pytest.raises(HTTPException) as exc_info:
+        require_portfolio_management(user)
+    assert exc_info.value.status_code == 403
 
 
 def test_require_portfolio_management_rejects_advisor():

@@ -17,6 +17,8 @@ Diese Tests parsen .github/workflows/test.yml und assert YAML-Struktur.
 """
 from __future__ import annotations
 
+import re
+
 import sys
 from pathlib import Path
 
@@ -58,19 +60,21 @@ def test_setup_python_uses_pip_cache(workflow_yaml):
         assert with_config.get("cache") == "pip", (
             f"pip-Cache fehlt in {job_id} — CI lädt requirements jedes Mal neu."
         )
-        assert with_config.get("cache-dependency-path") == "ares-backend/requirements.txt"
+        assert with_config.get("cache-dependency-path").split() == [  # Laufzeit + Dev (C-G1-13)
+            "ares-backend/requirements.txt", "ares-backend/requirements-dev.txt"]
 
 
 def test_setup_python_version_at_v6():
     """Drift-Schutz: setup-python sollte mindestens v6 sein (Node-20-Migration)."""
     text = WORKFLOW_PATH.read_text(encoding="utf-8")
-    assert "actions/setup-python@v6" in text
+    # H-217 C-G1-04: auf einen 40-Hex-Commit gepinnt, Version im Kommentar.
+    assert re.search(r"actions/setup-python@[0-9a-f]{40} # v6", text)
 
 
 def test_checkout_uses_v5():
     """Drift-Schutz: actions/checkout@v5 (Node-20)."""
     text = WORKFLOW_PATH.read_text(encoding="utf-8")
-    assert "actions/checkout@v5" in text
+    assert re.search(r"actions/checkout@[0-9a-f]{40} # v5", text)  # H-217 C-G1-04
 
 
 # ---------------------------------------------------------------------------
@@ -280,7 +284,41 @@ def test_vitest_uses_npm_ci(workflow_text):
 
 def test_vitest_job_timeout(workflow_yaml):
     """Vitest darf nicht ewig laufen."""
-    assert workflow_yaml["jobs"]["vitest"].get("timeout-minutes") == 10
+    # N-858-4: +Playwright/Chromium fuer den H5-Verhaltenstest (15). CH-RC 27.11.2026:
+    # 25 -- der Job lief mit den Pflicht-Browsertests 14-15 min und wurde nach
+    # gruenen Schritten am 15-min-Limit abgebrochen (ROL-b, C-COMP-02 #947/#948).
+    assert workflow_yaml["jobs"]["vitest"].get("timeout-minutes") == 25
+    assert workflow_yaml["jobs"]["vitest-browser-2"].get("timeout-minutes") == 25
+
+
+def test_frontend_required_check_aggregates_both_frontend_jobs(workflow_yaml):
+    """CI-Fix Release-PR #1086: die Browser-Pflichttests laufen in zwei Jobs;
+    der Pflicht-Check "Frontend Reporting Tests" (Branch-Schutz develop) ist
+    der Aggregat-Job und nur gruen, wenn beide Teiljobs gruen sind."""
+    jobs = workflow_yaml["jobs"]
+    names = [job.get("name") for job in jobs.values()]
+    assert names.count("Frontend Reporting Tests") == 1
+    gate = jobs["vitest-gate"]
+    assert gate["name"] == "Frontend Reporting Tests"
+    assert set(gate["needs"]) == {"vitest", "vitest-browser-2"}
+    assert gate["if"] == "always()"
+    run = " ".join(s.get("run", "") for s in gate["steps"])
+    assert 'test "$PART1" = success' in run and 'test "$PART2" = success' in run
+
+
+def test_every_frontend_playwright_step_sits_in_a_gated_job(workflow_yaml):
+    """Jeder Playwright-Pflichtschritt der beiden Frontend-Teiljobs bleibt
+    hinter dem Pflicht-Check (kein Schritt in einen ungegateten Job verschoben)."""
+    jobs = workflow_yaml["jobs"]
+    gated = set(jobs["vitest-gate"]["needs"])
+    for job_id, job in jobs.items():
+        if not str(job.get("name", "")).startswith("Frontend Reporting Tests ("):
+            continue
+        assert job_id in gated, job_id
+    steps = [s for j in gated for s in jobs[j]["steps"] if "Playwright Pflicht)" in s.get("name", "")]
+    assert len(steps) >= 26  # Stand 2026-12-20 (Integration #1086)
+    for step in steps:
+        assert step.get("env", {}).get("ARES_REQUIRE_PLAYWRIGHT") == "1", step["name"]
 
 
 # ---------------------------------------------------------------------------
@@ -417,3 +455,56 @@ def test_aggregate_gate_expects_every_matrix_run(workflow_yaml):
     expected = ",".join([f"shard-{g}" for g in groups] + ["wallclock"])
     runs = " ".join(s.get("run", "") for s in workflow_yaml["jobs"]["pytest"]["steps"])
     assert f"--expected-runs {expected}" in runs
+
+
+def test_sqlcipher_job_runs_real_driver_tests_and_is_pinned(workflow_yaml):
+    """SQLCIPHER-ENGINE-POOL-001 (Pruefrunde #861): der SQLCipher-Pfad brach mit
+    der gepinnten SQLAlchemy-Version beim Engine-Aufbau ab, unbemerkt, weil kein
+    Job den echten Treiber installierte. Der Job muss den gepinnten Treiber mit
+    Hashes installieren, die Tests erzwingen (kein stilles Ueberspringen) und auf
+    Linux UND Windows (Release-Plattform) laufen."""
+    import re
+
+    job = workflow_yaml["jobs"]["sqlcipher-real-encryption"]
+    assert set(job["strategy"]["matrix"]["os"]) == {"ubuntu-latest", "windows-latest"}
+    assert job["env"]["ARES_REQUIRE_SQLCIPHER"] == "1"
+    runs = "\n".join(s.get("run", "") for s in job["steps"])
+    assert "pip install -r requirements-dev.txt" in runs
+    assert "--require-hashes --only-binary=:all: -r requirements-sqlcipher.txt" in runs
+    assert "tests/test_sqlcipher_engine_roundtrip.py" in runs
+
+    pinned = (BACKEND_ROOT / "requirements-sqlcipher.txt").read_text(encoding="utf-8")
+    assert re.search(r"^sqlcipher3==\d+\.\d+\.\d+ \\$", pinned, re.MULTILINE), "sqlcipher3 exakt pinnen"
+    assert len(re.findall(r"--hash=sha256:[0-9a-f]{64}", pinned)) >= 2
+
+
+def test_every_postgres_live_test_is_wired_into_the_postgres_job(workflow_yaml):
+    """H-226 B1: Live-Tests gegen PostgreSQL werden ohne
+    POSTGRES_TEST_DATABASE_URL uebersprungen. Steht eine Datei nicht im
+    postgres-rls-Job, ist ihr Nachweis in der CI stillschweigend leer."""
+    job = workflow_yaml["jobs"]["postgres-rls"]
+    commands = " ".join(step.get("run", "") for step in job["steps"])
+    live_files = sorted(p.name for p in (REPO_ROOT / "ares-backend" / "tests").glob("test_postgres_*live*.py"))
+    assert live_files
+    missing = [name for name in live_files if f"tests/{name}" not in commands]
+    assert not missing, missing
+
+
+def test_e4_postgres_index_conflict_case_is_wired_into_the_postgres_job(workflow_yaml):
+    """E-4: der PG-Fall steht nicht in einer test_postgres_*live*-Datei und wird ohne
+    POSTGRES_TEST_DATABASE_URL uebersprungen; der Waechter oben sieht ihn deshalb nicht."""
+    node = "tests/test_e4_parallel_first_generate_conflict.py::test_real_index_violation_is_recognised_on_postgres"
+    assert node in _postgres_rls_run_command(workflow_yaml)
+    source = (BACKEND_ROOT / "tests" / "test_e4_parallel_first_generate_conflict.py").read_text(encoding="utf-8")
+    assert "def test_real_index_violation_is_recognised_on_postgres(" in source
+
+
+def test_hsm_pkcs11_live_test_is_mandatory_in_ci(workflow_yaml):
+    """H-226 B2b: der HSM-Test laeuft ohne Bibliothek nur als Skip; in CI ist er
+    Pflicht (SoftHSM2-Token, ARES_PKCS11_TEST_REQUIRED=1)."""
+    steps = workflow_yaml["jobs"]["postgres-rls"]["steps"]
+    step = next(s for s in steps if "tests/test_h226_b2b_pkcs11_hsm_live.py" in s.get("run", ""))
+    assert step["env"]["ARES_PKCS11_TEST_REQUIRED"] == "1"
+    assert "tests/test_h226_b9b_release_signing_hsm_live.py" in step["run"]  # B9, AC-61
+    assert "softhsm2-util --init-token" in step["run"]
+    assert "--require-hashes" in step["run"]

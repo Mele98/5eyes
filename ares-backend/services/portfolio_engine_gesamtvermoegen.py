@@ -24,6 +24,7 @@ der Cross-Cluster-Import ist function-local (lazy), nicht Modul-Top-Level
 annotations` keinen echten Import (PEP 563, Annotationen sind Strings).
 """
 from __future__ import annotations
+from core.risk_parameter_set import ParameterSetMissing
 
 from typing import TYPE_CHECKING
 
@@ -95,6 +96,7 @@ def _build_total_wealth_allocation(
     direct_property_rappen: int | None = None,
     other_liabilities_rappen: int = 0,
     foundation_projection: dict | None = None,
+    external_reserve_rappen: int = 0,
 ) -> dict:
     """Gesamtvermögens-Allokation mit der Immobilie als fixem Fundament (Sockel).
 
@@ -104,6 +106,12 @@ def _build_total_wealth_allocation(
     ("Fundament", netto Hypothek) — identisch in IST und SOLL. Kotierte
     Immobilienfonds/REITs bleiben dagegen Teil des investierbaren Finanzmixes
     und erhalten die normale SAA-Immobilienquote.
+
+    PK-02 (H-323 M3): ``external_reserve_rappen`` ist die Liquiditaetsreserve
+    ausserhalb der Anlagestrategie (Teil des Beratungsvermoegens). Die SAA-
+    Gewichte beziehen sich auf die Strategiebasis ohne Reserve; im SOLL bleibt
+    die Reserve deshalb Liquiditaet und nur der Rest der Finanzbasis folgt der
+    SAA. Vorher wurde die Reserve im SOLL wie die Strategie investiert.
 
     Verbindlichkeiten (TOTAL-WEALTH-LIABILITY-001):
     - `total_liabilities_rappen` = NUR Hypotheken (GESAMTVERMOEGEN-FOUNDATION-
@@ -201,10 +209,18 @@ def _build_total_wealth_allocation(
     tgt = _total_financial_target_weights(target_weights_bps)
     target_amounts = {k: 0 for k in BUCKET_FIELDS}
     target_amounts["real_estate"] = foundation_in_net_wealth
-    if sum(tgt.values()) > 0 and financial_base_rappen > 0:
+    has_financial_target = sum(tgt.values()) > 0 and financial_base_rappen > 0
+    # PK-02: die Reserve bleibt Liquiditaet, die SAA gilt fuer den Rest.
+    reserve_kept = (
+        min(financial_base_rappen, max(0, int(external_reserve_rappen or 0)))
+        if has_financial_target else 0
+    )
+    if has_financial_target:
+        strategy_financial = financial_base_rappen - reserve_kept
+        target_amounts["liquidity"] += reserve_kept
         for k in BUCKET_FIELDS:
             target_amounts[k] += int(
-                round(financial_base_rappen * tgt[k] / 10_000)
+                round(strategy_financial * tgt[k] / 10_000)
             )
         # Rundungsrest dem grössten Finanz-Bucket zuschlagen -> Summe exakt = Finanzbasis.
         allocated_financial = sum(target_amounts.values()) - foundation_in_net_wealth
@@ -280,6 +296,8 @@ def _build_total_wealth_allocation(
         "foundation_in_net_wealth_rappen": int(foundation_in_net_wealth),
         "foundation_charged_other_liabilities_rappen": int(foundation_charged),
         "financial_base_rappen": int(financial_base_rappen),
+        # PK-02: im SOLL als Liquiditaet gehaltene Reserve (0 = keine Reserve).
+        "reserve_kept_rappen": int(reserve_kept),
         "total_base_rappen": int(total_base),
         "net_wealth_non_positive": total_base <= 0,
         "uncovered_liabilities_rappen": int(uncovered_liabilities),
@@ -360,7 +378,13 @@ def _external_assets_inflation_value(
     if base <= 0:
         return 0
     series = list(inflation_series_bps or [])
-    last_bps = int(series[-1]) if series else 150
+    if not series and int(years or 0) > 0:
+        # CCX P5 / M-2: frueher lokal 150 bps -- jetzt nur der CMA-Pfad.
+        raise ParameterSetMissing(
+            "Für die Teuerung der externen Vermögenswerte fehlt der Inflationspfad der "
+            "Kapitalmarktannahmen."
+        )
+    last_bps = int(series[-1]) if series else 0
     value = float(base)
     for idx in range(max(0, int(years or 0))):
         infl_bps = int(series[idx]) if idx < len(series) else last_bps
@@ -373,8 +397,16 @@ def _wealth_inflow_series_rappen(
     projection_years: int,
     start_year: int,
     inflation_series_bps: list[int] | None,
+    *,
+    fx_source=None,
+    target_currency: str | None = None,
 ) -> list[int]:
     """Sprint A1: konvertiert WealthInflow-Records in eine Year-Series.
+
+    CCX-P3-FX: mit ``target_currency`` wird jeder Zufluss zuerst aus seiner
+    erfassten Waehrung in die Mandatswaehrung konvertiert (exakt, je Zeile,
+    vor jeder Addition). Ein Zufluss ohne Waehrung ist unbekannt und wird
+    nie geraten -> ValueError (Aufrufer: 409 / fail-closed).
 
     - is_recurring=0: Einmaliger Beitrag im expected_year
     - is_recurring=1 + frequency='jaehrlich': annual Beitrag ab expected_year
@@ -400,6 +432,26 @@ def _wealth_inflow_series_rappen(
         duration_raw = getattr(infl, "duration_years", None)
         if isinstance(base_amount, bool) or not isinstance(base_amount, int) or base_amount <= 0:
             raise ValueError("Vermoegenszufluss: amount_rappen muss eine positive Ganzzahl sein.")
+        if target_currency is not None:
+            inflow_currency = str(getattr(infl, "currency", "") or "").upper().strip()
+            if not inflow_currency:
+                raise ValueError(
+                    "Vermoegenszufluss: Waehrung fehlt. Bitte die Waehrung des Zuflusses "
+                    "erfassen -- sie wird nie geraten (CCX_FX_BASIS_MISSING)."
+                )
+            if inflow_currency != str(target_currency).upper().strip():
+                if fx_source is None:
+                    raise ValueError(
+                        f"Vermoegenszufluss in {inflow_currency}: keine FX-Quelle fuer die "
+                        f"Umrechnung nach {target_currency}."
+                    )
+                try:
+                    base_amount = fx_source.convert_storage_amount(base_amount, inflow_currency, target_currency)
+                except (ValueError, AttributeError) as exc:
+                    raise ValueError(
+                        f"Vermoegenszufluss: keine gueltige FX-Rate {inflow_currency}->{target_currency}; "
+                        "eine stille 1:1-Konvertierung ist nicht zulaessig."
+                    ) from exc
         if isinstance(year, bool) or not isinstance(year, int) or not 1900 <= year <= 2200:
             raise ValueError("Vermoegenszufluss: expected_year muss zwischen 1900 und 2200 liegen.")
         if (

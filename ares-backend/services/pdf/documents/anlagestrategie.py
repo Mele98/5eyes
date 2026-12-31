@@ -6,23 +6,22 @@ Spec: docs/planning/2026-05-17-sprint-11-pdf-replikation.md
 from __future__ import annotations
 
 from reportlab.lib.units import mm
-from reportlab.platypus import PageBreak, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import CondPageBreak, KeepTogether, PageBreak, Paragraph, Spacer, Table, TableStyle
 
 from services.pdf.base import AnlagestrategieData, PDFContext
 from services.pdf.provisional_notice import make_provisional_notice_flowables
-from services.pdf.styles import PAGE_SIZE
+from services.pdf.styles import FONT_BOLD, FONT_DEFAULT, PAGE_SIZE, FitOrFlow  # FitOrFlow: PK-09 (#1167)
 from services.pdf.components.band_deviation import make_band_deviation_section
 from services.pdf.components.cover import make_cover_page, make_section_cover
-from services.pdf.components.effektives_portfolio import make_effektives_portfolio_section
 from services.pdf.components.eignungspruefung import make_eignungspruefung_section
 from services.pdf.components.goal_achievability import (
     make_goal_achievability_table,
     make_plan_solvency_line,
     make_limiting_factor_line,
 )
-from services.pdf.components.header import make_banner_header
+from services.pdf.components.header import _esc, make_banner_header
 from services.pdf.components.produkte import make_produkte_section
-from services.pdf.components.risiko_metriken import make_risiko_metriken_section
+from services.pdf.components.risiko_metriken import make_forecast_fee_scope_note, make_risiko_metriken_section
 from services.pdf.components.risikoprofil_box import make_risikoprofil_box
 from services.pdf.components.sollist_vergleich import (
     make_sollist_goal_comparison_table,
@@ -30,6 +29,8 @@ from services.pdf.components.sollist_vergleich import (
     make_sollist_section_title,
 )
 from services.pdf.components.saa_bar_table import make_saa_bar_table
+from core.presentation_rounding import format_amount_minor, format_bps_as_pct
+from core.customer_terms import LONGEVITY_TITLE, longevity_horizon_lines
 from services.pdf.components.saa_donut import (
     make_saa_donut_with_legend,
     make_two_donuts_comparison,
@@ -39,6 +40,10 @@ from services.pdf.components.cashflows_ziele import (
     make_ziele_overview_section,
 )
 from services.pdf.components.vermoegensuebersicht import make_vermoegensuebersicht_section
+from services.pdf.components.gesamtvermoegen_scope import (  # PK-02 / PK-08
+    scope_projection_flowables,
+    total_wealth_flowables,
+)
 from services.pdf.components.text_sections import (
     make_anlageuniversum_section,
     make_disclaimer_section,
@@ -46,8 +51,37 @@ from services.pdf.components.text_sections import (
     make_kennzahlen_erlaeuterungen_section,
     make_zusammenfassung_section,
 )
-from services.pdf.components.unterschrift import make_unterschrift_section
-from services.pdf.components.ziele_table import make_ziele_section
+from services.pdf.components.unterschrift import append_signature_block, make_signature_block
+from services.pdf.components.ziele_table import make_goal_shortfall_section, make_ziele_section
+
+#: PK-09: Mindestplatz fuer den Beginn eines fliessenden Textabschnitts
+#: (Titel + zwei Absaetze), sonst beginnt er auf der naechsten Seite.
+TEXT_SECTION_MIN_START = 45 * mm
+
+
+def _investitionsansatz_section(ctx, data) -> list:
+    """Investitionsansatz des Laufs: Kostenbasis wie der Glossar (H-327 P1-2),
+    Herleitung wie gespeichert (H-327 P1-1), Herkunft der Gebuehren,
+    Risikomass und Mandatstyp (H-331)."""
+    return make_investitionsansatz_section(
+        ctx.base_currency,
+        mandate_type=ctx.mandate_type or getattr(data, "mandate_type", None),
+        cost_basis_status=getattr(data, "forecast_cost_status", None),
+        fee_origin=getattr(data, "forecast_fee_origin", None),
+        optimization_state=getattr(data, "optimization_state", None),
+        objective_label=getattr(data, "optimization_objective_label", None),
+        objective_mode=getattr(data, "optimization_objective_mode", None),
+        contract_concluded=getattr(ctx, "contract_concluded", False),  # pk69d
+    )
+
+
+def _has_risk_metrics(data) -> bool:
+    """N-873-04: gleiche Regel wie ``make_risiko_metriken_section`` -- die
+    CMA-Felder sind int (0 = nicht berechnet), die MC-Kennzahlen None, wenn
+    sie fehlen; eine gerechnete 0 ist ein Wert."""
+    return bool(data.cma_expected_return_bps or data.cma_expected_vol_bps) or any(
+        value is not None for value in (data.median_cagr_bps, data.max_drawdown_bps, data.var_95_bps)
+    )
 
 
 def build_anlagestrategie_flowables(
@@ -214,6 +248,8 @@ def build_anlagestrategie_flowables(
             base_currency=ctx.base_currency,
             advisory_wealth_rappen=data.advisory_wealth_rappen,
             show_bands=_has_band_overrides(data.allocation_preferences),
+            external_reserve_rappen=data.external_reserve_rappen,
+            basis_note=getattr(data, "strategy_basis_note", None),
         ))
         flowables.append(PageBreak())
         flowables.extend(make_banner_header(
@@ -235,13 +271,13 @@ def build_anlagestrategie_flowables(
                 data.current_allocation_bps,
                 data.target_allocation_bps,
                 current_products=data.advisory_positions,
-                target_products=data.products,
+                target_products=_saa_sub_products(data),
                 diameter_mm=42.0,
             )
             flowables.append(KeepTogether([title_para, *two_donuts]))
         else:
             donut_widget = make_saa_donut_with_legend(
-                data.target_allocation_bps, products=data.products,
+                data.target_allocation_bps, products=_saa_sub_products(data),
                 diameter_mm=48.0,
             )
             flowables.append(KeepTogether([title_para, donut_widget]))
@@ -268,11 +304,7 @@ def build_anlagestrategie_flowables(
         ctx, mandate_number=data.mandate_number,
         advisory_wealth_label=advisory_label,
     ))
-    has_metrics = (
-        data.cma_expected_return_bps or data.median_cagr_bps
-        or data.cma_expected_vol_bps or data.max_drawdown_bps
-        or data.var_95_bps
-    )
+    has_metrics = _has_risk_metrics(data)
     if has_metrics:
         flowables.extend(make_risiko_metriken_section(
             expected_return_bps=data.cma_expected_return_bps,
@@ -298,6 +330,9 @@ def build_anlagestrategie_flowables(
         flowables.extend(make_ziele_section(
             data.goal_analysis, base_currency=ctx.base_currency,
         ))
+    elif getattr(data, "goal_shortfall", None):
+        # R-00d (H-307 Q4): gespeicherter Fehlbetrag je Ziel.
+        flowables.extend(make_goal_shortfall_section(data.goal_shortfall))
     else:
         flowables.append(_section_title_with_fallback(
             "Zielerreichung",
@@ -310,27 +345,35 @@ def build_anlagestrategie_flowables(
     # ============================================================
     # TEIL C — METHODIK
     # ============================================================
-    flowables.extend(make_investitionsansatz_section())
+    flowables.extend(_investitionsansatz_section(ctx, data))
     flowables.append(PageBreak())
 
-    flowables.extend(make_anlageuniversum_section())
+    flowables.extend(make_anlageuniversum_section(ctx.base_currency))
     flowables.append(PageBreak())
 
     # ============================================================
     # TEIL D — BESTAETIGUNG
     # ============================================================
-    flowables.extend(make_zusammenfassung_section())
+    flowables.extend(make_zusammenfassung_section(
+        ctx.mandate_type or data.mandate_type, contract_concluded=ctx.contract_concluded))
     flowables.append(PageBreak())
-    flowables.extend(make_unterschrift_section())
+    append_signature_block(flowables, make_signature_block(ctx))
     flowables.append(PageBreak())
 
     # ============================================================
     # ANHANG
     # ============================================================
-    flowables.extend(make_kennzahlen_erlaeuterungen_section())
+    flowables.extend(make_kennzahlen_erlaeuterungen_section(
+        getattr(data, "forecast_cost_status", None),  # H-310c
+        tail_state=getattr(data, "tail_distribution_state", None),  # H-311 WM-01
+        fee_origin=getattr(data, "forecast_fee_origin", None),  # H-335 F3
+    ))
     flowables.append(PageBreak())
 
-    flowables.extend(make_disclaimer_section())
+    flowables.extend(make_disclaimer_section(
+        ctx.mandate_type or data.mandate_type, ctx.jurisdiction,
+        contract_concluded=ctx.contract_concluded,  # pk69c
+    ))
 
     return flowables
 
@@ -408,9 +451,11 @@ def _build_anlagestrategie_flowables_template_order(
             base_currency=ctx.base_currency,
             advisory_wealth_rappen=data.advisory_wealth_rappen,
             show_bands=_has_band_overrides(data.allocation_preferences),
+            external_reserve_rappen=data.external_reserve_rappen,
+            basis_note=getattr(data, "strategy_basis_note", None),
         ))
     else:
-        empty_section("Vermoegensstruktur", "Noch keine Soll-Allokation berechnet.")
+        empty_section("Vermögensstruktur", "Noch keine Soll-Allokation berechnet.")
     # BAND-DEVIATION-REASON-REQUIRED-001: Abweichung vom Eignungsrahmen des
     # Risikoprofils + dokumentierte Begruendung direkt bei den Bandbreiten.
     flowables.extend(make_band_deviation_section(
@@ -437,7 +482,7 @@ def _build_anlagestrategie_flowables_template_order(
                 data.current_allocation_bps,
                 data.target_allocation_bps,
                 current_products=data.advisory_positions,
-                target_products=data.products,
+                target_products=_saa_sub_products(data),
                 diameter_mm=42.0,
             )
             flowables.append(KeepTogether([title_para, *donuts]))
@@ -446,44 +491,47 @@ def _build_anlagestrategie_flowables_template_order(
                 title_para,
                 make_saa_donut_with_legend(
                     data.target_allocation_bps,
-                    products=data.products,
+                    products=_saa_sub_products(data),
                     diameter_mm=48.0,
                 ),
             ]))
     else:
-        empty_section("Vermoegensstruktur", "Noch keine Soll-Allokation berechnet.")
+        empty_section("Vermögensstruktur", "Noch keine Soll-Allokation berechnet.")
     flowables.append(PageBreak())
 
-    # 7 Investitionsansatz
-    flowables.extend(make_investitionsansatz_section())
-    flowables.append(PageBreak())
-
-    # 8 Anlageuniversum
-    flowables.extend(make_anlageuniversum_section())
-    flowables.append(PageBreak())
-
-    # 9 Zusammenfassung + Unterschrift
-    flowables.extend(make_zusammenfassung_section())
+    # 7-9 Investitionsansatz, Anlageuniversum, Zusammenfassung + Unterschrift.
+    # PK-09: reine Textabschnitte fliessen nacheinander (vorher je eine
+    # Seite zu einem Viertel gefuellt); ein Abschnitt beginnt nur dann auf
+    # einer neuen Seite, wenn Titel und erste Absaetze nicht mehr passen.
+    flowables.extend(_investitionsansatz_section(ctx, data))
     flowables.append(Spacer(1, 6 * mm))
-    flowables.extend(make_unterschrift_section())
+    flowables.append(CondPageBreak(TEXT_SECTION_MIN_START))
+    flowables.extend(make_anlageuniversum_section(ctx.base_currency))
+    flowables.append(Spacer(1, 6 * mm))
+    flowables.append(KeepTogether([
+        *make_zusammenfassung_section(
+        ctx.mandate_type or data.mandate_type, contract_concluded=ctx.contract_concluded),
+        Spacer(1, 6 * mm),
+        *make_signature_block(ctx),
+    ]))
     flowables.append(PageBreak())
 
-    # 10 Ausgangslage-Cover
-    flowables.extend(make_section_cover("Ihre persoenliche Ausgangslage"))
-    flowables.append(PageBreak())
+    # 10 (PK-09): das Trennblatt «Ihre persönliche Ausgangslage» ohne Inhalt entfaellt.
 
     # 11 Vermoegensuebersicht
     header("Vermögensübersicht")
     if data.advisory_positions or data.other_wealth_positions:
-        flowables.extend(make_vermoegensuebersicht_section(
+        # PK-09: «Anderes Vermögen» auf derselben Seite, wenn es (leicht
+        # verkleinert) passt -- FitOrFlow wie im Depotcheck (#1167).
+        flowables.append(FitOrFlow(make_vermoegensuebersicht_section(
             data.advisory_positions,
             data.other_wealth_positions,
             base_currency=ctx.base_currency,
-        ))
+        )))
     else:
         empty_section(
-            "Vermoegensuebersicht",
-            "Noch keine Vermoegenspositionen erfasst. Bitte im Vermoegens-Tab die aktuellen Bestaende erfassen.",
+            "Vermögensübersicht",
+            "Noch keine Vermögenspositionen erfasst. Bitte im Vermögens-Tab die aktuellen Bestände erfassen.",
         )
     flowables.append(PageBreak())
 
@@ -501,61 +549,23 @@ def _build_anlagestrategie_flowables_template_order(
             base_currency=ctx.base_currency,
         ))
     if not (data.cashflow_events or data.goals_list):
-        empty_section("Kapitalzufluesse & Ziele", "Noch keine Cashflow-Ereignisse oder Anlageziele erfasst.")
+        empty_section("Kapitalzuflüsse & Ziele", "Noch keine Cashflow-Ereignisse oder Anlageziele erfasst.")
     flowables.append(PageBreak())
 
-    # 13 Gesamtvermoegen: Asset-Allokation zuerst (gross nach klein)
-    header("Vermögensstruktur")
-    if data.target_allocation_bps and sum(data.target_allocation_bps.values()) > 0:
-        flowables.extend(make_saa_bar_table(
-            data.target_allocation_bps,
-            bucket_bands_bps=data.bucket_bands_bps,
-            bucket_amounts_rappen=data.bucket_amounts_rappen,
-            base_currency=ctx.base_currency,
-            advisory_wealth_rappen=data.advisory_wealth_rappen,
-            show_bands=_has_band_overrides(data.allocation_preferences),
-        ))
-    else:
-        empty_section("Vermoegensstruktur Gesamtvermoegen", "Noch keine Soll-Allokation berechnet.")
-    flowables.append(PageBreak())
-
-    # 14 Gesamtvermoegen: Subanlageklassen und IST/SOLL-Visualisierung
-    header("Vermögensstruktur")
-    if data.target_allocation_bps and sum(data.target_allocation_bps.values()) > 0:
-        from reportlab.platypus import KeepTogether
-        title_para = Paragraph(
-            '<font color="#475569" size="9"><b>SUBANLAGEKLASSEN - GESAMTVERMOEGEN</b></font>',
-            styles["section_title"],
-        )
-        if data.current_allocation_bps and sum(int(v or 0) for v in data.current_allocation_bps.values()) > 0:
-            total_donuts = make_two_donuts_comparison(
-                data.current_allocation_bps,
-                data.target_allocation_bps,
-                current_products=data.advisory_positions + data.other_wealth_positions,
-                target_products=data.products,
-                diameter_mm=42.0,
-            )
-            flowables.append(KeepTogether([title_para, *total_donuts]))
-        else:
-            flowables.append(KeepTogether([
-                title_para,
-                make_saa_donut_with_legend(
-                    data.target_allocation_bps,
-                    products=data.products,
-                    diameter_mm=48.0,
-                ),
-            ]))
-    else:
-        empty_section("Vermoegensstruktur Gesamtvermoegen", "Noch keine Soll-Allokation berechnet.")
-    flowables.append(PageBreak())
+    # 13 Gesamtvermoegen (PK-02, H-323 M3): Ueberleitung wie Sektion 4 des
+    # Beratungsberichts und IST/SOLL auf dem Gesamtvermoegen aus total_allocation.
+    # Vorher wiederholten die Seiten 13/14 unter dem Titel «Gesamtvermögen» die
+    # Seiten 5/6 (nur Beratungsvermoegen) -- eine falsche Aussage im
+    # unterschriebenen Dokument. Ohne weiteres Vermoegen: ein Satz, keine Wiederholung.
+    total_section = total_wealth_flowables(data, currency=ctx.base_currency)
+    if total_section:
+        header("Gesamtvermögen")
+        flowables.extend(total_section)
+        flowables.append(PageBreak())
 
     # 15 Empfehlung
     header("Unsere Empfehlung")
-    has_metrics = (
-        data.cma_expected_return_bps or data.median_cagr_bps
-        or data.cma_expected_vol_bps or data.max_drawdown_bps
-        or data.var_95_bps
-    )
+    has_metrics = _has_risk_metrics(data)
     if has_metrics:
         flowables.extend(make_risiko_metriken_section(
             expected_return_bps=data.cma_expected_return_bps,
@@ -563,6 +573,7 @@ def _build_anlagestrategie_flowables_template_order(
             volatility_bps=data.cma_expected_vol_bps,
             max_drawdown_bps=data.max_drawdown_bps,
             var_95_bps=data.var_95_bps,
+            depletion_note=getattr(data, "target_depletion_note", None),
         ))
     else:
         empty_section("Risikoindikatoren", "Noch keine Monte-Carlo-Simulation gespeichert.")
@@ -572,6 +583,11 @@ def _build_anlagestrategie_flowables_template_order(
     # Bildschirm-Popup als Kennzahlen-Tabelle sieht (Roadmap #35/#37). Werte
     # kommen aus demselben engine_payload["monte_carlo"], das oben schon fuer
     # die SOLL-Metriken geladen wird (siehe routers/pdf_reports.py).
+    # pk69c (Pruefer A1189b N8): der Hinweis «Vergleich nicht gleichwertig …»
+    # gehoert zum SOLL/IST-Vergleich und steht direkt unter dessen Tabelle (im
+    # selben Hinweisabsatz), nie allein auf einer Folgeseite.
+    comparison_label = getattr(data, "forecast_comparison_label", None)
+    comparison_note_placed = False
     sollist_kennzahlen = make_sollist_kennzahlen_table(
         target_median_end_rappen=data.target_median_end_rappen,
         target_p90_end_rappen=data.target_p90_end_rappen,
@@ -584,12 +600,22 @@ def _build_anlagestrategie_flowables_template_order(
         target_volatility_1y_bps=data.target_volatility_1y_bps,
         current_volatility_1y_bps=data.current_volatility_1y_bps,
         risk_free_bps=data.risk_free_bps,
+        risk_free_source=getattr(data, "risk_free_source", None),
+        risk_free_missing_reason=getattr(data, "risk_free_missing_reason", None),
         currency=ctx.base_currency,
+        end_year_label=getattr(data, "projection_end_year_label", None),
+        target_depletion_note=getattr(data, "target_depletion_note", None),
+        current_depletion_note=getattr(data, "current_depletion_note", None),
+        comparison_note=comparison_label,
     )
     if sollist_kennzahlen:
+        comparison_note_placed = bool(comparison_label)
         flowables.append(Spacer(1, 6 * mm))
-        flowables.append(make_sollist_section_title())
-        flowables.extend(sollist_kennzahlen)
+        # pk69c: Titel, Tabelle und Hinweise als Seiteneinheit (leicht
+        # verkleinert, wenn sie knapp nicht passt; sonst zusammen auf die Folgeseite).
+        flowables.append(FitOrFlow([KeepTogether([make_sollist_section_title(), *sollist_kennzahlen])]))
+    flowables.extend(_longevity_section(getattr(data, "longevity", None), styles,  # W4-4
+                                        horizon_sentence=getattr(data, "horizon_sentence", None)))
 
     flowables.append(Spacer(1, 4 * mm))
     if data.goal_analysis:
@@ -602,28 +628,70 @@ def _build_anlagestrategie_flowables_template_order(
         )
         if sollist_goals:
             flowables.append(Spacer(1, 6 * mm))
-            flowables.append(make_sollist_section_title())
-            flowables.extend(sollist_goals)
+            unit = [make_sollist_section_title(), *sollist_goals]
+            if comparison_label and not comparison_note_placed:
+                # pk69c: ohne Kennzahlentabelle haengt der Hinweis untrennbar am Zielvergleich.
+                unit[-1] = KeepTogether([unit[-1], Spacer(1, 2 * mm),
+                                         make_forecast_fee_scope_note(comparison_label)])
+                comparison_note_placed = True
+            flowables.append(FitOrFlow(unit))
+    elif getattr(data, "goal_shortfall", None):
+        # R-00d (H-307 Q4): gespeicherter Fehlbetrag je Ziel (Snapshot der
+        # Soll-Allokation, dieselbe Quelle wie App und Beratungsbericht).
+        flowables.extend(make_goal_shortfall_section(data.goal_shortfall))
     else:
-        empty_section("Zielerreichung", "Noch keine Zielerreichungsanalyse gespeichert.")
+        flowables.append(_goal_analysis_unavailable_section(styles))
     flowables.extend(_make_strategy_reasoning_section(data, styles))
-    flowables.append(PageBreak())
+    if (
+        has_metrics or sollist_kennzahlen or data.goal_analysis
+        or getattr(data, "goal_achievability", None) or getattr(data, "goal_shortfall", None)
+    ):
+        # H-291 §4 (Codex): "Eine Prognose ohne Gebuehren darf nicht als
+        # Nettoergebnis erscheinen." Kostenbasis von Simulation und
+        # Erfolgswahrscheinlichkeit offen ausweisen; Zahlen unveraendert.
+        notes = [Spacer(1, 3 * mm), make_forecast_fee_scope_note(getattr(data, "forecast_cost_note", None))]
+        if comparison_label and not comparison_note_placed:  # H-316: Vergleich IST gegen SOLL
+            notes.append(make_forecast_fee_scope_note(comparison_label))
+        # pk69c: die Hinweise stehen als Einheit; das Glossar fliesst direkt an.
+        flowables.append(KeepTogether(notes))
+    # PK-08 (H-323 M4/M5): Verlauf IST gegen SOLL und Kennzahlen je
+    # Vermoegensbasis (Beratungs-/Gesamtvermoegen), dieselbe Payload. Steht
+    # nach den Erlaeuterungen (deren Umbruch bleibt wie bisher); Diagramme und
+    # Tabelle stehen je als Einheit, die nie unter einem Viertel Seite fuellt.
+    scope_flowables = scope_projection_flowables(data, currency=ctx.base_currency)
+    # PK-09: das Glossar fliesst an die Empfehlung an (keine halbleere Seite).
+    flowables.append(Spacer(1, 6 * mm))
+    flowables.append(CondPageBreak(TEXT_SECTION_MIN_START))
 
     # 16-17 Kennzahlen
-    flowables.extend(make_kennzahlen_erlaeuterungen_section())
-    flowables.append(PageBreak())
+    flowables.extend(make_kennzahlen_erlaeuterungen_section(
+        getattr(data, "forecast_cost_status", None),  # H-310c
+        tail_state=getattr(data, "tail_distribution_state", None),  # H-311 WM-01
+        fee_origin=getattr(data, "forecast_fee_origin", None),  # H-335 F3
+    ))
+    # PK-09: zweiter Erlaeuterungsteil fliesst direkt an (keine Fuellseite).
+    flowables.append(Spacer(1, 4 * mm))
     flowables.extend(_make_kennzahlen_hinweise_section(styles))
+    if scope_flowables:
+        # Eigene Seite (FitOrFlow wie die Fondsuebersicht): Verlauf und
+        # Kennzahlen stehen zusammen, der Umbruch der Erlaeuterungen bleibt.
+        flowables.append(PageBreak())
+        flowables.append(FitOrFlow(scope_flowables))
     flowables.append(PageBreak())
 
-    # 18 Fondsuebersicht
-    flowables.extend(make_produkte_section(
+    # 18 Fondsuebersicht -- PK-09: als Seiteneinheit (FitOrFlow), damit nicht
+    # nur die letzte Gruppe (Kopf von der Zeile getrennt) auf eine Folgeseite faellt.
+    flowables.append(FitOrFlow(make_produkte_section(
         data.products,
         base_currency=ctx.base_currency,
-    ))
+    )))
     flowables.append(PageBreak())
 
     # 19 Disclaimer
-    flowables.extend(make_disclaimer_section())
+    flowables.extend(make_disclaimer_section(
+        ctx.mandate_type or data.mandate_type, ctx.jurisdiction,
+        contract_concluded=ctx.contract_concluded,  # pk69c
+    ))
 
     return flowables
 
@@ -694,7 +762,7 @@ def _make_preferences_section(preferences, styles, products=None) -> list:
     )
 
     esg_labels = {
-        "none": "Keine ESG-Praeferenz",
+        "none": "Keine ESG-Präferenz",
         "negative_screening": (
             "Negativ-Screening (Themenprodukte der kontroversen Themen ausgeschlossen, "
             "sofern nicht abweichend festgelegt)"
@@ -705,7 +773,7 @@ def _make_preferences_section(preferences, styles, products=None) -> list:
         for key in ESG_POLICY_CRITERIA
     })
 
-    rows = [["Bereich", "Festgehaltene Praeferenz"]]
+    rows = [["Bereich", "Festgehaltene Präferenz"]]
     rows.extend([
         ["ESG-Vorgabe", _label(policy.get("esg"), esg_labels, "Standard / keine gesonderte Vorgabe")],
         ["Anlageuniversum", _label(policy.get("universe"), {
@@ -720,7 +788,7 @@ def _make_preferences_section(preferences, styles, products=None) -> list:
             "europe_focus": "Europa-Fokus",
             "global": "Global neutral",
         }, "Schweiz-Fokus bevorzugt")],
-        ["Waehrung", _label(policy.get("hedging"), {
+        ["Währung", _label(policy.get("hedging"), {
             "none": "Keine FX-Vorgabe",
             "hedged": "FX-gehedgt bevorzugt",
             "chf_only": "Nur CHF-Instrumente",
@@ -745,7 +813,7 @@ def _make_preferences_section(preferences, styles, products=None) -> list:
             restrictions.append(label)
     geo_labels = [
         ("chFocus", "CH-Fokus"),
-        ("noEm", "Kein Schwellenlaender-Exposure"),
+        ("noEm", "Kein Schwellenländer-Exposure"),
         ("hedgingRequired", "FX-Absicherung obligatorisch"),
         ("chfOnly", "Nur CHF-Instrumente"),
         ("noUsd", "Kein USD"),
@@ -768,9 +836,9 @@ def _make_preferences_section(preferences, styles, products=None) -> list:
     for key in THEME_DISPLAY_NAMES:
         mode = screened_themes.get(key) or tilts.get(key)
         if key in deviations:
-            continue  # eigene Zeile "Abweichungen von der ESG-Policy"
+            continue  # eigene Zeile "Abweichungen von der ESG-Vorgabe"
         if mode == "overweight":
-            restrictions.append(f"{THEME_DISPLAY_NAMES[key]} uebergewichten")
+            restrictions.append(f"{THEME_DISPLAY_NAMES[key]} übergewichten")
         elif mode == THEME_TILT_ALLOW:
             restrictions.append(f"{THEME_DISPLAY_NAMES[key]} bewusst zugelassen")
         elif mode in tilt_actions:
@@ -784,14 +852,15 @@ def _make_preferences_section(preferences, styles, products=None) -> list:
     if deviations:
         deviation_texts = []
         for key, item in deviations.items():
-            action = "bewusst zugelassen" if item["mode"] == THEME_TILT_ALLOW else "uebergewichtet"
+            action = "bewusst zugelassen" if item["mode"] == THEME_TILT_ALLOW else "übergewichtet"
             text_ = f"{THEME_DISPLAY_NAMES[key]} {action}"
             if item["reason"]:
-                text_ += f" -- Begruendung: {item['reason']}"
+                text_ += f" -- Begründung: {item['reason']}"
             else:
-                text_ += " -- keine Begruendung erfasst"
+                text_ += " -- keine Begründung erfasst"
             deviation_texts.append(text_)
-        rows.append(["Abweichungen von der ESG-Policy", "; ".join(deviation_texts)])
+        # KN6 / N-917R5-02: Kundentext «ESG-Vorgabe» (wie die Zeile «ESG-Vorgabe») statt «ESG-Policy»; «Nachhaltig…» ist als ESG-Claim gesperrt (ESG_CUSTOMER_CLAIM_LABELS).
+        rows.append(["Abweichungen von der ESG-Vorgabe", "; ".join(deviation_texts)])
     # ESG-SEED-PROVENANCE-001: keine positive ESG-Aussage auf unbelegten Seed-Werten.
     from services.esg_data_provenance import customer_esg_data_caveat
 
@@ -811,10 +880,10 @@ def _make_preferences_section(preferences, styles, products=None) -> list:
         # Tabelle (saa_bar_table), die die tatsaechlich wirksame, freigegebene
         # TargetAllocation zeigt. "Praeferenz" ist bewusst ASCII-only, siehe
         # Konvention oben ("Festgehaltene Praeferenz").
-        for field, label in (("min_bps", "Min"), ("target_bps", "Praeferenz"), ("max_bps", "Max")):
+        for field, label in (("min_bps", "Min"), ("target_bps", "Präferenz"), ("max_bps", "Max")):
             value = override.get(field)
             if value is not None:
-                parts.append(f"{label} {int(value) / 100:.1f}%")
+                parts.append(f"{label} {format_bps_as_pct(int(value))}")
         if parts:
             band_labels.append(f"{key}: " + " / ".join(parts))
     if band_labels:
@@ -862,7 +931,7 @@ def _make_preferences_section(preferences, styles, products=None) -> list:
             Paragraph(
                 _esc(
                     "Hinweis Themen-Screening: Ausgeschlossene und untergewichtete Themen "
-                    "werden weder als eigener Themenbaustein noch als Ersatz fuer einen "
+                    "werden weder als eigener Themenbaustein noch als Ersatz für einen "
                     "anderen Baustein umgesetzt. " + theme_look_through_disclosure(screened_themes)
                 ),
                 styles["body"],
@@ -870,10 +939,10 @@ def _make_preferences_section(preferences, styles, products=None) -> list:
         ]
 
     return [
-        Paragraph("Anlagepraeferenzen", styles["heading"]),
+        Paragraph("Anlagepräferenzen", styles["heading"]),
         Paragraph(
-            "Die Praeferenzen beeinflussen die Umsetzung innerhalb der Anlageklassen "
-            "und werden bei der Produktauswahl sowie bei Bandbreiten beruecksichtigt.",
+            "Die Präferenzen beeinflussen die Umsetzung innerhalb der Anlageklassen "
+            "und werden bei der Produktauswahl sowie bei Bandbreiten berücksichtigt.",
             styles["body"],
         ),
         Spacer(1, 4 * mm),
@@ -887,31 +956,27 @@ def _make_kennzahlen_hinweise_section(styles) -> list:
     from services.pdf.components.header import _esc
     from services.pdf.styles import FONT_BOLD, FONT_DEFAULT, FONT_SIZE_BODY
 
+    # PK-09: der Fehlbetrag ist nur im Glossar (static_texts) erklaert; die
+    # fruehere zweite Erklaerung hier ist entfallen.
     paragraphs = [
         (
-            "Fehlbetrag ungünstig (P25)",
-            "Der Fehlbetrag misst den Betrag, der als zusätzliches Kapital aus heutiger "
-            "Perspektive benötigt wird, um das Ziel auch im ungünstigen Szenario "
-            "(25. Perzentil der simulierten Verläufe) zu erreichen. Er ist eine "
-            "Orientierungsgrösse und keine Garantie."
-        ),
-        (
             "Einordnung",
-            "Die ausgewiesenen Kennzahlen sind Planungs- und Beratungsgroessen. Sie "
+            "Die ausgewiesenen Kennzahlen sind Planungs- und Beratungsgrössen. Sie "
             "beruhen auf Modellannahmen, Kapitalmarkterwartungen und den erfassten "
-            "Kundendaten. Aenderungen bei Zielen, Vermoegen, Anlagehorizont oder "
-            "Risikoprofil koennen die Empfehlung wesentlich veraendern."
+            "Kundendaten. Änderungen bei Zielen, Vermögen, Anlagehorizont oder "
+            "Risikoprofil können die Empfehlung wesentlich verändern."
         ),
         (
             "Dokumentation",
-            "Abweichungen, Berater-Overrides, fehlende Informationen und besondere "
-            "Kundenentscheide muessen im Beratungsprotokoll festgehalten werden. Eine "
-            "Strategie darf nur umgesetzt werden, wenn die Eignungspruefung vollstaendig "
+            "Abweichungen, manuelle Anpassungen durch den Berater, fehlende Informationen und besondere "
+            "Kundenentscheide müssen im Beratungsprotokoll festgehalten werden. Eine "
+            "Strategie darf nur umgesetzt werden, wenn die Eignungsprüfung vollständig "
             "und plausibel dokumentiert ist."
         ),
     ]
 
-    flowables = [Paragraph("Erlaeuterungen zu den Kennzahlen", styles["heading"])]
+    # PK-09: Fortsetzung des Glossars, keine zweite Ueberschrift.
+    flowables: list = []
     for title, text in paragraphs:
         flowables.append(Spacer(1, 3 * mm))
         flowables.append(Paragraph(
@@ -925,6 +990,13 @@ def _make_kennzahlen_hinweise_section(styles) -> list:
             styles["body"],
         ))
     return flowables
+
+
+def _saa_sub_products(data):
+    """Live-Test 2026-11 H3: Sub-Klassen-Legende der SOLL-Allokation aus der
+    SAA-Sub-Allokation (Strategie), nicht aus dem Produktmix der Empfehlung.
+    Rueckfall auf die Produkte nur, wenn keine Sub-Allokation vorliegt."""
+    return list(getattr(data, "sub_allocations", None) or []) or list(data.products or [])
 
 
 def _has_band_overrides(preferences) -> bool:
@@ -968,6 +1040,63 @@ def _preference_cell_style(is_header: bool):
     )
 
 
+# H-291 §4 (Codex, pdf_reports.py:1209-1250): der Bericht hat fuer die
+# Zielanalyse keine persistierte Quelle mit Fehlbetrag, Waehrung, Stand und
+# Bezugsgroesse (GOAL-ANALYSIS-PDF-DEAD-SOURCE-001; goal_achievability_json
+# traegt keinen Fehlbetrag). Eine leere Zielanalyse ist weder "Fehlbetrag 0"
+# noch "gedeckt" -- sie wird offen als nicht verfuegbar ausgewiesen, statt
+# auf eine Neuberechnung zu verweisen, die den Abschnitt nie fuellt.
+GOAL_ANALYSIS_UNAVAILABLE_TITLE = "Zielanalyse in diesem Bericht nicht verfügbar"
+GOAL_ANALYSIS_UNAVAILABLE_REASON = (
+    "Für diesen Bericht ist keine Zielanalyse mit Fehlbetrag, Währung, Stand "
+    "und Bezugsgrösse gespeichert. Der Bericht weist deshalb weder einen "
+    "Fehlbetrag noch eine Deckung der Ziele aus; das Fehlen dieser Angabe "
+    "bedeutet nicht, dass die Ziele erreicht werden."
+)
+
+
+def _longevity_section(longevity, styles, *, horizon_sentence=None) -> list:
+    """W4-4 (H-314): Planungsjahr, Vergleichsjahr und Verzehr an beiden Jahren
+    samt Grenzen der Annahme -- Saetze vom Server
+    (``projection_horizon.longevity``), wortgleich zu App und Bericht. Keine
+    Rechnung hier. H-330 H2: endet der Prognosehorizont am Planungsjahr, steht
+    wie im Beratungsbericht EIN Satz (``longevity_horizon_lines``)."""
+    if not isinstance(longevity, dict):
+        return []
+    lines = longevity_horizon_lines(horizon_sentence, longevity) or longevity.get("lines") or []
+    lines = [str(line) for line in lines if str(line).strip()]
+    limits = [str(line) for line in longevity.get("limit_lines") or [] if str(line).strip()]
+    if not lines:
+        return []
+    out = [Spacer(1, 4 * mm), Paragraph(
+        f'<font color="#475569" size="9"><b>{_esc(LONGEVITY_TITLE).upper()}</b></font>', styles["section_title"],
+    )]
+    out.extend(Paragraph(f'<font name="{FONT_DEFAULT}" size="9" color="#334155">{_esc(line)}</font>', styles["body"]) for line in lines)
+    if limits:
+        out.append(Paragraph(
+            f'<font name="{FONT_DEFAULT}" size="8" color="#64748b"><b>Grenzen der Lebensdauer-Annahme:</b> '
+            f'{_esc(" ".join(limits))}</font>', styles["body"],
+        ))
+    return [KeepTogether(out)]
+
+
+def _goal_analysis_unavailable_section(styles):
+    """Abschnitt "Zielerreichung" ohne Zielanalyse: offen, nicht als Nullwert."""
+    return KeepTogether([
+        Paragraph(
+            f'<font color="#475569" size="9"><b>{_esc("Zielerreichung").upper()}</b></font>',
+            styles["section_title"],
+        ),
+        Paragraph(
+            f'<font name="{FONT_BOLD}" size="9" color="#0f172a">'
+            f'{_esc(GOAL_ANALYSIS_UNAVAILABLE_TITLE)}.</font> '
+            f'<font name="{FONT_DEFAULT}" size="9" color="#334155">'
+            f'{_esc(GOAL_ANALYSIS_UNAVAILABLE_REASON)}</font>',
+            styles["body"],
+        ),
+    ])
+
+
 def _section_title_with_fallback(title: str, fallback_text: str, styles):
     """Helper: Section-Title + grauer Italic-Text wenn Sektion leer."""
     from services.pdf.components.header import _esc
@@ -996,19 +1125,10 @@ def _format_amount(rappen: int, currency: str = "CHF") -> str:
     currency) konvertierte einen EUR-/USD-Betrag ein zweites Mal und zeigte
     im FIDLEG-Pflichtdokument einen falschen (verzerrten) Betrag.
     """
-    try:
-        value = rappen / 100.0
-        return f"{currency} {value:,.0f}".replace(",", "'")
-    except Exception:
-        return f"CHF {rappen/100.0:,.0f}".replace(",", "'")
+    return format_amount_minor(rappen, currency or "CHF")
 
 
 # Backwards-Compat: Helper-Funktion fuer Sprint 5 Risikoprofil-PDF
 def _fmt_amount(amount: float, currency: str = "CHF") -> str:
     """Legacy-Name fuer test_currency_integration.py."""
     return _format_amount(int(amount), currency)
-
-
-def _fmt_chf(amount: float) -> str:
-    """Backwards-Compat fuer Sprint 5 Tests."""
-    return _format_amount(int(amount), "CHF")
