@@ -3101,12 +3101,27 @@ def _depotcheck_gate(mandate: Mandate, db: Session):
     return dc, projection_gate
 
 
-def _depotcheck_fund_note(db: Session, mandate: Mandate, known_at: str | None) -> str | None:
-    """A1201 P2-4: Hinweis fuer den Performancevergleich eines gespeicherten
-    Depot-Checks (Wissensstand ``known_at`` = Erstellung der Analyse): nur
-    wenn die Fondsdaten seither nachgefuehrt oder ersetzt wurden (nie still
-    der heutige Stand). Ohne Analyse (``None``): Live-Stand, kein Hinweis."""
-    if known_at is None or fund_series_binding(db, mandate, known_at=known_at) == fund_series_binding(db, mandate):
+def _depotcheck_fund_replay(analysis: dict | None) -> list | None:
+    """A1201b P2-2: gespeicherte Bindung der eigenen Fonds eines Depot-Checks
+    (``[]`` = damals ohne eigene Fonds); ohne Analyse ``None`` (Live-Stand)."""
+    if analysis is None:
+        return None
+    return list((analysis.get("result") or {}).get("fund_series_binding") or [])
+
+
+def _depotcheck_fund_note(db: Session, mandate: Mandate, analysis: dict | None, known_at: str | None,
+                          performance: dict | None) -> str | None:
+    """A1201 P2-4 / A1201b P2-1/P2-2: Hinweis fuer den Performancevergleich
+    eines gespeicherten Depot-Checks (Wissensstand ``known_at`` = Erstellung
+    der Analyse). Der Vergleich rechnet mit den gespeicherten Renditen und
+    Kursen; der Satz erscheint nur, wenn der Vergleich gezeigt wird UND die
+    heutigen Fondsdaten (NAV oder Kurs) von den gespeicherten abweichen. Ohne
+    Analyse (Live-Stand) oder ohne gezeigten Vergleich: kein Hinweis."""
+    if analysis is None or known_at is None or not isinstance(performance, dict) or performance.get("data_pending"):
+        return None
+    stored = json.loads(json.dumps(_depotcheck_fund_replay(analysis), sort_keys=True))
+    live = fund_series_binding(db, mandate, strict_tenant=strict_tenant_isolation_active()) or []
+    if json.loads(json.dumps(live, sort_keys=True)) == stored:
         return None
     return FUND_SERIES_CHANGED_NOTE.format(date=_generation_date_label(known_at))
 
@@ -3166,7 +3181,6 @@ def _build_depotcheck_data(
     # gespeicherten Depot-Checks; sind die Fondsdaten seither geaendert, sagt
     # das Dokument es (nie still der heutige Stand).
     fund_known_at = analysis_created_at(db, analysis) if analysis is not None else None
-    inputs_note = " ".join(filter(None, [inputs_note, _depotcheck_fund_note(db, mandate, fund_known_at)])) or None
     sr = inputs["stress"]
     fc = dc.get("fund_characteristics") or {}
     strategy = _build_anlagestrategie_data(mandate, db)
@@ -3191,9 +3205,12 @@ def _build_depotcheck_data(
     historical_released = backtest_customer_release()
     performance = _build_depotcheck_performance(
         mandate, db, projection_gate, benchmark=inputs["benchmark"],
-        # A1201 P2-4: gespeicherter Depot-Check -> Wissensstand seiner Erstellung.
-        known_at=fund_known_at,
+        # A1201 P2-4: gespeicherter Depot-Check -> Wissensstand seiner Erstellung;
+        # A1201b P2-2: und seine gespeicherten Fondsrenditen und Kurse.
+        known_at=fund_known_at, fund_replay=_depotcheck_fund_replay(analysis),
     ) if historical_released else backtest_withheld()
+    inputs_note = " ".join(filter(None, [
+        inputs_note, _depotcheck_fund_note(db, mandate, analysis, fund_known_at, performance)])) or None
     # H-306 AUD-DC-02: IST-Stress des gebundenen Snapshots, nur mit Freigabe.
     ist_stress = (
         analysis_ist_stress(db, mandate, analysis)
@@ -3432,14 +3449,18 @@ def _depotcheck_dated_reference(db: Session, mandate: Mandate, status: dict) -> 
 
 def _build_depotcheck_performance(
     mandate: Mandate, db: Session, projection_gate=None, *, benchmark: dict | None = None,
-    known_at: str | None = None,
+    known_at: str | None = None, fund_replay: list | None = None,
 ) -> dict:
     """``benchmark``: gebundene Referenz ``{"weights_bps", "status"}`` aus dem
     Depot-Check (Teil c); ohne sie wird die Referenz live aufgeloest.
 
     A1201 P2-4: ``known_at`` = Wissensstand der NAV-Reihen eigener Fonds; bei
     einem gespeicherten Depot-Check dessen Erstellungszeitpunkt -- ein
-    Nachdruck rechnet mit genau den damals freigegebenen Fondsdaten."""
+    Nachdruck rechnet mit genau den damals freigegebenen Fondsdaten.
+
+    A1201b P2-2: ``fund_replay`` = gespeicherte Bindung des Depot-Checks; die
+    eigenen Fonds rechnen mit den darin gespeicherten Renditen und Kursen
+    (auch nach einem Ersatz der Reihe oder einer Kurskorrektur nachdruckbar)."""
     if projection_gate is None:
         from services.report_projection_gate import (
             resolve_current_allocation_projection_gate,
@@ -3479,6 +3500,7 @@ def _build_depotcheck_performance(
                 _depotcheck_dated_reference(db, mandate, benchmark_status) if benchmark else None
             ),
             known_at=known_at,
+            fund_replay=fund_replay,
         )
     except DomainError as exc:
         return _depotcheck_performance_unavailable(exc.as_detail(), benchmark_status, benchmark_warnings)
@@ -3673,7 +3695,8 @@ def get_depotcheck_pdf(
                     analysis, new_rows = ensure_current_depot_check_analysis(
                         db, mandate, as_of=date.fromisoformat(validity_day()),  # L2d: Stichtag KN7
                         created_by=current_user.id, created_at=_now_iso(), gate=gate[1],
-                        fund_series_binding=fund_series_binding(db, mandate),  # A1201 P2-4
+                        fund_series_binding=fund_series_binding(  # A1201 P2-4, A1201b P3-6
+                            db, mandate, strict_tenant=strict_tenant_isolation_active()),
                     )
                     _log_depot_check_rows(db, request, mandate, current_user, new_rows)
                     stored = False
@@ -3773,6 +3796,7 @@ def _build_backtest_data(
     benchmark_reference: dict | None = None,
     benchmark_side_fee: dict | None = None,
     known_at: str | None = None,
+    fund_replay: list | None = None,
 ) -> BacktestData:
     """Wendet run_strategy_backtest an und mappt das Resultat auf BacktestData.
 
@@ -3817,6 +3841,7 @@ def _build_backtest_data(
         benchmark_side_fee=benchmark_side_fee,
         known_at=known_at,  # A1201 P2-4: Wissensstand eigener Fonds
         strict_tenant=strict_tenant_isolation_active(),  # A1201 P3-6
+        fund_replay=fund_replay,  # A1201b P2-2: gespeicherte Fondsrenditen (Depot-Check)
     )
     # H-292 BT-04: derselbe Benchmark-Kontext wie JSON/App bestimmt, welcher
     # Benchmark-Pfad ins PDF geht (Sub-Asset-Mix hat Vorrang, wie in der App).

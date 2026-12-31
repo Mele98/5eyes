@@ -45,6 +45,12 @@ from services.pdf.styles import (
 )
 
 
+def shows_negative(text) -> bool:
+    """A1201b P3-4: Rot nur fuer einen angezeigten negativen Wert (Text beginnt
+    mit «-» oder «−»); 0.0 % und auf 0.0 % gerundete Werte bleiben schwarz."""
+    return str(text).lstrip().startswith(("-", "\u2212"))
+
+
 def _fmt_pct_bps(bps: int, decimals: int = 1) -> str:
     return format_bps_as_pct(int(bps or 0), decimals=decimals)
 
@@ -189,14 +195,15 @@ def make_backtest_metrics_table(
         for _lbl, m in cols:
             val = render_fn(m)
             style = '<para align="right">'
-            if neg_color:
+            red = neg_color and shows_negative(val)
+            if red:
                 style += '<font color="#7f1d1d">'
             if bold:
                 style += '<b>'
             style += _esc(str(val))
             if bold:
                 style += '</b>'
-            if neg_color:
+            if red:
                 style += '</font>'
             style += '</para>'
             cells.append(Paragraph(style, _cell_style()))
@@ -386,7 +393,7 @@ def make_gross_net_metrics_table(
         inner = _esc(str(text))
         if bold:
             inner = f"<b>{inner}</b>"
-        if neg:
+        if neg and shows_negative(text):
             inner = f'<font color="#7f1d1d">{inner}</font>'
         return Paragraph(f'<para align="right">{inner}</para>', _cell_style())
 
@@ -508,8 +515,11 @@ def make_fund_series_table(rows, headers, *, row_padding: float = 1.6,
     page_width, _ = PAGE_SIZE
     w = page_width - 24 * mm
     # A1201 P1-1: beliebig viele Fonds -- die Tabelle bricht mit wiederholtem
-    # Kopf um; auch eine einzelne sehr hohe Zeile (viele Fondsnamen) darf teilen.
-    table = Table(data, colWidths=[w * f for f in widths], repeatRows=1, splitInRow=1)
+    # Kopf zwischen Zeilen um. A1201b P1-1: nie innerhalb einer Zeile
+    # (``splitInRow`` setzte den Kopf ueber einen leeren ersten Zeilenteil:
+    # Kopf allein am Seitenende); die Texte sind begrenzt (hoechstens drei
+    # Fondsnamen je Zelle), jede Zeile passt auf eine Seite.
+    table = Table(data, colWidths=[w * f for f in widths], repeatRows=1)
     table.setStyle(_grid_style(row_padding))
     return table
 

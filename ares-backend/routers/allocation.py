@@ -2700,7 +2700,8 @@ def create_depot_check_analysis(
     snapshot = _verified_depot_snapshot_or_http(db, mandate, snapshot_id)
     try:
         analysis = build_depot_check_analysis(  # A1201 P2-4: Fassungen eigener Fonds binden
-            db, mandate, snapshot, fund_series_binding=fund_series_binding(db, mandate))
+            db, mandate, snapshot,
+            fund_series_binding=fund_series_binding(db, mandate, strict_tenant=strict_tenant_isolation_active()))
         row, created = persist_depot_check_analysis(
             db, analysis, mandate=mandate, created_by=current_user.id, created_at=_now(),
         )

@@ -141,12 +141,17 @@ def _classes(sf, years=YEARS, bps=CLASS_BPS):
         s.commit()
 
 
-def _fx(sf, currency, points, *, observation="observed", source="backfill:t"):
+# A1201b P2-1: Kurse zaehlen zum Wissensstand nur, wenn sie bis dahin erfasst
+# waren -- die Testkurse sind vor allen Freigaben erfasst.
+FX_T = "2025-12-01T08:00:00.000Z"
+
+
+def _fx(sf, currency, points, *, observation="observed", source="backfill:t", created_at=FX_T, updated_at=None):
     with sf() as s:
         for day, rate in points:
             s.add(AssetClassFxHistory(id=str(uuid.uuid4()), currency=currency, price_date=str(day),
                                       rate_to_chf_x10000=rate, source=source, observation=observation,
-                                      created_at=T0, updated_at=T0))
+                                      created_at=created_at, updated_at=updated_at or created_at))
         s.commit()
 
 
@@ -624,6 +629,12 @@ def _pdfs(sf, mid):
         mandate_number="M-1", total_advisory_wealth_rappen=1_000_000_00, target_allocation_bps=SOLL,
         performance=perf))
     text = lambda pdf: " ".join("\n".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(pdf)).pages).split())  # noqa: E731
+    # A1201b P3-1: Waechter R-00c auch auf dem gerenderten Text (zusammengesetzte
+    # Saetze entgehen der Quelltextpruefung) -- in jedem PDF dieser Tests.
+    from tests.test_r00c_ter_claim_guard import CLAIM
+
+    for rendered in (text(bt), text(dc)):
+        assert not CLAIM.search(rendered), CLAIM.search(rendered)
     return data, perf, text(bt), text(dc), bt, dc
 
 

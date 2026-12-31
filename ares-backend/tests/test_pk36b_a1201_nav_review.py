@@ -64,19 +64,58 @@ def _many_funds(sf, n: int, *, name=LONG):
 
 # ---------------------------------------------------------------------------
 # P1-1: lange Fondstabellen fliessen, Kopf auf jeder Fortsetzungsseite
+# A1201b P1-1: nie ein Tabellenkopf allein am Seitenende, nie eine Seite nur
+# mit Kopf (Blockanalyse: Textzeilen je Seite nach ihrer Hoehe, ohne Fusszeile).
 # ---------------------------------------------------------------------------
-@pytest.mark.parametrize("n", [1, 8, 9, 14, 40])
-def test_depotcheck_and_backtest_pdf_render_any_number_of_funds_with_repeated_header(sf, n):
-    mid = _many_funds(sf, n)
+_XLONG_BASE = "Hausfonds " + "Obligationen Unternehmensanleihen Schwellenländer Hartwährung " * 6
+XLONG = _XLONG_BASE[:300 - len(" Tranche 1 USD")].rstrip() + " Tranche {i} USD"
+TABLE_HEADS = ("Position Anteil Herkunft der Renditen Basis", "Kennzahl der SOLL-Strategie Herkunft")
+FOOTER_TOP_PT = 50  # Fusszeile (Seitenrand unten) gehoert nicht zum Inhalt
+
+
+def _page_lines(pdf: bytes) -> list[list[tuple[int, str]]]:
+    """Je Seite die Textzeilen ``(Hoehe in pt, Text)`` von oben nach unten;
+    Laeufe auf derselben Grundlinie bilden eine Zeile (wie Textbloecke)."""
+    from pypdf import PdfReader
+
+    pages = []
+    for page in PdfReader(io.BytesIO(pdf)).pages:
+        runs: dict[int, list[str]] = {}
+
+        def visit(text, cm, tm, _font, _size, runs=runs):
+            if text.strip():
+                runs.setdefault(round(tm[5] * cm[3] + cm[5]), []).append(" ".join(text.split()))
+
+        page.extract_text(visitor_text=visit)
+        pages.append(sorted(((y, " ".join(parts)) for y, parts in runs.items() if y >= FOOTER_TOP_PT),
+                            key=lambda line: -line[0]))
+    return pages
+
+
+def _assert_no_orphan_table_head(pdf: bytes, case) -> None:
+    for number, lines in enumerate(_page_lines(pdf), 1):
+        texts = [text for _y, text in lines]
+        assert texts, (case, number, "leere Seite")
+        assert texts[-1] not in TABLE_HEADS, (case, number, "Kopf allein am Seitenende")
+        assert not all(text in TABLE_HEADS for text in texts), (case, number, "Seite nur mit Kopf")
+        for head, marker in ((TABLE_HEADS[0], "freigegeben am"), (TABLE_HEADS[1], "Fondsdaten: ")):
+            rows = [i for i, text in enumerate(texts) if marker in text]
+            if rows:  # jede Seite mit Zeilen hat den Kopf darueber
+                assert head in texts[:rows[0]], (case, number, head)
+
+
+@pytest.mark.parametrize("n,name", [(1, LONG), (8, LONG), (9, LONG), (14, LONG), (20, LONG), (40, LONG),
+                                    (60, LONG), (100, LONG), (1, XLONG), (14, XLONG)])
+def test_depotcheck_and_backtest_pdf_render_any_number_of_funds_with_repeated_header(sf, n, name):
+    assert len(XLONG.format(i=1)) == 300
+    mid = _many_funds(sf, n, name=name)
     data, perf, _bt, _dc, bt, dc = _pdfs(sf, mid)  # vorher: LayoutError ab 9 Fonds im Depot-Check
     assert len(data.fund_series_rows) == n and len(perf["fund_series_rows"]) == n
-    for pdf in (bt, dc):
+    for kind, pdf in (("bt", bt), ("dc", dc)):
+        _assert_no_orphan_table_head(pdf, (kind, n, len(name)))
         pages = _pages(pdf)
-        # Tabellenzeilen tragen «freigegeben am» (Herkunft je Position).
         with_rows = [i for i, t in enumerate(pages) if "freigegeben am 20.12.2026" in t]
         assert with_rows, "Fondstabelle fehlt"
-        for i in with_rows:  # jede Seite mit Fondszeilen hat den Tabellenkopf
-            assert "Herkunft der Renditen" in pages[i], (n, i)
         text = " ".join(pages)
         for k in range(1, n + 1):
             assert f"Tranche {k} USD" in text
@@ -84,6 +123,30 @@ def test_depotcheck_and_backtest_pdf_render_any_number_of_funds_with_repeated_he
     for t in _pages(dc):
         if t.upper().rstrip().endswith("DATENGRUNDLAGE EIGENER FONDS"):
             pytest.fail("Titel allein am Seitenende")
+
+
+@pytest.mark.parametrize("split_in_row", [0, 1])
+def test_orphan_head_check_finds_the_reviewers_case(split_in_row):
+    """Positiv-/Negativkontrolle der Blockanalyse: mit ``splitInRow`` (wie
+    f5d3d8f0) setzt ReportLab den Kopf ueber einen leeren Zeilenteil ans
+    Seitenende -- die Pruefung meldet ihn; ohne ``splitInRow`` nicht."""
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table
+
+    style = getSampleStyleSheet()["Normal"]
+    head = [Paragraph(h, style) for h in ("Position", "Anteil", "Herkunft der Renditen", "Basis")]
+    row = [Paragraph("Fonds " * 30, style), Paragraph("1 %", style),
+           Paragraph("freigegeben am 20.12.2026 " + "Herkunft " * 60, style), Paragraph("TR", style)]
+    buf = io.BytesIO()
+    SimpleDocTemplate(buf, pagesize=A4).build([
+        Paragraph("Einleitung", style), Spacer(1, 650),
+        Table([head, row, row], repeatRows=1, splitInRow=split_in_row, colWidths=[100, 50, 200, 100])])
+    if split_in_row:
+        with pytest.raises(AssertionError, match="Kopf allein"):
+            _assert_no_orphan_table_head(buf.getvalue(), "Positivkontrolle")
+    else:
+        _assert_no_orphan_table_head(buf.getvalue(), "Negativkontrolle")
 
 
 def test_fit_or_flow_splits_a_first_table_that_does_not_fit_the_rest_of_the_page():
@@ -188,28 +251,61 @@ def test_app_reads_the_server_notices_and_has_no_own_nav_text():
 # ---------------------------------------------------------------------------
 # P2-3: brutto/netto -- Fonds-NAV mit TER, Vergleich nicht gleichwertig
 # ---------------------------------------------------------------------------
-def test_fund_years_after_ter_make_cagr_difference_and_ir_not_shown_te_stays(sf):
-    _classes(sf)
-    _seed_fund(sf, years=range(2020, 2024))
-    _seed_fx(sf)
-    mid = _mandate(sf)
-    bench = {"equities": 5000, "bonds": 4500, "real_estate": 0, "alternatives": 0, "liquidity": 500}
+# A1201b P2-3 (Pruefer): Fonds-NAV = Ersatzreihe brutto nach TER 1.5 %. Der
+# Abzug TER x (1 + g) schwankt mit g: TE 39 bp, obwohl der Fonds genau den
+# Proxy abbildet (TER 0 -> TE 0). Darum auch den TE nicht ausweisen.
+TE_G = {2019: 2500, 2020: -3000, 2021: 1800, 2022: -1200, 2023: 3000}
+
+
+def _proxy_fund_after_ter(sf, ter=Fraction(15, 1000)):
+    """Aktienklasse = g je Jahr, eigener Aktienfonds (CHF) = (1 + g)(1 - TER)."""
+    from models.snapshots import AssetClassAnnualReturn
+
+    with sf() as s:
+        for y, g in TE_G.items():
+            for de in ("Aktien", "Obligationen", "Immobilien", "Alternative", "Liquiditaet"):
+                s.add(AssetClassAnnualReturn(id=f"cr-{y}-{de}", year=y, asset_class=de, sub_asset_class=None,
+                                             return_bps=g if de == "Aktien" else 30, source="test",
+                                             return_currency="CHF", return_basis="TR",
+                                             calendar_version="ares-trading-calendar/test",
+                                             created_at=T0, updated_at=T0))
+        s.commit()
+    micros, rows = 100 * 10**6, [(last_session("XNYS", 2018), "100.000000", None)]
+    for y, g in TE_G.items():
+        micros = round(Fraction(micros) * (1 + Fraction(g, 10000)) * (1 - ter))
+        rows.append((last_session("XNYS", y), f"{micros // 10**6}.{micros % 10**6:06d}", None))
+    _batch(sf, tenant="t-a", product="p-eq", series_id="s-eq", rows=rows, mode="create", ccy="CHF", basis="TR",
+           complete=None, decided_at="2026-12-20T09:15:00.000Z")
+    weights = {"equities": 10000, "bonds": 0, "real_estate": 0, "alternatives": 0, "liquidity": 0}
+    return rows, _mandate(sf, positions=(("p-eq", 10000),), weights=weights), weights
+
+
+def test_fund_years_after_ter_make_cagr_difference_ir_and_te_not_shown(sf):
+    rows, mid, bench = _proxy_fund_after_ter(sf)
     res = _run(sf, mid, benchmark_weights_bps=bench)
     assert res["fund_series_used"] is True and res["fund_costs"]["asymmetric"] is True
-    block = res["relative_metrics"]["standard"]["gross"]
-    assert block["cagr_diff_bps"] is None and block["ir_x100"] is None and block["active_mean_bps"] is None
-    assert block["not_shown"]["text"] == "nicht ausgewiesen: eigene Fonds mit Fondskosten im NAV, Vergleichsgrösse vor Kosten"
-    # Tracking Error unabhaengig: Stichprobenstd. der jaehrlichen Differenz (bp, exakt) x sqrt(1).
-    rows = res["annual_table"]["rows"]
-    assert all(r["active_gross_bps"] is None for r in rows)
-    diffs = [Fraction(r["strategy_gross_bps"]) - Fraction(r["benchmark_gross_bps"]) for r in rows]
+    # Orakel unabhaengig: Differenz Fonds - Proxy je Jahr (Fraction), Stichprobenstd.
+    navs = [Fraction(r[1]) for r in rows]
+    diffs = [(navs[i + 1] / navs[i] - 1) * 10000 - g for i, g in enumerate(TE_G.values())]
     mean = sum(diffs) / len(diffs)
-    var = sum((d - mean) ** 2 for d in diffs) / (len(diffs) - 1)
-    assert block["te_bps"] > 0 and abs(block["te_bps"] - float(var) ** 0.5) <= 1.5  # Jahreswerte je ±0.5 bp
+    te = float(sum((d - mean) ** 2 for d in diffs) / (len(diffs) - 1)) ** 0.5
+    assert 38.5 < te < 39.5  # ganz aus den Fondskosten: der Fonds bildet den Proxy genau ab
+    windows = [k for k in ("standard", "rolling_5") if (res["relative_metrics"][k] or {}).get("gross")]
+    assert "standard" in windows
+    for key in windows:
+        block = res["relative_metrics"][key]["gross"]
+        assert block["te_bps"] is None and block["cagr_diff_bps"] is None and block["ir_x100"] is None
+        assert block["active_mean_bps"] is None and "te_bps" in block["not_shown"]["keys"]
+        assert block["not_shown"]["text"] == ("nicht ausgewiesen: eigene Fonds mit Fondskosten im NAV, "
+                                              "Vergleichsgrösse vor Kosten")
+    assert all(r["active_gross_bps"] is None for r in res["annual_table"]["rows"])
     assert res["series_cost_basis"]["soll"] == "vor Gebühren, eigene Fonds mit Fondskosten im NAV"
     notices = {n["key"]: n["text"] for n in res["required_notices"]}
-    assert notices["fund_costs"].startswith("Fondsdaten eigener Fonds nach deren laufenden Fondskosten (TER); "
-                                            "Ersatzreihen und Vergleichsgrösse vor Kosten.")
+    assert notices["fund_costs"].startswith(
+        "Fondsdaten eigener Fonds nach deren laufenden Fondskosten (TER); Ersatzreihen und Vergleichsgrösse "
+        "vor Kosten. Der Vergleich ist darum nicht gleichwertig: Differenz CAGR, Tracking Error, Information "
+        "Ratio und jährliche Differenz werden nicht ausgewiesen")
+    assert "Tracking Error bleibt" not in json.dumps(res, ensure_ascii=False)
     assert res["comparison"]["fund_costs_not_equivalent"] is True
 
 
@@ -312,20 +408,32 @@ def test_depotcheck_performance_uses_the_knowledge_state_of_the_stored_analysis(
 
 
 def test_stored_depotcheck_reprint_names_changed_fund_data(sf):
+    """A1201b P2-2: der Hinweis vergleicht die gespeicherte Bindung mit der
+    heutigen und erscheint nur, wenn der Vergleich gezeigt wird."""
     from routers.pdf_reports import _depotcheck_fund_note
+    from services.backtest_strategy import fund_series_binding
 
     _classes(sf)
     _seed_fx(sf)
     _two_versions(sf)
     mid = _mandate(sf)
+    shown, pending = {"data_pending": False}, {"data_pending": True}
+
+    def stored(s, mandate, known_at=None):  # wie gespeichert (kanonisches JSON)
+        return {"result": {"fund_series_binding": json.loads(json.dumps(
+            fund_series_binding(s, mandate, known_at=known_at)))}}
+
     with sf() as s:
         mandate = s.get(Mandate, mid)
-        assert _depotcheck_fund_note(s, mandate, None) is None  # ohne Analyse: Live-Stand
-        assert _depotcheck_fund_note(s, mandate, "2026-12-20T09:30:00.000Z") is None  # unveraendert
-        note = _depotcheck_fund_note(s, mandate, "2026-12-20T08:30:00+01:00")  # vor Fassung 2
+        assert _depotcheck_fund_note(s, mandate, None, None, shown) is None  # ohne Analyse: Live-Stand
+        same = stored(s, mandate)
+        assert _depotcheck_fund_note(s, mandate, same, "2026-12-20T09:30:00.000Z", shown) is None  # unveraendert
+        old = stored(s, mandate, "2026-12-20T08:30:00+01:00")  # vor Fassung 2
+        note = _depotcheck_fund_note(s, mandate, old, "2026-12-20T08:30:00+01:00", shown)
+        assert _depotcheck_fund_note(s, mandate, old, "2026-12-20T08:30:00+01:00", pending) is None
     assert note == ("Fondsdaten eigener Fonds: Der Performancevergleich zeigt den Stand des gespeicherten "
-                    "Depot-Checks vom 20.12.2026; die NAV-Reihe wurde seither nachgeführt oder ersetzt. Für "
-                    "den aktuellen Stand den Depot-Check neu speichern.")
+                    "Depot-Checks vom 20.12.2026; NAV-Reihe oder Wechselkurse wurden seither erfasst, "
+                    "nachgeführt oder ersetzt. Für den aktuellen Stand den Depot-Check neu speichern.")
 
 
 def test_depotcheck_data_passes_the_analysis_knowledge_state():
@@ -369,6 +477,12 @@ def _calls(path, name):
     ("routers/pdf_reports.py", "_build_depotcheck_performance", "known_at"),
     ("routers/pdf_reports.py", "ensure_current_depot_check_analysis", "fund_series_binding"),
     ("routers/allocation.py", "build_depot_check_analysis", "fund_series_binding"),
+    # A1201b P3-6 / P2-2: Bindung wie der Backtest unter strikter Trennung;
+    # der Nachdruck rechnet mit der gespeicherten Bindung.
+    ("routers/pdf_reports.py", "fund_series_binding", "strict_tenant"),
+    ("routers/allocation.py", "fund_series_binding", "strict_tenant"),
+    ("routers/pdf_reports.py", "_build_depotcheck_performance", "fund_replay"),
+    ("routers/pdf_reports.py", "run_strategy_backtest", "fund_replay"),
 ])
 def test_every_product_caller_passes_the_binding(path, name, kwarg):
     """Lehre A1201: eine Eigenschaft gilt erst, wenn jeder Produktaufrufer sie

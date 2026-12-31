@@ -1187,7 +1187,7 @@ def data_source_notice(series: list | tuple | None, currency: str) -> str:
             funds.setdefault(text, []).append(label)
     if funds:
         parts = [(label, text) for (label, text), item in zip(parts, items) if item[3] != FUND_NAV_SOURCE_KIND]
-        parts += [(", ".join(labels), text) for text, labels in funds.items()]
+        parts += [(fund_names_text(labels), text) for text, labels in funds.items()]
     # Koordinator 26.12. (Textwand): gleiche Grundlage fuer alle Reihen -> ein Satz.
     if len(parts) > 1 and len({text for _label, text in parts}) == 1:
         text = (f"Datenquelle für alle Reihen ({', '.join(label for label, _t in parts)}): "
@@ -2994,6 +2994,21 @@ BACKTEST_FEE_SCHEDULE_INDEX_TEXT = (
 # ---------------------------------------------------------------------------
 FUND_SERIES_MIN_FULL_YEARS = 3
 FUND_SERIES_TITLE = "Datengrundlage eigener Fonds"
+# A1201b P2-4: Hinweise nennen hoechstens so viele Fondsnamen, danach die Zahl
+# der weiteren Positionen mit Verweis auf die Tabelle (keine Textwand).
+FUND_NAMES_SHOWN_MAX = 3
+FUND_NAMES_MORE_TEXT = "{names} und {more} weitere (siehe Tabelle «" + FUND_SERIES_TITLE + "»)"
+
+
+def fund_names_text(names) -> str:
+    """«A, B, C und 6 weitere (siehe Tabelle «Datengrundlage eigener Fonds»)»."""
+    names = [str(n) for n in names]
+    if len(names) <= FUND_NAMES_SHOWN_MAX:
+        return ", ".join(names)
+    return FUND_NAMES_MORE_TEXT.format(names=", ".join(names[:FUND_NAMES_SHOWN_MAX]),
+                                       more=len(names) - FUND_NAMES_SHOWN_MAX)
+
+
 FUND_SERIES_HEADERS = ("Position", "Anteil", "Herkunft der Renditen", "Basis")
 # A1201 P3-7: Depot-Check mit eigenen Fonds -- Hinweise gegliedert unter diesem Titel.
 PERFORMANCE_NOTES_TITLE = "Hinweise zum Performancevergleich"
@@ -3018,6 +3033,8 @@ FUND_SERIES_METHOD_TEXT = (
 FUND_SERIES_DAILY_FALLBACK_TEXT = (
     "Tägliche Auflösung mit eigenen Fondsreihen nicht verfügbar: Der Backtest wird mit Jahreswerten gerechnet.")
 FUND_SERIES_ADVISOR_ACTION = "NAV-Reihe des Fonds in der Administration prüfen bzw. nachführen."
+# A1201b P2-2: gespeicherter Depot-Check ohne gespeicherte Fondsrenditen.
+FUND_SERIES_RESAVE_ACTION = "Depot-Check neu speichern."
 FUND_SERIES_BLOCK_TEXTS = {
     # Wortlaut des NAV-Imports (#1184, Codex H-356), keine eigene Fassung.
     "price_return": "{fund}: " + NAV_TOTAL_RETURN_UNAVAILABLE + " Der Backtest wird nicht mit einer Kursreihe gerechnet.",
@@ -3034,12 +3051,19 @@ FUND_SERIES_BLOCK_TEXTS = {
     # A1201 P3-6: Mehrfirmenbetrieb, Mandat ohne Firma -- nie still ohne Fondsreihe.
     "tenant_missing": ("Das Mandat ist keiner Firma zugeordnet: Die Fondsdaten eigener Fonds sind im "
                        "Mehrfirmenbetrieb nicht eindeutig lesbar. Der Backtest wird nicht gerechnet."),
+    # A1201b P2-2: Altbestand -- die Analyse enthaelt die damals verwendeten
+    # Fondsrenditen nicht; mit heutigen Daten wird nie still gerechnet.
+    "not_reproducible": ("{fund}: Der damalige Vergleich ist nicht reproduzierbar, der gespeicherte "
+                         "Depot-Check enthält die verwendeten Fondsrenditen nicht. Für einen Vergleich den "
+                         "Depot-Check neu speichern."),
 }
 # A1201 P2-4: Nachdruck eines gespeicherten Depot-Checks, Fondsdaten seither geaendert.
+# A1201b P2-1/P2-2: der Vergleich rechnet mit den gespeicherten Renditen und
+# Kursen; der Satz erscheint nur, wenn der Vergleich gezeigt wird.
 FUND_SERIES_CHANGED_NOTE = (
     "Fondsdaten eigener Fonds: Der Performancevergleich zeigt den Stand des gespeicherten Depot-Checks vom "
-    "{date}; die NAV-Reihe wurde seither nachgeführt oder ersetzt. Für den aktuellen Stand den Depot-Check "
-    "neu speichern.")
+    "{date}; NAV-Reihe oder Wechselkurse wurden seither erfasst, nachgeführt oder ersetzt. Für den "
+    "aktuellen Stand den Depot-Check neu speichern.")
 
 
 # A1201 P3-8: Sperrseite mit dem richtigen Grund (nicht «keine historischen Daten»).
@@ -3132,12 +3156,12 @@ def fund_metric_origin_rows(fund_series) -> list[list[str]] | None:
         key = (_fund_years_span(item.get("fund_years") or []), _fund_years_span(item.get("proxy_years") or []))
         groups.setdefault(key, []).append(name)
     parts = [(FUND_SERIES_METRIC_GROUP_MIXED_TEXT if proxy_span else FUND_SERIES_METRIC_GROUP_TEXT).format(
-        funds=", ".join(names), fund_span=fund_span, proxy_span=proxy_span)
+        funds=fund_names_text(names), fund_span=fund_span, proxy_span=proxy_span)
         for (fund_span, proxy_span), names in groups.items()]
     if parts:
         origin = FUND_SERIES_METRIC_ORIGIN_TEXT.format(funds="; ".join(parts))
         if short:
-            origin += "; " + FUND_SERIES_METRIC_SHORT_TEXT.format(funds=", ".join(short),
+            origin += "; " + FUND_SERIES_METRIC_SHORT_TEXT.format(funds=fund_names_text(short),
                                                                    min_years=FUND_SERIES_MIN_FULL_YEARS)
     else:
         origin = FUND_SERIES_METRIC_PROXY_TEXT
@@ -3148,11 +3172,13 @@ def fund_metric_origin_rows(fund_series) -> list[list[str]] | None:
 # Ersatzreihen und Vergleichsgroesse vor Kosten ist der Vergleich nicht
 # gleichwertig: Differenz CAGR, Information Ratio und die jaehrliche
 # Differenz werden nicht ausgewiesen (Regel «Vergleiche nur gleichwertig»,
-# wie H-324 P1-2), der Tracking Error bleibt als Risikomass.
+# wie H-324 P1-2). A1201b P2-3: auch der Tracking Error nicht -- der Abzug
+# TER x (1 + g) schwankt mit der Rendite g und veraendert die Streuung.
 FUND_SERIES_COSTS_GROSS_TEXT = (
     "Fondsdaten eigener Fonds nach deren laufenden Fondskosten (TER); Ersatzreihen und Vergleichsgrösse "
-    "vor Kosten. Der Vergleich ist darum nicht gleichwertig: Differenz CAGR, Information Ratio und "
-    "jährliche Differenz werden nicht ausgewiesen; der Tracking Error bleibt als Risikomass.")
+    "vor Kosten. Der Vergleich ist darum nicht gleichwertig: Differenz CAGR, Tracking Error, Information "
+    "Ratio und jährliche Differenz werden nicht ausgewiesen (die Fondskosten verändern auch die Streuung "
+    "der Differenzen).")
 FUND_SERIES_COSTS_FUNDS_TEXT = (
     "Fondsdaten eigener Fonds nach deren laufenden Fondskosten (TER), wie die Ersatzreihen und die "
     "Vergleichsgrösse (Indexfonds nach deren Fondskosten); nichts wird zusätzlich abgezogen.")

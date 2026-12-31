@@ -647,10 +647,17 @@ def _excess_return_sharpe_x100(
     Streuung 0 oder ungleich langen Reihen keine Kennzahl (None)."""
     if len(returns_bps) != len(risk_free_bps) or len(returns_bps) < 2:
         return None
+    # A1201b P3-2: «keine Streuung» exakt bestimmen -- die Ueberrenditen als
+    # Brueche der gespeicherten Dezimalwerte (repr), nie ueber Gleitkomma-
+    # Subtraktion (93.4567 konstant ergab sonst einmal 93.45670000000001 und
+    # eine Sharpe-Ratio von 10^16). Die Kennzahl selbst wie bisher.
+    exact = [Fraction(repr(float(r))) - Fraction(repr(float(f))) for r, f in zip(returns_bps, risk_free_bps)]
+    if len(set(exact)) == 1:
+        return None
     excess = [float(r) - float(f) for r, f in zip(returns_bps, risk_free_bps)]
     mean = sum(excess) / len(excess)
     sd = math.sqrt(sum((e - mean) ** 2 for e in excess) / (len(excess) - 1))
-    if sd <= 0:
+    if sd <= 0:  # nur Gleitkomma-Unterlauf trotz exakter Streuung > 0
         return None
     return int(round(mean / sd * math.sqrt(periods_per_year) * 100))
 
@@ -1788,6 +1795,7 @@ def _run_strategy_backtest(
     benchmark_side_fee: Mapping[str, Any] | None = None,
     known_at: str | None = None,
     strict_tenant: bool = False,
+    fund_replay: list | None = None,
 ) -> dict:
     """Master-Service: führt den SOLL-Strategie-Backtest für das Mandat aus.
 
@@ -1797,6 +1805,9 @@ def _run_strategy_backtest(
         sperrt. Das Ergebnis traegt den wirksamen Wissensstand (A1201 P2-4).
     strict_tenant: A1201 P3-6 -- strikte Mandantentrennung (Mehrfirmenbetrieb);
         ein Mandat ohne Firma mit Positionen sperrt statt still ohne Fondsreihe.
+    fund_replay: A1201b P2-2 -- gespeicherte Bindung eines Depot-Checks
+        (``fund_series_binding``); die eigenen Fonds rechnen mit den damals
+        gespeicherten Renditen und Kursen (Nachdruck), nie mit heutigen Daten.
 
     projection_gate: optional ``services.report_projection_gate.ProjectionGate``
         (MC-CONTEXT-001). Ist es ausgeblendet (``is_hidden``: stale, blocked,
@@ -1945,7 +1956,7 @@ def _run_strategy_backtest(
     # PK-36: Positionen mit eigener NAV-Reihe (Mandant des Mandats, Lauf der
     # aktuellen Soll-Allokation, Wissensstand ``known_at``).
     fund_positions = [] if soll_hidden else soll_fund_positions(db, mandate, ta, known_at=known_at,
-                                                                strict_tenant=strict_tenant)
+                                                                strict_tenant=strict_tenant, replay=fund_replay)
     if fund_positions and requested_resolution == "daily":
         # Tagesmodell rechnet nur Klassenreihen: nie still die Ersatzreihe,
         # sondern ausdruecklich Jahreswerte (mit Fondsreihe).
@@ -2312,7 +2323,7 @@ def _run_strategy_backtest(
     if fund_positions:
         try:
             sleeves, sleeve_returns, fund_series = fund_sleeve_annual(
-                db, fund_positions, years_in_range, soll_weights, ref, dict(years_data))
+                db, fund_positions, years_in_range, soll_weights, ref, dict(years_data), known_at=known_at)
         except BacktestBlocked as exc:
             if (exc.extra or {}).get("advisor_action"):
                 advisor_notes.append(str(exc.extra["advisor_action"]))
@@ -2321,14 +2332,18 @@ def _run_strategy_backtest(
                 reference_currency=ref, available_years=available_years_all,
             )
         years_data = [(y, {**r, **sleeve_returns.get(y, {})}) for y, r in years_data]
-        # A1201 P2-4: wirksamer Wissensstand -- der uebergebene, sonst die
-        # juengste gelesene Freigabe (mit ihm gelesen ergibt sich genau dieselbe
-        # Fassung); nie «null» in Ergebnis und Fingerabdruck.
-        effective = known_at if known_at is not None else max(
-            (str(i["approved_at"]) for i in fund_series), key=fund_instant)
+        # A1201 P2-4: wirksamer Wissensstand -- der uebergebene, sonst der
+        # juengste gelesene Zeitpunkt (Freigabe der Reihe; A1201b P2-1 auch
+        # Erfassung/Aenderung der gelesenen Kurse): mit ihm gelesen ergeben
+        # sich genau dieselben Werte; nie «null» in Ergebnis und Fingerabdruck.
+        approvals = [str(i["approved_at"]) for i in fund_series]
+        stamps = [str(i["_data_stamp"]) for i in fund_series if i.get("_data_stamp")]
+        effective = known_at if known_at is not None else max(approvals + stamps, key=fund_instant)
         for item in fund_series:
+            item.pop("_data_stamp", None)
             item["known_at"] = effective
-            item["known_at_source"] = "caller" if known_at is not None else "latest_approval"
+            item["known_at_source"] = ("caller" if known_at is not None else
+                                       "latest_approval" if effective in approvals else "latest_fx_rate")
         # Umgerechnete Fondswaehrungen gehoeren in Waehrungshinweis und Angaben.
         fund_ccys = {str(i["currency"]) for i in fund_series if i["fund_years"] and str(i["currency"]) != ref}
         if fund_ccys - set(fx_meta["converted_currencies"]):
@@ -2494,6 +2509,7 @@ def run_strategy_backtest(
     benchmark_side_fee: Mapping[str, Any] | None = None,
     known_at: str | None = None,
     strict_tenant: bool = False,
+    fund_replay: list | None = None,
 ) -> dict:
     """Oeffentlicher Einstieg; siehe ``_run_strategy_backtest``.
 
@@ -2521,6 +2537,7 @@ def run_strategy_backtest(
         benchmark_side_fee=benchmark_side_fee,
         known_at=known_at,
         strict_tenant=strict_tenant,
+        fund_replay=fund_replay,
     )
     if projection_gate is not None:
         result["projection_gate"] = projection_gate.to_payload()
@@ -2668,6 +2685,8 @@ def _has_fee_side(view: Any) -> bool:
 # brutto) fehlen -- aus dem Netto-Block ist keine Differenz ableitbar; die
 # Benchmark-CAGR steht im Brutto-Block («vor Gebühren»).
 NOT_EQUIVALENT_KEYS = ("ir_x100", "cagr_diff_bps", "active_mean_bps", "cagr_benchmark_bps")
+#: A1201b P2-3: eigene Fonds nach TER gegen Reihen vor Kosten -- zusaetzlich der TE.
+FUND_COSTS_NOT_SHOWN_KEYS = (*NOT_EQUIVALENT_KEYS, "te_bps")
 
 
 def _comparison_block(soll: Any, bench: Any) -> dict[str, Any]:
@@ -2703,7 +2722,8 @@ def _daily_cost_context(cost_context: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _mark_not_equivalent(block: dict) -> dict:
-    """IR und Differenz CAGR netto nicht ausweisen (TE bleibt als Risikomass)."""
+    """IR und Differenz CAGR netto nicht ausweisen (TE bleibt als Risikomass:
+    Gebuehr auf beiden Pfaden gleich gerechnet, H-324)."""
     for key in NOT_EQUIVALENT_KEYS:
         block[key] = None
     block["not_shown"] = {"reason_code": ReasonCode.BACKTEST_COMPARISON_NOT_EQUIVALENT.value,
@@ -2715,7 +2735,10 @@ def _mark_fund_costs_not_equivalent(result: dict) -> None:
     """A1201 P2-3: Fondsjahre eigener Fonds (TER im NAV enthalten) gegen Ersatzreihen
     und Vergleichsgroesse vor Kosten -- auf beiden Basen nicht gleichwertig:
     Differenz CAGR, IR und aktive Rendite nicht ausweisen, die jaehrliche
-    Differenz ebenso; der Tracking Error bleibt (Risikomass)."""
+    Differenz ebenso. A1201b P2-3: auch den Tracking Error nicht -- der
+    TER-Abzug ist TER x (1 + g), schwankt mit der Rendite g und veraendert
+    damit die Streuung der Differenzen (Pruefer: Fonds = Proxy brutto, TER
+    1.5 % -> TE 39 bp statt 0)."""
     relative = result.get("relative_metrics")
     if isinstance(relative, dict) and relative.get("available"):
         for key in WINDOW_KEYS:
@@ -2723,10 +2746,10 @@ def _mark_fund_costs_not_equivalent(result: dict) -> None:
             for basis in ("gross", "net"):
                 part = block.get(basis) if isinstance(block, dict) else None
                 if isinstance(part, dict) and part.get("reason_code") is None:
-                    for metric in NOT_EQUIVALENT_KEYS:
+                    for metric in FUND_COSTS_NOT_SHOWN_KEYS:
                         part[metric] = None
                     part["not_shown"] = {"reason_code": ReasonCode.BACKTEST_COMPARISON_NOT_EQUIVALENT.value,
-                                         "keys": list(NOT_EQUIVALENT_KEYS), "text": FUND_SERIES_NOT_SHOWN_TEXT}
+                                         "keys": list(FUND_COSTS_NOT_SHOWN_KEYS), "text": FUND_SERIES_NOT_SHOWN_TEXT}
     table = result.get("annual_table")
     if isinstance(table, dict):
         for row in table.get("rows") or ():
