@@ -42,6 +42,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Sequence
 
+from core.presentation_rounding import format_bps_as_probability, share_probability_bps
 from models.wealth import Goal
 from services.calendar_horizon import calendar_years_until
 from services.valuation_clock import bound_valuation_date, valuation_date
@@ -681,9 +682,10 @@ def _recurring_outflow_note(
         )
         full_total = int(round(sum(full_series) * prob_factor))
         if full_total > 0 and in_horizon_total < full_total:
-            share = 100.0 * in_horizon_total / full_total
+            # H-365: Anteil ueber die eine Regel (exakt, nie «100 %» bei Rest).
+            share = format_bps_as_probability(share_probability_bps(in_horizon_total, full_total))
             return (
-                f"Bewertet werden {share:.0f} % des Zahlungsstroms "
+                f"Bewertet werden {share} des Zahlungsstroms "
                 f"(bis {last_bucket_year}); der Strom laeuft bis "
                 f"{target_date.isoformat()}, also ueber den Horizont von "
                 f"{horizon_years} Jahren hinaus."

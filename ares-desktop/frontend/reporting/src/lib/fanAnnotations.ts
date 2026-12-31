@@ -6,15 +6,18 @@
  *  - Endwerte direkt am rechten Rand: „2.41 Mio. · Median"
  *  - Zielmarker als Pille mit Erfolgswahrscheinlichkeit: „Ruhestand · 82 %"
  *  - Ziel oberhalb der Skala: „▲ CHF 5.00 Mio. über Skala"
- *  - Klartext aus P10/P90 des Endjahres: „In 8 von 10 Verläufen liegt Ihr
- *    Vermögen 2050 zwischen CHF 1.60 und 3.40 Mio."
+ *  - Klartext aus P10/P90 des Endjahres: „2050 liegen der 10-%- und der
+ *    90-%-Wert Ihres Vermögens bei CHF 1.60 und 3.40 Mio." (C-H340-06: Schwellen,
+ *    keine Haeufigkeit -- bei Bindungen, etwa vielen Pfaden bei 0, liegen mehr als
+ *    8 von 10 Verlaeufen im Band)
  *
  * Die Falltabelle fanAnnotations.contract.json wird gegen BEIDE
  * Implementierungen ausgefuehrt (vitest + ares-backend/tests/
  * test_monolith_fan_annotations_contract.py). Keine Zusicherung: der Satz
- * beschreibt nur die simulierte Verteilung (8 von 10 Verlaeufen).
+ * beschreibt nur die simulierte Verteilung (Quantile).
  */
 import { fmtChfCompactAmount, fmtProbPct } from './format';
+import { probabilityBps } from './presentationRounding';
 
 export type FanEndKey = 'p90' | 'p50' | 'p10';
 
@@ -76,8 +79,9 @@ export function fanGoalProbability(
   if (canonical && canonical.evaluation_scope === 'priority_funded') {
     if (canonical.outside_simulation_horizon) return null;
     if (finite(canonical.probability)) {
-      // bps-genau wie probability_bps im Report (kein 82.00000000000001)
-      return { pct: Math.round(canonical.probability * 10000) / 100, estimate: false };
+      // bps-genau wie probability_bps im Report (kein 82.00000000000001);
+      // H-358 w4g5: dieselbe Regel (exakt half-up) wie Python und App.
+      return { pct: (probabilityBps(canonical.probability) ?? 0) / 100, estimate: false };
     }
   }
   if (finite(simulationPct)) return { pct: simulationPct, estimate: true };
@@ -85,9 +89,10 @@ export function fanGoalProbability(
 }
 
 /** „▲ CHF 5.00 Mio. über Skala" (Ziel liegt oberhalb der y-Skala). */
-export function fanAboveScaleText(targetChf: number | null | undefined): string {
+export function fanAboveScaleText(targetChf: number | null | undefined, currency: string | null): string {
   if (!finite(targetChf)) return '';
-  return `▲ CHF ${fmtChfCompactAmount(targetChf)} über Skala`;
+  // Waehrung unbekannt -> Zahl ohne Einheit (keine geratene Waehrung).
+  return `▲ ${currency ? `${currency} ` : ''}${fmtChfCompactAmount(targetChf)} über Skala`;
 }
 
 /**
@@ -97,19 +102,20 @@ export function fanAboveScaleText(targetChf: number | null | undefined): string 
 export function fanRangeSentence(
   year: string | number | null | undefined,
   p10Chf: number | null | undefined,
-  p90Chf: number | null | undefined,
-): string {
+  p90Chf: number | null | undefined, currency: string | null): string {
   const y = String(year ?? '').trim();
-  if (!y || !finite(p10Chf) || !finite(p90Chf) || p10Chf > p90Chf) return '';
+  // Waehrung unbekannt -> kein Satz (lieber keiner als ein falsch beschrifteter).
+  if (!currency || !y || !finite(p10Chf) || !finite(p90Chf) || p10Chf > p90Chf) return '';
   const lo = fmtChfCompactAmount(p10Chf);
   const hi = fmtChfCompactAmount(p90Chf);
   const MIO = ' Mio.';
   const range =
     lo.endsWith(MIO) && hi.endsWith(MIO)
-      ? `CHF ${lo.slice(0, -MIO.length)} und ${hi}`
-      : `CHF ${lo} und CHF ${hi}`;
+      ? `${currency} ${lo.slice(0, -MIO.length)} und ${hi}`
+      : `${currency} ${lo} und ${currency} ${hi}`;
   const end = range.endsWith('.') ? '' : '.';
-  return `In 8 von 10 Verläufen liegt Ihr Vermögen ${y} zwischen ${range}${end}`;
+  // C-H340-06: wortgleich zu core/customer_terms.FAN_RANGE_SENTENCE_TEXT.
+  return `${y} liegen der 10-%- und der 90-%-Wert Ihres Vermögens bei ${range}${end}`;
 }
 
 /**

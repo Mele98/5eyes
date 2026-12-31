@@ -104,7 +104,9 @@ def test_ahv_goal_no_longer_auto_covered_in_mc_path():
     # und test_ahv_goal_mc_summary_matches_non_pillar_control() prueft
     # weiterhin Feld-fuer-Feld Gleichheit zur Kontrollgruppe.
     assert summary["funded_ratio_p50"] == 0.0109
-    assert summary["pessimistic_shortfall_rappen"] == 9_542_500
+    # H-358 N1: Schwelle ohne Interpolation (Position floor(20/4) = 5 -> 60'000
+    # Rappen statt interpoliert 57'500): 9'600'000 - 60'000 (vorher 9'542'500).
+    assert summary["pessimistic_shortfall_rappen"] == 9_540_000
 
 
 def test_ahv_goal_mc_summary_matches_non_pillar_control():
@@ -144,7 +146,8 @@ def test_conditional_ahv_goal_is_not_silently_100_percent():
     # gemessen: 0.0219 / 0.0109 = 2.009, also ~2x der unbedingte Wert bei
     # probability_pct=50.
     assert summary["funded_ratio_p50"] == 0.0219
-    assert summary["pessimistic_shortfall_rappen"] == 4_742_500
+    # H-358 N1: 4'800'000 - 60'000 (Schwelle ohne Interpolation; vorher 4'742'500).
+    assert summary["pessimistic_shortfall_rappen"] == 4_740_000
     unconditional = _summary_for(_ahv_pension_goal())["funded_ratio_p50"]
     assert 1.95 <= summary["funded_ratio_p50"] / unconditional <= 2.05, (
         "Wahrscheinlichkeitsgewichtung muss den Deckungsgrad bei 50 % "

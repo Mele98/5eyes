@@ -51,9 +51,16 @@ def _summary():
 
 
 def test_pessimistic_shortfall_uses_worst_quartile_p25():
+    # H-358 N1: die Schwelle ohne Interpolation -- groesster Wert, den
+    # mindestens 75 % der Pfade erreichen (aufsteigend Position floor(N/4)),
+    # dieselbe Definition wie Erfolgsanteil und Optimierung. Vorher das
+    # interpolierte P25 (5'750'000 statt 6'000'000 bei 1..20 Mio.).
     summary = _summary()
-    expected_p25 = int(_percentile(_SPREAD, 0.25))
-    assert summary["pessimistic_shortfall_rappen"] == _TARGET - expected_p25
+    ordered = sorted(_SPREAD)
+    expected_threshold = ordered[len(ordered) // 4]
+    assert expected_threshold == 6_000_000 and int(_percentile(_SPREAD, 0.25)) == 5_750_000
+    assert sum(v >= expected_threshold for v in _SPREAD) * 4 >= 3 * len(_SPREAD)
+    assert summary["pessimistic_shortfall_rappen"] == _TARGET - expected_threshold
 
 
 def test_pessimistic_shortfall_is_not_p10_based_anymore():

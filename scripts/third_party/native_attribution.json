@@ -1,0 +1,620 @@
+{
+ "schema": 1,
+ "hinweis": "Von Hand geprüfte Zuordnung nativer Dateien zu Bibliothek, Lizenz und mitgeliefertem Lizenztext. kind=package: Merkmal muss in einer Lizenzdatei des Pakets stehen; kind=repo: Datei im Anhang der Hinweisdatei; kind=python-runtime: Lizenzdokument der Build-Laufzeit neben der EXE; kind=open: kein Text im Paket (nur Server-Image, Auflage R-3). Lizenztexte werden nie erfunden.",
+ "rules": [
+  {
+   "package": "numpy",
+   "target": "windows",
+   "match": "numpy\\.libs/libscipy_openblas64_-[0-9a-f]+\\.dll",
+   "library": "OpenBLAS mit LAPACK, GCC-Laufzeit statisch enthalten",
+   "license": "BSD-3-Clause AND BSD-3-Clause-Open-MPI AND GPL-3.0-or-later WITH GCC-exception-3.1",
+   "origin": "https://github.com/OpenMathLib/OpenBLAS (Abschnitt «Name: OpenBLAS» der Lizenzdatei des Pakets)",
+   "text": {
+    "kind": "package",
+    "markers": [
+     "^Name: OpenBLAS$",
+     "^Name: LAPACK$",
+     "^Name: GCC runtime library$"
+    ]
+   }
+  },
+  {
+   "package": "numpy",
+   "target": "linux",
+   "match": "numpy\\.libs/libscipy_openblas64_-[0-9a-f]+\\.so",
+   "library": "OpenBLAS mit LAPACK",
+   "license": "BSD-3-Clause AND BSD-3-Clause-Open-MPI",
+   "origin": "https://github.com/OpenMathLib/OpenBLAS (Abschnitt «Name: OpenBLAS» der Lizenzdatei des Pakets)",
+   "text": {
+    "kind": "package",
+    "markers": [
+     "^Name: OpenBLAS$",
+     "^Name: LAPACK$"
+    ]
+   }
+  },
+  {
+   "package": "numpy",
+   "target": "linux",
+   "match": "numpy\\.libs/libgfortran-[0-9a-f-]+\\.so\\.5\\.0\\.0",
+   "library": "libgfortran (GCC-Laufzeit)",
+   "license": "GPL-3.0-or-later WITH GCC-exception-3.1",
+   "origin": "https://gcc.gnu.org/ (Abschnitt der Lizenzdatei des Pakets)",
+   "text": {
+    "kind": "package",
+    "markers": [
+     "^Name: GCC runtime library$",
+     "GCC RUNTIME LIBRARY EXCEPTION"
+    ]
+   }
+  },
+  {
+   "package": "numpy",
+   "target": "linux",
+   "match": "numpy\\.libs/libquadmath-[0-9a-f-]+\\.so\\.0\\.0\\.0",
+   "library": "libquadmath (GCC)",
+   "license": "LGPL-2.1-or-later",
+   "origin": "https://gcc.gnu.org/ (Abschnitt der Lizenzdatei des Pakets)",
+   "text": {
+    "kind": "image",
+    "path": "usr/share/common-licenses/LGPL-2.1",
+    "markers": [
+     "^Name: libquadmath$",
+     "^License: LGPL-2.1-or-later$"
+    ]
+   }
+  },
+  {
+   "package": "scipy",
+   "target": "windows",
+   "match": "scipy\\.libs/libscipy_openblas-[0-9a-f]+\\.dll",
+   "library": "OpenBLAS mit LAPACK, GCC-Laufzeit statisch enthalten",
+   "license": "BSD-3-Clause AND BSD-3-Clause-Open-MPI AND GPL-3.0-or-later WITH GCC-exception-3.1",
+   "origin": "https://github.com/OpenMathLib/OpenBLAS (Abschnitt «Name: OpenBLAS» der Lizenzdatei des Pakets)",
+   "text": {
+    "kind": "package",
+    "markers": [
+     "^Name: OpenBLAS$",
+     "^Name: LAPACK$",
+     "^Name: GCC runtime library$"
+    ]
+   }
+  },
+  {
+   "package": "scipy",
+   "target": "linux",
+   "match": "scipy\\.libs/libscipy_openblas-[0-9a-f]+\\.so",
+   "library": "OpenBLAS mit LAPACK",
+   "license": "BSD-3-Clause AND BSD-3-Clause-Open-MPI",
+   "origin": "https://github.com/OpenMathLib/OpenBLAS (Abschnitt «Name: OpenBLAS» der Lizenzdatei des Pakets)",
+   "text": {
+    "kind": "package",
+    "markers": [
+     "^Name: OpenBLAS$",
+     "^Name: LAPACK$"
+    ]
+   }
+  },
+  {
+   "package": "scipy",
+   "target": "linux",
+   "match": "scipy\\.libs/libgfortran-[0-9a-f-]+\\.so\\.5\\.0\\.0",
+   "library": "libgfortran (GCC-Laufzeit)",
+   "license": "GPL-3.0-or-later WITH GCC-exception-3.1",
+   "origin": "https://gcc.gnu.org/ (Abschnitt der Lizenzdatei des Pakets)",
+   "text": {
+    "kind": "package",
+    "markers": [
+     "^Name: GCC runtime library$",
+     "GCC RUNTIME LIBRARY EXCEPTION"
+    ]
+   }
+  },
+  {
+   "package": "scipy",
+   "target": "linux",
+   "match": "scipy\\.libs/libquadmath-[0-9a-f-]+\\.so\\.0\\.0\\.0",
+   "library": "libquadmath (GCC)",
+   "license": "LGPL-2.1-or-later",
+   "origin": "https://gcc.gnu.org/ (Abschnitt der Lizenzdatei des Pakets)",
+   "text": {
+    "kind": "image",
+    "path": "usr/share/common-licenses/LGPL-2.1",
+    "markers": [
+     "^Name: libquadmath$",
+     "^License: LGPL-2.1-or-later$"
+    ]
+   }
+  },
+  {
+   "package": "numpy",
+   "target": "windows",
+   "match": "numpy\\.libs/msvcp140-[0-9a-f]+\\.dll",
+   "library": "Microsoft Visual C++ Laufzeitbibliothek (msvcp140)",
+   "license": "LicenseRef-Microsoft-Distributable-Code",
+   "origin": "Microsoft Visual C++ Redistributable (vom Paket über delvewheel beigelegt)",
+   "text": {
+    "kind": "python-runtime",
+    "markers": [
+     "Microsoft Distributable Code"
+    ]
+   }
+  },
+  {
+   "package": "pandas",
+   "target": "windows",
+   "match": "pandas\\.libs/msvcp140-[0-9a-f]+\\.dll",
+   "library": "Microsoft Visual C++ Laufzeitbibliothek (msvcp140)",
+   "license": "LicenseRef-Microsoft-Distributable-Code",
+   "origin": "Microsoft Visual C++ Redistributable (vom Paket über delvewheel beigelegt)",
+   "text": {
+    "kind": "python-runtime",
+    "markers": [
+     "Microsoft Distributable Code"
+    ]
+   }
+  },
+  {
+   "package": "pillow",
+   "target": "linux",
+   "match": "pillow\\.libs/libXau-[0-9a-f]+\\.so\\.[0-9.]+",
+   "library": "libXau",
+   "license": "MIT-open-group",
+   "origin": "Abschnitt «XAU» der Lizenzdatei des Pakets",
+   "text": {
+    "kind": "package",
+    "markers": [
+     "^----\\n\\nXAU\\n"
+    ]
+   }
+  },
+  {
+   "package": "pillow",
+   "target": "linux",
+   "match": "pillow\\.libs/libavif-[0-9a-f]+\\.so\\.[0-9.]+",
+   "library": "libavif",
+   "license": "BSD-2-Clause",
+   "origin": "Abschnitt «LIBAVIF» der Lizenzdatei des Pakets",
+   "text": {
+    "kind": "package",
+    "markers": [
+     "^----\\n\\nLIBAVIF\\n"
+    ]
+   }
+  },
+  {
+   "package": "pillow",
+   "target": "linux",
+   "match": "pillow\\.libs/libbrotlicommon-[0-9a-f]+\\.so\\.[0-9.]+",
+   "library": "Brotli",
+   "license": "MIT",
+   "origin": "Abschnitt «BROTLI» der Lizenzdatei des Pakets",
+   "text": {
+    "kind": "package",
+    "markers": [
+     "^----\\n\\nBROTLI\\n"
+    ]
+   }
+  },
+  {
+   "package": "pillow",
+   "target": "linux",
+   "match": "pillow\\.libs/libbrotlidec-[0-9a-f]+\\.so\\.[0-9.]+",
+   "library": "Brotli",
+   "license": "MIT",
+   "origin": "Abschnitt «BROTLI» der Lizenzdatei des Pakets",
+   "text": {
+    "kind": "package",
+    "markers": [
+     "^----\\n\\nBROTLI\\n"
+    ]
+   }
+  },
+  {
+   "package": "pillow",
+   "target": "linux",
+   "match": "pillow\\.libs/libfreetype-[0-9a-f]+\\.so\\.[0-9.]+",
+   "library": "FreeType",
+   "license": "FTL",
+   "origin": "Abschnitt «FREETYPE2» der Lizenzdatei des Pakets",
+   "text": {
+    "kind": "package",
+    "markers": [
+     "^----\\n\\nFREETYPE2\\n"
+    ]
+   }
+  },
+  {
+   "package": "pillow",
+   "target": "linux",
+   "match": "pillow\\.libs/libharfbuzz-[0-9a-f]+\\.so\\.[0-9.]+",
+   "library": "HarfBuzz",
+   "license": "MIT-Modern-Variant",
+   "origin": "Abschnitt «HARFBUZZ» der Lizenzdatei des Pakets",
+   "text": {
+    "kind": "package",
+    "markers": [
+     "^----\\n\\nHARFBUZZ\\n"
+    ]
+   }
+  },
+  {
+   "package": "pillow",
+   "target": "linux",
+   "match": "pillow\\.libs/libjpeg-[0-9a-f]+\\.so\\.[0-9.]+",
+   "library": "libjpeg-turbo",
+   "license": "IJG AND BSD-3-Clause",
+   "origin": "Abschnitt «LIBJPEG» der Lizenzdatei des Pakets",
+   "text": {
+    "kind": "package",
+    "markers": [
+     "^----\\n\\nLIBJPEG\\n"
+    ]
+   }
+  },
+  {
+   "package": "pillow",
+   "target": "linux",
+   "match": "pillow\\.libs/liblcms2-[0-9a-f]+\\.so\\.[0-9.]+",
+   "library": "Little CMS",
+   "license": "MIT",
+   "origin": "Abschnitt «LCMS2» der Lizenzdatei des Pakets",
+   "text": {
+    "kind": "package",
+    "markers": [
+     "^----\\n\\nLCMS2\\n"
+    ]
+   }
+  },
+  {
+   "package": "pillow",
+   "target": "linux",
+   "match": "pillow\\.libs/liblzma-[0-9a-f]+\\.so\\.[0-9.]+",
+   "library": "XZ Utils (liblzma)",
+   "license": "0BSD",
+   "origin": "Abschnitt «LIBLZMA» der Lizenzdatei des Pakets",
+   "text": {
+    "kind": "package",
+    "markers": [
+     "^----\\n\\nLIBLZMA\\n"
+    ]
+   }
+  },
+  {
+   "package": "pillow",
+   "target": "linux",
+   "match": "pillow\\.libs/libopenjp2-[0-9a-f]+\\.so\\.[0-9.]+",
+   "library": "OpenJPEG",
+   "license": "BSD-2-Clause",
+   "origin": "Abschnitt «OPENJPEG» der Lizenzdatei des Pakets",
+   "text": {
+    "kind": "package",
+    "markers": [
+     "^----\\n\\nOPENJPEG\\n"
+    ]
+   }
+  },
+  {
+   "package": "pillow",
+   "target": "linux",
+   "match": "pillow\\.libs/libpng16-[0-9a-f]+\\.so\\.[0-9.]+",
+   "library": "libpng",
+   "license": "libpng-2.0",
+   "origin": "Abschnitt «LIBPNG» der Lizenzdatei des Pakets",
+   "text": {
+    "kind": "package",
+    "markers": [
+     "^----\\n\\nLIBPNG\\n"
+    ]
+   }
+  },
+  {
+   "package": "pillow",
+   "target": "linux",
+   "match": "pillow\\.libs/libsharpyuv-[0-9a-f]+\\.so\\.[0-9.]+",
+   "library": "libwebp (sharpyuv)",
+   "license": "BSD-3-Clause",
+   "origin": "Abschnitt «LIBWEBP» der Lizenzdatei des Pakets",
+   "text": {
+    "kind": "package",
+    "markers": [
+     "^----\\n\\nLIBWEBP\\n"
+    ]
+   }
+  },
+  {
+   "package": "pillow",
+   "target": "linux",
+   "match": "pillow\\.libs/libtiff-[0-9a-f]+\\.so\\.[0-9.]+",
+   "library": "LibTIFF",
+   "license": "libtiff",
+   "origin": "Abschnitt «LIBTIFF» der Lizenzdatei des Pakets",
+   "text": {
+    "kind": "package",
+    "markers": [
+     "^----\\n\\nLIBTIFF\\n"
+    ]
+   }
+  },
+  {
+   "package": "pillow",
+   "target": "linux",
+   "match": "pillow\\.libs/libwebp-[0-9a-f]+\\.so\\.[0-9.]+",
+   "library": "libwebp",
+   "license": "BSD-3-Clause",
+   "origin": "Abschnitt «LIBWEBP» der Lizenzdatei des Pakets",
+   "text": {
+    "kind": "package",
+    "markers": [
+     "^----\\n\\nLIBWEBP\\n"
+    ]
+   }
+  },
+  {
+   "package": "pillow",
+   "target": "linux",
+   "match": "pillow\\.libs/libwebpdemux-[0-9a-f]+\\.so\\.[0-9.]+",
+   "library": "libwebp",
+   "license": "BSD-3-Clause",
+   "origin": "Abschnitt «LIBWEBP» der Lizenzdatei des Pakets",
+   "text": {
+    "kind": "package",
+    "markers": [
+     "^----\\n\\nLIBWEBP\\n"
+    ]
+   }
+  },
+  {
+   "package": "pillow",
+   "target": "linux",
+   "match": "pillow\\.libs/libwebpmux-[0-9a-f]+\\.so\\.[0-9.]+",
+   "library": "libwebp",
+   "license": "BSD-3-Clause",
+   "origin": "Abschnitt «LIBWEBP» der Lizenzdatei des Pakets",
+   "text": {
+    "kind": "package",
+    "markers": [
+     "^----\\n\\nLIBWEBP\\n"
+    ]
+   }
+  },
+  {
+   "package": "pillow",
+   "target": "linux",
+   "match": "pillow\\.libs/libxcb-[0-9a-f]+\\.so\\.[0-9.]+",
+   "library": "libxcb",
+   "license": "X11",
+   "origin": "Abschnitt «XCB» der Lizenzdatei des Pakets",
+   "text": {
+    "kind": "package",
+    "markers": [
+     "^----\\n\\nXCB\\n"
+    ]
+   }
+  },
+  {
+   "package": "pillow",
+   "target": "linux",
+   "match": "pillow\\.libs/libzstd-[0-9a-f]+\\.so\\.[0-9.]+",
+   "library": "Zstandard",
+   "license": "BSD-3-Clause",
+   "origin": "Abschnitt «ZSTD» der Lizenzdatei des Pakets",
+   "text": {
+    "kind": "package",
+    "markers": [
+     "^----\\n\\nZSTD\\n"
+    ]
+   }
+  },
+  {
+   "package": "psycopg-binary",
+   "target": "windows",
+   "match": "psycopg_binary\\.libs/libpq-[0-9a-f]+\\.dll",
+   "library": "libpq (PostgreSQL-Clientbibliothek)",
+   "license": "PostgreSQL",
+   "origin": "https://www.postgresql.org/ (Version laut Dateiname und Paketbeschreibung)",
+   "text": {
+    "kind": "repo",
+    "file": "postgresql-COPYRIGHT.txt",
+    "markers": [
+     "PostgreSQL Global Development Group"
+    ]
+   }
+  },
+  {
+   "package": "psycopg-binary",
+   "target": "windows",
+   "match": "psycopg_binary\\.libs/lib(crypto|ssl)-3-x64-[0-9a-f]+\\.dll",
+   "library": "OpenSSL 3",
+   "license": "Apache-2.0",
+   "origin": "https://www.openssl.org/",
+   "text": {
+    "kind": "repo",
+    "file": "python-3.12-LICENSE.txt",
+    "markers": [
+     "^OpenSSL$",
+     "Apache License"
+    ]
+   }
+  },
+  {
+   "package": "psycopg-binary",
+   "target": "linux",
+   "match": "psycopg_binary\\.libs/libpq-[0-9a-f]+\\.so\\.5\\.18",
+   "library": "libpq (PostgreSQL-Clientbibliothek)",
+   "license": "PostgreSQL",
+   "origin": "https://www.postgresql.org/ (Version laut Dateiname und Paketbeschreibung)",
+   "text": {
+    "kind": "repo",
+    "file": "postgresql-COPYRIGHT.txt",
+    "markers": [
+     "PostgreSQL Global Development Group"
+    ]
+   }
+  },
+  {
+   "package": "psycopg-binary",
+   "target": "linux",
+   "match": "psycopg_binary\\.libs/lib(crypto|ssl)-[0-9a-f]+\\.so\\.3",
+   "library": "OpenSSL 3",
+   "license": "Apache-2.0",
+   "origin": "https://www.openssl.org/",
+   "text": {
+    "kind": "repo",
+    "file": "python-3.12-LICENSE.txt",
+    "markers": [
+     "^OpenSSL$",
+     "Apache License"
+    ]
+   }
+  },
+  {
+   "package": "psycopg-binary",
+   "target": "linux",
+   "match": "psycopg_binary\\.libs/libgssapi_krb5-[0-9a-f]+\\.so\\.2\\.2",
+   "library": "MIT Kerberos (libgssapi_krb5)",
+   "license": "nicht belegt (kein Lizenztext im Paket)",
+   "origin": "MIT Kerberos (Kennung in libkrb5: «krb5-1.22.2-final»)",
+   "text": {
+    "kind": "open",
+    "reason": "psycopg-binary liefert für diese Bibliothek keinen Lizenztext mit (im Paket liegt nur LICENSE.txt, LGPL-3.0 des Treibers)"
+   }
+  },
+  {
+   "package": "psycopg-binary",
+   "target": "linux",
+   "match": "psycopg_binary\\.libs/libk5crypto-[0-9a-f]+\\.so\\.3\\.1",
+   "library": "MIT Kerberos (libk5crypto)",
+   "license": "nicht belegt (kein Lizenztext im Paket)",
+   "origin": "MIT Kerberos (Kennung in libkrb5: «krb5-1.22.2-final»)",
+   "text": {
+    "kind": "open",
+    "reason": "psycopg-binary liefert für diese Bibliothek keinen Lizenztext mit (im Paket liegt nur LICENSE.txt, LGPL-3.0 des Treibers)"
+   }
+  },
+  {
+   "package": "psycopg-binary",
+   "target": "linux",
+   "match": "psycopg_binary\\.libs/libkrb5-[0-9a-f]+\\.so\\.3\\.3",
+   "library": "MIT Kerberos (libkrb5)",
+   "license": "nicht belegt (kein Lizenztext im Paket)",
+   "origin": "MIT Kerberos (Kennung in libkrb5: «krb5-1.22.2-final»)",
+   "text": {
+    "kind": "open",
+    "reason": "psycopg-binary liefert für diese Bibliothek keinen Lizenztext mit (im Paket liegt nur LICENSE.txt, LGPL-3.0 des Treibers)"
+   }
+  },
+  {
+   "package": "psycopg-binary",
+   "target": "linux",
+   "match": "psycopg_binary\\.libs/libkrb5support-[0-9a-f]+\\.so\\.0\\.1",
+   "library": "MIT Kerberos (libkrb5support)",
+   "license": "nicht belegt (kein Lizenztext im Paket)",
+   "origin": "MIT Kerberos (Kennung in libkrb5: «krb5-1.22.2-final»)",
+   "text": {
+    "kind": "open",
+    "reason": "psycopg-binary liefert für diese Bibliothek keinen Lizenztext mit (im Paket liegt nur LICENSE.txt, LGPL-3.0 des Treibers)"
+   }
+  },
+  {
+   "package": "psycopg-binary",
+   "target": "linux",
+   "match": "psycopg_binary\\.libs/libcom_err-[0-9a-f]+\\.so\\.3\\.0",
+   "library": "MIT Kerberos (libcom_err)",
+   "license": "nicht belegt (kein Lizenztext im Paket)",
+   "origin": "MIT Kerberos (Kennung in libkrb5: «krb5-1.22.2-final»)",
+   "text": {
+    "kind": "open",
+    "reason": "psycopg-binary liefert für diese Bibliothek keinen Lizenztext mit (im Paket liegt nur LICENSE.txt, LGPL-3.0 des Treibers)"
+   }
+  },
+  {
+   "package": "psycopg-binary",
+   "target": "linux",
+   "match": "psycopg_binary\\.libs/libcom_err-[0-9a-f]+\\.so\\.2\\.1",
+   "library": "libcom_err (Systembibliothek der Build-Umgebung)",
+   "license": "nicht belegt (kein Lizenztext im Paket)",
+   "origin": "Version nicht aus der Datei ablesbar",
+   "text": {
+    "kind": "open",
+    "reason": "psycopg-binary liefert für diese Bibliothek keinen Lizenztext mit (im Paket liegt nur LICENSE.txt, LGPL-3.0 des Treibers)"
+   }
+  },
+  {
+   "package": "psycopg-binary",
+   "target": "linux",
+   "match": "psycopg_binary\\.libs/libcrypt-[0-9a-f]+\\.so\\.1",
+   "library": "libcrypt (Systembibliothek der Build-Umgebung)",
+   "license": "nicht belegt (kein Lizenztext im Paket)",
+   "origin": "Version nicht aus der Datei ablesbar",
+   "text": {
+    "kind": "open",
+    "reason": "psycopg-binary liefert für diese Bibliothek keinen Lizenztext mit (im Paket liegt nur LICENSE.txt, LGPL-3.0 des Treibers)"
+   }
+  },
+  {
+   "package": "psycopg-binary",
+   "target": "linux",
+   "match": "psycopg_binary\\.libs/libkeyutils-[0-9a-f]+\\.so\\.1\\.5",
+   "library": "libkeyutils",
+   "license": "nicht belegt (kein Lizenztext im Paket)",
+   "origin": "Kennung in der Datei: «keyutils-1.5.8»",
+   "text": {
+    "kind": "open",
+    "reason": "psycopg-binary liefert für diese Bibliothek keinen Lizenztext mit (im Paket liegt nur LICENSE.txt, LGPL-3.0 des Treibers)"
+   }
+  },
+  {
+   "package": "psycopg-binary",
+   "target": "linux",
+   "match": "psycopg_binary\\.libs/lib(lber|ldap)-[0-9a-f]+\\.so\\.2\\.0\\.200",
+   "library": "OpenLDAP-Clientbibliotheken",
+   "license": "nicht belegt (kein Lizenztext im Paket)",
+   "origin": "Version nicht aus der Datei ablesbar (Bibliotheksversion 2.0.200)",
+   "text": {
+    "kind": "open",
+    "reason": "psycopg-binary liefert für diese Bibliothek keinen Lizenztext mit (im Paket liegt nur LICENSE.txt, LGPL-3.0 des Treibers)"
+   }
+  },
+  {
+   "package": "psycopg-binary",
+   "target": "linux",
+   "match": "psycopg_binary\\.libs/libsasl2-[0-9a-f]+\\.so\\.3\\.0\\.0",
+   "library": "Cyrus SASL",
+   "license": "nicht belegt (kein Lizenztext im Paket)",
+   "origin": "Kennung in der Datei: «Cyrus SASL», «2.1.26»",
+   "text": {
+    "kind": "open",
+    "reason": "psycopg-binary liefert für diese Bibliothek keinen Lizenztext mit (im Paket liegt nur LICENSE.txt, LGPL-3.0 des Treibers)"
+   }
+  },
+  {
+   "package": "pyinstaller",
+   "target": "windows",
+   "match": "PyInstaller/bootloader/Windows-64bit-intel/runw?(_d)?\\.exe",
+   "library": "PyInstaller-Bootloader",
+   "license": "GPL-2.0-or-later WITH Bootloader-exception",
+   "origin": "https://github.com/pyinstaller/pyinstaller (Teil des Pakets)",
+   "text": {
+    "kind": "package",
+    "markers": [
+     "Bootloader Exception"
+    ]
+   }
+  },
+  {
+   "package": "setuptools",
+   "target": "windows",
+   "match": "setuptools/(cli|gui)(-32|-64|-arm64)?\\.exe",
+   "library": "Startprogramme von setuptools (nicht in der EXE)",
+   "license": "MIT",
+   "origin": "https://github.com/pypa/setuptools (Teil des Pakets)",
+   "text": {
+    "kind": "package",
+    "markers": [
+     "Permission is hereby granted, free of charge"
+    ]
+   }
+  }
+ ]
+}

@@ -17,6 +17,7 @@ und dass das Einfrieren den richtigen Lauf trifft.
 """
 from __future__ import annotations
 
+from tests.sustainability_test_support import answer_question_one_for_all_mandates  # noqa: E402
 import json
 import sys
 from pathlib import Path
@@ -29,6 +30,7 @@ for _p in (BACKEND_ROOT, TESTS_ROOT):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
+from retro_free_fixture import declare_all_products_retro_free  # noqa: E402
 from models.mandates import Mandate  # noqa: E402
 from models.review import Product, RecommendationPosition, RecommendationRun  # noqa: E402
 from models.users import User  # noqa: E402
@@ -65,9 +67,12 @@ def _certified_mandate(session_factory, *, suffix: str):
     with session_factory() as db:
         mandate = db.query(Mandate).filter(Mandate.id == mandate_id).first()
         advisor = db.query(User).filter(User.id == advisor_id).first()
+        declare_all_products_retro_free(db)
+        answer_question_one_for_all_mandates(db)  # Nachtrag 1: Pflichtfrage
         finalize_recommendation(
             mandate_id=mandate_id, run_id=run_id, request=_FakeRequest(),
             db=db, current_user=advisor,
+            confirm_valuations_current=True,
         )
     return advisor_id, mandate_id, run_id
 
@@ -305,3 +310,28 @@ def test_freezing_binds_the_certified_run_not_a_later_draft(session_factory):
     assert payload["evidence_frozen"] is True
     assert _snapshot_raw(session_factory, final_run_id) == frozen_before
     assert _snapshot_raw(session_factory, draft_run_id) is None
+
+
+def test_frozen_disclosure_carries_the_display_amounts_without_changing_the_snapshot(session_factory):
+    """H-318b P2-5 (Pruefer A318b2, Mutation E): ein finalisierter Lauf liefert
+    den eingefrorenen Nachweis; die Anzeigeverteilung (Zeilen = Total) wird
+    daraus deterministisch nachgerechnet und nie in den Snapshot geschrieben
+    (Hash und Rohtext unveraendert)."""
+    from core.customer_terms import cost_display_amounts
+
+    _advisor_id, mandate_id, run_id = _certified_mandate(session_factory, suffix="frz-disp")
+    raw_before = _snapshot_raw(session_factory, run_id)
+    assert "display_amounts" not in json.loads(raw_before)["payload"]
+    payload = _payload(session_factory, mandate_id)
+    assert payload["evidence_frozen"] is True
+    shown = payload.get("display_amounts")
+    assert shown, "eingefrorener Pfad ohne display_amounts: App/Reporting runden wieder einzeln"
+    assert shown == cost_display_amounts({k: v for k, v in payload.items() if k != "display_amounts"})
+    assert shown["one_time_rappen"] + shown["annual_rappen"] == shown["first_year_rappen"]
+    for key, frequency in (("one_time_rappen", "einmalig"), ("annual_rappen", "jährlich")):
+        rows = [shown["items"][i] for i, item in enumerate(payload["cost_items"])
+                if item.get("frequency") == frequency and item.get("included_in_total", True)
+                and item.get("amount_rappen") is not None]
+        assert sum(rows) == shown[key], key
+    assert _snapshot_raw(session_factory, run_id) == raw_before
+    assert _payload(session_factory, mandate_id)["display_amounts"] == shown  # deterministisch
