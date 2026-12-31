@@ -10,7 +10,7 @@ from reportlab.platypus import CondPageBreak, KeepTogether, PageBreak, Paragraph
 
 from services.pdf.base import AnlagestrategieData, PDFContext
 from services.pdf.provisional_notice import make_provisional_notice_flowables
-from services.pdf.styles import FONT_BOLD, FONT_DEFAULT, PAGE_SIZE, FitOrFlow  # FitOrFlow: PK-09 (#1167)
+from services.pdf.styles import FONT_BOLD, FONT_DEFAULT, PAGE_SIZE, FitOrFlow, asset_class_label  # FitOrFlow: PK-09 (#1167)
 from services.pdf.components.band_deviation import make_band_deviation_section
 from services.pdf.components.cover import make_cover_page, make_section_cover
 from services.pdf.components.effektives_portfolio import make_effektives_portfolio_section
@@ -926,7 +926,8 @@ def _make_preferences_section(preferences, styles, products=None) -> list:
             if value is not None:
                 parts.append(f"{label} {format_bps_as_pct(int(value))}")
         if parts:
-            band_labels.append(f"{key}: " + " / ".join(parts))
+            # pk69e: Kundenbezeichnung statt Datenschluessel («equities»).
+            band_labels.append(f"{asset_class_label(key)}: " + " / ".join(parts))
     if band_labels:
         rows.append(["Individuelle Bandbreiten", "; ".join(band_labels)])
 

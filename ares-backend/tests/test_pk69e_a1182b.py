@@ -485,3 +485,18 @@ def test_max_loss_has_one_format_in_every_customer_pdf(bps):
 
     assert _fmt_negative_bps(bps) == loss_pct_text(abs(bps))
     assert "-" not in _fmt_negative_bps(bps)
+
+
+def test_individual_bands_use_the_customer_asset_class_name():
+    """G5 (pk69e): «Individuelle Bandbreiten» zeigte den Datenschluessel
+    «equities: Min 76.0 % / Max 85.0 %» im Kunden-PDF."""
+    from services.pdf.documents.anlagestrategie import _make_preferences_section
+    from services.pdf.styles import make_paragraph_styles
+
+    flow = _make_preferences_section(
+        {"bands": {"equities": {"min_bps": 7600, "max_bps": 8500}}}, make_paragraph_styles())
+    text = " ".join(
+        str(getattr(cell, "text", cell))
+        for f in flow for row in (getattr(f, "_cellvalues", None) or []) for cell in row)
+    assert "Aktien: Min 76.0 % / Max 85.0 %" in text, text
+    assert "equities" not in text
