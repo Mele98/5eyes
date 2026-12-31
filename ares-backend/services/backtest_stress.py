@@ -156,9 +156,14 @@ STRESS_RECOVERY_SOURCE = "ares_stress_catalog"
 
 
 # Kurs am Stichtag = letzte Beobachtung bis zum Stichtag; am Jahresende wie
-# im Backtest hoechstens 10 Kalendertage alt, unterjaehrig hoechstens 7.
+# im Backtest hoechstens 10 Kalendertage alt (31.12. oft ohne Handel).
+# Codex H-356 (Auflage zu #1179): Eine unterjaehrige Phasengrenze ist ein
+# Ereignistag (Covid-Tief 23.3.2020); dort zaehlt nur die EIGENE Beobachtung
+# genau an diesem Tag -- eine aeltere Beobachtung «innerhalb der Altersgrenze»
+# ist kein Ereigniskurs, und kein Kurs einer anderen Reihe legitimiert sie.
+# Fortgeschriebene Zeilen (``observation = carried``) zaehlen nie.
 STRESS_FX_MAX_STALENESS_YEAR_END_DAYS = 10
-STRESS_FX_MAX_STALENESS_DAYS = 7
+STRESS_FX_MAX_STALENESS_DAYS = 0
 
 
 # H-317b: Kursquelle je Szenario. Massgebend ist die Tagesreihe des
@@ -181,7 +186,7 @@ class StressFx:
         self.reference_currency = str(reference_currency or "CHF").upper().strip() or "CHF"
         needed = (set(STRESS_CATALOG_CURRENCY.values()) | {self.reference_currency}) - {"CHF"}
         self._needed = sorted(needed)
-        loaded = _load_fx_to_chf(db, needed, monthly_reference=True)
+        loaded = _load_fx_to_chf(db, needed, monthly_reference=True, exclude_carried=True)
         self._tiers = {
             STRESS_FX_SOURCE_DAILY: (loaded, getattr(loaded, "sources", {})),
             STRESS_FX_SOURCE_SNB_MONTHLY: (getattr(loaded, "reference", {}),
