@@ -508,7 +508,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "c6bd25e5fcfea993dcdd595aa6b56de9b50d4aef775823d68
 # api/openapi.json = export_openapi.py ohne Drift, openapi.ts per check:api-types aktuell).
 # Vorher 6b56c63a...ad5c8 (int4c + #1176) bzw. 2046a669...b504 (#1184); nach #1184
 # 1f9c8ff9...1ab1, dazu #1186 (e287b851...c62a).
-GOLDEN_OPENAPI_SHA256 = "6e78710324264618cd1b17cd2fca6fcd635dc9b3393b9115e3863209970c8ff2"
+# h357b (C-H357-04): neuer Pfad GET /admin/stress-model (nur lesend, Installationsbetreiber);
+# kein Pfad, kein Feld entfernt (api/openapi.json: 25 hinzugefuegte, 0 entfernte Zeilen;
+# export_openapi.py; TS-Typen per gen-api-types). Vorher 6e787103...8ff2.
+GOLDEN_OPENAPI_SHA256 = "f8b3fa6d965b079956521ffb20e2b403a177017e3378f3f4545b985090818ef7"
 
 _PROBE = """
 import hashlib, json

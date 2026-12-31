@@ -65,6 +65,12 @@ UNINVENTORIED_EXCEPTIONS: dict[tuple[str, str], str] = {
     # content_hash + Fussformat (kein neues Evidenzobjekt).
     ("routers/pdf_reports.py", "get_kundeninformation_pdf"):
         "P5b Archivschluessel Kundeninformation (content_hash + Fussformat)",
+    # h357b (C-H357-04): Pruefwert eines Freigabeeintrags der Stress-Modellreihe,
+    # eigene Domaene b"Ares\x00ares/stress-model-release/1\x00" (Blatt-Modul ohne
+    # core.evidence-Import, Fan-out-Ratsche); unabhaengig nachgerechnet in
+    # tests/stress_fx_helpers.py und belegt in tests/test_h357b_stress_model_release.py.
+    ("services/market_data/stress_bond_model.py", "release_record_sha256"):
+        "h357b Pruefwert Freigabeeintrag Stress-Modellreihe (domaenensepariert)",
 }
 
 
