@@ -132,7 +132,11 @@ def test_fx_rate_without_zone_counts_as_utc(sf):
     known = _run(sf, mid)["fund_series"][0]["known_at"]  # 20.12.2026 09:15 UTC
     _fx(sf, "USD", [(last_session("XNYS", 2021), FX_USD[2021] + 150)], source="backfill:korrektur",
         created_at="2026-12-20T09:30:00")  # 15 Min. danach (UTC), als Ortszeit waere es davor
-    assert _run(sf, mid, known_at=known)["fund_series"][0]["fx_used"][DAY_2021]["native"][1] == FX_USD[2021]
+    _fx(sf, "USD", [(last_session("XNYS", 2022), FX_USD[2022] + 150)], source="backfill:korrektur",
+        created_at="2026-12-20T09:00:00")  # 15 Min. davor (UTC), eine Stunde spaeter waere es danach
+    used = _run(sf, mid, known_at=known)["fund_series"][0]["fx_used"]
+    assert used[DAY_2021]["native"][1] == FX_USD[2021]
+    assert used[last_session("XNYS", 2022).isoformat()]["native"][1] == FX_USD[2022] + 150
 
 
 # ---------------------------------------------------------------------------
