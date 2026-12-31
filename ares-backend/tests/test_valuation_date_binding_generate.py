@@ -25,7 +25,13 @@ from models.allocation import CapitalMarketAssumption, OptimizerPolicy
 from models.mandates import Mandate
 from models.profiling import RiskAssessment
 from services.valuation_clock import bound_valuation_date
-from tests.test_golden_snapshot_ch_regression import _seed_ch_mandate
+from tests.test_golden_snapshot_ch_regression import AS_OF, _seed_ch_mandate
+
+# int4d (H-284 fee6d): fester Stichtag statt Wanduhr. Vorher verglich der Test
+# den gespeicherten Stichtag mit einem zweiten date.today(); lief der Lauf ueber
+# Mitternacht, war er rot (CI Shard 8: '2026-12-29' gegen '2026-12-30').
+# AS_OF ist der Stichtag, auf den der Seed (_seed_ch_mandate) ausgelegt ist.
+STICHTAG = AS_OF
 
 
 @pytest.fixture()
@@ -46,8 +52,7 @@ def session_factory(tmp_path):
 class _NextYear(date):
     @classmethod
     def today(cls):
-        real = date.today()
-        return date(real.year + 1, 1, 15)
+        return date(STICHTAG.year + 1, 1, 15)
 
 
 def _reload(s, mandate, allocation):
@@ -64,11 +69,12 @@ def test_generate_persists_the_bound_date_and_reload_replays_it(session_factory,
     advisor_id, _cid, mid, _aid = _seed_ch_mandate(session_factory, suffix="valbind", score_x10=50)
     with session_factory() as s:
         mandate = s.get(Mandate, mid)
-        result = portfolio_engine.generate_target_allocation(s, mandate, advisor_id, preferences=None)
+        with bound_valuation_date(STICHTAG):
+            result = portfolio_engine.generate_target_allocation(s, mandate, advisor_id, preferences=None)
         allocation = result["target_allocation"]
         s.commit()
         stored = allocation.valuation_date
-        assert stored == date.today().isoformat()
+        assert stored == STICHTAG.isoformat()
 
         # Wanduhr springt ins naechste Jahr: der Reload bindet den gespeicherten
         # Stichtag, die Cashflow-Achse bleibt im Jahr des Laufs, der Hash passt.
@@ -87,7 +93,7 @@ def test_generate_persists_the_bound_date_and_reload_replays_it(session_factory,
 
 def test_same_inputs_on_a_different_valuation_date_hash_differently(session_factory):
     advisor_id, _cid, mid, _aid = _seed_ch_mandate(session_factory, suffix="valhash", score_x10=50)
-    real_today = date.today()
+    real_today = STICHTAG
     with session_factory() as s:
         mandate = s.get(Mandate, mid)
         with bound_valuation_date(real_today):
