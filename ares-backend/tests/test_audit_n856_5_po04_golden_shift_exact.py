@@ -23,6 +23,7 @@ import test_golden_snapshot_ch_regression as G
 from database import Base
 from models.mandates import Mandate
 from services.portfolio_engine import generate_recommendation_run, generate_target_allocation
+from services.valuation_clock import bound_valuation_date
 
 # combo -> (Rendite-Verschiebung, Vola-Verschiebung) in bps
 EXPECTED_SHIFT_BPS = {
@@ -31,6 +32,22 @@ EXPECTED_SHIFT_BPS = {
     "bucket5_ausgewogen_chfonly_em_focus": (-17, -53),
 }
 COMBOS = {combo["name"]: combo for combo in G.COMBOS}
+
+
+@pytest.fixture(autouse=True)
+def _golden_valuation_date():
+    """zb31 (Jahreswechsel): derselbe feste Stichtag wie die Golden-Fixtures.
+
+    ``G._seed_ch_mandate`` legt die Zieldaten relativ zu ``G.AS_OF.year`` an
+    (2026: Rente ab 30.06.2031, Vermoegensziel 30.06.2036); die erwarteten
+    Verschiebungen stammen aus Laeufen an ``G.AS_OF``. Ohne Bindung lief der
+    Test an der Wanduhr: ab 01.01.2027 lagen alle Ziele ein Kalenderjahr
+    naeher (Startjahr 2027), die SAA war eine andere -> (-16, -53) statt
+    (-17, -53) und (-3, -10) statt (-3, -11). Das ist eine korrekte
+    Stichtagsabhaengigkeit, kein Produktfehler; die autouse-Fixture des
+    Golden-Moduls wird beim Import nicht geerbt. Werte unveraendert."""
+    with bound_valuation_date(G.AS_OF):
+        yield
 
 
 @pytest.fixture()
