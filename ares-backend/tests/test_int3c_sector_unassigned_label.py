@@ -39,5 +39,5 @@ def test_ist_bucket_table_names_the_fixed_reserve_band():
     pages = _pages(_depot_b(buckets=buckets))
     first = next(p for p in pages if "Ihr heutiges Depot Bewertung" in p)
     assert f"{label} 2.6 %" in first
-    assert "2.6 % - 2.6 %" not in first
-    assert "60.0 % - 75.0 %" in first  # echte Bandbreite unveraendert
+    assert "2.6 % - 2.6 %" not in first and "2.6 % – 2.6 %" not in first
+    assert "60.0 % – 75.0 %" in first  # echte Bandbreite unveraendert (pk69e: Format mit Halbgeviertstrich)

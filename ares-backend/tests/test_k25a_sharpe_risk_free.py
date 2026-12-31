@@ -207,7 +207,10 @@ def test_pdf_sharpe_uses_the_passed_rate_and_shows_rate_and_source():
     sharpe_cells = text.split("Rendite/Risiko (Sharpe, risikofrei 1.25 %)")[1].split("\n")[1:3]
     assert sharpe_cells == ["0.34", "0.22"]
     # mit festen 80 bps waeren es 0.39 und 0.28
-    assert "Risikofreier Satz 1.25 %: Liquiditätsrendite der Kapitalmarktannahmen «Haus 2026» (CH)." in text
+    # pk69e (A1182b P3-6): im Kunden-PDF ohne internen Namen des Annahmen-Sets;
+    # die Berater-App zeigt die volle Quelle (unten).
+    assert "Risikofreier Satz 1.25 %: Liquiditätsrendite der Kapitalmarktannahmen." in text
+    assert "Haus 2026" not in text
 
 
 def test_pdf_shows_no_sharpe_and_the_reason_without_rate():

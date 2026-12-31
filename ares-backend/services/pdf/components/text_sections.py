@@ -176,7 +176,7 @@ def _section_heading(text: str):
 
 
 def _body_xml(text: str, *, small: bool = False) -> str:
-    size = 8 if small else FONT_SIZE_BODY
+    size = 9 if small else FONT_SIZE_BODY  # pk69e (A1182b P3-5): Hinweise mindestens 9 pt
     color = "#475569" if small else "#334155"
     return (
         f'<font name="{FONT_DEFAULT}" size="{size}" color="{color}">'

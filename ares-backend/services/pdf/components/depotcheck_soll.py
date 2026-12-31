@@ -309,7 +309,7 @@ def make_ist_bucket_table(buckets: Mapping[str, Mapping[str, object]], base_curr
         if not soll_hidden:
             low, high = item.get("band_min_bps"), item.get("band_max_bps")
             in_band = item.get("in_band")
-            band_text = (f"{format_bps_as_pct(int(low), decimals=1)} - {format_bps_as_pct(int(high), decimals=1)}"
+            band_text = (f"{format_bps_as_pct(int(low), decimals=1)} – {format_bps_as_pct(int(high), decimals=1)}"  # pk69e P3-4
                          if low is not None and high is not None else "keine Grenze")
             if item.get("band_fixed_label") and low is not None:
                 # [INT] 3c (#1153 rest2 x #1148): Punktband benannt wie in der

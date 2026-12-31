@@ -96,7 +96,8 @@ def make_saa_bar_table(
         row = [asset_cell, shown[bucket], bar_drawing, amount_text]
         if show_bands:
             if min_bps is not None and max_bps is not None:
-                band_text = f"{format_bps_as_pct(min_bps, decimals=0)} - {format_bps_as_pct(max_bps, decimals=0)}"
+                # pk69e (A1182b P3-4): ein Bandbreitenformat in allen Kunden-PDFs («76.0 % – 85.0 %»).
+                band_text = f"{format_bps_as_pct(min_bps, decimals=1)} – {format_bps_as_pct(max_bps, decimals=1)}"
             else:
                 band_text = "-"
             row.insert(3, band_text)

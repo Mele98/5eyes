@@ -91,8 +91,14 @@ def test_policy_names_in_metrics_table_header():
         for row in kpi_table._cellvalues
         for cell in row
     )
-    assert "Conservative-Default" in all_text
-    assert "Growth-Tilt" in all_text
+    # pk69e (A1182b P3-6): interne Modellnamen nicht im Kunden-PDF; die Spalten
+    # bleiben ueber «A:»/«B:» und die Kundenbezeichnung unterscheidbar.
+    from core.customer_terms import ab_policy_customer_label
+    header = [getattr(cell, "text", str(cell)) for cell in kpi_table._cellvalues[0]]
+    assert header[1].startswith("A: ") and header[2].startswith("B: ")
+    assert ab_policy_customer_label(None, False) in header[1]
+    assert "Conservative-Default" not in all_text
+    assert "Growth-Tilt" not in all_text
 
 
 def test_section_kicker_and_title():

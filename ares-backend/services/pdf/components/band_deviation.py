@@ -68,14 +68,15 @@ def make_band_deviation_section(
 
     title = Paragraph(_esc(BAND_DEVIATION_HEADING), _style("BandDevTitle", bold=True, size=10))
     intro_text, band_column = band_deviation_texts(agreed, profile)
-    intro = Paragraph(_esc(intro_text), _style("BandDevIntro", size=8.5, color=COLOR_TEXT_LIGHT))
+    intro = Paragraph(_esc(intro_text), _style("BandDevIntro", size=9, color=COLOR_TEXT_LIGHT))  # pk69e P3-5: 9 pt
 
     table_rows = [["Anlageklasse", band_column, "Rahmen des Risikoprofils"]]
     for deviation in rows_in:
         table_rows.append([
             str(deviation.get("bucket_label") or deviation.get("bucket") or "-"),
-            f"{_pct(deviation.get('mandate_min_bps'))} bis {_pct(deviation.get('mandate_max_bps'))}",
-            f"{_pct(deviation.get('house_min_bps'))} bis {_pct(deviation.get('house_max_bps'))}",
+            # pk69e (A1182b P3-4): ein Bandbreitenformat («76.0 % – 85.0 %»).
+            f"{_pct(deviation.get('mandate_min_bps'))} – {_pct(deviation.get('mandate_max_bps'))}",
+            f"{_pct(deviation.get('house_min_bps'))} – {_pct(deviation.get('house_max_bps'))}",
         ])
     table = Table(
         table_rows,

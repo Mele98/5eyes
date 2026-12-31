@@ -1,6 +1,8 @@
 """Risikoprofil-PDF: vollständige FINMA-taugliche Kundendokumentation."""
 from __future__ import annotations
 
+from copy import copy
+
 from reportlab.lib import colors
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
@@ -96,7 +98,7 @@ def build_risikoprofil_flowables(
         "Es dient als Gesprächs- und Nachweisdokumentation für die "
         "Eignungsprüfung; interne Punktewerte werden im Kundendokument "
         "bewusst nicht ausgewiesen.",
-        styles["disclaimer"],
+        _hint_style(styles),  # pk69e (A1182b P3-5): 9 pt statt Fusszeilengroesse
     ))
 
     if data.signoff_lines:
@@ -296,3 +298,10 @@ def _format_amount(value_rappen: int | None, currency: str = "CHF") -> str:
     if not value_rappen:
         return ""
     return format_amount_minor(value_rappen, currency or "CHF")
+
+
+def _hint_style(styles):
+    """Hinweistext im Kundendokument: mindestens 9 pt, lesbares Grau."""
+    style = copy(styles["small"])
+    style.fontSize, style.leading, style.textColor = 9, 12, colors.HexColor("#475569")
+    return style
