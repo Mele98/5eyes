@@ -190,8 +190,8 @@ def _scope_note_xml(data: dict | None = None) -> str:
     reference = fee_agreement_reference_text(data)
     return (
         f"<b>Umfang des Ausweises.</b> {_escape(scope_included_text(data))} "
-        + (f"{_escape(reference)} " if reference else "")
         + f"{_escape(COST_SCOPE_NOT_CAPTURED)}"
+        + (f" {_escape(reference)}" if reference else "")
     )
 
 

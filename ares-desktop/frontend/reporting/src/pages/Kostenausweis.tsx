@@ -186,7 +186,7 @@ export function Kostenausweis({ data }: KostenausweisProps) {
           <CostImpactBlock block={data.cost_impact_over_time} note={data.cost_impact_note} />
 
           <p className="mt-block text-caption text-ink-muted" data-testid="cost-scope">
-            <span className="font-semibold">Umfang des Ausweises.</span> {data.scope_included || COST_SCOPE_INCLUDED} {data.fee_agreement_reference ? `${data.fee_agreement_reference} ` : ""}{COST_SCOPE_NOT_CAPTURED}
+            <span className="font-semibold">Umfang des Ausweises.</span> {data.scope_included || COST_SCOPE_INCLUDED} {COST_SCOPE_NOT_CAPTURED}{data.fee_agreement_reference ? ` ${data.fee_agreement_reference}` : ""}
           </p>
 
           {warnings.length > 0 ? (

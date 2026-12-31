@@ -33,7 +33,6 @@ from core.fee_agreement import (  # R-00c: eine MWST-Quelle fuer Kostenausweis u
     TENANT_VAT_SQL,
     normalize_fee_schedule,
     mandate_agreements_blocked,
-    read_mandate_fee_agreement,
     read_mandate_fee_agreements,
     recommendation_run_fee_origin,
     run_fee_origin_record_id,
@@ -590,13 +589,15 @@ def with_fee_origin_scope(payload: dict, run: Any, mandate_id: Any, db: Session 
         return payload
     record_id = run_fee_origin_record_id(getattr(run, "fee_origin_json", None))
     record = None
-    if db is not None:
-        # PK-33b: Datensatz samt Kundennachweis (eine Lesestelle im Blatt mit
-        # Engine und Backtest); eine beschaedigte Fassung sperrt (409, A1197 F2).
-        rows = _evidence_query(db)
-        if mandate_agreements_blocked(read_mandate_fee_agreements(rows, mandate_id)):
+    if db is not None and record_id:
+        # PK-33b: belegt der Lauf eine Mandatsfassung, liest der Ausweis alle
+        # Fassungen des Mandats samt Kundennachweis (eine Lesestelle im Blatt
+        # mit Engine und Backtest, eine Abfrage wie bisher die per Kennung);
+        # eine beschaedigte Fassung sperrt (409, A1197 F2).
+        records = read_mandate_fee_agreements(_evidence_query(db), mandate_id)
+        if mandate_agreements_blocked(records):
             raise _MandateFeeAgreementBlocked()
-        record = read_mandate_fee_agreement(rows, record_id) if record_id else None
+        record = next((r for r in records if str(r.get("id")) == str(record_id)), None)
     origin = recommendation_run_fee_origin(run, mandate_id, record)
     payload["fee_origin"] = origin
     payload["scope_included"] = cost_scope_included(origin)

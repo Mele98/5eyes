@@ -1023,11 +1023,6 @@ def _is_sha256_hex(value: Any) -> bool:
     return isinstance(value, str) and len(value) == 64 and all(ch in "0123456789abcdef" for ch in value)
 
 
-def _canonical_sha256(body: Mapping[str, Any]) -> str:
-    raw = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
-
-
 def mandate_agreement_content_sha256(fields: Mapping[str, Any]) -> str:
     """Pruefwert ueber den kanonischen Inhalt einer Mandatsvereinbarung
     (sortiertes JSON der ``MANDATE_AGREEMENT_CONTENT_FIELDS``, Version 2)."""
@@ -1035,7 +1030,8 @@ def mandate_agreement_content_sha256(fields: Mapping[str, Any]) -> str:
     for key in MANDATE_AGREEMENT_CONTENT_FIELDS:
         value = fields.get(key)
         body[key] = int(value) if key == "version" and value is not None else (None if value is None else str(value))
-    return _canonical_sha256(body)
+    raw = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
 def mandate_agreement_decision_sha256(fields: Mapping[str, Any]) -> str:
@@ -1045,7 +1041,8 @@ def mandate_agreement_decision_sha256(fields: Mapping[str, Any]) -> str:
     for key in MANDATE_AGREEMENT_DECISION_FIELDS:
         value = fields.get(key)
         body[key] = None if value is None else str(value)
-    return _canonical_sha256(body)
+    raw = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
 def mandate_agreement_decision_ok(data: Mapping[str, Any]) -> bool:

@@ -603,6 +603,9 @@ SITES: dict[tuple[str, str], tuple[tuple[str, str | None], ...]] = {
     # (sortiert, kompakt, ASCII = v1-ascii; eigene json.dumps-Zeile, weil das
     # Blatt core.fee_agreement core.evidence nicht importieren darf).
     ("core/fee_agreement.py", "mandate_agreement_content_sha256"): ((J, SCHEME_V1_ASCII),),
+    # PK-33b (A1197 F3): Pruefwert des Entscheids (Kennung, Inhalts-Pruefwert,
+    # Stand, Entscheider, Zeitpunkt, Begruendung), gleiche Serialisierung v1-ascii.
+    ("core/fee_agreement.py", "mandate_agreement_decision_sha256"): ((J, SCHEME_V1_ASCII),),
     # EXE-P (H-187): Pruefwert der Vorlagewerte fuer das TEST-Referenzpaket des
     # Packaging-Smokes (sortiert, kompakt, ASCII = v1-ascii; eigene json.dumps-
     # Zeile, keine neue Modulkante zu core.evidence).
