@@ -1,11 +1,12 @@
 from pathlib import Path
+from tests.monolith_source import read_monolith_bundle  # H3/I-04: inkl. ausgelagerter Teile
 
 
 HTML_PATH = Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend" / "ares.html"
 
 
 def _html() -> str:
-    return HTML_PATH.read_text(encoding="utf-8")
+    return read_monolith_bundle()
 
 
 def test_cashflow_workspace_uses_balanced_fifty_fifty_columns():
@@ -56,7 +57,7 @@ def test_cashflow_hud_is_moved_below_chart_and_above_totals():
 def test_goal_create_and_edit_actions_remain_visible_and_functional():
     html = _html()
 
-    assert '<button class="btn" onclick="om(\'m-nz\')">Ziel erfassen</button>' in html
+    assert '<button class="btn" x-click="om(\'m-nz\')">Ziel erfassen</button>' in html
     assert "if(goalAdd){goalAdd.textContent='Ziel erfassen';" in html
     assert "goalAdd.style.removeProperty('display')" in html
     assert 'class="btn btn-sm goal-edit-action" type="button">Bearbeiten</button>' in html

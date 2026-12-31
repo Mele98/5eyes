@@ -88,7 +88,7 @@ def test_fetch_yield_curve_de_uses_ecb_provider_with_full_data(monkeypatch):
 def test_fetch_yield_curve_us_uses_fred_provider(monkeypatch):
     series_codes = [c for _, c in dp._YIELD_CURVE_REGISTRY["US"][1]]
     provider = _full_curve_provider(series_codes, [4.0, 4.1, 4.2, 4.3, 4.4, 4.5])
-    monkeypatch.setattr(dp, "_build_fred_provider", lambda: provider)
+    monkeypatch.setattr(dp, "_build_fred_provider", lambda api_key=None: provider)
     points = dp.fetch_yield_curve_for_jurisdiction("us")  # case-insensitive
     assert len(points) == 6
     assert points[-1] == (30.0, 450)
@@ -165,7 +165,7 @@ def test_compute_candidate_with_pe_proxy_is_data_derived(session_factory, monkey
     monkeypatch.setattr(dp, "_fetch_pe_ticker_info", lambda ticker: {"trailingPE": 22.0})
 
     with session_factory() as db:
-        cma = dp.compute_cma_candidate_for_jurisdiction(db, "DE", "2026-07-30")
+        cma = dp.compute_cma_candidate_for_jurisdiction(db, "DE", "2026-07-30", created_by_user_id="test-user")
         db.commit()
 
         assert cma.jurisdiction == "DE"
@@ -198,7 +198,7 @@ def test_compute_candidate_without_pe_proxy_leaves_equity_null(session_factory, 
     monkeypatch.setattr(dp, "_fetch_pe_ticker_info", lambda ticker: {})  # kein trailingPE
 
     with session_factory() as db:
-        cma = dp.compute_cma_candidate_for_jurisdiction(db, "DE", "2026-07-30")
+        cma = dp.compute_cma_candidate_for_jurisdiction(db, "DE", "2026-07-30", created_by_user_id="test-user")
         db.commit()
 
         assert cma.equity_home_return_bps is None
@@ -217,7 +217,7 @@ def test_compute_candidate_propagates_insufficient_yield_curve_error(session_fac
 
     with session_factory() as db:
         with pytest.raises(dp.InsufficientYieldCurveDataError):
-            dp.compute_cma_candidate_for_jurisdiction(db, "DE", "2026-07-30")
+            dp.compute_cma_candidate_for_jurisdiction(db, "DE", "2026-07-30", created_by_user_id="test-user")
         # Keine Zeile darf bei einem Fehler vor der Zinskurven-Pflicht persistiert werden.
         assert db.query(CapitalMarketAssumption).filter(
             CapitalMarketAssumption.jurisdiction == "DE"
@@ -227,7 +227,7 @@ def test_compute_candidate_propagates_insufficient_yield_curve_error(session_fac
 def test_compute_candidate_propagates_unknown_jurisdiction_error(session_factory):
     with session_factory() as db:
         with pytest.raises(dp.NoYieldCurveSourceConfiguredError):
-            dp.compute_cma_candidate_for_jurisdiction(db, "XX", "2026-07-30")
+            dp.compute_cma_candidate_for_jurisdiction(db, "XX", "2026-07-30", created_by_user_id="test-user")
 
 
 def test_compute_candidate_never_touches_ch_rows(session_factory, monkeypatch):
@@ -246,7 +246,7 @@ def test_compute_candidate_never_touches_ch_rows(session_factory, monkeypatch):
         db.add(ch_row)
         db.commit()
 
-        dp.compute_cma_candidate_for_jurisdiction(db, "DE", "2026-07-30")
+        dp.compute_cma_candidate_for_jurisdiction(db, "DE", "2026-07-30", created_by_user_id="test-user")
         db.commit()
 
         reloaded_ch = db.query(CapitalMarketAssumption).filter(

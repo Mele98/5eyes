@@ -225,8 +225,14 @@ def test_core_returns_stable_schema(session_factory):
     expected_keys = {
         "data_pending", "p5", "p10", "p25", "p50", "p75", "p90", "time_axis",
         "n_paths", "seed", "horizon_years", "initial_wealth_rappen", "note",
+        # int4b (#1169 C-H333-05): Achse als Jahresende im Rechenergebnis.
+        "axis_year_labels",
     }
     assert set(result.keys()) == expected_keys
+    from core.depletion_display import fan_axis_year_labels
+
+    assert result["axis_year_labels"] == fan_axis_year_labels(result["time_axis"])
+    assert len(result["axis_year_labels"]) == len(result["time_axis"])
     assert result["data_pending"] is False
     assert len(result["p5"]) == 11  # horizon + 1
     assert len(result["p50"]) == 11
