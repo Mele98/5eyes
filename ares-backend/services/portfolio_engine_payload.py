@@ -618,7 +618,9 @@ def _build_goal_analysis(
             [int(value) + released for value, released in zip(contribution_series, reserve_release)],
             expected_return_bps,
         ) + max(0, reserve_external - sum(reserve_release))
-        scope_advisory = scope_projection.value(goal, projection_years) if scope_projection is not None else None
+        # zb31: Pfadspalte = Kalenderjahr-Spalte des Zieldatums (wie der Faecher).
+        path_column = scope_projection.goal_column(goal, projection_years) if scope_projection is not None else projection_years
+        scope_advisory = scope_projection.value(goal, path_column) if scope_projection is not None else None
         if scope_advisory is not None:
             projected_rappen = scope_advisory
         target_rappen = 0
@@ -646,7 +648,7 @@ def _build_goal_analysis(
             # Total-scope reporting consumes the exact deterministic total
             # path already used by the visible projection. Expected-funding
             # semantics remain advisory + p * external versus p * target.
-            scope_total = scope_projection.value(goal, projection_years, total=True) if scope_projection is not None else None
+            scope_total = scope_projection.value(goal, path_column, total=True) if scope_projection is not None else None
             if _goal_uses_total_scope(goal) and scope_advisory is not None and scope_total is not None:
                 projected_rappen = int(round(scope_advisory + probability_factor * (scope_total - scope_advisory)))
             elif _goal_uses_total_scope(goal):

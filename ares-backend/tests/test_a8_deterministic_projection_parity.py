@@ -325,3 +325,48 @@ def test_frontend_ist_baseline_without_outflow_series_is_unchanged():
     out = _baseline("{start_year:2026,target_mix_series_rappen:[1,2,3,4]}")  # Alt-Payload ohne Feld
     assert out["net"] == [1000, 1000, 1000]
     assert out["series"] == [100_000_000, 100_001_000, 100_002_000, 100_003_000]
+
+
+# ---------------------------------------------------------------------------
+# zb31 (Jahreswechsel 31.12.2026): Pfadspalte der Zielanalyse = Spalte des Faechers
+# ---------------------------------------------------------------------------
+#
+# Ursache der Zeitbombe: _build_goal_analysis las die Pfadspalte ueber
+# _goal_projection_years (calendar_years_until, Jahrestag-Mass ADR-1a) -- auf
+# der Kalenderjahr-Achse der Pfade (ADR-2, Spalte t = Ende Jahr start_year+t-1).
+# Ziel 31.12.2035 bei start_year 2026: Faecher (_year_index_for_goal) Spalte 10;
+# die Zielanalyse ab Stichtag 31.12.2026 Spalte 9 (Jahrestag). Von Hand,
+# 0 % Rendite, 35 bps Vermoegenssteuer, Abfluss 600'000 in Spalte 3:
+#   Spalte 9  = 381'427.68, Spalte 10 = round(381'427.68 x 0.9965) = 380'092.68
+#   Differenz 1'335.00 = genau ein Jahr Steuer (CI: 38142768 statt 38009268).
+# Derselbe Fehler trifft JEDEN Stichtag, sobald Monat/Tag des Zieldatums auf
+# oder vor dem Stichtag liegt (Ziel 30.06.2030, Stichtag 18.10.2026).
+
+STICHTAGE_2026 = (date(2026, 1, 1), date(2026, 6, 30), date(2026, 10, 18), date(2026, 12, 30), date(2026, 12, 31))
+
+
+@pytest.mark.parametrize("stichtag", STICHTAGE_2026, ids=str)
+def test_goal_analysis_reads_the_calendar_column_on_every_valuation_day(stichtag):
+    """Ziel 31.12.2035, start_year 2026: an jedem Stichtag in 2026 Spalte 10."""
+    with bound_valuation_date(stichtag):
+        rows, _ = _analysis_unbound([_family(wealth=390_000_00), _house()], contract=_contract())
+        taxed, _ = _analysis_unbound([_family(wealth=890_000_00, scope="Gesamtvermögen"), _house()],
+                                     total_extra=500_000_00, contract=_contract())
+    hand = _hand_path()
+    assert hand[9] - hand[10] == 133_500  # ein Jahr Steuer: der CI-Unterschied
+    assert rows["familie"]["projected_value_rappen"] == hand[10]
+    assert taxed["familie"]["projected_value_rappen"] == pytest.approx(500_000_00 + hand[10], abs=10)
+
+
+@pytest.mark.parametrize("stichtag", (date(2026, 10, 18), date(2026, 12, 31)), ids=str)
+def test_goal_dated_before_the_valuation_anniversary_matches_the_fan_column(stichtag):
+    """Ziel 30.06.2030 (Monat/Tag vor dem Stichtag): Jahrestag 4, Kalenderspalte 5.
+    Deterministische Zielanalyse = Spalte des Faechers (Ende 2030)."""
+    from services.portfolio_engine_mc_simulation import _year_index_for_goal
+
+    goal = _goal("mitte", "Vermögensziel", rank=2, wealth=390_000_00, target_date="2030-06-30")
+    with bound_valuation_date(stichtag):
+        rows, scopes = _analysis_unbound([goal, _house()], contract=_contract())
+        column = _year_index_for_goal(goal, 2026, HORIZON)
+    assert column == 5
+    assert rows["mitte"]["projected_value_rappen"] == scopes.value(goal, 5) == _hand_path()[5]
