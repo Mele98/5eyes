@@ -7,7 +7,9 @@ uuid4-IDs fuer Mandat, Mandant und CMA). Legt den Fundament-Fall
 P10/P50/P90 je Jahr, das erste Jahr mit P50 < 0 und einen Digest des ganzen
 ``monte_carlo``-Payloads als eine JSON-Zeile ``H370 {...}`` aus.
 
-Aufruf: ``python tests/h370_mc_seed_probe.py <tmp_dir>`` mit cwd = ares-backend.
+Aufruf: ``python tests/h370_mc_seed_probe.py <tmp_dir> [<stichtag>]`` mit cwd =
+ares-backend; ``<stichtag>`` im ISO-Format, Standard 2027-01-02 (mcq, H-375 F3:
+zweite Probe mit anderem Stichtag im gleichen Jahr).
 Die Live-DB wird nie beruehrt: DB_PATH zeigt vor jedem Import in ``tmp_dir``.
 """
 from __future__ import annotations
@@ -34,7 +36,7 @@ def _without_reference_ids(value):
     return value
 
 
-def main(tmp_dir: str) -> None:
+def main(tmp_dir: str, valuation_iso: str = "2027-01-02") -> None:
     tmp = Path(tmp_dir)
     tmp.mkdir(parents=True, exist_ok=True)
     os.environ["DB_PATH"] = str(tmp / "h370.db")
@@ -76,7 +78,7 @@ def main(tmp_dir: str) -> None:
     Base.metadata.create_all(bind=engine)
     session = sessionmaker(autocommit=False, autoflush=False, expire_on_commit=False, bind=engine)()
     try:
-        with bound_valuation_date(date(2027, 1, 2)):
+        with bound_valuation_date(date.fromisoformat(valuation_iso)):
             advisor = User(
                 id="h370-advisor", username="h370", password_hash="h", full_name="Advisor",
                 role="advisor", is_active=1,
@@ -97,6 +99,7 @@ def main(tmp_dir: str) -> None:
     print("H370 " + json.dumps({
         "mandate_id": summary.get("mandate_id"),
         "hashseed": os.environ.get("PYTHONHASHSEED"),
+        "valuation_date": valuation_iso,
         "seed": mc.get("seed"),
         "year_labels": labels,
         "p10": mc.get("target_p10_series_rappen"),
@@ -113,4 +116,4 @@ def main(tmp_dir: str) -> None:
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(*sys.argv[1:3])
