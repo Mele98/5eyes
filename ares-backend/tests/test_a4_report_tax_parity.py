@@ -438,7 +438,12 @@ def _digest(result: dict) -> str:
 # (None); sonst ist das Ergebnis identisch (JSON-Vergleich 790f1a56 gegen den
 # Integrationsstand: nur diese zwei Schluessel je Zielzeile kommen hinzu).
 # Vorher 37fc4acf...5c68a6e4c4b79.
-PRE_A4_DIGEST = "0a70099bf3003966a573b7ecce410c6d147c3f569022867c095016b6cdc299e2"
+# H-370 (mcdet): der Seed der Allokations-MC ist ein Inhalts-Seed
+# (MC_SEED_SCHEME v2: CMA-Momente statt cma.id, keine mandate_id); der Fall
+# hier zieht damit einmalig einen anderen, jetzt prozess- und DB-stabilen
+# Wuerfel. Gleiche Mathematik, nur ein anderer Seed (lokal Windows und CI
+# Linux derselbe Wert). Vorher 0a70099bf300...016b6cdc299e2.
+PRE_A4_DIGEST = "6b34b5ac5830904e5dcab346ab4de3e04f08e1e792d211e5da5b07645d713d4f"
 
 
 def _without_h310c_shortfall_reference(result: dict) -> tuple[dict, list]:
