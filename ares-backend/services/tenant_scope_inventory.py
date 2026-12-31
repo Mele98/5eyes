@@ -231,6 +231,8 @@ GLOBAL_REFERENCE_PLAIN_TABLES: frozenset[str] = frozenset({
     "jurisdiction_home_bias_defaults",
     "jurisdiction_profiles",
     "market_data_cache",
+    # h357a (C-H357-02/03): Nachmessungen der Kursreihen (global wie die Quelle).
+    "market_observation_evidence",
     "optimizer_policies",
     "price_history",
     "product_suitability",

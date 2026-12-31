@@ -204,6 +204,45 @@ class AssetClassFxHistory(Base):
     observation = Column(String, nullable=True)
 
 
+class MarketObservationEvidence(Base):
+    """C-H357-02/03 (h357a): Nachmessung einer gespeicherten Kurs- bzw.
+    Wechselkurszeile durch einen erneuten Abruf, getrennt von deren
+    urspruenglicher Herkunft.
+
+    ``outcome`` ``confirmed`` = Instrument belegt (angefragtes = geliefertes
+    Symbol, ``rule``/``alias_version``) und Wert im Speichermass gleich
+    (``value_unit`` Rappen bzw. Kurs x10000); nur dann erhaelt die Zeile ihren
+    Beobachtungsstatus. ``deviation`` = abweichende Nachmessung, nur hier als
+    Vergleich gespeichert (Datenqualitaetsereignis); die Zeile bleibt
+    unveraendert. ``provider``/``fetched_at`` = bestaetigende Quelle und
+    Abrufstand. Global wie die Kursreihen (keine Personendaten)."""
+    __tablename__ = "market_observation_evidence"
+    __table_args__ = (
+        Index("ix_moe_series_date", "series_kind", "series_key", "source", "price_date"),
+    )
+    id = Column(String, primary_key=True)
+    series_kind = Column(String, nullable=False)  # "price" | "fx"
+    series_key = Column(String, nullable=False)  # Anlageklasse bzw. Waehrung
+    source = Column(String, nullable=False)  # Quelle der gespeicherten Zeile
+    price_date = Column(String, nullable=False)
+    outcome = Column(String, nullable=False)  # "confirmed" | "deviation"
+    expected_symbol = Column(String, nullable=False)
+    returned_symbol = Column(String, nullable=False)
+    provider = Column(String, nullable=True)
+    return_basis = Column(String, nullable=True)
+    currency = Column(String, nullable=True)
+    value_unit = Column(String, nullable=False)  # "rappen" | "rate_x10000"
+    stored_value = Column(BigInteger, nullable=False)
+    fetched_value = Column(BigInteger, nullable=False)
+    stored_raw_value = Column(BigInteger, nullable=True)
+    fetched_raw_value = Column(BigInteger, nullable=True)
+    observation = Column(String, nullable=True)  # Status des nachmessenden Balkens
+    rule = Column(String, nullable=False)
+    alias_version = Column(String, nullable=False)
+    fetched_at = Column(String, nullable=False)
+    created_at = Column(String, nullable=False)
+
+
 class DepotSnapshot(Base):
     """DepotSnapshotV1 -- unveraenderlicher, hash-gebundener IST-Bestand eines
     Mandats (DEPOT-E2E-SNAPSHOT-001, DEPOT-E2E-STRESS-001 Option 2).

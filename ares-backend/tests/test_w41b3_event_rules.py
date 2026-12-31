@@ -364,6 +364,8 @@ def test_extending_never_overwrites_a_set_status(session_factory):
 
     class Agg:
         def get_history(self, symbol, start, end):
+            if symbol != "URTH":  # h357a: Wechselkurs mit eigenem Symbol (vorher URTH-Kurse als USD/CHF)
+                return [_bar(symbol, d, "0.9", currency="CHF") for d in ("2024-01-09", "2024-01-10", "2024-01-11")]
             return [_bar("URTH", "2024-01-09", 100, volume=0), _bar("URTH", "2024-01-10", 101, volume=0),
                     _bar("URTH", "2024-01-11", 102, volume=10)]
 

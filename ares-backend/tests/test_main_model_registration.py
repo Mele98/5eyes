@@ -121,7 +121,9 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 # D1-6 (H-328 P0-2a): vier neue Tabellen (fund_nav_series,
 # fund_nav_calendar_periods, fund_nav_points, fund_nav_import_batches), 150
 # Tabellen; keine bestehende Tabelle umbenannt/entfernt. Vorher 1aa3070f...
-GOLDEN_SORTED_TABLES_SHA256 = "c6bd25e5fcfea993dcdd595aa6b56de9b50d4aef775823d68c8772e8cb2c9675"
+# h357a (C-H357-02/03): eine neue Tabelle (market_observation_evidence), 151
+# Tabellen; keine bestehende Tabelle geaendert. Vorher c6bd25e5...
+GOLDEN_SORTED_TABLES_SHA256 = "4e03d74aeff0c959b93cbbbc02bc22a6b0bf132956786f72db3c62fc76265b39"
 # N-869-0 (Pruefrunde #869): nachgefuehrt fuer GET /admin/system/audit-log/verify
 # und die Schemas AuditChainGap/AuditChainSection/AuditChainVerification/
 # AuditLegacySection (H-865-2). Kein bestehender Pfad, kein bestehendes Schema
