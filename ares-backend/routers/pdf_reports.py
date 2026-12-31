@@ -1417,7 +1417,16 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
     return AnlagestrategieData(
         wealth_summary=_build_wealth_summary(db, mandate, _load_client_or_raise(db, mandate)),
         total_allocation=(engine_payload or {}).get("total_allocation"),
-        scope_payload=engine_payload,
+        # Nur die Reihen/Kennzahlen (Zahlen): die Daten gehen in den Archiv-
+        # Inhaltshash ein (content_hash_for), Objekte der vollen Payload nicht.
+        scope_payload={
+            "monte_carlo": {
+                key: value for key, value in ((engine_payload or {}).get("monte_carlo") or {}).items()
+                if key in ("year_labels", "reserve_accounting_basis")
+                or key.endswith("_series_rappen") or key.endswith("_bps")
+            },
+            "external_reserve_rappen": (engine_payload or {}).get("external_reserve_rappen"),
+        },
         target_allocation_bps=target_alloc_bps,
         cma_expected_return_bps=cma_return,
         cma_expected_vol_bps=cma_vol,

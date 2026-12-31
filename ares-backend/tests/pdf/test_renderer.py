@@ -178,18 +178,17 @@ def test_anlagestrategie_reference_structure_has_19_pages(ctx):
     pdf = ReportLabRenderer().render_anlagestrategie(ctx, data)
     reader = PdfReader(BytesIO(pdf))
     # PK-09: ohne Trennblatt und ohne Fuellseiten (Abschnitte 7-9 und das
-    # Glossar fliessen) 17 statt 19 Seiten; die Vermoegensstruktur-Seiten
-    # des persoenlichen Teils ruecken um zwei vor.
-    assert len(reader.pages) == 17
+    # Glossar fliessen) 17 statt 19 Seiten. PK-02: die zwei Seiten
+    # «Vermoegensstruktur» (S. 11/12), die unter dem Titel Gesamtvermoegen die
+    # Seiten 5/6 (nur Beratungsvermoegen) wiederholten, entfallen; ohne
+    # Vermoegensuebersicht und Simulation gibt es auch keine Ersatzseiten (15).
+    assert len(reader.pages) == 15
 
-    page5 = reader.pages[4].extract_text() or ""
-    page6 = reader.pages[5].extract_text() or ""
-    page13 = reader.pages[10].extract_text() or ""
-    page14 = reader.pages[11].extract_text() or ""
-    assert "SOLL-ALLOKATION" in page5
-    assert "SUBANLAGEKLASSEN" in page6
-    assert "SOLL-ALLOKATION" in page13
-    assert "SUBANLAGEKLASSEN" in page14
+    texts = [page.extract_text() or "" for page in reader.pages]
+    assert "SOLL-ALLOKATION" in texts[4]
+    assert "SUBANLAGEKLASSEN" in texts[5]
+    assert sum("SUBANLAGEKLASSEN" in t for t in texts) == 1  # keine Wiederholung der Seite 6
+    assert not any("SUBANLAGEKLASSEN - GESAMT" in t for t in texts)
 
 
 def test_anlagestrategie_renders_complete_risk_questionnaire(ctx):

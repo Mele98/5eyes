@@ -557,7 +557,7 @@ def _build_anlagestrategie_flowables_template_order(
     # Vorher wiederholten die Seiten 13/14 unter dem Titel «Gesamtvermögen» die
     # Seiten 5/6 (nur Beratungsvermoegen) -- eine falsche Aussage im
     # unterschriebenen Dokument. Ohne weiteres Vermoegen: ein Satz, keine Wiederholung.
-    total_section = total_wealth_flowables(data)
+    total_section = total_wealth_flowables(data, currency=ctx.base_currency)
     if total_section:
         header("Gesamtvermögen")
         flowables.extend(total_section)

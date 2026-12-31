@@ -185,7 +185,7 @@ def test_total_wealth_page_shares_add_up_and_match_the_fraction_oracle():
 
     view = _alloc_view()
     text = _text(make_total_wealth_section(
-        total_wealth_bridge(_ws(), strategy_base_rappen=205_313_900, reserve_rappen=64_686_100), view))
+        total_wealth_bridge(_ws(), strategy_base_rappen=205_313_900, reserve_rappen=64_686_100), view, currency="CHF"))
     assert "ZUSAMMENSETZUNG DES GESAMTVERMÖGENS" in text and "AUFTEILUNG IST UND SOLL" in text
     flat = _flat(text)
     for label in ("Beratungsvermögen CHF 2'700'000", "Immobilien + CHF 2'400'000", "Vorsorge + CHF 1'970'000",
@@ -215,7 +215,7 @@ def test_total_wealth_page_without_other_wealth_is_one_sentence():
     from services.pdf.components.gesamtvermoegen_scope import make_total_wealth_section
 
     bridge = {"status": "advisory_only", "rows": [], "currency": "CHF", "total_rappen": 270_000_000}
-    text = _text(make_total_wealth_section(bridge, _alloc_view()))
+    text = _text(make_total_wealth_section(bridge, _alloc_view(), currency="CHF"))
     assert "Gesamtvermögen = Beratungsvermögen (CHF 2'700'000)" in _flat(text)
     assert "AUFTEILUNG IST UND SOLL" not in text and "Anlageklasse" not in text
 
@@ -233,7 +233,7 @@ def test_total_wealth_table_is_withheld_when_bases_differ():
             row["current_amount_rappen"] += 100
             row["target_amount_rappen"] += 100
     text = _text(make_total_wealth_section(
-        total_wealth_bridge(_ws(), strategy_base_rappen=205_313_900, reserve_rappen=64_686_100), view))
+        total_wealth_bridge(_ws(), strategy_base_rappen=205_313_900, reserve_rappen=64_686_100), view, currency="CHF"))
     assert "stimmt nicht mit dem erfassten Gesamtvermögen" in _flat(text) and "Total Gesamtvermögen" not in text
 
 
@@ -301,16 +301,16 @@ def test_advisory_only_has_no_total_page_and_one_basis():
                ausserhalb_beratung_rappen={"immobilien": 0, "vorsorge": 0, "uebrige": 0})
     data = SimpleNamespace(wealth_summary=only, strategy_base_rappen=270_000_000, external_reserve_rappen=0,
                            total_allocation=None, scope_payload=_payload())
-    assert total_wealth_flowables(data) == []
-    flat = _flat(_text(scope_projection_flowables(data)))
+    assert total_wealth_flowables(data, currency="CHF") == []
+    flat = _flat(_text(scope_projection_flowables(data, currency="CHF")))
     assert "Gesamtvermögen = Beratungsvermögen (CHF 2'700'000)" in flat
     assert "nicht berechnet" not in flat and "Gesamtvermögen: Verlauf" not in flat
     assert "Erwartetes Endvermögen Ende 2029 (Median) CHF 20'100 CHF 10'100" in flat
     assert "CHF 40'100" not in flat and "CHF 30'100" not in flat  # Gesamtpfad nicht gezeigt
     # mit weiterem Vermögen: Seite und beide Basen
-    full = SimpleNamespace(data.__dict__, wealth_summary=_ws())
-    assert total_wealth_flowables(full) != []
-    assert "CHF 40'100" in _flat(_text(scope_projection_flowables(full)))
+    full = SimpleNamespace(**{**vars(data), "wealth_summary": _ws()})
+    assert total_wealth_flowables(full, currency="CHF") != []
+    assert "CHF 40'100" in _flat(_text(scope_projection_flowables(full, currency="CHF")))
 
 
 def test_scope_chart_uses_one_axis_for_ist_and_soll():
@@ -319,7 +319,7 @@ def test_scope_chart_uses_one_axis_for_ist_and_soll():
 
     soll = {"p10": [0, 1], "p50": [0, 2], "p90": [0, 3]}
     ist = {"p10": [0, 1], "p50": [0, 9_000_000_00], "p90": [0, 9_000_000_00]}
-    d = scope_chart(soll, ist, {"time_axis": ["2027", "2028"]}, width_mm=100)
+    d = scope_chart(soll, ist, {"time_axis": ["2027", "2028"]}, currency="CHF", width_mm=100)
     ys = [pts[-1] for line in d.contents if isinstance(line, PolyLine) for pts in [line.points]]
     # das IST-Maximum liegt innerhalb der Fläche (gemeinsame Skala, nichts abgeschnitten)
     assert max(ys) <= d.height

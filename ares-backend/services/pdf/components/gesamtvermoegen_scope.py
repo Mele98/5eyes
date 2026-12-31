@@ -165,10 +165,11 @@ def _table_style(*, total_rows: tuple[int, ...] = (), header_rows: int = 1) -> T
 
 
 # --------------------------------------------------------------- PK-02
-def make_total_wealth_section(bridge: Mapping[str, Any] | None, allocation: Mapping[str, Any] | None) -> list:
+def make_total_wealth_section(bridge: Mapping[str, Any] | None, allocation: Mapping[str, Any] | None, *,
+                              currency: str) -> list:
     """Überleitung zum Gesamtvermögen und Aufteilung IST/SOLL (Gesamtvermögen)."""
     bridge = bridge or {"status": "blocked", "rows": []}
-    currency = bridge.get("currency") or "CHF"
+    currency = bridge.get("currency") or currency
     if bridge.get("status") == "blocked":
         return [_section_title(TOTAL_WEALTH_BRIDGE_TITLE), _note(TOTAL_WEALTH_BLOCKED_TEXT)]
     if bridge.get("status") == "advisory_only":
@@ -276,15 +277,18 @@ def _allocation_block(bridge: Mapping[str, Any], allocation: Mapping[str, Any] |
 
 
 # --------------------------------------------------------------- PK-08
-def total_wealth_flowables(data: Any) -> list:
+def total_wealth_flowables(data: Any, *, currency: str) -> list:
     """Seite «Gesamtvermögen» aus den Rohdaten des Dokuments: Überleitung aus
     der Vermögensübersicht des Berichts, IST/SOLL aus ``total_allocation``."""
+    if getattr(data, "wealth_summary", None) is None:
+        return []  # keine Vermögensübersicht übergeben: nichts zu zeigen (kein Kurs-Hinweis)
     bridge = _bridge(data)
     if bridge.get("status") == "advisory_only":
         # Gesamtvermögen = Beratungsvermögen: keine eigene Seite (sie trüge nur
         # einen Satz); der Satz steht bei Verlauf und Kennzahlen.
         return []
-    return make_total_wealth_section(bridge, total_wealth_allocation_rows(getattr(data, "total_allocation", None)))
+    return make_total_wealth_section(bridge, total_wealth_allocation_rows(getattr(data, "total_allocation", None)),
+                                     currency=currency)
 
 
 def _bridge(data: Any) -> dict[str, Any]:
@@ -295,7 +299,7 @@ def _bridge(data: Any) -> dict[str, Any]:
     )
 
 
-def scope_projection_flowables(data: Any, *, currency: str = "CHF") -> list:
+def scope_projection_flowables(data: Any, *, currency: str) -> list:
     """Verlauf und Kennzahlen je Vermögensbasis aus der Strategie-Payload."""
     projection = scope_projection(getattr(data, "scope_payload", None))
     bridge = _bridge(data)
@@ -309,7 +313,7 @@ def scope_projection_flowables(data: Any, *, currency: str = "CHF") -> list:
     )
 
 
-def make_scope_projection_section(projection: Mapping[str, Any] | None, *, currency: str = "CHF",
+def make_scope_projection_section(projection: Mapping[str, Any] | None, *, currency: str,
                                   target_depletion_note: str | None = None,
                                   current_depletion_note: str | None = None) -> list:
     """Verlauf IST gegen SOLL je Vermögensbasis (nebeneinander, je eine
@@ -379,7 +383,7 @@ def _draw_legend(d: Drawing, x0: float, y: float) -> None:
 
 
 def scope_chart(soll: Mapping[str, list], ist: Mapping[str, list], axis: Mapping[str, Any], *,
-                currency: str = "CHF", width_mm: float | None = None, height_mm: float = 60) -> Drawing | None:
+                currency: str, width_mm: float | None = None, height_mm: float = 60) -> Drawing | None:
     """Ein Diagramm je Basis: SOLL-Band P10-P90 und Median, IST-Median und
     IST-P10/P90 als Linien -- eine y-Achse für IST und SOLL (ab 0, wie der
     Fächer des Berichts; Werte unter 0 liegen auf der Nulllinie)."""
@@ -403,11 +407,14 @@ def scope_chart(soll: Mapping[str, list], ist: Mapping[str, list], axis: Mapping
         return pad_bottom + min(max(float(v), 0.0), max_value) / max_value * plot_h
 
     d = Drawing(width, height)
-    ticks = int(round(max_value / step))
-    for k in range(ticks + 1):
-        y = y_for(k * step)
+    # max_value ist ein Vielfaches von step (compute_y_scale): Raster bis dorthin.
+    tick_values = []
+    while len(tick_values) * step <= max_value * (1 + 1e-9):
+        tick_values.append(len(tick_values) * step)
+    for k, value in enumerate(tick_values):
+        y = y_for(value)
         d.add(Line(pad_left, y, width - pad_right, y, strokeColor=COLOR_BORDER, strokeWidth=1 if k == 0 else 0.5))
-        d.add(String(pad_left - 2 * mm, y - 2, fmt(k * step), textAnchor="end", fontName=FONT_DEFAULT,
+        d.add(String(pad_left - 2 * mm, y - 2, fmt(value), textAnchor="end", fontName=FONT_DEFAULT,
                      fontSize=7, fillColor=COLOR_TEXT_LIGHT))
     lo, mid, hi = series[0], series[1], series[2]
     pts = [c for i in range(n) for c in (x_for(i), y_for(hi[i]))] + \
