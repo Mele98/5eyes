@@ -801,9 +801,11 @@ def test_csv_template_and_parsing(env):
 @pytest.mark.parametrize("text", ["=HYPERLINK(\"x\")", "+1", "-1", "@SUM(A1)", "\tx"])
 def test_formula_texts_are_rejected_on_import_and_escaped_on_export(env, text):
     call, _ = env
+    # A1184c-03: ein Steuerzeichen (Tab) ist auch am Anfang CONTROL; abgelehnt bleibt es.
+    want = "NAV_TEXT_CONTROL" if text.startswith("\t") else "NAV_TEXT_FORMULA"
     report = dry(call, body(rows_from([(D1, "100.00"), (D2, "110.00", None, text)])))
-    assert "NAV_TEXT_FORMULA" in codes(report, "error")
-    assert "NAV_TEXT_FORMULA" in codes(dry(call, body(rows_from([(D1, "100")]), source=text)), "error")
+    assert want in codes(report, "error")
+    assert want in codes(dry(call, body(rows_from([(D1, "100")]), source=text)), "error")
     assert nav.csv_cell(text) == "'" + text
     assert nav.csv_cell("Sacheinlage") == "Sacheinlage"
 

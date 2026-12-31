@@ -13,7 +13,10 @@ folgt mit Paket 7 (P0-2b). Die Lese-Schnittstelle dafür steht am Schluss.
 
 ## Ablauf
 
-1. **Vorlage holen:** `GET /nav-history/v1/template.csv`. Die Bezeichnungen der Auswahlfelder (Basis, «Ausschüttungen vollständig», Rhythmus) liefert `GET /nav-history/v1/terms`; es gibt je Basis genau eine Bezeichnung.
+1. **Vorlage holen:** `GET /nav-history/v1/template.csv`. Die Bezeichnungen der Auswahlfelder (Basis, «Ausschüttungen vollständig», Rhythmus) liefert `GET /nav-history/v1/terms`; es gibt je Basis genau eine Bezeichnung. Dort steht auch der Klartext zum
+   Status «Gesamtrendite» je Grund (`total_return_status`: `admissible`, `no_distributions`, `incomplete`); die
+   Reihenliste (`GET /nav-history/v1/series`) nennt den Grund je Reihe in `total_return_reason`, mit demselben
+   Wortlaut wie Prüfbericht und Hinweis `NAV_NO_TOTAL_RETURN`.
 2. **Probelauf:** `POST /nav-history/v1/dry-run` (JSON) oder `…/dry-run/csv` (CSV). Der Probelauf
    prüft alles und schreibt nichts.
 3. **Einreichen:** `POST /nav-history/v1/imports` (JSON) oder `…/imports/csv` (CSV), jeweils mit
@@ -56,7 +59,8 @@ nimmt ausschliesslich Integrationsclients an und enthält den NAV-Import nicht.
 - **Anfragegrenze:** Probelauf, Einreichen und Export zusammen höchstens 30 Anfragen je Person und Minute.
   Darüber antwortet Ares mit `429` und `Retry-After`.
 - **Idempotenz:** Der Kopf `Idempotency-Key` ist beim Einreichen Pflicht (8 bis 128 Zeichen aus `A–Z`,
-  `a–z`, `0–9`, `-`, `_`). Er ist je Firma eindeutig.
+  `a–z`, `0–9`, `-`, `_`). Er ist je Firma eindeutig. Geprüft wird der Rohwert, ohne Trimmen: ein weiteres
+  Zeichen (auch ein geschütztes Leerzeichen) macht den Schlüssel ungültig (A1184c-01).
   - Gleicher Schlüssel und gleicher Inhalt: Ares liefert den ersten Auftrag zurück (`200`,
     `Idempotent-Replayed: true`), es entsteht nichts doppelt.
   - Gleicher Schlüssel und anderer Inhalt: `409`.
@@ -105,13 +109,18 @@ in Gleitkomma.
 **Freitexte** (`source`, `reference`, `jump_reason`, `internal_id`) dürfen keine Steuer-, Format- oder
 Zeilentrennzeichen enthalten: Zeilenumbruch, Tabulator, NUL, Escape, Richtungszeichen (Bidi) und
 Nullbreitenzeichen werden je Feld mit `NAV_TEXT_CONTROL` abgelehnt, mit Angabe des Zeichens (`U+…`).
-Leerzeichen und geschütztes Leerzeichen sind erlaubt. Leerzeichen am Rand werden still entfernt; gespeichert
-wird der getrimmte Wert. Steuerzeichen werden nie still entfernt: Geprüft wird der Rohwert vor dem Trimmen, ein
-Zeilenumbruch, Tabulator oder Richtungszeichen am Anfang oder Ende wird ebenfalls abgelehnt.
+Im Text sind Leerzeichen und geschütztes Leerzeichen erlaubt. Am Rand wird in jedem Feld nur das normale
+Leerzeichen (U+0020) entfernt; gespeichert wird der getrimmte Wert. Ein anderes Leerzeichen am Rand (geschützt,
+Geviert-, schmal oder ideografisch, Kategorie Zs ausser U+0020) wird mit `NAV_TEXT_CONTROL` abgelehnt, nie still
+entfernt (A1184c-02). Steuerzeichen werden nie still entfernt: Geprüft wird der Rohwert vor dem Trimmen, ein
+Zeilenumbruch, Tabulator oder Richtungszeichen am Anfang oder Ende wird ebenfalls abgelehnt. Ein Steuerzeichen
+ist immer `NAV_TEXT_CONTROL`, auch am Anfang eines Freitexts; `NAV_TEXT_FORMULA` gilt dem Text ohne
+Steuerzeichen (A1184c-03).
 
 **Jedes Feld, nicht nur Freitexte** (Codex H-356, C-H356-01): Dieselbe Prüfung auf dem Rohfeld gilt vor jeder
 Normalisierung auch für Betrag (`nav`, `distribution`), Datum (`date`, `ex_date`, `valid_from`), Kennung
-(`share_class.isin`), Währung, Codes (`nav_frequency`, `return_basis`, `mode`, `calendar`). `1` mit
+(`share_class.isin`), Währung, Codes (`nav_frequency`, `return_basis`, `mode`, `calendar`). Auch in den Codes
+wird ein normales Leerzeichen am Rand entfernt (` auto ` ist `auto`). `1` mit
 angehängtem Tabulator ist also `NAV_TEXT_CONTROL` (Probelauf: Fehler in der Zeile; Einreichen: 422), nicht
 der Betrag 1. Ein Feld nur aus Tabulator oder Zeilentrenner gilt nicht als leer. In der CSV sind LF und
 CR+LF Zeilentrenner; ein einzelnes CR, ein NUL oder ein NEL in einer Zelle ist Feldinhalt und wird je Zeile und
@@ -137,7 +146,8 @@ date;nav;distribution;ex_date;jump_reason
   eindeutig.
 - Kodierung UTF-8, mit oder ohne BOM. Leere Zeilen werden übersprungen.
 - Dezimalpunkt ist Pflicht: `1'000.00`, `100,25`, `1e2` und `+100` werden abgelehnt.
-- Zeilenende LF oder CR+LF. Reine CR-Zeilenenden: `NAV_CSV_LINE_ENDING`. Nullbytes in der Kopfzeile (z. B.
+- Zeilenende LF oder CR+LF. Ein weiteres CR vor dem Zeilenende (`\r\r\n`) ist Feldinhalt: in einer
+  Datenzeile `NAV_TEXT_CONTROL`, in der Kopfzeile `NAV_CSV_HEADER`. Reine CR-Zeilenenden: `NAV_CSV_LINE_ENDING`. Nullbytes in der Kopfzeile (z. B.
   eine als UTF-16 gespeicherte Datei): `NAV_CSV_ENCODING`; ein NUL oder einzelnes CR in einer Zelle:
   `NAV_TEXT_CONTROL` in der Zeile. Eine Zelle über 131 072 Zeichen:
   `NAV_CSV_CELL_TOO_LONG` mit Zeile. Fehlerhafte Anführungszeichen: `NAV_CSV_QUOTING` mit Zeile.
@@ -183,8 +193,8 @@ zusätzlich einen stabilen Code für Ihre Software (`code`). **Fehler** verhinde
 | `NAV_OVERLAP_OTHER_SOURCE` | Fehler | Der gespeicherte Wert dieses Tages hat eine andere Herkunft (geprüft je Zeile). Übernehmen geht nur mit `mode: replace`. |
 | `NAV_OVERLAP_DIFFERS` | Fehler | Der gespeicherte Wert weicht um mehr als 1 bp ab, oder Ausschüttung bzw. Ex-Tag weichen ab. Übernehmen geht nur mit `mode: replace`. |
 | `NAV_SERIES_METADATA_DIFFERS` | Fehler | Herkunft, Währung, Rhythmus, Basis oder Kalender weichen von der gespeicherten Reihe ab. Übernehmen geht nur mit `mode: replace`. |
-| `NAV_TEXT_FORMULA` / `NAV_TEXT_TOO_LONG` | Fehler | Der Text beginnt mit `=`, `+`, `-`, `@` oder einem Steuerzeichen, oder er ist zu lang. |
-| `NAV_TEXT_CONTROL` | Fehler | Der Text enthält ein Steuer-, Format- oder Zeilentrennzeichen (siehe Freitexte). |
+| `NAV_TEXT_FORMULA` / `NAV_TEXT_TOO_LONG` | Fehler | Der Text beginnt (auch nach Leerzeichen) mit `=`, `+`, `-` oder `@`, oder er ist zu lang. |
+| `NAV_TEXT_CONTROL` | Fehler | Das Feld enthält ein Steuer-, Format- oder Zeilentrennzeichen oder beginnt bzw. endet mit einem besonderen Leerzeichen (siehe Freitexte). |
 | `NAV_BODY_INVALID` / `NAV_CALENDAR_INVALID` / `NAV_ROWS_EMPTY` / `NAV_CSV_COLUMNS` | Fehler | Der Auftrag oder die Zeile ist unvollständig oder ungültig. |
 | `NAV_SHARE_CLASS_UNKNOWN` / `NAV_SHARE_CLASS_AMBIGUOUS` | Fehler | Die Anteilsklasse ist in Ihrer Verwaltung nicht erfasst oder nicht eindeutig. |
 | `NAV_SHARE_CLASS_CATALOG_DUPLICATE` | Fehler | Die ISIN steht in Ihrer Verwaltung und im gemeinsamen Katalog (z. B. später in den Katalog aufgenommen). Bitte `internal_id` Ihrer Anteilsklasse angeben. |
