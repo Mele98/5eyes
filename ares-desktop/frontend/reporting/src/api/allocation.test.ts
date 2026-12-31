@@ -2,6 +2,7 @@
  * Tests für den Target-Allocation-API-Client (Track #67).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setSessionToken } from './session';
 import {
   fetchCurrentAllocation,
   flattenDetail,
@@ -12,7 +13,6 @@ import {
 import type { TargetAllocationCreatePayload } from './types';
 
 const fetchMock = vi.fn();
-const STORAGE_KEY = 'ares.token';
 
 function jsonResponse(body: unknown, init: { ok?: boolean; status?: number } = {}): Response {
   return {
@@ -45,6 +45,7 @@ beforeEach(() => {
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
   window.sessionStorage.clear();
+  setSessionToken(null);
   window.localStorage.clear();
   delete (window as { desktop?: unknown }).desktop;
 });
@@ -52,6 +53,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   window.sessionStorage.clear();
+  setSessionToken(null);
 });
 
 describe('flattenDetail', () => {
@@ -65,7 +67,7 @@ describe('flattenDetail', () => {
 
 describe('fetchCurrentAllocation', () => {
   it('liefert den Record + setzt Bearer-Header', async () => {
-    window.sessionStorage.setItem(STORAGE_KEY, 'jwt-9');
+    setSessionToken('jwt-9');
     fetchMock.mockResolvedValue(jsonResponse({ id: 'ta1', policy_id: 'pol-1' }));
     const rec = await fetchCurrentAllocation('m1');
     expect(rec.id).toBe('ta1');

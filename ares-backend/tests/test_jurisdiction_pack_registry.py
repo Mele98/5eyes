@@ -60,7 +60,21 @@ CH_PACK_VERSION = "1.0.0"
 CH_PACK_HASH = "sha256:e0d83f27c5b0d943bfa671bcd168826ea9025a804b3219a54753776e15ca2c96"
 # Fingerprint ueber die Werte der referenzierten Kernkonstanten. Aendert sich
 # eine CH-Konstante, ist das eine Aenderung des Pack-Inhalts.
-CH_REFERENCES_FINGERPRINT = "sha256:caf79a8f04c7a9fd964800a7944bc93869561a41f1ae0bd155b53acce3e06515"
+# H7 C-3 (2026-11-07): DISCLAIMER_TEXT bewusst neu (Disclaimer je Mandatstyp,
+# keine pauschale Freizeichnung, kein "nicht Anlageberatung"); pack.yaml unveraendert.
+# H7 C-6 (2026-11-07): RETENTION_NOTES bewusst neu (OR 958f statt OR 962,
+# Fristbeginn Beziehungs-/Mandatsende, keine FIDLEG-Fristzitate).
+# H7 N-884-03: FIDLEG_DISCLAIMER (Fusszeile) neutral.
+# L2c (H-192): RETENTION_NOTES um sieben Auskunft-Sektionen ergaenzt
+# (advice_rationales, mandate_report_note_versions und die uebrigen versiegelten
+# Nachweise) -- nur bestehende Fristtexte zugeordnet, kein neues Zitat;
+# pack.yaml unveraendert.
+# H301-01 (Owner-Entscheid 2026-12-21): PENSION_LUMPSUM_TAX_DEFAULT_BPS 1000 -> 0
+# (Kapitalbezugssteuer nur als Kundeneingabe, ohne Angabe "nicht beruecksichtigt");
+# pack.yaml unveraendert.
+# H-310 «bfs» (2026-12-24): BFS_VINTAGE_START_YEAR/END_YEAR 2020/2022 -> 2025/2025
+# (amtliche BFS-Sterbetafel 2025 statt nicht belegter Naeherung); pack.yaml unveraendert.
+CH_REFERENCES_FINGERPRINT = "sha256:ba7d4800e72d82fdf779d10ac49bb5f330395ed4466c5e6fcd171764b3befe04"
 
 
 def _legacy(mandate) -> object:
