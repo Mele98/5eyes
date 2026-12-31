@@ -285,6 +285,24 @@ def format_goal_bps_as_probability(bps: Any, shortfall_p25_rappen: Any = None) -
 # ueber ``format_bps_as_probability``. Derselbe exakte Anteil ergibt so in
 # SOLL (Optimierung) und IST (Simulation) dieselben bps und denselben Text.
 # H-318c P2-5: nur exakt 0/1 wird 0/10000 -- dazwischen 1..9999.
+# H-365 N-c4: ganze Prozent EINSTUFIG aus dem exakten Wert. Die bps sind nur der
+# Transport; sie sind half-up gerundet, ausser an einer Halbstelle ``x50``, die
+# aus einem kleineren exakten Wert entstuende (z. B. 15/1001 = 1.4985 % -> 149
+# statt 150, Anzeige 1 % statt 2 %) bzw. aus einem Wert knapp ueber 0.5 % (51,
+# Anzeige 1 % statt «< 1 %»). Fehler stets < 1 bp; ``format_bps_as_probability``
+# auf den bps ist damit gleich der einstufigen Regel auf dem exakten Wert, auch
+# an den Grenzen 0.5 % und 99.5 %.
+def _faithful_bps(num: int, den: int) -> int:
+    """Exakter Wert ``num/den`` bps (>= 0) -> ganze bps half-up, Halbstelle treu."""
+    units = (2 * num + den) // (2 * den)
+    if units % 100 == 50 and units * den != num:
+        if num < units * den:
+            units -= 1
+        elif units == 50:
+            units = 51
+    return units
+
+
 def _clamp_probability_bps(bps: int, positive: bool, below_one: bool) -> int:
     bps = max(0, min(10000, bps))
     if below_one and bps >= 10000:
@@ -299,19 +317,40 @@ def probability_bps(probability: Any) -> int | None:
     d = to_decimal(probability)
     if d is None:
         return None
-    neg, units = _round_units(_scale(d, 4), 0)
-    if neg:
-        return 0
     neg_in, coef, exp = d
+    if neg_in and coef:
+        return 0
+    shift = exp + 4
+    units = _faithful_bps(coef * 10 ** shift, 1) if shift >= 0 else _faithful_bps(coef, 10 ** (-shift))
     below_one = neg_in or (coef * 10 ** exp < 1 if exp >= 0 else coef < 10 ** (-exp))
     return _clamp_probability_bps(units, not neg_in and coef != 0, below_one)
 
 
 def share_whole_pct(numerator: int, denominator: int) -> int:
     """Exakter Anteil -> ganze Prozent, kaufmaennisch (half-up), fuer ganzzahlige
-    Anzeigefelder (z. B. Verzehrwahrscheinlichkeit); kein Float-``round``."""
+    Felder (z. B. Verzehrwahrscheinlichkeit); kein Float-``round``.
+
+    H-365 A2: nur exakt 0 bzw. alle ergibt 0 bzw. 100; dazwischen 1..99 (wie
+    ``share_probability_bps``). Das Feld ist eine Rechen-/Sortiergroesse; die
+    sichtbare Zahl kommt aus den bps (``format_bps_as_probability``), damit
+    1 von 1'000 «< 1 %» heisst und nicht «1 %»."""
     num, den = int(numerator), max(1, int(denominator))
-    return (200 * max(0, num) + den) // (2 * den)
+    num = max(0, min(den, num))
+    pct = (200 * num + den) // (2 * den)
+    if 0 < num < den:
+        pct = max(1, min(99, pct))
+    return pct
+
+
+def exact_ratio(value: Any) -> tuple[int, int] | None:
+    """Gleitkomma/Decimal/int -> exakter Bruch (Zaehler, Nenner) ueber die
+    Dezimaldarstellung (``repr``), wie ``probability_bps``; ``None`` = keine Angabe."""
+    d = to_decimal(value)
+    if d is None:
+        return None
+    neg, coef, exp = d
+    num, den = (coef * 10 ** exp, 1) if exp >= 0 else (coef, 10 ** (-exp))
+    return (-num if neg else num), den
 
 
 def share_probability_bps(numerator: int, denominator: int) -> int | None:
@@ -321,7 +360,7 @@ def share_probability_bps(numerator: int, denominator: int) -> int | None:
     if den <= 0:
         return None
     num = max(0, min(den, num))
-    return _clamp_probability_bps((20000 * num + den) // (2 * den), num > 0, num < den)
+    return _clamp_probability_bps(_faithful_bps(10000 * num, den), num > 0, num < den)
 
 
 def _tenths_compare(d: tuple[bool, int, int]) -> tuple[int, int]:
@@ -779,7 +818,7 @@ __all__ = [
     "format_amount_minor", "format_apportioned_percent_bps", "format_bps_as_pct",
     "format_bps_signed_pct", "format_compact_amount", "format_decimal", "format_minor_number",
     "format_money_compact_minor", "format_money_minor", "format_number", "format_pct_value",
-    "format_bps_as_probability", "format_percent", "format_percent_bps", "format_pp_bps", "format_pp_difference_bps", "format_probability_pct", "format_goal_probability_pct", "format_goal_bps_as_probability", "GOAL_SHORTFALL_SUCCESS_THRESHOLD_PCT", "probability_bps", "share_probability_bps", "share_whole_pct", "format_signed_money_minor",
+    "format_bps_as_probability", "format_percent", "format_percent_bps", "format_pp_bps", "format_pp_difference_bps", "format_probability_pct", "format_goal_probability_pct", "format_goal_bps_as_probability", "GOAL_SHORTFALL_SUCCESS_THRESHOLD_PCT", "probability_bps", "share_probability_bps", "share_whole_pct", "exact_ratio", "format_signed_money_minor",
     "golden_path", "golden_vectors", "load_golden", "ordered_for_apportionment",
     "presentation_amounts", "presentation_artifact", "run_case", "split_largest_remainder",
     "sub_allocation_pct_texts", "to_decimal", "whole_units",

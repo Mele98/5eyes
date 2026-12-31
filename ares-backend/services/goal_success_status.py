@@ -37,7 +37,10 @@ gilt ``success_rate_pct`` der Simulation als Schaetzung
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 from typing import Iterable, Mapping
+
+from core.presentation_rounding import exact_ratio, share_probability_bps
 
 SUCCESS_SOURCE_OPTIMIZER = "optimizer"
 SUCCESS_SOURCE_SIMULATION = "simulation"
@@ -179,14 +182,24 @@ def weighted_success_probability_bps(
     """Gewichtete Erfolgswahrscheinlichkeit in bps aus (probability 0..1,
     Gewicht). Einzige Formel fuer Bericht, Cockpit-Kachel (JS-Spiegel
     ``goalSuccessSummary``) und Foundation-Beispiel."""
-    weighted_sum = 0.0
-    weight_total = 0.0
+    # H-365 N-c1: exakt als Bruch (Dezimalform jedes Werts, wie probability_bps)
+    # und dieselbe Regel wie jede Zeile (half-up, nur exakt 0/1 ergibt 0/10000,
+    # Halbstelle treu) -- vorher Float-Summe und Banker's Rounding ohne Clamp:
+    # eine Zeile «> 99 %» ergab im Kopf «100 %».
+    weighted_sum = Fraction(0)
+    weight_total = Fraction(0)
     for probability, weight in pairs:
-        weighted_sum += float(probability) * float(weight)
-        weight_total += float(weight)
+        p, w = exact_ratio(probability), exact_ratio(weight)
+        if p is None or w is None:
+            continue
+        p_f = min(Fraction(1), max(Fraction(0), Fraction(*p)))
+        w_f = Fraction(*w)
+        weighted_sum += p_f * w_f
+        weight_total += w_f
     if weight_total <= 0:
         return None
-    return int(round(weighted_sum / weight_total * 10000))
+    mean = weighted_sum / weight_total
+    return share_probability_bps(mean.numerator, mean.denominator)
 
 
 def goal_items_weighted_success_bps(goal_analysis: Iterable[Mapping]) -> int | None:

@@ -158,10 +158,13 @@ def test_app_simulation_card_shows_the_display_bps():
     from tests.monolith_source import read_monolith_bundle
 
     _node()
-    src = _extract_function(read_monolith_bundle(), "buildMonteCarloGoalsHtml")
+    bundle = read_monolith_bundle()
+    _HELPERS = "\n" + (_FRONT / "goal-analysis-integrity.js").read_text(encoding="utf-8")
+    src = _extract_function(bundle, "buildMonteCarloGoalsHtml")
     harness = (
         "var AresRounding=require(" + json.dumps(str(_FRONT / "presentation-rounding.js")) + ");"
         "function fmtProbPct(p){return AresRounding.formatProbabilityPct(p,{typography:'screen'});}"
+        + _extract_function(_HELPERS, "fmtProbBps") + _extract_function(_HELPERS, "fmtProb") +  # H-365: echte Anzeige
         "function escapeHtml(v){return String(v==null?'':v);}function formatRappen(v){return 'CHF '+v;}"
         "function engineRuntimeInfoBox(t){return t;}var GOAL_SUCCESS_PROBABILITY_TOOLTIP='t';"
     )

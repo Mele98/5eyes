@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from core.presentation_rounding import format_bps_as_probability, probability_bps
+
 
 # --------------------------------------------------------------------------
 # Code-Konstanten (stabil über Backend/Frontend/PDF)
@@ -107,12 +109,12 @@ MESSAGE_TEMPLATES: dict[str, dict[str, Any]] = {
         "severity": SEVERITY_WARNING,
         "title": "Ziel knapp erreichbar",
         "body_advisor": (
-            "«{goal_label}» hat eine Eintrittswahrscheinlichkeit von ca. {prob}% — "
+            "«{goal_label}» hat eine Eintrittswahrscheinlichkeit von {prob} — "
             "über der 50%-Schwelle, aber unter dem komfortablen Niveau von 80%. "
             "Hebel: Sparrate, Horizont, Zielbetrag, Hardness-Priorisierung."
         ),
         "body_client": (
-            "Ihr Ziel «{goal_label}» ist erreichbar, aber mit ca. {prob}% knapper. "
+            "Ihr Ziel «{goal_label}» ist erreichbar, aber mit {prob} knapper. "
             "Eine höhere Sparrate, ein längerer Horizont oder eine kleinere Zielsumme "
             "würden die Sicherheit erhöhen."
         ),
@@ -123,7 +125,7 @@ MESSAGE_TEMPLATES: dict[str, dict[str, Any]] = {
         "title": "Risikoprofil limitiert das Ziel",
         "body_advisor": (
             "Das gewünschte Ziel «{goal_label}» ist mit dem aktuellen Risikoprofil "
-            "«{profile_label}» nicht plausibel erreichbar (P ≈ {prob}%). Eine höhere "
+            "«{profile_label}» nicht plausibel erreichbar (Wahrscheinlichkeit {prob}). Eine höhere "
             "Zielrendite würde ein höheres Risikobudget erfordern. Optionen: Ziel "
             "anpassen, Horizont verlängern, Sparrate erhöhen — oder im Rahmen einer "
             "neuen FINMA-Eignungsprüfung die Risikofähigkeit neu erheben."
@@ -687,11 +689,15 @@ def _goal_label(row: dict[str, Any]) -> str:
     return str(row.get("label") or row.get("goal_label") or row.get("goal_id") or "Ziel")
 
 
-def _prob_pct(row: dict[str, Any]) -> int:
+def _prob_pct(row: dict[str, Any]) -> str:
+    """H-365 N-c3: derselbe Text wie die Zieltabelle (eine Regel: exakte bps,
+    half-up, «> 99 %»/«< 1 %», Schweizer Typografie «72 %»). Vorher Banker's
+    Rounding «ca. 72%» neben «73 %» in der Tabelle."""
     try:
-        return int(round(float(row.get("probability") or 0.0) * 100))
+        probability = float(row.get("probability") or 0.0)
     except (TypeError, ValueError):
-        return 0
+        probability = 0.0
+    return format_bps_as_probability(probability_bps(max(0.0, min(1.0, probability))))
 
 
 def _sort_by_probability(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:

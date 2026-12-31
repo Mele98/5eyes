@@ -1487,7 +1487,8 @@ def _exposure_has_open_part(result: dict, dim: str) -> bool:
 
 
 def _open_share_text(result: dict, dim: str) -> str:
-    shown = f"{(10000 - int(result.get(f'{dim}_exposure_coverage_bps') or 0)) / 100:.1f} %"
+    # H-365: Anteil in bps ueber den gemeinsamen Formatter (half-up), kein Float-Format.
+    shown = format_bps_as_pct(10000 - int(result.get(f"{dim}_exposure_coverage_bps") or 0), decimals=1)
     return EXPOSURE_OPEN_SHARE_BELOW_TEXT if shown == "0.0 %" else shown
 
 

@@ -49,7 +49,7 @@ def _html() -> str:
 def test_fmt_depletion_distinguishes_missing_from_zero():
     html = _html()
     match = re.search(
-        r"var _fmtDepletion=function\(pct,year\)\{(.*?)\};",
+        r"var _fmtDepletion=function\(pct,year(?:,bps)?\)\{(.*?)\};",  # H-365 A2: + bps
         html,
         re.DOTALL,
     )

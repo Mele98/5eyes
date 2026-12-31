@@ -31,6 +31,7 @@ import math
 import re
 from typing import Any, Mapping
 
+from core.presentation_rounding import probability_bps, split_largest_remainder
 from core.goal_metric_contract import GOAL_FAILURE_CAUSE_NOTE_TEXT, GOAL_SHORTFALL_LABEL, goal_shortfall_reason_text
 
 KIND_LIQUIDITY = "liquiditaetsengpass"
@@ -92,7 +93,7 @@ def normalize_failure_event_distribution(row: Mapping[str, Any] | None) -> list[
             "event_id": event_id,
             "kind": kind,
             "plan_year": plan_year,
-            "share_bps": int(round(share_f * 10000)),
+            "share_bps": probability_bps(min(1.0, share_f)),  # H-365: eine Regel (half-up, exakt)
         })
     if entries and abs(total - 1.0) > 1e-3:
         # Teilverteilung -> nicht als Ganzes darstellbar.
@@ -229,7 +230,23 @@ def summarize_failure_causes(distribution: list[dict] | None) -> list[dict] | No
             "last_plan_year": max(years) if years else None,
         })
     out.sort(key=lambda g: (-g["share_bps"], _KIND_ORDER.index(g["kind"])))
+    for group, pct in zip(out, _apportioned_whole_pct([g["share_bps"] for g in out], [g["kind"] for g in out])):
+        group["share_display_bps"] = 100 * pct
     return out
+
+
+def _apportioned_whole_pct(shares_bps: list[int], labels: list[str]) -> list[int]:
+    """H-365 N-c7: ganze Prozent je Gruppe, die sichtbar 100 % ergeben (Largest
+    Remainder, H-351/H-355). Ein Anteil > 0 zeigt nie «0 %» (mindestens 1, vom
+    groessten genommen) und nur ein alleiniger Anteil «100 %»."""
+    pct = split_largest_remainder(100, shares_bps, labels)
+    for i, bps in enumerate(shares_bps):
+        if bps > 0 and pct[i] == 0:
+            donor = max(range(len(pct)), key=lambda j: (pct[j], -j))
+            if pct[donor] > 1:
+                pct[donor] -= 1
+                pct[i] = 1
+    return pct
 
 
 # ---------------------------------------------------------------------------
@@ -263,7 +280,8 @@ def failure_cause_sentence(goal: Mapping[str, Any], *, format_share) -> str | No
     if not isinstance(summary, list):
         return None
     parts = [
-        f"{str(item.get('label') or '').strip()} ({format_share(item['share_bps'])})"
+        # H-365 N-c7: Anzeige aus den apportionierten Anteilen (Summe sichtbar 100 %).
+        f"{str(item.get('label') or '').strip()} ({format_share(item.get('share_display_bps', item['share_bps']))})"
         for item in summary
         if isinstance(item, Mapping) and item.get("share_bps") is not None
         and str(item.get("label") or "").strip()

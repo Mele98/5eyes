@@ -350,6 +350,10 @@ def test_same_exact_share_is_shown_identically_as_simulation_share_and_optimizer
         assert R.probability_bps(num / den) == exact, (num, den)
         q = Fraction(num * 10000, den)
         half_up = int(q) + (1 if q - int(q) >= Fraction(1, 2) else 0)
+        # H-365 N-c4: Halbstelle treu (x50 nur bei exakt x.50 %; knapp darunter x49,
+        # knapp ueber 0.5 % -> 51), damit die ganzen Prozent einstufig stimmen.
+        if half_up % 100 == 50 and q != half_up:
+            half_up = half_up - 1 if q < half_up else (51 if half_up == 50 else half_up)
         expected = 9999 if num < den and half_up >= 10000 else (1 if num > 0 and half_up <= 0 else half_up)
         assert exact == expected, (num, den)
     assert R.share_probability_bps(745, 1000) == 7450

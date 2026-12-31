@@ -34,7 +34,7 @@ import inventory_2026_11_11_rounding_sites as inventory_mod  # noqa: E402
 
 # Gemeinsame Formatter (Aufrufe = migriert).
 _FORMATTER_CALLS = (
-    r"\b(?:fmtPct|fmtNumber|fmtSignedPct|fmtProbPct|fmtSharpe|fmtCHF|formatRappen|formatSignedRappen|"
+    r"\b(?:fmtPct|fmtNumber|fmtSignedPct|fmtProbPct|fmtProbBps|fmtProb|fmtMcProb|fmtGoalSuccess|fmtSharpe|fmtCHF|formatRappen|formatSignedRappen|"
     r"formatCompactCHF|formatCompactCHFAmount|formatBpsPercent|formatSignedBpsPercent|formatRiskLossBps|"
     r"formatProbabilityPct|formatBpsAsPct|formatBpsSignedPct|formatChfRappen|formatChfFromRappen|"
     r"fmtChfCompact|fmtChfCompactAmount|formatMoneyRappen|formatMoneyMinor|formatPercentBps|formatDecimal|"

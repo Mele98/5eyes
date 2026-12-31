@@ -10,6 +10,55 @@
 // werden erst beim Aufruf aufgeloest.
 var GOAL_ANALYSIS_INTEGRITY_BOX_ID='aa-goal-integrity';
 
+// H-365: EINE Regel fuer jede sichtbare Wahrscheinlichkeit/jeden Anteil -- aus bps
+// (exakt, Halbstelle treu) bzw. aus der Wahrscheinlichkeit 0..1 ueber probabilityBps;
+// nie p*100 im Float und nie eine gerundete Ganzzahl als Anzeige.
+function fmtProbBps(bps){
+  if(bps===null||bps===undefined||bps===''||!isFinite(Number(bps)))return '—';
+  return AresRounding.formatBpsAsProbability(Number(bps),{typography:'screen'});
+}
+function fmtProb(probability){
+  if(probability===null||probability===undefined||probability===''||!isFinite(Number(probability)))return '—';
+  return fmtProbBps(AresRounding.probabilityBps(probability));
+}
+// H-365 A2/N-c2: MC-Wahrscheinlichkeit (Verzehr, Downside, Verlust) aus den bps des
+// Laufs; Altbestand ohne bps: das ganzzahlige Feld.
+function fmtMcProb(mc,key){
+  if(!mc)return 'n/a';
+  var bps=mc[key+'_bps'],pct=mc[key+'_pct'];
+  if(bps!==null&&bps!==undefined&&bps!==''&&isFinite(Number(bps)))return fmtProbBps(bps);
+  if(pct===null||pct===undefined||pct===''||!isFinite(Number(pct)))return 'n/a';
+  return fmtProbPct(Number(pct));
+}
+// H-365 A1: sichtbare Erfolgs-Wkt. eines Ziels -- dieselben bps wie die SOLL/IST-Tabelle
+// (Optimierer: probabilityBps(success_probability); Simulation: path_success_rate_bps).
+// goalSuccessPct bleibt die ganzzahlige Ampel-/Balken-/Sortiergroesse, nie die Anzeige.
+function goalSuccessBps(item){
+  if(!item||goalSuccessPct(item)===null)return null;
+  var p=item.success_probability;
+  if(p!==null&&p!==undefined&&p!==''&&isFinite(Number(p)))return AresRounding.probabilityBps(p);
+  if(item.path_success_rate_bps!=null&&isFinite(Number(item.path_success_rate_bps)))return Number(item.path_success_rate_bps);
+  return goalSuccessPct(item)*100;
+}
+function fmtGoalSuccess(item){
+  var bps=goalSuccessBps(item);
+  return bps===null?'\u2014':fmtProbBps(bps);
+}
+// H-365 N-c1: gewichtete Erfolgs-Wkt. in bps exakt als Bruch (BigInt) -- Spiegel von
+// services/goal_success_status.weighted_success_probability_bps ([p 0..1, Gewicht]).
+function goalWeightedSuccessBps(pairs){
+  var R=AresRounding,Z=BigInt(0),num=Z,den=BigInt(1),tn=Z,td=BigInt(1);
+  (pairs||[]).forEach(function(pw){
+    var p=R.exactRatio(pw[0]),w=R.exactRatio(pw[1]);
+    if(!p||!w)return;
+    if(p.num<Z)p.num=Z;
+    if(p.num>p.den)p.num=p.den;
+    num=num*p.den*w.den+p.num*w.num*den;den=den*p.den*w.den;
+    tn=tn*w.den+w.num*td;td=td*w.den;
+  });
+  return tn>Z?R.ratioProbabilityBps(num*td,den*tn):null;
+}
+
 // H-291 §4 (Codex): "Eine Prognose ohne Gebuehren darf nicht als Nettoergebnis
 // erscheinen." Simulation, Endwerte und Erfolgswahrscheinlichkeit rechnen ohne
 // Mandatsgebuehren und ohne Produktkosten (TER); die erwartete
@@ -200,6 +249,7 @@ function renderGoalAchievementSollIst(result){
     return g.path_success_rate_pct!=null?g.path_success_rate_pct:null; };
   // H-310c (7.5): SOLL zeigt die Erfolgs-Wkt. DERSELBEN Auswertung wie Status und
   // Fehlbetrag (Optimierer, nach Prioritaet); nur ohne sie den Simulationswert.
+  // H-365 A1: dieselben bps wie die Zielliste (ares-main-09 goalSuccessBps).
   var successSoll=function(g){ return g&&g.success_probability_source==='optimizer'&&g.success_probability!=null?AresRounding.probabilityBps(g.success_probability)/100:successOf(g); };
   // H-358 N1: Erfolg und Fehlbetrag (P25) folgen derselben Schwelle (exakter Anteil >= 3/4
   // <=> Fehlbetrag 0, core/presentation_rounding.format_goal_probability_pct). Fehlbetrag > 0
@@ -269,7 +319,7 @@ function renderGoalHeadlineTile(summary){
   var allocation=(typeof strategyState!=='undefined'&&strategyState)?strategyState.allocation:null;
   var plan=(allocation&&typeof allocationPlanSolvency==='function')?allocationPlanSolvency(allocation):null;
   var p=plan&&plan.probability!=null&&plan.probability!==''?Number(plan.probability):NaN;
-  var planText=isFinite(p)?fmtProbPct(p*100):'\u2014';
+  var planText=isFinite(p)?fmtProbPct(AresRounding.probabilityBps(p)/100):'\u2014';  // H-365: eine Regel (bps, nie p*100)
   var row=document.createElement('div');
   row.style.cssText='display:flex;gap:18px';
   row.appendChild(goalHeadlineCell(goalSuccessTileText(summary),'je Ziel (gewichtet)',GOAL_WEIGHTED_SUCCESS_NOTE,'weighted'));

@@ -541,6 +541,8 @@ export interface FailureCauseGroup {
   kind: FailureEventKind;
   label: string;
   share_bps: number;
+  /** H-365 N-c7: Anzeigeanteil (ganze % x 100, Largest Remainder, Summe 100 %). */
+  share_display_bps?: number;
   first_plan_year: number | null;
   last_plan_year: number | null;
 }

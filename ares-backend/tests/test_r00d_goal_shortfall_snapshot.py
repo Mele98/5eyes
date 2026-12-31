@@ -772,6 +772,8 @@ def test_headline_texts_are_equal_in_app_reporting_and_contract():
 def test_app_headline_tile_shows_both_values_equally():
     integrity = (_FRONTEND / "goal-analysis-integrity.js").read_text(encoding="utf-8")
     script = (
+        # H-365: Plan-Solvenz ueber AresRounding.probabilityBps (eine Regel, nie p*100).
+        "var AresRounding=require(" + json.dumps(str(_FRONTEND / "presentation-rounding.js")) + ");"
         "var escapeHtml=function(s){return String(s==null?'':s);};"
         "var fmtNumber=function(v){return String(Math.round(v));};"
         "var fmtProbPct=function(v){return String(Math.round(v))+'\\u00a0%';};"

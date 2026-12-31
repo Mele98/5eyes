@@ -272,8 +272,8 @@ async function createFoundationExampleCase(){
     }
     foundationExampleStatus(
       (result.client_name||'Foundation Case')+' - Risiko '+String(result.risk_score||'?')+'/10 - Advisory '+formatRappen(result.advisory_wealth_rappen||0)
-        +' - Erfolgs-Wkt. '+String(result.goal_score_weighted_pct||0)+'%'
-        +' - Downside '+String(result.target_downside_probability_pct||0)+'%'
+        +' - Erfolgs-Wkt. '+(result.goal_score_weighted_bps!=null?fmtProbBps(result.goal_score_weighted_bps):fmtProbPct(result.goal_score_weighted_pct||0))
+        +' - Downside '+fmtMcProb(result,'target_downside_probability')
         +' - P50 '+String(result.projection_end_year||'')+' '+formatRappen(result.target_terminal_p50_rappen||0)
         +' - Fresh '+String(result.market_data_fresh_coverage_pct||0)+'%'
         +' - MissingPx '+String(result.market_data_missing_price_count||0),
@@ -3062,7 +3062,7 @@ function buildEngineSummaryCards(result, sim, mc){
     {label:'Aktiengewicht',value:formatBpsPercent((result.asset_class_risky_weights_bps||{}).equities||0),sub:'Risikobehafteter Anteil aus Aktien'},
     {label:'Rebalancing',value:rebalanceCount?String(rebalanceCount)+(rebalanceCount===1?' Anpassung':' Anpassungen'):'Innerhalb Bandbreiten',sub:sim?('Modus: '+engineRebalanceModeLabel(sim.rebalance_mode)):'Noch keine Simulation'},
     {label:'Simulation',value:mc?(String(mc.simulations||0)+' Verläufe'):'n/a',sub:mc?('Median-Rendite '+(fmtPct(Number(mc.target_annualized_return_p50_bps||0),1))+' p.a.'):'Noch keine Simulation'},
-    {label:'Verlustrisiko',value:mc?fmtProbPct(mc.target_downside_probability_pct||0):'n/a',sub:'Anteil der Verläufe unter Startwert'}
+    {label:'Verlustrisiko',value:mc?fmtMcProb(mc,'target_downside_probability'):'n/a',sub:'Anteil der Verläufe unter Startwert'}
   ];
 }
 function buildMarketRuntimeHtml(result){
@@ -3155,8 +3155,8 @@ function buildMonteCarloSummaryHtml(mc){
   return renderEngineRuntimeDetailList([
     'Pfade: '+String(mc.simulations||0)+' / Seed '+String(mc.seed||'n/a')+' / Horizont '+String(mc.horizon_years||0)+' Jahre',
     'Terminalband Soll: P10 '+formatRappen(mcTargetP10)+' / P50 '+formatRappen(mcTargetP50)+' / P90 '+formatRappen(mcTargetP90),
-    'P50-Rendite: '+(fmtPct(Number(mc.target_annualized_return_p50_bps||0),1))+' p.a. / Downside '+fmtProbPct(mc.target_downside_probability_pct||0),
-    '1J Risiko: VaR 95 '+formatRiskLossBps(mc.target_var_95_1y_bps)+' / CVaR 95 '+formatRiskLossBps(mc.target_cvar_95_1y_bps)+' / Verlust-Wkeit '+formatProbabilityPct(mc.target_loss_probability_1y_pct),
+    'P50-Rendite: '+(fmtPct(Number(mc.target_annualized_return_p50_bps||0),1))+' p.a. / Downside '+fmtMcProb(mc,'target_downside_probability'),
+    '1J Risiko: VaR 95 '+formatRiskLossBps(mc.target_var_95_1y_bps)+' / CVaR 95 '+formatRiskLossBps(mc.target_cvar_95_1y_bps)+' / Verlust-Wkeit '+fmtMcProb(mc,'target_loss_probability_1y'),
     'Max Drawdown: P50 '+formatRiskLossBps(mc.target_max_drawdown_p50_bps)+' / Stress P95 '+formatRiskLossBps(mc.target_max_drawdown_p95_bps),
     'Methodik: Umsetzungsprojektion ('+dynamics+', '+tail+'); getrennt von der Allokationsentscheidung.'
   ]);
@@ -3169,9 +3169,9 @@ function buildMonteCarloGoalsHtml(mc){
   // H301-02: nicht bewertet (Faelligkeit nach Pfadende) -> Hinweis, nie 0 %/100 %.
   return mc.goal_summaries.slice(0,4).map(function(item){
     var ne=item.evaluation_status==='not_evaluated'||item.success_rate_pct==null;
-    var success=item.success_rate_bps!=null?item.success_rate_bps/100:Number(item.success_rate_pct||0);  // H-358 w4g5
+    var success=item.success_rate_bps!=null?Number(item.success_rate_bps):Number(item.success_rate_pct||0)*100;  // H-358 w4g5, H-365: bps
     var tone='var(--n7)';
-    return '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:7px 9px;background:var(--bg);border:1px solid var(--b1);border-radius:var(--r)"><div><div style="font-size:12px;font-weight:500;color:var(--n8)">'+escapeHtml(item.label||'Ziel')+'</div><div style="font-size:12px;color:var(--n5);margin-top:3px">'+(ne?escapeHtml(item.evaluation_note||'Nicht bewertet.'):'Medianverm\u00f6gen '+escapeHtml(formatRappen(item.projected_value_p50_rappen||0)))+'</div></div>'+(ne?'':'<div style="text-align:right"><div style="font-size:12px;color:'+tone+';font-weight:600" title="'+escapeHtml(GOAL_SUCCESS_PROBABILITY_TOOLTIP)+'">Erfolgs-Wkt. '+escapeHtml(fmtProbPct(success))+'</div><div style="font-size:12px;color:var(--n5);margin-top:3px" title="Erreichter Anteil des Ziels im mittleren Szenario (Median), auf 100 % begrenzt">Erreichungsgrad (Median) '+escapeHtml(fmtProbPct(Math.min(100,Number(item.funded_ratio_p50||0)*100)))+'</div></div>')+'</div>';
+    return '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:7px 9px;background:var(--bg);border:1px solid var(--b1);border-radius:var(--r)"><div><div style="font-size:12px;font-weight:500;color:var(--n8)">'+escapeHtml(item.label||'Ziel')+'</div><div style="font-size:12px;color:var(--n5);margin-top:3px">'+(ne?escapeHtml(item.evaluation_note||'Nicht bewertet.'):'Medianverm\u00f6gen '+escapeHtml(formatRappen(item.projected_value_p50_rappen||0)))+'</div></div>'+(ne?'':'<div style="text-align:right"><div style="font-size:12px;color:'+tone+';font-weight:600" title="'+escapeHtml(GOAL_SUCCESS_PROBABILITY_TOOLTIP)+'">Erfolgs-Wkt. '+escapeHtml(fmtProbBps(success))+'</div><div style="font-size:12px;color:var(--n5);margin-top:3px" title="Erreichter Anteil des Ziels im mittleren Szenario (Median), auf 100 % begrenzt">Erreichungsgrad (Median) '+escapeHtml(fmtProb(Math.min(1,Number(item.funded_ratio_p50||0))))+'</div></div>')+'</div>';
   }).join('');
 }
 // UX-1 (Befund 8): einheitliche Begriffe/Ampel-Legende fuer alle 70/45-Anzeigen.
@@ -3195,20 +3195,20 @@ function goalSuccessIsEstimate(item){
 // (Bericht AR-2): Gewicht Goal.weight_bps roh (success_weight_bps), <= 0 -> 1.
 function goalSuccessSummary(goals){
   var list=Array.isArray(goals)?goals:[];
-  var weightedSum=0,weightTotal=0,scored=0,good=0,tight=0,critical=0,estimated=0;
+  var pairs=[],scored=0,good=0,tight=0,critical=0,estimated=0;
   list.forEach(function(item){
     var pct=goalSuccessPct(item);
     if(pct===null)return;
     var raw=item.success_probability;
-    var p=(raw!==null&&raw!==undefined&&raw!==''&&isFinite(Number(raw)))?Number(raw):pct/100;
+    var p=(raw!==null&&raw!==undefined&&raw!==''&&isFinite(Number(raw)))?raw:pct/100;
     var w=Number(item.success_weight_bps||0);
     if(!(w>0))w=1;
-    weightedSum+=p*w;weightTotal+=w;scored+=1;
+    pairs.push([p,w]);scored+=1;
     if(goalSuccessIsEstimate(item))estimated+=1;
     var k=goalStatusView(item).key;if(k==='erreichbar')good+=1;else if(k==='knapp')tight+=1;else if(k==='nicht_erreichbar')critical+=1;
   });
-  var weightedBps=weightTotal>0?Math.round(weightedSum/weightTotal*10000):null;
-  var weighted=weightedBps===null?null:Math.round(weightedBps/100);
+  var weightedBps=goalWeightedSuccessBps(pairs);  // H-365 N-c1: exakt, eine Regel
+  var weighted=weightedBps===null?null:Math.floor((weightedBps+50)/100);
   return {weighted:weighted,weightedBps:weightedBps,scored:scored,good:good,tight:tight,critical:critical,estimated:estimated};
 }
 function goalSuccessSubText(summary){
@@ -3220,7 +3220,7 @@ function goalSuccessSubText(summary){
   return summary.estimated?(text+' \u00b7 '+GOAL_SUCCESS_ESTIMATE_HINT):text;
 }
 function goalSuccessTileText(summary){
-  return summary&&summary.weightedBps!=null?fmtProbPct(summary.weightedBps/100):'\u2014';
+  return summary&&summary.weightedBps!=null?fmtProbBps(summary.weightedBps):'\u2014';
 }
 function setGoalSuccessTile(summary){renderGoalHeadlineTile(summary);}
 // Ziele-Tab: Erfolgs-Wkt. aus der aktuellen (nicht veralteten) Allokation.
@@ -3304,10 +3304,10 @@ var PLAN_SOLVENCY_LABEL='Plan-Solvenz (alle Ziele gemeinsam)';
 var PRIORITY_FUNDED_LABEL='Erfolgswahrscheinlichkeit nach Priorit\u00e4t';
 function planSolvencyHtml(plan){
   if(!plan)return '';
-  var pct=Number(plan.probability||0)*100;
+  var prob=Number(plan.probability||0);
   return '<div class="goal-plan-solvency" data-scope="joint_plan" style="display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--n6);padding:6px 8px;background:var(--bg);border:1px solid var(--b1);border-radius:var(--r)">'
     +'<span title="'+escapeHtml(PLAN_SOLVENCY_NOTE)+'">'+escapeHtml(PLAN_SOLVENCY_LABEL)+'</span>'
-    +'<strong style="color:var(--n8)">'+escapeHtml(fmtProbPct(pct))+'</strong>'
+    +'<strong style="color:var(--n8)">'+escapeHtml(fmtProb(prob))+'</strong>'
     +'</div>';
 }
 function goalById(goalId){
@@ -3384,7 +3384,7 @@ function renderOptimizerAchievability(result){
     return '<tr data-scope="'+escapeHtml(legacy?'legacy_aggregate_unknown':'priority_funded')+'">'
       +'<td>'+escapeHtml(goalAchievabilityLabel(row))+'</td>'
       +'<td>'+escapeHtml(hardnessDisplay(row.hardness))+'</td>'
-      +'<td class="num">'+escapeHtml(fmtProbPct(prob*100))+'</td>'
+      +'<td class="num">'+escapeHtml(fmtProb(prob))+'</td>'
       +'<td>'+escapeHtml(legacy?'Altbewertung':goalStatusView(row).label)+goalRevisionCellHtml(row)+'</td>'
       +'</tr>';
   }).join('');
@@ -3452,8 +3452,8 @@ function openGoalRevisionDialog(goalId){
   if(nameEl)nameEl.textContent=label;
   var evEl=document.getElementById('grv-evidence');
   if(evEl){
-    var best=rev.best_probability!=null?fmtProbPct(Number(rev.best_probability)*100):'n/a';
-    var tau=rev.tau!=null?fmtProbPct(Number(rev.tau)*100):'n/a';
+    var best=rev.best_probability!=null?fmtProb(rev.best_probability):'n/a';
+    var tau=rev.tau!=null?fmtProb(rev.tau):'n/a';
     evEl.textContent='Beste gefundene Allokation: '+best+' (gefordert '+tau+'), Engine '+(rev.engine_version||'n/a');
   }
   var reason=document.getElementById('grv-reason');
@@ -4375,14 +4375,14 @@ function buildAnlagestrategieDocHtml(allocation,risk,persona,mandateData,recomme
   if(scoredGoals.length){
     var goalRows=scoredGoals.map(function(goal){
       // GOAL-STATUS-BY-SUCCESS-001: Erfolgs-Wkt. statt Mischwert, ohne Simulation '—'.
-      var success=goalSuccessPct(goal);
+      var success=goalSuccessPct(goal);  // Balken (Ganzzahl); Text: fmtGoalSuccess (H-365 A1)
       var color=goalStatusView(goal).tone;
       var barPct=success==null?0:Math.min(100,success);
       return '<tr style="border-bottom:1px solid #f1f5f9">'
         +'<td style="padding:8px 12px;font-size:12px;color:#64748b;font-weight:600">RANG '+escapeHtml(String(goal.rank||'—'))+'</td>'
         +'<td style="padding:8px 12px;font-size:12px;color:#334155;font-weight:500">'+escapeHtml(goal.label||'Ziel')+'</td>'
         +'<td style="padding:8px 14px"><div style="height:6px;background:#e2e8f0;border-radius:3px"><div style="height:100%;width:'+barPct+'%;background:'+color+';border-radius:3px"></div></div></td>'
-        +'<td style="padding:8px 12px;font-size:12px;font-weight:700;color:'+color+';text-align:right">'+(success==null?'\u2014':fmtProbPct(success))+(goalSuccessIsEstimate(goal)?('<div style="font-size:12px;font-weight:400;color:#64748b">'+escapeHtml(GOAL_SUCCESS_ESTIMATE_HINT)+'</div>'):'')+'</td>'
+        +'<td style="padding:8px 12px;font-size:12px;font-weight:700;color:'+color+';text-align:right">'+(success==null?'\u2014':escapeHtml(fmtGoalSuccess(goal)))+(goalSuccessIsEstimate(goal)?('<div style="font-size:12px;font-weight:400;color:#64748b">'+escapeHtml(GOAL_SUCCESS_ESTIMATE_HINT)+'</div>'):'')+'</td>'
         +'<td style="padding:8px 12px;font-size:12px;color:#64748b">'+escapeHtml(strategyGoalTargetText(goal))+'</td>'
         +'</tr>';
     }).join('');

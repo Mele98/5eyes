@@ -139,11 +139,23 @@
     if (positive && bps <= 0) return 1;
     return bps;
   }
+  // H-365 N-c4 (= Python _faithful_bps): ganze Prozent einstufig aus dem exakten Wert --
+  // half-up, ausser eine Halbstelle x50 aus einem kleineren Wert (-> x49) bzw. knapp ueber
+  // 0.5 % (-> 51); Fehler < 1 bp.
+  function faithfulBps(num, den) {
+    var units = (TWO * num + den) / (TWO * den);
+    if (units % BigInt(100) === BigInt(50) && units * den !== num) {
+      if (num < units * den) units -= ONE;
+      else if (units === BigInt(50)) units = BigInt(51);
+    }
+    return units;
+  }
   function probabilityBps(probability) {
     var d = toDecimal(probability);
     if (d === null) return null;
-    var r = roundUnits(scale(d, 4), 0);
-    if (r.neg) return 0;
+    if (d.neg && d.coef !== ZERO) return 0;
+    var shift = d.exp + 4;
+    var r = { units: shift >= 0 ? faithfulBps(d.coef * pow10(shift), ONE) : faithfulBps(d.coef, pow10(-shift)) };
     var belowOne = d.neg || (d.exp < 0 ? d.coef < pow10(-d.exp) : d.coef * pow10(d.exp) < ONE);
     return clampProbabilityBps(Number(r.units), !d.neg && d.coef !== ZERO, belowOne);
   }
@@ -151,8 +163,27 @@
     var den = Math.trunc(Number(denominator)), num = Math.trunc(Number(numerator));
     if (!(den > 0)) return null;
     num = Math.max(0, Math.min(den, num));
-    var b = (BigInt(20000) * BigInt(num) + BigInt(den)) / (TWO * BigInt(den));
-    return clampProbabilityBps(Number(b), num > 0, num < den);
+    return clampProbabilityBps(Number(faithfulBps(BigInt(10000) * BigInt(num), BigInt(den))), num > 0, num < den);
+  }
+  // H-365 N-c1: exakter Bruch (BigInt) -> bps wie shareProbabilityBps (gewichtete Mittel).
+  function ratioProbabilityBps(num, den) {
+    if (!(den > ZERO)) return null;
+    if (num < ZERO) num = ZERO;
+    if (num > den) num = den;
+    return clampProbabilityBps(Number(faithfulBps(BigInt(10000) * num, den)), num > ZERO, num < den);
+  }
+  // H-365 N-c1: Zahl/Text -> exakter Bruch {num, den} ueber die Dezimalform (= Python exact_ratio).
+  function exactRatio(value) {
+    var d = toDecimal(value);
+    if (d === null) return null;
+    var num = d.exp >= 0 ? d.coef * pow10(d.exp) : d.coef, den = d.exp >= 0 ? ONE : pow10(-d.exp);
+    return { num: d.neg ? -num : num, den: den };
+  }
+  // H-365 A1: Wahrscheinlichkeit in bps -> sichtbarer Text (= Python format_bps_as_probability).
+  function formatBpsAsProbability(bps, opts) {
+    var d = toDecimal(bps);
+    if (d === null) return NO_VALUE;
+    return formatProbabilityPct(Number(bps) / 100, opts);
   }
   // H-358 N1: Erfolgs-Wkt. eines Ziels neben seinem Fehlbetrag (P25); exakter Anteil >= 3/4
   // <=> Fehlbetrag 0. Bei Fehlbetrag > 0 und gerundet "75 %" steht "< 75 %".
@@ -443,6 +474,9 @@
     formatPercent: formatPercent,
     formatPercentBps: formatPercentBps,
     formatProbabilityPct: formatProbabilityPct,
+    formatBpsAsProbability: formatBpsAsProbability,
+    ratioProbabilityBps: ratioProbabilityBps,
+    exactRatio: exactRatio,
     formatGoalProbabilityPct: formatGoalProbabilityPct,
     probabilityBps: probabilityBps,
     shareProbabilityBps: shareProbabilityBps,

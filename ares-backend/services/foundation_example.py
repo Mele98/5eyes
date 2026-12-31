@@ -214,7 +214,9 @@ def _build_foundation_summary(db: Session, user: User, client: Client, mandate: 
     goal_analysis = allocation_result.get("goal_analysis") or []
     # GOAL-STATUS-BY-SUCCESS-001: gewichtete Erfolgswahrscheinlichkeit (Zahl, ohne Ampel).
     weighted_success_bps = goal_items_weighted_success_bps(goal_analysis)
-    goal_score_weighted_pct = int(round(weighted_success_bps / 100)) if weighted_success_bps is not None else 0
+    # H-365 N-c1: ganze Prozent aus den treuen bps (einstufig); sichtbar wird
+    # ``goal_score_weighted_bps`` ueber die Wahrscheinlichkeitsregel.
+    goal_score_weighted_pct = (weighted_success_bps + 50) // 100 if weighted_success_bps is not None else 0
     # P5c Fixrunde 1 / N-933-01: wie der Review-Trigger -- M-3 "nicht_erreichbar"
     # oder nicht bewertbar (Unwissen ist keine Entwarnung); keine Ampel 70/45.
     goal_path_at_risk_count = len(goal_attention_items(goal_analysis))
@@ -244,8 +246,10 @@ def _build_foundation_summary(db: Session, user: User, client: Client, mandate: 
         "projection_end_year": int(mc_year_labels[-1]) if mc_year_labels else date.today().year,
         "monte_carlo_simulations": int(monte_carlo.get("simulations") or 0),
         "target_downside_probability_pct": int(monte_carlo.get("target_downside_probability_pct") or 0),
+        "target_downside_probability_bps": monte_carlo.get("target_downside_probability_bps"),
         "target_terminal_p50_rappen": int(mc_target_series[-1]) if mc_target_series else 0,
         "goal_score_weighted_pct": goal_score_weighted_pct,
+        "goal_score_weighted_bps": weighted_success_bps,
         "goal_path_at_risk_count": goal_path_at_risk_count,
         "market_data_fresh_coverage_pct": int((recommendation_payload.get("market_data_quality") or {}).get("fresh_coverage_pct") or 0),
         "market_data_missing_price_count": int((recommendation_payload.get("market_data_quality") or {}).get("missing_price_count") or 0),

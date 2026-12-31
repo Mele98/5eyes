@@ -9,6 +9,7 @@ from models.mandates import Mandate
 from models.profiling import RiskAssessment, current_investment_preference
 from core import sustainability_preference as _sustainability
 from core.band_rule import BAND_ABOVE, BAND_BELOW, band_status
+from core.presentation_rounding import format_bps_as_probability, probability_bps
 from core.goal_metric_contract import goal_status_display
 from models.review import AdvisoryLog, RecommendationPosition, RecommendationRun, ReviewTrigger
 from price_updater import summarize_price_quality
@@ -66,7 +67,12 @@ def _goal_attention_value(goal: dict) -> str:
     label = goal.get("label")
     pct = goal.get("success_probability_pct")
     if str(goal.get("status") or "") == "nicht_erreichbar" and pct is not None:
-        return f"{label}: {int(pct)}%"
+        # H-365 A1: sichtbare Zahl ueber dieselbe Regel wie Zieltabelle und Bericht
+        # (bps der Wahrscheinlichkeit; 0.004 -> «< 1 %», nie «0%»); das ganzzahlige
+        # Feld bleibt Rechengroesse (Altbestand ohne success_probability: aus ihm).
+        probability = goal.get("success_probability")
+        bps = probability_bps(probability) if probability is not None else int(pct) * 100
+        return f"{label}: {format_bps_as_probability(bps)}"
     word = goal.get("status_label") or goal_status_display(goal.get("status"))["status_label"]
     return f"{label}: {word}"
 

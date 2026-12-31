@@ -145,11 +145,12 @@ def _function_source(html: str, name: str) -> str:
 
 
 def _run_js(goals: list, extra: str = "") -> dict:
-    html = _html()
+    # H-365: Anzeige-Helfer (fmtProbBps, goalWeightedSuccessBps) liegen in goal-analysis-integrity.js.
+    html = _html() + "\n" + (HTML_PATH.parent / "goal-analysis-integrity.js").read_text(encoding="utf-8")
     names = (
-        # H-318c P2-5: die Kachel formatiert ueber fmtProbPct.
-        "fmtNumber", "fmtProbPct", "goalSuccessPct", "goalSuccessIsEstimate", "goalStatusView",
-        "goalSuccessSummary", "goalSuccessTileText", "goalSuccessSubText",
+        # H-318c P2-5 / H-365: die Kachel formatiert ueber fmtProbBps (eine Regel).
+        "fmtNumber", "fmtProbPct", "fmtProbBps", "goalSuccessPct", "goalSuccessIsEstimate", "goalStatusView",
+        "goalWeightedSuccessBps", "goalSuccessSummary", "goalSuccessTileText", "goalSuccessSubText",
     )
     script = (
         rounding_module_source()

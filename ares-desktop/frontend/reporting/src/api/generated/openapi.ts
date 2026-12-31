@@ -13220,10 +13220,14 @@ export interface components {
             current_annualized_return_p50_bps: number;
             /** Current Depletion Median Year */
             current_depletion_median_year?: number | null;
+            /** Current Depletion Probability Bps */
+            current_depletion_probability_bps?: number | null;
             /** Current Depletion Probability Pct */
             current_depletion_probability_pct?: number | null;
             /** Current Goal Summaries */
             current_goal_summaries?: components["schemas"]["MonteCarloGoalSummaryResponse"][];
+            /** Current Loss Probability 1Y Bps */
+            current_loss_probability_1y_bps?: number | null;
             /** Current P10 Series Rappen */
             current_p10_series_rappen: number[];
             /** Current P50 Series Rappen */
@@ -13260,10 +13264,16 @@ export interface components {
             target_cvar_95_1y_bps: number;
             /** Target Depletion Median Year */
             target_depletion_median_year?: number | null;
+            /** Target Depletion Probability Bps */
+            target_depletion_probability_bps?: number | null;
             /** Target Depletion Probability Pct */
             target_depletion_probability_pct?: number | null;
+            /** Target Downside Probability Bps */
+            target_downside_probability_bps?: number | null;
             /** Target Downside Probability Pct */
             target_downside_probability_pct: number;
+            /** Target Loss Probability 1Y Bps */
+            target_loss_probability_1y_bps?: number | null;
             /** Target Loss Probability 1Y Pct */
             target_loss_probability_1y_pct: number;
             /** Target Max Drawdown P50 Bps */

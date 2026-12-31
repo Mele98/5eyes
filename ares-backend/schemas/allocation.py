@@ -1788,6 +1788,11 @@ class MonteCarloResponse(BaseModel):
     target_max_drawdown_p50_bps: int
     target_max_drawdown_p95_bps: int
     target_downside_probability_pct: int
+    # H-365 (A2/N-c2): sichtbare Wahrscheinlichkeit als exakte Anzeige-bps derselben
+    # Pfade (eine Regel, nur exakt 0/alle ergibt 0/10000); *_pct bleibt Rechengroesse.
+    target_downside_probability_bps: Optional[int] = Field(default=None, ge=0, le=10000)
+    target_loss_probability_1y_bps: Optional[int] = Field(default=None, ge=0, le=10000)
+    current_loss_probability_1y_bps: Optional[int] = Field(default=None, ge=0, le=10000)
     # K-25a: 1-Jahres-Volatilitaet der Simulation (Nenner der Sharpe-Ratio wie
     # im PDF) und risikofreier Satz aus der CMA des Laufs samt Quelle. Fehlt
     # der Satz, weist die Anzeige keine Sharpe-Ratio aus (Grund im Feld
@@ -1813,6 +1818,8 @@ class MonteCarloResponse(BaseModel):
     target_depletion_probability_pct: Optional[int] = Field(default=None, ge=0, le=100)
     target_depletion_median_year: Optional[int] = None
     current_depletion_probability_pct: Optional[int] = Field(default=None, ge=0, le=100)
+    target_depletion_probability_bps: Optional[int] = Field(default=None, ge=0, le=10000)
+    current_depletion_probability_bps: Optional[int] = Field(default=None, ge=0, le=10000)
     current_depletion_median_year: Optional[int] = None
     goal_summaries: list[MonteCarloGoalSummaryResponse]
     current_goal_summaries: list[MonteCarloGoalSummaryResponse] = Field(default_factory=list)

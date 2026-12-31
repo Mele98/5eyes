@@ -147,11 +147,24 @@ function clampProbabilityBps(bps: number, positive: boolean, belowOne: boolean):
   return b;
 }
 
+// H-365 N-c4 (= Python _faithful_bps): ganze Prozent einstufig aus dem exakten Wert --
+// half-up, ausser eine Halbstelle x50 aus einem kleineren Wert (-> x49) bzw. knapp ueber
+// 0.5 % (-> 51); Fehler < 1 bp.
+function faithfulBps(num: bigint, den: bigint): bigint {
+  let units = (TWO * num + den) / (TWO * den);
+  if (units % BigInt(100) === BigInt(50) && units * den !== num) {
+    if (num < units * den) units -= ONE;
+    else if (units === BigInt(50)) units = BigInt(51);
+  }
+  return units;
+}
+
 export function probabilityBps(probability: Numeric | Dec): number | null {
   const d = toDecimal(probability);
   if (d === null) return null;
-  const r = roundUnits(scale(d, 4), 0);
-  if (r.neg) return 0;
+  if (d.neg && d.coef !== ZERO) return 0;
+  const shift = d.exp + 4;
+  const r = { units: shift >= 0 ? faithfulBps(d.coef * pow10(shift), ONE) : faithfulBps(d.coef, pow10(-shift)) };
   const belowOne = d.neg || (d.exp >= 0 ? d.coef * pow10(d.exp) < ONE : d.coef < pow10(-d.exp));
   return clampProbabilityBps(Number(r.units), !d.neg && d.coef !== ZERO, belowOne);
 }
@@ -161,8 +174,7 @@ export function shareProbabilityBps(numerator: number, denominator: number): num
   let num = Math.trunc(Number(numerator));
   if (!(den > 0)) return null;
   num = Math.max(0, Math.min(den, num));
-  const b = (BigInt(20000) * BigInt(num) + BigInt(den)) / (TWO * BigInt(den));
-  return clampProbabilityBps(Number(b), num > 0, num < den);
+  return clampProbabilityBps(Number(faithfulBps(BigInt(10000) * BigInt(num), BigInt(den))), num > 0, num < den);
 }
 
 export function formatGoalProbabilityPct(

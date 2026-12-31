@@ -103,7 +103,7 @@ from datetime import date
 from typing import TYPE_CHECKING
 
 from core.bucket_apportionment import apportion_rappen, apportion_weights_bps, outside_band
-from core.presentation_rounding import share_probability_bps, share_whole_pct  # H-358 w4g5
+from core.presentation_rounding import format_bps_as_probability, share_probability_bps, share_whole_pct  # H-358 w4g5, H-365
 from services.valuation_clock import valuation_date
 from services.cashflow_timeline import (
     recurring_occurrence_series,
@@ -2164,9 +2164,10 @@ def _monte_carlo_goal_summary(
                     goal, start_year, horizon_years
                 )
                 if full_total > in_horizon_total:
-                    share = 100.0 * in_horizon_total / full_total
+                    # H-365: Anteil ueber die eine Regel (exakt, nie «100 %» bei Rest).
+                    share = format_bps_as_probability(share_probability_bps(int(in_horizon_total), int(full_total)))
                     evaluation_note = (
-                        f"Bewertet werden {share:.0f} % des Zahlungsstroms "
+                        f"Bewertet werden {share} des Zahlungsstroms "
                         f"(Simulationshorizont: {horizon_years} Jahre)."
                     )
         else:
@@ -2446,6 +2447,13 @@ def _sequence_of_returns_depletion(
     probability_pct = share_whole_pct(len(depleted), n)  # H-358 w4g5: half-up wie die Anzeige
     median_year = (start_year + int(depleted[len(depleted) // 2])) if depleted else None
     return probability_pct, median_year
+
+
+def _depletion_probability_bps(depletion_offsets: list[int | None]) -> int | None:
+    """H-365 A2: Verzehrwahrscheinlichkeit als Anzeige-bps aus denselben Offsets
+    wie ``_sequence_of_returns_depletion`` (exakter Anteil, eine Regel)."""
+    n = max(1, len(depletion_offsets))
+    return share_probability_bps(sum(1 for offset in depletion_offsets if offset is not None), n)
 
 
 # CCX-P3-FX (eine Simulation fuer App und Bericht): reine Memoisierung der
@@ -3304,7 +3312,12 @@ def _run_allocation_monte_carlo(
     # der auf -200'000 endet.
     target_terminal_values = target_fan_by_year[-1]
     economic_target_start = target_start_total + reserve_balance[0]
-    downside_probability_pct = int(round(sum(1 for value in target_terminal_values if value < economic_target_start) / max(1, len(target_terminal_values)) * 100))
+    # H-365 N-c2: Zaehler/Nenner, eine Regel (half-up, nur exakt 0/alle ergibt 0/100);
+    # sichtbar sind die bps (format_bps_as_probability), vorher Banker's Rounding.
+    downside_paths = (sum(1 for value in target_terminal_values if value < economic_target_start), len(target_terminal_values))
+    target_loss_paths = (sum(1 for value in target_year_one_returns if value < 0), len(target_year_one_returns))
+    current_loss_paths = (sum(1 for value in current_year_one_returns if value < 0), len(current_year_one_returns))
+    downside_probability_pct = share_whole_pct(*downside_paths)
 
     # #96 Verzehr/Sequence-of-Returns-Kennzahl (SOLL + IST).
     target_depletion_probability_pct, target_depletion_median_year = _sequence_of_returns_depletion(
@@ -3367,13 +3380,15 @@ def _run_allocation_monte_carlo(
         # statt das echte Tail-Quantil traf.
         "target_var_95_1y_bps": max(0, -_percentile(target_year_one_returns, 0.05)),
         "target_cvar_95_1y_bps": max(0, -_conditional_percentile_average(target_year_one_returns, 0.05, upper_tail=False)),
-        "target_loss_probability_1y_pct": int(round(sum(1 for value in target_year_one_returns if value < 0) / max(1, len(target_year_one_returns)) * 100)),
+        "target_loss_probability_1y_pct": share_whole_pct(*target_loss_paths),
+        "target_loss_probability_1y_bps": share_probability_bps(*target_loss_paths),
         "target_max_drawdown_p50_bps": _percentile(target_max_drawdowns, 0.50),
         # 2026-06-14: IST-Risiko symmetrisch (gleiche MC-Methodik) fuer den
         # zweispaltigen SOLL-vs-IST-Kennzahlenvergleich im Frontend.
         "current_var_95_1y_bps": max(0, -_percentile(current_year_one_returns, 0.05)),
         "current_cvar_95_1y_bps": max(0, -_conditional_percentile_average(current_year_one_returns, 0.05, upper_tail=False)),
-        "current_loss_probability_1y_pct": int(round(sum(1 for value in current_year_one_returns if value < 0) / max(1, len(current_year_one_returns)) * 100)),
+        "current_loss_probability_1y_pct": share_whole_pct(*current_loss_paths),
+        "current_loss_probability_1y_bps": share_probability_bps(*current_loss_paths),
         "current_max_drawdown_p50_bps": _percentile(current_max_drawdowns, 0.50),
         "target_volatility_1y_bps": _stddev_bps(target_year_one_returns),
         "current_volatility_1y_bps": _stddev_bps(current_year_one_returns),
@@ -3400,15 +3415,19 @@ def _run_allocation_monte_carlo(
             current_drawdown_refinement.annual_bps, 0.50
         ),
         "target_downside_probability_pct": downside_probability_pct,
+        "target_downside_probability_bps": share_probability_bps(*downside_paths),
         # #96 Verzehr/Sequence-of-Returns: Anteil Pfade mit aufgezehrtem Vermoegen
         # vor Horizontende + mittleres Erschoepfungsjahr (None = kein Verzehr-Risiko).
         "target_depletion_probability_pct": target_depletion_probability_pct,
+        # H-365 A2: sichtbare Zahl aus den bps (1 von 1'000 -> «< 1 %», nie «0 %»).
+        "target_depletion_probability_bps": _depletion_probability_bps(target_depletion_offsets),
         "target_depletion_median_year": target_depletion_median_year,
         # W4-4: kumuliert je Spalte (Stand Ende Jahr start_year + c - 1), dieselben
         # Pfade -- Verzehr am Planungs- und am Vergleichsjahr (with_longevity_depletion).
         "target_depletion_cumulative_pct_by_column": _depletion_cumulative_pct(target_depletion_offsets, horizon_years + 1),
         "target_depletion_cumulative_paths_by_column": _depletion_cumulative_paths(target_depletion_offsets, horizon_years + 1),  # C-H333-01
         "current_depletion_probability_pct": current_depletion_probability_pct,
+        "current_depletion_probability_bps": _depletion_probability_bps(current_depletion_offsets),
         "current_depletion_median_year": current_depletion_median_year,
         "goal_summaries": goal_summaries,
         "current_goal_summaries": current_goal_summaries,

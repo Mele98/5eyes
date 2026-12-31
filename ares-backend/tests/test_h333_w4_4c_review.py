@@ -68,7 +68,9 @@ def test_codex_case_never_claims_more_than_counted(k, lower, shown):
     tatsaechlich belegt sind 75.6 und 99.6 %."""
     longevity = _longevity_for(k, end=2026, comparison=2027)
     items = longevity["depletion"]["items"]
-    assert items[0] == {"year": 2026, "pct": int(round(k / 1000 * 100)), "depleted_paths": k, "paths": 1000}
+    # H-365 A2: ganze Prozent half-up mit Clamp (nur 0/alle ergibt 0/100), nicht Float-round.
+    pct = (200 * k + 1000) // 2000 if k in (0, 1000) else max(1, min(99, (200 * k + 1000) // 2000))
+    assert items[0] == {"year": 2026, "pct": pct, "depleted_paths": k, "paths": 1000}
     assert items[1] == {"year": 2027, "pct": None, "depleted_paths": k, "paths": 1000, "lower_bound_pct": lower}
     assert lower * 1000 <= 100 * k < (lower + 1) * 1000  # floor, nie aufgerundet
     lines = longevity["lines"]
@@ -148,7 +150,9 @@ def test_engine_counts_come_from_the_same_offsets():
         assert counts["depleted"] == sorted(counts["depleted"]) and counts["depleted"][-1] <= len(offsets)
         # H-358 w4g5: kaufmaennisch (half-up) aus dem exakten Anteil, nie Float-round.
         n = len(offsets)
-        assert _depletion_cumulative_pct(offsets, columns) == [(200 * k + n) // (2 * n) for k in counts["depleted"]]
+        # H-365 A2: Clamp -- nur exakt 0 bzw. alle Pfade ergeben 0 bzw. 100.
+        assert _depletion_cumulative_pct(offsets, columns) == [
+            (200 * k + n) // (2 * n) if k in (0, n) else max(1, min(99, (200 * k + n) // (2 * n))) for k in counts["depleted"]]
         assert counts["depleted"][-1] == sum(1 for o in offsets if o is not None and 0 <= o < columns)
         if all(o is None or o < columns for o in offsets):
             assert _depletion_cumulative_pct(offsets, columns)[-1] == _sequence_of_returns_depletion(offsets, 2026)[0]

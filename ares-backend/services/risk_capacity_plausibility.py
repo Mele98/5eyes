@@ -610,7 +610,8 @@ def assess_plausibility(
         evaluated.add(CHECK_NEAR_TERM_GOALS)
         share = (need / liquid) if liquid > 0 else float("inf")
         if share >= t["near_term_goal_share_max"]:
-            share_text = "über 100 %" if share == float("inf") else f"{share * 100:.0f} %"
+            # H-365: Anteil exakt aus Zaehler/Nenner, kaufmaennisch (kein Float-Format).
+            share_text = "über 100 %" if share == float("inf") else f"{(200 * need + liquid) // (2 * liquid)} %"
             labels = ", ".join(f"«{label}»" for label in recorded.near_term_goal_labels[:3])
             findings.append({
                 "check": CHECK_NEAR_TERM_GOALS,

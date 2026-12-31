@@ -8830,7 +8830,7 @@ function formatRiskLossBps(bps){
 }
 function formatProbabilityPct(value){
   if(value===null||value===undefined||value==='')return 'n/a';
-  return fmtProbPct(Math.max(0,Math.round(Number(value||0))));
+  return fmtProbPct(Math.max(0,Number(value||0)));  // H-365: Rundung nur im Formatter
 }
 // G7 N-894-02: Soll-Anteil apportioniert.
 // G7 Nachtrag 4 (Grundregel): Ein Betrag traegt die Waehrung, in der er vorliegt.
@@ -11489,7 +11489,7 @@ if(cashflow&&cashflow.recurring_net_rappen!=null)goalSubParts.push('Laufend '+fo
       return '<div>'
         +'<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px">'
         +'<div><span style="font-size:12px;font-weight:600;color:var(--n5);margin-right:5px">RANG '+escapeHtml(String(goal.rank||'—'))+'</span><span style="font-size:12px;font-weight:500;color:var(--n8)">'+escapeHtml(goal.label||'Ziel')+'</span></div>'
-        +'<div style="display:flex;align-items:center;gap:7px"><span style="font-size:12px;font-weight:700;color:'+tone+'" title="'+escapeHtml(GOAL_SUCCESS_PROBABILITY_TOOLTIP+(goalSuccessIsEstimate(goal)?(' \u2013 '+GOAL_SUCCESS_ESTIMATE_HINT):''))+'">'+(success==null?'\u2014':fmtProbPct(success))+(goalSuccessIsEstimate(goal)?'*':'')+'</span>'
+        +'<div style="display:flex;align-items:center;gap:7px"><span style="font-size:12px;font-weight:700;color:'+tone+'" title="'+escapeHtml(GOAL_SUCCESS_PROBABILITY_TOOLTIP+(goalSuccessIsEstimate(goal)?(' \u2013 '+GOAL_SUCCESS_ESTIMATE_HINT):''))+'">'+(success==null?'\u2014':escapeHtml(fmtGoalSuccess(goal)))+(goalSuccessIsEstimate(goal)?'*':'')+'</span>'
         +'<span style="font-size:12px;color:'+tone+';background:'+bgColor+';border-radius:999px;padding:2px 7px">'+escapeHtml(statusLabel)+'</span>'
         +'</div></div>'
         +'<div style="position:relative;height:6px;background:var(--bg2);border-radius:999px;margin-bottom:2px">'
@@ -11664,23 +11664,20 @@ function applyAllocationEngineResult(result){
   setText('aa-proj-current-cvar95',formatRiskLossBps(mc&&mc.current_cvar_95_1y_bps));
   setText('aa-proj-drawdown',formatRiskLossBps(mc&&mc.target_max_drawdown_p50_bps));
   setText('aa-proj-current-drawdown',formatRiskLossBps(mc&&mc.current_max_drawdown_p50_bps));
-  setText('aa-proj-lossprob',formatProbabilityPct(mc&&mc.target_loss_probability_1y_pct));
-  setText('aa-proj-current-lossprob',formatProbabilityPct(mc&&mc.current_loss_probability_1y_pct));
-  // #96 Verzehr-/Sequence-of-Returns-Risiko: Depletion-Wkeit (+ mittleres
-  // Erschöpfungsjahr). 0% = kein Verzehr (z.B. reine Akkumulation).
-  // DECUM-DEPLETION-001: fehlend (altes Backend ohne die vier depletion-Felder)
-  // MUSS sich von einem echten, berechneten 0% Verzehr-Risiko unterscheiden
-  // - sonst liest der Berater "kein Risiko" statt "nicht berechnet". Nur 0/0.0
-  // zeigt "0%". H-325 N3: Anfang JJJJ = bis Ende JJJJ-1.
-  var _fmtDepletion=function(pct,year){
-    if(pct == null||pct==='')return 'n/a';
-    var p=Number(pct);
-    if(!isFinite(p))return 'n/a';
-    if(p<=0)return fmtProbPct(0);
-    return fmtProbPct(p)+(year?(' (bis Ende '+(year-(year>mc.start_year))+')'):'');
+  setText('aa-proj-lossprob',fmtMcProb(mc,'target_loss_probability_1y'));
+  setText('aa-proj-current-lossprob',fmtMcProb(mc,'current_loss_probability_1y'));
+  // #96 Verzehr-Risiko (+ mittleres Erschöpfungsjahr). H-365 A2: aus den bps des Laufs;
+  // «0 %» nur bei exakt 0 Pfaden, 1 von 1'000 «< 1 %». DECUM-DEPLETION-001: fehlend 'n/a',
+  // nie 0 %. H-325 N3: Anfang JJJJ = bis Ende JJJJ-1.
+  var _fmtDepletion=function(pct,year,bps){
+    var hasBps=bps!==null&&bps!==undefined&&bps!==''&&isFinite(Number(bps));
+    if(!hasBps&&(pct == null||pct===''||!isFinite(Number(pct))))return 'n/a';
+    var b=hasBps?Number(bps):Number(pct)*100;
+    if(b<=0)return fmtProbBps(0);
+    return fmtProbBps(b)+(year?(' (bis Ende '+(year-(year>mc.start_year))+')'):'');
   };
-  setText('aa-proj-depletion',_fmtDepletion(mc&&mc.target_depletion_probability_pct, mc&&mc.target_depletion_median_year));
-  setText('aa-proj-current-depletion',_fmtDepletion(mc&&mc.current_depletion_probability_pct, mc&&mc.current_depletion_median_year));
+  setText('aa-proj-depletion',_fmtDepletion(mc&&mc.target_depletion_probability_pct, mc&&mc.target_depletion_median_year, mc&&mc.target_depletion_probability_bps));
+  setText('aa-proj-current-depletion',_fmtDepletion(mc&&mc.current_depletion_probability_pct, mc&&mc.current_depletion_median_year, mc&&mc.current_depletion_probability_bps));
   // 2026-06-15 (#37): Endwerte P90/P10 SOLL vs IST -> renderAaProjectionEndValues.
   // K-25a: Sharpe mit dem risikofreien Satz des Laufs (aa-chart.js), kein Festwert.
   var _sh=aaSharpeApply(mc,_tVol),_shT=_sh[0],_shC=_sh[1];
@@ -15090,7 +15087,7 @@ function renderReviewGoalAchievability(result){
     return '<div class="rv-goal-list-item" data-scope="'+escapeHtml(legacy?'legacy_aggregate_unknown':'priority_funded')+'">'
       +'<div style="color:'+badge.color+';font-size:15px;line-height:1" title="'+escapeHtml(legacy?'Altbewertung ohne Ampel':GOAL_AMPEL_LEGEND_TEXT)+'">'+badge.icon+'</div>'
       +'<div><div class="rv-goal-list-label">'+escapeHtml(goalAchievabilityLabel(row))+'</div><div class="rv-goal-list-meta">'+escapeHtml(hardnessDisplay(row.hardness))+(legacy?'':' \u00b7 '+escapeHtml(PRIORITY_FUNDED_LABEL))+'</div></div>'
-      +'<div style="font-family:var(--f-d);font-size:13px;color:var(--n8);text-align:right" title="'+escapeHtml(GOAL_SUCCESS_PROBABILITY_TOOLTIP)+'">'+escapeHtml(fmtProbPct(prob*100))+'</div>'
+      +'<div style="font-family:var(--f-d);font-size:13px;color:var(--n8);text-align:right" title="'+escapeHtml(GOAL_SUCCESS_PROBABILITY_TOOLTIP)+'">'+escapeHtml(fmtProb(prob))+'</div>'
       +'<span class="tag '+badge.tag+'" title="'+escapeHtml(legacy?'Altbewertung':GOAL_STRATEGY_LEVEL_TOOLTIP)+'">'+escapeHtml(badge.label)+'</span>'
       +'</div>';
   }).join('')+goalAmpelLegendHtml();
@@ -15141,7 +15138,7 @@ function renderReviewCockpit(state){
     var mainLegacy=prob!=null&&goalAchievabilityIsLegacy(main);
     var badge=prob==null?{icon:'○',color:'var(--n4)',label:'ausstehend',tag:'tn'}:(mainLegacy?{icon:'○',color:'var(--n4)',label:'Altbewertung',tag:'tn'}:goalStatusView(main));
     if(labelEl)labelEl.textContent=goalAchievabilityLabel(main);
-    if(probEl){probEl.textContent=prob==null?'—':fmtProbPct(prob*100);probEl.title=GOAL_SUCCESS_PROBABILITY_TOOLTIP;}
+    if(probEl){probEl.textContent=prob==null?'—':fmtProb(prob);probEl.title=GOAL_SUCCESS_PROBABILITY_TOOLTIP;}
     if(iconEl){iconEl.textContent=badge.icon;iconEl.style.color=badge.color;iconEl.title=GOAL_AMPEL_LEGEND_TEXT;}
     if(statusEl){statusEl.className='tag '+badge.tag;statusEl.textContent=badge.label;statusEl.title=GOAL_AMPEL_LEGEND_TEXT;}
     if(metaEl)metaEl.textContent=hardnessDisplay(main.hardness)+' · '+(mainLegacy?'Altbewertung ohne Priorit\u00e4tszuordnung \u2013 Strategie neu berechnen':(PRIORITY_FUNDED_LABEL+(main.tau!=null?(' · Zielniveau '+AresRounding.formatPercent(Number(main.tau||0)*100,0,{typography:'screen'})):'')));

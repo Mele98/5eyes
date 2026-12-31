@@ -423,7 +423,7 @@ function FailureCauses({ goals }: { goals: GoalEntry[] }) {
             <span className="font-semibold">{g.label || 'Ziel'}:</span>{' '}
             {FAILURE_CAUSE_INTRO}:{' '}
             {(g.failure_cause_summary ?? [])
-              .map((c) => `${c.label} (${formatBpsAsPct(c.share_bps, { decimals: 0 })})`)
+              .map((c) => `${c.label} (${formatBpsAsPct(c.share_display_bps ?? c.share_bps, { decimals: 0 })})`)
               .join('; ')}
             .
           </li>
