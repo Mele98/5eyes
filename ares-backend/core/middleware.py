@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextvars
 import hmac
 import inspect
 import json
@@ -7,6 +8,8 @@ import re
 import logging
 import time
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exception_handlers import http_exception_handler
@@ -17,6 +20,8 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
@@ -30,6 +35,7 @@ from config import (
 from core.db_integrity import check_constraint_label, is_check_constraint_violation
 from core.goal_metric_contract import GoalMetricUncertified
 from core.reason_codes import DomainError, ReasonCode
+from core.customer_terms import DB_LOCK_CONTENTION_NOT_SAVED_TEXT, DB_LOCK_CONTENTION_OUTCOME_OPEN_TEXT
 from core.risk_parameter_set import ParameterSetMissing, ReferenceDataPackageMissing
 
 
@@ -114,7 +120,8 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
         started = time.perf_counter()
 
         try:
-            response = await call_next(request)
+            with request_write_ledger():  # C-H372-04: Schreib-Commits je Anfrage
+                response = await call_next(request)
         except Exception:
             duration_ms = round((time.perf_counter() - started) * 1000, 2)
             logger.exception(
@@ -548,22 +555,92 @@ async def db_pool_exhausted_handler(request: Request, exc: PoolTimeoutError) -> 
 # ---------------------------------------------------------------------------
 # Haelt eine andere Transaktion die Schreibsperre laenger als die begrenzte
 # Wartezeit (SQLite ``PRAGMA busy_timeout``, PostgreSQL ``lock_timeout``),
-# bricht die Anweisung ab und die Transaktion wird zurueckgerollt -- es ist
-# nichts gespeichert. Vorher kam das als 500 «Interner Serverfehler» an; der
-# Berater wusste nicht, ob seine Eingabe verloren war. Jetzt 503 mit
-# Retry-After und einem klaren Satz (die Eingabe bleibt im Formular stehen).
+# bricht die Anweisung ab und die laufende Transaktion wird zurueckgerollt.
+# Vorher kam das als 500 «Interner Serverfehler» an. Jetzt 503 mit
+# Retry-After, maschinenlesbarem Code und einem Satz aus customer_terms.
 # Erkannt werden genau Sperr-/Konfliktfaelle: SQLite/SQLCipher ueber die
 # Meldung, PostgreSQL ueber SQLSTATE (55P03 lock_not_available, 40P01
 # deadlock_detected, 40001 serialization_failure). Andere OperationalError
 # (fehlende Tabelle, Verbindungsabbruch, statement_timeout) bleiben 500.
+#
+# C-H372-04 (Codex H-372): «die Änderung wurde nicht gespeichert» gilt nur,
+# wenn die GESAMTE Mutation zurueckgerollt ist. Ein Endpunkt mit mehreren
+# Commits kann vor dem Abbruch schon etwas festgeschrieben haben. Deshalb
+# zaehlt ``_RequestWriteLedger`` je Anfrage die Commits, die etwas
+# geschrieben haben (Engine-Ereignisse, alle Sessions der Anfrage). Nur bei
+# null Schreib-Commits: NOT_SAVED (``retry_safe``); sonst OUTCOME_OPEN mit
+# neutralem Satz und ohne Speicherversprechen. Ohne Ledger (Aufruf ausserhalb
+# einer Anfrage) gilt ebenfalls OUTCOME_OPEN. Eine automatische Wiederholung
+# gibt es nicht; der Client wiederholt nur bei ``retry_safe``.
 
-DB_LOCK_CONTENTION_MESSAGE = (
-    "Die Datenbank ist gerade durch einen anderen Vorgang belegt; die Änderung wurde "
-    "nicht gespeichert. Bitte in einigen Sekunden erneut speichern."
-)
 DB_LOCK_CONTENTION_RETRY_AFTER_SECONDS = 3
 _SQLITE_LOCK_MESSAGES = ("database is locked", "database table is locked", "database is busy")
 _PG_LOCK_SQLSTATES = frozenset({"55P03", "40P01", "40001"})
+#: Anweisungen, die sicher nichts schreiben; alles andere zaehlt als Schreiben
+#: (konservativ: ein unbekanntes Verb fuehrt nie zu «nicht gespeichert»).
+_READ_ONLY_PREFIXES = ("SELECT", "PRAGMA", "SET ", "SHOW", "EXPLAIN", "SAVEPOINT", "RELEASE",
+                       "ROLLBACK", "BEGIN")
+_PENDING_WRITE_KEY = "ares_request_pending_write"
+
+
+class _RequestWriteLedger:
+    __slots__ = ("write_commits",)
+
+    def __init__(self) -> None:
+        self.write_commits = 0
+
+
+_REQUEST_WRITE_LEDGER: contextvars.ContextVar[_RequestWriteLedger | None] = contextvars.ContextVar(
+    "ares_request_write_ledger", default=None,
+)
+
+
+@contextmanager
+def request_write_ledger() -> Iterator[_RequestWriteLedger]:
+    """Schreib-Commits einer Anfrage zaehlen (auch aus dem Threadpool: der
+    kopierte Kontext verweist auf dasselbe Objekt)."""
+    ledger = _RequestWriteLedger()
+    token = _REQUEST_WRITE_LEDGER.set(ledger)
+    try:
+        yield ledger
+    finally:
+        _REQUEST_WRITE_LEDGER.reset(token)
+
+
+@event.listens_for(Engine, "after_cursor_execute")
+def _note_request_write(conn, _cursor, statement, _parameters, _context, _executemany) -> None:
+    ledger = _REQUEST_WRITE_LEDGER.get()
+    if ledger is None:
+        return
+    if not str(statement).lstrip().upper().startswith(_READ_ONLY_PREFIXES):
+        conn.info[_PENDING_WRITE_KEY] = ledger
+
+
+def _count_pending_write(conn) -> None:
+    ledger = conn.info.pop(_PENDING_WRITE_KEY, None)
+    if ledger is not None and ledger is _REQUEST_WRITE_LEDGER.get():
+        ledger.write_commits += 1
+
+
+@event.listens_for(Engine, "commit")
+def _note_request_commit(conn) -> None:
+    _count_pending_write(conn)
+
+
+@event.listens_for(Engine, "rollback")
+def _note_request_rollback(conn) -> None:
+    conn.info.pop(_PENDING_WRITE_KEY, None)
+
+
+@event.listens_for(Engine, "release_savepoint")
+def _note_request_release_savepoint(conn, _name, _context) -> None:
+    # pysqlite (Legacy-Modus) beginnt ohne BEGIN; das RELEASE des aeussersten
+    # SAVEPOINT schliesst dann ab, ohne dass ein Commit-Ereignis kommt.
+    if conn.dialect.name != "sqlite":
+        return
+    raw = getattr(conn.connection, "dbapi_connection", None)
+    if raw is not None and not getattr(raw, "in_transaction", True):
+        _count_pending_write(conn)
 
 
 def is_db_lock_contention(exc: BaseException) -> bool:
@@ -575,21 +652,29 @@ def is_db_lock_contention(exc: BaseException) -> bool:
     return any(text in message for text in _SQLITE_LOCK_MESSAGES)
 
 
+def db_lock_contention_error(*, nothing_committed: bool) -> DomainError:
+    if nothing_committed:
+        code, message = ReasonCode.DB_LOCK_CONTENTION_NOT_SAVED, DB_LOCK_CONTENTION_NOT_SAVED_TEXT
+    else:
+        code, message = ReasonCode.DB_LOCK_CONTENTION_OUTCOME_OPEN, DB_LOCK_CONTENTION_OUTCOME_OPEN_TEXT
+    return DomainError(
+        code, message, http_status=503,
+        headers={"Retry-After": str(DB_LOCK_CONTENTION_RETRY_AFTER_SECONDS)},
+        extra={"retry_safe": bool(nothing_committed)},
+    )
+
+
 async def db_lock_contention_handler(request: Request, exc: OperationalError) -> Response:
     if not is_db_lock_contention(exc):
         raise exc
+    ledger = _REQUEST_WRITE_LEDGER.get()
+    nothing_committed = ledger is not None and ledger.write_commits == 0
     logger.warning(
-        "Datenbank-Sperrkonflikt als 503 beantwortet | request_id=%s method=%s path=%s",
+        "Datenbank-Sperrkonflikt als 503 beantwortet | request_id=%s method=%s path=%s write_commits=%s",
         getattr(request.state, "request_id", None), request.method, _loggable_path(request.url.path),
+        None if ledger is None else ledger.write_commits,
     )
-    return JSONResponse(
-        status_code=503,
-        content={
-            "detail": DB_LOCK_CONTENTION_MESSAGE,
-            "request_id": getattr(request.state, "request_id", None),
-        },
-        headers={"Retry-After": str(DB_LOCK_CONTENTION_RETRY_AFTER_SECONDS)},
-    )
+    return await domain_error_handler(request, db_lock_contention_error(nothing_committed=nothing_committed))
 
 
 def install_exception_handlers(app: FastAPI) -> None:

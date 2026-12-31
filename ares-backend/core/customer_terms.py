@@ -3335,3 +3335,22 @@ NAV_GAP_UNITS = {"daily": ("Bewertungstag", "Bewertungstage"), "weekly": ("Woche
                  "monthly": ("Monat", "Monate"), "quarterly": ("Quartal", "Quartale")}
 NAV_MODE_LABELS = {"create": "neue Reihe", "extend": "verlängern", "replace": "ersetzen",
                    "unchanged": "unverändert"}
+
+
+# R5 sqlock / C-H372-04 (Codex H-372): Sperrkonflikt der Datenbank (503).
+# «nicht gespeichert» nur, wenn im Vorgang nachweislich nichts festgeschrieben
+# wurde (core/middleware.py zaehlt die Schreib-Commits je Anfrage). Nach einem
+# frueheren Commit ist der Ausgang offen: neutraler Satz, kein Speicherversprechen.
+DB_LOCK_CONTENTION_NOT_SAVED_TEXT = (
+    "Die Datenbank ist gerade durch einen anderen Vorgang belegt; die Änderung wurde "
+    "nicht gespeichert. Bitte in einigen Sekunden erneut speichern."
+)
+DB_LOCK_CONTENTION_OUTCOME_OPEN_TEXT = (
+    "Die Datenbank ist gerade durch einen anderen Vorgang belegt; der Vorgang wurde "
+    "nicht abgeschlossen. Bitte den aktuellen Stand prüfen und danach erneut versuchen."
+)
+# C-H372-03: Systempruefung trotz Neuanforderung jedes Mal veraltet.
+SYSTEM_REVIEW_INPUTS_CHANGED_TEXT = (
+    "Die Systemprüfung wurde nicht übernommen, weil sich die Mandatsdaten während der "
+    "Berechnung mehrfach geändert haben. Bitte die Prüfung erneut starten."
+)

@@ -200,7 +200,9 @@ def test_lock_contention_is_a_clear_503_never_a_500(prod_session_factory, prod_c
     assert r.status_code == 503, r.text
     assert r.headers.get("Retry-After")
     detail = r.json()["detail"]
-    assert "erneut" in detail and "locked" not in detail.lower()
+    # C-H372-04: einziger Schreibschritt zurueckgerollt -> «nicht gespeichert» belegt.
+    assert detail["reason_code"] == "DB_LOCK_CONTENTION_NOT_SAVED" and detail["retry_safe"] is True
+    assert "erneut" in detail["message"] and "locked" not in detail["message"].lower()
     with prod_session_factory() as s:
         assert s.query(Client).filter(Client.id == m["client_id"]).one().canton != "ZH"
 

@@ -23,6 +23,7 @@ from core.product_beta import format_equity_beta
 from core.fee_agreement import RUN_FEE_SOURCE_POLICY, agreement_record_sha256, run_fee_origin_evidence  # fee6d
 from core import sustainability_preference
 from core.reason_codes import DomainError, ReasonCode
+from core.customer_terms import SYSTEM_REVIEW_INPUTS_CHANGED_TEXT
 from models.mandates import Mandate
 from models.review import (
     ReviewTrigger, AdvisoryLog, ContractDocument,
@@ -175,7 +176,9 @@ from services.recommendation_release_gate import (
     require_signature_envelope,
 )
 from services.review_engine import (
+    SYSTEM_REVIEW_REFRESH_ATTEMPTS,
     ReviewAnchorDataError,
+    SystemReviewInputsChanged,
     _add_months,
     apply_system_review_refresh,
     prepare_system_review_refresh,
@@ -1256,19 +1259,34 @@ def refresh_system_triggers(
     # Trigger in einem kurzen Schritt schreiben. Vorher hielt der Refresh die
     # SQLite-Schreibsperre waehrend der ganzen Berechnung; ein Berater, der
     # in dieser Zeit speicherte, bekam 500 «database is locked».
-    try:
-        plan = prepare_system_review_refresh(
-            db, mandate, current_user.id, reference_data_ready=db.commit,
-        )
-    except ReviewAnchorDataError as exc:
-        # REVIEW-STATE-001: fail-closed statt eines stillen today()-Fallbacks
-        # bei beschaedigtem/mehrdeutigem Review-Anker.
-        db.rollback()
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    db.commit()  # Rechenphase schreibt nichts; beendet nur die Lesetransaktion
-    triggers = apply_system_review_refresh(db, mandate, plan)
-    db.commit()
-    return triggers
+    # C-H372-03 (Codex H-372): die Schreibphase vergleicht atomar, ob Eingaben
+    # und System-Trigger noch dem Stand vor der Berechnung entsprechen. Ist die
+    # Pruefung veraltet (z. B. juengerer Alarm, neues Ziel, neuer Review-
+    # Anker), wird nichts aufgeloest; sie wird verworfen und neu angefordert
+    # -- jede Runde mit neuer Transaktion und frischem Stand (idempotent).
+    for _attempt in range(SYSTEM_REVIEW_REFRESH_ATTEMPTS):
+        try:
+            plan = prepare_system_review_refresh(
+                db, mandate, current_user.id, reference_data_ready=db.commit,
+            )
+        except ReviewAnchorDataError as exc:
+            # REVIEW-STATE-001: fail-closed statt eines stillen today()-Fallbacks
+            # bei beschaedigtem/mehrdeutigem Review-Anker.
+            db.rollback()
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        db.commit()  # Rechenphase schreibt nichts; beendet nur die Lesetransaktion
+        try:
+            triggers = apply_system_review_refresh(db, mandate, plan)
+        except SystemReviewInputsChanged:
+            db.rollback()
+            continue
+        db.commit()
+        return triggers
+    raise DomainError(
+        ReasonCode.SYSTEM_REVIEW_INPUTS_CHANGED,
+        SYSTEM_REVIEW_INPUTS_CHANGED_TEXT,
+        http_status=409,
+    )
 
 
 @router.put("/mandates/{mandate_id}/triggers/{trigger_id}/resolve",
@@ -1368,6 +1386,8 @@ def resolve_trigger(
                 new_next_due_at if trigger.trigger_type == "Zeit" else trigger.next_due_at
             ),
             updated_at=now,
+            # C-H372-03: Massen-UPDATE umgeht das ORM-Ereignis; Generation hier selbst.
+            generation=ReviewTrigger.generation + 1,
         )
     )
     if result.rowcount != 1:

@@ -42,8 +42,25 @@ class ReviewTrigger(Base):
     resolved_by = Column(String, ForeignKey("users.id"))
     resolved_at = Column(String)
     previous_next_due_at = Column(String)
+    # R5 sqlock / C-H372-03 (Codex H-372): Generation des Triggers. Jede
+    # Aenderung ueber das ORM zaehlt sie in der Datenbank hoch
+    # (``_bump_review_trigger_generation``). Die Systempruefung merkt sich die
+    # Generation vor der Berechnung und schreibt nur, wenn sie in der kurzen
+    # Schreibtransaktion noch gilt -- eine aeltere Pruefung loest so nie einen
+    # juengeren Alarm auf, auch bei gleichem Zeitstempel.
+    generation = Column(Integer, nullable=False, default=0, server_default="0")
 
     mandate = relationship("Mandate", back_populates="review_triggers")
+
+
+@event.listens_for(ReviewTrigger, "before_update")
+def _bump_review_trigger_generation(_mapper, _connection, target) -> None:
+    """C-H372-03: jede ORM-Aenderung eines Triggers zaehlt die Generation in
+    der Datenbank hoch (``generation + 1`` im UPDATE, kein Lesen-Rechnen-
+    Schreiben). Der Endpunkt «Erledigen», das Intervall und die Systempruefung
+    laufen ueber das ORM. Der einzige Massen-UPDATE (``resolve_trigger``,
+    Compare-and-Set) setzt ``generation + 1`` selbst (Waechter im Test)."""
+    target.generation = ReviewTrigger.__table__.c.generation + 1
 
 
 class ContractDocument(Base):

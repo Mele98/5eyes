@@ -2796,6 +2796,8 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
             ('resolved_by', 'TEXT'),
             ('resolved_at', 'TEXT'),
             ('previous_next_due_at', 'TEXT'),
+            # R5 sqlock / C-H372-03: Generation je Trigger (Alembic d9e4b7a2c6f1).
+            ('generation', 'INTEGER', 0),
         ],
         # H-352 P2-3: Angabe «Ausschuettungen vollstaendig» (NULL = keine Angabe).
         'fund_nav_series': [

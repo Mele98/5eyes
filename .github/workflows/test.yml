@@ -957,6 +957,16 @@ jobs:
         # genau eine Version und ein passender Audit-Eintrag. -v -rA belegt jeden Fall.
         run: python -m pytest tests/test_postgres_h356_nav_import_race_live.py -v -rA
 
+      - name: Postgres Systempruefung zwei Firmen an einer Poolverbindung (Codex H-372)
+        working-directory: ares-backend
+        env:
+          POSTGRES_TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/ares_rls
+        # pool_size=1, FORCE RLS, Alembic head: Firma A erfasst die Eingangsversion,
+        # Zwischen-Commit, Schreibphase mit FOR UPDATE, Commit; veraltete Pruefung
+        # schreibt nichts. Firma B auf derselben Verbindung: Rollback. Danach leerer
+        # Kontext ohne sichtbare Zeile. -v -rA belegt den Lauf (kein Skip).
+        run: python -m pytest tests/test_postgres_r5_sqlock_two_firms_pool_live.py -v -rA
+
       - name: Pool-Timeout ohne zweites Warten beim Aufraeumen (E4-6)
         working-directory: ares-backend
         env:
