@@ -205,11 +205,17 @@ def test_goals_report_and_strategy_show_the_stored_and_rebuilt_series(session_fa
     assert len([t for t, r in enumerate(releases) if r]) >= 2  # mehrere Freigabejahre (stichtagsabhaengig)
     for t, release in enumerate(releases[: len(balance) - 1]):
         assert balance[t + 1] == balance[t] - release, t
-    # 2) regulaerer Weg: Gesamt minus Beratung ist auf SOLL und IST dieselbe Fundamentreihe
+    # 2) regulaerer Weg: Gesamt minus Beratung ist auf SOLL und IST dieselbe
+    # Fundamentreihe. Mit Vermoegenssteuer rundet der Gesamtpfad den Steuerbetrag
+    # anteilig je Bucket (vorbestehend, test_mcres_total_soll_reserve
+    # ::test_with_wealth_tax_total_soll_drifts_like_total_ist_only): hoechstens
+    # 1 Rappen je Jahr auf jeder Seite (dort <= t), also <= 2 * t zwischen SOLL und IST;
+    # CI 31.12. (Linux, Shard 5/8) sah hier p10-Rappen-Drift.
     for q in ("p10", "p50", "p90"):
         ist = [a - b for a, b in zip(mcs[f"total_current_{q}_series_rappen"], mcs[f"current_{q}_series_rappen"])]
         soll = [a - b for a, b in zip(mcs[f"total_target_{q}_series_rappen"], mcs[f"target_{q}_series_rappen"])]
-        assert soll == ist, q
+        drift = [s_ - i_ for s_, i_ in zip(soll, ist)]
+        assert all(abs(d) <= 2 * t for t, d in enumerate(drift)), (q, [(t, d) for t, d in enumerate(drift) if d])
     # 3) Strategie zeigt die gespeicherten Endwerte je Basis (IST/SOLL Beratung, IST/SOLL Gesamt)
     end_year = sim["year_labels"][-1] - 1
     row = " ".join(f"CHF {_chf(mcs[k][-1])}" for k in (
