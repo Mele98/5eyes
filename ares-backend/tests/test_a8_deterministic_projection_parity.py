@@ -18,6 +18,7 @@ Rang 1, CH-ZH 35 bps): siehe test_a4_a7_tax_on_scope_paths -- Ende 2035
 from __future__ import annotations
 
 import sys
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -39,6 +40,7 @@ from services.portfolio_engine_mc_simulation import (  # noqa: E402
     build_deterministic_projection,
 )
 from services.portfolio_engine_payload import _build_goal_analysis  # noqa: E402
+from services.valuation_clock import bound_valuation_date  # noqa: E402
 
 PREFS = {"transactionCostBps": 0, "rebalanceMode": "calendar"}
 
@@ -200,7 +202,19 @@ def test_without_expense_goals_and_tax_nothing_changes():
 # ---------------------------------------------------------------------------
 
 
+# int4d: fester Stichtag im Jahr der Projektion (start_year=2026). Vorher las
+# _build_goal_analysis den Zielhorizont ueber calendar_years_until von der Wanduhr:
+# ab dem 31.12.2026 ist der 31.12.2035 ein exakter Jahrestag (9 statt 10 Jahre),
+# der Test war ab diesem Tag rot (CI 52869966456, Shard 1).
+STICHTAG = date(2026, 10, 18)
+
+
 def _analysis(goals, *, contract=None, total_extra=None):
+    with bound_valuation_date(STICHTAG):
+        return _analysis_unbound(goals, contract=contract, total_extra=total_extra)
+
+
+def _analysis_unbound(goals, *, contract=None, total_extra=None):
     kwargs = _inputs(total_extra=total_extra)
     _simulation, scopes = build_deterministic_projection(
         **kwargs, goals=list(goals), goal_inflation_series_bps=[0] * HORIZON, wealth_tax_contract=contract,
