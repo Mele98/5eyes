@@ -177,8 +177,6 @@ from services.recommendation_release_gate import (
 from services.review_engine import (
     ReviewAnchorDataError,
     _add_months,
-    apply_system_review_refresh,
-    prepare_system_review_refresh,
     refresh_system_review_triggers,
 )
 from services.signature_artifact import CLIENT_SIGNATURE_REQUIRES_CLIENT_PRINCIPAL
@@ -1251,22 +1249,13 @@ def refresh_system_triggers(
     current_user: User = Depends(require_advisor)
 ):
     mandate = _get_mandate_or_404(mandate_id, db, current_user)
-    # R5 sqlock (PK-33): erst lesen und rechnen (Drift-/Zielanalyse, beim
-    # ersten Besuch bis ~50 s) OHNE offene Schreibtransaktion, dann die
-    # Trigger in einem kurzen Schritt schreiben. Vorher hielt der Refresh die
-    # SQLite-Schreibsperre waehrend der ganzen Berechnung; ein Berater, der
-    # in dieser Zeit speicherte, bekam 500 «database is locked».
     try:
-        plan = prepare_system_review_refresh(
-            db, mandate, current_user.id, reference_data_ready=db.commit,
-        )
+        triggers = refresh_system_review_triggers(db, mandate, current_user.id)
     except ReviewAnchorDataError as exc:
         # REVIEW-STATE-001: fail-closed statt eines stillen today()-Fallbacks
         # bei beschaedigtem/mehrdeutigem Review-Anker.
         db.rollback()
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    db.commit()  # Rechenphase schreibt nichts; beendet nur die Lesetransaktion
-    triggers = apply_system_review_refresh(db, mandate, plan)
     db.commit()
     return triggers
 
