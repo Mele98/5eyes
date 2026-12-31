@@ -899,6 +899,31 @@ def _total_strategy_base(financial_total_rappen: int, reserve_balance: list[int]
     return max(0, int(financial_total_rappen) - int(reserve_balance[0] if reserve_balance else 0))
 
 
+class TotalPathNotReconstructableError(ValueError):
+    """C-H376-02: typisierte Sperre des Rueckfallpfads ohne Fundament-Vertrag."""
+
+    code = "TOTAL_PATH_RESERVE_EXCEEDS_GROSS_TOTAL"
+
+
+def _legacy_total_target_start(total_rappen: int, liabilities_rappen: int, reserve_balance: list[int]) -> tuple[int, int]:
+    """C-H376-02 (Codex H-376): Rueckfallpfad ohne ``external_foundation_projection``.
+
+    SAA-Basis = Brutto-Gesamt minus Reserve; die Verbindlichkeit wird wie beim
+    IST getrennt als Defizit fortgefuehrt (``initial_deficit_rappen``). Vorher
+    wurde ``max(0, Gesamt - Schuld) - Reserve`` gekappt und danach die Reserve
+    addiert: die Reserve wirkte als Mindest-Nettovermoegen und ein Teil der
+    Schuld verschwand (1 Mio., Schuld 900'000, Reserve 200'000 -> SOLL 200'000
+    statt 100'000). Liegt die Reserve ueber dem Brutto-Gesamt, ist der Pfad
+    nicht rekonstruierbar -> typisierte Sperre statt Kappung."""
+    reserve = int(reserve_balance[0] if reserve_balance else 0)
+    base = int(total_rappen) - reserve
+    if base < 0:
+        raise TotalPathNotReconstructableError(
+            f"{TotalPathNotReconstructableError.code}: reserve {reserve} exceeds gross total {int(total_rappen)}"
+        )
+    return base, max(0, int(liabilities_rappen))
+
+
 def _external_reserve_account(
     advisory_summary: PortfolioSummary,
     target_total_rappen: int | None,
@@ -1070,15 +1095,15 @@ def build_deterministic_projection(
             _total_strategy_base(financial_summary.total_rappen, reserve_balance),
             _total_financial_target_weights(targets),
         )
-        total_current_deficit = 0
+        total_current_deficit = total_target_deficit = 0
     elif total_summary is not None:
         # Backwards compatibility for direct low-level callers that have
         # not supplied the position-derived foundation contract yet.
         total_current_start = total_summary.amounts_rappen
-        total_target_start = _target_bucket_values(
-            _total_strategy_base(int(total_summary.total_rappen) - total_liabilities_rappen, reserve_balance),
-            targets,
+        legacy_base, total_target_deficit = _legacy_total_target_start(  # C-H376-02
+            total_summary.total_rappen, total_liabilities_rappen, reserve_balance,
         )
+        total_target_start = _target_bucket_values(legacy_base, targets)
         total_current_deficit = total_liabilities_rappen
 
     def _paths(outflows: list[int] | None, scope_release: list[int], *, bands: bool = False) -> dict:
@@ -1147,7 +1172,8 @@ def build_deterministic_projection(
         total_target, _ = _simulate_bucket_path(
             start_values=total_target_start, returns_by_asset=returns, vols_by_asset=vols,
             cashflow_series_rappen=target_cashflows, carried_tax_rappen=target_tax_paid,
-            carried_fee_rappen=target_fee_paid, **common, **target_mode,
+            initial_deficit_rappen=total_target_deficit, carried_fee_rappen=target_fee_paid,
+            **common, **target_mode,
         )
         if external_foundation is not None:
             total_current = _combine_financial_and_foundation_series(
@@ -2720,10 +2746,10 @@ def _run_allocation_monte_carlo(
             foundation_liability_series = [0] * (horizon_years + 1)
             foundation_pledged_asset_series = [0] * (horizon_years + 1)
             total_financial_summary = total_summary
-            total_target_start = max(
-                0,
-                int(total_summary.total_rappen) - total_liabilities_rappen,
+            _legacy_base, legacy_target_deficit = _legacy_total_target_start(  # C-H376-02
+                total_summary.total_rappen, total_liabilities_rappen, reserve_balance,
             )
+            total_target_start = int(total_summary.total_rappen)  # Brutto; Schuld als Defizit
         # A1196-01: Reserve als Reservekonto wie im Beratungs-SOLL (siehe
         # _total_strategy_base); ``total_target_start`` bleibt die Finanzbasis.
         total_target_start_values = _target_bucket_values(
@@ -2837,7 +2863,8 @@ def _run_allocation_monte_carlo(
             total_current_deficit = (
                 0 if external_foundation is not None else total_liabilities_rappen
             )
-            total_target_deficit = 0
+            # C-H376-02: im Rueckfallpfad traegt auch der SOLL die Schuld getrennt.
+            total_target_deficit = 0 if external_foundation is not None else legacy_target_deficit
             total_current_by_year[0].append(
                 sum(total_current_values.values())
                 - total_current_deficit
