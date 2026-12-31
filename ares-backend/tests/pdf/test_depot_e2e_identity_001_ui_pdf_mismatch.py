@@ -258,7 +258,8 @@ def _render_pdf_text() -> str:
 def _pdf_has_ist_evidence(pdf_text: str) -> bool:
     return ("IST vs" in pdf_text) or ("Ist-Wert" in pdf_text) or (
         "Drift-Tabelle" in pdf_text
-    ) or ("Ihr heutiges Depot" in pdf_text and "Anteil heute" in pdf_text)
+    ) or ("Ihr heutiges Depot" in pdf_text and ("Anteil heute" in pdf_text
+                                                 or "IST (Depot)" in pdf_text))  # W4h4 A1188-01: Spaltenkopf
 
 
 def _bound_data() -> DepotCheckData:

@@ -739,7 +739,8 @@ def test_advisory_report_keeps_the_strategy_quotes_on_every_page(session_factory
     for key, label in labels.items():
         soll = re.search(re.escape(label) + r" IST [\d.]+ % SOLL ([\d.]+ %) ([+-]?[\d.]+ Pp)", sec8)
         assert soll, (label, sec8)
-        zielquote = re.search(re.escape(label) + r" ([\d.]+ %) [\d.]+ % – [\d.]+ %", sec13)
+        # W4h4 (A1188-10): Bandbreite in einer Schreibweise («5.0–20.0 %», Punktband «2.6 %»).
+        zielquote = re.search(re.escape(label) + r" ([\d.]+ %) (?:[\d.]+–)?[\d.]+\s%", sec13)
         assert zielquote and soll.group(1) == zielquote.group(1), (label, soll.group(1), zielquote)
     assert "SOLL 2.6 %" in sec8 and "+7.4 Pp" in sec8 and "SOLL 5.4 %" not in sec8 and "SOLL 72.4 %" not in sec8
     assert not re.search(r"[+-]\d+\.\d %", sec8.split("EINORDNUNG")[0]), sec8
