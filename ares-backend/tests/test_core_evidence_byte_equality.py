@@ -599,6 +599,10 @@ SITES: dict[tuple[str, str], tuple[tuple[str, str | None], ...]] = {
     # Definitions-Hash des Fragebogens: sortiert, kompakt, UTF-8 = v1 (eigene
     # json.dumps-Zeile, weil das Blatt core.evidence nicht importieren darf).
     ("core/sustainability_preference.py", "definition_hash"): ((J, SCHEME_V1),),
+    # PK-33: Pruefwert des Inhalts einer Mandats-Gebuehrenvereinbarung
+    # (sortiert, kompakt, ASCII = v1-ascii; eigene json.dumps-Zeile, weil das
+    # Blatt core.fee_agreement core.evidence nicht importieren darf).
+    ("core/fee_agreement.py", "mandate_agreement_content_sha256"): ((J, SCHEME_V1_ASCII),),
     # EXE-P (H-187): Pruefwert der Vorlagewerte fuer das TEST-Referenzpaket des
     # Packaging-Smokes (sortiert, kompakt, ASCII = v1-ascii; eigene json.dumps-
     # Zeile, keine neue Modulkante zu core.evidence).

@@ -471,6 +471,10 @@
    "get_current_user",
    "require_advisor"
   ],
+  "GET /mandate-fee-agreements/terms": [
+   "get_current_user",
+   "require_fee_agreement_reader"
+  ],
   "GET /mandates/{mandate_id}": [
    "get_current_user"
   ],
@@ -532,6 +536,14 @@
   ],
   "GET /mandates/{mandate_id}/external-holdings": [
    "get_current_user"
+  ],
+  "GET /mandates/{mandate_id}/fee-agreements": [
+   "get_current_user",
+   "require_fee_agreement_reader"
+  ],
+  "GET /mandates/{mandate_id}/fee-agreements/{agreement_id}": [
+   "get_current_user",
+   "require_fee_agreement_reader"
   ],
   "GET /mandates/{mandate_id}/financial-coverage-attestation": [
    "get_current_user"
@@ -1216,6 +1228,22 @@
   "POST /mandates/{mandate_id}/documents/{doc_id}/sign": [
    "get_current_user",
    "require_advisor"
+  ],
+  "POST /mandates/{mandate_id}/fee-agreements": [
+   "get_current_user",
+   "require_fee_agreement_writer"
+  ],
+  "POST /mandates/{mandate_id}/fee-agreements/{agreement_id}/approve": [
+   "get_current_user",
+   "require_fee_agreement_writer"
+  ],
+  "POST /mandates/{mandate_id}/fee-agreements/{agreement_id}/reject": [
+   "get_current_user",
+   "require_fee_agreement_writer"
+  ],
+  "POST /mandates/{mandate_id}/fee-agreements/{agreement_id}/withdraw": [
+   "get_current_user",
+   "require_fee_agreement_writer"
   ],
   "POST /mandates/{mandate_id}/financial-coverage-attestations": [
    "get_current_user",

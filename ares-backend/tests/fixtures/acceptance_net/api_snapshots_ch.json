@@ -491,7 +491,7 @@
   "status": 200
  },
  "privacy.subject_request.export": {
-  "sha256": "232c9e83556ae53fada39493c7858c943d63e67f12335b10fa136d8845fc8814",
+  "sha256": "4ae03df277b7c79e82f389d336aa544849f250e820352033c37d06b3558edd45",
   "shape": {
    "decision": "str",
    "export": {
@@ -544,6 +544,7 @@
      "kyc_confirmation_approvals": "int",
      "kyc_confirmation_rejections": "int",
      "kyc_confirmations": "int",
+     "mandate_fee_agreements": "int",
      "mandate_report_note_versions": "int",
      "mandate_report_notes": "int",
      "mandates": "int",
@@ -614,6 +615,7 @@
      "kyc_confirmation_approvals": "str",
      "kyc_confirmation_rejections": "str",
      "kyc_confirmations": "str",
+     "mandate_fee_agreements": "str",
      "mandate_report_note_versions": "str",
      "mandate_report_notes": "str",
      "mandates": "str",
@@ -910,6 +912,9 @@
       "list_of": []
      },
      "kyc_confirmations": {
+      "list_of": []
+     },
+     "mandate_fee_agreements": {
       "list_of": []
      },
      "mandate_report_note_versions": {

@@ -96,20 +96,33 @@ def _one(db: Session, user: User, mandate: Mandate, agreement_id: str) -> dict:
     return mfa.agreement_out(record, user, by_id, mfa.user_names(db, [record]))
 
 
-@router.get("/mandate-fee-agreements/terms", summary="Texte der Maske (eine Quelle: customer_terms)")
-def terms(user: User = Depends(get_current_user)) -> dict:
+def require_fee_agreement_reader(user: User = Depends(get_current_user)) -> User:
+    """Rollen-Dependency (H-180-Inventar): lesen Admin, Beratung, Nur-Lesen;
+    die Plattformrolle nie (MFA_PLATFORM_ROLE)."""
     mfa.assert_reader(user)
+    return user
+
+
+def require_fee_agreement_writer(user: User = Depends(get_current_user)) -> User:
+    """Rollen-Dependency (H-180-Inventar): schreiben nur Admin und Beratung;
+    wer freigeben darf (Firmen-Admin, zweite Person), prueft der Dienst."""
+    mfa.assert_writer(user)
+    return user
+
+
+@router.get("/mandate-fee-agreements/terms", summary="Texte der Maske (eine Quelle: customer_terms)")
+def terms(user: User = Depends(require_fee_agreement_reader)) -> dict:
     return mfa.terms_out()
 
 
 @router.get("/mandates/{mandate_id}/fee-agreements", summary="Fassungen der Gebührenvereinbarung des Mandats")
-def list_agreements(mandate_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
+def list_agreements(mandate_id: str, user: User = Depends(require_fee_agreement_reader), db: Session = Depends(get_db)) -> dict:
     return mfa.list_out(db, user, _mandate(mandate_id, db, user))
 
 
 @router.post("/mandates/{mandate_id}/fee-agreements", status_code=201, openapi_extra=_CREATE_BODY,
              summary="Neue Fassung erfassen (wartet auf die Vier-Augen-Freigabe)")
-async def create_agreement(mandate_id: str, request: Request, user: User = Depends(get_current_user),
+async def create_agreement(mandate_id: str, request: Request, user: User = Depends(require_fee_agreement_writer),
                            db: Session = Depends(get_db)) -> dict:
     mandate = _mandate(mandate_id, db, user)
     data = await _bounded_json(request)
@@ -119,14 +132,14 @@ async def create_agreement(mandate_id: str, request: Request, user: User = Depen
 
 
 @router.get("/mandates/{mandate_id}/fee-agreements/{agreement_id}", summary="Eine Fassung")
-def read_agreement(mandate_id: str, agreement_id: str, user: User = Depends(get_current_user),
+def read_agreement(mandate_id: str, agreement_id: str, user: User = Depends(require_fee_agreement_reader),
                    db: Session = Depends(get_db)) -> dict:
     return _one(db, user, _mandate(mandate_id, db, user), agreement_id)
 
 
 @router.post("/mandates/{mandate_id}/fee-agreements/{agreement_id}/approve",
              summary="Freigeben (Firmen-Admin, zweite Person)")
-def approve_agreement(mandate_id: str, agreement_id: str, user: User = Depends(get_current_user),
+def approve_agreement(mandate_id: str, agreement_id: str, user: User = Depends(require_fee_agreement_writer),
                       db: Session = Depends(get_db)) -> dict:
     mandate = _mandate(mandate_id, db, user)
     mfa.approve_agreement(db, user, mandate, agreement_id)
@@ -137,7 +150,7 @@ def approve_agreement(mandate_id: str, agreement_id: str, user: User = Depends(g
 @router.post("/mandates/{mandate_id}/fee-agreements/{agreement_id}/reject", openapi_extra=_REJECT_BODY,
              summary="Ablehnen (Firmen-Admin, zweite Person, mit Begründung)")
 async def reject_agreement(mandate_id: str, agreement_id: str, request: Request,
-                           user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
+                           user: User = Depends(require_fee_agreement_writer), db: Session = Depends(get_db)) -> dict:
     mandate = _mandate(mandate_id, db, user)
     data = await _bounded_json(request)
     if not isinstance(data, dict) or set(data) - {"reason"}:
@@ -149,7 +162,7 @@ async def reject_agreement(mandate_id: str, agreement_id: str, request: Request,
 
 @router.post("/mandates/{mandate_id}/fee-agreements/{agreement_id}/withdraw",
              summary="Offene Fassung zurückziehen")
-def withdraw_agreement(mandate_id: str, agreement_id: str, user: User = Depends(get_current_user),
+def withdraw_agreement(mandate_id: str, agreement_id: str, user: User = Depends(require_fee_agreement_writer),
                        db: Session = Depends(get_db)) -> dict:
     mandate = _mandate(mandate_id, db, user)
     mfa.withdraw_agreement(db, user, mandate, agreement_id)

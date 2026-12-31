@@ -30,6 +30,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from core import customer_terms as ct
+from core.db_integrity import raise_if_check_violation
 from core.fee_agreement import (
     FEE_FIELDS,
     MANDATE_AGREEMENT_APPROVED,
@@ -343,7 +344,7 @@ def check_validity(fields: Mapping[str, Any], records: list[dict], *, superseded
 # --- Schreiben -----------------------------------------------------------------
 
 
-def _assert_writer(user: User) -> None:
+def assert_writer(user: User) -> None:
     if user.role == "super_admin":
         raise MandateFeeAgreementError(403, "MFA_PLATFORM_ROLE")
     if user.role not in WRITE_ROLES:
@@ -374,7 +375,7 @@ def check_vat_treatment(db: Session, mandate: Mandate, treatment: str) -> None:
 
 def create_agreement(db: Session, user: User, mandate: Mandate, data: Any) -> MandateFeeAgreement:
     """Neue Fassung erfassen (Stand ``pending_approval``)."""
-    _assert_writer(user)
+    assert_writer(user)
     currency = str(getattr(mandate, "base_currency", None) or "CHF").strip().upper() or "CHF"
     fields = parse_agreement_input(data, currency=currency, on_day=today())
     records = mandate_fee_agreement_records(db, mandate.id)
@@ -402,8 +403,9 @@ def create_agreement(db: Session, user: User, mandate: Mandate, data: Any) -> Ma
     db.add(row)
     try:
         db.flush()
-    except IntegrityError:
+    except IntegrityError as exc:
         db.rollback()
+        raise_if_check_violation(exc)
         # Gleichzeitige Erfassung (gleiche Fassungsnummer): die andere hat gewonnen.
         raise MandateFeeAgreementError(409, "MFA_PENDING_EXISTS", version=row.version) from None
     _audit(db, user, row, "CREATE", f"version={row.version};sha={row.content_sha256}")
