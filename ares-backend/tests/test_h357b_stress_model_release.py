@@ -185,7 +185,7 @@ def test_a_missing_reference_year_makes_the_model_unavailable(tmp_path):
     from services.market_data.stress_bond_model import _evaluate
     index = {y: v for y, v in SBI.items() if y != 2016}
     model, error = _evaluate(_copy(tmp_path), index_bps=index.get)
-    assert model is None and error == "Modellpaket: Kalibrierungsjahr 2016 ohne veroeffentlichten Indexwert"
+    assert model is None and error == "Modellpaket: Kalibrierungsjahr 2016 ohne veröffentlichten Indexwert"
 
 
 def test_a_missing_calibration_window_makes_the_model_unavailable(tmp_path):
@@ -238,7 +238,7 @@ def test_every_category_has_exactly_one_versioned_source_series(tmp_path):
     model, error = _evaluate(_copy(tmp_path, lambda p: p["source"]["series"].pop()))
     assert model is None and error == "Modellpaket: Quellreihen passen nicht zu den Kategorien"
     model, error = _evaluate(_copy(tmp_path, lambda p: p["source"].update(retrieved="30.12.2026")))
-    assert model is None and error == "Modellpaket: Abrufdatum der Quelle ungueltig"
+    assert model is None and error == "Modellpaket: Abrufdatum der Quelle ungültig"
 
 
 def test_duplicate_window_is_rejected(tmp_path):
@@ -401,13 +401,17 @@ def test_admin_route_is_read_only_and_installation_scoped():
 
 def test_admin_panel_renders_only_text_from_the_server():
     from tests.monolith_source import read_monolith_bundle
+    front = BACKEND.parent / "ares-desktop" / "frontend"
     html = read_monolith_bundle()
-    js = (BACKEND.parent / "ares-desktop" / "frontend" / "ares-main-12.js").read_text(encoding="utf-8")
-    assert 'id="admin-mdata-stress-model"' in html
-    body = js[js.index("function renderStressModelStatus("):js.index("function renderMarketDataStatus(status)")]
-    assert "innerHTML" not in body and "textContent" in body
-    assert "renderStressModelStatus(await API.get('/admin/stress-model'))" in js
-
+    js = (front / "admin-stress-model.js").read_text(encoding="utf-8")
+    # eigenes Modul, im Monolithen nur die Einbindung (Groessenbudget)
+    assert html.count('<script src="./admin-stress-model.js"></script>') == 1
+    assert "admin-mdata-stress-model" not in html and "/admin/stress-model" not in html
+    assert '"frontend/admin-stress-model.js"' in (BACKEND.parent / "ares-desktop" / "package.json").read_text(encoding="utf-8")
+    assert "innerHTML" not in js and "textContent" in js
+    assert "value.id = 'admin-mdata-stress-model'" in js
+    assert "API.get('/admin/stress-model')" in js
+    assert "window.loadMarketDataStatus = hooked" in js and "original.apply(this, arguments)" in js
 
 def test_optimizer_panel_has_the_same_gate():
     import numpy as np
