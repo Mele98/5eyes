@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import Mapping, Sequence
 
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
@@ -213,11 +214,15 @@ def make_sollist_kennzahlen_table(
 
     page_width, _ = PAGE_SIZE
     table_width = page_width - 24 * mm
+    # C-H376-03 G5: die Tabelle darf umbrechen, wiederholt dann den Kopf und
+    # laesst die drei Kennzahlzeilen beisammen (keine verwaiste Einzelzeile).
     table = Table(
         rows,
         colWidths=[table_width * 0.46, table_width * 0.27, table_width * 0.27],
+        repeatRows=1,
     )
     table.setStyle(TableStyle([
+        ("NOSPLIT", (0, len(rows) - 3), (-1, len(rows) - 1)),
         ("FONTNAME", (0, 0), (-1, 0), FONT_BOLD),
         ("FONTSIZE", (0, 0), (-1, 0), FONT_SIZE_TABLE_HEADER),
         ("FONTSIZE", (0, 1), (-1, -1), FONT_SIZE_TABLE),
@@ -247,12 +252,18 @@ def make_sollist_kennzahlen_table(
     # Definition der Finanzierungsluecke (statt «Werte unter null ...»).
     notes = [f"{side}: {note}" for side, note in (("SOLL-Strategie", target_depletion_note),
                                                   ("IST-Portfolio", current_depletion_note)) if note]
-    hint = ("; ".join(notes) + " (mittlerer Verlauf). " if notes else "") + (
-        FUNDING_GAP_DEFINITION_TEXT + " " + FUNDING_GAP_SCENARIO_NOTE + " " if has_gap else "") + (
-        "Rendite, maximaler Verlust und Sharpe-Ratio sind bei aufgebrauchtem Vermögen "
-        "nicht aussagekräftig." if (target_depleted or current_depleted) else ""
-    )
-    return [table, rate_note, Paragraph(f'<font color="#7c2d12">{_esc(hint)}</font>', cell_style)]
+    # C-H376-03 G5: Hinweise gegliedert (je Absatz ein Gedanke) statt Textwand.
+    hints = [
+        ("; ".join(notes) + " (mittlerer Verlauf)." if notes else "")
+        + (" Rendite, maximaler Verlust und Sharpe-Ratio sind bei aufgebrauchtem Vermögen "
+           "nicht aussagekräftig." if (target_depleted or current_depleted) else ""),
+        FUNDING_GAP_DEFINITION_TEXT if has_gap else "",
+        FUNDING_GAP_SCENARIO_NOTE if has_gap else "",
+    ]
+    hint_style = ParagraphStyle("SollIstHint", parent=cell_style, fontSize=9, leading=11.5, spaceBefore=3)  # >= 9 pt
+    return [table, rate_note] + [
+        Paragraph(f'<font color="#7c2d12">{_esc(hint.strip())}</font>', hint_style) for hint in hints if hint.strip()
+    ]
 
 
 def make_sollist_goal_comparison_table(

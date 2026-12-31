@@ -369,3 +369,25 @@ def test_strategy_pdf_passes_the_counters_through():
     assert 'target_negative_end_paths=getattr(data, "target_negative_end_paths", None)' in src
     router = (BACKEND / "routers" / "pdf_reports.py").read_text(encoding="utf-8")
     assert '_optional_count(mc, "target_negative_end_paths")' in router and "mc_simulations=mc_simulations" in router
+
+
+def test_g5_table_repeats_its_head_and_hints_are_separate_9pt_paragraphs():
+    """G5 (Bild 31.12.): die Sharpe-Zeile stand allein ohne Kopf auf der Folgeseite
+    und die Hinweise waren ein 8-pt-Textblock."""
+    from services.pdf.components.sollist_vergleich import make_sollist_kennzahlen_table
+
+    flow = make_sollist_kennzahlen_table(
+        target_median_end_rappen=-523723552, target_p90_end_rappen=874679376, target_p10_end_rappen=-767148465,
+        current_median_end_rappen=-610844790, current_p90_end_rappen=468816223, current_p10_end_rappen=-773544913,
+        target_cagr_bps=492, current_cagr_bps=416, target_volatility_1y_bps=1188, current_volatility_1y_bps=806,
+        risk_free_bps=80, end_year_label="2071", target_depletion_note="Vermögen aufgebraucht bis Ende 2051",
+        current_depletion_note=None, target_negative_end_paths=3, current_negative_end_paths=2, simulations=10,
+    )
+    table = flow[0]
+    assert table.repeatRows == 1
+    rows = len(table._cellvalues)
+    assert ("NOSPLIT", (0, rows - 3), (-1, rows - 1)) in [tuple(c[:3]) for c in table._spanCmds + table._nosplitCmds]
+    hints = flow[2:]
+    texts = [p.getPlainText() for p in hints]
+    assert len(hints) == 3 and texts[1] == T.FUNDING_GAP_DEFINITION_TEXT and texts[2] == T.FUNDING_GAP_SCENARIO_NOTE
+    assert all(p.style.fontSize >= 9 for p in hints)
