@@ -665,7 +665,10 @@ TEMPLATE_TEXT_PINS = {
     # pk69d (#1182, Version weiterhin unveroeffentlicht): nur der Aufruf des
     # Unterschriftsblocks (append_signature_block bindet ihn an den letzten Absatz);
     # Wortlaut unveraendert. Aus dem Tree neu berechnet.
-    "ARES-KI-FIDLEG-6": "dcedd175e79842857cb5d56124d467315b15f9e687f44b4f3617e211670a4159",
+    # pk69e (A1182b P3-2, #1182, Version weiterhin unveroeffentlicht): VV-Dienstleistungstext
+    # vorvertraglich ohne «vereinbart» («das ihm anvertraute Vermögen … im Rahmen der
+    # Anlagestrategie, die Sie mit ihm festlegen»). Aus dem Tree neu berechnet.
+    "ARES-KI-FIDLEG-6": "d1de16911cb38343fe22950bcb15053d3a20cf08469ab53ac8f4cd900c56136b",
 }
 
 

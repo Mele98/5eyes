@@ -48,10 +48,17 @@ class PDFContext:
     # (services/pdf/components/static_texts.py::disclaimer_paragraphs).
     mandate_type: str | None = None
     jurisdiction: str | None = None
-    # pk69c: Vertragsabschluss dieses Mandats belegt
-    # (recommendation_release_gate.contract_concluded_at); nur dann nennen die
-    # Rechtlichen Hinweise einen vereinbarten Auftrag. Vorgabe: nicht belegt.
+    # pk69c/pk69e (A1182b P1-1): Vertragsabschluss dieses Mandats belegt, d. h.
+    # der KUNDE hat einen nicht geloeschten Vertrag unterschrieben
+    # (recommendation_release_gate.contract_concluded_for); nur dann nennen die
+    # Texte einen Auftrag, die Haftung nach Vertrag und «Ihr Vertrag».
+    # Vorgabe: nicht belegt.
     contract_concluded: bool = False
+    # pk69e (A1182b P1-1): der Kunde hat genau diese Strategiefassung (Soll-
+    # Allokation und versiegelter Entscheid des Laufs) unterschrieben
+    # (recommendation_release_gate.strategy_agreed_for). Nur dann «vereinbarte
+    # Strategie/Bandbreiten»; gelesen wird ``strategy_wording_agreed``.
+    strategy_agreed: bool = False
     # C-890-01 Nachtrag 4 (N-897-12): "vorvertrag" fuer kundenwirksame Berichte
     # ohne jede KYC-Bestaetigung (Entwurf vor Vertragsabschluss), sonst "none".
     watermark_mode: str = "none"
@@ -63,6 +70,13 @@ class PDFContext:
     # Beratungsentscheids fuer den Fuss jedes Kunden-PDFs; None = kein solcher
     # Entscheid gebunden (Entwurf oder Dokument ohne Entscheid).
     decision_ref: Mapping[str, str] | None = None
+
+    @property
+    def strategy_wording_agreed(self) -> bool:
+        """pk69e: «vereinbart» fuer Strategie und Bandbreiten nur mit Vertrag,
+        unterschriebener Fassung und als finale Fassung (ein Entwurf oder eine
+        Ansicht ist nie die unterschriebene Fassung; fail-closed)."""
+        return bool(self.strategy_agreed and self.contract_concluded and self.watermark_mode == "none")
 
 
 # E2E2-03: Verzehr-Hinweis fuer die Kunden-PDFs (pure Funktion, eine Quelle:
@@ -293,6 +307,9 @@ class AnlagestrategieData:
 
     # ---- Cashflows + Goals (Seite 12 der Vorlage) ----
     cashflow_events: list = field(default_factory=list)
+    # pk69e (A1182b P2-5): Abfluesse (z. B. Lebenshaltung) aus derselben Quelle
+    # wie die Projektion -- vorher fehlten sie und die Seite sagte «nichts erfasst».
+    cashflow_outflows: list = field(default_factory=list)
     """Liste von Cashflow-Events mit name, recurrence, start_label,
     amount_rappen."""
     goals_list: list = field(default_factory=list)

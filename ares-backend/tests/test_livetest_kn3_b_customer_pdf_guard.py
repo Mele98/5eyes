@@ -459,13 +459,24 @@ def _pdf_fonts(data: bytes) -> set[str]:
     return {name for name in names if name}
 
 
+#: pk69e (A1182b P2-2): Schluesselzusatz des zweiten Durchgangs.
+SECOND_PASS = "@2"
+
+
 def _render_all(api, mid):
+    """Jedes Kunden-PDF zweimal: der zweite Durchgang laeuft, nachdem alle
+    anderen (auch der Kostenausweis) einmal abgerufen wurden -- erst dann
+    tragen z. B. Protokoll und Beratungsbericht die Zeilen, die vom Abruf
+    anderer Dokumente abhaengen (A1182b P2-2: «Kostenausweis ex ante» mit
+    Pruefwert und ISO-Zeit erschien nur so). Beide Durchgaenge laufen durch
+    alle Waechter (Schluessel ``name`` und ``name@2``)."""
     results = {}
-    for name in CUSTOMER_PDFS:
-        status, data = api("GET", f"/mandates/{mid}/reports/{name}.pdf", raw=True)
-        results[name] = (status, _pdf_text(data) if status == 200 else data.decode("utf-8", "replace"))
-        if status == 200:
-            _EMBEDDED_FONTS.setdefault(name, set()).update(_pdf_fonts(data))
+    for suffix in ("", SECOND_PASS):
+        for name in CUSTOMER_PDFS:
+            status, data = api("GET", f"/mandates/{mid}/reports/{name}.pdf", raw=True)
+            results[name + suffix] = (status, _pdf_text(data) if status == 200 else data.decode("utf-8", "replace"))
+            if status == 200:
+                _EMBEDDED_FONTS.setdefault(name, set()).update(_pdf_fonts(data))
     return results
 
 
@@ -667,7 +678,7 @@ def test_header_brand_is_the_firm_never_the_advisor(rendered_all):
     # Jedes Kunden-PDF mit Firmenkopf zeigt den Firmennamen aus den Firmenangaben
     # (der Advisory-Report fuehrt keine Firmenzeile, nur "Berater/Beraterin").
     missing = {name for name, text in texts.items()
-               if name[1] != "advisory-report" and COMPANY.upper() not in text.upper()}
+               if name[1].removesuffix(SECOND_PASS) != "advisory-report" and COMPANY.upper() not in text.upper()}
     assert not missing, missing
 
 
@@ -775,7 +786,7 @@ _SHORT_REFERENCE = re.compile(
 def technical_hits(name: str, text: str) -> list[str]:
     flat = _SHORT_REFERENCE.sub(lambda m: m.group(1) + " <Kurzreferenz>", " ".join(text.split()))
     return [hit for hit in (m.group(0) for m in _TECHNICAL.finditer(flat))
-            if (name, hit) not in TECHNICAL_ALLOWLIST]
+            if (name.removesuffix(SECOND_PASS), hit) not in TECHNICAL_ALLOWLIST]
 
 
 def test_no_forbidden_customer_patterns_in_live_pdfs(rendered_all):
@@ -934,7 +945,7 @@ def test_sections_19_and_27_never_contradict_in_live_cases(rendered_all):
 
     offenders = {}
     for (case, name), text in _texts(rendered_all).items():
-        if name != "advisory-report":
+        if name.removesuffix(SECOND_PASS) != "advisory-report":
             continue
         found = suitability_contradictions(" ".join(text.split()))
         if found:
@@ -1092,3 +1103,20 @@ def test_mono_and_english_detectors_positive_and_negative_controls():
     assert not _MONO_FONT.search("AAAAAA+Inter-Regular-tnum")
     assert _ENGLISH_TITLE.findall("Ares Advisory Report · Disclaimer") == ["Advisory", "Report", "Disclaimer"]
     assert _ENGLISH_TITLE.findall("Ares Beratungsbericht · Rechtliche Hinweise · Asset Allocation") == []
+
+
+def test_second_pass_renders_and_protocol_lines_are_customer_language(rendered_all):
+    """pk69e (A1182b P2-2): der zweite Durchgang (nach dem Kostenausweis) laeuft
+    durch dieselben Waechter; die Protokollzeile zum Kostenausweis traegt das
+    Datum TT.MM.JJJJ und keinen Pruefwert (vorher Hash-Auszug und ISO-Zeit)."""
+    import re as _re
+
+    second = {key: value for key, value in rendered_all.items() if key[1].endswith(SECOND_PASS)}
+    assert len(second) == len(rendered_all) // 2, sorted(second)[:5]
+    protocol = " ".join(_texts(rendered_all)[("verzehr", "protokoll" + SECOND_PASS)].split())
+    line = _re.search(r"Kostenausweis ex ante vom (\S+)", protocol)
+    assert line and _re.fullmatch(r"\d{2}\.\d{2}\.\d{4}\.", line.group(1)), protocol[-1500:]
+    assert not _re.search(r"\d{4}-\d{2}-\d{2}T\d", protocol), protocol[-1500:]
+    from tests.customer_pdf_forbidden_patterns import forbidden_hits
+
+    assert forbidden_hits(protocol) == [], forbidden_hits(protocol)

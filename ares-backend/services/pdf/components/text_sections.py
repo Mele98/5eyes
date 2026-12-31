@@ -46,6 +46,7 @@ def make_investitionsansatz_section(
     objective_label: str | None = None,
     objective_mode: str | None = None,
     contract_concluded: bool = False,
+    strategy_agreed: bool = False,
 ) -> list:
     # N-894-15: Referenzwaehrung aus dem Mandat (Dokument reicht ctx.base_currency).
     # H-327: Kostenbasis wie der Glossar, Herleitung wie gespeichert.
@@ -57,6 +58,7 @@ def make_investitionsansatz_section(
             fee_origin=fee_origin, optimization_state=optimization_state,
             objective_label=objective_label, objective_mode=objective_mode,
             contract_concluded=contract_concluded,  # pk69d
+            strategy_agreed=strategy_agreed,  # pk69e
         ),
     )
 
@@ -91,11 +93,12 @@ def make_anlageuniversum_section(currency: str | None = None) -> list:
 
 
 def make_zusammenfassung_section(mandate_type: str | None = None, *,
-                                contract_concluded: bool = False) -> list:
+                                contract_concluded: bool = False,
+                                strategy_agreed: bool = False) -> list:
     # PK-01: dritter Absatz (Sub-Anlageklassen) je Mandatstyp; ohne Angabe neutral.
     # pk69c: «im Rahmen des …auftrags» nur mit Vertragsnachweis des Mandats.
     return _make_text_section(ZUSAMMENFASSUNG_TITLE, zusammenfassung_paragraphs(
-        mandate_type, contract_concluded=contract_concluded))
+        mandate_type, contract_concluded=contract_concluded, strategy_agreed=strategy_agreed))
 
 
 def make_kennzahlen_erlaeuterungen_section(
@@ -125,6 +128,7 @@ def make_kennzahlen_erlaeuterungen_section(
 def make_disclaimer_section(
     mandate_type: str | None = None, jurisdiction: str | None = None,
     *, document: str = DOCUMENT_STRATEGY, contract_concluded: bool = False,
+    strategy_agreed: bool = False,
 ) -> list:
     """H7 C-3: Disclaimer je Mandatstyp und Jurisdiktion (ohne Angaben:
     neutraler CH-Standard ``DISCLAIMER_TEXT``); H-327: je Dokument."""
@@ -133,7 +137,8 @@ def make_disclaimer_section(
         paragraphs = DISCLAIMER_TEXT
     else:
         paragraphs = disclaimer_paragraphs(mandate_type, jurisdiction, document=document,
-                                           contract_concluded=contract_concluded)
+                                           contract_concluded=contract_concluded,
+                                           strategy_agreed=strategy_agreed)
     return _make_text_section(DISCLAIMER_TITLE, paragraphs, small=True)
 
 

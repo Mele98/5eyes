@@ -55,6 +55,8 @@ from core.customer_terms import (
     READONLY_VIEW_MODE,
     cost_display_amounts,
     normalize_mode,
+    protocol_cost_disclosure_line,
+    protocol_suitability_warning_line,
     swiss_date_text,
 )
 from services.document_archive import (
@@ -69,7 +71,8 @@ from services.portfolio_engine_payload import ESG_CUSTOMER_CLAIM_LABELS, run_ter
 from services.depot_check import fixed_reserve_notes, wealth_basis_breakdown
 from services.portfolio_data_release_gate import holdings_age_note, mark_stale_external_values
 from services.recommendation_release_gate import (
-    contract_concluded_at,
+    contract_concluded_for,
+    strategy_agreed_for,
     firm_display_name,
     assert_run_evidence as _assert_run_evidence,
     assert_sustainability_preference_floor as _assert_floor,
@@ -240,6 +243,16 @@ def _build_pdf_context(mandate: Mandate, current_user: User, db: Session, *,
     # Beratername (der erscheint als eigene Berater-Zeile bzw. als Autor).
     advisor_org = firm_display_name(db, mandate)
     base_currency = str(getattr(mandate, "base_currency", "CHF") or "CHF").upper()
+    # N-925R-02: Dokumente ohne Allokation (Risikoprofil, Vertrag,
+    # Kundeninformation) tragen keinen Entscheid-Fuss.
+    decision = None if allocation_free else _channel_decision(db, mandate, refresh=True)
+    # pk69e (A1182b P1-1): Vertrag nur mit Kundenunterschrift auf dem Vertrag;
+    # «vereinbarte Strategie» zusaetzlich nur fuer die unterschriebene Fassung
+    # dieses Laufs (versiegelter Entscheid, Soll-Allokation).
+    concluded = bool(contract_concluded_for(db, str(mandate.id)))
+    agreed = bool(concluded and decision is not None and decision.ok and strategy_agreed_for(
+        db, str(mandate.id), target_allocation_id=decision.target_allocation_id,
+        envelope_hash=decision.envelope_hash))
     return PDFContext(
         mandate_name=mandate_name,
         advisor_name=advisor_name,
@@ -250,8 +263,8 @@ def _build_pdf_context(mandate: Mandate, current_user: User, db: Session, *,
         base_currency=base_currency,
         mandate_type=getattr(mandate, "mandate_type", None),
         jurisdiction=resolve_pdf_jurisdiction(mandate),
-        # pk69c: Vertragswortlaut der Rechtlichen Hinweise nur mit Nachweis.
-        contract_concluded=bool(contract_concluded_at(db, str(mandate.id))),
+        contract_concluded=concluded,
+        strategy_agreed=agreed,
         # N-897-12: ohne jede KYC-Bestaetigung als Entwurf vor Vertragsabschluss.
         # ROL-b: Abruf durch "Lesend" -> Ansicht (Vorrang).
         watermark_mode=(READONLY_VIEW_MODE if view_only
@@ -259,11 +272,8 @@ def _build_pdf_context(mandate: Mandate, current_user: User, db: Session, *,
         # H-193 Fixrunde 1 (N-939-05): die Ansicht verdeckt den Grund nicht.
         view_reason=("vorvertrag" if view_only and pre_contract_draft else None),
         # CCX P5: Pruefnummer des auslieferbaren, versiegelten Entscheids (Fuss).
-        # N-925R-02: Dokumente ohne Allokation (Risikoprofil, Vertrag,
-        # Kundeninformation) tragen keinen Entscheid-Fuss.
-        decision_ref=({"allocation_free": True} if allocation_free
-                      else _view_decision_ref(_channel_decision(db, mandate, refresh=True).footer_ref(),
-                                              view_only or pre_contract_draft)),
+        decision_ref=({"allocation_free": True} if decision is None
+                      else _view_decision_ref(decision.footer_ref(), view_only or pre_contract_draft)),
     )
 
 
@@ -1145,6 +1155,7 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
 
     # ---- Cashflow-Events + Goals-List (Seite 12 der Vorlage) ----
     cashflow_events: list = []
+    cashflow_outflows: list = []
     goals_list: list = []
     try:
         from models.wealth import Cashflow, WealthInflow, Goal
@@ -1163,7 +1174,17 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
             )
             for cf in cfs:
                 kind = str(getattr(cf, "cashflow_type", "") or "")
-                # nur Einkommens-Cashflows (positiv)
+                # pk69e (A1182b P2-5): Ausgaben (Expense) stehen als Abfluesse daneben --
+                # dieselben Zeilen wie die Projektion; vorher fehlten sie ganz.
+                if kind.lower() in ("expense", "ausgabe", "abfluss"):
+                    cashflow_outflows.append({
+                        "name": str(getattr(cf, "label", "—") or "—"),
+                        "household_member": "",
+                        "recurrence": str(getattr(cf, "frequency", "") or "—"),
+                        "start_label": str(getattr(cf, "valid_from", "") or "—"),
+                        "amount_rappen": int(getattr(cf, "amount_rappen", 0) or 0),
+                    })
+                    continue
                 if kind.lower() not in ("einkommen", "income", "zufluss"):
                     continue
                 cashflow_events.append({
@@ -1442,6 +1463,7 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
         advisory_positions=advisory_positions,
         other_wealth_positions=other_wealth_positions,
         cashflow_events=cashflow_events,
+        cashflow_outflows=cashflow_outflows,
         goals_list=goals_list,
         current_allocation_bps=current_allocation_bps,
         allocation_preferences=allocation_preferences,
@@ -2165,16 +2187,18 @@ def get_portfolio_pdf(
 def _build_vertrag_data(mandate: Mandate, doc_id: str | None, db: Session) -> VertragData:
     """Sprint 12: Vertrags-Daten aus ContractDocument + Mandate.
 
-    Wenn doc_id None: nimmt den juengsten Vertrag fuer das Mandat.
+    Wenn doc_id None: nimmt den juengsten Beratungsvertrag fuer das Mandat
+    (pk69e, A1182b P3-1: vorher das juengste Dokument JEDER Art -- dann trug
+    das Vertrags-PDF Titel und Text z. B. einer archivierten Anlagestrategie).
     Wenn keine Vertraege da: liefert Standard-Defaults aus dem
-    Frontend-Modal m-contract-edit.
+    Frontend-Modal m-contract-edit (Praeambel neutral, ohne «vereinbart»).
     """
     document_title = "Persönliche Anlagestrategie – Individuelle Vermögensberatung"
     document_type = "Anlagestrategie"
     praeambel = (
         "Auf Grundlage der gemeinsamen Analyse der persönlichen und finanziellen "
-        "Situation sowie der Anlageziele wurde folgende individuelle "
-        "Anlagestrategie vereinbart."
+        "Situation sowie der Anlageziele beschreibt dieses Dokument die "
+        "individuelle Anlagestrategie."
     )
     haftungsklausel = (
         "Diese Empfehlung basiert auf den zum Zeitpunkt der Beratung bekannten "
@@ -2196,7 +2220,8 @@ def _build_vertrag_data(mandate: Mandate, doc_id: str | None, db: Session) -> Ve
         if doc_id:
             doc = q.filter(ContractDocument.id == doc_id).first()
         else:
-            doc = q.order_by(ContractDocument.created_at.desc()).first()
+            doc = (q.filter(ContractDocument.document_type == CONTRACT_DOCUMENT_TYPE)
+                   .order_by(ContractDocument.created_at.desc()).first())
         if doc is not None:
             source_document_id = str(doc.id)
             document_title = str(getattr(doc, "title", None) or document_title)
@@ -2744,10 +2769,8 @@ def _protocol_advice_sections(db: Session, mandate: Mandate, ta, document: str =
         "FROM suitability_checks WHERE mandate_id = :mid ORDER BY checked_at DESC LIMIT 1"
     ), {"mid": str(mandate.id)}).mappings().first()
     if checks is not None and int(checks["warning_delivered"] or 0):
-        warnings.append(
-            f"Warnhinweis zur Eignungsprüfung abgegeben ({str(checks['warning_delivered_at'] or '')[:10] or 'ohne Datum'})"
-            + ("; Kunde hält am Vorgehen fest." if int(checks["client_proceeding_despite"] or 0) else ".")
-        )
+        warnings.append(protocol_suitability_warning_line(  # pk69e (A1182b P2-2)
+            checks["warning_delivered_at"], bool(int(checks["client_proceeding_despite"] or 0))))
     risk = db.execute(sql_text(
         "SELECT is_overridden, override_warning_delivered FROM risk_assessments "
         "WHERE mandate_id = :mid AND is_current = 1 AND deleted_at IS NULL"
@@ -2772,10 +2795,7 @@ def _protocol_advice_sections(db: Session, mandate: Mandate, ta, document: str =
         "AND document_type = 'Kostenausweis' AND deleted_at IS NULL ORDER BY version DESC LIMIT 1"
     ), {"mid": str(mandate.id)}).mappings().first()
     if cost is not None:
-        information.append(
-            f"Kostenausweis ex ante vom {str(cost['pdf_generated_at'] or '')[:10]} "
-            f"(Prüfwert {str(cost['checksum_sha256'] or '')[:12]})."
-        )
+        information.append(protocol_cost_disclosure_line(cost["pdf_generated_at"]))  # pk69e (A1182b P2-2)
     information.append("Abgabe der Risikobroschüre: in Ares nicht erfasst.")
     # N-927-06: BIB-Hinweis nur als freigegebener Owner-Text (sonst keine Zeile).
     bib = approved_text(resolve_owner_content(db, mandate_tenant_id(db, mandate), PROTOCOL_BIB_KEY))

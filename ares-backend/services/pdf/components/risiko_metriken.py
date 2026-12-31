@@ -172,6 +172,13 @@ def _fmt_mc_pct(bps: int | None, *, neg: bool = False) -> str:
     return _fmt_pct(bps, neg=neg)
 
 
+def loss_pct_text(bps: int | None) -> str:
+    """pk69e (A1182b P3-4): Verlust (positive bps) als «−22.32 %» -- eine Rundung
+    und ein Minuszeichen (U+2212) fuer «Maximaler Verlust» und VaR in allen
+    Kunden-PDFs (Anlagestrategie, Depot-Check)."""
+    return _fmt_mc_pct(bps, neg=True)
+
+
 def _section_title(text: str):
     style = make_paragraph_styles()["section_title"]
     return Paragraph(

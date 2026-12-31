@@ -767,7 +767,10 @@ def test_review_paragraph_follows_the_mandate_type():
     # mit Nachweis «vereinbarten Bandbreiten» (static_texts.contract_wording).
     assert "Wir richten Ihr Depot nicht nach der Marktlage aus; bei diesen Überprüfungen " \
            "vergleichen wir es mit den Bandbreiten dieser Strategie." in vv
+    # pk69e (A1182b P1-1): «vereinbart» erst mit Vertrag UND unterschriebener Fassung.
     assert "vergleichen wir es mit den vereinbarten Bandbreiten." in st.investitionsansatz_paragraphs(
+        "CHF", mandate_type="Vermögensverwaltung", contract_concluded=True, strategy_agreed=True)[3]
+    assert "vereinbarten" not in st.investitionsansatz_paragraphs(
         "CHF", mandate_type="Vermögensverwaltung", contract_concluded=True)[3]
     assert "Zwischen den Überprüfungen" not in vv and "Überwachung" not in vv
     ab = para("Anlageberatung", 3)
@@ -787,7 +790,9 @@ def test_review_paragraph_follows_the_mandate_type():
     assert "richtet sich nach dem Vertrag, sobald er abgeschlossen ist." in unknown
     assert "Wir empfehlen Ihnen, bei dieser Strategie zu bleiben." in para("Anlageberatung", 2)
     assert "Wir bleiben bei dieser Strategie." in para("Vermögensverwaltung", 2)
-    agreed = lambda m, i: st.investitionsansatz_paragraphs("CHF", mandate_type=m, contract_concluded=True)[i]  # noqa: E731
+    # pk69e (A1182b P1-1): «vereinbart» mit Vertrag UND unterschriebener Fassung.
+    agreed = lambda m, i: st.investitionsansatz_paragraphs(  # noqa: E731
+        "CHF", mandate_type=m, contract_concluded=True, strategy_agreed=True)[i]
     assert "richtet sich nach dem mit Ihnen abgeschlossenen Vertrag." in agreed(None, 3)
     assert "Wir empfehlen Ihnen, bei der vereinbarten Strategie zu bleiben." in agreed("Anlageberatung", 2)
     assert "Wir bleiben bei der vereinbarten Strategie." in agreed("Vermögensverwaltung", 2)

@@ -13,10 +13,12 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
 
 from services.pdf.base import PDFContext
+from core.customer_terms import KNOWLEDGE_GAP_CUSTOMER_NOTE, PROTOCOL_NO_DECISION_TEXT
 from services.pdf.components.header import _esc, make_banner_header
 from services.pdf.components.unterschrift import append_signature_block, make_signature_block
 from core.presentation_rounding import format_amount_minor
 from services.pdf.styles import (
+    heading_style,
     COLOR_BORDER,
     COLOR_TABLE_HEADER_BG,
     COLOR_TEXT,
@@ -104,9 +106,9 @@ def build_protokoll_flowables(ctx: PDFContext, data) -> list:
         flowables.append(_make_entries_table(entries))
     else:
         flowables.append(Paragraph(
-            f'<font name="{FONT_DEFAULT}" size="9" color="#94a3b8"><i>'
-            f'Noch kein Entscheid dokumentiert. Bitte im Review '
-            f'& Abschluss einen Entscheid protokollieren.</i></font>',
+            # pk69e (A1182b P2-6): Kundentext statt Arbeitsanweisung an den Berater.
+            f'<font name="{FONT_DEFAULT}" size="9" color="#64748b"><i>'
+            f'{_esc(PROTOCOL_NO_DECISION_TEXT)}</i></font>',
             styles["small_muted"],
         ))
 
@@ -198,10 +200,9 @@ def build_protokoll_flowables(ctx: PDFContext, data) -> list:
                 styles["body"],
             ))
             flowables.append(Spacer(1, 2 * mm))
+        # pk69e (A1182b P2-6/P3-5): Kundensprache aus customer_terms, 9 pt.
         flowables.append(Paragraph(
-            f'<font name="{FONT_DEFAULT}" size="8" color="#64748b">'
-            'Hinweis: Die Allokation wurde dadurch nicht verändert. Information und '
-            'Dokumentation erfolgen im Beratungsgespräch.</font>',
+            f'<font name="{FONT_DEFAULT}" size="9" color="#64748b">{_esc(KNOWLEDGE_GAP_CUSTOMER_NOTE)}</font>',
             styles["small_muted"],
         ))
 
@@ -219,7 +220,7 @@ def build_protokoll_flowables(ctx: PDFContext, data) -> list:
             ))
             flowables.append(Spacer(1, 1.5 * mm))
         flowables.append(Paragraph(
-            f'<font name="{FONT_DEFAULT}" size="8" color="#64748b">'
+            f'<font name="{FONT_DEFAULT}" size="9" color="#64748b">'  # pk69e (A1182b P3-5)
             'Hinweis: Unterschriften und Weisungen nur durch die berechtigten Personen im '
             'erfassten Umfang. Bei Vorsorgeauftrag und Beistandschaft gelten zusätzlich die '
             'Vorgaben der Erwachsenenschutzbehörde und die Anlagevorschriften für '
@@ -364,7 +365,7 @@ def _without_reason_code(text: str) -> str:
 
 
 def _section_title(text: str):
-    style = make_paragraph_styles()["section_title"]
+    style = heading_style()  # pk69e (A1182b P2-3): nie allein am Seitenende
     return Paragraph(
         f'<font color="#475569" size="9"><b>{_esc(text).upper()}</b></font>',
         style,

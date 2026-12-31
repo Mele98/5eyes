@@ -12,6 +12,7 @@ from reportlab.platypus import Paragraph, Table, TableStyle
 
 from core.depletion_display import depleted, not_meaningful_text
 from core.customer_terms import (
+    MAX_LOSS_MODEL_LABEL,
     NOT_DISCLOSABLE_TEXT,
     STRESS_BUCKET_LABELS,
     cost_display_amounts,
@@ -25,7 +26,6 @@ from core.presentation_rounding import (
     allocation_pct_texts,
     format_amount_minor,
     format_bps_as_pct,
-    format_bps_loss_pct,
     format_decimal,
     format_pp_bps,
     sub_allocation_pct_texts,
@@ -466,7 +466,7 @@ def make_risk_kpis(profile: str | None, metrics: Mapping[str, object]) -> Table:
         ("ERWARTETE RENDITE P.A.", _fmt_bps(metrics.get("expected_return_bps"))),
         ("ERWARTETE VOLATILITÄT", _fmt_bps(metrics.get("expected_vol_bps"))),
         ("ANLAGEHORIZONT", f'{int(metrics.get("horizon_years") or 0)} Jahre'),
-        ("MAX. DRAWDOWN MODELL", drawdown),
+        (MAX_LOSS_MODEL_LABEL.upper(), drawdown),  # pk69e (A1182b P2-1)
         ("VALUE-AT-RISK 95 %", _fmt_negative_bps(metrics.get("var_95_bps"))),
     ]
     width = (PAGE_SIZE[0] - 24 * mm) / 3
@@ -785,9 +785,14 @@ def _fmt_bps(value) -> str:
 
 
 def _fmt_negative_bps(value) -> str:
+    """pk69e (A1182b P3-4): Verlustkennzahl wie in der Anlagestrategie
+    (risiko_metriken.loss_pct_text): «−» U+2212, zwei Stellen, 0 als «0.00 %».
+    Gleichheit beider Formate: tests/test_pk69e_a1182b.py (ohne zusaetzlichen
+    Import, Fan-out-Ratsche)."""
     if value is None:
         return "-"
-    return format_bps_loss_pct(abs(int(value or 0)), decimals=1)
+    bps = abs(int(value or 0))
+    return "−" + format_bps_as_pct(bps, decimals=2) if bps else "0.00 %"
 
 
 def _format_amount(rappen: int, currency: str) -> str:

@@ -25,6 +25,7 @@ from services.pdf.components.unterschrift import (  # noqa: F401
 )
 from core.presentation_rounding import allocation_pct_texts, format_amount_minor, format_bps_as_pct
 from services.pdf.styles import (
+    heading_style,
     COLOR_BORDER,
     COLOR_TEXT,
     COLOR_TEXT_LIGHT,
@@ -100,6 +101,7 @@ def build_contract_signoff_flowables(
         data.band_house_deviations,
         profile_label=data.band_house_profile,
         reason=data.band_deviation_reason,
+        agreed=bool(getattr(ctx, "strategy_wording_agreed", False)),  # pk69e (A1182b P2-4)
     ))
     flowables.append(PageBreak())
 
@@ -137,8 +139,8 @@ def build_contract_signoff_flowables(
     acknowledgements = list(data.client_acknowledgements or _default_acknowledgements(data))
     if data.band_house_deviations and not data.client_acknowledgements:
         acknowledgements.insert(2, (
-            "Die Abweichung vom Eignungsrahmen des Risikoprofils (vereinbarte "
-            "Bandbreiten ausserhalb des Rahmens des Risikoprofils) und ihre "
+            "Die Abweichung vom Eignungsrahmen des Risikoprofils (Bandbreiten "
+            "dieser Strategie ausserhalb des Rahmens des Risikoprofils) und ihre "
             "dokumentierte Begründung wurden erläutert und vom Kunden bewusst "
             "bestätigt."
         ))
@@ -404,7 +406,7 @@ def _table(rows: list[list], widths: list[float], numeric_start: int | None = No
 def _section_title(text: str):
     return Paragraph(
         f'<font name="{FONT_BOLD}" color="#475569" size="9">{_esc(text).upper()}</font>',
-        make_paragraph_styles()["section_title"],
+        heading_style(),  # pk69e (A1182b P2-3)
     )
 
 

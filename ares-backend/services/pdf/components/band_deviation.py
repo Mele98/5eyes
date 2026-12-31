@@ -2,7 +2,7 @@
 
 Kundendokument-Block "Abweichung vom Eignungsrahmen des Risikoprofils":
 eine Mandatsbandbreite ausserhalb der Hausmatrix-Bandbreite des
-Risikoprofils wird dem Kunden mit vereinbarter Bandbreite, Rahmen des
+Risikoprofils wird dem Kunden mit der Bandbreite der Strategie, Rahmen des
 Risikoprofils und der dokumentierten Begruendung offengelegt. Geteilt von
 Anlagestrategie-PDF und Beratungsentscheid (Contract-Sign-off), damit beide
 Dokumente denselben Wortlaut tragen.
@@ -15,6 +15,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import KeepTogether, Paragraph, Spacer, Table, TableStyle
 
 from services.pdf.components.header import _esc
+from core.customer_terms import band_deviation_texts
 from core.presentation_rounding import format_bps_as_pct
 from services.pdf.styles import (
     COLOR_BORDER,
@@ -53,8 +54,12 @@ def make_band_deviation_section(
     profile_label: str | None,
     reason: str | None,
     width: float | None = None,
+    agreed: bool = False,
 ) -> list:
-    """Flowables fuer den Offenlegungsblock; leere Liste ohne Abweichung."""
+    """Flowables fuer den Offenlegungsblock; leere Liste ohne Abweichung.
+    pk69e (A1182b P2-4): «mit Ihnen vereinbart» nur mit ``agreed`` (der Kunde
+    hat diese Fassung unterschrieben, ctx.strategy_wording_agreed); sonst
+    neutral (customer_terms.band_deviation_texts)."""
     rows_in = [d for d in (deviations or []) if isinstance(d, dict)]
     if not rows_in:
         return []
@@ -62,16 +67,10 @@ def make_band_deviation_section(
     profile = profile_label or "dokumentiertes Risikoprofil"
 
     title = Paragraph(_esc(BAND_DEVIATION_HEADING), _style("BandDevTitle", bold=True, size=10))
-    intro = Paragraph(
-        _esc(
-            "Für folgende Anlageklassen wurde mit Ihnen eine Bandbreite vereinbart, "
-            f"die den Rahmen Ihres Risikoprofils «{profile}» verlässt. Die Allokation "
-            "kann sich damit ausserhalb des Eignungsrahmens Ihres Risikoprofils bewegen."
-        ),
-        _style("BandDevIntro", size=8.5, color=COLOR_TEXT_LIGHT),
-    )
+    intro_text, band_column = band_deviation_texts(agreed, profile)
+    intro = Paragraph(_esc(intro_text), _style("BandDevIntro", size=8.5, color=COLOR_TEXT_LIGHT))
 
-    table_rows = [["Anlageklasse", "Vereinbarte Bandbreite", "Rahmen des Risikoprofils"]]
+    table_rows = [["Anlageklasse", band_column, "Rahmen des Risikoprofils"]]
     for deviation in rows_in:
         table_rows.append([
             str(deviation.get("bucket_label") or deviation.get("bucket") or "-"),

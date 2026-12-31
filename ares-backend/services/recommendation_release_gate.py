@@ -756,13 +756,24 @@ CLIENT_INFORMATION_DOCUMENT_TYPE = "Kundeninformation"
 # H-318b: Kostenzeilen per groesstem Rest auf das ausgewiesene Total (Zeilen = Total);
 # eine Zeile kann um eine ganze Einheit vom Einzelrunden abweichen -> neue Fassung.
 CLIENT_INFORMATION_TEMPLATE_VERSION = "ARES-KI-FIDLEG-6"
-# Dokumenttypen, deren Unterzeichnung den Vertragsabschluss markiert. Die
-# Kundeninformation muss VOR der ersten Unterschrift auf einem davon liegen.
+# Dokumenttypen, deren Unterzeichnung die Vertragsschicht beruehrt: vor jeder
+# Unterschrift (auch der des Beraters allein) auf einem davon gelten die Gates
+# Kundeninformation/KYC/Vertragsschicht, und die Kundeninformation gilt danach
+# als «nachtraeglich» (``contract_concluded_at``). Bewusst weit: das Gate ist
+# konservativ. pk69e (A1182b P1-1): diese Liste ist KEIN Nachweis, dass ein
+# Vertrag abgeschlossen ist -- dafuer gilt ``CONTRACT_EVIDENCE_DOCUMENT_TYPES``.
 CONTRACT_CONCLUSION_DOCUMENT_TYPES = frozenset({
     "Beratungsvertrag",
     "Anlagestrategie",
     "Anlagerezept",
 })
+# pk69e (A1182b P1-1): nur die Kundenunterschrift auf dem Vertrag selbst belegt
+# einen abgeschlossenen Vertrag (Auftrag, Haftung, «Ihr Vertrag»). Eine
+# unterschriebene Anlagestrategie oder ein Anlagerezept ist kein Vertrag; sie
+# belegt nur, dass der Kunde genau diese Strategiefassung angenommen hat
+# (``STRATEGY_EVIDENCE_DOCUMENT_TYPES``, ``strategy_agreed_for``).
+CONTRACT_EVIDENCE_DOCUMENT_TYPES = frozenset({"Beratungsvertrag"})
+STRATEGY_EVIDENCE_DOCUMENT_TYPES = frozenset({"Anlagestrategie", "Anlagerezept"})
 # Sitzlaender, fuer die Ares ein Informationsregime abbildet (Art. 8/9 FIDLEG).
 CLIENT_INFORMATION_SEAT_REGIMES = {"CH": "FIDLEG"}
 
@@ -934,9 +945,12 @@ def _finding(reason_code: str, message: str, owner_action: str, scope: str, **ex
 
 
 def contract_concluded_at(db: Session, mandate_id: str) -> Optional[str]:
-    """Fruehester Signaturzeitpunkt eines Vertragsdokuments (Vertragsabschluss):
-    Berater-/Papier-Signatur (contract_documents.signed_at) ODER Vor-Ort-
-    Signatur des Kunden (onsite_signature_evidence.signed_at, N-890-01)."""
+    """Frueheste Unterschrift (auch des Beraters allein) auf einem Dokument der
+    Vertragsschicht (``CONTRACT_CONCLUSION_DOCUMENT_TYPES``) oder Vor-Ort-
+    Signatur dazu. Nur fuer die Zeitlage der Kundeninformation (N-890-02:
+    «nachtraeglich», sobald irgendeine Unterschrift vorliegt -- die frueheste
+    ist dort die konservative Wahl). pk69e (A1182b P1-1): KEIN Nachweis eines
+    abgeschlossenen Vertrags; Kundentexte lesen ``contract_concluded_for``."""
     placeholders = ", ".join(f":t{i}" for i in range(len(CONTRACT_CONCLUSION_DOCUMENT_TYPES)))
     params = {f"t{i}": value for i, value in enumerate(sorted(CONTRACT_CONCLUSION_DOCUMENT_TYPES))}
     params["mid"] = str(mandate_id)
@@ -952,6 +966,67 @@ def contract_concluded_at(db: Session, mandate_id: str) -> Optional[str]:
         if row is not None and row[0]:
             candidates.append(str(row[0]))
     return min(candidates) if candidates else None
+
+
+# pk69e (A1182b P1-1): Kundenunterschrift auf einem archivierten Dokument --
+# im Dokument selbst (signed_by_client + Zeitpunkt) oder als Vor-Ort-Nachweis,
+# der die Unterschrift des KUNDEN belegt (signer_role 'client') und auf genau
+# dieses Dokument dieses Mandats lautet. Eine Berater-Unterschrift zaehlt nie.
+_CLIENT_SIGNED_AT_SQL = (
+    "SELECT MIN(t.signed_at) FROM ("
+    " SELECT cd.signature_client_signed_at AS signed_at FROM contract_documents cd"
+    " WHERE cd.mandate_id = :mid AND cd.deleted_at IS NULL AND cd.document_type IN :types"
+    " AND cd.signed_by_client = 1 AND cd.signature_client_signed_at IS NOT NULL{doc_filter}"
+    " UNION ALL"
+    " SELECT ev.signed_at AS signed_at FROM onsite_signature_evidence ev"
+    " JOIN contract_documents cd ON cd.id = ev.document_id AND cd.mandate_id = ev.mandate_id"
+    " WHERE ev.mandate_id = :mid AND ev.signer_role = 'client' AND ev.signed_at IS NOT NULL"
+    " AND cd.deleted_at IS NULL AND cd.document_type IN :types{doc_filter}"
+    ") t"
+)
+# Bindung an Lauf und Fassung: das unterschriebene Strategie-Dokument traegt
+# die gerenderte Soll-Allokation (Fassung) und wurde als Artefakt genau des
+# versiegelten Beratungsentscheids ausgeliefert, den das Dokument jetzt zeigt
+# (der Envelope-Hash bindet den Lauf, seine Positionen und die Fassung).
+_STRATEGY_BINDING_FILTER = (
+    " AND cd.bound_target_allocation_id = :ta AND EXISTS (SELECT 1 FROM"
+    " advisory_channel_publications p WHERE p.mandate_id = cd.mandate_id"
+    " AND p.artifact_id = cd.id AND p.bound_envelope_hash = :eh)"
+)
+
+
+def _client_signed_at(db: Session, mandate_id: str, types: frozenset, *, doc_filter: str = "",
+                      **params: Any) -> Optional[str]:
+    stmt = _sql_text(_CLIENT_SIGNED_AT_SQL.format(doc_filter=doc_filter)).bindparams(
+        bindparam("types", expanding=True))
+    row = db.execute(stmt, {"mid": str(mandate_id), "types": sorted(types), **params}).first()
+    return str(row[0]) if row is not None and row[0] else None
+
+
+def contract_concluded_for(db: Session, mandate_id: str) -> Optional[str]:
+    """pk69e (A1182b P1-1): Vertragsabschluss dieses Mandats = frueheste
+    Unterschrift des KUNDEN auf einem nicht geloeschten Vertrag
+    (``CONTRACT_EVIDENCE_DOCUMENT_TYPES``). Grundlage fuer den allgemeinen
+    Vertragswortlaut (Auftrag, Haftung, «Ihr Vertrag»); sonst ``None``."""
+    return _client_signed_at(db, mandate_id, CONTRACT_EVIDENCE_DOCUMENT_TYPES)
+
+
+def strategy_agreed_for(db: Session, mandate_id: str, *, target_allocation_id: Optional[str],
+                        envelope_hash: Optional[str]) -> bool:
+    """pk69e (A1182b P1-1): «vereinbarte Strategie/Bandbreiten» nur, wenn der
+    Vertrag abgeschlossen ist (``contract_concluded_for``) UND der Kunde genau
+    diese Strategiefassung unterschrieben hat: ein nicht geloeschtes
+    Strategie-Dokument (``STRATEGY_EVIDENCE_DOCUMENT_TYPES``) zur gerenderten
+    Soll-Allokation, ausgeliefert unter dem gerenderten versiegelten Entscheid
+    (Lauf). Ohne Allokation oder Entscheid nie (fail-closed)."""
+    if not target_allocation_id or not envelope_hash:
+        return False
+    if contract_concluded_for(db, mandate_id) is None:
+        return False
+    return _client_signed_at(
+        db, mandate_id, STRATEGY_EVIDENCE_DOCUMENT_TYPES, doc_filter=_STRATEGY_BINDING_FILTER,
+        ta=str(target_allocation_id), eh=str(envelope_hash),
+    ) is not None
 
 
 def client_information_deliveries(db: Session, mandate_id: str) -> list[dict]:

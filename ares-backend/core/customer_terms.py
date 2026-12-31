@@ -45,6 +45,10 @@ def customer_term(text) -> str:
     for old, new in DATA_TERM_DISPLAY:
         if old in value:
             value = value.replace(old, new)
+    # pk69e (A1182b P3-6): Freigabevermerk der Parameter in Kundensprache; die
+    # geteilten Payloads (API/App, gespeicherte Analysen) behalten ihren Text.
+    if IC_UNRELEASED_FOOTER in value:
+        value = value.replace(IC_UNRELEASED_FOOTER, IC_UNRELEASED_CUSTOMER_TEXT)
     return value
 
 
@@ -203,6 +207,33 @@ DECISION_NOT_DELIVERABLE_TEXT = "Beratungsentscheid: versiegelt, derzeit nicht a
 # N-925-05: solange der Risikoparametersatz nicht IC-freigegeben ist, traegt
 # jedes Kunden-PDF diesen Vermerk (Text = core.risk_parameter_set.IC_UNRELEASED_LABEL).
 IC_UNRELEASED_FOOTER = "Vorlagewerte – nicht IC-freigegeben"
+#: pk69e (A1182b P3-6): Kundensprache fuer denselben Vermerk in Kunden-PDFs
+#: (Fusszeile, Hinweise ueber ``customer_notice_text``); ``IC_UNRELEASED_FOOTER``
+#: bleibt fuer API, Berater-App und gespeicherte Payloads unveraendert.
+IC_UNRELEASED_CUSTOMER_TEXT = "Vorlagewerte, vom Anlagekomitee noch nicht freigegeben"
+#: pk69e (A1182b P3-6): Quelle des risikofreien Satzes ohne internen Namen der
+#: Kapitalmarktannahmen (z. B. «Ares V1 Hausmeinung») und ohne Jurisdiktionscode.
+RISK_FREE_SOURCE_CMA_TEXT = "Liquiditätsrendite der Kapitalmarktannahmen"
+
+
+def customer_risk_free_source(source) -> str:
+    text = " ".join(str(source or "").split())
+    if not text or text.startswith(RISK_FREE_SOURCE_CMA_TEXT):
+        return RISK_FREE_SOURCE_CMA_TEXT
+    return text
+
+
+#: pk69e (A1182b P3-6): Szenariovergleich ohne internen Modellnamen.
+AB_POLICY_CUSTOMER_LABEL = "Anlagemodell, Fassung {version} ({role})"
+AB_POLICY_CUSTOMER_LABEL_NO_VERSION = "Anlagemodell ({role})"
+
+
+def ab_policy_customer_label(version, is_current: bool) -> str:
+    role = "aktuell" if is_current else "Vergleich"
+    try:
+        return AB_POLICY_CUSTOMER_LABEL.format(version=int(version), role=role)
+    except (TypeError, ValueError):
+        return AB_POLICY_CUSTOMER_LABEL_NO_VERSION.format(role=role)
 
 
 def decision_footer_label(decision_ref) -> str:
@@ -240,7 +271,7 @@ def customer_decision_footer_label(decision_ref) -> str:
         parts.append(f"Beratungsentscheid: {str(ref['envelope_hash'])[:12]} · Fassung {ref.get('fassung') or '1'}")
     status = ref.get("ic_release_status")
     if status is not None and status != "RELEASED":
-        parts.append(IC_UNRELEASED_FOOTER)
+        parts.append(IC_UNRELEASED_CUSTOMER_TEXT)  # pk69e (A1182b P3-6)
     return " · ".join(parts)
 
 
@@ -388,7 +419,7 @@ def customer_notice_text(text) -> str:
     Arbeitsanweisungen und interne Kennungen entfernt -- satzweise, der Befund
     und alle weiteren Saetze bleiben vollstaendig. Leer, wenn der Hinweis nur
     aus Anweisungen besteht."""
-    value = " ".join(str(text or "").split())
+    value = " ".join(str(text or "").split()).replace(IC_UNRELEASED_FOOTER, IC_UNRELEASED_CUSTOMER_TEXT)
     if value in _CUSTOMER_NOTICE_REPLACEMENTS:
         return _CUSTOMER_NOTICE_REPLACEMENTS[value]
     value = _without_code_parens(value)
@@ -458,9 +489,36 @@ HOME_BIAS_TITLE = "Übergewicht des Heimmarkts"
 #: Kennzahl wie im Glossar «Erläuterungen zu den Kennzahlen» (static_texts).
 #: pk69c: Kundensprache statt Fachwort «Max. Drawdown».
 MAX_DRAWDOWN_LABEL = "Maximaler Verlust"
+#: pk69e (A1182b P2-1): Depot-Check-Kachel «Maximaler Verlust (Modell)» statt
+#: «MAX. DRAWDOWN MODELL» (Kachelstil in Grossbuchstaben wie die Nachbarn).
+MAX_LOSS_MODEL_LABEL = f"{MAX_DRAWDOWN_LABEL} (Modell)"
 #: pk69c: Titel der Pruefungssektion im Kunden-PDF (Berater-Fassung und
 #: Berater-Ansicht behalten «Compliance-Audit»).
 COMPLIANCE_PROOF_TITLE = "Nachweis der Prüfungen"
+
+# pk69e (A1182b P2-4): Bandbreiten-Abweichung. «mit Ihnen vereinbart» nur, wenn
+# der Kunde genau diese Fassung unterschrieben hat (ctx.strategy_wording_agreed);
+# vorher neutral -- die Begruendung des Beraters ist kein Kundennachweis.
+BAND_DEVIATION_INTRO_AGREED = (
+    "Für folgende Anlageklassen wurde mit Ihnen eine Bandbreite vereinbart, "
+    "die den Rahmen Ihres Risikoprofils «{profile}» verlässt. Die Allokation "
+    "kann sich damit ausserhalb des Eignungsrahmens Ihres Risikoprofils bewegen."
+)
+BAND_DEVIATION_INTRO_NEUTRAL = (
+    "Für folgende Anlageklassen gilt in dieser Strategie eine abweichende "
+    "Bandbreite, die den Rahmen Ihres Risikoprofils «{profile}» verlässt. Die "
+    "Allokation kann sich damit ausserhalb des Eignungsrahmens Ihres "
+    "Risikoprofils bewegen."
+)
+BAND_DEVIATION_COLUMN_AGREED = "Vereinbarte Bandbreite"
+BAND_DEVIATION_COLUMN_NEUTRAL = "Bandbreite dieser Strategie"
+
+
+def band_deviation_texts(agreed: bool, profile: str) -> tuple[str, str]:
+    """(Einleitung, Spaltentitel) der Bandbreiten-Abweichung je Nachweis."""
+    if agreed:
+        return BAND_DEVIATION_INTRO_AGREED.format(profile=profile), BAND_DEVIATION_COLUMN_AGREED
+    return BAND_DEVIATION_INTRO_NEUTRAL.format(profile=profile), BAND_DEVIATION_COLUMN_NEUTRAL
 
 
 def document_number_text(audit_hash) -> str:
@@ -486,6 +544,40 @@ def swiss_date_text(value) -> str:
             and (len(text) == 10 or text[10] in "T "):
         return f"{parts[2]}.{parts[1]}.{parts[0]}"
     return text
+
+
+#: pk69e (A1182b P2-5): Abfluesse (Ausgaben) im Teil «Kapitalzuflüsse & Ziele».
+CASHFLOW_OUTFLOWS_TITLE = "Kapitalabflüsse"
+
+
+#: pk69e (A1182b P2-6): Kenntnisluecke im Kunden-Protokoll als Befund in
+#: Kundensprache -- ohne interne Abkuerzung («SAA»), ohne Fragebogen-Zeile und
+#: ohne Arbeitsanweisung («… informieren und dokumentieren» bleibt in der
+#: Berateransicht, Feld ``action``/``message`` des Befunds).
+#: pk69e (A1182b P2-6): Hinweis unter der Kenntnisluecke (ohne Arbeitsanweisung).
+KNOWLEDGE_GAP_CUSTOMER_NOTE = "Hinweis: Die Strategie wurde dadurch nicht verändert."
+#: pk69e (A1182b P2-6): Protokoll ohne Eintrag (vorher Anweisung «Bitte im Review … protokollieren»).
+PROTOCOL_NO_DECISION_TEXT = "Noch kein Entscheid dokumentiert."
+KNOWLEDGE_GAP_CUSTOMER_LINE = (
+    "Die Strategie enthält {label} ({weight}). Kenntnisse oder eine Aufklärung "
+    "zu dieser Anlageklasse sind nicht dokumentiert."
+)
+
+
+def knowledge_gap_customer_line(label: str, weight_text: str) -> str:
+    return KNOWLEDGE_GAP_CUSTOMER_LINE.format(label=label, weight=weight_text)
+
+
+#: pk69e (A1182b P2-2): Protokollzeilen zu Kostenausweis und Warnhinweis --
+#: Datum TT.MM.JJJJ, kein Pruefwert (die Kennung traegt der Kostenausweis selbst).
+def protocol_cost_disclosure_line(generated_at) -> str:
+    return f"Kostenausweis ex ante vom {swiss_date_text(generated_at) or 'ohne Datum'}."
+
+
+def protocol_suitability_warning_line(delivered_at, proceeding: bool) -> str:
+    when = swiss_date_text(delivered_at) or "ohne Datum"
+    return (f"Warnhinweis zur Eignungsprüfung abgegeben ({when})"
+            + ("; Kunde hält am Vorgehen fest." if proceeding else "."))
 
 
 #: pk69c: Kundenname eines Stress-Szenarios je Katalog-ID. Der Katalog

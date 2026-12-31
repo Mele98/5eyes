@@ -31,7 +31,7 @@ from services.pdf.components.sollist_vergleich import (
 )
 from services.pdf.components.saa_bar_table import make_saa_bar_table
 from core.presentation_rounding import format_amount_minor, format_bps_as_pct
-from core.customer_terms import LONGEVITY_TITLE, longevity_horizon_lines
+from core.customer_terms import CASHFLOW_OUTFLOWS_TITLE, LONGEVITY_TITLE, longevity_horizon_lines
 from services.pdf.components.saa_donut import (
     make_saa_donut_with_legend,
     make_two_donuts_comparison,
@@ -69,6 +69,7 @@ def _investitionsansatz_section(ctx, data) -> list:
         objective_label=getattr(data, "optimization_objective_label", None),
         objective_mode=getattr(data, "optimization_objective_mode", None),
         contract_concluded=getattr(ctx, "contract_concluded", False),  # pk69d
+        strategy_agreed=bool(getattr(ctx, "strategy_wording_agreed", False)),  # pk69e
     )
 
 
@@ -148,8 +149,7 @@ def build_anlagestrategie_flowables(
     else:
         flowables.append(_section_title_with_fallback(
             "Vermögensübersicht",
-            "Noch keine Vermögenspositionen erfasst. Bitte im Vermögens-Tab "
-            "die aktuellen Bestände erfassen.",
+            "Noch keine Vermögenspositionen erfasst.",  # pk69e (A1182b P2-6): ohne Anweisung
             styles,
         ))
     flowables.append(PageBreak())
@@ -164,11 +164,17 @@ def build_anlagestrategie_flowables(
             data.cashflow_events, base_currency=ctx.base_currency,
         ))
         flowables.append(Spacer(1, 4 * mm))
+    outflows = list(getattr(data, "cashflow_outflows", None) or [])  # pk69e (A1182b P2-5)
+    if outflows:
+        flowables.extend(make_cashflows_section(
+            outflows, base_currency=ctx.base_currency, title=CASHFLOW_OUTFLOWS_TITLE,
+        ))
+        flowables.append(Spacer(1, 4 * mm))
     if data.goals_list:
         flowables.extend(make_ziele_overview_section(
             data.goals_list, base_currency=ctx.base_currency,
         ))
-    if not (data.cashflow_events or data.goals_list):
+    if not (data.cashflow_events or outflows or data.goals_list):
         flowables.append(_section_title_with_fallback(
             "Kapitalzuflüsse & Ziele",
             "Noch keine Cashflow-Ereignisse oder Anlageziele erfasst.",
@@ -190,8 +196,7 @@ def build_anlagestrategie_flowables(
     else:
         flowables.append(_section_title_with_fallback(
             "Eignungsprüfung",
-            "Noch keine Eignungsprüfung erfasst. Bitte im Risikoprofil-Tab "
-            "den Fragebogen ausfüllen.",
+            "Noch keine Eignungsprüfung erfasst.",  # pk69e (A1182b P2-6): ohne Anweisung
             styles,
         ))
     flowables.append(PageBreak())
@@ -352,7 +357,8 @@ def build_anlagestrategie_flowables(
     # TEIL D — BESTAETIGUNG
     # ============================================================
     flowables.extend(make_zusammenfassung_section(
-        ctx.mandate_type or data.mandate_type, contract_concluded=ctx.contract_concluded))
+        ctx.mandate_type or data.mandate_type, contract_concluded=ctx.contract_concluded,
+        strategy_agreed=bool(getattr(ctx, "strategy_wording_agreed", False))))
     flowables.append(PageBreak())
     append_signature_block(flowables, make_signature_block(ctx))
     flowables.append(PageBreak())
@@ -370,6 +376,7 @@ def build_anlagestrategie_flowables(
     flowables.extend(make_disclaimer_section(
         ctx.mandate_type or data.mandate_type, ctx.jurisdiction,
         contract_concluded=ctx.contract_concluded,  # pk69c
+        strategy_agreed=bool(getattr(ctx, "strategy_wording_agreed", False)),  # pk69e
     ))
 
     return flowables
@@ -459,6 +466,7 @@ def _build_anlagestrategie_flowables_template_order(
         data.band_house_deviations,
         profile_label=data.band_house_profile,
         reason=data.band_deviation_reason,
+        agreed=bool(getattr(ctx, "strategy_wording_agreed", False)),  # pk69e (A1182b P2-4)
     ))
     flowables.append(PageBreak())
 
@@ -507,7 +515,8 @@ def _build_anlagestrategie_flowables_template_order(
     flowables.append(Spacer(1, 6 * mm))
     flowables.append(KeepTogether([
         *make_zusammenfassung_section(
-        ctx.mandate_type or data.mandate_type, contract_concluded=ctx.contract_concluded),
+        ctx.mandate_type or data.mandate_type, contract_concluded=ctx.contract_concluded,
+        strategy_agreed=bool(getattr(ctx, "strategy_wording_agreed", False))),
         Spacer(1, 6 * mm),
         *make_signature_block(ctx),
     ]))
@@ -528,16 +537,23 @@ def _build_anlagestrategie_flowables_template_order(
     else:
         empty_section(
             "Vermögensübersicht",
-            "Noch keine Vermögenspositionen erfasst. Bitte im Vermögens-Tab die aktuellen Bestände erfassen.",
+            "Noch keine Vermögenspositionen erfasst.",
         )
-    flowables.append(PageBreak())
-
-    # 12 Kapitalzufluesse + Ziele
-    header("Kapitalzuflüsse & Ziele")
+    # 12 Kapitalzufluesse + Ziele -- pk69e (A1182b P2-5): auf derselben Seite wie
+    # die Vermoegensuebersicht, wenn Platz ist (vorher zwei halbleere Seiten);
+    # sonst beginnt der Teil oben auf der naechsten Seite.
+    flowables.append(Spacer(1, 6 * mm))
+    flowables.append(CondPageBreak(45 * mm))
     if data.cashflow_events:
         flowables.extend(make_cashflows_section(
             data.cashflow_events,
             base_currency=ctx.base_currency,
+        ))
+        flowables.append(Spacer(1, 4 * mm))
+    outflows = list(getattr(data, "cashflow_outflows", None) or [])  # pk69e (A1182b P2-5)
+    if outflows:
+        flowables.extend(make_cashflows_section(
+            outflows, base_currency=ctx.base_currency, title=CASHFLOW_OUTFLOWS_TITLE,
         ))
         flowables.append(Spacer(1, 4 * mm))
     if data.goals_list:
@@ -545,7 +561,7 @@ def _build_anlagestrategie_flowables_template_order(
             data.goals_list,
             base_currency=ctx.base_currency,
         ))
-    if not (data.cashflow_events or data.goals_list):
+    if not (data.cashflow_events or outflows or data.goals_list):
         empty_section("Kapitalzuflüsse & Ziele", "Noch keine Cashflow-Ereignisse oder Anlageziele erfasst.")
     flowables.append(PageBreak())
 
@@ -714,6 +730,7 @@ def _build_anlagestrategie_flowables_template_order(
     flowables.extend(make_disclaimer_section(
         ctx.mandate_type or data.mandate_type, ctx.jurisdiction,
         contract_concluded=ctx.contract_concluded,  # pk69c
+        strategy_agreed=bool(getattr(ctx, "strategy_wording_agreed", False)),  # pk69e
     ))
 
     return flowables

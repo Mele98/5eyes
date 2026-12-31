@@ -303,8 +303,11 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         flowables.extend([Spacer(1, 1.5 * mm), _fallback(shown["hinweis"])])
     # H-316 §5.1: Vermoegensverwaltungskosten heute (Anbieter) gegen vorgeschlagen.
     flowables.append(Spacer(1, 4 * mm))
-    flowables.extend(_section_block("Laufende Vermögensverwaltungskosten heute und vorgeschlagen"))
-    flowables.extend(make_side_fee_cost_table(data.cost_comparison, ctx.base_currency))
+    # pk69e (A1182b P2-5): Titel, die hoechstens drei Zeilen und der Hinweis sind
+    # eine Einheit -- die kleine Tabelle wird nie geteilt (vorher 1/1 ueber zwei Seiten).
+    side_break, side_title = _section_block("Laufende Vermögensverwaltungskosten heute und vorgeschlagen")
+    flowables.extend([side_break, KeepTogether(
+        [side_title, *make_side_fee_cost_table(data.cost_comparison, ctx.base_currency)])])
     if data.warnings and not with_ist:
         flowables.append(Spacer(1, 5 * mm))
         flowables.extend(_section_block("Annahmen und Datenqualität"))
@@ -314,20 +317,29 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
                 f'- {_esc(warning)}</font>',
                 make_paragraph_styles()["small"],
             ))
-    flowables.append(PageBreak())
-
-    _start_page(
-        flowables,
-        ctx,
-        data,
-        advisory_label,
-        _proposal_title(data, "Performancevergleich"),
-        "Historische Simulation der Zielstrategie im Vergleich mit der zum "
-        "Risikoprofil passenden strategischen Referenz. Vergangenheitswerte "
-        "sind keine Prognose.",
-    )
     performance = data.performance or {}
-    if not performance.get("data_pending") and performance.get("wealth_path_rappen"):
+    with_performance = bool(not performance.get("data_pending") and performance.get("wealth_path_rappen"))
+    if with_performance:
+        flowables.append(PageBreak())
+        _start_page(
+            flowables,
+            ctx,
+            data,
+            advisory_label,
+            _proposal_title(data, "Performancevergleich"),
+            "Historische Simulation der Zielstrategie im Vergleich mit der zum "
+            "Risikoprofil passenden strategischen Referenz. Vergangenheitswerte "
+            "sind keine Prognose.",
+        )
+    else:
+        # pk69e (A1182b P2-5): ohne Simulation keine eigene Seite mit einer
+        # einzigen Zeile -- der Hinweis steht als Abschnitt unter den Kosten.
+        flowables.append(Spacer(1, 5 * mm))
+        perf_break, perf_title = _section_block("Performancevergleich")
+        flowables.extend([perf_break, KeepTogether([perf_title, _fallback(
+            str(performance.get("note") or "Performancevergleich noch nicht verfügbar.")
+        )])])
+    if with_performance:
         # H-306 Nachaudit: Diagramm in lesbarer Hoehe (vorher 30 mm), neben
         # der Kennzahlentabelle, damit die Pflichthinweise auf der Seite bleiben.
         chart = make_wealth_chart(
@@ -365,10 +377,6 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
             f'<font name="{FONT_DEFAULT}" size="7" color="#475569">'
             + _esc(" ".join(n["text"] for n in _performance_notices(ctx, performance))) + '</font>',
             make_paragraph_styles()["small"],
-        ))
-    else:
-        flowables.append(_fallback(
-            str(performance.get("note") or "Performancevergleich noch nicht verfügbar.")
         ))
     # SUITABILITY-DETECTOR-AVAILABILITY-001: fehlende HouseMatrix-Referenz
     # wird auf der Vergleichsseite ausgewiesen, nicht still weggelassen.

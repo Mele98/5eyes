@@ -16,6 +16,7 @@ from typing import Mapping, Sequence
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
+from core.customer_terms import customer_risk_free_source
 from services.pdf.components.header import _esc
 from services.pdf.components.swiss_numbers import (
     format_bps_as_pct,
@@ -90,7 +91,7 @@ def _sharpe_note(risk_free_bps: int | None, source: str | None, missing_reason: 
         return f"Sharpe-Ratio nicht ausgewiesen: {missing_reason or _REASON_NOT_IN_RUN}"
     return (
         f"Sharpe-Ratio = (Median-Rendite − risikofreier Satz) / Volatilität. Risikofreier Satz "
-        f"{format_bps_as_pct(risk_free_bps, decimals=2)}: {source or 'Liquiditätsrendite der Kapitalmarktannahmen'}."
+        f"{format_bps_as_pct(risk_free_bps, decimals=2)}: {customer_risk_free_source(source)}."  # pk69e
     )
 
 

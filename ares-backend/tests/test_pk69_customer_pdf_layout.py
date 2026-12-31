@@ -47,9 +47,49 @@ def _legal(s, mandate):
     s.commit()
 
 
+#: pk69e (A1182b P2-3/P2-5): Befunde der Layout-Sonde je Fall (tests/pdf_layout_probe).
+_PROBE: dict[str, dict[str, list[str]]] = {}
+#: Weitere Kunden-PDFs, die nur durch die Layout-Sonde laufen (Vertrag, Risikoprofil,
+#: Protokoll, Contract-Signoff, Portfolio); sie stehen nicht in ``docs``, damit die
+#: bestehenden Text-/Seitenpruefungen unveraendert bleiben.
+_EXTRA: dict[str, dict[str, object]] = {}
+
+
 def _render(session_factory, case: str, monkeypatch) -> dict[str, bytes]:  # noqa: F811
     if case in _CACHE:
         return _CACHE[case]
+    from tests.pdf_layout_probe import layout_probe
+
+    with layout_probe() as probe:
+        docs = _render_docs(session_factory, case, monkeypatch)
+    _PROBE[case] = {"headings": probe.page_end_headings(), "tables": probe.split_small_tables()}
+    return docs
+
+
+def _extra_customer_pdfs(s, m, adv) -> dict[str, object]:
+    """pk69e: die uebrigen Kunden-PDFs (Status oder Bytes; nicht jedes ist in jedem
+    Fixture-Zustand abrufbar -- dann zaehlt der Status, die Sonde laeuft trotzdem)."""
+    from routers.pdf_reports import (
+        get_contract_signoff_pdf, get_portfolio_pdf, get_protokoll_pdf, get_risikoprofil_pdf, get_vertrag_pdf,
+    )
+
+    out: dict[str, object] = {}
+    calls = {
+        "vertrag": lambda: get_vertrag_pdf(m.id, document_id=None, db=s, current_user=adv),
+        "risikoprofil": lambda: get_risikoprofil_pdf(m.id, _request(), db=s, current_user=adv),
+        "protokoll": lambda: get_protokoll_pdf(m.id, _request(), db=s, current_user=adv),
+        "contract-signoff": lambda: get_contract_signoff_pdf(m.id, db=s, current_user=adv),
+        "portfolio": lambda: get_portfolio_pdf(m.id, _request(), db=s, current_user=adv),
+    }
+    for name, call in calls.items():
+        try:
+            out[name] = call().body
+        except Exception as exc:  # noqa: BLE001 - Status je Dokument, Pruefung im Test
+            out[name] = f"{type(exc).__name__}: {str(exc)[:200]}"
+    return out
+
+
+def _render_docs(session_factory, case: str, monkeypatch) -> dict[str, bytes]:  # noqa: F811
     import config
     from routers.pdf_reports import (
         get_advisory_report_pdf, get_anlagestrategie_pdf, get_assetallocation_pdf, get_backtest_pdf,
@@ -103,6 +143,7 @@ def _render(session_factory, case: str, monkeypatch) -> dict[str, bytes]:  # noq
             # Freigegeben, aber ohne vollstaendige Jahresrenditen (leerer Backtest).
             monkeypatch.setattr(config.settings, "backtest_customer_release", True)
             docs["backtest"] = get_backtest_pdf(m.id, request=_request(), db=s, current_user=adv).body
+            _EXTRA[case] = _extra_customer_pdfs(s, m, adv)
     _CACHE[case] = docs
     return docs
 
@@ -1291,3 +1332,82 @@ def test_customer_signature_lines_lie_on_the_same_height(session_factory, case, 
             bad.append((name, heights))
     assert "kundeninformation" in checked or case == "no_holdings", checked  # no_holdings: ohne Felder
     assert bad == [], bad
+
+
+# ---------------------------------------------------------------------------
+# pk69e (A1182b P2-3/P2-5): allgemeine Layout-Regeln fuer alle Kunden-PDFs
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_no_customer_pdf_page_ends_with_a_heading(session_factory, case, monkeypatch):  # noqa: F811
+    """Keine Seite eines Kunden-PDFs endet mit einer Ueberschrift (Vertrag S. 1,
+    Risikoprofil S. 2, Contract-Signoff S. 4 «PORTFOLIOAUSRICHTUNG» vorher)."""
+    _render(session_factory, case, monkeypatch)
+    assert _PROBE[case]["headings"] == [], _PROBE[case]["headings"][:10]
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_small_tables_are_never_split(session_factory, case, monkeypatch):  # noqa: F811
+    """Tabellen mit hoechstens drei Datenzeilen werden nie geteilt (Depot-Check
+    «Vermögensverwaltungskosten heute und vorgeschlagen» stand 1/1)."""
+    _render(session_factory, case, monkeypatch)
+    assert _PROBE[case]["tables"] == [], _PROBE[case]["tables"][:10]
+
+
+@pytest.mark.parametrize("case", ("foundation", "mixed"))
+def test_extra_customer_pdfs_render_and_hold_no_stray_page(session_factory, case, monkeypatch):  # noqa: F811
+    """Vertrag, Risikoprofil, Protokoll, Contract-Signoff und Portfolio laufen
+    durch die Sonde; was rendert, hat keine verwaiste Seite."""
+    _render(session_factory, case, monkeypatch)
+    rendered = {name: pdf for name, pdf in _EXTRA[case].items() if isinstance(pdf, bytes)}
+    assert {"vertrag", "risikoprofil"} <= set(rendered), {k: v for k, v in _EXTRA[case].items()
+                                                          if not isinstance(v, bytes)}
+    found = [hit for name, pdf in rendered.items() for hit in lone_text_pages(name, pdf)]
+    assert found == [], found[:10]
+
+
+def test_depotcheck_without_simulation_has_no_page_for_one_line(session_factory, monkeypatch):  # noqa: F811
+    """Ohne historische Simulation steht der Hinweis unter den Kosten (vorher eine
+    Seite mit Kopf und einer einzigen Zeile, Depot-Check S. 11)."""
+    docs = _render(session_factory, "foundation", monkeypatch)
+    pages = _pages(docs["depotcheck"])
+    perf = [i for i, text in enumerate(pages, 1) if "PERFORMANCEVERGLEICH" in text.upper()]
+    assert perf, "Abschnitt Performancevergleich fehlt"
+    for number in perf:
+        body = " ".join(pages[number - 1].split())
+        assert "Kosten" in body, (number, body[:400])
+
+
+def test_layout_probe_catches_heading_at_page_end_and_split_small_table():
+    """Selbsttest der Sonde: eine Ueberschrift am Seitenende und eine geteilte
+    Zwei-Zeilen-Tabelle werden gemeldet; mit keepWithNext/KeepTogether nicht."""
+    from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table
+
+    from services.pdf.styles import PAGE_SIZE, make_paragraph_styles
+    from tests.pdf_layout_probe import layout_probe
+
+    styles = make_paragraph_styles()
+    body = styles["body"]
+    height = PAGE_SIZE[1] - 2 * 72 - 12  # Rahmenhoehe von SimpleDocTemplate (Raender 1 Zoll, Innenabstand)
+
+    def build(flowables):
+        with layout_probe() as probe:
+            SimpleDocTemplate(BytesIO(), pagesize=PAGE_SIZE).build(flowables)
+        return probe
+
+    filler = lambda h: Spacer(1, height - h)  # noqa: E731
+    head = Paragraph("PORTFOLIOAUSRICHTUNG", styles["section_title"])
+    head.__dict__["keepWithNext"] = 0  # wie vor pk69e
+    bad = build([filler(40), head, Paragraph("Text " * 400, body)])
+    assert bad.page_end_headings() and "PORTFOLIOAUSRICHTUNG" in bad.page_end_headings()[0]
+    from services.pdf.styles import heading_style
+
+    good = build([filler(40), Paragraph("PORTFOLIOAUSRICHTUNG", heading_style()),
+                  Paragraph("Text " * 400, body)])
+    assert good.page_end_headings() == []
+    rows = [["Seite", "Satz"], ["Heute", "1 %"], ["Strategie", "0.75 %"]]
+    split = build([filler(40), Table(rows, repeatRows=1)])
+    assert split.split_small_tables(), "geteilte Zwei-Zeilen-Tabelle nicht erkannt"
+    kept = build([filler(40), KeepTogether([Table(rows, repeatRows=1)])])
+    assert kept.split_small_tables() == []

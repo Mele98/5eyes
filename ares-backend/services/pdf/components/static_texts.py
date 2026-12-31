@@ -279,25 +279,40 @@ _INVESTITIONSANSATZ_GARANTIE = (
 )
 
 
-# pk69d (H-363 W-1, wie C-H355-05): «vereinbarte Strategie/Bandbreiten» und
-# «dem mit Ihnen abgeschlossenen Vertrag» nur mit Vertragsnachweis des Mandats
-# (recommendation_release_gate.contract_concluded_at, ctx.contract_concluded);
-# sonst «dieser Strategie» bzw. «den Bandbreiten dieser Strategie». Die einzige
-# Weiche fuer diese Woerter in Strategie-Texten (Waechter in test_pk69c).
-_PRE_CONTRACT_WORDING: tuple[tuple[str, str], ...] = (
+# pk69d (H-363 W-1, wie C-H355-05) / pk69e (A1182b P1-1): zwei Nachweise.
+# «dem mit Ihnen abgeschlossenen Vertrag» und «massgebend ist Ihr Vertrag» nur
+# mit Vertragsabschluss (Kundenunterschrift auf dem Vertrag,
+# recommendation_release_gate.contract_concluded_for, ctx.contract_concluded);
+# «vereinbarte Strategie/Bandbreiten» zusaetzlich nur, wenn der Kunde genau diese
+# Fassung unterschrieben hat (strategy_agreed_for, ctx.strategy_wording_agreed).
+# Sonst «dieser Strategie» bzw. «den Bandbreiten dieser Strategie». Die einzige
+# Weiche fuer diese Woerter in Strategie-Texten (Waechter in test_pk69c/e).
+_UNAGREED_STRATEGY_WORDING: tuple[tuple[str, str], ...] = (
     ("der vereinbarten Strategie", "dieser Strategie"),
     ("vereinbarten Bandbreiten", "Bandbreiten dieser Strategie"),
+    # Vermoegensverwaltung, Rechtliche Hinweise: Vertrag abgeschlossen, diese
+    # Fassung aber (noch) nicht vom Kunden unterschrieben.
+    ("hält die mit Ihnen vereinbarte Strategie fest; er ist Bestandteil des "
+     "Vermögensverwaltungsauftrags",
+     "beschreibt die für Sie berechnete Strategie; verbindlicher Teil Ihres "
+     "Vermögensverwaltungsauftrags wird er erst mit Ihrer Unterschrift unter diese Fassung"),
+)
+_PRE_CONTRACT_WORDING: tuple[tuple[str, str], ...] = (
     ("richtet sich nach dem mit Ihnen abgeschlossenen Vertrag",
      "richtet sich nach dem Vertrag, sobald er abgeschlossen ist"),
     ("massgebend ist Ihr Vertrag", "massgebend ist der Vertrag, sobald er abgeschlossen ist"),
 )
 
 
-def contract_wording(text: str, contract_concluded: bool) -> str:
-    """Vertragswortlaut nur mit Nachweis; ohne Nachweis die neutrale Form."""
-    if contract_concluded:
-        return text
-    for agreed, neutral in _PRE_CONTRACT_WORDING:
+def contract_wording(text: str, contract_concluded: bool, *, strategy_agreed: bool = False) -> str:
+    """Vertrags- und Vereinbarungswortlaut nur mit Nachweis; ohne Nachweis die
+    neutrale Form. ``strategy_agreed`` gilt nur zusammen mit ``contract_concluded``."""
+    pairs: tuple[tuple[str, str], ...] = ()
+    if not (contract_concluded and strategy_agreed):
+        pairs += _UNAGREED_STRATEGY_WORDING
+    if not contract_concluded:
+        pairs += _PRE_CONTRACT_WORDING
+    for agreed, neutral in pairs:
         text = text.replace(agreed, neutral)
     return text
 
@@ -324,6 +339,7 @@ def investitionsansatz_paragraphs(
     objective_label: str | None = None,
     objective_mode: str | None = None,
     contract_concluded: bool = False,
+    strategy_agreed: bool = False,
 ) -> list[str]:
     """Investitionsansatz des Laufs (H-327/H-331): Kostenbasis wie im Glossar,
     Herleitung wie gespeichert, Strategietreue und Ueberpruefung je
@@ -351,7 +367,7 @@ def investitionsansatz_paragraphs(
         ueberpruefung = _INVESTITIONSANSATZ_UEBERPRUEFUNG_SERVICE
     else:
         ueberpruefung = _INVESTITIONSANSATZ_UEBERPRUEFUNG_UNKNOWN
-    return [contract_wording(text, contract_concluded) for text in (
+    return [contract_wording(text, contract_concluded, strategy_agreed=strategy_agreed) for text in (
         with_reference_currency(_INVESTITIONSANSATZ_ZIEL, currency),
         herleitung,
         _INVESTITIONSANSATZ_STRATEGIETREUE.get(key, _INVESTITIONSANSATZ_STRATEGIETREUE_OTHER),
@@ -471,7 +487,8 @@ _ZUSAMMENFASSUNG_SUBKLASSEN_UNKNOWN_PRE_CONTRACT = (
 
 
 def zusammenfassung_paragraphs(mandate_type: str | None = None, *,
-                               contract_concluded: bool = False) -> list[str]:
+                               contract_concluded: bool = False,
+                               strategy_agreed: bool = False) -> list[str]:
     """Drei Absaetze: Grundlage, Zielwerte/Umsetzung und Sub-Anlageklassen,
     beide je Mandatstyp. pk69c: ohne Vertragsnachweis des Mandats
     (``contract_concluded`` False, Vorgabe) nie ein bestehender Auftrag."""
@@ -482,7 +499,7 @@ def zusammenfassung_paragraphs(mandate_type: str | None = None, *,
         sub = _ZUSAMMENFASSUNG_SUBKLASSEN_PRE_CONTRACT[key]
     else:
         sub = _ZUSAMMENFASSUNG_SUBKLASSEN.get(key or "", _ZUSAMMENFASSUNG_SUBKLASSEN_UNKNOWN_PRE_CONTRACT)
-    return [contract_wording(text, contract_concluded) for text in (
+    return [contract_wording(text, contract_concluded, strategy_agreed=strategy_agreed) for text in (
         _ZUSAMMENFASSUNG_BASIS,
         " ".join(p for p in (_ZUSAMMENFASSUNG_ZIELWERTE, _ZUSAMMENFASSUNG_UMSETZUNG.get(key or "")) if p),
         sub,
@@ -931,6 +948,7 @@ DOCUMENT_BACKTEST = "backtest"
 def disclaimer_paragraphs(
     mandate_type: str | None, jurisdiction: str | None, *, document: str = DOCUMENT_STRATEGY,
     contract_concluded: bool = False,
+    strategy_agreed: bool = False,
 ) -> list[str]:
     """Disclaimer-Absaetze fuer Mandatstyp x Jurisdiktion (H7 C-3) und
     Dokument (H-327: der Backtest nennt keine Teile der Anlagestrategie).
@@ -955,7 +973,7 @@ def disclaimer_paragraphs(
         ]
     care = _DISCLAIMER_CARE.replace(_LIABILITY_CONCLUDED, liability)
     return [
-        f"{service or unknown} {care}",
+        contract_wording(f"{service or unknown} {care}", contract_concluded, strategy_agreed=strategy_agreed),
         _DISCLAIMER_FORWARD_LOOKING,
         _DISCLAIMER_FUND_DOCUMENTS.get(code, _DISCLAIMER_FUND_DOCUMENTS_OTHER),
         f"{_DISCLAIMER_DOMICILE.get(code, _DISCLAIMER_DOMICILE_OTHER)} {_DISCLAIMER_US_PERSONS}",

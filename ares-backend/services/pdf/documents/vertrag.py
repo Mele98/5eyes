@@ -16,6 +16,7 @@ from services.pdf.components.header import _esc, make_banner_header
 from services.pdf.components.unterschrift import append_signature_block, make_signature_block
 from core.presentation_rounding import format_amount_minor
 from services.pdf.styles import (
+    heading_style,
     COLOR_BORDER,
     COLOR_TEXT,
     COLOR_TEXT_LIGHT,
@@ -143,15 +144,19 @@ def build_vertrag_flowables(ctx: PDFContext, data) -> list:
     if clauses:
         flowables.append(_section_title("Vertragsbestimmungen"))
         for label, text in clauses:
-            flowables.append(Paragraph(
-                f'<font name="{FONT_BOLD}" size="{FONT_SIZE_BODY}" color="#0f172a">{_esc(label)}</font>',
-                _para_compact(after=1),
-            ))
             body = text if text else "Text der Firma ausstehend (Entwurf, nicht freigegeben)."
-            flowables.append(Paragraph(
-                f'<font name="{FONT_DEFAULT}" size="{FONT_SIZE_BODY}" color="#334155">{_esc(body)}</font>',
-                styles["body"],
-            ))
+            # pk69e (A1182b P2-3): Klauseltitel und Text sind eine Einheit -- der
+            # Titel steht nie allein am Seitenende (Vertrag S. 2 «Beendigung»).
+            flowables.append(KeepTogether([
+                Paragraph(
+                    f'<font name="{FONT_BOLD}" size="{FONT_SIZE_BODY}" color="#0f172a">{_esc(label)}</font>',
+                    _para_compact(after=1),
+                ),
+                Paragraph(
+                    f'<font name="{FONT_DEFAULT}" size="{FONT_SIZE_BODY}" color="#334155">{_esc(body)}</font>',
+                    styles["body"],
+                ),
+            ]))
         flowables.append(Spacer(1, 3 * mm))
 
     # ---- Sondervereinbarungen ----
@@ -200,7 +205,7 @@ def _format_date(raw: str) -> str:
 
 
 def _section_title(text: str):
-    style = make_paragraph_styles()["section_title"]
+    style = heading_style()  # pk69e (A1182b P2-3)
     return Paragraph(
         f'<font color="#475569" size="9"><b>{_esc(text).upper()}</b></font>',
         style,
@@ -240,12 +245,13 @@ KUNDENINFORMATION_KIND = "kundeninformation"
 
 KUNDENINFORMATION_SERVICE_TEXTS: dict[str, str] = {
     "Vermögensverwaltung": (
-        "Vermögensverwaltung: Der Finanzdienstleister verwaltet das vereinbarte "
-        "Vermögen nach eigenem Ermessen im Rahmen der mit Ihnen festgelegten "
-        "Anlagestrategie und trifft die einzelnen Anlageentscheide in Ihrem Namen. "
+        # pk69e (A1182b P3-2): vorvertraglich -- nichts ist schon «vereinbart».
+        "Vermögensverwaltung: Der Finanzdienstleister verwaltet das ihm anvertraute "
+        "Vermögen nach eigenem Ermessen im Rahmen der Anlagestrategie, die Sie mit "
+        "ihm festlegen, und trifft die einzelnen Anlageentscheide in Ihrem Namen. "
         "Risiken der Dienstleistung: Einzelne Entscheide werden ohne Ihre vorgängige "
-        "Zustimmung getroffen. Die Wertentwicklung hängt von der vereinbarten "
-        "Strategie und den Marktverhältnissen ab und kann negativ sein."
+        "Zustimmung getroffen. Die Wertentwicklung hängt von der Anlagestrategie "
+        "und den Marktverhältnissen ab und kann negativ sein."
     ),
     "Anlageberatung": (
         "Anlageberatung: Der Finanzdienstleister gibt Ihnen persönliche Empfehlungen "

@@ -134,15 +134,41 @@ def make_unterschrift_section(
     return [_section_title("Bestätigung & Unterschrift"), composite]
 
 
+#: pk69e (A1182b P2-3): Absatzstile, die eine Ueberschrift sind (Abschnitts-
+#: titel der Kunden-PDFs, services/pdf/styles.make_paragraph_styles).
+HEADING_STYLE_NAMES = frozenset({"WATitle", "WASectionTitle", "WAHeading", "WASubheading"})
+
+
+def is_heading(flowable) -> bool:
+    """Ueberschrift = Absatz in einem Titelstil oder mit ``keepWithNext``."""
+    if not isinstance(flowable, Paragraph):
+        return False
+    style = getattr(flowable, "style", None)
+    return bool(getattr(style, "name", None) in HEADING_STYLE_NAMES or getattr(style, "keepWithNext", 0)
+                or getattr(flowable, "keepWithNext", 0))
+
+
 def append_signature_block(flowables: list, block: list) -> None:
     """pk69d (Koordinator): der Unterschriftsblock steht nie allein auf einer
     Seite -- er bildet mit dem letzten Absatz davor (und dem Abstand) eine
-    Einheit. Ein Seiten- oder Bedingungsumbruch davor bleibt, wie er ist."""
+    Einheit. pk69e (A1182b P2-3): gehoert dieser Absatz zu einer Ueberschrift
+    (Ueberschrift, Absatz, Block), kommt die Ueberschrift mit -- sie bleibt nie
+    allein am Seitenende. Ein Seiten- oder Bedingungsumbruch davor bleibt."""
     tail: list = []
     while flowables and isinstance(flowables[-1], Spacer):
         tail.insert(0, flowables.pop())
     if flowables and not isinstance(flowables[-1], (PageBreak, CondPageBreak)):
         tail.insert(0, flowables.pop())
+        # Ueberschrift(en) direkt davor (nur Abstaende dazwischen) gehoeren zur Einheit.
+        j = len(flowables)
+        while j > 0 and isinstance(flowables[j - 1], Spacer):
+            j -= 1
+        if j > 0 and is_heading(flowables[j - 1]):
+            k = j - 1
+            while k > 0 and is_heading(flowables[k - 1]):
+                k -= 1
+            tail[0:0] = flowables[k:]
+            del flowables[k:]
     flowables.append(KeepTogether([*tail, *block]))
 
 

@@ -35,7 +35,7 @@ from core.customer_terms import (
     stress_recovery_text,
     valuation_as_of_text,
     READONLY_VIEW_MODE, STRESS_NOTE_HEADINGS, customer_notice_text, customer_term,
-    customer_decision_footer_label, is_final_document, normalize_mode, short_reference,
+    ab_policy_customer_label, customer_decision_footer_label, is_final_document, normalize_mode, short_reference,
 )
 from core.fee_agreement import FORECAST_FEE_SCOPE_NOTE, STRESS_FEE_SCOPE_NOTE, TER_NOT_BOUND_LABEL, TER_NOT_BOUND_REASON
 from core.goal_metric_contract import (
@@ -3934,13 +3934,8 @@ def _report_table_style() -> TableStyle:
 
 
 def _ab_policy_label(policy: dict) -> str:
-    name = _safe_string(policy.get("policy_name"))
-    version = policy.get("version")
-    suffix = "aktuell" if policy.get("is_current") else "Vergleich"
-    try:
-        return f"{name} v{int(version)} ({suffix})"
-    except (TypeError, ValueError):
-        return f"{name} ({suffix})"
+    """pk69e (A1182b P3-6): Kundenbezeichnung ohne internen Modellnamen."""
+    return ab_policy_customer_label(policy.get("version"), bool(policy.get("is_current")))
 
 
 def _signed_pp(bps) -> str:

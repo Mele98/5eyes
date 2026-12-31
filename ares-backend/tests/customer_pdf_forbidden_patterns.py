@@ -8,17 +8,70 @@ den Berater, Rohformat, Fachjargon).
 """
 from __future__ import annotations
 
+import hashlib
+import html
 import re
+import unicodedata
+
+# pk69e (A1182b P2-1): jeder Waechter liest den NORMALISIERTEN Text -- HTML-
+# Entities und \uXXXX aufgeloest, NFKC, weiche/unsichtbare Trennzeichen und
+# Silbentrennung am Zeilenende entfernt, Leerraum zusammengefasst, ae/oe/ue/ss
+# gefaltet (Muster ebenso) und ohne Gross-/Kleinschreibung. So trifft «MAX.
+# DRAWDOWN», «verein\u00adbarten», «verein-\nbarten» und «Massgebend» dasselbe Muster.
+_ESCAPED_UNICODE = re.compile(r"\\u([0-9a-fA-F]{4})")
+_INVISIBLE = dict.fromkeys(map(ord, "\u00ad\u200b\u200c\u200d\u2060\ufeff"), None)
+_FOLD = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss"})
+# «verein-»/«barten» ueber Zeilenende bzw. «verein- barten»; nie vor «und/oder/bzw.»
+# («Ein- und Auszahlungen» bleibt).
+_KEEP_AFTER_HYPHEN = r"(?!(?:und|oder|bzw|sowie|als|bis|wie)\b)"
+_LINE_HYPHEN = re.compile(r"(?<=[a-zäöüß])-[ \t]*\r?\n\s*" + _KEEP_AFTER_HYPHEN + r"(?=[a-zäöü])")
+_SPACE_HYPHEN = re.compile(r"(?<=[a-zäöüß])- " + _KEEP_AFTER_HYPHEN + r"(?=[a-zäöü])")
+
+
+def normalize_customer_text(text) -> str:
+    """Kanonische Form fuer die Text-Waechter (pk69e, A1182b P2-1)."""
+    value = html.unescape(str(text or ""))
+    value = _ESCAPED_UNICODE.sub(lambda m: chr(int(m.group(1), 16)), value)
+    value = unicodedata.normalize("NFKC", value).translate(_INVISIBLE)
+    value = _LINE_HYPHEN.sub("", value)
+    value = " ".join(value.split())
+    value = _SPACE_HYPHEN.sub("", value)
+    return value.translate(_FOLD)
+
+
+def _fold_pattern(pattern: str) -> str:
+    return pattern.translate(_FOLD)
 
 #: pk69d (Koordinator): begruendete Ausnahmen der Hash-Sperre «hex-hash» -- die
 #: einzigen Kennungen, die ein Kunde sieht. Jede Erweiterung braucht eine
 #: Begruendung hier und im Pruefer-Handoff (Codex erhaelt sie zur Kenntnis).
+#: pk69e (A1182b P2-1): nur an der festen Stelle und mit fester Laenge --
+#: «Dokument-Nr. » + genau 12 Hex vor dem Fussteil «Beratungsentscheid:»/
+#: «Erzeugt:»/«Seite n»/Textende; «Beratungsentscheid: » + genau 12 Hex + « · Fassung n».
 HEX_REFERENCE_ALLOWLIST: tuple[tuple[str, str], ...] = (
     ("Dokument-Nr. ", "die eine Dokumentnummer der Fusszeile (PK-06)"),
     ("Beratungsentscheid: ", "Nummer des Beratungsentscheids in der Fusszeile: der Vertrag "
      "(§8) verweist auf den dokumentierten Entscheid; nur so ist nachvollziehbar, welcher "
      "Entscheid und welche Fassung dem Dokument zugrunde liegt (CCX P5)"),
 )
+#: Feste Form je Ausnahme (Gruppe 1 = die Kennung); ``references`` bindet zusaetzlich
+#: an die Hashes DIESES Dokuments (audit_hash bzw. envelope_hash, erste 12 Zeichen).
+HEX_REFERENCE_FORMS: tuple[str, ...] = (
+    r"Dokument-Nr\. ([0-9a-f]{12})(?= (?:Beratungsentscheid: |Erzeugt: |Vorlagewerte, |Seite \d)|$)",
+    r"Beratungsentscheid: ([0-9a-f]{12}) · Fassung \d+(?![\w.])",
+)
+_HEX_REFERENCE_RES = tuple(re.compile(form) for form in HEX_REFERENCE_FORMS)
+
+
+def _allowed_hex_spans(flat: str, references) -> list[tuple[int, int]]:
+    allowed = None if references is None else {str(ref)[:12].lower() for ref in references if ref}
+    spans = []
+    for pattern in _HEX_REFERENCE_RES:
+        for match in pattern.finditer(flat):
+            if allowed is None or match.group(1) in allowed:
+                spans.append(match.span(1))
+    return spans
+
 
 #: (Name, Muster, Begruendung). Muster gelten auf dem extrahierten Seitentext.
 CUSTOMER_PDF_FORBIDDEN_PATTERNS: tuple[tuple[str, str, str], ...] = (
@@ -27,7 +80,13 @@ CUSTOMER_PDF_FORBIDDEN_PATTERNS: tuple[tuple[str, str, str], ...] = (
     ("audit-placeholder", r"\bn/a\b", "Platzhalter «n/a» (z. B. «Audit: n/a»)"),
     ("agreement-claim", r"dient der Dokumentation (?:der mit Ihnen vereinbarten|im Rahmen des)",
      "Fusszeile behauptet Vereinbarung/Auftrag ohne Nachweis (Codex H-355)"),
-    ("conversation-claim", r"mit Ihnen besprochen", "Behauptung eines Gesprächs ohne Nachweis (C-H355-05)"),
+    ("conversation-claim", r"mit Ihnen (?:besprochen|erörtert)|gemeinsam besprochen"
+     r"|im Beratungsgespräch besprochen", "Behauptung eines Gesprächs ohne Nachweis (C-H355-05)"),
+    # pk69e (A1182b P2-6/P3-6): Arbeitsanweisungen und interne Angaben.
+    ("inform-instruction", r"informieren und dokumentieren", "Arbeitsanweisung an den Berater"),
+    ("saa-abbrev", r"\bSAA\b", "interne Abkürzung statt «Strategie»"),
+    ("ic-internal", r"\bIC-freigegeben|\bIC-Freigabe|Investment Committee", "interne Angabe statt «Anlagekomitee»"),
+    ("house-view-internal", r"\bAres V\d", "interne Kennung der Kapitalmarktannahmen bzw. Szenarien"),
     ("not-deliverable", r"nicht auslieferbar", "interner Auslieferungsstatus"),
     ("admin-path", r"Admin\s*>", "Arbeitsanweisung an den Berater (Menüpfad)"),
     ("annual-returns", r"Annual-Returns", "interner Datenbegriff"),
@@ -42,8 +101,8 @@ CUSTOMER_PDF_FORBIDDEN_PATTERNS: tuple[tuple[str, str, str], ...] = (
     # pk69c (Koordinator): kein Hex-Hash ab 8 Zeichen beim Kunden, ausser den
     # Eintraegen von HEX_REFERENCE_ALLOWLIST (Ziffer und Buchstabe a-f verlangt,
     # damit Betraege, Jahreszahlen und Woerter nicht treffen).
-    ("hex-hash", "".join(f"(?<!{re.escape(prefix)})" for prefix, _why in HEX_REFERENCE_ALLOWLIST)
-                 + r"(?<![0-9A-Za-z])(?=[0-9a-fA-F]*\d)(?=[0-9a-fA-F]*[a-fA-F])"
+    # pk69e: Ausnahmen nur an fester Stelle/Laenge (HEX_REFERENCE_FORMS, Spannen).
+    ("hex-hash", r"(?<![0-9A-Za-z])(?=[0-9a-fA-F]*\d)(?=[0-9a-fA-F]*[a-fA-F])"
                  r"[0-9a-fA-F]{8,}(?![0-9A-Za-z])", "interner Hash/Pruefwert statt der einen Dokument-Nr."),
     ("percent-without-space", r"\d%", "Rohformat «40.0%» statt «40.0 %»"),
     ("band-raw-format", r"\(Band:", "Rohformat «(Band: 60.0%-75.0%)»"),
@@ -79,23 +138,91 @@ CUSTOMER_PDF_FORBIDDEN_PATTERNS: tuple[tuple[str, str, str], ...] = (
     ("iso-date", r"(?<![\w-])\d{4}-\d{2}-\d{2}(?![\w-])", "Datum im Format TT.MM.JJJJ"),
 )
 
-#: pk69c: Vertragswortlaut nur mit Vertragsnachweis des Mandats -- gilt fuer
-#: Dokumente eines Mandats OHNE Vertragsabschluss (``contract_claim_hits``).
+#: pk69c/pk69e: Vertragswortlaut nur mit Vertragsnachweis des Mandats (Kunden-
+#: unterschrift auf dem Vertrag) bzw. der unterschriebenen Fassung -- gilt fuer
+#: Dokumente OHNE diesen Nachweis (``contract_claim_hits``). pk69e (A1182b P2-1):
+#: mit Synonymen; Ausnahmen nur ueber GUARD_EXCEPTIONS (Wortlaut, Stelle, Hash).
 CONTRACT_CLAIM_PATTERNS: tuple[tuple[str, str, str], ...] = (
     ("agreed-mandate", r"mit Ihnen vereinbarten \w*auftrags", "vereinbarter Auftrag ohne Vertragsnachweis"),
     ("part-of-mandate", r"Bestandteil des \w*auftrags", "Vertragsbestandteil ohne Vertragsnachweis"),
-    ("concluded-contract", r"mit Ihnen abgeschlossenen Vertrag", "abgeschlossener Vertrag ohne Nachweis"),
+    ("concluded-contract", r"mit Ihnen (?:abgeschlossenen|geschlossenen) Vertrag",
+     "abgeschlossener Vertrag ohne Nachweis"),
     ("within-mandate", r"im Rahmen des \w*auftrags", "bestehender Auftrag ohne Vertragsnachweis"),
-    # pk69d (H-363 W-1): «vereinbart*» nur ueber die Weiche static_texts.contract_wording.
-    # Ausgenommen: die Bedingung «nur, wenn sie gesondert vereinbart ist», «noch nicht
-    # vereinbart» und die dokumentierte Bandbreiten-Abweichung (eigener Nachweis je
-    # Abweichung, components/band_deviation.py: «eine Bandbreite vereinbart»/«Vereinbarte Bandbreite»).
-    ("your-contract", r"massgebend ist Ihr Vertrag", "bestehender Vertrag ohne Nachweis"),
-    ("agreed", r"(?<!gesondert )(?<!nicht )(?<!eine Bandbreite )\b[Vv]ereinbart\w*(?! Bandbreite\b)",
-     "«vereinbart» ohne Vertragsnachweis"),
+    ("your-contract", r"massgebend ist Ihr Vertrag|Ihr Vertrag (?:regelt|ist massgebend|bestimmt)",
+     "bestehender Vertrag ohne Nachweis"),
+    ("agreed", r"\bvereinbart\w*", "«vereinbart» ohne Vertragsnachweis"),
+    ("agreement-with-you", r"Vereinbarung mit Ihnen|mit Ihnen getroffenen Vereinbarung",
+     "Vereinbarung ohne Vertragsnachweis"),
+    # Partizip («die mit Ihnen festgelegte Strategie»), nicht das Praesens des
+    # Ablaufs («Wir legen mit Ihnen fest, wie …»).
+    ("agreed-synonym", r"\babgemacht\w*|mit Ihnen (?:festgelegt|fest vereinbart|bestimmt|definiert)\w*"
+     r"|gemeinsam (?:bestimmt|festgelegt|definiert|vereinbart)\w*",
+     "Synonym für «vereinbart» ohne Vertragsnachweis"),
 )
 
-_COMPILED = tuple((name, re.compile(pattern), why) for name, pattern, why in CUSTOMER_PDF_FORBIDDEN_PATTERNS)
+#: pk69e (A1182b P2-1): einzige Ausnahmen der Waechter, je an den genauen
+#: (normalisierten) Wortlaut gebunden -- der Treffer zaehlt nur nicht, wenn er
+#: INNERHALB einer Fundstelle genau dieses Wortlauts liegt (Stelle), und der
+#: Wortlaut ist ueber seinen Hash gepinnt (jede Textaenderung faellt auf).
+#: (Mustername, Wortlaut normalisiert, sha256[:16] des Wortlauts, Begruendung)
+GUARD_EXCEPTIONS: tuple[tuple[str, str, str, str], ...] = (
+    ("agreed", "erbringen wir nur, wenn sie gesondert vereinbart ist", "1381fcea791ff5e6",
+     "Bedingung (Reporting only, Rechtliche Hinweise), keine Behauptung einer Vereinbarung"),
+    ("agreed", "Noch nicht vereinbart.", "11f0ec6062570b3b",
+     "Verneinung (Beratungsbericht, Folgetermin)"),
+    ("agreed", "Dienstleistungsgebuehr: nicht vereinbart.", "b6229ce5e2553f4e",
+     "Verneinung (Kostenausweis ohne Gebührenvereinbarung, N-935-03)"),
+    ("agreed", "Dienstleistungsgebuehr nicht vereinbart", "1abc78facd2915e9",
+     "Verneinung (Kostenzeile ohne Gebührenvereinbarung)"),
+    ("complete-instruction",
+     "Sub-Anlageklassen ersetzen oder ergaenzen, auch durch solche, die in diesem Dokument nicht aufgefuehrt sind.",
+     "b763d4f076947405",
+     "Beschreibung des Ermessens in der Vermögensverwaltung (Investitionsansatz), keine Anweisung"),
+    ("conversation-claim",
+     "Kenntnissen und Erfahrungen im Beratungsgespraech besprochen und korrekt dokumentiert wurden.",
+     "83f217b831be8876",
+     "Bestätigung, die der Kunde selbst unterschreibt (Risikoprofil), keine Behauptung des Dokuments"),
+)
+
+
+def _phrase_hash(phrase: str) -> str:
+    return hashlib.sha256(phrase.encode("utf-8")).hexdigest()[:16]
+
+
+def _excepted_spans(flat: str, name: str) -> list[tuple[int, int]]:
+    spans = []
+    for exc_name, phrase, _pin, _why in GUARD_EXCEPTIONS:
+        if exc_name != name:
+            continue
+        start = flat.find(phrase)
+        while start != -1:
+            spans.append((start, start + len(phrase)))
+            start = flat.find(phrase, start + 1)
+    return spans
+
+
+# Der Wortlaut jeder Ausnahme ist gepinnt: eine Aenderung ohne neuen Pin bricht
+# den Import (und damit jeden Waechter) statt still eine andere Stelle freizugeben.
+assert all(_phrase_hash(phrase) == pin for _n, phrase, pin, _w in GUARD_EXCEPTIONS), [
+    (phrase, _phrase_hash(phrase)) for _n, phrase, pin, _w in GUARD_EXCEPTIONS if _phrase_hash(phrase) != pin]
+
+
+def _inside(span: tuple[int, int], spans: list[tuple[int, int]]) -> bool:
+    return any(lo <= span[0] and span[1] <= hi for lo, hi in spans)
+
+
+#: pk69e: Muster, die bewusst Gross-/Kleinschreibung unterscheiden (alle
+#: anderen gelten ohne): Reason-Codes sind GROSS_MIT_UNTERSTRICH; «bitte» am
+#: Satzanfang («Bitte beachten Sie») ist Kundensprache, die Anweisung «— bitte …» nicht.
+CASE_SENSITIVE_PATTERNS = frozenset({"reason-code-paren", "please-instruction"})
+
+
+def _compile(name: str, pattern: str):
+    flags = 0 if name in CASE_SENSITIVE_PATTERNS else re.IGNORECASE
+    return re.compile(_fold_pattern(pattern), flags)
+
+
+_COMPILED = tuple((name, _compile(name, pattern), why) for name, pattern, why in CUSTOMER_PDF_FORBIDDEN_PATTERNS)
 
 
 #: H-350 A3: Muster, die im woertlich zitierten Risikofragebogen nicht gelten.
@@ -108,7 +235,7 @@ VERBATIM_QUESTIONNAIRE_PATTERNS = frozenset({"abbrev-no-space"})
 def _questionnaire_texts() -> tuple[str, ...]:
     from services.pdf.components.eignungspruefung import QUESTION_CATALOG
 
-    return tuple(" ".join(f"{label} {question}".split()) for label, question in QUESTION_CATALOG.values())
+    return tuple(normalize_customer_text(f"{label} {question}") for label, question in QUESTION_CATALOG.values())
 
 
 def _in_questionnaire(flat: str, start: int, end: int) -> bool:
@@ -116,27 +243,38 @@ def _in_questionnaire(flat: str, start: int, end: int) -> bool:
     return any(window in question for question in _questionnaire_texts())
 
 
-def forbidden_hits(text: str) -> list[str]:
-    """Treffer als «name: …Ausschnitt… (Begruendung)», leer ohne Befund."""
+def forbidden_hits(text: str, *, references=None) -> list[str]:
+    """Treffer als «name: …Ausschnitt… (Begruendung)», leer ohne Befund.
+    ``references``: Hashes dieses Dokuments, an die die Hex-Ausnahme gebunden ist."""
     hits: list[str] = []
-    flat = " ".join((text or "").split())
+    flat = normalize_customer_text(text)
+    hex_spans = _allowed_hex_spans(flat, references)
     for name, pattern, why in _COMPILED:
+        excepted = _excepted_spans(flat, name)
         for match in pattern.finditer(flat):
             if name in VERBATIM_QUESTIONNAIRE_PATTERNS and _in_questionnaire(flat, match.start(), match.end()):
+                continue
+            if name == "hex-hash" and match.span() in hex_spans:
+                continue
+            if _inside(match.span(), excepted):
                 continue
             start = max(0, match.start() - 40)
             hits.append(f"{name}: …{flat[start:match.end() + 40]}… ({why})")
     return hits
 
 
-_CONTRACT_COMPILED = tuple((name, re.compile(pattern), why) for name, pattern, why in CONTRACT_CLAIM_PATTERNS)
+_CONTRACT_COMPILED = tuple((name, _compile(name, pattern), why) for name, pattern, why in CONTRACT_CLAIM_PATTERNS)
 
 
 def contract_claim_hits(text: str) -> list[str]:
-    """pk69c: Vertragswortlaut in einem Dokument ohne Vertragsnachweis."""
-    flat = " ".join((text or "").split())
-    return [f"{name}: …{flat[max(0, m.start() - 40):m.end() + 40]}… ({why})"
-            for name, pattern, why in _CONTRACT_COMPILED for m in pattern.finditer(flat)]
+    """pk69c/pk69e: Vertrags- oder Vereinbarungswortlaut in einem Dokument ohne Nachweis."""
+    flat = normalize_customer_text(text)
+    hits = []
+    for name, pattern, why in _CONTRACT_COMPILED:
+        excepted = _excepted_spans(flat, name)
+        hits.extend(f"{name}: …{flat[max(0, m.start() - 40):m.end() + 40]}… ({why})"
+                    for m in pattern.finditer(flat) if not _inside(m.span(), excepted))
+    return hits
 
 
 # H-350 A3 (P2-2): eine Genauigkeit je Kennzahl im selben Dokument -- Quoten

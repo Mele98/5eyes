@@ -2,8 +2,8 @@
  "protokoll": {
   "page_text": [
    {
-    "chars": 787,
-    "sha256": "c2db3d6302316f31b85058d3e2006e1530635049337a7e9491b26d7ae69e638a"
+    "chars": 735,
+    "sha256": "c2cc4784fb2634b44ad0c5e523d9d534218f470d8f3c0bcf8bf1a66c5df50301"
    },
    {
     "chars": 673,
@@ -28,8 +28,8 @@
  "vertrag": {
   "page_text": [
    {
-    "chars": 1050,
-    "sha256": "13f454998f737a1a3c76933efc1f7a3eef4f3f3b937e421030949d8a7939f3ce"
+    "chars": 1054,
+    "sha256": "895ad1d468915e63484e085043b113beb5f4148e1a0c8ef71f5a6dcc3ff2d09f"
    }
   ],
   "pages": 1

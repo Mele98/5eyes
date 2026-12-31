@@ -15,6 +15,7 @@ from services.pdf.components.unterschrift import append_signature_block, make_si
 from core.customer_terms import customer_reference_text, horizon_display_label
 from core.presentation_rounding import format_amount_minor
 from services.pdf.styles import (
+    heading_style,
     COLOR_BORDER,
     COLOR_TABLE_HEADER_BG,
     FONT_BOLD,
@@ -284,7 +285,7 @@ def _decision_reference_text(data: RisikoprofilData) -> str:
 
 
 def _section_title(text: str):
-    style = make_paragraph_styles()["section_title"]
+    style = heading_style()  # pk69e (A1182b P2-3)
     return Paragraph(
         f'<font name="{FONT_BOLD}" size="12" color="#0f172a">{_esc(text)}</font>',
         style,

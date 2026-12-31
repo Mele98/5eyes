@@ -67,7 +67,12 @@ def test_contract_wording_only_with_contract_evidence():
     fp = _flat(st.disclaimer_paragraphs("Finanzplanung", "CH", contract_concluded=True))
     bt = _flat(st.disclaimer_paragraphs("Anlageberatung", "CH", document=st.DOCUMENT_BACKTEST,
                                         contract_concluded=True))
-    assert "Bestandteil des Vermögensverwaltungsauftrags" in vv
+    # pk69e (A1182b P1-1): Vertrag allein -- die Strategie wird erst mit der Unterschrift
+    # unter diese Fassung Teil des Auftrags; mit Fassung «Bestandteil des …auftrags».
+    assert "verbindlicher Teil Ihres Vermögensverwaltungsauftrags wird er erst mit Ihrer Unterschrift" in vv
+    agreed = _flat(st.disclaimer_paragraphs("Vermögensverwaltung", "CH", contract_concluded=True,
+                                            strategy_agreed=True))
+    assert "Bestandteil des Vermögensverwaltungsauftrags" in agreed
     assert "im Rahmen des mit Ihnen vereinbarten Anlageberatungsauftrags" in ab
     assert "im Rahmen des mit Ihnen vereinbarten Finanzplanungsauftrags" in fp
     for text in (vv, ab, fp, bt):
@@ -107,10 +112,18 @@ def test_strategy_texts_say_agreed_only_with_contract(mandate_type):
     pre = _flat([*st.investitionsansatz_paragraphs("CHF", mandate_type=mandate_type),
                  *st.zusammenfassung_paragraphs(mandate_type)])
     assert contract_claim_hits(pre) == [], contract_claim_hits(pre)
-    post = _flat([*st.investitionsansatz_paragraphs("CHF", mandate_type=mandate_type, contract_concluded=True),
-                  *st.zusammenfassung_paragraphs(mandate_type, contract_concluded=True)])
+    # pk69e (A1182b P1-1): der Vertrag allein macht die Strategie nicht «vereinbart»;
+    # dafuer muss der Kunde genau diese Fassung unterschrieben haben.
+    contract_only = _flat([
+        *st.investitionsansatz_paragraphs("CHF", mandate_type=mandate_type, contract_concluded=True),
+        *st.zusammenfassung_paragraphs(mandate_type, contract_concluded=True)])
+    assert "vereinbart" not in contract_only
+    post = _flat([*st.investitionsansatz_paragraphs("CHF", mandate_type=mandate_type, contract_concluded=True,
+                                                    strategy_agreed=True),
+                  *st.zusammenfassung_paragraphs(mandate_type, contract_concluded=True, strategy_agreed=True)])
     if mandate_type in ("Vermögensverwaltung", "Anlageberatung"):
         assert "dieser Strategie" in pre and "Bandbreiten dieser Strategie" in pre
+        assert "dieser Strategie" in contract_only and "Bandbreiten dieser Strategie" in contract_only
         assert "der vereinbarten Strategie" in post and "vereinbarten Bandbreiten" in post
 
 
@@ -120,7 +133,10 @@ def test_agreed_guard_catches_the_claim_and_spares_conditions():
     assert contract_claim_hits("den vereinbarten Handlungskorridor")
     assert contract_claim_hits("erbringen wir nur, wenn sie gesondert vereinbart ist.") == []
     assert contract_claim_hits("Noch nicht vereinbart.") == []
-    assert contract_claim_hits("Für folgende Anlageklassen wurde mit Ihnen eine Bandbreite vereinbart") == []
+    # pk69e (A1182b P2-4): die Ausnahme der Bandbreiten-Abweichung entfaellt -- vor dem
+    # Kundennachweis steht der neutrale Wortlaut (customer_terms.band_deviation_texts).
+    assert contract_claim_hits("Für folgende Anlageklassen wurde mit Ihnen eine Bandbreite vereinbart")
+    assert contract_claim_hits("Vereinbarte Bandbreite")
 
 
 def _ctx(**overrides) -> PDFContext:
@@ -151,13 +167,23 @@ def test_rendered_strategy_follows_the_contract_flag(mandate_type):
     renderer = ReportLabRenderer()
     pre = _pdf_text(renderer.render_anlagestrategie(_ctx(mandate_type=mandate_type, jurisdiction="CH"),
                                                     _strategy_data()))
-    post = _pdf_text(renderer.render_anlagestrategie(
+    contract_only = _pdf_text(renderer.render_anlagestrategie(
         _ctx(mandate_type=mandate_type, jurisdiction="CH", contract_concluded=True), _strategy_data()))
+    post = _pdf_text(renderer.render_anlagestrategie(
+        _ctx(mandate_type=mandate_type, jurisdiction="CH", contract_concluded=True, strategy_agreed=True),
+        _strategy_data()))
+    # pk69e: ein Entwurf ist nie die unterschriebene Fassung (ctx.strategy_wording_agreed).
+    draft = _pdf_text(renderer.render_anlagestrategie(
+        _ctx(mandate_type=mandate_type, jurisdiction="CH", contract_concluded=True, strategy_agreed=True,
+             watermark_mode="vorvertrag"), _strategy_data()))
     assert contract_claim_hits(pre) == [], contract_claim_hits(pre)
     assert "informiert Sie im Rahmen unserer Beratung" in pre
     assert contract_claim_hits(post), "mit Vertragsnachweis fehlt der Vertragswortlaut"
     # pk69d: der Investitionsansatz folgt demselben Nachweis wie die Rechtlichen Hinweise.
     assert "der vereinbarten Strategie" in post and "dieser Strategie" in pre
+    for text in (contract_only, draft):
+        assert "vereinbarten Strategie" not in text and "vereinbarte Strategie" not in text
+        assert "dieser Strategie" in text
 
 
 def test_rendered_backtest_follows_the_contract_flag():
@@ -170,48 +196,8 @@ def test_rendered_backtest_follows_the_contract_flag():
     assert "mit Ihnen abgeschlossenen Vertrag" in post
 
 
-def test_pdf_context_reads_contract_evidence_of_this_mandate(monkeypatch):
-    import routers.pdf_reports as pdf_reports
-    from services.allocation_publication_gate import ChannelDecision
-
-    class _Chain:
-        def filter(self, *a, **k):
-            return self
-
-        def first(self):
-            return None
-
-        def scalar(self):
-            return None
-
-    class _Db:
-        info: dict = {}
-
-        def query(self, *a, **k):
-            return _Chain()
-
-        def execute(self, *a, **k):
-            return _Chain()
-
-    monkeypatch.setattr(pdf_reports, "_audit_hash_for_mandate", lambda mandate: "h")
-    monkeypatch.setattr(pdf_reports, "evaluate_channel_envelope",
-                        lambda *_a, **_k: ChannelDecision(applicable=False))
-    seen: list[str] = []
-
-    def concluded(db, mandate_id):
-        seen.append(mandate_id)
-        return "2026-12-01T10:00:00.000Z" if mandate_id == "m-signed" else None
-
-    monkeypatch.setattr(pdf_reports, "contract_concluded_at", concluded)
-    user = SimpleNamespace(full_name="Anna Berater", email=None)
-
-    def mandate(mid):
-        return SimpleNamespace(id=mid, client_id="c1", mandate_number="M-1", base_currency="CHF",
-                               mandate_type="Anlageberatung", jurisdiction="CH")
-
-    assert pdf_reports._build_pdf_context(mandate("m-signed"), user, _Db(), draft_check=False).contract_concluded
-    assert not pdf_reports._build_pdf_context(mandate("m-open"), user, _Db(), draft_check=False).contract_concluded
-    assert seen == ["m-signed", "m-open"]
+# pk69e (A1182b P1-1): der Nachweis wird nicht mehr weggepatcht -- Tests mit
+# echten Signaturzeilen in tests/test_pk69e_a1182b.py.
 
 
 # ---------------------------------------------------------------------------
@@ -429,6 +415,7 @@ def test_hex_allowlist_is_exactly_the_two_justified_references():
 
     assert [prefix for prefix, _why in HEX_REFERENCE_ALLOWLIST] == ["Dokument-Nr. ", "Beratungsentscheid: "]
     assert all(len(why) > 20 for _prefix, why in HEX_REFERENCE_ALLOWLIST)
-    hex_pattern = dict((name, pattern) for name, pattern, _ in CUSTOMER_PDF_FORBIDDEN_PATTERNS)["hex-hash"]
-    assert re.search(hex_pattern, "Beratungsentscheid: 3f9a1c2b7d4e · Fassung 2") is None
-    assert re.search(hex_pattern, "Entscheid 3f9a1c2b7d4e") is not None
+    assert "hex-hash" in dict((name, pattern) for name, pattern, _ in CUSTOMER_PDF_FORBIDDEN_PATTERNS)
+    # pk69e (A1182b P2-1): die Ausnahme gilt nur an fester Stelle und Laenge.
+    assert not forbidden_hits("Beratungsentscheid: 3f9a1c2b7d4e · Fassung 2")
+    assert forbidden_hits("Entscheid 3f9a1c2b7d4e")

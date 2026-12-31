@@ -28,13 +28,16 @@ from services.pdf.styles import (
 )
 
 
-def make_cashflows_section(events: Iterable[Mapping], *, base_currency: str = "CHF") -> list:
-    """Kapitalzuflüsse-Tabelle (einmalige + wiederkehrende Income-Events)."""
+def make_cashflows_section(events: Iterable[Mapping], *, base_currency: str = "CHF",
+                           title: str = "Kapitalzuflüsse",
+                           empty_text: str = "Noch keine Kapitalzuflüsse erfasst.") -> list:
+    """Kapitalzuflüsse-Tabelle (einmalige + wiederkehrende Income-Events);
+    pk69e (A1182b P2-5): mit ``title`` auch die Kapitalabflüsse."""
     flowables: list = []
-    flowables.append(_section_title("Kapitalzuflüsse"))
+    flowables.append(_section_title(title))
     events_list = list(events or [])
     if not events_list:
-        flowables.append(_fallback_text("Noch keine Kapitalzuflüsse erfasst."))
+        flowables.append(_fallback_text(empty_text))
         return flowables
     flowables.append(_make_events_table(
         events_list,

@@ -244,3 +244,16 @@ def year_axis_labels(x_min: float, x_max: float, resolution: str | None = None) 
             spans.append(((lo + hi) / 2.0, str(y)))
     stride = 1 if len(spans) <= 24 else int(math.ceil(len(spans) / 24))
     return [item for i, item in enumerate(spans) if i % stride == 0]
+
+
+def heading_style(name: str = "section_title"):
+    """pk69e (A1182b P2-3): Titelstil mit ``keepWithNext`` -- die Ueberschrift
+    bleibt mit dem folgenden Absatz zusammen und endet nie eine Seite. Fuer
+    Textdokumente (Vertrag, Risikoprofil, Contract-Signoff); in tabellenreichen
+    Dokumenten gilt weiter die Mindesthoehe (CondPageBreak) vor dem Titel, damit
+    lange Tabellen umbrechen statt als Ganzes zu wandern."""
+    from copy import copy
+
+    style = copy(make_paragraph_styles()[name])
+    style.keepWithNext = 1
+    return style
