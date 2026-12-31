@@ -23,7 +23,9 @@ import pytest
 
 from services import depot_check_snapshot as dca
 from services.depot_snapshot import _sha256
-from tests.test_h306_dc_rechnung import _request, _snapshot_and_analysis, session_factory  # noqa: F401
+# zb32: _mixed_case/_seed erfassen den Bestand am festen Stichtag von test_h306 (TODAY);
+# dieselbe Wanduhr binden, sonst laeuft der Test an der Wanduhr gegen einen alten Bestand.
+from tests.test_h306_dc_rechnung import _fixed_import_clock, _request, _snapshot_and_analysis, session_factory  # noqa: F401,E501
 from tests.test_h318b_depotcheck import _mixed_case
 
 _V3_RESULT_FIELDS = ("depot_basis", "ist_anzeige", "band_hinweise", "tracking_error_exante", "bond_credit_quality")
