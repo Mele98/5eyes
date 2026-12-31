@@ -1123,9 +1123,20 @@ def _build_ausgangslage(
     / _derive_liquidity_need).
     """
     # Linke Spalte: Kundeninformation
+    # zb31 / ADR-1b: Alter und Anlagehorizont am GESPEICHERTEN Stichtag der
+    # aktuellen Soll-Allokation -- wie Prognose und Zielspalten (Sektion
+    # Monte Carlo). Vorher Wanduhr: ein Reprint nach dem Jahreswechsel zeigte
+    # einen um ein Jahr kuerzeren Horizont als die Prognose desselben Laufs.
+    from services.valuation_clock import bound_valuation_date, parse_valuation_date
+    from contextlib import nullcontext
+
+    stored = parse_valuation_date(getattr(_cached_current_ta(db, mandate), "valuation_date", None))
+    with bound_valuation_date(stored) if stored is not None else nullcontext():
+        alter = _derive_age(client)
+        anlagehorizont_jahre = _derive_investment_horizon(mandate, client, db)
     client_info = {
-        "alter": _derive_age(client),
-        "anlagehorizont_jahre": _derive_investment_horizon(mandate, client, db),
+        "alter": alter,
+        "anlagehorizont_jahre": anlagehorizont_jahre,
         "risikoprofil": str(getattr(mandate, "risk_profile_label", "") or "")
             or _resolve_risk_profile_from_assessment(db, mandate),
         "anlageziel": _derive_primary_goal_label(db, mandate),
@@ -1479,7 +1490,9 @@ def _derive_age(client: Client) -> int:
         birth = date.fromisoformat(dob[:10])
     except ValueError:
         return 0
-    today = date.today()
+    from services.valuation_clock import valuation_date
+
+    today = valuation_date()  # zb31: gebundener Stichtag, sonst Wanduhr
     age = today.year - birth.year - (
         (today.month, today.day) < (birth.month, birth.day)
     )
@@ -1503,9 +1516,9 @@ def _derive_investment_horizon(
     statt 14 (Daniel 49 + Pension 63), weil U-P30 nur `Mandate.retirement_year`
     abfragte, aber Foundation seedet `PlanningAssumption.retirement_age_primary`.
     """
-    from datetime import date
+    from services.valuation_clock import valuation_date
 
-    today_year = date.today().year
+    today_year = valuation_date().year  # zb31: gebundener Stichtag, sonst Wanduhr
 
     # 1. Direkt am Mandate gesetzt
     retirement = _safe_int(getattr(mandate, "retirement_year", None))
