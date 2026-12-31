@@ -102,7 +102,7 @@ def test_valid_actions_whitelist_keeps_legacy_actions():
 def test_db_backup_writes_audit_log(session_factory, monkeypatch):
     monkeypatch.setattr(
         system_router, "create_backup",
-        lambda: {"backup_path": "/tmp/test.bak", "size_bytes": 1234, "status": "ok"},
+        lambda **_kw: {"backup_path": "/tmp/test.bak", "size_bytes": 1234, "status": "ok"},
     )
     try:
         with _client(session_factory) as client:
@@ -139,7 +139,7 @@ def test_annual_return_upsert_create_writes_audit(session_factory):
     try:
         with _client(session_factory) as client:
             response = client.put(
-                "/admin/system/annual-returns/2030/Aktien",
+                "/admin/system/annual-returns/2010/Aktien",
                 json={"return_bps": 550, "source": "test"},
             )
             assert response.status_code == 200, response.text
@@ -149,7 +149,7 @@ def test_annual_return_upsert_create_writes_audit(session_factory):
     row = _latest_audit(session_factory, "CREATE")
     assert row is not None
     assert row.table_name == "asset_class_annual_returns"
-    assert row.record_id == "2030-Aktien"
+    assert row.record_id == "2010-Aktien"
     assert row.new_value == "550"
     assert row.field_name == "return_bps"
 
@@ -159,12 +159,12 @@ def test_annual_return_upsert_update_writes_audit_with_old_value(session_factory
         with _client(session_factory) as client:
             # First create
             client.put(
-                "/admin/system/annual-returns/2031/Obligationen",
+                "/admin/system/annual-returns/2011/Obligationen",
                 json={"return_bps": 200, "source": "test"},
             )
             # Then update
             response = client.put(
-                "/admin/system/annual-returns/2031/Obligationen",
+                "/admin/system/annual-returns/2011/Obligationen",
                 json={"return_bps": 250, "source": "test"},
             )
             assert response.status_code == 200
@@ -176,7 +176,7 @@ def test_annual_return_upsert_update_writes_audit_with_old_value(session_factory
         rows = (
             s.query(AuditLog)
             .filter(AuditLog.action == "UPDATE")
-            .filter(AuditLog.record_id == "2031-Obligationen")
+            .filter(AuditLog.record_id == "2011-Obligationen")
             .order_by(AuditLog.created_at.desc())
             .all()
         )
@@ -194,7 +194,7 @@ def test_annual_return_upsert_rejects_absurd_return_bps(session_factory):
     try:
         with _client(session_factory) as client:
             response = client.put(
-                "/admin/system/annual-returns/2032/Aktien",
+                "/admin/system/annual-returns/2012/Aktien",
                 json={"return_bps": -500_000, "source": "test"},
             )
             assert response.status_code == 422, response.text
@@ -204,7 +204,7 @@ def test_annual_return_upsert_rejects_absurd_return_bps(session_factory):
     with session_factory() as s:
         from models.snapshots import AssetClassAnnualReturn
         assert s.query(AssetClassAnnualReturn).filter_by(
-            year=2032, asset_class="Aktien",
+            year=2012, asset_class="Aktien",
         ).count() == 0
 
 
@@ -212,12 +212,12 @@ def test_annual_return_upsert_accepts_extreme_but_plausible_bps(session_factory)
     try:
         with _client(session_factory) as client:
             response = client.put(
-                "/admin/system/annual-returns/2033/Aktien",
+                "/admin/system/annual-returns/2013/Aktien",
                 json={"return_bps": -9_000, "source": "test"},
             )
             assert response.status_code == 200, response.text
             response = client.put(
-                "/admin/system/annual-returns/2034/Aktien",
+                "/admin/system/annual-returns/2014/Aktien",
                 json={"return_bps": 80_000, "source": "test"},
             )
             assert response.status_code == 200, response.text
@@ -311,7 +311,7 @@ def test_audit_log_filter_accepts_new_actions(session_factory, monkeypatch):
     """Wenn ich nach action=BACKUP filtere, darf die Whitelist das nicht verwerfen."""
     monkeypatch.setattr(
         system_router, "create_backup",
-        lambda: {"backup_path": "/tmp/f.bak", "size_bytes": 1, "status": "ok"},
+        lambda **_kw: {"backup_path": "/tmp/f.bak", "size_bytes": 1, "status": "ok"},
     )
     try:
         with _client(session_factory) as client:
@@ -344,7 +344,7 @@ def test_audit_log_filter_rejects_unknown_action(session_factory):
 # ---------------------------------------------------------------------------
 
 def test_recent_logs_endpoint_redacts_bearer_token(session_factory, monkeypatch, tmp_path):
-    log_file = tmp_path / "5eyes-app.log"
+    log_file = tmp_path / "ares-app.log"
     log_file.write_text(
         'INFO Request | path=/mandates/1 headers={"Authorization: Bearer supersecrettoken123"}\n'
         "INFO normal log line with no secrets\n",
@@ -363,7 +363,7 @@ def test_recent_logs_endpoint_redacts_bearer_token(session_factory, monkeypatch,
 
 
 def test_recent_logs_endpoint_redacts_invite_token_path(session_factory, monkeypatch, tmp_path):
-    log_file = tmp_path / "5eyes-app.log"
+    log_file = tmp_path / "ares-app.log"
     log_file.write_text(
         "INFO Request completed | method=GET path=/auth/invite/abc123SECRETTOKEN status=200\n",
         encoding="utf-8",

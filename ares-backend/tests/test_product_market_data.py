@@ -18,7 +18,7 @@ from database import Base, get_db
 from main import app
 from models.review import Product
 from models.users import User
-from services.auth import require_admin
+from services.auth import require_admin, require_product_data_manager  # H285-11: Waechter der Produktpflege
 from services.product_market_data import lookup_symbol_for_provider, resolve_market_profile
 
 
@@ -68,6 +68,7 @@ def admin_client(session_factory, admin_user):
 
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[require_admin] = lambda: admin_user
+    app.dependency_overrides[require_product_data_manager] = lambda: admin_user
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
@@ -84,6 +85,7 @@ def forbidden_client(session_factory):
 
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[require_admin] = deny_admin
+    app.dependency_overrides[require_product_data_manager] = deny_admin
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
@@ -94,7 +96,7 @@ def seed_product(session_factory, **overrides) -> str:
         "id": "product-override-1",
         "isin": None,
         "symbol": None,
-        "product_name": "ZKB Gold ETF",
+        "product_name": "Musterprodukt Gold / Rohstoffe",
         "provider": "Test Provider",
         "product_type": "ETF",
         "asset_class": "Aktien",
@@ -114,7 +116,7 @@ def seed_product(session_factory, **overrides) -> str:
 def test_resolve_market_profile_override_wins_against_catalog():
     profile = resolve_market_profile(
         P(
-            product_name="ZKB Gold ETF",
+            product_name="Musterprodukt Gold / Rohstoffe",
             symbol=None,
             isin=None,
             exchange_code=None,
@@ -184,7 +186,7 @@ def test_resolve_market_profile_symbol_override_keeps_suffix_logic():
 def test_resolve_market_profile_without_override_uses_catalog():
     profile = resolve_market_profile(
         P(
-            product_name="ZKB Gold ETF",
+            product_name="Musterprodukt Gold / Rohstoffe",
             symbol=None,
             isin=None,
             exchange_code=None,
