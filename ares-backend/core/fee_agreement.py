@@ -1128,7 +1128,9 @@ def mandate_agreements_intact(records: Any) -> bool:
 # Ein Dokument zaehlt nur, wenn es zu genau diesem Mandat gehoert, nicht geloescht
 # ist, einen zulaessigen Typ hat und vom Kunden unterzeichnet ist (im Dokument:
 # ``signed_by_client = 1`` und ``signature_client_signed_at``; oder Vor-Ort-Nachweis
-# ``signer_role = 'client'`` auf genau dieses Dokument). ``CLIENT_SIGNED_AT_SQL`` ist
+# ``signer_role = 'client'`` auf genau dieses Dokument, gebunden an seinen Inhalt:
+# ``final_document_hash`` = ``checksum_sha256``, Identitaetspruefung ``verified`` und
+# Ausweis gueltig -- A1197b P2-1). ``CLIENT_SIGNED_AT_SQL`` ist
 # wortgleich pk69e (#1182, ``services.recommendation_release_gate._CLIENT_SIGNED_AT_SQL``).
 # Die Leser bekommen ``rows(sql, params) -> [Mapping]`` (wie ``core.product_evidence``),
 # damit das Blatt ohne Datenbank-Import bleibt; ``services.client_signature_evidence``
@@ -1145,6 +1147,8 @@ CLIENT_SIGNED_AT_SQL = (
     " SELECT ev.signed_at AS signed_at FROM onsite_signature_evidence ev"
     " JOIN contract_documents cd ON cd.id = ev.document_id AND cd.mandate_id = ev.mandate_id"
     " WHERE ev.mandate_id = :mid AND ev.signer_role = 'client' AND ev.signed_at IS NOT NULL"
+    " AND ev.final_document_hash = cd.checksum_sha256 AND ev.identity_check_result = 'verified'"
+    " AND ev.id_document_valid = 1"
     " AND cd.deleted_at IS NULL AND cd.document_type IN :types{doc_filter}"
     ") t"
 )
