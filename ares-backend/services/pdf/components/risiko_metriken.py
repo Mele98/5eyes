@@ -13,6 +13,7 @@ kommen unveraendert aus der Simulation (keine Formel hier).
 """
 from __future__ import annotations
 
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
@@ -34,6 +35,10 @@ from services.pdf.styles import (
     COLOR_BORDER,
     COLOR_BORDER_DANGER,
     COLOR_BORDER_WARN,
+    COLOR_METRIC_BG,
+    FONT_BOLD,
+    FONT_DEFAULT,
+    FONT_SIZE_METRIC_LABEL,
     PAGE_SIZE,
     make_paragraph_styles,
 )
@@ -102,11 +107,15 @@ def make_risiko_metriken_section(
     n = max(len(row) for row in rows)
     box_width = (table_width - (n - 1) * gap) / n
 
+    # PK-12: die Risikoreihe kompakt (Art der Kennzahl in der Kopfzeile statt
+    # einer eigenen Zeile), damit die zweite Reihe die Seite nicht sprengt
+    # (Bezugsstruktur bleibt 18 Seiten, keine verwaiste Fussnote).
     metric_table = Table(
         [
             [_make_single_metric_with_sub(label, value, subtitle, border_color)
-             for label, value, subtitle, border_color in row]
-            for row in rows
+             for label, value, subtitle, border_color in boxes],
+            [_make_compact_risk_metric(label, value, subtitle, border_color)
+             for label, value, subtitle, border_color in risk_boxes],
         ],
         colWidths=[box_width] * n,
     )
@@ -185,6 +194,32 @@ def _make_single_metric_with_sub(label: str, value: str, subtitle: str, border_c
         ("RIGHTPADDING", (0, 0), (-1, -1), 6),
         ("TOPPADDING", (0, 0), (-1, -1), 5),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    return inner
+
+
+def _make_compact_risk_metric(label: str, value: str, subtitle: str, border_color):
+    """PK-12: Risiko-Box in zwei Zeilen -- «LABEL Wert», darunter die Art der
+    Kennzahl (Schwelle/Randmittel oder der Grund fuer «nicht berechnet»)."""
+    head = Paragraph(
+        f'<font color="#64748b" size="{FONT_SIZE_METRIC_LABEL}"><b>{_esc(label).upper()}</b></font> '
+        f'<font name="{FONT_BOLD}" size="12" color="#0f172a">{_esc(value)}</font>',
+        ParagraphStyle("RiskMetCompactHead", fontName=FONT_DEFAULT, fontSize=8, leading=14, autoLeading="max"),
+    )
+    sub = Paragraph(
+        f'<font color="#94a3b8" size="7"><i>{_esc(subtitle)}</i></font>',
+        ParagraphStyle("RiskMetCompactSub", fontName=FONT_DEFAULT, fontSize=7, leading=9),
+    )
+    inner = Table([[head], [sub]], colWidths=[None])
+    inner.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), COLOR_METRIC_BG),
+        ("BOX", (0, 0), (-1, -1), 0.8, border_color),
+        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+        ("TOPPADDING", (0, 0), (-1, 0), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, 0), 1),
+        ("TOPPADDING", (0, 1), (-1, 1), 0),
+        ("BOTTOMPADDING", (0, 1), (-1, 1), 5),
     ]))
     return inner
 

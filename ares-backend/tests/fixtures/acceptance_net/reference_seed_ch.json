@@ -1,5 +1,5 @@
 {
- "dump_sha256": "6732496e2a6f0220f9a19b63a30e6520a8b95a393237bdbb90fb9d075f3be5da",
+ "dump_sha256": "55e13fd7c9e6fa6edf3a0956d914b6daf9e2e167bf1b10ced0a6c71c039da37b",
  "tables": {
   "asset_class_annual_returns": {
    "columns": [
@@ -668,6 +668,7 @@
     "manual_valuation_max_age_days",
     "max_mandates",
     "max_users",
+    "min_risk_score_for_mandate_bps",
     "single_person_firm",
     "slug",
     "storage_quota_mb",
@@ -678,7 +679,7 @@
    ],
    "row_count": 1,
    "row_sha256": [
-    "d3c6bf44dc0594fcee36a51d2d8dd4d6"
+    "bcf490347d8596a7892d33a82fb18c89"
    ]
   },
   "users": {

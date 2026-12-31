@@ -1997,6 +1997,13 @@
    "class": "COMPUTATION_KEEP",
    "status": "",
    "reason": "sideFeeBpsToPct (H-316 N4): gespeicherte bps -> Vorbelegung des Eingabefelds «Satz in %» (input value, exakt zwei Nachkommastellen wie die Eingabe); keine Kundenanzeige, Rueckweg ueber sideFeePctToBps verlustfrei."
+  },
+  {
+   "file": "ares-desktop/frontend/ares-main-12.js",
+   "source": "if(window.aresRisk99)aresRisk99(mc,formatRiskLossBps); // PK-12",
+   "class": "MIGRATE",
+   "status": "done",
+   "reason": "PK-12: der gemeinsame Formatter formatRiskLossBps wird an risk-metrics-99.js uebergeben (VaR/CVaR 99 %, eine Rundung wie VaR 95 %); keine eigene Rundung."
   }
  ]
 }

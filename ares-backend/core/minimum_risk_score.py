@@ -8,7 +8,7 @@ Schwelle setzen. Mit dieser Regel waehlt die Firma:
 
 * ``tenants.min_risk_score_for_mandate_bps`` = NULL (Standard): keine Schwelle,
   heutiges Verhalten (Kapitalschutz), bitgleich.
-* ein Wert in Basispunkten der Score-Skala 0..100 (2600 = Score 26 von 100):
+* ein Wert in Basispunkten der Score-Skala 0..100 (2600 = Score 26 auf der Skala 0..100):
   ein Vermoegensverwaltungsmandat mit wirksamem Score darunter wird typisiert
   abgelehnt (409, ``RISK_SCORE_BELOW_FIRM_MINIMUM``,
   ``services.risk_assessment_semantics.assert_minimum_risk_score_for_assessment``).
@@ -38,7 +38,7 @@ def normalized_min_risk_score_bps(value: Any) -> int | None:
     if bps <= 0:
         return None
     if bps > MIN_RISK_SCORE_MAX_BPS:
-        raise ValueError("Mindestscore: höchstens 10000 bp (Score 100 von 100).")
+        raise ValueError("Mindestscore: höchstens 10000 bp (Score 100).")
     return bps
 
 

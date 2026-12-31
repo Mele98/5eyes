@@ -505,18 +505,12 @@ VAR_GLOSSARY_TEXT = (
     "Konfidenzniveau 95 %. Grundlage ist der 5-%-Wert (5-%-Quantil, eine Schwelle) der "
     "simulierten Renditen im ersten Jahr, ohne Ein- und Auszahlungen. Ist diese Rendite "
     "negativ, etwa −8 %, beträgt der VaR 8 %; ist sie null oder positiv, wird 0 % "
-    "ausgewiesen. Der VaR 99 % ist ebenso der Verlust zum Konfidenzniveau 99 %; Grundlage "
-    "ist der 1-%-Wert als exakte Schwelle: der höchste Wert, den die Renditen im ersten "
-    "Jahr mit zusammen mindestens 99 % des Szenariogewichts erreichen oder übertreffen "
-    "(alle Verläufe gleich gewichtet). Wie hoch Verluste jenseits dieser Schwellen "
-    "ausfallen, sagt der VaR nicht; das zeigt der CVaR."
-)
-CVAR_GLOSSARY_TEXT = (
-    "Der CVaR (Expected Shortfall) ergänzt den VaR um die Höhe der Verluste jenseits der "
-    "Schwelle: das Mittel der simulierten Renditen im ersten Jahr im ungünstigsten Rand, "
-    "beim CVaR 95 % unterhalb des 5-%-Werts, beim CVaR 99 % über genau 1 % des "
-    "Szenariogewichts, als positive Verlustzahl. Er ist nie kleiner als der VaR zum "
-    "selben Niveau."
+    "ausgewiesen. Der VaR 99 % gilt zum Konfidenzniveau 99 %: der höchste Wert, den die "
+    "Renditen mit zusammen mindestens 99 % des Szenariogewichts erreichen oder übertreffen "
+    "(alle Verläufe gleich gewichtet). Der CVaR (Expected Shortfall) zeigt, wie hoch die "
+    "Verluste jenseits der Schwelle ausfallen: das Mittel der Renditen beim CVaR 95 % "
+    "unterhalb des 5-%-Werts, beim CVaR 99 % über genau 1 % des Szenariogewichts; er ist "
+    "nie kleiner als der VaR zum selben Niveau."
 )
 KENNZAHLEN_TITLE = "Erläuterungen zu den Kennzahlen"
 KENNZAHLEN_DEFINITIONS = [
@@ -558,14 +552,9 @@ KENNZAHLEN_DEFINITIONS = [
         # (portfolio_engine_mc_simulation: max(0, -Quantil)).
         # H-340 C-H340-06: Schwelle statt Haeufigkeit; Verlust (positive
         # Zahl) klar von der negativen Rendite getrennt.
-        # PK-12: beide Niveaus (95 % und 99 %), Text oben (VAR_GLOSSARY_TEXT).
+        # PK-12: beide Niveaus (95 % und 99 %) samt CVaR in einem Eintrag
+        # (Text oben, VAR_GLOSSARY_TEXT; ein Eintrag haelt die Seitenzahl).
         VAR_GLOSSARY_TEXT,
-    ),
-    (
-        "CVaR",
-        # PK-12: Randmittel; 95 % unterhalb der Schwelle, 99 % ueber genau 1 %
-        # des Szenariogewichts (portfolio_engine_mc_simulation).
-        CVAR_GLOSSARY_TEXT,
     ),
     (
         "Standardabweichung",

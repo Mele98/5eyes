@@ -474,6 +474,14 @@ def test_without_contract_results_are_bit_identical_to_before():
     axis = stripped.pop("axis_year_labels")
     assert axis == fan_axis_year_labels(stripped["year_labels"])
     assert stripped.pop("axis_tick_indices") == fan_axis_tick_indices(axis)
+    # PK-12 (H-323 F4): je Spalte neu VaR/CVaR 99 % (exakte Schwelle bzw.
+    # Randmittel ueber genau 1 % derselben Jahr-1-Renditen, keine neuen
+    # Zufallszahlen); sonst identisch. Hier geprueft, dann entfernt.
+    for side in ("target", "current"):
+        var99 = stripped.pop(f"{side}_var_99_1y_bps")
+        cvar99 = stripped.pop(f"{side}_cvar_99_1y_bps")
+        assert isinstance(var99, int) and isinstance(cvar99, int)
+        assert 0 <= var99 <= cvar99 and cvar99 >= stripped[f"{side}_cvar_95_1y_bps"]
     assert _digest(stripped) == PRE_A4_DIGEST
     # Bezugsgroesse = Zielbetrag/Summe der Zahlungen (vom Bewertungsdatum
     # abhaengig, darum kein fester Wert): SOLL und IST dieselbe, je Ziel > 0.

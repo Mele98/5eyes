@@ -470,11 +470,11 @@
   // Soll-Allokation und Produktempfehlung eines VV-Mandats).
   var MIN_SCORE_OPTIONS = [
     [0, 'Keine Mindestschwelle – tiefe Scores führen zur Kapitalschutz-Strategie (bisheriger Standard)'],
-    [1000, 'Score mindestens 10 von 100'],
-    [2000, 'Score mindestens 20 von 100'],
-    [2600, 'Score mindestens 26 von 100'],
-    [3000, 'Score mindestens 30 von 100'],
-    [4000, 'Score mindestens 40 von 100']
+    [1000, 'Mindestscore 10 (Skala 0 bis 100)'],
+    [2000, 'Mindestscore 20 (Skala 0 bis 100)'],
+    [2600, 'Mindestscore 26 (Skala 0 bis 100)'],
+    [3000, 'Mindestscore 30 (Skala 0 bis 100)'],
+    [4000, 'Mindestscore 40 (Skala 0 bis 100)']
   ];
   function mountMinRiskScore(){
     var sec = el('sec-policy');
@@ -501,7 +501,7 @@
     if (!select || !t) return;
     var v = t.min_risk_score_for_mandate_bps == null ? 0 : Number(t.min_risk_score_for_mandate_bps);
     var known = MIN_SCORE_OPTIONS.map(function(o){ return o[0]; }).indexOf(v) >= 0;
-    if (!known) select.appendChild(node('option', {value: String(v), text: 'Score mindestens ' + (v / 100) + ' von 100 (gespeicherter Wert)'}));
+    if (!known) select.appendChild(node('option', {value: String(v), text: 'Mindestscore ' + (v / 100) + ' (Skala 0 bis 100, gespeicherter Wert)'}));
     select.value = String(v);
   }
   async function loadMinRiskScore(){

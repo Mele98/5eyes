@@ -239,6 +239,10 @@ def _section_text(**kwargs):
             texts = [inner[0].getPlainText() for inner in cell._cellvalues]
             cells.append(texts)
         rows.append(cells)
+    # PK-12: die Risikoreihe ist kompakt («LABEL Wert» / Art); fuer die
+    # Pruefung in [Label, Wert, Art] zerlegt (Label ohne Leerzeichen).
+    rows[1] = [[head.split(" ", 1)[0] + " " + head.split(" ", 2)[1], head.split(" ", 2)[2], sub]
+               for head, sub in rows[1]]
     return rows
 
 
@@ -281,11 +285,13 @@ def test_glossary_defines_var_and_cvar_once():
     from services.pdf.components import static_texts as st
 
     labels = [label for label, _ in st.kennzahlen_definitions(None)]
-    assert labels.count("VaR") == 1 and labels.count("CVaR") == 1
+    assert labels.count("VaR") == 1 and "CVaR" not in labels  # ein Eintrag fuer beide
     glossary = dict(st.kennzahlen_definitions(None))
-    assert glossary["VaR"] == st.VAR_GLOSSARY_TEXT and glossary["CVaR"] == st.CVAR_GLOSSARY_TEXT
+    assert glossary["VaR"] == st.VAR_GLOSSARY_TEXT
     assert "mindestens 99 % des Szenariogewichts" in glossary["VaR"]
-    for text in (glossary["VaR"], glossary["CVaR"], T.VAR_99_TOOLTIP_TEXT, T.CVAR_99_TOOLTIP_TEXT):
+    assert "CVaR (Expected Shortfall)" in glossary["VaR"] and "über genau 1 % des Szenariogewichts" in glossary["VaR"]
+    assert "nie kleiner als der VaR zum selben Niveau" in glossary["VaR"]
+    for text in (glossary["VaR"], T.VAR_99_TOOLTIP_TEXT, T.CVAR_99_TOOLTIP_TEXT):
         # Schwelle, keine Haeufigkeit.
         assert not re.search(r"\d+ ?% der (simulierten )?(Verläufe|Fälle|Pfade)", text), text
         assert "ß" not in text
