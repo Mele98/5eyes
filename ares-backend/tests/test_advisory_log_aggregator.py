@@ -149,7 +149,7 @@ def test_no_mismatch_for_in_budget_allocation(session_factory):
         warnings = detect_suitability_mismatches(s, mandate)
     assert len(warnings) == 1, warnings
     assert "HouseMatrix-Cap nicht pruefbar (RISK_PROFILE_MISSING)" in warnings[0]
-    assert not any("Toleranzband" in w or "Risikobudget" in w for w in warnings)
+    assert not any("Bandbreite" in w or "Risikobudget" in w for w in warnings)
 
 
 def test_mismatch_when_risky_exceeds_budget(session_factory):
@@ -169,7 +169,7 @@ def test_mismatch_when_bucket_outside_band(session_factory):
         ta.band_equities_min_bps = 3600
         s.commit()
         warnings = detect_suitability_mismatches(s, mandate)
-    assert any("Toleranzband" in w for w in warnings)
+    assert any("Bandbreite" in w for w in warnings)
 
 
 def test_no_mismatches_when_no_target_allocation(session_factory):
@@ -446,7 +446,8 @@ def test_auto_log_endpoint_creates_prefilled_entry(http_client):
     # Generischer Risiko-Hinweis muss da sein
     assert len(body["risk_warnings_given"]) >= 1
     assert body["integrity_hash"] is not None
-    assert body["retain_until"].endswith("-29") or len(body["retain_until"]) == 10
+    # H7 C-6: Mandat offen -> Frist laeuft erst ab Mandatsende.
+    assert body["retain_until"] is None
 
 
 def test_auto_log_includes_suitability_warnings(http_client):

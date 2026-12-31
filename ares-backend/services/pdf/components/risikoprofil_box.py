@@ -11,6 +11,7 @@ from reportlab.lib import colors
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
+from core.customer_terms import HORIZON_RISK_PROFILE_LABEL, risk_horizon_text  # C-H355-01, W4h4
 from services.pdf.components.header import _esc
 from services.pdf.styles import (
     COLOR_BORDER,
@@ -32,6 +33,7 @@ def make_risikoprofil_box(
     profile_label: str | None,
     horizon_years: int | None,
     mandate_type: str | None,
+    horizon_answer: str | None = None,
     is_overridden: bool = False,
     override_reason: str | None = None,
 ) -> list:
@@ -66,15 +68,15 @@ def make_risikoprofil_box(
         ))
 
     right_content = []
-    if horizon_years:
-        right_content.append(Paragraph(
-            f'<font name="{FONT_DEFAULT}" size="7" color="#64748b">ANLAGEHORIZONT</font>',
-            _para_size(7, after=1),
-        ))
-        right_content.append(Paragraph(
-            f'<font name="{FONT_BOLD}" size="11" color="#0f172a">{horizon_years} Jahre</font>',
-            _para_size(11, after=4),
-        ))
+    # C-H355-01: Etikett wie Bericht und Depotcheck, ohne Beleg «nicht erfasst».
+    right_content.append(Paragraph(
+        f'<font name="{FONT_DEFAULT}" size="7" color="#64748b">{HORIZON_RISK_PROFILE_LABEL.upper()}</font>',
+        _para_size(7, after=1),
+    ))
+    right_content.append(Paragraph(
+        f'<font name="{FONT_BOLD}" size="11" color="#0f172a">{_esc(risk_horizon_text(horizon_years, horizon_answer))}</font>',
+        _para_size(11, after=4),
+    ))
     if mandate_type:
         right_content.append(Paragraph(
             f'<font name="{FONT_DEFAULT}" size="7" color="#64748b">MANDAT</font>',
@@ -86,11 +88,11 @@ def make_risikoprofil_box(
         ))
     if is_overridden:
         reason = (override_reason or "").strip()
-        note = "Das Risikoprofil wurde manuell uebersteuert."
+        note = "Das Risikoprofil wurde manuell übersteuert."
         if reason:
-            note += f" Begruendung: {reason}"
+            note += f" Begründung: {reason}"
         right_content.append(Paragraph(
-            f'<font name="{FONT_DEFAULT}" size="7" color="#64748b">MANUELLE UEBERSTEUERUNG</font>',
+            f'<font name="{FONT_DEFAULT}" size="7" color="#64748b">MANUELLE ÜBERSTEUERUNG</font>',
             _para_size(7, after=1),
         ))
         right_content.append(Paragraph(

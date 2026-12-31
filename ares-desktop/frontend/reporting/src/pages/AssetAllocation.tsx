@@ -29,7 +29,7 @@ export function AssetAllocation({
       nr={8}
       kicker="Asset Allocation"
       title="Asset Allocation"
-      subtitle="IST-Portfolio gegen strategische SOLL-Allokation und Toleranzband."
+      subtitle="IST-Portfolio gegen strategische SOLL-Allokation und Bandbreite."
       toolbar={
         <SingleFieldEditWrapper
           mandateId={mandateId}
@@ -49,6 +49,12 @@ export function AssetAllocation({
       ) : (
         <>
           {data.ist_basiert_auf_soll ? <DataBasisBanner /> : null}
+          {data.strategy_objective_text ? (
+            // H-318c P1-5: gewaehlte Zielfunktion und Rueckfall (wie PDF Sektion 8).
+            <p className="text-sm text-ink-muted" data-testid="aa-strategy-objective">
+              {data.strategy_objective_text}
+            </p>
+          ) : null}
 
           <div className="grid gap-block lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
             <section className="border border-rule bg-canvas-panel p-5">
@@ -66,7 +72,7 @@ export function AssetAllocation({
 export function toBarChartItems(
   items: Array<
     Pick<AssetAllocationItem, 'label' | 'ist_bps' | 'soll_bps' | 'drift_bps'> &
-      Partial<Pick<AssetAllocationItem, 'band_min_bps' | 'band_max_bps'>>
+      Partial<Pick<AssetAllocationItem, 'band_min_bps' | 'band_max_bps' | 'in_band' | 'ist_text' | 'soll_text' | 'drift_text' | 'band_aussage'>>
   >,
 ): BarChartItem[] {
   return items.map((it) => ({
@@ -76,6 +82,12 @@ export function toBarChartItems(
     drift_bps: it.drift_bps ?? 0,
     band_min_bps: it.band_min_bps ?? undefined,
     band_max_bps: it.band_max_bps ?? undefined,
+    // W4h (H-348): Bandwort und Anzeige vom Server -- eine Quelle mit PDF und Depotcheck.
+    in_band: it.in_band ?? null,
+    ist_text: it.ist_text ?? null,
+    soll_text: it.soll_text ?? null,
+    drift_text: it.drift_text ?? null,
+    band_aussage: it.band_aussage ?? null,
   }));
 }
 

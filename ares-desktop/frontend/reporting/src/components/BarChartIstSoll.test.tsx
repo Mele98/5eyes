@@ -37,9 +37,11 @@ describe('BarChartIstSoll', () => {
   it('rendert Drift mit Vorzeichen', () => {
     render(<BarChartIstSoll items={items} />);
     // AA-UX-FORMAT-001: Minus ist U+2212, nie Bindestrich.
-    expect(screen.getByText('\u221210.0 %')).toBeInTheDocument();
-    expect(screen.queryByText('-10.0 %')).toBeNull();
-    expect(screen.getByText('+10.0 %')).toBeInTheDocument();
+    // H-318b P2-8: Abweichung zweier Quoten in Prozentpunkten.
+    expect(screen.getByText('\u221210.0 Pp')).toBeInTheDocument();
+    expect(screen.queryByText('-10.0 Pp')).toBeNull();
+    expect(screen.queryByText('\u221210.0 %')).toBeNull();
+    expect(screen.getByText('+10.0 Pp')).toBeInTheDocument();
   });
 
   it('färbt grossen Drift rot ein (>= 15 %)', () => {
@@ -86,31 +88,39 @@ const AKTIEN = {
 describe('BarChartIstSoll — Drift-Farbe nach Bandbreite (REPORT-DRIFT-BAND-COLOR-001)', () => {
   it('Liquiditaet Band 0–10 %, IST 18 % (Drift +8 pp): ausserhalb -> Warnfarbe + Klartext', () => {
     render(<BarChartIstSoll showBands items={[
-      { label: 'Liquidität', ist_bps: 1800, soll_bps: 1000, drift_bps: 800, band_min_bps: 0, band_max_bps: 1000 },
+      { label: 'Liquidität', ist_bps: 1800, soll_bps: 1000, drift_bps: 800, band_min_bps: 0, band_max_bps: 1000, in_band: false },
     ]} />);
     const row = screen.getByTestId('bar-row-Liquidität');
     expect(row.getAttribute('data-band-status')).toBe('outside');
     expect(screen.getByTestId('bar-drift').closest('.text-status-rot')).not.toBeNull();
-    expect(row).toHaveTextContent('ausserhalb Band');
+    expect(row).toHaveTextContent('Strategie: ausserhalb');
   });
 
   it('grosser Drift INNERHALB einer breiten Bandbreite: neutral, nicht rot', () => {
     render(<BarChartIstSoll showBands items={[
-      { label: 'Aktien', ist_bps: 5800, soll_bps: 3000, drift_bps: 2800, band_min_bps: 2000, band_max_bps: 6000 },
+      { label: 'Aktien', ist_bps: 5800, soll_bps: 3000, drift_bps: 2800, band_min_bps: 2000, band_max_bps: 6000, in_band: true },
     ]} />);
     const row = screen.getByTestId('bar-row-Aktien');
     expect(row.getAttribute('data-band-status')).toBe('inside');
     expect(row.querySelector('.text-status-rot')).toBeNull();
     expect(row.querySelector('.text-status-gruen')).toBeNull();
     expect(screen.getByTestId('bar-drift').closest('.text-ink-muted')).not.toBeNull();
-    expect(row).not.toHaveTextContent('ausserhalb Band');
+    expect(row).not.toHaveTextContent('ausserhalb');
   });
 
-  it('Bandgrenzen sind inklusive (wie services/depot_check.py)', () => {
-    expect(bandStatus({ label: 'x', ist_bps: 4000, soll_bps: 3500, drift_bps: 500, band_min_bps: 3000, band_max_bps: 4000 })).toBe('inside');
-    expect(bandStatus({ label: 'x', ist_bps: 3000, soll_bps: 3500, drift_bps: -500, band_min_bps: 3000, band_max_bps: 4000 })).toBe('inside');
-    expect(bandStatus({ label: 'x', ist_bps: 4001, soll_bps: 3500, drift_bps: 501, band_min_bps: 3000, band_max_bps: 4000 })).toBe('outside');
-    expect(bandStatus({ label: 'x', ist_bps: 2999, soll_bps: 3500, drift_bps: -501, band_min_bps: 3000, band_max_bps: 4000 })).toBe('outside');
+  it('W4h (H-348): ohne Backend-Flag kein Bandstatus -- keine zweite Regel auf gerundeten bps', () => {
+    // vorher: eigene Rechnung lo <= ist <= hi; an der Grenze anders als Bericht und Depotcheck
+    expect(bandStatus({ label: 'x', ist_bps: 4000, soll_bps: 3500, drift_bps: 500, band_min_bps: 3000, band_max_bps: 4000 })).toBeNull();
+    expect(bandStatus({ label: 'x', ist_bps: 2999, soll_bps: 3500, drift_bps: -501, band_min_bps: 3000, band_max_bps: 4000 })).toBeNull();
+  });
+
+  it('W4h (H-348): Anzeige vom Server hat Vorrang (Spalte summiert auf 100.0 %)', () => {
+    render(<BarChartIstSoll items={[
+      { label: 'IT', ist_bps: 1924, soll_bps: 1325, drift_bps: 599, ist_text: '19.3 %', soll_text: '13.2 %', drift_text: '+6.1 Pp' },
+    ]} />);
+    expect(screen.getByTestId('bar-drift').textContent).toBe('+6.1 Pp');
+    expect(screen.getByText('IST 19.3 %', { normalizer: (t) => t.replace(/\s+/g, ' ') })).toBeInTheDocument();
+    expect(screen.getByText(/SOLL 13\.2 %/)).toBeInTheDocument();
   });
 
   it('Backend-Flag in_band hat Vorrang vor der eigenen Rechnung', () => {
@@ -159,9 +169,28 @@ describe('BarChartIstSoll — Design-Tokens und Zahlenformat', () => {
       { label: 'B', ist_bps: 1234, soll_bps: 1000, drift_bps: 234 },
     ]} />);
     const drifts = screen.getAllByTestId('bar-drift');
-    expect(drifts.map((d) => d.textContent)).toEqual(['\u22128.0\u00a0%', '+2.3\u00a0%']);
+    expect(drifts.map((d) => d.textContent)).toEqual(['\u22128.0\u00a0Pp', '+2.3\u00a0Pp']); // H-318b P2-8: Prozentpunkte
     for (const d of drifts) expect(d.closest('.tabular-nums')).not.toBeNull();
     expect(screen.getByText('IST 12.0 %', { normalizer: (t) => t.replace(/\s+/g, ' ') }).className).toMatch(/tabular-nums/);
+  });
+});
+
+describe('BarChartIstSoll — Abweichung aus den angezeigten Quoten (H-326 A4)', () => {
+  it('IST − SOLL geht in der Zeile auf, Farbe bleibt ungerundet', () => {
+    render(<BarChartIstSoll items={[{ label: 'IT', ist_bps: 1924, soll_bps: 1325, drift_bps: 599 }]} />);
+    // 19.2 % − 13.3 % = +5.9 Pp (aus Roh-bps waere es +6.0 Pp)
+    expect(screen.getByTestId('bar-drift').textContent).toBe('+5.9\u00a0Pp');
+  });
+
+  it('nimmt die angezeigte (apportionierte) SOLL-Quote', () => {
+    render(<BarChartIstSoll items={[
+      { label: 'X', ist_bps: 1666, soll_bps: 1666, drift_bps: 0 },
+      { label: 'Y', ist_bps: 1666, soll_bps: 1666, drift_bps: 0 },
+      { label: 'Z', ist_bps: 6668, soll_bps: 6668, drift_bps: 0 },
+    ]} />);
+    expect(screen.getByText(/SOLL.*16\.6/)).toBeInTheDocument();
+    expect(screen.getAllByTestId('bar-drift').map((d) => d.textContent)).toEqual(
+      ['0.0\u00a0Pp', '+0.1\u00a0Pp', '0.0\u00a0Pp']);
   });
 });
 

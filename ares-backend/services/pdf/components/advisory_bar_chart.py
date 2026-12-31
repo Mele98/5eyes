@@ -16,6 +16,8 @@ Wird in PDF-Sektionen 8 (Asset Allocation), 9 (Risikowährungen) und
 """
 from __future__ import annotations
 
+from core.customer_terms import BAND_OUTSIDE_SHORT, customer_term
+from xml.sax.saxutils import escape as _esc_xml
 from typing import Sequence
 
 from reportlab.graphics.shapes import Drawing, Rect
@@ -34,7 +36,7 @@ from services.pdf.components.advisory_palette import (
     COLOR_STATUS_GRUEN,
     COLOR_STATUS_NEUTRAL,
     COLOR_STATUS_ROT,
-    FONT_MONO,
+    FONT_SANS_TABULAR,
     FONT_SANS,
     FONT_SANS_BOLD,
     FONT_SIZE_BODY,
@@ -43,7 +45,8 @@ from services.pdf.components.advisory_palette import (
 )
 from services.pdf.components.swiss_numbers import (
     format_bps_as_pct,
-    format_bps_signed_pct,
+    format_pp_bps,
+    format_pp_difference_bps,
 )
 
 
@@ -84,9 +87,12 @@ def make_bar_chart_ist_soll(
     rows = []
     for it in items:
         label = str(it.get("label") or "—")
-        ist_bps = int(it.get("ist_bps", 0) or 0)
+        # KN4-B / E2E4-04: fehlendes IST (None) ist "nicht beurteilbar", nie 0 %.
+        raw_ist = it.get("ist_bps")
+        ist_bps = None if raw_ist is None else int(raw_ist)
         soll_bps = int(it.get("soll_bps", 0) or 0)
-        drift_bps = int(it.get("drift_bps", ist_bps - soll_bps))
+        raw_drift = it.get("drift_bps")
+        drift_bps = None if ist_bps is None else int(raw_drift if raw_drift is not None else ist_bps - soll_bps)
         band_min = it.get("band_min_bps") if show_bands else None
         band_max = it.get("band_max_bps") if show_bands else None
 
@@ -97,8 +103,17 @@ def make_bar_chart_ist_soll(
             bar_max_width=bar_max_width,
             band_min_bps=band_min if isinstance(band_min, (int, float)) else None,
             band_max_bps=band_max if isinstance(band_max, (int, float)) else None,
+            # W4h (H-348 Punkt 6): Anzeige vom Aggregator (Spalte summiert auf 100.0 %).
+            ist_text=it.get("ist_text"),
+            soll_text=it.get("soll_text"),
         )
-        drift_cell = _drift_cell(drift_bps, drift_threshold_bps)
+        # H-318b A4: Text aus den angezeigten Quoten (Zeile geht auf), Farbe ungerundet.
+        drift_cell = _drift_cell(
+            drift_bps, drift_threshold_bps,
+            None if ist_bps is None else (it.get("drift_text") or format_pp_difference_bps(ist_bps, soll_bps)),
+            in_band=it.get("in_band") if show_bands else None,
+            band_text=it.get("band_aussage"),
+        )
         rows.append([label_cell, bars_cell, drift_cell])
 
     table = Table(rows, colWidths=[label_col, bars_col, drift_col])
@@ -127,19 +142,32 @@ def _label_cell(label: str) -> Paragraph:
     )
 
 
-def _drift_cell(drift_bps: int, threshold_bps: int) -> Paragraph:
-    """Mono-Font, Vorzeichen, Threshold-basierte Farbe."""
-    if abs(drift_bps) >= threshold_bps:
+def _drift_cell(drift_bps: int | None, threshold_bps: int, text: str | None = None,
+                in_band: bool | None = None, band_text: str | None = None) -> Paragraph:
+    """Mono-Font, Vorzeichen; Farbe nach dem Bandstatus des Servers (wie das
+    Reporting, BarChartIstSoll.tsx BarRow), ohne Band nach Schwelle (None -> "—").
+    W4h (H-348): vorher +11.0 Pp grau und +4.6 Pp gruen, obwohl «ausserhalb»."""
+    if drift_bps is None:
+        return Paragraph("—", _paragraph_style("BarChartDrift", font=FONT_SANS_TABULAR, size=FONT_SIZE_CAPTION,
+                                               color=COLOR_INK_SUBTLE))
+    if in_band is False:
+        col = COLOR_STATUS_ROT
+        # W4h Runde 2: Bandaussage samt Basis («Strategie: ausserhalb der Bandbreite …»).
+        text = (text if text is not None else format_pp_bps(drift_bps)) + "<br/>" + _esc_xml(band_text or BAND_OUTSIDE_SHORT)
+    elif in_band is True:
+        col = COLOR_INK_MUTED
+    elif abs(drift_bps) >= threshold_bps:
         col = COLOR_STATUS_ROT
     elif abs(drift_bps) >= threshold_bps // 2:
         col = COLOR_STATUS_NEUTRAL
     else:
         col = COLOR_STATUS_GRUEN
     return Paragraph(
-        format_bps_signed_pct(drift_bps),
+        # H-318b P2-8/A2: Abweichung zweier Quoten in Prozentpunkten (eine Quelle).
+        text if text is not None else format_pp_bps(drift_bps),
         _paragraph_style(
             "BarChartDrift",
-            font=FONT_MONO,
+            font=FONT_SANS_TABULAR,
             size=FONT_SIZE_CAPTION,
             color=col,
         ),
@@ -148,11 +176,13 @@ def _drift_cell(drift_bps: int, threshold_bps: int) -> Paragraph:
 
 def _bars_cell(
     *,
-    ist_bps: int,
+    ist_bps: int | None,
     soll_bps: int,
     bar_max_width: float,
     band_min_bps: float | None = None,
     band_max_bps: float | None = None,
+    ist_text: str | None = None,
+    soll_text: str | None = None,
 ) -> Drawing:
     """Zwei Bar-Spuren mit Annotationen, gezeichnet als ReportLab-Drawing.
 
@@ -167,9 +197,9 @@ def _bars_cell(
     # IST-Bar (oben)
     ist_y = total_height - 12 - _BAR_HEIGHT_PT
     _draw_bar(
-        drawing, y=ist_y, width=bar_max_width, fill_bps=ist_bps,
+        drawing, y=ist_y, width=bar_max_width, fill_bps=ist_bps or 0,
         fill_color=COLOR_ACCENT,
-        label_text=f"IST  {format_bps_as_pct(ist_bps)}",
+        label_text=("IST  nicht beurteilbar" if ist_bps is None else f"IST  {ist_text or format_bps_as_pct(ist_bps)}"),
         label_y_offset=ist_y + _BAR_HEIGHT_PT + 1,
         text_color=COLOR_INK_MUTED,
     )
@@ -183,7 +213,7 @@ def _bars_cell(
     _draw_bar(
         drawing, y=soll_y, width=bar_max_width, fill_bps=soll_bps,
         fill_color=COLOR_ACCENT_SUBTLE,
-        label_text=f"SOLL {format_bps_as_pct(soll_bps)}",
+        label_text=f"SOLL {soll_text or format_bps_as_pct(soll_bps)}",
         label_y_offset=soll_y - 10,
         text_color=COLOR_INK_SUBTLE,
     )
@@ -270,7 +300,7 @@ def _paragraph_style(
 
 def _escape(text: str) -> str:
     return (
-        str(text)
+        customer_term(str(text))
         .replace("&", "&amp;")
         .replace("<", "&lt;")
         .replace(">", "&gt;")

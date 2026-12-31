@@ -11,6 +11,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import KeepTogether, Paragraph, Spacer, Table, TableStyle
 
 from services.pdf.components.header import _esc
+from core.presentation_rounding import format_minor_number, format_pct_value, split_largest_remainder
 from services.pdf.styles import (
     COLOR_BORDER,
     COLOR_TABLE_HEADER_BG,
@@ -50,7 +51,7 @@ def make_vermoegensuebersicht_section(
     flowables: list = []
     styles = make_paragraph_styles()
 
-    flowables.append(_section_title("💰  Vermögensübersicht"))
+    flowables.append(_section_title("Vermögensübersicht"))
 
     pos_list = list(advisory_positions or [])
     other_list = list(other_wealth_positions or [])
@@ -95,6 +96,7 @@ def _make_advisory_table(positions: list, currency: str):
         grand_total += amt
 
     rows = [["Beratungsvermögen", f"Betrag ({currency})", "Anteil"]]
+    hundredths = _shown_hundredths(by_bucket)
 
     for bucket in BUCKET_ORDER:
         subs = by_bucket.get(bucket, {})
@@ -103,31 +105,33 @@ def _make_advisory_table(positions: list, currency: str):
         bucket_total = sum(subs.values())
         # Sub-Zeilen
         for sub, amt in sorted(subs.items(), key=lambda kv: -kv[1]):
-            pct = (amt / grand_total * 100) if grand_total > 0 else 0
+            pct = (hundredths[(bucket, sub)] / 100 if hundredths
+                   else (amt / grand_total * 100) if grand_total > 0 else 0)
             rows.append([
                 Paragraph(
                     f'<font color="#475569">  {_esc(sub)}</font>',
                     _para_cell(),
                 ),
                 _format_amount(amt, currency),
-                f"{pct:.2f} %",
+                format_pct_value(pct, decimals=2),
             ])
         # Subtotal-Zeile
-        bucket_pct = (bucket_total / grand_total * 100) if grand_total > 0 else 0
+        bucket_pct = (hundredths[bucket] / 100 if hundredths
+                      else (bucket_total / grand_total * 100) if grand_total > 0 else 0)
         rows.append([
             Paragraph(
                 f'<font name="{FONT_BOLD}">{_esc(BUCKET_TOTAL_LABELS.get(bucket, asset_class_label(bucket)))}</font>',
                 _para_cell(),
             ),
-            Paragraph(f'<b>{_format_amount(bucket_total, currency)}</b>', _para_cell()),
-            Paragraph(f'<b>{bucket_pct:.2f} %</b>', _para_cell()),
+            Paragraph(f'<b>{_format_amount(bucket_total, currency)}</b>', _para_cell_right()),
+            Paragraph(f'<b>{format_pct_value(bucket_pct, decimals=2)}</b>', _para_cell_right()),
         ])
 
     # Grand Total
     rows.append([
         Paragraph(f'<font name="{FONT_BOLD}">Total Beratungsvermögen</font>', _para_cell()),
-        Paragraph(f'<b>{_format_amount(grand_total, currency)}</b>', _para_cell()),
-        Paragraph('<b>100.00 %</b>', _para_cell()),
+        Paragraph(f'<b>{_format_amount(grand_total, currency)}</b>', _para_cell_right()),
+        Paragraph('<b>100.00 %</b>', _para_cell_right()),
     ])
 
     page_width, _ = PAGE_SIZE
@@ -152,19 +156,46 @@ def _make_advisory_table(positions: list, currency: str):
     return table
 
 
+def _shown_hundredths(by_bucket: dict[str, dict[str, int]]) -> dict:
+    """W4h4 (A1188-08): Anteile in Hundertstel-Prozent, zweistufig nach groesstem
+    Rest -- Klassen-Totale summieren auf 100.00 %, die Zeilen jeder Klasse auf
+    ihr angezeigtes Total (vorher 16.67 % + 6.67 % neben «Total 23.33 %»).
+    Leer (Rohrechnung) bei negativen Betraegen oder unbekannter Klasse."""
+    buckets = [b for b in BUCKET_ORDER if by_bucket.get(b)]
+    if (not buckets or set(by_bucket) - set(BUCKET_ORDER)
+            or any(a < 0 for b in buckets for a in by_bucket[b].values())):
+        return {}
+    totals = [sum(by_bucket[b].values()) for b in buckets]
+    out: dict = {}
+    for bucket, share in zip(buckets, split_largest_remainder(10000, totals, buckets)):
+        out[bucket] = share
+        subs = list(by_bucket[bucket])
+        for sub, part in zip(subs, split_largest_remainder(share, [by_bucket[bucket][s] for s in subs], subs)):
+            out[(bucket, sub)] = part
+    return out
+
+
 def _make_other_wealth_table(positions: list, currency: str):
+    """Anderes Vermoegen NETTO: Verbindlichkeiten (``is_liability``) werden
+    mit Minuszeichen gelistet und vom Total abgezogen -- dieselbe Rechnung wie
+    die App ("Total Anderes (netto)" = Aktiven - Verbindlichkeiten).
+
+    Live-Test 2026-11 H1: vorher wurde jede Zeile positiv summiert und eine
+    Hypothek erhoehte das ausgewiesene Vermoegen.
+    """
     rows = [["Anderes Vermögen", f"Betrag ({currency})"]]
     total = 0
     for p in positions:
         label = str(p.get("label", "—") or "—")
-        amt = int(p.get("amount_rappen", 0) or 0)
+        amt = abs(int(p.get("amount_rappen", 0) or 0))
         if amt == 0:
             continue
-        total += amt
-        rows.append([_esc(label), _format_amount(amt, currency)])
+        signed = -amt if p.get("is_liability") else amt
+        total += signed
+        rows.append([_esc(label), _format_signed_amount(signed, currency)])
     rows.append([
-        Paragraph(f'<font name="{FONT_BOLD}">Total Anderes Vermögen</font>', _para_cell()),
-        Paragraph(f'<b>{_format_amount(total, currency)}</b>', _para_cell()),
+        Paragraph(f'<font name="{FONT_BOLD}">Total Anderes Vermögen (netto)</font>', _para_cell()),
+        Paragraph(f'<b>{_format_signed_amount(total, currency)}</b>', _para_cell_right()),
     ])
 
     page_width, _ = PAGE_SIZE
@@ -190,11 +221,14 @@ def _format_amount(rappen: int, currency: str = "CHF") -> str:
     # Bugfix 2026-08-07 (CEO/CFO/CIO-Audit): rappen ist bereits in
     # mandate.base_currency (siehe portfolio_engine._load_allocation_inputs).
     # Kein zweites convert_rappen("CHF"->currency) -- sonst doppelte FX-Konvertierung.
-    try:
-        value = rappen / 100.0
-        return f"{value:,.0f}".replace(",", "'")
-    except Exception:
-        return f"{rappen/100.0:,.0f}".replace(",", "'")
+    return format_minor_number(rappen)
+
+
+def _format_signed_amount(rappen: int, currency: str = "CHF") -> str:
+    """Wie ``_format_amount``, negative Betraege mit typografischem Minus."""
+    if rappen < 0:
+        return "−" + _format_amount(-rappen, currency)
+    return _format_amount(rappen, currency)
 
 
 def _section_title(text: str):
@@ -203,6 +237,15 @@ def _section_title(text: str):
         f'<font name="{FONT_BOLD}" size="12" color="#0f172a">{_esc(text)}</font>',
         style,
     )
+
+
+def _para_cell_right():
+    """N-858-5: Betragszellen der Total-Zeilen rechtsbuendig wie die Spalte
+    (Paragraph-Zellen ignorieren das ALIGN der Tabelle)."""
+    from reportlab.lib.enums import TA_RIGHT
+    style = _para_cell()
+    style.alignment = TA_RIGHT
+    return style
 
 
 def _para_cell():

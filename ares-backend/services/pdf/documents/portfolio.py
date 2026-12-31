@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from reportlab.lib import colors
 from reportlab.lib.units import mm
-from reportlab.platypus import PageBreak, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import CondPageBreak, PageBreak, Paragraph, Spacer, Table, TableStyle
 
 from services.pdf.base import PDFContext
 from services.pdf.components.header import _esc, make_banner_header
@@ -12,6 +12,7 @@ from services.pdf.components.single_report_disclaimer import (
     make_single_report_disclaimer,
 )
 from services.pdf.provisional_notice import make_provisional_notice_flowables
+from core.presentation_rounding import format_amount_minor, format_bps_as_pct
 from services.pdf.styles import (
     COLOR_BORDER,
     COLOR_TABLE_HEADER_BG,
@@ -34,18 +35,23 @@ def build_portfolio_flowables(ctx: PDFContext, data) -> list:
     flowables: list = []
     styles = make_paragraph_styles()
 
+    positions = list(getattr(data, "positions", []) or [])
+    # K2/E2E-07: "mit ISIN" nur versprechen, wenn jede Position eine ISIN traegt;
+    # Positionen ohne ISIN sind Musterprodukte (z. B. Seed-Katalog) und nicht zur Umsetzung.
+    sample_count = sum(1 for p in positions if _is_sample_position(p))
     advisory_label = None
     if getattr(data, "advisory_wealth_rappen", None):
         advisory_label = _format_amount(data.advisory_wealth_rappen, ctx.base_currency)
     flowables.extend(make_single_report_cover(
         ctx,
         title="Portfolio",
-        subtitle="Portfolio-Positionen und Umsetzungsuebersicht",
+        subtitle="Portfolio-Positionen und Umsetzungsübersicht",
         mandate_number=getattr(data, "mandate_number", None),
         advisory_wealth_label=advisory_label,
         focus_points=[
-            "Konkrete Produkte mit ISIN und Zielgewicht",
-            "Zielwerte je Position fuer die Umsetzung",
+            ("Konkrete Produkte mit ISIN und Zielgewicht" if not sample_count
+             else "Produkte und Zielgewichte; ohne ISIN = Musterprodukt, nicht zur Umsetzung"),
+            "Zielwerte je Position für die Umsetzung",
             "Abgleich vor Review, Protokollierung und Abschluss",
         ],
     ))
@@ -69,8 +75,15 @@ def build_portfolio_flowables(ctx: PDFContext, data) -> list:
         document_title="Portfolio",
     ))
 
-    positions = list(getattr(data, "positions", []) or [])
     flowables.append(_section_title("Portfolio-Positionen"))
+    if sample_count:
+        flowables.append(Paragraph(
+            f'<font name="{FONT_BOLD}" size="8" color="#9a3412">Musterkatalog: {sample_count} von '
+            f'{len(positions)} Positionen ohne ISIN.</font> <font size="8" color="#9a3412">Diese Musterprodukte '
+            f'haben keine belegten Stammdaten und sind nicht zur Umsetzung bestimmt.</font>',
+            styles["small_muted"],
+        ))
+        flowables.append(Spacer(1, 2 * mm))
     if positions:
         flowables.extend(_make_position_group_flowables(positions, ctx.base_currency))
     else:
@@ -81,6 +94,9 @@ def build_portfolio_flowables(ctx: PDFContext, data) -> list:
         ))
 
     return flowables
+
+
+_GROUP_MIN_SPACE = 35 * mm
 
 
 def _make_position_group_flowables(positions: list, currency: str) -> list:
@@ -94,6 +110,9 @@ def _make_position_group_flowables(positions: list, currency: str) -> list:
         group_weight = sum(_position_weight_bps(p, total_amount) for p in bucket_positions)
         if group_weight <= 0 and total_amount > 0 and group_amount > 0:
             group_weight = int(round(group_amount / total_amount * 10000))
+        # W4h4 (A1188-12): Titel nie allein am Seitenende -- Platz fuer Titel,
+        # Tabellenkopf und erste Zeilen, sonst neue Seite.
+        flowables.append(CondPageBreak(_GROUP_MIN_SPACE))
         flowables.append(_make_group_header(bucket, group_amount, group_weight, currency))
         flowables.append(_make_group_positions_table(bucket_positions, currency, total_amount))
     return flowables
@@ -128,14 +147,14 @@ def _make_group_header(bucket: str, amount_rappen: int, weight_bps: int, currenc
 
 
 def _make_group_positions_table(positions: list, currency: str, total_amount: int):
-    rows = [["Produkt", "Subklasse", "Soll", "Zielwert", "Waehrung", "TER"]]
+    rows = [["Produkt", "Subklasse", "Soll", "Zielwert", "Währung", "TER"]]
     for p in positions:
         name = str(p.get("name", p.get("product_name", "-")) or "-")
         isin = str(p.get("isin", "") or "")
         sub = str(p.get("sub_asset_class", "") or "")
         target_bps = _position_weight_bps(p, total_amount)
         amount = _position_amount_rappen(p)
-        ter = int(p.get("ter_bps", 0) or 0)
+        ter = p.get("ter_bps")  # C-COMP-02: None = nicht belegt
         provider = str(p.get("provider", p.get("issuer", "")) or "")
         product_currency = str(p.get("currency", currency) or currency)
 
@@ -145,6 +164,8 @@ def _make_group_positions_table(positions: list, currency: str, total_amount: in
             product_parts.append(
                 f'<font color="#64748b" size="7">ISIN {_esc(isin)}{isin_extra}</font>'
             )
+        if not isin:
+            product_parts.append('<font color="#9a3412" size="7">Musterprodukt – nicht zur Umsetzung (keine ISIN)</font>')
         product_para = Paragraph("<br/>".join(product_parts), _para_compact())
 
         rows.append([
@@ -153,7 +174,7 @@ def _make_group_positions_table(positions: list, currency: str, total_amount: in
             _format_percent(target_bps) if target_bps > 0 else "-",
             _format_amount(amount, currency) if amount > 0 else "-",
             _esc(product_currency),
-            f"{ter/100:.2f}%" if ter > 0 else "-",
+            format_bps_as_pct(ter, decimals=2) if ter is not None else "-",
         ])
 
     page_width, _ = PAGE_SIZE
@@ -187,6 +208,11 @@ def _make_group_positions_table(positions: list, currency: str, total_amount: in
         ("RIGHTPADDING", (0, 0), (-1, -1), 5),
     ]))
     return table
+
+
+def _is_sample_position(position) -> bool:
+    """K2/E2E-07: Position ohne ISIN = Musterprodukt (keine belegten Stammdaten)."""
+    return not str((position or {}).get("isin", "") or "").strip()
 
 
 def _group_positions(positions: list) -> list[tuple[str, list]]:
@@ -259,9 +285,11 @@ def _display_sub_asset_class(value) -> str:
 
 
 def _position_amount_rappen(position: dict) -> int:
-    target = int(position.get("target_amount_rappen", 0) or 0)
-    if target > 0:
-        return target
+    target = position.get("target_amount_rappen")
+    if target is not None:
+        # N-858-11: Zielbetrag 0 (Strategiebasis 0) ist ein Betrag, keine
+        # fehlende Angabe -- nicht den Ist-/Marktwert als Zielwert zeigen.
+        return int(target)
     return (
         int(position.get("current_amount_rappen", 0) or 0)
         or int(position.get("market_value_rappen", 0) or 0)
@@ -280,19 +308,15 @@ def _position_weight_bps(position: dict, total_amount: int) -> int:
 def _format_percent(bps: int) -> str:
     if bps <= 0:
         return "-"
-    pct = bps / 100.0
-    return f"{pct:.0f}%" if bps % 100 == 0 else f"{pct:.1f}%"
+    # G7: eine Darstellung fuer alle Kanaele (1 Nachkommastelle, Half-up).
+    return format_bps_as_pct(bps)
 
 
 def _format_amount(rappen: int, currency: str = "CHF") -> str:
     # Bugfix 2026-08-07 (CEO/CFO/CIO-Audit): rappen ist bereits in
     # mandate.base_currency (siehe portfolio_engine._load_allocation_inputs).
     # Kein zweites convert_rappen("CHF"->currency) -- sonst doppelte FX-Konvertierung.
-    try:
-        value = rappen / 100.0
-        return f"{currency} {value:,.0f}".replace(",", "'")
-    except Exception:
-        return f"CHF {rappen/100.0:,.0f}".replace(",", "'")
+    return format_amount_minor(rappen, currency or "CHF")
 
 
 def _section_title(text: str):

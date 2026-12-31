@@ -23,17 +23,103 @@ Alle Bezeichnungen sind Ares-eigen.
 Bezug: docs/planning/2026-05-24-sprint-u-p21-advisory-report-backend.md
 """
 from __future__ import annotations
+from core.customer_terms import (  # H-306 rest2: deutsche Sektornamen; W4h: Bandwort/TER
+    ALT_FINDING_ACTIONS,
+    ALT_FINDING_TEXTS,
+    BAND_BASIS_STRATEGY,
+    band_edge_text,
+    band_list_statement,
+    band_statement,
+    retirement_years_text,  # W4h4
+    risk_horizon_text,  # W4h4
+    TER_COVERAGE_TEXT,
+    TER_TODAY_LABEL,
+    sector_label,
+)
+from core.goal_metric_contract import (
+    GOAL_STATUS_NOT_ASSESSABLE,
+    canonical_goal_rows,
+    goal_shortfall_note,
+    goal_status_display,
+    goal_status_fields,
+)
+
+from core.holdings_rule import ist_partially_derived
+from core.bucket_apportionment import share_column  # W4h: Spaltenanzeige 100.0 %
+from core.presentation_rounding import format_bps_as_pct, format_pp_bps, format_pp_difference_bps
 
 import json
+import re
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from typing import Any, Mapping
 
-from sqlalchemy import or_
+from sqlalchemy import or_, text as _sql_text
 from sqlalchemy.orm import Session
 
+from config import BACKTEST_WITHHELD_NOTE, OBJECTIVE_CUSTOMER_LABELS, backtest_customer_release, backtest_withheld, objective_customer_text, reasoning_reports_variant_fallback
 from models.clients import Client
 from models.mandates import Mandate
+from core.product_evidence import bound_rate_terms, bound_term
+from core.reason_codes import DomainError, ReasonCode
 from models.users import User
+from models.allocation import OptimizerPolicy
+from models.wealth import Cashflow, WealthInflow, WealthPosition
+from services.fx_basis import FxBasisError, compute_wealth_totals, load_fx_basis, strict_model_fx_source
+from services.product_exposures import (  # H-306 AUD-DC-01 / H-310b A2
+    UNASSIGNED_EXPOSURE_KEY,
+    assignment_from_coverage_bps,
+    coverage_block_note,
+    coverage_reaches_statement_minimum,
+    exposure_assignment,
+)
+# A-7 Auflage (Codex H-291, #1050): Bewertungsbasis eines Ausgabenziels mit
+# Bezug Gesamtvermoegen -- dieselbe Regel wie die Zielzeile der Simulation.
+from services.portfolio_engine_mc_simulation import expense_goal_advisory_basis_note, goal_payment_window  # W4h4
+from services.valuation_clock import valuation_date  # W4h3
+# KN9a / N-934-01..02: eine Integritaetsregel fuer alle Kundenkanaele.
+from services.advisory_log_service import (  # noqa: F401  (Re-Export)
+    PROTOCOL_TEXT_TAMPERED, AdvisoryLogIntegrityFailed, advisory_log_integrity_message,
+    assert_shown_entries_intact, conflict_text_view, customer_protocol_entry, ProtocolReader, report_notes_view)
+
+
+def assert_report_advisory_log_integrity(payload: dict[str, Any], *, document: str) -> None:
+    """Fail-closed: der Report zeigt in Sektion 16 genau einen Eintrag
+    (``beratungsprotokoll.latest_entry``). Passt dessen Pruefsumme nicht zum
+    Inhalt (``integrity_verified is False``), geht der Report an keinen Kunden
+    (Advisory-Report-PDF 409, Kundenportal neutral). True und None bleiben
+    erlaubt."""
+    protocol = payload.get("beratungsprotokoll") if isinstance(payload, dict) else None
+    entry = protocol.get("latest_entry") if isinstance(protocol, dict) else None
+    if isinstance(entry, dict):
+        assert_shown_entries_intact([entry], document=document, latest_only=True)
+    # L2c (H-192): veraenderte versiegelte Freitexte der Berichtsnotizen und
+    # Interessenkonflikte sperren denselben Kanal (gleiche 409-Form).
+    failures = payload.get(PROTOCOL_TEXT_FAILURES_KEY) if isinstance(payload, dict) else None
+    for failure in failures or ():
+        raise AdvisoryLogIntegrityFailed(
+            failure.get("entry_id"), document=document, entry_kind=failure.get("entry_kind", ""),
+            message=(
+                f"{document} kann nicht als Kunden-PDF erzeugt werden: Die Prüfsumme "
+                f"{failure.get('label', 'eines Eintrags')} passt nicht zu ihrem Inhalt. Der "
+                "Eintrag wurde nach dem Speichern verändert oder ist beschädigt. Bitte die "
+                "Datenbank prüfen lassen (Sicherung) und den Eintrag neu erfassen."
+            ),
+        )
+
+
+PROTOCOL_TEXT_FAILURES_KEY = "protocol_text_integrity_failures"
+
+
+def _protocol_text_failures(notes: Any, conflicts: Any) -> list[dict[str, Any]]:
+    failures: list[dict[str, Any]] = []
+    if notes is not None and getattr(notes, "text_state", None) == PROTOCOL_TEXT_TAMPERED:
+        failures.append({"entry_kind": "report_notes", "entry_id": getattr(notes, "id", None),
+                         "label": "der Berichtsnotizen des Beraters"})
+    for conflict_id in (conflicts or {}).get("integrity_failed_ids") or () if isinstance(conflicts, dict) else ():
+        failures.append({"entry_kind": "conflict_disclosure", "entry_id": conflict_id,
+                         "label": "der Beschreibung eines Interessenkonflikts"})
+    return failures
 
 
 # ---------------------------------------------------------------------------
@@ -59,22 +145,93 @@ def _aggregator_cache_get(db: Session, key: Any, factory) -> Any:
     return cache[key]
 
 
-def _cached_fx_source(db: Session) -> Any:
+def _cached_fx_source(db: Session, mandate: Any = None) -> Any:
     """Eine FX-Quelle je Report-Aufruf (Wealth-Summary und Reserve-Sektion
     teilen sie; TOTAL-WEALTH-LIABILITY-001 ohne zusaetzliche Query).
 
     Fallback auf FXRateSource() statt None (Generalaudit 2026-07-24):
     from_db() faengt Fehler selbst ab; None wuerde die Umrechnung abschalten.
     """
-    from services.currency.fx_rates import FXRateSource
+    # CCX-P3-FX (N-909-01): auch der Engine-Spiegel (Reserve) nur mit strikter
+    # Quelle; ein Ersatzkurs fuehrt zur typisierten Sperre bzw. zum Ausblenden.
+    return _aggregator_cache_get(db, ("fx_source",), lambda: strict_model_fx_source(db, tenant_id=getattr(mandate, "tenant_id", None)))
 
-    def _load():
-        try:
-            return FXRateSource.from_db(db)
-        except Exception:  # noqa: BLE001
-            return FXRateSource()
 
-    return _aggregator_cache_get(db, ("fx_source",), _load)
+def _cached_active_positions(db: Session, client_id: str) -> list[Any]:
+    """Aktive Vermoegenspositionen je Bericht (eine Query fuer Summen und FX-Basis)."""
+    return _aggregator_cache_get(db, ("active_positions", client_id), lambda: (
+        db.query(WealthPosition)
+        .filter(
+            WealthPosition.client_id == client_id,
+            WealthPosition.is_active == 1,
+            WealthPosition.deleted_at.is_(None),
+        )
+        .all()
+    ))
+
+
+def _cached_active_inflows(db: Session, client_id: str) -> list[Any]:
+    """Aktive Vermoegenszufluesse je Bericht (eine Query fuer Reserve, Prognose, FX-Basis)."""
+    return _aggregator_cache_get(db, ("active_inflows", client_id), lambda: (
+        db.query(WealthInflow)
+        .filter(
+            WealthInflow.client_id == client_id,
+            WealthInflow.deleted_at.is_(None),
+            WealthInflow.is_active == 1,
+        )
+        .all()
+    ))
+
+
+def _report_currencies(db: Session, mandate: Mandate) -> set[str]:
+    """Alle Waehrungen, die in eine kundenweite Summe oder die Prognose
+    einfliessen: aktive Vermoegenspositionen, Cashflows, Zufluesse."""
+    client_id = str(getattr(mandate, "client_id", "") or "")
+    currencies = {
+        str(getattr(wp, "currency", "") or "").upper().strip()
+        for wp in _cached_active_positions(db, client_id)
+    }
+    currencies |= {
+        str(getattr(cf, "currency", "") or "").upper().strip()
+        for cf in _cached_active_cashflows(db, client_id)
+    }
+    currencies |= {
+        str(getattr(inflow, "currency", "") or "").upper().strip()
+        for inflow in _cached_active_inflows(db, client_id)
+    }
+    return currencies
+
+
+def _cached_report_fx_basis(db: Session, mandate: Mandate) -> Any:
+    """CCX-P3-FX: genau EINE gebundene FX-Basis je Bericht (Zielwaehrung =
+    Mandatswaehrung). Strikt: nur belegte, frische DB-Kurse; ein Ersatzkurs
+    (DEFAULT_FX_RATES) ist fehlend und wird nie kundenwirksam."""
+    target = str(getattr(mandate, "base_currency", "") or "").upper().strip()
+    return _aggregator_cache_get(
+        db, ("report_fx_basis", str(mandate.id)),
+        lambda: load_fx_basis(db, target, _report_currencies(db, mandate) - {""},
+                              tenant_id=getattr(mandate, "tenant_id", None)),
+    )
+
+
+def _fx_reason(code: Any) -> ReasonCode:
+    """Katalogisierter FX-Blocker (statisch aufloesbar)."""
+    if code == ReasonCode.CCX_FX_BASIS_STALE:
+        return ReasonCode.CCX_FX_BASIS_STALE
+    if code == ReasonCode.CCX_FX_BASIS_MISMATCH:
+        return ReasonCode.CCX_FX_BASIS_MISMATCH
+    return ReasonCode.CCX_FX_BASIS_MISSING
+
+
+def _fx_block_status(exc: Any, basis: Any = None) -> dict[str, Any]:
+    """Typisierter Blocker statt Summe (nie 0, nie Ersatzkurs)."""
+    extra = getattr(exc, "extra", {}) or {}
+    return {
+        "reason_code": str(_fx_reason(getattr(exc, "reason_code", None))),
+        "message": str(getattr(exc, "message", "") or exc),
+        "currencies": list(extra.get("currencies") or []),
+        "fx_basis_hash": extra.get("fx_basis_hash") or getattr(basis, "fx_basis_hash", None),
+    }
 
 
 def _cached_latest_recommendation_run(db: Session, mandate: Mandate) -> Any:
@@ -234,6 +391,7 @@ _PROJECTION_CHANNELS = (
     "goal_based_investing.goals.probability_bps",
     "goal_based_investing.goals.failure_event_distribution",
     "goal_based_investing.goals.failure_cause_summary",
+    "goal_based_investing.goals.goal_shortfall",  # R-00d: gespeicherter Fehlbetrag (P25)
     "goal_based_investing.plan_solvency",
     "goal_based_investing.monte_carlo_paths",
     "erkenntnisse.zielkompatibilitaet",
@@ -298,6 +456,7 @@ def _apply_projection_gate_to_depot_check(
         "soll_country_exposure_bps", "soll_sector_exposure_bps",
         "soll_currency_exposure_bps", "country_exposure_drift_bps",
         "sector_exposure_drift_bps", "currency_exposure_drift_bps",
+        "soll_equity_sector_exposure_bps",
     ):
         if key in gated:
             gated[key] = {}
@@ -378,7 +537,9 @@ def _cached_risk_capacity_plausibility(db: Session, mandate: Mandate) -> Any:
         return compact_view(evaluate_for_assessment(
             db, mandate, _cached_current_ra_is_current(db, mandate),
             preloaded_rows={
-                "cashflows": _cached_active_cashflows(db, str(mandate.client_id)),
+                # inkl. ausgeschlossener Zeilen: die Pruefung filtert is_included
+                # selbst und braucht sie fuer die Anpassungen (H-299 P3).
+                "cashflows": _cached_active_cashflow_rows(db, str(mandate.client_id)),
                 "goals": _cached_active_goals(db, mandate),
             },
         ))
@@ -387,19 +548,29 @@ def _cached_risk_capacity_plausibility(db: Session, mandate: Mandate) -> Any:
     )
 
 
-def _cached_active_cashflows(db: Session, client_id: str) -> list[Any]:
-    """U-18: einmal pro compute() statt 2x (Sektionen 4, 4-Header)."""
-    from models.wealth import Cashflow
+def _cached_active_cashflow_rows(db: Session, client_id: str) -> list[Any]:
+    """Aktive Cashflow-Zeilen inkl. voruebergehend ausgeschlossener (eine
+    Abfrage). H-299 P3: auch eine ausgeschlossene uebernommene Zeile ersetzt
+    den automatischen Vorschlag."""
     def _factory():
         return (
             db.query(Cashflow)
             .filter(
                 Cashflow.client_id == client_id,
                 Cashflow.is_active == 1,
-                Cashflow.is_included == 1,
             )
             .all()
         )
+    return _aggregator_cache_get(db, ("active_cashflow_rows", client_id), _factory)
+
+
+def _cached_active_cashflows(db: Session, client_id: str) -> list[Any]:
+    """U-18: einmal pro compute() statt 2x (Sektionen 4, 4-Header)."""
+    def _factory():
+        return [
+            cf for cf in _cached_active_cashflow_rows(db, client_id)
+            if getattr(cf, "is_included", None) == 1
+        ]
     return _aggregator_cache_get(db, ("active_cashflows", client_id), _factory)
 
 
@@ -502,7 +673,9 @@ def _apply_hidden_sections_filter(payload: dict[str, Any], mandate: Mandate) -> 
         return payload
     if not isinstance(hidden, list) or not hidden:
         return payload
-    hidden_keys = {str(key) for key in hidden} - PROTECTED_REPORT_SECTIONS
+    # L2c (H-192): der Sperrgrund veraenderter versiegelter Freitexte steht nur
+    # bei einem Befund im Payload und ist nie ausblendbar.
+    hidden_keys = {str(key) for key in hidden} - PROTECTED_REPORT_SECTIONS - {PROTOCOL_TEXT_FAILURES_KEY}
     if not hidden_keys:
         return payload
     return {key: value for key, value in payload.items() if key not in hidden_keys}
@@ -520,7 +693,9 @@ def _compute_advisory_report_inner(
     # Depot-Check einmal berechnen, an mehrere Sektionen weiterreichen
     # (Erkenntnisse-Ampel, Asset Allocation, Währungen, Branchen).
     from services.depot_check import compute_depot_check
-    dc = compute_depot_check(db, mandate) or {}
+    # H-314 W4-1: aktuelle Soll-Allokation aus dem call-scoped Cache (die
+    # Tageskurse der Franken-Ereignisse kosten eine Abfrage, die TA keine zweite).
+    dc = compute_depot_check(db, mandate, current_ta=_cached_current_ta(db, mandate)) or {}
     # MC-CONTEXT-001: Projektionssektionen (4/7/11/17) urteilen ueber
     # _cached_projection_gate mit GENAU diesem Depot-Check-Ergebnis.
     _call_cache = db.info.get(_CACHE_KEY)
@@ -541,8 +716,22 @@ def _compute_advisory_report_inner(
     # Resolver GARANTIERT None ohne jeden DB-Zugriff (Constraint 1).
     from services.pdf.provisional_notice import resolve_pdf_provisional_notice
     provisional_data_warning = resolve_pdf_provisional_notice(db, mandate)
-    ist_basiert_auf_soll = _current_amounts_missing_for_latest_run(db, mandate)
-    equity_sector_context = _build_equity_sector_context(db, mandate)
+    # KN4-B / EXT-01: dieselbe Definition und Bestandsquelle wie der Depotcheck.
+    ist_basiert_auf_soll = (
+        bool(dc.get("ist_teilweise_abgeleitet") or dc.get("ist_basiert_auf_soll")
+             # H-306 AUD-DC-09: nicht bewertbarer Titel -> kein IST (wie abgeleitet ausgeblendet)
+             or dc.get("ist_bewertung_status") == "unvollstaendig")
+        if "ist_teilweise_abgeleitet" in dc else _current_amounts_missing_for_latest_run(db, mandate)
+    )
+    # H-306 AUD-DC-01: Branchen aus derselben Bewertung wie der Depotcheck
+    # (Fremdaktien inklusive, IST nie aus Zielbetraegen); Altpfad nur ohne Feld.
+    equity_sector_context = ({
+        "ist": dc.get("equity_sector_exposure_bps") or {},
+        "soll": dc.get("soll_equity_sector_exposure_bps") or {},
+        "anteil_aktien_bps": int(dc.get("equity_share_bps") or 0),
+        # C-H333-09: ungerundete Abdeckung der Aktiensektoren (Schwelle 80 %)
+        "zuordnung": (dc.get("exposure_zuordnung") or {}).get("equity_sector"),
+    } if "equity_sector_exposure_bps" in dc else _build_equity_sector_context(db, mandate))
     # Sprint U-P28 PR B: Berater-Overrides werden EINMAL geladen und an die
     # vier betroffenen Sektion-Builder weitergegeben. Leere/fehlende Felder
     # fallen automatisch auf den Auto-Default-Text der jeweiligen Sektion
@@ -616,13 +805,13 @@ def _compute_advisory_report_inner(
         # --- Sektion 16 (additiv, U-FINMA-2.2)
         "beratungsprotokoll": _build_beratungsprotokoll(db, mandate),
         # --- Sektion 17 (additiv, U-70)
-        "stress_replay": _build_stress_replay(db, mandate),
+        "stress_replay": _build_stress_replay(db, mandate, dc=dc),
         # --- Sektion 18 (additiv, U-68): FIDLEG Art. 9/26 Interessenkonflikte
         "conflict_disclosures": _build_conflict_disclosures(db, mandate),
         # --- Kostenausweis Ex-ante (FIDLEG Art. 8/9): bisher nur im PDF-Renderer
         # (self-populate). Jetzt auch im Aggregator-Payload, damit ALLE Konsumenten
         # (React-Reporting, API) den Kostenausweis konsistent erhalten.
-        "cost_disclosure": _build_cost_disclosure_section(db, mandate),
+        "cost_disclosure": _build_cost_disclosure_section(db, mandate, turnover_basis=dc.get("umschlagsbasis")),
         # --- Sektion 19 (additiv, U-66): FIDLEG-Suitability-Compliance-Audit
         "suitability_compliance": _build_suitability_compliance(db, mandate),
         # --- Sektion 20 (additiv, U-73+U-74): Engine-Modell-Audit
@@ -651,8 +840,68 @@ def _compute_advisory_report_inner(
     # MC-CONTEXT-001 (Codex-Closure-Review PR #663): zentrale Publikations-
     # grenze nach dem Aggregator -- skalare Projektionsfelder sind bei
     # ausgeblendetem Gate None, auch wenn ein Builder den Guard vergisst.
+    _bind_key_metric_plan_solvency(payload)
+    _bind_strategy_objective(payload, _cached_current_ta(db, mandate))
+    failures = _protocol_text_failures(notes, payload.get("conflict_disclosures"))
+    if failures:
+        payload[PROTOCOL_TEXT_FAILURES_KEY] = failures
     from services.report_projection_redaction import redact_projection_channels
     return redact_projection_channels(payload, projection_gate)
+
+
+def objective_customer_label(mode: str | None) -> str | None:
+    """H-331 N5: Kundenetikett der Zielfunktion (eine Quelle:
+    config.OBJECTIVE_CUSTOMER_LABELS); unbekannt -> None."""
+    return OBJECTIVE_CUSTOMER_LABELS.get(mode) if isinstance(mode, str) else None
+
+
+def strategy_objective_text(allocation: Any) -> str | None:
+    """H-318c P1-5: Kundentext zur Zielfunktion der aktuellen Empfehlung.
+
+    Quelle: der gespeicherte Nachweis der Empfehlung (Modellbasis
+    ``objective.mode``) und ihre Begruendung (Rueckfall-Satz des Solvers,
+    ``solver._variant_default_guard``). Nichts aus der heutigen Umgebung."""
+    if allocation is None:
+        return None
+    try:
+        constraints = json.loads(getattr(allocation, "effective_constraints_json", None) or "{}")
+        reasoning = json.loads(getattr(allocation, "optimizer_reasoning_json", None) or "[]")
+    except (TypeError, ValueError):
+        return None
+    basis = constraints.get("optimization_model_basis") if isinstance(constraints, dict) else None
+    objective = basis.get("objective") if isinstance(basis, dict) else None
+    mode = objective.get("mode") if isinstance(objective, dict) else None
+    return objective_customer_text(mode, fallback=reasoning_reports_variant_fallback(reasoning))
+
+
+def _bind_strategy_objective(payload: dict[str, Any], allocation: Any) -> None:
+    """Sektion 8 nennt die Zielfunktion; bei veralteter Soll-Allokation nicht
+    (die Zielzahlen sind dann ausgeblendet)."""
+    aa = payload.get("asset_allocation")
+    if isinstance(aa, dict):
+        aa["strategy_objective_text"] = (
+            None if aa.get("soll_ausgeblendet") else strategy_objective_text(allocation)
+        )
+
+
+def _goal_target_return_bps(meta: Any) -> int | None:
+    """Zielrendite eines Renditeziels in bps (nur ohne Betrag), sonst None."""
+    if meta is None or _safe_int(getattr(meta, "target_amount_rappen", 0) or getattr(meta, "target_wealth_rappen", 0)):
+        return None
+    value = getattr(meta, "target_return_bps", None)
+    return int(value) if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _bind_key_metric_plan_solvency(payload: dict[str, Any]) -> None:
+    """H-318c P1-4: die Kennzahlen (Sektion 4) zeigen neben der gewichteten
+    Erfolgswahrscheinlichkeit je Ziel gleichrangig die Plan-Solvenz -- derselbe
+    Wert wie Sektion 11 (keine zweite Herleitung). Der gewichtete Mittelwert
+    erscheint nie allein als Gesamterfolg."""
+    metrics = (payload.get("ausgangslage") or {}).get("key_metrics")
+    if not isinstance(metrics, dict):
+        return
+    plan = (payload.get("goal_based_investing") or {}).get("plan_solvency")
+    metrics["plan_solvency_bps"] = plan.get("probability_bps") if isinstance(plan, dict) else None
 
 
 # ---------------------------------------------------------------------------
@@ -665,7 +914,7 @@ def _load_client_or_raise(db: Session, mandate: Mandate) -> Client:
         raise ValueError(f"Mandat {getattr(mandate, 'id', '?')!r} ohne client_id.")
     client = db.query(Client).filter(Client.id == client_id).first()
     if client is None:
-        raise ValueError(f"Client {client_id!r} fuer Mandat nicht gefunden.")
+        raise ValueError(f"Client {client_id!r} für Mandat nicht gefunden.")
     return client
 
 
@@ -680,14 +929,12 @@ def _load_report_notes(db: Session, mandate: Mandate) -> Any | None:
     in denen die Tabelle nicht angelegt wurde. Das ist konsistent zu den
     anderen Sektion-Buildern, die ihre Modelle ebenfalls lazy importieren.
     """
+    # L2c (H-192): geoeffnete Sicht der versiegelten, versionierten Notizen
+    # (gleiche Attributnamen wie die Kopfzeile). ``veraendert`` liefert leere
+    # Felder (Standardtexte) und sperrt die Kundenkanaele.
     try:
-        from models.review import MandateReportNotes
-
-        return (
-            db.query(MandateReportNotes)
-            .filter(MandateReportNotes.mandate_id == mandate.id)
-            .first()
-        )
+        return report_notes_view(db, str(mandate.id), client_id=getattr(mandate, "client_id", None),
+                                 with_history=False)
     except Exception:  # noqa: BLE001 — robust gegen Schema-Mismatch in alten DBs
         return None
 
@@ -752,11 +999,10 @@ def _current_or_target_amount_rappen(rec_pos: Any) -> int:
 
 
 def _current_amounts_missing_for_latest_run(db: Session, mandate: Mandate) -> bool:
-    """True when current values are absent and IST is therefore SOLL-backed."""
-    rec_positions = _latest_recommendation_positions(db, mandate)
-    if not rec_positions:
-        return False
-    return all(getattr(pos, "current_amount_rappen", None) is None for pos in rec_positions)
+    """True, wenn das IST (teilweise) aus Zielbetraegen stammt -- KN4-B /
+    N-917R3-04: dieselbe Definition wie der Depotcheck
+    (services.depot_check.ist_partially_derived)."""
+    return ist_partially_derived(_latest_recommendation_positions(db, mandate))
 
 
 def _build_equity_sector_context(db: Session, mandate: Mandate) -> dict[str, Any]:
@@ -804,6 +1050,10 @@ def _build_equity_sector_context(db: Session, mandate: Mandate) -> dict[str, Any
             soll_weights[row_id] = int(round(target_amount / target_equity_amount * 10000))
 
     return {
+        # C-H333-09: Abdeckung aus den Betraegen, nicht aus den gerundeten Gewichten
+        "zuordnung": exposure_assignment(
+            {str(getattr(rec_pos, "id", "") or ""): amount for rec_pos, _product, amount in equity_rows},
+            sector_inputs),
         "ist": aggregate_exposures(ist_weights, sector_inputs) if ist_weights else {},
         "soll": aggregate_exposures(soll_weights, sector_inputs) if soll_weights else {},
         "anteil_aktien_bps": int(round(equity_amount / total_amount * 10000)),
@@ -825,7 +1075,7 @@ def _build_cover(
     ) or "—"
     return {
         "title": "Strategische Portfolioanalyse",
-        "subtitle": "Persoenlicher Advisory-Report",
+        "subtitle": "Persönlicher Beratungsbericht",
         "client_name": client_name,
         "mandate_number": str(getattr(mandate, "mandate_number", "") or ""),
         "report_date": generated_at[:10],  # YYYY-MM-DD
@@ -857,7 +1107,8 @@ def _build_inhaltsverzeichnis() -> dict[str, Any]:
             {"nr": 14, "title": "Weiteres Vorgehen"},
             {"nr": 15, "title": "Beratungsprotokoll"},
             {"nr": 16, "title": "Historische Stress-Szenarien"},
-            {"nr": 17, "title": "A/B-Backtest"},
+            # H-292 D8: Vergleich auf Erwartungswerten, keine Historie -> kein «Backtest».
+            {"nr": 17, "title": "Szenariovergleich (Erwartungswerte)"},
             {"nr": 18, "title": "Ex-ante Kostenausweis"},
             {"nr": 19, "title": "Compliance-Audit"},
             {"nr": 20, "title": "Unterschrift"},
@@ -876,17 +1127,27 @@ def _build_ausgangslage(
 
     Sprint U-P30: 4 Felder werden jetzt aus existierenden Quell-Daten
     abgeleitet, statt aus nicht-persistierten Mandate-Attributen zu lesen
-    (siehe _derive_age / _derive_investment_horizon / _derive_primary_goal_label
+    (siehe _derive_age / _derive_years_to_retirement / _derive_primary_goal_label
     / _derive_liquidity_need).
     """
     # Linke Spalte: Kundeninformation
     client_info = {
         "alter": _derive_age(client),
-        "anlagehorizont_jahre": _derive_investment_horizon(mandate, client, db),
+        # C-H355-01: getrennte Groessen statt eines gemischten «Anlagehorizonts»
+        # (vorher Pensionierung -> Lebenserwartung -> Modellhorizont unter einem Etikett).
+        "jahre_bis_pensionierung": (years_to_retirement := _derive_years_to_retirement(mandate, client, db)),
+        "jahre_bis_pensionierung_text": retirement_years_text(years_to_retirement),  # W4h4 A1188-07
+        "anlagehorizont_risikoprofil_jahre": _risk_profile_horizon_years(db, mandate),
+        "anlagehorizont_risikoprofil_text": risk_horizon_text(  # W4h4 A1188-14
+            _risk_profile_horizon_years(db, mandate),
+            getattr(_cached_current_ra_is_current(db, mandate), "investment_horizon_label", None)),
         "risikoprofil": str(getattr(mandate, "risk_profile_label", "") or "")
             or _resolve_risk_profile_from_assessment(db, mandate),
         "anlageziel": _derive_primary_goal_label(db, mandate),
+        # CCX-P3-FX: zeilenweise in die Mandatswaehrung konvertiert; bei
+        # fehlendem/abgelaufenem Kurs None + Blocker (nie Rohsumme).
         "liquiditaetsbedarf_rappen": _derive_liquidity_need(db, mandate),
+        "liquiditaetsbedarf_currency": _liquidity_need_currency(db, mandate),
         "steuerdomizil": str(getattr(client, "country_of_residence", "") or "CH"),
         "referenzwaehrung": str(getattr(mandate, "base_currency", "") or "CHF"),
     }
@@ -931,7 +1192,7 @@ def _build_tax_domicile_mismatch_warning(client: Client, mandate: Mandate) -> st
     return (
         f"Steuersitz-Hinweis: Client-Wohnsitz ({residence}) weicht vom "
         f"hinterlegten Steuerjurisdiktions-Code des Mandats ({jurisdiction_raw}) "
-        "ab -- bitte pruefen."
+        "ab -- bitte prüfen."
     )
 
 
@@ -970,35 +1231,30 @@ def _build_wealth_summary(
     (`total_allocation.total_base_rappen`) wichen voneinander ab.
     """
     from models.wealth import WealthPosition
-    from services.portfolio_engine import _convert_position_amount_to_target_currency
     from services.wealth_position_semantics import is_liability_assignment
 
     target_currency = str(getattr(mandate, "base_currency", "CHF") or "CHF").upper()
-    wp_rows = (
-        db.query(WealthPosition)
-        .filter(
-            WealthPosition.client_id == client.id,
-            WealthPosition.is_active == 1,
-            WealthPosition.deleted_at.is_(None),
-        )
-        .all()
-    )
-    # FX nur laden, wenn eine Position nicht in der Basiswaehrung liegt (keine
-    # Zusatz-Query im Normalfall; Quelle je Report-Aufruf gecacht).
-    needs_fx = any(
-        str(getattr(wp, "currency", "") or "CHF").upper().strip() != target_currency
-        for wp in wp_rows
-    )
-    fx_source = _cached_fx_source(db) if needs_fx else None
+    wp_rows = _cached_active_positions(db, str(client.id))
+    # CCX-P3-FX: eine gebundene, strikte FX-Basis (kein Ersatzkurs); jede
+    # Zeile wird vor der Addition konvertiert. Fehlt/veraltet ein Kurs, gibt
+    # es keine Summe (None + Blocker), nie eine Rohsumme oder einen Default.
+    basis = _cached_report_fx_basis(db, mandate)
+    fx_status: dict[str, Any] | None = None
+    converted_rows: list[tuple[Any, int]] = []
+    for wp in wp_rows:
+        try:
+            line = basis.convert(_safe_int(getattr(wp, "current_value_rappen", 0)), getattr(wp, "currency", None))
+        except FxBasisError as exc:
+            fx_status = _fx_block_status(exc, basis)
+            break
+        converted_rows.append((wp, line.converted_amount_minor))
     gesamtvermoegen = 0
     beratungsvermoegen = 0
     immobilien = 0
     vorsorge = 0
     kredite = 0
-    for wp in wp_rows:
-        amount = max(0, _safe_int(
-            _convert_position_amount_to_target_currency(wp, fx_source, target_currency)
-        ))
+    for wp, converted in ([] if fx_status else converted_rows):
+        amount = max(0, _safe_int(converted))
         assignment = str(getattr(wp, "assignment", "") or "").strip()
         position_type = str(getattr(wp, "position_type", "") or "").strip().lower()
         if is_liability_assignment(assignment):
@@ -1019,6 +1275,8 @@ def _build_wealth_summary(
             "label": str(getattr(cf, "label", "") or ""),
             "type": str(getattr(cf, "cashflow_type", "") or ""),
             "amount_rappen": _safe_int(getattr(cf, "amount_rappen", 0)),
+            # G7-Grundregel: Originalbetrag in seiner tatsaechlichen Waehrung.
+            "currency": str(getattr(cf, "currency", "") or "").upper().strip() or None,
             "frequency": str(getattr(cf, "frequency", "") or ""),
         }
         for cf in cashflow_rows
@@ -1036,12 +1294,19 @@ def _build_wealth_summary(
         for g in goal_rows
     ]
 
+    blocked = fx_status is not None
     return {
-        "gesamtvermoegen_rappen": gesamtvermoegen,
-        "beratungsvermoegen_rappen": beratungsvermoegen,
-        "immobilien_rappen": immobilien,
-        "vorsorge_rappen": vorsorge,
-        "kredite_rappen": kredite,
+        "gesamtvermoegen_rappen": None if blocked else gesamtvermoegen,
+        "beratungsvermoegen_rappen": None if blocked else beratungsvermoegen,
+        "immobilien_rappen": None if blocked else immobilien,
+        "vorsorge_rappen": None if blocked else vorsorge,
+        "kredite_rappen": None if blocked else kredite,
+        # CCX-P3-FX: Betrag, Waehrung, FX-Basis und Bewertungsstichtag stets
+        # gemeinsam; Browser und PDF rechnen nicht nach.
+        "amount_currency": None if blocked else target_currency,
+        "fx_basis_hash": basis.fx_basis_hash,
+        "valuation_as_of": basis.as_of,
+        "fx_status": fx_status,
         "cashflows": cashflows,
         "ziele": ziele,
     }
@@ -1056,22 +1321,60 @@ def _load_goal_achievability_view(ta) -> tuple[list[dict], dict | None]:
     Altbewertungen (``legacy_aggregate_unknown``) -- gemeinsame Aggregatwerte
     unbekannter Semantik, die keine individuelle Ampel tragen duerfen.
     """
-    import json
-
-    from services.portfolio_engine_allocation_integrity import bound_goal_achievability_json
     from services.optimizer.goal_attribution import split_goal_achievability
 
+    parsed = _stored_goal_rows(ta)
+    if not parsed:
+        return [], None
+    # P5b / N-925-03: Anzeige aus dem kanonischen M-3-Payload.
+    return split_goal_achievability(canonical_goal_rows(parsed, ta))
+
+
+def _stored_goal_rows(ta) -> list[dict]:
+    """Gespeicherte Optimierer-Zeilen aus ``goal_achievability_json`` (gebunden,
+    roh). Leser: ``_load_goal_achievability_view`` (Anzeige ueber M-3) und die
+    Zielkompatibilitaet (N-933-03: gespeicherte Warnung als zusaetzliche Quelle)."""
+    return _stored_goal_evidence(ta, rows=True)
+
+
+def _stored_goal_shortfall(ta) -> dict[str, dict]:
+    """R-00d (H-307 Q4): goal_id -> gespeicherter Fehlbetrag (gebundener Snapshot)."""
+    return _stored_goal_evidence(ta, rows=False)
+
+
+def _stored_goal_evidence(ta, *, rows: bool):
+    import json
+
+    from services.portfolio_engine_allocation_integrity import (
+        bound_goal_achievability_json,
+        bound_goal_shortfall_snapshot,
+    )
+
+    if not rows:
+        return bound_goal_shortfall_snapshot(ta)
     # GOAL-ANALYSIS-INTEGRITY-001: nur eine an den Context gebundene Analyse.
     raw = bound_goal_achievability_json(ta)
     if not raw:
-        return [], None
+        return []
     try:
         parsed = json.loads(raw) or []
     except (TypeError, ValueError):
-        return [], None
+        return []
     if not isinstance(parsed, list):
-        return [], None
-    return split_goal_achievability(parsed)
+        return []
+    return [r for r in parsed if isinstance(r, dict)]
+
+
+def _probability_bps(probability: float) -> int:
+    """Wahrscheinlichkeit 0..1 -> bps. H-318c P2-5: nur exakt 0/1 wird 0/10000
+    -- ein Wert knapp unter 1 (z. B. 0.99996) bleibt 9999 und erscheint als
+    «> 99 %», nie als «100 %» (gilt sinngemaess fuer knapp ueber 0)."""
+    bps = int(round(probability * 10000))
+    if probability < 1 and bps >= 10000:
+        return 9999
+    if probability > 0 and bps <= 0:
+        return 1
+    return bps
 
 
 def _plan_solvency_payload(plan_row: dict | None) -> dict[str, Any] | None:
@@ -1088,7 +1391,7 @@ def _plan_solvency_payload(plan_row: dict | None) -> dict[str, Any] | None:
     return {
         "label": PLAN_SOLVENCY_LABEL,
         "evaluation_scope": "joint_plan",
-        "probability_bps": int(round(probability * 10000)),
+        "probability_bps": _probability_bps(probability),
         "status": str(plan_row.get("status", "") or ""),
         "goal_count": len(goal_ids) if isinstance(goal_ids, list) else 0,
         "failure_event_id": plan_row.get("failure_event_id"),
@@ -1128,6 +1431,9 @@ def _compute_goal_achievement_score_bps(db: Session, mandate: Mandate) -> int | 
     # roh, <= 0 -> gleichgewichtet.
     pairs = []
     for r in rows:
+        # H301-02: ausserhalb Horizont ist keine Messung -> nicht als 0 mitteln.
+        if r.get("outside_simulation_horizon") or r.get("status") == "ausserhalb_horizont":
+            continue
         meta = goal_by_id.get(str(r.get("goal_id", "") or ""))
         probability = float(r.get("probability", 0) or 0)  # 0..1
         pairs.append((probability, report_goal_weight(getattr(meta, "weight_bps", 0) if meta else 0)))
@@ -1195,44 +1501,35 @@ def _derive_age(client: Client) -> int:
     return max(0, age)
 
 
-def _derive_investment_horizon(
+def _derive_years_to_retirement(
     mandate: Mandate, client: Client, db: Session
-) -> int:
-    """Sprint U-P30 (2026-05-28 Live-Smoke-Fix):
-    Horizont aus dem Pensionierungs-Zeitpunkt minus aktuelles Jahr.
-
-    Fallback-Cascade:
-    1. `mandate.retirement_year` (direkt gesetzt) — beste Quelle
-    2. `PlanningAssumption.retirement_age_primary` + `client.date_of_birth`
-       → Pensions-Jahr abgeleitet (Foundation-Case nutzt diesen Pfad)
-    3. `mandate.life_expectancy_year` — wenn Pension nicht definiert
-    4. 10 — konservativer Mittelfrist-Default
-
-    Bezug: Live-Smoke 2026-05-28 mit MX-FOUNDATION-01 zeigte Horizont = 10
-    statt 14 (Daniel 49 + Pension 63), weil U-P30 nur `Mandate.retirement_year`
-    abfragte, aber Foundation seedet `PlanningAssumption.retirement_age_primary`.
-    """
-    from datetime import date
-
-    today_year = date.today().year
-
-    # 1. Direkt am Mandate gesetzt
+) -> int | None:
+    """C-H355-01: «Jahre bis Pensionierung» -- nur aus belegtem Pensionsjahr
+    (``mandate.retirement_year``, sonst ``PlanningAssumption.retirement_age_primary``
+    + Geburtsdatum). Lebenserwartung und Modellhorizont sind eigene Groessen
+    (vorher Fallback unter demselben Etikett); ohne Beleg ``None`` («nicht erfasst»).
+    W4h4 (A1188-07): Stichtag ``valuation_date()``; 0 = im laufenden Jahr,
+    negativ = bereits pensioniert (vorher beides «nicht erfasst»)."""
+    today_year = valuation_date().year
     retirement = _safe_int(getattr(mandate, "retirement_year", None))
-    if retirement and retirement > today_year:
+    if retirement:
         return retirement - today_year
-
-    # 2. Via PlanningAssumption + Geburtsdatum ableiten
     derived = _retirement_year_from_planning(db, mandate, client)
-    if derived and derived > today_year:
+    if derived:
         return derived - today_year
+    return None
 
-    # 3. Lebenserwartung am Mandate als letzte konkrete Quelle
-    life_exp = _safe_int(getattr(mandate, "life_expectancy_year", None))
-    if life_exp and life_exp > today_year:
-        return life_exp - today_year
 
-    # 4. Konservativer Default
-    return 10
+def _risk_profile_horizon_years(db: Session, mandate: Mandate) -> int | None:
+    """C-H355-01: «Anlagehorizont gemäss Risikoprofil» -- aus dem aktuellen,
+    nicht geloeschten Risikoprofil (derselbe gecachte Datensatz wie das
+    Profil-Label in Sektion 4; auch fuer den Absicherungsvorschlag)."""
+    ra = _cached_current_ra_is_current(db, mandate)
+    try:
+        years = int(getattr(ra, "investment_horizon_years", None))
+    except (TypeError, ValueError):
+        return None
+    return years if years > 0 else None
 
 
 def _retirement_year_from_planning(
@@ -1288,7 +1585,40 @@ def _derive_primary_goal_label(db: Session, mandate: Mandate) -> str:
     return fallback or "—"
 
 
-def _derive_liquidity_need(db: Session, mandate: Mandate) -> int:
+def _native_sum_currency(rows: list[Any]) -> str | None:
+    """G7 N4 (Grundregel): Waehrung einer Rohsumme ohne FX-Umrechnung.
+
+    Eindeutig nur, wenn alle beitragenden Datensaetze dieselbe ``currency``
+    tragen; sonst (gemischt oder leer) ``None`` -> Anzeige "—" statt einer
+    geratenen Einheit. Rechnet nichts um.
+    """
+    currencies = {str(getattr(r, "currency", "") or "").upper().strip() for r in rows}
+    if len(currencies) == 1 and "" not in currencies:
+        return next(iter(currencies))
+    return None
+
+
+def _liquidity_need_rows(db: Session, mandate: Mandate) -> list[Any]:
+    client_id = getattr(mandate, "client_id", None)
+    if not client_id:
+        return []
+    return [
+        cf for cf in _cached_active_cashflows(db, str(client_id))
+        if str(getattr(cf, "cashflow_type", "")) == "Expense" and _safe_int(getattr(cf, "amount_rappen", 0)) > 0
+    ]
+
+
+def _liquidity_need_currency(db: Session, mandate: Mandate) -> str | None:
+    try:
+        basis = _cached_report_fx_basis(db, mandate)
+        for cf in _liquidity_need_rows(db, mandate):
+            basis.convert(_safe_int(getattr(cf, "amount_rappen", 0)), getattr(cf, "currency", None))
+    except FxBasisError:
+        return None
+    return basis.target_currency
+
+
+def _derive_liquidity_need(db: Session, mandate: Mandate) -> int | None:
     """Sprint U-P30: Liquiditätsbedarf ≈ 6 Monate Ausgaben aus Cashflows.
 
     Konservative Schweizer-Beratungs-Faustregel (Notgroschen 3-6 Monate;
@@ -1307,10 +1637,16 @@ def _derive_liquidity_need(db: Session, mandate: Mandate) -> int:
     all_cashflows = _cached_active_cashflows(db, str(client_id))
     rows = [cf for cf in all_cashflows if str(getattr(cf, "cashflow_type", "")) == "Expense"]
     annual_expenses_rappen = 0
+    basis = _cached_report_fx_basis(db, mandate)
     for cf in rows:
         amount = _safe_int(getattr(cf, "amount_rappen", 0))
         if amount <= 0:
             continue
+        # CCX-P3-FX: erst konvertieren (Zeile, Basis, Stichtag), dann summieren.
+        try:
+            amount = basis.convert(amount, getattr(cf, "currency", None)).converted_amount_minor
+        except FxBasisError:
+            return None
         freq = str(getattr(cf, "frequency", "") or "").lower()
         if "jährlich" in freq or "jahr" in freq:
             annual_expenses_rappen += amount
@@ -1376,7 +1712,7 @@ def _build_positionen(db: Session, mandate: Mandate) -> dict[str, Any]:
             "total_rappen": 0,
             "has_recommendation_run": False,
             "hinweis": (
-                "Keine aktuelle Empfehlung fuer die gueltige Asset "
+                "Keine aktuelle Empfehlung für die gültige Asset "
                 "Allokation (keine aktuelle Produktempfehlung). Bitte Asset "
                 "Allokation berechnen und Produktauswahl im Portfolio-Tab "
                 "vornehmen."
@@ -1385,6 +1721,11 @@ def _build_positionen(db: Session, mandate: Mandate) -> dict[str, Any]:
 
     rec_positions = _cached_latest_rec_positions(db, mandate)
     products_map = _cached_rec_products_by_id(db, mandate)
+    ter_terms = bound_rate_terms(
+        lambda sql, params: db.execute(_sql_text(sql), params).mappings().all(),
+        latest_run.id if latest_run.product_evidence_status else None,
+        today=datetime.now(ZoneInfo("Europe/Zurich")).date().isoformat(),  # H285-17a
+    )
     groups_by_key = {g["key"]: g for g in groups}
     total_rappen = 0
     for rp in rec_positions:
@@ -1419,7 +1760,7 @@ def _build_positionen(db: Session, mandate: Mandate) -> dict[str, Any]:
             "sub_asset_class": str(getattr(prod, "sub_asset_class", "") or ""),
             "currency": str(getattr(prod, "currency", "") or ""),
             "market_value_rappen": amount,
-            "ter_bps": _safe_int(getattr(prod, "ter_bps", 0)) or None,
+            "ter_bps": bound_term(ter_terms, rp.product_id, "costs")[1],  # C-COMP-02: nur gebundene Evidenz
             "provider": str(getattr(prod, "provider", "") or ""),
         })
         groups_by_key[bucket_key]["total_rappen"] += amount
@@ -1451,6 +1792,40 @@ def _build_positionen(db: Session, mandate: Mandate) -> dict[str, Any]:
     }
 
 
+def _goal_date_fields(meta, base_year: int) -> dict[str, Any]:
+    """W4h3 (C-H355-01): Datum eines Ziels samt Zahlungsfenster -- W4h4: eine
+    Quelle mit der Anlagestrategie (``goal_payment_window``)."""
+    return goal_payment_window(meta, base_year)
+
+
+def _goal_due_year(goal: dict) -> int | None:
+    raw = str(goal.get("payment_last_date") or goal.get("target_date") or "")[:4]
+    return int(raw) if raw.isdigit() else None
+
+
+def _mark_goals_beyond_simulated_horizon(goals: list[dict], monte_carlo: dict) -> None:
+    """W4h3 (C-H355-01): jedes bewertete Ziel liegt im simulierten Horizont;
+    sonst «nicht bewertet (ausserhalb des Horizonts)», nie «erreichbar»."""
+    axis = [str(x) for x in (monte_carlo or {}).get("time_axis") or []]
+    years = int((monte_carlo or {}).get("horizon_years") or 0)
+    if (monte_carlo or {}).get("data_pending") or not axis or not axis[0].isdigit() or years <= 0:
+        return
+    end_year = int(axis[0]) + years - 1
+    for goal in goals:
+        due = _goal_due_year(goal)
+        if due is not None and due > end_year and not goal.get("outside_simulation_horizon"):
+            goal.update(outside_simulation_horizon=True, probability_bps=None, goal_shortfall=None,
+                        **goal_status_display("ausserhalb_horizont"))
+
+
+def _goal_value_mode(meta) -> str | None:
+    """H-311 WM-17: Wertbasis des Zielbetrags (Goal.value_mode), None ohne Ziel."""
+    if meta is None:
+        return None
+    mode = str(getattr(meta, "value_mode", "") or "nominal").strip().lower()
+    return mode if mode in ("nominal", "real") else None
+
+
 def _build_pruefpunkte() -> dict[str, Any]:
     """Sektion 6 — Was wir im Depotcheck prüfen. 10 statische Beschreibungs-
     Blöcke. Berater-Override-Mechanismus folgt in eigenem Sprint (kein
@@ -1480,17 +1855,21 @@ def _build_pruefpunkte() -> dict[str, Any]:
             {
                 "key": "konzentrationsrisiken",
                 "title": "Konzentrationsrisiken",
+                # H-311 WM-02: nur, was der Depotcheck rechnet (Gewicht und
+                # Herfindahl-Index der Positionen, services/depot_check.py);
+                # es gibt kein Emittentenfeld und keine Themenzuordnung.
                 "beschreibung": (
-                    "Identifikation von Einzeltitel-, Themen- und "
-                    "Emittentenklumpen, die die Portfolio-Robustheit "
-                    "beeinträchtigen können."
+                    "Gewicht der grössten Einzelpositionen und Herfindahl-Index "
+                    "über die Positionen, Länder und Branchen. Klumpen bei "
+                    "einem Emittenten über mehrere Produkte hinweg werden "
+                    "nicht geprüft."
                 ),
             },
             {
                 "key": "branchenrisiken",
                 "title": "Branchenrisiken",
                 "beschreibung": (
-                    "Verteilung der Aktien-Allokation über GICS-Sektoren. "
+                    "Verteilung der Aktien-Allokation über die Wirtschaftssektoren. "
                     "Übergewichtungen in einzelnen Sektoren werden "
                     "im Kontext der Anlagestrategie eingeordnet."
                 ),
@@ -1519,8 +1898,8 @@ def _build_pruefpunkte() -> dict[str, Any]:
                 "title": "Strategische Asset Allocation",
                 "beschreibung": (
                     "Abgleich der Ist-Allokation mit der zielbasiert "
-                    "optimierten Soll-Allokation, inklusive Toleranz"
-                    "bändern und Risikobudget."
+                    "optimierten Soll-Allokation, inklusive Bandbreiten "
+                    "und Risikobudget."
                 ),
             },
             {
@@ -1685,43 +2064,51 @@ def _check_asset_allocation(dc: dict[str, Any], mandate: Mandate) -> dict[str, A
         return _verdict(
             "Asset Allocation", "nicht_beurteilbar",
             str(dc.get("projection_gate_hinweis"))
-            + " Band-Vergleich nicht aussagekraeftig.",
-            "Risikoprofil pruefen und Strategie neu berechnen.",
+            + " Band-Vergleich nicht aussagekräftig.",
+            "Risikoprofil prüfen und Strategie neu berechnen.",
         )
     if dc.get("target_allocation_inputs_stale"):
         # ALLOCATION-INPUT-STALENESS-001: gleiche Konsequenz, anderer Grund.
         return _verdict(
             "Asset Allocation", "nicht_beurteilbar",
-            _INPUT_STALE_ALLOCATION_TEXT
-            + " -- Band-Vergleich nicht aussagekraeftig.",
+            _input_stale_allocation_text(dc)
+            + " -- Band-Vergleich nicht aussagekräftig.",
             "Strategie neu berechnen.",
         )
     if dc.get("target_allocation_stale"):
         return _verdict(
             "Asset Allocation", "nicht_beurteilbar",
-            "Soll-Allokation basiert auf einem frueheren, nicht mehr "
-            "aktuellen Risikoprofil -- Band-Vergleich nicht aussagekraeftig.",
+            "Soll-Allokation basiert auf einem früheren, nicht mehr "
+            "aktuellen Risikoprofil -- Band-Vergleich nicht aussagekräftig.",
             "Strategie neu berechnen (siehe Compliance-Audit, Sektion 19).",
         )
     out_of_band = [
         (key, b) for key, b in buckets.items()
         if b.get("in_band") is False
     ]
+    if not out_of_band and (dc.get("ist_basiert_auf_soll") or dc.get("ist_teilweise_abgeleitet")):
+        # H-172 / KN4-B N-917R3-04: IST (teilweise) aus Zielbetraegen -> kein "gruen".
+        return _verdict(
+            "Asset Allocation", "nicht_beurteilbar",
+            "Bestand unvollständig: Für Titel der Empfehlung ist kein aktueller "
+            "Bestand erfasst -- Band-Vergleich nicht beurteilbar.",
+            "Aktuelle Bestände je Titel der Empfehlung erfassen.",
+        )
     if not out_of_band:
         return _verdict(
             "Asset Allocation", "gruen",
-            "Alle Anlageklassen liegen innerhalb des Toleranzbandes.",
+            band_list_statement(BAND_BASIS_STRATEGY, []),
             "Keine Massnahme erforderlich.",
         )
     liquid_out = [item for item in out_of_band if not _erkenntnisse_is_illiquid_bucket(item[0])]
-    labels = ", ".join(str(b.get("label", "")) for _, b in out_of_band)
+    labels = _out_of_band_statement(dc, out_of_band)  # W4h Runde 2: Basis und Bandbreite je Klasse
     discretionary = _erkenntnisse_is_discretionary_mandate(mandate)
     if not liquid_out:
         # Nur illiquide (Immobilien-)Abweichungen: nie 'rot', keine
         # Rebalancing-Sprache -- unabhaengig vom Mandatstyp.
         return _verdict(
             "Asset Allocation", "gelb",
-            f"{len(out_of_band)} Anlageklasse(n) ausserhalb des Bandes: {labels}.",
+            labels,
             "Bei nächster Transaktion oder im Kundengespräch berücksichtigen — "
             "keine kurzfristige Rebalancing-Massnahme möglich.",
         )
@@ -1734,14 +2121,29 @@ def _check_asset_allocation(dc: dict[str, Any], mandate: Mandate) -> dict[str, A
     if len(liquid_out) <= 2:
         return _verdict(
             "Asset Allocation", "gelb",
-            f"{len(out_of_band)} Anlageklasse(n) ausserhalb des Bandes: {labels}.",
+            labels,
             rebalance_gelb,
         )
     return _verdict(
         "Asset Allocation", "rot",
-        f"{len(out_of_band)} Anlageklassen liegen ausserhalb des Bandes: {labels}.",
+        labels,
         rebalance_rot,
     )
+
+
+def _out_of_band_statement(dc: dict[str, Any], out_of_band: list[tuple[str, dict[str, Any]]]) -> str:
+    """W4h Runde 2: «Strategie: 2 Anlageklassen ausserhalb der Bandbreite:
+    Alternative Anlagen (3.0–10.0 %), …» -- Basis, Bandbreite und Randtext je Klasse."""
+    shown = (dc.get("ist_anzeige") or {}).get("zeilen") or {}
+    rows = []
+    for key, b in out_of_band:
+        low, high = b.get("band_min_bps"), b.get("band_max_bps")
+        if low is None or high is None:
+            continue
+        edge = band_edge_text(False, low, high, ist_bps=b.get("ist_bps"),
+                              shown_text=(shown.get(key) or {}).get("anteil_text"))
+        rows.append((str(b.get("label", "")), low, high, edge))
+    return band_list_statement(BAND_BASIS_STRATEGY, rows)
 
 
 def _check_waehrungsstruktur(dc: dict[str, Any]) -> dict[str, Any]:
@@ -1760,20 +2162,20 @@ def _check_waehrungsstruktur(dc: dict[str, Any]) -> dict[str, Any]:
     if chf_bps >= 5000:
         return _verdict(
             "Währungsstruktur", "gruen",
-            f"CHF-Anteil {chf_bps/100:.1f}%. Fremdwährungsrisiko begrenzt.",
+            f"CHF-Anteil {chf_bps/100:.1f} %. Fremdwährungsrisiko begrenzt.",
             "Keine Massnahme erforderlich.",
         )
     if chf_bps >= 3000 and dominant_fx[1] < 5000:
         return _verdict(
             "Währungsstruktur", "gelb",
-            f"CHF-Anteil {chf_bps/100:.1f}%, dominanter FX {dominant_fx[0]} "
-            f"= {dominant_fx[1]/100:.1f}%.",
+            f"CHF-Anteil {chf_bps/100:.1f} %, dominanter FX {dominant_fx[0]} "
+            f"= {dominant_fx[1]/100:.1f} %.",
             "Währungsabsicherung diskutieren, insbesondere bei kurzem Horizont.",
         )
     return _verdict(
         "Währungsstruktur", "rot",
-        f"CHF-Anteil nur {chf_bps/100:.1f}%, dominanter FX {dominant_fx[0]} "
-        f"= {dominant_fx[1]/100:.1f}%.",
+        f"CHF-Anteil nur {chf_bps/100:.1f} %, dominanter FX {dominant_fx[0]} "
+        f"= {dominant_fx[1]/100:.1f} %.",
         "Hedging-Strategie für Fremdwährungs-Exposure prüfen.",
     )
 
@@ -1795,29 +2197,29 @@ def _suggest_hedge_ratio_bps(fx_total_bps: int, horizon_years: int | None) -> tu
     """
     # 0 oder negative FX-Exposure: nichts zu hedgen
     if fx_total_bps <= 0:
-        return 0, "Keine Fremdwaehrungs-Exposition vorhanden."
+        return 0, "Keine Fremdwährungs-Exposition vorhanden."
     # Sehr kleine FX-Exposure: Hedging selten wirtschaftlich
     if fx_total_bps < 1500:
         return 0, (
-            f"Fremdwaehrungs-Anteil {fx_total_bps/100:.1f}% — Hedging wirtschaftlich "
-            "wenig sinnvoll bei dieser Groesse."
+            f"Fremdwährungs-Anteil {fx_total_bps/100:.1f} % — Hedging wirtschaftlich "
+            "wenig sinnvoll bei dieser Grösse."
         )
     if horizon_years is None:
         return 5000, (
             "Kein Anlagehorizont bekannt — konservative Default-Hedge-Quote 50% "
-            "der Fremdwaehrungs-Exposition empfohlen."
+            "der Fremdwährungs-Exposition empfohlen."
         )
     if horizon_years < 3:
         ratio_bps = 8000
         rationale = (
-            f"Kurzer Horizont ({horizon_years} J): Wechselkurs-Volatilitaet "
+            f"Kurzer Horizont ({horizon_years} J): Wechselkurs-Volatilität "
             "dominiert vor Mean-Reversion. Hohe Hedge-Quote angezeigt."
         )
     elif horizon_years < 7:
         ratio_bps = 5000
         rationale = (
             f"Mittelfristiger Horizont ({horizon_years} J): Hedge-Quote "
-            "ausgewogen — schuetzt vor Drawdowns ohne Long-Term-Mean-Reversion zu vereiteln."
+            "ausgewogen — schützt vor Drawdowns ohne Long-Term-Mean-Reversion zu vereiteln."
         )
     elif horizon_years < 15:
         ratio_bps = 2500
@@ -1829,7 +2231,7 @@ def _suggest_hedge_ratio_bps(fx_total_bps: int, horizon_years: int | None) -> tu
         ratio_bps = 0
         rationale = (
             f"Sehr langer Horizont ({horizon_years} J): Hedge nicht zwingend, "
-            "Mean-Reversion-Argument tragend, Hedge-Kosten ueberwiegen oft."
+            "Mean-Reversion-Argument tragend, Hedge-Kosten überwiegen oft."
         )
     return ratio_bps, rationale
 
@@ -1847,16 +2249,16 @@ def _check_waehrungsabsicherung(
     fx = dc.get("currency_exposure_bps") or {}
     if not fx:
         return _verdict(
-            "Waehrungsabsicherung", "nicht_beurteilbar",
-            "Keine Waehrungs-Daten verfuegbar.",
-            "Produkte mit Waehrungs-Exposure pflegen, anschliessend Hedge-Quote berechnen.",
+            "Währungsabsicherung", "nicht_beurteilbar",
+            "Keine Währungs-Daten verfügbar.",
+            "Produkte mit Währungs-Exposure pflegen, anschliessend Hedge-Quote berechnen.",
         )
 
     fx_total_bps = sum(int(v or 0) for k, v in fx.items() if k != "CHF")
     if fx_total_bps <= 0:
         return _verdict(
-            "Waehrungsabsicherung", "gruen",
-            "Keine Fremdwaehrungs-Exposition vorhanden.",
+            "Währungsabsicherung", "gruen",
+            "Keine Fremdwährungs-Exposition vorhanden.",
             "Keine Massnahme erforderlich.",
         )
 
@@ -1880,9 +2282,18 @@ def _check_waehrungsabsicherung(
     fx_pct = fx_total_bps / 100
     hedge_pct = hedge_bps / 100
     beurteilung = (
-        f"Fremdwaehrungs-Exposition {fx_pct:.1f}%. "
+        f"Fremdwährungs-Exposition {fx_pct:.1f} %. "
         + rationale
     )
+    # PO-06 (Audit 2026-11): Herkunft des Exposures offenlegen -- abgesicherte
+    # Produkte zaehlen aus den Produktdaten, der Sub-Klassen-Proxy nur noch
+    # als Rueckfall ohne Produktdaten.
+    proxy_bps = int((dc.get("currency_exposure_source_bps") or {}).get("sub_klassen_proxy", 0) or 0)
+    if proxy_bps > 0:
+        beurteilung += (
+            f" Herkunft: {proxy_bps / 100:.1f} % des Depots ohne Produktdaten zur "
+            "Währung (Schätzung aus der Sub-Anlageklasse)."
+        )
     if hedge_bps == 0:
         handlung = (
             "Hedge aktuell nicht empfohlen. Mit Kunde besprechen — Entscheidung dokumentieren."
@@ -1890,15 +2301,15 @@ def _check_waehrungsabsicherung(
         bewertung = "gruen" if fx_total_bps < 1500 else "gelb"
     else:
         handlung = (
-            f"Empfohlene Hedge-Quote: {hedge_pct:.0f}% der Fremdwaehrungs-Position "
-            f"(~{(fx_total_bps * hedge_bps // 10000)/100:.1f}% des Beratungsvermoegens). "
-            "Mit Kunde besprechen — Hedge-Kosten gegen Volatilitaets-Reduktion abwaegen."
+            f"Empfohlene Hedge-Quote: {hedge_pct:.0f} % der Fremdwährungs-Position "
+            f"(~{(fx_total_bps * hedge_bps // 10000)/100:.1f} % des Beratungsvermögens). "
+            "Mit Kunde besprechen — Hedge-Kosten gegen Volatilitäts-Reduktion abwägen."
         )
         # Gelb wenn Hedge mittel/klein, rot wenn hohe Quote bei kurzem Horizont noetig
         bewertung = "rot" if hedge_bps >= 6000 else "gelb"
 
     return _verdict(
-        "Waehrungsabsicherung", bewertung, beurteilung, handlung,
+        "Währungsabsicherung", bewertung, beurteilung, handlung,
     )
 
 
@@ -1908,23 +2319,23 @@ def _check_diversifikation(dc: dict[str, Any]) -> dict[str, Any]:
         return _verdict(
             "Diversifikation", "nicht_beurteilbar",
             "Länder-Verteilung kann nicht ermittelt werden.",
-            "Produkte mit Country-Exposure pflegen.",
+            "Länderdaten der Produkte ergänzen.",
         )
     if hhi < 1500:
         return _verdict(
             "Diversifikation", "gruen",
-            f"Länder-HHI {hhi}. Breite Streuung über Regionen.",
+            f"Länderkonzentration (Herfindahl-Index) {hhi}. Breite Streuung über Regionen.",
             "Keine Massnahme erforderlich.",
         )
     if hhi <= 2500:
         return _verdict(
             "Diversifikation", "gelb",
-            f"Länder-HHI {hhi}. Erkennbare Übergewichtung einzelner Märkte.",
-            "Globalere Streuung im Aktien-Sleeve prüfen.",
+            f"Länderkonzentration (Herfindahl-Index) {hhi}. Erkennbare Übergewichtung einzelner Märkte.",
+            "Globalere Streuung im Aktienanteil prüfen.",
         )
     return _verdict(
         "Diversifikation", "rot",
-        f"Länder-HHI {hhi}. Hohe Konzentration auf wenige Märkte.",
+        f"Länderkonzentration (Herfindahl-Index) {hhi}. Hohe Konzentration auf wenige Märkte.",
         "Globale Diversifikation erweitern.",
     )
 
@@ -1935,23 +2346,23 @@ def _check_branchen_konzentration(dc: dict[str, Any]) -> dict[str, Any]:
         return _verdict(
             "Branchenkonzentration", "nicht_beurteilbar",
             "Branchen-Verteilung kann nicht ermittelt werden.",
-            "Produkte mit Sektor-Exposure pflegen.",
+            "Branchendaten der Produkte ergänzen.",
         )
     if hhi < 1800:
         return _verdict(
             "Branchenkonzentration", "gruen",
-            f"Sektor-HHI {hhi}. Breite Sektor-Streuung.",
+            f"Branchenkonzentration (Herfindahl-Index) {hhi}. Breite Branchenstreuung.",
             "Keine Massnahme erforderlich.",
         )
     if hhi <= 2500:
         return _verdict(
             "Branchenkonzentration", "gelb",
-            f"Sektor-HHI {hhi}. Einzelne Sektoren leicht übergewichtet.",
-            "Sektor-Balance über Indextracker prüfen.",
+            f"Branchenkonzentration (Herfindahl-Index) {hhi}. Einzelne Branchen leicht übergewichtet.",
+            "Branchenausgleich über Indexfonds prüfen.",
         )
     return _verdict(
         "Branchenkonzentration", "rot",
-        f"Sektor-HHI {hhi}. Starke Übergewichtung einzelner Sektoren.",
+        f"Branchenkonzentration (Herfindahl-Index) {hhi}. Starke Übergewichtung einzelner Branchen.",
         "Sektor-Reduktion auf institutionelle Zielstruktur einleiten.",
     )
 
@@ -1969,55 +2380,71 @@ def _check_liquiditaet(dc: dict[str, Any]) -> dict[str, Any]:
     if daily >= 8000 and illiquid <= 1000:
         return _verdict(
             "Liquidität", "gruen",
-            f"Täglich liquide {daily/100:.1f}%, illiquid {illiquid/100:.1f}%.",
+            f"Täglich liquide {daily/100:.1f} %, illiquid {illiquid/100:.1f} %.",
             "Keine Massnahme erforderlich.",
         )
     if illiquid > 3000:
         return _verdict(
             "Liquidität", "rot",
-            f"Illiquider Anteil {illiquid/100:.1f}%. Liquiditätsbedarf gefährdet.",
+            f"Illiquider Anteil {illiquid/100:.1f} %. Liquiditätsbedarf gefährdet.",
             "Illiquide Anlagen reduzieren oder Liquiditätsreserve aufstocken.",
         )
     if daily >= 5000:
         return _verdict(
             "Liquidität", "gelb",
-            f"Täglich liquide {daily/100:.1f}%. Komfortzone leicht angespannt.",
+            f"Täglich liquide {daily/100:.1f} %. Komfortzone leicht angespannt.",
             "Liquiditätsreserve gegen erwartete Cashflows prüfen.",
         )
     return _verdict(
         "Liquidität", "rot",
-        f"Täglich liquide nur {daily/100:.1f}%.",
+        f"Täglich liquide nur {daily/100:.1f} %.",
         "Liquiditätsbuffer prüfen, illiquide Anteile abbauen.",
     )
 
 
 def _check_alternative_anlagen(dc: dict[str, Any]) -> dict[str, Any]:
-    buckets = dc.get("buckets") or {}
-    alt = buckets.get("alternatives") or {}
-    ist_bps = int(alt.get("ist_bps", 0) or 0)
+    """W4h (H-348 Punkt 2, P1): das Bandwort kommt aus ``in_band`` des Buckets
+    (``core.band_rule``, ungerundet entschieden) -- dieselbe Quelle wie die
+    Zeile «Asset Allocation» und Sektion 8 desselben Berichts (Strategiequoten,
+    A318b2 P1-1). Vorher eine eigene Schwelle (< 15 % = «innerhalb üblicher
+    Bandbreite»): 2.5 % bei Band 3.0–10.0 % hiess «OK», zwei Zeilen darueber
+    «ausserhalb». Die Konzentrationsschwellen 15 % / 25 % gelten weiter, exakt
+    aus Rappen."""
+    alt = (dc.get("buckets") or {}).get("alternatives") or {}
     if not alt:
         return _verdict(
             "Alternative Anlagen", "nicht_beurteilbar",
             "Anteil Alternative Anlagen unbekannt.",
             "Allokation generieren.",
         )
-    if ist_bps < 1500:
-        return _verdict(
-            "Alternative Anlagen", "gruen",
-            f"Anteil {ist_bps/100:.1f}%, innerhalb üblicher Bandbreite.",
-            "Keine Massnahme erforderlich.",
-        )
-    if ist_bps <= 2500:
-        return _verdict(
-            "Alternative Anlagen", "gelb",
-            f"Anteil {ist_bps/100:.1f}%, leicht über Mittelmass.",
-            "Liquidität und Bewertungslogik der Alternatives prüfen.",
-        )
-    return _verdict(
-        "Alternative Anlagen", "rot",
-        f"Anteil {ist_bps/100:.1f}% überschreitet 25%.",
-        "Reduktion zugunsten liquider Anlageklassen prüfen.",
-    )
+    ist_bps = alt.get("ist_bps")
+    if ist_bps is None:
+        return _alt_verdict("nicht_beurteilbar", "unknown", "")
+    shown = ((dc.get("ist_anzeige") or {}).get("zeilen") or {}).get("alternatives") or {}
+    x = shown.get("anteil_text") or format_bps_as_pct(int(ist_bps))
+    held, total = alt.get("ist_rappen"), dc.get("total_advisory_wealth_rappen")
+    if isinstance(held, int) and isinstance(total, int) and total > 0:
+        over_cap, high = 4 * held > total, 20 * held > 3 * total  # > 25 % bzw. > 15 %, ungerundet
+    else:
+        over_cap, high = int(ist_bps) > 2500, int(ist_bps) > 1500
+    in_band = alt.get("in_band")
+    # W4h Runde 2: Bandaussage mit Basis (Strategie, wie Sektion 7/8 dieses Berichts).
+    band = band_statement(BAND_BASIS_STRATEGY, in_band, alt.get("band_min_bps"), alt.get("band_max_bps"),
+                          ist_bps=int(ist_bps), shown_text=x)
+    if band is None:
+        in_band = None
+    if over_cap:
+        return _alt_verdict("rot", "over_cap" if in_band is False else "over_cap_only", x, band)
+    if in_band is None:
+        return _alt_verdict("nicht_beurteilbar", "not_assessable", x)
+    if in_band is False:
+        return _alt_verdict("gelb", "out_of_band", x, band)
+    return _alt_verdict("gelb", "in_band_high", x, band) if high else _alt_verdict("gruen", "in_band", x, band)
+
+
+def _alt_verdict(bewertung: str, case: str, x: str, band: str | None = None) -> dict[str, Any]:
+    text = ALT_FINDING_TEXTS[case].format(x=x, band=band)
+    return _verdict("Alternative Anlagen", bewertung, text, ALT_FINDING_ACTIONS[case])
 
 
 def _check_gebuehren(dc: dict[str, Any]) -> dict[str, Any]:
@@ -2026,24 +2453,29 @@ def _check_gebuehren(dc: dict[str, Any]) -> dict[str, Any]:
     if covered < 5000:
         return _verdict(
             "Gebühren", "nicht_beurteilbar",
-            f"Nur {covered/100:.1f}% der Positionen mit gepflegtem TER.",
+            f"Nur {covered/100:.1f} % der Positionen mit gepflegtem TER.",
             "Produkt-TER vervollständigen, bevor Aussage möglich ist.",
         )
+    # W4h: Name und Belegung wie im Depotcheck -- nicht «gewichtete TER», die im
+    # Kostenausweis desselben Berichts die TER der EMPFOHLENEN Produkte ist.
+    x = format_bps_as_pct(ter, decimals=2)
+    shown = x if covered >= 10000 else TER_COVERAGE_TEXT.format(x=x, c=format_bps_as_pct(covered, decimals=1))
+    head = f"{TER_TODAY_LABEL} {shown}"
     if ter < 50:
         return _verdict(
             "Gebühren", "gruen",
-            f"Gewichtete TER {ter/100:.2f}%, institutionelles Niveau.",
+            f"{head}, institutionelles Niveau.",
             "Keine Massnahme erforderlich.",
         )
     if ter <= 100:
         return _verdict(
             "Gebühren", "gelb",
-            f"Gewichtete TER {ter/100:.2f}%, über institutionellem Mittel.",
+            f"{head}, über institutionellem Mittel.",
             "Günstigere Produktalternativen prüfen.",
         )
     return _verdict(
         "Gebühren", "rot",
-        f"Gewichtete TER {ter/100:.2f}% deutlich über Markt.",
+        f"{head}, deutlich über Markt.",
         "Hochkostige Positionen identifizieren und umschichten.",
     )
 
@@ -2069,7 +2501,7 @@ def _check_zielkompatibilitaet(db: Session, mandate: Mandate) -> dict[str, Any]:
         return _verdict(
             "Zielkompatibilität", "nicht_beurteilbar",
             "Keine Zielerreichungs-Daten verfügbar.",
-            "Anlagestrategie mit stochastischer Engine berechnen.",
+            "Anlagestrategie mit Monte-Carlo-Simulation berechnen.",
         )
     rows, _plan_row = _load_goal_achievability_view(ta)
     if not rows:
@@ -2094,28 +2526,59 @@ def _check_zielkompatibilitaet(db: Session, mandate: Mandate) -> dict[str, Any]:
     # bisher nur ("hart","hard") rot — ein nicht erreichbares primäres Ziel blieb damit
     # unauffällig, obwohl es in der Optimierung bindend ist. Kanonisches Set spiegeln.
     _PRIMARY_HARDNESS = ("hart", "hard", "primaer", "primär", "primary")
-    n_hart_unreachable = sum(
-        1 for r in rows
-        if isinstance(r, dict)
-        and str(r.get("status", "")).lower() == "nicht_erreichbar"
-        and str(r.get("hardness", "")).strip().lower() in _PRIMARY_HARDNESS
-    )
-    n_knapp = sum(
-        1 for r in rows
-        if isinstance(r, dict)
-        and str(r.get("status", "")).lower() == "knapp"
-    )
+    # P5c Fixrunde 1 / N-933-03 (CTO): es gilt die vorsichtigste verfuegbare
+    # Information je Ziel. Der M-3-Status traegt den gespeicherten Optimierer-
+    # Status bereits in sich (conservative_goal_status); ist M-3 nicht bewertbar,
+    # zaehlt eine gespeicherte Warnung ("nicht_erreichbar"/"knapp") trotzdem.
+    # Eine gespeicherte Entwarnung ("erreichbar") ohne M-3 ist kein Gruen.
+    stored = {str(r.get("goal_id")): str(r.get("status") or "").lower()
+              for r in _stored_goal_rows(ta) if r.get("goal_id") and is_individual_goal_row(r)}
+    n_hart_unreachable = n_weich_unreachable = n_knapp = n_open = 0
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        m3 = str(r.get("status", "")).lower()
+        known = [m3] if m3 in ("erreichbar", "knapp", "nicht_erreichbar") else []
+        saved = stored.get(str(r.get("goal_id") or ""), "")
+        if saved in ("knapp", "nicht_erreichbar"):
+            known.append(saved)
+        if "nicht_erreichbar" in known:
+            if str(r.get("hardness", "")).strip().lower() in _PRIMARY_HARDNESS:
+                n_hart_unreachable += 1
+            else:
+                n_weich_unreachable += 1
+        elif "knapp" in known:
+            n_knapp += 1
+        elif m3 != "erreichbar":
+            n_open += 1
+    open_note = (f" Für {n_open} weitere(s) Ziel(e) liegt keine bewertbare Zielerreichung vor."
+                 if n_open else "")
     if n_hart_unreachable > 0:
         return _verdict(
             "Zielkompatibilität", "rot",
-            f"{n_hart_unreachable} bindend (hart/primär) definiertes Ziel nicht erreichbar.",
+            f"{n_hart_unreachable} bindend (hart/primär) definiertes Ziel nicht erreichbar.{open_note}",
             "Zieldefinition oder Anlagestrategie anpassen.",
+        )
+    if n_weich_unreachable > 0:
+        return _verdict(
+            "Zielkompatibilität", "gelb",
+            f"{n_weich_unreachable} weich definierte(s) Ziel(e) nicht erreichbar.{open_note}",
+            "Zieldefinition, Priorität oder Anlagestrategie besprechen.",
         )
     if n_knapp > 0:
         return _verdict(
             "Zielkompatibilität", "gelb",
-            f"{n_knapp} Ziel(e) knapp erreichbar.",
+            f"{n_knapp} Ziel(e) knapp erreichbar.{open_note}",
             "Reserven oder Beitragsdisziplin diskutieren.",
+        )
+    # P5c / N-930-01: fail-closed -- "komfortabel erreicht" nur, wenn jedes Ziel
+    # laut M-3 "erreichbar" ist (nicht bewertbar/nicht beurteilbar/ausserhalb
+    # Horizont sind keine Erreichbarkeitsaussage).
+    if n_open > 0:
+        return _verdict(
+            "Zielkompatibilität", "nicht_beurteilbar",
+            f"Für {n_open} Ziel(e) liegt keine bewertbare Zielerreichung vor.",
+            "Anlagestrategie neu berechnen.",
         )
     return _verdict(
         "Zielkompatibilität", "gruen",
@@ -2147,9 +2610,9 @@ _EM_FX_CODES: frozenset[str] = frozenset({
     "ARS", "PHP", "MYR", "THB", "PLN", "HUF", "CZK", "TWD", "KRW", "CLP",
 })
 
-# Stabile Reihenfolge der GICS-Sektoren für Sektion 10 (10 + 1 institutionelle
-# Hand-Kategorie für Alternative-Sektoren ausserhalb GICS).
-_GICS_SECTOR_ORDER: tuple[str, ...] = (
+# Stabile Reihenfolge der Wirtschaftssektoren (Schluessel der Produktdaten) fuer
+# Sektion 10, plus Sammelkategorie fuer Schluessel ausserhalb dieser Liste.
+_SECTOR_ORDER: tuple[str, ...] = (
     "Information Technology",
     "Financials",
     "Industrials",
@@ -2174,8 +2637,14 @@ def _build_asset_allocation(
 
     Sprint U-P28 PR B: `notes.aa_anmerkungen` überschreibt den Auto-Drift-
     Text falls vom Berater gepflegt.
+
+    W4h (H-348): IST-Anzeige aus ``ist_anzeige`` des Depotchecks (groesster
+    Rest), SOLL-Anzeige der Strategiequoten nach groesstem Rest, Abweichung
+    aus den angezeigten Werten -- Ziel, Band und Status bleiben die der
+    Strategie wie Sektion 5, 7 und 13 (A318b2 P1-1).
     """
     buckets = dc.get("buckets") or {}
+    shown = (dc.get("ist_anzeige") or {}).get("zeilen") or {}
     ist_bps: dict[str, int] = {}
     soll_bps: dict[str, int] = {}
     drift_bps: dict[str, int] = {}
@@ -2197,6 +2666,15 @@ def _build_asset_allocation(
             "band_max_bps": int(b.get("band_max_bps", 0) or 0),
             "in_band": b.get("in_band"),
         })
+    _apply_share_texts(items, ist_shown={k: (v or {}).get("anteil_text") for k, v in shown.items()})
+    for it in items:  # W4h Runde 2: Bandaussage mit Basis «Strategie» (PDF Sektion 8, Reporting)
+        args = (it["in_band"], it["band_min_bps"], it["band_max_bps"])
+        it["band_aussage"] = band_statement(BAND_BASIS_STRATEGY, *args, ist_bps=it["ist_bps"], shown_text=it["ist_text"])
+        it["band_rand"] = band_edge_text(*args, ist_bps=it["ist_bps"], shown_text=it["ist_text"])
+    if ist_basiert_auf_soll:
+        # KN4-B / E2E4-04: ein (teilweise) aus Zielbetraegen abgeleitetes IST wird
+        # nie als "IST" gedruckt -- nur SOLL und der Hinweis.
+        _hide_derived_ist(items)
     default_anm = _default_anmerkungen_asset_allocation(items)
     anmerkungen = _override_or_default(
         getattr(notes, "aa_anmerkungen", None) if notes is not None else None,
@@ -2222,8 +2700,11 @@ def _build_asset_allocation(
             it["band_min_bps"] = None
             it["band_max_bps"] = None
             it["in_band"] = None
+            it["soll_text"] = it["drift_text"] = None
+            it["band_aussage"] = it["band_rand"] = None
             if hide_ist:
                 it["ist_bps"] = None
+                it["ist_text"] = None
         return {
             "items": items,
             "ist_bps": None if hide_ist else ist_bps,
@@ -2237,9 +2718,9 @@ def _build_asset_allocation(
         }
     return {
         "items": items,
-        "ist_bps": ist_bps,
+        "ist_bps": None if ist_basiert_auf_soll else ist_bps,
         "soll_bps": soll_bps,
-        "drift_bps": drift_bps,
+        "drift_bps": None if ist_basiert_auf_soll else drift_bps,
         "ist_basiert_auf_soll": bool(ist_basiert_auf_soll),
         "target_allocation_stale": False,
         "soll_ausgeblendet": False,
@@ -2267,7 +2748,9 @@ def _build_risikowaehrungen(
         dc.get("soll_currency_exposure_bps") or {}
     )
     items: list[dict[str, Any]] = []
-    for code in _CURRENCY_DISPLAY_ORDER:
+    display_codes = _CURRENCY_DISPLAY_ORDER + (
+        (UNASSIGNED_EXPOSURE_KEY,) if (ist.get(UNASSIGNED_EXPOSURE_KEY) or soll.get(UNASSIGNED_EXPOSURE_KEY)) else ())
+    for code in display_codes:
         i = int(ist.get(code, 0) or 0)
         s = int(soll.get(code, 0) or 0)
         items.append({
@@ -2276,6 +2759,7 @@ def _build_risikowaehrungen(
             "soll_bps": s,
             "drift_bps": i - s,
         })
+    _apply_share_texts(items)  # W4h: Spalten summieren auf 100.0 %
     if dc.get("target_allocation_stale"):
         # STALE-ALLOCATION-HIDE-TARGETS-001 (CIO-Entscheid, Nachtrag
         # Sektion 9): die SOLL-Waehrungs-Exposures stammen aus der alten
@@ -2293,22 +2777,70 @@ def _build_risikowaehrungen(
             "staleness_hinweis": hinweis,
             "erklaerung": hinweis,
         }
-    default_erkl = _default_erklaerung_waehrungen(items)
+    if ist_basiert_auf_soll:
+        # KN4-B / E2E4-04: ein (teilweise) aus Zielbetraegen abgeleitetes IST wird
+        # nie als "IST" gedruckt -- nur SOLL und der Hinweis.
+        _hide_derived_ist(items)
+    default_erkl = _hidden_ist_note(dc) if ist_basiert_auf_soll else _default_erklaerung_waehrungen(items)
     erklaerung = _override_or_default(
         getattr(notes, "waehrungen_erklaerung", None) if notes is not None else None,
         default_erkl,
     )
     return {
         "items": items,
-        "ist_bps": {it["label"]: it["ist_bps"] for it in items},
+        "ist_bps": None if ist_basiert_auf_soll else {it["label"]: it["ist_bps"] for it in items},
         "soll_bps": {it["label"]: it["soll_bps"] for it in items},
-        "drift_bps": {it["label"]: it["drift_bps"] for it in items},
+        "drift_bps": None if ist_basiert_auf_soll else {it["label"]: it["drift_bps"] for it in items},
         "ist_basiert_auf_soll": bool(ist_basiert_auf_soll),
         "target_allocation_stale": False,
         "soll_ausgeblendet": False,
         "staleness_hinweis": None,
         "erklaerung": erklaerung,
     }
+
+
+_DERIVED_IST_NOTE = (
+    "Der IST-Vergleich ist nicht beurteilbar: Der Bestand je Titel der Empfehlung "
+    "ist nicht vollständig erfasst."
+)
+
+
+def _hidden_ist_note(dc: dict[str, Any]) -> str:
+    """H-306 AUD-DC-09: ausgeblendetes IST hat zwei Gruende -- (teilweise) aus
+    Zielbetraegen abgeleitet (_DERIVED_IST_NOTE) oder ein erfasstes Depot mit
+    nicht bewertbaren Titeln (eigener Hinweis des Depotchecks mit Teilbestand)."""
+    if dc.get("ist_bewertung_status") == "unvollstaendig" and dc.get("ist_bewertung_hinweis"):
+        return str(dc["ist_bewertung_hinweis"])
+    return _DERIVED_IST_NOTE
+
+
+def _hide_derived_ist(items: list[dict[str, Any]]) -> None:
+    """KN4-B / E2E4-04: IST (teilweise) aus Zielbetraegen -> IST, Drift und
+    Bandstatus "nicht beurteilbar" (None); SOLL bleibt sichtbar."""
+    for it in items:
+        it["ist_bps"] = None
+        it["drift_bps"] = None
+        it["ist_text"] = it["drift_text"] = None  # W4h: keine Anzeige ohne Wert
+        if "in_band" in it:
+            it["in_band"] = None
+            it["band_aussage"] = it["band_rand"] = None
+
+
+def _apply_share_texts(items: list[dict[str, Any]], ist_shown: dict[str, Any] | None = None) -> None:
+    """W4h (H-348 Punkt 6): Anzeige der Spalten IST und SOLL nach groesstem Rest
+    (``core.bucket_apportionment.share_column``, Summe genau 100.0 %; ein Wert
+    > 0 nie «0.0 %»), die Abweichung aus den angezeigten Werten. EINE Quelle
+    fuer PDF und Reporting; vorher rundete jede Zeile fuer sich. ``ist_shown``:
+    die IST-Anzeige des Depotchecks (``ist_anzeige``, aus Rappen) hat Vorrang."""
+    ist = share_column({str(n): it["ist_bps"] or 0 for n, it in enumerate(items)})
+    soll = share_column({str(n): it["soll_bps"] or 0 for n, it in enumerate(items)})
+    for n, it in enumerate(items):
+        (ist_t, ist_x), (soll_t, soll_x) = ist[str(n)], soll[str(n)]
+        own = (ist_shown or {}).get(it.get("key")) if ist_shown else None
+        if isinstance(own, str) and re.fullmatch(r"\d+\.\d %", own):
+            ist_t, ist_x = int(own[:-2].replace(".", "")), own
+        it["ist_text"], it["soll_text"] = ist_x, soll_x
+        it["drift_text"] = format_pp_bps((ist_t - soll_t) * 10)
 
 
 def _hide_stale_exposure_items(items: list[dict[str, Any]]) -> None:
@@ -2323,6 +2855,7 @@ def _hide_stale_exposure_items(items: list[dict[str, Any]]) -> None:
         it["ist_bps"] = None
         it["soll_bps"] = None
         it["drift_bps"] = None
+        it["ist_text"] = it["soll_text"] = it["drift_text"] = None  # W4h
 
 
 def _build_branchen(
@@ -2332,8 +2865,9 @@ def _build_branchen(
     equity_sector_context: dict[str, Any] | None = None,
     ist_basiert_auf_soll: bool = False,
 ) -> dict[str, Any]:
-    """Sektion 10 — Diversifikation Branchen. GICS-Reihenfolge + Hand-
-    Kategorie für nicht-GICS-Sektoren ("Andere/Alternativen").
+    """Sektion 10 — Diversifikation Branchen. Feste Sektor-Reihenfolge +
+    Sammelkategorie «Übrige» für Schlüssel ausserhalb der Liste; Anzeigenamen
+    deutsch über core.customer_terms.sector_label (H-306 rest2).
 
     Sprint U-P28 PR B: `notes.branchen_analyse` überschreibt die Auto-
     Sektor-Drift-Analyse falls vom Berater gepflegt.
@@ -2348,17 +2882,19 @@ def _build_branchen(
         anteil_aktien_bps = int(equity_sector_context.get("anteil_aktien_bps", 0) or 0)
     items: list[dict[str, Any]] = []
     covered_keys: set[str] = set()
-    for sector in _GICS_SECTOR_ORDER:
+    for sector in _SECTOR_ORDER:
         i = int(ist_raw.get(sector, 0) or 0)
         s = int(soll_raw.get(sector, 0) or 0)
         covered_keys.add(sector)
         items.append({
-            "label": sector,
+            "label": sector_label(sector),
             "ist_bps": i,
             "soll_bps": s,
             "drift_bps": i - s,
         })
-    # Restliche, nicht-GICS-Sektoren in einer Sammel-Kategorie
+    # Restliche Sektoren (ausserhalb der festen Liste) in einer Sammel-Kategorie;
+    # H-306 AUD-DC-01: «nicht zugeordnet» (ohne Sektordaten) bleibt eine eigene Zeile.
+    covered_keys.add(UNASSIGNED_EXPOSURE_KEY)
     other_ist = sum(
         int(v or 0) for k, v in ist_raw.items() if k not in covered_keys
     )
@@ -2372,6 +2908,16 @@ def _build_branchen(
             "soll_bps": other_soll,
             "drift_bps": other_ist - other_soll,
         })
+    open_ist = int(ist_raw.get(UNASSIGNED_EXPOSURE_KEY, 0) or 0)
+    open_soll = int(soll_raw.get(UNASSIGNED_EXPOSURE_KEY, 0) or 0)
+    if open_ist > 0 or open_soll > 0:
+        items.append({
+            "label": UNASSIGNED_EXPOSURE_KEY,
+            "ist_bps": open_ist,
+            "soll_bps": open_soll,
+            "drift_bps": open_ist - open_soll,
+        })
+    _apply_share_texts(items)  # W4h: Spalten summieren auf 100.0 % (vorher IST 99.9 %, SOLL 100.3 %)
     if dc.get("target_allocation_stale"):
         # STALE-ALLOCATION-HIDE-TARGETS-001 (CIO-Entscheid, Nachtrag
         # Sektion 10): Sektor-Exposures der alten Empfehlung ausblenden,
@@ -2392,16 +2938,22 @@ def _build_branchen(
             "staleness_hinweis": hinweis,
             "analyse": hinweis,
         }
-    default_analyse = _default_analyse_branchen(items)
+    if ist_basiert_auf_soll:
+        # KN4-B / E2E4-04: ein (teilweise) aus Zielbetraegen abgeleitetes IST wird
+        # nie als "IST" gedruckt -- nur SOLL und der Hinweis.
+        _hide_derived_ist(items)
+    default_analyse = _hidden_ist_note(dc) if ist_basiert_auf_soll else _default_analyse_branchen(
+        items, (dc.get("exposure_zuordnung") or {}).get("sector") if equity_sector_context is None
+        else equity_sector_context.get("zuordnung"))
     analyse = _override_or_default(
         getattr(notes, "branchen_analyse", None) if notes is not None else None,
         default_analyse,
     )
     return {
         "items": items,
-        "ist_bps": {it["label"]: it["ist_bps"] for it in items},
+        "ist_bps": None if ist_basiert_auf_soll else {it["label"]: it["ist_bps"] for it in items},
         "soll_bps": {it["label"]: it["soll_bps"] for it in items},
-        "drift_bps": {it["label"]: it["drift_bps"] for it in items},
+        "drift_bps": None if ist_basiert_auf_soll else {it["label"]: it["drift_bps"] for it in items},
         "anteil_aktien_bps": anteil_aktien_bps,
         "hinweis": _sector_basis_note(anteil_aktien_bps),
         "ist_basiert_auf_soll": bool(ist_basiert_auf_soll),
@@ -2424,6 +2976,10 @@ def _aggregate_fx_into_display_buckets(
         amount = int(value or 0)
         if amount <= 0:
             continue
+        if code == UNASSIGNED_EXPOSURE_KEY:
+            # H-306 AUD-DC-01: ohne Waehrungsangabe -- eigene Zeile, nicht «Andere».
+            out[UNASSIGNED_EXPOSURE_KEY] = out.get(UNASSIGNED_EXPOSURE_KEY, 0) + amount
+            continue
         normalized = str(code or "").strip().upper()
         if normalized in {"CHF", "USD", "EUR", "GBP", "JPY"}:
             out[normalized] += amount
@@ -2440,17 +2996,21 @@ def _default_anmerkungen_asset_allocation(items: list[dict[str, Any]]) -> str:
         it["label"] for it in items
         if it.get("in_band") is False
     ]
+    if not out_of_band and any(it.get("in_band") is None for it in items):
+        # H-172 / KN4-B: ohne bewertbares IST keine Bandaussage.
+        return (
+            "Die Einhaltung der Bandbreiten kann nicht beurteilt werden: "
+            "Der Bestand je Titel der Empfehlung ist nicht vollständig erfasst."
+        )
     if not out_of_band:
         return (
-            "Die aktuelle Allokation liegt innerhalb der definierten "
-            "Toleranzbänder. Es besteht aus Sicht der strategischen "
-            "Allokation kein unmittelbarer Handlungsbedarf."
+            band_list_statement(BAND_BASIS_STRATEGY, [])
+            + " Es besteht aus Sicht der strategischen Allokation kein unmittelbarer Handlungsbedarf."
         )
-    return (
-        "Folgende Anlageklassen liegen ausserhalb des Toleranzbandes: "
-        + ", ".join(out_of_band)
-        + ". Eine Eignungsprüfung im Rahmen des Rebalancings ist sinnvoll."
-    )
+    # W4h Runde 2: Basis und Bandbreite je Klasse (wie Erkenntnisse «Asset Allocation»).
+    rows = [(it["label"], it.get("band_min_bps"), it.get("band_max_bps"), it.get("band_rand"))
+            for it in items if it.get("in_band") is False and it.get("band_min_bps") is not None]
+    return band_list_statement(BAND_BASIS_STRATEGY, rows) + " Eine Eignungsprüfung im Rahmen des Rebalancings ist sinnvoll."
 
 
 def _default_erklaerung_waehrungen(items: list[dict[str, Any]]) -> str:
@@ -2462,7 +3022,7 @@ def _default_erklaerung_waehrungen(items: list[dict[str, Any]]) -> str:
             "keine Produkt-Währungs-Exposures gepflegt sind."
         )
     return (
-        f"Der CHF-Anteil beträgt {chf['ist_bps']/100:.1f}%. "
+        f"Der CHF-Anteil beträgt {format_bps_as_pct(chf['ist_bps'])}. "  # H-326: wie die Zeile (half-up)
         "Fremdwährungs-Exposure wirkt auf Volatilität und Kaufkraft. "
         "Eine Absicherung kann je nach Anlagehorizont und "
         "Liquiditätsbedarf sinnvoll sein."
@@ -2477,18 +3037,29 @@ def _sector_basis_note(anteil_aktien_bps: int) -> str:
         )
     return (
         "Sektor-Verteilung basiert auf "
-        f"{anteil_aktien_bps / 100:.1f}% Aktien-Allokation."
+        f"{format_bps_as_pct(anteil_aktien_bps)} Aktien-Allokation."
     )
 
 
-def _default_analyse_branchen(items: list[dict[str, Any]]) -> str:
+def _default_analyse_branchen(items: list[dict[str, Any]], assignment: dict[str, int] | None = None) -> str:
     """Hebt grösste Sektor-Übergewichtung hervor (institutionell-knapp)."""
     if not items or all(it["ist_bps"] == 0 for it in items):
         return (
             "Die Sektor-Struktur kann nicht beurteilt werden, solange "
             "keine Produkt-Sektor-Exposures gepflegt sind."
         )
-    drift_sorted = sorted(items, key=lambda it: -abs(it["drift_bps"]))
+    # H-310b A2: unter der Abdeckungsschwelle keine Ueber-/Untergewichtsaussage
+    # (dieselbe Regel wie die Depotcheck-Hinweise), mit Grund.
+    # C-H333-09: Schwelle aus den ungerundeten Betraegen; ohne sie (Altdaten)
+    # die Untergrenze der gerundeten Quote, nie die gerundete Quote selbst.
+    if not assignment or int(assignment.get("gesamt") or 0) <= 0:
+        unassigned = sum(int(it.get("ist_bps") or 0) for it in items if it["label"] == UNASSIGNED_EXPOSURE_KEY)
+        assignment = assignment_from_coverage_bps(max(0, 10000 - unassigned))
+    if not coverage_reaches_statement_minimum(assignment):
+        return coverage_block_note("Sektoren der Aktien", assignment)
+    # H-306 AUD-DC-01: «nicht zugeordnet» ist kein Sektor und keine Abweichung.
+    drift_sorted = sorted((it for it in items if it["label"] != UNASSIGNED_EXPOSURE_KEY),
+                          key=lambda it: -abs(it["drift_bps"])) or [{"label": "", "drift_bps": 0}]
     top = drift_sorted[0]
     if abs(top["drift_bps"]) < 500:
         return (
@@ -2497,10 +3068,12 @@ def _default_analyse_branchen(items: list[dict[str, Any]]) -> str:
         )
     direction = "Übergewicht" if top["drift_bps"] > 0 else "Untergewicht"
     label = top["label"]
-    drift_pp = abs(top["drift_bps"]) / 100
+    # H-326 A4: die Zahl ist die Abweichung der angezeigten Quoten (wie die Zeile).
+    drift_pp = format_pp_difference_bps(top.get("ist_bps") or 0, top.get("soll_bps") or 0)
+    drift_pp = drift_pp.lstrip("+-").removesuffix(" Pp")
     return (
         f"Grösste Abweichung im Sektor {label}: "
-        f"{direction} von {drift_pp:.1f} Prozentpunkten "
+        f"{direction} von {drift_pp} Prozentpunkten "
         "gegenüber der Zielstruktur. Sektor-Balance prüfen."
     )
 
@@ -2533,9 +3106,18 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
     # die persistierte JSON-Zeile keinen Namen mitbringt.
     goal_rows = _cached_active_goals(db, mandate)
     goal_by_id = {str(g.id): g for g in goal_rows}
+    # R-00d (H-307 Q4): Fehlbetrag je Ziel aus dem gespeicherten Snapshot der
+    # Soll-Allokation (dieselbe Quelle wie App und Anlagestrategie-PDF).
+    shortfall = _stored_goal_shortfall(ta)
 
     goals: list[dict[str, Any]] = []
+    # W4h3: Faecher zuerst -- sein Horizont ist der simulierte, gegen den jedes
+    # bewertete Ziel geprueft wird; sein Startjahr ist das Basisjahr der Termine.
+    monte_carlo_paths = _build_monte_carlo_paths_section(db, mandate)
+    axis0 = str(((monte_carlo_paths or {}).get("time_axis") or [""])[0])
+    base_year = int(axis0) if axis0.isdigit() else valuation_date().year
     if not rows and goal_rows:
+        staleness = _goal_section_staleness(db, mandate)
         for meta in goal_rows:
             target_amount = _safe_int(
                 getattr(meta, "target_amount_rappen", 0)
@@ -2546,20 +3128,26 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
                 "label": str(getattr(meta, "label", "") or "") or "—",
                 "goal_type": str(getattr(meta, "goal_type", "") or ""),
                 "target_amount_rappen": target_amount,
-                "target_date": str(getattr(meta, "target_date", "") or ""),
+                "target_return_bps": _goal_target_return_bps(meta),
+                "target_value_mode": _goal_value_mode(meta),  # H-311 WM-17
+                **_goal_date_fields(meta, base_year),  # W4h3
                 "hardness": str(getattr(meta, "hardness", "") or ""),
                 "probability_bps": None,
-                "status": "data_pending",
+                # P5c / N-930-01: ohne M-3 "nicht bewertbar" (fail-closed).
+                **goal_status_display(GOAL_STATUS_NOT_ASSESSABLE),
                 # Formgleichheit mit dem Pfad unten: driften die beiden
                 # Rueckgabeformen auseinander, laeuft ein Konsument genau im
                 # Datenlueckenfall in einen KeyError.
                 "outside_simulation_horizon": False,
+                "evaluation_note": expense_goal_advisory_basis_note(meta),
                 "evaluation_scope": "data_pending",
                 "funding_rank": None,
                 "failure_event_id": None,
                 "failure_event_distribution": None,
                 "failure_cause_summary": None,
                 "failure_evidence_status": "unavailable",
+                "goal_shortfall": (None if staleness["target_allocation_stale"]
+                                   else shortfall.get(str(getattr(meta, "id", "") or ""))),
             })
         return {
             "goals": goals,
@@ -2567,8 +3155,9 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
             # nie eine gemessene 0 %.
             "goal_achievement_score_bps": None,
             "plan_solvency": None,
-            "monte_carlo_paths": _build_monte_carlo_paths_section(db, mandate),
-            **_goal_section_staleness(db, mandate),
+            "monte_carlo_paths": monte_carlo_paths,
+            "shortfall_note": goal_shortfall_note(g["goal_shortfall"] for g in goals),  # R-00d
+            **staleness,
         }
 
     for r in rows:
@@ -2593,10 +3182,19 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
             ),
             "goal_type": str(getattr(meta, "goal_type", "") or ""),
             "target_amount_rappen": target_amount,
-            "target_date": str(getattr(meta, "target_date", "") or ""),
+            # H-318c: Renditeziel zeigt seine Zielrendite statt «CHF 0».
+            "target_return_bps": _goal_target_return_bps(meta),
+            "target_value_mode": _goal_value_mode(meta),  # H-311 WM-17
+            **_goal_date_fields(meta, base_year),  # W4h3
             "hardness": str(r.get("hardness", "") or ""),
-            "probability_bps": int(round(probability * 10000)),
-            "status": str(r.get("status", "") or ""),
+            # H301-02: ausserhalb Horizont = nicht bewertet -> None, nie 0 %.
+            "probability_bps": (
+                None if r.get("outside_simulation_horizon") or r.get("status") == "ausserhalb_horizont"
+                else _probability_bps(probability)
+            ),
+            # P5c / N-930-01: M-3-Status der kanonischen Zeile samt Wort/Farbe.
+            "status": str(r.get("status", "") or GOAL_STATUS_NOT_ASSESSABLE),
+            **goal_status_fields(r),
             # GOAL-OUTSIDE-HORIZON-001 (2026-10-12): mitgefuehrt, damit ein
             # Konsument die 0 % NICHT als Messung liest. Der Optimizer meldet
             # fuer ein Ziel, dessen Zahlungsplan komplett hinter dem Horizont
@@ -2606,6 +3204,12 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
             # "bewertet und aussichtslos" nicht unterscheidbar.
             "outside_simulation_horizon": bool(
                 r.get("outside_simulation_horizon") or False
+            ),
+            # A-7 Auflage (Codex H-291, #1050): der Hinweis zur Bewertungsbasis
+            # steht im konsumierten Kundenkanal (Bericht/PDF), nicht nur im
+            # Engine-Payload. Zahlen unveraendert.
+            "evaluation_note": (
+                expense_goal_advisory_basis_note(meta) if meta is not None else None
             ),
             # GOAL-ACHIEVABILITY-ATTRIBUTION-001: was die Zahl bedeutet.
             # `priority_funded` = Zielerreichung nach Prioritaet;
@@ -2621,6 +3225,8 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
             # (Engine v10) + kompakte Kundengruppen; None bei Altbestand
             # oder nicht deutbarer Verteilung -> keine Anzeige.
             **_failure_cause_fields(r),
+            # R-00d: gespeicherter Fehlbetrag (None = kein Snapshot fuer das Ziel).
+            "goal_shortfall": shortfall.get(gid),
         })
     # AR-2: Score aus dem geteilten Helper (single source of truth, identisch zur
     # Key-Metric-Karte). MC-CONTEXT-001 (Codex-Closure-Review PR #663): None
@@ -2643,8 +3249,11 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
                 failure_event_distribution=None,
                 failure_cause_summary=None,
                 failure_evidence_status="unavailable",
+                goal_shortfall=None,  # R-00d: veralteter Snapshot wird nicht gezeigt
             )
         plan_row = None
+    else:
+        _mark_goals_beyond_simulated_horizon(goals, monte_carlo_paths)
 
     return {
         "goals": goals,
@@ -2656,7 +3265,9 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
         # Engine (services.optimizer.scenario_engine). Bei fehlender TA /
         # CMA / Beratungsvermoegen faellt die Funktion auf data_pending=True
         # mit klarer Begruendung zurueck — UI rendert dann Platzhalter.
-        "monte_carlo_paths": _build_monte_carlo_paths_section(db, mandate),
+        "monte_carlo_paths": monte_carlo_paths,
+        # R-00d: Definition, Waehrung, Stand und Bezugsgroesse des Fehlbetrags.
+        "shortfall_note": goal_shortfall_note(g["goal_shortfall"] for g in goals),
         **staleness,
     }
 
@@ -2749,16 +3360,17 @@ def _build_monte_carlo_paths_section(
             return _build_monte_carlo_paths_section(db, mandate)
     from services.monte_carlo_paths import (
         _data_pending_response,
-        compute_quantile_paths,
+        report_fan_from_artifact,
         report_mc_death_year_index,
+        resolve_allocation_cma,
     )
+    from services.portfolio_engine import build_target_payload_from_allocation
     from services.mortality.horizon import resolve_mortality_cutoff
     from services.portfolio_engine_mc_simulation import (
         _simulation_horizon_derivation,
     )
 
     client = _load_client_or_raise(db, mandate)
-    initial_wealth = _compute_beratungsvermoegen_rappen(db, client)
     # SIM-HORIZON-FROM-RISK-PROFILE-001: derselbe Prognosehorizont wie Solver
     # und Zielanalyse (Risikoprofil / Ziele / Lebenserwartung) statt des
     # frueheren Pensionierungs-Horizonts.
@@ -2776,6 +3388,27 @@ def _build_monte_carlo_paths_section(
         "mortality_mode": None,
         "mortality_cutoff_year_index": None,
     }
+    # CCX-P3-FX: Startvermoegen, Cashflows und Zufluesse gehen nur ueber EINE
+    # gebundene FX-Basis in die Prognose (zeilenweise konvertiert). Fehlt oder
+    # veraltet ein Kurs, wird keine Prognose publiziert (typisierter Blocker).
+    basis = _cached_report_fx_basis(db, mandate)
+    unavailable["amount_currency"] = basis.target_currency
+    unavailable["fx_basis_hash"] = basis.fx_basis_hash
+    unavailable["valuation_as_of"] = basis.as_of
+    try:
+        initial_wealth = _compute_beratungsvermoegen_rappen(db, client, mandate)
+        _assert_flows_convertible(db, mandate, basis)
+    except FxBasisError as exc:
+        return _data_pending_response(horizon_years, None) | unavailable | {
+            "amount_currency": None,
+            "projection_status": "blocked",
+            "reason_code": str(_fx_reason(exc.reason_code)),
+            "fx_status": _fx_block_status(exc, basis),
+            "note": (
+                "Die Prognose wird nicht ausgewiesen: für mindestens eine Währung "
+                "fehlt ein belegter, aktueller Wechselkurs (" + exc.reason_code + ")."
+            ),
+        }
     gate = _cached_projection_gate(db, mandate)
     if gate.is_hidden:
         return _data_pending_response(horizon_years, initial_wealth) | unavailable | {
@@ -2787,50 +3420,117 @@ def _build_monte_carlo_paths_section(
     except Exception:  # noqa: BLE001 - aktiviertes Feature: Solver waere fail-closed
         return _data_pending_response(horizon_years, initial_wealth) | unavailable | {
             "note": (
-                "Die Mortalitaets-Simulation ist aktiviert, aber die Angaben "
-                "zu Geburtsjahr/Geschlecht sind unvollstaendig. Bitte Angaben "
-                "ergaenzen und Strategie neu berechnen."
+                "Die Mortalitäts-Simulation ist aktiviert, aber die Angaben "
+                "zu Geburtsjahr/Geschlecht sind unvollständig. Bitte Angaben "
+                "ergänzen und Strategie neu berechnen."
             ),
             "projection_status": "blocked",
         }
     death_year_index = report_mc_death_year_index(
         offset_years, horizon_years=horizon_years,
     )
-    result = compute_quantile_paths(
-        db,
-        mandate,
-        initial_wealth_rappen=initial_wealth,
-        horizon_years=horizon_years,
-        death_year_index=death_year_index,
-    )
-    if not result.get("data_pending"):
-        result["projection_status"] = "current"
+    # CCX-P3-FX (eine Simulation): der Faecher ist das Monte-Carlo-Artefakt der
+    # Strategie-Payload -- dieselbe Funktion, dieselben (konvertierten) Inputs
+    # und derselbe Seed wie die App (GET .../target-allocation/current/payload).
+    # Keine zweite, stille Neuberechnung im Bericht.
+    try:
+        payload = _strategy_payload_for_report(
+            db, mandate, build=build_target_payload_from_allocation, resolve_cma=resolve_allocation_cma,
+        )
+    except ValueError as exc:
+        return _data_pending_response(horizon_years, initial_wealth) | unavailable | {
+            "projection_status": "blocked",
+            "note": str(exc),
+        }
+    if payload is None or not (payload.get("monte_carlo") or {}).get("target_p50_series_rappen"):
+        return _data_pending_response(horizon_years, initial_wealth) | unavailable | {
+            "note": (
+                "Keine aktuelle Anlagestrategie hinterlegt — bitte zuerst "
+                "die Soll-Allokation berechnen und freigeben."
+            ),
+        }
+    result = report_fan_from_artifact(payload)
+    result["projection_status"] = "current"
     result["horizon_note"] = horizon["sentence"]
+    # W4-4 (H-314): Planungs-/Vergleichsjahr und Verzehr aus der Payload der
+    # Strategie (dieselben Pfade wie der Faecher; App liest dieselbe Stelle).
+    result["longevity"] = (payload.get("projection_horizon") or {}).get("longevity")
+    result["amount_currency"] = basis.target_currency
+    result["fx_basis_hash"] = basis.fx_basis_hash
+    result["valuation_as_of"] = basis.as_of
     result["mortality_mode"] = mortality_mode
     result["mortality_cutoff_year_index"] = death_year_index
     return result
 
 
-def _compute_beratungsvermoegen_rappen(db: Session, client: Client) -> int:
-    """Summiert WealthPositions des Kunden mit assignment="Beratungsvermögen".
+def _assert_flows_convertible(db: Session, mandate: Mandate, basis: Any) -> None:
+    """Jeder Cashflow und jeder erfasste Zufluss ist konvertierbar (Waehrung
+    belegt, Kurs belegt und frisch) -- sonst FxBasisError. Bewusst auch
+    unsichere Zufluesse: ein erfasster Betrag ohne Waehrung ist nie gueltig."""
+    for cf in _cached_active_cashflows(db, str(getattr(mandate, "client_id", "") or "")):
+        basis.convert(_safe_int(getattr(cf, "amount_rappen", 0)), getattr(cf, "currency", None))
+    for inflow in _cached_active_inflows(db, str(mandate.client_id)):
+        if getattr(inflow, "mandate_id", None) and str(inflow.mandate_id) != str(mandate.id):
+            continue
+        basis.convert(_safe_int(getattr(inflow, "amount_rappen", 0)), getattr(inflow, "currency", None))
 
-    V1 Implementation: direkte Query, kein Cache. WealthPositions werden
-    sonst nur in _build_wealth_summary geladen — Drift-Risk gering, da
-    beide Stellen denselben Filter haben.
-    """
-    from models.wealth import WealthPosition
 
-    rows = (
-        db.query(WealthPosition)
-        .filter(
-            WealthPosition.client_id == client.id,
-            WealthPosition.is_active == 1,
-            WealthPosition.deleted_at.is_(None),
-            WealthPosition.assignment == "Beratungsvermögen",
-        )
-        .all()
+def _strategy_payload_for_report(
+    db: Session, mandate: Mandate, *, build: Any, resolve_cma: Any,
+) -> dict[str, Any] | None:
+    """Dieselbe Strategie-Payload wie die App (Snapshot-Anker der Soll-Allokation)."""
+    ta = _cached_current_ta(db, mandate)
+    assessment = _cached_current_ra_is_current(db, mandate)
+    if ta is None or assessment is None:
+        return None
+    # MC-CONTEXT-001: zuerst der CMA-Anker (Altbestand ohne Anker -> blockiert,
+    # ohne weitere Query); danach die Policy (Identity-Map, meist schon geladen).
+    cma, cma_note = resolve_cma(db, ta)
+    if cma is None:
+        raise ValueError(cma_note)
+    policy = db.get(OptimizerPolicy, ta.policy_id) if ta.policy_id else None
+    if policy is None:
+        raise ValueError("Die Soll-Allokation referenziert keine verfügbare Optimizer-Policy.")
+    return _aggregator_cache_get(
+        db, ("strategy_payload", str(mandate.id), str(ta.id)),
+        lambda: build(
+            db=db, mandate=mandate, allocation=ta, policy=policy, cma=cma,
+            assessment=assessment, preferences=None,
+        ),
     )
-    return sum(_safe_int(getattr(wp, "current_value_rappen", 0)) for wp in rows)
+
+
+def _compute_beratungsvermoegen_rappen(db: Session, client: Client, mandate: Mandate) -> int:
+    """Beratungsvermoegen in der Mandatswaehrung (CCX-P3-FX).
+
+    Jede Position wird zuerst einzeln mit der gebundenen FX-Basis des Berichts
+    konvertiert (Provenienz je Zeile: source_currency/source_amount_minor,
+    target_currency/converted_amount_minor, fx_rate, fx_source,
+    source_observed_at, fx_basis_hash); erst die konvertierten Minor Units
+    werden summiert. Fehlt/veraltet ein Kurs, wirft ``basis.convert``
+    ``FxBasisError`` (CCX_FX_BASIS_MISSING/_STALE/_MISMATCH) -- keine Summe.
+    """
+    basis = _cached_report_fx_basis(db, mandate)
+    lines = [
+        basis.convert(_safe_int(getattr(wp, "current_value_rappen", 0)), getattr(wp, "currency", None))
+        for wp in _beratungsvermoegen_positions(db, client)
+    ]
+    if any(
+        line.target_currency != basis.target_currency or line.fx_basis_hash != basis.fx_basis_hash
+        or (line.source_currency != line.target_currency and not line.source_observed_at)
+        for line in lines
+    ):
+        raise ValueError("Beratungsvermögen: gemischte oder unbelegte FX-Basis")
+    return sum(line.converted_amount_minor for line in lines)
+
+
+def _beratungsvermoegen_positions(db: Session, client: Client) -> list[Any]:
+    # Dieselbe Filterung wie bisher (aktiv, nicht geloescht, Beratungsvermoegen),
+    # aus der call-scoped Positionsliste (eine Query je Bericht).
+    return [
+        wp for wp in _cached_active_positions(db, str(client.id))
+        if getattr(wp, "assignment", None) == "Beratungsvermögen"
+    ]
 
 
 def _build_risikoprofilierung(db: Session, mandate: Mandate) -> dict[str, Any]:
@@ -2941,9 +3641,17 @@ def _build_risikoprofilierung(db: Session, mandate: Mandate) -> dict[str, Any]:
 
 
 _INPUT_STALE_ALLOCATION_TEXT = (
-    "Soll-Allokation ist veraltet: Vermoegen, Cashflows oder Ziele haben "
-    "sich seit der Berechnung geaendert"
+    "Soll-Allokation ist veraltet: Vermögen, Cashflows oder Ziele haben "
+    "sich seit der Berechnung geändert"
 )
+
+
+def _input_stale_allocation_text(dc: dict[str, Any]) -> str:
+    """H-310 «bfs»: veraltet wegen neuer Sterbetafel -> dieser Grund statt
+    des pauschalen Satzes (Ursache aus dem Depot-Check); sonst unveraendert."""
+    cause = dc.get("target_allocation_inputs_stale_cause")
+    text = cause.get("text") if isinstance(cause, dict) else None
+    return "Soll-Allokation ist veraltet: " + text if text else _INPUT_STALE_ALLOCATION_TEXT
 
 
 def _stale_allocation_hinweis(dc: dict[str, Any]) -> str:
@@ -2953,9 +3661,9 @@ def _stale_allocation_hinweis(dc: dict[str, Any]) -> str:
     if _depot_check_gate_blocked(dc):
         return "Hinweis: " + str(dc.get("projection_gate_hinweis"))
     if dc.get("target_allocation_inputs_stale"):
-        return "Hinweis: " + _INPUT_STALE_ALLOCATION_TEXT + "."
+        return "Hinweis: " + _input_stale_allocation_text(dc) + "."
     return (
-        "Hinweis: Soll-Allokation basiert auf einem frueheren, nicht "
+        "Hinweis: Soll-Allokation basiert auf einem früheren, nicht "
         "mehr aktuellen Risikoprofil."
     )
 
@@ -3101,7 +3809,7 @@ def _build_statement_pm() -> dict[str, Any]:
                 "key": "disziplin",
                 "title": "Disziplin",
                 "body": (
-                    "Die Allokation wird über das definierte Toleranzband "
+                    "Die Allokation wird über die definierte Bandbreite "
                     "kontrolliert. Rebalancing erfolgt regelgebunden, nicht "
                     "stimmungsabhängig."
                 ),
@@ -3228,6 +3936,7 @@ def _build_beratungsprotokoll(db: Session, mandate: Mandate) -> dict[str, Any]:
         evaluate_suitability_mismatches,
         get_latest_active_entry,
         serialize_response,
+        zurich_calendar_day,
     )
 
     total_active = count_active_entries(db, mandate_id=mandate.id)
@@ -3240,7 +3949,7 @@ def _build_beratungsprotokoll(db: Session, mandate: Mandate) -> dict[str, Any]:
     days_since: int | None = None
     if latest is not None:
         last_review_date = (
-            (latest.entry_datetime or "")[:10] or latest.entry_date or None
+            zurich_calendar_day(latest.entry_datetime) or latest.entry_date or None
         )
         if last_review_date:
             try:
@@ -3254,7 +3963,7 @@ def _build_beratungsprotokoll(db: Session, mandate: Mandate) -> dict[str, Any]:
 
     return {
         "total_active": total_active,
-        "latest_entry": serialize_response(latest) if latest else None,
+        "latest_entry": serialize_response(latest, db) if latest else None,
         "last_review_date": last_review_date,
         "days_since_last_review": days_since,
         "suitability_mismatches": mismatches,
@@ -3440,7 +4149,18 @@ def _check_retention_audit(db: Session, mandate_id: str) -> bool:
 # Sektion 17 — Historische Stress-Szenarien (Sprint U-70)
 # ---------------------------------------------------------------------------
 
-def _build_stress_replay(db: Session, mandate: Mandate) -> dict[str, Any]:
+def _soll_hypothetical(dc: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """H-314 W4-1: Block der hypothetischen Szenarien aus dem Depot-Check
+    (eine Rechenstelle); im Beratungsbericht nur die Spalte «Vorschlag»."""
+    dc = dc or {}
+    block = dc.get("hypothetical_stress")
+    # MC-CONTEXT-001: Soll-Werte nur bei projizierbarer, aktueller Allokation.
+    if not block or dc.get("soll_ausgeblendet") or dc.get("target_allocation_stale"):
+        return None
+    return dict(block)
+
+
+def _build_stress_replay(db: Session, mandate: Mandate, dc: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Historische Stress-Replays für den Advisory-Report.
 
     Konsumiert den bestehenden U-P13-Service unverändert und mappt dessen
@@ -3448,6 +4168,10 @@ def _build_stress_replay(db: Session, mandate: Mandate) -> dict[str, Any]:
     report-tauglich fail-soft: der Bericht bleibt erzeugbar, der Abschnitt
     zeigt dann einen Hinweis statt einer Tabelle.
     """
+    if not backtest_customer_release():
+        # H-294: Stresszahlen im Kundendokument erst nach Kundenfreigabe --
+        # auch die hypothetischen Schocks (sie stehen im selben Abschnitt).
+        return backtest_withheld(weights_bps={}, scenarios=[])
     gate = _cached_projection_gate(db, mandate)
     if _allocation_projection_hidden(db, mandate):
         # MC-CONTEXT-001: Stress-Replays projizieren die Gewichte der
@@ -3459,9 +4183,15 @@ def _build_stress_replay(db: Session, mandate: Mandate) -> dict[str, Any]:
             "scenarios": [],
         }
     try:
-        from services.backtest_stress import compute_stress_replays
+        from services.backtest_stress import compute_stress_replays, event_basis_of
 
-        raw = compute_stress_replays(db, mandate) or {}
+        # H-306 Rest 1: aktuelle Soll-Allokation aus dem call-scoped Cache --
+        # die Kurse des Stresszeitraums kosten eine Abfrage, die TA keine zweite.
+        hypothetical = _soll_hypothetical(dc)
+        # H-314 W4-1 / H-322 P2: E1/E2 des Vorschlags auf die Zielbetraege des
+        # Laufs -- Gewichte und Beta aus demselben Block wie H1-H6.
+        raw = compute_stress_replays(db, mandate, current_ta=_cached_current_ta(db, mandate),
+                                     event_basis=event_basis_of(hypothetical, "soll")) or {}
     except Exception as exc:  # pragma: no cover - defensive report boundary
         return {
             "data_pending": True,
@@ -3481,6 +4211,8 @@ def _build_stress_replay(db: Session, mandate: Mandate) -> dict[str, Any]:
             ),
             "weights_bps": dict(raw.get("weights_bps") or {}),
             "scenarios": [],
+            "hypothetical": hypothetical,
+            "chf_events": raw.get("chf_events"),
         }
 
     scenarios: list[dict[str, Any]] = []
@@ -3500,6 +4232,8 @@ def _build_stress_replay(db: Session, mandate: Mandate) -> dict[str, Any]:
             "max_drawdown_bps": int(scenario.get("max_drawdown_bps") or 0),
             "recovery_months": scenario.get("recovery_months"),
             "annual_breakdown": list(scenario.get("annual_breakdown") or []),
+            # H-317b: Kursquelle des Szenarios (Tagesreihe bzw. SNB-Monatsende)
+            **({"fx_source": dict(scenario["fx_source"])} if scenario.get("fx_source") else {}),
         })
 
     return {
@@ -3507,6 +4241,15 @@ def _build_stress_replay(db: Session, mandate: Mandate) -> dict[str, Any]:
         "note": str(raw.get("note") or ""),
         "weights_bps": dict(raw.get("weights_bps") or {}),
         "scenarios": scenarios,
+        # H-306 AUD-BT-11: Waehrungsbasis der Szenariozahlen.
+        "reference_currency": raw.get("reference_currency"),
+        "currency_converted": bool(raw.get("currency_converted")),
+        "currency_note": str(raw.get("currency_note") or ""),
+        # H-306 Rest 1: mangels Kursen nicht ausgewiesene Szenarien (mit Grund).
+        "unavailable_scenarios": list(raw.get("unavailable_scenarios") or []),
+        # H-314 W4-1: Faktorschocks (Depot-Check, SOLL) und CHF-Ereignisse E1/E2.
+        "hypothetical": hypothetical,
+        "chf_events": raw.get("chf_events"),
     }
 
 
@@ -3515,6 +4258,21 @@ def _build_stress_replay(db: Session, mandate: Mandate) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 def _build_ab_backtest(db: Session, mandate: Mandate) -> dict[str, Any]:
+    """H-294 (D8): jede Fassung der Sektion (auch pending) traegt Basis und
+    Bezeichnung -- Export, Berichtsvorlage und Screenreader-Texte lesen sie."""
+    from services.backtest_ab import (
+        SCENARIO_COMPARISON_LABEL,
+        SCENARIO_COMPARISON_RETURN_BASIS,
+        run_ab_backtest,
+    )
+
+    payload = _build_ab_backtest_section(db, mandate, run_ab_backtest)
+    payload["return_basis"] = SCENARIO_COMPARISON_RETURN_BASIS
+    payload["label"] = SCENARIO_COMPARISON_LABEL
+    return payload
+
+
+def _build_ab_backtest_section(db: Session, mandate: Mandate, run_ab_backtest) -> dict[str, Any]:
     """Read-only Policy-Vergleich für den Advisory-Report.
 
     Der bestehende A/B-Service verlangt zwei Policy-IDs. Für den Report wählen
@@ -3522,7 +4280,6 @@ def _build_ab_backtest(db: Session, mandate: Mandate) -> dict[str, Any]:
     A. Gibt es keine Vergleichs-Policy, bleibt die Sektion fail-soft pending.
     """
     from models.allocation import OptimizerPolicy
-    from services.backtest_ab import run_ab_backtest
 
     current = (
         db.query(OptimizerPolicy)
@@ -3555,7 +4312,7 @@ def _build_ab_backtest(db: Session, mandate: Mandate) -> dict[str, Any]:
     if comparison is None:
         return {
             "data_pending": True,
-            "note": "Keine zweite OptimizerPolicy für einen A/B-Vergleich vorhanden.",
+            "note": "Kein zweites Strategiemodell für einen Szenariovergleich vorhanden.",
             "policy_a": _ab_policy_reference(comparison),
             "policy_b": _ab_policy_reference(current),
             "buckets_diff": [],
@@ -3569,7 +4326,7 @@ def _build_ab_backtest(db: Session, mandate: Mandate) -> dict[str, Any]:
     except Exception as exc:  # pragma: no cover - defensive report boundary
         return {
             "data_pending": True,
-            "note": f"A/B-Backtest aktuell nicht verfügbar: {exc}",
+            "note": f"Szenariovergleich (Erwartungswerte) aktuell nicht verfügbar: {exc}",
             "policy_a": _ab_policy_reference(comparison),
             "policy_b": _ab_policy_reference(current),
             "buckets_diff": [],
@@ -3580,6 +4337,9 @@ def _build_ab_backtest(db: Session, mandate: Mandate) -> dict[str, Any]:
 
     policy_a = _ab_policy_summary(raw.get("policy_a") or {})
     policy_b = _ab_policy_summary(raw.get("policy_b") or {})
+    # H-294: die modellbasierten Kennzahlen (CMA) bleiben; die historischen
+    # Stress-Differenzen erst nach Kundenfreigabe, sonst Hinweis statt Zahl.
+    released = backtest_customer_release()
     return {
         "data_pending": False,
         "note": str(raw.get("note") or ""),
@@ -3590,8 +4350,14 @@ def _build_ab_backtest(db: Session, mandate: Mandate) -> dict[str, Any]:
         "policy_b": policy_b,
         "buckets_diff": _ab_bucket_diff_list(raw.get("buckets_diff") or {}),
         "risk_metrics_diff": dict(raw.get("risk_metrics_diff") or {}),
-        "stress_diff": _ab_stress_diff_list(raw.get("stress_diff") or []),
-        "warnings": list(raw.get("warnings") or []),
+        # H-316: Gleichwertigkeit A/B nach Gebuehren (Delta netto nur gleichwertig).
+        "fee_equivalence_label": str((raw.get("fee_equivalence") or {}).get("label") or ""),
+        "fee_equivalent": bool((raw.get("fee_equivalence") or {}).get("equivalent")),
+        "expected_return_net_delta_bps": raw.get("expected_return_net_delta_bps"),
+        "stress_diff": _ab_stress_diff_list(raw.get("stress_diff") or []) if released else [],
+        # H-306 Rest 1: Waehrungsbasis der Stress-Differenzen (nur mit Zahlen).
+        "stress_currency_note": str(raw.get("stress_currency_note") or "") if released else "",
+        "warnings": list(raw.get("warnings") or []) + ([] if released else [BACKTEST_WITHHELD_NOTE]),
     }
 
 
@@ -3616,9 +4382,20 @@ def _ab_policy_summary(view: Mapping[str, Any]) -> dict[str, Any]:
         "max_risky_fraction_bps": int(view.get("max_risky_fraction_bps") or 0),
         "weights_bps": dict(view.get("weights_bps") or {}),
         "expected_return_bps": int(view.get("expected_return_bps") or 0),
+        # H-316 §5.4: nach der eigenen Gebuehrenvereinbarung (None = keine gueltige Vereinbarung).
+        "expected_return_net_bps": (
+            None if view.get("expected_return_net_bps") is None else int(view["expected_return_net_bps"])
+        ),
+        "fee_text": str(view.get("fee_text") or ""),
         "expected_volatility_bps": int(view.get("expected_volatility_bps") or 0),
-        "expected_ter_bps": int(view.get("expected_ter_bps") or 0),
-        "sharpe_ratio_x100": int(view.get("sharpe_ratio_x100") or 0),
+        # R-00c: fehlende TER bleibt None (nie 0 als Ersatz), Grund mitgeben.
+        "expected_ter_bps": None if view.get("expected_ter_bps") is None else int(view["expected_ter_bps"]),
+        **({"ter_reason": str(view["ter_reason"])} if view.get("ter_reason") else {}),
+        # H-306: «nicht messbar» bleibt None (nie Sharpe 0), Grund mitgeben.
+        "sharpe_ratio_x100": (
+            None if view.get("sharpe_ratio_x100") is None else int(view["sharpe_ratio_x100"])
+        ),
+        "sharpe_missing_reason": view.get("sharpe_missing_reason"),
     }
 
 
@@ -3878,10 +4655,12 @@ def _build_conflict_disclosures(db: Session, mandate: Mandate) -> dict[str, Any]
         }
 
     entries = []
+    integrity_failed_ids: list[str] = []
     counts_by_type: dict[str, int] = {}
     has_unacknowledged = False
     has_undisclosed = False
     has_indeterminate = False
+    reader = ProtocolReader(db)
     for row in rows:
         ctype = str(getattr(row, "conflict_type", "") or "unknown")
         counts_by_type[ctype] = counts_by_type.get(ctype, 0) + 1
@@ -3896,10 +4675,13 @@ def _build_conflict_disclosures(db: Session, mandate: Mandate) -> dict[str, Any]
             has_undisclosed = True
         if resolution_state in _CONFLICT_INDETERMINATE_STATES:
             has_indeterminate = True
+        texts = conflict_text_view(db, row, client_id=getattr(mandate, "client_id", None), reader=reader)
+        if texts["text_state"] == PROTOCOL_TEXT_TAMPERED:
+            integrity_failed_ids.append(str(getattr(row, "id", "") or ""))
         entries.append({
             "id": getattr(row, "id", None),
             "conflict_type": ctype,
-            "description": getattr(row, "description", "") or "",
+            "description": texts["description"],
             "inducement_provider": getattr(row, "inducement_provider", None),
             "inducement_amount_rappen": getattr(row, "inducement_amount_rappen", None),
             "inducement_frequency": getattr(row, "inducement_frequency", None),
@@ -3907,7 +4689,7 @@ def _build_conflict_disclosures(db: Session, mandate: Mandate) -> dict[str, Any]
             "disclosed_at": getattr(row, "disclosed_at", None),
             "client_acknowledged": ack,
             "client_acknowledged_at": getattr(row, "client_acknowledged_at", None),
-            "mitigation_action": getattr(row, "mitigation_action", None),
+            "mitigation_action": texts["mitigation_action"],
             "document_id": getattr(row, "document_id", None),
             "resolution_state": resolution_state,
             "missing_evidence": missing_evidence,
@@ -3933,7 +4715,7 @@ def _build_conflict_disclosures(db: Session, mandate: Mandate) -> dict[str, Any]
     else:
         evidence_status = "clear"
 
-    return {
+    result = {
         "entries": entries,
         "counts": {"total": len(entries), "by_type": counts_by_type},
         "has_unacknowledged": has_unacknowledged,
@@ -3942,6 +4724,10 @@ def _build_conflict_disclosures(db: Session, mandate: Mandate) -> dict[str, Any]
         "evidence_status": evidence_status,
         "fidleg_basis": "Art. 9 / Art. 26 FIDLEG",
     }
+    if integrity_failed_ids:
+        # L2c: nur bei veraenderten Freitexten (Kundenkanaele sperren).
+        result["integrity_failed_ids"] = integrity_failed_ids
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -3959,7 +4745,9 @@ def _safe_int(value: Any, default: int = 0) -> int:
 # Sprint U-66 (2026-06-03): FIDLEG-Suitability-Compliance-Audit-Wrapper.
 # ---------------------------------------------------------------------------
 
-def _build_cost_disclosure_section(db: Session, mandate: Mandate) -> dict[str, Any]:
+def _build_cost_disclosure_section(
+    db: Session, mandate: Mandate, *, turnover_basis: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Wrapper um services/cost_disclosure.build_cost_disclosure (FIDLEG Art. 8/9
     Kostenausweis Ex-ante) fuer den Advisory-Report-Aggregator. Der Service selbst
     liefert bei fehlender Empfehlung bereits ein 'pending'-Payload; hier zusaetzlich
@@ -3969,8 +4757,10 @@ def _build_cost_disclosure_section(db: Session, mandate: Mandate) -> dict[str, A
         # COST-RUN-RESOLVER-001: aktuelle TA aus dem Aggregator-Cache, damit
         # der Kostenausweis keine eigene TA-Abfrage braucht (N+1-Guard).
         current_ta = _cached_current_ta(db, mandate)
+        # H-306 AUD-DC-05: Umschlagsbasis aus der Depotcheck-Bewertung dieses Berichts.
         return build_cost_disclosure(
-            db, mandate, target_allocation_id=getattr(current_ta, "id", None)
+            db, mandate, target_allocation_id=getattr(current_ta, "id", None),
+            turnover_basis=turnover_basis,
         )
     except Exception:  # noqa: BLE001
         return {
@@ -3998,7 +4788,9 @@ def _build_suitability_compliance(db: Session, mandate: Mandate) -> dict[str, An
     """
     try:
         from services.suitability_audit import audit_mandate_suitability
-        return audit_mandate_suitability(db, mandate)
+        # N-888-12: Praeferenz-Status nicht laden (Query-Budget, im Report
+        # nicht angezeigt); Eignungs-Endpunkt und Gates liefern ihn.
+        return audit_mandate_suitability(db, mandate, include_sustainability_preference=False)
     except Exception:  # noqa: BLE001
         return {
             "total_advisory_logs": 0,
@@ -4206,7 +4998,7 @@ def _recompute_reserve_reasoning(
         _wealth_inflow_series_rappen,
     )
     from services.portfolio_engine_pension_positions import pension_payout_view
-    from services.wealth_cashflows import derive_tax_cashflow, derive_wealth_cashflows
+    from services.wealth_cashflows import adjusted_derived_ids, derive_tax_cashflow, derive_wealth_cashflows
 
     prefs = _normalize_preferences(_allocation_snapshot_preferences(ta))
     goals = list(_cached_active_goals(db, mandate))
@@ -4229,7 +5021,7 @@ def _recompute_reserve_reasoning(
     # selbst auf Default-Kurse zurueck; dieser aeussere except greift
     # praktisch nie. fx_source=None wuerde die Konvertierung komplett
     # deaktivieren statt eine Naeherung zu zeigen.
-    fx_source = _cached_fx_source(db)
+    fx_source = _cached_fx_source(db, mandate)
     target_currency = str(getattr(mandate, "base_currency", "CHF") or "CHF").upper()
 
     # FX-DRIFT-001 (Audit-Finding, 2026-10-07): diese Summen fielen bisher aus
@@ -4276,7 +5068,11 @@ def _recompute_reserve_reasoning(
     cashflows = list(_cached_active_cashflows(db, str(mandate.client_id)))
     cashflows = (
         cashflows
-        + derive_wealth_cashflows(positions)
+        # H-299 P3: uebernommene Posten zaehlen als Zeile (auch ausgeschlossen
+        # ersetzen sie den Vorschlag), nicht zusaetzlich abgeleitet.
+        + derive_wealth_cashflows(positions, adjusted_ids=adjusted_derived_ids(
+            _cached_active_cashflow_rows(db, str(mandate.client_id))
+        ))
         + derive_tax_cashflow(mandate, total_wealth_rappen)
     )
 
@@ -4307,15 +5103,7 @@ def _recompute_reserve_reasoning(
         target_currency=target_currency,
     )
 
-    inflows = (
-        db.query(WealthInflow)
-        .filter(
-            WealthInflow.client_id == mandate.client_id,
-            WealthInflow.deleted_at.is_(None),
-            WealthInflow.is_active == 1,
-        )
-        .all()
-    )
+    inflows = list(_cached_active_inflows(db, str(mandate.client_id)))
     # CASHFLOW-TAB-PENSION-PAYOUTS-001 (2026-10-21): Zufluss-Scope wie die
     # Engine (mandatslose + dieses Mandat) und automatische Vorsorgebezuege aus
     # DERSELBEN Ledger-Quelle (PensionTransferLedgerV1 via pension_payout_view).
@@ -4331,6 +5119,7 @@ def _recompute_reserve_reasoning(
     inflow_projection_series_rappen = pension_payout_view(
         _wealth_inflow_series_rappen(
             inflows, projection_years, cashflow_totals["year"], cf_inflation_series_bps,
+            fx_source=fx_source, target_currency=target_currency,
         ),
         positions,
         inflows,
@@ -4397,7 +5186,7 @@ def _build_reserve_explainability(db: Session, mandate: Mandate) -> dict[str, An
         "composition_available": False,
         "narrative": [],
         "drift_detected": False,
-        "hinweis": "Keine Reserve-Herleitung verfuegbar (keine aktive Soll-Allokation).",
+        "hinweis": "Keine Reserve-Herleitung verfügbar (keine aktive Soll-Allokation).",
         "fidleg_basis": "Art. 8 / Art. 9 FIDLEG (Transparenz Kosten- und Anlageentscheid)",
     }
     try:
@@ -4436,7 +5225,7 @@ def _build_reserve_explainability(db: Session, mandate: Mandate) -> dict[str, An
                 "external_reserve_rappen": 0,
                 "saa_liquidity_ceiling_bps": saa_ceiling_bps,
                 "composition_available": True,
-                "narrative": ["Fuer dieses Mandat besteht aktuell kein zusaetzlicher Liquiditaetsreserve-Bedarf."],
+                "narrative": ["Für dieses Mandat besteht aktuell kein zusätzlicher Liquiditätsreserve-Bedarf."],
                 "hinweis": None,
             }
 
@@ -4467,8 +5256,8 @@ def _build_reserve_explainability(db: Session, mandate: Mandate) -> dict[str, An
 
         external_reserve_recommended = external_reserve_rappen > 0
         external_reserve_reason = (
-            "Der Liquiditaetsbedarf uebersteigt die strategische SAA-Liquiditaets-"
-            f"Obergrenze von {saa_ceiling_bps / 100:.1f}%. Der Ueberschuss wird als "
+            "Der Liquiditätsbedarf übersteigt die strategische SAA-Liquiditäts-"
+            f"Obergrenze von {saa_ceiling_bps / 100:.1f} %. Der Überschuss wird als "
             "externe Reserve ausserhalb des Beratungsmandats empfohlen."
             if external_reserve_recommended else None
         )
@@ -4477,9 +5266,9 @@ def _build_reserve_explainability(db: Session, mandate: Mandate) -> dict[str, An
         if drift_detected:
             hinweis = (
                 "Hinweis: Die Reserve-Zusammensetzung konnte nicht im Detail "
-                "hergeleitet werden, weil sich Cashflows, Ziele oder Praeferenzen "
-                "seit der letzten Allokations-Generierung geaendert haben. Die "
-                "angezeigten Reserve-Betraege sind unveraendert die bei der "
+                "hergeleitet werden, weil sich Cashflows, Ziele oder Präferenzen "
+                "seit der letzten Allokations-Generierung geändert haben. Die "
+                "angezeigten Reserve-Beträge sind unverändert die bei der "
                 "Generierung persistierten Werte. Strategie neu berechnen, um die "
                 "Herleitung zu aktualisieren."
             )
@@ -4598,7 +5387,7 @@ def _detect_is_status_from_reasoning(reasoning_text: str) -> tuple[bool, str]:
     """
     lower = reasoning_text.lower()
     if any(p in lower for p in _IS_AKTIV_PATTERNS):
-        return True, "Importance Sampling aktiv (Tail-Schutz fuer Shortfall-Berechnung)"
+        return True, "Importance Sampling aktiv (Tail-Schutz für Shortfall-Berechnung)"
     if any(p in lower for p in _IS_INAKTIV_PATTERNS):
         return False, "Standard-MC (uniformer Sample-Mean)"
     return False, ""
@@ -4702,6 +5491,10 @@ def _build_engine_configuration(
 # Sprint U-97 (2026-06-06): Performance-Attribution (Brinson) als Sektion 25.
 # ---------------------------------------------------------------------------
 
+# H-292 D8: die Attribution rechnet mit Erwartungswerten (Kapitalmarktannahmen).
+PERFORMANCE_ATTRIBUTION_RETURN_BASIS = "expected_cma_returns"
+PERFORMANCE_ATTRIBUTION_LABEL = "Performance-Attribution auf Basis erwarteter Renditen"
+
 def _build_performance_attribution(
     db: Session, mandate: Mandate,
 ) -> dict[str, Any]:
@@ -4788,7 +5581,7 @@ def _build_performance_attribution(
         )
         if resolution.row is None:
             empty = _performance_attribution_empty(
-                "Keine eindeutige House-Matrix-Referenz fuer das Risikoprofil "
+                "Keine eindeutige House-Matrix-Referenz für das Risikoprofil "
                 f"({resolution.reason_code}): {resolution.detail}"
             )
             empty["reason_code"] = resolution.reason_code
@@ -4813,7 +5606,7 @@ def _build_performance_attribution(
         )
         if cma is None:
             return _performance_attribution_empty(
-                "Keine aktuelle CMA verfuegbar."
+                "Keine aktuelle CMA verfügbar."
             )
         returns_bps = {
             "equities": _safe_int(getattr(cma, "equity_ch_return_bps", 0)),
@@ -4831,13 +5624,17 @@ def _build_performance_attribution(
         payload = result.to_dict()
         payload["method"] = "brinson_fachler_hood_1986"
         payload["benchmark_source"] = "house_matrix_default_for_risk_score"
+        # H-292 D8: gerechnet mit den erwarteten Renditen der Kapitalmarkt-
+        # annahmen, nicht mit realisierten Renditen -> so beschriftet.
+        payload["return_basis"] = PERFORMANCE_ATTRIBUTION_RETURN_BASIS
+        payload["label"] = PERFORMANCE_ATTRIBUTION_LABEL
         payload["fidleg_basis"] = (
             "Art. 9 / Art. 14 FIDLEG (Methoden-Transparenz vs Benchmark)"
         )
         return payload
     except Exception as exc:  # noqa: BLE001
         return _performance_attribution_empty(
-            f"Performance-Attribution konnte nicht berechnet werden: {exc}"
+            f"{PERFORMANCE_ATTRIBUTION_LABEL} konnte nicht berechnet werden: {exc}"
         )
 
 
@@ -4853,8 +5650,45 @@ def _performance_attribution_empty(reason: str) -> dict[str, Any]:
         "total_interaction_effect_bps": 0,
         "method": "brinson_fachler_hood_1986",
         "benchmark_source": "house_matrix_default_for_risk_score",
+        "return_basis": PERFORMANCE_ATTRIBUTION_RETURN_BASIS,
+        "label": PERFORMANCE_ATTRIBUTION_LABEL,
         "fidleg_basis": (
             "Art. 9 / Art. 14 FIDLEG (Methoden-Transparenz vs Benchmark)"
         ),
         "error": reason,
     }
+
+
+def apply_fx_wealth_totals(db, clients: list[dict], *, tenant_id=None) -> None:
+    """K1 / CK-01 (Dashboard-Liste): Betraege je Kunde zeilenweise ueber die
+    strikte FX-Basis (services.fx_basis.compute_wealth_totals), nie die nominale
+    Mischsumme der View. Ein FX-Block betrifft nur diesen Kunden: Betraege None
+    plus ``amount_block_reason_code``; die Liste bleibt lesbar."""
+    ids = [c["client_id"] for c in clients]
+    if not ids:
+        return
+    positions: dict = {cid: [] for cid in ids}
+    for pos in db.query(WealthPosition).filter(
+        WealthPosition.client_id.in_(ids), WealthPosition.deleted_at.is_(None), WealthPosition.is_active == 1,
+    ).all():
+        positions[pos.client_id].append(pos)
+    mandates: dict = {cid: [] for cid in ids}
+    for mandate in db.query(Mandate).filter(Mandate.client_id.in_(ids), Mandate.deleted_at.is_(None)).all():
+        mandates[mandate.client_id].append(mandate)
+    amount_keys = ("gross_wealth_rappen", "liabilities_rappen", "net_worth_rappen", "advisory_wealth_rappen",
+                   "net_worth_chf", "advisory_wealth_chf")
+    for c in clients:
+        cid = c["client_id"]
+        try:
+            totals = compute_wealth_totals(db, positions[cid], mandates[cid], tenant_id=tenant_id)
+        except DomainError as exc:
+            c.update({key: None for key in amount_keys})
+            c.update(amount_currency=None, fx_basis_hash=None, amount_block_reason_code=str(exc.reason_code))
+            continue
+        c.update(
+            gross_wealth_rappen=totals.gross_wealth_rappen, liabilities_rappen=totals.liabilities_rappen,
+            net_worth_rappen=totals.net_worth_rappen, advisory_wealth_rappen=totals.advisory_wealth_rappen,
+            net_worth_chf=totals.net_worth_rappen / 100, advisory_wealth_chf=totals.advisory_wealth_rappen / 100,
+            amount_currency=totals.amount_currency, fx_basis_hash=totals.fx_basis_hash,
+            amount_block_reason_code=None,
+        )

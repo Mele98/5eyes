@@ -1,0 +1,8 @@
+# H-226 B9: scripts/container_release.py (Hersteller und Institut, ausserhalb des Images).
+# Signieren braucht zusaetzlich die HSM-Pakete; beide Teile stehen in einer Datei, damit
+# Hersteller, Institut und CI dieselbe hashgebundene Umgebung benutzen.
+-r requirements-hsm.txt
+cryptography==50.0.2
+jsonschema==4.26.0
+packaging==26.4
+pyyaml==6.0.2

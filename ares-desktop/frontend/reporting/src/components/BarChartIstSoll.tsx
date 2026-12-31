@@ -21,7 +21,8 @@
  * 10 (Branchen) — alle drei haben identische Daten-Form.
  */
 import { assetClassKey, type AssetClassKey } from '@/design/tokens';
-import { formatBpsAsPct, formatBpsSignedPct } from '@/lib/format';
+import { formatBpsAsPct } from '@/lib/format';
+import { bucketPctMap, bucketShownBpsMap, formatPpDifferenceBps } from '@/lib/presentationRounding';
 
 /** Vollständige Klassennamen (Tailwind-JIT sieht nur Literale). */
 const ASSET_CLASS_SWATCH: Record<AssetClassKey, string> = {
@@ -40,8 +41,14 @@ export interface BarChartItem {
   drift_bps: number;
   band_min_bps?: number | null;
   band_max_bps?: number | null;
-  /** Backend-Bandstatus (depot_check: band_min <= ist <= band_max). */
+  /** Backend-Bandstatus (core.band_rule, ungerundet entschieden). */
   in_band?: boolean | null;
+  /** W4h (H-348): Anzeige vom Server (Spalte summiert auf 100.0 %). */
+  ist_text?: string | null;
+  soll_text?: string | null;
+  drift_text?: string | null;
+  /** W4h Runde 2: Bandaussage samt Basis vom Server («Strategie: ausserhalb der Bandbreite …»). */
+  band_aussage?: string | null;
 }
 
 export interface BarChartIstSollProps {
@@ -58,20 +65,16 @@ export interface BarChartIstSollProps {
 export type BandStatus = 'inside' | 'outside';
 
 /**
- * Bandstatus eines Items: 'inside' / 'outside' oder null, wenn keine
- * Bandbreite definiert ist. Das Backend-Flag `in_band` hat Vorrang (eine
- * Quelle der Wahrheit); fehlt es, wird mit derselben Regel wie
- * services/depot_check.py gerechnet: Grenzen inklusive, Band 0/0 = "kein
- * Band definiert".
+ * Bandstatus eines Items: 'inside' / 'outside' nur aus dem Backend-Flag
+ * `in_band` (services/depot_check.py, depot_check_view; ungerundet aus
+ * Rappen entschieden). W4h (H-348): keine zweite Regel im Frontend -- die
+ * fruehere Rueckfallrechnung auf gerundeten bps konnte an der Grenze
+ * anders entscheiden als Bericht und Depotcheck. Ohne Flag: kein Status.
  */
 export function bandStatus(item: BarChartItem): BandStatus | null {
   if (item.in_band === true) return 'inside';
   if (item.in_band === false) return 'outside';
-  const lo = item.band_min_bps;
-  const hi = item.band_max_bps;
-  if (lo == null || hi == null || !Number.isFinite(lo) || !Number.isFinite(hi)) return null;
-  if (lo === 0 && hi === 0) return null;
-  return lo <= item.ist_bps && item.ist_bps <= hi ? 'inside' : 'outside';
+  return null;
 }
 
 export function BarChartIstSoll({
@@ -86,12 +89,19 @@ export function BarChartIstSoll({
       </p>
     );
   }
+  // G7 N-894-02: SOLL-Anteile gemeinsam apportioniert (gleiche Regel wie App/PDF).
+  const sollRows = items.map((i) => ({ asset_class: i.label, target_weight_bps: i.soll_bps }));
+  const sollText = bucketPctMap(sollRows, { typography: 'screen' });
+  // H-318b A4: Abweichung aus den angezeigten Quoten (IST half-up, SOLL apportioniert).
+  const sollShown = bucketShownBpsMap(sollRows);
   return (
     <div className="space-y-block">
       {items.map((item) => (
         <BarRow
           key={item.label}
           item={item}
+          sollText={item.soll_text ?? sollText[item.label] ?? formatBpsAsPct(item.soll_bps)}
+          driftText={item.drift_text ?? formatPpDifferenceBps(item.ist_bps, sollShown[item.label] ?? item.soll_bps, 1, { typography: 'screen' })}
           showBands={showBands}
           driftThresholdBps={driftThresholdBps}
         />
@@ -102,11 +112,13 @@ export function BarChartIstSoll({
 
 interface BarRowProps {
   item: BarChartItem;
+  sollText: string;
+  driftText: string;
   showBands: boolean;
   driftThresholdBps: number;
 }
 
-function BarRow({ item, showBands, driftThresholdBps }: BarRowProps) {
+function BarRow({ item, sollText, driftText, showBands, driftThresholdBps }: BarRowProps) {
   const status = bandStatus(item);
   let driftClass: string;
   if (status === 'outside') {
@@ -158,13 +170,13 @@ function BarRow({ item, showBands, driftThresholdBps }: BarRowProps) {
 
       <div className="space-y-2">
         <Track
-          label={`IST  ${formatBpsAsPct(item.ist_bps)}`}
+          label={`IST  ${item.ist_text ?? formatBpsAsPct(item.ist_bps)}`}
           fillPct={istPct}
           fillClass="bg-ink dark:bg-canvas"
           testId="bar-ist-fill"
         />
         <Track
-          label={`SOLL ${formatBpsAsPct(item.soll_bps)}${bandText}`}
+          label={`SOLL ${sollText}${bandText}`}
           fillPct={sollPct}
           fillClass="bg-soll dark:bg-soll-dark"
           testId="bar-soll-fill"
@@ -174,10 +186,10 @@ function BarRow({ item, showBands, driftThresholdBps }: BarRowProps) {
       </div>
 
       <div className={`text-right font-mono tabular-nums text-caption ${driftClass}`}>
-        <div data-testid="bar-drift">{formatBpsSignedPct(item.drift_bps)}</div>
+        <div data-testid="bar-drift">{driftText}</div>
         {status === 'outside' ? (
           <div className="font-sans text-micro uppercase tracking-wider">
-            ausserhalb Band
+            {item.band_aussage ?? 'Strategie: ausserhalb'}
           </div>
         ) : null}
       </div>
