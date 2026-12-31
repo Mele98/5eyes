@@ -544,6 +544,9 @@ SITES: dict[tuple[str, str], tuple[tuple[str, str | None], ...]] = {
     # Import, an die Vier-Augen-Freigabe gebunden) und Inhalts-Hash des Auftrags.
     ("services/nav_history_import.py", "series_state_sha256"): ((EH, SCHEME_V1),),
     ("services/nav_history_import.py", "_content_sha256"): ((EH, SCHEME_V1),),
+    # PK-36 (H-361 Paket 7): Pruefwert der im Backtest gelesenen NAV-Werte einer
+    # Fassung (Bindung im Ergebnis), v1.
+    ("services/fund_nav_series.py", "FundSeriesSnapshot.points_sha256"): ((EH, SCHEME_V1),),
     ("services/integration_kernel.py", "command_sha256"): ((EH, SCHEME_V1),),
     ("services/security_incident_register.py", "_artifact_seal"): ((EH, SCHEME_V1),),
     # H8 N-890-10: Siegel der append-only Nachweise (KYC, Abgabe) und
