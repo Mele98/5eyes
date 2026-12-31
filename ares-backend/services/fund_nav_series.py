@@ -28,7 +28,6 @@ Import (``nav_history_import``) verwendet dieselben Funktionen.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 from dataclasses import dataclass
 from datetime import date as Date
@@ -37,6 +36,7 @@ from typing import Iterable, Optional, Sequence
 
 from sqlalchemy.orm import Session
 
+from core.evidence import SCHEME_V1, evidence_hash
 from models.nav_history import FundNavCalendarPeriod, FundNavImportBatch, FundNavPoint, FundNavSeries
 from services.trading_calendar import last_trading_day
 
@@ -135,7 +135,7 @@ class FundSeriesSnapshot:
         canonical = [[p.date.isoformat(), f"{p.nav.numerator}/{p.nav.denominator}",
                       None if p.distribution is None else f"{p.distribution.numerator}/{p.distribution.denominator}"]
                      for p in self.points]
-        return hashlib.sha256(json.dumps(canonical, separators=(",", ":")).encode("utf-8")).hexdigest()
+        return evidence_hash({"kind": "ares.fund_nav.points.v1", "points": canonical}, scheme=SCHEME_V1)
 
     def binding(self) -> dict:
         """Gebundene Fassung (Ergebnis, Archiv-Hash)."""

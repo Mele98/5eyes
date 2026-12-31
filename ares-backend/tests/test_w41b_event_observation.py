@@ -269,7 +269,17 @@ def test_same_close_is_no_holiday_the_calendar_decides():
                                           _bar("URTH", "2024-01-12", 100, adjusted=100, volume=10),
                                           _bar("URTH", "2024-01-15", 100, adjusted=100, volume=10),
                                           _bar("URTH", "2024-01-16", 100, adjusted=100, volume=0)])
-    assert [fresh[d][3] for d in sorted(fresh)] == ["observed", "observed", None, "carried"]
+    # [INT] pk36: seit #1179 @3908503a (H-352 P2-2, im Integrationszweig ueber
+    # #1184) belegt der NYSE-Kalender den 15.01.2024 (MLK) als geschlossen ->
+    # fortgeschrieben. «Ohne Status» bleibt ein Tag, den der Kalender nicht
+    # belegt: hier ausserhalb seiner Pflege (04.01.2027).
+    assert [fresh[d][3] for d in sorted(fresh)] == ["observed", "observed", "carried", "carried"]
+    from services.trading_calendar import is_trading_day
+
+    assert is_trading_day("XNYS", datetime.date(2027, 1, 4)) is None  # Voraussetzung: Tag unbelegt
+    fresh, *_r = _fresh_series("Aktien", [_bar("URTH", "2026-12-31", 100, adjusted=100, volume=10),
+                                          _bar("URTH", "2027-01-04", 100, adjusted=100, volume=10)])
+    assert fresh["2027-01-04"][3] is None
 
 
 def test_fx_weekend_is_carried_and_status_is_written(session_factory):
