@@ -17,7 +17,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from config import (
@@ -543,11 +543,61 @@ async def db_pool_exhausted_handler(request: Request, exc: PoolTimeoutError) -> 
     )
 
 
+# ---------------------------------------------------------------------------
+# R5 sqlock (PK-33): Sperrkonflikt der Datenbank nie als 500
+# ---------------------------------------------------------------------------
+# Haelt eine andere Transaktion die Schreibsperre laenger als die begrenzte
+# Wartezeit (SQLite ``PRAGMA busy_timeout``, PostgreSQL ``lock_timeout``),
+# bricht die Anweisung ab und die Transaktion wird zurueckgerollt -- es ist
+# nichts gespeichert. Vorher kam das als 500 «Interner Serverfehler» an; der
+# Berater wusste nicht, ob seine Eingabe verloren war. Jetzt 503 mit
+# Retry-After und einem klaren Satz (die Eingabe bleibt im Formular stehen).
+# Erkannt werden genau Sperr-/Konfliktfaelle: SQLite/SQLCipher ueber die
+# Meldung, PostgreSQL ueber SQLSTATE (55P03 lock_not_available, 40P01
+# deadlock_detected, 40001 serialization_failure). Andere OperationalError
+# (fehlende Tabelle, Verbindungsabbruch, statement_timeout) bleiben 500.
+
+DB_LOCK_CONTENTION_MESSAGE = (
+    "Die Datenbank ist gerade durch einen anderen Vorgang belegt; die Änderung wurde "
+    "nicht gespeichert. Bitte in einigen Sekunden erneut speichern."
+)
+DB_LOCK_CONTENTION_RETRY_AFTER_SECONDS = 3
+_SQLITE_LOCK_MESSAGES = ("database is locked", "database table is locked", "database is busy")
+_PG_LOCK_SQLSTATES = frozenset({"55P03", "40P01", "40001"})
+
+
+def is_db_lock_contention(exc: BaseException) -> bool:
+    orig = getattr(exc, "orig", None) or exc
+    sqlstate = str(getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None) or "")
+    if sqlstate:
+        return sqlstate in _PG_LOCK_SQLSTATES
+    message = str(orig).lower()
+    return any(text in message for text in _SQLITE_LOCK_MESSAGES)
+
+
+async def db_lock_contention_handler(request: Request, exc: OperationalError) -> Response:
+    if not is_db_lock_contention(exc):
+        raise exc
+    logger.warning(
+        "Datenbank-Sperrkonflikt als 503 beantwortet | request_id=%s method=%s path=%s",
+        getattr(request.state, "request_id", None), request.method, _loggable_path(request.url.path),
+    )
+    return JSONResponse(
+        status_code=503,
+        content={
+            "detail": DB_LOCK_CONTENTION_MESSAGE,
+            "request_id": getattr(request.state, "request_id", None),
+        },
+        headers={"Retry-After": str(DB_LOCK_CONTENTION_RETRY_AFTER_SECONDS)},
+    )
+
+
 def install_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(RestoreStagedWritesBlocked, restore_staged_write_handler)
     app.add_exception_handler(DomainError, domain_error_handler)
     app.add_exception_handler(IntegrityError, integrity_error_handler)
     app.add_exception_handler(PoolTimeoutError, db_pool_exhausted_handler)
+    app.add_exception_handler(OperationalError, db_lock_contention_handler)
     app.add_exception_handler(ParameterSetMissing, typed_engine_error_handler)
     app.add_exception_handler(GoalMetricUncertified, typed_engine_error_handler)
     app.add_exception_handler(ReferenceDataPackageMissing, typed_engine_error_handler)

@@ -239,6 +239,8 @@ def _refresh_asset_class_prices(db: Session, aggregator: Any, errors: list[dict]
                 "reason": f"Persistenzfehler: {exc}",
             })
             continue
+        if not _commit_item(db, errors, {"scope": "asset_class", "asset_class": asset_class, "symbol": symbol}):
+            continue
         if written:
             rows_written += 1
     return rows_written
@@ -293,9 +295,29 @@ def _refresh_fx_rates(
                 "reason": f"Persistenzfehler: {exc}",
             })
             continue
+        if not _commit_item(db, errors, {"scope": "fx", "currency": currency, "symbol": symbol}):
+            continue
         if written:
             rows_written += 1
     return rows_written
+
+
+def _commit_item(db: Session, errors: list[dict], scope: dict) -> bool:
+    """R5 sqlock: jeden gespeicherten Kurs sofort abschliessen.
+
+    Der naechste Anbieterabruf (Netz, Sekunden bis Minuten) laeuft so nie in
+    einer offenen Schreibtransaktion. Unter SQLite schloss das RELEASE des
+    aeussersten SAVEPOINT bereits ab (pysqlite); unter PostgreSQL hielt der
+    Lauf bisher Transaktion und Zeilensperren ueber alle Abrufe offen
+    (idle in transaction). Ein fehlgeschlagener Abschluss betrifft nur diese
+    Zeile und landet in ``errors``."""
+    try:
+        db.commit()
+        return True
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        errors.append({**scope, "reason": f"Persistenzfehler: {exc}"})
+        return False
 
 
 def _default_aggregator():
@@ -318,6 +340,12 @@ def run_daily_market_data_refresh(db: Session) -> dict[str, Any]:
 
     products = _active_position_products(db, max_symbols=max_symbols)
     product_counts = _refresh_product_prices(db, products, errors)
+    # R5 sqlock: Produktkurse abschliessen, bevor die Klassen-/FX-Abrufe (Netz) laufen.
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
 
     aggregator = _default_aggregator()
     prices_added = _refresh_asset_class_prices(db, aggregator, errors)

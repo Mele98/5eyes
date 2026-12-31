@@ -860,9 +860,9 @@ def _confirm_fx_status(db: Session, aggregator: MarketDataAggregator, currency: 
 
 
 def backfill_event_observation(db: Session, aggregator: MarketDataAggregator) -> dict:
-    """Traegt den Beobachtungsstatus offener Altzeilen nach (Transaktion beim
-    Aufrufer; je Reihe ein SAVEPOINT -- ein DB-Fehler laesst nur diese Reihe
-    offen). Returns ``{status, pending_before, pending_after, confirmed,
+    """Traegt den Beobachtungsstatus offener Altzeilen nach (je Reihe ein
+    SAVEPOINT und ein Abschluss -- ein DB-Fehler laesst nur diese Reihe offen;
+    R5 sqlock: kein Netzabruf bei offener Schreibtransaktion). Returns ``{status, pending_before, pending_after, confirmed,
     conflicts, errors}``; ``status`` ``nothing_pending`` | ``done`` |
     ``blocked`` (offen nach dem Lauf)."""
     before = pending_event_observation(db)
@@ -878,8 +878,14 @@ def backfill_event_observation(db: Session, aggregator: MarketDataAggregator) ->
     for fn, args in jobs:
         try:
             with db.begin_nested():
-                confirmed += fn(db, aggregator, *args, dates, errors, conflicts)
+                done = fn(db, aggregator, *args, dates, errors, conflicts)
+            # R5 sqlock: je Reihe abschliessen -- der Abruf der naechsten Reihe
+            # (Netz) laeuft nie in einer offenen Schreibtransaktion (PostgreSQL:
+            # keine Zeilensperren/idle in transaction ueber alle Abrufe).
+            db.commit()
+            confirmed += done
         except Exception as exc:  # noqa: BLE001 - nur diese Reihe bleibt offen
+            db.rollback()
             errors.append({"series": list(args), "reason": f"DB-Fehler: {exc}"})
     db.flush()
     after = pending_event_observation(db)
