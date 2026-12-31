@@ -152,7 +152,7 @@ Die folgenden Bibliotheken stehen unter der GNU Lesser General Public License. S
 | `graceful-fs` (npm) | 4.2.11 | ISC | Desktop-Shell | https://github.com/isaacs/node-graceful-fs |
 | `internmap` (npm) | 2.0.3 | ISC | Reporting-Oberfläche | https://github.com/mbostock/internmap |
 | `js-tokens` (npm) | 4.0.0 | MIT | Reporting-Oberfläche | https://github.com/lydell/js-tokens |
-| `js-yaml` (npm) | 4.3.2 | MIT | Desktop-Shell | https://github.com/nodeca/js-yaml |
+| `js-yaml` (npm) | 4.3.3 | MIT | Desktop-Shell | https://github.com/nodeca/js-yaml |
 | `jsonfile` (npm) | 6.2.1 | MIT | Desktop-Shell | https://github.com/jprichardson/node-jsonfile |
 | `lazy-val` (npm) | 1.0.5 | MIT | Desktop-Shell | https://github.com/develar/lazy-val |
 | `lodash` (npm) | 4.18.1 | MIT | Reporting-Oberfläche | https://github.com/lodash/lodash |
@@ -1022,10 +1022,10 @@ Die folgenden Bibliotheken stehen unter der GNU Lesser General Public License. S
 - Enthalten in: Reporting-Oberfläche
 - Lizenztext `package/LICENSE`: Anhang T-2213d91c6062
 
-### js-yaml 4.3.2 (npm)
+### js-yaml 4.3.3 (npm)
 
 - Lizenz: MIT (Beleg: package.json im Tarball (gleich Lockdatei))
-- Quelle: https://github.com/nodeca/js-yaml · Paketseite: https://www.npmjs.com/package/js-yaml/v/4.3.2
+- Quelle: https://github.com/nodeca/js-yaml · Paketseite: https://www.npmjs.com/package/js-yaml/v/4.3.3
 - Enthalten in: Desktop-Shell
 - Lizenztext `package/LICENSE`: Anhang T-a07bc24468b9
 
