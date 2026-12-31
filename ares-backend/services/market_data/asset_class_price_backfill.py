@@ -34,6 +34,7 @@ from sqlalchemy.orm import Session
 
 from core.customer_terms import STRESS_FX_SNB_MONTHLY_LABEL
 from core.reason_codes import ReasonCode
+from core.stress_catalog import stress_event_dates
 from core.stress_chf_events import chf_event_dates
 from core.snb_fx_reference import (
     SNB_DEVKUM_AS_OF,
@@ -125,6 +126,12 @@ def series_terms(asset_class: str, symbol: str | None, provider: str | None = No
 FX_NO_FIXING_DAYS = ((1, 1), (12, 25))
 
 
+def is_fx_fixing_day(day) -> bool:
+    """Handelskalender der Wechselkurse (EINE Quelle fuer ``bar_observation`` und
+    den Katalogwaechter A1199-03): Werktag ohne Neujahr/Weihnachten."""
+    return day.weekday() < 5 and (day.month, day.day) not in FX_NO_FIXING_DAYS
+
+
 def bar_observation(bar, venue: str | None = None, *, fx: bool = False) -> str | None:
     """w41b (C-H351-04): Status eines Anbieterbalkens an seinem Datum.
 
@@ -142,7 +149,7 @@ def bar_observation(bar, venue: str | None = None, *, fx: bool = False) -> str |
     day = bar.date
     weekend = day.weekday() >= 5
     if fx:
-        if weekend or (day.month, day.day) in FX_NO_FIXING_DAYS:
+        if not is_fx_fixing_day(day):
             return OBSERVATION_CARRIED
         return OBSERVATION_OBSERVED if str(getattr(bar, "source", None) or "").strip() else None
     if getattr(bar, "volume", None) == 0:
@@ -728,7 +735,8 @@ def backfill_asset_class_prices(
 # ---------------------------------------------------------------------------
 # w41b2/w41b3: Nachlauf fuer Altbestand ohne Beobachtungsstatus. Die Franken-
 # Ereignisse rechnen nur mit beobachteten Kursen; Zeilen aus der Zeit vor dem
-# Status (``observation`` NULL) sperren E1/E2. Der Nachlauf traegt NUR den
+# Status (``observation`` NULL) sperren E1/E2 und (A1199-01) die Wechselkurse
+# der Katalogszenarien am unterjaehrigen Ereignistag. Der Nachlauf traegt NUR den
 # Status nach (A1190-03): er ruft die Reihe um die Stichtage ab und setzt den
 # Status des Abrufs genau dort, wo der Abruf den gespeicherten Wert bestaetigt
 # (Wechselkurs exakt; Kurs in der Nahttoleranz, gleiche Waehrung, gleicher
@@ -742,10 +750,24 @@ def backfill_asset_class_prices(
 _BACKFILL_SOURCE_PREFIX = "backfill:"
 
 
+def event_price_dates() -> list[str]:
+    """Stichtage mit Statuspflicht fuer Kurse: die Franken-Ereignisse E1/E2."""
+    return sorted(chf_event_dates())
+
+
+def event_fx_dates() -> list[str]:
+    """A1199-01: Stichtage mit Statuspflicht fuer Wechselkurse -- E1/E2 und die
+    unterjaehrigen Ereignistage des Stresskatalogs (aus dem Katalog abgeleitet,
+    ``stress_event_dates``; die Katalogszenarien rechnen Kurse aus dem Katalog
+    und nur die Wechselkurse aus dem Speicher)."""
+    return sorted(set(chf_event_dates()) | set(stress_event_dates()))
+
+
 def pending_event_observation(db: Session) -> dict:
     """Offene Altzeilen an den Stichtagen der Ereignisse, die der Nachlauf neu
     laden kann (Quelle ``backfill:<Symbol>``); andere Quellen zaehlen nur."""
-    dates = sorted(chf_event_dates())
+    dates = event_price_dates()
+    fx_dates = event_fx_dates()
     prices: set[tuple[str, str]] = set()
     fx: set[str] = set()
     other = 0
@@ -759,7 +781,7 @@ def pending_event_observation(db: Session) -> dict:
             other += 1
     f = AssetClassFxHistory
     for currency, source in db.query(f.currency, f.source).filter(
-            f.price_date.in_(dates), f.observation.is_(None)).distinct().all():
+            f.price_date.in_(fx_dates), f.observation.is_(None)).distinct().all():
         ccy = str(currency or "").upper()
         if ccy and ccy != BASE_CURRENCY and str(source or "") == f"{_BACKFILL_SOURCE_PREFIX}{_fx_symbol_for(ccy)}":
             fx.add(ccy)
@@ -869,13 +891,13 @@ def backfill_event_observation(db: Session, aggregator: MarketDataAggregator) ->
     if not before["prices"] and not before["fx"]:
         return {"status": "nothing_pending", "pending_before": before, "pending_after": before,
                 "confirmed": 0, "conflicts": [], "errors": []}
-    dates = sorted(chf_event_dates())
     errors: list[dict] = []
     conflicts: list[dict] = []
     confirmed = 0
-    jobs = ([(_confirm_price_status, (asset_class, symbol)) for asset_class, symbol in before["prices"]]
-            + [(_confirm_fx_status, (ccy,)) for ccy in before["fx"]])
-    for fn, args in jobs:
+    jobs = ([(_confirm_price_status, (asset_class, symbol), event_price_dates())
+             for asset_class, symbol in before["prices"]]
+            + [(_confirm_fx_status, (ccy,), event_fx_dates()) for ccy in before["fx"]])
+    for fn, args, dates in jobs:
         try:
             with db.begin_nested():
                 confirmed += fn(db, aggregator, *args, dates, errors, conflicts)

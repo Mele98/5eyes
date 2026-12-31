@@ -251,6 +251,21 @@ def fx_windows(scenario: Mapping) -> tuple[tuple[str, str], ...]:
     )
 
 
+def is_year_end_boundary(iso: str) -> bool:
+    """Phasengrenze am Jahresende (31.12., Kalendergroesse: letzter Handelstag
+    zaehlt). Jede andere Grenze ist ein unterjaehriger Ereignistag (Codex H-356)."""
+    return str(iso).endswith("-12-31")
+
+
+def stress_event_dates() -> tuple[str, ...]:
+    """A1199-01: alle unterjaehrigen Ereignistage des Katalogs (sortiert, ohne
+    Doppel), abgeleitet aus ``fx_windows`` -- nie eine feste Liste. Dort gilt
+    nur die eigene Beobachtung (``observed``) genau an diesem Tag; der Nachlauf
+    fuer Altbestand ohne Status nimmt sie auf."""
+    return tuple(sorted({d for scenario in STRESS_CATALOG for window in fx_windows(scenario)
+                         for d in window if not is_year_end_boundary(d)}))
+
+
 # H-311 WM-03: Anzeige-Zeitraum je Szenario = die tatsaechliche Rechenbasis.
 # 2000-02, 2008/09 und 2022 rechnen auf Kalenderjahren (Jahresende zu
 # Jahresende, ``fx_windows``); die Katalog-Etiketten «März 2000 – Okt 2002»,

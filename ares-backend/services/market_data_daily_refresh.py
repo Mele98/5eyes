@@ -377,7 +377,8 @@ def event_observation_followup_status() -> dict[str, Any]:
 
 
 def run_event_observation_followup(db: Session, *, now: datetime | None = None) -> dict[str, Any]:
-    """w41b2/w41b3: Nachlauf Beobachtungsstatus (Ereignisfenster E1/E2) nach
+    """w41b2/w41b3: Nachlauf Beobachtungsstatus (Ereignisfenster E1/E2, fuer
+    Wechselkurse dazu die unterjaehrigen Katalog-Ereignistage, A1199-01) nach
     dem Update: traegt nur den Status nach, wo der Abruf den gespeicherten
     Wert bestaetigt (``backfill_event_observation``). Ohne offene Altzeilen kein
     Netzabruf. Ein Fehler (kein Netz, Anbieter), eine Abweichung oder eine nicht

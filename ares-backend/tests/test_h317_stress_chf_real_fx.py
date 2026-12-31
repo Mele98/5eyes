@@ -32,6 +32,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from database import Base
+from tests.stress_fx_helpers import mark_event_days_observed
 import models  # noqa: F401  (alle Tabellen registrieren)
 
 USD_CHF = {
@@ -103,6 +104,7 @@ def _seed(sf, rates):
                                       rate_to_chf_x10000=x, source="test:snb-devkum", created_at=now,
                                       updated_at=now))
         s.commit()
+    mark_event_days_observed(sf)  # A1199-01: Ereignistag beobachtet (wie der Kursabgleich)
 
 
 def _bundle(sf, weights=W_FX):
