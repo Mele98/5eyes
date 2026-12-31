@@ -275,6 +275,15 @@ def restore_backup(
     # einer Arbeitskopie geprueft (single_company -> genau eine Firma), damit
     # eine fremde Mehrfirmen-Sicherung die laufende Datenbank nie ersetzt.
     logger.info("Restore | ziel=%s", target)
+    # h357a: Pruefsumme und Signatur VOR jeder Leseprobe -- eine manipulierte
+    # Sicherung wird als solche abgelehnt, nie zuerst als Datenbank geoeffnet
+    # (vorher meldete ein gekipptes Byte im Schemabereich «nicht lesbar»).
+    src = Path(backup_path).expanduser().resolve()
+    if src.exists():
+        backup_engine._refuse_pending_wal(src)  # noqa: SLF001 -- gleiche Reihenfolge wie restore_database
+        backup_engine.verify_backup_sidecars(
+            src, verify_hash=verify_hash, verify_hmac=verify_hmac,
+            **({} if hmac_key is None else {"hmac_key": hmac_key}))
     _assert_restorable_single_company(Path(backup_path), db_key=db_key)
     result = backup_engine.restore_database(
         backup_path=backup_path,

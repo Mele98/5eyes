@@ -301,6 +301,9 @@ def _flip_byte(path: Path, offset: int) -> None:
     ("tampered_recovery_file", "RECOVERY_FILE_UNDECRYPTABLE"),
     ("garbage_recovery_file", "RECOVERY_FILE_INVALID"),
     ("tampered_backup", "RESTORE_CHECKSUM_MISMATCH"),
+    # h357a: gekipptes Byte im Schemabereich (Seite 1, sqlite_master) -- die
+    # Pruefsumme entscheidet vor jeder Leseprobe, nie «nicht lesbar».
+    ("tampered_backup_schema_page", "RESTORE_CHECKSUM_MISMATCH"),
     ("tampered_backup_and_checksum", "RESTORE_BACKUP_UNREADABLE"),
     ("missing_checksum", "RESTORE_CHECKSUM_MISSING"),
     ("missing_backup", "RESTORE_BACKUP_NOT_FOUND"),
@@ -320,6 +323,8 @@ def test_refused_restore_leaves_everything_untouched(machines, case, code):
         kwargs["recovery_document"] = "das ist keine Wiederherstellungsdatei"
     elif case == "tampered_backup":
         _flip_byte(m.backup, m.backup.stat().st_size // 2)
+    elif case == "tampered_backup_schema_page":
+        _flip_byte(m.backup, 200)
     elif case == "tampered_backup_and_checksum":
         # Angreifer passt auch die (ungeschuetzte) Pruefsumme an: die Datei selbst
         # muss dann an der Integritaetspruefung scheitern (Kopf zerstoert).
