@@ -472,9 +472,17 @@ def test_without_contract_results_are_bit_identical_to_before():
     # die gerundeten Prozente sind genau ihr Anzeigewert.
     counts = stripped.pop("target_depletion_cumulative_paths_by_column")
     assert counts["paths"] == stripped["simulations"] and len(counts["depleted"]) == len(cumulative)
-    # H-358 w4g5: kaufmaennisch (half-up) aus dem exakten Anteil.
+    # H-358 w4g5 / H-365 A2: half-up aus dem exakten Anteil, Clamp (nur 0/alle ergeben 0/100).
     n = counts["paths"]
-    assert cumulative == [(200 * k + n) // (2 * n) for k in counts["depleted"]]
+    assert cumulative == [(200 * k + n) // (2 * n) if k in (0, n) else max(1, min(99, (200 * k + n) // (2 * n)))
+                          for k in counts["depleted"]]
+    # H-365 N-c2/A2: die Anzeige-bps je Wahrscheinlichkeit (Zaehler/Nenner derselben
+    # Pfade, keine neuen Zufallszahlen); hier geprueft, dann entfernt.
+    for name in ("target_downside_probability", "target_loss_probability_1y", "current_loss_probability_1y",
+                 "target_depletion_probability", "current_depletion_probability"):
+        bps, pct = stripped.pop(f"{name}_bps"), stripped.get(f"{name}_pct")
+        assert (bps is None) == (pct is None), name
+        assert bps is None or (isinstance(bps, int) and (bps + 50) // 100 in (pct, max(1, min(99, pct)))), (name, bps, pct)
     # H-321 P1-1/P2-3: Achse als Jahresende und ihre Marken (reine Ableitung der
     # year_labels, core.depletion_display); hier geprueft, dann wie oben entfernt.
     from core.depletion_display import fan_axis_tick_indices, fan_axis_year_labels

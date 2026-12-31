@@ -18,7 +18,7 @@ import tempfile
 from pathlib import Path
 
 import pytest
-from tests.monolith_source import read_monolith_bundle  # H3/I-04: inkl. ausgelagerter Teile
+from tests.monolith_source import read_monolith_bundle, rounding_module_source  # H3/I-04: inkl. ausgelagerter Teile
 
 REPO_FRONTEND = Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend"
 
@@ -93,6 +93,10 @@ def _run(script: str, mode: str = "ok") -> dict:
              + "\n})(globalThis);\n")
     code += "\n".join(_var(src, name) for name in VARS) + "\n"
     code += "\n".join(_function(src, sig) for sig in FUNCTIONS) + "\n"
+    # H-365: die Zelle formatiert die Wahrscheinlichkeit ueber fmtProb (eine Regel, aus bps).
+    helpers = (REPO_FRONTEND / "goal-analysis-integrity.js").read_text(encoding="utf-8")
+    code += rounding_module_source() + "\n" + "\n".join(
+        _function(helpers, sig) for sig in ("function fmtProbBps(", "function fmtProb(")) + "\n"
     code += "(async function(){\n" + script + "\nconsole.log(JSON.stringify({calls:calls,DOM:DOM}));})();"
     with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as handle:
         handle.write(code)
@@ -121,7 +125,7 @@ def test_modal_opens_without_prompt_and_shows_goal_and_evidence():
     assert calls["prompt"] == 0
     assert calls["om"] == ["m-goalrev"]
     assert dom["grv-goal"]["textContent"] == "Familienvermoegen 2035"
-    assert "15.1%" in dom["grv-evidence"]["textContent"]
+    assert "15\u00a0%" in dom["grv-evidence"]["textContent"]  # H-365: eine Regel (0.151 -> 15 %)
     assert "saa_resampled_v11" in dom["grv-evidence"]["textContent"]
     assert dom["grv-submit"]["disabled"] is True  # leere Begruendung sperrt
 

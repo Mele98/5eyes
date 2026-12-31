@@ -5114,7 +5114,7 @@ def _seed_review_reuse_allocation(session, mandate_id, advisor_user):
     [
         # P5c / N-930-01: Trigger folgt dem M-3-Status ("nicht_erreichbar"), nicht der Ampel.
         ({"label": "Fruehpensionierung", "achievement_score": 90, "success_probability_pct": 40,
-          "status": "nicht_erreichbar"}, True, "Fruehpensionierung: 40%"),
+          "status": "nicht_erreichbar"}, True, "Fruehpensionierung: 40 %"),  # H-365: eine Regel, CH-Typografie
         # P5c Fixrunde 1 / N-933-01 (CTO): nicht bewertbar ist keine Entwarnung.
         # Vorher hielt dieser Fall "kein Trigger" als Soll fest (Unter-Warnung).
         ({"label": "Fruehpensionierung", "achievement_score": 10, "success_probability_pct": 40,

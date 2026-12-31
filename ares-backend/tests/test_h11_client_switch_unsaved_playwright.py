@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 
 from tests.livetest_monolith_js import extract_function, html
-from tests.monolith_source import FRONTEND_DIR
+from tests.monolith_source import FRONTEND_DIR, rounding_module_source
 
 
 def _sync_api():
@@ -62,7 +62,10 @@ SWITCH = ("CONFIRM_ANSWER=%s; loadClientById('c-B'); new Promise(r=>setTimeout(r
 def page():
     sync_api = _sync_api()
     src = html()
-    funcs = "\n".join(extract_function(src, n) for n in ("loadClientById", "om", "createFoundationExampleCase"))
+    funcs = "\n".join(extract_function(src, n) for n in ("loadClientById", "om", "createFoundationExampleCase", "fmtProbPct"))
+    # H-365: die Statuszeile des Foundation-Beispiels formatiert die Erfolgs-Wkt. ueber fmtProbBps/fmtMcProb (eine Regel).
+    helpers = (FRONTEND_DIR / "goal-analysis-integrity.js").read_text(encoding="utf-8")
+    funcs += "\n" + "\n".join(extract_function(helpers, n) for n in ("fmtProbBps", "fmtMcProb"))
     with sync_api.sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
         try:
@@ -71,6 +74,7 @@ def page():
             pg.goto("http://ares.test/")
             pg.add_script_tag(content=STUBS)
             pg.add_script_tag(content=(FRONTEND_DIR / "unsaved-changes.js").read_text(encoding="utf-8"))
+            pg.add_script_tag(content=rounding_module_source())
             pg.add_script_tag(content=funcs)
             yield pg
         finally:

@@ -2265,9 +2265,14 @@ def longevity_probability_text(pct, depleted=None, paths=None) -> str:
     100 %, ausser exakt (wie ``format_probability_pct``, H-318c P2-5):
     ab 99.5 % «> 99 %», ueber 0 bis 0.5 % «< 1 %»."""
     if isinstance(depleted, int) and isinstance(paths, int) and paths > 0 and 0 <= depleted <= paths:
-        # H-365: dieselbe Regel wie jede Wahrscheinlichkeitsanzeige (einstufig aus k/N).
-        from core.presentation_rounding import format_bps_as_probability, share_probability_bps
-        return format_bps_as_probability(share_probability_bps(depleted, paths))
+        if depleted == 0:
+            return "0 %"
+        if depleted == paths:
+            return "100 %"
+        if 1000 * depleted >= 995 * paths:
+            return "> 99 %"
+        if 1000 * depleted <= 5 * paths:
+            return "< 1 %"
     return f"{int(pct)} %"
 
 

@@ -487,7 +487,12 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # MonteCarloGoalSummaryResponse.success_rate_bps (Anzeige-bps der Simulation, exakt
 # half-up); kein Feld/Pfad geaendert. Feld-Diff api/openapi.json: 22 hinzugefuegte
 # Zeilen, keine entfernt (export_openapi.py). Vorher 68a8ed40...f479.
-GOLDEN_OPENAPI_SHA256 = "bd4303b17a8747f728ab6630b676c5ced84c21a80697c20e2af3187bed2113a5"
+# H-365 (w4g6, A2/N-c2): MonteCarloResponse.target_downside_probability_bps,
+# target/current_loss_probability_1y_bps, target/current_depletion_probability_bps
+# (alle optional, 0-10000); kein Pfad, kein bestehendes Feld geaendert (Feld-Diff
+# api/openapi.json: 65 hinzugefuegte, 0 entfernte Zeilen; TS-Typen per gen-api-types).
+# Vorher bd4303b1...bed2113a5.
+GOLDEN_OPENAPI_SHA256 = "0ba22db03f1c599e0cb505aeba5249a92061835ad8214020d048a2017ea8a885"
 
 _PROBE = """
 import hashlib, json
