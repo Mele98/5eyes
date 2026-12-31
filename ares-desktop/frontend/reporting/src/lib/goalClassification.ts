@@ -162,3 +162,22 @@ export function goalSpanIndices(
   if (last < 1 || first > time_axis.length - 1) return null;
   return { first: Math.max(1, first), last: Math.min(time_axis.length - 1, last) };
 }
+
+/** Ueberlappende Zahlungsstroeme je in eigener Bahn (wie Bericht-PDF), in
+ * der Reihenfolge der ersten Zahlung. goal_id -> Bahn 0, 1, ... */
+export function goalSpanLanes(goals: GoalEntry[], time_axis: string[]): Record<string, number> {
+  const spans = goals
+    .map((g) => ({ id: g.goal_id, span: goalSpanIndices(g, time_axis) }))
+    .filter((e): e is { id: string; span: { first: number; last: number } } => e.span !== null)
+    .sort((a, b) => a.span.first - b.span.first);
+  const placed: { first: number; last: number; lane: number }[] = [];
+  const out: Record<string, number> = {};
+  for (const e of spans) {
+    const busy = placed.filter((p) => p.first <= e.span.last && e.span.first <= p.last).map((p) => p.lane);
+    let lane = 0;
+    while (busy.includes(lane)) lane += 1;
+    out[e.id] = lane;
+    placed.push({ ...e.span, lane });
+  }
+  return out;
+}

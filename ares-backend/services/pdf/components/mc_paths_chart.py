@@ -232,11 +232,13 @@ def _build_mc_paths_drawing(paths, goals, *, width_mm, height_mm, currency, numb
             # zur letzten Zahlung auf der Nulllinie -- keine Vermoegensschwelle.
             x_first = x_for(int(row["span"][0]))
             bar_h = 2.4 * mm
-            drawing.add(Rect(x_first - 1.2, plot_bottom, max(2.4, x - x_first + 2.4), bar_h,
+            # Ueberlappende Stroeme in eigener Bahn (sonst verdeckt einer den anderen).
+            y_bar = plot_bottom + int(row.get("lane") or 0) * (bar_h + 0.6 * mm)
+            drawing.add(Rect(x_first - 1.2, y_bar, max(2.4, x - x_first + 2.4), bar_h,
                              fillColor=marker_color, fillOpacity=0.45, strokeColor=marker_color, strokeWidth=0.6))
             goal_line_xs.extend([x_first, x])
-            dot_boxes.append((x_first - 1.2, plot_bottom, x + 1.2, plot_bottom + bar_h))
-            y_label = plot_bottom + bar_h
+            dot_boxes.append((x_first - 1.2, y_bar, x + 1.2, y_bar + bar_h))
+            y_label = y_bar + bar_h
             if numbered:
                 pending_labels.append({"x": x_first, "y": y_label, "number": row["number"], "t_index": int(row["span"][0]),
                                        "above_scale": False, "marker": len(dot_boxes) - 1})
@@ -662,6 +664,14 @@ def _goal_rows(classifications, goal_by_id, max_value: float, currency, *, time_
     order = sorted(range(len(rows)), key=lambda k: ((rows[k].get("span") or (rows[k]["t_index"],))[0], rows[k]["target"], k))
     for number, k in enumerate(order, start=1):
         rows[k]["number"] = number
+    placed: list[tuple[int, int, int]] = []
+    for k in order:
+        span = rows[k].get("span")
+        if span is None:
+            continue
+        busy = {lane for first, last, lane in placed if first <= span[1] and span[0] <= last}
+        rows[k]["lane"] = next(lane for lane in range(len(placed) + 1) if lane not in busy)
+        placed.append((span[0], span[1], rows[k]["lane"]))
     return rows
 
 

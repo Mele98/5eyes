@@ -386,7 +386,7 @@ function aaFanGoalSpan(g,labels){
 function aaFanDrawGoalSpan(ctx,g,xs,area,tone,ink,dark){
   var x1=xs.getPixelForValue(g.span.first),x2=xs.getPixelForValue(g.span.last);
   if(!isFinite(x1)||!isFinite(x2))return;
-  var h=7,y=area.bottom-h;
+  var h=7,y=area.bottom-h-(g.lane||0)*(h+2);
   ctx.globalAlpha=0.45;ctx.fillStyle=tone;ctx.fillRect(x1-2,y,Math.max(4,x2-x1+4),h);
   ctx.globalAlpha=1;ctx.lineWidth=1;ctx.strokeStyle=tone;ctx.strokeRect(x1-2,y,Math.max(4,x2-x1+4),h);
   var txt=fanGoalPillText(g.label,g.prob,g.estimate);
@@ -396,4 +396,15 @@ function aaFanDrawGoalSpan(ctx,g,xs,area,tone,ink,dark){
   ctx.fillStyle=dark?'rgba(17,24,39,0.94)':'rgba(255,255,255,0.94)';ctx.fill();
   ctx.strokeStyle=tone;ctx.stroke();
   ctx.fillStyle=ink;ctx.textAlign='center';ctx.fillText(txt,px+w/2,cy);ctx.textAlign='left';
+}
+// Ueberlappende Stroeme je in eigener Bahn (wie Bericht-PDF).
+function aaFanSpanLanes(list){
+  var placed=[];
+  list.forEach(function(g){
+    if(!g||!g.span)return;
+    var busy=placed.filter(function(p){return p.first<=g.span.last&&g.span.first<=p.last;}).map(function(p){return p.lane;});
+    var lane=0;while(busy.indexOf(lane)>=0)lane++;
+    g.lane=lane;placed.push({first:g.span.first,last:g.span.last,lane:lane});
+  });
+  return list;
 }

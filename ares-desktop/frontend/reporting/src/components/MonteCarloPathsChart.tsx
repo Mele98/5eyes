@@ -43,7 +43,7 @@ import {
   type FanEndKey,
 } from '@/lib/fanAnnotations';
 import { formatChfRappen, formatEndOfYear } from '@/lib/format';
-import { classifyGoals, goalSpanIndices } from '@/lib/goalClassification';
+import { classifyGoals, goalSpanIndices, goalSpanLanes } from '@/lib/goalClassification';
 
 interface MonteCarloPathsChartProps {
   paths: MonteCarloPaths;
@@ -154,6 +154,7 @@ export function MonteCarloPathsChart({
   if (fan === null) return null;
 
   const classifications = classifyGoals(goals, paths);
+  const spanLanes = goalSpanLanes(goals, time_axis);
   // Legende nur fuer die tatsaechlich gezeigten M-3-Status (Wort/Farbe vom Server).
   const markerLegend = classifications
     .map((c) => ({ c, g: goals.find((g) => g.goal_id === c.goal_id) }))
@@ -334,7 +335,7 @@ export function MonteCarloPathsChart({
             const prob = goalProbability(goal);
             const pillText = fanGoalPillText(goal.label || goal.goal_id, prob?.pct ?? null, prob?.estimate ?? false);
             const pillW = Math.round(pillText.length * 5.6 + 14);
-            const yBar = HEIGHT - PADDING_BOTTOM - 7;
+            const yBar = HEIGHT - PADDING_BOTTOM - 7 - (spanLanes[goal.goal_id] ?? 0) * 9;
             const pillX = x1 + pillW > WIDTH - PADDING_RIGHT ? x2 - pillW : x1;
             return (
               <g key={`goal-${c.goal_id}`} data-testid={`goal-marker-${c.goal_id}`} data-status={status} data-span="true">

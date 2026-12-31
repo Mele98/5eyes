@@ -258,3 +258,46 @@ console.log(JSON.stringify([
 """, encoding="utf-8")
     out = subprocess.run([node, str(script)], capture_output=True, text=True, timeout=60, check=True).stdout.strip()
     assert out == '[{"first":3,"last":4},{"first":1,"last":4},null,null]'
+
+
+def test_overlapping_streams_get_their_own_lane():
+    from reportlab.graphics.shapes import Rect
+
+    from services.pdf.components.mc_paths_chart import _build_mc_paths_drawing
+
+    axis = [str(2027 + i) for i in range(16)]
+    flat = [100.0] * 16
+    paths = {"time_axis": axis, **{key: flat for key in ("p5", "p10", "p25", "p50", "p75", "p90", "p95")}}
+    goals = [
+        {"goal_id": "leb", "label": "Lebenshaltung", "target_amount_rappen": 1.0, "target_date": "2039-12-31",
+         "payment_span_years": [2030, 2039]},
+        {"goal_id": "rente", "label": "Pension", "target_amount_rappen": 1.0, "target_date": "2042-12-31",
+         "payment_span_years": [2033, 2042]},
+        {"goal_id": "spaet", "label": "Spaet", "target_amount_rappen": 1.0, "target_date": "2041-12-31",
+         "payment_span_years": [2040, 2041]},
+    ]
+    drawing, _h, _s = _build_mc_paths_drawing(paths, goals, width_mm=160, height_mm=80, currency="CHF",
+                                               numbered=False, merge_mm=None)
+    bars = sorted((s for s in drawing.contents if isinstance(s, Rect) and getattr(s, "fillOpacity", None) == 0.45),
+                  key=lambda s: s.x)
+    assert len(bars) == 3
+    # 2030-39 Bahn 0, 2033-42 ueberlappt -> Bahn 1, 2040-41 ueberlappt nur 2033-42 -> Bahn 0
+    assert bars[0].y == bars[2].y < bars[1].y
+
+
+def test_app_lanes_run_in_node(tmp_path):
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node fehlt")
+    src = (FRONTEND / "goal-analysis-integrity.js").read_text(encoding="utf-8")
+    body = src[src.index("function aaFanSpanLanes(list){"):]
+    script = tmp_path / "lanes.js"
+    script.write_text(body + """
+const l=aaFanSpanLanes([{span:{first:4,last:13}},{span:null},{span:{first:7,last:16}},{span:{first:14,last:15}}]);
+console.log(JSON.stringify(l.map(function(g){return g.lane===undefined?null:g.lane;})));
+""", encoding="utf-8")
+    out = subprocess.run([node, str(script)], capture_output=True, text=True, timeout=60, check=True).stdout.strip()
+    assert out == "[0,null,1,0]"

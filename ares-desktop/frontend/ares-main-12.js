@@ -10218,6 +10218,7 @@ function upgradeFanChartWithMonteCarlo(result){
   };
   // AA-UX-HONEST-FAN-001: Zielmarker (Pille mit Erfolgswahrscheinlichkeit).
   charts.opt.$fanGoals=(typeof aaFanGoalMarkers==='function')?aaFanGoalMarkers(result,labels):[];
+  if(typeof aaFanSpanLanes==='function')aaFanSpanLanes(charts.opt.$fanGoals);
   charts.opt.update();
   syncAaProjectionAxisScales();
 }
