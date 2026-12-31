@@ -286,14 +286,26 @@ def _advisor_signs(api, db_path, mid) -> dict:
     """pk69f: der Berater unterschreibt ueber die echte Route das erste
     Dokument der Vertragsschicht (Strategie/Anlagerezept/Vertrag) -- der Kunde
     nicht. Liefert Dokumenttyp und Unterschriftsflags (Positivkontrolle)."""
+    import json
     import sqlite3
 
-    con = sqlite3.connect(str(db_path))
-    try:
-        rows = con.execute("SELECT id, document_type FROM contract_documents WHERE mandate_id = ? AND deleted_at"
-                           " IS NULL ORDER BY created_at", (mid,)).fetchall()
-    finally:
-        con.close()
+    def _rows():
+        con = sqlite3.connect(str(db_path))
+        try:
+            return con.execute("SELECT id, document_type FROM contract_documents WHERE mandate_id = ? AND deleted_at"
+                               " IS NULL AND pdf_base64 IS NOT NULL ORDER BY created_at", (mid,)).fetchall()
+        finally:
+            con.close()
+
+    rows = _rows()
+    if not any(doc_type in ("Beratungsvertrag", "Anlagestrategie", "Anlagerezept") for _id, doc_type in rows):
+        # Noch kein archiviertes Dokument der Vertragsschicht: Vertrag ueber die
+        # Maske erfassen (Ort, Datum) und vertrag.pdf rendern (final -> archiviert).
+        api("POST", f"/mandates/{mid}/documents", {
+            "document_type": "Beratungsvertrag", "title": "Vertrag",
+            "content_json": json.dumps({"place": "Zürich", "vereinbarungs_datum": "2026-12-31"})})
+        api("GET", f"/mandates/{mid}/reports/vertrag.pdf", raw=True)
+        rows = _rows()
     for doc_id, doc_type in rows:
         if doc_type not in ("Beratungsvertrag", "Anlagestrategie", "Anlagerezept"):
             continue

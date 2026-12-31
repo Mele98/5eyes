@@ -434,7 +434,7 @@ def test_customer_hints_are_at_least_nine_points():
     assert kostenausweis._hint_style(styles).fontSize >= 9
     from services.pdf.components.eignungspruefung import _para_a, _para_q
 
-    assert _para_q().fontSize >= 8.5 and _para_a().fontSize >= 8.5
+    assert _para_q().fontSize >= 9 and _para_a().fontSize >= 9
 
 
 # ------------------------------------------------------------------ P3-1 / P3-3 (eine Nachweisregel)
