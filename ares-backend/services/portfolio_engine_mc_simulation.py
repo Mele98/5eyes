@@ -1249,6 +1249,32 @@ def _monte_carlo_simulations(simulation_prefs: dict | None) -> int:
     return max(250, min(2500, value))
 
 
+# mcdet (H-370): Version der Seed-Konstruktion der Allokations-Simulation.
+# v2 = Inhalts-Seed ohne Datenbank-IDs (vorher mandate_id + cma.id).
+MC_SEED_SCHEME = "allocation-mc-seed-v2-content"
+
+
+def _mc_cma_moment_signature(
+    returns: dict[str, int],
+    vols: dict[str, int],
+    skew_per_bucket: list[float],
+    excess_kurt_per_bucket: list[float],
+) -> str:
+    """Kanonische Form der CMA-Momente, die die Simulation tatsaechlich
+    verwendet (bps, ganzzahlig; Schiefe/Kurtosis zurueck auf bps), statt der
+    CMA-Datenbank-ID. Sortierte Schluessel, keine Fliesskomma-Darstellung."""
+    return json.dumps(
+        {
+            "returns_bps": {str(k): int(round(float(v))) for k, v in returns.items()},
+            "vols_bps": {str(k): int(round(float(v))) for k, v in vols.items()},
+            "skew_bps": [int(round(float(v) * 10_000)) for v in skew_per_bucket],
+            "excess_kurt_bps": [int(round(float(v) * 10_000)) for v in excess_kurt_per_bucket],
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+
+
 def _monte_carlo_seed(*parts) -> int:
     payload = "|".join(str(part or "") for part in parts)
     digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
@@ -2542,7 +2568,7 @@ def _run_allocation_monte_carlo(
     advisory_wealth_rappen: int,
     total_wealth_rappen: int,
     policy: OptimizerPolicy,
-    mandate_id: str,
+    mandate_id: str,  # mcdet (H-370): Kontext, bewusst nicht im Seed
     simulation_prefs: dict | None,
     start_year: int,
     sub_allocations: list[dict] | None = None,
@@ -2654,9 +2680,22 @@ def _run_allocation_monte_carlo(
         ),
         sort_keys=True,
     )
+    # mcdet (H-370): Inhalts-Seed. Frueher gingen ``mandate_id`` und
+    # ``cma.id`` (uuid4 der Datenbank) ein: derselbe Fall mit denselben
+    # Eingaben lieferte nach jeder Neuanlage (Demo-Fall neu geladen, Mandat
+    # neu erfasst, CMA mit identischen Werten neu importiert, andere
+    # Installation) einen anderen Wuerfel -- Fundament-Fall: P50 nach 20 J.
+    # CHF 781k..924k, Aufbrauchjahr 2051/2052 ueber fuenf Prozesse. Jetzt nur
+    # wirtschaftlicher Inhalt (wie ``optimizer_content_seed``: nie
+    # Datenbank-IDs): die CMA ueber ihre verwendeten Momente (bps) plus
+    # Korrelation, Strategie, Sub-Verteilung, Horizont, Pfadzahl, Simulations-
+    # einstellungen. Gleiche Eingaben -> bitgleiche Pfade, in jedem Prozess,
+    # auf jeder Datenbank. Der Stichtag geht bewusst nicht ein (sonst neuer
+    # Wuerfel je Kalendertag, vgl. SAA-SEED-FLOAT-ROBUST-001); er wirkt ueber
+    # Zeitachse und Cashflows, die Reprints binden ihn (valuation_date).
     seed = _monte_carlo_seed(
-        mandate_id,
-        cma.id,
+        MC_SEED_SCHEME,
+        _mc_cma_moment_signature(returns, vols, skew_per_bucket, excess_kurt_per_bucket),
         horizon_years,
         simulations,
         stress_multiplier,
