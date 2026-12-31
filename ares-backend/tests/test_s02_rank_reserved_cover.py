@@ -148,6 +148,29 @@ def test_equal_rank_same_date_is_cut_pro_rata_and_different_dates_by_due_date():
     assert charges[2] == {1: 0, 3: 20}  # frei 40: Rate 1 voll, Rate 3 zu 10
 
 
+def test_higher_rank_shortfall_on_its_own_path_is_not_charged_to_the_lower_rank():
+    """Hand: Start 100, Rang 2 zahlt 30 in Spalte 1 (bleibt 70), Ausgabe
+    ausserhalb der Ziele -100 in Spalte 2, Rang 1 faellig 50 in Spalte 3.
+    Auf S<2 (nur Rang 1) fehlen Rang 1 dort ohnehin 50 -- das ist nicht Folge
+    von Rang 2: Rang 2 sah in Spalte 1 100 - 50 reserviert = 50 >= 30 und ist
+    gedeckt (Abzug des Defizitzuwachses von S<r)."""
+    lt = [100, 100, 0, -50]
+    le = [100, 70, -30, -80]
+    assert rank_group_charges(le, lt, {1: 30}, {3: 50}) == {1: 0}
+
+
+def test_back_charge_per_column_is_bounded_by_what_is_due_there():
+    """Hand: eine Ausgabe ausserhalb der Ziele ist keine Reservierung (K-01:
+    bezahlt bei Faelligkeit). Oberster Rang: Start 90, faellig 100 in Spalte 1
+    (fehlen 10), 50 in Spalte 2 mit Ausgabe 240 -- angelastet 10 und 50, nicht
+    die Ausgabe. Rang 2: 90 in Spalte 1, in Spalte 2 Rang 1 faellig 50 und
+    Ausgabe 100 -- zurueckbelastet hoechstens die 50, die Rang 1 dort
+    reserviert (konservativ: die Ausgabe allein haette Rang 1 schon
+    aufgezehrt)."""
+    assert rank_group_charges([90, -10, -300], None, {1: 100, 2: 50}) == {1: 10, 2: 50}
+    assert rank_group_charges([100, 10, -140], [100, 100, -50], {1: 90}, {2: 50}) == {1: 50}
+
+
 @pytest.mark.parametrize("seed", range(120))
 def test_property_flat_paths_match_the_reservation_oracle(seed):
     rng = random.Random(seed)
