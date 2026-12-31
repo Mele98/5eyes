@@ -65,8 +65,13 @@ def test_advisory_mandate_names_advisory_not_discretionary_management():
 
 
 def test_discretionary_mandate_names_management_contract():
-    text = _joined(disclaimer_paragraphs("Vermögensverwaltung", "CH", contract_concluded=True))
+    # pk69e (A1182b P1-1): «Bestandteil» erst mit Vertrag UND vom Kunden
+    # unterschriebener Strategie dieser Fassung; mit Vertrag allein neutral.
+    text = _joined(disclaimer_paragraphs("Vermögensverwaltung", "CH", contract_concluded=True,
+                                         strategy_agreed=True))
     assert "Bestandteil des Vermögensverwaltungsauftrags" in text
+    contract_only = _joined(disclaimer_paragraphs("Vermögensverwaltung", "CH", contract_concluded=True))
+    assert "Bestandteil des" not in contract_only and "Vermögensverwaltungsauftrags" in contract_only
     assert "Anlageberatungsauftrags" not in text
     # ASCII-Schreibweise aus Altdaten wird gleich behandelt.
     assert disclaimer_paragraphs("Vermoegensverwaltung", "CH") == disclaimer_paragraphs("Vermögensverwaltung", "CH")

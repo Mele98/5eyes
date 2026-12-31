@@ -80,4 +80,5 @@ def test_depotcheck_drawdown_not_meaningful_on_depletion():
                                                  "depletion_note": "Vermögen aufgebraucht bis Ende 2036"})])
     assert "-100.0" not in text and "nicht aussagekräftig – Vermögen aufgebraucht bis Ende 2036" in text, text
     healthy = _text([make_risk_kpis("Ausgewogen", {**base, "max_drawdown_bps": 1830, "median_cagr_bps": 412})])
-    assert "-18.3" in healthy and "nicht aussagekräftig" not in healthy, healthy
+    # pk69e (A1182b P3-4): ein Verlustformat (U+2212, zwei Stellen) wie in der Anlagestrategie.
+    assert "\u221218.30 %" in healthy and "nicht aussagekräftig" not in healthy, healthy

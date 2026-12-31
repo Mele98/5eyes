@@ -1665,8 +1665,12 @@ def test_ab_backtest_section_renders_policy_metric_table():
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
     text = "\n".join((page.extract_text() or "") for page in reader.pages)
     assert "Szenariovergleich (Erwartungswerte)" in text
-    assert "Policy 2025" in text
-    assert "Policy 2026" in text
+    # pk69e (A1182b P3-6): interne Modellnamen nicht im Kunden-PDF, nur Fassung und Rolle.
+    from core.customer_terms import ab_policy_customer_label
+    flat = " ".join(text.split())
+    assert ab_policy_customer_label(1, False) in flat
+    assert ab_policy_customer_label(2, True) in flat
+    assert "Policy 2025" not in text and "Policy 2026" not in text
     assert "Erwartete Rendite" in text
     assert "Sharpe" in text
 
