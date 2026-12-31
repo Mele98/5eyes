@@ -73,7 +73,7 @@ def session_factory(tmp_path):
 def advisor_user():
     return User(
         id="advisor-fxref001", username="advisor-fxref001", password_hash="h",
-        full_name="FX-REF-001 Advisor", role="advisor", is_active=1,
+        full_name="FX-REF-001 Advisor", role="admin", is_active=1,  # H285-10: Kurse aendert ein Admin
         created_at=_now_iso(), updated_at=_now_iso(),
     )
 
@@ -111,24 +111,40 @@ def _fx_row(row_id: str, *, currency: str, rate_x10000: int, is_current: int = 1
 # ── Rot->Gruen: positiver Float quantisiert zu einer ungueltigen Nullzeile ──
 
 def test_rate_that_quantizes_to_zero_is_rejected_not_persisted(auth_client, session_factory):
-    """Kernreproduktion des Audits: rate=0.00001 ist > 0 und <= 1000, aber
-    round(0.00001 * 10000) == 0. Muss VOR der Persistenz scheitern, nicht als
-    HTTP 200 mit einer rate_x10000=0-Zeile enden."""
-    resp = auth_client.put("/fx-rates", json={"rates": [{"currency": "jpy", "rate": 0.00001}]})
+    """Kernreproduktion des Audits: ein positiver Kurs, der im Speicherformat
+    zu 0 wuerde, muss VOR der Persistenz scheitern, nicht als HTTP 200 mit einer
+    Nullzeile enden. K-25b: das Speicherformat ist x10^10 -- die Grenze liegt
+    jetzt bei elf Dezimalen (0.00000000001), nicht mehr bei fuenf."""
+    resp = auth_client.put("/fx-rates", json={"rates": [{"currency": "jpy", "rate": 0.00000000001}]})
     assert resp.status_code == 422, resp.text
 
     with session_factory() as s:
         assert s.query(FXRate).filter(FXRate.currency == "JPY").count() == 0
 
 
-def test_smallest_valid_quantized_rate_is_accepted(auth_client, session_factory):
-    """Regressionsgrenze: rate_x10000=1 (kleinstmoeglicher gueltiger Wert)
-    darf weiterhin durchgehen -- die neue Pruefung darf nicht ueberschiessen."""
-    resp = auth_client.put("/fx-rates", json={"rates": [{"currency": "jpy", "rate": 0.0001}]})
+def test_formerly_zero_quantized_rate_is_stored_exactly_never_as_zero_row(auth_client, session_factory):
+    """K-25b: 0.00001 ist jetzt exakt speicherbar (rate_e10 = 100000). Die
+    Altspalte bleibt dabei >= 1 -- eine rate_x10000=0-Zeile entsteht nie."""
+    resp = auth_client.put("/fx-rates", json={"rates": [{"currency": "jpy", "rate": 0.00001}]})
     assert resp.status_code == 200, resp.text
 
     with session_factory() as s:
         row = s.query(FXRate).filter(FXRate.currency == "JPY", FXRate.is_current == 1).one()
+        assert row.rate_e10 == 100_000
+        assert row.rate_x10000 == 1
+
+
+def test_smallest_valid_quantized_rate_is_accepted(auth_client, session_factory):
+    """Regressionsgrenze: rate_x10000=1 (kleinstmoeglicher gueltiger Wert)
+    darf weiterhin durchgehen -- die neue Pruefung darf nicht ueberschiessen.
+    H285-10: THB statt JPY -- ohne Ersatzkurs gibt es keinen letzten Kurs, an
+    dem die 10-%-Plausibilitaetsgrenze messen wuerde (JPY 0.0063 -> 0.0001
+    braeuchte einen Vier-Augen-Entscheid)."""
+    resp = auth_client.put("/fx-rates", json={"rates": [{"currency": "thb", "rate": 0.0001}]})
+    assert resp.status_code == 200, resp.text
+
+    with session_factory() as s:
+        row = s.query(FXRate).filter(FXRate.currency == "THB", FXRate.is_current == 1).one()
         assert row.rate_x10000 == 1
 
 
@@ -203,7 +219,9 @@ def test_chf_rate_must_quantize_to_exactly_10000(auth_client, session_factory):
 # ── Normaler Berater-Workflow bleibt unveraendert (Regression) ─────────────
 
 def test_normal_rollover_still_produces_exactly_one_current_row(auth_client, session_factory):
-    auth_client.put("/fx-rates", json={"rates": [{"currency": "eur", "rate": 0.95}]})
+    # N-909-11: 0.95 = Ersatzkurs -> nur mit ausdruecklicher Bestaetigung belegt.
+    first = auth_client.put("/fx-rates", json={"rates": [{"currency": "eur", "rate": 0.95, "confirm_current": True}]})
+    assert first.status_code == 200, first.text
     resp = auth_client.put("/fx-rates", json={"rates": [{"currency": "eur", "rate": 0.97}]})
     assert resp.status_code == 200, resp.text
 

@@ -25,18 +25,24 @@ Design / Vertrag:
 - Lazy-Cleanup abgelaufener Zeilen in ``check``/``register_failure`` (kein
   Scheduler).
 
-Fallback-Entscheidung (dokumentiert):
-- Ist das DB-Backend nicht verfuegbar (Connection-/OperationalError), wird
-  **fail-open** gewaehlt: ``check``/``register_failure`` liefern
-  ``allowed=True`` und der Fehler wird geloggt. Begruendung: ein hartes
-  fail-closed wuerde bei DB-Ausfall JEDEN Login (auch legitime Berater/Kunden)
-  total aussperren — fuer eine Beratungs-App das groessere Betriebsrisiko.
-  Der Login selbst prueft weiterhin Passwort/2FA; der Guard ist eine
-  zusaetzliche Rate-Limit-Schicht, kein Auth-Ersatz.
+Fail-closed (H-219 C-G1-17 / SG1-G1, ersetzt die fruehere Fail-open-Wahl):
+- Kann der Guard seinen Zustand nicht lesen oder schreiben (jeder
+  ``SQLAlchemyError`` in ``check`` / ``register_failure`` /
+  ``register_success``), loest er ``LoginGuardUnavailable`` aus (Reason-Code
+  ``AUTHENTICATION_GUARD_UNAVAILABLE``, HTTP 503, ohne DB-Interna). Eine nicht
+  belegbare Schutzentscheidung gilt nie als Erlaubnis; der Login stellt in
+  diesem Zustand kein Token aus. Die Verfuegbarkeit sichert die Startprobe
+  (``self_probe``) und der Produktionsvalidator (Schalter muss aktiv sein).
+- Schluessel werden nur als keyed Hash gespeichert (``_digest``): weder
+  Benutzername noch IP stehen im Klartext in ``login_attempts`` /
+  ``login_lockouts`` (H-219 C-G1-18/21).
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
@@ -45,6 +51,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.schema import CreateIndex, CreateTable
 
 from config import settings
+from core.reason_codes import DomainError, ReasonCode
 from services.tenant_context import is_postgres_bind
 
 logger = logging.getLogger(__name__)
@@ -61,29 +68,19 @@ def _get_guard_engine():
     (gecachte) Engine. In Tests kann diese Funktion monkeypatch-t werden bzw.
     ``LoginAttemptGuard`` erhaelt eine Engine via Konstruktor-Argument.
     """
-    from database import build_database_url, build_connect_args
+    from database import build_database_url, create_app_engine
 
     url = build_database_url(
         db_path=settings.db_path, db_key=getattr(settings, "db_key", None)
     )
     eng = _ENGINE_CACHE.get(url)
     if eng is None:
-        from sqlalchemy import create_engine
-
-        kwargs = {"connect_args": build_connect_args(db_key=getattr(settings, "db_key", None))}
-        module = None
-        try:
-            from database import _sqlcipher_enabled  # type: ignore
-
-            if _sqlcipher_enabled(db_key=getattr(settings, "db_key", None)):
-                import sqlcipher3  # type: ignore
-
-                module = sqlcipher3
-        except Exception:
-            module = None
-        if module is not None:
-            kwargs["module"] = module
-        eng = create_engine(url, **kwargs)
+        # SEED-FK-HYGIENE (2026-11-05): dieselbe Fabrik wie die App-Engine --
+        # vorher ein nacktes create_engine ohne die SQLite-Pragmas
+        # (foreign_keys=ON, busy_timeout, journal_mode, SQLCipher-Parameter).
+        eng = create_app_engine(
+            db_path=settings.db_path, db_key=getattr(settings, "db_key", None), echo=False,
+        )
         _ENGINE_CACHE[url] = eng
     return eng
 
@@ -96,6 +93,44 @@ class LoginGuardDecision:
 
 
 _LOCK_REASON = 'Zu viele Fehlversuche. Bitte später erneut versuchen.'
+_UNAVAILABLE_MESSAGE = 'Die Anmeldung ist vorübergehend nicht möglich. Bitte später erneut versuchen.'
+_DIGEST_LABEL = b"ares.login-guard.key.v1"
+
+
+class LoginGuardUnavailable(DomainError):
+    """H-219 C-G1-17: Der Login-Schutz kann seine Entscheidung nicht belegen.
+
+    Typisiert und nicht enumerierend; die Ursache steht nur im Server-Log.
+    Jeder Aufrufer bricht damit ab, bevor ein Token ausgestellt wird.
+    """
+
+    default_http_status = 503
+    operation: str = ""
+
+
+def guard_unavailable(operation: str) -> LoginGuardUnavailable:
+    """Baut den typisierten Block; ``operation`` nur fuer Server-Log/Start-Status."""
+    exc = LoginGuardUnavailable(ReasonCode.AUTHENTICATION_GUARD_UNAVAILABLE, _UNAVAILABLE_MESSAGE)
+    exc.operation = operation
+    return exc
+
+
+def guard_digest(value: str) -> str:
+    """Keyed Hash (HMAC-SHA256) eines Guard-Schluessels bzw. einer Kennung.
+
+    Der Schutzschluessel wird aus dem Signaturgeheimnis abgeleitet (eigenes
+    Label, also getrennt vom JWT-Gebrauch). Gleiche Eingabe -> gleicher Wert,
+    damit Zaehler worker- und neustartfest bleiben; ohne Geheimnis nicht
+    umkehrbar oder per Woerterbuch pruefbar.
+    """
+    secret = (getattr(settings, "secret_key", "") or "").encode("utf-8")
+    key = hmac.new(secret, _DIGEST_LABEL, hashlib.sha256).digest()
+    return hmac.new(key, (value or "").strip().lower().encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def log_reference(value: str) -> str:
+    """Gekuerzte, nicht umkehrbare Korrelations-Referenz fuer Logs (C-G1-21)."""
+    return guard_digest(value)[:12]
 
 
 class _GuardResetProxy:
@@ -146,7 +181,8 @@ class LoginAttemptGuard:
 
     @staticmethod
     def _normalize(username: str) -> str:
-        return (username or "").strip().lower()
+        # H-219: gespeichert wird nur der keyed Hash des normalisierten Schluessels.
+        return "h1:" + guard_digest(username)
 
     @staticmethod
     def _to_iso(dt: datetime) -> str:
@@ -196,13 +232,28 @@ class LoginAttemptGuard:
         Guard fuer diesen Call fail-open macht). ``IF NOT EXISTS`` im DDL
         selbst ist dagegen atomar auf Statement-Ebene (SQLite UND Postgres
         unterstuetzen die Syntax).
+
+        H-219 / C-H219-01 (PostgreSQL-Livetest): PostgreSQL prueft bei
+        ``CREATE TABLE IF NOT EXISTS`` zuerst das CREATE-Recht auf dem Schema --
+        auch wenn die Tabelle laengst existiert. Die normale App-Rolle hat (zu
+        Recht) kein DDL-Recht; fail-closed haette damit JEDEN Login mit 503
+        beantwortet (vorher, fail-open, war der Guard dort stillschweigend aus).
+        Auf PostgreSQL legt ausschliesslich Alembic das Schema an; fehlt eine
+        Tabelle, scheitert die folgende Abfrage und der Guard bleibt fail-closed.
         """
+        if conn.dialect.name == "postgresql":
+            return
         from models.login_attempt import LoginAttempt, LoginLockout
 
         for table in (LoginAttempt.__table__, LoginLockout.__table__):
             conn.execute(CreateTable(table, if_not_exists=True))
             for index in table.indexes:
                 conn.execute(CreateIndex(index, if_not_exists=True))
+
+    @staticmethod
+    def _retention_start(now):
+        """H-224: Fehlversuche so lange halten, wie das laengste Fenster zaehlt."""
+        return now - timedelta(seconds=max(settings.login_window_seconds, settings.login_long_window_seconds))
 
     def _cleanup(self, conn, key: str, window_start_iso: str, now_iso: str) -> None:
         """Abgelaufene Fehlversuch-Zeilen + abgelaufene Lockouts entfernen."""
@@ -226,23 +277,21 @@ class LoginAttemptGuard:
 
         now = self._now()
         normalized = self._normalize(username)
-        window_start = now - timedelta(seconds=settings.login_window_seconds)
         now_iso = self._to_iso(now)
-        ws_iso = self._to_iso(window_start)
 
         try:
             with self._bind().begin() as conn:
                 self._ensure_tables(conn)
-                self._cleanup(conn, normalized, ws_iso, now_iso)
+                self._cleanup(conn, normalized, self._to_iso(self._retention_start(now)), now_iso)
                 row = conn.execute(
                     text(
                         "SELECT locked_until FROM login_lockouts WHERE key = :key"
                     ),
                     {"key": normalized},
                 ).fetchone()
-        except SQLAlchemyError as exc:  # Fallback: fail-open + Log
-            logger.warning("login_guard.check DB-Fehler (fail-open): %s", exc)
-            return LoginGuardDecision(allowed=True)
+        except SQLAlchemyError as exc:  # H-219 C-G1-17: fail-closed
+            logger.error("login_guard.check DB-Fehler (fail-closed): %s", type(exc).__name__)
+            raise guard_unavailable("check") from exc
 
         locked_until = self._from_iso(row[0]) if row else None
         if locked_until and locked_until > now:
@@ -291,7 +340,7 @@ class LoginAttemptGuard:
                         {"key": normalized},
                     )
                 self._ensure_tables(conn)
-                self._cleanup(conn, normalized, ws_iso, now_iso)
+                self._cleanup(conn, normalized, self._to_iso(self._retention_start(now)), now_iso)
                 conn.execute(
                     text(
                         "INSERT INTO login_attempts (key, event_at) "
@@ -306,10 +355,23 @@ class LoginAttemptGuard:
                     ),
                     {"key": normalized, "ws": ws_iso},
                 ).scalar_one()
+                # H-224: langes Fenster (Fehlversuche je Stunde).
+                long_count = conn.execute(
+                    text(
+                        "SELECT COUNT(*) FROM login_attempts "
+                        "WHERE key = :key AND event_at >= :ws"
+                    ),
+                    {"key": normalized, "ws": self._to_iso(now - timedelta(seconds=settings.login_long_window_seconds))},
+                ).scalar_one()
+                long_locked = long_count >= settings.login_long_max_attempts
+                lock_seconds = (
+                    max(settings.login_lockout_seconds, settings.login_long_lockout_seconds)
+                    if long_locked else settings.login_lockout_seconds
+                )
 
-                if count >= settings.login_max_attempts:
+                if count >= settings.login_max_attempts or long_locked:
                     locked_until = now + timedelta(
-                        seconds=settings.login_lockout_seconds
+                        seconds=lock_seconds
                     )
                     lu_iso = self._to_iso(locked_until)
                     # Upsert (portabel: DELETE + INSERT, key ist PK).
@@ -324,12 +386,12 @@ class LoginAttemptGuard:
                         ),
                         {"key": normalized, "lu": lu_iso},
                     )
-        except SQLAlchemyError as exc:  # Fallback: fail-open + Log
-            logger.warning("login_guard.register_failure DB-Fehler (fail-open): %s", exc)
-            return LoginGuardDecision(allowed=True)
+        except SQLAlchemyError as exc:  # H-219 C-G1-17: fail-closed
+            logger.error("login_guard.register_failure DB-Fehler (fail-closed): %s", type(exc).__name__)
+            raise guard_unavailable("register_failure") from exc
 
-        if count >= settings.login_max_attempts:
-            retry_after = int(settings.login_lockout_seconds) + 1
+        if count >= settings.login_max_attempts or long_locked:
+            retry_after = int(lock_seconds) + 1
             return LoginGuardDecision(
                 allowed=False,
                 retry_after_seconds=retry_after,
@@ -344,6 +406,8 @@ class LoginAttemptGuard:
         )
 
     def register_success(self, username: str) -> None:
+        if not settings.login_rate_limit_enabled:
+            return
         normalized = self._normalize(username)
         try:
             with self._bind().begin() as conn:
@@ -356,8 +420,64 @@ class LoginAttemptGuard:
                     text("DELETE FROM login_lockouts WHERE key = :key"),
                     {"key": normalized},
                 )
-        except SQLAlchemyError as exc:  # Fallback: still, nicht kritisch
-            logger.warning("login_guard.register_success DB-Fehler: %s", exc)
+        except SQLAlchemyError as exc:  # H-219 C-G1-17: kein Token ohne geloeschte Sperre
+            logger.error("login_guard.register_success DB-Fehler (fail-closed): %s", type(exc).__name__)
+            raise guard_unavailable("register_success") from exc
+
+    def self_probe(self) -> None:
+        """H-219 SG1-G1 Punkt 8/9: echte Schreib-/Lese-/Loeschprobe beim Start.
+
+        Gleiche Engine, gleiche App-Rolle, gleicher DB-Pfad wie der Login. Ein
+        eigener, neutraler Pruefschluessel wird angelegt, gelesen und wieder
+        entfernt; produktive Fehlversuchsdaten bleiben unberuehrt. Jeder Fehler
+        -> ``LoginGuardUnavailable``.
+        """
+        if not settings.login_rate_limit_enabled:
+            return
+        key = "probe:" + uuid.uuid4().hex
+        now_iso = self._to_iso(self._now())
+        try:
+            with self._bind().begin() as conn:
+                self._ensure_tables(conn)
+                conn.execute(text("INSERT INTO login_attempts (key, event_at) VALUES (:key, :now)"),
+                             {"key": key, "now": now_iso})
+                conn.execute(text("INSERT INTO login_lockouts (key, locked_until) VALUES (:key, :now)"),
+                             {"key": key, "now": now_iso})
+                seen = conn.execute(text("SELECT COUNT(*) FROM login_attempts WHERE key = :key"),
+                                    {"key": key}).scalar_one()
+                seen += conn.execute(text("SELECT COUNT(*) FROM login_lockouts WHERE key = :key"),
+                                     {"key": key}).scalar_one()
+                conn.execute(text("DELETE FROM login_attempts WHERE key = :key"), {"key": key})
+                conn.execute(text("DELETE FROM login_lockouts WHERE key = :key"), {"key": key})
+                left = conn.execute(text("SELECT COUNT(*) FROM login_attempts WHERE key = :key"),
+                                    {"key": key}).scalar_one()
+                left += conn.execute(text("SELECT COUNT(*) FROM login_lockouts WHERE key = :key"),
+                                     {"key": key}).scalar_one()
+        except SQLAlchemyError as exc:
+            logger.error("login_guard.self_probe DB-Fehler (fail-closed): %s", type(exc).__name__)
+            raise guard_unavailable("self_probe") from exc
+        if seen != 2 or left != 0:
+            logger.error("login_guard.self_probe inkonsistent: gesehen=%s rest=%s", seen, left)
+            raise guard_unavailable("self_probe")
 
 
 login_attempt_guard = LoginAttemptGuard()
+
+
+def run_startup_probe() -> None:
+    """H-219 C-G1-17: Startprobe des Login-Schutzes (Lifespan, nach ``init_db``).
+
+    Im Produktionsmodus (inkl. gepackter EXE) bricht der Start mit
+    ``AUTHENTICATION_GUARD_UNAVAILABLE`` ab (Statusdatei fuer die Shell); sonst
+    wird nur protokolliert -- jede Anmeldung bleibt dann typisiert gesperrt, bis
+    der Speicher erreichbar ist (fail-closed in ``check``).
+    """
+    try:
+        login_attempt_guard.self_probe()
+    except LoginGuardUnavailable as exc:
+        if settings.production_mode:
+            exc.startup_reason_code = "AUTHENTICATION_GUARD_UNAVAILABLE"
+            logger.critical("Start abgebrochen: Login-Schutz nicht pruefbar (%s)", exc.operation)
+            raise
+        logger.error("Login-Schutz-Startprobe fehlgeschlagen: Anmeldungen bleiben gesperrt, "
+                     "bis der Speicher erreichbar ist")
