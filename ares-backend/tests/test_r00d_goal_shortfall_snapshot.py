@@ -85,7 +85,10 @@ def test_snapshot_freezes_value_currency_as_of_basis_status_and_label():
                               "shortfall_p25_rappen": 5_000_00,
                               # H-310c: Quelle, Bindung und Bezugsgroesse
                               "source": "simulation", "success_probability_ppm": None,
-                              "reference_kind": "goal_amount_nominal", "reference_rappen": None}]
+                              "reference_kind": "goal_amount_nominal", "reference_rappen": None,
+                              # CIO 31.12. (Offen-P2-1 / P3-3): neue Felder, ohne Wert in der Zeile None
+                              "target_today_rappen": None, "target_due_rappen": None,
+                              "payment_span_years": None}]
 
 
 def test_snapshot_carries_the_simulation_cost_basis_identifier():

@@ -692,6 +692,11 @@ def _priority_protected_wealth_paths(
             liabilities=list(liabilities) if liabilities is not None else [goal],
             replay=replay,
         )
+    # S-02 (CIO 31.12.): ein Ausgabenziel bekommt hier den Vermoegenspfad
+    # seines Scopes; seine Bewertung (``for_goal``) liest zusaetzlich die
+    # Reservierung hoeherer Raenge (``PriorityScopeWealth._reserved_paths``).
+    if goal.target_kind in ("cashflow_in_year", "outflow_stream"):
+        return scope_wealth.funding_paths(goal), differs
     return scope_wealth.for_goal(goal), differs
 
 

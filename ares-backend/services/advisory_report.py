@@ -23,6 +23,7 @@ Alle Bezeichnungen sind Ares-eigen.
 Bezug: docs/planning/2026-05-24-sprint-u-p21-advisory-report-backend.md
 """
 from __future__ import annotations
+from core.customer_terms import GOAL_VALUE_DUE_LABEL, GOAL_VALUE_TODAY_LABEL  # Offen-P2-1
 from core.customer_terms import sector_label  # H-306 rest2: deutsche Sektornamen
 from core.goal_metric_contract import (
     GOAL_STATUS_NOT_ASSESSABLE,
@@ -890,6 +891,28 @@ def _goal_target_value_rappen(meta: Any) -> int:
     if amount and _is_recurring_outflow_goal(meta):
         return annual_amount_rappen(amount, getattr(meta, "frequency", None))
     return _safe_int(amount or getattr(meta, "target_wealth_rappen", 0))
+
+
+def _goal_value_fields(meta: Any, entry: Any) -> dict[str, Any]:
+    """Offen-P2-1 (CIO 31.12.): Zielwert in heutiger Kaufkraft und bei
+    Faelligkeit aus dem gespeicherten Snapshot der Soll-Allokation (dieselbe
+    Quelle wie App und Anlagestrategie-PDF), mit den Bezeichnungen aus
+    ``core.customer_terms``. Nur wenn der gespeicherte Erfassungswert noch dem
+    heutigen Ziel entspricht (real: heutige Kaufkraft, nominal: Betrag bei
+    Faelligkeit); sonst beide None (Anzeige wie bisher)."""
+    today = entry.get("target_today_rappen") if isinstance(entry, Mapping) else None
+    due = entry.get("target_due_rappen") if isinstance(entry, Mapping) else None
+    entered = today if _goal_value_mode(meta) == "real" else due
+    if meta is None or entered is None or entered != _goal_target_value_rappen(meta):
+        today = due = None
+    span = entry.get("payment_span_years") if isinstance(entry, Mapping) else None
+    return {
+        "payment_span_years": span,  # P3-3: Zeitmarke eines Zahlungsstroms
+        "target_today_rappen": today,
+        "target_due_rappen": due,
+        "target_value_today_label": GOAL_VALUE_TODAY_LABEL,
+        "target_value_due_label": GOAL_VALUE_DUE_LABEL,
+    }
 
 
 def _goal_target_return_bps(meta: Any) -> int | None:
@@ -3045,6 +3068,8 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
                 "target_amount_rappen": target_amount,
                 "target_return_bps": _goal_target_return_bps(meta),
                 "target_value_mode": _goal_value_mode(meta),  # H-311 WM-17
+                **_goal_value_fields(meta, None if staleness["target_allocation_stale"]
+                                     else shortfall.get(str(getattr(meta, "id", "") or ""))),
                 "target_date": str(getattr(meta, "target_date", "") or ""),
                 "hardness": str(getattr(meta, "hardness", "") or ""),
                 "probability_bps": None,
@@ -3095,6 +3120,7 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
             # H-318c: Renditeziel zeigt seine Zielrendite statt «CHF 0».
             "target_return_bps": _goal_target_return_bps(meta),
             "target_value_mode": _goal_value_mode(meta),  # H-311 WM-17
+            **_goal_value_fields(meta, shortfall.get(gid)),  # Offen-P2-1
             "target_date": str(getattr(meta, "target_date", "") or ""),
             "hardness": str(r.get("hardness", "") or ""),
             # H301-02: ausserhalb Horizont = nicht bewertet -> None, nie 0 %.

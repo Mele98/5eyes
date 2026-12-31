@@ -175,8 +175,9 @@ def test_monthly_real_stream_matches_the_fan_with_inflation(stichtag):
 
 
 def test_lower_ranked_stream_sees_higher_ranked_outflow():
-    """Zwei Stroeme: Rang 1 nimmt zuerst; Rang 2 (100'000 p. a.) bekommt den
-    Rest. Deterministisch = Faecher je Ziel."""
+    """Zwei Stroeme: Rang 1 ist geschuetzt; Rang 2 (100'000 p. a.) bekommt nur,
+    was nach der vollen Reservierung fuer Rang 1 bleibt (S-02, CIO 31.12.).
+    Deterministisch = Faecher je Ziel."""
     with bound_valuation_date(date(2027, 1, 2)):
         first = _stream(2027, amount=80_000_00, goal_id="erst", rank=1)
         second = _stream(2027, amount=100_000_00, goal_id="zweit", rank=2)
@@ -185,18 +186,23 @@ def test_lower_ranked_stream_sees_higher_ranked_outflow():
         assert rows[goal_id]["achievement_score"] == summaries[goal_id]["score"]
     assert summaries["erst"]["success_rate_pct"] == 100
     assert summaries["zweit"]["success_rate_pct"] == 0
-    # Hand (Rang-Scope, S-02): Rang 2 sieht beide Abfluesse; ein neues Defizit
-    # trifft zuerst den eigenen Rang. Spalten 3..10: Abfluss 180'000 je Jahr.
-    wealth_before, unpaid = Fraction(START), Fraction(0)
+    # Hand (0 % Rendite): Rang 1 reserviert 8 x 80'000 = 640'000, frei bleiben
+    # 360'000; Rang 2 zahlt damit seine Raten in der Reihenfolge der
+    # Faelligkeit. Vorher (S-02 alt): 520'000 «gedeckt», zusammen 1.16 Mio.
+    free = Fraction(START) - 8 * 80_000_00
+    paid = Fraction(0)
     for _column in range(3, 11):
-        wealth_after = wealth_before - 180_000_00
-        new_deficit = max(Fraction(0), -wealth_after) - max(Fraction(0), -wealth_before)
-        unpaid += min(Fraction(100_000_00), new_deficit)
-        wealth_before = wealth_after
-    assert unpaid == 280_000_00 == summaries["zweit"]["pessimistic_shortfall_rappen"]
-    assert rows["zweit"]["achievement_score"] == _score(0, (800_000_00 - unpaid) / 800_000_00)
-    # Wert an der LETZTEN Faelligkeit (Spalte 10), nicht an der ersten (Spalte 3: 920'000)
+        part = min(Fraction(100_000_00), free)
+        paid, free = paid + part, free - part
+    assert paid == 360_000_00
+    assert paid + 8 * 80_000_00 <= START  # Invariante: nie mehr als vorhanden
+    assert summaries["zweit"]["pessimistic_shortfall_rappen"] == 800_000_00 - paid == 440_000_00
+    assert rows["zweit"]["achievement_score"] == _score(0, paid / 800_000_00)
+    # Wert an der LETZTEN Faelligkeit (Spalte 10): nach den Abfluessen von Rang 1
+    # (und dem eigenen Strom zurueckgerechnet, A-8): 1 Mio. - 640'000
     assert rows["zweit"]["projected_value_rappen"] == START - 8 * 80_000_00
+    # Offen-P2-2: «Medianvermoegen» des Faechers = dieselbe Groesse wie A-8
+    assert summaries["zweit"]["projected_value_p50_rappen"] == START - 8 * 80_000_00
 
 
 def test_merge_keeps_a_median_of_zero():

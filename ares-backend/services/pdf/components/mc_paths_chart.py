@@ -146,6 +146,8 @@ def _build_mc_paths_drawing(paths, goals, *, width_mm, height_mm, currency, numb
             continue
         goal = goal_by_id.get(str(c.get("goal_id") or "")) or {}
         target = _as_float(goal.get("target_amount_rappen"))
+        if _span_years(goal) is not None:
+            continue  # P3-3: Zahlungsstrom = Zeitmarke, kein Wert fuer die Skala
         if target is not None and math.isfinite(target):
             in_horizon_targets.append(target)
     fan_max = max(max(fan["outer_hi"]), max(float(v) for v in p50))  # type: ignore[arg-type]
@@ -159,7 +161,7 @@ def _build_mc_paths_drawing(paths, goals, *, width_mm, height_mm, currency, numb
     # "CHF 12.25 Mio." nicht abgeschnitten wird.
     widest_tick = max(stringWidth(format_y_tick(v), FONT_SANS_TABULAR, 7) for v in y_tick_values)
     pad_left = max(17.5 * mm, widest_tick + 5 * mm)
-    rows = _goal_rows(classifications, goal_by_id, max_value, currency)
+    rows = _goal_rows(classifications, goal_by_id, max_value, currency, time_axis=time_axis)
     key_lines = _goal_key_lines(rows, width - pad_left - pad_right) if numbered else []
     pad_bottom += KEY_LINE_HEIGHT * max(0, len(key_lines) - 1)
     plot_w = width - pad_left - pad_right
@@ -225,6 +227,23 @@ def _build_mc_paths_drawing(paths, goals, *, width_mm, height_mm, currency, numb
         goal, t_index, target_amount, above_scale = row["goal"], row["t_index"], row["target"], row["above_scale"]
         marker_color = colors.HexColor(goal_status_fields(goal)["status_color"])
         x = x_for(int(t_index))
+        if row.get("span") is not None:
+            # P3-3 (CIO 31.12.): Zahlungsstrom als Zeitmarke von der ersten bis
+            # zur letzten Zahlung auf der Nulllinie -- keine Vermoegensschwelle.
+            x_first = x_for(int(row["span"][0]))
+            bar_h = 2.4 * mm
+            drawing.add(Rect(x_first - 1.2, plot_bottom, max(2.4, x - x_first + 2.4), bar_h,
+                             fillColor=marker_color, fillOpacity=0.45, strokeColor=marker_color, strokeWidth=0.6))
+            goal_line_xs.extend([x_first, x])
+            dot_boxes.append((x_first - 1.2, plot_bottom, x + 1.2, plot_bottom + bar_h))
+            y_label = plot_bottom + bar_h
+            if numbered:
+                pending_labels.append({"x": x_first, "y": y_label, "number": row["number"], "t_index": int(row["span"][0]),
+                                       "above_scale": False, "marker": len(dot_boxes) - 1})
+            elif row["label"]:
+                pending_labels.append({"x": x_first, "y": y_label, "text": row["label"], "above_scale": False,
+                                       "marker": len(dot_boxes) - 1})
+            continue
         any_above_scale = any_above_scale or above_scale
         y_target = y_for(min(max(float(target_amount), min_value), max_value))
         drawing.add(Line(
@@ -576,17 +595,55 @@ def segments_cross(a, b) -> bool:
     return d1 * d2 < 0 and d3 * d4 < 0
 
 
-def _goal_rows(classifications, goal_by_id, max_value: float, currency) -> list[dict]:
+def _span_years(goal: Any) -> list[int] | None:
+    """P3-3: erstes und letztes Zahlungsjahr eines Zahlungsstroms (Server-Feld
+    ``payment_span_years``), sonst None."""
+    span = goal.get("payment_span_years") if isinstance(goal, dict) else None
+    if not isinstance(span, (list, tuple)) or len(span) != 2:
+        return None
+    if any(isinstance(v, bool) or not isinstance(v, int) for v in span) or span[0] > span[1]:
+        return None
+    return [int(span[0]), int(span[1])]
+
+
+def goal_span_indices(goal: Any, time_axis) -> tuple[int, int] | None:
+    """Spalten der ersten und letzten Zahlung (Spalte t = Ende Kalenderjahr
+    Start-Jahr + t - 1, wie ``classify_goals``), auf den Horizont begrenzt;
+    None ausserhalb des Horizonts."""
+    span = _span_years(goal)
+    axis = list(time_axis or [])
+    if span is None or len(axis) < 2:
+        return None
+    try:
+        start = int(str(axis[0])[:4])
+    except ValueError:
+        return None
+    first, last = span[0] - start + 1, span[1] - start + 1
+    if last < 1 or first > len(axis) - 1:
+        return None
+    return max(1, first), min(len(axis) - 1, last)
+
+
+def _goal_rows(classifications, goal_by_id, max_value: float, currency, *, time_axis=None) -> list[dict]:
     """Die gezeichneten Ziele mit Name, Beschriftung, Schluesseltext und Nummer.
     H-338 N1: dieselbe Auswahl fuer Faecher und Schluessel; Nummern in der
-    Zeitfolge (dann Betrag), damit benachbarte Ziele benachbarte Nummern haben."""
+    Zeitfolge (dann Betrag), damit benachbarte Ziele benachbarte Nummern haben.
+    P3-3: ein Zahlungsstrom ist eine Zeitmarke (``span``), ohne Betrag."""
     rows: list[dict] = []
     for classification in classifications:
-        t_index = classification.get("t_index")
-        if t_index is None:
-            continue
         goal = goal_by_id.get(str(classification.get("goal_id") or ""))
         if not goal:
+            continue
+        if _span_years(goal) is not None:
+            span = goal_span_indices(goal, time_axis)
+            if span is None:
+                continue
+            name = str(goal.get("label") or goal.get("goal_id") or "").strip()
+            rows.append({"goal": goal, "t_index": span[1], "target": 0.0, "above_scale": False, "span": span,
+                         "label": _shorten(name, 30), "key": _shorten(name, 40) or FAN_KEY_UNNAMED_GOAL_TEXT})
+            continue
+        t_index = classification.get("t_index")
+        if t_index is None:
             continue
         target = _as_float(goal.get("target_amount_rappen"))
         if target is None:
@@ -602,7 +659,7 @@ def _goal_rows(classifications, goal_by_id, max_value: float, currency) -> list[
             key = _shorten(name, 40) or FAN_KEY_UNNAMED_GOAL_TEXT
         rows.append({"goal": goal, "t_index": int(t_index), "target": float(target), "above_scale": above_scale,
                      "label": label, "key": key})
-    order = sorted(range(len(rows)), key=lambda k: (rows[k]["t_index"], rows[k]["target"], k))
+    order = sorted(range(len(rows)), key=lambda k: ((rows[k].get("span") or (rows[k]["t_index"],))[0], rows[k]["target"], k))
     for number, k in enumerate(order, start=1):
         rows[k]["number"] = number
     return rows

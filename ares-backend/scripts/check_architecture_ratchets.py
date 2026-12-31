@@ -217,6 +217,10 @@ FAN_OUT_EXEMPT_LEAVES = frozenset(
      # reines Blatt (nur collections.abc) -- ohne neue Modulkanten der
      # Simulation.
      "core.bucket_apportionment",
+     # S-02 (CIO 31.12.2026): eine Deckungsregel nach Rang fuer Faecher,
+     # Solver und deterministische Analyse als reines Blatt (nur typing) --
+     # ohne Kante Simulation <-> Optimierer.
+     "core.priority_cover",
      # H-306 rest2 (Zusatzpunkt 6): EIN historischer Stresskatalog fuer
      # Backtest-/Depotcheck-Stress und Optimierer-Stresspanel als reines Blatt
      # (nur typing) -- ohne Kante Optimierer -> Backtest-Service.

@@ -98,6 +98,7 @@ from .objective import (
 from .priority_scope import (
     PRIORITY_SCOPE_POLICY_VERSION,
     PriorityScopeWealth,
+    rank_charges_on_paths,
     scope_wealth_for,
 )
 
@@ -297,15 +298,21 @@ def _group_due_by_column(goal: GoalLiability, liabilities: Sequence[GoalLiabilit
 
 def goal_shortfall_per_path(
     funding_paths: np.ndarray, goal: GoalLiability, liabilities: Sequence[GoalLiability],
+    *, scoped: PriorityScopeWealth | None = None,
 ) -> tuple[np.ndarray, int] | None:
     """(Fehlbetrag je Pfad in Rappen, Bezugsgroesse) oder None (kein Betrag).
 
     Vermoegensziel: Ziel minus Vermoegen bei Faelligkeit (>= 0). Einmal- und
-    wiederkehrende Ausgaben: je Faelligkeit der Teil der eigenen Rate, den der
-    Fehlbestand des Scope-Pfads nicht deckt; ein Fehlbestand trifft zuerst den
-    eigenen Rang und verteilt sich dort anteilig auf die gleichrangigen
-    Faelligkeiten. Bezugsgroesse: Zielbetrag bzw. Summe aller Zahlungen im
-    Horizont, nominal."""
+    wiederkehrende Ausgaben: Summe der ungedeckten Zahlungen, dieselbe Regel
+    wie Faecher und deterministische Analyse (``core.priority_cover``, S-02
+    CIO 31.12.): je Faelligkeit der Anteil am unbezahlten Betrag der
+    Ranggruppe -- Defizitzuwachs des Scope-Pfads (ein Defizit wird nicht
+    zweimal gezaehlt; vorher ``min(Defizit, Gruppe)`` je Jahr, ein Defizit aus
+    Jahr 2 zaehlte in Jahr 3 erneut) plus das, was fruehere Zahlungen des Rangs
+    einem hoeher priorisierten Ziel weggenommen haben; gleichrangig anteilig.
+    ``scoped``: Scope-Wrapper (Pflicht fuer Raenge unter einem hoeheren Rang);
+    ohne ihn gilt ``funding_paths`` als Scope-Pfad des obersten Rangs.
+    Bezugsgroesse: Zielbetrag bzw. Summe aller Zahlungen im Horizont, nominal."""
     paths = np.asarray(funding_paths, dtype=np.float64)
     n_cols = int(paths.shape[1]) if paths.ndim == 2 else 0
     if goal.target_kind == "wealth_at_t":
@@ -320,13 +327,16 @@ def goal_shortfall_per_path(
     shortfall = np.zeros(paths.shape[0], dtype=np.float64)
     own_path = list(goal.liability_path_rappen or ())
     group = _group_due_by_column(goal, liabilities)
+    rank = int(getattr(goal, "rank", 1) or 1)
+    charges = scoped.rank_charges(goal) if scoped is not None else rank_charges_on_paths(paths, None, rank, liabilities)
     reference = 0.0
     for column in due:
         own_due = float(own_path[int(column) - 1] or 0)
         group_due = max(own_due, float(group[int(column) - 1]))
         reference += own_due
-        deficit = np.maximum(0.0, -paths[:, int(column)])
-        shortfall += np.minimum(deficit, group_due) * (own_due / group_due)
+        charge = charges.get(int(column))
+        if charge is not None and group_due > 0:
+            shortfall += np.asarray(charge, dtype=np.float64) * (own_due / group_due)
     return shortfall, int(round(reference))
 
 
@@ -347,9 +357,9 @@ def weighted_shortfall_p25(shortfall: np.ndarray, weights_arr: np.ndarray | None
 
 def _goal_shortfall_fields(
     funding_paths: np.ndarray, goal: GoalLiability, liabilities: Sequence[GoalLiability],
-    weights_arr: np.ndarray | None, outside_horizon: bool,
+    weights_arr: np.ndarray | None, outside_horizon: bool, scoped: PriorityScopeWealth | None = None,
 ) -> dict:
-    per_path = None if outside_horizon else goal_shortfall_per_path(funding_paths, goal, liabilities)
+    per_path = None if outside_horizon else goal_shortfall_per_path(funding_paths, goal, liabilities, scoped=scoped)
     if per_path is None or not np.asarray(funding_paths).shape[0]:
         return {"shortfall_p25_rappen": None, "shortfall_reference_rappen": None,
                 "shortfall_policy_version": SHORTFALL_POLICY_VERSION}
@@ -457,7 +467,7 @@ def publish_goal_achievability(
             "failure_event_share": distribution[0]["share"] if distribution else None,
             "failure_event_distribution": distribution,
             "failure_event_policy_version": FAILURE_EVENT_POLICY_VERSION,
-            **_goal_shortfall_fields(funding_paths, goal, goal_liabilities, weights_arr, outside_horizon),
+            **_goal_shortfall_fields(funding_paths, goal, goal_liabilities, weights_arr, outside_horizon, scoped),
         })
 
         if outside_horizon or goal.target_kind == "maximize":

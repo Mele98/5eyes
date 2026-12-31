@@ -548,7 +548,21 @@ def _snapshot_goal_entry(row: Mapping[str, Any]) -> dict[str, Any]:
         "success_probability_ppm": _probability_ppm(row.get("success_probability")),
         "reference_kind": GOAL_SHORTFALL_REFERENCE_STREAM if stream else GOAL_SHORTFALL_REFERENCE_AMOUNT,
         "reference_rappen": _shortfall_value(row.get("shortfall_reference_rappen")),
+        # Offen-P2-1 (CIO 31.12.): Zielwert in heutiger Kaufkraft und bei
+        # Faelligkeit (``portfolio_engine_payload._goal_value_pair``).
+        "target_today_rappen": _shortfall_value(row.get("target_today_rappen")),
+        "target_due_rappen": _shortfall_value(row.get("target_due_rappen")),
+        # P3-3: Zeitmarke eines Zahlungsstroms (erstes, letztes Zahlungsjahr).
+        "payment_span_years": _span_years(row.get("payment_span_years")),
     }
+
+
+def _span_years(value: Any) -> list[int] | None:
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        return None
+    if any(isinstance(v, bool) or not isinstance(v, int) for v in value) or value[0] > value[1]:
+        return None
+    return [int(value[0]), int(value[1])]
 
 
 def build_goal_shortfall_snapshot(goal_analysis: Iterable[Mapping[str, Any]] | None, *, currency: str,
@@ -624,6 +638,9 @@ def goal_shortfall_entries(raw: Any) -> dict[str, dict[str, Any]]:
             if isinstance(goal.get("success_probability_ppm"), int) else None,
             "reference_kind": str(goal.get("reference_kind") or GOAL_SHORTFALL_REFERENCE_AMOUNT),
             "reference_rappen": _shortfall_value(goal.get("reference_rappen")),
+            "target_today_rappen": _shortfall_value(goal.get("target_today_rappen")),
+            "target_due_rappen": _shortfall_value(goal.get("target_due_rappen")),
+            "payment_span_years": _span_years(goal.get("payment_span_years")),
         }
     return out
 
@@ -705,9 +722,11 @@ def _as_of_label(as_of: Any) -> str:
     return "unbekannt"
 
 
-def goal_shortfall_note(entries: Iterable[Mapping[str, Any] | None]) -> str | None:
+def goal_shortfall_note(entries: Iterable[Mapping[str, Any] | None], *, target_column: bool = True) -> str | None:
     """Definition und Bezug des gespeicherten Fehlbetrags (ein Satz je Kanal);
-    None ohne Snapshot-Eintrag."""
+    None ohne Snapshot-Eintrag. ``target_column``: die Tabelle des Kanals hat
+    eine Spalte Zielwert (P3-5, CIO 31.12.: sonst kein Satz ueber den
+    Zielwert)."""
     entries = [item for item in entries or [] if isinstance(item, Mapping)]  # Generator nur einmal lesbar
     entry = entries[0] if entries else None
     if entry is None:
@@ -718,13 +737,13 @@ def goal_shortfall_note(entries: Iterable[Mapping[str, Any] | None]) -> str | No
         "der simulierten Verläufe mindestens erreicht wird. "
         f"Währung {entry.get('currency') or 'unbekannt'}, Stand {_as_of_label(entry.get('as_of'))}, "
         f"Bezugsgrösse {GOAL_SHORTFALL_VALUE_BASIS_LABEL}."
-        + _stream_reference_sentence(entries)
+        + _stream_reference_sentence(entries, target_column=target_column)
         + (f" Kostenbasis: {cost_text.rstrip('.')}." if cost_text else "")
         + f" Ein Ziel ohne Bewertung ist als «{GOAL_SHORTFALL_NOT_EVALUATED_TEXT}» ausgewiesen."
     )
 
 
-def _stream_reference_sentence(entries: Iterable[Mapping[str, Any] | None]) -> str:
+def _stream_reference_sentence(entries: Iterable[Mapping[str, Any] | None], *, target_column: bool = True) -> str:
     """H-310c (7.1): beim Zahlungsstrom ist der Fehlbetrag die Summe aller
     fehlenden Zahlungen (nominal), der Zielwert dagegen der Jahresbetrag --
     der Satz nennt die Bezugssumme je Strom."""
@@ -741,7 +760,7 @@ def _stream_reference_sentence(entries: Iterable[Mapping[str, Any] | None]) -> s
     )
     return (
         f" «{GOAL_SHORTFALL_STREAM_SUFFIX}»: beim Zahlungsstrom ist der Fehlbetrag die Summe aller "
-        "fehlenden Zahlungen, nominal; der Zielwert ist dort der Jahresbetrag."
+        "fehlenden Zahlungen, nominal" + ("; der Zielwert ist dort der Jahresbetrag." if target_column else ".")
         + (f" Summe aller Zahlungen im Simulationshorizont – {totals}." if totals else "")
     )
 

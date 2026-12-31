@@ -3335,3 +3335,27 @@ NAV_GAP_UNITS = {"daily": ("Bewertungstag", "Bewertungstage"), "weekly": ("Woche
                  "monthly": ("Monat", "Monate"), "quarterly": ("Quartal", "Quartale")}
 NAV_MODE_LABELS = {"create": "neue Reihe", "extend": "verlängern", "replace": "ersetzen",
                    "unchanged": "unverändert"}
+
+# Offen-P2-1 (CIO 31.12.2026): jedes Ziel zeigt BEIDE Werte, in jedem Kanal
+# gleich beschriftet -- zuerst heutige Kaufkraft, in Klammern der Betrag bei
+# Faelligkeit (mit der Teuerung der Kapitalmarktannahmen fortgeschrieben).
+# Eine Wertbasis je Spalte: die erste Zahl ist immer heutige Kaufkraft.
+GOAL_VALUE_TODAY_LABEL = "heutige Kaufkraft"
+GOAL_VALUE_DUE_LABEL = "bei Fälligkeit"
+GOAL_VALUE_COLUMN_NOTE = (
+    "Zielwert in heutiger Kaufkraft; in Klammern der Betrag bei Fälligkeit, mit der Teuerung der "
+    "Kapitalmarktannahmen fortgeschrieben (Zahlungsstrom: Jahresbetrag im Jahr der ersten Zahlung)."
+)
+
+
+def goal_value_text(today_text: str | None, due_text: str | None) -> str:
+    """«CHF 180'000 heutige Kaufkraft (CHF 196'820 bei Fälligkeit)»; die
+    Betraege formatiert der Kanal. Fehlt ein Wert, steht nur der andere mit
+    seiner Bezeichnung; ohne beide «—»."""
+    if today_text and due_text:
+        return f"{today_text} {GOAL_VALUE_TODAY_LABEL} ({due_text} {GOAL_VALUE_DUE_LABEL})"
+    if due_text:
+        return f"{due_text} {GOAL_VALUE_DUE_LABEL}"
+    if today_text:
+        return f"{today_text} {GOAL_VALUE_TODAY_LABEL}"
+    return "—"

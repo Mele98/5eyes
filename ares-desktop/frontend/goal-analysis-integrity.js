@@ -371,3 +371,29 @@ function applyProjectionYearAxis(chart,opts){
     };
   }
 }
+// P3-3 (CIO 31.12.): ein Zahlungsstrom ist im Faecher eine Zeitmarke von der
+// ersten bis zur letzten Zahlung (Server-Feld payment_span_years), ohne
+// Vermoegensschwelle -- wie Bericht-PDF und Reporting-App.
+function aaFanGoalSpan(g,labels){
+  var s=g&&g.payment_span_years;
+  if(!Array.isArray(s)||s.length!==2)return null;
+  var a=Number(s[0]),b=Number(s[1]),start=parseInt(String((labels||[])[0]||''),10),n=(labels||[]).length;
+  if(!isFinite(a)||!isFinite(b)||!isFinite(start)||a>b||n<2)return null;
+  var first=a-start+1,last=b-start+1;
+  if(last<1||first>n-1)return null;
+  return {first:Math.max(1,first),last:Math.min(n-1,last)};
+}
+function aaFanDrawGoalSpan(ctx,g,xs,area,tone,ink,dark){
+  var x1=xs.getPixelForValue(g.span.first),x2=xs.getPixelForValue(g.span.last);
+  if(!isFinite(x1)||!isFinite(x2))return;
+  var h=7,y=area.bottom-h;
+  ctx.globalAlpha=0.45;ctx.fillStyle=tone;ctx.fillRect(x1-2,y,Math.max(4,x2-x1+4),h);
+  ctx.globalAlpha=1;ctx.lineWidth=1;ctx.strokeStyle=tone;ctx.strokeRect(x1-2,y,Math.max(4,x2-x1+4),h);
+  var txt=fanGoalPillText(g.label,g.prob,g.estimate);
+  ctx.font='600 10px sans-serif';
+  var w=Math.ceil(ctx.measureText(txt).width)+14,ph=16,px=x1+w>area.right?x2-w:x1,cy=y-ph/2-3;
+  _aaFanRoundRect(ctx,px,cy-ph/2,w,ph,ph/2);
+  ctx.fillStyle=dark?'rgba(17,24,39,0.94)':'rgba(255,255,255,0.94)';ctx.fill();
+  ctx.strokeStyle=tone;ctx.stroke();
+  ctx.fillStyle=ink;ctx.textAlign='center';ctx.fillText(txt,px+w/2,cy);ctx.textAlign='left';
+}

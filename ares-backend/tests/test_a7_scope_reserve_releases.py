@@ -108,9 +108,15 @@ def test_expense_goal_does_not_receive_release_of_lower_ranked_goal():
     assert haus["success_rate_pct"] == 0, haus  # vorher 100 (1 Mio. - 900'000)
     assert haus["funded_ratio_p50"] == pytest.approx(800_000 / 900_000, abs=1e-4)  # vorher 1.1111
     assert haus["pessimistic_shortfall_rappen"] == 100_000_00  # vorher 0
-    # Das nachrangige Ziel liegt auf dem Plan-Scope (alle Freigaben): unveraendert.
     old = _run([_haus(), _b()], ledger=_ledger(), series_only=True)
-    assert _row(result, "b") == _row(old, "b")
+    # S-02 (CIO 31.12.): Rang 2 bekommt nur, was nach der Reservierung fuer
+    # Rang 1 bleibt. Mit Ledger gehoert die Tranche 200'000 «b»; haus braucht
+    # alle 800'000 investierten Franken (und mehr) -> b bezahlt 200'000 von
+    # 300'000, haus 800'000: zusammen 1 Mio. Ohne Ledger (nur Gesamtserie) ist
+    # die Reserve nicht gebunden: haus 900'000 voll, b der Rest 100'000.
+    assert _row(result, "b")["funded_ratio_p50"] == pytest.approx(200_000 / 300_000, abs=1e-4)
+    assert _row(old, "b")["funded_ratio_p50"] == pytest.approx(100_000 / 300_000, abs=1e-4)
+    assert _row(result, "b")["success_rate_pct"] == _row(old, "b")["success_rate_pct"] == 0
     assert _row(old, "haus")["success_rate_pct"] == 100  # Altverhalten (nur Gesamtserie bekannt)
     # IST hat keine Freigaben (1 Mio. ohne Reserve-Split): unveraendert.
     assert _row(result, "haus", "current_goal_summaries") == _row(old, "haus", "current_goal_summaries")

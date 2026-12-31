@@ -22,6 +22,7 @@ from core.goal_metric_contract import (
 )
 from services.pdf.components.header import _esc
 from core.presentation_rounding import format_amount_minor
+from core.customer_terms import GOAL_VALUE_COLUMN_NOTE, goal_value_text  # Offen-P2-1
 from services.pdf.styles import (
     HeadKeepingTable,  # H-325 N2
     COLOR_BORDER,
@@ -186,19 +187,26 @@ def make_goal_shortfall_section(rows: Iterable[Mapping]) -> list:
     rows = list(rows or [])
     if not rows:
         return []
-    table_rows = [["Rang", "Ziel", "Status", GOAL_SHORTFALL_LABEL]]
+    # Offen-P2-1 (CIO 31.12.): Zielwert in heutiger Kaufkraft und bei
+    # Faelligkeit aus demselben Snapshot -- nur wenn er die Werte traegt.
+    with_target = any(_target_pair(g.get("goal_shortfall")) != (None, None) for g in rows)
+    header = ["Rang", "Ziel", "Zielwert", "Status", GOAL_SHORTFALL_LABEL] if with_target else \
+        ["Rang", "Ziel", "Status", GOAL_SHORTFALL_LABEL]
+    table_rows = [header]
     for g in rows:
-        table_rows.append([
+        cells = [
             Paragraph(f'<b>RANG {int(g.get("rank", 0) or 0)}</b>', _para_compact()),
             Paragraph(_esc(str(g.get("label") or "—")), _para_compact()),
             Paragraph(_esc(goal_status_fields(g)["status_label"]), _para_compact()),
             Paragraph(_esc(goal_shortfall_cell_text(g.get("goal_shortfall"), _format_amount)), _para_compact()),
-        ])
+        ]
+        if with_target:
+            cells.insert(2, Paragraph(_esc(_target_text(g.get("goal_shortfall"))), _para_compact()))
+        table_rows.append(cells)
     page_width, _ = PAGE_SIZE
     table_width = page_width - 24 * mm
-    table = Table(table_rows, colWidths=[
-        table_width * 0.10, table_width * 0.40, table_width * 0.20, table_width * 0.30,
-    ])
+    shares = (0.08, 0.27, 0.27, 0.15, 0.23) if with_target else (0.10, 0.40, 0.20, 0.30)
+    table = Table(table_rows, colWidths=[table_width * share for share in shares])
     table.setStyle(TableStyle([
         ("FONTNAME", (0, 0), (-1, 0), FONT_BOLD),
         ("FONTSIZE", (0, 0), (-1, 0), FONT_SIZE_TABLE_HEADER),
@@ -216,10 +224,27 @@ def make_goal_shortfall_section(rows: Iterable[Mapping]) -> list:
         ("RIGHTPADDING", (0, 0), (-1, -1), 6),
     ]))
     out = [KeepTogether([_section_title("Anlageziele & Fehlbetrag"), table])]  # Titel nie allein am Seitenende
-    note = goal_shortfall_note(g.get("goal_shortfall") for g in rows)
+    # P3-5 (CIO 31.12.): der Satz «der Zielwert ist dort der Jahresbetrag» nur,
+    # wenn die Tabelle eine Spalte Zielwert hat.
+    note = goal_shortfall_note((g.get("goal_shortfall") for g in rows), target_column=with_target)
+    if note and with_target:
+        note = f"{note} {GOAL_VALUE_COLUMN_NOTE}"
     if note:
         out.append(Paragraph(f'<font color="#334155" size="8">{_esc(note)}</font>', _para_compact()))
     return out
+
+
+def _target_pair(entry) -> tuple:
+    if not isinstance(entry, Mapping):
+        return None, None
+    return entry.get("target_today_rappen"), entry.get("target_due_rappen")
+
+
+def _target_text(entry) -> str:
+    today, due = _target_pair(entry)
+    currency = str((entry or {}).get("currency") or "CHF") if isinstance(entry, Mapping) else "CHF"
+    return goal_value_text(None if today is None else _format_amount(today, currency),
+                           None if due is None else _format_amount(due, currency))
 
 
 def _format_amount(rappen: int, currency: str = "CHF") -> str:

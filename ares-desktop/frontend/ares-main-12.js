@@ -10023,12 +10023,11 @@ function aaFanGoalMarkers(result,labels){
   list.forEach(function(g){
     var target=Number(g&&g.target_amount_rappen||0);
     if(!(target>0)||!isFinite(target))return;
-    var yr=parseInt(String((g&&g.target_date)||'').slice(0,4),10);
-    if(!isFinite(yr))return;
-    var idx=lbl.indexOf(String(yr));
-    if(idx<0)return;
+    var span=typeof aaFanGoalSpan==="function"?aaFanGoalSpan(g,lbl):null,yr=parseInt(String((g&&g.target_date)||'').slice(0,4),10);
+    var idx=span?span.last:(isFinite(yr)?lbl.indexOf(String(yr)):-1);
+    if(idx<0||(!span&&g.payment_span_years))return;
     var pr=fanGoalProbability(achById[String(g.goal_id)]||null,g.path_success_rate_pct);
-    out.push({id:String(g.goal_id||g.label||idx),index:idx,valueK:target/100000,label:g.label||'Ziel',prob:pr?pr.pct:null,estimate:!!(pr&&pr.estimate),color:goalStatusView(g).tone});
+    out.push({id:String(g.goal_id||g.label||idx),index:idx,span:span,valueK:span?null:target/100000,label:g.label||'Ziel',prob:pr?pr.pct:null,estimate:!!(pr&&pr.estimate),color:goalStatusView(g).tone});
   });
   return out;
 }
@@ -10090,6 +10089,7 @@ function aaDrawFanAnnotations(chart){
   var goals=Array.isArray(chart.$fanGoals)?chart.$fanGoals:[];
   var yMax=Number(ys.max);
   goals.forEach(function(g){
+    if(g.span){aaFanDrawGoalSpan(ctx,g,xs,area,g.color||muted,ink,dark);return;}
     var x=xs.getPixelForValue(g.index);
     if(!isFinite(x))return;
     var above=isFinite(yMax)&&g.valueK>yMax;

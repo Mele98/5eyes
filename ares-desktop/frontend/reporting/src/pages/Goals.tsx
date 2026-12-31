@@ -198,6 +198,19 @@ const PLAN_SOLVENCY_NOTE = 'Anteil der simulierten Verläufe, in denen alle Ziel
 const SHORTFALL_LABEL = 'Fehlbetrag im ungünstigen Szenario (P25)';
 
 /** Gespeicherter Fehlbetrag: nicht bewertet nie 0, ohne Snapshot «nicht verfügbar». */
+/** Offen-P2-1: «CHF 180'000 heutige Kaufkraft (CHF 196'820 bei Fälligkeit)»,
+ * Spiegel von core/customer_terms.goal_value_text; Bezeichnungen vom Server. */
+function goalValueText(g: GoalEntry, currency: string | null): string {
+  const today = g.target_today_rappen != null ? formatChfRappen(g.target_today_rappen, { currency }) : null;
+  const due = g.target_due_rappen != null ? formatChfRappen(g.target_due_rappen, { currency }) : null;
+  const todayLabel = g.target_value_today_label ?? '';
+  const dueLabel = g.target_value_due_label ?? '';
+  if (today && due) return `${today} ${todayLabel} (${due} ${dueLabel})`;
+  if (due) return `${due} ${dueLabel}`;
+  if (today) return `${today} ${todayLabel}`;
+  return '—';
+}
+
 function shortfallText(entry: GoalEntry['goal_shortfall']): string {
   if (!entry) return 'nicht verfügbar';
   if (entry.evaluation_status !== 'evaluated' || entry.shortfall_p25_rappen == null || !entry.currency) {
@@ -324,13 +337,17 @@ function GoalRow({ g }: { g: GoalEntry }) {
       <td className="py-4 pr-4 text-right align-top font-mono text-ink">
         {/* PB-03: Renditeziel/Maximierung haben keinen Rappen-Zielwert (Backend 0)
             → "CHF 0" wäre irreführend; dann "—". */}
-        {g.target_amount_rappen
+        {/* Offen-P2-1 (CIO 31.12.): beide Werte mit den Server-Bezeichnungen
+            (core/customer_terms.goal_value_text), sonst wie bisher. */}
+        {g.target_today_rappen != null || g.target_due_rappen != null
+          ? goalValueText(g, currency)
+          : g.target_amount_rappen
           ? formatChfRappen(g.target_amount_rappen, { currency })
           : g.target_return_bps != null
             ? `${formatBpsAsPct(g.target_return_bps, { decimals: 2 })} p.a.` // H-318c: Zielrendite statt «—»
             : '—'}
         {/* H-311 WM-17: Wertbasis wie gerechnet (nominal/real). */}
-        {g.target_amount_rappen && g.target_value_mode === 'real' ? ' real' : ''}
+        {g.target_today_rappen == null && g.target_due_rappen == null && g.target_amount_rappen && g.target_value_mode === 'real' ? ' real' : ''}
       </td>
       <td className="py-4 pr-4 align-top">
         {legacy ? (

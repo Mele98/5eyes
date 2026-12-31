@@ -43,7 +43,7 @@ import {
   type FanEndKey,
 } from '@/lib/fanAnnotations';
 import { formatChfRappen, formatEndOfYear } from '@/lib/format';
-import { classifyGoals } from '@/lib/goalClassification';
+import { classifyGoals, goalSpanIndices } from '@/lib/goalClassification';
 
 interface MonteCarloPathsChartProps {
   paths: MonteCarloPaths;
@@ -156,8 +156,9 @@ export function MonteCarloPathsChart({
   const classifications = classifyGoals(goals, paths);
   // Legende nur fuer die tatsaechlich gezeigten M-3-Status (Wort/Farbe vom Server).
   const markerLegend = classifications
-    .filter((c) => c.t_index !== null)
-    .map((c) => goals.find((g) => g.goal_id === c.goal_id))
+    .map((c) => ({ c, g: goals.find((g) => g.goal_id === c.goal_id) }))
+    .filter(({ c, g }) => g !== undefined && (g.payment_span_years ? goalSpanIndices(g, time_axis) !== null : c.t_index !== null))
+    .map(({ g }) => g)
     .filter((g): g is GoalEntry => g !== undefined)
     .map(goalMarkerStatus)
     .filter((entry, i, all) => all.findIndex((e) => e.status === entry.status) === i);
@@ -168,7 +169,9 @@ export function MonteCarloPathsChart({
   const fanMax = Math.max(...fan.outerHi, ...p50);
   const goalTargetsInHorizon = classifications
     .filter((c) => c.t_index !== null)
-    .map((c) => goals.find((g) => g.goal_id === c.goal_id)?.target_amount_rappen)
+    .map((c) => goals.find((g) => g.goal_id === c.goal_id))
+    // P3-3: ein Zahlungsstrom ist eine Zeitmarke, kein Wert fuer die Skala.
+    .map((g) => (g && !g.payment_span_years ? g.target_amount_rappen : undefined))
     .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
   const { maxValue, step: yStep } = computeYScale(fanMax, goalTargetsInHorizon);
   const minValue = 0;
@@ -318,9 +321,54 @@ export function MonteCarloPathsChart({
 
         {/* Goal-Marker: vertikale Linie + Status-Punkt (bzw. Randmarker) */}
         {classifications.map((c) => {
-          if (c.t_index === null) return null;
           const goal = goals.find((g) => g.goal_id === c.goal_id);
           if (!goal) return null;
+          if (goal.payment_span_years) {
+            // P3-3 (CIO 31.12.): Zeitmarke von der ersten bis zur letzten
+            // Zahlung auf der Nulllinie, ohne Vermoegensschwelle.
+            const span = goalSpanIndices(goal, time_axis);
+            if (span === null) return null;
+            const { status, color } = goalMarkerStatus(goal);
+            const x1 = xFor(span.first);
+            const x2 = xFor(span.last);
+            const prob = goalProbability(goal);
+            const pillText = fanGoalPillText(goal.label || goal.goal_id, prob?.pct ?? null, prob?.estimate ?? false);
+            const pillW = Math.round(pillText.length * 5.6 + 14);
+            const yBar = HEIGHT - PADDING_BOTTOM - 7;
+            const pillX = x1 + pillW > WIDTH - PADDING_RIGHT ? x2 - pillW : x1;
+            return (
+              <g key={`goal-${c.goal_id}`} data-testid={`goal-marker-${c.goal_id}`} data-status={status} data-span="true">
+                <rect
+                  data-testid={`goal-marker-span-${c.goal_id}`}
+                  x={x1 - 2}
+                  y={yBar}
+                  width={Math.max(4, x2 - x1 + 4)}
+                  height={7}
+                  fill={color}
+                  fillOpacity={0.45}
+                  stroke={color}
+                  strokeWidth={1}
+                />
+                <g data-testid={`goal-marker-pill-${c.goal_id}`}>
+                  <rect x={pillX} y={yBar - 19} width={pillW} height={16} rx={8} fill="#ffffff" fillOpacity={0.94} stroke={color} strokeWidth={1} />
+                  <text
+                    x={pillX + pillW / 2}
+                    y={yBar - 11}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fontSize="10"
+                    fontFamily="ui-sans-serif, system-ui, sans-serif"
+                    fill={COLOR_INK}
+                    fontWeight={600}
+                    style={TABULAR_NUMS}
+                  >
+                    {pillText}
+                  </text>
+                </g>
+              </g>
+            );
+          }
+          if (c.t_index === null) return null;
           const x = xFor(c.t_index);
           const aboveScale = goal.target_amount_rappen > maxValue;
           const yTarget = yFor(Math.min(goal.target_amount_rappen, maxValue));

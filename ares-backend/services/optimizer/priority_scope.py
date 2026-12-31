@@ -66,6 +66,8 @@ from typing import Iterable, Mapping, Sequence
 
 import numpy as np
 
+from core.priority_cover import rank_group_charges
+
 from .goal_liabilities import GoalLiability
 from .retained_simulation_context import retained as _retained_context
 from .scenario_engine import simulate_wealth_paths
@@ -125,6 +127,47 @@ def _last_read_column(goal: GoalLiability, n_cols: int) -> int:
     if kind in ("return_rate", "maximize"):
         return max(1, min(int(goal.target_year_index or last), last))
     return last
+
+
+_EXPENSE_KINDS = ("cashflow_in_year", "outflow_stream")
+
+
+def _rank(goal: GoalLiability) -> int:
+    return int(getattr(goal, "rank", 1) or 1)
+
+
+def rank_due_by_column(rank: int, liabilities: Sequence[GoalLiability]) -> tuple[dict, dict]:
+    """(Faelligkeit der Ranggruppe, Faelligkeit aller hoeheren Raenge) je
+    Vermoegensspalte (Jahr ``i`` -> Spalte ``i + 1``)."""
+    group: dict[int, float] = {}
+    higher: dict[int, float] = {}
+    for other in liabilities:
+        if other.target_kind not in _EXPENSE_KINDS or _rank(other) > rank:
+            continue
+        target = group if _rank(other) == rank else higher
+        for index, amount in enumerate(other.liability_path_rappen or ()):
+            if float(amount or 0) > 0.0:
+                target[index + 1] = target.get(index + 1, 0.0) + float(amount)
+    return group, higher
+
+
+def rank_charges_on_paths(
+    le_paths, lt_paths, rank: int, liabilities: Sequence[GoalLiability], *, growth=None,
+) -> dict:
+    """S-02: ``core.priority_cover.rank_group_charges`` vektorisiert ueber die
+    Pfade. ``lt_paths`` None = oberster Rang; ``growth`` (Spalte x Pfad) =
+    Marktfaktor. Rueckgabe: Spalte -> Vektor."""
+    le = np.asarray(le_paths, dtype=np.float64)
+    group, higher = rank_due_by_column(rank, liabilities)
+    n_cols = int(le.shape[1]) if le.ndim == 2 else 0
+    group = {c: v for c, v in group.items() if c < n_cols}
+    higher = {c: v for c, v in higher.items() if c < n_cols}
+    charges = rank_group_charges(
+        le.T, None if lt_paths is None else np.asarray(lt_paths, dtype=np.float64).T, group, higher,
+        growth=growth, maximum=np.maximum, minimum=np.minimum, where=np.where,
+    )
+    zeros = np.zeros(le.shape[0], dtype=np.float64)
+    return {column: zeros + value for column, value in charges.items()}
 
 
 def _as_int_tuple(values: Iterable[int] | None) -> tuple[int, ...]:
@@ -462,6 +505,8 @@ class PriorityScopeWealth:
     _checked: set = field(default_factory=set, repr=False)
     # A-11: Scope-Pfad + Reservekonto je Scope-Schluessel (Vermoegensziele).
     _economic: dict = field(default_factory=dict, repr=False)
+    # S-02 (CIO 31.12.): Gruppenanlastung und Bewertungspfad je Rang.
+    _reserved: dict = field(default_factory=dict, repr=False)
     # True, solange ein aus ``simulate_wealth_paths`` festgehaltener Kontext
     # noch nicht gegen ``joint`` geprueft wurde (Pruefung lazy, beim ersten
     # abweichenden Scope).
@@ -532,10 +577,94 @@ class PriorityScopeWealth:
         """
         needed = 0
         for goal in self.liabilities:
-            if self._scope_key(goal) != key:
-                continue
-            needed = max(needed, _last_read_column(goal, n_cols))
+            if self._scope_key(goal) == key:
+                needed = max(needed, _last_read_column(goal, n_cols), self._reserved_last_column(goal, n_cols))
+            higher = self._higher_goal(goal) if goal.target_kind in _EXPENSE_KINDS else None
+            if higher is not None and self._scope_key(higher) == key:
+                # S-02: der hoehere Scope wird an den Faelligkeiten des Rangs gelesen.
+                needed = max(needed, self._reserved_last_column(goal, n_cols))
         return needed
+
+    def _reserved_last_column(self, goal: GoalLiability, n_cols: int) -> int:
+        """S-02: ein Ausgabenziel liest seinen Scope bis zur letzten Faelligkeit
+        aller Ziele mit Rang <= eigenem Rang (reservierte kuenftige Zahlungen)."""
+        if goal.target_kind not in _EXPENSE_KINDS:
+            return 0
+        rank = _rank(goal)
+        return max((_last_read_column(other, n_cols) for other in self.liabilities
+                    if other.target_kind in _EXPENSE_KINDS and _rank(other) <= rank), default=0)
+
+    def _higher_goal(self, goal: GoalLiability) -> GoalLiability | None:
+        """Ein Ziel des naechsthoeheren Rangs (sein Scope = Abfluesse aller
+        Raenge < eigenem Rang) oder None (oberster Rang)."""
+        rank = _rank(goal)
+        higher = [other for other in self.liabilities if _rank(other) < rank]
+        if not higher:
+            return None
+        top = max(_rank(other) for other in higher)
+        return min((other for other in higher if _rank(other) == top), key=lambda other: str(other.goal_id))
+
+    def rank_charges(self, goal: GoalLiability) -> dict:
+        """S-02 (CIO 31.12.): unbezahlter Gruppenbetrag je Faelligkeit des
+        Rangs von ``goal`` (Vektor ueber die Pfade), ``core.priority_cover``:
+        Rang r auf dem Pfad mit reservierten Zahlungen der Raenge 1..r-1."""
+        rank = _rank(goal)
+        hit = self._reserved.get(("charges", rank))
+        if hit is not None:
+            return hit
+        higher = self._higher_goal(goal)
+        charges = rank_charges_on_paths(
+            self.funding_paths(goal), None if higher is None else self.funding_paths(higher),
+            rank, self.liabilities, growth=None if higher is None else self._growth_columns(),
+        )
+        self._reserved[("charges", rank)] = charges
+        return charges
+
+    def _growth_columns(self) -> np.ndarray | None:
+        """Marktfaktor je Wertspalte und Pfad (Spalte u: u-1 -> u), derselbe wie
+        im Replay (``simulate_many``); None ohne Replay-Kontext (0 %)."""
+        replay = self.replay
+        if replay is None:
+            return None
+        factors = replay.portfolio_factors
+        if factors is None:
+            factors = np.einsum(
+                "phb,b->ph", np.asarray(replay.return_paths, dtype=np.float64),
+                np.asarray(replay.weights, dtype=np.float64).reshape(-1),
+            )
+        factors = np.asarray(factors, dtype=np.float64)
+        return np.concatenate([np.ones((1, factors.shape[0])), factors.T], axis=0)
+
+    def _reserved_paths(self, goal: GoalLiability) -> np.ndarray:
+        """Bewertungspfad eines Ausgabenziels (S-02, CIO 31.12.): an jeder
+        Faelligkeit der Ranggruppe ``-unbezahlter Gruppenbetrag``, wo etwas
+        unbezahlt bleibt, sonst ``max(0, Scope-Pfad)``; uebrige Spalten = der
+        Scope-Pfad. ``>= 0`` an allen eigenen Faelligkeiten <=> jede eigene
+        Zahlung gedeckt <=> Fehlbetrag 0 auf dem Pfad -- dieselbe Definition
+        wie Faecher und Fehlbetrag (``objective._goal_probability_core``
+        unveraendert). Ohne Aenderung: der Scope-Pfad selbst (identisch)."""
+        paths = self.funding_paths(goal)
+        rank = _rank(goal)
+        hit = self._reserved.get(("paths", rank))
+        if hit is not None:
+            return hit
+        out = None
+        base = np.asarray(paths, dtype=np.float64)
+        for column, charge in self.rank_charges(goal).items():
+            charge = np.asarray(charge, dtype=np.float64)
+            current = base[:, column]
+            evaluated = np.where(charge > 0.0, -charge, np.maximum(current, 0.0))
+            if np.array_equal(evaluated, current):
+                continue
+            if out is None:
+                out = np.array(base, dtype=np.float64, copy=True)
+            out[:, column] = evaluated
+        if out is None:
+            out = paths
+        else:
+            out.setflags(write=False)
+        self._reserved[("paths", rank)] = out
+        return out
 
     def _excluded_ids(self, rank: int) -> list[str]:
         return sorted({
@@ -564,6 +693,8 @@ class PriorityScopeWealth:
         des Scopes (wirtschaftlicher Gesamtwert, wie der Bericht); alle
         anderen Zielarten den Scope-Pfad allein.
         """
+        if goal.target_kind in _EXPENSE_KINDS:
+            return self._reserved_paths(goal)
         if goal.target_kind != "wealth_at_t":
             return self.funding_paths(goal)
         return self._with_reserve_account(self._scope_key(goal), goal)
@@ -660,6 +791,11 @@ class PriorityScopeWealth:
         )
         subset._cache = {key: value[index] for key, value in self._cache.items()}
         subset._economic = {key: value[index] for key, value in self._economic.items()}
+        subset._reserved = {
+            key: ({column: np.asarray(v)[index] if np.ndim(v) else v for column, v in value.items()}
+                  if isinstance(value, dict) else value[index])
+            for key, value in self._reserved.items()
+        }
         subset._keys = self._keys
         return subset
 

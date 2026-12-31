@@ -444,6 +444,13 @@ export interface GoalEntry {
   target_return_bps?: number | null;
   /** H-311 WM-17: Wertbasis des Zielbetrags (Goal.value_mode); fehlt = Altpayload. */
   target_value_mode?: 'nominal' | 'real' | null;
+  /** Offen-P2-1: Zielwert in heutiger Kaufkraft / bei Faelligkeit (Snapshot). */
+  target_today_rappen?: number | null;
+  target_due_rappen?: number | null;
+  target_value_today_label?: string;
+  target_value_due_label?: string;
+  /** P3-3: Zahlungsstrom = Zeitmarke [erstes, letztes Zahlungsjahr], sonst null. */
+  payment_span_years?: [number, number] | null;
   target_date: string;
   hardness: GoalHardness;
   /** Wahrscheinlichkeit in bps (8500 = 85%) */

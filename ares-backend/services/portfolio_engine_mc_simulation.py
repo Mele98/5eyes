@@ -108,6 +108,7 @@ from services.cashflow_timeline import (
     recurring_occurrence_series,
     required_calendar_buckets,
 )
+from core.priority_cover import rank_group_charges  # S-02 (CIO 31.12.)
 from services.goal_success_status import GOAL_EVALUATED, due_after_path_end, not_evaluated_summary  # H301-02 (#1142)
 from services.drawdown_refinement import (
     DRAWDOWN_REFINEMENT_MODEL_VERSION,
@@ -1178,6 +1179,15 @@ def build_deterministic_projection(
     # zb31: Spaltenachse der Pfade (Spalte t = Ende Kalenderjahr start_year+t-1),
     # als Attribut, nicht als Schluessel (kein Payload-/Hash-Feld).
     scope_projection.start_year, scope_projection.horizon_years = int(start_year), int(horizon_years)
+    # S-02: Marktfaktor der SOLL-Strategie (Probe ohne Cashflow, mit Kosten und
+    # Rebalancing wie der Pfad, ohne Steuer -- wie der Faktor der Pfadsimulation).
+    probe, _ = _simulate_bucket_path(
+        start_values=_target_bucket_values(1_000_000_000_00, targets), returns_by_asset=returns, vols_by_asset=vols,
+        cashflow_series_rappen=[0] * horizon_years, annual_cost_rate=fee_rate, **common, **target_mode,
+    )
+    scope_projection.growth = [[1.0]] + [
+        [probe[t] / probe[t - 1] if probe[t - 1] > 0 else 1.0] for t in range(1, len(probe))
+    ]
     inflation_series_bps = _inflation_path_series(cma, horizon_years, start_year)
     return {
         "horizon_years": horizon_years,
@@ -1220,6 +1230,9 @@ class DeterministicGoalScopeProjection(dict):
 
     start_year: int | None = None
     horizon_years: int | None = None
+    # S-02 (CIO 31.12.): Marktfaktor der SOLL-Strategie je Spalte (ein Pfad),
+    # fuer die Reservierung hoeher priorisierter Zahlungen; kein Schluessel.
+    growth: list[list[float]] | None = None
 
     def goal_column(self, goal, fallback: int) -> int:
         """Pfadspalte, an der ein DATIERTES Ziel (ohne wiederkehrenden Strom)
@@ -1272,11 +1285,16 @@ class DeterministicGoalScopeProjection(dict):
         die Zielanalyse den Pfad VOR der ersten Faelligkeit gegen einen
         Jahresbetrag. None ohne Faelligkeit im Pfad (Formel-Rueckfall)."""
         entry = self["plan"].get(str(getattr(goal, "id", "")))
-        if not _is_recurring_outflow_goal(goal) or not entry or not entry.get("due_columns"):
+        # S-02 (CIO 31.12.): jedes Ausgabenziel mit Faelligkeit im Pfad (ein
+        # Einmalziel ist ein Strom mit einer Rate) -- dieselbe Regel nach Rang
+        # wie Faecher und Solver; vorher bewertete die Zielanalyse ein
+        # Einmalziel mit der Reserve-Naeherung ohne vorrangige Ziele.
+        if not entry or not entry.get("due_columns") or not entry.get("own_by_column"):
             return None
         single = [[[int(value)] for value in series] for series in self["target_ex_reserve"]]
-        result = _goal_scope_success(entry, single)
-        return None if result is None else {**result, "column": int(entry["due_columns"][-1])}
+        result = _goal_scope_success(entry, single, growth=self.growth)
+        return None if result is None else {**result, "column": int(entry["due_columns"][-1]),
+                                            "first_column": int(entry["due_columns"][0])}
 
 
 def _monte_carlo_simulations(simulation_prefs: dict | None) -> int:
@@ -1624,13 +1642,24 @@ def _goal_scope_outflow_plan(
             scope_excluded.append(excluded)
         return scope_index[key]
 
-    for goal, rank, series in own:
-        scope = [0] * horizon
+    def _cumulative(rank: int, strict: bool) -> list[int]:
+        out = [0] * horizon
         for _sibling, sibling_rank, sibling_series in own:
-            if sibling_rank <= rank:
+            if sibling_rank < rank or (not strict and sibling_rank == rank):
                 for i, value in enumerate(sibling_series):
-                    scope[i] += value
-        scope_number = _index(scope, _excluded(rank))
+                    out[i] += value
+        return out
+
+    for _goal, rank, _series in own:  # Scope-Nummern in Eingabereihenfolge (wie bisher)
+        _index(_cumulative(rank, False), _excluded(rank))
+    for goal, rank, series in own:
+        scope_number = _index(_cumulative(rank, False), _excluded(rank))
+        # S-02 (CIO 31.12.): Scope des naechsthoeheren Rangs (S<r) und dessen
+        # Faelligkeiten -- Rang r wird auf dem Pfad mit reservierten Zahlungen
+        # der Raenge 1..r-1 bewertet (core.priority_cover).
+        higher_ranks = [other_rank for _other, other_rank, _series in own if other_rank < rank]
+        higher = _cumulative(rank, True)
+        higher_scope = _index(higher, _excluded(max(higher_ranks))) if higher_ranks else None
         rank_series = [0] * horizon
         rank_members: list[list[tuple[tuple, int]]] = [[] for _ in range(horizon)]
         for sibling, sibling_rank, sibling_series in own:
@@ -1651,6 +1680,9 @@ def _goal_scope_outflow_plan(
             # Spalte, stabil sortiert -- der Fehlbetrag wird EINMAL je Gruppe
             # ganzzahlig verteilt, nicht je Ziel einzeln abgerundet.
             "member_key": _rank_member_key(goal.id),
+            "higher_scope": higher_scope,
+            "group_due_by_column": {i + 1: value for i, value in enumerate(rank_series) if value > 0},
+            "higher_due_by_column": {i + 1: value for i, value in enumerate(higher) if value > 0},
             "rank_members_by_column": {
                 i + 1: tuple(sorted(rank_members[i])) for i, value in enumerate(series) if value > 0
             },
@@ -1824,8 +1856,14 @@ def _goal_scope_success(
     plan_entry: dict | None,
     scope_paths: list[list[list[int]]] | None,
     scope_reserve_balance: list[list[int]] | None = None,
+    *,
+    growth: list[list[float]] | None = None,
 ) -> dict | None:
     """Erfolg und Deckung eines Ausgabenziels auf seinem Scope-Pfad (K-01).
+
+    S-02 (CIO 31.12.): ``growth`` = Marktfaktor je Spalte und Pfad; eine
+    Kuerzung frueherer Zahlungen zugunsten hoeherer Raenge rechnet mit ihm
+    (``core.priority_cover``). Ohne: 0 % (G = 1).
 
     A-10: ``scope_reserve_balance`` = Reservekonto je Scope und Spalte, das im
     SOLL-Scope-Pfad als wirtschaftlicher Gesamtwert mitgefuehrt ist. Es gehoert
@@ -1837,7 +1875,10 @@ def _goal_scope_success(
     negatives Vorzeichen wieder gleichbedeutend mit einem Defizit
     (``_paid_on_time_rappen``).
 
-    ``success``: Anteil der Pfade, die an jeder eigenen Faelligkeit >= 0 sind.
+    ``success``: Anteil der Pfade, auf denen jede eigene Zahlung gedeckt ist
+    (S-02, CIO 31.12.: Fehlbetrag 0; vorher ">= 0 an jeder Faelligkeit" --
+    ein Pfad im Minus, dessen Defizit im Faelligkeitsjahr nicht wuchs, galt
+    als verfehlt, obwohl die Rate bezahlt war).
     ``paid_on_time``: je Pfad der bei Faelligkeit bezahlte Betrag
     (``_paid_on_time_rappen``), 0 .. eigener Gesamtbetrag. Deckungsgrad und
     Fehlbetrag lesen diese Groesse -- fuer Zahlungsstroeme UND Einmalziele
@@ -1846,23 +1887,95 @@ def _goal_scope_success(
     """
     if not plan_entry or scope_paths is None or not plan_entry["due_columns"]:
         return None
-    columns = scope_paths[plan_entry["scope"]]
-    balance = scope_reserve_balance[plan_entry["scope"]] if scope_reserve_balance else None
-    if balance and any(balance):
-        columns = [[value - int(balance[c]) for value in column] for c, column in enumerate(columns)]
+    columns = _scope_columns_ex_reserve(plan_entry["scope"], scope_paths, scope_reserve_balance)
+    higher_scope = plan_entry.get("higher_scope")
+    higher = None if higher_scope is None else _scope_columns_ex_reserve(higher_scope, scope_paths, scope_reserve_balance)
     due = plan_entry["due_columns"]
     samples = len(columns[due[-1]])
     if samples <= 0:
         return None
     own_total = int(plan_entry["own_total_rappen"])
-    reached = sum(1 for k in range(samples) if all(columns[c][k] >= 0 for c in due))
-    paid = [_paid_on_time_rappen(plan_entry, columns, k) for k in range(samples)]
+    reached = 0
+    paid: list[int] = []
+    for k in range(samples):
+        charges = _rank_charges_on_path(plan_entry, columns, higher, k, growth)
+        # Erfolg <=> jede eigene Zahlung gedeckt (keine Gruppenanlastung an einer
+        # eigenen Faelligkeit) <=> Fehlbetrag 0 auf dem Pfad (CIO 31.12.).
+        reached += int(not any(charges.get(c) for c in due))
+        paid.append(_paid_on_time_rappen(plan_entry, columns, k, charges))
     return {
         "success_rate_pct": int(round(reached / samples * 100)),
         "own_total_rappen": own_total,
         "paid_on_time_p25": _percentile(paid, 0.25),
         "paid_on_time_p50": _percentile(paid, 0.50),
     }
+
+
+def _scope_columns_ex_reserve(scope: int, scope_paths, scope_reserve_balance) -> list[list[int]]:
+    """A-10: Scope-Pfad ohne Reservekonto (je Spalte die Werte aller Pfade)."""
+    columns = scope_paths[scope]
+    balance = scope_reserve_balance[scope] if scope_reserve_balance else None
+    if balance and any(balance):
+        columns = [[value - int(balance[c]) for value in column] for c, column in enumerate(columns)]
+    return columns
+
+
+def _rank_charges_on_path(plan_entry: dict, columns, higher, k: int, growth=None) -> dict:
+    """S-02 (CIO 31.12.): unbezahlter Betrag der Ranggruppe je Faelligkeit auf
+    Pfad ``k`` -- Rang r auf dem Pfad mit reservierten Zahlungen der Raenge
+    1..r-1 (``core.priority_cover``, dieselbe Funktion wie im Solver)."""
+    group = plan_entry.get("group_due_by_column")
+    if group is None:  # Alt-Plan ohne Gruppenreihe: nur eigene Faelligkeiten
+        group = {c: int(plan_entry["rank_by_column"].get(c) or v) for c, v in plan_entry["own_by_column"].items()}
+    path = _ColumnView(columns, k)
+    use_growth = higher is not None and growth is not None and all(len(growth[c]) > k for c in range(1, len(growth)))
+    raw = rank_group_charges(
+        path, None if higher is None else _ColumnView(higher, k), group,
+        plan_entry.get("higher_due_by_column") or {},
+        growth=_GrowthView(growth, k) if use_growth else None,
+    )
+    # Rappen: eine mit Wachstum gerechnete Kuerzung kaufmaennisch gerundet,
+    # nie ueber die Gruppenfaelligkeit.
+    return {c: max(0, min(int(group[c]), int(math.floor(float(v) + 0.5)))) for c, v in raw.items()}
+
+
+class _GrowthView:
+    """Marktfaktor von Pfad ``k`` je Spalte (Spalte 0 ohne Faktor)."""
+
+    __slots__ = ("growth", "k")
+
+    def __init__(self, growth, k: int) -> None:
+        self.growth, self.k = growth, k
+
+    def __getitem__(self, column: int) -> float:
+        return float(self.growth[column][self.k])
+
+
+class _ColumnView:
+    """Pfad ``k`` eines spaltenweisen Scope-Pfads, je Spalte indizierbar."""
+
+    __slots__ = ("columns", "k")
+
+    def __init__(self, columns, k: int) -> None:
+        self.columns, self.k = columns, k
+
+    def __getitem__(self, column: int) -> int:
+        return int(self.columns[column][self.k])
+
+
+def _scope_goal_value_percentiles(goal, goal_scope: dict | None, column: int) -> tuple | None:
+    """P10/P25/P50/P90 des Vermoegens, das einem Ausgabenziel in ``column``
+    bereitsteht (A-8-Regel, siehe ``DeterministicGoalScopeProjection.value``)."""
+    entry = (goal_scope or {}).get("plan", {}).get(str(goal.id))
+    paths = (goal_scope or {}).get("paths")
+    if not entry or not entry.get("due_columns") or paths is None:
+        return None
+    columns = _scope_columns_ex_reserve(entry["scope"], paths, (goal_scope or {}).get("reserve_balance"))
+    if not 0 <= int(column) < len(columns) or not columns[int(column)]:
+        return None
+    own = sum(int(v) for c, v in (entry.get("own_by_column") or {}).items() if c <= int(column))
+    values = [int(value) + own for value in columns[int(column)]]
+    return tuple(_percentile(values, q) for q in (0.10, 0.25, 0.50, 0.90))
 
 
 def _rank_member_key(goal_id) -> tuple:
@@ -1903,29 +2016,29 @@ def _allocate_rank_unpaid_rappen(unpaid_rappen: int, members) -> dict:
     return shares
 
 
-def _paid_on_time_rappen(plan_entry: dict, columns: list[list[int]], k: int) -> int:
-    """C-H283-K01-01 (Codex): bei Faelligkeit bezahlter Betrag eines
-    Zahlungsstroms auf Pfad ``k``.
+def _paid_on_time_rappen(plan_entry: dict, columns: list[list[int]], k: int, charges: dict | None = None) -> int:
+    """C-H283-K01-01 (Codex) / S-02 (CIO 31.12.): bei Faelligkeit bezahlter
+    Betrag eines Ziels auf Pfad ``k``.
 
-    Ein Scope-Pfad hat ein Defizit erst, wenn alle Buckets leer sind
-    (``_apply_cashflow_to_bucket_values``); der Pfadwert ist dann negativ. Neu
-    unbezahlt ist in Spalte ``c`` nur der Zuwachs des Defizits gegenueber der
-    Vorspalte -- ein spaeterer Zufluss tilgt das Defizit, bezahlt aber keine
-    verpasste Rate rueckwirkend. Der Fehlbetrag trifft zuerst den eigenen Rang
-    (hoeher priorisierte Ziele im Scope gehen vor) und wird dort EINMAL je
+    Unbezahlt ist je eigener Faelligkeit der Anteil am unbezahlten
+    Gruppenbetrag (``core.priority_cover.rank_group_charges``: Defizitzuwachs
+    des eigenen Scope-Pfads plus das, was fruehere Zahlungen der Ranggruppe
+    einem hoeher priorisierten Ziel weggenommen haben). Er wird EINMAL je
     Ranggruppe, Faelligkeit und Pfad ganzzahlig auf die gleichrangigen
-    Faelligkeiten verteilt (S-02, ``_allocate_rank_unpaid_rappen``): die Summe
-    der Einzelzahlungen ist der tatsaechlich bezahlte Gruppenbetrag. Ergebnis
-    0 .. eigener Gesamtbetrag."""
+    Faelligkeiten verteilt (S-02 Codex H-284/H-287,
+    ``_allocate_rank_unpaid_rappen``): die Summe der Einzelzahlungen ist der
+    tatsaechlich bezahlte Gruppenbetrag. Ergebnis 0 .. eigener Gesamtbetrag."""
+    if charges is None:
+        if plan_entry.get("higher_scope") is not None:
+            raise ValueError("Rang mit hoeher priorisiertem Scope braucht die Gruppenanlastung (charges)")
+        charges = _rank_charges_on_path(plan_entry, columns, None, k)
     paid = 0
     own_key = plan_entry.get("member_key")
     members_by_column = plan_entry.get("rank_members_by_column") or {}
     for column, own_due in plan_entry["own_by_column"].items():
         own_due = int(own_due)
-        deficit_now = max(0, -int(columns[column][k]))
-        deficit_before = max(0, -int(columns[column - 1][k])) if column - 1 >= 0 else 0
-        new_unpaid = max(0, deficit_now - deficit_before)
-        if new_unpaid <= 0:
+        group_unpaid = int(charges.get(column) or 0)
+        if group_unpaid <= 0:
             paid += own_due
             continue
         members = members_by_column.get(column)
@@ -1936,7 +2049,7 @@ def _paid_on_time_rappen(plan_entry: dict, columns: list[list[int]], k: int) -> 
                 # eindeutig zuteilbar (keine stille Einzelabrundung mehr).
                 raise ValueError("rank_members_by_column fehlt fuer eine geteilte Ranggruppe")
             members = ((own_key, own_due),)
-        own_unpaid = _allocate_rank_unpaid_rappen(new_unpaid, members)[own_key]
+        own_unpaid = _allocate_rank_unpaid_rappen(group_unpaid, members)[own_key]
         paid += own_due - own_unpaid
     return paid
 
@@ -2060,6 +2173,7 @@ def _monte_carlo_goal_summary(
         (goal_scope or {}).get("plan", {}).get(str(goal.id)),
         (goal_scope or {}).get("paths"),
         (goal_scope or {}).get("reserve_balance"),
+        growth=(goal_scope or {}).get("growth"),
     )
     shortfall_p25 = None
     # 2026-07-24 (goals-1, Formel-Audit): siehe Kommentar an der Verzweigung
@@ -2337,6 +2451,13 @@ def _monte_carlo_goal_summary(
     basis_note = expense_goal_advisory_basis_note(goal)
     if basis_note:
         evaluation_note = " ".join(part for part in (evaluation_note, basis_note) if part)
+    if scope_result is not None:
+        # Offen-P2-2 (CIO 31.12.): «Medianvermoegen» eines Ausgabenziels = Pfad
+        # NACH den Abfluessen der vorrangigen Ziele wie A-8 deterministisch
+        # (``DeterministicGoalScopeProjection.value``): eigener Scope-Pfad ohne
+        # Reservekonto plus die eigenen bis zur Messspalte gebuchten Abfluesse.
+        # Vorher: Pfad OHNE jede Zielzahlung (bis 1 Mio. hoeher als A-8).
+        p10, p25, p50, p90 = _scope_goal_value_percentiles(goal, goal_scope, index) or (p10, p25, p50, p90)
     return {
         "goal_id": goal.id,
         "label": goal.label,
@@ -2712,6 +2833,10 @@ def _run_allocation_monte_carlo(
 
     current_by_year: list[list[int]] = [[] for _ in range(horizon_years + 1)]
     target_by_year: list[list[int]] = [[] for _ in range(horizon_years + 1)]
+    # S-02 (CIO 31.12.): Marktfaktor je Jahr und Pfad (Spalte u: u-1 -> u) fuer
+    # die Reservierung hoeher priorisierter Zahlungen (core.priority_cover).
+    target_growth_by_year: list[list[float]] = [[] for _ in range(horizon_years + 1)]
+    current_growth_by_year: list[list[float]] = [[] for _ in range(horizon_years + 1)]
     # F23: Total-Vermoegen-Pfade in MC parallel zu advisory. Liabilities werden
     # als initial deficit auf den IST-Total getragen; SOLL-Total bekommt sie
     # bereits beim Start abgezogen. Wenn total_summary fehlt, bleiben die Listen
@@ -3011,6 +3136,8 @@ def _run_allocation_monte_carlo(
             )
             target_twr_product *= target_factor
             current_twr_product *= current_factor
+            target_growth_by_year[year_index].append(float(target_factor))
+            current_growth_by_year[year_index].append(float(current_factor))
             # #AA-10: derselbe Markt-Faktor, aber als eigener Pfad verkettet
             # (statt nur zum Endprodukt) -- fuer den Peak-to-Trough-Drawdown
             # brauchen wir die Zwischenwerte pro Jahr, nicht nur das Ergebnis.
@@ -3256,7 +3383,8 @@ def _run_allocation_monte_carlo(
             policy=policy,
             goal_scope={"plan": goal_scope_plan, "paths": target_scope_by_year,
                         "total_paths": total_target_scope_by_year,
-                        "reserve_balance": scope_reserve_balance},  # A-10
+                        "reserve_balance": scope_reserve_balance,  # A-10
+                        "growth": target_growth_by_year},  # S-02
         )
         for goal in goals
     ]
@@ -3275,7 +3403,8 @@ def _run_allocation_monte_carlo(
             horizon_years=horizon_years,
             policy=policy,
             goal_scope={"plan": goal_scope_plan, "paths": current_scope_by_year,
-                        "total_paths": total_current_scope_by_year},
+                        "total_paths": total_current_scope_by_year,
+                        "growth": current_growth_by_year},  # S-02
         )
         for goal in goals
     ]

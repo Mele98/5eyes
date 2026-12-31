@@ -254,8 +254,11 @@ def test_stream_shortfall_is_the_sum_of_missing_payments_and_equal_rank_shares_i
     peer = _liability("b", "outflow_stream", path=[50.0, 50.0, 150.0])
     values, reference = goal_shortfall_per_path(paths, own, [own, peer])
     # Jahr 2: Defizit 30 von 100 Gruppenfaelligkeit -> eigener Anteil 15;
-    # Jahr 3: Defizit 100 von 200 -> eigener Anteil 25.
-    assert values.tolist() == [40.0] and reference == 150
+    # Jahr 3: NEUES Defizit 70 (100 - 30 aus Jahr 2) von 200 -> eigener Anteil
+    # 17.5. S-02 (CIO 31.12.): dieselbe Regel wie Faecher (Defizitzuwachs,
+    # C-H283-K01-01); vorher zaehlte das Defizit aus Jahr 2 in Jahr 3 noch
+    # einmal (25 statt 17.5, Fehlbetrag 40 > fehlende Zahlungen 32.5).
+    assert values.tolist() == [32.5] and reference == 150
 
 
 # ── 7.5 Kanal-Text, 7.1 Bezugsgroesse, 7.3 Bindung ──────────────────────────

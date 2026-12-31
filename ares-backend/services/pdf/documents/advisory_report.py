@@ -17,6 +17,8 @@ Risikoprofil, Building Blocks, Weiteres Vorgehen) folgen in U-P26 PR B-F.
 from __future__ import annotations
 
 from core.customer_terms import (
+    GOAL_VALUE_COLUMN_NOTE,  # Offen-P2-1
+    goal_value_text,
     longevity_horizon_lines,
     STRESS_RECOVERY_SHORT_LABEL,
     HYPO_NOTE_CONTINUED,
@@ -1660,7 +1662,9 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
         out.append(Paragraph(
             _escape(
                 (fan_value_basis_note(mc.get("amount_currency")) + " " if chart is not None else "")
-                + GOAL_VALUE_MODE_NOTE
+                + (GOAL_VALUE_COLUMN_NOTE if any(
+                    g.get("target_today_rappen") is not None or g.get("target_due_rappen") is not None
+                    for g in goals) else GOAL_VALUE_MODE_NOTE)
             ),
             _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
         ))
@@ -1960,6 +1964,12 @@ def _goal_target_cell(g: dict, currency: str) -> str:
     """Zielwert-Zelle. H-311 WM-17: Betrag ungebrochen, «real» darf umbrechen.
     H-318c: ein Renditeziel ohne Betrag zeigt seine Zielrendite («4.50 % p.a.»),
     nie «CHF 0»; ohne beides «—»."""
+    today, due = g.get("target_today_rappen"), g.get("target_due_rappen")
+    if today is not None or due is not None:
+        # Offen-P2-1 (CIO 31.12.): beide Werte, eine Wertbasis je Spalte.
+        def _amount(value):
+            return None if value is None else _nobreak(format_chf_rappen(value, currency=currency))
+        return goal_value_text(_amount(today), _amount(due))
     if not g.get("target_amount_rappen"):
         bps = g.get("target_return_bps")
         return _nobreak(f"{format_bps_as_pct(bps, decimals=2)} p.a.") if isinstance(bps, int) else "—"

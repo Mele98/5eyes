@@ -282,22 +282,31 @@ def _real_expense_value_rappen(goal, amount_rappen: int, inflation_series_bps) -
     Fail-closed: ohne Inflationspfad gibt es fuer ein reales Ziel KEINE Zahl --
     der Rohbetrag waere genau die stille Divergenz, die der Befund belegt.
     """
-    from services.optimizer.goal_liabilities import (
-        _calendar_bucket_index,
-        _inflate_at_year,
-        _is_real_value_mode,
-        _parse_iso,
-    )
-    from services.portfolio_engine import _norm_text
-    from services.valuation_clock import valuation_date
-
-    if not _is_real_value_mode(goal):
+    if str(getattr(goal, "value_mode", "nominal") or "nominal").strip().lower() != "real":
         return int(amount_rappen)
     if inflation_series_bps is None:
         raise RealGoalInflationMissingError(
             f"Ziel '{getattr(goal, 'label', '') or 'Ziel'}': reales Ausgabenziel "
             "ohne Inflationspfad -- Bewertung nicht moeglich."
         )
+    return int(round(int(amount_rappen) * _expense_due_inflation_factor(goal, inflation_series_bps)))
+
+
+def _expense_due_inflation_factor(goal, inflation_series_bps) -> float | None:
+    """Teuerungsfaktor heutige Kaufkraft -> Betrag bei (erster) Faelligkeit
+    eines Ausgabenziels; dieselbe Konvention wie ``_real_expense_value_rappen``
+    (Solver). None ohne Inflationspfad. Offen-P2-1: auch fuer nominale Ziele
+    (heutige Kaufkraft = Betrag / Faktor)."""
+    from services.optimizer.goal_liabilities import (
+        _calendar_bucket_index,
+        _cumulative_inflation_factor,
+        _parse_iso,
+    )
+    from services.portfolio_engine import _norm_text
+    from services.valuation_clock import valuation_date
+
+    if inflation_series_bps is None:
+        return None
     if _norm_text(goal.goal_type) in ("Wiederkehrende_Ausgabe", "Pensionsausgabe"):
         anchor = _parse_iso(goal.start_date) or _parse_iso(goal.target_date)
     else:
@@ -306,7 +315,7 @@ def _real_expense_value_rappen(goal, amount_rappen: int, inflation_series_bps) -
         bucket = _calendar_bucket_index(anchor, valuation_date().year)
     else:
         bucket = max(1, int(getattr(goal, "horizon_years", None) or 1))
-    return _inflate_at_year(int(amount_rappen), max(0, bucket - 1), list(inflation_series_bps))
+    return _cumulative_inflation_factor(max(0, bucket - 1), list(inflation_series_bps))
 
 
 def _goal_reserve_for_goal(goal: Goal, inflation_series_bps: list[int] | None = None) -> int:

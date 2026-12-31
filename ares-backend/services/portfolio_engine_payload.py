@@ -115,6 +115,7 @@ from core.goal_metric_contract import (
     m3_status_by_goal,
 )
 from core.risk_parameter_set import ParameterSetMissing
+from core.customer_terms import GOAL_VALUE_DUE_LABEL, GOAL_VALUE_TODAY_LABEL  # Offen-P2-1
 
 import json
 import logging
@@ -385,6 +386,46 @@ def _compute_goal_score(
     return int(round(max(0.0, min(100.0, raw))))
 
 
+def _inflation_factor_years(years: int, inflation_series_bps: list[int] | None) -> float | None:
+    """Kumulative CMA-Teuerung ueber ``years`` Jahre (letzter Wert
+    fortgeschrieben); None ohne Inflationspfad bei ``years > 0``."""
+    series = list(inflation_series_bps or [])
+    if not series:
+        return 1.0 if int(years or 0) <= 0 else None
+    factor = 1.0
+    for idx in range(max(0, int(years or 0))):
+        factor *= 1 + (int(series[idx] if idx < len(series) else series[-1]) / 10000)
+    return factor
+
+
+def _goal_value_pair(goal: Goal, goal_type: str, target_rappen: int, years: int,
+                     inflation_series_bps: list[int] | None,
+                     expense_factor: float | None = None) -> tuple[int | None, int | None]:
+    """Offen-P2-1 (CIO 31.12.): (heutige Kaufkraft, Betrag bei Faelligkeit) des
+    Zielwerts, beide in Rappen. Ausgabenziel: Betrag (Strom: Jahresbetrag) bei
+    der ersten Faelligkeit wie ``_real_expense_value_rappen``; Vermoegensziel:
+    Zielvermoegen im Zieljahr wie ``_goal_target_wealth_rappen``. Real erfasst
+    = heutige Kaufkraft ist die Eingabe; nominal erfasst = Betrag bei
+    Faelligkeit ist die Eingabe. Ohne Inflationspfad fehlt der andere Wert
+    (None). Rendite-/Maximierungsziele: (None, None). ``expense_factor``:
+    ``portfolio_engine_reserve._expense_due_inflation_factor`` des Ziels."""
+    real = str(getattr(goal, "value_mode", "nominal") or "nominal").strip().lower() == "real"
+    if goal_type in ("Kapitalerhalt", "Vermoegensziel"):
+        entered = max(1, int(goal.target_wealth_rappen or 0))
+        factor = _inflation_factor_years(years, inflation_series_bps)
+        due = _goal_target_wealth_rappen(goal, years, inflation_series_bps) if (real and factor) else entered
+    elif goal_type in ("Einmalige_Ausgabe", "Wiederkehrende_Ausgabe", "Pensionsausgabe"):
+        entered = (_annualize_goal_amount(goal) if goal_type != "Einmalige_Ausgabe"
+                   else int(goal.target_amount_rappen or 0))
+        factor = expense_factor
+        due = int(target_rappen)
+    else:
+        return None, None
+    if real:
+        return entered, (due if factor else None)
+    return (int(round(due / factor)) if factor else None), due
+
+
 def _inflate_real_goal_target_rappen(target_rappen: int, years: int, inflation_series_bps: list[int] | None) -> int:
     target = max(1, int(target_rappen or 0))
     factor = 1.0
@@ -616,6 +657,7 @@ def _build_goal_analysis(
         if scope_advisory is not None:
             projected_rappen = scope_advisory
         target_rappen = 0
+        expense_factor = None
         goal_type = _norm_text(goal.goal_type)
         hardness_key = _goal_hardness_key(goal)
         # B5: Score = alpha * success_rate_pct + (1-alpha) * funded_ratio_pct
@@ -684,13 +726,15 @@ def _build_goal_analysis(
         else:
             # GOAL-REAL-SPENDING-INFLATION-PARITY-001: reale Ziele in Nominalwerten
             # des Faelligkeitsjahres, wie Solver, Reserve und Haupt-MC.
-            from services.portfolio_engine_reserve import _real_expense_value_rappen
+            from services.portfolio_engine_reserve import _expense_due_inflation_factor, _real_expense_value_rappen
+
+            expense_factor = _expense_due_inflation_factor(goal, inflation_series_bps)
 
             target_rappen = _real_expense_value_rappen(goal, (
                 _annualize_goal_amount(goal) if goal_type in ("Wiederkehrende_Ausgabe", "Pensionsausgabe") else int(goal.target_amount_rappen or 0)
             ), inflation_series_bps)
             stream = scope_projection.stream_result(goal) if scope_projection is not None else None
-            if stream is not None:
+            if stream is not None:  # S-02: auch Einmalziele (ein Strom mit einer Rate)
                 # zielwk: Zahlungsstrom wie Faecher und Solver -- jede Zahlung
                 # bis zur letzten Faelligkeit, Deckung = bezahlt / Summe aller
                 # Zahlungen; Wert an der letzten Faelligkeit (vorher: Pfad vor
@@ -700,7 +744,9 @@ def _build_goal_analysis(
                 funded_ratio_pct = max(0, min(200, int(round(round(min(1.0, stream["paid_on_time_p50"] / stream_total), 4) * 100))))
                 projected_rappen = scope_projection.value(goal, stream["column"])
                 analysis.append(_goal_analysis_row(goal, years, target_rappen, projected_rappen, _compute_goal_score(
-                    success_rate_pct=stream["success_rate_pct"], funded_ratio_pct=funded_ratio_pct, hardness_key=hardness_key)))
+                    success_rate_pct=stream["success_rate_pct"], funded_ratio_pct=funded_ratio_pct, hardness_key=hardness_key),
+                    _goal_value_pair(goal, goal_type, target_rappen, years, inflation_series_bps, expense_factor),
+                    _payment_span_years(goal, goal_type, stream, scope_projection.start_year)))
                 continue
             # C5: zielbezogene Reserve statt globaler reserve_needed_rappen,
             # damit ein grosses Ziel kleinere Ziele nicht unbeabsichtigt
@@ -733,15 +779,41 @@ def _build_goal_analysis(
                 funded_ratio_pct=funded_ratio_pct,
                 hardness_key=hardness_key,
             )
-        analysis.append(_goal_analysis_row(goal, years, target_rappen, projected_rappen, score))
+        analysis.append(_goal_analysis_row(goal, years, target_rappen, projected_rappen, score, _goal_value_pair(
+            goal, goal_type, target_rappen, years, inflation_series_bps, expense_factor),
+            _payment_span_years(goal, goal_type, None, None)))
     return analysis
 
 
-def _goal_analysis_row(goal: Goal, years: int, target_rappen: int, projected_rappen: int, score) -> dict:
+def _payment_span_years(goal: Goal, goal_type: str, stream: dict | None, start_year: int | None) -> list[int] | None:
+    """P3-3 (CIO 31.12.): Zeitmarke eines Zahlungsstroms im Faecher -- Jahr der
+    ersten und der letzten Zahlung (Spalte c = Ende Kalenderjahr start_year+c-1),
+    keine Vermoegensschwelle. Nur Zahlungsstroeme; sonst None."""
+    if goal_type not in ("Wiederkehrende_Ausgabe", "Pensionsausgabe"):
+        return None
+    if stream is not None and start_year is not None and stream.get("first_column") is not None:
+        return [int(start_year) + int(stream["first_column"]) - 1, int(start_year) + int(stream["column"]) - 1]
+    first, last = str(goal.start_date or "")[:4], str(goal.target_date or "")[:4]
+    if not last.isdigit():
+        return None
+    return [int(first) if first.isdigit() else int(last), int(last)]
+
+
+def _goal_analysis_row(goal: Goal, years: int, target_rappen: int, projected_rappen: int, score,
+                       value_pair: tuple[int | None, int | None] = (None, None),
+                       payment_span_years: list[int] | None = None) -> dict:
     """Eine Zeile der deterministischen Zielanalyse. P5c / N-930-01: kein Status
     aus dem Punktschaetzer; den M-3-Status setzt
-    _merge_goal_analysis_with_monte_carlo bzw. apply_m3_goal_status."""
+    _merge_goal_analysis_with_monte_carlo bzw. apply_m3_goal_status.
+    Offen-P2-1: ``target_today_rappen`` / ``target_due_rappen`` (neue Felder,
+    ``target_amount_rappen`` unveraendert) mit den Bezeichnungen aus
+    ``core.customer_terms``."""
     return {
+        "payment_span_years": payment_span_years,  # P3-3: Zeitmarke statt Schwelle
+        "target_today_rappen": value_pair[0],
+        "target_due_rappen": value_pair[1],
+        "target_value_today_label": GOAL_VALUE_TODAY_LABEL,
+        "target_value_due_label": GOAL_VALUE_DUE_LABEL,
         "goal_id": goal.id,
         "label": goal.label,
         "goal_type": goal.goal_type,

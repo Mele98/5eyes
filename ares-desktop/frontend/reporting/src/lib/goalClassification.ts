@@ -141,3 +141,24 @@ function _parseYear(targetDate: string): number {
   const m = targetDate.match(/^(\d{4})/);
   return m ? Number.parseInt(m[1] ?? '0', 10) : NaN;
 }
+
+/**
+ * P3-3 (CIO 31.12.): Spalten der ersten und letzten Zahlung eines
+ * Zahlungsstroms (Server-Feld `payment_span_years`), auf den Horizont
+ * begrenzt; null ohne Strom oder ausserhalb. Spiegel von
+ * services/pdf/components/mc_paths_chart.goal_span_indices.
+ */
+export function goalSpanIndices(
+  goal: GoalEntry,
+  time_axis: string[],
+): { first: number; last: number } | null {
+  const span = goal.payment_span_years;
+  if (!Array.isArray(span) || span.length !== 2 || time_axis.length < 2) return null;
+  const [a, b] = span;
+  const start = Number.parseInt(String(time_axis[0] ?? ''), 10);
+  if (!Number.isInteger(a) || !Number.isInteger(b) || a > b || !Number.isFinite(start)) return null;
+  const first = a - start + 1;
+  const last = b - start + 1;
+  if (last < 1 || first > time_axis.length - 1) return null;
+  return { first: Math.max(1, first), last: Math.min(time_axis.length - 1, last) };
+}
