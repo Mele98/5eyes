@@ -394,6 +394,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/stress-model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Stress Model Status
+         * @description h357b (Codex C-H357-04): nur lesende Sicht auf die Modellreihe
+         *     Obligationen Schweiz im Stress -- Freigabestand (Gremium, Datum, Version,
+         *     Hash), Kalibrierung mit MAE und Bias und die Modellwerte; solange keine
+         *     Freigabe gilt, mit dem Vermerk «nicht freigegeben». Keine Schreibaktion:
+         *     die Freigabe ist ein versionierter Eintrag (config/stress_model_releases.json).
+         */
+        get: operations["get_stress_model_status_admin_stress_model_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/system/annual-returns": {
         parameters: {
             query?: never;
@@ -19803,6 +19827,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_stress_model_status_admin_stress_model_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };
