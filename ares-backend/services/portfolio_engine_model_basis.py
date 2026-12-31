@@ -423,6 +423,14 @@ def _build_allocation_model_basis(
                 _simulation_crisis_strength(simulation_prefs)
             ),
             "seed": int(monte_carlo.get("seed", 0) or 0),
+            # mcq (H-375 F4): Seed-, Ziehungs- und Kernversion und der
+            # Rechennachweis (SHA-256 der wirksamen Eingaben). Ein Lauf eines
+            # aelteren Schemas ist damit ``stale`` mit Grund statt nur
+            # "veraltet (seed)"; ein Altbestand ohne Feld zeigt den Grund ebenso.
+            "seed_scheme": monte_carlo.get("seed_scheme"),
+            "draw_scheme": monte_carlo.get("draw_scheme"),
+            "mc_model_version": monte_carlo.get("mc_model_version"),
+            "mc_calculation_digest": monte_carlo.get("calculation_digest"),
             "n_paths": int(monte_carlo.get("simulations", 0) or 0),
             "horizon_years": int(monte_carlo.get("horizon_years", 0) or 0),
             # A-4 (H-283 §3): mit Steuervertrag rechnet die Projektion

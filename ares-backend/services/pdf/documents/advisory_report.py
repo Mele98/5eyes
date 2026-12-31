@@ -826,7 +826,7 @@ def _report_depletion_note(payload: dict) -> str | None:
     if not isinstance(paths, dict) or paths.get("data_pending"):
         return None
     try:
-        return depletion_note(paths.get("time_axis"), paths.get("p50"))
+        return depletion_note(paths.get("time_axis"), paths.get("p50"), precision=paths.get("display_precision"))
     except (TypeError, ValueError):
         return None
 
@@ -1612,12 +1612,13 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
                 _escape(str(mc["horizon_note"])),
                 _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
             ))
-        if mc.get("depletion_note"):
-            # H-318c P1-3: Zeitpunkt «aufgebraucht» statt negativer Pfade.
-            out.append(Paragraph(
-                _escape(str(mc["depletion_note"])),
-                _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
-            ))
+        # H-318c P1-3: Zeitpunkt «aufgebraucht»; H-375: Genauigkeit, Neuberechnung.
+        for note_key in ("depletion_note", "version_note", "precision_note"):
+            if mc.get(note_key):
+                out.append(Paragraph(
+                    _escape(str(mc[note_key])),
+                    _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
+                ))
         out.extend(_longevity_flowables(longevity, styles, lines=merged))
         out.append(Spacer(1, 5 * mm))
     elif mc.get("data_pending"):

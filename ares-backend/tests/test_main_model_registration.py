@@ -508,7 +508,11 @@ GOLDEN_SORTED_TABLES_SHA256 = "c6bd25e5fcfea993dcdd595aa6b56de9b50d4aef775823d68
 # api/openapi.json = export_openapi.py ohne Drift, openapi.ts per check:api-types aktuell).
 # Vorher 6b56c63a...ad5c8 (int4c + #1176) bzw. 2046a669...b504 (#1184); nach #1184
 # 1f9c8ff9...1ab1, dazu #1186 (e287b851...c62a).
-GOLDEN_OPENAPI_SHA256 = "6e78710324264618cd1b17cd2fca6fcd635dc9b3393b9115e3863209970c8ff2"
+# H-375 (mcq): MonteCarloResponse + seed_scheme, draw_scheme, mc_model_version,
+# calculation_digest, display_precision (alle optional, Default None); kein Pfad,
+# kein bestehendes Feld geaendert (Feld-Diff api/openapi.json: 55 hinzugefuegte,
+# 0 entfernte Zeilen, export_openapi.py; openapi.ts per gen:api-types). Vorher 6e787103...8ff2.
+GOLDEN_OPENAPI_SHA256 = "d81532ccfd25004ad21011b7be5d45ed3662b7f0de557fd9e8460ec4ad0eb0aa"
 
 _PROBE = """
 import hashlib, json

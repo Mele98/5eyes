@@ -39,6 +39,8 @@ import numpy as np
 from sqlalchemy.orm import Session
 
 from models.mandates import Mandate
+from core.customer_terms import mc_fan_precision_text, mc_recalculated_text  # H-375 F4
+from core.mc_precision import display_series  # H-375 F1
 from core.depletion_display import fan_axis_tick_indices, fan_axis_year_labels, fan_depletion_note  # H-318c P1-3, Integrationsbefund 2, H-321
 from core.evidence import advisory_domain, domain_sha256_hex  # CCX-P3-FX
 from core.fee_agreement import forecast_cost_fields  # R-00c (H-307 Q2)
@@ -573,7 +575,11 @@ def report_fan_from_artifact(payload: Mapping[str, Any]) -> dict[str, Any]:
     monte_carlo = payload.get("monte_carlo") or {}
     reserve = int(payload.get("external_reserve_rappen") or 0)
     sockel = reserve_sockel_rappen(monte_carlo, reserve)
-    fan = {q: [v + sockel for v in _artifact_ints(monte_carlo.get(f"target_{q}_series_rappen"))] for q in _QUANTILE_KEYS}
+    # H-375 F1: Anzeige an die Praezision gebunden (gerundete Reihe wie die
+    # App, core/mc_precision.display_series); der Artefakt-Hash bleibt auf
+    # den ungerundeten Rechenwerten.
+    fan = {q: [v + sockel for v in display_series(monte_carlo, f"target_{q}_series_rappen")] for q in _QUANTILE_KEYS}
+    precision = monte_carlo.get("display_precision")
     labels = _artifact_ints(monte_carlo.get("year_labels"))
     return {
         "data_pending": False,
@@ -595,8 +601,35 @@ def report_fan_from_artifact(payload: Mapping[str, Any]) -> dict[str, Any]:
         **forecast_cost_fields(monte_carlo.get("cost_basis")),
         # H-318c P1-3: Zeitpunkt «aufgebraucht» (Median, P25, P10) als Text --
         # die Grafiken (PDF, Reporting, App) zeigen kein negatives Vermoegen.
-        "depletion_note": fan_depletion_note({"time_axis": [str(label) for label in labels], **fan}),
+        "depletion_note": fan_depletion_note(
+            {"time_axis": [str(label) for label in labels], **fan, "display_precision": precision}
+        ),
+        "display_precision": precision,
+        **report_precision_notes(payload),
     }
+
+
+# Schluessel der Reporting-Basis, deren Abweichung eine Neuberechnung mit
+# anderem Rechenkern bzw. anderen Eingaben bedeutet (H-375 F4).
+_RECALC_KEYS = frozenset({"seed", "seed_scheme", "draw_scheme", "mc_model_version", "mc_calculation_digest", "n_paths"})
+
+
+def report_precision_notes(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """H-375 F4: Genauigkeit und Rechennachweis unter dem Faecher; nach einem
+    Versionswechsel (gespeicherte Basis ``stale`` in einem MC-Schluessel) der
+    Hinweis, dass die Zahlen eine neue Berechnung sind."""
+    monte_carlo = payload.get("monte_carlo") or {}
+    precision = monte_carlo.get("display_precision") or {}
+    digest = str(monte_carlo.get("calculation_digest") or "")
+    note = (
+        mc_fan_precision_text(int(monte_carlo.get("simulations") or 0), str(precision.get("probability_band_pp")),
+                              digest.split(":", 1)[-1][:12])
+        if precision and digest else None
+    )
+    replay = payload.get("reporting_model_basis_replay") or {}
+    stale = replay.get("status") == "stale" and bool(_RECALC_KEYS & set(replay.get("divergent_keys") or ()))
+    version = str(monte_carlo.get("mc_model_version") or "")
+    return {"precision_note": note, "version_note": mc_recalculated_text(version) if stale and version else None}
 
 
 def report_tax_disclosure(monte_carlo: Mapping[str, Any]) -> dict[str, str]:

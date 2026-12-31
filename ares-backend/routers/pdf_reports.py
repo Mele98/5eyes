@@ -144,6 +144,7 @@ from services.recommendation_run_resolver import (
     resolve_current_recommendation_run,
 )
 from services.house_matrix_benchmark import resolve_house_matrix_reference
+from core.mc_precision import display_series  # H-375 F1
 from services.pdf.base import (
     depletion_note,
     optimization_disclosure_state,
@@ -1338,7 +1339,7 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
                 series = mc.get(series_key)
                 if not isinstance(series, list) or not series:
                     return None
-                value = int(series[-1] or 0)
+                value = display_series(mc, series_key)[-1]  # H-375 F1: Anzeige an die Praezision
                 if add_reserve and value:
                     value += reserve_rappen
                 return value
@@ -1350,8 +1351,11 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
             current_p90_end_rappen = _last("current_p90_series_rappen")
             current_p10_end_rappen = _last("current_p10_series_rappen")
             # E2E2-03: Verzehr im mittleren Verlauf -> Kennzahlen nicht aussagekraeftig.
-            target_depletion_note = strategy_target_depletion_note(_mc_labels, mc.get("target_p50_series_rappen"), reserve_rappen)
-            current_depletion_note = depletion_note(_mc_labels, mc.get("current_p50_series_rappen"))
+            _precision = mc.get("display_precision")
+            target_depletion_note = strategy_target_depletion_note(
+                _mc_labels, display_series(mc, "target_p50_series_rappen"), reserve_rappen, _precision)
+            current_depletion_note = depletion_note(
+                _mc_labels, display_series(mc, "current_p50_series_rappen"), precision=_precision, scope="current")
         except (TypeError, ValueError) as exc:
             logger.warning(
                 "PDF MC-metrics parse failed for mandate %s: %s",
@@ -1683,14 +1687,14 @@ def _assert_client_pdf_output_unchanged(db: Session, mandate: Mandate, current_u
     _assert_client_pdf_product_data(db, mandate, current_user, request=request)
 
 
-def strategy_target_depletion_note(year_labels, series, reserve_rappen: int) -> str | None:
+def strategy_target_depletion_note(year_labels, series, reserve_rappen: int, precision=None) -> str | None:
     """H-330 R4: Verzehr der SOLL-Strategie wie ihre Endwerte (Altlauf: plus
     externe Reserve, ``reserve_rappen``; neue Laeufe tragen das Reservekonto
     im Pfad, dann 0 und gleich wie Faecher und App). Nennt die Reserve ein
     anderes Jahr als der Pfad ohne sie, steht «einschliesslich externer
     Reserve» dabei -- nie stillschweigend ein anderes Jahr als im Faecher."""
-    note = depletion_note(year_labels, series, reserve_rappen)
-    if note and reserve_rappen and note != depletion_note(year_labels, series):
+    note = depletion_note(year_labels, series, reserve_rappen, precision=precision)
+    if note and reserve_rappen and note != depletion_note(year_labels, series, precision=precision):
         return note + DEPLETION_WITH_RESERVE_SUFFIX
     return note
 

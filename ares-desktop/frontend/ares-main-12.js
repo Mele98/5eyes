@@ -7726,7 +7726,7 @@ function buildDefaultAllocationPreferences(){
     limits:{singlePosition:'',singleIssuer:'',minReserve:'',maxIlliquid:''},
     geo:{chFocus:false,noEm:false,hedgingRequired:false,chfOnly:false,noUsd:false},
     bands:{},
-    simulation:{stressMultiplier:'1.0',rebalanceMode:'bands',monteCarloRuns:'750'},
+    simulation:{stressMultiplier:'1.0',rebalanceMode:'bands',monteCarloRuns:'20000'},
     assetClasses:{
       equitiesGeo:'Schweiz Fokus',
       equitiesLargeCap:true,
@@ -8488,7 +8488,7 @@ function renderAllocationPreferenceSummary(prefs){
     'Simulation: '
       +(prefs.simulation&&prefs.simulation.rebalanceMode==='calendar'?'jährlich':(prefs.simulation&&prefs.simulation.rebalanceMode==='none'?'ohne Rebalancing':'bei Bandbruch'))
       +' / Stress '+String((prefs.simulation&&prefs.simulation.stressMultiplier)||'1.0')+'x'
-      +' / '+String((prefs.simulation&&prefs.simulation.monteCarloRuns)||'750')+' simulierte Verläufe'
+      +' / '+String((prefs.simulation&&prefs.simulation.monteCarloRuns)||'20000')+' simulierte Verläufe'
   ];
   var restrictions=[];
   if(prefs.policy.esg&&prefs.policy.esg!=='none')restrictions.push('✓ '+(esgLabels[prefs.policy.esg]||'ESG-Integration'));
@@ -8563,7 +8563,7 @@ function collectAllocationPreferencesFromUI(){
     simulation:{
       stressMultiplier:getInputValue('aa-sim-stress')||'1.0',
       rebalanceMode:getInputValue('aa-sim-rebalance')||'bands',
-      monteCarloRuns:getInputValue('aa-sim-mc-runs')||'750',
+      monteCarloRuns:getInputValue('aa-sim-mc-runs')||'20000',
     },
     assetClasses:{
       equitiesGeo:getRadioValue('aa-equities-geo','Schweiz Fokus'),
@@ -9564,15 +9564,15 @@ function simulationPayload(result){
   return result&&result.simulation&&Array.isArray(result.simulation.target_mix_series_rappen)?result.simulation:null;
 }
 function monteCarloPayload(result){
-  return result&&result.monte_carlo&&Array.isArray(result.monte_carlo.target_p50_series_rappen)?result.monte_carlo:null;
+  return result&&result.monte_carlo&&Array.isArray(result.monte_carlo.target_p50_series_rappen)?AresRounding.mcDisplayView(result.monte_carlo):null; // H-375: Anzeige gerundet
 }
 function liveRebalancingPayload(result){
   return result&&result.live_rebalancing&&Array.isArray(result.live_rebalancing.bucket_drifts)?result.live_rebalancing:null;
 }
 function simulationSeriesK(series){
-  return (Array.isArray(series)?series:[]).map(function(value){
+  return AresRounding.keepDepletion(series,(Array.isArray(series)?series:[]).map(function(value){
     return Math.round(Number(value||0)/100000);
-  });
+  }));
 }
 function simulationTerminalRappen(result,key,fallbackYears){
   var sim=simulationPayload(result);

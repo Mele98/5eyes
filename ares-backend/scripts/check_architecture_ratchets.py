@@ -198,6 +198,9 @@ FAN_OUT_EXEMPT_LEAVES = frozenset(
      # Zielkennzahl (M-3) als reine Blaetter -- eine Quelle fuer Engine,
      # Optimierer, Siegel und Kanaele ohne neue Modulkanten.
      "core.risk_parameter_set", "core.goal_metric_contract",
+     # H-375 (mcq): Anzeige-Praezision der Simulation (Rundungsstufe >= 2 SE,
+     # Wilson-Aufbrauchjahr) als reines Blatt, nur ``typing``.
+     "core.mc_precision",
      # K3 (H-189): eine Regel fuer Bestand ausserhalb der Empfehlung
      # (Depotcheck, Depot-Snapshot, Handelsliste, Erfassung).
      "core.external_holdings_rule",

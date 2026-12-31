@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 
 MODULE = Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend" / "advisor-guidance.js"
+ROUNDING = MODULE.with_name("presentation-rounding.js")
 
 HARNESS = r"""
 var EL={};
@@ -33,7 +34,8 @@ function simulationPayload(r){return r&&r.simulation||null;}
 def _run(script: str):
     if shutil.which("node") is None:
         pytest.skip("node binary not available")
-    code = HARNESS + MODULE.read_text(encoding="utf-8") + "\nvar F=window;\nconsole.log(JSON.stringify((function(){" + script + "})()));"
+    # H-375: die App laedt presentation-rounding.js (AresRounding) vor advisor-guidance.js.
+    code = HARNESS + ROUNDING.read_text(encoding="utf-8") + MODULE.read_text(encoding="utf-8") + "\nvar F=window;\nconsole.log(JSON.stringify((function(){" + script + "})()));"
     with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as fh:
         fh.write(code)
         path = fh.name

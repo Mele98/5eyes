@@ -396,6 +396,61 @@
       default: throw new Error('unbekannte Golden-Funktion ' + fn);
     }
   }
+
+  // H-375 F1 (mcq): Anzeige an die Praezision der Simulation (Policy
+  // ares-mc-precision/1, Python core/mc_precision.py, Golden
+  // core/mc_precision_golden.json). Rechenwerte bleiben ungerundet.
+  function roundToStepMinor(value, step) {
+    var v = Number(value || 0), s = Number(step || 0);
+    if (!(s > 1)) return v;
+    var sign = v < 0 ? -1 : 1;
+    return sign * Math.floor((Math.abs(v) * 2 + s) / (2 * s)) * s;
+  }
+  var MC_SERIES = /^(target|current|total_target|total_current)_p(\d+)_series_rappen$/;
+  var mcViews = typeof WeakMap === 'function' ? new WeakMap() : null;
+  // Faecher-Reihen gerundet; jede Reihe traegt ihren Aufbrauch-Eintrag
+  // (aresDepletion: Spalte und nicht sicher unterscheidbare Nachbarspalte).
+  function mcDisplayView(mc) {
+    var prec = mc && mc.display_precision;
+    if (!prec) return mc;
+    if (mcViews && mcViews.has(mc)) return mcViews.get(mc);
+    var out = {};
+    Object.keys(mc).forEach(function (key) {
+      var m = MC_SERIES.exec(key), v = mc[key];
+      if (!m || !Array.isArray(v)) { out[key] = v; return; }
+      var steps = (prec[m[1] + '_fan_steps_rappen'] || {})['p' + m[2]] || [];
+      var rounded = v.map(function (x, c) { return roundToStepMinor(x, steps[c] || 0); });
+      var dep = (prec[m[1] + '_depletion_columns'] || {})['p' + m[2]] || null;
+      Object.defineProperty(rounded, 'aresDepletion', { value: dep, enumerable: false });
+      out[key] = rounded;
+    });
+    if (mcViews) mcViews.set(mc, out);
+    return out;
+  }
+  function keepDepletion(from, to) {
+    if (from && from.aresDepletion && Array.isArray(to)) Object.defineProperty(to, 'aresDepletion', { value: from.aresDepletion, enumerable: false });
+    return to;
+  }
+  // Erste Spalte strikt unter null, Jahr wie die Faecher-Achse (Spalte c =
+  // Ende Jahr label[c]-1); «2051/2052», wenn die Simulation das Jahr nicht
+  // sicher vom Nachbarjahr unterscheidet.
+  function mcDepletionYear(labels, series) {
+    var axis = function (i) { var y = labels && labels[i] != null ? String(labels[i]).slice(0, 4) : null; return y && i ? String(y - 1) : y; };
+    for (var i = 0; i < (series || []).length; i++) {
+      if (Number(series[i]) < 0) {
+        var dep = series.aresDepletion, year = axis(i);
+        if (year && dep && dep.column === i && dep.alt != null) {
+          var other = axis(dep.alt);
+          if (other && other !== year) return [year, other].sort().join('/');
+        }
+        return year;
+      }
+    }
+    return null;
+  }
+  function mcDepletionWhen(year) {
+    return String(year).indexOf('/') > 0 ? 'um ' + year : 'bis Ende ' + year;
+  }
   return {
     POLICY_VERSION: POLICY_VERSION,
     NO_VALUE: NO_VALUE,
@@ -428,6 +483,11 @@
     istSollText: istSollText,
     subPctMap: subPctMap,
     presentationArtifact: presentationArtifact,
+    roundToStepMinor: roundToStepMinor,
+    mcDisplayView: mcDisplayView,
+    keepDepletion: keepDepletion,
+    mcDepletionYear: mcDepletionYear,
+    mcDepletionWhen: mcDepletionWhen,
     runCase: runCase
   };
 });

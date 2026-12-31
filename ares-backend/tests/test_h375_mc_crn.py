@@ -158,3 +158,86 @@ def test_mortality_sampler_without_seed_is_reproducible_and_content_bound():
     explicit = sample_age_at_death(n_paths=500, current_age=65, sex="M", table=BFS_PERIOD_TABLE, seed=42)
     assert np.array_equal(explicit, sample_age_at_death(
         n_paths=500, current_age=65, sex="M", table=BFS_PERIOD_TABLE, seed=42))
+
+
+def test_draws_depend_only_on_the_random_space(monkeypatch):
+    """Der Zufallsverbrauch je Pfad ist fuer jede Strategie gleich: eine
+    Ziehung (Pfade x Jahre x Klassen) aus dem Seed, nichts danach."""
+    calls = []
+    real = sim.draw_standard_normals
+
+    def spy(*args):
+        calls.append(args)
+        return real(*args)
+
+    monkeypatch.setattr(sim, "draw_standard_normals", spy)
+    _run()
+    _run(targets=dict(TARGETS, equities=6000, bonds=2000), prefs={"rebalanceMode": "calendar", "stressMultiplier": "1.3"})
+    assert len(calls) == 2 and calls[0] == calls[1]
+    assert calls[0][1:] == (250, YEARS, len(BUCKET_FIELDS))
+
+
+# ---- C-H376-01 Pkt. 1: Korrelation nur ueber die Rechnung, nie ueber den Wuerfel ----
+
+def _matrix(off: float, one=1.0):
+    return [[one if i == j else off for j in range(5)] for i in range(5)]
+
+
+def test_correlation_spellings_give_identical_results():
+    """``json.dumps`` gegen kompakte Form, 1 gegen 1.0: gleicher Seed, gleiche
+    Zahlen, gleicher Rechennachweis (gleicher Inhalt)."""
+    base = _run(cma=_cma(correlation_matrix_json=json.dumps(_matrix(0.3))))
+    compact = _run(cma=_cma(correlation_matrix_json=json.dumps(_matrix(0.3), separators=(",", ":"))))
+    integer_one = _run(cma=_cma(correlation_matrix_json=json.dumps(_matrix(0.3, one=1))))
+    for other in (compact, integer_one):
+        assert other["seed"] == base["seed"]
+        assert other["target_p50_series_rappen"] == base["target_p50_series_rappen"]
+        assert other["target_depletion_probability_pct"] == base["target_depletion_probability_pct"]
+        assert other["calculation_digest"] == base["calculation_digest"]
+
+
+def test_implicit_default_equals_identical_explicit_matrix():
+    from services.portfolio_engine import _DEFAULT_CORRELATION_MATRIX
+
+    implicit = _run(cma=_cma(correlation_matrix_json=""))
+    explicit = _run(cma=_cma(correlation_matrix_json=json.dumps([list(row) for row in _DEFAULT_CORRELATION_MATRIX])))
+    assert explicit["seed"] == implicit["seed"]
+    assert explicit["target_p50_series_rappen"] == implicit["target_p50_series_rappen"]
+    assert explicit["calculation_digest"] == implicit["calculation_digest"]
+
+
+def test_changed_correlation_moves_numbers_through_the_calculation_only():
+    """Eine echt geaenderte Korrelation: gleicher Seed (gleiche Wuerfel),
+    andere Zahlen und anderer Rechennachweis -- die Aenderung wirkt nur ueber
+    den Cholesky-Faktor."""
+    low = _run(cma=_cma(correlation_matrix_json=json.dumps(_matrix(0.10))))
+    high = _run(cma=_cma(correlation_matrix_json=json.dumps(_matrix(0.60))))
+    assert low["seed"] == high["seed"]
+    assert low["target_p50_series_rappen"] != high["target_p50_series_rappen"]
+    assert low["calculation_digest"] != high["calculation_digest"]
+    # hoehere Korrelation, weniger Diversifikation: breiterer Faecher
+    spread = lambda r: r["target_p90_series_rappen"][-1] - r["target_p10_series_rappen"][-1]  # noqa: E731
+    assert spread(high) > spread(low)
+
+
+def test_calculation_digest_binds_every_effective_input_but_not_cosmetics():
+    """C-H376-01 Pkt. 2: der Nachweis aendert sich mit Pfadzahl, Stress,
+    Krise, Kosten, Cashflow und Rebalancing -- der Seed bei diesen
+    Strategie-Inputs nicht (ausser der Pfadzahl, die den Zufallsraum
+    bestimmt)."""
+    base = _run()
+    assert base["seed_scheme"] == sim.MC_SEED_SCHEME and base["draw_scheme"] == sim.MC_DRAW_SCHEME
+    variants = {
+        "paths": _run(runs="300"),
+        "stress": _run(prefs={"stressMultiplier": "1.2"}),
+        "crisis": _run(prefs={"crisisStrength": 0.5}),
+        "rebalance": _run(prefs={"rebalanceMode": "calendar"}),
+        "costs": _run(prefs={"transactionCostBps": 30}),
+        "cashflow": _run(cashflow_chf=-140_001),
+        "targets": _run(targets=dict(TARGETS, alternatives=499, bonds=3001)),
+    }
+    digests = {name: run["calculation_digest"] for name, run in variants.items()}
+    assert base["calculation_digest"] not in digests.values()
+    assert len(set(digests.values())) == len(digests)
+    assert all(run["seed"] == base["seed"] for name, run in variants.items() if name != "paths")
+    assert _run()["calculation_digest"] == base["calculation_digest"]

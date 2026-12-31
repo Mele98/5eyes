@@ -446,7 +446,12 @@ def _digest(result: dict) -> str:
 # mcq (H-375 F2): Seed-Schema v3 (Common Random Numbers: nur Horizont,
 # Pfadzahl, Anlageklassen) -- wieder einmalig ein anderer Wuerfel, gleiche
 # Mathematik. Vorher 6b34b5ac5830...b07645d713d4f.
-PRE_A4_DIGEST = "0ecc194f48c6811fdedaef36d103958390e4a1b2103b2c29015f14c457da6f86"
+# mcq (H-375 F1/F4): vektorisierter Kern mit antithetischen Ziehungen
+# (pcg64-standard-normal-antithetic-v1) und neue Payload-Felder
+# (seed_scheme, draw_scheme, mc_model_version, calculation_digest,
+# display_precision); die Paritaet zur alten Schleife bei gleichen Ziehungen
+# belegt tests/test_h375_mc_kernel_parity.py. Vorher 0ecc194f48c6...c457da6f86.
+PRE_A4_DIGEST = "c8d27e443776f419f139b8a90ad32512e23eaa17375ce7965192c98447818652"
 
 
 def _without_h310c_shortfall_reference(result: dict) -> tuple[dict, list]:

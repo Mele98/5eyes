@@ -2563,6 +2563,27 @@ def _swiss_int(value: int) -> str:
     return f"{int(value):,}".replace(",", "'")
 
 
+# Faecher: Pfadzahl, Rundung und Rechennachweis (Bericht unter dem Faecher).
+MC_FAN_PRECISION_TEXT = (
+    "Gerechnet mit {paths} simulierten Verläufen. Beträge sind auf die Genauigkeit der Simulation "
+    "gerundet (mindestens zwei Standardfehler), Wahrscheinlichkeiten auf etwa {band} Prozentpunkte "
+    "genau (95-%-Band). Rechennachweis {digest}."
+)
+# Nachdruck nach einem Versionswechsel des Rechenkerns: neue Berechnung, neue Version.
+MC_RECALCULATED_TEXT = (
+    "Neu berechnet mit dem aktuellen Rechenkern ({version}): die gespeicherte Berechnung dieser "
+    "Strategie lief mit einer früheren Version, die Zahlen können von früheren Ausdrucken abweichen."
+)
+
+
+def mc_fan_precision_text(paths: int, band: str, digest: str) -> str:
+    return MC_FAN_PRECISION_TEXT.format(paths=_swiss_int(paths), band=band, digest=digest)
+
+
+def mc_recalculated_text(version: str) -> str:
+    return MC_RECALCULATED_TEXT.format(version=version)
+
+
 def longevity_paths_text(depleted: int, paths: int) -> str:
     """C-H333-01: «in 996 von 1'000 simulierten Verläufen aufgebraucht» -- an
     den Raendern «in keinem der …» (k = 0) und «in allen …» (k = N)."""

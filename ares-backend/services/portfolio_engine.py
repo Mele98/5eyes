@@ -210,10 +210,9 @@ ASSET_LIQUIDITY_PROFILES = {
     "liquidity": "taeglich verfuegbar",
 }
 DEFAULT_SIMULATION_STRESS_MULTIPLIER = 1.0
-# Sprint U-P1 Fix C4: Default-Sample erhoeht von 750 auf 2500. Bei N=750
-# liegt der Standardfehler des 5%-Quantils (VaR/CVaR) bei ca. ±1.5 %-Pkt;
-# bei N=2500 reduziert er sich auf ~±0.8 %-Pkt — WM-Standard.
-DEFAULT_MONTE_CARLO_SIMULATIONS = 2500
+# mcq (H-375 F1): 20'000 antithetische Pfade (vektorisierter Kern), Messung
+# und Kappung siehe portfolio_engine_mc_simulation._monte_carlo_simulations.
+DEFAULT_MONTE_CARLO_SIMULATIONS = 20_000
 ALLOWED_SIMULATION_REBALANCE_MODES = ("bands", "calendar", "none")
 # One-sided transaction cost applied on rebalancing turnover (bid-ask + commission).
 # 15 bps is a conservative Swiss institutional blended estimate across all asset classes.

@@ -1816,6 +1816,14 @@ class MonteCarloResponse(BaseModel):
     # schlagen external_reserve_rappen dann NICHT erneut auf).
     reserve_accounting_basis: Optional[str] = None
     external_reserve_balance_series_rappen: list[int] = Field(default_factory=list)
+    # H-375 (mcq): Seed-/Ziehungs-/Kernversion, Rechennachweis (SHA-256 der
+    # wirksamen Eingaben) und Grundlagen der Anzeige-Rundung (core/mc_precision.py).
+    # Ohne Deklaration verwarf pydantic sie lautlos (wie DECUM-DEPLETION-001).
+    seed_scheme: Optional[str] = None
+    draw_scheme: Optional[str] = None
+    mc_model_version: Optional[str] = None
+    calculation_digest: Optional[str] = None
+    display_precision: Optional[dict] = None
 
 
 class LiveRebalancingPositionResponse(BaseModel):

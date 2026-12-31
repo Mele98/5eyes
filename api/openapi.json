@@ -17630,6 +17630,17 @@
       },
       "MonteCarloResponse": {
         "properties": {
+          "calculation_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calculation Digest"
+          },
           "comparison_label": {
             "anyOf": [
               {
@@ -17708,6 +17719,28 @@
             ],
             "title": "Current Volatility 1Y Bps"
           },
+          "display_precision": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Precision"
+          },
+          "draw_scheme": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draw Scheme"
+          },
           "external_reserve_balance_series_rappen": {
             "items": {
               "type": "integer"
@@ -17725,6 +17758,17 @@
           "horizon_years": {
             "title": "Horizon Years",
             "type": "integer"
+          },
+          "mc_model_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mc Model Version"
           },
           "model_basis": {
             "title": "Model Basis",
@@ -17777,6 +17821,17 @@
           "seed": {
             "title": "Seed",
             "type": "integer"
+          },
+          "seed_scheme": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed Scheme"
           },
           "simulations": {
             "title": "Simulations",

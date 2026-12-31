@@ -32,6 +32,7 @@ TOTAL_LOSS_BPS = -10_000
 
 
 DEPLETED_PHRASE = "Vermögen aufgebraucht"
+AROUND_YEARS_WORD = "um"  # H-375 F1: «um 2050/2051»
 FUNDING_GAP_PHRASE = "Finanzierungslücke"
 
 
@@ -40,11 +41,15 @@ def depletion_by_end_text(year) -> str:
     return f"aufgebraucht bis Ende {year}"
 
 
-def depletion_phrase(started_positive: bool, year) -> str:
+def depletion_phrase(started_positive: bool, year, alt_year=None) -> str:
     """H-325 N3: «Vermögen aufgebraucht bis Ende JJJJ» bzw. bei Startwert <= 0
-    «Finanzierungslücke ab JJJJ» (das Jahr, in dem die Luecke entsteht)."""
+    «Finanzierungslücke ab JJJJ» (das Jahr, in dem die Luecke entsteht).
+    H-375 F1: unterscheidet die Simulation das Jahr nicht sicher vom
+    Nachbarjahr ``alt_year``, «um JJJJ/JJJJ»."""
     if not year:
         return DEPLETED_PHRASE if started_positive else FUNDING_GAP_PHRASE
+    if alt_year and str(alt_year) != str(year):
+        return f"{DEPLETED_PHRASE if started_positive else FUNDING_GAP_PHRASE} {depletion_around_years_text(year, alt_year)}"
     if started_positive:
         return f"{DEPLETED_PHRASE} bis Ende {year}"
     return f"{FUNDING_GAP_PHRASE} ab {year}"
@@ -63,7 +68,7 @@ def depletion_axis_year(year_labels, index: int) -> str | None:
     return year if int(index) == 0 else str(int(year) - 1)
 
 
-def depletion_note(year_labels, series, offset: int = 0) -> str | None:
+def depletion_note(year_labels, series, offset: int = 0, precision=None, scope: str = "target") -> str | None:
     """Erste Spalte strikt unter null im Verlauf ``series`` (+ ``offset``, z. B.
     die externe Reserve wie beim gedruckten Endwert). Gleiche Regel wie die App
     (advisor-guidance.js ``depletionYear``/``depletionPhrase``): "Vermögen
@@ -78,8 +83,38 @@ def depletion_note(year_labels, series, offset: int = 0) -> str | None:
         if value < 0:
             # KN4-B / N-917R3-07: Wortwahl wie die App am ROHEN Startwert
             # (advisor-guidance.js), nicht am um die Reserve korrigierten.
-            return depletion_phrase(raw[0] > 0, depletion_axis_year(year_labels, index))
+            alt = _alt_column(precision, scope, "p50", index)
+            alt_year = depletion_axis_year(year_labels, alt) if alt is not None else None
+            return depletion_phrase(raw[0] > 0, depletion_axis_year(year_labels, index), alt_year)
     return None
+
+
+def _alt_column(precision, scope: str, key: str, column: int) -> int | None:
+    """H-375 F1: Nachbarspalte, die die Simulation nicht sicher vom
+    Aufbrauchjahr unterscheidet (``monte_carlo.display_precision``, Wilson,
+    core/mc_precision.py) -- nur, wenn der Kanal dieselbe Spalte ermittelt hat
+    wie die Simulation (Altlauf mit Reserve-Aufschlag: nie)."""
+    if not isinstance(precision, dict):
+        return None
+    entry = (precision.get(f"{scope}_depletion_columns") or {}).get(key)
+    if not isinstance(entry, dict) or entry.get("column") != column:
+        return None
+    alt = entry.get("alt")
+    return alt if isinstance(alt, int) and not isinstance(alt, bool) else None
+
+
+def depletion_around_years_text(first, second) -> str:
+    """H-375 F1: «um 2050/2051» (die zwei Jahre, zwischen denen die Simulation
+    nicht sicher unterscheidet, aufsteigend)."""
+    a, b = sorted((str(first), str(second)))
+    return f"{AROUND_YEARS_WORD} {a}/{b}"
+
+
+def depletion_when_text(year, alt_year=None) -> str:
+    """«bis Ende JJJJ» bzw. «um JJJJ/JJJJ» (H-375 F1)."""
+    if alt_year and str(alt_year) != str(year):
+        return depletion_around_years_text(year, alt_year)
+    return f"bis Ende {year}"
 
 
 def _year_of(label) -> str | None:
@@ -132,7 +167,9 @@ def fan_depletion_points(paths: dict | None) -> list[dict]:
             if value is not None and value < 0:
                 # H-321 P2-2: Jahr wie die Achse (Spalte c = Stand Ende Jahr
                 # time_axis[0] + c - 1, fan_axis_year_labels) -> «bis Ende JJJJ».
-                out.append({"key": key, "label": label, "index": index, "year": axis[index]})
+                alt = _alt_column(paths.get("display_precision"), "target", key, index)
+                out.append({"key": key, "label": label, "index": index, "year": axis[index],
+                            "alt_year": axis[alt] if alt is not None and 0 <= alt < len(axis) else None})
                 break
     return out
 
@@ -150,8 +187,10 @@ def fan_depletion_note(paths: dict | None) -> str | None:
     by_key = {point["key"]: point for point in points}
     parts = []
     if "p50" in by_key:
-        parts.append(f"Vermögen im Median {depletion_by_end_text(by_key['p50']['year'])}")
-    tail = [f"{by_key[k]['label']} bis Ende {by_key[k]['year']}" for k in ("p25", "p10") if k in by_key]
+        p50 = by_key["p50"]
+        parts.append(f"Vermögen im Median aufgebraucht {depletion_when_text(p50['year'], p50.get('alt_year'))}")
+    tail = [f"{by_key[k]['label']} {depletion_when_text(by_key[k]['year'], by_key[k].get('alt_year'))}"
+            for k in ("p25", "p10") if k in by_key]
     if parts:
         head = parts[0] + (f" (ungünstige Verläufe: {', '.join(tail)})" if tail else "")
     else:

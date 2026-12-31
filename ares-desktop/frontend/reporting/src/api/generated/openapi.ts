@@ -13390,6 +13390,8 @@ export interface components {
         };
         /** MonteCarloResponse */
         MonteCarloResponse: {
+            /** Calculation Digest */
+            calculation_digest?: string | null;
             /** Comparison Label */
             comparison_label?: string | null;
             /** Current Annualized Return P50 Bps */
@@ -13408,12 +13410,18 @@ export interface components {
             current_p90_series_rappen: number[];
             /** Current Volatility 1Y Bps */
             current_volatility_1y_bps?: number | null;
+            /** Display Precision */
+            display_precision?: Record<string, unknown> | null;
+            /** Draw Scheme */
+            draw_scheme?: string | null;
             /** External Reserve Balance Series Rappen */
             external_reserve_balance_series_rappen?: number[];
             /** Goal Summaries */
             goal_summaries: components["schemas"]["MonteCarloGoalSummaryResponse"][];
             /** Horizon Years */
             horizon_years: number;
+            /** Mc Model Version */
+            mc_model_version?: string | null;
             /** Model Basis */
             model_basis?: Record<string, unknown>;
             /** Reserve Accounting Basis */
@@ -13426,6 +13434,8 @@ export interface components {
             risk_free_source?: string | null;
             /** Seed */
             seed: number;
+            /** Seed Scheme */
+            seed_scheme?: string | null;
             /** Simulations */
             simulations: number;
             /** Start Year */

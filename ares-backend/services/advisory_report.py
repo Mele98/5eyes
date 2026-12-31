@@ -51,6 +51,7 @@ from core.reason_codes import DomainError, ReasonCode
 from models.users import User
 from models.allocation import OptimizerPolicy
 from models.wealth import Cashflow, WealthInflow, WealthPosition
+from services.valuation_clock import bound_valuation_date, bound_valuation_date_or_none, parse_valuation_date  # H-375 F4
 from services.fx_basis import FxBasisError, compute_wealth_totals, load_fx_basis, strict_model_fx_source
 from services.product_exposures import (  # H-306 AUD-DC-01 / H-310b A2
     UNASSIGNED_EXPOSURE_KEY,
@@ -1458,11 +1459,40 @@ def _build_key_metrics(db: Session, mandate: Mandate) -> dict[str, Any]:
         # Ebene, target_*). Alt-TAs ohne diese Spalten -> None (Karte zeigt "—",
         # kein Bruch). Werte sind bereits in bps; _safe_int-Wrapper hier robust
         # gegen fehlende Attribute (getattr default None) und 0-Werte -> None.
-        "exp_vol_bps": _safe_int(getattr(ta, "mc_exp_vol_bps", None)) or None,
-        "exp_return_bps": _safe_int(getattr(ta, "mc_exp_return_bps", None)) or None,
-        "max_drawdown_bps": _safe_int(getattr(ta, "mc_max_drawdown_bps", None)) or None,
-        "var_95_bps": _safe_int(getattr(ta, "mc_var_95_bps", None)) or None,
+        # mcq (H-375 F4): kein Mischdruck -- mit Live-Faecher lesen die Karten
+        # dieselbe Strategie-Payload (gleicher Lauf, gleicher Rechennachweis);
+        # die gespeicherten mc_* nur, wenn keine Live-Payload rechenbar ist.
+        **_key_metric_mc_values(db, mandate, ta),
     }
+
+
+_KEY_METRIC_MC_FIELDS = (
+    ("exp_vol_bps", "target_volatility_1y_bps", "mc_exp_vol_bps"),
+    ("exp_return_bps", "target_annualized_return_p50_bps", "mc_exp_return_bps"),
+    ("max_drawdown_bps", "target_max_drawdown_p50_bps", "mc_max_drawdown_bps"),
+    ("var_95_bps", "target_var_95_1y_bps", "mc_var_95_bps"),
+)
+
+
+def _key_metric_mc_values(db: Session, mandate: Mandate, ta: Any) -> dict[str, Any]:
+    from services.monte_carlo_paths import resolve_allocation_cma
+    from services.portfolio_engine import build_target_payload_from_allocation
+    monte_carlo = None
+    stored = parse_valuation_date(getattr(ta, "valuation_date", None))
+    try:
+        if stored is not None and bound_valuation_date_or_none() != stored:
+            with bound_valuation_date(stored):
+                payload = _strategy_payload_for_report(
+                    db, mandate, build=build_target_payload_from_allocation, resolve_cma=resolve_allocation_cma)
+        else:
+            payload = _strategy_payload_for_report(
+                db, mandate, build=build_target_payload_from_allocation, resolve_cma=resolve_allocation_cma)
+        monte_carlo = (payload or {}).get("monte_carlo")
+    except ValueError:
+        monte_carlo = None
+    if isinstance(monte_carlo, dict) and monte_carlo.get("target_p50_series_rappen"):
+        return {key: _safe_int(monte_carlo.get(live)) or None for key, live, _stored in _KEY_METRIC_MC_FIELDS}
+    return {key: _safe_int(getattr(ta, stored_name, None)) or None for key, _live, stored_name in _KEY_METRIC_MC_FIELDS}
 
 
 def _derive_age(client: Client) -> int:
@@ -3240,11 +3270,6 @@ def _build_monte_carlo_paths_section(
     Cashflow-Buckets, Zielspalten). Ein Reprint nach dem Jahreswechsel zeigt
     damit dieselbe Aussage wie beim Lauf; Bestand ohne Stichtag: Wanduhr.
     """
-    from services.valuation_clock import (
-        bound_valuation_date,
-        bound_valuation_date_or_none,
-        parse_valuation_date,
-    )
 
     stored = parse_valuation_date(
         getattr(_cached_current_ta(db, mandate), "valuation_date", None)
@@ -4869,11 +4894,6 @@ def _recompute_reserve_reasoning(
     reale Ausgabenziele mit demselben Ziel-Inflationspfad wie die Engine
     (GOAL-REAL-SPENDING-INFLATION-PARITY-001).
     """
-    from services.valuation_clock import (
-        bound_valuation_date,
-        bound_valuation_date_or_none,
-        parse_valuation_date,
-    )
 
     stored = parse_valuation_date(getattr(ta, "valuation_date", None))
     if stored is not None and bound_valuation_date_or_none() != stored:

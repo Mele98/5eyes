@@ -312,6 +312,8 @@ def test_exempt_leaves_allowlist_is_explicit_and_versioned(gate):
          # CCX P5 (Handoff H-178): kanonischer Risikoparametersatz (M-2) und
          # Zielkennzahl (M-3) als Review-Entscheid.
          "core.risk_parameter_set", "core.goal_metric_contract",
+         # H-375 (mcq): Anzeige-Praezision der Simulation als Review-Entscheid.
+         "core.mc_precision",
          # K3 (Handoff H-189): eine Regel fuer Bestand ausserhalb der Empfehlung.
          "core.external_holdings_rule",
          # C-COMP-02: Vertrag und Auswertung der Produktevidenz (Review-Entscheid).
