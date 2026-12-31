@@ -22,6 +22,8 @@ from pathlib import Path
 
 import pytest
 
+# pk69e (A1182b P3-6): Kunden-PDF zeigt den Satz in Kundensprache, App/API den gespeicherten.
+from core.customer_terms import customer_term
 from models.review import Product, RecommendationPosition
 from routers.allocation import get_depot_check
 from routers.pdf_reports import _build_depotcheck_data
@@ -179,7 +181,7 @@ def test_api_app_and_pdf_show_the_same_stored_sentences(stored):
     expected = te["texte"] + [te["herkunft"]] + credit["texte"] + list(credit["hinweise"])
     for line in expected:
         assert line in app, line
-        assert " ".join(line.split()) in flat, line
+        assert " ".join(customer_term(line).split()) in flat, line
     # Bonitaetstabelle: gleiche Zeilen und Anteile in App und PDF -- Codex
     # C-H333-07: die Serveranzeige (groesster Rest, Summe 100.0 %, ohne
     # Gruppen ohne Betrag), nicht einzeln gerundete bp.

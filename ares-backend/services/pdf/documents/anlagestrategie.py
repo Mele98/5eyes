@@ -37,6 +37,7 @@ from services.pdf.components.saa_donut import (
     make_two_donuts_comparison,
 )
 from services.pdf.components.cashflows_ziele import (
+    make_cashflow_events_section,
     make_cashflows_section,
     make_ziele_overview_section,
 )
@@ -166,7 +167,7 @@ def build_anlagestrategie_flowables(
         flowables.append(Spacer(1, 4 * mm))
     outflows = list(getattr(data, "cashflow_outflows", None) or [])  # pk69e (A1182b P2-5)
     if outflows:
-        flowables.extend(make_cashflows_section(
+        flowables.extend(make_cashflow_events_section(
             outflows, base_currency=ctx.base_currency, title=CASHFLOW_OUTFLOWS_TITLE,
         ))
         flowables.append(Spacer(1, 4 * mm))
@@ -552,7 +553,7 @@ def _build_anlagestrategie_flowables_template_order(
         flowables.append(Spacer(1, 4 * mm))
     outflows = list(getattr(data, "cashflow_outflows", None) or [])  # pk69e (A1182b P2-5)
     if outflows:
-        flowables.extend(make_cashflows_section(
+        flowables.extend(make_cashflow_events_section(
             outflows, base_currency=ctx.base_currency, title=CASHFLOW_OUTFLOWS_TITLE,
         ))
         flowables.append(Spacer(1, 4 * mm))

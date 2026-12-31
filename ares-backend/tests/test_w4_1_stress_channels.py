@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-from core.customer_terms import hypothetical_note_sections
+from core.customer_terms import customer_term, hypothetical_note_sections  # pk69e: PDF in Kundensprache
 from core.stress_chf_events import CHF_EVENT_WINDOWS, chf_event_dates
 from services.backtest_stress import chf_event_windows_hash, compute_chf_event_bundle
 from services.depot_check import hypothetical_stress_catalog_hash
@@ -334,7 +334,7 @@ def test_api_app_pdf_same_cells_and_sentences(stored):
     lines = all_lines(hypo, [])
     assert lines
     for line in lines:
-        assert " ".join(line.split()) in flat, line  # kein Hinweis geht verloren
+        assert " ".join(customer_term(line).split()) in flat, line  # kein Hinweis geht verloren
         assert any(line in t for t in app), line
     assert not any(row["id"] == "H7" for row in hypo["zeilen"])
 
@@ -364,11 +364,12 @@ def test_depotcheck_pdf_results_before_notes(stored):
     assert text.index(title) < first_row < last_row < text.index("Abdeckung") < text.index("Grenzen")
     for line in all_lines(hypo, [("Heutiges Depot", stored["pdf"].chf_events_ist),
                                  ("Vorschlag", stored["pdf"].chf_events_soll)]):
+        shown = " ".join(customer_term(line).split())
         if line == hypo["freigabe_text"]:  # Freigabevermerk direkt unter der Tabelle
-            assert last_row < text.index(line) < text.index("Abdeckung"), line
+            assert last_row < text.index(shown) < text.index("Abdeckung"), line
         elif line != hypo["einleitung"] and line not in {row["label"] for row in hypo["zeilen"]}:
-            assert " ".join(line.split()) in text[text.index("Abdeckung"):], line
-        assert " ".join(line.split()) in text, line
+            assert shown in text[text.index("Abdeckung"):], line
+        assert shown in text, line
 
 
 def test_advisory_section_17_results_first_and_no_note_lost():
@@ -391,7 +392,7 @@ def test_advisory_section_17_results_first_and_no_note_lost():
     lines = all_lines(hypo, [("Vorschlag", events)], sides=("soll",))
     assert not any(line.startswith("Heutiges Depot") for line in lines)  # nur die gezeigte Spalte
     for line in lines:
-        assert " ".join(line.split()) in text, line
+        assert " ".join(customer_term(line).split()) in text, line
 
 
 def _flowable_text(flowables) -> str:
@@ -658,7 +659,7 @@ def test_proposal_without_product_run_has_each_sentence_once():
              for line in items]
     assert lines
     for line in lines:
-        assert text.count(" ".join(line.split())) == 1, line
+        assert text.count(" ".join(customer_term(line).split())) == 1, line
     assert not any(row["label"] in text for row in hypo["zeilen"])  # keine leere Tabelle
     assert "Heutiges Depot und Vorschlag" not in text
     assert "ohne aktuellen Produktlauf auf die Gewichte der Strategie" in text

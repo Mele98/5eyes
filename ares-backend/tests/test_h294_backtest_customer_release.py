@@ -198,6 +198,11 @@ def _no_percent_figure(text: str) -> None:
     assert not re.search(r"\d\s*%", text), f"Zahl statt Hinweis: {text!r}"
 
 
+# pk69e (A1182b P2-5): ohne Simulation steht der Performancevergleich als
+# Abschnitt (Zwischentitel in Versalien) unter den Kosten statt als eigene Seite.
+_PERF_START = "\nPERFORMANCEVERGLEICH\n"
+
+
 def _between(text: str, start: str, end: str) -> str:
     idx = text.index(start) + len(start)
     return text[idx:text.index(end, idx)]
@@ -303,7 +308,7 @@ def test_closed_gate_blocks_or_omits_every_customer_channel(session_factory, mon
     stress = _between(dc, "HISTORISCHE STRESS-SZENARIEN", "Seite ")
     assert NOTE in " ".join(stress.split()), stress
     _no_percent_figure(stress)
-    perf = _between(dc, "\nPerformancevergleich\n", "Seite ")
+    perf = _between(dc, _PERF_START, "Seite ")
     assert NOTE in " ".join(perf.split()), perf
     _no_percent_figure(perf)
     assert "Historischer Vermögensverlauf" not in dc
@@ -569,12 +574,12 @@ def test_a4_depotcheck_pdf_sections_unavailable_rest_usable(a4):
         a4.mandate.id, _request(), analysis_snapshot_id=a4.open["analysis"]["analysis_snapshot_id"],
         db=a4.session, current_user=a4.advisor,
     ).body)
-    for start in ("HISTORISCHE STRESS-SZENARIEN", "\nPerformancevergleich\n"):
+    for start in ("HISTORISCHE STRESS-SZENARIEN", _PERF_START):
         sec = _between(text, start, "Seite ")
         assert NOTE in " ".join(sec.split()), sec
         _no_percent_figure(sec)
         assert not re.search(r"\d+\s*(Monate|Mt\.)", sec), sec
-    assert "Hausmatrix" not in _between(text, "\nPerformancevergleich\n", "Seite ")
+    assert "Hausmatrix" not in _between(text, _PERF_START, "Seite ")
     for usable in ("Risikoanalyse", "Kosten und Gebühren", "Diversifikation und Klumpenrisiken"):
         assert usable in text, usable
 

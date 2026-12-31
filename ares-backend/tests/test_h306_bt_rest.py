@@ -291,7 +291,10 @@ def test_stress_table_flat_scenario_is_zero_without_sign():
 def test_depotcheck_negative_formatter_flat_zero():
     from services.pdf.components.depotcheck_soll import _fmt_negative_bps
 
-    assert _fmt_negative_bps(0) == "0.0 %"
+    # pk69e (A1182b P3-4): ein Verlustformat in allen Kunden-PDFs (zwei Stellen
+    # wie die Anlagestrategie); 0 bleibt ohne Vorzeichen (H-306 Rest 3).
+    assert _fmt_negative_bps(0) == "0.00 %"
+    assert not _fmt_negative_bps(0).startswith(("-", "\u2212", "+"))
 
 
 # ---------------------------------------------------------------------------
