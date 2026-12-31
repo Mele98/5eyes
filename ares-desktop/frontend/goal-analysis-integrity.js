@@ -400,14 +400,3 @@ function applyProjectionYearAxis(chart,opts){
     };
   }
 }
-// pkq2 (P1-1): Vermoegen nie negativ (wie das Strategie-PDF, core/depletion_display
-// wealth_and_funding_gap): ein Pfadwert unter null ist der Fehlbestand des
-// Rechenkerns -> Endwert 0 plus «Finanzierungslücke» (core/customer_terms
-// FUNDING_GAP_LABEL). 0/fehlend bleibt «—» wie bisher. Werte in Rappen.
-var AA_FUNDING_GAP_LABEL='Finanzierungslücke';
-function aaEndWealthText(rappen){
-  var v=Number(rappen||0);
-  if(!v)return '—';
-  if(v>0)return formatCompactCHF(v/100);
-  return formatCompactCHF(0)+' ('+AA_FUNDING_GAP_LABEL+' '+formatCompactCHF(-v/100)+')';
-}

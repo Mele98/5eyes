@@ -149,16 +149,18 @@ def test_no_customer_pdf_says_values_below_zero():
 # ------------------------------------------------------------------ P1-1 App / Reporting
 
 def test_app_table_never_shows_negative_end_wealth():
-    gai = (FRONT / "goal-analysis-integrity.js").read_text(encoding="utf-8")
-    assert f"var AA_FUNDING_GAP_LABEL='{T.FUNDING_GAP_LABEL}';" in gai
     src = (FRONT / "ares-main-12.js").read_text(encoding="utf-8")
+    # Helfer lokal in renderAaProjectionEndValues (Monolith eigenstaendig, CI-Harness
+    # extrahiert nur Monolith-Funktionen); Begriff wie customer_terms.
+    assert ("var ew=function(v){return !v?'—':v>0?formatCompactCHF(v/100):formatCompactCHF(0)+' ("
+            + T.FUNDING_GAP_LABEL + " '+formatCompactCHF(-v/100)+')';};") in src
     for cell, var in (("median", "tMed"), ("current-median", "cMed"), ("p90", "tP90"),
                       ("current-p90", "cP90"), ("p10", "tP10"), ("current-p10", "cP10")):
-        assert f"setText('aa-proj-{cell}',aaEndWealthText({var}));" in src
+        assert f"setText('aa-proj-{cell}',ew({var}));" in src
     assert "if(tMed<0||cMed<0)deltaEl.textContent='nicht aussagekräftig';" in src
     m08 = (FRONT / "ares-main-08.js").read_text(encoding="utf-8")
     assert "if(box&&sMain!=null&&iMain!=null&&sMain>=0&&iMain>=0){" in m08
-    assert "formatRappen(Math.max(0,Math.round(k*100000)))" in m08
+    assert "_fmtEndK(sMain==null?null:Math.max(0,sMain)), _iEndFmt=_fmtEndK(iMain==null?null:Math.max(0,iMain))" in m08
 
 
 def test_fan_end_label_contract_has_negative_cases():
@@ -342,10 +344,7 @@ def test_app_table_runs_with_depleted_and_normal_payload():
     fns = ("fmtLocaleCH", "fmtNumber", "formatCompactCHFAmount", "formatCompactCHF", "monteCarloPayload",
            "simulationPayload", "aaProjectionHorizonCut", "aaSeriesValueAt", "aaReserveSockelRappen",
            "renderAaProjectionEndValues")
-    gai = (FRONT / "goal-analysis-integrity.js").read_text(encoding="utf-8")
-    helper = gai[gai.index("var AA_FUNDING_GAP_LABEL="):]
-    helper = helper[:helper.index("\n}\n") + 3]
-    out = _run_js(fns, helper + "\n" + body)
+    out = _run_js(fns, body)
     zero, gap_med, p90, ok_med, ok_cur = out["fmt"]
     dep, ok = out["dep"], out["ok"]
     assert dep["aa-proj-median"] == f"{zero} ({T.FUNDING_GAP_LABEL} {gap_med})"

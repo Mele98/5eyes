@@ -81,8 +81,8 @@ function _renderSollIstCompare(){
       } else if(box){ box.style.display='none'; }
       // Roadmap #105: aria-label mit dem tatsaechlichen Endwert (mittleres Szenario)
       // fuellen -- ein statisches Label kann den Zahlenwert nicht abbilden.
-      var _fmtEndK=function(k){return k==null?null:formatRappen(Math.max(0,Math.round(k*100000)));};
-      var _sEndFmt=_fmtEndK(sMain), _iEndFmt=_fmtEndK(iMain);
+      var _fmtEndK=function(k){return k==null?null:formatRappen(Math.round(k*100000));};
+      var _sEndFmt=_fmtEndK(sMain==null?null:Math.max(0,sMain)), _iEndFmt=_fmtEndK(iMain==null?null:Math.max(0,iMain));
       if(elS)elS.setAttribute('aria-label','SOLL-Strategie: Vermögensentwicklung mit Günstiges Szenario (P90), Mittleres Szenario (Median) und Ungünstiges Szenario (P10)'+(_sEndFmt?('. Mittleres Szenario (Median) Endwert '+hLabel+': '+_sEndFmt):''));
       if(elI)elI.setAttribute('aria-label','IST heutiger Mix: Vermögensentwicklung mit Günstiges Szenario (P90), Mittleres Szenario (Median) und Ungünstiges Szenario (P10)'+(_iEndFmt?('. Mittleres Szenario (Median) Endwert '+hLabel+': '+_iEndFmt):''));
     }catch(_d){}

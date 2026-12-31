@@ -10258,8 +10258,7 @@ function renderAaProjectionEndValues(result){
   var cut=aaProjectionHorizonCut(fullLen);
   var year=(cut>=1&&labels.length>=cut&&labels[cut-1]!=null)?String(labels[cut-1]):'';
   var lastYear=labels.length?String(labels[labels.length-1]):'';
-  // Liquiditaetsreserve-Sockel konsistent zur SOLL-Kurve auf die SOLL-Werte
-  // aufschlagen (Backend rechnet sie aus dem Startkapital heraus).
+  // Reserve-Sockel wie SOLL-Kurve (Backend rechnet ihn aus dem Startkapital).
   var res=Math.round(aaReserveSockelRappen(result,mc));
   var withRes=function(arr){return (Array.isArray(arr)?arr:[]).map(function(v){return Number(v||0)+res;});};
   var upTo=function(arr){return (Array.isArray(arr)?arr:[]).slice(0,Math.max(1,cut));};
@@ -10278,12 +10277,13 @@ function renderAaProjectionEndValues(result){
   setText('aa-proj-lbl-median',pre+'Mittleres Szenario (Median)');
   setText('aa-proj-lbl-p90',pre+'Günstiges Szenario (P90)');
   setText('aa-proj-lbl-p10',pre+'Ungünstiges Szenario (P10)');
-  setText('aa-proj-median',aaEndWealthText(tMed));
-  setText('aa-proj-current-median',aaEndWealthText(cMed));
-  setText('aa-proj-p90',aaEndWealthText(tP90));
-  setText('aa-proj-current-p90',aaEndWealthText(cP90));
-  setText('aa-proj-p10',aaEndWealthText(tP10));
-  setText('aa-proj-current-p10',aaEndWealthText(cP10));
+  var ew=function(v){return !v?'—':v>0?formatCompactCHF(v/100):formatCompactCHF(0)+' (Finanzierungslücke '+formatCompactCHF(-v/100)+')';};
+  setText('aa-proj-median',ew(tMed));
+  setText('aa-proj-current-median',ew(cMed));
+  setText('aa-proj-p90',ew(tP90));
+  setText('aa-proj-current-p90',ew(cP90));
+  setText('aa-proj-p10',ew(tP10));
+  setText('aa-proj-current-p10',ew(cP10));
   setText('aa-proj-cagr',tCagr==null?'—':(fmtPct(tCagr,1)));
   setText('aa-proj-current-cagr',cCagr==null?'—':(fmtPct(cCagr,1)));
   setText('aa-proj-delta-label','Differenz der Median-Endwerte SOLL − IST'+(yearText?(' '+yearText):''));

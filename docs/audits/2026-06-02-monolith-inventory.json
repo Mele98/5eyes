@@ -3,7 +3,7 @@
     "css_selectors": 1164,
     "event_handlers": 435,
     "ids": 1021,
-    "js_functions": 1785,
+    "js_functions": 1786,
     "modal_structures": 102,
     "script_blocks": 59,
     "style_blocks": 1,
@@ -9411,8 +9411,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/ares-main-08.js",
-      "sha256": "edf0c4a37e0d2b41592e4a7a119d6e5b1cb7b73118764c8c7527c73ee5bfca45",
-      "size_bytes": 10069
+      "sha256": "db6307a7293b0537fc450598e9a96fadc19a987dee80aaeb9cc451e0abb01988",
+      "size_bytes": 10115
     },
     {
       "kind": "js",
@@ -9435,8 +9435,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/ares-main-12.js",
-      "sha256": "7336a6f42982aa6fbb7e2f453a54ede01193622b8d662de2625d2fe815b7fc12",
-      "size_bytes": 890173
+      "sha256": "42baa5ec142fabd191cf66e31f138736d52e87bc7a3e6263c050f9e97adefcb0",
+      "size_bytes": 890171
     },
     {
       "kind": "js",
@@ -20496,6 +20496,12 @@
       "source": "ares-main-12.js"
     },
     {
+      "declaration": "var",
+      "line": 10280,
+      "name": "ew",
+      "source": "ares-main-12.js"
+    },
+    {
       "declaration": "function",
       "line": 8942,
       "name": "fanAboveScaleText",
@@ -23203,7 +23209,7 @@
     },
     {
       "declaration": "var",
-      "line": 10265,
+      "line": 10264,
       "name": "upTo",
       "source": "ares-main-12.js"
     },
@@ -23329,7 +23335,7 @@
     },
     {
       "declaration": "var",
-      "line": 10264,
+      "line": 10263,
       "name": "withRes",
       "source": "ares-main-12.js"
     },
