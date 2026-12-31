@@ -11,6 +11,7 @@ from database import new_uuid
 from models.allocation import TargetAllocation
 from models.mandates import Mandate
 from models.profiling import RiskAssessment, current_investment_preference
+from models.wealth import Cashflow, Goal, WealthPosition
 from core import sustainability_preference as _sustainability
 from core.band_rule import BAND_ABOVE, BAND_BELOW, band_status
 from core.goal_metric_contract import goal_status_display
@@ -316,8 +317,6 @@ class SystemReviewInputVersion:
 
 
 def _system_review_input_sources(mandate: Mandate):
-    from models.wealth import Cashflow, Goal, WealthPosition
-
     advisory = AdvisoryLog.__table__
     return (
         (Mandate.__table__, Mandate.__table__.c.id == mandate.id),
