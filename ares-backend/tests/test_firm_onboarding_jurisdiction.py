@@ -207,9 +207,13 @@ def test_update_my_tenant_sets_home_jurisdiction(client, session_factory, monkey
 
 def test_update_my_tenant_cannot_set_license_fields(client, session_factory, monkeypatch):
     """TenantSelfServiceUpdate ist bewusst schmaler als TenantUpdate -- ein
-    normaler Admin darf hosting_tier/max_users/etc. nicht ueber diese Route
-    aendern (kein Feld dafuer im Schema, extra Felder werden von Pydantic
-    schlicht ignoriert, nicht validiert -> kein Fehler, aber auch kein Effekt)."""
+    normaler Admin darf hosting_tier/license_status/etc. nicht ueber diese
+    Route aendern (kein Feld dafuer im Schema, extra Felder werden von Pydantic
+    schlicht ignoriert -> kein Fehler, aber auch kein Effekt).
+
+    K-10: ``max_users`` ist seither ein Feld dieser Route, aber nur bis zur
+    installierten Lizenz -- ein Wert darueber wird abgelehnt (409) und aendert
+    nichts (auch nicht die mitgeschickten Lizenzfelder)."""
     monkeypatch.setattr(settings, "tenant_admin_ui_enabled", False, raising=False)
     now = _now()
     with session_factory() as s:
@@ -221,10 +225,17 @@ def test_update_my_tenant_cannot_set_license_fields(client, session_factory, mon
         s.commit()
     _login_as("admin-3", "admin", tenant_id=DEFAULT_TENANT_ID)
     try:
-        resp = client.put("/tenants/me", json={"license_status": "active", "max_users": 999})
+        resp = client.put("/tenants/me", json={"license_status": "active", "hosting_tier": "tier3"})
         assert resp.status_code == 200
         assert resp.json()["license_status"] == "trial"
+        assert resp.json()["hosting_tier"] == "tier1"
         assert resp.json()["max_users"] == 1
+
+        over = client.put("/tenants/me", json={"license_status": "active", "max_users": 999})
+        assert over.status_code == 409
+        after = client.get("/tenants/me").json()
+        assert after["license_status"] == "trial"
+        assert after["max_users"] == 1
     finally:
         _logout()
 

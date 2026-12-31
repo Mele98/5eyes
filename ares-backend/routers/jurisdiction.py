@@ -31,9 +31,11 @@ from __future__ import annotations
 from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from database import get_db, new_uuid
+from core.db_integrity import raise_if_check_violation
+from database import get_db, new_uuid, settings  # H-292: settings ueber bestehende Kante (kein neuer Fan-out)
 from models.allocation import CapitalMarketAssumption
 from models.jurisdiction import JurisdictionHomeBiasDefault, JurisdictionProfile
 from models.users import User
@@ -46,11 +48,21 @@ from schemas.jurisdiction import (
     JurisdictionProfileUpdate,
 )
 from services.audit import log
-from services.auth import require_admin, require_advisor, require_portfolio_management
+from services.auth import (
+    require_admin, require_admin_global_reference_writer, assert_row_in_own_tenant,
+    require_advisor,
+    require_portfolio_management,
+    require_reference_data_reader,
+)
 # Bugfix 2026-08-07 (CEO/CFO/CIO-Audit): Quell-IP fuer Jurisdiktions-/CMA-Admin-Aktionen.
 from routers.auth import _extract_client_ip
 from services.jurisdiction.exceptions import CMAValidityWindowError
-from services.jurisdiction.resolve import assert_cma_activatable_on
+from services.jurisdiction.resolve import (
+    assert_cma_activatable_on,
+    cma_name_conflict_message,
+    current_cma_name_conflict,
+    is_current_cma_name_violation,
+)
 from services.jurisdiction.data_pipeline import (
     InsufficientYieldCurveDataError,
     NoYieldCurveSourceConfiguredError,
@@ -104,7 +116,9 @@ def _get_home_bias_row_or_404(code: str, row_id: str, db: Session) -> Jurisdicti
 @router.get("", response_model=list[JurisdictionProfileResponse])
 def list_jurisdictions(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_advisor),
+    # H-210: Jurisdiktionsprofile sind globale Referenzdaten (keine Kundendaten);
+    # Portfolio Management braucht sie fuer CMA-Kandidat und Freigabe.
+    current_user: User = Depends(require_reference_data_reader),
 ):
     return db.query(JurisdictionProfile).order_by(JurisdictionProfile.code.asc()).all()
 
@@ -113,7 +127,9 @@ def list_jurisdictions(
 def get_jurisdiction(
     code: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_advisor),
+    # H-210: Jurisdiktionsprofile sind globale Referenzdaten (keine Kundendaten);
+    # Portfolio Management braucht sie fuer CMA-Kandidat und Freigabe.
+    current_user: User = Depends(require_reference_data_reader),
 ):
     return _get_profile_or_404(code, db)
 
@@ -124,7 +140,8 @@ def update_jurisdiction(
     body: JurisdictionProfileUpdate,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    # H-224 (Sicherheits-Vollaudit): global fuer alle Firmen -> im Mehrfirmenbetrieb nur Plattformbetreiber.
+    current_user: User = Depends(require_admin_global_reference_writer),
 ):
     _assert_not_ch(code)
     profile = _get_profile_or_404(code, db)
@@ -173,7 +190,8 @@ def create_home_bias_default(
     body: JurisdictionHomeBiasDefaultCreate,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    # H-224 (Sicherheits-Vollaudit): global fuer alle Firmen -> im Mehrfirmenbetrieb nur Plattformbetreiber.
+    current_user: User = Depends(require_admin_global_reference_writer),
 ):
     # CH-Splits sind hartcodiertes Python (services/portfolio_engine.py::
     # _build_sub_allocations) -- eine DB-Zeile fuer CH waere wirkungslos und
@@ -220,7 +238,8 @@ def update_home_bias_default(
     body: JurisdictionHomeBiasDefaultUpdate,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    # H-224 (Sicherheits-Vollaudit): global fuer alle Firmen -> im Mehrfirmenbetrieb nur Plattformbetreiber.
+    current_user: User = Depends(require_admin_global_reference_writer),
 ):
     _assert_not_ch(code)
     row = _get_home_bias_row_or_404(code, row_id, db)
@@ -242,7 +261,8 @@ def delete_home_bias_default(
     row_id: str,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    # H-224 (Sicherheits-Vollaudit): global fuer alle Firmen -> im Mehrfirmenbetrieb nur Plattformbetreiber.
+    current_user: User = Depends(require_admin_global_reference_writer),
 ):
     _assert_not_ch(code)
     row = _get_home_bias_row_or_404(code, row_id, db)
@@ -272,11 +292,15 @@ def compute_cma_candidate(
             detail="CH nutzt die Kapitalmarktdaten-Pipeline nicht (CMA wird manuell/IC gepflegt).",
         )
     try:
-        cma = compute_cma_candidate_for_jurisdiction(db, code, date.today().isoformat())
+        cma = compute_cma_candidate_for_jurisdiction(
+            db, code, date.today().isoformat(), created_by_user_id=current_user.id,
+            # H-292: derselbe Schluessel wie in der Admin-Uebersicht (settings inkl. .env).
+            fred_api_key=settings.fred_api_key,
+        )
     except (NoYieldCurveSourceConfiguredError, InsufficientYieldCurveDataError) as exc:
         # Harte Vorgabe: NIEMALS eine erfundene Zahl als Fallback -- der
         # Client bekommt die genaue Fehlerursache, kein generisches 500.
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     log(db, user_id=current_user.id, user_name=current_user.full_name,
         table_name="capital_market_assumptions", record_id=cma.id, action="CREATE",
         new_value=f"data_pipeline candidate jurisdiction={code} status={cma.status}",
@@ -351,6 +375,10 @@ def approve_capital_market_assumption(
     ).first()
     if not cma:
         raise HTTPException(status_code=404, detail=f"CapitalMarketAssumption {id} nicht gefunden")
+    # H-224 (Sicherheits-Vollaudit): firmengebundene Zeile einer ANDEREN Firma
+    # nie per blosser ID freigeben (Rolle ist firmengebunden). 404 statt 403,
+    # damit fremde Existenz nicht sichtbar wird.
+    assert_row_in_own_tenant(cma.tenant_id, current_user, f"CapitalMarketAssumption {id} nicht gefunden")
 
     # CMA-APPROVAL-PREFLIGHT-001: ein Kandidat ohne eine einzige Rendite-
     # annahme kann keine Marktbasis fuer Solver/MC/Bericht sein -> fail-closed,
@@ -372,20 +400,45 @@ def approve_capital_market_assumption(
             raise HTTPException(
                 status_code=422,
                 detail={"reason_code": exc.reason_code, "message": exc.message},
-            )
+            ) from exc
     cma.status = _COMMITTEE_APPROVED_STATUS
-    if not cma.is_current:
+    activate, prev = not cma.is_current, None
+    if activate:
         prev = _current_cma_scope_query(db, cma.jurisdiction, cma.tenant_id).filter(
             CapitalMarketAssumption.id != cma.id,
         ).with_for_update().first()
-        if prev is not None:
-            prev.is_current = 0
-        cma.is_current = 1
-    cma.updated_at = _now()
+        # K-26: eine abgeloeste Version (oder ein Kandidat), deren Name bereits
+        # in einem anderen Geltungsbereich aktuell ist, wuerde ux_cma_one_current
+        # verletzen -- Konflikt statt 500, nichts wird veraendert.
+        if current_cma_name_conflict(
+            db, cma.assumption_set_name, [cma.id, prev.id if prev is not None else None],
+            cma.tenant_id,
+        ) is not None:
+            db.rollback()
+            raise HTTPException(status_code=409, detail=cma_name_conflict_message(cma.assumption_set_name))
+    conflict_name = cma.assumption_set_name
+    # Codex H-287: die Vorpruefung schliesst weder eine gleichzeitige zweite
+    # Freigabe noch eine fuer diese Sitzung unsichtbare Zeile (PostgreSQL-RLS)
+    # aus -- dann meldet erst der Index den Konflikt (am Flush oder am Commit).
+    try:
+        if activate:
+            if prev is not None:
+                prev.is_current = 0
+                # Gleicher Name wie die Vorgaengerin: erst abloesen, dann aktivieren
+                # (SQLAlchemy ordnet UPDATEs derselben Tabelle nach Primaerschluessel).
+                db.flush()
+            cma.is_current = 1
+        cma.updated_at = _now()
 
-    log(db, user_id=current_user.id, user_name=current_user.full_name,
-        table_name="capital_market_assumptions", record_id=cma.id, action="APPROVE",
-        ip_address=_extract_client_ip(request))
-    db.commit()
+        log(db, user_id=current_user.id, user_name=current_user.full_name,
+            table_name="capital_market_assumptions", record_id=cma.id, action="APPROVE",
+            ip_address=_extract_client_ip(request))
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise_if_check_violation(exc)
+        if not is_current_cma_name_violation(exc):
+            raise
+        raise HTTPException(status_code=409, detail=cma_name_conflict_message(conflict_name)) from exc
     db.refresh(cma)
     return cma
