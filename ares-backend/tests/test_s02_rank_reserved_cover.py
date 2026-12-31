@@ -245,3 +245,37 @@ def test_vectorised_solver_form_equals_the_per_path_form():
 
 
 _ = date  # Stichtage siehe test_zielwk_recurring_goal_measurement (Produktkette)
+
+
+def test_solver_publication_reserves_the_later_higher_rank_payment():
+    """Solver-Kanal (publish_goal_achievability auf PriorityScopeWealth), Hand:
+    Start 100, 0 % Rendite. Rang 1 faellig 80 im Jahr 3, Rang 2 faellig 50 im
+    Jahr 1. Nach Reservierung der 80 bleiben 20 -> Rang 2 gedeckt 20,
+    Fehlbetrag 30, Erfolg 0. Vorher (S-02 alt): gemeinsamer Pfad im Jahr 1 =
+    50 >= 0 -> Rang 2 «erreicht», zusammen 130 von 100 gedeckt."""
+    import numpy as np
+
+    from test_goal_attribution_priority_replay_contracts import _goal
+
+    from services.optimizer.goal_attribution import publish_goal_achievability
+    from services.optimizer.goal_liabilities import goals_to_liabilities
+    from services.optimizer.priority_scope import PriorityScopeWealth, ScopeReplayInputs
+    from services.optimizer.scenario_engine import N_BUCKETS, simulate_wealth_paths
+
+    first = _goal(goal_id="erst", amount=80, rank=1, hardness="Hart")
+    first.horizon_years = 3
+    second = _goal(goal_id="zweit", amount=50, rank=2, hardness="Hart")
+    liabilities = goals_to_liabilities([first, second], horizon_years=3)
+    joint_liability = tuple(liabilities[0].joint_liability_path_rappen)
+    weights = np.full(N_BUCKETS, 1.0 / N_BUCKETS)
+    returns = np.ones((50, 3, N_BUCKETS))
+    joint = simulate_wealth_paths(initial_wealth_rappen=100, weights=weights, return_paths=returns,
+                                  cashflow_series_rappen=[0, 0, 0], liability_path_rappen=list(joint_liability))
+    scopes = PriorityScopeWealth(joint=joint, liabilities=liabilities, replay=ScopeReplayInputs(
+        initial_wealth_rappen=100, weights=weights, return_paths=returns, cashflow_series_rappen=(0, 0, 0),
+        joint_liability_path_rappen=joint_liability))
+    rows = {row.get("goal_id"): row for row in publish_goal_achievability(joint, liabilities, 100, scope_wealth=scopes)}
+    assert joint[0].tolist() == [100, 50, 50, -30]
+    assert rows["erst"]["probability"] == 1.0 and rows["erst"]["shortfall_p25_rappen"] == 0
+    assert rows["zweit"]["probability"] == 0.0 and rows["zweit"]["shortfall_p25_rappen"] == 30
+    assert 80 + (50 - rows["zweit"]["shortfall_p25_rappen"]) <= 100  # Invariante
