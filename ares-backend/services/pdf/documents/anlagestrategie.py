@@ -636,6 +636,9 @@ def _build_anlagestrategie_flowables_template_order(
         end_year_label=getattr(data, "projection_end_year_label", None),
         target_depletion_note=getattr(data, "target_depletion_note", None),
         current_depletion_note=getattr(data, "current_depletion_note", None),
+        target_negative_end_paths=getattr(data, "target_negative_end_paths", None),
+        current_negative_end_paths=getattr(data, "current_negative_end_paths", None),
+        simulations=getattr(data, "mc_simulations", None),
     )
     if sollist_kennzahlen:
         flowables.append(Spacer(1, 6 * mm))

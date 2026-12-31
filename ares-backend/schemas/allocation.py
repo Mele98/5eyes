@@ -1780,6 +1780,8 @@ class MonteCarloResponse(BaseModel):
     target_annualized_return_p50_bps: int
     target_var_95_1y_bps: int
     target_cvar_95_1y_bps: int
+    # C-H376-03: Methode der VaR/CVaR-Werte (None = Lauf vor der Versionierung).
+    var_method_version: Optional[str] = None
     # PK-12: 99-%-Niveau (exakte Schwelle bzw. Randmittel ueber 1 % des
     # Szenariogewichts). None bei Laeufen vor PK-12 (Anzeige «nicht berechnet»).
     target_var_99_1y_bps: Optional[int] = None
@@ -1816,6 +1818,9 @@ class MonteCarloResponse(BaseModel):
     target_depletion_median_year: Optional[int] = None
     current_depletion_probability_pct: Optional[int] = Field(default=None, ge=0, le=100)
     current_depletion_median_year: Optional[int] = None
+    # C-H376-03: gezaehlte Pfade mit Endwert unter null (None = aelterer Lauf).
+    target_negative_end_paths: Optional[int] = Field(default=None, ge=0)
+    current_negative_end_paths: Optional[int] = Field(default=None, ge=0)
     goal_summaries: list[MonteCarloGoalSummaryResponse]
     current_goal_summaries: list[MonteCarloGoalSummaryResponse] = Field(default_factory=list)
     # RESERVE-FUNDING-LEDGER-001: SOLL-Pfade enthalten das Reservekonto (Konsumenten

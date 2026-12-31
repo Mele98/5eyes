@@ -51,7 +51,7 @@ from schemas.tenants import (
     TenantUpdate,
     UserAssignTenantRequest,
 )
-from core.minimum_risk_score import normalized_min_risk_score_bps  # PK-17
+from core.minimum_risk_score import InvalidMinRiskScoreError, normalized_min_risk_score_bps  # PK-17, C-H376-03
 from core.reason_codes import DomainError, ReasonCode
 from services.allocation_publication_approval import publication_approver_ids
 from services.audit import log
@@ -303,15 +303,21 @@ def _apply_min_risk_score(db: Session, user: User, tenant: Tenant, request: Requ
     Schwelle (gespeichert NULL = Kapitalschutz-Loesung wie bisher)."""
     if "min_risk_score_for_mandate_bps" not in updates:
         return
+    # Schema (StrictInt 0..10000 oder null) hat den Typ geprueft; der Leser
+    # bleibt die eine Regel (0/null -> keine Schwelle).
     new = normalized_min_risk_score_bps(updates.pop("min_risk_score_for_mandate_bps"))
-    old = normalized_min_risk_score_bps(getattr(tenant, "min_risk_score_for_mandate_bps", None))
+    try:
+        old = normalized_min_risk_score_bps(getattr(tenant, "min_risk_score_for_mandate_bps", None))
+        old_text = "keine" if old is None else str(old)
+    except InvalidMinRiskScoreError:  # C-H376-03: ungueltiger Bestand ist korrigierbar
+        old, old_text = object(), "ungültig"
     if new == old:
         return
     tenant.min_risk_score_for_mandate_bps = new
     log(
         db, user_id=user.id, user_name=user.full_name, table_name="tenants", record_id=tenant.id,
         action="UPDATE", field_name="tenant.min_risk_score_for_mandate_bps",
-        old_value="keine" if old is None else str(old), new_value="keine" if new is None else str(new),
+        old_value=old_text, new_value="keine" if new is None else str(new),
         ip_address=_extract_client_ip(request), tenant_id=tenant.id,
     )
 

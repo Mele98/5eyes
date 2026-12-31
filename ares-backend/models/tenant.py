@@ -74,6 +74,13 @@ ALLOWED_PRESENTATION_MODES = (
 )
 
 
+# C-H376-03: gemeinsame CHECK-Bedingung (Modell, Alembic, SQLite-Laufzeitpatch).
+MIN_RISK_SCORE_BPS_CHECK = (
+    "min_risk_score_for_mandate_bps IS NULL OR (min_risk_score_for_mandate_bps BETWEEN 0 AND 10000 "
+    "AND min_risk_score_for_mandate_bps = CAST(min_risk_score_for_mandate_bps AS INTEGER))"
+)
+
+
 class Tenant(Base):
     """Tenant = Beratungsfirma / Lizenz-Nehmer.
 
@@ -175,7 +182,12 @@ class Tenant(Base):
     # der Score-Skala 0..100 (2600 = Score 26). NULL = keine Schwelle
     # (Standard, Kapitalschutz-Loesung wie bisher). Admin-Einstellung, auditiert
     # (core/minimum_risk_score.py).
-    min_risk_score_for_mandate_bps = Column(Integer, nullable=True)
+    # C-H376-03: Datenbankbereich ganzzahlig 0..10000 (CHECK, gleiche DDL wie
+    # Alembic f2c6a9d4b871 und database.py); ungueltiger Altbestand wird beim
+    # Lesen typisiert gesperrt (core/minimum_risk_score.py).
+    min_risk_score_for_mandate_bps = Column(
+        Integer, CheckConstraint(MIN_RISK_SCORE_BPS_CHECK, name="ck_tenants_min_risk_score_bps"), nullable=True,
+    )
 
     is_active = Column(Integer, nullable=False, default=1)
     created_at = Column(String, nullable=False)

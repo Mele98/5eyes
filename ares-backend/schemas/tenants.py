@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 
 from models.tenant import (
     ALLOWED_LICENSE_STATUS,
@@ -115,8 +115,10 @@ class TenantUpdate(BaseModel):
     # W4-4 (H-314): Planungsstandard der Lebensdauer (Quantil in bp: Median
     # 5000, 80-%-Wert 8000, 90-%-Wert 9000; core.longevity_policy). Auditiert.
     longevity_planning_quantile_bps: Optional[Literal[5000, 8000, 9000]] = None
-    # PK-17: Mindestscore VV-Mandate in bp der Score-Skala (0 = keine Schwelle).
-    min_risk_score_for_mandate_bps: Optional[int] = Field(default=None, ge=0, le=10000)
+    # PK-17: Mindestscore VV-Mandate in bp der Score-Skala (0 oder null = keine
+    # Schwelle; fehlendes Feld = unveraendert). C-H376-03: nur echte Ganzzahlen
+    # (StrictInt: kein bool, kein Text, kein Float) -> sonst 422.
+    min_risk_score_for_mandate_bps: Optional[StrictInt] = Field(default=None, ge=0, le=10000)
 
     @field_validator("hosting_tier")
     @classmethod
@@ -242,8 +244,10 @@ class TenantSelfServiceUpdate(BaseModel):
     # W4-4 (H-314): Planungsstandard der Lebensdauer (Quantil in bp: Median
     # 5000, 80-%-Wert 8000, 90-%-Wert 9000; core.longevity_policy). Auditiert.
     longevity_planning_quantile_bps: Optional[Literal[5000, 8000, 9000]] = None
-    # PK-17: Mindestscore VV-Mandate in bp der Score-Skala (0 = keine Schwelle).
-    min_risk_score_for_mandate_bps: Optional[int] = Field(default=None, ge=0, le=10000)
+    # PK-17: Mindestscore VV-Mandate in bp der Score-Skala (0 oder null = keine
+    # Schwelle; fehlendes Feld = unveraendert). C-H376-03: nur echte Ganzzahlen
+    # (StrictInt: kein bool, kein Text, kein Float) -> sonst 422.
+    min_risk_score_for_mandate_bps: Optional[StrictInt] = Field(default=None, ge=0, le=10000)
 
     @field_validator("default_presentation_mode")
     @classmethod

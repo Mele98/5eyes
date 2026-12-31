@@ -26,33 +26,52 @@ DISCRETIONARY_MANDATE_TYPE = "Vermögensverwaltung"
 MIN_RISK_SCORE_MAX_BPS = 10000
 
 
+class InvalidMinRiskScoreError(ValueError):
+    """C-H376-03: gespeicherter Mindestscore ist keine Ganzzahl 0..10000 (bool,
+    Text, Float, ausserhalb). Fail-closed: «Schwelle ungueltig» sperrt jedes
+    VV-Mandat der Firma, statt die Schwelle still aufzuheben (vorher: -1, True
+    und "x" -> keine Schwelle, 2600.9 -> 2600)."""
+
+    code = "RISK_SCORE_FIRM_MINIMUM_INVALID"
+
+
 def normalized_min_risk_score_bps(value: Any) -> int | None:
     """Gespeicherter Wert -> Schwelle in bps oder None (keine Schwelle).
-    0 bedeutet ebenfalls «keine Schwelle» (jeder Score erreicht 0)."""
-    if value is None or isinstance(value, bool):
+
+    Vertrag: NULL und 0 bedeuten «keine Schwelle» (jeder Score erreicht 0);
+    zulaessig ist sonst nur eine echte Ganzzahl 1..10000 (``type(value) is
+    int``, kein bool). Jeder andere Wert ist ungueltig -> ``InvalidMinRiskScoreError``
+    (nie gerundet, nie gekappt, nie als «keine Schwelle» gelesen)."""
+    if value is None:
         return None
-    try:
-        bps = int(value)
-    except (TypeError, ValueError):
-        return None
-    if bps <= 0:
-        return None
-    if bps > MIN_RISK_SCORE_MAX_BPS:
-        raise ValueError("Mindestscore: höchstens 10000 bp (Score 100).")
-    return bps
+    if type(value) is not int or not 0 <= value <= MIN_RISK_SCORE_MAX_BPS:
+        raise InvalidMinRiskScoreError(
+            f"{InvalidMinRiskScoreError.code}: Mindestscore muss eine Ganzzahl 0..10000 bp sein, "
+            f"gespeichert {value!r}."
+        )
+    return None if value == 0 else value
 
 
 def firm_min_risk_score_bps(mandate: Any) -> int | None:
-    """Schwelle der Firma des Mandats (None = keine)."""
+    """Schwelle der Firma des Mandats (None = keine). Ungueltig gespeichert ->
+    ``InvalidMinRiskScoreError`` (fail-closed, die Aufrufer sperren typisiert)."""
     tenant = getattr(mandate, "tenant", None) if mandate is not None else None
     return normalized_min_risk_score_bps(getattr(tenant, "min_risk_score_for_mandate_bps", None))
 
 
 def score_below_minimum(score_x10: int, threshold_bps: int | None) -> bool:
-    """Exakt: 100 * score_x10 < schwelle (Score 25 bei 2600 -> True, 26 -> False)."""
+    """Exakt: 100 * score_x10 < schwelle (Score 25 bei 2600 -> True, 26 -> False).
+
+    C-H376-03: entschieden wird am ungerundeten wirksamen Score. ``score_x10``
+    ist die exakte Ganzzahl der Engine (Risikofaehigkeit aus der Matrix,
+    Risikobereitschaft (Punkte - 3) * 10 + 10 ohne Rest, Uebersteuerung als
+    Ganzzahl); ein nicht ganzzahliger oder boolescher Wert wird abgelehnt,
+    nie per ``int()`` abgeschnitten."""
     if threshold_bps is None:
         return False
-    return 100 * int(score_x10) < int(threshold_bps)
+    if type(score_x10) is not int or type(threshold_bps) is not int:
+        raise TypeError("score_below_minimum: Score und Schwelle muessen Ganzzahlen sein")
+    return 100 * score_x10 < threshold_bps
 
 
 def is_discretionary_mandate(mandate: Any) -> bool:
@@ -70,6 +89,7 @@ def min_risk_score_state(mandate: Any, score_x10: int | None) -> str | None:
 
 __all__ = [
     "DISCRETIONARY_MANDATE_TYPE",
+    "InvalidMinRiskScoreError",
     "MIN_RISK_SCORE_MAX_BPS",
     "firm_min_risk_score_bps",
     "is_discretionary_mandate",

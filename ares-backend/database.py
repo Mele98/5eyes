@@ -859,6 +859,23 @@ RISK_OVERRIDE_DECISION_SQLITE_TRIGGERS: tuple[str, ...] = (
     "BEGIN SELECT RAISE(ABORT, 'risk_override_decisions is immutable'); END",
 )
 
+# C-H376-03 (Codex H-376): Bereich des Mindestscores (ganzzahlig 0..10000,
+# NULL erlaubt) auf SQLite-Bestandsdatenbanken. Frische Schemata tragen den
+# CHECK aus dem Modell (models.tenant.MIN_RISK_SCORE_BPS_CHECK), PostgreSQL den
+# aus Alembic f2c6a9d4b871; ADD COLUMN im Laufzeitpatch kann keinen CHECK
+# anhaengen (sql_type nur Typname) -> dieselbe Bedingung als Trigger.
+_MIN_RISK_SCORE_INVALID_SQL = (
+    "NEW.min_risk_score_for_mandate_bps IS NOT NULL AND NOT (NEW.min_risk_score_for_mandate_bps "
+    "BETWEEN 0 AND 10000 AND NEW.min_risk_score_for_mandate_bps = "
+    "CAST(NEW.min_risk_score_for_mandate_bps AS INTEGER))"
+)
+TENANT_MIN_RISK_SCORE_SQLITE_TRIGGERS: tuple[str, ...] = tuple(
+    f"CREATE TRIGGER IF NOT EXISTS trg_tenants_min_risk_score_bps_{op_name.lower()} "
+    f"BEFORE {op_name} ON tenants FOR EACH ROW WHEN {_MIN_RISK_SCORE_INVALID_SQL} "
+    "BEGIN SELECT RAISE(ABORT, 'ck_tenants_min_risk_score_bps'); END"
+    for op_name in ("INSERT", "UPDATE")
+)
+
 RISK_OVERRIDE_DECISION_SQLITE_TABLE_DDL: tuple[str, ...] = (
     """CREATE TABLE IF NOT EXISTS risk_override_decisions (
     id                           TEXT PRIMARY KEY,
@@ -2946,6 +2963,11 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
         ensure_column(conn, "risk_assessments", "override_decision_hash", "TEXT")
         for ddl in RISK_OVERRIDE_DECISION_SQLITE_TABLE_DDL + RISK_OVERRIDE_DECISION_SQLITE_TRIGGERS:
             conn.execute(text(ddl))
+        if inspector.has_table("tenants") and "min_risk_score_for_mandate_bps" in {
+            column["name"] for column in inspect(conn).get_columns("tenants")
+        }:  # C-H376-03: Bereich des Mindestscores (siehe Konstante oben)
+            for ddl in TENANT_MIN_RISK_SCORE_SQLITE_TRIGGERS:
+                conn.execute(text(ddl))
         # PG-002 (Codex-Closure-Review PR #662): direkte Mandantenbindung der
         # Evidence (ADD COLUMN feuert den UPDATE-Trigger nicht); Backfill +
         # Guard: services/risk_evidence_tenant_boundary.py.

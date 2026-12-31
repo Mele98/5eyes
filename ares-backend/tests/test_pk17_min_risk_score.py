@@ -56,11 +56,20 @@ def test_threshold_is_an_exact_integer_comparison(score_x10, threshold, below):
         assert (Fraction(score_x10, 100) < Fraction(threshold, 10000)) is below
 
 
-@pytest.mark.parametrize("raw, expected", [(None, None), (0, None), (-5, None), (2600, 2600), (10000, 10000), (True, None)])
+@pytest.mark.parametrize("raw, expected", [(None, None), (0, None), (1, 1), (2600, 2600), (10000, 10000)])
 def test_stored_value_normalisation(raw, expected):
     from core.minimum_risk_score import normalized_min_risk_score_bps
 
     assert normalized_min_risk_score_bps(raw) == expected
+
+
+@pytest.mark.parametrize("raw", [-5, -1, True, False, "x", "2600", 2600.9, 2600.0, 10001])
+def test_invalid_stored_value_is_refused_not_lifted(raw):
+    """C-H376-03: ungueltig gespeichert -> typisierte Sperre (vorher -1/True/"x" -> keine Schwelle, 2600.9 -> 2600)."""
+    from core.minimum_risk_score import InvalidMinRiskScoreError, normalized_min_risk_score_bps
+
+    with pytest.raises(InvalidMinRiskScoreError):
+        normalized_min_risk_score_bps(raw)
 
 
 def test_value_above_scale_is_an_error():
@@ -263,7 +272,7 @@ def test_firm_setting_api_default_validation_clear_and_audit(api):
 
     client, factory = api
     assert client.get("/tenants/me").json()["min_risk_score_for_mandate_bps"] is None
-    for bad in (-1, 10001, "26x"):
+    for bad in (-1, 10001, "26x", False, True, "2600", 2600.9, 2600.0):
         assert client.put("/tenants/me", json={"min_risk_score_for_mandate_bps": bad}).status_code == 422, bad
     resp = client.put("/tenants/me", json={"min_risk_score_for_mandate_bps": 2600})
     assert resp.status_code == 200, resp.text

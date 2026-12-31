@@ -1207,6 +1207,11 @@ def build_deterministic_projection(
 
 
 DETERMINISTIC_PROJECTION_BASIS = "plan_scope_goal_outflows_v1"
+# C-H376-03 / pkq2 (P2-3): VaR = exakte empirische Schwelle (Index floor(N * a)
+# ab null, keine Interpolation), CVaR = Randmittel ueber genau a des
+# Szenariogewichts; 95 % und 99 % nach derselben Regel. Vorher (ohne Feld)
+# VaR 95 interpoliert (A4: 1890.05 statt 1876 bp).
+VAR_METHOD_VERSION = "empirical_floor_tail_mean_v1"
 
 
 class DeterministicGoalScopeProjection(dict):
@@ -3397,6 +3402,7 @@ def _run_allocation_monte_carlo(
         # Randmittel ueber genau 5 % bzw. 1 % des Szenariogewichts. Vorher
         # VaR 95 interpoliert und CVaR 95 als Mittel aller Werte <= der
         # interpolierten Schwelle -- in derselben Kachelreihe wie VaR/CVaR 99.
+        "var_method_version": VAR_METHOD_VERSION,  # C-H376-03: Methode versioniert, Werte unveraendert
         "target_var_95_1y_bps": max(0, -_lower_tail_threshold_value(target_year_one_returns, 5, 100)),
         "target_cvar_95_1y_bps": max(0, -_lower_tail_expected_value(target_year_one_returns, 5, 100)),
         "target_var_99_1y_bps": max(0, -_lower_tail_threshold_value(target_year_one_returns, 1, 100)),
@@ -3444,6 +3450,10 @@ def _run_allocation_monte_carlo(
         # Pfade -- Verzehr am Planungs- und am Vergleichsjahr (with_longevity_depletion).
         "target_depletion_cumulative_pct_by_column": _depletion_cumulative_pct(target_depletion_offsets, horizon_years + 1),
         "target_depletion_cumulative_paths_by_column": _depletion_cumulative_paths(target_depletion_offsets, horizon_years + 1),  # C-H333-01
+        # C-H376-03: gezaehlte Pfade mit Endwert unter null (Finanzierungsluecke
+        # am Ende), dieselben Faecher-Pfade wie P10/P50/P90 -- nie aus einem Quantil.
+        "target_negative_end_paths": sum(1 for value in target_fan_by_year[-1] if value < 0),
+        "current_negative_end_paths": sum(1 for value in current_fan_by_year[-1] if value < 0),
         "current_depletion_probability_pct": current_depletion_probability_pct,
         "current_depletion_median_year": current_depletion_median_year,
         "goal_summaries": goal_summaries,

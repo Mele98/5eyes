@@ -4,8 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from core.customer_terms import MIN_RISK_SCORE_BLOCK_MESSAGE
-from core.minimum_risk_score import firm_min_risk_score_bps, is_discretionary_mandate, score_below_minimum
+from core.customer_terms import MIN_RISK_SCORE_BLOCK_MESSAGE, MIN_RISK_SCORE_INVALID_MESSAGE
+from core.minimum_risk_score import (
+    InvalidMinRiskScoreError,
+    firm_min_risk_score_bps,
+    is_discretionary_mandate,
+    score_below_minimum,
+)
 from core.reason_codes import DomainError, ReasonCode
 from services.override_reason_quality import validate_override_reason_quality
 from services.risk_questionnaire_integrity import (
@@ -471,7 +476,12 @@ def assert_minimum_risk_score_for_assessment(mandate: Any, assessment: Any) -> N
     eine Anlageberatung: keine Wirkung (Regel: core/minimum_risk_score.py)."""
     if not is_discretionary_mandate(mandate):
         return
-    threshold = firm_min_risk_score_bps(mandate)
+    try:
+        threshold = firm_min_risk_score_bps(mandate)
+    except InvalidMinRiskScoreError as exc:  # C-H376-03: fail-closed statt «keine Schwelle»
+        raise DomainError(
+            ReasonCode.RISK_SCORE_FIRM_MINIMUM_INVALID, MIN_RISK_SCORE_INVALID_MESSAGE, http_status=409,
+        ) from exc
     if threshold is None:
         return
     score_x10 = validate_risk_assessment_model_input(assessment, mandate_type=getattr(mandate, "mandate_type", None))

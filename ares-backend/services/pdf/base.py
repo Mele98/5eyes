@@ -357,6 +357,12 @@ class AnlagestrategieData:
     """Endwerte der IST-Monte-Carlo-Pfade -- OHNE Reserve-Aufschlag (die
     externe Reserve ist ein SOLL-Strategie-Konzept, nicht IST-Bestandsgroesse)."""
 
+    target_negative_end_paths: int | None = None
+    current_negative_end_paths: int | None = None
+    mc_simulations: int | None = None
+    """C-H376-03: gezaehlte Pfade mit Endwert unter null und Pfadzahl des Laufs
+    (None = aelterer Lauf ohne Zaehler -> «nicht berechnet»)."""
+
     current_annualized_return_p50_bps: int | None = None
     """IST-Pendant zu median_cagr_bps (oben, bereits bestehend -- das ist
     target_annualized_return_p50_bps aus derselben Monte-Carlo-Quelle)."""

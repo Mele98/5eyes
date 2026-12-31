@@ -52,6 +52,7 @@ from services.allocation_publication_gate import (
 from core.customer_terms import (
     BACKTEST_WINDOW_NOT_ALLOWED_TEXT,
     DEPLETION_WITH_RESERVE_SUFFIX,
+    MIN_RISK_SCORE_INVALID_MESSAGE,
     MIN_RISK_SCORE_PDF_TEXT,
     MIN_RISK_SCORE_PDF_TITLE,
     READONLY_VIEW_MODE,
@@ -65,7 +66,7 @@ from services.document_archive import (
 )
 from services.cost_disclosure import build_cost_disclosure, fee_agreement_missing
 from core import sustainability_preference as sustainability
-from core.minimum_risk_score import min_risk_score_state  # PK-17
+from core.minimum_risk_score import InvalidMinRiskScoreError, min_risk_score_state  # PK-17, C-H376-03
 from core.reason_codes import DomainError, ReasonCode
 from services.portfolio_engine_payload import ESG_CUSTOMER_CLAIM_LABELS, run_ter_lookup
 from services.depot_check import fixed_reserve_notes, wealth_basis_breakdown
@@ -893,6 +894,12 @@ def _optional_mc_bps(mc: dict, key: str) -> int | None:
     return int(raw)
 
 
+def _optional_count(mc: dict, key: str) -> int | None:
+    """C-H376-03: gezaehlter Wert der Engine (echte Ganzzahl >= 0), sonst None."""
+    raw = mc.get(key) if isinstance(mc, dict) else None
+    return raw if type(raw) is int and raw >= 0 else None
+
+
 def _knowledge_map_from_json(raw) -> dict[str, bool]:
     if not raw:
         return {}
@@ -1290,6 +1297,7 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
     current_median_end_rappen = None
     current_p90_end_rappen = None
     current_p10_end_rappen = None
+    target_negative_end_paths = current_negative_end_paths = mc_simulations = None  # C-H376-03
     current_cagr_bps = None
     target_vol_1y_bps = None
     current_vol_1y_bps = None
@@ -1357,6 +1365,11 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
             current_median_end_rappen = _last("current_p50_series_rappen")
             current_p90_end_rappen = _last("current_p90_series_rappen")
             current_p10_end_rappen = _last("current_p10_series_rappen")
+            # C-H376-03: Zaehler der Engine (gleiche Faecher-Pfade); ein Altlauf ohne
+            # Zaehler bleibt None («nicht berechnet»), nie aus einem Quantil geschaetzt.
+            target_negative_end_paths = _optional_count(mc, "target_negative_end_paths")
+            current_negative_end_paths = _optional_count(mc, "current_negative_end_paths")
+            mc_simulations = _optional_count(mc, "simulations")
             # E2E2-03: Verzehr im mittleren Verlauf -> Kennzahlen nicht aussagekraeftig.
             target_depletion_note = strategy_target_depletion_note(_mc_labels, mc.get("target_p50_series_rappen"), reserve_rappen)
             current_depletion_note = depletion_note(_mc_labels, mc.get("current_p50_series_rappen"))
@@ -1464,6 +1477,9 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
         current_median_end_rappen=current_median_end_rappen,
         current_p90_end_rappen=current_p90_end_rappen,
         current_p10_end_rappen=current_p10_end_rappen,
+        target_negative_end_paths=target_negative_end_paths,
+        current_negative_end_paths=current_negative_end_paths,
+        mc_simulations=mc_simulations,
         current_annualized_return_p50_bps=current_cagr_bps,
         target_volatility_1y_bps=target_vol_1y_bps,
         current_volatility_1y_bps=current_vol_1y_bps,
@@ -1548,7 +1564,12 @@ def _min_risk_score_lines(mandate, assessment, score_x10) -> tuple:
     """PK-17 (H-323 B3): Satz zum Mindestscore der Firma fuer eine
     Vermoegensverwaltung (ohne Punktewerte). Ohne Schwelle oder ohne
     Risikoprofilierung leer -- Dokument und Archiv-Hash bitgleich zu heute."""
-    state = min_risk_score_state(mandate, score_x10) if assessment is not None else None
+    try:
+        state = min_risk_score_state(mandate, score_x10) if assessment is not None else None
+    except InvalidMinRiskScoreError as exc:  # C-H376-03: kein Satz ohne gueltige Schwelle
+        raise DomainError(
+            ReasonCode.RISK_SCORE_FIRM_MINIMUM_INVALID, MIN_RISK_SCORE_INVALID_MESSAGE, http_status=409,
+        ) from exc
     return ((MIN_RISK_SCORE_PDF_TITLE, MIN_RISK_SCORE_PDF_TEXT[state]),) if state else ()
 
 

@@ -93,19 +93,26 @@ def _chf(rappen):
     return format_chf_rappen(rappen, currency="CHF")
 
 
+def _gap(rappen):
+    """Orakel C-H376-03: Endvermoegen 0, Luecke des Szenarios in derselben Zelle."""
+    return f"CHF 0 ({T.FUNDING_GAP_LABEL} {_chf(rappen)})"
+
+
 def test_depleted_end_values_are_zero_and_gap_rows_carry_the_amount():
+    """C-H376-03: die Luecke steht beim Szenario (Zelle), keine Zeile
+    «Finanzierungslücke ... (P10)», die wie ein 10-%-Wert der Luecken liest."""
     rows, notes = _table_rows()
     by_label = {row[0]: row[1:] for row in rows}
-    assert by_label["Erwartetes Endvermögen Ende 2070 (Median)"] == ["CHF 0", "CHF 0"]
-    assert by_label["Endvermögen Ende 2070 pessimistisch (P10)"] == ["CHF 0", "CHF 0"]
+    # Luecke = Betrag unter null, exakt (Orakel: Vorzeichen gedreht), im Szenario.
+    assert by_label["Erwartetes Endvermögen Ende 2070 (Median)"] == [_gap(523723552), _gap(610844790)]
+    assert by_label["Endvermögen Ende 2070 pessimistisch (P10)"] == [_gap(767148465), _gap(773544913)]
     assert by_label["Endvermögen Ende 2070 optimistisch (P90)"] == [_chf(874679376), _chf(468816223)]
-    # Luecke = Betrag unter null, exakt (Orakel: Vorzeichen gedreht).
-    assert by_label["Finanzierungslücke Ende 2070 (Median)"] == [_chf(523723552), _chf(610844790)]
-    assert by_label["Finanzierungslücke Ende 2070 pessimistisch (P10)"] == [_chf(767148465), _chf(773544913)]
-    assert "Finanzierungslücke Ende 2070 optimistisch (P90)" not in by_label  # keine Luecke -> keine Zeile
+    assert not any(label.startswith(T.FUNDING_GAP_LABEL) for label in by_label), by_label
+    # Ohne Zaehler (Altlauf) «nicht berechnet», nie aus dem Quantil geschaetzt.
+    assert by_label[f"{T.FUNDING_GAP_SIMULATIONS_LABEL} Ende 2070"] == ["nicht berechnet", "nicht berechnet"]
     # Kein negativer Betrag in irgendeiner Zelle.
-    assert not any(cell.startswith(("CHF -", "CHF −")) for row in rows for cell in row), rows
-    assert T.FUNDING_GAP_DEFINITION_TEXT in notes
+    assert not any(cell.startswith(("CHF -", "CHF −")) or " -" in cell for row in rows for cell in row), rows
+    assert T.FUNDING_GAP_DEFINITION_TEXT in notes and T.FUNDING_GAP_SCENARIO_NOTE in notes
     assert "Werte unter null" not in notes
     assert "aufgebraucht bis Ende 2051" in notes
 
@@ -113,8 +120,8 @@ def test_depleted_end_values_are_zero_and_gap_rows_carry_the_amount():
 def test_one_sided_gap_shows_zero_gap_on_the_other_side():
     rows, _ = _table_rows(target_median_end_rappen=150_000_00, target_p10_end_rappen=20_000_00)
     by_label = {row[0]: row[1:] for row in rows}
-    assert by_label["Erwartetes Endvermögen Ende 2070 (Median)"] == [_chf(150_000_00), "CHF 0"]
-    assert by_label["Finanzierungslücke Ende 2070 (Median)"] == ["CHF 0", _chf(610844790)]
+    assert by_label["Erwartetes Endvermögen Ende 2070 (Median)"] == [_chf(150_000_00), _gap(610844790)]
+    assert by_label["Endvermögen Ende 2070 pessimistisch (P10)"] == [_chf(20_000_00), _gap(773544913)]
 
 
 def test_positive_case_table_is_unchanged():
