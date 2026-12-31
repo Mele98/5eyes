@@ -103,7 +103,7 @@ from datetime import date
 from typing import TYPE_CHECKING
 
 from core.bucket_apportionment import apportion_rappen, apportion_weights_bps, outside_band
-from services.valuation_clock import valuation_date
+from services.valuation_clock import parse_valuation_date, valuation_date
 from services.cashflow_timeline import (
     recurring_occurrence_series,
     required_calendar_buckets,
@@ -1236,9 +1236,7 @@ class DeterministicGoalScopeProjection(dict):
         bisher). Wiederkehrende/undatierte Ziele: unveraendert ``fallback``."""
         if self.start_year is None or _is_recurring_outflow_goal(goal):
             return int(fallback)
-        from services.portfolio_engine import _parse_iso_date
-
-        anchor = _parse_iso_date(getattr(goal, "target_date", None))
+        anchor = parse_valuation_date(getattr(goal, "target_date", None))
         if anchor is None:
             return int(fallback)
         return max(1, int(anchor.year) - int(self.start_year) + 1)

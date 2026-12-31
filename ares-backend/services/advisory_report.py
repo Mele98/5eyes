@@ -38,6 +38,9 @@ from core.presentation_rounding import format_bps_as_pct, format_pp_difference_b
 import json
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
+from contextlib import nullcontext
+
+from services.valuation_clock import bound_valuation_date, parse_valuation_date, valuation_date  # zb31 / ADR-1b
 from typing import Any, Mapping
 
 from sqlalchemy import or_, text as _sql_text
@@ -1127,9 +1130,6 @@ def _build_ausgangslage(
     # aktuellen Soll-Allokation -- wie Prognose und Zielspalten (Sektion
     # Monte Carlo). Vorher Wanduhr: ein Reprint nach dem Jahreswechsel zeigte
     # einen um ein Jahr kuerzeren Horizont als die Prognose desselben Laufs.
-    from services.valuation_clock import bound_valuation_date, parse_valuation_date
-    from contextlib import nullcontext
-
     stored = parse_valuation_date(getattr(_cached_current_ta(db, mandate), "valuation_date", None))
     with bound_valuation_date(stored) if stored is not None else nullcontext():
         alter = _derive_age(client)
@@ -1490,8 +1490,6 @@ def _derive_age(client: Client) -> int:
         birth = date.fromisoformat(dob[:10])
     except ValueError:
         return 0
-    from services.valuation_clock import valuation_date
-
     today = valuation_date()  # zb31: gebundener Stichtag, sonst Wanduhr
     age = today.year - birth.year - (
         (today.month, today.day) < (birth.month, birth.day)
@@ -1516,8 +1514,6 @@ def _derive_investment_horizon(
     statt 14 (Daniel 49 + Pension 63), weil U-P30 nur `Mandate.retirement_year`
     abfragte, aber Foundation seedet `PlanningAssumption.retirement_age_primary`.
     """
-    from services.valuation_clock import valuation_date
-
     today_year = valuation_date().year  # zb31: gebundener Stichtag, sonst Wanduhr
 
     # 1. Direkt am Mandate gesetzt
