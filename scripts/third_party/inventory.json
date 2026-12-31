@@ -4844,8 +4844,8 @@
   {
    "artifacts": [
     {
-     "filename": "js-yaml-4.3.2.tgz",
-     "integrity": "sha512-SFNOvSJ+Dgf/9An904Yx+CgSlIPCkIpao4qo51lpee25TIRejdH3rhR4EZMGoNx3/TP3O+wzWuiTFl4sqbltzA==",
+     "filename": "js-yaml-4.3.3.tgz",
+     "integrity": "sha512-Ba8qCsNXxvfnGJyExbqwstn5IFwq8XC2HkzWmJasttDy0B+wDPhZ6CfwcSpSUcgjChic8VBPQG0yumFhofT0rQ==",
      "integrity_source": "Lockdatei",
      "target": "npm"
     }
@@ -4859,7 +4859,7 @@
    "ecosystem": "npm",
    "marker": "",
    "name": "js-yaml",
-   "package_url": "https://www.npmjs.com/package/js-yaml/v/4.3.2",
+   "package_url": "https://www.npmjs.com/package/js-yaml/v/4.3.3",
    "scopes": [
     "desktop-shell"
    ],
@@ -4876,7 +4876,7 @@
     }
    ],
    "url": "https://github.com/nodeca/js-yaml",
-   "version": "4.3.2"
+   "version": "4.3.3"
   },
   {
    "artifacts": [
