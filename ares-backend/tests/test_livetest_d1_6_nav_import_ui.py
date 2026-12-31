@@ -226,7 +226,10 @@ def test_dry_run_errors_submit_approve_and_replace(server):
             assert count == 217 and source == "Fondsleitung, NAV-Mitteilung" and submitted != approved
             second.wait_for_selector("#nav-series", timeout=15000)
             series = second.inner_text("#nav-series")
-            assert ISIN in series and "07.03.2022" in series and "12.01.2023" in series and "zulässig" in series
+            # Codex H-356: Basis und Gesamtrendite der Reihenliste aus customer_terms (/terms)
+            from core.customer_terms import NAV_BASIS_LABELS, NAV_TOTAL_RETURN_ADMISSIBLE
+            assert ISIN in series and "07.03.2022" in series and "12.01.2023" in series
+            assert NAV_TOTAL_RETURN_ADMISSIBLE in series and NAV_BASIS_LABELS["PR"] in series
             _shot(second, "d1_6_03_freigegeben")
 
             # 4. Ersetzen mit anderer Herkunft, Freigabe durch B, Pruefspur REPLACE

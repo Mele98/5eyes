@@ -947,6 +947,16 @@ jobs:
         # Vier-Augen-Antrags waehrend einer laufenden Kursaenderung.
         run: python -m pytest tests/test_postgres_h287_b6_fx_currency_lock_live.py -v -rA
 
+      - name: Postgres NAV-Import-Freigaben im Rennen (Codex H-356)
+        working-directory: ares-backend
+        env:
+          POSTGRES_TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/ares_rls
+        # Zwei echte Verbindungen der App-Rolle (FORCE RLS, Alembic head), Startbarriere:
+        # (a) Zurueckziehen durch den Einreicher gegen Freigabe, (b) zwei Erstfreigaben,
+        # (c) zwei Freigaben auf eine bestehende Reihe -- je einmal Erfolg, einmal 409,
+        # genau eine Version und ein passender Audit-Eintrag. -v -rA belegt jeden Fall.
+        run: python -m pytest tests/test_postgres_h356_nav_import_race_live.py -v -rA
+
       - name: Pool-Timeout ohne zweites Warten beim Aufraeumen (E4-6)
         working-directory: ares-backend
         env:

@@ -3225,10 +3225,14 @@ BACKTEST_FEE_SCHEDULE_INDEX_TEXT = (
 # H-352 A1184b P2-B: eine Bezeichnung je Basis. Dropdown (Maske holt sie per
 # GET /nav-history/v1/terms), Pruefbericht und alle Meldungen verwenden genau diese.
 _NAV_TR = "Gesamtrendite, thesaurierend/reinvestiert (TR)"
-_NAV_PR = "Anteilswert ohne Ausschüttungen, Ausschüttungen getrennt (PR)"
+# Codex H-356: «Anteilswert ohne Ausschüttungen» war mehrdeutig; durchgehend diese Fassung.
+_NAV_PR = "Anteilswert (PR), Ausschüttungen separat"
 _NAV_COMPLETE = "Ausschüttungen vollständig"
 NAV_BASIS_LABELS = {"TR": _NAV_TR, "PR": _NAV_PR}
 NAV_COMPLETE_FIELD_LABEL = _NAV_COMPLETE
+# Codex H-356: Wortlaut bei fehlendem Beleg (Pruefbericht, Hinweis, Reihenliste der Maske).
+NAV_TOTAL_RETURN_UNAVAILABLE = "Gesamtrendite nicht verfügbar: Vollständigkeit der Ausschüttungen nicht bestätigt."
+NAV_TOTAL_RETURN_ADMISSIBLE = "Gesamtrendite verfügbar"
 # Auswahl der Maske: (Wert, Bezeichnung); "" = keine Angabe.
 NAV_COMPLETE_OPTIONS = (("", "keine Angabe"), ("true", "ja, alle Ausschüttungen erfasst"), ("false", "nein"))
 
@@ -3319,10 +3323,10 @@ NAV_IMPORT_MESSAGES = {
     "NAV_SERIES_UNKNOWN": "Reihe unbekannt.",
     "NAV_FIRM_ADMIN_ONLY": "NAV-Historien pflegt nur der Firmen-Admin der eigenen Firma.",
     # Hinweise im Pruefbericht
-    "NAV_NO_TOTAL_RETURN": ("Basis «" + _NAV_PR + "» ohne erfasste Ausschüttung: Die Reihe gilt nicht "
-                            "als Gesamtrendite und wird nicht als solche verwendet."),
-    "NAV_NO_TOTAL_RETURN_INCOMPLETE": ("Ausschüttungen als nicht vollständig angegeben: Die Reihe gilt nicht als "
-                                       "Gesamtrendite und wird nicht als solche verwendet."),
+    # Ohne jede Ausschuettung nennt der Hinweis den Grund selbst (auch nach «ja»
+    # in einem Probelauf mit Fehlern widerspricht er der Angabe nicht).
+    "NAV_NO_TOTAL_RETURN": "Gesamtrendite nicht verfügbar: Basis «" + _NAV_PR + "» ohne erfasste Ausschüttung.",
+    "NAV_NO_TOTAL_RETURN_INCOMPLETE": NAV_TOTAL_RETURN_UNAVAILABLE,
     "NAV_UNCHANGED": "Alle Werte sind bereits gespeichert; der Auftrag ändert nichts.",
 }
 NAV_FREQUENCY_LABELS = {"daily": "täglich", "weekly": "wöchentlich", "monthly": "monatlich",

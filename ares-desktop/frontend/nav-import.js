@@ -374,7 +374,9 @@
     box.appendChild(scroller(table));
   }
 
-  function renderSeries(box, items, msg){
+  function renderSeries(box, items, msg, terms){
+    var basisLabels = (terms && terms.return_basis_labels) || {};
+    var trStatus = (terms && terms.total_return_status) || {};
     clear(box);
     if (!items.length) { box.appendChild(el('p', 'Noch keine gespeicherten Reihen.')); return; }
     var table = el('table', null, {'class': 'data-table', 'id': 'nav-series'});
@@ -390,9 +392,8 @@
       row.appendChild(td(s.points));
       row.appendChild(td(s.first_date ? s.first_date.split('-').reverse().join('.') : ''));
       row.appendChild(td(s.last_date ? s.last_date.split('-').reverse().join('.') : ''));
-      row.appendChild(td(s.metadata.return_basis));
-      row.appendChild(td(s.total_return_admissible ? 'zulässig'
-        : 'nicht zulässig (Ausschüttungen fehlen oder nicht als vollständig angegeben)'));
+      row.appendChild(td(basisLabels[s.metadata.return_basis] || s.metadata.return_basis));
+      row.appendChild(td(trStatus[s.total_return_admissible ? 'true' : 'false'] || ''));
       row.appendChild(td(s.version));
       var cell = td(null);
       var exportBtn = el('button', 'Export CSV', {'type': 'button', 'class': 'btn'});
@@ -422,7 +423,7 @@
         var data = await API.get(BASE + '/imports');
         renderImports(imports, (data && data.items) || [], msg, reload);
         var stored = await API.get(BASE + '/series');
-        renderSeries(series, (stored && stored.items) || [], msg);
+        renderSeries(series, (stored && stored.items) || [], msg, terms);
         return true;
       } catch (e) {
         clear(imports);

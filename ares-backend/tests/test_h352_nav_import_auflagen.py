@@ -27,6 +27,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import create_engine, text
 
+from core.customer_terms import NAV_TOTAL_RETURN_UNAVAILABLE
 from core.reason_codes import DomainError
 from models.nav_history import FundNavImportBatch, FundNavPoint, FundNavSeries
 from models.review import AuditLog, Product
@@ -268,7 +269,8 @@ def test_p2_3_statement_decides_total_return_and_is_provenance(env, complete):
     assert report["ok"] is True and report["distributions_complete"] is complete
     assert report["total_return"]["admissible"] is complete
     if not complete:
-        assert "nicht vollständig" in report["total_return"]["message"]
+        # Codex H-356: Wortlaut bei fehlendem Beleg (eine Quelle, customer_terms).
+        assert report["total_return"]["message"] == NAV_TOTAL_RETURN_UNAVAILABLE
         assert codes(report, "note") == ["NAV_NO_TOTAL_RETURN"]
     staged, _done = import_ok(call, body(PR_ROWS, distributions_complete=complete))
     with factory() as db:
