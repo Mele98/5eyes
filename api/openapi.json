@@ -17654,6 +17654,18 @@
             "title": "Current Goal Summaries",
             "type": "array"
           },
+          "current_negative_end_paths": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Negative End Paths"
+          },
           "current_p10_series_rappen": {
             "items": {
               "type": "integer"
@@ -17834,6 +17846,18 @@
             "title": "Target Max Drawdown P95 Bps",
             "type": "integer"
           },
+          "target_negative_end_paths": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Negative End Paths"
+          },
           "target_p10_series_rappen": {
             "items": {
               "type": "integer"
@@ -17922,6 +17946,17 @@
             },
             "title": "Total Target P90 Series Rappen",
             "type": "array"
+          },
+          "var_method_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Var Method Version"
           },
           "year_labels": {
             "items": {

@@ -13222,6 +13222,8 @@ export interface components {
             current_depletion_probability_pct?: number | null;
             /** Current Goal Summaries */
             current_goal_summaries?: components["schemas"]["MonteCarloGoalSummaryResponse"][];
+            /** Current Negative End Paths */
+            current_negative_end_paths?: number | null;
             /** Current P10 Series Rappen */
             current_p10_series_rappen: number[];
             /** Current P50 Series Rappen */
@@ -13272,6 +13274,8 @@ export interface components {
             target_max_drawdown_p50_bps: number;
             /** Target Max Drawdown P95 Bps */
             target_max_drawdown_p95_bps: number;
+            /** Target Negative End Paths */
+            target_negative_end_paths?: number | null;
             /** Target P10 Series Rappen */
             target_p10_series_rappen: number[];
             /** Target P50 Series Rappen */
@@ -13296,6 +13300,8 @@ export interface components {
             total_target_p50_series_rappen?: number[];
             /** Total Target P90 Series Rappen */
             total_target_p90_series_rappen?: number[];
+            /** Var Method Version */
+            var_method_version?: string | null;
             /** Year Labels */
             year_labels: number[];
         };
