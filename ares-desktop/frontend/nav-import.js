@@ -393,7 +393,7 @@
       row.appendChild(td(s.first_date ? s.first_date.split('-').reverse().join('.') : ''));
       row.appendChild(td(s.last_date ? s.last_date.split('-').reverse().join('.') : ''));
       row.appendChild(td(basisLabels[s.metadata.return_basis] || s.metadata.return_basis));
-      row.appendChild(td(trStatus[s.total_return_admissible ? 'true' : 'false'] || ''));
+      row.appendChild(td(trStatus[s.total_return_reason] || ''));
       row.appendChild(td(s.version));
       var cell = td(null);
       var exportBtn = el('button', 'Export CSV', {'type': 'button', 'class': 'btn'});

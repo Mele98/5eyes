@@ -79,6 +79,7 @@ from core.customer_terms import (
     NAV_GAP_UNITS,
     NAV_IMPORT_MESSAGES,
     NAV_MODE_LABELS,
+    NAV_TOTAL_RETURN_ADMISSIBLE,
 )
 from core.db_integrity import raise_if_check_violation
 from core.evidence import SCHEME_V1, evidence_hash
@@ -140,17 +141,44 @@ _CSV_LONE_CR = "\udfff"
 def _raw_control(value: Any) -> Optional[str]:
     """C-H356-01: erstes abgelehntes Zeichen im ROHfeld, vor jeder Normalisierung
     (``strip``, ``upper``, Zahl- oder Datumsparser). Gilt fuer jedes Textfeld des
-    Auftrags: Freitext, Betrag, Datum, Kennung, Code. Normale Leerzeichen (Zs)
-    bleiben erlaubt und werden am Rand entfernt."""
+    Auftrags: Freitext, Betrag, Datum, Kennung, Code."""
     if not isinstance(value, str):
         return None
     return next((ch for ch in value if unicodedata.category(ch) in _REJECTED_TEXT_CATEGORIES), None)
 
 
+def _edge_space(value: Any) -> Optional[str]:
+    """A1184c-02: erstes besonderes Leerzeichen (Kategorie Zs ausser U+0020, z. B.
+    geschuetztes, Geviert- oder ideografisches Leerzeichen) im Leerraum am Rand.
+    Am Rand wird in JEDEM Feld nur das normale Leerzeichen entfernt (``_trim``);
+    ein besonderes Leerzeichen dort wird abgelehnt, nie still entfernt."""
+    if not isinstance(value, str):
+        return None
+    for run in (value, reversed(value)):
+        for ch in run:
+            if unicodedata.category(ch) != "Zs":
+                break
+            if ch != " ":
+                return ch
+    return None
+
+
+def _trim(value: str) -> str:
+    """Rand: nur normale Leerzeichen (U+0020) entfernen -- erst nach
+    ``_raw_control``/``_edge_space`` auf dem Rohwert."""
+    return value.strip(" ")
+
+
+def _code(value: Any) -> Any:
+    """Codefeld (``mode``, ``nav_frequency``, ``return_basis``): wie jedes Feld
+    am Rand nur normale Leerzeichen entfernt (A1184c-02, einheitlich)."""
+    return _trim(value) if isinstance(value, str) else value
+
+
 def _blank(value: Any) -> bool:
-    """Leer = fehlt oder nur normale Leerzeichen. Ein Feld aus Tab, NEL oder
-    Zeilentrenner ist nicht leer, sondern abgelehnt (``_raw_control``)."""
-    return value is None or (isinstance(value, str) and not value.strip() and _raw_control(value) is None)
+    """Leer = fehlt oder nur normale Leerzeichen. Ein Feld aus Tab, NEL,
+    Zeilentrenner oder besonderem Leerzeichen ist nicht leer, sondern abgelehnt."""
+    return value is None or (isinstance(value, str) and not _trim(value))
 
 _ROW_KEYS = set(CSV_COLUMNS)
 _CALENDAR_KEYS = {"calendar", "reference", "valid_from"}
@@ -220,9 +248,9 @@ def parse_amount(value: Any) -> tuple[str, int]:
         text = value
     else:
         raise AmountError("format")
-    if _raw_control(text) is not None:
+    if _raw_control(text) is not None or _edge_space(text) is not None:
         raise AmountError("control")
-    text = text.strip()
+    text = _trim(text)
     match = _AMOUNT.fullmatch(text)
     if match is None:
         if text.startswith("-") and _AMOUNT.fullmatch(text[1:]):
@@ -242,10 +270,11 @@ def format_micros(micros: int) -> str:
 
 
 def _parse_date(value: Any) -> Optional[Date]:
-    if not isinstance(value, str) or _raw_control(value) is not None or not _DATE.fullmatch(value.strip()):
+    if (not isinstance(value, str) or _raw_control(value) is not None or _edge_space(value) is not None
+            or not _DATE.fullmatch(_trim(value))):
         return None
     try:
-        return Date.fromisoformat(value.strip())
+        return Date.fromisoformat(_trim(value))
     except ValueError:
         return None
 
@@ -361,15 +390,13 @@ def _text_field(batch: ParsedBatch, value: Any, name: str, max_length: int, *, r
         return None
     # A1184b P3-b: zuerst auf dem Rohwert pruefen, dann trimmen (str.strip()
     # entfernt sonst Steuerzeichen am Rand still, bevor die Pruefung greift).
-    bad = _raw_control(value)
-    text = value.strip()
-    if _formula(value):  # Formelbeginn (auch nach Leerraum/Tab) bleibt NAV_TEXT_FORMULA
-        batch.flag_error(ReasonCode.NAV_TEXT_FORMULA, message("NAV_TEXT_FORMULA"), row=row, field_name=name)
+    # A1184c-03: ein Steuerzeichen (auch Tab/CR am Anfang) ist NAV_TEXT_CONTROL;
+    # die Formelpruefung gilt dem sauberen Text (=, +, -, @, auch nach Leerzeichen).
+    if _control_error(batch, value, name, row=row):
         return None
-    if bad is not None:
-        batch.flag_error(ReasonCode.NAV_TEXT_CONTROL,
-                         message("NAV_TEXT_CONTROL", field=name, character=f"U+{ord(bad):04X}"),
-                         row=row, field_name=name)
+    text = _trim(value)
+    if _formula(value):
+        batch.flag_error(ReasonCode.NAV_TEXT_FORMULA, message("NAV_TEXT_FORMULA"), row=row, field_name=name)
         return None
     if len(text) > max_length:
         batch.flag_error(ReasonCode.NAV_TEXT_TOO_LONG, message("NAV_TEXT_TOO_LONG", max_length=max_length),
@@ -380,12 +407,16 @@ def _text_field(batch: ParsedBatch, value: Any, name: str, max_length: int, *, r
 
 def _control_error(batch: ParsedBatch, value: Any, name: str, *, row: Optional[ParsedRow] = None,
                    date: Optional[Date] = None) -> bool:
-    """C-H356-01: Steuer-/Formatzeichen im Rohfeld eines Nicht-Freitextfelds
-    (Betrag, Datum, Kennung, Code) -> ``NAV_TEXT_CONTROL`` mit Feld und Zeichen."""
+    """C-H356-01: Steuer-/Formatzeichen im Rohfeld (Freitext, Betrag, Datum,
+    Kennung, Code) -> ``NAV_TEXT_CONTROL`` mit Feld und Zeichen; A1184c-02: ebenso
+    ein besonderes Leerzeichen am Rand (eigener Klartext, gleicher Code)."""
     bad = _raw_control(value)
+    key = "NAV_TEXT_CONTROL"
+    if bad is None:
+        bad, key = _edge_space(value), "NAV_TEXT_EDGE_SPACE"
     if bad is None:
         return False
-    batch.flag_error(ReasonCode.NAV_TEXT_CONTROL, message("NAV_TEXT_CONTROL", field=name, character=f"U+{ord(bad):04X}"),
+    batch.flag_error(ReasonCode.NAV_TEXT_CONTROL, message(key, field=name, character=f"U+{ord(bad):04X}"),
                      row=row, date=date, field_name=name)
     return True
 
@@ -454,7 +485,7 @@ def _read_header(batch: ParsedBatch, body: Mapping[str, Any]) -> None:
         given = False
         if not _blank(isin):
             given = True
-            normalized = isin.strip().upper() if isinstance(isin, str) else ""
+            normalized = _trim(isin).upper() if isinstance(isin, str) else ""
             if _control_error(batch, isin, "share_class.isin"):
                 pass
             elif not isin_is_valid(normalized):
@@ -473,16 +504,16 @@ def _read_header(batch: ParsedBatch, body: Mapping[str, Any]) -> None:
     currency = body.get("currency")
     if _control_error(batch, currency, "currency"):
         pass
-    elif isinstance(currency, str) and re.fullmatch(r"[A-Z]{3}", currency.strip()):
-        batch.currency = currency.strip()
+    elif isinstance(currency, str) and re.fullmatch(r"[A-Z]{3}", _trim(currency)):
+        batch.currency = _trim(currency)
     else:
         batch.flag_error(ReasonCode.NAV_BODY_INVALID,
                     message("NAV_BODY_INVALID", detail="currency als ISO-Code, z. B. CHF."), field_name="currency")
     frequency = body.get("nav_frequency")
     if _control_error(batch, frequency, "nav_frequency"):
         pass
-    elif frequency in NAV_FREQUENCIES:
-        batch.nav_frequency = frequency
+    elif _code(frequency) in NAV_FREQUENCIES:
+        batch.nav_frequency = _code(frequency)
     else:
         batch.flag_error(ReasonCode.NAV_BODY_INVALID,
                     message("NAV_BODY_INVALID", detail="nav_frequency: daily, weekly, monthly oder quarterly."),
@@ -490,8 +521,8 @@ def _read_header(batch: ParsedBatch, body: Mapping[str, Any]) -> None:
     basis = body.get("return_basis")
     if _control_error(batch, basis, "return_basis"):
         pass
-    elif basis in NAV_RETURN_BASES:
-        batch.return_basis = basis
+    elif _code(basis) in NAV_RETURN_BASES:
+        batch.return_basis = _code(basis)
     else:
         batch.flag_error(ReasonCode.NAV_BODY_INVALID,
                     message("NAV_BODY_INVALID", detail="return_basis: TR oder PR (Pflicht)."),
@@ -507,8 +538,8 @@ def _read_header(batch: ParsedBatch, body: Mapping[str, Any]) -> None:
     mode = body.get("mode", "auto")
     if _control_error(batch, mode, "mode"):
         pass
-    elif mode in ("auto", "replace"):
-        batch.mode = mode
+    elif _code(mode) in ("auto", "replace"):
+        batch.mode = _code(mode)
     else:
         batch.flag_error(ReasonCode.NAV_BODY_INVALID, message("NAV_BODY_INVALID", detail="mode: auto oder replace."),
                     field_name="mode")
@@ -531,7 +562,7 @@ def _read_calendars(batch: ParsedBatch, raw: Any) -> None:
         if _control_error(batch, calendar, "valuation_calendars.calendar") or _control_error(
                 batch, item.get("valid_from"), "valuation_calendars.valid_from"):
             return
-        if not isinstance(calendar, str) or not is_known_calendar(calendar.strip()):
+        if not isinstance(calendar, str) or not is_known_calendar(_trim(calendar)):
             bad(f"Kalender {calendar!r} ist nicht hinterlegt (Handelsplatz wie XSWX oder NAV-CAL-Code).")
             return
         valid_from = _parse_date(item.get("valid_from"))
@@ -542,7 +573,7 @@ def _read_calendars(batch: ParsedBatch, raw: Any) -> None:
                                 MAX_REFERENCE_LENGTH, required=True)
         if reference is None:
             return
-        spec = CalendarSpec(calendar.strip(), reference, valid_from)
+        spec = CalendarSpec(_trim(calendar), reference, valid_from)
         try:
             # Schreiber = Leser (H-345 N4): dieselbe Angabe muss der Aufloeser
             # der Tagesreihe genau so belegen.
@@ -612,7 +643,8 @@ def csv_rows(data: bytes) -> list[dict]:
     # C-H356-01: Zeilentrenner (LF, CR+LF) von Feldinhalt unterscheiden. Nullbytes
     # in der Kopfzeile = UTF-16 ohne BOM (Datei); ein NUL in einer Zelle ist
     # Feldinhalt und wird je Zeile/Feld abgelehnt.
-    first = text.split("\n", 1)[0].rstrip("\r")
+    first = text.split("\n", 1)[0]
+    first = first[:-1] if first.endswith("\r") else first  # A1184c-03: nur das CR des CR+LF
     if "\x00" in first:
         raise _fail(ReasonCode.NAV_CSV_ENCODING, 422, message("NAV_CSV_NUL"))
     if "\r" in text and "\n" not in text:
@@ -853,8 +885,9 @@ class Plan:
         tr_note = None
         no_rows = any(i.code == ReasonCode.NAV_DISTRIBUTIONS_COMPLETE_NO_ROWS.value for i in self.batch.issues)
         if self.total_return_admissible is False and not no_rows:  # NO_ROWS nennt den Grund selbst
-            tr_note = message("NAV_NO_TOTAL_RETURN_INCOMPLETE" if any(
-                p.distribution_micros is not None for p in self.points) else "NAV_NO_TOTAL_RETURN")
+            tr_note = message(TOTAL_RETURN_REASON_MESSAGES[
+                TR_INCOMPLETE if any(p.distribution_micros is not None for p in self.points)
+                else TR_NO_DISTRIBUTIONS])
         return {
             "ok": self.errors == 0,
             "mode": self.mode, "mode_label": NAV_MODE_LABELS.get(self.mode or ""),
@@ -883,6 +916,30 @@ def total_return_admissible(return_basis: Optional[str], distribution_count: int
     ja». Eine PR-Reihe ohne diese Angabe ist Kursrendite (eine fehlende von
     mehreren Ausschuettungen faellt sonst durch keine Sprungschranke auf)."""
     return return_basis == "TR" or (distribution_count > 0 and distributions_complete is True)
+
+
+#: A1184c-04: Grund des TR-Status -- EINE Unterscheidung fuer Pruefbericht,
+#: Hinweis und Reihenliste (Klartext: ``TOTAL_RETURN_REASON_MESSAGES``).
+TR_ADMISSIBLE = "admissible"
+TR_NO_DISTRIBUTIONS = "no_distributions"
+TR_INCOMPLETE = "incomplete"
+TOTAL_RETURN_REASON_MESSAGES = {TR_NO_DISTRIBUTIONS: "NAV_NO_TOTAL_RETURN",
+                                TR_INCOMPLETE: "NAV_NO_TOTAL_RETURN_INCOMPLETE"}
+
+
+def total_return_reason(return_basis: Optional[str], distribution_count: int,
+                        distributions_complete: Optional[bool] = None) -> str:
+    """``admissible`` | ``no_distributions`` (PR ohne jede Ausschuettung) |
+    ``incomplete`` (PR mit Ausschuettung, Vollstaendigkeit nicht bestaetigt)."""
+    if total_return_admissible(return_basis, distribution_count, distributions_complete):
+        return TR_ADMISSIBLE
+    return TR_INCOMPLETE if distribution_count > 0 else TR_NO_DISTRIBUTIONS
+
+
+def total_return_texts() -> dict[str, str]:
+    """Klartext je Grund (``/terms``, Reihenliste der Maske)."""
+    return {TR_ADMISSIBLE: NAV_TOTAL_RETURN_ADMISSIBLE,
+            **{k: message(v) for k, v in TOTAL_RETURN_REASON_MESSAGES.items()}}
 
 
 def series_state_sha256(currency: str, frequency: str, basis: str, source: str,
@@ -1140,7 +1197,7 @@ def plan_import(db: Session, tenant_id: str, batch: ParsedBatch, *, today: Optio
                                                            batch.distributions_complete)
     if plan.total_return_admissible is False and not any(
             i.code == ReasonCode.NAV_DISTRIBUTIONS_COMPLETE_NO_ROWS.value for i in batch.issues):
-        key = "NAV_NO_TOTAL_RETURN_INCOMPLETE" if distributions else "NAV_NO_TOTAL_RETURN"
+        key = TOTAL_RETURN_REASON_MESSAGES[TR_INCOMPLETE if distributions else TR_NO_DISTRIBUTIONS]
         batch.flag_note(ReasonCode.NAV_NO_TOTAL_RETURN, message(key))
     if plan.errors == 0:
         plan.state_after = series_state_sha256(batch.currency, batch.nav_frequency, batch.return_basis,
@@ -1299,7 +1356,9 @@ def _complete_text(value: Optional[bool]) -> str:
 
 
 def _check_idempotency_key(key: Optional[str]) -> str:
-    text = (key or "").strip()
+    # A1184c-01: Rohwert pruefen, nie vorher trimmen (sonst fielen
+    # «abcdefgh\x85» und «abcdefgh» auf denselben Schluessel).
+    text = key if isinstance(key, str) else ""
     if not _IDEMPOTENCY_KEY.fullmatch(text):
         raise _fail(ReasonCode.NAV_IDEMPOTENCY_KEY_MISSING, 400, message("NAV_IDEMPOTENCY_KEY_MISSING"))
     return text

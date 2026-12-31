@@ -189,8 +189,8 @@ def test_p3b_control_characters_at_the_edge_are_refused_not_trimmed(env, name, t
     else:
         payload["share_class"] = {"isin": ISIN, "internal_id": EDGE[name]}
     report = dry(call, payload)
-    # Tab am Anfang gilt zusaetzlich als Formelbeginn (aelterer Befund, unveraendert).
-    expected = "NAV_TEXT_FORMULA" if name == "Tab vorn" else "NAV_TEXT_CONTROL"
+    # A1184c-03: Steuerzeichen vor Formelpruefung -- auch «Tab vorn» ist CONTROL.
+    expected = "NAV_TEXT_CONTROL"
     assert report["ok"] is False and codes(report, "error") == [expected], report["issues"]
 
 
@@ -203,9 +203,13 @@ def test_p3b_csv_jump_reason_with_edge_control_is_refused(env):
 
 def test_p3b_spaces_at_the_edge_are_trimmed_silently(env):
     call, factory = env
-    for spaced in ("  Fondsleitung  ", "\u00a0Fondsleitung"):
+    for spaced in ("  Fondsleitung  ", "Fonds\u00a0leitung"):
         report = dry(call, body(NO_DIST, source=spaced))
         assert report["ok"] is True and report["issues"] == [], report["issues"]
+    # A1184c-02: am Rand wird nur U+0020 entfernt; ein geschuetztes Leerzeichen dort
+    # wird abgelehnt (nie still entfernt), im Text bleibt es erlaubt (oben).
+    report = dry(call, body(NO_DIST, source="\u00a0Fondsleitung"))
+    assert report["ok"] is False and codes(report, "error") == ["NAV_TEXT_CONTROL"], report["issues"]
     import_ok(call, body(NO_DIST, source="   Fondsleitung, Monatsreporting   "))
     with factory() as db:
         assert db.query(FundNavSeries).one().source == "Fondsleitung, Monatsreporting"

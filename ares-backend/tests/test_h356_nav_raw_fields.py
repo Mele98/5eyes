@@ -36,7 +36,7 @@ FROZEN_TODAY = Date(2027, 1, 2)
 CHARS = {"TAB": "\t", "NUL": "\x00", "BIDI": "\u202e", "NEL": "\x85", "ZWSP": "\u200b"}
 POSITIONS = ("start", "end", "middle")
 CONTROL = "NAV_TEXT_CONTROL"
-# Freitexte: Tab am Anfang ist zusaetzlich Formelbeginn (aelterer Befund, unveraendert).
+# Freitexte (A1184c-03): ein Steuerzeichen ist auch am Anfang CONTROL, nie FORMULA.
 TEXT_FIELDS = {"jump_reason", "source", "share_class.internal_id", "valuation_calendars.reference"}
 
 ROWS = [
@@ -95,8 +95,8 @@ def _csv(rows: list[dict]) -> bytes:
     return ("\r\n".join(lines) + "\r\n").encode("utf-8")
 
 
-def _expected(field: str, char: str, position: str) -> str:
-    return "NAV_TEXT_FORMULA" if field in TEXT_FIELDS and char == "\t" and position == "start" else CONTROL
+def _expected(field: str, char: str, position: str) -> str:  # noqa: ARG001
+    return CONTROL
 
 
 def _send(call, channel: str, payload: dict):
@@ -294,7 +294,10 @@ def test_wording_terms_endpoint_serves_series_list_labels(raw_env):
     call, _factory = raw_env
     data = call("adm-a", "GET", "/nav-history/v1/terms").json()
     assert data["return_basis_labels"] == {"PR": PR_LABEL, "TR": ct.NAV_BASIS_LABELS["TR"]}
-    assert data["total_return_status"] == {"true": ct.NAV_TOTAL_RETURN_ADMISSIBLE, "false": TR_UNAVAILABLE}
+    # A1184c-04: je Grund (Reihenliste), nicht nur zulaessig/nicht zulaessig
+    assert data["total_return_status"] == {"admissible": ct.NAV_TOTAL_RETURN_ADMISSIBLE,
+                                           "no_distributions": ct.NAV_IMPORT_MESSAGES["NAV_NO_TOTAL_RETURN"],
+                                           "incomplete": TR_UNAVAILABLE}
 
 
 def test_wording_mask_holds_no_total_return_literals():

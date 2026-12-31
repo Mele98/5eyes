@@ -1750,11 +1750,16 @@ NAV_IMPORT_MESSAGES = {
     "NAV_DISTRIBUTION_WITHOUT_PREVIOUS": ("Ausschüttung am ersten Wert der Reihe ist nicht verwendbar (kein "
                                           "Vortageswert für die Wiederanlage)."),
     "NAV_DISTRIBUTION_NOT_BELOW_NAV": "Ausschüttung ({distribution}) ist nicht kleiner als der vorherige NAV ({previous_nav}).",
-    "NAV_TEXT_FORMULA": "Text beginnt mit =, +, -, @ oder einem Steuerzeichen; solche Texte werden nicht angenommen.",
+    "NAV_TEXT_FORMULA": ("Text beginnt (auch nach Leerzeichen) mit =, +, - oder @; solche Texte werden nicht "
+                         "angenommen."),
     "NAV_TEXT_TOO_LONG": "Text ist länger als {max_length} Zeichen.",
     "NAV_TEXT_CONTROL": ("{field}: enthält ein Steuer- oder unsichtbares Formatzeichen ({character}, z. B. "
                          "Zeilenumbruch, Escape, Richtungs- oder Nullbreitenzeichen); solche Texte werden nicht "
                          "angenommen."),
+    # A1184c-02: Code NAV_TEXT_CONTROL, eigener Klartext (kein Steuerzeichen).
+    "NAV_TEXT_EDGE_SPACE": ("{field}: beginnt oder endet mit einem besonderen Leerzeichen ({character}, z. B. "
+                            "geschütztes, Geviert- oder ideografisches Leerzeichen); am Rand wird nur das "
+                            "normale Leerzeichen entfernt. Bitte das Zeichen löschen."),
     "NAV_DISTRIBUTIONS_COMPLETE_MISSING": ("Basis «" + _NAV_PR + "» mit Ausschüttungen: Angabe «"
                                            + _NAV_COMPLETE + "» (ja oder nein) fehlt."),
     "NAV_DISTRIBUTIONS_COMPLETE_ON_TR": ("Angabe «" + _NAV_COMPLETE + "» nur bei Basis «" + _NAV_PR + "»."),

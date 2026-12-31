@@ -32,8 +32,6 @@ from core.customer_terms import (
     NAV_COMPLETE_FIELD_LABEL,
     NAV_COMPLETE_OPTIONS,
     NAV_FREQUENCY_LABELS,
-    NAV_TOTAL_RETURN_ADMISSIBLE,
-    NAV_TOTAL_RETURN_UNAVAILABLE,
 )
 from core.db_integrity import raise_if_check_violation
 from core.reason_codes import DomainError, ReasonCode
@@ -178,7 +176,9 @@ def terms(user: User = Depends(require_firm_admin)) -> dict:
         "frequencies": [[k, NAV_FREQUENCY_LABELS[k]] for k in ("daily", "weekly", "monthly", "quarterly")],
         # Codex H-356: Reihenliste der Maske (Basis und Gesamtrendite) aus derselben Quelle.
         "return_basis_labels": dict(NAV_BASIS_LABELS),
-        "total_return_status": {"true": NAV_TOTAL_RETURN_ADMISSIBLE, "false": NAV_TOTAL_RETURN_UNAVAILABLE},
+        # A1184c-04: je Grund (``total_return_reason`` der Reihe), derselbe Klartext
+        # wie Pruefbericht und Hinweis.
+        "total_return_status": nav.total_return_texts(),
     }
 
 
@@ -267,6 +267,8 @@ def _series_out(db: Session, series: FundNavSeries) -> dict:
             "state_sha256": series.state_sha256, "points": int(count), "first_date": first, "last_date": last,
             "total_return_admissible": nav.total_return_admissible(series.return_basis, int(distributions or 0),
                                                                  series.distributions_complete),
+            "total_return_reason": nav.total_return_reason(series.return_basis, int(distributions or 0),
+                                                           series.distributions_complete),
             "updated_at": series.updated_at, "metadata": nav.series_metadata(db, series)}
 
 
