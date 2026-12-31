@@ -607,17 +607,29 @@ def request_write_ledger() -> Iterator[_RequestWriteLedger]:
         _REQUEST_WRITE_LEDGER.reset(token)
 
 
+def _ledger_info(conn):
+    """``conn.info`` nur fuer eine gueltige Verbindung in einer Anfrage.
+
+    Eine ungueltig gewordene Verbindung (Abbruch, ``invalidate``) darf beim
+    Rollback nicht neu verbunden werden -- die Ereignisse fassen sie nie an."""
+    if _REQUEST_WRITE_LEDGER.get() is None or conn.invalidated or conn.closed:
+        return None
+    return conn.info
+
+
 @event.listens_for(Engine, "after_cursor_execute")
 def _note_request_write(conn, _cursor, statement, _parameters, _context, _executemany) -> None:
     ledger = _REQUEST_WRITE_LEDGER.get()
     if ledger is None:
         return
-    if not str(statement).lstrip().upper().startswith(_READ_ONLY_PREFIXES):
-        conn.info[_PENDING_WRITE_KEY] = ledger
+    info = _ledger_info(conn)
+    if info is not None and not str(statement).lstrip().upper().startswith(_READ_ONLY_PREFIXES):
+        info[_PENDING_WRITE_KEY] = ledger
 
 
 def _count_pending_write(conn) -> None:
-    ledger = conn.info.pop(_PENDING_WRITE_KEY, None)
+    info = _ledger_info(conn)
+    ledger = None if info is None else info.pop(_PENDING_WRITE_KEY, None)
     if ledger is not None and ledger is _REQUEST_WRITE_LEDGER.get():
         ledger.write_commits += 1
 
@@ -629,7 +641,9 @@ def _note_request_commit(conn) -> None:
 
 @event.listens_for(Engine, "rollback")
 def _note_request_rollback(conn) -> None:
-    conn.info.pop(_PENDING_WRITE_KEY, None)
+    info = _ledger_info(conn)
+    if info is not None:
+        info.pop(_PENDING_WRITE_KEY, None)
 
 
 @event.listens_for(Engine, "release_savepoint")

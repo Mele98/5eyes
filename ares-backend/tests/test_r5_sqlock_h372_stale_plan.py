@@ -542,3 +542,26 @@ def test_lock_outside_a_request_promises_nothing():
     err = db_lock_contention_error(nothing_committed=False)
     assert err.as_detail()["reason_code"] == "DB_LOCK_CONTENTION_OUTCOME_OPEN"
     assert "nicht gespeichert" not in err.as_detail()["message"]
+
+
+def test_write_ledger_never_touches_an_invalidated_connection(prod_session_factory):
+    """CI-Befund SQLCipher: das Rollback-Ereignis einer ungueltig gemachten
+    Verbindung darf nicht neu verbinden (PendingRollbackError), auch nicht in
+    einer Anfrage mit Zaehlung."""
+    from core.middleware import request_write_ledger
+
+    bind = prod_session_factory.kw["bind"]
+    for in_request in (False, True):
+        with request_write_ledger() if in_request else _nullcontext():
+            c = bind.connect()
+            c.exec_driver_sql("SELECT 1").all()
+            c.invalidate()
+            c.close()
+
+
+class _nullcontext:
+    def __enter__(self):
+        return None
+
+    def __exit__(self, *exc):
+        return False
