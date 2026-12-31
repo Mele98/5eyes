@@ -4660,6 +4660,9 @@ async function loadMarketDataStatus(showLog) {
   try {
     var status = await API.get('/admin/market-data/status');
     renderMarketDataStatus(status);
+    // h357b: Freigabestand der Stress-Modellreihe (eigener, nur lesender Endpunkt).
+    try { renderStressModelStatus(await API.get('/admin/stress-model')); }
+    catch (stressErr) { renderStressModelStatus(null); }
     if (showLog) showAdminResult('Datenpipeline-Status aktualisiert', false);
   } catch(e) {
     var msg = parseApiError(e, 'Datenpipeline-Status konnte nicht geladen werden.');
@@ -4677,6 +4680,31 @@ function renderMarketDataStatusError(msg) {
   setText('admin-mdata-validation', '');
   setText('admin-mdata-jobs', '');
   setText('admin-mdata-meta', '');
+}
+
+// h357b (Codex C-H357-04): Freigabestand und Diagnose der Modellreihe, nur lesend.
+// Texte kommen vom Server; gesetzt wird nur textContent.
+function renderStressModelStatus(view) {
+  var box = document.getElementById('admin-mdata-stress-model');
+  if (!box) return;
+  box.textContent = '';
+  if (!view) { box.textContent = '—'; return; }
+  var line = function(text) { var d = document.createElement('div'); d.className = 'admin-metric-meta'; d.textContent = text; box.appendChild(d); };
+  var head = document.createElement('div');
+  head.textContent = String(view.label || '') + (view.reason ? ' (' + String(view.reason) + ')' : '');
+  box.appendChild(head);
+  line('Version ' + String(view.model_version || '—') + ' · Hash ' + String(view.model_sha256 || '—'));
+  if (view.release) {
+    line('Gremium ' + String(view.release.committee) + ' · Entscheid ' + String(view.release.decided_on) + ' · ' + String(view.release.decision_reference));
+  }
+  if (view.model_error) line(String(view.model_error));
+  var cal = view.calibration;
+  if (cal) {
+    line('Kalibrierung ' + cal.years[0] + '–' + cal.years[cal.years.length - 1] + ': max. ' + cal.max_abs_deviation_bps + ' bp (' + cal.max_abs_deviation_year + '), MAE ' + cal.mean_abs_deviation_bps + ' bp, Bias ' + cal.bias_bps + ' bp; Grenzen ' + cal.year_limit_bps + ' / ' + cal.mae_limit_bps + ' bp');
+  }
+  (view.windows || []).forEach(function(w) {
+    line(String(w.start) + ' bis ' + String(w.end) + ': ' + Number(w.model_bps) + ' bp' + (view.released ? '' : ' (nicht freigegeben)'));
+  });
 }
 
 function renderMarketDataStatus(status) {

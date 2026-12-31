@@ -50,7 +50,7 @@ from services.portfolio_engine import ensure_runtime_reference_data
 from tests.risk_fixture_helpers import derive_current_risk_fields
 
 
-from tests.stress_fx_helpers import CHF_BOND_UNBACKED_SCENARIOS, seed_flat_stress_fx  # noqa: E402  (H-306 Rest 1)
+from tests.stress_fx_helpers import CHF_BOND_CUSTOMER_REASONS, seed_flat_stress_fx  # noqa: E402  (H-306 Rest 1, h357b)
 
 
 @pytest.fixture()
@@ -1341,9 +1341,10 @@ def test_stress_replay_returns_foundation_scenarios_from_current_ta(session_fact
     # d1chf2 (H-354 P2-D): CHF-Mandat mit Obligationen -> nur Szenarien mit
     # Schweizer Anleihenreihe; d1chf3 (B-1): 2008/09 und Covid mit der
     # Modellreihe, 2000-2002 und 1973/74 mit Grund, ohne Zahl.
-    assert [scenario["id"] for scenario in sr["scenarios"]] == ["global_financial_crisis_2008", "covid_2020", "bonds_crash_2022"]
-    assert {u["id"]: u["reason_code"] for u in sr["unavailable_scenarios"]} == {
-        sid: "STRESS_REFERENCE_SERIES_MISSING" for sid in CHF_BOND_UNBACKED_SCENARIOS}
+    # h357b (Codex C-H357-04): ohne Freigabe der Modellreihe sind 2008/09 und
+    # Covid im Beratungsbericht «nicht berechnet: Modell nicht freigegeben».
+    assert [scenario["id"] for scenario in sr["scenarios"]] == ["bonds_crash_2022"]
+    assert {u["id"]: u["reason_code"] for u in sr["unavailable_scenarios"]} == CHF_BOND_CUSTOMER_REASONS
     assert any("Dotcom" in u["label"] for u in sr["unavailable_scenarios"])
     first = sr["scenarios"][0]
     assert {

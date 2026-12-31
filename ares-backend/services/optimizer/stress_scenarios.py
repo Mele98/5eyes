@@ -323,8 +323,11 @@ def convert_stress_scenarios(fx) -> StressScenarioSet:
         reference = {
             "buckets": tuple(ref_catalog["buckets"]),
             "scenarios": ref_paths,
-            "missing": {n: ref_catalog["missing_message"] for n, sc in ref_catalog["scenarios"].items()
-                        if sc is None},
+            "missing": {n: ref_catalog["missing_reasons"][n]["message"]
+                        for n, sc in ref_catalog["scenarios"].items() if sc is None},
+            # h357b: Grund je Szenario wie compute_stress_bundle.
+            "missing_reason_codes": {n: ref_catalog["missing_reasons"][n]["reason_code"]
+                                     for n, sc in ref_catalog["scenarios"].items() if sc is None},
             "source_note": ref_catalog["source_note"],
         }
     return StressScenarioSet(
@@ -386,7 +389,10 @@ def evaluate_stress_set(
     for name, message in missing.items():
         # d1chf2: Referenzreihe ohne Wert -> nicht berechnet (nie die Katalogzelle)
         payload[name] = {
-            "scenario_name": name, "reason_code": ReasonCode.STRESS_REFERENCE_SERIES_MISSING,
+            "scenario_name": name,
+            "reason_code": (ReasonCode.STRESS_MODEL_NOT_RELEASED
+                            if (ref.get("missing_reason_codes") or {}).get(name) == ReasonCode.STRESS_MODEL_NOT_RELEASED
+                            else ReasonCode.STRESS_REFERENCE_SERIES_MISSING),
             "message": message, **_catalog_meta(name, note), "available": False,
             "reference_currency": ccy, "currency_converted": False,
         }

@@ -42,30 +42,79 @@ def test_stress_catalog_source_names_no_third_party_index():
 # d1chf3 (H-354 B-3, Owner-Entscheid 30.12.2026): Pflichtangaben zu
 # Datenquellen (Indexanbieter SIX, Nationalbank SNB, Referenzsatz SARON) sind
 # erlaubt -- die Markenregel gilt fuer Mitbewerber und Vorlagen. Der Waechter
-# deckt auch die Kundentexte in core/customer_terms.py ab: jede Nennung ist an
-# EINE Konstante gebunden (Position) und begruendet; jede andere Nennung und
-# jeder andere Drittname bleibt verboten.
+# deckt auch die Kundentexte in core/customer_terms.py ab.
+# h357b (Codex C-H357-04): keine allgemeine Markenfreigabe. Jede Nennung ist
+# positionsgebunden (Konstante + Pruefwert ihrer Zeichenketten mit dem Namen)
+# UND an das belegte Datenfeld samt Fassung gebunden (``_SOURCE_BINDINGS``):
+# aendert sich der Text, das Datenfeld oder die Fassung, ist die Ausnahme neu
+# zu pruefen. Keine Aussage ueber Nutzungsrechte (Owner-Liste: Lizenz).
 _CUSTOMER_TERMS_NAMES = re.compile(
     _THIRD_PARTY_INDEX_NAMES.pattern + r"|\bSIX\b|\bSNB\b|Nareit|Morningstar|Ibbotson|Damodaran|Hartford",
 )
 _SOURCE_NAME_ALLOWLIST = {
-    ("STRESS_REFERENCE_PROXY_SUFFIX", "SIX"): "Quelle der veroeffentlichten Jahreswerte (Stress)",
-    ("PROXY_KIND_SUFFIX", "SIX"): "Quelle der veroeffentlichten Jahreswerte (Datenquelle je Reihe)",
-    ("DATA_BASIS_KIND_SHORT", "SIX"): "Quelle der veroeffentlichten Jahreswerte (Tabelle Datengrundlage)",
-    ("DATA_BASIS_MODEL_ACCRUAL_BY_SERIES", "SARON"): "Referenzsatz der Liquiditaet CHF (Basis)",
-    ("REFERENCE_SERIES_MEASURE", "SARON"): "Referenzsatz der Liquiditaet CHF (Sperr- und Kuerzungstext)",
-    ("STRESS_REFERENCE_MODEL_SUFFIX", "SNB"): "Quelle der Modellreihe Obligationen (Stress)",
-    ("STRESS_BOND_MODEL_NOTE", "SNB"): "Quelle der Modellreihe Obligationen (Stress-Hinweis)",
-    ("STRESS_BOND_MODEL_REST_NOTE", "SNB"): "Quelle der Modellreihe Obligationen (Stress-Hinweis)",
-    ("STRESS_BOND_MODEL_REST_NOTE", "SIX"): "Quelle der veroeffentlichten Jahresrendite (Stress-Hinweis)",
+    ("STRESS_REFERENCE_PROXY_SUFFIX", "SIX"): (
+        "Quelle der veroeffentlichten Jahreswerte (Stress)",
+        "ff208a57dc1cd0d08c408c7ea8d7fccbe6dcb09087b2c707b3c19b98c28b4ce7"),
+    ("PROXY_KIND_SUFFIX", "SIX"): (
+        "Quelle der veroeffentlichten Jahreswerte (Datenquelle je Reihe)",
+        "ddf04c980b2dd9d9221f74bd24d4ca31f74e2112b937429bd95eea1809c841c1"),
+    ("DATA_BASIS_KIND_SHORT", "SIX"): (
+        "Quelle der veroeffentlichten Jahreswerte (Tabelle Datengrundlage)",
+        "0d63493038d405093b342cb538a939dbfdc2db336a1b58d89fda621ebfe87949"),
+    ("DATA_BASIS_MODEL_ACCRUAL_BY_SERIES", "SARON"): (
+        "Referenzsatz der Liquiditaet CHF (Basis)",
+        "d46ed96aafef974a4b231e8165640d9d55302e3ab387d336cef822dc62baee31"),
+    ("REFERENCE_SERIES_MEASURE", "SARON"): (
+        "Referenzsatz der Liquiditaet CHF (Sperr- und Kuerzungstext)",
+        "65992fd0312ca2aee60cf1f1e41664d005d0a8622f2da47c2f156b4a64d71af6"),
+    ("STRESS_REFERENCE_MODEL_SUFFIX", "SNB"): (
+        "Quelle der Modellreihe Obligationen (Stress)",
+        "5ad6626f819790e110a2f53c69b77edb0c7b6e457f7a6d4f703e139639127c69"),
+    ("STRESS_BOND_MODEL_NOTE", "SNB"): (
+        "Quelle der Modellreihe Obligationen (Stress-Hinweis)",
+        "b69c848fcc66fef8cf14645c3fc05d8f2a8c5fd04bb51a88d339ced5eeaf85d8"),
+    ("STRESS_BOND_MODEL_REST_NOTE", "SNB"): (
+        "Quelle der Modellreihe Obligationen (Stress-Hinweis)",
+        "a85c7c2b293e447b21d3de6028646fe793f7f0ce424bd007f18f9ad24b95c4af"),
+    ("STRESS_BOND_MODEL_REST_NOTE", "SIX"): (
+        "Quelle der veroeffentlichten Jahresrendite (Stress-Hinweis)",
+        "a85c7c2b293e447b21d3de6028646fe793f7f0ce424bd007f18f9ad24b95c4af"),
+}
+
+
+def _bound_source_fields() -> dict[str, tuple[str, str]]:
+    """Name -> (belegtes Datenfeld, Fassung) aus den versionierten Paketen."""
+    from services.market_data.stress_bond_model import load_stress_bond_model
+    from services.market_data.symbol_catalog import PROVIDER_SNB, SUB_ASSET_CATALOG, load_reference_package
+    ref = load_reference_package()
+    model = load_stress_bond_model()
+    saron = next(ps for ps in SUB_ASSET_CATALOG["Liquiditaet_CHF"].provider_symbols if ps.provider == PROVIDER_SNB)
+    return {
+        "SIX": (ref["publisher"], ref["version"]),
+        "SNB": (model["source"]["title"], model["version"]),
+        "SARON": (SUB_ASSET_CATALOG["Liquiditaet_CHF"].notes, f"{saron.provider}:{saron.symbol}"),
+    }
+
+
+# Gebundene Fassung je Name; eine neue Fassung verlangt eine neue Pruefung.
+_SOURCE_BINDINGS = {
+    "SIX": "sbi-aaa-bbb-tr.2026-12-29.1",
+    "SNB": "snb-rendoblid-d7.2026-12-30.2",
+    "SARON": "snb:zirepo/D0(H0)",
 }
 
 
 def customer_terms_source_names(source: str) -> set[tuple[str, str]]:
     """(Konstante bzw. Funktion, Name) jeder Nennung in Zeichenketten."""
-    import ast
+    return set(customer_terms_source_literals(source))
 
-    found = set()
+
+def customer_terms_source_literals(source: str) -> dict[tuple[str, str], str]:
+    """(Konstante bzw. Funktion, Name) -> Pruefwert der Zeichenketten mit dem Namen."""
+    import ast
+    import hashlib
+
+    found: dict[tuple[str, str], set[str]] = {}
     for node in ast.parse(source).body:
         if isinstance(node, ast.Assign):
             owners = [t.id for t in node.targets if isinstance(t, ast.Name)]
@@ -78,8 +127,9 @@ def customer_terms_source_names(source: str) -> set[tuple[str, str]]:
         for sub in ast.walk(node):
             if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
                 for m in _CUSTOMER_TERMS_NAMES.finditer(sub.value):
-                    found |= {(owner, m.group(0)) for owner in owners}
-    return found
+                    for owner in owners:
+                        found.setdefault((owner, m.group(0)), set()).add(sub.value)
+    return {k: hashlib.sha256("\x00".join(sorted(v)).encode("utf-8")).hexdigest() for k, v in found.items()}
 
 
 def test_customer_terms_name_only_allowlisted_data_sources():
@@ -88,6 +138,26 @@ def test_customer_terms_name_only_allowlisted_data_sources():
     assert found - set(_SOURCE_NAME_ALLOWLIST) == set(), "nicht freigegebene Drittnamen in Kundentexten"
     # Freigabe nur, solange die Nennung noch an dieser Stelle steht.
     assert set(_SOURCE_NAME_ALLOWLIST) - found == set()
+
+
+def test_customer_terms_source_names_are_bound_to_text_field_and_version():
+    """h357b: Position (Pruefwert des Textes), belegtes Datenfeld und Fassung."""
+    text = (BACKEND / "core" / "customer_terms.py").read_text(encoding="utf-8")
+    literals = customer_terms_source_literals(text)
+    for key, (_why, digest) in _SOURCE_NAME_ALLOWLIST.items():
+        assert literals[key] == digest, f"Text geaendert, Ausnahme neu pruefen: {key}"
+    fields = _bound_source_fields()
+    assert {name for _owner, name in _SOURCE_NAME_ALLOWLIST} == set(_SOURCE_BINDINGS) == set(fields)
+    for name, (value, version) in fields.items():
+        assert re.search(rf"\b{name}\b", value), f"{name} steht nicht im belegten Datenfeld"
+        assert version == _SOURCE_BINDINGS[name], f"neue Fassung fuer {name}: Ausnahme neu pruefen"
+
+
+def test_source_binding_catches_a_changed_text():
+    changed = 'STRESS_REFERENCE_PROXY_SUFFIX = "Quelle: SIX, Jahreswerte, in {ccy}"\n'
+    got = customer_terms_source_literals(changed)
+    assert got[("STRESS_REFERENCE_PROXY_SUFFIX", "SIX")] != _SOURCE_NAME_ALLOWLIST[
+        ("STRESS_REFERENCE_PROXY_SUFFIX", "SIX")][1]
 
 
 @pytest.mark.parametrize("snippet", [

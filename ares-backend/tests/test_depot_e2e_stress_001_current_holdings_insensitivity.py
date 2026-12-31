@@ -56,7 +56,7 @@ from services.backtest_stress import compute_stress_replays  # noqa: E402
 from services.currency.fx_rates import FXRateSource  # noqa: E402
 from services.depot_snapshot import build_depot_snapshot, compute_ist_stress  # noqa: E402
 from services.backtest_stress import StressFx  # noqa: E402
-from tests.stress_fx_helpers import seed_flat_stress_fx  # noqa: E402
+from tests.stress_fx_helpers import CHF_BOND_CUSTOMER_REASONS, seed_flat_stress_fx  # noqa: E402 (h357b)
 
 
 _NOW = "2026-10-05T10:00:00.000Z"
@@ -227,8 +227,10 @@ def test_soll_replay_stays_target_based_and_ist_stress_follows_holdings(session_
     # d1chf2 (H-354 P2-D): SOLL mit Obligationen in CHF -> nur Szenarien mit
     # Schweizer Reihe (d1chf3: 2008/09, Covid, 2022; ohne 2000-2002 und 1973/74).
     assert soll_a["scenarios"] == soll_b["scenarios"]
-    assert [sc["id"] for sc in soll_a["scenarios"]] == ["global_financial_crisis_2008", "covid_2020", "bonds_crash_2022"]
+    # h357b (Codex C-H357-04): Modellphasen ohne Freigabe im Kundenkanal nicht berechnet.
+    assert [sc["id"] for sc in soll_a["scenarios"]] == ["bonds_crash_2022"]
     assert soll_a["unavailable_scenarios"] == soll_b["unavailable_scenarios"]
+    assert {u["id"]: u["reason_code"] for u in soll_a["unavailable_scenarios"]} == CHF_BOND_CUSTOMER_REASONS
 
     # Option 2: IST folgt dem bewerteten Depot.
     assert ist_a["scope"] == ist_b["scope"] == "current_holdings_snapshot"

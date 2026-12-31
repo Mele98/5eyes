@@ -810,13 +810,16 @@ def gap_pdf_full_stress(tmp_path_factory):
 def test_gap_pdf_chf_bonds_show_only_the_backed_scenario(gap_pdf):
     """d1chf2: derselbe Bestand im Standardfall -- 2022 berechnet, Szenarien ohne
     Schweizer Reihe «nicht berechnet» mit Grund in den Grenzen. d1chf3 (B-1):
-    2008/09 und Covid mit der Modellreihe, beschriftet mit Quelle."""
+    2008/09 und Covid mit der Modellreihe, beschriftet mit Quelle. h357b (Codex
+    C-H357-04): ohne Freigabe der Modellreihe sind 2008/09 und Covid «Nicht
+    berechnet: Modell nicht freigegeben»; kein Modellhinweis, keine SNB-Quelle."""
     data = gap_pdf["pdf"]
     _raw, text = _render_pdf(data)
-    assert "Nicht berechnet: Dotcom-Crash 2000-2002 und Ölkrise + Stagflation 1973-1974." in text
-    assert "Globale Finanzkrise 2008" in text.split("Nicht berechnet:")[0]
-    assert "Quelle: SIX, veröffentlichte Jahreswerte, in CHF" in text
-    assert "Obligationen Schweiz modelliert aus Renditen von CHF-Anleihen nach Schuldnerkategorie" in text
+    flat = " ".join(text.split())
+    assert "Nicht berechnet: Dotcom-Crash 2000-2002 und Ölkrise + Stagflation 1973-1974." in flat
+    assert "Nicht berechnet: Modell nicht freigegeben: Globale Finanzkrise 2008" in flat
+    assert "Quelle: SIX, veröffentlichte Jahreswerte, in CHF" in flat
+    assert "modelliert aus Renditen von CHF-Anleihen" not in flat and "Quelle: SNB" not in flat
 
 
 def test_soll_events_use_target_amounts_not_strategy_weights(gap_pdf, monkeypatch):

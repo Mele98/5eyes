@@ -36,10 +36,11 @@ from tests.test_h328_d1_8_chf_proxys import (  # noqa: F401
     SBI_BPS, W_40_30, _FakeYahoo, _backfill_chf, _fx_rows, _run, _usd_top_rows, sf,
 )
 from models.snapshots import AssetClassAnnualReturn
+from tests.stress_fx_helpers import install_stress_model_release  # h357b
 
 BACKEND = Path(__file__).resolve().parents[1]
 MODEL = BACKEND / "config" / "stress_model_bonds_chf.json"
-MODEL_SHA256 = "b0e945bcd2d458216c0fd0972f5062c2885c963e8f42fee1642f9c28bd0c1c24"
+MODEL_SHA256 = "8b2a0f4912e65ddbdb643d5f920953bd92278e641e3f395549d85b6010c98ddf"  # h357b: Revision 2
 W = {"equities": 4000, "bonds": 3000, "real_estate": 1000, "alternatives": 1000, "liquidity": 1000}
 
 
@@ -90,7 +91,7 @@ def test_model_package_documents_method_source_and_every_input():
     assert pkg["source"]["publisher"] == "Schweizerische Nationalbank"
     assert pkg["source"]["series"] == [f"EPB@SNB.rendoblid{{{c}}}" for c in pkg["categories"]]
     assert pkg["calibration"]["max_abs_deviation_bps"] == 200
-    assert pkg["calibration"]["max_abs_mean_deviation_bps"] == 50
+    assert pkg["calibration"]["max_mean_abs_deviation_bps"] == 50  # h357b: MAE, nicht |Mittel|
     for window in pkg["windows"]:
         for point in window["points"]:
             # Herkunft je Wert: beobachtetes Datum und publizierter Wert je Kategorie
@@ -117,7 +118,8 @@ def test_calibration_table_against_published_index_values():
         assert index == SBI_BPS[year] and model == ORACLE_WINDOWS[(f"{year - 1}-12-31", f"{year}-12-31")]
         assert dev == model - index and abs(dev) <= 200, year
     assert max(abs(d) for _m, _i, d in table.values()) == 181  # 2014
-    assert abs(Fraction(sum(d for _m, _i, d in table.values()), len(table))) <= 50
+    # h357b (Codex C-H357-04): MAE statt Bias -- Summe der Absolutfehler <= N x 50 bp.
+    assert sum(abs(d) for _m, _i, d in table.values()) <= 50 * len(table)
 
 
 def _copy(tmp_path, change) -> Path:
@@ -128,20 +130,21 @@ def _copy(tmp_path, change) -> Path:
     return target
 
 
-@pytest.mark.parametrize("limit, ok", [(181, True), (180, False)])
+# h357b: exakt (ohne Anzeigerundung) liegt 2014 bei 181.49 bp: 182 haelt, 181 nicht.
+@pytest.mark.parametrize("limit, ok", [(182, True), (181, False)])
 def test_calibration_threshold_per_year_both_sides(tmp_path, limit, ok):
     from services.market_data.stress_bond_model import _evaluate
     model, error = _evaluate(_copy(tmp_path, lambda p: p["calibration"].update(max_abs_deviation_bps=limit)))
     assert (model is not None) is ok and (error is None) is ok
     if not ok:
-        assert "verfehlt die Kalibrierung" in error and "181 bp 2014" in error
+        assert "verfehlt die Kalibrierung" in error and "181.49 bp 2014" in error
 
 
-@pytest.mark.parametrize("limit, ok", [(1, True), (0, False)])
+# h357b (Codex C-H357-04): Grenze auf dem MAE (exakt 41.97 bp), nicht auf |Mittel|.
+@pytest.mark.parametrize("limit, ok", [(42, True), (41, False)])
 def test_calibration_threshold_on_the_mean(tmp_path, limit, ok):
     from services.market_data.stress_bond_model import _evaluate
-    # Mittel 1/11 bp: Schwelle 1 haelt, 0 nicht
-    model, _error = _evaluate(_copy(tmp_path, lambda p: p["calibration"].update(max_abs_mean_deviation_bps=limit)))
+    model, _error = _evaluate(_copy(tmp_path, lambda p: p["calibration"].update(max_mean_abs_deviation_bps=limit)))
     assert (model is not None) is ok
 
 
@@ -152,6 +155,7 @@ def test_government_only_variant_would_fail_the_calibration(tmp_path):
 
     def only_confederation(pkg):
         pkg["categories"] = {"E": pkg["categories"]["E"]}
+        pkg["source"]["series"] = ["EPB@SNB.rendoblid{E}"]  # h357b: Quellreihe je Kategorie
         for w in pkg["windows"]:
             for point in w["points"]:
                 point["observed"] = {"E": point["observed"]["E"]}
@@ -201,8 +205,10 @@ def _cells(sc):
     return [(e["year"], e["bonds"], e["sources"]["bonds"]["source"]) for e in sc["annual_returns_bps"]]
 
 
-def test_chf_stress_computes_three_of_five_with_labelled_sources():
+def test_chf_stress_computes_three_of_five_with_labelled_sources(monkeypatch, tmp_path):
+    """h357b: mit gueltiger Freigabe der Modellreihe (ohne: test_h357b_stress_model_release)."""
     from services.backtest_stress import reference_stress_catalog
+    install_stress_model_release(monkeypatch, tmp_path)
     cat = reference_stress_catalog("CHF", W)
     sc = cat["scenarios"]
     assert sc["dotcom_2000_2002"] is None and sc["stagflation_1973_1974"] is None
@@ -227,8 +233,9 @@ def _oracle_cumulative(scenario_cells) -> int:
     return int(x + Fraction(1, 2)) if x >= 0 else -int(-x + Fraction(1, 2))
 
 
-def test_stress_bundle_numbers_match_the_oracle():
+def test_stress_bundle_numbers_match_the_oracle(monkeypatch, tmp_path):
     from core.stress_catalog import STRESS_CATALOG
+    install_stress_model_release(monkeypatch, tmp_path)  # h357b
     from services.backtest_stress import compute_stress_bundle
     from tests.stress_fx_helpers import IDENTITY_FX
     bundle = compute_stress_bundle(W, IDENTITY_FX)
@@ -250,8 +257,9 @@ def test_without_a_calibrated_model_the_scenarios_are_not_computed(monkeypatch):
     assert [k for k, v in sc.items() if v is not None] == ["bonds_crash_2022"]
 
 
-def test_optimizer_panel_uses_the_same_model_cells():
+def test_optimizer_panel_uses_the_same_model_cells(monkeypatch, tmp_path):
     from services.optimizer.stress_scenarios import convert_stress_scenarios, evaluate_stress_set
+    install_stress_model_release(monkeypatch, tmp_path)  # h357b
     from services.optimizer.scenario_engine import BUCKET_ORDER
     from tests.stress_fx_helpers import IDENTITY_FX
     from services.backtest_stress import compute_stress_bundle

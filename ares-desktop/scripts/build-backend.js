@@ -265,6 +265,9 @@ const referenceDataFiles = [
   'config/reference_returns_sbi_aaa_bbb_tr.json',
   // d1chf3 (H-354 B-1): Modellreihe Obligationen CHF fuer den Stress (SNB-Renditen).
   'config/stress_model_bonds_chf.json',
+  // h357b (Codex C-H357-04): Freigabeverzeichnis der Modellreihe; fehlt es, gilt
+  // keine Freigabe (Modellwerte im Kundenkanal nicht berechnet).
+  'config/stress_model_releases.json',
 ];
 
 // K-16 (Drittlizenzen): ohne aktuelle Hinweisdatei kein Build. `check` prueft

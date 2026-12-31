@@ -657,6 +657,9 @@ class ReasonCode(StrEnum):
     # H-314 W4-1: hypothetische Szenarien und CHF-Ereignisse ohne Zahl.
     STRESS_HISTORY_DATA_MISSING = "STRESS_HISTORY_DATA_MISSING"
     STRESS_HYPO_REFERENCE_CURRENCY_UNSUPPORTED = "STRESS_HYPO_REFERENCE_CURRENCY_UNSUPPORTED"
+    # h357b (Codex C-H357-04): Phase nur mit der nicht freigegebenen Modellreihe
+    # rechenbar -- im Kundenkanal nicht berechnet, bis eine Freigabe gilt.
+    STRESS_MODEL_NOT_RELEASED = "STRESS_MODEL_NOT_RELEASED"
     STRESS_RATE_DURATION_MISSING = "STRESS_RATE_DURATION_MISSING"
     # d1chf2 (H-354 P2-D): Stressszenario fuer eine gewichtete Klasse ohne
     # belegte Reihe der Referenzwaehrung (CHF: Anleihen Schweiz) -- nicht

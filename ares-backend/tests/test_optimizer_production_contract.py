@@ -1631,13 +1631,14 @@ def test_solver_exception_uses_audited_exact_house_fallback(
     # d1chf2 (H-354 P2-D): CHF-Hausgewichte mit Obligationen -> Schweizer
     # Anleihenreihe; Szenarien ohne deren Jahreswert sind «nicht berechnet».
     from core.reason_codes import ReasonCode
-    from tests.stress_fx_helpers import CHF_BOND_UNBACKED_SCENARIOS
+    from tests.stress_fx_helpers import CHF_BOND_CUSTOMER_REASONS
 
     assert expected_house_weights["bonds"] > 0
     evals = fallback["stress_evaluations"]
     unbacked = {n for n, e in evals.items() if not e["available"]}
-    assert unbacked == CHF_BOND_UNBACKED_SCENARIOS & set(evals)
-    assert all(evals[n]["reason_code"] == ReasonCode.STRESS_REFERENCE_SERIES_MISSING for n in unbacked)
+    # h357b: ohne Freigabe der Modellreihe auch 2008/09 und Covid nicht berechnet.
+    assert unbacked == set(CHF_BOND_CUSTOMER_REASONS) & set(evals)
+    assert all(evals[n]["reason_code"] == ReasonCode(CHF_BOND_CUSTOMER_REASONS[n]) for n in unbacked)
     assert all(e["currency_converted"] for n, e in evals.items() if n not in unbacked)
 
     with session_factory() as session:

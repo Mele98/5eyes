@@ -244,7 +244,7 @@ def test_solver_attaches_stress_evaluations_when_converged():
     from services.optimizer.solver import build_optimizer_context, run_solver
     from services.optimizer.stress_scenarios import convert_stress_scenarios
     from core.reason_codes import ReasonCode
-    from tests.stress_fx_helpers import CHF_BOND_UNBACKED_SCENARIOS, IDENTITY_FX
+    from tests.stress_fx_helpers import CHF_BOND_CUSTOMER_REASONS, IDENTITY_FX
 
     kwargs = _solver_kwargs()
     ctx = replace(build_optimizer_context(**kwargs),
@@ -258,8 +258,9 @@ def test_solver_attaches_stress_evaluations_when_converged():
         for name in STRESS_SCENARIOS:
             assert name in result.stress_evaluations
             ev = result.stress_evaluations[name]
-            if bonds and name in CHF_BOND_UNBACKED_SCENARIOS:
+            # h357b: ohne Freigabe der Modellreihe auch 2008/09 und Covid nicht berechnet.
+            if bonds and name in CHF_BOND_CUSTOMER_REASONS:
                 assert ev["available"] is False
-                assert ev["reason_code"] == ReasonCode.STRESS_REFERENCE_SERIES_MISSING
+                assert ev["reason_code"] == ReasonCode(CHF_BOND_CUSTOMER_REASONS[name])
             else:
                 assert ev["available"] is True

@@ -22,6 +22,7 @@ import numpy as np
 import pytest
 
 from tests.stress_fx_helpers import mark_event_days_observed
+from tests.stress_fx_helpers import CHF_BOND_CUSTOMER_REASONS, install_stress_model_release  # h357b
 from tests.test_h292_bt01_backtest_fx import _fx, sf  # noqa: F401
 
 # Katalog «Globale Finanzkrise 2008» (2008, 2009), ausgeschrieben.
@@ -205,10 +206,13 @@ def test_optimizer_paths_are_the_replay_catalog():
     assert set(STRESS_SCENARIOS) == {sc["id"] for sc in STRESS_CATALOG}
 
 
-@pytest.mark.parametrize("ccy", ["CHF", "EUR"])
-def test_same_crisis_same_numbers_optimizer_and_backtest(sf, ccy):  # noqa: F811
+@pytest.mark.parametrize("ccy, released", [("CHF", False), ("CHF", True), ("EUR", False)])
+def test_same_crisis_same_numbers_optimizer_and_backtest(sf, ccy, released, monkeypatch, tmp_path):  # noqa: F811
     """Optimierer-Panel und Backtest-/Depotcheck-Stress (compute_stress_bundle)
-    zeigen fuer dieselbe Gewichtung dieselben Krisenzahlen."""
+    zeigen fuer dieselbe Gewichtung dieselben Krisenzahlen -- h357b: vor und
+    nach der Freigabe der Modellreihe (dieselbe Pruefung in beiden Kanaelen)."""
+    if released:
+        install_stress_model_release(monkeypatch, tmp_path)
     from core.stress_catalog import STRESS_CATALOG, fx_windows
     from services.backtest_stress import compute_stress_bundle
     from services.optimizer.stress_scenarios import convert_stress_scenarios
@@ -225,11 +229,15 @@ def test_same_crisis_same_numbers_optimizer_and_backtest(sf, ccy):  # noqa: F811
     if ccy == "CHF":
         # d1chf2 (H-354 P2-D): Obligationen = Anleihen Schweiz in beiden Kanaelen;
         # ohne Jahreswert in beiden «nicht berechnet» mit demselben Grund.
-        assert [sc["id"] for sc in bundle["scenarios"]] == ["global_financial_crisis_2008", "covid_2020", "bonds_crash_2022"]  # d1chf3: Modellreihe
+        # d1chf3: Modellreihe; h357b: nur mit Freigabe, sonst «Modell nicht freigegeben».
+        assert [sc["id"] for sc in bundle["scenarios"]] == (
+            ["global_financial_crisis_2008", "covid_2020", "bonds_crash_2022"] if released else ["bonds_crash_2022"])
+        expected = {sid: code for sid, code in CHF_BOND_CUSTOMER_REASONS.items()
+                    if not (released and code == "STRESS_MODEL_NOT_RELEASED")}
+        assert {u["id"]: u["reason_code"] for u in bundle["unavailable_scenarios"]} == expected
         for u in bundle["unavailable_scenarios"]:
             opt = evals[u["id"]]
-            assert opt["available"] is False and opt["reason_code"] == u["reason_code"] == \
-                "STRESS_REFERENCE_SERIES_MISSING", u["id"]
+            assert opt["available"] is False and opt["reason_code"] == u["reason_code"], u["id"]
             assert opt["message"] == u["message"]
         assert {u["id"] for u in bundle["unavailable_scenarios"]} == {
             n for n, e in evals.items() if not e["available"]}
@@ -263,7 +271,9 @@ def test_optimizer_panel_chf_without_bonds_keeps_all_catalog_scenarios(sf):  # n
 
 
 def test_engine_generate_persists_reference_currency_stress(monkeypatch, tmp_path):
-    """Kette Engine -> Optimierer -> Persistenz mit Kursen (CHF-Mandat)."""
+    """Kette Engine -> Optimierer -> Persistenz mit Kursen (CHF-Mandat).
+    h357b: mit Freigabe der Modellreihe (GFC rechnet mit ihr)."""
+    install_stress_model_release(monkeypatch, tmp_path)
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
 

@@ -230,6 +230,11 @@
    "get_current_user",
    "require_reference_data_reader"
   ],
+  "GET /admin/stress-model": [
+   "get_current_user",
+   "require_admin",
+   "require_installation_operator"
+  ],
   "GET /admin/system/annual-returns": [
    "get_current_user",
    "require_admin"

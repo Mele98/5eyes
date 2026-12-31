@@ -46,7 +46,7 @@ from models.profiling import RiskAssessment, RiskAssessmentAnswer
 from models.users import User
 from services.backtest_ab import run_ab_backtest, BUCKETS
 from services.portfolio_engine import ensure_runtime_reference_data
-from tests.stress_fx_helpers import CHF_BOND_UNBACKED_SCENARIOS, seed_flat_stress_fx  # noqa: E402  (H-306 Rest 1)
+from tests.stress_fx_helpers import CHF_BOND_CUSTOMER_REASONS, seed_flat_stress_fx  # noqa: E402  (H-306 Rest 1, h357b)
 
 
 def _now() -> str:
@@ -214,9 +214,10 @@ def test_run_ab_backtest_returns_full_diff_structure(session_factory):
         # Schweizer Anleihenreihe; die uebrigen Szenarien sind mit Grund
         # «nicht berechnet» (vorher: alle 5 mit der US-Reihe).
         # d1chf3 (B-1): 2008/09 und Covid mit der Modellreihe Obligationen Schweiz.
-        assert [s["id"] for s in view["stress_scenarios"]] == ["global_financial_crisis_2008", "covid_2020", "bonds_crash_2022"]
-        assert {u["id"]: u["reason_code"] for u in view["stress_unavailable_scenarios"]} == {
-            sid: "STRESS_REFERENCE_SERIES_MISSING" for sid in CHF_BOND_UNBACKED_SCENARIOS}
+        # h357b (Codex C-H357-04): ohne Freigabe der Modellreihe im Kundenkanal
+        # «nicht berechnet: Modell nicht freigegeben»; nur 2022 (Referenzpaket).
+        assert [s["id"] for s in view["stress_scenarios"]] == ["bonds_crash_2022"]
+        assert {u["id"]: u["reason_code"] for u in view["stress_unavailable_scenarios"]} == CHF_BOND_CUSTOMER_REASONS
 
     # Bucket-Diff: Equity hat sich um ~+1000 bps verschoben, Bonds um -1000
     bd = result["buckets_diff"]
@@ -239,8 +240,9 @@ def test_run_ab_backtest_returns_full_diff_structure(session_factory):
         assert view["ter_status"] == "not_bound"
         assert view["ter_reason"] == "keine Produktauswahl gebunden"
 
-    # Stress-Diff: CHF mit Obligationen ohne 2000-2002 und 1973/74 (d1chf2: nur 2022; d1chf3: Modellreihe)
-    assert [sc["id"] for sc in result["stress_diff"]] == ["global_financial_crisis_2008", "covid_2020", "bonds_crash_2022"]
+    # Stress-Diff: CHF mit Obligationen ohne 2000-2002 und 1973/74 (d1chf2: nur 2022; d1chf3: Modellreihe;
+    # h357b: Modellreihe ohne Freigabe nicht im Kundenkanal -> nur 2022)
+    assert [sc["id"] for sc in result["stress_diff"]] == ["bonds_crash_2022"]
     for sc in result["stress_diff"]:
         assert "id" in sc and "label" in sc and "period" in sc
         assert "a_cumulative_return_bps" in sc

@@ -46,7 +46,7 @@
       "sec-shadow-comparison-aggregate": {"roles": ["super_admin"], "endpoints": ["GET /admin/system/shadow-comparison-aggregate"]},
       "sec-audit": {"roles": ["admin"], "endpoints": ["GET /admin/system/audit-log"]},
       "sec-markt": {"roles": ["admin", "portfolio_management"], "installation": true, "endpoints": ["GET /admin/prices/status", "GET /admin/prices/mapping-gaps", "POST /admin/prices/refresh", "GET /products/market-data/status"]},
-      "sec-market-data": {"roles": ["admin"], "installation": true, "endpoints": ["GET /admin/market-data/status"]},
+      "sec-market-data": {"roles": ["admin"], "installation": true, "endpoints": ["GET /admin/market-data/status", "GET /admin/stress-model"]},
       "sec-override": {"roles": ["admin", "portfolio_management"], "endpoints": ["GET /products", "PUT /products/{product_id}", "PUT /products/{product_id}/market-override"]},
       "sec-returns": {"roles": ["admin"], "endpoints": ["GET /admin/system/annual-returns", "POST /admin/system/annual-returns/backfill"]},
       "sec-acprices": {"roles": ["admin"], "endpoints": ["GET /admin/system/asset-class-prices/status", "POST /admin/system/asset-class-prices/backfill"]},

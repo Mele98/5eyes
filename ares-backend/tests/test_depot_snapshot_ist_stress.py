@@ -606,7 +606,8 @@ def test_ist_stress_uses_existing_scenarios_on_ist_weights(session_factory):
     # Schweizer Reihe (d1chf3: 2008/09 und Covid mit der Modellreihe, 2022 mit
     # dem Jahreswert); ohne Obligationen der ganze Katalog.
     assert result["weights_bps"]["bonds"] > 0
-    assert [sc["id"] for sc in result["scenarios"]] == ["global_financial_crisis_2008", "covid_2020", "bonds_crash_2022"]
+    # h357b (Codex C-H357-04): ohne Freigabe der Modellreihe nur 2022 im Kundenkanal.
+    assert [sc["id"] for sc in result["scenarios"]] == ["bonds_crash_2022"]
     assert len(compute_stress_for_weights({"equities": 10000}, IDENTITY_FX)) == 5
     assert result["snapshot_hash"] == snapshot["snapshot_hash"]
     assert len(result["stress_catalog_hash"]) == 64 and len(result["result_hash"]) == 64

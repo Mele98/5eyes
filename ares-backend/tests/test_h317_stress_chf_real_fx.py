@@ -33,6 +33,7 @@ from sqlalchemy.orm import sessionmaker
 
 from database import Base
 from tests.stress_fx_helpers import mark_event_days_observed
+from tests.stress_fx_helpers import CHF_BOND_CUSTOMER_REASONS, install_stress_model_release  # h357b
 import models  # noqa: F401  (alle Tabellen registrieren)
 
 USD_CHF = {
@@ -157,13 +158,22 @@ def _oracle_with_chf_bonds(sid, bonds_bps):
     return (value - 1) * 10000
 
 
-def test_chf_with_bonds_uses_swiss_bonds_2022_and_never_the_us_cell(sf):
+@pytest.mark.parametrize("released", [False, True])
+def test_chf_with_bonds_uses_swiss_bonds_2022_and_never_the_us_cell(sf, released, monkeypatch, tmp_path):
     """d1chf2 (H-354 P2-D): 40/30/10/10/10 in CHF -> 2022 mit Anleihen Schweiz
     (-12.10 % in CHF); d1chf3: 2008/09 und Covid mit der Modellreihe, 2000-2002
-    und 1973/74 «nicht berechnet»."""
+    und 1973/74 «nicht berechnet». h357b: die Modellphasen nur mit Freigabe,
+    sonst «nicht berechnet: Modell nicht freigegeben»."""
+    if released:
+        install_stress_model_release(monkeypatch, tmp_path)
     _seed(sf, USD_CHF)
     bundle = _bundle(sf, W)
     by_id = {sc["id"]: sc for sc in bundle["scenarios"]}
+    if not released:
+        assert list(by_id) == ["bonds_crash_2022"]
+        assert abs(by_id["bonds_crash_2022"]["cumulative_return_bps"] - ORACLE_CHF_2022_SBI) <= Fraction(1, 2)
+        assert {u["id"]: u["reason_code"] for u in bundle["unavailable_scenarios"]} == CHF_BOND_CUSTOMER_REASONS
+        return
     # d1chf3 (H-354 B-1): 2008/09 und Covid mit der Modellreihe Obligationen Schweiz
     assert list(by_id) == ["global_financial_crisis_2008", "covid_2020", "bonds_crash_2022"]
     sc = by_id["bonds_crash_2022"]

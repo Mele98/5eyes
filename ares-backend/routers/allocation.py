@@ -56,6 +56,7 @@ from services.auth import (
     enforce_cma_cross_tenant_read_scope, set_tenant_context,
     COMPLIANCE_REVIEWER_ROLE, assert_compliance_reviewer_ready, require_compliance_approver,
     same_person, tenant_id_for_new_record,
+    require_installation_operator,
 )
 from services.audit import gate_block_audit, log, release_block_audit
 from services.recommendation_release_gate import (
@@ -166,6 +167,7 @@ from services.depot_check import (
     set_benchmark_fee,
 )
 from services.backtest_stress import StressFx, gated_stress_replays
+from services.backtest_stress import stress_bond_model_admin_view  # h357b (Codex C-H357-04)
 from services.backtest_ab import run_ab_backtest
 # H-292 BT-04: Parser beim Benchmark-Kontext (JSON- und PDF-Route teilen ihn).
 from services.backtest_strategy import (
@@ -1955,6 +1957,18 @@ def put_report_notes(
     return ReportNotesResponse(
         **_serialize_notes(report_notes_current(db, mandate.id, client_id=mandate.client_id))
     )
+
+
+@router.get("/admin/stress-model")
+def get_stress_model_status(
+    current_user: User = Depends(require_installation_operator),
+):
+    """h357b (Codex C-H357-04): nur lesende Sicht auf die Modellreihe
+    Obligationen Schweiz im Stress -- Freigabestand (Gremium, Datum, Version,
+    Hash), Kalibrierung mit MAE und Bias und die Modellwerte; solange keine
+    Freigabe gilt, mit dem Vermerk «nicht freigegeben». Keine Schreibaktion:
+    die Freigabe ist ein versionierter Eintrag (config/stress_model_releases.json)."""
+    return stress_bond_model_admin_view()
 
 
 @router.get("/mandates/{mandate_id}/backtest/stress-replays")

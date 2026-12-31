@@ -462,6 +462,20 @@ STRESS_BOND_MODEL_REST_NOTE = (
 )
 
 
+# h357b (Codex C-H357-04): solange die Modellreihe nicht freigegeben ist
+# (config/stress_model_releases.json), zeigt der Kundenkanal fuer Phasen, die
+# nur sie traegt, keine Zahl.
+STRESS_MODEL_NOT_RELEASED_TEXT = "Nicht berechnet: Modell nicht freigegeben"
+
+
+def stress_model_not_released_text(series_names) -> str:
+    """Grund je Szenario, das nur die nicht freigegebene Modellreihe traegt."""
+    return (
+        f"{STRESS_MODEL_NOT_RELEASED_TEXT}. Für {_join_de([str(n) for n in series_names])} gibt es für "
+        "diesen Stresszeitraum keinen veröffentlichten Jahreswert; die Modellreihe ist noch nicht freigegeben."
+    )
+
+
 def stress_reference_series_missing_text(series_names, currency) -> str:
     """Grund je nicht berechnetem Szenario (API/App ``message``)."""
     ccy = str(currency or "CHF").upper()
@@ -473,7 +487,7 @@ def stress_reference_series_missing_text(series_names, currency) -> str:
 
 
 def stress_note(currency, catalog_currency, catalog, proxy_names, unavailable_labels=(),
-                fx_sources=None, reference_unavailable=None) -> str:
+                fx_sources=None, reference_unavailable=None, model_not_released=None) -> str:
     """Gegliederter Hinweis zu den Stress-Szenarien (H-317b): «Was gezeigt
     wird», «Datengrundlage», «Wechselkurse», «Grenzen». ``fx_sources``:
     ``[(Szenario-Label, "daily"|"snb_monthly"), ...]`` der ausgewiesenen
@@ -516,6 +530,14 @@ def stress_note(currency, catalog_currency, catalog, proxy_names, unavailable_la
             f"Nicht berechnet: {_join_de([str(x) for x in ref_labels])}. Für diese Stresszeiträume liegt "
             f"für {_join_de([str(n) for n in ref_series])} keine belegte Reihe in {ccy} vor; eine Reihe "
             "in anderer Währung wird nicht ersatzweise verwendet"
+        )
+    # h357b: ``model_not_released``: (Szenario-Labels, Reihennamen).
+    unreleased_labels, unreleased_series = model_not_released or ((), ())
+    if unreleased_labels:
+        limits.append(
+            f"{STRESS_MODEL_NOT_RELEASED_TEXT}: {_join_de([str(x) for x in unreleased_labels])}. Für "
+            f"{_join_de([str(n) for n in unreleased_series])} gibt es für diese Stresszeiträume keinen "
+            "veröffentlichten Jahreswert; die Modellreihe ist noch nicht freigegeben"
         )
     lines: list[str] = []
     for heading, items in zip(STRESS_NOTE_HEADINGS, (shown, basis, rates, limits)):

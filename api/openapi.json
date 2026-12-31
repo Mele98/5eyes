@@ -38055,6 +38055,31 @@
         ]
       }
     },
+    "/admin/stress-model": {
+      "get": {
+        "description": "h357b (Codex C-H357-04): nur lesende Sicht auf die Modellreihe\nObligationen Schweiz im Stress -- Freigabestand (Gremium, Datum, Version,\nHash), Kalibrierung mit MAE und Bias und die Modellwerte; solange keine\nFreigabe gilt, mit dem Vermerk «nicht freigegeben». Keine Schreibaktion:\ndie Freigabe ist ein versionierter Eintrag (config/stress_model_releases.json).",
+        "operationId": "get_stress_model_status_admin_stress_model_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Stress Model Status",
+        "tags": [
+          "Allokation"
+        ]
+      }
+    },
     "/admin/system/annual-returns": {
       "get": {
         "operationId": "get_annual_returns_admin_system_annual_returns_get",

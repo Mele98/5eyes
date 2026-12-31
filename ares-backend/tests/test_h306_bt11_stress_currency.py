@@ -18,7 +18,7 @@ from __future__ import annotations
 import inspect
 
 from models.mandates import Mandate
-from tests.stress_fx_helpers import seed_flat_stress_fx
+from tests.stress_fx_helpers import CHF_BOND_CUSTOMER_REASONS, seed_flat_stress_fx  # h357b
 from tests.test_h292_bt01_backtest_fx import _mandate, sf  # noqa: F401
 
 BAL = {"equities": 4500, "bonds": 3500, "real_estate": 1000, "alternatives": 500, "liquidity": 500}
@@ -64,8 +64,10 @@ def test_api_declares_currency_basis_and_numbers_stay_unchanged(sf):  # noqa: F8
         x["cumulative_return_bps"] for x in eur["scenarios"]]
     # d1chf2: mit Obligationen unterscheidet sich CHF nur um die Anleihenzelle 2022:
     # 35 % x (Anleihen Schweiz -12.10 % - Katalog -13.01 %) = +31.85 bp.
-    # d1chf3 (H-354 B-1): 2008/09 und Covid mit der Modellreihe Obligationen Schweiz.
-    assert [x["id"] for x in chf_bonds["scenarios"]] == ["global_financial_crisis_2008", "covid_2020", "bonds_crash_2022"]
+    # d1chf3 (H-354 B-1): 2008/09 und Covid mit der Modellreihe Obligationen Schweiz;
+    # h357b: ohne Freigabe im Kundenkanal nicht berechnet (Modell nicht freigegeben).
+    assert [x["id"] for x in chf_bonds["scenarios"]] == ["bonds_crash_2022"]
+    assert {u["id"]: u["reason_code"] for u in chf_bonds["unavailable_scenarios"]} == CHF_BOND_CUSTOMER_REASONS
     c22 = chf_bonds["scenarios"][-1]
     e22 = next(x for x in eur_bonds["scenarios"] if x["id"] == "bonds_crash_2022")
     assert c22["id"] == "bonds_crash_2022" and len(eur_bonds["scenarios"]) == 5

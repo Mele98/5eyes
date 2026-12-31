@@ -46,6 +46,17 @@ CHF_BONDS_COVID_BPS = (-294, 396)
 W_NO_BONDS = {"equities": 7000, "bonds": 0, "real_estate": 1000, "alternatives": 1000, "liquidity": 1000}
 
 
+@pytest.fixture(autouse=True)
+def _released_stress_model(monkeypatch, tmp_path):
+    """h357b: diese Tests pruefen die Kursregel am Ereignistag (Covid mit
+    Obligationen Schweiz). Die Covid-Phase 1 traegt nur die Modellreihe; sie
+    rechnet im Kundenkanal erst mit Freigabe -- hier deshalb mit gueltigem
+    Freigabeeintrag (der Zustand ohne Freigabe: test_h357b_stress_model_release)."""
+    from tests.stress_fx_helpers import install_stress_model_release
+
+    install_stress_model_release(monkeypatch, tmp_path)
+
+
 def _fx(s, ccy, d, x10000, obs, source=f"backfill:{FX_SYMBOL}"):
     from models.snapshots import AssetClassFxHistory
 

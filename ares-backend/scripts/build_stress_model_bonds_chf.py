@@ -8,7 +8,11 @@ Eingabe: Abruf des Wuerfels ``rendoblid`` (Renditen von Obligationen nach
 Schuldnerkategorie, taeglich) als JSON, z. B.
 
     curl -o rendoblid.json https://data.snb.ch/api/cube/rendoblid/data/json/en
-    python scripts/build_stress_model_bonds_chf.py rendoblid.json 2026-12-30
+    python scripts/build_stress_model_bonds_chf.py rendoblid.json 2026-12-30 2
+
+Das dritte Argument ist die Paketrevision bei gleichem Datenstand (h357b:
+Revision 2 = Schema 2 mit fester Jahresmenge, MAE-Grenze und gebundener
+Referenzversion; die Stuetzstellen sind unveraendert).
 
 Je Fenster werden die Stuetzstellen (Fensterbeginn, jedes Monatsende im
 Fenster, Fensterende) mit der letzten Beobachtung jeder Kategorie bis zu
@@ -34,7 +38,11 @@ CATEGORY_NAMES = {
     "A": "ausländische Schuldner A",
 }
 # Kalibrierung (Kalenderjahre mit veroeffentlichtem Indexwert), Stressphasen.
-WINDOWS = tuple((f"{y - 1}-12-31", f"{y}-12-31") for y in range(2014, 2025)) + (
+CALIBRATION_YEARS = tuple(range(2014, 2025))
+# Gebundene Fassung des Referenzpakets (Vergleichswerte der Kalibrierung).
+REFERENCE_VERSION = "sbi-aaa-bbb-tr.2026-12-29.1"
+REFERENCE_SHA256 = "13f34fc4343c6d438d162da5c5d9b2b725271aeae4e252eaa81f699ce9c6903a"
+WINDOWS = tuple((f"{y - 1}-12-31", f"{y}-12-31") for y in CALIBRATION_YEARS) + (
     ("2007-12-31", "2008-12-31"),
     ("2008-12-31", "2009-12-31"),
     ("2019-12-31", "2020-03-23"),
@@ -57,7 +65,7 @@ def _grid(start: str, end: str) -> list[str]:
     return points
 
 
-def main(src: str, retrieved: str) -> None:
+def main(src: str, retrieved: str, revision: str = "1") -> None:
     cube = json.loads(Path(src).read_text(encoding="utf-8"))
     series = {}
     for ts in cube["timeseries"]:
@@ -78,9 +86,9 @@ def main(src: str, retrieved: str) -> None:
             points.append({"date": day, "observed": observed})
         windows.append({"start": start, "end": end, "points": points})
     package = {
-        "schema_version": 1,
+        "schema_version": 2,
         "package": "stress-model-bonds-chf",
-        "version": f"snb-rendoblid-d7.{retrieved}.1",
+        "version": f"snb-rendoblid-d7.{retrieved}.{int(revision)}",
         "series_key": "Obligationen_CH_IG",
         "currency": "CHF",
         "method": {
@@ -104,13 +112,20 @@ def main(src: str, retrieved: str) -> None:
             "publisher": "Schweizerische Nationalbank",
         },
         "calibration": {
+            # h357b (Codex C-H357-04): feste, lueckenlose Jahresmenge; jedes Jahr
+            # braucht ein Kalenderjahresfenster UND einen veroeffentlichten Wert.
             "reference": "veroeffentlichte Jahresrenditen des Index (Referenzpaket), Kalenderjahre 2014-2024",
+            "years": list(CALIBRATION_YEARS),
+            "reference_package_version": REFERENCE_VERSION,
+            "reference_package_sha256": REFERENCE_SHA256,
             "max_abs_deviation_bps": 200,
-            "max_abs_mean_deviation_bps": 50,
+            "max_mean_abs_deviation_bps": 50,
             "threshold_note": (
-                "Je Jahr hoechstens 200 bp Abweichung (rund ein Drittel der Jahresschwankung des Index 2014-2024; "
-                "bei 30 % Obligationen hoechstens 0.6 Prozentpunkte im Portfolio) und im Mittel hoechstens 50 bp "
-                "(keine systematische Schoenung). Verfehlt die Modellreihe eine Schwelle, rechnet Ares mit ihr nicht."
+                "Je Jahr hoechstens 200 bp Abweichung und im Mittel der Absolutbetraege (MAE) hoechstens "
+                "50 bp, exakt gerechnet: Summe der Absolutfehler <= Anzahl Jahre x 50 bp, ohne Rundung. "
+                "Der Mittelwert mit Vorzeichen (Bias) wird nur ausgewiesen. Die Schwellen sind "
+                "Entwicklungsdiagnostik (nach der Rechnung festgelegt), keine unabhaengige Freigabe; "
+                "Kundenwerte erst nach Freigabe (config/stress_model_releases.json)."
             ),
         },
         "review": "Jede Aenderung dieser Datei braucht eine Review im Pull Request (Hash-Pin in services.market_data.stress_bond_model).",
@@ -121,4 +136,4 @@ def main(src: str, retrieved: str) -> None:
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    main(*sys.argv[1:4])

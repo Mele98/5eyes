@@ -65,6 +65,7 @@ RUNTIME_DATA_FILES: tuple[str, ...] = (
     "config/processing_activities.json",
     "config/reference_returns_sbi_aaa_bbb_tr.json",
     "config/stress_model_bonds_chf.json",
+    "config/stress_model_releases.json",
     "jurisdictions/ch/documents/de-CH/cost_disclosure.yaml",
     "jurisdictions/ch/documents/de-CH/legal.yaml",
     "jurisdictions/ch/pack.yaml",

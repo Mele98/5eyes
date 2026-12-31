@@ -717,7 +717,8 @@ def test_chf_stress_bonds_use_the_backtest_series_or_are_not_computed():
     bundle = compute_stress_bundle(W_40_30, IDENTITY_FX)
     # d1chf3 (H-354 B-1): 2008/09 und Covid mit der Modellreihe (eigene Tests in
     # test_d1chf3_stress_model.py), 2000-2002 und 1973/74 ohne Reihe.
-    assert [s["id"] for s in bundle["scenarios"]] == ["global_financial_crisis_2008", "covid_2020", "bonds_crash_2022"]
+    # h357b (Codex C-H357-04): die Modellphasen ohne Freigabe im Kundenkanal nicht berechnet.
+    assert [s["id"] for s in bundle["scenarios"]] == ["bonds_crash_2022"]
     sc = bundle["scenarios"][-1]
     cat = next(c for c in STRESS_CATALOG if c["id"] == "bonds_crash_2022")["annual_returns_bps"][0]
     oracle = sum(Fraction(W_40_30[b], 10000) * Fraction(SBI_BPS[2022] if b == "bonds" else cat[b], 10000)
@@ -725,10 +726,14 @@ def test_chf_stress_bonds_use_the_backtest_series_or_are_not_computed():
     assert sc["annual_breakdown"][0]["return_bps"] == _round_half_away(oracle * 10000)
     assert sc["cumulative_return_bps"] == _round_half_away(oracle * 10000)
     missing = {u["id"]: u for u in bundle["unavailable_scenarios"]}
-    assert set(missing) == {"dotcom_2000_2002", "stagflation_1973_1974"}
-    for u in missing.values():
+    assert set(missing) == {"dotcom_2000_2002", "stagflation_1973_1974", "global_financial_crisis_2008", "covid_2020"}
+    for sid in ("dotcom_2000_2002", "stagflation_1973_1974"):
+        u = missing[sid]
         assert u["reason_code"] == RC.STRESS_REFERENCE_SERIES_MISSING
         assert u["message"].startswith("Nicht berechnet: Für Anleihen Schweiz (Investment Grade) liegt")
+    for sid in ("global_financial_crisis_2008", "covid_2020"):
+        assert missing[sid]["reason_code"] == RC.STRESS_MODEL_NOT_RELEASED
+        assert missing[sid]["message"].startswith("Nicht berechnet: Modell nicht freigegeben. ")
     note = bundle["currency_note"]
     assert ("Obligationen: Anleihen Schweiz (Investment Grade), Quelle: SIX, veröffentlichte Jahreswerte, "
             "in CHF") in note

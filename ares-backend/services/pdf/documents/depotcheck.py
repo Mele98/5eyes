@@ -235,20 +235,24 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
     # [INT] 3c (#1148 x #1150): 5 statt 6 mm -- der Abstand vor dem Stresstabellenkopf
     # (AUD-DC-14) und die Waehrungsbasis (Rest 1) passen so auf dieselbe Seite.
     flowables.append(Spacer(1, 5 * mm))
-    flowables.extend(_section_block("Historische Stress-Szenarien"))
     if data.stress_scenarios:
-        flowables.append(_fallback(
+        # h357b (G5): Ueberschrift, Einleitung, Tabelle (hoechstens 5 Zeilen) und
+        # Hinweise als eine Einheit -- weder eine Ueberschrift allein am Seitenende
+        # noch eine Tabelle mit einer Zeile unten und dem Hinweis auf der Folgeseite.
+        block = [_section_title("Historische Stress-Szenarien"), _fallback(
             f"{STRESS_REPLAY_SCOPE_LABEL}: historische Jahresrenditen je "
             "Anlageklasse, gewichtet mit der empfohlenen Zielquote. "
             f"Bestehende Positionen fliessen nicht ein. {STRESS_FEE_SCOPE_NOTE}"
-        ))
-        flowables.append(Spacer(1, 2 * mm))  # H-306 AUD-DC-14
+        ), Spacer(1, 2 * mm)]  # H-306 AUD-DC-14
         # H-317 (G5): Tabelle zusammenhalten (keine verwaiste Zeile auf neuer Seite)
-        flowables.append(KeepTogether([make_stress_table(data.stress_scenarios)]))
+        block.append(make_stress_table(data.stress_scenarios))
         # H-306 AUD-BT-11 / Rest 1: Waehrungsbasis aus dem gebundenen Stress-Input.
-        flowables.extend(_stress_note(
+        block.extend(_stress_note(
             data.stress_currency_note or stress_legacy_local_note(ctx.base_currency)))
+        flowables.append(CondPageBreak(SECTION_MIN_SPACE))
+        flowables.append(KeepTogether(block))
     else:
+        flowables.extend(_section_block("Historische Stress-Szenarien"))
         flowables.append(_fallback(
             data.stress_note or "Noch keine belastbaren Stress-Szenarien verfügbar."
         ))

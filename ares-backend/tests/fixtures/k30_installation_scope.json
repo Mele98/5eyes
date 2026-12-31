@@ -44,6 +44,10 @@
    "scope": "ic_reference",
    "why": "IC-Referenzpakete: Rolle Portfolio Management (H-212), Firmen-Admin schreibt im Mehrfirmenbetrieb nicht"
   },
+  "GET /admin/stress-model": {
+   "scope": "installation",
+   "why": "Freigabestand und Diagnose der Stress-Modellreihe Obligationen Schweiz (Produktpaket, gilt fuer alle Firmen; nur lesend)"
+  },
   "GET /admin/system/annual-returns": {
    "scope": "shared_read",
    "why": "globale Jahresrenditen je Anlageklasse (nur Lesen)"

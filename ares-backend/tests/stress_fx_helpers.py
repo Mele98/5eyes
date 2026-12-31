@@ -92,3 +92,64 @@ def mark_event_days_observed(session_factory) -> None:
                 AssetClassFxHistory.observation.is_(None)).all():
             row.observation = "observed"
         s.commit()
+
+
+# h357b (Codex C-H357-04): ohne gueltige Freigabe der Modellreihe sind die
+# Phasen, die nur sie traegt (2008/09, Covid Phase 1), im Kundenkanal «nicht
+# berechnet: Modell nicht freigegeben» (STRESS_MODEL_NOT_RELEASED).
+CHF_BOND_MODEL_UNRELEASED_SCENARIOS = frozenset({"global_financial_crisis_2008", "covid_2020"})
+
+_RELEASE_DOMAIN = b"Ares\x00ares/stress-model-release/1\x00"
+
+
+def stress_model_release_record(*, version=None, sha256=None, status="released",
+                                proposed=("Anna Muster", "CIO"), approved=("Beat Beispiel", "Risk Officer"),
+                                **overrides) -> dict:
+    """Gueltiger Freigabeeintrag (Pruefwert unabhaengig vom Produkt gerechnet)."""
+    import hashlib
+    import json
+
+    from services.market_data.stress_bond_model import STRESS_BOND_MODEL
+
+    record = {
+        "package": "stress-model-bonds-chf",
+        "model_version": version or STRESS_BOND_MODEL["version"],
+        "model_sha256": sha256 or STRESS_BOND_MODEL["sha256"],
+        "status": status,
+        "committee": "Anlagekomitee (Test)",
+        "decided_on": "2027-01-02",
+        "decision_reference": "ic-protokoll:IC-2027-001",
+        "fixed_terms": {t: f"im Protokoll fixiert: {t}" for t in (
+            "model", "universe", "tolerance", "validation_period", "stress_windows",
+            "comparison_frequency", "coverage_rule", "abort_criteria")},
+        "proposed_by": {"name": proposed[0], "role": proposed[1]},
+        "approved_by": {"name": approved[0], "role": approved[1]},
+    }
+    record.update(overrides)
+    body = {k: v for k, v in record.items() if k != "record_sha256"}
+    canonical = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    record.setdefault("record_sha256", hashlib.sha256(_RELEASE_DOMAIN + canonical.encode("utf-8")).hexdigest())
+    return record
+
+
+def write_stress_model_ledger(path, releases) -> None:
+    import json
+
+    path.write_text(json.dumps({"schema_version": 1, "ledger": "stress-model-releases", "releases": list(releases)}),
+                    encoding="utf-8")
+
+
+def install_stress_model_release(monkeypatch, tmp_path, releases=None):
+    """Freigabeverzeichnis mit ``releases`` (Standard: ein gueltiger Eintrag)."""
+    from services.market_data import stress_bond_model
+
+    ledger = tmp_path / "stress_model_releases.json"
+    write_stress_model_ledger(ledger, [stress_model_release_record()] if releases is None else releases)
+    monkeypatch.setattr(stress_bond_model, "_releases_path", lambda: ledger)
+    return ledger
+
+# Kundenkanal ohne Freigabe: Grund je nicht berechnetem CHF-Szenario mit Obligationen.
+CHF_BOND_CUSTOMER_REASONS = {
+    **{sid: "STRESS_REFERENCE_SERIES_MISSING" for sid in CHF_BOND_UNBACKED_SCENARIOS},
+    **{sid: "STRESS_MODEL_NOT_RELEASED" for sid in CHF_BOND_MODEL_UNRELEASED_SCENARIOS},
+}
