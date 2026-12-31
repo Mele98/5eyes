@@ -1212,6 +1212,12 @@ def has_global_client_access(current_user: User) -> bool:
     return current_user.role in GLOBAL_CLIENT_READ_ROLES
 
 
+def strict_tenant_isolation_active() -> bool:
+    """A1201 P3-6: effektive strikte Mandantentrennung der laufenden
+    Konfiguration (fuer Dienste, die selbst keine Konfiguration lesen)."""
+    return bool(_effective_strict_tenant_isolation(_config.settings))
+
+
 def _effective_strict_tenant_isolation(settings_obj) -> bool:
     """rls-1 (2026-07-19): effektive strikte Mandanten-Trennung. True wenn der
     Flag explizit gesetzt ist ODER das Deployment mandantenfaehig ist

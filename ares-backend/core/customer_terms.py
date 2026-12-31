@@ -712,6 +712,8 @@ def fund_cost_basis(series: list | tuple | None) -> str | None:
     for item in series:
         if len(item) < 2:
             continue
+        if len(item) > 3 and item[3] == FUND_NAV_SOURCE_KIND:
+            continue  # A1201 P2-3: eigene Fonds haben ihren eigenen Kostensatz (fund_costs_block)
         if not item[1]:
             funds.append(False)  # erfasste Renditereihe: keine Fondsreihe belegt
             continue
@@ -729,12 +731,15 @@ def fund_cost_basis(series: list | tuple | None) -> str | None:
     return FUND_BASIS_MIXED if any(funds) else FUND_BASIS_INDEX
 
 
-def strategy_basis_short(fee_bps, fee_basis, fee_source=None) -> str:
+def strategy_basis_short(fee_bps, fee_basis, fee_source=None, *, own_funds_net: bool = False) -> str:
     """Kostenbasis der SOLL-Reihe fuer Spaltenkopf und Legende (C305-01: nach
-    Herkunft, nicht nach Satz) -- PDF, App und API gleich."""
+    Herkunft, nicht nach Satz) -- PDF, App und API gleich. A1201 P2-3:
+    ``own_funds_net`` = es rechnen Fondsjahre eigener Fonds mit (NAV nach TER)."""
     if is_agreed_origin(fee_origin(fee_basis, fee_source)):
-        return "nach Gebühren gemäss Vereinbarung"
-    return "nach angenommener Gebühr" if int(fee_bps or 0) > 0 else "vor Gebühren"
+        text = "nach Gebühren gemäss Vereinbarung"
+    else:
+        text = "nach angenommener Gebühr" if int(fee_bps or 0) > 0 else "vor Gebühren"
+    return f"{text}, {FUND_SERIES_STRATEGY_COST_SUFFIX}" if own_funds_net else text
 
 
 def gap_years_text(years) -> str:
@@ -765,7 +770,8 @@ def series_cost_basis(result) -> dict[str, str]:
     """H-318a F-7: ``{"soll", "benchmark"}`` Kurzlabels eines Backtest-Ergebnisses."""
     context = result.get("benchmark_context") or {}
     return {
-        "soll": strategy_basis_short(result.get("strategy_fee_bps"), result.get("fee_basis"), result.get("fee_source")),
+        "soll": strategy_basis_short(result.get("strategy_fee_bps"), result.get("fee_basis"), result.get("fee_source"),
+                                     own_funds_net=fund_series_used(result.get("fund_series"))),
         "benchmark": benchmark_basis_short(context.get("benchmark_fee_bps", result.get("benchmark_fee_bps")),
                                            result.get("data_source_series")),
     }
@@ -1082,6 +1088,12 @@ NOTICE_PROXY_INDEX_FUNDS_SOME = (
 NOTICE_PROXY_MARKET_SERIES = "Die Ersatzreihen sind repräsentative Marktreihen je Anlageklasse."
 
 
+# A1201 P2-1: Reihe eines eigenen Fonds in ``data_source_series`` (Art an
+# vierter Stelle): der Datenquellen-Satz nennt sie mit ihrer Umrechnung.
+FUND_NAV_SOURCE_KIND = "fund_nav"
+FUND_NAV_SOURCE_ORIGIN = "eigene NAV-Reihe des Fonds"
+
+
 def _data_source_item(item) -> tuple:
     """``[Bezeichnung, Proxy-Name, [Waehrungen]]`` (aeltere Ergebnisse) oder
     mit Art der Ersatzreihe als viertem Element (H-318a F-2)."""
@@ -1157,7 +1169,8 @@ def data_source_notice(series: list | tuple | None, currency: str) -> str:
     parts = []
     for label, proxy, ccys, _kind in items:
         ccys = [str(c) for c in (ccys or [])]
-        origin = f"Ersatzreihe {proxy_series_name(proxy, _kind)}" if proxy else "erfasste Renditereihe"
+        origin = (FUND_NAV_SOURCE_ORIGIN if _kind == FUND_NAV_SOURCE_KIND
+                  else f"Ersatzreihe {proxy_series_name(proxy, _kind)}" if proxy else "erfasste Renditereihe")
         shown = ", ".join(ccys) if ccys else "Währung nicht hinterlegt"
         if not ccys:
             moved = "Umrechnung nicht belegt"
@@ -1166,6 +1179,15 @@ def data_source_notice(series: list | tuple | None, currency: str) -> str:
         else:
             moved = "ohne Umrechnung"
         parts.append((label, f"{origin} ({shown}), {moved}"))
+    # A1201 P2-1: Reihen eigener Fonds mit gleicher Grundlage stehen zusammen
+    # (keine Textwand bei vielen Fonds); die Klassenreihen bleiben wie bisher.
+    funds: dict[str, list[str]] = {}
+    for (label, text), (_l, _p, _c, kind) in zip(list(parts), items):
+        if kind == FUND_NAV_SOURCE_KIND:
+            funds.setdefault(text, []).append(label)
+    if funds:
+        parts = [(label, text) for (label, text), item in zip(parts, items) if item[3] != FUND_NAV_SOURCE_KIND]
+        parts += [(", ".join(labels), text) for text, labels in funds.items()]
     # Koordinator 26.12. (Textwand): gleiche Grundlage fuer alle Reihen -> ein Satz.
     if len(parts) > 1 and len({text for _label, text in parts}) == 1:
         text = (f"Datenquelle für alle Reihen ({', '.join(label for label, _t in parts)}): "
@@ -2973,6 +2995,8 @@ BACKTEST_FEE_SCHEDULE_INDEX_TEXT = (
 FUND_SERIES_MIN_FULL_YEARS = 3
 FUND_SERIES_TITLE = "Datengrundlage eigener Fonds"
 FUND_SERIES_HEADERS = ("Position", "Anteil", "Herkunft der Renditen", "Basis")
+# A1201 P3-7: Depot-Check mit eigenen Fonds -- Hinweise gegliedert unter diesem Titel.
+PERFORMANCE_NOTES_TITLE = "Hinweise zum Performancevergleich"
 FUND_SERIES_DEPOT_INTRO = ("Herkunft der Renditen im Performancevergleich: je Position mit eigenem Fonds und je "
                            "Kennzahl der SOLL-Strategie. Der Anteil bezieht sich auf die Zielstrategie.")
 FUND_SERIES_FUND_TEXT = "Fondsdaten (eigene NAV-Reihe, freigegeben am {approved})"
@@ -2983,6 +3007,8 @@ FUND_SERIES_SHORT_TEXT = ("Ersatzreihe Anlageklasse: Fondsdaten erst ab {first},
                           "mindestens {min_years} vollen Kalenderjahren")
 FUND_SERIES_NONE_TEXT = "Ersatzreihe Anlageklasse: im Zeitraum kein volles Kalenderjahr mit Fondsdaten"
 FUND_SERIES_CURRENCY_TEXT = "in {ref} umgerechnet (Fondswährung {ccy})"
+FUND_SERIES_BASIS_PR_REINVESTED_TEXT = "Gesamtrendite: Anteilswert (PR), Ausschüttungen zum NAV wiederangelegt"
+FUND_SERIES_BASIS_NONE_TEXT = "–"
 FUND_SERIES_METHOD_TEXT = (
     "Positionen mit eigenem Fonds rechnen mit der freigegebenen NAV-Reihe des Fonds: Gesamtrendite je "
     "Kalenderjahr vom letzten Bewertungstag des Vorjahres bis zum letzten Bewertungstag des Jahres, "
@@ -3005,7 +3031,22 @@ FUND_SERIES_BLOCK_TEXTS = {
                             "gespeichert (Reihe seither ersetzt). Der Backtest wird nicht gerechnet."),
     "state_inconsistent": ("{fund}: Gespeicherte Fondsdaten und Freigabe stimmen nicht überein. Der "
                            "Backtest wird nicht gerechnet."),
+    # A1201 P3-6: Mehrfirmenbetrieb, Mandat ohne Firma -- nie still ohne Fondsreihe.
+    "tenant_missing": ("Das Mandat ist keiner Firma zugeordnet: Die Fondsdaten eigener Fonds sind im "
+                       "Mehrfirmenbetrieb nicht eindeutig lesbar. Der Backtest wird nicht gerechnet."),
 }
+# A1201 P2-4: Nachdruck eines gespeicherten Depot-Checks, Fondsdaten seither geaendert.
+FUND_SERIES_CHANGED_NOTE = (
+    "Fondsdaten eigener Fonds: Der Performancevergleich zeigt den Stand des gespeicherten Depot-Checks vom "
+    "{date}; die NAV-Reihe wurde seither nachgeführt oder ersetzt. Für den aktuellen Stand den Depot-Check "
+    "neu speichern.")
+
+
+# A1201 P3-8: Sperrseite mit dem richtigen Grund (nicht «keine historischen Daten»).
+FUND_SERIES_BLOCK_TITLE = "Backtest nicht gerechnet: Fondsdaten nicht verwendbar"
+FUND_SERIES_BLOCK_LEAD = (
+    "Für eine Position mit eigenem Fonds sind die Fondsdaten nicht verwendbar. Ares ersetzt sie nicht "
+    "still durch eine Ersatzreihe; der Grund steht unten.")
 FUND_SERIES_DAY_UNPROVEN_TEXT = "Bewertungskalender nicht belegt"
 
 
@@ -3039,10 +3080,15 @@ def fund_series_rows(fund_series, reference_currency: str) -> list[list[str]] | 
                                                    proxy_span=_fund_years_span(proxy_years))
         else:
             origin = FUND_SERIES_FUND_TEXT.format(approved=approved)
-        # Basis mit den Bezeichnungen des NAV-Imports (#1184, Codex H-356).
-        basis = NAV_BASIS_LABELS.get(str(item.get("return_basis")), str(item.get("return_basis") or ""))
-        if item.get("return_basis") != "TR":
-            basis = f"{basis}; {NAV_TOTAL_RETURN_ADMISSIBLE}"
+        # A1201 P3-3: die Spalte sagt, womit gerechnet wurde -- TR wie im
+        # NAV-Import (#1184), PR mit wiederangelegten Ausschuettungen; eine
+        # ganz mit der Ersatzreihe gerechnete Position zeigt keine Fondsbasis.
+        if item.get("status") == "proxy_short":
+            basis = FUND_SERIES_BASIS_NONE_TEXT
+        elif item.get("return_basis") == "TR":
+            basis = NAV_BASIS_LABELS["TR"]
+        else:
+            basis = FUND_SERIES_BASIS_PR_REINVESTED_TEXT
         ccy = str(item.get("currency") or "")
         if ccy and ccy != reference_currency and item.get("status") != "proxy_short":
             basis = f"{basis}, {FUND_SERIES_CURRENCY_TEXT.format(ref=reference_currency, ccy=ccy)}"
@@ -3055,20 +3101,83 @@ FUND_SERIES_METRIC_HEADERS = ("Kennzahl der SOLL-Strategie", "Herkunft")
 FUND_SERIES_METRIC_LABELS = (("cagr", "CAGR (annualisiert)"), ("volatility", "Volatilität (annualisiert)"),
                              ("max_drawdown", DRAWDOWN_LABEL_ANNUAL))
 FUND_SERIES_METRIC_ORIGIN_TEXT = "Fondsdaten: {funds}; übrige Positionen: Ersatzreihe Anlageklasse"
+FUND_SERIES_METRIC_GROUP_TEXT = "{funds} ({fund_span})"
+FUND_SERIES_METRIC_GROUP_MIXED_TEXT = "{funds} ({fund_span}, davor Ersatzreihe {proxy_span})"
+FUND_SERIES_METRIC_SHORT_TEXT = "{funds}: Ersatzreihe Anlageklasse (weniger als {min_years} volle Fondsjahre)"
 FUND_SERIES_METRIC_PROXY_TEXT = "Ersatzreihe Anlageklasse (eigene Fonds ohne verwendbare Fondsjahre)"
 
 
+def fund_series_used(fund_series) -> bool:
+    """A1201 P2-2: rechnet mindestens eine Position wirklich mit Fondsjahren?
+    Nur dann nennen Hinweise, Methodensatz und Rechtliche Hinweise die
+    NAV-Reihe (eine Regel fuer API, App, Backtest- und Depot-Check-PDF)."""
+    return any(isinstance(i, dict) and i.get("fund_years") for i in (fund_series or ()))
+
+
 def fund_metric_origin_rows(fund_series) -> list[list[str]] | None:
-    """PK-36 Depot-Check: Herkunft je historischer Kennzahl (Rendite,
-    Volatilität, maximaler Verlust); alle drei rechnen auf demselben Pfad,
-    die Herkunft nennt je Kennzahl die Fonds mit ihren Fondsjahren."""
+    """PK-36 Depot-Check: Herkunft der historischen Kennzahlen (Rendite,
+    Volatilitaet, maximaler Verlust). A1201 P3-4: alle drei rechnen auf
+    demselben Pfad -- eine Zeile statt dreier gleicher; Fonds mit denselben
+    Jahren stehen zusammen, im Mischfall mit den Ersatzjahren."""
     items = [i for i in (fund_series or ()) if isinstance(i, dict)]
     if not items:
         return None
-    parts = [f"{i.get('label') or ''} ({_fund_years_span(i.get('fund_years') or [])})"
-             for i in items if i.get("fund_years")]
-    origin = FUND_SERIES_METRIC_ORIGIN_TEXT.format(funds=", ".join(parts)) if parts else FUND_SERIES_METRIC_PROXY_TEXT
-    return [[label, origin] for _key, label in FUND_SERIES_METRIC_LABELS]
+    groups: dict[tuple[str, str], list[str]] = {}
+    short: list[str] = []
+    for item in items:
+        name = str(item.get("label") or "")
+        if not item.get("fund_years"):
+            short.append(name)
+            continue
+        key = (_fund_years_span(item.get("fund_years") or []), _fund_years_span(item.get("proxy_years") or []))
+        groups.setdefault(key, []).append(name)
+    parts = [(FUND_SERIES_METRIC_GROUP_MIXED_TEXT if proxy_span else FUND_SERIES_METRIC_GROUP_TEXT).format(
+        funds=", ".join(names), fund_span=fund_span, proxy_span=proxy_span)
+        for (fund_span, proxy_span), names in groups.items()]
+    if parts:
+        origin = FUND_SERIES_METRIC_ORIGIN_TEXT.format(funds="; ".join(parts))
+        if short:
+            origin += "; " + FUND_SERIES_METRIC_SHORT_TEXT.format(funds=", ".join(short),
+                                                                   min_years=FUND_SERIES_MIN_FULL_YEARS)
+    else:
+        origin = FUND_SERIES_METRIC_PROXY_TEXT
+    return [[", ".join(label for _key, label in FUND_SERIES_METRIC_LABELS), origin]]
+
+
+# A1201 P2-3: Fonds-NAV steht nach den laufenden Fondskosten (TER). Gegen
+# Ersatzreihen und Vergleichsgroesse vor Kosten ist der Vergleich nicht
+# gleichwertig: Differenz CAGR, Information Ratio und die jaehrliche
+# Differenz werden nicht ausgewiesen (Regel «Vergleiche nur gleichwertig»,
+# wie H-324 P1-2), der Tracking Error bleibt als Risikomass.
+FUND_SERIES_COSTS_GROSS_TEXT = (
+    "Fondsdaten eigener Fonds nach deren laufenden Fondskosten (TER); Ersatzreihen und Vergleichsgrösse "
+    "vor Kosten. Der Vergleich ist darum nicht gleichwertig: Differenz CAGR, Information Ratio und "
+    "jährliche Differenz werden nicht ausgewiesen; der Tracking Error bleibt als Risikomass.")
+FUND_SERIES_COSTS_FUNDS_TEXT = (
+    "Fondsdaten eigener Fonds nach deren laufenden Fondskosten (TER), wie die Ersatzreihen und die "
+    "Vergleichsgrösse (Indexfonds nach deren Fondskosten); nichts wird zusätzlich abgezogen.")
+FUND_SERIES_COSTS_FEE_TEXT = (
+    "Die abgezogenen Gebühren enthalten keine Produktkosten; die TER eigener Fonds zählt nicht doppelt.")
+FUND_SERIES_COSTS_ASSUMED_FEE_TEXT = (
+    "Die angenommene Gebühr ist frei eingegeben; enthält sie Produktkosten, zählen diese für Positionen "
+    "mit eigenem Fonds doppelt (deren NAV ist bereits nach TER).")
+FUND_SERIES_STRATEGY_COST_SUFFIX = "eigene Fonds nach TER"
+FUND_SERIES_NOT_SHOWN_TEXT = "nicht ausgewiesen: eigene Fonds nach TER, Vergleichsgrösse vor Kosten"
+
+
+def fund_costs_block(fund_series, data_source_series, *, fee_basis=None, fee_source=None, fee_bps=0) -> dict | None:
+    """A1201 P2-3: Kostenbasis der Fondsjahre gegen die uebrigen Reihen.
+    ``None`` ohne verwendete Fondsjahre. ``asymmetric``: Fonds nach TER,
+    Ersatzreihen bzw. Vergleichsgroesse nicht (nicht als Indexfonds belegt)."""
+    if not fund_series_used(fund_series):
+        return None
+    classes = [r for r in (data_source_series or ()) if not (len(r) > 3 and r[3] == FUND_NAV_SOURCE_KIND)]
+    asymmetric = fund_cost_basis(classes) != FUND_BASIS_FUNDS
+    texts = [FUND_SERIES_COSTS_GROSS_TEXT if asymmetric else FUND_SERIES_COSTS_FUNDS_TEXT]
+    if int(fee_bps or 0) > 0:
+        texts.append(FUND_SERIES_COSTS_FEE_TEXT if is_agreed_origin(fee_origin(fee_basis, fee_source))
+                     else FUND_SERIES_COSTS_ASSUMED_FEE_TEXT)
+    return {"asymmetric": asymmetric, "text": " ".join(texts)}
 
 
 NOTICE_SIMULATED_WITH_FUNDS = (
@@ -3077,11 +3186,16 @@ NOTICE_SIMULATED_WITH_FUNDS = (
 )
 
 
-def with_fund_series_notices(notices: list, has_fund_series: bool) -> list:
+def with_fund_series_notices(notices: list, has_fund_series: bool, fund_costs_text: str | None = None) -> list:
     """PK-36: mit eigenen Fondsreihen nennt der Hinweis «simuliert» auch die
     NAV-Reihe, und der Methodensatz kommt dazu (API, App, Backtest- und
-    Depot-Check-PDF gleich). Ohne eigene Fonds unveraendert."""
+    Depot-Check-PDF gleich). A1201: ``has_fund_series`` = es werden wirklich
+    Fondsjahre verwendet (``fund_series_used``); dann auch die Kostenbasis
+    (``fund_costs_block``). Ohne eigene Fonds unveraendert."""
     if not has_fund_series:
         return notices
     out = [{**n, "text": NOTICE_SIMULATED_WITH_FUNDS} if n.get("key") == "simulated" else n for n in notices]
-    return [*out, {"key": "fund_series", "text": FUND_SERIES_METHOD_TEXT}]
+    out.append({"key": "fund_series", "text": FUND_SERIES_METHOD_TEXT})
+    if fund_costs_text:
+        out.append({"key": "fund_costs", "text": fund_costs_text})
+    return out

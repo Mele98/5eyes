@@ -29,7 +29,10 @@ from core.customer_terms import (
     FEE_BASIS_AGREEMENT,
     METHOD_REBALANCING_TEXT,
     FUND_BASIS_FUNDS,
+    FUND_SERIES_BLOCK_LEAD,
+    FUND_SERIES_BLOCK_TITLE,
     FUND_SERIES_HEADERS,
+    FUND_SERIES_STRATEGY_COST_SUFFIX,
     FUND_SERIES_TITLE,
     NOTICE_BENCHMARK_ASSUMED,
     NOTICE_BENCHMARK_FUNDS,
@@ -45,6 +48,7 @@ from core.customer_terms import (
     short_reference,
     with_fund_series_notices,
 )
+from core.reason_codes import ReasonCode
 from services.pdf.base import BacktestData, PDFContext
 from services.pdf.components.backtest_metrics import (
     backtest_notices,
@@ -167,9 +171,12 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
     if _has_no_backtest_data(data):
         # K-23 (Kaeuferpruefung H-282): ohne historische Daten ein klarer
         # Leerzustand statt "None–None" und dreier leerer Abschnitte.
-        flowables.append(_section_title("Keine historischen Daten verfügbar"))
+        # A1201 P3-8: die Sperre wegen Fondsdaten nennt ihren Grund im Titel.
+        fund_block = (data.blocked or {}).get("reason_code") == FUND_SERIES_BLOCK_REASON
+        flowables.append(_section_title(FUND_SERIES_BLOCK_TITLE if fund_block else "Keine historischen Daten verfügbar"))
         flowables.append(Paragraph(
-            f'<font name="{FONT_DEFAULT}" size="10" color="#334155">{_esc(NO_DATA_TEXT)}</font>',
+            f'<font name="{FONT_DEFAULT}" size="10" color="#334155">'
+            f'{_esc(FUND_SERIES_BLOCK_LEAD if fund_block else NO_DATA_TEXT)}</font>',
             styles["body"],
         ))
         for warn in data.warnings:
@@ -215,7 +222,7 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
                 height_mm=height_mm, currency=ctx.base_currency, value_basis=data.value_basis,
                 resolution=data.resolution_used,
                 # H-318a F-7: Legende nennt die Kostenbasis je Reihe (wie die Kennzahlen).
-                primary_label=f"SOLL-Strategie ({cost_basis_short(data.strategy_fee_bps, data.fee_basis, data.fee_source)})",
+                primary_label=f"SOLL-Strategie ({_soll_basis(data)})",
                 benchmark_label=f"Benchmark ({benchmark_basis_short(data.benchmark_fee_bps, data.data_source_series)})",
             )
         # Koordinator 26.12. (Punkte 1 und 3): Ergebnis zuerst -- der Chart
@@ -246,7 +253,7 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
                 data.soll_drawdown_path_bps,
                 data.benchmark_drawdown_path_bps if data.benchmark_drawdown_path_bps else None,
                 height_mm=height_mm, resolution=data.resolution_used,
-                primary_label=f"SOLL-Strategie ({cost_basis_short(data.strategy_fee_bps, data.fee_basis, data.fee_source)})",
+                primary_label=f"SOLL-Strategie ({_soll_basis(data)})",
                 benchmark_label=f"Benchmark ({benchmark_basis_short(data.benchmark_fee_bps, data.data_source_series)})",
             )
         flowables.append(_TitledFitChart(
@@ -426,9 +433,12 @@ def _build_appendix_flowables(ctx, data: BacktestData, styles, advisory_label, l
         ))
     flowables.extend(lead)
     if data.fund_series_rows and not data.blocked:
-        # PK-36: Herkunft der Renditen je Position mit eigenem Fonds.
-        flowables.append(KeepTogether([_section_title(FUND_SERIES_TITLE),
-                                       make_fund_series_table(data.fund_series_rows, FUND_SERIES_HEADERS)]))
+        # PK-36: Herkunft der Renditen je Position mit eigenem Fonds. A1201
+        # P1-1: die Tabelle fliesst mit wiederholtem Kopf (beliebig viele
+        # Fonds); Titel und erste Zeilen beginnen gemeinsam (CondPageBreak).
+        flowables.append(CondPageBreak(TABLE_MIN_START_MM * mm))
+        flowables.append(_title_kept_with_next(FUND_SERIES_TITLE))
+        flowables.append(make_fund_series_table(data.fund_series_rows, FUND_SERIES_HEADERS))
         flowables.append(Spacer(1, 4 * mm))
     flowables.append(_title_kept_with_next("Anhang: Methodik und Grenzen"))
     for heading, texts in _appendix_sections(ctx, data):
@@ -474,7 +484,7 @@ def _build_appendix_flowables(ctx, data: BacktestData, styles, advisory_label, l
     # absatzweise (vorher ein Block mit der Pruefnummer, der eine halbe Seite
     # frei liess); der Titel bleibt bei seinem ersten Absatz.
     legal = list(make_backtest_disclaimer_section(  # H-327 P2-9; PK-36 eigene Fonds
-        ctx.mandate_type, ctx.jurisdiction, own_funds=bool(data.fund_series_rows) and not data.blocked))
+        ctx.mandate_type, ctx.jurisdiction, own_funds=bool(data.fund_series_used) and not data.blocked))
     if legal:
         legal[0].keepWithNext = True
     flowables.extend(legal)
@@ -506,11 +516,11 @@ def _appendix_sections(ctx, data: BacktestData) -> list[tuple[str, list[str]]]:
     if not _fee_table_rows(data, ctx.base_currency):
         costs = " ".join(filter(None, [costs, _investability_text(data).strip()]))
     known = {"simulated", "data_source", "return_basis", "currency", "costs", "resolution",
-             "drawdown_basis", "method_limits", "past_performance", "fund_series"}
+             "drawdown_basis", "method_limits", "past_performance", "fund_series", "fund_costs"}
     sections = [
         ("Datengrundlage", [notices.get(k) for k in ("simulated", "data_source", "return_basis", "currency",
                                                      "fund_series")]),
-        ("Kosten", [costs]),
+        ("Kosten", [costs, notices.get("fund_costs")]),
         ("Berechnung", [_method_text(ctx, data), notices.get("resolution"), notices.get("drawdown_basis")]),
         ("Kennzahlen", [BACKTEST_RATIO_CONVENTION_TEXT, BACKTEST_RELATIVE_DEFINITION_TEXT,
                         BACKTEST_CAGR_DIFF_TEXT, (data.relative_metrics or {}).get("daily_note")]
@@ -529,6 +539,7 @@ def _has_relative(data: BacktestData) -> bool:
 # ===== Helpers =====
 
 NO_PERIOD_LABEL = "keine Daten verfügbar"
+FUND_SERIES_BLOCK_REASON = ReasonCode.BACKTEST_FUND_SERIES_UNUSABLE.value  # A1201 P3-8
 NO_DATA_TEXT = (
     "Für diesen Backtest stehen keine historischen Daten zur Verfügung. Wealth-Index, "
     "Drawdown-Verlauf und Kennzahlen entfallen deshalb. Sobald die Voraussetzungen "
@@ -642,7 +653,7 @@ def _notices(ctx, data: BacktestData) -> list[dict]:
         comparison_equivalence=data.comparison_equivalence,
         blocked=bool(data.blocked),
         fee_schedule=bool(getattr(data, "fee_schedule", None)),
-    ), bool(data.fund_series_rows) and not data.blocked)
+    ), bool(data.fund_series_used) and not data.blocked, data.fund_costs_text)  # A1201 P2-2/P2-3
 
 
 def _fee_component_labels(data: BacktestData) -> list[tuple[str, str]]:
@@ -804,19 +815,31 @@ def _relative_block(data: BacktestData, basis: str) -> Mapping | None:
     return (rel.get("standard") or {}).get(basis)
 
 
+def _soll_basis(data: BacktestData) -> str:
+    """Kostenbasis der SOLL-Reihe (A1201 P2-3: mit «eigene Fonds nach TER»)."""
+    return cost_basis_short(data.strategy_fee_bps, data.fee_basis, data.fee_source,
+                            own_funds_net=bool(data.fund_series_used))
+
+
+def _with_fund_costs(data: BacktestData, label: str) -> str:
+    return f"{label}, {FUND_SERIES_STRATEGY_COST_SUFFIX}" if data.fund_series_used else label
+
+
 def _metric_columns(data: BacktestData) -> list[tuple[str, Mapping, Mapping | None, bool]]:
     """Spalten der Kennzahlentabelle: Strategie vor und nach Gebuehren gleich
     breit (H-314 W4-2), Benchmark als Bezugsgroesse."""
     agreement = data.fee_basis == FEE_BASIS_AGREEMENT
     cols: list = []
     if agreement and data.soll_gross_metrics:
-        cols.append(("Strategie vor Gebühren", data.soll_gross_metrics, _relative_block(data, "gross"), False))
-        cols.append(("Strategie nach Gebühren", data.soll_metrics, _relative_block(data, "net"), False))
+        cols.append((_with_fund_costs(data, "Strategie vor Gebühren"), data.soll_gross_metrics,
+                     _relative_block(data, "gross"), False))
+        cols.append((_with_fund_costs(data, "Strategie nach Gebühren"), data.soll_metrics,
+                     _relative_block(data, "net"), False))
     elif agreement:
-        cols.append((f"Strategie ({cost_basis_short(data.strategy_fee_bps, data.fee_basis, data.fee_source)})",
-                     data.soll_metrics, _relative_block(data, "net"), False))
+        cols.append((f"Strategie ({_soll_basis(data)})", data.soll_metrics, _relative_block(data, "net"), False))
     else:
-        cols.append(("Strategie vor Gebühren", data.soll_metrics, _relative_block(data, "gross"), False))
+        cols.append((_with_fund_costs(data, "Strategie vor Gebühren"), data.soll_metrics,
+                     _relative_block(data, "gross"), False))
     if data.benchmark_metrics:
         if agreement and data.benchmark_gross_metrics:
             cols.append(("Benchmark vor Gebühren", data.benchmark_gross_metrics, None, True))
@@ -910,6 +933,8 @@ def _annual_table_flowables(data: BacktestData, styles) -> list:
     if table.get("rounding_note_text"):
         notes.append(str(table["rounding_note_text"]))
     notes += _not_equivalent_notes(data, gross_only=gross_only, with_benchmark=with_bm)
+    if table.get("fund_costs_text"):  # A1201 P2-3
+        notes.append(f"Differenz {table['fund_costs_text']}.")
     return [CondPageBreak(TABLE_MIN_START_MM * mm), _title_kept_with_next("Jahresrenditen"), Paragraph(
         f'<font name="{FONT_DEFAULT}" size="8.5" color="#475569">{_esc(table.get("intro_text") or BACKTEST_ANNUAL_TABLE_TEXT)}</font>',
         styles["small_muted"]),

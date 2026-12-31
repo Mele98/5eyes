@@ -59,6 +59,7 @@ from models.review import Product, RecommendationPosition
 from models.tenant import DEFAULT_TENANT_ID
 from models.snapshots import AssetClassAnnualReturn, AssetClassFxHistory, AssetClassPriceHistory
 from services.fund_nav_series import FundSeriesUnavailable, read_fund_series
+from services.fund_nav_series import instant as fund_instant  # noqa: F401 - A1201 P2-4 (Backtest)
 from services.market_data.return_provenance import (
     RETURN_BASIS_MODEL_ACCRUAL,
     RETURN_BASIS_PR,
@@ -1821,15 +1822,22 @@ def _annual_components(raw: Any) -> list[dict[str, Any]] | None:
 #   die Position rechnet dann ganz mit der Ersatzreihe, ebenfalls deklariert.
 # * PR ohne bestaetigt vollstaendige Ausschuettungen: Sperre (TR-Regel #1177).
 FUND_SLEEVE_PREFIX = "fund:"
+FUND_SERIES_TENANT_MISSING = "tenant_missing"
 FUND_SERIES_METHOD_VERSION = "fund-series.v1:tr-at-calendar-year-end,observed-fx,proxy-before-inception,min-3y"
 
 
 def soll_fund_positions(db: Session, mandate: Any, target_allocation: Any, *,
-                        known_at: str | None = None) -> list[dict[str, Any]]:
+                        known_at: str | None = None, strict_tenant: bool = False) -> list[dict[str, Any]]:
     """Positionen des Laufs der aktuellen Soll-Allokation, deren Produkt im
     Mandanten des Mandats eine NAV-Reihe hat: ``[{product_id, label, bucket,
     share (Anteil im Bucket, Bruch), snapshot | unavailable}]``. Leer ohne
-    Lauf oder ohne Reihe (dann rechnet der Backtest wie bisher)."""
+    Lauf oder ohne Reihe (dann rechnet der Backtest wie bisher).
+
+    A1201 P3-6: ``strict_tenant`` (Mehrfirmenbetrieb, strikte Trennung): ein
+    Mandat ohne Firma wird nicht still der Standardfirma zugeordnet -- unter
+    PG-RLS laese eine Sitzung einer anderen Firma dort nichts, und der
+    Backtest rechnete still ohne Fondsreihe. Hat der Lauf Positionen, wird
+    gesperrt (``tenant_missing``)."""
     # Mandant wie der Produktpool des Empfehlungslaufs (mandate.tenant_id,
     # sonst die Standardfirma; services.product_eligibility.mandate_tenant_id).
     tenant_id = getattr(mandate, "tenant_id", None) or DEFAULT_TENANT_ID
@@ -1851,10 +1859,36 @@ def soll_fund_positions(db: Session, mandate: Any, target_allocation: Any, *,
         weight[pid] = weight.get(pid, 0) + int(w)
         meta[pid] = (bucket, str(name or ""))
         bucket_total[bucket] = bucket_total.get(bucket, 0) + int(w)
+    if weight and strict_tenant and not getattr(mandate, "tenant_id", None):
+        return [{"product_id": None, "label": "", "bucket": None, "share": Fraction(0),
+                 "series": FundSeriesUnavailable(FUND_SERIES_TENANT_MISSING, "")}]
     series = read_fund_series(db, str(tenant_id), sorted(weight), known_at=known_at)
     return [{"product_id": pid, "label": meta[pid][1], "bucket": meta[pid][0],
              "share": Fraction(weight[pid], bucket_total[meta[pid][0]]), "series": series[pid]}
             for pid in sorted(series)]
+
+
+def fund_series_binding(db: Session, mandate: Any, *, known_at: str | None = None) -> list[list] | None:
+    """A1201 P2-4: Fassungen der NAV-Reihen eigener Fonds der aktuellen
+    Soll-Strategie zum Wissensstand ``known_at`` -- ``[[Produkt, Reihe,
+    Version, state_sha256, points_sha256]]`` bzw. ``[Produkt, Reihe,
+    "unavailable", Ursache]``; ``None`` ohne eigene Fonds. Ein gespeicherter
+    Depot-Check bindet sie (neue Fassung = neuer Depot-Check) und der
+    Nachdruck vergleicht damit (Hinweis, wenn seither geaendert)."""
+    ta = (db.query(TargetAllocation)
+          .filter(TargetAllocation.mandate_id == getattr(mandate, "id", None), TargetAllocation.is_current == 1,
+                  TargetAllocation.deleted_at.is_(None)).first())
+    if ta is None:
+        return None
+    out = []
+    for pos in soll_fund_positions(db, mandate, ta, known_at=known_at):
+        snap = pos["series"]
+        if isinstance(snap, FundSeriesUnavailable):
+            out.append([str(pos["product_id"]), str(snap.series_id), "unavailable", snap.cause])
+        else:
+            out.append([str(pos["product_id"]), snap.series_id, snap.version, snap.state_sha256,
+                        snap.points_sha256()])
+    return out or None
 
 
 def _fund_blocked(cause: str, position: Mapping[str, Any], **fields: Any) -> BacktestBlocked:
@@ -1938,6 +1972,8 @@ def fund_sleeve_annual(db: Session, positions: Iterable[Mapping[str, Any]], year
     returns: dict[int, dict[str, float]] = {y: {} for y in years}
     provenance: list[dict[str, Any]] = []
     for pos in positions:
+        if isinstance(pos["series"], FundSeriesUnavailable) and pos["series"].cause == FUND_SERIES_TENANT_MISSING:
+            raise _fund_blocked(FUND_SERIES_TENANT_MISSING, pos)
         bucket = str(pos["bucket"])
         weight = Fraction(int(bucket_weights.get(bucket, 0) or 0)) * pos["share"]
         if weight <= 0:

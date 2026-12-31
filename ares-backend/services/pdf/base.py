@@ -923,6 +923,9 @@ class BacktestData:
     # PK-36: Herkunft je Position mit eigenem Fonds ([Position, Anteil, Herkunft, Basis]).
     fund_series_rows: Sequence[Sequence[str]] | None = None
     fund_metric_origin_rows: Sequence[Sequence[str]] | None = None
+    # A1201 P2-2/P2-3: Fondsjahre wirklich verwendet; Satz zur Kostenbasis (TER).
+    fund_series_used: bool = False
+    fund_costs_text: str | None = None
 
 
 @runtime_checkable

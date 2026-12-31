@@ -31,6 +31,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from datetime import date as Date
+from datetime import datetime, timezone
 from fractions import Fraction
 from typing import Iterable, Optional, Sequence
 
@@ -45,6 +46,16 @@ _MICROS = 1_000_000
 #: Ursachen, warum eine Fassung zum Wissensstand nicht lesbar ist.
 FUND_SERIES_VERSION_UNAVAILABLE = "version_unavailable"
 FUND_SERIES_STATE_INCONSISTENT = "state_inconsistent"
+
+
+def instant(text) -> datetime:
+    """PK-36 (A1201 P3-1): ISO-Zeitstempel als Zeitpunkt in UTC. Freigaben und
+    Wissensstand werden als Zeitpunkte verglichen, nie als Text («+01:00»
+    gegen «Z»). Ohne Zeitzone ``ValueError`` (nie still als Ortszeit)."""
+    value = datetime.fromisoformat(str(text).strip().replace("Z", "+00:00"))
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError(f"Zeitstempel ohne Zeitzone: {text!r}")
+    return value.astimezone(timezone.utc)
 
 
 def total_return_admissible(return_basis: Optional[str], distribution_count: int,
@@ -198,9 +209,15 @@ def read_fund_series(db: Session, tenant_id: str, product_ids: Sequence[str], *,
 def _snapshot(series, batches: list, point_rows: list, calendar_rows: list,
               known_at: Optional[str]) -> FundSeriesSnapshot | FundSeriesUnavailable:
     applied = [b for b in batches if b.decided_at]
+    try:
+        decided = {b.id: instant(b.decided_at) for b in applied}
+    except ValueError:  # unlesbarer Freigabezeitpunkt: nie raten
+        return FundSeriesUnavailable(FUND_SERIES_STATE_INCONSISTENT, series.id)
+    applied.sort(key=lambda b: (decided[b.id], str(b.id)))
     if known_at is not None:
-        later = [b for b in applied if str(b.decided_at) > known_at]
-        applied = [b for b in applied if str(b.decided_at) <= known_at]
+        limit = instant(known_at)
+        later = [b for b in applied if decided[b.id] > limit]
+        applied = [b for b in applied if decided[b.id] <= limit]
         # Ersetzen oder geaenderte Angaben nach dem Wissensstand: die damalige
         # Fassung ist nicht mehr gespeichert -> sperren, nie die heutige nehmen.
         if any(b.mode != "extend" for b in later) or not applied:
@@ -227,6 +244,11 @@ def _snapshot(series, batches: list, point_rows: list, calendar_rows: list,
                 for r in point_rows if r.batch_id in known_batches)
     cals = tuple((str(c.calendar), Date.fromisoformat(c.valid_from)) for c in calendar_rows
                  if c.batch_id in known_batches)
+    if str(meta_view[2]) == "TR" and any(p.distribution is not None for p in pts):
+        # A1201 P3-2: eine TR-Reihe ist bereits bereinigt; eine Ausschuettung
+        # darin wuerde doppelt verzinst. Der Import verbietet sie, der Leser
+        # sperrt zusaetzlich selbst (fail-closed, nie still verzinst).
+        return FundSeriesUnavailable(FUND_SERIES_STATE_INCONSISTENT, series.id)
     return FundSeriesSnapshot(
         series_id=str(series.id), tenant_id=str(series.tenant_id), product_id=str(series.product_id),
         currency=str(meta_view[0]), nav_frequency=str(meta_view[1]),

@@ -26,6 +26,7 @@ from core.customer_terms import (
     FUND_SERIES_HEADERS,
     FUND_SERIES_METRIC_HEADERS,
     FUND_SERIES_TITLE,
+    PERFORMANCE_NOTES_TITLE,
     TE_EXANTE_TITLE,
     cost_display_amounts,
     not_computed_line,
@@ -344,7 +345,8 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
             value_basis=str(performance.get("value_basis") or "amount"),
             primary_label="SOLL-Strategie (" + cost_basis_short(
                 performance.get("strategy_fee_bps"), performance.get("fee_basis"),
-                performance.get("fee_source")) + ")",
+                performance.get("fee_source"),
+                own_funds_net=bool(performance.get("fund_series_used"))) + ")",  # A1201 P2-3
             benchmark_label="Benchmark (" + cost_basis_short(performance.get("benchmark_fee_bps"), None) + ")",
             # Kompakter, damit Pflichthinweise auf derselben Seite bleiben.
             row_padding=2,
@@ -357,11 +359,22 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
                                   ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))
         flowables.append(side)
         flowables.append(Spacer(1, 1.5 * mm))
-        flowables.append(Paragraph(
-            f'<font name="{FONT_DEFAULT}" size="7" color="#475569">'
-            + _esc(" ".join(n["text"] for n in _performance_notices(ctx, performance))) + '</font>',
-            make_paragraph_styles()["small"],
-        ))
+        if _fund_section(performance):
+            # A1201 P3-7: mit eigenen Fonds stehen die Hinweise gegliedert
+            # (>= 9 pt, je Satzgruppe ein Punkt) und fliessen nach dem Vergleich;
+            # die Saetze zu eigenen Fonds stehen im Abschnitt «Datengrundlage
+            # eigener Fonds». Vergleich, Diagramm und Kennzahlen bleiben ungeschrumpft
+            # (Ende der eingepassten Einheit); der Rest fliesst normal.
+            flowables.append(_BodyEnd())
+            flowables.extend(_section_block(PERFORMANCE_NOTES_TITLE))
+            flowables.extend(_note_list([n["text"] for n in _performance_notices(ctx, performance)
+                                         if n.get("key") not in _FUND_NOTICE_KEYS]))
+        else:
+            flowables.append(Paragraph(
+                f'<font name="{FONT_DEFAULT}" size="7" color="#475569">'
+                + _esc(" ".join(n["text"] for n in _performance_notices(ctx, performance))) + '</font>',
+                make_paragraph_styles()["small"],
+            ))
     else:
         flowables.append(_fallback(
             str(performance.get("note") or "Performancevergleich noch nicht verfügbar.")
@@ -374,14 +387,19 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         flowables.append(_fallback(
             str(hm_benchmark.get("note") or "Vergleich mit der Hausmatrix nicht möglich.")
         ))
-    if performance.get("fund_series_rows") and not performance.get("data_pending"):
-        # PK-36: Herkunft je Position mit eigenem Fonds und je Kennzahl, als
-        # Fortsetzung des Performancevergleichs (eigene Seite mit Kopf).
-        flowables.append(PageBreak())
-        _start_page(flowables, ctx, data, advisory_label, _proposal_title(data, FUND_SERIES_TITLE),
-                    FUND_SERIES_DEPOT_INTRO)
-        flowables.append(make_fund_series_table(performance["fund_series_rows"], FUND_SERIES_HEADERS))
+    if _fund_section(performance):
+        # PK-36: Herkunft je Position mit eigenem Fonds und je Kennzahl.
+        # A1201 P1-1/P3-7: fliesst direkt nach dem Vergleich (keine halbleere
+        # eigene Seite); die Tabelle bricht mit wiederholtem Kopf um, der Titel
+        # beginnt nie allein am Seitenende.
         flowables.append(Spacer(1, 4 * mm))
+        flowables.extend(_section_block(FUND_SERIES_TITLE))
+        notes = [FUND_SERIES_DEPOT_INTRO] + [n["text"] for n in _performance_notices(ctx, performance)
+                                             if n.get("key") in _FUND_NOTICE_KEYS]
+        flowables.extend(_note_list(notes))
+        flowables.append(Spacer(1, 2 * mm))
+        flowables.append(make_fund_series_table(performance["fund_series_rows"], FUND_SERIES_HEADERS))
+        flowables.append(Spacer(1, 3 * mm))
         flowables.append(make_fund_series_table(performance.get("fund_metric_origin_rows") or [],
                                                 FUND_SERIES_METRIC_HEADERS, widths=(0.3, 0.7)))
     flowables.append(PageBreak())
@@ -471,6 +489,11 @@ class _BodyStart(Flowable):
         return None
 
 
+class _BodyEnd(_BodyStart):
+    """Unsichtbare Marke: hier endet der eingepasste Seiteninhalt; was folgt,
+    fliesst normal bis zum naechsten Seitenumbruch (A1201 P3-7)."""
+
+
 class _FitOrFlow(Flowable):
     """Seiteninhalt als Einheit: passt er (allenfalls leicht verkleinert, ab
     ``_FIT_MIN_SCALE``) auf den Rest der Seite, steht er dort ganz; sonst
@@ -501,9 +524,19 @@ class _FitOrFlow(Flowable):
     def split(self, aW, aH):
         if self._fit_box is not None:
             return []
+        canv = getattr(self, "canv", None)
         if len(self._content) == 1:  # eine Einheit (KeepTogether): deren eigener Umbruch
-            return self._content[0].splitOn(getattr(self, "canv", None), aW, aH)
-        return list(self._content)
+            return self._content[0].splitOn(canv, aW, aH)
+        # A1201 P1-1: der Rahmen setzt das erste Teilstueck ohne weiteren
+        # Umbruch -- passt das erste Element (z. B. eine lange Tabelle) nicht
+        # in den Rest der Seite, wird es hier selbst geteilt (Tabellen mit
+        # wiederholtem Kopf), sonst LayoutError «Splitting error».
+        first = self._content[0]
+        room = aH - first.getSpaceBefore()
+        if first.wrapOn(canv, aW, room)[1] <= room:
+            return list(self._content)
+        parts = first.splitOn(canv, aW, room)
+        return [*parts, *self._content[1:]] if parts else []
 
     def draw(self):
         self._fit_box.drawOn(self.canv, 0, 0)
@@ -527,7 +560,11 @@ def _fit_page_bodies(flowables: list) -> list:
     out: list = []
     body: list | None = None
     for item in flowables:
-        if isinstance(item, _BodyStart):
+        if isinstance(item, _BodyEnd):
+            if body:
+                out.append(_FitOrFlow(body))
+            body = None
+        elif isinstance(item, _BodyStart):
             if body:
                 out.append(_FitOrFlow(body))
             body = []
@@ -923,7 +960,8 @@ def _performance_notices(ctx, performance: dict) -> list[dict]:
         benchmark_side_fee=performance.get("benchmark_side_fee"),
         comparison_equivalence=performance.get("comparison_equivalence"),
         blocked=bool(performance.get("blocked")),
-    ), bool(performance.get("fund_series_rows")) and not performance.get("blocked"))
+    ), bool(performance.get("fund_series_used")) and not performance.get("blocked"),  # A1201 P2-2
+        performance.get("fund_costs_text"))
 
 
 def _hypothetical_computed(data: DepotCheckData) -> bool:
@@ -1045,6 +1083,23 @@ def _table_note(text: str):
         ParagraphStyle("DCTableNote", parent=make_paragraph_styles()["small_muted"], spaceBefore=0, spaceAfter=0,
                        leading=9.5),
     )
+
+
+#: A1201 P3-7: Hinweise zu eigenen Fonds (Methodensatz, Kostenbasis) stehen im Fondsabschnitt.
+_FUND_NOTICE_KEYS = ("fund_series", "fund_costs")
+
+
+def _fund_section(performance: dict) -> bool:
+    """PK-36: Abschnitt «Datengrundlage eigener Fonds» (nur mit Vergleich)."""
+    return bool(performance.get("fund_series_rows")) and not performance.get("data_pending")
+
+
+def _note_list(texts) -> list:
+    """A1201 P3-7: Hinweise gegliedert, je Satz ein Punkt, 9 pt."""
+    style = ParagraphStyle("DCNoteItem", parent=make_paragraph_styles()["small"], fontSize=9, leading=11.5,
+                           leftIndent=9, bulletIndent=0, spaceBefore=0, spaceAfter=1.5)
+    return [Paragraph(f'<font name="{FONT_DEFAULT}" size="9" color="#334155">{_esc(str(t))}</font>', style,
+                      bulletText="•") for t in texts if t]
 
 
 def _fallback(text: str):

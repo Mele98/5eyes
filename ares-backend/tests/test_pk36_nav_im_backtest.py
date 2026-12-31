@@ -282,7 +282,9 @@ def test_fraction_oracle_fund_position_uses_nav_series_with_ex_day_reinvestment_
     assert res["soll"]["weights_bps"] == SOLL
     # Fassung gebunden.
     assert item["series_id"] == "s-p-fund" and item["version"] == 1 and len(item["state_sha256"]) == 64
-    assert item["approved_at"] == "2026-12-20T09:15:00.000Z" and item["known_at"] is None
+    # A1201 P2-4: wirksamer Wissensstand = juengste gelesene Freigabe (nie null).
+    assert item["approved_at"] == "2026-12-20T09:15:00.000Z" == item["known_at"]
+    assert item["known_at_source"] == "latest_approval"
     assert item["valuation_days"]["2018"] == last_session("XNYS", 2018).isoformat()
     assert item["fx_used"][last_session("XNYS", 2023).isoformat()]["native"][1] == FX_USD[2023]
 
@@ -581,14 +583,16 @@ def test_required_notice_and_metric_origin_name_the_fund_years(sf):
     _seed_fx(sf)
     res = _run(sf, _mandate(sf))
     assert any(n["key"] == "fund_series" for n in res["required_notices"])
+    # A1201 P3-4: eine Zeile (gleicher Pfad), im Mischfall mit den Ersatzjahren.
     assert res["fund_metric_origin_rows"] == [
-        [label, "Fondsdaten: Hausfonds Obligationen USD (2021–2023); übrige Positionen: Ersatzreihe Anlageklasse"]
-        for label in ("CAGR (annualisiert)", "Volatilität (annualisiert)", "Jahresend-Drawdown")]
+        ["CAGR (annualisiert), Volatilität (annualisiert), Jahresend-Drawdown",
+         "Fondsdaten: Hausfonds Obligationen USD (2021–2023, davor Ersatzreihe 2019–2020); "
+         "übrige Positionen: Ersatzreihe Anlageklasse"]]
     row = res["fund_series_rows"][0]
     assert row[0] == "Hausfonds Obligationen USD" and row[1] == "30.00 %"
-    from core.customer_terms import NAV_BASIS_LABELS, NAV_TOTAL_RETURN_ADMISSIBLE
-    assert row[3] == (f"{NAV_BASIS_LABELS['PR']}; {NAV_TOTAL_RETURN_ADMISSIBLE}, in CHF umgerechnet (Fondswährung USD)")
-    assert row[3].startswith("Anteilswert (PR), Ausschüttungen separat; Gesamtrendite verfügbar")
+    # A1201 P3-3: PR mit wiederangelegten Ausschuettungen (wie gerechnet).
+    assert row[3] == ("Gesamtrendite: Anteilswert (PR), Ausschüttungen zum NAV wiederangelegt, "
+                      "in CHF umgerechnet (Fondswährung USD)")
 
 
 # ---------------------------------------------------------------------------
@@ -634,7 +638,7 @@ def test_backtest_and_depotcheck_pdf_name_the_origin_per_position_and_metric(sf)
         assert "Hausfonds Obligationen USD" in text and "Methodenwechsel ab 2021" in text
         assert "freigegeben am 20.12.2026" in text
         assert "s-p-fund" not in text and "BACKTEST_FUND_SERIES_UNUSABLE" not in text
-    assert "Volatilität" in dc and "Fondsdaten: Hausfonds Obligationen USD (2021–2023)" in dc
+    assert "Volatilität" in dc and "Fondsdaten: Hausfonds Obligationen USD (2021–2023, davor Ersatzreihe" in dc
     assert "Positionen mit eigenem Fonds rechnen mit der freigegebenen NAV-Reihe" in bt
     # Rechtliche Hinweise und Hinweis «simuliert» nennen die NAV-Reihe statt «nur Ersatzreihen».
     assert "je Anlageklasse mit einer Ersatzreihe, nicht mit den Produkten einer Umsetzung" not in bt

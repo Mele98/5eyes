@@ -47,7 +47,7 @@ from sqlalchemy.orm import Session
 
 from models.allocation import TargetAllocation
 from models.mandates import Mandate
-from models.snapshots import DepotSnapshot
+from models.snapshots import DepotCheckAnalysisSnapshot, DepotSnapshot
 from core import customer_terms as _terms
 from core.customer_terms import sector_labels
 from core.fee_agreement import SIDE_BENCHMARK, SideFeeInvalid, depot_cost_comparison, parse_side_fee_json  # H-316
@@ -352,9 +352,15 @@ def bound_inputs_note(analysis: dict, live_inputs: dict) -> str | None:
 
 
 def build_depot_check_analysis(
-    db: Session, mandate: Mandate, snapshot: dict, *, gate=None,
+    db: Session, mandate: Mandate, snapshot: dict, *, gate=None, fund_series_binding=None,
 ) -> dict:
-    """Depot-Check auf dem Bestand eines verifizierten Depot-Snapshots (nicht persistiert)."""
+    """Depot-Check auf dem Bestand eines verifizierten Depot-Snapshots (nicht persistiert).
+
+    A1201 P2-4: ``fund_series_binding`` (``services.backtest_data.
+    fund_series_binding``, vom Aufrufer bestimmt) bindet die Fassungen der
+    NAV-Reihen eigener Fonds ins Ergebnis -- eine neue Fassung ergibt einen
+    neuen Depot-Check (der Nachdruck rechnet mit dem Wissensstand seiner
+    Erstellung). Ohne eigene Fonds bleibt das Ergebnis bitgleich."""
     from services.house_matrix_benchmark import resolve_depotcheck_benchmark
 
     verify_depot_snapshot(snapshot)
@@ -364,6 +370,8 @@ def build_depot_check_analysis(
     # Wie GET /depot-check: Status der HouseMatrix-Referenz gehoert zum Ergebnis.
     result["house_matrix_benchmark"] = resolve_depotcheck_benchmark(db, mandate).public()
     _bind_ist_chf_events(db, snapshot, result)
+    if fund_series_binding:
+        result["fund_series_binding"] = [list(row) for row in fund_series_binding]
     result = json.loads(_canonical(result))
     run = _select_latest_run(db, mandate)
     body = {
@@ -498,6 +506,29 @@ def persist_depot_check_analysis(db: Session, analysis: dict, *, mandate: Mandat
     )
     db.add(row)
     return row, True
+
+
+def analysis_created_at(db: Session, analysis: dict | None) -> str | None:
+    """A1201 P2-4: Erstellungszeitpunkt eines gespeicherten Depot-Checks (die
+    Zeile ist append-only, gleicher Inhalt = gleiche Zeile). Er ist der
+    Wissensstand der NAV-Reihen eigener Fonds beim Nachdruck. Auch eine eben
+    angelegte, noch nicht geschriebene Zeile zaehlt; ohne Zeile ``None``."""
+    analysis_id = (analysis or {}).get("analysis_snapshot_id")
+    if not analysis_id:
+        return None
+    for pending in getattr(db, "new", ()):
+        if isinstance(pending, DepotCheckAnalysisSnapshot) and pending.id == analysis_id:
+            return str(pending.created_at)
+    row = db.query(DepotCheckAnalysisSnapshot.created_at).filter(DepotCheckAnalysisSnapshot.id == analysis_id).first()
+    if row is None or not row[0]:
+        return None
+    text = str(row[0])
+    try:
+        stamp = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise DepotCheckAnalysisIntegrityError("Erstellungszeitpunkt des Depot-Checks ist unlesbar.") from exc
+    # Ares speichert Zeitpunkte in UTC; ein Altbestand ohne Zone ist UTC.
+    return text if stamp.tzinfo is not None else stamp.replace(tzinfo=timezone.utc).isoformat()
 
 
 def _verify_row(row, *, mandate_id: str) -> dict:
@@ -702,7 +733,7 @@ def mandate_has_recorded_holdings(db: Session, mandate: Mandate) -> bool:
 
 def ensure_current_depot_check_analysis(
     db: Session, mandate: Mandate, *, as_of, created_by: str, created_at: str, fx_source=None,
-    gate=None,
+    gate=None, fund_series_binding=None,
 ) -> tuple[dict, list[tuple[str, str, str]]]:
     """Ein-Klick-PDF: Depot-Snapshot des aktuellen Bestands und Depot-Check dazu
     speichern (beides idempotent: gleicher Inhalt = bestehende Zeile).
@@ -715,7 +746,7 @@ def ensure_current_depot_check_analysis(
     snapshot_row, snapshot_created = api.persist_depot_snapshot(
         db, snapshot, mandate=mandate, created_by=created_by, created_at=created_at,
     )
-    analysis = build_depot_check_analysis(db, mandate, snapshot, gate=gate)
+    analysis = build_depot_check_analysis(db, mandate, snapshot, gate=gate, fund_series_binding=fund_series_binding)
     row, created = persist_depot_check_analysis(
         db, analysis, mandate=mandate, created_by=created_by, created_at=created_at,
     )

@@ -49,7 +49,12 @@ from core.backtest_relative import (  # H-314 W4-2: eine Rechenstelle (reines Bl
 )
 from core.customer_terms import (  # C305-01: Herkunft getrennt vom Abzug
     ADVISOR_ACTION_MAINTAIN_DAILY,
+    FUND_NAV_SOURCE_KIND,
+    FUND_SERIES_COSTS_GROSS_TEXT,
     FUND_SERIES_DAILY_FALLBACK_TEXT,
+    FUND_SERIES_NOT_SHOWN_TEXT,
+    fund_costs_block,
+    fund_series_used,
     FUND_SERIES_HEADERS,
     FUND_SERIES_METRIC_HEADERS,
     FUND_SERIES_TITLE,
@@ -177,6 +182,8 @@ from services.backtest_data import (  # noqa: F401
     validate_backtest_inputs,
     # PK-36: eigene Fonds der Soll-Strategie (NAV-Reihe statt Ersatzreihe).
     FUND_SERIES_METHOD_VERSION,
+    fund_instant,
+    fund_series_binding,
     fund_sleeve_annual,
     soll_fund_positions,
     # [INT] BT-16 x Engine: Modelle ueber die Datenschicht (Fan-out-Ratsche <= 5).
@@ -1780,12 +1787,16 @@ def _run_strategy_backtest(
     production_mode: bool | None = None,
     benchmark_side_fee: Mapping[str, Any] | None = None,
     known_at: str | None = None,
+    strict_tenant: bool = False,
 ) -> dict:
     """Master-Service: führt den SOLL-Strategie-Backtest für das Mandat aus.
 
     known_at: PK-36 Wissensstand der NAV-Reihen eigener Fonds (ISO-Zeitstempel
-        UTC wie die Freigaben; ``None`` = heutiger Stand). Nur bis dahin
-        freigegebene Werte zaehlen; eine seither ersetzte Reihe sperrt.
+        mit Zeitzone, als Zeitpunkt verglichen; ``None`` = heutiger Stand). Nur
+        bis dahin freigegebene Werte zaehlen; eine seither ersetzte Reihe
+        sperrt. Das Ergebnis traegt den wirksamen Wissensstand (A1201 P2-4).
+    strict_tenant: A1201 P3-6 -- strikte Mandantentrennung (Mehrfirmenbetrieb);
+        ein Mandat ohne Firma mit Positionen sperrt statt still ohne Fondsreihe.
 
     projection_gate: optional ``services.report_projection_gate.ProjectionGate``
         (MC-CONTEXT-001). Ist es ausgeblendet (``is_hidden``: stale, blocked,
@@ -1933,7 +1944,8 @@ def _run_strategy_backtest(
 
     # PK-36: Positionen mit eigener NAV-Reihe (Mandant des Mandats, Lauf der
     # aktuellen Soll-Allokation, Wissensstand ``known_at``).
-    fund_positions = [] if soll_hidden else soll_fund_positions(db, mandate, ta, known_at=known_at)
+    fund_positions = [] if soll_hidden else soll_fund_positions(db, mandate, ta, known_at=known_at,
+                                                                strict_tenant=strict_tenant)
     if fund_positions and requested_resolution == "daily":
         # Tagesmodell rechnet nur Klassenreihen: nie still die Ersatzreihe,
         # sondern ausdruecklich Jahreswerte (mit Fondsreihe).
@@ -2309,6 +2321,14 @@ def _run_strategy_backtest(
                 reference_currency=ref, available_years=available_years_all,
             )
         years_data = [(y, {**r, **sleeve_returns.get(y, {})}) for y, r in years_data]
+        # A1201 P2-4: wirksamer Wissensstand -- der uebergebene, sonst die
+        # juengste gelesene Freigabe (mit ihm gelesen ergibt sich genau dieselbe
+        # Fassung); nie «null» in Ergebnis und Fingerabdruck.
+        effective = known_at if known_at is not None else max(
+            (str(i["approved_at"]) for i in fund_series), key=fund_instant)
+        for item in fund_series:
+            item["known_at"] = effective
+            item["known_at_source"] = "caller" if known_at is not None else "latest_approval"
         # Umgerechnete Fondswaehrungen gehoeren in Waehrungshinweis und Angaben.
         fund_ccys = {str(i["currency"]) for i in fund_series if i["fund_years"] and str(i["currency"]) != ref}
         if fund_ccys - set(fx_meta["converted_currencies"]):
@@ -2473,6 +2493,7 @@ def run_strategy_backtest(
     binding_reference: Mapping[str, Any] | None = None,
     benchmark_side_fee: Mapping[str, Any] | None = None,
     known_at: str | None = None,
+    strict_tenant: bool = False,
 ) -> dict:
     """Oeffentlicher Einstieg; siehe ``_run_strategy_backtest``.
 
@@ -2499,6 +2520,7 @@ def run_strategy_backtest(
         production_mode=production_mode,
         benchmark_side_fee=benchmark_side_fee,
         known_at=known_at,
+        strict_tenant=strict_tenant,
     )
     if projection_gate is not None:
         result["projection_gate"] = projection_gate.to_payload()
@@ -2525,6 +2547,16 @@ def run_strategy_backtest(
     result["data_source_series"] = data_source_series_for_result(result)
     result["daily_price_provenance"] = daily_price_provenance_for_result(result)  # H-328 (App, PDF)
     result["series_cost_basis"] = series_cost_basis(result)  # H-318a F-7: Legende/Spaltenkopf App
+    # A1201 P2-2/P2-3: werden Fondsjahre verwendet, und ist der Vergleich nach
+    # Kosten gleichwertig? (eine Stelle fuer App, Backtest- und Depot-Check-PDF)
+    result["fund_series_used"] = fund_series_used(result.get("fund_series"))
+    fund_costs = fund_costs_block(result.get("fund_series"), result.get("data_source_series"),
+                                  fee_basis=result.get("fee_basis"), fee_source=result.get("fee_source"),
+                                  fee_bps=result.get("strategy_fee_bps"))
+    if fund_costs:
+        result["fund_costs"] = fund_costs
+        if fund_costs["asymmetric"]:
+            _mark_fund_costs_not_equivalent(result)
     # PK-36: Herkunft je Position mit eigenem Fonds (App und PDF, eine Textquelle).
     total_soll = sum(int(v or 0) for v in (result.get("soll_weights_bps") or {}).values())
     for item in result.get("fund_series") or ():
@@ -2570,7 +2602,9 @@ def run_strategy_backtest(
         ),
         "production_mode": production_mode,
         "projection_hidden": bool(projection_gate is not None and projection_gate.is_hidden),
-        **({"known_at": known_at} if known_at is not None else {}),
+        # Wissensstand nur, wenn er etwas bestimmt (eigene Fonds): ohne eigene
+        # Fonds bleibt der Fingerabdruck bitgleich.
+        **({"known_at": known_at} if known_at is not None and result.get("fund_series") else {}),
     }))
     return result
 
@@ -2675,6 +2709,34 @@ def _mark_not_equivalent(block: dict) -> dict:
     block["not_shown"] = {"reason_code": ReasonCode.BACKTEST_COMPARISON_NOT_EQUIVALENT.value,
                           "keys": list(NOT_EQUIVALENT_KEYS), "text": BACKTEST_NOT_EQUIVALENT_NOT_SHOWN_TEXT}
     return block
+
+
+def _mark_fund_costs_not_equivalent(result: dict) -> None:
+    """A1201 P2-3: Fondsjahre eigener Fonds (NAV nach TER) gegen Ersatzreihen
+    und Vergleichsgroesse vor Kosten -- auf beiden Basen nicht gleichwertig:
+    Differenz CAGR, IR und aktive Rendite nicht ausweisen, die jaehrliche
+    Differenz ebenso; der Tracking Error bleibt (Risikomass)."""
+    relative = result.get("relative_metrics")
+    if isinstance(relative, dict) and relative.get("available"):
+        for key in WINDOW_KEYS:
+            block = relative.get(key)
+            for basis in ("gross", "net"):
+                part = block.get(basis) if isinstance(block, dict) else None
+                if isinstance(part, dict) and part.get("reason_code") is None:
+                    for metric in NOT_EQUIVALENT_KEYS:
+                        part[metric] = None
+                    part["not_shown"] = {"reason_code": ReasonCode.BACKTEST_COMPARISON_NOT_EQUIVALENT.value,
+                                         "keys": list(NOT_EQUIVALENT_KEYS), "text": FUND_SERIES_NOT_SHOWN_TEXT}
+    table = result.get("annual_table")
+    if isinstance(table, dict):
+        for row in table.get("rows") or ():
+            row["active_gross_bps"] = row["active_net_bps"] = None
+        table["rounding_note"], table["rounding_note_text"] = False, None
+        table["fund_costs_text"] = FUND_SERIES_NOT_SHOWN_TEXT
+    comparison = result.get("comparison")
+    if isinstance(comparison, dict):
+        comparison["fund_costs_not_equivalent"] = True
+        comparison["fund_costs_text"] = FUND_SERIES_COSTS_GROSS_TEXT
 
 
 def relative_backtest_payload(result: Mapping[str, Any], benchmark_key: str | None) -> dict[str, Any]:
@@ -3140,7 +3202,8 @@ def required_notices_for_result(result: Mapping[str, Any], *, currency: str) -> 
         fee_schedule=bool(result.get("fee_schedule")),  # H-324 P1-1 (b)
     )
     return with_fund_series_notices(_with_side_fee_notices(notices, result, benchmark_present),  # PK-36
-                                    bool(result.get("fund_series")) and not result.get("blocked"))
+                                    fund_series_used(result.get("fund_series")) and not result.get("blocked"),
+                                    (result.get("fund_costs") or {}).get("text"))
 
 
 def _benchmark_fee_label(result: Mapping[str, Any]) -> str | None:
@@ -3214,6 +3277,11 @@ def data_source_series_for_result(result: Mapping[str, Any]) -> list[list] | Non
                 out.append([SUB_ASSET_LABELS_DE.get(key, str(key).replace("_", " ")),
                             item.get("proxy_name"), list(item.get("currencies") or []),
                             item.get("proxy_kind")])
+    # A1201 P2-1: Reihen eigener Fonds, die wirklich rechnen (Fondsjahre), mit
+    # Fondswaehrung -- der Datenquellen-Satz nennt ihre Umrechnung.
+    for item in result.get("fund_series") or ():
+        if item.get("fund_years"):
+            out.append([str(item.get("label") or ""), None, [str(item.get("currency") or "")], FUND_NAV_SOURCE_KIND])
     return out
 
 
@@ -3459,7 +3527,8 @@ def backtest_input_evidence(
         payload["data"]["fund_series"] = [
             {k: item.get(k) for k in ("product_id", "series_id", "version", "state_sha256", "points_sha256",
                                       "point_count", "approved_at",
-                                      "known_at", "years", "valuation_days", "returns_exact", "fx_used",
+                                      "known_at", "known_at_source", "years", "valuation_days",
+                                      "returns_exact", "fx_used",
                                       "share_of_bucket", "method_version")}
             for item in result["fund_series"]]
     if resolution_used == "daily":

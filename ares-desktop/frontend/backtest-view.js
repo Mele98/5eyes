@@ -156,6 +156,8 @@ function btRelativeEls(data){
   var gl = cmp.group_labels || {gross: 'vor Gebühren', net: 'nach Gebühren'}, bl = cmp.benchmark_labels || gl;
   var bases = btGrossOnly(data) ? [['gross', gl.gross]] : [['gross', gl.gross], ['net', gl.net]];
   var warn = (!btGrossOnly(data) && cmp.net_equivalent === false && cmp.text) ? cmp.text : '';
+  // A1201 P2-3: eigene Fonds nach Fondskosten gegen Vergleichsgroesse vor Kosten (Satz vom Server).
+  if(cmp.fund_costs_not_equivalent && cmp.fund_costs_text) warn = [warn, cmp.fund_costs_text].filter(Boolean).join(' ');
   function btWarn(){ if(warn) out.push(btEl('div', warn, 'font-size:12px;color:var(--rd,#7f1d1d)')); }
   if(rel.available){
     var head = ['Fenster', 'Zeitraum'], rows = [], reasons = [], hidden = [];

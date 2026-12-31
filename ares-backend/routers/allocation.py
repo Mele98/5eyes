@@ -55,7 +55,7 @@ from services.auth import (
     require_portfolio_management, require_reference_data_reader,
     enforce_cma_cross_tenant_read_scope, set_tenant_context,
     COMPLIANCE_REVIEWER_ROLE, assert_compliance_reviewer_ready, require_compliance_approver,
-    same_person, tenant_id_for_new_record,
+    same_person, strict_tenant_isolation_active, tenant_id_for_new_record,
 )
 from services.audit import gate_block_audit, log, release_block_audit
 from services.recommendation_release_gate import (
@@ -169,6 +169,7 @@ from services.backtest_stress import StressFx, gated_stress_replays
 from services.backtest_ab import run_ab_backtest
 # H-292 BT-04: Parser beim Benchmark-Kontext (JSON- und PDF-Route teilen ihn).
 from services.backtest_strategy import (
+    fund_series_binding,
     parse_sub_asset_benchmark_query as _parse_sub_asset_benchmark_query,
     run_strategy_backtest,
 )
@@ -2128,6 +2129,9 @@ def get_strategy_backtest(
         binding_reference=binding,
         benchmark_side_fee=benchmark_side_fee_query(
             benchmark_fee_bps, benchmark_fee_vat_status, benchmark_fee_vat_rate_bps, benchmark_product_costs_bps),
+        # A1201 P2-4: Live-Lauf -- der wirksame Wissensstand (juengste gelesene
+        # Freigabe) steht im Ergebnis und im Fingerabdruck; P3-6 Mandantentrennung.
+        strict_tenant=strict_tenant_isolation_active(),
     )
 
 
@@ -2695,7 +2699,8 @@ def create_depot_check_analysis(
     mandate = _get_mandate_or_404(mandate_id, db, current_user)
     snapshot = _verified_depot_snapshot_or_http(db, mandate, snapshot_id)
     try:
-        analysis = build_depot_check_analysis(db, mandate, snapshot)
+        analysis = build_depot_check_analysis(  # A1201 P2-4: Fassungen eigener Fonds binden
+            db, mandate, snapshot, fund_series_binding=fund_series_binding(db, mandate))
         row, created = persist_depot_check_analysis(
             db, analysis, mandate=mandate, created_by=current_user.id, created_at=_now(),
         )

@@ -88,11 +88,11 @@ def unmeasurable_reasons(metric_sets, overall_reason: str | None = None) -> list
     return reasons or [METRIC_NOT_MEASURABLE_DEFAULT_REASON]
 
 
-def cost_basis_short(fee_bps, fee_basis, fee_source=None) -> str:
+def cost_basis_short(fee_bps, fee_basis, fee_source=None, *, own_funds_net: bool = False) -> str:
     """H-306 AUD-BT-10 / C305-01: Kostenbasis im Spaltenkopf (eine Quelle:
     ``core.customer_terms.strategy_basis_short``; ohne ``fee_basis`` nie
-    «gemäss Vereinbarung»)."""
-    return strategy_basis_short(fee_bps, fee_basis, fee_source)
+    «gemäss Vereinbarung»). A1201 P2-3: ``own_funds_net`` -- eigene Fonds nach TER."""
+    return strategy_basis_short(fee_bps, fee_basis, fee_source, own_funds_net=own_funds_net)
 
 
 def benchmark_basis_short(fee_bps, data_source_series=None) -> str:
@@ -507,7 +507,9 @@ def make_fund_series_table(rows, headers, *, row_padding: float = 1.6,
     data += [[_text_cell(v, right=i == right) for i, v in enumerate(r)] for r in rows]
     page_width, _ = PAGE_SIZE
     w = page_width - 24 * mm
-    table = Table(data, colWidths=[w * f for f in widths], repeatRows=1)
+    # A1201 P1-1: beliebig viele Fonds -- die Tabelle bricht mit wiederholtem
+    # Kopf um; auch eine einzelne sehr hohe Zeile (viele Fondsnamen) darf teilen.
+    table = Table(data, colWidths=[w * f for f in widths], repeatRows=1, splitInRow=1)
     table.setStyle(_grid_style(row_padding))
     return table
 
