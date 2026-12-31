@@ -46,7 +46,7 @@ def test_advisory_kpis_show_not_meaningful_on_depletion():
     assert "100.0" not in text, text
     assert text.count("nicht aussagekräftig") == 2, text
     assert "Vermögen aufgebraucht bis Ende 2036" in text
-    assert "Median-Rendite (simuliert)" in text and "Erw. Rendite" not in text
+    assert "Rendite p.a. (Median)" in text and "Erw. Rendite" not in text  # pkq2: wie Strategie
     # Unveraendert: Risikoanteil, Volatilitaet, VaR.
     assert "62.8" in text and "10.3" in text and "10.8" in text
 

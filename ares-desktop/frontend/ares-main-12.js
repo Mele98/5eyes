@@ -8919,7 +8919,7 @@ function _fanFinite(v){return typeof v==='number'&&isFinite(v);}
 function fanEndLabelText(chf,key){
   if(!_fanFinite(chf))return '';
   var suffix=key==='p90'?'P90':(key==='p10'?'P10':'Median');
-  return formatCompactCHFAmount(chf)+' · '+suffix;
+  return formatCompactCHFAmount(Math.max(0,chf))+' · '+suffix;
 }
 function fanGoalPillText(label,probPct,estimate){
   var l=String(label==null?'':label).trim()||'Ziel';
@@ -10278,18 +10278,18 @@ function renderAaProjectionEndValues(result){
   setText('aa-proj-lbl-median',pre+'Mittleres Szenario (Median)');
   setText('aa-proj-lbl-p90',pre+'Günstiges Szenario (P90)');
   setText('aa-proj-lbl-p10',pre+'Ungünstiges Szenario (P10)');
-  setText('aa-proj-median',tMed?formatCompactCHF(tMed/100):'—');
-  setText('aa-proj-current-median',cMed?formatCompactCHF(cMed/100):'—');
-  setText('aa-proj-p90',tP90?formatCompactCHF(tP90/100):'—');
-  setText('aa-proj-current-p90',cP90?formatCompactCHF(cP90/100):'—');
-  setText('aa-proj-p10',tP10?formatCompactCHF(tP10/100):'—');
-  setText('aa-proj-current-p10',cP10?formatCompactCHF(cP10/100):'—');
+  setText('aa-proj-median',aaEndWealthText(tMed));
+  setText('aa-proj-current-median',aaEndWealthText(cMed));
+  setText('aa-proj-p90',aaEndWealthText(tP90));
+  setText('aa-proj-current-p90',aaEndWealthText(cP90));
+  setText('aa-proj-p10',aaEndWealthText(tP10));
+  setText('aa-proj-current-p10',aaEndWealthText(cP10));
   setText('aa-proj-cagr',tCagr==null?'—':(fmtPct(tCagr,1)));
   setText('aa-proj-current-cagr',cCagr==null?'—':(fmtPct(cCagr,1)));
   setText('aa-proj-delta-label','Differenz der Median-Endwerte SOLL − IST'+(yearText?(' '+yearText):''));
   var deltaEl=document.getElementById('aa-proj-delta-value');
   if(deltaEl){
-    if(tMed&&cMed){
+    if(tMed<0||cMed<0)deltaEl.textContent='nicht aussagekräftig';else if(tMed&&cMed){
       var d=tMed-cMed;
       deltaEl.textContent=(d>=0?'+':'−')+formatCompactCHF(Math.abs(d)/100);
     }else{

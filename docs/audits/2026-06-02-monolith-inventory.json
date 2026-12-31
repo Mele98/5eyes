@@ -9411,14 +9411,14 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/ares-main-08.js",
-      "sha256": "1b882dc2adede7100407255b6b148a55da0943dda57c459a39007ef332ffb032",
-      "size_bytes": 10155
+      "sha256": "edf0c4a37e0d2b41592e4a7a119d6e5b1cb7b73118764c8c7527c73ee5bfca45",
+      "size_bytes": 10069
     },
     {
       "kind": "js",
       "path": "ares-desktop/frontend/ares-main-09.js",
-      "sha256": "b69d18e9f779e0adaac9285179bb834ed2a41a1f3f8181718b55fd0367cbd4e7",
-      "size_bytes": 284689
+      "sha256": "fa921e6f7f1c9a74d37b6c85bbaf9997a45a8231fbe0d3ddc33ba14883a1cc66",
+      "size_bytes": 284773
     },
     {
       "kind": "js",
@@ -9435,8 +9435,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/ares-main-12.js",
-      "sha256": "7276d6bcd0eb63e8f6113b068c53986ab0be0a718a7bf7baa188b0e8970324b3",
-      "size_bytes": 890190
+      "sha256": "7336a6f42982aa6fbb7e2f453a54ede01193622b8d662de2625d2fe815b7fc12",
+      "size_bytes": 890173
     },
     {
       "kind": "js",
@@ -16663,19 +16663,19 @@
     },
     {
       "declaration": "var",
-      "line": 94,
+      "line": 92,
       "name": "_fillSollIstTable",
       "source": "ares-main-08.js"
     },
     {
       "declaration": "var",
-      "line": 86,
+      "line": 84,
       "name": "_fmtEndK",
       "source": "ares-main-08.js"
     },
     {
       "declaration": "var",
-      "line": 70,
+      "line": 68,
       "name": "_mainLast",
       "source": "ares-main-08.js"
     },
@@ -16693,19 +16693,19 @@
     },
     {
       "declaration": "function",
-      "line": 150,
+      "line": 148,
       "name": "_wireSollIstHover",
       "source": "ares-main-08.js"
     },
     {
       "declaration": "function",
-      "line": 109,
+      "line": 107,
       "name": "closeSollIstCompare",
       "source": "ares-main-08.js"
     },
     {
       "declaration": "function",
-      "line": 118,
+      "line": 116,
       "name": "exportSollIstComparePng",
       "source": "ares-main-08.js"
     },

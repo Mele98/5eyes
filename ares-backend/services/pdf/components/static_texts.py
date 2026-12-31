@@ -13,6 +13,11 @@ Wortlaut prueft vor dem Launch Recht/Compliance (Dok. 104).
 from __future__ import annotations
 
 from core.customer_terms import GOAL_SHORTFALL_GLOSSARY_TEXT  # C-H355-02: ein Textvertrag
+from core.customer_terms import (  # pkq2 (P2-2/P2-4): Begriffe wie die Kacheln
+    MAX_DRAWDOWN_LABEL,
+    MEDIAN_RETURN_PA_LABEL,
+    VOLATILITY_TWO_MEASURES_TEXT,
+)
 
 # H-335 F3 / H-340 C-H340-05: Herkunft der Mandatsgebuehren -- dieselbe Quelle
 # wie das Kostenbasis-Etikett beim Ergebnis (core.fee_agreement, reines Blatt).
@@ -500,22 +505,25 @@ def tail_distribution_text(state: str | None) -> str:
 
 # PK-12 (H-323 F4): VaR und CVaR zu 95 % und 99 % (Glossar-Quelle wie die
 # uebrigen Kennzahlen; App-Tooltips in core/customer_terms).
+# pkq2 (P2-3): beide Niveaus nach EINER Regel (exakte Schwelle, Randmittel ueber
+# genau den Randanteil; portfolio_engine_mc_simulation._lower_tail_*).
 VAR_GLOSSARY_TEXT = (
     "Ausgewiesen ist ein Verlust in Prozent des Vermögens, als positive Zahl, zum "
     "Konfidenzniveau 95 %. Grundlage ist der 5-%-Wert (5-%-Quantil, eine Schwelle) der "
-    "simulierten Renditen im ersten Jahr, ohne Ein- und Auszahlungen. Ist diese Rendite "
-    "negativ, etwa −8 %, beträgt der VaR 8 %; ist sie null oder positiv, wird 0 % "
-    "ausgewiesen. Der VaR 99 % gilt zum Konfidenzniveau 99 %: der höchste Wert, den die "
-    "Renditen mit zusammen mindestens 99 % des Szenariogewichts erreichen oder übertreffen "
-    "(alle Verläufe gleich gewichtet). Der CVaR (Expected Shortfall) zeigt, wie hoch die "
-    "Verluste jenseits der Schwelle ausfallen: das Mittel der Renditen beim CVaR 95 % "
-    "unterhalb des 5-%-Werts, beim CVaR 99 % über genau 1 % des Szenariogewichts; er ist "
-    "nie kleiner als der VaR zum selben Niveau."
+    "simulierten Renditen im ersten Jahr, ohne Ein- und Auszahlungen: der höchste Wert, den "
+    "die Renditen mit zusammen mindestens 95 % des Szenariogewichts erreichen oder "
+    "übertreffen (alle Verläufe gleich gewichtet). Ist diese Rendite negativ, etwa −8 %, "
+    "beträgt der VaR 8 %; ist sie null oder positiv, wird 0 % ausgewiesen. Der VaR 99 % "
+    "gilt nach derselben Regel zum Konfidenzniveau 99 %: der höchste Wert, den die Renditen "
+    "mit zusammen mindestens 99 % des Szenariogewichts erreichen oder übertreffen. Der CVaR "
+    "(Expected Shortfall) zeigt, wie hoch die Verluste jenseits der Schwelle ausfallen: das "
+    "Mittel der Renditen im ungünstigsten Rand mit genau 5 % (CVaR 95 %) bzw. 1 % "
+    "(CVaR 99 %) des Szenariogewichts; er ist nie kleiner als der VaR zum selben Niveau."
 )
 KENNZAHLEN_TITLE = "Erläuterungen zu den Kennzahlen"
 KENNZAHLEN_DEFINITIONS = [
     (
-        "Max. Drawdown",
+        MAX_DRAWDOWN_LABEL,  # pkq2 (P2-4), wie pk69c
         # H-311 WM-21: ausgewiesen wird der Median (mc ..._max_drawdown_p50_bps,
         # Karte «Median, simuliert»), nicht der Erwartungswert.
         # H-327 P1-5: gerechnet auf dem cashflow-neutralen Marktpfad
@@ -527,7 +535,7 @@ KENNZAHLEN_DEFINITIONS = [
         "Marktverläufe nach der Grösse ihres grössten Rückgangs ordnet.",
     ),
     (
-        "Median Rendite CAGR",
+        MEDIAN_RETURN_PA_LABEL,  # pkq2 (P2-4): Begriff der Kachel und der Tabelle
         # H-291 §4 (Codex): "nach Gebuehren" war ein falsches Netto.
         # R-00c (H-307 Q2): die Simulation zieht die Mandatsgebuehren der
         # Gebuehrenvereinbarung ab (ohne Vereinbarung brutto, sichtbar beim
@@ -561,7 +569,8 @@ KENNZAHLEN_DEFINITIONS = [
         "Die Standardabweichung (Volatilität) misst, wie weit die "
         "Jahresrenditen typischerweise um ihren Mittelwert streuen. Je grösser "
         "sie ist, desto breiter liegen gute und schlechte Jahre auseinander. "
-        "Sie beschreibt nur diese Streuung: " + TAIL_TEXT_UNKNOWN,
+        "Sie beschreibt nur diese Streuung: " + TAIL_TEXT_UNKNOWN + " "
+        + VOLATILITY_TWO_MEASURES_TEXT,
     ),
     (
         "Zielerreichung",

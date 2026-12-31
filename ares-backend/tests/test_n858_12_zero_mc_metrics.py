@@ -50,9 +50,10 @@ def test_zero_drawdown_and_var_render_as_zero_percent():
         current_annualized_return_p50_bps=0,
     )
     flat = _flat_text(ReportLabRenderer().render_anlagestrategie(CTX, data))
-    assert "Max. Drawdown 0.00%" in flat or "MAX. DRAWDOWN 0.00%" in flat.upper()
-    assert "VAR 95% 0.00%" in flat.upper()
-    assert "MEDIAN CAGR 0.00%" in flat.upper()
+    # pkq2 (P2-4/P3): Kundenbegriffe, normale Schreibweise, «0.00 %» mit Abstand.
+    assert "Maximaler Verlust 0.00 %" in flat
+    assert "VaR 95 % 0.00 %" in flat
+    assert "Rendite p.a. (Median) 0.00 %" in flat
 
 
 def test_missing_metrics_still_render_as_dash():
@@ -62,5 +63,5 @@ def test_missing_metrics_still_render_as_dash():
         max_drawdown_bps=None, var_95_bps=None, median_cagr_bps=None,
     )
     flat = _flat_text(ReportLabRenderer().render_anlagestrategie(CTX, data)).upper()
-    assert "VAR 95% —" in flat
-    assert "VAR 95% 0.00%" not in flat
+    assert "VAR 95 % —" in flat
+    assert "VAR 95 % 0.00 %" not in flat

@@ -482,6 +482,14 @@ def test_without_contract_results_are_bit_identical_to_before():
         cvar99 = stripped.pop(f"{side}_cvar_99_1y_bps")
         assert isinstance(var99, int) and isinstance(cvar99, int)
         assert 0 <= var99 <= cvar99 and cvar99 >= stripped[f"{side}_cvar_95_1y_bps"]
+    # pkq2 (P2-3): VaR 95 % jetzt nach derselben Regel wie 99 % (exakte Schwelle
+    # statt Interpolation): hier 1890 -> 1876 bps auf beiden Seiten; CVaR 95 %
+    # (Randmittel ueber genau 5 %) ist in diesem Fall unveraendert. Golden
+    # nachher gepinnt, fuer den Digest der Wert davor -- alles uebrige bitgleich.
+    for side in ("target", "current"):
+        assert stripped[f"{side}_var_95_1y_bps"] == 1876
+        assert stripped[f"{side}_var_95_1y_bps"] <= stripped[f"{side}_cvar_95_1y_bps"]
+        stripped[f"{side}_var_95_1y_bps"] = 1890
     assert _digest(stripped) == PRE_A4_DIGEST
     # Bezugsgroesse = Zielbetrag/Summe der Zahlungen (vom Bewertungsdatum
     # abhaengig, darum kein fester Wert): SOLL und IST dieselbe, je Ziel > 0.

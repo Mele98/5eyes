@@ -322,7 +322,7 @@ def test_glossary_follows_the_cost_basis_of_the_run():
     from services.pdf.components.static_texts import kennzahlen_definitions
 
     def cagr(status):
-        return dict(kennzahlen_definitions(status))["Median Rendite CAGR"]
+        return dict(kennzahlen_definitions(status))["Rendite p.a. (Median)"]
 
     assert "nach Mandatsgebühren" in cagr("net_of_mandate_fees")
     for status in ("gross_before_mandate_fees", None):

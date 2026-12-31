@@ -2,10 +2,10 @@
 
 Frontend-Vorlage: "Risikoindikatoren & Prognose (Monte Carlo)"
 - Erwartete Rendite (p.a. langfristig)
-- Median CAGR (geometrisch)
-- Volatilitaet (p.a. annualisiert)
-- Max. Drawdown (historisch) — orange Akzent
-- VaR 95% (1-Jahres-Risiko) — rot Akzent
+- Rendite p.a. (Median) (pkq2: vorher «Median CAGR»)
+- Volatilitaet (Modell, p.a.)
+- Maximaler Verlust (Median, simuliert) — orange Akzent
+- VaR 95 % (1-Jahres-Risiko) — rot Akzent
 
 PK-12 (H-323 F4): zweite Reihe mit VaR 95 %, VaR 99 %, CVaR 95 % und CVaR 99 %
 (1-Jahres-Risiko). Etiketten und Texte aus core/customer_terms; die Werte
@@ -25,6 +25,11 @@ from core.customer_terms import (
     CVAR_95_LABEL,
     CVAR_99_LABEL,
     CVAR_SUBTITLE_TEXT,
+    MAX_DRAWDOWN_LABEL,
+    MEDIAN_RETURN_PA_LABEL,
+    MEDIAN_RETURN_PA_SUBTITLE,
+    MODEL_VOLATILITY_LABEL,
+    MODEL_VOLATILITY_SUBTITLE,
     RISK_METRIC_NOT_COMPUTED_SUBTITLE,
     RISK_METRIC_NOT_COMPUTED_TEXT,
     VAR_95_LABEL,
@@ -76,19 +81,20 @@ def make_risiko_metriken_section(
         # H-291 §4 / R-00c: vor TER (keine Produktauswahl gebunden) und vor
         # Gebuehren -- kein Nettoergebnis.
         ("Erwartete Rendite", _fmt_pct(expected_return_bps), "p.a., vor TER und Gebühren", COLOR_BORDER),
-        ("Median CAGR", na_text, na_sub, COLOR_BORDER) if depleted_mc
-        else ("Median CAGR", _fmt_mc_pct(median_cagr_bps), "geometrisch", COLOR_BORDER),
+        # pkq2 (P2-4): Begriff wie in der SOLL/IST-Tabelle und im Glossar.
+        (MEDIAN_RETURN_PA_LABEL, na_text, na_sub, COLOR_BORDER) if depleted_mc
+        else (MEDIAN_RETURN_PA_LABEL, _fmt_mc_pct(median_cagr_bps), MEDIAN_RETURN_PA_SUBTITLE, COLOR_BORDER),
         # Live-Test 2026-11 M8: Modell-Volatilitaet sqrt(w'Sigma w) der SAA --
         # nicht identisch mit der in der Simulation realisierten 1-Jahres-
         # Volatilitaet im SOLL/IST-Vergleich; daher eindeutig beschriftet.
-        ("Volatilität (Modell)", _fmt_pct(volatility_bps), "p.a., aus Kapitalmarktannahmen", COLOR_BORDER),
+        (MODEL_VOLATILITY_LABEL, _fmt_pct(volatility_bps), MODEL_VOLATILITY_SUBTITLE, COLOR_BORDER),
         # DRAWDOWN-TIME-GRID-001: die Quellenangabe lautete "historisch". Der
         # Wert ist aber `target_max_drawdown_p50_bps` -- der Median der
         # simulierten Max-Drawdown-Verteilung, in einem Abschnitt, der selbst
         # "(Monte Carlo)" heisst. Kundensichtbar falsch etikettiert; keine
         # historische Beobachtung fliesst hier ein.
-        ("Max. Drawdown", na_text, na_sub, COLOR_BORDER_WARN) if depleted_mc
-        else ("Max. Drawdown", _fmt_mc_pct(max_drawdown_bps, neg=True), "Median, simuliert", COLOR_BORDER_WARN),
+        (MAX_DRAWDOWN_LABEL, na_text, na_sub, COLOR_BORDER_WARN) if depleted_mc
+        else (MAX_DRAWDOWN_LABEL, _fmt_mc_pct(max_drawdown_bps, neg=True), "Median, simuliert", COLOR_BORDER_WARN),
     ]
     # PK-12: 1-Jahres-Risiko in einer eigenen Reihe, je Niveau Schwelle (VaR)
     # und Randmittel (CVaR). Ein Lauf vor PK-12 hat kein 99-%-Niveau: das ist
@@ -173,7 +179,7 @@ def _make_single_metric_with_sub(label: str, value: str, subtitle: str, border_c
     content = [
         Paragraph(
             f'<font color="#64748b" size="{FONT_SIZE_METRIC_LABEL}"><b>'
-            f'{_esc(label).upper()}</b></font>',
+            f'{_esc(label)}</b></font>',
             _ps(),
         ),
         Paragraph(
@@ -202,7 +208,7 @@ def _make_compact_risk_metric(label: str, value: str, subtitle: str, border_colo
     """PK-12: Risiko-Box in zwei Zeilen -- «LABEL Wert», darunter die Art der
     Kennzahl (Schwelle/Randmittel oder der Grund fuer «nicht berechnet»)."""
     head = Paragraph(
-        f'<font color="#64748b" size="{FONT_SIZE_METRIC_LABEL}"><b>{_esc(label).upper()}</b></font> '
+        f'<font color="#64748b" size="{FONT_SIZE_METRIC_LABEL}"><b>{_esc(label)}</b></font> '
         f'<font name="{FONT_BOLD}" size="12" color="#0f172a">{_esc(value)}</font>',
         ParagraphStyle("RiskMetCompactHead", fontName=FONT_DEFAULT, fontSize=8, leading=14, autoLeading="max"),
     )
@@ -233,11 +239,12 @@ def _fmt_pct(bps: int | None, *, neg: bool = False) -> str:
 
 
 def _fmt_mc_pct(bps: int | None, *, neg: bool = False) -> str:
-    """Wie ``_fmt_pct``, aber 0 bps wird als 0.00% gezeigt (N-858-12)."""
+    """Wie ``_fmt_pct``, aber 0 bps wird als 0.00 % gezeigt (N-858-12; pkq2 P3:
+    mit Abstand wie ``format_bps_as_pct``)."""
     if bps is None:
         return "—"
     if bps == 0:
-        return "0.00%"
+        return format_bps_as_pct(0, decimals=2)
     return _fmt_pct(bps, neg=neg)
 
 

@@ -17,6 +17,10 @@ Risikoprofil, Building Blocks, Weiteres Vorgehen) folgen in U-P26 PR B-F.
 from __future__ import annotations
 
 from core.customer_terms import (
+    MAX_DRAWDOWN_LABEL,  # pkq2 (P2-4), wie pk69c
+    MEDIAN_RETURN_PA_LABEL,
+    SIMULATED_VOLATILITY_LABEL,
+    VAR_95_LABEL,
     RISK_BUDGET_USED_DISPLAY_LABEL,
     longevity_horizon_lines,
     STRESS_RECOVERY_SHORT_LABEL,
@@ -935,7 +939,10 @@ def _build_key_metrics_row(metrics: dict, styles: dict, *, depletion: str | None
     Rendite (-100 %) und der Drawdown (100 %) nicht aussagekraeftig -- statt
     der Zahl steht "nicht aussagekräftig – Vermögen aufgebraucht bis Ende JJJJ" (H-325 N3).
     Die Kachel zeigt den simulierten Median (``mc_exp_return_bps``), daher
-    "Median-Rendite (simuliert)" statt "Erw. Rendite"."""
+    nicht "Erw. Rendite". pkq2 (P2-2/P2-4): ein Begriff je Groesse wie Strategie
+    und Glossar -- "Rendite p.a. (Median)"; ``mc_exp_vol_bps`` ist die simulierte
+    Volatilitaet im ersten Jahr (``target_volatility_1y_bps``), nicht die Modell-
+    Volatilitaet, daher "Volatilität 1 Jahr (simuliert)" statt "Erw. Volatilität"."""
     page_width, _ = PAGE_SIZE
     inner_width = page_width - MARGIN_LEFT - MARGIN_RIGHT
     per_row = 4
@@ -949,10 +956,10 @@ def _build_key_metrics_row(metrics: dict, styles: dict, *, depletion: str | None
         # H-311 WM-19: ganze Prozent (nur Anzeige); H-318c P1-4: Etikett wie Sektion 11.
         (GOAL_WEIGHTED_SUCCESS_LABEL, format_bps_as_probability(metrics.get("zielerreichung_bps"))),
         (PLAN_SOLVENCY_LABEL, format_bps_as_probability(metrics.get("plan_solvency_bps"))),
-        ("Erw. Volatilität", format_bps_as_pct(metrics.get("exp_vol_bps"))),
-        ("Median-Rendite (simuliert)", na or format_bps_as_pct(exp_return)),
-        ("Max Drawdown", na or format_bps_as_pct(metrics.get("max_drawdown_bps"))),
-        ("VaR 95 %", format_bps_as_pct(metrics.get("var_95_bps"))),
+        (SIMULATED_VOLATILITY_LABEL, format_bps_as_pct(metrics.get("exp_vol_bps"))),
+        (MEDIAN_RETURN_PA_LABEL, na or format_bps_as_pct(exp_return)),
+        (MAX_DRAWDOWN_LABEL, na or format_bps_as_pct(metrics.get("max_drawdown_bps"))),
+        (VAR_95_LABEL, format_bps_as_pct(metrics.get("var_95_bps"))),
     ]
     cells = [
         # Der Verzehr-Hinweis ist laenger als eine Zahl: kleinere Schrift,

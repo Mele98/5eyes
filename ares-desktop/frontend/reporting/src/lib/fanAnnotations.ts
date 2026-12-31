@@ -33,7 +33,9 @@ function finite(v: unknown): v is number {
 /** „2.41 Mio. · Median" -- leer bei nicht-endlichem Wert. */
 export function fanEndLabelText(chf: number | null | undefined, key: FanEndKey): string {
   if (!finite(chf)) return '';
-  return `${fmtChfCompactAmount(chf)} · ${END_SUFFIX[key] ?? END_SUFFIX.p50}`;
+  // pkq2 (P1-1): Vermögen nie negativ -- ein Pfadwert unter null ist die
+  // Finanzierungslücke (Text unter dem Fächer), das Etikett zeigt 0.
+  return `${fmtChfCompactAmount(Math.max(0, chf))} · ${END_SUFFIX[key] ?? END_SUFFIX.p50}`;
 }
 
 /**

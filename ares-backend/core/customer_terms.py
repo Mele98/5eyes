@@ -2231,10 +2231,11 @@ CVAR_TOOLTIP_TEXT = (
 # Schwelle (floor-Regel, portfolio_engine_mc_simulation._lower_tail_threshold_value),
 # der CVaR 99 % das Mittel ueber genau 1 % des Szenariogewichts
 # (_lower_tail_expected_value). Schwelle, keine Haeufigkeit.
-VAR_95_LABEL = "VaR 95%"
-VAR_99_LABEL = "VaR 99%"
-CVAR_95_LABEL = "CVaR 95%"
-CVAR_99_LABEL = "CVaR 99%"
+# pkq2 (P3): Prozent mit Abstand wie jede Zahl im Kunden-PDF («VaR 95 %»).
+VAR_95_LABEL = "VaR 95 %"
+VAR_99_LABEL = "VaR 99 %"
+CVAR_95_LABEL = "CVaR 95 %"
+CVAR_99_LABEL = "CVaR 99 %"
 VAR_SUBTITLE_TEXT = "1-Jahres-Risiko (Schwelle)"
 CVAR_SUBTITLE_TEXT = "1-Jahres-Risiko (Randmittel)"
 RISK_METRIC_NOT_COMPUTED_TEXT = "nicht berechnet"
@@ -2252,6 +2253,40 @@ VAR_99_TOOLTIP_TEXT = (
 CVAR_99_TOOLTIP_TEXT = (
     "Conditional VaR / Expected Shortfall 99 %: durchschnittlicher Verlust der simulierten "
     "Renditen im ersten Jahr im ungünstigsten Rand mit 1 % des Szenariogewichts"
+)
+# pkq2 (P2-4): Kachel-Begriffe der Anlagestrategie wie Tabelle und Glossar, in
+# normaler Schreibweise (keine Versalien-Fachkuerzel wie «MEDIAN CAGR»).
+MEDIAN_RETURN_PA_LABEL = "Rendite p.a. (Median)"
+MEDIAN_RETURN_PA_SUBTITLE = "simuliert, mit Zinseszins"
+#: Wie pk69c (#1182, r5/pk06-09-pdf-layout): «Maximaler Verlust» statt
+#: «Max. Drawdown» -- derselbe Name und Wert, damit die Integration eine
+#: Konstante behaelt.
+MAX_DRAWDOWN_LABEL = "Maximaler Verlust"
+#: pk69e (A1182b P2-1): Depot-Check-Kachel «Maximaler Verlust (Modell)» statt
+#: «MAX. DRAWDOWN MODELL» (Kachelstil in Grossbuchstaben wie die Nachbarn).
+MAX_LOSS_MODEL_LABEL = f"{MAX_DRAWDOWN_LABEL} (Modell)"
+# pkq2 (P2-2): zwei verschiedene Groessen, je ein Begriff, im Glossar erklaert.
+MODEL_VOLATILITY_LABEL = "Volatilität (Modell)"
+MODEL_VOLATILITY_SUBTITLE = "p.a., aus Kapitalmarktannahmen"
+SIMULATED_VOLATILITY_LABEL = "Volatilität 1 Jahr (simuliert)"
+VOLATILITY_TWO_MEASURES_TEXT = (
+    "Ausgewiesen sind zwei Grössen: Die «" + MODEL_VOLATILITY_LABEL + "» folgt aus den "
+    "Kapitalmarktannahmen (Gewichte, Volatilitäten und Korrelationen der Anlageklassen). "
+    "Die «" + SIMULATED_VOLATILITY_LABEL + "» ist die Standardabweichung der simulierten "
+    "Renditen im ersten Jahr; sie weicht wegen der endlichen Zahl simulierter Verläufe "
+    "leicht ab und ist die Grundlage der Sharpe-Ratio."
+)
+# pkq2 (P1-1): Vermoegen ist nie negativ. Faellt ein Verlauf unter null, ist das
+# Vermoegen aufgebraucht (Anzeige CHF 0); die danach nicht gedeckten Ausgaben
+# fuehrt der Rechenkern als Fehlbestand (Pfadwert unter null, ohne Zins,
+# spaetere Zufluesse tilgen ihn zuerst). Wort wie core.depletion_display
+# (FUNDING_GAP_PHRASE).
+FUNDING_GAP_LABEL = "Finanzierungslücke"
+FUNDING_GAP_DEFINITION_TEXT = (
+    "Aufgebrauchtes Vermögen wird mit 0 ausgewiesen, nie negativ. Die "
+    + FUNDING_GAP_LABEL + " ist die Summe der Ausgaben (einschliesslich Gebühren und "
+    "Steuern), die danach bis zum Ende der Prognose nicht gedeckt sind: nominal, ohne "
+    "Zins; spätere Zuflüsse verringern sie."
 )
 # PK-17 (H-323 B3): Mindestscore der Firma fuer Vermoegensverwaltungsmandate
 # (core/minimum_risk_score.py). Ohne Punktewerte im Kundendokument

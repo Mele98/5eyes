@@ -98,16 +98,22 @@ def test_sollist_table_has_no_minus_100_or_sharpe_on_depletion():
     assert "-100.00" not in text and "-28.24" not in text and "-24.35" not in text, text
     assert "nicht aussagekräftig – Vermögen aufgebraucht bis Ende 2043" in text
     assert "nicht aussagekräftig – Vermögen aufgebraucht bis Ende 2040" in text
-    assert "Werte unter null zeigen die Finanzierungslücke" in text
-    # Endwerte bleiben sichtbar (Finanzierungsluecke), Volatilitaet unveraendert.
-    assert "803'336" in text and "3.57" in text
+    # pkq2 (P1-1): Endvermoegen nie negativ -- der Betrag steht als
+    # Finanzierungsluecke in eigener Zeile, mit Definition; Volatilitaet unveraendert.
+    from core.customer_terms import FUNDING_GAP_DEFINITION_TEXT
+
+    assert "Werte unter null" not in text and FUNDING_GAP_DEFINITION_TEXT in " ".join(text.split())
+    assert "Finanzierungslücke Ende 2054 (Median) CHF 803'336" in text and "3.57" in text
+    assert "CHF -" not in text and "CHF −" not in text
 
 
 def test_sollist_table_unchanged_without_depletion():
     text = _sollist(None, None, target_cagr=504, current_cagr=420)
     assert "5.04" in text and "4.20" in text
     assert "nicht aussagekräftig" not in text
-    assert "Finanzierungslücke" not in text
+    # pkq2 (P1-1): negative Endwerte ohne Verzehr-Hinweis bleiben eine
+    # Finanzierungsluecke (eigene Zeile), nie ein negatives Vermoegen.
+    assert "Finanzierungslücke Ende 2054 (Median)" in text and "CHF -" not in text
 
 
 CTX = PDFContext(mandate_name="Muster", advisor_name="Berater", advisor_org="Muster AG",

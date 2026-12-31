@@ -47,6 +47,9 @@ from services.portfolio_engine_mc_simulation import (
     _simulation_use_tail_risk,
 )
 
+# pkq2 (P2-3): Version der Quantilregel der 1-Jahres-Risiken (siehe unten).
+ONE_YEAR_RISK_QUANTILE_RULE = "exact_lower_tail_threshold_and_tail_mass_mean_v1"
+
 
 def _property_gate_labels(*, decision: bool) -> dict[str, str]:
     """K1: Property-Semantik aus dem Gate (core.property_gate).
@@ -406,6 +409,12 @@ def _build_allocation_model_basis(
             "tail_moment_provenance": tail_moments,
             # DRAWDOWN-TIME-GRID-001: Methode hinter mc_max_drawdown_bps.
             "max_drawdown_time_grid": drawdown_time_grid_basis(),
+            # pkq2 (P2-3): Regel hinter mc_var_95_bps und den 1-Jahres-Risiken
+            # (VaR/CVaR 95 % und 99 %): exakte Schwelle (floor) und Randmittel
+            # ueber genau den Randanteil; gespeicherte Altwerte (interpoliert)
+            # erscheinen damit im Replay als «veraltet» statt still neben der
+            # neuen Regel.
+            "one_year_risk_quantile_rule": ONE_YEAR_RISK_QUANTILE_RULE,
             "foundation_model_version": "external_foundation_v2",
             "total_scope_goal_basis": "exact_total_projection_path_v2",
             "direct_real_estate_scope": "external_total_wealth",

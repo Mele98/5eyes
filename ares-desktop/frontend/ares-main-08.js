@@ -62,10 +62,8 @@ function _renderSollIstCompare(){
     charts.sollistSoll=new Chart(elS.getContext('2d'),{type:'line',data:{labels:labels.slice(),datasets:sollDs},options:optS});
     charts.sollistIst=new Chart(elI.getContext('2d'),{type:'line',data:{labels:labels.slice(),datasets:istDs},options:optI});
     _wireSollIstHover();
-    // 2026-06-14 (#97): Differenz der Median-Endwerte am Horizont anzeigen
-    // (Mittleres Szenario SOLL − IST). Werte in k-CHF -> ×1000 für CHF.
-    // AA-UX-NUMBERS-001: neutral dargestellt -- Differenz zweier Mediane, kein
-    // Median der Differenz und keine Garantie.
+    // #97/AA-UX-NUMBERS-001: Differenz der Median-Endwerte (SOLL − IST, k-CHF),
+    // neutral, keine Garantie; pkq2: nie aus Werten unter null (aufgebraucht).
     try{
       var _mainLast=function(dss){
         var d=(dss||[]).filter(function(x){return x&&x.scenarioKey==='p50';})[0]||(dss||[])[0];
@@ -73,7 +71,7 @@ function _renderSollIstCompare(){
       };
       var sMain=_mainLast(sollDs), iMain=_mainLast(istDs);
       var box=document.getElementById('m-sollist-delta');
-      if(box&&sMain!=null&&iMain!=null){
+      if(box&&sMain!=null&&iMain!=null&&sMain>=0&&iMain>=0){
         var deltaRappen=Math.round((sMain-iMain)*100000);
         var hLabel=labels.length?projectionEndOfYearText(labels[labels.length-1]):'Horizont';
         box.style.display='';
@@ -83,7 +81,7 @@ function _renderSollIstCompare(){
       } else if(box){ box.style.display='none'; }
       // Roadmap #105: aria-label mit dem tatsaechlichen Endwert (mittleres Szenario)
       // fuellen -- ein statisches Label kann den Zahlenwert nicht abbilden.
-      var _fmtEndK=function(k){return k==null?null:formatRappen(Math.round(k*100000));};
+      var _fmtEndK=function(k){return k==null?null:formatRappen(Math.max(0,Math.round(k*100000)));};
       var _sEndFmt=_fmtEndK(sMain), _iEndFmt=_fmtEndK(iMain);
       if(elS)elS.setAttribute('aria-label','SOLL-Strategie: Vermögensentwicklung mit Günstiges Szenario (P90), Mittleres Szenario (Median) und Ungünstiges Szenario (P10)'+(_sEndFmt?('. Mittleres Szenario (Median) Endwert '+hLabel+': '+_sEndFmt):''));
       if(elI)elI.setAttribute('aria-label','IST heutiger Mix: Vermögensentwicklung mit Günstiges Szenario (P90), Mittleres Szenario (Median) und Ungünstiges Szenario (P10)'+(_iEndFmt?('. Mittleres Szenario (Median) Endwert '+hLabel+': '+_iEndFmt):''));

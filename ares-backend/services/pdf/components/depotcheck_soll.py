@@ -12,6 +12,7 @@ from reportlab.platypus import Paragraph, Table, TableStyle
 
 from core.depletion_display import depleted, not_meaningful_text
 from core.customer_terms import (
+    MAX_LOSS_MODEL_LABEL,
     NOT_DISCLOSABLE_TEXT,
     STRESS_BUCKET_LABELS,
     cost_display_amounts,
@@ -466,8 +467,8 @@ def make_risk_kpis(profile: str | None, metrics: Mapping[str, object]) -> Table:
         ("ERWARTETE RENDITE P.A.", _fmt_bps(metrics.get("expected_return_bps"))),
         ("ERWARTETE VOLATILITÄT", _fmt_bps(metrics.get("expected_vol_bps"))),
         ("ANLAGEHORIZONT", f'{int(metrics.get("horizon_years") or 0)} Jahre'),
-        ("MAX. DRAWDOWN MODELL", drawdown),
-        ("VALUE-AT-RISK 95%", _fmt_negative_bps(metrics.get("var_95_bps"))),
+        (MAX_LOSS_MODEL_LABEL.upper(), drawdown),  # pk69e (A1182b P2-1)
+        ("VALUE-AT-RISK 95 %", _fmt_negative_bps(metrics.get("var_95_bps"))),
     ]
     width = (PAGE_SIZE[0] - 24 * mm) / 3
     cells = []

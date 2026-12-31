@@ -44,13 +44,13 @@ def _text() -> str:
 
 def test_var_explanation_matches_computed_confidence_level():
     text = _text()
-    assert "VaR 95%" in text or "VAR 95%" in text
+    assert "VaR 95 %" in text  # pkq2 (P3): mit Abstand, keine Versalien
     # PK-12 (H-323 F4): das 99-%-Niveau wird jetzt gerechnet und ausgewiesen.
     # Ein Lauf ohne 99-%-Werte (wie dieser, vor PK-12) zeigt dort «nicht
     # berechnet» -- nie einen Wert, der nicht gerechnet wurde (Absicht des
     # frueheren Waechters «99 % nur, wenn gerechnet»).
     flat_boxes = " ".join(text.split())
-    assert "VAR 99% nicht berechnet" in flat_boxes and "CVAR 99% nicht berechnet" in flat_boxes
+    assert "VaR 99 % nicht berechnet" in flat_boxes and "CVaR 99 % nicht berechnet" in flat_boxes
     # PK-01 / H-340 C-H340-06: Konfidenzniveau genannt, Quantil als Schwelle
     # (keine Wahrscheinlichkeits- oder Haeufigkeitsaussage).
     flat = text.replace("\n", " ")

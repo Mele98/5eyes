@@ -68,7 +68,7 @@ def test_metric_explanations_do_not_claim_net_of_fees():
     from services.pdf.components.static_texts import KENNZAHLEN_DEFINITIONS
 
     definitions = {label: _flat(text) for label, text in KENNZAHLEN_DEFINITIONS}
-    for label in ("Median Rendite CAGR", "Erwartete Rendite"):
+    for label in ("Rendite p.a. (Median)", "Erwartete Rendite"):
         assert "nach Gebühren" not in definitions[label], label
     assert "vor Mandatsgebühren und vor Produktkosten (TER" in definitions["Erwartete Rendite"]  # H-327 P2-4: ein Begriff
     # R-00c (H-307 Q2): die Simulation (CAGR) ist nach den Mandatsgebuehren der
@@ -76,8 +76,8 @@ def test_metric_explanations_do_not_claim_net_of_fees():
     assert (
         "nach Mandatsgebühren (Herkunft nicht dokumentiert; Kostenbasis beim Ergebnis), "
         "vor Produktkosten (TER)"
-    ) in definitions["Median Rendite CAGR"]
-    assert "vor Produktkosten (TER)" in definitions["Median Rendite CAGR"]
+    ) in definitions["Rendite p.a. (Median)"]
+    assert "vor Produktkosten (TER)" in definitions["Rendite p.a. (Median)"]
     # R-00c: die TER wird nie abgezogen (keine Produktauswahl gebunden).
     assert "vor Produktkosten (TER, keine Produktauswahl gebunden)" in definitions["Erwartete Rendite"]
 

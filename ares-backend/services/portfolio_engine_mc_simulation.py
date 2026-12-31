@@ -1297,7 +1297,8 @@ def _lower_tail_threshold_value(values: list[int | float], tail_num: int, tail_d
     aufsteigend sortiert der Wert an Position floor(N * tail_num / tail_den)
     (0-basiert), weil N - ceil(N * (1 - tail)) = floor(N * tail). Ganzzahlig
     gerechnet, ohne Gleitkomma-Toleranz an der Grenze. tail = 1/4 ist die
-    Schwelle des Fehlbetrags (P25), tail = 1/100 die Schwelle des VaR 99 %."""
+    Schwelle des Fehlbetrags (P25), tail = 5/100 und 1/100 die Schwellen
+    des VaR 95 % und VaR 99 % (pkq2: beide Niveaus nach derselben Regel)."""
     if not values:
         return 0
     if not (0 < int(tail_num) < int(tail_den)):
@@ -3391,19 +3392,21 @@ def _run_allocation_monte_carlo(
         # waren, lieferte das verfaelschte (zu kleine) VaR-Werte, weil viele
         # Loss-Werte exakt 0 waren und das 95%-Quantil somit den Median-Loss
         # statt das echte Tail-Quantil traf.
-        "target_var_95_1y_bps": max(0, -_percentile(target_year_one_returns, 0.05)),
-        "target_cvar_95_1y_bps": max(0, -_conditional_percentile_average(target_year_one_returns, 0.05, upper_tail=False)),
-        # PK-12 (H-323 F4): zusaetzlich das 99-%-Niveau, als exakte Schwelle
-        # (floor-Regel, keine Interpolation) und als Randmittel ueber genau 1 %
-        # des Szenariogewichts; die 95-%-Werte bleiben unveraendert.
+        # pkq2 (P2-3): beide Niveaus nach EINER Definition (H-358 N1, PK-12):
+        # VaR = exakte Schwelle (floor-Regel, keine Interpolation), CVaR =
+        # Randmittel ueber genau 5 % bzw. 1 % des Szenariogewichts. Vorher
+        # VaR 95 interpoliert und CVaR 95 als Mittel aller Werte <= der
+        # interpolierten Schwelle -- in derselben Kachelreihe wie VaR/CVaR 99.
+        "target_var_95_1y_bps": max(0, -_lower_tail_threshold_value(target_year_one_returns, 5, 100)),
+        "target_cvar_95_1y_bps": max(0, -_lower_tail_expected_value(target_year_one_returns, 5, 100)),
         "target_var_99_1y_bps": max(0, -_lower_tail_threshold_value(target_year_one_returns, 1, 100)),
         "target_cvar_99_1y_bps": max(0, -_lower_tail_expected_value(target_year_one_returns, 1, 100)),
         "target_loss_probability_1y_pct": int(round(sum(1 for value in target_year_one_returns if value < 0) / max(1, len(target_year_one_returns)) * 100)),
         "target_max_drawdown_p50_bps": _percentile(target_max_drawdowns, 0.50),
         # 2026-06-14: IST-Risiko symmetrisch (gleiche MC-Methodik) fuer den
         # zweispaltigen SOLL-vs-IST-Kennzahlenvergleich im Frontend.
-        "current_var_95_1y_bps": max(0, -_percentile(current_year_one_returns, 0.05)),
-        "current_cvar_95_1y_bps": max(0, -_conditional_percentile_average(current_year_one_returns, 0.05, upper_tail=False)),
+        "current_var_95_1y_bps": max(0, -_lower_tail_threshold_value(current_year_one_returns, 5, 100)),
+        "current_cvar_95_1y_bps": max(0, -_lower_tail_expected_value(current_year_one_returns, 5, 100)),
         "current_var_99_1y_bps": max(0, -_lower_tail_threshold_value(current_year_one_returns, 1, 100)),
         "current_cvar_99_1y_bps": max(0, -_lower_tail_expected_value(current_year_one_returns, 1, 100)),
         "current_loss_probability_1y_pct": int(round(sum(1 for value in current_year_one_returns if value < 0) / max(1, len(current_year_one_returns)) * 100)),

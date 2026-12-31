@@ -16,6 +16,7 @@ from typing import Mapping, Sequence
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
+from core.customer_terms import FUNDING_GAP_DEFINITION_TEXT, FUNDING_GAP_LABEL, SIMULATED_VOLATILITY_LABEL
 from services.pdf.components.header import _esc
 from services.pdf.components.swiss_numbers import (
     format_bps_as_pct,
@@ -47,6 +48,7 @@ from core.depletion_display import (  # noqa: E402,F401  (Re-Export fuer bestehe
     TOTAL_LOSS_BPS as _TOTAL_LOSS_BPS,
     depleted,
     not_meaningful_text,
+    wealth_and_funding_gap,
 )
 
 
@@ -155,18 +157,26 @@ def make_sollist_kennzahlen_table(
     # H9 Nachtrag 3: Endjahr wie in der App ("Endwert Ende 2040 – ...").
     end_text = format_end_of_year(end_year_label)
     end_suffix = f" {end_text}" if end_text else ""
-    rows.append(_fmt_chf_pair_row(
-        f"Erwartetes Endvermögen{end_suffix} (Median)",
-        target_median_end_rappen, current_median_end_rappen, currency,
-    ))
-    rows.append(_fmt_chf_pair_row(
-        f"Endvermögen{end_suffix} optimistisch (P90)",
-        target_p90_end_rappen, current_p90_end_rappen, currency,
-    ))
-    rows.append(_fmt_chf_pair_row(
-        f"Endvermögen{end_suffix} pessimistisch (P10)",
-        target_p10_end_rappen, current_p10_end_rappen, currency,
-    ))
+    # pkq2 (P1-1): Vermoegen nie negativ. Ein Pfadwert unter null ist der
+    # Fehlbestand des Rechenkerns: Endvermoegen 0, der Betrag steht getrennt
+    # als Finanzierungsluecke (nur, wenn eine Seite ihn hat).
+    end_rows = (
+        (f"Erwartetes Endvermögen{end_suffix} (Median)", f"{FUNDING_GAP_LABEL}{end_suffix} (Median)",
+         target_median_end_rappen, current_median_end_rappen),
+        (f"Endvermögen{end_suffix} optimistisch (P90)", f"{FUNDING_GAP_LABEL}{end_suffix} optimistisch (P90)",
+         target_p90_end_rappen, current_p90_end_rappen),
+        (f"Endvermögen{end_suffix} pessimistisch (P10)", f"{FUNDING_GAP_LABEL}{end_suffix} pessimistisch (P10)",
+         target_p10_end_rappen, current_p10_end_rappen),
+    )
+    gap_rows = []
+    for label, gap_label, target_value, current_value in end_rows:
+        (target_wealth, target_gap), (current_wealth, current_gap) = (
+            wealth_and_funding_gap(target_value), wealth_and_funding_gap(current_value))
+        rows.append(_fmt_chf_pair_row(label, target_wealth, current_wealth, currency))
+        if target_gap or current_gap:
+            gap_rows.append(_fmt_chf_pair_row(gap_label, target_gap, current_gap, currency))
+    rows.extend(gap_rows)
+    has_gap = bool(gap_rows)
     cell_style = make_paragraph_styles().get("small_muted") or make_paragraph_styles().get("body")
     rows.append([
         Paragraph(_esc("Rendite p.a. (Median)"), cell_style),
@@ -178,7 +188,7 @@ def make_sollist_kennzahlen_table(
     rows.append([
         # Live-Test 2026-11 M8: in der Monte-Carlo-Simulation realisiert (nicht
         # die Modell-Volatilitaet der Kennzahlen-Kachel).
-        Paragraph(_esc("Volatilität 1 Jahr (simuliert)"), cell_style),
+        Paragraph(_esc(SIMULATED_VOLATILITY_LABEL), cell_style),
         Paragraph(_esc(format_bps_as_pct(target_volatility_1y_bps, decimals=2)), cell_style),
         Paragraph(_esc(format_bps_as_pct(current_volatility_1y_bps, decimals=2)), cell_style),
     ])
@@ -220,14 +230,16 @@ def make_sollist_kennzahlen_table(
         f'{_esc(IST_PATH_METHOD_NOTE)}</font>',
         cell_style,
     )
-    if not (target_depleted or current_depleted):
+    if not (target_depleted or current_depleted or has_gap):
         return [table, rate_note]
-    # E2E2-03: Endwerte unter null sind die Finanzierungsluecke (wie in der App).
+    # E2E2-03 / pkq2 (P1-1): Zeitpunkt des Verzehrs im mittleren Verlauf und die
+    # Definition der Finanzierungsluecke (statt «Werte unter null ...»).
     notes = [f"{side}: {note}" for side, note in (("SOLL-Strategie", target_depletion_note),
                                                   ("IST-Portfolio", current_depletion_note)) if note]
     hint = ("; ".join(notes) + " (mittlerer Verlauf). " if notes else "") + (
-        "Werte unter null zeigen die Finanzierungslücke. Rendite, Drawdown und Sharpe-Ratio "
-        "sind bei aufgebrauchtem Vermögen nicht aussagekräftig."
+        FUNDING_GAP_DEFINITION_TEXT + " " if has_gap else "") + (
+        "Rendite, maximaler Verlust und Sharpe-Ratio sind bei aufgebrauchtem Vermögen "
+        "nicht aussagekräftig." if (target_depleted or current_depleted) else ""
     )
     return [table, rate_note, Paragraph(f'<font color="#7c2d12">{_esc(hint)}</font>', cell_style)]
 

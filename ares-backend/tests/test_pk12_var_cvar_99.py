@@ -206,12 +206,15 @@ def test_cvar99_not_below_var99_on_every_seed(seed):
     assert res["current_cvar_99_1y_bps"] >= res["current_var_99_1y_bps"]
 
 
-def test_95_level_unchanged():
-    """Die 95-%-Werte bleiben (additiv): gleiche Formel wie vor PK-12."""
+def test_95_level_follows_the_99_rule():
+    """pkq2 (P2-3): das 95-%-Niveau folgt derselben Regel wie 99 % (exakte
+    Schwelle, Randmittel ueber genau den Randanteil), vorher interpoliert."""
     res = pe._run_allocation_monte_carlo(**_lognormal_kwargs())
     assert "target_var_95_1y_bps" in res and "target_cvar_95_1y_bps" in res
     src = (BACKEND_ROOT / "services" / "portfolio_engine_mc_simulation.py").read_text(encoding="utf-8")
-    assert '"target_var_95_1y_bps": max(0, -_percentile(target_year_one_returns, 0.05)),' in src
+    assert '"target_var_95_1y_bps": max(0, -_lower_tail_threshold_value(target_year_one_returns, 5, 100)),' in src
+    assert '"target_cvar_95_1y_bps": max(0, -_lower_tail_expected_value(target_year_one_returns, 5, 100)),' in src
+    assert "_percentile(target_year_one_returns, 0.05)" not in src
 
 
 def test_response_schema_keeps_the_99_fields():
@@ -241,7 +244,8 @@ def _section_text(**kwargs):
         rows.append(cells)
     # PK-12: die Risikoreihe ist kompakt («LABEL Wert» / Art); fuer die
     # Pruefung in [Label, Wert, Art] zerlegt (Label ohne Leerzeichen).
-    rows[1] = [[head.split(" ", 1)[0] + " " + head.split(" ", 2)[1], head.split(" ", 2)[2], sub]
+    # pkq2 (P3): Etikett «VaR 95 %» mit Abstand -> nach den ersten drei Woertern trennen.
+    rows[1] = [[" ".join(head.split(" ")[:3]), " ".join(head.split(" ")[3:]), sub]
                for head, sub in rows[1]]
     return rows
 
@@ -250,12 +254,12 @@ def test_pdf_shows_both_levels_in_own_row():
     rows = _section_text(var_99_bps=1607, cvar_95_bps=1395, cvar_99_bps=1903)
     assert len(rows) == 2
     risk = rows[1]
-    assert [c[0] for c in risk] == ["VAR 95%", "VAR 99%", "CVAR 95%", "CVAR 99%"]
+    assert [c[0] for c in risk] == ["VaR 95 %", "VaR 99 %", "CVaR 95 %", "CVaR 99 %"]  # pkq2: ohne Versalien
     assert [c[1] for c in risk] == ["−10.60 %", "−16.07 %", "−13.95 %", "−19.03 %"]
     assert [c[2] for c in risk] == [T.VAR_SUBTITLE_TEXT, T.VAR_SUBTITLE_TEXT,
                                     T.CVAR_SUBTITLE_TEXT, T.CVAR_SUBTITLE_TEXT]
     # Rendite-Reihe ohne VaR (kein doppeltes Etikett).
-    assert not any("VAR" in c[0] for c in rows[0])
+    assert not any("VaR" in c[0] for c in rows[0])
 
 
 def test_pdf_legacy_run_without_99_is_not_computed_never_zero():
@@ -268,7 +272,7 @@ def test_pdf_legacy_run_without_99_is_not_computed_never_zero():
 
 def test_pdf_zero_is_a_value():
     rows = _section_text(var_95_bps=0, var_99_bps=0, cvar_95_bps=0, cvar_99_bps=0)
-    assert [c[1] for c in rows[1]] == ["0.00%"] * 4
+    assert [c[1] for c in rows[1]] == ["0.00 %"] * 4  # pkq2 (P3)
 
 
 def test_router_reads_the_99_fields_from_the_run_payload():
@@ -289,7 +293,7 @@ def test_glossary_defines_var_and_cvar_once():
     glossary = dict(st.kennzahlen_definitions(None))
     assert glossary["VaR"] == st.VAR_GLOSSARY_TEXT
     assert "mindestens 99 % des Szenariogewichts" in glossary["VaR"]
-    assert "CVaR (Expected Shortfall)" in glossary["VaR"] and "über genau 1 % des Szenariogewichts" in glossary["VaR"]
+    assert "CVaR (Expected Shortfall)" in glossary["VaR"] and "1 % (CVaR 99 %) des Szenariogewichts" in glossary["VaR"]
     assert "nie kleiner als der VaR zum selben Niveau" in glossary["VaR"]
     for text in (glossary["VaR"], T.VAR_99_TOOLTIP_TEXT, T.CVAR_99_TOOLTIP_TEXT):
         # Schwelle, keine Haeufigkeit.

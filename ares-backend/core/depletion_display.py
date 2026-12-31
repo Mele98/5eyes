@@ -162,6 +162,19 @@ def fan_depletion_note(paths: dict | None) -> str | None:
     )
 
 
+def wealth_and_funding_gap(value) -> tuple[int | None, int | None]:
+    """pkq2 (P1-1): Pfadwert in Rappen -> (Vermoegen, Finanzierungsluecke),
+    beide >= 0. Der Rechenkern fuehrt nicht gedeckte Ausgaben als Pfadwert unter
+    null (Fehlbestand, ohne Zins); angezeigt wird das Vermoegen nie negativ:
+    ``-500 -> (0, 500)``, ``700 -> (700, 0)``. Nur Anzeige: der Pfadwert des
+    Quantils (Rechenkern, unveraendert) wird aufgeteilt, nicht neu gerechnet.
+    ``None`` bleibt ``(None, None)``."""
+    if value is None:
+        return None, None
+    number = int(value)
+    return max(0, number), max(0, -number)
+
+
 def not_meaningful_text(note: str | None) -> str:
     """Kennzahl-Ersatz bei Verzehr: "nicht aussagekräftig – <Hinweis>"."""
     return f"{NOT_MEANINGFUL} – {note}" if note else NOT_MEANINGFUL
