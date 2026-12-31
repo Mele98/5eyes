@@ -336,7 +336,10 @@ def test_exempt_leaves_allowlist_is_explicit_and_versioned(gate):
          "core.product_beta",
          # H-314 W4-2/W4-3: relative Backtest-Kennzahlen, Gebuehrenstaffel F(B)
          # und Kostenwirkung ueber die Zeit -- je eine Rechenstelle (Review-Entscheid).
-         "core.backtest_relative", "core.fee_schedule", "core.cost_impact"}
+         "core.backtest_relative", "core.fee_schedule", "core.cost_impact",
+         # PK-33c/pk69f (A1197b, A1182c P3-3): eine Nachweisregel der
+         # Kundenunterschrift (Review-Entscheid).
+         "core.client_signature_proof"}
     )
 
 

@@ -37,9 +37,15 @@ def _doc(s, m, adv, *, doc_type="Beratungsvertrag", advisor=0, client=0, at=T1, 
     from database import new_uuid
     from models.review import ContractDocument
 
+    import base64
+    import hashlib
+
     doc_id = new_uuid()
     signed = bool(advisor or client)
     _SEQ.append(doc_id)
+    # pk69f (A1182c P3-1): archivierte Bytes mit Pruefwert -- die eine
+    # Nachweisregel (core.client_signature_proof) prueft sie bei jedem Lesen.
+    pdf = f"%PDF-1.4 {doc_type} {doc_id}".encode()
     created = f"2099-01-01T10:00:{len(_SEQ):02d}.000Z"  # streng steigend, juenger als jedes Archiv
     s.add(ContractDocument(
         id=doc_id, mandate_id=m.id, document_type=doc_type, title=f"Test {doc_type}",
@@ -48,6 +54,7 @@ def _doc(s, m, adv, *, doc_type="Beratungsvertrag", advisor=0, client=0, at=T1, 
         signature_client_signed_at=(client_at or at) if client else None,
         deleted_at=deleted, created_by=adv.id, bound_target_allocation_id=ta,
         created_at=created, updated_at=created,
+        pdf_base64=base64.b64encode(pdf).decode(), checksum_sha256=hashlib.sha256(pdf).hexdigest(),
     ))
     s.commit()
     return doc_id
@@ -65,6 +72,11 @@ def _onsite(s, m, doc_id, *, role="client", at=T0, doc_type="Beratungsvertrag"):
     row.id, row.transaction_id, row.mandate_id, row.client_id = new_uuid(), new_uuid(), m.id, m.client_id
     row.document_id, row.document_type, row.signer_role, row.signed_at = doc_id, doc_type, role, at
     row.advisor_id = advisor_id
+    # pk69f (A1182c P3-1): Vor-Ort-Nachweis an Pruefwert, Fassung und Ausweis gebunden.
+    checksum, version = s.execute(text("SELECT checksum_sha256, version FROM contract_documents WHERE id = :d"),
+                                  {"d": doc_id}).one()
+    row.final_document_hash = row.displayed_document_hash = checksum
+    row.document_version, row.identity_check_result, row.id_document_valid = version, "verified", 1
     from services.recommendation_release_gate import mandate_tenant_id
 
     row.tenant_id = mandate_tenant_id(s, m)
@@ -72,13 +84,15 @@ def _onsite(s, m, doc_id, *, role="client", at=T0, doc_type="Beratungsvertrag"):
     s.commit()
 
 
-def _publish(s, *, mid, envelope_id, envelope_hash, doc_id, advisor_id):
+def _publish(s, *, mid, envelope_id, envelope_hash, doc_id, advisor_id, render_hash=None):
     """Echte Auslieferungszeile (Kanal PDF) des Strategie-Dokuments unter dem
     versiegelten Entscheid (Trigger pruefen Siegel und Hash)."""
     from database import new_uuid
 
     tenant = s.execute(text("SELECT tenant_id FROM advisory_decision_envelopes WHERE id = :e"),
                        {"e": envelope_id}).scalar()
+    render_hash = render_hash or s.execute(text("SELECT checksum_sha256 FROM contract_documents WHERE id = :d"),
+                                           {"d": doc_id}).scalar()  # pk69f: Bytes der Auslieferung = Archiv
     seq = s.execute(text("SELECT COALESCE(MAX(channel_sequence), 0) + 1 FROM advisory_channel_publications "
                          "WHERE mandate_id = :m"), {"m": mid}).scalar()
     s.execute(text(
@@ -86,8 +100,8 @@ def _publish(s, *, mid, envelope_id, envelope_hash, doc_id, advisor_id):
         " schema_version, channel_payload_hash, render_hash, rounding_policy_version, bound_envelope_hash,"
         " parameter_contract_version, parameter_set_hash, goal_metric_contract_version, goal_metric_payload_hash,"
         " status, created_at, created_by, channel_sequence) VALUES (:id, :t, :m, :e, 'PDF', :a,"
-        " 'ares/channel-publication/1', :h, :h, 'v1', :eh, 'v1', :h, 'v1', :h, 'PUBLISHED', :now, :u, :seq)"),
-        {"id": new_uuid(), "t": tenant, "m": mid, "e": envelope_id, "a": doc_id, "h": "1" * 64,
+        " 'ares/channel-publication/1', :h, :rh, 'v1', :eh, 'v1', :h, 'v1', :h, 'PUBLISHED', :now, :u, :seq)"),
+        {"id": new_uuid(), "t": tenant, "m": mid, "e": envelope_id, "a": doc_id, "h": "1" * 64, "rh": render_hash,
          "eh": envelope_hash, "now": T0, "u": advisor_id, "seq": seq})
     s.commit()
 
@@ -209,6 +223,23 @@ def test_strategy_agreed_needs_client_signed_strategy_of_this_run_and_version(wo
     assert not _agreed(world, envelope_hash="0" * 64)
     assert not _agreed(world, target_allocation_id="ta-andere")
     assert not _agreed(world, envelope_hash=None)
+
+
+def test_strategy_agreed_needs_the_delivered_bytes(world):
+    """pk69f (A1182c P3-1): die Auslieferung unter dem Entscheid muss genau die
+    archivierten Bytes tragen (render_hash = Pruefwert); eine Kanalzeile mit
+    anderem render_hash belegt die Fassung nicht."""
+    s, m, adv = world["s"], world["m"], world["adv"]
+    _doc(s, m, adv, client=1, at=T1)
+    envelope_id = s.execute(text("SELECT envelope_id FROM advisory_channel_publications WHERE artifact_id = :d"),
+                            {"d": world["strategy"]}).scalar()
+    other = _doc(s, m, adv, doc_type="Anlagestrategie", ta=world["ta"])
+    _publish(s, mid=m.id, envelope_id=envelope_id, envelope_hash=world["eh"], doc_id=other, advisor_id=adv.id,
+             render_hash="2" * 64)
+    _client_signs(s, other)
+    assert not _agreed(world)  # Kanalzeile mit fremden Bytes
+    _client_signs(s, world["strategy"])
+    assert _agreed(world)  # Gegenprobe: dieselbe Fassung mit den archivierten Bytes
 
 
 def test_signed_strategy_without_contract_is_not_agreed(world):

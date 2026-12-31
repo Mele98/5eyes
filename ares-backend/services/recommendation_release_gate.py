@@ -44,6 +44,7 @@ from sqlalchemy.orm import Session
 
 from core import product_evidence
 from core import sustainability_preference as sustainability
+from core.client_signature_proof import client_signed_at as _proof_client_signed_at
 from core.evidence import SCHEME_V1, evidence_hash
 from core.reason_codes import DomainError, ReasonCode
 from models.allocation import TargetAllocation
@@ -968,39 +969,28 @@ def contract_concluded_at(db: Session, mandate_id: str) -> Optional[str]:
     return min(candidates) if candidates else None
 
 
-# pk69e (A1182b P1-1): Kundenunterschrift auf einem archivierten Dokument --
-# im Dokument selbst (signed_by_client + Zeitpunkt) oder als Vor-Ort-Nachweis,
-# der die Unterschrift des KUNDEN belegt (signer_role 'client') und auf genau
-# dieses Dokument dieses Mandats lautet. Eine Berater-Unterschrift zaehlt nie.
-_CLIENT_SIGNED_AT_SQL = (
-    "SELECT MIN(t.signed_at) FROM ("
-    " SELECT cd.signature_client_signed_at AS signed_at FROM contract_documents cd"
-    " WHERE cd.mandate_id = :mid AND cd.deleted_at IS NULL AND cd.document_type IN :types"
-    " AND cd.signed_by_client = 1 AND cd.signature_client_signed_at IS NOT NULL{doc_filter}"
-    " UNION ALL"
-    " SELECT ev.signed_at AS signed_at FROM onsite_signature_evidence ev"
-    " JOIN contract_documents cd ON cd.id = ev.document_id AND cd.mandate_id = ev.mandate_id"
-    " WHERE ev.mandate_id = :mid AND ev.signer_role = 'client' AND ev.signed_at IS NOT NULL"
-    " AND cd.deleted_at IS NULL AND cd.document_type IN :types{doc_filter}"
-    ") t"
-)
+# pk69f (A1182c P3-1/P3-3): EINE Nachweisregel der Kundenunterschrift fuer
+# #1182 und #1197 im reinen Blatt ``core.client_signature_proof`` (PK-33c):
+# E-Signing nur abgeschlossen ('Unterzeichnet', Kunde, Zeitpunkt), Vor Ort nur
+# mit Kundenrolle, Pruefwert = Dokument-Pruefwert, aktueller Fassung und
+# geprueftem Ausweis; immer archivierte Bytes mit sha256 = Pruefwert; ein
+# ersetztes Dokument zaehlt nie. Keine eigene SQL-Kopie mehr.
 # Bindung an Lauf und Fassung: das unterschriebene Strategie-Dokument traegt
 # die gerenderte Soll-Allokation (Fassung) und wurde als Artefakt genau des
 # versiegelten Beratungsentscheids ausgeliefert, den das Dokument jetzt zeigt
-# (der Envelope-Hash bindet den Lauf, seine Positionen und die Fassung).
+# (der Envelope-Hash bindet den Lauf, seine Positionen und die Fassung), und
+# zwar mit genau diesen Bytes (render_hash = Pruefwert des Dokuments).
 _STRATEGY_BINDING_FILTER = (
     " AND cd.bound_target_allocation_id = :ta AND EXISTS (SELECT 1 FROM"
     " advisory_channel_publications p WHERE p.mandate_id = cd.mandate_id"
-    " AND p.artifact_id = cd.id AND p.bound_envelope_hash = :eh)"
+    " AND p.artifact_id = cd.id AND p.bound_envelope_hash = :eh"
+    " AND p.render_hash = cd.checksum_sha256)"
 )
 
 
 def _client_signed_at(db: Session, mandate_id: str, types: frozenset, *, doc_filter: str = "",
                       **params: Any) -> Optional[str]:
-    stmt = _sql_text(_CLIENT_SIGNED_AT_SQL.format(doc_filter=doc_filter)).bindparams(
-        bindparam("types", expanding=True))
-    row = db.execute(stmt, {"mid": str(mandate_id), "types": sorted(types), **params}).first()
-    return str(row[0]) if row is not None and row[0] else None
+    return _proof_client_signed_at(_evidence_query(db), mandate_id, types, doc_filter=doc_filter, **params)
 
 
 def contract_concluded_for(db: Session, mandate_id: str) -> Optional[str]:

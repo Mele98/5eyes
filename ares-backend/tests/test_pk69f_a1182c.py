@@ -435,3 +435,106 @@ def test_customer_hints_are_at_least_nine_points():
     from services.pdf.components.eignungspruefung import _para_a, _para_q
 
     assert _para_q().fontSize >= 8.5 and _para_a().fontSize >= 8.5
+
+
+# ------------------------------------------------------------------ P3-1 / P3-3 (eine Nachweisregel)
+def _archived(w, *, doc_type="Beratungsvertrag", client=True, supersedes=None, status="Unterzeichnet",
+              pdf=b"%PDF-1.4 pk69f archiviert", checksum=None, version=1) -> str:
+    """Echte Vertragszeile mit archivierten Bytes (sha256 = Pruefwert), vom
+    Kunden per E-Signing unterschrieben, wenn ``client``."""
+    import base64
+    import hashlib
+
+    from database import new_uuid
+    from models.review import ContractDocument
+
+    doc_id = new_uuid()
+    at = "2026-12-20T09:00:00.000Z"
+    w["s"].add(ContractDocument(
+        id=doc_id, mandate_id=w["m"].id, document_type=doc_type, title=doc_type, status=status,
+        created_by=w["adv"].id, created_at=at, updated_at=at, supersedes_id=supersedes, version=version,
+        pdf_base64=base64.b64encode(pdf).decode(), checksum_sha256=checksum or hashlib.sha256(pdf).hexdigest(),
+        signed_by_client=1 if client else 0, signature_client_signed_at=at if client else None,
+        signed_by_advisor=1, signed_at=at))
+    w["s"].commit()
+    return doc_id
+
+
+def _concluded(w):
+    from services.recommendation_release_gate import contract_concluded_for
+
+    return contract_concluded_for(w["s"], w["m"].id)
+
+
+def test_superseded_contract_is_no_evidence(mandate):
+    """P3-1: Vertrag v1 vom Kunden unterschrieben, v2 ersetzt ihn (noch ohne
+    Kundenunterschrift) -> kein abgeschlossener Vertrag mehr."""
+    v1 = _archived(mandate)
+    assert _concluded(mandate) == "2026-12-20T09:00:00.000Z"
+    _archived(mandate, client=False, status="Entwurf", supersedes=v1, pdf=b"%PDF-1.4 v2", version=2)
+    assert _concluded(mandate) is None
+
+
+def test_contract_evidence_needs_finished_signing_and_intact_bytes(mandate):
+    """P3-1: offenes E-Signing, falsche Bytes oder Berater-Unterschrift allein
+    sind kein Kundennachweis; der vollstaendige Nachweis zaehlt."""
+    _archived(mandate, status="Entwurf")
+    _archived(mandate, checksum="0" * 64, pdf=b"%PDF-1.4 anders")
+    _archived(mandate, client=False, pdf=b"%PDF-1.4 nur Berater")
+    assert _concluded(mandate) is None
+    _archived(mandate, pdf=b"%PDF-1.4 echt")
+    assert _concluded(mandate) is not None
+
+
+def _onsite(w, doc_id, *, checksum, identity="verified", id_valid=1, version=1, role="client"):
+    from database import new_uuid
+    from models.onsite_signature import OnsiteSignatureEvidence
+    from services.recommendation_release_gate import mandate_tenant_id
+
+    row = OnsiteSignatureEvidence()
+    for column in OnsiteSignatureEvidence.__table__.columns:
+        if not column.nullable and column.default is None and column.server_default is None:
+            setattr(row, column.name, 0 if str(column.type).upper().startswith(("INT", "BIGINT")) else "x")
+    row.id, row.transaction_id, row.mandate_id, row.client_id = new_uuid(), new_uuid(), w["m"].id, w["m"].client_id
+    row.document_id, row.document_type, row.signer_role = doc_id, "Beratungsvertrag", role
+    row.signed_at = "2026-12-21T10:00:00.000Z"
+    row.final_document_hash = row.displayed_document_hash = checksum
+    row.document_version, row.identity_check_result, row.id_document_valid = version, identity, id_valid
+    row.advisor_id = w["adv"].id
+    row.tenant_id = mandate_tenant_id(w["s"], w["m"])
+    w["s"].add(row)
+    w["s"].commit()
+
+
+def test_onsite_evidence_binds_hash_identity_role_and_version(mandate):
+    """P3-1: Vor-Ort-Nachweis nur mit Kundenrolle, Pruefwert des Dokuments,
+    geprueftem Ausweis und aktueller Fassung."""
+    import hashlib
+
+    pdf = b"%PDF-1.4 vor Ort"
+    checksum = hashlib.sha256(pdf).hexdigest()
+    doc = _archived(mandate, client=False, status="Entwurf", pdf=pdf)
+    _onsite(mandate, doc, checksum="f" * 64)
+    _onsite(mandate, doc, checksum=checksum, identity="failed")
+    _onsite(mandate, doc, checksum=checksum, id_valid=0)
+    _onsite(mandate, doc, checksum=checksum, version=2)
+    _onsite(mandate, doc, checksum=checksum, role="advisor")
+    assert _concluded(mandate) is None
+    _onsite(mandate, doc, checksum=checksum)
+    assert _concluded(mandate) == "2026-12-21T10:00:00.000Z"
+
+
+def test_release_gate_holds_no_own_copy_of_the_evidence_rule():
+    """P3-3: contract_concluded_for/strategy_agreed_for lesen die eine Regel
+    (core.client_signature_proof); keine eigene SQL-Kopie im Gate; die
+    Strategie-Bindung verlangt render_hash = Pruefwert."""
+    import inspect
+
+    import core.client_signature_proof as proof
+    import services.recommendation_release_gate as gate
+
+    source = inspect.getsource(gate)
+    assert "_CLIENT_SIGNED_AT_SQL" not in source
+    assert "signer_role = 'client'" not in source and "signed_by_client = 1" not in source
+    assert gate._proof_client_signed_at is proof.client_signed_at
+    assert "p.render_hash = cd.checksum_sha256" in gate._STRATEGY_BINDING_FILTER

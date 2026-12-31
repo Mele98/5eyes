@@ -242,7 +242,12 @@ FAN_OUT_EXEMPT_LEAVES = frozenset(
      # feste Fenster, Jahresrenditen), Gebuehrenstaffel mit Mindestgebuehr und
      # Kostenwirkung ueber die Zeit als reine Blaetter -- eine Rechnung fuer
      # Backtest, Kostenausweis und alle Kanaele ohne neue Modulkanten.
-     "core.backtest_relative", "core.fee_schedule", "core.cost_impact"}
+     "core.backtest_relative", "core.fee_schedule", "core.cost_impact",
+     # PK-33c/pk69f (A1197b, A1182c P3-3): EINE Nachweisregel der Kunden-
+     # unterschrift (E-Signing/Vor Ort, Bytes, ersetzte Fassung) als reines
+     # Blatt -- Vertrags-/Strategie-Nachweis und Gebuehrenvereinbarung lesen
+     # dieselbe Regel ohne neue Modulkante.
+     "core.client_signature_proof"}
 )
 _STDLIB = frozenset(sys.stdlib_module_names) | {"__future__"}
 _DYNAMIC_IMPORT_CALLS = frozenset({"__import__", "import_module"})
