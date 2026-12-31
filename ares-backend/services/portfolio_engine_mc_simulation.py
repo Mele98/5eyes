@@ -890,6 +890,15 @@ def _pension_series(
     return list(series)
 
 
+def _total_strategy_base(financial_total_rappen: int, reserve_balance: list[int]) -> int:
+    """A1196-01 (H-367): Startbasis der SAA im Gesamt-SOLL = Finanzbasis ohne
+    die Liquiditaetsreserve. Die Reserve liegt wie im Beratungs-SOLL auf dem
+    Reservekonto (``_external_reserve_account``) und fliesst nur gemaess
+    Ledger in die Strategie; vorher wurde sie im Gesamt-SOLL nach der SAA
+    investiert (Strategiedokument S. 11 gegen S. 16)."""
+    return max(0, int(financial_total_rappen) - int(reserve_balance[0] if reserve_balance else 0))
+
+
 def _external_reserve_account(
     advisory_summary: PortfolioSummary,
     target_total_rappen: int | None,
@@ -1055,8 +1064,11 @@ def build_deterministic_projection(
             total_summary, property_series[0], BUCKET_FIELDS,
         )
         total_current_start = financial_summary.amounts_rappen
+        # A1196-01: die Reserve bleibt Liquiditaet (Reservekonto wie im
+        # Beratungs-SOLL); nur die Finanzbasis ohne Reserve folgt der SAA.
         total_target_start = _target_bucket_values(
-            financial_summary.total_rappen, _total_financial_target_weights(targets),
+            _total_strategy_base(financial_summary.total_rappen, reserve_balance),
+            _total_financial_target_weights(targets),
         )
         total_current_deficit = 0
     elif total_summary is not None:
@@ -1064,7 +1076,8 @@ def build_deterministic_projection(
         # not supplied the position-derived foundation contract yet.
         total_current_start = total_summary.amounts_rappen
         total_target_start = _target_bucket_values(
-            max(0, int(total_summary.total_rappen) - total_liabilities_rappen), targets,
+            _total_strategy_base(int(total_summary.total_rappen) - total_liabilities_rappen, reserve_balance),
+            targets,
         )
         total_current_deficit = total_liabilities_rappen
 
@@ -1121,13 +1134,10 @@ def build_deterministic_projection(
         # bucket. Only financial assets receive CMA returns/rebalancing; the
         # position-derived property series and outstanding mortgage principal
         # are added afterwards. Rent remains exactly once in the common
-        # cashflow path. Der Gesamtpfad haelt die Reserve im Vermoegen; die
-        # Tranche eines Ziels ausserhalb des Scopes verlaesst ihn im
-        # Freigabejahr (A-7). Steuer: Betrag des Beratungs-Pfads (A-4).
-        total_target_cashflows = [
-            base_cashflows[t] - target_replaced[t] - int(out[t]) - (reserve_releases[t] - scope_release[t])
-            for t in tax_years
-        ]
+        # cashflow path. A1196-01: der Gesamt-SOLL fuehrt die Reserve wie der
+        # Beratungs-SOLL als Reservekonto (Bargeld, Freigaben des Scopes in
+        # die Strategie, A-7/A-10 ueber ``pending``). Steuer und Kosten: Betrag
+        # des Beratungs-Pfads (A-4, R-00c).
         total_current, _ = _simulate_bucket_path(
             start_values=total_current_start, returns_by_asset=returns, vols_by_asset=vols,
             cashflow_series_rappen=current_cashflows, carried_tax_rappen=current_tax_paid,
@@ -1136,7 +1146,7 @@ def build_deterministic_projection(
         )
         total_target, _ = _simulate_bucket_path(
             start_values=total_target_start, returns_by_asset=returns, vols_by_asset=vols,
-            cashflow_series_rappen=total_target_cashflows, carried_tax_rappen=target_tax_paid,
+            cashflow_series_rappen=target_cashflows, carried_tax_rappen=target_tax_paid,
             carried_fee_rappen=target_fee_paid, **common, **target_mode,
         )
         if external_foundation is not None:
@@ -1147,7 +1157,9 @@ def build_deterministic_projection(
                 total_target, property_series, liability_series, pledged_asset_series,
             )
         result["total_current"] = total_current
-        result["total_target"] = [int(value) - held for value, held in zip(total_target, pending)]
+        result["total_target"] = [
+            int(value) + balance - held for value, balance, held in zip(total_target, reserve_balance, pending)
+        ]
         return result
 
     def _scope_release(excluded: tuple[str, ...]) -> list[int]:
@@ -2712,8 +2724,10 @@ def _run_allocation_monte_carlo(
                 0,
                 int(total_summary.total_rappen) - total_liabilities_rappen,
             )
+        # A1196-01: Reserve als Reservekonto wie im Beratungs-SOLL (siehe
+        # _total_strategy_base); ``total_target_start`` bleibt die Finanzbasis.
         total_target_start_values = _target_bucket_values(
-            total_target_start,
+            _total_strategy_base(total_target_start, reserve_balance),
             _total_financial_target_weights(targets),
         )
     else:
@@ -2834,6 +2848,7 @@ def _run_allocation_monte_carlo(
             total_target_by_year[0].append(
                 sum(total_target_values.values())
                 - total_target_deficit
+                + reserve_balance[0]  # A1196-01: Reservekonto
                 + foundation_property_series[0]
                 + foundation_pledged_asset_series[0]
                 - foundation_liability_series[0]
@@ -3027,8 +3042,10 @@ def _run_allocation_monte_carlo(
                 total_current_deficit += _apply_cashflow_to_bucket_values(
                     total_current_values, int(contribution or 0) - current_replaced_tax, total_current_deficit
                 )
-                total_target_deficit += _apply_cashflow_to_bucket_values(
-                    total_target_values, int(contribution or 0) - target_replaced_tax, total_target_deficit
+                total_target_deficit += _apply_cashflow_to_bucket_values(  # A1196-01: Freigabe wie Beratungs-SOLL
+                    total_target_values,
+                    int(contribution or 0) - target_replaced_tax + reserve_releases[year_index - 1],
+                    total_target_deficit,
                 )
 
             if rebalance_mode in ("bands", "calendar"):
@@ -3106,28 +3123,29 @@ def _run_allocation_monte_carlo(
                 )
                 total_target_by_year[year_index].append(
                     sum(total_target_values.values()) - total_target_deficit + foundation_net
+                    + reserve_balance[year_index]  # A1196-01: Reservekonto
                 )
                 # A-6: Gesamtvermoegens-Scope-Pfade wie der Gesamtpfad oben
-                # (Cashflow ohne Reserve-Freigabe, SOLL mit Rebalancing), minus Scope-Abfluss.
-                # A-7: der SOLL-Gesamtpfad haelt die Reserve im Vermoegen; die
-                # Tranche eines Ziels ausserhalb des Scopes verlaesst ihn im
-                # Freigabejahr mit diesem Ziel (wie die entfallende Freigabe im Solver).
+                # (SOLL mit Rebalancing), minus Scope-Abfluss.
+                # A1196-01 x A-7/A-10: Reservekonto und Freigaben wie der
+                # Beratungs-Scope-Pfad (``scope_releases``/``scope_reserve_balance``):
+                # die Tranche eines Ziels ausserhalb des Scopes zaehlt nie.
                 # A-4 x A-6/A-7: wie der Gesamtpfad oben traegt jeder Gesamt-Scope-
                 # Pfad den Steuerbetrag SEINES Beratungs-Scope-Pfads (nach dem
                 # Wachstum, vor dem Cashflow) und verliert die ersetzte statische
                 # Steuerscheibe aus dem Cashflow; ohne Steuervertrag bitidentisch.
                 for scope_idx, outflows in enumerate(goal_scope_outflows):
                     cashflow = int(contribution or 0) - int(outflows[year_index - 1])
-                    withheld = reserve_releases[year_index - 1] - scope_releases[scope_idx][year_index - 1]
                     t_state = total_target_scope_states[scope_idx]
                     _scope_year_step(
-                        t_state, year_growth, cashflow - target_replaced_tax - withheld,
+                        t_state, year_growth,
+                        cashflow - target_replaced_tax + scope_releases[scope_idx][year_index - 1],
                         rebalance=scope_rebalance, tax=target_scope_tax_paid[scope_idx],
                         carried_fee=sum(target_scope_fee_paid[scope_idx]),
                     )
                     total_target_scope_by_year[scope_idx][year_index].append(
                         sum(t_state[0].values()) - t_state[1] + foundation_net
-                        - scope_pending_withheld[scope_idx][year_index]  # A-10
+                        + scope_reserve_balance[scope_idx][year_index]  # A-10, A1196-01
                     )
                     c_state = total_current_scope_states[scope_idx]
                     _scope_year_step(
