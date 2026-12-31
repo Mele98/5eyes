@@ -1081,7 +1081,7 @@ _ENGLISH_TITLE = re.compile(r"\b(?:Advisory|Report|Disclaimer)\b")
 
 
 def test_no_monospace_font_in_any_customer_pdf(rendered_all):
-    assert set(_EMBEDDED_FONTS) >= {name for (_case, name) in _texts(rendered_all)}
+    assert set(_EMBEDDED_FONTS) >= {name.removesuffix(SECOND_PASS) for (_case, name) in _texts(rendered_all)}
     offenders = {name: sorted(f for f in fonts if _MONO_FONT.search(f)) for name, fonts in _EMBEDDED_FONTS.items()}
     offenders = {name: fonts for name, fonts in offenders.items() if fonts}
     assert not offenders, offenders
