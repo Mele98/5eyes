@@ -32,6 +32,8 @@ from core.customer_terms import (
     NAV_COMPLETE_FIELD_LABEL,
     NAV_COMPLETE_OPTIONS,
     NAV_FREQUENCY_LABELS,
+    NAV_TOTAL_RETURN_ADMISSIBLE,
+    NAV_TOTAL_RETURN_UNAVAILABLE,
 )
 from core.db_integrity import raise_if_check_violation
 from core.reason_codes import DomainError, ReasonCode
@@ -174,6 +176,9 @@ def terms(user: User = Depends(require_firm_admin)) -> dict:
         "distributions_complete_label": NAV_COMPLETE_FIELD_LABEL,
         "distributions_complete": [[v, t] for v, t in NAV_COMPLETE_OPTIONS],
         "frequencies": [[k, NAV_FREQUENCY_LABELS[k]] for k in ("daily", "weekly", "monthly", "quarterly")],
+        # Codex H-356: Reihenliste der Maske (Basis und Gesamtrendite) aus derselben Quelle.
+        "return_basis_labels": dict(NAV_BASIS_LABELS),
+        "total_return_status": {"true": NAV_TOTAL_RETURN_ADMISSIBLE, "false": NAV_TOTAL_RETURN_UNAVAILABLE},
     }
 
 

@@ -133,6 +133,26 @@ _BATCH_KEYS = {"share_class", "currency", "nav_frequency", "return_basis", "sour
 # (NUL, ESC, Zeilenumbruch, Bidi-Overrides, Nullbreite); PostgreSQL lehnt NUL in
 # Text ab, Bidi/ESC verfaelschen Anzeige, Pruefspur und Export.
 _REJECTED_TEXT_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Zl", "Zp"})
+# C-H356-01: Platzhalter fuer ein einzelnes CR innerhalb einer CSV-Zeile (kein
+# Zeilentrenner, sondern Feldinhalt); nur zwischen Einlesen und Zellen-Rueckgabe.
+# Ein einsames Surrogat kann aus UTF-8 nie entstehen, kollidiert also mit keinem Inhalt.
+_CSV_LONE_CR = "\udfff"
+
+
+def _raw_control(value: Any) -> Optional[str]:
+    """C-H356-01: erstes abgelehntes Zeichen im ROHfeld, vor jeder Normalisierung
+    (``strip``, ``upper``, Zahl- oder Datumsparser). Gilt fuer jedes Textfeld des
+    Auftrags: Freitext, Betrag, Datum, Kennung, Code. Normale Leerzeichen (Zs)
+    bleiben erlaubt und werden am Rand entfernt."""
+    if not isinstance(value, str):
+        return None
+    return next((ch for ch in value if unicodedata.category(ch) in _REJECTED_TEXT_CATEGORIES), None)
+
+
+def _blank(value: Any) -> bool:
+    """Leer = fehlt oder nur normale Leerzeichen. Ein Feld aus Tab, NEL oder
+    Zeilentrenner ist nicht leer, sondern abgelehnt (``_raw_control``)."""
+    return value is None or (isinstance(value, str) and not value.strip() and _raw_control(value) is None)
 
 _ROW_KEYS = set(CSV_COLUMNS)
 _CALENDAR_KEYS = {"calendar", "reference", "valid_from"}
@@ -193,13 +213,17 @@ def parse_amount(value: Any) -> tuple[str, int]:
     Zulaessig: ``104``, ``104.25``, ``0.000001``; Text oder JSON-Zahl (als
     Originaltext gelesen, ``JsonNumber``). Abgelehnt: Komma, ``'``, Leerraum im Wert,
     Exponent, Vorzeichen, mehr als sechs Nachkommastellen, NaN/Unendlich;
-    0 und negative Werte als ``not_positive``. Leerraum am Rand wird entfernt."""
+    0 und negative Werte als ``not_positive``. Normale Leerzeichen am Rand werden
+    entfernt; Steuer- und Formatzeichen (auch Tab am Rand) sind ``control``
+    (C-H356-01: Rohfeld vor jeder Normalisierung)."""
     if isinstance(value, JsonNumber):
         text = value.text
     elif isinstance(value, str):
         text = value
     else:
         raise AmountError("format")
+    if _raw_control(text) is not None:
+        raise AmountError("control")
     text = text.strip()
     match = _AMOUNT.fullmatch(text)
     if match is None:
@@ -220,7 +244,7 @@ def format_micros(micros: int) -> str:
 
 
 def _parse_date(value: Any) -> Optional[Date]:
-    if not isinstance(value, str) or not _DATE.fullmatch(value.strip()):
+    if not isinstance(value, str) or _raw_control(value) is not None or not _DATE.fullmatch(value.strip()):
         return None
     try:
         return Date.fromisoformat(value.strip())
@@ -328,7 +352,7 @@ class ParsedBatch:
 
 def _text_field(batch: ParsedBatch, value: Any, name: str, max_length: int, *, required: bool,
                 row: Optional[ParsedRow] = None) -> Optional[str]:
-    if value is None or (isinstance(value, str) and not value.strip()):
+    if _blank(value):
         if required:
             batch.flag_error(ReasonCode.NAV_BODY_INVALID, message("NAV_BODY_INVALID", detail=f"{name} fehlt."),
                         row=row, field_name=name)
@@ -339,7 +363,7 @@ def _text_field(batch: ParsedBatch, value: Any, name: str, max_length: int, *, r
         return None
     # A1184b P3-b: zuerst auf dem Rohwert pruefen, dann trimmen (str.strip()
     # entfernt sonst Steuerzeichen am Rand still, bevor die Pruefung greift).
-    bad = next((ch for ch in value if unicodedata.category(ch) in _REJECTED_TEXT_CATEGORIES), None)
+    bad = _raw_control(value)
     text = value.strip()
     if _formula(value):  # Formelbeginn (auch nach Leerraum/Tab) bleibt NAV_TEXT_FORMULA
         batch.flag_error(ReasonCode.NAV_TEXT_FORMULA, message("NAV_TEXT_FORMULA"), row=row, field_name=name)
@@ -356,6 +380,18 @@ def _text_field(batch: ParsedBatch, value: Any, name: str, max_length: int, *, r
     return text
 
 
+def _control_error(batch: ParsedBatch, value: Any, name: str, *, row: Optional[ParsedRow] = None,
+                   date: Optional[Date] = None) -> bool:
+    """C-H356-01: Steuer-/Formatzeichen im Rohfeld eines Nicht-Freitextfelds
+    (Betrag, Datum, Kennung, Code) -> ``NAV_TEXT_CONTROL`` mit Feld und Zeichen."""
+    bad = _raw_control(value)
+    if bad is None:
+        return False
+    batch.flag_error(ReasonCode.NAV_TEXT_CONTROL, message("NAV_TEXT_CONTROL", field=name, character=f"U+{ord(bad):04X}"),
+                     row=row, date=date, field_name=name)
+    return True
+
+
 def _read_row(batch: ParsedBatch, index: int, raw: Any) -> ParsedRow:
     row = ParsedRow(index=index)
     if not isinstance(raw, Mapping):
@@ -366,21 +402,22 @@ def _read_row(batch: ParsedBatch, index: int, raw: Any) -> ParsedRow:
     if unknown:
         batch.flag_error(ReasonCode.NAV_BODY_INVALID,
                     message("NAV_BODY_INVALID", detail=f"unbekannte Felder {', '.join(unknown)}."), row=row)
-    row.date = _parse_date(raw.get("date"))
-    if row.date is None:
-        batch.flag_error(ReasonCode.NAV_DATE_INVALID, message("NAV_DATE_INVALID"), row=row, field_name="date")
+    if not _control_error(batch, raw.get("date"), "date", row=row):
+        row.date = _parse_date(raw.get("date"))
+        if row.date is None:
+            batch.flag_error(ReasonCode.NAV_DATE_INVALID, message("NAV_DATE_INVALID"), row=row, field_name="date")
     nav = raw.get("nav")
-    if nav is None or (isinstance(nav, str) and not nav.strip()):
+    if _blank(nav):
         batch.flag_error(ReasonCode.NAV_VALUE_MISSING, message("NAV_VALUE_MISSING"), row=row, date=row.date,
                     field_name="nav")
-    else:
+    elif not _control_error(batch, nav, "nav", row=row, date=row.date):
         try:
             row.nav_text, row.nav_micros = parse_amount(nav)
         except AmountError as exc:
             code = ReasonCode.NAV_VALUE_NOT_POSITIVE if exc.kind == "not_positive" else ReasonCode.NAV_VALUE_FORMAT
             batch.flag_error(code, message(code.value), row=row, date=row.date, field_name="nav")
     dist = raw.get("distribution")
-    if dist is not None and not (isinstance(dist, str) and not dist.strip()):
+    if not _blank(dist) and not _control_error(batch, dist, "distribution", row=row, date=row.date):
         try:
             row.distribution_text, row.distribution_micros = parse_amount(dist)
         except AmountError as exc:
@@ -388,7 +425,7 @@ def _read_row(batch: ParsedBatch, index: int, raw: Any) -> ParsedRow:
                     else ReasonCode.NAV_DISTRIBUTION_FORMAT)
             batch.flag_error(code, message(code.value), row=row, date=row.date, field_name="distribution")
     ex_raw = raw.get("ex_date")
-    if ex_raw is not None and not (isinstance(ex_raw, str) and not ex_raw.strip()):
+    if not _blank(ex_raw) and not _control_error(batch, ex_raw, "ex_date", row=row, date=row.date):
         row.ex_date = _parse_date(ex_raw)
         if row.ex_date is None:
             batch.flag_error(ReasonCode.NAV_DATE_INVALID, message("NAV_DATE_INVALID"), row=row, date=row.date,
@@ -417,37 +454,45 @@ def _read_header(batch: ParsedBatch, body: Mapping[str, Any]) -> None:
     else:
         isin = share.get("isin")
         given = False
-        if isin is not None and not (isinstance(isin, str) and not isin.strip()):
+        if not _blank(isin):
             given = True
             normalized = isin.strip().upper() if isinstance(isin, str) else ""
-            if not isin_is_valid(normalized):
+            if _control_error(batch, isin, "share_class.isin"):
+                pass
+            elif not isin_is_valid(normalized):
                 batch.flag_error(ReasonCode.NAV_BODY_INVALID,
                             message("NAV_BODY_INVALID", detail="ISIN ungültig (Format oder Prüfziffer)."),
                             field_name="share_class.isin")
             else:
                 batch.isin = normalized
         internal = share.get("internal_id")
-        given = given or not (internal is None or (isinstance(internal, str) and not internal.strip()))
+        given = given or not _blank(internal)
         batch.internal_id = _text_field(batch, internal, "share_class.internal_id", 100, required=False)
         if not given:
             batch.flag_error(ReasonCode.NAV_BODY_INVALID,
                         message("NAV_BODY_INVALID", detail="share_class mit isin oder internal_id angeben."),
                         field_name="share_class")
     currency = body.get("currency")
-    if isinstance(currency, str) and re.fullmatch(r"[A-Z]{3}", currency.strip()):
+    if _control_error(batch, currency, "currency"):
+        pass
+    elif isinstance(currency, str) and re.fullmatch(r"[A-Z]{3}", currency.strip()):
         batch.currency = currency.strip()
     else:
         batch.flag_error(ReasonCode.NAV_BODY_INVALID,
                     message("NAV_BODY_INVALID", detail="currency als ISO-Code, z. B. CHF."), field_name="currency")
     frequency = body.get("nav_frequency")
-    if frequency in NAV_FREQUENCIES:
+    if _control_error(batch, frequency, "nav_frequency"):
+        pass
+    elif frequency in NAV_FREQUENCIES:
         batch.nav_frequency = frequency
     else:
         batch.flag_error(ReasonCode.NAV_BODY_INVALID,
                     message("NAV_BODY_INVALID", detail="nav_frequency: daily, weekly, monthly oder quarterly."),
                     field_name="nav_frequency")
     basis = body.get("return_basis")
-    if basis in NAV_RETURN_BASES:
+    if _control_error(batch, basis, "return_basis"):
+        pass
+    elif basis in NAV_RETURN_BASES:
         batch.return_basis = basis
     else:
         batch.flag_error(ReasonCode.NAV_BODY_INVALID,
@@ -462,7 +507,9 @@ def _read_header(batch: ParsedBatch, body: Mapping[str, Any]) -> None:
                     message("NAV_BODY_INVALID", detail="distributions_complete: true oder false."),
                     field_name="distributions_complete")
     mode = body.get("mode", "auto")
-    if mode in ("auto", "replace"):
+    if _control_error(batch, mode, "mode"):
+        pass
+    elif mode in ("auto", "replace"):
         batch.mode = mode
     else:
         batch.flag_error(ReasonCode.NAV_BODY_INVALID, message("NAV_BODY_INVALID", detail="mode: auto oder replace."),
@@ -483,6 +530,9 @@ def _read_calendars(batch: ParsedBatch, raw: Any) -> None:
             bad("je Kalender genau calendar, reference und valid_from.")
             return
         calendar = item.get("calendar")
+        if _control_error(batch, calendar, "valuation_calendars.calendar") or _control_error(
+                batch, item.get("valid_from"), "valuation_calendars.valid_from"):
+            return
         if not isinstance(calendar, str) or not is_known_calendar(calendar.strip()):
             bad(f"Kalender {calendar!r} ist nicht hinterlegt (Handelsplatz wie XSWX oder NAV-CAL-Code).")
             return
@@ -561,25 +611,37 @@ def csv_rows(data: bytes) -> list[dict]:
         raise _fail(ReasonCode.NAV_CSV_ENCODING, 422, message("NAV_CSV_ENCODING")) from None
     # H-352 P3-6: genaue Meldung statt «Kopfzeile» (UTF-16 ohne BOM ist gueltiges
     # UTF-8 mit Nullbytes; reine CR-Zeilenenden ergeben eine einzige Zeile).
-    if "\x00" in text:
-        raise _fail(ReasonCode.NAV_CSV_ENCODING, 422, message("NAV_CSV_NUL"))
-    if re.search(r"\r(?!\n)", text):
-        raise _fail(ReasonCode.NAV_CSV_LINE_ENDING, 422, message("NAV_CSV_LINE_ENDING"))
+    # C-H356-01: Zeilentrenner (LF, CR+LF) von Feldinhalt unterscheiden. Nullbytes
+    # in der Kopfzeile = UTF-16 ohne BOM (Datei); ein NUL in einer Zelle ist
+    # Feldinhalt und wird je Zeile/Feld abgelehnt.
     first = text.split("\n", 1)[0].rstrip("\r")
+    if "\x00" in first:
+        raise _fail(ReasonCode.NAV_CSV_ENCODING, 422, message("NAV_CSV_NUL"))
+    if "\r" in text and "\n" not in text:
+        raise _fail(ReasonCode.NAV_CSV_LINE_ENDING, 422, message("NAV_CSV_LINE_ENDING"))
+    # CR+LF ist Zeilentrenner; ein einzelnes CR in einer Zeile ist Feldinhalt (das
+    # csv-Modul behandelte es sonst still als Zeilenende). Es wird bis zur
+    # Zellen-Rueckgabe durch einen Platzhalter vertreten und dort zurueckgesetzt.
+    text = re.sub(r"\r(?!\n)", _CSV_LONE_CR, text)
     delimiter = next((d for d in (";", ",") if first == d.join(CSV_COLUMNS)), None)
     if delimiter is None:
         raise _fail(ReasonCode.NAV_CSV_HEADER, 422, message("NAV_CSV_HEADER", expected=";".join(CSV_COLUMNS)))
     reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, quotechar='"', strict=True)
+
+    def cell(value: str) -> Optional[str]:
+        value = value.replace(_CSV_LONE_CR, "\r")
+        return None if _blank(value) else value
+
     next(reader)
     out: list[dict] = []
     try:
         for cells in reader:
-            if not any(c.strip() for c in cells):
+            if all(_blank(c.replace(_CSV_LONE_CR, "\r")) for c in cells):
                 continue
             if len(cells) != len(CSV_COLUMNS):
                 out.append({"__columns__": len(cells)})
                 continue
-            out.append({k: (v if v.strip() else None) for k, v in zip(CSV_COLUMNS, cells)})
+            out.append({k: cell(v) for k, v in zip(CSV_COLUMNS, cells)})
             if len(out) > MAX_ROWS:
                 raise _fail(ReasonCode.NAV_TOO_MANY_ROWS, 413, message("NAV_TOO_MANY_ROWS", max_rows=MAX_ROWS))
     except csv.Error as exc:

@@ -1910,10 +1910,14 @@ def not_computed_line(title: str, reason_text: str | None = None) -> str:
 # H-352 A1184b P2-B: eine Bezeichnung je Basis. Dropdown (Maske holt sie per
 # GET /nav-history/v1/terms), Pruefbericht und alle Meldungen verwenden genau diese.
 _NAV_TR = "Gesamtrendite, thesaurierend/reinvestiert (TR)"
-_NAV_PR = "Anteilswert ohne Ausschüttungen, Ausschüttungen getrennt (PR)"
+# Codex H-356: «Anteilswert ohne Ausschüttungen» war mehrdeutig; durchgehend diese Fassung.
+_NAV_PR = "Anteilswert (PR), Ausschüttungen separat"
 _NAV_COMPLETE = "Ausschüttungen vollständig"
 NAV_BASIS_LABELS = {"TR": _NAV_TR, "PR": _NAV_PR}
 NAV_COMPLETE_FIELD_LABEL = _NAV_COMPLETE
+# Codex H-356: Wortlaut bei fehlendem Beleg (Pruefbericht, Hinweis, Reihenliste der Maske).
+NAV_TOTAL_RETURN_UNAVAILABLE = "Gesamtrendite nicht verfügbar: Vollständigkeit der Ausschüttungen nicht bestätigt."
+NAV_TOTAL_RETURN_ADMISSIBLE = "Gesamtrendite verfügbar"
 # Auswahl der Maske: (Wert, Bezeichnung); "" = keine Angabe.
 NAV_COMPLETE_OPTIONS = (("", "keine Angabe"), ("true", "ja, alle Ausschüttungen erfasst"), ("false", "nein"))
 
@@ -2004,10 +2008,10 @@ NAV_IMPORT_MESSAGES = {
     "NAV_SERIES_UNKNOWN": "Reihe unbekannt.",
     "NAV_FIRM_ADMIN_ONLY": "NAV-Historien pflegt nur der Firmen-Admin der eigenen Firma.",
     # Hinweise im Pruefbericht
-    "NAV_NO_TOTAL_RETURN": ("Basis «" + _NAV_PR + "» ohne erfasste Ausschüttung: Die Reihe gilt nicht "
-                            "als Gesamtrendite und wird nicht als solche verwendet."),
-    "NAV_NO_TOTAL_RETURN_INCOMPLETE": ("Ausschüttungen als nicht vollständig angegeben: Die Reihe gilt nicht als "
-                                       "Gesamtrendite und wird nicht als solche verwendet."),
+    # Ohne jede Ausschuettung nennt der Hinweis den Grund selbst (auch nach «ja»
+    # in einem Probelauf mit Fehlern widerspricht er der Angabe nicht).
+    "NAV_NO_TOTAL_RETURN": "Gesamtrendite nicht verfügbar: Basis «" + _NAV_PR + "» ohne erfasste Ausschüttung.",
+    "NAV_NO_TOTAL_RETURN_INCOMPLETE": NAV_TOTAL_RETURN_UNAVAILABLE,
     "NAV_UNCHANGED": "Alle Werte sind bereits gespeichert; der Auftrag ändert nichts.",
 }
 NAV_FREQUENCY_LABELS = {"daily": "täglich", "weekly": "wöchentlich", "monthly": "monatlich",
@@ -2978,8 +2982,6 @@ FUND_SERIES_MIXED_TEXT = ("Fondsdaten ab {first} (eigene NAV-Reihe, freigegeben 
 FUND_SERIES_SHORT_TEXT = ("Ersatzreihe Anlageklasse: Fondsdaten erst ab {first}, das sind {fund_years} von "
                           "mindestens {min_years} vollen Kalenderjahren")
 FUND_SERIES_NONE_TEXT = "Ersatzreihe Anlageklasse: im Zeitraum kein volles Kalenderjahr mit Fondsdaten"
-FUND_SERIES_BASIS_TR_TEXT = "Gesamtrendite (thesaurierend)"
-FUND_SERIES_BASIS_PR_TEXT = "Gesamtrendite (Anteilswert mit wiederangelegten Ausschüttungen)"
 FUND_SERIES_CURRENCY_TEXT = "in {ref} umgerechnet (Fondswährung {ccy})"
 FUND_SERIES_METHOD_TEXT = (
     "Positionen mit eigenem Fonds rechnen mit der freigegebenen NAV-Reihe des Fonds: Gesamtrendite je "
@@ -2991,8 +2993,8 @@ FUND_SERIES_DAILY_FALLBACK_TEXT = (
     "Tägliche Auflösung mit eigenen Fondsreihen nicht verfügbar: Der Backtest wird mit Jahreswerten gerechnet.")
 FUND_SERIES_ADVISOR_ACTION = "NAV-Reihe des Fonds in der Administration prüfen bzw. nachführen."
 FUND_SERIES_BLOCK_TEXTS = {
-    "price_return": ("{fund}: Gesamtrendite nicht verfügbar: Vollständigkeit der Ausschüttungen nicht "
-                     "bestätigt. Der Backtest wird nicht mit einer Kursreihe gerechnet."),
+    # Wortlaut des NAV-Imports (#1184, Codex H-356), keine eigene Fassung.
+    "price_return": "{fund}: " + NAV_TOTAL_RETURN_UNAVAILABLE + " Der Backtest wird nicht mit einer Kursreihe gerechnet.",
     "stale": ("{fund}: Die Fondsdaten reichen bis {last}; für {year} fehlt der Wert am letzten "
               "Bewertungstag des Jahres. Der Backtest wird nicht gerechnet."),
     "year_end": ("{fund}: Für {year} fehlt der Fondswert am letzten Bewertungstag des Jahres ({day}). "
@@ -3037,7 +3039,10 @@ def fund_series_rows(fund_series, reference_currency: str) -> list[list[str]] | 
                                                    proxy_span=_fund_years_span(proxy_years))
         else:
             origin = FUND_SERIES_FUND_TEXT.format(approved=approved)
-        basis = FUND_SERIES_BASIS_TR_TEXT if item.get("return_basis") == "TR" else FUND_SERIES_BASIS_PR_TEXT
+        # Basis mit den Bezeichnungen des NAV-Imports (#1184, Codex H-356).
+        basis = NAV_BASIS_LABELS.get(str(item.get("return_basis")), str(item.get("return_basis") or ""))
+        if item.get("return_basis") != "TR":
+            basis = f"{basis}; {NAV_TOTAL_RETURN_ADMISSIBLE}"
         ccy = str(item.get("currency") or "")
         if ccy and ccy != reference_currency and item.get("status") != "proxy_short":
             basis = f"{basis}, {FUND_SERIES_CURRENCY_TEXT.format(ref=reference_currency, ccy=ccy)}"

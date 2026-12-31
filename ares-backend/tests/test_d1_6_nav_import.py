@@ -238,7 +238,9 @@ def test_g1_without_distributions_a_pr_series_is_not_total_return(env):
     # die Reihe wird angenommen, aber nicht als Gesamtrendite zugelassen.
     assert report["ok"] is True
     assert report["total_return"]["admissible"] is False
-    assert "nicht als Gesamtrendite" in report["total_return"]["message"]
+    # Codex H-356: Wortlaut aus customer_terms (eine Quelle)
+    assert report["total_return"]["message"] == nav.message("NAV_NO_TOTAL_RETURN")
+    assert report["total_return"]["message"].startswith("Gesamtrendite nicht verfügbar: ")
     assert codes(report, "note") == ["NAV_NO_TOTAL_RETURN"]
     import_ok(call, body(stripped, return_basis="PR"))
     with factory() as db:

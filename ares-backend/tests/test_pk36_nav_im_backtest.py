@@ -386,7 +386,7 @@ def test_price_return_without_confirmed_distributions_blocks(sf):
     _seed_fund(sf, complete=None)
     _seed_fx(sf)
     blocked = _blocked(_run(sf, _mandate(sf)), "price_return")
-    assert "Gesamtrendite nicht verfügbar" in blocked["message"]
+    assert "Gesamtrendite nicht verfügbar: Vollständigkeit der Ausschüttungen nicht bestätigt." in blocked["message"]
 
 
 def test_series_not_maintained_to_the_last_year_blocks_as_stale(sf):
@@ -586,7 +586,9 @@ def test_required_notice_and_metric_origin_name_the_fund_years(sf):
         for label in ("CAGR (annualisiert)", "Volatilität (annualisiert)", "Jahresend-Drawdown")]
     row = res["fund_series_rows"][0]
     assert row[0] == "Hausfonds Obligationen USD" and row[1] == "30.00 %"
-    assert row[3] == "Gesamtrendite (Anteilswert mit wiederangelegten Ausschüttungen), in CHF umgerechnet (Fondswährung USD)"
+    from core.customer_terms import NAV_BASIS_LABELS, NAV_TOTAL_RETURN_ADMISSIBLE
+    assert row[3] == (f"{NAV_BASIS_LABELS['PR']}; {NAV_TOTAL_RETURN_ADMISSIBLE}, in CHF umgerechnet (Fondswährung USD)")
+    assert row[3].startswith("Anteilswert (PR), Ausschüttungen separat; Gesamtrendite verfügbar")
 
 
 # ---------------------------------------------------------------------------
