@@ -77,6 +77,8 @@
       button.type = 'button';
       button.className = 'btn';
       button.style.marginLeft = '12px';
+      button.style.whiteSpace = 'nowrap'; // A1205c: Knopftext nie umbrechen (laengerer 409-Satz)
+      button.style.flexShrink = '0';
       button.textContent = notice.action;
       button.addEventListener('click', function(){ button.disabled = true; onRetry(); });
       el.appendChild(button);
