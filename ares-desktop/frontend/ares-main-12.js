@@ -11352,12 +11352,7 @@ function renderStrategySummary(){
     }).join('');
   }
   var goals=document.getElementById('sr-goal-priority-list');
-  if(goals){
-    goals.innerHTML=(allocation.goal_analysis||[]).slice(0,3).map(function(goal){
-      var color=goalStatusView(goal).tone;
-      return '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:6px 8px;background:var(--bg);border-radius:var(--r);border:1px solid var(--b1)"><div><div><span style="font-size:12px;font-weight:600;color:var(--n5);margin-right:6px">RANG '+escapeHtml(goal.rank)+'</span><span style="font-size:12px;color:var(--n8)">'+escapeHtml(goal.label||'Ziel')+'</span></div>'+goalEvaluationNoteHtml(goal,true)+'</div><span style="font-size:12px;color:'+color+';font-weight:500">'+escapeHtml(goal.target_value_text||'\u2014')+'</span></div>'; // zielwk2 (CIO 7): Zielwert-Text vom Server
-    }).join('');
-  }
+  if(goals)goals.innerHTML=srGoalPriorityListHtml(allocation.goal_analysis);
 }
 function renderSrImplementationDecision(entry){
   var steps=document.getElementById('sr-implementation-steps');
@@ -11426,6 +11421,25 @@ function renderSrImplementationDecision(entry){
     meta.innerHTML=(isDiscretionary?'Beratungsprotokoll vom ':'Empfehlung vom ')+'<strong>'+escapeHtml(when)+'</strong>'+(hasTradeList?' · <button class="btn btn-sm" x-click="openTradeList()" style="vertical-align:middle;margin-left:6px">Handelsliste</button>':'');
   }
 }
+function srGoalPriorityListHtml(rows){
+  return (Array.isArray(rows)?rows:[]).slice(0,4).map(function(goal){
+    var success=goalSuccessPct(goal);
+    var ampel=goalStatusView(goal);
+    var score=success==null?0:success;
+    var tone=ampel.tone;
+    var statusLabel=ampel.label;
+    var bgColor=ampel.bg;
+    return '<div>'
+      +'<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px">'
+      +'<div><span style="font-size:12px;font-weight:600;color:var(--n5);margin-right:5px">RANG '+escapeHtml(String(goal.rank||'—'))+'</span><span style="font-size:12px;font-weight:500;color:var(--n8)">'+escapeHtml(goal.label||'Ziel')+'</span>'
+      +(goal.target_value_text?'<div data-goal-value="1" style="font-size:12px;color:var(--n5);margin-top:1px">'+escapeHtml(goal.target_value_text)+'</div>':'')+'</div>'
+      +'<div style="display:flex;align-items:center;gap:7px"><span style="font-size:12px;font-weight:700;color:'+tone+'" title="'+escapeHtml(GOAL_SUCCESS_PROBABILITY_TOOLTIP+(goalSuccessIsEstimate(goal)?(' \u2013 '+GOAL_SUCCESS_ESTIMATE_HINT):''))+'">'+(success==null?'\u2014':fmtProbPct(success))+(goalSuccessIsEstimate(goal)?'*':'')+'</span>'
+      +'<span style="font-size:12px;color:'+tone+';background:'+bgColor+';border-radius:999px;padding:2px 7px">'+escapeHtml(statusLabel)+'</span>'
+      +'</div></div>'
+      +'<div style="position:relative;height:6px;background:var(--bg2);border-radius:999px;margin-bottom:2px">'
+      +'<div style="position:absolute;left:0;top:0;height:100%;width:'+score+'%;background:'+tone+';border-radius:999px;transition:width 0.4s"></div>'
+      +'</div></div>';
+  }).join('');}
 function renderSrApiSummary(risk,allocation,recommendation,cashflow,triggers){
   var activeAllocation=allocation||strategyState.allocation||null;
   var activeRisk=riskAssessmentReadyForStrategy(risk,getActiveMandateId())?risk:currentPersistedRiskForMandate(getActiveMandateId());
@@ -11479,25 +11493,7 @@ if(cashflow&&cashflow.recurring_net_rappen!=null)goalSubParts.push('Laufend '+fo
     }).join('');
   }
   var goals=document.getElementById('sr-goal-priority-list');
-  if(goals){
-    goals.innerHTML=scoredGoals.slice(0,4).map(function(goal){
-      var success=goalSuccessPct(goal);
-      var ampel=goalStatusView(goal);
-      var score=success==null?0:success;
-      var tone=ampel.tone;
-      var statusLabel=ampel.label;
-      var bgColor=ampel.bg;
-      return '<div>'
-        +'<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px">'
-        +'<div><span style="font-size:12px;font-weight:600;color:var(--n5);margin-right:5px">RANG '+escapeHtml(String(goal.rank||'—'))+'</span><span style="font-size:12px;font-weight:500;color:var(--n8)">'+escapeHtml(goal.label||'Ziel')+'</span></div>'
-        +'<div style="display:flex;align-items:center;gap:7px"><span style="font-size:12px;font-weight:700;color:'+tone+'" title="'+escapeHtml(GOAL_SUCCESS_PROBABILITY_TOOLTIP+(goalSuccessIsEstimate(goal)?(' \u2013 '+GOAL_SUCCESS_ESTIMATE_HINT):''))+'">'+(success==null?'\u2014':fmtProbPct(success))+(goalSuccessIsEstimate(goal)?'*':'')+'</span>'
-        +'<span style="font-size:12px;color:'+tone+';background:'+bgColor+';border-radius:999px;padding:2px 7px">'+escapeHtml(statusLabel)+'</span>'
-        +'</div></div>'
-        +'<div style="position:relative;height:6px;background:var(--bg2);border-radius:999px;margin-bottom:2px">'
-        +'<div style="position:absolute;left:0;top:0;height:100%;width:'+score+'%;background:'+tone+';border-radius:999px;transition:width 0.4s"></div>'
-        +'</div></div>';
-    }).join('');
-  }
+  if(goals)goals.innerHTML=srGoalPriorityListHtml(scoredGoals);
   var _nextReviewTrigger=(Array.isArray(triggers)?triggers:[]).filter(function(trigger){
     return String(trigger.trigger_type||'')==='Zeit' && String(trigger.status||'')!=='Erledigt';
   }).sort(function(a,b){

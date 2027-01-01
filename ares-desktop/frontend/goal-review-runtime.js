@@ -1449,26 +1449,7 @@ var _renderStrategySummaryGoalTiming=renderStrategySummary;
 renderStrategySummary=function(){
   _renderStrategySummaryGoalTiming();
   var allocation=strategyState.allocation;
-  var goals=document.getElementById('sr-goal-priority-list');
-  if(goals&&allocation){
-    goals.innerHTML=(allocation.goal_analysis||[]).slice(0,4).map(function(goal){
-      var success=goalSuccessPct(goal);
-      var ampel=goalStatusView(goal);
-      var score=success==null?0:success;
-      var tone=ampel.tone;
-      var statusLabel=ampel.label;
-      var bgColor=ampel.bg;
-      return '<div>'
-        +'<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px">'
-        +'<div><span style="font-size:12px;font-weight:600;color:var(--n5);margin-right:5px">RANG '+escapeHtml(String(goal.rank||'—'))+'</span><span style="font-size:12px;font-weight:500;color:var(--n8)">'+escapeHtml(goal.label||'Ziel')+'</span></div>'
-        +'<div style="display:flex;align-items:center;gap:7px"><span style="font-size:12px;font-weight:700;color:'+tone+'" title="'+escapeHtml(GOAL_SUCCESS_PROBABILITY_TOOLTIP+(goalSuccessIsEstimate(goal)?(' \u2013 '+GOAL_SUCCESS_ESTIMATE_HINT):''))+'">'+(success==null?'\u2014':fmtProbPct(success))+(goalSuccessIsEstimate(goal)?'*':'')+'</span>'
-        +'<span style="font-size:12px;color:'+tone+';background:'+bgColor+';border-radius:999px;padding:2px 7px">'+escapeHtml(statusLabel)+'</span>'
-        +'</div></div>'
-        +'<div style="position:relative;height:6px;background:var(--bg2);border-radius:999px;margin-bottom:2px">'
-        +'<div style="position:absolute;left:0;top:0;height:100%;width:'+score+'%;background:'+tone+';border-radius:999px;transition:width 0.4s"></div>'
-        +'</div></div>';
-    }).join('');
-  }
+  // Zielliste: renderStrategySummary selbst (srGoalPriorityListHtml, eine Vorlage).
   // Update allocation bars with asset class colors
   var srBars=document.getElementById('sr-allocation-bars');
   if(srBars&&allocation){

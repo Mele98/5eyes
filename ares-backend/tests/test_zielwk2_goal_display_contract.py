@@ -144,7 +144,9 @@ def test_app_payload_rows_carry_the_same_legend():
 
 
 def test_frontend_has_no_second_threshold_set():
-    html = (FRONTEND / "ares.html").read_text(encoding="utf-8")
+    from tests.monolith_source import read_monolith_bundle
+
+    html = read_monolith_bundle()
     js = "".join((FRONTEND / name).read_text(encoding="utf-8")
                  for name in ("ares-main-09.js", "ares-main-12.js", "goal-analysis-integrity.js", "p5c-ui.js"))
     for text in (html, js):
@@ -167,6 +169,50 @@ def test_frontends_read_value_text_and_span_marks_from_payload():
     assert "payment_span_mark" in classification and "time_axis[0]" not in classification
     assert "goal.target_value_text" in main12
     assert "formatRappen(goal.target_amount_rappen||0,mandateCurrency())+'</span></div>'" not in main12
+
+
+def test_app_strategy_goal_list_shows_the_server_value_text_after_every_writer():
+    """CIO 7 (G5-Befund 01.01.): die Strategie-Zielliste hatte drei Schreiber; der mit
+    dem Zielwert (renderStrategySummary) wurde vom Wrapper in goal-review-runtime.js
+    stets ueberschrieben -- in der App stand nie ein Zielwert. Jetzt EINE Vorlage
+    (srGoalPriorityListHtml); der echte Wrapper laeuft hier nach dem Monolithen."""
+    import json as _json
+    import shutil
+    import subprocess
+
+    from tests.livetest_monolith_js import FAKE_DOM, extract_function, html
+    from tests.monolith_source import FRONTEND_DIR, rounding_module_source
+
+    if shutil.which("node") is None:
+        pytest.skip("node not available")
+    src = html()
+    runtime = (FRONTEND_DIR / "goal-review-runtime.js").read_text(encoding="utf-8")
+    assert src.count("getElementById('sr-goal-priority-list')") == 2  # renderStrategySummary, renderSrApiSummary
+    assert "sr-goal-priority-list" not in runtime
+    main = "\n".join(extract_function(src, n) for n in ("srGoalPriorityListHtml", "renderStrategySummary"))
+    rows = [{"rank": 1, "label": "Ferienhaus", "target_value_text": "CHF 584'609 heute \u00b7 CHF 600'000 f\u00e4llig"},
+            {"rank": 4, "label": "Mindestrendite", "target_value_text": "4.50 % p.a."}]
+    script = (
+        rounding_module_source() + FAKE_DOM +
+        "document.addEventListener=function(){};var cm=function(){};"
+        "function goalSuccessPct(){return 60;}function goalStatusView(){return {tone:'t',label:'knapp',bg:'b'};}"
+        "function goalSuccessIsEstimate(){return false;}var GOAL_SUCCESS_PROBABILITY_TOOLTIP='',GOAL_SUCCESS_ESTIMATE_HINT='';"
+        "function fmtProbPct(v){return String(v)+' %';}function assetClassCssVar(){return 'var(--x)';}"
+        "function goalSuccessSummary(){return {scored:0};}"
+        + "".join("function %s(){return null;}" % n for n in (
+            "currentPersistedRiskForMandate", "getActiveMandateId", "simulationPayload", "strategyMedianProjectionRappen",
+            "renderSimulationHorizonInfo", "aresWealthShareText", "setGoalSuccessTile", "goalSuccessSubText",
+            "goalSuccessTileText")) + "\n"
+        + main + "\n" + runtime + "\n"
+        "var strategyState={allocation:{buckets:[],goal_analysis:" + _json.dumps(rows) + "}};"
+        "renderStrategySummary();"
+        "process.stdout.write(JSON.stringify(document.getElementById('sr-goal-priority-list').innerHTML));"
+    )
+    proc = subprocess.run(["node", "-"], input=script, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    out = _json.loads(proc.stdout)
+    assert "CHF 584'609 heute \u00b7 CHF 600'000 f\u00e4llig" in out and "4.50 % p.a." in out
+    assert out.count('data-goal-value="1"') == 2 and "RANG 4" in out and "knapp" in out
 
 
 def test_span_marks_are_the_pdf_lanes():
