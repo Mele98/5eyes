@@ -283,6 +283,23 @@ def _chf(rappen: int | float) -> str:
     return f"CHF {sign}{abs(amount):,}".replace(",", "'")
 
 
+def _chf_at_most(rappen: int) -> str:
+    """C-H333 (Grenzaussage «höchstens»): ganze Franken AUFGERUNDET -- der
+    gedruckte Wert liegt nie unter der belegten Obergrenze (12'345.01 ->
+    «höchstens CHF 12'346», kaufmaennisch gerundet waeren es 12'345)."""
+    amount = -((-int(rappen)) // 100)
+    sign = "-" if amount < 0 else ""
+    return f"CHF {sign}{abs(amount):,}".replace(",", "'")
+
+
+def _savings_rate_pct_at_most(income: int, expense: int) -> int:
+    """C-H333: Obergrenze der Sparquote in ganzen Prozent, exakt aufgerundet
+    (ganze Zahlen, kein Float): «höchstens 12 %» nie bei 12.4 %."""
+    if income > 0:
+        return -((-(int(income) - int(expense)) * 100) // int(income))
+    return -100 if expense > 0 else 0
+
+
 def _band_label_chf(band: tuple[int, int | None], suffix: str = "") -> str:
     low, high = band
     if high is None:
@@ -482,10 +499,10 @@ def assess_plausibility(
                     "check": CHECK_FREE_WEALTH,
                     "question_number": 6,
                     "declared": _band_label_chf(band),
-                    "recorded": _chf(free_wealth_upper),
+                    "recorded": _chf_at_most(free_wealth_upper),
                     "message": (
                         f"Frage 6 (frei verfügbares Vermögen): angegeben {_band_label_chf(band)}, "
-                        f"aus den erfassten Daten höchstens {_chf(free_wealth_upper)} "
+                        f"aus den erfassten Daten höchstens {_chf_at_most(free_wealth_upper)} "
                         "(liquide Positionen abzüglich Schulden und Ziele der nächsten "
                         f"{t['near_term_goal_years']} Jahre; Vorsorge und Immobilien nicht frei verfügbar)."
                     ),
@@ -546,10 +563,11 @@ def assess_plausibility(
                     "check": CHECK_SAVINGS,
                     "question_number": 7,
                     "declared": _band_label_pct(band),
-                    "recorded": f"{rate_pct:.0f} %",
+                    "recorded": f"{_savings_rate_pct_at_most(sav_income, sav_expense)} %",
                     "message": (
                         f"Frage 7 (Sparquote): angegeben {_band_label_pct(band)}, "
-                        f"aus den erfassten laufenden Cashflows höchstens {rate_pct:.0f} % "
+                        f"aus den erfassten laufenden Cashflows höchstens "
+                        f"{_savings_rate_pct_at_most(sav_income, sav_expense)} % "
                         f"(Einnahmen {_chf(sav_income)}, Ausgaben {_chf(sav_expense)} pro Monat"
                         + _savings_suffix(recorded)
                         + ")."
@@ -885,16 +903,15 @@ def strategy_reasoning_lines(result: dict | None) -> list[str]:
 
 
 def attach_to_strategy_payload(payload: dict, result: dict | None) -> dict:
-    """Haengt das Pruefergebnis an eine Strategie-Antwort (Reasoning + Feld)."""
+    """Haengt das Pruefergebnis als Datenfeld an eine Strategie-Antwort.
+
+    H9 (Owner-Vorgabe 2026-11-08): Die Angaben des Kunden zur Risikofaehigkeit
+    werden respektiert; die Plausibilitaet verantwortet der Berater. Die
+    Pruefung bleibt intern (Feld, Evidenz-Snapshot, Audit), erscheint aber
+    nicht mehr im Reasoning der Strategie (kundensichtbar in der Maske).
+    ``strategy_reasoning_lines`` bleibt fuer Audit/Analyse erhalten.
+    """
     payload["risk_capacity_plausibility"] = result
-    lines = strategy_reasoning_lines(result)
-    if lines:
-        reasoning = [
-            line for line in list(payload.get("reasoning") or []) if line not in lines
-        ]
-        # Zusammenfassung zuoberst (UI zeigt nur die ersten Reasoning-Punkte),
-        # Einzelbefunde am Ende.
-        payload["reasoning"] = [lines[0]] + reasoning + lines[1:]
     return payload
 
 
@@ -1080,7 +1097,7 @@ def load_recorded_financials(db, mandate, *, today: date | None = None) -> Recor
     """
     from models.wealth import Cashflow, Goal, WealthPosition
     from services.currency.fx_rates import FXRateSource
-    from services.wealth_cashflows import derive_wealth_cashflows
+    from services.wealth_cashflows import adjusted_derived_ids, derive_wealth_cashflows
     from services.wealth_position_semantics import (
         canonical_position_type,
         is_direct_real_estate_position,
@@ -1090,7 +1107,7 @@ def load_recorded_financials(db, mandate, *, today: date | None = None) -> Recor
     from services.cashflow_timeline import normalize_frequency, normalize_nature
 
     today = today or date.today()
-    fx_source = FXRateSource.from_db_for_model(db)
+    fx_source = FXRateSource.from_db_strict_for_model(db, tenant_id=getattr(mandate, "tenant_id", None))  # CCX-P3-FX N-909-01
     base_currency = str(getattr(mandate, "base_currency", "CHF") or "CHF")
 
     positions = [
@@ -1129,7 +1146,11 @@ def load_recorded_financials(db, mandate, *, today: date | None = None) -> Recor
         if int(getattr(cf, "is_active", 1) or 0) == 1
         and _included(cf)
     ]
-    cashflows = list(cashflows) + list(derive_wealth_cashflows(positions))
+    # H-299 P3: uebernommene Posten zaehlen als Zeile, nicht zusaetzlich
+    # abgeleitet (auch ausgeschlossene; cashflow_rows enthaelt sie).
+    cashflows = list(cashflows) + list(derive_wealth_cashflows(
+        positions, adjusted_ids=adjusted_derived_ids(cashflow_rows),
+    ))
     window_end_obl = _add_months(today, int(THRESHOLDS["obligation_forward_window_months"]))
     segments = _forward_segments(today, window_end_obl)
     segment_expense = [0.0] * len(segments)

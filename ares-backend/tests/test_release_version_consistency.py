@@ -136,24 +136,19 @@ def test_electron_package_version_is_valid_semver():
 # Backend/Electron Drift-Detection
 # ---------------------------------------------------------------------------
 
-def test_backend_electron_version_drift_documented():
-    """Stand 2026-06-04: Backend 1.3.0, Electron 0.4.0 = bekannte Drift.
-
-    Dieser Test ist xfail-mässig: er dokumentiert die Drift, ohne sie
-    zu erzwingen. Sobald ein Release alignt (z.B. v1.4.0), wird
-    er strict werden.
-    """
-    from config import settings
+def test_backend_and_electron_version_are_identical():
+    """K-09 (Kaeuferpruefung H-282): die frueher geduldete Drift (Backend
+    1.3.0, Electron 0.4.0) ist behoben und jetzt hart verboten. Alle weiteren
+    Versionsangaben prueft tests/test_k09_single_version_source.py."""
+    from config import Settings
     pkg_path = REPO_ROOT / "ares-desktop" / "package.json"
     pkg = json.loads(pkg_path.read_text(encoding="utf-8"))
-    backend = settings.app_version
+    backend = Settings.model_fields["app_version"].default
     electron = pkg["version"]
-    if backend != electron:
-        pytest.xfail(
-            f"Bekannte Version-Drift Backend={backend} vs Electron={electron}. "
-            f"Wird beim naechsten Berater-Release (siehe RELEASE_TAGS.md) "
-            f"aligned."
-        )
+    assert backend == electron, (
+        f"Version-Drift Backend={backend} vs Electron={electron}: "
+        "ares-desktop/package.json ist die Quelle der Wahrheit."
+    )
 
 
 def test_main_py_uses_settings_app_version():

@@ -290,6 +290,20 @@ def goal_revision_hash_part(goal: Any) -> dict[str, str]:
     }
 
 
+# H285-17c: ab dieser Snapshot-Version ist die Ziel-Bezeichnung kein Rechen-
+# Input der Strategie (reine Anzeige, wie bei Positionen und Zahlungsstroemen):
+# ein Umbenennen macht die Soll-Allokation nicht mehr veraltet. Die Engine
+# akzeptiert den v5-Pruefwert (mit Bezeichnung) bestehender Allokationen weiter.
+INPUT_SNAPSHOT_VERSION_GOAL_LABEL_FREE = "strategy_inputs_v6_goal_label_free"
+
+
+def goal_hash_items(items: Iterable[Any], snapshot_version: str | None) -> list:
+    """Kodierte Ziele fuer den Input-Hash; in v6 ohne ``label``."""
+    if snapshot_version != INPUT_SNAPSHOT_VERSION_GOAL_LABEL_FREE:
+        return list(items)
+    return [{key: value for key, value in item.items() if key != "label"} for item in items]
+
+
 def included_goals_with_revisions(db, goals: list) -> list:
     """CASHFLOW-GOAL-INCLUDE-TOGGLE-001 (nur einbezogene Ziele) +
     GOAL-REVISION-DECISION-001 (Decision am Ziel)."""
@@ -457,19 +471,19 @@ def record_goal_revision_decision(
     evidence = engine_evidence_for_goal(allocation, str(goal.id))
     if evidence is None:
         raise GoalRevisionError(
-            "Fuer dieses Ziel liegt keine Engine-Auswertung der aktuellen "
+            "Für dieses Ziel liegt keine Engine-Auswertung der aktuellen "
             "Strategie vor. Bitte die Strategie neu berechnen.",
             reason_code="evidence_missing",
         )
     if evidence.get("goal_snapshot_hash") != snapshot_hash:
         raise GoalRevisionError(
-            "Das Ziel wurde seit der letzten Strategie-Berechnung geaendert. "
+            "Das Ziel wurde seit der letzten Strategie-Berechnung geändert. "
             "Bitte die Strategie neu berechnen.",
             reason_code="evidence_stale",
         )
     if not evidence.get("revision_suggested"):
         raise GoalRevisionError(
-            "Die Engine schlaegt fuer dieses Ziel keine Einstufung als "
+            "Die Engine schlägt für dieses Ziel keine Einstufung als "
             "nachrangiges Wunschziel vor.",
             reason_code="not_suggested",
         )

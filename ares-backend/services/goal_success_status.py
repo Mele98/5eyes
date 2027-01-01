@@ -1,4 +1,10 @@
-"""GOAL-STATUS-BY-SUCCESS-001: Zielstatus aus der Erfolgswahrscheinlichkeit.
+"""GOAL-STATUS-BY-SUCCESS-001: Erfolgswahrscheinlichkeit je Ziel (Kennzahl).
+
+P5c / N-930-01 (CTO 2026-11-21): Der Zielstatus kommt NICHT mehr von hier.
+Einzige Quelle ist der M-3-Status (``core/goal_metric_contract.py``,
+``GOAL_STATUS_DISPLAY``); die Ampel 70/45 und die Statuswoerter
+``On Track``/``Pruefen``/``Gefaehrdet`` sind entfallen. Der Rest dieses
+Docstrings beschreibt die Vorgeschichte der Kennzahl.
 
 Seit #654 ist die Erfolgswahrscheinlichkeit (Anteil der simulierten
 Verlaeufe, in denen ein Ziel vollstaendig erreicht wird) die EINE
@@ -33,44 +39,102 @@ from __future__ import annotations
 import math
 from typing import Iterable, Mapping
 
-GOAL_SUCCESS_GOOD_PCT = 70
-GOAL_SUCCESS_WARN_PCT = 45
-
-GOAL_STATUS_ON_TRACK = "On Track"
-GOAL_STATUS_REVIEW = "Pruefen"
-GOAL_STATUS_AT_RISK = "Gefaehrdet"
-
-
-def goal_status_from_success_pct(success_rate_pct: int | float | None) -> str:
-    """Status nach der 70/45-Ampel der Erfolgswahrscheinlichkeit (0..100)."""
-    try:
-        pct = float(success_rate_pct or 0)
-    except (TypeError, ValueError):
-        pct = 0.0
-    if pct >= GOAL_SUCCESS_GOOD_PCT:
-        return GOAL_STATUS_ON_TRACK
-    if pct >= GOAL_SUCCESS_WARN_PCT:
-        return GOAL_STATUS_REVIEW
-    return GOAL_STATUS_AT_RISK
-
-
 SUCCESS_SOURCE_OPTIMIZER = "optimizer"
 SUCCESS_SOURCE_SIMULATION = "simulation"
 
+# H301-02 (Codex H-301, 22.12.2026): ein Ziel, dessen Faelligkeit nach dem
+# Ende der simulierten Pfade liegt, ist NICHT bewertet -- nie 100 %/Score 100/
+# Fehlbetrag 0 und nie 0 % als Ersatz. Typisierter Zustand je Zielzeile.
+GOAL_EVALUATED = "evaluated"
+GOAL_NOT_EVALUATED = "not_evaluated"
+NOT_EVALUATED_DUE_AFTER_PATH_END = "due_after_path_end"
+GOAL_METRIC_FIELDS = (
+    "success_rate_pct", "path_success_rate_pct", "funded_ratio_p50", "median_achievement_pct",
+    "pessimistic_shortfall_rappen", "projected_value_p10_rappen", "projected_value_p25_rappen",
+    "projected_value_p50_rappen", "projected_value_p90_rappen", "score",
+)
+_UNDATED_GOAL_TYPES = ("Renditeziel", "Maximierung")
+_RECURRING_GOAL_TYPES = ("Wiederkehrende_Ausgabe", "Pensionsausgabe")
 
-def canonical_success_by_goal(achievability: Iterable[Mapping] | None) -> dict[str, float]:
-    """goal_id -> priorisierte Erfolgswahrscheinlichkeit (0..1) aus der
-    Optimizer-Evidenz. Plan-Solvenz und Altbewertungen ohne Scope zaehlen
-    nicht (keine zielindividuelle Evidenz)."""
+
+def goal_due_column(goal_type, target_date, goal_horizon_years, start_year, start_date=None) -> int | None:
+    """Pfadspalte der (ersten) Faelligkeit (Spalte t = Ende Kalenderjahr
+    start_year+t-1), OHNE Begrenzung auf den Pfad; ``None`` ohne Bezug.
+    Wiederkehrende Stroeme: erste Faelligkeit (``start_date``); ein Strom, der
+    im Pfad beginnt, ist teilweise bewertet (Offenlegung im MC-Kanal)."""
+    if str(goal_type or "") in _UNDATED_GOAL_TYPES:
+        return None
+    if str(goal_type or "") in _RECURRING_GOAL_TYPES:
+        text = str(start_date or "").strip()
+        return int(text[:4]) - int(start_year) + 1 if len(text) >= 4 and text[:4].isdigit() else None
+    text = str(target_date or "").strip()
+    if len(text) >= 4 and text[:4].isdigit():
+        return int(text[:4]) - int(start_year) + 1
+    try:
+        years = int(goal_horizon_years or 0)
+    except (TypeError, ValueError):
+        return None
+    return years if years > 0 else None
+
+
+def due_after_path_end(goal_type, target_date, goal_horizon_years, start_year, path_horizon_years,
+                       start_date=None) -> bool:
+    """True, wenn die Faelligkeit hinter der letzten simulierten Spalte liegt."""
+    column = goal_due_column(goal_type, target_date, goal_horizon_years, start_year, start_date)
+    return column is not None and column > int(path_horizon_years or 0)
+
+
+def not_evaluated_note(start_year, path_horizon_years) -> str:
+    end_year = int(start_year) + int(path_horizon_years or 0) - 1
+    return f"Nicht bewertet: Fälligkeit liegt nach dem Ende der Simulation ({end_year})."
+
+
+def not_evaluated_summary(goal_id, label, years, start_year, path_horizon_years) -> dict:
+    """MC-Zielzeile ohne Messung: alle Kennzahlen ``None``, Grund typisiert."""
+    return {
+        "goal_id": goal_id, "label": label, "years": int(years),
+        **{name: None for name in GOAL_METRIC_FIELDS if name != "path_success_rate_pct"},
+        "evaluation_note": not_evaluated_note(start_year, path_horizon_years),
+        "evaluation_status": GOAL_NOT_EVALUATED,
+        "not_evaluated_reason": NOT_EVALUATED_DUE_AFTER_PATH_END,
+    }
+
+
+def summary_is_not_evaluated(summary: Mapping, goal: Mapping, monte_carlo: Mapping | None) -> bool:
+    """Gespeicherte/importierte Zielzeile: ausdruecklich nicht bewertet ODER
+    Altbestand ohne Status, dessen Faelligkeit hinter dem Pfadende liegt."""
+    status = summary.get("evaluation_status")
+    if status:
+        return status == GOAL_NOT_EVALUATED
+    mc = monte_carlo or {}
+    if mc.get("start_year") is None or mc.get("horizon_years") is None:
+        return False
+    return due_after_path_end(
+        goal.get("goal_type"), goal.get("target_date"), goal.get("horizon_years"),
+        mc["start_year"], mc["horizon_years"], goal.get("start_date"),
+    )
+
+
+def _individual_goal_rows(achievability: Iterable[Mapping] | None) -> list[Mapping]:
+    """Zielindividuelle Optimizer-Zeilen (ohne Plan-Solvenz/Altbewertungen)."""
     from services.optimizer.goal_attribution import (
         is_individual_goal_row,
         split_goal_achievability,
     )
 
     rows, _plan = split_goal_achievability(achievability or [])
+    return [row for row in rows if is_individual_goal_row(row)]
+
+
+def canonical_success_by_goal(achievability: Iterable[Mapping] | None) -> dict[str, float]:
+    """goal_id -> priorisierte Erfolgswahrscheinlichkeit (0..1) aus der
+    Optimizer-Evidenz. Plan-Solvenz und Altbewertungen ohne Scope zaehlen
+    nicht (keine zielindividuelle Evidenz)."""
     out: dict[str, float] = {}
-    for row in rows:
-        if not is_individual_goal_row(row):
+    for row in _individual_goal_rows(achievability):
+        # H301-02: "ausserhalb Horizont" ist keine Messung (die 0 der Zeile
+        # ist eine Konvention) -> keine Erfolgs-Wkt., nie 0 % als Ersatz.
+        if row.get("outside_simulation_horizon") or row.get("status") == "ausserhalb_horizont":
             continue
         goal_id = str(row.get("goal_id") or "")
         try:
@@ -79,6 +143,23 @@ def canonical_success_by_goal(achievability: Iterable[Mapping] | None) -> dict[s
             continue
         if goal_id and math.isfinite(probability):
             out[goal_id] = max(0.0, min(1.0, probability))
+    return out
+
+
+def canonical_shortfall_by_goal(achievability: Iterable[Mapping] | None) -> dict[str, dict]:
+    """H-310c (7.5): goal_id -> Fehlbetrag P25 der Optimierer-Zeile (dieselben
+    Pfade wie ``canonical_success_by_goal``). Nur Zeilen, die den Fehlbetrag
+    mitfuehren (Altbestand: kein Eintrag)."""
+    out: dict[str, dict] = {}
+    for row in _individual_goal_rows(achievability):
+        if "shortfall_p25_rappen" not in row:
+            continue
+        goal_id = str(row.get("goal_id") or "")
+        if goal_id:
+            out[goal_id] = {
+                "shortfall_p25_rappen": row.get("shortfall_p25_rappen"),
+                "shortfall_reference_rappen": row.get("shortfall_reference_rappen"),
+            }
     return out
 
 
@@ -118,16 +199,18 @@ def goal_items_weighted_success_bps(goal_analysis: Iterable[Mapping]) -> int | N
 
 
 __all__ = [
+    "GOAL_EVALUATED",
+    "GOAL_NOT_EVALUATED",
+    "NOT_EVALUATED_DUE_AFTER_PATH_END",
+    "due_after_path_end",
+    "goal_due_column",
+    "not_evaluated_summary",
+    "summary_is_not_evaluated",
     "SUCCESS_SOURCE_OPTIMIZER",
     "SUCCESS_SOURCE_SIMULATION",
+    "canonical_shortfall_by_goal",
     "canonical_success_by_goal",
     "goal_items_weighted_success_bps",
     "report_goal_weight",
     "weighted_success_probability_bps",
-    "GOAL_SUCCESS_GOOD_PCT",
-    "GOAL_SUCCESS_WARN_PCT",
-    "GOAL_STATUS_ON_TRACK",
-    "GOAL_STATUS_REVIEW",
-    "GOAL_STATUS_AT_RISK",
-    "goal_status_from_success_pct",
 ]
