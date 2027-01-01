@@ -124,6 +124,7 @@
       "frontend/side-fees.js",
       "frontend/depot-check-kennzahlen.js",
       "frontend/local-time.js",
+      "frontend/document-versions.js",
       "frontend/user-messages.js",
       "frontend/presentation-rounding.js",
       "frontend/vendor/**/*",
