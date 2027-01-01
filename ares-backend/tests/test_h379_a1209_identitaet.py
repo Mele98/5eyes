@@ -3,8 +3,9 @@
 A1209-01: Der Tagesjob speicherte eine fremde Antwort als «observed» unter dem
 angefragten Symbol (Kurs URTH <- FOREIGN-B; FX CHF=X <- URTH-Kurs 100 als
 USD/CHF). Jetzt derselbe Identitaetsweg (``identity_refusal``) im Tagesjob,
-in den Jahresrenditen, Sub-Anlageklassen und Produktkursen; ein AST-Waechter
-erfasst jeden Produktleser von ``get_eod``/``get_history``.
+in den Jahresrenditen, Sub-Anlageklassen und Produktkursen; seit A1209b auf
+der Schreibseite geprueft, der strukturelle Waechter steht in
+``test_h388_a1209b_schreibseite.py``.
 A1209-02: Das Balkensymbol war bei allen echten Anbietern das Echo der Anfrage.
 Jetzt ``Bar.symbol_source`` (``provider_response`` | ``request_echo``), aus der
 Antwort, wo die API das Symbol liefert (yfinance History-Metadaten, Twelve Data
@@ -17,8 +18,8 @@ einmal gelesenen Kopie (A1209-07), Alembic-Kopf an einem Ort.
 Stichtag fest; der Tagesjob bekommt seinen Handelstag gesetzt (keine Wanduhr).
 """
 from __future__ import annotations
+from tests.alembic_head import ALEMBIC_HEAD
 
-import ast
 import datetime
 import hashlib
 import json
@@ -212,56 +213,23 @@ def test_sub_asset_returns_refuse_a_foreign_instrument(session_factory, monkeypa
     assert not [p for p in res["processed"] if p.get("written")]
 
 
-def test_product_prices_refuse_a_foreign_instrument():
+def test_product_prices_carry_the_bar_symbol_to_the_write_side():
+    """A1209b-01: der Abrufweg prueft nicht selbst; er reicht Symbol und
+    Herkunft des Balkens weiter, die Schreibseite (``upsert_price_history``)
+    prueft (tests/test_h388_a1209b_schreibseite.py)."""
     from services.market_data.legacy_compat import fetch_latest_prices_via_aggregator
 
     resolved, failures = fetch_latest_prices_via_aggregator(
         ["UBSG.SW", "AAPL"], on_date=TRADING_DAY, aggregator=_EodAgg({"UBSG.SW": "UBSN.SW"}))
-    assert list(resolved) == ["AAPL"]
-    assert failures == {"UBSG.SW": "symbol-mismatch: angefragt UBSG.SW, geliefert 'UBSN.SW'"}
+    assert failures == {}
+    assert {k: (v["symbol"], v["symbol_source"]) for k, v in resolved.items()} == {
+        "UBSG.SW": ("UBSN.SW", "request_echo"), "AAPL": ("AAPL", "request_echo")}
 
 
 # ---------------------------------------------------------------------------
-# A1209-01: Waechter -- jeder Produktleser von Anbieterbalken prueft die Identitaet
+# A1209-01: die Abruf-Tore benutzen den einen Identitaetsweg (der strukturelle
+# Waechter ueber alle Schreiber steht in test_h388_a1209b_schreibseite.py)
 # ---------------------------------------------------------------------------
-#: Infrastruktur ohne eigenen Schreibweg fuer Kurs-/FX-/Renditezeilen: Anbieter
-#: selbst, Aggregator (Ausfallreihenfolge), Cache (gibt den Balken unveraendert
-#: weiter) und die Quervalidierung (schreibt nur ihr Vergleichsprotokoll).
-_INFRA = {"services/market_data/aggregator.py", "services/market_data/cache.py",
-          "services/market_data/validation.py"}
-_GATES = {"identity_refusal", "_fresh_series", "_fx_bars_by_date"}
-
-
-def _calls(node):
-    return {getattr(n.func, "id", getattr(n.func, "attr", None)) for n in ast.walk(node) if isinstance(n, ast.Call)}
-
-
-def test_every_product_reader_of_provider_bars_runs_the_identity_check():
-    readers = []
-    for path in sorted([*(BACKEND / "services").rglob("*.py"), *(BACKEND / "routers").rglob("*.py"),
-                        *BACKEND.glob("*.py")]):
-        rel = path.relative_to(BACKEND).as_posix()
-        if rel in _INFRA or rel.startswith("services/market_data/providers/"):
-            continue
-        tree = ast.parse(path.read_text(encoding="utf-8-sig"))
-        for fn in ast.walk(tree):
-            if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) and {"get_eod", "get_history"} & _calls(fn):
-                readers.append((rel, fn.name, fn))
-    names = {(r, n) for r, n, _ in readers}
-    # die bekannten Schreiber (Grep 31.12.2026) sind alle erfasst
-    assert {("services/market_data_daily_refresh.py", "_refresh_asset_class_prices"),
-            ("services/market_data_daily_refresh.py", "_refresh_fx_rates"),
-            ("services/market_data/annual_returns_backfill.py", "backfill_annual_returns"),
-            ("services/market_data/sub_asset_backfill.py", "backfill_sub_asset_annual_returns"),
-            ("services/market_data/legacy_compat.py", "fetch_latest_prices_via_aggregator"),
-            ("services/market_data/asset_class_price_backfill.py", "backfill_asset_class_prices"),
-            ("services/market_data/asset_class_price_backfill.py", "_backfill_fx_series"),
-            ("services/market_data/asset_class_price_backfill.py", "_confirm_price_status"),
-            ("services/market_data/asset_class_price_backfill.py", "_confirm_fx_status")} <= names, sorted(names)
-    missing = [f"{r}:{fn.lineno} {n}" for r, n, fn in readers if not (_GATES & _calls(fn))]
-    assert missing == [], f"Anbieterbalken ohne Identitaetspruefung gelesen: {missing}"
-
-
 def test_the_gates_are_the_one_identity_path():
     import inspect
 
@@ -269,7 +237,8 @@ def test_the_gates_are_the_one_identity_path():
 
     for fn in (b._fresh_series, b._fx_bars_by_date):
         assert "identity_refusal(" in inspect.getsource(fn), fn.__name__
-    assert "symbol_identity(" in inspect.getsource(b.identity_refusal)
+    assert "confirm_identity(" in inspect.getsource(b.identity_refusal)
+    assert "symbol_identity(" in inspect.getsource(b.confirm_identity)
 
 
 # ---------------------------------------------------------------------------
@@ -417,12 +386,14 @@ def test_fresh_series_requires_the_expected_symbol():
         _fresh_series("Aktien", [_ebar("URTH", "100")])  # type: ignore[call-arg]
 
 
-def test_upsert_fx_requires_evidence():
+def test_upsert_fx_requires_the_fetch_evidence():
     import inspect
 
     from services.market_data.asset_class_price_backfill import _upsert_fx
 
-    assert inspect.signature(_upsert_fx).parameters["evidence"].default is inspect.Parameter.empty
+    params = inspect.signature(_upsert_fx).parameters
+    for name in ("symbol", "symbol_source", "provider", "fetched_at"):
+        assert params[name].default is inspect.Parameter.empty, name
 
 
 # ---------------------------------------------------------------------------
@@ -501,7 +472,9 @@ def _deviation(s, **over):
 
 
 @pytest.mark.parametrize("message", ["NOT NULL constraint failed: market_observation_evidence.source",
-                                     "CHECK constraint failed: ck_moe_outcome"])
+                                     "CHECK constraint failed: ck_moe_outcome",
+                                     "UNIQUE constraint failed: market_observation_evidence.id",
+                                     'duplicate key value violates unique constraint "market_observation_evidence_pkey"'])
 def test_other_integrity_errors_of_a_deviation_are_not_swallowed(session_factory, monkeypatch, message):
     """Nur der Unique-Index ist ein Duplikat; NOT NULL oder CHECK beim
     Speichern einer Abweichung bleibt ein Fehler (kein stilles Verwerfen)."""
@@ -631,10 +604,9 @@ def test_alembic_head_is_pinned_in_one_place():
 
     from alembic.script import ScriptDirectory
 
-    from tests.alembic_head import ALEMBIC_HEAD
     from tests.h10_support import alembic_cfg
 
-    assert ScriptDirectory.from_config(alembic_cfg("sqlite://")).get_heads() == [ALEMBIC_HEAD]
+    assert ScriptDirectory.from_config(alembic_cfg("sqlite://")).get_heads() == [ALEMBIC_HEAD]  # Kopf und Kette: tests/alembic_head.py
     literal = re.compile(r"""(get_heads\(\)|heads)\s*==\s*\[\s*["'][0-9a-f]{12}["']\s*\]""")
     offenders = [p.name for p in (BACKEND / "tests").glob("*.py")
                  if literal.search(p.read_text(encoding="utf-8-sig"))]
@@ -642,4 +614,8 @@ def test_alembic_head_is_pinned_in_one_place():
     users = [p.name for p in (BACKEND / "tests").glob("test_*.py")
              if "ALEMBIC_HEAD" in p.read_text(encoding="utf-8-sig")]
     assert len(users) >= 18, users
+    # A1209b-04: dieselbe Zeilenform wie #1205 -- Import auf Modulebene, nie funktionslokal
+    local = [p.name for p in (BACKEND / "tests").glob("test_*.py")
+             if re.search(r"^\s+from tests\.alembic_head import", p.read_text(encoding="utf-8-sig"), re.M)]
+    assert local == [], local
     json.dumps(users)

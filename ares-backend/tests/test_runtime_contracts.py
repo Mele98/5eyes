@@ -27,7 +27,8 @@ from models.review import AuditLog, AdvisoryLog, PriceHistory, Product, Recommen
 from models.users import AdviserRegistration, User
 from models.wealth import Cashflow, Goal, PlanningAssumption, WealthPosition
 from routers.allocation import create_target_allocation, get_current_allocation_payload, update_cma
-from price_updater import fetch_latest_price, refresh_all_prices, summarize_price_quality
+from price_updater import fetch_latest_prices_batch, refresh_all_prices, summarize_price_quality
+from tests.market_data_fake_support import fake_symbol_fetch
 from routers.auth import get_adviser_registration
 from routers.clients import cashflow_summary
 from routers.profiling import create_risk_assessment, get_current_risk_assessment, override_risk_assessment
@@ -1178,7 +1179,8 @@ def test_default_products_have_runtime_market_profiles(session_factory, advisor_
         ensure_default_products(session)
         products = {product.product_name: product for product in session.query(Product).all()}
         quality = summarize_price_quality(session)
-        cash_price = fetch_latest_price(products["Kontoguthaben CHF"])
+        cash = products["Kontoguthaben CHF"]
+        cash_price = fetch_latest_prices_batch([cash])[0][cash.id]
 
     assert quality["mapping_gap_count"] == 0
     assert quality["direct_lookup_products_count"] >= 2
@@ -1190,7 +1192,6 @@ def test_default_products_have_runtime_market_profiles(session_factory, advisor_
 
 
 def test_refresh_all_prices_batches_external_and_synthetic_profiles(session_factory, monkeypatch):
-    import pandas as pd
     import price_updater as price_updater_module
 
     with session_factory() as session:
@@ -1224,14 +1225,9 @@ def test_refresh_all_prices_batches_external_and_synthetic_profiles(session_fact
         )
         session.commit()
 
-        def fake_download(**kwargs):
-            assert kwargs["tickers"] == "XLE"
-            index = pd.DatetimeIndex([pd.Timestamp("2026-03-28")])
-            columns = pd.MultiIndex.from_tuples([("XLE", "Close")])
-            return pd.DataFrame([[91.23]], index=index, columns=columns)
-
-        fake_yf = type("FakeYF", (), {"download": staticmethod(fake_download)})
-        monkeypatch.setattr(price_updater_module, "yf", fake_yf)
+        fake, _calls = fake_symbol_fetch({"yfinance": ({"XLE": ("2026-03-28", 9123, "yfinance")}, {})})
+        monkeypatch.setattr(price_updater_module, "PRICE_SOURCE", "yfinance")
+        monkeypatch.setattr(price_updater_module, "_fetch_symbol_points", fake)
 
         summary = refresh_all_prices(session)
         prices = session.query(PriceHistory).order_by(PriceHistory.product_id.asc()).all()
@@ -1244,7 +1240,6 @@ def test_refresh_all_prices_batches_external_and_synthetic_profiles(session_fact
 
 
 def test_refresh_all_prices_reuses_existing_fresh_price_when_provider_fails(session_factory, monkeypatch):
-    import pandas as pd
     import price_updater as price_updater_module
 
     with session_factory() as session:
@@ -1275,12 +1270,11 @@ def test_refresh_all_prices_reuses_existing_fresh_price_when_provider_fails(sess
         )
         session.commit()
 
-        def fake_download(**kwargs):
-            return pd.DataFrame()
-
-        fake_yf = type("FakeYF", (), {"download": staticmethod(fake_download)})
-        monkeypatch.setattr(price_updater_module, "yf", fake_yf)
-        monkeypatch.setattr(price_updater_module, "fetch_stooq_price", lambda symbol, *, currency=None: (_ for _ in ()).throw(ValueError("no fallback")))
+        fake, _calls = fake_symbol_fetch({"yfinance": ({}, {"*": "keine Daten"}),
+                                          "stooq": ({}, {"*": "no fallback"})})
+        monkeypatch.setattr(price_updater_module, "PRICE_SOURCE", "yfinance")
+        monkeypatch.setattr(price_updater_module, "FALLBACK_PRICE_SOURCE", "stooq")
+        monkeypatch.setattr(price_updater_module, "_fetch_symbol_points", fake)
 
         summary = refresh_all_prices(session)
         prices = session.query(PriceHistory).filter(PriceHistory.product_id == "prod-reuse").all()
@@ -1293,7 +1287,6 @@ def test_refresh_all_prices_reuses_existing_fresh_price_when_provider_fails(sess
 
 
 def test_refresh_all_prices_uses_stooq_fallback_for_external_profiles(session_factory, monkeypatch):
-    import pandas as pd
     import price_updater as price_updater_module
 
     with session_factory() as session:
@@ -1313,21 +1306,11 @@ def test_refresh_all_prices_uses_stooq_fallback_for_external_profiles(session_fa
         )
         session.commit()
 
-        def fake_download(**kwargs):
-            return pd.DataFrame()
-
-        def fake_stooq(symbol, *, currency=None):
-            assert symbol == "XLE"
-            return price_updater_module.PricePoint(
-                price_date="2026-03-27",
-                price_rappen=6256,
-                currency=(currency or "USD"),
-                source="stooq",
-            )
-
-        fake_yf = type("FakeYF", (), {"download": staticmethod(fake_download)})
-        monkeypatch.setattr(price_updater_module, "yf", fake_yf)
-        monkeypatch.setattr(price_updater_module, "fetch_stooq_price", fake_stooq)
+        fake, calls = fake_symbol_fetch({"yfinance": ({}, {"*": "keine Daten"}),
+                                         "stooq": ({"*": ("2026-03-27", 6256, "stooq")}, {})})
+        monkeypatch.setattr(price_updater_module, "PRICE_SOURCE", "yfinance")
+        monkeypatch.setattr(price_updater_module, "FALLBACK_PRICE_SOURCE", "stooq")
+        monkeypatch.setattr(price_updater_module, "_fetch_symbol_points", fake)
 
         summary = refresh_all_prices(session)
         price = session.query(PriceHistory).filter(PriceHistory.product_id == "prod-stooq").one()
@@ -1337,6 +1320,34 @@ def test_refresh_all_prices_uses_stooq_fallback_for_external_profiles(session_fa
     assert summary["inserted"] == 1
     assert price.source == "stooq"
     assert price.price_rappen == 6256
+    assert [provider for provider, _symbols in calls] == ["yfinance", "stooq"]
+    assert calls[1][1][0].upper().startswith("XLE")  # Proxy des Produkts beim Ersatzanbieter
+    assert (price.symbol, price.symbol_source) == (calls[1][1][0], "request_echo")
+
+
+def _stooq_chain(monkeypatch, throttle):
+    """Stooq ueber den einen Abrufweg (``legacy_compat``); Anbieter und Pause
+    gedoubelt, nie echt geschlafen."""
+    from decimal import Decimal
+
+    import services.market_data.factory as factory
+    import services.market_data.legacy_compat as legacy_compat
+    from services.market_data.base import Bar
+
+    import price_updater as price_updater_module
+
+    sleep_calls: list[float] = []
+    monkeypatch.setattr(legacy_compat.time, "sleep", lambda s: sleep_calls.append(s))
+    monkeypatch.setattr(price_updater_module.settings, "stooq_batch_throttle_seconds", throttle, raising=False)
+
+    class Stooq:
+        def get_eod(self, symbol, day):
+            return Bar(date=date(2026, 3, 27), open=Decimal("10"), high=Decimal("10"), low=Decimal("10"),
+                       close=Decimal("10"), adjusted_close=None, volume=None, currency="USD", source="stooq",
+                       symbol=symbol, symbol_source="request_echo")
+
+    monkeypatch.setattr(factory, "build_provider_aggregator", lambda name: Stooq())
+    return price_updater_module, sleep_calls
 
 
 def test_stooq_batch_fetch_throttles_between_requests_not_before_first(monkeypatch):
@@ -1344,23 +1355,9 @@ def test_stooq_batch_fetch_throttles_between_requests_not_before_first(monkeypat
     eine ungebremste Serie von HTTP-GETs ab -- am staerksten genau dann, wenn
     der PRIMARY-Provider bereits ausfaellt und ALLE Symbole hier landen.
     Diese Pruefung darf NIE real schlafen (time.sleep gemockt)."""
-    import price_updater as price_updater_module
+    price_updater_module, sleep_calls = _stooq_chain(monkeypatch, 0.3)
 
-    sleep_calls: list[float] = []
-    monkeypatch.setattr(price_updater_module.time, "sleep", lambda s: sleep_calls.append(s))
-    monkeypatch.setattr(price_updater_module.settings, "stooq_batch_throttle_seconds", 0.3, raising=False)
-
-    def fake_stooq(symbol, *, currency=None):
-        return price_updater_module.PricePoint(
-            price_date="2026-03-27", price_rappen=1000, currency="USD", source="stooq",
-        )
-
-    monkeypatch.setattr(price_updater_module, "fetch_stooq_price", fake_stooq)
-
-    symbols = ["AAA", "BBB", "CCC"]
-    resolved, failures = price_updater_module._fetch_stooq_symbol_points(
-        symbols, product_by_symbol={},
-    )
+    resolved, failures = price_updater_module._fetch_symbol_points(["AAA", "BBB", "CCC"], provider="stooq")
 
     assert len(resolved) == 3
     assert failures == {}
@@ -1369,20 +1366,9 @@ def test_stooq_batch_fetch_throttles_between_requests_not_before_first(monkeypat
 
 
 def test_stooq_batch_fetch_throttle_disabled_when_zero(monkeypatch):
-    import price_updater as price_updater_module
+    price_updater_module, sleep_calls = _stooq_chain(monkeypatch, 0.0)
 
-    sleep_calls: list[float] = []
-    monkeypatch.setattr(price_updater_module.time, "sleep", lambda s: sleep_calls.append(s))
-    monkeypatch.setattr(price_updater_module.settings, "stooq_batch_throttle_seconds", 0.0, raising=False)
-
-    def fake_stooq(symbol, *, currency=None):
-        return price_updater_module.PricePoint(
-            price_date="2026-03-27", price_rappen=1000, currency="USD", source="stooq",
-        )
-
-    monkeypatch.setattr(price_updater_module, "fetch_stooq_price", fake_stooq)
-
-    price_updater_module._fetch_stooq_symbol_points(["AAA", "BBB"], product_by_symbol={})
+    price_updater_module._fetch_symbol_points(["AAA", "BBB"], provider="stooq")
     assert sleep_calls == []
 
 

@@ -9,6 +9,7 @@ Postgres-CHECK (Alembic f3c8a1d6b2e4, fail-closed bei Altwerten), Classic-
 Auswahlliste (conflict-mitigation.js). Audit-Log nur Kategorie bzw. Hinweis.
 """
 from __future__ import annotations
+from tests.alembic_head import ALEMBIC_HEAD
 
 import ast
 import re
@@ -161,8 +162,7 @@ def test_alembic_head_is_linear_and_fails_closed_on_legacy_free_text(tmp_path):
 
     url = f"sqlite:///{tmp_path / 'l2d.db'}"
     script = ScriptDirectory.from_config(alembic_cfg(url))
-    from tests.alembic_head import ALEMBIC_HEAD
-    assert script.get_heads() == [ALEMBIC_HEAD]
+    assert script.get_heads() == [ALEMBIC_HEAD]  # Kopf und Kette: tests/alembic_head.py
     assert script.get_revision("f3c8a1d6b2e4").down_revision == "e2b7c4d9a1f3"
     command.upgrade(alembic_cfg(url), "e2b7c4d9a1f3")
     engine = create_engine(url)

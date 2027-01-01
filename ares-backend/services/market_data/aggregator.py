@@ -29,7 +29,14 @@ from datetime import date as Date
 from types import MappingProxyType
 from typing import Any, Iterable, Mapping
 
-from .base import SYMBOL_SOURCE_PROVIDER_RESPONSE, SYMBOL_SOURCE_REQUEST_ECHO, Bar, MarketDataProvider, ProductInfo
+from .base import (
+    SYMBOL_SOURCE_PROVIDER_RESPONSE,
+    SYMBOL_SOURCE_REQUEST_ECHO,
+    SYMBOL_SOURCES,
+    Bar,
+    MarketDataProvider,
+    ProductInfo,
+)
 from .exceptions import (
     AuthoritativeSymbolNotFound,
     MarketDataError,
@@ -49,10 +56,15 @@ AUTHORITATIVE_PROVIDER_UNAVAILABLE = "AUTHORITATIVE_PROVIDER_UNAVAILABLE"
 AUTHORITATIVE_PROVIDER_RATE_LIMITED = "AUTHORITATIVE_PROVIDER_RATE_LIMITED"
 
 
-# --- A1209-01: der EINE Identitaetsweg fuer gelieferte Balken ---------------
-# Hier, beim Aggregator, weil jeder Schreiber von Anbieterbalken (Backfill,
-# Tagesjob, Jahresrenditen, Sub-Anlageklassen, Produktkurse) ihn ohnehin
-# importiert; ``asset_class_price_backfill`` exportiert die Namen weiter.
+# --- A1209-01 / A1209b-01: der EINE Identitaetsweg fuer Anbieterkurse -------
+# Hier, beim Aggregator, weil jeder Schreiber von Anbieterkursen ihn ohnehin
+# importiert. Die Regel steht genau einmal (``symbol_identity``); geprueft
+# wird sie auf der Schreibseite (``confirm_identity``): jede Schreibfunktion
+# fuer Anbieterkurse (``price_updater.upsert_price_history``,
+# ``asset_class_price_backfill._upsert_price``/``_upsert_fx``) verlangt Symbol
+# und Symbolherkunft des Kurses und ruft sie auf. ``identity_refusal`` ist
+# dieselbe Pruefung fuer einen ganzen Abruf (alles oder nichts, vor jeder
+# Aenderung); ``asset_class_price_backfill`` exportiert die Namen weiter.
 
 #: C-H357-02 (h357a): explizit belegte Alias-Abbildungen, angefragtes
 #: kanonisches Symbol -> vom Anbieter zurueckgemeldetes Symbol. Versioniert;
@@ -60,6 +72,13 @@ AUTHORITATIVE_PROVIDER_RATE_LIMITED = "AUTHORITATIVE_PROVIDER_RATE_LIMITED"
 #: das angefragte Symbol unveraendert zurueck, die Liste ist deshalb leer.
 SYMBOL_ALIAS_VERSION = "symbol-alias.v1:empty"
 SYMBOL_ALIASES: Mapping[str, frozenset[str]] = MappingProxyType({})
+
+#: A1209-01: Grund einer Identitaetsablehnung (``symbol_mismatch``).
+SYMBOL_MISMATCH_REASON = (
+    "Quelle und Symbol der Kurszeilen widersprechen sich; eine Reihe stammt aus genau einem "
+    "Instrument. Nichts geschrieben."
+)
+
 
 def symbol_identity(expected: str | None, returned, aliases: Mapping[str, frozenset[str]] | None = None) -> bool:
     """C-H357-02: traegt der Balken das angefragte Symbol? Exakt gleich
@@ -79,27 +98,46 @@ def bar_symbol_source(bar) -> str:
     return SYMBOL_SOURCE_PROVIDER_RESPONSE if value == SYMBOL_SOURCE_PROVIDER_RESPONSE else SYMBOL_SOURCE_REQUEST_ECHO
 
 
+class SymbolIdentityRefused(ValueError):
+    """A1209b-01: typisierte Sperre der Schreibseite -- der Kurs traegt nicht
+    das angefragte Symbol (oder keine belegte Symbolherkunft). Nichts
+    geschrieben. ``refusal`` wie ``identity_refusal``."""
+
+    cause = "symbol_mismatch"
+
+    def __init__(self, refusal: Mapping) -> None:
+        self.refusal = dict(refusal)
+        super().__init__(
+            f"{SYMBOL_MISMATCH_REASON} Angefragt {self.refusal.get('expected')!r}, "
+            f"geliefert {self.refusal.get('returned')!r}."
+        )
+
+
+def confirm_identity(expected_symbol: str | None, returned_symbol, symbol_source, *, day=None) -> str:
+    """A1209b-01: DIE Identitaetspruefung der Schreibseite. Liefert die
+    Symbolherkunft (``provider_response`` oder ``request_echo``), wenn der
+    Kurs das angefragte Symbol traegt (``symbol_identity``) und seine
+    Herkunft angegeben ist; sonst ``SymbolIdentityRefused``."""
+    source = symbol_source if symbol_source in SYMBOL_SOURCES else None
+    if source is None or not symbol_identity(expected_symbol, returned_symbol):
+        raise SymbolIdentityRefused({
+            "cause": SymbolIdentityRefused.cause, "expected": expected_symbol, "returned": returned_symbol,
+            "symbol_source": source, "date": day.isoformat() if hasattr(day, "isoformat") else day,
+        })
+    return source
+
+
 def identity_refusal(expected_symbol: str, bars) -> dict | None:
-    """C-H357-02 / A1209-01: der EINE Identitaetsweg fuer jeden Schreiber von
-    Anbieterbalken (Backfill, Verlaengern, Nachlauf, Tagesjob, Jahresrenditen,
-    Produktkurse). Traegt jeder Balken das angefragte Symbol
-    (``symbol_identity``)? Sonst die Ablehnung ``symbol_mismatch`` mit dem
-    ersten fremden Balken -- vor jeder Aenderung, fuer den ganzen Abruf."""
+    """C-H357-02 / A1209-01: ``confirm_identity`` fuer jeden Balken eines
+    Abrufs -- die Ablehnung ``symbol_mismatch`` mit dem ersten fremden Balken,
+    vor jeder Aenderung, fuer den ganzen Abruf (alles oder nichts)."""
     for bar in bars or ():
-        returned = getattr(bar, "symbol", None)
-        if not symbol_identity(expected_symbol, returned):
-            day = getattr(bar, "date", None)
-            return {"cause": "symbol_mismatch", "expected": expected_symbol, "returned": returned,
-                    "symbol_source": bar_symbol_source(bar),
-                    "date": day.isoformat() if hasattr(day, "isoformat") else None}
+        try:
+            confirm_identity(expected_symbol, getattr(bar, "symbol", None), bar_symbol_source(bar),
+                             day=getattr(bar, "date", None))
+        except SymbolIdentityRefused as exc:
+            return exc.refusal
     return None
-
-
-#: A1209-01: Grund einer Identitaetsablehnung (``symbol_mismatch``).
-SYMBOL_MISMATCH_REASON = (
-    "Quelle und Symbol der Kurszeilen widersprechen sich; eine Reihe stammt aus genau einem "
-    "Instrument. Nichts geschrieben."
-)
 
 
 def identity_error(scope: Mapping, refusal: Mapping) -> dict:
@@ -107,6 +145,7 @@ def identity_error(scope: Mapping, refusal: Mapping) -> dict:
     Grund und Einzelheiten der Ablehnung; nichts geschrieben."""
     return {**scope, "cause": refusal["cause"], "reason": SYMBOL_MISMATCH_REASON,
             "detail": {k: v for k, v in refusal.items() if k != "cause"}}
+
 
 def _is_authoritative(provider: MarketDataProvider) -> bool:
     return bool(getattr(provider, "authoritative", False))

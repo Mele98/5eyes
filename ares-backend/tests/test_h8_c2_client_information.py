@@ -7,6 +7,7 @@ Finalisierung/Vertragsunterzeichnung. An der Basis r5/h3-monolith-extract @
 26061b77 rot: weder Tabellen noch Endpunkte noch Gate existieren.
 """
 from __future__ import annotations
+from tests.alembic_head import ALEMBIC_HEAD
 
 import sys
 from pathlib import Path
@@ -355,8 +356,7 @@ def test_single_alembic_head_is_h8_revision():
     # K1 (Property-Gate): 63332bb56098 haengt an b3f1c9d2e4a7 (Integration H12+K1).
     # H-179 L2/L3: c7e1a9d3f5b2 (Vertragsschicht) haengt an 74e3e973ea09 (CCX-P5b).
     # CCX-P5 (Platz CCX_P5_REV): c2546c196134 haengt an 63332bb56098.
-    from tests.alembic_head import ALEMBIC_HEAD
-    assert heads == [ALEMBIC_HEAD]
+    assert heads == [ALEMBIC_HEAD]  # Kopf und Kette: tests/alembic_head.py
     chain = [
         ("a9d4c7e2f5b8", "f2a6c9e4b8d1"),  # h357a: Nachmessung hinter #1184
         ("f2a6c9e4b8d1", "e8f1c5a9d3b6"),  # int4d: #1184 hinter #1176

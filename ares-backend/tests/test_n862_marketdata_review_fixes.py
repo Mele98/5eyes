@@ -27,6 +27,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 import price_updater
+from tests.market_data_fake_support import fake_symbol_fetch
 import routers.review as review_router
 from database import Base
 from models.review import Product
@@ -236,13 +237,9 @@ def _product(pid: str, symbol: str) -> Product:
 
 @pytest.fixture()
 def stooq_calls(monkeypatch):
-    calls: list[list[str]] = []
-
-    def fake_stooq(symbols, product_by_symbol=None):
-        calls.append(list(symbols))
-        return {s: (Date.today().isoformat(), 1234500, "stooq") for s in symbols}, {}
-
-    monkeypatch.setattr(price_updater, "_fetch_stooq_symbol_points", fake_stooq)
+    fake, calls = fake_symbol_fetch({"stooq": ({"*": (Date.today().isoformat(), 1234500, "stooq")}, {})},
+                                    real=price_updater._fetch_symbol_points)
+    monkeypatch.setattr(price_updater, "_fetch_symbol_points", fake)
     monkeypatch.setattr(price_updater, "PRICE_SOURCE", "aggregator")
     monkeypatch.setattr(price_updater, "FALLBACK_PRICE_SOURCE", "stooq")
     return calls
@@ -254,7 +251,7 @@ def test_aggregator_primary_with_bloomberg_does_not_fall_back_to_stooq(monkeypat
     monkeypatch.setattr(
         price_updater,
         "fetch_latest_prices_via_aggregator",
-        lambda symbols: legacy_compat.fetch_latest_prices_via_aggregator(symbols, aggregator=agg),
+        lambda symbols, **kw: legacy_compat.fetch_latest_prices_via_aggregator(symbols, aggregator=agg, **kw),
     )
     points, failures = price_updater.fetch_latest_prices_batch([_product("p-1", "UBSG")])
     assert points == {}
@@ -268,7 +265,7 @@ def test_aggregator_primary_with_authoritative_symbol_not_found_does_not_fall_ba
     monkeypatch.setattr(
         price_updater,
         "fetch_latest_prices_via_aggregator",
-        lambda symbols: legacy_compat.fetch_latest_prices_via_aggregator(symbols, aggregator=agg),
+        lambda symbols, **kw: legacy_compat.fetch_latest_prices_via_aggregator(symbols, aggregator=agg, **kw),
     )
     points, failures = price_updater.fetch_latest_prices_batch([_product("p-1", "UBSG")])
     assert points == {} and stooq_calls == []
@@ -293,7 +290,7 @@ def test_aggregator_primary_free_chain_still_falls_back(monkeypatch, stooq_calls
     monkeypatch.setattr(
         price_updater,
         "fetch_latest_prices_via_aggregator",
-        lambda symbols: ({}, {s: "symbol-not-found: weg" for s in symbols}),
+        lambda symbols, **_k: ({}, {s: "symbol-not-found: weg" for s in symbols}),
     )
     points, failures = price_updater.fetch_latest_prices_batch([_product("p-1", "UBSG")])
     assert failures == {}

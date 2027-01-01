@@ -36,6 +36,8 @@ ALLOWED: dict[tuple[str, str], str] = {
         "bildet nur den aktiven Verknuepfungs-Index auf 422 ab, sonst bare raise",
     ("routers/wealth.py", "reorder_goals"):
         "bildet nur ux_goals_rank_active (is_goal_rank_unique_violation) auf 409 ab, sonst bare raise",
+    ("services/market_data/asset_class_price_backfill.py", "_record_evidence"):
+        "verwirft nur das Duplikat von uq_moe_dedupe_key (_is_dedupe_key_violation), sonst bare raise",
 }
 
 

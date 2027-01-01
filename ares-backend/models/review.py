@@ -537,6 +537,11 @@ class PriceHistory(Base):
     currency = Column(String, nullable=False, default="CHF")
     source = Column(String, nullable=False, default="yfinance")
     fetched_at = Column(String, nullable=False)
+    # A1209b-01 (h357a): bestaetigtes Symbol des Anbieterbalkens und dessen
+    # Herkunft (``provider_response`` = vom Anbieter gemeldet, ``request_echo``
+    # = Symbol der Anfrage). NULL = Altbestand bzw. synthetischer Parikurs.
+    symbol = Column(String, nullable=True)
+    symbol_source = Column(String, nullable=True)
 
     product = relationship("Product", back_populates="price_history")
 

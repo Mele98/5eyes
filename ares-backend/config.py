@@ -559,10 +559,8 @@ class Settings(BaseSettings):
     price_scheduler_timezone: str = 'Europe/Zurich'
     price_scheduler_hour: int = 6
     price_scheduler_minute: int = 0
-    price_refresh_max_attempts: int = 2
-    price_refresh_retry_delay_seconds: float = 1.0
-    # Mega-Audit (2026-08-04): der Stooq-Fallback-Batch-Loop
-    # (price_updater._fetch_stooq_symbol_points) feuerte bisher eine
+    # Mega-Audit (2026-08-04): der Stooq-Abruf im Preis-Updater
+    # (heute legacy_compat, pause_seconds) feuerte bisher eine
     # ungebremste Serie von HTTP-GETs ab -- am staerksten genau dann, wenn
     # der PRIMARY-Provider (yfinance) bereits ausfaellt und ALLE Symbole auf
     # Stooq zurueckfallen. Kleine feste Pause zwischen Requests, Default

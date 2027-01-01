@@ -35,9 +35,9 @@ if str(BACKEND_ROOT) not in sys.path:
 
 NOW = "2026-11-11T10:00:00.000Z"
 # C-890-01 Nachtrag 2: a7d3c9e1f5b2 (Ablehnungen) folgt auf f4c2e8a6d1b3.
-from tests.alembic_head import ALEMBIC_HEAD  # noqa: E402
+from tests.alembic_head import ALEMBIC_HEAD
 
-HEAD = ALEMBIC_HEAD  # Migrationskopf: ein Ort (tests/alembic_head.py)
+HEAD = ALEMBIC_HEAD  # Migrationskopf und Kette: tests/alembic_head.py
 
 
 def _qi(identifier: str) -> str:

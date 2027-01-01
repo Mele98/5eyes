@@ -22,7 +22,7 @@ from models.mandates import Mandate
 from models.review import PriceHistory, Product, RecommendationPosition, RecommendationRun
 from models.snapshots import AssetClassFxHistory, AssetClassPriceHistory
 from models.users import User
-from price_updater import PricePoint
+from tests.market_data_fake_support import confirmed_point
 from services.market_data.annual_returns_backfill import DEFAULT_SYMBOL_MAP
 from services.market_data.base import Bar
 from services.market_data_daily_refresh import run_daily_market_data_refresh
@@ -196,7 +196,7 @@ def test_product_price_lands_in_price_history_and_reference_fields(monkeypatch, 
     monkeypatch.setattr(
         "price_updater.fetch_latest_prices_batch",
         lambda products: (
-            {product_id: PricePoint("2026-06-04", 12345, "CHF", "yfinance")},
+            {product_id: confirmed_point(products[0], price_date="2026-06-04", price_rappen=12345, source="yfinance")},
             {},
         ),
     )
@@ -222,7 +222,7 @@ def test_product_provider_fallback_source_is_persisted(monkeypatch, db_session):
     monkeypatch.setattr(
         "price_updater.fetch_latest_prices_batch",
         lambda products: (
-            {product_id: PricePoint("2026-06-04", 9900, "CHF", "stooq")},
+            {product_id: confirmed_point(products[0], price_date="2026-06-04", price_rappen=9900, source="stooq")},
             {},
         ),
     )
@@ -245,7 +245,7 @@ def test_max_symbols_cap_is_respected(monkeypatch, db_session):
     def fake_fetch(products):
         seen["count"] = len(products)
         return {
-            product.id: PricePoint("2026-06-04", 10000, "CHF", "mock")
+            product.id: confirmed_point(product, price_date="2026-06-04", price_rappen=10000, source="mock")
             for product in products
         }, {}
 

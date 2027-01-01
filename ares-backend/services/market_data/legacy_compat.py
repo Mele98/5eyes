@@ -1,18 +1,11 @@
 """Legacy-Compat Layer fuer den Multi-Source-Aggregator.
 
-Zweck: Drop-In-Replacement fuer services.twelvedata_client.
-fetch_twelvedata_latest_prices(). Gleiche Signatur, gleiche Output-
-Struktur, aber unter der Haube laeuft der MarketDataAggregator (P5) +
-Cache (P6) statt direkt TwelveData.
+Zweck: der EINE Abrufweg der Produktkurse (``price_updater``). Jeder
+Anbieter des Preis-Updaters (yfinance, stooq, twelvedata bzw. der ganze
+Aggregator) laeuft ueber einen MarketDataAggregator (P5) + Cache (P6) und
+damit ueber die Provider-Klassen (A1209b-01); es gibt keinen zweiten
+Abrufcode.
 
-Bestehende Aufrufer in price_updater.py koennen schrittweise migriert
-werden via:
-
-    # Alte Variante (bleibt funktional):
-    from services.twelvedata_client import fetch_twelvedata_latest_prices
-    resolved, failures = fetch_twelvedata_latest_prices(symbols)
-
-    # Neue Variante (Multi-Source):
     from services.market_data.legacy_compat import fetch_latest_prices_via_aggregator
     resolved, failures = fetch_latest_prices_via_aggregator(symbols)
 
@@ -22,6 +15,8 @@ Output-Format:
             "price_date": "2026-05-08",       # ISO
             "price_rappen": 2875,             # Close * 100 als int
             "source": "yfinance|stooq|...",
+            "symbol": "UBSG.SW",              # Symbol des Balkens (A1209b-01)
+            "symbol_source": "provider_response|request_echo",
         },
         ...
     }
@@ -30,12 +25,13 @@ Output-Format:
 from __future__ import annotations
 
 import logging
+import time
 from datetime import date as Date
 from datetime import datetime, timezone
-from decimal import Decimal
-from typing import Any
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any, Callable
 
-from .aggregator import MarketDataAggregator, identity_refusal
+from .aggregator import MarketDataAggregator, bar_symbol_source
 from .exceptions import AuthoritativeSymbolNotFound, ProviderError, RateLimitError, SymbolNotFound
 
 logger = logging.getLogger(__name__)
@@ -50,8 +46,9 @@ AGGREGATOR_CONFIGURATION_INVALID = "AGGREGATOR_CONFIGURATION_INVALID"
 
 
 def _to_rappen(amount: Decimal) -> int:
-    """Decimal-Close zu int-rappen (Close * 100, gerundet)."""
-    return int((amount * Decimal(100)).quantize(Decimal("1")))
+    """Decimal-Close zu int-rappen (Close * 100, kaufmaennisch gerundet wie
+    bisher der Standardanbieter yfinance im Preis-Updater, A1209b-01)."""
+    return int((amount * Decimal(100)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
 def fetch_latest_prices_via_aggregator(
@@ -59,17 +56,31 @@ def fetch_latest_prices_via_aggregator(
     on_date: Date | None = None,
     aggregator: MarketDataAggregator | None = None,
     cached: Any | None = None,
+    *,
+    provider: str | None = None,
+    should_stop: Callable[[], bool] | None = None,
+    stopped_message: str = "",
+    pause_seconds: float = 0.0,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
-    """Drop-in Replacement fuer fetch_twelvedata_latest_prices.
+    """Letzter Kurs je Symbol ueber den Aggregator.
 
     Args:
         symbols: Liste der Symbol-Strings (z.B. ['UBSG.SW', 'AAPL']).
         on_date: optional Datum (default heute UTC).
         aggregator: optional vorgebauter Aggregator (sonst build_default).
         cached: optional CachedAggregator (sonst direkt Aggregator).
+        provider: ohne vorgebauten Aggregator genau dieser eingebaute Anbieter
+            (``build_provider_aggregator``), sonst die konfigurierte Kette.
+        should_stop: Abbruchsignal zwischen zwei Symbolen (Zeitlimit des
+            Aufrufers, Codex H-287 B5); die restlichen Symbole erhalten
+            ``stopped_message``.
+        pause_seconds: Pause vor jedem Abruf ausser dem ersten (Drosselung
+            eines Anbieters ohne Batch-Abruf, z. B. Stooq).
 
     Returns:
-        (resolved, failures) wie bei twelvedata_client.
+        (resolved, failures). ``resolved`` traegt Symbol und Symbolherkunft
+        des Balkens; geprueft wird die Identitaet auf der Schreibseite
+        (``price_updater.upsert_price_history``, A1209b-01).
 
     Notiz: aggregator hat eingebauten Fallback (yfinance -> stooq -> ...)
     inklusive Cache, daher pro Symbol nur 1 Aufruf.
@@ -82,9 +93,9 @@ def fetch_latest_prices_via_aggregator(
     fetcher = cached if cached is not None else aggregator
     if fetcher is None:
         # Lazy default-Aggregator (ohne Cache; Cache braucht DB-Session-Factory)
-        from .factory import ProviderConfigurationError, build_default_aggregator
+        from .factory import ProviderConfigurationError, build_default_aggregator, build_provider_aggregator
         try:
-            fetcher = build_default_aggregator()
+            fetcher = build_provider_aggregator(provider) if provider else build_default_aggregator()
         except ProviderConfigurationError as exc:
             # Explizite Konfiguration nicht erfuellbar (W2-804-02, N-862-3):
             # fail-closed, auch kein Fallback im Preis-Updater.
@@ -94,7 +105,13 @@ def fetch_latest_prices_via_aggregator(
     resolved: dict[str, dict[str, Any]] = {}
     failures: dict[str, str] = {}
 
-    for symbol in cleaned:
+    for index, symbol in enumerate(cleaned):
+        if should_stop is not None and should_stop():
+            for rest in cleaned[index:]:
+                failures[rest] = stopped_message
+            break
+        if index > 0 and pause_seconds > 0:
+            time.sleep(pause_seconds)
         try:
             bar = fetcher.get_eod(symbol, target_date)
         except AuthoritativeSymbolNotFound as exc:
@@ -114,12 +131,6 @@ def fetch_latest_prices_via_aggregator(
             logger.warning("aggregator unexpected error for %s: %s", symbol, exc)
             failures[symbol] = f"unexpected: {exc}"
             continue
-        # A1209-01 (C-H357-02): derselbe Identitaetsweg wie die Tageskurse --
-        # ein Kurs fuer ein anderes Instrument wird nie als Produktkurs geliefert.
-        refusal = identity_refusal(symbol, [bar])
-        if refusal is not None:
-            failures[symbol] = f"symbol-mismatch: angefragt {symbol}, geliefert {refusal['returned']!r}"
-            continue
         try:
             price_rappen = _to_rappen(Decimal(bar.close))
         except Exception as exc:  # noqa: BLE001
@@ -129,5 +140,7 @@ def fetch_latest_prices_via_aggregator(
             "price_date": bar.date.isoformat(),
             "price_rappen": price_rappen,
             "source": bar.source or "aggregator",
+            "symbol": bar.symbol,
+            "symbol_source": bar_symbol_source(bar),
         }
     return resolved, failures

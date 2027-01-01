@@ -1,8 +1,8 @@
 """Phase 13 Tests: Integration — legacy_compat + scheduled jobs.
 
 Pruefen dass:
-- fetch_latest_prices_via_aggregator() das gleiche Output-Format wie
-  twelvedata_client.fetch_twelvedata_latest_prices() liefert
+- fetch_latest_prices_via_aggregator() das Output-Format des Preis-Updaters
+  liefert (Kurs, Quelle, Symbol und Symbolherkunft des Balkens, A1209b-01)
 - Fallback-Verhalten korrekt (Provider-Fehler -> failures dict)
 - daily_cache_purge_job() laeuft ohne Exception
 - weekly_validation_job() laeuft mit Mock-Providern
@@ -176,13 +176,13 @@ def test_fetch_default_date_is_today_utc(monkeypatch):
     assert seen_dates[0] == today
 
 
-def test_output_format_matches_twelvedata_client():
-    """Resolved-Dict hat genau die drei Keys 'price_date', 'price_rappen', 'source'
-    — kompatibel zu twelvedata_client."""
+def test_output_format_matches_the_price_updater():
+    """Resolved-Dict traegt Kurs, Quelle sowie Symbol und Symbolherkunft des
+    Balkens -- die Schreibseite prueft damit die Identitaet (A1209b-01)."""
     provider = _FixedProvider("p1", {"X": Decimal("100.00")})
     agg = MarketDataAggregator(providers=[provider])
     resolved, _ = fetch_latest_prices_via_aggregator(["X"], date(2026, 5, 8), agg)
-    assert set(resolved["X"].keys()) == {"price_date", "price_rappen", "source"}
+    assert set(resolved["X"].keys()) == {"price_date", "price_rappen", "source", "symbol", "symbol_source"}
 
 
 # ============================================================================

@@ -21,6 +21,7 @@ Belegt:
 Alle Werte sind synthetische Testvektoren.
 """
 from __future__ import annotations
+from tests.alembic_head import ALEMBIC_HEAD
 
 import json
 import sqlite3
@@ -434,8 +435,7 @@ def test_alembic_k1_single_head_upgrade_downgrade_and_column_parity(tmp_path, mo
     script = ScriptDirectory.from_config(alembic_cfg("sqlite://"))
     # CCX-P5 haengt hinter K1 (c2546c196134 -> 63332bb56098).
     # CCX-P5b (74e3e973ea09) hinter CCX-P5; H-179 L2/L3 c7e1a9d3f5b2 hinter CCX-P5b.
-    from tests.alembic_head import ALEMBIC_HEAD
-    assert script.get_heads() == [ALEMBIC_HEAD]
+    assert script.get_heads() == [ALEMBIC_HEAD]  # Kopf und Kette: tests/alembic_head.py
     assert script.get_revision("c7e1a9d3f5b2").down_revision == "74e3e973ea09"
     assert script.get_revision("74e3e973ea09").down_revision == "c2546c196134"
     assert script.get_revision("c2546c196134").down_revision == K1_REV

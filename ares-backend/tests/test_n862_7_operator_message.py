@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 import price_updater
+from tests.market_data_fake_support import fake_symbol_fetch
 from models.review import Product
 from services.market_data import factory, legacy_compat
 from services.market_data.legacy_compat import AUTHORITATIVE_FAILURE_MARKER
@@ -30,13 +31,9 @@ def _product(pid: str, symbol: str) -> Product:
 
 @pytest.fixture()
 def stooq_calls(monkeypatch):
-    calls: list[list[str]] = []
-
-    def fake_stooq(symbols, product_by_symbol=None):
-        calls.append(list(symbols))
-        return {s: (Date.today().isoformat(), 1234500, "stooq") for s in symbols}, {}
-
-    monkeypatch.setattr(price_updater, "_fetch_stooq_symbol_points", fake_stooq)
+    fake, calls = fake_symbol_fetch({"stooq": ({"*": (Date.today().isoformat(), 1234500, "stooq")}, {})},
+                                    real=price_updater._fetch_symbol_points)
+    monkeypatch.setattr(price_updater, "_fetch_symbol_points", fake)
     monkeypatch.setattr(price_updater, "PRICE_SOURCE", "aggregator")
     monkeypatch.setattr(price_updater, "FALLBACK_PRICE_SOURCE", "stooq")
     monkeypatch.setattr(

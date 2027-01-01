@@ -29,11 +29,11 @@ from tests.test_refresh_prices_for_mandate import (  # noqa: F401 -- Fixture
 FRONT = Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend"
 
 
-def _point(price=10000):
-    from price_updater import PricePoint
+def _point(product, price=10000):
+    from tests.market_data_fake_support import confirmed_point
 
-    return PricePoint(price_date=datetime.date.today().isoformat(), price_rappen=price, currency="USD",
-                      source="mock")
+    return confirmed_point(product, price_date=datetime.date.today().isoformat(), price_rappen=price,
+                           currency="USD", source="mock")
 
 
 def _mandate_refresh(session_factory, ok_ids):
@@ -44,7 +44,8 @@ def _mandate_refresh(session_factory, ok_ids):
     chosen = {"a": pa, "b": pb}
 
     def fake_fetch(products):
-        points = {chosen[k]: _point() for k in ok_ids}
+        by_id = {p.id: p for p in products}
+        points = {chosen[k]: _point(by_id[chosen[k]]) for k in ok_ids}
         failures = {p.id: {"lookup_symbol": "SYM_" + p.product_name[:4].upper(), "lookup_mode": "isin",
                            "error": "Kein Kurs beim Anbieter"} for p in products if p.id not in points}
         return points, failures
@@ -101,7 +102,7 @@ def test_admin_refresh_with_five_errors_is_partial(session_factory):
 
     def fake_fetch(products):
         ok = {p.id for p in products[:2]}
-        return ({pid: _point() for pid in ok},
+        return ({p.id: _point(p) for p in products[:2]},
                 {p.id: {"lookup_symbol": None, "lookup_mode": "isin", "error": "Kein Kurs beim Anbieter"}
                  for p in products if p.id not in ok})
 

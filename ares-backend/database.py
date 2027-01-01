@@ -2481,6 +2481,12 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
         # Sprint 2026-06-09 (Phase 1 Sub-Asset): sub_asset_class fuer
         # Sub-Anlageklassen-Backfill (NULL = Top-Level-Aggregat wie bisher,
         # NOT NULL = z.B. "Aktien_CH_Large" gemaess symbol_catalog.py).
+        # A1209b-01 (h357a): bestaetigtes Symbol des Produktkurses und dessen
+        # Herkunft (NULL = Altbestand); gleiche DDL wie Alembic a9d4c7e2f5b8.
+        'price_history': [
+            ('symbol', 'TEXT'),
+            ('symbol_source', 'TEXT'),
+        ],
         'asset_class_price_history': [
             ('currency', 'TEXT'),
             ('sub_asset_class', 'TEXT'),

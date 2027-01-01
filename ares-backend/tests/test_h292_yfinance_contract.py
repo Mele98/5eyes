@@ -11,7 +11,7 @@ Diese Tests belegen ohne Netz:
 - der Provider-Adapter versteht das Rueckgabeformat der gepinnten
   yfinance-Version: echte, am 20.12.2026 aufgezeichnete Yahoo-Chart-Antworten
   laufen durch die echte Bibliothek (nur der HTTP-Transport ist ersetzt);
-- der Batch-Pfad des Preis-Updaters (yf.download, MultiIndex-Spalten);
+- der Produktpfad des Preis-Updaters ueber denselben Provider (A1209b-01);
 - 429 wird als RateLimitError klassifiziert;
 - yfinance mit aktivem curl_cffi-Backend (Egress-Umgehung) und ein toter
   Stooq (Netzfehler/HTML-JavaScript-Seite) melden "nicht gesund" statt still
@@ -112,23 +112,16 @@ def test_rate_limited_yahoo_is_classified_as_rate_limit(yahoo_replay):
         YFinanceProvider().get_history("RATE.SW", date(2026, 12, 1), date(2026, 12, 18))
 
 
-def test_price_updater_batch_download_reads_multiindex_columns(yahoo_replay, monkeypatch):
+def test_price_updater_reads_the_recorded_response_through_the_provider(yahoo_replay):
+    """A1209b-01: der Preis-Updater hat keinen eigenen yfinance-Abruf mehr;
+    Produktkurse laufen ueber ``YFinanceProvider`` (ein Abrufweg)."""
     import price_updater
 
-    monkeypatch.setattr(price_updater, "yf", __import__("yfinance"))
-    real_download = price_updater.yf.download
-
-    def fixed_range_download(**kwargs):
-        kwargs.pop("period", None)  # aufgezeichneter Zeitraum statt "5d" ab heute
-        return real_download(start="2026-12-14", end="2026-12-19", **kwargs)
-
-    monkeypatch.setattr(price_updater.yf, "download", fixed_range_download)
-    points, errors = price_updater._fetch_yfinance_symbol_points(["UBSG.SW", "NESN.SW"])
+    points, errors = price_updater._fetch_symbol_points(["UBSG.SW", "NESN.SW"], provider="yfinance")
     assert errors == {}
-    assert points["UBSG.SW"][0] == "2026-12-18"
-    assert points["UBSG.SW"][1] == 3723
-    assert points["NESN.SW"][2] == "yfinance"
-    assert points["NESN.SW"][1] > 0
+    assert points["UBSG.SW"][:3] == ("2026-12-18", 3723, "yfinance")
+    assert points["UBSG.SW"][3:] == ("UBSG.SW", "provider_response")
+    assert points["NESN.SW"][1] > 0 and points["NESN.SW"][3] == "NESN.SW"
 
 
 # ============================================================================

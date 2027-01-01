@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import threading
 import time
+from functools import partial
 from datetime import date as Date
 
 import pytest
@@ -19,6 +20,7 @@ import pytest
 import price_updater
 from config import settings
 from models.review import Product
+from tests.market_data_fake_support import fake_symbol_fetch
 
 HANG_SECONDS = 4.0
 
@@ -54,18 +56,23 @@ def _wait_until_idle(seconds: float = 3.0) -> None:
         time.sleep(0.01)
 
 
+def _fetch(monkeypatch, by_provider):
+    fake, calls = fake_symbol_fetch(by_provider)
+    monkeypatch.setattr(price_updater, "_fetch_symbol_points", fake)
+    return calls
+
+
 def test_hanging_providers_end_within_the_deadline_with_german_reason(monkeypatch, limits):
     calls: list[str] = []
 
     def hanging(name):
-        def fetch(symbols, **_kwargs):
+        def fetch(symbols):
             calls.append(name)
             limits.wait(HANG_SECONDS)
-            return {s: (Date.today().isoformat(), 1234500, name) for s in symbols}, {}
+            return {"*": (Date.today().isoformat(), 1234500, name)}, {}
         return fetch
 
-    monkeypatch.setattr(price_updater, "_fetch_yfinance_symbol_points", lambda symbols: hanging("yfinance")(symbols))
-    monkeypatch.setattr(price_updater, "_fetch_stooq_symbol_points", hanging("stooq"))
+    _fetch(monkeypatch, {"yfinance": hanging("yfinance"), "stooq": hanging("stooq")})
     started = time.monotonic()
     points, failures = price_updater.fetch_latest_prices_batch([_product("p-1", "UBSG"), _product("p-2", "NESN")])
     elapsed = time.monotonic() - started
@@ -79,20 +86,16 @@ def test_hanging_providers_end_within_the_deadline_with_german_reason(monkeypatc
 
 
 def test_fast_provider_is_unaffected(monkeypatch, limits):
-    monkeypatch.setattr(
-        price_updater, "_fetch_yfinance_symbol_points",
-        lambda symbols: ({s: (Date.today().isoformat(), 1234500, "yfinance") for s in symbols}, {}),
-    )
+    _fetch(monkeypatch, {"yfinance": ({"*": (Date.today().isoformat(), 1234500, "yfinance")}, {})})
     points, failures = price_updater.fetch_latest_prices_batch([_product("p-1", "UBSG")])
     assert failures == {} and points["p-1"].price_rappen == 1234500
 
 
 def test_provider_exception_stays_a_per_symbol_error(monkeypatch, limits):
-    def boom(symbols):
+    def boom(*_a, **_k):
         raise RuntimeError("Verbindung abgelehnt")
 
-    monkeypatch.setattr(price_updater, "_fetch_yfinance_symbol_points", boom)
-    monkeypatch.setattr(price_updater, "_fetch_stooq_symbol_points", lambda symbols, **_k: ({}, {}))
+    monkeypatch.setattr(price_updater, "fetch_latest_prices_via_aggregator", boom)
     _points, failures = price_updater.fetch_latest_prices_batch([_product("p-1", "UBSG")])
     assert "Verbindung abgelehnt" in failures["p-1"]["error"]
     assert not price_updater.is_timeout_failure(failures["p-1"])
@@ -203,18 +206,22 @@ def test_parallel_refresh_waits_for_a_running_call_instead_of_stacking(limits):
 
 
 def test_abandoned_stooq_batch_stops_before_the_next_symbol(monkeypatch, limits):
-    """Nach dem Zeitlimit macht die Stooq-Schleife keine weiteren Abrufe."""
+    """Nach dem Zeitlimit macht die Stooq-Schleife keine weiteren Abrufe
+    (eine Schleife fuer alle Anbieter: ``legacy_compat``, A1209b-01)."""
+    import services.market_data.factory as factory
+
     monkeypatch.setattr(settings, "stooq_batch_throttle_seconds", 0)
     fetched: list[str] = []
 
-    def fetch_one(symbol, *, currency=None):
-        fetched.append(symbol)
-        limits.wait(HANG_SECONDS)
-        raise RuntimeError("keine Antwort")
+    class Hanging:
+        def get_eod(self, symbol, _day):
+            fetched.append(symbol)
+            limits.wait(HANG_SECONDS)
+            raise RuntimeError("keine Antwort")
 
-    monkeypatch.setattr(price_updater, "fetch_stooq_price", fetch_one)
+    monkeypatch.setattr(factory, "build_provider_aggregator", lambda name: Hanging())
     _points, errors = price_updater._call_provider_with_deadline(
-        price_updater._fetch_stooq_symbol_points, ["A", "B", "C"], provider="stooq",
+        partial(price_updater._fetch_symbol_points, provider="stooq"), ["A", "B", "C"], provider="stooq",
         deadline=time.monotonic() + 0.2, product_by_symbol={},
     )
     assert set(errors) == {"A", "B", "C"}

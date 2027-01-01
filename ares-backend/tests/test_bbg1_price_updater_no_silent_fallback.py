@@ -26,6 +26,7 @@ from sqlalchemy.orm import sessionmaker
 import price_updater
 from database import Base
 from models.review import PriceHistory, Product
+from tests.market_data_fake_support import fake_symbol_fetch
 
 
 def _product(pid: str, symbol: str) -> Product:
@@ -59,15 +60,16 @@ def db_session(tmp_path):
 
 
 @pytest.fixture()
-def stooq_calls(monkeypatch):
-    calls: list[list[str]] = []
+def fetch(monkeypatch):
+    """Der eine Abrufweg als Doppel: stooq liefert jedes Symbol, yfinance je Probe."""
+    by_provider = {"stooq": ({"*": (date.today().isoformat(), 1234500, "stooq")}, {})}
+    fake, calls = fake_symbol_fetch(by_provider, real=price_updater._fetch_symbol_points)
+    monkeypatch.setattr(price_updater, "_fetch_symbol_points", fake)
+    return by_provider, calls
 
-    def fake_stooq(symbols, product_by_symbol=None):
-        calls.append(list(symbols))
-        return {s: (date.today().isoformat(), 1234500, "stooq") for s in symbols}, {}
 
-    monkeypatch.setattr(price_updater, "_fetch_stooq_symbol_points", fake_stooq)
-    return calls
+def _stooq_calls(fetch):
+    return [symbols for provider, symbols in fetch[1] if provider == "stooq"]
 
 
 def _set_sources(monkeypatch, primary: str, fallback: str) -> None:
@@ -75,7 +77,7 @@ def _set_sources(monkeypatch, primary: str, fallback: str) -> None:
     monkeypatch.setattr(price_updater, "FALLBACK_PRICE_SOURCE", fallback)
 
 
-def test_bloomberg_primary_does_not_silently_fall_back_to_stooq(monkeypatch, stooq_calls):
+def test_bloomberg_primary_does_not_silently_fall_back_to_stooq(monkeypatch, fetch):
     monkeypatch.setitem(sys.modules, "blpapi", None)
     _set_sources(monkeypatch, "bloomberg", "stooq")
     products = [_product("p-1", "UBSG"), _product("p-2", "NESN")]
@@ -83,7 +85,7 @@ def test_bloomberg_primary_does_not_silently_fall_back_to_stooq(monkeypatch, sto
     points, failures = price_updater.fetch_latest_prices_batch(products)
 
     assert points == {}, "kein Kurs darf still von stooq kommen"
-    assert stooq_calls == []
+    assert _stooq_calls(fetch) == []
     assert set(failures) == {"p-1", "p-2"}
     for failure in failures.values():
         assert "nicht verfügbar" in failure["error"]
@@ -91,7 +93,7 @@ def test_bloomberg_primary_does_not_silently_fall_back_to_stooq(monkeypatch, sto
         assert "kein Fallback" in failure["error"]
 
 
-def test_bloomberg_primary_refresh_summary_reports_unavailable(monkeypatch, stooq_calls, db_session):
+def test_bloomberg_primary_refresh_summary_reports_unavailable(monkeypatch, fetch, db_session):
     monkeypatch.setitem(sys.modules, "blpapi", None)
     _set_sources(monkeypatch, "bloomberg", "stooq")
     db_session.add_all([_product("p-1", "UBSG"), _product("p-2", "NESN")])
@@ -109,32 +111,25 @@ def test_bloomberg_primary_refresh_summary_reports_unavailable(monkeypatch, stoo
     assert status["fallback_allowed"] is False
     assert summary["price_sources"] == {}
     assert db_session.query(PriceHistory).count() == 0
-    assert stooq_calls == []
+    assert _stooq_calls(fetch) == []
 
     runtime = price_updater.get_price_runtime_status()
     assert runtime["last_refresh_summary"]["primary_provider_status"]["status"] == "nicht_verfuegbar"
 
 
-def test_unknown_primary_does_not_silently_fall_back(monkeypatch, stooq_calls):
+def test_unknown_primary_does_not_silently_fall_back(monkeypatch, fetch):
     _set_sources(monkeypatch, "nonexistent", "stooq")
     points, failures = price_updater.fetch_latest_prices_batch([_product("p-1", "UBSG")])
     assert points == {}
-    assert stooq_calls == []
+    assert _stooq_calls(fetch) == []
     assert "nicht implementiert" in failures["p-1"]["error"]
 
 
-def test_free_fallback_still_works_but_is_marked_per_price(monkeypatch, stooq_calls, db_session):
+def test_free_fallback_still_works_but_is_marked_per_price(monkeypatch, fetch, db_session):
     """Positivkontrolle: Gratis-Primaer (yfinance) -> Gratis-Fallback (stooq)
     bleibt erlaubt, wird aber je Kurs sichtbar als Fallback markiert."""
     _set_sources(monkeypatch, "yfinance", "stooq")
-    monkeypatch.setattr(
-        price_updater,
-        "_fetch_yfinance_symbol_points",
-        lambda symbols: (
-            {"NESN.SW": (date.today().isoformat(), 9900, "yfinance")},
-            {s: "yfinance down" for s in symbols if s != "NESN.SW"},
-        ),
-    )
+    fetch[0]["yfinance"] = ({"NESN.SW": (date.today().isoformat(), 9900, "yfinance")}, {"*": "yfinance down"})
     db_session.add_all([_product("p-1", "UBSG"), _product("p-2", "NESN")])
     db_session.commit()
 

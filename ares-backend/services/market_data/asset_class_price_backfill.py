@@ -34,7 +34,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from core.customer_terms import STRESS_FX_SNB_MONTHLY_LABEL
-from core.db_integrity import raise_if_check_violation
 from core.evidence import SCHEME_V1_ASCII, evidence_hash
 from core.reason_codes import ReasonCode
 from core.stress_catalog import stress_event_dates
@@ -55,7 +54,9 @@ from services.market_data.aggregator import (  # noqa: F401 - A1209-01: Identita
     SYMBOL_MISMATCH_REASON,
     SYMBOL_SOURCE_PROVIDER_RESPONSE,
     SYMBOL_SOURCE_REQUEST_ECHO,
+    SymbolIdentityRefused,
     bar_symbol_source,
+    confirm_identity,
     identity_error,
     identity_refusal,
     symbol_identity,
@@ -187,11 +188,6 @@ def _fx_symbol_for(currency: str) -> str:
 logger = logging.getLogger(__name__)
 
 
-class SeriesSymbolMismatch(ValueError):
-    """H-343 (C-H343-04): Quelle und Symbol einer Kurszeile widersprechen sich
-    (z. B. ``backfill:GLD`` mit Symbol ``GC=F``). Nichts geschrieben."""
-
-
 #: C-H357-02/03: Regel, nach der ein Abruf eine gespeicherte Zeile als
 #: beobachtet bestaetigt -- Symbol des Abrufs gleich dem angefragten und Wert
 #: im Speichermass gleich. Ob das Symbol vom Anbieter stammt oder nur das Echo
@@ -235,8 +231,9 @@ def _upsert_price(
     currency: str | None,
     source: str,
     overwrite: bool,
+    symbol: str,
+    symbol_source: str,
     provider: str | None = None,
-    symbol: str | None = None,
     return_basis: str | None = None,
     adjustment_as_of: str | None = None,
     fetched_at: str | None = None,
@@ -250,13 +247,12 @@ def _upsert_price(
     wird nicht neu gestempelt (``updated_at`` bleibt), damit ein identisches
     Nachladen den Eingangs-Fingerabdruck nicht aendert.
 
-    H-343 (C-H343-04): Quelle und Symbol werden je Zeile abgeglichen; gibt die
-    Systemquelle ein Symbol vor und traegt die Zeile ein anderes oder keines,
-    wird die Zeile abgelehnt (``SeriesSymbolMismatch``)."""
-    if source_symbol_conflict(source, symbol):
-        raise SeriesSymbolMismatch(
-            f"Quelle {source} gibt das Symbol {series_source_symbol(source)} vor, die Zeile traegt {symbol!r}."
-        )
+    H-343 (C-H343-04) / A1209b-01: die Schreibseite prueft die Identitaet je
+    Zeile (``confirm_identity``): das Symbol des Anbieterbalkens (``symbol``,
+    Herkunft ``symbol_source``) muss das Symbol sein, das die Systemquelle
+    vorgibt (``backfill:<Symbol>``, ``daily:<Symbol>``); sonst
+    ``SymbolIdentityRefused``, nichts geschrieben."""
+    confirm_identity(series_source_symbol(source), symbol, symbol_source, day=price_date)
     now = datetime.utcnow().isoformat()
     existing = (
         db.query(AssetClassPriceHistory)
@@ -327,7 +323,10 @@ def _upsert_fx(
     rate_to_chf_x10000: int,
     source: str,
     overwrite: bool,
-    evidence: Mapping | None,
+    symbol: str,
+    symbol_source: str,
+    provider: str | None,
+    fetched_at: str,
     observation: str | None = None,
 ) -> bool:
     """Schreibt einen FX→CHF-Tageseintrag. Returns was_written.
@@ -335,13 +334,18 @@ def _upsert_fx(
     w41b: ``observation`` (Beobachtungsstatus) wird auch bei gleichem Kurs
     nachgetragen, wenn er fehlt oder abweicht (Altbestand ohne Status).
 
-    A1209-04: ``evidence`` (Pflicht; ``expected_symbol``, ``returned_symbol``,
-    ``symbol_source``, ``provider``, ``fetched_at`` des Abrufs) -- aendert der
-    Abruf eine bestehende Zeile (``overwrite``), steht die Nachmessung in
-    ``market_observation_evidence``: gleicher Kurs und fehlender Status =
-    ``confirmed``, sonst ``replaced`` (bewusstes Ueberschreiben). Wechselkurs-
-    zeilen haben keine eigenen Herkunftsspalten; ohne Evidenz wird eine
-    bestehende Zeile nie geaendert."""
+    A1209b-01: die Schreibseite prueft die Identitaet (``confirm_identity``):
+    ``symbol`` (Symbol des Anbieterbalkens, Herkunft ``symbol_source``) muss
+    das Symbol der Systemquelle sein; sonst ``SymbolIdentityRefused``.
+
+    A1209-04: ``symbol``, ``symbol_source``, ``provider`` und ``fetched_at``
+    des Abrufs sind Pflicht -- aendert der Abruf eine bestehende Zeile
+    (``overwrite``), steht die Nachmessung in ``market_observation_evidence``:
+    gleicher Kurs und fehlender Status = ``confirmed``, sonst ``replaced``
+    (bewusstes Ueberschreiben). Wechselkurszeilen haben keine eigenen
+    Herkunftsspalten."""
+    expected_symbol = series_source_symbol(source)
+    symbol_source = confirm_identity(expected_symbol, symbol, symbol_source, day=price_date)
     now = datetime.utcnow().isoformat()
     existing = (
         db.query(AssetClassFxHistory)
@@ -353,16 +357,14 @@ def _upsert_fx(
         same_status = observation is None or getattr(existing, "observation", None) == observation
         if not overwrite or (same_rate and same_status):
             return False  # H-328 P2-1: gleicher Kurs -> kein neuer Zeitstempel
-        if not evidence:
-            raise ValueError("Wechselkurs ueberschreiben ohne Nachweis des Abrufs (A1209-04)")
         old_status = getattr(existing, "observation", None)
         _record_evidence(
             db, series_kind="fx", series_key=currency, source=source, price_date=price_date,
             outcome="confirmed" if same_rate and old_status is None else "replaced",
-            expected_symbol=str(evidence["expected_symbol"]), returned_symbol=str(evidence["returned_symbol"]),
-            symbol_source=str(evidence["symbol_source"]), provider=evidence.get("provider"), return_basis=None,
+            expected_symbol=str(expected_symbol), returned_symbol=symbol,
+            symbol_source=symbol_source, provider=provider, return_basis=None,
             currency=currency, value_unit="rate_x10000", stored_value=int(existing.rate_to_chf_x10000),
-            fetched_value=int(rate_to_chf_x10000), observation=observation, fetched_at=str(evidence["fetched_at"]))
+            fetched_value=int(rate_to_chf_x10000), observation=observation, fetched_at=fetched_at)
         existing.rate_to_chf_x10000 = rate_to_chf_x10000
         if observation is not None:
             existing.observation = observation
@@ -418,9 +420,8 @@ def _backfill_fx_series(
                 continue
             if _upsert_fx(db, currency=ccy.upper(), price_date=day,
                           rate_to_chf_x10000=rate_x, source=f"backfill:{symbol}", overwrite=overwrite,
-                          observation=observation,
-                          evidence={"expected_symbol": symbol, "returned_symbol": sym, "symbol_source": sym_source,
-                                    "provider": src, "fetched_at": fetched_at}):
+                          observation=observation, symbol=sym, symbol_source=sym_source,
+                          provider=src, fetched_at=fetched_at):
                 fx_rows_written += 1
             dates.append(day)
         if dates:
@@ -663,12 +664,12 @@ def _write_series(db: Session, plan: str, *, asset_class: str, source: str, symb
             if price_date in known:
                 continue
             entry = fresh[price_date]
-            close_rappen, raw_close_rappen, ccy = entry[:3]
+            close_rappen, raw_close_rappen, ccy, observation, bar_symbol, bar_source = entry
             ok, _action = _upsert_price(
                 db, asset_class=asset_class, price_date=price_date, close_rappen=close_rappen,
-                currency=ccy, source=source, overwrite=True, provider=provider, symbol=symbol,
-                return_basis=basis, adjustment_as_of=epoch, fetched_at=fetched_at,
-                raw_close_rappen=raw_close_rappen, observation=entry[3] if len(entry) > 3 else None,
+                currency=ccy, source=source, overwrite=True, provider=provider, symbol=bar_symbol,
+                symbol_source=bar_source, return_basis=basis, adjustment_as_of=epoch, fetched_at=fetched_at,
+                raw_close_rappen=raw_close_rappen, observation=observation,
             )
             written += int(ok)
         if plan == "extended":
@@ -948,13 +949,21 @@ def _record_evidence(db: Session, *, series_kind: str, series_key: str, source: 
             db.add(row)
             db.flush()
     except IntegrityError as exc:
-        # Nur der Unique-Index ``uq_moe_dedupe_key`` ist ein Duplikat (ein
-        # gleichzeitiger Nachlauf hat dieselbe Abweichung schon gespeichert);
-        # CHECK-Verstoss oder jeder andere Integritaetsfehler bleibt ein Fehler.
-        raise_if_check_violation(exc)
-        if db.query(MarketObservationEvidence.dedupe_key).filter_by(dedupe_key=key).first() is None:
-            raise
-        logger.info("Abweichung %s/%s %s bereits gespeichert", series_kind, series_key, price_date)
+        # A1209b-05: nur der Unique-Index ``uq_moe_dedupe_key`` ist ein
+        # Duplikat (ein gleichzeitiger Nachlauf hat dieselbe Abweichung schon
+        # gespeichert). Jeder andere Integritaetsfehler -- CHECK, NOT NULL,
+        # ein anderer Unique-Index -- geht unveraendert an den Aufrufer.
+        if _is_dedupe_key_violation(exc):
+            logger.info("Abweichung %s/%s %s bereits gespeichert", series_kind, series_key, price_date)
+            return
+        raise
+
+
+def _is_dedupe_key_violation(exc: IntegrityError) -> bool:
+    """Verletzung von ``uq_moe_dedupe_key`` laut Treibermeldung: PostgreSQL
+    nennt den Index, SQLite die Spalte."""
+    message = str(getattr(exc, "orig", None) or exc)
+    return "uq_moe_dedupe_key" in message or "market_observation_evidence.dedupe_key" in message
 
 
 def _confirm_price_row(db: Session, row, entry, *, asset_class: str, symbol: str, provider: str | None,

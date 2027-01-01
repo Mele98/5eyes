@@ -37,7 +37,11 @@ from services.market_data.symbol_catalog import (
 )
 # H-334: Handelskalender; ``calendar_maintenance_status`` ist ueber
 # annual_returns_backfill (Re-Export) fuer die Administration erreichbar.
-from services.market_data.aggregator import identity_error, identity_refusal  # noqa: F401 - Re-Export Jahres-/Sub-Backfill (A1209-01)
+from services.market_data.aggregator import (  # noqa: F401 - Re-Export Jahres-/Sub-Backfill (A1209-01)
+    identity_error,
+    identity_refusal,
+    symbol_identity,
+)
 from services.trading_calendar import VENUES as TRADING_VENUES
 from services.trading_calendar import VALUATION_CALENDAR_PREFIX, is_known_calendar
 from services.trading_calendar import calendar_maintenance_status  # noqa: F401
@@ -541,9 +545,10 @@ def series_source_symbol(source: Optional[str]) -> Optional[str]:
 def source_symbol_conflict(source: Optional[str], symbol: Optional[str]) -> bool:
     """H-343 (C-H343-04): ``True``, wenn eine Zeile mit Systemquelle ein
     anderes (oder kein) Symbol traegt, als die Quelle vorgibt. Je Zeile
-    geprueft, beim Schreiben (Ablehnung) und beim Lesen (Befund)."""
+    geprueft, beim Lesen (Befund) und bei der Planung einer Reihe; dieselbe
+    Regel wie die Schreibseite (``symbol_identity``, A1209b-01)."""
     expected = series_source_symbol(source)
-    return expected is not None and symbol != expected
+    return expected is not None and not symbol_identity(expected, symbol)
 
 
 # H-328: Ursachen, warum eine Reihe nicht als Gesamtrendite gilt.

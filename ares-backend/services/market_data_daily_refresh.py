@@ -22,8 +22,8 @@ from services.market_data.asset_class_price_backfill import (
     _resolve_currency,
     bar_observation,
     bar_symbol_source,
+    SymbolIdentityRefused,
     identity_error,
-    identity_refusal,
     series_terms,
     _fx_symbol_for,
     _upsert_fx,
@@ -141,6 +141,7 @@ def _refresh_product_prices(db: Session, products: Iterable[Product], errors: li
             })
             counts["product_failures"] += 1
             continue
+        scope = {"scope": "product", "product_id": product.id, "product_name": product.product_name}
         try:
             with db.begin_nested():
                 _, outcome = upsert_price_history(db, product, price_point)
@@ -149,6 +150,10 @@ def _refresh_product_prices(db: Session, products: Iterable[Product], errors: li
                     product_id=product.id,
                     price_point=price_point,
                 )
+        except SymbolIdentityRefused as exc:  # A1209b-01: Sperre der Schreibseite
+            errors.append(identity_error(scope, exc.refusal))
+            counts["product_failures"] += 1
+            continue
         except Exception as exc:  # noqa: BLE001
             errors.append({
                 "scope": "product",
@@ -193,14 +198,6 @@ def _refresh_asset_class_prices(db: Session, aggregator: Any, errors: list[dict]
     for asset_class, symbol in dict(DEFAULT_SYMBOL_MAP).items():
         try:
             bar = aggregator.get_eod(symbol, target_date)
-            # A1209-01 (C-H357-02): derselbe Identitaetsweg wie Backfill und
-            # Nachlauf -- eine Antwort fuer ein anderes Instrument wird nie unter
-            # dem angefragten Symbol gespeichert (Konflikt vor jeder Aenderung).
-            refusal = identity_refusal(symbol, [bar])
-            if refusal is not None:
-                errors.append(identity_error(
-                    {"scope": "asset_class", "asset_class": asset_class, "symbol": symbol}, refusal))
-                continue
             # H-328 P0-1a: der Tagesabruf ist eine Kursreihe OHNE Ausschuettungen
             # (je Tag der damalige Schlusskurs; ein Ex-Tag fehlt in der Reihe).
             # Gespeichert wird daher der Rohkurs mit Basis PR, nie als TR.
@@ -223,6 +220,7 @@ def _refresh_asset_class_prices(db: Session, aggregator: Any, errors: list[dict]
         # ueberlappenden Lauf) den kompletten Batch zurueckrollt, obwohl
         # errors[] fuer die anderen asset_classes leer bleibt und
         # rows_written faelschlich Erfolg vorspiegelt.
+        scope = {"scope": "asset_class", "asset_class": asset_class, "symbol": symbol}
         try:
             with db.begin_nested():
                 written, _action = _upsert_price(
@@ -235,13 +233,19 @@ def _refresh_asset_class_prices(db: Session, aggregator: Any, errors: list[dict]
                     source=f"{DAILY_PRICE_SOURCE_PREFIX}:{symbol}",
                     overwrite=True,
                     provider=str(getattr(bar, "source", None) or "unknown"),
-                    symbol=symbol,
+                    # A1209b-01: Symbol des Balkens; die Schreibseite prueft es
+                    # gegen die Quelle (derselbe Identitaetsweg wie der Backfill).
+                    symbol=bar.symbol,
+                    symbol_source=bar_symbol_source(bar),
                     return_basis=RETURN_BASIS_PR,
                     fetched_at=datetime.utcnow().isoformat(),
                     raw_close_rappen=close_rappen,
                     observation=bar_observation(
                         bar, (series_terms(asset_class, symbol) or {}).get("venue")),
                 )
+        except SymbolIdentityRefused as exc:
+            errors.append(identity_error(scope, exc.refusal))
+            continue
         except Exception as exc:  # noqa: BLE001
             errors.append({
                 "scope": "asset_class",
@@ -270,10 +274,6 @@ def _refresh_fx_rates(
         symbol = _fx_symbol_for(currency)
         try:
             bar = aggregator.get_eod(symbol, target_date)
-            refusal = identity_refusal(symbol, [bar])  # A1209-01: wie Kurse
-            if refusal is not None:
-                errors.append(identity_error({"scope": "fx", "currency": currency, "symbol": symbol}, refusal))
-                continue
             rate = _bar_rate_to_chf_x10000(bar)
             if rate is None:
                 raise ValueError("Provider lieferte keinen gueltigen FX-Schlusskurs.")
@@ -289,6 +289,7 @@ def _refresh_fx_rates(
         # _refresh_asset_class_prices -- dasselbe SAVEPOINT-Muster wie
         # _refresh_product_prices, isoliert einen Flush-/Commit-Zeit-
         # Konflikt bei EINER Waehrung vom Rest des Batches.
+        scope = {"scope": "fx", "currency": currency, "symbol": symbol}
         try:
             with db.begin_nested():
                 written = _upsert_fx(
@@ -299,11 +300,14 @@ def _refresh_fx_rates(
                     source=f"{DAILY_PRICE_SOURCE_PREFIX}:{symbol}",
                     overwrite=True,
                     observation=bar_observation(bar, fx=True),
-                    evidence={"expected_symbol": symbol, "returned_symbol": bar.symbol,
-                              "symbol_source": bar_symbol_source(bar),
-                              "provider": str(getattr(bar, "source", None) or "unknown"),
-                              "fetched_at": datetime.utcnow().isoformat()},
+                    symbol=bar.symbol,
+                    symbol_source=bar_symbol_source(bar),
+                    provider=str(getattr(bar, "source", None) or "unknown"),
+                    fetched_at=datetime.utcnow().isoformat(),
                 )
+        except SymbolIdentityRefused as exc:  # A1209b-01: Sperre der Schreibseite
+            errors.append(identity_error(scope, exc.refusal))
+            continue
         except Exception as exc:  # noqa: BLE001
             errors.append({
                 "scope": "fx",

@@ -38,9 +38,16 @@ def response_symbol(canonical: str, provider_native: str, reported) -> tuple[str
     (``provider_native``, Gross-/Kleinschreibung wie beim Anbieter ohne
     Bedeutung), gilt das kanonische Symbol als belegt. Meldet er ein anderes,
     traegt der Balken genau dieses fremde Symbol (die Identitaetspruefung
-    lehnt ihn dann ab). Ohne Meldung bleibt es beim Echo der Anfrage."""
+    lehnt ihn dann ab). Ohne Meldung bleibt es beim Echo der Anfrage.
+
+    A1209b-03: gefaltet (Rand-Leerraum, Gross-/Kleinschreibung) wird nur
+    reines ASCII. Eine Meldung mit einem Nicht-ASCII-Zeichen (z. B. ``\u0131``,
+    ``\ufb01``, ``\xdf``, ``\u017f``, geschuetztes Leerzeichen) bleibt
+    unveraendert stehen -- die Identitaetspruefung lehnt sie ab."""
     if not isinstance(reported, str) or not reported.strip():
         return canonical, SYMBOL_SOURCE_REQUEST_ECHO
+    if not reported.isascii():
+        return reported, SYMBOL_SOURCE_PROVIDER_RESPONSE
     if reported.strip().upper() == str(provider_native).strip().upper():
         return canonical, SYMBOL_SOURCE_PROVIDER_RESPONSE
     return reported.strip(), SYMBOL_SOURCE_PROVIDER_RESPONSE

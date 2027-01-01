@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 
 from config import settings
-from services import eodhd_client, openfigi_client, twelvedata_client
+from services import eodhd_client, openfigi_client
 from config import browser_compatible_user_agent, user_agent
 from services.market_data import notifier
 from services.market_data.etf.providers.justetf import JustetfScraper
@@ -32,7 +32,7 @@ def test_user_agent_format():
     assert browser_compatible_user_agent() == f"Mozilla/5.0 (Ares/{settings.app_version})"
 
 
-@pytest.mark.parametrize("module", [eodhd_client, twelvedata_client])
+@pytest.mark.parametrize("module", [eodhd_client])
 def test_api_clients_send_product_user_agent(monkeypatch, module):
     seen: list = []
     _capture_urlopen(monkeypatch, module, seen)

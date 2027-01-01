@@ -29,6 +29,7 @@ from price_updater import (
     refresh_all_prices,
     utc_now_iso,
 )
+from tests.market_data_fake_support import confirmed_point
 
 
 @pytest.fixture()
@@ -55,7 +56,8 @@ def _product(pid: str) -> Product:
 
 
 def _pp(d: date, rappen: int = 12345) -> PricePoint:
-    return PricePoint(price_date=d.isoformat(), price_rappen=rappen, currency="CHF")
+    # A1209b-01: Kurs des Produkts _product (Nachschlagesymbol VT, Echo)
+    return confirmed_point(_product("md03"), price_date=d.isoformat(), price_rappen=rappen)
 
 
 # ── Helper-Unit ──────────────────────────────────────────────────────────────

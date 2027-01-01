@@ -56,7 +56,6 @@
       "enforcement": "python_runtime_guard",
       "code_references": [
         "ares-backend/services/market_data/providers/yfinance_provider.py",
-        "ares-backend/price_updater.py",
         "ares-backend/services/fx_rate_daily_refresh.py"
       ]
     },
@@ -135,8 +134,7 @@
       },
       "enforcement": "python_runtime_guard",
       "code_references": [
-        "ares-backend/services/market_data/providers/stooq_provider.py",
-        "ares-backend/price_updater.py"
+        "ares-backend/services/market_data/providers/stooq_provider.py"
       ]
     },
     {
@@ -217,8 +215,7 @@
       },
       "enforcement": "python_runtime_guard",
       "code_references": [
-        "ares-backend/services/market_data/providers/twelvedata_provider.py",
-        "ares-backend/services/twelvedata_client.py"
+        "ares-backend/services/market_data/providers/twelvedata_provider.py"
       ]
     },
     {

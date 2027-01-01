@@ -13,6 +13,7 @@
 * Migration: Altzeilen versiegeln (Up/Down/Up, Downgrade fail-closed).
 """
 from __future__ import annotations
+from tests.alembic_head import ALEMBIC_HEAD
 
 import json
 import sys
@@ -489,8 +490,7 @@ def test_alembic_l2c_up_down_up_and_downgrade_fail_closed(tmp_path):
 
     url = f"sqlite:///{tmp_path / 'l2c.db'}"
     script = ScriptDirectory.from_config(alembic_cfg(url))
-    from tests.alembic_head import ALEMBIC_HEAD
-    assert script.get_heads() == [ALEMBIC_HEAD]
+    assert script.get_heads() == [ALEMBIC_HEAD]  # Kopf und Kette: tests/alembic_head.py
     assert script.get_revision("e2b7c4d9a1f3").down_revision == "c7e1a9d3f5b2"
     command.upgrade(alembic_cfg(url), "e2b7c4d9a1f3")
     engine = create_engine(url)

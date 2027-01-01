@@ -8,6 +8,7 @@
   fuehren dieselbe ISIN, eine Firma nicht zweimal.
 """
 from __future__ import annotations
+from tests.alembic_head import ALEMBIC_HEAD
 
 import sqlite3
 import sys
@@ -32,8 +33,7 @@ def test_single_head_and_migration_round_trip(tmp_path):
     from tests.h10_support import alembic_cfg
 
     script = ScriptDirectory.from_config(alembic_cfg("sqlite://"))
-    from tests.alembic_head import ALEMBIC_HEAD
-    assert script.get_heads() == [ALEMBIC_HEAD]
+    assert script.get_heads() == [ALEMBIC_HEAD]  # Kopf und Kette: tests/alembic_head.py
     # int4d: linear d3b9 -> e7b2 (#1190) -> e8f1 (#1176) -> f2a6 (#1184).
     assert script.get_revision("f2a6c9e4b8d1").down_revision == "e8f1c5a9d3b6"
     path = tmp_path / "d1_6.db"

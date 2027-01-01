@@ -1,17 +1,17 @@
-"""Ein Ort fuer den erwarteten Alembic-Kopf (H-379 A1209, Empfehlung Pruefer).
+"""Alembic-Kopf der eingecheckten Migrationskette -- EINE Stelle fuer alle
+Kopf-Pins der Tests (A1205b B5). Ein neues Delta setzt den Kopf nur hier neu;
+vorher stand derselbe Wert in 17 Testdateien und erzeugte bei jeder
+Integration 17 Textkonflikte.
 
-Gleicher Modulname und gleiche Konstante wie #1205 (A1205b B5,
-``tests/alembic_head.py::ALEMBIC_HEAD``): bei der Integration wird nur der
-Wert nachgezogen, kein zweiter Mechanismus.
+Der Pin ist bewusst ein Literal (kein ``get_current_head()``): die Tests
+sollen rot werden, wenn eine Migration einen zweiten Kopf oder einen
+unerwarteten Kopf erzeugt.
 
-Bisher pinnte jede Testdatei mit Kopfpruefung den Kopf als eigenes Literal (18
-Stellen); jede Integration einer neuen Revision kostete 18 Konfliktstellen.
-Jetzt steht er nur hier. Die Kette (welche Revision hinter welcher haengt)
-pruefen die Revisionsdateien selbst (``down_revision``) und
-``test_h357a_observation_identity``.
+Kette (neueste zuerst): R5 sqlock Trigger-Generation hinter int4d: D1-6 NAV-Historie hinter fee6d Lauf-Gebuehrenherkunft hinter w41b Beobachtungsstatus hinter D1-12 Handelskalender je Jahresrendite hinter H-328 Tageskurs-Herkunft hinter H-314 W4-1 Produkt-Beta hinter W4-4 Planungsstandard Lebensdauer hinter H-316 Seitengebuehren hinter R-00d Fehlbetrags-Snapshot hinter H-297 Produktdaten-Pruefstatus hinter H-292 BT-18 Zinsreihen-Quarantaene hinter H-292 BT-11 Renditeschluessel hinter H-292 BT-12 Renditeprovenienz hinter K-26 CMA-Index je Firma hinter K-25c MWST-Status der Firma hinter K-25b exakter Wechselkurs hinter E-Mail je Firma eindeutig (H-287) hinter H-226 B5a Integrationskernel hinter H-226 B3a OIDC hinter H-226 B4b Rate-Limit hinter H-226 B4a Machine Principals hinter H-226 B2 KEK-Umschlag hinter C-H225-03 Leerlauf hinter H-222 Seed-BIGINT hinter H-208-Haertung hinter H-206 Referenzpakete hinter C-COMP-02 V2 (6.1/6.3/6.4) hinter C-COMP-02 hinter K3
 
-Stand: a9d4c7e2f5b8 (h357a: Nachmessung) hinter f2a6c9e4b8d1.
+Zielkette nach der Integration von #1209/#1200/#1197 (A1205b B5, Einreihung
+durch die Integration): f2a6c9e4b8d1 -> a9d4 (#1209) -> f2c6 (#1200) -> b4e7 ->
+c3a7 (#1197) -> d9e4b7a2c6f1 (#1205, zuletzt).
 """
-from __future__ import annotations
 
-ALEMBIC_HEAD = "a9d4c7e2f5b8"
+ALEMBIC_HEAD = "a9d4c7e2f5b8"  # #1209 allein: h357a Nachmessung hinter f2a6c9e4b8d1 (int4d); Zielkette oben

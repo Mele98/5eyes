@@ -38,7 +38,7 @@
 - **P12** TwelveDataProvider · Tier-2-Option (~CHF 80/Mo)
 
 ### Integration (P13-P15)
-- **P13** Legacy-Compat · drop-in fuer `twelvedata_client`
+- **P13** Legacy-Compat · drop-in fuer `twelvedata_client` (seit A1209b-01 der einzige Abrufweg der Produktkurse; `twelvedata_client` entfernt)
 - **P14** `price_updater` Migration · `PRICE_REFRESH_PRIMARY_PROVIDER=aggregator`
 - **P15** APScheduler-Hooks · daily Cache-Purge + weekly Cross-Validation
 
@@ -120,11 +120,10 @@ python scripts/import_cma_from_csv.py cma_q2_2026.csv --apply  # live
 ```
 User-Request: refresh_all_prices()
   ↓
-price_updater._fetch_primary_symbol_points()
-  ↓
-(Modus = "aggregator")
+price_updater._fetch_symbol_points()   (ein Abrufweg fuer jeden Anbieter, A1209b-01)
   ↓
 legacy_compat.fetch_latest_prices_via_aggregator()
+  ↓   ("aggregator": Kette; yfinance/stooq/twelvedata: build_provider_aggregator)
   ↓
 MarketDataAggregator.get_eod(symbol)
   ↓                ↓                ↓
@@ -206,7 +205,7 @@ Merge in numerischer Reihenfolge.
 | Cross-Validation | `test_market_data_validation.py` | ~15 |
 | Macro | `test_market_data_macro_*.py` | ~25 |
 | Legacy-Compat (P13) | `test_market_data_integration.py` | 10 |
-| Migration (P14) | `test_price_updater_aggregator_migration.py` | 8 |
+| Migration (P14) | `test_price_updater_aggregator_migration.py` | 10 |
 | Scheduler (P15) | `test_price_updater_scheduler_hooks.py` | 10 |
 | Admin (P16) | `test_admin_market_data_status.py` | 11 |
 | FE-Panel (P17) | `test_frontend_admin_market_data_panel.py` | 8 |

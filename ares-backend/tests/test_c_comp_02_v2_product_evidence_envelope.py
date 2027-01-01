@@ -20,6 +20,7 @@ Synthetische Daten, Wegwerf-SQLite. Die PostgreSQL-Gegenstuecke stehen in
 ``test_postgres_c_comp_02_v2_share_class_evidence.py``.
 """
 from __future__ import annotations
+from tests.alembic_head import ALEMBIC_HEAD
 
 import io
 import json
@@ -457,8 +458,7 @@ def test_alembic_head_admits_v2_envelopes_and_guards_identity_and_dimensions(tmp
 
     url = f"sqlite:///{(tmp_path / 'm.db').as_posix()}"
     cfg = _alembic_cfg(url)
-    from tests.alembic_head import ALEMBIC_HEAD
-    assert ScriptDirectory.from_config(cfg).get_heads() == [ALEMBIC_HEAD]
+    assert ScriptDirectory.from_config(cfg).get_heads() == [ALEMBIC_HEAD]  # Kopf und Kette: tests/alembic_head.py
     command.upgrade(cfg, "head")
     engine = create_engine(url)
     with engine.connect() as conn:

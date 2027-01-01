@@ -30,6 +30,7 @@ from price_updater import (
     refresh_all_prices,
     upsert_price_history,
 )
+from tests.market_data_fake_support import confirmed_point
 
 
 @pytest.fixture()
@@ -67,10 +68,11 @@ def _product(pid: str) -> Product:
 
 def test_collect_keeps_positive_price():
     points, errors = _collect_symbol_points(
-        {"VT": {"price_date": "2026-06-20", "price_rappen": 9900, "source": "twelvedata"}},
+        {"VT": {"price_date": "2026-06-20", "price_rappen": 9900, "source": "twelvedata", "symbol": "VT",
+                "symbol_source": "provider_response"}},
         default_source="twelvedata",
     )
-    assert points == {"VT": ("2026-06-20", 9900, "twelvedata")}
+    assert points == {"VT": ("2026-06-20", 9900, "twelvedata", "VT", "provider_response")}
     assert errors == {}
 
 
@@ -103,7 +105,7 @@ def test_upsert_accepts_positive(db_session):
     product = _product("prod-ok")
     db_session.add(product)
     db_session.commit()
-    row, outcome = upsert_price_history(db_session, product, PricePoint(price_date="2026-06-20", price_rappen=10000, currency="CHF"))
+    row, outcome = upsert_price_history(db_session, product, confirmed_point(product, price_date="2026-06-20", price_rappen=10000))
     db_session.commit()
     assert outcome == "inserted"
     assert row.price_rappen == 10000
@@ -150,7 +152,7 @@ def test_refresh_mixed_batch_keeps_valid_drops_invalid(monkeypatch, db_session):
         "fetch_latest_prices_batch",
         lambda products: (
             {
-                good.id: PricePoint(price_date="2026-06-20", price_rappen=12345, currency="CHF"),
+                good.id: confirmed_point(good, price_date="2026-06-20", price_rappen=12345),
                 bad.id: PricePoint(price_date="2026-06-20", price_rappen=0, currency="CHF"),
             },
             {},

@@ -139,17 +139,20 @@ def test_whitelist_is_checked_per_row():
 
 
 def test_write_rejects_a_row_whose_symbol_contradicts_its_source(sf):
-    from services.market_data.asset_class_price_backfill import SeriesSymbolMismatch, _upsert_price
+    from services.market_data.aggregator import SymbolIdentityRefused
+    from services.market_data.asset_class_price_backfill import _upsert_price
 
     with sf() as s:
         for source, symbol in [("backfill:GLD", FUT), ("backfill:GLD", None), ("daily:AGG", "URTH")]:
-            with pytest.raises(SeriesSymbolMismatch):
+            with pytest.raises(SymbolIdentityRefused):  # A1209b-01: eine typisierte Sperre
                 _upsert_price(s, asset_class="Alternative", price_date="2023-01-02", close_rappen=100,
                               currency="USD", source=source, overwrite=True, provider="yfinance",
-                              symbol=symbol, return_basis="PR", raw_close_rappen=100)
+                              symbol=symbol, symbol_source="provider_response", return_basis="PR",
+                              raw_close_rappen=100)
         ok, action = _upsert_price(s, asset_class="Alternative", price_date="2023-01-02", close_rappen=100,
                                    currency="USD", source="backfill:GLD", overwrite=True, provider="yfinance",
-                                   symbol=GLD, return_basis="PR", raw_close_rappen=100)
+                                   symbol=GLD, symbol_source="provider_response", return_basis="PR",
+                                   raw_close_rappen=100)
         assert ok and action == "created"
 
 
