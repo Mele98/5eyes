@@ -1412,7 +1412,8 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
         if shortfall_entries:
             m3_rows = {str(r.get("goal_id")): r for r in goal_achievability
                        if r.get("evaluation_scope") == "priority_funded"}
-            amount, percent = goal_value_formatters(str(getattr(mandate, "base_currency", None) or "CHF"))
+            # G7-Grundregel: Mandatswaehrung (mandates.base_currency NOT NULL), kein fester CHF-Ersatz.
+            amount, percent = goal_value_formatters(str(mandate.base_currency).upper())
             goal_shortfall = [{
                 "goal_id": item["goal_id"], "rank": item["rank"], "label": item["name"],
                 **goal_status_fields(m3_rows.get(item["goal_id"], {})),

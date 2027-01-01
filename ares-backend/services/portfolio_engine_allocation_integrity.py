@@ -665,8 +665,7 @@ def apply_goal_shortfall_snapshot(goal_analysis: list[dict], allocation, monte_c
     wenn der Eintrag zur gezeigten Erfolgswahrscheinlichkeit derselben Zeile
     gehoert (Quelle und Wert)."""
     entries = bound_goal_shortfall_snapshot(allocation, monte_carlo)
-    # zielwk2 (CIO 3/7): Zielwert-Text wie Bericht und Anlagestrategie.
-    amount, percent = goal_value_formatters(str(getattr(getattr(allocation, "mandate", None), "base_currency", None) or "CHF"))
+    amount, percent = _goal_value_formatters_of(allocation)
     out = []
     for row in goal_analysis:
         entry = entries.get(str(row.get("goal_id") or ""))
@@ -678,11 +677,21 @@ def apply_goal_shortfall_snapshot(goal_analysis: list[dict], allocation, monte_c
     return out
 
 
-def current_goal_shortfall_rows(current_goal_analysis: list[dict]) -> list[dict]:
+def _goal_value_formatters_of(allocation) -> tuple:
+    # zielwk2 (CIO 3/7): Zielwert-Text wie Bericht und Anlagestrategie.
+    return goal_value_formatters(str(getattr(getattr(allocation, "mandate", None), "base_currency", None) or "CHF"))
+
+
+def current_goal_shortfall_rows(current_goal_analysis: list[dict], allocation=None) -> list[dict]:
     """IST-Zeilen (heutige Anlage) haben dieselben Schluessel wie die
     SOLL-Zeilen; der Fehlbetrags-Snapshot gilt nur fuer die gespeicherte
-    Soll-Allokation, deshalb ``goal_shortfall`` = None (nicht verfuegbar, nie 0)."""
-    return [{**row, "goal_shortfall": None} for row in current_goal_analysis or []]
+    Soll-Allokation, deshalb ``goal_shortfall`` = None (nicht verfuegbar, nie 0).
+    zielwk3: der Zielwert ist eine Eigenschaft des Ziels (nicht der Anlage) --
+    IST traegt denselben ``target_value_parts``/``_text`` wie SOLL."""
+    amount, percent = _goal_value_formatters_of(allocation)
+    return [{**row, "goal_shortfall": None, **goal_value_display(
+        row, amount=amount, percent=percent, return_bps=row.get("target_return_bps"))}
+        for row in current_goal_analysis or []]
 
 
 INTEGRITY_HINT_LABEL = "Zielanalyse nicht verifizierbar"

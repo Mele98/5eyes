@@ -55,24 +55,30 @@ def _sample_goals() -> list[dict]:
     ]
 
 
-def test_table_has_7_columns_without_mc_status():
-    """Header-Zeile + Daten haben jeweils 7 Spalten.
+def test_table_has_6_columns_without_mc_status():
+    """Header-Zeile + Daten haben jeweils 6 Spalten.
 
     P5c / N-930-01: die Spalte "MC-Status" (U-72, Faecherquantile) entfaellt;
     einziger Status ist der M-3-Status der Zeile.
+
+    zielwk2 (CIO 01.01.2027, Punkt 8; H-386 «S. 12: Zielwert-Zellen laufen
+    ueber 4-5 Zeilen»; Commit a10363fe): die eigene Spalte «Typ / Hartheit»
+    ist bewusst weggefallen, Typ · Hartheit steht als zweite Zeile in der
+    Ziel-Zelle -- so hat der Zielwert Platz fuer hoechstens zwei Zeilen.
     """
     table = _goals_table(_sample_goals(), _styles())
     assert isinstance(table, Table)
     data = table._cellvalues
     assert len(data) >= 4  # Header + 3 Goals
     for row in data:
-        assert len(row) == 7, f"Erwarte 7 Spalten, gefunden {len(row)}"
+        assert len(row) == 6, f"Erwarte 6 Spalten, gefunden {len(row)}"
     header_text = " | ".join(getattr(p, "text", str(p)) for p in data[0])
     assert "MC-Status" not in header_text
+    assert "Typ" not in header_text and "Hartheit" not in header_text
 
 
-def test_table_header_contains_all_7_labels():
-    """Header-Zeile muss alle 7 erwarteten Spalten-Titel haben."""
+def test_table_header_contains_all_6_labels():
+    """Header-Zeile muss alle 6 erwarteten Spalten-Titel haben."""
     table = _goals_table(_sample_goals(), _styles())
     header_row = table._cellvalues[0]
     # Header ist eine Liste von Paragraph-Objekten; extract text
@@ -80,13 +86,29 @@ def test_table_header_contains_all_7_labels():
         getattr(p, "text", str(p)) for p in header_row
     )
     for expected in (
-        "Ziel", "Typ", "Hartheit", "Ziel-Datum",
+        "Ziel", "Ziel-Datum",
         # GOAL-ACHIEVABILITY-ATTRIBUTION-001: Spalte traegt ihren Scope.
         "Zielwert", "Status", "Erfolgs-Wkt. (nach Priorität)",
     ):
         assert expected in header_text, (
             f"Spalten-Titel {expected!r} fehlt: {header_text!r}"
         )
+
+
+def test_goal_cell_carries_type_and_hardness_as_second_line():
+    """zielwk2 (CIO 8): Typ · Hartheit ist die zweite Zeile der Ziel-Zelle --
+    die Information der weggefallenen Spalte geht nicht verloren."""
+    table = _goals_table(_sample_goals(), _styles())
+    expected = [
+        ("Pension mit 60", "Lebenshaltung · Hart"),
+        ("Hauskauf", "Vermoegensziel · Primaer"),
+        ("Weltreise", "Lebensziel · Opportunistisch"),
+    ]
+    for row, (label, kind) in zip(table._cellvalues[1:], expected):
+        cell = row[0]
+        assert isinstance(cell, list) and len(cell) == 2, cell
+        assert cell[0].text == label
+        assert cell[1].text == kind
 
 
 def test_table_handles_empty_goals():
