@@ -31,7 +31,7 @@ from core.presentation_rounding import (
     format_bps_loss_pct,
     format_bps_signed_pct,
     format_minor_number,
-    shows_negative,  # A1201c-03: eine Regel fuer Backtest- und Stresstabellen
+    sign_tone,  # A1201c-03 / H-389: eine Farbregel fuer alle Tabellen
 )
 from services.pdf.styles import (
     COLOR_BORDER,
@@ -190,7 +190,7 @@ def make_backtest_metrics_table(
         for _lbl, m in cols:
             val = render_fn(m)
             style = '<para align="right">'
-            red = neg_color and shows_negative(val)
+            red = neg_color and sign_tone(val) == "negative"
             if red:
                 style += '<font color="#7f1d1d">'
             if bold:
@@ -388,7 +388,7 @@ def make_gross_net_metrics_table(
         inner = _esc(str(text))
         if bold:
             inner = f"<b>{inner}</b>"
-        if neg and shows_negative(text):
+        if neg and sign_tone(text) == "negative":
             inner = f'<font color="#7f1d1d">{inner}</font>'
         return Paragraph(f'<para align="right">{inner}</para>', _cell_style())
 

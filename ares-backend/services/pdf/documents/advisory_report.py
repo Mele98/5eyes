@@ -103,6 +103,7 @@ from services.pdf.components.advisory_palette import (
 )
 from core.presentation_rounding import (
     allocation_pct_texts, format_bps_as_probability, format_bps_loss_pct, format_pp_bps, format_pp_difference_bps,
+    sign_tone,
 )
 from services.pdf.components.mc_paths_chart import build_mc_paths_drawing, fan_value_basis_note
 from services.pdf.components.swiss_numbers import (
@@ -3190,7 +3191,8 @@ def _hypothetical_table(block: dict, styles: dict) -> Table:
     for row in block.get("zeilen") or []:
         cell = row["soll"]
         shown = cell.get("status") == "berechnet"
-        color = COLOR_STATUS_ROT if shown and int(cell.get("loss_rappen") or 0) < 0 else COLOR_INK_MUTED
+        # H-389 (#1201 P2-13): Farbe nach dem angezeigten Wert (sign_tone).
+        color = COLOR_STATUS_ROT if shown and sign_tone(cell["prozent_text"]) == "negative" else COLOR_INK_MUTED
         rows.append([
             _hypo_cell(row["label"], styles, bold=True),
             _hypo_cell(cell["betrag_text"] if shown else "—", styles, color=color, right=True),
@@ -3209,16 +3211,16 @@ def _chf_event_table(events: dict, styles: dict) -> Table | None:
     inner = PAGE_SIZE[0] - MARGIN_LEFT - MARGIN_RIGHT
     rows = [[_th("Ereignis", styles), _th("Zeitraum", styles), _th("Rendite", styles, right=True),
              _th("Max. Verlust", styles, right=True)]]
+    tone_colors = {"negative": COLOR_STATUS_ROT, "positive": COLOR_STATUS_GRUEN, "neutral": COLOR_INK}
     for entry in sorted(entries, key=lambda e: e["id"]):
         shown = entry.get("rendite_text") is not None
-        ret = int(entry.get("cumulative_return_bps") or 0)
         rows.append([
             _hypo_cell(entry["label"], styles, bold=True),
             _hypo_cell(entry["period"], styles, color=COLOR_INK_MUTED),
             _hypo_cell(entry["rendite_text"] if shown else "—", styles, right=True, bold=shown,
-                       color=(COLOR_STATUS_GRUEN if ret >= 0 else COLOR_STATUS_ROT) if shown else COLOR_INK_MUTED),
+                       color=tone_colors[sign_tone(entry["rendite_text"])] if shown else COLOR_INK_MUTED),
             _hypo_cell(entry["max_verlust_text"] if shown else "—", styles, right=True,
-                       color=COLOR_STATUS_ROT if shown else COLOR_INK_MUTED),
+                       color=tone_colors[sign_tone(entry["max_verlust_text"])] if shown else COLOR_INK_MUTED),
         ])
     table = Table(rows, colWidths=[inner * 0.32, inner * 0.36, inner * 0.16, inner * 0.16], repeatRows=1)
     table.setStyle(_hypo_table_style())
@@ -3379,7 +3381,9 @@ def _stress_replay_table(scenarios: list[dict], styles: dict) -> Table:
         drawdown_bps = int(scenario.get("max_drawdown_bps") or 0)
         # H-294 (D6): nie «0 Mt.» -- «nicht anwendbar» / «bis Stichtag nicht erholt».
         recovery_text = stress_recovery_text(scenario)
-        return_color = COLOR_STATUS_GRUEN if return_bps >= 0 else COLOR_STATUS_ROT
+        # H-389 (#1201 P2-13): Farbe nach dem angezeigten Wert (sign_tone).
+        return_color = {"negative": COLOR_STATUS_ROT, "positive": COLOR_STATUS_GRUEN,
+                        "neutral": COLOR_INK}[sign_tone(format_bps_signed_pct(return_bps))]
         rows.append([
             Paragraph(
                 _escape(_safe_string(scenario.get("label"))),

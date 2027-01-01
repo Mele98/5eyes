@@ -396,8 +396,18 @@
       default: throw new Error('unbekannte Golden-Funktion ' + fn);
     }
   }
+  // H-389 (#1201 P2-13): die EINE Farbregel nach dem angezeigten Wert
+  // (= core/presentation_rounding.sign_tone): keine Ziffer oder nur Nullen ->
+  // neutral, fuehrendes «-»/«−» -> negative, sonst positive.
+  function signTone(displayed) {
+    var text = String(displayed == null ? '' : displayed).trim();
+    var digits = text.replace(/[^0-9]/g, '');
+    if (!digits || /^0+$/.test(digits)) return 'neutral';
+    return (text.charAt(0) === '-' || text.charAt(0) === '\u2212') ? 'negative' : 'positive';
+  }
   return {
     POLICY_VERSION: POLICY_VERSION,
+    signTone: signTone,
     NO_VALUE: NO_VALUE,
     CANONICAL_ASSET_CLASS_ORDER: CANONICAL_ASSET_CLASS_ORDER.slice(),
     CURRENCY_EXPONENTS: CURRENCY_EXPONENTS,

@@ -78,6 +78,20 @@ Art der Ersatzreihe (H-318a F-2, `data_source_series[i][3]`, `series_provenance.
 
 Kennzahlen ohne Wert zeigen «nicht messbar: ‹Gesamtgrund› ‹Grund je Kennzahl›» (aus `metric_notes`). A/B-Vergleich: «nicht messbar» statt Sharpe 0, Grund `AB_SHARPE_NOT_MEASURABLE`: «Sharpe-Ratio nicht messbar: Für diese Strategie liegt kein risikofreier Satz in den Kapitalmarktannahmen vor.»
 
+### Rauschgrenze der Sharpe-Ratio (A1201c-04, H-389)
+
+Die Jahresrenditen sind auf q = 10^-6 bp gespeichert (`RETURN_BPS_DECIMALS = 6`,
+`SHARPE_RESOLUTION_BPS` in `services/backtest_strategy.py`). Je Überrendite
+e_t = r_t − rf_t ist der Rundungsfehler höchstens q. Eine Streuung allein aus
+Rundung hat deshalb Σ(e_t − ē)² ≤ n · q² (n = Anzahl Perioden).
+
+- Regel: Liegt die exakte Quadratsumme (Brüche der gespeicherten Werte, nie
+  Gleitkomma) bei oder unter n · q², ist die Streuung nicht von der Rundung
+  unterscheidbar. Die Sharpe-Ratio ist dann «nicht messbar» mit Grund, nie
+  ein absurder Wert (vorher z. B. rund 710 Mio. bei Streuung 1e-6 bp).
+- Darüber rechnet die Kennzahl wie bisher: Mittel(e) / Std(e) · √(Perioden p.a.).
+- Belege: `tests/test_pk36d_a1201c_review.py` (Grenze genau und knapp darüber).
+
 ## Stress-Szenarien: Währungsbasis (H-306 AUD-BT-11)
 
 Status: **Owner-/Rechtsfreigabe ausstehend.** Quelle: `core/customer_terms.py` (`STRESS_CURRENCY_NOTE`). Gilt in API (`GET /mandates/{id}/backtest/stress-replays`: `reference_currency`, `scenario_return_currency = "local_index_currency"`, `currency_converted = false`, `currency_note`), App (Fusszeile der Stress-Tabelle), Beratungsbericht (JSON und PDF, Sektion «Historische Stress-Szenarien») und Depotcheck-PDF.

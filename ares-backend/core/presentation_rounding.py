@@ -691,13 +691,27 @@ __all__ = [
     "format_money_compact_minor", "format_money_minor", "format_number", "format_pct_value",
     "format_bps_as_probability", "format_percent", "format_percent_bps", "format_pp_bps", "format_pp_difference_bps", "format_probability_pct", "format_signed_money_minor",
     "golden_path", "golden_vectors", "load_golden", "ordered_for_apportionment",
-    "presentation_amounts", "presentation_artifact", "run_case", "split_largest_remainder",
+    "presentation_amounts", "presentation_artifact", "run_case", "sign_tone", "split_largest_remainder",
     "sub_allocation_pct_texts", "to_decimal", "whole_units",
 ]
 
 
-def shows_negative(text: Any) -> bool:
-    """A1201b P3-4 / A1201c-03: Rot nur fuer einen angezeigten negativen Wert
-    (Text beginnt mit «-» oder «−»); 0.0 % und auf 0.0 % gerundete Werte
-    bleiben schwarz. Eine Regel fuer Backtest- und Stresstabellen."""
-    return str(text).lstrip().startswith(("-", "\u2212"))
+SIGN_TONES = ("negative", "positive", "neutral")
+
+
+def sign_tone(displayed_value: Any) -> str:
+    """H-389 (#1201 P2-13): die EINE Farbregel nach dem ANGEZEIGTEN Wert fuer
+    alle Tabellen (Stress, Backtest, Benchmark, Depot-Check, A/B) in PDF und
+    App (JS: ``AresRounding.signTone``, Paritaetstest per node).
+
+    * ``neutral``: keine Ziffer oder nur Nullen («0.0 %», «-0.0 %», «—»)
+    * ``negative``: Text beginnt mit «-» oder «−»
+    * ``positive``: sonst (auch ohne «+»)
+
+    Ein auf 0.0 % gerundeter Wert (z. B. +4 bp oder -4 bp) ist neutral, nie
+    rot oder gruen; die Vorzeichenentscheidung am Rohwert entfaellt."""
+    text = str("" if displayed_value is None else displayed_value).strip()
+    digits = [c for c in text if c.isdigit()]
+    if not digits or set(digits) == {"0"}:
+        return "neutral"
+    return "negative" if text.startswith(("-", "\u2212")) else "positive"

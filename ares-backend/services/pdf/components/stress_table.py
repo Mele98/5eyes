@@ -12,7 +12,7 @@ from reportlab.platypus.flowables import Flowable
 from services.pdf.components.header import _esc
 from core.customer_terms import HYPO_NOTE_CONTINUED, STRESS_RECOVERY_SHORT_LABEL, stress_recovery_text
 from core.presentation_rounding import format_bps_loss_pct, format_bps_signed_pct
-from core.presentation_rounding import shows_negative  # A1201c-03
+from core.presentation_rounding import sign_tone  # A1201c-03, H-389 (eine Farbregel)
 from services.pdf.styles import (
     COLOR_BORDER,
     COLOR_TABLE_HEADER_BG,
@@ -30,11 +30,17 @@ LOSS_COLOR_HEX = "#7f1d1d"
 COLOR_TEXT_HEX = "#111827"  # = styles.COLOR_TEXT
 
 
-def _loss_color(text, otherwise: str) -> str:
-    """A1201c-03: die EINE Farbregel der Stresstabellen (wie backtest_metrics):
-    rot nur, wenn der angezeigte Text negativ ist; 0.0 % und auf 0.0 %
-    gerundete Werte nie rot."""
-    return LOSS_COLOR_HEX if shows_negative(text) else otherwise
+GAIN_COLOR_HEX = "#166534"
+
+
+def _loss_color(text, otherwise: str, *, positive: str | None = None) -> str:
+    """A1201c-03 / H-389: Farbe nach ``sign_tone`` des angezeigten Textes --
+    rot nur negativ, gruen (``positive``, falls gesetzt) nur positiv,
+    0.0 % und auf 0.0 % gerundete Werte neutral (``otherwise``)."""
+    tone = sign_tone(text)
+    if tone == "negative":
+        return LOSS_COLOR_HEX
+    return positive if (tone == "positive" and positive) else otherwise
 
 
 def make_stress_table(scenarios: list) -> Table:
@@ -55,7 +61,7 @@ def make_stress_table(scenarios: list) -> Table:
         # rot nur, wenn der Wert negativ angezeigt wird; 0.0 % nie rot.
         cumul_text = format_bps_signed_pct(cumul_bps, decimals=1)
         loss_text = format_bps_loss_pct(max_dd_bps, decimals=1)
-        cumul_color = _loss_color(cumul_text, "#166534")
+        cumul_color = _loss_color(cumul_text, COLOR_TEXT_HEX, positive=GAIN_COLOR_HEX)
         loss_color = _loss_color(loss_text, COLOR_TEXT_HEX)
         # H-294 (D6): nie «0 Mt.» -- «nicht anwendbar» / «bis Stichtag nicht erholt».
         recovery_text = stress_recovery_text(s)
@@ -223,7 +229,7 @@ def make_chf_event_table(bundles: list[tuple[str, dict | None]], width: float) -
                 line += [_cell(NO_VALUE, color="#475569", align=2), _cell(NO_VALUE, color="#475569", align=2)]
                 continue
             line.append(_cell(found["rendite_text"], bold=True, align=2,
-                              color=_loss_color(found["rendite_text"], "#166534")))
+                              color=_loss_color(found["rendite_text"], COLOR_TEXT_HEX, positive=GAIN_COLOR_HEX)))
             line.append(_cell(found["max_verlust_text"], align=2, color=_loss_color(found["max_verlust_text"], COLOR_TEXT_HEX)))
         rows.append(line)
     n = len(sides)

@@ -185,6 +185,7 @@ from services.backtest_data import (  # noqa: F401
     FUND_SERIES_METHOD_VERSION,
     fund_instant,
     fund_series_binding,
+    fund_series_binding_content,
     fund_sleeve_annual,
     soll_fund_positions,
     # [INT] BT-16 x Engine: Modelle ueber die Datenschicht (Fan-out-Ratsche <= 5).

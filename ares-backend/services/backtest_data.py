@@ -55,6 +55,9 @@ from core.customer_terms import (
 from core.fee_schedule import WealthFee, effective_fee_bps
 from core.customer_terms import year_end_unproven_text
 from core.evidence import SCHEME_V1, canonical_json  # A1201c-01 (Record-Pruefwert)
+from core.install_seal import FUND_SERIES_RECORD_DOMAIN, SealInvalid, SealKeyUnavailable  # H-389
+from core.install_seal import seal as install_seal
+from core.install_seal import verify as install_seal_verify
 from core.reason_codes import DomainError, ReasonCode
 from core.risk_parameter_set import ReferenceDataPackageMissing
 from models.allocation import OptimizerPolicy, TargetAllocation
@@ -87,6 +90,7 @@ from services.backtest_year_coverage import metrics_block_cause as coverage_metr
 from services.backtest_year_coverage import partial_years as coverage_partial_years  # noqa: F401
 from services.backtest_year_coverage import series_year_ends
 from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
+from services.install_seal_keys import install_keyring  # H-389: Siegel des NAV-Records
 from services.recommendation_run_resolver import resolve_current_recommendation_run
 
 
@@ -1918,14 +1922,16 @@ def _replayed_series(rows: Iterable, product_ids: Iterable[str]) -> dict[str, An
 
 
 def _record_bound_to_row(row: Sequence[Any]) -> bool:
-    """A1201c-01: ein gespeicherter Record gilt nur mit eigenem Pruefwert
-    (``record_sha256``, typisiert kanonisch) UND passend zu seiner
-    Bindungszeile (Reihe, Version, Zustands- und Punkte-Pruefwert). Sonst ist
-    er nicht reproduzierbar (Sperre mit Grund), nie still gerechnet.
+    """A1201c-01 / H-389: ein gespeicherter Record gilt nur mit gueltigem
+    Siegel der Installation (``core.install_seal``, Schluessel-ID im Ring;
+    typisiert kanonisch) UND passend zu seiner Bindungszeile (Reihe, Version,
+    Zustands- und Punkte-Pruefwert). Sonst ist er nicht reproduzierbar (Sperre
+    mit Grund), nie still gerechnet.
 
-    Der Pruefwert ist ungeschluesselt wie ``result_hash``/``analysis_hash``:
-    er deckt Inkonsistenz und Teilaenderungen auf, nicht eine vollstaendige
-    Neuberechnung durch jemanden mit Schreibrecht auf die Datenbank."""
+    Das Siegel ist geschluesselt (HMAC mit dem Installationsschluessel): wer
+    nur Schreibrecht auf die Datenbank hat, kann einen geaenderten Record nicht
+    neu versiegeln. Nach einer KEK-Rotation bleibt ein alter Record pruefbar,
+    solange seine Schluessel-ID im Ring steht (TENANT_MASTER_KEK_RETIRED)."""
     record = row[5]
     if not isinstance(record, Mapping) or record.get("record") != FUND_SERIES_RECORD_VERSION:
         return False
@@ -1935,7 +1941,12 @@ def _record_bound_to_row(row: Sequence[Any]) -> bool:
     bound = (series.get("series_id"), series.get("version"), series.get("state_sha256"), series.get("points_sha256"))
     if tuple(row[1:5]) != bound or isinstance(row[2], bool) or isinstance(series.get("version"), bool):
         return False
-    return record.get("record_sha256") == fund_series_record_sha256(record)
+    try:
+        install_seal_verify(install_keyring(), FUND_SERIES_RECORD_DOMAIN, _record_seal_text(record),
+                            str(record.get("seal_key_id") or ""), str(record.get("seal") or ""))
+    except (SealKeyUnavailable, SealInvalid):
+        return False
+    return True
 
 
 def _reference_currency_of(mandate: Any) -> str:
@@ -2059,25 +2070,44 @@ def _observed_fx_to_chf(db: Session, ccy: str, days: Iterable[Date], *, known_at
     return out, stamp
 
 
-# A1201c-01: v2 = mit eigenem Pruefwert ``record_sha256``; ein v1-Record
-# (ohne Pruefwert) ist nicht reproduzierbar.
+# A1201c-01 / H-389: v2 = mit dem Siegel der Installation (``seal_key_id``,
+# ``seal``; core/install_seal.py, Domaene ares/fund-series-record/2); ein
+# v1-Record (ohne Siegel) ist nicht reproduzierbar.
 FUND_SERIES_RECORD_VERSION = "fund-series-record.v2"
-_FUND_SERIES_RECORD_DOMAIN = b"Ares\x00ares/fund-series-record/2\x00"
+FUND_SERIES_RECORD_SEAL_FIELDS = ("seal_key_id", "seal")
 
 
-def fund_series_record_sha256(record: Mapping[str, Any]) -> str:
-    """Pruefwert eines Records: SHA-256 ueber Domaene + kanonisches JSON
-    (``core.evidence`` v1, Schluessel sortiert) ohne ``record_sha256``. JSON
-    unterscheidet 0, None, "" und false; der Record traegt nur JSON-Typen und
-    ist nach dem Speichern bitgleich lesbar."""
-    body = {k: v for k, v in record.items() if k != "record_sha256"}
-    return hashlib.sha256(_FUND_SERIES_RECORD_DOMAIN
-                          + canonical_json(body, scheme=SCHEME_V1).encode("utf-8")).hexdigest()
+def _record_seal_text(record: Mapping[str, Any]) -> str:
+    """Versiegelter Text: kanonisches JSON (``core.evidence`` v1, Schluessel
+    sortiert) des ganzen Records ohne die Siegelfelder. JSON unterscheidet 0,
+    None, "" und false; der Record traegt nur JSON-Typen und ist nach dem
+    Speichern bitgleich lesbar."""
+    body = {k: v for k, v in record.items() if k not in FUND_SERIES_RECORD_SEAL_FIELDS}
+    return canonical_json(body, scheme=SCHEME_V1)
 
 
 def _sealed(record: dict[str, Any]) -> dict[str, Any]:
-    record["record_sha256"] = fund_series_record_sha256(record)
+    """Siegel setzen. Ohne Installationsschluessel bleibt der Record ohne
+    Siegel: die Live-Rechnung laeuft, ein Nachdruck daraus ist gesperrt."""
+    try:
+        key_id, mac = install_seal(install_keyring(), FUND_SERIES_RECORD_DOMAIN, _record_seal_text(record))
+    except SealKeyUnavailable:
+        key_id, mac = None, None
+    record["seal_key_id"], record["seal"] = key_id, mac
     return record
+
+
+def fund_series_binding_content(rows: Any) -> Any:
+    """Bindung ohne Siegelfelder (H-389): «haben sich NAV oder Kurs
+    geaendert?» vergleicht den Inhalt -- eine KEK-Rotation ist keine
+    Aenderung der Fondsdaten."""
+    out = []
+    for row in rows or ():
+        row = list(row)
+        if len(row) >= 6 and isinstance(row[5], Mapping):
+            row[5] = {k: v for k, v in row[5].items() if k not in FUND_SERIES_RECORD_SEAL_FIELDS}
+        out.append(row)
+    return out
 
 
 def fund_series_record(db: Session, snap: Any, reference_currency: str, *, known_at: str | None = None

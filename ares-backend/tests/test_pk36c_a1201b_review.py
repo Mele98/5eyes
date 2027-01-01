@@ -390,7 +390,7 @@ def test_every_negative_colour_site_checks_the_shown_text():
     source = (BACKEND / "services/pdf/components/backtest_metrics.py").read_text(encoding="utf-8")
     assert source.count('color="#7f1d1d"') == 2
     tree = ast.parse(source)
-    guarded = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "shows_negative"]
+    guarded = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "sign_tone"]
     assert len(guarded) == 2
 
 

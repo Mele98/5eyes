@@ -529,9 +529,9 @@ SITES: dict[tuple[str, str], tuple[tuple[str, str | None], ...]] = {
     # H10 Nachtrag 2: Manifest-Hash und Schema-Hash blockierter Payloads.
     ("services/egress_manifest.py", "manifest_hash"): ((EH, SCHEME_V1),),
     ("services/egress_manifest.py", "payload_schema_hash"): ((EH, SCHEME_V1),),
-    # A1201c-01 (H-380): eigener Pruefwert des Fondsreihen-Records (Domaene
-    # ares/fund-series-record/2, v1 kanonisch, ohne das Feld record_sha256).
-    ("services/backtest_data.py", "fund_series_record_sha256"): ((CJ, SCHEME_V1),),
+    # A1201c-01 (H-380) / H-389: Siegel der Installation des Fondsreihen-Records
+    # (Domaene ares/fund-series-record/2, v1 kanonisch, ohne die Siegelfelder).
+    ("services/backtest_data.py", "_record_seal_text"): ((CJ, SCHEME_V1),),
     # H-226 B5a: Bindung des Idempotency-Keys an den kanonischen Body und ETag
     # lesender Ressourcen (v1, keine versiegelten Altbelege).
     ("services/integration_kernel.py", "canonical_body_sha256"): ((EH, SCHEME_V1),),

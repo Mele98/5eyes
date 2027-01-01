@@ -41,7 +41,7 @@ from services.audit import log as audit_log, release_block_audit
 from services.auth import extract_client_ip as _extract_client_ip
 from services.auth import READONLY_ROLE, get_current_user, get_mandate_for_user_or_404, set_tenant_context
 from services.auth import strict_tenant_isolation_active
-from services.backtest_strategy import fund_series_binding
+from services.backtest_strategy import fund_series_binding, fund_series_binding_content
 from services.advisory_decision_envelope import decision_freshness_for_allocation, persist_freshness_drift
 # CCX-P4: Kunden-PDFs lesen nur den publizierten Stand -- ein Entwurf traegt das
 # Wasserzeichen "Entwurf -- Soll-Allokation nicht publiziert" und wird nie als
@@ -3119,9 +3119,10 @@ def _depotcheck_fund_note(db: Session, mandate: Mandate, analysis: dict | None, 
     Analyse (Live-Stand) oder ohne gezeigten Vergleich: kein Hinweis."""
     if analysis is None or known_at is None or not isinstance(performance, dict) or performance.get("data_pending"):
         return None
-    stored = json.loads(json.dumps(_depotcheck_fund_replay(analysis), sort_keys=True))
+    # H-389: Inhalt ohne Siegelfelder (eine KEK-Rotation aendert keine Fondsdaten).
+    stored = json.loads(json.dumps(fund_series_binding_content(_depotcheck_fund_replay(analysis)), sort_keys=True))
     live = fund_series_binding(db, mandate, strict_tenant=strict_tenant_isolation_active()) or []
-    if json.loads(json.dumps(live, sort_keys=True)) == stored:
+    if json.loads(json.dumps(fund_series_binding_content(live), sort_keys=True)) == stored:
         return None
     return FUND_SERIES_CHANGED_NOTE.format(date=_generation_date_label(known_at))
 

@@ -2,8 +2,9 @@
 
 * A1201c-01 Record ohne eigenen Pruefwert und ohne Abgleich mit seiner
             Bindungszeile (Reihe, Version, Pruefwerte) -> jetzt
-            ``record_sha256`` (typisiert kanonisch) und Zeilenabgleich, sonst
-            «nicht reproduzierbar».
+            Siegel der Installation (H-389: ``seal_key_id``/``seal``, HMAC mit
+            dem Installationsschluessel, typisiert kanonisch) und
+            Zeilenabgleich, sonst «nicht reproduzierbar».
 * A1201c-02 Record ohne Jahresrendite warf ``KeyError`` (500) -> Sperre mit Grund.
 * A1201c-03 ``stress_table``: maximaler Verlust immer rot -> rot nur bei negativ
             angezeigtem Wert.
@@ -12,12 +13,13 @@
 * A1201c-05 Tracking Error nach Gebuehren im nicht gleichwertigen Vergleich
             (Altcode H-324) -> nicht ausgewiesen, TE vor Gebuehren bleibt.
 
-Fester Stichtag 02.01.2027; Orakel unabhaengig (hashlib/json, Fraction).
+Fester Stichtag 02.01.2027; Orakel unabhaengig (hmac/hashlib/json, Fraction).
 """
 from __future__ import annotations
 
 import copy
 import hashlib
+import hmac
 import json
 import math
 from datetime import datetime, timezone
@@ -36,10 +38,22 @@ def _frozen_date(time_machine):
     time_machine.move_to(datetime(2027, 1, 2, 9, 0, tzinfo=timezone.utc), tick=False)
 
 
-def _oracle_record_sha(record: dict) -> str:
-    body = {k: v for k, v in record.items() if k != "record_sha256"}
+def _oracle_seal(record: dict, kek: bytes | None = None) -> tuple[str, str]:
+    """Unabhaengiges Orakel des Installationssiegels (H-389): Schluessel aus
+    der KEK, Schluessel-ID, HMAC ueber Domaene + kanonisches JSON ohne Siegel."""
+    if kek is None:
+        from services.tenant_crypto import _resolve_master_kek
+        kek = _resolve_master_kek()
+    key = hmac.new(kek, b"Ares\x00ares/install-seal/key/1\x00", hashlib.sha256).digest()
+    key_id = hmac.new(key, b"Ares\x00ares/install-seal/key-id/1\x00", hashlib.sha256).hexdigest()[:16]
+    body = {k: v for k, v in record.items() if k not in ("seal_key_id", "seal")}
     text = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return hashlib.sha256(b"Ares\x00ares/fund-series-record/2\x00" + text.encode("utf-8")).hexdigest()
+    mac = hmac.new(key, b"Ares\x00ares/fund-series-record/2\x00" + text.encode("utf-8"), hashlib.sha256).hexdigest()
+    return key_id, mac
+
+
+def _reseal(record: dict, kek: bytes | None = None) -> None:
+    record["seal_key_id"], record["seal"] = _oracle_seal(record, kek)
 
 
 def _bind(sf, mid):
@@ -70,7 +84,8 @@ def test_record_carries_its_own_checksum_and_replays_bit_identically(sf):
     binding = _bind(sf, mid)
     record = binding[0][5]
     assert record["record"] == "fund-series-record.v2"
-    assert record["record_sha256"] == _oracle_record_sha(record)
+    assert (record["seal_key_id"], record["seal"]) == _oracle_seal(record)
+    assert "record_sha256" not in record
     replay = _run(sf, mid, known_at=known, fund_replay=binding)
     assert replay.get("blocked") is None
     assert replay["soll"]["rebalanced"]["wealth_path_rappen"] == live["soll"]["rebalanced"]["wealth_path_rappen"]
@@ -86,34 +101,82 @@ def _mutate(binding, how):
         row[4] = "0" * 64
     elif how == "row_version":        # Zeilenversion geaendert
         row[2] = int(row[2]) + 1
-    elif how == "record_version":     # R7: Version im Record geaendert (Pruefwert neu gerechnet)
+    elif how == "record_version":     # R7: Version im Record geaendert (Siegel neu gerechnet)
         row[5]["series"]["version"] = 999
-        row[5]["record_sha256"] = _oracle_record_sha(row[5])
+        _reseal(row[5])
     elif how == "row_state_sha":
         row[3] = "f" * 64
     elif how == "row_series_id":
         row[1] = "s-anderer"
-    elif how == "no_checksum":        # Record v2 ohne Pruefwert
-        row[5].pop("record_sha256")
+    elif how == "no_checksum":        # Record v2 ohne Siegel
+        row[5].pop("seal")
     elif how == "old_record_version":  # v1-Record (vor A1201c) ist nicht reproduzierbar
         row[5]["record"] = "fund-series-record.v1"
-        row[5]["record_sha256"] = _oracle_record_sha(row[5])
+        _reseal(row[5])
+    elif how == "unkeyed_rehash":     # H-389: Angreifer mit DB-Schreibrecht, ohne Schluessel
+        year = sorted(row[5]["returns_exact"])[-1]
+        row[5]["returns_exact"][year] = "1/2"
+        _reseal(row[5], kek=b"geratener-schluessel-" + b"0" * 24)
+    elif how == "forged_unkeyed_sha":  # Pruefer R9 (A1210b): Wert gefaelscht, ungeschluesselter Pruefwert neu
+        year = sorted(row[5]["returns_exact"])[-1]
+        row[5]["returns_exact"][year] = "1/2"
+        body = {k: v for k, v in row[5].items() if k not in ("record_sha256", "seal_key_id", "seal")}
+        text = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        row[5]["record_sha256"] = hashlib.sha256(b"Ares\x00ares/fund-series-record/2\x00" + text.encode("utf-8")).hexdigest()
+    elif how == "foreign_key_id":     # H-389: Schluessel-ID nicht im Ring
+        row[5]["seal_key_id"] = "0" * 16
     elif how == "bool_version":       # True == 1 darf nicht als Version 1 gelten
         row[2] = True if row[2] == 1 else row[2]
         row[5]["series"]["version"] = True if row[5]["series"]["version"] == 1 else row[5]["series"]["version"]
-        row[5]["record_sha256"] = _oracle_record_sha(row[5])
+        _reseal(row[5])
     return bad
 
 
 @pytest.mark.parametrize("how", ["returns_value", "row_points_sha", "row_version", "record_version",
                                  "row_state_sha", "row_series_id", "no_checksum", "old_record_version",
-                                 "bool_version"])
+                                 "bool_version", "unkeyed_rehash", "forged_unkeyed_sha", "foreign_key_id"])
 def test_record_inconsistent_with_its_row_or_checksum_is_not_reproducible(sf, how):
     mid, known, _live = _setup(sf)
     binding = _bind(sf, mid)
     assert binding[0][2] == 1  # Version 1 (Voraussetzung des bool-Falls)
     res = _run(sf, mid, known_at=known, fund_replay=_mutate(binding, how))
     assert _cause(res) == "not_reproducible", how
+
+
+def _rotate(monkeypatch, *, keep_old: bool) -> None:
+    from cryptography.fernet import Fernet
+
+    from services import tenant_crypto
+    old = tenant_crypto.settings.tenant_master_kek
+    monkeypatch.setattr(tenant_crypto.settings, "tenant_master_kek", Fernet.generate_key().decode("ascii"))
+    monkeypatch.setattr(tenant_crypto.settings, "tenant_master_kek_retired", old if keep_old else "")
+
+
+@pytest.mark.parametrize("keep_old, cause", [(True, None), (False, "not_reproducible")])
+def test_kek_rotation_keeps_old_records_verifiable_with_the_key_in_the_ring(sf, monkeypatch, keep_old, cause):
+    """H-389: nach einer Rotation bleibt ein alter Record pruefbar, solange
+    seine Schluessel-ID im Ring steht; sonst fail-closed mit Grund."""
+    mid, known, live = _setup(sf)
+    binding = _bind(sf, mid)
+    _rotate(monkeypatch, keep_old=keep_old)
+    res = _run(sf, mid, known_at=known, fund_replay=binding)
+    assert _cause(res) == cause
+    if cause is None:
+        assert res["soll"]["rebalanced"]["wealth_path_rappen"] == live["soll"]["rebalanced"]["wealth_path_rappen"]
+        fresh = _bind(sf, mid)[0][5]  # neue Records mit dem neuen Schluessel
+        assert fresh["seal_key_id"] != binding[0][5]["seal_key_id"]
+
+
+def test_kek_rotation_is_not_a_change_of_the_fund_data(sf, monkeypatch):
+    """H-389: der Hinweis «Fondsdaten geaendert» vergleicht den Inhalt ohne Siegel."""
+    from services.backtest_strategy import fund_series_binding_content
+
+    mid, _known, _live = _setup(sf)
+    before = _bind(sf, mid)
+    _rotate(monkeypatch, keep_old=True)
+    after = _bind(sf, mid)
+    assert after != before
+    assert fund_series_binding_content(after) == fund_series_binding_content(before)
 
 
 # ---------------------------------------------------------------------------
@@ -129,7 +192,7 @@ def test_missing_or_broken_year_in_a_consistent_record_is_a_typed_block(sf, valu
         del record["returns_exact"][year]
     else:
         record["returns_exact"][year] = value
-    record["record_sha256"] = _oracle_record_sha(record)  # Record in sich stimmig
+    _reseal(record)  # Record in sich stimmig (mit dem Schluessel der Installation)
     res = _run(sf, mid, known_at=known, fund_replay=binding)
     assert _cause(res) == "not_reproducible"
     assert res["blocked"]["advisor_action"] == "Depot-Check neu speichern."
@@ -143,7 +206,7 @@ def test_missing_year_in_the_depotcheck_pdf_path_is_a_reason_not_a_500(sf):
     binding = _bind(sf, mid)
     record = binding[0][5]
     del record["returns_exact"][sorted(record["returns_exact"])[-1]]
-    record["record_sha256"] = _oracle_record_sha(record)
+    _reseal(record)
     with sf() as s:
         perf = _build_depotcheck_performance(s.get(Mandate, mid), s, GATE, benchmark=BENCH, known_at=K,
                                              fund_replay=binding)
@@ -175,7 +238,7 @@ def test_every_negative_colour_site_in_the_stress_table_checks_the_shown_text():
     assert '#7f1d1d"' not in source.replace('LOSS_COLOR_HEX = "#7f1d1d"', "")  # nur die eine Konstante
     tree = ast.parse(source)
     assert len([n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", "") ==
-                "shows_negative"]) == 1  # nur in _loss_color
+                "sign_tone"]) == 1  # nur in _loss_color (H-389: eine Farbregel)
     uses = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == "LOSS_COLOR_HEX"
             and isinstance(n.ctx, ast.Load)]
     assert len(uses) == 1
