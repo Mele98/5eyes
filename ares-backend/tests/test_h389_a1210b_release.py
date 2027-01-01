@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 from sqlalchemy import event, text
@@ -496,3 +497,49 @@ def test_the_payload_builder_gates_stored_model_values_for_every_reader(session_
     assert stress["covid_2020"]["reason_code"] == "STRESS_MODEL_NOT_RELEASED"
     assert stress["bonds_crash_2022"]["available"] is True, stress["bonds_crash_2022"]  # ohne Modellwert: bleibt
     assert "Stress 'covid_2020': Portfolio kumuliert -5 %" not in json.dumps(payload, ensure_ascii=False, default=str)
+
+
+# ---------------------------------------------------------------------------
+# 04/12 Administration: nicht freigebbar -> Grund der Regel, kein Antragsformular
+# ---------------------------------------------------------------------------
+
+BACKEND = Path(__file__).resolve().parents[1]
+
+_PANEL_NODE = r"""
+const fs = require('fs');
+function el(tag){ return {tag, children: [], style: {}, textContent: '', className: '', id: '', type: '',
+  appendChild(c){ this.children.push(c); return c; }, addEventListener(){} }; }
+const box = el('div');
+global.document = { readyState: 'complete', createElement: el,
+  getElementById: id => id === 'admin-mdata-stress-model' ? box : null };
+global.window = {};
+eval(fs.readFileSync(process.argv[1], 'utf8'));
+const view = JSON.parse(process.argv[2]);
+window.renderStressModelStatus(view);
+const walk = n => [n.tag === 'input' ? '[input]' : n.textContent, ...n.children.flatMap(walk)];
+process.stdout.write(JSON.stringify(walk(box)));
+"""
+
+
+def _render_panel(view: dict) -> list[str]:
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node fehlt")
+    js = BACKEND.parent / "ares-desktop" / "frontend" / "admin-stress-model.js"
+    out = subprocess.run([node, "-e", _PANEL_NODE, str(js), json.dumps(view)], capture_output=True, text=True,
+                         encoding="utf-8", timeout=30, check=True)
+    return json.loads(out.stdout)
+
+
+def test_admin_panel_shows_the_not_releasable_reason_and_no_proposal_form():
+    base = {"label": "nicht freigebbar", "reason": "kein Freigabedatensatz für Version und Hash des Pakets",
+            "model_version": "v", "model_sha256": "s", "released": False, "pending": [],
+            "proposal": {"terms": {"x": 1}}}
+    blocked = _render_panel({**base, "releasable": False, "not_releasable_reason": "Prüfzeitraum ohne Daten"})
+    assert blocked[1] == "nicht freigebbar (Prüfzeitraum ohne Daten)"
+    assert "[input]" not in blocked and "Antrag stellen" not in blocked
+    open_ = _render_panel({**base, "label": "nicht freigegeben", "releasable": True, "not_releasable_reason": None})
+    assert open_[1] == "nicht freigegeben (kein Freigabedatensatz für Version und Hash des Pakets)"
+    assert open_.count("[input]") == 3 and "Antrag stellen" in open_

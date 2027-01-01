@@ -28,7 +28,9 @@
     box.textContent = '';
     if (!view) { box.textContent = '—'; return; }
     var head = document.createElement('div');
-    head.textContent = String(view.label || '') + (view.reason ? ' (' + String(view.reason) + ')' : '');
+    // H-389 (A1210b-04): nicht freigebbar -> der Grund der Regel (Server), nicht «kein Datensatz».
+    var why = view.releasable === false && view.not_releasable_reason ? view.not_releasable_reason : view.reason;
+    head.textContent = String(view.label || '') + (why ? ' (' + String(why) + ')' : '');
     box.appendChild(head);
     line(box, 'Version ' + String(view.model_version || '—') + ' · Hash ' + String(view.model_sha256 || '—'));
     if (view.release) {
@@ -66,7 +68,8 @@
       action(box, 'Ablehnen', function(){ decide(p.id, false); });
     });
     var proposal = view.proposal;
-    if (proposal && proposal.terms && !view.released && !(view.pending || []).length) proposeForm(box, proposal.terms);
+    // A1210b-04: Antrag nur fuer eine freigebbare Fassung (dieselbe Regel wie der Server).
+    if (proposal && proposal.terms && view.releasable !== false && !view.released && !(view.pending || []).length) proposeForm(box, proposal.terms);
     else if (proposal && proposal.error) line(box, String(proposal.error));
   }
 
@@ -82,6 +85,7 @@
   function field(box, labelText){
     var l = document.createElement('label');
     l.className = 'admin-metric-meta';
+    l.style.display = 'block';
     l.textContent = labelText + ' ';
     var i = document.createElement('input');
     i.type = 'text';
