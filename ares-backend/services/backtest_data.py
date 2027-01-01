@@ -27,7 +27,6 @@ from core.fee_agreement import (
     FEE_ORIGIN_UNDOCUMENTED,
     RUN_FEE_SOURCE_MANDATE,
     TENANT_VAT_SQL,
-    fee_agreement_ended_without_successor,  # PK-33d (A1197c P2-2)
     fee_agreement_drift_state,
     run_fee_origin_record_id,
     FeeAgreementInvalid,
@@ -1766,8 +1765,8 @@ def fee_version_texts(db: Session, mandate: Any, target_allocation_id: Any, fee_
     day = as_of.isoformat() if hasattr(as_of, "isoformat") else str(as_of or fee_agreement_wall_day().isoformat())[:10]
     drift = fee_agreement_drift_state(records, record["id"], day, vat_status)
     policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.id == str(policy_id)).first() \
-        if fee_agreement_ended_without_successor(drift) and policy_id else None
-    reference = fee_drift_reference(origin, record, records, drift, getattr(policy, "fee_model_json", None)) or None
+        if drift and drift.get("current") is None and policy_id else None  # Firmenvorgabe nur, wenn sie gelten soll
+    reference = fee_drift_reference(origin, record, records, drift, getattr(policy, "fee_model_json", None), day) or None
     return notice, reference, bool(drift)
 
 

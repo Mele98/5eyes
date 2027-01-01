@@ -15,7 +15,7 @@ from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
 from services.pdf.base import PDFContext
 from services.pdf.components.header import _esc, make_banner_header
 from services.pdf.components.unterschrift import make_signature_block
-from core.customer_terms import customer_reference_text
+from core.customer_terms import customer_gate_text, customer_reference_text  # PK-33e: keine Berateranweisung
 from core.presentation_rounding import format_amount_minor
 from services.pdf.styles import (
     COLOR_BORDER,
@@ -106,8 +106,7 @@ def build_protokoll_flowables(ctx: PDFContext, data) -> list:
     else:
         flowables.append(Paragraph(
             f'<font name="{FONT_DEFAULT}" size="9" color="#94a3b8"><i>'
-            f'Noch kein Entscheid dokumentiert. Bitte im Review '
-            f'& Abschluss einen Entscheid protokollieren.</i></font>',
+            f'Noch kein Entscheid dokumentiert.</i></font>',  # PK-33e (A1197d P2-2): keine Anweisung
             styles["small_muted"],
         ))
 
@@ -166,7 +165,7 @@ def build_protokoll_flowables(ctx: PDFContext, data) -> list:
         flowables.append(_section_title("Dokumentierte Zielkonflikte"))
         for msg in conflict_messages:
             title = str(msg.get("title", "") or "Zielkonflikt").strip()
-            body = str(msg.get("body_advisor", "") or msg.get("body_client", "") or "").strip()
+            body = customer_gate_text(msg.get("body_advisor", "") or msg.get("body_client", "")) or ""  # PK-33e
             if body:
                 sentence = (
                     "Im Beratungsgespräch wurde folgender Zielkonflikt dokumentiert: "

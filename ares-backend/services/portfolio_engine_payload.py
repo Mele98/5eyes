@@ -138,14 +138,14 @@ from core.fee_agreement import (  # PK-33: Gebuehrenvereinbarung je Mandat
     mandate_agreement_reference, mandate_agreement_vat_conflict, policy_basis_origin,
     run_fee_origin_evidence, run_fee_origin_record_id, select_active_mandate_agreement, vat_status_and_rate,
     fee_agreement_drift, mandate_agreements_blocked, read_mandate_fee_agreements,
-    fee_agreement_drift_state, fee_agreement_ended_without_successor, firm_default_fee_present, with_strategy_basis_origin,
+    fee_agreement_drift_state, fee_agreement_default_block, with_strategy_basis_origin,
 )
 from core.client_signature_proof import client_signed_document, zurich_day  # PK-33c: eine Nachweisregel, ein Kalendertag
 from core.fee_agreement import stored_forecast_cost_basis as _stored_cost_basis  # PK-33c
 from core.fx_freshness import fee_agreement_stale_message  # PK-33c (A1197b P2-3)
 from core.customer_terms import mandate_fee_agreement_fallback_note, mandate_fee_agreement_message  # PK-33
-from core.customer_terms import FEE_AGREEMENT_NO_DEFAULT_REASON_CODE, fee_agreement_ended_no_default_message, \
-    fee_agreement_version_reference  # PK-33d (A1197c P2-1/P2-2/P3-2)
+from core.customer_terms import fee_agreement_no_default_detail, fee_agreement_no_default_fact, \
+    fee_agreement_no_default_message, fee_agreement_version_reference  # PK-33d/e (A1197c P2-1/P2-2/P3-2, A1197d P1-1)
 from core.fee_schedule import effective_fee_bps
 from core import cost_impact as _cost_impact
 from models.mandates import Mandate
@@ -2133,23 +2133,34 @@ def _utc_now_stamp() -> str:
 
 
 class MandateFeeAgreementEndedNoDefault(HTTPException):
-    """PK-33d (A1197c P2-2): die Gebuehrenvereinbarung des Laufs ist abgelaufen,
-    keine Fassung gilt, und die Firmenvorgabe fehlt -- fail-closed (409) mit
-    Grund, nie «seither gilt die Firmenvorgabe»."""
+    """PK-33d/e (A1197c P2-2, A1197d P1-1): keine Fassung gilt bzw. die Rechnung
+    beruht auf der Firmenvorgabe, und die Firmenvorgabe fehlt -- fail-closed
+    (409) mit Grund, nie «es gilt die Firmenvorgabe». ``block`` aus
+    ``core.fee_agreement.fee_agreement_default_block``."""
 
-    def __init__(self, drift: Mapping[str, Any]) -> None:
-        super().__init__(status_code=409, detail={
-            "reason_code": FEE_AGREEMENT_NO_DEFAULT_REASON_CODE,
-            "message": fee_agreement_ended_no_default_message(drift)})
+    def __init__(self, block: Mapping[str, Any]) -> None:
+        super().__init__(status_code=409, detail=fee_agreement_no_default_detail(block))
+        self.block = dict(block)
+
+
+def assert_fee_default_present(records: list[dict], policy_fee_model_json: Any, day: Any, bound: Any,
+                               drift: Mapping[str, Any] | None = None) -> None:
+    """PK-33e (A1197d P1-1/P2-1): DIE Sperre (Regel
+    ``core.fee_agreement.fee_agreement_default_block``) -- im Rechenweg jedes
+    neuen Laufs (``effective_mandate_fees``: Generate, manuelle Soll-Allokation,
+    manueller Lauf) und bei jedem Leser (Verweis, Veraltet-Meldung, Backtest)."""
+    iso = day.isoformat() if hasattr(day, "isoformat") else str(day or "")[:10]
+    block = fee_agreement_default_block(records, policy_fee_model_json, iso, bound, drift)
+    if block is not None:
+        raise MandateFeeAgreementEndedNoDefault(block)
 
 
 def fee_drift_reference(origin: Any, record: Any, records: list[dict], drift: Mapping[str, Any] | None,
-                        policy_fee_model_json: Any) -> str:
+                        policy_fee_model_json: Any, day: Any = None) -> str:
     """PK-33d (A1197c P2-1/P2-2): Verweistext der Fassung (Kostenausweis,
-    Backtest, STALE-Meldung -- eine Quelle). Gilt nach dem Ende keine Fassung
-    und fehlt die Firmenvorgabe -> ``MandateFeeAgreementEndedNoDefault``."""
-    if fee_agreement_ended_without_successor(drift) and not firm_default_fee_present(policy_fee_model_json):
-        raise MandateFeeAgreementEndedNoDefault(drift)
+    Backtest, STALE-Meldung -- eine Quelle). Beruht er auf der Firmenvorgabe
+    und fehlt sie -> ``MandateFeeAgreementEndedNoDefault`` (``assert_fee_default_present``)."""
+    assert_fee_default_present(records, policy_fee_model_json, day or fee_agreement_wall_day(), record, drift)
     return fee_agreement_version_reference(origin, record, records=records, drift=drift)
 
 
@@ -2173,7 +2184,8 @@ def effective_mandate_fees(db: Session, mandate: Any, policy: Any, as_of: Any, v
     beschaedigt, stoppt ``strict`` mit ``MandateFeeAgreementIntegrityFailed``;
     die Maske (``strict=False``) erhaelt ``fee_model_json`` None und den Grund."""
     day = as_of.isoformat() if hasattr(as_of, "isoformat") else str(as_of or "")[:10]
-    record, reason = select_active_mandate_agreement(mandate_fee_agreement_records(db, getattr(mandate, "id", None)), day)
+    records = mandate_fee_agreement_records(db, getattr(mandate, "id", None))
+    record, reason = select_active_mandate_agreement(records, day)
     if reason == MANDATE_AGREEMENT_INTEGRITY_FAILED:
         if strict:
             raise MandateFeeAgreementIntegrityFailed()
@@ -2184,6 +2196,8 @@ def effective_mandate_fees(db: Session, mandate: Any, policy: Any, as_of: Any, v
             record, reason = None, MANDATE_AGREEMENT_VAT_CONFLICT
     if record is not None:
         return {"fee_model_json": record["fee_model_json"], "record": record, "reason": "active", "day": day}
+    if strict:  # PK-33e (A1197d P1-1): die Sperre an der Quelle jedes neuen Laufs
+        assert_fee_default_present(records, getattr(policy, "fee_model_json", None), day, None)
     return {"fee_model_json": getattr(policy, "fee_model_json", None), "record": None, "reason": reason, "day": day}
 
 
@@ -2250,13 +2264,14 @@ def strategy_fee_agreement_stale(db: Session, mandate: Any, stored_constraints: 
     # oder Datensatz belegt keine Mandatsfassung: Firmenvorgabe, fee6b).
     bound = mandate_fee_record_in(records, strategy_basis_record_id(db, basis)) if records else None
     drift = fee_agreement_drift_state_for(db, mandate, bound["id"] if bound else None, records=records)
-    if not drift:
-        return None, records
     origin = mandate_agreement_origin(bound) if bound else None
     try:
         cause = fee_drift_reference(origin, bound, records, drift, getattr(policy, "fee_model_json", None))
-    except MandateFeeAgreementEndedNoDefault as exc:
-        cause = exc.detail["message"]
+    except MandateFeeAgreementEndedNoDefault as exc:  # PK-33e: ohne Firmenvorgabe keine «neu berechnen»
+        return fee_agreement_stale_message(fee_agreement_no_default_message(exc.block), recompute=False,
+                                           customer_cause=fee_agreement_no_default_fact(exc.block)), records
+    if not drift:
+        return None, records
     return fee_agreement_stale_message(cause), records
 
 

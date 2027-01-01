@@ -229,17 +229,24 @@ FRESHNESS_CAUSE_TEXTS = {
 # fee_agreement_version_reference``): «andere Fassung» nur, wenn eine gilt;
 # nach einem Ablauf ohne Nachfolgerin «seither gilt die Firmenvorgabe».
 FEE_AGREEMENT_STALE_MESSAGE = "Die gespeicherte Soll-Allokation ist veraltet. {cause}. Bitte Strategie neu berechnen."
+# PK-33e (A1197d P1-1): ohne Firmenvorgabe hilft eine Neuberechnung nicht -- die
+# Meldung endet mit dem Grund (dieser nennt die einzige Anweisung).
+FEE_AGREEMENT_STALE_NO_DEFAULT = "Die gespeicherte Soll-Allokation ist veraltet. {cause}."
 FEE_AGREEMENT_STALE_CAUSE = "Seit der Berechnung gilt eine andere Fassung der Gebührenvereinbarung des Mandats"
 
 
-def fee_agreement_stale_message(cause: str | None = None) -> StaleAllocationReason:
+def fee_agreement_stale_message(cause: str | None = None, *, recompute: bool = True,
+                                customer_cause: str | None = None) -> StaleAllocationReason:
     """PK-33c/d (A1197b P2-3, A1197c P2-2): Veraltung durch einen Fassungswechsel
     oder das Ende der Gebuehrenvereinbarung (``core.fee_agreement.
     fee_agreement_drift_state``); ``cause`` = Verweistext ohne Schlusspunkt.
-    ``cause_text`` traegt den Grund ohne Anweisung (Kundendokumente)."""
+    ``cause_text`` traegt den Grund ohne Anweisung (Kundendokumente; ``customer_cause``,
+    wenn der Grund selbst eine Anweisung an den Berater nennt). PK-33e: ohne
+    Firmenvorgabe (``recompute`` False) keine Anweisung «neu berechnen»."""
     text = str(cause or FEE_AGREEMENT_STALE_CAUSE).strip().rstrip(".")
-    reason = _stale_reason(FEE_AGREEMENT_STALE_MESSAGE.format(cause=text), "fee_agreement_version")
-    reason.cause_text = text
+    template = FEE_AGREEMENT_STALE_MESSAGE if recompute else FEE_AGREEMENT_STALE_NO_DEFAULT
+    reason = _stale_reason(template.format(cause=text), "fee_agreement_version")
+    reason.cause_text = str(customer_cause).strip().rstrip(".") if customer_cause else text
     return reason
 
 

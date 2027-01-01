@@ -170,9 +170,15 @@ def test_p2_2_mask_names_the_expiry(env, frozen, monkeypatch):
         add_agreement(s, m.id, STAFFEL_JSON, valid_from="2026-01-01", valid_until="2027-01-02")
         s.commit()
         monkeypatch.setattr(mfa, "today", lambda: date(2027, 1, 3))
+        without_policy = mfa.list_out(s, USERS["admin"], m)["status_text"]
+        _add_policy(s)  # PK-33e (A1197d P3-6): ohne Strategie die aktuelle Policy als Firmenvorgabe
+        s.commit()
         out = mfa.list_out(s, USERS["admin"], m)
     assert out["status_text"].startswith(
         "Die Gebührenvereinbarung ist am 02.01.2027 abgelaufen; seither gilt die Firmenvorgabe.")
+    # Ohne Policy behauptet die Maske keine Firmenvorgabe (dieselbe Sperre wie jeder Lauf).
+    assert without_policy == ct.fee_agreement_no_default_message({"ended_on": "2027-01-02"})
+    assert "seither gilt" not in without_policy and "neu berechnen" not in without_policy
 
 
 def test_p2_1_mask_names_the_version_of_the_stored_strategy(env, frozen, monkeypatch):
@@ -201,7 +207,8 @@ def test_p2_1_mask_names_the_version_of_the_stored_strategy(env, frozen, monkeyp
         monkeypatch.setattr(mfa, "today", lambda: date(2027, 6, 1))
         stale = mfa.list_out(s, USERS["admin"], m)["status_text"]
     assert "veraltet" not in fresh
-    assert stale == ("Am Stichtag 01.06.2027 gilt Fassung 3. Die gespeicherte Soll-Allokation ist veraltet. "
+    # PK-33e (A1197d P3-6): kein Sachverhalt doppelt -- «gilt Fassung 3» nur in der Veraltet-Meldung.
+    assert stale == ("Die gespeicherte Soll-Allokation ist veraltet. "
                      "Gebührenvereinbarung: Berechnet mit Fassung 2 (gültig vom 01.01.2027 bis 31.05.2027). "
                      "Seit 01.06.2027 gilt Fassung 3. Bitte Strategie neu berechnen.")
     # Ablauf ohne Nachfolgerin: der Satz steht einmal (in der Veraltet-Meldung).
@@ -594,27 +601,5 @@ def test_p3_2_strategy_pdf_names_the_version_used(env, frozen):
 # --- A1182e (Koordination): Nachdruck des Vertrags --------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="#1182: vertrag.pdf laeuft auf #1197 noch ueber den alten Archivpfad "
-                                       "(jeder Abruf legt eine neue Fassung an); Fix kommt mit #1182, nicht doppelt hier")
-def test_fee_evidence_stays_valid_after_three_contract_reprints(env, frozen):
-    """Gebührennachweis bleibt nach 3 Vertragsnachdrucken gültig: dreimal der
-    Archivpfad von ``GET …/vertrag.pdf`` (neue Fassung je Abruf) -- der
-    unterschriebene Vertrag, auf den die Vereinbarung zeigt, bleibt Nachweis."""
-    from services.document_archive import archive_generated_pdf
-    from services.recommendation_release_gate import CONTRACT_DOCUMENT_TYPE
-    mid = env["mids"]["own"]
-    with env["sf"]() as s:
-        row = add_agreement(s, mid, STAFFEL_JSON)
-        s.commit()
-        assert _records(s, mid)[0]["client_evidence_ok"] is True  # Positivkontrolle
-        advisor = SimpleNamespace(id="pk33-advisor", role="advisor", full_name="Berater PK33", username="pk33-advisor", tenant_id=s.get(Mandate, mid).tenant_id)
-        for n in range(3):
-            archive_generated_pdf(s, mandate_id=mid, document_type=CONTRACT_DOCUMENT_TYPE,
-                                  title="Beratungsvertrag", pdf_bytes=b"%PDF-1.4 nachdruck " + str(n).encode(),
-                                  content_hash=f"nachdruck-{n}", current_user=advisor)
-            s.commit()
-        rec = _records(s, mid)[0]
-        basis = _basis(s, s.get(Mandate, mid), day=STICHTAG)
-    assert row.evidence_document_id
-    assert rec["client_evidence_ok"] is True
-    assert basis["fee_origin"] == fa.FEE_ORIGIN_AGREED_MANDATE
+# PK-33e (A1197d): ersetzt durch test_pk33e_a1197d::test_fee_evidence_stays_valid_after_three_contract_
+# reprints_via_route (echte Route GET vertrag.pdf, xfail strict bis #1182).

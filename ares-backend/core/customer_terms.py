@@ -22,6 +22,7 @@ Anzeigeform interner Kennungen in Kunden-PDFs (``short_reference``,
 from __future__ import annotations
 
 
+
 # (Umschrift in den Daten, Anzeigeform) -- nur eindeutige Namensbestandteile
 # von Sub-Anlageklassen/Musterprodukten (wie ``aresTerm``). Bewusst kein
 # allgemeines Wort wie "Liquiditaet": das kaeme auch in Prosa vor und wuerde
@@ -3024,6 +3025,8 @@ MANDATE_FEE_AGREEMENT_LABELS = {
                            "gesperrt (kein Rückfall auf die Firmenvorgabe), bis der Datenbestand "
                            "wiederhergestellt ist."),
     "inactive_on": "Am Stichtag {date} gilt keine Gebührenvereinbarung: {reason}. Ares rechnet mit der Firmenvorgabe.",
+    # PK-33e (A1197d P3-6): ohne Firmenvorgabe (auch ohne Strategie) keine Behauptung «Firmenvorgabe».
+    "inactive_on_no_default": "Am Stichtag {date} gilt keine Gebührenvereinbarung: {reason}.",
     "error": "Fehler",
 }
 # Anzeigezeilen einer Fassung (services.mandate_fee_agreements.fees_out).
@@ -3163,12 +3166,21 @@ FEE_AGREEMENT_ENDED = {
                                   "Firmenvorgabe."),
 }
 # Keine Fassung gilt aus einem anderen Grund (MWST-Behandlung, mehrdeutig).
+# PK-33e (A1197d P2-1): im Kundentext nur die Tatsache, nie ein interner
+# Konfigurationsgrund (``fee_agreement_customer_reason``).
 FEE_AGREEMENT_NOT_APPLICABLE = "Heute gilt keine Fassung ({reason}); es gilt die Firmenvorgabe."
-# Fail-closed (A1197c P2-2): abgelaufen und keine Firmenvorgabe erfasst -- kein
-# Ausweis, kein Backtest, die Strategie ist veraltet (409 mit diesem Grund).
-FEE_AGREEMENT_ENDED_NO_DEFAULT = ("Die Gebührenvereinbarung des Mandats ist am {date} abgelaufen, und für die "
-                                  "Gebühren ist keine Firmenvorgabe erfasst. Ohne geltende Gebühren weist Ares "
-                                  "keine Kosten aus; eine neue Fassung oder die Firmenvorgabe erfassen.")
+# Fail-closed (A1197c P2-2, A1197d P1-1): keine Fassung gilt bzw. die Berechnung
+# beruht auf der Firmenvorgabe, und die Firmenvorgabe fehlt -- kein neuer Lauf,
+# kein Ausweis, kein Backtest (409 mit diesem Grund). Die einzige Anweisung:
+# die Firmenvorgabe erfassen (eine Neuberechnung hilft ohne sie nicht).
+FEE_AGREEMENT_NO_DEFAULT_TAIL = " Ohne geltende Gebühren weist Ares keine Kosten aus: Firmenvorgabe erfassen."
+FEE_AGREEMENT_NO_DEFAULT = {
+    "expired": ("Die Gebührenvereinbarung des Mandats ist am {date} abgelaufen, und für die Gebühren ist keine "
+                "Firmenvorgabe erfasst."),
+    "none": ("Am Stichtag gilt keine Fassung der Gebührenvereinbarung des Mandats, und für die Gebühren ist keine "
+             "Firmenvorgabe erfasst."),
+    "run": "Die Berechnung beruht auf der Firmenvorgabe, für die Gebühren ist aber keine Firmenvorgabe erfasst.",
+}
 FEE_AGREEMENT_NO_DEFAULT_REASON_CODE = "MFA_ENDED_NO_DEFAULT"
 # Bezeichnung vor einem Verweis, der sie nicht schon nennt («Berechnet mit
 # Fassung 2 …»: Fassung wovon?) -- je Herkunft (ein erfasstes Modell ist keine
@@ -3259,16 +3271,122 @@ def fee_agreement_version_reference(origin: str | None, record, *, records=None,
         key = str(origin) if str(origin or "") in FEE_AGREEMENT_ENDED else FEE_ORIGIN_AGREED_MANDATE
         parts.append(FEE_AGREEMENT_ENDED[key].format(date=swiss_date(drift["ended_on"])))
     else:
-        reason = MANDATE_FEE_AGREEMENT_REASONS.get(str(drift.get("reason") or ""), "")
+        reason = fee_agreement_customer_reason(drift.get("reason"))
         parts.append(FEE_AGREEMENT_NOT_APPLICABLE.format(reason=reason).replace(" ()", ""))
     text = " ".join(parts)
     label = FEE_AGREEMENT_REFERENCE_LABEL.get(str(origin or "")) if used else None
     return f"{label} {text}" if label else text
 
 
-def fee_agreement_ended_no_default_message(drift) -> str:
-    """409-Grund (A1197c P2-2): abgelaufen ohne Firmenvorgabe."""
-    return FEE_AGREEMENT_ENDED_NO_DEFAULT.format(date=swiss_date((drift or {}).get("ended_on") or ""))
+def fee_agreement_no_default_fact(block) -> str:
+    """Tatsache ohne Anweisung (A1197c P2-2, A1197d P1-1): keine Firmenvorgabe --
+    abgelaufen am ``ended_on``, sonst keine Fassung am Stichtag bzw.
+    (``version_today``) die Berechnung beruht auf der fehlenden Firmenvorgabe
+    (``block`` aus ``core.fee_agreement.fee_agreement_default_block``)."""
+    block = block or {}
+    if block.get("ended_on"):
+        return FEE_AGREEMENT_NO_DEFAULT["expired"].format(date=swiss_date(block["ended_on"]))
+    return FEE_AGREEMENT_NO_DEFAULT["run" if block.get("version_today") else "none"]
+
+
+def fee_agreement_no_default_message(block) -> str:
+    """409-Grund fuer App und Maske: die Tatsache und die einzige Anweisung."""
+    return fee_agreement_no_default_fact(block) + FEE_AGREEMENT_NO_DEFAULT_TAIL
+
+
+def fee_agreement_no_default_detail(block) -> dict:
+    """``detail`` der 409-Antwort (eine Quelle fuer alle Kanaele)."""
+    return {"reason_code": FEE_AGREEMENT_NO_DEFAULT_REASON_CODE, "message": fee_agreement_no_default_message(block)}
+
+
+# PK-33e (A1197d P2-2, Lehre H-355): Kundendokumente drucken nie eine Anweisung
+# an den Berater. EIN Filter fuer alle Kunden-PDFs (Kostenausweis, Backtest,
+# Beratungsbericht): er entfernt ganze Anweisungssaetze («Bitte …», «… neu
+# berechnen», «… erfassen/prüfen/anlegen») und Anweisungsteile nach «;», «:»,
+# «–» bzw. «--». Ein Datum (TT.MM.JJJJ) beendet nie einen Satz oder Teilsatz.
+# Reine Zeichenkettenregel (Blatt ohne ``re``).
+_INSTRUCTION_WORDS = (("neu", "berechnen"), ("erfassen",), ("prüfen",), ("anlegen",))
+_CLAUSE_STOPS = ".;:"
+_WORD_EDGE = "«»()[]\"',;:.!?–-"
+
+
+def _is_date_dot(text, i):
+    """Punkt in einem Datum (Ziffer davor und danach): beendet nichts."""
+    return text[i] == "." and 0 < i < len(text) - 1 and text[i - 1].isdigit() and text[i + 1].isdigit()
+
+
+def _has_instruction(text):
+    words = [w.strip(_WORD_EDGE).lower() for w in text.split()]
+    return any(tuple(words[i:i + len(p)]) == p for p in _INSTRUCTION_WORDS for i in range(len(words)))
+
+
+def _sentences(flat):
+    """Saetze: Satzzeichen, Leerzeichen, dann Grossbuchstabe, «, ( -- ein Datum trennt nie."""
+    out, start = [], 0
+    for i, ch in enumerate(flat):
+        if ch in ".!?" and i + 2 < len(flat) and flat[i + 1] == " " \
+                and (flat[i + 2].isupper() or flat[i + 2] in "«("):
+            out.append(flat[start:i + 1])
+            start = i + 2
+    out.append(flat[start:])
+    return out
+
+
+def _without_instruction_clause(sentence):
+    """Teilsatz nach «;», «:», « –», « -», « --» mit Anweisungswort bis zum naechsten
+    Satz- bzw. Teilsatzzeichen (ausser dem Punkt eines Datums) entfernen."""
+    i = 0
+    while i < len(sentence):
+        ch = sentence[i]
+        sep = None
+        if ch in ";:" and sentence[i + 1:i + 2] == " ":
+            sep = i
+            body = i + 2
+        elif ch == " " and sentence[i + 1:i + 2] in ("–", "-"):
+            j = i + 1
+            while j < len(sentence) and sentence[j] in "–-" and j - i <= 2:
+                j += 1
+            if sentence[j:j + 1] == " ":
+                sep, body = i, j + 1
+        if sep is None:
+            i += 1
+            continue
+        end = body
+        while end < len(sentence) and not (sentence[end] in _CLAUSE_STOPS and not _is_date_dot(sentence, end)):
+            end += 1
+        if _has_instruction(sentence[body:end]):
+            sentence = sentence[:sep].rstrip() + sentence[end:]
+            i = sep
+        else:
+            i = body
+    return sentence
+
+
+def customer_gate_text(text):
+    """Text ohne Anweisung an den Berater (Kundendokumente); leer -> None."""
+    if text is None:
+        return None
+    flat = " ".join(str(text).split())
+    kept = []
+    for sentence in _sentences(flat):
+        sentence = _without_instruction_clause(sentence).strip()
+        first = sentence.split(" ", 1)[0].strip(_WORD_EDGE).lower() if sentence else ""
+        if sentence and first != "bitte" and not _has_instruction(sentence):
+            kept.append(sentence if sentence[-1] in ".!?" else sentence + ".")
+    return " ".join(kept) or None
+
+
+# PK-33e (A1197d P2-2): Handlungsempfehlung im Kunden-PDF, wenn die Beurteilung
+# auf eine Neuberechnung wartet (die Anweisung steht nur in der App).
+ADVISORY_PENDING_RECOMPUTE_TEXT = "Die Beurteilung folgt nach der Neuberechnung der Strategie."
+
+
+def fee_agreement_customer_reason(reason) -> str:
+    """Grund «keine Fassung gilt» fuer Kundentexte: die Tatsache ohne internen
+    Konfigurationsgrund (MWST-Einstellung der Firma steht nur in der Maske)."""
+    if str(reason or "") == "vat_treatment_conflict":
+        return ""
+    return MANDATE_FEE_AGREEMENT_REASONS.get(str(reason or ""), "")
 
 
 def fee_version_applied_notice(origin: str | None, version) -> str:
@@ -3287,4 +3405,4 @@ def mandate_fee_agreement_fallback_note(reason: str, iso_day: str) -> str:
             or reason not in MANDATE_FEE_AGREEMENT_REASONS:
         return ""
     return MANDATE_FEE_AGREEMENT_FALLBACK_NOTE.format(date=swiss_date(iso_day),
-                                                      reason=MANDATE_FEE_AGREEMENT_REASONS[reason])
+                                                      reason=fee_agreement_customer_reason(reason)).replace(" ()", "")

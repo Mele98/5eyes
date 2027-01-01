@@ -196,16 +196,42 @@ def advisory_report_cache_scope(db: Session, mandate: Any) -> str:
     return _envelope_cache_scope(db, mandate, _fee_agreement_cache_state(db, mandate))
 
 
+# PK-33e (A1197d P3-1): Firmenvorgaben, die der Bericht lesen kann (aktuelle
+# Policy, Policy der Strategie und der Laeufe des Mandats).
+_FEE_CACHE_POLICY_SQL = (
+    "SELECT id, fee_model_json FROM optimizer_policies WHERE is_current = 1 "
+    "OR id IN (SELECT policy_id FROM target_allocations WHERE mandate_id = :m) "
+    "OR id IN (SELECT policy_id FROM recommendation_runs WHERE mandate_id = :m) ORDER BY id")
+
+
 def _fee_agreement_cache_state(db: Session, mandate: Any) -> str:
     """Pruefwert ueber ALLE gelesenen Spalten aller Fassungen des Mandats
     (``MANDATE_FEE_AGREEMENTS_SQL``; auch ein Inhalt, dessen Pruefwert nicht
-    nachgefuehrt ist) und den Zuercher Kalendertag; leer ohne Fassung (Scope
-    bitgleich wie vorher)."""
+    nachgefuehrt ist), den Zuercher Kalendertag und -- PK-33e (A1197d P3-1) --
+    alles, was die Aussage «gemäss Vereinbarung» bzw. «Firmenvorgabe» traegt:
+    den Kundennachweis je Fassung (dieselbe Lesestelle wie jeder Kanal:
+    Dokument geloescht, Bytes, Status, Unterschrift), die MWST der Firma und die
+    Firmenvorgaben. Leer ohne Fassung (Scope bitgleich wie vorher)."""
     rows = db.execute(text(MANDATE_FEE_AGREEMENTS_SQL), {"m": str(mandate.id)}).mappings().all()
     if not rows:
         return ""
-    state = [[str(key), None if value is None else str(value)] for row in rows for key, value in row.items()]
-    return "#MFA:" + evidence_hash([str(zurich_day(utc_now())), state], scheme=SCHEME_V1_ASCII)
+
+    def _rows(sql, params):
+        return rows if sql == MANDATE_FEE_AGREEMENTS_SQL else db.execute(text(sql), params).mappings().all()
+
+    def _text(value):
+        return None if value is None else str(value)
+
+    state = [[str(key), _text(value)] for row in rows for key, value in row.items()]
+    evidence = []
+    for record in read_mandate_fee_agreements(_rows, mandate.id, client_signed_document):
+        doc = (record or {}).get("client_evidence") or {}
+        evidence.append([_text((record or {}).get("id")), bool((record or {}).get("client_evidence_ok")),
+                         _text(doc.get("checksum_sha256")), _text(doc.get("client_signed_day"))])
+    vat = db.execute(text(TENANT_VAT_SQL), {"t": tenant_vat_id(getattr(mandate, "tenant_id", None))}).first()
+    policies = [[_text(p[0]), _text(p[1])] for p in db.execute(text(_FEE_CACHE_POLICY_SQL), {"m": str(mandate.id)})]
+    return "#MFA:" + evidence_hash([str(zurich_day(utc_now())), state, evidence,
+                                    [_text(v) for v in (vat or ())], policies], scheme=SCHEME_V1_ASCII)
 
 
 def _envelope_cache_scope(db: Session, mandate: Any, fee_state: str) -> str:

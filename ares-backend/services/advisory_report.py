@@ -24,6 +24,7 @@ Bezug: docs/planning/2026-05-24-sprint-u-p21-advisory-report-backend.md
 """
 from __future__ import annotations
 from core.customer_terms import sector_label  # H-306 rest2: deutsche Sektornamen
+from core.customer_terms import ADVISORY_PENDING_RECOMPUTE_TEXT, customer_gate_text  # PK-33e (A1197d P2-2/P3-6)
 from core.goal_metric_contract import (
     GOAL_STATUS_NOT_ASSESSABLE,
     canonical_goal_rows,
@@ -40,6 +41,7 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from typing import Any, Mapping
 
+from fastapi import HTTPException
 from sqlalchemy import or_, text as _sql_text
 from sqlalchemy.orm import Session
 
@@ -1942,16 +1944,23 @@ def _verdict(
     bewertung: str,
     beurteilung: str,
     handlungsempfehlung: str,
+    *,
+    kunde: str | None = None,
 ) -> dict[str, Any]:
     """Strukturiert ein Erkenntnis-Item. bewertung ∈
-    {gruen, gelb, rot, nicht_beurteilbar}."""
+    {gruen, gelb, rot, nicht_beurteilbar}. PK-33e (A1197d P2-2): ``kunde`` =
+    Handlungsempfehlung fuer das Kunden-PDF, wenn ``handlungsempfehlung`` eine
+    Anweisung an den Berater ist (die bleibt in der App)."""
     assert bewertung in ("gruen", "gelb", "rot", "nicht_beurteilbar")
-    return {
+    out = {
         "pruefpunkt": pruefpunkt,
         "bewertung": bewertung,
         "beurteilung": beurteilung,
         "handlungsempfehlung": handlungsempfehlung,
     }
+    if kunde:
+        out["handlungsempfehlung_kunde"] = kunde
+    return out
 
 
 def _check_risikoprofil(db: Session, mandate: Mandate) -> dict[str, Any]:
@@ -2031,6 +2040,7 @@ def _check_asset_allocation(dc: dict[str, Any], mandate: Mandate) -> dict[str, A
             str(dc.get("projection_gate_hinweis"))
             + " Band-Vergleich nicht aussagekräftig.",
             "Risikoprofil prüfen und Strategie neu berechnen.",
+            kunde=ADVISORY_PENDING_RECOMPUTE_TEXT,
         )
     if dc.get("target_allocation_inputs_stale"):
         # ALLOCATION-INPUT-STALENESS-001: gleiche Konsequenz, anderer Grund.
@@ -2039,6 +2049,7 @@ def _check_asset_allocation(dc: dict[str, Any], mandate: Mandate) -> dict[str, A
             _input_stale_allocation_text(dc)
             + " -- Band-Vergleich nicht aussagekräftig.",
             "Strategie neu berechnen.",
+            kunde=ADVISORY_PENDING_RECOMPUTE_TEXT,
         )
     if dc.get("target_allocation_stale"):
         return _verdict(
@@ -2046,6 +2057,7 @@ def _check_asset_allocation(dc: dict[str, Any], mandate: Mandate) -> dict[str, A
             "Soll-Allokation basiert auf einem früheren, nicht mehr "
             "aktuellen Risikoprofil -- Band-Vergleich nicht aussagekräftig.",
             "Strategie neu berechnen (siehe Compliance-Audit, Sektion 19).",
+            kunde=ADVISORY_PENDING_RECOMPUTE_TEXT,
         )
     out_of_band = [
         (key, b) for key, b in buckets.items()
@@ -2425,6 +2437,7 @@ def _check_zielkompatibilitaet(db: Session, mandate: Mandate) -> dict[str, Any]:
             "Zielkompatibilität", "nicht_beurteilbar",
             gate.note,
             "Strategie neu berechnen.",
+            kunde=ADVISORY_PENDING_RECOMPUTE_TEXT,
         )
     if ta is None or not getattr(ta, "goal_achievability_json", None):
         return _verdict(
@@ -2438,6 +2451,7 @@ def _check_zielkompatibilitaet(db: Session, mandate: Mandate) -> dict[str, Any]:
             "Zielkompatibilität", "nicht_beurteilbar",
             "Zielerreichungs-Daten leer oder ungültig.",
             "Anlagestrategie neu berechnen.",
+            kunde=ADVISORY_PENDING_RECOMPUTE_TEXT,
         )
     # GOAL-ACHIEVABILITY-ATTRIBUTION-001: eine Altbewertung ohne Scope ist ein
     # gemeinsamer Planwert je Zeile -- sie kann ein hartes Ziel rot melden,
@@ -2448,6 +2462,7 @@ def _check_zielkompatibilitaet(db: Session, mandate: Mandate) -> dict[str, Any]:
             "Die gespeicherte Zielerreichung stammt aus einer Altbewertung "
             "ohne Zuordnung nach Priorität.",
             "Anlagestrategie neu berechnen.",
+            kunde=ADVISORY_PENDING_RECOMPUTE_TEXT,
         )
     # AR-1: Engine (services/optimizer/objective.py:_PRIMARY_HARDNESS_KEYS) behandelt
     # SOWOHL "hart" ALS AUCH "primär"/"primaer" als penalty-tragende (bindende) Ziele
@@ -4657,13 +4672,33 @@ def _build_cost_disclosure_section(
             db, mandate, target_allocation_id=getattr(current_ta, "id", None),
             turnover_basis=turnover_basis, **run_kw,
         )
+    except HTTPException as exc:
+        detail = exc.detail if isinstance(exc.detail, dict) else {}
+        if detail.get("reason_code") not in _FEE_AGREEMENT_BLOCK_CODES:
+            return _cost_disclosure_degraded()
+        # PK-33e (A1197d P3-6): Sperre der Gebuehrenvereinbarung -- Grundcode und
+        # deutscher Grund statt «degraded» (Kundenportal: ohne Berateranweisung).
+        cache = (getattr(db, "info", None) or {}).get(_CACHE_KEY) or {}
+        message = str(detail.get("message") or "")
+        return {**_cost_disclosure_degraded(), "reason_code": detail["reason_code"],
+                "note": (customer_gate_text(message) or "") if cache.get("_client_facing") else message,
+                "blocked_detail": {"reason_code": detail["reason_code"], "message": message}}
     except Exception:  # noqa: BLE001
-        return {
-            "available": False,
-            "audit_degraded": True,
-            "fidleg_basis": "Art. 8 / Art. 9 FIDLEG",
-            "note": "Kostenausweis konnte nicht erstellt werden (degraded).",
-        }
+        return _cost_disclosure_degraded()
+
+
+# PK-33b/e: 409-Gruende der Gebuehrenvereinbarung (beschaedigte Fassung, keine Firmenvorgabe).
+_FEE_AGREEMENT_BLOCK_CODES = ("MFA_INTEGRITY_FAILED", "MFA_ENDED_NO_DEFAULT")
+
+
+def _cost_disclosure_degraded() -> dict[str, Any]:
+    """Fail-closed-Abschnitt ohne Kostenzahlen (nie stille 0-Kosten)."""
+    return {
+        "available": False,
+        "audit_degraded": True,
+        "fidleg_basis": "Art. 8 / Art. 9 FIDLEG",
+        "note": "Kostenausweis konnte nicht erstellt werden (degraded).",
+    }
 
 
 def _build_suitability_compliance(db: Session, mandate: Mandate) -> dict[str, Any]:

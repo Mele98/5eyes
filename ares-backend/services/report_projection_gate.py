@@ -29,7 +29,6 @@ dort, wo die CMA tatsaechlich verbraucht wird.
 """
 from __future__ import annotations
 
-import re
 
 from dataclasses import dataclass
 from typing import Any, Mapping
@@ -39,6 +38,7 @@ from sqlalchemy.orm import Session
 
 import services.allocation_input_staleness as input_staleness
 from core.fx_freshness import freshness_cause
+from core.customer_terms import customer_gate_text  # PK-33e: EIN Kundentext-Filter fuer alle Kunden-PDFs
 
 STATUS_CURRENT = "current"
 STATUS_STALE = "stale"
@@ -169,21 +169,6 @@ class ProjectionGate:
             "hinweis": self.hint,
             "note": self.note or None,
         }
-
-
-# Anweisungen an den Berater in Gate-Texten (RECOMPUTE_HINT und die Satzenden
-# der Ursachen «– Strategie/Planungshorizont neu berechnen», «Bitte … erfassen
-# und Strategie neu berechnen.»).
-_ADVISOR_INSTRUCTION = re.compile(
-    r"\s*(?:Bitte [^.]*neu berechnen\.|\s–\s[^.;]*neu berechnen(?=[.;]|$))")
-
-
-def customer_gate_text(text: str | None) -> str | None:
-    """Gate-Text ohne Anweisung an den Berater (Kundendokumente)."""
-    if text is None:
-        return None
-    out = _ADVISOR_INSTRUCTION.sub("", str(text)).strip()
-    return re.sub(r"\s{2,}", " ", out) or None
 
 
 def gate_error() -> ProjectionGate:

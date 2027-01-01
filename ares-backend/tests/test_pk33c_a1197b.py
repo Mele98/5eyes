@@ -634,7 +634,13 @@ def test_p2_3_strategy_payload_turns_stale_after_a_version_change_and_fresh_othe
     Querschnitt: eine offene Fassung und eine erst morgen geltende lassen FRESH."""
     from services.portfolio_engine import StaleAllocationInputError
 
+    from models.allocation import OptimizerPolicy
+
     s, m = strategy.s, strategy.m
+    # PK-33e (A1197d P1-1): bis die Fassung gilt, gilt die Firmenvorgabe -- sie muss
+    # erfasst sein (ohne sie sperrt der Kanal, test_pk33e_a1197d).
+    s.get(OptimizerPolicy, strategy.ta.policy_id).fee_model_json = POLICY_JSON
+    s.commit()
     strategy.build()  # Positivkontrolle: keine Fassung -> FRESH
     _users(s, "pk33-advisor", "pk33-admin")
     row = add_agreement(s, m.id, STAFFEL_JSON, valid_from="2027-01-03", status=fa.MANDATE_AGREEMENT_PENDING)

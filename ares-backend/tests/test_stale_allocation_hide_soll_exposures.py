@@ -195,7 +195,9 @@ def test_pdf_section9_10_stale_render_notice_only():
     styles = make_advisory_styles()
     rw = _build_risikowaehrungen(_dc(stale=True, inputs_stale=True))
     texts = _all_texts(_build_risikowaehrungen_flowables(rw, styles))
-    assert any("Strategie neu berechnen" in t for t in texts), texts
+    # PK-33e (A1197d P2-2): im Kunden-PDF die Tatsache, nie die Anweisung an den Berater.
+    assert any("Soll-Allokation ist veraltet" in t for t in texts), texts
+    assert not any("neu berechnen" in t for t in texts), texts
     assert not any("%" in t for t in texts), texts
     assert not any("USD" in t for t in texts), texts
 
@@ -204,7 +206,9 @@ def test_pdf_section9_10_stale_render_notice_only():
         ist_basiert_auf_soll=True,
     )
     texts = _all_texts(_build_branchen_flowables(br, styles))
-    assert any("Strategie neu berechnen" in t for t in texts), texts
+    # PK-33e (A1197d P2-2): im Kunden-PDF die Tatsache, nie die Anweisung an den Berater.
+    assert any("Soll-Allokation basiert auf einem früheren" in t for t in texts), texts
+    assert not any("neu berechnen" in t for t in texts), texts
     assert not any("%" in t for t in texts), texts
     assert not any("Finanzwesen" in t or "Financials" in t for t in texts), texts
 

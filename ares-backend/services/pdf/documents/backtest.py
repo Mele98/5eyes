@@ -15,6 +15,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import CondPageBreak, Flowable, KeepTogether, PageBreak, Paragraph, Spacer
 
 from core.customer_terms import (
+    customer_gate_text,  # PK-33e (A1197d P2-2): keine Berateranweisung im Kunden-PDF
     BACKTEST_HEAD_FEE_SCHEDULE_CURRENCY_TEXT,  # H-336 d
     BACKTEST_FEE_NOT_CALCULATED_CELL,  # H-340
     BACKTEST_FEE_NOT_CALCULATED_TEXT,  # H-340
@@ -182,7 +183,7 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
             f'<font name="{FONT_DEFAULT}" size="10" color="#334155">{_esc(NO_DATA_TEXT)}</font>',
             styles["body"],
         ))
-        for warn in data.warnings:
+        for warn in filter(None, (customer_gate_text(w) for w in data.warnings)):
             flowables.append(Paragraph(
                 f'<font name="{FONT_DEFAULT}" size="10" color="#334155">'
                 f'<font name="{FONT_BOLD}">Grund:</font> {_esc(str(warn))}</font>',
@@ -464,6 +465,7 @@ def _build_appendix_flowables(ctx, data: BacktestData, styles, advisory_label, l
     # H-324 P2-4: ein Grund, der schon unter den Kennzahlen steht (Mindestdauer
     # BT-08), wird hier nicht ein drittes Mal wiederholt.
     warnings = [w for w in data.warnings if str(w) != str(data.metrics_reason or "")]
+    warnings = [w for w in (customer_gate_text(w) for w in warnings) if w]  # PK-33e: ohne Anweisung
     if warnings:
         # PK-33d (A1197c P2-1, Lehre A1182b): die Ueberschrift bleibt bei ihrem
         # ersten Hinweis (keine Seite endet mit «Hinweise zu diesem Backtest»);

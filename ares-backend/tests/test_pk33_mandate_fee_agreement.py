@@ -158,7 +158,9 @@ def test_capture_then_four_eyes_approval_makes_it_active(env):
         "bis CHF 1'000'000.00: 1.00 % p.a.", "darüber: 0.80 % p.a.", "Mindestgebühr CHF 5'000.00 p.a."]
     listed = _as(env, "adv").get(f"/mandates/{env['mids']['own']}/fee-agreements").json()
     assert listed["active_version"] is None and listed["stichtag"] == "2027-01-02"
-    assert "02.01.2027" in listed["status_text"] and "Firmenvorgabe" in listed["status_text"]
+    # PK-33e (A1197d P3-6): ohne erfasste Firmenvorgabe (keine Policy) keine Behauptung «Firmenvorgabe».
+    assert listed["status_text"] == ("Am Stichtag 02.01.2027 gilt keine Gebührenvereinbarung: keine freigegebene "
+                                     "Gebührenvereinbarung erfasst.")
     # Beraterin darf nicht freigeben; der Firmen-Admin (zweite Person) schon.
     denied = _act(env, item["id"], "approve", who="adv")
     assert denied.status_code == 403 and denied.json()["detail"]["reason_code"] == "MFA_APPROVER_ROLE"
@@ -590,7 +592,10 @@ def test_vat_treatment_must_match_the_firm(env):
         m = s.get(Mandate, env["mids"]["own"])
         basis = mandate_forecast_cost_basis(s, m, _Policy(), STICHTAG, basis_rappen=250_000_000, basis_currency="CHF")
         assert basis["fee_origin"] == fa.FEE_ORIGIN_FIRM_POLICY
-        assert "MWST-Behandlung der Vereinbarung passt nicht" in basis["note"]
+        # PK-33e (A1197d P2-1): im Kundentext die Tatsache, nie der interne Konfigurationsgrund.
+        assert basis["note"].endswith("Die Gebührenvereinbarung des Mandats gilt am Stichtag 02.01.2027 nicht; "
+                                      "gerechnet ist mit der Firmenvorgabe.")
+        assert "MWST-Einstellung" not in basis["note"] and "MWST-Behandlung" not in basis["note"]
         s.execute(text("UPDATE tenants SET vat_liable = 0, vat_rate_bps = NULL WHERE id = 'main'"))
         s.commit()
         basis = mandate_forecast_cost_basis(s, m, _Policy(), STICHTAG, basis_rappen=250_000_000, basis_currency="CHF")

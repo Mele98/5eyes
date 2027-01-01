@@ -49,7 +49,6 @@ from core.fee_agreement import (
     MANDATE_EVIDENCE_MINUTES,
     MANDATE_EVIDENCE_SIGNED,
     MANDATE_AGREEMENT_INTEGRITY_FAILED,
-    MANDATE_AGREEMENT_EXPIRED,  # PK-33d (A1197c P2-2)
     MANDATE_VAT_TREATMENTS,
     NOT_APPLICABLE_KEY,
     SCHEDULE_APPLIES_TO,
@@ -59,6 +58,8 @@ from core.fee_agreement import (
     FeeAgreementInvalid,
     fee_agreement_gaps,
     fee_model_json_from_agreement,
+    fee_agreement_default_block,
+    fee_agreement_ended_on,
     firm_default_fee_present,
     MANDATE_VAT_NONE,
     MANDATE_VAT_PLUS,
@@ -794,8 +795,8 @@ def list_out(db: Session, user: User, mandate: Mandate, policy: Any = None) -> d
         # heute nicht mehr die Fassung der gespeicherten Strategie, derselbe Text
         # wie die Veraltet-Meldung der Prognose.
         stale = _strategy_stale_text(db, mandate)
-        if stale:  # derselbe Satz nie zweimal (Ablauf: die Veraltet-Meldung nennt ihn schon)
-            status_text = stale if status_text in stale else f"{status_text} {stale}"
+        if stale:  # PK-33e (A1197d P3-6): kein Sachverhalt doppelt -- die Veraltet-Meldung nennt,
+            status_text = stale  # was heute gilt (andere Fassung, Ablauf, keine Firmenvorgabe)
     return {
         "items": [agreement_out(r, user, by_id, names) for r in reversed(records)],
         "stichtag": day.isoformat(), "active_version": int(active["version"]) if active else None,
@@ -820,20 +821,27 @@ def _strategy_policy(db: Session, mandate: Mandate) -> tuple[Any, Any]:
 
 
 def _inactive_text(db: Session, mandate: Mandate, records: list[dict], reason: str, day: date) -> str:
-    """PK-33d (A1197c P2-2): abgelaufen ohne Nachfolgerin -> «ist am …
-    abgelaufen; seither gilt die Firmenvorgabe» (wie Kostenausweis, Backtest und
-    Veraltet-Meldung); ohne Firmenvorgabe der Sperrgrund; sonst der Grund."""
+    """PK-33d/e (A1197c P2-2, A1197d P3-6): ohne Firmenvorgabe (der Policy der
+    Strategie bzw. ohne Strategie der einen aktuellen Policy; ohne Policy gibt es
+    keine) der Sperrgrund -- dieselbe Regel wie jeder Lauf
+    (``fee_agreement_default_block``); abgelaufen ohne Nachfolgerin «ist am
+    … abgelaufen; seither gilt die Firmenvorgabe» (wie Kostenausweis, Backtest
+    und Veraltet-Meldung); sonst der Grund."""
     labels = ct.MANDATE_FEE_AGREEMENT_LABELS
     iso = day.isoformat()
-    ends = [str(r["valid_until"]) for r in records if r.get("status") == MANDATE_AGREEMENT_APPROVED
-            and r.get("valid_until") and str(r["valid_until"]) < iso]
-    if reason != MANDATE_AGREEMENT_EXPIRED or not ends:
-        return labels["inactive_on"].format(date=ct.swiss_date(iso), reason=ct.MANDATE_FEE_AGREEMENT_REASONS[reason])
-    drift = {"ended_on": max(ends)}
     _ta, policy = _strategy_policy(db, mandate)
-    if policy is not None and not firm_default_fee_present(getattr(policy, "fee_model_json", None)):
-        return ct.fee_agreement_ended_no_default_message(drift)
-    return ct.FEE_AGREEMENT_ENDED[FEE_ORIGIN_AGREED_MANDATE].format(date=ct.swiss_date(drift["ended_on"]))
+    if policy is None:  # ohne Strategie: die Firmenvorgabe, mit der ein neuer Lauf rechnen wuerde
+        current = db.query(OptimizerPolicy).filter(OptimizerPolicy.is_current == 1).limit(2).all()
+        policy = current[0] if len(current) == 1 else None
+    policy_fee_model_json = getattr(policy, "fee_model_json", None)
+    block = fee_agreement_default_block(records, policy_fee_model_json, iso, None)
+    if block is not None:
+        return ct.fee_agreement_no_default_message(block)
+    ended_on = fee_agreement_ended_on(records, iso, reason)
+    if ended_on:
+        return ct.FEE_AGREEMENT_ENDED[FEE_ORIGIN_AGREED_MANDATE].format(date=ct.swiss_date(ended_on))
+    key = "inactive_on" if firm_default_fee_present(policy_fee_model_json) else "inactive_on_no_default"
+    return labels[key].format(date=ct.swiss_date(iso), reason=ct.MANDATE_FEE_AGREEMENT_REASONS[reason])
 
 
 def _strategy_stale_text(db: Session, mandate: Mandate) -> str:

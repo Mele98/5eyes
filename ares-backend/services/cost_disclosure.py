@@ -34,9 +34,8 @@ from core.fee_agreement import (  # R-00c: eine MWST-Quelle fuer Kostenausweis u
     TENANT_VAT_SQL,
     normalize_fee_schedule,
     POLICY_FEE_MODEL_SQL,
-    fee_agreement_ended_without_successor,
+    fee_agreement_default_block,
     fee_agreement_drift_state,
-    firm_default_fee_present,
     vat_status_and_rate,
     mandate_agreements_blocked,
     read_mandate_fee_agreements,
@@ -84,13 +83,13 @@ def _evidence_query(db: Session):
 
 
 class _MandateFeeAgreementEndedNoDefault(HTTPException):
-    """PK-33d (A1197c P2-2): abgelaufen, keine Fassung gilt, keine Firmenvorgabe
-    -> 409 mit Grund (gleich wie ``portfolio_engine_payload.MandateFeeAgreementEndedNoDefault``)."""
+    """PK-33d/e (A1197c P2-2, A1197d P1-1): Sperre ``core.fee_agreement.
+    fee_agreement_default_block`` -> 409 mit Grund (dieselbe Regel und derselbe
+    ``detail`` wie ``portfolio_engine_payload.MandateFeeAgreementEndedNoDefault``;
+    eigene Klasse nur, weil dieses Modul die Engine-Payload nicht importiert)."""
 
-    def __init__(self, drift) -> None:
-        super().__init__(status_code=409, detail={
-            "reason_code": _terms.FEE_AGREEMENT_NO_DEFAULT_REASON_CODE,
-            "message": _terms.fee_agreement_ended_no_default_message(drift)})
+    def __init__(self, block) -> None:
+        super().__init__(status_code=409, detail=_terms.fee_agreement_no_default_detail(block))
 
 
 class _MandateFeeAgreementBlocked(HTTPException):
@@ -637,11 +636,13 @@ def with_fee_origin_scope(payload: dict, run: Any, mandate_id: Any, db: Session 
     drift = None
     if records:
         vat_status = vat_status_and_rate(tenant_vat_setting(db, tenant_id) or {"liable": False})[0]
-        drift = fee_agreement_drift_state(records, record["id"] if record is not None else None,
-                                          _fee_agreement_day(), vat_status)
-    if fee_agreement_ended_without_successor(drift) \
-            and not firm_default_fee_present(_run_policy_fee_model_json(db, run)):
-        raise _MandateFeeAgreementEndedNoDefault(drift)
+        day = _fee_agreement_day()
+        drift = fee_agreement_drift_state(records, record["id"] if record is not None else None, day, vat_status)
+        policy_fees = _run_policy_fee_model_json(db, run)
+        block = fee_agreement_default_block(records, policy_fees, day, record, drift,
+                                            getattr(run, "fee_assumptions_json", None) or policy_fees)
+        if block is not None:  # PK-33e (A1197d P1-1): dieselbe Sperre wie jeder neue Lauf
+            raise _MandateFeeAgreementEndedNoDefault(block)
     # PK-33b (A1197 F7): Verweis auf die Fassung, nur wenn der Lauf sie belegt.
     reference = _terms.fee_agreement_version_reference(origin, record, records=records, drift=drift)
     if reference:

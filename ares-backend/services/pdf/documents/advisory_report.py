@@ -24,6 +24,7 @@ from core.customer_terms import (
     stress_note_blocks,
     stress_recovery_text,
     READONLY_VIEW_MODE, customer_term, decision_footer_label, is_final_document, normalize_mode, short_reference,
+    customer_gate_text,  # PK-33e (A1197d P2-2): nie eine Berateranweisung im Kunden-PDF
 )
 from core.fee_agreement import FORECAST_FEE_SCOPE_NOTE, STRESS_FEE_SCOPE_NOTE, TER_NOT_BOUND_LABEL, TER_NOT_BOUND_REASON
 from core.goal_metric_contract import (
@@ -185,6 +186,11 @@ def render_advisory_report_pdf(
                     "ermittelt werden."
                 ],
             }
+    blocked = payload.get("cost_disclosure", {}).get("blocked_detail")
+    if blocked:  # PK-33e (A1197d P3-6): Sperre mit Geschaeftsgrund, nie «degraded»
+        from fastapi import HTTPException
+
+        raise HTTPException(status_code=409, detail=dict(blocked))
     if payload.get("cost_disclosure", {}).get("audit_degraded"):
         logger.warning(
             "Advisory-Report PDF blocked: degraded cost disclosure evidence "
@@ -1013,7 +1019,7 @@ def _build_positionen_flowables(positionen: dict, styles: dict, *, currency: str
     out.append(_hr())
     out.append(Spacer(1, 5 * mm))
 
-    hinweis = str(positionen.get("hinweis") or "").strip()
+    hinweis = _kunde(positionen.get("hinweis"))
     if hinweis:
         out.append(Paragraph(
             _escape(hinweis),
@@ -1281,8 +1287,9 @@ def _build_erkenntnisse_flowables(erkenntnisse: dict, styles: dict) -> list[Any]
     for idx, check in enumerate(checks, start=1):
         pruefpunkt = _safe_string(check.get("pruefpunkt"))
         bewertung = str(check.get("bewertung") or "nicht_beurteilbar").lower()
-        beurteilung = _safe_string(check.get("beurteilung"))
-        empfehlung = _safe_string(check.get("handlungsempfehlung"))
+        beurteilung = _kunde(_safe_string(check.get("beurteilung")))
+        empfehlung = _safe_string(check.get("handlungsempfehlung_kunde")) \
+            or _kunde(_safe_string(check.get("handlungsempfehlung")))
 
         ampel_cell = _ampel_pill(bewertung, styles)
         rows.append([
@@ -1374,7 +1381,7 @@ def _build_asset_allocation_flowables(aa: dict, styles: dict) -> list[Any]:
 
 
 _STALE_TARGETS_FALLBACK_HINWEIS = (
-    "Hinweis: Soll-Allokation ist veraltet. Strategie neu berechnen."
+    "Hinweis: Soll-Allokation ist veraltet."  # PK-33e: keine Anweisung im Kunden-PDF
 )
 
 
@@ -1383,7 +1390,7 @@ def _stale_targets_hidden_flowables(
 ) -> list[Any]:
     """STALE-ALLOCATION-HIDE-TARGETS-001: Sektionskopf + Hinweis, keine
     Zielzahlen."""
-    text = hinweis.strip() or _STALE_TARGETS_FALLBACK_HINWEIS
+    text = _kunde(hinweis) or _STALE_TARGETS_FALLBACK_HINWEIS
     return [
         Paragraph(kicker, styles["kicker"]),
         Paragraph(title, styles["h1"]),
@@ -1450,7 +1457,7 @@ def _build_branchen_flowables(br: dict, styles: dict) -> list[Any]:
         editorial_text=str(br.get("analyse") or ""),
         styles=styles,
         show_bands=False,
-        extra_note=str(br.get("hinweis") or "").strip(),
+        extra_note=_kunde(br.get("hinweis")),
     )
 
 
@@ -1534,6 +1541,13 @@ def _data_basis_banner(styles: dict) -> Table:
     return banner
 
 
+def _kunde(text: Any) -> str:
+    """PK-33e (A1197d P2-2): gespeicherter Berater- bzw. Gate-Text fuer dieses
+    Kunden-PDF -- ohne Anweisung an den Berater (``core.customer_terms.
+    customer_gate_text``, derselbe Filter wie Kostenausweis und Backtest)."""
+    return customer_gate_text(text) or ""
+
+
 def _editorial_note(label: str, body: str, styles: dict) -> Table:
     """„Anmerkung"-Box mit Akzent-Linie links."""
     label_p = Paragraph(
@@ -1543,7 +1557,7 @@ def _editorial_note(label: str, body: str, styles: dict) -> Table:
         ),
     )
     body_p = Paragraph(
-        _escape(body),
+        _escape(_kunde(body) or body),
         _ar_paragraph_style(styles["body"], color=COLOR_INK_MUTED),
     )
     note = Table([[label_p], [body_p]])
@@ -1623,7 +1637,7 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
     elif mc.get("data_pending"):
         out.append(Paragraph(
             f"<b>Monte-Carlo-Pfade:</b> "
-            f"{_escape(str(mc.get('note') or 'in Vorbereitung'))}",
+            f"{_escape(_kunde(mc.get('note')) or 'in Vorbereitung')}",
             _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
         ))
         out.append(Spacer(1, 5 * mm))
@@ -2330,7 +2344,7 @@ def _build_building_blocks_flowables(bb: dict, styles: dict) -> list[Any]:
 
     # ALLOCATION-INPUT-STALENESS-001: veraltete Soll-Allokation nie ohne
     # sichtbaren Hinweis vor der Zielgewichte-Tabelle drucken.
-    staleness_hinweis = str(bb.get("staleness_hinweis") or "").strip()
+    staleness_hinweis = _kunde(bb.get("staleness_hinweis"))
     if bb.get("target_allocation_stale") and staleness_hinweis:
         out.append(Paragraph(
             "<b>Achtung:</b> " + _escape(staleness_hinweis),
@@ -3051,9 +3065,7 @@ def _bp_topics_block(
 
 def _bp_no_entry_hint(styles: dict) -> Table:
     p = Paragraph(
-        "<i>Noch kein Beratungsprotokoll für dieses Mandat erfasst. "
-        "Bitte beim nächsten Termin einen FIDLEG-konformen Eintrag "
-        "anlegen.</i>",
+        "<i>Noch kein Beratungsprotokoll für dieses Mandat erfasst.</i>",  # PK-33e: keine Anweisung
         _ar_paragraph_style(styles["caption"], color=COLOR_INK_SUBTLE),
     )
     inner = Table([[p]])
@@ -3084,7 +3096,7 @@ def _build_stress_replay_flowables(sr: dict, styles: dict) -> list[Any]:
     out.append(_hr())
     out.append(Spacer(1, 5 * mm))
 
-    note = str(sr.get("note") or "")
+    note = _kunde(sr.get("note"))
     scenarios = list(sr.get("scenarios") or [])
     hypothetical = sr.get("hypothetical") or None
     events = sr.get("chf_events") or None
@@ -3525,7 +3537,7 @@ def _build_ab_backtest_flowables(ab: dict, styles: dict) -> list[Any]:
     for warning in ab.get("warnings") or []:
         out.append(Spacer(1, 4 * mm))
         out.append(_editorial_note("Hinweis", str(warning), styles))
-    note = str(ab.get("note") or "")
+    note = _kunde(ab.get("note"))
     if note:
         out.append(Spacer(1, 4 * mm))
         out.append(Paragraph(

@@ -24,6 +24,7 @@ from fractions import Fraction
 from types import SimpleNamespace
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import Integer, String, create_engine, text
 from sqlalchemy.exc import IntegrityError
 
@@ -69,6 +70,17 @@ def _fill(model, **values):
                                                                      and col.type.length == 64 else "x")
     values.setdefault("id", str(uuid.uuid4()))
     return model(**values)
+
+
+def _firm_policy(s, fee_model_json=POLICY_JSON, policy_id="pol-1"):
+    """PK-33e (A1197d P1-1): Policy mit Firmenvorgabe -- ohne sie gilt nach einer
+    Fassung keine Firmenvorgabe (409 ``MFA_ENDED_NO_DEFAULT``)."""
+    from models.allocation import OptimizerPolicy
+
+    s.add(OptimizerPolicy(id=policy_id, policy_name="Testhaus", version=1, valid_from="2026-01-01", is_current=1,
+                          fee_model_json=fee_model_json, created_by="pk33-admin",
+                          created_at="2026-01-01T00:00:00Z", updated_at="2026-01-01T00:00:00Z"))
+    s.flush()
 
 
 # --- F1 -------------------------------------------------------------------------------------
@@ -438,7 +450,8 @@ def test_f4_backtest_names_the_version_applied_to_the_whole_period(env):
         m = s.get(Mandate, env["mids"]["own"])
         row = add_agreement(s, m.id, STAFFEL_JSON, valid_from="2026-01-01")
         basis = _basis(s, m)
-        ta = _fill(TargetAllocation, mandate_id=m.id, tenant_id=m.tenant_id,
+        _firm_policy(s)  # vor der Gueltigkeit (31.12.2025) gilt die Firmenvorgabe
+        ta = _fill(TargetAllocation, mandate_id=m.id, tenant_id=m.tenant_id, policy_id="pol-1",
                    effective_constraints_json=json.dumps({"mandate_cost_basis": basis}))
         s.add(ta)
         s.commit()
@@ -621,8 +634,14 @@ def test_f7_cost_disclosure_names_the_version(env):
         s.commit()
         agreed = with_fee_origin_scope({}, _run(row, m.id), m.id, s)
         recorded = with_fee_origin_scope({}, _run(minutes, minutes.mandate_id), minutes.mandate_id, s)
-        policy = with_fee_origin_scope({}, SimpleNamespace(fee_origin_json=None, fee_assumptions_json=None,
-                                                           mandate_id=m.id, policy_id="pol-1"), m.id, s)
+        policy_run = SimpleNamespace(fee_origin_json=None, fee_assumptions_json=None, mandate_id=m.id,
+                                     policy_id="pol-1")
+        # PK-33e (A1197d P1-1): Gebuehren NULL ohne Firmenvorgabe sind nie «Firmenvorgabe».
+        with pytest.raises(HTTPException) as no_default:
+            with_fee_origin_scope({}, policy_run, m.id, s)
+        assert no_default.value.detail["reason_code"] == "MFA_ENDED_NO_DEFAULT"
+        _firm_policy(s)
+        policy = with_fee_origin_scope({}, policy_run, m.id, s)
     assert agreed["fee_agreement_reference"] == "Gebühren gemäss Gebührenvereinbarung Fassung 1, gültig ab 01.01.2026."
     assert recorded["fee_agreement_reference"] == ("Gebühren gemäss erfasstem Gebührenmodell des Mandats, Fassung 1, "
                                                    "gültig ab 01.01.2026, Kundenbestätigung ausstehend.")

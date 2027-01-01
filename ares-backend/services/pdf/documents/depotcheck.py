@@ -16,6 +16,7 @@ from reportlab.platypus import CondPageBreak, KeepTogether, PageBreak, Paragraph
 from reportlab.platypus.flowables import Flowable, KeepInFrame
 
 from core.customer_terms import (
+    customer_gate_text,  # PK-33e (A1197d P2-2): keine Berateranweisung im Kunden-PDF
     STRESS_NOTES_CONTINUED_TITLE,
     CHF_EVENTS_TITLE,
     hypothetical_note_sections,
@@ -298,7 +299,7 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
     if data.warnings and not with_ist:
         flowables.append(Spacer(1, 5 * mm))
         flowables.extend(_section_block("Annahmen und Datenqualität"))
-        for warning in data.warnings:  # H-306 AUD-DC-06: alle Hinweise, nie gekuerzt
+        for warning in filter(None, map(customer_gate_text, data.warnings)):  # H-306 AUD-DC-06; PK-33e
             flowables.append(Paragraph(
                 f'<font name="{FONT_DEFAULT}" size="8.5" color="#475569">'
                 f'- {_esc(warning)}</font>',
@@ -763,7 +764,7 @@ def _warning_lines(warnings) -> list:
             f'<font name="{FONT_DEFAULT}" size="8.5" color="#475569">- {_esc(warning)}</font>',
             make_paragraph_styles()["small"],
         )
-        for warning in warnings
+        for warning in filter(None, map(customer_gate_text, warnings))  # PK-33e: ohne Anweisung
     ]
 
 

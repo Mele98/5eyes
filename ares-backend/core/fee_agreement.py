@@ -1292,24 +1292,55 @@ def fee_agreement_drift_state(records: Any, bound_record_id: Any, day: str,
     if record is not None:
         return {"code": FEE_AGREEMENT_DRIFT_CHANGED, "bound": bound, "current": record, "reason": "active",
                 "ended_on": None}
-    ended_on = None
-    if reason == MANDATE_AGREEMENT_EXPIRED:
-        ends = [str(r["valid_until"]) for r in rows if r.get("status") == MANDATE_AGREEMENT_APPROVED
-                and r.get("valid_until") and str(r["valid_until"]) < day]
-        ended_on = max(ends) if ends else None
     return {"code": FEE_AGREEMENT_DRIFT_ENDED, "bound": bound, "current": None, "reason": reason,
-            "ended_on": ended_on}
+            "ended_on": fee_agreement_ended_on(rows, day, reason)}
+
+
+def fee_agreement_ended_on(records: Any, day: str, reason: Any) -> str | None:
+    """Letzter gueltiger Tag nach einem Ablauf ohne Nachfolgerin (``reason``
+    ``expired``): das spaeteste «gültig bis» vor ``day`` aller freigegebenen
+    Fassungen; sonst None."""
+    if reason != MANDATE_AGREEMENT_EXPIRED:
+        return None
+    ends = [str(r["valid_until"]) for r in records or () if isinstance(r, Mapping)
+            and r.get("status") == MANDATE_AGREEMENT_APPROVED and r.get("valid_until") and str(r["valid_until"]) < day]
+    return max(ends) if ends else None
 
 
 # PK-33d (A1197c P2-2): Firmenvorgabe einer Policy (Gebuehrenmodell), ohne Modell-Import.
 POLICY_FEE_MODEL_SQL = "SELECT fee_model_json FROM optimizer_policies WHERE id = :id"
 
 
-def fee_agreement_ended_without_successor(drift: Any) -> bool:
-    """PK-33d (A1197c P2-2): die Vereinbarung ist abgelaufen und keine Fassung
-    folgt (dann gilt die Firmenvorgabe; ohne sie 409)."""
-    return isinstance(drift, Mapping) and drift.get("code") == FEE_AGREEMENT_DRIFT_ENDED \
-        and bool(drift.get("ended_on"))
+def fee_agreement_default_block(records: Any, policy_fee_model_json: Any, day: str, bound: Any,
+                                drift: Any = None, run_fee_model_json: Any = ...) -> dict[str, Any] | None:
+    """PK-33e (A1197d P1-1/P2-1): DIE Sperre «keine Fassung gilt und keine
+    Firmenvorgabe» -- fuer jeden neuen Lauf (``bound`` = die am Stichtag ``day``
+    geltende Fassung, ``drift`` None) und jeden Leser eines Laufs bzw. einer
+    Strategie (``bound`` = ihre Fassung, ``drift`` = ``fee_agreement_drift_state``
+    am Stichtag). Gesperrt ist, wenn das Mandat freigegebene Fassungen hat und
+
+    * heute keine Fassung gilt («es gilt die Firmenvorgabe») und die
+      Firmenvorgabe ``policy_fee_model_json`` fehlt oder Luecken hat, oder
+    * der Lauf auf keiner Fassung beruht und seine eigenen Gebuehren
+      ``run_fee_model_json`` (Kopie der Firmenvorgabe im Lauf; ohne sie liest der
+      Kanal die Firmenvorgabe, Standard) fehlen: Gebuehren NULL sind bei einem
+      Mandat mit Vereinbarungsverlauf nie «Firmenvorgabe».
+
+    Rueckgabe None (frei) bzw. der Grund fuer den Text
+    (``core.customer_terms.fee_agreement_no_default_message``): ``ended_on``
+    (Ablauf ohne Nachfolgerin), ``version_today`` (heute gilt eine Fassung, die
+    Rechnung beruht aber auf der fehlenden Firmenvorgabe)."""
+    today = drift.get("current") if isinstance(drift, Mapping) else bound
+    history = any(isinstance(r, Mapping) and r.get("status") == MANDATE_AGREEMENT_APPROVED for r in records or ())
+    if not history:
+        return None
+    if today is None and not firm_default_fee_present(policy_fee_model_json):
+        reason = select_active_mandate_agreement(records, day)[1]
+        return {"ended_on": fee_agreement_ended_on(records, day, reason), "version_today": False}
+    run_fees = policy_fee_model_json if run_fee_model_json is ... else run_fee_model_json
+    if bound is None and not firm_default_fee_present(run_fees):
+        return {"ended_on": None, "version_today": today is not None}
+    return None
 
 
 def fee_agreement_drift(records: Any, bound_record_id: Any, day: str, vat_status: Any) -> str | None:
@@ -2279,7 +2310,8 @@ def policy_comparison(view_a: Mapping[str, Any], view_b: Mapping[str, Any]) -> d
 
 __all__ = [
     "FEE_AGREEMENT_DRIFT_CHANGED", "FEE_AGREEMENT_DRIFT_ENDED", "FEE_AGREEMENT_DRIFT_INTEGRITY",
-    "fee_agreement_ended_without_successor", "POLICY_FEE_MODEL_SQL",
+    "fee_agreement_ended_on", "fee_agreement_default_block",
+    "POLICY_FEE_MODEL_SQL",
     "FEE_EVIDENCE_DOCUMENT_TYPES", "canonical_person_id", "fee_agreement_drift", "fee_agreement_drift_state",
     "firm_default_fee_present", "mandate_agreements_blocked", "read_mandate_fee_agreements", "with_client_evidence",
     "FEE_AGREEMENT_CHANGED_TEXT",
