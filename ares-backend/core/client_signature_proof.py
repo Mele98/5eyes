@@ -30,8 +30,8 @@ pk69h (A1182e P2-3/P3-2), zwei weitere Bedingungen derselben Regel:
   geloeschten Nachfolger). Zwei Koepfe (gleichzeitiger Erstabruf, geloeschte
   Mittelfassung) -> kein Nachweis dieses Typs, bis die Kette aufgeloest ist
   (fail-closed; Beziehungen vor jedem Filtern, Lehre A1197).
-* **Mandatstyp:** mit ``mandate_type`` (kanonischer AKTUELLER Mandatstyp des
-  Mandats) zaehlt ein Dokument nur, wenn sein gespeicherter Typ
+* **Mandatstyp:** ``mandate_type`` (kanonischer AKTUELLER Mandatstyp des
+  Mandats) ist Pflicht; ein Dokument zaehlt nur, wenn sein gespeicherter Typ
   ``mandate_type_of(content, title)`` (``content`` = geparstes
   ``content_json``) genau gleich ist. Nach einem Wechsel des Mandatstyps ist
   ein Vertrag des alten Typs kein Nachweis mehr; ein leerer aktueller oder
@@ -45,7 +45,12 @@ Signaturen (stabil, fuer beide PRs):
   Parameter in ``params``. Ersetzt pk69e ``_client_signed_at(db, ...)`` 1:1
   (``rows`` statt ``db``).
 * ``chain_heads(rows, mandate_id, types) -> dict[str, list[str]]`` Koepfe je Typ.
-* Alle Leser nehmen zusaetzlich ``mandate_type=None, mandate_type_of=None``.
+* Alle Leser verlangen zusaetzlich die Pflicht-Keywords ``mandate_type`` und
+  ``mandate_type_of`` (OHNE Vorgabe: wer die Typbindung vergisst, bekommt einen
+  TypeError statt still die ungebundene Regel, fail-closed). Typunabhaengig
+  zaehlt nur, wer ausdruecklich ``mandate_type=ANY_MANDATE_TYPE`` uebergibt
+  (dann ``mandate_type_of=None``) -- nur an begruendeten Stellen, die der
+  Waechter ``tests/test_pk69h_proof_chain_and_mandate_type.py`` auflistet.
 * ``client_signatures(rows, mandate_id, types, *, doc_filter="", **params) -> list[dict]``
   alle belegten Unterschriften (``document_id``, ``signed_at``, ``signed_day``,
   ``channel`` = ``e_signing``/``onsite``, ``document_type``, ``title``,
@@ -64,9 +69,27 @@ import hashlib
 import json
 from typing import Any, Callable, Optional
 
-__all__ = ["CHAIN_HEADS_SQL", "CLIENT_SIGNATURES_SQL", "CURRENT_DOCUMENT_FILTER", "ONE_DOCUMENT_FILTER",
+__all__ = ["ANY_MANDATE_TYPE", "CHAIN_HEADS_SQL", "CLIENT_SIGNATURES_SQL", "CURRENT_DOCUMENT_FILTER", "ONE_DOCUMENT_FILTER",
            "archived_bytes_sha256", "chain_heads", "client_signatures", "client_signed_at", "client_signed_document", "client_signed_documents",
            "expand_in_types", "zurich_day"]
+
+class _AnyMandateType:
+    """Sentinel: ausdruecklich typunabhaengig zaehlen (nur Dokumenttypen ohne
+    Mandatstyp, z. B. ein Strategie-Dokument, das selbst an den typgebundenen
+    Vertragsabschluss gebunden ist). Nie eine Vorgabe."""
+
+    _instance = None
+
+    def __new__(cls):
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+        return cls._instance
+
+    def __repr__(self) -> str:
+        return "ANY_MANDATE_TYPE"
+
+
+ANY_MANDATE_TYPE = _AnyMandateType()
 
 # Ein Dokument ist aktuell, solange kein nicht geloeschtes Nachfolgedokument es ersetzt.
 CURRENT_DOCUMENT_FILTER = (
@@ -290,22 +313,31 @@ def _content(value: Any) -> dict[str, Any]:
     return parsed if isinstance(parsed, dict) else {}
 
 
-def _type_bound(row: Any, mandate_type: Optional[str],
-                mandate_type_of: Optional[Callable[[dict, Any], Optional[str]]]) -> bool:
-    if mandate_type is None:
-        return True
+def _check_binding(mandate_type: Any, mandate_type_of: Any) -> None:
+    if mandate_type is ANY_MANDATE_TYPE:
+        if mandate_type_of is not None:
+            raise ValueError("ANY_MANDATE_TYPE ohne mandate_type_of")
+        return
+    if mandate_type is not None and not isinstance(mandate_type, str):
+        raise TypeError("mandate_type: kanonischer Mandatstyp (str) oder ANY_MANDATE_TYPE")
     if mandate_type_of is None:
         raise ValueError("mandate_type ohne mandate_type_of")
+
+
+def _type_bound(row: Any, mandate_type: Any,
+                mandate_type_of: Optional[Callable[[dict, Any], Optional[str]]]) -> bool:
+    if mandate_type is ANY_MANDATE_TYPE:
+        return True
     return bool(mandate_type) and mandate_type_of(_content(row["content_json"]), row["title"]) == mandate_type
 
 
 def client_signatures(rows: Any, mandate_id: Any, types: Any, *, doc_filter: str = "",
-                      mandate_type: Optional[str] = None,
-                      mandate_type_of: Optional[Callable[[dict, Any], Optional[str]]] = None,
+                      mandate_type: Any, mandate_type_of: Optional[Callable[[dict, Any], Optional[str]]],
                       **params: Any) -> list[dict[str, Any]]:
     """Alle belegten Kundenunterschriften (Regel oben), frueheste zuerst; die
     Bytes jedes Dokuments werden neu geprueft, die Kette und (mit
     ``mandate_type``) der Mandatstyp ebenso."""
+    _check_binding(mandate_type, mandate_type_of)
     if not mandate_id:
         return []
     sql, type_params = expand_in_types(
@@ -331,8 +363,7 @@ def client_signatures(rows: Any, mandate_id: Any, types: Any, *, doc_filter: str
 
 
 def client_signed_at(rows: Any, mandate_id: Any, types: Any, *, doc_filter: str = "",
-                     mandate_type: Optional[str] = None,
-                     mandate_type_of: Optional[Callable[[dict, Any], Optional[str]]] = None,
+                     mandate_type: Any, mandate_type_of: Optional[Callable[[dict, Any], Optional[str]]],
                      **params: Any) -> str | None:
     """Frueheste belegte Kundenunterschrift (UTC-Zeitstempel), sonst None."""
     found = client_signatures(rows, mandate_id, types, doc_filter=doc_filter, mandate_type=mandate_type,
@@ -340,12 +371,12 @@ def client_signed_at(rows: Any, mandate_id: Any, types: Any, *, doc_filter: str 
     return found[0]["signed_at"] if found else None
 
 
-def client_signed_document(rows: Any, mandate_id: Any, document_id: Any, *, types: Any,
-                           mandate_type: Optional[str] = None,
-                           mandate_type_of: Optional[Callable[[dict, Any], Optional[str]]] = None,
+def client_signed_document(rows: Any, mandate_id: Any, document_id: Any, *, types: Any, mandate_type: Any,
+                           mandate_type_of: Optional[Callable[[dict, Any], Optional[str]]],
                            ) -> dict[str, Any] | None:
     """Das Dokument ``document_id`` dieses Mandats mit belegter Kundenunterschrift
     (``client_signed_at``, ``client_signed_day`` Europe/Zurich), sonst None."""
+    _check_binding(mandate_type, mandate_type_of)
     if not mandate_id or not document_id:
         return None
     found = client_signatures(rows, mandate_id, types, doc_filter=ONE_DOCUMENT_FILTER, doc=str(document_id),
@@ -358,11 +389,12 @@ def client_signed_document(rows: Any, mandate_id: Any, document_id: Any, *, type
             "client_signed_day": first["signed_day"], "channel": first["channel"]}
 
 
-def client_signed_documents(rows: Any, mandate_id: Any, *, types: Any, mandate_type: Optional[str] = None,
-                            mandate_type_of: Optional[Callable[[dict, Any], Optional[str]]] = None,
+def client_signed_documents(rows: Any, mandate_id: Any, *, types: Any, mandate_type: Any,
+                            mandate_type_of: Optional[Callable[[dict, Any], Optional[str]]],
                             ) -> list[dict[str, Any]]:
     """Alle aktuellen Dokumente dieses Mandats mit belegter Kundenunterschrift
     (Auswahl in einer Maske), juengste zuerst."""
+    _check_binding(mandate_type, mandate_type_of)
     if not mandate_id:
         return []
     sql, type_params = expand_in_types(DOCUMENT_IDS_SQL.format(current=CURRENT_DOCUMENT_FILTER), types)

@@ -37,6 +37,8 @@ MANDATE = "m-proof-1"
 OTHER = "m-proof-2"
 SIGNED_AT = "2026-12-20T15:30:00.000Z"
 TYPES = ("Beratungsvertrag",)
+# pk69h: Typbindung ist Pflicht; diese Tests pruefen die typunabhaengigen Bedingungen.
+ANY = {"mandate_type": proof.ANY_MANDATE_TYPE, "mandate_type_of": None}
 
 
 def _row(model, **values):
@@ -92,7 +94,7 @@ def _onsite(s, doc, **over):
 
 
 def _signed(s, doc):
-    return proof.client_signed_document(_rows(s), doc.mandate_id, doc.id, types=TYPES)
+    return proof.client_signed_document(_rows(s), doc.mandate_id, doc.id, types=TYPES, **ANY)
 
 
 # --- E-Signing ---------------------------------------------------------------------------
@@ -103,7 +105,7 @@ def test_esigned_complete_document_with_matching_bytes_counts(session):
     found = _signed(session, doc)
     assert found is not None and found["client_signed_at"] == SIGNED_AT and found["channel"] == "e_signing"
     assert found["checksum_sha256"] == hashlib.sha256(b"%PDF-1.4 Vertrag Fassung 2").hexdigest()
-    assert proof.client_signed_at(_rows(session), MANDATE, TYPES) == SIGNED_AT
+    assert proof.client_signed_at(_rows(session), MANDATE, TYPES, **ANY) == SIGNED_AT
 
 
 @pytest.mark.parametrize("over", [
@@ -121,13 +123,13 @@ def test_esigned_complete_document_with_matching_bytes_counts(session):
 def test_esigned_document_without_complete_binding_does_not_count(session, over):
     doc = _doc(session, **over)
     assert _signed(session, doc) is None
-    assert proof.client_signed_at(_rows(session), MANDATE, TYPES) is None
+    assert proof.client_signed_at(_rows(session), MANDATE, TYPES, **ANY) is None
 
 
 def test_other_mandate_does_not_count(session):
     doc = _doc(session, mandate=OTHER)
-    assert proof.client_signed_document(_rows(session), MANDATE, doc.id, types=TYPES) is None
-    assert proof.client_signed_at(_rows(session), MANDATE, TYPES) is None
+    assert proof.client_signed_document(_rows(session), MANDATE, doc.id, types=TYPES, **ANY) is None
+    assert proof.client_signed_at(_rows(session), MANDATE, TYPES, **ANY) is None
 
 
 def test_superseded_contract_never_counts(session):
@@ -137,8 +139,8 @@ def test_superseded_contract_never_counts(session):
     new = _doc(session, raw=b"%PDF neu", esigned=False, supersedes_id=old.id, version=2)
     assert _signed(session, old) is None
     assert _signed(session, new) is None
-    assert proof.client_signed_at(_rows(session), MANDATE, TYPES) is None
-    assert proof.client_signed_documents(_rows(session), MANDATE, types=TYPES) == []
+    assert proof.client_signed_at(_rows(session), MANDATE, TYPES, **ANY) is None
+    assert proof.client_signed_documents(_rows(session), MANDATE, types=TYPES, **ANY) == []
     session.execute(text("UPDATE contract_documents SET deleted_at = '2026-12-22' WHERE id = :id"), {"id": new.id})
     assert _signed(session, old) is not None  # Nachfolger geloescht -> alter wieder aktuell
 
@@ -188,8 +190,8 @@ def test_doc_filter_and_params_bind_further(session):
     """``doc_filter`` ueber den Alias ``cd`` (wie pk69e die Strategie-Bindung)."""
     doc = _doc(session, title="T-1")
     rows = _rows(session)
-    assert proof.client_signed_at(rows, MANDATE, TYPES, doc_filter=" AND cd.title = :t", t="T-1") == SIGNED_AT
-    assert proof.client_signed_at(rows, MANDATE, TYPES, doc_filter=" AND cd.title = :t", t="T-2") is None
+    assert proof.client_signed_at(rows, MANDATE, TYPES, doc_filter=" AND cd.title = :t", t="T-1", **ANY) == SIGNED_AT
+    assert proof.client_signed_at(rows, MANDATE, TYPES, doc_filter=" AND cd.title = :t", t="T-2", **ANY) is None
     assert doc.id
 
 

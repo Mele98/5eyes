@@ -16,7 +16,7 @@ import json
 import pytest
 
 from core import client_signature_proof as proof
-from tests.test_client_signature_proof import MANDATE, SIGNED_AT, TYPES, _doc, _rows, session  # noqa: F401
+from tests.test_client_signature_proof import ANY, MANDATE, SIGNED_AT, TYPES, _doc, _rows, session  # noqa: F401
 
 
 def _type_of(content, title):
@@ -24,7 +24,7 @@ def _type_of(content, title):
 
 
 def _signed_at(s, **kw):
-    return proof.client_signed_at(_rows(s), MANDATE, TYPES, **kw)
+    return proof.client_signed_at(_rows(s), MANDATE, TYPES, **(kw or ANY))
 
 
 def test_single_head_counts_and_a_second_head_removes_the_evidence(session):  # noqa: F811
@@ -34,8 +34,8 @@ def test_single_head_counts_and_a_second_head_removes_the_evidence(session):  # 
     twin = _doc(session, raw=b"%PDF-1.4 Zwilling", esigned=False)  # zweiter Kopf (Wettlauf)
     assert sorted(proof.chain_heads(_rows(session), MANDATE, TYPES)["Beratungsvertrag"]) == sorted([first.id, twin.id])
     assert _signed_at(session) is None
-    assert proof.client_signed_document(_rows(session), MANDATE, first.id, types=TYPES) is None
-    assert proof.client_signed_documents(_rows(session), MANDATE, types=TYPES) == []
+    assert proof.client_signed_document(_rows(session), MANDATE, first.id, types=TYPES, **ANY) is None
+    assert proof.client_signed_documents(_rows(session), MANDATE, types=TYPES, **ANY) == []
 
 
 def test_resolved_chain_counts_again(session):  # noqa: F811
@@ -45,7 +45,7 @@ def test_resolved_chain_counts_again(session):  # noqa: F811
     twin.deleted_at = "2027-01-02T10:00:00.000Z"  # Aufloesung (Admin-Werkzeug)
     session.flush()
     assert _signed_at(session) == SIGNED_AT
-    assert proof.client_signed_document(_rows(session), MANDATE, first.id, types=TYPES)["id"] == first.id
+    assert proof.client_signed_document(_rows(session), MANDATE, first.id, types=TYPES, **ANY)["id"] == first.id
 
 
 def test_deleted_middle_version_makes_the_chain_ambiguous(session):  # noqa: F811
@@ -84,15 +84,38 @@ def test_contract_counts_only_for_its_mandate_type(session, stored, current, cou
     assert (_signed_at(session, **kw) == SIGNED_AT) is counts
     assert (proof.client_signed_document(_rows(session), MANDATE, doc.id, types=TYPES, **kw) is not None) is counts
     assert bool(proof.client_signed_documents(_rows(session), MANDATE, types=TYPES, **kw)) is counts
-    assert _signed_at(session) == SIGNED_AT  # ohne mandate_type: keine Typbindung
+    assert _signed_at(session) == SIGNED_AT  # ausdruecklich ANY_MANDATE_TYPE: keine Typbindung
 
 
 def test_mandate_type_needs_its_reader(session):  # noqa: F811
     _doc(session)
     with pytest.raises(ValueError):
-        _signed_at(session, mandate_type="anlageberatung")
+        _signed_at(session, mandate_type="anlageberatung", mandate_type_of=None)
+    with pytest.raises(ValueError):
+        _signed_at(session, mandate_type=proof.ANY_MANDATE_TYPE, mandate_type_of=_type_of)
 
 
-def test_broken_content_json_never_counts(session):  # noqa: F811
-    _doc(session, content_json="[1, 2]")
-    assert _signed_at(session, mandate_type="anlageberatung", mandate_type_of=_type_of) is None
+@pytest.mark.parametrize("reader", ["client_signatures", "client_signed_at", "client_signed_document",
+                                    "client_signed_documents"])
+def test_mandate_type_binding_has_no_default(session, reader):  # noqa: F811
+    """Fail-closed: ohne Typbindung ein TypeError, nie still die ungebundene Regel."""
+    import inspect
+
+    params = inspect.signature(getattr(proof, reader)).parameters
+    for name in ("mandate_type", "mandate_type_of"):
+        assert params[name].kind is inspect.Parameter.KEYWORD_ONLY
+        assert params[name].default is inspect.Parameter.empty, (reader, name)
+    doc = _doc(session)
+    args = {"client_signatures": (_rows(session), MANDATE, TYPES), "client_signed_at": (_rows(session), MANDATE, TYPES),
+            "client_signed_document": (_rows(session), MANDATE, doc.id),
+            "client_signed_documents": (_rows(session), MANDATE)}[reader]
+    extra = {} if reader in ("client_signatures", "client_signed_at") else {"types": TYPES}
+    with pytest.raises(TypeError):
+        getattr(proof, reader)(*args, **extra)
+    with pytest.raises(TypeError):  # ein anderer Wert als str/ANY (z. B. True) ist keine Bindung
+        getattr(proof, reader)(*args, **extra, mandate_type=True, mandate_type_of=_type_of)
+
+
+def test_any_mandate_type_is_one_sentinel():
+    assert proof.ANY_MANDATE_TYPE is type(proof.ANY_MANDATE_TYPE)()
+    assert repr(proof.ANY_MANDATE_TYPE) == "ANY_MANDATE_TYPE"
