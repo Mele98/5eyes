@@ -176,6 +176,43 @@ def test_customer_terms_guard_catches_unlisted_names(snippet):
 # Docstrings ausgenommen. Codes ohne Leerzeichen (Anbieter-IDs wie «snb»)
 # sind keine Texte. Jede Nennung ist an Datei, Stelle und Textpruefwert gebunden.
 _CHANNEL_SOURCE_NAMES = re.compile(rf"\b(?:{_CUSTOMER_TERMS_NAMES.pattern})\b", re.IGNORECASE)
+# H-389 (A1210b-07): Regel des Waechters, an EINER Stelle.
+#   1. Normalisieren: NFKC, danach alle unsichtbaren Formatzeichen (Unicode Cf:
+#      Nullbreite, weiches Trennzeichen U+00AD, Wortverbinder, BOM) entfernen.
+#   2. Treffer: der Name als ganzes Wort (gross/klein egal) ODER
+#      zusammengeschrieben in Grossschreibung («SIXSwiss», «ÜberSNB», «SNBDaten»).
+#   3. Zeichenketten ohne Leerraum sind Codes/IDs (Anbieter «snb», Reihe
+#      «EPB@SNB.rendoblid», Wert «SARON»); sie zaehlen nur zusammengeschrieben
+#      («SIXSwissExchange»).
+#   4. SIX, SNB und SARON sind erlaubt, aber nur positionsgebunden:
+#      Datei + Konstante/Funktion + Pruefwert der Texte (``_CHANNEL_ALLOWLIST``),
+#      in core/customer_terms.py zusaetzlich an Datenfeld und Fassung
+#      (``_SOURCE_BINDINGS``), im Frontend an den genauen Text
+#      (``_FRONTEND_ALLOWLIST``). Jeder andere Drittname ist nie erlaubt, ausser
+#      als interne Katalognotiz, die nie in einen Kundenkanal fliesst (ebenfalls
+#      positionsgebunden, Grund im Eintrag).
+#   5. Geltungsbereich: alle Kundenkanal-Module, services/pdf/**, der
+#      Sub-Asset-Katalog, die NAV-Maske und alle Frontend-Texte
+#      (ares-desktop/frontend/*.js und ares.html: Zeichenketten und Textknoten).
+_GLUED_SOURCE_NAMES = re.compile(
+    rf"(?:{_CUSTOMER_TERMS_NAMES.pattern.replace(chr(92) + 'b', '')})(?=[A-ZÄÖÜ][a-zäöü])"
+    rf"|(?<=[a-zäöü])(?:{_CUSTOMER_TERMS_NAMES.pattern.replace(chr(92) + 'b', '')})(?![a-zäöü])")
+
+
+def _guard_text(text: str) -> str:
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c) != "Cf")
+
+
+def guard_hits(raw: str) -> list[str]:
+    """Namen (gross) in einer Zeichenkette nach der Regel oben."""
+    text = _guard_text(raw)
+    hits = list(_GLUED_SOURCE_NAMES.finditer(text))
+    if re.search(r"\s", text):
+        hits += _CHANNEL_SOURCE_NAMES.finditer(text)
+    return sorted({m.group(0).upper() for m in hits})
+
+
 _CUSTOMER_CHANNEL_MODULES = (
     "services/trading_calendar.py",            # VENUE_LABELS -> Meldungen
     "services/backtest_stress.py", "services/backtest_data.py", "services/backtest_strategy.py",
@@ -183,6 +220,8 @@ _CUSTOMER_CHANNEL_MODULES = (
     "services/optimizer/stress_scenarios.py",
     "services/market_data/stress_bond_model.py",
     "routers/pdf_reports.py",
+    "services/market_data/symbol_catalog.py",  # A1210b-07: Katalog (Notizen, Anzeigenamen)
+    "routers/nav_history.py", "services/nav_history_import.py",  # A1210b-07: NAV-Maske
 )
 _CHANNEL_ALLOWLIST = {
     ("services/trading_calendar.py", "CALENDAR_YEAR_SOURCES", "SIX"): (
@@ -192,6 +231,11 @@ _CHANNEL_ALLOWLIST = {
         "Fassungskennung der Kursquellen-Rangfolge (Evidenz, kein Kundentext)",
         "dd3719b247d613e6d17d790edae4f5f83eeb6864a0e9f7214b430d4b808a20ff"),
 }
+# A1210b-07: interne Katalognotizen des Sub-Asset-Katalogs (Herkunft der
+# Reihe, Administration). Kundentexte nennen eine Reihe nur ueber
+# return_provenance.SUB_ASSET_PROXY_NEUTRAL_NAMES; das prueft
+# test_catalog_notes_never_reach_a_customer_channel. Pruefwerte: SUB_ASSET_PINS.
+_CATALOG_NOTE_NAMES = ("BLOOMBERG", "MSCI", "SARON", "SNB", "SPI", "SXI")
 
 
 def _channel_modules() -> list[str]:
@@ -205,7 +249,6 @@ def channel_source_literals(source: str, rel: str) -> dict[tuple[str, str, str],
     """(Datei, Konstante bzw. Funktion, NAME) -> Pruefwert der Texte mit dem Namen."""
     import ast
     import hashlib
-    import unicodedata
 
     tree = ast.parse(source)
     docstrings = {id(n.body[0].value) for n in ast.walk(tree)
@@ -223,13 +266,45 @@ def channel_source_literals(source: str, rel: str) -> dict[tuple[str, str, str],
             owners = ["<modul>"]
         for sub in ast.walk(node):
             if (isinstance(sub, ast.Constant) and isinstance(sub.value, str) and id(sub) not in docstrings):
-                text = unicodedata.normalize("NFKC", sub.value)
-                if not re.search(r"\s", text):
-                    continue  # Code/ID, kein Text
-                for m in _CHANNEL_SOURCE_NAMES.finditer(text):
+                for name in guard_hits(sub.value):
                     for owner in owners:
-                        found.setdefault((rel, owner, m.group(0).upper()), set()).add(sub.value)
+                        found.setdefault((rel, owner, name), set()).add(sub.value)
     return {k: hashlib.sha256("\x00".join(sorted(v)).encode("utf-8")).hexdigest() for k, v in found.items()}
+
+
+_JS_LITERAL = re.compile(r"'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"|`(?:\\.|[^`\\])*`", re.S)
+
+
+def frontend_source_hits(source: str, rel: str) -> dict[tuple[str, int, str], str]:
+    """(Datei, Zeile, NAME) -> Text fuer jede Zeichenkette im Frontend
+    (Kommentare ausgenommen). Frontend-Texte kennen keine Ausnahme."""
+    src = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), source, flags=re.S)
+    src = re.sub(r"<!--.*?-->", lambda m: "\n" * m.group(0).count("\n"), src, flags=re.S)
+    src = re.sub(r"(?m)(^|[\s;,(){}])//[^\n]*", r"\1", src)
+    out: dict = {}
+    pieces = [(m.start(), m.group(0)[1:-1]) for m in _JS_LITERAL.finditer(src)]
+    if rel.endswith(".html"):  # Textknoten (sichtbarer Text ohne Anfuehrungszeichen)
+        pieces += [(m.start(1), m.group(1)) for m in re.finditer(r">([^<>]+)<", src)]
+    import html as _html
+    for start, raw in pieces:
+        # JS-Escapes (\\uXXXX, \\xXX) und HTML-Entitaeten (&shy;, &#8203;) wie im Browser
+        text = _html.unescape(re.sub(r"\\u([0-9a-fA-F]{4})|\\x([0-9a-fA-F]{2})",
+                                     lambda e: chr(int(e.group(1) or e.group(2), 16)), raw))
+        for name in guard_hits(text):
+            out[(rel, name, _guard_text(text).strip())] = src.count("\n", 0, start) + 1
+    return out
+
+
+# Frontend: (Datei, NAME, genauer Text) -> Grund. Eine Aenderung des Textes
+# braucht eine neue Pruefung.
+_FRONTEND_ALLOWLIST = {
+    ("ares.html", "SARON", "SARON / variabel"): "Hypothekartyp (Referenzsatz als Produktart der Hypothek)",
+}
+
+
+def _frontend_files() -> list[Path]:
+    front = BACKEND.parent / "ares-desktop" / "frontend"
+    return sorted(p for p in front.glob("*.js") if not p.name.endswith(".min.js")) + [front / "ares.html"]
 
 
 def test_customer_channel_modules_name_only_allowlisted_sources():
@@ -237,10 +312,65 @@ def test_customer_channel_modules_name_only_allowlisted_sources():
     found: dict = {}
     for rel in _channel_modules():
         found.update(channel_source_literals((BACKEND / rel).read_text(encoding="utf-8"), rel))
-    assert set(found) - set(_CHANNEL_ALLOWLIST) == set(), sorted(set(found) - set(_CHANNEL_ALLOWLIST))
-    assert set(_CHANNEL_ALLOWLIST) - set(found) == set()
+    catalog = {k: v for k, v in found.items() if k[0] == "services/market_data/symbol_catalog.py"}
+    rest = {k: v for k, v in found.items() if k not in catalog}
+    assert set(rest) - set(_CHANNEL_ALLOWLIST) == set(), sorted(set(rest) - set(_CHANNEL_ALLOWLIST))
+    assert set(_CHANNEL_ALLOWLIST) - set(rest) == set()
     for key, (_why, digest) in _CHANNEL_ALLOWLIST.items():
         assert found[key] == digest, f"Text geaendert, Ausnahme neu pruefen: {key}"
+    # Katalog: nur interne Notizen in SUB_ASSET_CATALOG, Pruefwert je Name.
+    assert {(owner, name) for _f, owner, name in catalog} == {("SUB_ASSET_CATALOG", n) for n in _CATALOG_NOTE_NAMES}
+    assert {name: catalog[("services/market_data/symbol_catalog.py", "SUB_ASSET_CATALOG", name)]
+            for name in _CATALOG_NOTE_NAMES} == SUB_ASSET_PINS, "Katalognotiz geaendert: Ausnahme neu pruefen"
+
+
+SUB_ASSET_PINS = {
+    "BLOOMBERG": "b2a29832f72cbf75eb9e47d9c71cf35e37ed6322a988f3c927764f21322771bf",
+    "MSCI": "e01f7a86e67816cdbda30e818ad3aa336106227a80f89d63cab4f5c521859057",
+    "SARON": "1636294e1e6104d30bc234ce8b99da538091c595e83147102ecc751f0d38d180",
+    "SNB": "fb00128cfa5f37e496d314f53410afeb1f107bf5d410ad42cccad4f66e65bb4f",
+    "SPI": "29fff6f077e294055351ad45aa17fb5f0fc948a50441f475f902e74ee1a1fa70",
+    "SXI": "147583b2284a22cd14f7121c249814a4be8a48b5b537ab69842cc826959609f7",
+}
+
+
+def test_frontend_texts_name_no_data_source():
+    """A1210b-07: das Frontend fuehrt keine Drittnamen; Klartexte mit Quelle
+    kommen vom Server (z. B. NAV-Maske: terms.calendars). Ausnahme nur
+    textgebunden (``_FRONTEND_ALLOWLIST``)."""
+    hits: dict = {}
+    for path in _frontend_files():
+        hits.update(frontend_source_hits(path.read_text(encoding="utf-8"), path.name))
+    assert set(hits) == set(_FRONTEND_ALLOWLIST), sorted(set(hits) ^ set(_FRONTEND_ALLOWLIST))[:10]
+
+
+def test_nav_mask_calendar_labels_come_from_venue_labels():
+    from core.customer_terms import NAV_CALENDAR_VENUE_LABEL
+    from services.nav_history_import import calendar_choices
+    from services.trading_calendar import VENUE_LABELS, VENUE_SIX
+    from services.trading_calendar import (
+        VALUATION_CALENDAR_DAYS, VENUE_LSE, VENUE_NYSE, VENUE_XETRA, is_known_calendar)
+    got = dict(calendar_choices())
+    # dieselbe Auswahl wie die fruehere Maskenliste, jede im Import bekannt
+    assert list(got) == [VENUE_SIX, VENUE_XETRA, VENUE_LSE, VENUE_NYSE, VALUATION_CALENDAR_DAYS]
+    assert all(is_known_calendar(c) for c in got)
+    assert got[VENUE_SIX] == NAV_CALENDAR_VENUE_LABEL.format(venue=VENUE_LABELS[VENUE_SIX]) == "Börsentage Schweizer Börse"
+    assert not any(guard_hits(v) for v in got.values())
+    js = (BACKEND.parent / "ares-desktop" / "frontend" / "nav-import.js").read_text(encoding="utf-8")
+    assert "select('calendar', terms.calendars, 'XSWX')" in js and "CALENDARS" not in js
+
+
+def test_catalog_notes_never_reach_a_customer_channel():
+    """A1210b-07: Anzeigename und Notiz des Katalogs liest kein Kundenkanal."""
+    pattern = re.compile(r"\.(?:display_name|notes)\b")
+    readers = []
+    for rel in _channel_modules():
+        if rel == "services/market_data/symbol_catalog.py":
+            continue
+        text = (BACKEND / rel).read_text(encoding="utf-8")
+        if "SUB_ASSET_CATALOG" in text and pattern.search(text):
+            readers.append(rel)
+    assert readers == []
 
 
 def test_venue_label_is_brand_neutral():
@@ -264,6 +394,36 @@ def test_channel_guard_catches_variants(snippet):
 
 def test_channel_guard_skips_docstrings_and_codes():
     assert channel_source_literals('"""Quelle SNB."""\nPROVIDER = "snb"\n', "x.py") == {}
+
+
+@pytest.mark.parametrize("text, name", [
+    ("Quelle: S\u200bN\u200bB Daten", "SNB"),        # Nullbreite
+    ("Quelle: SA\u00adRON ueber Nacht", "SARON"),      # weiches Trennzeichen
+    ("Quelle: S\u2060IX Jahreswerte", "SIX"),          # Wortverbinder
+    ("Bankwerktage SIXSwiss Exchange", "SIX"),         # zusammengeschrieben
+    ("Daten der SNBZentralbank", "SNB"),
+    ("DatenSNB ab 1999", "SNB"),
+    ("SIXSwissExchange", "SIX"),                       # ohne Leerraum, zusammengeschrieben
+    ("Vergleich MSCI\ufeffWorld", "MSCI"),
+])
+def test_guard_normalizes_invisible_and_glued_forms(text, name):
+    assert name in guard_hits(text)
+    assert channel_source_literals(f"X = {text!r}\n", "x.py")
+    assert frontend_source_hits(f"var x = {text!r};\n", "x.js")
+
+
+@pytest.mark.parametrize("text", ["Spiel und Spitze", "Sixtus", "snb", "Abschnitt", "Bewertung"])
+def test_guard_keeps_ordinary_words(text):
+    assert guard_hits(text) == []
+
+
+def test_frontend_guard_catches_the_old_nav_calendar_text():
+    old = "var CALENDARS = [['XSWX', 'Bankwerktage SIX Swiss Exchange']];  // Kommentar SNB\n"
+    assert set(frontend_source_hits(old, "nav-import.js")) == {
+        ("nav-import.js", "SIX", "Bankwerktage SIX Swiss Exchange")}
+    html = '<option value="SARON">SARON / variabel</option><p>Quelle S&shy;NB</p>'
+    assert set(frontend_source_hits(html, "x.html")) == {("x.html", "SARON", "SARON / variabel"),
+                                                         ("x.html", "SNB", "Quelle SNB")}
 
 
 # ---------------------------------------------------------------------------

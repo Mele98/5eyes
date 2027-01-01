@@ -179,6 +179,8 @@ def terms(user: User = Depends(require_firm_admin)) -> dict:
         # A1184c-04: je Grund (``total_return_reason`` der Reihe), derselbe Klartext
         # wie Pruefbericht und Hinweis.
         "total_return_status": nav.total_return_texts(),
+        # H-389 (A1210b-07): Bewertungskalender mit dem Klartext aus VENUE_LABELS.
+        "calendars": nav.calendar_choices(),
     }
 
 

@@ -6,8 +6,9 @@ lesen die Regeln von hier; die Migration ``d4b8e2c6a9f3`` friert dieselben
 Texte ein (Test vergleicht).
 
 Vier-Augen wie die Gebuehrenvereinbarung #1197: Antrag (``created_by``) und
-Freigabe (``decided_by``) sind Benutzer-IDs; «freigegeben» bzw. «widerrufen»
-nie durch die beantragende Person (CHECK). Einfuegen nur als Antrag; Inhalt
+Freigabe (``decided_by``) sind Benutzer-IDs; «freigegeben», «abgelehnt» und
+«widerrufen» nie durch die beantragende Person (CHECK, H-389: keine
+Selbstablehnung). Einfuegen nur als Antrag; Inhalt
 unveraenderlich; Uebergaenge nur Antrag -> freigegeben/abgelehnt und
 freigegeben -> widerrufen; kein Loeschen (Trigger).
 """
@@ -25,21 +26,21 @@ CONTENT_COLUMNS = (
     "decided_on", "decision_reference", "created_by", "created_by_role", "created_at",
 )
 # Entscheid: einmal gesetzt unveraenderlich.
-DECISION_COLUMNS = ("decided_by", "decided_by_role", "decided_at", "decision_key_id", "decision_sha256")
+DECISION_COLUMNS = ("decided_by", "decided_by_role", "decided_at")
+# H-389: Siegel der Installation (core/install_seal.py) ueber den ganzen
+# Datensatz samt Status -- neu gesetzt bei jedem Statuswechsel.
+SEAL_COLUMNS = ("seal_key_id", "seal_sha256")
 REVOCATION_COLUMNS = ("revoked_by", "revoked_at", "revocation_reason")
 
 DECISION_CHECK = (
-    "status IN ('pending_approval', 'released', 'rejected', 'revoked') AND ("
+    "status IN ('pending_approval', 'released', 'rejected', 'revoked') "
+    "AND seal_key_id IS NOT NULL AND seal_sha256 IS NOT NULL AND ("
     "(status = 'pending_approval' AND decided_by IS NULL AND decided_by_role IS NULL AND decided_at IS NULL "
-    "AND decision_key_id IS NULL AND decision_sha256 IS NULL AND revoked_by IS NULL AND revoked_at IS NULL "
+    "AND revoked_by IS NULL AND revoked_at IS NULL AND revocation_reason IS NULL) "
+    "OR (status IN ('released', 'rejected', 'revoked') AND decided_by IS NOT NULL AND decided_by_role IS NOT NULL "
+    "AND decided_at IS NOT NULL AND decided_by <> created_by "
+    "AND ((status IN ('released', 'rejected') AND revoked_by IS NULL AND revoked_at IS NULL "
     "AND revocation_reason IS NULL) "
-    "OR (status = 'rejected' AND decided_by IS NOT NULL AND decided_by_role IS NOT NULL AND decided_at IS NOT NULL "
-    "AND decision_key_id IS NOT NULL AND decision_sha256 IS NOT NULL AND revoked_by IS NULL AND revoked_at IS NULL "
-    "AND revocation_reason IS NULL) "
-    "OR (status IN ('released', 'revoked') AND decided_by IS NOT NULL AND decided_by_role IS NOT NULL "
-    "AND decided_at IS NOT NULL AND decision_key_id IS NOT NULL AND decision_sha256 IS NOT NULL "
-    "AND decided_by <> created_by "
-    "AND ((status = 'released' AND revoked_by IS NULL AND revoked_at IS NULL AND revocation_reason IS NULL) "
     "OR (status = 'revoked' AND revoked_by IS NOT NULL AND revoked_at IS NOT NULL AND revocation_reason IS NOT NULL))))"
 )
 

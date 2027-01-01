@@ -15,12 +15,10 @@
   'use strict';
 
   var BASE = '/nav-history/v1';
-  // Bezeichnungen von Basis, Ausschüttungs-Angabe und Rhythmus liefert der
+  // Bezeichnungen von Basis, Ausschüttungs-Angabe, Rhythmus und Kalender liefert der
   // Server (GET /nav-history/v1/terms, core/customer_terms.py): keine eigenen Kundentexte hier.
   var MODES = [['auto', 'neu oder verlängern'], ['replace', 'ersetzen (Vier-Augen, Prüfspur)']];
-  var CALENDARS = [['XSWX', 'Bankwerktage SIX Swiss Exchange'], ['XETR', 'Börsentage Xetra'],
-    ['XLON', 'Börsentage London Stock Exchange'], ['XNYS', 'Börsentage New York Stock Exchange'],
-    ['NAV-CAL:CALENDAR_DAYS', 'jeder Kalendertag']];
+  // H-389 (A1210b-07): Bewertungskalender ebenfalls vom Server (terms.calendars, VENUE_LABELS).
   // H-352: Tabellenzellen mit Abstand, alle Spalten linksbuendig.
   var CELL = 'padding:4px 8px;text-align:left;vertical-align:top';
   var STATUS = {staged: 'wartet auf zweite Person', applied: 'geschrieben', rejected: 'abgelehnt/zurückgezogen',
@@ -240,7 +238,7 @@
     field(form, 'Basis', select('return_basis', terms.return_bases, 'PR'));
     field(form, terms.distributions_complete_label + ' (nur PR)', select('distributions_complete', terms.distributions_complete, ''));
     field(form, 'Herkunft der Werte', text('source', 'z. B. Fondsleitung, NAV-Mitteilung'));
-    field(form, 'Bewertungskalender', select('calendar', CALENDARS, 'XSWX'));
+    field(form, 'Bewertungskalender', select('calendar', terms.calendars, 'XSWX'));
     field(form, 'Fundstelle (Fondsvertrag/Prospekt)', text('reference', 'z. B. Fondsvertrag § 16'));
     var validFrom = field(form, 'Kalender gültig ab', el('input', null, {'type': 'text', 'name': 'valid_from',
       'inputmode': 'numeric', 'autocomplete': 'off', 'placeholder': 'TT.MM.JJJJ', 'maxlength': '10'}));

@@ -663,6 +663,9 @@ class ReasonCode(StrEnum):
     # A1210-01..03: Antrag/Entscheid der Modellfreigabe ungueltig (Datum, Punkte,
     # Vier-Augen, Schluessel) -- nichts gespeichert.
     STRESS_MODEL_RELEASE_INVALID = "STRESS_MODEL_RELEASE_INVALID"
+    # H-389 (A1210b-04): Antrag fuer eine Modellfassung mit offenem, freigegebenem
+    # oder widerrufenem Datensatz -- typisierter Konflikt statt DB-Fehler.
+    STRESS_MODEL_RELEASE_CONFLICT = "STRESS_MODEL_RELEASE_CONFLICT"
     STRESS_RATE_DURATION_MISSING = "STRESS_RATE_DURATION_MISSING"
     # d1chf2 (H-354 P2-D): Stressszenario fuer eine gewichtete Klasse ohne
     # belegte Reihe der Referenzwaehrung (CHF: Anleihen Schweiz) -- nicht

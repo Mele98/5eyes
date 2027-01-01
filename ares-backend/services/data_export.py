@@ -37,6 +37,7 @@ from typing import Any
 from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
+from core.export_row_notes import row_note
 from models.clients import Client, ClientNationality, ClientOptHistory
 
 
@@ -115,6 +116,21 @@ RETENTION_NOTES: dict[str, str] = {
         "der Kundenbeziehung (Beweissicherung, OR Art. 127)."
     ),
 }
+
+
+# H-389 (A1210b-06): Vermerk je exportierter Zeile, deren gespeicherte Werte
+# ein Fachdienst beim Lesen sperrt (Regel angemeldet in core.export_row_notes).
+# Das Auskunftsrecht verlangt die gespeicherten Daten: der Rohwert bleibt
+# vollstaendig, der Vermerk nennt, was heute zurueckgehalten wird und warum.
+def _with_row_notes(db: Session, table: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    note = row_note(table)
+    if note is None:
+        return rows
+    for row in rows:
+        extra = note(db, row)
+        if extra:
+            row.update(extra)
+    return rows
 
 
 def export_client_data(db: Session, client_id: str) -> dict[str, Any]:
@@ -604,7 +620,7 @@ def _query_target_allocations(
         .filter(TargetAllocation.mandate_id.in_(mandate_ids))
         .all()
     )
-    return _serialize_list(rows)
+    return _with_row_notes(db, "target_allocations", _serialize_list(rows))
 
 
 def _query_recommendation_runs(

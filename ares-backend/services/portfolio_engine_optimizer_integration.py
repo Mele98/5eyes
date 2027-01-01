@@ -119,6 +119,8 @@ from core.risk_parameter_set import ParameterSetMissing
 from database import new_uuid
 from models.allocation import OptimizerRun
 from services.allocation_messages import classify_messages
+# H-389: Re-Export fuer portfolio_engine (Sensitivitaet), eine Kante statt zwei.
+from services.optimizer.objective_contract import resolve_objective_contract  # noqa: F401
 from services.optimizer.stress_scenarios import (  # noqa: F401 -- Re-Export fuer portfolio_engine
     convert_stress_scenarios,
     evaluate_stress_set,

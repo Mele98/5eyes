@@ -4,9 +4,10 @@ Installationsweit (globale Referenzdaten wie ``cma_policies``, ohne
 Tenant-Spalte): ein Antrag bindet Modellfassung (Version, Paket-Hash), die
 strukturiert fixierten Punkte (``terms_json`` kanonisch, ``terms_sha256``),
 Gremium, Entscheiddatum und Protokollreferenz; die Freigabe durch eine
-ZWEITE Benutzer-ID (CHECK ``decided_by <> created_by``, Rolle aus der DB zum
-Zeitpunkt) traegt ``decision_sha256`` = HMAC mit dem Installationsschluessel
-(services/stress_model_release.py). Regeln in
+ZWEITE Person (CHECK ``decided_by <> created_by``, Rolle aus der DB zum
+Zeitpunkt). H-389: jeder Datensatz traegt das Siegel der Installation
+(``seal_key_id``, ``seal_sha256``, core/install_seal.py) ueber den ganzen
+Datensatz samt Status (services/stress_model_release.py). Regeln in
 ``core.stress_model_release_schema`` (Migration d4b8e2c6a9f3 friert sie ein).
 """
 from __future__ import annotations
@@ -43,8 +44,8 @@ class StressModelReleaseDecision(Base):
     decided_by = Column(String, ForeignKey("users.id"))
     decided_by_role = Column(String)
     decided_at = Column(String)
-    decision_key_id = Column(String)
-    decision_sha256 = Column(String(64))
+    seal_key_id = Column(String, nullable=False)
+    seal_sha256 = Column(String(64), nullable=False)
     revoked_by = Column(String, ForeignKey("users.id"))
     revoked_at = Column(String)
     revocation_reason = Column(String)

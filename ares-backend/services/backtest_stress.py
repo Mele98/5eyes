@@ -57,7 +57,7 @@ from services.backtest_data import round_bps  # d1chf3 (H-354 B-1)
 # (StressFx) -- die eine Lesestelle aller Kanaele (ueber backtest_data, Fan-out).
 from services.backtest_data import current_stress_bond_model, released_model, stress_model_release_status
 from services.backtest_data import (  # noqa: F401 (A1210-02/05: Re-Export fuer die Administration)
-    decide_stress_model_release, gate_stored_solver_stress, propose_stress_model_release,
+    decide_stress_model_release, gate_stored_solver_stress_json, propose_stress_model_release,
     revoke_stress_model_release, stress_model_admin_view,
 )
 from core import customer_terms as _terms  # H-314 W4-1: Texte der CHF-Ereignisse
@@ -480,7 +480,7 @@ def _model_binding(release: Mapping | None) -> dict:
     """A1210-05: Bindung eines Modellwerts an Fassung und Freigabe."""
     rel = (release or {}).get("release") or {}
     return {"model_version": (release or {}).get("model_version"), "model_sha256": (release or {}).get("model_sha256"),
-            "release_id": rel.get("id"), "decision_sha256": rel.get("decision_sha256")}
+            "release_id": rel.get("id"), "seal_sha256": rel.get("seal_sha256")}
 
 
 def reference_stress_catalog(reference_currency: str, weights_bps: Mapping[str, int] | None = None, *,

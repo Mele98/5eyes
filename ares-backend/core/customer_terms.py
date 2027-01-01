@@ -322,7 +322,12 @@ STRESS_RECOVERY_NOT_RECOVERED = "bis Stichtag nicht erholt"
 # ist fuer das Referenzereignis nur ein Kursindex belegt, wird sie nicht
 # berechnet (nie die laengere Kursindex-Dauer als Erholung gezeigt).
 STRESS_RECOVERY_NOT_COMPUTED = "nicht berechnet"
-STRESS_RECOVERY_DETAIL = "in Monaten, Leitindex des Ereignisses, Quelle: Ares-Szenariokatalog"
+# H-389 (A1210b-08): App-Fusszeile unter der Stresstabelle -- ein eigener,
+# vollstaendiger Satz (vorher ein Bruchstueck «in Monaten, …» nach einem Punkt).
+STRESS_RECOVERY_DETAIL = (
+    f"{STRESS_RECOVERY_SHORT_LABEL} in Monaten, gemessen am Leitindex des Ereignisses "
+    "(Quelle: Ares-Szenariokatalog)."
+)
 # H-306 AUD-BT-11 / Rest 1: Waehrungsbasis der Szenariozahlen. Der Katalog
 # fuehrt Marktrenditen je Anlageklasse in der Notierungswaehrung ihrer
 # Referenzreihe; der Rechenkern rechnet sie mit den Wechselkursen des
@@ -467,14 +472,16 @@ STRESS_BOND_MODEL_REST_NOTE = (
 # der Kundenkanal fuer Phasen, die nur sie traegt, keine Zahl.
 STRESS_MODEL_NOT_RELEASED_TEXT = "Nicht berechnet: Modell nicht freigegeben"
 # A1210-06: sachlich je Phase -- «Kalenderjahre 2008 und 2009» bzw. «Teilphase bis
-# 23.03.2020; der Jahreswert 2020 liegt vor»; kein Fachjargon «Modellreihe».
+# 23.3.2020; der Jahreswert 2020 liegt vor»; kein Fachjargon «Modellreihe».
+# H-389 (A1210b-08): ein Begriff «Modell» (nicht «Näherung»), eine
+# Datumsschreibweise wie der Szenariokatalog (T.M.JJJJ), ein Doppelpunkt je Satz.
 STRESS_MODEL_APPROXIMATION_TEXT = (
-    "Eine Näherung aus Renditen von Obligationen ist noch nicht unabhängig geprüft und wird "
+    "Das Modell aus Renditen von Obligationen ist noch nicht unabhängig geprüft und wird "
     "deshalb nicht gezeigt"
 )
 # A1210-07: Zeile der Stresstabelle fuer ein nicht berechnetes Szenario.
 STRESS_TABLE_NOT_COMPUTED_TEXT = "nicht berechnet"
-STRESS_TABLE_REASON_MODEL = "Näherung nicht freigegeben"
+STRESS_TABLE_REASON_MODEL = "Modell nicht freigegeben"
 STRESS_TABLE_REASON_SERIES = "keine belegte Reihe"
 STRESS_TABLE_REASON_FX = "Wechselkurse fehlen"
 # A1210-07: auch die Stress-Nebenbedingung der Strategieberechnung nutzt diese
@@ -482,16 +489,23 @@ STRESS_TABLE_REASON_FX = "Wechselkurse fehlen"
 STRESS_MODEL_OPTIMIZER_TEXT = (
     "Auch die Strategieberechnung berücksichtigt diese Szenarien bis zur Freigabe nicht"
 )
+# H-389 (A1210b-06): DSG-Auskunft -- Vermerk je Szenario mit gespeichertem
+# Modellwert ohne heute gueltige Freigabe (der Rohwert bleibt im Export).
+DSG_STRESS_MODEL_WITHHELD_TEXT = (
+    "zurückgehalten, Grund: nicht freigegebenes Modell (der gespeicherte Rohwert steht unverändert "
+    "in stress_evaluations_json)"
+)
 # A1210-05: gespeicherte Solver-Auswertung mit Modellwerten ohne heute gueltige Freigabe.
 STRESS_STORED_MODEL_WITHHELD_TEXT = (
-    "Nicht berechnet: Modell nicht freigegeben. Die gespeicherte Auswertung beruht auf einer "
-    "Näherung ohne heute gültige Freigabe; sie wird nicht gezeigt."
+    "Nicht berechnet: Modell nicht freigegeben. Die gespeicherte Auswertung beruht auf einem "
+    "Modell ohne heute gültige Freigabe; sie wird nicht gezeigt."
 )
 
 
 def stress_model_gap_text(gaps) -> str:
     """A1210-06: ``gaps`` = ``[(Jahr, Fensterende ISO, Jahreswert vorhanden, ganzes Jahr)]``
-    -> «die Kalenderjahre 2008 und 2009» bzw. «die Teilphase bis 23.03.2020»."""
+    -> «die Kalenderjahre 2008 und 2009» bzw. «die Teilphase bis 23.3.2020»
+    (T.M.JJJJ wie der Szenariokatalog, A1210b-08)."""
     years = [int(y) for y, _end, _annual, full in gaps if full]
     parts = []
     if years:
@@ -499,7 +513,7 @@ def stress_model_gap_text(gaps) -> str:
                      + _join_de([str(y) for y in years]))
     for _year, end, _annual, full in gaps:
         if not full:
-            parts.append(f"die Teilphase bis {end[8:10]}.{end[5:7]}.{end[0:4]}")
+            parts.append(f"die Teilphase bis {int(end[8:10])}.{int(end[5:7])}.{end[0:4]}")
     return _join_de(parts) if parts else "diesen Zeitraum"
 
 
@@ -584,11 +598,13 @@ def stress_note(currency, catalog_currency, catalog, proxy_names, unavailable_la
     unreleased_labels, unreleased_series = unreleased[0], unreleased[1]
     unreleased_gaps = unreleased[2] if len(unreleased) > 2 else {}
     if unreleased_labels:
-        gaps = "; ".join(f"{label}: {stress_model_gap_text(unreleased_gaps[label])}"
-                         for label in unreleased_labels if unreleased_gaps.get(label))
+        # A1210b-08: ein Doppelpunkt je Satz -- «für <Szenario> <Luecke>» statt «<Szenario>: …».
+        gaps = _join_de([f"für {label} {stress_model_gap_text(unreleased_gaps[label])}"
+                         for label in unreleased_labels if unreleased_gaps.get(label)] or [""])
         annual = stress_model_annual_note([g for label in unreleased_labels for g in unreleased_gaps.get(label) or ()])
         limits.append(
-            f"{STRESS_MODEL_NOT_RELEASED_TEXT}: {_join_de([str(x) for x in unreleased_labels])} (siehe Tabelle). "
+            f"{STRESS_TABLE_REASON_MODEL}, deshalb nicht berechnet: "
+            f"{_join_de([str(x) for x in unreleased_labels])} (siehe Tabelle). "
             f"Für {_join_de([str(n) for n in unreleased_series])} gibt es keinen veröffentlichten Wert"
             + (f" ({gaps})" if gaps else "") + (f". {annual}" if annual else "")
             + f". {STRESS_MODEL_APPROXIMATION_TEXT}. {STRESS_MODEL_OPTIMIZER_TEXT}"
@@ -3097,6 +3113,9 @@ HYPO_NOTE_CONTINUED = "{heading} (Fortsetzung)"
 #: H-332: Titel des Rests der Stress-Hinweise, der nach dem Kopf des naechsten
 #: Kapitels folgt (nie darueber).
 STRESS_NOTES_CONTINUED_TITLE = "Weitere Hinweise zu den Stress-Szenarien"
+# H-389 (A1210b-08): Kopf ueber Hinweisen der IST-Stresstabelle, die nach dem
+# Umbruch oben auf der Folgeseite stehen (z. B. «Grenzen»).
+STRESS_IST_NOTES_CONTINUED_TITLE = "Hinweise zur Stresstabelle des heutigen Depots"
 
 
 def hypothetical_note_sections(block: dict | None, events: list[tuple[str, dict | None]] = (), *,
@@ -3410,6 +3429,10 @@ NAV_IMPORT_MESSAGES = {
     "NAV_NO_TOTAL_RETURN_INCOMPLETE": NAV_TOTAL_RETURN_UNAVAILABLE,
     "NAV_UNCHANGED": "Alle Werte sind bereits gespeichert; der Auftrag ändert nichts.",
 }
+# H-389 (A1210b-07): Auswahl «Bewertungskalender» der NAV-Maske; der Platz
+# kommt aus services/trading_calendar.VENUE_LABELS (markenneutral, eine Quelle).
+NAV_CALENDAR_VENUE_LABEL = "Börsentage {venue}"
+NAV_CALENDAR_DAYS_LABEL = "jeder Kalendertag"
 NAV_FREQUENCY_LABELS = {"daily": "täglich", "weekly": "wöchentlich", "monthly": "monatlich",
                         "quarterly": "quartalsweise"}
 NAV_GAP_UNITS = {"daily": ("Bewertungstag", "Bewertungstage"), "weekly": ("Woche", "Wochen"),

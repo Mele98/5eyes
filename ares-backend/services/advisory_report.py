@@ -4817,7 +4817,8 @@ def _build_liquidity_cascade(
     """
     try:
         from services.liquidity_cascade_audit import audit_mandate_liquidity_cascade
-        return audit_mandate_liquidity_cascade(db, mandate)
+        # H-389 (A1210b-03): die aktuelle Soll-Allokation aus dem Aggregator-Cache.
+        return audit_mandate_liquidity_cascade(db, mandate, current_ta=_cached_current_ta(db, mandate))
     except Exception:  # noqa: BLE001
         # Mega-Audit (2026-08-04): audit_degraded ergaenzt, damit ein
         # Totalausfall (z.B. Import-Fehler) von "noch keine Allokation

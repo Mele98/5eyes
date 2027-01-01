@@ -341,7 +341,9 @@ def test_exempt_leaves_allowlist_is_explicit_and_versioned(gate):
          # Texte/Rundung/Format per Kontext (Review-Entscheid).
          "core.credit_quality_display",
          # H-389: ein Siegel der Installation (Freigaberegister, NAV-Record) -- Review-Entscheid.
-         "core.install_seal"}
+         "core.install_seal",
+         # H-389: Vermerke der DSG-Auskunft (Regel je Tabelle) -- Review-Entscheid.
+         "core.export_row_notes"}
     )
 
 

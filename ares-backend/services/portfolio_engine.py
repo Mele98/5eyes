@@ -44,6 +44,7 @@ from services.wealth_inflow_certainty import (
 )
 from price_updater import latest_price_snapshot, parse_iso_date, summarize_price_quality
 from services.allocation_messages import WARN_FALLBACK, classify_messages, format_message
+from services.stress_model_release import gate_stored_solver_stress  # H-389 (A1210b-06): Gate an der Quelle
 from services.calendar_horizon import add_calendar_years, calendar_years_until
 from services.valuation_clock import binds_allocation_valuation_date, binds_run_valuation_date, valuation_date
 from services.esg_data_provenance import seed_unverified_run_warning
@@ -2529,6 +2530,7 @@ _OPTIMIZER_OBJECTIVE_MILLI_CAP = 9_000_000_000_000_000_000
 # auf. Kein externer Nicht-Test-Konsument gefunden (exhaustiv geprueft).
 from services.portfolio_engine_optimizer_integration import (  # noqa: F401,E402
     is_unconverted_stress_line,
+    resolve_objective_contract,
     stored_stress_in_reference_currency,
     _allocation_comparison_note,
     _assessment_score_x10,
@@ -5174,7 +5176,6 @@ def evaluate_goal_sensitivity(
     # `delta_objective_pct` zwei verschiedene Mathematiken -- und der Hash
     # nannte eine dritte Moeglichkeit. Ein Delta ueber zwei verschiedene
     # Zielfunktionen ist keine Sensitivitaet, sondern ein Artefakt.
-    from services.optimizer.objective_contract import resolve_objective_contract
     sensitivity_objective_contract = resolve_objective_contract()
     sensitivity_goal_weighting_mode = (
         sensitivity_objective_contract.goal_weighting_mode
@@ -6145,6 +6146,11 @@ def build_target_payload_from_allocation(
                 "Stored optimizer_reasoning_json invalid for allocation %s: %s",
                 getattr(allocation, "id", "?"), exc,
             )
+    # H-389 (A1210b-06): gespeicherte Solver-Stresswerte mit Modellwerten nur mit
+    # heute gueltiger Freigabe -- EIN Gate fuer jeden Leser dieses Payloads.
+    gated_stress = gate_stored_solver_stress(db, stress_evaluations, persisted_optimizer_reasoning)
+    if gated_stress is not None:
+        stress_evaluations, persisted_optimizer_reasoning = gated_stress
     goal_achievability: list[dict] = _stored_goal_achievability(allocation)
     replayed_evidence = allocation_evidence_payload(db, allocation, model_basis, legacy_shadow_json=allocation.shadow_optimization_json)
     messages = persisted_messages or classify_messages(

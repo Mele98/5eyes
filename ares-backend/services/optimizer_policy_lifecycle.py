@@ -636,7 +636,7 @@ def import_reference_package(
     payload, canonical, digest = validate_reference_package_text(
         raw_text, allowed_profiles=allowed_profiles, feasibility=feasibility,
     )
-    actor = _decision_actor(db, actor)
+    actor = decision_actor(db, actor)
     existing = db.query(ReferencePackage).filter(ReferencePackage.content_sha256 == digest).first()
     if existing is not None:
         return existing, False
@@ -669,7 +669,7 @@ def submit_reference_package(db: Session, package: ReferencePackage, actor: Any)
         raise _state_error("Nur ein Entwurf kann zur Freigabe eingereicht werden.")
     if actor.id != package.prepared_by:
         raise _state_error("Einreichen darf nur, wer das Paket vorbereitet hat.")
-    actor = _decision_actor(db, actor)
+    actor = decision_actor(db, actor)
     _assert_no_placeholder_evidence(_stored_payload(package))
     now = _utc_now()
     package.status = STATUS_SUBMITTED
@@ -680,22 +680,30 @@ def submit_reference_package(db: Session, package: ReferencePackage, actor: Any)
     return package
 
 
-def _decision_actor(db: Session, actor: Any) -> Any:
+_DECISION_ROLE_DENIED = (
+    "Dieses Konto hat keine Berechtigung fuer Referenzpakete (Portfolio Management oder Administration)."
+)
+
+
+def decision_actor(db: Session, actor: Any, *, role_allowed: Callable[[Any], bool] | None = None,
+                   role_denied: str = _DECISION_ROLE_DENIED, account_model: Any = None) -> Any:
     """C-H207-01: wer ein Referenzpaket erfasst, einreicht, freigibt, ablehnt
     oder widerruft, muss im Moment des Entscheids ein aktives, nicht als
     kompromittiert gemeldetes Konto mit Freigaberolle sein (aus der Datenbank
-    gelesen, nicht aus dem Anfrageobjekt)."""
-    row = db.get(type(actor), actor.id)
+    gelesen, nicht aus dem Anfrageobjekt).
+
+    H-389 (A1210b-01): derselbe Baustein fuer jede Gremiumsfreigabe globaler
+    Referenzdaten (auch die Stress-Modellreihe); ``role_allowed`` ersetzt nur
+    die Rollenregel (Standard: ``DECISION_ROLES``); ``account_model`` die
+    Kontotabelle, wenn ``actor`` kein ORM-Objekt ist."""
+    row = db.get(account_model or type(actor), getattr(actor, "id", None))
     if row is None or getattr(row, "deleted_at", None) is not None or int(getattr(row, "is_active", 0) or 0) != 1:
         raise ReferencePackageError(
             ReasonCode.IC_FOUR_EYES_REQUIRED, "Die Freigabe braucht ein aktives Konto.", http_status=403,
         )
-    if str(getattr(row, "role", "") or "") not in DECISION_ROLES:
-        raise ReferencePackageError(
-            ReasonCode.IC_FOUR_EYES_REQUIRED,
-            "Dieses Konto hat keine Berechtigung fuer Referenzpakete (Portfolio Management oder Administration).",
-            http_status=403,
-        )
+    allowed = role_allowed(row) if role_allowed is not None else str(getattr(row, "role", "") or "") in DECISION_ROLES
+    if not allowed:
+        raise ReferencePackageError(ReasonCode.IC_FOUR_EYES_REQUIRED, role_denied, http_status=403)
     if person_identity.is_compromised_at(getattr(row, "compromised_since", None), None):
         raise ReferencePackageError(
             ReasonCode.IC_FOUR_EYES_REQUIRED,
@@ -740,7 +748,7 @@ def _cross_tenant_identity_scope(db: Session) -> Iterator[None]:
     restore()
 
 
-def _identity_select(db: Session, sql: str, params: Mapping[str, Any]) -> list:
+def identity_select(db: Session, sql: str, params: Mapping[str, Any]) -> list:
     """H-212 C-H212-955-01: genau EINE parametrisierte SELECT-Abfrage im
     Bypass-Fenster -- sonst nichts.
 
@@ -766,21 +774,29 @@ def _release_compromised(db: Session, package: ReferencePackage) -> bool:
     """Ein beteiligtes Konto (auch einer anderen Firma) wurde fuer einen
     Zeitpunkt vor seiner Handlung als kompromittiert gemeldet."""
     with db.no_autoflush:
-        return bool(_identity_select(db, RELEASE_COMPROMISE_SQL, {"package_row_id": package.id}))
+        return bool(identity_select(db, RELEASE_COMPROMISE_SQL, {"package_row_id": package.id}))
 
 
 def _same_person_as_earlier_actor(db: Session, approver: Any, package: ReferencePackage) -> bool:
+    """C-H207-01: Vier Augen gegen Vorbereitung und Einreichung des Pakets."""
+    return same_person_as_earlier_actors(db, approver, (package.prepared_by, package.submitted_by))
+
+
+def same_person_as_earlier_actors(db: Session, approver: Any, earlier: Iterable[Any]) -> bool:
     """C-H207-01: Vier Augen gegen die natuerliche Person, nicht nur die
     Konto-ID -- ein zweites Konto derselben Person (gleiche normalisierte
     E-Mail-Adresse, auch mit ``+alias``) zaehlt als dieselbe Person, auch in
     einer anderen Firma. Laesst sich ein frueheres Konto nicht lesen, gilt das
-    als nicht belegte zweite Person (fail-closed)."""
-    earlier_ids = [str(uid) for uid in (package.prepared_by, package.submitted_by) if uid]
+    als nicht belegte zweite Person (fail-closed). ``earlier``: hoechstens
+    zwei Konto-IDs (H-389: auch der Antrag der Stress-Modellfreigabe)."""
+    earlier_ids = [str(uid) for uid in earlier if uid]
+    if len(earlier_ids) > 2:
+        raise ValueError("Hoechstens zwei fruehere Konten je Pruefung")
     approver_email = getattr(approver, "email", None)  # eigenes Konto: vor dem Fenster gelesen
     rows = []
     if earlier_ids:
         with db.no_autoflush:
-            rows = _identity_select(
+            rows = identity_select(
                 db, "SELECT id, email FROM users WHERE id = :a OR id = :b",
                 {"a": earlier_ids[0], "b": earlier_ids[-1]},
             )
@@ -871,7 +887,7 @@ def approve_reference_package(db: Session, package: ReferencePackage, actor: Any
     derselben Paketlinie (SUPERSEDED)."""
     if package.status != STATUS_SUBMITTED:
         raise _state_error("Freigegeben werden kann nur ein eingereichtes Paket.")
-    approver = _decision_actor(db, actor)
+    approver = decision_actor(db, actor)
     if _same_person_as_earlier_actor(db, approver, package):
         raise ReferencePackageError(
             ReasonCode.IC_FOUR_EYES_REQUIRED,
@@ -931,7 +947,7 @@ def reject_reference_package(db: Session, package: ReferencePackage, actor: Any,
     if package.status not in (STATUS_DRAFT, STATUS_SUBMITTED):
         raise _state_error("Abgelehnt werden kann nur ein Entwurf oder ein eingereichtes Paket.")
     reason_text = _require_reason(reason, "Eine Ablehnung")
-    actor = _decision_actor(db, actor)
+    actor = decision_actor(db, actor)
     now = _utc_now()
     package.status = STATUS_REJECTED
     package.rejected_by = actor.id
@@ -951,7 +967,7 @@ def revoke_reference_package(db: Session, package: ReferencePackage, actor: Any,
     if package.status not in (STATUS_RELEASED, STATUS_SUPERSEDED):
         raise _state_error("Widerrufen werden kann nur eine erteilte Freigabe.")
     reason_text = _require_reason(reason, "Ein Widerruf")
-    actor = _decision_actor(db, actor)
+    actor = decision_actor(db, actor)
     now = _utc_now()
     unbound: list[str] = []
     for policy in db.query(OptimizerPolicy).filter(OptimizerPolicy.ic_release_ref.like(f"{package.id}:%")).all():

@@ -112,10 +112,17 @@ def _extract_liquidity_bps(allocation: Any) -> Optional[int]:
     return None
 
 
+_READ_CURRENT_TA = object()
+
+
 def audit_mandate_liquidity_cascade(
-    db: Session, mandate: Any,
+    db: Session, mandate: Any, *, current_ta: Any = _READ_CURRENT_TA,
 ) -> dict[str, Any]:
     """Liquidity-Cascade-Audit pro Mandat.
+
+    ``current_ta``: die aktuelle Soll-Allokation, wenn der Aufrufer sie schon
+    gelesen hat (H-389 A1210b-03: Aggregator-Cache, kein zweiter Lesezugriff);
+    sonst liest das Audit sie selbst.
 
     Output-Schema
     -------------
@@ -146,14 +153,17 @@ def audit_mandate_liquidity_cascade(
     }
 
     try:
-        from models.allocation import TargetAllocation
-        active_ta = (
-            db.query(TargetAllocation)
-            .filter(TargetAllocation.mandate_id == mandate.id)
-            .filter(TargetAllocation.is_current == 1)
-            .filter(TargetAllocation.deleted_at.is_(None))
-            .first()
-        )
+        if current_ta is _READ_CURRENT_TA:
+            from models.allocation import TargetAllocation
+            active_ta = (
+                db.query(TargetAllocation)
+                .filter(TargetAllocation.mandate_id == mandate.id)
+                .filter(TargetAllocation.is_current == 1)
+                .filter(TargetAllocation.deleted_at.is_(None))
+                .first()
+            )
+        else:
+            active_ta = current_ta
     except Exception as exc:  # noqa: BLE001
         # Mega-Audit (2026-08-04): "unknown"/warning_required=False war schon
         # vor diesem Fix ehrlich (keine falsche "normal"-Behauptung) -- aber

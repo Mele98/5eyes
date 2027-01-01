@@ -75,6 +75,8 @@ from sqlalchemy.orm import Session
 
 from core.customer_terms import (
     NAV_BASIS_LABELS,
+    NAV_CALENDAR_DAYS_LABEL,
+    NAV_CALENDAR_VENUE_LABEL,
     NAV_FREQUENCY_LABELS,
     NAV_GAP_UNITS,
     NAV_IMPORT_MESSAGES,
@@ -101,7 +103,10 @@ from services.audit import log as audit_log
 from services.backtest_data import ASSET_CLASS_DE_TO_EN, BUCKET_LABELS_DE, DAILY_JUMP_THRESHOLDS
 from services.machine_auth import count_window_hit
 from services.market_data.return_provenance import NON_TR_PRICE_RETURN, source_with_trading_venue
-from services.trading_calendar import is_known_calendar, is_trading_day, undetermined_day, venue_label
+from services.trading_calendar import (
+    VALUATION_CALENDAR_DAYS, VENUE_LSE, VENUE_NYSE, VENUE_SIX, VENUE_XETRA, is_known_calendar, is_trading_day,
+    undetermined_day, venue_label,
+)
 
 NAV_IMPORT_ACTION = "nav_history_import"
 FORMAT_VERSION = "ares-nav-import/1"
@@ -934,6 +939,14 @@ def total_return_reason(return_basis: Optional[str], distribution_count: int,
     if total_return_admissible(return_basis, distribution_count, distributions_complete):
         return TR_ADMISSIBLE
     return TR_INCOMPLETE if distribution_count > 0 else TR_NO_DISTRIBUTIONS
+
+
+def calendar_choices() -> list[list[str]]:
+    """Auswahl «Bewertungskalender» (``/terms``): Plaetze mit Klartext aus
+    ``VENUE_LABELS`` (A1210b-07: keine Marke, keine eigene Liste der Maske)."""
+    venues = (VENUE_SIX, VENUE_XETRA, VENUE_LSE, VENUE_NYSE)
+    return ([[v, NAV_CALENDAR_VENUE_LABEL.format(venue=venue_label(v))] for v in venues]
+            + [[VALUATION_CALENDAR_DAYS, NAV_CALENDAR_DAYS_LABEL]])
 
 
 def total_return_texts() -> dict[str, str]:

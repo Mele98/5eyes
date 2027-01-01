@@ -817,7 +817,7 @@ def test_gap_pdf_chf_bonds_show_only_the_backed_scenario(gap_pdf):
     _raw, text = _render_pdf(data)
     flat = " ".join(text.split())
     assert "Nicht berechnet: Dotcom-Crash 2000-2002 und Ölkrise + Stagflation 1973-1974." in flat
-    assert "Nicht berechnet: Modell nicht freigegeben: Globale Finanzkrise 2008" in flat
+    assert "Modell nicht freigegeben, deshalb nicht berechnet: Globale Finanzkrise 2008" in flat
     assert "Quelle: SIX, veröffentlichte Jahreswerte, in CHF" in flat
     assert "modelliert aus Renditen von CHF-Anleihen" not in flat and "Quelle: SNB" not in flat
 
@@ -1242,3 +1242,44 @@ def test_advisory_long_notes_continue_with_heading():
         # H-347 N-P2-3 (Mutant D8): ab der dritten Seite nie «(Fortsetzung) (Fortsetzung)».
         assert page.count(suffix) == 1, page[:160]
     assert continued not in pages[0]
+
+
+def test_ist_stress_limits_stay_with_their_table_or_carry_a_continuation_head(gap_pdf):
+    """H-389 (A1210b-08): im IST-Block steht «Grenzen» bei der Tabelle; wandert
+    ein Hinweisabsatz nach dem Umbruch auf die Folgeseite, steht dort oben der
+    Fortsetzungskopf."""
+    from io import BytesIO
+
+    from pypdf import PdfReader
+
+    from core.customer_terms import STRESS_IST_NOTES_CONTINUED_TITLE as STRESS_NOTES_CONTINUED_TITLE
+    raw, _text = _render_pdf(gap_pdf["pdf"])
+    pages = [" ".join((p.extract_text() or "").split()) for p in PdfReader(BytesIO(raw)).pages]
+    head = "HISTORISCHE STRESS-SZENARIEN FÜR DAS HEUTIGE DEPOT"
+    start = next(i for i, t in enumerate(pages) if head in t.upper())
+    table = next(i for i in range(start, len(pages)) if "Erholung (Mt.)" in pages[i])
+    if "Grenzen" not in pages[table]:
+        nxt = pages[table + 1]
+        assert STRESS_NOTES_CONTINUED_TITLE.upper() in nxt.upper()
+        assert nxt.upper().index(STRESS_NOTES_CONTINUED_TITLE.upper()) < nxt.index("Grenzen")
+    assert "Modell nicht freigegeben, deshalb nicht berechnet" in " ".join(pages[table:table + 2])
+
+
+def test_continued_note_carries_the_head_only_at_the_top_of_a_frame():
+    from types import SimpleNamespace
+
+    from reportlab.platypus import Paragraph
+    from reportlab.lib.styles import getSampleStyleSheet
+
+    from services.pdf.documents.depotcheck import _ContinuedNote
+    note = Paragraph("Grenzen Satz " * 40, getSampleStyleSheet()["Normal"])
+    plain = note.wrap(400, 500)[1]
+    wrapped = _ContinuedNote("Weitere Hinweise zu den Stress-Szenarien", note)
+    assert wrapped.wrap(400, 500)[1] == plain          # ohne Rahmen (Ausmessen)
+    wrapped._frame = SimpleNamespace(_atTop=0)
+    assert wrapped.wrap(400, 500)[1] == plain          # mitten auf der Seite
+    wrapped._frame = SimpleNamespace(_atTop=1)
+    assert wrapped.wrap(400, 500)[1] > plain           # oben nach dem Umbruch: mit Kopf
+    wrapped._frame = SimpleNamespace(_atTop=0)
+    parts = wrapped.split(400, plain / 2)              # Rest wandert: wieder mit Kopf-Faehigkeit
+    assert len(parts) == 2 and all(isinstance(p, _ContinuedNote) for p in parts)

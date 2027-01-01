@@ -6,9 +6,11 @@ Tenant-Spalte, globale Referenzdaten wie ``cma_policies``):
 * Antrag mit Modellfassung, strukturiert fixierten Punkten (``terms_json``,
   ``terms_sha256``), Gremium, Entscheiddatum, Protokollreferenz und der
   beantragenden Benutzer-ID samt Rolle aus der DB.
-* Freigabe/Ablehnung durch eine Benutzer-ID mit Rolle, Zeitpunkt,
-  Schluesselkennung und ``decision_sha256`` (HMAC, Installationsschluessel).
-* CHECK: freigegeben/widerrufen nie durch die beantragende Person
+* Freigabe/Ablehnung durch eine Benutzer-ID mit Rolle und Zeitpunkt.
+* H-389: Siegel der Installation (``seal_key_id``, ``seal_sha256``,
+  core/install_seal.py) ueber den ganzen Datensatz samt Status, bei jedem
+  Statuswechsel neu gesetzt.
+* CHECK: freigegeben/abgelehnt/widerrufen nie durch die beantragende Person
   (``decided_by <> created_by``); Entscheid nur vollstaendig.
 * Trigger: Einfuegen nur als Antrag; Inhalt unveraenderlich; nur Antrag ->
   freigegeben/abgelehnt und freigegeben -> widerrufen; kein Loeschen.
@@ -48,21 +50,21 @@ CONTENT_COLUMNS = (
     "id", "package", "model_version", "model_sha256", "terms_json", "terms_sha256", "committee",
     "decided_on", "decision_reference", "created_by", "created_by_role", "created_at",
 )
-DECISION_COLUMNS = ("decided_by", "decided_by_role", "decided_at", "decision_key_id", "decision_sha256")
+DECISION_COLUMNS = ("decided_by", "decided_by_role", "decided_at")
+# H-389: Siegel der Installation (core/install_seal.py) ueber den ganzen
+# Datensatz samt Status -- neu gesetzt bei jedem Statuswechsel.
+SEAL_COLUMNS = ("seal_key_id", "seal_sha256")
 REVOCATION_COLUMNS = ("revoked_by", "revoked_at", "revocation_reason")
 # Eingefroren (= core.stress_model_release_schema.DECISION_CHECK, Test).
 DECISION_CHECK = (
-    "status IN ('pending_approval', 'released', 'rejected', 'revoked') AND ("
+    "status IN ('pending_approval', 'released', 'rejected', 'revoked') "
+    "AND seal_key_id IS NOT NULL AND seal_sha256 IS NOT NULL AND ("
     "(status = 'pending_approval' AND decided_by IS NULL AND decided_by_role IS NULL AND decided_at IS NULL "
-    "AND decision_key_id IS NULL AND decision_sha256 IS NULL AND revoked_by IS NULL AND revoked_at IS NULL "
+    "AND revoked_by IS NULL AND revoked_at IS NULL AND revocation_reason IS NULL) "
+    "OR (status IN ('released', 'rejected', 'revoked') AND decided_by IS NOT NULL AND decided_by_role IS NOT NULL "
+    "AND decided_at IS NOT NULL AND decided_by <> created_by "
+    "AND ((status IN ('released', 'rejected') AND revoked_by IS NULL AND revoked_at IS NULL "
     "AND revocation_reason IS NULL) "
-    "OR (status = 'rejected' AND decided_by IS NOT NULL AND decided_by_role IS NOT NULL AND decided_at IS NOT NULL "
-    "AND decision_key_id IS NOT NULL AND decision_sha256 IS NOT NULL AND revoked_by IS NULL AND revoked_at IS NULL "
-    "AND revocation_reason IS NULL) "
-    "OR (status IN ('released', 'revoked') AND decided_by IS NOT NULL AND decided_by_role IS NOT NULL "
-    "AND decided_at IS NOT NULL AND decision_key_id IS NOT NULL AND decision_sha256 IS NOT NULL "
-    "AND decided_by <> created_by "
-    "AND ((status = 'released' AND revoked_by IS NULL AND revoked_at IS NULL AND revocation_reason IS NULL) "
     "OR (status = 'revoked' AND revoked_by IS NOT NULL AND revoked_at IS NOT NULL AND revocation_reason IS NOT NULL))))"
 )
 _INSERT_NOT_PENDING = (
@@ -140,8 +142,8 @@ def upgrade() -> None:
         sa.Column("decided_by", sa.String(), sa.ForeignKey("users.id")),
         sa.Column("decided_by_role", sa.String()),
         sa.Column("decided_at", sa.String()),
-        sa.Column("decision_key_id", sa.String()),
-        sa.Column("decision_sha256", sa.String(64)),
+        sa.Column("seal_key_id", sa.String(), nullable=False),
+        sa.Column("seal_sha256", sa.String(64), nullable=False),
         sa.Column("revoked_by", sa.String(), sa.ForeignKey("users.id")),
         sa.Column("revoked_at", sa.String()),
         sa.Column("revocation_reason", sa.String()),

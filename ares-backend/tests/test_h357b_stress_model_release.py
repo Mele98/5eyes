@@ -277,7 +277,7 @@ def test_without_release_the_model_phases_are_not_computed_in_the_customer_chann
         if u["id"] in CHF_BOND_MODEL_UNRELEASED_SCENARIOS:
             assert u["message"].startswith("Nicht berechnet: Modell nicht freigegeben. ")
     note = bundle["currency_note"]
-    assert "• Nicht berechnet: Modell nicht freigegeben: Globale Finanzkrise 2008 und Covid-Crash 2020 " \
+    assert "• Modell nicht freigegeben, deshalb nicht berechnet: Globale Finanzkrise 2008 und Covid-Crash 2020 " \
            "(siehe Tabelle)." in note
     # keine Modellzahl, kein Modellhinweis und keine Modellquelle im Kundenkanal
     text = json.dumps(bundle, ensure_ascii=False)
@@ -323,7 +323,7 @@ def test_release_is_read_on_every_call(monkeypatch, tmp_path):
 def test_admin_view_is_diagnosis_with_not_released_label(monkeypatch, tmp_path):
     from services.stress_model_release import stress_model_admin_view
     view = stress_model_admin_view(None)
-    assert view["label"] == "nicht freigegeben" and view["released"] is False
+    assert view["label"] == "nicht freigebbar" and view["released"] is False  # H-389: ausgeliefertes Paket
     assert view["calibration"]["mae_limit_bps"] == 50 and view["calibration"]["year_limit_bps"] == 200
     exact = _oracle_year_exact()
     mae = sum(abs(exact[y] - SBI[y]) for y in YEARS) / 11

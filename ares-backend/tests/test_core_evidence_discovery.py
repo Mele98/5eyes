@@ -67,7 +67,8 @@ UNINVENTORIED_EXCEPTIONS: dict[tuple[str, str], str] = {
         "P5b Archivschluessel Kundeninformation (content_hash + Fussformat)",
     # h357b (C-H357-04) -> A1210-02 (H-380): der Datei-Pruefwert
     # release_record_sha256 ist entfallen; die Freigabe ist ein DB-Datensatz mit
-    # HMAC ueber core.evidence.canonical_json (services/stress_model_release.py).
+    # dem Siegel der Installation (core/install_seal.py, H-389) ueber
+    # core.evidence.canonical_json (services/stress_model_release.py).
 }
 
 

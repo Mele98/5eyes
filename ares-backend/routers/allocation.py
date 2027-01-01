@@ -171,7 +171,7 @@ from services.depot_check import (
 )
 from services.backtest_stress import StressFx, gated_stress_replays
 from services.backtest_stress import (  # h357b / A1210-02/05 (H-380): Freigabe als DB-Datensatz
-    decide_stress_model_release, gate_stored_solver_stress, propose_stress_model_release,
+    decide_stress_model_release, gate_stored_solver_stress_json, propose_stress_model_release,
     revoke_stress_model_release, stress_model_admin_view,
 )
 from services.backtest_ab import run_ab_backtest
@@ -2847,40 +2847,31 @@ def _without_solver_stress_json(raw):
 
 
 def _gate_solver_stress_model(obj, model, db):
-    """A1210-05 (H-380): gespeicherte Solver-Stresswerte mit Modellwerten nur
-    mit heute gueltiger Freigabe genau dieser Fassung (Gate und Widerruf beim
-    Lesen); sonst «nicht berechnet» und ohne Begruendungszeile. Der
-    Freigabestand wird nur gelesen, wenn ein Eintrag Modellwerte traegt."""
+    """A1210-05 / H-389 (A1210b-06): gespeicherte Zeilen (Soll-Allokation,
+    Optimiererlauf) ueber das EINE Gate ``gate_stored_solver_stress_json``.
+    Die Stresswerte eines Payloads sind an ihrer Quelle gegated
+    (``build_target_payload_from_allocation``), Generate rechnet live; hier
+    bleibt nur die mitgelieferte Zeile (``target_allocation``)."""
     if obj is None:
         return obj
     if model is TargetAllocationGenerateResponse:
         inner = obj.get("target_allocation")
-        if inner is not None and not isinstance(inner, dict):
-            inner = _gate_solver_stress_model(inner, TargetAllocationResponse, db)
-        gated = gate_stored_solver_stress(db, obj.get("stress_evaluations"), list(obj.get("reasoning") or []))
-        if gated is None:
-            return {**obj, "target_allocation": inner} if inner is not obj.get("target_allocation") else obj
-        return {**obj, "stress_evaluations": gated[0], "reasoning": gated[1], "target_allocation": inner}
-    def _raw(name):  # ORM-Zeile, Payload oder Antwortmodell unveraendert lesen
+        if inner is None or isinstance(inner, dict):
+            return obj
+        gated_inner = _gate_solver_stress_model(inner, TargetAllocationResponse, db)
+        return obj if gated_inner is inner else {**obj, "target_allocation": gated_inner}
+
+    def _raw(name):  # ORM-Zeile oder Antwortmodell unveraendert lesen
         return obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
 
-    try:
-        parsed = json.loads(_raw("stress_evaluations_json")) if _raw("stress_evaluations_json") else None
-    except (TypeError, ValueError):
-        return obj
     field = "optimizer_reasoning_json" if model is TargetAllocationResponse else "reasoning_json"
-    try:
-        lines = json.loads(_raw(field)) if _raw(field) else None
-    except (TypeError, ValueError):
-        lines = None
-    gated = gate_stored_solver_stress(db, parsed, lines)
+    gated = gate_stored_solver_stress_json(db, _raw("stress_evaluations_json"), _raw(field))
     if gated is None:
-        return obj  # nichts zurueckzuhalten: Antwort unveraendert (wie vor A1210-05)
-    resp = model.model_validate(obj)
-    update = {"stress_evaluations_json": json.dumps(gated[0], ensure_ascii=False, sort_keys=True)}
-    if isinstance(gated[1], list):
-        update[field] = json.dumps(gated[1], ensure_ascii=False)
-    return resp.model_copy(update=update)
+        return obj  # nichts zurueckzuhalten: Antwort unveraendert
+    update = {"stress_evaluations_json": gated[0]}
+    if gated[1] is not None:
+        update[field] = gated[1]
+    return model.model_validate(obj).model_copy(update=update)
 
 
 def _withhold_solver_stress(obj, model, db=None):

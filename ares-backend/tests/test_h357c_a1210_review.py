@@ -167,7 +167,7 @@ def test_release_binds_two_user_ids_with_roles_from_the_db(db, model):
     rel = got["release"]
     assert (rel["created_by"], rel["decided_by"]) == (author.id, approver.id)
     assert rel["created_by_role"] == rel["decided_by_role"] == "admin"
-    assert len(row.decision_sha256) == 64 and row.decision_key_id
+    assert len(row.seal_sha256) == 64 and row.seal_key_id
 
 
 def test_same_user_cannot_approve(db, model):
@@ -248,7 +248,7 @@ def test_a_changed_row_fails_the_hmac(db, model):
     db.commit()
     db.expire_all()
     got = _status(db)
-    assert got["released"] is False and got["status"] == "ledger_invalid" and "Prüfwert" in got["reason"]
+    assert got["released"] is False and got["status"] == "ledger_invalid" and "Siegel" in got["reason"]
 
 
 def test_another_installation_key_does_not_release(db, model, monkeypatch):
@@ -332,14 +332,20 @@ def test_terms_of_the_package_are_accepted_and_stored_canonically(db, model):
 
 
 def test_shipped_package_cannot_be_released_validation_period_without_data(db):
-    """Ehrlich fail-closed: fuer 2025 fehlt das Modellfenster -> keine Freigabe."""
+    """Ehrlich fail-closed: fuer 2025 fehlt das Modellfenster -> keine Freigabe.
+    H-389 (A1210b-04): schon der Antrag sperrt mit Grund, die Administration
+    zeigt «nicht freigebbar» ohne Datensatz."""
     from services.market_data.stress_bond_model import STRESS_BOND_MODEL
+    from services.stress_model_release import stress_model_admin_view
     assert VALIDATION_WINDOW not in STRESS_BOND_MODEL["windows"]
-    record_stress_model_release(db, STRESS_BOND_MODEL)
+    view = stress_model_admin_view(db)
+    assert view["label"] == "nicht freigebbar" and view["releasable"] is False
+    assert view["not_releasable_reason"].startswith("Prüfzeitraum ohne Daten")
+    err = _domain_error(_propose, db, STRESS_BOND_MODEL, terms=release_terms(STRESS_BOND_MODEL))
+    assert err.http_status == 422 and "nicht freigebbar: Prüfzeitraum ohne Daten" in str(err)
+    assert db.execute(text("SELECT count(*) FROM stress_model_release_decisions")).scalar() == 0
     got = _status(db)
-    assert got["released"] is False and got["status"] == "validation_failed"
-    assert got["reason"].startswith("Prüfzeitraum ohne Daten: 2025")
-    assert got["validation"]["passes"] is False
+    assert got["released"] is False and got["status"] == "not_released"
     from services.backtest_stress import reference_stress_catalog
     assert reference_stress_catalog("CHF", W, release=got)["scenarios"]["covid_2020"] is None
 
@@ -350,9 +356,8 @@ def test_validation_uses_exactly_the_released_tolerance(db, monkeypatch, tmp_pat
     monkeypatch.setattr(h, "VALIDATION_YIELD", "-2.6")
     model = install_validation_package(monkeypatch, tmp_path)
     assert abs(model["windows"][VALIDATION_WINDOW] - (-10)) > 200
-    record_stress_model_release(db, model)
-    got = _status(db)
-    assert got["status"] == "validation_failed" and "Toleranz" in got["reason"]
+    err = _domain_error(_propose, db, model)
+    assert err.http_status == 422 and "Toleranz" in str(err)
 
 
 def test_validation_passes_within_tolerance_and_reports_the_table(db, model):
@@ -424,14 +429,16 @@ def test_solver_entries_carry_the_release_binding(monkeypatch, tmp_path):
     rel = install_stress_model_release(monkeypatch, tmp_path)
     out = _solver_evaluations(rel["status"])
     assert out["covid_2020"]["stress_model"]["release_id"] == rel["row"].id
-    assert out["covid_2020"]["stress_model"]["decision_sha256"] == rel["row"].decision_sha256
+    assert out["covid_2020"]["stress_model"]["seal_sha256"] == rel["row"].seal_sha256
     assert out["bonds_crash_2022"]["stress_model"] is None  # ohne Modellwert
 
 
 def test_stored_solver_stress_is_withheld_after_revocation(monkeypatch, tmp_path):
     from models.users import User
-    from services.optimizer.stress_scenarios import gate_stored_stress_model, stored_stress_model_withheld
-    from services.stress_model_release import revoke_stress_model_release, stress_model_release_status
+    from services.stress_model_release import (
+        gate_stored_stress_model, revoke_stress_model_release, stored_stress_model_withheld,
+        stress_model_release_status,
+    )
     rel = install_stress_model_release(monkeypatch, tmp_path)
     stored = json.loads(json.dumps(_solver_evaluations(rel["status"])))  # wie gespeichert
     assert stored_stress_model_withheld(stored)
@@ -448,7 +455,7 @@ def test_stored_solver_stress_is_withheld_after_revocation(monkeypatch, tmp_path
 
 def test_legacy_stored_model_values_without_binding_are_withheld():
     from core.customer_terms import STRESS_REFERENCE_MODEL_SUFFIX
-    from services.optimizer.stress_scenarios import gate_stored_stress_model
+    from services.stress_model_release import gate_stored_stress_model
     legacy = {"covid_2020": {"available": True, "cumulative_return_bps": -500,
                              "source_note": f"Obligationen {STRESS_REFERENCE_MODEL_SUFFIX}"},
               "bonds_crash_2022": {"available": True, "cumulative_return_bps": -900, "source_note": "x"}}
@@ -456,24 +463,37 @@ def test_legacy_stored_model_values_without_binding_are_withheld():
     assert withheld == {"covid_2020"} and gated["bonds_crash_2022"]["available"] is True
 
 
-def test_router_read_path_gates_payload_and_reasoning(monkeypatch, tmp_path):
-    """Der Lesepfad der Router (_withhold_solver_stress) mit Kundenfreigabe."""
+def test_router_read_path_gates_stored_rows_through_the_one_gate(monkeypatch, tmp_path):
+    """H-389 (A1210b-06): gespeicherte Zeilen (Soll-Allokation) ueber das EINE
+    Gate des Dienstes; die Router-Stelle rechnet nichts selbst."""
     import routers.allocation as ra
     from models.users import User
     from services.stress_model_release import revoke_stress_model_release
     rel = install_stress_model_release(monkeypatch, tmp_path)
     monkeypatch.setattr(ra, "backtest_customer_release", lambda: True)
     evals = json.loads(json.dumps(_solver_evaluations(rel["status"])))
-    payload = {"stress_evaluations": evals, "target_allocation": None,
-               "reasoning": ["Stress 'covid_2020': Portfolio kumuliert -5 %", "andere Zeile"]}
+    row = {"id": "ta-1", "mandate_id": "m-1", "stress_evaluations_json": json.dumps(evals),
+           "optimizer_reasoning_json": json.dumps(["Stress 'covid_2020': Portfolio kumuliert -5 %", "andere Zeile"])}
+    from pydantic import BaseModel
+
+    class _Row(BaseModel):  # Antwortmodell auf die gegateten Felder reduziert
+        id: str
+        mandate_id: str
+        stress_evaluations_json: str | None = None
+        optimizer_reasoning_json: str | None = None
+
+    monkeypatch.setattr(ra, "TargetAllocationResponse", _Row)
     db = rel["db"]
-    same = ra._withhold_solver_stress(payload, ra.TargetAllocationGenerateResponse, db)
-    assert same["stress_evaluations"]["covid_2020"]["available"] is True
+    assert ra._withhold_solver_stress(row, _Row, db) is row  # gueltige Freigabe: unveraendert
     revoke_stress_model_release(db, db.get(User, rel["row"].decided_by), rel["row"].id, reason="Test")
     db.commit()
-    out = ra._withhold_solver_stress(payload, ra.TargetAllocationGenerateResponse, db)
-    assert out["stress_evaluations"]["covid_2020"]["available"] is False
-    assert out["reasoning"] == ["andere Zeile"]
+    out = ra._withhold_solver_stress(row, _Row, db)
+    assert json.loads(out.stress_evaluations_json)["covid_2020"]["available"] is False
+    assert json.loads(out.optimizer_reasoning_json) == ["andere Zeile"]
+    wrapped = ra._withhold_solver_stress({"target_allocation": _Row(**row), "stress_evaluations": {"x": 1}},
+                                         ra.TargetAllocationGenerateResponse, db)
+    assert wrapped["stress_evaluations"] == {"x": 1}  # Generate: live gerechnet, nicht erneut gegated
+    assert json.loads(wrapped["target_allocation"].stress_evaluations_json)["covid_2020"]["available"] is False
 
 
 # ---------------------------------------------------------------------------
@@ -485,7 +505,7 @@ def test_covid_text_names_the_sub_phase_and_the_existing_annual_value():
     bundle = compute_stress_bundle(W, IDENTITY_FX)
     by_id = {u["id"]: u for u in bundle["unavailable_scenarios"]}
     covid = by_id["covid_2020"]["message"]
-    assert "für die Teilphase bis 23.03.2020 keinen veröffentlichten Wert; der Jahreswert 2020 liegt vor" in covid
+    assert "für die Teilphase bis 23.3.2020 keinen veröffentlichten Wert; der Jahreswert 2020 liegt vor" in covid
     assert "Kalenderjahr 2020" not in covid
     assert "für die Kalenderjahre 2008 und 2009 keinen veröffentlichten Wert." in \
         by_id["global_financial_crisis_2008"]["message"]
@@ -497,8 +517,8 @@ def test_not_computed_scenarios_are_table_rows_with_a_short_reason():
     from services.backtest_stress import compute_stress_bundle
     bundle = compute_stress_bundle(W, IDENTITY_FX)
     rows = {u["id"]: u["table_text"] for u in bundle["unavailable_scenarios"]}
-    assert rows == {"global_financial_crisis_2008": "nicht berechnet: Näherung nicht freigegeben",
-                    "covid_2020": "nicht berechnet: Näherung nicht freigegeben",
+    assert rows == {"global_financial_crisis_2008": "nicht berechnet: Modell nicht freigegeben",
+                    "covid_2020": "nicht berechnet: Modell nicht freigegeben",
                     "dotcom_2000_2002": "nicht berechnet: keine belegte Reihe",
                     "stagflation_1973_1974": "nicht berechnet: keine belegte Reihe"}
     assert STRESS_MODEL_OPTIMIZER_TEXT + "." in bundle["currency_note"]

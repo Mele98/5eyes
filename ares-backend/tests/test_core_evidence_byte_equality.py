@@ -530,9 +530,10 @@ SITES: dict[tuple[str, str], tuple[tuple[str, str | None], ...]] = {
     ("services/egress_manifest.py", "manifest_hash"): ((EH, SCHEME_V1),),
     ("services/egress_manifest.py", "payload_schema_hash"): ((EH, SCHEME_V1),),
     # A1210-02 (H-380): Freigabe der Stress-Modellreihe -- kanonische Punkte
-    # (Pruefwert terms_sha256) und HMAC des Entscheids, beide v1.
+    # (Pruefwert terms_sha256), v1. H-389 (A1210b-02): Siegel der Installation
+    # (core/install_seal.py) ueber den ganzen Datensatz samt Status, v1.
     ("services/stress_model_release.py", "canonical_terms"): ((CJ, SCHEME_V1),),
-    ("services/stress_model_release.py", "decision_hmac"): ((CJ, SCHEME_V1),),
+    ("services/stress_model_release.py", "_seal_text"): ((CJ, SCHEME_V1),),
     # H-226 B5a: Bindung des Idempotency-Keys an den kanonischen Body und ETag
     # lesender Ressourcen (v1, keine versiegelten Altbelege).
     ("services/integration_kernel.py", "canonical_body_sha256"): ((EH, SCHEME_V1),),

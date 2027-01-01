@@ -250,7 +250,10 @@ FAN_OUT_EXEMPT_LEAVES = frozenset(
      # H-389 (A1210b-02/05/16): EIN Siegel der Installation (HMAC mit
      # Schluessel-ID und Schluesselring) fuer Freigaberegister und NAV-Record
      # als reines Blatt -- ohne neue Modulkanten der Nutzer.
-     "core.install_seal"}
+     "core.install_seal",
+     # H-389 (A1210b-06): Vermerke der DSG-Auskunft (Regel je Tabelle), damit
+     # Export und Fachdienst einander nicht importieren.
+     "core.export_row_notes"}
 )
 _STDLIB = frozenset(sys.stdlib_module_names) | {"__future__"}
 _DYNAMIC_IMPORT_CALLS = frozenset({"__import__", "import_module"})

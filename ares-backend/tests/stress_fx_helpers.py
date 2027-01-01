@@ -132,7 +132,25 @@ def install_validation_package(monkeypatch, tmp_path):
     model, error = sbm._evaluate(path)
     assert model is not None, error
     monkeypatch.setattr(sbm, "STRESS_BOND_MODEL", model)
+    install_validation_proposal(monkeypatch, tmp_path, model)
     return model
+
+
+def install_validation_proposal(monkeypatch, tmp_path, model, validation_years=(2025,)):
+    """H-389 (A1210b-11): der Pruefzeitraum eines Antrags ist an die
+    Vorschlagsdatei gebunden -- fuer das Testpaket eine eigene Vorschlagsdatei
+    (gleiches Schema wie config/stress_model_releases.json)."""
+    import json
+
+    from services.market_data import stress_bond_model as sbm
+
+    shipped = json.loads(sbm._releases_path().read_text(encoding="utf-8"))
+    proposal = {**shipped, "model_version": model["version"], "model_sha256": model["sha256"],
+                "validation_years": list(validation_years)}
+    path = tmp_path / "stress_model_releases.test.json"
+    path.write_text(json.dumps(proposal, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    monkeypatch.setattr(sbm, "_releases_path", lambda: path)
+    return path
 
 
 def make_operator(db, email: str, role: str = "admin"):

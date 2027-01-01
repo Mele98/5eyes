@@ -16,6 +16,7 @@ from reportlab.platypus import CondPageBreak, KeepTogether, PageBreak, Paragraph
 from reportlab.platypus.flowables import Flowable, KeepInFrame
 
 from core.customer_terms import (
+    STRESS_IST_NOTES_CONTINUED_TITLE,
     STRESS_NOTES_CONTINUED_TITLE,
     CHF_EVENTS_TITLE,
     hypothetical_note_sections,
@@ -459,6 +460,51 @@ class _BodyStart(Flowable):
         return None
 
 
+class _ContinuedNote(Flowable):
+    """H-389 (A1210b-08): Hinweisabsatz mit Fortsetzungskopf. Steht der Absatz
+    (oder sein Rest nach einem Umbruch) oben in einem Rahmen, traegt er den
+    Kopf ``title`` -- «Grenzen» steht so nie ohne Bezug oben auf der
+    Folgeseite. Mitten auf der Seite: nur der Absatz."""
+
+    _GAP = 1.5 * mm
+
+    def __init__(self, title: str, note):
+        super().__init__()
+        self._title_text = title
+        self._note = note
+        self._head = None
+
+    def _at_top(self) -> bool:
+        frame = getattr(self, "_frame", None)
+        return bool(frame is not None and getattr(frame, "_atTop", 0))
+
+    def _head_height(self, aW, aH) -> float:
+        self._head = _section_title(self._title_text) if self._at_top() else None
+        return (self._head.wrap(aW, aH)[1] + self._GAP) if self._head is not None else 0.0
+
+    def wrap(self, aW, aH):
+        head_h = self._head_height(aW, aH)
+        _w, note_h = self._note.wrap(aW, max(aH - head_h, 0))
+        self._note_h = note_h
+        return aW, note_h + head_h
+
+    def split(self, aW, aH):
+        head_h = self._head_height(aW, aH)
+        parts = self._note.split(aW, max(aH - head_h, 0))
+        return [_ContinuedNote(self._title_text, part) for part in parts]
+
+    def getSpaceBefore(self):
+        return self._note.getSpaceBefore()
+
+    def getSpaceAfter(self):
+        return self._note.getSpaceAfter()
+
+    def draw(self):
+        if self._head is not None:  # zuerst der Kopf (Lesereihenfolge im PDF)
+            self._head.drawOn(self.canv, 0, self._note_h + self._GAP)
+        self._note.drawOn(self.canv, 0, 0)
+
+
 class _FitOrFlow(Flowable):
     """Seiteninhalt als Einheit: passt er (allenfalls leicht verkleinert, ab
     ``_FIT_MIN_SCALE``) auf den Rest der Seite, steht er dort ganz; sonst
@@ -672,7 +718,9 @@ def _append_ist_part(flowables: list, ctx: PDFContext, data: DepotCheckData, adv
         flowables.append(KeepTogether([make_stress_table(  # H-317 (G5); A1210-07
             data.ist_stress_scenarios, data.ist_stress_unavailable_scenarios)]))
         # [INT] 3c (#1148 x #1150 Rest 1): Waehrungsbasis wie bei der SOLL-Tabelle.
-        flowables.extend(_stress_note(
+        # H-389 (A1210b-08): beginnt ein Hinweisabsatz (z. B. «Grenzen») nach dem
+        # Umbruch oben auf der Folgeseite, steht davor ein Fortsetzungskopf.
+        flowables.extend(_ContinuedNote(STRESS_IST_NOTES_CONTINUED_TITLE, note) for note in _stress_note(
             data.ist_stress_currency_note or stress_legacy_local_note(ctx.base_currency)))
     else:
         flowables.append(_fallback(data.ist_stress_note or "Historische Simulation: nicht verfügbar."))
