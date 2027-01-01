@@ -117,7 +117,7 @@ def _invalid(exc: Exception) -> DomainError:
     return DomainError(ReasonCode.STRESS_MODEL_RELEASE_INVALID, str(exc), http_status=422)
 
 
-def _conflict(message: str) -> DomainError:
+def _release_conflict(message: str) -> DomainError:
     return DomainError(ReasonCode.STRESS_MODEL_RELEASE_CONFLICT, message, http_status=409)
 
 
@@ -349,7 +349,7 @@ def _checked_row(db: Session, release_id: str) -> Any:
     """Der Datensatz aus dem Register, Siegel geprueft (fail-closed)."""
     found = [r for r in _ledger(db) if r.id == str(release_id)]
     if not found:
-        raise _conflict("Kein solcher Datensatz")
+        raise _release_conflict("Kein solcher Datensatz")
     try:
         _check_row(found[0], install_keyring())
     except SealKeyUnavailable as exc:
@@ -378,9 +378,9 @@ def propose_stress_model_release(db: Session, user: Any, *, committee: Any, deci
                           http_status=422)
     same = [r for r in _ledger(db) if (r.model_version, r.model_sha256) == (model["version"], model["sha256"])]
     if any(r.status == RELEASE_STATUS_REVOKED for r in same):
-        raise _conflict("Diese Modellfassung wurde widerrufen; eine neue Freigabe braucht eine neue Paketfassung")
+        raise _release_conflict("Diese Modellfassung wurde widerrufen; eine neue Freigabe braucht eine neue Paketfassung")
     if any(r.status in (RELEASE_STATUS_PENDING, RELEASE_STATUS_RELEASED) for r in same):
-        raise _conflict("Für diese Modellfassung besteht bereits ein offener oder freigegebener Datensatz")
+        raise _release_conflict("Für diese Modellfassung besteht bereits ein offener oder freigegebener Datensatz")
     text = canonical_terms(terms)
     row = StressModelReleaseDecision(
         id=str(uuid.uuid4()), package=STRESS_MODEL_PACKAGE, model_version=model["version"],
@@ -397,7 +397,7 @@ def propose_stress_model_release(db: Session, user: Any, *, committee: Any, deci
     except IntegrityError as exc:
         _drop_cache(db)  # erneut lesen: der Konflikt ist jetzt sichtbar
         raise_if_check_violation(exc)  # CHECK-Verstoss ist kein Konflikt (zentraler 422)
-        raise _conflict("Für diese Modellfassung besteht bereits ein offener oder freigegebener Datensatz") from exc
+        raise _release_conflict("Für diese Modellfassung besteht bereits ein offener oder freigegebener Datensatz") from exc
     _audit(db, author, row, "CREATE", None)
     _drop_cache(db)
     return row
@@ -410,7 +410,7 @@ def decide_stress_model_release(db: Session, user: Any, release_id: str, *, appr
     approver = _actor(db, user)
     checked = _checked_row(db, release_id)
     if checked.status != RELEASE_STATUS_PENDING:
-        raise _conflict("Kein offener Antrag")
+        raise _release_conflict("Kein offener Antrag")
     if same_person_as_earlier_actors(db, approver, (checked.created_by,)):
         raise DomainError(ReasonCode.IC_FOUR_EYES_REQUIRED,
                           "Antrag und Entscheid von derselben Person (Vier-Augen-Prinzip)", http_status=409)
@@ -449,7 +449,7 @@ def revoke_stress_model_release(db: Session, user: Any, release_id: str, *, reas
     actor = _actor(db, user)
     checked = _checked_row(db, release_id)
     if checked.status != RELEASE_STATUS_RELEASED:
-        raise _conflict("Keine gültige Freigabe")
+        raise _release_conflict("Keine gültige Freigabe")
     text = _text(reason, "Begründung")
     row = db.get(StressModelReleaseDecision, checked.id)
     row.revoked_by, row.revoked_at, row.revocation_reason = actor.id, _now_iso(), text
