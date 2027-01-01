@@ -83,6 +83,14 @@ def _oracle(persons, p: Fraction) -> int:
 MEDIAN, P80, P90 = Fraction(1, 2), Fraction(4, 5), Fraction(9, 10)
 REF = datetime.date(2026, 6, 30)
 
+from tests.import_day_clock import fixed_import_clock  # noqa: E402
+
+#: zb33 (Zeitbombe 01.01.2027): Der Engine-Fall (Fundament-Mandat, Paar 1976/1978)
+#: rechnet im Bezugsjahr der Wanduhr; die Pins (Alter 50/48, Median 44, P80 48,
+#: Planungsjahr 2074, «49 Kalenderjahre 2026–2074») sind die Orakelwerte des
+#: Bezugsjahrs 2026. Fester Stichtag im Bezugsjahr statt Wanduhr; Werte unveraendert.
+_fixed_clock = fixed_import_clock(datetime.date(2026, 12, 22))
+
 
 def test_oracle_values_on_verified_bfs_2025_table():
     """Spezifikationskorrektur (gemeldet): Werte auf der BFS-Tafel 2025."""

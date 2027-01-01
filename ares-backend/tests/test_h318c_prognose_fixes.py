@@ -20,6 +20,16 @@ if str(TESTS_ROOT) not in sys.path:
 
 FRONTEND = Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend"
 
+from datetime import date as _date  # noqa: E402
+
+from tests.import_day_clock import fixed_import_clock  # noqa: E402
+
+#: zb33 (Zeitbombe 01.01.2027): Das Horizont-Orakel des Engine-Tests
+#: (``(offset_before, offset_after) == (48, 59)``, Paar 1976 / Partnerin 1978
+#: bzw. 1990) zaehlt ab dem Bezugsjahr 2026; an der Wanduhr 2027 ist das
+#: Bezugsjahr ein anderes. Fester Stichtag im Bezugsjahr; Werte unveraendert.
+_fixed_clock = fixed_import_clock(_date(2026, 12, 22))
+
 
 # --------------------------------------------------------------------- P1-1
 
