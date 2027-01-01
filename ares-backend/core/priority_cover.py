@@ -121,15 +121,18 @@ def rank_group_charges(
     last = max([last_own] + reserved)
     if first < 1:
         raise ValueError("Faelligkeit in Spalte 0 (vor dem ersten Jahr) ist nicht definiert")
+    # Laufzeit (exakt): ohne reservierte Faelligkeit eines hoeheren Rangs nach
+    # ``first`` bleibt jeder Mindestbestand offen (``required`` leer) -- der
+    # Bar-Fluss wird dann nicht gebraucht.
     cash_flow: dict = {}
-    for c in range(first + 1, last + 1):
+    for c in range(first + 1, last + 1) if reserved else ():
         flow = le[c] - _step(le[c - 1], c, growth, where) + group.get(c, 0)
         cash_flow[c] = flow + unpaid[c] if c in unpaid else flow
     # Mindestbestand nach den Zahlungen in c aus den Spalten NACH c (Bar-Pfad).
     required: dict = {}
     nxt = None
     reserved_set = set(reserved)
-    for c in range(last, first - 1, -1):
+    for c in range(last, first - 1, -1) if reserved else ():
         later = None if nxt is None else _inverse_step(nxt - cash_flow[c + 1], c + 1, growth, where)
         if c in group and later is not None:
             required[c] = maximum(0, later)
@@ -141,24 +144,41 @@ def rank_group_charges(
     # Vorwaerts als Abweichung vom Scope-Pfad (nicht ausgegebene Betraege,
     # fortgeschrieben): solange alles bezahlt ist, exakt 0 -- keine
     # Rundungsreste an einer Faelligkeit, an der der Pfad genau 0 ist.
+    # Laufzeit (exakt): vor der ersten eigenen Faelligkeit bzw. dem ersten
+    # unbezahlten Betrag eines hoeheren Rangs sind beide Abweichungen 0
+    # (``step(b + 0) - step(b) = 0``); ohne beides (``unpaid`` leer, kein
+    # Mindestbestand) ist der Bar-Pfad der Schuld-Pfad -- eine Rechnung.
     charges = {}
     debt_spare = cash_spare = 0
-    for c in range(1, last_own + 1):
+    debt_open = cash_open = False
+    same = not unpaid and not required
+    for c in range(min([first] + list(unpaid)), last_own + 1):
         base = le[c - 1]
-        debt_spare = _step(base + debt_spare, c, growth, where) - _step(base, c, growth, where)
-        cash_spare = _step(base + cash_spare, c, growth, where) - _step(base, c, growth, where)
+        if debt_open or cash_open:
+            grown_base = _step(base, c, growth, where)  # einmal je Spalte
+            if debt_open:
+                debt_spare = _step(base + debt_spare, c, growth, where) - grown_base
+            if same:
+                cash_spare = debt_spare
+            elif cash_open:
+                cash_spare = _step(base + cash_spare, c, growth, where) - grown_base
         if c in unpaid:
+            cash_open = True
             cash_spare = cash_spare + unpaid[c]
         due = group.get(c)
         if due is None:
             continue
-        need = required.get(c)
-        cash_free = cash_spare if need is None else cash_spare - need
-        free = le[c] + due + minimum(debt_spare, cash_free)
+        if same:
+            free = le[c] + due + debt_spare
+        else:
+            need = required.get(c)
+            cash_free = cash_spare if need is None else cash_spare - need
+            free = le[c] + due + minimum(debt_spare, cash_free)
         paid = minimum(due, maximum(0, free))
         charges[c] = due - paid
         debt_spare = debt_spare + charges[c]
-        cash_spare = cash_spare + charges[c]
+        cash_spare = debt_spare if same else cash_spare + charges[c]
+        debt_open = cash_open = True
     return charges
 
 

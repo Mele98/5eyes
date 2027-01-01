@@ -480,6 +480,66 @@ def test_solver_entry_point_equals_the_per_path_form():
     assert hits > 20
 
 
+def test_solver_runtime_shortcuts_are_bit_identical_to_the_per_path_product_rule():
+    """zielwk2 Phase B (Laufzeit): die Abkuerzungen in ``rank_charges_on_paths``
+    (nur aktive Pfade, Beginn an der ersten negativen Faelligkeit, ueberall
+    bezahlter hoeherer Rang = keine Spalte, Marktfaktor nur der aktiven Pfade)
+    und im Blatt (Bar-Pfad = Schuld-Pfad ohne Reservierung) aendern KEIN Bit:
+    viele Pfade je Fall gegen ``rank_group_charges`` je Pfad in Python-Gleitkomma."""
+    np = pytest.importorskip("numpy")
+    from types import SimpleNamespace
+
+    from services.optimizer.priority_scope import rank_charges_on_paths
+
+    rng = random.Random(20270101)
+    charged = same_mode = 0
+    for _ in range(25):
+        _start, _growth, _flow, groups = _case(rng, foreign=True)
+        horizon = max(max(by_column) for by_column in groups.values())
+        liabilities = [SimpleNamespace(target_kind="cashflow_in_year", rank=rank,
+                                       liability_path_rappen=tuple(by_column.get(t + 1, 0) for t in range(horizon)))
+                       for rank, by_column in groups.items()]
+        n_paths = 24
+        growth = np.ones((horizon + 1, n_paths))
+        growth[1:] = np.array([[rng.randint(60, 140) / 100 for _ in range(n_paths)] for _ in range(horizon)])
+        unpaid_vec: dict = {}
+        unpaid_path = [dict() for _ in range(n_paths)]
+        for rank in sorted(groups):
+            due_le: dict = {}
+            for other, by_column in groups.items():
+                if other <= rank:
+                    for c, v in by_column.items():
+                        due_le[c] = due_le.get(c, 0) + v
+            le = np.empty((n_paths, horizon + 1))
+            for k in range(n_paths):
+                flow = [0.0] + [float(rng.choice((0, 0, 20_000, -30_000))) for _ in range(horizon)]
+                path = [float(rng.randint(0, 150) * 1_000)]
+                for c in range(1, horizon + 1):
+                    prev = path[-1]
+                    path.append((prev * growth[c, k] if prev > 0 else prev) + flow[c] - due_le.get(c, 0))
+                le[k] = path
+            vector = rank_charges_on_paths(le, rank, liabilities, growth_for_paths=lambda active: growth[:, active],
+                                           higher_unpaid=unpaid_vec)
+            higher = {}
+            for other, by_column in groups.items():
+                if other < rank:
+                    for c, v in by_column.items():
+                        higher[c] = higher.get(c, 0) + v
+            same_mode += int(not any(c > min(groups[rank]) for c in higher))
+            for k in range(n_paths):
+                expected = rank_group_charges(
+                    [float(v) for v in le[k]], groups[rank], higher,
+                    {c: float(v) for c, v in unpaid_path[k].items()}, growth=[float(g) for g in growth[:, k]])
+                for c, value in expected.items():
+                    assert float(vector[c][k]) == value, (rank, c, k)
+                    charged += int(value > 0)
+            for c, v in vector.items():
+                unpaid_vec[c] = unpaid_vec[c] + v if c in unpaid_vec else v
+                for k in range(n_paths):
+                    unpaid_path[k][c] = unpaid_path[k].get(c, 0.0) + float(v[k])
+    assert charged > 100 and same_mode > 10
+
+
 def test_solver_publication_reserves_the_later_higher_rank_payment():
     """Solver-Kanal (publish_goal_achievability auf PriorityScopeWealth), Hand:
     Start 100, 0 % Rendite. Rang 1 faellig 80 im Jahr 3, Rang 2 faellig 50 im
