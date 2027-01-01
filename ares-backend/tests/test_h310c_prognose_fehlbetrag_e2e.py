@@ -167,9 +167,23 @@ def test_reserve_account_pays_the_same_year_one_fee_as_the_cost_disclosure(sessi
     calls = []
     original = mc._deduct_annual_fee
 
+    def _first_year(paid_out) -> bool:
+        # Hauptpfade sammeln die Jahresbetraege in EINER Liste (Laenge 1 =
+        # erstes Jahr); Scope-Pfade (``_scope_year_step``) erhalten je Jahr eine
+        # neue Liste -- dort bestimmt das Jahr der Simulationsschleife. Ein
+        # spaeteres Jahr eines Scope-Pfads (Vermoegen nach dem Abfluss) kann
+        # zufaellig denselben Betrag wie die alte Jahr-1-Basis ergeben.
+        import sys
+
+        caller = sys._getframe(2)
+        if caller.f_code.co_name != "_scope_year_step":
+            return len(paid_out) == 1
+        loop = caller.f_back
+        return loop is not None and loop.f_locals.get("year_index") == 1
+
     def spy(values, start, rate, carried=None, year_index=0, paid_out=None):
         result = original(values, start, rate, carried, year_index, paid_out)
-        if rate and paid_out is not None and len(paid_out) == 1:  # erstes Jahr eines Pfads
+        if rate and paid_out is not None and len(paid_out) == 1 and _first_year(paid_out):  # erstes Jahr eines Pfads
             calls.append(paid_out[0])
         return result
 
