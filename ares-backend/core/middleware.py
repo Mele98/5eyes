@@ -623,8 +623,25 @@ def _note_request_write(conn, _cursor, statement, _parameters, _context, _execut
     if ledger is None:
         return
     info = _ledger_info(conn)
-    if info is not None and not str(statement).lstrip().upper().startswith(_READ_ONLY_PREFIXES):
+    if info is None:
+        return
+    verb = str(statement).lstrip().upper()
+    if not verb.startswith(_READ_ONLY_PREFIXES):
         info[_PENDING_WRITE_KEY] = ledger
+    elif verb.startswith("RELEASE") and _sqlite_release_committed(conn):
+        # A1205b B3: pysqlite (Legacy-Modus) setzt vor SAVEPOINT kein BEGIN ab;
+        # das RELEASE des aeussersten SAVEPOINT schreibt dann fest, ohne dass
+        # ein Commit-Ereignis kommt. Gezaehlt wird NACH der Ausfuehrung: das
+        # Ereignis ``release_savepoint`` feuert vor dem RELEASE (gemessen:
+        # ``in_transaction`` dort noch wahr) und sah den Abschluss nie.
+        _count_pending_write(conn)
+
+
+def _sqlite_release_committed(conn) -> bool:
+    if conn.dialect.name != "sqlite":
+        return False
+    raw = getattr(conn.connection, "dbapi_connection", None)
+    return raw is not None and getattr(raw, "in_transaction", True) is False
 
 
 def _count_pending_write(conn) -> None:
@@ -636,6 +653,8 @@ def _count_pending_write(conn) -> None:
 
 @event.listens_for(Engine, "commit")
 def _note_request_commit(conn) -> None:
+    # Bewusst VOR dem DBAPI-Commit gezaehlt: scheitert der Commit selbst, ist
+    # offen, ob er wirkte -- dann gilt OUTCOME_OPEN (nie «nicht gespeichert»).
     _count_pending_write(conn)
 
 
@@ -644,17 +663,6 @@ def _note_request_rollback(conn) -> None:
     info = _ledger_info(conn)
     if info is not None:
         info.pop(_PENDING_WRITE_KEY, None)
-
-
-@event.listens_for(Engine, "release_savepoint")
-def _note_request_release_savepoint(conn, _name, _context) -> None:
-    # pysqlite (Legacy-Modus) beginnt ohne BEGIN; das RELEASE des aeussersten
-    # SAVEPOINT schliesst dann ab, ohne dass ein Commit-Ereignis kommt.
-    if conn.dialect.name != "sqlite":
-        return
-    raw = getattr(conn.connection, "dbapi_connection", None)
-    if raw is not None and not getattr(raw, "in_transaction", True):
-        _count_pending_write(conn)
 
 
 def is_db_lock_contention(exc: BaseException) -> bool:

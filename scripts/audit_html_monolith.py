@@ -160,6 +160,7 @@ STANDALONE_FRONTEND_MODULES: dict[str, str] = {
     "fund-universe-admin.js": "K-46 Fondsuniversum: Freigabe-Dialog, Deaktivieren/Aktivieren, test_k46_fund_approve_deactivate.py",
     "local-time.js": "P2-7 Ortszeit Europe/Zurich fuer Zeitpunkte, test_p2_7_protocol_local_time.py",
     "user-messages.js": "P2-10 deutsche Fehlermeldungen statt Codes, test_p2_10_no_technical_codes.py",
+    "review-refresh-notice.js": "A1205b B6 Systempruefung nicht uebernommen: Hinweis und Aktion im Review-Tab, test_r5_sqlock_a1205b_inputs.py",
     "backtest-view.js": "H-306 Backtest-Darstellung (Indexbasis, Waehrung, Kostenbasis), test_h306_bt08_index_basis.py",
     "side-fees.js": "H-316 VV-Gebuehr je Vergleichsseite (Depotcheck, Backtest, Prognose), test_h316_side_fees_frontend.py",
     "depot-check-kennzahlen.js": "H-314 W4-5/W4-6 Tracking Error und Bonitaet im Depot-Check, test_w4_56_depot_check_channels.py",

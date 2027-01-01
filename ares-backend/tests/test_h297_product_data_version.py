@@ -18,6 +18,7 @@ der Produktdaten liegt AM Produkt und seiner wesentlichen Version.
 Alle Namen und Werte sind fiktive Testwerte.
 """
 from __future__ import annotations
+from tests.alembic_head import ALEMBIC_HEAD
 
 import base64
 import hashlib
@@ -170,7 +171,7 @@ def test_migration_adds_the_version_and_refuses_a_downgrade_with_an_open_version
     from tests.h10_support import alembic_cfg
 
     script = ScriptDirectory.from_config(alembic_cfg("sqlite://"))
-    assert script.get_heads() == ["d9e4b7a2c6f1"]  # R5 sqlock Trigger-Generation hinter int4d: D1-6 NAV-Historie hinter fee6d Lauf-Gebuehrenherkunft hinter w41b Beobachtungsstatus hinter D1-12 Handelskalender je Jahresrendite hinter H-328 Tageskurs-Herkunft hinter H-314 W4-1 Produkt-Beta hinter W4-4 Planungsstandard Lebensdauer hinter H-316 Seitengebuehren hinter R-00d Fehlbetrags-Snapshot hinter H-297
+    assert script.get_heads() == [ALEMBIC_HEAD]  # Kopf und Kette: tests/alembic_head.py
     previous = script.get_revision("d7a1c4e9b2f6").down_revision
     path = tmp_path / "h297.db"
     cfg = alembic_cfg(f"sqlite:///{path}")

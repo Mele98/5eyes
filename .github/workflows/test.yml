@@ -967,6 +967,15 @@ jobs:
         # Kontext ohne sichtbare Zeile. -v -rA belegt den Lauf (kein Skip).
         run: python -m pytest tests/test_postgres_r5_sqlock_two_firms_pool_live.py -v -rA
 
+      - name: Postgres Systempruefung sperrt die Trigger-Zeilen (A1205b B2)
+        working-directory: ares-backend
+        env:
+          POSTGRES_TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/ares_rls
+        # Zwei Verbindungen: der Berater haelt die Zeilensperre («Intervall aendern»),
+        # die Schreibphase wartet nachweislich (pg_stat_activity = Lock) und verwirft
+        # danach den veralteten Plan. Kein verlorenes Update. -v -rA belegt den Lauf.
+        run: python -m pytest tests/test_postgres_r5_sqlock_a1205b_trigger_lock_live.py -v -rA
+
       - name: Pool-Timeout ohne zweites Warten beim Aufraeumen (E4-6)
         working-directory: ares-backend
         env:
@@ -1560,6 +1569,15 @@ jobs:
           ARES_REQUIRE_PLAYWRIGHT: "1"
         run: |
           python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/h292-badge             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_h292_phase0_badge_ui.py -p no:xdist -rs --tb=short
+
+      # A1205b B6: 409 der Systempruefung im Review-Tab sichtbar (Satz des
+      # Servers, Knopf «Pruefung erneut starten»). Playwright Pflicht.
+      - name: Systempruefung nicht uebernommen sichtbar (A1205b B6, Playwright Pflicht)
+        working-directory: ares-backend
+        env:
+          ARES_REQUIRE_PLAYWRIGHT: "1"
+        run: |
+          python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/a1205b-notice             --startup-timeout 300 --test-timeout 300 --teardown-timeout 120 --session-timeout 120             --exit-timeout 60 --grace 10 --             python -m pytest tests/test_livetest_a1205b_review_refresh_notice_ui.py -p no:xdist -rs --tb=short
 
       # H-299 P2: Cashflow-Startdatum (Vorbelegung, "läuft bereits", einmalig
       # nicht in der Vergangenheit). Playwright Pflicht.

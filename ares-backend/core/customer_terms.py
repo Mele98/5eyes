@@ -3354,3 +3354,5 @@ SYSTEM_REVIEW_INPUTS_CHANGED_TEXT = (
     "Die Systemprüfung wurde nicht übernommen, weil sich die Mandatsdaten während der "
     "Berechnung mehrfach geändert haben. Bitte die Prüfung erneut starten."
 )
+# A1205b B6: Aktion zum 409 (Knopf im Review-Tab, Wortlaut wie im Satz oben).
+SYSTEM_REVIEW_RETRY_ACTION_TEXT = "Prüfung erneut starten"

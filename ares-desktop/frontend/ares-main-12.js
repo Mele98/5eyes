@@ -15497,15 +15497,13 @@ function renderDemoReviewUI(){
 }
 async function refreshReviewUI(mid){
   if(!mid||isDemoMandateId(mid)){
-    renderDemoReviewUI();
+    renderDemoReviewUI();AresReviewRefreshNotice.show(null);
     normalizeVisibleMojibake(document.getElementById('page-rv')||document.body);
     return;
   }
   try{
-    await API.fetch('/mandates/'+mid+'/triggers/system-refresh',{method:'POST'}).catch(function(e){
-      console.warn('refreshSystemReviewTriggers:',e);
-      return null;
-    });
+    var refreshNotice=await AresReviewRefreshNotice.run(function(){return API.fetch('/mandates/'+mid+'/triggers/system-refresh',{method:'POST'});});
+    if(refreshNotice)console.warn('refreshSystemReviewTriggers:',refreshNotice.code||refreshNotice.status);
     var results=await Promise.allSettled([
       API.get('/mandates/'+mid+'/triggers'),
       API.get('/mandates/'+mid+'/advisory-log'),
@@ -15537,6 +15535,7 @@ async function refreshReviewUI(mid){
       recommendation:results[6].status==='fulfilled'?results[6].value:null
     };
     renderReviewState(currentReviewState);
+    AresReviewRefreshNotice.show(refreshNotice,function(){refreshReviewUI(mid);});
     normalizeVisibleMojibake(document.getElementById('page-rv')||document.body);
   }catch(e){
     console.warn('refreshReviewUI:',e);

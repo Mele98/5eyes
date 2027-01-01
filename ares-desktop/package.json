@@ -126,6 +126,7 @@
       "frontend/depot-check-kennzahlen.js",
       "frontend/local-time.js",
       "frontend/user-messages.js",
+      "frontend/review-refresh-notice.js",
       "frontend/presentation-rounding.js",
       "frontend/vendor/**/*",
       "frontend/reporting/dist/**/*",

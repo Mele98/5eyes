@@ -1,17 +1,14 @@
 import calendar
-import hashlib
-import json
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 
-from sqlalchemy import and_, select, text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from database import new_uuid
 from models.allocation import TargetAllocation
 from models.mandates import Mandate
 from models.profiling import RiskAssessment, current_investment_preference
-from models.wealth import Cashflow, Goal, WealthPosition
 from core import sustainability_preference as _sustainability
 from core.band_rule import BAND_ABOVE, BAND_BELOW, band_status
 from core.goal_metric_contract import goal_status_display
@@ -35,6 +32,12 @@ from services.portfolio_engine import (
     ensure_runtime_reference_data,
 )
 from jurisdictions.resolve import resolve_pack
+# A1205b: Pruefwert und typisierter 409 aus einer Quelle (Re-Export fuer Aufrufer).
+from services.system_review_inputs import (  # noqa: F401 - SystemReviewInputsChanged: Re-Export
+    SystemReviewInputsChanged,
+    active_wealth_positions,
+    system_review_input_version,
+)
 
 
 SYSTEM_TRIGGER_REVIEW = "Jahres-Review (System)"
@@ -90,14 +93,9 @@ def _build_current_drift_buckets(
     allocation: TargetAllocation,
 ) -> list[dict]:
     """Build live bucket weights without recalculating strategy analytics."""
-    from models.wealth import WealthPosition
     from services.currency.fx_rates import FXRateSource
 
-    positions = db.query(WealthPosition).filter(
-        WealthPosition.client_id == mandate.client_id,
-        WealthPosition.deleted_at.is_(None),
-        WealthPosition.is_active == 1,
-    ).all()
+    positions = active_wealth_positions(db, mandate.client_id)
     _validate_active_wealth_position_semantics(positions)
     advisory_positions = [
         position
@@ -294,55 +292,28 @@ def _strategy_inputs_outdated(allocation, assessment, policy) -> bool:
     )
 
 
-class SystemReviewInputsChanged(RuntimeError):
-    """C-H372-03 (Codex H-372): Zwischen Berechnung und Schreibphase hat sich
-    die fachliche Eingangsversion (Mandat, Allokation, Risikoprofil, Ziele,
-    Review-Anker, Vermoegen, Cashflows, Empfehlungslaeufe) oder die Generation
-    eines System-Triggers geaendert -- einschliesslich der ersten Anlage durch
-    einen anderen Vorgang. Die Pruefung ist veraltet: nichts wird geschrieben
-    oder aufgeloest; der Aufrufer verwirft sie und fordert eine neue an."""
-
-
 @dataclass(frozen=True)
 class SystemReviewInputVersion:
-    """C-H372-03: Stand vor der Berechnung. ``input_version`` ist ein
-    Inhalts-Pruefwert ueber alle Zeilen der Eingaben (kein Zeitstempel-
-    Vergleich: gleiche Uhrzeiten und geaenderte Ziele ohne zweiten Refresh
-    werden erkannt). ``trigger_generations`` listet jeden System-Trigger des
-    Mandats mit Generation und Loeschstand; ein fehlender Trigger, den ein
-    anderer Vorgang inzwischen angelegt hat, ist eine Abweichung."""
+    """C-H372-03: Stand vor der Berechnung. ``input_version`` ist der
+    Inhalts-Pruefwert ueber ALLE Eingaben der Rechenphase (A1205b B1:
+    ``services/system_review_inputs.py``, Katalog der Beratungs-Frische plus
+    begruendete Zusatzquellen; kein Zeitstempel-Vergleich). ``today`` ist
+    der Stichtag der Rechnung (ein Tageswechsel macht sie veraltet).
+    ``trigger_generations`` listet jeden System-Trigger des Mandats mit
+    Generation und Loeschstand; ein fehlender Trigger, den ein anderer Vorgang
+    inzwischen angelegt hat, ist eine Abweichung."""
 
     input_version: str
     trigger_generations: tuple
-
-
-def _system_review_input_sources(mandate: Mandate):
-    advisory = AdvisoryLog.__table__
-    return (
-        (Mandate.__table__, Mandate.__table__.c.id == mandate.id),
-        (TargetAllocation.__table__, TargetAllocation.__table__.c.mandate_id == mandate.id),
-        (RiskAssessment.__table__, RiskAssessment.__table__.c.mandate_id == mandate.id),
-        (Goal.__table__, Goal.__table__.c.mandate_id == mandate.id),
-        (advisory, and_(advisory.c.mandate_id == mandate.id,
-                        advisory.c.entry_type.in_(ANNUAL_REVIEW_ANCHOR_ENTRY_TYPES))),
-        (WealthPosition.__table__, WealthPosition.__table__.c.client_id == mandate.client_id),
-        (Cashflow.__table__, Cashflow.__table__.c.client_id == mandate.client_id),
-        (RecommendationRun.__table__, RecommendationRun.__table__.c.mandate_id == mandate.id),
-    )
+    today: str = ""
 
 
 def capture_system_review_inputs(db: Session, mandate: Mandate) -> SystemReviewInputVersion:
-    """C-H372-03: fachliche Eingangsversion und Trigger-Generationen lesen.
+    """C-H372-03: Eingangsversion, Stichtag und Trigger-Generationen lesen.
 
     Direkt aus der Datenbank (Core-Abfragen, nicht aus dem Identity-Map der
     Session: ``expire_on_commit=False`` haelt sonst alte Objekte). Ueber alle
     Zeilen inkl. geloeschter, damit auch Loeschen und Wiederherstellen zaehlen."""
-    digest = hashlib.sha256()
-    for table, where in _system_review_input_sources(mandate):
-        rows = db.execute(select(table).where(where).order_by(table.c.id)).all()
-        digest.update(json.dumps(
-            [table.name, [list(row) for row in rows]], default=str, ensure_ascii=True,
-        ).encode("ascii"))
     triggers = ReviewTrigger.__table__
     generations = tuple(
         tuple(row) for row in db.execute(
@@ -352,7 +323,10 @@ def capture_system_review_inputs(db: Session, mandate: Mandate) -> SystemReviewI
             .order_by(triggers.c.id)
         ).all()
     )
-    return SystemReviewInputVersion(input_version=digest.hexdigest(), trigger_generations=generations)
+    return SystemReviewInputVersion(
+        input_version=system_review_input_version(db, mandate), trigger_generations=generations,
+        today=_today(),
+    )
 
 
 def _lock_system_review_write(db: Session, mandate: Mandate) -> None:
@@ -360,15 +334,28 @@ def _lock_system_review_write(db: Session, mandate: Mandate) -> None:
 
     SQLite: ein leeres UPDATE beginnt die Schreibtransaktion und nimmt die
     Schreibsperre (wartet ``busy_timeout``); danach kann kein anderer Vorgang
-    abschliessen, die folgenden Lesungen sehen den neuesten Stand. PostgreSQL:
-    Zeilensperre auf das Mandat (``FOR UPDATE``) -- zwei Schreibphasen
-    desselben Mandats laufen nacheinander. Die Berechnung selbst laeuft nie
-    unter dieser Sperre."""
+    abschliessen, die folgenden Lesungen sehen den neuesten Stand.
+
+    PostgreSQL: Zeilensperre auf das Mandat (``FOR UPDATE``: zwei
+    Schreibphasen desselben Mandats laufen nacheinander; Kind-INSERTs mit
+    Mandats-FK warten) UND auf jeden Trigger des Mandats (A1205b B2). «Intervall
+    aendern» und «Erledigen» sperren nur die Trigger-Zeile; ohne diese Sperre
+    las der Vergleich die alte Generation, und das spaetere UPDATE ueberschrieb
+    den inzwischen festgeschriebenen Stand (verlorenes Update). Mit der Sperre
+    wartet der Vergleich auf deren Commit und sieht die neue Generation.
+    Gewaehlt statt ``version_id_col``: die Generation wird von Massen-UPDATEs
+    und vom ORM-Ereignis gesetzt; ein Mapper-Versionszaehler wuerde jeden
+    Schreiber (Resolve, Intervall, Soft-Delete) auf ``StaleDataError`` umstellen.
+    Reihenfolge immer Mandat -> Trigger (keine Verklemmung zweier Pruefungen).
+    Die Berechnung selbst laeuft nie unter dieser Sperre."""
     if db.get_bind().dialect.name == "sqlite":
         db.execute(text("UPDATE review_triggers SET generation = generation WHERE 1 = 0"))
         return
     mandates = Mandate.__table__
     db.execute(select(mandates.c.id).where(mandates.c.id == mandate.id).with_for_update())
+    triggers = ReviewTrigger.__table__
+    db.execute(select(triggers.c.id).where(triggers.c.mandate_id == mandate.id)
+               .order_by(triggers.c.id).with_for_update())
 
 
 @dataclass
@@ -610,7 +597,8 @@ def apply_system_review_refresh(
     Abweichung wird nichts geschrieben und nichts aufgeloest
     (``SystemReviewInputsChanged``)."""
     _lock_system_review_write(db, mandate)
-    if plan.inputs is None or capture_system_review_inputs(db, mandate) != plan.inputs:
+    if plan.inputs is None or plan.inputs.today != plan.today \
+            or capture_system_review_inputs(db, mandate) != plan.inputs:
         raise SystemReviewInputsChanged(
             f"Mandat {mandate.id}: Eingaben oder System-Trigger seit der Berechnung geaendert."
         )

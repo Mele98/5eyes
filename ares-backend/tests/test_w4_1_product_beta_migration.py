@@ -1,5 +1,6 @@
 """H-314 W4-1: Migration b4d8e2f6a1c3 (Up/Down/Up) und gleiche Spalten in Laufzeitpatch und Modell."""
 from __future__ import annotations
+from tests.alembic_head import ALEMBIC_HEAD
 
 import sqlite3
 import sys
@@ -26,7 +27,7 @@ def test_upgrade_downgrade_upgrade(tmp_path):
     script = ScriptDirectory.from_config(alembic_cfg("sqlite://"))
     # int4c: Kopf ist D1-12 (#1178/#1179, d3b9f6a1c8e7) hinter H-328 (#1177,
     # c4d8e2a6f9b1), dieses direkt hinter W4-1.
-    assert script.get_heads() == ["d9e4b7a2c6f1"]  # R5 sqlock Trigger-Generation hinter int4d: D1-6 NAV-Historie hinter fee6d Lauf-Gebuehrenherkunft hinter w41b hinter D1-12
+    assert script.get_heads() == [ALEMBIC_HEAD]  # Kopf und Kette: tests/alembic_head.py
     assert script.get_revision("d3b9f6a1c8e7").down_revision == "c4d8e2a6f9b1"
     assert script.get_revision("c4d8e2a6f9b1").down_revision == "b4d8e2f6a1c3"
     # int4b: W4-1 haengt hinter W4-4 (#1173, b7d4e2a9c615), im PR an a9e4c2f7b316.

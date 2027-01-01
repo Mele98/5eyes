@@ -23,7 +23,6 @@ from core.product_beta import format_equity_beta
 from core.fee_agreement import RUN_FEE_SOURCE_POLICY, agreement_record_sha256, run_fee_origin_evidence  # fee6d
 from core import sustainability_preference
 from core.reason_codes import DomainError, ReasonCode
-from core.customer_terms import SYSTEM_REVIEW_INPUTS_CHANGED_TEXT
 from models.mandates import Mandate
 from models.review import (
     ReviewTrigger, AdvisoryLog, ContractDocument,
@@ -1282,11 +1281,7 @@ def refresh_system_triggers(
             continue
         db.commit()
         return triggers
-    raise DomainError(
-        ReasonCode.SYSTEM_REVIEW_INPUTS_CHANGED,
-        SYSTEM_REVIEW_INPUTS_CHANGED_TEXT,
-        http_status=409,
-    )
+    raise SystemReviewInputsChanged(f"Mandat {mandate.id}: nach {SYSTEM_REVIEW_REFRESH_ATTEMPTS} Runden veraltet.")
 
 
 @router.put("/mandates/{mandate_id}/triggers/{trigger_id}/resolve",
@@ -1373,6 +1368,10 @@ def resolve_trigger(
             ReviewTrigger.id == trigger_id,
             ReviewTrigger.mandate_id == mandate_id,
             ReviewTrigger.status == previous_status,
+            # A1205b B2: auch an die gelesene Generation gebunden -- hat eine
+            # Systempruefung den Trigger inzwischen geschrieben, gilt der oben
+            # gepruefte Stand nicht mehr (kein verlorenes Update).
+            ReviewTrigger.generation == trigger.generation,
         )
         .values(
             status=new_status,
@@ -1395,7 +1394,7 @@ def resolve_trigger(
         raise HTTPException(
             status_code=409,
             detail=(
-                "Trigger wurde inzwischen von einem anderen Vorgang aufgelöst -- "
+                "Trigger wurde inzwischen von einem anderen Vorgang geändert oder aufgelöst -- "
                 "bitte neu laden."
             ),
         )
