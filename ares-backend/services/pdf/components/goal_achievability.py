@@ -27,6 +27,7 @@ from reportlab.platypus import Paragraph, Table, TableStyle
 from core.goal_metric_contract import GOAL_STATUS_LEGACY, goal_status_display, goal_status_fields
 from services.pdf.components.header import _esc
 from core.presentation_rounding import format_probability
+from core.customer_terms import goal_type_label  # mcq3 (P3)
 from services.pdf.styles import (
     HeadKeepingTable,  # H-325 N2
     COLOR_BORDER,
@@ -86,22 +87,7 @@ def make_limiting_factor_line(limiting_factor: str | None) -> Paragraph:
 # core/goal_metric_contract.GOAL_STATUS_DISPLAY (M-3; ohne M-3 "nicht bewertbar").
 # Die frueheren eigenen Tabellen (_STATUS_DISPLAY, _AMPEL_STATUS_COLORS) sind entfallen.
 
-# Ziel-Typ-Anzeige (technische Goal-Type-Werte -> Berater-Sprache).
-# Synchron zu services/optimizer/goal_liabilities.py _GOAL_TYPE_NORMS.
-_GOAL_TYPE_LABELS: dict[str, str] = {
-    "Renditeziel": "Renditeziel",
-    "Vermoegensziel": "Vermögensziel",
-    "Einmalige_Ausgabe": "Einmalige Ausgabe",
-    "Wiederkehrende_Ausgabe": "Wiederkehrende Ausgabe",
-    "Pensionsausgabe": "Pensionsausgabe",
-    "Maximierung": "Maximierung",
-    # Falls Achievability direkt das target_kind enthält (selten):
-    "wealth_at_t": "Vermögensziel",
-    "cashflow_in_year": "Cashflow-Ziel",
-    "outflow_stream": "Cashflow-Strom",
-    "return_rate": "Renditeziel",
-    "maximize": "Maximierung",
-}
+# Ziel-Typ-Anzeige: eine Quelle core.customer_terms.goal_type_label (mcq3, P3).
 
 # Hardness-Anzeige (Wir normalisieren Aliase auf 'hart'/'primär'/'opportunistisch').
 _HARDNESS_DISPLAY: dict[str, str] = {
@@ -287,8 +273,7 @@ def make_goal_achievability_table(achievability: Iterable[Mapping]) -> Table:
             label = str(goal.get("label") or goal.get("goal_id") or "—")
             # Akzeptiere sowohl goal_type (Berater-Sprache) als auch target_kind
             # (Optimizer-interner Wert).
-            typ_raw = str(goal.get("goal_type") or goal.get("target_kind") or "—")
-            typ = _GOAL_TYPE_LABELS.get(typ_raw, typ_raw)
+            typ = goal_type_label(goal.get("goal_type"), goal.get("target_kind"))
             hardness = _norm_hardness(goal.get("hardness"))
             # Sprint C1 (2026-06-07): Ampel-Balken statt nur Prozent-Text.
             # Visuelle Schnellerfassung (Referenz-UX-Restoration).

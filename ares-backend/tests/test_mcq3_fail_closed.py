@@ -358,6 +358,19 @@ def test_goal_without_amount_shows_no_shortfall_in_either_column():
     for source, optimizer in (("simulation", None), ("reevaluation", {"shortfall_p25_rappen": 7_000_000})):
         out = _shortfall_of_probability_source(row, {"shortfall_reference_rappen": 1}, source, optimizer)
         assert out["shortfall_p25_rappen"] is None and out["shortfall_not_evaluated_reason"] == "no_amount_target"
+        assert out["pessimistic_shortfall_rappen"] is None  # kein CHF-Rohwert (IST zeigte CHF 540'000)
+
+
+def test_app_response_keeps_the_no_amount_reason():
+    """B9 (zielwk2): die App-Antwort verwarf ``shortfall_not_evaluated_reason``
+    (pydantic) -- die IST-Spalte zeigte beim Renditeziel einen CHF-Betrag."""
+    from schemas.allocation import GoalAnalysisResponse
+
+    row = {"goal_id": "r", "label": "Mindestrendite", "goal_type": "Renditeziel", "goal_scope": "Beratungsvermögen",
+           "rank": 1, "weight_bps": 0, "target_amount_rappen": 0, "status": "erreichbar",
+           "shortfall_not_evaluated_reason": "no_amount_target", "pessimistic_shortfall_rappen": None}
+    dumped = GoalAnalysisResponse(**row).model_dump()
+    assert dumped["shortfall_not_evaluated_reason"] == "no_amount_target" and dumped["pessimistic_shortfall_rappen"] is None
 
 
 @NODE
@@ -419,3 +432,22 @@ def test_fan_goal_pills_never_overlap():
         for b in boxes[i + 1:]:
             x_overlap = a[0] < b[1] and b[0] < a[1]
             assert not x_overlap or abs(a[2] - b[2]) >= 16, (a, b)
+
+
+# --------------------------------------------------------------- P3: eine Etikettenquelle Zieltyp
+
+def test_goal_type_label_has_one_source_for_report_and_strategy():
+    """P3 (zielwk2): Strategie S. 18 zeigte «Cashflow-Ziel/Cashflow-Strom» (aus
+    target_kind), der Bericht «Einmalige Ausgabe»/«Pensionsausgabe»."""
+    import services.pdf.components.goal_achievability as ga
+    from core.customer_terms import goal_type_label
+
+    assert goal_type_label("Einmalige_Ausgabe", "cashflow_in_year") == "Einmalige Ausgabe"
+    assert goal_type_label("Pensionsausgabe", "outflow_stream") == "Pensionsausgabe"
+    assert goal_type_label(None, "cashflow_in_year") == "Einmalige Ausgabe"
+    assert not hasattr(ga, "_GOAL_TYPE_LABELS")
+    row = {"goal_id": "p", "label": "Pension", "goal_type": "Pensionsausgabe", "target_kind": "outflow_stream",
+           "evaluation_scope": "priority_funded", "probability": 0.8, "status": "knapp", "hardness": "primär"}
+    cells = json.dumps([str(getattr(c, "text", c)) for r in ga.make_goal_achievability_table([row])._cellvalues
+                        for c in r], ensure_ascii=False)
+    assert "Pensionsausgabe" in cells and "Cashflow-Strom" not in cells

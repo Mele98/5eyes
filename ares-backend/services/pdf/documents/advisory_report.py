@@ -17,6 +17,7 @@ Risikoprofil, Building Blocks, Weiteres Vorgehen) folgen in U-P26 PR B-F.
 from __future__ import annotations
 
 from core.customer_terms import (
+    goal_type_label,
     longevity_horizon_lines,
     STRESS_RECOVERY_SHORT_LABEL,
     HYPO_NOTE_CONTINUED,
@@ -1901,8 +1902,7 @@ def _goals_table(
         hardness_texts.append(_safe_string(g.get("hardness")) or "—")
         texts.append([
             _safe_string(g.get("label")),
-            # Technischer Typ-Schluessel ohne Unterstrich (Einmalige_Ausgabe).
-            _safe_string(g.get("goal_type")).replace("_", " "),
+            goal_type_label(g.get("goal_type")),  # mcq3 (P3): eine Etikettenquelle (customer_terms)
             _format_swiss_date(_safe_string(g.get("target_date"))) or "—",
             # H-311 WM-17: Betrag ungebrochen, «real» darf umbrechen (die
             # Spaltenbreite bleibt die des Betrags).

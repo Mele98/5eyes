@@ -886,7 +886,9 @@ def _shortfall_of_probability_source(row: dict, summary: dict | None, source: st
     ohne Betrag (Renditeziel, Maximierung) in JEDER Spalte (SOLL und IST) «entfällt»,
     nie ein Simulationsbetrag neben «entfällt»."""
     if source is not None and str(row.get("goal_type") or "") in GOAL_SHORTFALL_NO_AMOUNT_TYPES:
+        # Kein CHF-Fehlbetrag: auch der Simulations-Rohwert (pessimistic_shortfall_rappen) entfaellt.
         return {"shortfall_p25_rappen": None, "shortfall_reference_rappen": None, "shortfall_source": source,
+                "pessimistic_shortfall_rappen": None,
                 "shortfall_not_evaluated_reason": GOAL_SHORTFALL_NO_AMOUNT_REASON, "shortfall_p25_display_step_rappen": None}
     if source in (SUCCESS_SOURCE_OPTIMIZER, SUCCESS_SOURCE_REEVALUATION) and optimizer_shortfall is not None:
         # mcq2 (A1): nachbewertete Zeile = Fehlbetrag derselben Simulation (Zeile schon ueberlagert).

@@ -3432,3 +3432,32 @@ NAV_GAP_UNITS = {"daily": ("Bewertungstag", "Bewertungstage"), "weekly": ("Woche
                  "monthly": ("Monat", "Monate"), "quarterly": ("Quartal", "Quartale")}
 NAV_MODE_LABELS = {"create": "neue Reihe", "extend": "verlängern", "replace": "ersetzen",
                    "unchanged": "unverändert"}
+
+
+# mcq3 (P3, zielwk2): EINE Etikettenquelle fuer den Zieltyp in Bericht und
+# Anlagestrategie (vorher Bericht «Einmalige Ausgabe», Strategie «Cashflow-Ziel»
+# aus target_kind). Technischer goal_type -> Kundenwort; der Optimizer-Wert
+# target_kind nur als Rueckfall (ohne goal_type), im selben Wortschatz.
+GOAL_TYPE_LABELS = {
+    "Renditeziel": "Renditeziel",
+    "Vermoegensziel": "Vermögensziel",
+    "Vermögensziel": "Vermögensziel",
+    "Einmalige_Ausgabe": "Einmalige Ausgabe",
+    "Wiederkehrende_Ausgabe": "Wiederkehrende Ausgabe",
+    "Pensionsausgabe": "Pensionsausgabe",
+    "Maximierung": "Maximierung",
+    "wealth_at_t": "Vermögensziel",
+    "cashflow_in_year": "Einmalige Ausgabe",
+    "outflow_stream": "Wiederkehrende Ausgabe",
+    "return_rate": "Renditeziel",
+    "maximize": "Maximierung",
+}
+
+
+def goal_type_label(goal_type=None, target_kind=None) -> str:
+    """Kundenwort des Zieltyps (GOAL_TYPE_LABELS); unbekannt: Schluessel ohne
+    Unterstrich, leer: «—»."""
+    raw = str(goal_type or target_kind or "").strip()
+    if not raw:
+        return "—"
+    return GOAL_TYPE_LABELS.get(raw, raw.replace("_", " "))
