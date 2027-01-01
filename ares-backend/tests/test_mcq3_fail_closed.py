@@ -397,3 +397,25 @@ def test_negative_end_wealth_is_the_funding_gap_not_a_minus_amount():
     assert end_value_text(-80_333_600, fmt) == "Finanzierungslücke CHF 803'336"
     assert end_value_text(80_333_600, fmt) == "CHF 803'336"
     assert end_value_text(None, lambda r: "—") == "—"
+
+
+# --------------------------------------------------------------- B10: Faecher-Pillen
+
+@NODE
+def test_fan_goal_pills_never_overlap():
+    """B10 (G5-Bild Fundament): «Eigenmittel Ferienhaus 2028» und «Einkommensbrücke
+    Pension» lagen nahe null uebereinander (Pillen ohne Kollisionspruefung). Echte
+    Monolith-Funktion aaDrawFanAnnotations mit aufzeichnendem Canvas."""
+    from tests.test_monolith_fan_annotations_contract import _app
+
+    goals = ("[{index:2,valueK:100,label:'Eigenmittel Ferienhaus 2028',prob:100,estimate:false},"
+             "{index:7,valueK:60,label:'Einkommensbrücke Pension',prob:80,estimate:false},"
+             "{index:7,valueK:40,label:'Drittes Ziel',prob:50,estimate:false}]")
+    out = _app(f"aaDrawFanAnnotations(mkChart({goals}));process.stdout.write(JSON.stringify(calls));")
+    pills = [c for c in out if " · " in c["t"] and not c["t"].endswith(("P90", "Median", "P10"))]
+    assert len(pills) == 3, out
+    boxes = [(c["x"] - (len(c["t"]) * 5.6 + 14) / 2, c["x"] + (len(c["t"]) * 5.6 + 14) / 2, c["y"]) for c in pills]
+    for i, a in enumerate(boxes):
+        for b in boxes[i + 1:]:
+            x_overlap = a[0] < b[1] and b[0] < a[1]
+            assert not x_overlap or abs(a[2] - b[2]) >= 16, (a, b)

@@ -30,6 +30,8 @@ import {
   formatStoredAmount,
   formatProbabilityPct,
 } from './presentationRounding.ts';
+// mcq3 (B8): die EINE Wahrscheinlichkeits-Rundung auch fuer fanAnnotations.ts.
+export { probabilityBps } from './presentationRounding.ts';
 
 // G7: alle Rundungen laufen ueber presentationRounding.ts (Policy
 // ares-rounding/1, Decimal ROUND_HALF_UP; identisch zu Classic und PDF).

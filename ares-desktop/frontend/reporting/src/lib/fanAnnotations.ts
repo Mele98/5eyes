@@ -16,8 +16,7 @@
  * test_monolith_fan_annotations_contract.py). Keine Zusicherung: der Satz
  * beschreibt nur die simulierte Verteilung (Quantile).
  */
-import { fmtChfCompactAmount, fmtProbPct } from './format';
-import { probabilityBps } from './presentationRounding';
+import { fmtChfCompactAmount, fmtProbPct, probabilityBps } from './format';
 
 export type FanEndKey = 'p90' | 'p50' | 'p10';
 
@@ -31,10 +30,11 @@ function finite(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v);
 }
 
-/** „2.41 Mio. · Median" -- leer bei nicht-endlichem Wert. */
+/** „2.41 Mio. · Median" -- leer bei nicht-endlichem Wert. mcq3: unter null
+ * „aufgebraucht · Median" (die Grafik endet bei null, kein Minusbetrag). */
 export function fanEndLabelText(chf: number | null | undefined, key: FanEndKey): string {
   if (!finite(chf)) return '';
-  return `${fmtChfCompactAmount(chf)} · ${END_SUFFIX[key] ?? END_SUFFIX.p50}`;
+  return `${chf < 0 ? 'aufgebraucht' : fmtChfCompactAmount(chf)} · ${END_SUFFIX[key] ?? END_SUFFIX.p50}`;
 }
 
 /**
