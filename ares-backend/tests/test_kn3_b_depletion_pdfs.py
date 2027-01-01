@@ -47,8 +47,9 @@ def test_advisory_kpis_show_not_meaningful_on_depletion():
     assert text.count("nicht aussagekräftig") == 2, text
     assert "Vermögen aufgebraucht bis Ende 2036" in text
     assert "Median-Rendite (simuliert)" in text and "Erw. Rendite" not in text
-    # Unveraendert: Risikoanteil, Volatilitaet, VaR.
-    assert "62.8" in text and "10.3" in text and "10.8" in text
+    # Unveraendert: Risikoanteil, Volatilitaet, VaR (pk69f A1182c P3-7: VaR als
+    # Verlust «−x.xx %» wie Anlagestrategie und Depot-Check, vorher «10.8 %»).
+    assert "62.8" in text and "10.3" in text and "\u221210.76 %" in text
 
 
 def test_advisory_total_loss_median_without_note_is_not_printed():

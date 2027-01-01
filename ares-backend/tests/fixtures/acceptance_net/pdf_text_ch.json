@@ -15,12 +15,12 @@
  "risikoprofil": {
   "page_text": [
    {
-    "chars": 1832,
-    "sha256": "06f72e3977965d78f02cd83d0b6f79ee6b9e3c42dfac4ecf9505011364ce3ca1"
+    "chars": 1858,
+    "sha256": "c63af3d03eaf67712d5ffd02337aa5670a873bdaf2f30301bdef3179729e6ab8"
    },
    {
-    "chars": 1406,
-    "sha256": "10a2fbaac11d231b140b45e48dea85d4012bb5e642211fe8da4703d1c7cb6f06"
+    "chars": 1391,
+    "sha256": "186560edf6496fe04074032034f5bfb49a4f7c16a14b8af42d297d7a5f85e314"
    }
   ],
   "pages": 2
@@ -28,10 +28,18 @@
  "vertrag": {
   "page_text": [
    {
-    "chars": 1054,
-    "sha256": "895ad1d468915e63484e085043b113beb5f4148e1a0c8ef71f5a6dcc3ff2d09f"
+    "chars": 1000,
+    "sha256": "711651d87b66118cce8900858e2d3cd8141c40319d4d96a7ac2ca417445a8f45"
+   },
+   {
+    "chars": 1202,
+    "sha256": "0636c2003f63180683457f9ed1211118bfb0f834db082860c138e06c49ecb49a"
+   },
+   {
+    "chars": 488,
+    "sha256": "675827548179e25e5d66e666d5e6e901f04975b1a65c3e48dae7b031ceaf0f0e"
    }
   ],
-  "pages": 1
+  "pages": 3
  }
 }

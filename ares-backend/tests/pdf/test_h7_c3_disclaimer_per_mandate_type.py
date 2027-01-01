@@ -201,6 +201,13 @@ def test_pdf_context_builder_carries_mandate_type_and_jurisdiction(monkeypatch):
         def first(self):
             return None
 
+        # pk69f: der Kundennachweis (core.client_signature_proof) liest Zeilen als Mappings.
+        def mappings(self):
+            return self
+
+        def all(self):
+            return []
+
     class _Db:
         def __init__(self):
             # wie Session.info: P5b / N-925-08 cacht das Kanal-Gate je PDF-Aufruf dort.
