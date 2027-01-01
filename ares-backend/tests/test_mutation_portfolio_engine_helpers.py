@@ -41,7 +41,10 @@ Was das NICHT abdeckt
 """
 from __future__ import annotations
 
+import numpy as np
+
 from services import portfolio_engine as pe
+from services import portfolio_engine_mc_simulation as mcs
 from tests._mutation_helpers import mutate
 
 
@@ -125,15 +128,17 @@ def test_mutation_percentile_interpolation_weights_swapped():
     (100*0.25 + 200*0.75); die vertauschten Gewichte liefern 125
     (100*0.75 + 200*0.25) -- ein anderer, falscher Wert.
     """
+    # H-375 F1: ``_percentile`` sortiert einmal (numpy) und interpoliert in
+    # ``_percentile_sorted`` -- die Mutation sitzt dort, am selben Ausdruck.
     mutant = mutate(
-        pe,
-        "_percentile",
-        "value = ordered[lower] * (1 - weight) + ordered[upper] * weight",
-        "value = ordered[lower] * weight + ordered[upper] * (1 - weight)",
+        mcs,
+        "_percentile_sorted",
+        "value = float(ordered[lower]) * (1 - weight) + float(ordered[upper]) * weight",
+        "value = float(ordered[lower]) * weight + float(ordered[upper]) * (1 - weight)",
     )
     real = pe._percentile([100, 200, 300, 400], 0.25)
     assert real == 175
-    mutated = mutant([100, 200, 300, 400], 0.25)
+    mutated = mutant(np.array([100.0, 200.0, 300.0, 400.0]), 0.25)
     assert mutated != real
     assert mutated == 125
 
@@ -148,14 +153,14 @@ def test_mutation_percentile_clamp_min_max_swapped():
     liefern; die kaputte Clamp-Funktion liefert einen anderen Wert.
     """
     mutant = mutate(
-        pe,
-        "_percentile",
+        mcs,
+        "_percentile_sorted",
         "q = max(0.0, min(1.0, float(quantile)))",
         "q = min(0.0, max(1.0, float(quantile)))",
     )
     real = pe._percentile([100, 200, 300, 400], 0.5)
     assert real == 250
-    mutated = mutant([100, 200, 300, 400], 0.5)
+    mutated = mutant(np.array([100.0, 200.0, 300.0, 400.0]), 0.5)
     assert mutated != real
 
 

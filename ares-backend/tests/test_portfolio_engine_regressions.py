@@ -174,7 +174,12 @@ def test_reference_price_snapshot_keeps_same_day_price_even_if_fetched_later(ses
     assert snapshots["product-1"].id == "price-same-day"
 
 
-def test_run_allocation_monte_carlo_seed_changes_for_transaction_cost_and_correlation(monkeypatch):
+def test_run_allocation_monte_carlo_seed_is_common_for_transaction_cost_and_correlation(monkeypatch):
+    """mcq (H-375 F2, Seed-Schema v3): Common Random Numbers. Transaktions-
+    kosten und Korrelation sind Rechen-Inputs, nicht Teil des Zufallsraums --
+    derselbe Seed, damit ein Vergleich die Eingabe misst und nicht das MC-
+    Rauschen. Vorher (v2) zog jede Aenderung neue Wuerfel; dieser Test
+    verlangte das. Beide wirken weiterhin ueber die Rechnung."""
     monkeypatch.setattr(portfolio_engine, "_monte_carlo_simulations", lambda prefs: 1)
     # ADR-014 Schritt 5: _run_allocation_monte_carlo lebt jetzt in
     # services/portfolio_engine_mc_simulation.py und ruft _monte_carlo_simulations
@@ -275,8 +280,7 @@ def test_run_allocation_monte_carlo_seed_changes_for_transaction_cost_and_correl
         start_year=2026,
     )
 
-    assert base_result["seed"] != cost_result["seed"]
-    assert base_result["seed"] != correlation_result["seed"]
+    assert base_result["seed"] == cost_result["seed"] == correlation_result["seed"]
 
 
 def test_coerce_band_bps_interprets_numeric_percent_values_correctly():

@@ -3555,11 +3555,12 @@ def test_generate_target_allocation_clamps_monte_carlo_runs(session_factory, adv
             db=session,
             mandate=mandate,
             user_id=advisor_user.id,
-            preferences={"simulation": {"monteCarloRuns": 9000}},
+            preferences={"simulation": {"monteCarloRuns": 90000}},
         )
 
     assert low_runs["monte_carlo"]["simulations"] == 250
-    assert high_runs["monte_carlo"]["simulations"] == 2500
+    # H-375 F1 (CIO-Entscheid): Obergrenze 20'000 antithetische Pfade (vorher 2500).
+    assert high_runs["monte_carlo"]["simulations"] == 20_000
 
 
 def test_build_target_payload_from_allocation_exposes_monte_carlo(session_factory, advisor_user):

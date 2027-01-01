@@ -210,10 +210,9 @@ ASSET_LIQUIDITY_PROFILES = {
     "liquidity": "taeglich verfuegbar",
 }
 DEFAULT_SIMULATION_STRESS_MULTIPLIER = 1.0
-# Sprint U-P1 Fix C4: Default-Sample erhoeht von 750 auf 2500. Bei N=750
-# liegt der Standardfehler des 5%-Quantils (VaR/CVaR) bei ca. ±1.5 %-Pkt;
-# bei N=2500 reduziert er sich auf ~±0.8 %-Pkt — WM-Standard.
-DEFAULT_MONTE_CARLO_SIMULATIONS = 2500
+# mcq (H-375 F1): 20'000 antithetische Pfade (vektorisierter Kern), Messung
+# und Kappung siehe portfolio_engine_mc_simulation._monte_carlo_simulations.
+DEFAULT_MONTE_CARLO_SIMULATIONS = 20_000
 ALLOWED_SIMULATION_REBALANCE_MODES = ("bands", "calendar", "none")
 # One-sided transaction cost applied on rebalancing turnover (bid-ask + commission).
 # 15 bps is a conservative Swiss institutional blended estimate across all asset classes.
@@ -1440,7 +1439,7 @@ from services.portfolio_engine_payload import (  # noqa: F401,E402
     _items_with_known_ter,
     _merge_goal_analysis_with_monte_carlo,
     _missing_ter_positions_count,
-    _stored_goal_achievability,
+    _stored_goal_achievability, reevaluate_achievability,  # mcq2 (A1)
     apply_m3_goal_status,
     _parse_iso_date,
     _product_descriptor_text,
@@ -4032,7 +4031,7 @@ def generate_target_allocation(
     )
     messages = classify_messages(
         message_context,
-        goal_achievability,
+        reevaluate_achievability(goal_achievability, monte_carlo),  # mcq2 (A1): Texte mit der angezeigten Zahl
         optimization_status_for_limits,
         mandate,
         assessment,
@@ -4280,7 +4279,7 @@ def generate_target_allocation(
     # P5c / N-930-01: Zielstatus nur aus dem M-3-Payload der eben gespeicherten
     # Soll-Allokation (dieselben kanonischen Zeilen wie der Lesepfad).
     db.flush()
-    display_achievability = _stored_goal_achievability(target_allocation, log_invalid=False)
+    display_achievability = _stored_goal_achievability(target_allocation, log_invalid=False, monte_carlo=monte_carlo)  # mcq2 (A1): Nachbewertung
     goal_analysis = apply_goal_shortfall_snapshot(apply_m3_goal_status(goal_analysis, display_achievability), target_allocation, monte_carlo)  # R-00d / H-310c
 
     current_amounts = advisory_summary.amounts_rappen
@@ -6061,7 +6060,7 @@ def build_target_payload_from_allocation(
         monte_carlo,
         summaries_key="current_goal_summaries",
     )
-    goal_analysis = apply_goal_shortfall_snapshot(_merge_goal_analysis_with_monte_carlo(goal_analysis, monte_carlo, achievability=_stored_goal_achievability(allocation, log_invalid=False)), allocation, monte_carlo)  # R-00d / H-310c
+    goal_analysis = apply_goal_shortfall_snapshot(_merge_goal_analysis_with_monte_carlo(goal_analysis, monte_carlo, achievability=_stored_goal_achievability(allocation, log_invalid=False, monte_carlo=monte_carlo)), allocation, monte_carlo)  # R-00d / H-310c, mcq2
     current_amounts = advisory_summary.amounts_rappen
     label_map = {
         "equities": ("Aktien", targets["equities"], minimums["equities"], maximums["equities"]),
@@ -6145,7 +6144,7 @@ def build_target_payload_from_allocation(
                 "Stored optimizer_reasoning_json invalid for allocation %s: %s",
                 getattr(allocation, "id", "?"), exc,
             )
-    goal_achievability: list[dict] = _stored_goal_achievability(allocation)
+    goal_achievability: list[dict] = _stored_goal_achievability(allocation, monte_carlo=monte_carlo)  # mcq2 (A1): angezeigte Nachbewertung
     replayed_evidence = allocation_evidence_payload(db, allocation, model_basis, legacy_shadow_json=allocation.shadow_optimization_json)
     messages = persisted_messages or classify_messages(
         allocation,

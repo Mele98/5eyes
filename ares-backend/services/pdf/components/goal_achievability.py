@@ -120,9 +120,12 @@ def _norm_hardness(value: str | None) -> str:
 
 
 def _prob_cell(probability: float | None) -> str:
-    """Wahrscheinlichkeit als Prozent-Text, ganze Prozent (H-311 WM-19: die
-    Simulation ist auf etwa einen Prozentpunkt genau; nur Anzeige -- Status
-    und Schwellen rechnen mit dem ungerundeten Wert)."""
+    """Wahrscheinlichkeit als Prozent-Text, ganze Prozent (H-311 WM-19). H-375
+    (mcq): das 95-%-Band einer Wahrscheinlichkeit betraegt bei N Verlaeufen
+    hoechstens ``core.mc_precision.probability_band_text(N)`` Prozentpunkte
+    (Wilson bei 50 %; 20'000 Verlaeufe der Projektion: ± 0.7, also feiner als
+    die ganzen Prozent der Anzeige). Nur Anzeige -- Status und Schwellen
+    rechnen mit dem ungerundeten Wert."""
     if probability is None:
         return "—"
     try:

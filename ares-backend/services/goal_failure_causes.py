@@ -169,7 +169,9 @@ def is_bound_to_goal_row(row: Mapping[str, Any] | None, entries: list[dict] | No
 
     primary_id = row.get("failure_event_id")
     primary_share = row.get("failure_event_share")
-    probability = _float_or_none(row.get("probability"))
+    # mcq2 (A1): die Ursachenverteilung gehoert zur Optimizer-Evidenz; eine
+    # nachbewertete Zeile traegt deren Wahrscheinlichkeit unter ``optimizer_probability``.
+    probability = _float_or_none(row.get("optimizer_probability", row.get("probability")))
     if not entries:
         if primary_id is not None or primary_share is not None:
             return False

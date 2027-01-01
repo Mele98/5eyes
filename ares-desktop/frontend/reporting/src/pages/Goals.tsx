@@ -94,6 +94,16 @@ export function Goals({ data, projectionGate, mandateId }: GoalsProps) {
           {mc.depletion_note}
         </p>
       ) : null}
+      {/* mcq2 (A1/A2): Neuberechnung und Genauigkeit je Quelle, Saetze vom Server (wie Bericht-PDF). */}
+      {!projectionsHidden && hasRealPaths
+        ? (['version_note', 'precision_note', 'goal_precision_note'] as const).map((key) =>
+            mc?.[key] ? (
+              <p key={key} data-testid={`goals-${key.replace(/_/g, '-')}`} className="mt-2 text-caption text-ink-muted">
+                {mc[key]}
+              </p>
+            ) : null,
+          )
+        : null}
       {/* W4-4 / Integrationsbefund 3: derselbe Horizont-Satz wie App und PDF (Server). */}
       {!projectionsHidden && hasRealPaths && mc?.horizon_note ? (
         <p data-testid="goals-horizon-note" className="mt-2 text-caption text-ink-muted">
@@ -208,7 +218,8 @@ function shortfallText(entry: GoalEntry['goal_shortfall']): string {
     // H-318c: Renditeziel ohne Betrag hat keinen Fehlbetrag (wie core/goal_metric_contract).
     return entry.not_evaluated_reason === 'no_amount_target' ? 'entfällt (kein Betrag)' : 'nicht bewertet';
   }
-  const amount = formatChfRappen(entry.shortfall_p25_rappen, { currency: entry.currency });
+  // mcq2 (P25): Anzeigewert >= 2 SE vom Server (0 bleibt 0), sonst der Rohwert.
+  const amount = formatChfRappen(entry.shortfall_p25_display_rappen ?? entry.shortfall_p25_rappen, { currency: entry.currency });
   // H-310c (7.1): Zahlungsstrom = Summe aller fehlenden Zahlungen (wie core/goal_metric_contract).
   return entry.reference_kind === 'payment_stream_total_nominal' ? `${amount} (Summe)` : amount;
 }

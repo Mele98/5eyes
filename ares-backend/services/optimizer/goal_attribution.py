@@ -94,6 +94,7 @@ from .objective import (
     _positive_due_wealth_indices,
     certify_success_indicator,
     scheduled_outside_wealth_horizon,
+    wilson_lower_bound,  # mcq2 (A1): dieselbe Grenze fuer die Nachbewertung (goal_success_status)
 )
 from .priority_scope import (
     PRIORITY_SCOPE_POLICY_VERSION,

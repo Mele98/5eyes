@@ -80,7 +80,9 @@ def test_reserve_sockel_added_to_soll_curve_and_metrics():
     ) in html
     # Chart: Sockel in RAPPEN auf die Serie, ERST DANN runden (sonst +-1k-Versatz).
     assert "_withSockel" in html and "_reserveR=aaReserveSockelRappen(result,mc)" in html
-    assert "p90=_prep(mc.target_p90_series_rappen)" in html
+    # mcq2 (A1212 A7): Kurve roh (Rechenwerte), Beschriftung/Tooltip gerundet (aresDisplay);
+    # beide Reihen laufen durch denselben Sockel (_prep).
+    assert "p90=_prep(raw.target_p90_series_rappen),d90=_prep(mc.target_p90_series_rappen)" in html
     # Kennzahlen konsistent mit dem Chart (renderAaProjectionEndValues).
     body = _end_values_body()
     assert "aaReserveSockelRappen(result,mc)" in body

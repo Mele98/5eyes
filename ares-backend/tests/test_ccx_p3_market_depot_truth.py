@@ -579,6 +579,8 @@ def test_report_and_app_read_the_same_monte_carlo_artifact(session_factory, base
     assert report["artifact_hash"] == strategy_mc_artifact_hash(mc, int(app.get("external_reserve_rappen") or 0))
     assert report["seed"] == mc["seed"] and report["n_paths"] == mc["simulations"]
     sockel = 0 if mc.get("reserve_accounting_basis") else int(app.get("external_reserve_rappen") or 0)
+    # mcq2 (A1212 A7, ersetzt H-375 F1): der Faecher wird ungerundet gezeichnet
+    # (keine Treppen); gerundet sind nur gedruckte Zahlen. Beide Kanaele: dieselbe Reihe.
     for q in ("p5", "p10", "p25", "p50", "p75", "p90"):
         assert report[q] == [int(v) + sockel for v in mc[f"target_{q}_series_rappen"]]
     assert report["amount_currency"] == base_currency and report["fx_basis_hash"] == wealth["fx_basis_hash"]

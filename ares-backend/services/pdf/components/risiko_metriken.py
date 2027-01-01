@@ -55,7 +55,7 @@ def make_risiko_metriken_section(
         # Gebuehren -- kein Nettoergebnis.
         ("Erwartete Rendite", _fmt_pct(expected_return_bps), "p.a., vor TER und Gebühren", COLOR_BORDER),
         ("Median CAGR", na_text, na_sub, COLOR_BORDER) if depleted_mc
-        else ("Median CAGR", _fmt_mc_pct(median_cagr_bps), "geometrisch", COLOR_BORDER),
+        else ("Median CAGR", _fmt_mc_pct(median_cagr_bps, decimals=2), "geometrisch", COLOR_BORDER),
         # Live-Test 2026-11 M8: Modell-Volatilitaet sqrt(w'Sigma w) der SAA --
         # nicht identisch mit der in der Simulation realisierten 1-Jahres-
         # Volatilitaet im SOLL/IST-Vergleich; daher eindeutig beschriftet.
@@ -162,13 +162,18 @@ def _fmt_pct(bps: int | None, *, neg: bool = False) -> str:
     return format_bps_as_pct(bps, decimals=2)
 
 
-def _fmt_mc_pct(bps: int | None, *, neg: bool = False) -> str:
-    """Wie ``_fmt_pct``, aber 0 bps wird als 0.00% gezeigt (N-858-12)."""
+def _fmt_mc_pct(bps: int | None, *, neg: bool = False, decimals: int = 1) -> str:
+    """Simulierte Kennzahl (Drawdown, VaR): 0 bps wird als 0 gezeigt
+    (N-858-12); mcq2 (A1212 A3): eine Nachkommastelle -- der Wert ist schon auf
+    die Genauigkeit der Simulation gerundet (>= 2 SE, mindestens 0.1 %).
+    Kennzahlen ohne Rundungsstufe (Median CAGR) behalten zwei Stellen."""
     if bps is None:
         return "—"
     if bps == 0:
-        return "0.00%"
-    return _fmt_pct(bps, neg=neg)
+        return f"{0:.{decimals}f}%"
+    if neg and bps > 0:
+        return "−" + format_bps_as_pct(bps, decimals=decimals)
+    return format_bps_as_pct(bps, decimals=decimals)
 
 
 def _section_title(text: str):

@@ -295,6 +295,7 @@ TOTAL_WEALTH_CONSUMERS = {
     "services/portfolio_engine.py:build_target_payload_from_allocation": f"{CAPPED}: Payload-Neuaufbau; Antwort zusaetzlich {SIGNED}",
     "services/portfolio_engine_gesamtvermoegen.py:_build_total_wealth_allocation": f"{CAPPED}: Nenner total_allocation",
     "services/portfolio_engine_mc_simulation.py:_monte_carlo_goal_summary": f"{CAPPED}: externe Basis der Zielpfade",
+    "services/portfolio_engine_mc_simulation.py:goal_path_measures": f"{CAPPED}: reicht total_wealth_rappen unveraendert an _monte_carlo_goal_summary (eine Zielmessung, mcq2)",
     "services/portfolio_engine_mc_simulation.py:_run_allocation_monte_carlo": f"{CAPPED}: Simulationsstart",
     "services/portfolio_engine_payload.py:_build_goal_analysis": f"{CAPPED}: externe Basis der Zielanalyse",
     "services/wealth_cashflows.py:derive_tax_cashflow": f"{CAPPED}: Vermoegenssteuer-Basis",

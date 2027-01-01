@@ -3699,7 +3699,7 @@ function initCharts(){
               var label=ctx&&ctx.dataset&&ctx.dataset.label?ctx.dataset.label+': ':'';
               // G7 N4: Reihe traegt ihre Waehrung (aresCurrency); sonst Allokations-Reihe.
               var ds=ctx&&ctx.dataset;
-              return label+(ds&&ds.aresCurrency!==undefined?formatRappen(Math.round(Number(ctx&&ctx.raw||0)*100000),ds.aresCurrency):formatRappen(Math.round(Number(ctx&&ctx.raw||0)*100000)));
+              var r=AresRounding.mcTooltipRappen(ds,ctx); return label+(ds&&ds.aresCurrency!==undefined?formatRappen(r,ds.aresCurrency):formatRappen(r));
             },
             afterLabel:function(ctx){
               var ds=ctx&&ctx.dataset;

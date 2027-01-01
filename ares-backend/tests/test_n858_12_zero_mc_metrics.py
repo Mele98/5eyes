@@ -50,8 +50,10 @@ def test_zero_drawdown_and_var_render_as_zero_percent():
         current_annualized_return_p50_bps=0,
     )
     flat = _flat_text(ReportLabRenderer().render_anlagestrategie(CTX, data))
-    assert "Max. Drawdown 0.00%" in flat or "MAX. DRAWDOWN 0.00%" in flat.upper()
-    assert "VAR 95% 0.00%" in flat.upper()
+    # mcq2 (A1212 A3): simulierte Kennzahlen mit einer Nachkommastelle (Stufe >= 2 SE,
+    # mind. 10 bp; zwei Stellen taeuschten Genauigkeit vor). 0 bleibt 0.
+    assert "Max. Drawdown 0.0%" in flat or "MAX. DRAWDOWN 0.0%" in flat.upper()
+    assert "VAR 95% 0.0%" in flat.upper()
     assert "MEDIAN CAGR 0.00%" in flat.upper()
 
 
@@ -63,4 +65,4 @@ def test_missing_metrics_still_render_as_dash():
     )
     flat = _flat_text(ReportLabRenderer().render_anlagestrategie(CTX, data)).upper()
     assert "VAR 95% —" in flat
-    assert "VAR 95% 0.00%" not in flat
+    assert "VAR 95% 0.0%" not in flat and "VAR 95% 0.00%" not in flat

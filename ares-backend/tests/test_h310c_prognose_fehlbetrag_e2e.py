@@ -162,43 +162,34 @@ def test_legacy_run_reads_back_its_own_gross_numbers_not_todays_policy(session_f
 def test_reserve_account_pays_the_same_year_one_fee_as_the_cost_disclosure(session_factory, monkeypatch):
     """Fall rv3: Einmalausgabe CHF 300'000 in 0.7 Jahren -> externe Reserve;
     Jahr 1 SOLL = IST = 1.2972 % x CHF 500'000 = CHF 6'486 (vorher CHF 2'628.75)."""
-    import services.portfolio_engine_mc_simulation as mc
+    # H-375 F1: der vektorisierte Kern rechnet die Mandatskosten je Jahr fuer
+    # alle Pfade zugleich (``_fee_amount``); Jahr 1 hat auf jedem Pfad dieselbe
+    # Basis, also eine konstante Spalte.
+    import services.portfolio_engine_mc_kernel as kernel
 
     calls = []
-    original = mc._deduct_annual_fee
+    original = kernel._fee_amount
 
-    def _first_year(paid_out) -> bool:
-        # Hauptpfade sammeln die Jahresbetraege in EINER Liste (Laenge 1 =
-        # erstes Jahr); Scope-Pfade (``_scope_year_step``) erhalten je Jahr eine
-        # neue Liste -- dort bestimmt das Jahr der Simulationsschleife. Ein
-        # spaeteres Jahr eines Scope-Pfads (Vermoegen nach dem Abfluss) kann
-        # zufaellig denselben Betrag wie die alte Jahr-1-Basis ergeben.
-        import sys
-
-        caller = sys._getframe(2)
-        if caller.f_code.co_name != "_scope_year_step":
-            return len(paid_out) == 1
-        loop = caller.f_back
-        return loop is not None and loop.f_locals.get("year_index") == 1
-
-    def spy(values, start, rate, carried=None, year_index=0, paid_out=None):
-        result = original(values, start, rate, carried, year_index, paid_out)
-        if rate and paid_out is not None and len(paid_out) == 1 and _first_year(paid_out):  # erstes Jahr eines Pfads
-            calls.append(paid_out[0])
+    def spy(start_of_year, rate):
+        result = original(start_of_year, rate)
+        calls.append(result.copy())
         return result
 
-    monkeypatch.setattr(mc, "_deduct_annual_fee", spy)
+    monkeypatch.setattr(kernel, "_fee_amount", spy)
     with bound_valuation_date(golden.AS_OF):
         advisor_id, mid = _seed(session_factory, "h310r", fee=COMPLETE_120, vat=810, reserve=(300_000, 1))
         _generate(session_factory, advisor_id, mid)
         with session_factory() as s:
             payload = _payload(s, mid)
     assert int(payload.get("external_reserve_rappen") or 0) > 0
+    simulations = int(payload["monte_carlo"]["simulations"])
+    first_year = [c for c in calls if c.size and bool((c == c[0]).all())]
     # Generieren + Lesen (Bericht-MC, Scope-Pfade, Projektion): Jahr 1 zahlt
-    # jeder Pfad CHF 6'486 -- IST und SOLL je 2'500 Bericht-Pfade; die alte
+    # jeder Pfad CHF 6'486 -- IST und SOLL je alle Bericht-Pfade; die alte
     # SOLL-Basis ohne Reservekonto (CHF 2'628.75) kommt nirgends vor.
-    assert 262_875 not in calls
-    assert calls.count(648_600) >= 2 * 2_500, calls.count(648_600)
+    assert not any(int(c[0]) == 262_875 for c in first_year)
+    paid = sum(int(c.size) for c in first_year if int(c[0]) == 648_600)
+    assert paid >= 2 * simulations, (paid, simulations)
 
 
 def _pdf_text(raw: bytes) -> str:
@@ -227,9 +218,11 @@ def test_cases_e1_e3_success_status_and_shortfall_from_one_evaluation(session_fa
     strategy_rows = {g["goal_id"]: g for g in strategy.goal_shortfall}
     assert app_rows and set(app_rows) == set(report_rows) == set(strategy_rows)
     for goal_id, row in app_rows.items():
-        assert row["success_probability_source"] == "optimizer"
+        # mcq2 (CIO 01.01.2027, A1): angezeigt wird die Nachbewertung der gewaehlten
+        # Strategie mit dem praezisen Kern (dieselbe Simulation wie der Faecher).
+        assert row["success_probability_source"] == "reevaluation"
         entry = row["goal_shortfall"]
-        assert entry and entry["evaluation_status"] == "evaluated" and entry["source"] == "optimizer"
+        assert entry and entry["evaluation_status"] == "evaluated" and entry["source"] == "reevaluation"
         probability, shortfall = float(row["success_probability"]), int(entry["shortfall_p25_rappen"])
         assert (probability >= 0.75) == (shortfall == 0), (row["label"], probability, shortfall)
         # alle Kanaele: derselbe Wert, dieselbe Erfolgs-Wkt.

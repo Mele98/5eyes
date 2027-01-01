@@ -254,7 +254,8 @@ def test_untouched_ui_does_not_send_horizon_years():
     assert "horizonExplicit" not in out["simulation"]
     # Die uebrigen Simulations-Defaults bleiben unveraendert.
     assert out["simulation"]["stressMultiplier"] == "1.0"
-    assert out["simulation"]["monteCarloRuns"] == "750"
+    # H-375 F1 (CIO-Entscheid): Standard 20'000 antithetische Pfade (vorher 750).
+    assert out["simulation"]["monteCarloRuns"] == "20000"
 
 
 def test_default_preferences_carry_no_horizon():

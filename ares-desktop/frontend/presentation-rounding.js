@@ -396,6 +396,89 @@
       default: throw new Error('unbekannte Golden-Funktion ' + fn);
     }
   }
+
+  // H-375 F1 (mcq): Anzeige an die Praezision der Simulation (Policy
+  // ares-mc-precision/1, Python core/mc_precision.py, Golden
+  // core/mc_precision_golden.json). Rechenwerte bleiben ungerundet.
+  function roundToStepMinor(value, step) {
+    var v = Number(value || 0), s = Number(step || 0);
+    if (!(s > 1)) return v;
+    var sign = v < 0 ? -1 : 1;
+    return sign * Math.floor((Math.abs(v) * 2 + s) / (2 * s)) * s;
+  }
+  var MC_SERIES = /^(target|current|total_target|total_current)_p(\d+)_series_rappen$/;
+  var mcViews = typeof WeakMap === 'function' ? new WeakMap() : null;
+  // Faecher-Reihen gerundet; jede Reihe traegt ihren Aufbrauch-Eintrag
+  // (aresDepletion: Spalte und nicht sicher unterscheidbare Nachbarspalte).
+  function mcDisplayView(mc) {
+    var prec = mc && mc.display_precision;
+    if (!prec) return mc;
+    if (mcViews && mcViews.has(mc)) return mcViews.get(mc);
+    var out = {};
+    Object.keys(mc).forEach(function (key) {
+      var m = MC_SERIES.exec(key), v = mc[key];
+      // mcq2 (A1212 A3): VaR, CVaR, Volatilitaet, Drawdown >= 2 SE (Python display_kpi_bps).
+      var kpiStep = prec.kpi_steps_bps && prec.kpi_steps_bps[key];
+      if (kpiStep && typeof v === 'number') { out[key] = roundToStepMinor(v, kpiStep); return; }
+      if (!m || !Array.isArray(v)) { out[key] = v; return; }
+      var steps = (prec[m[1] + '_fan_steps_rappen'] || {})['p' + m[2]] || [];
+      var rounded = v.map(function (x, c) { return roundToStepMinor(x, steps[c] || 0); });
+      var dep = (prec[m[1] + '_depletion_columns'] || {})['p' + m[2]] || null;
+      Object.defineProperty(rounded, 'aresDepletion', { value: dep, enumerable: false });
+      out[key] = rounded;
+    });
+    if (mcViews) mcViews.set(mc, out);
+    return out;
+  }
+  // mcq2 (A1212 A7): Tooltip-Betrag eines Faecher-Punkts in Rappen -- Zahl aus der
+  // gerundeten Reihe (aresDisplay, Tausender), gezeichnet wird ungerundet (ctx.raw).
+  function mcTooltipRappen(ds, ctx) {
+    var i = ctx && ctx.dataIndex, shown = ds && ds.aresDisplay && ds.aresDisplay[i] != null ? ds.aresDisplay[i] : (ctx && ctx.raw);
+    return Math.round(Number(shown || 0) * 100000);
+  }
+  function keepDepletion(from, to) {
+    if (from && from.aresDepletion && Array.isArray(to)) Object.defineProperty(to, 'aresDepletion', { value: from.aresDepletion, enumerable: false });
+    return to;
+  }
+  // Erste Spalte strikt unter null, Jahr wie die Faecher-Achse (Spalte c =
+  // Ende Jahr label[c]-1); «2051/2052», wenn die Simulation das Jahr nicht
+  // sicher vom Nachbarjahr unterscheidet.
+  function mcDepletionYear(labels, series) {
+    var axis = function (i) { var y = labels && labels[i] != null ? String(labels[i]).slice(0, 4) : null; return y && i ? String(y - 1) : y; };
+    var entry = series && series.aresDepletion;
+    // mcq2 (A1212 A4/A5): Spalte und unsicherer Bereich aus der ungerundeten
+    // Simulation (Python core.depletion_display._precision_entry); ab drei
+    // Jahren «JJJJ..JJJJ» (Text «zwischen JJJJ und JJJJ»).
+    if (entry && isInt(entry.column) && isInt(entry.first) && isInt(entry.last) && entry.first <= entry.column && entry.column <= entry.last) {
+      var y0 = axis(entry.first), y1 = axis(entry.last), yc = axis(entry.column);
+      if (!yc) return null;
+      if (y0 && y1 && y0 !== y1) return Number(y1) - Number(y0) >= 2 ? y0 + '..' + y1 : y0 + '/' + y1;
+      return yc;
+    }
+    for (var i = 0; i < (series || []).length; i++) {
+      if (Number(series[i]) < 0) {
+        var dep = series.aresDepletion, year = axis(i);
+        if (year && dep && dep.column === i && dep.alt != null) {
+          var other = axis(dep.alt);
+          if (other && other !== year) return [year, other].sort().join('/');
+        }
+        return year;
+      }
+    }
+    return null;
+  }
+  function isInt(v) { return typeof v === 'number' && isFinite(v) && Math.floor(v) === v; }
+  function mcSpanText(year) {
+    var y = String(year), k = y.indexOf('..');
+    if (k > 0) return 'zwischen ' + y.slice(0, k) + ' und ' + y.slice(k + 2);
+    return y.indexOf('/') > 0 ? 'um ' + y : null;
+  }
+  function mcDepletionWhen(year) {
+    return mcSpanText(year) || 'bis Ende ' + year;
+  }
+  function mcGapWhen(year) {
+    return mcSpanText(year) || 'ab ' + year;
+  }
   return {
     POLICY_VERSION: POLICY_VERSION,
     NO_VALUE: NO_VALUE,
@@ -428,6 +511,13 @@
     istSollText: istSollText,
     subPctMap: subPctMap,
     presentationArtifact: presentationArtifact,
+    roundToStepMinor: roundToStepMinor,
+    mcDisplayView: mcDisplayView,
+    keepDepletion: keepDepletion,
+    mcTooltipRappen: mcTooltipRappen,
+    mcDepletionYear: mcDepletionYear,
+    mcGapWhen: mcGapWhen,
+    mcDepletionWhen: mcDepletionWhen,
     runCase: runCase
   };
 });

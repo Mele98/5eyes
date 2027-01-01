@@ -327,7 +327,9 @@ def test_same_year_in_tile_fan_strategy_app_and_report():
         assert (app_year, app_phrase) == (year, tile)
         assert runway_label == f"bis Ende {year} / {index} J."
     pdf_reports = (BACKEND / "routers" / "pdf_reports.py").read_text(encoding="utf-8")
-    assert 'target_depletion_note = strategy_target_depletion_note(_mc_labels, mc.get("target_p50_series_rappen"), reserve_rappen)' in pdf_reports
+    # H-375: derselbe Aufruf, auf der Anzeige-Reihe (an die Praezision gebunden) und mit Praezisionsblock.
+    assert ('target_depletion_note = strategy_target_depletion_note(\n'
+            '                _mc_labels, display_series(mc, "target_p50_series_rappen"), reserve_rappen, _precision)') in pdf_reports
 
 
 def _node_runway(labels_all, cases):
@@ -374,7 +376,11 @@ def test_app_helpers_are_reachable_for_the_cross_check():
     Harness, keine Kopie)."""
     src = (FRONTEND / "advisor-guidance.js").read_text(encoding="utf-8")
     assert "function depletionYear(labels, series){" in src and "function depletionPhrase(series, year){" in src
-    assert "'Vermögen aufgebraucht bis Ende ' + year" in src and "return y && i ? String(y - 1) : y;" in src
+    # H-375: Achsenjahr und «um JJJJ/JJJJ» im gemeinsamen Rundungsmodul (AresRounding).
+    assert "'Vermögen aufgebraucht ' + AresRounding.mcDepletionWhen(year)" in src
+    assert "return AresRounding.mcDepletionYear(labels, series);" in src
+    rounding = (FRONTEND / "presentation-rounding.js").read_text(encoding="utf-8")
+    assert "return y && i ? String(y - 1) : y;" in rounding and "'bis Ende ' + year" in rounding
 
 
 # ------------------------------------------------------------- N4 ----------

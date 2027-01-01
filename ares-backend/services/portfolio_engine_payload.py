@@ -148,12 +148,18 @@ from services.goal_success_status import (
     GOAL_NOT_EVALUATED,
     NOT_EVALUATED_DUE_AFTER_PATH_END,
     SUCCESS_SOURCE_OPTIMIZER,
+    SUCCESS_SOURCE_REEVALUATION,
     SUCCESS_SOURCE_SIMULATION,
     canonical_shortfall_by_goal,
+    reevaluate_achievability,  # mcq2 (A1)
+    reevaluated_success_sources,
     canonical_success_by_goal,
     not_evaluated_note,
     summary_is_not_evaluated,
 )
+
+from core.customer_terms import mc_goal_precision_text  # mcq2 (A1)
+from core.mc_precision import probability_band_text, round_amount_to_step  # mcq2 (A1, P25)
 
 logger = logging.getLogger(__name__)
 
@@ -867,8 +873,15 @@ def _merge_goal_analysis_with_monte_carlo(
         for item in ((monte_carlo or {}).get(summaries_key) or [])
         if item.get("goal_id")
     }
+    # mcq2 (A1, CIO 01.01.2027): die Optimizer-Zeilen der gewaehlten Strategie
+    # mit derselben Simulation nachbewertet -- eine Quelle fuer Erfolgs-Wkt.,
+    # Status und Fehlbetrag (services.goal_success_status.reevaluate_achievability).
+    if achievability and summaries_key == "goal_summaries":
+        achievability = reevaluate_achievability(achievability, monte_carlo)
     canonical = canonical_success_by_goal(achievability)
     canonical_shortfall = canonical_shortfall_by_goal(achievability)  # H-310c (7.5)
+    sources = reevaluated_success_sources(achievability)
+    notes = {str(r.get("goal_id")): r for r in achievability or [] if isinstance(r, dict) and r.get("goal_id")}
     merged = []
     for item in goal_analysis:
         summary = summaries.get(item.get("goal_id"))
@@ -905,19 +918,29 @@ def _merge_goal_analysis_with_monte_carlo(
                 "not_evaluated_reason": None,
             })
         probability = None if not_evaluated else canonical.get(str(item.get("goal_id") or ""))
-        source = SUCCESS_SOURCE_OPTIMIZER
+        source = sources.get(str(item.get("goal_id") or ""), SUCCESS_SOURCE_OPTIMIZER)
         if probability is None and summary and not not_evaluated:
             probability = max(0.0, min(1.0, float(summary.get("success_rate_pct") or 0) / 100.0))
             source = SUCCESS_SOURCE_SIMULATION
         if probability is not None:
             pct = int(round(probability * 100))
+            meta = notes.get(str(item.get("goal_id") or "")) or {}
             row.update({
                 "success_probability": probability,
                 "success_probability_pct": pct,
                 "success_probability_source": source,
+                # mcq2 (A1): Pfadzahl der Quelle (Genauigkeitssatz) und Hinweis bei knappem Entscheid.
+                "success_probability_n_paths": meta.get("probability_n_paths") if source == SUCCESS_SOURCE_REEVALUATION
+                else (summary or {}).get("sample_paths") if source == SUCCESS_SOURCE_SIMULATION else None,
+                "status_reevaluation_note": meta.get("status_reevaluation_note") if source == SUCCESS_SOURCE_REEVALUATION else None,
             })
+            row["success_precision_note"] = _success_precision_note(source, row.get("success_probability_n_paths")
+                                                                    if source != SUCCESS_SOURCE_OPTIMIZER else meta.get("effective_sample_size"))
         row.update(_shortfall_of_probability_source(row, summary, source if probability is not None else None,
                                                     canonical_shortfall.get(str(item.get("goal_id") or ""))))
+        # mcq2 (P25): Anzeigewert >= 2 SE (Ordnungsstatistik der Quelle); 0 bleibt 0.
+        row["shortfall_p25_display_rappen"] = round_amount_to_step(
+            row.get("shortfall_p25_rappen"), row.get("shortfall_p25_display_step_rappen"))
         merged.append(row)
     return apply_m3_goal_status(merged, achievability)
 
@@ -929,6 +952,18 @@ def _summary_projected_value(summary: dict, item: dict) -> int:
     return int(value if value is not None else (item.get("projected_value_rappen") or 0))
 
 
+def _success_precision_note(source: str, n_paths) -> str | None:
+    """mcq2 (A1 Pkt. 2): Genauigkeitssatz je Quelle mit deren Pfadzahl (Text aus
+    core.customer_terms; Band aus core.mc_precision, dieselbe Regel wie der Faecher)."""
+    try:
+        n = int(round(float(n_paths)))
+    except (TypeError, ValueError):
+        return None
+    if n <= 0:
+        return None
+    return mc_goal_precision_text(source, n, probability_band_text(n))
+
+
 def _shortfall_of_probability_source(row: dict, summary: dict | None, source: str | None,
                                      optimizer_shortfall: dict | None) -> dict:
     """H-310c (7.5): Fehlbetrag P25 aus DERSELBEN Auswertung wie die gezeigte
@@ -937,22 +972,25 @@ def _shortfall_of_probability_source(row: dict, summary: dict | None, source: st
     (gleiche Pfade, Gewichte, Scope; ohne Betragsziel ``None`` = nicht
     bewertet); Simulationsquelle: Wert der Simulation. Ohne Quelle (nicht
     bewertet, Altbestand ohne Optimierer-Fehlbetrag): kein Wert."""
-    if source == SUCCESS_SOURCE_OPTIMIZER and optimizer_shortfall is not None:
+    if source in (SUCCESS_SOURCE_OPTIMIZER, SUCCESS_SOURCE_REEVALUATION) and optimizer_shortfall is not None:
+        # mcq2 (A1): nachbewertete Zeile = Fehlbetrag derselben Simulation (Zeile schon ueberlagert).
         value = optimizer_shortfall.get("shortfall_p25_rappen")
         return {
             "shortfall_p25_rappen": value,
             "shortfall_reference_rappen": optimizer_shortfall.get("shortfall_reference_rappen"),
-            "shortfall_source": SUCCESS_SOURCE_OPTIMIZER,
+            "shortfall_source": source,
             "shortfall_not_evaluated_reason": None if value is not None else "no_amount_target",
+            "shortfall_p25_display_step_rappen": optimizer_shortfall.get("shortfall_p25_display_step_rappen"),
         }
-    if source is None or source == SUCCESS_SOURCE_OPTIMIZER:
+    if source is None or source in (SUCCESS_SOURCE_OPTIMIZER, SUCCESS_SOURCE_REEVALUATION):
         return {"shortfall_p25_rappen": None, "shortfall_reference_rappen": None, "shortfall_source": None,
-                "shortfall_not_evaluated_reason": None}
+                "shortfall_not_evaluated_reason": None, "shortfall_p25_display_step_rappen": None}
     return {
         "shortfall_p25_rappen": row.get("pessimistic_shortfall_rappen"),
         "shortfall_reference_rappen": (summary or {}).get("shortfall_reference_rappen"),
         "shortfall_source": source,
         "shortfall_not_evaluated_reason": None,
+        "shortfall_p25_display_step_rappen": (summary or {}).get("shortfall_p25_display_step_rappen"),
     }
 
 
@@ -974,10 +1012,12 @@ def stored_status_legend(achievability: list[dict] | None) -> str | None:
                                   near_miss_ppm=TAU_UNREACHABLE_PPM)
 
 
-def _stored_goal_achievability(allocation, *, log_invalid: bool = True) -> list[dict]:
+def _stored_goal_achievability(allocation, *, log_invalid: bool = True, monte_carlo: dict | None = None) -> list[dict]:
     """Persistierte Optimizer-Evidenz (``goal_achievability_json``) als Liste.
 
     GOAL-ANALYSIS-INTEGRITY-001: nur eine an den Context gebundene Analyse.
+    mcq2 (A1): mit ``monte_carlo`` (Simulation der Strategie) die angezeigte
+    Nachbewertung (``goal_success_status.reevaluate_achievability``).
     """
     from services.portfolio_engine_allocation_integrity import bound_goal_achievability_json
 
@@ -995,6 +1035,7 @@ def _stored_goal_achievability(allocation, *, log_invalid: bool = True) -> list[
         return []
     rows = [item for item in parsed if isinstance(item, dict)] if isinstance(parsed, list) else []
     rows = canonical_goal_rows(rows, allocation)  # P5b / N-925-03: Anzeige aus dem M-3-Payload
+    rows = reevaluate_achievability(rows, monte_carlo) if monte_carlo else rows
     legend = stored_status_legend(rows)  # zielwk2 (CIO 5)
     return [{**row, "status_legend": legend} if row.get("goal_metric_payload_hash") else row for row in rows]
 

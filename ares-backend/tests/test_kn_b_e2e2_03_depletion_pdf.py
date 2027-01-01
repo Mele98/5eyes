@@ -65,8 +65,9 @@ def test_risk_tiles_show_not_meaningful_instead_of_minus_100():
     assert "100.00" not in text, text
     assert text.count("nicht aussagekräftig") == 2, text
     assert "Vermögen aufgebraucht bis Ende 2043" in text
-    # Unveraendert: Erwartete Rendite, Modell-Volatilitaet, VaR.
-    assert "2.12" in text and "3.57" in text and "3.76" in text
+    # Unveraendert: Erwartete Rendite, Modell-Volatilitaet; VaR (simuliert) seit
+    # mcq2 (A1212 A3) mit einer Nachkommastelle (Stufe >= 2 SE, mindestens 0.1 %).
+    assert "2.12" in text and "3.57" in text and "3.8 %" in text
 
 
 def test_risk_tile_title_typo_fixed():
@@ -99,8 +100,9 @@ def test_sollist_table_has_no_minus_100_or_sharpe_on_depletion():
     assert "nicht aussagekräftig – Vermögen aufgebraucht bis Ende 2043" in text
     assert "nicht aussagekräftig – Vermögen aufgebraucht bis Ende 2040" in text
     assert "Werte unter null zeigen die Finanzierungslücke" in text
-    # Endwerte bleiben sichtbar (Finanzierungsluecke), Volatilitaet unveraendert.
-    assert "803'336" in text and "3.57" in text
+    # Endwerte bleiben sichtbar (Finanzierungsluecke); simulierte Volatilitaet seit
+    # mcq2 (A1212 A3) mit einer Nachkommastelle.
+    assert "803'336" in text and "3.6 %" in text
 
 
 def test_sollist_table_unchanged_without_depletion():

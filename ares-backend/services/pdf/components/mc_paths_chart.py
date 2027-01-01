@@ -41,7 +41,7 @@ from services.pdf.components.advisory_palette import (
     FONT_SANS_BOLD,
 )
 from core.depletion_display import fan_depletion_note, fan_depletion_points  # noqa: F401 (H-318c, Re-Export)
-from core.depletion_display import depletion_by_end_text, fan_axis_tick_indices, fan_axis_tick_text, fan_axis_year_labels  # H-321 P2-3, H-325
+from core.depletion_display import depletion_when_text, fan_axis_tick_indices, fan_axis_tick_text, fan_axis_year_labels  # H-321 P2-3, H-325
 from core.customer_terms import (  # H-338 N1 / C-H340-01
     FAN_ABOVE_SCALE_LABEL_TEXT,
     FAN_BAND_INNER_LEGEND_TEXT,
@@ -324,7 +324,9 @@ def _build_mc_paths_drawing(paths, goals, *, width_mm, height_mm, currency, numb
     if median_depleted is not None:
         # H-321 P2-2 / H-325 N3: dasselbe Jahr wie die Achsenmarke (Stand Ende Jahr).
         # H-330 R1: zuerst gesetzt (sie gehoert an ihre Marke), die Ziele weichen ihr aus.
-        text = f"Median {depletion_by_end_text(median_depleted['year'])}"
+        # H-375 F1: «um JJJJ/JJJJ» wie der Satz unter dem Faecher, wenn die
+        # Simulation das Nachbarjahr nicht sicher unterscheidet.
+        text = f"Median aufgebraucht {depletion_when_text(median_depleted['year'], median_depleted.get('alt_year'), median_depleted.get('span'))}"
         candidates = [
             (anchor, depletion_x + side * 3 * mm, plot_bottom + 2.2 * mm + lift, _displacement_cost(lift, side))
             for lift in DEPLETION_LIFTS for anchor, side in (("start", 1), ("end", -1))

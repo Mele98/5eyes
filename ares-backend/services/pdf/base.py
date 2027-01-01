@@ -360,6 +360,10 @@ class AnlagestrategieData:
 
     target_depletion_note: str | None = None
     current_depletion_note: str | None = None
+    # mcq2 (A1212 A2, A1): «Neu berechnet (Rechenstand vX)» und Genauigkeit je
+    # Quelle unter der Prognose (services.monte_carlo_paths.report_precision_notes,
+    # dieselbe Funktion wie Bericht und Reporting).
+    mc_notes: dict | None = None
     longevity: dict | None = None  # W4-4: projection_horizon.longevity des Laufs (Saetze vom Server)
     horizon_sentence: str | None = None  # H-330 H2: projection_horizon.sentence (erste Zeile wie im Bericht)
     """E2E2-03 / H-325 N3: "Vermögen aufgebraucht bis Ende JJJJ" (bzw. "Finanzierungslücke ab

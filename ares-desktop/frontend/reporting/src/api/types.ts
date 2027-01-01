@@ -537,6 +537,8 @@ export interface GoalShortfall {
   success_probability_ppm?: number | null;
   reference_kind?: string | null;
   reference_rappen?: number | null;
+  /** mcq2 (P25): Anzeigewert auf die Genauigkeit der Simulation (0 bleibt 0). */
+  shortfall_p25_display_rappen?: number | null;
 }
 
 export type FailureEventKind = 'liquiditaetsengpass' | 'zielschwelle' | 'renditeziel';
@@ -601,6 +603,10 @@ export interface MonteCarloPaths {
    * Grafik zeigt kein negatives Vermögen. Fehlt, wenn kein Quantil aufgebraucht ist.
    */
   depletion_note?: string | null;
+  /** mcq2 (A1/A2): Genauigkeit je Quelle und «Neu berechnet (Rechenstand vX)» (Saetze vom Server). */
+  precision_note?: string | null;
+  goal_precision_note?: string | null;
+  version_note?: string | null;
   /**
    * W4-4 (H-314): Planungs- und Vergleichsjahr der Lebensdauer samt
    * Verzehrwahrscheinlichkeit an beiden Jahren (Saetze vom Server, gleich in

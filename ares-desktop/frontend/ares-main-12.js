@@ -7726,7 +7726,7 @@ function buildDefaultAllocationPreferences(){
     limits:{singlePosition:'',singleIssuer:'',minReserve:'',maxIlliquid:''},
     geo:{chFocus:false,noEm:false,hedgingRequired:false,chfOnly:false,noUsd:false},
     bands:{},
-    simulation:{stressMultiplier:'1.0',rebalanceMode:'bands',monteCarloRuns:'750'},
+    simulation:{stressMultiplier:'1.0',rebalanceMode:'bands',monteCarloRuns:'20000'},
     assetClasses:{
       equitiesGeo:'Schweiz Fokus',
       equitiesLargeCap:true,
@@ -8488,7 +8488,7 @@ function renderAllocationPreferenceSummary(prefs){
     'Simulation: '
       +(prefs.simulation&&prefs.simulation.rebalanceMode==='calendar'?'jährlich':(prefs.simulation&&prefs.simulation.rebalanceMode==='none'?'ohne Rebalancing':'bei Bandbruch'))
       +' / Stress '+String((prefs.simulation&&prefs.simulation.stressMultiplier)||'1.0')+'x'
-      +' / '+String((prefs.simulation&&prefs.simulation.monteCarloRuns)||'750')+' simulierte Verläufe'
+      +' / '+String((prefs.simulation&&prefs.simulation.monteCarloRuns)||'20000')+' simulierte Verläufe'
   ];
   var restrictions=[];
   if(prefs.policy.esg&&prefs.policy.esg!=='none')restrictions.push('✓ '+(esgLabels[prefs.policy.esg]||'ESG-Integration'));
@@ -8563,7 +8563,7 @@ function collectAllocationPreferencesFromUI(){
     simulation:{
       stressMultiplier:getInputValue('aa-sim-stress')||'1.0',
       rebalanceMode:getInputValue('aa-sim-rebalance')||'bands',
-      monteCarloRuns:getInputValue('aa-sim-mc-runs')||'750',
+      monteCarloRuns:getInputValue('aa-sim-mc-runs')||'20000',
     },
     assetClasses:{
       equitiesGeo:getRadioValue('aa-equities-geo','Schweiz Fokus'),
@@ -9564,15 +9564,15 @@ function simulationPayload(result){
   return result&&result.simulation&&Array.isArray(result.simulation.target_mix_series_rappen)?result.simulation:null;
 }
 function monteCarloPayload(result){
-  return result&&result.monte_carlo&&Array.isArray(result.monte_carlo.target_p50_series_rappen)?result.monte_carlo:null;
+  return result&&result.monte_carlo&&Array.isArray(result.monte_carlo.target_p50_series_rappen)?AresRounding.mcDisplayView(result.monte_carlo):null; // H-375: Anzeige gerundet
 }
 function liveRebalancingPayload(result){
   return result&&result.live_rebalancing&&Array.isArray(result.live_rebalancing.bucket_drifts)?result.live_rebalancing:null;
 }
 function simulationSeriesK(series){
-  return (Array.isArray(series)?series:[]).map(function(value){
+  return AresRounding.keepDepletion(series,(Array.isArray(series)?series:[]).map(function(value){
     return Math.round(Number(value||0)/100000);
-  });
+  }));
 }
 function simulationTerminalRappen(result,key,fallbackYears){
   var sim=simulationPayload(result);
@@ -10033,7 +10033,9 @@ function aaFanGoalMarkers(result,labels){
 }
 function _aaFanByKey(chart){
   var byKey={};
-  ((chart&&chart.data&&chart.data.datasets)||[]).forEach(function(d){if(d&&d.scenarioKey&&Array.isArray(d.data))byKey[d.scenarioKey]=d;});
+  // mcq2 (A7): Beschriftung, Spannen- und Verzehrsatz lesen die GERUNDETE Reihe (aresDisplay,
+  // mit Verzehr-Spalte); gezeichnet wird ungerundet (data).
+  ((chart&&chart.data&&chart.data.datasets)||[]).forEach(function(d){if(d&&d.scenarioKey&&Array.isArray(d.data))byKey[d.scenarioKey]=Array.isArray(d.aresDisplay)?{scenarioKey:d.scenarioKey,data:d.aresDisplay,borderColor:d.borderColor}:d;});
   return byKey;
 }
 function renderAaFanRangeSentence(){
@@ -10144,9 +10146,11 @@ function upgradeFanChartWithMonteCarlo(result){
   var _reserveR=aaReserveSockelRappen(result,mc);
   var _withSockel=function(s){return (Array.isArray(s)?s:[]).map(function(v){return Number(v||0)+_reserveR;});};
   var _prep=function(s){var k=simulationSeriesK(_reserveR>0?_withSockel(s):s);return (k.length>_hCut)?k.slice(0,_hCut):k;};
-  var p90=_prep(mc.target_p90_series_rappen);
-  var p50=_prep(mc.target_p50_series_rappen);
-  var p10=_prep(mc.target_p10_series_rappen);
+  // mcq2 (A1212 A7): Kurven ungerundet (keine Treppen), Zahlen im Tooltip gerundet (aresDisplay).
+  var raw=result.monte_carlo;
+  var p90=_prep(raw.target_p90_series_rappen),d90=_prep(mc.target_p90_series_rappen);
+  var p50=_prep(raw.target_p50_series_rappen),d50=_prep(mc.target_p50_series_rappen);
+  var p10=_prep(raw.target_p10_series_rappen),d10=_prep(mc.target_p10_series_rappen);
   var deterministic=_prep(sim&&sim.target_mix_series_rappen);
   var componentSeries=resultCashflowProjectionComponentSeries(result,Math.max(0,labels.length-1),labels);
   var eventPointRadius=[0];
@@ -10166,7 +10170,7 @@ function upgradeFanChartWithMonteCarlo(result){
     {
       label:aaScenarioLabel('p90'),
       scenarioKey:'p90',
-      data:p90,
+      data:p90,aresDisplay:d90,
       borderColor:sollColor(0.30),
       backgroundColor:sollColor(0.10),
       _sollTone:{border:0.30,bg:0.10},
@@ -10179,7 +10183,7 @@ function upgradeFanChartWithMonteCarlo(result){
     {
       label:aaScenarioLabel('p50'),
       scenarioKey:'p50',
-      data:mainData,
+      data:mainData,aresDisplay:p50.length?d50:null,
       borderColor:sollColor(),
       backgroundColor:sollColor(0.10),
       _sollTone:{border:null,bg:0.10},
@@ -10196,7 +10200,7 @@ function upgradeFanChartWithMonteCarlo(result){
     {
       label:aaScenarioLabel('p10'),
       scenarioKey:'p10',
-      data:p10,
+      data:p10,aresDisplay:d10,
       borderColor:sollColor(0.30),
       backgroundColor:'transparent',
       _sollTone:{border:0.30,bg:null},

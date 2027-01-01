@@ -54,10 +54,11 @@ def test_var_explanation_matches_computed_confidence_level():
 
 def test_two_volatility_figures_are_labelled_by_definition():
     flat = _text().replace("\n", " ")
-    # G7: beide Werte ueber den gemeinsamen Formatter ("7.54 %").
-    assert "7.54 %" in flat and "7.68 %" in flat
+    # G7: beide Werte ueber den gemeinsamen Formatter ("7.54 %"); mcq2 (A1212 A3):
+    # der simulierte Wert mit einer Nachkommastelle (Stufe >= 2 SE), Modellwert exakt.
+    assert "7.54 %" in flat and "7.7 %" in flat and "7.68 %" not in flat
     assert "MODELL" in flat[max(0, flat.index("7.54 %") - 120):flat.index("7.54 %") + 80].upper()
-    row = flat[max(0, flat.index("7.68 %") - 120):flat.index("7.68 %")]
+    row = flat[max(0, flat.index("7.7 %") - 120):flat.index("7.7 %")]
     assert "simuliert" in row, row
 
 

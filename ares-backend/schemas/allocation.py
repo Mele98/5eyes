@@ -1684,6 +1684,8 @@ class GoalShortfallResponse(BaseModel):
     success_probability_ppm: Optional[int] = None
     reference_kind: Optional[str] = None
     reference_rappen: Optional[int] = None
+    # mcq2 (P25): Anzeigewert auf die Genauigkeit der Simulation (>= 2 SE; 0 bleibt 0).
+    shortfall_p25_display_rappen: Optional[int] = None
 
 
 class GoalAnalysisResponse(BaseModel):
@@ -1734,6 +1736,13 @@ class GoalAnalysisResponse(BaseModel):
     projected_value_p90_rappen: Optional[int] = None
     # R-00d: gespeicherter Fehlbetrag (None = kein Snapshot fuer dieses Ziel).
     goal_shortfall: Optional[GoalShortfallResponse] = None
+    # mcq2 (A1, CIO 01.01.2027): Nachbewertung -- Pfadzahl der Quelle, Genauigkeits-
+    # satz je Quelle, Hinweis bei knappem Entscheid, Anzeigewert des Fehlbetrags.
+    # Ohne Deklaration verwarf pydantic sie lautlos (App ohne Satz, Rohbetrag).
+    success_probability_n_paths: Optional[int] = None
+    success_precision_note: Optional[str] = None
+    status_reevaluation_note: Optional[str] = None
+    shortfall_p25_display_rappen: Optional[int] = None
 
 
 class MonteCarloGoalSummaryResponse(BaseModel):
@@ -1752,6 +1761,10 @@ class MonteCarloGoalSummaryResponse(BaseModel):
     evaluation_note: Optional[str] = None
     evaluation_status: Optional[str] = None
     not_evaluated_reason: Optional[str] = None
+    # mcq2 (A1): Zaehler/Nenner der Zielmessung und Rundungsstufe des P25 (>= 2 SE).
+    success_paths: Optional[int] = None
+    sample_paths: Optional[int] = None
+    shortfall_p25_display_step_rappen: Optional[int] = None
 
 
 class MonteCarloResponse(BaseModel):
@@ -1816,6 +1829,16 @@ class MonteCarloResponse(BaseModel):
     # schlagen external_reserve_rappen dann NICHT erneut auf).
     reserve_accounting_basis: Optional[str] = None
     external_reserve_balance_series_rappen: list[int] = Field(default_factory=list)
+    # H-375 (mcq): Seed-/Ziehungs-/Kernversion, Rechennachweis (SHA-256 der
+    # wirksamen Eingaben) und Grundlagen der Anzeige-Rundung (core/mc_precision.py).
+    # Ohne Deklaration verwarf pydantic sie lautlos (wie DECUM-DEPLETION-001).
+    seed_scheme: Optional[str] = None
+    draw_scheme: Optional[str] = None
+    mc_model_version: Optional[str] = None
+    calculation_digest: Optional[str] = None
+    display_precision: Optional[dict] = None
+    # mcq2 (A1): Plan-Solvenz derselben Pfade (Zaehler, Nenner, Ziele).
+    target_plan_solvency: Optional[dict] = None
 
 
 class LiveRebalancingPositionResponse(BaseModel):

@@ -438,13 +438,28 @@ def _digest(result: dict) -> str:
 # (None); sonst ist das Ergebnis identisch (JSON-Vergleich 790f1a56 gegen den
 # Integrationsstand: nur diese zwei Schluessel je Zielzeile kommen hinzu).
 # Vorher 37fc4acf...5c68a6e4c4b79.
-# Offen-P2-2 (CIO 31.12., PR #1207): das «Medianvermoegen» eines Ausgabenziels
-# (``projected_value_p10/p25/p50/p90_rappen``, SOLL und IST) ist jetzt der
-# Scope-Pfad nach den Abfluessen der hoeheren Raenge (wie A-8 deterministisch),
-# nicht mehr der Pfad ohne Zielabfluesse. Genau diese vier Schluessel je
-# Zielzeile aendern sich (JSON-Vergleich 6325d6c8 gegen #1207, sonst identisch,
-# auch Erfolg und Fehlbetrag); vorher 0a70099b...6cdc299e2.
-PRE_A4_DIGEST = "f1b8d6b8239dfb1b2b0eb1096c604342d86897b3c2f4363b5e9b5e59913e1c6f"
+# H-370 (mcdet): der Seed der Allokations-MC ist ein Inhalts-Seed
+# (MC_SEED_SCHEME v2: CMA-Momente statt cma.id, keine mandate_id); der Fall
+# hier zieht damit einmalig einen anderen, jetzt prozess- und DB-stabilen
+# Wuerfel. Gleiche Mathematik, nur ein anderer Seed (lokal Windows und CI
+# Linux derselbe Wert). Vorher 0a70099bf300...016b6cdc299e2.
+# mcq (H-375 F2): Seed-Schema v3 (Common Random Numbers: nur Horizont,
+# Pfadzahl, Anlageklassen) -- wieder einmalig ein anderer Wuerfel, gleiche
+# Mathematik. Vorher 6b34b5ac5830...b07645d713d4f.
+# mcq (H-375 F1/F4): vektorisierter Kern mit antithetischen Ziehungen
+# (pcg64-standard-normal-antithetic-v1) und neue Payload-Felder
+# (seed_scheme, draw_scheme, mc_model_version, calculation_digest,
+# display_precision); die Paritaet zur alten Schleife bei gleichen Ziehungen
+# belegt tests/test_h375_mc_kernel_parity.py. Vorher 0ecc194f48c6...c457da6f86.
+# Der Rechennachweis bindet die Momente vor ``math.log`` (plattformtreu:
+# Windows und Linux CI derselbe Wert).
+# zielwk2 (#1207 Phase B, CIO 31.12./01.01.): Merge von #1212 auf #1207 -- S-02
+# Bezahlt-Pfad in goal_path_measures (Erfolg/Deckung je Ausgabenziel),
+# Offen-P2-2 (Medianvermoegen eines Ausgabenziels auf dem Scope-Pfad nach den
+# vorrangigen Abfluessen) und die Teuerung ACT/365.25 je Faelligkeit
+# (core.inflation_time); gleiche Ziehungen (CRN v3). Einmalige
+# Methodenumstellung, Werte in der Golden-Tabelle des PR. Vorher 5543e6b8f07d...f6fc84095953.
+PRE_A4_DIGEST = "0ba02d36a6b1b2ab0b142b7e5086bfdb638c3bd0fd39b2dd4da2cecfa9f4c2a8"
 
 
 def _without_h310c_shortfall_reference(result: dict) -> tuple[dict, list]:
@@ -480,6 +495,19 @@ def test_without_contract_results_are_bit_identical_to_before():
     axis = stripped.pop("axis_year_labels")
     assert axis == fan_axis_year_labels(stripped["year_labels"])
     assert stripped.pop("axis_tick_indices") == fan_axis_tick_indices(axis)
+    # mcq2 (A1212 A1/A3): Zaehler/Nenner je Zielzeile (SOLL und IST), P25-Rundungsstufe,
+    # Kennzahl-Stufen (>= 2 SE) und die Plan-Solvenz derselben Pfade; JSON-Vergleich
+    # gegen 934d869d: nur diese Schluessel kommen hinzu (keine neuen Zufallszahlen); hier geprueft, dann entfernt.
+    plan = stripped.pop("target_plan_solvency")
+    assert plan["sample_paths"] == stripped["simulations"] and 0 <= plan["success_paths"] <= plan["sample_paths"]
+    steps = stripped["display_precision"].pop("kpi_steps_bps")
+    assert steps and all(isinstance(v, int) and v > 0 for v in steps.values())
+    for row in (stripped.get("goal_summaries") or []) + (stripped.get("current_goal_summaries") or []):
+        paths = row.pop("sample_paths")
+        success = row.pop("success_paths")
+        row.pop("shortfall_p25_display_step_rappen")
+        assert paths == stripped["simulations"]
+        assert row["success_rate_pct"] == int(round(success / paths * 100))
     assert _digest(stripped) == PRE_A4_DIGEST
     # Bezugsgroesse = Zielbetrag/Summe der Zahlungen (vom Bewertungsdatum
     # abhaengig, darum kein fester Wert): SOLL und IST dieselbe, je Ziel > 0.

@@ -226,6 +226,8 @@ def test_tile_and_report_show_the_same_value(monkeypatch, probabilities, weights
     monkeypatch.setattr(advisory_report, "_allocation_projection_hidden", lambda db, m: False)
     monkeypatch.setattr(advisory_report, "_cached_current_ta", lambda db, m: ta)
     monkeypatch.setattr(advisory_report, "_cached_active_goals", lambda db, m: goals)
+    # mcq2 (A1): ohne Faecher-Simulation keine Nachbewertung -> Optimizer-Evidenz.
+    monkeypatch.setattr(advisory_report, "_report_strategy_monte_carlo", lambda db, m: None)
     report_bps = advisory_report._compute_goal_achievement_score_bps(None, None)
     assert report_bps is not None
 

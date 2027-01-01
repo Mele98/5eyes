@@ -610,14 +610,13 @@
   }
 
   // ------------------------------------------------ Prognose-Verzehr (E2E-12)
-  // Erste Spalte unter null (N-915-05: strikt < 0), Jahr wie die Achse (H-325 N3, depletion_display).
+  // Erste Spalte < 0, Jahr wie die Achse; «2051/2052» bei unsicherem Jahr (H-375, AresRounding).
   function depletionYear(labels, series){
-    for (var i = 0; i < (series || []).length; i++) { if (Number(series[i]) < 0) { var y = labels && labels[i] != null ? String(labels[i]).slice(0, 4) : null; return y && i ? String(y - 1) : y; } }
-    return null;
+    return AresRounding.mcDepletionYear(labels, series);
   }
-  // "aufgebraucht" nur, wenn zuvor Vermoegen da war; sonst (Start <= 0) Finanzierungsluecke.
+  // Start <= 0: Finanzierungsluecke.
   function depletionPhrase(series, year){
-    return Number((series || [])[0]) > 0 ? 'Vermögen aufgebraucht bis Ende ' + year : 'Finanzierungslücke ab ' + year;
+    return Number((series || [])[0]) > 0 ? 'Vermögen aufgebraucht ' + AresRounding.mcDepletionWhen(year) : 'Finanzierungslücke ' + AresRounding.mcGapWhen(year);
   }
   // Satz unter dem Faecher bei Verzehr (H-318c: Achse ab 0, wie PDF).
   // Massgeblich: schwaechster negativer Verlauf, P90 < 0 vor P50 < 0 vor P10 < 0.
@@ -627,7 +626,7 @@
     var tail = ' Die Grafik endet bei null; danach Finanzierungslücke.';
     var mid = depletionYear(labels, p50), low = depletionYear(labels, p10), high = depletionYear(labels, p90);
     if (Number(p90[last]) < 0 && mid) {
-      return depletionPhrase(p50, mid) + ' (mittlerer Verlauf); auch im günstigen Verlauf (90-%-Wert) bis Ende ' + high + '.' + tail;
+      return depletionPhrase(p50, mid) + ' (mittlerer Verlauf); auch im günstigen Verlauf (90-%-Wert) ' + AresRounding.mcDepletionWhen(high) + '.' + tail;
     }
     if (Number(p50[last]) < 0 && mid) {
       return depletionPhrase(p50, mid) + ' (mittlerer Verlauf, in mehr als der Hälfte der Verläufe).' + tail;
