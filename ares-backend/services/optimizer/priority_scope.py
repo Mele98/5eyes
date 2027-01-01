@@ -97,6 +97,27 @@ _BATCH_KEYS: dict = {}
 # Auswertung ein neues Objekt fuer denselben Batch. Schluessel: Identitaet der
 # Liste plus die Identitaeten ihrer (unveraenderlichen) Ziele.
 _RANK_STRUCT: dict = {}
+# zielperf (Laufzeit): Reservekonto je Scope (A-11), reine Funktion der
+# unveraenderlichen Plan-Serien des Replay-Kontexts (Identitaet + Inhaltsschluessel).
+_RESERVE_BALANCE: dict = {}
+_TILED: dict = {}
+
+
+def _rows_of(balance: np.ndarray, shape: tuple):
+    """``balance`` (Spalten) als volle Zeilenmatrix fuer ``paths + balance``
+    (dieselbe elementweise Addition ohne Broadcast ueber kurze Zeilen,
+    Laufzeit); nur fuer gecachte, schreibgeschuetzte Kontostaende."""
+    if balance.ndim != 1 or len(shape) != 2 or balance.flags.writeable or balance.shape[0] != shape[1]:
+        return balance
+    key = (id(balance), int(shape[0]))
+    hit = _TILED.get(key)
+    if hit is None or hit[0] is not balance:
+        if len(_TILED) >= 64:
+            _TILED.pop(next(iter(_TILED)))
+        tiled = np.tile(balance, (int(shape[0]), 1))
+        tiled.setflags(write=False)
+        hit = _TILED[key] = (balance, tiled)
+    return hit[1]
 
 
 def _batch_memo(liabilities) -> dict:
@@ -513,10 +534,39 @@ class ScopeReplayInputs:
         if not any(self.reserve_balance_series_rappen):
             return None
         n_cols = int(n_cols)
+        excluded = frozenset(str(goal_id) for goal_id in excluded_release_goal_ids)
+        # Laufzeit (dieselben Werte): reine Funktion der unveraenderlichen
+        # Plan-Serien -- im Solver je Auswertung dieselben Objekte.
+        death = self.death_year_index_per_path
+        cacheable = (
+            isinstance(self.reserve_balance_series_rappen, tuple)
+            and isinstance(self.goal_reserve_release_series_rappen, tuple)
+            and (death is None or (isinstance(death, np.ndarray) and not death.flags.writeable))
+        )
+        memo_key = (
+            id(self.reserve_balance_series_rappen), id(self.goal_reserve_release_series_rappen),
+            id(death), excluded, n_cols,
+        )
+        if cacheable:
+            entry = _RESERVE_BALANCE.get(memo_key)
+            if entry is not None and entry[0] is self.reserve_balance_series_rappen and (
+                entry[1] is self.goal_reserve_release_series_rappen
+            ) and entry[2] is death:
+                return entry[3]
+        balance = self._scope_reserve_balance_uncached(excluded, n_cols)
+        if cacheable:
+            balance.setflags(write=False)
+            if len(_RESERVE_BALANCE) >= 64:
+                _RESERVE_BALANCE.pop(next(iter(_RESERVE_BALANCE)))
+            _RESERVE_BALANCE[memo_key] = (
+                self.reserve_balance_series_rappen, self.goal_reserve_release_series_rappen, death, balance,
+            )
+        return balance
+
+    def _scope_reserve_balance_uncached(self, excluded: frozenset, n_cols: int) -> np.ndarray:
         series = [int(v) for v in self.reserve_balance_series_rappen[:n_cols]]
         series += [series[-1]] * (n_cols - len(series))
         balance = np.asarray(series, dtype=np.float64)
-        excluded = {str(goal_id) for goal_id in excluded_release_goal_ids}
         withheld = np.zeros(n_cols, dtype=np.float64)
         for goal_id, release in self.goal_reserve_release_series_rappen:
             if str(goal_id) in excluded:
@@ -1098,7 +1148,8 @@ class PriorityScopeWealth:
         )
         if balance is None:
             return paths
-        out = np.asarray(paths, dtype=np.float64) + balance
+        paths = np.asarray(paths, dtype=np.float64)
+        out = paths + _rows_of(balance, paths.shape)
         out.setflags(write=False)
         self._economic[key] = out
         return out
