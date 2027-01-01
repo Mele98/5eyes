@@ -4171,11 +4171,8 @@ function btRenderLineChart(container, series, opts){
     return;
   }
   var W = container.clientWidth || 1100;
-  // PK-33c (A1197b P3-3): ein Drawdown beginnt oben bei 0 -- die Legende steht
-  // dort auf den Kurven; darum unter der Zeitachse (eigene Zeilen).
-  var legendRows = opts.isDrawdown ? series.length : 0;
-  var H = (opts.height || 240) + legendRows * 14;
-  var marginLeft = 60, marginRight = 16, marginTop = 16, marginBottom = 36 + legendRows * 14;
+  var lr = opts.isDrawdown ? series.length * 14 : 0, H = (opts.height || 240) + lr;
+  var marginLeft = 60, marginRight = 16, marginTop = 16, marginBottom = 36 + lr;
   var innerW = W - marginLeft - marginRight;
   var innerH = H - marginTop - marginBottom;
 
@@ -4187,7 +4184,6 @@ function btRenderLineChart(container, series, opts){
   var xMax = arrMax( allYears);
   if(xMin === xMax) xMax = xMin + 1;
 
-  // y-Domäne (mit Padding)
   var yMinRaw = (opts.yMin !== undefined && opts.yMin !== null) ? opts.yMin : arrMin( allYs);
   var yMaxRaw = (opts.yMax !== undefined && opts.yMax !== null) ? opts.yMax : arrMax( allYs);
   if(opts.isDrawdown){
@@ -4205,7 +4201,6 @@ function btRenderLineChart(container, series, opts){
 
   var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="' + H + '" preserveAspectRatio="none" style="display:block">';
 
-  // Gridlines (5 horizontal)
   var nGrid = 5;
   for(var i=0; i<=nGrid; i++){
     var y = marginTop + (innerH * i / nGrid);
@@ -4232,7 +4227,6 @@ function btRenderLineChart(container, series, opts){
     }
   });
 
-  // Series als Polylines
   series.forEach(function(s){
     if(opts.fillBelow && opts.isDrawdown){
       // Area fill für Drawdown
@@ -4247,9 +4241,8 @@ function btRenderLineChart(container, series, opts){
         + ' stroke-linejoin="round" stroke-linecap="round"/>';
   });
 
-  // Legende oben rechts
   var legendX = marginLeft + 8;
-  var legendY = legendRows ? H - marginBottom + 30 : marginTop + 12;
+  var legendY = lr ? H - marginBottom + 30 : marginTop + 12;
   series.forEach(function(s, idx){
     var yy = legendY + idx * 14;
     svg += '<line x1="' + legendX + '" y1="' + yy + '" x2="' + (legendX+18) + '" y2="' + yy + '" stroke="' + s.color + '" stroke-width="2"' + (s.dash ? ' stroke-dasharray="5 3"' : '') + '/>';

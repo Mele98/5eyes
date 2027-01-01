@@ -710,8 +710,10 @@ def test_p3_3_texts_say_no_invoice_and_no_nested_brackets():
 def test_p3_3_drawdown_legend_sits_below_the_curves():
     src = (pathlib.Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend" / "ares-main-12.js").read_text(
         encoding="utf-8")
-    assert "var legendRows = opts.isDrawdown ? series.length : 0;" in src
-    assert "var legendY = legendRows ? H - marginBottom + 30 : marginTop + 12;" in src
+    # Drawdown: je Serie eine Legendenzeile unter der Zeitachse (Hoehe und Rand wachsen mit).
+    assert "var lr = opts.isDrawdown ? series.length * 14 : 0, H = (opts.height || 240) + lr;" in src
+    assert "marginBottom = 36 + lr;" in src
+    assert "var legendY = lr ? H - marginBottom + 30 : marginTop + 12;" in src
 
 
 # --- P3-4: Kostenausweis, Spalte «Satz» ---------------------------------------------------
