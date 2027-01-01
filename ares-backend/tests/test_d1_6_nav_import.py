@@ -328,7 +328,7 @@ def test_dates_must_be_valuation_days_of_the_calendar_edge_days(env, day, ok):
     if not ok:
         assert codes(report, "error") == ["NAV_DATE_NOT_VALUATION_DAY"]
         assert "kein Bewertungstag" in report["issues"][0]["message"]
-        assert "SIX" in report["issues"][0]["message"]
+        assert "Schweizer Börse" in report["issues"][0]["message"]
 
 
 def test_calendar_days_nav_cal_allows_year_end_and_holidays(env):

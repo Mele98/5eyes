@@ -480,6 +480,29 @@ def validation_verdict(data: Mapping, terms: Mapping, index_bps=published_index_
             "reason": None if passes else "Modellreihe verfehlt die Toleranz im Prüfzeitraum"}
 
 
+_OUT_OF_SAMPLE_CACHE: dict[str, tuple[int, ...]] = {}
+
+
+def out_of_sample_years(data: Mapping, sha256: Optional[str] = None, index_bps=published_index_bps) -> list[int]:
+    """Jahre ausserhalb der Kalibrierung mit Modellfenster (ganzes
+    Kalenderjahr) und veroeffentlichtem Indexwert -- nur sie koennen einen
+    Pruefzeitraum bilden (``validation_verdict``). Leer: das Paket ist nicht
+    freigebbar, gleich welcher Datensatz vorliegt (A1210-03)."""
+    if sha256 is not None and sha256 in _OUT_OF_SAMPLE_CACHE and index_bps is published_index_bps:
+        return list(_OUT_OF_SAMPLE_CACHE[sha256])
+    try:
+        exact = model_window_returns_exact(data)
+    except StressBondModelInvalid:
+        return []
+    calibration = set(data["calibration"]["years"])
+    years = sorted({int(end[:4]) for start, end in exact
+                    if start == f"{int(end[:4]) - 1:04d}-12-31" and end.endswith("-12-31")
+                    and int(end[:4]) not in calibration and index_bps(int(end[:4])) is not None})
+    if sha256 is not None and index_bps is published_index_bps:
+        _OUT_OF_SAMPLE_CACHE[sha256] = tuple(years)
+    return years
+
+
 def _releases_path() -> Path:
     return Path(__file__).resolve().parents[2] / "config" / STRESS_MODEL_RELEASES_FILE
 

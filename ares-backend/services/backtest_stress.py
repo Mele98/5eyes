@@ -192,6 +192,9 @@ STRESS_FX_SOURCE_DAILY = "daily"
 STRESS_FX_SOURCE_SNB_MONTHLY = "snb_monthly"
 
 
+_UNREAD = object()
+
+
 class StressFx:
     """Kurse ``<ccy> -> Referenzwaehrung`` an den Phasengrenzen des Katalogs,
     aus ``asset_class_fx_history`` (dieselbe Quelle, Quellenprioritaet und
@@ -214,13 +217,21 @@ class StressFx:
         self._series, self._sources, self._observations = self._tiers[self._tier]
         self.used: dict[tuple[str, str], dict] = {}
         # A1210-02: Freigabestand der Modellreihe aus der DB, je Kursbasis neu
-        # gelesen (Widerruf wirkt ab der naechsten Rechnung, ohne Neustart).
-        self.model_release = stress_model_release_status(db)
+        # gelesen (Widerruf wirkt ab der naechsten Rechnung, ohne Neustart) --
+        # erst beim ersten Bedarf (nur wenn eine Klasse die Modellreihe nutzt).
+        self._db = db
+        self._model_release = _UNREAD
+
+    @property
+    def model_release(self) -> dict:
+        if self._model_release is _UNREAD:
+            self._model_release = stress_model_release_status(self._db, customer=True)
+        return self._model_release
 
     def reference_stress_catalog(self) -> dict | None:
         """d1chf2: Referenzreihen-Zellen fuer das Optimierer-Panel (Duck-Type,
         keine Kante Optimierer -> Backtest-Service)."""
-        return reference_stress_catalog(self.reference_currency, release=self.model_release)
+        return reference_stress_catalog(self.reference_currency, release=lambda: self.model_release)
 
     @staticmethod
     def _observed(series, ccy: str, iso: str, observations=None) -> str | None:
@@ -364,7 +375,7 @@ def stress_reference_overlays(weights_bps: Mapping[str, int], reference_currency
         if found is not None:
             current = current_stress_bond_model()
             candidate = current if (current is not None and current["series_key"] == found["series_key"]) else None
-            granted = released_model(release)
+            granted = released_model(release() if callable(release) else release) if candidate is not None else None
             model = candidate if (candidate is not None and granted is not None
                                   and granted["sha256"] == candidate["sha256"]
                                   and granted["version"] == candidate["version"]) else None
@@ -440,9 +451,9 @@ def scenario_with_reference_series(scenario: Mapping, overlays: Mapping[str, Map
     return {**dict(scenario), "annual_returns_bps": entries}
 
 
-def stress_table_reason(reason_code) -> str:
+def stress_table_reason(code_of_item) -> str:
     """A1210-07: Kurzgrund je Reason-Code (eine Quelle fuer App und PDF)."""
-    code = str(reason_code or "")
+    code = str(code_of_item or "")
     if code == ReasonCode.STRESS_MODEL_NOT_RELEASED:
         return STRESS_TABLE_REASON_MODEL
     if code == ReasonCode.STRESS_REFERENCE_SERIES_MISSING:
@@ -484,7 +495,14 @@ def reference_stress_catalog(reference_currency: str, weights_bps: Mapping[str, 
     (``None`` = nicht berechnet), Waehrung je Klasse, Namen, Hinweise."""
     ref = str(reference_currency or "CHF").upper()
     weights = weights_bps if weights_bps is not None else {b: 1 for b in STRESS_REFERENCE_BUCKETS}
-    overlays = stress_reference_overlays(weights, ref, release)
+    resolved: dict = {}
+
+    def _release():  # A1210-02: Freigabestand nur lesen, wenn eine Klasse die Modellreihe nutzt
+        if "value" not in resolved:
+            resolved["value"] = release() if callable(release) else release
+        return resolved["value"]
+
+    overlays = stress_reference_overlays(weights, ref, _release)
     if not overlays:
         return None
     names = [SUB_ASSET_CLASS_LABELS[o["series_key"]] for o in overlays.values()]
@@ -515,7 +533,7 @@ def reference_stress_catalog(reference_currency: str, weights_bps: Mapping[str, 
         # eine gespeicherte Solver-Auswertung traegt sie und wird beim Lesen
         # gegen den heutigen Freigabestand geprueft.
         "modelled_scenarios": {
-            sid: _model_binding(release) for sid, sc in scenarios.items() if sc is not None and any(
+            sid: _model_binding(_release()) for sid, sc in scenarios.items() if sc is not None and any(
                 "Modellreihe" in str(((e.get("sources") or {}).get(b) or {}).get("source", ""))
                 for e in sc["annual_returns_bps"] for b in overlays)},
         # h357b: Grund je nicht berechnetem Szenario (Reihe fehlt / Modell nicht freigegeben).
@@ -542,7 +560,7 @@ def compute_stress_bundle(weights_bps: Mapping[str, int], fx: StressFx) -> dict:
     bundle_used: dict[tuple[str, str], dict] = {}
     reference_currency = str(getattr(fx, "reference_currency", None) or "CHF").upper()
     ref_catalog = reference_stress_catalog(reference_currency, weights_bps,
-                                           release=getattr(fx, "model_release", None))
+                                           release=lambda: getattr(fx, "model_release", None))
     overlays = ref_catalog["overlays"] if ref_catalog else {}
     overlay_names = ref_catalog["series_names"] if ref_catalog else []
     used_catalog: list[dict] = []

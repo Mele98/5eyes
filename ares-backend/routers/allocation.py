@@ -2861,19 +2861,22 @@ def _gate_solver_stress_model(obj, model, db):
         if gated is None:
             return {**obj, "target_allocation": inner} if inner is not obj.get("target_allocation") else obj
         return {**obj, "stress_evaluations": gated[0], "reasoning": gated[1], "target_allocation": inner}
-    resp = model.model_validate(obj)
+    def _raw(name):  # ORM-Zeile, Payload oder Antwortmodell unveraendert lesen
+        return obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
+
     try:
-        parsed = json.loads(resp.stress_evaluations_json) if resp.stress_evaluations_json else None
+        parsed = json.loads(_raw("stress_evaluations_json")) if _raw("stress_evaluations_json") else None
     except (TypeError, ValueError):
-        return resp
+        return obj
     field = "optimizer_reasoning_json" if model is TargetAllocationResponse else "reasoning_json"
     try:
-        lines = json.loads(getattr(resp, field)) if getattr(resp, field) else None
+        lines = json.loads(_raw(field)) if _raw(field) else None
     except (TypeError, ValueError):
         lines = None
     gated = gate_stored_solver_stress(db, parsed, lines)
     if gated is None:
-        return resp
+        return obj  # nichts zurueckzuhalten: Antwort unveraendert (wie vor A1210-05)
+    resp = model.model_validate(obj)
     update = {"stress_evaluations_json": json.dumps(gated[0], ensure_ascii=False, sort_keys=True)}
     if isinstance(gated[1], list):
         update[field] = json.dumps(gated[1], ensure_ascii=False)

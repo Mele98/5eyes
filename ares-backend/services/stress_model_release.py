@@ -261,7 +261,8 @@ def _check_row(db: Session, row: Any, key: Optional[bytes], key_id: Optional[str
         raise StressModelReleaseInvalid(f"Datensatz {row.id}: Antrag und Freigabe von derselben Person")
 
 
-def stress_model_release_status(db: Optional[Session], *, model: Optional[Mapping] = None) -> dict:
+def stress_model_release_status(db: Optional[Session], *, model: Optional[Mapping] = None,
+                                customer: bool = False) -> dict:
     """Freigabestand der Modellreihe. ``released`` nur mit genau einem
     gueltigen Datensatz ``released`` fuer Version und Hash des Pakets, ohne
     Widerruf, mit gueltigem Datum, Punkten gleich dem Paket und bestandenem
@@ -272,6 +273,13 @@ def stress_model_release_status(db: Optional[Session], *, model: Optional[Mappin
            "model_version": (model or {}).get("version"), "model_sha256": (model or {}).get("sha256")}
     if not model:
         return {**out, "status": "model_invalid", "reason": sbm.STRESS_BOND_MODEL_ERROR or "Modellreihe ungültig"}
+    if customer and not sbm.out_of_sample_years(model["package_data"], model["sha256"]):
+        # Kundenrechnung: ohne unbenutztes Jahr mit Daten kann kein Datensatz
+        # freigeben (Pruefzeitraum ohne Daten) -- das Register wird dann nicht
+        # gelesen. Die Administration liest es immer (customer=False).
+        return {**out, "status": "validation_failed",
+                "reason": "Prüfzeitraum ohne Daten: das Modellpaket enthält kein Jahr ausserhalb der "
+                          "Kalibrierung mit Modellfenster und veröffentlichtem Indexwert"}
     if db is None:
         return {**out, "status": "not_released", "reason": "kein Freigabedatensatz für Version und Hash des Pakets"}
     rows = (db.query(StressModelReleaseDecision)
@@ -394,7 +402,7 @@ def gate_stored_solver_stress(db: Optional[Session], evaluations: Any, reasoning
     Szenarien). Gate und Widerruf wie die Live-Rechnung."""
     if not stored_stress_model_withheld(evaluations):
         return None
-    gated, withheld = gate_stored_stress_model(evaluations, stress_model_release_status(db))
+    gated, withheld = gate_stored_stress_model(evaluations, stress_model_release_status(db, customer=True))
     if isinstance(reasoning, list):
         reasoning = [line for line in reasoning if not is_stress_line_of(line, withheld)]
     return gated, reasoning

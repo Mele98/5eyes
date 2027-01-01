@@ -48,7 +48,7 @@
         ' bp, Bias ' + cal.bias_bps + ' bp; Grenzen ' + cal.year_limit_bps + ' / ' + cal.mae_limit_bps + ' bp');
       // A1210-10: Referenz auf 0.1 % gerundet -- je Wert +-5 bp.
       line(box, 'Rundung der Referenz ±' + cal.reference_rounding_bps + ' bp: max. Abweichung ' +
-        cal.max_abs_deviation_interval_bps[0] + ' bis ' + cal.max_abs_deviation_interval_bps[1] + ' bp, MAE ' +
+        cal.max_abs_deviation_interval_bps[0] + ' bis ' + cal.max_abs_deviation_interval_bps[1] + ' bp, mittlere absolute Abweichung ' +
         cal.mean_abs_deviation_interval_bps[0] + ' bis ' + cal.mean_abs_deviation_interval_bps[1] + ' bp');
       (cal.rows || []).forEach(function(r){
         line(box, r.year + ': Modell ' + r.model_bps + ' bp, Index ' + r.index_bps + ' bp, Abweichung ' + r.deviation_bps +

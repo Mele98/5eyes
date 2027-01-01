@@ -669,3 +669,39 @@ def test_rendered_stress_texts_name_only_allowlisted_sources(monkeypatch, tmp_pa
     assert names <= {"SIX", "SNB"} and ("SNB" in names) is released
     rest = _rendered_without_allowlisted(rendered)
     assert not _CHANNEL_SOURCE_NAMES.search(_re.sub(r"\s+", " ", rest)), rest[:400]
+
+
+# ---------------------------------------------------------------------------
+# Abfragebudget: ohne freigebbares Paket liest die Kundenrechnung das Register nicht
+# ---------------------------------------------------------------------------
+
+def test_customer_path_reads_no_register_when_the_package_cannot_be_released(tmp_path):
+    from sqlalchemy import event
+
+    from services.market_data import stress_bond_model as sbm
+    from services.stress_model_release import stress_model_release_status
+    from tests.stress_fx_helpers import release_db
+
+    model = sbm.current_stress_bond_model()
+    assert model is not None and sbm.out_of_sample_years(model["package_data"]) == []
+    engine, factory = release_db(tmp_path)
+    db = factory()
+    seen: list[str] = []
+    event.listen(engine, "before_cursor_execute", lambda *a: seen.append(a[2]))
+    try:
+        status = stress_model_release_status(db, customer=True)
+        assert status["released"] is False and status["status"] == "validation_failed"
+        assert not [s for s in seen if "stress_model_release_decisions" in s]
+        admin = stress_model_release_status(db)  # Administration liest das Register immer
+        assert admin["status"] == "not_released"
+        assert [s for s in seen if "stress_model_release_decisions" in s]
+    finally:
+        db.close()
+        engine.dispose()
+
+
+def test_out_of_sample_years_of_the_test_package_is_the_validation_year(monkeypatch, tmp_path):
+    from services.market_data import stress_bond_model as sbm
+
+    model = install_validation_package(monkeypatch, tmp_path)
+    assert sbm.out_of_sample_years(model["package_data"]) == [2025]
