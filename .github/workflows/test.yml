@@ -849,6 +849,15 @@ jobs:
         # entscheidet ueber die Warnzeile beim Web-Start.
         run: python -m pytest tests/test_e4_7_idle_in_transaction_start_warning.py -v -rA
 
+      - name: Postgres eindeutiger Kettenkopf contract_documents (pk69h A1182e P2-1)
+        working-directory: ares-backend
+        env:
+          POSTGRES_TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/ares_rls
+        # Revision e7c4a9b2d6f1 (legt auch die Spalte aus #1197/633a0c90 an):
+        # Nachtrag nur eindeutiger Plaetze, Teilindex (23505), echtes Rennen
+        # zweier Verbindungen, Downgrade/Upgrade idempotent.
+        run: python -m pytest tests/test_postgres_pk69h_chain_slot_live.py -v -rA
+
       - name: Postgres CHECK-Verstoss -> 422 (RC-CH-1-F1)
         working-directory: ares-backend
         env:

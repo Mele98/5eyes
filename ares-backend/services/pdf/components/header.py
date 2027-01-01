@@ -6,7 +6,7 @@ Dark-Banner mit 2-spaltigem Layout:
 """
 from __future__ import annotations
 
-from core.customer_terms import customer_term
+from core.customer_terms import customer_term, mandate_role_texts
 from reportlab.lib import colors
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
@@ -84,7 +84,8 @@ def make_banner_header(
     if advisory_wealth_label:
         right_lines.append(
             f'<para align="right"><font name="{FONT_DEFAULT}" size="8" color="#94a3b8">'
-            f'Beratungsvermögen {_esc(advisory_wealth_label)}</font></para>'
+            f'{_esc(mandate_role_texts(getattr(ctx, "mandate_type", None))["wealth_label"])} '
+            f'{_esc(advisory_wealth_label)}</font></para>'
         )
     right_paragraphs = []
     right_paragraphs.append(Paragraph(right_lines[0], _para_for_size(8)))

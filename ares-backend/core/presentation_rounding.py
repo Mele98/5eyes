@@ -682,6 +682,48 @@ def sub_allocation_pct_texts(class_display_pct: str, subs: Mapping[str, Any], cl
     return {key: format_percent(value, decimals) for key, value in shown.items()}
 
 
+def _decimal_eq(a: tuple[bool, int, int], b: tuple[bool, int, int]) -> bool:
+    """Zahlengleichheit zweier ``to_decimal``-Tupel (unabhaengig von der Darstellung)."""
+    e = min(a[2], b[2])
+    return ((-1 if a[0] else 1) * a[1] * 10 ** (a[2] - e)) == ((-1 if b[0] else 1) * b[1] * 10 ** (b[2] - e))
+
+
+def _pct_value(text: str) -> tuple[bool, int, int] | None:
+    # wie pctValue in presentation-rounding.js: Prozentzeichen, Tausendertrenner
+    # und (schmale) Leerzeichen weg, typografisches Minus als «-».
+    cleaned = "".join(ch for ch in str(text) if ch not in "%'\u2019" and not ch.isspace())
+    return to_decimal(cleaned.replace("\u2212", "-"))
+
+
+def band_ist_texts(ist_shown: Any, ist_bps: Any, shown_target: Any, target_bps: Any, min_bps: Any,
+                   max_bps: Any, in_band: Any, *, decimals: int = 1) -> dict:
+    """pk69h (A1182e P2-4): Band im Vergleich mit IST (Drift-Tabelle, Depotcheck, App).
+
+    Bandgrenzen nach ``band_pct_texts`` (EINE Bandregel). Der Status kommt aus den
+    bp-Rohwerten (``in_band`` des Aufrufers). Saehe der angezeigte IST-Wert gemessen
+    an den angezeigten Grenzen anders aus als der Status (gleich gerundet, Status
+    abweichend), zeigen IST und Grenzen 2 Nachkommastellen (exakt in bp), damit
+    kein sichtbarer Widerspruch entsteht (Lehre H-351: «70.01 statt 70»).
+    Rueckgabe: ``{"ist", "min", "max", "precise"}``."""
+    lo, hi = band_pct_texts(shown_target, target_bps, min_bps, max_bps, decimals=decimals)
+    out = {"ist": str(ist_shown), "min": lo, "max": hi, "precise": False}
+    if in_band not in (True, False) or lo == NO_VALUE:
+        return out
+    ist_v, lo_v, hi_v = _pct_value(ist_shown), _pct_value(lo), _pct_value(hi)
+    if ist_v is None or lo_v is None or hi_v is None:
+        return out
+    shown_inside = _decimal_le(lo_v, ist_v) and _decimal_le(ist_v, hi_v)
+    if shown_inside == bool(in_band):
+        return out
+    return {"ist": format_percent_bps(ist_bps, 2), "min": format_percent_bps(min_bps, 2),
+            "max": format_percent_bps(max_bps, 2), "precise": True}
+
+
+def _decimal_le(a: tuple[bool, int, int], b: tuple[bool, int, int]) -> bool:
+    e = min(a[2], b[2])
+    return ((-1 if a[0] else 1) * a[1] * 10 ** (a[2] - e)) <= ((-1 if b[0] else 1) * b[1] * 10 ** (b[2] - e))
+
+
 def band_pct_texts(shown_target: Any, target_bps: Any, min_bps: Any, max_bps: Any,
                    *, decimals: int = 1) -> tuple[str, str]:
     """pk69g (A1182d P2-3): Bandgrenzen so gerundet, dass die angezeigte
@@ -700,7 +742,8 @@ def band_pct_texts(shown_target: Any, target_bps: Any, min_bps: Any, max_bps: An
     if lo is None or hi is None:
         return NO_VALUE, NO_VALUE
     n = int(decimals)
-    if tg is not None and lo == hi == tg and shown_target not in (None, ""):
+    # pk69h (A1182e P3-7): Punktband numerisch (305.0 = 305), wie bandPctTexts in JS.
+    if tg is not None and _decimal_eq(lo, hi) and _decimal_eq(hi, tg) and shown_target not in (None, ""):
         return str(shown_target), str(shown_target)
 
     def _bound(d: tuple[bool, int, int], up: bool) -> str:
@@ -720,7 +763,8 @@ def band_pct_texts(shown_target: Any, target_bps: Any, min_bps: Any, max_bps: An
 __all__ = [
     "CANONICAL_ASSET_CLASS_ORDER", "CURRENCY_EXPONENTS", "GOLDEN_FILENAME", "NO_VALUE",
     "ROUNDING_POLICY_VERSION", "STORAGE_EXPONENT", "allocation_pct_texts", "display_decimals", "format_stored_amount", "apportion_bucket_bps",
-    "apportion_percent_bps", "apportion_sub_bps", "apportion_units", "asset_class_key", "band_pct_texts",
+    "apportion_percent_bps", "apportion_sub_bps", "apportion_units", "asset_class_key", "band_ist_texts",
+    "band_pct_texts",
     "currency_exponent",
     "format_amount_minor", "format_apportioned_percent_bps", "format_bps_as_pct",
     "format_bps_signed_pct", "format_compact_amount", "format_decimal", "format_minor_number",

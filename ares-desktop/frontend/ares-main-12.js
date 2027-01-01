@@ -3280,7 +3280,8 @@ function dcRenderBucketDrift(buckets, data, noIst){
   ['equities','bonds','real_estate','alternatives','liquidity'].forEach(function(key){
     var b = Object.assign({}, buckets[key], (buckets[key]||{}).depot_basis), sh = ((data.ist_anzeige || {}).zeilen || {})[key] || {};
     var ist = (b.ist_bps || 0)/100, soll = (b.soll_bps || 0)/100, drift = (b.drift_bps || 0)/100;
-    var bandText = b.band_fixed_label ? escapeHtml(b.band_fixed_label) + ' ' + fmtPct(b.band_min_bps, 1) : (b.band_min_bps != null && b.band_max_bps != null) ? fmtPct(b.band_min_bps, 1) + ' – ' + fmtPct(b.band_max_bps, 1) : '—';
+    var zielShown = sh.ziel_text || fmtPct(soll*100, 1), bt = AresRounding.bandIstTexts(sh.anteil_text || fmtPct(ist*100, 1), b.ist_bps || 0, zielShown, b.soll_bps || 0, b.band_min_bps, b.band_max_bps, b.in_band, 1, {typography:'screen'});
+    var bandText = bt.min === '—' ? '—' : b.band_fixed_label ? escapeHtml(b.band_fixed_label) + ' ' + escapeHtml(bt.min) : escapeHtml(bt.min) + ' – ' + escapeHtml(bt.max);
     var statusBadge;
     if(noIst) statusBadge = '—';
     else if(b.in_band === true) statusBadge = '<span style="color:var(--pos)">✓ im Band</span>';
@@ -3289,8 +3290,8 @@ function dcRenderBucketDrift(buckets, data, noIst){
     var color = DC_BUCKET_COLORS[key] || 'var(--ac-oth)';
     html += '<tr>'
       + '<td style="padding:4px 6px;border:1px solid var(--b1)"><span style="display:inline-block;width:8px;height:8px;background:'+color+';border-radius:50%;margin-right:6px"></span>' + escapeHtml(b.label || key) + '</td>'
-      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;font-weight:600">' + (noIst ? '—' : sh.anteil_text || fmtPct(ist*100, 1)) + '</td>'
-      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right">' + (sh.ziel_text || fmtPct(soll*100, 1)) + '</td>'
+      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;font-weight:600">' + (noIst ? '—' : bt.ist) + '</td>'
+      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right">' + zielShown + '</td>'
       + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;color:'+(Math.abs(drift)>2 ? 'var(--neg)' : 'var(--n6)')+'">' + (noIst ? '—' : sh.abweichung_text || fmtSignedPct(drift*100, 1).replace(/ ?%$/, ' Pp')) + '</td>'
       + '<td style="padding:4px 6px;border:1px solid var(--b1);font-size:12px;color:var(--n6)">' + bandText + '</td>'
       + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:center">' + statusBadge + '</td>'
@@ -12311,19 +12312,14 @@ async function _fetchAndSavePdf(path, filenamePrefix){
       }
     }
     if(!res.ok){
-      // P2-10: deutscher Satz statt HTTP-Code/JSON (user-messages.js).
-      var msg='PDF-Erstellung fehlgeschlagen: '+AresUserMessages.apiErrorText(res.status,await res.text().catch(function(){return '';}));
+      var _errBody=await res.text().catch(function(){return '';}), _nv=await AresDocVersions.newVersionPath(res.status,_errBody,path);
+      if(_nv){_pdfBtnLoading(_trigBtn,false);return _fetchAndSavePdf(_nv,filenamePrefix);}  // pk69h P3-4
+      var msg='PDF-Erstellung fehlgeschlagen: '+AresUserMessages.apiErrorText(res.status,_errBody);  // P2-10
       if(window.showAppError){showAppError(msg);}else{uiAlert({level:'error',message:msg});}
       return {status:'failed', reason:msg};
     }
     var blob=await res.blob();
-    // CERT-COST-PUBLICATION-001 (COST-ARTIFACT-EVIDENCE-001): Byte-Hash der
-    // tatsaechlich heruntergeladenen PDF-Bytes, damit ein Aufrufer (z.B. der
-    // Kostenausweis-Download) sich auf eine reale, pruefbare Artefakt-
-    // Identitaet beziehen kann statt auf eine blosse Behauptung. Rein additiv
-    // und non-blocking -- schlaegt die Hash-Berechnung fehl (z.B. kein
-    // window.crypto.subtle in einer sehr alten Umgebung), bleibt der Download
-    // selbst unangetastet.
+    // CERT-COST-PUBLICATION-001 (COST-ARTIFACT-EVIDENCE-001): Byte-Hash, non-blocking (Details: Git-Historie)
     var byteSha256=null;
     try{
       if(window.crypto&&window.crypto.subtle&&typeof window.crypto.subtle.digest==='function'){

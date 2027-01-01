@@ -13,6 +13,7 @@ P3    Vertrags-PDF ohne document_id nur aus dem Beratungsvertrag; Kundensprache
 """
 from __future__ import annotations
 
+import json
 import re
 from io import BytesIO
 
@@ -47,11 +48,20 @@ def _doc(s, m, adv, *, doc_type="Beratungsvertrag", advisor=0, client=0, at=T1, 
     # Nachweisregel (core.client_signature_proof) prueft sie bei jedem Lesen.
     pdf = f"%PDF-1.4 {doc_type} {doc_id}".encode()
     created = f"2099-01-01T10:00:{len(_SEQ):02d}.000Z"  # streng steigend, juenger als jedes Archiv
+    # pk69h (A1182e P2-1/P2-3/P3-2): ein Vertrag traegt seinen Mandatstyp und
+    # ersetzt -- wie im Archivpfad -- die juengste nicht geloeschte Fassung
+    # (eindeutige Kette; zwei Wurzeln waeren mehrdeutig und kein Nachweis).
+    content = json.dumps({"mandate_type": m.mandate_type}) if doc_type == "Beratungsvertrag" else None
+    prev = s.execute(text("SELECT id FROM contract_documents WHERE mandate_id = :m AND document_type = :t"
+                          " AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 1"),
+                     {"m": m.id, "t": doc_type}).scalar() if doc_type == "Beratungsvertrag" and not deleted else None
     s.add(ContractDocument(
+        content_json=content, supersedes_id=prev,
         id=doc_id, mandate_id=m.id, document_type=doc_type, title=f"Test {doc_type}",
         status="Unterzeichnet" if client else ("Teilweise unterzeichnet" if advisor else "Entwurf"),
         signed_by_advisor=advisor, signed_by_client=client, signed_at=at if signed else None,
         signature_client_signed_at=(client_at or at) if client else None,
+        signature_client_document_sha256=hashlib.sha256(pdf).hexdigest() if client else None,
         deleted_at=deleted, created_by=adv.id, bound_target_allocation_id=ta,
         created_at=created, updated_at=created,
         pdf_base64=base64.b64encode(pdf).decode(), checksum_sha256=hashlib.sha256(pdf).hexdigest(),
@@ -145,7 +155,8 @@ def foundation(session_factory):  # noqa: F811
 
 def _client_signs(s, doc_id, at=T2):
     s.execute(text("UPDATE contract_documents SET signed_by_client = 1, signature_client_signed_at = :t, "
-                   "signed_at = COALESCE(signed_at, :t), status = 'Unterzeichnet' WHERE id = :d"),
+                   "signed_at = COALESCE(signed_at, :t), status = 'Unterzeichnet',"
+                   " signature_client_document_sha256 = checksum_sha256 WHERE id = :d"),
               {"t": at, "d": doc_id})
     s.commit()
 
@@ -233,13 +244,23 @@ def test_strategy_agreed_needs_the_delivered_bytes(world):
     _doc(s, m, adv, client=1, at=T1)
     envelope_id = s.execute(text("SELECT envelope_id FROM advisory_channel_publications WHERE artifact_id = :d"),
                             {"d": world["strategy"]}).scalar()
+    # pk69h (A1182e P3-2): je Fall genau ein Kettenkopf (zwei Wurzeln waeren
+    # mehrdeutig und schon deshalb kein Nachweis).
+    _set_deleted(s, world["strategy"], T1)
     other = _doc(s, m, adv, doc_type="Anlagestrategie", ta=world["ta"])
     _publish(s, mid=m.id, envelope_id=envelope_id, envelope_hash=world["eh"], doc_id=other, advisor_id=adv.id,
              render_hash="2" * 64)
     _client_signs(s, other)
     assert not _agreed(world)  # Kanalzeile mit fremden Bytes
+    _set_deleted(s, other, T1)
+    _set_deleted(s, world["strategy"], None)
     _client_signs(s, world["strategy"])
     assert _agreed(world)  # Gegenprobe: dieselbe Fassung mit den archivierten Bytes
+
+
+def _set_deleted(s, doc_id, at):
+    s.execute(text("UPDATE contract_documents SET deleted_at = :t WHERE id = :d"), {"t": at, "d": doc_id})
+    s.commit()
 
 
 def test_signed_strategy_without_contract_is_not_agreed(world):
@@ -280,10 +301,16 @@ def test_earliest_signature_wins(world):
     from services.recommendation_release_gate import contract_concluded_at, contract_concluded_for
 
     s, m, adv = world["s"], world["m"], world["adv"]
-    _doc(s, m, adv, client=1, at=T2)
+    first = _doc(s, m, adv, client=1, at=T2)
     _doc(s, m, adv, client=1, at=T1)
-    assert contract_concluded_for(s, m.id) == T1  # M2: MIN, nicht MAX
-    assert contract_concluded_at(s, m.id) == T1
+    # pk69h (A1182e P3-2): nur der Kettenkopf belegt; die ersetzte Fassung zaehlt
+    # nicht mehr (ihre Unterschrift galt der alten Fassung).
+    assert contract_concluded_for(s, m.id) == T1
+    assert contract_concluded_at(s, m.id) == T1  # M2: MIN, nicht MAX
+    s.execute(text("UPDATE contract_documents SET supersedes_id = NULL WHERE id != :d AND mandate_id = :m"
+                   " AND document_type = 'Beratungsvertrag'"), {"d": first, "m": m.id})
+    s.commit()
+    assert contract_concluded_for(s, m.id) is None  # zwei Wurzeln: mehrdeutig, kein Nachweis
 
 
 def test_onsite_evidence_counts_only_for_the_client_on_a_contract(world):

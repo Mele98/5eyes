@@ -372,8 +372,8 @@
     var lo = toDecimal(minBps), hi = toDecimal(maxBps), tg = toDecimal(targetBps);
     if (!lo || !hi) return [NO_VALUE, NO_VALUE];
     var n = decimals == null ? 1 : dec(decimals);
-    var same = function (a, b) { return a.neg === b.neg && a.coef === b.coef && a.exp === b.exp; };
-    if (tg && same(lo, hi) && same(lo, tg) && shownTarget) return [String(shownTarget), String(shownTarget)];
+    // pk69h (A1182e P3-7): Punktband numerisch (305.0 = 305), wie band_pct_texts in Python.
+    if (tg && cmpDec(lo, hi) === 0 && cmpDec(hi, tg) === 0 && shownTarget) return [String(shownTarget), String(shownTarget)];
     var bound = function (d, up) {
       var num = d.neg ? -d.coef : d.coef, shift = d.exp + n - 2, units;
       if (shift >= 0) units = num * pow10(shift);
@@ -385,6 +385,29 @@
       return formatPercent({ neg: units < ZERO, coef: units < ZERO ? -units : units, exp: -n }, n, opts);
     };
     return [bound(lo, false), bound(hi, true)];
+  }
+  function cmpDec(a, b) {
+    var e = Math.min(a.exp, b.exp);
+    var x = (a.neg ? -a.coef : a.coef) * pow10(a.exp - e), y = (b.neg ? -b.coef : b.coef) * pow10(b.exp - e);
+    return x < y ? -1 : (x > y ? 1 : 0);
+  }
+  function pctValue(text) {
+    return toDecimal(String(text == null ? '' : text).replace(/%/g, '').replace(/['\u2019\u00a0\u202f\s]/g, '').replace(/\u2212/g, '-'));
+  }
+  // pk69h (A1182e P2-4): Band im Vergleich mit IST (wie band_ist_texts in Python).
+  // Grenzen nach bandPctTexts; Status aus den bp-Rohwerten (inBand). Sieht der
+  // angezeigte IST-Wert an den angezeigten Grenzen anders aus als der Status,
+  // zeigen IST und Grenzen 2 Nachkommastellen. Rueckgabe {ist, min, max, precise}.
+  function bandIstTexts(istShown, istBps, shownTarget, targetBps, minBps, maxBps, inBand, decimals, opts) {
+    var band = bandPctTexts(shownTarget, targetBps, minBps, maxBps, decimals, opts);
+    var out = { ist: String(istShown), min: band[0], max: band[1], precise: false };
+    if ((inBand !== true && inBand !== false) || band[0] === NO_VALUE) return out;
+    var i = pctValue(istShown), lo = pctValue(band[0]), hi = pctValue(band[1]);
+    if (!i || !lo || !hi) return out;
+    var inside = cmpDec(lo, i) <= 0 && cmpDec(i, hi) <= 0;
+    if (inside === inBand) return out;
+    return { ist: formatPercentBps(istBps, 2, opts), min: formatPercentBps(minBps, 2, opts),
+      max: formatPercentBps(maxBps, 2, opts), precise: true };
   }
   function presentationArtifact(raw, unit, display) {
     return { raw: raw, unit: unit, policy_version: POLICY_VERSION, display: display };
@@ -447,6 +470,7 @@
     presentationAmounts: presentationAmounts,
     bucketPctMap: bucketPctMap,
     bandPctTexts: bandPctTexts,
+    bandIstTexts: bandIstTexts,
     bucketUnitsMap: bucketUnitsMap,
     istSollText: istSollText,
     subPctMap: subPctMap,

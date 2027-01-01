@@ -497,7 +497,7 @@ def test_migration_up_down_up_and_runtime_patch_agree(tmp_path):
 
     cols = ("provider", "symbol", "return_basis", "adjustment_as_of", "fetched_at", "raw_close_rappen")
     script = ScriptDirectory.from_config(alembic_cfg("sqlite://"))
-    assert script.get_heads() == ["d3b9f6a1c8e7"]  # int4c: D1-12 haengt hinter H-328
+    assert script.get_heads() == ["e7c4a9b2d6f1"]  # pk69h Kettenkopf hinter int4c: D1-12 haengt hinter H-328
     # int4b: H-328 haengt hinter W4-1 (#1174, b4d8e2f6a1c3), im PR an a9e4c2f7b316.
     assert script.get_revision("c4d8e2a6f9b1").down_revision == "b4d8e2f6a1c3"
     path = tmp_path / "h328.db"

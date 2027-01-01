@@ -70,6 +70,10 @@ class PDFContext:
     # Beratungsentscheids fuer den Fuss jedes Kunden-PDFs; None = kein solcher
     # Entscheid gebunden (Entwurf oder Dokument ohne Entscheid).
     decision_ref: Mapping[str, str] | None = None
+    # pk69h (A1182e P3-1): Inhaltskennung (Inhalts-Hash aus den Quelldaten), die
+    # das PDF im Info-Feld /Keywords traegt; das Archiv prueft sie beim Lesen
+    # (services.document_archive.verified_archive_bytes). None = keine Kennung.
+    archive_mark: str | None = None
 
     @property
     def strategy_wording_agreed(self) -> bool:

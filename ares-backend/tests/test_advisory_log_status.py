@@ -701,6 +701,7 @@ def _create_signed_client_document(auth_client: TestClient, mandate_id: str, ses
         doc.signature_client_signer_name = "Max Muster"
         doc.signature_client_signed_at = "2026-04-19T09:15:00.000Z"
         doc.signed_at = doc.signature_client_signed_at
+        doc.signature_client_document_sha256 = doc.checksum_sha256  # PK-33d: Bytes der Unterschrift
         # pk69g (A1182d P3-4): der Protokollnachweis liest die eine Regel
         # (core.client_signature_proof) -- E-Signing abgeschlossen (beide Seiten).
         doc.signed_by_advisor = 1

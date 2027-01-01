@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from core.customer_terms import (
-    ADVISORY_WEALTH_LABEL,
+    mandate_role_texts,
     BRIDGE_RESERVE_LABEL,
     BRIDGE_STRATEGY_BASE_LABEL,
     TARGET_AMOUNT_STRATEGY_BASE_COLUMN,
@@ -100,7 +100,7 @@ def build_contract_signoff_flowables(
         row_height_mm=7.5,  # pk69f: Platz fuer die Ueberleitung (Tabelle bleibt auf der Seite)
     ))
     flowables.append(Spacer(1, 6 * mm))
-    flowables.append(_allocation_table(data, ctx.base_currency))
+    flowables.append(_allocation_table(data, ctx.base_currency, ctx.mandate_type))
     # BAND-DEVIATION-REASON-REQUIRED-001: der Kunde bestaetigt die Abweichung
     # vom Eignungsrahmen des Risikoprofils samt Begruendung mit.
     # pk69f (G5): eigene Seite mit Kopf (vorher rutschte der Kasten allein und
@@ -139,7 +139,7 @@ def build_contract_signoff_flowables(
 
     _start_page(flowables, ctx, data, advisory_label, decision_signoff_texts(ctx.mandate_type)["content_page_title"])
     flowables.append(_section_title("Besprochene Inhalte"))
-    flowables.append(_consultation_table(data.consultation_summary))
+    flowables.append(_consultation_table(data.consultation_summary, ctx.mandate_type))
     flowables.append(Spacer(1, 7 * mm))
     flowables.append(_section_title(decision_signoff_texts(ctx.mandate_type)["final_section_title"]))
     flowables.append(make_summary_text(
@@ -147,6 +147,8 @@ def build_contract_signoff_flowables(
         # SIGN-CLAIM-001: ohne belegte finale Empfehlung keine Behauptung.
         or decision_signoff_texts(ctx.mandate_type)["final_missing"]
     ))
+    if deviation:  # pk69h (A1182e P3-8): naechste Inhaltsseite, wenn er dort passt
+        flowables.append(FitOrNewPage([Spacer(1, 4 * mm), *deviation], [], state=deviation_state, defer=True))
     flowables.append(PageBreak())
 
     _start_page(flowables, ctx, data, advisory_label, "Aufklärung und Bestätigung")
@@ -168,15 +170,14 @@ def build_contract_signoff_flowables(
     if deviation:
         # Kein Platz unter der Tabelle bzw. den Subklassen: bei der Bestaetigung
         # der Abweichung, sonst eigene Seite mit Kopf.
-        flowables.append(FitOrNewPage([Spacer(1, 4 * mm), *deviation], [*own_page, *deviation],
+        # pk69h (A1182e P3-8): 2 mm Abstand (vorher 4 mm; der Kasten passte knapp nicht).
+        flowables.append(FitOrNewPage([Spacer(1, 2 * mm), *deviation], [*own_page, *deviation],
                                       state=deviation_state))
     flowables.append(PageBreak())
     _start_page(flowables, ctx, data, advisory_label, "Unterschriften")
     flowables.append(Paragraph(
-        '<font name="{}" size="9.5" color="#334155">'
-        'Die nachstehenden Bestätigungen beziehen sich auf das vollständige '
-        'vorliegende Dokument und die im Beratungsgespräch übergebenen '
-        'Unterlagen.</font>'.format(FONT_DEFAULT),
+        '<font name="{}" size="9.5" color="#334155">{}</font>'.format(
+            FONT_DEFAULT, _esc(mandate_role_texts(ctx.mandate_type)["documents_handed_over"])),
         make_paragraph_styles()["body"],
     ))
     flowables.append(Spacer(1, 6 * mm))
@@ -331,7 +332,7 @@ def signoff_allocation_amounts(data: ContractSignoffData) -> tuple[dict[str, int
     return amounts, base, units["reserve_units"] * 100, units["advisory_units"] * 100
 
 
-def _allocation_table(data: ContractSignoffData, currency):
+def _allocation_table(data: ContractSignoffData, currency, mandate_type=None):
     # pk69g (A1182d P3-6): dieselben Klassennamen wie Balken und Subklassen-
     # Seite (dc_bucket_label: «Alternative Anlagen», nicht «Alternative»).
     from services.pdf.components.depotcheck_soll import dc_bucket_label as asset_class_label
@@ -367,7 +368,7 @@ def _allocation_table(data: ContractSignoffData, currency):
                  _format_amount(base, currency)])
     rows.append([Paragraph(_esc(BRIDGE_RESERVE_LABEL), _cell_style()), "", "", "",
                  _format_amount(reserve, currency)])
-    rows.append([ADVISORY_WEALTH_LABEL, "", "", "", _format_amount(advisory, currency)])
+    rows.append([mandate_role_texts(mandate_type)["wealth_label"], "", "", "", _format_amount(advisory, currency)])
     table = _table(rows, [0.36, 0.14, 0.14, 0.14, 0.22], numeric_start=1)
     n = len(rows)
     table.setStyle(TableStyle([
@@ -380,7 +381,7 @@ def _allocation_table(data: ContractSignoffData, currency):
     return KeepTogether([table])
 
 
-def _consultation_table(items: list) -> Table:
+def _consultation_table(items: list, mandate_type=None) -> Table:
     rows = [["Datum / Status", "Thema", "Dokumentation"]]
     for item in items[:12]:
         if isinstance(item, str):
@@ -396,7 +397,7 @@ def _consultation_table(items: list) -> Table:
             ),
         ])
     if len(rows) == 1:
-        rows.append(["-", "Keine strukturierten Einträge", "Beratung verbal dokumentiert."])
+        rows.append(["-", "Keine strukturierten Einträge", mandate_role_texts(mandate_type)["no_log_entries"]])
     return _table(rows, [0.18, 0.28, 0.54])
 
 
@@ -462,7 +463,7 @@ def _default_acknowledgements(data: ContractSignoffData, mandate_type=None) -> l
         suitability_acknowledgement(data, mandate_type),
         "Eine allfällige manuelle Anpassung des Risikoprofils wurde mit Begründung dokumentiert und vom Kunden bewusst bestätigt.",
         "Der Kunde hat die relevanten Produkt-, Kosten- und Vertragsunterlagen erhalten oder weiss, wo diese verfügbar sind.",
-        "Personendaten werden für Beratung, Dokumentation, gesetzliche Nachweise und Vertragserfüllung gemäss revDSG bearbeitet.",
+        mandate_role_texts(mandate_type)["privacy_ack"],
         "Es bestehen keine Zusicherungen zu künftiger Rendite, Zielerreichung oder Verlustfreiheit.",
     ]
 

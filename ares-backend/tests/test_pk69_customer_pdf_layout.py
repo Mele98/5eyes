@@ -114,6 +114,7 @@ def _conclude_contract(s, m, adv) -> dict:
     assert contract_id, dict(response.headers)
     s.execute(_text(
         "UPDATE contract_documents SET signed_by_client = 1, signature_client_signed_at = :t, signed_by_advisor = 1,"
+        " signature_client_document_sha256 = checksum_sha256,"
         " signed_at = :t, status = 'Unterzeichnet' WHERE mandate_id = :m AND deleted_at IS NULL"
         " AND (id = :c OR (document_type = 'Anlagestrategie' AND pdf_base64 IS NOT NULL))"),
         {"t": T_CLIENT, "m": m.id, "c": contract_id})

@@ -247,7 +247,12 @@ FAN_OUT_EXEMPT_LEAVES = frozenset(
      # unterschrift (E-Signing/Vor Ort, Bytes, ersetzte Fassung) als reines
      # Blatt -- Vertrags-/Strategie-Nachweis und Gebuehrenvereinbarung lesen
      # dieselbe Regel ohne neue Modulkante.
-     "core.client_signature_proof"}
+     "core.client_signature_proof",
+     # pk69h (A1182e P2-1/P3-1): Kettenplatz (Teilindex, Nachtrags-SQL) und
+     # Inhaltskennung archivierter Fassungen als reine Daten (nur Standardbibliothek) --
+     # Modell, SQLite-Laufzeitnachtrag, Alembic, Archiv und Renderer lesen
+     # dieselbe Quelle ohne neue Modulkante.
+     "core.document_chain_slot"}
 )
 _STDLIB = frozenset(sys.stdlib_module_names) | {"__future__"}
 _DYNAMIC_IMPORT_CALLS = frozenset({"__import__", "import_module"})

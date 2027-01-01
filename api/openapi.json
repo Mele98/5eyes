@@ -46927,6 +46927,52 @@
         ]
       }
     },
+    "/mandates/{mandate_id}/contract-forms/state": {
+      "get": {
+        "description": "pk69h (A1182e P3-6): Stand der Vertragsformulare fuer die Dokumentliste.\n\n``head_id``/``signed``: aktuelle Vertragsfassung und ob sie unterschrieben ist\n(jede Spur). ``equivalent_forms``: Formularvertraege, deren Vertragsinhalt\n(``contract_terms_hash``) gleich der aktuellen Fassung ist -- sie sind kein\neigener Entwurf, «Vertrag erstellen» entfaellt. Mehrdeutige Kette ->\n``ambiguous`` (kein Vergleich). Rein lesend.",
+        "operationId": "get_contract_form_state_mandates__mandate_id__contract_forms_state_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mandate_id",
+            "required": true,
+            "schema": {
+              "title": "Mandate Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Contract Form State",
+        "tags": [
+          "PDF Reports"
+        ]
+      }
+    },
     "/mandates/{mandate_id}/contract-layer": {
       "get": {
         "description": "Status der Vertragsschicht des Mandats (gleiche Quelle wie das Gate).",
@@ -47341,6 +47387,63 @@
         "summary": "Create Document",
         "tags": [
           "Review & Dokumente"
+        ]
+      }
+    },
+    "/mandates/{mandate_id}/documents/chain-resolution": {
+      "post": {
+        "description": "pk69h (A1182e P2-1): Admin loest eine mehrdeutige Fassungskette eines\nAltbestands auf (``document_archive.resolve_ambiguous_chain``: eine Fassung\nbleibt, die anderen werden mit Audit-Eintrag zurueckgezogen). Ohne Aufloesung\nbleibt jeder Nachweis und jede Archivierung gesperrt (fail-closed).\nBody: ``{\"document_type\", \"keep_id\", \"reason\"}``.",
+        "operationId": "post_document_chain_resolution_mandates__mandate_id__documents_chain_resolution_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mandate_id",
+            "required": true,
+            "schema": {
+              "title": "Mandate Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Post Document Chain Resolution",
+        "tags": [
+          "PDF Reports"
         ]
       }
     },
@@ -50774,6 +50877,16 @@
               ],
               "title": "Expected Allocation Id"
             }
+          },
+          {
+            "in": "query",
+            "name": "neue_fassung",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Neue Fassung",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -51198,6 +51311,16 @@
               "title": "Mandate Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "neue_fassung",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Neue Fassung",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -51302,6 +51425,16 @@
               "title": "Mandate Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "neue_fassung",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Neue Fassung",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -51345,6 +51478,16 @@
             "schema": {
               "title": "Mandate Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "neue_fassung",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Neue Fassung",
+              "type": "boolean"
             }
           }
         ],
@@ -51390,6 +51533,16 @@
               "title": "Mandate Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "neue_fassung",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Neue Fassung",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -51433,6 +51586,16 @@
             "schema": {
               "title": "Mandate Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "neue_fassung",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Neue Fassung",
+              "type": "boolean"
             }
           }
         ],

@@ -3497,6 +3497,40 @@ CONTRACT_NEW_VERSION_TEXT = (
     "Neue Vertragsfassung erstellt – neue Unterzeichnung nötig. Die frühere, "
     "unterschriebene Fassung bleibt im Archiv sichtbar."
 )
+# pk69h (A1182e P3-4): dieselbe Sperre fuer jedes unterschriebene Dokument
+# (Strategie, Protokoll, Kostenausweis, Kundeninformation ...).
+DOCUMENT_SIGNED_CONTENT_CHANGED_TEXT = (
+    "Inhalt geändert – das Dokument ist bereits unterschrieben. Die "
+    "unterschriebene Fassung bleibt unverändert im Archiv und sichtbar. Eine neue "
+    "Fassung ersetzt sie erst, wenn Sie «Neue Fassung erstellen» wählen; diese muss "
+    "neu unterschrieben werden."
+)
+# pk69h (A1182e P2-2): unterschrieben, Vertragsinhalt gleich, aber Kunde, Berater
+# oder Firma geaendert -- die Archivbytes bleiben die historische Wahrheit.
+CONTRACT_PARTIES_CHANGED_TEXT = (
+    "Angaben seit der Unterzeichnung geändert (Kunde, Berater oder Firma). Die "
+    "unterschriebene Fassung bleibt unverändert die massgebliche Fassung; sie zeigt "
+    "die Angaben zum Zeitpunkt der Unterzeichnung."
+)
+# pk69h (A1182e P3-3): Archivfassung vor dem Vertragsinhalts-Hash, deren Inhalt
+# sich aus den Quelldaten nicht bestaetigen laesst.
+CONTRACT_LEGACY_UNVERIFIABLE_TEXT = (
+    "Diese unterschriebene Vertragsfassung stammt aus einer früheren Version von "
+    "Ares; ihr Inhalt lässt sich mit den heutigen Vertragsangaben nicht bestätigen. "
+    "Die Archivkopie bleibt unverändert und ist über die Dokumentablage abrufbar. "
+    "Prüfen Sie den Vertrag; eine neue Fassung entsteht erst mit «Neue Fassung "
+    "erstellen» und muss neu unterschrieben werden."
+)
+# pk69h (A1182e P2-1): mehrere Koepfe einer Fassungskette (fail-closed).
+DOCUMENT_CHAIN_AMBIGUOUS_TEXT = (
+    "Die Fassungen dieses Dokuments sind nicht eindeutig verkettet; es wird nicht "
+    "erstellt und zählt nicht als Nachweis, bis eine Administratorin oder ein "
+    "Administrator die gültige Fassung bestimmt hat."
+)
+DOCUMENT_ARCHIVE_DAMAGED_TEXT = (
+    "Die archivierte Fassung ist beschädigt (Prüfwert oder Inhaltskennung stimmt "
+    "nicht); sie wird nicht ausgeliefert."
+)
 CONTRACT_MANDATE_TYPE_MISMATCH_TEXT = (
     "Der gespeicherte Vertrag gehört zu einem anderen Mandatstyp ({stored}) als "
     "das Mandat ({current}); er ist ein Entwurf, bis der Vertrag für den "
@@ -3514,6 +3548,38 @@ _CONTRACT_CONTEXT_LABELS_OTHER = ("Beratungsdatum", "Beratungsort", "Beratungshi
 def contract_context_labels(mandate_type) -> tuple[str, str, str]:
     """(Datum, Ort, Haftungsabschnitt) des Vertrags je Mandatstyp."""
     return _CONTRACT_CONTEXT_LABELS.get(_contract_mandate_key(mandate_type), _CONTRACT_CONTEXT_LABELS_OTHER)
+
+
+# pk69h (A1182e P3-5): Rollen- und Vermoegensbezeichnungen je Mandatstyp fuer
+# Deckblatt, Kopf, Vertrag und Beratungsentscheid. In der Vermoegensverwaltung
+# gibt es keinen «Berater», kein «Beratungsvermögen» und kein «Beratungsgespräch».
+_MANDATE_ROLE_TEXTS_ADVISORY = {
+    "advisor_label": "Berater",
+    "wealth_label": ADVISORY_WEALTH_LABEL,
+    "documents_handed_over": (
+        "Die nachstehenden Bestätigungen beziehen sich auf das vollständige vorliegende "
+        "Dokument und die im Beratungsgespräch übergebenen Unterlagen."),
+    "no_log_entries": "Beratung verbal dokumentiert.",
+    "privacy_ack": ("Personendaten werden für Beratung, Dokumentation, gesetzliche Nachweise und "
+                    "Vertragserfüllung gemäss revDSG bearbeitet."),
+}
+_MANDATE_ROLE_TEXTS_DISCRETIONARY = {
+    "advisor_label": "Vermögensverwalter",
+    "wealth_label": "Verwaltetes Vermögen",
+    "documents_handed_over": (
+        "Die nachstehenden Bestätigungen beziehen sich auf das vollständige vorliegende "
+        "Dokument und die im Gespräch übergebenen Unterlagen."),
+    "no_log_entries": "Gespräch verbal dokumentiert.",
+    "privacy_ack": ("Personendaten werden für die Vermögensverwaltung, Dokumentation, gesetzliche "
+                    "Nachweise und Vertragserfüllung gemäss revDSG bearbeitet."),
+}
+
+
+def mandate_role_texts(mandate_type) -> dict:
+    """Bezeichnungen je Mandatstyp (EINE Quelle; Vermoegensverwaltung ohne «Beratung»)."""
+    if _contract_mandate_key(mandate_type) == CONTRACT_MANDATE_DISCRETIONARY:
+        return dict(_MANDATE_ROLE_TEXTS_DISCRETIONARY)
+    return dict(_MANDATE_ROLE_TEXTS_ADVISORY)
 
 
 def contract_mandate_type_key(mandate_type) -> str:
@@ -3612,6 +3678,19 @@ def decision_signoff_texts(mandate_type) -> dict:
     if _contract_mandate_key(mandate_type) == CONTRACT_MANDATE_DISCRETIONARY:
         return dict(_DECISION_TEXTS_DISCRETIONARY)
     return dict(_DECISION_TEXTS_ADVISORY)
+
+
+def evidence_mandate_type_binding(types, contract_document_type, current_mandate_type, *, unbound) -> dict:
+    """pk69h (A1182e P2-3): EINE Regel der Typbindung fuer die Nachweisregel
+    (``core.client_signature_proof``). Ein Vertrag (``contract_document_type`` in
+    ``types``) zaehlt nur fuer den AKTUELLEN Mandatstyp; andere Dokumenttypen
+    tragen keinen Mandatstyp und zaehlen begruendet typunabhaengig (``unbound``
+    = ``ANY_MANDATE_TYPE`` des Aufrufers, Waechter-Allowlist). Rueckgabe: die
+    Schluesselwortargumente ``mandate_type``/``mandate_type_of``."""
+    if str(contract_document_type) not in {str(t) for t in types}:
+        return {"mandate_type": unbound, "mandate_type_of": None}
+    return {"mandate_type": contract_mandate_type_key(current_mandate_type),
+            "mandate_type_of": stored_contract_mandate_type}
 
 
 def stored_contract_mandate_type(content: object, title: object) -> str | None:

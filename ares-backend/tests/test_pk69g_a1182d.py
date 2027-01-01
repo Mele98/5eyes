@@ -64,7 +64,8 @@ def _client_esign(w, doc_id, ts="2027-01-02T09:00:00.000Z"):
     keine eigene Route, der Nachweis liest genau diese Spalten)."""
     w["s"].execute(text(
         "UPDATE contract_documents SET status = 'Unterzeichnet', signed_by_advisor = 1, signed_by_client = 1,"
-        " signature_client_signed_at = :t, signature_advisor_signed_at = :t, signed_at = :t WHERE id = :d"),
+        " signature_client_signed_at = :t, signature_advisor_signed_at = :t, signed_at = :t,"
+        " signature_client_document_sha256 = checksum_sha256 WHERE id = :d"),
         {"t": ts, "d": doc_id})
     w["s"].commit()
 
@@ -562,19 +563,25 @@ def test_protocol_client_signature_reads_the_one_evidence_rule(w):
     import inspect
 
     import routers.review as review
-    from tests.test_pk69f_a1182c import _archived
+    from models.review import ContractDocument
+    from tests.test_pk69f_a1182c import _archived, _retire
 
-    ok = _archived(w, doc_type="Beratungsprotokoll", pdf=b"%PDF-1.4 protokoll ok")
-    partial = _archived(w, doc_type="Beratungsprotokoll", status="Teilweise unterzeichnet", pdf=b"%PDF-1.4 teil")
-    broken = _archived(w, doc_type="Beratungsprotokoll", checksum="0" * 64, pdf=b"%PDF-1.4 kaputt")
+    def signed_at(doc):
+        return review._client_signed_at_of(w["s"], w["m"].id, w["s"].get(ContractDocument, doc))
+
+    # pk69h (A1182e P3-2): je Fall genau eine Kette (mehrere Koepfe zaehlen nie).
+    at = {}
+    for name, kw in (("ok", {"pdf": b"%PDF-1.4 protokoll ok"}),
+                     ("partial", {"status": "Teilweise unterzeichnet", "pdf": b"%PDF-1.4 teil"}),
+                     ("broken", {"checksum": "0" * 64, "pdf": b"%PDF-1.4 kaputt"})):
+        doc = _archived(w, doc_type="Beratungsprotokoll", **kw)
+        at[name] = signed_at(doc)
+        _retire(w, doc)
     old = _archived(w, doc_type="Beratungsprotokoll", pdf=b"%PDF-1.4 alt")
     _archived(w, doc_type="Beratungsprotokoll", client=False, status="Archiviert", supersedes=old,
               pdf=b"%PDF-1.4 neu", version=2)
-    from models.review import ContractDocument
-
-    at = {doc: review._client_signed_at_of(w["s"], w["m"].id, w["s"].get(ContractDocument, doc))
-          for doc in (ok, partial, broken, old)}
-    assert at == {ok: "2026-12-20T09:00:00.000Z", partial: None, broken: None, old: None}
+    at["old"] = signed_at(old)
+    assert at == {"ok": "2026-12-20T09:00:00.000Z", "partial": None, "broken": None, "old": None}
     source = inspect.getsource(review)
     assert source.count("_client_signed_at_of(db, mandate_id, linked_document)") == 3
     assert "linked_document.signed_by_client" not in source

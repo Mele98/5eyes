@@ -37,6 +37,13 @@ from config import (
     sqlite_url_file,
 )
 from core import property_gate  # K1 Property-Gate (Stdlib-Blatt)
+from core.document_chain_slot import (  # pk69h (reine Daten)
+    BACKFILL_CHAIN_SLOT_SQL,
+    BACKFILL_CLIENT_DOCUMENT_SHA256_SQL,
+    CHAIN_SLOT_INDEX,
+    CHAIN_SLOT_INDEX_COLUMNS,
+    CHAIN_SLOT_INDEX_WHERE,
+)
 from core.db_integrity import (  # H-287 (Stdlib-Blatt)
     BACKFILL_USERS_SQL, USERS_EMAIL_INDEX_PARTS, UserEmailConflictError, ensure_sqlite_users_email_firm_index,
 )
@@ -3140,13 +3147,11 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
         # A1197c P3-4: Pruefwert der unterschriebenen Bytes. Beim ersten Anlegen
         # einmal aus dem Bestand nachgetragen (bereits vom Kunden unterzeichnete
         # Dokumente behalten ihren Nachweis); danach setzt ihn nur das Unterschreiben.
+        # pk69h: dieselbe SQL wie Alembic e7c4a9b2d6f1 (core.document_chain_slot).
         if "signature_client_document_sha256" not in {
                 row[1] for row in conn.execute(text("PRAGMA table_info(contract_documents)")).fetchall()}:
             ensure_column(conn, "contract_documents", "signature_client_document_sha256", "TEXT")
-            conn.execute(text(
-                "UPDATE contract_documents SET signature_client_document_sha256 = checksum_sha256 "
-                "WHERE signed_by_client = 1 AND signature_client_signed_at IS NOT NULL "
-                "AND checksum_sha256 IS NOT NULL"))
+            conn.execute(text(BACKFILL_CLIENT_DOCUMENT_SHA256_SQL))
         # Fondsuniversum (2026-08-05, User-Direktive): NULL = globaler Katalog
         # (unveraendert), gesetzt = privater Fonds eines Tenants. ensure_column
         # ist idempotent -> ergaenzt bestehende SQLite-DBs additiv.
@@ -3164,6 +3169,13 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
         # c4e8a2f6b9d1); nullable, kein Backfill (Altbestand = ungebunden).
         ensure_column(conn, "contract_documents", "bound_target_allocation_id", "TEXT")
         ensure_column(conn, "contract_documents", "bound_preferences_sha256", "TEXT")
+        # pk69h (A1182e P2-1): Kettenplatz; beim ersten Anlegen einmal aus dem
+        # Bestand nachgetragen (nur eindeutige Plaetze), vor dem Teilindex
+        # (_SQLITE_CURRENT_ANCHOR_INDEXES). Alembic e7c4a9b2d6f1 fuer PostgreSQL.
+        if "chain_slot" not in {
+                row[1] for row in conn.execute(text("PRAGMA table_info(contract_documents)")).fetchall()}:
+            ensure_column(conn, "contract_documents", "chain_slot", "TEXT")
+            conn.execute(text(BACKFILL_CHAIN_SLOT_SQL))
 
 
 _ADVISORY_LOG_HASH_FIELDS_PRE_REC007: tuple[str, ...] = (
@@ -4680,6 +4692,14 @@ _SQLITE_CURRENT_ANCHOR_INDEXES: tuple[tuple[str, str, str, str], ...] = (
         "product_universe_entries",
         "tenant_id, jurisdiction, product_id",
         "deleted_at IS NULL",
+    ),
+    (
+        # pk69h (A1182e P2-1): ein Nachfolger je Kettenplatz, siehe
+        # models/review.py::ContractDocument (core.document_chain_slot).
+        CHAIN_SLOT_INDEX,
+        "contract_documents",
+        CHAIN_SLOT_INDEX_COLUMNS,
+        CHAIN_SLOT_INDEX_WHERE,
     ),
     (
         # FX-REF-001 (2026-09-04): globale Current-FX-Zeile pro Waehrung war

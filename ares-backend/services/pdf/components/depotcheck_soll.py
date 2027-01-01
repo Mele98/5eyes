@@ -24,6 +24,7 @@ from core.customer_terms import (
 from services.pdf.components.header import _esc
 from core.presentation_rounding import (
     allocation_pct_texts,
+    band_ist_texts,
     format_amount_minor,
     format_bps_as_pct,
     format_decimal,
@@ -298,25 +299,32 @@ def make_ist_bucket_table(buckets: Mapping[str, Mapping[str, object]], base_curr
         if not item:
             continue
         disp = rows_shown.get(bucket) or {}
+        ist_shown = disp.get("anteil_text") or format_bps_as_pct(int(item.get("ist_bps") or 0), decimals=1)
+        ziel_shown = disp.get("ziel_text") or format_bps_as_pct(int(item.get("soll_bps") or 0), decimals=1)
+        low, high = item.get("band_min_bps"), item.get("band_max_bps")
+        in_band = item.get("in_band")
+        texts = {"ist": ist_shown}
+        if not soll_hidden and low is not None and high is not None:
+            # pk69h (A1182e P2-4): EINE Bandregel im Vergleich mit IST (band_ist_texts).
+            texts = band_ist_texts(ist_shown, int(item.get("ist_bps") or 0), ziel_shown,
+                                   int(item.get("soll_bps") or 0), int(low), int(high), in_band)
         row = [
             # H-318b P2-8: Bezeichnung des Depot-Checks («Alternative Anlagen»), wie Befund und App.
             Paragraph(f'<font name="{FONT_BOLD}">{_esc(item.get("label") or dc_bucket_label(bucket))}</font>',
                       _cell_style()),
             (_format_amount(int(disp["wert_einheiten"]) * 100, base_currency) if "wert_einheiten" in disp
              else _format_amount(int(item.get("ist_rappen") or 0), base_currency)),
-            disp.get("anteil_text") or format_bps_as_pct(int(item.get("ist_bps") or 0), decimals=1),
+            texts["ist"],
         ]
         if not soll_hidden:
-            low, high = item.get("band_min_bps"), item.get("band_max_bps")
-            in_band = item.get("in_band")
-            band_text = (f"{format_bps_as_pct(int(low), decimals=1)} – {format_bps_as_pct(int(high), decimals=1)}"  # pk69e P3-4
+            band_text = (f"{texts['min']} – {texts['max']}"
                          if low is not None and high is not None else "keine Grenze")
             if item.get("band_fixed_label") and low is not None:
                 # [INT] 3c (#1153 rest2 x #1148): Punktband benannt wie in der
                 # Drift-Tabelle und der App («fixe Liquiditätsreserve 2.6 %»).
-                band_text = f"{item['band_fixed_label']} {format_bps_as_pct(int(low), decimals=1)}"
+                band_text = f"{item['band_fixed_label']} {texts['min']}"
             row += [
-                disp.get("ziel_text") or format_bps_as_pct(int(item.get("soll_bps") or 0), decimals=1),
+                ziel_shown,
                 disp.get("abweichung_text")
                 or format_pp_bps(int(item.get("drift_bps") or 0)),
                 band_text,

@@ -44,12 +44,14 @@ from sqlalchemy.orm import Session
 
 from core import product_evidence
 from core import sustainability_preference as sustainability
+from core.client_signature_proof import ANY_MANDATE_TYPE
 from core.client_signature_proof import client_signed_at as _proof_client_signed_at
 from core.client_signature_proof import client_signed_document as _proof_client_signed_document
 from core.customer_terms import (
     CONTRACT_MANDATE_TYPE_MISMATCH_TEXT,
     contract_default_texts as _contract_default_texts,
     contract_mandate_type_key,
+    evidence_mandate_type_binding,
     stored_contract_mandate_type,
 )
 from core.evidence import SCHEME_V1, evidence_hash
@@ -995,17 +997,28 @@ _STRATEGY_BINDING_FILTER = (
 )
 
 
+def _evidence_binding(db: Session, mandate_id: str, types: Any) -> dict:
+    """pk69h (A1182e P2-3): Typbindung nach der einen Regel
+    (``core.customer_terms.evidence_mandate_type_binding``)."""
+    current = db.execute(text("SELECT mandate_type FROM mandates WHERE id = :m"), {"m": str(mandate_id)}).scalar()
+    return evidence_mandate_type_binding(types, CONTRACT_DOCUMENT_TYPE, current, unbound=ANY_MANDATE_TYPE)
+
+
 def _client_signed_at(db: Session, mandate_id: str, types: frozenset, *, doc_filter: str = "",
-                      **params: Any) -> Optional[str]:
-    return _proof_client_signed_at(_evidence_query(db), mandate_id, types, doc_filter=doc_filter, **params)
+                      mandate_type: Any, mandate_type_of: Any, **params: Any) -> Optional[str]:
+    return _proof_client_signed_at(_evidence_query(db), mandate_id, types, doc_filter=doc_filter,
+                                   mandate_type=mandate_type, mandate_type_of=mandate_type_of, **params)
 
 
 def contract_concluded_for(db: Session, mandate_id: str) -> Optional[str]:
     """pk69e (A1182b P1-1): Vertragsabschluss dieses Mandats = frueheste
     Unterschrift des KUNDEN auf einem nicht geloeschten Vertrag
     (``CONTRACT_EVIDENCE_DOCUMENT_TYPES``). Grundlage fuer den allgemeinen
-    Vertragswortlaut (Auftrag, Haftung, «Ihr Vertrag»); sonst ``None``."""
-    return _client_signed_at(db, mandate_id, CONTRACT_EVIDENCE_DOCUMENT_TYPES)
+    Vertragswortlaut (Auftrag, Haftung, «Ihr Vertrag»); sonst ``None``.
+    pk69h (A1182e P2-3/P3-2): nur ein Vertrag des aktuellen Mandatstyps und nur
+    aus einer eindeutigen Kette zaehlt (Regel im Blatt)."""
+    return _client_signed_at(db, mandate_id, CONTRACT_EVIDENCE_DOCUMENT_TYPES,
+                             **_evidence_binding(db, mandate_id, CONTRACT_EVIDENCE_DOCUMENT_TYPES))
 
 
 def strategy_agreed_for(db: Session, mandate_id: str, *, target_allocation_id: Optional[str],
@@ -1020,8 +1033,11 @@ def strategy_agreed_for(db: Session, mandate_id: str, *, target_allocation_id: O
         return False
     if contract_concluded_for(db, mandate_id) is None:
         return False
+    # ANY_MANDATE_TYPE (begruendet): Strategie-Dokumente tragen keinen
+    # Mandatstyp; sie zaehlen nur nach dem typgebundenen Vertragsabschluss oben.
     return _client_signed_at(
         db, mandate_id, STRATEGY_EVIDENCE_DOCUMENT_TYPES, doc_filter=_STRATEGY_BINDING_FILTER,
+        mandate_type=ANY_MANDATE_TYPE, mandate_type_of=None,
         ta=str(target_allocation_id), eh=str(envelope_hash),
     ) is not None
 
@@ -3705,9 +3721,10 @@ def _contract_title(mandate_type: Any) -> str:
 def document_client_signed_at(db: Session, mandate_id: str, document: Any) -> Optional[str]:
     """pk69g (A1182d P3-4): belegte Kundenunterschrift genau dieses Dokuments
     (eine Regel, ``core.client_signature_proof``) oder None."""
+    types = frozenset({str(getattr(document, "document_type", "") or "")})
     proof = _proof_client_signed_document(
         lambda sql, params: db.execute(text(sql), params).mappings().all(), str(mandate_id), str(document.id),
-        types=frozenset({str(getattr(document, "document_type", "") or "")}))
+        types=types, **_evidence_binding(db, mandate_id, types))
     return (proof or {}).get("client_signed_at")
 
 

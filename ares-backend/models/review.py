@@ -1,5 +1,6 @@
 from sqlalchemy import DDL, BigInteger, CheckConstraint, Column, String, Integer, ForeignKey, UniqueConstraint, Index, event, text
 from sqlalchemy.orm import relationship
+from core.document_chain_slot import CHAIN_SLOT_INDEX, CHAIN_SLOT_INDEX_WHERE
 from database import CLIENT_INFORMATION_DELIVERY_SQLITE_TRIGGERS, Base
 
 
@@ -48,6 +49,21 @@ class ReviewTrigger(Base):
 
 class ContractDocument(Base):
     __tablename__ = "contract_documents"
+    # pk69h (A1182e P2-1): genau ein Nachfolger je Kettenplatz (``chain_slot`` =
+    # Kennung des Vorgaengers bzw. "root"), gesetzt nur von
+    # services.document_archive.archive_generated_pdf. Zwei gleichzeitige Abrufe
+    # legen nie zwei Koepfe an (IntegrityError -> Kopf neu lesen). Altbestand mit
+    # mehreren Koepfen bleibt ohne Platz (NULL) und gesperrt, bis
+    # resolve_ambiguous_chain ihn aufloest (Alembic e7c4a9b2d6f1).
+    __table_args__ = (
+        Index(
+            CHAIN_SLOT_INDEX,
+            "mandate_id", "document_type", "chain_slot",
+            unique=True,
+            sqlite_where=text(CHAIN_SLOT_INDEX_WHERE),
+            postgresql_where=text(CHAIN_SLOT_INDEX_WHERE),
+        ),
+    )
     # H-226 B5f (AC-66): Mandant aus dem Eltern-Datensatz (core/mandate_evidence_tenant_boundary.py, PG002_TABLES).
     tenant_id = Column(String, index=True)
 
@@ -118,6 +134,7 @@ class ContractDocument(Base):
     bound_preferences_sha256 = Column(String)
     version = Column(Integer, nullable=False, default=1)
     supersedes_id = Column(String)
+    chain_slot = Column(String)
     created_by = Column(String, ForeignKey("users.id"), nullable=False)
     created_at = Column(String, nullable=False)
     updated_at = Column(String, nullable=False)

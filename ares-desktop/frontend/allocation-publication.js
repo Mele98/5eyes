@@ -41,9 +41,7 @@ function openPortfolioUmsetzenModal(){
       var label=ENGINE_LABELS[String(b.asset_class||'')]||String(b.asset_class||'');
       var pct=sollPct(b.asset_class,b.target_weight_bps,alloc.buckets);
       var targetRappen=Number(b.target_amount_rappen!=null?b.target_amount_rappen:Math.round(totalAdvisoryRappen*Number(b.target_weight_bps||0)/10000));
-      var bandInfo=(b.band_min_bps!=null&&b.band_max_bps!=null)
-        ?'Band: '+formatBpsPercent(b.band_min_bps)+'–'+formatBpsPercent(b.band_max_bps)
-        :'Band: —';
+      var bandInfo='Band: '+AresRounding.bandPctTexts(pct,b.target_weight_bps,b.band_min_bps,b.band_max_bps,1,{typography:'screen'}).join('–').replace('—–—','—');
       return '<div style="display:grid;grid-template-columns:1.2fr 60px 100px 1fr;gap:6px;align-items:center;padding:6px 12px;border-bottom:1px solid var(--b1)">'
         +'<div style="font-size:12px;font-weight:500;color:var(--n8)">'+escapeHtml(label)+'</div>'
         +'<div style="text-align:right;font-size:12px;font-weight:600;color:var(--n8)">'+escapeHtml(pct)+'</div>'

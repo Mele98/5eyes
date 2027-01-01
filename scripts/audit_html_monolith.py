@@ -158,6 +158,7 @@ STANDALONE_FRONTEND_MODULES: dict[str, str] = {
     "backup-recovery.js": "K-05 Wiederherstellungsschluessel (Administration), test_k05_frontend_backup_recovery.py",
     "fund-universe-admin.js": "K-46 Fondsuniversum: Freigabe-Dialog, Deaktivieren/Aktivieren, test_k46_fund_approve_deactivate.py",
     "local-time.js": "P2-7 Ortszeit Europe/Zurich fuer Zeitpunkte, test_p2_7_protocol_local_time.py",
+    "document-versions.js": "pk69h Fassungen: neue Fassung nur auf Wunsch, Hinweis, inhaltsgleiche Formulare, test_pk69h_band_and_texts.py",
     "user-messages.js": "P2-10 deutsche Fehlermeldungen statt Codes, test_p2_10_no_technical_codes.py",
     "backtest-view.js": "H-306 Backtest-Darstellung (Indexbasis, Waehrung, Kostenbasis), test_h306_bt08_index_basis.py",
     "side-fees.js": "H-316 VV-Gebuehr je Vergleichsseite (Depotcheck, Backtest, Prognose), test_h316_side_fees_frontend.py",

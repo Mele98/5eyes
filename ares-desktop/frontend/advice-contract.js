@@ -8,7 +8,7 @@ async function saveContractDocumentDraft(){
   var disclaimer=getInputValue('contract-disclaimer').trim();
   var special=getInputValue('contract-special').trim();
   var place=getInputValue('contract-place').trim();
-  var signDate=getInputValue('contract-date')||new Date().toISOString().slice(0,10);
+  var signDate=getInputValue('contract-date')||AresLocalTime.isoDay();
   var btn=document.getElementById('btn-contract-save');
   var mid=getActiveMandateId();
   if(!title){showModalFeedback('contract-error',btn,'Bitte Dokumenttitel eingeben.',true);return;}
@@ -75,7 +75,7 @@ async function saveContractDocumentDraft(){
   function canWrite(){ return !!WRITE_ROLES[role()]; }
   function mid(){ return (typeof getActiveMandateId === 'function') ? getActiveMandateId() : null; }
   function isDemo(id){ return typeof isDemoMandateId === 'function' && isDemoMandateId(id); }
-  function today(){ return new Date().toISOString().slice(0, 10); }
+  function today(){ return AresLocalTime.isoDay(); }
   function apiError(e, fallback){ return (typeof parseApiError === 'function') ? parseApiError(e, fallback) : fallback; }
 
   // Ursache eines strukturierten Fehlers.
@@ -244,7 +244,7 @@ async function saveContractDocumentDraft(){
     return Array.prototype.map.call(h, function(b){ return ('0' + b.toString(16)).slice(-2); }).join('');
   }
 
-  // Vorschau: Server entscheidet (L2c: final = PDF-SHA-256 = Archiv; pk69g: 409 -> neue Fassung).
+  // Vorschau: Server entscheidet (L2c: final = Archiv; 409 -> neue Fassung).
   async function previewAdviceContract(docId){
     var docRef = docId || state.docId;
     var id = state.mandateId || mid();
@@ -262,7 +262,7 @@ async function saveContractDocumentDraft(){
         show('ac-error', 'Vorschau nicht erstellt: ' + String(text).slice(0, 800));
         return;
       }
-      var draft = res.headers.get('X-Ares-Draft');
+      var draft = res.headers.get('X-Ares-Draft'); AresDocVersions.showNotice(res, show);
       var reasons = (res.headers.get('X-Ares-Draft-Reasons') || '').split(',').filter(Boolean);
       var blob = await res.blob();
       var sum = await sha256Hex(blob);
@@ -348,7 +348,6 @@ async function saveContractDocumentDraft(){
     wrapped.__ac = true;
     window.releaseGateMessage = wrapped;
   }
-  // releaseGateMessage: wealth-inflows.js.
   function wrapAll(){ wrapRenderDocumentGrid(); wrapReleaseGateMessage(); }
   wrapAll();
   if (typeof document !== 'undefined' && document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wrapAll);
@@ -357,4 +356,5 @@ async function saveContractDocumentDraft(){
   window.saveAdviceContract = saveAdviceContract;
   window.previewAdviceContract = previewAdviceContract;
   window.adviceContractErrorText = contractErrorText;
+  window.adviceContractOpenArchived = openArchivedContract;
 })();

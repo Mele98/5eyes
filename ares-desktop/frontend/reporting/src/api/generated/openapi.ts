@@ -3735,6 +3735,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/mandates/{mandate_id}/contract-forms/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Contract Form State
+         * @description pk69h (A1182e P3-6): Stand der Vertragsformulare fuer die Dokumentliste.
+         *
+         *     ``head_id``/``signed``: aktuelle Vertragsfassung und ob sie unterschrieben ist
+         *     (jede Spur). ``equivalent_forms``: Formularvertraege, deren Vertragsinhalt
+         *     (``contract_terms_hash``) gleich der aktuellen Fassung ist -- sie sind kein
+         *     eigener Entwurf, «Vertrag erstellen» entfaellt. Mehrdeutige Kette ->
+         *     ``ambiguous`` (kein Vergleich). Rein lesend.
+         */
+        get: operations["get_contract_form_state_mandates__mandate_id__contract_forms_state_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/mandates/{mandate_id}/contract-layer": {
         parameters: {
             query?: never;
@@ -3880,6 +3906,30 @@ export interface paths {
         put?: never;
         /** Create Document */
         post: operations["create_document_mandates__mandate_id__documents_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mandates/{mandate_id}/documents/chain-resolution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Document Chain Resolution
+         * @description pk69h (A1182e P2-1): Admin loest eine mehrdeutige Fassungskette eines
+         *     Altbestands auf (``document_archive.resolve_ambiguous_chain``: eine Fassung
+         *     bleibt, die anderen werden mit Audit-Eintrag zurueckgezogen). Ohne Aufloesung
+         *     bleibt jeder Nachweis und jede Archivierung gesperrt (fail-closed).
+         *     Body: ``{"document_type", "keep_id", "reason"}``.
+         */
+        post: operations["post_document_chain_resolution_mandates__mandate_id__documents_chain_resolution_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -25127,6 +25177,37 @@ export interface operations {
             };
         };
     };
+    get_contract_form_state_mandates__mandate_id__contract_forms_state_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mandate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_contract_layer_status_mandates__mandate_id__contract_layer_get: {
         parameters: {
             query?: never;
@@ -25370,6 +25451,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ContractDocumentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_document_chain_resolution_mandates__mandate_id__documents_chain_resolution_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mandate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, unknown>;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -27342,6 +27458,7 @@ export interface operations {
         parameters: {
             query?: {
                 expected_allocation_id?: string | null;
+                neue_fassung?: boolean;
             };
             header?: never;
             path: {
@@ -27483,7 +27600,9 @@ export interface operations {
     };
     get_cost_disclosure_pdf_mandates__mandate_id__reports_cost_disclosure_pdf_get: {
         parameters: {
-            query?: never;
+            query?: {
+                neue_fassung?: boolean;
+            };
             header?: never;
             path: {
                 mandate_id: string;
@@ -27547,7 +27666,9 @@ export interface operations {
     };
     get_kundeninformation_pdf_mandates__mandate_id__reports_kundeninformation_pdf_get: {
         parameters: {
-            query?: never;
+            query?: {
+                neue_fassung?: boolean;
+            };
             header?: never;
             path: {
                 mandate_id: string;
@@ -27578,7 +27699,9 @@ export interface operations {
     };
     get_portfolio_pdf_mandates__mandate_id__reports_portfolio_pdf_get: {
         parameters: {
-            query?: never;
+            query?: {
+                neue_fassung?: boolean;
+            };
             header?: never;
             path: {
                 mandate_id: string;
@@ -27609,7 +27732,9 @@ export interface operations {
     };
     get_protokoll_pdf_mandates__mandate_id__reports_protokoll_pdf_get: {
         parameters: {
-            query?: never;
+            query?: {
+                neue_fassung?: boolean;
+            };
             header?: never;
             path: {
                 mandate_id: string;
@@ -27640,7 +27765,9 @@ export interface operations {
     };
     get_risikoprofil_pdf_mandates__mandate_id__reports_risikoprofil_pdf_get: {
         parameters: {
-            query?: never;
+            query?: {
+                neue_fassung?: boolean;
+            };
             header?: never;
             path: {
                 mandate_id: string;

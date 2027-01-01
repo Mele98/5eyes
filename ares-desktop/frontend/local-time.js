@@ -82,5 +82,15 @@
     return p.day + '.' + p.month + '.' + p.year;
   }
 
-  window.AresLocalTime = {ZONE: ZONE, parseUtc: parseUtc, dateTime: dateTime, date: date, utcDetail: utcDetail};
+  // pk69h (A1182e P3-9): Zuercher Kalendertag "JJJJ-MM-TT" eines Zeitpunkts
+  // (Vorgabe: jetzt), nie das UTC-Datum (toISOString); null = nicht lesbar.
+  function isoDay(value){
+    var d = value == null ? new Date() : parseUtc(value);
+    if (!d) return null;
+    var p = zurichParts(d);
+    return p.year + '-' + p.month + '-' + p.day;
+  }
+
+  window.AresLocalTime = {ZONE: ZONE, parseUtc: parseUtc, dateTime: dateTime, date: date, utcDetail: utcDetail,
+    isoDay: isoDay};
 })();

@@ -339,7 +339,9 @@ def test_exempt_leaves_allowlist_is_explicit_and_versioned(gate):
          "core.backtest_relative", "core.fee_schedule", "core.cost_impact",
          # PK-33c/pk69f (A1197b, A1182c P3-3): eine Nachweisregel der
          # Kundenunterschrift (Review-Entscheid).
-         "core.client_signature_proof"}
+         "core.client_signature_proof",
+         # pk69h (A1182e P2-1/P3-1): Kettenplatz und Inhaltskennung (reine Daten).
+         "core.document_chain_slot"}
     )
 
 

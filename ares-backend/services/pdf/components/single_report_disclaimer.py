@@ -5,6 +5,7 @@ from reportlab.lib import colors
 from reportlab.lib.units import mm
 from reportlab.platypus import HRFlowable, Paragraph, Spacer, Table, TableStyle
 
+from core.customer_terms import mandate_role_texts
 from services.pdf.base import PDFContext
 from services.pdf.components.header import _esc
 from services.pdf.styles import (
@@ -33,15 +34,16 @@ def make_single_report_cover(
     # KN-B Nachtrag 1 / KN3-B E2E3-04: nur der Firmenname, nie der Beratername
     # als Firma (der Berater steht in der eigenen Zeile "Berater").
     org = ctx.advisor_org or ""
+    roles = mandate_role_texts(getattr(ctx, "mandate_type", None))  # pk69h P3-5
     rows = [
-        ["Berater", ctx.advisor_name or "-"],
+        [roles["advisor_label"], ctx.advisor_name or "-"],
         ["Mandat", ctx.mandate_name or "-"],
         ["Datum", ctx.report_date.strftime("%d.%m.%Y")],
     ]
     if mandate_number:
         rows.append(["Mandatsnummer", mandate_number])
     if advisory_wealth_label:
-        rows.append(["Beratungsvermögen", advisory_wealth_label])
+        rows.append([roles["wealth_label"], advisory_wealth_label])
 
     info_table = Table(
         [

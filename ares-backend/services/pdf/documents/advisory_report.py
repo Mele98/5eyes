@@ -119,7 +119,7 @@ from services.pdf.components.advisory_palette import (
     make_advisory_styles,
 )
 from core.presentation_rounding import (
-    allocation_pct_texts, format_bps_as_probability, format_bps_loss_pct, format_pp_bps, format_pp_difference_bps,
+    allocation_pct_texts, band_pct_texts, format_bps_as_probability, format_bps_loss_pct, format_pp_bps, format_pp_difference_bps,
 )
 from services.pdf.components.mc_paths_chart import build_mc_paths_drawing, fan_value_basis_note
 from services.pdf.components.swiss_numbers import (
@@ -2600,15 +2600,19 @@ def _building_blocks_table(blocks: list[dict], styles: dict) -> Table:
     col_band = inner_width - col_label - col_target
 
     rows = [[_th("Anlageklasse", styles), _th("Zielquote", styles), _th("Bandbreite", styles)]]
-    for b in blocks:
+    # pk69h (A1182e P2-4): Zielquoten apportioniert (Summe genau 100.0 %, dieselbe
+    # Regel wie der Beratungsentscheid), Band nach der einen Bandregel.
+    shown = allocation_pct_texts({
+        str(b.get("key") or i): int(b["target_bps"]) for i, b in enumerate(blocks)
+        if b.get("target_bps") is not None and int(b["target_bps"]) > 0})
+    for i, b in enumerate(blocks):
         label = _safe_string(b.get("label"))
-        target = format_bps_as_pct(b.get("target_bps"))
+        key = str(b.get("key") or i)
+        target = shown.get(key) or format_bps_as_pct(b.get("target_bps"))
         band_min = b.get("band_min_bps")
         band_max = b.get("band_max_bps")
         if band_min is not None and band_max is not None:
-            band_text = (
-                f"{format_bps_as_pct(band_min)} – {format_bps_as_pct(band_max)}"
-            )
+            band_text = " – ".join(band_pct_texts(target, b.get("target_bps"), band_min, band_max))
         else:
             band_text = "—"
         rows.append([

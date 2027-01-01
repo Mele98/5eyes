@@ -10,6 +10,7 @@ from io import BytesIO
 from reportlab.lib.units import mm
 
 from core.customer_terms import draft_headline
+from core.document_chain_slot import archive_mark_keywords
 from services.pdf.base import (
     AnlagestrategieData,
     PDFContext,
@@ -165,6 +166,7 @@ class ReportLabRenderer:
             title=doc_title,
             author=ctx.advisor_name,
             subject=title,
+            keywords=archive_mark_keywords(getattr(ctx, "archive_mark", None)),
             creator="Ares",
             producer="Ares",
         )

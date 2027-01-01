@@ -14,7 +14,7 @@ from reportlab.platypus import KeepTogether, Paragraph, Spacer, Table, TableStyl
 from services.pdf.base import PDFContext
 from services.pdf.components.header import _esc, make_banner_header
 from services.pdf.components.unterschrift import append_signature_block, make_signature_block
-from core.customer_terms import contract_context_labels, signature_advisor_label
+from core.customer_terms import contract_context_labels, mandate_role_texts, signature_advisor_label
 from core.presentation_rounding import format_amount_minor
 from services.pdf.styles import (
     heading_style,
@@ -93,7 +93,7 @@ def build_vertrag_flowables(ctx: PDFContext, data) -> list:
         kontext_lines.append(("Mandat-Nummer", data.mandate_number))
     if getattr(data, "advisory_wealth_rappen", None):
         kontext_lines.append((
-            "Beratungsvermögen",
+            mandate_role_texts(getattr(ctx, "mandate_type", None))["wealth_label"],  # pk69h P3-5
             _format_amount(data.advisory_wealth_rappen, ctx.base_currency),
         ))
     # pk69g (A1182d P3-2): Etiketten je Mandatstyp (VV ist keine Beratung).

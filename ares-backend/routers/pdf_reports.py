@@ -51,8 +51,11 @@ from services.allocation_publication_gate import (
 )
 from core.client_signature_proof import zurich_day
 from core.customer_terms import (
+    CONTRACT_LEGACY_UNVERIFIABLE_TEXT,
     CONTRACT_NEW_VERSION_TEXT,
+    CONTRACT_PARTIES_CHANGED_TEXT,
     CONTRACT_SIGNED_CONTENT_CHANGED_TEXT,
+    DOCUMENT_SIGNED_CONTENT_CHANGED_TEXT,
     contract_default_texts,
     BACKTEST_WINDOW_NOT_ALLOWED_TEXT,
     DEPLETION_WITH_RESERVE_SUFFIX,
@@ -1579,6 +1582,46 @@ def _archive_content_hash(data, ctx: PDFContext) -> str:
     return hashlib.sha256(f"{base}|{mode}|{decision or ''}".encode("utf-8")).hexdigest()
 
 
+def _archive_or_409(db: Session, **kwargs):
+    """pk69h (A1182e P3-4): EIN Archivpfad fuer alle unterschreibbaren Dokumente
+    (``archive_generated_pdf``); unterschrieben und Inhalt geaendert -> 409, eine
+    neue Fassung nur mit ``neue_fassung``; mehrdeutige Kette -> 409 (fail-closed)."""
+    try:
+        return archive_generated_pdf(db, **kwargs)
+    except contract_chain.SignedDocumentChanged as exc:
+        raise HTTPException(status_code=409, detail={
+            "reason_code": "DOCUMENT_SIGNED_CONTENT_CHANGED", "message": DOCUMENT_SIGNED_CONTENT_CHANGED_TEXT,
+            "document_type": kwargs.get("document_type"), "signed_document_id": str(exc.head.id),
+            "client_signed_at": exc.state.get("client_signed_at"),
+        }) from exc
+    except contract_chain.ContractChainError as exc:
+        raise HTTPException(status_code=409, detail={
+            "reason_code": "DOCUMENT_ARCHIVE_INTEGRITY", "message": str(exc), **exc.extra,
+        }) from exc
+
+
+def _reusable_head_or_409(db: Session, **kwargs):
+    try:
+        return contract_chain.reusable_head(db, **kwargs)
+    except contract_chain.ContractChainError as exc:
+        raise HTTPException(status_code=409, detail={
+            "reason_code": "DOCUMENT_ARCHIVE_INTEGRITY", "message": str(exc), **exc.extra,
+        }) from exc
+
+
+def _verified_bytes_or_409(db: Session, doc, pdf_bytes: bytes | None = None) -> bytes:
+    """Auszuliefernde Bytes einer archivierten Fassung (``delivered_bytes``;
+    ohne ``pdf_bytes``: immer die geprueften Archivbytes)."""
+    try:
+        if pdf_bytes is None:
+            return contract_chain.verified_archive_bytes(db, doc)
+        return contract_chain.delivered_bytes(db, doc, pdf_bytes)
+    except contract_chain.ContractChainError as exc:
+        raise HTTPException(status_code=409, detail={
+            "reason_code": "DOCUMENT_ARCHIVE_INTEGRITY", "message": str(exc), **exc.extra,
+        }) from exc
+
+
 def _archive_final(ctx: PDFContext, db: Session, **kwargs):
     """N-897-17: nur FINALE Fassungen werden archiviert (und damit signierbar).
     Ein Entwurf vor Vertragsabschluss (ohne KYC-Bestaetigung) wird ausgeliefert,
@@ -1623,7 +1666,7 @@ def _archive_final(ctx: PDFContext, db: Session, **kwargs):
             http_status=409,
             extra={"channel": "archive", "target_allocation_id": target_allocation_id},
         )
-    doc = archive_generated_pdf(db, **kwargs)
+    doc = _archive_or_409(db, **kwargs)
     # CCX P5: die finale Fassung eines Entscheid-Dokuments wird als PDF-Artefakt
     # genau dieses Envelopes festgehalten (Payload-/Render-Hash); nur so ist sie
     # spaeter signierbar.
@@ -1649,7 +1692,7 @@ def _archive_final_unbound(ctx: PDFContext, db: Session, **kwargs):
         raise ValueError("_archive_final_unbound: Dokumente mit Allokationsbindung über _archive_final")
     if _ctx_mode(ctx) != "none":
         return None
-    return archive_generated_pdf(db, **kwargs)
+    return _archive_or_409(db, **kwargs)
 
 
 def _assert_client_pdf_sustainability_floor(db: Session, mandate: Mandate, current_user, request) -> None:
@@ -1740,6 +1783,7 @@ def get_anlagestrategie_pdf(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
     expected_allocation_id: str | None = Query(default=None, max_length=64),
+    neue_fassung: bool = False,
 ):
     """Generiert Anlagestrategie-PDF fuer das Mandat."""
     mandate = get_mandate_for_user_or_404(mandate_id, db, current_user)
@@ -1757,13 +1801,14 @@ def get_anlagestrategie_pdf(
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     pdf_bytes = ReportLabRenderer().render_anlagestrategie(ctx, data)
-    _archive_final(
+    doc = _archive_final(
         ctx, db, mandate_id=mandate.id, document_type="Anlagestrategie",
         title="Anlagestrategie / Vertrag", pdf_bytes=pdf_bytes,
         content_hash=_archive_content_hash(data, ctx),
         current_user=current_user, ip_address=_extract_client_ip(request),
-        binding=_document_binding(db, mandate),
+        binding=_document_binding(db, mandate), new_version=neue_fassung,
     )
+    pdf_bytes = _verified_bytes_or_409(db, doc, pdf_bytes)  # pk69h: Nachdruck = Archiv
     # ROHER Name, bewusst: die Umschrift auf ASCII passiert an EINER
     # Stelle, in content_disposition(). Wuerde hier vorsanitisiert,
     # waere der filename*-Parameter wirkungslos und der exakte Name
@@ -1826,6 +1871,7 @@ def get_risikoprofil_pdf(
     request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    neue_fassung: bool = False,
 ):
     """Generiert Risikoprofil-PDF fuer das Mandat (FINMA W305-konform)."""
     mandate = get_mandate_for_user_or_404(mandate_id, db, current_user)
@@ -1995,12 +2041,13 @@ def get_risikoprofil_pdf(
     )
 
     pdf_bytes = ReportLabRenderer().render_risikoprofil(ctx, risk_data)
-    _archive_final_unbound(
+    doc = _archive_final_unbound(
         ctx, db, mandate_id=mandate.id, document_type="Risikoprofilierung",
         title="Risikoprofil", pdf_bytes=pdf_bytes,
         content_hash=_archive_content_hash(risk_data, ctx),
-        current_user=current_user, ip_address=_extract_client_ip(request),
+        current_user=current_user, ip_address=_extract_client_ip(request), new_version=neue_fassung,
     )
+    pdf_bytes = _verified_bytes_or_409(db, doc, pdf_bytes)  # pk69h: Nachdruck = Archiv
     # ROHER Name, bewusst: die Umschrift auf ASCII passiert an EINER
     # Stelle, in content_disposition(). Wuerde hier vorsanitisiert,
     # waere der filename*-Parameter wirkungslos und der exakte Name
@@ -2157,6 +2204,7 @@ def get_portfolio_pdf(
     request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    neue_fassung: bool = False,
 ):
     """Sprint 11 Phase 6: Portfolio-PDF mit Positionen + Soll-vs-IST + Drift."""
     mandate = get_mandate_for_user_or_404(mandate_id, db, current_user)
@@ -2171,13 +2219,14 @@ def get_portfolio_pdf(
     ctx = _mark_unpublished(ctx, db, mandate)
     data = _build_portfolio_data(mandate, db)
     pdf_bytes = ReportLabRenderer().render_portfolio(ctx, data)
-    _archive_final(
+    doc = _archive_final(
         ctx, db, mandate_id=mandate.id, document_type="Anlagerezept",
         title="Portfolio-/Umsetzungsplan", pdf_bytes=pdf_bytes,
         content_hash=_archive_content_hash(data, ctx),
         current_user=current_user, ip_address=_extract_client_ip(request),
-        binding=_document_binding(db, mandate),
+        binding=_document_binding(db, mandate), new_version=neue_fassung,
     )
+    pdf_bytes = _verified_bytes_or_409(db, doc, pdf_bytes)  # pk69h: Nachdruck = Archiv
     # ROHER Name, bewusst: die Umschrift auf ASCII passiert an EINER
     # Stelle, in content_disposition(). Wuerde hier vorsanitisiert,
     # waere der filename*-Parameter wirkungslos und der exakte Name
@@ -2318,10 +2367,96 @@ def _build_vertrag_data(mandate: Mandate, doc_id: str | None, db: Session) -> Ve
     )
 
 
-def _contract_archive_response(doc, ctx_name: str, headers: dict[str, str]) -> Response:
-    """Archivbytes einer Vertragsfassung (Pruefwert beim Lesen nachgerechnet)."""
+def _contract_data_with_template(mandate: Mandate, doc_id: str | None, db: Session):
+    """VertragData mit den Klauseln der wirksamen Vertragsvorlage (EINE Stelle fuer
+    Vertrags-PDF und Formularvergleich) und der Vorlagenzustand."""
+    data = _build_vertrag_data(mandate, doc_id, db)
+    # pk69f (A1182c P1-1): immer ein Beratungsvertrag (_build_vertrag_data) --
+    # auch ohne gespeicherten Vertrag laeuft er durch Vorlage, Entwurf und Archiv.
+    if data.document_type != CONTRACT_DOCUMENT_TYPE:  # pragma: no cover - Invariante
+        raise RuntimeError("Vertrags-PDF ohne Beratungsvertrag")
+    template = contract_template_state(db, mandate)
+    data = dataclasses.replace(
+        data,
+        contract_clauses=tuple((c["label"], c["text"]) for c in template["clauses"]),
+        contract_catalog_version=template["catalog_version"],
+        contract_template_hash=template["template_hash"],
+    )
+    return data, template
+
+
+@router.get("/mandates/{mandate_id}/contract-forms/state")
+def get_contract_form_state(
+    mandate_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """pk69h (A1182e P3-6): Stand der Vertragsformulare fuer die Dokumentliste.
+
+    ``head_id``/``signed``: aktuelle Vertragsfassung und ob sie unterschrieben ist
+    (jede Spur). ``equivalent_forms``: Formularvertraege, deren Vertragsinhalt
+    (``contract_terms_hash``) gleich der aktuellen Fassung ist -- sie sind kein
+    eigener Entwurf, «Vertrag erstellen» entfaellt. Mehrdeutige Kette ->
+    ``ambiguous`` (kein Vergleich). Rein lesend."""
+    mandate = get_mandate_for_user_or_404(mandate_id, db, current_user)
     try:
-        pdf_bytes = contract_chain.verified_archive_bytes(doc)
+        head = contract_chain.current_contract_archive(db, str(mandate.id))
+    except contract_chain.ContractChainError:
+        return {"head_id": None, "signed": False, "ambiguous": True, "equivalent_forms": []}
+    if head is None:
+        return {"head_id": None, "signed": False, "ambiguous": False, "equivalent_forms": []}
+    head_terms = contract_chain.stored_terms_hash(head)
+    source_id = contract_chain.archive_source_id(head)
+    forms = (db.query(ContractDocument)
+             .filter(ContractDocument.mandate_id == mandate.id,
+                     ContractDocument.document_type == CONTRACT_DOCUMENT_TYPE,
+                     ContractDocument.deleted_at.is_(None), ContractDocument.pdf_base64.is_(None))
+             .order_by(ContractDocument.created_at, ContractDocument.id).all())
+    equivalent = []
+    for form in forms:
+        if head_terms is None or str(form.id) == source_id:
+            continue
+        try:
+            data, _template = _contract_data_with_template(mandate, str(form.id), db)
+        except (HTTPException, DomainError):
+            continue
+        if contract_chain.contract_terms_hash(data, getattr(mandate, "mandate_type", None)) == head_terms:
+            equivalent.append(str(form.id))
+    return {"head_id": str(head.id), "signed": bool(contract_chain.signature_state(db, str(mandate.id), head)["signed"]),
+            "ambiguous": False, "equivalent_forms": equivalent}
+
+
+@router.post("/mandates/{mandate_id}/documents/chain-resolution")
+def post_document_chain_resolution(
+    mandate_id: str,
+    payload: dict,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """pk69h (A1182e P2-1): Admin loest eine mehrdeutige Fassungskette eines
+    Altbestands auf (``document_archive.resolve_ambiguous_chain``: eine Fassung
+    bleibt, die anderen werden mit Audit-Eintrag zurueckgezogen). Ohne Aufloesung
+    bleibt jeder Nachweis und jede Archivierung gesperrt (fail-closed).
+    Body: ``{"document_type", "keep_id", "reason"}``."""
+    mandate = get_mandate_for_user_or_404(mandate_id, db, current_user)
+    try:
+        return contract_chain.resolve_ambiguous_chain(
+            db, mandate_id=str(mandate.id), document_type=str(payload.get("document_type") or ""),
+            keep_id=str(payload.get("keep_id") or ""), reason=str(payload.get("reason") or ""),
+            current_user=current_user, ip_address=_extract_client_ip(request))
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+def _contract_archive_response(db: Session, doc, ctx_name: str, headers: dict[str, str], *,
+                               expected_mark: str | None) -> Response:
+    """Archivbytes einer Vertragsfassung (beim Lesen geprueft:
+    ``document_archive.verified_archive_bytes``)."""
+    try:
+        pdf_bytes = contract_chain.verified_archive_bytes(db, doc, expected_mark=expected_mark)
     except contract_chain.ContractChainError as exc:
         raise HTTPException(status_code=409, detail={
             "reason_code": "CONTRACT_ARCHIVE_INTEGRITY", "message": str(exc), **exc.extra,
@@ -2364,7 +2499,7 @@ def get_vertrag_pdf(
     _assert_client_pdf_kyc_review(db, mandate, current_user, None)
     # H12 N-910-11 / N-909-20: allokationsfrei; die FX-Pruefung steckt in der
     # Vermoegensangabe (_advisory_wealth_from_capture), vor dem Rendern.
-    data = _build_vertrag_data(mandate, document_id, db)
+    data, template = _contract_data_with_template(mandate, document_id, db)
     ctx = _build_pdf_context(mandate, current_user, db, allocation_free=True, document="Vertrag")
     # H-179 V-1: der Beratungsvertrag traegt die Klauseln der freigegebenen
     # Vertragsvorlage des Mandatstyps und deren Pruefwert. Ohne Freigabe, ohne
@@ -2373,27 +2508,32 @@ def get_vertrag_pdf(
     # Bindung archiviert (Grundlage der Signatur und der P5-Bindung).
     extra_headers: dict[str, str] = {}
     doc = None
-    # pk69f (A1182c P1-1): immer ein Beratungsvertrag (_build_vertrag_data) --
-    # auch ohne gespeicherten Vertrag laeuft er durch Vorlage, Entwurf und Archiv.
-    if data.document_type != CONTRACT_DOCUMENT_TYPE:  # pragma: no cover - Invariante
-        raise RuntimeError("Vertrags-PDF ohne Beratungsvertrag")
-    template = contract_template_state(db, mandate)
-    data = dataclasses.replace(
-        data,
-        contract_clauses=tuple((c["label"], c["text"]) for c in template["clauses"]),
-        contract_catalog_version=template["catalog_version"],
-        contract_template_hash=template["template_hash"],
-    )
     mandate_type = getattr(mandate, "mandate_type", None)
     terms_hash = contract_chain.contract_terms_hash(data, mandate_type)
+    # pk69h (A1182e P2-2): Archiv-Hash ueber ALLE gerenderten Eingaben (Vertrag,
+    # Kunde, Berater, Firma); der Vertragsinhalt (terms_hash) entscheidet ueber die
+    # Sperre einer unterschriebenen Fassung.
+    archive_hash = contract_chain.contract_archive_hash(data, mandate_type, ctx)
+    parties_hash = contract_chain.contract_parties_hash(ctx)
     safe_name = str(ctx.mandate_name or "mandat")[:40]
     head = _current_contract_archive(db, mandate)
     signed = (contract_chain.signature_state(db, str(mandate.id), head)
               if head is not None else {"signed": False})
     view_only = _ctx_mode(ctx) == READONLY_VIEW_MODE
+    legacy_unverifiable = False
+    if head is not None and contract_chain.stored_terms_hash(head) is None and not view_only:
+        # P3-3: Fassung vor dem Vertragsinhalts-Hash -> einmal nachgerechnet.
+        legacy_unverifiable = not contract_chain.migrate_legacy_terms_hash(
+            db, head, data=data, terms_hash=terms_hash, current_user=current_user)
     if signed["signed"] and not view_only and contract_chain.stored_terms_hash(head) == terms_hash:
-        # Nachdruck des unterschriebenen Vertrags: exakt die Archivbytes.
-        return _contract_archive_response(head, safe_name, {"X-Ares-Contract-Signed": "true"})
+        # Nachdruck des unterschriebenen Vertrags: exakt die Archivbytes. Geaenderte
+        # Parteiangaben aendern sie nicht (historische Wahrheit), die App zeigt den Hinweis.
+        headers = {"X-Ares-Contract-Signed": "true"}
+        stored_parties = contract_chain.stored_parties_hash(head)
+        if stored_parties is not None and stored_parties != parties_hash:
+            headers["X-Ares-Contract-Parties-Changed"] = "true"
+            headers["X-Ares-Contract-Notice"] = quote(CONTRACT_PARTIES_CHANGED_TEXT)
+        return _contract_archive_response(db, head, safe_name, headers, expected_mark=terms_hash)
     # pk69g (A1182d P2-2): contract_layer_findings mit dem Formularvertrag --
     # ein Vertrag eines anderen Mandatstyps ist ein Entwurf mit Grund.
     form = _contract_form(mandate, document_id, db) if data.source_document_id else None
@@ -2415,44 +2555,65 @@ def get_vertrag_pdf(
         if _ctx_mode(ctx) == "none" and not neue_fassung:
             # Kein GET entwertet still einen Nachweis: die neue Fassung ersetzt
             # die unterschriebene erst auf ausdruecklichen Wunsch.
+            reason = "CONTRACT_LEGACY_UNVERIFIABLE" if legacy_unverifiable else "CONTRACT_SIGNED_CONTENT_CHANGED"
             raise HTTPException(status_code=409, detail={
-                "reason_code": "CONTRACT_SIGNED_CONTENT_CHANGED",
-                "message": CONTRACT_SIGNED_CONTENT_CHANGED_TEXT,
+                "reason_code": reason,
+                "message": CONTRACT_LEGACY_UNVERIFIABLE_TEXT if legacy_unverifiable
+                else CONTRACT_SIGNED_CONTENT_CHANGED_TEXT,
                 "signed_document_id": str(head.id),
                 "client_signed_at": signed.get("client_signed_at"),
             })
+    final = _ctx_mode(ctx) == "none"
+    if final:
+        # P3-1: die finale Fassung traegt die Inhaltskennung aus den Quelldaten.
+        ctx = dataclasses.replace(ctx, archive_mark=terms_hash)
     pdf_bytes = ReportLabRenderer().render_vertrag(ctx, data)
     # Unterschriftsfelder traegt nur die finale Fassung -- und genau sie wird
     # archiviert (H-193/N-939-01: keine unterschreibbare Fassung ohne Archiv).
-    if _ctx_mode(ctx) == "none":
+    if final:
         binding = contract_template_binding(db, mandate)
-        doc = archive_generated_pdf(
-            db, mandate_id=mandate.id, document_type=CONTRACT_DOCUMENT_TYPE,
-            title=data.document_title, pdf_bytes=pdf_bytes,
-            content_hash=content_hash_for(contract_chain.archive_content_data(data)),
-            current_user=current_user, chain_head=head,
-            # pk69g (A1182d P1-1): alle Vertragstexte ins Archiv (Sondervereinbarung,
-            # Praeambel, Haftung, Titel, Mandatstyp) und der Inhalts-Hash.
-            content_json=json.dumps({
-                "source_document_id": data.source_document_id,
-                "mandate_type": contract_chain.contract_terms(data, mandate_type)["mandate_type"],
-                "document_title": data.document_title,
-                "praeambel": data.praeambel,
-                "haftungsklausel": data.haftungsklausel,
-                "sondervereinbarungen": data.sondervereinbarungen,
-                "ort_unterzeichnung": data.ort_unterzeichnung,
-                "vereinbarungs_datum": data.vereinbarungs_datum,
-                "contract_template": binding,
-                "contract_terms_hash": terms_hash,
-            }, sort_keys=True, ensure_ascii=False),
-        )
+        try:
+            doc = archive_generated_pdf(
+                db, mandate_id=mandate.id, document_type=CONTRACT_DOCUMENT_TYPE,
+                title=data.document_title, pdf_bytes=pdf_bytes,
+                content_hash=archive_hash, current_user=current_user, head=head,
+                new_version=bool(neue_fassung),
+                # pk69g (A1182d P1-1): alle Vertragstexte ins Archiv (Sondervereinbarung,
+                # Praeambel, Haftung, Titel, Mandatstyp) und der Inhalts-Hash; pk69h:
+                # Parteien-Hash und Inhaltskennung der Bytes.
+                content_json=json.dumps({
+                    "source_document_id": data.source_document_id,
+                    "mandate_type": contract_chain.contract_terms(data, mandate_type)["mandate_type"],
+                    "document_title": data.document_title,
+                    "praeambel": data.praeambel,
+                    "haftungsklausel": data.haftungsklausel,
+                    "sondervereinbarungen": data.sondervereinbarungen,
+                    "ort_unterzeichnung": data.ort_unterzeichnung,
+                    "vereinbarungs_datum": data.vereinbarungs_datum,
+                    "contract_template": binding,
+                    "contract_terms_hash": terms_hash,
+                    "contract_parties_hash": parties_hash,
+                    "archive_mark": terms_hash,
+                }, sort_keys=True, ensure_ascii=False),
+            )
+        except contract_chain.ContractChainError as exc:
+            raise HTTPException(status_code=409, detail={
+                "reason_code": "CONTRACT_ARCHIVE_INTEGRITY", "message": str(exc), **exc.extra,
+            }) from exc
+        except contract_chain.SignedDocumentChanged as exc:  # gleichzeitig unterschrieben
+            raise HTTPException(status_code=409, detail={
+                "reason_code": "CONTRACT_SIGNED_CONTENT_CHANGED", "message": CONTRACT_SIGNED_CONTENT_CHANGED_TEXT,
+                "signed_document_id": str(exc.head.id), "client_signed_at": exc.state.get("client_signed_at"),
+            }) from exc
         extra_headers["X-Ares-Contract-Document-Id"] = str(doc.id)
-        if head is not None and str(doc.id) == str(head.id):
-            # Idempotent: dieselbe (nicht unterschriebene) Fassung, ihre Bytes.
-            return _contract_archive_response(doc, safe_name, extra_headers)
-        if signed["signed"]:
+        if signed["signed"] and (head is None or str(doc.id) != str(head.id)):
             extra_headers["X-Ares-Contract-New-Version"] = "true"
             extra_headers["X-Ares-Contract-Notice"] = quote(CONTRACT_NEW_VERSION_TEXT)
+        # Immer die Archivbytes: eine neue Fassung (= die eben gerenderten Bytes),
+        # dieselbe unsignierte Fassung (idempotent) oder der Kopf eines
+        # gleichzeitigen Abrufs (P2-1) -- nie Bytes ohne Archiv.
+        return _contract_archive_response(db, doc, safe_name, extra_headers,
+                                          expected_mark=contract_chain.stored_terms_hash(doc))
     # ROHER Name, bewusst: die Umschrift auf ASCII passiert an EINER
     # Stelle, in content_disposition(). Wuerde hier vorsanitisiert,
     # waere der filename*-Parameter wirkungslos und der exakte Name
@@ -3168,6 +3329,7 @@ def get_protokoll_pdf(
     request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    neue_fassung: bool = False,
 ):
     """Beratungsprotokoll-PDF mit AdvisoryLog und Unterschrift."""
     mandate = get_mandate_for_user_or_404(mandate_id, db, current_user)
@@ -3183,13 +3345,14 @@ def get_protokoll_pdf(
         # KN9a / N-934-01: veraenderter Eintrag -> kein Kunden-PDF, nichts archiviert.
         raise _advisory_log_integrity_409(exc) from exc
     pdf_bytes = ReportLabRenderer().render_protokoll(ctx, data)
-    _archive_final(
+    doc = _archive_final(
         ctx, db, mandate_id=mandate.id, document_type="Beratungsprotokoll",
         title="Beratungsprotokoll", pdf_bytes=pdf_bytes,
         content_hash=_archive_content_hash(data, ctx),
         current_user=current_user, ip_address=_extract_client_ip(request),
-        binding=_document_binding(db, mandate, "Beratungsprotokoll"),
+        binding=_document_binding(db, mandate, "Beratungsprotokoll"), new_version=neue_fassung,
     )
+    pdf_bytes = _verified_bytes_or_409(db, doc, pdf_bytes)  # pk69h: Nachdruck = Archiv
     # ROHER Name, bewusst: die Umschrift auf ASCII passiert an EINER
     # Stelle, in content_disposition(). Wuerde hier vorsanitisiert,
     # waere der filename*-Parameter wirkungslos und der exakte Name
@@ -4395,6 +4558,7 @@ def get_cost_disclosure_pdf(
     request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    neue_fassung: bool = False,
 ):
     """FIDLEG Art. 8/9 Ex-ante Kostenausweis als Standalone-PDF.
 
@@ -4483,34 +4647,21 @@ def get_cost_disclosure_pdf(
     )
     content_hash = _archive_content_hash(data, ctx)
     is_draft = _ctx_mode(ctx) != "none"
-    existing = None if is_draft else (
-        db.query(ContractDocument)
-        .filter(
-            ContractDocument.mandate_id == mandate.id,
-            ContractDocument.document_type == "Kostenausweis",
-            ContractDocument.deleted_at.is_(None),
-        )
-        .order_by(ContractDocument.version.desc())
-        .first()
-    )
     # E2a (Negativfall 7): nur wiederverwenden, wenn das archivierte Dokument
     # an die AKTUELLE Nachhaltigkeitspraeferenz gebunden ist -- sonst bliebe
     # nach einer neuen Erfassung nur ein nicht mehr signierbares Dokument.
+    # pk69h: dieselbe Regel und derselbe Kettenkopf wie archive_generated_pdf.
     binding = _document_binding(db, mandate) or {}
-    if (
-        existing is not None and existing.content_hash == content_hash and existing.pdf_base64
-        and getattr(existing, "bound_preference_decision_hash", None)
-        == current_preference_binding(db, mandate.id)
-        and getattr(existing, "bound_target_allocation_id", None) == binding.get("target_allocation_id")
-        and getattr(existing, "bound_preferences_sha256", None) == binding.get("preferences_sha256")
-    ):
+    existing = None if is_draft else _reusable_head_or_409(
+        db, mandate_id=mandate.id, document_type="Kostenausweis", content_hash=content_hash, binding=binding)
+    if existing is not None:
         # Render-once: identischer Fachinhalt -> dieselben archivierten
         # Bytes ausliefern statt erneut zu rendern (ReportLab bettet pro
         # Rendering einen wechselnden Font-Subset-Tag ein, siehe
         # services/document_archive.py-Docstring -- ein frischer Re-Render
         # wuerde trotz identischem Inhalt einen anderen Byte-Hash ergeben).
         doc = existing
-        pdf_bytes = base64.b64decode(doc.pdf_base64)
+        pdf_bytes = _verified_bytes_or_409(db, doc)
     else:
         # N-897-17: Render-once nie mit Entwurfs-Bytes (Entwuerfe werden nicht archiviert).
         pdf_bytes = ReportLabRenderer().render_cost_disclosure(ctx, data)
@@ -4519,8 +4670,10 @@ def get_cost_disclosure_pdf(
             title="Kostenausweis ex-ante", pdf_bytes=pdf_bytes,
             content_hash=content_hash, current_user=current_user,
             ip_address=_extract_client_ip(request),
-            binding=binding or None,
+            binding=binding or None, new_version=neue_fassung,
         )
+        if doc is not None:
+            pdf_bytes = _verified_bytes_or_409(db, doc)  # Render-once: immer die Archivbytes
     safe_mandate = str(mandate.mandate_number or "mandate")[:40]
     filename = f"kostenausweis-{safe_mandate}.pdf"
     if doc is None:
@@ -4767,6 +4920,7 @@ def get_kundeninformation_pdf(
     request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    neue_fassung: bool = False,
 ):
     """Kundeninformation nach Art. 8/9 FIDLEG als PDF (vor Vertragsabschluss
     zu uebergeben). Fail-closed: ohne vollstaendige rechtliche Angaben der
@@ -4858,23 +5012,16 @@ def get_kundeninformation_pdf(
     # frueheren Entscheid-Fuss (alte Pruefnummer) werden nicht wiedergegeben.
     content_hash = hashlib.sha256(
         f"{content_hash_for(data)}|footer:allocation_free/1".encode("utf-8")).hexdigest()
-    existing = (
-        db.query(ContractDocument)
-        .filter(
-            ContractDocument.mandate_id == mandate.id,
-            ContractDocument.document_type == CLIENT_INFORMATION_DOCUMENT_TYPE,
-            ContractDocument.deleted_at.is_(None),
-        )
-        .order_by(ContractDocument.version.desc())
-        .first()
-    )
-    if existing is not None and existing.content_hash == content_hash and existing.pdf_base64:
+    # pk69h: dieselbe Regel und derselbe Kettenkopf wie archive_generated_pdf.
+    existing = _reusable_head_or_409(
+        db, mandate_id=mandate.id, document_type=CLIENT_INFORMATION_DOCUMENT_TYPE, content_hash=content_hash)
+    if existing is not None:
         doc = existing
-        pdf_bytes = base64.b64decode(doc.pdf_base64)
+        pdf_bytes = _verified_bytes_or_409(db, doc)
     else:
         pdf_bytes = ReportLabRenderer().render_vertrag(ctx, data)
-        doc = archive_generated_pdf(
-            db, mandate_id=mandate.id, document_type=CLIENT_INFORMATION_DOCUMENT_TYPE,
+        doc = _archive_or_409(
+            db, mandate_id=mandate.id, document_type=CLIENT_INFORMATION_DOCUMENT_TYPE, new_version=neue_fassung,
             title="Kundeninformation (Art. 8/9 FIDLEG)", pdf_bytes=pdf_bytes,
             content_hash=content_hash, current_user=current_user,
             ip_address=_extract_client_ip(request),
@@ -4888,6 +5035,7 @@ def get_kundeninformation_pdf(
                 "depot_bank_inducement": inducement["binding"],
             }, sort_keys=True),
         )
+        pdf_bytes = _verified_bytes_or_409(db, doc)  # Render-once: immer die Archivbytes
     safe_mandate = str(mandate.mandate_number or "mandat")[:40]
     return Response(
         content=pdf_bytes,

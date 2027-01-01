@@ -120,3 +120,25 @@ def test_any_mandate_type_is_no_mandate_type_key():
     from core.customer_terms import contract_mandate_type_key
 
     assert contract_mandate_type_key(proof.ANY_MANDATE_TYPE) == ""
+
+
+def test_signed_bytes_chain_and_mandate_type_rules_hold_together(session):  # noqa: F811
+    """Beide Blattregeln zusammen (#1197 P3-4 + #1182 P2-3/P3-2): ein Vertrag zaehlt
+    nur mit (a) Kundenunterschrift auf genau diesen Bytes, (b) als einziger Kopf
+    seiner Kette und (c) fuer den aktuellen Mandatstyp. Jede Regel allein entzieht
+    den Nachweis; keine hebt eine andere auf."""
+    bound = {"mandate_type": "anlageberatung", "mandate_type_of": _type_of}
+    doc = _doc(session, content_json=json.dumps({"mandate_type": "anlageberatung"}))
+    assert _signed_at(session, **bound) == SIGNED_AT
+    doc.signature_client_document_sha256 = "0" * 64  # (a) andere Bytes unterschrieben
+    session.flush()
+    assert _signed_at(session, **bound) is None and _signed_at(session) is None
+    doc.signature_client_document_sha256 = doc.checksum_sha256
+    session.flush()
+    twin = _doc(session, raw=b"%PDF-1.4 Zwilling", esigned=False)  # (b) zweiter Kopf
+    assert _signed_at(session, **bound) is None
+    twin.deleted_at = "2027-01-02T10:00:00.000Z"
+    session.flush()
+    assert _signed_at(session, **bound) == SIGNED_AT
+    assert _signed_at(session, mandate_type="vermoegensverwaltung", mandate_type_of=_type_of) is None  # (c)
+    assert _signed_at(session) == SIGNED_AT  # typunabhaengig (begruendet) bleibt (a)+(b)

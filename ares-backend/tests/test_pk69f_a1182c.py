@@ -479,14 +479,24 @@ def _archived(w, *, doc_type="Beratungsvertrag", client=True, supersedes=None, s
 
     doc_id = new_uuid()
     at = "2026-12-20T09:00:00.000Z"
+    # pk69h (A1182e P2-3): ein Vertrag zaehlt nur fuer den aktuellen Mandatstyp
+    # (gespeichert wie bei jeder Archivfassung).
+    content = json.dumps({"mandate_type": w["m"].mandate_type}) if doc_type == "Beratungsvertrag" else None
     w["s"].add(ContractDocument(
-        id=doc_id, mandate_id=w["m"].id, document_type=doc_type, title=doc_type, status=status,
+        id=doc_id, mandate_id=w["m"].id, document_type=doc_type, title=doc_type, status=status, content_json=content,
         created_by=w["adv"].id, created_at=at, updated_at=at, supersedes_id=supersedes, version=version,
         pdf_base64=base64.b64encode(pdf).decode(), checksum_sha256=checksum or hashlib.sha256(pdf).hexdigest(),
         signed_by_client=1 if client else 0, signature_client_signed_at=at if client else None,
+        signature_client_document_sha256=(checksum or hashlib.sha256(pdf).hexdigest()) if client else None,
         signed_by_advisor=1, signed_at=at))
     w["s"].commit()
     return doc_id
+
+
+def _retire(w, doc_id):
+    w["s"].execute(text("UPDATE contract_documents SET deleted_at = '2026-12-20T10:00:00.000Z' WHERE id = :d"),
+                   {"d": doc_id})
+    w["s"].commit()
 
 
 def _concluded(w):
@@ -507,10 +517,12 @@ def test_superseded_contract_is_no_evidence(mandate):
 def test_contract_evidence_needs_finished_signing_and_intact_bytes(mandate):
     """P3-1: offenes E-Signing, falsche Bytes oder Berater-Unterschrift allein
     sind kein Kundennachweis; der vollstaendige Nachweis zaehlt."""
-    _archived(mandate, status="Entwurf")
-    _archived(mandate, checksum="0" * 64, pdf=b"%PDF-1.4 anders")
-    _archived(mandate, client=False, pdf=b"%PDF-1.4 nur Berater")
-    assert _concluded(mandate) is None
+    # pk69h (A1182e P3-2): je Fall genau ein Kopf (mehrere Koepfe zaehlen nie).
+    for kw in ({"status": "Entwurf"}, {"checksum": "0" * 64, "pdf": b"%PDF-1.4 anders"},
+               {"client": False, "pdf": b"%PDF-1.4 nur Berater"}):
+        doc = _archived(mandate, **kw)
+        assert _concluded(mandate) is None, kw
+        _retire(mandate, doc)
     _archived(mandate, pdf=b"%PDF-1.4 echt")
     assert _concluded(mandate) is not None
 
