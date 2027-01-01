@@ -970,6 +970,36 @@ CMA_POLICY_APPROVAL_SQLITE_TRIGGERS: tuple[str, ...] = (
     "BEGIN SELECT RAISE(ABORT, 'cma_policy_approvals is immutable'); END",
 )
 
+# A1205c N4 (R5 sqlock, C-H372-03): jede Aenderung eines Review-Triggers
+# erhoeht ``generation`` -- von der Datenbank erzwungen, nicht von einem
+# Waechter ueber Schreibformen. Der Normalweg (ORM-Ereignis
+# ``models/review.py::_bump_review_trigger_generation`` und das Compare-and-Set
+# von ``resolve_trigger``) setzt ``generation + 1`` im selben UPDATE; dann
+# greift der Trigger nicht. Jede andere Form (``bulk_update_mappings``,
+# ORM-Bulk nach Primaerschluessel, Roh-SQL, Massen-UPDATE ohne Generation)
+# erhoeht sie hier. Model (after_create) und ensure_runtime_columns() verwenden
+# diese Konstanten; Alembic e3c8a1f6b2d9 fuer PostgreSQL.
+REVIEW_TRIGGER_GENERATION_SQLITE_TRIGGERS: tuple[str, ...] = (
+    "CREATE TRIGGER IF NOT EXISTS trg_review_triggers_generation "
+    "AFTER UPDATE ON review_triggers FOR EACH ROW "
+    "WHEN NEW.generation IS NULL OR OLD.generation IS NULL OR NEW.generation <= OLD.generation "
+    "BEGIN UPDATE review_triggers SET generation = COALESCE(OLD.generation, 0) + 1 WHERE id = NEW.id; END",
+)
+REVIEW_TRIGGER_GENERATION_PG_FUNCTION = (
+    "CREATE OR REPLACE FUNCTION review_triggers_generation_bump() RETURNS trigger AS $$\n"
+    "BEGIN\n"
+    "    IF NEW.generation IS NULL OR OLD.generation IS NULL OR NEW.generation <= OLD.generation THEN\n"
+    "        NEW.generation := COALESCE(OLD.generation, 0) + 1;\n"
+    "    END IF;\n"
+    "    RETURN NEW;\n"
+    "END;\n"
+    "$$ LANGUAGE plpgsql"
+)
+REVIEW_TRIGGER_GENERATION_PG_TRIGGER = (
+    "CREATE TRIGGER trg_review_triggers_generation BEFORE UPDATE ON review_triggers "
+    "FOR EACH ROW EXECUTE FUNCTION review_triggers_generation_bump()"
+)
+
 # H-206 S1/S2: Referenzpakete (models/reference_package.py). Inhalt, Hash und
 # Vorbereiter sind ab dem Import unveraenderlich; Statusuebergaenge nur
 # vorwaerts; gesetzte Freigabe-/Widerrufsangaben bleiben; Entscheidungen
@@ -2544,6 +2574,8 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
             ('tax_estimate_in_cashflow_enabled', 'INTEGER', 0),
             # H-316 (25.12.): Benchmark-Gebuehr (investierbar), siehe models/mandates.py.
             ('benchmark_fee_json', 'TEXT'),
+            # A1205c N2: Aenderungszaehler der Rechen-Eingaben (Alembic e3c8a1f6b2d9).
+            ('input_generation', 'INTEGER', 0),
         ],
         'cashflows': [
             ('gross_amount_rappen', 'INTEGER'),
@@ -3011,6 +3043,11 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
         # CMA-001: append-only CMA_POLICY-Freigaben (Tabelle legt create_all an).
         if inspect(conn).has_table("cma_policy_approvals"):
             for ddl in CMA_POLICY_APPROVAL_SQLITE_TRIGGERS:
+                conn.execute(text(ddl))
+        # A1205c N4: Generation je Review-Trigger von der Datenbank erzwungen
+        # (Spalte ``generation`` ist oben ergaenzt).
+        if inspect(conn).has_table("review_triggers"):
+            for ddl in REVIEW_TRIGGER_GENERATION_SQLITE_TRIGGERS:
                 conn.execute(text(ddl))
         # C-890-01: der Redaktions-Trigger der KYC-Bestaetigung muss die neuen
         # Bindungsspalten mitschuetzen. Ein Bestands-Trigger (H8) ohne diese

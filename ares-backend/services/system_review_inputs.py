@@ -9,9 +9,10 @@ aller Zeilen, die die Rechenphase liest.
 Eine Quelle der Wahrheit fuer «relevante Aenderung»: die Tabellen und
 Spaltenregeln der Beratungs-Frische (``DEPENDENCY_SOURCES`` in
 ``models/snapshots.py``, derselbe Katalog, aus dem der Mutations-Hook
-``CCX_INPUT_STALE`` ableitet). Jede dort gefuehrte Tabelle geht mit derselben
-Projektion ein (ohne ``volatile``-Spalten, z. B. ``updated_at`` und die
-Positionsnotiz). Die Reichweite folgt der Systempruefung statt eines Laufs:
+``CCX_INPUT_STALE`` ableitet). Jede Tabelle geht mit derselben Projektion ein:
+``models.snapshots.freshness_projects_column`` (ohne ``volatile``-Spalten wie
+``updated_at`` und die Positionsnotiz, ohne die als nicht beratungsrelevant
+markierten Spalten wie Beruf, Notiz oder Benchmark-Gebuehr; A1205c N1). Die Reichweite folgt der Systempruefung statt eines Laufs:
 Mandat, Kunde, alle Soll-Allokationen und Laeufe des Mandats sowie die
 aktuellen und die referenzierten Referenzdaten (CMA, Policy, Hausmatrix,
 Building Blocks).
@@ -54,8 +55,12 @@ from models.snapshots import (
     SCOPE_CLIENT,
     SCOPE_EDGE,
     SCOPE_MANDATE,
+    freshness_projects_column,
 )
 from models.wealth import WealthPosition
+# A1205c N3: Stichtag der Pruefung = Zuercher Kalendertag (ein Helfer, derselbe
+# wie im Beratungsprotokoll); Re-Export fuer services/review_engine.py.
+from services.advisory_log_service import zurich_calendar_day
 from schemas.review import ANNUAL_REVIEW_ANCHOR_ENTRY_TYPES
 
 #: Domaene des Pruefwerts (Versionswechsel = neuer Wert, nie still gleich).
@@ -220,7 +225,8 @@ def _canonical(value: Any) -> Any:
 
 
 def _rows_digest(db: Session, table: Table, where: Any, volatile: frozenset[str]) -> list:
-    columns = [column for column in table.columns if column.key not in volatile]
+    # A1205c N1: dieselbe Spaltenregel wie die Frische (eine Funktion, keine zweite Liste).
+    columns = [column for column in table.columns if freshness_projects_column(column, volatile)]
     order = list(table.primary_key.columns) or columns
     rows = db.execute(select(*columns).where(where).order_by(*order)).all()
     return [[column.key for column in columns], [[_canonical(v) for v in row] for row in rows]]
@@ -322,4 +328,5 @@ __all__ = [
     "system_review_input_components",
     "system_review_input_tables",
     "system_review_input_version",
+    "zurich_calendar_day",
 ]

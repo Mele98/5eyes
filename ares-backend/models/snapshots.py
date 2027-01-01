@@ -10,7 +10,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     DDL, BigInteger, CheckConstraint, Column, ForeignKey, ForeignKeyConstraint, Index, Integer,
-    String, UniqueConstraint, bindparam, event, select, text,
+    String, UniqueConstraint, bindparam, event, func, select, text,
 )
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.exc import NoInspectionAvailable
@@ -806,11 +806,21 @@ def _hash_exempt(column) -> bool:
     return bool((getattr(column, "info", None) or {}).get(HASH_EXEMPT_INFO_KEY))
 
 
+def freshness_projects_column(column, volatile: frozenset[str]) -> bool:
+    """EINE Regel der Frische-Projektion (A1205c N1): eine Spalte zaehlt, wenn
+    sie weder ``volatile`` der Quelle noch als nicht beratungsrelevant markiert
+    ist (``advisory_hash_exempt``). Dieselbe Funktion nutzen der ORM-Hook
+    (``_old_new``), der Massen-/Core-Pfad (``_row_projection``) und der
+    Pruefwert der Systempruefung (``services/system_review_inputs.py``)."""
+    return column.key not in volatile and not _hash_exempt(column)
+
+
 def _row_projection(table, row, source: DependencySource) -> dict:
     """Siegel-Projektion einer Tabellenzeile (Massen-/Core-Pfad)."""
     columns = table.c
     return {key: value for key, value in row.items()
-            if key not in source.volatile and not (key in columns and _hash_exempt(columns[key]))}
+            if key not in source.volatile and not (key in columns
+                                                   and not freshness_projects_column(columns[key], source.volatile))}
 
 
 def _old_new(state, volatile: frozenset[str]) -> tuple[dict, dict]:
@@ -818,7 +828,7 @@ def _old_new(state, volatile: frozenset[str]) -> tuple[dict, dict]:
     new: dict = {}
     for attr in state.mapper.column_attrs:
         key = attr.key
-        if key in volatile or any(_hash_exempt(column) for column in attr.columns):
+        if key in volatile or not all(freshness_projects_column(column, volatile) for column in attr.columns):
             continue
         current = state.dict.get(key, _UNLOADED)
         history = state.attrs[key].history
@@ -1039,6 +1049,32 @@ def _apply_invalidations(session: Session, changes: list[_Change]) -> None:
     )
 
 
+def _bump_mandate_input_generation(connection, mandate_ids: list[str]) -> None:
+    """A1205c N2: Aenderungszaehler je getroffenem Mandat erhoehen (ABA-Schutz
+    der Systempruefung, ``services/review_engine.py::capture_system_review_inputs``).
+
+    Hier, im Frische-Hook, und nur hier: dieselbe Aenderungserkennung wie
+    ``CCX_INPUT_STALE`` (Projektionsvergleich, Reichweite Mandat/Kunde/
+    Risikoprofil/Kante), auch ohne versiegelten Entscheid. Eine Leermutation
+    (gleiche Projektion) erhoeht nicht. Das UPDATE selbst ist keine
+    Fachmutation: ``input_generation`` ist nicht projiziert, und der
+    Laufzeitschutz ``_guard_core_dml`` wird fuer diesen Schritt ausgesetzt."""
+    if not mandate_ids:
+        return
+    mandates = Base.metadata.tables["mandates"]
+    if "input_generation" not in mandates.c:
+        return
+    column = mandates.c.input_generation
+    token = _HOOK_SCOPE.set(True)
+    try:
+        connection.execute(
+            mandates.update().where(mandates.c.id.in_(sorted(mandate_ids)))
+            .values(input_generation=func.coalesce(column, 0) + 1)
+        )
+    finally:
+        _HOOK_SCOPE.reset(token)
+
+
 def signed_decision_sql(connection) -> str:
     """``SIGNED_DECISION_SQL`` passend zum Schema der Verbindung: ohne
     Bindungs-/Signaturspalten in ``contract_documents`` (aeltere Bootstrap-
@@ -1122,6 +1158,7 @@ def _apply_invalidations_on(connection, changes: list[_Change], *, actor: str, p
     if is_pg:
         connection.execute(_expanding(
             "SELECT id FROM mandates WHERE id IN :ids ORDER BY id FOR UPDATE", "ids"), {"ids": all_mandates})
+    _bump_mandate_input_generation(connection, all_mandates)
 
     # 4. Envelopes nach der Sperre frisch lesen und invalidieren.
     envelopes = {

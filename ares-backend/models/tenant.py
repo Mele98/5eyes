@@ -74,6 +74,11 @@ ALLOWED_PRESENTATION_MODES = (
 )
 
 
+# Markierung wie models/clients.py (_NOT_ADVISORY) und models/mandates.py;
+# derselbe Schluessel (Gleichheitstest tests/test_r5_sqlock_a1205c_followup.py).
+_NOT_CALCULATION = {"advisory_hash_exempt": True}
+
+
 class Tenant(Base):
     """Tenant = Beratungsfirma / Lizenz-Nehmer.
 
@@ -83,11 +88,16 @@ class Tenant(Base):
 
     __tablename__ = "tenants"
 
+    # A1205c N1: Spalten mit ``_NOT_CALCULATION`` (= ``advisory_hash_exempt``,
+    # models/snapshots.py::freshness_projects_column) sind keine Eingabe einer
+    # Rechnung (Anzeige, Routing, Lizenz-/Vertragsverwaltung). Der Pruefwert
+    # der Systempruefung laesst sie aus; jede andere Firmenspalte zaehlt
+    # (eine neue Einstellung ist damit ohne Zutun Eingabe, nie still aussen vor).
     id = Column(String, primary_key=True)
     # Anzeigename der Firma (z.B. "Mueller Vermoegensverwaltung AG")
-    display_name = Column(String, nullable=False)
+    display_name = Column(String, nullable=False, info=_NOT_CALCULATION)
     # Eindeutiger Slug fuer URLs / Routing (z.B. "mueller-vv")
-    slug = Column(String, nullable=False, unique=True)
+    slug = Column(String, nullable=False, unique=True, info=_NOT_CALCULATION)
     # Hosting-Tier — bestimmt Default-Settings + Operations-Verantwortung
     hosting_tier = Column(String, nullable=False, default=TIER_1_SELF_HOSTED)
     # Lizenz-Status fuer Billing / Access-Control
@@ -95,15 +105,15 @@ class Tenant(Base):
     # Ablauf-Datum des Trials oder Lizenz (ISO-Datum-String, NULL = unbefristet)
     license_valid_until = Column(String)
     # FINMA-Outsourcing-Anzeige (Tier 2/3): Datum der Anzeige
-    finma_outsourcing_notified_at = Column(String)
+    finma_outsourcing_notified_at = Column(String, info=_NOT_CALCULATION)
     # AVV (Auftragsverarbeitungsvertrag) signiert: Datum
-    avv_signed_at = Column(String)
+    avv_signed_at = Column(String, info=_NOT_CALCULATION)
     # Maximale Anzahl Berater-User in dieser Tenant (Lizenz-Limit)
-    max_users = Column(Integer, default=1)
+    max_users = Column(Integer, default=1, info=_NOT_CALCULATION)
     # Maximale Anzahl Mandate (None = unbegrenzt)
-    max_mandates = Column(Integer)
+    max_mandates = Column(Integer, info=_NOT_CALCULATION)
     # Storage-Quota in MB (None = unbegrenzt fuer Tier 1)
-    storage_quota_mb = Column(Integer)
+    storage_quota_mb = Column(Integer, info=_NOT_CALCULATION)
     # Envelope encryption: encrypted per-tenant DEK + rotation metadata.
     encrypted_dek = Column(String)
     dek_version = Column(Integer)
@@ -133,7 +143,7 @@ class Tenant(Base):
     # zeigt alle bestehenden Funktionen unveraendert -- reines Opt-in fuer
     # den schlankeren Consulting-Modus). Pro Sitzung im Frontend
     # ueberschreibbar (localStorage), dies ist nur der Firmen-Default.
-    default_presentation_mode = Column(String)
+    default_presentation_mode = Column(String, info=_NOT_CALCULATION)
     # 2026-08-09 (FINIG-Gate, User-Direktive "Consulting/Wealthmanagement
     # rechtlich sauber halten"): siehe services/tenant_licensing.py fuer die
     # rechtliche Begruendung. Default=1 -- Bestandsmandanten bleiben beim

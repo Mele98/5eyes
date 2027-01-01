@@ -9435,8 +9435,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/ares-main-12.js",
-      "sha256": "b52b3192ada0d85211206e1b66b0662624a7deb3da0a515e940f80edd73ecf4a",
-      "size_bytes": 889730
+      "sha256": "a2cef77b71f58636a11256464d9aca74f5b76ddbf11f1696b56dd67969480f0a",
+      "size_bytes": 889997
     },
     {
       "kind": "js",
@@ -18391,13 +18391,13 @@
     },
     {
       "declaration": "function",
-      "line": 15602,
+      "line": 15604,
       "name": "_esignCanvasCtx",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15613,
+      "line": 15615,
       "name": "_esignCanvasPoint",
       "source": "ares-main-12.js"
     },
@@ -19819,7 +19819,7 @@
     },
     {
       "declaration": "function",
-      "line": 15545,
+      "line": 15547,
       "name": "buildTriggerPayload",
       "source": "ares-main-12.js"
     },
@@ -19837,7 +19837,7 @@
     },
     {
       "declaration": "function",
-      "line": 15836,
+      "line": 15838,
       "name": "calculateAgeFromBirthdate",
       "source": "ares-main-12.js"
     },
@@ -19849,7 +19849,7 @@
     },
     {
       "declaration": "function",
-      "line": 15803,
+      "line": 15805,
       "name": "canAutoUpdateStammdatenHorizonField",
       "source": "ares-main-12.js"
     },
@@ -20005,7 +20005,7 @@
     },
     {
       "declaration": "function",
-      "line": 15606,
+      "line": 15608,
       "name": "clearEsignCanvas",
       "source": "ares-main-12.js"
     },
@@ -20083,7 +20083,7 @@
     },
     {
       "declaration": "function",
-      "line": 15850,
+      "line": 15852,
       "name": "computeStammdatenCompleteness",
       "source": "ares-main-12.js"
     },
@@ -20311,7 +20311,7 @@
     },
     {
       "declaration": "function",
-      "line": 15780,
+      "line": 15782,
       "name": "deriveSuggestedMandateHorizonFromModal",
       "source": "ares-main-12.js"
     },
@@ -20353,7 +20353,7 @@
     },
     {
       "declaration": "function",
-      "line": 15722,
+      "line": 15724,
       "name": "documentDecisionTemplate",
       "source": "ares-main-12.js"
     },
@@ -20395,7 +20395,7 @@
     },
     {
       "declaration": "function",
-      "line": 15647,
+      "line": 15649,
       "name": "end",
       "source": "ares-main-12.js"
     },
@@ -20467,7 +20467,7 @@
     },
     {
       "declaration": "function",
-      "line": 15756,
+      "line": 15758,
       "name": "ensureStammdatenPartnerFields",
       "source": "ares-main-12.js"
     },
@@ -20917,7 +20917,7 @@
     },
     {
       "declaration": "function",
-      "line": 15622,
+      "line": 15624,
       "name": "initEsignCanvas",
       "source": "ares-main-12.js"
     },
@@ -21157,7 +21157,7 @@
     },
     {
       "declaration": "var",
-      "line": 15831,
+      "line": 15833,
       "name": "markManual",
       "source": "ares-main-12.js"
     },
@@ -21193,7 +21193,7 @@
     },
     {
       "declaration": "function",
-      "line": 15636,
+      "line": 15638,
       "name": "move",
       "source": "ares-main-12.js"
     },
@@ -21259,7 +21259,7 @@
     },
     {
       "declaration": "function",
-      "line": 15735,
+      "line": 15737,
       "name": "normalizeHouseholdValue",
       "source": "ares-main-12.js"
     },
@@ -21469,13 +21469,13 @@
     },
     {
       "declaration": "function",
-      "line": 15658,
+      "line": 15660,
       "name": "openSignatureModal",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 16095,
+      "line": 16097,
       "name": "openStammdatenModal",
       "source": "ares-main-12.js"
     },
@@ -21991,7 +21991,7 @@
     },
     {
       "declaration": "function",
-      "line": 15877,
+      "line": 15879,
       "name": "renderHouseholdGridFromCurrentPersona",
       "source": "ares-main-12.js"
     },
@@ -22579,7 +22579,7 @@
     },
     {
       "declaration": "function",
-      "line": 15938,
+      "line": 15940,
       "name": "saveClientData",
       "source": "ares-main-12.js"
     },
@@ -22609,7 +22609,7 @@
     },
     {
       "declaration": "function",
-      "line": 15568,
+      "line": 15570,
       "name": "saveReviewTrigger",
       "source": "ares-main-12.js"
     },
@@ -22861,7 +22861,7 @@
     },
     {
       "declaration": "function",
-      "line": 15684,
+      "line": 15686,
       "name": "showErr",
       "source": "ares-main-12.js"
     },
@@ -22885,13 +22885,13 @@
     },
     {
       "declaration": "function",
-      "line": 15720,
+      "line": 15722,
       "name": "signDocumentAsAdvisor",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15721,
+      "line": 15723,
       "name": "signDocumentAsClient",
       "source": "ares-main-12.js"
     },
@@ -22945,13 +22945,13 @@
     },
     {
       "declaration": "function",
-      "line": 15799,
+      "line": 15801,
       "name": "stampStammdatenHorizonAutoState",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15630,
+      "line": 15632,
       "name": "start",
       "source": "ares-main-12.js"
     },
@@ -23023,7 +23023,7 @@
     },
     {
       "declaration": "function",
-      "line": 15680,
+      "line": 15682,
       "name": "submitEsignSignature",
       "source": "ares-main-12.js"
     },
@@ -23077,19 +23077,19 @@
     },
     {
       "declaration": "function",
-      "line": 15749,
+      "line": 15751,
       "name": "syncStammdatenCivilWarning",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15741,
+      "line": 15743,
       "name": "syncStammdatenPartnerSection",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15808,
+      "line": 15810,
       "name": "syncStammdatenSuggestedHorizon",
       "source": "ares-main-12.js"
     },
@@ -23257,19 +23257,19 @@
     },
     {
       "declaration": "function",
-      "line": 15864,
+      "line": 15866,
       "name": "updateStammdatenCompletenessLabel",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15923,
+      "line": 15925,
       "name": "updateStammdatenHeader",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15790,
+      "line": 15792,
       "name": "updateStammdatenHorizonHint",
       "source": "ares-main-12.js"
     },
@@ -23323,7 +23323,7 @@
     },
     {
       "declaration": "function",
-      "line": 15818,
+      "line": 15820,
       "name": "wireStammdatenHorizonAutofill",
       "source": "ares-main-12.js"
     },

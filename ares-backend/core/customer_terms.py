@@ -3349,10 +3349,21 @@ DB_LOCK_CONTENTION_OUTCOME_OPEN_TEXT = (
     "Die Datenbank ist gerade durch einen anderen Vorgang belegt; der Vorgang wurde "
     "nicht abgeschlossen. Bitte den aktuellen Stand prüfen und danach erneut versuchen."
 )
-# C-H372-03: Systempruefung trotz Neuanforderung jedes Mal veraltet.
+# C-H372-03: Systempruefung trotz Neuanforderung jedes Mal veraltet. A1205c N5:
+# der Pruefwert schlaegt bei jeder Eingabe an (Mandatsdaten, Kurse/FX, CMA/Policy/
+# Hausmatrix, Firmeneinstellungen, Tageswechsel), nicht nur bei Mandatsdaten.
 SYSTEM_REVIEW_INPUTS_CHANGED_TEXT = (
-    "Die Systemprüfung wurde nicht übernommen, weil sich die Mandatsdaten während der "
-    "Berechnung mehrfach geändert haben. Bitte die Prüfung erneut starten."
+    "Die Systemprüfung wurde nicht übernommen, weil sich Eingaben der Berechnung geändert "
+    "haben (Mandatsdaten, Kurse, Marktannahmen, Firmeneinstellungen oder der Stichtag). "
+    "Bitte die Prüfung erneut starten."
 )
 # A1205b B6: Aktion zum 409 (Knopf im Review-Tab, Wortlaut wie im Satz oben).
 SYSTEM_REVIEW_RETRY_ACTION_TEXT = "Prüfung erneut starten"
+# A1205c N6: Systempruefung ohne Serverantwort (Netzfehler). Die App kann diesen
+# Satz nicht vom Server holen; sie fuehrt ihn gepinnt in
+# ares-desktop/frontend/review-refresh-notice.js (Gleichheitstest
+# tests/test_r5_sqlock_a1205c_followup.py), nie den Browsertext.
+SYSTEM_REVIEW_UNREACHABLE_TEXT = (
+    "Die Systemprüfung konnte nicht ausgeführt werden, weil der Server nicht erreichbar ist. "
+    "Bitte die Verbindung prüfen und die Prüfung erneut starten."
+)

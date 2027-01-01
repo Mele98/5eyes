@@ -5,9 +5,15 @@
 // Servers (core/customer_terms.py, ueber AresUserMessages.apiErrorText) und --
 // nur wenn der Server die Aktion anbietet (retry_action_label) -- ein Knopf,
 // der die Pruefung erneut startet. Kein eigener Kundentext in diesem Modul.
+// A1205c N6: Ohne Serverantwort (Netzfehler) gibt es keinen Satz des Servers;
+// dann gilt der gepinnte Satz aus core/customer_terms.py (unten, Gleichheitstest
+// tests/test_r5_sqlock_a1205c_followup.py), nie der rohe Browsertext.
 (function(){
   'use strict';
   var BOX_ID = 'rv-system-refresh-notice';
+  // = core/customer_terms.py SYSTEM_REVIEW_UNREACHABLE_TEXT / SYSTEM_REVIEW_RETRY_ACTION_TEXT
+  var UNREACHABLE_TEXT = 'Die Systemprüfung konnte nicht ausgeführt werden, weil der Server nicht erreichbar ist. Bitte die Verbindung prüfen und die Prüfung erneut starten.';
+  var RETRY_ACTION_TEXT = 'Prüfung erneut starten';
 
   function detailOf(err){
     try {
@@ -22,9 +28,14 @@
       await request();
       return null;
     } catch (err) {
+      if (AresUserMessages.isNetworkError(err)) {
+        return {message: UNREACHABLE_TEXT, action: RETRY_ACTION_TEXT, code: null, status: null};
+      }
       var d = detailOf(err) || {};
       return {
-        message: String((err && (err.detail || err.message)) || ''),
+        // Satz des Servers (API.fetch: AresUserMessages.apiErrorText), sonst der
+        // Status-Satz; nie die Meldung des Browsers bzw. der Laufzeit.
+        message: String((err && err.detail) || AresUserMessages.statusText(err && err.status)),
         action: typeof d.retry_action_label === 'string' ? d.retry_action_label : '',
         code: d.reason_code || (err && err.reasonCode) || null,
         status: (err && err.status) || null

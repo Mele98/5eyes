@@ -1,4 +1,4 @@
-﻿from sqlalchemy import Column, String, Integer, ForeignKey
+﻿from sqlalchemy import Column, String, Integer, ForeignKey, text
 from sqlalchemy.orm import relationship
 from database import Base
 
@@ -74,6 +74,16 @@ class Mandate(Base):
     # nicht im Siegel des Beratungsentscheids (= models.clients.ADVISORY_HASH_EXEMPT_INFO_KEY,
     # Gleichheitstest tests/test_h316_side_fees_freshness.py).
     benchmark_fee_json = Column(String, info={"advisory_hash_exempt": True})
+    # A1205c N2 (ABA): Aenderungszaehler der Rechen-Eingaben dieses Mandats.
+    # Nur der Frische-Hook erhoeht ihn (models/snapshots.py::
+    # _bump_mandate_input_generation), bei jeder Katalogaenderung, die dieses
+    # Mandat trifft -- keine zweite Aenderungserkennung. Die Systempruefung
+    # vergleicht ihn zusaetzlich zum Inhalts-Pruefwert: ein Zwischenstand, der
+    # vor dem Schreiben zurueckgesetzt wurde (150 -> 600 -> 150), bleibt so
+    # sichtbar. Kein Beratungsinhalt (nicht im Siegel, nicht im Pruefwert).
+    # Alembic e3c8a1f6b2d9; SQLite ensure_runtime_columns().
+    input_generation = Column(Integer, nullable=False, default=0, server_default=text("0"),
+                              info={"advisory_hash_exempt": True})
     created_at = Column(String, nullable=False)
     updated_at = Column(String, nullable=False)
     deleted_at = Column(String)

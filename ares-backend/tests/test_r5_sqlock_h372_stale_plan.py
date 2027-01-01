@@ -22,7 +22,6 @@ sind TESTWERTE.
 """
 from __future__ import annotations
 
-import ast
 import sys
 import threading
 import time
@@ -400,105 +399,12 @@ def test_every_orm_and_bulk_write_bumps_the_generation(prod_session_factory, pro
     assert g0 < g1 < g2 < g3, (g0, g1, g2, g3)
 
 
-def _is_review_trigger_ref(node) -> bool:
-    """``ReviewTrigger`` oder ``ReviewTrigger.__table__`` (auch ``models.review.ReviewTrigger``)."""
-    if isinstance(node, ast.Attribute) and node.attr == "__table__":
-        node = node.value
-    return (isinstance(node, ast.Name) and node.id == "ReviewTrigger") or (
-        isinstance(node, ast.Attribute) and node.attr == "ReviewTrigger")
-
-
-def _chain_calls(node):
-    """Alle Aufrufe einer Methodenkette, vom letzten zum ersten."""
-    while isinstance(node, ast.Call):
-        yield node
-        if not isinstance(node.func, ast.Attribute):
-            return
-        node = node.func.value
-
-
-def _chain_has(node, callee: str) -> bool:
-    return any(_callee_name(call) == callee and call.args and _is_review_trigger_ref(call.args[0])
-               for call in _chain_calls(node))
-
-
-def _callee_name(call) -> str | None:
-    func = call.func
-    return func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else None
-
-
-def _sets_generation_key(node) -> bool:
-    if isinstance(node, ast.Constant):
-        return node.value == "generation"
-    return isinstance(node, ast.Attribute) and node.attr == "generation"
-
-
-def _bulk_update_offenders(source: str, name: str = "<src>") -> tuple[int, list[str]]:
-    """A1205b B7: jeder Massen-UPDATE auf ``review_triggers`` setzt ``generation``.
-
-    Erkannt: ``update(ReviewTrigger)`` bzw. ``update(ReviewTrigger.__table__)``
-    (auch ``sa.update``/``sqlalchemy.update``) mit ``.values(...)``,
-    ``db.query(ReviewTrigger)...update({...})`` und Roh-SQL «UPDATE review_triggers»."""
-    seen, offenders = 0, []
-    for node in ast.walk(ast.parse(source)):
-        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
-            continue
-        if node.func.attr == "values":
-            if _chain_has(node.func.value, "update"):
-                seen += 1
-                keys = {kw.arg for kw in node.keywords}
-                dict_keys = [k for a in node.args if isinstance(a, ast.Dict) for k in a.keys]
-                if "generation" not in keys and not any(_sets_generation_key(k) for k in dict_keys):
-                    offenders.append(f"{name}:{node.lineno}")
-        elif node.func.attr == "update":
-            if _chain_has(node.func.value, "query"):
-                seen += 1
-                arg = node.args[0] if node.args else None
-                if not (isinstance(arg, ast.Dict) and any(_sets_generation_key(k) for k in arg.keys)):
-                    offenders.append(f"{name}:{node.lineno}")
-    for line_no, line in enumerate(source.splitlines(), 1):
-        if "UPDATE review_triggers" in line.replace('"', "").replace("'", "") and "generation" not in line:
-            offenders.append(f"{name}:{line_no}")
-    return seen, offenders
-
-
-@pytest.mark.parametrize("snippet", [
-    "db.execute(update(ReviewTrigger).where(ReviewTrigger.id == 1).values(status='x'))",
-    "db.execute(update(ReviewTrigger.__table__).values(status='x'))",
-    "db.execute(sa.update(ReviewTrigger).values({'status': 'x'}))",
-    "db.query(ReviewTrigger).filter(ReviewTrigger.id == 1).update({'status': 'x'})",
-    "db.query(models.review.ReviewTrigger).update({ReviewTrigger.status: 'x'}, synchronize_session=False)",
-    "db.execute(text('UPDATE review_triggers SET status = 1'))",
-])
-def test_guard_bulk_update_detects_every_form(snippet):
-    """Positivkontrolle des Waechters: jede Schreibform ohne Generation ist rot."""
-    seen_or_line = _bulk_update_offenders(snippet)
-    assert seen_or_line[1], snippet
-
-
-@pytest.mark.parametrize("snippet", [
-    "db.execute(update(ReviewTrigger).values(status='x', generation=ReviewTrigger.generation + 1))",
-    "db.query(ReviewTrigger).update({'status': 'x', ReviewTrigger.generation: ReviewTrigger.generation + 1})",
-    "db.query(Goal).update({'status': 'x'})",
-])
-def test_guard_bulk_update_accepts_generation_and_other_tables(snippet):
-    assert not _bulk_update_offenders(snippet)[1], snippet
-
-
-def test_guard_every_bulk_update_of_review_triggers_sets_the_generation():
-    """Waechter: jeder Massen-UPDATE auf ``review_triggers`` im Produktcode
-    setzt ``generation`` (Massen-UPDATEs umgehen das ORM-Ereignis)."""
-    offenders, seen = [], 0
-    for path in list((BACKEND_ROOT / "routers").glob("*.py")) + list((BACKEND_ROOT / "services").rglob("*.py")) \
-            + list((BACKEND_ROOT / "core").glob("*.py")) + list((BACKEND_ROOT / "models").glob("*.py")) \
-            + list((BACKEND_ROOT / "scripts").rglob("*.py")):
-        source = path.read_text(encoding="utf-8-sig")
-        if "ReviewTrigger" not in source and "review_triggers" not in source:
-            continue
-        count, found = _bulk_update_offenders(source, path.name)
-        seen += count
-        offenders += found
-    assert seen >= 1 and not offenders, (seen, offenders)
+# A1205c N4: der statische Waechter B7 (Schreibformen ohne ``generation``) ist
+# durch die Datenbank ersetzt -- ``trg_review_triggers_generation`` erhoeht die
+# Generation bei JEDEM UPDATE, das sie nicht selbst erhoeht. Beleg je
+# Schreibform (inkl. der vom Pruefer verpassten: ``bulk_update_mappings``,
+# ORM-Bulk nach Primaerschluessel, Roh-SQL klein, Alias, f-String):
+# tests/test_r5_sqlock_a1205c_followup.py::test_every_write_form_raises_the_generation.
 
 
 # ---------------------------------------------------------------------------

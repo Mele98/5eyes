@@ -358,6 +358,7 @@ def test_single_alembic_head_is_h8_revision():
     # CCX-P5 (Platz CCX_P5_REV): c2546c196134 haengt an 63332bb56098.
     assert heads == [ALEMBIC_HEAD]  # Kopf und Kette: tests/alembic_head.py
     chain = [
+        ("e3c8a1f6b2d9", "d9e4b7a2c6f1"),  # A1205c #1205 Mandats-Zaehler/DB-Generation
         ("d9e4b7a2c6f1", "f2a6c9e4b8d1"),  # R5 sqlock #1205 hinter #1184
         ("f2a6c9e4b8d1", "e8f1c5a9d3b6"),  # int4d: #1184 hinter #1176
         ("e8f1c5a9d3b6", "e7b2c9d4a6f1"),  # int4d: #1176 hinter #1190

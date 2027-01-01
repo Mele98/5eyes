@@ -573,7 +573,12 @@ def test_frontend_shows_the_409_with_the_server_text_and_a_retry_button():
     assert "if(seq!==refreshReviewUI.seq||String(mid)!==" in body
     assert ".catch(function(e){\n      console.warn('refreshSystemReviewTriggers:'" not in body
     assert "retry_action_label" in module and "addEventListener('click'" in module
-    assert "Prüfung erneut" not in module and "onclick" not in module  # Text nur vom Server, kein Inline-Handler
+    # Text nur vom Server, kein Inline-Handler; einzige Ausnahme ist der gepinnte
+    # Netzfehler-Satz (A1205c N6, Gleichheitstest in test_r5_sqlock_a1205c_followup.py).
+    pinned = [line.strip() for line in module.splitlines() if "Prüfung erneut" in line]
+    assert len(pinned) == 2 and all(line.startswith(("var UNREACHABLE_TEXT = ", "var RETRY_ACTION_TEXT = "))
+                                    for line in pinned), pinned
+    assert "onclick" not in module
     assert html.count('<script src="./review-refresh-notice.js"></script>') == 1
     assert '"frontend/review-refresh-notice.js"' in (REPO_ROOT / "ares-desktop" / "package.json").read_text(
         encoding="utf-8")

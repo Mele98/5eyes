@@ -101,3 +101,52 @@ def test_frequency_change_in_flight_is_never_overwritten_by_the_write_phase(pg):
         row = conn.execute(text("SELECT frequency, next_due_at FROM review_triggers WHERE id = :id"),
                            {"id": trigger_id}).one()
     assert tuple(row) == ("halbjährlich", "2027-03-31")
+
+
+def test_a1205c_generation_and_mandate_counter_on_real_postgres(pg):
+    """A1205c N4/N2 unter FORCE RLS (App-Rolle, Alembic head e3c8a1f6b2d9):
+    (a) jedes UPDATE eines Review-Triggers erhoeht die Generation -- auch
+    Roh-SQL und ``bulk_update_mappings`` ohne Generation (BEFORE-UPDATE-
+    Trigger), der ORM-Weg genau um 1; (b) der Frische-Hook erhoeht den
+    Aenderungszaehler des Mandats bei einer Katalogaenderung genau um 1."""
+    from models.wealth import Goal
+
+    s = _session(pg, "t-a")
+    try:
+        s.add(ReviewTrigger(id="trig-a1205c-pg", mandate_id="m-a", trigger_type="Ereignis", trigger_name="TESTWERT",
+                            status="Aktiv", calendar_exported=0, is_system=0, tenant_id="t-a",
+                            created_at=NOW, updated_at=NOW))
+        s.commit()
+
+        def gen():
+            value = s.execute(text("SELECT generation FROM review_triggers WHERE id = 'trig-a1205c-pg'")).scalar()
+            s.commit()
+            return value
+
+        g0 = gen()
+        s.execute(text("update review_triggers set status = 'Erledigt' where id = 'trig-a1205c-pg'"))
+        s.commit()
+        g1 = gen()
+        s.bulk_update_mappings(ReviewTrigger, [{"id": "trig-a1205c-pg", "status": "Aktiv"}])
+        s.commit()
+        g2 = gen()
+        s.get(ReviewTrigger, "trig-a1205c-pg").status = "Erledigt"
+        s.commit()
+        g3 = gen()
+        assert (g1 - g0, g2 - g1, g3 - g2) == (1, 1, 1), (g0, g1, g2, g3)
+
+        def counter():
+            value = s.execute(text("SELECT input_generation FROM mandates WHERE id = 'm-a'")).scalar()
+            s.commit()
+            return value
+
+        c0 = counter()
+        s.add(Goal(id="g-a1205c-pg", mandate_id="m-a", client_id="c-a", tenant_id="t-a", goal_family="Vermoegen",
+                   goal_type="Vermoegensziel", label="TESTWERT Ziel", rank=9, goal_scope="Beratungsvermögen",
+                   value_mode="nominal", target_wealth_rappen=50_000_00, target_date="2036-12-31",
+                   is_ongoing=0, hardness="Primaer", is_active=1, created_at=NOW, updated_at=NOW))
+        s.commit()
+        assert counter() == c0 + 1
+    finally:
+        s.rollback()
+        s.close()

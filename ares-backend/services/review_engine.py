@@ -2,7 +2,7 @@ import calendar
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from database import new_uuid
@@ -37,6 +37,7 @@ from services.system_review_inputs import (  # noqa: F401 - SystemReviewInputsCh
     SystemReviewInputsChanged,
     active_wealth_positions,
     system_review_input_version,
+    zurich_calendar_day,
 )
 
 
@@ -127,8 +128,13 @@ def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
-def _today() -> str:
-    return date.today().isoformat()
+def review_today() -> str:
+    """Stichtag der Review-Engine: Zuercher Kalendertag der einen Uhr ``_now()``
+    (A1205c N3). Vorher ``date.today()`` = Tag des Hosts; das Server-Image
+    laeuft in UTC und rechnete zwischen 00:00 und 01:00 (Sommer 02:00) Zuercher
+    Zeit mit dem Vortag. Derselbe Helfer wie das Beratungsprotokoll
+    (``services.advisory_log_service.zurich_calendar_day``)."""
+    return zurich_calendar_day(_now())
 
 
 def _parse_iso_date(value: str | None) -> date:
@@ -301,11 +307,19 @@ class SystemReviewInputVersion:
     der Stichtag der Rechnung (ein Tageswechsel macht sie veraltet).
     ``trigger_generations`` listet jeden System-Trigger des Mandats mit
     Generation und Loeschstand; ein fehlender Trigger, den ein anderer Vorgang
-    inzwischen angelegt hat, ist eine Abweichung."""
+    inzwischen angelegt hat, ist eine Abweichung.
+
+    A1205c N2: ``mandate_generation`` ist der Aenderungszaehler des Mandats
+    (``mandates.input_generation``, nur vom Frische-Hook erhoeht). Er macht
+    auch einen zurueckgesetzten Zwischenstand sichtbar (ABA: 150 -> 600 ->
+    150), den der reine Inhalts-Pruefwert nicht sieht. Grenze: am Hook vorbei
+    (Roh-SQL einer zweiten Verbindung, Kurse/FX/Firmeneinstellungen ohne
+    Katalogeintrag) zaehlt nur der Inhalts-Pruefwert."""
 
     input_version: str
     trigger_generations: tuple
     today: str = ""
+    mandate_generation: int = -1
 
 
 def capture_system_review_inputs(db: Session, mandate: Mandate) -> SystemReviewInputVersion:
@@ -323,9 +337,13 @@ def capture_system_review_inputs(db: Session, mandate: Mandate) -> SystemReviewI
             .order_by(triggers.c.id)
         ).all()
     )
+    mandates = Mandate.__table__
+    mandate_generation = db.execute(
+        select(func.coalesce(mandates.c.input_generation, 0)).where(mandates.c.id == mandate.id)
+    ).scalar()
     return SystemReviewInputVersion(
         input_version=system_review_input_version(db, mandate), trigger_generations=generations,
-        today=_today(),
+        today=review_today(), mandate_generation=int(mandate_generation if mandate_generation is not None else -1),
     )
 
 
@@ -427,7 +445,7 @@ def prepare_system_review_refresh(
     # Pruefung damit hoechstens veraltet (neu anfordern), nie still gueltig.
     inputs = capture_system_review_inputs(db, mandate)
     now = _now()
-    today = _today()
+    today = review_today()
 
     # REVIEW-STATE-001 (Codex-Audit 2026-08-27): vorher suchte diese Abfrage
     # ausschliesslich nach den rein internen Legacy-Strings
@@ -646,13 +664,22 @@ def apply_system_review_refresh(
     review_trigger.frequency = canonical_frequency
     review_trigger.threshold_bps = None
     anchor_based_due_at = _add_months(review_anchor, months)
-    previous_due_at = review_trigger.next_due_at
-    if previous_due_at:
+    # A1205c V1: «nur nach vorne» gilt fuer die dokumentierte Resolve-
+    # Entscheidung, nicht fuer die zuletzt gespeicherte Faelligkeit. Vorher
+    # blieb jede spaetere gespeicherte Faelligkeit stehen -- auch die des
+    # ALTEN Intervalls: jaehrlich (faellig 2028-01-02) -> halbjaehrlich ergab
+    # weiter 2028-01-02 statt 2027-07-02 (REVIEW-STATE-004 wirkungslos bis zum
+    # naechsten «Erledigen»). Jetzt: Resolve-Basis (vorherige Faelligkeit bzw.
+    # Zuercher Tag des Resolve) plus das AKTUELLE Intervall, dieselbe Regel wie
+    # ``routers/review.py::resolve_trigger``; ein spaeterer Anker gewinnt.
+    if review_trigger.resolved_at:
+        resolve_base = review_trigger.previous_next_due_at or zurich_calendar_day(review_trigger.resolved_at)
         try:
-            if _parse_iso_date(previous_due_at) > _parse_iso_date(anchor_based_due_at):
-                anchor_based_due_at = previous_due_at
+            resolve_based_due_at = _add_months(resolve_base, months)
+            if _parse_iso_date(resolve_based_due_at) > _parse_iso_date(anchor_based_due_at):
+                anchor_based_due_at = resolve_based_due_at
         except ReviewAnchorDataError:
-            pass
+            pass  # beschaedigte Resolve-Basis: der Anker allein gilt (wie bisher)
     review_trigger.next_due_at = anchor_based_due_at
     review_trigger.status = "Aktiv"
     review_trigger.triggered_value = None

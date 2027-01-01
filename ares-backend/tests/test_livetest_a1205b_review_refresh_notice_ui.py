@@ -105,3 +105,81 @@ def test_review_tab_shows_the_409_with_server_text_and_restarts_the_check():
                 assert errors == [], errors
             finally:
                 browser.close()
+
+
+def test_a1205c_network_error_stale_notice_and_retry_bound_to_the_active_mandate():
+    """A1205c N6 (echtes Backend, echte App): (1) Netzfehler der Systempruefung
+    (``route.abort``) -> Satz aus ``core/customer_terms.py`` und Knopf, nie
+    «Failed to fetch»; (2) der Knopf startet die Pruefung fuer das AKTUELLE
+    Mandat; (3) ein verworfener Lauf (Mandat inzwischen gewechselt) entfernt
+    den alten Hinweis. Screenshot mit SHA (``ARES_G5_SHA``) nach
+    ``ARES_A1205B_SCREENSHOT_DIR``."""
+    sync_api = _sync_api()
+    from core.customer_terms import SYSTEM_REVIEW_RETRY_ACTION_TEXT, SYSTEM_REVIEW_UNREACHABLE_TEXT
+
+    sha = os.environ.get("ARES_G5_SHA", "lokal")
+    seen: list[str] = []
+    mode = {"abort": True}
+    with _backend(frozen=False) as srv:
+        base = srv["base"]
+        api = _Api(base).login()
+        status, case = api("POST", "/admin/system/foundation-example", {})
+        assert status == 200, (status, case)
+
+        def system_refresh(route):
+            seen.append(route.request.url)
+            if mode["abort"]:
+                route.abort("internetdisconnected")
+            else:
+                route.continue_()
+
+        with sync_api.sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True)
+            try:
+                page = browser.new_page(viewport={"width": 1400, "height": 900})
+                errors: list[str] = []
+                page.on("pageerror", lambda exc: errors.append(str(exc)))
+                _open(page, base, sync_api)
+                _login(page)
+                page.wait_for_function("() => typeof currentUser !== 'undefined' && !!currentUser", timeout=30000)
+                page.evaluate(CLOSE)
+                page.evaluate("async (cid) => { await loadClients(false); await loadClientById(cid); }",
+                              case["client_id"])
+                page.wait_for_function("() => !!currentMandateId", timeout=30000)
+                page.evaluate(CLOSE)
+                page.route("**/triggers/system-refresh", system_refresh)
+                page.evaluate("go('rv')")
+                page.wait_for_function("() => !!document.getElementById('rv-system-refresh-notice')", timeout=60000)
+                page.wait_for_timeout(1500)
+                page.evaluate(CLOSE)
+                notice = page.evaluate(NOTICE)
+                _shot(page, f"a1205c-{sha}-review-netzfehler-hinweis.png")
+                assert notice == {"text": SYSTEM_REVIEW_UNREACHABLE_TEXT, "visible": True,
+                                  "button": SYSTEM_REVIEW_RETRY_ACTION_TEXT, "inPage": True, "role": "alert"}, notice
+                assert "fetch" not in notice["text"].lower()
+                # (2) Knopf bindet an das aktuelle Mandat (Wechsel nach dem Zeichnen).
+                before = len(seen)
+                page.evaluate("() => { window.__a1205cActive = getActiveMandateId; "
+                              "getActiveMandateId = function(){ return 'mandat-a1205c-aktuell'; }; }")
+                page.click("#rv-system-refresh-notice button")
+                page.wait_for_timeout(1500)
+                page.evaluate("() => { getActiveMandateId = window.__a1205cActive; }")
+                assert any("/mandates/mandat-a1205c-aktuell/triggers/system-refresh" in url
+                           for url in seen[before:]), seen[before:]
+                # Hinweis wieder herstellen (aktuelles Mandat, Netzfehler).
+                page.evaluate("refreshReviewUI(getActiveMandateId())")
+                page.wait_for_function("() => !!document.getElementById('rv-system-refresh-notice')", timeout=60000)
+                # (3) verworfener Lauf: waehrend des Laufs wechselt das Mandat -> alter Hinweis weg.
+                mode["abort"] = False
+                gone = page.evaluate("""async () => {
+                    const real = getActiveMandateId, mid = real();
+                    const run = refreshReviewUI(mid);
+                    getActiveMandateId = function(){ return 'mandat-a1205c-neu'; };
+                    try { await run; } finally { getActiveMandateId = real; }
+                    return !document.getElementById('rv-system-refresh-notice');
+                }""")
+                assert gone is True
+                _shot(page, f"a1205c-{sha}-review-nach-mandatswechsel.png")
+                assert errors == [], errors
+            finally:
+                browser.close()

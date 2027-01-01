@@ -1,6 +1,12 @@
 from sqlalchemy import DDL, BigInteger, CheckConstraint, Column, String, Integer, ForeignKey, UniqueConstraint, Index, event, text
 from sqlalchemy.orm import relationship
-from database import CLIENT_INFORMATION_DELIVERY_SQLITE_TRIGGERS, Base
+from database import (
+    CLIENT_INFORMATION_DELIVERY_SQLITE_TRIGGERS,
+    REVIEW_TRIGGER_GENERATION_PG_FUNCTION,
+    REVIEW_TRIGGER_GENERATION_PG_TRIGGER,
+    REVIEW_TRIGGER_GENERATION_SQLITE_TRIGGERS,
+    Base,
+)
 
 
 class ReviewTrigger(Base):
@@ -55,12 +61,18 @@ class ReviewTrigger(Base):
 
 @event.listens_for(ReviewTrigger, "before_update")
 def _bump_review_trigger_generation(_mapper, _connection, target) -> None:
-    """C-H372-03: jede ORM-Aenderung eines Triggers zaehlt die Generation in
-    der Datenbank hoch (``generation + 1`` im UPDATE, kein Lesen-Rechnen-
-    Schreiben). Der Endpunkt «Erledigen», das Intervall und die Systempruefung
-    laufen ueber das ORM. Der einzige Massen-UPDATE (``resolve_trigger``,
-    Compare-and-Set) setzt ``generation + 1`` selbst (Waechter im Test)."""
+    """C-H372-03: jede ORM-Aenderung eines Triggers zaehlt die Generation im
+    selben UPDATE hoch (``generation + 1``, kein Lesen-Rechnen-Schreiben).
+    A1205c N4: die Garantie gibt die Datenbank (``trg_review_triggers_
+    generation``, database.py): ein UPDATE, das die Generation nicht erhoeht,
+    erhoeht sie dort. Dieser Weg erspart nur den zweiten Schreibschritt."""
     target.generation = ReviewTrigger.__table__.c.generation + 1
+
+
+for _generation_ddl in REVIEW_TRIGGER_GENERATION_SQLITE_TRIGGERS:
+    event.listen(ReviewTrigger.__table__, "after_create", DDL(_generation_ddl).execute_if(dialect="sqlite"))
+for _generation_ddl in (REVIEW_TRIGGER_GENERATION_PG_FUNCTION, REVIEW_TRIGGER_GENERATION_PG_TRIGGER):
+    event.listen(ReviewTrigger.__table__, "after_create", DDL(_generation_ddl).execute_if(dialect="postgresql"))
 
 
 class ContractDocument(Base):

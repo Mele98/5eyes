@@ -182,6 +182,7 @@ from services.review_engine import (
     apply_system_review_refresh,
     prepare_system_review_refresh,
     refresh_system_review_triggers,
+    review_today,
 )
 from services.signature_artifact import CLIENT_SIGNATURE_REQUIRES_CLIENT_PRINCIPAL
 from services.suitability_audit import audit_mandate_suitability, suitability_gate_blocks
@@ -1309,7 +1310,8 @@ def resolve_trigger(
     _get_mandate_or_404(mandate_id, db, current_user)
     trigger = _get_trigger_or_404(mandate_id, trigger_id, db)
     now = _now()
-    today = date.today()
+    # A1205c N3: Zuercher Stichtag, dieselbe Uhr wie die Systempruefung.
+    today = date.fromisoformat(review_today())
 
     previous_status = trigger.status
     previous_next_due_at = trigger.next_due_at
@@ -1351,7 +1353,7 @@ def resolve_trigger(
 
         months = trigger_frequency_months(trigger.frequency)
         if months is not None:
-            new_next_due_at = _add_months(previous_next_due_at or now[:10], months)
+            new_next_due_at = _add_months(previous_next_due_at or today.isoformat(), months)
             new_status = "Aktiv"
         # canonical_frequency == "einmalig" -> months is None -> Trigger
         # bleibt "Erledigt", keine neue Fälligkeit (vorher wurde ein

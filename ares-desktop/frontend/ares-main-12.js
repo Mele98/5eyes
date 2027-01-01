@@ -15517,6 +15517,7 @@ async function refreshReviewUI(mid){
     ]);
     if(seq!==refreshReviewUI.seq||String(mid)!==String(getActiveMandateId()||'')){
       console.warn('stale review payload ignored', {requested:mid, active:getActiveMandateId()});
+      if(seq===refreshReviewUI.seq)AresReviewRefreshNotice.show(null);// A1205c N6: Hinweis des alten Mandats weg
       return;
     }
     if(results[5].status==='fulfilled'&&results[5].value&&!strategyState.dirty)strategyState.allocation=results[5].value;
@@ -15536,10 +15537,11 @@ async function refreshReviewUI(mid){
       recommendation:results[6].status==='fulfilled'?results[6].value:null
     };
     renderReviewState(currentReviewState);
-    AresReviewRefreshNotice.show(refreshNotice,function(){refreshReviewUI(mid);});
+    AresReviewRefreshNotice.show(refreshNotice,function(){refreshReviewUI(getActiveMandateId());});// A1205c N6: aktuelles Mandat
     normalizeVisibleMojibake(document.getElementById('page-rv')||document.body);
   }catch(e){
     console.warn('refreshReviewUI:',e);
+    if(seq===refreshReviewUI.seq)AresReviewRefreshNotice.show(null);// A1205c N6: kein veralteter Hinweis
   }
 }
 function buildTriggerPayload(){
