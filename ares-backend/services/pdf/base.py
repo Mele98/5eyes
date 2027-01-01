@@ -412,6 +412,9 @@ class AnlagestrategieData:
     forecast_fee_origin: str | None = None
     """Herkunft der abgezogenen Mandatsgebuehren (monte_carlo.cost_basis.
     fee_origin, core/fee_agreement.FEE_ORIGIN_*); None = nicht belegt."""
+    forecast_fee_reference: str | None = None
+    """PK-33d (A1197c P3-2): Verweis auf die verwendete Fassung der
+    Gebuehrenvereinbarung (monte_carlo.cost_basis.fee_agreement_reference)."""
 
     # ---- PK-01 ----
     template_version: str | None = ANLAGESTRATEGIE_TEMPLATE_VERSION
@@ -876,6 +879,9 @@ class BacktestData:
     fee_source: str | None = None
     # PK-33b (A1197 F4): Satz zur rueckwirkend angewendeten Fassung (core.customer_terms).
     fee_version_notice: str | None = None
+    # PK-33d (A1197c P2-1/P3-2): Verweis auf die Fassung (wie im Kostenausweis),
+    # im PDF bei der Kostenannahme vor den Zahlen.
+    fee_agreement_reference: str | None = None
     # C305-01 (Codex H-305): Herkunft je Seite (``{"strategy", "benchmark"}``,
     # Werte core.customer_terms.FEE_ORIGIN_*), getrennt vom Abzug; gleich wie API.
     fee_origin: Mapping[str, str] | None = None

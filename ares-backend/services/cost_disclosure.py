@@ -33,7 +33,10 @@ from core.fee_agreement import (  # R-00c: eine MWST-Quelle fuer Kostenausweis u
     FeeScheduleInvalid,
     TENANT_VAT_SQL,
     normalize_fee_schedule,
-    fee_agreement_drift,
+    POLICY_FEE_MODEL_SQL,
+    fee_agreement_ended_without_successor,
+    fee_agreement_drift_state,
+    firm_default_fee_present,
     vat_status_and_rate,
     mandate_agreements_blocked,
     read_mandate_fee_agreements,
@@ -78,6 +81,16 @@ class CostDisclosureDomainError(ValueError):
 
 def _evidence_query(db: Session):
     return lambda sql, params: db.execute(_sql_text(sql), params).mappings().all()
+
+
+class _MandateFeeAgreementEndedNoDefault(HTTPException):
+    """PK-33d (A1197c P2-2): abgelaufen, keine Fassung gilt, keine Firmenvorgabe
+    -> 409 mit Grund (gleich wie ``portfolio_engine_payload.MandateFeeAgreementEndedNoDefault``)."""
+
+    def __init__(self, drift) -> None:
+        super().__init__(status_code=409, detail={
+            "reason_code": _terms.FEE_AGREEMENT_NO_DEFAULT_REASON_CODE,
+            "message": _terms.fee_agreement_ended_no_default_message(drift)})
 
 
 class _MandateFeeAgreementBlocked(HTTPException):
@@ -614,21 +627,34 @@ def with_fee_origin_scope(payload: dict, run: Any, mandate_id: Any, db: Session 
     origin = recommendation_run_fee_origin(run, mandate_id, record)
     payload["fee_origin"] = origin
     payload["scope_included"] = cost_scope_included(origin)
-    # PK-33c (A1197b P2-3): gilt heute eine andere Fassung als die des Laufs
-    # (Ablösung, Ablauf, neue Vereinbarung), ist der Ausweis veraltet -- die
-    # Fassung des Laufs wird mit ihrem Ende genannt, nie als geltend.
+    # PK-33c/d (A1197b P2-3, A1197c P2-1/P2-2): gilt heute nicht mehr die Fassung
+    # des Laufs (Abloesung, Ablauf, neue Vereinbarung), nennt der Verweis die
+    # verwendete Fassung und was heute gilt -- als Tatsache, VOR den Zahlen
+    # (PDF) und ohne Anweisung; die Anweisung an den Berater steht nur in der
+    # Maske (``services.mandate_fee_agreements.list_out``) und in der 409-Meldung
+    # der Prognose (App). Abgelaufen ohne Firmenvorgabe:
+    # 409 mit Grund (fail-closed).
     drift = None
     if records:
         vat_status = vat_status_and_rate(tenant_vat_setting(db, tenant_id) or {"liable": False})[0]
-        drift = fee_agreement_drift(records, record["id"] if record is not None else None, _fee_agreement_day(),
-                                    vat_status)
+        drift = fee_agreement_drift_state(records, record["id"] if record is not None else None,
+                                          _fee_agreement_day(), vat_status)
+    if fee_agreement_ended_without_successor(drift) \
+            and not firm_default_fee_present(_run_policy_fee_model_json(db, run)):
+        raise _MandateFeeAgreementEndedNoDefault(drift)
     # PK-33b (A1197 F7): Verweis auf die Fassung, nur wenn der Lauf sie belegt.
-    reference = _terms.fee_agreement_version_reference(origin, record, records=records if drift else None)
-    if drift:  # der Hinweis steht im Verweis (PDF und App lesen dasselbe Feld)
-        reference = " ".join(part for part in (reference, _terms.FEE_AGREEMENT_STALE_NOTE) if part)
+    reference = _terms.fee_agreement_version_reference(origin, record, records=records, drift=drift)
     if reference:
         payload["fee_agreement_reference"] = reference
     return payload
+
+
+def _run_policy_fee_model_json(db: Session, run: Any) -> Any:
+    """Firmenvorgabe des Laufs (Policy des Laufs), sonst keine."""
+    policy_id = getattr(run, "policy_id", None)
+    if not policy_id:
+        return None
+    return db.execute(_sql_text(POLICY_FEE_MODEL_SQL), {"id": str(policy_id)}).scalar()
 
 
 def _fee_agreement_day() -> str:

@@ -42,6 +42,7 @@ def add_client_signed_contract(session, mandate_id: str, *, signed_at: str = CLI
         status="Unterzeichnet" if signed_by_client else "Entwurf", signed_by_advisor=1,
         signed_by_client=signed_by_client, signed_at=signed_at,
         signature_client_signed_at=signed_at if signed_by_client else None,
+        signature_client_document_sha256=hashlib.sha256(raw).hexdigest() if signed_by_client else None,
         created_by="pk33-advisor", created_at=CREATED_AT, updated_at=CREATED_AT, deleted_at=deleted_at,
     )
     session.add(doc)

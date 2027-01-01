@@ -108,10 +108,11 @@ export function costRowRateBps(item: CostDisclosureItem, assetBasis: number | nu
   return whole + (2 * (scaled - whole * basis) >= basis ? 1 : 0);
 }
 
-/** wie core/customer_terms.py::cost_row_basis_text. */
+/** wie core/customer_terms.py::cost_row_basis_text (PK-33d: der Satz nicht doppelt, wenn die Bezeichnung ihn nennt). */
 export function costRowBasisText(item: CostDisclosureItem): string {
   const base = item.basis_label || '—';
-  if (item.category === COST_VAT_CATEGORY && item.rate_bps !== null && item.rate_bps !== undefined) {
+  if (item.category === COST_VAT_CATEGORY && item.rate_bps !== null && item.rate_bps !== undefined
+      && !(item.label || '').includes(vatRateText(item.rate_bps))) {
     return `${base}; ${vatRateText(item.rate_bps)} auf die Gebühren`;
   }
   return base;
@@ -156,6 +157,12 @@ export function Kostenausweis({ data }: KostenausweisProps) {
         />
       ) : (
         <>
+          {/* PK-33d (A1197c P2-1): der Verweis auf die Fassung vor den Zahlen (Serverfeld, Text aus core/customer_terms.py). */}
+          {data.fee_agreement_reference ? (
+            <p className="mb-3 text-body text-ink" data-testid="fee-agreement-reference">
+              {data.fee_agreement_reference}
+            </p>
+          ) : null}
           <dl className="grid grid-cols-2 gap-3 border border-rule bg-canvas-subtle p-4 md:grid-cols-4">
             <SummaryTile label="Anlagebasis" value={formatMoneyRappen(data.advisory_wealth_rappen, currency)} />
             <SummaryTile label="Einmalig" value={shownMoney(display, display?.one_time_rappen, totals?.one_time_rappen, currency) + txNote} />
@@ -218,7 +225,7 @@ export function Kostenausweis({ data }: KostenausweisProps) {
           <CostImpactBlock block={data.cost_impact_over_time} note={data.cost_impact_note} />
 
           <p className="mt-block text-caption text-ink-muted" data-testid="cost-scope">
-            <span className="font-semibold">Umfang des Ausweises.</span> {data.scope_included || COST_SCOPE_INCLUDED} {COST_SCOPE_NOT_CAPTURED}{data.fee_agreement_reference ? ` ${data.fee_agreement_reference}` : ""}
+            <span className="font-semibold">Umfang des Ausweises.</span> {data.scope_included || COST_SCOPE_INCLUDED} {COST_SCOPE_NOT_CAPTURED}
           </p>
 
           {warnings.length > 0 ? (

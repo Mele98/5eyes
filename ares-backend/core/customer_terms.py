@@ -2086,10 +2086,14 @@ def cost_row_rate_bps(item, asset_basis_rappen):
 
 
 def cost_row_basis_text(item) -> str:
-    """Spalte «Berechnungsbasis»; die MWST-Zeile nennt ihren Satz auf die Gebuehren."""
+    """Spalte «Berechnungsbasis»; die MWST-Zeile nennt ihren Satz auf die Gebuehren
+    -- PK-33d (A1197c P3-8) nur, wenn die Bezeichnung ihn nicht schon nennt
+    («Mehrwertsteuer 8.1 % auf Dienstleistungskosten»: nicht doppelt)."""
     base = str(item.get("basis_label") or "—")
     if item.get("category") == COST_VAT_CATEGORY and item.get("rate_bps") is not None:
-        return f"{base}; {VAT_ON_FEES_NOTE.format(rate=vat_rate_text(item['rate_bps']))}"
+        rate = vat_rate_text(item["rate_bps"])
+        if rate not in str(item.get("label") or ""):
+            return f"{base}; {VAT_ON_FEES_NOTE.format(rate=rate)}"
     return base
 
 
@@ -3083,8 +3087,9 @@ MANDATE_FEE_AGREEMENT_MESSAGES = {
                                      "Dokument: unter «{field}» wählen, sonst «Gesprächsprotokoll» erfassen."),
     "MFA_EVIDENCE_MINUTES_DOCUMENT": ("Ein Gesprächsprotokoll belegt keine Zustimmung des Kunden. Ein vom Kunden "
                                       "unterzeichnetes Dokument als «unterzeichnete Vereinbarung» erfassen."),
-    "MFA_EVIDENCE_DATE_MISMATCH": ("Das Datum des Nachweises muss dem Datum der Kundenunterschrift entsprechen "
-                                   "({date})."),
+    # A1197c P3-7: bei mehreren Unterschriften zaehlt die frueheste (core.client_signature_proof).
+    "MFA_EVIDENCE_DATE_MISMATCH": ("Das Datum des Nachweises muss dem Datum der ersten Kundenunterschrift "
+                                   "entsprechen ({date})."),
     "MFA_BACKDATED": ("«Gültig ab» liegt vor dem Datum des Nachweises ({date}). Eine Fassung gilt frühestens ab dem "
                       "Nachweis."),
     "MFA_DATE_RANGE": "«{field}» muss zwischen dem {earliest} und dem {latest} liegen.",
@@ -3125,36 +3130,63 @@ def swiss_date(iso_day: str) -> str:
     return text
 
 
-# PK-33b (A1197 F7): Verweis des Kostenausweises auf die Fassung (nur wenn der
-# Lauf sie belegt; Herkunft wie ``cost_scope_included``).
+# PK-33b/d (A1197 F7, A1197c P2-1/P3-2): EIN Verweis auf die Fassung fuer
+# Kostenausweis, Backtest und Anlagestrategie (nur wenn der Lauf sie belegt;
+# Herkunft wie ``cost_scope_included``). Die Gueltigkeit immer «vom … bis …»,
+# sobald ihr Ende feststeht (Ablauf oder freigegebene Nachfolgerin), sonst «ab».
+FEE_AGREEMENT_VALIDITY_RANGE = "gültig vom {valid_from} bis {valid_until}"
+FEE_AGREEMENT_VALIDITY_OPEN = "gültig ab {valid_from}"
 FEE_AGREEMENT_VERSION_REFERENCE = {
-    FEE_ORIGIN_AGREED_MANDATE: "Gebühren gemäss Gebührenvereinbarung Fassung {version}, gültig ab {valid_from}.",
-    FEE_ORIGIN_MANDATE_RECORDED: ("Gebühren gemäss erfasstem Gebührenmodell des Mandats, Fassung {version}, gültig ab "
-                                  "{valid_from}, Kundenbestätigung ausstehend."),
+    FEE_ORIGIN_AGREED_MANDATE: "Gebühren gemäss Gebührenvereinbarung Fassung {version}, {validity}.",
+    FEE_ORIGIN_MANDATE_RECORDED: ("Gebühren gemäss erfasstem Gebührenmodell des Mandats, Fassung {version}, "
+                                  "{validity}, Kundenbestätigung ausstehend."),
 }
-# PK-33c (A1197b P2-3): die Fassung des Laufs gilt heute nicht mehr -- ihr Ende
-# und ihre Nachfolgerin werden genannt, nie «gültig ab» allein.
-FEE_AGREEMENT_VERSION_REFERENCE_ENDED = {
-    FEE_ORIGIN_AGREED_MANDATE: ("Gebühren gemäss Gebührenvereinbarung Fassung {version}, gültig vom {valid_from} "
-                                "bis {valid_until}."),
-    FEE_ORIGIN_MANDATE_RECORDED: ("Gebühren gemäss erfasstem Gebührenmodell des Mandats, Fassung {version}, gültig "
-                                  "vom {valid_from} bis {valid_until}, Kundenbestätigung ausstehend."),
+# PK-33d (A1197c P2-1/P2-2): gilt heute nicht mehr die Fassung des Laufs, nennt
+# das Kundendokument die Tatsache -- VOR den Zahlen, einmal je Dokument, ohne
+# Anweisung an den Berater (Lehre H-355: die steht nur in App und Maske,
+# ``FEE_AGREEMENT_ADVISOR_HINT``).
+FEE_AGREEMENT_VERSION_USED = {
+    FEE_ORIGIN_AGREED_MANDATE: "Berechnet mit Fassung {version} ({validity}).",
+    FEE_ORIGIN_MANDATE_RECORDED: "Berechnet mit Fassung {version} ({validity}, Kundenbestätigung ausstehend).",
 }
-FEE_AGREEMENT_SUPERSEDED_BY = "Abgelöst durch Fassung {version} ab {valid_from}."
-FEE_AGREEMENT_STALE_NOTE = ("Seit der Berechnung gilt eine andere Fassung der Gebührenvereinbarung des Mandats; die "
-                            "Zahlen beruhen auf der damaligen Grundlage. Für einen aktuellen Ausweis die Strategie "
-                            "neu berechnen.")
+FEE_AGREEMENT_FIRM_DEFAULT_USED = "Berechnet mit der Firmenvorgabe."
+FEE_AGREEMENT_NOW_VALID = "Seit {valid_from} gilt Fassung {version}."
+# Lauf mit Firmenvorgabe, heute gilt eine Fassung (kein «seit»: die Fassung
+# kann nach dem Lauf rueckwirkend freigegeben worden sein).
+FEE_AGREEMENT_NOW_VALID_AFTER_DEFAULT = {
+    True: "Heute gilt Fassung {version} der Gebührenvereinbarung ({validity}).",
+    False: "Heute gilt Fassung {version} des erfassten Gebührenmodells ({validity}, Kundenbestätigung ausstehend).",
+}
+FEE_AGREEMENT_ENDED = {
+    FEE_ORIGIN_AGREED_MANDATE: "Die Gebührenvereinbarung ist am {date} abgelaufen; seither gilt die Firmenvorgabe.",
+    FEE_ORIGIN_MANDATE_RECORDED: ("Das erfasste Gebührenmodell ist am {date} abgelaufen; seither gilt die "
+                                  "Firmenvorgabe."),
+}
+# Keine Fassung gilt aus einem anderen Grund (MWST-Behandlung, mehrdeutig).
+FEE_AGREEMENT_NOT_APPLICABLE = "Heute gilt keine Fassung ({reason}); es gilt die Firmenvorgabe."
+# Fail-closed (A1197c P2-2): abgelaufen und keine Firmenvorgabe erfasst -- kein
+# Ausweis, kein Backtest, die Strategie ist veraltet (409 mit diesem Grund).
+FEE_AGREEMENT_ENDED_NO_DEFAULT = ("Die Gebührenvereinbarung des Mandats ist am {date} abgelaufen, und für die "
+                                  "Gebühren ist keine Firmenvorgabe erfasst. Ohne geltende Gebühren weist Ares "
+                                  "keine Kosten aus; eine neue Fassung oder die Firmenvorgabe erfassen.")
+FEE_AGREEMENT_NO_DEFAULT_REASON_CODE = "MFA_ENDED_NO_DEFAULT"
+# Bezeichnung vor einem Verweis, der sie nicht schon nennt («Berechnet mit
+# Fassung 2 …»: Fassung wovon?) -- je Herkunft (ein erfasstes Modell ist keine
+# Vereinbarung).
+FEE_AGREEMENT_REFERENCE_LABEL = {FEE_ORIGIN_AGREED_MANDATE: "Gebührenvereinbarung:",
+                                 FEE_ORIGIN_MANDATE_RECORDED: "Gebührenmodell des Mandats:"}
+# Nur App und Maske (Berateransicht), nie im Kundendokument.
+FEE_AGREEMENT_ADVISOR_HINT = "Für die heute geltenden Gebühren die Strategie neu berechnen."
 # PK-33b (A1197 F4): der Backtest wendet EINE Fassung rueckwirkend auf alle
 # Jahre an (wie die Strategiegewichte, NOTICE_METHOD_LIMITS) -- gesagt wird es.
+# PK-33d: die Fassung selbst steht im Verweis bei der Kostenannahme.
 NOTICE_FEE_VERSION_APPLIED = {
-    FEE_ORIGIN_AGREED_MANDATE: ("Gebühren: Die {which} Gebührenvereinbarung (Fassung {version}, gültig ab "
-                                "{valid_from}) ist für den ganzen Zeitraum angewendet, auch für Jahre vor ihrer "
-                                "Gültigkeit."),
-    FEE_ORIGIN_MANDATE_RECORDED: ("Gebühren: Das {which} erfasste Gebührenmodell des Mandats (Fassung {version}, "
-                                  "gültig ab {valid_from}, Kundenbestätigung ausstehend) ist für den ganzen Zeitraum "
-                                  "angewendet, auch für Jahre vor seiner Gültigkeit."),
+    FEE_ORIGIN_AGREED_MANDATE: ("Gebühren: Die Gebührenvereinbarung (Fassung {version}) ist für den ganzen "
+                                "Zeitraum angewendet, auch für Jahre vor ihrer Gültigkeit."),
+    FEE_ORIGIN_MANDATE_RECORDED: ("Gebühren: Das erfasste Gebührenmodell des Mandats (Fassung {version}, "
+                                  "Kundenbestätigung ausstehend) ist für den ganzen Zeitraum angewendet, auch für "
+                                  "Jahre vor seiner Gültigkeit."),
 }
-NOTICE_FEE_VERSION_WHICH = {True: "heute geltende", False: "im Empfehlungslauf festgehaltene"}
 
 
 # PK-33b (A1197 F7): die freien Eingabefelder der App («Depot 0 %», «Beratung
@@ -3179,50 +3211,73 @@ def iso_day_before(iso_day: str) -> str:
     return f"{year:04d}-{month:02d}-{last:02d}"
 
 
-def fee_agreement_version_reference(origin: str | None, record, *, records=None) -> str:
-    """«Gebühren gemäss Gebührenvereinbarung Fassung n, gültig ab TT.MM.JJJJ.»
-    nur fuer eine belegte Mandatsherkunft mit Datensatz, sonst leer.
-    ``records`` (PK-33c, nur wenn heute eine andere Fassung gilt): Ende der
-    Fassung (Tag vor der freigegebenen Nachfolgerin bzw. «gültig bis») und die
-    Nachfolgerin."""
-    template = FEE_AGREEMENT_VERSION_REFERENCE.get(str(origin or ""))
-    if not template or not record:
-        return ""
+def fee_agreement_record_end(record, records) -> str | None:
+    """Letzter gueltiger Tag einer Fassung: Tag vor der freigegebenen
+    Nachfolgerin bzw. «gültig bis» (der fruehere), sonst None (offen)."""
     successor = next((r for r in records or () if str(r.get("supersedes_id") or "") == str(record["id"])
                       and r.get("status") == "approved"), None)
     ends = [str(e) for e in (iso_day_before(str(successor["valid_from"])) if successor else None,
                              record.get("valid_until")) if e]
-    end = min(ends) if ends else None
-    if records is None or not end:
-        return template.format(version=int(record["version"]), valid_from=swiss_date(record["valid_from"]))
-    text = FEE_AGREEMENT_VERSION_REFERENCE_ENDED[str(origin)].format(
-        version=int(record["version"]), valid_from=swiss_date(record["valid_from"]), valid_until=swiss_date(end))
-    if successor:
-        text += " " + FEE_AGREEMENT_SUPERSEDED_BY.format(version=int(successor["version"]),
-                                                         valid_from=swiss_date(successor["valid_from"]))
-    return text
+    return min(ends) if ends else None
 
 
-def fee_version_applied_notice(origin: str | None, version, valid_from, *, current: bool) -> str:
-    """Satz zum rueckwirkenden Gebuehrenansatz im Backtest (A1197 F4)."""
+def fee_agreement_validity(record, records) -> str:
+    """«gültig vom TT.MM.JJJJ bis TT.MM.JJJJ» bzw. «gültig ab TT.MM.JJJJ»."""
+    end = fee_agreement_record_end(record, records)
+    if end:
+        return FEE_AGREEMENT_VALIDITY_RANGE.format(valid_from=swiss_date(record["valid_from"]),
+                                                   valid_until=swiss_date(end))
+    return FEE_AGREEMENT_VALIDITY_OPEN.format(valid_from=swiss_date(record["valid_from"]))
+
+
+def fee_agreement_version_reference(origin: str | None, record, *, records=None, drift=None) -> str:
+    """EIN Verweis auf die Fassung (Kostenausweis, Backtest, Anlagestrategie).
+
+    Ohne Abweichung (``drift`` None): «Gebühren gemäss Gebührenvereinbarung
+    Fassung n, gültig vom … bis ….» nur fuer eine belegte Mandatsherkunft mit
+    Datensatz, sonst leer. Mit Abweichung (``core.fee_agreement.
+    fee_agreement_drift_state``, Code ``changed``/``ended``): die verwendete
+    Fassung bzw. Firmenvorgabe und was heute gilt -- als Tatsache, ohne
+    Anweisung."""
+    if not drift:
+        template = FEE_AGREEMENT_VERSION_REFERENCE.get(str(origin or ""))
+        if not template or not record:
+            return ""
+        return template.format(version=int(record["version"]), validity=fee_agreement_validity(record, records))
+    used = FEE_AGREEMENT_VERSION_USED.get(str(origin or "")) if record else None
+    parts = [used.format(version=int(record["version"]), validity=fee_agreement_validity(record, records))
+             if used else FEE_AGREEMENT_FIRM_DEFAULT_USED]
+    current = drift.get("current")
+    if current is not None:
+        if used:
+            parts.append(FEE_AGREEMENT_NOW_VALID.format(valid_from=swiss_date(current["valid_from"]),
+                                                        version=int(current["version"])))
+        else:
+            parts.append(FEE_AGREEMENT_NOW_VALID_AFTER_DEFAULT[bool(current.get("client_evidence_ok"))].format(
+                version=int(current["version"]), validity=fee_agreement_validity(current, records)))
+    elif drift.get("reason") == "expired" and drift.get("ended_on"):
+        key = str(origin) if str(origin or "") in FEE_AGREEMENT_ENDED else FEE_ORIGIN_AGREED_MANDATE
+        parts.append(FEE_AGREEMENT_ENDED[key].format(date=swiss_date(drift["ended_on"])))
+    else:
+        reason = MANDATE_FEE_AGREEMENT_REASONS.get(str(drift.get("reason") or ""), "")
+        parts.append(FEE_AGREEMENT_NOT_APPLICABLE.format(reason=reason).replace(" ()", ""))
+    text = " ".join(parts)
+    label = FEE_AGREEMENT_REFERENCE_LABEL.get(str(origin or "")) if used else None
+    return f"{label} {text}" if label else text
+
+
+def fee_agreement_ended_no_default_message(drift) -> str:
+    """409-Grund (A1197c P2-2): abgelaufen ohne Firmenvorgabe."""
+    return FEE_AGREEMENT_ENDED_NO_DEFAULT.format(date=swiss_date((drift or {}).get("ended_on") or ""))
+
+
+def fee_version_applied_notice(origin: str | None, version) -> str:
+    """Satz zum rueckwirkenden Gebuehrenansatz im Backtest (A1197 F4); die
+    Gueltigkeit steht im Verweis (``fee_agreement_version_reference``)."""
     template = NOTICE_FEE_VERSION_APPLIED.get(str(origin or ""))
-    if not template or version is None or not valid_from:
+    if not template or version is None:
         return ""
-    return template.format(which=NOTICE_FEE_VERSION_WHICH[bool(current)], version=int(version),
-                           valid_from=swiss_date(valid_from))
-
-
-FEE_VERSION_STALE_NOTICE = "Für die heute geltende Fassung die Strategie neu berechnen."
-
-
-def fee_version_superseded_notice(record, records) -> str:
-    """PK-33c (A1197b P2-3): Satz nach dem Backtest-Hinweis, wenn die Fassung des
-    Laufs heute nicht mehr gilt: Nachfolgerin (falls freigegeben) und Hinweis."""
-    successor = next((r for r in records or () if str(r.get("supersedes_id") or "") == str(record["id"])
-                      and r.get("status") == "approved"), None)
-    head = FEE_AGREEMENT_SUPERSEDED_BY.format(version=int(successor["version"]),
-                                              valid_from=swiss_date(successor["valid_from"])) if successor else ""
-    return " ".join(part for part in (head, FEE_VERSION_STALE_NOTICE) if part)
+    return template.format(version=int(version))
 
 
 def mandate_fee_agreement_fallback_note(reason: str, iso_day: str) -> str:

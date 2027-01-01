@@ -29,6 +29,8 @@ dort, wo die CMA tatsaechlich verbraucht wird.
 """
 from __future__ import annotations
 
+import re
+
 from dataclasses import dataclass
 from typing import Any, Mapping
 
@@ -150,6 +152,14 @@ class ProjectionGate:
             return note
         return f"{hint} {note}"
 
+    @property
+    def customer_message(self) -> str | None:
+        """PK-33d (A1197c P2-1, Lehre H-355): ``advisor_message`` fuer ein
+        Kundendokument -- ohne Anweisung an den Berater («Bitte Strategie neu
+        berechnen», «– … neu berechnen»); die Anweisung steht nur in App und
+        Maske. ``None`` wenn sichtbar."""
+        return customer_gate_text(self.advisor_message)
+
     def to_payload(self) -> dict[str, Any]:
         """Maschinenlesbarer Gate-Kontext fuer API/Web/PDF."""
         return {
@@ -159,6 +169,21 @@ class ProjectionGate:
             "hinweis": self.hint,
             "note": self.note or None,
         }
+
+
+# Anweisungen an den Berater in Gate-Texten (RECOMPUTE_HINT und die Satzenden
+# der Ursachen «– Strategie/Planungshorizont neu berechnen», «Bitte … erfassen
+# und Strategie neu berechnen.»).
+_ADVISOR_INSTRUCTION = re.compile(
+    r"\s*(?:Bitte [^.]*neu berechnen\.|\s–\s[^.;]*neu berechnen(?=[.;]|$))")
+
+
+def customer_gate_text(text: str | None) -> str | None:
+    """Gate-Text ohne Anweisung an den Berater (Kundendokumente)."""
+    if text is None:
+        return None
+    out = _ADVISOR_INSTRUCTION.sub("", str(text)).strip()
+    return re.sub(r"\s{2,}", " ", out) or None
 
 
 def gate_error() -> ProjectionGate:

@@ -10,7 +10,7 @@ from reportlab.platypus import KeepTogether, PageBreak, Paragraph, Spacer, Table
 
 from services.pdf.base import AnlagestrategieData, PDFContext
 from services.pdf.provisional_notice import make_provisional_notice_flowables
-from services.pdf.styles import FONT_BOLD, FONT_DEFAULT, PAGE_SIZE
+from services.pdf.styles import FONT_BOLD, FONT_DEFAULT, PAGE_SIZE, make_paragraph_styles
 from services.pdf.components.band_deviation import make_band_deviation_section
 from services.pdf.components.cover import make_cover_page, make_section_cover
 from services.pdf.components.effektives_portfolio import make_effektives_portfolio_section
@@ -56,7 +56,7 @@ def _investitionsansatz_section(ctx, data) -> list:
     """Investitionsansatz des Laufs: Kostenbasis wie der Glossar (H-327 P1-2),
     Herleitung wie gespeichert (H-327 P1-1), Herkunft der Gebuehren,
     Risikomass und Mandatstyp (H-331)."""
-    return make_investitionsansatz_section(
+    out = list(make_investitionsansatz_section(
         ctx.base_currency,
         mandate_type=ctx.mandate_type or getattr(data, "mandate_type", None),
         cost_basis_status=getattr(data, "forecast_cost_status", None),
@@ -64,7 +64,16 @@ def _investitionsansatz_section(ctx, data) -> list:
         optimization_state=getattr(data, "optimization_state", None),
         objective_label=getattr(data, "optimization_objective_label", None),
         objective_mode=getattr(data, "optimization_objective_mode", None),
-    )
+    ))
+    # PK-33d (A1197c P3-2): die verwendete Fassung der Gebuehrenvereinbarung
+    # (derselbe Verweis wie Kostenausweis und Backtest), einmal im Dokument bei
+    # der Kostenbasis.
+    reference = str(getattr(data, "forecast_fee_reference", None) or "").strip()
+    if reference:
+        out.append(Paragraph(
+            f'<font size="9.5" color="#334155">{_esc(reference)}</font>',
+            make_paragraph_styles()["body"]))
+    return out
 
 
 def _has_risk_metrics(data) -> bool:

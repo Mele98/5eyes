@@ -27,6 +27,8 @@ from core.fee_agreement import (
     FEE_ORIGIN_UNDOCUMENTED,
     RUN_FEE_SOURCE_MANDATE,
     TENANT_VAT_SQL,
+    fee_agreement_ended_without_successor,  # PK-33d (A1197c P2-2)
+    fee_agreement_drift_state,
     run_fee_origin_record_id,
     FeeAgreementInvalid,
     fee_agreement_gaps,
@@ -36,7 +38,7 @@ from core.fee_agreement import (
     tenant_vat_id,
     vat_status_and_rate,
 )
-from core.customer_terms import fee_version_applied_notice, fee_version_superseded_notice  # PK-33b (A1197 F4), PK-33c
+from core.customer_terms import fee_version_applied_notice  # PK-33b (A1197 F4)
 from core.customer_terms import (
     ADVISOR_ACTION_LOAD_TOTAL_RETURN,
     ADVISOR_ACTION_RELOAD_SERIES,
@@ -79,7 +81,7 @@ from services.backtest_year_coverage import partial_years as coverage_partial_ye
 from services.backtest_year_coverage import series_year_ends
 from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
 from services.recommendation_run_resolver import resolve_current_recommendation_run
-from services.portfolio_engine_payload import assert_mandate_fee_records_intact, effective_mandate_fees, fee_agreement_today, mandate_fee_record_in, mandate_fee_records_checked, run_fee_origin_for, strategy_basis_origin_for  # fee6b / PK-33(b/c): eine Lesestelle mit der Prognose
+from services.portfolio_engine_payload import assert_mandate_fee_records_intact, fee_agreement_wall_day, fee_drift_reference, mandate_fee_record_in, mandate_fee_records_checked, run_fee_origin_for, strategy_basis_origin_for  # fee6b / PK-33(b/c): eine Lesestelle mit der Prognose
 
 
 BUCKETS = ("equities", "bonds", "real_estate", "alternatives", "liquidity")
@@ -1714,18 +1716,36 @@ _MANDATE_SOURCES = {FEE_SOURCE_MANDATE_RUN: FEE_ORIGIN_AGREED_MANDATE,
 
 def fee_version_notice(db: Session, mandate: Any, target_allocation_id: Any, fee_source: Any,
                        as_of: Any = None) -> str | None:
-    """PK-33b (A1197 F4): Satz «Die heute geltende Gebührenvereinbarung
-    (Fassung n, gültig ab …) ist für den ganzen Zeitraum angewendet» -- nur wenn
-    der Backtest eine Mandatsfassung abzieht (Quelle mit Mandatsherkunft); die
-    Fassung ist die des Laufs bzw. der Strategiebasis. «heute geltende» nur,
-    wenn sie am Stichtag ``as_of`` gilt, sonst «im Empfehlungslauf festgehaltene»."""
+    """PK-33b (A1197 F4): Satz «Die Gebührenvereinbarung (Fassung n) ist für
+    den ganzen Zeitraum angewendet» (``fee_version_texts``)."""
+    return fee_version_texts(db, mandate, target_allocation_id, fee_source, as_of)[0]
+
+
+def fee_version_texts(db: Session, mandate: Any, target_allocation_id: Any, fee_source: Any,
+                      as_of: Any = None) -> tuple[str | None, str | None, bool]:
+    """PK-33b/d (A1197 F4, A1197c P2-1/P2-2/P3-2): Texte zur Mandatsfassung des
+    Backtests -- nur wenn er eine Mandatsfassung abzieht (Quelle mit
+    Mandatsherkunft); die Fassung ist die des Laufs bzw. der Strategiebasis:
+
+    * Hinweis «… ist für den ganzen Zeitraum angewendet» (Anhang);
+    * Verweis auf die Fassung (``core.customer_terms.
+      fee_agreement_version_reference``, derselbe Text wie im Kostenausweis):
+      «gültig vom … bis …», bei einer Abweichung am Stichtag ``as_of`` (Zuercher
+      Tag, ``fee_agreement_wall_day``) die verwendete und die heute geltende
+      Fassung bzw. «abgelaufen; seither gilt die Firmenvorgabe» -- ohne
+      Firmenvorgabe 409 mit Grund;
+    * ob eine Abweichung besteht (die Anweisung an den Berater steht nur in
+      App und Maske)."""
     origin = _MANDATE_SOURCES.get(str(fee_source or ""))
     if origin is None or mandate is None or not target_allocation_id:
-        return None
+        return None, None, False
     record_id = None
+    policy_id = None
     run = resolve_current_recommendation_run(db, getattr(mandate, "id", None), target_allocation_id)
+    ta = None
     if run is not None:
         record_id = run_fee_origin_record_id(getattr(run, "fee_origin_json", None))
+        policy_id = getattr(run, "policy_id", None)
     else:
         import json as _json
 
@@ -1736,17 +1756,19 @@ def fee_version_notice(db: Session, mandate: Any, target_allocation_id: Any, fee
             stored = {}
         ref = ((stored or {}).get("mandate_cost_basis") or {}).get("agreement_record") if isinstance(stored, Mapping) else None
         record_id = ref.get("id") if isinstance(ref, Mapping) else None
+        policy_id = getattr(ta, "policy_id", None)
     records = mandate_fee_records_checked(db, getattr(mandate, "id", None))  # PK-33c (A1197b P1-1): alle Fassungen
     record = mandate_fee_record_in(records, record_id)
     if record is None:
-        return None
-    # PK-33c (A1197b P3-1): derselbe Zuercher Stichtag wie Generate und Drift.
-    current = effective_mandate_fees(db, mandate, None, as_of or fee_agreement_today(), strict=False)["record"]
-    is_current = current is not None and str(current["id"]) == str(record["id"])
-    notice = fee_version_applied_notice(origin, record["version"], record["valid_from"], current=is_current)
-    if notice and not is_current:  # PK-33c (A1197b P2-3): abgeloest -> mit Nachfolgerin und Hinweis
-        notice = " ".join(part for part in (notice, fee_version_superseded_notice(record, records)) if part)
-    return notice or None
+        return None, None, False
+    notice = fee_version_applied_notice(origin, record["version"]) or None
+    vat_status = vat_status_and_rate(mandate_vat_setting(db, mandate))[0]
+    day = as_of.isoformat() if hasattr(as_of, "isoformat") else str(as_of or fee_agreement_wall_day().isoformat())[:10]
+    drift = fee_agreement_drift_state(records, record["id"], day, vat_status)
+    policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.id == str(policy_id)).first() \
+        if fee_agreement_ended_without_successor(drift) and policy_id else None
+    reference = fee_drift_reference(origin, record, records, drift, getattr(policy, "fee_model_json", None)) or None
+    return notice, reference, bool(drift)
 
 
 def _sha256(text_value: str) -> str:

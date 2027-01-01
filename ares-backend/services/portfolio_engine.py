@@ -45,7 +45,7 @@ from services.wealth_inflow_certainty import (
 from price_updater import latest_price_snapshot, parse_iso_date, summarize_price_quality
 from services.allocation_messages import WARN_FALLBACK, classify_messages, format_message
 from services.calendar_horizon import add_calendar_years, calendar_years_until
-from services.valuation_clock import binds_allocation_valuation_date, binds_run_valuation_date, valuation_date
+from services.valuation_clock import binds_allocation_valuation_date, binds_run_valuation_date, bound_valuation_date_or_none, valuation_date
 from services.esg_data_provenance import seed_unverified_run_warning
 from services.preference_snapshot import (
     INHERITED_PREFERENCES_NOTE,
@@ -1414,7 +1414,7 @@ def _resolve_jurisdiction_context(db: Session, mandate: Mandate, jurisdiction: s
 # bereits von den Schritten 4 (Reserve) und 5 (MC-Simulation) per Lazy-Import
 # zurueckgeholt -- deren Ketten funktionieren nur, wenn ALLE hier gelistet sind.
 from services.portfolio_engine_payload import (  # noqa: F401,E402
-    mandate_vat_setting, forecast_cost_basis_for_wealth, strategy_basis_origin_for, strategy_fee_agreement_stale, fee_agreement_today, schedule_effective_bps, mandate_reference_currency, mandate_forecast_cost_basis, mandate_run_fee_fields,  # PK-33; R-00c: MWST-Status (Quelle wie Kostenausweis); H-324 P1-1 (c) Staffel-Ersatzsatz
+    mandate_vat_setting, forecast_cost_basis_for_wealth, strategy_basis_with_reference, strategy_fee_agreement_stale, fee_agreement_today, schedule_effective_bps, mandate_reference_currency, mandate_forecast_cost_basis, mandate_run_fee_fields,  # PK-33; R-00c: MWST-Status (Quelle wie Kostenausweis); H-324 P1-1 (c) Staffel-Ersatzsatz
     _annualize_goal_amount,
     _average_ter_bps,
     _build_asset_class_assumptions,
@@ -2996,7 +2996,7 @@ from services.portfolio_engine_reserve import (  # noqa: F401,E402
 from services.reserve_funding_ledger import compile_goal_set_funding, compile_reserve_funding_ledger_for_inputs  # noqa: E402
 from services.reserve_funding_ledger_snapshot import ledger_reference, ledger_snapshot_columns, replay_reserve_funding_ledger  # noqa: E402
 from services.reporting_model_basis_replay import replay_reporting_model_basis, reporting_replay_warnings  # noqa: E402
-from core.fee_agreement import with_strategy_basis_origin, forecast_annual_cost_rate, ist_fee_blend_from_positions, provider_fee_hash_part, stored_forecast_cost_basis, with_current_side_fee  # noqa: E402  R-00c (H-307 Q2) / H-310c / H-316 / H-318c (IST-Anbietergebuehr)
+from core.fee_agreement import forecast_annual_cost_rate, ist_fee_blend_from_positions, provider_fee_hash_part, stored_forecast_cost_basis, with_current_side_fee  # noqa: E402  R-00c (H-307 Q2) / H-310c / H-316 / H-318c (IST-Anbietergebuehr)
 from services.reserve_split_snapshot import generation_reserve_ceiling_bps, generation_reserve_split, replay_allocation_reserve_split  # noqa: E402
 
 
@@ -3496,7 +3496,7 @@ def generate_target_allocation(
         for bucket in BUCKET_FIELDS
     }
 
-    cost_basis = with_current_side_fee(mandate_forecast_cost_basis(db, mandate, policy, fee_agreement_today(), basis_rappen=int(advisory_wealth_rappen), basis_currency=mandate_reference_currency(mandate)), ist_fee_blend_from_positions(inputs["advisory_positions"], lambda p: _convert_position_amount_to_target_currency(p, inputs["cashflow_fx_source"], inputs["cashflow_target_currency"]), advisory_summary.total_rappen))  # R-00c: ein Kostenvektor je Mandat; H-318c P2-6 / fee6b / PK-33: Mandatsvereinbarung am Stichtag, sonst Policy = Firmenvorgabe (wie Backtest); H-316: IST-Seite nur mit erfasster Gebuehr
+    cost_basis = with_current_side_fee(mandate_forecast_cost_basis(db, mandate, policy, fee_agreement_today(bound_valuation_date_or_none()), basis_rappen=int(advisory_wealth_rappen), basis_currency=mandate_reference_currency(mandate)), ist_fee_blend_from_positions(inputs["advisory_positions"], lambda p: _convert_position_amount_to_target_currency(p, inputs["cashflow_fx_source"], inputs["cashflow_target_currency"]), advisory_summary.total_rappen))  # R-00c: ein Kostenvektor je Mandat; H-318c P2-6 / fee6b / PK-33: Mandatsvereinbarung am Stichtag, sonst Policy = Firmenvorgabe (wie Backtest); H-316: IST-Seite nur mit erfasster Gebuehr
     optimizer_result = _run_stochastic_optimizer_pass(
         optimizer_mode=optimizer_mode,
         apply_targets=apply_stochastic,
@@ -5328,7 +5328,7 @@ def evaluate_goal_sensitivity(
             # der gemeinsame Szenarioraum eine Zeile darueber. Ein Delta ist
             # nur zwischen zwei Laeufen derselben Mathematik definiert.
             objective_contract=sensitivity_objective_contract, house_anchor_bps=house_anchor,  # R-00c: dieselben Mandatskosten
-            annual_cost_rate=forecast_annual_cost_rate(mandate_forecast_cost_basis(db, mandate, policy, fee_agreement_today(), basis_rappen=int(inputs["advisory_wealth_rappen"]), basis_currency=mandate_reference_currency(mandate))),  # PK-33
+            annual_cost_rate=forecast_annual_cost_rate(mandate_forecast_cost_basis(db, mandate, policy, fee_agreement_today(bound_valuation_date_or_none()), basis_rappen=int(inputs["advisory_wealth_rappen"]), basis_currency=mandate_reference_currency(mandate))),  # PK-33
             **sensitivity_mortality_kwargs,
             **sensitivity_tax_kwargs,
         )
@@ -5959,7 +5959,7 @@ def build_target_payload_from_allocation(
         raise StaleAllocationInputError(typed_stale_message(horizon_stale_causes(mandate, allocation), other_inputs_changed=rows_changed) or stale_allocation_message(  # K1 E2E-03/N-913-02 + H-310/H-318c: wahre Ursache
             fx_rates_changed_since(db, used_foreign_currencies(current_projection_context), allocation.created_at),
             predates_fx_effective_hash(getattr(allocation, "effective_constraints_json", None))))
-    if (_fee_check := strategy_fee_agreement_stale(db, mandate, _stored_constraints))[0]: raise StaleAllocationInputError(_fee_check[0])  # PK-33c (A1197b P1-1/P2-3): beschaedigt -> 409, Fassungswechsel -> veraltet
+    if (_fee_check := strategy_fee_agreement_stale(db, mandate, _stored_constraints, policy))[0]: raise StaleAllocationInputError(_fee_check[0])  # PK-33c (A1197b P1-1/P2-3): beschaedigt -> 409, Fassungswechsel -> veraltet
     if input_snapshot_check_only:
         # ALLOCATION-INPUT-STALENESS-001: Lese-Oberflaechen (Depot-Check,
         # Beratungsreport) brauchen nur die Anker-Aussage, nicht die
@@ -5981,7 +5981,7 @@ def build_target_payload_from_allocation(
         cma,
     )
     cost_basis = stored_forecast_cost_basis(_stored_constraints)  # H-310c (6.5): gespeichert, Altlauf brutto -- nie die heutige Policy
-    cost_basis = with_strategy_basis_origin(cost_basis, strategy_basis_origin_for(db, mandate.id, getattr(allocation, "policy_id", None), cost_basis, _fee_check[1]))  # fee6b: Herkunft am Datensatz belegt, wie der Backtest
+    cost_basis = strategy_basis_with_reference(db, mandate.id, getattr(allocation, "policy_id", None), cost_basis, _fee_check[1])  # fee6b: Herkunft am Datensatz belegt, wie der Backtest; PK-33d: mit Verweis auf die Fassung
     wealth_tax_contract = report_wealth_tax_contract(mandate, target_replaced_tax_series_rappen=rebuild_effective_tax_projection, current_replaced_tax_series_rappen=_project_estimated_wealth_tax_cashflow(  # A-4
         mandate, _tax_removal_wealth_basis_rappen(advisory_wealth_rappen, total_wealth_rappen), len(cashflow_projection_series_rappen), start_year=cashflow_totals["year"], inflation_series_bps=cf_inflation_series_bps, fx_source=fx_source, target_currency=target_currency))
     simulation, goal_scope_projection = build_deterministic_projection(  # A-8: Hauptpfad = Plan-Scope + Steuer
@@ -6765,7 +6765,7 @@ def generate_recommendation_run(
         objective_summary="TBI V1 - strategische Soll-Allokation mit produktiver Titelselektion",
         optimizer_version=policy.optimizer_engine,
         weighting_regime="Ranked-Weight",
-        **mandate_run_fee_fields(db, mandate, policy, fee_agreement_today()),  # fee6d / PK-33: Kopie der geltenden Mandatsvereinbarung, sonst der Policy (Firmenvorgabe)
+        **mandate_run_fee_fields(db, mandate, policy, fee_agreement_today(bound_valuation_date_or_none())),  # fee6d / PK-33: Kopie der geltenden Mandatsvereinbarung, sonst der Policy (Firmenvorgabe)
         other_assets_included=1,
         result_status="Draft",
         provisional_data_warning=provisional_data_warning,

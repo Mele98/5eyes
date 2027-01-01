@@ -14,6 +14,11 @@
     (``ALTER TABLE ADD CONSTRAINT`` gibt es nicht): Trigger BEFORE INSERT /
     BEFORE UPDATE mit derselben Bedingung.
   - Der Unveraenderlichkeits-Trigger deckt jetzt auch ``evidence_document_id``.
+* PK-33d (A1197c P3-4): ``contract_documents.signature_client_document_sha256``
+  -- Pruefwert der beim Unterschreiben des Kunden archivierten Bytes (der
+  Nachweis ``core.client_signature_proof`` verlangt ihn = ``checksum_sha256``);
+  bereits vom Kunden unterzeichnete Dokumente einmal aus dem Bestand
+  nachgetragen (wie ``database.ensure_runtime_columns``).
 
 Integration: haengt an ``b4e7d2a9c6f1`` (PK-33). Auf der Integration gilt fuer
 b4e7d2a9c6f1 ``down_revision = f2a6c9e4b8d1``; diese Revision bleibt dahinter,
@@ -65,6 +70,18 @@ def _dialect() -> str:
     return op.get_bind().dialect.name
 
 
+DOCS = "contract_documents"
+SIGNED_BYTES = "signature_client_document_sha256"
+
+
+def _has_contract_documents() -> bool:
+    """Offline (SQL-Ausgabe) immer; online nur, wenn die Tabelle besteht (reine
+    Migrationsproben legen nur die Vereinbarungstabelle an)."""
+    if context.is_offline_mode():
+        return True
+    return DOCS in sa.inspect(op.get_bind()).get_table_names()
+
+
 def _new(expr: str) -> str:
     """Bedingung der Tabelle auf die Spalten von NEW (Trigger)."""
     out = expr
@@ -87,6 +104,12 @@ def upgrade() -> None:
             )
     op.add_column(TABLE, sa.Column("evidence_document_id", sa.String(), nullable=True))
     op.add_column(TABLE, sa.Column("decision_sha256", sa.String(64), nullable=True))
+    if _has_contract_documents():
+        op.add_column(DOCS, sa.Column(SIGNED_BYTES, sa.String(), nullable=True))
+        op.execute(
+            f"UPDATE {DOCS} SET {SIGNED_BYTES} = checksum_sha256 WHERE signed_by_client = 1 "
+            "AND signature_client_signed_at IS NOT NULL AND checksum_sha256 IS NOT NULL"
+        )
     dialect = _dialect()
     if dialect == "sqlite":
         changed = " OR ".join(f"NEW.{c} IS NOT OLD.{c}" for c in IMMUTABLE_COLUMNS)
@@ -147,6 +170,8 @@ def downgrade() -> None:
                 "Datenbank aus Sicherung wiederherstellen statt zurueckzumigrieren."
             )
     dialect = _dialect()
+    if _has_contract_documents():
+        op.drop_column(DOCS, SIGNED_BYTES)
     previous = tuple(c for c in IMMUTABLE_COLUMNS if c != "evidence_document_id")
     if dialect == "sqlite":
         op.execute(f"DROP TRIGGER IF EXISTS trg_{TABLE}_decision_check")
@@ -159,6 +184,13 @@ def downgrade() -> None:
         # bauen ohne diesen CHECK (die uebrigen CHECKs bleiben), danach die
         # Trigger des Vorgaengerstands (b4e7d2a9c6f1) wieder anlegen.
         checks = {c.get("name") for c in sa.inspect(op.get_bind()).get_check_constraints(TABLE)}
+        # PK-33d (A1197c P3-6): der Neubau der Tabelle verwirft ALLE Trigger --
+        # weitere Trigger der Tabelle (der Mandanten-Guard
+        # trg_<tabelle>_tenant_guard) werden mit ihrem gespeicherten SQL danach
+        # wieder angelegt, nie still verloren.
+        kept = op.get_bind().execute(sa.text(
+            "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = :t AND sql IS NOT NULL "
+            "ORDER BY name"), {"t": TABLE}).all() if not context.is_offline_mode() else []
         if f"ck_{TABLE}_decision" in checks:
             with op.batch_alter_table(TABLE, recreate="always") as batch:
                 batch.drop_constraint(f"ck_{TABLE}_decision", type_="check")
@@ -177,6 +209,12 @@ def downgrade() -> None:
             f"CREATE TRIGGER IF NOT EXISTS trg_{TABLE}_no_delete BEFORE DELETE ON {TABLE} FOR EACH ROW "
             f"BEGIN SELECT RAISE(ABORT, '{IMMUTABLE_ERROR}'); END"
         )
+        present = {row[0] for row in op.get_bind().execute(sa.text(
+            "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = :t"), {"t": TABLE}).all()} \
+            if not context.is_offline_mode() else set()
+        for name, sql in kept:
+            if name not in present:
+                op.execute(sql)
         return
     elif dialect == "postgresql":
         op.execute(f"ALTER TABLE {TABLE} DROP CONSTRAINT IF EXISTS fk_{TABLE}_evidence_document")

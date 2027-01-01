@@ -354,10 +354,12 @@ def test_p3_1_one_clock_for_the_stichtag(env, frozen):
         frozen("2027-05-31T22:30:00.000000Z")
         fields = mandate_run_fee_fields(s, m, _Policy(), fee_agreement_today())
         assert json.loads(fields["fee_origin_json"])["id"] == v2.id
+    # PK-33d (A1197c P3-3): Maske und Backtest-Drift lesen den Zuercher Tag
+    # (Wanduhr); Generate den gebundenen Bewertungsstichtag (test_pk33d_a1197c).
     source = pathlib.Path(mfa.__file__).read_text(encoding="utf-8")
-    assert "return fee_agreement_today()" in source and "valuation_date" not in source
+    assert "return fee_agreement_wall_day()" in source and "valuation_date" not in source
     import services.backtest_data as bd
-    assert "as_of or fee_agreement_today()" in pathlib.Path(bd.__file__).read_text(encoding="utf-8")
+    assert "fee_agreement_wall_day().isoformat()" in pathlib.Path(bd.__file__).read_text(encoding="utf-8")
 
 
 # --- P2-3: Fassungswechsel in allen Kanaelen ----------------------------------------------
@@ -373,13 +375,13 @@ def test_p2_3_cost_disclosure_names_the_end_of_a_superseded_version(env, frozen)
         fresh = with_fee_origin_scope({}, run, m.id, s, tenant_id=m.tenant_id)
         assert fresh["fee_agreement_reference"] == ("Gebühren gemäss Gebührenvereinbarung Fassung 1, gültig ab "
                                                     "01.01.2026.")
-        assert ct.FEE_AGREEMENT_STALE_NOTE not in fresh["fee_agreement_reference"]
         add_agreement(s, m.id, STAFFEL_V2, valid_from="2027-01-02", supersedes_id=v1.id)
         s.commit()
         stale = with_fee_origin_scope({}, run, m.id, s, tenant_id=m.tenant_id)
+    # PK-33d (A1197c P2-1): Tatsache statt Anweisung.
     assert stale["fee_agreement_reference"] == (
-        "Gebühren gemäss Gebührenvereinbarung Fassung 1, gültig vom 01.01.2026 bis 01.01.2027. "
-        "Abgelöst durch Fassung 2 ab 02.01.2027. " + ct.FEE_AGREEMENT_STALE_NOTE)
+        "Gebührenvereinbarung: Berechnet mit Fassung 1 (gültig vom 01.01.2026 bis 01.01.2027). "
+        "Seit 02.01.2027 gilt Fassung 2.")
     assert "gültig ab 01.01.2026" not in stale["fee_agreement_reference"]
 
 
@@ -400,7 +402,8 @@ def test_p2_3_cost_disclosure_of_policy_run_turns_stale_when_an_agreement_applie
     with env["sf"]() as s:
         out = with_fee_origin_scope({}, run, m.id, s, tenant_id=m.tenant_id)
     assert out["fee_origin"] == fa.FEE_ORIGIN_FIRM_POLICY
-    assert out["fee_agreement_reference"] == ct.FEE_AGREEMENT_STALE_NOTE
+    assert out["fee_agreement_reference"] == ("Berechnet mit der Firmenvorgabe. Heute gilt Fassung 2 der "
+                                              "Gebührenvereinbarung (gültig ab 01.01.2027).")
 
 
 def test_p2_3_cost_disclosure_of_policy_run_blocks_on_tampered_agreement(env, frozen):
@@ -460,8 +463,11 @@ def test_p2_3_backtest_notice_names_the_successor(env, frozen):
         s.commit()
         records = _records(s, m.id)
     v1rec = next(r for r in records if r["id"] == v1.id)
-    assert ct.fee_version_superseded_notice(v1rec, records) == (
-        "Abgelöst durch Fassung 2 ab 02.01.2027. Für die heute geltende Fassung die Strategie neu berechnen.")
+    drift = fa.fee_agreement_drift_state(records, v1.id, "2027-01-02", fa.FORECAST_VAT_INCLUDED)
+    # PK-33d (A1197c P2-1): Tatsache; die Anweisung nur in App und Maske.
+    assert ct.fee_agreement_version_reference(fa.FEE_ORIGIN_AGREED_MANDATE, v1rec, records=records, drift=drift) == (
+        "Gebührenvereinbarung: Berechnet mit Fassung 1 (gültig vom 01.01.2026 bis 01.01.2027). "
+        "Seit 02.01.2027 gilt Fassung 2.")
     assert v2.version == 2
 
 
@@ -551,7 +557,9 @@ def test_p3_2_downgrade_works_on_both_sqlite_builds(tmp_path, built):
             "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'mandate_fee_agreements'"))}
         ddl = conn.execute(text("SELECT sql FROM sqlite_master WHERE name = 'mandate_fee_agreements'")).scalar()
     assert "decision_sha256" not in cols and "evidence_document_id" not in cols
-    assert triggers == {"trg_mandate_fee_agreements_immutable", "trg_mandate_fee_agreements_no_delete"}
+    # PK-33d (A1197c P3-6): der Mandanten-Guard der create_all-DB bleibt.
+    expected = {"trg_mandate_fee_agreements_immutable", "trg_mandate_fee_agreements_no_delete"}
+    assert triggers == (expected | {"trg_mandate_fee_agreements_tenant_guard"} if built == "create_all" else expected)
     if built == "create_all":
         assert "ck_mandate_fee_agreements_decision" not in ddl and "ck_mandate_fee_agreements_version" in ddl
     engine.dispose()
@@ -733,8 +741,8 @@ def test_p3_4_vat_row_shows_its_share_of_assets_and_the_rate_as_a_note():
 
 
 def test_p3_4_pdf_cost_table_has_no_vat_rate_in_the_asset_column():
-    """Gerendertes PDF (Text aus den Seiten): MWST-Zeile 0.06 % in «Satz», Hinweis
-    «8.1 % auf die Gebühren», Kopf «MWST 8.1 %», nirgends «8.10 %»."""
+    """Gerendertes PDF (Text aus den Seiten): MWST-Zeile 0.06 % in «Satz», Satz
+    einmal (in der Bezeichnung), Kopf «MWST 8.1 %», nirgends «8.10 %»."""
     from services.pdf.components.kostenausweis import build_kostenausweis_flowables
     from services.pdf.documents.advisory_report import make_advisory_styles
     from tests.test_h318b_depotcheck import _initial_investment_cost_payload, _pdf_text
@@ -744,7 +752,9 @@ def test_p3_4_pdf_cost_table_has_no_vat_rate_in_the_asset_column():
     data["vat"] = {"liable": True, "rate_bps": 810, "complete": True,
                    "annual": {"net_rappen": 2_160_000, "vat_rappen": 174_960, "gross_rappen": 2_334_960}}
     text = " ".join(_pdf_text(build_kostenausweis_flowables(data, make_advisory_styles())).split())
-    assert "8.10" not in text and "8.1 % auf die Gebühren" in text and "MWST 8.1 %" in text
+    # PK-33d (A1197c P3-8): der Satz steht in der Bezeichnung, nicht nochmals in der Basis.
+    assert "8.10" not in text and "8.1 % auf die Gebühren" not in text and "MWST 8.1 %" in text
+    assert text.count("8.1 % auf Dienstleistungskosten") == 1
     row = text[text.index("Mehrwertsteuer 8.1 % auf Dienstleistungskosten"):][:120]
     assert "0.06 %" in row, row
 

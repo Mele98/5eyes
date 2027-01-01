@@ -1293,6 +1293,7 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
     risk_free_bps = risk_free_source = risk_free_missing_reason = None  # K-25a
     forecast_cost_note = forecast_cost_status = forecast_comparison_label = None  # R-00c / H-316
     forecast_fee_origin = None  # H-331 N11: Herkunft der abgezogenen Gebuehren
+    forecast_fee_reference = None  # PK-33d (A1197c P3-2): verwendete Fassung
     tail_state = _tail_distribution_state(snapshot_cma, engine_payload, tail_distribution_state)  # H-311 WM-01
     if engine_payload is not None:
         mc = engine_payload.get("monte_carlo") or {}
@@ -1300,6 +1301,7 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
         forecast_cost_status = forecast_cost_fields(mc.get("cost_basis")).get("cost_basis_status") or None  # H-310c
         if isinstance(mc.get("cost_basis"), dict):
             forecast_fee_origin = mc["cost_basis"].get("fee_origin") or None
+            forecast_fee_reference = mc["cost_basis"].get("fee_agreement_reference") or None  # PK-33d
         forecast_comparison_label = with_fee_parity(  # H-316 (F7: Paritaet zur Vereinbarung des Laufs)
             forecast_cost_fields(mc.get("cost_basis")), mc.get("cost_basis"),
             getattr(last_run, "fee_assumptions_json", None)).get("comparison_label") or None
@@ -1469,6 +1471,7 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
         optimization_objective_label=objective_customer_label(  # H-331 N5: Risikomass benennen
             optimization_objective_mode(getattr(ta_obj, "effective_constraints_json", None))),
         forecast_fee_origin=forecast_fee_origin,  # H-331 N11
+        forecast_fee_reference=forecast_fee_reference,  # PK-33d (A1197c P3-2)
         forecast_comparison_label=forecast_comparison_label,
         band_house_deviations=list(band_disclosure["deviations"]),
         band_house_profile=band_disclosure["profile"],
@@ -3813,7 +3816,11 @@ def _build_backtest_data(
         benchmark_wealth_path_rappen=tuple(bm_rebal.get("wealth_path_rappen") or []),
         benchmark_drawdown_path_bps=tuple(bm_rebal.get("drawdown_path_bps") or []),
         benchmark_metrics=bm_rebal.get("metrics") if bm_rebal else None,
-        warnings=tuple(result.get("warnings") or []),
+        # PK-33d (A1197c P2-1): der Gate-Hinweis steht einmal im Dokument (oben,
+        # ohne Anweisung), nicht ein zweites Mal unter «Hinweise».
+        warnings=tuple(w for w in (result.get("warnings") or []) if not (
+            projection_gate is not None and projection_gate.is_hidden
+            and str(w) == str(projection_gate.advisor_message))),
         # Bug-#8b: Fee-Felder + Brutto-Pfade durchreichen
         strategy_fee_bps=int(result.get("strategy_fee_bps") or 0),
         benchmark_fee_bps=int(result.get("benchmark_fee_bps") or 0),
@@ -3822,8 +3829,9 @@ def _build_backtest_data(
         benchmark_gross_wealth_path_rappen=tuple((bm_gross or {}).get("wealth_path_rappen") or []),
         benchmark_gross_metrics=(bm_gross or {}).get("metrics") if bm_gross else None,
         # MC-CONTEXT-001: Gate-Hinweis, wenn der Soll-Backtest ausgeblendet ist.
+        # PK-33d (A1197c P2-1): im Kundendokument ohne Anweisung an den Berater.
         projection_hidden_hint=(
-            projection_gate.advisor_message
+            projection_gate.customer_message
             if projection_gate is not None and projection_gate.is_hidden
             else None
         ),
@@ -3838,6 +3846,7 @@ def _build_backtest_data(
         fee_components=tuple(result.get("fee_components") or ()),
         fee_source=result.get("fee_source"),
         fee_version_notice=result.get("fee_version_notice"),  # PK-33b (A1197 F4)
+        fee_agreement_reference=result.get("fee_agreement_reference"),  # PK-33d (A1197c P2-1)
         fee_origin=dict(result.get("fee_origin") or {}) or None,  # C305-01
         fee_deduction=dict(result.get("fee_deduction") or {}) or None,  # C305-01 (MWST)
         benchmark_side_fee=result.get("benchmark_side_fee"),  # H-316

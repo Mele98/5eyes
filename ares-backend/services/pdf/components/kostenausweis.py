@@ -132,6 +132,13 @@ def build_kostenausweis_flowables(
         ])
         return out
     totals = data.get("totals") or {}
+    # PK-33d (A1197c P2-1): die Fassung der Gebuehrenvereinbarung VOR den Zahlen,
+    # gut lesbar (>= 9 pt), einmal im Dokument (nicht mehr im Kasten «Umfang»).
+    reference = fee_agreement_reference_text(data)
+    if reference:
+        out.append(Paragraph(_escape(reference),
+                             _style(styles["body"], color=COLOR_INK, size=9.5)))
+        out.append(Spacer(1, (2 if compact else 3) * mm))
     out.append(_summary_metrics(data, totals, styles, currency=currency, compact=compact))
     out.append(Spacer(1, (3 if compact else 5) * mm))
     out.append(_cost_table(
@@ -191,11 +198,10 @@ def fee_agreement_reference_text(data: dict | None) -> str:
 
 
 def _scope_note_xml(data: dict | None = None) -> str:
-    reference = fee_agreement_reference_text(data)
+    # PK-33d (A1197c P2-1): der Verweis auf die Fassung steht vor den Zahlen.
     return (
         f"<b>Umfang des Ausweises.</b> {_escape(scope_included_text(data))} "
         + f"{_escape(COST_SCOPE_NOT_CAPTURED)}"
-        + (f" {_escape(reference)}" if reference else "")
     )
 
 

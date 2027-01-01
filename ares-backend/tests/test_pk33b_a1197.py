@@ -431,8 +431,9 @@ def test_f4_backtest_names_the_version_applied_to_the_whole_period(env):
     from models.allocation import TargetAllocation
     from services.backtest_data import FEE_SOURCE_STRATEGY_BASIS_MANDATE, fee_version_notice
 
-    expected = ("Gebühren: Die heute geltende Gebührenvereinbarung (Fassung 1, gültig ab 01.01.2026) ist für den "
-                "ganzen Zeitraum angewendet, auch für Jahre vor ihrer Gültigkeit.")
+    # PK-33d (A1197c P3-2): die Gueltigkeit steht im Verweis (fee_version_texts), nicht im Hinweis.
+    expected = ("Gebühren: Die Gebührenvereinbarung (Fassung 1) ist für den ganzen Zeitraum angewendet, auch für "
+                "Jahre vor ihrer Gültigkeit.")
     with env["sf"]() as s:
         m = s.get(Mandate, env["mids"]["own"])
         row = add_agreement(s, m.id, STAFFEL_JSON, valid_from="2026-01-01")
@@ -446,7 +447,7 @@ def test_f4_backtest_names_the_version_applied_to_the_whole_period(env):
         assert fee_version_notice(s, m, ta.id, "firm_current_policy", STICHTAG) is None  # ohne Mandatsfassung nie
         # nicht mehr heute geltend (abgelaufen vor dem Stichtag): «im Empfehlungslauf festgehaltene»
         later = fee_version_notice(s, m, ta.id, FEE_SOURCE_STRATEGY_BASIS_MANDATE, "2025-12-31")
-    assert later.startswith("Gebühren: Die im Empfehlungslauf festgehaltene Gebührenvereinbarung (Fassung 1")
+    assert later == expected
     notices = ct.required_notices(currency="CHF", resolution_used="annual", fee_label="0.88 %",
                                   fee_basis=ct.FEE_BASIS_AGREEMENT, fee_source=FEE_SOURCE_STRATEGY_BASIS_MANDATE,
                                   fee_bps=88, fee_version_notice=expected)
@@ -627,10 +628,12 @@ def test_f7_cost_disclosure_names_the_version(env):
                                                    "gültig ab 01.01.2026, Kundenbestätigung ausstehend.")
     # PK-33c (A1197b P2-3): Lauf auf Firmenvorgabe, obwohl heute eine Vereinbarung gilt
     # -> nur der Veraltet-Hinweis; ohne Vereinbarung bitgleich (test_pk33c_a1197b).
-    assert policy["fee_agreement_reference"] == ct.FEE_AGREEMENT_STALE_NOTE
+    # PK-33d (A1197c P2-1): Tatsache statt Anweisung; der Verweis steht vor den Zahlen, nicht im Umfang.
+    assert policy["fee_agreement_reference"] == ("Berechnet mit der Firmenvorgabe. Heute gilt Fassung 1 der "
+                                                 "Gebührenvereinbarung (gültig ab 01.01.2026).")
     from services.pdf.components.kostenausweis import _scope_note_xml
 
-    assert agreed["fee_agreement_reference"] in _scope_note_xml(agreed)
+    assert agreed["fee_agreement_reference"] not in _scope_note_xml(agreed)
 
 
 def test_f7_app_fee_fields_explain_zero_input():

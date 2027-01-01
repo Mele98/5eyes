@@ -152,6 +152,18 @@ def build_backtest_flowables(ctx: PDFContext, data: BacktestData) -> list:
         styles["small_muted"],
     ))
     flowables.append(Spacer(1, 3 * mm))
+    # PK-33d (A1197c P2-1/P3-2): die Fassung der Gebuehrenvereinbarung steht bei
+    # der Kostenannahme, VOR den Zahlen, einmal je Dokument (derselbe Text wie im
+    # Kostenausweis); steht sie schon im Hinweis zur ausgeblendeten Strategie,
+    # nicht ein zweites Mal.
+    reference = str(getattr(data, "fee_agreement_reference", None) or "").strip()
+    if reference and reference not in str(data.projection_hidden_hint or ""):
+        flowables.append(Paragraph(
+            f'<font name="{FONT_DEFAULT}" size="9.5" color="#334155">'
+            f'{_esc(reference)}</font>',
+            styles["small_muted"],
+        ))
+        flowables.append(Spacer(1, 3 * mm))
 
     if soll_hidden:
         # MC-CONTEXT-001: Soll-Allokation nicht projizierbar -> Hinweis statt
@@ -453,14 +465,16 @@ def _build_appendix_flowables(ctx, data: BacktestData, styles, advisory_label, l
     # BT-08), wird hier nicht ein drittes Mal wiederholt.
     warnings = [w for w in data.warnings if str(w) != str(data.metrics_reason or "")]
     if warnings:
-        warn_block = [_section_title("Hinweise zu diesem Backtest")]
-        for warn in warnings:
-            warn_block.append(Paragraph(
-                f'<font name="{FONT_DEFAULT}" size="9" color="#7f1d1d">'
-                f'⚠ {_esc(str(warn))}</font>',
-                styles["body"],
-            ))
-        flowables.extend(warn_block)
+        # PK-33d (A1197c P2-1, Lehre A1182b): die Ueberschrift bleibt bei ihrem
+        # ersten Hinweis (keine Seite endet mit «Hinweise zu diesem Backtest»);
+        # weitere Hinweise fliessen.
+        warn_block = [Paragraph(
+            f'<font name="{FONT_DEFAULT}" size="9" color="#7f1d1d">'
+            f'⚠ {_esc(str(warn))}</font>',
+            styles["body"],
+        ) for warn in warnings]
+        flowables.append(KeepTogether([_section_title("Hinweise zu diesem Backtest"), warn_block[0]]))
+        flowables.extend(warn_block[1:])
         flowables.append(Spacer(1, 4 * mm))
 
     # Koordinator 26.12. (Punkt 3, int3e-Befund 4): Rechtliche Hinweise fliessen

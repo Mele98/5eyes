@@ -63,6 +63,7 @@ from core.risk_parameter_set import (
     verify_parameter_set,
 )
 
+import hashlib  # PK-33d (A1197c P3-1): Stand der Fassungen im Cache-Scope
 import logging
 from datetime import datetime
 from typing import Any
@@ -75,8 +76,8 @@ from sqlalchemy.orm import Session
 
 from core.fx_freshness import freshness_cause
 from core.fee_agreement import (  # PK-33b (A1197 F5): Fassungswechsel beim Lesen
-    TENANT_VAT_SQL, fee_agreement_drift, read_mandate_fee_agreements, run_fee_origin_record_id, tenant_vat_from_row,
-    tenant_vat_id, vat_status_and_rate,
+    MANDATE_FEE_AGREEMENTS_SQL, TENANT_VAT_SQL, fee_agreement_drift, read_mandate_fee_agreements,
+    run_fee_origin_record_id, tenant_vat_from_row, tenant_vat_id, vat_status_and_rate,
 )
 from core.client_signature_proof import client_signed_document, zurich_day  # PK-33c: eine Nachweisregel, ein Kalendertag
 from core.advisory_envelope_codec import (
@@ -187,6 +188,30 @@ def current_sealed_envelope(
 
 
 def advisory_report_cache_scope(db: Session, mandate: Any) -> str:
+    """CCX-10: Cache-Scope (tenant, mandate, envelope_hash) des Advisory-Reports
+    (``_envelope_cache_scope``). PK-33d (A1197c P3-1): dazu der Stand der
+    Gebuehrenvereinbarung des Mandats (``_fee_agreement_cache_state``) -- eine
+    beschaedigte, neu entschiedene oder am Stichtag gewechselte Fassung ergibt
+    sofort einen neuen Scope (409 bzw. neuer Bericht statt bis zu 60 s alter
+    Zahlen «gemäss Vereinbarung»). Ohne erfasste Fassung unveraendert."""
+    return _envelope_cache_scope(db, mandate, _fee_agreement_cache_state(db, mandate))
+
+
+def _fee_agreement_cache_state(db: Session, mandate: Any) -> str:
+    """Pruefwert ueber ALLE gelesenen Spalten aller Fassungen des Mandats
+    (``MANDATE_FEE_AGREEMENTS_SQL``; auch ein Inhalt, dessen Pruefwert nicht
+    nachgefuehrt ist) und den Zuercher Kalendertag; leer ohne Fassung (Scope
+    bitgleich wie vorher)."""
+    rows = db.execute(text(MANDATE_FEE_AGREEMENTS_SQL), {"m": str(mandate.id)}).mappings().all()
+    if not rows:
+        return ""
+    raw = json.dumps([[str(key), None if value is None else str(value)] for row in rows for key, value in row.items()],
+                     separators=(",", ":"), ensure_ascii=True)
+    digest = hashlib.sha256(f"{zurich_day(utc_now())}|{raw}".encode("utf-8")).hexdigest()
+    return f"#MFA:{digest}"
+
+
+def _envelope_cache_scope(db: Session, mandate: Any, fee_state: str) -> str:
     """CCX-10: Cache-Scope (tenant, mandate, envelope_hash) des Advisory-Reports.
 
     CCX-P2: ein nicht FRESHer Entscheid traegt Frische und
@@ -204,21 +229,21 @@ def advisory_report_cache_scope(db: Session, mandate: Any) -> str:
         AdvisoryDecisionEnvelope.status == "SEALED",
     ).first()
     if row is None:
-        return advisory_cache_key(tenant_id, str(mandate.id), None)
+        return advisory_cache_key(tenant_id, str(mandate.id), None, consumer_contract_version=ADVISORY_REPORT_CONSUMER + fee_state)
     if row[1] == FRESHNESS_FRESH:
         # N-908-01: gespeicherter Status allein genuegt nicht -- Kanten pruefen
         # (lesend); eine Abweichung ergibt einen eigenen, nicht FRESHen Scope.
         envelope = current_sealed_envelope(db, tenant_id, str(mandate.id))
         defect = envelope_freshness_defect(db, envelope, mandate=mandate, persist=False) if envelope else None
         if defect is None:
-            return advisory_cache_key(tenant_id, str(mandate.id), row[0])
+            return advisory_cache_key(tenant_id, str(mandate.id), row[0], consumer_contract_version=ADVISORY_REPORT_CONSUMER + fee_state)
         return advisory_cache_key(
             tenant_id, str(mandate.id), row[0],
-            consumer_contract_version=f"{ADVISORY_REPORT_CONSUMER}#PULL:{defect[0]}#{defect[1]}",
+            consumer_contract_version=f"{ADVISORY_REPORT_CONSUMER}#PULL:{defect[0]}#{defect[1]}{fee_state}",
         )
     return advisory_cache_key(
         tenant_id, str(mandate.id), row[0],
-        consumer_contract_version=f"{ADVISORY_REPORT_CONSUMER}#{row[1]}#{int(row[2])}",
+        consumer_contract_version=f"{ADVISORY_REPORT_CONSUMER}#{row[1]}#{int(row[2])}{fee_state}",
     )
 
 

@@ -127,7 +127,8 @@ from models.mandates import Mandate
 from models.wealth import WealthPosition
 # H-292 BT-01: Datenquelle und Waehrungsumrechnung liegen in services.backtest_data;
 # die Namen bleiben hier importierbar (Aufrufer und Tests).
-from services.backtest_data import fee_version_notice  # PK-33b (A1197 F4)
+from services.backtest_data import fee_version_texts  # PK-33b/d (A1197 F4, A1197c P2-1)
+from core.customer_terms import FEE_AGREEMENT_ADVISOR_HINT  # PK-33d: nur App
 from services.backtest_data import (  # noqa: F401
     coverage_full_years,
     coverage_metrics_block_cause,
@@ -1881,9 +1882,14 @@ def _run_strategy_backtest(
     cost_context["fee_components"] = fee_components
     cost_context["fee_source"] = fee_source
     # PK-33b (A1197 F4): eine Mandatsfassung wirkt rueckwirkend auf alle Jahre -- gesagt wird es.
-    _version_notice = fee_version_notice(db, mandate, getattr(ta, "id", None), fee_source)
+    # PK-33d (A1197c P2-1/P3-2): dazu der Verweis auf die Fassung (wie im Kostenausweis).
+    _version_notice, _version_reference, _version_drift = fee_version_texts(db, mandate, getattr(ta, "id", None), fee_source)
     if _version_notice:  # nur mit Mandatsfassung (ohne Vereinbarung bitgleich)
         cost_context["fee_version_notice"] = _version_notice
+    if _version_reference:
+        cost_context["fee_agreement_reference"] = _version_reference
+    if _version_drift:  # nur App (Berateransicht), nie im PDF
+        cost_context["fee_agreement_advisor_hint"] = FEE_AGREEMENT_ADVISOR_HINT
     if strategy_fee_bps is None and fee_basis == FEE_BASIS_AGREEMENT:  # PK-33b (A1197 F7): App-Felder 0 %
         cost_context["strategy_fee_input_hint"] = backtest_fee_input_hint(cost_context["fee_origin"]["strategy"])
 

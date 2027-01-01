@@ -49,6 +49,7 @@ from core.fee_agreement import (
     MANDATE_EVIDENCE_MINUTES,
     MANDATE_EVIDENCE_SIGNED,
     MANDATE_AGREEMENT_INTEGRITY_FAILED,
+    MANDATE_AGREEMENT_EXPIRED,  # PK-33d (A1197c P2-2)
     MANDATE_VAT_TREATMENTS,
     NOT_APPLICABLE_KEY,
     SCHEDULE_APPLIES_TO,
@@ -58,6 +59,7 @@ from core.fee_agreement import (
     FeeAgreementInvalid,
     fee_agreement_gaps,
     fee_model_json_from_agreement,
+    firm_default_fee_present,
     MANDATE_VAT_NONE,
     MANDATE_VAT_PLUS,
     mandate_agreement_content_sha256,
@@ -69,15 +71,18 @@ from core.fee_agreement import (
     vat_status_and_rate,
 )
 from database import new_uuid
+from models.allocation import OptimizerPolicy  # PK-33d: Firmenvorgabe der Strategie (Maske)
 from models.mandates import Mandate, MandateFeeAgreement
 from models.snapshots import invalidate_mandate_dependents
 from models.users import User
 from core.fee_schedule import whole_mode_drops
 from services.audit import log as audit_log
 from services.client_signature_evidence import client_signed_document, client_signed_documents
+from services.allocation_publication_gate import current_target_allocation  # PK-33d (A1197c P2-2)
 from services.auth import same_person, user_tenant_id
 from services.portfolio_engine_payload import (
-    effective_mandate_fees, fee_agreement_today, mandate_fee_agreement_records, mandate_vat_setting,
+    effective_mandate_fees, fee_agreement_wall_day, mandate_fee_agreement_records, mandate_vat_setting,
+    strategy_fee_agreement_stale,
 )
 
 MAX_BODY_BYTES = 16_384
@@ -127,9 +132,11 @@ def _invalid(code: str, **values: Any) -> MandateFeeAgreementError:
 
 def today() -> date:
     """Heute fuer Pruefungen (Nachweisdatum) und den Stichtag der Maske:
-    PK-33c (A1197b P3-1) derselbe Zuercher Kalendertag wie Generate, Backtest
-    und Freigabe-Frische (``fee_agreement_today``)."""
-    return fee_agreement_today()
+    PK-33c/d (A1197b P3-1, A1197c P3-3) derselbe Zuercher Kalendertag der
+    Wanduhr wie Drift, Backtest-Hinweis und Freigabe-Frische
+    (``fee_agreement_wall_day``; Generate nimmt den gebundenen Stichtag seines
+    Laufs, ``fee_agreement_today``)."""
+    return fee_agreement_wall_day()
 
 
 def _now() -> str:
@@ -781,8 +788,14 @@ def list_out(db: Session, user: User, mandate: Mandate, policy: Any = None) -> d
         key = "active_on" if mandate_agreement_origin(active) == FEE_ORIGIN_AGREED_MANDATE else "active_on_recorded"
         status_text = labels[key].format(date=ct.swiss_date(day.isoformat()), version=active["version"])
     else:
-        status_text = labels["inactive_on"].format(date=ct.swiss_date(day.isoformat()),
-                                                   reason=ct.MANDATE_FEE_AGREEMENT_REASONS[fees["reason"]])
+        status_text = _inactive_text(db, mandate, records, fees["reason"], day)
+    if not integrity_failed:
+        # PK-33d (A1197c P2-1): nur hier (Berateransicht) die Anweisung -- gilt
+        # heute nicht mehr die Fassung der gespeicherten Strategie, derselbe Text
+        # wie die Veraltet-Meldung der Prognose.
+        stale = _strategy_stale_text(db, mandate)
+        if stale:
+            status_text = f"{status_text} {stale}"
     return {
         "items": [agreement_out(r, user, by_id, names) for r in reversed(records)],
         "stichtag": day.isoformat(), "active_version": int(active["version"]) if active else None,
@@ -793,6 +806,44 @@ def list_out(db: Session, user: User, mandate: Mandate, policy: Any = None) -> d
         "may_create": user.role in WRITE_ROLES,
         "vat_default": firm_vat_treatment(db, mandate),
     }
+
+
+def _strategy_policy(db: Session, mandate: Mandate) -> tuple[Any, Any]:
+    """Aktuelle Soll-Allokation des Mandats und ihre Policy (Firmenvorgabe)."""
+    try:
+        ta = current_target_allocation(db, mandate.id)
+    except ValueError:
+        return None, None
+    policy_id = getattr(ta, "policy_id", None)
+    policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.id == str(policy_id)).first() if policy_id else None
+    return ta, policy
+
+
+def _inactive_text(db: Session, mandate: Mandate, records: list[dict], reason: str, day: date) -> str:
+    """PK-33d (A1197c P2-2): abgelaufen ohne Nachfolgerin -> «ist am …
+    abgelaufen; seither gilt die Firmenvorgabe» (wie Kostenausweis, Backtest und
+    Veraltet-Meldung); ohne Firmenvorgabe der Sperrgrund; sonst der Grund."""
+    labels = ct.MANDATE_FEE_AGREEMENT_LABELS
+    iso = day.isoformat()
+    ends = [str(r["valid_until"]) for r in records if r.get("status") == MANDATE_AGREEMENT_APPROVED
+            and r.get("valid_until") and str(r["valid_until"]) < iso]
+    if reason != MANDATE_AGREEMENT_EXPIRED or not ends:
+        return labels["inactive_on"].format(date=ct.swiss_date(iso), reason=ct.MANDATE_FEE_AGREEMENT_REASONS[reason])
+    drift = {"ended_on": max(ends)}
+    _ta, policy = _strategy_policy(db, mandate)
+    if policy is not None and not firm_default_fee_present(getattr(policy, "fee_model_json", None)):
+        return ct.fee_agreement_ended_no_default_message(drift)
+    return ct.FEE_AGREEMENT_ENDED[FEE_ORIGIN_AGREED_MANDATE].format(date=ct.swiss_date(drift["ended_on"]))
+
+
+def _strategy_stale_text(db: Session, mandate: Mandate) -> str:
+    """Veraltet-Meldung der gespeicherten Strategie wegen der Gebuehrenvereinbarung
+    (``strategy_fee_agreement_stale``), sonst leer."""
+    ta, policy = _strategy_policy(db, mandate)
+    if ta is None:
+        return ""
+    reason, _records = strategy_fee_agreement_stale(db, mandate, getattr(ta, "effective_constraints_json", None), policy)
+    return str(reason) if reason else ""
 
 
 def terms_out() -> dict[str, Any]:

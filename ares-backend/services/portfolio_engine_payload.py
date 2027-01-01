@@ -138,11 +138,14 @@ from core.fee_agreement import (  # PK-33: Gebuehrenvereinbarung je Mandat
     mandate_agreement_reference, mandate_agreement_vat_conflict, policy_basis_origin,
     run_fee_origin_evidence, run_fee_origin_record_id, select_active_mandate_agreement, vat_status_and_rate,
     fee_agreement_drift, mandate_agreements_blocked, read_mandate_fee_agreements,
+    fee_agreement_drift_state, fee_agreement_ended_without_successor, firm_default_fee_present, with_strategy_basis_origin,
 )
 from core.client_signature_proof import client_signed_document, zurich_day  # PK-33c: eine Nachweisregel, ein Kalendertag
 from core.fee_agreement import stored_forecast_cost_basis as _stored_cost_basis  # PK-33c
 from core.fx_freshness import fee_agreement_stale_message  # PK-33c (A1197b P2-3)
 from core.customer_terms import mandate_fee_agreement_fallback_note, mandate_fee_agreement_message  # PK-33
+from core.customer_terms import FEE_AGREEMENT_NO_DEFAULT_REASON_CODE, fee_agreement_ended_no_default_message, \
+    fee_agreement_version_reference  # PK-33d (A1197c P2-1/P2-2/P3-2)
 from core.fee_schedule import effective_fee_bps
 from core import cost_impact as _cost_impact
 from models.mandates import Mandate
@@ -2105,17 +2108,49 @@ def run_fee_origin_for(db: Session, run: Any, mandate_id: Any, records: list[dic
     return recommendation_run_fee_origin(run, mandate_id, record)
 
 
-def fee_agreement_today() -> date:
-    """PK-33c (A1197b P3-1): EIN Stichtag der Gebuehrenvereinbarung fuer
-    Generate, Strategie, Maske, Backtest-Hinweis und Drift: Kalendertag
-    Europe/Zurich der UTC-Wanduhr (``core.client_signature_proof.zurich_day``,
-    dieselbe Tagesregel wie die Freigabe-Frische), nie die Zone des Hosts."""
+def fee_agreement_today(bound: date | None = None) -> date:
+    """PK-33c/d (A1197b P3-1, A1197c P3-3): Stichtag der Gebuehrenvereinbarung
+    eines Laufs -- EINE Uhr je Bewertungsstichtag: innerhalb eines Laufs der
+    gebundene Bewertungsstichtag ``bound`` (der Aufrufer reicht
+    ``services.valuation_clock.bound_valuation_date_or_none()`` durch, derselbe
+    wie Strategie und Prognose; Generate an drei Stellen, nie die Wanduhr),
+    ausserhalb eines Laufs der Zuercher Kalendertag (``fee_agreement_wall_day``)."""
+    return bound or fee_agreement_wall_day()
+
+
+def fee_agreement_wall_day() -> date:
+    """Heute im Sinn der Gebuehrenvereinbarung: Kalendertag Europe/Zurich der
+    UTC-Wanduhr (``core.client_signature_proof.zurich_day``, dieselbe Tagesregel
+    wie die Freigabe-Frische), nie die Zone des Hosts. Fuer «gilt HEUTE eine
+    andere Fassung?» (Drift, Maske, Backtest-Hinweis) -- auch in einem Replay
+    mit gebundenem, frueherem Stichtag."""
     return date.fromisoformat(zurich_day(_utc_now_stamp()))
 
 
 def _utc_now_stamp() -> str:
     """UTC-Wanduhr im Vertragsformat (eine Stelle; Tests frieren sie hier ein)."""
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+class MandateFeeAgreementEndedNoDefault(HTTPException):
+    """PK-33d (A1197c P2-2): die Gebuehrenvereinbarung des Laufs ist abgelaufen,
+    keine Fassung gilt, und die Firmenvorgabe fehlt -- fail-closed (409) mit
+    Grund, nie «seither gilt die Firmenvorgabe»."""
+
+    def __init__(self, drift: Mapping[str, Any]) -> None:
+        super().__init__(status_code=409, detail={
+            "reason_code": FEE_AGREEMENT_NO_DEFAULT_REASON_CODE,
+            "message": fee_agreement_ended_no_default_message(drift)})
+
+
+def fee_drift_reference(origin: Any, record: Any, records: list[dict], drift: Mapping[str, Any] | None,
+                        policy_fee_model_json: Any) -> str:
+    """PK-33d (A1197c P2-1/P2-2): Verweistext der Fassung (Kostenausweis,
+    Backtest, STALE-Meldung -- eine Quelle). Gilt nach dem Ende keine Fassung
+    und fehlt die Firmenvorgabe -> ``MandateFeeAgreementEndedNoDefault``."""
+    if fee_agreement_ended_without_successor(drift) and not firm_default_fee_present(policy_fee_model_json):
+        raise MandateFeeAgreementEndedNoDefault(drift)
+    return fee_agreement_version_reference(origin, record, records=records, drift=drift)
 
 
 class MandateFeeAgreementIntegrityFailed(HTTPException):
@@ -2161,11 +2196,19 @@ def assert_mandate_fee_records_intact(db: Session, mandate_id: Any) -> list[dict
 
 def fee_agreement_drift_for(db: Session, mandate: Any, bound_record_id: Any, *,
                             records: list[dict] | None = None) -> str | None:
-    """PK-33b/c (A1197 F5, A1197b P2-3): gilt am Stichtag (``fee_agreement_today``)
+    """PK-33b/c (A1197 F5, A1197b P2-3): gilt HEUTE (``fee_agreement_wall_day``)
     eine ANDERE Fassung als die gebundene (``bound_record_id``; None = keine
-    Mandatsfassung, also Firmenvorgabe)? Grund (``fee_agreement=changed`` bzw.
-    ``=integrity_failed``), sonst None. Ohne erfasste Fassung keine weitere
-    Abfrage (Goldens bitgleich)."""
+    Mandatsfassung, also Firmenvorgabe)? Grund (``fee_agreement=changed``,
+    ``=ended`` bzw. ``=integrity_failed``), sonst None."""
+    state = fee_agreement_drift_state_for(db, mandate, bound_record_id, records=records)
+    return state["code"] if state else None
+
+
+def fee_agreement_drift_state_for(db: Session, mandate: Any, bound_record_id: Any, *,
+                                  records: list[dict] | None = None) -> dict | None:
+    """Wie ``fee_agreement_drift_for``, mit Fassungen und Grund
+    (``core.fee_agreement.fee_agreement_drift_state``). Ohne erfasste Fassung
+    keine weitere Abfrage (Goldens bitgleich)."""
     mandate_id = getattr(mandate, "id", None)
     if not mandate_id:
         return None
@@ -2173,7 +2216,7 @@ def fee_agreement_drift_for(db: Session, mandate: Any, bound_record_id: Any, *,
     if not records and not bound_record_id:
         return None
     vat_status = vat_status_and_rate(mandate_vat_setting(db, mandate))[0]
-    return fee_agreement_drift(records, bound_record_id, fee_agreement_today().isoformat(), vat_status)
+    return fee_agreement_drift_state(records, bound_record_id, fee_agreement_wall_day().isoformat(), vat_status)
 
 
 def strategy_basis_record_id(db: Session, basis: Any) -> str | None:
@@ -2191,21 +2234,45 @@ def strategy_basis_record_id(db: Session, basis: Any) -> str | None:
     return None
 
 
-def strategy_fee_agreement_stale(db: Session, mandate: Any, stored_constraints: Any):
-    """PK-33c (A1197b P1-1/P2-3): Pruefung der gespeicherten Strategie vor jeder
-    Ausgabe (Prognose, Anlagestrategie-/Beratungs-PDF, Depot-Check, Review,
-    Frische): beschaedigte Fassung -> 409; gilt heute eine andere Fassung als
-    die der Strategie -> Veraltet-Grund ``fee_agreement_version`` (der Aufrufer
-    wirft ``StaleAllocationInputError``), sonst None; dazu die gelesenen
-    Fassungen (eine Abfrage fuer die Herkunft danach)."""
+def strategy_fee_agreement_stale(db: Session, mandate: Any, stored_constraints: Any, policy: Any = None):
+    """PK-33c/d (A1197b P1-1/P2-3, A1197c P2-2): Pruefung der gespeicherten
+    Strategie vor jeder Ausgabe (Prognose, Anlagestrategie-/Beratungs-PDF,
+    Depot-Check, Review, Frische): beschaedigte Fassung -> 409; gilt heute nicht
+    mehr die Fassung der Strategie -> Veraltet-Grund ``fee_agreement_version``
+    mit dem Verweistext (andere Fassung bzw. abgelaufen, seither
+    Firmenvorgabe; ohne Firmenvorgabe der Grund «keine Firmenvorgabe»; der
+    Aufrufer wirft ``StaleAllocationInputError``), sonst None; dazu die
+    gelesenen Fassungen (eine Abfrage fuer die Herkunft danach)."""
     mandate_id = getattr(mandate, "id", None)
     records = mandate_fee_records_checked(db, mandate_id)
     basis = _stored_cost_basis(stored_constraints)
     # Nur eine Fassung DIESES Mandats bindet (ein Verweis auf einen fremden Lauf
     # oder Datensatz belegt keine Mandatsfassung: Firmenvorgabe, fee6b).
     bound = mandate_fee_record_in(records, strategy_basis_record_id(db, basis)) if records else None
-    drift = fee_agreement_drift_for(db, mandate, bound["id"] if bound else None, records=records)
-    return (fee_agreement_stale_message() if drift else None), records
+    drift = fee_agreement_drift_state_for(db, mandate, bound["id"] if bound else None, records=records)
+    if not drift:
+        return None, records
+    origin = mandate_agreement_origin(bound) if bound else None
+    try:
+        cause = fee_drift_reference(origin, bound, records, drift, getattr(policy, "fee_model_json", None))
+    except MandateFeeAgreementEndedNoDefault as exc:
+        cause = exc.detail["message"]
+    return fee_agreement_stale_message(cause), records
+
+
+def strategy_basis_with_reference(db: Session, mandate_id: Any, policy_id: Any, basis: Any,
+                                  records: list[dict] | None) -> dict:
+    """fee6b / PK-33d (A1197c P3-2): gespeicherte Kostenbasis mit belegter
+    Herkunft und -- bei einer Mandatsfassung -- dem Verweis auf sie
+    (``fee_agreement_reference``, derselbe Text wie Kostenausweis und
+    Backtest); das Anlagestrategie-PDF nennt damit die verwendete Fassung."""
+    origin = strategy_basis_origin_for(db, mandate_id, policy_id, basis, records)
+    out = with_strategy_basis_origin(basis, origin)
+    record = mandate_fee_record_in(records, strategy_basis_record_id(db, basis)) if records else None
+    reference = fee_agreement_version_reference(origin, record, records=records) if record else ""
+    if reference and out.get("status") == FORECAST_COST_NET:
+        out["fee_agreement_reference"] = reference
+    return out
 
 
 def mandate_forecast_cost_basis(db: Session, mandate: Any, policy: Any, as_of: Any, *,

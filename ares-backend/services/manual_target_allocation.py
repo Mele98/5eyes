@@ -48,7 +48,7 @@ from models.allocation import (
 )
 from models.mandates import Mandate
 from models.profiling import RiskAssessment
-from services.valuation_clock import valuation_date
+from services.valuation_clock import bound_valuation_date_or_none, valuation_date
 from services.reserve_funding_ledger_snapshot import (
     CONSTRAINTS_KEY as LEDGER_CONSTRAINTS_KEY,
     ledger_reference,
@@ -396,7 +396,7 @@ def build_manual_target_allocation(
         "risk_parameter_set": risk_parameter_set,
         # H-310c (6.5): Kostenbasis beim Speichern einfrieren (wie Generate);
         # der Reload rechnet mit ihr, nie mit der spaeteren Policy.
-        "mandate_cost_basis": mandate_forecast_cost_basis(db, mandate, policy, fee_agreement_today()),  # H-318c P2-6 / PK-33
+        "mandate_cost_basis": mandate_forecast_cost_basis(db, mandate, policy, fee_agreement_today(bound_valuation_date_or_none())),  # H-318c P2-6 / PK-33
         "manual_override": {
             "reason": reason,
             "house_matrix_profile": house_matrix.profile_name,
@@ -489,7 +489,7 @@ def build_manual_target_allocation(
         if key in anchors:
             effective_constraints[key] = anchors[key]
     # H-324 P1-1 (c): Staffel-Ersatzsatz auf dem Vermoegen des Ankers (wie Generate); ohne Staffel bitgleich.
-    effective_constraints["mandate_cost_basis"] = mandate_forecast_cost_basis(db, mandate, policy, fee_agreement_today(), basis_rappen=int(anchors["advisory_wealth_rappen"] or 0), basis_currency=mandate_reference_currency(mandate))  # PK-33
+    effective_constraints["mandate_cost_basis"] = mandate_forecast_cost_basis(db, mandate, policy, fee_agreement_today(bound_valuation_date_or_none()), basis_rappen=int(anchors["advisory_wealth_rappen"] or 0), basis_currency=mandate_reference_currency(mandate))  # PK-33
     candidate.effective_constraints_json = canonical_json(effective_constraints)
     for column, value in ledger_snapshot_columns(reserve_ledger, reserve_split).items():
         setattr(candidate, column, value)

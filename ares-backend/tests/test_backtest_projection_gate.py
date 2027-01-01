@@ -212,7 +212,10 @@ def test_backtest_pdf_stale_assessment_shows_recompute_hint(
     resp = auth_client.get(f"/mandates/{mid}/reports/backtest.pdf")
     assert resp.status_code == 200, resp.text
     text = _pdf_main_page_text(resp.content)
-    assert "Strategie neu berechnen" in text, text
+    # PK-33d (A1197c P2-1, Lehre H-355): das Kunden-PDF nennt den Grund, nie die
+    # Anweisung an den Berater («… neu berechnen» steht nur in App und Maske).
+    assert "Projektionen ausgeblendet" in text and "Risikoprofil" in text, text
+    assert "neu berechnen" not in " ".join(text.split()), text
     assert "SOLL-Strategie" not in text, text
 
 

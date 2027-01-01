@@ -33,6 +33,9 @@ describe('Kostenausweis: Spalte «Satz» und MWST', () => {
     expect(costRowRateBps(VAT, 0)).toBeNull();
     expect(costRowBasisText(VAT)).toBe('Dienstleistungskosten netto (exkl. MWST); 8.1 % auf die Gebühren');
     expect(costRowBasisText(FEE)).toBe('Beratungsvermögen');
+    // PK-33d (A1197c P3-8): nennt die Bezeichnung den Satz schon, steht er nicht nochmals in der Basis.
+    expect(costRowBasisText({ ...VAT, label: 'Mehrwertsteuer 8.1 % auf Dienstleistungskosten' })).toBe(
+      'Dienstleistungskosten netto (exkl. MWST)');
   });
 
   it('rendert die Zeile ohne «8.10 %» in der Spalte «Satz»', () => {

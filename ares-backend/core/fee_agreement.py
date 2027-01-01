@@ -883,7 +883,10 @@ def run_fee_origin_evidence(kind: str, source_id: Any, fee_model_json: Any, *, v
             return None
         body["mandate_id"] = str(mandate_id)
         body["record_sha256"] = str(record_sha256)
-    return json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    out = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    # PK-33d (A1197c P3-8): der Schreiber prueft woertlich mit der Leserregel --
+    # was der Leser nicht annaehme, wird nie geschrieben.
+    return out if run_fee_origin_evidence_ok(out, json.loads(out), sha) else None
 
 
 def run_fee_origin_evidence_ok(evidence_json: Any, ev: Any, sha: Any) -> bool:
@@ -1093,12 +1096,24 @@ def mandate_agreement_decision_sha256(fields: Mapping[str, Any]) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+# PK-33d (A1197c P3-5): der Leser vergleicht EXAKT wie die DB
+# (``lower(trim(x))`` in Modell-CHECK, Migration und SQLite-Trigger): ``trim``
+# ohne zweites Argument entfernt nur das Leerzeichen U+0020, ``lower`` in SQLite
+# nur A-Z. Ein Tab oder ein NBSP am Rand bleibt also Teil der Kennung -- auf
+# beiden Seiten gleich. (``trim(x, zeichen)`` waere in SQLite und PostgreSQL
+# verschieden zu schreiben; die Kennungen sind Benutzer-IDs des Systems.)
+# PostgreSQL ``lower`` ist strenger (auch Umlaute): der Leser ist dort nie
+# strenger als die DB, eine angenommene Zeile gilt nie als beschaedigt.
+def canonical_person_id(value: Any) -> str:
+    """Kennung wie die DB sie vergleicht: ``lower(trim(x))`` (nur U+0020, nur A-Z)."""
+    return "".join(chr(ord(ch) + 32) if "A" <= ch <= "Z" else ch for ch in str(value or "").strip(" "))
+
+
 def same_person_id(a: Any, b: Any) -> bool:
-    """PK-33c (A1197b P3-2): dieselbe Person ohne Unterscheidung der Gross- und
-    Kleinschreibung und ohne Rand-Leerzeichen (wie CHECK und Trigger in der DB:
-    ``lower(trim(decided_by)) <> lower(trim(created_by))``); fehlt eine Seite,
-    gilt es als dieselbe (fail-closed)."""
-    left, right = str(a or "").strip().lower(), str(b or "").strip().lower()
+    """PK-33c/d (A1197b P3-2, A1197c P3-5): dieselbe Person nach
+    ``canonical_person_id`` -- exakt wie CHECK und Trigger der DB; fehlt eine
+    Seite, gilt es als dieselbe (fail-closed)."""
+    left, right = canonical_person_id(a), canonical_person_id(b)
     return not left or not right or left == right
 
 
@@ -1242,20 +1257,77 @@ def mandate_agreements_blocked(records: Any) -> bool:
 
 FEE_AGREEMENT_DRIFT_INTEGRITY = "fee_agreement=integrity_failed"
 FEE_AGREEMENT_DRIFT_CHANGED = "fee_agreement=changed"
+# PK-33d (A1197c P2-2): die Fassung des Laufs gilt nicht mehr und KEINE andere
+# gilt (Ablauf ohne Nachfolgerin, MWST-Konflikt) -- es gilt die Firmenvorgabe.
+FEE_AGREEMENT_DRIFT_ENDED = "fee_agreement=ended"
+
+
+def fee_agreement_drift_state(records: Any, bound_record_id: Any, day: str,
+                              vat_status: Any) -> dict[str, Any] | None:
+    """PK-33b/d (A1197 F5, A1197c P2-2): gilt am Stichtag ``day`` eine ANDERE
+    Fassung als die des Laufs? None, wenn nicht; sonst ``{code, bound, current,
+    reason, ended_on}``:
+
+    * ``changed``: heute gilt eine Fassung (``current``), aber nicht die des
+      Laufs (Abloesung, neue Fassung auf einen Lauf mit Firmenvorgabe);
+    * ``ended``: die Fassung des Laufs gilt nicht mehr und keine andere --
+      ``reason`` wie ``select_active_mandate_agreement`` (``expired``: Ablauf
+      ohne Nachfolgerin, ``ended_on`` = letzter gueltiger Tag) bzw.
+      ``vat_treatment_conflict``;
+    * ``integrity_failed``: eine Fassung ist beschaedigt (Sperre).
+
+    ``bound`` ist die Fassung des Laufs aus ``records`` (None = Firmenvorgabe)."""
+    rows = [r for r in (records or ()) if isinstance(r, Mapping)]
+    record, reason = select_active_mandate_agreement(rows, day)
+    if reason == MANDATE_AGREEMENT_INTEGRITY_FAILED:
+        return {"code": FEE_AGREEMENT_DRIFT_INTEGRITY, "bound": None, "current": None, "reason": reason,
+                "ended_on": None}
+    if record is not None and mandate_agreement_vat_conflict(record, vat_status):
+        record, reason = None, MANDATE_AGREEMENT_VAT_CONFLICT
+    current = str(record["id"]) if record is not None else None
+    bound_id = str(bound_record_id) if bound_record_id else None
+    if current == bound_id:
+        return None
+    bound = next((r for r in rows if bound_id and str(r.get("id")) == bound_id), None)
+    if record is not None:
+        return {"code": FEE_AGREEMENT_DRIFT_CHANGED, "bound": bound, "current": record, "reason": "active",
+                "ended_on": None}
+    ended_on = None
+    if reason == MANDATE_AGREEMENT_EXPIRED:
+        ends = [str(r["valid_until"]) for r in rows if r.get("status") == MANDATE_AGREEMENT_APPROVED
+                and r.get("valid_until") and str(r["valid_until"]) < day]
+        ended_on = max(ends) if ends else None
+    return {"code": FEE_AGREEMENT_DRIFT_ENDED, "bound": bound, "current": None, "reason": reason,
+            "ended_on": ended_on}
+
+
+# PK-33d (A1197c P2-2): Firmenvorgabe einer Policy (Gebuehrenmodell), ohne Modell-Import.
+POLICY_FEE_MODEL_SQL = "SELECT fee_model_json FROM optimizer_policies WHERE id = :id"
+
+
+def fee_agreement_ended_without_successor(drift: Any) -> bool:
+    """PK-33d (A1197c P2-2): die Vereinbarung ist abgelaufen und keine Fassung
+    folgt (dann gilt die Firmenvorgabe; ohne sie 409)."""
+    return isinstance(drift, Mapping) and drift.get("code") == FEE_AGREEMENT_DRIFT_ENDED \
+        and bool(drift.get("ended_on"))
 
 
 def fee_agreement_drift(records: Any, bound_record_id: Any, day: str, vat_status: Any) -> str | None:
-    """PK-33b (A1197 F5): gilt am Stichtag ``day`` eine ANDERE Fassung als die
-    des Laufs (zeitgesteuerter Wechsel ohne DB-Mutation, Ablauf, Sperre)? Dann
-    der Grund, sonst None. Eine Fassung mit unpassender MWST gilt nicht."""
-    record, reason = select_active_mandate_agreement(records, day)
-    if reason == MANDATE_AGREEMENT_INTEGRITY_FAILED:
-        return FEE_AGREEMENT_DRIFT_INTEGRITY
-    if record is not None and mandate_agreement_vat_conflict(record, vat_status):
-        record = None
-    current = str(record["id"]) if record is not None else None
-    bound = str(bound_record_id) if bound_record_id else None
-    return None if current == bound else FEE_AGREEMENT_DRIFT_CHANGED
+    """PK-33b (A1197 F5): Grund der Abweichung (``fee_agreement_drift_state``)
+    als Code, sonst None. Eine Fassung mit unpassender MWST gilt nicht."""
+    state = fee_agreement_drift_state(records, bound_record_id, day, vat_status)
+    return state["code"] if state else None
+
+
+def firm_default_fee_present(fee_model_json: Any) -> bool:
+    """PK-33d (A1197c P2-2): gibt es eine Firmenvorgabe, die nach dem Ende der
+    Vereinbarung gilt? Die Gebuehren der Policy sind lesbar und vollstaendig
+    (``fee_agreement_gaps`` leer); sonst nicht (fail-closed mit Grund)."""
+    try:
+        agreement = parse_fee_model_json(fee_model_json, allow_legacy=True)
+    except FeeAgreementInvalid:
+        return False
+    return agreement is not None and not fee_agreement_gaps(agreement)
 
 
 def select_active_mandate_agreement(records: Any, day: str) -> tuple[dict[str, Any] | None, str]:
@@ -2206,8 +2278,10 @@ def policy_comparison(view_a: Mapping[str, Any], view_b: Mapping[str, Any]) -> d
 
 
 __all__ = [
-    "FEE_AGREEMENT_DRIFT_CHANGED", "FEE_AGREEMENT_DRIFT_INTEGRITY", "FEE_EVIDENCE_DOCUMENT_TYPES",
-    "fee_agreement_drift", "mandate_agreements_blocked", "read_mandate_fee_agreements", "with_client_evidence",
+    "FEE_AGREEMENT_DRIFT_CHANGED", "FEE_AGREEMENT_DRIFT_ENDED", "FEE_AGREEMENT_DRIFT_INTEGRITY",
+    "fee_agreement_ended_without_successor", "POLICY_FEE_MODEL_SQL",
+    "FEE_EVIDENCE_DOCUMENT_TYPES", "canonical_person_id", "fee_agreement_drift", "fee_agreement_drift_state",
+    "firm_default_fee_present", "mandate_agreements_blocked", "read_mandate_fee_agreements", "with_client_evidence",
     "FEE_AGREEMENT_CHANGED_TEXT",
     "fee_agreement_changed",
     "with_fee_parity",

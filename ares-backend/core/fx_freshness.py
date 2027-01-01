@@ -219,19 +219,28 @@ FRESHNESS_CAUSE_TEXTS = {
     "product_evidence": "Produktnachweis abgelaufen, widerrufen oder ersetzt",
     # PK-33: services.mandate_fee_agreements.approve_agreement
     "fee_agreement": "Gebührenvereinbarung des Mandats freigegeben – Kosten neu berechnen",
-    # PK-33c (A1197b P2-3): am Stichtag gilt eine andere Fassung als bei der Berechnung.
-    "fee_agreement_version": "Gebührenvereinbarung des Mandats gewechselt – Strategie neu berechnen",
+    # PK-33c/d (A1197b P2-3, A1197c P2-2): die Fassung der Berechnung gilt am
+    # Stichtag nicht mehr (Abloesung oder Ablauf; der konkrete Grund steht im
+    # ``cause_text`` der Meldung, dies ist nur der Rueckfall der Statusanzeige).
+    "fee_agreement_version": "Fassung der Gebührenvereinbarung der Berechnung gilt nicht mehr – Strategie neu berechnen",
 }
-FEE_AGREEMENT_STALE_MESSAGE = (
-    "Die gespeicherte Soll-Allokation ist veraltet: seit der Berechnung gilt eine andere Fassung der "
-    "Gebührenvereinbarung des Mandats. Bitte Strategie neu berechnen."
-)
+# PK-33d (A1197c P2-2): der Grund ist der Verweistext der Fassung (EINE Quelle
+# mit Kostenausweis und Backtest, ``core.customer_terms.
+# fee_agreement_version_reference``): «andere Fassung» nur, wenn eine gilt;
+# nach einem Ablauf ohne Nachfolgerin «seither gilt die Firmenvorgabe».
+FEE_AGREEMENT_STALE_MESSAGE = "Die gespeicherte Soll-Allokation ist veraltet. {cause}. Bitte Strategie neu berechnen."
+FEE_AGREEMENT_STALE_CAUSE = "Seit der Berechnung gilt eine andere Fassung der Gebührenvereinbarung des Mandats"
 
 
-def fee_agreement_stale_message() -> StaleAllocationReason:
-    """PK-33c (A1197b P2-3): Veraltung durch einen Fassungswechsel der
-    Gebuehrenvereinbarung (``core.fee_agreement.fee_agreement_drift``)."""
-    return _stale_reason(FEE_AGREEMENT_STALE_MESSAGE, "fee_agreement_version")
+def fee_agreement_stale_message(cause: str | None = None) -> StaleAllocationReason:
+    """PK-33c/d (A1197b P2-3, A1197c P2-2): Veraltung durch einen Fassungswechsel
+    oder das Ende der Gebuehrenvereinbarung (``core.fee_agreement.
+    fee_agreement_drift_state``); ``cause`` = Verweistext ohne Schlusspunkt.
+    ``cause_text`` traegt den Grund ohne Anweisung (Kundendokumente)."""
+    text = str(cause or FEE_AGREEMENT_STALE_CAUSE).strip().rstrip(".")
+    reason = _stale_reason(FEE_AGREEMENT_STALE_MESSAGE.format(cause=text), "fee_agreement_version")
+    reason.cause_text = text
+    return reason
 
 
 def freshness_cause(kind: str, currencies: Any = (), text: str | None = None) -> dict:
@@ -247,6 +256,7 @@ def freshness_cause(kind: str, currencies: Any = (), text: str | None = None) ->
 
 
 __all__ = [
+    "FEE_AGREEMENT_STALE_CAUSE",
     "FEE_AGREEMENT_STALE_MESSAGE",
     "FRESHNESS_CAUSE_TEXTS",
     "StaleAllocationReason",
