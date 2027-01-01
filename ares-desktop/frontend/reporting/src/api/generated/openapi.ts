@@ -11779,6 +11779,8 @@ export interface components {
             projected_value_rappen?: number | null;
             /** Rank */
             rank: number;
+            /** Shortfall Not Evaluated Reason */
+            shortfall_not_evaluated_reason?: string | null;
             /** Shortfall P25 Display Rappen */
             shortfall_p25_display_rappen?: number | null;
             /** Start Date */
