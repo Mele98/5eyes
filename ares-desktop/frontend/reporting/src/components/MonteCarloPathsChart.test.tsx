@@ -38,6 +38,16 @@ function makeMc(overrides: Partial<MonteCarloPaths> = {}): MonteCarloPaths {
   };
 }
 
+/** zielwk2 (CIO 7): die Spalte des Ziel-Markers liefert der Server
+ * (goal_classification.classify_goals: Jahr - Startjahr + 1, nur mit Betrag und
+ * im Horizont). Hier fuer die Test-Achse ab 2026 mit 11 Spalten als Payload. */
+function serverColumn(date: string | undefined, amount: number, len = 11): number | null {
+  const y = Number.parseInt(String(date ?? '').slice(0, 4), 10);
+  if (!Number.isFinite(y) || amount <= 0 || y < 2026) return null;
+  const t = y - 2026 + 1;
+  return t > len - 1 ? null : t;
+}
+
 function makeGoal(overrides: Partial<GoalEntry> = {}): GoalEntry {
   return {
     goal_id: overrides.goal_id ?? 'g1',
@@ -57,6 +67,8 @@ function makeGoal(overrides: Partial<GoalEntry> = {}): GoalEntry {
     status_label: overrides.status_label,
     status_tone: overrides.status_tone,
     status_color: overrides.status_color,
+    fan_t_index: 'fan_t_index' in overrides ? overrides.fan_t_index : serverColumn(
+      overrides.target_date ?? '2035-01-01', overrides.target_amount_rappen ?? 3_500_000_00),
   };
 }
 

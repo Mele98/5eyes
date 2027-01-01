@@ -654,6 +654,14 @@ def format_amount_minor(minor: Any, currency: str = "CHF", *, decimals: int = 0)
     return format_stored_amount(minor, unit, decimals)
 
 
+def goal_value_formatters(currency: str) -> tuple:
+    """zielwk2 (CIO 3/7/8): die Formate des Zielwerts in allen Kanaelen --
+    (Betrag ``CHF 180'000``, Zielrendite ``4.50 %``) fuer
+    ``core.customer_terms.goal_value_display``."""
+    unit = str(currency or "CHF").upper().strip() or "CHF"
+    return (lambda minor: format_amount_minor(minor, unit)), (lambda bps: format_bps_as_pct(bps, decimals=2))
+
+
 def format_minor_number(minor: Any, *, exponent: int = 2, decimals: int = 0) -> str:
     """Minor-Units -> Zahl ohne Waehrung (``1234550 -> 12'346``), Half-up."""
     d = to_decimal(minor)
@@ -686,7 +694,7 @@ __all__ = [
     "CANONICAL_ASSET_CLASS_ORDER", "CURRENCY_EXPONENTS", "GOLDEN_FILENAME", "NO_VALUE",
     "ROUNDING_POLICY_VERSION", "STORAGE_EXPONENT", "allocation_pct_texts", "display_decimals", "format_stored_amount", "apportion_bucket_bps",
     "apportion_percent_bps", "apportion_sub_bps", "apportion_units", "asset_class_key", "currency_exponent",
-    "format_amount_minor", "format_apportioned_percent_bps", "format_bps_as_pct",
+    "format_amount_minor", "format_apportioned_percent_bps", "format_bps_as_pct", "goal_value_formatters",
     "format_bps_signed_pct", "format_compact_amount", "format_decimal", "format_minor_number",
     "format_money_compact_minor", "format_money_minor", "format_number", "format_pct_value",
     "format_bps_as_probability", "format_percent", "format_percent_bps", "format_pp_bps", "format_pp_difference_bps", "format_probability_pct", "format_signed_money_minor",

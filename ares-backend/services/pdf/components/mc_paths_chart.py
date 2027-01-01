@@ -53,6 +53,7 @@ from core.customer_terms import (  # H-338 N1 / C-H340-01
     FAN_LEGEND_ABOVE_SCALE_LABELLED_TEXT,
 )
 from core.goal_metric_contract import goal_status_fields
+from core.goal_fan_marks import goal_span_indices, goal_span_marks, payment_span_years
 from services.pdf.components.goal_classification import classify_goals
 from services.pdf.components.swiss_numbers import format_chf_rappen
 
@@ -597,33 +598,9 @@ def segments_cross(a, b) -> bool:
     return d1 * d2 < 0 and d3 * d4 < 0
 
 
-def _span_years(goal: Any) -> list[int] | None:
-    """P3-3: erstes und letztes Zahlungsjahr eines Zahlungsstroms (Server-Feld
-    ``payment_span_years``), sonst None."""
-    span = goal.get("payment_span_years") if isinstance(goal, dict) else None
-    if not isinstance(span, (list, tuple)) or len(span) != 2:
-        return None
-    if any(isinstance(v, bool) or not isinstance(v, int) for v in span) or span[0] > span[1]:
-        return None
-    return [int(span[0]), int(span[1])]
-
-
-def goal_span_indices(goal: Any, time_axis) -> tuple[int, int] | None:
-    """Spalten der ersten und letzten Zahlung (Spalte t = Ende Kalenderjahr
-    Start-Jahr + t - 1, wie ``classify_goals``), auf den Horizont begrenzt;
-    None ausserhalb des Horizonts."""
-    span = _span_years(goal)
-    axis = list(time_axis or [])
-    if span is None or len(axis) < 2:
-        return None
-    try:
-        start = int(str(axis[0])[:4])
-    except ValueError:
-        return None
-    first, last = span[0] - start + 1, span[1] - start + 1
-    if last < 1 or first > len(axis) - 1:
-        return None
-    return max(1, first), min(len(axis) - 1, last)
+# zielwk2 (CIO 7): Zeitmarke eines Zahlungsstroms aus core.goal_fan_marks (eine
+# Regel fuer Bericht-PDF und Reporting-App).
+_span_years = payment_span_years
 
 
 def _goal_rows(classifications, goal_by_id, max_value: float, currency, *, time_axis=None) -> list[dict]:
@@ -664,14 +641,10 @@ def _goal_rows(classifications, goal_by_id, max_value: float, currency, *, time_
     order = sorted(range(len(rows)), key=lambda k: ((rows[k].get("span") or (rows[k]["t_index"],))[0], rows[k]["target"], k))
     for number, k in enumerate(order, start=1):
         rows[k]["number"] = number
-    placed: list[tuple[int, int, int]] = []
-    for k in order:
-        span = rows[k].get("span")
-        if span is None:
-            continue
-        busy = {lane for first, last, lane in placed if first <= span[1] and span[0] <= last}
-        rows[k]["lane"] = next(lane for lane in range(len(placed) + 1) if lane not in busy)
-        placed.append((span[0], span[1], rows[k]["lane"]))
+    marks = goal_span_marks([row["goal"] for row in rows if row.get("span") is not None], time_axis)
+    for row in rows:
+        if row.get("span") is not None:
+            row["lane"] = marks[str(row["goal"].get("goal_id") or "")]["lane"]
     return rows
 
 

@@ -50,6 +50,7 @@ from services.allocation_publication_gate import (
     customer_document_watermark,
 )
 from core.customer_terms import (
+    goal_value_display,  # zielwk2 (CIO 3/8)
     BACKTEST_WINDOW_NOT_ALLOWED_TEXT,
     DEPLETION_WITH_RESERVE_SUFFIX,
     READONLY_VIEW_MODE,
@@ -138,7 +139,7 @@ from services.recommendation_release_gate import (
     load_tenant_legal_profile,
     mandate_tenant_id,
 )
-from core.presentation_rounding import format_amount_minor, format_bps_as_pct, presentation_amounts
+from core.presentation_rounding import format_amount_minor, format_bps_as_pct, goal_value_formatters, presentation_amounts
 from services.recommendation_run_resolver import (
     NO_CURRENT_RECOMMENDATION_MARKER,
     resolve_current_recommendation_run,
@@ -1225,6 +1226,7 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
                 "period_label": period,
                 "amount_rappen": target_amt or target_wealth,
                 "target_pct": target_pct,
+                "target_return_bps": getattr(g, "target_return_bps", None),  # zielwk2 (CIO 3)
             })
     except Exception as exc:
         logger.warning(
@@ -1399,10 +1401,17 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
         if shortfall_entries:
             m3_rows = {str(r.get("goal_id")): r for r in goal_achievability
                        if r.get("evaluation_scope") == "priority_funded"}
+            amount, percent = goal_value_formatters(str(getattr(mandate, "base_currency", None) or "CHF"))
             goal_shortfall = [{
                 "goal_id": item["goal_id"], "rank": item["rank"], "label": item["name"],
                 **goal_status_fields(m3_rows.get(item["goal_id"], {})),
+                # zielwk2 (CIO 5): Haertegrad und Zielniveau fuer die Statuslegende.
+                "hardness": m3_rows.get(item["goal_id"], {}).get("hardness"),
+                "tau": m3_rows.get(item["goal_id"], {}).get("tau"),
                 "goal_shortfall": shortfall_entries.get(item["goal_id"]),
+                # zielwk2 (CIO 3/8): Zielwert-Text wie Bericht und App.
+                **goal_value_display(shortfall_entries.get(item["goal_id"]), amount=amount, percent=percent,
+                                     return_bps=item.get("target_return_bps")),
             } for item in goals_list if item.get("goal_id")]
 
     return AnlagestrategieData(

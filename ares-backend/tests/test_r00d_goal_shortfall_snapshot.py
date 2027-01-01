@@ -547,7 +547,7 @@ def test_goal_table_numbers_use_tabular_figures_of_the_text_font_not_monospace()
     names = editorial_font_names()
     _table, cells, _widths = _goals_table_cells()
     for row in cells[1:]:
-        for col in (2, 3, 5, 6):
+        for col in (1, 2, 4, 5):  # zielwk2: Typ/Hartheit in der Ziel-Zelle
             assert row[col].style.fontName == names.sans_tabular, (col, row[col].style.fontName)
             assert row[col].style.fontName != names.mono
             assert row[col].style.alignment == 2  # rechtsbuendig
@@ -572,10 +572,11 @@ def test_tabular_digits_are_the_fonts_own_tnum_glyphs():
 
 def test_goal_table_dates_are_swiss_format():
     _table, cells, _widths = _goals_table_cells()
-    assert [_cell_text(row[2]) for row in cells[1:]] == ["31.12.2036", "15.12.2056", "01.06.2029"]
-    # Typ ohne technischen Unterstrich, Hartheit als zweite Zeile derselben Zelle
-    assert [[_cell_text(p) for p in row[1]] for row in cells[1:]] == [
-        ["Vermögensziel", "Opportunistisch"], ["Pensionsausgabe", "hart"], ["Einmalige Ausgabe", "primär"]]
+    assert [_cell_text(row[1]) for row in cells[1:]] == ["31.12.2036", "15.12.2056", "01.06.2029"]
+    # Typ ohne technischen Unterstrich; zielwk2 (CIO 8): Typ · Hartheit als
+    # zweite Zeile der Ziel-Zelle (keine eigene Spalte mehr)
+    assert [[_cell_text(p) for p in row[0]][1] for row in cells[1:]] == [
+        "Vermögensziel · Opportunistisch", "Pensionsausgabe · hart", "Einmalige Ausgabe · primär"]
 
 
 def test_goal_table_never_breaks_inside_a_word():
@@ -595,10 +596,10 @@ def test_goal_table_never_breaks_inside_a_word():
                     for token in " ".join(tokens).split(" "):
                         assert not token or token in words, (r, c, token, words)
                 checked += 1
-    assert checked == 7 + 3 * 7  # Kopf + je Zeile 5 Absaetze, Typ/Hartheit 2
+    assert checked == 6 + 3 * 6  # Kopf 6; je Zeile Ziel-Zelle 2 Absaetze (Label, Typ · Hartheit) + 4
     # Betrag und Prozent stehen auf einer Zeile
     for row in cells[1:]:
-        for c in (3, 5, 6):
+        for c in (2, 4, 5):
             if not any(ch.isdigit() for ch in _cell_text(row[c])):
                 continue
             row[c].wrap(widths[c] - 8, 10_000)

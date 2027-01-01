@@ -230,6 +230,21 @@ def _status_words_after_label(text: str, label: str, labels: set[str]) -> list[s
     (CVE-2026-150312) fuegt Zellen einer Tabellenzeile zu einer Textzeile zusammen
     («Pension Cashflow-Strom hart 100 % erreichbar»). Beide Formen werden gelesen."""
     lines = [line.strip() for line in text.splitlines()]
+    # zielwk2 (CIO 8): ein Ziel-Label, das die Zelle umbricht («Eigenheim» /
+    # «Anzahlung»), wird wieder zu einer Zeile zusammengesetzt.
+    merged: list[str] = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        while i + 1 < len(lines) and any(
+                lab.startswith(line + " ") and (lab == f"{line} {lines[i + 1]}" or lab.startswith(f"{line} {lines[i + 1]} ")
+                                                or f"{line} {lines[i + 1]}".startswith(lab + " "))
+                for lab in labels):
+            i += 1
+            line = f"{line} {lines[i]}"
+        merged.append(line)
+        i += 1
+    lines = merged
 
     def owner(line: str) -> str | None:
         return max((lab for lab in labels if line == lab or line.startswith(lab + " ")), key=len, default=None)
@@ -267,6 +282,8 @@ def test_pdf_status_reader_distinguishes_erreichbar_from_nicht_erreichbar():
     assert _status_words_after_label("Pension Cashflow-Strom hart 100 % nicht erreichbar\nHaus Ziel 90 % erreichbar",
                                      "Haus", labels) == ["erreichbar"]
     assert _status_words_after_label("Haus Anzahlung Ziel 90 % knapp", "Haus", {"Haus", "Haus Anzahlung"}) == []
+    # umbrochenes Label (zielwk2): «Haus» / «Anzahlung» ist dieselbe Zeile
+    assert _status_words_after_label("Haus\nAnzahlung\nZiel\nknapp", "Haus Anzahlung", {"Haus Anzahlung"}) == ["knapp"]
 
 
 def test_app_report_and_strategy_pdf_show_the_same_status_per_goal(session_factory):

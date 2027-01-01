@@ -11351,7 +11351,7 @@ function renderStrategySummary(){
   if(goals){
     goals.innerHTML=(allocation.goal_analysis||[]).slice(0,3).map(function(goal){
       var color=goalStatusView(goal).tone;
-      return '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:6px 8px;background:var(--bg);border-radius:var(--r);border:1px solid var(--b1)"><div><div><span style="font-size:12px;font-weight:600;color:var(--n5);margin-right:6px">RANG '+escapeHtml(goal.rank)+'</span><span style="font-size:12px;color:var(--n8)">'+escapeHtml(goal.label||'Ziel')+'</span></div>'+goalEvaluationNoteHtml(goal,true)+'</div><span style="font-size:12px;color:'+color+';font-weight:500">'+formatRappen(goal.target_amount_rappen||0,mandateCurrency())+'</span></div>';
+      return '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:6px 8px;background:var(--bg);border-radius:var(--r);border:1px solid var(--b1)"><div><div><span style="font-size:12px;font-weight:600;color:var(--n5);margin-right:6px">RANG '+escapeHtml(goal.rank)+'</span><span style="font-size:12px;color:var(--n8)">'+escapeHtml(goal.label||'Ziel')+'</span></div>'+goalEvaluationNoteHtml(goal,true)+'</div><span style="font-size:12px;color:'+color+';font-weight:500">'+escapeHtml(goal.target_value_text||'\u2014')+'</span></div>'; // zielwk2 (CIO 7): Zielwert-Text vom Server
     }).join('');
   }
 }
@@ -15085,12 +15085,12 @@ function renderReviewGoalAchievability(result){
     var legacy=goalAchievabilityIsLegacy(row);
     var badge=legacy?{icon:'○',color:'var(--n4)',label:'Altbewertung',tag:'tn'}:goalStatusView(row);
     return '<div class="rv-goal-list-item" data-scope="'+escapeHtml(legacy?'legacy_aggregate_unknown':'priority_funded')+'">'
-      +'<div style="color:'+badge.color+';font-size:15px;line-height:1" title="'+escapeHtml(legacy?'Altbewertung ohne Ampel':GOAL_AMPEL_LEGEND_TEXT)+'">'+badge.icon+'</div>'
+      +'<div style="color:'+badge.color+';font-size:15px;line-height:1" title="'+escapeHtml(legacy?'Altbewertung ohne Ampel':String(row.status_legend||''))+'">'+badge.icon+'</div>'
       +'<div><div class="rv-goal-list-label">'+escapeHtml(goalAchievabilityLabel(row))+'</div><div class="rv-goal-list-meta">'+escapeHtml(hardnessDisplay(row.hardness))+(legacy?'':' \u00b7 '+escapeHtml(PRIORITY_FUNDED_LABEL))+'</div></div>'
       +'<div style="font-family:var(--f-d);font-size:13px;color:var(--n8);text-align:right" title="'+escapeHtml(GOAL_SUCCESS_PROBABILITY_TOOLTIP)+'">'+escapeHtml(fmtProbPct(prob*100))+'</div>'
-      +'<span class="tag '+badge.tag+'" title="'+escapeHtml(legacy?'Altbewertung':GOAL_STRATEGY_LEVEL_TOOLTIP)+'">'+escapeHtml(badge.label)+'</span>'
+      +'<span class="tag '+badge.tag+'" title="'+escapeHtml(legacy?'Altbewertung':String(row.status_legend||''))+'">'+escapeHtml(badge.label)+'</span>'
       +'</div>';
-  }).join('')+goalAmpelLegendHtml();
+  }).join('')+goalAmpelLegendHtml(rows);
 }
 function renderReviewDetailsAccordion(result){
   var body=document.getElementById('rv-details-body');
@@ -15133,21 +15133,24 @@ function renderReviewCockpit(state){
   var iconEl=document.getElementById('rv-main-goal-prob-icon');
   var statusEl=document.getElementById('rv-main-goal-status');
   var metaEl=document.getElementById('rv-main-goal-meta');
+  var legendEl=document.getElementById('rv-main-goal-legend'); // zielwk2 (CIO 5): Legende vom Server
   if(main){
     var prob=main.probability==null?null:Number(main.probability||0);
     var mainLegacy=prob!=null&&goalAchievabilityIsLegacy(main);
     var badge=prob==null?{icon:'○',color:'var(--n4)',label:'ausstehend',tag:'tn'}:(mainLegacy?{icon:'○',color:'var(--n4)',label:'Altbewertung',tag:'tn'}:goalStatusView(main));
     if(labelEl)labelEl.textContent=goalAchievabilityLabel(main);
     if(probEl){probEl.textContent=prob==null?'—':fmtProbPct(prob*100);probEl.title=GOAL_SUCCESS_PROBABILITY_TOOLTIP;}
-    if(iconEl){iconEl.textContent=badge.icon;iconEl.style.color=badge.color;iconEl.title=GOAL_AMPEL_LEGEND_TEXT;}
-    if(statusEl){statusEl.className='tag '+badge.tag;statusEl.textContent=badge.label;statusEl.title=GOAL_AMPEL_LEGEND_TEXT;}
+    if(iconEl){iconEl.textContent=badge.icon;iconEl.style.color=badge.color;iconEl.title=String(main.status_legend||'');}
+    if(statusEl){statusEl.className='tag '+badge.tag;statusEl.textContent=badge.label;statusEl.title=String(main.status_legend||'');}
     if(metaEl)metaEl.textContent=hardnessDisplay(main.hardness)+' · '+(mainLegacy?'Altbewertung ohne Priorit\u00e4tszuordnung \u2013 Strategie neu berechnen':(PRIORITY_FUNDED_LABEL+(main.tau!=null?(' · Zielniveau '+AresRounding.formatPercent(Number(main.tau||0)*100,0,{typography:'screen'})):'')));
+    if(legendEl)legendEl.textContent=mainLegacy?'':String(main.status_legend||'');
   }else{
     if(labelEl)labelEl.textContent='Noch kein Ziel bewertet';
     if(probEl)probEl.textContent='—';
     if(iconEl){iconEl.textContent='○';iconEl.style.color='var(--n4)';}
     if(statusEl){statusEl.className='tag tn';statusEl.textContent='ausstehend';}
     if(metaEl)metaEl.textContent='Strategie berechnen, um die Zielwahrscheinlichkeit zu sehen.';
+    if(legendEl)legendEl.textContent='';
   }
   var factor=allocationMetaValue(result,'limiting_factor')||'';
   var factorMeta=limitingFactorMeta(factor);

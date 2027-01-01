@@ -95,7 +95,9 @@ def test_success_probability_is_the_single_defined_primary_measure():
     ) in html
     # P5c / N-930-01: keine Ampel 70/45 mehr; die Legende beschreibt den M-3-Status.
     assert "45\\u201369 % knapp" not in html
-    assert "var GOAL_AMPEL_LEGEND_TEXT='Status: Einstufung der Zielkennzahl" in html
+    # zielwk2 (CIO 5): die Legende (Zielniveau je Haertegrad) kommt vom Server.
+    assert "70 % gut" not in html and "GOAL_AMPEL_LEGEND_TEXT" not in html
+    assert "function goalStatusLegendText(rows)" in html and "status_legend" in html
     soll_ist = _function_source(html, "renderGoalAchievementSollIst")
     assert "Erfolgs-Wkt. SOLL" in soll_ist
     assert "path_success_rate_pct" in soll_ist
@@ -104,11 +106,11 @@ def test_success_probability_is_the_single_defined_primary_measure():
     assert "Erreichungsgrad (Median)" in soll_ist
     assert "(P25)" in soll_ist
     assert "Erreichungsgrad im ung" not in soll_ist
-    assert "goalAmpelLegendHtml()" in soll_ist
+    assert "goalAmpelLegendHtml(soll)" in soll_ist  # zielwk2: Legende aus den Zeilen (Server)
     assert "goalStatusView(g).tone" in soll_ist  # SOLL-Farbe nur aus M-3
     mc_goals = _function_source(html, "buildMonteCarloGoalsHtml")
     assert "success>=70" not in mc_goals  # Simulation ohne eigene Ampel
-    assert "goalAmpelLegendHtml()" not in mc_goals
+    assert "goalAmpelLegendHtml(" not in mc_goals
 
 
 def test_technical_details_are_collapsed_and_hidden_in_consulting():
@@ -148,8 +150,9 @@ def test_review_cockpit_status_comes_only_from_m3():
     assert "function goalAchievabilityStatusLabel(" not in html
     assert "function goalSuccessAmpel(" not in html
     review = _function_source(html, "renderReviewGoalAchievability")
-    assert "goalAmpelLegendHtml()" in review
-    assert "GOAL_STRATEGY_LEVEL_TOOLTIP" in review
+    assert "goalAmpelLegendHtml(rows)" in review
+    # zielwk2 (CIO 5): Statusschwelle nur aus der Payload (status_legend), kein
+    # zweiter Tooltip-Text im Frontend.
+    assert "GOAL_STRATEGY_LEVEL_TOOLTIP" not in html and "row.status_legend" in review
     assert "goalStatusView(row)" in review
-    assert "var GOAL_STRATEGY_LEVEL_TOOLTIP='Zielniveau der Strategie:" in html
     assert 'class="goal-ampel-legend"' in html

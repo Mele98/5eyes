@@ -447,10 +447,15 @@ export interface GoalEntry {
   /** Offen-P2-1: Zielwert in heutiger Kaufkraft / bei Faelligkeit (Snapshot). */
   target_today_rappen?: number | null;
   target_due_rappen?: number | null;
-  target_value_today_label?: string;
-  target_value_due_label?: string;
+  /** zielwk2 (CIO 3/7/8): fertiger Zielwert-Text vom Server
+   * (services/goal_value_display), z. B. «CHF 180'000 heute · CHF 196'820 fällig». */
+  target_value_text?: string;
   /** P3-3: Zahlungsstrom = Zeitmarke [erstes, letztes Zahlungsjahr], sonst null. */
   payment_span_years?: [number, number] | null;
+  /** zielwk2 (CIO 7): Spalten und Bahn der Zeitmarke im Faecher (Server). */
+  payment_span_mark?: { first: number; last: number; lane: number } | null;
+  /** zielwk2 (CIO 7): Spalte des Ziel-Markers im Faecher (Server), null ausserhalb. */
+  fan_t_index?: number | null;
   target_date: string;
   hardness: GoalHardness;
   /** Wahrscheinlichkeit in bps (8500 = 85%) */
@@ -647,6 +652,8 @@ export interface GoalBasedInvestingData {
   staleness_hinweis?: string | null;
   /** R-00d: Definition, Währung, Stand und Bezugsgrösse des Fehlbetrags. */
   shortfall_note?: string | null;
+  /** zielwk2 (CIO 5): Statusschwelle (Zielniveau je Härtegrad) vom Server. */
+  status_legend?: string | null;
 }
 
 // ---------------------------------------------------------------------------

@@ -205,7 +205,7 @@ function renderGoalAchievementSollIst(result){
     +'<th style="text-align:right;padding:5px 8px;font-size:12px;text-transform:uppercase;color:var(--n4)" title="Erreichungsgrad im mittleren Szenario (Median), SOLL / IST">Erreichungsgrad (Median) S/I</th>'
     +'<th style="text-align:right;padding:5px 8px;font-size:12px;text-transform:uppercase;color:var(--n4)" title="Fehlbetrag im ung\u00fcnstigen Szenario (P25), SOLL / IST">Fehlbetrag ung\u00fcnstig (P25) S/I</th></tr>'
     +'</thead><tbody style="font-family:var(--f-d)">'+rows+'</tbody></table>'
-    +'<div style="padding:4px 8px 6px">'+goalAmpelLegendHtml()+'</div>'
+    +'<div style="padding:4px 8px 6px">'+goalAmpelLegendHtml(soll)+'</div>'
     +'<div data-fee-scope="1" style="padding:0 8px 6px;font-size:12px;color:var(--n5)">'+escapeHtml(forecastFeeScopeNote(result))+'</div></div>';
 }
 

@@ -3176,7 +3176,13 @@ function buildMonteCarloGoalsHtml(mc){
 }
 // UX-1 (Befund 8): einheitliche Begriffe/Ampel-Legende fuer alle 70/45-Anzeigen.
 var GOAL_SUCCESS_PROBABILITY_TOOLTIP='Anteil der simulierten Verl\u00e4ufe, in denen das Ziel vollst\u00e4ndig erreicht wird';
-var GOAL_AMPEL_LEGEND_TEXT='Status: Einstufung der Zielkennzahl (Untergrenze gegen\u00fcber Zielniveau)';
+// zielwk2 (CIO 5): die Statuslegende (Zielniveau je H\u00e4rtegrad) kommt vom Server
+// (status_legend, services/goal_value_display) -- keine Schwelle im Frontend.
+function goalStatusLegendText(rows){
+  var list=Array.isArray(rows)?rows:[];
+  for(var i=0;i<list.length;i++){if(list[i]&&list[i].status_legend)return String(list[i].status_legend);}
+  return '';
+}
 // GOAL-STATUS-BY-SUCCESS-001 (#667): EINE Quelle -- Optimizer-Erfolgs-Wkt. (wie Bericht),
 // sonst Simulation mit Hinweis "Schaetzung aus Simulation". Ampel 70/45, nie Mischwert.
 var GOAL_SUCCESS_ESTIMATE_HINT='Sch\u00e4tzung aus Simulation';
@@ -3233,8 +3239,9 @@ function goalSuccessFromCurrentAllocation(goalId){
   }
   return null;
 }
-function goalAmpelLegendHtml(){
-  return '<div class="goal-ampel-legend" style="font-size:12px;color:var(--n5);padding:2px 2px 0">'+escapeHtml(GOAL_AMPEL_LEGEND_TEXT)+'</div>';
+function goalAmpelLegendHtml(rows){
+  var text=goalStatusLegendText(rows);
+  return text?'<div class="goal-ampel-legend" style="font-size:12px;color:var(--n5);padding:2px 2px 0">'+escapeHtml(text)+'</div>':'';
 }
 function allocationMessages(result){
   return result&&Array.isArray(result.messages)?result.messages:[];
@@ -3327,7 +3334,6 @@ function hardnessDisplay(value){
   return 'Prim\u00e4r';
 }
 // P5c / N-930-01: Zielstatus nur aus M-3 (goalStatusView).
-var GOAL_STRATEGY_LEVEL_TOOLTIP='Zielniveau der Strategie: Einstufung des Optimierers gegen\u00fcber dem f\u00fcr dieses Ziel verlangten Sicherheitsniveau \u2013 nicht die Ampel';
 function limitingFactorMeta(factor){
   var map={
     risikoprofil:{label:'Risikoprofil limitiert',tone:'danger'},
@@ -4399,7 +4405,7 @@ function buildAnlagestrategieDocHtml(allocation,risk,persona,mandateData,recomme
       +'</tr></thead>'
       +'<tbody>'+goalRows+'</tbody>'
       +'</table>'
-      +'<div style="font-size:12px;color:#64748b;margin-top:6px">Erfolgs-Wkt.: '+escapeHtml(GOAL_SUCCESS_PROBABILITY_TOOLTIP)+'. '+escapeHtml(GOAL_AMPEL_LEGEND_TEXT)+'</div>'
+      +'<div style="font-size:12px;color:#64748b;margin-top:6px">Erfolgs-Wkt.: '+escapeHtml(GOAL_SUCCESS_PROBABILITY_TOOLTIP)+'.'+(goalStatusLegendText(scoredGoals)?' '+escapeHtml(goalStatusLegendText(scoredGoals)):'')+'</div>'
       +'</div>';
   }
   // Signature block

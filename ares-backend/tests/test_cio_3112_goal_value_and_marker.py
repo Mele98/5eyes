@@ -25,6 +25,8 @@ from core.customer_terms import (  # noqa: E402
     GOAL_VALUE_COLUMN_NOTE,
     GOAL_VALUE_DUE_LABEL,
     GOAL_VALUE_TODAY_LABEL,
+    goal_date_text,
+    goal_value_parts,
     goal_value_text,
 )
 from core.goal_metric_contract import build_goal_shortfall_snapshot, goal_shortfall_entries, goal_shortfall_note  # noqa: E402
@@ -47,10 +49,23 @@ def _one_time(year0: int, *, amount=300_000_00, value_mode="nominal", rank=1, go
 # ── P2-1: beide Werte, eine Wertbasis je Spalte ─────────────────────────────
 
 def test_goal_value_text_format_is_fixed():
-    assert goal_value_text("CHF 180'000", "CHF 196'820") == "CHF 180'000 heutige Kaufkraft (CHF 196'820 bei Fälligkeit)"
-    assert goal_value_text(None, "CHF 5") == f"CHF 5 {GOAL_VALUE_DUE_LABEL}"
-    assert goal_value_text("CHF 5", None) == f"CHF 5 {GOAL_VALUE_TODAY_LABEL}"
-    assert goal_value_text(None, None) == "—"
+    """zielwk2 (CIO 8): hoechstens zwei Teile, «heute · fällig»; Strom mit
+    «Jahresbetrag» und dem Jahr der ersten Zahlung; Renditeziel «4.50 % p.a.»."""
+    assert goal_value_text(goal_value_parts("CHF 180'000", "CHF 196'820")) == "CHF 180'000 heute · CHF 196'820 fällig"
+    assert goal_value_parts("CHF 180'000", "CHF 196'820") == ["CHF 180'000 heute ·", "CHF 196'820 fällig"]
+    assert goal_value_parts(None, "CHF 5") == [f"CHF 5 {GOAL_VALUE_DUE_LABEL}"]
+    assert goal_value_parts("CHF 5", None) == [f"CHF 5 {GOAL_VALUE_TODAY_LABEL}"]
+    assert goal_value_parts("CHF 180'000", "CHF 196'820", payment_span=[2033, 2042]) == [
+        "Jahresbetrag CHF 180'000", "heute · CHF 196'820 fällig"]
+    assert goal_value_parts(None, "CHF 5", payment_span=[2033, 2042]) == ["Jahresbetrag CHF 5 fällig"]
+    assert goal_value_parts(None, None, return_text="4.50 %") == ["4.50 % p.a."]
+    assert goal_value_parts("CHF 1", None, return_text="4.50 %") == ["CHF 1 heute"]  # Betrag vor Rendite
+    assert goal_value_parts(None, None, fallback_text="CHF 60'000 real") == ["CHF 60'000 real"]
+    assert goal_value_text(goal_value_parts(None, None)) == "—"
+    assert goal_date_text("31.12.2042", [2033, 2042]) == "2033–2042"
+    assert goal_date_text("31.12.2033", [2033, 2033]) == "2033"
+    assert goal_date_text("30.09.2028", None) == "30.09.2028"
+    assert goal_date_text(None, [2042, 2033]) == "—"  # ungueltige Spanne
     assert "ß" not in GOAL_VALUE_COLUMN_NOTE + GOAL_VALUE_TODAY_LABEL + GOAL_VALUE_DUE_LABEL
 
 
@@ -71,8 +86,8 @@ def test_one_time_goal_carries_today_and_due_value(stichtag, value_mode):
     else:
         assert row["target_due_rappen"] == 300_000_00
         assert row["target_today_rappen"] == round(Fraction(300_000_00) / factor)
-    assert row["target_value_today_label"] == GOAL_VALUE_TODAY_LABEL
-    assert row["target_value_due_label"] == GOAL_VALUE_DUE_LABEL
+    # zielwk2 (CIO 7): keine Bezeichnungsfelder mehr; den Text bildet der Server.
+    assert "target_value_today_label" not in row and "target_value_due_label" not in row
     # Geteiltes Feld unveraendert: target_amount_rappen bleibt der gerechnete Wert.
     assert row["target_amount_rappen"] == row["target_due_rappen"]
 
@@ -110,7 +125,9 @@ def test_report_pdf_cell_shows_both_values():
 
     text = _goal_target_cell({"target_amount_rappen": 196_820_00, "target_today_rappen": 180_000_00,
                               "target_due_rappen": 196_820_00}, "CHF")
-    assert text.replace("\u00a0", " ") == "CHF 180'000 heutige Kaufkraft (CHF 196'820 bei Fälligkeit)"
+    assert text.replace("\u00a0", " ") == "CHF 180'000 heute · CHF 196'820 fällig"
+    # je Teil unbrechbar, umbrechen nur nach « · » (hoechstens zwei Zeilen)
+    assert text.split(" ") == ["CHF\u00a0180'000\u00a0heute\u00a0·", "CHF\u00a0196'820\u00a0fällig"]
 
 
 def test_strategy_table_gets_target_column_and_note_matches_columns():
@@ -121,14 +138,21 @@ def test_strategy_table_gets_target_column_and_note_matches_columns():
     entry = {"goal_id": "g", "evaluation_status": "evaluated", "shortfall_p25_rappen": 0, "currency": "CHF",
              "source": "simulation", "reference_kind": "payment_stream_total_nominal", "reference_rappen": 800_000_00,
              "success_probability_ppm": 1_000_000}
+    from core.customer_terms import goal_value_display
+    from core.presentation_rounding import goal_value_formatters
+
     without = make_goal_shortfall_section([{"rank": 1, "label": "g", "goal_shortfall": entry}])
     text_without = _flow_text(without)
     assert "Zielwert" not in text_without
-    with_pair = make_goal_shortfall_section([{"rank": 1, "label": "g", "goal_shortfall": dict(
-        entry, target_today_rappen=180_000_00, target_due_rappen=196_820_00)}])
+    pair = dict(entry, target_today_rappen=180_000_00, target_due_rappen=196_820_00, payment_span_years=[2033, 2042])
+    with_pair = make_goal_shortfall_section([{"rank": 1, "label": "g", "goal_shortfall": pair,
+                                              **goal_value_display(pair, amount=goal_value_formatters("CHF")[0],
+                                                                   percent=goal_value_formatters("CHF")[1])}])
     text_with = _flow_text(with_pair)
-    assert "heutige Kaufkraft" in text_with and "Jahresbetrag" in text_with
+    assert "Jahresbetrag CHF 180'000 heute · CHF 196'820 fällig" in text_with.replace("\u2019", "'").replace("\u00a0", " ")  # zielwk2: Teile ungebrochen
+    # zielwk2 (Strategie-Fussnote): «Jahresbetrag» genau einmal in der Fussnote
     assert GOAL_VALUE_COLUMN_NOTE in text_with
+    assert text_with.count("der Zielwert ist dort der Jahresbetrag") == 0
     assert goal_shortfall_note([entry], target_column=False).count("Zielwert") == 0
 
 
@@ -234,7 +258,7 @@ def test_app_and_react_use_the_span_field():
     assert "valueK:span?null:target/100000" in main
     assert "if(g.span){aaFanDrawGoalSpan(" in main
     assert "function aaFanGoalSpan(g,labels)" in integrity and "payment_span_years" in integrity
-    assert re.search(r"goal\.payment_span_years\)\s*\{", chart) and "goalSpanIndices(goal, time_axis)" in chart
+    assert re.search(r"goal\.payment_span_years\)\s*\{", chart) and "goalSpanIndices(goal)" in chart
     assert "!g.payment_span_years ? g.target_amount_rappen" in chart
 
 

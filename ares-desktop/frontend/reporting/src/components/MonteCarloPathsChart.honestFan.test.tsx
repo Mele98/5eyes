@@ -40,8 +40,18 @@ function makeMcFan(overrides: Partial<MonteCarloPaths> = {}): MonteCarloPaths {
   };
 }
 
+/** zielwk2 (CIO 7): die Spalte des Ziel-Markers liefert der Server
+ * (goal_classification.classify_goals: Jahr - Startjahr + 1, nur mit Betrag und
+ * im Horizont). Hier fuer die Test-Achse ab 2026 mit 25 Spalten als Payload. */
+function serverColumn(date: string | undefined, amount: number, len = 25): number | null {
+  const y = Number.parseInt(String(date ?? '').slice(0, 4), 10);
+  if (!Number.isFinite(y) || amount <= 0 || y < 2026) return null;
+  const t = y - 2026 + 1;
+  return t > len - 1 ? null : t;
+}
+
 function makeGoal(overrides: Partial<GoalEntry> = {}): GoalEntry {
-  return {
+  const goal: GoalEntry = {
     goal_id: 'g1',
     label: 'Ruhestand',
     goal_type: 'Vermoegen',
@@ -56,6 +66,7 @@ function makeGoal(overrides: Partial<GoalEntry> = {}): GoalEntry {
     failure_event_id: null,
     ...overrides,
   };
+  return 'fan_t_index' in overrides ? goal : { ...goal, fan_t_index: serverColumn(goal.target_date, goal.target_amount_rappen) };
 }
 
 describe('Ehrlicher Faecher — Endwerte am rechten Rand', () => {

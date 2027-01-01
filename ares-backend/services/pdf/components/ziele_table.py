@@ -18,11 +18,11 @@ from reportlab.platypus import KeepTogether, Paragraph, Table, TableStyle
 from reportlab.graphics.shapes import Drawing, Rect
 
 from core.goal_metric_contract import (
-    GOAL_SHORTFALL_LABEL, goal_shortfall_cell_text, goal_shortfall_note, goal_status_fields,
+    GOAL_SHORTFALL_LABEL, TAU_UNREACHABLE_PPM, goal_shortfall_cell_text, goal_shortfall_note, goal_status_fields,
 )
 from services.pdf.components.header import _esc
 from core.presentation_rounding import format_amount_minor
-from core.customer_terms import GOAL_VALUE_COLUMN_NOTE, goal_value_text  # Offen-P2-1
+from core.customer_terms import GOAL_VALUE_COLUMN_NOTE, goal_value_text, status_legend_for_rows  # Offen-P2-1, zielwk2
 from services.pdf.styles import (
     HeadKeepingTable,  # H-325 N2
     COLOR_BORDER,
@@ -189,7 +189,9 @@ def make_goal_shortfall_section(rows: Iterable[Mapping]) -> list:
         return []
     # Offen-P2-1 (CIO 31.12.): Zielwert in heutiger Kaufkraft und bei
     # Faelligkeit aus demselben Snapshot -- nur wenn er die Werte traegt.
-    with_target = any(_target_pair(g.get("goal_shortfall")) != (None, None) for g in rows)
+    # zielwk2 (CIO 3/8): Zielwert-Text aus core.customer_terms.goal_value_display (wie App
+    # und Bericht), auch fuer die Zielrendite eines Renditeziels.
+    with_target = any(g.get("target_value_parts") for g in rows)
     header = ["Rang", "Ziel", "Zielwert", "Status", GOAL_SHORTFALL_LABEL] if with_target else \
         ["Rang", "Ziel", "Status", GOAL_SHORTFALL_LABEL]
     table_rows = [header]
@@ -201,7 +203,11 @@ def make_goal_shortfall_section(rows: Iterable[Mapping]) -> list:
             Paragraph(_esc(goal_shortfall_cell_text(g.get("goal_shortfall"), _format_amount)), _para_compact()),
         ]
         if with_target:
-            cells.insert(2, Paragraph(_esc(_target_text(g.get("goal_shortfall"))), _para_compact()))
+            # zielwk2 (CIO 8): Umbruch nur zwischen den Teilen («Jahresbetrag CHF 180'000» /
+            # «heute · CHF 196'820 fällig»), nie mitten in einem Teil.
+            cells.insert(2, Paragraph(_esc(goal_value_text([str(part).replace(" ", "\u00a0")
+                                                            for part in g.get("target_value_parts") or []])),
+                                      _para_compact()))
         table_rows.append(cells)
     page_width, _ = PAGE_SIZE
     table_width = page_width - 24 * mm
@@ -226,30 +232,16 @@ def make_goal_shortfall_section(rows: Iterable[Mapping]) -> list:
     out = [KeepTogether([_section_title("Anlageziele & Fehlbetrag"), table])]  # Titel nie allein am Seitenende
     # P3-5 (CIO 31.12.): der Satz «der Zielwert ist dort der Jahresbetrag» nur,
     # wenn die Tabelle eine Spalte Zielwert hat.
-    note = goal_shortfall_note((g.get("goal_shortfall") for g in rows), target_column=with_target)
+    # zielwk2 (Strategie-Fussnote): der Jahresbetrag steht einmal (in
+    # GOAL_VALUE_COLUMN_NOTE), nicht zusaetzlich im Fehlbetrags-Satz.
+    note = goal_shortfall_note((g.get("goal_shortfall") for g in rows), target_column=False)
     if note and with_target:
         note = f"{note} {GOAL_VALUE_COLUMN_NOTE}"
-    if note:
-        out.append(Paragraph(f'<font color="#334155" size="8">{_esc(note)}</font>', _para_compact()))
+    legend = status_legend_for_rows(rows, near_miss_ppm=TAU_UNREACHABLE_PPM)  # zielwk2 (CIO 5)
+    for text in (note, legend):
+        if text:
+            out.append(Paragraph(f'<font color="#334155" size="8">{_esc(text)}</font>', _para_compact()))
     return out
-
-
-def _target_pair(entry) -> tuple:
-    if not isinstance(entry, Mapping):
-        return None, None
-    return entry.get("target_today_rappen"), entry.get("target_due_rappen")
-
-
-def _target_text(entry) -> str:
-    today, due = _target_pair(entry)
-    code = str(entry.get("currency") or "") if isinstance(entry, Mapping) else ""
-
-    def _amount(value):
-        if value is None:
-            return None
-        return _format_amount(value, code) if code else _format_amount(value)
-
-    return goal_value_text(_amount(today), _amount(due))
 
 
 def _format_amount(rappen: int, currency: str = "CHF") -> str:

@@ -4,14 +4,15 @@ P5c / N-930-01 (CTO 2026-11-21): only the marker position (``t_index``) is
 used. The classification ``status`` is no longer shown anywhere (the former
 "MC-Status" column is gone); the visible goal status is the M-3 status.
 
-This mirrors the reporting frontend's `goalClassification.ts` logic:
-same status strings, same boundary rules, and the same defensive fallback
-behaviour when Monte-Carlo paths are pending or malformed.
+zielwk2 (CIO 01.01.2027): the marker column comes from ``core.goal_fan_marks``;
+the report payload hands it to the reporting frontend (``fan_t_index``), which
+no longer mirrors this logic.
 """
 from __future__ import annotations
 
-import re
 from typing import Any, Iterable
+
+from core.goal_fan_marks import FAN_COLUMN_BEYOND_HORIZON, FAN_COLUMN_PAST, fan_column
 
 
 GOAL_STATUS_ERREICHBAR = "erreichbar"
@@ -69,18 +70,18 @@ def classify_goals(
     out: list[dict[str, Any]] = []
     for goal in goal_list:
         goal_id = _goal_id(goal)
-        target_year = _parse_year(goal.get("target_date"))
         target_amount = _parse_float(goal.get("target_amount_rappen"))
-
-        if target_year is None or target_amount is None or target_amount <= 0:
-            out.append(_unknown(goal_id))
-            continue
-        if target_year < start_year:
+        # zielwk2 (CIO 7): Spalte aus der einen Regel (core.goal_fan_marks),
+        # dieselbe, die der Bericht-Payload der Reporting-App liefert.
+        state, t_index = fan_column(goal.get("target_date"), goal.get("target_amount_rappen"), time_axis)
+        if state == FAN_COLUMN_PAST:
             out.append(_unknown(goal_id) | {"status": GOAL_STATUS_PAST})
             continue
-        t_index = target_year - start_year + 1
-        if target_year > end_year or t_index > len(time_axis) - 1:
+        if state == FAN_COLUMN_BEYOND_HORIZON:
             out.append(_unknown(goal_id) | {"status": GOAL_STATUS_BEYOND_HORIZON})
+            continue
+        if t_index is None or target_amount is None:
+            out.append(_unknown(goal_id))
             continue
         try:
             p5_at_target = _parse_float(p5[t_index])
@@ -125,15 +126,6 @@ def _unknown(goal_id: str) -> dict[str, Any]:
 
 def _goal_id(goal: dict[str, Any]) -> str:
     return str(goal.get("goal_id") or "")
-
-
-def _parse_year(value: Any) -> int | None:
-    if not value:
-        return None
-    match = re.match(r"^(\d{4})", str(value))
-    if not match:
-        return None
-    return _parse_int(match.group(1))
 
 
 def _parse_int(value: Any) -> int | None:

@@ -221,6 +221,10 @@ FAN_OUT_EXEMPT_LEAVES = frozenset(
      # Solver und deterministische Analyse als reines Blatt (nur typing) --
      # ohne Kante Simulation <-> Optimierer.
      "core.priority_cover",
+     # zielwk2 (CIO 01.01.2027, Punkt 7): Lage der Ziele im Faecher (Spalte,
+     # Zeitmarke eines Stroms) als reines Blatt -- eine Regel fuer Bericht-PDF
+     # und den Bericht-Payload der Reporting-App, ohne Kante Service -> PDF.
+     "core.goal_fan_marks",
      # H-306 rest2 (Zusatzpunkt 6): EIN historischer Stresskatalog fuer
      # Backtest-/Depotcheck-Stress und Optimierer-Stresspanel als reines Blatt
      # (nur typing) -- ohne Kante Optimierer -> Backtest-Service.

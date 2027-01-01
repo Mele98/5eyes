@@ -34,6 +34,8 @@ import logging
 from core.evidence import SCHEME_V1_ASCII_STR_DEFAULT, evidence_hash
 from core.fee_agreement import FORECAST_COST_NET, current_forecast_cost_text  # fee6b
 from models.allocation import TargetAllocation
+from core.customer_terms import goal_value_display  # zielwk2 (CIO 3/7)
+from core.presentation_rounding import goal_value_formatters  # zielwk2
 from core.goal_metric_contract import (
     INDIVIDUAL_SCOPE,
     goal_shortfall_bound_to,
@@ -640,13 +642,16 @@ def apply_goal_shortfall_snapshot(goal_analysis: list[dict], allocation, monte_c
     wenn der Eintrag zur gezeigten Erfolgswahrscheinlichkeit derselben Zeile
     gehoert (Quelle und Wert)."""
     entries = bound_goal_shortfall_snapshot(allocation, monte_carlo)
+    # zielwk2 (CIO 3/7): Zielwert-Text wie Bericht und Anlagestrategie.
+    amount, percent = goal_value_formatters(str(getattr(getattr(allocation, "mandate", None), "base_currency", None) or "CHF"))
     out = []
     for row in goal_analysis:
         entry = entries.get(str(row.get("goal_id") or ""))
         if entry is not None and not goal_shortfall_bound_to(
                 entry, source=row.get("success_probability_source"), probability=row.get("success_probability")):
             entry = None
-        out.append({**row, "goal_shortfall": entry})
+        out.append({**row, "goal_shortfall": entry, **goal_value_display(
+            row, amount=amount, percent=percent, return_bps=row.get("target_return_bps"))})
     return out
 
 

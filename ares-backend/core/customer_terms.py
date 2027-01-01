@@ -3336,26 +3336,168 @@ NAV_GAP_UNITS = {"daily": ("Bewertungstag", "Bewertungstage"), "weekly": ("Woche
 NAV_MODE_LABELS = {"create": "neue Reihe", "extend": "verlängern", "replace": "ersetzen",
                    "unchanged": "unverändert"}
 
-# Offen-P2-1 (CIO 31.12.2026): jedes Ziel zeigt BEIDE Werte, in jedem Kanal
-# gleich beschriftet -- zuerst heutige Kaufkraft, in Klammern der Betrag bei
-# Faelligkeit (mit der Teuerung der Kapitalmarktannahmen fortgeschrieben).
-# Eine Wertbasis je Spalte: die erste Zahl ist immer heutige Kaufkraft.
-GOAL_VALUE_TODAY_LABEL = "heutige Kaufkraft"
-GOAL_VALUE_DUE_LABEL = "bei Fälligkeit"
+# Offen-P2-1 (CIO 31.12.2026) / zielwk2 (CIO 01.01.2027, Punkte 3, 4, 8): EIN
+# Zielwert-Text fuer alle Kanaele (App, Reporting-App, Beratungsbericht,
+# Anlagestrategie), hoechstens zwei Zeilen: «CHF 180'000 heute · CHF 196'820
+# fällig». Beim Zahlungsstrom ist der Zielwert der Jahresbetrag, fällig im Jahr
+# der ersten Zahlung («Jahresbetrag CHF 180'000 heute · CHF 196'820 fällig»);
+# ein Renditeziel zeigt seine Zielrendite («4.50 % p.a.»).
+# Die Betraege formatiert ``core.presentation_rounding.goal_value_formatters``.
+GOAL_VALUE_TODAY_LABEL = "heute"
+GOAL_VALUE_DUE_LABEL = "fällig"
+GOAL_VALUE_ANNUAL_LABEL = "Jahresbetrag"
+GOAL_VALUE_SEPARATOR = "·"
 GOAL_VALUE_COLUMN_NOTE = (
-    "Zielwert in heutiger Kaufkraft; in Klammern der Betrag bei Fälligkeit, mit der Teuerung der "
-    "Kapitalmarktannahmen fortgeschrieben (Zahlungsstrom: Jahresbetrag im Jahr der ersten Zahlung)."
+    "Zielwert: «heute» in heutiger Kaufkraft, «fällig» der Betrag bei Fälligkeit, mit der Teuerung "
+    "der Kapitalmarktannahmen fortgeschrieben; beim Zahlungsstrom der Jahresbetrag, fällig im Jahr "
+    "der ersten Zahlung."
 )
 
 
-def goal_value_text(today_text: str | None, due_text: str | None) -> str:
-    """«CHF 180'000 heutige Kaufkraft (CHF 196'820 bei Fälligkeit)»; die
-    Betraege formatiert der Kanal. Fehlt ein Wert, steht nur der andere mit
-    seiner Bezeichnung; ohne beide «—»."""
-    if today_text and due_text:
-        return f"{today_text} {GOAL_VALUE_TODAY_LABEL} ({due_text} {GOAL_VALUE_DUE_LABEL})"
-    if due_text:
-        return f"{due_text} {GOAL_VALUE_DUE_LABEL}"
-    if today_text:
-        return f"{today_text} {GOAL_VALUE_TODAY_LABEL}"
-    return "—"
+def _span(payment_span: object) -> tuple[int, int] | None:
+    if (isinstance(payment_span, (list, tuple)) and len(payment_span) == 2
+            and all(isinstance(v, int) and not isinstance(v, bool) for v in payment_span)
+            and payment_span[0] <= payment_span[1]):
+        return int(payment_span[0]), int(payment_span[1])
+    return None
+
+
+def goal_value_parts(today_text: str | None, due_text: str | None, *, payment_span: object = None,
+                     return_text: str | None = None, fallback_text: str | None = None) -> list[str]:
+    """Zeilen des Zielwert-Texts (je Zeile ein unbrechbares Wort im PDF, damit
+    die Zelle hoechstens zwei Zeilen hat; App und Reporting zeigen sie in einer
+    Zeile). Beispiel «CHF 180'000 heute ·», «CHF 196'820 fällig». Zahlungsstrom
+    (``payment_span`` = erstes, letztes Zahlungsjahr): «Jahresbetrag CHF
+    180'000», «heute · CHF 196'820 fällig». Ohne Betraege die Zielrendite,
+    sonst ``fallback_text``; ohne alles leer."""
+    sep = GOAL_VALUE_SEPARATOR
+    today = f"{today_text} {GOAL_VALUE_TODAY_LABEL}" if today_text else None
+    due = f"{due_text} {GOAL_VALUE_DUE_LABEL}" if due_text else None
+    if today_text and _span(payment_span):
+        tail = f"{GOAL_VALUE_TODAY_LABEL} {sep} {due}" if due else GOAL_VALUE_TODAY_LABEL
+        return [f"{GOAL_VALUE_ANNUAL_LABEL} {today_text}", tail]
+    if today and due:
+        return [f"{today} {sep}", due]
+    if today or due:
+        return [f"{GOAL_VALUE_ANNUAL_LABEL} {today or due}" if _span(payment_span) else (today or due)]
+    if return_text:
+        return [f"{return_text} p.a."]
+    return [fallback_text] if fallback_text else []
+
+
+def goal_value_text(parts: list[str] | tuple[str, ...]) -> str:
+    """Die Zeilen in einer Zeile; ohne Zeilen «—»."""
+    return " ".join(parts) if parts else "—"
+
+
+def _minor(value: object) -> int | None:
+    return int(value) if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def entered_amount_parts(amount_rappen: object, value_mode: object, *, amount) -> list[str]:
+    """Erfasster Betrag ohne Wertepaar: [«CHF 60'000»], bei realer Erfassung
+    [«CHF 60'000», «real»] (PK-10 / H-311 WM-17; «real» darf im PDF umbrechen).
+    ``amount``: Betragsformat (``presentation_rounding.goal_value_formatters``)."""
+    value = _minor(amount_rappen)
+    if not value:
+        return []
+    return [amount(value), "real"] if str(value_mode or "") == "real" else [amount(value)]
+
+
+def entered_amount_text(amount_rappen: object, value_mode: object, *, amount) -> str | None:
+    """«CHF 60'000» bzw. «CHF 60'000 real»; ohne Betrag None."""
+    return " ".join(entered_amount_parts(amount_rappen, value_mode, amount=amount)) or None
+
+
+def goal_value_display(row: object, *, amount, percent, return_bps: object = None,
+                       fallback_text: str | None = None) -> dict:
+    """zielwk2 (CIO 3/4/7/8): Zielwert eines Ziels fuer ALLE Kanaele --
+    ``target_value_parts`` (Zeilen) und ``target_value_text``.
+
+    ``row``: Zielzeile oder Fehlbetrags-Snapshot mit ``target_today_rappen``,
+    ``target_due_rappen`` und ``payment_span_years``; ohne Wertepaar die
+    Zielrendite (``return_bps``), sonst der erfasste Betrag.
+    ``amount``/``percent``: Formate aus
+    ``core.presentation_rounding.goal_value_formatters`` (eine Stelle)."""
+    row = row if isinstance(row, dict) else {}
+
+    def _text(value: object) -> str | None:
+        value = _minor(value)
+        return None if value is None else amount(value)
+
+    bps = _minor(return_bps)
+    parts = goal_value_parts(_text(row.get("target_today_rappen")), _text(row.get("target_due_rappen")),
+                             payment_span=row.get("payment_span_years"),
+                             return_text=percent(bps) if bps is not None else None, fallback_text=fallback_text)
+    if not parts:
+        parts = entered_amount_parts(row.get("target_amount_rappen"),
+                                     row.get("target_value_mode") or row.get("value_mode"), amount=amount)
+    return {"target_value_parts": parts, "target_value_text": goal_value_text(parts)}
+
+
+def goal_date_text(date_text: str | None, payment_span: object = None) -> str:
+    """Ziel-Datum: beim Zahlungsstrom erstes bis letztes Zahlungsjahr
+    («2033–2042», ein Jahr: «2033»), sonst das Datum des Kanals; ohne «—»."""
+    span = _span(payment_span)
+    if span:
+        return str(span[0]) if span[0] == span[1] else f"{span[0]}–{span[1]}"
+    return date_text or "—"
+
+
+# zielwk2 (CIO 01.01.2027, Punkt 5): EIN Schwellensatz fuer den Zielstatus. Die
+# Schwelle je Ziel ist sein Zielniveau ``tau`` aus der Zielkennzahl
+# (core.goal_metric_contract); die Legende nennt die Werte der gezeigten Ziele
+# je Härtegrad. App, Bericht, Strategie und Reporting lesen sie aus der Payload
+# (keine Ampel 70/45 mehr).
+_HARDNESS_PLURAL = {"hart": "harte", "primär": "primäre", "primaer": "primäre",
+                    "opportunistisch": "opportunistische"}
+_HARDNESS_ORDER = ("harte", "primäre", "opportunistische")
+
+
+def _ppm_percent(ppm: int) -> str:
+    whole, rest = divmod(int(ppm), 10_000)
+    return f"{whole} %" if rest == 0 else f"{int(ppm) / 10_000:.1f} %"
+
+
+def goal_status_legend(levels: object, *, near_miss_ppm: int) -> str | None:
+    """Legende des Zielstatus aus (Härtegrad, Zielniveau in ppm) der gezeigten
+    Ziele; ohne Ziel mit Zielniveau None."""
+    groups: dict[int, list[str]] = {}
+    for hardness, tau_ppm in levels or []:
+        if not isinstance(tau_ppm, int) or isinstance(tau_ppm, bool):
+            continue
+        word = _HARDNESS_PLURAL.get(str(hardness or "").strip().lower(), "primäre")
+        names = groups.setdefault(int(tau_ppm), [])
+        if word not in names:
+            names.append(word)
+    if not groups:
+        return None
+    levels_text = ", ".join(
+        f"{_ppm_percent(tau)} für "
+        + " und ".join(sorted(names, key=_HARDNESS_ORDER.index)) + " Ziele"
+        for tau, names in sorted(groups.items(), reverse=True)
+    )
+    return (
+        "Status: «erreichbar», wenn die statistische Untergrenze der Erfolgswahrscheinlichkeit das "
+        f"Zielniveau erreicht ({levels_text}); «knapp», wenn sie es verfehlt, die "
+        f"Erfolgswahrscheinlichkeit aber mindestens {_ppm_percent(near_miss_ppm)} beträgt; "
+        "sonst «nicht erreichbar»."
+    )
+
+
+def _tau_ppm(row: dict) -> int | None:
+    tau = row.get("tau_ppm")
+    if isinstance(tau, int) and not isinstance(tau, bool):
+        return tau
+    tau = row.get("tau")
+    if isinstance(tau, (int, float)) and not isinstance(tau, bool):
+        return int(round(float(tau) * 1_000_000))
+    return None
+
+
+def status_legend_for_rows(rows: object, *, near_miss_ppm: int) -> str | None:
+    """Statuslegende der gezeigten Ziele: Zielniveau je Härtegrad aus der
+    Zielkennzahl jeder Zeile (``tau`` bzw. ``tau_ppm``); ``near_miss_ppm`` =
+    ``core.goal_metric_contract.TAU_UNREACHABLE_PPM`` (Grenze «knapp»)."""
+    levels = [(row.get("hardness"), _tau_ppm(row)) for row in rows or [] if isinstance(row, dict)]
+    return goal_status_legend([lv for lv in levels if lv[1] is not None], near_miss_ppm=near_miss_ppm)

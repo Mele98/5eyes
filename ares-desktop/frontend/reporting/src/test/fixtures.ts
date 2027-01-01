@@ -308,8 +308,12 @@ export function makeGoalsWithPaths(): GoalBasedInvestingData {
   const p5 = time_axis.map((_, t) => Math.round(start * Math.pow(1.03, t)));
   const p50 = time_axis.map((_, t) => Math.round(start * Math.pow(1.05, t)));
   const p75 = time_axis.map((_, t) => Math.round(start * Math.pow(1.07, t)));
+  // zielwk2 (CIO 7): Spalte des Markers vom Server (classify_goals):
+  // 2042 liegt hinter Spalte 15 (kein Marker), 2030 -> Spalte 5.
+  const column: Record<string, number | null> = { g1: null, g2: 5 };
   return {
     ...base,
+    goals: base.goals.map((g) => ({ ...g, fan_t_index: column[g.goal_id] ?? null })),
     monte_carlo_paths: {
       data_pending: false,
       time_axis,

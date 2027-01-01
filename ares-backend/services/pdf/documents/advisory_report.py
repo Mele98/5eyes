@@ -18,6 +18,8 @@ from __future__ import annotations
 
 from core.customer_terms import (
     GOAL_VALUE_COLUMN_NOTE,  # Offen-P2-1
+    goal_date_text,
+    goal_value_display,
     goal_value_text,
     longevity_horizon_lines,
     STRESS_RECOVERY_SHORT_LABEL,
@@ -104,6 +106,7 @@ from services.pdf.components.advisory_palette import (
     make_advisory_styles,
 )
 from core.presentation_rounding import (
+    goal_value_formatters,  # zielwk2
     allocation_pct_texts, format_bps_as_probability, format_bps_loss_pct, format_pp_bps, format_pp_difference_bps,
 )
 from services.pdf.components.mc_paths_chart import build_mc_paths_drawing, fan_value_basis_note
@@ -126,14 +129,6 @@ GOAL_VALUE_MODE_NOTE = (
     "bezeichnet (Betrag in heutiger Kaufkraft, bis zur Fälligkeit mit der "
     "Teuerung fortgeschrieben)."
 )
-
-
-def _goal_target_text(goal: dict, currency: str | None) -> str:
-    amount = format_chf_rappen(goal.get("target_amount_rappen"), currency=currency)
-    mode = goal.get("target_value_mode")
-    # Nur «real» wird markiert (nominal ist die Regel, Hinweis beim Faecher);
-    # so bleibt die Spaltenbreite fuer nominale Ziele unveraendert.
-    return f"{amount} real" if mode == "real" and goal.get("target_amount_rappen") else amount
 
 
 # ---------------------------------------------------------------------------
@@ -1676,6 +1671,10 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
                 _escape(str(gbi["shortfall_note"])),
                 _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
             )]))
+        if gbi.get("status_legend"):
+            # zielwk2 (CIO 5): Statusschwelle je Härtegrad (eine Quelle).
+            out.append(Paragraph(_escape(str(gbi["status_legend"])),
+                                 _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED)))
         out.extend(_goal_evaluation_note_flowables(goals, styles))
         out.extend(_failure_cause_flowables(goals, styles, currency=currency))
         # H-291 §4 (Codex): Kostenbasis von Simulation und Erfolgswahrscheinlichkeit.
@@ -1858,9 +1857,9 @@ def _goals_table(
     *,
     currency: str = "CHF",
 ) -> Table:
-    """Goal-Achievability-Tabelle mit 7 Spalten.
+    """Goal-Achievability-Tabelle mit 6 Spalten.
 
-    Spalten: Ziel/Typ und Hartheit (zweizeilig)/Ziel-Datum/Zielwert/Status/
+    Spalten: Ziel (zweite Zeile Typ · Hartheit)/Ziel-Datum/Zielwert/Status/
     Fehlbetrag (P25)/Wahrscheinlichkeit. P5c / N-930-01: einziger Status ist der M-3-Status der
     Zeile (Wort und Farbe aus GOAL_STATUS_DISPLAY); die Spalte "MC-Status" (U-72,
     Einstufung aus Faecherquantilen) entfaellt -- die Quantile bleiben als Grafik.
@@ -1869,6 +1868,10 @@ def _goals_table(
     (``caption_num``, rechtsbuendig), Datum im Schweizer Format, Betrag und
     Prozent ohne Zeilenumbruch, Spaltenbreiten aus dem laengsten Wort je
     Spalte -- kein Umbruch mitten im Wort.
+
+    zielwk2 (CIO 01.01.2027, Punkt 8): Typ und Hartheit stehen als zweite
+    Zeile in der Ziel-Zelle (vorher eigene Spalte); so hat der Zielwert Platz
+    fuer hoechstens zwei Zeilen («CHF 180'000 heute ·» / «CHF 196'820 fällig»).
     """
     page_width, _ = PAGE_SIZE
     inner_width = page_width - MARGIN_LEFT - MARGIN_RIGHT
@@ -1879,18 +1882,18 @@ def _goals_table(
 
     from reportlab.lib.styles import ParagraphStyle
 
-    # Hartheit als zweite Zeile der Typ-Zelle, ohne Absatzabstand dazwischen.
+    # Typ · Hartheit als zweite Zeile der Ziel-Zelle, ohne Absatzabstand dazwischen.
     muted_style = ParagraphStyle(
         "ARGoalHardness", parent=_ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
         spaceBefore=0, spaceAfter=0,
     )
     headers = [
-        "Ziel", "Typ / Hartheit", "Ziel-Datum", "Zielwert", "Status",
+        "Ziel", "Ziel-Datum", "Zielwert", "Status",
         GOAL_SHORTFALL_LABEL, "Erfolgs-Wkt. (nach Priorität)",
     ]
-    numeric = (2, 3, 5, 6)
-    pill_col = 4
-    hardness_texts: list[str] = []
+    numeric = (1, 2, 4, 5)
+    pill_col = 3
+    kind_texts: list[str] = []
     texts: list[list[str]] = []
     status_rows: list[dict] = []
     for g in goals:
@@ -1904,12 +1907,13 @@ def _goals_table(
             "nicht bewertet" if g.get("outside_simulation_horizon")  # H301-02
             else format_bps_as_probability(g.get("probability_bps"))  # H-311 WM-19, H-318c P2-5
         )
-        hardness_texts.append(_safe_string(g.get("hardness")) or "—")
+        # Technischer Typ-Schluessel ohne Unterstrich (Einmalige_Ausgabe).
+        kind_texts.append(" · ".join(filter(None, (_safe_string(g.get("goal_type")).replace("_", " "),
+                                                   _safe_string(g.get("hardness"))))) or "—")
         texts.append([
             _safe_string(g.get("label")),
-            # Technischer Typ-Schluessel ohne Unterstrich (Einmalige_Ausgabe).
-            _safe_string(g.get("goal_type")).replace("_", " "),
-            _format_swiss_date(_safe_string(g.get("target_date"))) or "—",
+            goal_date_text(_format_swiss_date(_safe_string(g.get("target_date"))) or None,
+                           g.get("payment_span_years")),  # zielwk2 (CIO 4): Strom «2033–2042»
             # H-311 WM-17: Betrag ungebrochen, «real» darf umbrechen (die
             # Spaltenbreite bleibt die des Betrags).
             _goal_target_cell(g, currency),
@@ -1918,12 +1922,12 @@ def _goals_table(
             _nobreak(prob),
         ])
 
-    cell_styles = [label_style, styles["caption"], num_style, num_style, pill_style, num_style, num_style]
-    fit_rows = [headers, *texts, *([""] + [h] + [""] * (len(headers) - 2) for h in hardness_texts)]
+    cell_styles = [label_style, num_style, num_style, pill_style, num_style, num_style]
+    fit_rows = [headers, *texts, *([k] + [""] * (len(headers) - 1) for k in kind_texts)]
     widths, cell_padding = _word_fit_widths(
         fit_rows, [header_style] * len(headers), cell_styles, inner_width,
         extra={pill_col: 12.0},  # Status-Pille: Innenabstand 6 + 6
-        flex=0, min_padding=4.0, fixed=(2, 3, 4, 5, 6),
+        flex=0, min_padding=4.0, fixed=(1, 2, 3, 4, 5),
     )
 
     header = [
@@ -1931,13 +1935,13 @@ def _goals_table(
         for i, text in enumerate(headers)
     ]
     rows = [header]
-    for row_texts, status_fields, hardness in zip(texts, status_rows, hardness_texts):
+    for row_texts, status_fields, kind in zip(texts, status_rows, kind_texts):
         cells: list[Any] = []
         for i, text in enumerate(row_texts):
             if i == pill_col:
                 cells.append(_goal_status_pill(status_fields, styles))
-            elif i == 1:
-                cells.append([Paragraph(_escape(text), cell_styles[i]), Paragraph(_escape(hardness), muted_style)])
+            elif i == 0:
+                cells.append([Paragraph(_escape(text), cell_styles[i]), Paragraph(_escape(kind), muted_style)])
             else:
                 cells.append(Paragraph(_escape(text), cell_styles[i]))
         rows.append(cells)
@@ -1961,21 +1965,15 @@ _NBSP = "\u00a0"
 
 
 def _goal_target_cell(g: dict, currency: str) -> str:
-    """Zielwert-Zelle. H-311 WM-17: Betrag ungebrochen, «real» darf umbrechen.
-    H-318c: ein Renditeziel ohne Betrag zeigt seine Zielrendite («4.50 % p.a.»),
-    nie «CHF 0»; ohne beides «—»."""
-    today, due = g.get("target_today_rappen"), g.get("target_due_rappen")
-    if today is not None or due is not None:
-        # Offen-P2-1 (CIO 31.12.): beide Werte, eine Wertbasis je Spalte.
-        def _amount(value):
-            return None if value is None else _nobreak(format_chf_rappen(value, currency=currency))
-        return goal_value_text(_amount(today), _amount(due))
-    if not g.get("target_amount_rappen"):
-        bps = g.get("target_return_bps")
-        return _nobreak(f"{format_bps_as_pct(bps, decimals=2)} p.a.") if isinstance(bps, int) else "—"
-    return " ".join(filter(None, (_nobreak(format_chf_rappen(g.get("target_amount_rappen"), currency=currency)),
-                                  "real" if _goal_target_text(g, currency).endswith(" real") else "")))
-
+    """Zielwert-Zelle aus ``target_value_parts`` (core.customer_terms.goal_value_display,
+    derselbe Text wie App und Anlagestrategie); je Teil ein unbrechbares Wort,
+    damit die Zelle hoechstens zwei Zeilen hat (zielwk2, CIO 8)."""
+    parts = g.get("target_value_parts")
+    if not isinstance(parts, list):
+        amount, percent = goal_value_formatters(currency)
+        parts = goal_value_display(g, amount=amount, percent=percent,
+                                   return_bps=g.get("target_return_bps"))["target_value_parts"]
+    return goal_value_text([_nobreak(part) for part in parts])
 
 
 def _shortfall_cell(entry) -> str:

@@ -153,12 +153,12 @@ export function MonteCarloPathsChart({
   const fan = selectFanBands(paths, n);
   if (fan === null) return null;
 
-  const classifications = classifyGoals(goals, paths);
-  const spanLanes = goalSpanLanes(goals, time_axis);
+  const classifications = classifyGoals(goals);
+  const spanLanes = goalSpanLanes(goals);
   // Legende nur fuer die tatsaechlich gezeigten M-3-Status (Wort/Farbe vom Server).
   const markerLegend = classifications
     .map((c) => ({ c, g: goals.find((g) => g.goal_id === c.goal_id) }))
-    .filter(({ c, g }) => g !== undefined && (g.payment_span_years ? goalSpanIndices(g, time_axis) !== null : c.t_index !== null))
+    .filter(({ c, g }) => g !== undefined && (g.payment_span_years ? goalSpanIndices(g) !== null : c.t_index !== null))
     .map(({ g }) => g)
     .filter((g): g is GoalEntry => g !== undefined)
     .map(goalMarkerStatus)
@@ -327,7 +327,7 @@ export function MonteCarloPathsChart({
           if (goal.payment_span_years) {
             // P3-3 (CIO 31.12.): Zeitmarke von der ersten bis zur letzten
             // Zahlung auf der Nulllinie, ohne Vermoegensschwelle.
-            const span = goalSpanIndices(goal, time_axis);
+            const span = goalSpanIndices(goal);
             if (span === null) return null;
             const { status, color } = goalMarkerStatus(goal);
             const x1 = xFor(span.first);

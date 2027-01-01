@@ -270,6 +270,80 @@ def test_inflow_only_in_the_lower_scope_belongs_to_the_lower_rank():
     assert rank_group_charges([800, 700, -200], {1: 300}, {2: 900}, {2: 100}) == {1: 100}
 
 
+def test_inflow_tranche_of_the_lower_scope_with_a_later_partly_paid_higher_rate():
+    """zielwk2 (CIO 8, Mutant M2): wie oben, dazu Rang 1 100 in S3 mit
+    Zufluss in S3 (beide Scopes). Reserviert wird nur, was Rang 1 auf seinem
+    Pfad bezahlt (S2 800, S3 100 bzw. 60); der unbezahlte Teil (S2 100, S3 40)
+    wurde nie ausgegeben. Rang 2: 1'000 - x >= 800 -> gedeckt 200, Anlastung
+    100 -- ohne Weitergabe des unbezahlten Teils waeren es 200 bzw. 240."""
+    # Zufluss 100 in S3: Rang 1 ganz bezahlt in S3
+    assert rank_group_charges([800, 800, -100, -100], {2: 900, 3: 100}) == {2: 100, 3: 0}
+    assert rank_group_charges([800, 700, -200, -200], {1: 300}, {2: 900, 3: 100}, {2: 100, 3: 0}) == {1: 100}
+    # Zufluss 60 in S3: Rang 1 bezahlt dort 60, 40 bleiben offen
+    assert rank_group_charges([800, 800, -100, -140], {2: 900, 3: 100}) == {2: 100, 3: 40}
+    assert rank_group_charges([800, 700, -200, -240], {1: 300}, {2: 900, 3: 100}, {2: 100, 3: 40}) == {1: 100}
+
+
+def test_open_higher_rate_then_inflow_the_lower_rank_gets_the_smaller_of_both_bounds():
+    """zielwk2 (CIO 8, Mutanten M2/M3): Rang 1 30 in S1 (Start 0, unbezahlt),
+    Zufluss 100 in S2, Rang 1 50 in S3, Rang 2 80 in S2. Zwei Schranken fuer
+    Rang 2 in S2: Schuldpfad (offene Rate 30 zuerst getilgt) 100 - 30 = 70;
+    Bar-Pfad (Rang 1 in S3 bezahlt, die nie ausgegebene Rate 30 zaehlt nicht)
+    x <= 100 - 50 / g3. Ohne Wachstum (g3 = 1) bindet der Bar-Pfad: 50; mit
+    g3 = 2 der Schuldpfad: min(70, 75) = 70. Mit Fraction, Orakel gleich."""
+    flow = _zero(3)
+    flow[2] = F(100)
+    groups = {1: {1: 30, 3: 50}, 2: {2: 80}}
+    assert _covered(0, _flat(3), flow, groups) == {1: {1: 0, 3: 50}, 2: {2: 50}}
+    growth = [F(1), F(1), F(1), F(2)]
+    assert _covered(0, growth, flow, groups) == {1: {1: 0, 3: 50}, 2: {2: 70}}
+    for g in (_flat(3), growth):
+        oracle = _priority_oracle(0, g, flow, groups)
+        assert all(abs(oracle[r][c] - v) <= _EPS for r, by in _covered(0, g, flow, groups).items() for c, v in by.items())
+    # mit Marktwachstum (Pruefer-Fall, Rang 3 weggelassen): Start 7'000,
+    # g = 1.11 / 0.61 / 1.08, Zufluss 33'000 in S2; Rang 1 28'000 in S1 (bezahlt
+    # 7'770) und 29'000 in S3, Rang 2 36'000 in S2. Schuldpfad 33'000 - 20'230
+    # = 12'770; Bar-Pfad 33'000 - 29'000 / 1.08 = 166'000/27 -> bindet.
+    growth = [F(1), F(111, 100), F(61, 100), F(27, 25)]
+    flow = [F(0), F(0), F(33_000), F(0)]
+    groups = {1: {1: 28_000, 3: 29_000}, 2: {2: 36_000}}
+    assert F(33_000) - F(29_000) / F(108, 100) == F(166_000, 27)
+    assert _covered(7_000, growth, flow, groups) == {1: {1: F(7_770), 3: F(29_000)}, 2: {2: F(166_000, 27)}}
+
+
+def test_property_open_higher_rate_inflow_and_later_higher_rate_equal_the_oracle():
+    """zielwk2 (CIO 8, Mutanten M2/M3): 200 gezielte Pfade der Form «Rang 1
+    in S1 teilweise offen, Zufluss, Rang 2 dazwischen, Rang 1 spaeter» mit
+    Renditen -40 % .. +40 %: gleich dem Orakel mit Schuldsemantik; in beiden
+    Schranken (Schuld- und Bar-Pfad) bindet jede mindestens einmal."""
+    rng = random.Random(20270101)
+    binding = {"schuld": 0, "bar": 0}
+    for _ in range(200):
+        horizon = rng.randint(3, 6)
+        growth = [F(1)] + [F(rng.randint(60, 140), 100) for _ in range(horizon)]
+        flow = _zero(horizon)
+        inflow_at = rng.randint(2, horizon - 1)
+        flow[inflow_at] = F(rng.randint(20, 120) * 1_000)
+        start = rng.randint(0, 40) * 1_000
+        groups = {1: {1: start + rng.randint(1, 40) * 1_000,
+                      rng.randint(inflow_at + 1, horizon): rng.randint(1, 60) * 1_000},
+                  2: {rng.randint(inflow_at, horizon): rng.randint(1, 80) * 1_000}}
+        covered = _covered(start, growth, flow, groups)
+        oracle = _priority_oracle(start, growth, flow, groups)
+        for rank, by in covered.items():
+            for c, v in by.items():
+                assert abs(oracle[rank][c] - v) <= 2 * _EPS, (rank, c, v, oracle[rank][c])
+        (col, due), = groups[2].items()
+        booked = dict(groups[1])
+        booked[col] = booked.get(col, 0) + covered[2][col]
+        if 0 < covered[2][col] < due:
+            if _simulate(start, growth, flow, booked)[col] <= _EPS:
+                binding["schuld"] += 1
+            else:
+                binding["bar"] += 1
+    assert binding["schuld"] and binding["bar"], binding
+
+
 def test_missed_own_rate_is_not_spent_but_a_foreign_deficit_is_debt():
     """Eigene Rate: der unbezahlte Teil wurde nie ausgegeben. Fremddefizit:
     wird zuerst getilgt. Oberster Rang, Ganzzahlen ohne Wachstum exakt."""

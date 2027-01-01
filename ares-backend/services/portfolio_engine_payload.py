@@ -108,14 +108,15 @@ dritte Zeichenkette `'"current_goal_analysis"'` bleibt dagegen unberuehrt
 """
 
 from __future__ import annotations
+from core.customer_terms import status_legend_for_rows  # zielwk2 (CIO 5)
 from core.goal_metric_contract import (
     GOAL_STATUS_NOT_ASSESSABLE,
+    TAU_UNREACHABLE_PPM,
     canonical_goal_rows,
     goal_status_display,
     m3_status_by_goal,
 )
 from core.risk_parameter_set import ParameterSetMissing
-from core.customer_terms import GOAL_VALUE_DUE_LABEL, GOAL_VALUE_TODAY_LABEL  # Offen-P2-1
 
 import json
 import logging
@@ -806,14 +807,12 @@ def _goal_analysis_row(goal: Goal, years: int, target_rappen: int, projected_rap
     aus dem Punktschaetzer; den M-3-Status setzt
     _merge_goal_analysis_with_monte_carlo bzw. apply_m3_goal_status.
     Offen-P2-1: ``target_today_rappen`` / ``target_due_rappen`` (neue Felder,
-    ``target_amount_rappen`` unveraendert) mit den Bezeichnungen aus
-    ``core.customer_terms``."""
+    ``target_amount_rappen`` unveraendert); den Text bildet
+    ``core.customer_terms.goal_value_display`` (zielwk2)."""
     return {
         "payment_span_years": payment_span_years,  # P3-3: Zeitmarke statt Schwelle
         "target_today_rappen": value_pair[0],
         "target_due_rappen": value_pair[1],
-        "target_value_today_label": GOAL_VALUE_TODAY_LABEL,
-        "target_value_due_label": GOAL_VALUE_DUE_LABEL,
         "goal_id": goal.id,
         "label": goal.label,
         "goal_type": goal.goal_type,
@@ -950,8 +949,17 @@ def apply_m3_goal_status(goal_analysis: list[dict], achievability: list[dict] | 
     der kanonischen Zielzeilen (``canonical_goal_rows``); ohne M-3 fuer ein Ziel
     "nicht bewertbar" -- nie die Ampel 70/45 auf dem Punktschaetzer."""
     by_goal = m3_status_by_goal(achievability)
-    return [{**item, **goal_status_display(by_goal.get(str(item.get("goal_id") or ""), GOAL_STATUS_NOT_ASSESSABLE))}
-            for item in goal_analysis]
+    legend = stored_status_legend(achievability)  # zielwk2 (CIO 5): eine Statusschwelle
+    return [{**item, **goal_status_display(by_goal.get(str(item.get("goal_id") or ""), GOAL_STATUS_NOT_ASSESSABLE)),
+             "status_legend": legend} for item in goal_analysis]
+
+
+def stored_status_legend(achievability: list[dict] | None) -> str | None:
+    """zielwk2 (CIO 5): Statuslegende (Zielniveau je Härtegrad) der kanonischen
+    Zielzeilen mit Payload-Hash -- dieselbe Quelle wie Bericht und Strategie."""
+    return status_legend_for_rows([r for r in achievability or []
+                                   if isinstance(r, dict) and r.get("goal_metric_payload_hash")],
+                                  near_miss_ppm=TAU_UNREACHABLE_PPM)
 
 
 def _stored_goal_achievability(allocation, *, log_invalid: bool = True) -> list[dict]:
@@ -974,7 +982,9 @@ def _stored_goal_achievability(allocation, *, log_invalid: bool = True) -> list[
             )
         return []
     rows = [item for item in parsed if isinstance(item, dict)] if isinstance(parsed, list) else []
-    return canonical_goal_rows(rows, allocation)  # P5b / N-925-03: Anzeige aus dem M-3-Payload
+    rows = canonical_goal_rows(rows, allocation)  # P5b / N-925-03: Anzeige aus dem M-3-Payload
+    legend = stored_status_legend(rows)  # zielwk2 (CIO 5)
+    return [{**row, "status_legend": legend} if row.get("goal_metric_payload_hash") else row for row in rows]
 
 
 def _build_bucket_response(

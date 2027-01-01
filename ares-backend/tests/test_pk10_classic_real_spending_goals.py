@@ -11,7 +11,7 @@ Befund (am Basiskopf 60efcb53 reproduziert):
   Das Backend rechnet danach ohne Teuerung (``goal_liabilities``), das Ziel
   wirkt leichter erreichbar (Eignungsrisiko).
 - Folge 2: Die App zeigte ein reales Ausgabenziel ohne Wertbasis, das PDF
-  desselben Mandats zeigt «CHF … real» (``_goal_target_text``).
+  desselben Mandats zeigt «CHF … real» (``core.customer_terms.entered_amount_text``).
 
 Eine Quelle: Die App rechnet die Teuerung nicht selbst. Sie sendet die Wahl
 und zeigt den gespeicherten ``value_mode`` mit demselben Etikett wie das PDF;
@@ -277,9 +277,11 @@ def test_goals_without_amount_hide_value_mode_and_send_nominal(goal_type, fields
 # ---------------------------------------------------------------------------
 
 def _pdf_target_text(goal_payload: dict) -> str:
-    from services.pdf.documents.advisory_report import _goal_target_text
+    from core.customer_terms import entered_amount_text  # zielwk2: eine Quelle
+    from core.presentation_rounding import goal_value_formatters
 
-    return _goal_target_text(goal_payload, "CHF")
+    return entered_amount_text(goal_payload["target_amount_rappen"], goal_payload["target_value_mode"],
+                               amount=goal_value_formatters("CHF")[0])
 
 
 @pytest.mark.parametrize("goal_type,field", [

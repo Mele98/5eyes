@@ -311,7 +311,12 @@ def test_wm17_fan_is_labelled_nominal_in_pdf_and_reporting():
 
 def test_wm17_goal_target_carries_value_mode():
     from services.advisory_report import _goal_value_mode
-    from services.pdf.documents.advisory_report import _goal_target_text
+    from core.customer_terms import entered_amount_text
+    from core.presentation_rounding import goal_value_formatters
+
+    def _goal_target_text(goal, currency):  # zielwk2: eine Quelle (core.customer_terms)
+        amount = goal_value_formatters(currency)[0]
+        return entered_amount_text(goal["target_amount_rappen"], goal["target_value_mode"], amount=amount) or amount(0)
 
     assert _goal_value_mode(SimpleNamespace(value_mode="real")) == "real"
     assert _goal_value_mode(SimpleNamespace(value_mode=None)) == "nominal"

@@ -23,10 +23,12 @@ Alle Bezeichnungen sind Ares-eigen.
 Bezug: docs/planning/2026-05-24-sprint-u-p21-advisory-report-backend.md
 """
 from __future__ import annotations
-from core.customer_terms import GOAL_VALUE_DUE_LABEL, GOAL_VALUE_TODAY_LABEL  # Offen-P2-1
+from core.customer_terms import goal_value_display, status_legend_for_rows  # zielwk2 (CIO 3/5/7/8)
+from core.goal_fan_marks import fan_marks  # zielwk2 (CIO 7)
 from core.customer_terms import sector_label  # H-306 rest2: deutsche Sektornamen
 from core.goal_metric_contract import (
     GOAL_STATUS_NOT_ASSESSABLE,
+    TAU_UNREACHABLE_PPM,
     canonical_goal_rows,
     goal_shortfall_note,
     goal_status_display,
@@ -34,7 +36,7 @@ from core.goal_metric_contract import (
 )
 
 from core.holdings_rule import ist_partially_derived
-from core.presentation_rounding import format_bps_as_pct, format_pp_difference_bps
+from core.presentation_rounding import format_bps_as_pct, format_pp_difference_bps, goal_value_formatters
 
 import json
 from datetime import datetime, timezone
@@ -896,8 +898,8 @@ def _goal_target_value_rappen(meta: Any) -> int:
 def _goal_value_fields(meta: Any, entry: Any) -> dict[str, Any]:
     """Offen-P2-1 (CIO 31.12.): Zielwert in heutiger Kaufkraft und bei
     Faelligkeit aus dem gespeicherten Snapshot der Soll-Allokation (dieselbe
-    Quelle wie App und Anlagestrategie-PDF), mit den Bezeichnungen aus
-    ``core.customer_terms``. Nur wenn der gespeicherte Erfassungswert noch dem
+    Quelle wie App und Anlagestrategie-PDF); den Text bildet
+    ``core.customer_terms.goal_value_display``. Nur wenn der gespeicherte Erfassungswert noch dem
     heutigen Ziel entspricht (real: heutige Kaufkraft, nominal: Betrag bei
     Faelligkeit); sonst beide None (Anzeige wie bisher)."""
     today = entry.get("target_today_rappen") if isinstance(entry, Mapping) else None
@@ -910,9 +912,26 @@ def _goal_value_fields(meta: Any, entry: Any) -> dict[str, Any]:
         "payment_span_years": span,  # P3-3: Zeitmarke eines Zahlungsstroms
         "target_today_rappen": today,
         "target_due_rappen": due,
-        "target_value_today_label": GOAL_VALUE_TODAY_LABEL,
-        "target_value_due_label": GOAL_VALUE_DUE_LABEL,
     }
+
+
+def _bind_goal_value_display(row: dict[str, Any], mandate: Any) -> None:
+    """zielwk2 (CIO 3/4/8): Zielwert-Text aus ``core.customer_terms.goal_value_display``
+    (derselbe wie App, Reporting und Anlagestrategie)."""
+    amount, percent = goal_value_formatters(str(getattr(mandate, "base_currency", None) or "CHF"))
+    row.update(goal_value_display(row, amount=amount, percent=percent, return_bps=row.get("target_return_bps")))
+
+
+def _bind_span_marks(goals: list[dict[str, Any]], paths: dict[str, Any]) -> dict[str, Any]:
+    """zielwk2 (CIO 7): Lage jedes Ziels im Faecher vom Server -- Spalte des
+    Markers (``fan_t_index``) und beim Zahlungsstrom die Zeitmarke
+    (``payment_span_mark``) aus ``core.goal_fan_marks`` (dieselbe Regel wie
+    das Bericht-PDF). Die Reporting-App liest beides statt einer eigenen
+    Formel. Gibt ``paths`` unveraendert zurueck."""
+    marks = fan_marks(goals, (paths or {}).get("time_axis") if isinstance(paths, dict) else None)
+    for goal in goals:
+        goal.update(marks.get(str(goal.get("goal_id") or ""), {"fan_t_index": None, "payment_span_mark": None}))
+    return paths
 
 
 def _goal_target_return_bps(meta: Any) -> int | None:
@@ -3089,14 +3108,15 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
                 "goal_shortfall": (None if staleness["target_allocation_stale"]
                                    else shortfall.get(str(getattr(meta, "id", "") or ""))),
             })
+            _bind_goal_value_display(goals[-1], mandate)
         return {
             "goals": goals,
             # MC-CONTEXT-001 (PR #663): keine Bewertung = nicht verfuegbar,
             # nie eine gemessene 0 %.
             "goal_achievement_score_bps": None,
             "plan_solvency": None,
-            "monte_carlo_paths": _build_monte_carlo_paths_section(db, mandate),
-            "shortfall_note": goal_shortfall_note(g["goal_shortfall"] for g in goals),  # R-00d
+            "monte_carlo_paths": _bind_span_marks(goals, _build_monte_carlo_paths_section(db, mandate)),
+            "shortfall_note": goal_shortfall_note((g["goal_shortfall"] for g in goals), target_column=False),  # R-00d
             **staleness,
         }
 
@@ -3163,7 +3183,9 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
             **_failure_cause_fields(r),
             # R-00d: gespeicherter Fehlbetrag (None = kein Snapshot fuer das Ziel).
             "goal_shortfall": shortfall.get(gid),
+            "tau": r.get("tau"),  # zielwk2 (CIO 5): Zielniveau = Statusschwelle
         })
+        _bind_goal_value_display(goals[-1], mandate)
     # AR-2: Score aus dem geteilten Helper (single source of truth, identisch zur
     # Key-Metric-Karte). MC-CONTEXT-001 (Codex-Closure-Review PR #663): None
     # (Gate ausgeblendet / keine bewertbaren Goals) bleibt None -- "nicht
@@ -3191,6 +3213,9 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
 
     return {
         "goals": goals,
+        # zielwk2 (CIO 5): Statusschwelle je Härtegrad aus der Zielkennzahl.
+        "status_legend": None if staleness["target_allocation_stale"] else status_legend_for_rows(
+            [g for g in goals if g.get("evaluation_scope") == "priority_funded"], near_miss_ppm=TAU_UNREACHABLE_PPM),
         "goal_achievement_score_bps": goal_achievement_score_bps,
         # GOAL-ACHIEVABILITY-ATTRIBUTION-001: Plan-Solvenz (alle Ziele
         # gemeinsam) genau EINMAL, nie als Zielzeile.
@@ -3199,9 +3224,9 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
         # Engine (services.optimizer.scenario_engine). Bei fehlender TA /
         # CMA / Beratungsvermoegen faellt die Funktion auf data_pending=True
         # mit klarer Begruendung zurueck — UI rendert dann Platzhalter.
-        "monte_carlo_paths": _build_monte_carlo_paths_section(db, mandate),
+        "monte_carlo_paths": _bind_span_marks(goals, _build_monte_carlo_paths_section(db, mandate)),
         # R-00d: Definition, Waehrung, Stand und Bezugsgroesse des Fehlbetrags.
-        "shortfall_note": goal_shortfall_note(g["goal_shortfall"] for g in goals),
+        "shortfall_note": goal_shortfall_note((g["goal_shortfall"] for g in goals), target_column=False),
         **staleness,
     }
 
