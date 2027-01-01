@@ -382,3 +382,19 @@ def test_response_models_keep_the_reevaluation_fields():
                                             shortfall_p25_display_step_rappen=5_000_000).model_dump()
     assert (summary["success_paths"], summary["sample_paths"], summary["shortfall_p25_display_step_rappen"]) == (
         2_669, 20_000, 5_000_000)
+
+
+def test_one_goal_measure_function_feeds_every_goal_number():
+    """#1207-Schnittstelle (Koordinator 01.01.2027): alle Zielgroessen kommen aus
+    ``goal_path_measures``; die Einzelzeile wird nur dort gerufen, SOLL und IST
+    laufen durch dieselbe Funktion."""
+    import inspect
+
+    import services.portfolio_engine_mc_simulation as sim
+
+    source = inspect.getsource(sim)
+    assert source.count("_monte_carlo_goal_summary(") == 2  # Definition + Aufruf in goal_path_measures
+    assert "_monte_carlo_goal_summary(" in inspect.getsource(sim.goal_path_measures)
+    assert inspect.getsource(sim._run_allocation_monte_carlo).count("goal_path_measures(") == 2
+    params = list(inspect.signature(sim.goal_path_measures).parameters)
+    assert params[:2] == ["goals", "path_values_by_year"]

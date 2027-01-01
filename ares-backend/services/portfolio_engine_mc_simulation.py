@@ -2243,6 +2243,45 @@ def _goal_duration_years(goal: Goal, start_year: int, horizon_years: int) -> int
     return 1
 
 
+def goal_path_measures(
+    goals: list[Goal],
+    *,
+    path_values_by_year: list[list[int]],
+    total_path_values_by_year: list[list[int]] | None,
+    annualized_return_samples_bps: list[int],
+    inflation_series_bps: list[int],
+    advisory_wealth_rappen: int,
+    total_wealth_rappen: int,
+    start_year: int,
+    horizon_years: int,
+    policy: OptimizerPolicy,
+    goal_scope: dict | None = None,
+    mask_sink: dict | None = None,
+) -> list[dict]:
+    """mcq2 (A1, #1207-Schnittstelle): die EINE Zielmessung des MC-Kerns.
+
+    Eingang: Pfadmatrix je Jahr (``path_values_by_year[jahr][pfad]``, dazu
+    Gesamtvermoegens- und Scope-Pfade in ``goal_scope``) und die Ziele.
+    Ausgang je Ziel (Reihenfolge der Ziele): Erfolg (``success_paths`` /
+    ``sample_paths``, ``success_rate_pct``), Fehlbetrag P25
+    (``pessimistic_shortfall_rappen`` + ``shortfall_p25_display_step_rappen``)
+    und Median (``median_achievement_pct``, ``projected_value_p50_rappen``);
+    ``mask_sink`` erhaelt je Ziel die Erfolgsmaske (numpy, je Pfad) fuer die
+    Plan-Solvenz. Die Messung je Ziel ist ueber die Pfade vektorisiert.
+    Nachbewertung, Ampel, Plan-Solvenz, Faecher-Pillen, Bericht und PDF lesen
+    nur diese Ausgabe. Der CRN-Seed haengt nicht von Zielen oder Allokation ab
+    (MC_SEED_SCHEME v3: Horizont, Pfadzahl, Anlageklassen)."""
+    return [
+        _monte_carlo_goal_summary(
+            goal, path_values_by_year=path_values_by_year, total_path_values_by_year=total_path_values_by_year,
+            annualized_return_samples_bps=annualized_return_samples_bps, inflation_series_bps=inflation_series_bps,
+            advisory_wealth_rappen=advisory_wealth_rappen, total_wealth_rappen=total_wealth_rappen,
+            start_year=start_year, horizon_years=horizon_years, policy=policy, goal_scope=goal_scope,
+            mask_sink=mask_sink)
+        for goal in goals
+    ]
+
+
 def _monte_carlo_goal_summary(
     goal: Goal,
     *,
@@ -3217,46 +3256,24 @@ def _run_allocation_monte_carlo(
     current_max_drawdowns = current_drawdown_refinement.refined_bps
 
     target_success_masks: dict = {}
-    goal_summaries = [
-        _monte_carlo_goal_summary(
-            goal,
-            path_values_by_year=target_by_year,
-            total_path_values_by_year=(
-                total_target_by_year if total_summary is not None else None
-            ),
-            annualized_return_samples_bps=target_annualized_returns,
-            inflation_series_bps=goal_inflation_series_bps,
-            advisory_wealth_rappen=advisory_wealth_rappen,
-            total_wealth_rappen=total_wealth_rappen,
-            start_year=start_year,
-            horizon_years=horizon_years,
-            policy=policy,
-            goal_scope={"plan": goal_scope_plan, "paths": target_scope_by_year,
-                        "total_paths": total_target_scope_by_year,
-                        "reserve_balance": scope_reserve_balance},  # A-10
-            mask_sink=target_success_masks,
-        )
-        for goal in goals
-    ]
-    current_goal_summaries = [
-        _monte_carlo_goal_summary(
-            goal,
-            path_values_by_year=current_by_year,
-            total_path_values_by_year=(
-                total_current_by_year if total_summary is not None else None
-            ),
-            annualized_return_samples_bps=current_annualized_returns,
-            inflation_series_bps=goal_inflation_series_bps,
-            advisory_wealth_rappen=advisory_wealth_rappen,
-            total_wealth_rappen=total_wealth_rappen,
-            start_year=start_year,
-            horizon_years=horizon_years,
-            policy=policy,
-            goal_scope={"plan": goal_scope_plan, "paths": current_scope_by_year,
-                        "total_paths": total_current_scope_by_year},
-        )
-        for goal in goals
-    ]
+    measure_context = {"inflation_series_bps": goal_inflation_series_bps, "advisory_wealth_rappen": advisory_wealth_rappen,
+                       "total_wealth_rappen": total_wealth_rappen, "start_year": start_year,
+                       "horizon_years": horizon_years, "policy": policy}
+    goal_summaries = goal_path_measures(
+        goals, path_values_by_year=target_by_year,
+        total_path_values_by_year=total_target_by_year if total_summary is not None else None,
+        annualized_return_samples_bps=target_annualized_returns,
+        goal_scope={"plan": goal_scope_plan, "paths": target_scope_by_year,
+                    "total_paths": total_target_scope_by_year,
+                    "reserve_balance": scope_reserve_balance},  # A-10
+        mask_sink=target_success_masks, **measure_context)
+    current_goal_summaries = goal_path_measures(
+        goals, path_values_by_year=current_by_year,
+        total_path_values_by_year=total_current_by_year if total_summary is not None else None,
+        annualized_return_samples_bps=current_annualized_returns,
+        goal_scope={"plan": goal_scope_plan, "paths": current_scope_by_year,
+                    "total_paths": total_current_scope_by_year},
+        **measure_context)
 
     _plan_index = _plan_scope_index(goal_scope_outflows)
     target_plan_solvency = _plan_solvency_from_masks(

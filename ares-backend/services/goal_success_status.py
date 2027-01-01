@@ -233,8 +233,9 @@ def goal_items_weighted_success_bps(goal_analysis: Iterable[Mapping]) -> int | N
 # Bericht, Anlagestrategie und Reporting gleich:
 #
 # * Erfolgswahrscheinlichkeit = ``success_paths / sample_paths`` der
-#   Zielmessung der Simulation (``_monte_carlo_goal_summary`` ->
-#   ``_goal_scope_success`` fuer Ausgabenziele). Schnittstelle zu #1207
+#   EINEN Zielmessung der Simulation (``portfolio_engine_mc_simulation.
+#   goal_path_measures`` -> ``_monte_carlo_goal_summary`` -> ``_goal_scope_success``
+#   fuer Ausgabenziele). Schnittstelle zu #1207
 #   (Zielmessung Zahlungsstrom / strikte Rangprioritaet): diese Funktion liest
 #   nur Zaehler und Nenner der Simulation; eine neue Zielmessung aendert allein
 #   die Erfolgsmaske in ``_goal_scope_success`` bzw.
