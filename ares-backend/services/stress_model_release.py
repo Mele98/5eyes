@@ -46,6 +46,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from core import person_identity
+from core.db_integrity import raise_if_check_violation
 from core.evidence import SCHEME_V1, canonical_json
 from core.export_row_notes import register_row_note
 from core.install_seal import STRESS_MODEL_RELEASE_DOMAIN, SealInvalid, SealKeyUnavailable
@@ -395,6 +396,7 @@ def propose_stress_model_release(db: Session, user: Any, *, committee: Any, deci
             db.flush()
     except IntegrityError as exc:
         _drop_cache(db)  # erneut lesen: der Konflikt ist jetzt sichtbar
+        raise_if_check_violation(exc)  # CHECK-Verstoss ist kein Konflikt (zentraler 422)
         raise _conflict("Für diese Modellfassung besteht bereits ein offener oder freigegebener Datensatz") from exc
     _audit(db, author, row, "CREATE", None)
     _drop_cache(db)
