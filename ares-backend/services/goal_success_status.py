@@ -28,7 +28,7 @@ aber keinen Status mehr.
 EINE Quelle (CIO-Entscheid zu #667): kanonisch ist die priorisierte, vom
 Optimizer publizierte Erfolgswahrscheinlichkeit (``goal_achievability``,
 ``evaluation_scope=priority_funded``) -- seit #659 im Scope des Objectives
-und dieselbe Quelle wie im Bericht (``_compute_goal_achievement_score_bps``).
+und dieselbe Quelle wie im Bericht (``_compute_goal_achievement_score``).
 Nur wenn sie fuer ein Ziel fehlt (Altbestand/IST, keine Optimizer-Evidenz),
 gilt ``success_rate_pct`` der Simulation als Schaetzung
 (``success_probability_source = "simulation"``).
@@ -45,7 +45,7 @@ from __future__ import annotations
 import math
 from typing import Any, Iterable, Mapping
 
-from core.customer_terms import goal_reevaluation_status_note
+from core.customer_terms import GOAL_NOT_MEASURED_NOTE, goal_reevaluation_status_note
 from core.presentation_rounding import probability_bps  # mcq3 (B8)
 from core.goal_metric_contract import (
     GOAL_STATUS_NOT_ASSESSABLE,
@@ -191,12 +191,13 @@ def report_goal_weight(weight_bps) -> float:
     return weight if weight > 0 else 1.0
 
 
-def weighted_success_probability_bps(
+def weighted_success_probability(
     pairs: Iterable[tuple[float, float]],
-) -> int | None:
-    """Gewichtete Erfolgswahrscheinlichkeit in bps aus (probability 0..1,
-    Gewicht). Einzige Formel fuer Bericht, Cockpit-Kachel (JS-Spiegel
-    ``goalSuccessSummary``) und Foundation-Beispiel."""
+) -> float | None:
+    """Gewichtete Erfolgswahrscheinlichkeit 0..1 aus (probability 0..1, Gewicht).
+    Einzige Formel fuer Bericht, Cockpit-Kachel (JS-Spiegel ``goalSuccessSummary``,
+    dieselbe IEEE-Reihenfolge) und Foundation-Beispiel. mcq4 (N5): Quelle DER
+    Anzeige (``format_probability``) und der bps (``probability_bps``)."""
     weighted_sum = 0.0
     weight_total = 0.0
     for probability, weight in pairs:
@@ -204,7 +205,15 @@ def weighted_success_probability_bps(
         weight_total += float(weight)
     if weight_total <= 0:
         return None
-    return probability_bps(weighted_sum / weight_total)  # mcq3 (B8): eine Rundung, HALF_UP
+    return weighted_sum / weight_total
+
+
+def weighted_success_probability_bps(
+    pairs: Iterable[tuple[float, float]],
+) -> int | None:
+    """bps der gewichteten Erfolgswahrscheinlichkeit -- aus demselben exakten
+    Wert wie die Anzeige (mcq3 B8: eine Rundung, HALF_UP)."""
+    return probability_bps(weighted_success_probability(pairs))
 
 
 def goal_items_weighted_success_bps(goal_analysis: Iterable[Mapping]) -> int | None:
@@ -344,10 +353,19 @@ def _derived_from_shown_status(out: dict[str, Any], row: Mapping[str, Any]) -> d
     return out
 
 
-def _without_simulation(row: Mapping[str, Any]) -> dict[str, Any]:
+# mcq4 (N3): Gruende einer Zeile ohne Zahl (Feld ``reevaluation_unavailable_reason``).
+REEVALUATION_NO_SIMULATION = "no_simulation"
+REEVALUATION_NO_GOAL_MEASUREMENT = "no_goal_measurement"
+
+
+def _without_simulation(row: Mapping[str, Any], reason: str = REEVALUATION_NO_SIMULATION) -> dict[str, Any]:
     """mcq3 (B1): Zielzeile ohne Simulation -- keine Zahl, kein Fehlbetrag,
     Status «nicht bewertbar» (fail-closed wie die Kennzahlkarten); die
-    Optimizer-Werte bleiben nur als ``optimizer_*`` (Audit)."""
+    Optimizer-Werte bleiben nur als ``optimizer_*`` (Audit). mcq4 (N3): auch bei
+    vorhandener Simulation ohne gezaehlte Messung dieses Ziels
+    (``REEVALUATION_NO_GOAL_MEASUREMENT``) -- dann traegt die Zeile den Grund
+    als Kundentext (``GOAL_NOT_MEASURED_NOTE``); den Grund einer gesperrten
+    Simulation nennt der Faecher-Hinweis desselben Kanals."""
     out = {
         **row,
         "optimizer_probability": row.get("probability"),
@@ -358,7 +376,8 @@ def _without_simulation(row: Mapping[str, Any]) -> dict[str, Any]:
         **goal_status_display(GOAL_STATUS_NOT_ASSESSABLE),
         "probability_source": None,
         "reevaluation_unavailable": True,
-        "status_reevaluation_note": None,
+        "reevaluation_unavailable_reason": reason,
+        "status_reevaluation_note": GOAL_NOT_MEASURED_NOTE if reason == REEVALUATION_NO_GOAL_MEASUREMENT else None,
     }
     if "shortfall_p25_rappen" in row:
         out.update({"optimizer_shortfall_p25_rappen": row.get("shortfall_p25_rappen"),
@@ -374,8 +393,10 @@ def reevaluate_achievability(rows: Iterable[Mapping[str, Any]] | None,
     nicht ausserhalb des Horizonts, mit tau) und die Plan-Solvenz werden
     nachbewertet; Altbewertungen bleiben unveraendert. Ohne Simulation (Faecher
     gesperrt: ``monte_carlo`` None) fail-closed: zielindividuelle Zeilen und
-    Plan-Solvenz ohne Zahl (``_without_simulation``). Eine Simulation ohne
-    Zielmessung (keine ``goal_summaries``) laesst die Zeilen unveraendert. Idempotent."""
+    Plan-Solvenz ohne Zahl (``_without_simulation``). mcq4 (N3): mit Simulation
+    ebenso JEDE zertifizierte Zielzeile ohne gezaehlte Messung (keine bzw. leere
+    ``goal_summaries``, fehlende goal_id, Zeile ohne Zaehler): «nicht bewertbar»
+    mit Grund, nie still die Optimierer-Zahl und nie ein gemischter Score. Idempotent."""
     rows = [dict(row) for row in rows or [] if isinstance(row, Mapping)]
     if not rows:
         return rows
@@ -386,8 +407,6 @@ def reevaluate_achievability(rows: Iterable[Mapping[str, Any]] | None,
     mc = monte_carlo
     summaries = {str(item.get("goal_id")): item for item in mc.get("goal_summaries") or []
                  if isinstance(item, Mapping) and item.get("goal_id") is not None}
-    if not summaries:
-        return rows
     out: list[dict] = []
     for row in rows:
         scope = str(row.get("evaluation_scope") or "")
@@ -399,8 +418,17 @@ def reevaluate_achievability(rows: Iterable[Mapping[str, Any]] | None,
             # setzt «nicht bewertbar» bei fehlender Evidenz) bzw. die frische
             # Optimizer-Zeile beim Generate (Status des Optimierers).
             certified = str(row.get("status") or "") not in _UNCERTIFIED and _tau(row) is not None
-            if counts is None or not certified or row.get("outside_simulation_horizon"):
+            if not certified or row.get("outside_simulation_horizon"):
                 out.append(row)
+                continue
+            if counts is None:  # mcq4 (N3): Simulation ohne gezaehlte Messung dieses Ziels
+                unmeasured = _without_simulation(row, REEVALUATION_NO_GOAL_MEASUREMENT)
+                summary = summaries.get(str(row.get("goal_id") or ""))
+                if isinstance(summary, Mapping) and summary.get("evaluation_status") == GOAL_NOT_EVALUATED:
+                    # Faelligkeit nach dem Pfadende: der Grund der Simulation, nicht «keine Messung».
+                    unmeasured.update(reevaluation_unavailable_reason=str(summary.get("not_evaluated_reason") or GOAL_NOT_EVALUATED),
+                                      status_reevaluation_note=summary.get("evaluation_note") or unmeasured["status_reevaluation_note"])
+                out.append(unmeasured)
                 continue
             overlaid = _overlay(row, *counts)
             summary = summaries[str(row.get("goal_id"))]
@@ -457,5 +485,6 @@ __all__ = [
     "canonical_success_by_goal",
     "goal_items_weighted_success_bps",
     "report_goal_weight",
+    "weighted_success_probability",
     "weighted_success_probability_bps",
 ]

@@ -45,7 +45,7 @@ from typing import TYPE_CHECKING
 
 from config import backtest_customer_release, settings
 from services.advisory_decision_envelope import advisory_report_cache_scope
-from services.advisory_report import compute_advisory_report
+from services.advisory_report import compute_advisory_report, displayed_goal_rows  # noqa: F401 -- mcq4 (N7): Gate liest die Anzeige
 
 if TYPE_CHECKING:  # nur Annotationen
     from models.mandates import Mandate

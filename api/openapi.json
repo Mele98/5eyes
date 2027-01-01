@@ -12295,6 +12295,17 @@
             ],
             "title": "Not Evaluated Reason"
           },
+          "path_success_probability": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path Success Probability"
+          },
           "path_success_rate_pct": {
             "anyOf": [
               {
