@@ -423,7 +423,7 @@ def test_day_change_between_calculation_and_write_forces_a_new_check(foundation)
     s, mandate, plan = _prepare(world)
     assert plan.today == "2027-01-02"
     before = _system_triggers(SF, world["mandate_id"])
-    with time_machine.travel("2027-01-03 00:00:05+01:00", tick=False):
+    with time_machine.travel("2027-01-03 12:00:00+01:00", tick=False):  # Mittag: in jeder Zeitzone Folgetag
         with pytest.raises(engine.SystemReviewInputsChanged):
             _apply(s, mandate, plan)
     s.close()

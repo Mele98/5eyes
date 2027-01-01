@@ -597,8 +597,8 @@ def apply_system_review_refresh(
     Abweichung wird nichts geschrieben und nichts aufgeloest
     (``SystemReviewInputsChanged``)."""
     _lock_system_review_write(db, mandate)
-    if plan.inputs is None or plan.inputs.today != plan.today \
-            or capture_system_review_inputs(db, mandate) != plan.inputs:
+    # Der Stichtag steckt in ``inputs.today`` (Tageswechsel = Abweichung).
+    if plan.inputs is None or capture_system_review_inputs(db, mandate) != plan.inputs:
         raise SystemReviewInputsChanged(
             f"Mandat {mandate.id}: Eingaben oder System-Trigger seit der Berechnung geaendert."
         )

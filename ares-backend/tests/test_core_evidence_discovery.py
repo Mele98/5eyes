@@ -38,6 +38,12 @@ EXCLUDED_DIRS = frozenset(
 # (Datei, Funktions-Qualname) -> Begruendung. Heute leer: alle Fundstellen
 # sind inventarisiert.
 UNINVENTORIED_EXCEPTIONS: dict[tuple[str, str], str] = {
+    # A1205b B1: fluechtiger Vergleichswert der Systempruefung (Rechenphase vs.
+    # Schreibphase derselben Anfrage), eigene Domaene ares/system-review-inputs/1,
+    # nie gespeichert, nie ausgeliefert -- keine Evidenz; belegt in
+    # tests/test_r5_sqlock_a1205b_inputs.py.
+    ("services/system_review_inputs.py", "system_review_input_version"):
+        "A1205b Pruefwert der Systempruefung (fluechtig, nie persistiert)",
     # CCX P5: Stdlib-Blaetter (duerfen core.evidence nicht importieren);
     # eigene Domaene b"Ares\x00ares/risk-parameter-set/1\x00" bzw.
     # b"Ares\x00ares/goal-metric/1\x00", Integer-only, belegt in
