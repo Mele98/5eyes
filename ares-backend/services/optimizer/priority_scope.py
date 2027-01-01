@@ -199,6 +199,17 @@ def _rank_due_by_column_cached(rank: int, key: tuple) -> tuple[dict, dict]:
 
 
 _MISSING = object()
+_JOINT_REF = object()  # subset(): Bewertungspfad = gemeinsamer Pfad der Auswahl
+
+
+def _pick(values, index):
+    """``values[index]`` (Pfadauswahl entlang Achse 0); fuer Ganzzahl-Indizes
+    per ``take`` (dieselben Elemente, Laufzeit)."""
+    if isinstance(values, np.ndarray) and values.ndim >= 1 and isinstance(index, np.ndarray) and (
+        index.dtype.kind in "iu" and index.ndim == 1
+    ):
+        return values.take(index, axis=0)
+    return values[index]
 
 
 class _IndexedCache(dict):
@@ -216,7 +227,7 @@ class _IndexedCache(dict):
         if dict.__contains__(self, key):
             return dict.__getitem__(self, key)
         if key in self._source:
-            value = self._source[key][self._index]
+            value = _pick(self._source[key], self._index)
             dict.__setitem__(self, key, value)
             return value
         return default
@@ -793,10 +804,15 @@ class PriorityScopeWealth:
         if value is None:
             return None
         if isinstance(value, dict):
-            hit = {column: np.asarray(v)[index] if np.ndim(v) else v for column, v in value.items()}
+            hit = {column: _pick(np.asarray(v), index) if np.ndim(v) else v for column, v in value.items()}
         else:
-            ref = shared.get(id(value))
-            hit = value[index] if ref is None else (ref() if callable(ref) else ref)
+            ref = shared.get(id(value), _MISSING)
+            if ref is _MISSING:
+                hit = _pick(value, index)
+            elif ref is _JOINT_REF:
+                hit = self.joint
+            else:
+                hit = self._cache[ref]
         self._reserved[key] = hit
         return hit
 
@@ -997,15 +1013,17 @@ class PriorityScopeWealth:
                 self.for_goal(goal)
                 self.plan_paths(goal)
         subset = PriorityScopeWealth(
-            joint=self.joint[index], liabilities=self.liabilities, replay=None,
+            joint=_pick(self.joint, index), liabilities=self.liabilities, replay=None,
         )
         # zielwk2 (Phase B, Laufzeit): Auswahl erst beim ersten Zugriff (keine
         # Vorab-Materialisierung aller Scopes je Bootstrap-Stichprobe).
         subset._cache = _IndexedCache(self._cache, index)
         subset._economic = _IndexedCache(self._economic, index)
         # Unveraenderte Bewertungspfade sind der Scope-Pfad selbst: geteilt, nicht kopiert.
-        shared = {id(value): (lambda k=key: subset._cache[k]) for key, value in self._cache.items()}
-        shared[id(self.joint)] = subset.joint
+        # Verweis per Schluessel statt Closure auf ``subset`` (Laufzeit: kein
+        # Referenzzyklus je Stichprobe, der erst vom zyklischen GC frei wird).
+        shared = {id(value): key for key, value in self._cache.items()}
+        shared[id(self.joint)] = _JOINT_REF
         subset._reserved_source = ({k: v for k, v in self._reserved.items() if k != ("growth",)}, index, shared)
         subset._keys = self._keys
         return subset
