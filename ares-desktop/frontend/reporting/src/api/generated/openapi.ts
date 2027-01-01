@@ -11765,6 +11765,8 @@ export interface components {
             median_achievement_pct?: number | null;
             /** Not Evaluated Reason */
             not_evaluated_reason?: string | null;
+            /** Path Success Probability */
+            path_success_probability?: number | null;
             /** Path Success Rate Pct */
             path_success_rate_pct?: number | null;
             /** Pessimistic Shortfall Rappen */

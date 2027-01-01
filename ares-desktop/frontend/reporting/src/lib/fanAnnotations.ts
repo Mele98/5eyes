@@ -16,7 +16,7 @@
  * test_monolith_fan_annotations_contract.py). Keine Zusicherung: der Satz
  * beschreibt nur die simulierte Verteilung (Quantile).
  */
-import { fmtChfCompactAmount, fmtProbPct, probabilityBps } from './format';
+import { fmtChfCompactAmount, fmtProb, formatChfFromRappen } from './format';
 
 export type FanEndKey = 'p90' | 'p50' | 'p10';
 
@@ -30,61 +30,89 @@ function finite(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v);
 }
 
-/** „2.41 Mio. · Median" -- leer bei nicht-endlichem Wert. mcq3: unter null
+/** mcq4 (N2): wortgleich zu core/customer_terms FAN_DEPLETED_SHORT_TEXT/FAN_DEPLETED_GAP_TEXT. */
+export const FAN_DEPLETED_SHORT_TEXT = 'aufgebraucht';
+export const FAN_DEPLETED_GAP_TEXT = 'aufgebraucht, Finanzierungslücke {amount}';
+
+/** mcq4 (N2): EINE Darstellung eines Endwerts (= App fanEndValueText). Kurz
+ * (Endlabel): „2.41 Mio." bzw. „aufgebraucht"; lang (Satz): „CHF 2.41 Mio." bzw.
+ * „aufgebraucht, Finanzierungslücke CHF 7'650'000" -- nie ein Minusbetrag. */
+export function fanEndValueText(chf: number, full = false, currency: string | null = null): string {
+  if (chf < 0) {
+    return full
+      ? FAN_DEPLETED_GAP_TEXT.replace('{amount}', formatChfFromRappen(Math.round(-chf * 100), currency))
+      : FAN_DEPLETED_SHORT_TEXT;
+  }
+  return full ? `${currency ? `${currency} ` : ''}${fmtChfCompactAmount(chf)}` : fmtChfCompactAmount(chf);
+}
+
+/** „2.41 Mio. · Median" -- leer bei nicht-endlichem Wert; unter null
  * „aufgebraucht · Median" (die Grafik endet bei null, kein Minusbetrag). */
 export function fanEndLabelText(chf: number | null | undefined, key: FanEndKey): string {
   if (!finite(chf)) return '';
-  return `${chf < 0 ? 'aufgebraucht' : fmtChfCompactAmount(chf)} · ${END_SUFFIX[key] ?? END_SUFFIX.p50}`;
+  return `${fanEndValueText(chf)} · ${END_SUFFIX[key] ?? END_SUFFIX.p50}`;
 }
 
 /**
- * „Ruhestand · 82 %". Ohne belastbare Wahrscheinlichkeit (null/undefined/
- * nicht-endlich) nur das Label -- nie eine erfundene Prozentzahl.
- * `estimate` = Simulations-Fallback (keine publizierte Optimizer-Evidenz):
- * gekennzeichnet als „Ruhestand · ~82 %".
+ * „Ruhestand · 82 %" aus der Wahrscheinlichkeit 0..1 (mcq4 N5: direkt aus p,
+ * fmtProb). Ohne belastbare Wahrscheinlichkeit nur das Label. `estimate` =
+ * Simulationsquelle: „Ruhestand · ~82 %".
  */
 export function fanGoalPillText(
   label: string | null | undefined,
-  probPct: number | null | undefined,
+  probability: number | null | undefined,
   estimate = false,
 ): string {
   const l = String(label ?? '').trim() || 'Ziel';
-  if (!finite(probPct)) return l;
-  return `${l} · ${estimate ? '~' : ''}${fmtProbPct(probPct)}`;
+  if (!finite(probability)) return l;
+  return `${l} · ${estimate ? '~' : ''}${fmtProb(probability)}`;
 }
 
-/** Publizierte Zielerreichung des Optimizers (goal_achievability-Zeile). */
-export interface FanCanonicalGoalProbability {
-  /** 0..1 */
-  probability?: number | null;
-  evaluation_scope?: string | null;
+/** Zielzeile (App: goal_analysis; Report: auf dieselbe Form abgebildet). */
+export interface FanGoalRow {
+  success_probability?: number | null;
+  success_probability_pct?: number | null;
+  path_success_probability?: number | null;
+  path_success_rate_pct?: number | null;
+  success_probability_source?: string | null;
+  evaluation_status?: string | null;
   outside_simulation_horizon?: boolean | null;
 }
 
+function present(v: unknown): boolean {
+  return v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
+}
+
+/** mcq4 (N6): Spiegel von goalSuccessProbability (goal-analysis-integrity.js). */
+export function goalSuccessProbability(row: FanGoalRow | null | undefined): number | null {
+  if (!row) return null;
+  if (present(row.success_probability)) return Number(row.success_probability);
+  if (present(row.success_probability_pct)) return Math.max(0, Math.min(100, Number(row.success_probability_pct))) / 100;
+  if (present(row.path_success_probability)) return Number(row.path_success_probability);
+  if (present(row.path_success_rate_pct)) return Math.max(0, Math.min(100, Number(row.path_success_rate_pct))) / 100;
+  return null;
+}
+
+/** mcq4 (N6): EINE Stern-/Schaetzungsregel (Spiegel von goalSuccessIsEstimate):
+ * nur die Simulationsquelle bzw. ohne Quelle und ohne kanonischen Wert. */
+export function goalSuccessIsEstimate(row: FanGoalRow | null | undefined): boolean {
+  if (!row || goalSuccessProbability(row) === null) return false;
+  const src = row.success_probability_source;
+  if (src === 'simulation') return true;
+  return !src && !present(row.success_probability) && !present(row.success_probability_pct);
+}
+
 /**
- * CIO-Entscheid (AA-UX-HONEST-FAN-001, gilt auch fuer #667): kanonische
- * Quelle der Ziel-Pille ist die priorisierte, vom Optimizer publizierte
- * Erfolgswahrscheinlichkeit (goal_achievability, `priority_funded`) --
- * derselbe Wert wie `probability_bps` im Report.
- *  - priority_funded, im Horizont, Wert vorhanden -> {pct, estimate:false}
- *  - priority_funded, aber ausserhalb des Horizonts -> null (nur Label;
- *    die 0 ist eine Konvention, keine Messung)
- *  - keine/keine priorisierte Evidenz -> Simulationswert als Schaetzung
- *    {pct, estimate:true}, sonst null.
+ * mcq4 (N6): Ziel-Pille aus DERSELBEN Zielzeile und Regel wie die Zielliste
+ * (goalSuccessProbability/goalSuccessIsEstimate). Nicht bewertet bzw. ausserhalb
+ * des Horizonts -> null (nur Label).
  */
 export function fanGoalProbability(
-  canonical: FanCanonicalGoalProbability | null | undefined,
-  simulationPct: number | null | undefined,
-): { pct: number; estimate: boolean } | null {
-  if (canonical && canonical.evaluation_scope === 'priority_funded') {
-    if (canonical.outside_simulation_horizon) return null;
-    if (finite(canonical.probability)) {
-      // bps-genau wie probability_bps im Report (kein 82.00000000000001); mcq3 (B8): dieselbe Rundung
-      return { pct: (probabilityBps(canonical.probability) as number) / 100, estimate: false };
-    }
-  }
-  if (finite(simulationPct)) return { pct: simulationPct, estimate: true };
-  return null;
+  row: FanGoalRow | null | undefined,
+): { probability: number; estimate: boolean } | null {
+  if (!row || row.outside_simulation_horizon || row.evaluation_status === 'not_evaluated') return null;
+  const p = goalSuccessProbability(row);
+  return p === null ? null : { probability: p, estimate: goalSuccessIsEstimate(row) };
 }
 
 /** „▲ CHF 5.00 Mio. über Skala" (Ziel liegt oberhalb der y-Skala). */
@@ -105,6 +133,11 @@ export function fanRangeSentence(
   const y = String(year ?? '').trim();
   // Waehrung unbekannt -> kein Satz (lieber keiner als ein falsch beschrifteter).
   if (!currency || !y || !finite(p10Chf) || !finite(p90Chf) || p10Chf > p90Chf) return '';
+  // mcq4 (N2): ein Endwert unter null nie als Minusbetrag (customer_terms FAN_RANGE_SENTENCE_GAP_TEXT).
+  if (p10Chf < 0) {
+    const gap = `${y}: 10-%-Wert Ihres Vermögens ${fanEndValueText(p10Chf, true, currency)}; 90-%-Wert ${fanEndValueText(p90Chf, true, currency)}`;
+    return gap.endsWith('.') ? gap : `${gap}.`;
+  }
   const lo = fmtChfCompactAmount(p10Chf);
   const hi = fmtChfCompactAmount(p90Chf);
   const MIO = ' Mio.';
