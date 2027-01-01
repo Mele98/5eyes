@@ -491,7 +491,7 @@
   "status": 200
  },
  "privacy.subject_request.export": {
-  "sha256": "232c9e83556ae53fada39493c7858c943d63e67f12335b10fa136d8845fc8814",
+  "sha256": "d1a452c715713c3cc7a2082c67a99e40e028a14982ebd56814aabb03c6833201",
   "shape": {
    "decision": "str",
    "export": {
@@ -935,6 +935,7 @@
         "depot_bank": "null",
         "hidden_report_sections": "null",
         "id": "str",
+        "input_generation": "int",
         "investment_universe": "str",
         "jurisdiction": "null",
         "life_expectancy_year": "null",
