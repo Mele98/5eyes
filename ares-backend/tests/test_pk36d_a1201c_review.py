@@ -261,5 +261,5 @@ def test_not_equivalent_block_hides_the_net_tracking_error():
     assert block["te_bps"] is None and "te_bps" in block["not_shown"]["keys"]
     assert set(NOT_EQUIVALENT_KEYS) >= {"te_bps", "ir_x100", "cagr_diff_bps"}
     assert "Tracking Error nach Gebühren nicht ausgewiesen" in " ".join(BACKTEST_NOT_EQUIVALENT_TABLE_TEXT.split())
-    assert "Tracking Error nach Gebühren nicht ausgewiesen; Risikomass: Tracking Error vor Gebühren" \
+    assert "Tracking Error nach Gebühren nicht ausgewiesen; Tracking Error vor Gebühren als Risikomass" \
         in BACKTEST_NOT_EQUIVALENT_TABLE_TEXT
