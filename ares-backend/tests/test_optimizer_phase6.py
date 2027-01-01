@@ -55,6 +55,17 @@ from services.portfolio_engine import (
     generate_target_allocation,
 )
 from tests.risk_fixture_helpers import CURRENT_RISK_SCHEMA_MARKERS, add_current_risk_answers
+from tests.import_day_clock import fixed_import_clock
+
+#: zb33 (Zeitbombe 01.01.2027): fester Stichtag statt Wanduhr. ``_seed_mandate``
+#: legt die Zieldaten als ``today + 365*N Tage`` an. Die Bucket-Zaehlungen der
+#: Sensitivitaetstests (Pension isoliert 5, mit Vermoegensziel 6 Buckets,
+#: Horizonte 10/8/11) gelten, solange diese Daten im Kalenderjahr
+#: ``today.year + N`` liegen. In den ersten Januartagen fallen sie wegen der
+#: Schalttage ins Vorjahr (01.01.2027 + 1825 T. = 31.12.2031, also Jahr +4):
+#: Die Pension belegt dann korrekt ein Kalenderjahr mehr. Das ist eine Eigenschaft
+#: der Fixture, kein Produktfehler (Beleg im PR). Die Werte bleiben unveraendert.
+_fixed_clock = fixed_import_clock(date(2026, 12, 22))
 
 
 def _now() -> str:
@@ -549,7 +560,7 @@ def test_sensitivity_open_ended_pension_negative_shift_preserves_stream_duration
         if liability["goal_id"] == gid
     )
     # GOAL-RECURRENCE-SCHEDULE-001 / ADR-2 (2026-10-11): die Buckets sind
-    # Kalenderjahre. Die Pension beginnt im Oktober von today+5J, der
+    # Kalenderjahre. Die Pension beginnt am 21.12.2031 (Stichtag + 1825 T.), der
     # Baseline-Horizont deckt today.year .. today.year+9 -- belastet sind
     # also die Kalenderjahre today+5 .. today+9, das sind FUENF. Vorher
     # waren es sechs, weil der Startindex ein Jahrestag-Bucket war und
@@ -639,7 +650,7 @@ def test_sensitivity_open_ended_negative_shift_respects_unaffected_goal_floor(
         if liability["goal_id"] == gid
     )
     # GOAL-RECURRENCE-SCHEDULE-001 / ADR-2 (2026-10-11): die Buckets sind
-    # Kalenderjahre. Die Pension beginnt im Oktober von today+5J, der
+    # Kalenderjahre. Die Pension beginnt am 21.12.2031 (Stichtag + 1825 T.), der
     # Baseline-Horizont deckt today.year .. today.year+9 -- belastet sind
     # also die Kalenderjahre today+5 .. today+9, das sind FUENF. Vorher
     # waren es sechs, weil der Startindex ein Jahrestag-Bucket war und
