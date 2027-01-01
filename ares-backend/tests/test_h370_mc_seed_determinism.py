@@ -42,8 +42,26 @@ PROBE = Path(__file__).resolve().parent / "h370_mc_seed_probe.py"
 # Digest fd798c45865e...a56aca014. Aufbrauchjahr unveraendert 2051. Der
 # Digest ist plattformtreu (Rechennachweis ohne libm-abgeleitete Floats).
 PIN_SEED = 612827840783379165
-PIN_P50_J20_RAPPEN = 83_277_162
-PIN_MC_DIGEST = "d6dfd49bd98ffeee2377c32d3be008623093e456b8597069df72d84a96fa90b2"
+# zielwk3 (#1207, CTO-Entscheid 02.01.2027): neu gepinnt 83_277_162 -> 83_301_414.
+# Der Seed ist unveraendert (612827840783379165, Schema v3-crn); geaendert haben
+# sich die Eingaben des Fundament-Falls durch die gewollten Methodenaenderungen
+# von #1207. Zerlegung (Bisect, je Prozesslauf dieser Probe): vor #1207
+# 83_277_162; Kopf ohne 0929900a (Teuerung ACT/365.25) 83_274_018 (S-02
+# Bezahlt-Pfad / zielwk2 -> andere Strategie); mit 0929900a 83_301_414.
+# Unabhaengiger Beleg: die eingefrorene skalare Pfadschleife
+# (tests/mc_scalar_reference.py, ohne vektorisierten Kern) auf denselben
+# CRN-Ziehungen (20'000 x 44 x 5) und denselben Eingaben ergibt P50 J20 =
+# 83_301_414 Rp, rappengenau gleich dem Kern. Die Teuerung der Ziele
+# (core.inflation_time) mit Fraction nachgerechnet: Familienvermoegen 8.5 Mio.
+# real, 02.01.2027 -> 31.12.2035 (3'285 Tage / 365.25): 971'793'002 Rp;
+# Einkommensbruecke erste Zahlung 01.01.2033 (2'191 Tage): 19'681'581 Rp --
+# Fraction und Blatt auf den Rappen gleich. Mutation: 1 Rappen mehr im Kern
+# (SOLL-Cashflow Jahr 1) macht diesen Test rot.
+PIN_P50_J20_RAPPEN = 83_301_414
+# zielwk3: Digest aus demselben Grund neu (vorher d6dfd49bd98f...a96fa90b2). Die
+# skalare Referenz liefert denselben ganzen Payload: jeder Schluessel ausser den
+# Nachweisfeldern, die sie nicht kennt (F4, model_basis, mcq2-Zaehler), ist gleich.
+PIN_MC_DIGEST = "48c8e3cb3e3431ac7120daca287c0d2ef99c7261fcb648320abcdbcd0f3ff73f"
 
 
 def _probe(tmp_dir: Path, hashseed: str, valuation_iso: str = "2027-01-02") -> dict:
