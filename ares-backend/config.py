@@ -1001,6 +1001,10 @@ class Settings(BaseSettings):
     # Tenant-DEK envelope encryption. Production/Tier-2 should supply this via
     # env/vault (TENANT_MASTER_KEK); development can pass an explicit KEK in tests.
     tenant_master_kek: str = Field(default='', repr=False)
+    # H-389 (A1210b-05): ausgemusterte Master-KEKs (durch Leerraum oder Komma
+    # getrennt), nur zum Pruefen alter Siegel (core/install_seal.py) nach einer
+    # KEK-Rotation. Neue Siegel entstehen immer mit ``tenant_master_kek``.
+    tenant_master_kek_retired: str = Field(default='', repr=False)
     # RB-1: Pfad der DPAPI-geschuetzten KEK-Ablage (Datei im userData-Ordner der
     # Desktop-Shell; Electron setzt ihn beim Spawn). Leer = keine Ablage: die
     # KEK kommt dann ausschliesslich aus TENANT_MASTER_KEK (Server/Staging,

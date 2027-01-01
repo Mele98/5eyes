@@ -339,7 +339,9 @@ def test_exempt_leaves_allowlist_is_explicit_and_versioned(gate):
          "core.backtest_relative", "core.fee_schedule", "core.cost_impact",
          # w41b (H-347 N-P2-4): Anzeige der Bonitaetsverteilung aus depot_check,
          # Texte/Rundung/Format per Kontext (Review-Entscheid).
-         "core.credit_quality_display"}
+         "core.credit_quality_display",
+         # H-389: ein Siegel der Installation (Freigaberegister, NAV-Record) -- Review-Entscheid.
+         "core.install_seal"}
     )
 
 
@@ -782,7 +784,8 @@ def test_n_k1_leaf_stdlib_allowlist_is_explicit(gate):
     assert gate.LEAF_ALLOWED_STDLIB == frozenset(
         {
             "__future__", "abc", "collections.abc", "dataclasses", "enum", "functools",
-            "hashlib", "json", "types", "typing",
+            # hmac: Review-Entscheid H-389 (core.install_seal, ein Siegel).
+            "hashlib", "hmac", "json", "types", "typing",
         }
     )
 
