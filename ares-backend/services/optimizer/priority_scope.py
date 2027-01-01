@@ -162,12 +162,24 @@ def _rank_due_by_column_cached(rank: int, key: tuple) -> tuple[dict, dict]:
     return group, higher
 
 
-def _new_deficit_columns(paths: np.ndarray, cols: np.ndarray) -> np.ndarray:
-    """``neu(S, c)`` je Pfad und Spalte ``cols`` (wie ``core.priority_cover``):
-    Zuwachs von ``max(0, -Pfad)`` gegenueber der Vorspalte."""
+def _new_deficit_rows(paths: np.ndarray, cols: np.ndarray) -> np.ndarray:
+    """``neu(S, c)`` (wie ``core.priority_cover``) als (Spalte x Pfad):
+    Zuwachs von ``max(0, -Pfad)`` gegenueber der Vorspalte. Zeilenweise
+    (zusammenhaengender Speicher) gerechnet -- Laufzeit, Werte identisch."""
+    if cols.size and int(cols[0]) >= 1:
+        lo = int(cols[0]) - 1
+        # eigene Kopie (nie eine Sicht auf den Pfad: unten wird darin gerechnet)
+        deficit = np.array(paths[:, lo:int(cols[-1]) + 1].T, dtype=np.float64, order="C", copy=True)
+        np.negative(deficit, out=deficit)
+        np.maximum(deficit, 0.0, out=deficit)
+        if int(cols[-1]) - int(cols[0]) + 1 == cols.size:
+            out = deficit[1:] - deficit[:-1]
+        else:
+            out = deficit[cols - lo] - deficit[cols - 1 - lo]
+        return np.maximum(out, 0.0, out=out)
     now = np.maximum(0.0, -paths[:, cols])
     before = np.where(cols >= 1, np.maximum(0.0, -paths[:, np.maximum(cols - 1, 0)]), 0.0)
-    return np.maximum(0.0, now - before)
+    return np.ascontiguousarray(np.maximum(0.0, now - before).T)
 
 
 def rank_charges_on_paths(
@@ -195,10 +207,11 @@ def rank_charges_on_paths(
         lt_all = np.asarray(lt_paths, dtype=np.float64)
         cols = np.asarray(columns, dtype=np.intp)
         cap = np.asarray([group.get(c, 0.0) + higher.get(c, 0.0) for c in columns], dtype=np.float64)
-        values = np.minimum(
-            np.maximum(0.0, _new_deficit_columns(le, cols) - _new_deficit_columns(lt_all, cols)), cap,
-        )
-        hit = values.any(axis=0)
+        rows = _new_deficit_rows(le, cols)  # Spalte x Pfad
+        rows -= _new_deficit_rows(lt_all, cols)
+        np.maximum(rows, 0.0, out=rows)
+        np.minimum(rows, cap[:, None], out=rows)
+        hit = rows.any(axis=1)
         if not hit.any():
             return out
         if not any(higher.get(c, 0.0) > 0.0 for i, c in enumerate(columns) if hit[i]):
@@ -208,12 +221,12 @@ def rank_charges_on_paths(
             # Ueberhang) = Ueberhang, keine Rueckbelastung) -- exakt, ohne Schleife.
             for i, column in enumerate(columns):
                 if hit[i]:
-                    out[column][:] = values[:, i]
+                    out[column][:] = rows[i]
             return out
         # Pfade ohne Ueberhang: keine Anlastung -- nur die uebrigen ins Blatt.
-        active = np.flatnonzero(values.any(axis=1))
-        le_active, lt, values = le[active], lt_all[active].T, values[active]
-        excess = {int(c): values[:, i] for i, c in enumerate(columns) if hit[i]}
+        active = np.flatnonzero(rows.any(axis=0))
+        le_active, lt = le[active], lt_all[active].T
+        excess = {int(c): rows[i, active] for i, c in enumerate(columns) if hit[i]}
     else:
         # Laufzeit (exakt): ein Pfad, der an keiner betrachteten Spalte im
         # Defizit ist, hat keinen Ueberhang -- nur die uebrigen Pfade.
@@ -652,6 +665,31 @@ class PriorityScopeWealth:
                 needed = max(needed, self._reserved_last_column(goal, n_cols))
         return needed
 
+    def _needed_columns(self, keys, n_cols: int) -> list[int]:
+        """``_needed_column`` fuer alle ``keys`` in einem Durchgang (Laufzeit;
+        dieselben Werte: je Ziel der eigene Scope bis zur letzten gelesenen
+        bzw. reservierten Spalte, der hoehere Scope bis zur letzten
+        reservierten Spalte)."""
+        needed: dict = {}
+        reserved_by_rank: dict[int, int] = {}
+        higher_by_rank: dict[int, GoalLiability | None] = {}
+        for goal in self.liabilities:
+            expense = goal.target_kind in _EXPENSE_KINDS
+            reserved = 0
+            if expense:
+                rank = _rank(goal)
+                if rank not in reserved_by_rank:
+                    reserved_by_rank[rank] = self._reserved_last_column(goal, n_cols)
+                    higher_by_rank[rank] = self._higher_goal(goal)
+                reserved = reserved_by_rank[rank]
+            key = self._scope_key(goal)
+            needed[key] = max(needed.get(key, 0), _last_read_column(goal, n_cols), reserved)
+            higher = higher_by_rank.get(_rank(goal)) if expense else None
+            if higher is not None:
+                higher_key = self._scope_key(higher)
+                needed[higher_key] = max(needed.get(higher_key, 0), reserved)
+        return [needed.get(key, 0) for key in keys]
+
     def _reserved_last_column(self, goal: GoalLiability, n_cols: int) -> int:
         """S-02: ein Ausgabenziel liest seinen Scope bis zur letzten Faelligkeit
         aller Ziele mit Rang <= eigenem Rang (reservierte kuenftige Zahlungen)."""
@@ -748,11 +786,14 @@ class PriorityScopeWealth:
         if charges:
             # alle Faelligkeitsspalten in einem Schritt (Laufzeit; Werte wie je Spalte)
             cols = np.fromiter(charges, dtype=np.intp, count=len(charges))
-            charge = np.stack([np.asarray(charges[c], dtype=np.float64) for c in charges], axis=1)
-            current = base[:, cols]
-            if ((charge > 0.0) | (current < 0.0)).any():
+            charge = np.stack([np.asarray(charges[c], dtype=np.float64) for c in charges])  # Spalte x Pfad
+            current = np.array(base[:, cols].T, dtype=np.float64, order="C", copy=True)
+            unpaid = charge > 0.0
+            if unpaid.any() or (current < 0.0).any():
                 out = np.array(base, dtype=np.float64, copy=True)
-                out[:, cols] = np.where(charge > 0.0, -charge, np.maximum(current, 0.0))
+                np.maximum(current, 0.0, out=current)
+                np.negative(charge, out=charge)
+                out[:, cols] = np.where(unpaid, charge, current).T
                 out.setflags(write=False)
         self._reserved[("paths", rank)] = out
         return out
@@ -856,7 +897,7 @@ class PriorityScopeWealth:
         results = replay.simulate_many(
             [(scope_path, excluded) for scope_path, excluded in keys],
             joint=self.joint,
-            stops=[self._needed_column(k, n_cols) for k in keys],
+            stops=self._needed_columns(keys, n_cols),
         )
         for pending_key, result in zip(keys, results):
             self._cache[pending_key] = result

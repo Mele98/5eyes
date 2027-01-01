@@ -366,3 +366,43 @@ def test_bootstrap_subset_keeps_the_market_factor_of_the_reserved_path():
     charges = full.rank_charges(zweit)
     assert min(charges[1][:3]) > 0  # -10 %-Pfade: Rang 2 ganz oder teilweise angelastet
     assert np.array_equal(subset.rank_charges(zweit)[1], charges[1][index])
+
+
+def test_needed_columns_in_one_pass_equal_the_per_key_rule():
+    """Laufzeit: ``_needed_columns`` (ein Durchgang) = ``_needed_column`` je
+    Scope (Referenz), auch mit Gleichrang, Vermoegensziel und hoeherem Scope."""
+    import numpy as np
+
+    from test_goal_attribution_priority_replay_contracts import _goal
+
+    from services.optimizer.goal_liabilities import goals_to_liabilities
+    from services.optimizer.priority_scope import PriorityScopeWealth
+
+    goals = []
+    for goal_id, amount, rank, years in (("a", 80, 1, 3), ("b", 50, 2, 1), ("c", 40, 2, 5), ("d", 30, 4, 2)):
+        goal = _goal(goal_id=goal_id, amount=amount, rank=rank, hardness="Hart")
+        goal.horizon_years = years
+        goals.append(goal)
+    liabilities = goals_to_liabilities(goals, horizon_years=6)
+    scopes = PriorityScopeWealth(joint=np.zeros((3, 7)), liabilities=liabilities)
+    keys = sorted({scopes._scope_key(goal) for goal in liabilities} - {None}, key=repr) + [None]
+    assert scopes._needed_columns(keys, 7) == [scopes._needed_column(key, 7) for key in keys]
+    assert max(scopes._needed_columns(keys, 7)) > 0
+
+
+def test_solver_entry_point_never_writes_into_the_scope_paths():
+    """Ein Pfad (Vektor mit Laenge 1): die zeilenweise Rechnung arbeitet auf
+    einer Kopie -- die (schreibgeschuetzten) Scope-Pfade bleiben unberuehrt."""
+    np = pytest.importorskip("numpy")
+    from types import SimpleNamespace
+
+    from services.optimizer.priority_scope import rank_charges_on_paths
+
+    le = np.array([[100.0, -20.0, -60.0, -90.0]]); lt = np.array([[100.0, 10.0, -10.0, -30.0]])
+    le.setflags(write=False); lt.setflags(write=False)
+    before = (le.copy(), lt.copy())
+    liabilities = [SimpleNamespace(target_kind="cashflow_in_year", rank=1, liability_path_rappen=(0, 0, 30)),
+                   SimpleNamespace(target_kind="cashflow_in_year", rank=2, liability_path_rappen=(30, 40, 0))]
+    charges = rank_charges_on_paths(le, lt, 2, liabilities)
+    assert np.array_equal(le, before[0]) and np.array_equal(lt, before[1])
+    assert set(charges) == {1, 2}
