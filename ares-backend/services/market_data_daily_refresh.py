@@ -8,7 +8,6 @@ from __future__ import annotations
 import logging
 import time
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal
 from typing import Any, Iterable
 
 from sqlalchemy.orm import Session
@@ -18,10 +17,10 @@ from models.review import Product, RecommendationPosition
 from services.market_data.asset_class_price_backfill import (
     DEFAULT_SYMBOL_MAP,
     RETURN_BASIS_PR,
+    _bar_rate_x10000,
     _bar_raw_close_rappen,
     _resolve_currency,
     bar_observation,
-    bar_symbol_source,
     SymbolIdentityRefused,
     identity_error,
     series_terms,
@@ -40,25 +39,6 @@ DEFAULT_FX_CURRENCIES = ("USD", "EUR", "JPY", "GBP")
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
-
-
-def _decimal_to_x10000(value: Any) -> int | None:
-    if value is None:
-        return None
-    try:
-        scaled = int(round(float(Decimal(value)) * 10000))
-    except (ArithmeticError, ValueError, TypeError):
-        return None
-    return scaled if scaled > 0 else None
-
-
-def _bar_rate_to_chf_x10000(bar: Any) -> int | None:
-    price = (
-        bar.adjusted_close
-        if getattr(bar, "adjusted_close", None) is not None
-        else getattr(bar, "close", None)
-    )
-    return _decimal_to_x10000(price)
 
 
 def _active_position_products(db: Session, *, max_symbols: int) -> list[Product]:
@@ -233,10 +213,10 @@ def _refresh_asset_class_prices(db: Session, aggregator: Any, errors: list[dict]
                     source=f"{DAILY_PRICE_SOURCE_PREFIX}:{symbol}",
                     overwrite=True,
                     provider=str(getattr(bar, "source", None) or "unknown"),
-                    # A1209b-01: Symbol des Balkens; die Schreibseite prueft es
-                    # gegen die Quelle (derselbe Identitaetsweg wie der Backfill).
-                    symbol=bar.symbol,
-                    symbol_source=bar_symbol_source(bar),
+                    # A1209b-01 / A1209c-01: der Balken selbst; die Schreibseite
+                    # prueft sein Symbol gegen die Quelle (derselbe Identitaetsweg
+                    # wie der Backfill).
+                    bar=bar,
                     return_basis=RETURN_BASIS_PR,
                     fetched_at=datetime.utcnow().isoformat(),
                     raw_close_rappen=close_rappen,
@@ -274,8 +254,8 @@ def _refresh_fx_rates(
         symbol = _fx_symbol_for(currency)
         try:
             bar = aggregator.get_eod(symbol, target_date)
-            rate = _bar_rate_to_chf_x10000(bar)
-            if rate is None:
+            rate = _bar_rate_x10000(bar)  # OR-1: dieselbe Regel wie der Backfill
+            if rate is None or rate <= 0:
                 raise ValueError("Provider lieferte keinen gueltigen FX-Schlusskurs.")
         except Exception as exc:  # noqa: BLE001
             errors.append({
@@ -300,8 +280,7 @@ def _refresh_fx_rates(
                     source=f"{DAILY_PRICE_SOURCE_PREFIX}:{symbol}",
                     overwrite=True,
                     observation=bar_observation(bar, fx=True),
-                    symbol=bar.symbol,
-                    symbol_source=bar_symbol_source(bar),
+                    bar=bar,
                     provider=str(getattr(bar, "source", None) or "unknown"),
                     fetched_at=datetime.utcnow().isoformat(),
                 )

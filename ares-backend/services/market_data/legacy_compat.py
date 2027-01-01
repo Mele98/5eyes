@@ -13,10 +13,11 @@ Output-Format:
     resolved = {
         "UBSG.SW": {
             "price_date": "2026-05-08",       # ISO
-            "price_rappen": 2875,             # Close * 100 als int
+            "price_rappen": 2875,             # Close in Rappen (base.market_units)
             "source": "yfinance|stooq|...",
             "symbol": "UBSG.SW",              # Symbol des Balkens (A1209b-01)
             "symbol_source": "provider_response|request_echo",
+            "bar": Bar,                       # A1209c-01: gestempelter Balken
         },
         ...
     }
@@ -28,10 +29,9 @@ import logging
 import time
 from datetime import date as Date
 from datetime import datetime, timezone
-from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Callable
 
-from .aggregator import MarketDataAggregator, bar_symbol_source
+from .aggregator import PRICE_DECIMALS, MarketDataAggregator, bar_symbol_source, market_units
 from .exceptions import AuthoritativeSymbolNotFound, ProviderError, RateLimitError, SymbolNotFound
 
 logger = logging.getLogger(__name__)
@@ -43,12 +43,6 @@ logger = logging.getLogger(__name__)
 AUTHORITATIVE_FAILURE_MARKER = "[AUTHORITATIVE_SOURCE_FAILED]"
 # Fehlercode (provider_code) fuer eine ungueltige explizite Konfiguration.
 AGGREGATOR_CONFIGURATION_INVALID = "AGGREGATOR_CONFIGURATION_INVALID"
-
-
-def _to_rappen(amount: Decimal) -> int:
-    """Decimal-Close zu int-rappen (Close * 100, kaufmaennisch gerundet wie
-    bisher der Standardanbieter yfinance im Preis-Updater, A1209b-01)."""
-    return int((amount * Decimal(100)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
 def fetch_latest_prices_via_aggregator(
@@ -131,10 +125,10 @@ def fetch_latest_prices_via_aggregator(
             logger.warning("aggregator unexpected error for %s: %s", symbol, exc)
             failures[symbol] = f"unexpected: {exc}"
             continue
-        try:
-            price_rappen = _to_rappen(Decimal(bar.close))
-        except Exception as exc:  # noqa: BLE001
-            failures[symbol] = f"price-conversion: {exc}"
+        # OR-1 / A1209c-03: die eine Rappen-Regel (Dezimaltext, exakt half-up).
+        price_rappen = market_units(getattr(bar, "close", None), PRICE_DECIMALS)
+        if price_rappen is None:
+            failures[symbol] = f"price-conversion: kein Dezimalkurs ({getattr(bar, 'close', None)!r})"
             continue
         resolved[symbol] = {
             "price_date": bar.date.isoformat(),
@@ -142,5 +136,8 @@ def fetch_latest_prices_via_aggregator(
             "source": bar.source or "aggregator",
             "symbol": bar.symbol,
             "symbol_source": bar_symbol_source(bar),
+            # A1209c-01: der Balken selbst -- nur er belegt Symbol und Herkunft
+            # an der Schreibseite (``upsert_price_history``).
+            "bar": bar,
         }
     return resolved, failures

@@ -30,6 +30,8 @@ from types import SimpleNamespace as NS
 
 import pytest
 
+from tests.market_data_fake_support import issued  # H-394 A1209c-01: Balken wie aus der Provider-Schicht
+
 from tests.test_depot_snapshot_ist_stress import session_factory  # noqa: F401
 from tests.test_h357a_observation_identity import _bar, _confirm, _evidence, _seed, _terms  # noqa: F401
 
@@ -43,8 +45,8 @@ def _ebar(symbol, close, *, day=TRADING_DAY, source="yfinance", symbol_source="r
     from services.market_data.base import Bar
 
     c = Decimal(str(close))
-    return Bar(symbol=symbol, date=day, open=c, high=c, low=c, close=c, adjusted_close=c, currency="USD",
-               volume=12, source=source, symbol_source=symbol_source)
+    return issued(Bar(symbol=symbol, date=day, open=c, high=c, low=c, close=c, adjusted_close=c, currency="USD",
+               volume=12, source=source, symbol_source=symbol_source))
 
 
 class _EodAgg:
@@ -348,7 +350,7 @@ def test_evidence_stores_where_the_symbol_came_from(session_factory, symbol_sour
     bars = [_bar("SYN-A", DAY, "100")]
     import dataclasses
 
-    bars = [dataclasses.replace(b, symbol_source=symbol_source) for b in bars]
+    bars = [issued(dataclasses.replace(b, symbol_source=symbol_source)) for b in bars]
     n, errors, conflicts, _agg = _confirm(s, bars)
     assert (n, errors, conflicts) == (1, [], [])
     (ev,) = _evidence(s)
@@ -392,7 +394,9 @@ def test_upsert_fx_requires_the_fetch_evidence():
     from services.market_data.asset_class_price_backfill import _upsert_fx
 
     params = inspect.signature(_upsert_fx).parameters
-    for name in ("symbol", "symbol_source", "provider", "fetched_at"):
+    # H-394 A1209c-01: Symbol und Herkunft kommen aus dem Balken (``bar``), nie als freie Argumente.
+    assert "symbol" not in params and "symbol_source" not in params
+    for name in ("bar", "provider", "fetched_at"):
         assert params[name].default is inspect.Parameter.empty, name
 
 

@@ -26,7 +26,7 @@ from typing import Any, Callable, ContextManager
 from core.evidence import SCHEME_V1_ASCII, evidence_hash
 
 from .aggregator import MarketDataAggregator
-from .base import SYMBOL_SOURCE_PROVIDER_RESPONSE, SYMBOL_SOURCE_REQUEST_ECHO, Bar, ProductInfo
+from .base import SYMBOL_SOURCE_PROVIDER_RESPONSE, SYMBOL_SOURCE_REQUEST_ECHO, Bar, ProductInfo, _issue, provider_issued
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +68,9 @@ def _bar_to_dict(bar: Bar) -> dict:
 
 
 def _dict_to_bar(d: dict) -> Bar:
-    return Bar(
+    # A1209c-01: der Cache gibt nur wieder, was ein Provider geliefert hat
+    # (geschrieben nur aus Ergebnissen des Aggregators) -> Provider-Stempel.
+    return _issue(Bar(
         symbol=str(d["symbol"]),
         date=Date.fromisoformat(d["date"]),
         open=Decimal(d["open"]),
@@ -82,7 +84,7 @@ def _dict_to_bar(d: dict) -> Bar:
         fallback_reason=d.get("fallback_reason"),
         symbol_source=(SYMBOL_SOURCE_PROVIDER_RESPONSE if d.get("symbol_source") == SYMBOL_SOURCE_PROVIDER_RESPONSE
                        else SYMBOL_SOURCE_REQUEST_ECHO),
-    )
+    ))
 
 
 def _product_to_dict(p: ProductInfo) -> dict:
@@ -320,7 +322,8 @@ class CachedAggregator:
             except (KeyError, ValueError, TypeError) as exc:
                 logger.warning("cache: corrupt eod entry (%s)", exc)
         bar = self._base.get_eod(symbol, on_date)
-        self._write_cache("eod", key, _bar_to_dict(bar))
+        if provider_issued(bar):  # A1209c-01: nie einen Balken ohne Stempel "waschen"
+            self._write_cache("eod", key, _bar_to_dict(bar))
         return bar
 
     def get_history(self, symbol: str, start: Date, end: Date) -> list[Bar]:
@@ -335,7 +338,8 @@ class CachedAggregator:
             except (KeyError, ValueError, TypeError) as exc:
                 logger.warning("cache: corrupt history entry (%s)", exc)
         bars = self._base.get_history(symbol, start, end)
-        self._write_cache("history", key, [_bar_to_dict(b) for b in bars])
+        if all(provider_issued(b) for b in bars):  # A1209c-01, siehe get_eod
+            self._write_cache("history", key, [_bar_to_dict(b) for b in bars])
         return bars
 
     def lookup_isin(self, isin: str) -> ProductInfo:

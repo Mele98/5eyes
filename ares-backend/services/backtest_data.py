@@ -64,8 +64,10 @@ from services.market_data.return_provenance import (
     proxy_series_kind,
     is_trading_day,
     resolve_row_provenance,
+    row_series_symbol,
     series_source_symbol,
     source_symbol_conflict,
+    symbol_identity,
     total_return_gap,
     series_calendar,
     series_label,
@@ -887,7 +889,9 @@ def _row_segment(row: Any) -> DailySegment:
     raw = getattr(row, "raw_close_rappen", None)
     return DailySegment((
         getattr(row, "provider", None), getattr(row, "return_basis", None),
-        getattr(row, "adjustment_as_of", None), getattr(row, "symbol", None),
+        getattr(row, "adjustment_as_of", None),
+        # H-394 A1209c-04: Altzeile ohne Symbol nur mit eindeutigem Stammsatz (Quelle).
+        row_series_symbol(getattr(row, "source", None), getattr(row, "symbol", None)),
         int(raw) if raw is not None else None,
     ))
 
@@ -933,7 +937,9 @@ def daily_series_provenance(series: str, segments: Mapping[str, DailySegment], *
         cause = "basis"
     elif not legacy and next(iter(kinds))[1] == RETURN_BASIS_TR and len({seg[2] for seg in segments.values()}) > 1:
         cause = "adjustment"
-    elif not legacy and _symbol_mismatch(segments, series_source_symbol(source)):
+    elif _symbol_mismatch(segments, series_source_symbol(source)):
+        # H-394 A1209c-04: je Zeile, AUCH im Altbestand -- eine Zeile ohne
+        # belegtes Symbol (``row_series_symbol``) hat eine unbelegte Herkunft.
         cause = "symbol"
     if cause is not None:
         # H-328 P2-1: Befund statt sofortiger Sperre -- sperren nur Reihen mit
@@ -950,12 +956,15 @@ def daily_series_provenance(series: str, segments: Mapping[str, DailySegment], *
 
 def _symbol_mismatch(segments: Mapping[str, DailySegment], expected: str | None) -> bool:
     """H-343 (C-H343-04): je Zeile -- fehlendes Symbol, Abweichung von der
-    Vorgabe der Quelle oder (ohne Vorgabe) mehr als ein Symbol."""
+    Vorgabe der Quelle oder (ohne Vorgabe) mehr als ein Symbol.
+
+    H-394 A1209c-02: «Abweichung» nach DER Symbolregel der Schreibseite
+    (``symbol_identity``, exakt oder belegter Alias), keine zweite Regel."""
     symbols = [seg[3] for seg in segments.values()]
     if any(sym is None for sym in symbols):
         return True
     if expected is not None:
-        return any(sym != expected for sym in symbols)
+        return any(not symbol_identity(expected, sym) for sym in symbols)
     return len(set(symbols)) > 1
 
 

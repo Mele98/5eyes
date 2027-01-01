@@ -36,7 +36,12 @@ from .base import (
     Bar,
     MarketDataProvider,
     ProductInfo,
+    provider_issued,
+    reissue,
 )
+# OR-1 / A1209c-03: die eine Rappen-Regel fuer jeden Kurs- und FX-Schreiber;
+# die Schreiber importieren sie hier, zusammen mit dem Identitaetsweg.
+from .base import FX_DECIMALS, PRICE_DECIMALS, market_units  # noqa: F401 - Re-Export
 from .exceptions import (
     AuthoritativeSymbolNotFound,
     MarketDataError,
@@ -45,6 +50,7 @@ from .exceptions import (
     ProviderUnavailableError,
     RateLimitError,
     SymbolNotFound,
+    is_egress_refusal,
 )
 from .health import HealthState
 
@@ -113,18 +119,27 @@ class SymbolIdentityRefused(ValueError):
         )
 
 
-def confirm_identity(expected_symbol: str | None, returned_symbol, symbol_source, *, day=None) -> str:
-    """A1209b-01: DIE Identitaetspruefung der Schreibseite. Liefert die
-    Symbolherkunft (``provider_response`` oder ``request_echo``), wenn der
-    Kurs das angefragte Symbol traegt (``symbol_identity``) und seine
-    Herkunft angegeben ist; sonst ``SymbolIdentityRefused``."""
-    source = symbol_source if symbol_source in SYMBOL_SOURCES else None
-    if source is None or not symbol_identity(expected_symbol, returned_symbol):
+def confirm_identity(expected_symbol: str | None, bar, *, day=None) -> tuple[str, str]:
+    """A1209b-01 / A1209c-01: DIE Identitaetspruefung der Schreibseite.
+
+    Sie glaubt dem Aufrufer nichts: geprueft wird der Balken selbst, und nur
+    ein Balken aus der Provider-Schicht (``base.provider_issued``) belegt
+    Symbol und Symbolherkunft. Liefert (Symbol, Herkunft) des Balkens, wenn
+    er das angefragte Symbol traegt (``symbol_identity``); sonst
+    ``SymbolIdentityRefused`` (auch fuer einen selbst gebauten Balken)."""
+    issued = provider_issued(bar)
+    returned = getattr(bar, "symbol", None)
+    source = bar_symbol_source(bar) if issued else None
+    if day is None:
+        day = getattr(bar, "date", None)
+    if not issued or not symbol_identity(expected_symbol, returned):
         raise SymbolIdentityRefused({
-            "cause": SymbolIdentityRefused.cause, "expected": expected_symbol, "returned": returned_symbol,
+            "cause": SymbolIdentityRefused.cause, "expected": expected_symbol, "returned": returned,
             "symbol_source": source, "date": day.isoformat() if hasattr(day, "isoformat") else day,
+            # A1209c-01: ein Balken ohne Stempel der Provider-Schicht belegt nichts.
+            **({} if issued else {"provider_issued": False}),
         })
-    return source
+    return returned, source
 
 
 def identity_refusal(expected_symbol: str, bars) -> dict | None:
@@ -133,8 +148,7 @@ def identity_refusal(expected_symbol: str, bars) -> dict | None:
     vor jeder Aenderung, fuer den ganzen Abruf (alles oder nichts)."""
     for bar in bars or ():
         try:
-            confirm_identity(expected_symbol, getattr(bar, "symbol", None), bar_symbol_source(bar),
-                             day=getattr(bar, "date", None))
+            confirm_identity(expected_symbol, bar)
         except SymbolIdentityRefused as exc:
             return exc.refusal
     return None
@@ -277,9 +291,12 @@ class MarketDataAggregator:
             try:
                 healthy = bool(p.is_healthy())
                 health_exc: BaseException | None = None
-            except PermissionError:
-                raise  # Egress-Sperre: kein Provider-Ausfall, der Sperrgrund geht an den Aufrufer
             except Exception as exc:  # noqa: BLE001 - defensive
+                if is_egress_refusal(exc):
+                    # A1209c-06: nur die typisierte Egress-Sperre (EgressBlocked) ist
+                    # kein Provider-Ausfall; der Sperrgrund geht an den Aufrufer. Jede
+                    # andere PermissionError (z. B. Dateirechte) = Health-Check fehlgeschlagen.
+                    raise
                 healthy = False
                 health_exc = exc
             if not healthy:
@@ -298,11 +315,13 @@ class MarketDataAggregator:
         if not reasons:
             return result
         reason = "; ".join(reasons)
-        if isinstance(result, (Bar, ProductInfo)):
+        if isinstance(result, Bar):
+            return reissue(result, fallback_reason=reason)  # A1209c-01: Stempel bleibt
+        if isinstance(result, ProductInfo):
             return dataclasses.replace(result, fallback_reason=reason)
         if isinstance(result, list):
             return [
-                dataclasses.replace(item, fallback_reason=reason) if isinstance(item, Bar) else item
+                reissue(item, fallback_reason=reason) if isinstance(item, Bar) else item
                 for item in result
             ]
         return result

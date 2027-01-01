@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import ast
 import datetime
+import functools
 import inspect
 import textwrap
 from pathlib import Path
@@ -187,23 +188,33 @@ def test_daily_job_refuses_a_foreign_product_price(session_factory, monkeypatch)
 # ---------------------------------------------------------------------------
 # Schreibseite direkt: ohne Bestaetigung keine Zeile
 # ---------------------------------------------------------------------------
-def _point(**kw):
+def _point(symbol="VT", symbol_source="provider_response", issued=True, **kw):
+    """H-394 A1209c-01: Symbol und Herkunft stehen im Balken; ``issued=False``
+    = selbst gebauter Balken (nicht aus der Provider-Schicht)."""
     from price_updater import PricePoint
+    from services.market_data.base import Bar
+    from tests.market_data_fake_support import issued_bar
 
     base = dict(price_date=TRADING_DAY, price_rappen=12345, currency="CHF", source="yfinance",
-                requested_symbol="VT", symbol="VT", symbol_source="provider_response")
+                requested_symbol="VT")
     base.update(kw)
-    return PricePoint(**base)
+    bar = None
+    if symbol is not None:
+        bar = issued_bar(symbol, base["price_date"], "123.45", source=base["source"], symbol_source=symbol_source)
+        if not issued:
+            bar = Bar(**{f: getattr(bar, f) for f in Bar.__dataclass_fields__})
+    return PricePoint(bar=bar, **base)
 
 
 @pytest.mark.parametrize("over", [
     {"symbol": None},
     {"symbol": "IWDA.AS"},
-    {"symbol_source": None},
-    {"symbol_source": "guess"},
+    {"issued": False},  # A1209c-01: selbst gebauter Balken mit behauptetem provider_response
+    {"issued": False, "symbol_source": "request_echo"},
+    {"price_rappen": 12346},  # A1209c-01: Kurs neben dem Balken behauptet
     {"requested_symbol": "IWDA.AS", "symbol": "IWDA.AS"},  # angefragt ein fremdes Symbol
-    {"requested_symbol": None, "symbol": None, "symbol_source": None},  # Punkt ohne Identitaet
-    {"source": "synthetic_par", "requested_symbol": None, "symbol": None, "symbol_source": None},
+    {"requested_symbol": None, "symbol": None},  # Punkt ohne Identitaet
+    {"source": "synthetic_par", "requested_symbol": None, "symbol": None},
 ])
 def test_upsert_price_history_refuses_without_confirmed_identity(session_factory, monkeypatch, over):
     import price_updater
@@ -241,7 +252,7 @@ def test_synthetic_par_only_for_a_synthetic_product(session_factory, monkeypatch
     monkeypatch.setattr(price_updater, "resolve_market_profile",
                         lambda product: {"lookup_mode": "synthetic_par", "lookup_symbol": None})
     _, outcome = price_updater.upsert_price_history(
-        s, p, _point(source="synthetic_par", requested_symbol=None, symbol=None, symbol_source=None))
+        s, p, _point(source="synthetic_par", requested_symbol=None, symbol=None))
     s.flush()
     assert outcome == "inserted" and _rows(s) == [(p.id, TRADING_DAY, 12345, "synthetic_par", None, None)]
     # Gegenprobe: ein Produkt mit Nachschlagesymbol nimmt keinen symbollosen Parikurs an.
@@ -250,7 +261,7 @@ def test_synthetic_par_only_for_a_synthetic_product(session_factory, monkeypatch
                         lambda product: {"lookup_mode": "direct", "lookup_symbol": "AAPL"})
     with pytest.raises(price_updater.SymbolIdentityRefused):
         price_updater.upsert_price_history(
-            s, q, _point(source="synthetic_par", requested_symbol=None, symbol=None, symbol_source=None))
+            s, q, _point(source="synthetic_par", requested_symbol=None, symbol=None))
     assert [r for r in _rows(s) if r[0] == q.id] == []
 
 
@@ -270,22 +281,33 @@ def test_update_of_an_existing_row_stamps_the_confirmed_symbol(session_factory, 
 
 
 @pytest.mark.parametrize("writer", ["_upsert_price", "_upsert_fx"])
-def test_asset_class_writers_require_symbol_and_source(writer):
+def test_asset_class_writers_require_the_bar(writer):
+    """H-394 A1209c-01: Pflicht ist der Balken; Symbol und Herkunft sind keine Argumente."""
     import services.market_data.asset_class_price_backfill as b
 
     params = inspect.signature(getattr(b, writer)).parameters
-    for name in ("symbol", "symbol_source"):
-        assert params[name].kind is inspect.Parameter.KEYWORD_ONLY
-        assert params[name].default is inspect.Parameter.empty, (writer, name)
+    assert params["bar"].kind is inspect.Parameter.KEYWORD_ONLY
+    assert params["bar"].default is inspect.Parameter.empty, writer
+    assert "symbol" not in params and "symbol_source" not in params, writer
 
 
-@pytest.mark.parametrize("source,symbol,symbol_source", [
-    ("daily:URTH", "FOREIGN-B", "provider_response"),
-    ("daily:URTH", "URTH", None),
-    ("backfill:GLD", None, "request_echo"),
-    ("manual:GLD", "GLD", "request_echo"),  # Quelle ohne Symbolvorgabe: keine Bestaetigung
+def _ac_bar(symbol, *, issued=True, symbol_source="provider_response"):
+    from services.market_data.base import Bar
+    from tests.market_data_fake_support import issued_bar
+
+    if symbol is None:
+        return None
+    bar = issued_bar(symbol, TRADING_DAY, "1.00", currency="USD", symbol_source=symbol_source)
+    return bar if issued else Bar(**{f: getattr(bar, f) for f in Bar.__dataclass_fields__})
+
+
+@pytest.mark.parametrize("source,symbol,issued", [
+    ("daily:URTH", "FOREIGN-B", True),
+    ("daily:URTH", "URTH", False),  # A1209c-01: selbst gebauter Balken
+    ("backfill:GLD", None, True),
+    ("manual:GLD", "GLD", True),  # Quelle ohne Symbolvorgabe: keine Bestaetigung
 ])
-def test_upsert_price_refuses_and_writes_nothing(session_factory, source, symbol, symbol_source):
+def test_upsert_price_refuses_and_writes_nothing(session_factory, source, symbol, issued):
     from models.snapshots import AssetClassPriceHistory
     from services.market_data.aggregator import SymbolIdentityRefused
     from services.market_data.asset_class_price_backfill import _upsert_price
@@ -293,7 +315,7 @@ def test_upsert_price_refuses_and_writes_nothing(session_factory, source, symbol
     s = session_factory()
     with pytest.raises(SymbolIdentityRefused):
         _upsert_price(s, asset_class="Aktien", price_date=TRADING_DAY, close_rappen=100, currency="USD",
-                      source=source, overwrite=True, symbol=symbol, symbol_source=symbol_source)
+                      source=source, overwrite=True, bar=_ac_bar(symbol, issued=issued))
     s.flush()
     assert s.query(AssetClassPriceHistory).count() == 0
 
@@ -309,8 +331,7 @@ def test_upsert_fx_refuses_a_foreign_rate_and_keeps_the_row(session_factory):
     s.commit()
     with pytest.raises(SymbolIdentityRefused):
         _upsert_fx(s, currency="USD", price_date=TRADING_DAY, rate_to_chf_x10000=10000, source="daily:CHF=X",
-                   overwrite=True, symbol="URTH", symbol_source="provider_response", provider="yfinance",
-                   fetched_at=NOW)
+                   overwrite=True, bar=_ac_bar("URTH"), provider="yfinance", fetched_at=NOW)
     assert s.get(AssetClassFxHistory, "fx-1").rate_to_chf_x10000 == 7800
 
 
@@ -352,6 +373,41 @@ _PROVIDER_DIR = "services/market_data/providers/"
 #: Module, die Provider-Klassen bauen bzw. als Paket ausgeben (kein Kursabruf).
 _PROVIDER_BUILDERS = {"services/market_data/provider_registry.py": "baut die konfigurierten Provider",
                       "services/market_data/__init__.py": "Paketausgabe der Provider-Klassen"}
+#: H-394 A1209c-01: ``BUILTIN_PROVIDERS`` (Konstruktoren der Provider) nur hier.
+_REGISTRY_USERS = {"services/market_data/provider_registry.py": "definiert die Registry",
+                   "services/market_data/factory.py": "baut Aggregatoren aus der Registry"}
+#: H-394 A1209c-01: weitere Anbieterklassen ausserhalb der Kursanbieter (keine Kurse).
+_OTHER_PROVIDER_DIRS = ("services/market_data/etf/providers/", "services/market_data/macro/providers/")
+#: H-394 A1209c-01: Netzbibliotheken gibt es in KEINEM Produktmodul ausser den
+#: Anbieterverzeichnissen und diesen Modulen (je mit Grund); keines davon ist
+#: ein Kursmodul (``test_every_exception_of_the_guard_is_still_needed``).
+_NETWORK_EXCEPTIONS = {
+    "core/db_location.py": "socket: Rechnername fuer den Live-DB-Waechter, kein Abruf",
+    "services/egress_manifest.py": "socket: die Egress-Sperre selbst",
+    "services/eodhd_client.py": "Stammdaten-Vorschau der Produktsuche (Referenzdaten), kein Kurs",
+    "services/event_delivery.py": "Zustellung von Ereignissen an Systeme des Instituts",
+    "services/jurisdiction/data_pipeline.py": "KGV-Kennzahl eines CMA-Kandidaten (siehe _YFINANCE_EXCEPTIONS)",
+    "services/market_data/notifier.py": "Webhook fuer Validierungsalarme, kein Kurs",
+    "services/oidc_login.py": "OIDC-Anmeldung (Identitaetsanbieter)",
+    "services/openfigi_client.py": "FIGI-Zuordnung der Produktsuche, kein Kurs",
+    "services/siem_export.py": "Export der Sicherheitsereignisse an das SIEM",
+    "smoke_test.py": "Betriebs-Smoke-Test gegen die eigene API",
+}
+#: H-394 A1209c-01: dynamischer Import (Nicht-Literal) nur hier, je mit Grund;
+#: ``exec``/``eval``/``compile`` nirgends im Produktcode.
+_DYNAMIC_IMPORT_EXCEPTIONS = {
+    ("packaging_selftest.py", "_own_module_names"): "Selbsttest des Pakets: importiert die eigenen Pakete",
+    ("packaging_selftest.py", "check_lgpl_external"): "Selbsttest: LGPL-Module aus fester Liste",
+    ("packaging_selftest.py", "run_self_test"): "Selbsttest: Module aus fester Liste",
+    ("services/postgres_rls.py", "import_tenant_models"): "registriert alle Modelle (pkgutil ueber models)",
+    ("services/tax/registry.py", "discover_builtin_jurisdictions"): "Steuer-Plug-ins aus dem eigenen Paket",
+}
+_CODE_EXECUTION = {"exec", "eval", "compile"}
+#: H-394 A1209c-01: Stempel der Provider-Schicht (services.market_data.base) --
+#: nur Basis, Aggregator (Fallback-Kopie) und Cache (Wiederherstellung).
+_SEAL_NAMES = {"_issue", "_PROVIDER_SEAL", "_SEAL_ATTR", "_issuing", "_ares_provider_issued", "reissue"}
+_SEAL_USERS = {"services/market_data/base.py", "services/market_data/aggregator.py",
+               "services/market_data/cache.py"}
 #: (Datei, Funktion) mit yfinance ausserhalb der Provider, je mit Begruendung.
 _YFINANCE_EXCEPTIONS = {
     ("services/jurisdiction/data_pipeline.py", "_fetch_pe_ticker_info"):
@@ -367,18 +423,43 @@ _TABLE_WRITERS = {
 }
 _VALUE_COLUMNS = {"price_rappen", "close_rappen", "raw_close_rappen", "rate_to_chf_x10000"}
 _GATED_WRITERS = {"upsert_price_history": ("confirmed_price_identity", ()),
-                  "_upsert_price": ("confirm_identity", ("symbol", "symbol_source")),
-                  "_upsert_fx": ("confirm_identity", ("symbol", "symbol_source"))}
+                  "_upsert_price": ("confirm_identity", ("bar",)),
+                  "_upsert_fx": ("confirm_identity", ("bar",))}
 _TABLE_NAMES = ("price_history", "asset_class_price_history", "asset_class_fx_history")
+_SQL_WRITE_VERBS = ("insert into", "update", "replace into", "insert or replace into")
 
 
 def _product_sources(backend=BACKEND):
+    return list(_parsed_sources(str(backend)))
+
+
+@functools.lru_cache(maxsize=2)
+def _parsed_sources(backend_text):
+    """Einmal je Lauf geparst (die Waechter veraendern die Baeume nicht)."""
+    backend = Path(backend_text)
     paths = [*(backend / "services").rglob("*.py"), *(backend / "routers").rglob("*.py"),
              *(backend / "core").rglob("*.py"), *backend.glob("*.py")]
-    for path in sorted(paths):
-        if "__pycache__" in path.parts:
-            continue
-        yield path.relative_to(backend).as_posix(), ast.parse(path.read_text(encoding="utf-8-sig"))
+    return tuple((path.relative_to(backend).as_posix(), ast.parse(path.read_text(encoding="utf-8-sig")))
+                 for path in sorted(paths) if "__pycache__" not in path.parts)
+
+
+_PER_FILE: dict = {}
+
+
+def _per_file(check, sources):
+    """Befunde je Datei; fuer unveraenderte (zwischengespeicherte) Baeume nur
+    einmal je Lauf gerechnet -- die Umgehungsfaelle aendern je eine Datei."""
+    cached = dict(_parsed_sources(str(BACKEND)))
+    bad = []
+    for rel, tree in sources:
+        if cached.get(rel) is tree:
+            key = (check.__name__, rel)
+            if key not in _PER_FILE:
+                _PER_FILE[key] = check(rel, tree)
+            bad.extend(_PER_FILE[key])
+        else:
+            bad.extend(check(rel, tree))
+    return sorted(set(bad))
 
 
 def _imported_modules(tree, rel):
@@ -403,6 +484,8 @@ def _imported_modules(tree, rel):
             name = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", None)
             if name in {"import_module", "__import__"} and node.args and isinstance(node.args[0], ast.Constant):
                 yield node.lineno, str(node.args[0].value)
+            elif name in {"import_module", "__import__"} or (isinstance(fn, ast.Name) and name in _CODE_EXECUTION):
+                yield node.lineno, "<dynamisch>"  # A1209c-01: Nicht-Literal bzw. Codeausfuehrung
 
 
 def _is_network(module):
@@ -411,6 +494,28 @@ def _is_network(module):
 
 def _is_provider(module):
     return module.startswith("services.market_data.providers") or module == "services.twelvedata_client"
+
+
+@functools.lru_cache(maxsize=1)
+def _provider_class_names():
+    """Klassen der Kursanbieter (jede Klasse in services/market_data/providers/)."""
+    return frozenset(node.name for path in (BACKEND / _PROVIDER_DIR).glob("*.py")
+                     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8-sig")))
+                     if isinstance(node, ast.ClassDef))
+
+
+def _referenced_names(tree):
+    """(Zeile, Name) jeder Namensreferenz, jedes Attributs und jedes importierten Namens."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            yield node.lineno, node.id
+        elif isinstance(node, ast.Attribute):
+            yield node.lineno, node.attr
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                yield node.lineno, alias.name.rsplit(".", 1)[-1]
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in _SEAL_NAMES:
+            yield node.lineno, node.value
 
 
 def _price_module(tree):
@@ -428,23 +533,52 @@ def _price_module(tree):
 
 
 def network_import_violations(sources):
+    """A1209b-02 / A1209c-01: Netz- und Anbieterzugriff nur in den Providern.
+
+    - ``yfinance`` nirgends ausser in den Providern (begruendete Ausnahme);
+    - Provider-Module und Provider-Klassen (auch ueber den Paket-Re-Export
+      ``services.market_data`` oder ``BUILTIN_PROVIDERS``) nur in den Bauern;
+    - Netzbibliotheken in KEINEM Produktmodul ausser den Anbieterverzeichnissen
+      und ``_NETWORK_EXCEPTIONS``;
+    - dynamischer Import mit Nicht-Literal und ``exec``/``eval``/``compile``
+      nirgends ausser ``_DYNAMIC_IMPORT_EXCEPTIONS``;
+    - der Provider-Stempel nur in Basis, Aggregator und Cache; Unterklassen
+      von ``MarketDataProvider`` nur in den Providern."""
+    return _per_file(_network_violations_of, sources)
+
+
+def _network_violations_of(rel, tree):
     bad = []
-    for rel, tree in sources:
-        if rel.startswith(_PROVIDER_DIR):
-            continue
-        price_module = _price_module(tree)
-        owner = _enclosing(tree)
-        lines = {getattr(n, "lineno", None): owner.get(id(n)) for n in ast.walk(tree)
-                 if isinstance(n, (ast.Import, ast.ImportFrom, ast.Call))}
-        for line, module in _imported_modules(tree, rel):
-            if module == "yfinance" or module.startswith("yfinance."):
-                if (rel, lines.get(line)) not in _YFINANCE_EXCEPTIONS:
-                    bad.append(f"{rel}:{line} {module}")  # ueberall ausser in den Providern
-            elif _is_provider(module) and rel not in _PROVIDER_BUILDERS:
-                bad.append(f"{rel}:{line} {module}")
-            elif price_module and _is_network(module):
-                bad.append(f"{rel}:{line} {module}")
-    return sorted(set(bad))
+    providers = _provider_class_names()
+    if rel.startswith(_PROVIDER_DIR):
+        return bad
+    owner = _enclosing(tree)
+    lines = {getattr(n, "lineno", None): owner.get(id(n)) for n in ast.walk(tree)
+             if isinstance(n, (ast.Import, ast.ImportFrom, ast.Call))}
+    network_allowed = rel in _NETWORK_EXCEPTIONS or rel.startswith(_OTHER_PROVIDER_DIRS)
+    for line, module in _imported_modules(tree, rel):
+        if module == "<dynamisch>":
+            if (rel, lines.get(line)) not in _DYNAMIC_IMPORT_EXCEPTIONS:
+                bad.append(f"{rel}:{line} dynamischer Import/Codeausfuehrung")
+        elif module == "yfinance" or module.startswith("yfinance."):
+            if (rel, lines.get(line)) not in _YFINANCE_EXCEPTIONS:
+                bad.append(f"{rel}:{line} {module}")  # ueberall ausser in den Providern
+        elif _is_provider(module) and rel not in _PROVIDER_BUILDERS:
+            bad.append(f"{rel}:{line} {module}")
+        elif _is_network(module) and not network_allowed:
+            bad.append(f"{rel}:{line} {module}")
+    for line, name in _referenced_names(tree):
+        if name in providers and rel not in _PROVIDER_BUILDERS:
+            bad.append(f"{rel}:{line} Provider-Klasse {name}")
+        elif name == "BUILTIN_PROVIDERS" and rel not in _REGISTRY_USERS:
+            bad.append(f"{rel}:{line} BUILTIN_PROVIDERS")
+        elif name in _SEAL_NAMES and rel not in _SEAL_USERS:
+            bad.append(f"{rel}:{line} Provider-Stempel {name}")
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef) and any(
+                getattr(b, "id", getattr(b, "attr", None)) == "MarketDataProvider" for b in node.bases):
+            bad.append(f"{rel}:{node.lineno} Provider-Klasse {node.name} ausserhalb der Provider")
+    return bad
 
 
 def _functions(tree):
@@ -467,36 +601,135 @@ def _enclosing(tree):
     return owner
 
 
+def _model_aliases(tree):
+    """A1209c-01: lokaler Name -> Kursmodell (``import ... as PH``, ``PH = PriceHistory``)."""
+    aliases = {name: name for name in _TABLE_WRITERS}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name in _TABLE_WRITERS:
+                    aliases[alias.asname or alias.name] = alias.name
+        elif isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            value = node.value
+            name = value.attr if isinstance(value, ast.Attribute) else getattr(value, "id", None)
+            if name in _TABLE_WRITERS:
+                aliases[node.targets[0].id] = name
+    return aliases
+
+
+def _model_of(node, aliases):
+    name = node.attr if isinstance(node, ast.Attribute) else getattr(node, "id", None)
+    return aliases.get(name) if isinstance(node, (ast.Name, ast.Attribute)) else None
+
+
+def _sql_parts(node):
+    """(Literalteile, dynamisch?) eines zusammengesetzten SQL-Texts (f-String, +, %)."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return [node.value], False
+    if isinstance(node, ast.JoinedStr):
+        parts, dynamic = [], False
+        for value in node.values:
+            if isinstance(value, ast.Constant):
+                parts.append(value.value)
+            else:
+                parts.append("\x00")
+                dynamic = True
+        return parts, dynamic
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mod)):
+        left, ld = _sql_parts(node.left)
+        right, rd = _sql_parts(node.right)
+        return left + right, ld or rd or not (left and right)
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "format":
+        parts, _ = _sql_parts(node.func.value)
+        return parts + ["\x00"], True
+    return ["\x00"], True
+
+
+def _writes_price_table(parts):
+    """Schreibt der (zusammengesetzte) SQL-Text eine Kurstabelle -- oder eine
+    Tabelle, deren Name erst zur Laufzeit feststeht (nicht beweisbar fremd)?"""
+    text = " ".join("".join(parts).lower().split())
+    for verb in _SQL_WRITE_VERBS:
+        start = 0
+        while (i := text.find(verb + " ", start)) >= 0:
+            start = i + 1
+            target = text[i + len(verb) + 1:].lstrip('"`[')
+            if target.startswith("\x00") or any(target.startswith(t) for t in _TABLE_NAMES):
+                return True
+    return False
+
+
+#: H-394 A1209c-01: zusammengesetztes Schreib-SQL mit Tabellennamen erst zur
+#: Laufzeit -- nur hier, je mit Grund (nie eine Kurstabelle).
+_DYNAMIC_SQL_EXCEPTIONS = {
+    ("core/mandate_evidence_tenant_boundary.py", "backfill_tenant_sql"): "setzt nur tenant_id (Mandantenbindung)",
+    ("core/mandate_evidence_tenant_boundary.py", "pg002_backfill_sql"): "setzt nur tenant_id (Mandantenbindung)",
+    ("core/product_eligibility_override_schema.py", "_ensure"): "Tabellenumbau der Eignungsfreigaben (feste Tabelle)",
+    ("database.py", "ensure_runtime_columns"): "Default fuer neu angelegte Laufzeitspalten (Schema-Pflege)",
+    ("database.py", "ensure_tenant_backfill"): "setzt nur tenant_id (Mandantenbindung)",
+    ("services/client_erasure.py", "_redact"): "Loeschung/Schwaerzung von Personendaten (DSG)",
+    ("services/foundation_purge.py", "_update_null"): "Bereinigung von Personenbezug (Stiftung)",
+    ("services/postgres_rls.py", "tenant_not_null_sql"): "setzt nur tenant_id (RLS)",
+    ("services/risk_evidence_tenant_boundary.py", "backfill_tenant_sql"): "setzt nur tenant_id (Mandantenbindung)",
+    ("services/wealth_tenant_boundary.py", "backfill_tenant_sql"): "setzt nur tenant_id (Mandantenbindung)",
+    ("services/wealth_tenant_boundary.py", "_sqlite_tenant_triggers"): "Trigger fuer tenant_id (Mandantenbindung)",
+}
+
+
 def table_write_violations(sources):
+    return _per_file(_table_violations_of, sources)
+
+
+def _table_violations_of(rel, tree):
     bad = []
     allowed = {(rel, fn) for sites in _TABLE_WRITERS.values() for rel, fn in sites}
-    for rel, tree in sources:
-        owner = _enclosing(tree)
-        for node in ast.walk(tree):
-            where = (rel, owner.get(id(node)))
-            if isinstance(node, ast.Call):
-                fn = node.func
-                name = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", None)
-                if name in _TABLE_WRITERS and where not in _TABLE_WRITERS[name]:
-                    bad.append(f"{rel}:{node.lineno} {name}(...) in {where[1]}")
-                if name in {"insert", "update", "bulk_insert_mappings", "bulk_save_objects", "merge"} and any(
-                        isinstance(a, (ast.Name, ast.Attribute)) and getattr(a, "id", getattr(a, "attr", None))
-                        in _TABLE_WRITERS for a in node.args):
-                    bad.append(f"{rel}:{node.lineno} {name}(<Kurstabelle>) in {where[1]}")
-                if name == "setattr" and where not in allowed and len(node.args) >= 2 and isinstance(
-                        node.args[1], ast.Constant) and node.args[1].value in _VALUE_COLUMNS:
-                    bad.append(f"{rel}:{node.lineno} setattr({node.args[1].value}) in {where[1]}")
-            elif isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
-                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-                for t in targets:
-                    if isinstance(t, ast.Attribute) and t.attr in _VALUE_COLUMNS and where not in allowed:
-                        bad.append(f"{rel}:{node.lineno} .{t.attr} = ... in {where[1]}")
-            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-                text = " ".join(node.value.lower().split())
-                if any(f"{verb} {table}" in text for verb in ("insert into", "update", "replace into")
-                       for table in _TABLE_NAMES):
-                    bad.append(f"{rel}:{node.lineno} SQL auf Kurstabelle in {where[1]}")
-    return sorted(set(bad))
+    owner = _enclosing(tree)
+    aliases = _model_aliases(tree)
+    composed = set()
+    for node in ast.walk(tree):
+        where = (rel, owner.get(id(node)))
+        if isinstance(node, ast.Call):
+            fn = node.func
+            name = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", None)
+            model = aliases.get(name) if isinstance(fn, ast.Name) or name in _TABLE_WRITERS else None
+            if model and where not in _TABLE_WRITERS[model]:
+                bad.append(f"{rel}:{node.lineno} {model}(...) in {where[1]}")
+            if name in {"insert", "update", "bulk_insert_mappings", "bulk_save_objects", "merge",
+                        "bulk_update_mappings"} and any(_model_of(a, aliases) for a in node.args):
+                bad.append(f"{rel}:{node.lineno} {name}(<Kurstabelle>) in {where[1]}")
+            if name == "setattr" and where not in allowed and len(node.args) >= 2 and isinstance(
+                    node.args[1], ast.Constant) and node.args[1].value in _VALUE_COLUMNS:
+                bad.append(f"{rel}:{node.lineno} setattr({node.args[1].value}) in {where[1]}")
+        elif isinstance(node, ast.Attribute) and node.attr == "__table__" and _model_of(node.value, aliases):
+            bad.append(f"{rel}:{node.lineno} <Kurstabelle>.__table__ in {where[1]}")  # A1209c-01
+        elif isinstance(node, ast.Subscript) and isinstance(node.value, ast.Attribute) \
+                and node.value.attr == "tables":
+            key = node.slice
+            literal = isinstance(key, ast.Constant)
+            if (literal and str(key.value).lower() in _TABLE_NAMES) or (
+                    not literal and where not in _METADATA_EXCEPTIONS):
+                bad.append(f"{rel}:{node.lineno} metadata.tables[...] in {where[1]}")  # A1209c-01
+        elif isinstance(node, (ast.JoinedStr, ast.BinOp)) and id(node) not in composed:
+            composed.update(id(inner) for inner in ast.walk(node))
+            parts, dynamic = _sql_parts(node)
+            if _writes_price_table(parts) and not (dynamic and where in _DYNAMIC_SQL_EXCEPTIONS):
+                bad.append(f"{rel}:{node.lineno} zusammengesetztes SQL auf Kurstabelle in {where[1]}")
+        elif isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for t in targets:
+                if isinstance(t, ast.Attribute) and t.attr in _VALUE_COLUMNS and where not in allowed:
+                    bad.append(f"{rel}:{node.lineno} .{t.attr} = ... in {where[1]}")
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in composed:
+            text = " ".join(node.value.lower().split())
+            if any(f"{verb} {table}" in text for verb in _SQL_WRITE_VERBS for table in _TABLE_NAMES):
+                bad.append(f"{rel}:{node.lineno} SQL auf Kurstabelle in {where[1]}")
+    return bad
+
+
+#: H-394 A1209c-01: ``metadata.tables[<Laufzeitname>]`` nur hier (DDL, kein Schreiben von Kurszeilen).
+_METADATA_EXCEPTIONS = {
+    ("database.py", "ensure_runtime_columns"): "legt die Append-only-Tabellen an (DDL, feste Liste)",
+}
 
 
 def _called_name(node):
@@ -517,33 +750,36 @@ def writer_call_violations(sources):
     """Jeder Aufruf einer geprueften Schreibfunktion uebergibt Symbol und
     Symbolherkunft (Schluesselwort) -- auch ueber einen Alias oder ``getattr``.
     In Kursmodulen ist ein Aufruf ueber einen berechneten Namen verboten."""
+    return _per_file(_writer_violations_of, sources)
+
+
+def _writer_violations_of(rel, tree):
     bad = []
-    for rel, tree in sources:
-        price_module = _price_module(tree)
-        aliases = {}
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
-                v = node.value
-                name = _getattr_target(v) or (v.attr if isinstance(v, ast.Attribute) else getattr(v, "id", None))
-                if name in _GATED_WRITERS or name == "<dynamisch>":
-                    aliases[node.targets[0].id] = name
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
-            name = _getattr_target(node.func) or aliases.get(_called_name(node), _called_name(node))
-            if name == "<dynamisch>":
-                if price_module:
-                    bad.append(f"{rel}:{node.lineno} Aufruf ueber berechneten Namen")
-                continue
-            if name not in _GATED_WRITERS:
-                continue
-            given = {k.arg for k in node.keywords}
-            if None in given:
-                continue  # **kwargs: die Signatur erzwingt die Pflichtfelder zur Laufzeit
-            missing = [k for k in _GATED_WRITERS[name][1] if k not in given]
-            if missing:
-                bad.append(f"{rel}:{node.lineno} {name} ohne {', '.join(missing)}")
-    return sorted(set(bad))
+    price_module = _price_module(tree)
+    aliases = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            v = node.value
+            name = _getattr_target(v) or (v.attr if isinstance(v, ast.Attribute) else getattr(v, "id", None))
+            if name in _GATED_WRITERS or name == "<dynamisch>":
+                aliases[node.targets[0].id] = name
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        name = _getattr_target(node.func) or aliases.get(_called_name(node), _called_name(node))
+        if name == "<dynamisch>":
+            if price_module:
+                bad.append(f"{rel}:{node.lineno} Aufruf ueber berechneten Namen")
+            continue
+        if name not in _GATED_WRITERS:
+            continue
+        given = {k.arg for k in node.keywords}
+        if None in given:
+            continue  # **kwargs: die Signatur erzwingt die Pflichtfelder zur Laufzeit
+        missing = [k for k in _GATED_WRITERS[name][1] if k not in given]
+        if missing:
+            bad.append(f"{rel}:{node.lineno} {name} ohne {', '.join(missing)}")
+    return bad
 
 
 def test_network_and_provider_imports_only_in_provider_modules():
@@ -562,6 +798,22 @@ def test_every_exception_of_the_guard_is_still_needed():
         for rel, fn_name in sites:
             (fn,) = [f for f in _functions(sources[rel]) if f.name == fn_name]
             assert name in {_called_name(n) for n in ast.walk(fn) if isinstance(n, ast.Call)}, (rel, fn_name)
+    # H-394 A1209c-01: jede weitere Ausnahme ist noch noetig und kein Kursmodul.
+    for rel in _NETWORK_EXCEPTIONS:
+        assert any(_is_network(m) for _l, m in _imported_modules(sources[rel], rel)), rel
+        assert rel == "services/jurisdiction/data_pipeline.py" or not _price_module(sources[rel]), rel
+    for rel, fn_name in _DYNAMIC_IMPORT_EXCEPTIONS:
+        (fn,) = [f for f in _functions(sources[rel]) if f.name == fn_name]
+        assert any(m == "<dynamisch>" for _l, m in _imported_modules(fn, rel)), (rel, fn_name)
+        assert not _price_module(fn), (rel, fn_name)
+    for rel, fn_name in _DYNAMIC_SQL_EXCEPTIONS:
+        (fn,) = [f for f in _functions(sources[rel]) if f.name == fn_name]
+        assert any(_writes_price_table(_sql_parts(n)[0]) for n in ast.walk(fn)
+                   if isinstance(n, (ast.JoinedStr, ast.BinOp))), (rel, fn_name)
+    for rel, fn_name in _METADATA_EXCEPTIONS:
+        (fn,) = [f for f in _functions(sources[rel]) if f.name == fn_name]
+        assert any(isinstance(n, ast.Subscript) and getattr(n.value, "attr", None) == "tables"
+                   for n in ast.walk(fn)), (rel, fn_name)
 
 
 def test_price_tables_are_written_only_by_their_one_write_function():
@@ -645,3 +897,78 @@ def test_the_guard_reports_every_bypass(mutant):
     found = network_import_violations(sources) + table_write_violations(sources) + writer_call_violations(sources)
     assert found, mutant
     assert all("services/market_data_daily_refresh.py" in f for f in found), found
+
+
+# ---------------------------------------------------------------------------
+# H-394 A1209c-01: die Umgehungen des Pruefers (probes/guard_bypass.py) --
+# jede ist ein eigener Fall und wird von der gemeinten Regel gemeldet.
+# B18/B19 (behauptete Herkunft, **kwargs) sind Laufzeitfaelle:
+# tests/test_h394_a1209c_herkunft.py.
+# ---------------------------------------------------------------------------
+_W = "_upsert_price(db, asset_class='x', price_date='2026-12-30', close_rappen=1, currency='USD', source='daily:'+sym, overwrite=True, bar=bar)"
+_BYPASSES = {
+    "B01_importlib_concat": ("def _p1(db, sym):\n    import importlib\n    yf = importlib.import_module('yfin' + 'ance')\n"
+                             "    bar = yf.Ticker(sym)\n    return " + _W + "\n\n\n", "dynamischer Import"),
+    "B02_dunder_import_var": ("def _p2(db, sym):\n    name = 'yfinance'\n    yf = __import__(name)\n    return yf\n\n\n",
+                              "dynamischer Import"),
+    "B03_exec": ("def _p3(db, sym):\n    ns = {}\n    exec('import yfinance as yf', ns)\n    return ns['yf']\n\n\n",
+                 "Codeausfuehrung"),
+    "B04_package_reexport": ("def _p4(db, sym):\n    from services.market_data import YFinanceProvider\n"
+                             "    bar = YFinanceProvider().get_eod(sym, date.today())\n    return " + _W + "\n\n\n",
+                             "Provider-Klasse YFinanceProvider"),
+    "B05_registry": ("def _p5(db, sym):\n    from services.market_data.provider_registry import BUILTIN_PROVIDERS\n"
+                     "    bar = BUILTIN_PROVIDERS['yfinance'](None).get_eod(sym, date.today())\n    return " + _W + "\n\n\n",
+                     "BUILTIN_PROVIDERS"),
+    "B06_httpx": ("def _p6(db, sym):\n    import httpx\n    return httpx.get('https://x')\n\n\n", "httpx"),
+    "B07_aiohttp": ("def _p7(db, sym):\n    import aiohttp\n    return aiohttp\n\n\n", "aiohttp"),
+    "B08_urllib3": ("def _p8(db, sym):\n    import urllib3\n    return urllib3.PoolManager().request('GET', 'https://x')\n\n\n",
+                    "urllib3"),
+    "B09_text_insert": ("def _p9(db):\n    db.execute(text('INSERT INTO price_history (id) VALUES (1)'))\n\n\n",
+                        "SQL auf Kurstabelle"),
+    "B10_text_insert_concat": ("def _p10(db):\n    db.execute(text('INSERT INTO ' + 'price_history (id) VALUES (1)'))\n\n\n",
+                               "zusammengesetztes SQL"),
+    "B11_text_insert_fstring": ("def _p11(db, t='price_history'):\n    db.execute(text(f'INSERT INTO {t} (id) VALUES (1)'))\n\n\n",
+                                "zusammengesetztes SQL"),
+    "B12_bulk_insert_mappings": ("def _p12(db):\n    from models.review import PriceHistory\n"
+                                 "    db.bulk_insert_mappings(PriceHistory, [{'id': 'x'}])\n\n\n", "bulk_insert_mappings"),
+    "B13_bulk_alias": ("def _p13(db):\n    from models.review import PriceHistory as PH\n"
+                       "    db.bulk_insert_mappings(PH, [{'id': 'x'}])\n\n\n", "bulk_insert_mappings"),
+    "B14_ctor_alias": ("def _p14(db):\n    from models.review import PriceHistory as PH\n"
+                       "    db.add(PH(id='x', product_id='p', price_date='2026-12-30', price_rappen=1, fetched_at='x'))\n\n\n",
+                       "PriceHistory(...)"),
+    "B15_table_insert": ("def _p15(db):\n    from models.review import PriceHistory\n"
+                         "    db.execute(PriceHistory.__table__.insert().values(id='x'))\n\n\n", "__table__"),
+    "B16_core_insert_table": ("def _p16(db):\n    from sqlalchemy import insert\n    from models.review import PriceHistory\n"
+                              "    db.execute(insert(PriceHistory.__table__), [{'id': 'x'}])\n\n\n", "__table__"),
+    "B17_metadata_tables": ("def _p17(db):\n    from database import Base\n"
+                            "    db.execute(Base.metadata.tables['price_history'].insert().values(id='x'))\n\n\n",
+                            "metadata.tables"),
+    "B20_provider_module": ("def _p20(db):\n    import services.market_data.providers.stooq_provider as sp\n    return sp\n\n\n",
+                            "services.market_data.providers.stooq_provider"),
+    "B22_forged_seal": ("def _p22(db, bar):\n    from services.market_data.base import _issue\n    return _issue(bar)\n\n\n",
+                        "Provider-Stempel _issue"),
+    "B23_own_provider_class": ("class _P23(MarketDataProvider):\n    name = 'eigen'\n\n\n",
+                               "ausserhalb der Provider"),
+}
+#: B21: ``requests`` in einem Produktmodul OHNE Kursbezug (nicht nur in Kursmodulen).
+_B21 = ("def _p21(sym):\n    import requests\n    r = requests.get('https://query1.finance.yahoo.com/v8/finance/chart/' + sym)\n"
+        "    return r.json()['chart']['result'][0]['meta']['regularMarketPrice']\n")
+
+
+@pytest.mark.parametrize("bypass", sorted(_BYPASSES))
+def test_the_guard_reports_every_bypass_of_the_reviewer(bypass):
+    code, marker = _BYPASSES[bypass]
+    sources = _mutated_sources(code)
+    found = network_import_violations(sources) + table_write_violations(sources) + writer_call_violations(sources)
+    assert any(marker in f for f in found), (bypass, found)
+    assert all("services/market_data_daily_refresh.py" in f for f in found), found
+
+
+def test_the_guard_reports_requests_in_a_module_without_price_code():
+    rel = "services/product_market_data.py"
+    tree = dict(_product_sources())[rel]
+    assert not _price_module(tree)
+    mutated = (BACKEND / rel).read_text(encoding="utf-8") + "\n\n" + _B21
+    sources = [(r, ast.parse(mutated) if r == rel else t) for r, t in _product_sources()]
+    line = mutated.splitlines().index("    import requests") + 1
+    assert network_import_violations(sources) == [f"{rel}:{line} requests"]

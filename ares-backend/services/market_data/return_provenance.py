@@ -542,6 +542,19 @@ def series_source_symbol(source: Optional[str]) -> Optional[str]:
     return source_symbol(text)
 
 
+def row_series_symbol(source: Optional[str], symbol: Optional[str]) -> Optional[str]:
+    """H-394 A1209c-04: Symbol einer Kurszeile fuer Backtest und Benchmark.
+
+    Eine Zeile mit Symbol traegt ihr gespeichertes Symbol (geprueft wird es je
+    Zeile gegen die Quelle, ``backtest_data._symbol_mismatch``). Eine Altzeile
+    ohne Symbol (NULL, vor H-328) gilt nur, wenn ihr Stammsatz -- die
+    Systemquelle der Reihe (``backfill:<Symbol>``, ``daily:<Symbol>``) -- das
+    Symbol eindeutig vorgibt; genau das traegt der einmalige Nachtrag
+    (Alembic ``c7e2a9f4d1b6``) in die Zeile ein. Sonst ``None`` = «Herkunft
+    unbelegt»: die Reihe wird mit Grund gesperrt, nie still verwendet."""
+    return symbol if symbol is not None else series_source_symbol(source)
+
+
 def source_symbol_conflict(source: Optional[str], symbol: Optional[str]) -> bool:
     """H-343 (C-H343-04): ``True``, wenn eine Zeile mit Systemquelle ein
     anderes (oder kein) Symbol traegt, als die Quelle vorgibt. Je Zeile

@@ -7,7 +7,6 @@ import time
 from dataclasses import dataclass
 from functools import partial
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
 import re
@@ -29,7 +28,7 @@ from services.market_data.legacy_compat import (
     AUTHORITATIVE_FAILURE_MARKER,
     fetch_latest_prices_via_aggregator,
 )
-from services.market_data.aggregator import SymbolIdentityRefused, confirm_identity
+from services.market_data.aggregator import PRICE_DECIMALS, SymbolIdentityRefused, confirm_identity, market_units
 
 try:
     from apscheduler.schedulers.background import BackgroundScheduler
@@ -57,12 +56,22 @@ class PricePoint:
     # Quelle, ``fallback_reason`` den Grund. None = Primaerquelle.
     fallback_reason: str | None = None
     # A1209b-01: angefragtes Symbol (Nachschlagesymbol des Produkts beim
-    # Anbieter), Symbol des gelieferten Balkens und dessen Herkunft
-    # (``provider_response``/``request_echo``). Ohne bestaetigte Identitaet
-    # schreibt ``upsert_price_history`` nichts (``SymbolIdentityRefused``).
+    # Anbieter). A1209c-01: der gelieferte Balken selbst -- nur ein Balken der
+    # Provider-Schicht belegt Symbol und Herkunft; ein Aufrufer kann sie nicht
+    # behaupten. Ohne bestaetigte Identitaet schreibt ``upsert_price_history``
+    # nichts (``SymbolIdentityRefused``).
     requested_symbol: str | None = None
-    symbol: str | None = None
-    symbol_source: str | None = None
+    bar: Any = None
+
+    @property
+    def symbol(self) -> str | None:
+        """Symbol des Balkens (nur lesend; Beleg ist der Balken)."""
+        return getattr(self.bar, "symbol", None)
+
+    @property
+    def symbol_source(self) -> str | None:
+        """Symbolherkunft des Balkens (nur lesend)."""
+        return getattr(self.bar, "symbol_source", None) if self.bar is not None else None
 
 
 # BBG-1 / Audit 2026-11/06 P2: Nur diese Primaerprovider sind im Preis-Updater
@@ -117,16 +126,11 @@ def resolve_lookup_symbol(product: Product) -> str | None:
     return resolve_market_profile(product).get("lookup_symbol")
 
 
-def to_rappen(amount: Any) -> int:
-    value = Decimal(str(amount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    return int(value * 100)
-
-
 def _collect_symbol_points(
     resolved: dict[str, dict[str, Any]],
     *,
     default_source: str,
-) -> tuple[dict[str, tuple[str, int, str, str | None, str | None]], dict[str, str]]:
+) -> tuple[dict[str, tuple[str, int, str, Any]], dict[str, str]]:
     """MD-02: Provider-Payloads in symbol_points überführen, OHNE einen fehlenden
     Preis via 'or 0' als gültigen 0-Kurs zu maskieren. Nicht-positive oder nicht
     parsebare price_rappen landen in symbol_errors, damit das Produkt sauber als
@@ -150,8 +154,7 @@ def _collect_symbol_points(
             str(payload.get("price_date") or ""),
             price_rappen,
             source,
-            payload.get("symbol"),
-            payload.get("symbol_source"),
+            payload.get("bar"),  # A1209c-01: Beleg fuer Symbol und Herkunft
         )
     return symbol_points, symbol_errors
 
@@ -167,12 +170,12 @@ def _fetch_symbol_points(
     *,
     provider: str,
     product_by_symbol: dict[str, list[Product]] | None = None,
-) -> tuple[dict[str, tuple[str, int, str, str | None, str | None]], dict[str, str]]:
+) -> tuple[dict[str, tuple[str, int, str, Any]], dict[str, str]]:
     """A1209b-01: der EINE Abrufweg der Produktkurse -- jeder Anbieter ueber
     seine Provider-Klasse bzw. den Aggregator
     (``legacy_compat.fetch_latest_prices_via_aggregator``), nie ein eigener
-    Netzabruf. Ergebnis je Symbol: (Datum, Rappen, Quelle, Symbol des
-    Balkens, Symbolherkunft); geprueft wird die Identitaet beim Schreiben
+    Netzabruf. Ergebnis je Symbol: (Datum, Rappen, Quelle, Balken der
+    Provider-Schicht); geprueft wird die Identitaet beim Schreiben
     (``upsert_price_history``)."""
     del product_by_symbol  # Waehrung kommt aus den Stammdaten (MD-01)
     name = _normalized_provider(provider)
@@ -462,7 +465,7 @@ def fetch_latest_prices_batch(products: list[Product]) -> tuple[dict[str, PriceP
 
     for primary_symbol, mapped_products in primary_symbols.items():
         if primary_symbol in symbol_points:
-            price_date, price_rappen, price_source, bar_symbol, bar_symbol_source = symbol_points[primary_symbol]
+            price_date, price_rappen, price_source, bar = symbol_points[primary_symbol]
             for product in mapped_products:
                 resolved_points[product.id] = PricePoint(
                     price_date=price_date,
@@ -470,8 +473,7 @@ def fetch_latest_prices_batch(products: list[Product]) -> tuple[dict[str, PriceP
                     currency=(product.currency or "CHF"),
                     source=price_source,
                     requested_symbol=primary_symbol,
-                    symbol=bar_symbol,
-                    symbol_source=bar_symbol_source,
+                    bar=bar,
                 )
             continue
 
@@ -479,8 +481,7 @@ def fetch_latest_prices_batch(products: list[Product]) -> tuple[dict[str, PriceP
             fallback_lookup_symbol = str(fallback_symbol_by_product_id.get(product.id) or "").strip() or None
             symbol_fallback_allowed = _fallback_allowed_for(primary_symbol)
             if symbol_fallback_allowed and fallback_lookup_symbol and fallback_lookup_symbol in fallback_points:
-                price_date, price_rappen, price_source, bar_symbol, bar_symbol_source = (
-                    fallback_points[fallback_lookup_symbol])
+                price_date, price_rappen, price_source, bar = fallback_points[fallback_lookup_symbol]
                 primary_reason = primary_errors.get(primary_symbol) or f"kein Kurs fuer {primary_symbol}"
                 resolved_points[product.id] = PricePoint(
                     price_date=price_date,
@@ -488,8 +489,7 @@ def fetch_latest_prices_batch(products: list[Product]) -> tuple[dict[str, PriceP
                     currency=(product.currency or "CHF"),
                     source=price_source,
                     requested_symbol=fallback_lookup_symbol,
-                    symbol=bar_symbol,
-                    symbol_source=bar_symbol_source,
+                    bar=bar,
                     fallback_reason=f"Primaerquelle {_normalized_provider(PRICE_SOURCE)}: {primary_reason}",
                 )
                 continue
@@ -588,17 +588,24 @@ def confirmed_price_identity(product: Product, price_point: PricePoint) -> tuple
     """A1209b-01: (Symbol, Symbolherkunft) eines Produktkurses -- die Pruefung
     der Schreibseite von ``price_history``. Das angefragte Symbol muss ein
     Nachschlagesymbol des Produkts sein (Primaer- oder Ersatzanbieter) und der
-    Balken muss genau dieses tragen (``confirm_identity``); sonst
-    ``SymbolIdentityRefused``. Ein synthetischer Parikurs hat kein Symbol und
+    Balken der Provider-Schicht (``price_point.bar``) muss genau dieses tragen
+    (``confirm_identity``), und ``price_rappen`` ist sein Schlusskurs nach der
+    einen Rappen-Regel; sonst ``SymbolIdentityRefused``. Ein synthetischer Parikurs hat kein Symbol und
     gilt nur fuer ein Produkt mit Nachschlageart ``synthetic_par``."""
     profile = resolve_market_profile(product)
     if price_point.source == SYNTHETIC_PAR_SOURCE and profile.get("lookup_mode") == SYNTHETIC_PAR_SOURCE:
         return None, None
     lookups = {lookup_symbol_for_provider(profile, name) for name in (PRICE_SOURCE, FALLBACK_PRICE_SOURCE)}
     expected = price_point.requested_symbol if price_point.requested_symbol in lookups - {None} else None
-    source = confirm_identity(expected, price_point.symbol, price_point.symbol_source,
-                              day=price_point.price_date)
-    return price_point.symbol, source
+    symbol, source = confirm_identity(expected, price_point.bar, day=price_point.price_date)
+    # A1209c-01 / OR-1: auch der Kurs stammt aus dem Balken (die eine Rappen-Regel);
+    # ein behaupteter Wert neben einem echten Balken wird nicht geschrieben.
+    if market_units(getattr(price_point.bar, "close", None), PRICE_DECIMALS) != price_point.price_rappen:
+        raise SymbolIdentityRefused({
+            "cause": SymbolIdentityRefused.cause, "expected": expected, "returned": symbol,
+            "symbol_source": source, "date": price_point.price_date, "value": "price_rappen_not_from_bar",
+        })
+    return symbol, source
 
 
 def upsert_price_history(db: Session, product: Product, price_point: PricePoint) -> tuple[PriceHistory, str]:

@@ -6,6 +6,8 @@ erlauben dem Aggregator zwischen "weiter zum naechsten Provider" und
 """
 from __future__ import annotations
 
+from services.egress_manifest import EgressBlocked
+
 
 class MarketDataError(Exception):
     """Basisklasse fuer alle Market-Data-Probleme."""
@@ -74,15 +76,32 @@ class AuthoritativeSymbolNotFound(SymbolNotFound):
         self.provider = provider
 
 
-def egress_refusal(exc: BaseException | None) -> PermissionError | None:
-    """Die Egress-Sperre (``EgressBlocked``, eine ``PermissionError``) in der
-    Ursachenkette von ``exc``. requests/urllib3 verpacken sie in einen
-    Verbindungsfehler; sie ist aber keine Provider-Stoerung, sondern eine
-    Freigabeentscheidung, und ihr Grund muss beim Aufrufer ankommen."""
+def egress_refusal(exc: BaseException | None) -> BaseException | None:
+    """Die Egress-Sperre in der Ursachenkette von ``exc``. requests/urllib3
+    verpacken sie in einen Verbindungsfehler; sie ist aber keine Provider-
+    Stoerung, sondern eine Freigabeentscheidung, und ihr Grund muss beim
+    Aufrufer ankommen.
+
+    A1209c-06: als Sperre gilt NUR die eigene typisierte Ausnahme
+    ``services.egress_manifest.EgressBlocked`` -- eine gewoehnliche
+    ``PermissionError`` (Dateirechte, Cache-Ordner) ist ein Providerfehler.
+    Besucht werden alle Zweige: ``__cause__`` UND ``__context__``, ``.reason``
+    (urllib3 ``MaxRetryError``), Ausnahmen in ``args`` und die Glieder einer
+    ``ExceptionGroup``; Zyklen terminieren."""
     seen: set[int] = set()
-    while exc is not None and id(exc) not in seen:
-        if isinstance(exc, PermissionError):
-            return exc
-        seen.add(id(exc))
-        exc = exc.__cause__ or exc.__context__
+    pending = [exc]
+    while pending:
+        current = pending.pop(0)
+        if not isinstance(current, BaseException) or id(current) in seen:
+            continue
+        if isinstance(current, EgressBlocked):
+            return current
+        seen.add(id(current))
+        pending.extend([current.__cause__, current.__context__, getattr(current, "reason", None),
+                        *getattr(current, "exceptions", ()), *current.args])
     return None
+
+
+def is_egress_refusal(exc: BaseException | None) -> bool:
+    """A1209c-06: liegt eine typisierte Egress-Sperre in der Kette?"""
+    return egress_refusal(exc) is not None

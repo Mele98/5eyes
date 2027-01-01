@@ -14716,7 +14716,6 @@
     "tests/test_http_filename_headers.py::test_pure_ascii_name_gets_no_redundant_parameter": 0.001,
     "tests/test_http_identity.py::test_alert_webhook_sends_product_user_agent": 0.002,
     "tests/test_http_identity.py::test_api_clients_send_product_user_agent[services.eodhd_client]": 0.002,
-    "tests/test_http_identity.py::test_api_clients_send_product_user_agent[services.twelvedata_client]": 0.001,
     "tests/test_http_identity.py::test_html_providers_send_browser_compatible_user_agent[JustetfScraper]": 0.002,
     "tests/test_http_identity.py::test_html_providers_send_browser_compatible_user_agent[SwissfunddataScraper]": 0.001,
     "tests/test_http_identity.py::test_openfigi_sends_product_user_agent": 0.001,

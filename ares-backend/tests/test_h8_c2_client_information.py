@@ -358,6 +358,7 @@ def test_single_alembic_head_is_h8_revision():
     # CCX-P5 (Platz CCX_P5_REV): c2546c196134 haengt an 63332bb56098.
     assert heads == [ALEMBIC_HEAD]  # Kopf und Kette: tests/alembic_head.py
     chain = [
+        ("c7e2a9f4d1b6", "a9d4c7e2f5b8"),  # H-394 A1209c-04: Symbolnachtrag hinter h357a
         ("a9d4c7e2f5b8", "f2a6c9e4b8d1"),  # h357a: Nachmessung hinter #1184
         ("f2a6c9e4b8d1", "e8f1c5a9d3b6"),  # int4d: #1184 hinter #1176
         ("e8f1c5a9d3b6", "e7b2c9d4a6f1"),  # int4d: #1176 hinter #1190

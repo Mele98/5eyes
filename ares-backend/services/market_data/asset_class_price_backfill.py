@@ -10,7 +10,8 @@ Methodik:
   Annual-Backfill — dieselben USD-Total-Return-ETFs).
 - Aggregator liefert das History-Fenster [from_year-01-01, to_year-12-31].
 - Pro Handelstag wird adjusted_close (Total Return) bevorzugt, sonst close;
-  gespeichert als close_rappen = round(price * 100), dazu der Rohkurs.
+  gespeichert als close_rappen = market_units(price, 2) (OR-1: Dezimaltext, exakt
+  half-up, nie float), dazu der Rohkurs.
 - H-328 P0-1a: jede Zeile traegt Anbieter, Ticker, Basis (TR mit
   adjusted_close, sonst PR), Stand der Bereinigung und Abrufzeit.
 
@@ -26,7 +27,6 @@ from __future__ import annotations
 import logging
 from datetime import date as Date
 from datetime import datetime, timedelta
-from decimal import ROUND_HALF_UP, Decimal
 from typing import Mapping
 from uuid import uuid4
 
@@ -49,6 +49,8 @@ from core.snb_fx_reference import (
 from models.snapshots import AssetClassFxHistory, AssetClassPriceHistory, MarketObservationEvidence
 from services.market_data.aggregator import MarketDataAggregator
 from services.market_data.aggregator import (  # noqa: F401 - A1209-01: Identitaetsweg (Re-Export)
+    FX_DECIMALS,
+    PRICE_DECIMALS,
     SYMBOL_ALIAS_VERSION,
     SYMBOL_ALIASES,
     SYMBOL_MISMATCH_REASON,
@@ -59,6 +61,7 @@ from services.market_data.aggregator import (  # noqa: F401 - A1209-01: Identita
     confirm_identity,
     identity_error,
     identity_refusal,
+    market_units,
     symbol_identity,
 )
 from services.market_data.annual_returns_backfill import (  # noqa: F401 - RETURN_BASIS_* Re-Export
@@ -196,24 +199,26 @@ logger = logging.getLogger(__name__)
 OBSERVATION_CONFIRM_RULE = "observation-confirm.v1:symbol-identity+exact-storage-unit"
 
 
+def _bar_close_value(bar):
+    """adjusted_close (Total Return) bevorzugt, sonst close (Anbieterwert)."""
+    return bar.adjusted_close if getattr(bar, "adjusted_close", None) is not None else getattr(bar, "close", None)
+
+
 def _bar_close_rappen(bar) -> int | None:
-    """adjusted_close (Total Return) bevorzugt, sonst close → Rappen-Integer."""
-    price = bar.adjusted_close if getattr(bar, "adjusted_close", None) is not None else bar.close
-    return _price_rappen(price)
+    """adjusted_close (Total Return) bevorzugt, sonst close → Rappen-Integer
+    (OR-1: die eine Rappen-Regel ``market_units``, exakt half-up)."""
+    return market_units(_bar_close_value(bar), PRICE_DECIMALS)
 
 
 def _bar_raw_close_rappen(bar) -> int | None:
     """H-328 P0-1a: unbereinigter Schlusskurs (``close``) → Rappen-Integer."""
-    return _price_rappen(getattr(bar, "close", None))
+    return market_units(getattr(bar, "close", None), PRICE_DECIMALS)
 
 
-def _price_rappen(price) -> int | None:
-    if price is None:
-        return None
-    try:
-        return int(round(float(Decimal(price)) * 100))
-    except (ArithmeticError, ValueError, TypeError):
-        return None
+def _bar_rate_x10000(bar) -> int | None:
+    """FX-Balken → Kurs x10000 (OR-1: dieselbe Regel ``market_units``);
+    Backfill UND Tagesjob."""
+    return market_units(_bar_close_value(bar), FX_DECIMALS)
 
 
 def bar_return_basis(bar) -> str:
@@ -231,8 +236,7 @@ def _upsert_price(
     currency: str | None,
     source: str,
     overwrite: bool,
-    symbol: str,
-    symbol_source: str,
+    bar,
     provider: str | None = None,
     return_basis: str | None = None,
     adjustment_as_of: str | None = None,
@@ -248,11 +252,12 @@ def _upsert_price(
     Nachladen den Eingangs-Fingerabdruck nicht aendert.
 
     H-343 (C-H343-04) / A1209b-01: die Schreibseite prueft die Identitaet je
-    Zeile (``confirm_identity``): das Symbol des Anbieterbalkens (``symbol``,
-    Herkunft ``symbol_source``) muss das Symbol sein, das die Systemquelle
-    vorgibt (``backfill:<Symbol>``, ``daily:<Symbol>``); sonst
-    ``SymbolIdentityRefused``, nichts geschrieben."""
-    confirm_identity(series_source_symbol(source), symbol, symbol_source, day=price_date)
+    Zeile (``confirm_identity``): der Anbieterbalken (``bar``) muss das Symbol
+    tragen, das die Systemquelle vorgibt (``backfill:<Symbol>``,
+    ``daily:<Symbol>``); sonst ``SymbolIdentityRefused``, nichts geschrieben.
+    A1209c-01: Symbol und Herkunft kommen aus dem Balken der Provider-Schicht,
+    nie aus Argumenten des Aufrufers."""
+    symbol, _symbol_source = confirm_identity(series_source_symbol(source), bar, day=price_date)
     now = datetime.utcnow().isoformat()
     existing = (
         db.query(AssetClassPriceHistory)
@@ -289,7 +294,7 @@ def _upsert_price(
 
 
 def _fx_bars_by_date(bars, expected_symbol: str) -> tuple[dict, dict | None]:
-    """{Datum: (Kurs x10000, Beobachtung, Anbieter, Symbol, Symbolherkunft)} eines FX-Abrufs.
+    """{Datum: (Kurs x10000, Beobachtung, Anbieter, Symbol, Symbolherkunft, Balken)} eines FX-Abrufs.
 
     C-H357-02: jeder Balken muss das angefragte FX-Symbol belegen
     (``identity_refusal``), sonst ``symbol_mismatch``; zwei verschiedene
@@ -299,19 +304,15 @@ def _fx_bars_by_date(bars, expected_symbol: str) -> tuple[dict, dict | None]:
     if refusal is not None:
         return {}, refusal
     for bar in bars or []:
-        price = bar.adjusted_close if getattr(bar, "adjusted_close", None) is not None else bar.close
-        if price is None:
-            continue
-        try:
-            rate_x = int(round(float(Decimal(price)) * 10000))
-        except (ArithmeticError, ValueError, TypeError):
+        rate_x = _bar_rate_x10000(bar)
+        if rate_x is None:
             continue
         day = bar.date.isoformat()
         entry = (rate_x, bar_observation(bar, fx=True), str(getattr(bar, "source", None) or "unknown"), bar.symbol,
                  bar_symbol_source(bar))
-        if by_date.get(day, entry) != entry:
+        if day in by_date and by_date[day][:5] != entry:
             return {}, {"cause": "bar_duplicate", "date": day}
-        by_date[day] = entry
+        by_date[day] = (*entry, bar)  # A1209c-01: der Balken geht an die Schreibseite
     return by_date, None
 
 
@@ -323,8 +324,7 @@ def _upsert_fx(
     rate_to_chf_x10000: int,
     source: str,
     overwrite: bool,
-    symbol: str,
-    symbol_source: str,
+    bar,
     provider: str | None,
     fetched_at: str,
     observation: str | None = None,
@@ -334,18 +334,19 @@ def _upsert_fx(
     w41b: ``observation`` (Beobachtungsstatus) wird auch bei gleichem Kurs
     nachgetragen, wenn er fehlt oder abweicht (Altbestand ohne Status).
 
-    A1209b-01: die Schreibseite prueft die Identitaet (``confirm_identity``):
-    ``symbol`` (Symbol des Anbieterbalkens, Herkunft ``symbol_source``) muss
-    das Symbol der Systemquelle sein; sonst ``SymbolIdentityRefused``.
+    A1209b-01 / A1209c-01: die Schreibseite prueft die Identitaet
+    (``confirm_identity``): der Anbieterbalken ``bar`` muss das Symbol der
+    Systemquelle tragen; sonst ``SymbolIdentityRefused``. Symbol und Herkunft
+    kommen aus dem Balken der Provider-Schicht.
 
-    A1209-04: ``symbol``, ``symbol_source``, ``provider`` und ``fetched_at``
+    A1209-04: ``bar``, ``provider`` und ``fetched_at``
     des Abrufs sind Pflicht -- aendert der Abruf eine bestehende Zeile
     (``overwrite``), steht die Nachmessung in ``market_observation_evidence``:
     gleicher Kurs und fehlender Status = ``confirmed``, sonst ``replaced``
     (bewusstes Ueberschreiben). Wechselkurszeilen haben keine eigenen
     Herkunftsspalten."""
     expected_symbol = series_source_symbol(source)
-    symbol_source = confirm_identity(expected_symbol, symbol, symbol_source, day=price_date)
+    symbol, symbol_source = confirm_identity(expected_symbol, bar, day=price_date)  # A1209c-01
     now = datetime.utcnow().isoformat()
     existing = (
         db.query(AssetClassFxHistory)
@@ -415,13 +416,12 @@ def _backfill_fx_series(
             continue
         dates: list[str] = []
         fetched_at = datetime.utcnow().isoformat()
-        for day, (rate_x, observation, src, sym, sym_source) in sorted(by_date.items()):
+        for day, (rate_x, observation, src, _sym, _sym_source, bar) in sorted(by_date.items()):
             if rate_x <= 0:
                 continue
             if _upsert_fx(db, currency=ccy.upper(), price_date=day,
                           rate_to_chf_x10000=rate_x, source=f"backfill:{symbol}", overwrite=overwrite,
-                          observation=observation, symbol=sym, symbol_source=sym_source,
-                          provider=src, fetched_at=fetched_at):
+                          observation=observation, bar=bar, provider=src, fetched_at=fetched_at):
                 fx_rows_written += 1
             dates.append(day)
         if dates:
@@ -507,7 +507,7 @@ def _existing_series(db: Session, asset_class: str, source: str) -> list:
 
 def _fresh_series(asset_class: str, bars, *, expected_symbol: str | None,
                   ) -> tuple[dict, str | None, str | None, str | None, dict | None]:
-    """{Datum: (Kurs, Rohkurs, Waehrung, Beobachtung, Symbol des Balkens, Symbolherkunft)},
+    """{Datum: (Kurs, Rohkurs, Waehrung, Beobachtung, Symbol des Balkens, Symbolherkunft, Balken)},
     Anbieter, Basis, Waehrung, Ablehnung.
 
     Codex C-H351-05: Waehrung und Basis je Balken (Symbol, Datum, Quelle)
@@ -553,9 +553,10 @@ def _fresh_series(asset_class: str, bars, *, expected_symbol: str | None,
         bases.add(RETURN_BASIS_PR if price_only else bar_return_basis(bar))
         entry = (close_rappen, _bar_raw_close_rappen(bar), ccy, bar_observation(bar, terms["venue"] if terms else None),
                  getattr(bar, "symbol", None), bar_symbol_source(bar))
-        if fresh.get(bar.date.isoformat(), entry) != entry:
-            return {}, None, None, None, {"cause": "bar_duplicate", "date": bar.date.isoformat()}
-        fresh[bar.date.isoformat()] = entry
+        day = bar.date.isoformat()
+        if day in fresh and fresh[day][:6] != entry:
+            return {}, None, None, None, {"cause": "bar_duplicate", "date": day}
+        fresh[day] = (*entry, bar)  # A1209c-01: der Balken geht an die Schreibseite
     if len(currencies) > 1:
         return fresh, None, None, None, {"cause": "currency_mixed", "currencies": sorted(currencies)}
     if len(providers) > 1:
@@ -664,11 +665,11 @@ def _write_series(db: Session, plan: str, *, asset_class: str, source: str, symb
             if price_date in known:
                 continue
             entry = fresh[price_date]
-            close_rappen, raw_close_rappen, ccy, observation, bar_symbol, bar_source = entry
+            close_rappen, raw_close_rappen, ccy, observation, _bar_symbol, _bar_source, bar = entry
             ok, _action = _upsert_price(
                 db, asset_class=asset_class, price_date=price_date, close_rappen=close_rappen,
-                currency=ccy, source=source, overwrite=True, provider=provider, symbol=bar_symbol,
-                symbol_source=bar_source, return_basis=basis, adjustment_as_of=epoch, fetched_at=fetched_at,
+                currency=ccy, source=source, overwrite=True, provider=provider, bar=bar,
+                return_basis=basis, adjustment_as_of=epoch, fetched_at=fetched_at,
                 raw_close_rappen=raw_close_rappen, observation=observation,
             )
             written += int(ok)
@@ -1141,8 +1142,13 @@ def backfill_event_observation(db: Session, aggregator: MarketDataAggregator) ->
 
 def snb_rate_x10000(value: str) -> int:
     """SNB-Wert (CHF je 1 Einheit) -> Speicherwert x10000, kaufmaennisch
-    gerundet («0.96825» -> 9683, wie die Referenzrechnung)."""
-    return int((Decimal(value) * 10000).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+    gerundet («0.96825» -> 9683, wie die Referenzrechnung); OR-1: die eine
+    Regel ``market_units``. Ein eingebetteter Wert ohne Dezimaltext ist ein
+    Paketfehler (ValueError)."""
+    rate = market_units(value, FX_DECIMALS)
+    if rate is None:
+        raise ValueError(f"SNB-Referenzkurs ist kein Dezimaltext: {value!r}")
+    return rate
 
 
 def import_snb_reference_fx(db: Session, *, currencies=None) -> dict:

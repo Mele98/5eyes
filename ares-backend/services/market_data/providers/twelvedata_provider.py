@@ -1,9 +1,9 @@
 """TwelveDataProvider — End-of-Day Daten via twelvedata.com.
 
 Tier 2 Primary (~CHF 80/Monat USD 79). Sehr breite Coverage inkl. SIX,
-gute API-Stabilitaet. Bestehender Inhouse-Helper services/twelvedata_client.py
-bleibt unberuehrt (Backwards-Compat fuer andere Aufrufer); dieser Adapter
-ist neu und fuellt das MarketDataProvider-Interface.
+gute API-Stabilitaet. Der einzige Twelve-Data-Abruf (der fruehere Helfer
+services/twelvedata_client.py ist seit A1209b-01 entfernt); fuellt das
+MarketDataProvider-Interface.
 
 API: https://api.twelvedata.com/time_series?symbol={sym}&interval=1day
      &start_date=...&end_date=...&apikey={key}

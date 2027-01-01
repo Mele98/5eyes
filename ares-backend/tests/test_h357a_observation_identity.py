@@ -26,6 +26,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from tests.market_data_fake_support import issued  # H-394 A1209c-01: Balken wie aus der Provider-Schicht
+
 from tests.test_depot_snapshot_ist_stress import session_factory  # noqa: F401
 
 NOW = datetime.datetime(2027, 1, 2, tzinfo=datetime.UTC).isoformat()
@@ -38,9 +40,9 @@ def _bar(symbol, day, close, *, currency="USD", volume=12, source="yfinance", ra
     from services.market_data.base import Bar
 
     c = Decimal(str(close))
-    return Bar(symbol=symbol, date=datetime.date.fromisoformat(day), open=c, high=c, low=c,
+    return issued(Bar(symbol=symbol, date=datetime.date.fromisoformat(day), open=c, high=c, low=c,
                close=Decimal(str(raw)) if raw is not None else c, adjusted_close=c, currency=currency,
-               volume=volume, source=source)
+               volume=volume, source=source))
 
 
 @pytest.fixture(autouse=True)
@@ -285,8 +287,8 @@ def _fx_bar(symbol, day, x10000, source="yfinance"):
     c = Decimal(x10000) / 10000
     from services.market_data.base import Bar
 
-    return Bar(symbol=symbol, date=datetime.date.fromisoformat(day), open=c, high=c, low=c, close=c,
-               adjusted_close=c, currency="CHF", volume=None, source=source)
+    return issued(Bar(symbol=symbol, date=datetime.date.fromisoformat(day), open=c, high=c, low=c, close=c,
+               adjusted_close=c, currency="CHF", volume=None, source=source))
 
 
 def _fx_rows(s):
