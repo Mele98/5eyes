@@ -400,14 +400,20 @@ def rank_charges_on_paths(
     # Laufzeit (exakt): bei Ganzzahlen ist das ODER der Bits genau dann negativ,
     # wenn ein Wert negativ ist (Vorzeichenbit).
     negative = None
+    columns = None
+    base_col = max(first - 1, 0)
     if window.dtype.kind == "i":
         short = np.bitwise_or.reduce(window, axis=1) < 0
     else:
-        negative = window < 0
-        short = negative.any(axis=1)
+        # Laufzeit (dieselben Werte): Spalten ``first - 1 .. last`` einmal
+        # transponiert kopieren (Spalte x Pfad) -- die Reduktionen laufen dann
+        # ueber zusammenhaengende Zeilen; ``negative`` ist Spalte x Pfad.
+        columns = np.ascontiguousarray(le[:, base_col:last + 1].T, dtype=np.float64)
+        negative = columns[first - base_col:] < 0
+        short = np.logical_or.reduce(negative, axis=0)
     for vector in unpaid.values():
         short |= vector > 0.0
-    active = np.flatnonzero(short)
+    active = short.nonzero()[0]
     if compact is not None:
         compact["active"] = active
         compact["charges"] = None
@@ -427,8 +433,10 @@ def rank_charges_on_paths(
         # Laufzeit (exakt): ein nicht aktiver Pfad ist im Fenster nirgends
         # negativ -- die erste Spalte mit einem negativen aktiven Pfad ist die
         # erste Spalte mit einem negativen Pfad ueberhaupt.
-        negative = window[active] < 0 if negative is None else negative
-        start = first + int(np.argmax(negative.any(axis=0)))
+        column_negative = (
+            (window[active] < 0).any(axis=0) if negative is None else np.logical_or.reduce(negative, axis=1)
+        )
+        start = first + int(np.argmax(column_negative))
         evaluated = {c: v for c, v in group.items() if c >= start}
     # Laufzeit (dieselben Werte): ``rank_group_charges`` liest ``le`` nur in den
     # Spalten ``lo .. last`` und den Marktfaktor nur in ``lo + 1 .. last``
@@ -436,7 +444,9 @@ def rank_charges_on_paths(
     # unbezahlten Betrag eines hoeheren Rangs) -- nur dieses Fenster der
     # aktiven Pfade wird kopiert (elementweise dieselben Gleitkommawerte).
     lo = min([min(evaluated, default=first)] + list(unpaid_active)) - 1
-    if lo >= 0:
+    if lo >= 0 and columns is not None and lo >= base_col:
+        scope = _ColumnWindow(columns[lo - base_col:].take(active, axis=1), lo)
+    elif lo >= 0:
         scope = _ColumnWindow(np.ascontiguousarray(le[active, lo:last + 1].T, dtype=np.float64), lo)
     else:  # Faelligkeit in Spalte 0: rank_group_charges weist sie ab (ValueError)
         scope = np.asarray(le[active].T, dtype=np.float64)
