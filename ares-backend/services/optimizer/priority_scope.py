@@ -111,9 +111,9 @@ def _batch_memo(liabilities) -> dict:
     return entry[2]
 
 
-def _rank_struct(liabilities, rank: int) -> dict:
+def _rank_struct(liabilities, rank: int, memo: dict | None = None) -> dict:
     """Strukturgroessen des Rangs ``rank`` im Batch (einmal je Batch gerechnet)."""
-    memo = _batch_memo(liabilities)
+    memo = _batch_memo(liabilities) if memo is None else memo
     hit = memo.get(("rank", rank))
     if hit is None:
         expense = [o for o in liabilities if o.target_kind in _EXPENSE_KINDS]
@@ -130,11 +130,11 @@ def _rank_struct(liabilities, rank: int) -> dict:
     return hit
 
 
-def _due_columns(liabilities, rank: int, charges: dict):
+def _due_columns(liabilities, rank: int, charges: dict, memo: dict | None = None):
     """Faelligkeitsspalten der Ranggruppe (Reihenfolge von ``charges``): ein
     ``slice``, wenn sie lueckenlos aufsteigen, sonst ein Index-Array; je Batch,
     Rang und Spaltenfolge einmal (Laufzeit)."""
-    memo = _batch_memo(liabilities)
+    memo = _batch_memo(liabilities) if memo is None else memo
     key = ("due_columns", rank, tuple(charges))
     hit = memo.get(key)
     if hit is None:
@@ -793,6 +793,9 @@ class PriorityScopeWealth:
     # noch nicht gegen ``joint`` geprueft wurde (Pruefung lazy, beim ersten
     # abweichenden Scope).
     _retained_unverified: bool = field(default=False, repr=False)
+    # Strukturgroessen des Batches (``_batch_memo``), je Objekt einmal
+    # nachgeschlagen (Laufzeit: der Identitaetsschluessel kostet je Aufruf).
+    _memo: dict | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         if self.replay is None:
@@ -820,6 +823,12 @@ class PriorityScopeWealth:
         _BATCH_KEYS[id(self.liabilities)] = (
             self.liabilities, signature, self._keys, self._checked,
         )
+
+    def _batch(self) -> dict:
+        memo = self._memo
+        if memo is None:
+            memo = self._memo = _batch_memo(self.liabilities)
+        return memo
 
     @property
     def replay_count(self) -> int:
@@ -867,7 +876,7 @@ class PriorityScopeWealth:
         """``_needed_column`` fuer alle ``keys`` in einem Durchgang (Laufzeit;
         dieselben Werte: je Ziel der eigene Scope bis zur letzten gelesenen
         bzw. reservierten Spalte); je Batch, Schluesseln und Spaltenzahl einmal."""
-        memo = _batch_memo(self.liabilities)
+        memo = self._batch()
         memo_key = ("needed", tuple(keys), int(n_cols), tuple(self._scope_key(goal) for goal in self.liabilities))
         hit = memo.get(memo_key)
         if hit is None:
@@ -907,7 +916,7 @@ class PriorityScopeWealth:
         hit = self._reserved_lookup(("charges", rank))
         if hit is not None:
             return hit
-        struct = _rank_struct(self.liabilities, rank)
+        struct = _rank_struct(self.liabilities, rank, self._batch())
         higher_unpaid: dict = {}
         for representative in struct["higher_representatives"]:
             charges = self.rank_charges(representative)
@@ -993,7 +1002,7 @@ class PriorityScopeWealth:
         if hit is not None:
             return hit
         paths = self.funding_paths(goal)
-        if _rank_struct(self.liabilities, rank)["top_alone"]:
+        if _rank_struct(self.liabilities, rank, self._batch())["top_alone"]:
             # Oberster Rang, allein in seiner Gruppe: ``>= 0`` an jeder eigenen
             # Faelligkeit <=> keine Anlastung (priority_cover, Defizit zuerst
             # getilgt) -- der Scope-Pfad selbst, ohne Rechnung (Laufzeit).
@@ -1008,7 +1017,7 @@ class PriorityScopeWealth:
             # jede Anlastung 0 und der Pfad an den Faelligkeiten >= 0 (unveraendert).
             active = compact["active"]
             if active.size:
-                cols = _due_columns(self.liabilities, rank, charges)
+                cols = _due_columns(self.liabilities, rank, charges, self._batch())
                 charge = compact["charges"].T  # aktive Pfade x Spalte
                 out = np.array(base, dtype=np.float64, copy=True)
                 # Laufzeit (dieselben Werte): zusammenhaengende Faelligkeiten
