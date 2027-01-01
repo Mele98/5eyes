@@ -794,8 +794,8 @@ def list_out(db: Session, user: User, mandate: Mandate, policy: Any = None) -> d
         # heute nicht mehr die Fassung der gespeicherten Strategie, derselbe Text
         # wie die Veraltet-Meldung der Prognose.
         stale = _strategy_stale_text(db, mandate)
-        if stale:
-            status_text = f"{status_text} {stale}"
+        if stale:  # derselbe Satz nie zweimal (Ablauf: die Veraltet-Meldung nennt ihn schon)
+            status_text = stale if status_text in stale else f"{status_text} {stale}"
     return {
         "items": [agreement_out(r, user, by_id, names) for r in reversed(records)],
         "stichtag": day.isoformat(), "active_version": int(active["version"]) if active else None,
@@ -842,7 +842,13 @@ def _strategy_stale_text(db: Session, mandate: Mandate) -> str:
     ta, policy = _strategy_policy(db, mandate)
     if ta is None:
         return ""
-    reason, _records = strategy_fee_agreement_stale(db, mandate, getattr(ta, "effective_constraints_json", None), policy)
+    # G5-Befund (PK-33d): die gespeicherten Randbedingungen sind JSON-Text --
+    # ungelesen fehlte die Fassung der Strategie («Berechnet mit der Firmenvorgabe»).
+    try:
+        stored = json.loads(getattr(ta, "effective_constraints_json", None) or "{}")
+    except (TypeError, ValueError):
+        stored = {}
+    reason, _records = strategy_fee_agreement_stale(db, mandate, stored, policy)
     return str(reason) if reason else ""
 
 

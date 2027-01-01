@@ -175,6 +175,53 @@ def test_p2_2_mask_names_the_expiry(env, frozen, monkeypatch):
         "Die Gebührenvereinbarung ist am 02.01.2027 abgelaufen; seither gilt die Firmenvorgabe.")
 
 
+def test_p2_1_mask_names_the_version_of_the_stored_strategy(env, frozen, monkeypatch):
+    """G5-Befund: die Maske las die gespeicherten Randbedingungen als Text und
+    nannte «Berechnet mit der Firmenvorgabe»; richtig ist die Fassung der
+    Strategie -- und nur hier (Berateransicht) die Anweisung."""
+    import services.mandate_fee_agreements as mfa
+    from models.allocation import TargetAllocation
+    from tests.test_pk33b_a1197 import _fill
+    from tests.test_pk33_mandate_fee_agreement import USERS
+    with env["sf"]() as s:
+        m = s.get(Mandate, env["mids"]["own"])
+        _add_policy(s)
+        v1 = add_agreement(s, m.id, STAFFEL_JSON, valid_from="2026-01-01")
+        v2 = add_agreement(s, m.id, STAFFEL_V2, valid_from="2027-01-01", supersedes_id=v1.id)
+        add_agreement(s, m.id, STAFFEL_V3, valid_from="2027-06-01", supersedes_id=v2.id)
+        s.commit()
+        basis = _basis(s, m)
+        assert basis["agreement_record"]["id"] == v2.id
+        s.add(_fill(TargetAllocation, mandate_id=m.id, tenant_id=m.tenant_id, policy_id="pol-1", is_current=1,
+                    effective_constraints_json=json.dumps({"mandate_cost_basis": basis})))
+        s.commit()
+        monkeypatch.setattr(mfa, "today", lambda: date(2027, 1, 2))
+        fresh = mfa.list_out(s, USERS["admin"], m)["status_text"]
+        frozen("2027-06-01T09:00:00.000000Z")
+        monkeypatch.setattr(mfa, "today", lambda: date(2027, 6, 1))
+        stale = mfa.list_out(s, USERS["admin"], m)["status_text"]
+    assert "veraltet" not in fresh
+    assert stale == ("Am Stichtag 01.06.2027 gilt Fassung 3. Die gespeicherte Soll-Allokation ist veraltet. "
+                     "Gebührenvereinbarung: Berechnet mit Fassung 2 (gültig vom 01.01.2027 bis 31.05.2027). "
+                     "Seit 01.06.2027 gilt Fassung 3. Bitte Strategie neu berechnen.")
+    # Ablauf ohne Nachfolgerin: der Satz steht einmal (in der Veraltet-Meldung).
+    with env["sf"]() as s:
+        m = s.get(Mandate, env["mids"]["other"])
+        frozen()
+        add_agreement(s, m.id, STAFFEL_JSON, valid_from="2026-01-01", valid_until="2027-01-02")
+        s.commit()
+        basis = _basis(s, m)
+        s.add(_fill(TargetAllocation, mandate_id=m.id, tenant_id=m.tenant_id, policy_id="pol-1", is_current=1,
+                    effective_constraints_json=json.dumps({"mandate_cost_basis": basis})))
+        s.commit()
+        frozen("2027-01-03T09:00:00.000000Z")
+        monkeypatch.setattr(mfa, "today", lambda: date(2027, 1, 3))
+        ended = mfa.list_out(s, USERS["admin"], m)["status_text"]
+    assert ended == ("Die gespeicherte Soll-Allokation ist veraltet. Gebührenvereinbarung: Berechnet mit Fassung 1 "
+                     "(gültig vom 01.01.2026 bis 02.01.2027). Die Gebührenvereinbarung ist am 02.01.2027 abgelaufen; "
+                     "seither gilt die Firmenvorgabe. Bitte Strategie neu berechnen.")
+
+
 def _basis(s, m, day=STICHTAG, chf=2_500_000):
     from services.portfolio_engine_payload import mandate_forecast_cost_basis
 
