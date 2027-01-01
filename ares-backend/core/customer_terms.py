@@ -2540,6 +2540,33 @@ FAN_APP_FOOTNOTE_TEXT = "Ungünstiger und günstiger Verlauf sind der 10-%- und 
 FAN_APP_P90_TITLE_TEXT = "Günstiges Szenario: 90-%-Wert der simulierten Endwerte"
 FAN_APP_P10_TITLE_TEXT = "Ungünstiges Szenario: 10-%-Wert der simulierten Endwerte – keine Untergrenze"
 FAN_RANGE_SENTENCE_TEXT = "{year} liegen der 10-%- und der 90-%-Wert Ihres Vermögens bei {range}"
+# mcq4 (N2/B10, Lehre pkq): EINE Darstellung eines Endwerts unter null -- nie ein
+# negativer CHF-Betrag. Kurzform (Endlabel am Faecher, Platz am rechten Rand) und
+# Langform (Satz unter dem Faecher, aa-proj-Tabelle der App, Endwert-Tabelle der
+# Anlagestrategie) mit dem nicht gedeckten Betrag, positiv. App (ares-main-12.js
+# fanEndValueText) und Report (fanAnnotations.ts) fuehren dieselben Literale
+# (test_mcq4_one_probability_display.py bindet sie).
+FAN_DEPLETED_SHORT_TEXT = "aufgebraucht"
+FAN_DEPLETED_GAP_TEXT = "aufgebraucht, Finanzierungslücke {amount}"
+# Satz unter dem Faecher, wenn ein Endwert unter null liegt ({lo}/{hi} je Endwert
+# in der Langform; kein «liegen ... bei aufgebraucht»).
+FAN_RANGE_SENTENCE_GAP_TEXT = "{year}: 10-%-Wert Ihres Vermögens {lo}; 90-%-Wert {hi}"
+
+
+def end_value_text(value_rappen, format_amount) -> str:
+    """mcq3/mcq4 (N2, Lehre pkq): ein Endvermoegen unter null ist kein Vermoegen.
+    Statt eines negativen Betrags ``FAN_DEPLETED_GAP_TEXT`` mit dem nicht
+    gedeckten Betrag (positiv): «aufgebraucht, Finanzierungslücke CHF 7'650'000».
+    Sonst der formatierte Betrag."""
+    try:
+        negative = value_rappen is not None and not isinstance(value_rappen, bool) and int(value_rappen) < 0
+    except (TypeError, ValueError):
+        negative = False
+    if negative:
+        return FAN_DEPLETED_GAP_TEXT.format(amount=format_amount(-int(value_rappen)))
+    return format_amount(value_rappen)
+
+
 LONGEVITY_DEFAULT_SOURCE_TEXT = "Herkunft des Planungsstandards: Standard (keine Firmeneinstellung)."
 # H-325 N5 / C-H333-01: nach dem Ende der Simulation nur, was gezaehlt ist --
 # Gegenstand, gezaehlte Verlaeufe am Ende der Simulation (die Reihe ist kumuliert:
@@ -2588,6 +2615,29 @@ MC_GOAL_PRECISION_SIMULATION_TEXT = (
 )
 # mcq2 (A1 Pkt. 3): knapper Entscheid -- die Optimierung (eigene, kleinere
 # Stichprobe) kam zu einer anderen Einstufung als die Nachbewertung.
+# mcq4 (N9 / O1): Sperre wegen fehlender FX-Basis -- EIN Kundentext fuer App
+# (409 ``channel=fx_basis``, Feld ``customer_text``), Bericht und Anlagestrategie
+# (Faecher-Hinweis, Zielkompatibilitaet). Der Reason-Code steht nur im Feld
+# ``reason_code``, nie im Text.
+FX_BASIS_BLOCKED_TEXT = (
+    "Die Prognose wird nicht ausgewiesen: Für {currencies} fehlt ein belegter, aktueller "
+    "Wechselkurs. Bitte den Kurs erfassen."
+)
+FX_BASIS_BLOCKED_ANY_CURRENCY = "mindestens eine Währung"
+
+
+def fx_basis_blocked_text(currencies=None) -> str:
+    codes = sorted({str(c).upper().strip() for c in currencies or () if str(c or "").strip()})
+    return FX_BASIS_BLOCKED_TEXT.format(currencies=", ".join(codes) if codes else FX_BASIS_BLOCKED_ANY_CURRENCY)
+
+
+# mcq4 (N3): Simulation vorhanden, aber fuer dieses Ziel keine gezaehlte Messung --
+# die Zeile ist «nicht bewertbar» (nie still die Optimierer-Zahl) und zaehlt nicht
+# im Score; der Grund steht in der Zeile (App, Bericht, Anlagestrategie).
+GOAL_NOT_MEASURED_NOTE = (
+    "Nicht bewertbar: Für dieses Ziel liegt in der Simulation der Anlagestrategie keine "
+    "gezählte Messung vor. Die Strategie bitte neu berechnen."
+)
 GOAL_REEVALUATION_STATUS_NOTE = (
     "Knapper Entscheid: Die Optimierung stufte dieses Ziel als «{optimizer}» ein, die Nachbewertung "
     "mit {paths} simulierten Verläufen als «{shown}». Ausgewiesen ist die Nachbewertung."

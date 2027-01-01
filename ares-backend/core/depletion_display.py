@@ -61,21 +61,6 @@ def depletion_phrase(started_positive: bool, year, alt_year=None, span=None) -> 
     return f"{FUNDING_GAP_PHRASE} ab {year}"
 
 
-def end_value_text(value_rappen, format_amount) -> str:
-    """mcq3 (Altbestand, Lehre pkq): ein Endvermoegen unter null ist kein
-    Vermoegen. Statt eines negativen Betrags der bestehende Kundentext der
-    Verzehr-Regel (E2E2-03: «Werte unter null zeigen die Finanzierungslücke»):
-    «Finanzierungslücke CHF 803'336» (nicht gedeckter Betrag, positiv).
-    Sonst der formatierte Betrag."""
-    try:
-        negative = value_rappen is not None and not isinstance(value_rappen, bool) and int(value_rappen) < 0
-    except (TypeError, ValueError):
-        negative = False
-    if negative:
-        return f"{FUNDING_GAP_PHRASE} {format_amount(-int(value_rappen))}"
-    return format_amount(value_rappen)
-
-
 def depletion_axis_year(year_labels, index: int) -> str | None:
     """H-325 N3: Jahr der Spalte ``index`` in der Konvention der Faecher-Achse
     (``fan_axis_year_labels``): Spalte 0 = Stichtag im Startjahr, Spalte c >= 1

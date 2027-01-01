@@ -46,9 +46,9 @@ from core.depletion_display import (  # noqa: E402,F401  (Re-Export fuer bestehe
     NOT_MEANINGFUL,
     TOTAL_LOSS_BPS as _TOTAL_LOSS_BPS,
     depleted,
-    end_value_text,
     not_meaningful_text,
 )
+from core.customer_terms import end_value_text  # mcq4 (N2): eine Darstellung negativer Endwerte
 
 
 def _sharpe_ratio(cagr_bps: int | None, vol_bps: int | None, risk_free_bps: int | None) -> float | None:
