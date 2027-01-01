@@ -942,7 +942,7 @@ def test_quote_differences_use_one_pp_unit_in_pdf_and_app():
     helpers = {"backtest-view.js": ("abStressNote", "abSharpeText", "abSharpeReason")}
     prelude += "\nfunction aaSharpeLabel(){return 'Sharpe';}\n" + "\n".join(
         extract_function((frontend / name).read_text(encoding="utf-8"), fn) for name, fns in helpers.items() for fn in fns)
-    html = run_js(["fmtPct", "fmtSignedPct", "fmtNumber", "escapeHtml", "abMetricBox",
+    html = run_js(["fmtPct", "fmtSignedPct", "signToneColor", "fmtNumber", "escapeHtml", "abMetricBox",
                    "abRenderRiskMetrics", "abRenderBucketsDiff", "abRenderStressDiff"],
                   "var AB=" + json.dumps(ab) + ", BD={}; globalThis.AB_BUCKET_LABELS={};"
                   "globalThis.DC_BUCKET_COLORS={}; globalThis.AB_BUCKET_KEYS=AB.buckets_diff.map(function(r){"
