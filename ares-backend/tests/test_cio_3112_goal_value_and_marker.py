@@ -72,14 +72,18 @@ def test_goal_value_text_format_is_fixed():
 @pytest.mark.parametrize("stichtag", STICHTAGE)
 @pytest.mark.parametrize("value_mode", ["real", "nominal"])
 def test_one_time_goal_carries_today_and_due_value(stichtag, value_mode):
-    """Hand: Teuerung 200 bps; Faelligkeit 30.6. (year0+4) liegt in Spalte 5,
-    Faktor (1.02)^4 ab Jahresbeginn wie Solver/Reserve."""
+    """Hand: Teuerung 200 bps; Faelligkeit 30.6. (year0+4). zielwk2 (CIO
+    01.01.2027 Punkt 6): Faktor aus der exakten Laufzeit ab Stichtag
+    (ACT/365.25, Fraction-Orakel) wie Solver/Reserve -- vorher (1.02)^4 ab
+    Jahresbeginn, unabhaengig vom Stichtag."""
+    from test_zielwk2_inflation_time import _oracle_factor
+
     year0 = stichtag.year
     with bound_valuation_date(stichtag):
         goal = _one_time(year0, value_mode=value_mode)
         rows, _summaries, _scopes, _mc = _run([goal], year0, inflation_bps=200)
     row = rows["haus"]
-    factor = Fraction(102, 100) ** 4
+    factor = _oracle_factor([200], stichtag, date(year0 + 4, 6, 30))
     if value_mode == "real":
         assert row["target_today_rappen"] == 300_000_00
         assert row["target_due_rappen"] == round(Fraction(300_000_00) * factor)
@@ -98,9 +102,12 @@ def test_stream_value_pair_is_the_annual_amount_at_first_payment():
         goal = _stream(year0, amount=100_000_00, value_mode="real")
         rows, _s, _sc, _mc = _run([goal], year0, inflation_bps=100)
     row = rows["rente"]
-    # erste Zahlung 1.1. (year0+2) = Spalte 3 -> Faktor (1.01)^2
+    # erste Zahlung 1.1. (year0+2): exakte Laufzeit ab 02.01.2027 (zielwk2, CIO 6)
+    from test_zielwk2_inflation_time import _oracle_factor
+
     assert row["target_today_rappen"] == 100_000_00
-    assert row["target_due_rappen"] == round(Fraction(100_000_00) * Fraction(101, 100) ** 2)
+    assert row["target_due_rappen"] == round(Fraction(100_000_00) * _oracle_factor([100], date(2027, 1, 2),
+                                                                                  date(year0 + 2, 1, 1)))
 
 
 def test_snapshot_and_entries_carry_the_pair_and_span():

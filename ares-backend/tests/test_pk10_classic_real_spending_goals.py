@@ -364,9 +364,14 @@ def _classic_payload(choose_nominal: bool) -> dict:
 
 
 def _oracle_path(per_payment: int, years: int, infl_bps: int, real: bool) -> list[int]:
+    """Jaehrliche Rate am 1. Maerz ab 2027 (SPEND). zielwk2 (CIO 01.01.2027
+    Punkt 6): jede Rate mit ihrer exakten Laufzeit ab STICHTAG (ACT/365.25,
+    Fraction-Orakel) -- vorher 1.01^k je Kalenderjahr."""
+    from test_zielwk2_inflation_time import _oracle_factor
+
     path = []
     for k in range(years):
-        factor = Fraction(10_000 + infl_bps, 10_000) ** k if real else Fraction(1)
+        factor = _oracle_factor([infl_bps], STICHTAG, _dt.date(2027 + k, 3, 1)) if real else Fraction(1)
         exact = per_payment * factor
         path.append(int(exact.__round__()))
     return path
@@ -388,8 +393,9 @@ def test_classic_payload_through_api_gives_backend_liability_with_inflation(
     expected = _oracle_path(6_000_000, 25, 100, real=not choose_nominal)
     assert liab.liability_path_rappen == expected
     if not choose_nominal:
-        assert expected[0] == 6_000_000
-        assert expected[24] == 7_618_408  # CHF 76'184.08 = 60'000 x 1.01^24
+        # 02.01.2027 -> 01.03.2027: 58 Tage; -> 01.03.2051: 8'824 Tage = 24.159 Jahre
+        assert expected[0] == round(6_000_000 * (1 + Fraction(1, 100) * Fraction(58 * 4, 1461))) == 6_009_528
+        assert expected[24] == 7_630_506  # CHF 76'305.06 = 60'000 x 1.01^24 x (1 + 1 % x 0.159); vorher 76'184.08
     else:
         assert set(expected) == {6_000_000}
 

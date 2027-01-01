@@ -544,6 +544,7 @@
     "core.goal_metric_contract": "a0d3e31c4d32f3be359bbdf494de0d27d82e712d778a565866252a2cc5f72115",
     "core.goal_vocabulary": "2ce6455a657546ddbc54b665215e899d9e0d4e6df4a79aeaa2562857b0867b82",
     "core.holdings_rule": "5e13068b790057d7b40ff62a89bd52346c039c32c01919073df745690db356d1",
+    "core.inflation_time": "18800731ea9f720aa3d6db1cba6bb1082bcb07b648290b135ef88d54cf1bf283",
     "core.longevity_policy": "e63df7b6d8ff856258e5c6623bd29fea365fe18497c911965857ac9aa812505d",
     "core.person_identity": "0f2c6e4821f06015a289bc8e0e9f4d95a703b06a3d369e92c68312e7ff909244",
     "core.preference_labels": "5e2f8e3ab8afd5e5a95804a423b989372544afed8c4c172ff81830bcc6337122",

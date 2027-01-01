@@ -225,6 +225,10 @@ FAN_OUT_EXEMPT_LEAVES = frozenset(
      # Zeitmarke eines Stroms) als reines Blatt -- eine Regel fuer Bericht-PDF
      # und den Bericht-Payload der Reporting-App, ohne Kante Service -> PDF.
      "core.goal_fan_marks",
+     # zielwk2 (CIO 01.01.2027, Punkt 6): Teuerung eines Zielbetrags auf seine
+     # Faelligkeit (ACT/365.25) als reines Blatt -- eine Regel fuer Solver,
+     # Reserve, Monte-Carlo-Enumerator und Anzeige.
+     "core.inflation_time",
      # H-306 rest2 (Zusatzpunkt 6): EIN historischer Stresskatalog fuer
      # Backtest-/Depotcheck-Stress und Optimierer-Stresspanel als reines Blatt
      # (nur typing) -- ohne Kante Optimierer -> Backtest-Service.

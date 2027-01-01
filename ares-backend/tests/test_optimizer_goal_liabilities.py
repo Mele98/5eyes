@@ -371,11 +371,13 @@ def test_einmalige_ausgabe_real_value_mode_inflated():
         value_mode="real",
     )
     liab = goal_to_liability(goal, horizon_years=10, inflation_series_bps=[200] * 10)
-    # ADR-2: Faktor 1.0 im laufenden Kalenderjahr, der Exponent ist also der
-    # Bucket-Index. Der Betrag liegt jetzt im Bucket des Zielkalenderjahres
-    # (vorher ein Jahrestag-Bucket frueher), der Exponent wandert mit.
+    # ADR-2: der Betrag liegt im Bucket des Zielkalenderjahres. zielwk2 (CIO
+    # 01.01.2027 Punkt 6): Teuerung ueber die exakte Laufzeit ab Stichtag
+    # (ACT/365.25, 5 x 365 Tage), vorher der Bucket-Index als Exponent.
+    from test_zielwk2_inflation_time import _oracle_factor
+
     bucket = date.fromisoformat(target).year - today.year
-    expected = int(round(50_000_00 * (1.02 ** bucket)))
+    expected = round(50_000_00 * _oracle_factor([200], today, date.fromisoformat(target)))
     assert liab.liability_path_rappen[bucket] == pytest.approx(expected, abs=10)
     assert liab.target_amount_rappen == pytest.approx(expected, abs=10)
 
@@ -493,11 +495,16 @@ def test_pensionsausgabe_real_compounds_inflation_per_year():
     # traegt 1.02^i. Die Zahlungen liegen in den Kalenderjahren
     # today+3 .. today+5, also in den Buckets 3..5 -- vorher 2..4, weil der
     # Startindex ein Jahrestag-Bucket war.
-    first_bucket = date.fromisoformat(start).year - AS_OF.year
+    # zielwk2 (CIO 01.01.2027 Punkt 6): jede Rate mit ihrer exakten Laufzeit ab
+    # Stichtag (ACT/365.25), vorher 1.02^Bucket.
+    from test_zielwk2_inflation_time import _oracle_factor
+
+    first = date.fromisoformat(start)
+    first_bucket = first.year - AS_OF.year
     for offset in range(3):
         bucket = first_bucket + offset
-        expected = int(round(12_000_00 * (1.02 ** bucket)))
-        assert liab.liability_path_rappen[bucket] == pytest.approx(expected, abs=10)
+        expected = round(12_000_00 * _oracle_factor([200], AS_OF, first.replace(year=first.year + offset)))
+        assert liab.liability_path_rappen[bucket] == expected
 
 
 def test_pensionsausgabe_ongoing_runs_until_horizon():

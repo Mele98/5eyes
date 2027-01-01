@@ -157,21 +157,27 @@ def test_stream_boundary_one_rappen(stichtag, delta, covered):
 
 @pytest.mark.parametrize("stichtag", (date(2027, 1, 2), date(2027, 12, 31)), ids=str)
 def test_monthly_real_stream_matches_the_fan_with_inflation(stichtag):
-    """Monatlich, real, 2 % Teuerung: Bezug = Summe der Raten in Nominalwerten
-    (Spalte c: Faktor 1.02^(c-1)), dieselbe Deckung wie im Faecher."""
+    """Monatlich, real, 2 % Teuerung: Bezug = Summe der Raten in Nominalwerten,
+    dieselbe Deckung wie im Faecher. zielwk2 (CIO 01.01.2027 Punkt 6): jede
+    Rate mit ihrer exakten Laufzeit ab Stichtag (ACT/365.25, Fraction-Orakel),
+    Jahressumme einmal gerundet (vorher Spalte c: Faktor 1.02^(c-1))."""
+    from test_zielwk2_inflation_time import _oracle_factor
+
     monthly = 12_500_00
     with bound_valuation_date(stichtag):
         goal = _stream(stichtag.year, amount=monthly, frequency="monatlich", value_mode="real")
         rows, summaries, _scopes, _mc = _run([goal], stichtag.year, inflation_bps=200)
     fan = summaries["rente"]
-    yearly = [12 * round(Fraction(monthly) * Fraction(102, 100) ** (c - 1)) for c in range(3, 11)]
-    assert abs(fan["shortfall_reference_rappen"] - sum(yearly)) <= 8 * 12  # Rundung je Rate (Rappen)
+    yearly = [round(sum(monthly * _oracle_factor([200], stichtag, date(stichtag.year + c - 1, m, 1))
+                        for m in range(1, 13))) for c in range(3, 11)]
+    assert abs(fan["shortfall_reference_rappen"] - sum(yearly)) <= 8  # eine Rundung je Jahr (Rappen)
     hand = _oracle(START, [fan_due for fan_due in yearly])
     assert fan["success_rate_pct"] == 0
     assert rows["rente"]["achievement_score"] == fan["score"]
     assert abs(fan["funded_ratio_p50"] - float(hand["ratio"])) < 1e-4
-    # Zielwert: Jahresbetrag in Nominalwerten der ersten Faelligkeit (Spalte 3)
-    assert rows["rente"]["target_amount_rappen"] == round(12 * monthly * Fraction(102, 100) ** 2)
+    # Zielwert: Jahresbetrag in Nominalwerten der ersten Faelligkeit (1.1. year0+2)
+    assert rows["rente"]["target_amount_rappen"] == round(
+        12 * monthly * _oracle_factor([200], stichtag, date(stichtag.year + 2, 1, 1)))
 
 
 def test_lower_ranked_stream_sees_higher_ranked_outflow():

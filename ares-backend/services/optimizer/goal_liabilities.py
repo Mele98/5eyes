@@ -45,6 +45,7 @@ from typing import Sequence
 from models.wealth import Goal
 from services.calendar_horizon import calendar_years_until
 from services.valuation_clock import bound_valuation_date, valuation_date
+from core.inflation_time import due_inflation_factor  # zielwk2 (CIO 6)
 from services.cma_validation import (
     INFLATION_PATH_MAX_BPS,
     INFLATION_PATH_MIN_BPS,
@@ -401,6 +402,16 @@ def _inflate_at_year(amount: int, year_index: int, inflation_series_bps: list[in
     return int(round(amount * factor))
 
 
+def _inflate_to_due(amount: int, due: date | None, legacy_years: int, inflation_series_bps: list[int] | None) -> int:
+    """zielwk2 (CIO 01.01.2027 Punkt 6): Betrag heutiger Kaufkraft auf die
+    Faelligkeit ``due`` -- exakte Laufzeit ab Stichtag (ACT/365.25,
+    ``core.inflation_time``), fuer jeden Zieltyp gleich. Ohne Datum (Legacy
+    «in N Jahren faellig»): ``legacy_years`` ganze Jahre."""
+    if due is None:
+        return _inflate_at_year(amount, legacy_years, inflation_series_bps)
+    return int(round(amount * due_inflation_factor(inflation_series_bps, valuation_date(), due)))
+
+
 def _is_real_value_mode(goal: Goal) -> bool:
     return str(getattr(goal, "value_mode", "nominal") or "nominal").strip().lower() == "real"
 
@@ -467,7 +478,7 @@ def _build_wealth_target(
     target = max(0, int(goal.target_wealth_rappen or 0))
     target_year = _resolve_target_year_index(goal, horizon_years=horizon_years)
     if _is_real_value_mode(goal):
-        target = _inflate_at_year(target, target_year, inflation_series_bps)
+        target = _inflate_to_due(target, _parse_iso(goal.target_date), target_year, inflation_series_bps)
     note = None
     if _uses_total_wealth_scope(goal):
         # The simulated wealth path contains advised assets only.  Reporting
@@ -567,7 +578,8 @@ def _build_einmalige_ausgabe(
         # Pfad -- horizon_years als "in so vielen Jahren faellig".
         target_year = max(1, int(goal.horizon_years or 1))
     if _is_real_value_mode(goal):
-        amount = _inflate_at_year(amount, target_year - 1, inflation_series_bps)
+        # zielwk2 (CIO 6): exakt bis zum Zieldatum; ohne Datum N Jahre wie beim Vermoegensziel
+        amount = _inflate_to_due(amount, target_date, target_year, inflation_series_bps)
     amount = int(round(amount * _goal_probability_factor(goal)))  # bedingte Goals pro-rata
     path = [0] * horizon_years
     if 1 <= target_year <= horizon_years:

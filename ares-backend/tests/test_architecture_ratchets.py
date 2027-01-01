@@ -347,7 +347,9 @@ def test_exempt_leaves_allowlist_is_explicit_and_versioned(gate):
          # zielwk2 (CIO 01.01.2027, Punkt 7): Lage der Ziele im Faecher (Spalte,
          # Zeitmarke eines Stroms) fuer Bericht-PDF und Reporting-Payload
          # (Review-Entscheid; das Frontend rechnet nicht nach).
-         "core.goal_fan_marks"}
+         "core.goal_fan_marks",
+         # zielwk2 (CIO 6): Teuerung auf die Faelligkeit, ACT/365.25, eine Regel.
+         "core.inflation_time"}
     )
 
 

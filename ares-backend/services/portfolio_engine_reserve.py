@@ -86,6 +86,7 @@ also kein Zyklus moeglich.
 """
 from __future__ import annotations
 
+from core.inflation_time import due_inflation_factor, inflation_factor  # zielwk2 (CIO 6)
 from models.wealth import Goal
 
 
@@ -273,11 +274,10 @@ def _real_expense_value_rappen(goal, amount_rappen: int, inflation_series_bps) -
     Haupt-Monte-Carlo verwendeten den Rohbetrag. Dieselbe reale Ausgabe war
     damit im Solver 'nicht erreichbar' und in der Reserve 'gedeckt'.
 
-    Konvention wie im Solver: Faktor 1.0 im laufenden Kalenderjahr, danach
-    kumulativ je Kalenderjahr-Bucket bis zur (ersten) Faelligkeit -- Einmal-
-    ausgabe: Zieldatum; Strom: Beginn (sonst Ende); ohne Datum: horizon_years.
-    Dieselben Helfer (``_is_real_value_mode``, ``_inflate_at_year``,
-    ``_calendar_bucket_index``) statt einer zweiten Formel.
+    Konvention wie im Solver (zielwk2, CIO 01.01.2027 Punkt 6): exakte
+    Laufzeit ab Stichtag bis zur (ersten) Faelligkeit, ACT/365.25 -- Einmal-
+    ausgabe: Zieldatum; Strom: Beginn (sonst Ende); ohne Datum: horizon_years
+    Jahre. Eine Regel: ``core.inflation_time`` statt einer zweiten Formel.
 
     Fail-closed: ohne Inflationspfad gibt es fuer ein reales Ziel KEINE Zahl --
     der Rohbetrag waere genau die stille Divergenz, die der Befund belegt.
@@ -297,11 +297,7 @@ def _expense_due_inflation_factor(goal, inflation_series_bps) -> float | None:
     eines Ausgabenziels; dieselbe Konvention wie ``_real_expense_value_rappen``
     (Solver). None ohne Inflationspfad. Offen-P2-1: auch fuer nominale Ziele
     (heutige Kaufkraft = Betrag / Faktor)."""
-    from services.optimizer.goal_liabilities import (
-        _calendar_bucket_index,
-        _cumulative_inflation_factor,
-        _parse_iso,
-    )
+    from services.optimizer.goal_liabilities import _parse_iso
     from services.portfolio_engine import _norm_text
     from services.valuation_clock import valuation_date
 
@@ -309,13 +305,14 @@ def _expense_due_inflation_factor(goal, inflation_series_bps) -> float | None:
         return None
     if _norm_text(goal.goal_type) in ("Wiederkehrende_Ausgabe", "Pensionsausgabe"):
         anchor = _parse_iso(goal.start_date) or _parse_iso(goal.target_date)
-    else:
+    else:  # Einmalausgabe, Vermoegensziel, Kapitalerhalt: Zieldatum
         anchor = _parse_iso(goal.target_date)
+    # zielwk2 (CIO 01.01.2027 Punkt 6): exakte Laufzeit ab Stichtag bis zur
+    # (ersten) Faelligkeit, ACT/365.25 (core.inflation_time); ohne Datum
+    # «in N Jahren» = N Jahre (wie Solver und Vermoegensziel).
     if anchor is not None:
-        bucket = _calendar_bucket_index(anchor, valuation_date().year)
-    else:
-        bucket = max(1, int(getattr(goal, "horizon_years", None) or 1))
-    return _cumulative_inflation_factor(max(0, bucket - 1), list(inflation_series_bps))
+        return due_inflation_factor(list(inflation_series_bps), valuation_date(), anchor)
+    return inflation_factor(list(inflation_series_bps), max(1, int(getattr(goal, "horizon_years", None) or 1)))
 
 
 def _goal_reserve_for_goal(goal: Goal, inflation_series_bps: list[int] | None = None) -> int:

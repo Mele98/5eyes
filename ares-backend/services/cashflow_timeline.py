@@ -4,6 +4,7 @@ import math
 from calendar import monthrange
 from datetime import date
 
+from core.inflation_time import due_inflation_factor  # zielwk2 (CIO 6)
 from services.valuation_clock import valuation_date
 
 
@@ -111,6 +112,7 @@ def contribution_for_year(
     year: int,
     inflation_factor: float = 1.0,
     not_before: date | None = None,
+    payment_factor=None,
 ) -> int:
     """Annualisierter Beitrag eines Cashflows fuer ein Ziel-Jahr.
 
@@ -134,7 +136,15 @@ def contribution_for_year(
     berechnet als ``Pi(1+inflation_t)`` fuer is_inflation_linked Cashflows,
     sonst 1.0). User gibt Beträge in heutigen Rappen (real) ein, Backend
     rechnet die nominalen Zukunfts-Rappen.
+
+    zielwk2 (CIO 01.01.2027 Punkt 6): ``payment_factor(termin)`` statt
+    ``inflation_factor`` -- Teuerung JE ZAHLUNG auf ihren Termin (Ziele,
+    ``recurring_occurrence_series``); die Jahressumme wird einmal gerundet.
+    Ein undatierter Betrag im Stichtagsjahr (Termin unbekannt) traegt die
+    Teuerung des Stichtags.
     """
+    if payment_factor is not None:
+        inflation_factor = 1.0
     amount = int(round(int(amount_rappen or 0) * float(inflation_factor or 1.0)))
     if amount == 0:
         return 0
@@ -172,7 +182,8 @@ def contribution_for_year(
     if start is None and not_before is not None and not_before.year == year:
         # H285-01: frequenzunabhaengiger Restjahres-Anteil (siehe Docstring).
         return valuation_year_share(
-            amount * (12 // months_per_occurrence),
+            (amount if payment_factor is None else int(round(amount * payment_factor(not_before))))
+            * (12 // months_per_occurrence),
             remaining_months_from(not_before, effective_end),
         )
 
@@ -181,6 +192,7 @@ def contribution_for_year(
     # was sonst permanent erhalten bleibt und den Occurrence-Count an der
     # valid_until-Grenze um 1 verzaehlt. Jede Occurrence re-klemmt vom Original-Tag.
     occurrences = 0
+    weighted = 0.0
     k = 0
     while True:
         occ = _add_months(anchor, k * months_per_occurrence)
@@ -188,7 +200,11 @@ def contribution_for_year(
             break
         if occ >= year_start and (not_before is None or occ >= not_before):
             occurrences += 1
+            weighted += payment_factor(occ) if payment_factor is not None else 0.0
         k += 1
+
+    if payment_factor is not None:
+        return int(round(amount * weighted))
 
     return amount * occurrences
 
@@ -355,6 +371,27 @@ def recurring_occurrence_series(
     # K-03: dieselbe Stichtagsgrenze wie net_cashflow_series (ADR-2-Paritaet:
     # Ziel und gleicher Cashflow belasten dieselben Buckets).
     not_before = _projection_cutoff(base)
+    if inflation_series_bps:
+        # zielwk2 (CIO 01.01.2027 Punkt 6): Teuerung je Zahlung auf ihren
+        # Termin, exakte Laufzeit ab Stichtag (core.inflation_time, dieselbe
+        # Regel wie Einmalausgabe und Vermoegensziel). Ursprung: der Stichtag;
+        # eine Serie mit anderem Startjahr (Rueckblick, Tests mit festem Jahr)
+        # ab dem 1. Januar ihres ersten Jahres.
+        origin = not_before or date(base, 1, 1)
+        series = list(inflation_series_bps)
+        return [
+            int(round(contribution_for_year(
+                amount_rappen=amount,
+                frequency=frequency,
+                nature="wiederkehrend",
+                valid_from=start_date.isoformat() if start_date else None,
+                valid_until=effective_end.isoformat() if effective_end else None,
+                year=base + offset,
+                not_before=not_before,
+                payment_factor=lambda due: due_inflation_factor(series, origin, due),
+            ) * weight))
+            for offset in range(years)
+        ]
     return [
         int(round(contribution_for_year(
             amount_rappen=amount,

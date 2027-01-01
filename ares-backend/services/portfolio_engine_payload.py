@@ -117,6 +117,7 @@ from core.goal_metric_contract import (
     m3_status_by_goal,
 )
 from core.risk_parameter_set import ParameterSetMissing
+from services.portfolio_engine_reserve import _expense_due_inflation_factor as _goal_due_inflation_factor  # zielwk2 (CIO 6)
 
 import json
 import logging
@@ -413,7 +414,11 @@ def _goal_value_pair(goal: Goal, goal_type: str, target_rappen: int, years: int,
     real = str(getattr(goal, "value_mode", "nominal") or "nominal").strip().lower() == "real"
     if goal_type in ("Kapitalerhalt", "Vermoegensziel"):
         entered = max(1, int(goal.target_wealth_rappen or 0))
-        factor = _inflation_factor_years(years, inflation_series_bps)
+        if _parse_iso_date(getattr(goal, "target_date", None)) is not None and inflation_series_bps:
+            # zielwk2 (CIO 6): dieselbe exakte Laufzeit wie _goal_target_wealth_rappen
+            factor = _goal_due_inflation_factor(goal, inflation_series_bps)
+        else:
+            factor = _inflation_factor_years(years, inflation_series_bps)
         due = _goal_target_wealth_rappen(goal, years, inflation_series_bps) if (real and factor) else entered
     elif goal_type in ("Einmalige_Ausgabe", "Wiederkehrende_Ausgabe", "Pensionsausgabe"):
         entered = (_annualize_goal_amount(goal) if goal_type != "Einmalige_Ausgabe"
@@ -445,10 +450,17 @@ def _inflate_real_goal_target_rappen(target_rappen: int, years: int, inflation_s
 
 
 def _goal_target_wealth_rappen(goal: Goal, years: int, inflation_series_bps: list[int] | None) -> int:
+    """Zielvermoegen bei Faelligkeit. zielwk2 (CIO 01.01.2027 Punkt 6): real
+    erfasst -> exakte Laufzeit ab Stichtag bis zum Zieldatum (ACT/365.25,
+    ``core.inflation_time``, dieselbe Regel wie der Solver); ohne Zieldatum
+    ``years`` ganze Jahre."""
     nominal_target = max(1, int(goal.target_wealth_rappen or 0))
     if str(getattr(goal, "value_mode", "nominal") or "nominal").strip().lower() != "real":
         return nominal_target
-    return _inflate_real_goal_target_rappen(nominal_target, years, inflation_series_bps)
+    if _parse_iso_date(getattr(goal, "target_date", None)) is None or not list(inflation_series_bps or []):
+        # ohne Zieldatum ``years`` ganze Jahre; ohne CMA-Pfad fail-closed (CCX P5 / M-2)
+        return _inflate_real_goal_target_rappen(nominal_target, years, inflation_series_bps)
+    return int(round(nominal_target * _goal_due_inflation_factor(goal, inflation_series_bps)))
 
 
 def _parse_iso_date(value) -> date | None:
