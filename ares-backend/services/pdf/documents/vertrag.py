@@ -14,6 +14,7 @@ from reportlab.platypus import KeepTogether, Paragraph, Spacer, Table, TableStyl
 from services.pdf.base import PDFContext
 from services.pdf.components.header import _esc, make_banner_header
 from services.pdf.components.unterschrift import append_signature_block, make_signature_block
+from core.customer_terms import signature_advisor_label
 from core.presentation_rounding import format_amount_minor
 from services.pdf.styles import (
     heading_style,
@@ -439,5 +440,8 @@ def build_kundeninformation_flowables(ctx: PDFContext, data) -> list:
         ctx,
         client_confirm_text=KUNDENINFORMATION_RECEIPT_TEXT,
         advisor_confirm_text="Übergeben durch:",
+        # pk69f (A1182c P2-6): ctx.mandate_type traegt hier den Dokumenttyp (Fusszeile);
+        # das Etikett folgt dem Mandatstyp (VV «Vermögensverwalter»).
+        advisor_label=signature_advisor_label(data.mandate_type),
     ))
     return flowables

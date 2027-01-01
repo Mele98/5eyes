@@ -100,6 +100,11 @@ def build_contract_signoff_flowables(
     flowables.append(_allocation_table(data, ctx.base_currency))
     # BAND-DEVIATION-REASON-REQUIRED-001: der Kunde bestaetigt die Abweichung
     # vom Eignungsrahmen des Risikoprofils samt Begruendung mit.
+    # pk69f (G5): eigene Seite mit Kopf (vorher rutschte der Kasten allein und
+    # ohne Kopf auf eine Folgeseite, weil Balken und Tabelle die Seite fuellen).
+    if data.band_house_deviations:
+        flowables.append(PageBreak())
+        _start_page(flowables, ctx, data, advisory_label, "Bandbreiten ausserhalb des Risikoprofils")
     flowables.extend(make_band_deviation_section(
         data.band_house_deviations,
         profile_label=data.band_house_profile,
@@ -109,13 +114,17 @@ def build_contract_signoff_flowables(
     flowables.append(PageBreak())
 
     _start_page(flowables, ctx, data, advisory_label, "Subanlageklassen und Ausrichtung")
-    flowables.append(make_sub_allocation_table(data.sub_allocations, ctx.base_currency))
-    flowables.append(Spacer(1, 7 * mm))
-    flowables.append(_section_title("Portfolioausrichtung"))
-    flowables.append(make_summary_text(
+    sub_table = make_sub_allocation_table(data.sub_allocations, ctx.base_currency)
+    # pk69f (G5): enger gesetzt, damit die Portfolioausrichtung bei ueblich
+    # vielen Subklassen auf derselben Seite bleibt (vorher Folgeseite ohne Kopf).
+    sub_table.setStyle(TableStyle([("TOPPADDING", (0, 1), (-1, -1), 2.5),
+                                   ("BOTTOMPADDING", (0, 1), (-1, -1), 2.5)]))
+    flowables.append(sub_table)
+    flowables.append(Spacer(1, 4 * mm))
+    flowables.append(KeepTogether([_section_title("Portfolioausrichtung"), make_summary_text(
         data.portfolio_orientation
         or "Keine separate Portfolioausrichtung dokumentiert."
-    ))
+    )]))
     flowables.append(PageBreak())
 
     _start_page(flowables, ctx, data, advisory_label, "Beratungsinhalt und Empfehlung")

@@ -315,6 +315,35 @@ def test_signoff_page_three_and_four_show_the_same_number_for_the_same_term():
     assert "CHF 12'900" not in page3
 
 
+def test_signoff_has_no_headless_filler_page_with_deviation_and_many_sub_classes():
+    """pk69f (G5, Persona «Band»): Bandbreiten-Abweichung steht auf einer Seite
+    mit Kopf (vorher allein und ohne Kopf auf S. 4), und die Portfolioausrichtung
+    bleibt bei elf Subklassen auf der Subklassen-Seite (vorher S. 6 ohne Kopf)."""
+    import dataclasses
+    from datetime import date
+
+    from services.pdf.base import PDFContext
+    from services.pdf.reportlab_renderer import ReportLabRenderer
+
+    subs = [{"asset_class": cls, "sub_asset_class": f"{cls} {i}", "products": 1, "weight_bps": 900,
+             "amount_rappen": 45_000_00} for i, cls in enumerate(["Aktien"] * 5 + ["Obligationen"] * 3
+                                                                + ["Immobilien"] * 2 + ["Liquidität"])]
+    data = _signoff_data(
+        band_house_deviations=[{"bucket": "equities", "band": [7600, 8500], "house": [6000, 7500]}],
+        band_house_profile="Wachstumsorientiert", band_deviation_reason="Bewusst hoehere Aktienquote.",
+        portfolio_orientation="Dokumentierte Präferenzen: Heimmarkt Schweiz bevorzugt; Nur Fonds/ETFs; "
+                              "Obligationen guter Bonität; Aktien mit Schweiz-Schwerpunkt; Aktien grosser Unternehmen.",
+    )
+    data = dataclasses.replace(data, sub_allocations=subs)
+    ctx = PDFContext(mandate_name="Test", advisor_name="Test", report_date=date(2027, 1, 2))
+    pages = _pages(ReportLabRenderer().render_contract_signoff(ctx, data))
+    for marker in ("Abweichung vom Eignungsrahmen des Risikoprofils", "PORTFOLIOAUSRICHTUNG"):
+        page = next(p for p in pages if marker in p.upper() or marker in p)
+        assert "KUNDENDOSSIER" in page, (marker, page[:300])
+    orientation = next(p for p in pages if "PORTFOLIOAUSRICHTUNG" in p.upper())
+    assert "Subanlageklassen und Ausrichtung" in orientation
+
+
 # ------------------------------------------------------------------ P2-6
 @pytest.mark.parametrize("document", ["vertrag", "strategie", "protokoll", "bericht", "risikoprofil"])
 @pytest.mark.parametrize("mandate_type,role", [("Vermögensverwaltung", "Vermögensverwalter"),

@@ -671,8 +671,9 @@ TEMPLATE_TEXT_PINS = {
     # pk69f (A1182c P3-5/P2-6, #1182, Version weiterhin unveroeffentlicht): Rueckfallsatz
     # fuer einen unbekannten Mandatstyp vorvertraglich «Vorgesehene Dienstleistung: …»
     # statt «Vereinbarte …»; Etikett des Finanzdienstleisters je Mandatstyp
-    # (VV «Vermögensverwalter»). Aus dem Tree neu berechnet.
-    "ARES-KI-FIDLEG-6": "bf58d3ad0d3de7c02cd87e574f9e3f6efc4c31ec117451041d37135efe1e3d69",
+    # (VV «Vermögensverwalter», auch im Bestaetigungsblock der Kundeninformation).
+    # Aus dem Tree neu berechnet.
+    "ARES-KI-FIDLEG-6": "c7ad341518902a5346f976b1710115786302bd61d9f80e49d0dd4c4327eaadca",
 }
 
 
