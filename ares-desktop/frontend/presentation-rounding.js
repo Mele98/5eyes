@@ -430,6 +430,12 @@
     if (mcViews) mcViews.set(mc, out);
     return out;
   }
+  // mcq2 (A1212 A7): Tooltip-Betrag eines Faecher-Punkts in Rappen -- Zahl aus der
+  // gerundeten Reihe (aresDisplay, Tausender), gezeichnet wird ungerundet (ctx.raw).
+  function mcTooltipRappen(ds, ctx) {
+    var i = ctx && ctx.dataIndex, shown = ds && ds.aresDisplay && ds.aresDisplay[i] != null ? ds.aresDisplay[i] : (ctx && ctx.raw);
+    return Math.round(Number(shown || 0) * 100000);
+  }
   function keepDepletion(from, to) {
     if (from && from.aresDepletion && Array.isArray(to)) Object.defineProperty(to, 'aresDepletion', { value: from.aresDepletion, enumerable: false });
     return to;
@@ -508,6 +514,7 @@
     roundToStepMinor: roundToStepMinor,
     mcDisplayView: mcDisplayView,
     keepDepletion: keepDepletion,
+    mcTooltipRappen: mcTooltipRappen,
     mcDepletionYear: mcDepletionYear,
     mcGapWhen: mcGapWhen,
     mcDepletionWhen: mcDepletionWhen,

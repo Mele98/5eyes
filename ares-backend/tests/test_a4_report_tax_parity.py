@@ -489,6 +489,19 @@ def test_without_contract_results_are_bit_identical_to_before():
     axis = stripped.pop("axis_year_labels")
     assert axis == fan_axis_year_labels(stripped["year_labels"])
     assert stripped.pop("axis_tick_indices") == fan_axis_tick_indices(axis)
+    # mcq2 (A1212 A1/A3): Zaehler/Nenner je Zielzeile (SOLL und IST), P25-Rundungsstufe,
+    # Kennzahl-Stufen (>= 2 SE) und die Plan-Solvenz derselben Pfade; JSON-Vergleich
+    # gegen 934d869d: nur diese Schluessel kommen hinzu (keine neuen Zufallszahlen); hier geprueft, dann entfernt.
+    plan = stripped.pop("target_plan_solvency")
+    assert plan["sample_paths"] == stripped["simulations"] and 0 <= plan["success_paths"] <= plan["sample_paths"]
+    steps = stripped["display_precision"].pop("kpi_steps_bps")
+    assert steps and all(isinstance(v, int) and v > 0 for v in steps.values())
+    for row in (stripped.get("goal_summaries") or []) + (stripped.get("current_goal_summaries") or []):
+        paths = row.pop("sample_paths")
+        success = row.pop("success_paths")
+        row.pop("shortfall_p25_display_step_rappen")
+        assert paths == stripped["simulations"]
+        assert row["success_rate_pct"] == int(round(success / paths * 100))
     assert _digest(stripped) == PRE_A4_DIGEST
     # Bezugsgroesse = Zielbetrag/Summe der Zahlungen (vom Bewertungsdatum
     # abhaengig, darum kein fester Wert): SOLL und IST dieselbe, je Ziel > 0.

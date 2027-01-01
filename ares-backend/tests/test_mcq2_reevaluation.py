@@ -121,18 +121,24 @@ def test_shortfall_rounding_keeps_zero_and_never_rounds_positive_to_zero():
 def test_shortfall_step_comes_from_the_order_statistic():
     import numpy as np
 
-    from services.optimizer.goal_attribution import weighted_quantile_standard_error
-
     rng = np.random.default_rng(20270102)
-    values = rng.normal(1_000_000_000, 200_000_000, 2_000)
-    se = weighted_quantile_standard_error(values, None, 0.25)
-    assert se == mc_precision.quantile_standard_error(sorted(values.tolist()), 0.25)
+    values = sorted(rng.normal(1_000_000_000, 200_000_000, 2_000).tolist())
+    se = mc_precision.quantile_standard_error(values, 0.25)
     # Normaltheorie: sqrt(q(1-q)/n)/phi(z_q) * sigma ~ 0.0244 * sigma fuer n=2000
     assert 0.5 * 0.0244 * 200_000_000 < se < 2.0 * 0.0244 * 200_000_000
     step = mc_precision.display_step_rappen(se)
     assert step >= 2 * se
-    weighted = weighted_quantile_standard_error(values, np.ones_like(values), 0.25)
-    assert weighted == pytest.approx(se, rel=0.25)
+
+
+def test_optimizer_rows_stay_unchanged_evidence():
+    """Sentinel-Befund (eab6a479): die Optimierer-Zeilen (Shadow-Payload) bleiben
+    bit-gleich; die P25-Stufe kommt aus der Nachbewertung (MC-Zusammenfassung)."""
+    from services.optimizer import goal_attribution
+
+    assert not hasattr(goal_attribution, "weighted_quantile_standard_error")
+    import inspect
+
+    assert "shortfall_p25_display_step_rappen" not in inspect.getsource(goal_attribution._goal_shortfall_fields)
 
 
 def test_kpi_step_is_at_least_two_standard_errors():

@@ -168,6 +168,23 @@ def test_ar2_mc_kpis_persisted_on_target_allocation(session_factory):
         assert ta.mc_max_drawdown_bps >= 0
 
 
+def _shown_kpi(s, mandate, kpi_key, raw):
+    """mcq2 (A1212 A3): die Karte zeigt den Wert der Faecher-Simulation, VaR/Vol./
+    Drawdown auf ihre Stufe >= 2 SE (core.mc_precision, wie Anlagestrategie und App).
+    Der Rohwert der Simulation ist weiterhin genau die persistierte Spalte."""
+    from core.mc_precision import KPI_KEYS, round_to_step
+    from services.advisory_report import _KEY_METRIC_MC_FIELDS, _report_strategy_monte_carlo
+
+    mc = _report_strategy_monte_carlo(s, mandate)
+    name = {key: field for key, field, _stored in _KEY_METRIC_MC_FIELDS}[kpi_key]
+    if raw is None:
+        return None
+    assert _safe_int(mc.get(name)) == _safe_int(raw), (kpi_key, mc.get(name), raw)
+    steps = (mc.get("display_precision") or {}).get("kpi_steps_bps") or {}
+    value = round_to_step(int(raw), int(steps.get(name) or 0)) if name in KPI_KEYS else _safe_int(raw)
+    return value or None
+
+
 def test_ar2_build_key_metrics_reads_persisted_kpis(session_factory):
     """_build_key_metrics weist die persistierten KPIs aus (statt hartkodiert
     None) und ist konsistent mit den TA-Spalten."""
@@ -188,7 +205,7 @@ def test_ar2_build_key_metrics_reads_persisted_kpis(session_factory):
 
         # Konsistenz: jeder Report-Wert == _safe_int(TA-Spalte) or None
         for kpi_key, ta_col in zip(_KPI_KEYS, _TA_COLUMNS):
-            expected = _safe_int(getattr(ta, ta_col)) or None
+            expected = _shown_kpi(s, mandate, kpi_key, getattr(ta, ta_col))
             assert metrics[kpi_key] == expected, (
                 f"{kpi_key}={metrics[kpi_key]} != erwartet {expected} aus {ta_col}"
             )
@@ -219,4 +236,5 @@ def test_ar2_legacy_ta_without_kpis_reads_the_strategy_payload(session_factory):
         mandate = s.query(Mandate).filter(Mandate.id == mid).first()
         metrics = _build_key_metrics(s, mandate)
         for kpi_key, col in zip(_KPI_KEYS, _TA_COLUMNS):
-            assert metrics[kpi_key] == (persisted[col] or None), f"{kpi_key}: Alt-TA liest die Strategie-Payload"
+            assert metrics[kpi_key] == _shown_kpi(s, mandate, kpi_key, persisted[col]), (
+                f"{kpi_key}: Alt-TA liest die Strategie-Payload")

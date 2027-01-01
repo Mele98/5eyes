@@ -22,7 +22,27 @@ from datetime import date
 from pathlib import Path
 
 
-_REFERENCE_ID_KEYS = frozenset({"goal_id"})
+_REFERENCE_ID_KEYS = frozenset({"goal_id", "goal_ids"})
+# mcq2 (A1212 A1/A3): neue Schluessel derselben Pfade (Zaehler/Nenner je Ziel,
+# P25-Stufe, Kennzahl-Stufen, Plan-Solvenz, Bereich des Aufbrauchjahrs). ``mc_digest`` bleibt der Digest
+# OHNE sie (Pin unveraendert = keine Zahl des Kerns hat sich bewegt);
+# ``mc_digest_mcq2`` deckt den ganzen Payload und wird zwischen Prozessen verglichen.
+_MCQ2_SUMMARY_KEYS = ("success_paths", "sample_paths", "shortfall_p25_display_step_rappen")
+
+
+def _without_mcq2_fields(mc: dict) -> dict:
+    out = {k: v for k, v in mc.items() if k != "target_plan_solvency"}
+    for key in ("goal_summaries", "current_goal_summaries"):
+        out[key] = [{k: v for k, v in row.items() if k not in _MCQ2_SUMMARY_KEYS} for row in mc.get(key) or []]
+    precision = dict(mc.get("display_precision") or {})
+    precision.pop("kpi_steps_bps", None)
+    # A4/A5: Wilson-Bereich des Aufbrauchjahrs (first/last) je Verzehr-Spalte.
+    for key, columns in list(precision.items()):
+        if key.endswith("depletion_columns") and isinstance(columns, dict):
+            precision[key] = {q: {k: v for k, v in (entry or {}).items() if k not in ("first", "last")}
+                              for q, entry in columns.items()}
+    out["display_precision"] = precision
+    return out
 
 
 def _without_reference_ids(value):
@@ -109,6 +129,9 @@ def main(tmp_dir: str, valuation_iso: str = "2027-01-02") -> None:
         "summary_terminal_p50": summary.get("target_terminal_p50_rappen"),
         # Ganzer Payload ohne die Verweis-IDs der Ziele (uuid4, keine Zahl).
         "mc_digest": hashlib.sha256(
+            json.dumps(_without_reference_ids(_without_mcq2_fields(mc)), sort_keys=True, default=str).encode("utf-8")
+        ).hexdigest(),
+        "mc_digest_mcq2": hashlib.sha256(
             json.dumps(_without_reference_ids(mc), sort_keys=True, default=str).encode("utf-8")
         ).hexdigest(),
         "goal_count": len(mc.get("goal_summaries") or []),

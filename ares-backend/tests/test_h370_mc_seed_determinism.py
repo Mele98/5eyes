@@ -82,7 +82,7 @@ def test_foundation_case_is_bit_identical_across_processes_and_hash_seeds(tmp_pa
     # Kern: Seed, jedes Quantil jedes Jahres, Aufbrauchjahr und der ganze
     # monte_carlo-Payload sind bitgleich.
     for key in ("seed", "year_labels", "p10", "p50", "p90",
-                "first_negative_p50_year", "summary_terminal_p50", "goal_count", "mc_digest"):
+                "first_negative_p50_year", "summary_terminal_p50", "goal_count", "mc_digest", "mc_digest_mcq2"):
         assert first[key] == second[key], key
 
     # mcq (H-375 F3): fester Pin -- faengt Seed-Teile, die zwischen zwei

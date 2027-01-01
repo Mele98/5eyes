@@ -10036,7 +10036,7 @@ function _aaFanByKey(chart){
   var byKey={};
   // mcq2 (A7): Beschriftung, Spannen- und Verzehrsatz lesen die GERUNDETE Reihe (aresDisplay,
   // mit Verzehr-Spalte); gezeichnet wird ungerundet (data).
-  ((chart&&chart.data&&chart.data.datasets)||[]).forEach(function(d){if(d&&d.scenarioKey&&Array.isArray(d.data))byKey[d.scenarioKey]=Array.isArray(d.aresDisplay)?Object.assign(Object.create(d),{data:d.aresDisplay}):d;});
+  ((chart&&chart.data&&chart.data.datasets)||[]).forEach(function(d){if(d&&d.scenarioKey&&Array.isArray(d.data))byKey[d.scenarioKey]=Array.isArray(d.aresDisplay)?{scenarioKey:d.scenarioKey,data:d.aresDisplay,borderColor:d.borderColor}:d;});
   return byKey;
 }
 function renderAaFanRangeSentence(){
