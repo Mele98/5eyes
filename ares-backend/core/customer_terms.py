@@ -1720,8 +1720,8 @@ BACKTEST_NOT_EQUIVALENT_NOT_SHOWN_TEXT = (
     "nicht ausgewiesen – Vergleich nicht gleichwertig (Benchmark vor Gebühren)"
 )
 BACKTEST_NOT_EQUIVALENT_TABLE_TEXT = (
-    "Vergleich nicht gleichwertig (Strategie nach, Benchmark vor Gebühren): Information Ratio "
-    "und Differenzen nach Gebühren nicht ausgewiesen; der Tracking Error bleibt als Risikomass."
+    "Vergleich nicht gleichwertig (Benchmark vor Gebühren): Information Ratio, Differenzen und "
+    "Tracking Error nach Gebühren nicht ausgewiesen; Risikomass: Tracking Error vor Gebühren."
 )
 BACKTEST_GROUP_GROSS_LABEL = "vor Gebühren"
 BACKTEST_GROUP_NET_LABEL = "nach Gebühren"

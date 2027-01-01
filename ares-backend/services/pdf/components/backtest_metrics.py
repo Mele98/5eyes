@@ -31,6 +31,7 @@ from core.presentation_rounding import (
     format_bps_loss_pct,
     format_bps_signed_pct,
     format_minor_number,
+    shows_negative,  # A1201c-03: eine Regel fuer Backtest- und Stresstabellen
 )
 from services.pdf.styles import (
     COLOR_BORDER,
@@ -43,12 +44,6 @@ from services.pdf.styles import (
     FONT_SIZE_TABLE_HEADER,
     PAGE_SIZE,
 )
-
-
-def shows_negative(text) -> bool:
-    """A1201b P3-4: Rot nur fuer einen angezeigten negativen Wert (Text beginnt
-    mit «-» oder «−»); 0.0 % und auf 0.0 % gerundete Werte bleiben schwarz."""
-    return str(text).lstrip().startswith(("-", "\u2212"))
 
 
 def _fmt_pct_bps(bps: int, decimals: int = 1) -> str:

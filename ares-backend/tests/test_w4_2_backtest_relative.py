@@ -190,8 +190,11 @@ def test_channel_parity_api_app_pdf(sf):  # noqa: F811
     rel = res["relative_metrics"]
     for basis in ("gross", "net"):
         block = rel["standard"][basis]
-        te = format_te(block["te_bps"])
-        assert te in app and te in pdf, (basis, te)
+        if block["te_bps"] is not None:  # A1201c-05: netto im nicht gleichwertigen Fall «nicht ausgewiesen»
+            te = format_te(block["te_bps"])
+            assert te in app and te in pdf, (basis, te)
+        else:
+            assert "te_bps" in (block.get("not_shown") or {}).get("keys", ()), basis
         if block["ir_x100"] is not None:
             ir = format_ir(block["ir_x100"])
             assert ir in app and ir in pdf, (basis, ir)
@@ -454,7 +457,9 @@ def test_gross_benchmark_hides_net_ir_and_return_differences_in_every_channel(sf
     assert cmp["reason_code"] == ReasonCode.BACKTEST_COMPARISON_NOT_EQUIVALENT.value
     for key in ("standard", "rolling_5"):
         net, gross = res["relative_metrics"][key]["net"], res["relative_metrics"][key]["gross"]
-        assert net["te_bps"] is not None and net["te_bps"] > 0  # TE bleibt als Risikomass
+        # A1201c-05: TE netto nicht ausgewiesen (Gebuehrenabzug schwankt mit g), vor Gebuehren bleibt er.
+        assert net["te_bps"] is None and "te_bps" in net["not_shown"]["keys"]
+        assert gross["te_bps"] is not None and gross["te_bps"] > 0
         assert net["ir_x100"] is None and net["cagr_diff_bps"] is None
         assert net["not_shown"]["reason_code"] == ReasonCode.BACKTEST_COMPARISON_NOT_EQUIVALENT.value
         assert gross["ir_x100"] is not None and gross["cagr_diff_bps"] is not None

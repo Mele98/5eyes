@@ -16,7 +16,7 @@ from bisect import bisect_right
 from datetime import date as Date
 from datetime import datetime, timezone
 from fractions import Fraction
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Mapping, Sequence
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import case, func, text
@@ -54,6 +54,7 @@ from core.customer_terms import (
 )
 from core.fee_schedule import WealthFee, effective_fee_bps
 from core.customer_terms import year_end_unproven_text
+from core.evidence import SCHEME_V1, canonical_json  # A1201c-01 (Record-Pruefwert)
 from core.reason_codes import DomainError, ReasonCode
 from core.risk_parameter_set import ReferenceDataPackageMissing
 from models.allocation import OptimizerPolicy, TargetAllocation
@@ -1909,11 +1910,32 @@ def _replayed_series(rows: Iterable, product_ids: Iterable[str]) -> dict[str, An
             continue  # damals ohne Reihe: Ersatzreihe wie damals
         if row[2] == "unavailable":
             out[pid] = FundSeriesUnavailable(str(row[3]), str(row[1]))
-        elif len(row) >= 6 and isinstance(row[5], Mapping) and row[5].get("record") == FUND_SERIES_RECORD_VERSION:
+        elif len(row) >= 6 and _record_bound_to_row(row):
             out[pid] = dict(row[5])
         else:
             out[pid] = FundSeriesUnavailable(FUND_SERIES_NOT_REPRODUCIBLE, str(row[1]))
     return out
+
+
+def _record_bound_to_row(row: Sequence[Any]) -> bool:
+    """A1201c-01: ein gespeicherter Record gilt nur mit eigenem Pruefwert
+    (``record_sha256``, typisiert kanonisch) UND passend zu seiner
+    Bindungszeile (Reihe, Version, Zustands- und Punkte-Pruefwert). Sonst ist
+    er nicht reproduzierbar (Sperre mit Grund), nie still gerechnet.
+
+    Der Pruefwert ist ungeschluesselt wie ``result_hash``/``analysis_hash``:
+    er deckt Inkonsistenz und Teilaenderungen auf, nicht eine vollstaendige
+    Neuberechnung durch jemanden mit Schreibrecht auf die Datenbank."""
+    record = row[5]
+    if not isinstance(record, Mapping) or record.get("record") != FUND_SERIES_RECORD_VERSION:
+        return False
+    series = record.get("series")
+    if not isinstance(series, Mapping):
+        return False
+    bound = (series.get("series_id"), series.get("version"), series.get("state_sha256"), series.get("points_sha256"))
+    if tuple(row[1:5]) != bound or isinstance(row[2], bool) or isinstance(series.get("version"), bool):
+        return False
+    return record.get("record_sha256") == fund_series_record_sha256(record)
 
 
 def _reference_currency_of(mandate: Any) -> str:
@@ -2037,7 +2059,25 @@ def _observed_fx_to_chf(db: Session, ccy: str, days: Iterable[Date], *, known_at
     return out, stamp
 
 
-FUND_SERIES_RECORD_VERSION = "fund-series-record.v1"
+# A1201c-01: v2 = mit eigenem Pruefwert ``record_sha256``; ein v1-Record
+# (ohne Pruefwert) ist nicht reproduzierbar.
+FUND_SERIES_RECORD_VERSION = "fund-series-record.v2"
+_FUND_SERIES_RECORD_DOMAIN = b"Ares\x00ares/fund-series-record/2\x00"
+
+
+def fund_series_record_sha256(record: Mapping[str, Any]) -> str:
+    """Pruefwert eines Records: SHA-256 ueber Domaene + kanonisches JSON
+    (``core.evidence`` v1, Schluessel sortiert) ohne ``record_sha256``. JSON
+    unterscheidet 0, None, "" und false; der Record traegt nur JSON-Typen und
+    ist nach dem Speichern bitgleich lesbar."""
+    body = {k: v for k, v in record.items() if k != "record_sha256"}
+    return hashlib.sha256(_FUND_SERIES_RECORD_DOMAIN
+                          + canonical_json(body, scheme=SCHEME_V1).encode("utf-8")).hexdigest()
+
+
+def _sealed(record: dict[str, Any]) -> dict[str, Any]:
+    record["record_sha256"] = fund_series_record_sha256(record)
+    return record
 
 
 def fund_series_record(db: Session, snap: Any, reference_currency: str, *, known_at: str | None = None
@@ -2054,7 +2094,7 @@ def fund_series_record(db: Session, snap: Any, reference_currency: str, *, known
                               "total_return": bool(snap.total_return), "first": None, "last": None,
                               "year_end_days": {}, "level_days": [], "fx_used": {}, "returns_exact": {}}
     if not snap.points or not snap.total_return:
-        return record, None
+        return _sealed(record), None
     first, last = snap.points[0].date, snap.points[-1].date
     levels = snap.levels()
     year_end = {y: snap.year_end_day(y) for y in range(first.year - 1, last.year + 2)}
@@ -2078,7 +2118,7 @@ def fund_series_record(db: Session, snap: Any, reference_currency: str, *, known
         if d0 in factor and d1 in factor and d0 in levels and d1 in levels:
             growth = levels[d1] / levels[d0] * factor[d1] / factor[d0] - 1
             record["returns_exact"][str(y)] = f"{growth.numerator}/{growth.denominator}"
-    return record, (stamp.isoformat() if stamp is not None else None)
+    return _sealed(record), (stamp.isoformat() if stamp is not None else None)
 
 
 def fund_sleeve_annual(db: Session, positions: Iterable[Mapping[str, Any]], years: Iterable[int],
@@ -2166,8 +2206,17 @@ def fund_sleeve_annual(db: Session, positions: Iterable[Mapping[str, Any]], year
                 fx_used[day] = {"native": list(observed["native"]), "reference": list(observed["reference"])}
         for y in years:
             if y in used:
-                exact[str(y)] = str(record["returns_exact"][str(y)])
-                returns[y][key] = exact_bps(float(Fraction(exact[str(y)])))
+                # A1201c-02: fehlt das Jahr im Record (oder ist es kein Bruch),
+                # ist die Position nicht reproduzierbar -- Sperre mit Grund, nie 500.
+                stored = (record.get("returns_exact") or {}).get(str(y))
+                try:
+                    value = Fraction(str(stored)) if isinstance(stored, str) else None
+                except (ValueError, ZeroDivisionError):
+                    value = None
+                if value is None:
+                    raise _fund_blocked(FUND_SERIES_NOT_REPRODUCIBLE, pos)
+                exact[str(y)] = str(stored)
+                returns[y][key] = exact_bps(float(value))
             else:
                 returns[y][key] = year_returns[y][bucket]
         provenance.append({

@@ -269,10 +269,12 @@ def test_depotcheck_data_reprints_with_the_stored_binding():
 
 
 def test_replayed_series_reads_the_stored_rows():
-    from services.backtest_data import FUND_SERIES_RECORD_VERSION, _replayed_series
+    from services.backtest_data import FUND_SERIES_RECORD_VERSION, _replayed_series, _sealed
     from services.fund_nav_series import FundSeriesUnavailable
 
-    record = {"record": FUND_SERIES_RECORD_VERSION, "reference_currency": "CHF"}
+    # A1201c-01: Record mit eigenem Pruefwert, gebunden an die Zeile (s-a, 1, x, y).
+    record = _sealed({"record": FUND_SERIES_RECORD_VERSION, "reference_currency": "CHF",
+                      "series": {"series_id": "s-a", "version": 1, "state_sha256": "x", "points_sha256": "y"}})
     out = _replayed_series([["p-a", "s-a", 1, "x", "y", record], ["p-b", "s-b", "unavailable", "stale"],
                             ["p-c", "s-c", 2, "x", "y"]], ["p-a", "p-b", "p-c", "p-d"])
     assert out["p-a"] == record and "p-d" not in out
@@ -316,8 +318,11 @@ def test_sharpe_constant_non_integer_excess_has_no_dispersion():
     assert len({Fraction(repr(r)) - f for r, f in zip(returns, risk_free)}) == 1
     assert len({r - f for r, f in zip(returns, risk_free)}) > 1
     assert _excess_return_sharpe_x100(returns, risk_free, 1) is None
-    # Kontrolle: eine echte Streuung (1e-6 bp) bleibt messbar.
+    # Kontrolle: eine echte Streuung bleibt messbar. A1201c-04: 1e-6 bp (eine
+    # Rundungseinheit) ist Rauschen und nicht messbar (Grenzfaelle in test_pk36d).
     returns[0] = round(returns[0] + 0.000001, 6)
+    assert _excess_return_sharpe_x100(returns, risk_free, 1) is None
+    returns[0] = round(returns[0] + 0.0001, 6)
     assert _excess_return_sharpe_x100(returns, risk_free, 1) is not None
 
 

@@ -12,6 +12,7 @@ from reportlab.platypus.flowables import Flowable
 from services.pdf.components.header import _esc
 from core.customer_terms import HYPO_NOTE_CONTINUED, STRESS_RECOVERY_SHORT_LABEL, stress_recovery_text
 from core.presentation_rounding import format_bps_loss_pct, format_bps_signed_pct
+from core.presentation_rounding import shows_negative  # A1201c-03
 from services.pdf.styles import (
     COLOR_BORDER,
     COLOR_TABLE_HEADER_BG,
@@ -23,6 +24,17 @@ from services.pdf.styles import (
     FONT_SIZE_TABLE_HEADER,
     PAGE_SIZE,
 )
+
+
+LOSS_COLOR_HEX = "#7f1d1d"
+COLOR_TEXT_HEX = "#111827"  # = styles.COLOR_TEXT
+
+
+def _loss_color(text, otherwise: str) -> str:
+    """A1201c-03: die EINE Farbregel der Stresstabellen (wie backtest_metrics):
+    rot nur, wenn der angezeigte Text negativ ist; 0.0 % und auf 0.0 %
+    gerundete Werte nie rot."""
+    return LOSS_COLOR_HEX if shows_negative(text) else otherwise
 
 
 def make_stress_table(scenarios: list) -> Table:
@@ -39,7 +51,12 @@ def make_stress_table(scenarios: list) -> Table:
         cumul_bps = int(s.get("cumulative_return_bps", 0) or 0)
         max_dd_bps = int(s.get("max_drawdown_bps", 0) or 0)
 
-        cumul_color = "#166534" if cumul_bps >= 0 else "#7f1d1d"
+        # A1201c-03: Farbe nach dem ANGEZEIGTEN Text (wie backtest_metrics):
+        # rot nur, wenn der Wert negativ angezeigt wird; 0.0 % nie rot.
+        cumul_text = format_bps_signed_pct(cumul_bps, decimals=1)
+        loss_text = format_bps_loss_pct(max_dd_bps, decimals=1)
+        cumul_color = _loss_color(cumul_text, "#166534")
+        loss_color = _loss_color(loss_text, COLOR_TEXT_HEX)
         # H-294 (D6): nie «0 Mt.» -- «nicht anwendbar» / «bis Stichtag nicht erholt».
         recovery_text = stress_recovery_text(s)
 
@@ -47,11 +64,11 @@ def make_stress_table(scenarios: list) -> Table:
             Paragraph(f'<font name="{FONT_BOLD}">{_esc(label)}</font>', _para_compact()),
             Paragraph(f'<font color="#475569" size="9.5">{_esc(period)}</font>', _para_compact()),
             Paragraph(
-                f'<para align="right"><font color="{cumul_color}"><b>{format_bps_signed_pct(cumul_bps, decimals=1)}</b></font></para>',
+                f'<para align="right"><font color="{cumul_color}"><b>{cumul_text}</b></font></para>',
                 _para_compact(),
             ),
             Paragraph(
-                f'<para align="right"><font color="#7f1d1d"><b>{format_bps_loss_pct(max_dd_bps, decimals=1)}</b></font></para>',
+                f'<para align="right"><font color="{loss_color}"><b>{loss_text}</b></font></para>',
                 _para_compact(),
             ),
             Paragraph(
@@ -171,9 +188,10 @@ def make_hypothetical_table(block: dict, width: float, sides=None) -> Table:
         for key, _label in sides:
             cell = row[key]
             shown = cell.get("status") == "berechnet"
-            color = "#7f1d1d" if shown and int(cell.get("loss_rappen") or 0) < 0 else "#475569"
-            line.append(_cell(cell["betrag_text"] if shown else NO_VALUE, color=color, align=2))
-            line.append(_cell(cell["prozent_text"] if shown else NO_VALUE, color=color, align=2, bold=shown))
+            # A1201c-03: je Zelle nach dem angezeigten Text (rot nur bei «-»).
+            for text, bold in ((cell["betrag_text"], False), (cell["prozent_text"], shown)):
+                color = _loss_color(text, "#475569") if shown else "#475569"
+                line.append(_cell(text if shown else NO_VALUE, color=color, align=2, bold=bold))
         rows.append(line)
     first = 0.34 if len(sides) == 2 else 0.5
     rest = (1 - first) / (2 * len(sides))
@@ -204,9 +222,9 @@ def make_chf_event_table(bundles: list[tuple[str, dict | None]], width: float) -
             if found is None:
                 line += [_cell(NO_VALUE, color="#475569", align=2), _cell(NO_VALUE, color="#475569", align=2)]
                 continue
-            ret = int(found["cumulative_return_bps"])
-            line.append(_cell(found["rendite_text"], bold=True, align=2, color="#166534" if ret >= 0 else "#7f1d1d"))
-            line.append(_cell(found["max_verlust_text"], align=2, color="#7f1d1d"))
+            line.append(_cell(found["rendite_text"], bold=True, align=2,
+                              color=_loss_color(found["rendite_text"], "#166534")))
+            line.append(_cell(found["max_verlust_text"], align=2, color=_loss_color(found["max_verlust_text"], COLOR_TEXT_HEX)))
         rows.append(line)
     n = len(sides)
     first, second = (0.24, 0.20) if n == 2 else (0.30, 0.30)

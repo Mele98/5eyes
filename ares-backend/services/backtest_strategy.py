@@ -137,6 +137,7 @@ from models.mandates import Mandate
 from models.wealth import WealthPosition
 # H-292 BT-01: Datenquelle und Waehrungsumrechnung liegen in services.backtest_data;
 # die Namen bleiben hier importierbar (Aufrufer und Tests).
+from services.backtest_data import RETURN_BPS_DECIMALS  # A1201c-04 (Rauschgrenze Sharpe)
 from services.backtest_data import (  # noqa: F401
     coverage_full_years,
     coverage_metrics_block_cause,
@@ -639,6 +640,10 @@ def compound_wealth_path(
 # ---------------------------------------------------------------------------
 
 
+# A1201c-04: Datenaufloesung der Renditen in bp (RETURN_BPS_DECIMALS Stellen).
+SHARPE_RESOLUTION_BPS = Fraction(1, 10 ** RETURN_BPS_DECIMALS)
+
+
 def _excess_return_sharpe_x100(
     returns_bps: Sequence[float], risk_free_bps: Sequence[float], periods_per_year: int,
 ) -> int | None:
@@ -654,6 +659,14 @@ def _excess_return_sharpe_x100(
     exact = [Fraction(repr(float(r))) - Fraction(repr(float(f))) for r, f in zip(returns_bps, risk_free_bps)]
     if len(set(exact)) == 1:
         return None
+    # A1201c-04: Rauschgrenze. Renditen sind auf SHARPE_RESOLUTION_BPS
+    # gerundet; je Ueberrendite (r - rf) ist der Rundungsfehler hoechstens eine
+    # Einheit q. Streuung allein aus Rundung hat Summe (e - Mittel)^2 <= n * q^2.
+    # Liegt die exakte Quadratsumme darunter (oder gleich), ist die Streuung
+    # nicht von der Rundung unterscheidbar: nicht messbar (kein absurder Wert).
+    mean_exact = sum(exact, Fraction(0)) / len(exact)
+    if sum(((e - mean_exact) ** 2 for e in exact), Fraction(0)) <= len(exact) * SHARPE_RESOLUTION_BPS ** 2:
+        return None
     excess = [float(r) - float(f) for r, f in zip(returns_bps, risk_free_bps)]
     mean = sum(excess) / len(excess)
     sd = math.sqrt(sum((e - mean) ** 2 for e in excess) / (len(excess) - 1))
@@ -667,7 +680,8 @@ def _excess_return_sharpe_x100(
 NOTE_NO_OBSERVATIONS = "Keine Renditebeobachtung: Kennzahlen nicht messbar."
 NOTE_ONE_OBSERVATION = "Weniger als zwei Renditebeobachtungen: Volatilität und Sharpe-Ratio nicht messbar."
 NOTE_NO_START_VALUE = "Kein positiver Startwert: Rendite nicht definiert."
-NOTE_NO_DISPERSION = "Keine Streuung der Überrenditen: Sharpe-Ratio nicht definiert."
+NOTE_NO_DISPERSION = ("Keine Streuung der Überrenditen über der Rundung der Daten: "
+                      "Sharpe-Ratio nicht messbar.")
 # [INT] K-25a x H-294: ohne risikofreien Satz keine Sharpe-Ratio (eigener Grund).
 NOTE_NO_RISK_FREE = "Kein risikofreier Satz: Sharpe-Ratio nicht ausgewiesen."
 RISK_FREE_BASIS_HISTORICAL = "historical_liquidity_same_period"
@@ -2684,9 +2698,14 @@ def _has_fee_side(view: Any) -> bool:
 # H-329 N2: auch die mittlere Ueberrendite und die Benchmark-CAGR netto (gleich
 # brutto) fehlen -- aus dem Netto-Block ist keine Differenz ableitbar; die
 # Benchmark-CAGR steht im Brutto-Block («vor Gebühren»).
-NOT_EQUIVALENT_KEYS = ("ir_x100", "cagr_diff_bps", "active_mean_bps", "cagr_benchmark_bps")
-#: A1201b P2-3: eigene Fonds nach TER gegen Reihen vor Kosten -- zusaetzlich der TE.
-FUND_COSTS_NOT_SHOWN_KEYS = (*NOT_EQUIVALENT_KEYS, "te_bps")
+# A1201c-05: auch der Tracking Error netto -- der Gebuehrenabzug f x (1 + g)
+# schwankt mit der Rendite g und veraendert die Streuung der Differenzen
+# (Strategie brutto = Benchmark brutto, f = 1 %: TE netto 26 bp statt 0).
+# Der TE vor Gebuehren bleibt (gleichwertig).
+NOT_EQUIVALENT_KEYS = ("ir_x100", "cagr_diff_bps", "active_mean_bps", "cagr_benchmark_bps", "te_bps")
+#: A1201b P2-3: eigene Fonds nach TER gegen Reihen vor Kosten -- dieselben
+#: Kennzahlen, auf beiden Basen (TER im NAV auch vor Gebuehren).
+FUND_COSTS_NOT_SHOWN_KEYS = NOT_EQUIVALENT_KEYS
 
 
 def _comparison_block(soll: Any, bench: Any) -> dict[str, Any]:
@@ -2722,8 +2741,9 @@ def _daily_cost_context(cost_context: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _mark_not_equivalent(block: dict) -> dict:
-    """IR und Differenz CAGR netto nicht ausweisen (TE bleibt als Risikomass:
-    Gebuehr auf beiden Pfaden gleich gerechnet, H-324)."""
+    """IR, Differenz CAGR und Tracking Error netto nicht ausweisen
+    (A1201c-05: der Gebuehrenabzug schwankt mit der Rendite, der Netto-TE
+    misst dann Gebuehr statt aktives Risiko); der TE vor Gebuehren bleibt."""
     for key in NOT_EQUIVALENT_KEYS:
         block[key] = None
     block["not_shown"] = {"reason_code": ReasonCode.BACKTEST_COMPARISON_NOT_EQUIVALENT.value,

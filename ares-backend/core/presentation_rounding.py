@@ -694,3 +694,10 @@ __all__ = [
     "presentation_amounts", "presentation_artifact", "run_case", "split_largest_remainder",
     "sub_allocation_pct_texts", "to_decimal", "whole_units",
 ]
+
+
+def shows_negative(text: Any) -> bool:
+    """A1201b P3-4 / A1201c-03: Rot nur fuer einen angezeigten negativen Wert
+    (Text beginnt mit «-» oder «−»); 0.0 % und auf 0.0 % gerundete Werte
+    bleiben schwarz. Eine Regel fuer Backtest- und Stresstabellen."""
+    return str(text).lstrip().startswith(("-", "\u2212"))
