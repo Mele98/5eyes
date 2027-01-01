@@ -628,8 +628,6 @@ SITES: dict[tuple[str, str], tuple[tuple[str, str | None], ...]] = {
     # --- unangetastet: legacy-* ---
     ("routers/pdf_reports.py", "_audit_hash_for_mandate"): ((J, SCHEME_LEGACY_SPACED),),
     ("services/pension_transfer_ledger.py", "PensionTransferLedgerV1.build"): ((J, SCHEME_LEGACY_SPACED),),
-    ("services/portfolio_engine_mc_simulation.py", "_run_allocation_monte_carlo"):
-        ((J, SCHEME_LEGACY_SPACED), (J, SCHEME_LEGACY_SPACED)),
     ("schemas/allocation.py", "preferences_json_without_ignored_keys"):
         ((J, SCHEME_LEGACY_SPACED_STR_DEFAULT),),
     ("services/cost_disclosure.py", "cost_disclosure_content_hash"): ((J, SCHEME_LEGACY_SPACED_STR_DEFAULT),),
@@ -648,6 +646,13 @@ SITES: dict[tuple[str, str], tuple[tuple[str, str | None], ...]] = {
     ("services/optimizer/solver.py", "build_optimizer_context"): ((J, None),),
     # unsortiert, kompakt, ASCII (Seed-Material)
     ("services/optimizer/solver.py", "optimizer_content_seed"): ((J, None),),
+    # H-375 (mcq): Seed der Allokations-MC (Schema v3, CRN) -- unsortierte
+    # Liste typtreuer Teile, kompakt, ASCII (Seed-Material; vorher zwei
+    # legacy-spaced-Zeilen in _run_allocation_monte_carlo).
+    ("services/portfolio_engine_mc_simulation.py", "_monte_carlo_seed"): ((J, None),),
+    # H-375 F4 (mcq): Rechennachweis der Allokations-MC (sha256 ueber die
+    # kanonische Berechnungsbasis), sortiert, kompakt, ASCII = v1-ascii.
+    ("services/portfolio_engine_mc_simulation.py", "_mc_calculation_digest"): ((J, SCHEME_V1_ASCII),),
     # Bestandssiegel (#869): je Altzeile ein JSON-Array der Spalten in fester
     # Reihenfolge (keine Schluessel), kompakt, UTF-8, zeilenweise mit
     # Zeilenumbruch in einen sha256 eingespeist; Zeilen nach id sortiert

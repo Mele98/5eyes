@@ -194,14 +194,19 @@ def test_ar2_build_key_metrics_reads_persisted_kpis(session_factory):
             )
 
 
-def test_ar2_legacy_ta_without_kpis_yields_none(session_factory):
-    """Bestehende TAs ohne persistierte KPIs (NULL) -> _build_key_metrics
-    liefert weiterhin None (kein Bruch, Karte zeigt '—')."""
+def test_ar2_legacy_ta_without_kpis_reads_the_strategy_payload(session_factory):
+    """Bestehende TAs ohne persistierte KPIs (NULL): H-375 F4 (kein
+    Mischdruck) -- die Kennzahlkarten lesen dieselbe Strategie-Payload wie
+    Anlagestrategie und Faecher, also dieselben Werte, die eine neue TA
+    persistiert haette (vorher: None, Karte zeigte '—')."""
     advisor_id, cid, mid, aid = _seed_mandate(session_factory)
     with session_factory() as s:
         mandate = s.query(Mandate).filter(Mandate.id == mid).first()
         generate_target_allocation(s, mandate, advisor_id, preferences=None)
         s.commit()
+    with session_factory() as s:
+        persisted = {col: getattr(_current_ta(s, mid), col) for col in _TA_COLUMNS}
+    assert all(v is not None for v in persisted.values()), persisted
 
     # Simuliere Alt-TA: KPIs auf NULL setzen (wie vor der Migration befuellt).
     with session_factory() as s:
@@ -213,5 +218,5 @@ def test_ar2_legacy_ta_without_kpis_yields_none(session_factory):
     with session_factory() as s:
         mandate = s.query(Mandate).filter(Mandate.id == mid).first()
         metrics = _build_key_metrics(s, mandate)
-        for kpi_key in _KPI_KEYS:
-            assert metrics[kpi_key] is None, f"{kpi_key} muss None sein bei Alt-TA"
+        for kpi_key, col in zip(_KPI_KEYS, _TA_COLUMNS):
+            assert metrics[kpi_key] == (persisted[col] or None), f"{kpi_key}: Alt-TA liest die Strategie-Payload"

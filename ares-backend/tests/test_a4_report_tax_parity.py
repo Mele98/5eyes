@@ -451,7 +451,9 @@ def _digest(result: dict) -> str:
 # (seed_scheme, draw_scheme, mc_model_version, calculation_digest,
 # display_precision); die Paritaet zur alten Schleife bei gleichen Ziehungen
 # belegt tests/test_h375_mc_kernel_parity.py. Vorher 0ecc194f48c6...c457da6f86.
-PRE_A4_DIGEST = "c8d27e443776f419f139b8a90ad32512e23eaa17375ce7965192c98447818652"
+# Der Rechennachweis bindet die Momente vor ``math.log`` (plattformtreu:
+# Windows und Linux CI derselbe Wert).
+PRE_A4_DIGEST = "5543e6b8f07db6bd2372881a4d31f697fdf5f4e1da79eaeeaa14f6fc84095953"
 
 
 def _without_h310c_shortfall_reference(result: dict) -> tuple[dict, list]:

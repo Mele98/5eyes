@@ -1315,7 +1315,7 @@ MC_CALCULATION_BASIS_SCHEMA = "allocation-mc-calculation-basis-v1"
 
 
 def _mc_calculation_basis(*, seed, simulations, start_year, goals, goal_inflation, stress_multiplier,
-                          crisis_strength, cost_basis, kernel_inputs: dict) -> dict:
+                          crisis_strength, cost_basis, kernel_inputs: dict, moment_inputs) -> dict:
     """Kanonische, ID-freie Eingaben eines Laufs (H-375 F4 / C-H376-01 Pkt. 2).
 
     ``kernel_inputs`` sind GENAU die Argumente des Pfadkerns (ohne die
@@ -1326,6 +1326,14 @@ def _mc_calculation_basis(*, seed, simulations, start_year, goals, goal_inflatio
     (Korrelation unter Krise und Stress) und Verteilungsparameter. Floats
     exakt (``repr``); Ziele ueber ihren wirtschaftlichen Fingerabdruck."""
     inputs = dict(kernel_inputs)
+    # Plattformtreu: die Log-Parameter entstehen ueber ``math.log``/``log1p``
+    # (libm: Windows und Linux koennen im letzten Bit abweichen). Der Nachweis
+    # bindet deshalb ihre Eingaben (arithmetische Rendite/Volatilitaet je
+    # Klasse, Stressfaktor, Schiefe/Kurtosis, Tail-Schalter) plus die Version
+    # der Umrechnung (``return_moment_model``) -- dieselbe Rechnung, derselbe
+    # Nachweis auf jeder Maschine.
+    inputs.pop("log_parameters", None)
+    inputs["moment_inputs"] = moment_inputs
     contract = inputs.pop("wealth_tax_contract", None)
     if contract is None:
         tax = None
@@ -3150,6 +3158,7 @@ def _run_allocation_monte_carlo(
         seed=seed, simulations=simulations, start_year=start_year, goals=goals,
         goal_inflation=goal_inflation_series_bps, stress_multiplier=stress_multiplier,
         crisis_strength=crisis_strength, cost_basis=cost_basis, kernel_inputs=kernel_inputs,
+        moment_inputs=[[returns[bucket], vols[bucket]] for bucket in BUCKET_FIELDS],
     )
     return {
         "simulations": simulations,

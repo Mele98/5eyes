@@ -39,10 +39,11 @@ PROBE = Path(__file__).resolve().parent / "h370_mc_seed_probe.py"
 # Seed v3) und vektorisierter Kern (Ziehschema pcg64-...-antithetic-v1) --
 # einmalig neuer Seed, neue Zahlen, neuer Payload (mit Rechennachweis).
 # Vorher Seed 12392043631707437455 (2500 Pfade), P50 J20 71'044'468 Rp.,
-# Digest fd798c45865e...a56aca014. Aufbrauchjahr unveraendert 2051.
+# Digest fd798c45865e...a56aca014. Aufbrauchjahr unveraendert 2051. Der
+# Digest ist plattformtreu (Rechennachweis ohne libm-abgeleitete Floats).
 PIN_SEED = 612827840783379165
 PIN_P50_J20_RAPPEN = 83_277_162
-PIN_MC_DIGEST = "2fda4155dfa14d5a59fd96fabbb48492b476635c5812dae3a6ed415521537c23"
+PIN_MC_DIGEST = "d6dfd49bd98ffeee2377c32d3be008623093e456b8597069df72d84a96fa90b2"
 
 
 def _probe(tmp_dir: Path, hashseed: str, valuation_iso: str = "2027-01-02") -> dict:
