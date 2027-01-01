@@ -43,29 +43,28 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/iso_home" "$RUNNER_TEMP/golden_out"
           export HOME="$RUNNER_TEMP/iso_home" USERPROFILE="$RUNNER_TEMP/iso_home" DB_PATH="$RUNNER_TEMP/iso_home/iso.db"
-          python - <<'PY'
-          import json, os, sys, tempfile
+          export GOLDEN_OUT="$RUNNER_TEMP/golden_out"
+          cat > tests/test_zz_zielwk2_golden_regen_temp.py <<'PY'
+          import json
+          import os
           from pathlib import Path
-          sys.path.insert(0, "tests")
-          sys.path.insert(0, ".")
-          from sqlalchemy import create_engine
-          from sqlalchemy.orm import sessionmaker
-          import test_golden_snapshot_ch_regression as g
-          out = Path(os.environ["RUNNER_TEMP"]) / "golden_out"
-          for combo in g.COMBOS:
-              with tempfile.TemporaryDirectory() as tmp:
-                  engine = create_engine(f"sqlite:///{tmp}/golden.db", connect_args={"check_same_thread": False})
-                  sf = sessionmaker(autocommit=False, autoflush=False, expire_on_commit=False, bind=engine)
-                  g.Base.metadata.create_all(bind=engine)
-                  try:
-                      snap = g._build_ch_snapshot(sf, combo)
-                  finally:
-                      g.Base.metadata.drop_all(bind=engine)
-                      engine.dispose()
-              (out / f"{combo['name']}.json").write_text(
-                  json.dumps(snap, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
-              print("ok", combo["name"])
+
+          import pytest
+
+          from test_golden_snapshot_ch_regression import COMBOS, _build_ch_snapshot, session_factory  # noqa: F401
+
+
+          @pytest.mark.parametrize("combo", COMBOS, ids=[c["name"] for c in COMBOS])
+          def test_regen(session_factory, combo):  # noqa: F811
+              import product_evidence_test_support as support
+
+              with support.synthetic_evidence_for_existing_flows():
+                  snap = _build_ch_snapshot(session_factory, combo)
+              out = Path(os.environ["GOLDEN_OUT"]) / f"{combo['name']}.json"
+              out.write_text(json.dumps(snap, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
           PY
+          python -m pytest -q -p no:xdist -p no:cacheprovider tests/test_zz_zielwk2_golden_regen_temp.py
+          python -m pytest -q -p no:xdist -p no:cacheprovider tests/test_golden_snapshot_ch_regression.py || true
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: zielwk2-golden-ch
