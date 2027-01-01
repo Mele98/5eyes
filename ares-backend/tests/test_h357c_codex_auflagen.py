@@ -2,8 +2,9 @@
 
 * C-H357-05 (#1176) uebernimmt pk33c auf #1197 (Koordinator 31.12.).
 * C-H357-06 (#1193): Runbook-Satz zur NYSE-Tabelle 2028 als historische
-  Extraktion; Xetra 2028 (Aenderungsvorbehalt) ist ab 1.10.2027 vor dem
-  ersten Einsatz erneut abzugleichen (Faelligkeit im Kalenderstatus).
+  Extraktion; der Aenderungsvorbehalt (Xetra 2028) ist seit A1208b-03 Teil
+  der allgemeinen Regel (jedes bestaetigte Jahr im Vorjahres-Q4 erneut
+  abgleichen, tests/test_h388_a1208b_kalender.py).
 * C-H357-07 (#1191): ``evaluate`` meldete PASS bei Hash ``null``/``null``.
   Jeder Hash ist vor dem Vergleich 64 Hexzeichen; null, leer, Kurzform oder
   eine fehlende Messung sind rot.
@@ -42,56 +43,8 @@ def test_runbook_marks_the_nyse_2028_sentence_as_historical_extraction():
     assert "Historische Extraktion, kein Quellenfehler (C-H357-06)" in doc
     assert "«Tuesday, July 4» mit hochgestellter Fussnote 5" in doc
     assert "wird der Quelle kein Fehler unterstellt" in doc
-    assert "vor dem ersten Einsatz 2028" in doc and "CALENDAR_RECHECK_BEFORE_USE" in doc
-
-
-@pytest.mark.parametrize("today,due,overdue", [
-    (date(2027, 9, 30), False, False), (date(2027, 10, 1), True, False),
-    (date(2027, 12, 31), True, False), (date(2028, 1, 1), True, True), (date(2028, 1, 3), True, True),
-])
-def test_xetra_2028_recheck_is_due_before_first_use(today, due, overdue):
-    from services.trading_calendar import calendar_maintenance_status
-
-    st = calendar_maintenance_status(today)
-    xetr = st["venues"]["XETR"]
-    assert xetr["confirmed_through_year"] == 2028 and xetr["next_year"] == 2029
-    assert xetr["confirmation_due"] is False  # Pflege 2029 erst ab 1.10.2028
-    assert xetr["recheck_years"] == ([{"year": 2028, "due_from": "2027-10-01", "overdue": overdue,
-                                       "blocks_use": overdue}] if due else [])
-    assert ("XETR" in st["due_venues"]) is due
-    assert st["confirmation_due"] is due
-
-
-def test_xetra_recheck_notice_names_year_and_deadline():
-    from core.customer_terms import trading_calendar_maintenance_notice
-    from services.trading_calendar import calendar_maintenance_status
-
-    due = trading_calendar_maintenance_notice(calendar_maintenance_status(date(2027, 12, 31)))
-    assert ("Handelskalender 2028 (Xetra) erneut abgleichen: Die Börse behält sich Änderungen vor; vor dem ersten "
-            "Einsatz 2028 bis 31.12.2027 gegen den veröffentlichten Jahreskalender prüfen und ausliefern.") in due
-    late = trading_calendar_maintenance_notice(calendar_maintenance_status(date(2028, 1, 3)))
-    assert "Handelskalender 2028 (Xetra) nicht erneut abgeglichen" in late
-    assert "XETR" not in due + late
-    assert "Handelskalender 2029 (Xetra)" not in due + late
-
-
-def test_recheck_does_not_extend_or_cut_the_reach(monkeypatch):
-    """Unbestimmt ist nie ein Schliessungsbeleg; vor Beginn des Jahres aendert
-    der Vorbehalt weder Reichweite noch Handelstage (ab Beginn ohne Abgleich:
-    unbestimmt, siehe H-379 unten). Ohne Eintrag kein Hinweis."""
-    import services.trading_calendar as tc
-
-    assert tc.CALENDAR_CONFIRMED_THROUGH_YEAR_BY_VENUE == {"XNYS": 2028, "XLON": 2028, "XSWX": 2027, "XETR": 2028}
-    for venue, year in tc.CALENDAR_RECHECK_BEFORE_USE:
-        assert year <= tc.CALENDAR_CONFIRMED_THROUGH_YEAR_BY_VENUE[venue] and (venue, year) in tc.CALENDAR_YEAR_SOURCES
-    with _at(2027, 12, 31, 12, 0):
-        assert tc.is_trading_day("XETR", date(2028, 5, 1)) is False
-        assert tc.is_trading_day("XETR", date(2028, 5, 2)) is True
-        assert tc.is_trading_day("XSWX", date(2028, 5, 2)) is None
-    monkeypatch.setattr(tc, "CALENDAR_RECHECK_BEFORE_USE", {})
-    assert tc.calendar_maintenance_status(date(2027, 12, 31))["due_venues"] == ["XSWX"]
-    with _at(2028, 1, 2, 10, 0):  # Eintrag nach dem Abgleich entfernt: wieder bestimmt
-        assert tc.is_trading_day("XETR", date(2028, 5, 2)) is True
+    # A1208b-03: der Vorbehalt ist Teil der allgemeinen Regel (test_h388_a1208b_kalender.py).
+    assert "gegen den «Trading Calendar 2028»" in doc and "CALENDAR_YEAR_CHECKED_ON" in doc
 
 
 # ---------------------------------------------------------------------------
@@ -418,7 +371,8 @@ def test_check_base_without_base_is_not_ok():
 
 
 # ---------------------------------------------------------------------------
-# H-379 A1208-04 / CIO-Entscheid: ueberfaelliger Vorbehalt schaltet fail-closed
+# H-379 A1208-04 / CIO-Entscheid: ueberfaelliger Abgleich schaltet fail-closed
+# (seit A1208b-03 fuer alle Plaetze: tests/test_h388_a1208b_kalender.py)
 # ---------------------------------------------------------------------------
 _UTC = __import__("datetime").timezone.utc
 
@@ -427,21 +381,6 @@ def _at(*args):
     import datetime as dt
     import time_machine
     return time_machine.travel(dt.datetime(*args, tzinfo=_UTC), tick=False)
-
-
-@pytest.mark.parametrize("utc,zurich_day,overdue", [
-    ((2027, 12, 31, 22, 59), date(2027, 12, 31), False),  # 23:59 in Zuerich
-    ((2027, 12, 31, 23, 0), date(2028, 1, 1), True),  # 00:00 in Zuerich, UTC noch 31.12.
-    ((2028, 1, 2, 10, 0), date(2028, 1, 2), True),
-])
-def test_recheck_overdue_by_zurich_calendar_day(utc, zurich_day, overdue):
-    import services.trading_calendar as tc
-
-    with _at(*utc):
-        assert tc.calendar_today() == zurich_day
-        assert tc.recheck_overdue("XETR", 2028) is overdue
-        assert tc.calendar_maintenance_status(tc.calendar_today())["venues"]["XETR"]["recheck_years"][0][
-            "blocks_use"] is overdue
 
 
 def test_overdue_recheck_makes_xetra_2028_undetermined_not_open_or_closed():
@@ -456,11 +395,9 @@ def test_overdue_recheck_makes_xetra_2028_undetermined_not_open_or_closed():
             assert tc.is_trading_day("XETR", day) is None, day
         assert tc.venue_holidays("XETR", 2028) is None
         assert tc.last_trading_day("XETR", 2028) is None
-        # nur das Jahr unter Vorbehalt an diesem Platz
+        # nur das nicht erneut abgeglichene Jahr; der 31.12. eines Bewertungskalenders bleibt
         assert tc.is_trading_day("XETR", date(2027, 12, 30)) is True
         assert tc.last_trading_day("XETR", 2027) == date(2027, 12, 30)
-        assert tc.is_trading_day("XNYS", date(2028, 7, 4)) is False
-        assert tc.last_trading_day("XNYS", 2028) == date(2028, 12, 29)
         assert tc.last_trading_day("NAV-CAL:XETR+DEC31", 2028) == date(2028, 12, 31)
 
 
@@ -472,7 +409,6 @@ def test_overdue_recheck_blocks_the_year_typed():
         assert why is None and days == {"eq": date(2028, 12, 29), "us": date(2028, 12, 29)}
     with _at(2028, 1, 2, 10, 0):
         assert cov.series_year_ends({"eq": "XETR", "us": "XNYS"}, 2028) == (None, "calendar_recheck_overdue")
-        assert cov.series_year_ends({"us": "XNYS"}, 2028)[1] is None
         assert cov.series_year_ends({"eq": "XETR"}, 2027)[1] is None
         assert cov.series_year_ends({"ch": "XSWX"}, 2028) == (None, "calendar_not_confirmed")
         assert "calendar_recheck_overdue" in cov.CALENDAR_REASONS
@@ -497,10 +433,6 @@ def test_overdue_recheck_texts():
         "Handelskalender für dieses Jahr nicht erneut abgeglichen, Börsentage unbestimmt")
     text = trading_calendar_missing_text([{"year": 2028, "reasons": ["calendar_recheck_overdue"]}], 4, 5)
     assert "ist der Handelskalender nicht erneut abgeglichen, die Börsentage sind unbestimmt" in text
-    late = trading_calendar_maintenance_notice(calendar_maintenance_status(date(2028, 1, 3)))
-    assert ("Handelskalender 2028 (Xetra) nicht erneut abgeglichen: Die Börse behält sich Änderungen vor. Bis zum "
-            "Abgleich gelten die Börsentage 2028 dieses Platzes als unbestimmt: Backtests, die sie brauchen, sind "
-            "gesperrt, und neue Tageskurse erhalten keinen Beobachtungsstatus.") in late
     due = trading_calendar_maintenance_notice(calendar_maintenance_status(date(2027, 12, 31)))
     assert "unbestimmt" not in due
 
@@ -515,5 +447,6 @@ def test_router_uses_the_zurich_calendar_day():
 
 def test_runbook_names_the_fail_closed_rule():
     doc = (REPO / "docs" / "HANDELSKALENDER_JAHRESPFLEGE.md").read_text(encoding="utf-8")
-    assert "ohne Abgleich schaltet der Vorbehalt fail-closed** (CIO-Entscheid H-379)" in doc
+    assert ("**Hat das Jahr begonnen (Kalendertag Europe/Zurich), ohne dass abgeglichen wurde, sind seine Tage an "
+            "diesem Platz unbestimmt**") in doc
     assert "`calendar_recheck_overdue`" in doc

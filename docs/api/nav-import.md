@@ -171,6 +171,7 @@ zusätzlich einen stabilen Code für Ihre Software (`code`). **Fehler** verhinde
 | `NAV_DATE_BEFORE_CALENDAR` | Fehler | Datum vor dem ersten `valid_from`. |
 | `NAV_DATE_NOT_VALUATION_DAY` | Fehler | Kein Bewertungstag des gültigen Kalenders, z. B. 24.12., 26.12. oder 31.12. bei SIX. |
 | `NAV_CALENDAR_UNPROVEN` | Fehler | Für diesen Tag ist der Kalender nicht belegt, weil das Jahr ausserhalb des belegten Kalenders liegt (z. B. SIX vor 1998). Die Meldung nennt den ersten solchen Tag. Der Wert ist nicht prüfbar. |
+| `NAV_CALENDAR_RECHECK_OVERDUE` | Fehler | Das Jahr ist bestätigt, aber ohne erneuten Abgleich begonnen (Regel in `docs/HANDELSKALENDER_JAHRESPFLEGE.md`); seine Tage sind unbestimmt. Die Meldung nennt Kalender, Jahr und den ersten solchen Tag. Der Wert ist nicht prüfbar. |
 | `NAV_DAY_SELF_EVIDENCED` | Hinweis | Die Schliessung des Kalenders an diesem Tag ist nicht belegt («Beleg offen»); der NAV des Tages belegt ihn als Bewertungstag dieser Reihe. |
 | `NAV_DAY_UNDETERMINED` | Hinweis | Die Schliessung an diesem Tag ist nicht belegt, und es ist kein NAV erfasst. Der Tag zählt weder als Lücke noch als bestätigter Schliesstag. |
 | `NAV_PERIOD_DUPLICATE` | Fehler | Zwei Werte in derselben ISO-Woche, demselben Monat bzw. Quartal bei wöchentlichem, monatlichem bzw. quartalsweisem Rhythmus. |

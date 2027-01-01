@@ -47,8 +47,9 @@ REASON_VENUES_DISAGREE = "venues_disagree"
 REASON_CALENDAR_NOT_VALID = "calendar_not_valid"
 # H-349: der letzte Handelstag haengt an einem Schliesstag mit «Beleg offen».
 REASON_CLOSURE_UNPROVEN = "calendar_closure_unproven"
-# CIO-Entscheid A1208-04: Jahr unter Aenderungsvorbehalt der Boerse begonnen,
-# ohne erneuten Abgleich -- seine Tage sind unbestimmt.
+# CIO-Entscheid A1208b-03: bestaetigtes Jahr begonnen, ohne erneuten Abgleich
+# im Vorjahres-Q4 (alle Plaetze, ``trading_calendar.recheck_overdue``) --
+# seine Tage sind unbestimmt.
 REASON_CALENDAR_RECHECK_OVERDUE = "calendar_recheck_overdue"
 REASON_YEAR_END_PRICE_CONFLICT = "year_end_price_conflict"
 REASON_START_NOT_PREVIOUS_YEAR_END = "start_not_previous_year_end"

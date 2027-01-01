@@ -1738,49 +1738,48 @@ def fx_carried_end_note(carried) -> str | None:
 
 
 def trading_calendar_maintenance_notice(status) -> str | None:
-    """H-334 P2-4, H-359: Hinweis in der Administration (Tageskurse), wenn der
-    Handelskalender eines Platzes fuer das Folgejahr zu bestaetigen ist (ab
-    1.10. des letzten bestaetigten Jahres); sonst ``None``. Je Platz mit
-    Klartextname, Jahr und Frist."""
+    """H-334 P2-4, H-359, A1208b-01/03: Hinweis in der Administration
+    (Tageskurse) und im woechentlichen Wartungslauf, wenn der Handelskalender
+    eines Platzes fuer das Folgejahr zu bestaetigen oder ein bestaetigtes Jahr
+    erneut abzugleichen ist (ab 1.10. des Vorjahres); sonst ``None``. Je Jahr
+    und Fall ein Satz mit den Klartextnamen der Plaetze und der Frist; die
+    Folge ist dieselbe wie beim Sperrgrund (``metrics_block_cause``:
+    Kalender-Teiljahr)."""
     if not status or not status.get("confirmation_due"):
         return None
     per_venue = status.get("venues") or {}
     due = [v for v in status.get("due_venues") or () if v in per_venue]
     if not due:  # aeltere Statusform ohne Plaetze
         year = int(status["next_year"])
-        due_items = [(year, None, bool(status.get("overdue")))]
+        due_items = [(year, None, bool(status.get("overdue")), False)]
     else:
         due_items = []
         for v in due:
             if per_venue[v].get("confirmation_due", True):
                 due_items.append((int(per_venue[v]["next_year"]), per_venue[v].get("label"),
                                   bool(per_venue[v]["overdue"]), False))
-            # C-H357-06: bestaetigtes Jahr unter Aenderungsvorbehalt der Boerse.
             due_items += [(int(r["year"]), per_venue[v].get("label"), bool(r["overdue"]), True)
                           for r in per_venue[v].get("recheck_years") or ()]
-    parts = []
+    groups: dict[tuple[int, bool, bool], list[str]] = {}
     for year, label, overdue, recheck in due_items:
-        name = f"Handelskalender {year}" + (f" ({label})" if label else "")
-        if recheck:
+        groups.setdefault((year, overdue, recheck), [])
+        if label:
+            groups[(year, overdue, recheck)].append(label)
+    parts = []
+    for (year, overdue, recheck), labels in groups.items():
+        name = f"Handelskalender {year}" + (f" ({_join_de(labels)})" if labels else "")
+        done, todo = ("erneut abgeglichen", "erneut abgleichen") if recheck else ("bestätigt", "bestätigen")
+        if overdue:
             parts.append(
-                f"{name} nicht erneut abgeglichen: Die Börse behält sich Änderungen vor. Bis zum Abgleich "
-                f"gelten die Börsentage {year} dieses Platzes als unbestimmt: Backtests, die sie brauchen, sind "
-                "gesperrt, und neue Tageskurse erhalten keinen Beobachtungsstatus. Gemäss Jahrespflege-Checkliste "
-                "gegen den veröffentlichten "
-                "Jahreskalender prüfen und ausliefern."
-                if overdue else
-                f"{name} erneut abgleichen: Die Börse behält sich Änderungen vor; vor dem ersten Einsatz "
-                f"{year} bis 31.12.{year - 1} gegen den veröffentlichten Jahreskalender prüfen und ausliefern."
-            )
-        elif overdue:
-            parts.append(
-                f"{name} nicht bestätigt: Backtests werten {year} als Teiljahr, bis der Kalender "
-                "gemäss Jahrespflege-Checkliste bestätigt und ausgeliefert ist."
+                f"{name} nicht {done}: Backtests werten {year} als Teiljahr, und neue Tageskurse erhalten "
+                f"keinen Beobachtungsstatus, bis der Kalender gemäss Jahrespflege-Checkliste {done} und "
+                "ausgeliefert ist."
             )
         else:
             parts.append(
-                f"{name} bestätigen: bis 31.12.{year - 1} gemäss Jahrespflege-Checkliste prüfen und "
-                f"ausliefern, sonst gilt {year} in Backtests als Teiljahr."
+                f"{name} {todo}: bis 31.12.{year - 1} gemäss Jahrespflege-Checkliste"
+                + (" gegen den veröffentlichten Jahreskalender" if recheck else "")
+                + f" prüfen und ausliefern, sonst gilt {year} in Backtests als Teiljahr."
             )
     return " ".join(parts)
 
@@ -3268,6 +3267,9 @@ NAV_IMPORT_MESSAGES = {
     "NAV_DATE_NOT_VALUATION_DAY": "Der {date} ist laut Bewertungskalender ({calendar}) kein Bewertungstag.",
     "NAV_CALENDAR_UNPROVEN": ("Kalender ({calendar}) für den {date} nicht belegt (Jahr {year} ausserhalb des "
                               "belegten Kalenders); der Wert ist nicht prüfbar."),
+    # A1208b-02: bestaetigtes Jahr ohne erneuten Abgleich (trading_calendar.recheck_overdue).
+    "NAV_CALENDAR_RECHECK_OVERDUE": ("Kalender ({calendar}) {year} nicht erneut abgeglichen, die Tage sind "
+                                     "unbestimmt; der Wert vom {date} ist nicht prüfbar."),
     # H-352: Schliesstag ohne Beleg («Beleg offen») -- belegt nur der eigene Wert.
     "NAV_DAY_SELF_EVIDENCED": ("Die Schliessung ({calendar}) am {date} ist nicht belegt; der NAV dieses Tages "
                                "belegt ihn als Bewertungstag der Reihe."),

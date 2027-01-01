@@ -12,7 +12,7 @@ Jede Probe auf einer frischen SQLite-Datei in tmp_path (nie Live-DB).
 from __future__ import annotations
 
 import importlib.util
-from datetime import date, datetime, timezone
+from datetime import date
 
 import pytest
 
@@ -21,16 +21,12 @@ if importlib.util.find_spec("services.nav_history_import") is None:  # pragma: n
 
 from tests.test_d1_6_nav_import import _client, body, codes, dry, env, import_ok  # noqa: E402,F401
 from tests.test_h352_nav_import_auflagen import US_ISIN, _add, _product, _us, _walk  # noqa: E402
-from tests.test_h359_kalender_2027_2028 import FROZEN, _official_sessions  # noqa: E402
+from tests.test_h359_kalender_2027_2028 import FROZEN, _freeze, _official_sessions  # noqa: E402
 
 SIX = {"calendar": "XSWX", "reference": "Fondsvertrag § 18 (Bewertung an SIX-Handelstagen)",
        "valid_from": "2000-01-01"}
 
 
-def _freeze(day):
-    import time_machine
-
-    return time_machine.travel(datetime(day.year, day.month, day.day, 12, 0, tzinfo=timezone.utc), tick=False)
 
 
 @pytest.mark.parametrize("today", FROZEN)

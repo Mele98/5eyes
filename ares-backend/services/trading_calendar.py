@@ -90,27 +90,23 @@ CALENDAR_YEAR_SOURCES: dict[tuple[str, int], str] = {
 # muss das Folgejahr bestaetigt werden (Hinweis in der Administration und
 # Waechtertest tests/test_h359_kalender_2027_2028.py).
 CALENDAR_MAINTENANCE_LEAD = (10, 1)
-# C-H357-06 (Codex H-357, 30.12.): bestaetigte Jahre unter Aenderungsvorbehalt
-# der Boerse. Vor dem ersten Einsatz des Jahres (ab dem Pflege-Vorlauf des
-# Vorjahres, spaetestens bis 31.12. des Vorjahres) erneut gegen den
-# veroeffentlichten Jahreskalender abgleichen; faellig wird das in
-# ``calendar_maintenance_status`` (Hinweis in der Administration, Waechter),
-# nicht erst bei der Pflege des Folgejahres. Nach dem Abgleich wird der Eintrag
-# entfernt (Fundstelle in ``CALENDAR_YEAR_SOURCES`` nachfuehren). Die Reichweite
-# aendert sich dadurch nicht; ist das Jahr ohne Abgleich begonnen, sind seine
-# Tage unbestimmt (``recheck_overdue``, CIO-Entscheid A1208-04).
-CALENDAR_RECHECK_BEFORE_USE: dict[tuple[str, int], str] = {
-    (VENUE_XETRA, 2028): "Deutsche Boerse: «Changes for future years are not excluded» (Tabelle «Non-trading "
-                         "days» 2027-2033); vor dem ersten Einsatz 2028 gegen den «Trading Calendar 2028» pruefen",
-}
-# CIO-Entscheid (A1208-04, 31.12.2026): ein ueberfaelliger Vorbehalt schaltet
-# fail-closed. Ist ein Jahr aus ``CALENDAR_RECHECK_BEFORE_USE`` begonnen
-# (Kalendertag Europe/Zurich), ohne dass der Eintrag nach dem Abgleich entfernt
-# wurde, gelten seine Tage an diesem Platz als «unbestimmt»: weder offen noch
-# geschlossen (``venue_holidays``/``is_trading_day``/``last_trading_day`` ->
-# ``None``). Rechnungen, die sie brauchen, sperren typisiert
-# (``backtest_year_coverage.REASON_CALENDAR_RECHECK_OVERDUE``); ein Hinweis in
-# der Administration allein genuegt nicht.
+# A1208b-03 (CIO, 01.01.2027): eine Regel fuer alle Plaetze. Jedes bestaetigte
+# Jahr ab 2027 (Fundstelle in ``CALENDAR_YEAR_SOURCES``) wird im vierten
+# Quartal des Vorjahres (ab ``CALENDAR_MAINTENANCE_LEAD``) erneut gegen den
+# veroeffentlichten Jahreskalender abgeglichen -- die Boersen behalten sich
+# Aenderungen vor. ``CALENDAR_YEAR_CHECKED_ON`` haelt den letzten Abgleich je
+# Platz und Jahr; ein Abgleich vor dem Vorjahres-Q4 zaehlt nicht. Faellig wird
+# der Abgleich in ``calendar_maintenance_status`` (Hinweis in der
+# Administration, woechentlicher Wartungslauf). Hat das Jahr begonnen
+# (Kalendertag Europe/Zurich), ohne dass abgeglichen wurde, sind seine Tage an
+# diesem Platz unbestimmt: weder offen noch geschlossen
+# (``venue_holidays``/``is_trading_day``/``last_trading_day`` -> ``None``),
+# Rechnungen, die sie brauchen, sperren typisiert
+# (``backtest_year_coverage.REASON_CALENDAR_RECHECK_OVERDUE``). Jahre vor 2027
+# sind gegen die Referenzbibliotheken geprueft und begonnen, fuer sie gilt die
+# Regel nicht. Nach dem Abgleich das Datum hier und die Fundstelle in
+# ``CALENDAR_YEAR_SOURCES`` nachfuehren.
+CALENDAR_YEAR_CHECKED_ON: dict[tuple[str, int], Date] = {key: Date(2026, 12, 30) for key in CALENDAR_YEAR_SOURCES}
 CALENDAR_TZ = ZoneInfo("Europe/Zurich")
 
 
@@ -120,12 +116,24 @@ def calendar_today() -> Date:
     return datetime.now(CALENDAR_TZ).date()
 
 
-def recheck_overdue(venue: str, year: int, today: Date | None = None) -> bool:
-    """Ist das bestaetigte Jahr ``year`` am Platz ``venue`` unter
-    Aenderungsvorbehalt und hat es begonnen, ohne erneuten Abgleich?"""
-    if (venue, year) not in CALENDAR_RECHECK_BEFORE_USE:
+def recheck_due_from(year: int) -> Date:
+    """Beginn des Abgleichs fuer ``year``: Pflege-Vorlauf (1.10.) des Vorjahres."""
+    return Date(year - 1, *CALENDAR_MAINTENANCE_LEAD)
+
+
+def recheck_pending(venue: str, year: int) -> bool:
+    """Ist das bestaetigte Jahr ``year`` am Platz ``venue`` seit dem Beginn
+    des Vorjahres-Q4 nicht erneut abgeglichen (A1208b-03)?"""
+    if (venue, year) not in CALENDAR_YEAR_SOURCES:
         return False
-    return (today or calendar_today()) >= Date(year, 1, 1)
+    checked = CALENDAR_YEAR_CHECKED_ON.get((venue, year))
+    return checked is None or checked < recheck_due_from(year)
+
+
+def recheck_overdue(venue: str, year: int, today: Date | None = None) -> bool:
+    """Hat das Jahr ``year`` begonnen, ohne dass es am Platz ``venue`` erneut
+    abgeglichen wurde? Dann sind seine Tage unbestimmt (A1208b-03)."""
+    return recheck_pending(venue, year) and (today or calendar_today()) >= Date(year, 1, 1)
 
 
 # H-341 P2-F: Klartext je Platz fuer Meldungen in Administration und Beratung
@@ -437,9 +445,9 @@ def venue_holidays(venue: str, year: int) -> frozenset[Date] | None:
     """Schliesstage (Montag bis Freitag) eines Platzes im Jahr; ``None`` =
     Platz unbekannt oder Jahr ausserhalb ``CALENDAR_FIRST_YEAR_BY_VENUE`` bis
     ``CALENDAR_CONFIRMED_THROUGH_YEAR_BY_VENUE`` (H-359: Reichweite je Platz),
-    oder Vorbehalt ueberfaellig (``recheck_overdue``, CIO-Entscheid A1208-04:
-    die Tage des Jahres sind dann unbestimmt). Der Vorbehalt wird je Aufruf
-    gegen ``calendar_today`` geprueft, nie aus dem Cache."""
+    oder erneuter Abgleich ueberfaellig (``recheck_overdue``, A1208b-03: die
+    Tage des Jahres sind dann unbestimmt). Das wird je Aufruf gegen
+    ``calendar_today`` geprueft, nie aus dem Cache."""
     if recheck_overdue(venue, year):
         return None
     return _venue_holidays_by_rule(venue, year)
@@ -539,9 +547,10 @@ def calendar_maintenance_status(today: Date) -> dict:
     ``overdue``: das Folgejahr hat begonnen und ist noch nicht bestaetigt (es
     zaehlt bis dahin als Teiljahr, neue Tageskurse sind nicht belegt). Gesamt
     gilt der frueheste Platz; ``due_venues`` nennt die faelligen Plaetze.
-    ``recheck_years`` (C-H357-06): bestaetigte Jahre unter Aenderungsvorbehalt
-    (``CALENDAR_RECHECK_BEFORE_USE``), faellig ab dem 1.10. des Vorjahres,
-    ``overdue`` ab Beginn des Jahres selbst."""
+    ``recheck_years`` (A1208b-03): bestaetigte Jahre ohne erneuten Abgleich
+    (``recheck_pending``), faellig ab dem 1.10. des Vorjahres; ``overdue`` ab
+    Beginn des Jahres selbst -- dann sind seine Tage unbestimmt
+    (``recheck_overdue``)."""
     month, day = CALENDAR_MAINTENANCE_LEAD
     venues = {}
     for venue in VENUES:
@@ -552,14 +561,11 @@ def calendar_maintenance_status(today: Date) -> dict:
             "next_year": confirmed + 1,
             "confirmation_due": today >= Date(confirmed, month, day),
             "overdue": today.year > confirmed,
-            # C-H357-06: erneuter Abgleich eines bestaetigten Jahres unter Vorbehalt.
-            # ``blocks_use``: ueberfaellig -> die Tage des Jahres sind
-            # unbestimmt, Rechnungen sperren (CIO-Entscheid A1208-04).
             "recheck_years": [
-                {"year": year, "due_from": Date(year - 1, month, day).isoformat(), "overdue": today.year >= year,
-                 "blocks_use": recheck_overdue(v, year, today)}
-                for (v, year) in sorted(CALENDAR_RECHECK_BEFORE_USE)
-                if v == venue and today >= Date(year - 1, month, day)
+                {"year": year, "due_from": recheck_due_from(year).isoformat(),
+                 "overdue": recheck_overdue(venue, year, today)}
+                for (v, year) in sorted(CALENDAR_YEAR_SOURCES)
+                if v == venue and recheck_pending(v, year) and today >= recheck_due_from(year)
             ],
         }
     confirmed = CALENDAR_CONFIRMED_THROUGH_YEAR

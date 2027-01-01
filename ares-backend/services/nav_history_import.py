@@ -101,7 +101,14 @@ from services.audit import log as audit_log
 from services.backtest_data import ASSET_CLASS_DE_TO_EN, BUCKET_LABELS_DE, DAILY_JUMP_THRESHOLDS
 from services.machine_auth import count_window_hit
 from services.market_data.return_provenance import NON_TR_PRICE_RETURN, source_with_trading_venue
-from services.trading_calendar import is_known_calendar, is_trading_day, undetermined_day, venue_label
+from services.trading_calendar import (
+    calendar_base_venue,
+    is_known_calendar,
+    is_trading_day,
+    recheck_overdue,
+    undetermined_day,
+    venue_label,
+)
 
 NAV_IMPORT_ACTION = "nav_history_import"
 FORMAT_VERSION = "ares-nav-import/1"
@@ -1207,6 +1214,18 @@ def plan_import(db: Session, tenant_id: str, batch: ParsedBatch, *, today: Optio
     return plan
 
 
+def _flag_calendar_unproven(batch: ParsedBatch, spec: CalendarSpec, day: Date, **where) -> None:
+    """Kalender fuer ``day`` nicht belegt: eigener Grund, wenn das bestaetigte
+    Jahr ohne erneuten Abgleich begonnen hat (A1208b-02), sonst ausserhalb
+    der Reichweite."""
+    fields = {"date": ch_date(day), "year": day.year, "calendar": venue_label(spec.calendar)}
+    if recheck_overdue(calendar_base_venue(spec.calendar), day.year):
+        batch.flag_error(ReasonCode.NAV_CALENDAR_RECHECK_OVERDUE,
+                         message("NAV_CALENDAR_RECHECK_OVERDUE", **fields), **where)
+    else:
+        batch.flag_error(ReasonCode.NAV_CALENDAR_UNPROVEN, message("NAV_CALENDAR_UNPROVEN", **fields), **where)
+
+
 def _check_calendar(batch: ParsedBatch, calendars: list[CalendarSpec], row: ParsedRow, day: Date) -> None:
     spec = _active_calendar(calendars, day)
     if spec is None:
@@ -1221,10 +1240,7 @@ def _check_calendar(batch: ParsedBatch, calendars: list[CalendarSpec], row: Pars
                         message("NAV_DAY_SELF_EVIDENCED", date=ch_date(day), calendar=venue_label(spec.calendar)),
                         row=row, date=day)
     elif valuation is None:
-        batch.flag_error(ReasonCode.NAV_CALENDAR_UNPROVEN,
-                    message("NAV_CALENDAR_UNPROVEN", date=ch_date(day), year=day.year,
-                            calendar=venue_label(spec.calendar)),
-                    row=row, date=day, field_name="date")
+        _flag_calendar_unproven(batch, spec, day, row=row, date=day, field_name="date")
     elif not valuation:
         batch.flag_error(ReasonCode.NAV_DATE_NOT_VALUATION_DAY,
                     message("NAV_DATE_NOT_VALUATION_DAY", date=ch_date(day), calendar=venue_label(spec.calendar)),
@@ -1236,10 +1252,7 @@ def _check_step(batch: ParsedBatch, calendars: list[CalendarSpec], frequency: st
     missing, first_missing, unproven, undetermined = _gap(calendars, frequency, prev.date, point.date)
     if unproven is not None:
         spec = _active_calendar(calendars, unproven) or calendars[0]
-        batch.flag_error(ReasonCode.NAV_CALENDAR_UNPROVEN,
-                    message("NAV_CALENDAR_UNPROVEN", date=ch_date(unproven), year=unproven.year,
-                            calendar=venue_label(spec.calendar)),
-                    row=row, date=point.date)
+        _flag_calendar_unproven(batch, spec, unproven, row=row, date=point.date)
     for day in undetermined:
         spec = _undetermined(calendars, day)
         batch.flag_note(ReasonCode.NAV_DAY_UNDETERMINED,

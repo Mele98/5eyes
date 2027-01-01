@@ -25,8 +25,10 @@ Jede Probe auf einer frischen SQLite-Datei in tmp_path (nie Live-DB).
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -71,10 +73,20 @@ def _official_sessions(mic, start, end):
     return out
 
 
+@contextmanager
 def _freeze(day):
+    """Uhr auf ``day``; A1208b-03: jedes bestaetigte Jahr bis ``day`` gilt als
+    im Q4 des Vorjahres erneut abgeglichen (Jahrespflege ausgeliefert) --
+    diese Proben pruefen die Kalenderinhalte, nicht die Faelligkeit
+    (die prueft tests/test_h388_a1208b_kalender.py)."""
     import time_machine
 
-    return time_machine.travel(datetime(day.year, day.month, day.day, 12, 0, tzinfo=timezone.utc), tick=False)
+    import services.trading_calendar as tc
+
+    done = {key: date(key[1] - 1, 11, 15) for key in tc.CALENDAR_YEAR_SOURCES if key[1] <= day.year}
+    with patch.dict(tc.CALENDAR_YEAR_CHECKED_ON, done), \
+            time_machine.travel(datetime(day.year, day.month, day.day, 12, 0, tzinfo=timezone.utc), tick=False):
+        yield
 
 
 # ---------------------------------------------------------------------------
@@ -140,12 +152,13 @@ def test_special_trading_days_are_sessions():
     """Halbtage (NYSE 13:00, LSE 12:30) und Xetra-Feiertage mit Handel sind Handelstage."""
     from services.trading_calendar import is_trading_day
 
-    for mic, days in OFFICIAL["special_trading_days"].items():
-        for iso in days:
-            assert is_trading_day(mic, date.fromisoformat(iso)) is True, (mic, iso)
-    # SIX: Halbtage 2027 gibt es nicht; Auffahrt und Pfingstmontag sind geschlossen.
-    assert is_trading_day("XSWX", date(2027, 5, 6)) is False
-    assert is_trading_day("XSWX", date(2027, 5, 17)) is False
+    with _freeze(date(2028, 12, 31)):  # Inhalt; der Abgleich 2028 gilt als ausgeliefert (_freeze)
+        for mic, days in OFFICIAL["special_trading_days"].items():
+            for iso in days:
+                assert is_trading_day(mic, date.fromisoformat(iso)) is True, (mic, iso)
+        # SIX: Halbtage 2027 gibt es nicht; Auffahrt und Pfingstmontag sind geschlossen.
+        assert is_trading_day("XSWX", date(2027, 5, 6)) is False
+        assert is_trading_day("XSWX", date(2027, 5, 17)) is False
 
 
 def test_nyse_independence_day_2028_is_july_4():
@@ -157,9 +170,10 @@ def test_nyse_independence_day_2028_is_july_4():
     from services.trading_calendar import is_trading_day
 
     assert date(2028, 7, 4).weekday() == 1 and date(2028, 7, 5).weekday() == 2
-    assert is_trading_day("XNYS", date(2028, 7, 4)) is False
-    assert is_trading_day("XNYS", date(2028, 7, 5)) is True
-    assert is_trading_day("XNYS", date(2028, 7, 3)) is True  # Fruehschluss, Handelstag
+    with _freeze(date(2028, 12, 31)):  # Inhalt; der Abgleich 2028 gilt als ausgeliefert (_freeze)
+        assert is_trading_day("XNYS", date(2028, 7, 4)) is False
+        assert is_trading_day("XNYS", date(2028, 7, 5)) is True
+        assert is_trading_day("XNYS", date(2028, 7, 3)) is True  # Fruehschluss, Handelstag
 
 
 def test_no_open_evidence_day_in_2027_2028():
@@ -182,7 +196,8 @@ def _reach_overdue(today):
 
 @pytest.mark.parametrize("today,due", [
     (date(2026, 12, 30), []), (date(2027, 1, 4), []), (date(2027, 9, 30), []),
-    (date(2027, 10, 1), ["XSWX", "XETR"]), (date(2028, 9, 30), ["XSWX", "XETR"]),  # C-H357-06: Xetra 2028 erneut
+    # A1208b-03: ab 1.10.2027 SIX 2028 bestaetigen, NYSE/LSE/Xetra 2028 erneut abgleichen
+    (date(2027, 10, 1), ["XNYS", "XSWX", "XLON", "XETR"]), (date(2028, 9, 30), ["XNYS", "XSWX", "XLON", "XETR"]),
     (date(2028, 10, 1), ["XNYS", "XSWX", "XLON", "XETR"]),
 ])
 def test_reach_watchdog_on_frozen_dates(today, due):
@@ -194,11 +209,16 @@ def test_reach_watchdog_on_frozen_dates(today, due):
     assert status["venues"]["XSWX"]["next_year"] == 2028
 
 
+@pytest.mark.wallclock
 def test_reach_watchdog_wall_clock():
-    """Einziger Test mit Systemzeit (absichtlich): ab dem 1.10. des letzten
-    bestaetigten Jahres eines Platzes wird er rot, bis die Jahrespflege
-    (docs/HANDELSKALENDER_JAHRESPFLEGE.md) ausgeliefert ist."""
-    today = datetime.now(timezone.utc).date()
+    """Einziger Test mit Systemzeit (absichtlich, Marker ``wallclock``): ab
+    dem 1.10. des letzten bestaetigten Jahres eines Platzes wird er rot, bis
+    die Jahrespflege (docs/HANDELSKALENDER_JAHRESPFLEGE.md) ausgeliefert ist.
+    Die PR-CI waehlt ihn ab (A1208b-04); die Faelligkeit meldet der
+    woechentliche Wartungslauf (.github/workflows/calendar_maintenance.yml)."""
+    from services.trading_calendar import calendar_today
+
+    today = calendar_today()
     assert _reach_overdue(today) == [], (
         f"Handelskalender-Jahrespflege faellig ({today}): {_reach_overdue(today)} -- Folgejahr gemaess "
         "Runbook bestaetigen, bevor das Jahr beginnt.")
@@ -210,10 +230,10 @@ def test_admin_notice_names_the_venue_on_october_first():
 
     assert trading_calendar_maintenance_notice(calendar_maintenance_status(date(2027, 9, 30))) is None
     notice = trading_calendar_maintenance_notice(calendar_maintenance_status(date(2027, 10, 1)))
-    assert notice.startswith("Handelskalender 2028 (SIX Swiss Exchange) bestätigen: bis 31.12.2027")
+    assert "Handelskalender 2028 (SIX Swiss Exchange) bestätigen: bis 31.12.2027" in notice
     both = trading_calendar_maintenance_notice(calendar_maintenance_status(date(2028, 10, 1)))
     assert "Handelskalender 2028 (SIX Swiss Exchange) nicht bestätigt" in both
-    assert "Handelskalender 2029 (New Yorker Börse) bestätigen: bis 31.12.2028" in both
+    assert "Handelskalender 2029 (New Yorker Börse, Londoner Börse und Xetra) bestätigen: bis 31.12.2028" in both
     assert "XSWX" not in both and "XNYS" not in both
 
 
@@ -239,9 +259,9 @@ def test_year_close_on_frozen_date(today):
                 assert years[2027]["full"] is True, (mic, years[2027])
                 assert years[2027]["to_date"] == LAST_DAY[(mic, 2027)].isoformat()
             if today == date(2028, 6, 30):
-                # H-379 CIO-Entscheid: Xetra 2028 ohne erneuten Abgleich -> unbestimmt, typisiert gesperrt.
-                expected = {"XSWX": ["calendar_not_confirmed"], "XETR": ["calendar_recheck_overdue"]}.get(
-                    mic, ["end_not_last_trading_day"])
+                # Abgleich im Q4 2027 ausgeliefert (_freeze); ohne ihn: calendar_recheck_overdue
+                # an jedem Platz (tests/test_h388_a1208b_kalender.py).
+                expected = {"XSWX": ["calendar_not_confirmed"]}.get(mic, ["end_not_last_trading_day"])
                 assert years[2028]["reasons"] == expected, (mic, years[2028])
             assert cov["calendar_confirmed_through_year_by_venue"] == {
                 mic: {"XNYS": 2028, "XSWX": 2027, "XLON": 2028, "XETR": 2028}[mic]}

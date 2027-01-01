@@ -454,25 +454,19 @@ def test_calendar_maintenance_notice_from_october_first(today, due, overdue):
     assert CALENDAR_CONFIRMED_THROUGH_YEAR == 2027  # Grenzjahr dieser Probe (SIX)
     status = calendar_maintenance_status(today)
     assert (status["confirmation_due"], status["overdue"], status["next_year"]) == (due, overdue, 2028)
-    # C-H357-06: Xetra 2028 (Aenderungsvorbehalt) ist ab demselben Tag erneut abzugleichen.
-    assert status["due_venues"] == (["XSWX", "XETR"] if due else [])
+    # A1208b-03: NYSE, LSE und Xetra 2028 sind ab demselben Tag erneut abzugleichen.
+    assert status["due_venues"] == (["XNYS", "XSWX", "XLON", "XETR"] if due else [])
     notice = trading_calendar_maintenance_notice(status)
+    six = "Handelskalender 2028 (SIX Swiss Exchange)"
     if not due:
         assert notice is None
     elif overdue:
-        assert notice == ("Handelskalender 2028 (SIX Swiss Exchange) nicht bestätigt: Backtests werten 2028 als "
-                          "Teiljahr, bis der Kalender gemäss Jahrespflege-Checkliste bestätigt und ausgeliefert ist. "
-                          "Handelskalender 2028 (Xetra) nicht erneut abgeglichen: Die Börse behält sich Änderungen "
-                          "vor. Bis zum Abgleich gelten die Börsentage 2028 dieses Platzes als unbestimmt: "
-                          "Backtests, die sie brauchen, sind gesperrt, und neue Tageskurse erhalten keinen "
-                          "Beobachtungsstatus. Gemäss Jahrespflege-Checkliste gegen den veröffentlichten "
-                          "Jahreskalender prüfen und ausliefern.")  # H-379 CIO-Entscheid: fail-closed
+        assert (f"{six} nicht bestätigt: Backtests werten 2028 als Teiljahr, und neue Tageskurse erhalten keinen "
+                "Beobachtungsstatus, bis der Kalender gemäss Jahrespflege-Checkliste bestätigt und ausgeliefert "
+                "ist.") in notice
     else:
-        assert notice == ("Handelskalender 2028 (SIX Swiss Exchange) bestätigen: bis 31.12.2027 gemäss "
-                          "Jahrespflege-Checkliste prüfen und ausliefern, sonst gilt 2028 in Backtests als Teiljahr. "
-                          "Handelskalender 2028 (Xetra) erneut abgleichen: Die Börse behält sich Änderungen vor; vor "
-                          "dem ersten Einsatz 2028 bis 31.12.2027 gegen den veröffentlichten Jahreskalender prüfen "
-                          "und ausliefern.")
+        assert (f"{six} bestätigen: bis 31.12.2027 gemäss Jahrespflege-Checkliste prüfen und ausliefern, sonst "
+                "gilt 2028 in Backtests als Teiljahr.") in notice
 
 
 def test_admin_status_and_app_show_the_calendar_notice():
