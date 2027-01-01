@@ -293,8 +293,10 @@ def test_app_report_and_strategy_pdf_show_the_same_status_per_goal(session_facto
                                                TargetAllocation.is_current == 1).one()
         # mcq2 (A1): gezeigt wird die Nachbewertung der gewaehlten Strategie mit
         # derselben Simulation wie der Faecher (nicht mehr die Optimierer-Zeile).
-        canonical = {r["goal_id"]: r for r in reevaluate_achievability(_stored_goal_achievability(ta),
-                                                                      app["monte_carlo"])
+        # mcq3 (B1): ohne Simulation ist die gespeicherte Zeile fail-closed; der
+        # Leser bekommt dieselbe Simulation wie der Faecher.
+        canonical = {r["goal_id"]: r for r in reevaluate_achievability(
+                         _stored_goal_achievability(ta, monte_carlo=app["monte_carlo"]), app["monte_carlo"])
                      if r.get("evaluation_scope") == "priority_funded"}
         assert canonical, "Fixture ohne zielindividuelle M-3-Zeilen"
         app_goals = {str(g["goal_id"]): g for g in app["goal_analysis"]}
@@ -320,7 +322,9 @@ def test_app_report_and_strategy_pdf_show_the_same_status_per_goal(session_facto
                 got = other[goal_id]
                 assert (got["status"], got["status_label"], got["status_color"]) == expected, (channel, got)
             assert app_rows[goal_id]["probability"] == report_rows[goal_id]["probability"] == pdf_rows[goal_id]["probability"]
-            assert report_goals[goal_id]["probability_bps"] == round(row["probability"] * 10000)
+            # mcq3 (B8): HALF_UP auf Zaehler/Nenner (Ganzzahl-Orakel, nicht round()).
+            k, n = row["success_paths"], row["probability_n_paths"]
+            assert report_goals[goal_id]["probability_bps"] == (2 * k * 10000 + n) // (2 * n)
             assert (app_rows[goal_id]["goal_metric_payload_hash"] == report_rows[goal_id]["goal_metric_payload_hash"]
                     == pdf_rows[goal_id]["goal_metric_payload_hash"])
             # N-933-06: gerendert -- je Ziel die Zeile «Ziel-Label ... Statuswort» im

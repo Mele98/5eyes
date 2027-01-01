@@ -235,12 +235,14 @@ def _node_app_cells(rows: list[dict]) -> list[str]:
              "var FORECAST_FEE_SCOPE_NOTE='';")
     # [INT] 3c (#1154 x #1152): renderGoalAchievementSollIst ruft seit R-00c
     # forecastFeeScopeNote (gleiche Datei); echte Quelle mitladen statt Stub.
-    script = (stubs + _function_source(integrity, "forecastFeeScopeNote") + ";"
+    from tests.monolith_source import rounding_module_source  # mcq3 (B8): AresRounding wie in ares.html
+
+    script = (rounding_module_source() + stubs + _function_source(integrity, "forecastFeeScopeNote") + ";"
               + _function_source(integrity, "renderGoalAchievementSollIst") + ";"
               + "var el={style:{}};var document={getElementById:function(){return el;}};"
               + f"renderGoalAchievementSollIst({{goal_analysis:{json.dumps(rows)},current_goal_analysis:{json.dumps(rows)}}});"
               + "console.log(el.innerHTML);")
-    proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, encoding="utf-8")
+    proc = subprocess.run(["node", "-"], input=script, capture_output=True, text=True, encoding="utf-8")
     assert proc.returncode == 0, proc.stderr[-2000:]
     cells = re.findall(r'title="Fehlbetrag im ungünstigen Szenario \(P25\), SOLL / IST">([^<]*) / ', proc.stdout)
     assert len(cells) == len(rows), proc.stdout[-2000:]
@@ -401,7 +403,16 @@ def test_tampered_or_invalidated_snapshot_is_not_published(session_factory, monk
     with session_factory() as db:
         ta = db.query(TargetAllocation).filter(TargetAllocation.mandate_id == mid,
                                                TargetAllocation.is_current == 1).one()
-        assert {e["shortfall_p25_rappen"] for e in bound_goal_shortfall_snapshot(ta).values()} >= {PENSION_SHORTFALL}
+        # mcq3 (B1): ein Eintrag der Nachbewertung gilt nur mit der Simulation, zu der er
+        # gehoert (ohne sie: keiner) -- der Leser bekommt sie wie jeder Kanal.
+        from services.advisory_report import _strategy_payload_for_report
+        from services.monte_carlo_paths import resolve_allocation_cma
+        from services.portfolio_engine import build_target_payload_from_allocation
+
+        mc = _strategy_payload_for_report(db, _mandate(db, mid), build=build_target_payload_from_allocation,
+                                          resolve_cma=resolve_allocation_cma)["monte_carlo"]
+        assert bound_goal_shortfall_snapshot(ta) == {}
+        assert {e["shortfall_p25_rappen"] for e in bound_goal_shortfall_snapshot(ta, mc).values()} >= {PENSION_SHORTFALL}
         tampered = ta.goal_shortfall_snapshot_json.replace(str(PENSION_SHORTFALL), "1")
         db.execute(text("UPDATE target_allocations SET goal_shortfall_snapshot_json = :v WHERE id = :i"),
                    {"v": tampered, "i": ta.id})
@@ -409,7 +420,7 @@ def test_tampered_or_invalidated_snapshot_is_not_published(session_factory, monk
     with session_factory() as db:
         ta = db.query(TargetAllocation).filter(TargetAllocation.mandate_id == mid,
                                                TargetAllocation.is_current == 1).one()
-        assert bound_goal_shortfall_snapshot(ta) == {}
+        assert bound_goal_shortfall_snapshot(ta, mc) == {}
         with pytest.raises(ValueError):
             verify_goal_shortfall_snapshot(ta, json.loads(ta.effective_constraints_json))
         assert invalidate_goal_achievability_evidence(db, mid) == 1
@@ -419,7 +430,7 @@ def test_tampered_or_invalidated_snapshot_is_not_published(session_factory, monk
                                                TargetAllocation.is_current == 1).one()
         assert ta.goal_shortfall_snapshot_json is None
         assert verify_goal_shortfall_snapshot(ta, json.loads(ta.effective_constraints_json)) == STATUS_INVALIDATED
-        assert bound_goal_shortfall_snapshot(ta) == {}
+        assert bound_goal_shortfall_snapshot(ta, mc) == {}
 
 
 # ── «Warum dieses Ziel knapp ist» (Beratungsbericht) ────────────────────────

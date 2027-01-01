@@ -3180,18 +3180,7 @@ var GOAL_AMPEL_LEGEND_TEXT='Status: Einstufung der Zielkennzahl (Untergrenze geg
 // GOAL-STATUS-BY-SUCCESS-001 (#667): EINE Quelle -- Optimizer-Erfolgs-Wkt. (wie Bericht),
 // sonst Simulation mit Hinweis "Schaetzung aus Simulation". Ampel 70/45, nie Mischwert.
 var GOAL_SUCCESS_ESTIMATE_HINT='Sch\u00e4tzung aus Simulation';
-function goalSuccessPct(item){
-  if(!item)return null;
-  var v=item.success_probability_pct;
-  if(v===null||v===undefined||v==='')v=item.path_success_rate_pct;
-  if(v===null||v===undefined||v==='')return null;
-  var n=Number(v);
-  return isFinite(n)?Math.max(0,Math.min(100,Math.round(n))):null;
-}
-function goalSuccessIsEstimate(item){
-  if(!item||goalSuccessPct(item)===null)return false;
-  return item.success_probability_source!=='optimizer';
-}
+// goalSuccessPct/goalSuccessIsEstimate: goal-analysis-integrity.js (mcq3, Monolith-Budget).
 // Spiegel von services/goal_success_status.weighted_success_probability_bps
 // (Bericht AR-2): Gewicht Goal.weight_bps roh (success_weight_bps), <= 0 -> 1.
 function goalSuccessSummary(goals){
@@ -3208,7 +3197,7 @@ function goalSuccessSummary(goals){
     if(goalSuccessIsEstimate(item))estimated+=1;
     var k=goalStatusView(item).key;if(k==='erreichbar')good+=1;else if(k==='knapp')tight+=1;else if(k==='nicht_erreichbar')critical+=1;
   });
-  var weightedBps=weightTotal>0?Math.round(weightedSum/weightTotal*10000):null;
+  var weightedBps=weightTotal>0?AresRounding.probabilityBps(weightedSum/weightTotal):null;
   var weighted=weightedBps===null?null:Math.round(weightedBps/100);
   return {weighted:weighted,weightedBps:weightedBps,scored:scored,good:good,tight:tight,critical:critical,estimated:estimated};
 }

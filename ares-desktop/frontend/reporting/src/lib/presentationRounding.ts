@@ -126,6 +126,18 @@ export function formatPpDifferenceBps(aBps: Numeric, bBps: Numeric, decimals = 1
   const diff = (ra.neg ? -ra.units : ra.units) - (rb.neg ? -rb.units : rb.units);
   return formatPpBps({ neg: diff < ZERO, coef: diff < ZERO ? -diff : diff, exp: 2 - decimals }, decimals, opts);
 }
+// mcq3 (B8): EINE Rundung jeder angezeigten Wahrscheinlichkeit (Spiegel von
+// core.presentation_rounding.probability_bps): exakt HALF_UP, nur exakt 0/1 -> 0/10000.
+export function probabilityBps(p: Numeric): number | null {
+  const d = toDecimal(p);
+  if (!d) return null;
+  if (d.neg || d.coef === ZERO) return 0;
+  const units = Number(roundUnits(scale(d, 4), 0).units);
+  const belowOne = d.exp < 0 && d.coef < pow10(-d.exp);
+  if (units >= 10000) return belowOne ? 9999 : 10000;
+  return Math.max(1, units);
+}
+
 /** H-318c P2-5 (Bankpraxis): nie 100 % bzw. 0 %, ausser exakt:
  * >= 99.5 -> "> 99 %", ]0, 0.5] -> "< 1 %". */
 export function formatProbabilityPct(valuePct: Numeric, opts: FormatOptions = {}): string {

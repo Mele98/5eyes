@@ -148,6 +148,8 @@ import itertools
 
 import numpy as np
 
+from core.goal_metric_contract import reachable_at_tau
+
 from .certification import wilson_upper_bound
 # Modul-Importe (Attribut beim Aufruf gelesen, wie vorher die lokalen Importe):
 # beide importieren weder Solver noch diesen Screen.
@@ -901,15 +903,9 @@ def _revision_evidence(row: dict, screen: dict) -> dict:
     }
 
 
-def _reachable_at_tau(row: dict) -> bool:
-    """Untere Wilson-Grenze >= tau der publizierten Zeile UND Status
-    ``erreichbar`` (der Status verlangt zusaetzlich ausreichende ESS;
-    ``objective.certify_success_indicator``). Fehlende Werte -> False."""
-    lower = row.get("lower_confidence_bound")
-    tau = row.get("tau")
-    if lower is None or tau is None:
-        return False
-    return bool(float(lower) >= float(tau) and row.get("status") == "erreichbar")
+# mcq3 (B3): die Regel liegt im Blatt ``core.goal_metric_contract`` -- eine Quelle
+# fuer die Optimierer-Zeile und die angezeigte (nachbewertete) Zeile.
+_reachable_at_tau = reachable_at_tau
 
 
 def annotate_rows(rows, screen: dict | None) -> list[dict]:

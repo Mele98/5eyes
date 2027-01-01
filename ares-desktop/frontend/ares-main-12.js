@@ -8930,7 +8930,7 @@ function fanGoalPillText(label,probPct,estimate){
 function fanGoalProbability(canonical,simulationPct){
   if(canonical&&canonical.evaluation_scope==='priority_funded'){
     if(canonical.outside_simulation_horizon)return null;
-    if(_fanFinite(canonical.probability))return {pct:Math.round(canonical.probability*10000)/100,estimate:false};
+    if(_fanFinite(canonical.probability))return {pct:AresRounding.probabilityBps(canonical.probability)/100,estimate:false};  // mcq3 (B8)
   }
   if(_fanFinite(simulationPct))return {pct:simulationPct,estimate:true};
   return null;

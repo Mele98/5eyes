@@ -46,10 +46,12 @@ import math
 from typing import Any, Iterable, Mapping
 
 from core.customer_terms import goal_reevaluation_status_note
+from core.presentation_rounding import probability_bps  # mcq3 (B8)
 from core.goal_metric_contract import (
     GOAL_STATUS_NOT_ASSESSABLE,
     goal_status_display,
     goal_status_from_counts,
+    reachable_at_tau,
     simulation_counts,
 )
 from services.optimizer.goal_attribution import wilson_lower_bound  # mcq2 (A1)
@@ -202,7 +204,7 @@ def weighted_success_probability_bps(
         weight_total += float(weight)
     if weight_total <= 0:
         return None
-    return int(round(weighted_sum / weight_total * 10000))
+    return probability_bps(weighted_sum / weight_total)  # mcq3 (B8): eine Rundung, HALF_UP
 
 
 def goal_items_weighted_success_bps(goal_analysis: Iterable[Mapping]) -> int | None:
@@ -254,8 +256,16 @@ def goal_items_weighted_success_bps(goal_analysis: Iterable[Mapping]) -> int | N
 # Die Optimizer-Werte bleiben in der Zeile (``optimizer_*``) fuer Audit und den
 # Hinweis bei knappen Entscheiden: weicht die Einstufung ab, traegt die Zeile
 # ``status_reevaluation_note`` (Kundentext aus ``core.customer_terms``).
-# Ohne Simulation (Altbestand, gesperrter Faecher) bleibt die Zeile
-# unveraendert; der Genauigkeitssatz nennt dann die Optimierung als Quelle.
+# Abgeleitete Aussagen folgen dem angezeigten Status (mcq3, B3):
+# ``reachable_at_tau`` (dieselbe Regel wie die Optimierer-Zeile, core.goal_metric_contract),
+# der Revisionsvorschlag (``goal_revision``; die Optimizer-Evidenz bleibt als
+# ``optimizer_goal_revision``) und der limitierende Faktor (``risk_matrix.
+# classify_limiting_factor`` auf diesen Zeilen).
+# mcq3 (B1, fail-closed): ohne Simulation (gesperrter Faecher: FX-Sperre,
+# Mortalitaet, MC_KERNEL_RANGE; Altbestand ohne Pfade) gibt es keine Zielzahl --
+# jede bewertbare Zielzeile und die Plan-Solvenz werden «nicht bewertbar» ohne
+# Wahrscheinlichkeit und ohne Fehlbetrag (wie die Kennzahlkarten), nie die
+# Optimizer-Zahl. Den Grund nennt der Faecher-Hinweis desselben Kanals.
 
 _INDIVIDUAL_SCOPE = "priority_funded"
 _JOINT_SCOPE = "joint_plan"
@@ -308,7 +318,52 @@ def _overlay(row: Mapping[str, Any], count: int, n: int) -> dict[str, Any]:
     if optimizer_status and optimizer_status != metric["status"]:
         out["status_reevaluation_note"] = goal_reevaluation_status_note(
             goal_status_display(optimizer_status)["status_label"], shown["status_label"], n)
+    return _derived_from_shown_status(out, row)
+
+
+def _derived_from_shown_status(out: dict[str, Any], row: Mapping[str, Any]) -> dict[str, Any]:
+    """mcq3 (B3): abgeleitete Aussagen der Zeile lesen den ANGEZEIGTEN Status.
+
+    * ``reachable_at_tau``: dieselbe Regel wie beim Optimierer
+      (``core.goal_metric_contract.reachable_at_tau``: Untergrenze >= tau UND Status
+      «erreichbar»), auf den angezeigten Werten.
+    * ``goal_revision.revision_suggested``: Vorschlag nur, wenn der Screen ihn
+      belegt UND der angezeigte Status das Ziel als nicht sicher erreicht
+      ausweist («knapp»/«nicht erreichbar»). Ein Vorschlag neben «erreichbar»
+      widerspraeche der Zeile; ohne Screen-Beleg behauptet Ares nie «mit den
+      geprueften Allokationen nicht erreicht» (der Satz haengt am Screen).
+      Die Optimizer-Evidenz bleibt unveraendert als ``optimizer_goal_revision``
+      (Grundlage der Berater-Entscheidung, ``goal_revision_decision``)."""
+    if "reachable_at_tau" in row:
+        out["reachable_at_tau"] = reachable_at_tau(out)
+    revision = row.get("goal_revision")
+    if isinstance(revision, Mapping):
+        suggested = bool(revision.get("revision_suggested")) and out.get("status") in ("knapp", "nicht_erreichbar")
+        out["optimizer_goal_revision"] = dict(revision)
+        out["goal_revision"] = {**revision, "revision_suggested": suggested}
     return out
+
+
+def _without_simulation(row: Mapping[str, Any]) -> dict[str, Any]:
+    """mcq3 (B1): Zielzeile ohne Simulation -- keine Zahl, kein Fehlbetrag,
+    Status «nicht bewertbar» (fail-closed wie die Kennzahlkarten); die
+    Optimizer-Werte bleiben nur als ``optimizer_*`` (Audit)."""
+    out = {
+        **row,
+        "optimizer_probability": row.get("probability"),
+        "optimizer_lower_confidence_bound": row.get("lower_confidence_bound"),
+        "optimizer_status": str(row.get("status") or "") or None,
+        "probability": None,
+        "lower_confidence_bound": None,
+        **goal_status_display(GOAL_STATUS_NOT_ASSESSABLE),
+        "probability_source": None,
+        "reevaluation_unavailable": True,
+        "status_reevaluation_note": None,
+    }
+    if "shortfall_p25_rappen" in row:
+        out.update({"optimizer_shortfall_p25_rappen": row.get("shortfall_p25_rappen"),
+                    "shortfall_p25_rappen": None, "shortfall_p25_display_step_rappen": None})
+    return _derived_from_shown_status(out, row)
 
 
 def reevaluate_achievability(rows: Iterable[Mapping[str, Any]] | None,
@@ -317,13 +372,19 @@ def reevaluate_achievability(rows: Iterable[Mapping[str, Any]] | None,
 
     Nur bewertbare zielindividuelle Zeilen (Status nicht «nicht bewertbar»,
     nicht ausserhalb des Horizonts, mit tau) und die Plan-Solvenz werden
-    nachbewertet; Altbewertungen bleiben unveraendert. Idempotent."""
+    nachbewertet; Altbewertungen bleiben unveraendert. Ohne Simulation (keine
+    Zielmessung der Strategie) fail-closed: zielindividuelle Zeilen und
+    Plan-Solvenz ohne Zahl (``_without_simulation``). Idempotent."""
     rows = [dict(row) for row in rows or [] if isinstance(row, Mapping)]
     mc = monte_carlo if isinstance(monte_carlo, Mapping) else {}
     summaries = {str(item.get("goal_id")): item for item in mc.get("goal_summaries") or []
                  if isinstance(item, Mapping) and item.get("goal_id") is not None}
-    if not rows or not summaries:
+    if not rows:
         return rows
+    if not summaries:
+        return [row if "probability_source" in row
+                or str(row.get("evaluation_scope") or "") not in (_INDIVIDUAL_SCOPE, _JOINT_SCOPE)
+                else _without_simulation(row) for row in rows]
     out: list[dict] = []
     for row in rows:
         scope = str(row.get("evaluation_scope") or "")
@@ -357,15 +418,14 @@ def reevaluate_achievability(rows: Iterable[Mapping[str, Any]] | None,
 
 def _reevaluate_plan_row(row: dict, plan: Any) -> dict:
     """Plan-Solvenz derselben Pfade; passen die Ziele nicht zur Optimizer-Zeile,
-    gibt es keinen Wert (nie die Zahl einer anderen Zielmenge)."""
-    if not isinstance(plan, Mapping):
-        return row
+    gibt es keinen Wert (nie die Zahl einer anderen Zielmenge). mcq3 (B6): ohne
+    Plan-Solvenz der Simulation ebenso (nie die Optimizer-Zahl neben
+    nachbewerteten Zielzeilen)."""
+    plan = plan if isinstance(plan, Mapping) else {}
     counts = simulation_counts({"success_paths": plan.get("success_paths"), "sample_paths": plan.get("sample_paths")})
     goal_ids = sorted(str(g) for g in row.get("goal_ids") or [])
     if counts is None or goal_ids != sorted(str(g) for g in plan.get("goal_ids") or []):
-        return {**row, "optimizer_probability": row.get("probability"), "optimizer_status": row.get("status"),
-                "probability": None, "lower_confidence_bound": None,
-                **goal_status_display(GOAL_STATUS_NOT_ASSESSABLE), "probability_source": None}
+        return _without_simulation(row)
     return _overlay(row, *counts)
 
 

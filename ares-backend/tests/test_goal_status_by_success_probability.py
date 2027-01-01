@@ -95,12 +95,14 @@ def test_plan_solvency_and_legacy_rows_are_not_goal_evidence(scope):
     assert merged["status"] == "nicht_bewertbar"
 
 
-def test_m3_status_without_simulation_summary_still_sets_status():
+def test_m3_status_without_simulation_summary_is_fail_closed():
+    # mcq3 (B1): ohne Simulation keine Zielzahl und kein Status aus der Optimierung
+    # (vorher: Optimizer-Status «nicht erreichbar» mit Quelle «optimizer»).
     item = {"goal_id": "g1", "label": "Ziel", "achievement_score": 95, "status": "On Track"}
     merged = _merge_goal_analysis_with_monte_carlo([item], None, achievability=[_m3("g1", 0.2, "nicht_erreichbar")])[0]
-    assert merged["status"] == "nicht_erreichbar"
-    assert merged["status_label"] == "nicht erreichbar"
-    assert merged["success_probability_source"] == "optimizer"
+    assert merged["status"] == "nicht_bewertbar"
+    assert merged["status_label"] == "nicht bewertbar"
+    assert merged.get("success_probability") is None and merged.get("success_probability_source") is None
 
 
 def test_no_ampel_status_words_remain_in_the_backend_contract():
@@ -127,7 +129,9 @@ def test_foundation_example_uses_same_weighted_success():
 # --------------------------------------------------------------------------
 
 def _html() -> str:
-    return read_monolith_bundle()
+    # mcq3: goalSuccessPct/goalSuccessIsEstimate liegen in goal-analysis-integrity.js (Monolith-Budget).
+    module = Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend" / "goal-analysis-integrity.js"
+    return read_monolith_bundle() + "\n" + module.read_text(encoding="utf-8").replace("\r\n", "\n")
 
 
 def _function_source(html: str, name: str) -> str:
@@ -226,8 +230,11 @@ def test_tile_and_report_show_the_same_value(monkeypatch, probabilities, weights
     monkeypatch.setattr(advisory_report, "_allocation_projection_hidden", lambda db, m: False)
     monkeypatch.setattr(advisory_report, "_cached_current_ta", lambda db, m: ta)
     monkeypatch.setattr(advisory_report, "_cached_active_goals", lambda db, m: goals)
-    # mcq2 (A1): ohne Faecher-Simulation keine Nachbewertung -> Optimizer-Evidenz.
-    monkeypatch.setattr(advisory_report, "_report_strategy_monte_carlo", lambda db, m: None)
+    # mcq2 (A1): Zeilen ohne tau/Status sind nicht zertifiziert -> keine Nachbewertung
+    # (Optimizer-Evidenz). mcq3 (B1): der Faecher muss aber gerechnet sein; ohne ihn
+    # gibt es keinen Score (test_mcq3_fail_closed.py).
+    monkeypatch.setattr(advisory_report, "_report_strategy_monte_carlo",
+                        lambda db, m: {"goal_summaries": [{"goal_id": gid} for gid in ids]})
     report_bps = advisory_report._compute_goal_achievement_score_bps(None, None)
     assert report_bps is not None
 

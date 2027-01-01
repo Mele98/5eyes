@@ -498,7 +498,7 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-06.js": (14, 1138),
     "ares-main-07.js": (78, 6001),
     "ares-main-08.js": (165, 10155),
-    "ares-main-09.js": (4866, 284809),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert; R-00d: Kopfkachel nach goal-analysis-integrity.js; H-321: Jahresachse ebendort (gesenkt)
+    "ares-main-09.js": (4855, 284427),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert; R-00d: Kopfkachel nach goal-analysis-integrity.js; H-321: Jahresachse ebendort; mcq3: goalSuccessPct/IsEstimate ebendort (gesenkt)
     "ares-main-10.js": (195, 10081),
     "ares-main-11.js": (29, 1531),
     "ares-main-12.js": (16144, 890191),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js; W4-4: Horizont-Anzeige -> goal-analysis-integrity.js; H-337 btWarningsHtml -> backtest-view.js (int4b/int4c gemessen gesenkt)

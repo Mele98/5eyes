@@ -823,7 +823,7 @@
    "reason": "formatSignedBpsPercent: Server liefert ganzzahlige bps, Math.round normalisiert nur (kein .5-Fall); die Prozentrundung macht fmtSignedPct (gemeinsamer Formatter)."
   },
   {
-   "file": "ares-desktop/frontend/ares-main-09.js",
+   "file": "ares-desktop/frontend/goal-analysis-integrity.js",
    "source": "return isFinite(n)?Math.max(0,Math.min(100,Math.round(n))):null;",
    "class": "COMPUTATION_KEEP",
    "status": "",
