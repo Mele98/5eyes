@@ -116,6 +116,7 @@ def test_mandate_type_binding_has_no_default(session, reader):  # noqa: F811
         getattr(proof, reader)(*args, **extra, mandate_type=True, mandate_type_of=_type_of)
 
 
-def test_any_mandate_type_is_one_sentinel():
-    assert proof.ANY_MANDATE_TYPE is type(proof.ANY_MANDATE_TYPE)()
-    assert repr(proof.ANY_MANDATE_TYPE) == "ANY_MANDATE_TYPE"
+def test_any_mandate_type_is_no_mandate_type_key():
+    from core.customer_terms import contract_mandate_type_key
+
+    assert contract_mandate_type_key(proof.ANY_MANDATE_TYPE) == ""

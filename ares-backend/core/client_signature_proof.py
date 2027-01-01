@@ -17,12 +17,28 @@ Dokument belegt die Kundenunterschrift nur, wenn es
 * archivierte Bytes hat und sha256 der dekodierten Bytes = ``checksum_sha256``
   (bei JEDEM Lesen neu gerechnet) und
 * entweder **E-Signing**: ``status = 'Unterzeichnet'`` (abgeschlossen),
-  ``signed_by_client = 1`` und ``signature_client_signed_at`` gesetzt,
+  ``signed_by_client = 1``, ``signature_client_signed_at`` gesetzt und
+  ``signature_client_document_sha256`` (beim Unterschreiben vom Server aus den
+  archivierten Bytes gerechnet, A1197c P3-4) = ``checksum_sha256`` -- Bytes und
+  Pruefwert nachtraeglich gemeinsam ersetzt zaehlen nie (wie vor Ort
+  ``final_document_hash``),
 * oder **Vor Ort** (``onsite_signature_evidence`` auf genau dieses Dokument):
   ``signer_role = 'client'``, ``final_document_hash`` = ``displayed_document_hash``
   = ``checksum_sha256`` des Dokuments, ``document_version`` = aktuelle
   ``version`` des Dokuments, ``identity_check_result = 'verified'`` und
   ``id_document_valid = 1``.
+
+Mehrere belegte Kundenunterschriften auf demselben Dokument (A1197c P3-7,
+z. B. E-Signing am 10.12. und vor Ort am 15.12.): es zaehlt die **frueheste**.
+Grund: ein Dokument mit festem Inhalt (ein Pruefwert) ist mit der ersten
+gueltigen Unterschrift der geforderten Partei geschlossen; eine spaetere
+Unterschrift auf denselben Bytes bestaetigt, verschiebt den Abschluss aber
+nicht (sonst liesse sich das Abschlussdatum durch Nachunterschreiben
+nachtraeglich aendern, und Vertrag und Strategie (#1182) saehen andere Tage als
+die Gebuehrenvereinbarung). Eine Vier-Augen-Regel gibt es hier nicht (nur der
+Kunde ist gefordert). ``client_signatures`` liefert alle, frueheste zuerst;
+``client_signed_document`` nennt die frueheste und zusaetzlich
+``client_signed_days`` (alle belegten Tage) fuer Maske und Meldung.
 
 pk69h (A1182e P2-3/P3-2), zwei weitere Bedingungen derselben Regel:
 * **eindeutige Kette:** das Dokument ist der EINZIGE Kopf seines Typs
@@ -57,7 +73,7 @@ Signaturen (stabil, fuer beide PRs):
   ``checksum_sha256``), frueheste zuerst.
 * ``client_signed_document(rows, mandate_id, document_id, *, types) -> dict | None``
   das Dokument mit ``client_signed_at`` und ``client_signed_day`` (Kalendertag
-  Europe/Zurich), sonst None.
+  Europe/Zurich, frueheste Unterschrift) und ``client_signed_days``, sonst None.
 * ``client_signed_documents(rows, mandate_id, *, types) -> list[dict]`` (Auswahl).
 * ``archived_bytes_sha256(pdf_base64) -> str | None``, ``zurich_day(ts) -> str | None``.
 
@@ -73,23 +89,11 @@ __all__ = ["ANY_MANDATE_TYPE", "CHAIN_HEADS_SQL", "CLIENT_SIGNATURES_SQL", "CURR
            "archived_bytes_sha256", "chain_heads", "client_signatures", "client_signed_at", "client_signed_document", "client_signed_documents",
            "expand_in_types", "zurich_day"]
 
-class _AnyMandateType:
-    """Sentinel: ausdruecklich typunabhaengig zaehlen (nur Dokumenttypen ohne
-    Mandatstyp, z. B. ein Strategie-Dokument, das selbst an den typgebundenen
-    Vertragsabschluss gebunden ist). Nie eine Vorgabe."""
-
-    _instance = None
-
-    def __new__(cls):
-        if cls._instance is None:
-            cls._instance = super().__new__(cls)
-        return cls._instance
-
-    def __repr__(self) -> str:
-        return "ANY_MANDATE_TYPE"
-
-
-ANY_MANDATE_TYPE = _AnyMandateType()
+# Sentinel: ausdruecklich typunabhaengig zaehlen (nur Dokumenttypen ohne
+# Mandatstyp, z. B. ein Strategie-Dokument, das selbst an den typgebundenen
+# Vertragsabschluss gebunden ist). Nie eine Vorgabe. Ein Literal (reines Blatt,
+# kein Aufruf beim Import); kein kanonischer Mandatstyp kann so lauten.
+ANY_MANDATE_TYPE = "*ANY_MANDATE_TYPE*"
 
 # Ein Dokument ist aktuell, solange kein nicht geloeschtes Nachfolgedokument es ersetzt.
 CURRENT_DOCUMENT_FILTER = (
@@ -104,7 +108,8 @@ CLIENT_SIGNATURES_SQL = (
     " FROM contract_documents cd"
     " WHERE cd.mandate_id = :mid AND cd.deleted_at IS NULL AND cd.document_type IN :types"
     " AND cd.status = 'Unterzeichnet' AND cd.signed_by_client = 1"
-    " AND cd.signature_client_signed_at IS NOT NULL{current}{doc_filter}"
+    " AND cd.signature_client_signed_at IS NOT NULL"
+    " AND cd.signature_client_document_sha256 = cd.checksum_sha256{current}{doc_filter}"
     " UNION ALL"
     " SELECT 'onsite' AS channel, cd.id AS doc_id, ev.signed_at AS signed_at"
     " FROM onsite_signature_evidence ev"
@@ -314,7 +319,7 @@ def _content(value: Any) -> dict[str, Any]:
 
 
 def _check_binding(mandate_type: Any, mandate_type_of: Any) -> None:
-    if mandate_type is ANY_MANDATE_TYPE:
+    if mandate_type == ANY_MANDATE_TYPE:
         if mandate_type_of is not None:
             raise ValueError("ANY_MANDATE_TYPE ohne mandate_type_of")
         return
@@ -326,7 +331,7 @@ def _check_binding(mandate_type: Any, mandate_type_of: Any) -> None:
 
 def _type_bound(row: Any, mandate_type: Any,
                 mandate_type_of: Optional[Callable[[dict, Any], Optional[str]]]) -> bool:
-    if mandate_type is ANY_MANDATE_TYPE:
+    if mandate_type == ANY_MANDATE_TYPE:
         return True
     return bool(mandate_type) and mandate_type_of(_content(row["content_json"]), row["title"]) == mandate_type
 
@@ -383,10 +388,11 @@ def client_signed_document(rows: Any, mandate_id: Any, document_id: Any, *, type
                               mandate_type=mandate_type, mandate_type_of=mandate_type_of)
     if not found:
         return None
-    first = found[0]
+    first = found[0]  # A1197c P3-7: die frueheste belegte Unterschrift (Regel oben)
     return {"id": first["document_id"], "document_type": first["document_type"], "title": first["title"],
             "checksum_sha256": first["checksum_sha256"], "client_signed_at": first["signed_at"],
-            "client_signed_day": first["signed_day"], "channel": first["channel"]}
+            "client_signed_day": first["signed_day"], "channel": first["channel"],
+            "client_signed_days": sorted({f["signed_day"] for f in found})}
 
 
 def client_signed_documents(rows: Any, mandate_id: Any, *, types: Any, mandate_type: Any,

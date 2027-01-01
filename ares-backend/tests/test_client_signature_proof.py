@@ -75,6 +75,8 @@ def _doc(s, *, raw=b"%PDF-1.4 Vertrag Fassung 2", esigned=True, mandate=MANDATE,
                   signed_by_client=1 if esigned else 0,
                   signature_client_signed_at=SIGNED_AT if esigned else None, deleted_at=None, version=1,
                   supersedes_id=None, created_at="2026-12-01T00:00:00.000Z")
+    # A1197c P3-4: beim Unterschreiben festgehaltener Pruefwert der Bytes.
+    values["signature_client_document_sha256"] = values["checksum_sha256"] if esigned and raw is not None else None
     values.update(over)
     doc = _row(ContractDocument, **values)
     s.add(doc)
@@ -119,11 +121,43 @@ def test_esigned_complete_document_with_matching_bytes_counts(session):
     pytest.param({"checksum_sha256": None}, id="ohne-pruefwert"),
     pytest.param({"deleted_at": "2026-12-21T00:00:00.000Z"}, id="geloescht"),
     pytest.param({"document_type": "Sonstiges"}, id="falscher-typ"),
+    pytest.param({"signature_client_document_sha256": None}, id="ohne-unterschriebene-bytes"),
+    pytest.param({"signature_client_document_sha256": "0" * 64}, id="andere-unterschriebene-bytes"),
 ])
 def test_esigned_document_without_complete_binding_does_not_count(session, over):
     doc = _doc(session, **over)
     assert _signed(session, doc) is None
     assert proof.client_signed_at(_rows(session), MANDATE, TYPES, **ANY) is None
+
+
+def test_esign_then_bytes_and_checksum_replaced_together_does_not_count(session):
+    """Probe A1197c P3-4 umgedreht: Bytes und Pruefwert nach der Unterschrift
+    gemeinsam ersetzt -> keine Kundenunterschrift mehr (die unterschriebenen
+    Bytes sind festgehalten)."""
+    doc = _doc(session)
+    assert _signed(session, doc) is not None
+    other = b"%PDF-1.4 Vertrag ausgetauscht"
+    session.execute(text("UPDATE contract_documents SET pdf_base64 = :b, checksum_sha256 = :c WHERE id = :i"),
+                    {"b": base64.b64encode(other).decode(), "c": hashlib.sha256(other).hexdigest(), "i": doc.id})
+    assert _signed(session, doc) is None
+    assert proof.client_signed_at(_rows(session), MANDATE, TYPES, **ANY) is None
+
+
+def test_two_signatures_on_one_document_the_earliest_counts(session):
+    """A1197c P3-7: E-Signing am 10.12., vor Ort am 15.12. -> Abschluss am 10.12.
+    (frueheste belegte Unterschrift, Regel im Blatt); beide Tage genannt."""
+    doc = _doc(session, signature_client_signed_at="2026-12-10T09:00:00.000Z")
+    _onsite(session, doc, signed_at="2026-12-15T09:00:00.000Z")
+    found = _signed(session, doc)
+    assert found["client_signed_day"] == "2026-12-10" and found["channel"] == "e_signing"
+    assert found["client_signed_days"] == ["2026-12-10", "2026-12-15"]
+    assert [f["signed_day"] for f in proof.client_signatures(_rows(session), MANDATE, TYPES, **ANY)] == [
+        "2026-12-10", "2026-12-15"]
+    # umgekehrte Reihenfolge der Kanaele: wieder die frueheste
+    # pk69h: eigenes Mandat (ein zweiter Kopf desselben Mandats waere mehrdeutig)
+    doc2 = _doc(session, signature_client_signed_at="2026-12-20T09:00:00.000Z", mandate=OTHER)
+    _onsite(session, doc2, signed_at="2026-12-12T09:00:00.000Z")
+    assert _signed(session, doc2)["client_signed_day"] == "2026-12-12" and _signed(session, doc2)["channel"] == "onsite"
 
 
 def test_other_mandate_does_not_count(session):

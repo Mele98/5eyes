@@ -98,6 +98,11 @@ class ContractDocument(Base):
     signature_client_signer_name = Column(String)
     signature_client_signed_at = Column(String)
     signature_client_ip = Column(String)
+    # A1197c P3-4: sha256 der archivierten Bytes beim Unterschreiben des Kunden
+    # (vom Server gerechnet); der Nachweis (core.client_signature_proof) verlangt
+    # ihn = checksum_sha256 -- Bytes und Pruefwert spaeter gemeinsam ersetzt
+    # zaehlen nicht mehr als Kundenunterschrift.
+    signature_client_document_sha256 = Column(String)
     # E2a (Dok. 106, Codex-Vertrag E2): Bindung eines archivierten
     # Kundendokuments an die Nachhaltigkeitspraeferenz, die bei der Erzeugung
     # aktuell war (decision_hash bzw. 'keine-erfassung:<mandat>'). Signatur,
