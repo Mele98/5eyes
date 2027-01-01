@@ -402,6 +402,8 @@ class ReasonCode(StrEnum):
     # Neuladen unvollstaendig, Abstufung TR -> PR); nichts geschrieben.
     MARKET_DATA_DAILY_SERIES_REFUSED = "MARKET_DATA_DAILY_SERIES_REFUSED"
     MARKET_DATA_SOURCE_NOT_CONFIGURED = "MARKET_DATA_SOURCE_NOT_CONFIGURED"
+    # PK-33d (A1197c P2-2): Vereinbarung ohne Nachfolgerin abgelaufen, keine Firmenvorgabe, 409 fail-closed.
+    MFA_ENDED_NO_DEFAULT = "MFA_ENDED_NO_DEFAULT"
     # PK-33b (A1197 F2): beschaedigte Fassung der Gebuehrenvereinbarung, 409 fail-closed.
     MFA_INTEGRITY_FAILED = "MFA_INTEGRITY_FAILED"
     MORTGAGE_INTEREST_RATE_MISSING = "MORTGAGE_INTEREST_RATE_MISSING"
