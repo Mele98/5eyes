@@ -9,9 +9,9 @@
     "score_x10": 50
   },
   "implementation_steps": [
-    "Liquidität reduzieren: ca. CHF 87'600",
+    "Liquidität reduzieren: ca. CHF 87'650",
     "Immobilien aufbauen: ca. CHF 50'000",
-    "Aktien aufbauen: ca. CHF 39'950",
+    "Aktien aufbauen: ca. CHF 40'000",
     "Alternative reduzieren: ca. CHF 25'000",
     "Obligationen aufbauen: ca. CHF 22'650"
   ],
@@ -40,8 +40,8 @@
         "Aktien Global"
       ],
       "sub_asset_class": "Aktien Global",
-      "target_amount_rappen": 15595000,
-      "target_weight_bps": 3119,
+      "target_amount_rappen": 15600000,
+      "target_weight_bps": 3120,
       "ter_bps": 30
     },
     {
@@ -69,8 +69,8 @@
         "Geldmarktfonds"
       ],
       "sub_asset_class": "Geldmarktfonds",
-      "target_amount_rappen": 1240000,
-      "target_weight_bps": 248,
+      "target_amount_rappen": 1235000,
+      "target_weight_bps": 247,
       "ter_bps": 8
     },
     {
@@ -159,7 +159,7 @@
       "asset_class": "Aktien",
       "rationale": "Globaler Kernbaustein",
       "sub_asset_class": "Aktien Global",
-      "target_weight_bps": 3119
+      "target_weight_bps": 3120
     },
     {
       "asset_class": "Aktien",
@@ -195,7 +195,7 @@
       "asset_class": "Liquiditaet",
       "rationale": "Liquiditaetsreserve gemaess Mandatsvorgabe",
       "sub_asset_class": "Geldmarktfonds",
-      "target_weight_bps": 248
+      "target_weight_bps": 247
     },
     {
       "asset_class": "Obligationen",
@@ -226,7 +226,7 @@
         5500
       ],
       "liquidity": [
-        248,
+        247,
         300
       ],
       "real_estate": [
@@ -243,14 +243,14 @@
     "limiting_factor": "liquiditaetsreserve",
     "optimization_method": "stochastic",
     "optimization_status": "converged",
-    "reserve_needed_rappen": 1235204,
-    "risky_fraction_bps": 5561,
+    "reserve_needed_rappen": 1232980,
+    "risky_fraction_bps": 5562,
     "score_bucket": 5,
     "targets_bps": {
       "alternatives": 500,
       "bonds": 3453,
-      "equities": 4799,
-      "liquidity": 248,
+      "equities": 4800,
+      "liquidity": 247,
       "real_estate": 1000
     }
   },

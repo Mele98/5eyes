@@ -5,11 +5,11 @@
     "score_x10": 70
   },
   "implementation_steps": [
-    "Aktien aufbauen: ca. CHF 136'758",
-    "Liquidität reduzieren: ca. CHF 87'645",
-    "Obligationen reduzieren: ca. CHF 69'481",
-    "Immobilien aufbauen: ca. CHF 40'459",
-    "Alternative reduzieren: ca. CHF 20'091"
+    "Aktien aufbauen: ca. CHF 136'773",
+    "Liquidität reduzieren: ca. CHF 87'667",
+    "Obligationen reduzieren: ca. CHF 69'477",
+    "Immobilien aufbauen: ca. CHF 40'461",
+    "Alternative reduzieren: ca. CHF 20'090"
   ],
   "positions": [
     {
@@ -22,7 +22,7 @@
         "Aktien Europa"
       ],
       "sub_asset_class": "Aktien Europa",
-      "target_amount_rappen": 3369077,
+      "target_amount_rappen": 3369227,
       "target_weight_bps": 677,
       "ter_bps": 22
     },
@@ -36,7 +36,7 @@
         "Aktien Global"
       ],
       "sub_asset_class": "Aktien Global",
-      "target_amount_rappen": 13471330,
+      "target_amount_rappen": 13471932,
       "target_weight_bps": 2707,
       "ter_bps": 30
     },
@@ -50,7 +50,7 @@
         "Aktien Schweiz"
       ],
       "sub_asset_class": "Aktien Schweiz",
-      "target_amount_rappen": 15153380,
+      "target_amount_rappen": 15154058,
       "target_weight_bps": 3045,
       "ter_bps": 10
     },
@@ -64,7 +64,7 @@
         "Aktien Schwellenlaender"
       ],
       "sub_asset_class": "Aktien Schwellenlaender",
-      "target_amount_rappen": 1682050,
+      "target_amount_rappen": 1682125,
       "target_weight_bps": 338,
       "ter_bps": 30
     },
@@ -78,7 +78,7 @@
         "Geldmarktfonds"
       ],
       "sub_asset_class": "Geldmarktfonds",
-      "target_amount_rappen": 1000272,
+      "target_amount_rappen": 1000317,
       "target_weight_bps": 201,
       "ter_bps": 8
     },
@@ -92,7 +92,7 @@
         "Gold / Rohstoffe"
       ],
       "sub_asset_class": "Gold / Rohstoffe",
-      "target_amount_rappen": 2990864,
+      "target_amount_rappen": 2990998,
       "target_weight_bps": 601,
       "ter_bps": 40
     },
@@ -106,7 +106,7 @@
         "Immobilien Global"
       ],
       "sub_asset_class": "Immobilien Global",
-      "target_amount_rappen": 811166,
+      "target_amount_rappen": 811202,
       "target_weight_bps": 163,
       "ter_bps": 48
     },
@@ -120,7 +120,7 @@
         "Immobilien Schweiz"
       ],
       "sub_asset_class": "Immobilien Schweiz",
-      "target_amount_rappen": 3234712,
+      "target_amount_rappen": 3234856,
       "target_weight_bps": 650,
       "ter_bps": 52
     },
@@ -134,7 +134,7 @@
         "Obligationen CHF IG"
       ],
       "sub_asset_class": "Obligationen CHF IG",
-      "target_amount_rappen": 4921738,
+      "target_amount_rappen": 4921958,
       "target_weight_bps": 989,
       "ter_bps": 32
     },
@@ -148,7 +148,7 @@
         "Obligationen Global Hedged"
       ],
       "sub_asset_class": "Obligationen Global Hedged",
-      "target_amount_rappen": 3130206,
+      "target_amount_rappen": 3130346,
       "target_weight_bps": 629,
       "ter_bps": 10
     }
@@ -243,13 +243,13 @@
     "engine_version": "stochastic_core_v2",
     "expected_return_bps": 528,
     "expected_volatility_bps": 1077,
-    "external_reserve_rappen": 235204,
+    "external_reserve_rappen": 232980,
     "house_matrix_profile": "Wachstumsorientiert",
-    "investable_advisory_wealth_rappen": 49764796,
+    "investable_advisory_wealth_rappen": 49767020,
     "limiting_factor": "liquiditaetsreserve",
     "optimization_method": "stochastic",
     "optimization_status": "converged",
-    "reserve_needed_rappen": 1235204,
+    "reserve_needed_rappen": 1232980,
     "risky_fraction_bps": 6452,
     "score_bucket": 7,
     "targets_bps": {
@@ -267,9 +267,9 @@
     "average_ter_coverage_bps": 10000,
     "expected_return_bps": 528,
     "expected_volatility_bps": 1077,
-    "investable_advisory_wealth_rappen": 49764796,
+    "investable_advisory_wealth_rappen": 49767020,
     "missing_ter_positions_count": 0,
-    "sum_target_amount_rappen": 49764795,
+    "sum_target_amount_rappen": 49767019,
     "sum_target_weight_bps": 10000
   }
 }
