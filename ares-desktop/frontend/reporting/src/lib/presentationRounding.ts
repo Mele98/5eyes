@@ -126,26 +126,55 @@ export function formatPpDifferenceBps(aBps: Numeric, bBps: Numeric, decimals = 1
   const diff = (ra.neg ? -ra.units : ra.units) - (rb.neg ? -rb.units : rb.units);
   return formatPpBps({ neg: diff < ZERO, coef: diff < ZERO ? -diff : diff, exp: 2 - decimals }, decimals, opts);
 }
-// mcq3 (B8): EINE Rundung jeder angezeigten Wahrscheinlichkeit (Spiegel von
-// core.presentation_rounding.probability_bps): exakt HALF_UP, nur exakt 0/1 -> 0/10000.
-export function probabilityBps(p: Numeric): number | null {
+// mcq4 (N1/N5): Spiegel von core.presentation_rounding._probability_units,
+// probability_bps/probability_pct/format_probability -- DIREKT aus dem exakten p,
+// HALF_UP ohne Zwischenrundung; 0 < p < 1 geklemmt (nur exakt 0/1 -> 0/voll).
+function belowOne(d: Dec): boolean {
+  return d.exp < 0 && d.coef < pow10(-d.exp);
+}
+function probabilityUnits(p: Numeric, digits: number): number | null {
   const d = toDecimal(p);
   if (!d) return null;
   if (d.neg || d.coef === ZERO) return 0;
-  const units = Number(roundUnits(scale(d, 4), 0).units);
-  const belowOne = d.exp < 0 && d.coef < pow10(-d.exp);
-  if (units >= 10000) return belowOne ? 9999 : 10000;
-  return Math.max(1, units);
+  const full = 10 ** digits;
+  if (!belowOne(d)) return full;
+  const units = Number(roundUnits(scale(d, digits), 0).units);
+  return Math.min(full - 1, Math.max(1, units));
+}
+export function probabilityBps(p: Numeric): number | null {
+  return probabilityUnits(p, 4);
+}
+export function probabilityPct(p: Numeric): number | null {
+  return probabilityUnits(p, 2);
 }
 
 /** H-318c P2-5 (Bankpraxis): nie 100 % bzw. 0 %, ausser exakt:
- * >= 99.5 -> "> 99 %", ]0, 0.5] -> "< 1 %". */
-export function formatProbabilityPct(valuePct: Numeric, opts: FormatOptions = {}): string {
-  const v = valuePct === null || valuePct === undefined || valuePct === '' ? NaN : Number(valuePct);
+ * >= 99.5 -> "> 99 %", ]0, 0.5] -> "< 1 %" (exakt, ohne Float-Vergleich). */
+export function formatProbabilityPct(valuePct: Numeric | Dec, opts: FormatOptions = {}): string {
+  const d = toDecimal(valuePct);
   const sep = glyphs(opts.typography).pctSep;
-  if (v >= 99.5 && v < 100) return `>${sep}99${sep}%`;
-  if (v > 0 && v <= 0.5) return `<${sep}1${sep}%`;
-  return formatPercent(valuePct, 0, opts);
+  if (d && !d.neg && d.coef !== ZERO) {
+    const shift = d.exp + 1;
+    let whole: bigint;
+    let rest = false;
+    if (shift >= 0) whole = d.coef * pow10(shift);
+    else {
+      const q = pow10(-shift);
+      whole = d.coef / q;
+      rest = d.coef % q !== ZERO;
+    }
+    if (whole >= BigInt(995) && whole < BigInt(1000)) return `>${sep}99${sep}%`;
+    if (whole < BigInt(5) || (whole === BigInt(5) && !rest)) return `<${sep}1${sep}%`;
+  }
+  return formatPercent(d ?? (valuePct as Numeric), 0, opts);
+}
+/** mcq4: DIE Anzeige einer Wahrscheinlichkeit 0..1 (= format_probability). */
+export function formatProbability(p: Numeric, opts: FormatOptions = {}): string {
+  const d = toDecimal(p);
+  if (!d) return NO_VALUE;
+  if (d.neg || d.coef === ZERO) return formatProbabilityPct(0, opts);
+  if (!belowOne(d)) return formatProbabilityPct(100, opts);
+  return formatProbabilityPct(scale(d, 2), opts);
 }
 export function currencyExponent(currency: string): number {
   const c = String(currency ?? '').toUpperCase().trim();
@@ -364,6 +393,8 @@ export function runCase(fn: string, args: unknown[], typography: Typography): st
     case 'pp_difference_bps': return formatPpDifferenceBps(a[0], a[1], opt(2, 1), o);
     case 'percent': return formatPercent(a[0], opt(1, 1), o);
     case 'probability_pct': return formatProbabilityPct(a[0], o);
+    case 'probability': return formatProbability(a[0], o);
+    case 'probability_units': return [String(probabilityPct(a[0])), String(probabilityBps(a[0]))];
     case 'money_minor':
       return formatMoneyMinor(a[0], String(args[1]), Number(args[2]), args.length > 3 ? Number(args[3]) : null, o);
     case 'signed_money_minor':

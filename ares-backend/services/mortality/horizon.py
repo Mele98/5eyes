@@ -59,9 +59,9 @@ from __future__ import annotations
 
 import json
 from datetime import date as _date
-from decimal import ROUND_HALF_UP, Decimal
 from typing import TYPE_CHECKING, Any, Sequence
 
+from core.presentation_rounding import probability_pct  # mcq4: eine Prozentregel
 from core.customer_terms import (
     LONGEVITY_QUANTILE_CONFLICT_TEXT,
     LONGEVITY_QUANTILE_STALE_CAUSE_TEXT,
@@ -959,12 +959,16 @@ def household_survival(persons: Sequence[tuple[int, str]]) -> list[float]:
 def _household_share_longer_pct(persons: Sequence[tuple[int, str]], offset: int) -> int | None:
     """H-321 P2-4: von 100 Personen (Paaren) gleichen Alters und Geschlechts
     leben so viele (lebt mindestens eine Person) nach ``offset`` Jahren noch:
-    100 * S(offset), kaufmaennisch auf ganze Zahlen gerundet."""
+    100 * S(offset), kaufmaennisch auf ganze Zahlen gerundet.
+
+    mcq4: ueber DIE Prozentregel der Wahrscheinlichkeiten
+    (``core.presentation_rounding.probability_pct``: HALF_UP direkt aus dem
+    exakten Wert, ohne Float-Multiplikation davor -- 0.285 ergab 28 statt 29)."""
     if not persons or offset is None or offset < 0:
         return None
     survival = household_survival(persons)
     value = float(survival[offset]) if offset < len(survival) else 0.0
-    return int(Decimal(repr(value * 100.0)).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+    return probability_pct(value)
 
 
 def _table_horizon_persons(mandate) -> list[tuple[int, str]] | None:
