@@ -529,6 +529,10 @@ SITES: dict[tuple[str, str], tuple[tuple[str, str | None], ...]] = {
     # H10 Nachtrag 2: Manifest-Hash und Schema-Hash blockierter Payloads.
     ("services/egress_manifest.py", "manifest_hash"): ((EH, SCHEME_V1),),
     ("services/egress_manifest.py", "payload_schema_hash"): ((EH, SCHEME_V1),),
+    # A1210-02 (H-380): Freigabe der Stress-Modellreihe -- kanonische Punkte
+    # (Pruefwert terms_sha256) und HMAC des Entscheids, beide v1.
+    ("services/stress_model_release.py", "canonical_terms"): ((CJ, SCHEME_V1),),
+    ("services/stress_model_release.py", "decision_hmac"): ((CJ, SCHEME_V1),),
     # H-226 B5a: Bindung des Idempotency-Keys an den kanonischen Body und ETag
     # lesender Ressourcen (v1, keine versiegelten Altbelege).
     ("services/integration_kernel.py", "canonical_body_sha256"): ((EH, SCHEME_V1),),

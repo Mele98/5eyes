@@ -91,7 +91,7 @@ CALENDAR_YEAR_SOURCES: dict[tuple[str, int], str] = {
 CALENDAR_MAINTENANCE_LEAD = (10, 1)
 # H-341 P2-F: Klartext je Platz fuer Meldungen in Administration und Beratung
 # (nie der MIC-Code im Text).
-VENUE_LABELS = {VENUE_NYSE: "New Yorker Börse", VENUE_SIX: "SIX Swiss Exchange",
+VENUE_LABELS = {VENUE_NYSE: "New Yorker Börse", VENUE_SIX: "Schweizer Börse",
                 VENUE_LSE: "Londoner Börse", VENUE_XETRA: "Xetra"}
 
 

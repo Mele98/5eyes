@@ -453,10 +453,10 @@ def test_calendar_maintenance_notice_from_october_first(today, due, overdue):
     if not due:
         assert notice is None
     elif overdue:
-        assert notice == ("Handelskalender 2028 (SIX Swiss Exchange) nicht bestätigt: Backtests werten 2028 als "
+        assert notice == ("Handelskalender 2028 (Schweizer Börse) nicht bestätigt: Backtests werten 2028 als "
                           "Teiljahr, bis der Kalender gemäss Jahrespflege-Checkliste bestätigt und ausgeliefert ist.")
     else:
-        assert notice == ("Handelskalender 2028 (SIX Swiss Exchange) bestätigen: bis 31.12.2027 gemäss "
+        assert notice == ("Handelskalender 2028 (Schweizer Börse) bestätigen: bis 31.12.2027 gemäss "
                           "Jahrespflege-Checkliste prüfen und ausliefern, sonst gilt 2028 in Backtests als Teiljahr.")
 
 

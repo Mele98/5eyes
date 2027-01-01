@@ -3386,6 +3386,8 @@ function dcRenderStressReplays(stress){
       + '<td style="padding:4px;border:1px solid var(--b1);text-align:right;color:var(--n6)">'+escapeHtml(s.recovery_text||'—')+'</td>'
       + '</tr>';
   });
+  (stress.unavailable_scenarios || []).forEach(function(u){ var td = '<td style="padding:4px;border:1px solid var(--b1);text-align:right;color:var(--n6)">—</td>'; // A1210-07: Zeile je nicht berechnetem Szenario (Text vom Server, wie PDF)
+    html += '<tr><td style="padding:4px;border:1px solid var(--b1);font-weight:600">'+escapeHtml(u.label)+'<div style="font-weight:400;color:var(--n6)">'+escapeHtml(u.table_text||'')+'</div></td><td style="padding:4px;border:1px solid var(--b1);color:var(--n6);font-size:12px">'+escapeHtml(u.period)+'</td>'+td+td+td+'</tr>'; });
   html += '</tbody></table>';
   html += '<div style="font-size:12px;color:var(--n5);margin-top:4px">' + escapeHtml((stress && stress.scope_label) || 'Stress-Replay der empfohlenen SOLL-Allokation (nicht des aktuellen Depots)') + ': historische Renditen je Anlageklasse, SOLL-gewichtet, ohne Bestand. ' + escapeHtml(stress.recovery_detail||'') + btStressCcy(stress) + '</div>';
   el.innerHTML = html;

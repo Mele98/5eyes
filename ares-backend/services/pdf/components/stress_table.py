@@ -11,6 +11,7 @@ from reportlab.platypus.flowables import Flowable
 
 from services.pdf.components.header import _esc
 from core.customer_terms import HYPO_NOTE_CONTINUED, STRESS_RECOVERY_SHORT_LABEL, stress_recovery_text
+from core.customer_terms import STRESS_TABLE_NOT_COMPUTED_TEXT  # A1210-07
 from core.presentation_rounding import format_bps_loss_pct, format_bps_signed_pct
 from services.pdf.styles import (
     COLOR_BORDER,
@@ -25,8 +26,12 @@ from services.pdf.styles import (
 )
 
 
-def make_stress_table(scenarios: list) -> Table:
-    """Returns Table mit Szenario | Zeitraum | Cumul | MaxDD | Recovery."""
+def make_stress_table(scenarios: list, unavailable: list = ()) -> Table:
+    """Returns Table mit Szenario | Zeitraum | Cumul | MaxDD | Recovery.
+
+    A1210-07: nicht berechnete Szenarien (``unavailable``) stehen als eigene
+    Zeilen nach den berechneten (je in Katalogreihenfolge, wie die App): unter
+    dem Namen «nicht berechnet: <Kurzgrund>», rechts «—»."""
 
     # H-292 BT-15 / D6: die Erholungsdauer ist ein Marktwert des
     # Referenzereignisses, kein Portfoliowert. H-317 (G5): kurzer Kopf, die
@@ -58,6 +63,18 @@ def make_stress_table(scenarios: list) -> Table:
                 f'<para align="right"><font color="#475569">{recovery_text}</font></para>',
                 _para_compact(),
             ),
+        ])
+
+    for u in unavailable or ():
+        label = str(u.get("label", "—") or "—")
+        status = str(u.get("table_text") or STRESS_TABLE_NOT_COMPUTED_TEXT)
+        dash = Paragraph('<para align="right"><font color="#475569">—</font></para>', _para_compact())
+        rows.append([
+            Paragraph(f'<font name="{FONT_BOLD}">{_esc(label)}</font><br/>'
+                      f'<font color="#475569" size="9">{_esc(status)}</font>', _para_compact()),
+            Paragraph(f'<font color="#475569" size="9.5">{_esc(str(u.get("period") or "—"))}</font>',
+                      _para_compact()),
+            dash, dash, dash,
         ])
 
     page_width, _ = PAGE_SIZE

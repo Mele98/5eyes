@@ -238,6 +238,9 @@ GLOBAL_REFERENCE_PLAIN_TABLES: frozenset[str] = frozenset({
     # optimizer_policies; Schreiben nur Portfolio Management).
     "reference_package_decisions",
     "reference_packages",
+    # A1210-02 (H-380): Freigabe der Stress-Modellreihe je Installation (global
+    # wie das Modellpaket; Schreiben nur Installationsbetreiber, vier Augen).
+    "stress_model_release_decisions",
     "tax_parameter_sets",
 })
 

@@ -641,6 +641,7 @@ class DepotCheckData:
     """{daily_bps, weekly_bps, monthly_bps, illiquid_bps, unknown_bps}."""
     # Stress-Replays
     stress_scenarios: list = field(default_factory=list)
+    stress_unavailable_scenarios: list = field(default_factory=list)  # A1210-07: Zeilen «nicht berechnet»
     """Liste mit id, label, period, cumulative_return_bps, max_drawdown_bps,
     recovery_months, annual_breakdown."""
     # H-294: Hinweis statt Stresstabelle, solange nicht fuer Kunden freigegeben.
@@ -696,6 +697,7 @@ class DepotCheckData:
     ist_weighted_ter_bps: int | None = None
     ist_currency_source_bps: Mapping[str, int] = field(default_factory=dict)
     ist_stress_scenarios: list = field(default_factory=list)
+    ist_stress_unavailable_scenarios: list = field(default_factory=list)  # A1210-07
     ist_stress_note: str | None = None
     # [INT] 3c (#1148 x #1150 Rest 1): Waehrungsbasis der IST-Stresszahlen und
     # die mangels Kursen nicht ausgewiesenen Szenarien (wie die SOLL-Tabelle).

@@ -177,7 +177,7 @@ def no_side_effects(monkeypatch):
 def _call(client: TestClient, key: str):
     method, path = key.split(" ", 1)
     url = path.replace("{client_id}", "k30-x").replace("{mandate_id}", "k30-x").replace("{policy_id}", "k30-x") \
-              .replace("{package_id}", "k30-x").replace("{request_id}", "k30-x") \
+              .replace("{package_id}", "k30-x").replace("{request_id}", "k30-x").replace("{release_id}", "k30-x") \
               .replace("{year}", "2024").replace("{asset_class}", "Aktien")
     assert "{" not in url, f"Pfadparameter im Test abbilden: {path}"
     return client.request(method, url, json=None if method == "GET" else {})

@@ -245,7 +245,7 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
             f"Bestehende Positionen fliessen nicht ein. {STRESS_FEE_SCOPE_NOTE}"
         ), Spacer(1, 2 * mm)]  # H-306 AUD-DC-14
         # H-317 (G5): Tabelle zusammenhalten (keine verwaiste Zeile auf neuer Seite)
-        block.append(make_stress_table(data.stress_scenarios))
+        block.append(make_stress_table(data.stress_scenarios, data.stress_unavailable_scenarios))  # A1210-07
         # H-306 AUD-BT-11 / Rest 1: Waehrungsbasis aus dem gebundenen Stress-Input.
         block.extend(_stress_note(
             data.stress_currency_note or stress_legacy_local_note(ctx.base_currency)))
@@ -669,7 +669,8 @@ def _append_ist_part(flowables: list, ctx: PDFContext, data: DepotCheckData, adv
             "des heutigen Depots."
         ))
         flowables.append(Spacer(1, 2 * mm))
-        flowables.append(KeepTogether([make_stress_table(data.ist_stress_scenarios)]))  # H-317 (G5)
+        flowables.append(KeepTogether([make_stress_table(  # H-317 (G5); A1210-07
+            data.ist_stress_scenarios, data.ist_stress_unavailable_scenarios)]))
         # [INT] 3c (#1148 x #1150 Rest 1): Waehrungsbasis wie bei der SOLL-Tabelle.
         flowables.extend(_stress_note(
             data.ist_stress_currency_note or stress_legacy_local_note(ctx.base_currency)))
@@ -997,6 +998,11 @@ def _age_note(text: str):
     )
 
 
+# A1210-09: Hinweise im Stressblock mindestens 9 pt (Regel Hinweise >= 9 pt).
+STRESS_NOTE_FONT_SIZE = 9
+STRESS_NOTE_LEADING = 10.6
+
+
 def _stress_note(text: str) -> list:
     """H-317b: Stresshinweis gegliedert («Was gezeigt wird», «Datengrundlage»,
     «Wechselkurse», «Grenzen»): je Abschnitt ein kurzer Absatz mit fetter
@@ -1008,7 +1014,7 @@ def _stress_note(text: str) -> list:
         return [_fallback(text)]
     style = copy(make_paragraph_styles()["small_muted"])
     style.spaceBefore = 0.6 * mm
-    style.leading = 9.2
+    style.leading = STRESS_NOTE_LEADING
     sections: list[tuple[str, list[str]]] = []
     for kind, line in blocks:
         if kind == "heading" or not sections:
@@ -1021,7 +1027,7 @@ def _stress_note(text: str) -> list:
         body = " ".join(f"&bull; {_esc(item).replace(' %', '&nbsp;%')}" for item in items)
         lead = f'<font name="{FONT_BOLD}" color="#475569">{_esc(heading)}</font> ' if heading else ""
         out.append(Paragraph(
-            f'<font name="{FONT_DEFAULT}" size="8" color="#64748b">{lead}{body}</font>', style))
+            f'<font name="{FONT_DEFAULT}" size="{STRESS_NOTE_FONT_SIZE:g}" color="#64748b">{lead}{body}</font>', style))
     return out
 
 

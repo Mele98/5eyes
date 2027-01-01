@@ -208,9 +208,9 @@ def test_admin_notice_names_the_venue_on_october_first():
 
     assert trading_calendar_maintenance_notice(calendar_maintenance_status(date(2027, 9, 30))) is None
     notice = trading_calendar_maintenance_notice(calendar_maintenance_status(date(2027, 10, 1)))
-    assert notice.startswith("Handelskalender 2028 (SIX Swiss Exchange) bestätigen: bis 31.12.2027")
+    assert notice.startswith("Handelskalender 2028 (Schweizer Börse) bestätigen: bis 31.12.2027")
     both = trading_calendar_maintenance_notice(calendar_maintenance_status(date(2028, 10, 1)))
-    assert "Handelskalender 2028 (SIX Swiss Exchange) nicht bestätigt" in both
+    assert "Handelskalender 2028 (Schweizer Börse) nicht bestätigt" in both
     assert "Handelskalender 2029 (New Yorker Börse) bestätigen: bis 31.12.2028" in both
     assert "XSWX" not in both and "XNYS" not in both
 

@@ -121,7 +121,9 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 # D1-6 (H-328 P0-2a): vier neue Tabellen (fund_nav_series,
 # fund_nav_calendar_periods, fund_nav_points, fund_nav_import_batches), 150
 # Tabellen; keine bestehende Tabelle umbenannt/entfernt. Vorher 1aa3070f...
-GOLDEN_SORTED_TABLES_SHA256 = "c6bd25e5fcfea993dcdd595aa6b56de9b50d4aef775823d68c8772e8cb2c9675"
+# A1210-02 (H-380): eine neue Tabelle (stress_model_release_decisions), 151
+# Tabellen; ohne sie exakt der D1-6-Pin c6bd25e5...
+GOLDEN_SORTED_TABLES_SHA256 = "7904bbd989b0a95326370fad6a45ba84c3c6538a10e9351f571a33bbd425bec6"
 # N-869-0 (Pruefrunde #869): nachgefuehrt fuer GET /admin/system/audit-log/verify
 # und die Schemas AuditChainGap/AuditChainSection/AuditChainVerification/
 # AuditLegacySection (H-865-2). Kein bestehender Pfad, kein bestehendes Schema
@@ -511,7 +513,11 @@ GOLDEN_SORTED_TABLES_SHA256 = "c6bd25e5fcfea993dcdd595aa6b56de9b50d4aef775823d68
 # h357b (C-H357-04): neuer Pfad GET /admin/stress-model (nur lesend, Installationsbetreiber);
 # kein Pfad, kein Feld entfernt (api/openapi.json: 25 hinzugefuegte, 0 entfernte Zeilen;
 # export_openapi.py; TS-Typen per gen-api-types). Vorher 6e787103...8ff2.
-GOLDEN_OPENAPI_SHA256 = "f8b3fa6d965b079956521ffb20e2b403a177017e3378f3f4545b985090818ef7"
+# A1210-02 (H-380): drei neue Pfade POST /admin/stress-model/releases[/{id}/decision|/revocation]
+# (Installationsbetreiber) und drei Schemas; GET /admin/stress-model nur Beschreibung
+# geaendert (api/openapi.json: 216 hinzugefuegte, 1 entfernte Zeile = alte Beschreibung;
+# export_openapi.py; TS-Typen per gen-api-types, check:api-types aktuell). Vorher f8b3fa6d...8ef7.
+GOLDEN_OPENAPI_SHA256 = "644b04f76ded29469be049cd175a3943a1c810b0178ebeeeea84d8a2c1b23ec0"
 
 _PROBE = """
 import hashlib, json

@@ -87,8 +87,12 @@ from services.market_data.symbol_catalog import (
 )
 # d1chf3 (H-354 B-1): kalibrierte Modellreihe Obligationen CHF fuer den Stress (Re-Export).
 from services.market_data.stress_bond_model import STRESS_BOND_MODEL, round_bps  # noqa: F401
-from services.market_data.stress_bond_model import released_stress_bond_model  # noqa: F401 (h357b)
-from services.market_data.stress_bond_model import stress_bond_model_admin_view  # noqa: F401 (h357b, Re-Export)
+from services.market_data.stress_bond_model import current_stress_bond_model  # noqa: F401 (A1210-02, Re-Export)
+# A1210-02/05 (H-380): Freigabe als DB-Datensatz (Re-Export fuer Stress und Administration).
+from services.stress_model_release import (  # noqa: F401
+    decide_stress_model_release, gate_stored_solver_stress, propose_stress_model_release, released_model,
+    revoke_stress_model_release, stress_model_admin_view, stress_model_release_status,
+)
 from services.recommendation_run_resolver import resolve_current_recommendation_run
 from services.portfolio_engine_payload import strategy_basis_origin_for  # fee6b: eine Lesestelle mit der Prognose
 

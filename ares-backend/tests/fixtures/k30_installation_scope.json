@@ -46,7 +46,7 @@
   },
   "GET /admin/stress-model": {
    "scope": "installation",
-   "why": "Freigabestand und Diagnose der Stress-Modellreihe Obligationen Schweiz (Produktpaket, gilt fuer alle Firmen; nur lesend)"
+   "why": "Freigabestand, offene Antraege und Diagnose der Stress-Modellreihe Obligationen Schweiz (Produktpaket, gilt fuer alle Firmen)"
   },
   "GET /admin/system/annual-returns": {
    "scope": "shared_read",
@@ -167,6 +167,18 @@
   "POST /admin/reference-packages/{package_id}/submit": {
    "scope": "ic_reference",
    "why": "IC-Referenzpakete: Rolle Portfolio Management (H-212), Firmen-Admin schreibt im Mehrfirmenbetrieb nicht"
+  },
+  "POST /admin/stress-model/releases": {
+   "scope": "installation",
+   "why": "Vier-Augen-Freigabe der Stress-Modellreihe Obligationen Schweiz (Antrag, Entscheid, Widerruf; Produktpaket, gilt fuer alle Firmen)"
+  },
+  "POST /admin/stress-model/releases/{release_id}/decision": {
+   "scope": "installation",
+   "why": "Vier-Augen-Freigabe der Stress-Modellreihe Obligationen Schweiz (Antrag, Entscheid, Widerruf; Produktpaket, gilt fuer alle Firmen)"
+  },
+  "POST /admin/stress-model/releases/{release_id}/revocation": {
+   "scope": "installation",
+   "why": "Vier-Augen-Freigabe der Stress-Modellreihe Obligationen Schweiz (Antrag, Entscheid, Widerruf; Produktpaket, gilt fuer alle Firmen)"
   },
   "POST /admin/system/annual-returns/backfill": {
    "scope": "platform",

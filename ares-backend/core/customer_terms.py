@@ -462,17 +462,64 @@ STRESS_BOND_MODEL_REST_NOTE = (
 )
 
 
-# h357b (Codex C-H357-04): solange die Modellreihe nicht freigegeben ist
-# (config/stress_model_releases.json), zeigt der Kundenkanal fuer Phasen, die
-# nur sie traegt, keine Zahl.
+# h357b (Codex C-H357-04) / A1210-02: solange die Modellreihe nicht
+# freigegeben ist (Freigabedatensatz, services/stress_model_release.py), zeigt
+# der Kundenkanal fuer Phasen, die nur sie traegt, keine Zahl.
 STRESS_MODEL_NOT_RELEASED_TEXT = "Nicht berechnet: Modell nicht freigegeben"
+# A1210-06: sachlich je Phase -- «Kalenderjahre 2008 und 2009» bzw. «Teilphase bis
+# 23.03.2020; der Jahreswert 2020 liegt vor»; kein Fachjargon «Modellreihe».
+STRESS_MODEL_APPROXIMATION_TEXT = (
+    "Eine Näherung aus Renditen von Obligationen ist noch nicht unabhängig geprüft und wird "
+    "deshalb nicht gezeigt"
+)
+# A1210-07: Zeile der Stresstabelle fuer ein nicht berechnetes Szenario.
+STRESS_TABLE_NOT_COMPUTED_TEXT = "nicht berechnet"
+STRESS_TABLE_REASON_MODEL = "Näherung nicht freigegeben"
+STRESS_TABLE_REASON_SERIES = "keine belegte Reihe"
+STRESS_TABLE_REASON_FX = "Wechselkurse fehlen"
+# A1210-07: auch die Stress-Nebenbedingung der Strategieberechnung nutzt diese
+# Szenarien bis zur Freigabe nicht (Release-Hinweis, Codex-Pflicht).
+STRESS_MODEL_OPTIMIZER_TEXT = (
+    "Auch die Strategieberechnung berücksichtigt diese Szenarien bis zur Freigabe nicht"
+)
+# A1210-05: gespeicherte Solver-Auswertung mit Modellwerten ohne heute gueltige Freigabe.
+STRESS_STORED_MODEL_WITHHELD_TEXT = (
+    "Nicht berechnet: Modell nicht freigegeben. Die gespeicherte Auswertung beruht auf einer "
+    "Näherung ohne heute gültige Freigabe; sie wird nicht gezeigt."
+)
 
 
-def stress_model_not_released_text(series_names) -> str:
-    """Grund je Szenario, das nur die nicht freigegebene Modellreihe traegt."""
+def stress_model_gap_text(gaps) -> str:
+    """A1210-06: ``gaps`` = ``[(Jahr, Fensterende ISO, Jahreswert vorhanden, ganzes Jahr)]``
+    -> «die Kalenderjahre 2008 und 2009» bzw. «die Teilphase bis 23.03.2020»."""
+    years = [int(y) for y, _end, _annual, full in gaps if full]
+    parts = []
+    if years:
+        parts.append(("das Kalenderjahr " if len(years) == 1 else "die Kalenderjahre ")
+                     + _join_de([str(y) for y in years]))
+    for _year, end, _annual, full in gaps:
+        if not full:
+            parts.append(f"die Teilphase bis {end[8:10]}.{end[5:7]}.{end[0:4]}")
+    return _join_de(parts) if parts else "diesen Zeitraum"
+
+
+def stress_model_annual_note(gaps) -> str:
+    """A1210-06: «Der Jahreswert 2020 liegt vor» fuer Teilphasen, deren
+    Kalenderjahr einen veroeffentlichten Jahreswert hat (sonst leer)."""
+    years = sorted({int(y) for y, _end, annual, full in gaps if annual and not full})
+    if not years:
+        return ""
+    return (f"Der Jahreswert {years[0]} liegt vor" if len(years) == 1
+            else f"Die Jahreswerte {_join_de([str(y) for y in years])} liegen vor")
+
+
+def stress_model_not_released_text(series_names, gaps=()) -> str:
+    """Grund je Szenario, das nur die nicht freigegebene Naeherung traegt (A1210-06)."""
+    annual = stress_model_annual_note(gaps)
     return (
         f"{STRESS_MODEL_NOT_RELEASED_TEXT}. Für {_join_de([str(n) for n in series_names])} gibt es für "
-        "diesen Stresszeitraum keinen veröffentlichten Jahreswert; die Modellreihe ist noch nicht freigegeben."
+        f"{stress_model_gap_text(gaps)} keinen veröffentlichten Wert" + (f"; {annual[0].lower()}{annual[1:]}" if annual else "")
+        + f". {STRESS_MODEL_APPROXIMATION_TEXT}."
     )
 
 
@@ -531,13 +578,20 @@ def stress_note(currency, catalog_currency, catalog, proxy_names, unavailable_la
             f"für {_join_de([str(n) for n in ref_series])} keine belegte Reihe in {ccy} vor; eine Reihe "
             "in anderer Währung wird nicht ersatzweise verwendet"
         )
-    # h357b: ``model_not_released``: (Szenario-Labels, Reihennamen).
-    unreleased_labels, unreleased_series = model_not_released or ((), ())
+    # h357b / A1210-06/07: ``model_not_released``: (Szenario-Labels, Reihennamen[, Luecken
+    # je Label]); die Zeilen stehen in der Tabelle, der Hinweis verweist darauf.
+    unreleased = tuple(model_not_released or ((), ()))
+    unreleased_labels, unreleased_series = unreleased[0], unreleased[1]
+    unreleased_gaps = unreleased[2] if len(unreleased) > 2 else {}
     if unreleased_labels:
+        gaps = "; ".join(f"{label}: {stress_model_gap_text(unreleased_gaps[label])}"
+                         for label in unreleased_labels if unreleased_gaps.get(label))
+        annual = stress_model_annual_note([g for label in unreleased_labels for g in unreleased_gaps.get(label) or ()])
         limits.append(
-            f"{STRESS_MODEL_NOT_RELEASED_TEXT}: {_join_de([str(x) for x in unreleased_labels])}. Für "
-            f"{_join_de([str(n) for n in unreleased_series])} gibt es für diese Stresszeiträume keinen "
-            "veröffentlichten Jahreswert; die Modellreihe ist noch nicht freigegeben"
+            f"{STRESS_MODEL_NOT_RELEASED_TEXT}: {_join_de([str(x) for x in unreleased_labels])} (siehe Tabelle). "
+            f"Für {_join_de([str(n) for n in unreleased_series])} gibt es keinen veröffentlichten Wert"
+            + (f" ({gaps})" if gaps else "") + (f". {annual}" if annual else "")
+            + f". {STRESS_MODEL_APPROXIMATION_TEXT}. {STRESS_MODEL_OPTIMIZER_TEXT}"
         )
     lines: list[str] = []
     for heading, items in zip(STRESS_NOTE_HEADINGS, (shown, basis, rates, limits)):

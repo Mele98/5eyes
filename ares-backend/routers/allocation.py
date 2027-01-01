@@ -23,6 +23,9 @@ from models.allocation import ReferencePackage, ReferencePackageDecision
 from models.profiling import RiskAssessment, current_investment_preference
 from models.review import MandateReportNotes
 from services import notes_versioning as _notes_versioning
+from schemas.allocation import (  # A1210-02: Antrag/Entscheid/Widerruf der Stress-Modellfreigabe
+    StressModelReleaseDecisionIn, StressModelReleaseProposal, StressModelReleaseRevocation,
+)
 from schemas.allocation import (
     TargetAllocationCreate, TargetAllocationResponse,
     AllocationPublicationOverviewResponse, AllocationPublicationResponse, AllocationPublishRequest,
@@ -167,7 +170,10 @@ from services.depot_check import (
     set_benchmark_fee,
 )
 from services.backtest_stress import StressFx, gated_stress_replays
-from services.backtest_stress import stress_bond_model_admin_view  # h357b (Codex C-H357-04)
+from services.backtest_stress import (  # h357b / A1210-02/05 (H-380): Freigabe als DB-Datensatz
+    decide_stress_model_release, gate_stored_solver_stress, propose_stress_model_release,
+    revoke_stress_model_release, stress_model_admin_view,
+)
 from services.backtest_ab import run_ab_backtest
 # H-292 BT-04: Parser beim Benchmark-Kontext (JSON- und PDF-Route teilen ihn).
 from services.backtest_strategy import (
@@ -340,7 +346,7 @@ def get_current_allocation(
         active_publication_state(db, mandate, deep=False), ta.id,
     )
     _attach_decision_envelope(db, mandate, ta)
-    return _withhold_solver_stress(ta, TargetAllocationResponse)
+    return _withhold_solver_stress(ta, TargetAllocationResponse, db)
 
 
 @router.get("/mandates/{mandate_id}/target-allocation/current/analysis-integrity")
@@ -395,7 +401,7 @@ def list_optimizer_runs(
     runs = db.query(OptimizerRun).filter(
         OptimizerRun.mandate_id == mandate_id,
     ).order_by(OptimizerRun.run_at.desc()).offset(offset).limit(limit).all()
-    return [_withhold_solver_stress(run, OptimizerRunResponse) for run in runs]
+    return [_withhold_solver_stress(run, OptimizerRunResponse, db) for run in runs]
 
 
 @router.get("/mandates/{mandate_id}/target-allocation/current/payload",
@@ -468,7 +474,7 @@ def get_current_allocation_payload(
         )
         # CMA-CURRENCY-GUARD-001 (zuletzt = zuoberst im Reasoning, blockierend).
         return _withhold_solver_stress(
-            attach_cma_currency_guard(db, mandate, payload), TargetAllocationGenerateResponse,
+            attach_cma_currency_guard(db, mandate, payload), TargetAllocationGenerateResponse, db,
         )
     except ValueError as exc:
         # Invalid legacy/raw position semantics and persisted-context integrity
@@ -664,7 +670,7 @@ def create_target_allocation(
     # CCX-P4: eine manuelle Allokation ist ein Entwurf; kundenwirksam wird sie
     # nur ueber denselben Publish-Gate (POST /allocation-publication).
     ta.publication_status = PUBLICATION_STATUS_DRAFT
-    return _withhold_solver_stress(ta, TargetAllocationResponse)
+    return _withhold_solver_stress(ta, TargetAllocationResponse, db)
 
 
 @router.get("/house-matrix/{score}", response_model=HouseMatrixResponse)
@@ -1244,7 +1250,7 @@ def generate_target_allocation_endpoint(
         invalidate_advisory_cache(mandate_id)
         # CCX-P4: eine neu generierte Allokation ist ein Entwurf (nie aktiv).
         result["target_allocation"].publication_status = PUBLICATION_STATUS_DRAFT
-        return _withhold_solver_stress(result, TargetAllocationGenerateResponse)
+        return _withhold_solver_stress(result, TargetAllocationGenerateResponse, db)
 
 
 # ---------------------------------------------------------------------------
@@ -1464,7 +1470,7 @@ def get_published_allocation(
         raise DomainError(ReasonCode.CCX_ALLOCATION_NOT_PUBLISHABLE,
                           "Die publizierte Soll-Allokation ist nicht mehr vorhanden.", http_status=409)
     ta.publication_status = state.status
-    return _withhold_solver_stress(ta, TargetAllocationResponse)
+    return _withhold_solver_stress(ta, TargetAllocationResponse, db)
 
 
 @router.post("/mandates/{mandate_id}/target-allocation/sensitivity",
@@ -1961,14 +1967,54 @@ def put_report_notes(
 
 @router.get("/admin/stress-model")
 def get_stress_model_status(
+    db: Session = Depends(get_db),
     current_user: User = Depends(require_installation_operator),
 ):
-    """h357b (Codex C-H357-04): nur lesende Sicht auf die Modellreihe
-    Obligationen Schweiz im Stress -- Freigabestand (Gremium, Datum, Version,
-    Hash), Kalibrierung mit MAE und Bias und die Modellwerte; solange keine
-    Freigabe gilt, mit dem Vermerk «nicht freigegeben». Keine Schreibaktion:
-    die Freigabe ist ein versionierter Eintrag (config/stress_model_releases.json)."""
-    return stress_bond_model_admin_view()
+    """h357b (Codex C-H357-04) / A1210-02: Sicht auf die Modellreihe
+    Obligationen Schweiz im Stress -- Freigabestand (Datensatz mit Gremium,
+    Datum, Version, Hash, zwei Benutzer-IDs), offene Antraege, Vorschlag,
+    Kalibrierung mit MAE, Bias und Rundungsunsicherheit der Referenz
+    (+-5 bp) und die Modellwerte; ohne gueltige Freigabe «nicht freigegeben»."""
+    return stress_model_admin_view(db)
+
+
+@router.post("/admin/stress-model/releases", status_code=201)
+def propose_stress_model_release_endpoint(
+    body: StressModelReleaseProposal,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_installation_operator),
+):
+    """A1210-02: Antrag auf Freigabe (gibt nie selbst frei)."""
+    row = propose_stress_model_release(db, current_user, committee=body.committee, decided_on=body.decided_on,
+                                       decision_reference=body.decision_reference, terms=body.terms)
+    db.commit()
+    return {"id": row.id, "status": row.status}
+
+
+@router.post("/admin/stress-model/releases/{release_id}/decision")
+def decide_stress_model_release_endpoint(
+    release_id: str,
+    body: StressModelReleaseDecisionIn,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_installation_operator),
+):
+    """A1210-02: Freigabe oder Ablehnung durch eine zweite Person (Benutzer-ID)."""
+    row = decide_stress_model_release(db, current_user, release_id, approve=body.approve)
+    db.commit()
+    return {"id": row.id, "status": row.status}
+
+
+@router.post("/admin/stress-model/releases/{release_id}/revocation")
+def revoke_stress_model_release_endpoint(
+    release_id: str,
+    body: StressModelReleaseRevocation,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_installation_operator),
+):
+    """A1210-02: Widerruf einer Freigabe (wirkt ab der naechsten Rechnung)."""
+    row = revoke_stress_model_release(db, current_user, release_id, reason=body.reason)
+    db.commit()
+    return {"id": row.id, "status": row.status}
 
 
 @router.get("/mandates/{mandate_id}/backtest/stress-replays")
@@ -2800,10 +2846,47 @@ def _without_solver_stress_json(raw):
     return raw if cleaned == parsed else json.dumps(cleaned, ensure_ascii=False)
 
 
-def _withhold_solver_stress(obj, model):
-    """Antwort (ORM-Zeile oder Payload) ohne Solver-Stress, solange gesperrt."""
-    if obj is None or backtest_customer_release():
+def _gate_solver_stress_model(obj, model, db):
+    """A1210-05 (H-380): gespeicherte Solver-Stresswerte mit Modellwerten nur
+    mit heute gueltiger Freigabe genau dieser Fassung (Gate und Widerruf beim
+    Lesen); sonst «nicht berechnet» und ohne Begruendungszeile. Der
+    Freigabestand wird nur gelesen, wenn ein Eintrag Modellwerte traegt."""
+    if obj is None:
         return obj
+    if model is TargetAllocationGenerateResponse:
+        inner = obj.get("target_allocation")
+        if inner is not None and not isinstance(inner, dict):
+            inner = _gate_solver_stress_model(inner, TargetAllocationResponse, db)
+        gated = gate_stored_solver_stress(db, obj.get("stress_evaluations"), list(obj.get("reasoning") or []))
+        if gated is None:
+            return {**obj, "target_allocation": inner} if inner is not obj.get("target_allocation") else obj
+        return {**obj, "stress_evaluations": gated[0], "reasoning": gated[1], "target_allocation": inner}
+    resp = model.model_validate(obj)
+    try:
+        parsed = json.loads(resp.stress_evaluations_json) if resp.stress_evaluations_json else None
+    except (TypeError, ValueError):
+        return resp
+    field = "optimizer_reasoning_json" if model is TargetAllocationResponse else "reasoning_json"
+    try:
+        lines = json.loads(getattr(resp, field)) if getattr(resp, field) else None
+    except (TypeError, ValueError):
+        lines = None
+    gated = gate_stored_solver_stress(db, parsed, lines)
+    if gated is None:
+        return resp
+    update = {"stress_evaluations_json": json.dumps(gated[0], ensure_ascii=False, sort_keys=True)}
+    if isinstance(gated[1], list):
+        update[field] = json.dumps(gated[1], ensure_ascii=False)
+    return resp.model_copy(update=update)
+
+
+def _withhold_solver_stress(obj, model, db=None):
+    """Antwort (ORM-Zeile oder Payload) ohne Solver-Stress, solange gesperrt;
+    A1210-05: mit Kundenfreigabe zusaetzlich das Modell-Gate beim Lesen."""
+    if obj is None:
+        return obj
+    if backtest_customer_release():
+        return _gate_solver_stress_model(obj, model, db)
     if model is TargetAllocationGenerateResponse:
         return {
             **obj, "stress_evaluations": None,

@@ -27,28 +27,34 @@ Fail-closed:
   die Reihe eine Grenze, rechnet Ares nicht mit ihr (``STRESS_BOND_MODEL_ERROR``).
 * Eine Stuetzstelle ohne Beobachtung innerhalb ``max_staleness_days`` macht
   das Paket ungueltig.
-* Freigabe (h357b): die Kalibrierungsgrenzen sind Entwicklungsdiagnostik,
-  keine unabhaengige Validierung. Modellwerte erreichen den Kundenkanal nur mit
-  einem gueltigen Eintrag in ``config/stress_model_releases.json`` (Gremium,
-  Datum, Version, Hash, zwei Personen), geprueft bei jedem Lesen
-  (``stress_bond_model_release``). Sonst «nicht berechnet: Modell nicht
-  freigegeben».
+* Freigabe (h357b, A1210-01..03): die Kalibrierungsgrenzen sind
+  Entwicklungsdiagnostik, keine unabhaengige Validierung. Modellwerte
+  erreichen den Kundenkanal nur mit einem gueltigen Freigabe-DATENSATZ
+  (``stress_model_release_decisions``, services/stress_model_release.py):
+  Antrag und Freigabe durch zwei Benutzer (IDs, Rolle aus der DB, CHECK +
+  Trigger), Pruefwert HMAC mit dem Installationsschluessel, strukturiert
+  fixierte Punkte (``RELEASE_TERMS_SCHEMA``), die Ares mit genau diesen Werten
+  nachrechnet -- inklusive eines Pruefzeitraums mit unbenutzten Daten. Geprueft
+  bei jedem Lesen. Sonst «nicht berechnet: Modell nicht freigegeben».
 """
 from __future__ import annotations
 
 import hashlib
 import re
 import json
-from datetime import date
+from datetime import date, datetime
 from fractions import Fraction
 from pathlib import Path
 from typing import Any, Mapping, Optional
+from zoneinfo import ZoneInfo
 
 from services.market_data.symbol_catalog import (
     PROVIDER_REFERENCE,
+    ReferencePackageInvalid,
     REFERENCE_PACKAGE_SHA256,
     REFERENCE_PACKAGE_VERSION,
     SUB_ASSET_CATALOG,
+    load_reference_package,
     reference_annual_return_bps,
 )
 
@@ -61,6 +67,22 @@ STRESS_BOND_MODEL_SHA256 = "8b2a0f4912e65ddbdb643d5f920953bd92278e641e3f395549d8
 
 class StressBondModelInvalid(ValueError):
     """Modellpaket fehlt, weicht vom Hash-Pin ab oder ist unvollständig."""
+
+
+def _reject_duplicate_keys(pairs):
+    """A1210-04: ``object_pairs_hook`` -- ein doppelter Schluessel ist ein
+    Fehler (sonst gewaenne still der letzte, die Review saehe den ersten)."""
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise ValueError(f"doppelter Schlüssel {key!r}")
+        out[key] = value
+    return out
+
+
+def strict_json_loads(text: str) -> Any:
+    """JSON ohne doppelte Schluessel (A1210-04)."""
+    return json.loads(text, object_pairs_hook=_reject_duplicate_keys)
 
 
 def _package_path() -> Path:
@@ -94,7 +116,7 @@ def load_stress_bond_model(path: Optional[Path] = None, *, expected_sha256: Opti
     if pin is not None and hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest() != pin:
         raise StressBondModelInvalid("Modellpaket weicht vom Hash-Pin ab")
     try:
-        data = json.loads(raw.decode("utf-8"))
+        data = strict_json_loads(raw.decode("utf-8"))
     except ValueError as exc:
         raise StressBondModelInvalid(f"Modellpaket kein gültiges JSON: {exc}") from exc
     if not isinstance(data, dict) or data.get("schema_version") != STRESS_BOND_MODEL_SCHEMA_VERSION:
@@ -270,6 +292,9 @@ def _evaluate(path: Optional[Path] = None, *, index_bps=published_index_bps) -> 
         "calibration": table,
         "verdict": verdict,
         "mean_deviation_bps": verdict["bias_bps"],
+        # A1210-03: das geladene Paket (Pruefung der fixierten Punkte und des
+        # Pruefzeitraums gegen genau diese Fassung).
+        "package_data": data,
     }, None
 
 
@@ -277,161 +302,221 @@ STRESS_BOND_MODEL, STRESS_BOND_MODEL_ERROR = _evaluate()
 
 
 # ---------------------------------------------------------------------------
-# h357b (Codex C-H357-04): Freigabe der Modellreihe fuer den Kundenkanal.
+# h357b / A1210-01..04 (Pruefer H-380): Freigabe der Modellreihe fuer den
+# Kundenkanal -- reine Regeln (ohne DB). Der Datensatz liegt in der DB
+# (services/stress_model_release.py, Tabelle ``stress_model_release_decisions``):
+# Antrag und Freigabe durch zwei Benutzer-IDs (CHECK + Trigger, wie die
+# Gebuehrenvereinbarung #1197), Pruefwert HMAC mit Installationsschluessel.
+# Die Datei ``config/stress_model_releases.json`` ist nur noch der VORSCHLAG
+# (Modellfassung und vorgeschlagene Punkte); sie gibt nie frei.
 #
-# Minimaler Mechanismus: ein versioniertes Freigabeverzeichnis im Produkt
-# (``config/stress_model_releases.json``, Review im Pull Request), geprueft bei
-# JEDEM Lesen. Ein Eintrag gilt nur, wenn er genau diese Paketversion und
-# diesen Paket-Hash bindet, Gremium, Entscheiddatum und Protokollreferenz
-# traegt, die vom Gremium fixierten Punkte (``RELEASE_FIXED_TERMS``) nennt und
-# von zwei verschiedenen Personen stammt (Antrag, Freigabe). ``record_sha256``
-# bindet den Eintrag. Ein ungueltiger Eintrag macht das ganze Verzeichnis
-# ungueltig (fail-closed, nie still weggefiltert). Die Freigabe selbst ist
-# eine Owner-Aufgabe; Ares legt nie selbst einen Eintrag an.
+# A1210-03: die acht Punkte sind strukturiert. Ares prueft mit genau den
+# freigegebenen Werten; weichen sie vom Paket ab, gibt es keine Freigabe. Der
+# Pruefzeitraum (``validation_period``) muss disjunkt zu den
+# Kalibrierungsjahren sein und wird out-of-sample mit der freigegebenen
+# Toleranz gerechnet -- fehlen dort Modellfenster oder Indexwerte, gibt es
+# keine Freigabe (ehrlich: erst mit geliefertem Pruefzeitraum).
 # ---------------------------------------------------------------------------
+STRESS_MODEL_PACKAGE = "stress-model-bonds-chf"
 STRESS_MODEL_RELEASES_FILE = "stress_model_releases.json"
-STRESS_MODEL_RELEASES_SCHEMA_VERSION = 1
-RELEASE_RECORD_DOMAIN = b"Ares\x00ares/stress-model-release/1\x00"
+STRESS_MODEL_PROPOSAL_SCHEMA_VERSION = 2
+RELEASE_STATUS_PENDING = "pending_approval"
 RELEASE_STATUS_RELEASED = "released"
+RELEASE_STATUS_REJECTED = "rejected"
 RELEASE_STATUS_REVOKED = "revoked"
+RELEASE_STATUSES = (RELEASE_STATUS_PENDING, RELEASE_STATUS_RELEASED, RELEASE_STATUS_REJECTED, RELEASE_STATUS_REVOKED)
 RELEASE_FIXED_TERMS = (
     "model", "universe", "tolerance", "validation_period", "stress_windows",
     "comparison_frequency", "coverage_rule", "abort_criteria",
 )
-RELEASE_RECORD_FIELDS = frozenset({
-    "package", "model_version", "model_sha256", "status", "committee", "decided_on",
-    "decision_reference", "fixed_terms", "proposed_by", "approved_by", "record_sha256",
-})
+RELEASE_TERMS_FIELDS = frozenset((*RELEASE_FIXED_TERMS, "calibration_years"))
+RELEASE_COMPARISON_FREQUENCY = "calendar_year"
+RELEASE_ABORT_ACTION = "withhold"
+RELEASE_ABORT_CRITERIA = ("year_limit_breach", "mae_limit_breach", "missing_data", "package_change")
+# A1210-10: Rundung der veroeffentlichten Jahresrendite (eine Nachkommastelle).
+REFERENCE_ROUNDING_BPS = 5
 _DECISION_REFERENCE = re.compile(r"^(ic-protokoll|dokument):[A-Za-z0-9._-]+$")
-_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_ISO_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_ZURICH = ZoneInfo("Europe/Zurich")
 
 
 class StressModelReleaseInvalid(ValueError):
-    """Freigabeverzeichnis nicht lesbar oder ein Eintrag ungültig."""
+    """Freigabedatensatz oder Vorschlag ungueltig (fail-closed)."""
+
+
+def current_stress_bond_model() -> Optional[dict]:
+    """Die (gueltige) Modellreihe dieses Builds -- zur Laufzeit gelesen."""
+    return STRESS_BOND_MODEL
+
+
+def zurich_today() -> date:
+    """Kalendertag in Zuerich (A1210-01; nie UTC-``[:10]``)."""
+    return datetime.now(_ZURICH).date()
+
+
+def _strict_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _gapless_years(value: Any) -> bool:
+    return (isinstance(value, list) and bool(value) and all(_strict_int(y) for y in value)
+            and value == list(range(value[0], value[0] + len(value))))
+
+
+def _reference_package_day() -> Optional[date]:
+    """A1210-01: Datum des Referenzpakets = juengster Abruf einer Jahreszeile."""
+    try:
+        data = load_reference_package()
+    except ReferencePackageInvalid:
+        return None
+    days = [date.fromisoformat(str(row["retrieved"])) for row in data["years"].values()]
+    return max(days) if days else None
+
+
+REFERENCE_PACKAGE_DAY = _reference_package_day()
+
+
+def _stress_windows(data: Mapping) -> list[list[str]]:
+    """Fenster des Pakets ausser den Kalibrierungs-Kalenderjahren (sortiert)."""
+    calendar = {(f"{y - 1}-12-31", f"{y}-12-31") for y in data["calibration"]["years"]}
+    return sorted([w["start"], w["end"]] for w in data["windows"] if (w["start"], w["end"]) not in calendar)
+
+
+def package_release_terms(data: Mapping, sha256: str, validation_years: list[int]) -> dict:
+    """Die acht Punkte, wie sie das Paket festlegt (Vorschlag); nur der
+    Pruefzeitraum ist eine Eingabe des Gremiums."""
+    cal = data["calibration"]
+    return {
+        "model": {"package": STRESS_MODEL_PACKAGE, "version": str(data["version"]), "sha256": sha256},
+        "universe": {"series_key": str(data["series_key"]), "currency": str(data.get("currency") or "CHF"),
+                     "categories": sorted(data["categories"])},
+        "tolerance": {"year_limit_bps": int(cal["max_abs_deviation_bps"]),
+                      "mae_limit_bps": int(cal["max_mean_abs_deviation_bps"])},
+        "calibration_years": list(cal["years"]),
+        "validation_period": {"years": list(validation_years)},
+        "stress_windows": _stress_windows(data),
+        "comparison_frequency": RELEASE_COMPARISON_FREQUENCY,
+        "coverage_rule": {"every_year_required": True,
+                          "max_staleness_days": int(data["method"]["max_staleness_days"])},
+        "abort_criteria": {k: RELEASE_ABORT_ACTION for k in RELEASE_ABORT_CRITERIA},
+    }
+
+
+def check_release_terms(terms: Any, data: Mapping, sha256: str) -> None:
+    """A1210-03: strukturierte Punkte pruefen -- Form, Typen und Gleichheit
+    mit dem Paket (Toleranz, Universum, Kalibrierung, Stressfenster,
+    Abdeckung). ``StressModelReleaseInvalid`` mit Grund."""
+    if not isinstance(terms, Mapping) or set(terms) != RELEASE_TERMS_FIELDS:
+        raise StressModelReleaseInvalid("Fixierte Punkte: Felder fehlen oder unbekannt")
+    vp = terms["validation_period"]
+    if not isinstance(vp, Mapping) or set(vp) != {"years"} or not _gapless_years(vp["years"]):
+        raise StressModelReleaseInvalid("Prüfzeitraum: lückenlose Jahresliste verlangt")
+    tol = terms["tolerance"]
+    if (not isinstance(tol, Mapping) or set(tol) != {"year_limit_bps", "mae_limit_bps"}
+            or not all(_strict_int(tol[k]) and tol[k] >= 0 for k in tol)):
+        raise StressModelReleaseInvalid("Toleranz: year_limit_bps und mae_limit_bps als ganze Zahlen verlangt")
+    if set(vp["years"]) & set(data["calibration"]["years"]):
+        raise StressModelReleaseInvalid("Prüfzeitraum überschneidet die Kalibrierungsjahre (keine unbenutzten Daten)")
+    expected = package_release_terms(data, sha256, vp["years"])
+    for field in sorted(RELEASE_TERMS_FIELDS):
+        if terms[field] != expected[field] or _typed(terms[field]) != _typed(expected[field]):
+            raise StressModelReleaseInvalid(f"Fixierter Punkt {field} weicht vom Modellpaket ab")
+
+
+def _typed(value: Any) -> Any:
+    """Typ-Spur (bool != int), damit True nicht als 1 durchgeht."""
+    if isinstance(value, Mapping):
+        return {k: _typed(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_typed(v) for v in value]
+    return type(value).__name__
+
+
+def check_decided_on(value: Any, data: Mapping, *, today: Optional[date] = None) -> date:
+    """A1210-01: Entscheiddatum streng ``JJJJ-MM-TT``, nicht nach heute
+    (Zuerich), nicht vor dem Abruf der Modelldaten und nicht vor dem Datum des
+    Referenzpakets."""
+    if not isinstance(value, str) or not _ISO_DAY.match(value):
+        raise StressModelReleaseInvalid("Entscheiddatum: Format JJJJ-MM-TT verlangt")
+    try:
+        day = date.fromisoformat(value)
+    except ValueError as exc:
+        raise StressModelReleaseInvalid("Entscheiddatum ungültig") from exc
+    if day > (today or zurich_today()):
+        raise StressModelReleaseInvalid("Entscheiddatum liegt in der Zukunft")
+    retrieved = date.fromisoformat(str(data["source"]["retrieved"]))
+    if day < retrieved:
+        raise StressModelReleaseInvalid("Entscheiddatum liegt vor dem Abruf der Modelldaten")
+    if REFERENCE_PACKAGE_DAY is None or day < REFERENCE_PACKAGE_DAY:
+        raise StressModelReleaseInvalid("Entscheiddatum liegt vor dem Datum des Referenzpakets")
+    return day
+
+
+def check_decision_reference(value: Any) -> str:
+    if not isinstance(value, str) or not _DECISION_REFERENCE.match(value):
+        raise StressModelReleaseInvalid("Protokollreferenz ungültig (ic-protokoll:… oder dokument:…)")
+    return value
+
+
+def validation_verdict(data: Mapping, terms: Mapping, index_bps=published_index_bps) -> dict:
+    """A1210-03: Out-of-sample-Urteil im Pruefzeitraum mit der freigegebenen
+    Toleranz. Fehlt ein Modellfenster oder ein Indexwert -> ``passes`` False
+    mit Grund (``missing``), nie ein Urteil aus einem Teil der Jahre."""
+    years = list(terms["validation_period"]["years"])
+    try:
+        exact = model_window_returns_exact(data)
+    except StressBondModelInvalid as exc:
+        return {"years": years, "passes": False, "missing": [], "reason": str(exc)}
+    missing = [y for y in years if (f"{y - 1}-12-31", f"{y}-12-31") not in exact or index_bps(y) is None]
+    if missing:
+        return {"years": years, "passes": False, "missing": missing,
+                "reason": "Prüfzeitraum ohne Daten: " + ", ".join(str(y) for y in missing)
+                          + " (Modellfenster oder veröffentlichter Indexwert fehlt)"}
+    tol = terms["tolerance"]
+    table = calibration_table(exact, years, index_bps)
+    verdict = calibration_verdict(table, tol["year_limit_bps"], tol["mae_limit_bps"])
+    passes = verdict["passes_year_limit"] and verdict["passes_mae_limit"]
+    return {"years": years, "passes": passes, "missing": [], "table": table, "verdict": verdict,
+            "reason": None if passes else "Modellreihe verfehlt die Toleranz im Prüfzeitraum"}
 
 
 def _releases_path() -> Path:
     return Path(__file__).resolve().parents[2] / "config" / STRESS_MODEL_RELEASES_FILE
 
 
-def release_record_sha256(record: Mapping) -> str:
-    """Pruefwert eines Eintrags (kanonisch, ohne ``record_sha256``)."""
-    body = {k: v for k, v in record.items() if k != "record_sha256"}
-    canonical = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-    return hashlib.sha256(RELEASE_RECORD_DOMAIN + canonical.encode("utf-8")).hexdigest()
-
-
-def _text(value: Any) -> str:
-    return " ".join(value.split()) if isinstance(value, str) else ""
-
-
-def _person(value: Any, field: str, idx: int) -> str:
-    if not isinstance(value, Mapping) or set(value) != {"name", "role"}:
-        raise StressModelReleaseInvalid(f"Freigabe {idx}: {field} braucht genau name und role")
-    name, role = _text(value.get("name")), _text(value.get("role"))
-    if not name or not role:
-        raise StressModelReleaseInvalid(f"Freigabe {idx}: {field} ohne Name oder Rolle")
-    return name.casefold()
-
-
-def _check_record(record: Any, idx: int) -> None:
-    if not isinstance(record, Mapping) or set(record) != RELEASE_RECORD_FIELDS:
-        raise StressModelReleaseInvalid(f"Freigabe {idx}: Felder fehlen oder unbekannt")
-    if record["package"] != "stress-model-bonds-chf" or not _text(record["model_version"]):
-        raise StressModelReleaseInvalid(f"Freigabe {idx}: Paket oder Version ungültig")
-    if not isinstance(record["model_sha256"], str) or not _SHA256.match(record["model_sha256"]):
-        raise StressModelReleaseInvalid(f"Freigabe {idx}: Paket-Hash ungültig")
-    if record["status"] not in (RELEASE_STATUS_RELEASED, RELEASE_STATUS_REVOKED):
-        raise StressModelReleaseInvalid(f"Freigabe {idx}: Status ungültig")
-    if not _text(record["committee"]):
-        raise StressModelReleaseInvalid(f"Freigabe {idx}: Gremium fehlt")
-    try:
-        date.fromisoformat(str(record["decided_on"]))
-    except ValueError as exc:
-        raise StressModelReleaseInvalid(f"Freigabe {idx}: Entscheiddatum ungültig") from exc
-    if not isinstance(record["decision_reference"], str) or not _DECISION_REFERENCE.match(record["decision_reference"]):
-        raise StressModelReleaseInvalid(f"Freigabe {idx}: Protokollreferenz ungültig")
-    terms = record["fixed_terms"]
-    if not isinstance(terms, Mapping) or set(terms) != set(RELEASE_FIXED_TERMS) or not all(
-            _text(terms[t]) for t in RELEASE_FIXED_TERMS):
-        raise StressModelReleaseInvalid(f"Freigabe {idx}: fixierte Punkte unvollständig")
-    if _person(record["proposed_by"], "proposed_by", idx) == _person(record["approved_by"], "approved_by", idx):
-        raise StressModelReleaseInvalid(f"Freigabe {idx}: Antrag und Freigabe von derselben Person")
-    if record["record_sha256"] != release_record_sha256(record):
-        raise StressModelReleaseInvalid(f"Freigabe {idx}: Prüfwert passt nicht zum Eintrag")
-
-
-def load_release_ledger(path: Optional[Path] = None) -> list[dict]:
-    """Alle Eintraege; ``StressModelReleaseInvalid`` bei jedem Fehler."""
+def load_release_proposal(path: Optional[Path] = None) -> dict:
+    """Vorschlagsdatei (nur Modellfassung und Vorschlag, nie eine Freigabe);
+    streng gelesen (doppelte Schluessel = Fehler)."""
     target = Path(path) if path is not None else _releases_path()
     try:
-        data = json.loads(target.read_bytes().decode("utf-8"))
+        data = strict_json_loads(target.read_bytes().decode("utf-8"))
     except (OSError, ValueError) as exc:
-        raise StressModelReleaseInvalid(f"Freigabeverzeichnis nicht ladbar: {exc}") from exc
-    if (not isinstance(data, dict) or data.get("schema_version") != STRESS_MODEL_RELEASES_SCHEMA_VERSION
-            or data.get("ledger") != "stress-model-releases" or not isinstance(data.get("releases"), list)):
-        raise StressModelReleaseInvalid("Freigabeverzeichnis: Schema fehlt oder unbekannt")
-    for idx, record in enumerate(data["releases"]):
-        _check_record(record, idx)
-    return [dict(r) for r in data["releases"]]
+        raise StressModelReleaseInvalid(f"Vorschlagsdatei nicht ladbar: {exc}") from exc
+    if (not isinstance(data, dict) or data.get("schema_version") != STRESS_MODEL_PROPOSAL_SCHEMA_VERSION
+            or data.get("ledger") != "stress-model-release-proposal"
+            or set(data) != {"schema_version", "ledger", "note", "package", "model_version", "model_sha256",
+                             "validation_years"}):
+        raise StressModelReleaseInvalid("Vorschlagsdatei: Schema fehlt oder unbekannt")
+    if not _gapless_years(data["validation_years"]):
+        raise StressModelReleaseInvalid("Vorschlagsdatei: Prüfzeitraum ungültig")
+    return data
 
 
-def stress_bond_model_release(model: Optional[Mapping] = None, path: Optional[Path] = None) -> dict:
-    """Freigabestand der (gueltigen) Modellreihe, bei jedem Aufruf neu gelesen.
-
-    ``released`` nur mit einem gueltigen Eintrag ``status=released`` fuer genau
-    Version und Hash des Pakets und ohne Widerruf (``status=revoked``) dafuer."""
-    model = STRESS_BOND_MODEL if model is None else model
-    out = {"released": False, "release": None,
-           "model_version": (model or {}).get("version"), "model_sha256": (model or {}).get("sha256")}
-    if not model:
-        return {**out, "status": "model_invalid", "reason": STRESS_BOND_MODEL_ERROR or "Modellreihe ungültig"}
-    try:
-        records = load_release_ledger(path)
-    except StressModelReleaseInvalid as exc:
-        return {**out, "status": "ledger_invalid", "reason": str(exc)}
-    match = [r for r in records if r["model_version"] == model["version"] and r["model_sha256"] == model["sha256"]]
-    if any(r["status"] == RELEASE_STATUS_REVOKED for r in match):
-        return {**out, "status": "revoked", "reason": "Freigabe widerrufen"}
-    released = [r for r in match if r["status"] == RELEASE_STATUS_RELEASED]
-    if not released:
-        return {**out, "status": "not_released", "reason": "kein Freigabeeintrag für Version und Hash des Pakets"}
-    return {**out, "released": True, "status": "released", "reason": None, "release": released[-1]}
+def reference_rounding_interval(deviation_exact_bps: Fraction) -> tuple[Fraction, Fraction]:
+    """A1210-10: die Referenz ist auf 0.1 % gerundet (+-5 bp) -- die wahre
+    Abweichung liegt in [d - 5, d + 5] bp."""
+    d = Fraction(deviation_exact_bps)
+    return d - REFERENCE_ROUNDING_BPS, d + REFERENCE_ROUNDING_BPS
 
 
-def released_stress_bond_model(path: Optional[Path] = None) -> Optional[dict]:
-    """Die Modellreihe fuer den Kundenkanal: nur mit gueltiger Freigabe, sonst ``None``."""
-    return STRESS_BOND_MODEL if stress_bond_model_release(path=path)["released"] else None
-
-
-def _bp_text(value: Fraction) -> str:
-    return f"{float(value):.2f}"
-
-
-def stress_bond_model_admin_view(path: Optional[Path] = None) -> dict:
-    """Nur lesende Sicht fuer die Administration (Diagnose): Freigabestand,
-    Kalibrierung mit Bias und MAE und die Modellwerte je Fenster -- immer mit
-    dem Vermerk «nicht freigegeben», solange keine Freigabe gilt."""
-    release = stress_bond_model_release(path=path)
-    model = STRESS_BOND_MODEL
-    view = {
-        "series_key": model["series_key"] if model else None,
-        "model_version": release["model_version"], "model_sha256": release["model_sha256"],
-        "released": release["released"], "status": release["status"], "reason": release["reason"],
-        "release": release["release"],
-        "label": "freigegeben" if release["released"] else "nicht freigegeben",
-        "model_error": STRESS_BOND_MODEL_ERROR,
-    }
-    if model:
-        v = model["verdict"]
-        view["calibration"] = {
-            "years": v["years"], "year_limit_bps": v["year_limit_bps"], "mae_limit_bps": v["mae_limit_bps"],
-            "max_abs_deviation_bps": _bp_text(v["max_abs_deviation_bps"]),
-            "max_abs_deviation_year": v["max_abs_deviation_year"],
-            "mean_abs_deviation_bps": _bp_text(v["mean_abs_deviation_bps"]),
-            "bias_bps": _bp_text(v["bias_bps"]),
-            "rows": [{"year": r["year"], "model_bps": r["model_bps"], "index_bps": r["index_bps"],
-                      "deviation_bps": _bp_text(r["deviation_exact_bps"])} for r in model["calibration"]],
-        }
-        view["windows"] = [{"start": s, "end": e, "model_bps": bps} for (s, e), bps in sorted(model["windows"].items())]
-    return view
+def rounding_band(verdict: Mapping, table: list[dict]) -> dict:
+    """A1210-10: Maximum und MAE als Intervall unter der Rundung der Referenz.
+    Untergrenze je Jahr max(0, |d| - 5), Obergrenze |d| + 5 (exakt)."""
+    lo = [max(Fraction(0), abs(Fraction(r["deviation_exact_bps"])) - REFERENCE_ROUNDING_BPS) for r in table]
+    hi = [abs(Fraction(r["deviation_exact_bps"])) + REFERENCE_ROUNDING_BPS for r in table]
+    n = len(table)
+    return {"rounding_bps": REFERENCE_ROUNDING_BPS,
+            "max_abs_deviation_bps": (max(lo), max(hi)),
+            "mean_abs_deviation_bps": (sum(lo, Fraction(0)) / n, sum(hi, Fraction(0)) / n),
+            "passes_year_limit_worst_case": max(hi) <= verdict["year_limit_bps"],
+            "passes_mae_limit_worst_case": sum(hi, Fraction(0)) <= n * verdict["mae_limit_bps"]}

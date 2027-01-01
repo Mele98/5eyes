@@ -1,7 +1,7 @@
 import math
 
 from pydantic_core import PydanticCustomError
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr, field_validator, model_validator
 from datetime import date
 from typing import Literal, Optional
 from core.chf_amount import normalize_chf_amount_text
@@ -2517,3 +2517,25 @@ class ReferencePackageApproveResult(BaseModel):
 class ReferencePackageRevokeResult(BaseModel):
     package: ReferencePackageOut
     unbound_policy_ids: list[str]
+
+
+# A1210-02 (H-380): Freigabe der Stress-Modellreihe als DB-Datensatz.
+class StressModelReleaseProposal(BaseModel):
+    """A1210-02/03: Antrag -- strukturierte Punkte wie ``GET /admin/stress-model``
+    unter ``proposal.terms``; Ares prueft sie gegen das Paket."""
+
+    model_config = ConfigDict(extra="forbid")
+    committee: StrictStr
+    decided_on: StrictStr
+    decision_reference: StrictStr
+    terms: dict
+
+
+class StressModelReleaseDecisionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    approve: StrictBool
+
+
+class StressModelReleaseRevocation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: StrictStr

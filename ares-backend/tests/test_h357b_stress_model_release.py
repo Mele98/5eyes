@@ -13,9 +13,9 @@ Fix:
    ausgewiesen. Gegenproben 50/51, fehlendes Jahr, einseitig, gegenlaeufig
    (alternierend +-100 bp ist rot).
 2. Kunden-Gate: Phasen, die nur die Modellreihe traegt, sind im Kundenkanal
-   «Nicht berechnet: Modell nicht freigegeben», bis ein gueltiger Eintrag im
-   Freigabeverzeichnis Gremium, Datum, Version und Hash bindet (zwei Personen).
-   Geprueft bei jedem Lesen. Diagnose nur in der Administration.
+   «Nicht berechnet: Modell nicht freigegeben», bis ein gueltiger Freigabe-
+   Datensatz gilt (A1210-02: DB, zwei Benutzer-IDs, HMAC; Einzelpruefungen in
+   tests/test_h357c_a1210_review.py). Geprueft bei jedem Lesen.
 
 Datum eingefroren auf 2027-01-02 (keine Wanduhr). Orakel mit Fraction aus den
 gespeicherten Renditen, unabhaengig vom Produktcode.
@@ -35,8 +35,6 @@ from tests.stress_fx_helpers import (
     CHF_BOND_UNBACKED_SCENARIOS,
     IDENTITY_FX,
     install_stress_model_release,
-    stress_model_release_record,
-    write_stress_model_ledger,
 )
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -251,11 +249,13 @@ def test_duplicate_window_is_rejected(tmp_path):
 # 2. Kunden-Gate
 # ---------------------------------------------------------------------------
 
-def test_shipped_ledger_has_no_release():
+def test_shipped_proposal_is_never_a_release():
+    """A1210-02: die Datei ist nur der Vorschlag (Fassung, Pruefzeitraum)."""
     data = json.loads(LEDGER.read_text(encoding="utf-8"))
-    assert data["schema_version"] == 1 and data["releases"] == []
-    from services.market_data.stress_bond_model import stress_bond_model_release
-    status = stress_bond_model_release()
+    assert data["schema_version"] == 2 and data["ledger"] == "stress-model-release-proposal"
+    assert "releases" not in data and data["validation_years"] == [2025]
+    from services.stress_model_release import stress_model_release_status
+    status = stress_model_release_status(None)
     assert status["released"] is False and status["status"] == "not_released"
 
 
@@ -277,7 +277,8 @@ def test_without_release_the_model_phases_are_not_computed_in_the_customer_chann
         if u["id"] in CHF_BOND_MODEL_UNRELEASED_SCENARIOS:
             assert u["message"].startswith("Nicht berechnet: Modell nicht freigegeben. ")
     note = bundle["currency_note"]
-    assert "• Nicht berechnet: Modell nicht freigegeben: Globale Finanzkrise 2008 und Covid-Crash 2020." in note
+    assert "• Nicht berechnet: Modell nicht freigegeben: Globale Finanzkrise 2008 und Covid-Crash 2020 " \
+           "(siehe Tabelle)." in note
     # keine Modellzahl, kein Modellhinweis und keine Modellquelle im Kundenkanal
     text = json.dumps(bundle, ensure_ascii=False)
     assert "Modellreihe snb-" not in text and "Quelle: SNB" not in text
@@ -290,8 +291,8 @@ def _scenario_bonds(bundle_or_catalog_scenarios, sid):
 
 def test_with_a_valid_release_the_model_phases_are_computed(monkeypatch, tmp_path):
     from services.backtest_stress import compute_stress_bundle, reference_stress_catalog
-    install_stress_model_release(monkeypatch, tmp_path)
-    sc = reference_stress_catalog("CHF", W)["scenarios"]
+    rel = install_stress_model_release(monkeypatch, tmp_path)
+    sc = reference_stress_catalog("CHF", W, release=rel["status"])["scenarios"]
     exact = {(w["start"], w["end"]): _round(_oracle_exact(w) * 10000) for w in _pkg()["windows"]}
     assert _scenario_bonds(sc, "global_financial_crisis_2008") == [
         exact[("2007-12-31", "2008-12-31")], exact[("2008-12-31", "2009-12-31")]] == [377, 918]
@@ -302,76 +303,26 @@ def test_with_a_valid_release_the_model_phases_are_computed(monkeypatch, tmp_pat
     assert sorted(s["id"] for s in bundle["scenarios"]) == [
         "bonds_crash_2022", "covid_2020", "global_financial_crisis_2008"]
     assert "Modell nicht freigegeben" not in bundle["currency_note"]
+    # ohne den Freigabestand (release=None) bleibt es beim «nicht berechnet»
+    assert reference_stress_catalog("CHF", W)["scenarios"]["covid_2020"] is None
 
 
 def test_release_is_read_on_every_call(monkeypatch, tmp_path):
-    """Pruefung beim Lesen: Freigabe wirkt ohne Neustart, Entfernen sperrt wieder."""
-    from services.backtest_stress import reference_stress_catalog
-    ledger = install_stress_model_release(monkeypatch, tmp_path, releases=[])
-    assert reference_stress_catalog("CHF", W)["scenarios"]["covid_2020"] is None
-    write_stress_model_ledger(ledger, [stress_model_release_record()])
-    assert reference_stress_catalog("CHF", W)["scenarios"]["covid_2020"] is not None
-    write_stress_model_ledger(ledger, [stress_model_release_record(),
-                                       stress_model_release_record(status="revoked")])
-    assert reference_stress_catalog("CHF", W)["scenarios"]["covid_2020"] is None
+    """Pruefung beim Lesen: ein Widerruf sperrt ohne Neustart."""
+    from models.users import User
+    from services.stress_model_release import revoke_stress_model_release, stress_model_release_status
+    rel = install_stress_model_release(monkeypatch, tmp_path)
+    db = rel["db"]
+    assert stress_model_release_status(db)["released"] is True
+    revoke_stress_model_release(db, db.get(User, rel["row"].decided_by), rel["row"].id, reason="Test")
+    db.commit()
+    got = stress_model_release_status(db)
+    assert got["released"] is False and got["status"] == "revoked"
 
 
-def _released(monkeypatch, tmp_path, releases):
-    from services.market_data.stress_bond_model import stress_bond_model_release
-    install_stress_model_release(monkeypatch, tmp_path, releases=releases)
-    return stress_bond_model_release()
-
-
-@pytest.mark.parametrize("change, status", [
-    (dict(proposed=("Anna Muster", "CIO"), approved=("anna  MUSTER", "Risk")), "ledger_invalid"),  # Vier Augen
-    (dict(version="snb-rendoblid-d7.2026-12-30.1"), "not_released"),                             # alte Version
-    (dict(sha256="b0e945bcd2d458216c0fd0972f5062c2885c963e8f42fee1642f9c28bd0c1c24"), "not_released"),
-    (dict(committee="  "), "ledger_invalid"),
-    (dict(decided_on="2.1.2027"), "ledger_invalid"),
-    (dict(decision_reference="C:/protokoll.pdf"), "ledger_invalid"),
-    (dict(record_sha256="0" * 64), "ledger_invalid"),
-    (dict(status="draft"), "ledger_invalid"),
-    (dict(status="revoked"), "revoked"),
-])
-def test_invalid_or_foreign_release_records_do_not_release(monkeypatch, tmp_path, change, status):
-    got = _released(monkeypatch, tmp_path, [stress_model_release_record(**change)])
-    assert got["released"] is False and got["status"] == status
-
-
-def test_missing_fixed_term_is_invalid(monkeypatch, tmp_path):
-    rec = stress_model_release_record()
-    terms = dict(rec["fixed_terms"])
-    terms.pop("abort_criteria")
-    got = _released(monkeypatch, tmp_path, [stress_model_release_record(fixed_terms=terms)])
-    assert got["status"] == "ledger_invalid" and "fixierte Punkte" in got["reason"]
-
-
-def test_one_broken_record_invalidates_the_whole_ledger(monkeypatch, tmp_path):
-    """Nie still wegfiltern (fail-closed): ein gueltiger Eintrag neben einem kaputten gilt nicht."""
-    got = _released(monkeypatch, tmp_path, [stress_model_release_record(),
-                                            stress_model_release_record(committee="")])
-    assert got["released"] is False and got["status"] == "ledger_invalid"
-
-
-def test_unreadable_or_missing_ledger_is_closed(monkeypatch, tmp_path):
-    from services.market_data import stress_bond_model as m
-    broken = tmp_path / "broken.json"
-    broken.write_text("{", encoding="utf-8")
-    monkeypatch.setattr(m, "_releases_path", lambda: broken)
-    assert m.stress_bond_model_release()["status"] == "ledger_invalid"
-    monkeypatch.setattr(m, "_releases_path", lambda: tmp_path / "fehlt.json")
-    assert m.released_stress_bond_model() is None
-
-
-def test_release_record_hash_is_independent_of_key_order(monkeypatch, tmp_path):
-    rec = stress_model_release_record()
-    reordered = dict(reversed(list(rec.items())))
-    assert _released(monkeypatch, tmp_path, [reordered])["released"] is True
-
-
-def test_admin_view_is_read_only_diagnosis_with_not_released_label(monkeypatch, tmp_path):
-    from services.market_data.stress_bond_model import stress_bond_model_admin_view
-    view = stress_bond_model_admin_view()
+def test_admin_view_is_diagnosis_with_not_released_label(monkeypatch, tmp_path):
+    from services.stress_model_release import stress_model_admin_view
+    view = stress_model_admin_view(None)
     assert view["label"] == "nicht freigegeben" and view["released"] is False
     assert view["calibration"]["mae_limit_bps"] == 50 and view["calibration"]["year_limit_bps"] == 200
     exact = _oracle_year_exact()
@@ -381,22 +332,25 @@ def test_admin_view_is_read_only_diagnosis_with_not_released_label(monkeypatch, 
     assert view["calibration"]["bias_bps"] == f"{float(bias):.2f}"
     assert {(w["start"], w["end"]): w["model_bps"] for w in view["windows"]}[("2019-12-31", "2020-03-23")] == -294
     json.dumps(view)  # serialisierbar (API)
-    install_stress_model_release(monkeypatch, tmp_path)
-    released = stress_bond_model_admin_view()
+    rel = install_stress_model_release(monkeypatch, tmp_path)
+    released = stress_model_admin_view(rel["db"])
     assert released["label"] == "freigegeben" and released["release"]["committee"] == "Anlagekomitee (Test)"
+    assert released["release"]["created_by"] != released["release"]["decided_by"]
 
 
-def test_admin_route_is_read_only_and_installation_scoped():
-    """GET /admin/stress-model: nur lesend, zentrale Installationssperre (k30/h180-Inventar)."""
+def test_admin_routes_are_installation_scoped():
+    """GET /admin/stress-model und die drei Schreibpfade: zentrale Installationssperre (k30/h180)."""
     from fastapi.routing import APIRoute
 
     from main import app
-    from routers.allocation import get_stress_model_status
-    routes = [r for r in app.routes if isinstance(r, APIRoute) and r.path == "/admin/stress-model"]
-    assert [sorted(r.methods) for r in routes] == [["GET"]]
-    deps = {getattr(d.call, "__name__", "") for d in routes[0].dependant.dependencies}
-    assert "require_installation_operator" in deps
-    assert get_stress_model_status(current_user=None)["label"] == "nicht freigegeben"
+    paths = {"/admin/stress-model": ["GET"], "/admin/stress-model/releases": ["POST"],
+             "/admin/stress-model/releases/{release_id}/decision": ["POST"],
+             "/admin/stress-model/releases/{release_id}/revocation": ["POST"]}
+    for path, methods in paths.items():
+        routes = [r for r in app.routes if isinstance(r, APIRoute) and r.path == path]
+        assert [sorted(r.methods) for r in routes] == [methods], path
+        deps = {getattr(d.call, "__name__", "") for d in routes[0].dependant.dependencies}
+        assert "require_installation_operator" in deps, path
 
 
 def test_admin_panel_renders_only_text_from_the_server():

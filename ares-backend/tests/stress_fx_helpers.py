@@ -17,6 +17,7 @@ class _IdentityFx:
     """Kursverhaeltnis 1 an allen Phasengrenzen (keine Waehrungswirkung)."""
 
     reference_currency = "CHF"
+    model_release = None  # A1210-02: wie StressFx (ohne Datensatz: nicht freigegeben)
 
     def __init__(self):
         self.used: dict = {}
@@ -27,7 +28,7 @@ class _IdentityFx:
     def reference_stress_catalog(self):
         # wie StressFx: Referenzreihen-Zellen fuer das Optimierer-Panel (d1chf2)
         from services.backtest_stress import reference_stress_catalog
-        return reference_stress_catalog(self.reference_currency)
+        return reference_stress_catalog(self.reference_currency, release=self.model_release)
 
 
 IDENTITY_FX = _IdentityFx()
@@ -99,54 +100,112 @@ def mark_event_days_observed(session_factory) -> None:
 # berechnet: Modell nicht freigegeben» (STRESS_MODEL_NOT_RELEASED).
 CHF_BOND_MODEL_UNRELEASED_SCENARIOS = frozenset({"global_financial_crisis_2008", "covid_2020"})
 
-_RELEASE_DOMAIN = b"Ares\x00ares/stress-model-release/1\x00"
+# A1210-02/03 (H-380): Freigabe als DB-Datensatz (zwei Benutzer-IDs, HMAC mit
+# dem Installationsschluessel). Das ausgelieferte Paket hat fuer den
+# Pruefzeitraum 2025 kein Modellfenster -> ohne Testpaket ist KEINE Freigabe
+# moeglich (ehrlich, fail-closed). Tests mit freigegebener Reihe nutzen ein
+# Testpaket = ausgeliefertes Paket + ein Fenster 2025 mit konstanter Rendite
+# -0.10 % in allen acht Kategorien (Modell rund -10 bp, Referenz 2025 -10 bp).
+VALIDATION_WINDOW = ("2024-12-31", "2025-12-31")
+VALIDATION_YIELD = "-0.1"
 
 
-def stress_model_release_record(*, version=None, sha256=None, status="released",
-                                proposed=("Anna Muster", "CIO"), approved=("Beat Beispiel", "Risk Officer"),
-                                **overrides) -> dict:
-    """Gueltiger Freigabeeintrag (Pruefwert unabhaengig vom Produkt gerechnet)."""
-    import hashlib
+def _validation_window(categories) -> dict:
+    import calendar
+
+    days = [VALIDATION_WINDOW[0]] + [f"2025-{m:02d}-{calendar.monthrange(2025, m)[1]:02d}" for m in range(1, 13)]
+    return {"start": VALIDATION_WINDOW[0], "end": VALIDATION_WINDOW[1],
+            "points": [{"date": d, "observed": {c: [d, VALIDATION_YIELD] for c in categories}} for d in days]}
+
+
+def install_validation_package(monkeypatch, tmp_path):
+    """Testpaket mit Pruefzeitraum 2025 als geladene Modellreihe (die reale
+    Lade- und Kalibrierungspruefung laeuft darauf). Gibt das Modell zurueck."""
     import json
 
-    from services.market_data.stress_bond_model import STRESS_BOND_MODEL
+    from services.market_data import stress_bond_model as sbm
 
-    record = {
-        "package": "stress-model-bonds-chf",
-        "model_version": version or STRESS_BOND_MODEL["version"],
-        "model_sha256": sha256 or STRESS_BOND_MODEL["sha256"],
-        "status": status,
-        "committee": "Anlagekomitee (Test)",
-        "decided_on": "2027-01-02",
-        "decision_reference": "ic-protokoll:IC-2027-001",
-        "fixed_terms": {t: f"im Protokoll fixiert: {t}" for t in (
-            "model", "universe", "tolerance", "validation_period", "stress_windows",
-            "comparison_frequency", "coverage_rule", "abort_criteria")},
-        "proposed_by": {"name": proposed[0], "role": proposed[1]},
-        "approved_by": {"name": approved[0], "role": approved[1]},
-    }
-    record.update(overrides)
-    body = {k: v for k, v in record.items() if k != "record_sha256"}
-    canonical = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-    record.setdefault("record_sha256", hashlib.sha256(_RELEASE_DOMAIN + canonical.encode("utf-8")).hexdigest())
-    return record
+    data = json.loads(sbm._package_path().read_text(encoding="utf-8"))
+    data["windows"].append(_validation_window(data["categories"]))
+    path = tmp_path / "stress_model_bonds_chf.test.json"
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    model, error = sbm._evaluate(path)
+    assert model is not None, error
+    monkeypatch.setattr(sbm, "STRESS_BOND_MODEL", model)
+    return model
 
 
-def write_stress_model_ledger(path, releases) -> None:
-    import json
+def make_operator(db, email: str, role: str = "admin"):
+    """Benutzer mit eigener ID (Betrieb der Installation im Einzelfirmenbetrieb)."""
+    from models.users import User
 
-    path.write_text(json.dumps({"schema_version": 1, "ledger": "stress-model-releases", "releases": list(releases)}),
-                    encoding="utf-8")
+    now = datetime.datetime(2027, 1, 2, 9, 0).isoformat()
+    user = User(id=str(uuid.uuid4()), username=email, email=email, full_name=email.split("@")[0],
+                password_hash="x", role=role, is_active=1, created_at=now, updated_at=now)
+    db.add(user)
+    db.commit()
+    return user
 
 
-def install_stress_model_release(monkeypatch, tmp_path, releases=None):
-    """Freigabeverzeichnis mit ``releases`` (Standard: ein gueltiger Eintrag)."""
-    from services.market_data import stress_bond_model
+def release_terms(model, validation_years=(2025,)) -> dict:
+    from services.market_data.stress_bond_model import package_release_terms
 
-    ledger = tmp_path / "stress_model_releases.json"
-    write_stress_model_ledger(ledger, [stress_model_release_record()] if releases is None else releases)
-    monkeypatch.setattr(stress_bond_model, "_releases_path", lambda: ledger)
-    return ledger
+    return package_release_terms(model["package_data"], model["sha256"], list(validation_years))
+
+
+def record_stress_model_release(db, model, *, decided_on=None, approve=True):
+    """Antrag (Person A) und Entscheid (Person B) ueber den Produktdienst;
+    Entscheiddatum Standard = heute (Zuerich; Tests mit und ohne eingefrorene Uhr)."""
+    from services.market_data.stress_bond_model import zurich_today
+    from services.stress_model_release import decide_stress_model_release, propose_stress_model_release
+
+    decided_on = decided_on or zurich_today().isoformat()
+
+    author = make_operator(db, f"antrag-{uuid.uuid4().hex[:8]}@example.ch")
+    approver = make_operator(db, f"freigabe-{uuid.uuid4().hex[:8]}@example.ch")
+    row = propose_stress_model_release(db, author, committee="Anlagekomitee (Test)", decided_on=decided_on,
+                                       decision_reference="ic-protokoll:IC-2027-001", terms=release_terms(model))
+    db.commit()
+    row = decide_stress_model_release(db, approver, row.id, approve=approve)
+    db.commit()
+    return row, author, approver
+
+
+def release_db(tmp_path):
+    """Eigene SQLite-Datei (nie die Live-DB) mit dem vollen Schema."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    import main  # noqa: F401 - alle Tabellen registrieren (wie die App)
+    from database import Base
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'stress_release.db'}", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(bind=engine)
+    return engine, sessionmaker(autocommit=False, autoflush=False, expire_on_commit=False, bind=engine)
+
+
+def install_stress_model_release(monkeypatch, tmp_path):
+    """Gueltige Freigabe (Testpaket + echte Datensaetze in eigener DB).
+
+    Kanaltests mit eigener Datenbank (Kurse, Mandate) lesen den Freigabestand
+    aus DIESER Freigabe-DB: ``stress_model_release_status`` wird dafuer nur
+    auf sie umgeleitet (die Pruefung selbst laeuft unveraendert bei jedem
+    Lesen, ein Widerruf dort wirkt sofort). ``IDENTITY_FX`` traegt denselben
+    Stand. Der Weg ueber die Kanal-DB selbst: tests/test_h357c_a1210_review.py."""
+    import services.backtest_stress as bs
+    import services.stress_model_release as smr
+
+    model = install_validation_package(monkeypatch, tmp_path)
+    engine, factory = release_db(tmp_path)
+    db = factory()
+    row, _a, _b = record_stress_model_release(db, model)
+    real = smr.stress_model_release_status
+    status = real(db)
+    assert status["released"], status
+    monkeypatch.setattr(bs, "stress_model_release_status", lambda _db=None, **kw: real(db, **kw))
+    monkeypatch.setattr(_IdentityFx, "model_release", status)
+    return {"db": db, "engine": engine, "row": row, "model": model, "status": status}
+
 
 # Kundenkanal ohne Freigabe: Grund je nicht berechnetem CHF-Szenario mit Obligationen.
 CHF_BOND_CUSTOMER_REASONS = {

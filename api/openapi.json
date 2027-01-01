@@ -29676,6 +29676,64 @@
         "title": "StrategySnapshotResponse",
         "type": "object"
       },
+      "StressModelReleaseDecisionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "approve": {
+            "title": "Approve",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "approve"
+        ],
+        "title": "StressModelReleaseDecisionIn",
+        "type": "object"
+      },
+      "StressModelReleaseProposal": {
+        "additionalProperties": false,
+        "description": "A1210-02/03: Antrag -- strukturierte Punkte wie ``GET /admin/stress-model``\nunter ``proposal.terms``; Ares prueft sie gegen das Paket.",
+        "properties": {
+          "committee": {
+            "title": "Committee",
+            "type": "string"
+          },
+          "decided_on": {
+            "title": "Decided On",
+            "type": "string"
+          },
+          "decision_reference": {
+            "title": "Decision Reference",
+            "type": "string"
+          },
+          "terms": {
+            "title": "Terms",
+            "type": "object"
+          }
+        },
+        "required": [
+          "committee",
+          "decided_on",
+          "decision_reference",
+          "terms"
+        ],
+        "title": "StressModelReleaseProposal",
+        "type": "object"
+      },
+      "StressModelReleaseRevocation": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "StressModelReleaseRevocation",
+        "type": "object"
+      },
       "SubAssetClassAssumptionResponse": {
         "properties": {
           "approval_status": {
@@ -38057,7 +38115,7 @@
     },
     "/admin/stress-model": {
       "get": {
-        "description": "h357b (Codex C-H357-04): nur lesende Sicht auf die Modellreihe\nObligationen Schweiz im Stress -- Freigabestand (Gremium, Datum, Version,\nHash), Kalibrierung mit MAE und Bias und die Modellwerte; solange keine\nFreigabe gilt, mit dem Vermerk «nicht freigegeben». Keine Schreibaktion:\ndie Freigabe ist ein versionierter Eintrag (config/stress_model_releases.json).",
+        "description": "h357b (Codex C-H357-04) / A1210-02: Sicht auf die Modellreihe\nObligationen Schweiz im Stress -- Freigabestand (Datensatz mit Gremium,\nDatum, Version, Hash, zwei Benutzer-IDs), offene Antraege, Vorschlag,\nKalibrierung mit MAE, Bias und Rundungsunsicherheit der Referenz\n(+-5 bp) und die Modellwerte; ohne gueltige Freigabe «nicht freigegeben».",
         "operationId": "get_stress_model_status_admin_stress_model_get",
         "responses": {
           "200": {
@@ -38075,6 +38133,163 @@
           }
         ],
         "summary": "Get Stress Model Status",
+        "tags": [
+          "Allokation"
+        ]
+      }
+    },
+    "/admin/stress-model/releases": {
+      "post": {
+        "description": "A1210-02: Antrag auf Freigabe (gibt nie selbst frei).",
+        "operationId": "propose_stress_model_release_endpoint_admin_stress_model_releases_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StressModelReleaseProposal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Propose Stress Model Release Endpoint",
+        "tags": [
+          "Allokation"
+        ]
+      }
+    },
+    "/admin/stress-model/releases/{release_id}/decision": {
+      "post": {
+        "description": "A1210-02: Freigabe oder Ablehnung durch eine zweite Person (Benutzer-ID).",
+        "operationId": "decide_stress_model_release_endpoint_admin_stress_model_releases__release_id__decision_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "release_id",
+            "required": true,
+            "schema": {
+              "title": "Release Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StressModelReleaseDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Decide Stress Model Release Endpoint",
+        "tags": [
+          "Allokation"
+        ]
+      }
+    },
+    "/admin/stress-model/releases/{release_id}/revocation": {
+      "post": {
+        "description": "A1210-02: Widerruf einer Freigabe (wirkt ab der naechsten Rechnung).",
+        "operationId": "revoke_stress_model_release_endpoint_admin_stress_model_releases__release_id__revocation_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "release_id",
+            "required": true,
+            "schema": {
+              "title": "Release Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StressModelReleaseRevocation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Revoke Stress Model Release Endpoint",
         "tags": [
           "Allokation"
         ]

@@ -403,15 +403,75 @@ export interface paths {
         };
         /**
          * Get Stress Model Status
-         * @description h357b (Codex C-H357-04): nur lesende Sicht auf die Modellreihe
-         *     Obligationen Schweiz im Stress -- Freigabestand (Gremium, Datum, Version,
-         *     Hash), Kalibrierung mit MAE und Bias und die Modellwerte; solange keine
-         *     Freigabe gilt, mit dem Vermerk «nicht freigegeben». Keine Schreibaktion:
-         *     die Freigabe ist ein versionierter Eintrag (config/stress_model_releases.json).
+         * @description h357b (Codex C-H357-04) / A1210-02: Sicht auf die Modellreihe
+         *     Obligationen Schweiz im Stress -- Freigabestand (Datensatz mit Gremium,
+         *     Datum, Version, Hash, zwei Benutzer-IDs), offene Antraege, Vorschlag,
+         *     Kalibrierung mit MAE, Bias und Rundungsunsicherheit der Referenz
+         *     (+-5 bp) und die Modellwerte; ohne gueltige Freigabe «nicht freigegeben».
          */
         get: operations["get_stress_model_status_admin_stress_model_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/stress-model/releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose Stress Model Release Endpoint
+         * @description A1210-02: Antrag auf Freigabe (gibt nie selbst frei).
+         */
+        post: operations["propose_stress_model_release_endpoint_admin_stress_model_releases_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/stress-model/releases/{release_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Stress Model Release Endpoint
+         * @description A1210-02: Freigabe oder Ablehnung durch eine zweite Person (Benutzer-ID).
+         */
+        post: operations["decide_stress_model_release_endpoint_admin_stress_model_releases__release_id__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/stress-model/releases/{release_id}/revocation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke Stress Model Release Endpoint
+         * @description A1210-02: Widerruf einer Freigabe (wirkt ab der naechsten Rechnung).
+         */
+        post: operations["revoke_stress_model_release_endpoint_admin_stress_model_releases__release_id__revocation_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -17000,6 +17060,31 @@ export interface components {
             /** Updated At */
             updated_at: string;
         };
+        /** StressModelReleaseDecisionIn */
+        StressModelReleaseDecisionIn: {
+            /** Approve */
+            approve: boolean;
+        };
+        /**
+         * StressModelReleaseProposal
+         * @description A1210-02/03: Antrag -- strukturierte Punkte wie ``GET /admin/stress-model``
+         *     unter ``proposal.terms``; Ares prueft sie gegen das Paket.
+         */
+        StressModelReleaseProposal: {
+            /** Committee */
+            committee: string;
+            /** Decided On */
+            decided_on: string;
+            /** Decision Reference */
+            decision_reference: string;
+            /** Terms */
+            terms: Record<string, unknown>;
+        };
+        /** StressModelReleaseRevocation */
+        StressModelReleaseRevocation: {
+            /** Reason */
+            reason: string;
+        };
         /** SubAssetClassAssumptionResponse */
         SubAssetClassAssumptionResponse: {
             /** Approval Status */
@@ -19847,6 +19932,109 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    propose_stress_model_release_endpoint_admin_stress_model_releases_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StressModelReleaseProposal"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_stress_model_release_endpoint_admin_stress_model_releases__release_id__decision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                release_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StressModelReleaseDecisionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_stress_model_release_endpoint_admin_stress_model_releases__release_id__revocation_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                release_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StressModelReleaseRevocation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

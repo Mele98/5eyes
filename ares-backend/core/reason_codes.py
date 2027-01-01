@@ -660,6 +660,9 @@ class ReasonCode(StrEnum):
     # h357b (Codex C-H357-04): Phase nur mit der nicht freigegebenen Modellreihe
     # rechenbar -- im Kundenkanal nicht berechnet, bis eine Freigabe gilt.
     STRESS_MODEL_NOT_RELEASED = "STRESS_MODEL_NOT_RELEASED"
+    # A1210-01..03: Antrag/Entscheid der Modellfreigabe ungueltig (Datum, Punkte,
+    # Vier-Augen, Schluessel) -- nichts gespeichert.
+    STRESS_MODEL_RELEASE_INVALID = "STRESS_MODEL_RELEASE_INVALID"
     STRESS_RATE_DURATION_MISSING = "STRESS_RATE_DURATION_MISSING"
     # d1chf2 (H-354 P2-D): Stressszenario fuer eine gewichtete Klasse ohne
     # belegte Reihe der Referenzwaehrung (CHF: Anleihen Schweiz) -- nicht

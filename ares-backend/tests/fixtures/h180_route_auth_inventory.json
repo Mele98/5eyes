@@ -917,6 +917,21 @@
    "get_current_user",
    "require_portfolio_management"
   ],
+  "POST /admin/stress-model/releases": [
+   "get_current_user",
+   "require_admin",
+   "require_installation_operator"
+  ],
+  "POST /admin/stress-model/releases/{release_id}/decision": [
+   "get_current_user",
+   "require_admin",
+   "require_installation_operator"
+  ],
+  "POST /admin/stress-model/releases/{release_id}/revocation": [
+   "get_current_user",
+   "require_admin",
+   "require_installation_operator"
+  ],
   "POST /admin/system/annual-returns/backfill": [
    "get_current_user",
    "require_admin_or_platform_scope_for_global_reference_data"

@@ -170,6 +170,102 @@ def test_customer_terms_guard_catches_unlisted_names(snippet):
     assert found and not found <= set(_SOURCE_NAME_ALLOWLIST)
 
 
+# A1210-08 (H-380): der Waechter deckt alle Module, deren Zeichenketten in
+# Kundenkanaele (PDF, App-Sichten Backtest/Stress/Depot-Check) fliessen, nicht
+# nur core/customer_terms.py -- gross/klein egal, Unicode normalisiert (NFKC),
+# Docstrings ausgenommen. Codes ohne Leerzeichen (Anbieter-IDs wie «snb»)
+# sind keine Texte. Jede Nennung ist an Datei, Stelle und Textpruefwert gebunden.
+_CHANNEL_SOURCE_NAMES = re.compile(rf"\b(?:{_CUSTOMER_TERMS_NAMES.pattern})\b", re.IGNORECASE)
+_CUSTOMER_CHANNEL_MODULES = (
+    "services/trading_calendar.py",            # VENUE_LABELS -> Meldungen
+    "services/backtest_stress.py", "services/backtest_data.py", "services/backtest_strategy.py",
+    "services/backtest_ab.py",
+    "services/optimizer/stress_scenarios.py",
+    "services/market_data/stress_bond_model.py",
+    "routers/pdf_reports.py",
+)
+_CHANNEL_ALLOWLIST = {
+    ("services/trading_calendar.py", "CALENDAR_YEAR_SOURCES", "SIX"): (
+        "Fundstelle des Handelskalenders (Administration, Quellenbeleg)",
+        "a3209032a1c1524643e899fba73cc4048ff34d12193e65093e8bdea3ed732a07"),
+    ("services/backtest_data.py", "FX_SOURCE_PRIORITY_VERSION", "SNB"): (
+        "Fassungskennung der Kursquellen-Rangfolge (Evidenz, kein Kundentext)",
+        "dd3719b247d613e6d17d790edae4f5f83eeb6864a0e9f7214b430d4b808a20ff"),
+}
+
+
+def _channel_modules() -> list[str]:
+    mods = list(_CUSTOMER_CHANNEL_MODULES)
+    mods += sorted(str(p.relative_to(BACKEND)).replace("\\", "/")
+                   for p in (BACKEND / "services" / "pdf").rglob("*.py"))
+    return mods
+
+
+def channel_source_literals(source: str, rel: str) -> dict[tuple[str, str, str], str]:
+    """(Datei, Konstante bzw. Funktion, NAME) -> Pruefwert der Texte mit dem Namen."""
+    import ast
+    import hashlib
+    import unicodedata
+
+    tree = ast.parse(source)
+    docstrings = {id(n.body[0].value) for n in ast.walk(tree)
+                  if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                  and n.body and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
+    found: dict[tuple[str, str, str], set[str]] = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            owners = [t.id for t in node.targets if isinstance(t, ast.Name)]
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            owners = [node.target.id]
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            owners = [node.name]
+        else:
+            owners = ["<modul>"]
+        for sub in ast.walk(node):
+            if (isinstance(sub, ast.Constant) and isinstance(sub.value, str) and id(sub) not in docstrings):
+                text = unicodedata.normalize("NFKC", sub.value)
+                if not re.search(r"\s", text):
+                    continue  # Code/ID, kein Text
+                for m in _CHANNEL_SOURCE_NAMES.finditer(text):
+                    for owner in owners:
+                        found.setdefault((rel, owner, m.group(0).upper()), set()).add(sub.value)
+    return {k: hashlib.sha256("\x00".join(sorted(v)).encode("utf-8")).hexdigest() for k, v in found.items()}
+
+
+def test_customer_channel_modules_name_only_allowlisted_sources():
+    """A1210-08: SIX/SNB/SARON und Drittnamen in allen Kundenkanal-Modulen."""
+    found: dict = {}
+    for rel in _channel_modules():
+        found.update(channel_source_literals((BACKEND / rel).read_text(encoding="utf-8"), rel))
+    assert set(found) - set(_CHANNEL_ALLOWLIST) == set(), sorted(set(found) - set(_CHANNEL_ALLOWLIST))
+    assert set(_CHANNEL_ALLOWLIST) - set(found) == set()
+    for key, (_why, digest) in _CHANNEL_ALLOWLIST.items():
+        assert found[key] == digest, f"Text geaendert, Ausnahme neu pruefen: {key}"
+
+
+def test_venue_label_is_brand_neutral():
+    """A1210-08: der Klartext je Platz (Meldungen in Administration und
+    Beratung, trading_calendar.py:94) nennt die Schweizer Boerse ohne Marke."""
+    from services.trading_calendar import VENUE_LABELS, VENUE_SIX, venue_label
+
+    assert VENUE_LABELS[VENUE_SIX] == venue_label(VENUE_SIX) == "Schweizer Börse"
+    assert not any(_CHANNEL_SOURCE_NAMES.search(v) for v in VENUE_LABELS.values())
+
+
+@pytest.mark.parametrize("snippet", [
+    'VENUE_LABELS = {"XSWX": "SIX Swiss Exchange"}\n',
+    'X = "Quelle: six, Jahreswerte"\n',          # gross/klein
+    'X = "Quelle: \uff33\uff2e\uff22 Daten"\n',  # Vollbreite -> NFKC
+    'def f():\n    return f"Satz {1} SARON ueber Nacht"\n',
+])
+def test_channel_guard_catches_variants(snippet):
+    assert channel_source_literals(snippet, "x.py")
+
+
+def test_channel_guard_skips_docstrings_and_codes():
+    assert channel_source_literals('"""Quelle SNB."""\nPROVIDER = "snb"\n', "x.py") == {}
+
+
 # ---------------------------------------------------------------------------
 # Punkt 2: Zeitraum vor Datenbeginn bzw. nach Datenende -> typisiert abgelehnt
 # (nie still gekuerzt); Schnellwahl nur bei vorhandenen Daten.

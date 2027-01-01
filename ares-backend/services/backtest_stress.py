@@ -52,11 +52,19 @@ from services.backtest_data import (  # H-314 W4-1 (E1/E2)
     EVENT_UNKNOWN_TEXT, PRICE_SOURCE_PRIORITY_VERSION, load_event_closes, load_event_fx_full, price_source_key,
 )
 from services.backtest_data import reference_bucket_annual_bps  # d1chf2 (H-354 P2-D)
-from services.backtest_data import STRESS_BOND_MODEL, round_bps  # d1chf3 (H-354 B-1)
-from services.backtest_data import released_stress_bond_model  # h357b (Codex C-H357-04)
-from services.backtest_data import stress_bond_model_admin_view  # noqa: F401 (h357b: Re-Export fuer die Administration)
+from services.backtest_data import round_bps  # d1chf3 (H-354 B-1)
+# A1210-02 (H-380): Freigabe als DB-Datensatz, gelesen beim Aufbau der Kursbasis
+# (StressFx) -- die eine Lesestelle aller Kanaele (ueber backtest_data, Fan-out).
+from services.backtest_data import current_stress_bond_model, released_model, stress_model_release_status
+from services.backtest_data import (  # noqa: F401 (A1210-02/05: Re-Export fuer die Administration)
+    decide_stress_model_release, gate_stored_solver_stress, propose_stress_model_release,
+    revoke_stress_model_release, stress_model_admin_view,
+)
 from core import customer_terms as _terms  # H-314 W4-1: Texte der CHF-Ereignisse
 from core.customer_terms import STRESS_BOND_MODEL_NOTE, STRESS_BOND_MODEL_REST_NOTE  # d1chf3 (H-354 B-1)
+from core.customer_terms import (  # A1210-07: Kurzgruende der Tabellenzeilen «nicht berechnet»
+    STRESS_TABLE_NOT_COMPUTED_TEXT, STRESS_TABLE_REASON_FX, STRESS_TABLE_REASON_MODEL, STRESS_TABLE_REASON_SERIES,
+)
 from core.customer_terms import STRESS_REFERENCE_MODEL_SUFFIX  # d1chf3 (H-354 B-1)
 from core.customer_terms import stress_model_not_released_text  # h357b (Codex C-H357-04)
 from core.stress_chf_events import (
@@ -205,11 +213,14 @@ class StressFx:
         self._tier = STRESS_FX_SOURCE_DAILY
         self._series, self._sources, self._observations = self._tiers[self._tier]
         self.used: dict[tuple[str, str], dict] = {}
+        # A1210-02: Freigabestand der Modellreihe aus der DB, je Kursbasis neu
+        # gelesen (Widerruf wirkt ab der naechsten Rechnung, ohne Neustart).
+        self.model_release = stress_model_release_status(db)
 
     def reference_stress_catalog(self) -> dict | None:
         """d1chf2: Referenzreihen-Zellen fuer das Optimierer-Panel (Duck-Type,
         keine Kante Optimierer -> Backtest-Service)."""
-        return reference_stress_catalog(self.reference_currency)
+        return reference_stress_catalog(self.reference_currency, release=self.model_release)
 
     @staticmethod
     def _observed(series, ccy: str, iso: str, observations=None) -> str | None:
@@ -333,15 +344,17 @@ STRESS_REPLAY_SCOPE_LABEL = (
 STRESS_REFERENCE_BUCKETS = ("bonds",)
 
 
-def stress_reference_overlays(weights_bps: Mapping[str, int], reference_currency: str) -> dict[str, dict]:
+def stress_reference_overlays(weights_bps: Mapping[str, int], reference_currency: str,
+                              release: Mapping | None = None) -> dict[str, dict]:
     """Je gewichteter Klasse aus ``STRESS_REFERENCE_BUCKETS`` die Jahreswerte der
     Referenzreihe (``reference_bucket_annual_bps``) -- leer fuer EUR/USD.
     d1chf3 (H-354 B-1): dazu die kalibrierte Modellreihe derselben Klasse
     (``model``: bp je Fenster), falls vorhanden; sonst ``None``.
-    h357b (Codex C-H357-04): ``model`` nur mit gueltiger Freigabe
-    (``released_stress_bond_model``, bei jedem Aufruf gelesen); eine gueltige,
-    aber nicht freigegebene Reihe steht nur in ``model_pending`` -- sie rechnet
-    nie eine Kundenzahl, sie begruendet nur «Modell nicht freigegeben»."""
+    h357b (Codex C-H357-04) / A1210-02: ``model`` nur mit gueltiger Freigabe
+    (``release`` = ``stress_model_release_status`` der Kursbasis, aus der DB);
+    ohne Freigabestand gilt «nicht freigegeben». Eine gueltige, aber nicht
+    freigegebene Reihe steht nur in ``model_pending`` -- sie rechnet nie eine
+    Kundenzahl, sie begruendet nur «Modell nicht freigegeben»."""
     ref = str(reference_currency or "CHF").upper()
     out = {}
     for bucket in STRESS_REFERENCE_BUCKETS:
@@ -349,9 +362,12 @@ def stress_reference_overlays(weights_bps: Mapping[str, int], reference_currency
             continue
         found = reference_bucket_annual_bps(ref, bucket)
         if found is not None:
-            candidate = STRESS_BOND_MODEL if (
-                STRESS_BOND_MODEL is not None and STRESS_BOND_MODEL["series_key"] == found["series_key"]) else None
-            model = candidate if (candidate is not None and released_stress_bond_model() is candidate) else None
+            current = current_stress_bond_model()
+            candidate = current if (current is not None and current["series_key"] == found["series_key"]) else None
+            granted = released_model(release)
+            model = candidate if (candidate is not None and granted is not None
+                                  and granted["sha256"] == candidate["sha256"]
+                                  and granted["version"] == candidate["version"]) else None
             out[bucket] = {**found, "currency": ref, "model": model,
                            "model_pending": candidate if model is None else None}
     return out
@@ -424,7 +440,40 @@ def scenario_with_reference_series(scenario: Mapping, overlays: Mapping[str, Map
     return {**dict(scenario), "annual_returns_bps": entries}
 
 
-def reference_stress_catalog(reference_currency: str, weights_bps: Mapping[str, int] | None = None) -> dict | None:
+def stress_table_reason(reason_code) -> str:
+    """A1210-07: Kurzgrund je Reason-Code (eine Quelle fuer App und PDF)."""
+    code = str(reason_code or "")
+    if code == ReasonCode.STRESS_MODEL_NOT_RELEASED:
+        return STRESS_TABLE_REASON_MODEL
+    if code == ReasonCode.STRESS_REFERENCE_SERIES_MISSING:
+        return STRESS_TABLE_REASON_SERIES
+    return STRESS_TABLE_REASON_FX
+
+
+def _model_gaps(scenario: Mapping, pending: Mapping[str, Mapping]) -> list[tuple[int, str, bool, bool]]:
+    """A1210-06: Phasen, die nur die (nicht freigegebene) Naeherung traegt:
+    ``(Jahr, Fensterende, Jahreswert vorhanden, ganzes Kalenderjahr)``."""
+    windows = fx_windows(scenario)
+    gaps = []
+    for idx, entry in enumerate(scenario.get("annual_returns_bps", [])):
+        year, window = int(entry.get("year", 0)), tuple(windows[idx])
+        for overlay in pending.values():
+            if window in (overlay.get("model") or {}).get("windows", {}):
+                gaps.append((year, window[1], overlay["bps"].get(year) is not None,
+                             window == (f"{year - 1:04d}-12-31", f"{year:04d}-12-31")))
+                break
+    return gaps
+
+
+def _model_binding(release: Mapping | None) -> dict:
+    """A1210-05: Bindung eines Modellwerts an Fassung und Freigabe."""
+    rel = (release or {}).get("release") or {}
+    return {"model_version": (release or {}).get("model_version"), "model_sha256": (release or {}).get("model_sha256"),
+            "release_id": rel.get("id"), "decision_sha256": rel.get("decision_sha256")}
+
+
+def reference_stress_catalog(reference_currency: str, weights_bps: Mapping[str, int] | None = None, *,
+                             release: Mapping | None = None) -> dict | None:
     """d1chf2 (H-354 P2-D): EINE Definition der Stresszellen aus Referenzreihen
     fuer Backtest-Stress (``compute_stress_bundle``) und Optimierer-Panel
     (``convert_stress_scenarios`` ueber ``fx.reference_stress_catalog``).
@@ -435,7 +484,7 @@ def reference_stress_catalog(reference_currency: str, weights_bps: Mapping[str, 
     (``None`` = nicht berechnet), Waehrung je Klasse, Namen, Hinweise."""
     ref = str(reference_currency or "CHF").upper()
     weights = weights_bps if weights_bps is not None else {b: 1 for b in STRESS_REFERENCE_BUCKETS}
-    overlays = stress_reference_overlays(weights, ref)
+    overlays = stress_reference_overlays(weights, ref, release)
     if not overlays:
         return None
     names = [SUB_ASSET_CLASS_LABELS[o["series_key"]] for o in overlays.values()]
@@ -445,6 +494,7 @@ def reference_stress_catalog(reference_currency: str, weights_bps: Mapping[str, 
     pending = {b: {**o, "model": o["model_pending"]} for b, o in overlays.items() if o.get("model_pending")}
     not_released = {sc["id"] for sc in _SCENARIOS if pending and scenarios[sc["id"]] is None
                     and scenario_with_reference_series(sc, {**overlays, **pending}) is not None}
+    by_id = {sc["id"]: sc for sc in _SCENARIOS}
     used = [sc for sc in scenarios.values() if sc is not None]
     modelled = {b for b in overlays for sc in used for e in sc["annual_returns_bps"]
                 if "Modellreihe" in str(((e.get("sources") or {}).get(b) or {}).get("source", ""))}
@@ -461,10 +511,18 @@ def reference_stress_catalog(reference_currency: str, weights_bps: Mapping[str, 
         "proxy_names": proxy_names,
         "source_note": stress_source_note(used, proxy_names),
         "missing_message": stress_reference_series_missing_text(names, ref),
+        # A1210-05: Fassung und Freigabe je Szenario, das die Modellreihe nutzt --
+        # eine gespeicherte Solver-Auswertung traegt sie und wird beim Lesen
+        # gegen den heutigen Freigabestand geprueft.
+        "modelled_scenarios": {
+            sid: _model_binding(release) for sid, sc in scenarios.items() if sc is not None and any(
+                "Modellreihe" in str(((e.get("sources") or {}).get(b) or {}).get("source", ""))
+                for e in sc["annual_returns_bps"] for b in overlays)},
         # h357b: Grund je nicht berechnetem Szenario (Reihe fehlt / Modell nicht freigegeben).
         "missing_reasons": {
             sid: ({"reason_code": ReasonCode.STRESS_MODEL_NOT_RELEASED,
-                   "message": stress_model_not_released_text(names)} if sid in not_released else
+                   "message": stress_model_not_released_text(names, _model_gaps(by_id[sid], pending)),
+                   "gaps": _model_gaps(by_id[sid], pending)} if sid in not_released else
                   {"reason_code": ReasonCode.STRESS_REFERENCE_SERIES_MISSING,
                    "message": stress_reference_series_missing_text(names, ref)})
             for sid, sc in scenarios.items() if sc is None},
@@ -483,7 +541,8 @@ def compute_stress_bundle(weights_bps: Mapping[str, int], fx: StressFx) -> dict:
     fx_sources: list[tuple[str, str]] = []
     bundle_used: dict[tuple[str, str], dict] = {}
     reference_currency = str(getattr(fx, "reference_currency", None) or "CHF").upper()
-    ref_catalog = reference_stress_catalog(reference_currency, weights_bps)
+    ref_catalog = reference_stress_catalog(reference_currency, weights_bps,
+                                           release=getattr(fx, "model_release", None))
     overlays = ref_catalog["overlays"] if ref_catalog else {}
     overlay_names = ref_catalog["series_names"] if ref_catalog else []
     used_catalog: list[dict] = []
@@ -529,6 +588,10 @@ def compute_stress_bundle(weights_bps: Mapping[str, int], fx: StressFx) -> dict:
             })
     catalog_currency = ref_catalog["catalog_currency"] if ref_catalog else None
     proxy_names = ref_catalog["proxy_names"] if ref_catalog else None
+    for item in unavailable + reference_missing:
+        # A1210-07: Kurzgrund fuer die Tabellenzeile «nicht berechnet» (App = PDF).
+        item["table_reason"] = stress_table_reason(item["reason_code"])
+        item["table_text"] = f"{STRESS_TABLE_NOT_COMPUTED_TEXT}: {item['table_reason']}"
     out = {
         "scenarios": scenarios,
         "unavailable_scenarios": unavailable + reference_missing,
@@ -539,7 +602,9 @@ def compute_stress_bundle(weights_bps: Mapping[str, int], fx: StressFx) -> dict:
             reference_unavailable=([u["label"] for u in reference_missing
                                     if u["reason_code"] != ReasonCode.STRESS_MODEL_NOT_RELEASED], overlay_names),
             model_not_released=[u["label"] for u in reference_missing
-                                if u["reason_code"] == ReasonCode.STRESS_MODEL_NOT_RELEASED]),
+                                if u["reason_code"] == ReasonCode.STRESS_MODEL_NOT_RELEASED],
+            model_gaps={u["label"]: u.get("gaps") or [] for u in reference_missing
+                        if u["reason_code"] == ReasonCode.STRESS_MODEL_NOT_RELEASED}),
         "fx_basis": [bundle_used[k] for k in sorted(bundle_used)],
     }
     if overlays:
@@ -970,7 +1035,7 @@ def stress_currency_context(reference_currency: str, unavailable: list[dict] = (
                             fx_sources: list[tuple[str, str]] | None = None, *,
                             catalog: list[dict] | None = None, proxy_names: Mapping | None = None,
                             catalog_currency: Mapping | None = None,
-                            reference_unavailable=None, model_not_released=()) -> dict:
+                            reference_unavailable=None, model_not_released=(), model_gaps=None) -> dict:
     """H-306 AUD-BT-11 / Rest 1: Waehrungsbasis der Szenariozahlen. Die
     Katalogwerte sind in die Referenzwaehrung umgerechnet (ungesichert);
     ``unavailable`` sind die mangels Kursen nicht ausgewiesenen Szenarien.
@@ -995,7 +1060,7 @@ def stress_currency_context(reference_currency: str, unavailable: list[dict] = (
         "currency_note": stress_note(
             ccy, currencies, used, names,
             [u["label"] for u in unavailable], fx_sources, reference_unavailable=reference_unavailable,
-            model_not_released=(model_not_released, (reference_unavailable or ((), ()))[1])),
+            model_not_released=(model_not_released, (reference_unavailable or ((), ()))[1], model_gaps or {})),
     }
 
 

@@ -144,7 +144,7 @@ def test_bar_on_closed_day_with_other_price_is_a_conflict(sf):  # noqa: F811
     assert [(e["year"], e["year_end_of"], e["date"]) for e in conflict] == [
         (2008, 2008, "2008-12-31"), (2009, 2008, "2008-12-31")]
     assert conflict[0]["reason"] == (
-        "Kein Jahresendkurs 2008: die Quelle führt am 31.12.2008 einen Kurs, obwohl SIX Swiss Exchange "
+        "Kein Jahresendkurs 2008: die Quelle führt am 31.12.2008 einen Kurs, obwohl Schweizer Börse "
         "geschlossen ist, und er weicht vom Kurs des Handelstags 30.12.2008 ab; keine Jahresrendite "
         "gespeichert (Quelle prüfen).")
 

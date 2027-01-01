@@ -18,12 +18,13 @@ und wie dort ungesichert in die Referenzwaehrung umgerechnet.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Mapping
+from typing import Any, Mapping
 
 import numpy as np
 
 from core.reason_codes import DomainError, ReasonCode
 from core.customer_terms import stress_source_note
+from core.customer_terms import STRESS_REFERENCE_MODEL_SUFFIX, STRESS_STORED_MODEL_WITHHELD_TEXT  # A1210-05
 from core.stress_catalog import (
     STRESS_CATALOG, STRESS_CATALOG_CURRENCY, STRESS_CATALOG_PROXY_NAMES, fx_windows, scenario_period,
 )
@@ -329,6 +330,8 @@ def convert_stress_scenarios(fx) -> StressScenarioSet:
             "missing_reason_codes": {n: ref_catalog["missing_reasons"][n]["reason_code"]
                                      for n, sc in ref_catalog["scenarios"].items() if sc is None},
             "source_note": ref_catalog["source_note"],
+            # A1210-05: Fassung/Freigabe je Szenario mit Modellwerten.
+            "modelled": dict(ref_catalog.get("modelled_scenarios") or {}),
         }
     return StressScenarioSet(
         reference_currency=ref,
@@ -386,6 +389,10 @@ def evaluate_stress_set(
         payload[name] = {**entry, "max_drawdown_bps": dd, "cumulative_return_bps": cum,
                          **_catalog_meta(name, note), "available": True,
                          "reference_currency": ccy, "currency_converted": True}
+        # A1210-05: Bindung an Fassung/Freigabe (None = ohne Modellwerte); ein
+        # Eintrag ohne den Schluessel ist Altbestand (vor A1210-05).
+        modelled = (ref.get("modelled") or {}) if use_ref else {}
+        payload[name]["stress_model"] = dict(modelled[name]) if name in modelled else None
     for name, message in missing.items():
         # d1chf2: Referenzreihe ohne Wert -> nicht berechnet (nie die Katalogzelle)
         payload[name] = {
@@ -450,6 +457,57 @@ def stored_stress_in_reference_currency(parsed: Mapping) -> dict:
                 "message": STRESS_LEGACY_UNCONVERTED_MESSAGE, "currency_converted": False,
             }
     return out
+
+
+def _model_binding_valid(tag: Mapping, release: Mapping | None) -> bool:
+    rel = (release or {}).get("release") or {}
+    return bool(release and release.get("released") is True and tag.get("release_id")
+                and (tag.get("model_version"), tag.get("model_sha256"), tag.get("release_id"),
+                     tag.get("decision_sha256"))
+                == (release.get("model_version"), release.get("model_sha256"), rel.get("id"),
+                    rel.get("decision_sha256")))
+
+
+def stored_stress_model_withheld(parsed: Mapping | None) -> bool:
+    """Braucht die gespeicherte Auswertung den Freigabestand? (nur dann lesen)"""
+    return isinstance(parsed, Mapping) and any(
+        isinstance(e, Mapping) and e.get("available") is True
+        and (isinstance(e.get("stress_model"), Mapping) or _legacy_model_entry(e))
+        for e in parsed.values())
+
+
+def _legacy_model_entry(entry: Mapping) -> bool:
+    """Altbestand (vor A1210-05, ohne Bindungsschluessel) mit Modellquelle."""
+    return "stress_model" not in entry and STRESS_REFERENCE_MODEL_SUFFIX in str(entry.get("source_note") or "")
+
+
+def gate_stored_stress_model(parsed: Mapping, release: Mapping | None) -> tuple[dict, set[str]]:
+    """A1210-05 (H-380): gespeicherte Solver-Auswertungen unterliegen beim
+    LESEN demselben Gate und Widerruf wie die Live-Rechnung. Ein Szenario mit
+    Modellwerten (``stress_model``: Fassung und Freigabe zur Zeit der
+    Rechnung) bleibt nur, wenn heute genau diese Freigabe gilt; Altbestand
+    ohne Bindung (Modellquelle im Hinweis) wird zurueckgehalten. Rueckgabe:
+    (Auswertung, zurueckgehaltene Szenario-Ids); gespeichert bleibt alles."""
+    out: dict = {}
+    withheld: set[str] = set()
+    for name, entry in parsed.items():
+        entry = dict(entry) if isinstance(entry, Mapping) else {}
+        tag = entry.get("stress_model")
+        legacy = _legacy_model_entry(entry)
+        if entry.get("available") is True and (legacy or (isinstance(tag, Mapping)
+                                                           and not _model_binding_valid(tag, release))):
+            withheld.add(str(name))
+            entry = {"scenario_name": name, "available": False, "reason_code": ReasonCode.STRESS_MODEL_NOT_RELEASED,
+                     "message": STRESS_STORED_MODEL_WITHHELD_TEXT, "label": entry.get("label"),
+                     "period": entry.get("period"), "reference_currency": entry.get("reference_currency"),
+                     "currency_converted": False}
+        out[name] = entry
+    return out, withheld
+
+
+def is_stress_line_of(line: Any, scenario_ids: set[str]) -> bool:
+    """Begruendungszeile eines zurueckgehaltenen Szenarios (A1210-05)."""
+    return isinstance(line, str) and any(line.startswith(f"Stress '{sid}'") for sid in scenario_ids)
 
 
 def is_unconverted_stress_line(line: str) -> bool:

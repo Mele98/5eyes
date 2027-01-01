@@ -208,8 +208,8 @@ def _cells(sc):
 def test_chf_stress_computes_three_of_five_with_labelled_sources(monkeypatch, tmp_path):
     """h357b: mit gueltiger Freigabe der Modellreihe (ohne: test_h357b_stress_model_release)."""
     from services.backtest_stress import reference_stress_catalog
-    install_stress_model_release(monkeypatch, tmp_path)
-    cat = reference_stress_catalog("CHF", W)
+    rel = install_stress_model_release(monkeypatch, tmp_path)
+    cat = reference_stress_catalog("CHF", W, release=rel["status"])
     sc = cat["scenarios"]
     assert sc["dotcom_2000_2002"] is None and sc["stagflation_1973_1974"] is None
     gfc = _cells(sc["global_financial_crisis_2008"])
@@ -250,10 +250,12 @@ def test_stress_bundle_numbers_match_the_oracle(monkeypatch, tmp_path):
         assert shown[sid]["cumulative_return_bps"] == _oracle_cumulative(phases), sid
 
 
-def test_without_a_calibrated_model_the_scenarios_are_not_computed(monkeypatch):
+def test_without_a_calibrated_model_the_scenarios_are_not_computed(monkeypatch, tmp_path):
     from services import backtest_stress
-    monkeypatch.setattr(backtest_stress, "STRESS_BOND_MODEL", None)
-    sc = backtest_stress.reference_stress_catalog("CHF", W)["scenarios"]
+    from services.market_data import stress_bond_model
+    rel = install_stress_model_release(monkeypatch, tmp_path)
+    monkeypatch.setattr(stress_bond_model, "STRESS_BOND_MODEL", None)
+    sc = backtest_stress.reference_stress_catalog("CHF", W, release=rel["status"])["scenarios"]
     assert [k for k, v in sc.items() if v is not None] == ["bonds_crash_2022"]
 
 
