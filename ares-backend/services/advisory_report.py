@@ -4680,9 +4680,13 @@ def _build_cost_disclosure_section(
         # deutscher Grund statt «degraded» (Kundenportal: ohne Berateranweisung).
         cache = (getattr(db, "info", None) or {}).get(_CACHE_KEY) or {}
         message = str(detail.get("message") or "")
-        return {**_cost_disclosure_degraded(), "reason_code": detail["reason_code"],
-                "note": (customer_gate_text(message) or "") if cache.get("_client_facing") else message,
-                "blocked_detail": {"reason_code": detail["reason_code"], "message": message}}
+        section = {**_cost_disclosure_degraded(),
+                   "note": (customer_gate_text(message) or "") if cache.get("_client_facing") else message}
+        if detail.get("reason_code") == "MFA_INTEGRITY_FAILED":
+            return {**section, "reason_code": "MFA_INTEGRITY_FAILED",
+                    "blocked_detail": {"reason_code": "MFA_INTEGRITY_FAILED", "message": message}}
+        return {**section, "reason_code": "MFA_ENDED_NO_DEFAULT",
+                "blocked_detail": {"reason_code": "MFA_ENDED_NO_DEFAULT", "message": message}}
     except Exception:  # noqa: BLE001
         return _cost_disclosure_degraded()
 

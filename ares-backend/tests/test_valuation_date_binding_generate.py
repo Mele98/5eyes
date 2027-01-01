@@ -68,7 +68,9 @@ def test_generate_persists_the_bound_date_and_reload_replays_it(session_factory,
         allocation = result["target_allocation"]
         s.commit()
         stored = allocation.valuation_date
-        assert stored == date.today().isoformat()
+        # PK-33e (A1197d P3-2): gebunden ist der Zuercher Kalendertag, nie der Host-Tag.
+        from services.valuation_clock import zurich_today
+        assert stored == zurich_today().isoformat()
 
         # Wanduhr springt ins naechste Jahr: der Reload bindet den gespeicherten
         # Stichtag, die Cashflow-Achse bleibt im Jahr des Laufs, der Hash passt.

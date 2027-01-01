@@ -413,4 +413,5 @@ def test_pdf_goals_section_renders_hint_instead_of_chart_when_stale(
     flowables = _build_goals_flowables(report["goal_based_investing"], make_advisory_styles())
     assert not any(isinstance(f, Drawing) for f in flowables)
     texts = " ".join(f.getPlainText() for f in flowables if isinstance(f, Paragraph))
-    assert "Strategie neu berechnen" in texts
+    # PK-33e (A1197d P2-2): im Kunden-PDF die Tatsache, nie die Anweisung an den Berater.
+    assert "nicht mehr aktuellen Risikoprofil" in texts and "neu berechnen" not in texts
