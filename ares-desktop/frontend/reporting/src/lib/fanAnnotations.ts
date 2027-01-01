@@ -16,7 +16,7 @@
  * test_monolith_fan_annotations_contract.py). Keine Zusicherung: der Satz
  * beschreibt nur die simulierte Verteilung (Quantile).
  */
-import { fmtChfCompactAmount, fmtProbPct } from './format';
+import { fmtChfCompactAmount, fmtProbPct, probabilityBps } from './format';
 
 export type FanEndKey = 'p90' | 'p50' | 'p10';
 
@@ -30,10 +30,11 @@ function finite(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v);
 }
 
-/** „2.41 Mio. · Median" -- leer bei nicht-endlichem Wert. */
+/** „2.41 Mio. · Median" -- leer bei nicht-endlichem Wert. mcq3: unter null
+ * „aufgebraucht · Median" (die Grafik endet bei null, kein Minusbetrag). */
 export function fanEndLabelText(chf: number | null | undefined, key: FanEndKey): string {
   if (!finite(chf)) return '';
-  return `${fmtChfCompactAmount(chf)} · ${END_SUFFIX[key] ?? END_SUFFIX.p50}`;
+  return `${chf < 0 ? 'aufgebraucht' : fmtChfCompactAmount(chf)} · ${END_SUFFIX[key] ?? END_SUFFIX.p50}`;
 }
 
 /**
@@ -78,8 +79,8 @@ export function fanGoalProbability(
   if (canonical && canonical.evaluation_scope === 'priority_funded') {
     if (canonical.outside_simulation_horizon) return null;
     if (finite(canonical.probability)) {
-      // bps-genau wie probability_bps im Report (kein 82.00000000000001)
-      return { pct: Math.round(canonical.probability * 10000) / 100, estimate: false };
+      // bps-genau wie probability_bps im Report (kein 82.00000000000001); mcq3 (B8): dieselbe Rundung
+      return { pct: (probabilityBps(canonical.probability) as number) / 100, estimate: false };
     }
   }
   if (finite(simulationPct)) return { pct: simulationPct, estimate: true };

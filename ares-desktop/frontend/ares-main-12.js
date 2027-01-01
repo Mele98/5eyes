@@ -8915,22 +8915,19 @@ function _fanFinite(v){return typeof v==='number'&&isFinite(v);}
 function fanEndLabelText(chf,key){
   if(!_fanFinite(chf))return '';
   var suffix=key==='p90'?'P90':(key==='p10'?'P10':'Median');
-  return formatCompactCHFAmount(chf)+' · '+suffix;
+  return (chf<0?'aufgebraucht':formatCompactCHFAmount(chf))+' · '+suffix;  // mcq3
 }
 function fanGoalPillText(label,probPct,estimate){
   var l=String(label==null?'':label).trim()||'Ziel';
   if(!_fanFinite(probPct))return l;
   return l+' · '+(estimate?'~':'')+fmtProbPct(probPct);
 }
-// CIO-Entscheid (gilt auch fuer #667): kanonisch ist die priorisierte, vom
-// Optimizer publizierte Erfolgswahrscheinlichkeit (goal_achievability,
-// priority_funded) -- derselbe Wert wie probability_bps im Report. Nur ohne
-// diese Evidenz: Simulationswert als Schaetzung ("~82 %"), sonst nur Label.
-// Priorisiert, aber ausserhalb des Horizonts: nur Label (0 ist Konvention).
+// #667/mcq2: kanonisch die Zeile priority_funded (= probability_bps im Report); sonst Simulation
+// als Schaetzung ("~82 %"); ausserhalb des Horizonts nur das Label.
 function fanGoalProbability(canonical,simulationPct){
   if(canonical&&canonical.evaluation_scope==='priority_funded'){
     if(canonical.outside_simulation_horizon)return null;
-    if(_fanFinite(canonical.probability))return {pct:Math.round(canonical.probability*10000)/100,estimate:false};
+    if(_fanFinite(canonical.probability))return {pct:AresRounding.probabilityBps(canonical.probability)/100,estimate:false};  // mcq3 (B8)
   }
   if(_fanFinite(simulationPct))return {pct:simulationPct,estimate:true};
   return null;
@@ -10089,7 +10086,7 @@ function aaDrawFanAnnotations(chart){
     ctx.fillText(fanEndLabelText(e.valueK*1000,e.key),area.right+6,lys[i]);
   });
   var goals=Array.isArray(chart.$fanGoals)?chart.$fanGoals:[];
-  var yMax=Number(ys.max);
+  var yMax=Number(ys.max), placed=[];
   goals.forEach(function(g){
     if(g.span){aaFanDrawGoalSpan(ctx,g,xs,area,g.color||muted,ink,dark);return;}
     var x=xs.getPixelForValue(g.index);
@@ -10109,6 +10106,9 @@ function aaDrawFanAnnotations(chart){
     var nearRight=x>area.right-160;
     var px=nearRight?x-8-w:x+8;
     var cy=above?yT+14:Math.max(area.top+h/2,yT-12);
+    // mcq3 (B10): Pillen ohne Ueberlappung
+    for(var k=0,n=0;k<placed.length&&n<12;k++){var q=placed[k];if(px<q[0]+q[2]&&q[0]<px+w&&Math.abs(cy-q[1])<h+2){cy=q[1]-h-2>area.top+h/2?q[1]-h-2:q[1]+h+2;k=-1;n++;}}
+    placed.push([px,cy,w]);
     _aaFanRoundRect(ctx,px,cy-h/2,w,h,h/2);
     ctx.fillStyle=dark?'rgba(17,24,39,0.94)':'rgba(255,255,255,0.94)';ctx.fill();
     ctx.lineWidth=1;ctx.strokeStyle=tone;ctx.stroke();

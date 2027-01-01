@@ -115,7 +115,7 @@ from services.risk_matrix import (
     RiskBudgetExceeded,
     assert_risk_budget_ok,
     bucket_risky_fraction_bps_from_building_blocks,
-    classify_limiting_factor,
+    displayed_limiting_factor,
     compute_portfolio_risky_fraction_bps,  # noqa: F401 -- Re-Export (Bestandsimporte)
 )
 import services.risk_assessment_semantics as risk_assessment_semantics  # noqa: E402 -- depot_check (Laufzeit-Lookup)
@@ -3835,17 +3835,6 @@ def generate_target_allocation(
         )
     goal_achievability = list(getattr(optimizer_result, "goal_achievability", ()) or [])
     optimization_status_for_limits = "fallback_house_matrix" if risk_budget_fallback else getattr(optimizer_result, "status", None)
-    limiting_factor = classify_limiting_factor(
-        allocation_bps=targets,
-        risky_fraction=risky_fraction_total_bps,
-        max_risky_fraction=risk_budget_bps,
-        min_liquidity_bps=minimums["liquidity"],
-        bands={bucket: (minimums[bucket], maximums[bucket]) for bucket in BUCKET_FIELDS},
-        achievability=goal_achievability,
-        optimization_status=optimization_status_for_limits,
-    )
-    if not goal_achievability and risky_fraction_total_bps >= risk_budget_bps - 50:
-        limiting_factor = "risikoprofil"
     # C3: gewichtete Bucket-Metriken aus Sub-Allocation in alle nachgelagerten
     # Berechnungen weiterreichen.
     metrics = _expected_metrics(targets, cma, sub_allocations)
@@ -3917,6 +3906,10 @@ def generate_target_allocation(
         reserve_ledger=reserve_ledger,  # A-7: Freigaben je Ziel fuer die Scope-Pfade
         wealth_tax_contract=wealth_tax_contract, cost_basis=cost_basis,  # R-00c
     )
+    displayed_achievability = reevaluate_achievability(goal_achievability, monte_carlo)  # mcq2 (A1) / mcq3 (B3): eine Quelle
+    limiting_factor = displayed_limiting_factor(  # mcq3 (B3): aus dem angezeigten Status (nach der Simulation)
+        allocation_bps=targets, risky_fraction=risky_fraction_total_bps, max_risky_fraction=risk_budget_bps,
+        min_liquidity_bps=minimums["liquidity"], achievability=displayed_achievability, optimization_status=optimization_status_for_limits)
     # RISK-FALLBACK-CONTEXT-001: EIN Wert fuer die Methode, die diese
     # Allokation erzeugt hat -- er geht sowohl in die Modellbasis hier als
     # auch unten in die Persistenz (`optimizer_audit`). Vorher leitete die
@@ -4031,7 +4024,7 @@ def generate_target_allocation(
     )
     messages = classify_messages(
         message_context,
-        reevaluate_achievability(goal_achievability, monte_carlo),  # mcq2 (A1): Texte mit der angezeigten Zahl
+        displayed_achievability,  # mcq2 (A1): Texte mit der angezeigten Zahl
         optimization_status_for_limits,
         mandate,
         assessment,
@@ -4068,7 +4061,7 @@ def generate_target_allocation(
         try:
             trace_payload = {
                 "binding_constraints": [],
-                "driving_goal_id": _driving_goal_id_from_achievability(goal_achievability),
+                "driving_goal_id": _driving_goal_id_from_achievability(displayed_achievability),  # mcq3 (B3)
                 "limiting_factor": limiting_factor,
                 "achievability": goal_achievability,
                 "messages": messages,

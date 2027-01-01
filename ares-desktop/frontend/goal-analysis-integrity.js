@@ -10,6 +10,32 @@
 // werden erst beim Aufruf aufgeloest.
 var GOAL_ANALYSIS_INTEGRITY_BOX_ID='aa-goal-integrity';
 
+// Erfolgs-Wkt. einer Zielzeile in % (aus ares-main-09.js hierher, mcq3: Monolith-Budget).
+// mcq3 (B8): aus der Wahrscheinlichkeit ueber die EINE Rundung p -> bps
+// (AresRounding.probabilityBps = core.presentation_rounding.probability_bps), wie
+// Bericht, PDF und Reporting; nur ohne sie der Prozentwert des Payloads.
+function goalSuccessPct(item){
+  if(!item)return null;
+  var bps=AresRounding.probabilityBps(item.success_probability);
+  if(bps!==null)return bps/100;
+  var v=item.success_probability_pct;
+  if(v===null||v===undefined||v==='')v=item.path_success_rate_pct;
+  if(v===null||v===undefined||v==='')return null;
+  var n=Number(v);
+  return isFinite(n)?Math.max(0,Math.min(100,Math.round(n))):null;
+}
+// mcq3 (B2): «Schaetzung aus Simulation» nur fuer die Simulationsquelle
+// (success_probability_source === SUCCESS_SOURCE_SIMULATION) bzw. ohne Quelle und
+// ohne Wert (dann stammt die Zahl aus path_success_rate_pct). Die Nachbewertung
+// ('reevaluation') und der Optimierer sind die kanonische Zahl, keine Schaetzung.
+function goalSuccessIsEstimate(item){
+  if(!item||goalSuccessPct(item)===null)return false;
+  var src=item.success_probability_source;
+  if(src==='simulation')return true;
+  return !src&&AresRounding.probabilityBps(item.success_probability)===null
+    &&(item.success_probability_pct===null||item.success_probability_pct===undefined||item.success_probability_pct==='');
+}
+
 // H-291 §4 (Codex): "Eine Prognose ohne Gebuehren darf nicht als Nettoergebnis
 // erscheinen." Simulation, Endwerte und Erfolgswahrscheinlichkeit rechnen ohne
 // Mandatsgebuehren und ohne Produktkosten (TER); die erwartete
@@ -168,8 +194,9 @@ function renderGoalAchievementSollIst(result){
   var chf=function(r){ var n=Number(r||0); return n>0?formatRappen(n):'—'; };
   // R-00d (H-307 Q4): SOLL-Fehlbetrag aus dem gespeicherten Snapshot (goal_shortfall),
   // derselben Quelle wie Reporting und PDF; nicht bewertet nie 0, ohne Snapshot "nicht verfügbar".
+  var noAmountText='entf\u00e4llt (kein Betrag)';  // = core GOAL_SHORTFALL_NO_AMOUNT_TEXT (SOLL und IST, mcq3 B9)
   var shortfallSoll=function(g){ var e=g&&g.goal_shortfall; if(!e)return 'nicht verf\u00fcgbar';
-    if(e.evaluation_status!=='evaluated'||e.shortfall_p25_rappen==null)return e.not_evaluated_reason==='no_amount_target'?'entf\u00e4llt (kein Betrag)':'nicht bewertet';  // H-318c
+    if(e.evaluation_status!=='evaluated'||e.shortfall_p25_rappen==null)return e.not_evaluated_reason==='no_amount_target'?noAmountText:'nicht bewertet';  // H-318c
     // H-310c (7.1): Zahlungsstrom = Summe aller fehlenden Zahlungen (wie core/goal_metric_contract).
     // mcq2 (P25): Anzeigewert >= 2 SE vom Server (0 bleibt 0), sonst der Rohwert.
     return formatRappen(Number(e.shortfall_p25_display_rappen!=null?e.shortfall_p25_display_rappen:e.shortfall_p25_rappen),e.currency)+(e.reference_kind==='payment_stream_total_nominal'?' (Summe)':''); };
@@ -182,7 +209,8 @@ function renderGoalAchievementSollIst(result){
   // H-310c (7.5): SOLL zeigt die Erfolgs-Wkt. DERSELBEN Auswertung wie Status und
   // Fehlbetrag (Optimierer, nach Prioritaet); nur ohne sie den Simulationswert.
   // mcq2 (A1): nachbewertete Zeile (reevaluation) = dieselbe Simulation wie der Faecher.
-  var successSoll=function(g){ return g&&(g.success_probability_source==='optimizer'||g.success_probability_source==='reevaluation')&&g.success_probability!=null?Number(g.success_probability)*100:successOf(g); };
+  // mcq3 (B8): dieselbe Rundung wie Bericht/PDF (p -> bps, AresRounding.probabilityBps).
+  var successSoll=function(g){ return g&&(g.success_probability_source==='optimizer'||g.success_probability_source==='reevaluation')&&g.success_probability!=null?AresRounding.probabilityBps(Number(g.success_probability))/100:successOf(g); };
   var successCell=function(v,strong,color){ return '<td style="text-align:right;padding:6px 8px;'+(strong?'font-weight:600;':'')+'color:'+(v==null?'var(--n5)':(color||'var(--n6)'))+'">'+(v==null?'—':pct(v))+'</td>'; };
   var rows=soll.map(function(g){
     var i=istById[String(g.goal_id)]||{};
@@ -195,7 +223,7 @@ function renderGoalAchievementSollIst(result){
       +successCell(successSoll(g),true,goalStatusView(g).tone)
       +successCell(successOf(i),false)
       +'<td style="text-align:right;padding:6px 8px;color:var(--n6)" title="Erreichungsgrad im mittleren Szenario (Median), SOLL / IST">'+pct(g.median_achievement_pct)+' / '+pct(i.median_achievement_pct)+'</td>'
-      +'<td style="text-align:right;padding:6px 8px;color:var(--n6)" title="Fehlbetrag im ung\u00fcnstigen Szenario (P25), SOLL / IST">'+escapeHtml(shortfallSoll(g))+' / '+chf(i.shortfall_p25_display_rappen!=null?i.shortfall_p25_display_rappen:i.pessimistic_shortfall_rappen)+'</td>'  // mcq2 (P25): IST ebenfalls >= 2 SE
+      +'<td style="text-align:right;padding:6px 8px;color:var(--n6)" title="Fehlbetrag im ung\u00fcnstigen Szenario (P25), SOLL / IST">'+escapeHtml(shortfallSoll(g))+' / '+(i.shortfall_not_evaluated_reason==='no_amount_target'?noAmountText:chf(i.shortfall_p25_display_rappen!=null?i.shortfall_p25_display_rappen:i.pessimistic_shortfall_rappen))+'</td>'  // mcq2 (P25): IST ebenfalls >= 2 SE; mcq3 (B9): ohne Betrag wie SOLL
       +'</tr>';
   }).join('');
   el.style.display='';

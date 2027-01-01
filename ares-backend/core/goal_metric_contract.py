@@ -237,6 +237,19 @@ def goal_status_from_counts(*, probability: float, lower_bound: float, tau: floa
     )
 
 
+def reachable_at_tau(row: Mapping[str, Any]) -> bool:
+    """Untere Wilson-Grenze >= tau der Zeile UND Status ``erreichbar`` (der
+    Status verlangt zusaetzlich ausreichende ESS;
+    ``objective.certify_success_indicator``). Fehlende Werte -> False.
+    mcq3 (B3): aus ``optimizer.goal_reachability`` hierher (Optimierer-Zeile und
+    angezeigte Nachbewertung lesen dieselbe Regel)."""
+    lower = row.get("lower_confidence_bound")
+    tau = row.get("tau")
+    if lower is None or tau is None:
+        return False
+    return bool(float(lower) >= float(tau) and row.get("status") == "erreichbar")
+
+
 def conservative_goal_status(*candidates: str | None) -> str:
     """N-930-04: bei Abweichung gilt die vorsichtigere Einstufung. Kandidaten
     ausserhalb der Rangliste (leer/unbekannt) zaehlen nicht; ein abweichender
@@ -464,6 +477,8 @@ GOAL_SHORTFALL_UNAVAILABLE_TEXT = "nicht verfügbar"
 # bewerteten Erfolgswahrscheinlichkeit.
 GOAL_SHORTFALL_NO_AMOUNT_TEXT = "entfällt (kein Betrag)"
 GOAL_SHORTFALL_NO_AMOUNT_REASON = "no_amount_target"
+# mcq3 (B9): Zieltypen ohne Betrag -- EINE Regel fuer SOLL und IST (beide «entfällt»).
+GOAL_SHORTFALL_NO_AMOUNT_TYPES = ("Renditeziel", "Maximierung")
 # R-00d (CIO 24.12.): die zwei Kopfkennzahlen der Zielanalyse stehen in
 # jedem Kanal gleich prominent nebeneinander, je mit kurzer Definition --
 # der gewichtete Mittelwert der Ziele ist kein Planerfolg.
@@ -832,7 +847,9 @@ __all__ = [
     "canonical_goal_rows",
     "conservative_goal_status",
     "goal_status_from_counts",
+    "reachable_at_tau",
     "simulation_counts",
+    "GOAL_SHORTFALL_NO_AMOUNT_TYPES",
     "GOAL_REVISION_FIELDS",
     "GOAL_STATUS_DISPLAY",
     "GOAL_STATUS_LEGACY",

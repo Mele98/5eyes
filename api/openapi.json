@@ -12365,6 +12365,17 @@
             "title": "Rank",
             "type": "integer"
           },
+          "shortfall_not_evaluated_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shortfall Not Evaluated Reason"
+          },
           "shortfall_p25_display_rappen": {
             "anyOf": [
               {

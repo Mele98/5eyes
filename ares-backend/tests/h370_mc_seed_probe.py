@@ -36,10 +36,11 @@ def _without_mcq2_fields(mc: dict) -> dict:
         out[key] = [{k: v for k, v in row.items() if k not in _MCQ2_SUMMARY_KEYS} for row in mc.get(key) or []]
     precision = dict(mc.get("display_precision") or {})
     precision.pop("kpi_steps_bps", None)
-    # A4/A5: Wilson-Bereich des Aufbrauchjahrs (first/last) je Verzehr-Spalte.
+    # A4/A5: Wilson-Bereich des Aufbrauchjahrs (first/last) je Verzehr-Spalte;
+    # mcq3 (B4): ``open_end`` (Bereich am Horizont offen) ist ebenfalls neu.
     for key, columns in list(precision.items()):
         if key.endswith("depletion_columns") and isinstance(columns, dict):
-            precision[key] = {q: {k: v for k, v in (entry or {}).items() if k not in ("first", "last")}
+            precision[key] = {q: {k: v for k, v in (entry or {}).items() if k not in ("first", "last", "open_end")}
                               for q, entry in columns.items()}
     out["display_precision"] = precision
     return out

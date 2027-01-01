@@ -34,6 +34,7 @@ TOTAL_LOSS_BPS = -10_000
 DEPLETED_PHRASE = "Vermögen aufgebraucht"
 AROUND_YEARS_WORD = "um"  # H-375 F1: «um 2050/2051»
 BETWEEN_YEARS_WORD = "zwischen"  # mcq2 (A1212 A5): «zwischen 2049 und 2052»
+AFTER_YEAR_WORD = "nach"  # mcq3 (B4): «nach 2049» -- unsicherer Bereich reicht ueber den Horizont
 FUNDING_GAP_PHRASE = "Finanzierungslücke"
 
 
@@ -58,6 +59,21 @@ def depletion_phrase(started_positive: bool, year, alt_year=None, span=None) -> 
     if started_positive:
         return f"{DEPLETED_PHRASE} bis Ende {year}"
     return f"{FUNDING_GAP_PHRASE} ab {year}"
+
+
+def end_value_text(value_rappen, format_amount) -> str:
+    """mcq3 (Altbestand, Lehre pkq): ein Endvermoegen unter null ist kein
+    Vermoegen. Statt eines negativen Betrags der bestehende Kundentext der
+    Verzehr-Regel (E2E2-03: «Werte unter null zeigen die Finanzierungslücke»):
+    «Finanzierungslücke CHF 803'336» (nicht gedeckter Betrag, positiv).
+    Sonst der formatierte Betrag."""
+    try:
+        negative = value_rappen is not None and not isinstance(value_rappen, bool) and int(value_rappen) < 0
+    except (TypeError, ValueError):
+        negative = False
+    if negative:
+        return f"{FUNDING_GAP_PHRASE} {format_amount(-int(value_rappen))}"
+    return format_amount(value_rappen)
 
 
 def depletion_axis_year(year_labels, index: int) -> str | None:
@@ -91,9 +107,10 @@ def depletion_note(year_labels, series, offset: int = 0, precision=None, scope: 
             # gerundete Anzeige-Reihe; nur ohne Reserve-Aufschlag (neue Laeufe).
             entry = _precision_entry(precision, scope, "p50") if offset == 0 else None
             if entry is not None:
-                column, first, last = entry
+                column, first, last, open_end = entry
                 return depletion_phrase(raw[0] > 0, depletion_axis_year(year_labels, column),
-                                        span=(depletion_axis_year(year_labels, first), depletion_axis_year(year_labels, last)))
+                                        span=(depletion_axis_year(year_labels, first), depletion_axis_year(year_labels, last),
+                                              depletion_axis_year(year_labels, max(0, first - 1)) if open_end else None))
             # KN4-B / N-917R3-07: Wortwahl wie die App am ROHEN Startwert
             # (advisor-guidance.js), nicht am um die Reserve korrigierten.
             alt = _alt_column(precision, scope, "p50", index)
@@ -102,9 +119,11 @@ def depletion_note(year_labels, series, offset: int = 0, precision=None, scope: 
     return None
 
 
-def _precision_entry(precision, scope: str, key: str) -> tuple[int, int, int] | None:
-    """mcq2 (A4/A5): (Spalte, erste, letzte unsichere Spalte) des Aufbrauchs
-    aus ``monte_carlo.display_precision`` (neue Laeufe mit Bereich), sonst None."""
+def _precision_entry(precision, scope: str, key: str) -> tuple[int, int, int, bool] | None:
+    """mcq2 (A4/A5): (Spalte, erste, letzte unsichere Spalte, offen am Horizont)
+    des Aufbrauchs aus ``monte_carlo.display_precision`` (neue Laeufe mit
+    Bereich), sonst None. mcq3 (B4): ``open_end`` (``core.mc_precision.
+    depletion_columns``); Laeufe ohne das Feld: False (Bereich wie bisher)."""
     if not isinstance(precision, dict):
         return None
     entry = (precision.get(f"{scope}_depletion_columns") or {}).get(key)
@@ -113,12 +132,22 @@ def _precision_entry(precision, scope: str, key: str) -> tuple[int, int, int] | 
             for name in ("column", "first", "last")):
         return None
     column, first, last = int(entry["column"]), int(entry["first"]), int(entry["last"])
-    return (column, first, last) if first <= column <= last else None
+    return (column, first, last, entry.get("open_end") is True) if first <= column <= last else None
 
 
 def depletion_span_text(span) -> str | None:
     """mcq2 (A5): «um JJJJ/JJJJ» (zwei benachbarte Jahre) bzw. «zwischen JJJJ
-    und JJJJ» (drei und mehr Jahre); None, wenn das Jahr eindeutig ist."""
+    und JJJJ» (drei und mehr Jahre); None, wenn das Jahr eindeutig ist.
+
+    mcq3 (B4): ``span`` = (erstes, letztes, nach) mit ``nach`` = Jahr vor dem
+    ersten unsicheren Jahr, wenn der Bereich am Horizont offen ist: «nach JJJJ».
+    Begruendung: belegt ist nur die Untergrenze (bis Ende JJJJ liegt das Quantil
+    sicher ueber null); ein Ende (Jahr, «um», «zwischen», «spätestens») gibt die
+    Simulation nicht her, weil das Aufbrauchen auch nach dem Horizont liegen kann."""
+    if isinstance(span, (list, tuple)) and len(span) == 3 and span[2]:
+        return f"{AFTER_YEAR_WORD} {span[2]}"
+    if isinstance(span, (list, tuple)) and len(span) == 3:
+        span = span[:2]
     if not isinstance(span, (list, tuple)) or len(span) != 2 or not span[0] or not span[1]:
         return None
     a, b = sorted((str(span[0]), str(span[1])))
@@ -210,9 +239,10 @@ def fan_depletion_points(paths: dict | None) -> list[dict]:
         entry = _precision_entry(paths.get("display_precision"), "target", key)
         if entry is not None and 0 <= entry[0] < len(axis):
             # mcq2 (A4/A5): Spalte und Bereich aus der ungerundeten Simulation.
-            column, first, last = entry
+            column, first, last, open_end = entry
             out.append({"key": key, "label": label, "index": column, "year": axis[column], "alt_year": None,
-                        "span": (axis[min(first, len(axis) - 1)], axis[min(last, len(axis) - 1)])})
+                        "span": (axis[min(first, len(axis) - 1)], axis[min(last, len(axis) - 1)],
+                                 axis[min(max(0, first - 1), len(axis) - 1)] if open_end else None)})
             continue
         for index, value in enumerate(values):
             if value is not None and value < 0:

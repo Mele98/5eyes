@@ -108,7 +108,8 @@ def test_display_from_payload_in_app_payload_and_report():
 
     ta, _goal, _mandate = _ta([_row()])
     ta.effective_constraints_json = None
-    rows = _stored_goal_achievability(ta)
+    # mcq3 (B1): ohne Simulation fail-closed; hier mit Faecher, Ziel nicht nachbewertet.
+    rows = _stored_goal_achievability(ta, monte_carlo={"goal_summaries": [{"goal_id": "__kein_fixture_ziel__"}]})
     assert rows[0]["status"] == "knapp" and rows[0]["goal_metric_payload_hash"]
 
 

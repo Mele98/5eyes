@@ -115,6 +115,9 @@ from core.goal_metric_contract import (
     canonical_goal_rows,
     goal_status_display,
     m3_status_by_goal,
+    simulation_counts,
+    GOAL_SHORTFALL_NO_AMOUNT_REASON,
+    GOAL_SHORTFALL_NO_AMOUNT_TYPES,
 )
 from core.risk_parameter_set import ParameterSetMissing
 from services.portfolio_engine_reserve import _expense_due_inflation_factor as _goal_due_inflation_factor  # zielwk2 (CIO 6)
@@ -160,6 +163,7 @@ from services.goal_success_status import (
 
 from core.customer_terms import mc_goal_precision_text  # mcq2 (A1)
 from core.mc_precision import probability_band_text, round_amount_to_step  # mcq2 (A1, P25)
+from core.presentation_rounding import probability_pct  # mcq3 (B8)
 
 logger = logging.getLogger(__name__)
 
@@ -903,7 +907,7 @@ def _merge_goal_analysis_with_monte_carlo(
             row.update({
                 "achievement_score": int(summary.get("score", item.get("achievement_score") or 0)),
                 "success_rate_pct": int(summary.get("success_rate_pct") or 0),
-                "path_success_rate_pct": int(summary.get("success_rate_pct") or 0),
+                "path_success_rate_pct": probability_pct(_simulation_probability(summary)),  # mcq3 (B8)
                 "funded_ratio_p50": float(summary.get("funded_ratio_p50") or 0),
                 "median_achievement_pct": int(summary.get("median_achievement_pct") or 0),
                 "pessimistic_shortfall_rappen": max(0, int(summary.get("pessimistic_shortfall_rappen") or 0)),
@@ -923,7 +927,7 @@ def _merge_goal_analysis_with_monte_carlo(
             probability = max(0.0, min(1.0, float(summary.get("success_rate_pct") or 0) / 100.0))
             source = SUCCESS_SOURCE_SIMULATION
         if probability is not None:
-            pct = int(round(probability * 100))
+            pct = probability_pct(probability)  # mcq3 (B8): eine Rundung (p -> bps -> %), HALF_UP
             meta = notes.get(str(item.get("goal_id") or "")) or {}
             row.update({
                 "success_probability": probability,
@@ -952,6 +956,15 @@ def _summary_projected_value(summary: dict, item: dict) -> int:
     return int(value if value is not None else (item.get("projected_value_rappen") or 0))
 
 
+def _simulation_probability(summary: dict) -> float:
+    """mcq3 (B8): Anzeige-Wkt. der Simulationszeile (IST-Spalte) aus Zaehler/Nenner
+    (exakt, dann die eine Rundung); Altbestand ohne Zaehler: ``success_rate_pct``."""
+    counts = simulation_counts(summary)
+    if counts is not None:
+        return counts[0] / counts[1]
+    return max(0.0, min(1.0, float(summary.get("success_rate_pct") or 0) / 100.0))
+
+
 def _success_precision_note(source: str, n_paths) -> str | None:
     """mcq2 (A1 Pkt. 2): Genauigkeitssatz je Quelle mit deren Pfadzahl (Text aus
     core.customer_terms; Band aus core.mc_precision, dieselbe Regel wie der Faecher)."""
@@ -971,7 +984,14 @@ def _shortfall_of_probability_source(row: dict, summary: dict | None, source: st
     genau diesen Wert ein). Optimierer-Quelle: Wert der Optimierer-Zeile
     (gleiche Pfade, Gewichte, Scope; ohne Betragsziel ``None`` = nicht
     bewertet); Simulationsquelle: Wert der Simulation. Ohne Quelle (nicht
-    bewertet, Altbestand ohne Optimierer-Fehlbetrag): kein Wert."""
+    bewertet, Altbestand ohne Optimierer-Fehlbetrag): kein Wert. mcq3 (B9): Ziel
+    ohne Betrag (Renditeziel, Maximierung) in JEDER Spalte (SOLL und IST) «entfällt»,
+    nie ein Simulationsbetrag neben «entfällt»."""
+    if source is not None and str(row.get("goal_type") or "") in GOAL_SHORTFALL_NO_AMOUNT_TYPES:
+        # Kein CHF-Fehlbetrag: auch der Simulations-Rohwert (pessimistic_shortfall_rappen) entfaellt.
+        return {"shortfall_p25_rappen": None, "shortfall_reference_rappen": None, "shortfall_source": source,
+                "pessimistic_shortfall_rappen": None,
+                "shortfall_not_evaluated_reason": GOAL_SHORTFALL_NO_AMOUNT_REASON, "shortfall_p25_display_step_rappen": None}
     if source in (SUCCESS_SOURCE_OPTIMIZER, SUCCESS_SOURCE_REEVALUATION) and optimizer_shortfall is not None:
         # mcq2 (A1): nachbewertete Zeile = Fehlbetrag derselben Simulation (Zeile schon ueberlagert).
         value = optimizer_shortfall.get("shortfall_p25_rappen")
@@ -1035,7 +1055,7 @@ def _stored_goal_achievability(allocation, *, log_invalid: bool = True, monte_ca
         return []
     rows = [item for item in parsed if isinstance(item, dict)] if isinstance(parsed, list) else []
     rows = canonical_goal_rows(rows, allocation)  # P5b / N-925-03: Anzeige aus dem M-3-Payload
-    rows = reevaluate_achievability(rows, monte_carlo) if monte_carlo else rows
+    rows = reevaluate_achievability(rows, monte_carlo)  # mcq3 (B1): ohne Simulation fail-closed, nie Optimizer-Zahl
     legend = stored_status_legend(rows)  # zielwk2 (CIO 5)
     return [{**row, "status_legend": legend} if row.get("goal_metric_payload_hash") else row for row in rows]
 

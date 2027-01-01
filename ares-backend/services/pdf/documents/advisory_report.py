@@ -21,6 +21,7 @@ from core.customer_terms import (
     goal_date_text,
     goal_value_display,
     goal_value_text,
+    goal_type_label,
     longevity_horizon_lines,
     STRESS_RECOVERY_SHORT_LABEL,
     HYPO_NOTE_CONTINUED,
@@ -867,12 +868,9 @@ def _build_wealth_summary_block(wealth: dict, styles: dict, *, currency: str = "
         ("Kredite", format_chf_rappen(wealth.get("kredite_rappen"), currency=currency)),
     ]
     if wealth.get("valuation_as_of"):
-        basis = str(wealth.get("fx_basis_hash") or "")
-        rows.append((
-            "Bewertungsstand",
-            _safe_string(f"{wealth.get('valuation_as_of')} · FX-Basis {basis[:12]}" if basis
-                         else wealth.get("valuation_as_of")),
-        ))
+        # mcq3 (Altbestand): interne Kennungen (FX-Basis-Hash) nie im Kunden-PDF;
+        # die Bindung bleibt im Payload (``fx_basis_hash``) und im Archiv.
+        rows.append(("Bewertungsstand", _safe_string(wealth.get("valuation_as_of"))))
     if isinstance(wealth.get("fx_status"), dict):
         rows.append(("Hinweis", _safe_string(
             "Summen gesperrt: Wechselkurs fehlt oder ist nicht aktuell ("
@@ -1908,8 +1906,8 @@ def _goals_table(
             "nicht bewertet" if g.get("outside_simulation_horizon")  # H301-02
             else format_bps_as_probability(g.get("probability_bps"))  # H-311 WM-19, H-318c P2-5
         )
-        # Technischer Typ-Schluessel ohne Unterstrich (Einmalige_Ausgabe).
-        kind_texts.append(" · ".join(filter(None, (_safe_string(g.get("goal_type")).replace("_", " "),
+        # mcq3 (P3): Typ-Etikett aus customer_terms.GOAL_TYPE_LABELS (eine Quelle).
+        kind_texts.append(" · ".join(filter(None, (goal_type_label(g.get("goal_type")) if g.get("goal_type") else "",
                                                    _safe_string(g.get("hardness"))))) or "—")
         texts.append([
             _safe_string(g.get("label")),

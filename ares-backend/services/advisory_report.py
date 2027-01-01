@@ -59,6 +59,7 @@ from models.users import User
 from models.allocation import OptimizerPolicy
 from models.wealth import Cashflow, WealthInflow, WealthPosition
 from services.valuation_clock import bound_valuation_date, bound_valuation_date_or_none, parse_valuation_date  # H-375 F4
+from core.presentation_rounding import probability_bps  # mcq3 (B8)
 from services.fx_basis import FxBasisError, compute_wealth_totals, load_fx_basis, strict_model_fx_source
 from services.product_exposures import (  # H-306 AUD-DC-01 / H-310b A2
     UNASSIGNED_EXPOSURE_KEY,
@@ -1420,26 +1421,19 @@ def _stored_goal_evidence(ta, *, rows: bool, monte_carlo: dict | None = None):
     return [r for r in parsed if isinstance(r, dict)]
 
 
-def _probability_bps(probability: float) -> int:
-    """Wahrscheinlichkeit 0..1 -> bps. H-318c P2-5: nur exakt 0/1 wird 0/10000
-    -- ein Wert knapp unter 1 (z. B. 0.99996) bleibt 9999 und erscheint als
-    «> 99 %», nie als «100 %» (gilt sinngemaess fuer knapp ueber 0)."""
-    bps = int(round(probability * 10000))
-    if probability < 1 and bps >= 10000:
-        return 9999
-    if probability > 0 and bps <= 0:
-        return 1
-    return bps
+# Wahrscheinlichkeit 0..1 -> bps (H-318c P2-5: nur exakt 0/1 wird 0/10000).
+# mcq3 (B8): die EINE Rundung der Kundenanzeige (HALF_UP, exakt), nicht round().
+_probability_bps = probability_bps
 
 
 def _plan_solvency_payload(plan_row: dict | None) -> dict[str, Any] | None:
     """Plan-Solvenz fuer Bericht/React: genau ein Wert, klar beschriftet."""
     from services.optimizer.goal_attribution import PLAN_SOLVENCY_LABEL
 
-    if not plan_row:
-        return None
+    if not plan_row or plan_row.get("probability") is None:
+        return None  # mcq3 (B1/B6): nicht bewertet -> kein Wert, nie 0 %
     try:
-        probability = float(plan_row.get("probability", 0) or 0)
+        probability = float(plan_row.get("probability"))
     except (TypeError, ValueError):
         return None
     goal_ids = plan_row.get("goal_ids") or []
@@ -1490,7 +1484,9 @@ def _compute_goal_achievement_score_bps(db: Session, mandate: Mandate) -> int | 
         if r.get("outside_simulation_horizon") or r.get("status") == "ausserhalb_horizont":
             continue
         meta = goal_by_id.get(str(r.get("goal_id", "") or ""))
-        probability = float(r.get("probability", 0) or 0)  # 0..1
+        if r.get("probability") is None:
+            return None  # mcq3 (B1): ohne Zielzahl (gesperrter Faecher) kein Score, nie 0 %
+        probability = float(r.get("probability"))  # 0..1
         pairs.append((probability, report_goal_weight(getattr(meta, "weight_bps", 0) if meta else 0)))
     return weighted_success_probability_bps(pairs)
 
@@ -2532,7 +2528,16 @@ def _check_zielkompatibilitaet(db: Session, mandate: Mandate) -> dict[str, Any]:
             "Keine Zielerreichungs-Daten verfügbar.",
             "Anlagestrategie mit Monte-Carlo-Simulation berechnen.",
         )
-    rows, _plan_row = _load_goal_achievability_view(ta, _report_strategy_monte_carlo(db, mandate))
+    monte_carlo = _report_strategy_monte_carlo(db, mandate)
+    rows, _plan_row = _load_goal_achievability_view(ta, monte_carlo)
+    if rows and monte_carlo is None:
+        # mcq3 (B1): gesperrter Faecher -> keine Zielzahl, auch keine gespeicherte
+        # Optimierer-Warnung als Ersatz; Grund wie im Faecher-Hinweis.
+        return _verdict(
+            "Zielkompatibilität", "nicht_beurteilbar",
+            str(_cached_fan_section(db, mandate)[0].get("note") or "") or "Keine Prognose verfügbar.",
+            "Grund beheben, danach Bericht neu erstellen.",
+        )
     if not rows:
         return _verdict(
             "Zielkompatibilität", "nicht_beurteilbar",
@@ -3095,7 +3100,8 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
     # GOAL-ACHIEVABILITY-ATTRIBUTION-001: Zielzeilen (priorisiert) und die
     # EINE Plan-Solvenz getrennt -- der gemeinsame Wert wird nie als
     # Zielzeile ausgegeben.
-    rows, plan_row = _load_goal_achievability_view(ta, _report_strategy_monte_carlo(db, mandate))
+    monte_carlo = _report_strategy_monte_carlo(db, mandate)
+    rows, plan_row = _load_goal_achievability_view(ta, monte_carlo)
 
     # Goal-Metadaten ergänzen (Label, Ziel-Datum) aus Goal-Tabelle, falls
     # die persistierte JSON-Zeile keinen Namen mitbringt.
@@ -3103,7 +3109,9 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
     goal_by_id = {str(g.id): g for g in goal_rows}
     # R-00d (H-307 Q4): Fehlbetrag je Ziel aus dem gespeicherten Snapshot der
     # Soll-Allokation (dieselbe Quelle wie App und Anlagestrategie-PDF).
-    shortfall = _stored_goal_shortfall(ta, _report_strategy_monte_carlo(db, mandate))
+    # mcq3 (B1): ohne Simulation (gesperrter Faecher) kein Fehlbetrag -- auch kein
+    # Optimierer-Eintrag eines Altbestands (fail-closed wie die Zielzeile).
+    shortfall = _stored_goal_shortfall(ta, monte_carlo) if monte_carlo is not None else {}
 
     goals: list[dict[str, Any]] = []
     if not rows and goal_rows:
@@ -3153,7 +3161,7 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
     for r in rows:
         gid = str(r.get("goal_id", "") or "")
         meta = goal_by_id.get(gid)
-        probability = float(r.get("probability", 0) or 0)  # 0..1
+        probability = None if r.get("probability") is None else float(r.get("probability"))  # 0..1; mcq3 (B1): None = keine Zahl
         # Goal-Typ-spezifisches Zielmass: Vermögensziele nutzen
         # target_wealth_rappen, Cashflow-/Pension-Ziele target_amount_rappen,
         # Rendite-Ziele target_return_bps (= None hier, da kein Rappen-Wert).
@@ -3175,7 +3183,7 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
             "hardness": str(r.get("hardness", "") or ""),
             # H301-02: ausserhalb Horizont = nicht bewertet -> None, nie 0 %.
             "probability_bps": (
-                None if r.get("outside_simulation_horizon") or r.get("status") == "ausserhalb_horizont"
+                None if probability is None or r.get("outside_simulation_horizon") or r.get("status") == "ausserhalb_horizont"
                 else _probability_bps(probability)
             ),
             # P5c / N-930-01: M-3-Status der kanonischen Zeile samt Wort/Farbe.
@@ -3243,6 +3251,11 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
                 goal_shortfall=None,  # R-00d: veralteter Snapshot wird nicht gezeigt
             )
         plan_row = None
+    if monte_carlo is None:
+        # mcq3 (B1): ohne Simulation auch keine Ursachenverteilung (Optimierer-Evidenz).
+        for goal in goals:
+            goal.update(failure_event_id=None, failure_event_distribution=None,
+                        failure_cause_summary=None, failure_evidence_status="unavailable")
 
     return {
         "goals": goals,

@@ -122,6 +122,22 @@
     var diff = (ra.neg ? -ra.units : ra.units) - (rb.neg ? -rb.units : rb.units);
     return formatPpBps({ neg: diff < ZERO, coef: diff < ZERO ? -diff : diff, exp: 2 - n }, n, opts);
   }
+  // mcq3 (B8): EINE Rundung jeder angezeigten Wahrscheinlichkeit (Spiegel von
+  // core.presentation_rounding.probability_bps/probability_pct): exakt HALF_UP auf
+  // der Dezimalform (BigInt), p -> bps -> ganze %; nur exakt 0/1 wird 0/10000.
+  function probabilityBps(p) {
+    var d = toDecimal(p);
+    if (!d) return null;
+    if (d.neg || d.coef === ZERO) return 0;
+    var units = Number(roundUnits(scale(d, 4), 0).units);
+    var belowOne = d.exp < 0 && d.coef < pow10(-d.exp);
+    if (units >= 10000) return belowOne ? 9999 : 10000;
+    return Math.max(1, units);
+  }
+  function probabilityPct(p) {
+    var bps = probabilityBps(p);
+    return bps === null ? null : Math.floor((bps + 50) / 100);
+  }
   // H-318c P2-5 (Bankpraxis): eine Wahrscheinlichkeit zeigt nie 100 % bzw. 0 %,
   // ausser exakt: >= 99.5 -> "> 99 %", ]0, 0.5] -> "< 1 %".
   function formatProbabilityPct(valuePct, opts) {
@@ -452,6 +468,9 @@
     if (entry && isInt(entry.column) && isInt(entry.first) && isInt(entry.last) && entry.first <= entry.column && entry.column <= entry.last) {
       var y0 = axis(entry.first), y1 = axis(entry.last), yc = axis(entry.column);
       if (!yc) return null;
+      // mcq3 (B4): Bereich am Horizont offen -> nur die belegte Untergrenze («nach JJJJ»,
+      // Python core.depletion_display.depletion_span_text).
+      if (entry.open_end === true) { var ya = axis(Math.max(0, entry.first - 1)); if (ya) return '>' + ya; }
       if (y0 && y1 && y0 !== y1) return Number(y1) - Number(y0) >= 2 ? y0 + '..' + y1 : y0 + '/' + y1;
       return yc;
     }
@@ -470,6 +489,7 @@
   function isInt(v) { return typeof v === 'number' && isFinite(v) && Math.floor(v) === v; }
   function mcSpanText(year) {
     var y = String(year), k = y.indexOf('..');
+    if (y.charAt(0) === '>') return 'nach ' + y.slice(1);
     if (k > 0) return 'zwischen ' + y.slice(0, k) + ' und ' + y.slice(k + 2);
     return y.indexOf('/') > 0 ? 'um ' + y : null;
   }
@@ -488,6 +508,8 @@
     formatDecimal: formatDecimal,
     formatPercent: formatPercent,
     formatPercentBps: formatPercentBps,
+    probabilityBps: probabilityBps,
+    probabilityPct: probabilityPct,
     formatProbabilityPct: formatProbabilityPct,
     formatPpBps: formatPpBps,
     formatPpDifferenceBps: formatPpDifferenceBps,

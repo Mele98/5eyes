@@ -46,6 +46,7 @@ from core.depletion_display import (  # noqa: E402,F401  (Re-Export fuer bestehe
     NOT_MEANINGFUL,
     TOTAL_LOSS_BPS as _TOTAL_LOSS_BPS,
     depleted,
+    end_value_text,
     not_meaningful_text,
 )
 
@@ -100,10 +101,14 @@ def _fmt_sharpe(value: float | None) -> str:
 
 def _fmt_chf_pair_row(label: str, soll_rappen: int | None, ist_rappen: int | None, currency: str) -> list:
     cell_style = make_paragraph_styles().get("small_muted") or make_paragraph_styles().get("body")
+
+    def amount(value):
+        return format_chf_rappen(value, currency=currency)
+    # mcq3 (Altbestand): Endvermoegen < 0 -> Verzehr-Wortwahl, nie ein negativer Betrag.
     return [
         Paragraph(_esc(label), cell_style),
-        Paragraph(_esc(format_chf_rappen(soll_rappen, currency=currency)), cell_style),
-        Paragraph(_esc(format_chf_rappen(ist_rappen, currency=currency)), cell_style),
+        Paragraph(_esc(end_value_text(soll_rappen, amount)), cell_style),
+        Paragraph(_esc(end_value_text(ist_rappen, amount)), cell_style),
     ]
 
 
@@ -227,7 +232,8 @@ def make_sollist_kennzahlen_table(
     notes = [f"{side}: {note}" for side, note in (("SOLL-Strategie", target_depletion_note),
                                                   ("IST-Portfolio", current_depletion_note)) if note]
     hint = ("; ".join(notes) + " (mittlerer Verlauf). " if notes else "") + (
-        "Werte unter null zeigen die Finanzierungslücke. Rendite, Drawdown und Sharpe-Ratio "
+        "Endwerte unter null sind als Finanzierungslücke ausgewiesen (nicht gedeckter Betrag). "
+        "Rendite, Drawdown und Sharpe-Ratio "
         "sind bei aufgebrauchtem Vermögen nicht aussagekräftig."
     )
     return [table, rate_note, Paragraph(f'<font color="#7c2d12">{_esc(hint)}</font>', cell_style)]

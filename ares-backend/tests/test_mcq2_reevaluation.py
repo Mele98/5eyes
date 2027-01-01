@@ -80,7 +80,9 @@ def test_close_decision_shows_the_reevaluation_with_a_note():
 def test_uncertified_and_outside_horizon_rows_are_not_reevaluated():
     rows = [_row(status="nicht_bewertbar"), _row(outside_simulation_horizon=True), _row(tau=None)]
     assert reevaluate_achievability(rows, _mc()) == rows
-    assert reevaluate_achievability([_row()], None) == [_row()]
+    # mcq3 (B1): ohne Simulation fail-closed -- vorher kam die Optimizer-Zeile unveraendert zurueck.
+    blocked = reevaluate_achievability([_row()], None)[0]
+    assert (blocked["probability"], blocked["status"], blocked["shortfall_p25_rappen"]) == (None, "nicht_bewertbar", None)
 
 
 def test_plan_row_needs_the_same_goal_set():

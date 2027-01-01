@@ -614,6 +614,46 @@ def format_bps_as_pct(bps: Any, *, decimals: int = 1) -> str:
     return format_percent_bps(bps, decimals)
 
 
+def probability_bps(probability: Any) -> int | None:
+    """mcq3 (B8): EINE Rundung jeder angezeigten Wahrscheinlichkeit (0..1 -> bps).
+
+    Exakt und ``ROUND_HALF_UP`` auf der Dezimalform (``to_decimal``: Float ueber
+    ``repr``, Ganzzahl-Arithmetik, kein ``round()`` mit Banker's Rounding):
+    2'500/20'000 = 0.125 -> 1250. Ausserhalb 0..1 auf den Rand; H-318c P2-5:
+    nur exakt 0/1 wird 0/10000 (0.99996 -> 9999, 0.00004 -> 1). JS-Spiegel
+    ``AresRounding.probabilityBps`` (presentation-rounding.js)."""
+    d = to_decimal(probability)
+    if d is None:
+        return None
+    neg, coef, exp = d
+    if neg or coef == 0:
+        return 0
+    _neg, units = _round_units(_scale(d, 4), 0)
+    if units >= 10000:
+        return 9999 if _below_one(d) else 10000
+    return max(1, units)
+
+
+def _below_one(d: tuple[bool, int, int]) -> bool:
+    _neg, coef, exp = d
+    return exp < 0 and coef < 10 ** (-exp)
+
+
+def probability_pct(probability: Any) -> int | None:
+    """mcq3 (B8): ganze Prozent einer Wahrscheinlichkeit -- IMMER aus den
+    publizierten bps (``probability_bps``), HALF_UP auf Ganzzahlen. Eine Kette
+    p -> bps -> % fuer Payload, PDF, Bericht, Reporting und App: 0.125 -> 13.
+    JS-Spiegel ``AresRounding.probabilityPct``."""
+    bps = probability_bps(probability)
+    return None if bps is None else (bps + 50) // 100
+
+
+def format_probability(probability: Any) -> str:
+    """Wahrscheinlichkeit 0..1 als Kundentext (ganze Prozent mit Grenzen),
+    ueber dieselbe Kette wie ``probability_pct``."""
+    return format_bps_as_probability(probability_bps(probability))
+
+
 def format_bps_as_probability(bps: Any) -> str:
     """Wahrscheinlichkeit in bps -> ganze Prozent mit Grenzen (H-318c P2-5,
     ``format_probability_pct``): ``9960 -> > 99 %``, ``30 -> < 1 %``."""
@@ -697,7 +737,7 @@ __all__ = [
     "format_amount_minor", "format_apportioned_percent_bps", "format_bps_as_pct", "goal_value_formatters",
     "format_bps_signed_pct", "format_compact_amount", "format_decimal", "format_minor_number",
     "format_money_compact_minor", "format_money_minor", "format_number", "format_pct_value",
-    "format_bps_as_probability", "format_percent", "format_percent_bps", "format_pp_bps", "format_pp_difference_bps", "format_probability_pct", "format_signed_money_minor",
+    "format_bps_as_probability", "format_probability", "probability_bps", "probability_pct", "format_percent", "format_percent_bps", "format_pp_bps", "format_pp_difference_bps", "format_probability_pct", "format_signed_money_minor",
     "golden_path", "golden_vectors", "load_golden", "ordered_for_apportionment",
     "presentation_amounts", "presentation_artifact", "run_case", "split_largest_remainder",
     "sub_allocation_pct_texts", "to_decimal", "whole_units",

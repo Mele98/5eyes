@@ -203,15 +203,23 @@ def depletion_columns(quantile_series: dict, negative_paths_by_column: Sequence[
     """Je Quantil die erste Spalte strikt unter null (mcq2, A1212 A4: auf der
     UNGERUNDETEN Reihe), die naechste nicht sicher unterscheidbare
     Nachbarspalte ``alt`` und der ganze unsichere Bereich ``first``..``last``:
-    ``{"p50": {"column": c, "alt": a|None, "first": f, "last": l}}``."""
+    ``{"p50": {"column": c, "alt": a|None, "first": f, "last": l, "open_end": b}}``.
+
+    mcq3 (B4): ``open_end`` = der unsichere Bereich reicht bis an das Ende der
+    Simulation und schliesst dort ``quantile`` noch ein (Wilson-Untergrenze der
+    letzten Spalte <= q): ob das Quantil innerhalb des Horizonts ueberhaupt
+    aufgebraucht ist, ist offen -- die Anzeige nennt dann nur die belegte
+    Untergrenze («nach JJJJ»), nie ein Jahr oder einen Bereich mit Ende."""
+    counts = [int(v) for v in negative_paths_by_column or ()]
     out: dict = {}
     for key, q in DEPLETION_QUANTILES:
         series = quantile_series.get(key) or []
         column = next((c for c, v in enumerate(series) if v is not None and v < 0), None)
         if column is not None:
             first, last = depletion_uncertain_range(column, negative_paths_by_column, n, q)
+            open_end = bool(n > 0 and counts and last == len(counts) - 1 and wilson_interval(counts[last], n)[0] <= q)
             out[key] = {"column": column, "alt": depletion_ambiguous_column(column, negative_paths_by_column, n, q),
-                        "first": first, "last": last}
+                        "first": first, "last": last, "open_end": open_end}
     return out
 
 

@@ -602,9 +602,11 @@ def _reevaluation_bound(entries: dict[str, dict], monte_carlo: dict | None) -> d
     derselben Erfolgs-Wkt. (Zaehler/Nenner je Ziel); bei Abweichung «nicht
     verfügbar» (nie eine Zahl einer anderen Rechnung). Ohne Simulation keine
     Aussage (wie Seed/Pfade, ``goal_shortfall_snapshot_matches_simulation``);
-    jeder Kanal, der die Zahl zeigt, uebergibt die Simulation."""
+    jeder Kanal, der die Zahl zeigt, uebergibt die Simulation. mcq3 (B1): ohne
+    Simulation (gesperrter Faecher) bleibt kein Eintrag der Nachbewertung
+    stehen -- fail-closed wie die Zielzeile (vorher unveraendert durchgereicht)."""
     if not isinstance(monte_carlo, dict) or not monte_carlo:
-        return entries
+        return {goal_id: entry for goal_id, entry in entries.items() if entry.get("source") != "reevaluation"}
     summaries = {str(item.get("goal_id")): item for item in ((monte_carlo or {}).get("goal_summaries") or [])
                  if isinstance(item, dict)}
     out = {}

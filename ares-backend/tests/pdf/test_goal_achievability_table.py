@@ -101,7 +101,7 @@ def test_goal_cell_carries_type_and_hardness_as_second_line():
     table = _goals_table(_sample_goals(), _styles())
     expected = [
         ("Pension mit 60", "Lebenshaltung · Hart"),
-        ("Hauskauf", "Vermoegensziel · Primaer"),
+        ("Hauskauf", "Vermögensziel · Primaer"),  # GOAL_TYPE_LABELS (mcq3 P3)
         ("Weltreise", "Lebensziel · Opportunistisch"),
     ]
     for row, (label, kind) in zip(table._cellvalues[1:], expected):

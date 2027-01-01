@@ -169,3 +169,17 @@ def classify_limiting_factor(
     if int((allocation_bps or {}).get("liquidity", 0) or 0) <= int(min_liquidity_bps) + 1:
         return "liquiditaetsreserve"
     return "bandbreite"
+
+
+def displayed_limiting_factor(*, allocation_bps: Mapping[str, int], risky_fraction: int, max_risky_fraction: int,
+                              min_liquidity_bps: int, achievability: list[dict], optimization_status: str | None) -> str:
+    """mcq3 (B3): limitierender Faktor der Strategie aus den ANGEZEIGTEN Zielzeilen
+    (``goal_success_status.reevaluate_achievability``: derselbe Status wie Tabelle,
+    Texte und Revisionsvorschlag), nicht aus den Optimierer-Zeilen davor. Ohne
+    Zielzeilen und bei ausgeschoepftem Risikobudget: «risikoprofil» (wie bisher)."""
+    if not achievability and int(risky_fraction) >= int(max_risky_fraction) - 50:
+        return "risikoprofil"
+    return classify_limiting_factor(
+        allocation_bps=allocation_bps, risky_fraction=risky_fraction, max_risky_fraction=max_risky_fraction,
+        min_liquidity_bps=min_liquidity_bps, bands={}, achievability=achievability,
+        optimization_status=optimization_status)

@@ -1743,6 +1743,9 @@ class GoalAnalysisResponse(BaseModel):
     success_precision_note: Optional[str] = None
     status_reevaluation_note: Optional[str] = None
     shortfall_p25_display_rappen: Optional[int] = None
+    # mcq3 (B9): Ziel ohne Betrag ("no_amount_target") -> App zeigt SOLL und IST
+    # «entfällt (kein Betrag)»; ohne Deklaration verwarf pydantic den Grund (IST mit CHF-Betrag).
+    shortfall_not_evaluated_reason: Optional[str] = None
 
 
 class MonteCarloGoalSummaryResponse(BaseModel):

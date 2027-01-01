@@ -83,11 +83,13 @@ def test_total_loss_median_without_series_is_not_printed_as_minus_100():
     assert "nicht aussagekräftig" in text
 
 
-def _sollist(target_note, current_note, target_cagr=-10_000, current_cagr=-10_000):
+def _sollist(target_note, current_note, target_cagr=-10_000, current_cagr=-10_000, sign=-1):
+    # mcq3: ohne Verzehr (sign=1) sind die Endwerte positiv -- ein negativer Endwert
+    # IST ein Verzehr (Finanzierungsluecke in der Zelle).
     return _pdf_text(make_sollist_kennzahlen_table(
-        target_median_end_rappen=-803_336_00, target_p90_end_rappen=-695_951_00,
-        target_p10_end_rappen=-884_018_00, current_median_end_rappen=-700_363_00,
-        current_p90_end_rappen=-213_088_00, current_p10_end_rappen=-847_989_00,
+        target_median_end_rappen=sign * 803_336_00, target_p90_end_rappen=sign * 695_951_00,
+        target_p10_end_rappen=sign * 884_018_00, current_median_end_rappen=sign * 700_363_00,
+        current_p90_end_rappen=sign * 213_088_00, current_p10_end_rappen=sign * 847_989_00,
         target_cagr_bps=target_cagr, current_cagr_bps=current_cagr,
         target_volatility_1y_bps=357, current_volatility_1y_bps=414,
         end_year_label="2055", target_depletion_note=target_note, current_depletion_note=current_note,
@@ -99,14 +101,15 @@ def test_sollist_table_has_no_minus_100_or_sharpe_on_depletion():
     assert "-100.00" not in text and "-28.24" not in text and "-24.35" not in text, text
     assert "nicht aussagekräftig – Vermögen aufgebraucht bis Ende 2043" in text
     assert "nicht aussagekräftig – Vermögen aufgebraucht bis Ende 2040" in text
-    assert "Werte unter null zeigen die Finanzierungslücke" in text
+    assert "Endwerte unter null sind als Finanzierungslücke ausgewiesen (nicht gedeckter Betrag)" in text
     # Endwerte bleiben sichtbar (Finanzierungsluecke); simulierte Volatilitaet seit
-    # mcq2 (A1212 A3) mit einer Nachkommastelle.
-    assert "803'336" in text and "3.6 %" in text
+    # mcq2 (A1212 A3) mit einer Nachkommastelle. mcq3 (Lehre pkq): nie ein negativer
+    # Betrag -- «Finanzierungslücke CHF 803'336».
+    assert "Finanzierungslücke CHF 803'336" in text and "-803'336" not in text and "3.6 %" in text
 
 
 def test_sollist_table_unchanged_without_depletion():
-    text = _sollist(None, None, target_cagr=504, current_cagr=420)
+    text = _sollist(None, None, target_cagr=504, current_cagr=420, sign=1)
     assert "5.04" in text and "4.20" in text
     assert "nicht aussagekräftig" not in text
     assert "Finanzierungslücke" not in text

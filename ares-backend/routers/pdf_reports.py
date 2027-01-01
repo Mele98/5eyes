@@ -1223,6 +1223,7 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
                 "goal_id": str(getattr(g, "id", "") or ""),  # R-00d: Zuordnung zum Fehlbetrags-Snapshot
                 "rank": int(getattr(g, "rank", 0) or 0),
                 "name": str(getattr(g, "label", "—") or "—"),
+                "goal_type": getattr(g, "goal_type", None),  # mcq3 (P3): Typ-Etikett wie der Bericht
                 "category": str(getattr(g, "goal_family", "") or "—"),
                 "recurrence": str(getattr(g, "frequency", "") or "Einmalig"),
                 "period_label": period,
@@ -1404,6 +1405,10 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
                     # wie Faecher und Kennzahlen (eine Quelle, wie App und Bericht).
                     goal_achievability = reevaluate_achievability(
                         goal_achievability, (engine_payload or {}).get("monte_carlo"))
+                    # mcq3 (P3): Zieltyp aus dem Ziel (goal_type), nicht aus target_kind.
+                    types = {item["goal_id"]: item.get("goal_type") for item in goals_list if item.get("goal_id")}
+                    goal_achievability = [{**r, "goal_type": r.get("goal_type") or types.get(str(r.get("goal_id")))}
+                                          for r in goal_achievability]
             except (TypeError, ValueError) as exc:
                 logger.warning(
                     "Stored goal_achievability_json invalid for TA %s: %s",

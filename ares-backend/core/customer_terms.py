@@ -3598,3 +3598,31 @@ def status_legend_for_rows(rows: object, *, near_miss_ppm: int) -> str | None:
     ``core.goal_metric_contract.TAU_UNREACHABLE_PPM`` (Grenze «knapp»)."""
     levels = [(row.get("hardness"), _tau_ppm(row)) for row in rows or [] if isinstance(row, dict)]
     return goal_status_legend([lv for lv in levels if lv[1] is not None], near_miss_ppm=near_miss_ppm)
+
+# mcq3 (P3, zielwk2): EINE Etikettenquelle fuer den Zieltyp in Bericht und
+# Anlagestrategie (vorher Bericht «Einmalige Ausgabe», Strategie «Cashflow-Ziel»
+# aus target_kind). Technischer goal_type -> Kundenwort; der Optimizer-Wert
+# target_kind nur als Rueckfall (ohne goal_type), im selben Wortschatz.
+GOAL_TYPE_LABELS = {
+    "Renditeziel": "Renditeziel",
+    "Vermoegensziel": "Vermögensziel",
+    "Vermögensziel": "Vermögensziel",
+    "Einmalige_Ausgabe": "Einmalige Ausgabe",
+    "Wiederkehrende_Ausgabe": "Wiederkehrende Ausgabe",
+    "Pensionsausgabe": "Pensionsausgabe",
+    "Maximierung": "Maximierung",
+    "wealth_at_t": "Vermögensziel",
+    "cashflow_in_year": "Einmalige Ausgabe",
+    "outflow_stream": "Wiederkehrende Ausgabe",
+    "return_rate": "Renditeziel",
+    "maximize": "Maximierung",
+}
+
+
+def goal_type_label(goal_type=None, target_kind=None) -> str:
+    """Kundenwort des Zieltyps (GOAL_TYPE_LABELS); unbekannt: Schluessel ohne
+    Unterstrich, leer: «—»."""
+    raw = str(goal_type or target_kind or "").strip()
+    if not raw:
+        return "—"
+    return GOAL_TYPE_LABELS.get(raw, raw.replace("_", " "))
