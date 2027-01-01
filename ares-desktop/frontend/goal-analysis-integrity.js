@@ -6,34 +6,40 @@
 // Ausgelagert neben den Monolithen (Monolith-Budget, Toleranz 0), zusammen mit
 // renderGoalAchievementSollIst (unveraendert verschoben). Klassisches Skript;
 // die Monolith-Helfer (API, escapeHtml, getActiveMandateId, isDemoMandateId,
-// fmtProbPct, fmtLocaleCH, GOAL_SUCCESS_PROBABILITY_TOOLTIP, goalAmpelLegendHtml)
+// fmtProb, fmtProbPct, fmtLocaleCH, GOAL_SUCCESS_PROBABILITY_TOOLTIP, goalAmpelLegendHtml)
 // werden erst beim Aufruf aufgeloest.
 var GOAL_ANALYSIS_INTEGRITY_BOX_ID='aa-goal-integrity';
 
-// Erfolgs-Wkt. einer Zielzeile in % (aus ares-main-09.js hierher, mcq3: Monolith-Budget).
-// mcq3 (B8): aus der Wahrscheinlichkeit ueber die EINE Rundung p -> bps
-// (AresRounding.probabilityBps = core.presentation_rounding.probability_bps), wie
-// Bericht, PDF und Reporting; nur ohne sie der Prozentwert des Payloads.
-function goalSuccessPct(item){
+// Erfolgs-Wkt. einer Zielzeile (aus ares-main-09.js hierher, mcq3: Monolith-Budget).
+// mcq4 (N1/N5): Quelle DER Anzeige ist der exakte Wert p (success_probability, sonst die
+// IST-/Simulationszahl path_success_probability); angezeigt ueber fmtProb(p) =
+// AresRounding.formatProbability = core.presentation_rounding.format_probability (HALF_UP
+// direkt aus p, 0 < p < 1 nie 0 %/100 %). Nur Altbestand ohne p: der Prozentwert der Payload.
+function goalSuccessProbability(item){
   if(!item)return null;
-  var bps=AresRounding.probabilityBps(item.success_probability);
-  if(bps!==null)return bps/100;
-  var v=item.success_probability_pct;
-  if(v===null||v===undefined||v==='')v=item.path_success_rate_pct;
-  if(v===null||v===undefined||v==='')return null;
-  var n=Number(v);
-  return isFinite(n)?Math.max(0,Math.min(100,Math.round(n))):null;
+  var fin=function(v){return v!==null&&v!==undefined&&v!==''&&isFinite(Number(v));};
+  if(fin(item.success_probability))return Number(item.success_probability);
+  if(fin(item.success_probability_pct))return Math.max(0,Math.min(100,Number(item.success_probability_pct)))/100;
+  if(fin(item.path_success_probability))return Number(item.path_success_probability);
+  if(fin(item.path_success_rate_pct))return Math.max(0,Math.min(100,Number(item.path_success_rate_pct)))/100;
+  return null;
 }
-// mcq3 (B2): «Schaetzung aus Simulation» nur fuer die Simulationsquelle
-// (success_probability_source === SUCCESS_SOURCE_SIMULATION) bzw. ohne Quelle und
-// ohne Wert (dann stammt die Zahl aus path_success_rate_pct). Die Nachbewertung
-// ('reevaluation') und der Optimierer sind die kanonische Zahl, keine Schaetzung.
+// Ganze Prozent aus demselben p (Balkenbreite, Sortierung) -- nie Anzeige-Eingang.
+function goalSuccessPct(item){
+  var p=goalSuccessProbability(item);
+  return p===null?null:AresRounding.probabilityPct(p);
+}
+// mcq3 (B2) / mcq4 (N6): EINE Stern-/Schaetzungsregel -- «Schaetzung aus Simulation» nur
+// fuer die Simulationsquelle (success_probability_source === SUCCESS_SOURCE_SIMULATION) bzw.
+// ohne Quelle und ohne kanonischen Wert (dann stammt die Zahl aus der Simulationszeile).
+// Die Nachbewertung ('reevaluation') und der Optimierer sind die kanonische Zahl. Auch die
+// Faecher-Pille (fanGoalProbability) liest genau diese Regel.
 function goalSuccessIsEstimate(item){
-  if(!item||goalSuccessPct(item)===null)return false;
+  if(!item||goalSuccessProbability(item)===null)return false;
   var src=item.success_probability_source;
   if(src==='simulation')return true;
-  return !src&&AresRounding.probabilityBps(item.success_probability)===null
-    &&(item.success_probability_pct===null||item.success_probability_pct===undefined||item.success_probability_pct==='');
+  var fin=function(v){return v!==null&&v!==undefined&&v!==''&&isFinite(Number(v));};
+  return !src&&!fin(item.success_probability)&&!fin(item.success_probability_pct);
 }
 
 // H-291 §4 (Codex): "Eine Prognose ohne Gebuehren darf nicht als Nettoergebnis
@@ -190,7 +196,7 @@ function renderGoalAchievementSollIst(result){
   var ist=(result&&Array.isArray(result.current_goal_analysis))?result.current_goal_analysis:[];
   if(!soll.length||!ist.length){ el.style.display='none'; el.innerHTML=''; return; }
   var istById={}; ist.forEach(function(g){ if(g&&g.goal_id!=null) istById[String(g.goal_id)]=g; });
-  var pct=function(v){ var n=Number(v); return v!=null&&isFinite(n)?fmtProbPct(Math.max(0,Math.min(100,n))):'—'; };  // Rundung im Formatter (Half-up); H301-02: null nie 0 %
+  var pct=function(v){ var n=Number(v); return v!=null&&isFinite(n)?fmtProbPct(Math.max(0,Math.min(100,n))):'—'; };  // Erreichungsgrad (Median); H301-02: null nie 0 %
   var chf=function(r){ var n=Number(r||0); return n>0?formatRappen(n):'—'; };
   // R-00d (H-307 Q4): SOLL-Fehlbetrag aus dem gespeicherten Snapshot (goal_shortfall),
   // derselben Quelle wie Reporting und PDF; nicht bewertet nie 0, ohne Snapshot "nicht verfügbar".
@@ -205,13 +211,14 @@ function renderGoalAchievementSollIst(result){
   // nur aus der Simulation; ohne Simulationswert '—', kein deterministischer 0/100-Ersatz).
   // Sekundaer: Erreichungsgrad im mittleren Szenario (median_achievement_pct = Median,
   // NICHT P25) und der Fehlbetrag im unguenstigen Szenario (P25-Pfad).
-  var successOf=function(g){ return g&&g.path_success_rate_pct!=null?g.path_success_rate_pct:null; };
+  // mcq4 (N1): IST = exakte Simulationszahl (Zaehler/Nenner), dieselbe Anzeige fmtProb wie SOLL.
+  var successOf=function(g){ return g?goalSuccessProbability({path_success_probability:g.path_success_probability,path_success_rate_pct:g.path_success_rate_pct}):null; };
   // H-310c (7.5): SOLL zeigt die Erfolgs-Wkt. DERSELBEN Auswertung wie Status und
   // Fehlbetrag (Optimierer, nach Prioritaet); nur ohne sie den Simulationswert.
   // mcq2 (A1): nachbewertete Zeile (reevaluation) = dieselbe Simulation wie der Faecher.
-  // mcq3 (B8): dieselbe Rundung wie Bericht/PDF (p -> bps, AresRounding.probabilityBps).
-  var successSoll=function(g){ return g&&(g.success_probability_source==='optimizer'||g.success_probability_source==='reevaluation')&&g.success_probability!=null?AresRounding.probabilityBps(Number(g.success_probability))/100:successOf(g); };
-  var successCell=function(v,strong,color){ return '<td style="text-align:right;padding:6px 8px;'+(strong?'font-weight:600;':'')+'color:'+(v==null?'var(--n5)':(color||'var(--n6)'))+'">'+(v==null?'—':pct(v))+'</td>'; };
+  // mcq4 (N1/N5): SOLL und IST ueber DIESELBE Anzeige (fmtProb aus dem exakten p).
+  var successSoll=function(g){ return g&&(g.success_probability_source==='optimizer'||g.success_probability_source==='reevaluation')&&g.success_probability!=null?Number(g.success_probability):successOf(g); };
+  var successCell=function(p,strong,color){ return '<td style="text-align:right;padding:6px 8px;'+(strong?'font-weight:600;':'')+'color:'+(p==null?'var(--n5)':(color||'var(--n6)'))+'">'+fmtProb(p)+'</td>'; };
   var rows=soll.map(function(g){
     var i=istById[String(g.goal_id)]||{};
     return '<tr style="border-bottom:1px solid var(--bg2)">'
@@ -269,7 +276,7 @@ function renderGoalHeadlineTile(summary){
   var allocation=(typeof strategyState!=='undefined'&&strategyState)?strategyState.allocation:null;
   var plan=(allocation&&typeof allocationPlanSolvency==='function')?allocationPlanSolvency(allocation):null;
   var p=plan&&plan.probability!=null&&plan.probability!==''?Number(plan.probability):NaN;
-  var planText=isFinite(p)?fmtProbPct(p*100):'\u2014';
+  var planText=isFinite(p)?fmtProb(p):'\u2014';  // mcq4 (N5): direkt aus p
   var row=document.createElement('div');
   row.style.cssText='display:flex;gap:18px';
   row.appendChild(goalHeadlineCell(goalSuccessTileText(summary),'je Ziel (gewichtet)',GOAL_WEIGHTED_SUCCESS_NOTE,'weighted'));

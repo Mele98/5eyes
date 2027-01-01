@@ -249,20 +249,19 @@ function aaChartLegendHtml(items,rb){
   }
   return html;
 }
-// Leerzustand: Grund + Aktion (berechnet wird erst auf Klick).
-// o: {notice, riskReady, baseText}
+// Leerzustand; o: {notice, block (mcq4 O1), riskReady, baseText}
 function aaChartPendingHtml(o){
   o=o||{};
-  var title=!o.riskReady?'Risikoprofil fehlt':(o.notice?'Strategie veraltet':'Soll-Allokation noch nicht berechnet');
+  var title=!o.riskReady?'Risikoprofil fehlt':o.block?'Prognose gesperrt':(o.notice?'Strategie veraltet':'Soll-Allokation noch nicht berechnet');
   var text=!o.riskReady?'Ohne aktuelles Risikoprofil kann keine Soll-Allokation berechnet werden.'
-    :(o.notice?String(o.notice):'Die Soll-Allokation erscheint nach der nächsten Berechnung.');
-  var btn=o.riskReady?'<button type="button" class="btn-p" x-click="calculateInvestmentStrategy()">Strategie neu berechnen</button>'
+    :String(o.block||o.notice||'Die Soll-Allokation erscheint nach der nächsten Berechnung.');
+  var btn=o.block?'':o.riskReady?'<button type="button" class="btn-p" x-click="calculateInvestmentStrategy()">Strategie neu berechnen</button>'
     :'<button type="button" class="btn" x-click="go(\'rp\')">Zum Risikoprofil</button>';
   return '<div class="aa-pending" role="status"><div class="aa-pending-t">'+aaChartEsc(title)+'</div>'
     +'<div class="aa-pending-x">'+aaChartEsc(text)+' Strategiebasis aktuell: '+aaChartEsc(o.baseText||'Beratungsvermögen noch offen')+'.</div>'
     +'<div class="aa-pending-a">'+btn+'</div></div>';
 }
-// Kennzahlen-Karte unter der Legende.
+// Kennzahlen-Karte.
 // o: Rappen {rein, net (signiert), found, nonPos, uncovered, ber, base, reserve}
 function aaChartContextHtml(o,f){
   var row=function(label,value,sub){

@@ -140,6 +140,8 @@
     if (typeof d === 'string') return cleanText(d, status);
     if (Array.isArray(d)) return validationText(d, status);
     if (d && typeof d === 'object') {
+      // mcq4 (O1): Kundentext des Servers (core.customer_terms), z. B. FX-Sperre
+      if (typeof d.customer_text === 'string' && d.customer_text) return cleanText(d.customer_text, status);
       // bekannter Code -> eigener Satz; sonst Servertext (deutsch) bzw. neutraler Status-Satz
       if (d.reason_code && REASONS[d.reason_code] && (!d.message || isForeignText(d.message))) return REASONS[d.reason_code];
       if (d.message) return cleanText(d.message, status);
