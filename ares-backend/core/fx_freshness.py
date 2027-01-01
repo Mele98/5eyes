@@ -219,7 +219,19 @@ FRESHNESS_CAUSE_TEXTS = {
     "product_evidence": "Produktnachweis abgelaufen, widerrufen oder ersetzt",
     # PK-33: services.mandate_fee_agreements.approve_agreement
     "fee_agreement": "Gebührenvereinbarung des Mandats freigegeben – Kosten neu berechnen",
+    # PK-33c (A1197b P2-3): am Stichtag gilt eine andere Fassung als bei der Berechnung.
+    "fee_agreement_version": "Gebührenvereinbarung des Mandats gewechselt – Strategie neu berechnen",
 }
+FEE_AGREEMENT_STALE_MESSAGE = (
+    "Die gespeicherte Soll-Allokation ist veraltet: seit der Berechnung gilt eine andere Fassung der "
+    "Gebührenvereinbarung des Mandats. Bitte Strategie neu berechnen."
+)
+
+
+def fee_agreement_stale_message() -> StaleAllocationReason:
+    """PK-33c (A1197b P2-3): Veraltung durch einen Fassungswechsel der
+    Gebuehrenvereinbarung (``core.fee_agreement.fee_agreement_drift``)."""
+    return _stale_reason(FEE_AGREEMENT_STALE_MESSAGE, "fee_agreement_version")
 
 
 def freshness_cause(kind: str, currencies: Any = (), text: str | None = None) -> dict:
@@ -235,8 +247,10 @@ def freshness_cause(kind: str, currencies: Any = (), text: str | None = None) ->
 
 
 __all__ = [
+    "FEE_AGREEMENT_STALE_MESSAGE",
     "FRESHNESS_CAUSE_TEXTS",
     "StaleAllocationReason",
+    "fee_agreement_stale_message",
     "freshness_cause",
     "mortality_table_stale_message",
     "INPUT_ROWS_SNAPSHOT_KEY",

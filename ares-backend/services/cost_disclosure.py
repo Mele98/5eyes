@@ -26,12 +26,15 @@ from core.fee_schedule import (
     whole_mode_drop_limits,
     whole_mode_drops,
 )
+from core.client_signature_proof import client_signed_document, zurich_day  # PK-33c: eine Nachweisregel
 from core.fee_agreement import (  # R-00c: eine MWST-Quelle fuer Kostenausweis und Prognose
     FEE_SCHEDULE_CURRENCY_MISMATCH,
     FORECAST_TRANSACTION_KEYS,
     FeeScheduleInvalid,
     TENANT_VAT_SQL,
     normalize_fee_schedule,
+    fee_agreement_drift,
+    vat_status_and_rate,
     mandate_agreements_blocked,
     read_mandate_fee_agreements,
     recommendation_run_fee_origin,
@@ -443,8 +446,14 @@ def build_cost_disclosure(
     *,
     target_allocation_id: Any = _CURRENT_TA_UNSET,
     turnover_basis: Any = _TURNOVER_UNSET,
+    current_run: Any = _CURRENT_TA_UNSET,
 ) -> dict[str, Any]:
     """Build a stable ex-ante cost payload for one mandate.
+
+    PK-33c (N+1-Guard): ``current_run`` = der vom Aufrufer bereits mit
+    ``resolve_current_recommendation_run(db, mandate.id, target_allocation_id)``
+    aufgeloeste Lauf (nur zusammen mit ``target_allocation_id``); dieselbe
+    Regel, keine zweite Abfrage.
 
     H-306 AUD-DC-05: ``turnover_basis`` = Umschlagsbasis eines Aufrufers mit
     Bestandsbewertung (Depotcheck ``umschlagsbasis``). Ein eingefrorener
@@ -481,7 +490,8 @@ def build_cost_disclosure(
     # Rejected/Superseded nie) -- sie steckt jetzt im gemeinsamen Resolver,
     # zusaetzlich gebunden an die aktuelle TA. Eine Abfrage, wie vorher
     # (N+1-Guard `test_specific_tables_are_queried_at_most_twice`).
-    best_run = resolve_current_recommendation_run(db, mandate.id, target_allocation_id)
+    best_run = (current_run if current_run is not _CURRENT_TA_UNSET
+                else resolve_current_recommendation_run(db, mandate.id, target_allocation_id))
 
     if best_run is None:
         # Diagnose nur im Pending-Pfad (kein Einfluss auf den Normalfall):
@@ -529,7 +539,8 @@ def build_cost_disclosure(
     # bereits ausgehaendigten Dokuments.
     frozen, snapshot_reason = load_frozen_cost_disclosure(best_run)
     if frozen is not None:
-        return with_fee_origin_scope(with_cost_display_amounts(frozen), best_run, mandate.id, db)
+        return with_fee_origin_scope(with_cost_display_amounts(frozen), best_run, mandate.id, db,
+                                     tenant_id=getattr(mandate, "tenant_id", None))
     if snapshot_reason is not None:
         # Snapshot vorhanden, aber unbrauchbar (kaputtes JSON oder Hash
         # passt nicht zum Inhalt). Hier NICHT live weiterrechnen: der Lauf
@@ -575,10 +586,12 @@ def build_cost_disclosure(
                 "ausgewiesenen abweichen -- für einen belegbaren Ausweis die "
                 "Strategie neu berechnen und finalisieren."
             )
-    return with_fee_origin_scope(with_cost_display_amounts(live), best_run, mandate.id, db)
+    return with_fee_origin_scope(with_cost_display_amounts(live), best_run, mandate.id, db,
+                                 tenant_id=getattr(mandate, "tenant_id", None))
 
 
-def with_fee_origin_scope(payload: dict, run: Any, mandate_id: Any, db: Session | None = None) -> dict:
+def with_fee_origin_scope(payload: dict, run: Any, mandate_id: Any, db: Session | None = None, *,
+                          tenant_id: Any = None) -> dict:
     """fee6d: belegte Herkunft der Gebuehren des Laufs und der Umfangsatz
     daraus (core.fee_agreement.recommendation_run_fee_origin ->
     core.customer_terms.cost_scope_included). Abgeleitet beim Lesen, nie Teil
@@ -588,24 +601,41 @@ def with_fee_origin_scope(payload: dict, run: Any, mandate_id: Any, db: Session 
     if payload.get("data_pending"):
         return payload
     record_id = run_fee_origin_record_id(getattr(run, "fee_origin_json", None))
-    record = None
-    if db is not None and record_id:
-        # PK-33b: belegt der Lauf eine Mandatsfassung, liest der Ausweis alle
-        # Fassungen des Mandats samt Kundennachweis (eine Lesestelle im Blatt
-        # mit Engine und Backtest, eine Abfrage wie bisher die per Kennung);
-        # eine beschaedigte Fassung sperrt (409, A1197 F2).
-        records = read_mandate_fee_agreements(_evidence_query(db), mandate_id)
+    record, records = None, []
+    if db is not None and mandate_id:
+        # PK-33b/c: der Ausweis liest ALLE Fassungen des Mandats samt
+        # Kundennachweis (eine Lesestelle im Blatt mit Engine und Backtest); eine
+        # beschaedigte Fassung sperrt (409, A1197 F2 / A1197b P1-1), auch beim
+        # Lauf mit Firmenvorgabe.
+        records = read_mandate_fee_agreements(_evidence_query(db), mandate_id, client_signed_document)
         if mandate_agreements_blocked(records):
             raise _MandateFeeAgreementBlocked()
-        record = next((r for r in records if str(r.get("id")) == str(record_id)), None)
+        record = next((r for r in records if record_id and str(r.get("id")) == str(record_id)), None)
     origin = recommendation_run_fee_origin(run, mandate_id, record)
     payload["fee_origin"] = origin
     payload["scope_included"] = cost_scope_included(origin)
+    # PK-33c (A1197b P2-3): gilt heute eine andere Fassung als die des Laufs
+    # (Ablösung, Ablauf, neue Vereinbarung), ist der Ausweis veraltet -- die
+    # Fassung des Laufs wird mit ihrem Ende genannt, nie als geltend.
+    drift = None
+    if records:
+        vat_status = vat_status_and_rate(tenant_vat_setting(db, tenant_id) or {"liable": False})[0]
+        drift = fee_agreement_drift(records, record["id"] if record is not None else None, _fee_agreement_day(),
+                                    vat_status)
     # PK-33b (A1197 F7): Verweis auf die Fassung, nur wenn der Lauf sie belegt.
-    reference = _terms.fee_agreement_version_reference(origin, record)
+    reference = _terms.fee_agreement_version_reference(origin, record, records=records if drift else None)
+    if drift:  # der Hinweis steht im Verweis (PDF und App lesen dasselbe Feld)
+        reference = " ".join(part for part in (reference, _terms.FEE_AGREEMENT_STALE_NOTE) if part)
     if reference:
         payload["fee_agreement_reference"] = reference
     return payload
+
+
+def _fee_agreement_day() -> str:
+    """PK-33c (A1197b P3-1): Stichtag der Gebuehrenvereinbarung -- derselbe
+    Zuercher Kalendertag der UTC-Uhr wie Generate, Maske und Freigabe-Frische
+    (``core.client_signature_proof.zurich_day``)."""
+    return zurich_day(datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"))
 
 
 def with_cost_display_amounts(payload: dict) -> dict:
@@ -2530,10 +2560,7 @@ def vat_amount_rappen(net_rappen: int, rate_bps: int) -> int:
     return (int(net_rappen) * int(rate_bps) + 5000) // 10000
 
 
-def vat_rate_text(rate_bps: int) -> str:
-    """810 -> '8.1 %', 2600 -> '26 %', 775 -> '7.75 %'."""
-    whole, rest = divmod(int(rate_bps), 100)
-    return (f"{whole}.{rest:02d}".rstrip("0").rstrip(".") if rest else str(whole)) + " %"
+vat_rate_text = _terms.vat_rate_text  # PK-33c (A1197b P3-4): ein MWST-Format, Quelle core.customer_terms
 
 
 def tenant_vat_setting(db: Session, tenant_id: Any) -> dict[str, Any] | None:

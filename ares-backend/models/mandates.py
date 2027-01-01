@@ -119,7 +119,7 @@ MANDATE_FEE_AGREEMENT_DECISION_CHECK = (
     "(status = 'pending_approval' AND decided_by IS NULL AND decided_at IS NULL AND decision_reason IS NULL "
     "AND decision_sha256 IS NULL) OR (status <> 'pending_approval' AND decided_by IS NOT NULL "
     "AND decided_at IS NOT NULL AND decision_sha256 IS NOT NULL "
-    "AND (status <> 'approved' OR decided_by <> created_by))"
+    "AND (status <> 'approved' OR lower(trim(decided_by)) <> lower(trim(created_by))))"
 )
 
 

@@ -137,8 +137,11 @@ from core.fee_agreement import (  # PK-33: Gebuehrenvereinbarung je Mandat
     MANDATE_AGREEMENT_VAT_CONFLICT, RUN_FEE_SOURCE_MANDATE, RUN_FEE_SOURCE_POLICY, mandate_agreement_origin,
     mandate_agreement_reference, mandate_agreement_vat_conflict, policy_basis_origin,
     run_fee_origin_evidence, run_fee_origin_record_id, select_active_mandate_agreement, vat_status_and_rate,
-    fee_agreement_drift, mandate_agreements_blocked, read_mandate_fee_agreement, read_mandate_fee_agreements,
+    fee_agreement_drift, mandate_agreements_blocked, read_mandate_fee_agreements,
 )
+from core.client_signature_proof import client_signed_document, zurich_day  # PK-33c: eine Nachweisregel, ein Kalendertag
+from core.fee_agreement import stored_forecast_cost_basis as _stored_cost_basis  # PK-33c
+from core.fx_freshness import fee_agreement_stale_message  # PK-33c (A1197b P2-3)
 from core.customer_terms import mandate_fee_agreement_fallback_note, mandate_fee_agreement_message  # PK-33
 from core.fee_schedule import effective_fee_bps
 from core import cost_impact as _cost_impact
@@ -2034,11 +2037,16 @@ def forecast_cost_basis_for_wealth(fee_model_json: Any, vat: Any = None, fee_ori
                                schedule_basis_rappen=int(basis_rappen), basis_currency=basis_currency)
 
 
-def strategy_basis_origin_for(db: Session, mandate_id: Any, policy_id: Any, basis: Any) -> str:
+def strategy_basis_origin_for(db: Session, mandate_id: Any, policy_id: Any, basis: Any,
+                              records: list[dict] | None = None) -> str:
     """fee6b: Herkunft der gespeicherten Strategie-Kostenbasis fuer Prognose
-    UND Backtest (eine Lesestelle). Liest nur die Datensaetze, auf die die
-    Basis zeigt (Empfehlungslauf per Kennung, Policy-Fassung der Strategie);
-    die Entscheidung trifft ``core.fee_agreement.strategy_cost_basis_origin``."""
+    UND Backtest (eine Lesestelle). PK-33c (A1197b P1-1): liest zuerst ALLE
+    Fassungen des Mandats (``records``: bereits mit ``mandate_fee_records_checked``
+    gelesen, sonst hier); ist eine beschaedigt, sperrt der Kanal (409
+    ``MFA_INTEGRITY_FAILED``). Der Datensatz, auf den die Basis zeigt, kommt aus
+    diesen Fassungen (nie per Kennung an der Sperre vorbei); die Entscheidung
+    trifft ``core.fee_agreement.strategy_cost_basis_origin``."""
+    records = mandate_fee_records_checked(db, mandate_id) if records is None else records
     ref = basis.get("agreement_record") if isinstance(basis, Mapping) else None
     record = None
     if isinstance(ref, Mapping) and ref.get("kind") == STRATEGY_BASIS_RECORD_RUN and ref.get("id"):
@@ -2046,9 +2054,9 @@ def strategy_basis_origin_for(db: Session, mandate_id: Any, policy_id: Any, basi
         if run is not None:
             record = {"kind": STRATEGY_BASIS_RECORD_RUN, "id": run.id, "mandate_id": run.mandate_id,
                       "fee_model_json": run.fee_assumptions_json,
-                      "origin": run_fee_origin_for(db, run, mandate_id)}  # fee6d / PK-33
+                      "origin": run_fee_origin_for(db, run, mandate_id, records)}  # fee6d / PK-33
     elif isinstance(ref, Mapping) and ref.get("kind") == RUN_FEE_SOURCE_MANDATE and ref.get("id"):
-        record = mandate_fee_agreement_by_id(db, ref["id"])  # PK-33: der Datensatz selbst
+        record = mandate_fee_record_in(records, ref["id"])  # PK-33: der Datensatz selbst
     policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.id == str(policy_id)).first() if policy_id else None
     return strategy_cost_basis_origin(basis, mandate_id=mandate_id, mandate_record=record,
                                       policy_fee_model_json=getattr(policy, "fee_model_json", None))
@@ -2067,21 +2075,47 @@ def _rows(db: Session):
 
 def mandate_fee_agreement_records(db: Session, mandate_id: Any) -> list[dict]:
     """Alle Fassungen des Mandats (Pruefwerte je Datensatz neu gerechnet,
-    Kundennachweis mit echten DB-Zeilen neu geprueft: PK-33b, A1197 F1)."""
-    return read_mandate_fee_agreements(_rows(db), mandate_id)
+    Kundennachweis mit echten DB-Zeilen neu geprueft: PK-33b, A1197 F1;
+    Nachweisregel ``core.client_signature_proof``, PK-33c)."""
+    return read_mandate_fee_agreements(_rows(db), mandate_id, client_signed_document)
 
 
-def mandate_fee_agreement_by_id(db: Session, record_id: Any) -> dict | None:
-    """Eine Fassung per Kennung (unter RLS nur im eigenen Mandanten)."""
-    return read_mandate_fee_agreement(_rows(db), record_id)
+def mandate_fee_records_checked(db: Session, mandate_id: Any) -> list[dict]:
+    """PK-33c (A1197b P1-1): alle Fassungen; ist eine beschaedigt oder fehlt eine,
+    stoppt jeder Kanal (409 ``MFA_INTEGRITY_FAILED``) -- auch die Leser einer
+    gespeicherten Strategie oder eines Laufs, die nur EINE Fassung brauchen."""
+    records = mandate_fee_agreement_records(db, mandate_id)
+    if mandate_agreements_blocked(records):
+        raise MandateFeeAgreementIntegrityFailed()
+    return records
 
 
-def run_fee_origin_for(db: Session, run: Any, mandate_id: Any) -> str:
+def mandate_fee_record_in(records: list[dict], record_id: Any) -> dict | None:
+    """Die Fassung ``record_id`` aus den gelesenen Fassungen des Mandats (eine
+    Fassung eines anderen Mandats ist nie darunter)."""
+    return next((r for r in records or () if record_id and str(r.get("id")) == str(record_id)), None)
+
+
+def run_fee_origin_for(db: Session, run: Any, mandate_id: Any, records: list[dict] | None = None) -> str:
     """Belegte Herkunft der Gebuehren eines Laufs; ein Mandatsbeleg zaehlt nur
-    mit dem Datensatz, auf den er zeigt (``core.fee_agreement.run_fee_origin``)."""
-    record_id = run_fee_origin_record_id(getattr(run, "fee_origin_json", None))
-    record = mandate_fee_agreement_by_id(db, record_id) if record_id else None
+    mit dem Datensatz, auf den er zeigt (``core.fee_agreement.run_fee_origin``).
+    PK-33c (A1197b P1-1): zuerst alle Fassungen des Mandats (beschaedigt -> 409)."""
+    records = mandate_fee_records_checked(db, mandate_id) if records is None else records
+    record = mandate_fee_record_in(records, run_fee_origin_record_id(getattr(run, "fee_origin_json", None)))
     return recommendation_run_fee_origin(run, mandate_id, record)
+
+
+def fee_agreement_today() -> date:
+    """PK-33c (A1197b P3-1): EIN Stichtag der Gebuehrenvereinbarung fuer
+    Generate, Strategie, Maske, Backtest-Hinweis und Drift: Kalendertag
+    Europe/Zurich der UTC-Wanduhr (``core.client_signature_proof.zurich_day``,
+    dieselbe Tagesregel wie die Freigabe-Frische), nie die Zone des Hosts."""
+    return date.fromisoformat(zurich_day(_utc_now_stamp()))
+
+
+def _utc_now_stamp() -> str:
+    """UTC-Wanduhr im Vertragsformat (eine Stelle; Tests frieren sie hier ein)."""
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 class MandateFeeAgreementIntegrityFailed(HTTPException):
@@ -2118,23 +2152,60 @@ def effective_mandate_fees(db: Session, mandate: Any, policy: Any, as_of: Any, v
     return {"fee_model_json": getattr(policy, "fee_model_json", None), "record": None, "reason": reason, "day": day}
 
 
-def assert_mandate_fee_records_intact(db: Session, mandate_id: Any) -> None:
+def assert_mandate_fee_records_intact(db: Session, mandate_id: Any) -> list[dict]:
     """PK-33b (A1197 F2): Backtest und Kostenausweis eines bestehenden Laufs
-    stoppen, wenn eine Fassung des Mandats beschaedigt ist (409)."""
-    if mandate_agreements_blocked(mandate_fee_agreement_records(db, mandate_id)):
-        raise MandateFeeAgreementIntegrityFailed()
+    stoppen, wenn eine Fassung des Mandats beschaedigt ist (409); liefert die
+    Fassungen (eine Abfrage fuer den Aufrufer)."""
+    return mandate_fee_records_checked(db, mandate_id)
 
 
-def run_fee_agreement_drift(db: Session, mandate: Any, run: Any, as_of: Any) -> str | None:
-    """PK-33b (A1197 F5): gilt am Stichtag eine ANDERE Fassung als die des Laufs?
-    (``core.fee_agreement.fee_agreement_drift``; die Freigabe-Frische ruft das
-    Blatt direkt mit derselben Lesestelle.)"""
-    if run is None or not getattr(mandate, "id", None):
+def fee_agreement_drift_for(db: Session, mandate: Any, bound_record_id: Any, *,
+                            records: list[dict] | None = None) -> str | None:
+    """PK-33b/c (A1197 F5, A1197b P2-3): gilt am Stichtag (``fee_agreement_today``)
+    eine ANDERE Fassung als die gebundene (``bound_record_id``; None = keine
+    Mandatsfassung, also Firmenvorgabe)? Grund (``fee_agreement=changed`` bzw.
+    ``=integrity_failed``), sonst None. Ohne erfasste Fassung keine weitere
+    Abfrage (Goldens bitgleich)."""
+    mandate_id = getattr(mandate, "id", None)
+    if not mandate_id:
         return None
-    day = as_of.isoformat() if hasattr(as_of, "isoformat") else str(as_of or "")[:10]
+    records = mandate_fee_agreement_records(db, mandate_id) if records is None else records
+    if not records and not bound_record_id:
+        return None
     vat_status = vat_status_and_rate(mandate_vat_setting(db, mandate))[0]
-    return fee_agreement_drift(mandate_fee_agreement_records(db, mandate.id),
-                               run_fee_origin_record_id(getattr(run, "fee_origin_json", None)), day, vat_status)
+    return fee_agreement_drift(records, bound_record_id, fee_agreement_today().isoformat(), vat_status)
+
+
+def strategy_basis_record_id(db: Session, basis: Any) -> str | None:
+    """Fassung, mit der eine gespeicherte Strategie-Kostenbasis gerechnet ist:
+    Verweis auf die Mandatsfassung, bzw. die Fassung des Laufs, auf den sie
+    zeigt; sonst None (Firmenvorgabe)."""
+    ref = basis.get("agreement_record") if isinstance(basis, Mapping) else None
+    if not isinstance(ref, Mapping) or not ref.get("id"):
+        return None
+    if ref.get("kind") == RUN_FEE_SOURCE_MANDATE:
+        return str(ref["id"])
+    if ref.get("kind") == STRATEGY_BASIS_RECORD_RUN:
+        run = db.query(RecommendationRun).filter(RecommendationRun.id == str(ref["id"])).first()
+        return run_fee_origin_record_id(getattr(run, "fee_origin_json", None))
+    return None
+
+
+def strategy_fee_agreement_stale(db: Session, mandate: Any, stored_constraints: Any):
+    """PK-33c (A1197b P1-1/P2-3): Pruefung der gespeicherten Strategie vor jeder
+    Ausgabe (Prognose, Anlagestrategie-/Beratungs-PDF, Depot-Check, Review,
+    Frische): beschaedigte Fassung -> 409; gilt heute eine andere Fassung als
+    die der Strategie -> Veraltet-Grund ``fee_agreement_version`` (der Aufrufer
+    wirft ``StaleAllocationInputError``), sonst None; dazu die gelesenen
+    Fassungen (eine Abfrage fuer die Herkunft danach)."""
+    mandate_id = getattr(mandate, "id", None)
+    records = mandate_fee_records_checked(db, mandate_id)
+    basis = _stored_cost_basis(stored_constraints)
+    # Nur eine Fassung DIESES Mandats bindet (ein Verweis auf einen fremden Lauf
+    # oder Datensatz belegt keine Mandatsfassung: Firmenvorgabe, fee6b).
+    bound = mandate_fee_record_in(records, strategy_basis_record_id(db, basis)) if records else None
+    drift = fee_agreement_drift_for(db, mandate, bound["id"] if bound else None, records=records)
+    return (fee_agreement_stale_message() if drift else None), records
 
 
 def mandate_forecast_cost_basis(db: Session, mandate: Any, policy: Any, as_of: Any, *,

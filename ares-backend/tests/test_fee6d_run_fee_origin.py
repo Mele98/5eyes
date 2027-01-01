@@ -59,7 +59,7 @@ SHA_V1 = "a" * 64
 # PK-33: der gelesene Datensatz der Mandatsvereinbarung «v-1» (freigegeben, unversehrt).
 # PK-33b: unversehrt = Inhalt und Entscheid (``intact``), Kundennachweis gebunden.
 RECORD = {"id": "v-1", "mandate_id": "m1", "status": "approved", "content_ok": True, "decision_ok": True,
-          "intact": True, "client_evidence_ok": True, "content_sha256": SHA_V1,
+          "intact": True, "client_evidence_ok": True, "content_sha256": SHA_V1, "version": 1,
           "fee_agreement_sha256": fa.agreement_record_sha256(FEES)}
 
 
@@ -73,7 +73,7 @@ def _origin(evidence, fees=FEES, *, run_mandate="m1", policy="p1", mandate="m1",
 
 def test_run_origin_needs_recorded_evidence_of_this_mandate():
     mandate_ev = fa.run_fee_origin_evidence(fa.RUN_FEE_SOURCE_MANDATE, "v-1", FEES, mandate_id="m1",
-                                            record_sha256=SHA_V1)
+                                            record_sha256=SHA_V1, version=1)
     policy_ev = fa.run_fee_origin_evidence(fa.RUN_FEE_SOURCE_POLICY, "p1", FEES, version=3)
     assert json.loads(policy_ev) == {"v": 1, "kind": "optimizer_policy", "id": "p1", "version": 3,
                                      "fee_agreement_sha256": fa.agreement_record_sha256(FEES)}
@@ -99,6 +99,8 @@ def test_run_origin_needs_recorded_evidence_of_this_mandate():
         "Datensatz andere Kennung": _origin(mandate_ev, record=dict(RECORD, id="v-2")),
         "Datensatz andere Vereinbarung": _origin(mandate_ev, record=dict(RECORD, fee_agreement_sha256="b" * 64)),
         "Beleg anderer Inhalt": _origin(mandate_ev.replace(SHA_V1, "c" * 64)),
+        # C-H357-05 (h357c): die Fassung im Beleg ist die des Datensatzes.
+        "Datensatz andere Fassung": _origin(mandate_ev, record=dict(RECORD, version=2)),
     }
     assert cases == dict.fromkeys(cases, UNDOC)
     # PK-33b (A1197 F1): ohne Kundennachweis belegt der Datensatz den Tarif, nie «Vereinbarung».
@@ -110,6 +112,8 @@ def test_run_origin_needs_recorded_evidence_of_this_mandate():
     assert fa.run_fee_origin_evidence(fa.RUN_FEE_SOURCE_POLICY, "", FEES) is None
     assert fa.run_fee_origin_evidence(fa.RUN_FEE_SOURCE_MANDATE, "v-1", FEES, record_sha256=SHA_V1) is None
     assert fa.run_fee_origin_evidence(fa.RUN_FEE_SOURCE_MANDATE, "v-1", FEES, mandate_id="m1") is None  # PK-33
+    assert fa.run_fee_origin_evidence(fa.RUN_FEE_SOURCE_MANDATE, "v-1", FEES, mandate_id="m1",
+                                      record_sha256=SHA_V1) is None  # C-H357-05: ohne Fassung kein Beleg
 
 
 def test_strategy_basis_counts_a_run_only_with_its_own_mandate_origin():

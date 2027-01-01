@@ -36,7 +36,7 @@ from core.fee_agreement import (
     tenant_vat_id,
     vat_status_and_rate,
 )
-from core.customer_terms import fee_version_applied_notice  # PK-33b (A1197 F4)
+from core.customer_terms import fee_version_applied_notice, fee_version_superseded_notice  # PK-33b (A1197 F4), PK-33c
 from core.customer_terms import (
     ADVISOR_ACTION_LOAD_TOTAL_RETURN,
     ADVISOR_ACTION_RELOAD_SERIES,
@@ -79,7 +79,7 @@ from services.backtest_year_coverage import partial_years as coverage_partial_ye
 from services.backtest_year_coverage import series_year_ends
 from services.market_data.symbol_catalog import SUB_ASSET_CATALOG
 from services.recommendation_run_resolver import resolve_current_recommendation_run
-from services.portfolio_engine_payload import assert_mandate_fee_records_intact, effective_mandate_fees, mandate_fee_agreement_by_id, run_fee_origin_for, strategy_basis_origin_for  # fee6b / PK-33(b): eine Lesestelle mit der Prognose
+from services.portfolio_engine_payload import assert_mandate_fee_records_intact, effective_mandate_fees, fee_agreement_today, mandate_fee_record_in, mandate_fee_records_checked, run_fee_origin_for, strategy_basis_origin_for  # fee6b / PK-33(b/c): eine Lesestelle mit der Prognose
 
 
 BUCKETS = ("equities", "bonds", "real_estate", "alternatives", "liquidity")
@@ -1573,17 +1573,17 @@ def resolve_fee_terms(
     Dritter Wert (H-324 P1-1 b): die kanonische Vereinbarung mit Staffel
     (``core.fee_schedule.WealthFee``), sonst ``None``; die Komponenten sind
     dann ``None`` (die Staffel wirkt auf das Pfadvermoegen jedes Jahres)."""
-    raw, source = None, None
+    raw, source, records = None, None, None
     if mandate is not None:
         # PK-33b (A1197 F2): eine beschaedigte Fassung des Mandats stoppt den
         # Backtest (409) -- kein Rueckfall, kein Wiederaufleben einer Altfassung.
-        assert_mandate_fee_records_intact(db, getattr(mandate, "id", None))
+        records = assert_mandate_fee_records_intact(db, getattr(mandate, "id", None))
     if mandate is not None and target_allocation_id:
         run = resolve_current_recommendation_run(db, getattr(mandate, "id", None), target_allocation_id)
         if run is not None:
             # fee6d: Herkunft am Lauf belegt (core.fee_agreement.run_fee_origin),
             # nie aus dem Lauf allein geraten.
-            source = _RUN_SOURCES[run_fee_origin_for(db, run, getattr(mandate, "id", None))]  # PK-33: Mandatsbeleg nur mit Datensatz
+            source = _RUN_SOURCES[run_fee_origin_for(db, run, getattr(mandate, "id", None), records)]  # PK-33: Mandatsbeleg nur mit Datensatz
             raw = getattr(run, "fee_assumptions_json", None)
             if not raw:
                 policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.id == run.policy_id).first()
@@ -1689,7 +1689,8 @@ def _strategy_basis_terms(db: Session, target_allocation_id: Any) -> tuple[list 
         ref = basis.get("agreement_record")
         if source in (FEE_SOURCE_STRATEGY_BASIS_MANDATE, FEE_SOURCE_STRATEGY_BASIS_MANDATE_RECORDED) \
                 and isinstance(ref, Mapping) and ref.get("kind") == RUN_FEE_SOURCE_MANDATE:
-            raw = (mandate_fee_agreement_by_id(db, ref.get("id")) or {}).get("fee_model_json")  # PK-33: Staffel der Mandatsvereinbarung
+            raw = (mandate_fee_record_in(mandate_fee_records_checked(db, getattr(ta, "mandate_id", None)), ref.get("id"))
+                   or {}).get("fee_model_json")  # PK-33(c): Staffel der Mandatsvereinbarung, aus allen Fassungen
         else:
             policy = db.query(OptimizerPolicy).filter(OptimizerPolicy.id == getattr(ta, "policy_id", None)).first()
             raw = getattr(policy, "fee_model_json", None)
@@ -1735,12 +1736,17 @@ def fee_version_notice(db: Session, mandate: Any, target_allocation_id: Any, fee
             stored = {}
         ref = ((stored or {}).get("mandate_cost_basis") or {}).get("agreement_record") if isinstance(stored, Mapping) else None
         record_id = ref.get("id") if isinstance(ref, Mapping) else None
-    record = mandate_fee_agreement_by_id(db, record_id) if record_id else None
+    records = mandate_fee_records_checked(db, getattr(mandate, "id", None))  # PK-33c (A1197b P1-1): alle Fassungen
+    record = mandate_fee_record_in(records, record_id)
     if record is None:
         return None
-    current = effective_mandate_fees(db, mandate, None, as_of or Date.today(), strict=False)["record"]
-    return fee_version_applied_notice(origin, record["version"], record["valid_from"],
-                                      current=current is not None and str(current["id"]) == str(record["id"])) or None
+    # PK-33c (A1197b P3-1): derselbe Zuercher Stichtag wie Generate und Drift.
+    current = effective_mandate_fees(db, mandate, None, as_of or fee_agreement_today(), strict=False)["record"]
+    is_current = current is not None and str(current["id"]) == str(record["id"])
+    notice = fee_version_applied_notice(origin, record["version"], record["valid_from"], current=is_current)
+    if notice and not is_current:  # PK-33c (A1197b P2-3): abgeloest -> mit Nachfolgerin und Hinweis
+        notice = " ".join(part for part in (notice, fee_version_superseded_notice(record, records)) if part)
+    return notice or None
 
 
 def _sha256(text_value: str) -> str:

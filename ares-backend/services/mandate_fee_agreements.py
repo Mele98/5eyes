@@ -77,9 +77,8 @@ from services.audit import log as audit_log
 from services.client_signature_evidence import client_signed_document, client_signed_documents
 from services.auth import same_person, user_tenant_id
 from services.portfolio_engine_payload import (
-    effective_mandate_fees, mandate_fee_agreement_records, mandate_vat_setting,
+    effective_mandate_fees, fee_agreement_today, mandate_fee_agreement_records, mandate_vat_setting,
 )
-from services.valuation_clock import valuation_date
 
 MAX_BODY_BYTES = 16_384
 TEXT_MAX_CHARS = 200
@@ -127,9 +126,10 @@ def _invalid(code: str, **values: Any) -> MandateFeeAgreementError:
 
 
 def today() -> date:
-    """Heute fuer Pruefungen (Nachweisdatum) und den Stichtag der Maske: der
-    gebundene Bewertungsstichtag, sonst die Wanduhr (eine Quelle)."""
-    return valuation_date()
+    """Heute fuer Pruefungen (Nachweisdatum) und den Stichtag der Maske:
+    PK-33c (A1197b P3-1) derselbe Zuercher Kalendertag wie Generate, Backtest
+    und Freigabe-Frische (``fee_agreement_today``)."""
+    return fee_agreement_today()
 
 
 def _now() -> str:
@@ -299,6 +299,8 @@ def parse_agreement_input(data: Any, *, currency: str, on_day: date) -> dict[str
     kind = _choice(evidence.get("kind"), MANDATE_EVIDENCE_KINDS, labels["evidence_kind"])
     if document_id is not None and kind == MANDATE_EVIDENCE_MINUTES:
         raise _invalid("MFA_EVIDENCE_MINUTES_DOCUMENT")
+    if document_id is None and kind == MANDATE_EVIDENCE_SIGNED:  # PK-33c (A1197b P3-3): nie ohne Dokument
+        raise _invalid("MFA_EVIDENCE_SIGNED_DOCUMENT", field=labels["evidence_document"])
     supersedes = data.get("supersedes_version")
     if supersedes is not None and (isinstance(supersedes, bool) or not isinstance(supersedes, int) or supersedes < 1):
         raise _invalid("MFA_CHOICE", field=labels["supersedes"])
@@ -332,10 +334,10 @@ def bind_evidence_document(db: Session, mandate: Mandate, fields: dict[str, Any]
     if fields.get("evidence_document_id") is None:
         return
     labels = ct.MANDATE_FEE_AGREEMENT_LABELS
-    doc = client_signed_document(db, mandate.id, fields["evidence_document_id"], verify_bytes=True)
+    doc = client_signed_document(db, mandate.id, fields["evidence_document_id"])  # Bytes immer neu geprueft
     if doc is None:
         raise _invalid("MFA_EVIDENCE_DOCUMENT", field=labels["evidence_document"])
-    signed_day = str(doc["client_signed_at"])[:10]
+    signed_day = doc["client_signed_day"]  # PK-33c (A1197b P2-5): Kalendertag Europe/Zurich, nie [:10] auf UTC
     if fields["evidence_date"] != signed_day:
         raise _invalid("MFA_EVIDENCE_DATE_MISMATCH", date=ct.swiss_date(signed_day))
     fields["evidence_document_sha256"] = doc["checksum_sha256"]
@@ -644,8 +646,10 @@ def fees_out(fee_model_json: Any) -> dict[str, Any]:
             rows.append({"key": key, "label": label, "choice": FEE_CHOICE_NOT_APPLICABLE})
         elif schedule and schedule.get("applies_to") == key:
             rows.append({"key": key, "label": label, "choice": FEE_CHOICE_SCHEDULE})
-    out: dict[str, Any] = {"rows": rows, "schedule": None, "lines": _fee_lines(rows, schedule),
-                           "notes": _schedule_notes(agreement, schedule)}
+    lines = _fee_lines(rows, schedule)
+    # PK-33c (A1197b P3-3): Staffel als eigener Abschnitt der Maske.
+    out: dict[str, Any] = {"rows": rows, "schedule": None, "lines": lines, "base_lines": lines[:len(rows)],
+                           "tier_lines": lines[len(rows):], "notes": _schedule_notes(agreement, schedule)}
     if schedule:
         out["schedule"] = {
             "applies_to": schedule["applies_to"], "currency": schedule.get("currency"), "mode": schedule["mode"],
@@ -687,7 +691,7 @@ def agreement_out(record: Mapping[str, Any], user: User, by_id: Mapping[str, Map
     supersedes = by_id.get(str(record.get("supersedes_id") or ""))
     return {
         "id": record["id"], "version": int(record["version"]), "status": status,
-        "status_label": ct.MANDATE_FEE_AGREEMENT_STATUS_LABELS.get(status, status),
+        "status_label": _status_label(record, by_id),
         "valid_from": record["valid_from"], "valid_until": record.get("valid_until"),
         "fees": fees_out(record.get("fee_model_json")),
         "vat_treatment": record["vat_treatment"], "vat_label": ct.MANDATE_FEE_VAT_LABELS[record["vat_treatment"]],
@@ -709,8 +713,14 @@ def agreement_out(record: Mapping[str, Any], user: User, by_id: Mapping[str, Map
         # Anzeige (Schweizer Datum, Name statt Kennung)
         "valid_from_text": ct.swiss_date(record["valid_from"]),
         "valid_until_text": ct.swiss_date(record["valid_until"]) if record.get("valid_until") else None,
-        "evidence_text": ", ".join((ct.MANDATE_FEE_EVIDENCE_LABELS[record["evidence_kind"]],
-                                    ct.swiss_date(record["evidence_date"]), str(record["evidence_reference"]))),
+        # PK-33c (A1197b P3-3): der Nachweis einmal; die freie Referenz des Beraters
+        # getrennt; Pruefwerte nur gekuerzt (12 Zeichen).
+        "evidence_text": _client_evidence_text(record),
+        "reference_text": str(record["evidence_reference"]),
+        "checksums_text": ", ".join(f"{label} {str(value)[:12]}" for label, value in (
+            (ct.MANDATE_FEE_AGREEMENT_LABELS["content_sha256"], record.get("content_sha256")),
+            (ct.MANDATE_FEE_AGREEMENT_LABELS["evidence_document_sha256"], record.get("evidence_document_sha256")))
+            if value),
         "created_text": ", ".join((names.get(str(record["created_by"]), str(record["created_by"])),
                                    _local_stamp(record["created_at"]))),
         "decided_text": ", ".join((names.get(str(record["decided_by"]), str(record["decided_by"])),
@@ -720,12 +730,30 @@ def agreement_out(record: Mapping[str, Any], user: User, by_id: Mapping[str, Map
     }
 
 
+def _status_label(record: Mapping[str, Any], by_id: Mapping[str, Mapping[str, Any]]) -> str:
+    """PK-33c (A1197b P3-3): beschaedigt -> «gesperrt – beschädigt» (nie
+    «freigegeben»); abgeloest -> «freigegeben, gültig bis …»."""
+    labels, status = ct.MANDATE_FEE_AGREEMENT_LABELS, str(record.get("status") or "")
+    if not record.get("intact"):
+        return labels["status_damaged"]
+    if status == MANDATE_AGREEMENT_APPROVED:
+        successor = next((r for r in by_id.values() if str(r.get("supersedes_id") or "") == str(record["id"])
+                          and r.get("status") == MANDATE_AGREEMENT_APPROVED), None)
+        ends = [str(e) for e in (ct.iso_day_before(str(successor["valid_from"])) if successor else None,
+                                 record.get("valid_until")) if e]
+        if successor and ends:
+            return labels["status_ended"].format(date=ct.swiss_date(min(ends)))
+    return ct.MANDATE_FEE_AGREEMENT_STATUS_LABELS.get(status, status)
+
+
 def _client_evidence_text(record: Mapping[str, Any]) -> str:
     labels = ct.MANDATE_FEE_AGREEMENT_LABELS
     doc = record.get("client_evidence") if record.get("client_evidence_ok") else None
     if not doc:
-        return labels["client_evidence_missing"]
-    return labels["client_evidence_ok"].format(date=ct.swiss_date(doc["client_signed_at"]),
+        return labels["client_evidence_missing"].format(
+            kind=ct.MANDATE_FEE_EVIDENCE_LABELS.get(str(record.get("evidence_kind")), ""),
+            date=ct.swiss_date(record.get("evidence_date")))
+    return labels["client_evidence_ok"].format(date=ct.swiss_date(doc["client_signed_day"]),
                                                document_type=doc["document_type"], title=doc["title"])
 
 
@@ -733,7 +761,7 @@ def evidence_documents_out(db: Session, mandate: Mandate) -> list[list[str]]:
     """Auswahl der Maske: vom Kunden unterzeichnete Archivdokumente des Mandats."""
     labels = ct.MANDATE_FEE_AGREEMENT_LABELS
     return [[doc["id"], labels["evidence_document_option"].format(
-        document_type=doc["document_type"], title=doc["title"], date=ct.swiss_date(doc["client_signed_at"]))]
+        document_type=doc["document_type"], title=doc["title"], date=ct.swiss_date(doc["client_signed_day"]))]
         for doc in client_signed_documents(db, mandate.id)]
 
 

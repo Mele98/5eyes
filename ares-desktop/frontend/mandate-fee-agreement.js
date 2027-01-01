@@ -1,4 +1,4 @@
-// PK-33(b): Gebuehrenvereinbarung des Mandats, haengt an go('sd').
+// PK-33(b/c): Gebuehrenvereinbarung des Mandats, haengt an go('sd').
 // Texte nur vom Server (core.customer_terms); keine Rechnung hier.
 (function(){
   'use strict';
@@ -26,15 +26,17 @@
     var n=box.querySelector('[data-mfa="note"]');
     if(n){n.textContent=text||'';n.style.color=isError?'var(--red,#b42318)':'var(--n5)';}
   }
-  function select(name,list,current){
-    return h('select',{name:name,cls:'inp'},list.map(function(p){return h('option',{value:p[0],text:p[1],selected:p[0]===current});}));
+  function select(name,list,current,onchange){
+    return h('select',{name:name,cls:'inp',onchange:onchange},list.map(function(p){return h('option',{value:p[0],text:p[1],selected:p[0]===current});}));
   }
   function field(label,input){return h('label',{style:'display:flex;flex-direction:column;gap:3px;font-size:12px'},[h('span',{text:label}),input]);}
+  function row(k){return h('div',{style:'display:flex;gap:8px;flex-wrap:wrap'},k);}
   function input(name,type,value){return h('input',{name:name,cls:'inp',type:type||'text',value:value==null?'':value});}
 
-  // --- Anzeige der Fassungen --------------------------------------------------
+  // --- Anzeige der Fassungen
   function itemCard(box,it,mandateId){
     var kv=function(k,v){return v==null||v===''?null:h('div',{style:'font-size:12px;color:var(--n5)'},[h('b',{text:k+': '}),String(v)]);};
+    var pre=function(a){return a.length?h('div',{style:'font-size:12px;white-space:pre'},[a.join('\n')]):null;};
     var actions=[];
     var act=function(action,label,needsReason){
       return h('button',{cls:'btn btn-sm',text:label,name:action,onclick:function(){decide(box,mandateId,it.id,action,needsReason);}});
@@ -45,16 +47,12 @@
       h('div',{style:'display:flex;justify-content:space-between;gap:8px'},[
         h('b',{text:L('version')+' '+it.version}),h('span',{name:'status-'+it.version,text:it.status_label})]),
       kv(L('valid_from'),it.valid_from_text),kv(L('valid_until'),it.valid_until_text),
-      h('div',{style:'font-size:12px;margin:4px 0;white-space:pre'},[(it.fees&&it.fees.lines||[]).join('\n')]),
+      pre(it.fees.base_lines),it.fees.tier_lines.length?h('b',{text:L('tiers')}):null,pre(it.fees.tier_lines),
       kv(L('vat'),it.vat_label),kv(L('billing'),it.billing_label),
-      kv(L('evidence'),it.evidence_text),kv(L('client_evidence'),it.client_evidence_text),
-      kv(L('evidence_document_sha256'),it.evidence.document_sha256),kv(L('integrity'),it.integrity_text),
-      kv(L('schedule_notes'),(it.fees&&it.fees.notes||[]).join(' ')),
-      kv(L('supersedes'),it.supersedes_version),
-      kv(L('content_sha256'),it.content_sha256),
-      kv(L('created'),it.created_text),
-      kv(L('decided'),it.decided_text),
-      kv(L('reason'),it.decision_reason),
+      kv(L('evidence'),it.evidence_text),kv(L('evidence_reference'),it.reference_text),
+      kv(L('schedule_notes'),it.fees.notes.join(' ')),kv(L('supersedes'),it.supersedes_version),
+      kv(L('created'),it.created_text),kv(L('decided'),it.decided_text),kv(L('reason'),it.decision_reason),
+      it.checksums_text?h('details',{},[h('summary',{text:L('checksums')}),it.checksums_text]):null,
       actions.length?h('div',{style:'display:flex;gap:6px;margin-top:6px'},actions):null
     ]);
   }
@@ -70,7 +68,7 @@
     }catch(e){note(box,errText(e),true);}
   }
 
-  // --- Erfassung ----------------------------------------------------------------
+  // --- Erfassung
   function tierRow(t){
     return h('div',{name:'tier',style:'display:flex;gap:6px;align-items:flex-end'},[
       field(L('tier_up_to'),input('tier-up-to','text',t&&t.up_to_chf)),
@@ -92,18 +90,19 @@
     var tiers=h('div',{name:'tiers'},[tierRow(),tierRow()]);
     return h('div',{name:'form',style:'display:flex;flex-direction:column;gap:6px;margin-top:10px'},[
       h('b',{text:L('new')}),
-      h('div',{style:'display:flex;gap:8px'},[field(L('valid_from'),input('valid_from','date')),
+      row([field(L('valid_from'),input('valid_from','date')),
         field(L('valid_until'),input('valid_until','date')),field(L('supersedes'),select('supersedes',supers,''))]),
       h('b',{text:L('fees')})].concat(feeRows).concat([
       h('b',{text:L('schedule')}),field(L('schedule_mode'),select('schedule_mode',pairs('schedule_modes'),'marginal')),
       tiers,h('button',{cls:'btn btn-sm',type:'button',text:L('add_tier'),onclick:function(){tiers.appendChild(tierRow());}}),
-      h('div',{style:'display:flex;gap:8px'},[field(L('minimum_fee'),input('minimum_fee')),field(L('flat_fee'),input('flat_fee'))]),
-      h('div',{style:'display:flex;gap:8px'},[field(L('vat'),select('vat',pairs('vat_treatments'),data.vat_default)),
+      row([field(L('minimum_fee'),input('minimum_fee')),field(L('flat_fee'),input('flat_fee'))]),
+      row([field(L('vat'),select('vat',pairs('vat_treatments'),data.vat_default)),
         field(L('billing'),select('billing',pairs('billing_frequencies'),'quarterly'))]),
       h('b',{text:L('evidence')}),
-      h('div',{style:'display:flex;gap:8px;flex-wrap:wrap'},[field(L('evidence_kind'),select('evidence_kind',pairs('evidence_kinds'),'signed_agreement')),
+      row([field(L('evidence_kind'),select('evidence_kind',pairs('evidence_kinds'),'meeting_minutes')),
         field(L('evidence_date'),input('evidence_date','date')),field(L('evidence_reference'),input('evidence_reference')),
-        field(L('evidence_document'),select('evidence_document',[['',L('evidence_document_none')]].concat(data.evidence_documents||[]),''))]),
+        field(L('evidence_document'),select('evidence_document',[['',L('evidence_document_none')]].concat(data.evidence_documents||[]),'',function(ev){
+          box.querySelector('[data-mfa="evidence_kind"]').value=ev.target.value?'signed_agreement':'meeting_minutes';}))]),
       h('div',{},[h('button',{cls:'btn-p',type:'button',name:'submit',text:L('submit'),onclick:function(){submit(box);}})])
     ]));
   }
@@ -136,7 +135,7 @@
     catch(e){note(box,errText(e),true);}
   }
 
-  // --- Karte ----------------------------------------------------------------------
+  // --- Karte
   function card(){
     var page=document.getElementById('page-sd');
     var pad=page&&page.querySelector('.pad');

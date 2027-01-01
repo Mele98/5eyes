@@ -1019,7 +1019,7 @@ _FEE_SOURCES_FIRM = ("firm_current_policy", "strategy_cost_basis", "recommendati
 FEE_ORIGIN_LEADS = {
     FEE_ORIGIN_AGREED_MANDATE: "gemäss Vereinbarung",
     FEE_ORIGIN_FIRM_POLICY: "gemäss Firmenvorgabe",
-    FEE_ORIGIN_MANDATE_RECORDED: "gemäss erfasstem Gebührenmodell des Mandats (Kundenbestätigung ausstehend)",
+    FEE_ORIGIN_MANDATE_RECORDED: "gemäss erfasstem Gebührenmodell des Mandats, Kundenbestätigung ausstehend",
 }
 FEE_ORIGIN_UNDOCUMENTED_TEXT = "Herkunft nicht dokumentiert"
 COST_BASIS_NET = "net"
@@ -2060,6 +2060,39 @@ def cost_rate_rounding_note(item) -> str | None:
     return f"Satz gerundet, exakt {exact // 10000}.{exact % 10000:04d} %"
 
 
+# PK-33c (A1197b P3-4): die Spalte «Satz» des Kostenausweises ist ein Anteil am
+# Vermoegen. Die MWST-Zeile zeigt dort ihren Anteil (Betrag / Anlagebasis); ihr
+# Satz auf die Gebuehren steht als eigener Hinweis. Ein MWST-Format: «8.1 %».
+COST_VAT_CATEGORY = "Mehrwertsteuer"
+VAT_ON_FEES_NOTE = "{rate} auf die Gebühren"
+
+
+def vat_rate_text(rate_bps: int) -> str:
+    """810 -> '8.1 %', 2600 -> '26 %', 775 -> '7.75 %'."""
+    whole, rest = divmod(int(rate_bps), 100)
+    return (f"{whole}.{rest:02d}".rstrip("0").rstrip(".") if rest else str(whole)) + " %"
+
+
+def cost_row_rate_bps(item, asset_basis_rappen):
+    """Spalte «Satz»: Satz des Postens in bps des Vermoegens; MWST-Zeile:
+    Betrag / Anlagebasis, kaufmaennisch auf ganze bps; ohne Basis None («—»)."""
+    if not isinstance(item, dict) or item.get("category") != COST_VAT_CATEGORY:
+        return item.get("rate_bps") if isinstance(item, dict) else None
+    amount, basis = item.get("amount_rappen"), asset_basis_rappen
+    if amount is None or isinstance(basis, bool) or not isinstance(basis, int) or basis <= 0:
+        return None
+    whole, rest = divmod(int(amount) * 10000, basis)
+    return whole + (1 if 2 * rest >= basis else 0)
+
+
+def cost_row_basis_text(item) -> str:
+    """Spalte «Berechnungsbasis»; die MWST-Zeile nennt ihren Satz auf die Gebuehren."""
+    base = str(item.get("basis_label") or "—")
+    if item.get("category") == COST_VAT_CATEGORY and item.get("rate_bps") is not None:
+        return f"{base}; {VAT_ON_FEES_NOTE.format(rate=vat_rate_text(item['rate_bps']))}"
+    return base
+
+
 # H-318b (Koordinator-Selbstpruefung): die ausgewiesenen Zeilenbetraege einer
 # Kostentabelle ergeben in jedem Kanal exakt das ausgewiesene Total. Jede Zeile
 # einzeln kaufmaennisch zu runden, liess die Summe der Zeilen vom gerundeten
@@ -2918,7 +2951,7 @@ BACKTEST_FEE_SCHEDULE_INDEX_TEXT = (
 MANDATE_FEE_AGREEMENT_LABELS = {
     "title": "Gebührenvereinbarung des Mandats",
     "intro": ("Hier werden die mit dem Kunden vereinbarten Gebühren als Rechengrundlage erfasst, mit Nachweis. "
-              "Ares erstellt keinen Vertrag. Nach der Freigabe durch eine zweite Person rechnen Strategie, "
+              "Ares erstellt keinen Vertrag. Ares stellt keine Rechnung; die erfassten Sätze dienen als Rechengrundlage. Nach der Freigabe durch eine zweite Person rechnen Strategie, "
               "Prognose, Backtest und Kostenausweis mit diesen Konditionen."),
     "versions": "Fassungen",
     "none": "Keine Gebührenvereinbarung erfasst. Ares rechnet mit der Firmenvorgabe.",
@@ -2945,18 +2978,24 @@ MANDATE_FEE_AGREEMENT_LABELS = {
     "evidence": "Nachweis",
     "evidence_kind": "Art des Nachweises",
     "evidence_date": "Datum des Nachweises",
-    "evidence_reference": "Ablage-Referenz",
-    "evidence_document_sha256": "Prüfwert des Dokuments (SHA-256, von Ares aus dem Archiv gerechnet)",
+    "evidence_reference": "Ablage-Referenz (Berater)",
+    "evidence_document_sha256": "Prüfwert des Dokuments",
+    # PK-33c (A1197b P3-3): Pruefwerte nur gekuerzt in einer aufklappbaren Zeile.
+    "checksums": "Prüfwerte (SHA-256, gekürzt)",
     # PK-33b (A1197 F1): Kundennachweis = vom Kunden unterzeichnetes Archivdokument.
     "evidence_document": "Vom Kunden unterzeichnetes Dokument im Archiv",
-    "evidence_document_none": "keines (Kundenbestätigung ausstehend)",
+    "evidence_document_none": "keines",
     "evidence_document_option": "{document_type} «{title}», vom Kunden unterzeichnet am {date}",
     "client_evidence": "Kundennachweis",
-    "client_evidence_ok": "vom Kunden unterzeichnet am {date} ({document_type} «{title}»)",
-    "client_evidence_missing": ("ausstehend – ausgewiesen wird «gemäss erfasstem Gebührenmodell des Mandats "
-                                "(Kundenbestätigung ausstehend)», noch keine Vereinbarung"),
+    "client_evidence_ok": "vom Kunden unterzeichnet am {date}: {document_type} «{title}»",
+    # PK-33c (A1197b P3-3): eine Zeile Nachweis; ohne Kundennachweis die Art der
+    # Erfassung, «Kundenbestätigung ausstehend» genau einmal je Fassung.
+    "client_evidence_missing": "{kind} vom {date} – Kundenbestätigung ausstehend, noch keine Vereinbarung",
     "integrity": "Integritätsprüfung",
     "integrity_failed": "Integritätsprüfung fehlgeschlagen",
+    "status_damaged": "gesperrt – beschädigt",
+    "status_ended": "freigegeben, gültig bis {date}",
+    "tiers": "Staffel",
     "withdraw_reason": "Begründung (Ablehnen oder Zurückziehen)",
     "schedule_notes": "Hinweise zur Staffel",
     "supersedes": "Ersetzt Fassung (bei einer Änderung)",
@@ -2975,10 +3014,11 @@ MANDATE_FEE_AGREEMENT_LABELS = {
     "rejected_done": "Abgelehnt.",
     "withdrawn_done": "Zurückgezogen.",
     "active_on": "Am Stichtag {date} gilt Fassung {version}.",
-    "active_on_recorded": "Am Stichtag {date} gilt Fassung {version} (Kundenbestätigung ausstehend).",
+    "active_on_recorded": "Am Stichtag {date} gilt Fassung {version}, intern freigegeben, ohne Kundennachweis.",
     "inactive_integrity": ("Am Stichtag {date}: Integritätsprüfung fehlgeschlagen – eine Fassung dieses Mandats ist "
-                           "beschädigt. Ares berechnet für dieses Mandat keine Gebühren (kein Rückfall auf die "
-                           "Firmenvorgabe), bis der Datenbestand wiederhergestellt ist."),
+                           "beschädigt. Strategie, Prognose, Backtest und Kostenausweis sind für dieses Mandat "
+                           "gesperrt (kein Rückfall auf die Firmenvorgabe), bis der Datenbestand "
+                           "wiederhergestellt ist."),
     "inactive_on": "Am Stichtag {date} gilt keine Gebührenvereinbarung: {reason}. Ares rechnet mit der Firmenvorgabe.",
     "error": "Fehler",
 }
@@ -3039,6 +3079,8 @@ MANDATE_FEE_AGREEMENT_MESSAGES = {
     "MFA_EVIDENCE_FUTURE": "Das Datum des Nachweises liegt in der Zukunft.",
     "MFA_EVIDENCE_DOCUMENT": ("«{field}»: kein vom Kunden unterzeichnetes, nicht gelöschtes Dokument dieses Mandats "
                               "im Archiv (zulässig: Beratungsvertrag)."),
+    "MFA_EVIDENCE_SIGNED_DOCUMENT": ("«Unterzeichnete Vereinbarung» nur mit dem vom Kunden unterzeichneten "
+                                     "Dokument: unter «{field}» wählen, sonst «Gesprächsprotokoll» erfassen."),
     "MFA_EVIDENCE_MINUTES_DOCUMENT": ("Ein Gesprächsprotokoll belegt keine Zustimmung des Kunden. Ein vom Kunden "
                                       "unterzeichnetes Dokument als «unterzeichnete Vereinbarung» erfassen."),
     "MFA_EVIDENCE_DATE_MISMATCH": ("Das Datum des Nachweises muss dem Datum der Kundenunterschrift entsprechen "
@@ -3048,8 +3090,8 @@ MANDATE_FEE_AGREEMENT_MESSAGES = {
     "MFA_DATE_RANGE": "«{field}» muss zwischen dem {earliest} und dem {latest} liegen.",
     "MFA_WITHDRAW_REASON_REQUIRED": "Für das Zurückziehen eine Begründung angeben.",
     "MFA_INTEGRITY_FAILED": ("Integritätsprüfung der Gebührenvereinbarung fehlgeschlagen: eine Fassung dieses Mandats "
-                             "ist beschädigt. Ares berechnet keine Gebühren für dieses Mandat (kein Rückfall auf die "
-                             "Firmenvorgabe). Den Datenbestand durch den Firmen-Admin wiederherstellen lassen."),
+                             "ist beschädigt. Die Berechnung ist für dieses Mandat gesperrt, ohne Rückfall auf die "
+                             "Firmenvorgabe. Den Datenbestand durch den Firmen-Admin wiederherstellen lassen."),
     "MFA_VAT_TREATMENT": ("Die MWST-Behandlung passt nicht zur MWST-Einstellung der Firma: «{expected}» "
                           "wählen oder die Firmeneinstellung anpassen."),
     "MFA_FEE_MODEL": "Gebühren: {detail}",
@@ -3088,8 +3130,20 @@ def swiss_date(iso_day: str) -> str:
 FEE_AGREEMENT_VERSION_REFERENCE = {
     FEE_ORIGIN_AGREED_MANDATE: "Gebühren gemäss Gebührenvereinbarung Fassung {version}, gültig ab {valid_from}.",
     FEE_ORIGIN_MANDATE_RECORDED: ("Gebühren gemäss erfasstem Gebührenmodell des Mandats, Fassung {version}, gültig ab "
-                                  "{valid_from} (Kundenbestätigung ausstehend)."),
+                                  "{valid_from}, Kundenbestätigung ausstehend."),
 }
+# PK-33c (A1197b P2-3): die Fassung des Laufs gilt heute nicht mehr -- ihr Ende
+# und ihre Nachfolgerin werden genannt, nie «gültig ab» allein.
+FEE_AGREEMENT_VERSION_REFERENCE_ENDED = {
+    FEE_ORIGIN_AGREED_MANDATE: ("Gebühren gemäss Gebührenvereinbarung Fassung {version}, gültig vom {valid_from} "
+                                "bis {valid_until}."),
+    FEE_ORIGIN_MANDATE_RECORDED: ("Gebühren gemäss erfasstem Gebührenmodell des Mandats, Fassung {version}, gültig "
+                                  "vom {valid_from} bis {valid_until}, Kundenbestätigung ausstehend."),
+}
+FEE_AGREEMENT_SUPERSEDED_BY = "Abgelöst durch Fassung {version} ab {valid_from}."
+FEE_AGREEMENT_STALE_NOTE = ("Seit der Berechnung gilt eine andere Fassung der Gebührenvereinbarung des Mandats; die "
+                            "Zahlen beruhen auf der damaligen Grundlage. Für einen aktuellen Ausweis die Strategie "
+                            "neu berechnen.")
 # PK-33b (A1197 F4): der Backtest wendet EINE Fassung rueckwirkend auf alle
 # Jahre an (wie die Strategiegewichte, NOTICE_METHOD_LIMITS) -- gesagt wird es.
 NOTICE_FEE_VERSION_APPLIED = {
@@ -3114,13 +3168,39 @@ def backtest_fee_input_hint(origin: str | None) -> str:
     return BACKTEST_FEE_INPUT_HINT.format(fee=with_fee_origin("Gebühr", origin))
 
 
-def fee_agreement_version_reference(origin: str | None, record) -> str:
+def iso_day_before(iso_day: str) -> str:
+    """Vortag eines ISO-Datums (Kalender exakt, ohne Bibliothek)."""
+    year, month, day = int(iso_day[:4]), int(iso_day[5:7]), int(iso_day[8:10])
+    if day > 1:
+        return f"{year:04d}-{month:02d}-{day - 1:02d}"
+    month, year = (12, year - 1) if month == 1 else (month - 1, year)
+    leap = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+    last = (31, 29 if leap else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)[month - 1]
+    return f"{year:04d}-{month:02d}-{last:02d}"
+
+
+def fee_agreement_version_reference(origin: str | None, record, *, records=None) -> str:
     """«Gebühren gemäss Gebührenvereinbarung Fassung n, gültig ab TT.MM.JJJJ.»
-    nur fuer eine belegte Mandatsherkunft mit Datensatz, sonst leer."""
+    nur fuer eine belegte Mandatsherkunft mit Datensatz, sonst leer.
+    ``records`` (PK-33c, nur wenn heute eine andere Fassung gilt): Ende der
+    Fassung (Tag vor der freigegebenen Nachfolgerin bzw. «gültig bis») und die
+    Nachfolgerin."""
     template = FEE_AGREEMENT_VERSION_REFERENCE.get(str(origin or ""))
     if not template or not record:
         return ""
-    return template.format(version=int(record["version"]), valid_from=swiss_date(record["valid_from"]))
+    successor = next((r for r in records or () if str(r.get("supersedes_id") or "") == str(record["id"])
+                      and r.get("status") == "approved"), None)
+    ends = [str(e) for e in (iso_day_before(str(successor["valid_from"])) if successor else None,
+                             record.get("valid_until")) if e]
+    end = min(ends) if ends else None
+    if records is None or not end:
+        return template.format(version=int(record["version"]), valid_from=swiss_date(record["valid_from"]))
+    text = FEE_AGREEMENT_VERSION_REFERENCE_ENDED[str(origin)].format(
+        version=int(record["version"]), valid_from=swiss_date(record["valid_from"]), valid_until=swiss_date(end))
+    if successor:
+        text += " " + FEE_AGREEMENT_SUPERSEDED_BY.format(version=int(successor["version"]),
+                                                         valid_from=swiss_date(successor["valid_from"]))
+    return text
 
 
 def fee_version_applied_notice(origin: str | None, version, valid_from, *, current: bool) -> str:
@@ -3130,6 +3210,19 @@ def fee_version_applied_notice(origin: str | None, version, valid_from, *, curre
         return ""
     return template.format(which=NOTICE_FEE_VERSION_WHICH[bool(current)], version=int(version),
                            valid_from=swiss_date(valid_from))
+
+
+FEE_VERSION_STALE_NOTICE = "Für die heute geltende Fassung die Strategie neu berechnen."
+
+
+def fee_version_superseded_notice(record, records) -> str:
+    """PK-33c (A1197b P2-3): Satz nach dem Backtest-Hinweis, wenn die Fassung des
+    Laufs heute nicht mehr gilt: Nachfolgerin (falls freigegeben) und Hinweis."""
+    successor = next((r for r in records or () if str(r.get("supersedes_id") or "") == str(record["id"])
+                      and r.get("status") == "approved"), None)
+    head = FEE_AGREEMENT_SUPERSEDED_BY.format(version=int(successor["version"]),
+                                              valid_from=swiss_date(successor["valid_from"])) if successor else ""
+    return " ".join(part for part in (head, FEE_VERSION_STALE_NOTICE) if part)
 
 
 def mandate_fee_agreement_fallback_note(reason: str, iso_day: str) -> str:

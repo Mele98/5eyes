@@ -293,7 +293,7 @@ def build_manual_target_allocation(
         _sub_class_intra_correlation_x100,
         _verified_persisted_allocation_context,
         allocation_context_hash_for,
-        mandate_forecast_cost_basis, mandate_reference_currency,  # H-310c (6.5) / H-324 P1-1 (c) / PK-33: Kostenbasis wie Generate mitspeichern
+        mandate_forecast_cost_basis, mandate_reference_currency, fee_agreement_today,  # H-310c (6.5) / H-324 P1-1 (c) / PK-33: Kostenbasis wie Generate mitspeichern
     )
     from services.portfolio_engine_allocation_integrity import (
         MANUAL_OVERRIDE_ENGINE_VERSION,
@@ -396,7 +396,7 @@ def build_manual_target_allocation(
         "risk_parameter_set": risk_parameter_set,
         # H-310c (6.5): Kostenbasis beim Speichern einfrieren (wie Generate);
         # der Reload rechnet mit ihr, nie mit der spaeteren Policy.
-        "mandate_cost_basis": mandate_forecast_cost_basis(db, mandate, policy, valuation_date()),  # H-318c P2-6 / PK-33
+        "mandate_cost_basis": mandate_forecast_cost_basis(db, mandate, policy, fee_agreement_today()),  # H-318c P2-6 / PK-33
         "manual_override": {
             "reason": reason,
             "house_matrix_profile": house_matrix.profile_name,
@@ -489,7 +489,7 @@ def build_manual_target_allocation(
         if key in anchors:
             effective_constraints[key] = anchors[key]
     # H-324 P1-1 (c): Staffel-Ersatzsatz auf dem Vermoegen des Ankers (wie Generate); ohne Staffel bitgleich.
-    effective_constraints["mandate_cost_basis"] = mandate_forecast_cost_basis(db, mandate, policy, valuation_date(), basis_rappen=int(anchors["advisory_wealth_rappen"] or 0), basis_currency=mandate_reference_currency(mandate))  # PK-33
+    effective_constraints["mandate_cost_basis"] = mandate_forecast_cost_basis(db, mandate, policy, fee_agreement_today(), basis_rappen=int(anchors["advisory_wealth_rappen"] or 0), basis_currency=mandate_reference_currency(mandate))  # PK-33
     candidate.effective_constraints_json = canonical_json(effective_constraints)
     for column, value in ledger_snapshot_columns(reserve_ledger, reserve_split).items():
         setattr(candidate, column, value)

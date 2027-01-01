@@ -487,9 +487,12 @@ GOAL_SHORTFALL_LEGACY_HEADS = (
      "nach Mandatsgebühren (Herkunft nicht dokumentiert)"),
     # fee6b: heutige Koepfe (bleiben; die belegte Herkunft setzt der Leser).
     ("nach Mandatsgebühren gemäss Firmenvorgabe", "nach Mandatsgebühren gemäss Firmenvorgabe"),
-    # PK-33b: intern freigegeben, Kundenbestätigung ausstehend (bleibt).
+    # PK-33b: intern freigegeben, Kundenbestätigung ausstehend; PK-33c ohne Klammer
+    # (der Kopf steht oft selbst in einer Klammer).
     ("nach Mandatsgebühren gemäss erfasstem Gebührenmodell des Mandats (Kundenbestätigung ausstehend)",
-     "nach Mandatsgebühren gemäss erfasstem Gebührenmodell des Mandats (Kundenbestätigung ausstehend)"),
+     "nach Mandatsgebühren gemäss erfasstem Gebührenmodell des Mandats, Kundenbestätigung ausstehend"),
+    ("nach Mandatsgebühren gemäss erfasstem Gebührenmodell des Mandats, Kundenbestätigung ausstehend",
+     "nach Mandatsgebühren gemäss erfasstem Gebührenmodell des Mandats, Kundenbestätigung ausstehend"),
     ("nach Mandatsgebühren (Herkunft nicht dokumentiert)", "nach Mandatsgebühren (Herkunft nicht dokumentiert)"),
 )
 GOAL_SHORTFALL_COST_TEXT_GROSS = "vor Mandatsgebühren"

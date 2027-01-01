@@ -4645,10 +4645,17 @@ def _build_cost_disclosure_section(
         # COST-RUN-RESOLVER-001: aktuelle TA aus dem Aggregator-Cache, damit
         # der Kostenausweis keine eigene TA-Abfrage braucht (N+1-Guard).
         current_ta = _cached_current_ta(db, mandate)
+        # PK-33c (N+1-Guard): ausserhalb des Kundenportals ist der gecachte Lauf
+        # genau resolve_current_recommendation_run(mandat, aktuelle TA) -- der
+        # Ausweis liest ihn nicht ein zweites Mal (Platz fuer das Lesen aller
+        # Fassungen der Gebuehrenvereinbarung, A1197b P1-1).
+        cache = (getattr(db, "info", None) or {}).get(_CACHE_KEY) or {}
+        run_kw = {} if db is None or cache.get("_client_facing") else {
+            "current_run": _cached_latest_recommendation_run(db, mandate)}
         # H-306 AUD-DC-05: Umschlagsbasis aus der Depotcheck-Bewertung dieses Berichts.
         return build_cost_disclosure(
             db, mandate, target_allocation_id=getattr(current_ta, "id", None),
-            turnover_basis=turnover_basis,
+            turnover_basis=turnover_basis, **run_kw,
         )
     except Exception:  # noqa: BLE001
         return {

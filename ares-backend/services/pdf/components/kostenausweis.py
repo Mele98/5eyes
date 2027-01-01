@@ -10,6 +10,9 @@ from core.customer_terms import (
     TOTAL_WITHOUT_TRANSACTION_TEXT,
     cost_display_amounts,
     cost_rate_rounding_note,
+    cost_row_basis_text,
+    cost_row_rate_bps,
+    vat_rate_text,
     cost_scope_included,
     customer_term,
     not_disclosable_transaction_row,
@@ -139,6 +142,7 @@ def build_kostenausweis_flowables(
         compact=compact,
         missing=not_disclosable_transaction_row(data),
         display=cost_display_amounts(data),
+        asset_basis=data.get("advisory_wealth_rappen"),
     ))
     shown = cost_display_amounts(data)
     if shown and shown.get("hinweis"):  # H-318b P2-7: Fussnote zur Verteilung
@@ -258,6 +262,7 @@ def _cost_table(
     compact: bool,
     missing: dict | None = None,
     display: dict | None = None,
+    asset_basis: Any = None,
 ) -> Table:
     rows: list[list[Any]] = [[
         _th("Kostenart", styles),
@@ -275,7 +280,7 @@ def _cost_table(
             Paragraph(_escape(_frequency_label(item.get("frequency"))), _style(
                 styles["caption"], color=COLOR_INK_MUTED,
             )),
-            Paragraph(_escape(format_bps_as_pct(item.get("rate_bps"), decimals=2)), _style(
+            Paragraph(_escape(format_bps_as_pct(cost_row_rate_bps(item, asset_basis), decimals=2)), _style(
                 styles["caption_tabular"], color=COLOR_INK,
             )),
             Paragraph(_escape(
@@ -283,7 +288,7 @@ def _cost_table(
                 else _display_money(display, display["items"][index], currency)), _style(
                 styles["caption_tabular"], color=COLOR_INK,
             )),
-            Paragraph(_escape("; ".join(t for t in (str(item.get("basis_label") or "—"),
+            Paragraph(_escape("; ".join(t for t in (cost_row_basis_text(item),
                                                      cost_rate_rounding_note(item)) if t)), _style(
                 styles["micro"], color=COLOR_INK_SUBTLE,
             )),
@@ -728,7 +733,7 @@ def build_vat_flowables(
     rows: list[list[Any]] = [[
         _th("Dienstleistungskosten", styles),
         _th("Netto (exkl. MWST)", styles),
-        _th("MWST " + format_bps_as_pct(vat.get("rate_bps"), decimals=2), styles),
+        _th("MWST " + vat_rate_text(vat.get("rate_bps")), styles),  # PK-33c: ein Format «8.1 %»
         _th("Brutto (inkl. MWST)", styles),
     ]]
     for key, label in (("annual", "Laufend p.a."), ("one_time", "Einmalig")):

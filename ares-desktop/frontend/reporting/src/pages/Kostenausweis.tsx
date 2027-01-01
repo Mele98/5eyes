@@ -86,6 +86,37 @@ function formatRate(rateBps: number | null): string {
   return formatBpsAsPct(rateBps, { decimals: 2 });
 }
 
+/** PK-33c (A1197b P3-4): wie core/customer_terms.py::vat_rate_text -- ein
+ * MWST-Format «8.1 %» (810 -> 8.1 %, 2600 -> 26 %, 775 -> 7.75 %). */
+export function vatRateText(rateBps: number): string {
+  const whole = Math.trunc(rateBps / 100);
+  const rest = rateBps % 100;
+  return `${rest ? `${whole}.${String(rest).padStart(2, '0')}`.replace(/0+$/, '').replace(/\.$/, '') : whole} %`;
+}
+
+const COST_VAT_CATEGORY = 'Mehrwertsteuer';
+
+/** PK-33c (A1197b P3-4): wie core/customer_terms.py::cost_row_rate_bps -- die
+ * Spalte «Satz» ist ein Anteil am Vermögen; die MWST-Zeile zeigt Betrag /
+ * Anlagebasis (ganze bps, kaufmännisch), ihr Satz auf die Gebühren steht in der Basis. */
+export function costRowRateBps(item: CostDisclosureItem, assetBasis: number | null | undefined): number | null {
+  if (item.category !== COST_VAT_CATEGORY) return item.rate_bps ?? null;
+  if (!Number.isInteger(assetBasis) || !(Number(assetBasis) > 0)) return null;
+  const basis = Number(assetBasis);
+  const scaled = item.amount_rappen * 1e4;
+  const whole = Math.floor(scaled / basis);
+  return whole + (2 * (scaled - whole * basis) >= basis ? 1 : 0);
+}
+
+/** wie core/customer_terms.py::cost_row_basis_text. */
+export function costRowBasisText(item: CostDisclosureItem): string {
+  const base = item.basis_label || '—';
+  if (item.category === COST_VAT_CATEGORY && item.rate_bps !== null && item.rate_bps !== undefined) {
+    return `${base}; ${vatRateText(item.rate_bps)} auf die Gebühren`;
+  }
+  return base;
+}
+
 export function Kostenausweis({ data }: KostenausweisProps) {
   const currency = String(data?.currency ?? '').toUpperCase().trim() || null;
   const totals = data?.totals;
@@ -155,6 +186,7 @@ export function Kostenausweis({ data }: KostenausweisProps) {
                   <CostItemRow
                     key={item.key}
                     item={item}
+                    assetBasis={data.advisory_wealth_rappen}
                     amount={shownMoney(display, display?.items[index], item.amount_rappen, currency)}
                   />
                 ))}
@@ -233,7 +265,7 @@ function VatBlock({ vat, currency }: { vat: CostDisclosureVat | null | undefined
         <tr className="border-b border-rule">
           <th scope="col" className="pb-2 pr-3 text-left font-medium uppercase tracking-widest text-micro text-ink-subtle">Dienstleistungskosten</th>
           <th scope="col" className="pb-2 pr-3 text-right font-medium uppercase tracking-widest text-micro text-ink-subtle">Netto (exkl. MWST)</th>
-          <th scope="col" className="pb-2 pr-3 text-right font-medium uppercase tracking-widest text-micro text-ink-subtle">MWST {formatRate(vat.rate_bps)}</th>
+          <th scope="col" className="pb-2 pr-3 text-right font-medium uppercase tracking-widest text-micro text-ink-subtle">MWST {vatRateText(vat.rate_bps)}</th>
           <th scope="col" className="pb-2 text-right font-medium uppercase tracking-widest text-micro text-ink-subtle">Brutto (inkl. MWST)</th>
         </tr>
       </thead>
@@ -304,7 +336,7 @@ function SummaryTile({ label, value }: { label: string; value: string }) {
   );
 }
 
-function CostItemRow({ item, amount }: { item: CostDisclosureItem; amount: string }) {
+function CostItemRow({ item, amount, assetBasis }: { item: CostDisclosureItem; amount: string; assetBasis: number | null | undefined }) {
   const label = item.is_estimate ? `${item.label} *` : item.label;
   // COST-RENDER-SEMANTICS-001: frequency ist bereits der lokalisierte
   // Backend-Text (einmalig/jährlich/monatlich/quartalsweise/"nicht
@@ -314,11 +346,11 @@ function CostItemRow({ item, amount }: { item: CostDisclosureItem; amount: strin
     <tr className="border-b border-rule last:border-b-0">
       <td className="py-2 pr-3 align-top text-ink">{label}</td>
       <td className="py-2 pr-3 text-right align-top text-ink-muted">{frequency}</td>
-      <td className="py-2 pr-3 text-right align-top font-mono text-ink">{formatRate(item.rate_bps)}</td>
+      <td className="py-2 pr-3 text-right align-top font-mono text-ink">{formatRate(costRowRateBps(item, assetBasis))}</td>
       <td className="py-2 pr-3 text-right align-top font-mono font-semibold text-ink">
         {amount}
       </td>
-      <td className="py-2 align-top text-micro text-ink-subtle">{(item.basis_label || '—') + rateRoundingNote(item)}</td>
+      <td className="py-2 align-top text-micro text-ink-subtle">{costRowBasisText(item) + rateRoundingNote(item)}</td>
     </tr>
   );
 }

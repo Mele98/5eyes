@@ -43,7 +43,8 @@ STAFFEL_INPUT = {
                                                {"up_to_chf": None, "rate_percent": "0.80"}],
                  "minimum_fee_chf": "5'000", "flat_fee_chf": None},
     "vat_treatment": "plus_vat", "billing_frequency": "quarterly",
-    "evidence": {"kind": "signed_agreement", "date": "2026-12-20", "reference": "Ablage 2026/117"},
+    # PK-33c (A1197b P3-3): «unterzeichnete Vereinbarung» nur mit Dokument (``_with`` setzt sie dann).
+    "evidence": {"kind": "meeting_minutes", "date": "2026-12-20", "reference": "Ablage 2026/117"},
 }
 STAFFEL_JSON = json.dumps({"management_fee_bps": None, "not_applicable": NA, "schedule": {
     "applies_to": "management_fee_bps", "currency": "CHF", "mode": "marginal",
@@ -142,7 +143,12 @@ def test_capture_then_four_eyes_approval_makes_it_active(env):
     assert item["fees"]["schedule"]["minimum_fee_chf"] == "5'000.00"
     # Anzeige: Schweizer Datum und Name, nie ISO oder Kennung
     assert item["valid_from_text"] == "01.01.2027" and item["valid_until_text"] is None
-    assert item["evidence_text"] == "unterzeichnete Vereinbarung, 20.12.2026, Ablage 2026/117"
+    assert item["evidence_text"] == ("Gesprächsprotokoll vom 20.12.2026 – Kundenbestätigung ausstehend, "
+                                     "noch keine Vereinbarung")
+    assert item["reference_text"] == "Ablage 2026/117" and "content_sha256" not in item["checksums_text"]
+    assert item["checksums_text"] == f"Prüfwert der Fassung {item['content_sha256'][:12]}"
+    assert item["fees"]["tier_lines"] == ["bis CHF 1'000'000.00: 1.00 % p.a.", "darüber: 0.80 % p.a.",
+                                          "Mindestgebühr CHF 5'000.00 p.a."]
     assert item["created_text"].startswith("pk33-advisor, ") and item["decided_text"] is None
     assert item["fees"]["lines"] == [
         "Beratungsgebühr: nicht anwendbar",
@@ -162,7 +168,7 @@ def test_capture_then_four_eyes_approval_makes_it_active(env):
     listed = _as(env, "adv").get(f"/mandates/{env['mids']['own']}/fee-agreements").json()
     assert listed["active_version"] == 1
     # PK-33b (A1197 F1): intern freigegeben, ohne Kundennachweis -- keine «Vereinbarung».
-    assert listed["status_text"] == "Am Stichtag 02.01.2027 gilt Fassung 1 (Kundenbestätigung ausstehend)."
+    assert listed["status_text"] == "Am Stichtag 02.01.2027 gilt Fassung 1, intern freigegeben, ohne Kundennachweis."
     assert listed["items"][0]["client_evidence_ok"] is False
     with env["sf"]() as s:
         actions = [r[0] for r in s.execute(text(
@@ -293,6 +299,9 @@ def _with(**changes):
         last = keys[-1]
         if isinstance(target, list):
             target[int(last)] = value
+        elif path == "evidence__document_id" and "evidence__kind" not in changes:
+            target[last] = value  # PK-33c: ein Dokument -> «unterzeichnete Vereinbarung»
+            target["kind"] = "signed_agreement" if value else target["kind"]
         elif value is ...:
             target.pop(last, None)
         else:
@@ -621,9 +630,12 @@ def test_run_origin_needs_the_approved_record_of_this_mandate(env):
         s.execute(text("UPDATE mandate_fee_agreements SET evidence_reference = 'manipuliert' WHERE id = :id"),
                   {"id": row.id})
         s.commit()
-        assert run_fee_origin_for(s, run(fields["fee_origin_json"]), m.id) == fa.FEE_ORIGIN_UNDOCUMENTED
-        # PK-33b (A1197 F2): fail-closed statt stillem Rueckfall auf die Firmenvorgabe.
+        # PK-33b (A1197 F2) / PK-33c (A1197b P1-1): fail-closed statt stillem Rueckfall,
+        # auch beim Lesen der Lauf-Herkunft.
         from services.portfolio_engine_payload import MandateFeeAgreementIntegrityFailed
+
+        with pytest.raises(MandateFeeAgreementIntegrityFailed):
+            run_fee_origin_for(s, run(fields["fee_origin_json"]), m.id)
 
         with pytest.raises(MandateFeeAgreementIntegrityFailed) as blocked:
             mandate_run_fee_fields(s, m, _Policy(), STICHTAG)

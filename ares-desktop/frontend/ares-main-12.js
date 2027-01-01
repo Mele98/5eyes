@@ -4171,8 +4171,11 @@ function btRenderLineChart(container, series, opts){
     return;
   }
   var W = container.clientWidth || 1100;
-  var H = opts.height || 240;
-  var marginLeft = 60, marginRight = 16, marginTop = 16, marginBottom = 36;
+  // PK-33c (A1197b P3-3): ein Drawdown beginnt oben bei 0 -- die Legende steht
+  // dort auf den Kurven; darum unter der Zeitachse (eigene Zeilen).
+  var legendRows = opts.isDrawdown ? series.length : 0;
+  var H = (opts.height || 240) + legendRows * 14;
+  var marginLeft = 60, marginRight = 16, marginTop = 16, marginBottom = 36 + legendRows * 14;
   var innerW = W - marginLeft - marginRight;
   var innerH = H - marginTop - marginBottom;
 
@@ -4246,7 +4249,7 @@ function btRenderLineChart(container, series, opts){
 
   // Legende oben rechts
   var legendX = marginLeft + 8;
-  var legendY = marginTop + 12;
+  var legendY = legendRows ? H - marginBottom + 30 : marginTop + 12;
   series.forEach(function(s, idx){
     var yy = legendY + idx * 14;
     svg += '<line x1="' + legendX + '" y1="' + yy + '" x2="' + (legendX+18) + '" y2="' + yy + '" stroke="' + s.color + '" stroke-width="2"' + (s.dash ? ' stroke-dasharray="5 3"' : '') + '/>';

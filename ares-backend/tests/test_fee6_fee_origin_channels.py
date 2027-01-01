@@ -61,7 +61,7 @@ def test_one_origin_rule_mirrored_in_both_leaves():
     # PK-33b (A1197 F1): intern freigegeben ohne Kundennachweis -> eigene Herkunft, nie «Vereinbarung».
     assert ct.FEE_ORIGIN_LEADS == fa.FEE_ORIGIN_LEADS == {
         AGREED: CLAIM, FIRM: "gemäss Firmenvorgabe",
-        "mandate_recorded": "gemäss erfasstem Gebührenmodell des Mandats (Kundenbestätigung ausstehend)"}
+        "mandate_recorded": "gemäss erfasstem Gebührenmodell des Mandats, Kundenbestätigung ausstehend"}
     assert ct.FEE_ORIGIN_UNDOCUMENTED_TEXT == fa.FORECAST_ORIGIN_UNDOCUMENTED == UNDOC_TEXT
     for origin in (AGREED, FIRM, UNDOC, ASSUMED, NONE, None, "", "unbekannt"):
         for text in ("nach Gebühren", "Strategie 1.20 % p.a."):

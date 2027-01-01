@@ -16,6 +16,7 @@ import uuid
 
 from sqlalchemy import update
 
+from core.client_signature_proof import zurich_day  # PK-33c: Kalendertag Europe/Zurich
 from core.fee_agreement import MANDATE_AGREEMENT_APPROVED, MANDATE_AGREEMENT_CONTENT_FIELDS, \
     MANDATE_AGREEMENT_PENDING, mandate_agreement_content_sha256, mandate_agreement_decision_sha256
 from models.mandates import Mandate, MandateFeeAgreement
@@ -75,7 +76,7 @@ def add_agreement(session, mandate_id: str, fee_model_json: str, *, valid_from: 
         valid_from=valid_from, valid_until=valid_until, fee_model_json=fee_model_json, vat_treatment=vat_treatment,
         billing_frequency="quarterly",
         evidence_kind="signed_agreement" if client_signed else "meeting_minutes",
-        evidence_date=str(document.signature_client_signed_at)[:10] if client_signed else "2025-12-15",
+        evidence_date=zurich_day(document.signature_client_signed_at) if client_signed else "2025-12-15",
         evidence_reference="Ablage Mandat / Gebühren",
         evidence_document_sha256=document.checksum_sha256 if client_signed else None,
         evidence_document_id=document.id if client_signed else None,

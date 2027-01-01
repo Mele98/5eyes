@@ -1,7 +1,7 @@
 """PK-33b (Pruefer A1197, H-368, CHANGES REQUESTED auf #1197 @165ac1c7): F1-F7.
 
 F1 «gemäss Vereinbarung» nur mit gebundenem KUNDENnachweis (Lehre A1182b), sonst
-   «gemäss erfasstem Gebührenmodell des Mandats (Kundenbestätigung ausstehend)».
+   «gemäss erfasstem Gebührenmodell des Mandats, Kundenbestätigung ausstehend».
 F2 eine beschaedigte Fassung sperrt fail-closed (``integrity_failed``), keine
    Wiederbelebung der Altfassung, kein stiller Rueckfall auf die Firmenvorgabe.
 F3 Freigabe in der DB erzwungen (INSERT nur offen, Entscheid-Regel, Entscheid-Pruefwert).
@@ -35,7 +35,8 @@ from tests.test_pk33_mandate_fee_agreement import (  # noqa: F401  (Fixture env)
     NA, POLICY_JSON, STAFFEL_JSON, STICHTAG, USERS, _act, _as, _create, _Policy, _with, env,
 )
 
-RECORDED_CLAIM = "gemäss erfasstem Gebührenmodell des Mandats (Kundenbestätigung ausstehend)"
+# PK-33c (A1197b P3-3): ohne Klammer (steht oft selbst in einer Klammer).
+RECORDED_CLAIM = "gemäss erfasstem Gebührenmodell des Mandats, Kundenbestätigung ausstehend"
 
 
 def _list(env):
@@ -86,7 +87,7 @@ def test_f1_client_signed_archive_document_makes_it_an_agreement(env):
     item = created.json()
     assert item["evidence"]["document_sha256"] == doc_sha  # vom Server, nie eingetippt
     assert item["client_evidence_ok"] is True
-    assert item["client_evidence_text"].startswith("vom Kunden unterzeichnet am 20.12.2026 (Beratungsvertrag «")
+    assert item["client_evidence_text"].startswith("vom Kunden unterzeichnet am 20.12.2026: Beratungsvertrag «")
     assert _act(env, item["id"], "approve").status_code == 200
     listed = _list(env)
     assert listed["status_text"] == "Am Stichtag 02.01.2027 gilt Fassung 1."
@@ -156,7 +157,10 @@ CASES = {
     "Datum nicht das der Unterschrift": (dict(signed_at="2026-12-19T10:00:00.000Z"), None,
                                          "MFA_EVIDENCE_DATE_MISMATCH"),
     "Vor-Ort-Nachweis des Beraters": (dict(signed_by_client=0), "onsite:advisor", "MFA_EVIDENCE_DOCUMENT"),
-    "Vor-Ort-Nachweis des Kunden": (dict(signed_by_client=0), "onsite:client", None),
+    # PK-33c (A1197b P2-1): ein Vor-Ort-Nachweis ohne Bindung an das Dokument
+    # (Pruefwerte 0*64, Identitaet «x») zaehlt nicht -- vorher pinnte dieser Fall
+    # den Defekt (201). Der gebundene Fall: tests/test_pk33c_a1197b.py.
+    "Vor-Ort-Nachweis des Kunden ohne Bindung": (dict(signed_by_client=0), "onsite:client", "MFA_EVIDENCE_DOCUMENT"),
 }
 
 
@@ -193,7 +197,10 @@ def test_f1_minutes_never_bind_a_document_and_never_agree(env):
     with env["sf"]() as s:  # auch eine direkt geschriebene Zeile: Art «Gesprächsprotokoll» zaehlt nie
         row = add_agreement(s, env["mids"]["own"], STAFFEL_JSON, valid_from="2026-12-20", document=doc)
         s.commit()
-        from services.portfolio_engine_payload import mandate_fee_agreement_by_id
+        from services.portfolio_engine_payload import mandate_fee_agreement_records, mandate_fee_record_in
+
+        def mandate_fee_agreement_by_id(s, rid):  # PK-33c: nur noch ueber alle Fassungen
+            return mandate_fee_record_in(mandate_fee_agreement_records(s, env["mids"]["own"]), rid)
 
         assert mandate_fee_agreement_by_id(s, row.id)["client_evidence_ok"] is True  # Positivkontrolle
         _tamper(s, "UPDATE mandate_fee_agreements SET evidence_kind = 'meeting_minutes', content_sha256 = :c "
@@ -476,8 +483,14 @@ def test_f4_valid_from_never_before_the_evidence(env, valid_from, code):
 # --- F5 -------------------------------------------------------------------------------------
 
 
-def test_f5_scheduled_version_change_is_detected_on_read(env):
-    from services.portfolio_engine_payload import run_fee_agreement_drift
+def test_f5_scheduled_version_change_is_detected_on_read(env, monkeypatch):
+    import services.portfolio_engine_payload as payload
+    from services.portfolio_engine_payload import fee_agreement_drift_for
+
+    def run_fee_agreement_drift(s, m, run, day):  # PK-33c: eine Funktion, Stichtag aus der Zuercher Uhr
+        monkeypatch.setattr(payload, "_utc_now_stamp", lambda: f"{day}T12:00:00.000000Z")
+        records = payload.mandate_fee_agreement_records(s, m.id)
+        return fee_agreement_drift_for(s, m, fa.run_fee_origin_record_id(run.fee_origin_json), records=records)
 
     with env["sf"]() as s:
         m = s.get(Mandate, env["mids"]["own"])
@@ -507,7 +520,7 @@ def test_f5_pull_freshness_checks_the_fee_agreement_at_the_stichtag():
     assert "fee_drift = _fee_agreement_drift(db, mandate, run)" in src
     assert "return ReasonCode.CCX_INPUT_STALE, fee_drift, []" in src
     helper = inspect.getsource(envelope._fee_agreement_drift)
-    assert 'astimezone(ZoneInfo("Europe/Zurich"))' in helper and "fee_agreement_drift(read_mandate_fee_agreements(" in helper
+    assert "zurich_day(utc_now())" in helper and "fee_agreement_drift(read_mandate_fee_agreements(" in helper
 
 
 def test_f5_envelope_drift_reads_real_rows(env, monkeypatch):
@@ -611,8 +624,10 @@ def test_f7_cost_disclosure_names_the_version(env):
                                                            mandate_id=m.id, policy_id="pol-1"), m.id, s)
     assert agreed["fee_agreement_reference"] == "Gebühren gemäss Gebührenvereinbarung Fassung 1, gültig ab 01.01.2026."
     assert recorded["fee_agreement_reference"] == ("Gebühren gemäss erfasstem Gebührenmodell des Mandats, Fassung 1, "
-                                                   "gültig ab 01.01.2026 (Kundenbestätigung ausstehend).")
-    assert "fee_agreement_reference" not in policy  # Firmenvorgabe: kein Verweis, Ausweis bitgleich
+                                                   "gültig ab 01.01.2026, Kundenbestätigung ausstehend.")
+    # PK-33c (A1197b P2-3): Lauf auf Firmenvorgabe, obwohl heute eine Vereinbarung gilt
+    # -> nur der Veraltet-Hinweis; ohne Vereinbarung bitgleich (test_pk33c_a1197b).
+    assert policy["fee_agreement_reference"] == ct.FEE_AGREEMENT_STALE_NOTE
     from services.pdf.components.kostenausweis import _scope_note_xml
 
     assert agreed["fee_agreement_reference"] in _scope_note_xml(agreed)
@@ -630,21 +645,29 @@ def test_f7_app_fee_fields_explain_zero_input():
 
 
 def test_f1_shared_signature_rule_is_the_pk69e_rule():
-    """Eine Nachweisregel: dasselbe SQL wie pk69e (#1182 ``_CLIENT_SIGNED_AT_SQL``)."""
-    from services.client_signature_evidence import CLIENT_SIGNED_AT_SQL
+    """Eine Nachweisregel fuer pk69e (#1182) und PK-33: ``core.client_signature_proof``
+    (PK-33c, A1197b P2-1 / H-374); die Session-Huelle haelt kein eigenes SQL."""
+    import inspect
+
+    import services.client_signature_evidence as hull
+    from core.client_signature_proof import CLIENT_SIGNATURES_SQL
 
     for clause in ("cd.deleted_at IS NULL", "cd.signed_by_client = 1", "cd.signature_client_signed_at IS NOT NULL",
-                   "ev.signer_role = 'client'", "cd.document_type IN :types"):
-        assert CLIENT_SIGNED_AT_SQL.count(clause) == (2 if clause in ("cd.deleted_at IS NULL",
-                                                                      "cd.document_type IN :types") else 1), clause
+                   "ev.signer_role = 'client'", "cd.document_type IN :types", "cd.status = 'Unterzeichnet'",
+                   "ev.final_document_hash = cd.checksum_sha256", "ev.identity_check_result = 'verified'"):
+        assert CLIENT_SIGNATURES_SQL.count(clause) == (2 if clause in ("cd.deleted_at IS NULL",
+                                                                       "cd.document_type IN :types") else 1), clause
+    assert "SELECT" not in inspect.getsource(hull)
 
 
 def test_record_sql_literals_list_exactly_the_columns():
     """Die Abfragen sind Literale (reines Blatt); sie nennen genau die Spalten."""
     head = "SELECT " + ", ".join(fa.MANDATE_AGREEMENT_COLUMNS) + " FROM mandate_fee_agreements "
     assert fa.MANDATE_FEE_AGREEMENTS_SQL == head + "WHERE mandate_id = :m ORDER BY version"
-    assert fa.MANDATE_FEE_AGREEMENT_BY_ID_SQL == head + "WHERE id = :id"
-    assert fa.expand_in_types("x IN :types AND y IN :types", ("b", "a")) == (
+    assert not hasattr(fa, "MANDATE_FEE_AGREEMENT_BY_ID_SQL")  # PK-33c: keine Lesestelle per Kennung
+    from core.client_signature_proof import expand_in_types
+
+    assert expand_in_types("x IN :types AND y IN :types", ("b", "a")) == (
         "x IN (:type_0, :type_1) AND y IN (:type_0, :type_1)", {"type_0": "a", "type_1": "b"})
 
 

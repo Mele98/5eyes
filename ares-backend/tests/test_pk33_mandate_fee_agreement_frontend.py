@@ -77,5 +77,12 @@ def test_texts_and_actions_go_through_the_server():
     for word in ("template", "vorlage", "vertrag", "contract", "pdf"):
         assert word not in _code_without_comments(lowered), word
     # Anzeige der Gebuehren: fertige Zeilen vom Server, keine Rechnung im Modul.
-    assert "fees.lines" in src
+    assert "fees.base_lines" in src and "fees.tier_lines" in src  # PK-33c: Staffel als eigener Abschnitt
+    # PK-33c (A1197b P3-3): Pruefwerte nur gekuerzt in <details>, Nachweis einmal,
+    # Ablage-Referenz getrennt, «unterzeichnete Vereinbarung» nur mit gewaehltem Dokument.
+    assert "content_sha256" not in src and "document_sha256" not in src and "integrity_text" not in src
+    assert "h('details',{},[h('summary',{text:L('checksums')}),it.checksums_text])" in src
+    assert "client_evidence_text" not in src and "kv(L('evidence_reference'),it.reference_text)" in src
+    assert "select('evidence_kind',pairs('evidence_kinds'),'meeting_minutes')" in src
+    assert "value=ev.target.value?'signed_agreement':'meeting_minutes'" in src
     assert not re.search(r"\*\s*100|/\s*100\b|toFixed\(", src)

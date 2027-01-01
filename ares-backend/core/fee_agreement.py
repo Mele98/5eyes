@@ -425,6 +425,9 @@ FEE_ORIGIN_UNDOCUMENTED = "agreement_origin_undocumented"
 FEE_ORIGIN_MANDATE_RECORDED = "mandate_recorded"
 FEE_ORIGIN_MANDATE_RECORDED_LEAD = "gemäss erfasstem Gebührenmodell des Mandats"
 FEE_ORIGIN_MANDATE_RECORDED_PENDING = "Kundenbestätigung ausstehend"
+# PK-33c (A1197b P3-3): ohne Klammer -- der Text steht oft selbst in einer
+# Klammer («SOLL-Strategie (nach Gebühren …)»); nie geschachtelt.
+FEE_ORIGIN_MANDATE_RECORDED_TEXT = f"{FEE_ORIGIN_MANDATE_RECORDED_LEAD}, {FEE_ORIGIN_MANDATE_RECORDED_PENDING}"
 # H-340 C-H340-05 (Codex 27.12.): «gemäss Vereinbarung» nur, wenn der Lauf eine
 # dokumentierte Mandatsvereinbarung traegt; eine Firmenvorgabe ist keine
 # Vereinbarung mit dem Kunden; fehlt die Herkunft, steht genau das. EINE Quelle
@@ -433,7 +436,7 @@ FEE_ORIGIN_MANDATE_RECORDED_PENDING = "Kundenbestätigung ausstehend"
 FORECAST_ORIGIN_TEXTS = {
     FEE_ORIGIN_AGREED_MANDATE: "gemäss Vereinbarung (Mandat)",
     FEE_ORIGIN_FIRM_POLICY: "gemäss Firmenvorgabe",
-    FEE_ORIGIN_MANDATE_RECORDED: f"{FEE_ORIGIN_MANDATE_RECORDED_LEAD} ({FEE_ORIGIN_MANDATE_RECORDED_PENDING})",
+    FEE_ORIGIN_MANDATE_RECORDED: FEE_ORIGIN_MANDATE_RECORDED_TEXT,
 }
 FORECAST_ORIGIN_UNDOCUMENTED = "Herkunft nicht dokumentiert"
 # fee6: EINE Herkunftsregel fuer alle Kanaele (Prognose, Backtest-Kopf,
@@ -445,7 +448,7 @@ FORECAST_ORIGIN_UNDOCUMENTED = "Herkunft nicht dokumentiert"
 FEE_ORIGIN_LEADS = {
     FEE_ORIGIN_AGREED_MANDATE: "gemäss Vereinbarung",
     FEE_ORIGIN_FIRM_POLICY: "gemäss Firmenvorgabe",
-    FEE_ORIGIN_MANDATE_RECORDED: f"{FEE_ORIGIN_MANDATE_RECORDED_LEAD} ({FEE_ORIGIN_MANDATE_RECORDED_PENDING})",
+    FEE_ORIGIN_MANDATE_RECORDED: FEE_ORIGIN_MANDATE_RECORDED_TEXT,
 }
 # Fruehere Etikett-Koepfe (beim Lauf eingefroren) -> Herkunft, die ihre Klammer
 # belegte; der Kopf ohne Klammer belegt keine Herkunft.
@@ -458,7 +461,8 @@ FORECAST_LEGACY_HEADS = (
     # (die gespeicherte Strategie-Basis traegt ihre Herkunft nicht selbst).
     ("nach Mandatsgebühren gemäss Firmenvorgabe", FEE_ORIGIN_FIRM_POLICY),
     (f"nach Mandatsgebühren {FEE_ORIGIN_MANDATE_RECORDED_LEAD} ({FEE_ORIGIN_MANDATE_RECORDED_PENDING})",
-     FEE_ORIGIN_MANDATE_RECORDED),  # PK-33b
+     FEE_ORIGIN_MANDATE_RECORDED),  # PK-33b (Kopf vor PK-33c)
+    (f"nach Mandatsgebühren {FEE_ORIGIN_MANDATE_RECORDED_TEXT}", FEE_ORIGIN_MANDATE_RECORDED),  # PK-33c
     (f"nach Mandatsgebühren ({FORECAST_ORIGIN_UNDOCUMENTED})", None),
 )
 
@@ -473,7 +477,7 @@ def fee_origin_phrase(fee_origin: Any, *, suffix: str = "") -> str:
     elif origin == FEE_ORIGIN_FIRM_POLICY:
         lead, parts = FEE_ORIGIN_LEADS[origin], []
     elif origin == FEE_ORIGIN_MANDATE_RECORDED:  # PK-33b
-        lead, parts = FEE_ORIGIN_MANDATE_RECORDED_LEAD, [FEE_ORIGIN_MANDATE_RECORDED_PENDING]
+        lead, parts = FEE_ORIGIN_MANDATE_RECORDED_TEXT, []  # PK-33c: ohne geschachtelte Klammer
     else:
         lead, parts = "", [FORECAST_ORIGIN_UNDOCUMENTED]
     if suffix:
@@ -809,7 +813,7 @@ def strategy_cost_basis_origin(basis: Any, *, mandate_id: Any, mandate_record: A
         mandate and isinstance(ref, Mapping) and ref.get("kind") == RUN_FEE_SOURCE_MANDATE
         and str(ref.get("mandate_id") or "") == mandate
         and mandate_agreement_backs(mandate_record, record_id=ref.get("id"), mandate_id=mandate, sha=sha,
-                                    record_sha256=ref.get("record_sha256"))
+                                    record_sha256=ref.get("record_sha256"), version=ref.get("version"))
     ):
         return mandate_agreement_origin(mandate_record)  # PK-33b: Kundennachweis entscheidet
     if agreement_record_sha256(policy_fee_model_json) == sha:
@@ -837,24 +841,73 @@ RUN_FEE_SOURCE_MANDATE = "mandate_fee_agreement"
 RUN_FEE_ORIGIN_VERSION = 1
 
 
+_RECORD_ID_MAX_LEN = 128
+# C-H357-05 (Vorarbeit h357c): bekannte Felder eines Laufbelegs; jedes weitere
+# Feld macht den Beleg ungueltig.
+RUN_FEE_ORIGIN_KEYS = frozenset({"v", "kind", "id", "fee_agreement_sha256", "version", "mandate_id",
+                                 "record_sha256"})
+
+
+def canonical_record_id(value: Any) -> bool:
+    """C-H357-05: Kennung im Beleg kanonisch -- Zeichenkette, 1 bis 128
+    Zeichen, nur druckbare Zeichen ohne jeden Leerraum (Leerzeichen, Tab, NBSP,
+    Nullbreite und andere Format-/Steuerzeichen ausgeschlossen); nie ``str()``
+    einer Zahl, nie «  »."""
+    return isinstance(value, str) and 0 < len(value) <= _RECORD_ID_MAX_LEN and value.isprintable() \
+        and not any(ch.isspace() for ch in value)
+
+
+def exact_int(value: Any) -> bool:
+    """C-H357-05: genau ``int`` (nie ``bool``, nie ``float``)."""
+    return type(value) is int
+
+
 def run_fee_origin_evidence(kind: str, source_id: Any, fee_model_json: Any, *, version: Any = None,
                             mandate_id: Any = None, record_sha256: Any = None) -> str | None:
     """Beleg zum Schreiben des Laufs (kanonisches JSON); ohne gueltige
     Vereinbarung oder Kennung None (der Lauf bleibt «nicht dokumentiert»).
     PK-33: beim Mandat zusaetzlich der Pruefwert des Datensatzes
-    (``record_sha256``, Pflicht)."""
+    (``record_sha256``, Pflicht). C-H357-05: Kennungen kanonisch, Fassung
+    genau ``int`` >= 1 -- sonst schreibt der Schreiber keinen Beleg."""
     sha = agreement_record_sha256(fee_model_json)
-    if kind not in (RUN_FEE_SOURCE_POLICY, RUN_FEE_SOURCE_MANDATE) or not sha or not str(source_id or ""):
+    if kind not in (RUN_FEE_SOURCE_POLICY, RUN_FEE_SOURCE_MANDATE) or not sha or not canonical_record_id(source_id):
         return None
-    body = {"v": RUN_FEE_ORIGIN_VERSION, "kind": kind, "id": str(source_id), "fee_agreement_sha256": sha}
+    body = {"v": RUN_FEE_ORIGIN_VERSION, "kind": kind, "id": source_id, "fee_agreement_sha256": sha}
     if version is not None:
-        body["version"] = int(version)
+        if not exact_int(version) or version < 1:
+            return None
+        body["version"] = version
     if kind == RUN_FEE_SOURCE_MANDATE:
-        if not str(mandate_id or "") or not _is_sha256_hex(record_sha256):
+        # C-H357-05: Fassung Pflicht (der Leser bindet sie an den Datensatz).
+        if not canonical_record_id(mandate_id) or not _is_sha256_hex(record_sha256) or "version" not in body:
             return None
         body["mandate_id"] = str(mandate_id)
         body["record_sha256"] = str(record_sha256)
     return json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
+def run_fee_origin_evidence_ok(evidence_json: Any, ev: Any, sha: Any) -> bool:
+    """C-H357-05 (eine Formpruefung fuer Leser und Schreiber): ``ev`` (gelesen
+    aus ``evidence_json``) ist ein formal gueltiger Laufbeleg der Vereinbarung
+    ``sha`` -- ``v`` genau ``int`` 1, bekannte Art, kanonische Kennungen,
+    Fassung genau ``int`` >= 1 (beim Mandat Pflicht), Pruefwerte 64 Hexzeichen,
+    keine fremden Felder, der Text ist genau die kanonische Serialisierung."""
+    if not isinstance(ev, dict) or not isinstance(evidence_json, str) or not set(ev) <= RUN_FEE_ORIGIN_KEYS:
+        return False
+    if not exact_int(ev.get("v")) or ev["v"] != RUN_FEE_ORIGIN_VERSION or not canonical_record_id(ev.get("id")):
+        return False
+    if not _is_sha256_hex(sha) or ev.get("fee_agreement_sha256") != sha:
+        return False
+    if "version" in ev and (not exact_int(ev["version"]) or ev["version"] < 1):
+        return False
+    kind = ev.get("kind")
+    if kind == RUN_FEE_SOURCE_MANDATE:
+        if not canonical_record_id(ev.get("mandate_id")) or "version" not in ev \
+                or not _is_sha256_hex(ev.get("record_sha256")):
+            return False
+    elif kind != RUN_FEE_SOURCE_POLICY or "mandate_id" in ev or "record_sha256" in ev:
+        return False
+    return json.dumps(ev, sort_keys=True, separators=(",", ":"), ensure_ascii=True) == evidence_json
 
 
 def run_fee_origin_record_id(evidence_json: Any) -> str | None:
@@ -864,7 +917,7 @@ def run_fee_origin_record_id(evidence_json: Any) -> str | None:
         ev = json.loads(evidence_json) if isinstance(evidence_json, str) and evidence_json else None
     except ValueError:
         return None
-    if isinstance(ev, Mapping) and ev.get("kind") == RUN_FEE_SOURCE_MANDATE and str(ev.get("id") or ""):
+    if isinstance(ev, Mapping) and ev.get("kind") == RUN_FEE_SOURCE_MANDATE and canonical_record_id(ev.get("id")):
         return str(ev["id"])
     return None
 
@@ -886,14 +939,16 @@ def run_fee_origin(evidence_json: Any, fee_model_json: Any, *, run_mandate_id: A
         # Gebuehrenordnung der Policy DES LAUFS -- der Datensatz ist die
         # Firmenvorgabe selbst.
         return FEE_ORIGIN_FIRM_POLICY if str(run_policy_id or "") else FEE_ORIGIN_UNDOCUMENTED
-    if not isinstance(ev, Mapping) or ev.get("v") != RUN_FEE_ORIGIN_VERSION \
-            or ev.get("fee_agreement_sha256") != sha or not str(ev.get("id") or ""):
+    # C-H357-05: Version genau int 1 (nie True, nie 1.0), Kennungen kanonisch,
+    # keine fremden Felder, Text = kanonische Serialisierung.
+    if not run_fee_origin_evidence_ok(evidence_json, ev, sha):
         return FEE_ORIGIN_UNDOCUMENTED
     mandate = str(mandate_id or "")
     if ev.get("kind") == RUN_FEE_SOURCE_MANDATE:
-        if mandate and str(ev.get("mandate_id") or "") == mandate == str(run_mandate_id or "") \
+        if mandate and canonical_record_id(ev.get("mandate_id")) and ev["mandate_id"] == mandate \
+                and mandate == str(run_mandate_id or "") \
                 and mandate_agreement_backs(mandate_agreement, record_id=ev["id"], mandate_id=mandate, sha=sha,
-                                            record_sha256=ev.get("record_sha256")):
+                                            record_sha256=ev.get("record_sha256"), version=ev.get("version")):
             return mandate_agreement_origin(mandate_agreement)  # PK-33b: Kundennachweis entscheidet
         return FEE_ORIGIN_UNDOCUMENTED
     if ev.get("kind") == RUN_FEE_SOURCE_POLICY and str(ev["id"]) == str(run_policy_id or ""):
@@ -934,7 +989,7 @@ def recommendation_run_fee_origin(run: Any, mandate_id: Any, mandate_agreement: 
 # nicht geloeschtes Archivdokument dieses Mandats, Pruefwert der Bytes
 # serverseitig, bei jedem Lesen neu geprueft --
 # services.client_signature_evidence); sonst «gemäss erfasstem
-# Gebührenmodell des Mandats (Kundenbestätigung ausstehend)». Fehlt der Beleg:
+# Gebührenmodell des Mandats, Kundenbestätigung ausstehend». Fehlt der Beleg:
 # «Herkunft nicht dokumentiert». Eine beschaedigte Fassung sperrt das Mandat
 # (``integrity_failed``, fail-closed, kein Rueckfall auf die Firmenvorgabe).
 MANDATE_AGREEMENT_FORMAT_VERSION = 2  # PK-33b: + evidence_document_id
@@ -1001,13 +1056,6 @@ MANDATE_FEE_AGREEMENTS_SQL = (
     'ument_sha256, evidence_document_id, created_by, created_at FROM mandate_fee_agreements WHERE man'
     'date_id = :m ORDER BY version'
 )
-MANDATE_FEE_AGREEMENT_BY_ID_SQL = (
-    'SELECT id, status, content_sha256, decision_sha256, decided_by, decided_at, decision_reason, ten'
-    'ant_id, mandate_id, client_id, version, supersedes_id, valid_from, valid_until, fee_model_json, '
-    'vat_treatment, billing_frequency, evidence_kind, evidence_date, evidence_reference, evidence_doc'
-    'ument_sha256, evidence_document_id, created_by, created_at FROM mandate_fee_agreements WHERE id '
-    '= :id'
-)
 # Grund, warum am Stichtag keine Vereinbarung gilt (Text: core.customer_terms).
 MANDATE_AGREEMENT_NONE = "none_recorded"
 MANDATE_AGREEMENT_NOT_YET_VALID = "not_yet_valid"
@@ -1045,6 +1093,15 @@ def mandate_agreement_decision_sha256(fields: Mapping[str, Any]) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+def same_person_id(a: Any, b: Any) -> bool:
+    """PK-33c (A1197b P3-2): dieselbe Person ohne Unterscheidung der Gross- und
+    Kleinschreibung und ohne Rand-Leerzeichen (wie CHECK und Trigger in der DB:
+    ``lower(trim(decided_by)) <> lower(trim(created_by))``); fehlt eine Seite,
+    gilt es als dieselbe (fail-closed)."""
+    left, right = str(a or "").strip().lower(), str(b or "").strip().lower()
+    return not left or not right or left == right
+
+
 def mandate_agreement_decision_ok(data: Mapping[str, Any]) -> bool:
     """Entscheid unversehrt: offen = ohne Entscheid; entschieden = Entscheider,
     Zeitpunkt und Entscheid-Pruefwert stimmen; freigegeben nie durch die
@@ -1055,7 +1112,7 @@ def mandate_agreement_decision_ok(data: Mapping[str, Any]) -> bool:
         return all(value is None for value in decided) and data.get("decision_reason") is None
     if status not in MANDATE_AGREEMENT_STATUSES or any(not value for value in decided):
         return False
-    if status == MANDATE_AGREEMENT_APPROVED and str(data["decided_by"]) == str(data.get("created_by") or ""):
+    if status == MANDATE_AGREEMENT_APPROVED and same_person_id(data["decided_by"], data.get("created_by")):
         return False
     stored = data.get("decision_sha256")
     return _is_sha256_hex(stored) and mandate_agreement_decision_sha256(data) == stored
@@ -1080,15 +1137,17 @@ def mandate_fee_agreement_record(row: Any) -> dict[str, Any] | None:
 
 
 def mandate_agreement_backs(record: Any, *, record_id: Any, mandate_id: Any, sha: Any,
-                            record_sha256: Any = None) -> bool:
+                            record_sha256: Any = None, version: Any = None) -> bool:
     """Belegt ``record`` die Vereinbarung ``sha`` dieses Mandats? Freigegeben,
     unversehrt (Inhalt und Entscheid), gleiche Kennung, gleiches Mandat, gleiche
     Vereinbarung und gleicher Inhalt (Pruefwert des Datensatzes im Beleg,
     Pflicht). Belegt den Mandatstarif -- die Herkunft («Vereinbarung» oder
     «Kundenbestätigung ausstehend») entscheidet ``mandate_agreement_origin``."""
     return (
-        isinstance(record, Mapping) and bool(str(record_id or "")) and bool(str(mandate_id or ""))
-        and str(record.get("id") or "") == str(record_id)
+        isinstance(record, Mapping) and canonical_record_id(record_id) and canonical_record_id(mandate_id)
+        and str(record.get("id") or "") == record_id
+        # C-H357-05 (h357c): die Fassung im Beleg ist genau die des Datensatzes.
+        and exact_int(version) and exact_int(record.get("version")) and version == record["version"]
         and str(record.get("mandate_id") or "") == str(mandate_id)
         and record.get("status") == MANDATE_AGREEMENT_APPROVED
         and record.get("content_ok") is True and record.get("intact") is True
@@ -1123,117 +1182,27 @@ def mandate_agreements_intact(records: Any) -> bool:
     return versions == list(range(1, len(rows) + 1))
 
 
-# --- PK-33b (A1197 F1): Kundenunterschrift -- EINE Nachweisregel -------------------------
+# --- PK-33b (A1197 F1) / PK-33c (A1197b P2-1/P2-2/P2-5): Kundennachweis -------------------
 # Lehre A1182b: «vereinbart» nur, wenn der KUNDE nachweislich unterschrieben hat.
-# Ein Dokument zaehlt nur, wenn es zu genau diesem Mandat gehoert, nicht geloescht
-# ist, einen zulaessigen Typ hat und vom Kunden unterzeichnet ist (im Dokument:
-# ``signed_by_client = 1`` und ``signature_client_signed_at``; oder Vor-Ort-Nachweis
-# ``signer_role = 'client'`` auf genau dieses Dokument, gebunden an seinen Inhalt:
-# ``final_document_hash`` = ``checksum_sha256``, Identitaetspruefung ``verified`` und
-# Ausweis gueltig -- A1197b P2-1). ``CLIENT_SIGNED_AT_SQL`` ist
-# wortgleich pk69e (#1182, ``services.recommendation_release_gate._CLIENT_SIGNED_AT_SQL``).
-# Die Leser bekommen ``rows(sql, params) -> [Mapping]`` (wie ``core.product_evidence``),
-# damit das Blatt ohne Datenbank-Import bleibt; ``services.client_signature_evidence``
-# ist die Session-Huelle (pk69e: ``_client_signed_at`` -> ``client_signed_at``).
+# Die Nachweisregel steht EINMAL im reinen Blatt ``core.client_signature_proof``
+# (gemeinsam mit pk69e #1182: E-Signing abgeschlossen bzw. Vor-Ort-Nachweis an
+# Pruefwert, Version und Identitaet gebunden; Archiv-Bytes bei jedem Lesen neu
+# geprueft; ersetzte Dokumente zaehlen nie; Unterschriftstag nach Europe/Zurich).
+# Dieses Blatt importiert kein anderes Projektmodul: die Leser bekommen die
+# Funktion ``client_signed_document(rows, mandate_id, document_id, *, types)``
+# des Nachweisblatts als Argument (``signed_document``).
 # Dokumenttypen mit Gebuehrenteil: der Beratungs-/Verwaltungsvertrag. Ein eigener
 # Typ «Gebührenanhang» ist Owner-Punkt O-5 (H-361).
 FEE_EVIDENCE_DOCUMENT_TYPES = ("Beratungsvertrag",)
-CLIENT_SIGNED_AT_SQL = (
-    "SELECT MIN(t.signed_at) FROM ("
-    " SELECT cd.signature_client_signed_at AS signed_at FROM contract_documents cd"
-    " WHERE cd.mandate_id = :mid AND cd.deleted_at IS NULL AND cd.document_type IN :types"
-    " AND cd.signed_by_client = 1 AND cd.signature_client_signed_at IS NOT NULL{doc_filter}"
-    " UNION ALL"
-    " SELECT ev.signed_at AS signed_at FROM onsite_signature_evidence ev"
-    " JOIN contract_documents cd ON cd.id = ev.document_id AND cd.mandate_id = ev.mandate_id"
-    " WHERE ev.mandate_id = :mid AND ev.signer_role = 'client' AND ev.signed_at IS NOT NULL"
-    " AND ev.final_document_hash = cd.checksum_sha256 AND ev.identity_check_result = 'verified'"
-    " AND ev.id_document_valid = 1"
-    " AND cd.deleted_at IS NULL AND cd.document_type IN :types{doc_filter}"
-    ") t"
-)
-CLIENT_SIGNED_ONE_DOCUMENT_FILTER = " AND cd.id = :doc"
-CLIENT_DOCUMENT_SQL = (
-    "SELECT id, document_type, title, checksum_sha256{bytes} FROM contract_documents"
-    " WHERE id = :doc AND mandate_id = :mid AND deleted_at IS NULL"
-)
-CLIENT_DOCUMENT_IDS_SQL = (
-    "SELECT id FROM contract_documents WHERE mandate_id = :mid AND deleted_at IS NULL"
-    " AND document_type IN :types ORDER BY created_at DESC, id"
-)
 
 
-def expand_in_types(sql: str, types: Any) -> tuple[str, dict[str, str]]:
-    """``IN :types`` -> ``IN (:type_0, ...)`` mit Parametern (gleiche Bedeutung
-    wie ein expandierender Parameter, ohne Datenbank-Import im Blatt)."""
-    names = sorted(str(t) for t in types)
-    params = {f"type_{i}": name for i, name in enumerate(names)}
-    return sql.replace(":types", "(" + ", ".join(f":{k}" for k in params) + ")"), params
-
-
-def _first_value(rows: Any) -> Any:
-    for row in rows or ():
-        values = list(row.values()) if isinstance(row, Mapping) else list(row)
-        return values[0] if values else None
-    return None
-
-
-def client_signed_at(rows: Any, mandate_id: Any, types: Any = FEE_EVIDENCE_DOCUMENT_TYPES, *,
-                     doc_filter: str = "", **params: Any) -> str | None:
-    """Frueheste Kundenunterschrift auf einem nicht geloeschten Dokument der
-    Typen ``types`` dieses Mandats (``doc_filter``: weitere Bindung), sonst None."""
-    sql, type_params = expand_in_types(CLIENT_SIGNED_AT_SQL.format(doc_filter=doc_filter), types)
-    value = _first_value(rows(sql, {"mid": str(mandate_id), **type_params, **params}))
-    return str(value) if value else None
-
-
-def client_signed_document(rows: Any, mandate_id: Any, document_id: Any, *,
-                           types: Any = FEE_EVIDENCE_DOCUMENT_TYPES,
-                           bytes_sha256: Any = None) -> dict[str, Any] | None:
-    """Das Dokument ``document_id`` dieses Mandats, wenn es nicht geloescht ist,
-    einen zulaessigen Typ hat und vom KUNDEN unterzeichnet ist; sonst None.
-    ``bytes_sha256`` (Funktion ueber ``pdf_base64``, beim Binden): der
-    gespeicherte Pruefwert muss den archivierten Bytes entsprechen; beim Lesen
-    genuegt der Vergleich mit dem gebundenen Pruefwert."""
-    if not mandate_id or not document_id:
-        return None
-    signed = client_signed_at(rows, mandate_id, types, doc_filter=CLIENT_SIGNED_ONE_DOCUMENT_FILTER,
-                              doc=str(document_id))
-    if signed is None:
-        return None
-    found = rows(CLIENT_DOCUMENT_SQL.format(bytes=", pdf_base64" if bytes_sha256 is not None else ""),
-                 {"doc": str(document_id), "mid": str(mandate_id)})
-    row = found[0] if found else None
-    if row is None or not row["checksum_sha256"]:
-        return None
-    if bytes_sha256 is not None and bytes_sha256(row["pdf_base64"]) != row["checksum_sha256"]:
-        return None
-    return {"id": str(row["id"]), "document_type": str(row["document_type"]), "title": str(row["title"] or ""),
-            "checksum_sha256": str(row["checksum_sha256"]), "client_signed_at": signed}
-
-
-def client_signed_documents(rows: Any, mandate_id: Any, *,
-                            types: Any = FEE_EVIDENCE_DOCUMENT_TYPES) -> list[dict[str, Any]]:
-    """Alle vom Kunden unterzeichneten, nicht geloeschten Dokumente der Typen
-    ``types`` dieses Mandats (Auswahl in der Maske), juengste zuerst."""
-    if not mandate_id:
-        return []
-    sql, type_params = expand_in_types(CLIENT_DOCUMENT_IDS_SQL, types)
-    out = []
-    for row in rows(sql, {"mid": str(mandate_id), **type_params}) or ():
-        doc = client_signed_document(rows, mandate_id, row["id"], types=types)
-        if doc is not None:
-            out.append(doc)
-    return out
-
-
-def with_client_evidence(rows: Any, record: dict[str, Any] | None) -> dict[str, Any] | None:
+def with_client_evidence(rows: Any, record: dict[str, Any] | None, signed_document: Any) -> dict[str, Any] | None:
     """Kundennachweis der Fassung, bei JEDEM Lesen mit echten DB-Zeilen neu
     geprueft: Art «unterzeichnete Vereinbarung» (ein Gesprächsprotokoll zaehlt
-    nie), gebundenes Dokument dieses Mandats, nicht geloescht, zulaessiger Typ,
-    vom KUNDEN unterzeichnet, Pruefwert = gebundener Pruefwert (beim Binden
-    serverseitig aus den Bytes), Nachweisdatum = Tag der Kundenunterschrift,
-    «Gültig ab» nicht davor. Sonst ``client_evidence_ok`` False."""
+    nie), gebundenes Dokument dieses Mandats mit belegter Kundenunterschrift
+    (``signed_document``, Regel ``core.client_signature_proof``), sein Pruefwert =
+    gebundener Pruefwert, Nachweisdatum = Zuercher Kalendertag der
+    Kundenunterschrift, «Gültig ab» nicht davor. Sonst ``client_evidence_ok`` False."""
     if record is None:
         return None
     record["client_evidence_ok"] = False
@@ -1241,33 +1210,28 @@ def with_client_evidence(rows: Any, record: dict[str, Any] | None) -> dict[str, 
     if record.get("evidence_kind") != MANDATE_EVIDENCE_SIGNED or not record.get("evidence_document_id") \
             or not record.get("evidence_document_sha256"):
         return record
-    doc = client_signed_document(rows, record.get("mandate_id"), record["evidence_document_id"])
+    doc = signed_document(rows, record.get("mandate_id"), record["evidence_document_id"],
+                          types=FEE_EVIDENCE_DOCUMENT_TYPES)
     if doc is None or doc["checksum_sha256"] != record["evidence_document_sha256"]:
         return record
-    signed_day = str(doc["client_signed_at"])[:10]
-    if str(record.get("valid_from") or "") < signed_day or str(record.get("evidence_date") or "") != signed_day:
+    signed_day = doc.get("client_signed_day")
+    if not signed_day or str(record.get("valid_from") or "") < signed_day \
+            or str(record.get("evidence_date") or "") != signed_day:
         return record
     record["client_evidence_ok"] = True
     record["client_evidence"] = doc
     return record
 
 
-def read_mandate_fee_agreements(rows: Any, mandate_id: Any) -> list[dict[str, Any]]:
+def read_mandate_fee_agreements(rows: Any, mandate_id: Any, signed_document: Any) -> list[dict[str, Any]]:
     """Alle Fassungen des Mandats (Pruefwerte je Datensatz neu gerechnet,
-    Kundennachweis neu geprueft). Eine Lesestelle fuer Engine, Backtest,
-    Kostenausweis, Freigabe-Frische und Maske."""
+    Kundennachweis neu geprueft). Die EINE Lesestelle fuer Engine, Strategie,
+    Prognose, Backtest, Kostenausweis, Freigabe-Frische und Maske -- es gibt
+    keinen Leser per Kennung (A1197b P1-1: sonst umginge er die Sperre)."""
     if not mandate_id:
         return []
-    return [with_client_evidence(rows, mandate_fee_agreement_record(row))
+    return [with_client_evidence(rows, mandate_fee_agreement_record(row), signed_document)
             for row in rows(MANDATE_FEE_AGREEMENTS_SQL, {"m": str(mandate_id)}) or ()]
-
-
-def read_mandate_fee_agreement(rows: Any, record_id: Any) -> dict[str, Any] | None:
-    """Eine Fassung per Kennung (unter RLS nur im eigenen Mandanten)."""
-    if not record_id:
-        return None
-    found = rows(MANDATE_FEE_AGREEMENT_BY_ID_SQL, {"id": str(record_id)})
-    return with_client_evidence(rows, mandate_fee_agreement_record(found[0] if found else None))
 
 
 def mandate_agreements_blocked(records: Any) -> bool:
@@ -2242,11 +2206,8 @@ def policy_comparison(view_a: Mapping[str, Any], view_b: Mapping[str, Any]) -> d
 
 
 __all__ = [
-    "CLIENT_DOCUMENT_IDS_SQL", "CLIENT_DOCUMENT_SQL", "CLIENT_SIGNED_AT_SQL", "CLIENT_SIGNED_ONE_DOCUMENT_FILTER",
     "FEE_AGREEMENT_DRIFT_CHANGED", "FEE_AGREEMENT_DRIFT_INTEGRITY", "FEE_EVIDENCE_DOCUMENT_TYPES",
-    "client_signed_at", "client_signed_document", "client_signed_documents",
-    "expand_in_types", "fee_agreement_drift", "mandate_agreements_blocked", "read_mandate_fee_agreement",
-    "read_mandate_fee_agreements", "with_client_evidence",
+    "fee_agreement_drift", "mandate_agreements_blocked", "read_mandate_fee_agreements", "with_client_evidence",
     "FEE_AGREEMENT_CHANGED_TEXT",
     "fee_agreement_changed",
     "with_fee_parity",
@@ -2293,6 +2254,9 @@ __all__ = [
     "fee_origin_phrase",
     "with_fee_origin",
     "FEE_ORIGIN_LEADS",
+    "FEE_ORIGIN_MANDATE_RECORDED_TEXT",
+    "RUN_FEE_ORIGIN_KEYS",
+    "run_fee_origin_evidence_ok",
     "FEE_ORIGIN_UNDOCUMENTED",
     "forecast_cost_head",
     "current_forecast_cost_text",
@@ -2365,7 +2329,6 @@ __all__ = [
     "MANDATE_AGREEMENT_CONTENT_FIELDS",
     "MANDATE_AGREEMENT_COLUMNS",
     "MANDATE_FEE_AGREEMENTS_SQL",
-    "MANDATE_FEE_AGREEMENT_BY_ID_SQL",
     "MANDATE_AGREEMENT_NONE",
     "MANDATE_AGREEMENT_NOT_YET_VALID",
     "MANDATE_AGREEMENT_EXPIRED",

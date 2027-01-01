@@ -129,7 +129,7 @@ from services.portfolio_engine import (
     eligible_slot_products,
     resolve_recommendation_preferences,
     slot_choice, firm_has_own_product_universe,
-    mandate_run_fee_fields, valuation_date,  # PK-33
+    mandate_run_fee_fields, fee_agreement_today,  # PK-33; PK-33c: ein Stichtag
 )
 from services.product_market_data import (
     currency_mismatch_warning,
@@ -5401,7 +5401,7 @@ def create_recommendation_run(
     # PK-33: ebenso die am Stichtag geltende Mandatsvereinbarung (Beleg auf den Datensatz).
     fee_origin_json = None
     own_fee_sha = agreement_record_sha256(payload.get("fee_assumptions_json"))
-    mandate_fees = mandate_run_fee_fields(db, mandate, policy, valuation_date())
+    mandate_fees = mandate_run_fee_fields(db, mandate, policy, fee_agreement_today())
     if own_fee_sha is not None and own_fee_sha == agreement_record_sha256(mandate_fees["fee_assumptions_json"]):
         fee_origin_json = mandate_fees["fee_origin_json"]
     elif own_fee_sha is not None and own_fee_sha == agreement_record_sha256(policy.fee_model_json):

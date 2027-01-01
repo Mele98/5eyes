@@ -209,6 +209,11 @@ FAN_OUT_EXEMPT_LEAVES = frozenset(
      # (S2) als reine Blaetter -- eine Regel fuer API, Aktivierung, Editor,
      # Import, Freigabe und Entscheidungskette ohne neue Modulkanten.
      "core.fee_agreement", "core.reference_package",
+     # PK-33c (A1197b P2-1/P2-2/P2-5, H-374): EINE Beweisregel der Kunden-
+     # unterschrift (E-Signing und vor Ort, Archiv-Bytes, ersetzte Vertraege,
+     # Kalendertag Europe/Zurich) als reines Blatt -- PK-33 und #1182
+     # (recommendation_release_gate) rufen dieselbe Funktion ohne neue Modulkante.
+     "core.client_signature_proof",
      # H-208: eine Personenregel fuer alle Vier-Augen-Wege (C-H207-01) und der
      # typisierte Startstatus fuer die Desktop-Shell (S4b) als reine Blaetter.
      "core.person_identity", "core.startup_status",

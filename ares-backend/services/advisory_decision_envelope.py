@@ -78,6 +78,7 @@ from core.fee_agreement import (  # PK-33b (A1197 F5): Fassungswechsel beim Lese
     TENANT_VAT_SQL, fee_agreement_drift, read_mandate_fee_agreements, run_fee_origin_record_id, tenant_vat_from_row,
     tenant_vat_id, vat_status_and_rate,
 )
+from core.client_signature_proof import client_signed_document, zurich_day  # PK-33c: eine Nachweisregel, ein Kalendertag
 from core.advisory_envelope_codec import (
     CanonicalPayloadError,
     envelope_hash as compute_envelope_hash,
@@ -1126,17 +1127,18 @@ def _product_evidence_state(db: Session, run: RecommendationRun):
 
 def _fee_agreement_drift(db: Session, mandate: Any, run: RecommendationRun) -> str | None:
     """PK-33b (A1197 F5): Fassung der Gebuehrenvereinbarung am Kalendertag
-    Europe/Zurich (dieselbe Uhr wie die Produktevidenz) gegen die des Laufs --
-    Lesestelle und Regel im Blatt ``core.fee_agreement``."""
+    Europe/Zurich gegen die des Laufs -- Lesestelle und Regel im Blatt
+    ``core.fee_agreement``; PK-33c (P3-1): derselbe Kalendertag
+    (``core.client_signature_proof.zurich_day`` der UTC-Uhr) wie Generate, Maske
+    und Backtest (``services.portfolio_engine_payload.fee_agreement_today``)."""
     mandate_id = getattr(mandate, "id", None)
     if not mandate_id:
         return None
     rows = lambda sql, params: db.execute(text(sql), params).mappings().all()  # noqa: E731
     vat_row = db.execute(text(TENANT_VAT_SQL), {"t": tenant_vat_id(getattr(mandate, "tenant_id", None))}).first()
     vat_status = vat_status_and_rate(tenant_vat_from_row(vat_row) or {"liable": False})[0]
-    today = datetime.fromisoformat(utc_now().replace("Z", "+00:00")).astimezone(ZoneInfo("Europe/Zurich")).date()
-    return fee_agreement_drift(read_mandate_fee_agreements(rows, mandate_id),
-                               run_fee_origin_record_id(getattr(run, "fee_origin_json", None)), today.isoformat(),
+    return fee_agreement_drift(read_mandate_fee_agreements(rows, mandate_id, client_signed_document),
+                               run_fee_origin_record_id(getattr(run, "fee_origin_json", None)), zurich_day(utc_now()),
                                vat_status)
 
 

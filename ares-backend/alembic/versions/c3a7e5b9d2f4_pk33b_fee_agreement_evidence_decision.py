@@ -4,7 +4,9 @@
   (``contract_documents``) als Kundennachweis; Teil des Inhalts-Pruefwerts und
   unveraenderlich wie die uebrigen Inhaltsspalten.
 * F3: ``decision_sha256`` -- Pruefwert des Entscheids (Stand, Entscheider,
-  Zeitpunkt, Begruendung), beim Lesen neu gerechnet. In der DB erzwungen:
+  Zeitpunkt, Begruendung), beim Lesen neu gerechnet. In der DB erzwungen
+  (PK-33c, A1197b P3-2: dieselbe Person ohne Unterscheidung der Gross- und
+  Kleinschreibung, ``lower(trim(...))``, wie ``core.fee_agreement.same_person_id``):
   - kein INSERT als entschieden (nur ``pending_approval`` ohne Entscheid);
   - Entscheid-Regel ``models.mandates.MANDATE_FEE_AGREEMENT_DECISION_CHECK``
     (entschieden nur mit Entscheider, Zeitpunkt und Pruefwert; freigegeben nie
@@ -49,7 +51,7 @@ DECISION_CHECK = (
     "(status = 'pending_approval' AND decided_by IS NULL AND decided_at IS NULL AND decision_reason IS NULL "
     "AND decision_sha256 IS NULL) OR (status <> 'pending_approval' AND decided_by IS NOT NULL "
     "AND decided_at IS NOT NULL AND decision_sha256 IS NOT NULL "
-    "AND (status <> 'approved' OR decided_by <> created_by))"
+    "AND (status <> 'approved' OR lower(trim(decided_by)) <> lower(trim(created_by))))"
 )
 _INSERT_DECIDED = (
     "NEW.status <> 'pending_approval' OR NEW.decided_by IS NOT NULL OR NEW.decided_at IS NOT NULL "
@@ -150,12 +152,32 @@ def downgrade() -> None:
         op.execute(f"DROP TRIGGER IF EXISTS trg_{TABLE}_decision_check")
         op.execute(f"DROP TRIGGER IF EXISTS trg_{TABLE}_insert_pending")
         op.execute(f"DROP TRIGGER IF EXISTS trg_{TABLE}_immutable")
+        op.execute(f"DROP TRIGGER IF EXISTS trg_{TABLE}_no_delete")
+        # PK-33c (A1197b P3-2): auf einer per create_all angelegten DB steht der
+        # Modell-CHECK ck_<tabelle>_decision (mit decision_sha256) in der Tabelle;
+        # SQLite kann eine darin genannte Spalte nicht loeschen -> Tabelle neu
+        # bauen ohne diesen CHECK (die uebrigen CHECKs bleiben), danach die
+        # Trigger des Vorgaengerstands (b4e7d2a9c6f1) wieder anlegen.
+        checks = {c.get("name") for c in sa.inspect(op.get_bind()).get_check_constraints(TABLE)}
+        if f"ck_{TABLE}_decision" in checks:
+            with op.batch_alter_table(TABLE, recreate="always") as batch:
+                batch.drop_constraint(f"ck_{TABLE}_decision", type_="check")
+                batch.drop_column("decision_sha256")
+                batch.drop_column("evidence_document_id")
+        else:  # Alembic-Weg: die Spalten stehen in keinem CHECK
+            op.drop_column(TABLE, "decision_sha256")
+            op.drop_column(TABLE, "evidence_document_id")
         changed = " OR ".join(f"NEW.{c} IS NOT OLD.{c}" for c in previous)
         op.execute(
             f"CREATE TRIGGER IF NOT EXISTS trg_{TABLE}_immutable BEFORE UPDATE ON {TABLE} FOR EACH ROW "
             f"WHEN OLD.status <> 'pending_approval' OR {changed} "
             f"BEGIN SELECT RAISE(ABORT, '{IMMUTABLE_ERROR}'); END"
         )
+        op.execute(
+            f"CREATE TRIGGER IF NOT EXISTS trg_{TABLE}_no_delete BEFORE DELETE ON {TABLE} FOR EACH ROW "
+            f"BEGIN SELECT RAISE(ABORT, '{IMMUTABLE_ERROR}'); END"
+        )
+        return
     elif dialect == "postgresql":
         op.execute(f"ALTER TABLE {TABLE} DROP CONSTRAINT IF EXISTS fk_{TABLE}_evidence_document")
         op.execute(f"ALTER TABLE {TABLE} DROP CONSTRAINT IF EXISTS ck_{TABLE}_decision")
