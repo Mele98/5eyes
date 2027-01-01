@@ -82,7 +82,9 @@ class Mandate(Base):
     # vor dem Schreiben zurueckgesetzt wurde (150 -> 600 -> 150), bleibt so
     # sichtbar. Kein Beratungsinhalt (nicht im Siegel, nicht im Pruefwert).
     # Alembic e3c8a1f6b2d9; SQLite ensure_runtime_columns().
-    input_generation = Column(Integer, nullable=False, default=0, server_default=text("0"),
+    # Nur ``server_default`` (kein Python-Default): ein INSERT nennt die Spalte
+    # nie, auch nicht gegen ein Schema vor e3c8a1f6b2d9 (PG-Migrationstests).
+    input_generation = Column(Integer, nullable=False, server_default=text("0"),
                               info={"advisory_hash_exempt": True})
     created_at = Column(String, nullable=False)
     updated_at = Column(String, nullable=False)
