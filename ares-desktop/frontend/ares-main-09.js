@@ -3176,7 +3176,7 @@ function buildMonteCarloGoalsHtml(mc){
 }
 // UX-1 (Befund 8): einheitliche Begriffe/Ampel-Legende fuer alle 70/45-Anzeigen.
 var GOAL_SUCCESS_PROBABILITY_TOOLTIP='Anteil der simulierten Verl\u00e4ufe, in denen das Ziel vollst\u00e4ndig erreicht wird';
-// zielwk2 (CIO 5): Legende vom Server (status_legend).
+// zielwk2 (CIO 5): Legende vom Server.
 function goalStatusLegendText(rows){var l=Array.isArray(rows)?rows:[];for(var i=0;i<l.length;i++){if(l[i]&&l[i].status_legend)return String(l[i].status_legend);}return '';}
 // GOAL-STATUS-BY-SUCCESS-001 (#667): EINE Quelle -- Optimizer-Erfolgs-Wkt. (wie Bericht),
 // sonst Simulation mit Hinweis "Schaetzung aus Simulation". Ampel 70/45, nie Mischwert.
@@ -4388,7 +4388,7 @@ function buildAnlagestrategieDocHtml(allocation,risk,persona,mandateData,recomme
       +'</tr></thead>'
       +'<tbody>'+goalRows+'</tbody>'
       +'</table>'
-      +'<div style="font-size:12px;color:#64748b;margin-top:6px">Erfolgs-Wkt.: '+escapeHtml(GOAL_SUCCESS_PROBABILITY_TOOLTIP)+'.'+(goalStatusLegendText(scoredGoals)?' '+escapeHtml(goalStatusLegendText(scoredGoals)):'')+'</div>'
+      +'<div style="font-size:12px;color:#64748b;margin-top:6px">Erfolgs-Wkt.: '+escapeHtml(GOAL_SUCCESS_PROBABILITY_TOOLTIP)+'.'+escapeHtml(goalStatusLegendText(scoredGoals).replace(/^./,' $&'))+'</div>'
       +'</div>';
   }
   // Signature block
