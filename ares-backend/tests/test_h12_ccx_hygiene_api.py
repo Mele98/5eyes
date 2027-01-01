@@ -17,6 +17,7 @@ import ast
 import pytest
 from sqlalchemy import text
 
+from core.customer_terms import mandate_role_texts
 from tests.test_ccx_p3_n2_pdf_sweep import _set_usd, _text
 from tests.test_ccx_p3_strict_fx_channels import USD_DEPOT, _code
 from tests.test_e2e_thierry_goessi_walkthrough import (  # noqa: F401  (Fixtures)
@@ -33,6 +34,10 @@ USD_CASHFLOW = {"cashflow_type": "Income", "label": "Rente USD", "amount_rappen"
                 "frequency": "jährlich", "nature": "wiederkehrend", "data_classification": "synthetic"}
 USD_INFLOW = {"label": "Erbschaft USD", "source_type": "Erbschaft", "amount_rappen": 50_000_00,
               "expected_year": 2031, "currency": "USD", "data_classification": "synthetic"}
+
+# pk69h (A1182e P3-5): das Testmandat ist eine Vermoegensverwaltung; der Kopf
+# nennt das Vermoegen nach dem Mandatstyp (eine Quelle: core.customer_terms).
+_WEALTH_LABEL = mandate_role_texts("Vermögensverwaltung")["wealth_label"]
 
 
 def _advisory_chf(rows) -> int:
@@ -74,7 +79,7 @@ def test_risk_profile_and_contract_only_check_the_fx_they_print(api, advisor_use
     for report in ("risikoprofil.pdf", "vertrag.pdf"):
         resp = api.get(f"/mandates/{mandate_id}/reports/{report}")
         assert resp.status_code == 200, (report, resp.text[:300])
-        assert f"Beratungsvermögen {expected}" in _text(resp), report
+        assert f"{_WEALTH_LABEL} {expected}" in _text(resp), report
     with session_factory() as db:
         mandate = db.get(Mandate, mandate_id)
         assert "USD" in mandate_amount_currencies(db, mandate)
@@ -99,7 +104,7 @@ def test_risk_profile_blocks_when_the_printed_wealth_needs_an_unattested_rate(ap
     for report in ("risikoprofil.pdf", "vertrag.pdf"):
         resp = api.get(f"/mandates/{mandate_id}/reports/{report}")
         assert resp.status_code == 200, (report, resp.text[:300])
-        assert f"Beratungsvermögen {expected}" in _text(resp), report
+        assert f"{_WEALTH_LABEL} {expected}" in _text(resp), report
 
 
 @pytest.mark.parametrize("source", ["", "   ", None])

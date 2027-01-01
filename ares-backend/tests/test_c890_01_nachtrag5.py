@@ -115,6 +115,13 @@ class _ArchivedDoc:
     checksum_sha256 = "sha-1"
 
 
+def _stored(pdf_bytes: bytes):
+    """Eben archivierte Fassung: traegt genau die gerenderten Bytes."""
+    doc = _ArchivedDoc()
+    doc.pdf_base64 = base64.b64encode(pdf_bytes).decode()
+    return doc
+
+
 class _Query:
     def __init__(self, result):
         self.result = result
@@ -161,7 +168,13 @@ def _cost_pdf(monkeypatch, *, watermark, archived, db_queries):
     monkeypatch.setattr(pdf_reports, "ReportLabRenderer", lambda: SimpleNamespace(
         render_cost_disclosure=lambda ctx, data: rendered.append(ctx.watermark_mode) or b"FRISCH"))
     monkeypatch.setattr(pdf_reports, "archive_generated_pdf",
-                        lambda db, **kw: archived_calls.append(kw["content_hash"]) or _ArchivedDoc())
+                        lambda db, **kw: archived_calls.append(kw["content_hash"]) or _stored(kw["pdf_bytes"]))
+    # pk69h (A1182e P2-1/P3-1): Wiederverwendung und Auslieferung laufen ueber den
+    # einen Archivpfad (Kettenkopf, gepruefte Bytes); hier durch die Fakes ersetzt.
+    monkeypatch.setattr(pdf_reports.contract_chain, "reusable_head", lambda db, **kw: db.query() and (
+        archived if archived is not None and archived.content_hash == kw["content_hash"] else None))
+    monkeypatch.setattr(pdf_reports.contract_chain, "verified_archive_bytes",
+                        lambda db, doc: base64.b64decode(doc.pdf_base64))
 
     class _Db:
         def query(self, *_a):

@@ -39,7 +39,7 @@ from models.review import ConflictOfInterestDisclosure, ContractDocument, Produc
 from models.users import User
 from services.audit import log as audit_log, release_block_audit
 from services.auth import extract_client_ip as _extract_client_ip
-from services.auth import READONLY_ROLE, get_current_user, get_mandate_for_user_or_404, set_tenant_context
+from services.auth import READONLY_ROLE, get_current_user, get_mandate_for_user_or_404, require_admin, set_tenant_context
 from services.advisory_decision_envelope import decision_freshness_for_allocation, persist_freshness_drift
 # CCX-P4: Kunden-PDFs lesen nur den publizierten Stand -- ein Entwurf traegt das
 # Wasserzeichen "Entwurf -- Soll-Allokation nicht publiziert" und wird nie als
@@ -2432,7 +2432,7 @@ def post_document_chain_resolution(
     payload: dict,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_admin),
 ):
     """pk69h (A1182e P2-1): Admin loest eine mehrdeutige Fassungskette eines
     Altbestands auf (``document_archive.resolve_ambiguous_chain``: eine Fassung

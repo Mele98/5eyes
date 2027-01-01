@@ -53,7 +53,12 @@ ARCHIVE_WRITERS: dict[str, str] = {
     "_archive_final_unbound": "Risikoprofil ohne Allokationsbindung, keine Produkte (Bindung unzulaessig)",
     "get_vertrag_pdf": "Vertragsdokument ohne Produktdaten (Vertragsvorlage)",
     "get_kundeninformation_pdf": "Kundeninformation Art. 8/9 FIDLEG, intern klassifiziert, keine Empfehlung",
+    # pk69h (A1182e P3-4): EIN Archivpfad (409 bei unterschriebenem, geaendertem
+    # Inhalt); selbst kein Aufrufer mit eigener Fassung -- seine Aufrufer stehen
+    # oben und werden wie direkte Schreiber geprueft.
+    "_archive_or_409": "Archivpfad-Wrapper um archive_generated_pdf, Aufrufer oben gelistet",
 }
+ARCHIVE_PRIMITIVES = frozenset({"archive_generated_pdf", "_archive_or_409"})
 
 
 def _calls(func) -> set[str]:
@@ -113,7 +118,7 @@ def test_every_archive_writer_is_gated_or_justified():
     for module_info in pkgutil.iter_modules(routers.__path__):
         module = __import__(f"routers.{module_info.name}", fromlist=["_"])
         for name, func in inspect.getmembers(module, inspect.isfunction):
-            if func.__module__ == module.__name__ and "archive_generated_pdf" in _calls(func):
+            if func.__module__ == module.__name__ and _calls(func) & ARCHIVE_PRIMITIVES:
                 writers[name] = func
     assert set(writers) == set(ARCHIVE_WRITERS), sorted(writers)
     for name, func in writers.items():

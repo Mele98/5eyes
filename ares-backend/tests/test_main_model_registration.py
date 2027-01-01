@@ -486,7 +486,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # pk69g (A1182d P1-1): vertrag.pdf erhaelt den Query-Parameter neue_fassung (bool,
 # Default false) und den neuen Docstring; kein Feld/Schema entfernt. Feld-Diff
 # api/openapi.json: 11 hinzugefuegte, 1 geaenderte Zeile. Vorher 68a8ed40...def7f479.
-GOLDEN_OPENAPI_SHA256 = "96feb4e6418fdde32e48d62643a8e5c8b6f06798a3d55eb108ee276027dd5252"
+# pk69h (A1182e): nur Zusaetze -- sechs Dokument-Routen mit neue_fassung, neue
+# Routen GET /mandates/{id}/contract-forms/state und POST .../documents/chain-resolution.
+# Feld-Diff api/openapi.json: 163 hinzugefuegte Zeilen, keine entfernt. Vorher 96feb4e6...dd5252.
+GOLDEN_OPENAPI_SHA256 = "26e8dfb752e1bcc652f59e12ee7119e32752c2cbb87071bd0fe2374fb3e879e2"
 
 _PROBE = """
 import hashlib, json

@@ -126,7 +126,9 @@ def test_pdf_drift_table_names_fixed_reserve():
 
 def test_app_renders_fixed_band_label():
     js = (REPO / "ares-desktop" / "frontend" / "ares-main-12.js").read_text(encoding="utf-8")
-    assert "b.band_fixed_label ? escapeHtml(b.band_fixed_label) + ' ' + fmtPct(b.band_min_bps, 1)" in js
+    # pk69h (A1182e P2-4): der Bandwert kommt aus der einen Bandregel (bandIstTexts).
+    assert "b.band_fixed_label ? escapeHtml(b.band_fixed_label) + ' ' + escapeHtml(bt.min)" in js
+    assert "AresRounding.bandIstTexts(" in js
 
 
 # ---------------------------------------------------------------------------

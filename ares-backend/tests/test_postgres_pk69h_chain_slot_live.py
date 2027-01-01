@@ -118,7 +118,17 @@ def test_upgrade_backfills_unique_slots_and_signed_bytes_only(pg_schema):
         _doc(conn, "twin-a", doc_type="Protokoll", with_new_columns=False)  # Altbestand: zwei Koepfe
         _doc(conn, "twin-b", doc_type="Protokoll", with_new_columns=False)
         _doc(conn, "form", pdf=False, with_new_columns=False)  # Formular: kein Kettenglied
-    command.upgrade(cfg, REVISION)
+    # Die Testzeilen tragen Platzhalter-Fremdschluessel (m-1/u-1); die Nachtraege
+    # (UPDATE) pruefen sie auf PG erneut. Darum laeuft dieser Schritt wie die
+    # Inserts mit session_replication_role=replica -- die Migration selbst bleibt
+    # unveraendert.
+    replica = AlembicConfig(str(BACKEND_ROOT / "alembic.ini"))
+    url = cfg.get_main_option("sqlalchemy.url").replace(
+        "options=-csearch_path", "options=-csession_replication_role%3Dreplica%20-csearch_path")
+    assert "session_replication_role" in url
+    replica.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
+    replica.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
+    command.upgrade(replica, REVISION)
     with engine.connect() as conn:
         rows = dict(conn.execute(text(f"SELECT id, chain_slot FROM {TABLE}")).all())
         sha = dict(conn.execute(text(f"SELECT id, signature_client_document_sha256 FROM {TABLE}")).all())

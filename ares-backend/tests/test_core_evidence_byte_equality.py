@@ -511,6 +511,9 @@ SITES: dict[tuple[str, str], tuple[tuple[str, str | None], ...]] = {
     ("services/depot_check.py", "_turnover_inputs_hash"): ((EH, SCHEME_V1),),
     # pk69g (A1182d P1-1): kanonischer Vertragsinhalts-Hash (Fassungen des Vertrags).
     ("services/document_archive.py", "contract_terms_hash"): ((EH, SCHEME_V1),),
+    # pk69h (A1182e P2-2): Parteien-Hash und Archiv-Hash ueber alle gerenderten Eingaben.
+    ("services/document_archive.py", "contract_parties_hash"): ((EH, SCHEME_V1),),
+    ("services/document_archive.py", "contract_archive_hash"): ((EH, SCHEME_V1),),
     # H-314 W4-6: Hash des versionierten Bonitaets-Katalogs (Hinweisschwelle).
     ("services/depot_check.py", "<module>"): ((EH, SCHEME_V1),),
     ("services/financial_coverage_attestation.py", "_canonical"): ((CJ, SCHEME_V1),),

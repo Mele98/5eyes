@@ -47,6 +47,7 @@ from services.audit import log as audit_log
 from core.presentation_rounding import ROUNDING_POLICY_VERSION
 from core.document_chain_slot import ARCHIVE_MARK_PREFIX, CHAIN_ROOT_SLOT
 from core.client_signature_proof import ANY_MANDATE_TYPE, archived_bytes_sha256, chain_heads, client_signed_document
+from core.db_integrity import raise_if_check_violation
 from core.evidence import SCHEME_V1, evidence_hash
 from core.customer_terms import (
     DOCUMENT_ARCHIVE_DAMAGED_TEXT,
@@ -243,7 +244,9 @@ def archive_generated_pdf(
                            {"none": ""})
             db.add(doc)
             db.flush()
-    except IntegrityError:
+    except IntegrityError as exc:
+        # Ein CHECK-Verstoss ist kein Konflikt (422), nie als Kettenplatz deuten.
+        raise_if_check_violation(exc)
         # P2-1: ein gleichzeitiger Abruf hat denselben Kettenplatz belegt --
         # neu lesen und den bestehenden Kopf verwenden (nie ein zweiter Kopf).
         db.expire_all()
