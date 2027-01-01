@@ -108,9 +108,10 @@ def test_advisory_report_and_stress_table_colour_sites_use_sign_tone_only():
 def _app_colours(expr_by_case: str) -> list:
     rounding = (FRONTEND / "presentation-rounding.js").read_text(encoding="utf-8")
     main = (FRONTEND / "ares-main-12.js").read_text(encoding="utf-8")
-    fmt = "\n".join(_js_function(main, n) for n in ("fmtPct", "fmtSignedPct", "signToneColor"))
+    fmt = "\n".join(_js_function(main, n) for n in ("fmtPct", "fmtSignedPct"))
     pp = _js_function((FRONTEND / "goal-analysis-integrity.js").read_text(encoding="utf-8"), "fmtPp")
-    script = (rounding + "\nvar AresRounding=globalThis.AresRounding;\n" + fmt + "\n" + pp
+    script = (rounding + "\nvar AresRounding=globalThis.AresRounding;\n"
+              "var signToneColor=AresRounding.signToneColor;\n" + fmt + "\n" + pp
               + f"\nprocess.stdout.write(JSON.stringify({json.dumps(list(CASES_BPS))}.map(function(b){{return {expr_by_case};}})));")
     return json.loads(_node(script))
 
@@ -132,10 +133,10 @@ def test_app_colour_sites_decide_on_the_shown_text():
     main = (FRONTEND / "ares-main-12.js").read_text(encoding="utf-8")
     for name in ("abRenderRiskMetrics",):
         body = _js_function(main, name)
-        assert "signToneColor(" in body and not re.search(r"d(Ret|Vol|Sh|Ter)\s*[<>]", body)
+        assert "AresRounding.signToneColor(" in body and not re.search(r"d(Ret|Vol|Sh|Ter)\s*[<>]", body)
     start = main.index("var aCumColor")
     block = main[start:start + 1500]
-    assert "signToneColor(fmtSignedPct(aCum, 1))" in block and not re.search(r"(aCum|bCum|dCum|dDD)\s*[<>]", block)
+    assert "AresRounding.signToneColor(fmtSignedPct(aCum, 1))" in block and not re.search(r"(aCum|bCum|dCum|dDD)\s*[<>]", block)
     assert "color:var(--neg)\">' + fmtPct(-Math.abs(aDD)" not in main
     assert "(ret<0?'var(--neg)':'var(--pos)')" not in main
     assert "if(row.neg) style += ';color:var(--neg)'" not in main

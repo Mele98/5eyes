@@ -405,9 +405,19 @@
     if (!digits || /^0+$/.test(digits)) return 'neutral';
     return (text.charAt(0) === '-' || text.charAt(0) === '\u2212') ? 'negative' : 'positive';
   }
+  // App-Farbe zur Regel (CSS-Variablen); invert: kleiner ist besser
+  // (Volatilitaet, TER, Drawdown-Differenz).
+  function signToneColor(displayed, opts) {
+    var t = signTone(displayed), o = opts || {};
+    if (o.invert) t = t === 'negative' ? 'positive' : (t === 'positive' ? 'negative' : t);
+    if (t === 'negative') return 'var(--neg)';
+    if (t === 'positive') return o.positive || 'var(--pos)';
+    return o.neutral || 'var(--n5)';
+  }
   return {
     POLICY_VERSION: POLICY_VERSION,
     signTone: signTone,
+    signToneColor: signToneColor,
     NO_VALUE: NO_VALUE,
     CANONICAL_ASSET_CLASS_ORDER: CANONICAL_ASSET_CLASS_ORDER.slice(),
     CURRENCY_EXPONENTS: CURRENCY_EXPONENTS,

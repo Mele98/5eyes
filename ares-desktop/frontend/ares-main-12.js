@@ -3381,8 +3381,8 @@ function dcRenderStressReplays(stress){
     html += '<tr>'
       + '<td style="padding:4px;border:1px solid var(--b1);font-weight:600">'+escapeHtml(s.label)+'</td>'
       + '<td style="padding:4px;border:1px solid var(--b1);color:var(--n6);font-size:12px">'+escapeHtml(s.period)+'</td>'
-      + '<td style="padding:4px;border:1px solid var(--b1);text-align:right;color:'+signToneColor(fmtSignedPct(ret*100,1))+';font-weight:600">'+fmtSignedPct(ret*100,1)+'</td>'
-      + '<td style="padding:4px;border:1px solid var(--b1);text-align:right;color:'+signToneColor(fmtPct(-Math.abs(dd*100),1))+';font-weight:600">'+fmtPct(-Math.abs(dd*100),1)+'</td>'
+      + '<td style="padding:4px;border:1px solid var(--b1);text-align:right;color:'+AresRounding.signToneColor(fmtSignedPct(ret*100,1))+';font-weight:600">'+fmtSignedPct(ret*100,1)+'</td>'
+      + '<td style="padding:4px;border:1px solid var(--b1);text-align:right;color:'+AresRounding.signToneColor(fmtPct(-Math.abs(dd*100),1))+';font-weight:600">'+fmtPct(-Math.abs(dd*100),1)+'</td>'
       + '<td style="padding:4px;border:1px solid var(--b1);text-align:right;color:var(--n6)">'+escapeHtml(s.recovery_text||'—')+'</td>'
       + '</tr>';
   });
@@ -3526,21 +3526,21 @@ function abRenderRiskMetrics(a, b, diff){
   var ret_a = fmtPct((a.expected_return_bps||0),1) ;
   var ret_b = fmtPct((b.expected_return_bps||0),1) ;
   var dRetText = fmtPp(b.expected_return_bps||0, 1, a.expected_return_bps||0);
-  var dRetColor = signToneColor(dRetText);
+  var dRetColor = AresRounding.signToneColor(dRetText);
 
   var vol_a = fmtPct((a.expected_volatility_bps||0),1) ;
   var vol_b = fmtPct((b.expected_volatility_bps||0),1) ;
   var dVolText = fmtPp(b.expected_volatility_bps||0, 1, a.expected_volatility_bps||0);
   // Niedrigere Vola = positiv
-  var dVolColor = signToneColor(dVolText, {invert: true});
+  var dVolColor = AresRounding.signToneColor(dVolText, {invert: true});
 
   var sh_a = abSharpeText(a.sharpe_ratio_x100), sh_b = abSharpeText(b.sharpe_ratio_x100);
   var dSh = diff.delta_sharpe_ratio_x100, dShText = abSharpeText(dSh, true);
-  var dShColor = signToneColor(dShText);
+  var dShColor = AresRounding.signToneColor(dShText);
 
   // R-00c: TER nur bei Produktbindung (goal-analysis-integrity.js abTerCells)
   var T=abTerCells(a,b,diff), ter_a=T[0], ter_b=T[1], dTerText=T[2], dTer=T[3];
-  var dTerColor = signToneColor(dTerText, {invert: true});
+  var dTerColor = AresRounding.signToneColor(dTerText, {invert: true});
 
   el.innerHTML = '<div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px">'
     + abMetricBox('Erw. Rendite (vor TER)', ret_a, ret_b, dRetText, dRetColor)
@@ -3602,18 +3602,18 @@ function abRenderStressDiff(scenarios, data){
     var aDD = (s.a_max_drawdown_bps||0);
     var bDD = (s.b_max_drawdown_bps||0);
     // H-389 (#1201 P2-13): Farben nach dem angezeigten Text (signTone).
-    var aCumColor = signToneColor(fmtSignedPct(aCum, 1));
-    var bCumColor = signToneColor(fmtSignedPct(bCum, 1));
-    var dCumColor = signToneColor(fmtPp(bCum, 1, aCum));
+    var aCumColor = AresRounding.signToneColor(fmtSignedPct(aCum, 1));
+    var bCumColor = AresRounding.signToneColor(fmtSignedPct(bCum, 1));
+    var dCumColor = AresRounding.signToneColor(fmtPp(bCum, 1, aCum));
     // Höherer Drawdown ist schlechter, also positiv → negativ
-    var dDDColor = signToneColor(fmtPp(bDD, 1, aDD), {invert: true});
+    var dDDColor = AresRounding.signToneColor(fmtPp(bDD, 1, aDD), {invert: true});
     html += '<tr>'
       + '<td style="padding:4px 6px;border:1px solid var(--b1)"><div style="font-weight:600">' + escapeHtml(s.label||'') + '</div><div style="font-size:12px;color:var(--n5)">' + escapeHtml(s.period||'') + '</div></td>'
       + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;color:'+aCumColor+'">' + fmtSignedPct(aCum, 1) + '</td>'
       + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;color:'+bCumColor+'">' + fmtSignedPct(bCum, 1) + '</td>'
       + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;font-weight:600;color:'+dCumColor+'">' + fmtPp(bCum, 1, aCum) + '</td>'
-      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;color:'+signToneColor(fmtPct(-Math.abs(aDD), 1), {neutral: 'inherit'})+'">' + fmtPct(-Math.abs(aDD), 1) + '</td>'
-      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;color:'+signToneColor(fmtPct(-Math.abs(bDD), 1), {neutral: 'inherit'})+'">' + fmtPct(-Math.abs(bDD), 1) + '</td>'
+      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;color:'+AresRounding.signToneColor(fmtPct(-Math.abs(aDD), 1), {neutral: 'inherit'})+'">' + fmtPct(-Math.abs(aDD), 1) + '</td>'
+      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;color:'+AresRounding.signToneColor(fmtPct(-Math.abs(bDD), 1), {neutral: 'inherit'})+'">' + fmtPct(-Math.abs(bDD), 1) + '</td>'
       + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;font-weight:600;color:'+dDDColor+'">' + fmtPp(bDD, 1, aDD) + '</td>'
       + '</tr>';
   });
@@ -8811,15 +8811,6 @@ function fmtPct(bps,d){
 function fmtSignedPct(bps,d){
   if(bps===null||bps===undefined||bps==='')return '—';
   return AresRounding.formatPercentBps(bps,(d==null)?1:d,{typography:'screen',signed:true});
-}
-// H-389 (#1201 P2-13): Farbe nach dem ANGEZEIGTEN Text (AresRounding.signTone,
-// = PDF sign_tone). invert: kleiner ist besser (Volatilitaet, TER, Drawdown-Differenz).
-function signToneColor(text, opts){
-  var t = AresRounding.signTone(text), o = opts || {};
-  if(o.invert) t = t==='negative' ? 'positive' : (t==='positive' ? 'negative' : t);
-  if(t==='negative') return 'var(--neg)';
-  if(t==='positive') return o.positive || 'var(--pos)';
-  return o.neutral || 'var(--n5)';
 }
 function fmtProbPct(pct){
   if(pct===null||pct===undefined||pct==='')return '—';
