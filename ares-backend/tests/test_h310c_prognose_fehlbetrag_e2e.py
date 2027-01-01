@@ -228,7 +228,10 @@ def test_cases_e1_e3_success_status_and_shortfall_from_one_evaluation(session_fa
         # alle Kanaele: derselbe Wert, dieselbe Erfolgs-Wkt.
         for channel in (report_rows[goal_id], strategy_rows[goal_id]):
             assert channel["goal_shortfall"]["shortfall_p25_rappen"] == shortfall
-        assert report_rows[goal_id]["probability_bps"] == int(round(probability * 10000))
+        # mcq3 (B8): eine Rundung HALF_UP, exakt (nicht round(): Bankers und Float-Fehler).
+        from decimal import ROUND_HALF_UP, Decimal
+        assert report_rows[goal_id]["probability_bps"] == int(
+            (Decimal(repr(probability)) * 10000).quantize(Decimal(1), rounding=ROUND_HALF_UP))
         assert report_rows[goal_id]["status"] == row["status"]
     flat = " ".join(advisory_pdf.split())
     assert "(P25): CHF 0." not in flat and "(P25): CHF 0 " not in flat

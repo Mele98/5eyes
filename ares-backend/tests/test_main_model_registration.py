@@ -520,7 +520,12 @@ GOLDEN_SORTED_TABLES_SHA256 = "c6bd25e5fcfea993dcdd595aa6b56de9b50d4aef775823d68
 # target_plan_solvency (alle optional, Default None); kein Pfad, kein Feld geaendert
 # (Feld-Diff api/openapi.json: 99 hinzugefuegte, 0 entfernte Zeilen, export_openapi.py;
 # openapi.ts per gen-api-types). Vorher d81532cc...0aa.
-GOLDEN_OPENAPI_SHA256 = "84b12c9f54166a32b42445d85915cbaf748441e6c50d5582de5ff3ac7171441e"
+# mcq3 (B9, G5-Befund: pydantic verwarf den Grund, App-IST zeigte beim Renditeziel
+# einen CHF-Betrag): GoalAnalysisResponse + shortfall_not_evaluated_reason (optional,
+# Default None); kein Pfad, kein Feld geaendert (Feld-Diff api/openapi.json: 11
+# hinzugefuegte, 0 entfernte Zeilen, export_openapi.py; openapi.ts per gen-api-types).
+# Vorher 84b12c9f...441e.
+GOLDEN_OPENAPI_SHA256 = "13f9afdc0b3987b5b1d9e1ae0a8b000824129151858422dae8ce405a3b78df1e"
 
 _PROBE = """
 import hashlib, json

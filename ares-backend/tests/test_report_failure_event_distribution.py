@@ -69,7 +69,12 @@ def _add_goal(s, mandate, client, goal_id: str) -> None:
 
 
 def _goal_payload(session_factory, row_factory) -> dict:
-    with session_factory() as s:
+    """mcq3 (B1): ohne Faecher (Fixture ohne CMA-Anker) ist die Zieltabelle
+    fail-closed; hier mit Prognose ohne Zielmessung (Zeile unveraendert)."""
+    import services.advisory_report as ar
+
+    with pytest.MonkeyPatch.context() as mp, session_factory() as s:
+        mp.setattr(ar, "_report_strategy_monte_carlo", lambda db, mandate: {"goal_summaries": []})
         mandate, client, advisor = _seed_minimal_mandate(s)
         goal_id = str(uuid.uuid4())
         _add_goal(s, mandate, client, goal_id)

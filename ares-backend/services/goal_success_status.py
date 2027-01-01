@@ -372,19 +372,22 @@ def reevaluate_achievability(rows: Iterable[Mapping[str, Any]] | None,
 
     Nur bewertbare zielindividuelle Zeilen (Status nicht «nicht bewertbar»,
     nicht ausserhalb des Horizonts, mit tau) und die Plan-Solvenz werden
-    nachbewertet; Altbewertungen bleiben unveraendert. Ohne Simulation (keine
-    Zielmessung der Strategie) fail-closed: zielindividuelle Zeilen und
-    Plan-Solvenz ohne Zahl (``_without_simulation``). Idempotent."""
+    nachbewertet; Altbewertungen bleiben unveraendert. Ohne Simulation (Faecher
+    gesperrt: ``monte_carlo`` None) fail-closed: zielindividuelle Zeilen und
+    Plan-Solvenz ohne Zahl (``_without_simulation``). Eine Simulation ohne
+    Zielmessung (keine ``goal_summaries``) laesst die Zeilen unveraendert. Idempotent."""
     rows = [dict(row) for row in rows or [] if isinstance(row, Mapping)]
-    mc = monte_carlo if isinstance(monte_carlo, Mapping) else {}
-    summaries = {str(item.get("goal_id")): item for item in mc.get("goal_summaries") or []
-                 if isinstance(item, Mapping) and item.get("goal_id") is not None}
     if not rows:
         return rows
-    if not summaries:
+    if not isinstance(monte_carlo, Mapping):
         return [row if "probability_source" in row
                 or str(row.get("evaluation_scope") or "") not in (_INDIVIDUAL_SCOPE, _JOINT_SCOPE)
                 else _without_simulation(row) for row in rows]
+    mc = monte_carlo
+    summaries = {str(item.get("goal_id")): item for item in mc.get("goal_summaries") or []
+                 if isinstance(item, Mapping) and item.get("goal_id") is not None}
+    if not summaries:
+        return rows
     out: list[dict] = []
     for row in rows:
         scope = str(row.get("evaluation_scope") or "")

@@ -1473,10 +1473,11 @@ def test_goal_based_investing_returns_data_pending_goals_without_achievability(s
     assert gbi["goal_achievement_score_bps"] is None
 
 
-def test_goal_based_investing_aggregates_persisted_achievability(session_factory):
+def test_goal_based_investing_aggregates_persisted_achievability(session_factory, monkeypatch):
     """Bei vorhandener TA mit goal_achievability_json wird die Liste
     geparst und ein gewichteter Achievement-Score berechnet."""
     import json
+    _fan_present(monkeypatch)
     with session_factory() as s:
         mandate, client, advisor = _seed_minimal_mandate(s)
         goal_id_1 = str(uuid.uuid4())
@@ -2451,6 +2452,17 @@ def _ziel_check(report):
     )
 
 
+def _fan_present(monkeypatch, plan=None):
+    """mcq3 (B1/B6): ohne Faecher (Fixture ohne CMA-Anker) ist die Zieltabelle
+    fail-closed -- diese Tests pruefen die Logik MIT Prognose: Faecher vorhanden,
+    die Fixture-Ziele nicht nachbewertet (Zeile unveraendert); ``plan`` = Plan-
+    Solvenz derselben Pfade (Zaehler/Nenner, Ziel-IDs)."""
+    import services.advisory_report as ar
+
+    mc = {"goal_summaries": [{"goal_id": "__kein_fixture_ziel__"}], "target_plan_solvency": plan or {}}
+    monkeypatch.setattr(ar, "_report_strategy_monte_carlo", lambda db, mandate: mc)
+
+
 def _as_certified_m3(monkeypatch):
     """P5c: die Fixture-Zeilen haben keinen Validierungsanker; fuer die AR-1-
     Logik gelten sie hier als bereits kanonische M-3-Zeilen (Status unveraendert)."""
@@ -2476,8 +2488,9 @@ def test_p5c_uncertified_goal_rows_are_not_assessable_not_green(session_factory)
     assert _ziel_check(report)["bewertung"] == "nicht_beurteilbar"
 
 
-def _ziel_check_for(session_factory, rows):
+def _ziel_check_for(session_factory, rows, monkeypatch):
     import json
+    _fan_present(monkeypatch)
     with session_factory() as s:
         mandate, _c, advisor = _seed_minimal_mandate(s)
         _make_ta_with_goals(s, mandate_id=mandate.id, advisor_id=advisor.id,
@@ -2493,12 +2506,12 @@ def _goal_row(goal_id, status, hardness, label="Ziel"):
 
 
 @pytest.mark.parametrize("hardness", ["hart", "primär"])
-def test_n933_03a_uncertified_hard_goal_stored_unreachable_stays_rot(session_factory, hardness):
+def test_n933_03a_uncertified_hard_goal_stored_unreachable_stays_rot(session_factory, hardness, monkeypatch):
     """P5c Fixrunde 1 / N-933-03a (CTO): ohne zertifiziertes M-3 gilt die
     vorsichtigste verfuegbare Information -- die gespeicherte Optimierer-Zeile
     meldet das harte/primaere Ziel nicht erreichbar -> rot (vor der Fixrunde:
     nicht_beurteilbar). Gegenprobe: alter Code -> nicht_beurteilbar -> rot."""
-    check = _ziel_check_for(session_factory, [_goal_row("g1", "nicht_erreichbar", hardness)])
+    check = _ziel_check_for(session_factory, [_goal_row("g1", "nicht_erreichbar", hardness)], monkeypatch)
     assert check["bewertung"] == "rot", check
 
 
@@ -2509,7 +2522,7 @@ def test_n933_03_soft_unreachable_goal_is_gelb_with_matching_text(session_factor
     bewertbare Zielerreichung -- neu berechnen»."""
     if certified:
         _as_certified_m3(monkeypatch)
-    check = _ziel_check_for(session_factory, [_goal_row("g1", "nicht_erreichbar", "opportunistisch")])
+    check = _ziel_check_for(session_factory, [_goal_row("g1", "nicht_erreichbar", "opportunistisch")], monkeypatch)
     assert check["bewertung"] == "gelb", check
     assert check["beurteilung"] == "1 weich definierte(s) Ziel(e) nicht erreichbar."
 
@@ -2522,9 +2535,9 @@ def test_n933_03_soft_unreachable_goal_is_gelb_with_matching_text(session_factor
     ([_goal_row("g1", "erreichbar", "primär"), _goal_row("g2", "knapp", "weich")], "gelb",
      "1 Ziel(e) knapp erreichbar. Für 1 weitere(s) Ziel(e) liegt keine bewertbare Zielerreichung vor."),
 ])
-def test_n933_03_only_unknown_goals_stay_not_assessable(session_factory, rows, expected, text):
+def test_n933_03_only_unknown_goals_stay_not_assessable(session_factory, rows, expected, text, monkeypatch):
     """Nur wenn gar nichts Vorsichtiges bekannt ist -> nicht_beurteilbar."""
-    check = _ziel_check_for(session_factory, rows)
+    check = _ziel_check_for(session_factory, rows, monkeypatch)
     assert (check["bewertung"], check["beurteilung"]) == (expected, text), check
 
 
@@ -2532,6 +2545,7 @@ def test_ar1_primaer_unreachable_goal_flags_rot(session_factory, monkeypatch):
     """AR-1: ein nicht erreichbares PRIMÄRES Ziel (Engine-Display 'primär') muss
     rot flaggen — vorher wurde nur 'hart' erkannt."""
     import json
+    _fan_present(monkeypatch)
     _as_certified_m3(monkeypatch)
     with session_factory() as s:
         mandate, _c, advisor = _seed_minimal_mandate(s)
@@ -2552,6 +2566,7 @@ def test_ar1_primaer_unreachable_goal_flags_rot(session_factory, monkeypatch):
 def test_ar1_hart_unreachable_goal_still_rot(session_factory, monkeypatch):
     """AR-1: 'hart' bleibt rot (keine Regression)."""
     import json
+    _fan_present(monkeypatch)
     _as_certified_m3(monkeypatch)
     with session_factory() as s:
         mandate, _c, advisor = _seed_minimal_mandate(s)
@@ -2584,10 +2599,11 @@ def test_ar1_opportunistic_unreachable_not_rot(session_factory):
     assert _ziel_check(report)["bewertung"] != "rot"
 
 
-def test_ar2_key_metric_zielerreichung_matches_goal_section(session_factory):
+def test_ar2_key_metric_zielerreichung_matches_goal_section(session_factory, monkeypatch):
     """AR-2: die Key-Metric-Karte 'Zielerreichung' muss denselben Score zeigen wie
     die Goal-Based-Sektion (vorher hartkodiert None)."""
     import json
+    _fan_present(monkeypatch)
     with session_factory() as s:
         mandate, _c, advisor = _seed_minimal_mandate(s)
         payload = json.dumps([
@@ -2678,7 +2694,7 @@ def _scoped_payload(goal_id: str) -> str:
     ])
 
 
-def test_goal_section_separates_plan_solvency_from_goal_rows(session_factory):
+def test_goal_section_separates_plan_solvency_from_goal_rows(session_factory, monkeypatch):
     with session_factory() as s:
         mandate, client, advisor = _seed_minimal_mandate(s)
         goal_id = str(uuid.uuid4())
@@ -2694,6 +2710,7 @@ def test_goal_section_separates_plan_solvency_from_goal_rows(session_factory):
         _make_ta_with_goals(s, mandate_id=mandate.id, advisor_id=advisor.id,
                             goal_achievability_json=_scoped_payload(goal_id))
         s.commit()
+        _fan_present(monkeypatch, {"success_paths": 820, "sample_paths": 2000, "goal_ids": [goal_id, "other"]})
         report = compute_advisory_report(s, mandate, advisor=advisor)
     gbi = report["goal_based_investing"]
     # Die Planzeile ist KEIN Ziel.
@@ -2716,8 +2733,9 @@ def test_goal_section_separates_plan_solvency_from_goal_rows(session_factory):
     assert gbi["goal_achievement_score_bps"] == 9000
 
 
-def test_legacy_rows_without_scope_are_quarantined_in_the_report(session_factory):
+def test_legacy_rows_without_scope_are_quarantined_in_the_report(session_factory, monkeypatch):
     import json
+    _fan_present(monkeypatch)
     with session_factory() as s:
         mandate, _c, advisor = _seed_minimal_mandate(s)
         payload = json.dumps([
