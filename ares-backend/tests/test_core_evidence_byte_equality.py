@@ -564,6 +564,8 @@ SITES: dict[tuple[str, str], tuple[tuple[str, str | None], ...]] = {
     ("services/depot_snapshot.py", "_canonical"): ((CJ, SCHEME_V1_ASCII),),
     ("services/depot_snapshot.py", "_sha256"): ((EH, SCHEME_V1_ASCII),),
     ("services/market_data/cache.py", "_hash_args"): ((EH, SCHEME_V1_ASCII),),
+    # PK-33d (A1197c P3-1): Stand der Gebuehrenvereinbarungen im Cache-Scope des Beratungsberichts.
+    ("services/advisory_decision_envelope.py", "_fee_agreement_cache_state"): ((EH, SCHEME_V1_ASCII),),
     ("services/optimizer/solver.py", "goal_economic_fingerprint"): ((CJ, SCHEME_V1_ASCII),),
     ("services/pension_transfer_ledger_snapshot.py", "_canonical"): ((CJ, SCHEME_V1_ASCII),),
     ("services/pension_transfer_ledger_snapshot.py", "_sha256"): ((EH, SCHEME_V1_ASCII),),

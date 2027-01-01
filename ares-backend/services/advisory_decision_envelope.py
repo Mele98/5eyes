@@ -63,7 +63,6 @@ from core.risk_parameter_set import (
     verify_parameter_set,
 )
 
-import hashlib  # PK-33d (A1197c P3-1): Stand der Fassungen im Cache-Scope
 import logging
 from datetime import datetime
 from typing import Any
@@ -92,7 +91,7 @@ from core.advisory_envelope_codec import (
 )
 from core import product_evidence
 from core.db_integrity import is_check_constraint_violation
-from core.evidence import ADVISORY_ENVELOPE_SEAL_SCHEMA
+from core.evidence import ADVISORY_ENVELOPE_SEAL_SCHEMA, SCHEME_V1_ASCII, evidence_hash  # PK-33d: Cache-Scope
 from core.presentation_rounding import ROUNDING_POLICY_VERSION
 from core.reason_codes import DomainError, ReasonCode
 from database import ADVISORY_TENANT_BOUNDARY_COLUMNS, new_uuid
@@ -205,10 +204,8 @@ def _fee_agreement_cache_state(db: Session, mandate: Any) -> str:
     rows = db.execute(text(MANDATE_FEE_AGREEMENTS_SQL), {"m": str(mandate.id)}).mappings().all()
     if not rows:
         return ""
-    raw = json.dumps([[str(key), None if value is None else str(value)] for row in rows for key, value in row.items()],
-                     separators=(",", ":"), ensure_ascii=True)
-    digest = hashlib.sha256(f"{zurich_day(utc_now())}|{raw}".encode("utf-8")).hexdigest()
-    return f"#MFA:{digest}"
+    state = [[str(key), None if value is None else str(value)] for row in rows for key, value in row.items()]
+    return "#MFA:" + evidence_hash([str(zurich_day(utc_now())), state], scheme=SCHEME_V1_ASCII)
 
 
 def _envelope_cache_scope(db: Session, mandate: Any, fee_state: str) -> str:
