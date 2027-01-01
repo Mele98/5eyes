@@ -84,7 +84,8 @@ def test_cost_disclosure_reads_the_valued_basis_and_finalize_freezes_it(session_
     assert dc_basis["gehandeltes_volumen_rappen"] == item["basis_rappen"] == frozen_item["basis_rappen"] == expected
     # Integration 3d (#1157 + #1163 SOLL): 183'788'412 Rp x 15 bp; #1160 allein
     # 273_342, mit #1157 275_005.
-    assert item["amount_rappen"] == frozen_item["amount_rappen"] == round(expected * 15 / 10_000) == 275_683  # CHF 2'756.83
+    # zielwk3 (#1207, gewollte Methodenaenderung S-02 Bezahlt-Pfad + Teuerung ACT/365.25, CIO 01.01.2027): Foundation-SOLL am 22.12.2026 anders: 184_435_607 x 15 / 10'000 = 553306821/2000 = 276'653.4105 -> 276_653 (vorher 275_683).
+    assert item["amount_rappen"] == frozen_item["amount_rappen"] == round(expected * 15 / 10_000) == 276_653  # CHF 2'766.53
     assert frozen["transaction_cost_basis"]["inputs_hash"] == dc_basis["inputs_hash"]
 
 
@@ -119,7 +120,8 @@ def test_depot_with_value_but_no_holdings_is_the_upper_bound_everywhere(session_
         frozen = json.loads(freeze_cost_disclosure_for_run(s, m, _select_latest_run(s, m)))["payload"]
     assert depot == 225_000_000
     expected = targets + depot
-    assert expected == 430_313_896  # CHF 2'053'138.96 + CHF 2'250'000.00 (Handrechnung)
+    # zielwk3 (#1207, gewollte Methodenaenderung S-02 Bezahlt-Pfad + Teuerung ACT/365.25, CIO 01.01.2027): Foundation-SOLL am 22.12.2026 anders: Summe Zielbetraege 205_457_267 (vorher 205_313_896) + Depot 225_000_000.
+    assert expected == 430_457_267  # CHF 2'054'572.67 + CHF 2'250'000.00 (Handrechnung)
     assert (dc_basis["status"], dc_basis["basisart"]) == ("obergrenze", "upper_bound_unrecorded_holdings")
     assert dc_basis["gehandeltes_volumen_rappen"] == expected and dc_basis["inputs_hash"]
     for p in (payload, frozen):
@@ -130,7 +132,9 @@ def test_depot_with_value_but_no_holdings_is_the_upper_bound_everywhere(session_
         assert tcb["inputs_hash"] == dc_basis["inputs_hash"]
         item = next(i for i in p["cost_items"] if i["key"] == "initial_transaction_costs")
         assert item["basis_rappen"] == expected
-        assert item["amount_rappen"] == round(expected * 15 / 10000) == 645_471  # CHF 6'454.71
+        # zielwk3 (#1207, S-02 + ACT/365.25): 430_457_267 x 15 / 10'000 = 1291371801/2000
+        # = 645'685.9005 -> 645_686 (vorher 645_471).
+        assert item["amount_rappen"] == round(expected * 15 / 10000) == 645_686  # CHF 6'456.86
         assert item["basis_label"].startswith(TURNOVER_UPPER_BOUND_TEXT)
         assert any(TURNOVER_UPPER_BOUND_TEXT in w for w in p["warnings"])
 

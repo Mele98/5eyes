@@ -477,7 +477,9 @@ def test_aud_dc_05_turnover_uses_units_times_price_and_external_sales(session_fa
     # (Audit-Orakel gerundet: 1'822'281); das Orakel oben rechnet unveraendert.
     # H-310 (amtliche BFS-Tafel 2025): Foundation-Horizont erneut laenger -> andere
     # Zielgewichte; vorher CHF 1'833'367.22 (Linux-CI-Wert, Orakel unveraendert).
-    assert expected == 183_788_412  # CHF 1'837'884.12
+    # zielwk3 (#1207, gewollte Methodenaenderung S-02 Bezahlt-Pfad + Teuerung ACT/365.25, CIO 01.01.2027): Foundation-SOLL am 22.12.2026 anders; vorher 183_788_412 (ohne ACT/365.25 183_706_287).
+    # Das Orakel oben (Stueck x Kurs) rechnet unveraendert und liefert die Zahl.
+    assert expected == 184_435_607  # CHF 1'844'356.07
     cost = ana["inputs"]["cost_disclosure"]
     item = _transaction_item(cost)
     assert item["basis_rappen"] == expected
@@ -507,7 +509,8 @@ def test_aud_dc_05_channel_without_passed_basis_values_the_depot_itself(session_
     # Integration 3d: SOLL nach #1157 (Haushaltshorizont letzter Ueberlebender)
     # und #1163 (BFS-Tafel 2025, Paar 50/48 Median +44 statt +42); #1160 allein
     # 182_228_028, mit #1157 183_336_722 (Orakel unveraendert, nur der Ziel-SOLL).
-    assert item["basis_rappen"] == expected == 183_788_412
+    # zielwk3 (#1207, gewollte Methodenaenderung S-02 Bezahlt-Pfad + Teuerung ACT/365.25, CIO 01.01.2027): Foundation-SOLL am 22.12.2026 anders; vorher 183_788_412, Orakel unveraendert.
+    assert item["basis_rappen"] == expected == 184_435_607
     assert item["label"] == "Transaktionskosten Umsetzung (Umschlag)"
     basis = payload["transaction_cost_basis"]
     assert (basis["status"], basis["reason_code"], basis["quelle"]) == (

@@ -676,7 +676,9 @@ def test_every_column_of_a_row_uses_the_depot_value_as_basis(session_factory):
     D = 100_000_000
     assert dc["total_advisory_wealth_rappen"] == D and S != D
     R = dc["buckets"]["liquidity"]["band_fixed_reserve_rappen"]
-    assert R == 5_420_287  # Reserve der Strategie CHF 54'202.87
+    # zielwk3 (#1207, gewollte Methodenaenderung S-02 Bezahlt-Pfad + Teuerung ACT/365.25, CIO 01.01.2027): Foundation-SOLL am 22.12.2026 anders: Liquiditaet 263 statt 264 bps, S = 205_457_267;
+    # R = 263 x S / 10'000 = 54035261221/10000 = 5'403'526.1221 -> 5_403_526 (vorher 5_420_287).
+    assert R == 5_403_526  # Reserve der Strategie CHF 54'035.26
     W = sum(w for b, w in weights.items() if b != "liquidity")
     exact = {b: (Fraction(R, D) if b == "liquidity" else Fraction(weights[b] * (D - R), D * W)) for b in weights}
     assert sum(exact.values()) == 1
@@ -695,15 +697,18 @@ def test_every_column_of_a_row_uses_the_depot_value_as_basis(session_factory):
             share = Fraction(item["ist_rappen"], D)
             f = Fraction(D - R, D * W)
             assert basis[b]["in_band"] == (low * f <= share <= high * f), b
-    assert basis["liquidity"] == {"soll_bps": 542, "band_min_bps": 542, "band_max_bps": 542,
-                                  "in_band": False, "drift_bps": 458}
+    # zielwk3 (#1207, S-02 + ACT/365.25): R / D = 5'403'526 / 1e8 = 540.35 bp -> 540, Abweichung 1'000 - 540 = 460 (vorher 542/458).
+    assert basis["liquidity"] == {"soll_bps": 540, "band_min_bps": 540, "band_max_bps": 540,
+                                  "in_band": False, "drift_bps": 460}
     assert dc["depot_basis"] == {
         "status": DEPOT_BASIS_APPLIED, "grund": None, "hinweis": dc["band_hinweise"][0],
         "erlaeuterung": dc["band_hinweise"][1], "depot_basis_rappen": D, "strategie_rappen": S, "reserve_rappen": R}
     note, detail = dc["band_hinweise"][:2]
     assert note == ("Ziel, Abweichung und Bandbreite in % des Depotwerts CHF 1'000'000. Annahme: Die fixe "
-                    "Liquiditätsreserve der Strategie (CHF 54'203) wird ganz in diesem Depot gehalten.")
-    assert "Rest des Depots (CHF 945'797)" in detail and "CHF 2'053'139" in detail
+                    "Liquiditätsreserve der Strategie (CHF 54'035) wird ganz in diesem Depot gehalten.")
+    # zielwk3 (#1207, S-02 + ACT/365.25): D - R = 94'596'474 Rp -> CHF 945'965; S = 205'457'267 Rp -> CHF 2'054'573
+    # (vorher 945'797 / 2'053'139).
+    assert "Rest des Depots (CHF 945'965)" in detail and "CHF 2'054'573" in detail
     shown = dc["ist_anzeige"]["zeilen"]
     assert (shown["liquidity"]["ziel_text"], shown["liquidity"]["abweichung_text"]) == ("5.4 %", "+4.6 Pp")
     assert sum(int(round(float(r["ziel_text"].rstrip(" %")) * 10)) for r in shown.values()) == 1000
@@ -756,7 +761,8 @@ def test_partial_valuation_has_no_depot_basis_only_a_typed_reason(session_factor
         m, _adv = _mixed_case(s, valued=False)
         dc = compute_depot_check(s, m)
     assert dc["ist_bewertung_status"] == "unvollstaendig"
-    assert dc["buckets"]["liquidity"]["soll_bps"] == 264  # Strategiequote, nicht 6.0 % einer Teilsumme
+    # zielwk3 (#1207, gewollte Methodenaenderung S-02 Bezahlt-Pfad + Teuerung ACT/365.25, CIO 01.01.2027): Foundation-SOLL am 22.12.2026 anders: 263 statt 264 bps.
+    assert dc["buckets"]["liquidity"]["soll_bps"] == 263  # Strategiequote, nicht 6.0 % einer Teilsumme
     text = " ".join(dc["band_hinweise"])
     assert "900'000" not in text and "Depotwerts" not in text, text
     assert dc["depot_basis"]["status"] == DEPOT_BASIS_NOT_ASSESSABLE
@@ -998,10 +1004,13 @@ def test_app_depot_check_table_uses_the_depot_basis(session_factory):
     rows = {label: row for row in html.split("<tr>")[1:] for label in
             ("Aktien", "Obligationen", "Immobilien", "Alternative Anlagen", "Liquidität") if f">{label}<" in row}
     assert "ausserhalb" in rows["Immobilien"] and "im Band" not in rows["Immobilien"], rows["Immobilien"]
-    assert "9.0 %" in rows["Immobilien"] and "+11.0 Pp" in rows["Immobilien"]
+    # zielwk3 (#1207, gewollte Methodenaenderung S-02 Bezahlt-Pfad + Teuerung ACT/365.25, CIO 01.01.2027): Foundation-SOLL am 22.12.2026 anders. Fraction: Immobilien 903 x (D - R) / (D x 9'737) mit R = 5'403'526,
+    # D = 1e8 -> 8.7728 % -> «8.8 %», Abweichung 20 - 8.7728 = +11.2 Pp (vorher 9.0 % / +11.0 Pp);
+    # Liquiditaet R / D = 5.4035 % -> «5.4 %», +4.6 Pp; Reserve CHF 54'035 (vorher 54'203).
+    assert "8.8 %" in rows["Immobilien"] and "+11.2 Pp" in rows["Immobilien"]
     assert "5.4 %" in rows["Liquidität"] and "+4.6 Pp" in rows["Liquidität"]
-    assert "Annahme: Die fixe Liquiditätsreserve der Strategie (CHF 54&#x27;203)" in html or \
-        "Annahme: Die fixe Liquiditätsreserve der Strategie (CHF 54'203)" in html
+    assert "Annahme: Die fixe Liquiditätsreserve der Strategie (CHF 54&#x27;035)" in html or \
+        "Annahme: Die fixe Liquiditätsreserve der Strategie (CHF 54'035)" in html
 
 
 def test_depot_check_pdf_keeps_the_basis_note_with_the_table(session_factory):
@@ -1017,14 +1026,17 @@ def test_depot_check_pdf_keeps_the_basis_note_with_the_table(session_factory):
     pages = [re.sub(r"\s+", " ", p.extract_text() or "") for p in PdfReader(BytesIO(resp.body)).pages]
     index = next(i for i, p in enumerate(pages) if "ANLAGEKLASSEN HEUTE, ZIEL UND ABWEICHUNG" in p.upper())
     table = pages[index]
-    assert "Annahme: Die fixe Liquiditätsreserve der Strategie (CHF 54'203) wird ganz in diesem Depot gehalten." \
+    # zielwk3 (#1207, gewollte Methodenaenderung S-02 Bezahlt-Pfad + Teuerung ACT/365.25, CIO 01.01.2027): Foundation-SOLL am 22.12.2026 anders: Reserve 5'403'526 Rp -> CHF 54'035 (vorher 54'203).
+    assert "Annahme: Die fixe Liquiditätsreserve der Strategie (CHF 54'035) wird ganz in diesem Depot gehalten." \
         in table, table
     assert table.index("Total") < table.index("Annahme:")
     # Platz reicht: Tabelle samt Hinweis bleibt bei den Kennzahlen (keine halbleere Seite davor)
     assert "BEWERTUNGSSTICHTAG" in table.upper(), index
     assert "5.4 %" in table and "+4.6 Pp" in table
     # Band und Status der Depotbasis (Strategie: 5.0 % - 20.0 %, im Band)
-    assert re.search(r"Immobilien CHF 200'000 20\.0 % 9\.0 % \+11\.0 Pp 4\.9 % - 19\.4 % ausserhalb", table), table
+    # zielwk3 (#1207, S-02 + ACT/365.25): Ziel 903 x (D - R) / (D x 9'737) = 8.7728 % -> 8.8 %, +11.2 Pp; Band 500/2'000 x
+    # (D - R) / (D x 9'737) = 485.75 / 1'943.0 bp -> 4.9 % - 19.4 % (vorher 9.0 % / +11.0 Pp).
+    assert re.search(r"Immobilien CHF 200'000 20\.0 % 8\.8 % \+11\.2 Pp 4\.9 % - 19\.4 % ausserhalb", table), table
 
 
 def test_cover_reconciliation_never_leaves_a_single_line_on_its_own_page():
