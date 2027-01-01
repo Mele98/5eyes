@@ -6,7 +6,7 @@ einem 409 den alten Trigger-Stand ohne Hinweis, der Satz «Bitte die Pruefung
 erneut starten» erschien nie, und es gab keinen Knopf dafuer.
 
 Echtes, isoliertes Backend (Wegwerf-DB/HOME), echte App ``/app/ares.html``,
-Foundation-Beispiel ueber den echten Admin-Weg. Die erste Systempruefung
+Foundation-Beispiel ueber den echten Admin-Endpunkt, Kunde in der App geladen. Die Systempruefung
 antwortet mit dem 409 des Servers (Vertrag ``SystemReviewInputsChanged
 .as_detail()``, derselbe Fehler, den der Endpunkt nach drei veralteten Runden
 wirft); jede weitere laeuft gegen das echte Backend. Erwartet: Hinweis mit dem
@@ -54,14 +54,19 @@ def test_review_tab_shows_the_409_with_server_text_and_restarts_the_check():
     from services.review_engine import SystemReviewInputsChanged
 
     body_409 = json.dumps({"detail": SystemReviewInputsChanged().as_detail()})
-    calls = {"refresh": 0, "fulfilled_409": 0}
+    # Solange ``fail`` gesetzt ist, antwortet jede Systempruefung mit dem 409
+    # (der Review-Tab stoesst sie beim Oeffnen ggf. mehrfach an); danach das
+    # echte Backend.
+    calls = {"refresh": 0, "fulfilled_409": 0, "fail": True}
     with _backend(frozen=False) as srv:
         base = srv["base"]
-        _Api(base).login()  # Ersteinrichtung des Testkontos
+        api = _Api(base).login()  # Ersteinrichtung des Testkontos
+        status, case = api("POST", "/admin/system/foundation-example", {})  # echter Admin-Weg
+        assert status == 200, (status, case)
 
         def system_refresh(route):
             calls["refresh"] += 1
-            if calls["fulfilled_409"] == 0:
+            if calls["fail"]:
                 calls["fulfilled_409"] += 1
                 route.fulfill(status=409, content_type="application/json", body=body_409)
             else:
@@ -77,20 +82,25 @@ def test_review_tab_shows_the_409_with_server_text_and_restarts_the_check():
                 _login(page)
                 page.wait_for_function("() => typeof currentUser !== 'undefined' && !!currentUser", timeout=30000)
                 page.evaluate(CLOSE)
-                assert page.evaluate("async () => await createFoundationExampleCase()") is True
+                page.evaluate("async (cid) => { await loadClients(false); await loadClientById(cid); }",
+                              case["client_id"])
+                page.wait_for_function("() => !!currentMandateId", timeout=30000)
                 page.evaluate(CLOSE)
                 page.route("**/triggers/system-refresh", system_refresh)
                 page.evaluate("go('rv')")
                 page.wait_for_function("() => !!document.getElementById('rv-system-refresh-notice')", timeout=60000)
+                page.wait_for_timeout(1500)  # weitere Aufrufe beim Oeffnen des Tabs abwarten
                 page.evaluate(CLOSE)
                 notice = page.evaluate(NOTICE)
                 _shot(page, "a1205b-01-review-409-hinweis.png")
                 assert notice == {"text": SYSTEM_REVIEW_INPUTS_CHANGED_TEXT, "visible": True,
                                   "button": SYSTEM_REVIEW_RETRY_ACTION_TEXT, "inPage": True, "role": "alert"}, notice
+                assert calls["fulfilled_409"] >= 1
                 before = calls["refresh"]
+                calls["fail"] = False
                 page.click("#rv-system-refresh-notice button")
                 page.wait_for_function("() => !document.getElementById('rv-system-refresh-notice')", timeout=60000)
-                assert calls["refresh"] == before + 1  # Knopf startet genau eine neue Pruefung (echtes Backend)
+                assert calls["refresh"] > before  # Knopf startet die Pruefung neu (echtes Backend)
                 _shot(page, "a1205b-02-review-nach-neustart.png")
                 assert errors == [], errors
             finally:

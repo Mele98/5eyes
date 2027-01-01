@@ -15496,6 +15496,7 @@ function renderDemoReviewUI(){
   renderReviewState(currentReviewState);
 }
 async function refreshReviewUI(mid){
+  var seq=refreshReviewUI.seq=(refreshReviewUI.seq||0)+1;// A1205b: nur der letzte Aufruf zeichnet
   if(!mid||isDemoMandateId(mid)){
     renderDemoReviewUI();AresReviewRefreshNotice.show(null);
     normalizeVisibleMojibake(document.getElementById('page-rv')||document.body);
@@ -15514,7 +15515,7 @@ async function refreshReviewUI(mid){
       API.get('/mandates/'+mid+'/recommendations/current/payload').catch(function(){return null;}),
       loadCurrentRiskAssessment(mid,false).catch(function(){return null;})
     ]);
-    if(String(mid)!==String(getActiveMandateId()||'')){
+    if(seq!==refreshReviewUI.seq||String(mid)!==String(getActiveMandateId()||'')){
       console.warn('stale review payload ignored', {requested:mid, active:getActiveMandateId()});
       return;
     }

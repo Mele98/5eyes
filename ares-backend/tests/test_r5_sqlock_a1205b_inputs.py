@@ -567,6 +567,10 @@ def test_frontend_shows_the_409_with_the_server_text_and_a_retry_button():
     start = main12.index("async function refreshReviewUI(mid){")
     body = main12[start:main12.index("\nfunction buildTriggerPayload", start)]
     assert "AresReviewRefreshNotice.run(" in body and "AresReviewRefreshNotice.show(refreshNotice" in body
+    # Ein aelterer, spaeter fertiger Aufruf (z. B. vom Kundenwechsel) darf den
+    # Hinweis eines neueren nicht wieder loeschen: nur der letzte zeichnet.
+    assert "var seq=refreshReviewUI.seq=(refreshReviewUI.seq||0)+1;" in body
+    assert "if(seq!==refreshReviewUI.seq||String(mid)!==" in body
     assert ".catch(function(e){\n      console.warn('refreshSystemReviewTriggers:'" not in body
     assert "retry_action_label" in module and "addEventListener('click'" in module
     assert "Prüfung erneut" not in module and "onclick" not in module  # Text nur vom Server, kein Inline-Handler
