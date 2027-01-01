@@ -364,6 +364,28 @@
     return 'IST ' + formatPercent(sc(i), 1, opts) + ' \u2192 SOLL ' + formatPercent(sc(s), 1, opts)
       + ' \u00b7 Delta ' + formatPpBps((i - s) * 10, 1, opts);
   }
+  // pk69g (A1182d P2-3): Bandgrenzen so, dass die angezeigte Zielquote im
+  // angezeigten Band liegt (identisch zu band_pct_texts, Python). Punktband
+  // (min = max = Ziel): beide Grenzen = angezeigte Zielquote; sonst min
+  // abrunden, max aufrunden. Rueckgabe [min, max].
+  function bandPctTexts(shownTarget, targetBps, minBps, maxBps, decimals, opts) {
+    var lo = toDecimal(minBps), hi = toDecimal(maxBps), tg = toDecimal(targetBps);
+    if (!lo || !hi) return [NO_VALUE, NO_VALUE];
+    var n = decimals == null ? 1 : dec(decimals);
+    var same = function (a, b) { return a.neg === b.neg && a.coef === b.coef && a.exp === b.exp; };
+    if (tg && same(lo, hi) && same(lo, tg) && shownTarget) return [String(shownTarget), String(shownTarget)];
+    var bound = function (d, up) {
+      var num = d.neg ? -d.coef : d.coef, shift = d.exp + n - 2, units;
+      if (shift >= 0) units = num * pow10(shift);
+      else {
+        var p = pow10(-shift), q = num / p, r = num % p;  // BigInt: Division Richtung 0
+        if (r !== ZERO && (up ? num > ZERO : num < ZERO)) q += up ? ONE : -ONE;
+        units = q;
+      }
+      return formatPercent({ neg: units < ZERO, coef: units < ZERO ? -units : units, exp: -n }, n, opts);
+    };
+    return [bound(lo, false), bound(hi, true)];
+  }
   function presentationArtifact(raw, unit, display) {
     return { raw: raw, unit: unit, policy_version: POLICY_VERSION, display: display };
   }
@@ -424,6 +446,7 @@
     assetClassKey: assetClassKey,
     presentationAmounts: presentationAmounts,
     bucketPctMap: bucketPctMap,
+    bandPctTexts: bandPctTexts,
     bucketUnitsMap: bucketUnitsMap,
     istSollText: istSollText,
     subPctMap: subPctMap,

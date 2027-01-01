@@ -4238,8 +4238,7 @@ function buildAnlagestrategieDocHtml(allocation,risk,persona,mandateData,recomme
   var _rb=allocation?allocationReserveBreakdown(allocation):null,_pa=_rb&&AresRounding.presentationAmounts(_rb.advisoryRappen,_rb.strategyBaseRappen,_pos.map(function(b){return b.target_weight_bps;}),_pos.map(function(b){return b.asset_class;}),2);
   var allocTableRows=buckets.map(function(bucket){
     var pct=_pm[String(bucket.asset_class)]||fmtPct(0,1),_k=_pos.indexOf(bucket);
-    var bandMin=fmtPct(Number(bucket.band_min_bps||0),1);
-    var bandMax=fmtPct(Number(bucket.band_max_bps||0),1);
+    var _bt=AresRounding.bandPctTexts(pct,Number(bucket.target_weight_bps||0),Number(bucket.band_min_bps||0),Number(bucket.band_max_bps||0),1,{typography:'screen'}),bandMin=_bt[0],bandMax=_bt[1];
     var amtChf=_pa&&_k>=0?_pa.buckets[_k]:0;
     var color=bucketColor(bucket.asset_class);
     var barPct=(Number(bucket.target_weight_bps||0)/totalTargetBps*100).toFixed(1);

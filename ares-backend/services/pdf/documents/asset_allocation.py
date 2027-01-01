@@ -16,6 +16,7 @@ from services.pdf.components.single_report_disclaimer import (
 from services.pdf.provisional_notice import make_provisional_notice_flowables
 from core.presentation_rounding import (
     allocation_pct_texts,
+    band_pct_texts,
     format_amount_minor,
     format_bps_as_pct,
     sub_allocation_pct_texts,
@@ -228,8 +229,8 @@ def _make_main_allocation_table(
         rows.append([
             asset_class_label(bucket),
             shown[bucket],
-            _format_percent(int(band[0] or 0)),
-            _format_percent(int(band[1] or 0)),
+            # pk69g (A1182d P2-3): die angezeigte Zielquote liegt im angezeigten Band.
+            *band_pct_texts(shown[bucket], bps, int(band[0] or 0), int(band[1] or 0)),
             _format_amount(amount, base_currency) if advisory_wealth_rappen else "-",
         ])
     summary_rows = _reserve_summary_rows(

@@ -8,12 +8,13 @@ from core.customer_terms import (
     TARGET_AMOUNT_STRATEGY_BASE_COLUMN,
     band_deviation_acknowledgement,
     customer_suitability_text,
+    decision_signoff_texts,
     swiss_date_text,
 )
 from core.preference_labels import method_label
 from reportlab.lib import colors
 from reportlab.lib.units import mm
-from reportlab.platypus import KeepTogether, PageBreak, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import Flowable, KeepTogether, PageBreak, Paragraph, Spacer, Table, TableStyle
 
 from services.pdf.base import ContractSignoffData, PDFContext
 from services.pdf.components.band_deviation import make_band_deviation_section
@@ -31,7 +32,9 @@ from services.pdf.components.unterschrift import (  # noqa: F401
     append_signature_block,
     make_signature_block,
 )
-from core.presentation_rounding import allocation_pct_texts, format_amount_minor, format_bps_as_pct, presentation_amounts
+from core.presentation_rounding import (
+    allocation_pct_texts, band_pct_texts, format_amount_minor, format_bps_as_pct, presentation_amounts,
+)
 from services.pdf.styles import (
     heading_style,
     COLOR_BORDER,
@@ -64,8 +67,8 @@ def build_contract_signoff_flowables(
         focus_points=[
             "Dokumentiertes Risikoprofil und allfällige manuelle Anpassung",
             "Gewählte Anlagestrategie mit Zielallokation und Bandbreiten",
-            "Zusammenfassung der Beratung und finale Empfehlung",
-            "Bestätigung durch Kunde und Berater",
+            decision_signoff_texts(ctx.mandate_type)["cover_summary"],
+            decision_signoff_texts(ctx.mandate_type)["cover_confirmation"],
         ],
     ))
     flowables.append(PageBreak())
@@ -102,15 +105,20 @@ def build_contract_signoff_flowables(
     # vom Eignungsrahmen des Risikoprofils samt Begruendung mit.
     # pk69f (G5): eigene Seite mit Kopf (vorher rutschte der Kasten allein und
     # ohne Kopf auf eine Folgeseite, weil Balken und Tabelle die Seite fuellen).
-    if data.band_house_deviations:
-        flowables.append(PageBreak())
-        _start_page(flowables, ctx, data, advisory_label, "Bandbreiten ausserhalb des Risikoprofils")
-    flowables.extend(make_band_deviation_section(
+    # pk69g (A1182d P3-5): der Kasten steht unter der Tabelle, wenn er dort
+    # Platz hat; nur sonst auf einer eigenen Seite mit Kopf (vorher immer eine
+    # eigene, zu drei Vierteln leere Seite).
+    deviation = make_band_deviation_section(
         data.band_house_deviations,
         profile_label=data.band_house_profile,
         reason=data.band_deviation_reason,
         agreed=bool(getattr(ctx, "strategy_wording_agreed", False)),  # pk69e (A1182b P2-4)
-    ))
+    )
+    deviation_state: dict = {}
+    if deviation:
+        own_page: list = []
+        _start_page(own_page, ctx, data, advisory_label, "Bandbreiten ausserhalb des Risikoprofils")
+        flowables.append(FitOrNewPage([Spacer(1, 5 * mm), *deviation], [], state=deviation_state, defer=True))
     flowables.append(PageBreak())
 
     _start_page(flowables, ctx, data, advisory_label, "Subanlageklassen und Ausrichtung")
@@ -125,17 +133,19 @@ def build_contract_signoff_flowables(
         data.portfolio_orientation
         or "Keine separate Portfolioausrichtung dokumentiert."
     )]))
+    if deviation:  # zweite Stelle (gleiches Thema: Allokation), nur wenn er passt
+        flowables.append(FitOrNewPage([Spacer(1, 5 * mm), *deviation], [], state=deviation_state, defer=True))
     flowables.append(PageBreak())
 
-    _start_page(flowables, ctx, data, advisory_label, "Beratungsinhalt und Empfehlung")
+    _start_page(flowables, ctx, data, advisory_label, decision_signoff_texts(ctx.mandate_type)["content_page_title"])
     flowables.append(_section_title("Besprochene Inhalte"))
     flowables.append(_consultation_table(data.consultation_summary))
     flowables.append(Spacer(1, 7 * mm))
-    flowables.append(_section_title("Finale Empfehlung"))
+    flowables.append(_section_title(decision_signoff_texts(ctx.mandate_type)["final_section_title"]))
     flowables.append(make_summary_text(
         data.final_recommendation
         # SIGN-CLAIM-001: ohne belegte finale Empfehlung keine Behauptung.
-        or "Für dieses Mandat liegt keine finalisierte Empfehlung vor."
+        or decision_signoff_texts(ctx.mandate_type)["final_missing"]
     ))
     flowables.append(PageBreak())
 
@@ -148,13 +158,18 @@ def build_contract_signoff_flowables(
         make_paragraph_styles()["body"],
     ))
     flowables.append(Spacer(1, 4 * mm))
-    acknowledgements = list(data.client_acknowledgements or _default_acknowledgements(data))
+    acknowledgements = list(data.client_acknowledgements or _default_acknowledgements(data, ctx.mandate_type))
     if data.band_house_deviations and not data.client_acknowledgements:
         acknowledgements.insert(2, band_deviation_acknowledgement(
             bool(getattr(ctx, "strategy_wording_agreed", False))))  # pk69f (A1182c P3-6)
     for item in acknowledgements:
         flowables.append(_acknowledgement_row(item))
         flowables.append(Spacer(1, 2 * mm))
+    if deviation:
+        # Kein Platz unter der Tabelle bzw. den Subklassen: bei der Bestaetigung
+        # der Abweichung, sonst eigene Seite mit Kopf.
+        flowables.append(FitOrNewPage([Spacer(1, 4 * mm), *deviation], [*own_page, *deviation],
+                                      state=deviation_state))
     flowables.append(PageBreak())
     _start_page(flowables, ctx, data, advisory_label, "Unterschriften")
     flowables.append(Paragraph(
@@ -170,16 +185,61 @@ def build_contract_signoff_flowables(
     # andere Entwurf zeigen "Nicht zur Unterzeichnung" (zentrale Regel).
     append_signature_block(flowables, make_signature_block(
         ctx,
-        client_confirm_text=(
-            "Ich bestätige, dass mir Risikoprofil, Zielallokation, "
-            "Bandbreiten, Kosten, Risiken und die finale Empfehlung erklärt "
-            "wurden. Eine dokumentierte manuelle Anpassung des Risikoprofils "
-            "habe ich ausdrücklich besprochen und bestätigt."
-        ),
-        advisor_confirm_text=advisor_confirm_text(data),
+        client_confirm_text=decision_signoff_texts(ctx.mandate_type)["client_confirm"],
+        advisor_confirm_text=advisor_confirm_text(data, ctx.mandate_type),
         signature_space_mm=18,
     ))
     return flowables
+
+
+class FitOrNewPage(Flowable):
+    """Inhalt an der aktuellen Stelle, wenn er ganz Platz hat; sonst Seitenumbruch
+    und die Ersatzfolge (eigene Seite mit Kopf). Nie ein halber Kasten.
+
+    pk69g (A1182d P3-5): mit ``state`` (gemeinsam) und ``defer=True`` steht an
+    dieser Stelle nichts, wenn der Inhalt nicht passt -- eine spaetere Stelle mit
+    demselben ``state`` setzt ihn dann (und bleibt leer, wenn er schon steht)."""
+
+    def __init__(self, content: list, new_page: list, *, state: dict | None = None, defer: bool = False) -> None:
+        super().__init__()
+        self._content = list(content)
+        self._new_page = list(new_page)
+        self._state = state if state is not None else {}
+        self._defer = defer
+        self._fits = False
+
+    def _placed_elsewhere(self) -> bool:
+        return bool(self._state.get("placed")) and self._state.get("by") is not self
+
+    def wrap(self, avail_width, avail_height):
+        from reportlab.platypus.flowables import _listWrapOn
+
+        if self._placed_elsewhere():
+            return avail_width, 0
+        # KeepTogether meldet beim Umbrechen absichtlich eine Riesenhoehe
+        # (erzwingt das Teilen) -- gemessen wird sein Inhalt.
+        flat = []
+        for flowable in self._content:
+            flat.extend(flowable._content if isinstance(flowable, KeepTogether) else [flowable])
+        height = _listWrapOn(flat, avail_width, getattr(self, "canv", None))[1]
+        self._fits = height <= avail_height
+        # Immer teilen lassen (split entscheidet): Hoehe knapp ueber dem Platz.
+        return avail_width, avail_height + 1
+
+    def split(self, avail_width, avail_height):
+        if self._placed_elsewhere():
+            return [Spacer(1, 0)]
+        self.wrap(avail_width, avail_height)
+        if self._fits:
+            self._state.update(placed=True, by=self)
+            return list(self._content)
+        if self._defer:
+            return [Spacer(1, 0)]
+        self._state.update(placed=True, by=self)
+        return [PageBreak(), *self._new_page]
+
+    def draw(self):  # nichts zu zeichnen (leer oder geteilt)
+        pass
 
 
 def _start_page(
@@ -272,7 +332,9 @@ def signoff_allocation_amounts(data: ContractSignoffData) -> tuple[dict[str, int
 
 
 def _allocation_table(data: ContractSignoffData, currency):
-    from services.pdf.styles import asset_class_label
+    # pk69g (A1182d P3-6): dieselben Klassennamen wie Balken und Subklassen-
+    # Seite (dc_bucket_label: «Alternative Anlagen», nicht «Alternative»).
+    from services.pdf.components.depotcheck_soll import dc_bucket_label as asset_class_label
 
     allocation = data.target_allocation_bps or {}
     bands = data.bucket_bands_bps or {}
@@ -288,11 +350,13 @@ def _allocation_table(data: ContractSignoffData, currency):
         if bps <= 0:
             continue
         band = bands.get(bucket) or (bps, bps)
+        # pk69g (A1182d P2-3): die angezeigte Zielquote liegt im angezeigten Band.
+        band_min, band_max = band_pct_texts(shown[bucket], bps, int(band[0] or 0), int(band[1] or 0))
         rows.append([
             asset_class_label(bucket),
             shown[bucket],
-            f"{format_bps_as_pct(int(band[0] or 0), decimals=1)}",
-            f"{format_bps_as_pct(int(band[1] or 0), decimals=1)}",
+            band_min,
+            band_max,
             _format_amount(amounts[bucket], currency),
         ])
     if len(rows) == 1:
@@ -358,36 +422,10 @@ def _acknowledgement_row(text: str) -> Table:
 # (customer_suitability_text). «Geeignetheit geprueft» nur bei einer
 # Geeignetheitspruefung (risk_assessment, konform); Execution-only und
 # institutionelle Kunden bestaetigen nie eine Pruefung, die nicht stattfand.
-_ADVISOR_CONFIRM_CHECKED = {
-    "risk_assessment": (
-        "Der Berater bestätigt, die Geeignetheit geprüft, die Empfehlung "
-        "begründet und die wesentlichen Risiken, Kosten sowie "
-        "Zielkonflikte dokumentiert zu haben."
-    ),
-    "appropriateness": (
-        "Der Berater bestätigt, die Angemessenheit geprüft, die Empfehlung "
-        "begründet und die wesentlichen Risiken, Kosten sowie "
-        "Zielkonflikte dokumentiert zu haben."
-    ),
-}
-_ADVISOR_CONFIRM_WITHOUT_CHECK = (
-    "Der Berater bestätigt, die Empfehlung begründet und die wesentlichen "
-    "Risiken, Kosten sowie Zielkonflikte dokumentiert zu haben."
-)
-_ACK_CHECKED = {
-    "risk_assessment": (
-        "Die Geeignetheit der Empfehlung, wesentliche Risiken, Bandbreiten, "
-        "Kosten und mögliche Zielkonflikte wurden erläutert."
-    ),
-    "appropriateness": (
-        "Die Angemessenheit der Dienstleistung, wesentliche Risiken, Bandbreiten, "
-        "Kosten und mögliche Zielkonflikte wurden erläutert."
-    ),
-}
-_ACK_WITHOUT_CHECK = (
-    "Wesentliche Risiken, Bandbreiten, Kosten und mögliche Zielkonflikte der "
-    "Empfehlung wurden erläutert."
-)
+# pk69g (A1182d P2-1): die Texte stehen je Mandatstyp in core/customer_terms.py
+# (decision_signoff_texts) -- bei Vermoegensverwaltung bestaetigt der
+# Vermoegensverwalter den Verwaltungsentscheid, nicht «die Empfehlung».
+_CHECKED_BASES = ("risk_assessment", "appropriateness")
 
 
 def _suitability_status(data: ContractSignoffData) -> tuple[str, str, str]:
@@ -401,25 +439,27 @@ def _suitability_status(data: ContractSignoffData) -> tuple[str, str, str]:
     return status, text, basis
 
 
-def advisor_confirm_text(data: ContractSignoffData) -> str:
+def advisor_confirm_text(data: ContractSignoffData, mandate_type=None) -> str:
+    texts = decision_signoff_texts(mandate_type)
     status, text, basis = _suitability_status(data)
-    if status == "ok" and basis in _ADVISOR_CONFIRM_CHECKED:
-        return _ADVISOR_CONFIRM_CHECKED[basis]
+    if status == "ok" and basis in _CHECKED_BASES:
+        return texts[f"advisor_checked_{basis}"]
     # Keine (gueltige) Pruefung: nichts bestaetigen, den Grund nennen.
-    return f"{_ADVISOR_CONFIRM_WITHOUT_CHECK} {text}"
+    return f"{texts['advisor_without_check']} {text}"
 
 
-def suitability_acknowledgement(data: ContractSignoffData) -> str:
+def suitability_acknowledgement(data: ContractSignoffData, mandate_type=None) -> str:
+    texts = decision_signoff_texts(mandate_type)
     status, _text, basis = _suitability_status(data)
-    if status == "ok" and basis in _ACK_CHECKED:
-        return _ACK_CHECKED[basis]
-    return _ACK_WITHOUT_CHECK
+    if status == "ok" and basis in _CHECKED_BASES:
+        return texts[f"ack_checked_{basis}"]
+    return texts["ack_without_check"]
 
 
-def _default_acknowledgements(data: ContractSignoffData) -> list[str]:
+def _default_acknowledgements(data: ContractSignoffData, mandate_type=None) -> list[str]:
     return [
         "Die Angaben zur persönlichen und finanziellen Situation sowie zum Risikoprofil sind vollständig und korrekt besprochen worden.",
-        suitability_acknowledgement(data),
+        suitability_acknowledgement(data, mandate_type),
         "Eine allfällige manuelle Anpassung des Risikoprofils wurde mit Begründung dokumentiert und vom Kunden bewusst bestätigt.",
         "Der Kunde hat die relevanten Produkt-, Kosten- und Vertragsunterlagen erhalten oder weiss, wo diese verfügbar sind.",
         "Personendaten werden für Beratung, Dokumentation, gesetzliche Nachweise und Vertragserfüllung gemäss revDSG bearbeitet.",

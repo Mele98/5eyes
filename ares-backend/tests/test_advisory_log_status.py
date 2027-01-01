@@ -701,7 +701,10 @@ def _create_signed_client_document(auth_client: TestClient, mandate_id: str, ses
         doc.signature_client_signer_name = "Max Muster"
         doc.signature_client_signed_at = "2026-04-19T09:15:00.000Z"
         doc.signed_at = doc.signature_client_signed_at
-        doc.status = "Teilweise unterzeichnet"
+        # pk69g (A1182d P3-4): der Protokollnachweis liest die eine Regel
+        # (core.client_signature_proof) -- E-Signing abgeschlossen (beide Seiten).
+        doc.signed_by_advisor = 1
+        doc.status = "Unterzeichnet"
         s.commit()
     return doc_id
 

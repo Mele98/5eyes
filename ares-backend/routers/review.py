@@ -77,6 +77,7 @@ from services import advisory_log_service as _advisory_log
 from services.auth import COMPLIANCE_APPROVER_ROLES, get_accessible_client_ids, get_accessible_mandate_ids, get_client_for_user_or_404, get_current_user, get_mandate_for_user_or_404, has_global_client_access, require_advisor, require_admin, require_client_flow_reader, require_compliance_approver, require_reference_package_reader, require_staff, same_person, COMPLIANCE_REVIEWER_ROLE, READONLY_ROLE, assert_compliance_reviewer_ready, short_user_agent, _resolve_tenant_id_for_user, _effective_strict_tenant_isolation, set_tenant_context, operator_bypass, bind_session_to_account, require_tenant_for_new_record, grant_global_reference_write
 from services.auth import require_product_catalog_reader, require_product_data_manager  # H285-11
 from services.recommendation_release_gate import assert_contract_layer_release_eligible  # H-179 L2/L3
+from services.recommendation_release_gate import document_client_signed_at as _document_client_signed_at  # pk69g P3-4
 from services.audit import gate_block_audit, log, release_block_audit, restore_tenant_after_rollback
 # Bugfix 2026-08-07 (CEO/CFO/CIO-Audit): Quell-IP fuer Review-/Suitability-/
 # Empfehlungs-Aenderungen im Audit-Log.
@@ -1583,7 +1584,11 @@ def create_advisory_log_entry(
         # AdvisoryLogCreate.validate_signature. Eine vollstaendige
         # Neugestaltung des Bestaetigungs-Workflows ist ADV-WORKFLOW-002
         # (separat, bewusst NICHT Teil dieses Fixes).
-        if not linked_document.signed_by_client or not linked_document.signature_client_signed_at:
+        # pk69g (A1182d P3-4): dieselbe Nachweisregel wie Vertrag/Strategie
+        # (core.client_signature_proof: abgeschlossen, Bytes = Pruefwert, nicht
+        # ersetzt, Vor-Ort nur mit Kundenrolle und Ausweis) statt nur der Flags.
+        proven_at = _client_signed_at_of(db, mandate_id, linked_document)
+        if proven_at is None:
             raise HTTPException(
                 status_code=422,
                 detail=(
@@ -1592,9 +1597,7 @@ def create_advisory_log_entry(
                     "(signed_by_client)."
                 ),
             )
-        body = body.model_copy(
-            update={"client_signed_at": linked_document.signature_client_signed_at}
-        )
+        body = body.model_copy(update={"client_signed_at": proven_at})
     try:
         entry = create_advisory_log(
             db, mandate_id=mandate_id, advisor=current_user, payload=body, mandate=mandate,
@@ -1793,7 +1796,7 @@ def update_advisory_log_entry(
         # es wird immer von `previous` uebernommen), daher hier gegen
         # `entry.document_id` geprueft.
         linked_document = _get_document_or_404(mandate_id, entry.document_id, db)
-        if not linked_document.signed_by_client or not linked_document.signature_client_signed_at:
+        if _client_signed_at_of(db, mandate_id, linked_document) is None:  # pk69g (A1182d P3-4)
             raise HTTPException(
                 status_code=422,
                 detail=(
@@ -1803,7 +1806,7 @@ def update_advisory_log_entry(
                 ),
             )
         body = body.model_copy(
-            update={"client_signed_at": linked_document.signature_client_signed_at}
+            update={"client_signed_at": _client_signed_at_of(db, mandate_id, linked_document)}
         )
 
     try:
@@ -1830,6 +1833,12 @@ def update_advisory_log_entry(
     db.refresh(new_entry)
     invalidate_advisory_cache(mandate_id)
     return serialize_response(new_entry, db)
+
+
+def _client_signed_at_of(db: Session, mandate_id: str, document) -> str | None:
+    """Belegte Kundenunterschrift genau dieses Dokuments (eine Regel,
+    ``core.client_signature_proof``) oder None."""
+    return _document_client_signed_at(db, mandate_id, document)
 
 
 @router.get("/mandates/{mandate_id}/documents", response_model=list[ContractDocumentResponse])

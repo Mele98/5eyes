@@ -1,7 +1,6 @@
 /**
- * Beratungsvertrag in der Classic-Maske (L2b H-190, L2c H-192), eigener
- * Monolith-Teil. Entwurf/final entscheidet der Server; Ares formuliert keinen
- * Vertragstext. Dazu saveContractDocumentDraft, unveraendert aus ares.html.
+ * Beratungsvertrag in der Classic-Maske (L2b H-190, L2c H-192). Entwurf/final entscheidet
+ * der Server; Ares formuliert keinen Vertragstext. saveContractDocumentDraft aus ares.html.
  */
 async function saveContractDocumentDraft(){
   var title=getInputValue('contract-title').trim();
@@ -79,7 +78,7 @@ async function saveContractDocumentDraft(){
   function today(){ return new Date().toISOString().slice(0, 10); }
   function apiError(e, fallback){ return (typeof parseApiError === 'function') ? parseApiError(e, fallback) : fallback; }
 
-  // Deutsche Ursache eines strukturierten Fehlers (Code/findings).
+  // Ursache eines strukturierten Fehlers.
   function parsedDetail(e){
     try { var p = e && e.body ? JSON.parse(e.body) : null; return p && p.detail; } catch(x) { return null; }
   }
@@ -202,7 +201,7 @@ async function saveContractDocumentDraft(){
     try {
       var doc = await API.post('/mandates/' + encodeURIComponent(state.mandateId) + '/documents', {
         document_type: DOC_TYPE,
-        title: 'Beratungsvertrag – ' + tpl.mandate_type,
+        title: tpl.contract_title + ' – ' + tpl.mandate_type,
         content_json: JSON.stringify({
           ort_unterzeichnung: place, vereinbarungs_datum: val('ac-date') || today(),
           sondervereinbarungen: special || null
@@ -245,9 +244,7 @@ async function saveContractDocumentDraft(){
     return Array.prototype.map.call(h, function(b){ return ('0' + b.toString(16)).slice(-2); }).join('');
   }
 
-  // Vorschau: Entwurf/final entscheidet der Server. L2c (N-936-02/-03): final =
-  // SHA-256 des PDFs gleich checksum_sha256 eines archivierten Vertrags; ein
-  // lesbarer X-Ares-Draft (Browser, nicht Desktop/CORS) hat Vorrang.
+  // Vorschau: Server entscheidet (L2c: final = PDF-SHA-256 = Archiv; pk69g: 409 -> neue Fassung).
   async function previewAdviceContract(docId){
     var docRef = docId || state.docId;
     var id = state.mandateId || mid();
@@ -256,11 +253,12 @@ async function saveContractDocumentDraft(){
     if (btn) btn.disabled = true;
     show('ac-error', '');
     try {
-      var res = await pdfFetch('/reports/vertrag.pdf?document_id=' + encodeURIComponent(docRef));
+      var res = await pdfFetch('/reports/vertrag.pdf?document_id=' + encodeURIComponent(docRef) + (state.nv === docRef ? '&neue_fassung=1' : ''));
+      state.nv = null;
       if (!res.ok) {
-        var body = await res.text();
-        var text = contractErrorText({ body: body });
-        text = text || AresUserMessages.apiErrorText(res.status, body);
+        var body = await res.text(), d = parsedDetail({ body: body });
+        if (d && d.reason_code === 'CONTRACT_SIGNED_CONTENT_CHANGED') { state.nv = docRef; show('ac-error', d.message); return; }
+        var text = contractErrorText({ body: body }) || AresUserMessages.apiErrorText(res.status, body);
         show('ac-error', 'Vorschau nicht erstellt: ' + String(text).slice(0, 800));
         return;
       }
@@ -287,6 +285,7 @@ async function saveContractDocumentDraft(){
       show('ac-error', 'Vorschau nicht erstellt: ' + ((e && e.message) || '?'));
     } finally {
       syncButtons();
+      if (btn) btn.textContent = state.nv ? 'Neue Fassung erstellen' : 'Vorschau (PDF)';
     }
   }
   async function openArchivedContract(docId){
@@ -296,7 +295,7 @@ async function saveContractDocumentDraft(){
     else if (typeof showAppError === 'function') showAppError('Archivierter Vertrag nicht geöffnet: ' + AresUserMessages.statusText(res.status));
   }
 
-  // Dokumente-Karte: Einstieg "Beratungsvertrag", Vorschau je Entwurf.
+  // Dokumente-Karte: Einstieg und Vorschau je Entwurf.
   function decorateGrid(documents){
     var grid = el('rv-doc-grid');
     if (!grid || el('btn-rv-advice-contract')) return;
@@ -310,7 +309,7 @@ async function saveContractDocumentDraft(){
       actions.appendChild(b);
     }
     var docs = Array.isArray(documents) ? documents : [];
-    // L2c (N-936-02): finalisierter Entwurf -> "Archivierten Vertrag öffnen".
+    // L2c: finalisierter Entwurf -> Archiv öffnen.
     var bySource = {};
     docs.forEach(function(d){ if (d && d.document_type === DOC_TYPE && d.has_pdf && d.source_document_id) bySource[d.source_document_id] = bySource[d.source_document_id] || d; });
     Array.prototype.forEach.call(grid.querySelectorAll('.doc-card'), function(card, idx){
@@ -341,7 +340,7 @@ async function saveContractDocumentDraft(){
     wrapped.__ac = true;
     window.renderDocumentGrid = wrapped;
   }
-  // Signatur: Vertragsschicht-Sperren mit deutscher Ursache und Handlung zeigen.
+  // Signatur: Sperren mit Ursache.
   function wrapReleaseGateMessage(){
     if (typeof window.releaseGateMessage !== 'function' || window.releaseGateMessage.__ac) return;
     var original = window.releaseGateMessage;
@@ -349,7 +348,7 @@ async function saveContractDocumentDraft(){
     wrapped.__ac = true;
     window.releaseGateMessage = wrapped;
   }
-  // releaseGateMessage kommt aus wealth-inflows.js (spaeter eingebunden).
+  // releaseGateMessage: wealth-inflows.js.
   function wrapAll(){ wrapRenderDocumentGrid(); wrapReleaseGateMessage(); }
   wrapAll();
   if (typeof document !== 'undefined' && document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wrapAll);

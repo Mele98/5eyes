@@ -682,10 +682,46 @@ def sub_allocation_pct_texts(class_display_pct: str, subs: Mapping[str, Any], cl
     return {key: format_percent(value, decimals) for key, value in shown.items()}
 
 
+def band_pct_texts(shown_target: Any, target_bps: Any, min_bps: Any, max_bps: Any,
+                   *, decimals: int = 1) -> tuple[str, str]:
+    """pk69g (A1182d P2-3): Bandgrenzen so gerundet, dass die angezeigte
+    Zielquote immer im angezeigten Band liegt.
+
+    * Punktband (min = max = Ziel): beide Grenzen = angezeigte Zielquote (die
+      apportionierte Zielquote kann von der einzeln gerundeten abweichen:
+      305 bp -> Ziel 3.0 %, Band vorher 3.1 % / 3.1 %).
+    * sonst Aussenrundung: min abrunden, max aufrunden (auf ``decimals``). Aus
+      ``min <= t <= max`` folgt ``floor(min) <= floor(t) <= angezeigt <= ceil(t)
+      <= ceil(max)``, denn die apportionierte Zielquote ist floor(t) oder ceil(t).
+
+    ``shown_target``: die angezeigte Zielquote (``"3.0 %"``); fehlt eine Grenze,
+    steht ``NO_VALUE``."""
+    lo, hi, tg = to_decimal(min_bps), to_decimal(max_bps), to_decimal(target_bps)
+    if lo is None or hi is None:
+        return NO_VALUE, NO_VALUE
+    n = int(decimals)
+    if tg is not None and lo == hi == tg and shown_target not in (None, ""):
+        return str(shown_target), str(shown_target)
+
+    def _bound(d: tuple[bool, int, int], up: bool) -> str:
+        neg, coef, exp = d
+        num = -coef if neg else coef
+        shift = exp + n - 2  # bps -> Einheiten von 10^-n %
+        if shift >= 0:
+            units = num * 10 ** shift
+        else:
+            p = 10 ** (-shift)
+            units = -((-num) // p) if up else num // p
+        return format_percent((units < 0, abs(units), -n), n)
+
+    return _bound(lo, False), _bound(hi, True)
+
+
 __all__ = [
     "CANONICAL_ASSET_CLASS_ORDER", "CURRENCY_EXPONENTS", "GOLDEN_FILENAME", "NO_VALUE",
     "ROUNDING_POLICY_VERSION", "STORAGE_EXPONENT", "allocation_pct_texts", "display_decimals", "format_stored_amount", "apportion_bucket_bps",
-    "apportion_percent_bps", "apportion_sub_bps", "apportion_units", "asset_class_key", "currency_exponent",
+    "apportion_percent_bps", "apportion_sub_bps", "apportion_units", "asset_class_key", "band_pct_texts",
+    "currency_exponent",
     "format_amount_minor", "format_apportioned_percent_bps", "format_bps_as_pct",
     "format_bps_signed_pct", "format_compact_amount", "format_decimal", "format_minor_number",
     "format_money_compact_minor", "format_money_minor", "format_number", "format_pct_value",

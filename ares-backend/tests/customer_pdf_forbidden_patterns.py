@@ -26,7 +26,12 @@ _INVISIBLE = dict.fromkeys(map(ord, "\u00ad\u200b\u200c\u200d\u2060\ufeff"), Non
 _SOFT_HYPHEN_BREAK = re.compile("\u00ad[ \t]*(?:\r?\n[ \t]*)?")
 # pk69f (A1182c P2-1): U+2010/U+2011 (Bindestrich, geschuetzter Bindestrich) sind
 # Bindestriche -- auch im ISO-Datum «2026\u201112\u201131».
-_HYPHENS = str.maketrans({"\u2010": "-", "\u2011": "-"})
+_HYPHENS = str.maketrans({"\u2010": "-", "\u2011": "-", "\u2012": "-"})
+# pk69g (A1182d P3-1): U+2012 (Ziffernstrich) ist immer ein Bindestrich; U+2013
+# (Halbgeviertstrich) nur ohne Leerraum davor/danach («2027\u201301\u201302»,
+# «verein\u2013barten») oder als Trennstrich am Zeilenende -- der Gedankenstrich
+# mit Leerraum («76.0 % \u2013 85.0 %», «Vertrag \u2013 Anlageberatung») bleibt.
+_EN_DASH_HYPHEN = re.compile("(?<=\\S)\u2013(?=\\S)|(?<=[A-Za-zÄÖÜäöüß])\u2013(?=[ \\t]*\\r?\\n)")
 _FOLD = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss"})
 # «verein-»/«barten» ueber Zeilenende bzw. «verein- barten»; nie vor «und/oder/bzw.»
 # («Ein- und Auszahlungen» bleibt).
@@ -47,7 +52,7 @@ def normalize_customer_text(text) -> str:
     value = html.unescape(str(text or ""))
     value = _ESCAPED_UNICODE.sub(lambda m: chr(int(m.group(1), 16)), value)
     value = _SOFT_HYPHEN_BREAK.sub("", unicodedata.normalize("NFKC", value))
-    value = value.translate(_INVISIBLE).translate(_HYPHENS)
+    value = _EN_DASH_HYPHEN.sub("-", value.translate(_INVISIBLE).translate(_HYPHENS))
     value = _LINE_HYPHEN.sub("", value)
     value = " ".join(value.split())
     value = _SPACE_HYPHEN.sub("", value)
@@ -180,15 +185,20 @@ CONTRACT_CLAIM_PATTERNS: tuple[tuple[str, str, str], ...] = (
     # pk69f (A1182c P2-1): weitere Synonyme. Neutrale Formen bleiben frei: «nach
     # dem Vertrag, sobald er abgeschlossen ist», «nach diesem Vertrag» (Vertrags-
     # text selbst), «ohne Ihre Zustimmung».
-    ("consented", r"\bzugestimmt\b|\bstimm(?:en|t|e)\b(?: \w+){1,4} zu\b",
+    ("consented", r"\bzugestimmt\b|\bstimm(?:en|t|e)\b(?: \w+){0,4} zu\b",
      "Zustimmung ohne Kundennachweis"),
     ("contractual", r"\bvertraglich\w*|\bvertragsgem\w*", "«vertraglich» ohne Vertragsnachweis"),
     ("per-agreement", r"\bgemäss (?:\w+ )?Vereinbarung\b|\bvereinbarungsgem\w*",
      "Herkunft «gemäss Vereinbarung» ohne Kundennachweis (#1197)"),
-    ("per-contract", r"\b(?:nach|laut|gemäss) (?:Ihrem |unserem )?Vertrag\b",
+    ("per-contract", r"\b(?:nach|laut|gemäss) (?:Ihrem |unserem )?Vertrag\b|\b(?:laut|gemäss) dem Vertrag\b",
      "bestehender Vertrag ohne Nachweis"),
     ("contract-concluded", r"\bVertrag (?:ist|wurde) (?:mit Ihnen )?(?:abgeschlossen|geschlossen)\b",
      "abgeschlossener Vertrag ohne Nachweis"),
+    # pk69g (A1182d P3-1): weitere Restluecken.
+    ("signed-contract", r"\b(?:unterzeichnet|unterschrieben)\w* Vertrag\w*",
+     "unterschriebener Vertrag ohne Nachweis"),
+    ("coordinated", r"\babgestimmt\w* (?:Anlage)?strategie|mit Ihnen abgestimmt\w*|\beinvernehmlich\w*",
+     "Einvernehmen ohne Kundennachweis"),
     ("approved-strategy", r"\b(?:genehmigt|akzeptiert|bestätigt|unterzeichnet|unterschrieben|beschlossen|fixiert|zugesagt)\w*"
      r" (?:Anlage)?strategie", "Zustimmung zur Strategie ohne Kundennachweis"),
 )
@@ -200,7 +210,17 @@ CONTRACT_CLAIM_PATTERNS: tuple[tuple[str, str, str], ...] = (
 CONTRACT_STATE_BEFORE_CONTRACT = "vor_vertrag"
 CONTRACT_STATE_ADVISOR_ONLY = "nur_berater"
 CONTRACT_STATE_CLIENT_SIGNED = "kunde_unterschrieben"
-CONTRACT_STATES = (CONTRACT_STATE_BEFORE_CONTRACT, CONTRACT_STATE_ADVISOR_ONLY, CONTRACT_STATE_CLIENT_SIGNED)
+#: pk69g (A1182d P3-1): Vertrag vom Kunden unterschrieben, die Strategiefassung
+#: noch nicht -- der Vertragswortlaut ist belegt, «vereinbarte Strategie/
+#: Bandbreiten» und jede Zustimmung zur Strategie nicht (vorher schaltete
+#: ``CONTRACT_STATE_CLIENT_SIGNED`` jede Pruefung ab).
+CONTRACT_STATE_CONTRACT_ONLY = "vertrag_strategie_offen"
+CONTRACT_STATES = (CONTRACT_STATE_BEFORE_CONTRACT, CONTRACT_STATE_ADVISOR_ONLY, CONTRACT_STATE_CONTRACT_ONLY,
+                   CONTRACT_STATE_CLIENT_SIGNED)
+#: Muster, die eine Zustimmung zur STRATEGIE behaupten (gelten auch, wenn nur
+#: der Vertrag unterschrieben ist).
+STRATEGY_CLAIM_PATTERNS = frozenset({"agreed", "agreement-with-you", "agreed-synonym", "consented",
+                                     "per-agreement", "coordinated", "approved-strategy"})
 
 #: pk69e (A1182b P2-1): einzige Ausnahmen der Waechter, je an den genauen
 #: (normalisierten) Wortlaut gebunden -- der Treffer zaehlt nur nicht, wenn er
@@ -319,6 +339,8 @@ def contract_claim_hits(text: str, *, state: str = CONTRACT_STATE_ADVISOR_ONLY) 
     flat = normalize_customer_text(text)
     hits = []
     for name, pattern, why in _CONTRACT_COMPILED:
+        if state == CONTRACT_STATE_CONTRACT_ONLY and name not in STRATEGY_CLAIM_PATTERNS:
+            continue
         excepted = _excepted_spans(flat, name)
         hits.extend(f"{name}: …{flat[max(0, m.start() - 40):m.end() + 40]}… ({why})"
                     for m in pattern.finditer(flat) if not _inside(m.span(), excepted))

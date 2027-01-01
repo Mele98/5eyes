@@ -16,6 +16,7 @@ from reportlab.platypus import Paragraph, Table, TableStyle
 from services.pdf.components.header import _esc
 from core.presentation_rounding import (
     allocation_pct_texts,
+    band_pct_texts,
     format_amount_minor,
     format_bps_as_pct,
 )
@@ -97,7 +98,8 @@ def make_saa_bar_table(
         if show_bands:
             if min_bps is not None and max_bps is not None:
                 # pk69e (A1182b P3-4): ein Bandbreitenformat in allen Kunden-PDFs («76.0 % – 85.0 %»).
-                band_text = f"{format_bps_as_pct(min_bps, decimals=1)} – {format_bps_as_pct(max_bps, decimals=1)}"
+                # pk69g (A1182d P2-3): die angezeigte Zielquote liegt im angezeigten Band.
+                band_text = " – ".join(band_pct_texts(shown[bucket], bps, min_bps, max_bps))
             else:
                 band_text = "-"
             row.insert(3, band_text)

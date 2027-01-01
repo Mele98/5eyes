@@ -983,8 +983,12 @@ def test_conditional_branches_render_customer_text():
     from services.pdf.documents import advisory_report as ar, contract_signoff as cs
     from services.pdf.documents.risikoprofil import customer_decision_reference_text
 
-    texts += [*cs._ADVISOR_CONFIRM_CHECKED.values(), *cs._ACK_CHECKED.values(),
-              cs._ADVISOR_CONFIRM_WITHOUT_CHECK, cs._ACK_WITHOUT_CHECK,
+    from core.customer_terms import decision_signoff_texts
+
+    # pk69g (A1182d P2-1): alle Bestaetigungstexte beider Mandatstypen.
+    assert cs.decision_signoff_texts is decision_signoff_texts
+    texts += [*decision_signoff_texts("Anlageberatung").values(),
+              *decision_signoff_texts("Vermögensverwaltung").values(),
               *ar._SS_EMPTY_TITLES.values(), *(v[0] for v in ar._SUITABILITY_STATUS_OVERRIDE_PILL.values())]
     for kw in ({"override_decision_verified": True}, {"override_decision_verified": False},
                {"override_decision_id": None}):

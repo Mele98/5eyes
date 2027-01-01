@@ -45,6 +45,13 @@ from sqlalchemy.orm import Session
 from core import product_evidence
 from core import sustainability_preference as sustainability
 from core.client_signature_proof import client_signed_at as _proof_client_signed_at
+from core.client_signature_proof import client_signed_document as _proof_client_signed_document
+from core.customer_terms import (
+    CONTRACT_MANDATE_TYPE_MISMATCH_TEXT,
+    contract_default_texts as _contract_default_texts,
+    contract_mandate_type_key,
+    stored_contract_mandate_type,
+)
 from core.evidence import SCHEME_V1, evidence_hash
 from core.reason_codes import DomainError, ReasonCode
 from models.allocation import TargetAllocation
@@ -3314,8 +3321,27 @@ def _contract_document_findings(state: dict, document: Any) -> list[dict]:
             "Berater: Ort der Unterzeichnung im Vertrag erfassen und das Vertrags-PDF neu erstellen.",
             "document", document_id=getattr(document, "id", None),
         ))
+    # pk69g (A1182d P2-2): ein Vertrag, der fuer einen anderen Mandatstyp
+    # erfasst wurde, ist nach einem Wechsel des Mandatstyps ein Entwurf (und
+    # eine solche Archivfassung nicht signierbar).
+    try:
+        stored_content = json.loads(getattr(document, "content_json", None) or "{}")
+    except (TypeError, ValueError):
+        stored_content = {}
+    stored = stored_contract_mandate_type(stored_content, getattr(document, "title", None))
+    current = contract_mandate_type_key(state["mandate_type"])
+    if stored is not None and stored != current:
+        findings.append(_finding(
+            ReasonCode.CONTRACT_MANDATE_TYPE_MISMATCH,
+            CONTRACT_MANDATE_TYPE_MISMATCH_TEXT.format(stored=stored, current=state["mandate_type"] or "unbekannt"),
+            "Berater: Vertrag in der Vertragsmaske für den aktuellen Mandatstyp neu erfassen.",
+            "document", document_id=getattr(document, "id", None),
+            document_mandate_type=stored, current_mandate_type=state["mandate_type"],
+        ))
     bound = contract_document_binding(getattr(document, "content_json", None))
-    if state["template_hash"] and bound != state["template_hash"]:
+    # Die Vorlagenbindung traegt erst die Archivfassung; ein Formularvertrag
+    # erhaelt die aktuelle Vorlage beim Rendern.
+    if state["template_hash"] and getattr(document, "pdf_base64", None) and bound != state["template_hash"]:
         findings.append(_finding(
             ReasonCode.CONTRACT_TEMPLATE_OUTDATED,
             "Der Vertrag beruht nicht auf der aktuell freigegebenen Vertragsvorlage.",
@@ -3672,6 +3698,19 @@ def assert_contract_layer_release_eligible(
     )
 
 
+def _contract_title(mandate_type: Any) -> str:
+    return _contract_default_texts(mandate_type)[0]
+
+
+def document_client_signed_at(db: Session, mandate_id: str, document: Any) -> Optional[str]:
+    """pk69g (A1182d P3-4): belegte Kundenunterschrift genau dieses Dokuments
+    (eine Regel, ``core.client_signature_proof``) oder None."""
+    proof = _proof_client_signed_document(
+        lambda sql, params: db.execute(text(sql), params).mappings().all(), str(mandate_id), str(document.id),
+        types=frozenset({str(getattr(document, "document_type", "") or "")}))
+    return (proof or {}).get("client_signed_at")
+
+
 def contract_layer_status(db: Session, mandate: Any) -> dict:
     """Anzeige fuer die Maske (gleiche Quelle wie das Gate)."""
     template = contract_template_state(db, mandate)
@@ -3689,6 +3728,8 @@ def contract_layer_status(db: Session, mandate: Any) -> dict:
         "catalog_version": OWNER_CATALOG_VERSION,
         "contract_template": {
             "mandate_type": template["mandate_type"], "supported": template["supported"],
+            # pk69g (A1182d P3-2): Vertragstitel des Mandatstyps (Maske, Dokumentliste).
+            "contract_title": _contract_title(template["mandate_type"]),
             "template_hash": template["template_hash"],
             "clauses": [{k: c[k] for k in ("clause", "label", "status", "key", "placeholder")}
                         for c in template["clauses"]],

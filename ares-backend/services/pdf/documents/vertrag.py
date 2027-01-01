@@ -14,7 +14,7 @@ from reportlab.platypus import KeepTogether, Paragraph, Spacer, Table, TableStyl
 from services.pdf.base import PDFContext
 from services.pdf.components.header import _esc, make_banner_header
 from services.pdf.components.unterschrift import append_signature_block, make_signature_block
-from core.customer_terms import signature_advisor_label
+from core.customer_terms import contract_context_labels, signature_advisor_label
 from core.presentation_rounding import format_amount_minor
 from services.pdf.styles import (
     heading_style,
@@ -96,11 +96,13 @@ def build_vertrag_flowables(ctx: PDFContext, data) -> list:
             "Beratungsvermögen",
             _format_amount(data.advisory_wealth_rappen, ctx.base_currency),
         ))
-    kontext_lines.append(("Beratungsdatum", _format_date(getattr(data, "vereinbarungs_datum", ""))))
+    # pk69g (A1182d P3-2): Etiketten je Mandatstyp (VV ist keine Beratung).
+    date_label, place_label, liability_label = contract_context_labels(getattr(ctx, "mandate_type", None))
+    kontext_lines.append((date_label, _format_date(getattr(data, "vereinbarungs_datum", ""))))
     # H-179 V-1: kein Vorgabe-Ort mehr; fehlt er, steht "nicht erfasst" (das
     # Dokument ist dann ein Entwurf, siehe routers/pdf_reports.py).
     kontext_lines.append((
-        "Beratungsort",
+        place_label,
         str(getattr(data, "ort_unterzeichnung", "") or "").strip() or "nicht erfasst",
     ))
 
@@ -130,7 +132,7 @@ def build_vertrag_flowables(ctx: PDFContext, data) -> list:
     # ---- Haftungsklausel ----
     haftung = str(getattr(data, "haftungsklausel", "") or "")
     if haftung:
-        flowables.append(_section_title("Beratungshinweis & Haftung"))
+        flowables.append(_section_title(liability_label))
         flowables.append(Paragraph(
             f'<font name="{FONT_DEFAULT}" size="{FONT_SIZE_BODY}" color="#334155">'
             f'{_esc(haftung)}</font>',

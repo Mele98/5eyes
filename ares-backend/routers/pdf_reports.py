@@ -49,7 +49,10 @@ from services.allocation_publication_gate import (
     assert_report_allocation_matches,
     customer_document_watermark,
 )
+from core.client_signature_proof import zurich_day
 from core.customer_terms import (
+    CONTRACT_NEW_VERSION_TEXT,
+    CONTRACT_SIGNED_CONTENT_CHANGED_TEXT,
     contract_default_texts,
     BACKTEST_WINDOW_NOT_ALLOWED_TEXT,
     DEPLETION_WITH_RESERVE_SUFFIX,
@@ -60,6 +63,9 @@ from core.customer_terms import (
     protocol_suitability_warning_line,
     swiss_date_text,
 )
+from urllib.parse import quote
+
+from services import document_archive as contract_chain  # pk69g: Fassungen des Beratungsvertrags
 from services.document_archive import (
     archive_generated_pdf,
     content_hash_for,
@@ -421,6 +427,7 @@ def _bucket_key(value: str | None) -> str | None:
         "alternative": "alternatives",
         "alternativen": "alternatives",
         "alternatives": "alternatives",
+        "alternative anlagen": "alternatives",  # pk69g (A1182d P3-3): Etikett der App/Depot-Check
         "liquiditaet": "liquidity",
         "liquidität": "liquidity",
         "liquides vermoegen": "liquidity",
@@ -2185,33 +2192,17 @@ def get_portfolio_pdf(
     )
 
 
-def _build_vertrag_data(mandate: Mandate, doc_id: str | None, db: Session) -> VertragData:
-    """Sprint 12: Vertrags-Daten aus ContractDocument + Mandate.
+def _contract_form(mandate: Mandate, doc_id: str | None, db: Session):
+    """pk69g (A1182d P1-1): Formularvertrag, aus dem das Vertrags-PDF entsteht.
 
-    Wenn doc_id None: nimmt den juengsten Beratungsvertrag fuer das Mandat
-    (pk69e, A1182b P3-1: vorher das juengste Dokument JEDER Art -- dann trug
-    das Vertrags-PDF Titel und Text z. B. einer archivierten Anlagestrategie).
-
-    pk69f (A1182c P1-1): das Vertrags-PDF ist IMMER ein Beratungsvertrag
-    (``CONTRACT_DOCUMENT_TYPE``). Ohne gespeicherten Vertrag sind Titel,
-    Praeambel und Haftung die Vertragstexte des Mandatstyps
-    (``customer_terms.contract_default_texts``, bei Vermoegensverwaltung ohne
-    «eigenverantwortlich durch den Kunden»), nie Strategietext; damit laeuft
-    auch diese Fassung durch Vorlage, Entwurfsgrund und Archiv (ohne Ort ist
-    sie ein Entwurf, «Nicht zur Unterzeichnung»). Ein gespeicherter Vertrag
-    ohne eigene Praeambel/Haftung erbt dieselben Vertragstexte. Ein
-    ``doc_id`` eines anderen Dokumenttyps -> 409, ein unbekannter -> 404.
-    """
-    document_title, praeambel, haftungsklausel = contract_default_texts(
-        getattr(mandate, "mandate_type", None))
-    document_type = CONTRACT_DOCUMENT_TYPE
-    sondervereinbarungen = None
-    # H-179 V-1: kein Vorgabe-Ort (frueher «Zürich»); Pflichtfeld des Vertrags.
-    ort = ""
-    source_document_id = None
-    datum = date.today().isoformat()
-
+    Quelle ist immer ein Formularvertrag (ohne archivierte Bytes), nie eine
+    Archivfassung: eine ``document_id`` einer Archivfassung wird auf deren
+    ``source_document_id`` aufgeloest. Ohne ``document_id`` der Formularvertrag
+    der aktuellen Fassung (Nachdruck), sonst der juengste Formularvertrag;
+    ``None`` = kein Vertrag erfasst (Vertrag des Mandatstyps als Entwurf).
+    Fremder Dokumenttyp -> 409, unbekannt/geloescht -> 404."""
     from models.review import ContractDocument
+
     q = db.query(ContractDocument).filter(
         ContractDocument.mandate_id == mandate.id,
         ContractDocument.deleted_at.is_(None),
@@ -2227,12 +2218,70 @@ def _build_vertrag_data(mandate: Mandate, doc_id: str | None, db: Session) -> Ve
                             f"({getattr(doc, 'document_type', None) or 'ohne Typ'}); "
                             "das Vertrags-PDF rendert nur Verträge."),
             })
+        if not contract_chain.is_archived(doc):
+            return doc
+        head = doc
     else:
-        doc = (q.filter(ContractDocument.document_type == CONTRACT_DOCUMENT_TYPE)
-               .order_by(ContractDocument.created_at.desc()).first())
+        head = _current_contract_archive(db, mandate)
+    source_id = contract_chain.archive_source_id(head) if head is not None else None
+    if source_id:
+        form = q.filter(ContractDocument.id == source_id).first()
+        if (form is None or str(form.document_type or "") != CONTRACT_DOCUMENT_TYPE
+                or contract_chain.is_archived(form)):
+            raise HTTPException(status_code=409, detail={
+                "reason_code": "CONTRACT_ARCHIVE_INTEGRITY",
+                "message": ("Der Formularvertrag dieser Vertragsfassung fehlt oder ist kein Formular; "
+                            "die Fassung ist über das Archiv abrufbar."),
+                "document_id": str(head.id),
+            })
+        return form
+    if doc_id:
+        # Archivfassung ohne Formular (Altbestand): keine Quelle -> Vorlage.
+        return None
+    return (q.filter(ContractDocument.document_type == CONTRACT_DOCUMENT_TYPE,
+                     ContractDocument.pdf_base64.is_(None))
+            .order_by(ContractDocument.created_at.desc(), ContractDocument.id.desc()).first())
+
+
+def _current_contract_archive(db: Session, mandate: Mandate):
+    try:
+        return contract_chain.current_contract_archive(db, str(mandate.id))
+    except contract_chain.ContractChainError as exc:
+        raise HTTPException(status_code=409, detail={
+            "reason_code": "CONTRACT_ARCHIVE_INTEGRITY", "message": str(exc), **exc.extra,
+        }) from exc
+
+
+def _build_vertrag_data(mandate: Mandate, doc_id: str | None, db: Session) -> VertragData:
+    """Sprint 12: Vertrags-Daten aus dem Formularvertrag + Mandat.
+
+    pk69f (A1182c P1-1): das Vertrags-PDF ist IMMER ein Beratungsvertrag
+    (``CONTRACT_DOCUMENT_TYPE``). Ohne gespeicherten Vertrag sind Titel,
+    Praeambel und Haftung die Vertragstexte des Mandatstyps
+    (``customer_terms.contract_default_texts``, bei Vermoegensverwaltung ohne
+    «eigenverantwortlich durch den Kunden»), nie Strategietext; ohne Ort ist
+    sie ein Entwurf, «Nicht zur Unterzeichnung». Ein gespeicherter Vertrag
+    ohne eigene Praeambel/Haftung erbt dieselben Vertragstexte.
+
+    pk69g (A1182d): Quelle ist immer der Formularvertrag (``_contract_form``),
+    nie eine Archivfassung. Der Titel kommt aus dem Mandatstyp (P2-2), nie
+    ungeprueft aus ``doc.title``. Ohne Datum im Formular gilt dessen
+    Erfassungstag (Europe/Zurich) -- nie die Wanduhr, sonst waere jeder Tag
+    ein neuer Vertragsinhalt.
+    """
+    document_title, praeambel, haftungsklausel = contract_default_texts(
+        getattr(mandate, "mandate_type", None))
+    document_type = CONTRACT_DOCUMENT_TYPE
+    sondervereinbarungen = None
+    # H-179 V-1: kein Vorgabe-Ort (frueher «Zürich»); Pflichtfeld des Vertrags.
+    ort = ""
+    source_document_id = None
+    datum = date.today().isoformat()
+
+    doc = _contract_form(mandate, doc_id, db)
     if doc is not None:
         source_document_id = str(doc.id)
-        document_title = str(getattr(doc, "title", None) or document_title)
+        datum = zurich_day(getattr(doc, "created_at", None)) or datum
         content_raw = getattr(doc, "content_json", None)
         if content_raw:
             try:
@@ -2269,6 +2318,24 @@ def _build_vertrag_data(mandate: Mandate, doc_id: str | None, db: Session) -> Ve
     )
 
 
+def _contract_archive_response(doc, ctx_name: str, headers: dict[str, str]) -> Response:
+    """Archivbytes einer Vertragsfassung (Pruefwert beim Lesen nachgerechnet)."""
+    try:
+        pdf_bytes = contract_chain.verified_archive_bytes(doc)
+    except contract_chain.ContractChainError as exc:
+        raise HTTPException(status_code=409, detail={
+            "reason_code": "CONTRACT_ARCHIVE_INTEGRITY", "message": str(exc), **exc.extra,
+        }) from exc
+    archived_on = str(doc.pdf_generated_at or doc.created_at or "")[:10] or "unbekannt"
+    filename = f"vertrag_{ctx_name[:40]}_{archived_on}_v{doc.version}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": content_disposition(filename, disposition="inline"),
+                 "X-Ares-Contract-Document-Id": str(doc.id), "X-Ares-Archive-Copy": "true", **headers},
+    )
+
+
 @router.get(
     "/mandates/{mandate_id}/reports/vertrag.pdf",
     response_class=Response,
@@ -2277,10 +2344,22 @@ def _build_vertrag_data(mandate: Mandate, doc_id: str | None, db: Session) -> Ve
 def get_vertrag_pdf(
     mandate_id: str,
     document_id: str | None = None,
+    neue_fassung: bool = False,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Sprint 12: Vertrags-PDF (ContractDocument). Optional ?document_id=..."""
+    """Sprint 12: Vertrags-PDF aus dem Formularvertrag. Optional ?document_id=...
+
+    pk69g (A1182d P1-1), CTO: ein unterschriebenes Dokument ist unveraenderlich.
+    * Aktuelle Fassung unterschrieben (jede Spur, Berater oder Kunde) und gleicher
+      Vertragsinhalt -> exakt deren Archivbytes; kein Rendern, keine neue Fassung.
+    * Unterschrieben, Inhalt geaendert -> 409 ``CONTRACT_SIGNED_CONTENT_CHANGED``
+      («Vertragsinhalt geändert – neue Unterzeichnung nötig»); erst mit
+      ``neue_fassung=true`` entsteht die neue Fassung (ein neuer Vertrag, der neu
+      unterschrieben werden muss). Die alte Unterschrift bleibt im Archiv sichtbar.
+    * Nicht unterschrieben, gleicher Inhalt -> die bestehende Archivfassung
+      (idempotent, ihre Bytes).
+    """
     mandate = get_mandate_for_user_or_404(mandate_id, db, current_user)
     _assert_client_pdf_kyc_review(db, mandate, current_user, None)
     # H12 N-910-11 / N-909-20: allokationsfrei; die FX-Pruefung steckt in der
@@ -2305,8 +2384,22 @@ def get_vertrag_pdf(
         contract_catalog_version=template["catalog_version"],
         contract_template_hash=template["template_hash"],
     )
-    findings = contract_layer_findings(db, mandate, channel=CHANNEL_SIGNATURE)
-    if not data.ort_unterzeichnung.strip():
+    mandate_type = getattr(mandate, "mandate_type", None)
+    terms_hash = contract_chain.contract_terms_hash(data, mandate_type)
+    safe_name = str(ctx.mandate_name or "mandat")[:40]
+    head = _current_contract_archive(db, mandate)
+    signed = (contract_chain.signature_state(db, str(mandate.id), head)
+              if head is not None else {"signed": False})
+    view_only = _ctx_mode(ctx) == READONLY_VIEW_MODE
+    if signed["signed"] and not view_only and contract_chain.stored_terms_hash(head) == terms_hash:
+        # Nachdruck des unterschriebenen Vertrags: exakt die Archivbytes.
+        return _contract_archive_response(head, safe_name, {"X-Ares-Contract-Signed": "true"})
+    # pk69g (A1182d P2-2): contract_layer_findings mit dem Formularvertrag --
+    # ein Vertrag eines anderen Mandatstyps ist ein Entwurf mit Grund.
+    form = _contract_form(mandate, document_id, db) if data.source_document_id else None
+    findings = contract_layer_findings(db, mandate, channel=CHANNEL_SIGNATURE, document=form)
+    if not data.ort_unterzeichnung.strip() and not any(
+            f.get("reason_code") == "CONTRACT_PLACE_MISSING" for f in findings):
         findings.append({"reason_code": "CONTRACT_PLACE_MISSING"})
     if findings or not template["template_hash"]:
         # Vorrang hat ein bereits gesetzter Entwurfsgrund (z.B. "vorvertrag"
@@ -2316,6 +2409,18 @@ def get_vertrag_pdf(
         extra_headers["X-Ares-Draft-Reasons"] = ",".join(sorted({f["reason_code"] for f in findings}))
     if template["template_hash"]:
         extra_headers["X-Ares-Contract-Template-Hash"] = template["template_hash"]
+    if signed["signed"]:
+        extra_headers["X-Ares-Contract-Content-Changed"] = "true"
+        extra_headers["X-Ares-Contract-Signed-Document-Id"] = str(head.id)
+        if _ctx_mode(ctx) == "none" and not neue_fassung:
+            # Kein GET entwertet still einen Nachweis: die neue Fassung ersetzt
+            # die unterschriebene erst auf ausdruecklichen Wunsch.
+            raise HTTPException(status_code=409, detail={
+                "reason_code": "CONTRACT_SIGNED_CONTENT_CHANGED",
+                "message": CONTRACT_SIGNED_CONTENT_CHANGED_TEXT,
+                "signed_document_id": str(head.id),
+                "client_signed_at": signed.get("client_signed_at"),
+            })
     pdf_bytes = ReportLabRenderer().render_vertrag(ctx, data)
     # Unterschriftsfelder traegt nur die finale Fassung -- und genau sie wird
     # archiviert (H-193/N-939-01: keine unterschreibbare Fassung ohne Archiv).
@@ -2324,20 +2429,34 @@ def get_vertrag_pdf(
         doc = archive_generated_pdf(
             db, mandate_id=mandate.id, document_type=CONTRACT_DOCUMENT_TYPE,
             title=data.document_title, pdf_bytes=pdf_bytes,
-            content_hash=content_hash_for(data), current_user=current_user,
+            content_hash=content_hash_for(contract_chain.archive_content_data(data)),
+            current_user=current_user, chain_head=head,
+            # pk69g (A1182d P1-1): alle Vertragstexte ins Archiv (Sondervereinbarung,
+            # Praeambel, Haftung, Titel, Mandatstyp) und der Inhalts-Hash.
             content_json=json.dumps({
                 "source_document_id": data.source_document_id,
+                "mandate_type": contract_chain.contract_terms(data, mandate_type)["mandate_type"],
+                "document_title": data.document_title,
+                "praeambel": data.praeambel,
+                "haftungsklausel": data.haftungsklausel,
+                "sondervereinbarungen": data.sondervereinbarungen,
                 "ort_unterzeichnung": data.ort_unterzeichnung,
                 "vereinbarungs_datum": data.vereinbarungs_datum,
                 "contract_template": binding,
+                "contract_terms_hash": terms_hash,
             }, sort_keys=True, ensure_ascii=False),
         )
         extra_headers["X-Ares-Contract-Document-Id"] = str(doc.id)
+        if head is not None and str(doc.id) == str(head.id):
+            # Idempotent: dieselbe (nicht unterschriebene) Fassung, ihre Bytes.
+            return _contract_archive_response(doc, safe_name, extra_headers)
+        if signed["signed"]:
+            extra_headers["X-Ares-Contract-New-Version"] = "true"
+            extra_headers["X-Ares-Contract-Notice"] = quote(CONTRACT_NEW_VERSION_TEXT)
     # ROHER Name, bewusst: die Umschrift auf ASCII passiert an EINER
     # Stelle, in content_disposition(). Wuerde hier vorsanitisiert,
     # waere der filename*-Parameter wirkungslos und der exakte Name
     # fuer den Berater verloren (RFC 6266).
-    safe_name = str(ctx.mandate_name or "mandat")[:40]
     filename = f"vertrag_{safe_name}_{ctx.report_date.isoformat()}.pdf"
     return Response(
         content=pdf_bytes,
@@ -3430,7 +3549,13 @@ def _signoff_sub_allocations(products: list[dict], bucket_amounts_rappen: dict) 
         by_bucket.setdefault(_bucket_key(row["asset_class"]) or "", []).append(row)
     for bucket, members in by_bucket.items():
         if bucket not in bucket_amounts_rappen:
-            continue
+            # pk69g (A1182d P3-3): eine unbekannte Klasse bzw. eine Klasse ohne
+            # Zielbetrag faellt nicht still auf die Produktbetraege zurueck
+            # (S. 4 summierte sonst nicht auf S. 3) -- fail-closed (409).
+            raise ValueError(
+                "Beratungsentscheid kann nicht erstellt werden: die Subanlageklassen "
+                f"{', '.join(sorted(str(m['sub_asset_class']) for m in members))} gehören zu keiner "
+                "Anlageklasse der Zielallokation.")
         split = _largest_remainder_split(
             int(bucket_amounts_rappen[bucket] or 0) // 100,
             [int(m["weight_bps"]) for m in members], [str(m["sub_asset_class"]) for m in members],

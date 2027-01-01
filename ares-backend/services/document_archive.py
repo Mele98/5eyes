@@ -32,6 +32,7 @@ import dataclasses
 import hashlib
 import json
 from datetime import datetime, timezone
+from typing import Any, Optional
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -42,6 +43,8 @@ from models.users import User
 from core.sustainability_preference import document_binding
 from services.audit import log as audit_log
 from core.presentation_rounding import ROUNDING_POLICY_VERSION
+from core.client_signature_proof import archived_bytes_sha256, client_signed_document
+from core.customer_terms import contract_mandate_type_key, stored_contract_mandate_type
 
 
 def current_preference_binding(db: Session, mandate_id: str) -> str:
@@ -57,6 +60,9 @@ def current_preference_binding(db: Session, mandate_id: str) -> str:
         {"mandate_id": mandate_id},
     ).scalar()
     return document_binding(decision_hash, mandate_id)
+
+
+_LATEST = object()  # Vorgabe: juengste Zeile desselben Typs (bisheriges Verhalten)
 
 
 def _now() -> str:
@@ -92,13 +98,16 @@ def archive_generated_pdf(
     ip_address: str | None = None,
     content_json: str | None = None,
     binding: dict | None = None,
+    chain_head=_LATEST,
 ) -> ContractDocument:
     # ROL-b (CTO-Entscheid H-187): "Lesend" gibt nie ein Dokument ab -- ein
     # Abruf ist eine Ansicht (routers/pdf_reports.py, watermark "ansicht").
     # Letzte Sperre gegen einen kuenftigen Pfad ohne diese Markierung.
     if getattr(current_user, "role", None) == "readonly":
         raise PermissionError("Rolle 'Lesend' archiviert keine Dokumente (nur Ansicht).")
-    latest = (
+    # pk69g (A1182d P1-1): der Vertrag bestimmt den Kopf seiner Kette selbst
+    # (juengste nicht ersetzte Archivfassung, nie ein Formularvertrag).
+    latest = chain_head if chain_head is not _LATEST else (
         db.query(ContractDocument)
         .filter(
             ContractDocument.mandate_id == mandate_id,
@@ -165,3 +174,172 @@ def archive_generated_pdf(
     db.commit()
     db.refresh(doc)
     return doc
+
+
+# ---------------------------------------------------------------------------
+# Fassungen des Beratungsvertrags (pk69g, A1182d P1-1)
+#
+# pk69g (A1182d P1-1): Fassungen des Beratungsvertrags.
+#
+# CTO-Vorgabe: ein unterschriebenes Dokument ist unveraenderlich.
+#
+# * Quelle eines Vertrags-PDF ist immer ein **Formularvertrag** (Zeile
+#   ``Beratungsvertrag`` ohne archivierte Bytes), nie eine Archivfassung: eine
+#   Archivfassung wird auf ihren ``source_document_id`` aufgeloest.
+# * Die **aktuelle Fassung** ist die juengste nicht geloeschte, nicht ersetzte
+#   Archivfassung des Mandats (Kopf der Kette ``supersedes_id``). Eine
+#   mehrdeutige Kette (mehrere Koepfe) ist eine Integritaetsverletzung
+#   (fail-closed), nie still eine Auswahl.
+# * Der **Vertragsinhalt** wird kanonisch gehasht (``contract_terms_hash``):
+#   Mandatstyp, Titel, Praeambel, Haftung, Sondervereinbarung, Ort, Datum und
+#   die Vorlage (Katalogversion, Pruefwert, Klauseln). Ein neuer Formularvertrag
+#   mit gleichem Inhalt ist kein neuer Vertrag. Das Beratungsvermoegen ist eine
+#   Angabe zum Zeitpunkt des Abschlusses, kein Vertragsinhalt.
+# * Eine Fassung gilt als **unterschrieben**, sobald es irgendeine Spur einer
+#   Unterschrift gibt (Berater oder Kunde, E-Signing, Vor-Ort-Nachweis, Regel
+#   ``core.client_signature_proof``). Dann liefert jeder Abruf mit gleichem
+#   Inhalt die Archivbytes (Pruefwert beim Lesen nachgerechnet). Ein geaenderter
+#   Inhalt ist ein neuer Vertrag, der nur auf ausdruecklichen Wunsch entsteht
+#   (kein GET entwertet still einen Nachweis).
+#
+# Reine Lese-Hilfen; das Archivieren selbst bleibt in
+# ``routers/pdf_reports.get_vertrag_pdf`` (Archivschreiber-Waechter H-297b).
+# ---------------------------------------------------------------------------
+
+CONTRACT_TERMS_KIND = "ares.contract_terms/1"
+CONTRACT_DOCUMENT_TYPE = "Beratungsvertrag"
+#: Statuswerte einer Archivfassung ohne jede Unterschrift.
+_UNSIGNED_STATUSES = frozenset({"Archiviert", "Entwurf"})
+
+
+class ContractChainError(Exception):
+    """Kette der Vertragsfassungen nicht eindeutig oder Archivbytes verletzt."""
+
+    def __init__(self, message: str, **extra: Any) -> None:
+        super().__init__(message)
+        self.extra = extra
+
+
+def _json(content_json: Any) -> dict:
+    try:
+        parsed = json.loads(content_json) if content_json else {}
+    except (TypeError, ValueError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def is_archived(doc: Any) -> bool:
+    return bool(getattr(doc, "pdf_base64", None))
+
+
+def archive_source_id(doc: Any) -> Optional[str]:
+    """Formularvertrag, aus dem eine Archivfassung entstand (oder None)."""
+    value = _json(getattr(doc, "content_json", None)).get("source_document_id")
+    return str(value) if value else None
+
+
+def stored_terms_hash(doc: Any) -> Optional[str]:
+    value = _json(getattr(doc, "content_json", None)).get("contract_terms_hash")
+    return str(value) if value else None
+
+
+def stored_mandate_type(doc: Any) -> Optional[str]:
+    """Mandatstyp, fuer den ein gespeicherter Vertrag erfasst wurde
+    (``core.customer_terms.stored_contract_mandate_type``)."""
+    return stored_contract_mandate_type(_json(getattr(doc, "content_json", None)), getattr(doc, "title", None))
+
+
+def contract_terms(data: Any, mandate_type: Any) -> dict:
+    """Kanonischer Vertragsinhalt (typisiert; None, "" und 0 bleiben verschieden)."""
+    return {
+        "kind": CONTRACT_TERMS_KIND,
+        "mandate_type": contract_mandate_type_key(mandate_type),
+        "document_type": data.document_type,
+        "document_title": data.document_title,
+        "praeambel": data.praeambel,
+        "haftungsklausel": data.haftungsklausel,
+        "sondervereinbarungen": data.sondervereinbarungen,
+        "ort_unterzeichnung": data.ort_unterzeichnung,
+        "vereinbarungs_datum": data.vereinbarungs_datum,
+        "contract_catalog_version": data.contract_catalog_version,
+        "contract_template_hash": data.contract_template_hash,
+        "contract_clauses": [[label, body] for label, body in (data.contract_clauses or ())],
+    }
+
+
+def contract_terms_hash(data: Any, mandate_type: Any) -> str:
+    payload = json.dumps(contract_terms(data, mandate_type), sort_keys=True, ensure_ascii=False,
+                         separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def archive_content_data(data: Any) -> Any:
+    """Fachdaten fuer den Archiv-Hash ohne die Herkunftskennung: derselbe
+    Inhalt aus einem anderen Formular (oder ueber die Archivkennung
+    abgerufen) ist dieselbe Fassung."""
+    return dataclasses.replace(data, source_document_id=None)
+
+
+def current_contract_archive(db: Session, mandate_id: str) -> Optional[ContractDocument]:
+    """Aktuelle Vertragsfassung (Kopf der Kette) oder None; mehrere Koepfe ->
+    ``ContractChainError`` (nie still die juengste)."""
+    archived = (
+        db.query(ContractDocument)
+        .filter(
+            ContractDocument.mandate_id == mandate_id,
+            ContractDocument.document_type == CONTRACT_DOCUMENT_TYPE,
+            ContractDocument.deleted_at.is_(None),
+            ContractDocument.pdf_base64.isnot(None),
+        )
+        .all()
+    )
+    if not archived:
+        return None
+    superseded = {
+        str(row[0]) for row in db.execute(text(
+            "SELECT supersedes_id FROM contract_documents WHERE mandate_id = :m AND deleted_at IS NULL"
+            " AND supersedes_id IS NOT NULL"), {"m": str(mandate_id)}).fetchall()
+    }
+    heads = [doc for doc in archived if str(doc.id) not in superseded]
+    if len(heads) != 1:
+        raise ContractChainError(
+            "Die Fassungen des Vertrags sind nicht eindeutig verkettet; das Vertrags-PDF wird nicht erstellt.",
+            heads=sorted(str(doc.id) for doc in heads),
+        )
+    return heads[0]
+
+
+def signature_state(db: Session, mandate_id: str, doc: Any) -> dict:
+    """Unterschriftsspuren einer Archivfassung. ``signed`` ist True bei JEDER
+    Spur (Berater oder Kunde, E-Signing oder Vor Ort); ``client_signed_at`` nur
+    mit dem vollen Kundennachweis (``core.client_signature_proof``)."""
+    def rows(sql: str, params: dict):
+        return db.execute(text(sql), params).mappings().all()
+
+    proof = client_signed_document(rows, str(mandate_id), str(doc.id), types=frozenset({CONTRACT_DOCUMENT_TYPE}))
+    onsite = db.execute(text(
+        "SELECT COUNT(*) FROM onsite_signature_evidence WHERE document_id = :d"), {"d": str(doc.id)}).scalar()
+    traces = bool(
+        int(getattr(doc, "signed_by_advisor", 0) or 0) or int(getattr(doc, "signed_by_client", 0) or 0)
+        or getattr(doc, "signature_advisor_signed_at", None) or getattr(doc, "signature_client_signed_at", None)
+        or getattr(doc, "signed_at", None)
+        or str(getattr(doc, "status", "") or "") not in _UNSIGNED_STATUSES
+        or int(onsite or 0)
+    )
+    return {
+        "signed": bool(traces or proof),
+        "advisor_signed": bool(int(getattr(doc, "signed_by_advisor", 0) or 0)),
+        "client_signed_at": (proof or {}).get("client_signed_at"),
+    }
+
+
+def verified_archive_bytes(doc: Any) -> bytes:
+    """Archivbytes mit beim Lesen nachgerechnetem Pruefwert; sonst
+    ``ContractChainError`` (fail-closed, nie frisch gerendert)."""
+    checksum = archived_bytes_sha256(getattr(doc, "pdf_base64", None))
+    if not checksum or checksum != getattr(doc, "checksum_sha256", None):
+        raise ContractChainError(
+            "Die archivierte Vertragsfassung ist beschädigt (Prüfwert stimmt nicht); sie wird nicht ausgeliefert.",
+            document_id=str(getattr(doc, "id", "")),
+        )
+    return base64.b64decode(doc.pdf_base64)

@@ -3480,3 +3480,155 @@ BRIDGE_STRATEGY_BASE_LABEL = "davon Anlagestrategie (Strategiebasis)"
 BRIDGE_RESERVE_LABEL = "davon Liquiditätsreserve (ausserhalb der Anlagestrategie)"
 #: Spaltenkopf der Zielbetraege je Anlageklasse (Basis: Strategiebasis).
 TARGET_AMOUNT_STRATEGY_BASE_COLUMN = "Zielbetrag (Strategiebasis)"
+
+
+# ---------------------------------------------------------------------------
+# pk69g (A1182d P1-1): ein unterschriebener Vertrag ist unveraenderlich. Ein
+# Abruf liefert seine Archivbytes; ein geaenderter Vertragsinhalt ist ein neuer
+# Vertrag, der neu unterschrieben werden muss (Hinweis an den Berater).
+# ---------------------------------------------------------------------------
+CONTRACT_SIGNED_CONTENT_CHANGED_TEXT = (
+    "Vertragsinhalt geändert – neue Unterzeichnung nötig. Die unterschriebene "
+    "Fassung bleibt unverändert im Archiv und sichtbar. Eine neue Fassung "
+    "ersetzt sie erst, wenn Sie «Neue Fassung erstellen» wählen; diese muss "
+    "neu unterschrieben werden."
+)
+CONTRACT_NEW_VERSION_TEXT = (
+    "Neue Vertragsfassung erstellt – neue Unterzeichnung nötig. Die frühere, "
+    "unterschriebene Fassung bleibt im Archiv sichtbar."
+)
+CONTRACT_MANDATE_TYPE_MISMATCH_TEXT = (
+    "Der gespeicherte Vertrag gehört zu einem anderen Mandatstyp ({stored}) als "
+    "das Mandat ({current}); er ist ein Entwurf, bis der Vertrag für den "
+    "aktuellen Mandatstyp neu erfasst ist."
+)
+
+# pk69g (A1182d P3-2): Kontextzeilen des Vertrags je Mandatstyp. Die
+# Vermoegensverwaltung ist keine Beratung (kein «Beratungsdatum/-ort»).
+_CONTRACT_CONTEXT_LABELS = {
+    CONTRACT_MANDATE_DISCRETIONARY: ("Vertragsdatum", "Ort der Unterzeichnung", "Hinweis & Haftung"),
+}
+_CONTRACT_CONTEXT_LABELS_OTHER = ("Beratungsdatum", "Beratungsort", "Beratungshinweis & Haftung")
+
+
+def contract_context_labels(mandate_type) -> tuple[str, str, str]:
+    """(Datum, Ort, Haftungsabschnitt) des Vertrags je Mandatstyp."""
+    return _CONTRACT_CONTEXT_LABELS.get(_contract_mandate_key(mandate_type), _CONTRACT_CONTEXT_LABELS_OTHER)
+
+
+def contract_mandate_type_key(mandate_type) -> str:
+    """Kanonischer Mandatstyp eines Vertrags ('' = kein abgebildeter Typ)."""
+    return _contract_mandate_key(mandate_type)
+
+
+# ---------------------------------------------------------------------------
+# pk69g (A1182d P2-1): Bestaetigungen im Beratungsentscheid je Mandatstyp.
+# In der Vermoegensverwaltung trifft der Vermoegensverwalter den Entscheid
+# (Verwaltungsentscheid); er bestaetigt keine «Empfehlung».
+# ---------------------------------------------------------------------------
+_DECISION_TEXTS_ADVISORY = {
+    "cover_summary": "Zusammenfassung der Beratung und finale Empfehlung",
+    "content_page_title": "Beratungsinhalt und Empfehlung",
+    "final_section_title": "Finale Empfehlung",
+    "final_missing": "Für dieses Mandat liegt keine finalisierte Empfehlung vor.",
+    "cover_confirmation": "Bestätigung durch Kunde und Berater",
+    "client_confirm": (
+        "Ich bestätige, dass mir Risikoprofil, Zielallokation, "
+        "Bandbreiten, Kosten, Risiken und die finale Empfehlung erklärt "
+        "wurden. Eine dokumentierte manuelle Anpassung des Risikoprofils "
+        "habe ich ausdrücklich besprochen und bestätigt."
+    ),
+    "advisor_checked_risk_assessment": (
+        "Der Berater bestätigt, die Geeignetheit geprüft, die Empfehlung "
+        "begründet und die wesentlichen Risiken, Kosten sowie "
+        "Zielkonflikte dokumentiert zu haben."
+    ),
+    "advisor_checked_appropriateness": (
+        "Der Berater bestätigt, die Angemessenheit geprüft, die Empfehlung "
+        "begründet und die wesentlichen Risiken, Kosten sowie "
+        "Zielkonflikte dokumentiert zu haben."
+    ),
+    "advisor_without_check": (
+        "Der Berater bestätigt, die Empfehlung begründet und die wesentlichen "
+        "Risiken, Kosten sowie Zielkonflikte dokumentiert zu haben."
+    ),
+    "ack_checked_risk_assessment": (
+        "Die Geeignetheit der Empfehlung, wesentliche Risiken, Bandbreiten, "
+        "Kosten und mögliche Zielkonflikte wurden erläutert."
+    ),
+    "ack_checked_appropriateness": (
+        "Die Angemessenheit der Dienstleistung, wesentliche Risiken, Bandbreiten, "
+        "Kosten und mögliche Zielkonflikte wurden erläutert."
+    ),
+    "ack_without_check": (
+        "Wesentliche Risiken, Bandbreiten, Kosten und mögliche Zielkonflikte der "
+        "Empfehlung wurden erläutert."
+    ),
+}
+_DECISION_TEXTS_DISCRETIONARY = {
+    "cover_summary": "Zusammenfassung des Gesprächs und Verwaltungsentscheid",
+    "content_page_title": "Gesprächsinhalt und Verwaltungsentscheid",
+    "final_section_title": "Verwaltungsentscheid",
+    "final_missing": "Für dieses Mandat liegt kein finalisierter Verwaltungsentscheid vor.",
+    "cover_confirmation": "Bestätigung durch Kunde und Vermögensverwalter",
+    "client_confirm": (
+        "Ich bestätige, dass mir Risikoprofil, Zielallokation, "
+        "Bandbreiten, Kosten, Risiken und der Verwaltungsentscheid erklärt "
+        "wurden. Eine dokumentierte manuelle Anpassung des Risikoprofils "
+        "habe ich ausdrücklich besprochen und bestätigt."
+    ),
+    "advisor_checked_risk_assessment": (
+        "Der Vermögensverwalter bestätigt, die Geeignetheit geprüft, den "
+        "Verwaltungsentscheid begründet und die wesentlichen Risiken, Kosten "
+        "sowie Zielkonflikte dokumentiert zu haben."
+    ),
+    "advisor_checked_appropriateness": (
+        "Der Vermögensverwalter bestätigt, die Angemessenheit geprüft, den "
+        "Verwaltungsentscheid begründet und die wesentlichen Risiken, Kosten "
+        "sowie Zielkonflikte dokumentiert zu haben."
+    ),
+    "advisor_without_check": (
+        "Der Vermögensverwalter bestätigt, den Verwaltungsentscheid begründet "
+        "und die wesentlichen Risiken, Kosten sowie Zielkonflikte dokumentiert "
+        "zu haben."
+    ),
+    "ack_checked_risk_assessment": (
+        "Die Geeignetheit des Verwaltungsentscheids, wesentliche Risiken, "
+        "Bandbreiten, Kosten und mögliche Zielkonflikte wurden erläutert."
+    ),
+    "ack_checked_appropriateness": (
+        "Die Angemessenheit der Dienstleistung, wesentliche Risiken, Bandbreiten, "
+        "Kosten und mögliche Zielkonflikte wurden erläutert."
+    ),
+    "ack_without_check": (
+        "Wesentliche Risiken, Bandbreiten, Kosten und mögliche Zielkonflikte des "
+        "Verwaltungsentscheids wurden erläutert."
+    ),
+}
+
+
+def decision_signoff_texts(mandate_type) -> dict:
+    """Texte der Bestaetigungen im Beratungsentscheid je Mandatstyp."""
+    if _contract_mandate_key(mandate_type) == CONTRACT_MANDATE_DISCRETIONARY:
+        return dict(_DECISION_TEXTS_DISCRETIONARY)
+    return dict(_DECISION_TEXTS_ADVISORY)
+
+
+def stored_contract_mandate_type(content: object, title: object) -> str | None:
+    """pk69g (A1182d P2-2): Mandatstyp, fuer den ein gespeicherter Vertrag
+    erfasst wurde -- explizit (``mandate_type``), aus der Vorlagenbindung einer
+    Archivfassung (``contract_template.mandate_type``) oder aus dem Titel der
+    Vertragsmaske («… – <Mandatstyp>»). ``content`` ist das geparste
+    ``content_json`` (dict). None = nicht erkennbar."""
+    content = content if isinstance(content, dict) else {}
+    template = content.get("contract_template")
+    for value in (content.get("mandate_type"), template.get("mandate_type") if isinstance(template, dict) else None):
+        if value and contract_mandate_type_key(value):
+            return contract_mandate_type_key(value)
+    text_title = str(title or "")
+    for sep in ("–", "—", "-"):
+        if sep in text_title:
+            key = contract_mandate_type_key(text_title.rsplit(sep, 1)[1])
+            if key:
+                return key
+    return None
