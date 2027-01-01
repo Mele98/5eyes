@@ -3380,11 +3380,11 @@ def _compute_monte_carlo_paths_section(
     except ValueError as exc:
         # mcq2 (A10): typisierte Sperre des Kerns (MonteCarloRangeError,
         # reason_code MC_KERNEL_RANGE) mit Kundentext statt Rohmeldung.
-        range_code = getattr(exc, "reason_code", None)
+        range_blocked = getattr(exc, "reason_code", None) == "MC_KERNEL_RANGE"
         return (_data_pending_response(horizon_years, initial_wealth) | unavailable | {
             "projection_status": "blocked",
-            **({"reason_code": range_code} if range_code else {}),
-            "note": MC_RANGE_BLOCKED_TEXT if range_code else str(exc),
+            **({"reason_code": "MC_KERNEL_RANGE"} if range_blocked else {}),
+            "note": MC_RANGE_BLOCKED_TEXT if range_blocked else str(exc),
         }, None)
     if payload is None or not (payload.get("monte_carlo") or {}).get("target_p50_series_rappen"):
         return (_data_pending_response(horizon_years, initial_wealth) | unavailable | {
