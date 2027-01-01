@@ -24,6 +24,19 @@ Dokument belegt die Kundenunterschrift nur, wenn es
   ``version`` des Dokuments, ``identity_check_result = 'verified'`` und
   ``id_document_valid = 1``.
 
+pk69h (A1182e P2-3/P3-2), zwei weitere Bedingungen derselben Regel:
+* **eindeutige Kette:** das Dokument ist der EINZIGE Kopf seines Typs
+  (``chain_heads``: archivierte, nicht geloeschte Fassungen ohne nicht
+  geloeschten Nachfolger). Zwei Koepfe (gleichzeitiger Erstabruf, geloeschte
+  Mittelfassung) -> kein Nachweis dieses Typs, bis die Kette aufgeloest ist
+  (fail-closed; Beziehungen vor jedem Filtern, Lehre A1197).
+* **Mandatstyp:** mit ``mandate_type`` (kanonischer AKTUELLER Mandatstyp des
+  Mandats) zaehlt ein Dokument nur, wenn sein gespeicherter Typ
+  ``mandate_type_of(content, title)`` (``content`` = geparstes
+  ``content_json``) genau gleich ist. Nach einem Wechsel des Mandatstyps ist
+  ein Vertrag des alten Typs kein Nachweis mehr; ein leerer aktueller oder
+  nicht erkennbarer gespeicherter Typ zaehlt nie.
+
 Signaturen (stabil, fuer beide PRs):
 * ``client_signed_at(rows, mandate_id, types, *, doc_filter="", **params) -> str | None``
   frueheste belegte Kundenunterschrift (UTC-Zeitstempel wie gespeichert).
@@ -31,6 +44,8 @@ Signaturen (stabil, fuer beide PRs):
   (z. B. ``" AND cd.id = :doc"`` oder die Strategie-Bindung von pk69e), seine
   Parameter in ``params``. Ersetzt pk69e ``_client_signed_at(db, ...)`` 1:1
   (``rows`` statt ``db``).
+* ``chain_heads(rows, mandate_id, types) -> dict[str, list[str]]`` Koepfe je Typ.
+* Alle Leser nehmen zusaetzlich ``mandate_type=None, mandate_type_of=None``.
 * ``client_signatures(rows, mandate_id, types, *, doc_filter="", **params) -> list[dict]``
   alle belegten Unterschriften (``document_id``, ``signed_at``, ``signed_day``,
   ``channel`` = ``e_signing``/``onsite``, ``document_type``, ``title``,
@@ -46,10 +61,11 @@ Nachweisfunktionen werden in Tests nie weggepatcht (echte Zeilen).
 from __future__ import annotations
 
 import hashlib
-from typing import Any
+import json
+from typing import Any, Callable, Optional
 
-__all__ = ["CLIENT_SIGNATURES_SQL", "CURRENT_DOCUMENT_FILTER", "ONE_DOCUMENT_FILTER", "archived_bytes_sha256",
-           "client_signatures", "client_signed_at", "client_signed_document", "client_signed_documents",
+__all__ = ["CHAIN_HEADS_SQL", "CLIENT_SIGNATURES_SQL", "CURRENT_DOCUMENT_FILTER", "ONE_DOCUMENT_FILTER",
+           "archived_bytes_sha256", "chain_heads", "client_signatures", "client_signed_at", "client_signed_document", "client_signed_documents",
            "expand_in_types", "zurich_day"]
 
 # Ein Dokument ist aktuell, solange kein nicht geloeschtes Nachfolgedokument es ersetzt.
@@ -60,7 +76,7 @@ CURRENT_DOCUMENT_FILTER = (
 ONE_DOCUMENT_FILTER = " AND cd.id = :doc"
 CLIENT_SIGNATURES_SQL = (
     "SELECT t.channel, t.signed_at, cd.id AS document_id, cd.document_type, cd.title, cd.checksum_sha256,"
-    " cd.pdf_base64 FROM ("
+    " cd.pdf_base64, cd.content_json FROM ("
     " SELECT 'e_signing' AS channel, cd.id AS doc_id, cd.signature_client_signed_at AS signed_at"
     " FROM contract_documents cd"
     " WHERE cd.mandate_id = :mid AND cd.deleted_at IS NULL AND cd.document_type IN :types"
@@ -78,6 +94,12 @@ CLIENT_SIGNATURES_SQL = (
     ") t JOIN contract_documents cd ON cd.id = t.doc_id"
     " WHERE cd.pdf_base64 IS NOT NULL AND cd.checksum_sha256 IS NOT NULL"
     " ORDER BY t.signed_at, cd.id"
+)
+# Koepfe einer Kette: archivierte, nicht geloeschte Fassungen ohne nicht geloeschten Nachfolger.
+CHAIN_HEADS_SQL = (
+    "SELECT cd.id, cd.document_type FROM contract_documents cd WHERE cd.mandate_id = :mid"
+    " AND cd.deleted_at IS NULL AND cd.pdf_base64 IS NOT NULL AND cd.document_type IN :types{current}"
+    " ORDER BY cd.document_type, cd.id"
 )
 DOCUMENT_IDS_SQL = (
     "SELECT cd.id FROM contract_documents cd WHERE cd.mandate_id = :mid AND cd.deleted_at IS NULL"
@@ -249,19 +271,58 @@ def zurich_day(timestamp: Any) -> str | None:
     return f"{local[0]:04d}-{local[1]:02d}-{local[2]:02d}"
 
 
+def chain_heads(rows: Any, mandate_id: Any, types: Any) -> dict[str, list[str]]:
+    """Koepfe der Fassungskette je Dokumenttyp (Regel oben); genau einer ist eindeutig."""
+    if not mandate_id:
+        return {}
+    sql, type_params = expand_in_types(CHAIN_HEADS_SQL.format(current=CURRENT_DOCUMENT_FILTER), types)
+    heads: dict[str, list[str]] = {}
+    for row in rows(sql, {"mid": str(mandate_id), **type_params}) or ():
+        heads.setdefault(str(row["document_type"]), []).append(str(row["id"]))
+    return heads
+
+
+def _content(value: Any) -> dict[str, Any]:
+    try:
+        parsed = json.loads(value) if value else {}
+    except (TypeError, ValueError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _type_bound(row: Any, mandate_type: Optional[str],
+                mandate_type_of: Optional[Callable[[dict, Any], Optional[str]]]) -> bool:
+    if mandate_type is None:
+        return True
+    if mandate_type_of is None:
+        raise ValueError("mandate_type ohne mandate_type_of")
+    return bool(mandate_type) and mandate_type_of(_content(row["content_json"]), row["title"]) == mandate_type
+
+
 def client_signatures(rows: Any, mandate_id: Any, types: Any, *, doc_filter: str = "",
+                      mandate_type: Optional[str] = None,
+                      mandate_type_of: Optional[Callable[[dict, Any], Optional[str]]] = None,
                       **params: Any) -> list[dict[str, Any]]:
     """Alle belegten Kundenunterschriften (Regel oben), frueheste zuerst; die
-    Bytes jedes Dokuments werden neu geprueft."""
+    Bytes jedes Dokuments werden neu geprueft, die Kette und (mit
+    ``mandate_type``) der Mandatstyp ebenso."""
     if not mandate_id:
         return []
     sql, type_params = expand_in_types(
         CLIENT_SIGNATURES_SQL.format(current=CURRENT_DOCUMENT_FILTER, doc_filter=doc_filter), types)
+    found = rows(sql, {"mid": str(mandate_id), **type_params, **params}) or ()
+    if not found:
+        return []
+    heads = chain_heads(rows, mandate_id, types)
     out = []
-    for row in rows(sql, {"mid": str(mandate_id), **type_params, **params}) or ():
+    for row in found:
         checksum = row["checksum_sha256"]
         day = zurich_day(row["signed_at"])
         if not checksum or day is None or archived_bytes_sha256(row["pdf_base64"]) != checksum:
+            continue
+        if heads.get(str(row["document_type"])) != [str(row["document_id"])]:
+            continue  # mehrdeutige Kette (oder kein Kopf): kein Nachweis
+        if not _type_bound(row, mandate_type, mandate_type_of):
             continue
         out.append({"document_id": str(row["document_id"]), "signed_at": str(row["signed_at"]), "signed_day": day,
                     "channel": str(row["channel"]), "document_type": str(row["document_type"]),
@@ -269,19 +330,26 @@ def client_signatures(rows: Any, mandate_id: Any, types: Any, *, doc_filter: str
     return out
 
 
-def client_signed_at(rows: Any, mandate_id: Any, types: Any, *, doc_filter: str = "", **params: Any) -> str | None:
+def client_signed_at(rows: Any, mandate_id: Any, types: Any, *, doc_filter: str = "",
+                     mandate_type: Optional[str] = None,
+                     mandate_type_of: Optional[Callable[[dict, Any], Optional[str]]] = None,
+                     **params: Any) -> str | None:
     """Frueheste belegte Kundenunterschrift (UTC-Zeitstempel), sonst None."""
-    found = client_signatures(rows, mandate_id, types, doc_filter=doc_filter, **params)
+    found = client_signatures(rows, mandate_id, types, doc_filter=doc_filter, mandate_type=mandate_type,
+                              mandate_type_of=mandate_type_of, **params)
     return found[0]["signed_at"] if found else None
 
 
-def client_signed_document(rows: Any, mandate_id: Any, document_id: Any, *,
-                           types: Any) -> dict[str, Any] | None:
+def client_signed_document(rows: Any, mandate_id: Any, document_id: Any, *, types: Any,
+                           mandate_type: Optional[str] = None,
+                           mandate_type_of: Optional[Callable[[dict, Any], Optional[str]]] = None,
+                           ) -> dict[str, Any] | None:
     """Das Dokument ``document_id`` dieses Mandats mit belegter Kundenunterschrift
     (``client_signed_at``, ``client_signed_day`` Europe/Zurich), sonst None."""
     if not mandate_id or not document_id:
         return None
-    found = client_signatures(rows, mandate_id, types, doc_filter=ONE_DOCUMENT_FILTER, doc=str(document_id))
+    found = client_signatures(rows, mandate_id, types, doc_filter=ONE_DOCUMENT_FILTER, doc=str(document_id),
+                              mandate_type=mandate_type, mandate_type_of=mandate_type_of)
     if not found:
         return None
     first = found[0]
@@ -290,7 +358,9 @@ def client_signed_document(rows: Any, mandate_id: Any, document_id: Any, *,
             "client_signed_day": first["signed_day"], "channel": first["channel"]}
 
 
-def client_signed_documents(rows: Any, mandate_id: Any, *, types: Any) -> list[dict[str, Any]]:
+def client_signed_documents(rows: Any, mandate_id: Any, *, types: Any, mandate_type: Optional[str] = None,
+                            mandate_type_of: Optional[Callable[[dict, Any], Optional[str]]] = None,
+                            ) -> list[dict[str, Any]]:
     """Alle aktuellen Dokumente dieses Mandats mit belegter Kundenunterschrift
     (Auswahl in einer Maske), juengste zuerst."""
     if not mandate_id:
@@ -298,7 +368,8 @@ def client_signed_documents(rows: Any, mandate_id: Any, *, types: Any) -> list[d
     sql, type_params = expand_in_types(DOCUMENT_IDS_SQL.format(current=CURRENT_DOCUMENT_FILTER), types)
     out = []
     for row in rows(sql, {"mid": str(mandate_id), **type_params}) or ():
-        doc = client_signed_document(rows, mandate_id, row["id"], types=types)
+        doc = client_signed_document(rows, mandate_id, row["id"], types=types, mandate_type=mandate_type,
+                                     mandate_type_of=mandate_type_of)
         if doc is not None:
             out.append(doc)
     return out
