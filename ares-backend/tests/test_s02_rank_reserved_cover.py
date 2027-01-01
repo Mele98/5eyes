@@ -721,3 +721,56 @@ def test_solver_entry_point_never_writes_into_the_scope_paths():
     assert np.array_equal(le, before)
     assert set(charges) == {1, 2}
     assert charges[1][0] == 30.0 and charges[2][0] == 40.0
+
+
+def test_zielperf_simple_kernel_and_column_windows_are_bit_identical():
+    """zielperf (Laufzeit, Sentinel): der vektorisierte Fall ohne unbezahlten
+    hoeheren Rang und ohne Reservierung (``_simple_paid_path_charges``), die
+    Spaltenfenster (``_ColumnWindow``) und das Marktfaktor-Fenster des
+    Solvers (``growth_window``) aendern KEIN Bit gegenueber
+    ``rank_group_charges`` auf denselben Vektoren -- mit und ohne
+    Marktfaktor, mit Luecken zwischen den Faelligkeiten, mit Nullen und
+    negativen Nullen im Pfad."""
+    np = pytest.importorskip("numpy")
+    from types import SimpleNamespace
+
+    from services.optimizer.priority_scope import (
+        _ColumnWindow, _simple_paid_path_charges, rank_charges_on_paths,
+    )
+
+    rng = random.Random(20270102)
+    nprng = np.random.default_rng(20270102)
+    compared = 0
+    for case in range(60):
+        horizon = rng.randint(3, 14)
+        n_paths = rng.randint(1, 40)
+        due_cols = sorted(rng.sample(range(1, horizon + 1), rng.randint(1, min(6, horizon))))
+        group = {c: float(rng.choice((50_000, 80_000, 125_000.5))) for c in due_cols}
+        le = nprng.normal(20_000, 90_000, size=(horizon + 1, n_paths)).round(2)
+        le[nprng.random(le.shape) < 0.1] = 0.0
+        le[nprng.random(le.shape) < 0.05] = -0.0
+        growth = None if case % 3 == 0 else nprng.uniform(0.6, 1.4, size=(horizon + 1, n_paths))
+        expected = rank_group_charges(le, group, {}, {}, growth=growth,
+                                      maximum=np.maximum, minimum=np.minimum, where=np.where)
+        lo = min(group) - 1
+        window = _ColumnWindow(np.ascontiguousarray(le[lo:]), lo)
+        grown = None if growth is None else _ColumnWindow(np.ascontiguousarray(growth[lo + 1:]), lo + 1)
+        for got in (_simple_paid_path_charges(le, group, growth), _simple_paid_path_charges(window, group, grown)):
+            assert list(got) == list(expected)
+            for c in expected:
+                assert np.asarray(got[c]).tobytes() == np.asarray(expected[c]).tobytes(), (case, c)
+                compared += 1
+        # Solver-Eingang: Marktfaktor nur im Fenster der aktiven Pfade.
+        liabilities = [SimpleNamespace(target_kind="outflow_stream", rank=1,
+                                       liability_path_rappen=tuple(int(group.get(t + 1, 0)) for t in range(horizon)))]
+        paths = np.ascontiguousarray(le.T)
+        full = np.ones((horizon + 1, n_paths)) if growth is None else growth
+        by_full = rank_charges_on_paths(paths, 1, liabilities, growth_for_paths=lambda active: full[:, active])
+        by_window = rank_charges_on_paths(
+            paths, 1, liabilities,
+            growth_window=lambda active, cols: full[:, active] if cols is None else full[cols[0] + 1:cols[1] + 1][:, active],
+        )
+        assert list(by_full) == list(by_window)
+        for c in by_full:
+            assert by_full[c].tobytes() == by_window[c].tobytes(), (case, c)
+    assert compared > 200

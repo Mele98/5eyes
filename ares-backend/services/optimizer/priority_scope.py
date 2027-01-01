@@ -130,6 +130,24 @@ def _rank_struct(liabilities, rank: int) -> dict:
     return hit
 
 
+def _due_columns(liabilities, rank: int, charges: dict):
+    """Faelligkeitsspalten der Ranggruppe (Reihenfolge von ``charges``): ein
+    ``slice``, wenn sie lueckenlos aufsteigen, sonst ein Index-Array; je Batch,
+    Rang und Spaltenfolge einmal (Laufzeit)."""
+    memo = _batch_memo(liabilities)
+    key = ("due_columns", rank, tuple(charges))
+    hit = memo.get(key)
+    if hit is None:
+        cols = [int(c) for c in charges]
+        if cols == list(range(cols[0], cols[0] + len(cols))):
+            hit = slice(cols[0], cols[0] + len(cols))
+        else:
+            hit = np.asarray(cols, dtype=np.intp)
+            hit.setflags(write=False)
+        memo[key] = hit
+    return hit
+
+
 class PriorityScopeUnavailableError(ValueError):
     """Ein Prioritaets-Scope weicht vom gemeinsamen Pfad ab, aber es fehlt
     der Replay-Kontext, um ihn direkt zu simulieren."""
@@ -245,10 +263,85 @@ class _IndexedCache(dict):
         return len(set(self._source) | set(dict.keys(self)))
 
 
+class _ColumnWindow:
+    """Spalten ``offset ..`` einer Spaltenmatrix, indiziert mit der
+    Spaltennummer (``window[c] = rows[c - offset]``) -- fuer
+    ``rank_group_charges``, das nur einzelne Spalten liest (Laufzeit)."""
+
+    __slots__ = ("_rows", "_offset")
+
+    def __init__(self, rows: np.ndarray, offset: int):
+        self._rows = rows
+        self._offset = int(offset)
+
+    def __getitem__(self, column: int):
+        index = int(column) - self._offset
+        if index < 0:
+            raise IndexError(column)
+        return self._rows[index]
+
+
+def _column_rows(matrix, start: int, stop: int):
+    """Spalten ``start .. stop - 1`` einer Spaltenmatrix als 2-D-Block."""
+    if isinstance(matrix, _ColumnWindow):
+        return matrix._rows[start - matrix._offset:stop - matrix._offset]
+    return np.asarray(matrix)[start:stop]
+
+
+def _simple_paid_path_charges(le, group_due_by_column, growth) -> dict:
+    """``rank_group_charges`` fuer den Fall ohne unbezahlten hoeheren Rang und
+    ohne reservierte Faelligkeit (Bar-Pfad = Schuld-Pfad, Mindestbestand
+    offen), vektorisiert ueber die Pfade (Laufzeit, zielperf): dieselben
+    Gleitkomma-Operationen in derselben Reihenfolge je Pfad und Spalte; nur
+    ``step(le[c - 1])`` ist fuer alle Spalten in einem Schritt gerechnet
+    (elementweise dieselbe Operation). Bit-gleich zu ``rank_group_charges``
+    (Test ``test_s02_rank_reserved_cover``)."""
+    group = {int(c): v for c, v in group_due_by_column.items() if v > 0}
+    if not group:
+        return {}
+    first, last_own = min(group), max(group)
+    if first < 1:
+        raise ValueError("Faelligkeit in Spalte 0 (vor dem ersten Jahr) ist nicht definiert")
+    # step(le[c - 1]) fuer c = first + 1 .. last_own (wie priority_cover._step).
+    bases = _column_rows(le, first, last_own)
+    if growth is None:
+        factors = None
+        grown_bases = bases
+    else:
+        factors = _column_rows(growth, first + 1, last_own + 1)
+        grown_bases = np.where(bases > 0, bases * factors, bases)
+    # le[c] + Faelligkeit fuer alle Spalten in einem Schritt (dieselbe Addition).
+    columns = range(first, last_own + 1)
+    dense = len(group) == len(columns)
+    if dense:
+        owed = _column_rows(le, first, last_own + 1) + np.array(
+            [group[c] for c in columns], dtype=np.float64,
+        )[:, None] if all(isinstance(group[c], float) for c in columns) else None
+    else:
+        owed = None
+    charges: dict = {}
+    debt_spare = 0
+    for step, c in enumerate(columns):
+        if step:  # ab der ersten eigenen Faelligkeit (= first) offen
+            value = bases[step - 1] + debt_spare
+            if factors is not None:
+                # = where(value > 0, value * factor, value), ohne Zwischen-Array
+                np.multiply(value, factors[step - 1], out=value, where=value > 0)
+            debt_spare = value - grown_bases[step - 1]
+        due = group.get(c)
+        if due is None:
+            continue
+        free = (le[c] + due if owed is None else owed[step]) + debt_spare
+        paid = np.minimum(due, np.maximum(0, free))
+        charges[c] = due - paid
+        debt_spare = debt_spare + charges[c]
+    return charges
+
+
 def rank_charges_on_paths(
     le_paths, rank: int, liabilities: Sequence[GoalLiability], *, growth=None, higher_unpaid=None,
     due_by_column: tuple[dict, dict] | None = None, compact: dict | None = None,
-    growth_for_paths=None,
+    growth_for_paths=None, growth_window=None,
 ) -> dict:
     """S-02: ``core.priority_cover.rank_group_charges`` (Bezahlt-Pfad)
     vektorisiert ueber die Pfade. ``le_paths`` (Pfad x Spalte) = Scope-Pfad
@@ -261,7 +354,10 @@ def rank_charges_on_paths(
     aktive Pfade, Zeilen in der Reihenfolge der Rueckgabe); ausserhalb von
     ``active`` ist jede Anlastung 0 und der Scope-Pfad an den eigenen
     Faelligkeiten >= 0. ``growth_for_paths`` (optional, Laufzeit): Funktion der
-    aktiven Pfade, die nur deren Marktfaktor liefert (statt ``growth``)."""
+    aktiven Pfade, die nur deren Marktfaktor liefert (statt ``growth``).
+    ``growth_window`` (optional, Laufzeit, Vorrang): Funktion
+    ``(aktive Pfade, (lo, hi))``, die nur die Wertspalten ``lo + 1 .. hi``
+    liefert (Zeile ``i`` = Spalte ``lo + 1 + i``)."""
     le = np.asarray(le_paths)  # Laufzeit: Gleitkomma erst fuer die aktiven Pfade
     group, higher = due_by_column if due_by_column is not None else rank_due_by_column(rank, liabilities)
     n_cols = int(le.shape[1]) if le.ndim == 2 else 0
@@ -282,7 +378,12 @@ def rank_charges_on_paths(
     window = le[:, first:last + 1]
     # Laufzeit (exakt): bei Ganzzahlen ist das ODER der Bits genau dann negativ,
     # wenn ein Wert negativ ist (Vorzeichenbit).
-    short = (np.bitwise_or.reduce(window, axis=1) < 0) if window.dtype.kind == "i" else (window < 0).any(axis=1)
+    negative = None
+    if window.dtype.kind == "i":
+        short = np.bitwise_or.reduce(window, axis=1) < 0
+    else:
+        negative = window < 0
+        short = negative.any(axis=1)
     for vector in unpaid.values():
         short |= vector > 0.0
     active = np.flatnonzero(short)
@@ -291,34 +392,60 @@ def rank_charges_on_paths(
         compact["charges"] = None
     if active.size == 0:
         return out
-    if growth_for_paths is not None:
-        picked = growth_for_paths(active)
-        grown = None if picked is None else np.asarray(picked, dtype=np.float64)
-    else:
-        if callable(growth):
-            growth = growth()
-        grown = None if growth is None else np.asarray(growth, dtype=np.float64)[:, active]
     # Ein auf den aktiven Pfaden ueberall bezahlter hoeherer Rang ist dasselbe wie
     # eine fehlende Spalte (unbezahlt 0) -- exakt, spart die Bar-Pfad-Rechnung.
     unpaid_active = {c: v[active] for c, v in unpaid.items()}
     unpaid_active = {c: v for c, v in unpaid_active.items() if v.any()}
     evaluated = group
-    if not unpaid_active and not any(c > first for c in higher):
+    simple = not unpaid_active and not any(c > first for c in higher)
+    if simple:
         # Laufzeit (exakt, ohne Reservierung und ohne offenen hoeheren Rang):
         # bis zur ersten Faelligkeit, an der ein aktiver Pfad negativ ist, wird
         # jede Rate ganz bezahlt und beide Abweichungen bleiben 0 -- die
         # Rechnung beginnt dort (die frueheren Anlastungen sind 0).
-        negative = window[active] < 0
+        # Laufzeit (exakt): ein nicht aktiver Pfad ist im Fenster nirgends
+        # negativ -- die erste Spalte mit einem negativen aktiven Pfad ist die
+        # erste Spalte mit einem negativen Pfad ueberhaupt.
+        negative = window[active] < 0 if negative is None else negative
         start = first + int(np.argmax(negative.any(axis=0)))
         evaluated = {c: v for c, v in group.items() if c >= start}
-    charges = rank_group_charges(
-        np.asarray(le[active].T, dtype=np.float64), evaluated, higher, unpaid_active,
-        growth=grown, maximum=np.maximum, minimum=np.minimum, where=np.where,
-    )
-    for column, value in charges.items():
-        out[column][active] = value
+    # Laufzeit (dieselben Werte): ``rank_group_charges`` liest ``le`` nur in den
+    # Spalten ``lo .. last`` und den Marktfaktor nur in ``lo + 1 .. last``
+    # (``lo`` = Spalte vor der ersten eigenen Faelligkeit bzw. dem ersten
+    # unbezahlten Betrag eines hoeheren Rangs) -- nur dieses Fenster der
+    # aktiven Pfade wird kopiert (elementweise dieselben Gleitkommawerte).
+    lo = min([min(evaluated, default=first)] + list(unpaid_active)) - 1
+    if lo >= 0:
+        scope = _ColumnWindow(np.ascontiguousarray(le[active, lo:last + 1].T, dtype=np.float64), lo)
+    else:  # Faelligkeit in Spalte 0: rank_group_charges weist sie ab (ValueError)
+        scope = np.asarray(le[active].T, dtype=np.float64)
+    if growth_window is not None and lo >= 0:
+        picked = growth_window(active, (lo, last))
+        grown = None if picked is None else _ColumnWindow(np.asarray(picked, dtype=np.float64), lo + 1)
+    elif growth_for_paths is not None or growth_window is not None:
+        picked = growth_for_paths(active) if growth_for_paths is not None else growth_window(active, None)
+        grown = None if picked is None else np.asarray(picked, dtype=np.float64)
+    else:
+        if callable(growth):
+            growth = growth()
+        grown = None if growth is None else np.asarray(growth, dtype=np.float64)[:, active]
+    if simple and lo >= 0:
+        charges = _simple_paid_path_charges(scope, evaluated, grown)
+    else:
+        charges = rank_group_charges(
+            scope, evaluated, higher, unpaid_active,
+            growth=grown, maximum=np.maximum, minimum=np.minimum, where=np.where,
+        )
+    # Laufzeit (dieselben Werte): Anlastungen der aktiven Pfade kompakt
+    # (Spalte x aktive Pfade) und in einem Schritt in den Block.
+    dense = np.zeros((len(group), active.size), dtype=np.float64)
+    for row, column in enumerate(group):
+        value = charges.get(column)
+        if value is not None:
+            dense[row] = value
+    block[:, active] = dense
     if compact is not None:
-        compact["charges"] = block[:, active]
+        compact["charges"] = dense
     return out
 
 
@@ -783,13 +910,19 @@ class PriorityScopeWealth:
         struct = _rank_struct(self.liabilities, rank)
         higher_unpaid: dict = {}
         for representative in struct["higher_representatives"]:
-            for column, value in self.rank_charges(representative).items():
+            charges = self.rank_charges(representative)
+            done = self._reserved.get(("compact", _rank(representative)))
+            if done is not None and done.get("active") is not None and done["active"].size == 0:
+                # Laufzeit (exakt): ohne aktiven Pfad ist der hoehere Rang
+                # ueberall bezahlt (unbezahlt 0 = fehlende Spalte).
+                continue
+            for column, value in charges.items():
                 higher_unpaid[column] = higher_unpaid[column] + value if column in higher_unpaid else value
         due = struct["due"]
         compact: dict = {}
         charges = rank_charges_on_paths(
-            self.funding_paths(goal), rank, self.liabilities, growth_for_paths=self._growth_columns,
-            higher_unpaid=higher_unpaid, due_by_column=(dict(due[0]), dict(due[1])), compact=compact,
+            self.funding_paths(goal), rank, self.liabilities, growth_window=self._growth_columns,
+            higher_unpaid=higher_unpaid, due_by_column=due, compact=compact,
         )
         self._reserved[("charges", rank)] = charges
         self._reserved[("compact", rank)] = compact
@@ -816,16 +949,23 @@ class PriorityScopeWealth:
         self._reserved[key] = hit
         return hit
 
-    def _growth_columns(self, active=None) -> np.ndarray | None:
+    def _growth_columns(self, active=None, window: tuple[int, int] | None = None) -> np.ndarray | None:
         """Marktfaktor je Wertspalte und Pfad (Spalte u: u-1 -> u), derselbe wie
-        im Replay (``simulate_many``); None ohne Replay-Kontext (0 %)."""
+        im Replay (``simulate_many``); None ohne Replay-Kontext (0 %).
+        ``window = (lo, hi)`` (mit ``active``, Laufzeit): nur die Spalten
+        ``lo + 1 .. hi`` (Zeile ``i`` = Spalte ``lo + 1 + i``)."""
         replay = self.replay
         if replay is None:
             return None
         hit = self._reserved.get(("growth",))
         if hit is not None:
+            if window is not None and active is not None:
+                return hit[window[0] + 1:window[1] + 1][:, active]
             return hit if active is None else hit[:, active]
         factors = replay.portfolio_factors
+        if factors is not None and active is not None and window is not None:
+            # Laufzeit (dieselben Werte): Faktorspalte u - 1 ist Wertspalte u.
+            return np.asarray(factors, dtype=np.float64)[active, window[0]:window[1]].T
         if factors is not None and active is not None:
             # Laufzeit (dieselben Werte): nur die Spalten der aktiven Pfade.
             picked = np.asarray(factors, dtype=np.float64)[active]
@@ -868,11 +1008,16 @@ class PriorityScopeWealth:
             # jede Anlastung 0 und der Pfad an den Faelligkeiten >= 0 (unveraendert).
             active = compact["active"]
             if active.size:
-                cols = np.fromiter(charges, dtype=np.intp, count=len(charges))
-                charge = compact["charges"]
-                current = np.maximum(np.asarray(base[np.ix_(active, cols)], dtype=np.float64), 0.0)
+                cols = _due_columns(self.liabilities, rank, charges)
+                charge = compact["charges"].T  # aktive Pfade x Spalte
                 out = np.array(base, dtype=np.float64, copy=True)
-                out[np.ix_(active, cols)] = np.where(charge.T > 0.0, -charge.T, current)
+                # Laufzeit (dieselben Werte): zusammenhaengende Faelligkeiten
+                # als Spaltenbereich, sonst ein Index-Gitter.
+                where = (active, cols) if isinstance(cols, slice) else np.ix_(active, cols)
+                current = out[where]
+                np.maximum(current, 0.0, out=current)
+                np.copyto(current, -charge, where=charge > 0.0)
+                out[where] = current
                 out.setflags(write=False)
         elif charges:
             # alle Faelligkeitsspalten in einem Schritt (Laufzeit; Werte wie je
