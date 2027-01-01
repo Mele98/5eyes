@@ -134,14 +134,22 @@ def test_signed_contract_is_never_rendered_again(w, monkeypatch):
 
 
 def test_advisor_signature_alone_freezes_the_contract(w):
-    """Auch die Berater-Unterschrift allein macht die Fassung unveraenderlich."""
+    """Auch die Berater-Unterschrift allein macht die Fassung unveraenderlich:
+    Nachdruck = Archivbytes (als unterschrieben gemeldet), eine Aenderung ist
+    ohne ausdruecklichen Wunsch kein neuer Vertrag."""
     form = _form(w)
     _response, archived = _first_archive(w, form)
     _advisor_sign(w, archived)
     before = _rows(w)
     for document_id in (None, form, archived):
-        assert _vertrag(w, document_id=document_id).body == _archive_bytes(w, archived)
-    assert _rows(w) == before
+        response = _vertrag(w, document_id=document_id)
+        assert response.body == _archive_bytes(w, archived)
+        assert response.headers["X-Ares-Contract-Signed"] == "true"
+    changed = _form(w, sonder="Geänderte Sonderklausel")
+    with pytest.raises(HTTPException) as exc:
+        _vertrag(w, document_id=changed)
+    assert exc.value.status_code == 409 and exc.value.detail["client_signed_at"] is None
+    assert set(before) <= set(_rows(w)) and len(_archived_rows(w)) == 1  # nur der neue Formularvertrag
 
 
 def test_contract_archive_carries_every_contract_text(w):
@@ -172,6 +180,11 @@ def test_changed_content_after_signature_is_a_new_contract_only_on_request(w):
     _response, signed = _first_archive(w, form)
     _client_esign(w, signed)
     changed = _form(w, sonder="Geänderte Sonderklausel")
+    # juengster Formularvertrag (spaeter erfasst): ohne Kennung zaehlt trotzdem
+    # die unterschriebene Fassung, nie still der neue Entwurf.
+    w["s"].execute(text("UPDATE contract_documents SET created_at = '2027-01-02T23:59:00.000Z' WHERE id = :d"),
+                   {"d": changed})
+    w["s"].commit()
     before = _rows(w)
     with pytest.raises(HTTPException) as exc:
         _vertrag(w, document_id=changed)
@@ -256,15 +269,21 @@ def test_ambiguous_chain_or_broken_archive_bytes_fail_closed(w):
     form = _form(w)
     _response, archived = _first_archive(w, form)
     _client_esign(w, archived)
+    original = w["s"].execute(text("SELECT pdf_base64 FROM contract_documents WHERE id = :d"),
+                              {"d": archived}).scalar()
     w["s"].execute(text("UPDATE contract_documents SET pdf_base64 = :b WHERE id = :d"),
                    {"b": base64.b64encode(b"%PDF-1.4 manipuliert").decode(), "d": archived})
     w["s"].commit()
     with pytest.raises(HTTPException) as exc:
         _vertrag(w)
     assert exc.value.detail["reason_code"] == "CONTRACT_ARCHIVE_INTEGRITY"
+    w["s"].execute(text("UPDATE contract_documents SET pdf_base64 = :b WHERE id = :d"), {"b": original, "d": archived})
+    w["s"].commit()
+    w["s"].expire_all()
+    assert _vertrag(w).body == _archive_bytes(w, archived)  # Bytes wieder heil: Nachdruck
     from tests.test_pk69f_a1182c import _archived
 
-    _archived(w, client=False, status="Archiviert")
+    _archived(w, client=False, status="Archiviert")  # zweiter Kopf der Kette
     with pytest.raises(HTTPException) as exc:
         _vertrag(w)
     assert exc.value.detail["reason_code"] == "CONTRACT_ARCHIVE_INTEGRITY"
@@ -559,3 +578,36 @@ def test_protocol_client_signature_reads_the_one_evidence_rule(w):
     source = inspect.getsource(review)
     assert source.count("_client_signed_at_of(db, mandate_id, linked_document)") == 3
     assert "linked_document.signed_by_client" not in source
+
+
+# ------------------------------------------------------------------ Geschwister (P1-1 Punkt 6)
+def _doc_rows(w, doc_type):
+    return w["s"].execute(text(
+        "SELECT id, version, supersedes_id FROM contract_documents WHERE mandate_id = :m AND document_type = :t"
+        " AND deleted_at IS NULL AND pdf_base64 IS NOT NULL ORDER BY version, created_at"),
+        {"m": w["m"].id, "t": doc_type}).fetchall()
+
+
+def test_signed_strategy_and_client_information_survive_reprints(w):
+    """Geschwister: eine unterschriebene Anlagestrategie und die Kundeninformation
+    werden durch Nachdrucke nie ersetzt (gleicher Inhalts-Hash -> dieselbe Zeile,
+    echte Archivschreiber, echte Zeilen)."""
+    from routers.pdf_reports import get_kundeninformation_pdf
+    from services.document_archive import archive_generated_pdf
+    from tests.test_h306_dc_rechnung import _request
+
+    def _strategy_print():
+        return archive_generated_pdf(
+            w["s"], mandate_id=w["m"].id, document_type="Anlagestrategie", title="Anlagestrategie",
+            pdf_bytes=b"%PDF-1.4 strategie pk69g", content_hash="c" * 64, current_user=w["adv"])
+
+    first = _strategy_print()
+    _client_esign(w, first.id)
+    strategy = _doc_rows(w, "Anlagestrategie")
+    get_kundeninformation_pdf(w["m"].id, _request(), db=w["s"], current_user=w["adv"])
+    info = _doc_rows(w, "Kundeninformation")
+    for _ in range(3):
+        assert _strategy_print().id == first.id
+        get_kundeninformation_pdf(w["m"].id, _request(), db=w["s"], current_user=w["adv"])
+    assert _doc_rows(w, "Anlagestrategie") == strategy and len(strategy) == 1
+    assert _doc_rows(w, "Kundeninformation") == info and len(info) == 1, info

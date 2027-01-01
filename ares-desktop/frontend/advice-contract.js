@@ -201,9 +201,9 @@ async function saveContractDocumentDraft(){
     try {
       var doc = await API.post('/mandates/' + encodeURIComponent(state.mandateId) + '/documents', {
         document_type: DOC_TYPE,
-        title: tpl.contract_title + ' – ' + tpl.mandate_type,
+        title: tpl.contract_title,
         content_json: JSON.stringify({
-          ort_unterzeichnung: place, vereinbarungs_datum: val('ac-date') || today(),
+          mandate_type: tpl.mandate_type, ort_unterzeichnung: place, vereinbarungs_datum: val('ac-date') || today(),
           sondervereinbarungen: special || null
         })
       });

@@ -9417,8 +9417,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/ares-main-09.js",
-      "sha256": "ad78f93a8f62dc86eaa5bfc3db767ecb9ee62eba17d1ae41251cb7c0f1d3f476",
-      "size_bytes": 284710
+      "sha256": "bcff41189aac1ae088d54df33ee5977d078ddb2a9b1e3052e296d7d356c3d960",
+      "size_bytes": 284790
     },
     {
       "kind": "js",
@@ -9465,8 +9465,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/advice-contract.js",
-      "sha256": "d0ff00ef1bc0b9db8e7c2d34bed05291f50237cae52ac77c215b9d4250f59eb4",
-      "size_bytes": 18904
+      "sha256": "486311c639281ee127411ffff620cf9e97fc20cc7f480748ed99df0e647ad734",
+      "size_bytes": 18896
     },
     {
       "kind": "js",
@@ -16951,7 +16951,7 @@
     },
     {
       "declaration": "function",
-      "line": 4685,
+      "line": 4684,
       "name": "bindHonestUiActions",
       "source": "ares-main-09.js"
     },
@@ -17209,7 +17209,7 @@
     },
     {
       "declaration": "function",
-      "line": 4529,
+      "line": 4528,
       "name": "currentRecommendationRunId",
       "source": "ares-main-09.js"
     },
@@ -17221,7 +17221,7 @@
     },
     {
       "declaration": "function",
-      "line": 4663,
+      "line": 4662,
       "name": "deletePortfolioHolding",
       "source": "ares-main-09.js"
     },
@@ -17245,7 +17245,7 @@
     },
     {
       "declaration": "function",
-      "line": 4800,
+      "line": 4799,
       "name": "downloadEventCalendarFile",
       "source": "ares-main-09.js"
     },
@@ -17317,7 +17317,7 @@
     },
     {
       "declaration": "function",
-      "line": 4535,
+      "line": 4534,
       "name": "findRecommendationPosition",
       "source": "ares-main-09.js"
     },
@@ -17677,13 +17677,13 @@
     },
     {
       "declaration": "function",
-      "line": 4599,
+      "line": 4598,
       "name": "openPortfolioHoldingModal",
       "source": "ares-main-09.js"
     },
     {
       "declaration": "function",
-      "line": 4500,
+      "line": 4499,
       "name": "openPortfolioPositionHelper",
       "source": "ares-main-09.js"
     },
@@ -17719,7 +17719,7 @@
     },
     {
       "declaration": "function",
-      "line": 4523,
+      "line": 4522,
       "name": "portfolioRecommendationPositions",
       "source": "ares-main-09.js"
     },
@@ -17731,7 +17731,7 @@
     },
     {
       "declaration": "function",
-      "line": 4453,
+      "line": 4452,
       "name": "printAnlagestrategie",
       "source": "ares-main-09.js"
     },
@@ -17743,7 +17743,7 @@
     },
     {
       "declaration": "function",
-      "line": 4436,
+      "line": 4435,
       "name": "printCurrentRubricPdf",
       "source": "ares-main-09.js"
     },
@@ -17869,13 +17869,13 @@
     },
     {
       "declaration": "function",
-      "line": 4269,
+      "line": 4268,
       "name": "reportPositionAmountRappen",
       "source": "ares-main-09.js"
     },
     {
       "declaration": "function",
-      "line": 4278,
+      "line": 4277,
       "name": "reportPositionWeightBps",
       "source": "ares-main-09.js"
     },
@@ -17917,7 +17917,7 @@
     },
     {
       "declaration": "function",
-      "line": 4812,
+      "line": 4811,
       "name": "runtimeProtokolliereEreignis",
       "source": "ares-main-09.js"
     },
@@ -17935,7 +17935,7 @@
     },
     {
       "declaration": "function",
-      "line": 4626,
+      "line": 4625,
       "name": "savePortfolioHolding",
       "source": "ares-main-09.js"
     },
@@ -17977,7 +17977,7 @@
     },
     {
       "declaration": "function",
-      "line": 4540,
+      "line": 4539,
       "name": "setPortfolioHoldingError",
       "source": "ares-main-09.js"
     },
@@ -18079,7 +18079,7 @@
     },
     {
       "declaration": "function",
-      "line": 4784,
+      "line": 4783,
       "name": "switchRTab",
       "source": "ares-main-09.js"
     },
@@ -18097,7 +18097,7 @@
     },
     {
       "declaration": "function",
-      "line": 4552,
+      "line": 4551,
       "name": "syncPortfolioHoldingSelection",
       "source": "ares-main-09.js"
     },
@@ -24259,199 +24259,199 @@
     },
     {
       "declaration": "function",
-      "line": 80,
+      "line": 79,
       "name": "apiError",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 76,
+      "line": 75,
       "name": "canWrite",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 92,
+      "line": 91,
       "name": "contractErrorText",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 300,
+      "line": 299,
       "name": "decorateGrid",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 73,
+      "line": 72,
       "name": "el",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 117,
+      "line": 116,
       "name": "ensureModal",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 69,
+      "line": 68,
       "name": "esc",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 86,
+      "line": 85,
       "name": "findingLines",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 78,
+      "line": 77,
       "name": "isDemo",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 155,
+      "line": 154,
       "name": "loadLayer",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 77,
+      "line": 76,
       "name": "mid",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 99,
+      "line": 98,
       "name": "modalHtml",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 176,
+      "line": 175,
       "name": "openAdviceContractModal",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 292,
+      "line": 291,
       "name": "openArchivedContract",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 83,
+      "line": 82,
       "name": "parsedDetail",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 237,
+      "line": 236,
       "name": "pdfFetch",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 251,
+      "line": 248,
       "name": "previewAdviceContract",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 75,
+      "line": 74,
       "name": "role",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 193,
+      "line": 192,
       "name": "saveAdviceContract",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 6,
+      "line": 5,
       "name": "saveContractDocumentDraft",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 222,
+      "line": 221,
       "name": "savePdf",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 242,
+      "line": 241,
       "name": "sha256Hex",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 127,
+      "line": 126,
       "name": "show",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 166,
+      "line": 165,
       "name": "supported",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 167,
+      "line": 166,
       "name": "syncButtons",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 133,
+      "line": 132,
       "name": "templateHtml",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 79,
+      "line": 78,
       "name": "today",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 74,
+      "line": 73,
       "name": "val",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 353,
+      "line": 352,
       "name": "wrapAll",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 345,
+      "line": 344,
       "name": "wrapReleaseGateMessage",
       "source": "advice-contract.js"
     },
     {
       "declaration": "function",
-      "line": 333,
+      "line": 332,
       "name": "wrapRenderDocumentGrid",
       "source": "advice-contract.js"
     },
     {
       "declaration": "var",
-      "line": 336,
+      "line": 335,
       "name": "wrapped",
       "source": "advice-contract.js"
     },
     {
       "declaration": "var",
-      "line": 348,
+      "line": 347,
       "name": "wrapped",
       "source": "advice-contract.js"
     },

@@ -102,7 +102,8 @@ def test_advisor_creates_contract_place_required_preview_is_draft(server):
                                    timeout=30000)
             docs = _contract_docs(api, mid)
             assert len(docs) == 1 and docs[0]["status"] == "Entwurf" and not docs[0]["has_pdf"], docs
-            assert docs[0]["title"] == "Beratungsvertrag – Anlageberatung"
+            # pk69g (A1182d P3-2): Titel aus dem Mandatstyp (der Typ steht in content_json).
+            assert docs[0]["title"] == "Anlageberatungsvertrag"
             # Der Ort ist gespeichert: der Server nennt ihn nicht mehr als Entwurfsgrund.
             headers = _pdf_headers(api, mid, docs[0]["id"])
             assert headers["x-ares-draft"] == "vertragsvorlage", headers

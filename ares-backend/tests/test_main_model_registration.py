@@ -483,7 +483,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # Integration 4c (+ #1175): nachgemessen (Felder beider Seiten; api/openapi.json =
 # export_openapi.py; gegenueber HEAD nur das leere Antwortschema der Backtest-Route ersetzt,
 # gegenueber #1175 0 entfernte Zeilen). Vorher 740db07d...16d0 (4b) bzw. 60c2e9ad...b109 (#1175).
-GOLDEN_OPENAPI_SHA256 = "68a8ed4011b52940496e54a4a74daca30995833c49e21267bca530b3def7f479"
+# pk69g (A1182d P1-1): vertrag.pdf erhaelt den Query-Parameter neue_fassung (bool,
+# Default false) und den neuen Docstring; kein Feld/Schema entfernt. Feld-Diff
+# api/openapi.json: 11 hinzugefuegte, 1 geaenderte Zeile. Vorher 68a8ed40...def7f479.
+GOLDEN_OPENAPI_SHA256 = "96feb4e6418fdde32e48d62643a8e5c8b6f06798a3d55eb108ee276027dd5252"
 
 _PROBE = """
 import hashlib, json

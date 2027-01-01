@@ -51467,7 +51467,7 @@
     },
     "/mandates/{mandate_id}/reports/vertrag.pdf": {
       "get": {
-        "description": "Sprint 12: Vertrags-PDF (ContractDocument). Optional ?document_id=...",
+        "description": "Sprint 12: Vertrags-PDF aus dem Formularvertrag. Optional ?document_id=...\n\npk69g (A1182d P1-1), CTO: ein unterschriebenes Dokument ist unveraenderlich.\n* Aktuelle Fassung unterschrieben (jede Spur, Berater oder Kunde) und gleicher\n  Vertragsinhalt -> exakt deren Archivbytes; kein Rendern, keine neue Fassung.\n* Unterschrieben, Inhalt geaendert -> 409 ``CONTRACT_SIGNED_CONTENT_CHANGED``\n  («Vertragsinhalt geändert – neue Unterzeichnung nötig»); erst mit\n  ``neue_fassung=true`` entsteht die neue Fassung (ein neuer Vertrag, der neu\n  unterschrieben werden muss). Die alte Unterschrift bleibt im Archiv sichtbar.\n* Nicht unterschrieben, gleicher Inhalt -> die bestehende Archivfassung\n  (idempotent, ihre Bytes).",
         "operationId": "get_vertrag_pdf_mandates__mandate_id__reports_vertrag_pdf_get",
         "parameters": [
           {
@@ -51493,6 +51493,16 @@
                 }
               ],
               "title": "Document Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "neue_fassung",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Neue Fassung",
+              "type": "boolean"
             }
           }
         ],

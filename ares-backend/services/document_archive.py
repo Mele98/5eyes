@@ -44,6 +44,7 @@ from core.sustainability_preference import document_binding
 from services.audit import log as audit_log
 from core.presentation_rounding import ROUNDING_POLICY_VERSION
 from core.client_signature_proof import archived_bytes_sha256, client_signed_document
+from core.evidence import SCHEME_V1, evidence_hash
 from core.customer_terms import contract_mandate_type_key, stored_contract_mandate_type
 
 
@@ -268,9 +269,8 @@ def contract_terms(data: Any, mandate_type: Any) -> dict:
 
 
 def contract_terms_hash(data: Any, mandate_type: Any) -> str:
-    payload = json.dumps(contract_terms(data, mandate_type), sort_keys=True, ensure_ascii=False,
-                         separators=(",", ":"))
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    """Kanonischer Inhalts-Hash des Vertrags (SCHEME_V1 ueber core.evidence)."""
+    return evidence_hash(contract_terms(data, mandate_type), scheme=SCHEME_V1)
 
 
 def archive_content_data(data: Any) -> Any:
