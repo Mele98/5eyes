@@ -275,8 +275,8 @@ def test_same_close_is_no_holiday_the_calendar_decides():
     assert [fresh[d][3] for d in sorted(fresh)] == ["observed", "observed", "carried", "carried"]
 
 
-_FX_EV = {"expected_symbol": "CHF=X", "returned_symbol": "CHF=X", "symbol_source": "request_echo",
-          "provider": "test", "fetched_at": NOW}  # H-379 A1209-04: Nachweis des Abrufs
+_FX_EV = {"symbol": "CHF=X", "symbol_source": "request_echo",
+          "provider": "test", "fetched_at": NOW}  # H-388 A1209b-01: Symbol und Herkunft des Abrufs
 
 
 def test_fx_weekend_is_carried_and_status_is_written(session_factory):
@@ -291,8 +291,8 @@ def test_fx_weekend_is_carried_and_status_is_written(session_factory):
         s.commit()
         # Altbestand mit gleichem Kurs erhaelt den Status nachgetragen.
         assert _upsert_fx(s, currency="USD", price_date="2024-01-12", rate_to_chf_x10000=8500,
-                          source="backfill:CHF=X", overwrite=True, observation="observed", evidence=_FX_EV) is True
+                          source="backfill:CHF=X", overwrite=True, observation="observed", **_FX_EV) is True
         assert _upsert_fx(s, currency="USD", price_date="2024-01-12", rate_to_chf_x10000=8500,
-                          source="backfill:CHF=X", overwrite=True, observation="observed", evidence=_FX_EV) is False
+                          source="backfill:CHF=X", overwrite=True, observation="observed", **_FX_EV) is False
         s.commit()
         assert s.get(AssetClassFxHistory, "x").observation == "observed"

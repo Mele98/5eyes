@@ -277,6 +277,8 @@ class MarketDataAggregator:
             try:
                 healthy = bool(p.is_healthy())
                 health_exc: BaseException | None = None
+            except PermissionError:
+                raise  # Egress-Sperre: kein Provider-Ausfall, der Sperrgrund geht an den Aufrufer
             except Exception as exc:  # noqa: BLE001 - defensive
                 healthy = False
                 health_exc = exc

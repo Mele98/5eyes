@@ -26,7 +26,7 @@ import csv
 import requests
 
 from ..base import Bar, MarketDataProvider, ProductInfo
-from ..exceptions import ProviderError, SymbolNotFound
+from ..exceptions import ProviderError, SymbolNotFound, egress_refusal
 from ._stooq_symbols import stooq_currency, stooq_symbol
 
 logger = logging.getLogger(__name__)
@@ -198,6 +198,9 @@ class StooqProvider(MarketDataProvider):
             session = self._session if self._session is not None else requests
             resp = session.get(_STOOQ_BASE_URL, params=params, timeout=3)
         except Exception as exc:  # noqa: BLE001
+            blocked = egress_refusal(exc)
+            if blocked is not None:
+                raise blocked from exc
             logger.warning("stooq health check: nicht erreichbar (%s)", exc)
             return False
         if resp.status_code != 200:

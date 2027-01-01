@@ -72,3 +72,17 @@ class AuthoritativeSymbolNotFound(SymbolNotFound):
     def __init__(self, message: str, *, provider: str | None = None) -> None:
         super().__init__(message)
         self.provider = provider
+
+
+def egress_refusal(exc: BaseException | None) -> PermissionError | None:
+    """Die Egress-Sperre (``EgressBlocked``, eine ``PermissionError``) in der
+    Ursachenkette von ``exc``. requests/urllib3 verpacken sie in einen
+    Verbindungsfehler; sie ist aber keine Provider-Stoerung, sondern eine
+    Freigabeentscheidung, und ihr Grund muss beim Aufrufer ankommen."""
+    seen: set[int] = set()
+    while exc is not None and id(exc) not in seen:
+        if isinstance(exc, PermissionError):
+            return exc
+        seen.add(id(exc))
+        exc = exc.__cause__ or exc.__context__
+    return None
