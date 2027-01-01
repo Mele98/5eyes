@@ -14,4 +14,4 @@ durch die Integration): f2a6c9e4b8d1 -> a9d4 (#1209) -> f2c6 (#1200) -> b4e7 ->
 c3a7 (#1197) -> d9e4b7a2c6f1 (#1205, zuletzt).
 """
 
-ALEMBIC_HEAD = "a9d4c7e2f5b8"  # #1209 allein: h357a Nachmessung hinter f2a6c9e4b8d1 (int4d); Zielkette oben
+ALEMBIC_HEAD = "a9d4c7e2f5b8"

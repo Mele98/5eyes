@@ -12,6 +12,7 @@ Alle Fristen sind TESTWERTE (keine Owner-Frist). Ohne
 setzt sie und fuehrt diese Datei ausdruecklich aus.
 """
 from __future__ import annotations
+from tests.alembic_head import ALEMBIC_HEAD
 
 import os
 import sys
@@ -35,8 +36,6 @@ if str(BACKEND_ROOT) not in sys.path:
 
 NOW = "2026-11-11T10:00:00.000Z"
 # C-890-01 Nachtrag 2: a7d3c9e1f5b2 (Ablehnungen) folgt auf f4c2e8a6d1b3.
-from tests.alembic_head import ALEMBIC_HEAD
-
 HEAD = ALEMBIC_HEAD  # Migrationskopf und Kette: tests/alembic_head.py
 
 
