@@ -509,6 +509,8 @@ SITES: dict[tuple[str, str], tuple[tuple[str, str | None], ...]] = {
     ("services/cma_policy.py", "compute_content_hash"): ((EH, SCHEME_V1),),
     # H-310b A1: Inputs-Hash der Umschlagsbasis (Basisart inklusive).
     ("services/depot_check.py", "_turnover_inputs_hash"): ((EH, SCHEME_V1),),
+    # pk69g (A1182d P1-1): kanonischer Vertragsinhalts-Hash (Fassungen des Vertrags).
+    ("services/document_archive.py", "contract_terms_hash"): ((EH, SCHEME_V1),),
     # H-314 W4-6: Hash des versionierten Bonitaets-Katalogs (Hinweisschwelle).
     ("services/depot_check.py", "<module>"): ((EH, SCHEME_V1),),
     ("services/financial_coverage_attestation.py", "_canonical"): ((CJ, SCHEME_V1),),
