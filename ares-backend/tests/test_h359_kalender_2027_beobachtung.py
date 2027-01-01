@@ -54,9 +54,9 @@ def test_import_path_writes_observed_for_new_year_2027():
 
     fresh, *_r = backfill._fresh_series("Aktien", [bar("URTH", "2026-12-31", "100", "USD"),
                                                    bar("URTH", "2027-01-01", "100", "USD"),
-                                                   bar("URTH", "2027-01-04", "101", "USD")])
+                                                   bar("URTH", "2027-01-04", "101", "USD")], expected_symbol=None)
     assert {d: fresh[d][3] for d in sorted(fresh)} == {
         "2026-12-31": "observed", "2027-01-01": "carried", "2027-01-04": "observed"}
     fresh, *_r = backfill._fresh_series("Aktien", [bar("^SSMI", "2027-01-04", "12000", "CHF"),
-                                                   bar("^SSMI", "2028-01-04", "12100", "CHF")])
+                                                   bar("^SSMI", "2028-01-04", "12100", "CHF")], expected_symbol=None)
     assert fresh["2027-01-04"][3] == "observed" and fresh["2028-01-04"][3] is None

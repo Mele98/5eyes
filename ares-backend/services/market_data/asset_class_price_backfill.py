@@ -27,13 +27,14 @@ import logging
 from datetime import date as Date
 from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-from types import MappingProxyType
 from typing import Mapping
 from uuid import uuid4
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from core.customer_terms import STRESS_FX_SNB_MONTHLY_LABEL
+from core.evidence import SCHEME_V1_ASCII, evidence_hash
 from core.reason_codes import ReasonCode
 from core.stress_catalog import stress_event_dates
 from core.stress_chf_events import chf_event_dates
@@ -47,6 +48,17 @@ from core.snb_fx_reference import (
 )
 from models.snapshots import AssetClassFxHistory, AssetClassPriceHistory, MarketObservationEvidence
 from services.market_data.aggregator import MarketDataAggregator
+from services.market_data.aggregator import (  # noqa: F401 - A1209-01: Identitaetsweg (Re-Export)
+    SYMBOL_ALIAS_VERSION,
+    SYMBOL_ALIASES,
+    SYMBOL_MISMATCH_REASON,
+    SYMBOL_SOURCE_PROVIDER_RESPONSE,
+    SYMBOL_SOURCE_REQUEST_ECHO,
+    bar_symbol_source,
+    identity_error,
+    identity_refusal,
+    symbol_identity,
+)
 from services.market_data.annual_returns_backfill import (  # noqa: F401 - RETURN_BASIS_* Re-Export
     DEFAULT_SYMBOL_MAP,
     RETURN_BASIS_PR,
@@ -179,26 +191,12 @@ class SeriesSymbolMismatch(ValueError):
     (z. B. ``backfill:GLD`` mit Symbol ``GC=F``). Nichts geschrieben."""
 
 
-#: C-H357-02 (h357a): explizit belegte Alias-Abbildungen, angefragtes
-#: kanonisches Symbol -> vom Anbieter zurueckgemeldetes Symbol. Versioniert;
-#: ohne Eintrag gilt nur exakte Gleichheit. Alle angebundenen Anbieter melden
-#: das angefragte Symbol unveraendert zurueck, die Liste ist deshalb leer.
-SYMBOL_ALIAS_VERSION = "symbol-alias.v1:empty"
-SYMBOL_ALIASES: Mapping[str, frozenset[str]] = MappingProxyType({})
-
 #: C-H357-02/03: Regel, nach der ein Abruf eine gespeicherte Zeile als
-#: beobachtet bestaetigt -- Instrument belegt und Wert im Speichermass gleich.
+#: beobachtet bestaetigt -- Symbol des Abrufs gleich dem angefragten und Wert
+#: im Speichermass gleich. Ob das Symbol vom Anbieter stammt oder nur das Echo
+#: der Anfrage ist, haelt ``symbol_source`` der Evidenz fest (A1209-02); nur
+#: ``provider_response`` belegt das Instrument.
 OBSERVATION_CONFIRM_RULE = "observation-confirm.v1:symbol-identity+exact-storage-unit"
-
-
-def symbol_identity(expected: str | None, returned, aliases: Mapping[str, frozenset[str]] | None = None) -> bool:
-    """C-H357-02: belegt der Balken das angefragte Instrument? Exakt gleich
-    oder ein explizit gelisteter Alias; fehlend oder fremd = nein."""
-    if not expected or not isinstance(returned, str) or not returned:
-        return False
-    if returned == expected:
-        return True
-    return returned in (SYMBOL_ALIASES if aliases is None else aliases).get(expected, frozenset())
 
 
 def _bar_close_rappen(bar) -> int | None:
@@ -294,17 +292,15 @@ def _upsert_price(
 
 
 def _fx_bars_by_date(bars, expected_symbol: str) -> tuple[dict, dict | None]:
-    """{Datum: (Kurs x10000, Beobachtung, Anbieter, Symbol)} eines FX-Abrufs.
+    """{Datum: (Kurs x10000, Beobachtung, Anbieter, Symbol, Symbolherkunft)} eines FX-Abrufs.
 
     C-H357-02: jeder Balken muss das angefragte FX-Symbol belegen
-    (``symbol_identity``), sonst ``symbol_mismatch``; zwei verschiedene
+    (``identity_refusal``), sonst ``symbol_mismatch``; zwei verschiedene
     Kurse am selben Tag: ``bar_duplicate``. Beides fuer den ganzen Abruf."""
-    by_date: dict[str, tuple[int, str | None, str, str]] = {}
-    for bar in bars or []:
-        returned = getattr(bar, "symbol", None)
-        if not symbol_identity(expected_symbol, returned):
-            return {}, {"cause": "symbol_mismatch", "expected": expected_symbol, "returned": returned,
-                        "date": bar.date.isoformat()}
+    by_date: dict[str, tuple[int, str | None, str, str, str]] = {}
+    refusal = identity_refusal(expected_symbol, bars)
+    if refusal is not None:
+        return {}, refusal
     for bar in bars or []:
         price = bar.adjusted_close if getattr(bar, "adjusted_close", None) is not None else bar.close
         if price is None:
@@ -314,7 +310,8 @@ def _fx_bars_by_date(bars, expected_symbol: str) -> tuple[dict, dict | None]:
         except (ArithmeticError, ValueError, TypeError):
             continue
         day = bar.date.isoformat()
-        entry = (rate_x, bar_observation(bar, fx=True), str(getattr(bar, "source", None) or "unknown"), bar.symbol)
+        entry = (rate_x, bar_observation(bar, fx=True), str(getattr(bar, "source", None) or "unknown"), bar.symbol,
+                 bar_symbol_source(bar))
         if by_date.get(day, entry) != entry:
             return {}, {"cause": "bar_duplicate", "date": day}
         by_date[day] = entry
@@ -329,12 +326,21 @@ def _upsert_fx(
     rate_to_chf_x10000: int,
     source: str,
     overwrite: bool,
+    evidence: Mapping | None,
     observation: str | None = None,
 ) -> bool:
     """Schreibt einen FX→CHF-Tageseintrag. Returns was_written.
 
     w41b: ``observation`` (Beobachtungsstatus) wird auch bei gleichem Kurs
-    nachgetragen, wenn er fehlt oder abweicht (Altbestand ohne Status)."""
+    nachgetragen, wenn er fehlt oder abweicht (Altbestand ohne Status).
+
+    A1209-04: ``evidence`` (Pflicht; ``expected_symbol``, ``returned_symbol``,
+    ``symbol_source``, ``provider``, ``fetched_at`` des Abrufs) -- aendert der
+    Abruf eine bestehende Zeile (``overwrite``), steht die Nachmessung in
+    ``market_observation_evidence``: gleicher Kurs und fehlender Status =
+    ``confirmed``, sonst ``replaced`` (bewusstes Ueberschreiben). Wechselkurs-
+    zeilen haben keine eigenen Herkunftsspalten; ohne Evidenz wird eine
+    bestehende Zeile nie geaendert."""
     now = datetime.utcnow().isoformat()
     existing = (
         db.query(AssetClassFxHistory)
@@ -346,6 +352,16 @@ def _upsert_fx(
         same_status = observation is None or getattr(existing, "observation", None) == observation
         if not overwrite or (same_rate and same_status):
             return False  # H-328 P2-1: gleicher Kurs -> kein neuer Zeitstempel
+        if not evidence:
+            raise ValueError("Wechselkurs ueberschreiben ohne Nachweis des Abrufs (A1209-04)")
+        old_status = getattr(existing, "observation", None)
+        _record_evidence(
+            db, series_kind="fx", series_key=currency, source=source, price_date=price_date,
+            outcome="confirmed" if same_rate and old_status is None else "replaced",
+            expected_symbol=str(evidence["expected_symbol"]), returned_symbol=str(evidence["returned_symbol"]),
+            symbol_source=str(evidence["symbol_source"]), provider=evidence.get("provider"), return_basis=None,
+            currency=currency, value_unit="rate_x10000", stored_value=int(existing.rate_to_chf_x10000),
+            fetched_value=int(rate_to_chf_x10000), observation=observation, fetched_at=str(evidence["fetched_at"]))
         existing.rate_to_chf_x10000 = rate_to_chf_x10000
         if observation is not None:
             existing.observation = observation
@@ -395,12 +411,15 @@ def _backfill_fx_series(
             errors.append({"currency": ccy, **_refusal_error("FX", symbol, refusal)})
             continue
         dates: list[str] = []
-        for day, (rate_x, observation, _src, _sym) in sorted(by_date.items()):
+        fetched_at = datetime.utcnow().isoformat()
+        for day, (rate_x, observation, src, sym, sym_source) in sorted(by_date.items()):
             if rate_x <= 0:
                 continue
             if _upsert_fx(db, currency=ccy.upper(), price_date=day,
                           rate_to_chf_x10000=rate_x, source=f"backfill:{symbol}", overwrite=overwrite,
-                          observation=observation):
+                          observation=observation,
+                          evidence={"expected_symbol": symbol, "returned_symbol": sym, "symbol_source": sym_source,
+                                    "provider": src, "fetched_at": fetched_at}):
                 fx_rows_written += 1
             dates.append(day)
         if dates:
@@ -460,10 +479,7 @@ _REFUSAL_TEXTS = {
         "Wechsel gewollt: per Vier-Augen-Antrag «Gespeicherte Tagesreihe verwerfen» verwerfen und danach "
         "neu laden."
     ),
-    "symbol_mismatch": (
-        "Quelle und Symbol der Kurszeilen widersprechen sich; eine Reihe stammt aus genau einem "
-        "Instrument. Nichts geschrieben."
-    ),
+    "symbol_mismatch": SYMBOL_MISMATCH_REASON,
     "bar_duplicate": (
         "Der Abruf enthält für denselben Tag zwei verschiedene Kurse; die Reihe ist nicht eindeutig. "
         "Nichts geschrieben."
@@ -487,9 +503,10 @@ def _existing_series(db: Session, asset_class: str, source: str) -> list:
     )
 
 
-def _fresh_series(asset_class: str, bars, *, expected_symbol: str | None = None,
+def _fresh_series(asset_class: str, bars, *, expected_symbol: str | None,
                   ) -> tuple[dict, str | None, str | None, str | None, dict | None]:
-    """{Datum: (Kurs, Rohkurs, Waehrung, Beobachtung, Symbol des Balkens)}, Anbieter, Basis, Waehrung, Ablehnung.
+    """{Datum: (Kurs, Rohkurs, Waehrung, Beobachtung, Symbol des Balkens, Symbolherkunft)},
+    Anbieter, Basis, Waehrung, Ablehnung.
 
     Codex C-H351-05: Waehrung und Basis je Balken (Symbol, Datum, Quelle)
     gegen den Katalog abgeglichen (``series_terms``). Belegt der Katalog
@@ -500,23 +517,23 @@ def _fresh_series(asset_class: str, bars, *, expected_symbol: str | None = None,
     auch wenn der Anbieter einen «bereinigten» Kurs liefert.
 
     C-H357-02 (h357a): mit ``expected_symbol`` (jeder Produktaufrufer) muss
-    jeder Balken das angefragte Instrument belegen (``symbol_identity``);
+    jeder Balken das angefragte Symbol tragen (``identity_refusal``);
     fehlend oder fremd: ``symbol_mismatch``. Zwei verschiedene Balken am
-    selben Tag: ``bar_duplicate``. Beides vor jeder Aenderung, ``fresh`` leer."""
+    selben Tag: ``bar_duplicate``. Beides vor jeder Aenderung, ``fresh`` leer.
+    A1209-03: ``expected_symbol`` ist Pflicht; ``None`` nur ausdruecklich
+    (Pruefung der Balken ohne Schreibweg, z. B. Katalogtests)."""
     fresh: dict[str, tuple[int, int | None, str | None, str]] = {}
     providers: set[str] = set()
     bases: set[str] = set()
     currencies: set[str] = set()
     currency: str | None = None
     if expected_symbol is not None:
-        foreign = next((b for b in bars if not symbol_identity(expected_symbol, getattr(b, "symbol", None))), None)
-        if foreign is not None:
-            return {}, None, None, None, {"cause": "symbol_mismatch", "expected": expected_symbol,
-                                          "returned": getattr(foreign, "symbol", None),
-                                          "date": foreign.date.isoformat()}
+        refusal = identity_refusal(expected_symbol, bars)
+        if refusal is not None:
+            return {}, None, None, None, refusal
     for bar in bars:
         provider = str(getattr(bar, "source", None) or "unknown")
-        # belegtes Instrument: Katalogangaben des angefragten (kanonischen) Symbols
+        # gepruefte Identitaet: Katalogangaben des angefragten (kanonischen) Symbols
         terms = series_terms(asset_class, expected_symbol if expected_symbol is not None
                              else getattr(bar, "symbol", None), provider)
         price_only = terms is not None and terms["basis"] == RETURN_BASIS_PR
@@ -533,7 +550,7 @@ def _fresh_series(asset_class: str, bars, *, expected_symbol: str | None = None,
         providers.add(provider)
         bases.add(RETURN_BASIS_PR if price_only else bar_return_basis(bar))
         entry = (close_rappen, _bar_raw_close_rappen(bar), ccy, bar_observation(bar, terms["venue"] if terms else None),
-                 getattr(bar, "symbol", None))
+                 getattr(bar, "symbol", None), bar_symbol_source(bar))
         if fresh.get(bar.date.isoformat(), entry) != entry:
             return {}, None, None, None, {"cause": "bar_duplicate", "date": bar.date.isoformat()}
         fresh[bar.date.isoformat()] = entry
@@ -811,7 +828,7 @@ def backfill_asset_class_prices(
 # der Katalogszenarien am unterjaehrigen Ereignistag. Der Nachlauf traegt NUR den
 # Status nach (A1190-03): er ruft die Reihe um die Stichtage ab und setzt den
 # Status des Abrufs genau dort, wo der Abruf den gespeicherten Wert bestaetigt
-# (C-H357-02/03: Instrument je Balken und Bestandssymbol belegt; Wechselkurs
+# (C-H357-02/03: Symbol je Balken und Bestandssymbol geprueft; Wechselkurs
 # und Kurs exakt im Speichermass, gleiche Waehrung, gleicher
 # Anbieter und gleiche Basis; fehlende Herkunftsangaben des Altbestands aus
 # dem bestaetigenden Abruf, vorhandene nie). Kein gespeicherter Wert wird geaendert, auch
@@ -872,39 +889,77 @@ def _event_window(dates) -> tuple[Date, Date]:
 _IDENTITY_CAUSES = ("symbol_mismatch", "bar_duplicate")
 
 
+EVIDENCE_OUTCOMES = ("confirmed", "deviation", "replaced")
+
+
+def deviation_dedupe_key(*, series_kind: str, series_key: str, source: str, price_date: str,
+                         returned_symbol: str, symbol_source: str, provider: str | None, fetched_value: int,
+                         fetched_raw_value: int | None) -> str:
+    """A1209-06: Kennung einer abweichenden Nachmessung (kanonisch, typisiert:
+    ``None`` und ``""`` verschieden)."""
+    return evidence_hash({
+        "kind": series_kind, "key": series_key, "source": source, "date": price_date,
+        "returned_symbol": returned_symbol, "symbol_source": symbol_source, "provider": provider,
+        "fetched_value": int(fetched_value),
+        "fetched_raw_value": None if fetched_raw_value is None else int(fetched_raw_value),
+    }, scheme=SCHEME_V1_ASCII)
+
+
 def _record_evidence(db: Session, *, series_kind: str, series_key: str, source: str, price_date: str,
-                     outcome: str, expected_symbol: str, returned_symbol: str, provider: str | None,
-                     return_basis: str | None, currency: str | None, value_unit: str, stored_value: int,
-                     fetched_value: int, observation: str | None, fetched_at: str,
+                     outcome: str, expected_symbol: str, returned_symbol: str, symbol_source: str,
+                     provider: str | None, return_basis: str | None, currency: str | None, value_unit: str,
+                     stored_value: int, fetched_value: int, observation: str | None, fetched_at: str,
                      stored_raw_value: int | None = None, fetched_raw_value: int | None = None) -> None:
     """C-H357-03: Nachmessung getrennt von der Herkunft der Zeile speichern.
-    Eine gleiche abweichende Nachmessung wird nicht bei jedem Lauf erneut
-    gespeichert (der Nachlauf wiederholt offene Zeilen)."""
-    if outcome == "deviation" and db.query(MarketObservationEvidence.id).filter_by(
-            series_kind=series_kind, series_key=series_key, source=source, price_date=price_date,
-            outcome=outcome, returned_symbol=returned_symbol, provider=provider,
-            fetched_value=fetched_value, fetched_raw_value=fetched_raw_value).first() is not None:
-        return
-    db.add(MarketObservationEvidence(
+    A1209-02: ``symbol_source`` = ``provider_response`` (``returned_symbol``
+    vom Anbieter gemeldet, Instrument belegt) oder ``request_echo`` (Symbol
+    der Anfrage, kein Anbieterbeleg).
+    A1209-06: eine gleiche abweichende Nachmessung genau einmal -- der
+    Unique-Index ueber ``dedupe_key`` haelt das auch bei zwei gleichzeitigen
+    Nachlaeufen (die zweite Einfuegung wird im Savepoint verworfen)."""
+    if outcome not in EVIDENCE_OUTCOMES:
+        raise ValueError(f"unbekanntes Ergebnis einer Nachmessung: {outcome!r}")
+    if symbol_source not in (SYMBOL_SOURCE_PROVIDER_RESPONSE, SYMBOL_SOURCE_REQUEST_ECHO):
+        raise ValueError(f"unbekannte Herkunft des Symbols: {symbol_source!r}")
+    key = None
+    if outcome == "deviation":
+        key = deviation_dedupe_key(series_kind=series_kind, series_key=series_key, source=source,
+                                   price_date=price_date, returned_symbol=returned_symbol,
+                                   symbol_source=symbol_source, provider=provider, fetched_value=fetched_value,
+                                   fetched_raw_value=fetched_raw_value)
+        if db.query(MarketObservationEvidence.id).filter_by(dedupe_key=key).first() is not None:
+            return
+    row = MarketObservationEvidence(
         id=str(uuid4()), series_kind=series_kind, series_key=series_key, source=source,
         price_date=price_date, outcome=outcome, expected_symbol=expected_symbol,
-        returned_symbol=returned_symbol, provider=provider, return_basis=return_basis, currency=currency,
+        returned_symbol=returned_symbol, symbol_source=symbol_source, provider=provider,
+        return_basis=return_basis, currency=currency,
         value_unit=value_unit, stored_value=stored_value, fetched_value=fetched_value,
         stored_raw_value=stored_raw_value, fetched_raw_value=fetched_raw_value, observation=observation,
         rule=OBSERVATION_CONFIRM_RULE, alias_version=SYMBOL_ALIAS_VERSION, fetched_at=fetched_at,
-        created_at=datetime.utcnow().isoformat(),
-    ))
+        created_at=datetime.utcnow().isoformat(), dedupe_key=key,
+    )
+    if key is None:
+        db.add(row)
+        return
+    try:
+        with db.begin_nested():
+            db.add(row)
+            db.flush()
+    except IntegrityError:
+        # gleichzeitiger Nachlauf hat dieselbe Abweichung schon gespeichert
+        logger.info("Abweichung %s/%s %s bereits gespeichert", series_kind, series_key, price_date)
 
 
 def _confirm_price_row(db: Session, row, entry, *, asset_class: str, symbol: str, provider: str | None,
                        basis: str | None, fetched_at: str) -> str:
     """EIN Bestaetigungsweg fuer den Status einer gespeicherten Kurszeile
-    (Nachlauf und Verlaengern). Voraussetzung beim Aufrufer: Instrument des
-    Abrufs belegt (``_fresh_series(..., expected_symbol=symbol)``) und
+    (Nachlauf und Verlaengern). Voraussetzung beim Aufrufer: Symbol des
+    Abrufs geprueft (``_fresh_series(..., expected_symbol=symbol)``) und
     Bestandssymbol leer oder gleich. C-H357-03: Status nur bei Gleichheit im
     Speichermass (Rappen; Rohkurs, wo beide vorhanden); sonst nur der
     Vergleich als Datenqualitaetsereignis, die Zeile bleibt unveraendert.
-    Fehlende Herkunftsangaben werden mit dem belegten Instrument ergaenzt,
+    Fehlende Herkunftsangaben werden mit dem angefragten Symbol ergaenzt,
     vorhandene nie ueberschrieben. Returns ``confirmed`` | ``deviation`` |
     ``terms`` (Waehrung, Anbieter oder Basis verschieden: kein Vergleich)."""
     if (str(row.currency or "").upper() != str(entry[2] or "").upper()
@@ -917,8 +972,8 @@ def _confirm_price_row(db: Session, row, entry, *, asset_class: str, symbol: str
     exact = stored == fetched and (stored_raw is None or fetched_raw is None or int(stored_raw) == int(fetched_raw))
     _record_evidence(db, series_kind="price", series_key=asset_class, source=str(row.source),
                      price_date=row.price_date, outcome="confirmed" if exact else "deviation",
-                     expected_symbol=symbol, returned_symbol=str(entry[4]) if len(entry) > 4 else symbol,
-                     provider=provider, return_basis=basis,
+                     expected_symbol=symbol, returned_symbol=str(entry[4]),
+                     symbol_source=str(entry[5]), provider=provider, return_basis=basis,
                      currency=entry[2], value_unit="rappen", stored_value=stored, fetched_value=fetched,
                      stored_raw_value=None if stored_raw is None else int(stored_raw),
                      fetched_raw_value=fetched_raw, observation=entry[3], fetched_at=fetched_at)
@@ -1016,7 +1071,8 @@ def _confirm_fx_status(db: Session, aggregator: MarketDataAggregator, currency: 
         exact = int(row.rate_to_chf_x10000) == got[0]
         _record_evidence(db, series_kind="fx", series_key=currency, source=str(row.source),
                          price_date=row.price_date, outcome="confirmed" if exact else "deviation",
-                         expected_symbol=symbol, returned_symbol=got[3], provider=got[2], return_basis=None,
+                         expected_symbol=symbol, returned_symbol=got[3], symbol_source=got[4],
+                         provider=got[2], return_basis=None,
                          currency=currency, value_unit="rate_x10000", stored_value=int(row.rate_to_chf_x10000),
                          fetched_value=got[0], observation=got[1], fetched_at=fetched_at)
         if not exact:

@@ -14,6 +14,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+
+from tests.market_data_fake_support import echo_symbol  # noqa: E402
 from sqlalchemy import create_engine
 from sqlalchemy.orm import configure_mappers, sessionmaker
 
@@ -53,6 +55,7 @@ def _seed_sub(factory, year=2020, bps=380):
 class _Agg:
     providers: list = []
 
+    @echo_symbol  # H-379: Balken tragen das angefragte Symbol
     def get_history(self, symbol, start, end):
         return [SimpleNamespace(date=Date(2019, 12, 31), close=Decimal("100"), adjusted_close=Decimal("100")),
                 SimpleNamespace(date=Date(2020, 12, 31), close=Decimal("112.5"), adjusted_close=Decimal("112.5"))]

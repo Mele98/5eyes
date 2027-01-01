@@ -30,7 +30,7 @@ from typing import Any
 
 import requests
 
-from ..base import Bar, MarketDataProvider, ProductInfo
+from ..base import SYMBOL_SOURCE_REQUEST_ECHO, Bar, MarketDataProvider, ProductInfo, response_symbol
 from ..exceptions import ProviderError, RateLimitError, SymbolNotFound
 from ._stooq_symbols import stooq_currency  # Suffix-zu-Currency Logik wiederverwendet
 
@@ -142,14 +142,20 @@ class AlphaVantageProvider(MarketDataProvider):
         return rows
 
     @staticmethod
-    def _to_bar(symbol: str, row: tuple, currency: str) -> Bar:
+    def _reported_symbol(symbol: str, data: dict) -> tuple[str, str]:
+        """A1209-02: Symbol der Antwort (``Meta Data`` / ``2. Symbol``)."""
+        meta = data.get("Meta Data") if isinstance(data, dict) else None
+        return response_symbol(symbol, symbol, meta.get("2. Symbol") if isinstance(meta, dict) else None)
+
+    @staticmethod
+    def _to_bar(symbol: str, row: tuple, currency: str, symbol_source: str = SYMBOL_SOURCE_REQUEST_ECHO) -> Bar:
         d, o, h, lo, c, v = row
         return Bar(
             symbol=symbol, date=d,
             open=o, high=h, low=lo, close=c,
             currency=currency, volume=v,
             adjusted_close=None,
-            source="alphavantage",
+            source="alphavantage", symbol_source=symbol_source,
         )
 
     # ------------------------------------------------------------------ #
@@ -167,7 +173,8 @@ class AlphaVantageProvider(MarketDataProvider):
         candidates = [r for r in rows if r[0] <= on_date]
         if not candidates:
             raise SymbolNotFound(f"alphavantage: keine Zeile <= {on_date} fuer {symbol}")
-        return self._to_bar(symbol, candidates[-1], stooq_currency(symbol))
+        bar_symbol, symbol_source = self._reported_symbol(symbol, data)
+        return self._to_bar(bar_symbol, candidates[-1], stooq_currency(symbol), symbol_source)
 
     def get_history(self, symbol: str, start: Date, end: Date) -> list[Bar]:
         if end < start:
@@ -188,7 +195,8 @@ class AlphaVantageProvider(MarketDataProvider):
         except SymbolNotFound:
             return []
         currency = stooq_currency(symbol)
-        return [self._to_bar(symbol, r, currency) for r in rows if start <= r[0] <= end]
+        bar_symbol, symbol_source = self._reported_symbol(symbol, data)
+        return [self._to_bar(bar_symbol, r, currency, symbol_source) for r in rows if start <= r[0] <= end]
 
     def lookup_isin(self, isin: str) -> ProductInfo:
         raise SymbolNotFound(

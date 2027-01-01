@@ -118,6 +118,8 @@ class StooqProvider(MarketDataProvider):
 
     @staticmethod
     def _to_bar(symbol: str, row: tuple, currency: str) -> Bar:
+        # A1209-02: die Stooq-CSV (Date,Open,High,Low,Close,Volume) traegt kein
+        # Symbol -> ``symbol`` ist das Echo der Anfrage (Standard request_echo).
         d, o, h, lo, c, v = row
         return Bar(
             symbol=symbol, date=d,

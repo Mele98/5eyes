@@ -23,7 +23,7 @@ from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 
-from ..base import Bar, MarketDataProvider, ProductInfo
+from ..base import SYMBOL_SOURCE_REQUEST_ECHO, Bar, MarketDataProvider, ProductInfo, response_symbol
 from ..exceptions import ProviderError, RateLimitError, SymbolNotFound
 from ._ticker_suffix import yahoo_ticker
 
@@ -97,7 +97,24 @@ class YFinanceProvider(MarketDataProvider):
         )
 
     @staticmethod
-    def _row_to_bar(symbol: str, on_date: Date, row: Any, currency: str) -> Bar:
+    def _reported_symbol(symbol: str, ticker: Any) -> tuple[str, str]:
+        """A1209-02: Symbol der Antwort aus den History-Metadaten
+        (``get_history_metadata()["symbol"]``, mit jeder Kursabfrage geliefert,
+        ohne Zusatzabruf) gegen die angefragte Yahoo-Schreibweise."""
+        native = getattr(ticker, "ticker", None)
+        if not isinstance(native, str) or not native:
+            native = yahoo_ticker(symbol)
+        try:
+            getter = getattr(ticker, "get_history_metadata", None)
+            meta = getter() if callable(getter) else None
+            reported = meta.get("symbol") if hasattr(meta, "get") else None
+        except Exception:  # noqa: BLE001 - ohne Metadaten bleibt es beim Echo
+            reported = None
+        return response_symbol(symbol, native, reported)
+
+    @staticmethod
+    def _row_to_bar(symbol: str, on_date: Date, row: Any, currency: str,
+                    symbol_source: str = SYMBOL_SOURCE_REQUEST_ECHO) -> Bar:
         """Pandas-Row -> Bar. Defensive gegen NaN."""
         # yfinance liefert Spalten 'Open','High','Low','Close','Adj Close','Volume'
         try:
@@ -124,7 +141,7 @@ class YFinanceProvider(MarketDataProvider):
             open=open_, high=high, low=low, close=close,
             currency=currency or "USD",
             volume=vol, adjusted_close=adj,
-            source="yfinance",
+            source="yfinance", symbol_source=symbol_source,
         )
 
     # ------------------------------------------------------------------ #
@@ -165,7 +182,8 @@ class YFinanceProvider(MarketDataProvider):
         last_row = df.iloc[-1]
         last_date = df.index[-1].date() if hasattr(df.index[-1], "date") else on_date
         currency = self._currency_from_ticker(ticker)
-        return self._row_to_bar(symbol, last_date, last_row, currency)
+        bar_symbol, symbol_source = self._reported_symbol(symbol, ticker)
+        return self._row_to_bar(bar_symbol, last_date, last_row, currency, symbol_source)
 
     def get_history(self, symbol: str, start: Date, end: Date) -> list[Bar]:
         """Bars im Bereich [start, end] inklusive."""
@@ -184,10 +202,11 @@ class YFinanceProvider(MarketDataProvider):
         if df is None or df.empty:
             return []
         currency = self._currency_from_ticker(ticker)
+        bar_symbol, symbol_source = self._reported_symbol(symbol, ticker)
         bars: list[Bar] = []
         for idx, row in df.iterrows():
             d = idx.date() if hasattr(idx, "date") else start
-            bars.append(self._row_to_bar(symbol, d, row, currency))
+            bars.append(self._row_to_bar(bar_symbol, d, row, currency, symbol_source))
         return bars
 
     def lookup_isin(self, isin: str) -> ProductInfo:

@@ -57,6 +57,7 @@ from services.market_data.annual_returns_backfill import (
 import services.market_data.annual_returns_backfill as annual_returns_backfill
 from services.market_data.exceptions import MarketDataError
 from services.market_data.macro.providers.snb import SNBMacroProvider
+from services.market_data.return_provenance import identity_error, identity_refusal  # A1209-01
 from services.market_data.return_provenance import (
     PRICE_RETURN_SOURCE_SUFFIX,
     TRADING_CALENDAR_VERSION,
@@ -580,6 +581,13 @@ def backfill_sub_asset_annual_returns(
                 continue
             try:
                 bars = provider.get_history(ps.symbol, fetch_start, fetch_end)
+                # A1209-01 (C-H357-02): derselbe Identitaetsweg wie die
+                # Tageskurse; ein fremdes Instrument liefert keine Jahresrendite.
+                refusal = identity_refusal(ps.symbol, bars)
+                if refusal is not None:
+                    errors.append(identity_error(
+                        {"sub_asset_class": key, "provider": ps.provider, "symbol": ps.symbol}, refusal))
+                    bars = []
                 bars_cache[ps] = list(bars or [])
                 if bars_cache[ps]:
                     fetched.add(ps)

@@ -26,7 +26,8 @@ def test_upgrade_downgrade_upgrade(tmp_path):
     script = ScriptDirectory.from_config(alembic_cfg("sqlite://"))
     # int4c: Kopf ist D1-12 (#1178/#1179, d3b9f6a1c8e7) hinter H-328 (#1177,
     # c4d8e2a6f9b1), dieses direkt hinter W4-1.
-    assert script.get_heads() == ["a9d4c7e2f5b8"]  # h357a: Nachmessung hinter int4d: D1-6 NAV-Historie hinter fee6d Lauf-Gebuehrenherkunft hinter w41b hinter D1-12
+    from tests.alembic_head_support import ALEMBIC_HEAD
+    assert script.get_heads() == [ALEMBIC_HEAD]
     assert script.get_revision("d3b9f6a1c8e7").down_revision == "c4d8e2a6f9b1"
     assert script.get_revision("c4d8e2a6f9b1").down_revision == "b4d8e2f6a1c3"
     # int4b: W4-1 haengt hinter W4-4 (#1173, b7d4e2a9c615), im PR an a9e4c2f7b316.

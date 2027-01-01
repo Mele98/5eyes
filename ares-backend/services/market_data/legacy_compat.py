@@ -35,7 +35,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any
 
-from .aggregator import MarketDataAggregator
+from .aggregator import MarketDataAggregator, identity_refusal
 from .exceptions import AuthoritativeSymbolNotFound, ProviderError, RateLimitError, SymbolNotFound
 
 logger = logging.getLogger(__name__)
@@ -113,6 +113,12 @@ def fetch_latest_prices_via_aggregator(
         except Exception as exc:  # noqa: BLE001
             logger.warning("aggregator unexpected error for %s: %s", symbol, exc)
             failures[symbol] = f"unexpected: {exc}"
+            continue
+        # A1209-01 (C-H357-02): derselbe Identitaetsweg wie die Tageskurse --
+        # ein Kurs fuer ein anderes Instrument wird nie als Produktkurs geliefert.
+        refusal = identity_refusal(symbol, [bar])
+        if refusal is not None:
+            failures[symbol] = f"symbol-mismatch: angefragt {symbol}, geliefert {refusal['returned']!r}"
             continue
         try:
             price_rappen = _to_rappen(Decimal(bar.close))

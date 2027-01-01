@@ -334,7 +334,7 @@ def test_observed_needs_a_venue_calendar_or_fx_source_and_weekday():
     assert bar_observation(_bar("CHF=X", wed, 1, source=""), fx=True) is None  # Quelle nicht belegt
     for day in (sat, "2024-01-14", "2024-01-01", "2024-12-25"):
         assert bar_observation(_bar("CHF=X", day, 1), fx=True) == "carried", day
-    fresh, *_r = _fresh_series("Aktien", [_bar("SYN", wed, 100, currency="USD")])
+    fresh, *_r = _fresh_series("Aktien", [_bar("SYN", wed, 100, currency="USD")], expected_symbol=None)
     assert fresh[wed][3] is None
 
 

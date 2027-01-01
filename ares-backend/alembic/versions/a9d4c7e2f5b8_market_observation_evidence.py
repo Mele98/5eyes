@@ -1,9 +1,12 @@
 """Nachmessung je Kurs-/Wechselkurszeile (h357a, Codex C-H357-02/03).
 
 Neue Tabelle ``market_observation_evidence``: bestaetigende Quelle,
-Abrufstand, Regel und Symbolbeleg eines Nachlaufs, getrennt von der
+Abrufstand, Regel und Symbol samt dessen Herkunft eines Nachlaufs, getrennt von der
 urspruenglichen Herkunft der Kurszeile; abweichende Nachmessungen nur hier
-als Vergleich (Datenqualitaetsereignis). Bestehende Tabellen unveraendert.
+als Vergleich (Datenqualitaetsereignis). H-379: ``symbol_source``
+(Anbieterantwort oder Echo der Anfrage, A1209-02) und ``dedupe_key`` mit
+Unique-Index (A1209-06), in dieser noch nicht integrierten Revision. Bestehende
+Tabellen unveraendert.
 Auf SQLite legt ``create_all`` die Tabelle an.
 
 Revision ID: a9d4c7e2f5b8
@@ -35,6 +38,7 @@ def upgrade() -> None:
         sa.Column("outcome", sa.String(), nullable=False),
         sa.Column("expected_symbol", sa.String(), nullable=False),
         sa.Column("returned_symbol", sa.String(), nullable=False),
+        sa.Column("symbol_source", sa.String(), nullable=False),
         sa.Column("provider", sa.String(), nullable=True),
         sa.Column("return_basis", sa.String(), nullable=True),
         sa.Column("currency", sa.String(), nullable=True),
@@ -48,11 +52,14 @@ def upgrade() -> None:
         sa.Column("alias_version", sa.String(), nullable=False),
         sa.Column("fetched_at", sa.String(), nullable=False),
         sa.Column("created_at", sa.String(), nullable=False),
+        sa.Column("dedupe_key", sa.String(), nullable=True),
     )
     op.create_index("ix_moe_series_date", "market_observation_evidence",
                     ["series_kind", "series_key", "source", "price_date"])
+    op.create_index("uq_moe_dedupe_key", "market_observation_evidence", ["dedupe_key"], unique=True)
 
 
 def downgrade() -> None:
+    op.drop_index("uq_moe_dedupe_key", table_name="market_observation_evidence")
     op.drop_index("ix_moe_series_date", table_name="market_observation_evidence")
     op.drop_table("market_observation_evidence")

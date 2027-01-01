@@ -22,6 +22,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+
+from tests.market_data_fake_support import echo_symbol  # noqa: E402
 from sqlalchemy import create_engine
 from sqlalchemy.orm import configure_mappers, sessionmaker
 
@@ -58,6 +60,7 @@ class _Agg:
     def __init__(self, bars):
         self._bars = bars
 
+    @echo_symbol  # H-379: Balken tragen das angefragte Symbol
     def get_history(self, symbol, start, end):
         return list(self._bars)
 
@@ -166,6 +169,7 @@ class _Prov:
     def __init__(self, pts, ccy="USD"):
         self._pts = pts
 
+    @echo_symbol  # H-379: Balken tragen das angefragte Symbol
     def get_history(self, symbol, start, end):
         return [SimpleNamespace(date=d, close=Decimal(v), adjusted_close=Decimal(v)) for d, v in self._pts]
 
@@ -237,7 +241,8 @@ def test_migration_runtime_patch_and_model_agree(tmp_path):
     from tests.h10_support import alembic_cfg
 
     script = ScriptDirectory.from_config(alembic_cfg("sqlite://"))
-    assert script.get_heads() == ["a9d4c7e2f5b8"]  # h357a: Nachmessung hinter int4d: D1-6 NAV-Historie hinter fee6d Lauf-Gebuehrenherkunft hinter w41b hinter D1-12
+    from tests.alembic_head_support import ALEMBIC_HEAD
+    assert script.get_heads() == [ALEMBIC_HEAD]
     assert script.get_revision("d3b9f6a1c8e7").down_revision == "c4d8e2a6f9b1"  # int4c: hinter #1177
     path = tmp_path / "d1_12.db"
     cfg = alembic_cfg(f"sqlite:///{path}")

@@ -21,6 +21,9 @@ from services.market_data.asset_class_price_backfill import (
     _bar_raw_close_rappen,
     _resolve_currency,
     bar_observation,
+    bar_symbol_source,
+    identity_error,
+    identity_refusal,
     series_terms,
     _fx_symbol_for,
     _upsert_fx,
@@ -190,6 +193,14 @@ def _refresh_asset_class_prices(db: Session, aggregator: Any, errors: list[dict]
     for asset_class, symbol in dict(DEFAULT_SYMBOL_MAP).items():
         try:
             bar = aggregator.get_eod(symbol, target_date)
+            # A1209-01 (C-H357-02): derselbe Identitaetsweg wie Backfill und
+            # Nachlauf -- eine Antwort fuer ein anderes Instrument wird nie unter
+            # dem angefragten Symbol gespeichert (Konflikt vor jeder Aenderung).
+            refusal = identity_refusal(symbol, [bar])
+            if refusal is not None:
+                errors.append(identity_error(
+                    {"scope": "asset_class", "asset_class": asset_class, "symbol": symbol}, refusal))
+                continue
             # H-328 P0-1a: der Tagesabruf ist eine Kursreihe OHNE Ausschuettungen
             # (je Tag der damalige Schlusskurs; ein Ex-Tag fehlt in der Reihe).
             # Gespeichert wird daher der Rohkurs mit Basis PR, nie als TR.
@@ -259,6 +270,10 @@ def _refresh_fx_rates(
         symbol = _fx_symbol_for(currency)
         try:
             bar = aggregator.get_eod(symbol, target_date)
+            refusal = identity_refusal(symbol, [bar])  # A1209-01: wie Kurse
+            if refusal is not None:
+                errors.append(identity_error({"scope": "fx", "currency": currency, "symbol": symbol}, refusal))
+                continue
             rate = _bar_rate_to_chf_x10000(bar)
             if rate is None:
                 raise ValueError("Provider lieferte keinen gueltigen FX-Schlusskurs.")
@@ -284,6 +299,10 @@ def _refresh_fx_rates(
                     source=f"{DAILY_PRICE_SOURCE_PREFIX}:{symbol}",
                     overwrite=True,
                     observation=bar_observation(bar, fx=True),
+                    evidence={"expected_symbol": symbol, "returned_symbol": bar.symbol,
+                              "symbol_source": bar_symbol_source(bar),
+                              "provider": str(getattr(bar, "source", None) or "unknown"),
+                              "fetched_at": datetime.utcnow().isoformat()},
                 )
         except Exception as exc:  # noqa: BLE001
             errors.append({

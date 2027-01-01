@@ -42,6 +42,7 @@ import json
 
 from models.snapshots import AssetClassAnnualReturn, AssetClassAnnualReturnQuarantine
 from services.market_data.exceptions import MarketDataError
+from services.market_data.return_provenance import identity_error, identity_refusal  # A1209-01
 from services.market_data.return_provenance import (  # noqa: F401 - Datenschicht-API (Re-Export)
     DEFAULT_PROXY_CURRENCY,
     MANUAL_SOURCE_PREFIX,
@@ -496,6 +497,12 @@ def backfill_annual_returns(
                 "symbol": symbol,
                 "reason": "Provider lieferte keine Bars für den Zeitraum.",
             })
+            continue
+        # A1209-01 (C-H357-02): derselbe Identitaetsweg wie die Tageskurse --
+        # eine Jahresrendite aus einem fremden Instrument wird nie gespeichert.
+        refusal = identity_refusal(symbol, bars)
+        if refusal is not None:
+            errors.append(identity_error({"asset_class": asset_class, "symbol": symbol}, refusal))
             continue
 
         currency = _series_currency(symbol, bars)

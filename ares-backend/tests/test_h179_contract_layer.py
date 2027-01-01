@@ -752,7 +752,8 @@ def test_alembic_frozen_approver_columns_folded_into_c7e1_up_down_up(tmp_path):
 
     url = f"sqlite:///{tmp_path / 's02.db'}"
     script = ScriptDirectory.from_config(alembic_cfg(url))
-    assert script.get_heads() == ["a9d4c7e2f5b8"]  # h357a: Nachmessung hinter int4d: D1-6 NAV-Historie hinter fee6d Lauf-Gebuehrenherkunft hinter w41b Beobachtungsstatus hinter D1-12 Handelskalender je Jahresrendite hinter H-328 Tageskurs-Herkunft hinter H-314 W4-1 Produkt-Beta hinter W4-4 Planungsstandard Lebensdauer hinter H-316 Seitengebuehren hinter R-00d Fehlbetrags-Snapshot hinter H-297 Produktdaten-Pruefstatus hinter H-292 BT-18 Zinsreihen-Quarantaene hinter H-292 BT-11 Renditeschluessel hinter H-292 BT-12 Renditeprovenienz hinter K-26 CMA-Index je Firma hinter K-25c MWST-Status der Firma hinter K-25b exakter Wechselkurs hinter E-Mail je Firma eindeutig (H-287) hinter H-226 B5a Integrationskernel hinter H-226 B3a OIDC hinter H-226 B4b Rate-Limit hinter H-226 B4a Machine Principals hinter H-226 B2 KEK-Umschlag hinter C-H225-03 Leerlauf hinter H-222 Seed-BIGINT hinter H-208-Haertung hinter H-206 Referenzpakete hinter C-COMP-02 V2 (6.1/6.3/6.4) hinter C-COMP-02 hinter K3
+    from tests.alembic_head_support import ALEMBIC_HEAD
+    assert script.get_heads() == [ALEMBIC_HEAD]
     assert "e5a9c3d7b1f4" not in {r.revision for r in script.walk_revisions()}
     frozen = {"approver_role", "approver_ready", "approver_mailbox_digest", "creator_mailbox_digest"}
     command.upgrade(alembic_cfg(url), "c7e1a9d3f5b2")

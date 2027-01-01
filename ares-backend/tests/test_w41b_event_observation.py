@@ -220,7 +220,7 @@ def test_foreign_symbol_keeps_the_stated_currency(ccy):
     from services.market_data.asset_class_price_backfill import _fresh_series
 
     fresh, _provider, basis, currency, refusal = _fresh_series(
-        "Aktien", [_bar("SYN", "2024-01-12", 111, currency=ccy, adjusted=111, source="test")])
+        "Aktien", [_bar("SYN", "2024-01-12", 111, currency=ccy, adjusted=111, source="test")], expected_symbol=None)
     assert refusal is None and currency == ccy and basis == "TR"
     assert fresh["2024-01-12"][:3] == (11100, 11100, ccy)
 
@@ -231,7 +231,7 @@ def test_swiss_price_index_stays_chf_price_return():
     from services.market_data.asset_class_price_backfill import _fresh_series
 
     fresh, _p, basis, currency, refusal = _fresh_series(
-        "Aktien", [_bar("^SSMI", "2009-12-30", 6545.91, currency="CHF", adjusted=6600)])
+        "Aktien", [_bar("^SSMI", "2009-12-30", 6545.91, currency="CHF", adjusted=6600)], expected_symbol=None)
     assert refusal is None and (currency, basis) == ("CHF", "PR")
     assert fresh["2009-12-30"][:3] == (654591, 654591, "CHF")
 
@@ -240,17 +240,17 @@ def test_catalog_currency_wins_over_a_provider_guess():
     """Belegte Katalogwaehrung (^SSMI = CHF) gilt auch, wenn der Anbieter USD rät."""
     from services.market_data.asset_class_price_backfill import _fresh_series
 
-    _f, _p, _b, currency, refusal = _fresh_series("Aktien", [_bar("^SSMI", "2009-12-30", 6545.91, currency="USD")])
+    _f, _p, _b, currency, refusal = _fresh_series("Aktien", [_bar("^SSMI", "2009-12-30", 6545.91, currency="USD")], expected_symbol=None)
     assert refusal is None and currency == "CHF"
 
 
 def test_missing_or_mixed_currency_is_refused():
     from services.market_data.asset_class_price_backfill import REFUSAL_CAUSES, _fresh_series
 
-    *_r, refusal = _fresh_series("Aktien", [_bar("SYN", "2024-01-12", 111, currency="")])
+    *_r, refusal = _fresh_series("Aktien", [_bar("SYN", "2024-01-12", 111, currency="")], expected_symbol=None)
     assert refusal["cause"] == "currency_unproven"
     *_r, refusal = _fresh_series("Aktien", [_bar("SYN", "2024-01-11", 111, currency="USD"),
-                                            _bar("SYN", "2024-01-12", 111, currency="CHF")])
+                                            _bar("SYN", "2024-01-12", 111, currency="CHF")], expected_symbol=None)
     assert refusal["cause"] == "currency_mixed"
     assert {"currency_unproven", "currency_mixed"} <= set(REFUSAL_CAUSES)
 
@@ -266,13 +266,17 @@ def test_same_close_is_no_holiday_the_calendar_decides():
     from services.market_data.asset_class_price_backfill import _fresh_series
 
     fresh, *_r = _fresh_series("Aktien", [_bar("^SSMI", "2008-12-30", 5534.53, currency="CHF"),
-                                          _bar("^SSMI", "2008-12-31", 5534.53, currency="CHF")])
+                                          _bar("^SSMI", "2008-12-31", 5534.53, currency="CHF")], expected_symbol=None)
     assert fresh["2008-12-30"][3] == "observed" and fresh["2008-12-31"][3] == "carried"
     fresh, *_r = _fresh_series("Aktien", [_bar("URTH", "2024-01-11", 100, adjusted=100, volume=10),
                                           _bar("URTH", "2024-01-12", 100, adjusted=100, volume=10),
                                           _bar("URTH", "2024-01-15", 100, adjusted=100, volume=10),
-                                          _bar("URTH", "2024-01-16", 100, adjusted=100, volume=0)])
+                                          _bar("URTH", "2024-01-16", 100, adjusted=100, volume=0)], expected_symbol=None)
     assert [fresh[d][3] for d in sorted(fresh)] == ["observed", "observed", "carried", "carried"]
+
+
+_FX_EV = {"expected_symbol": "CHF=X", "returned_symbol": "CHF=X", "symbol_source": "request_echo",
+          "provider": "test", "fetched_at": NOW}  # H-379 A1209-04: Nachweis des Abrufs
 
 
 def test_fx_weekend_is_carried_and_status_is_written(session_factory):
@@ -287,8 +291,8 @@ def test_fx_weekend_is_carried_and_status_is_written(session_factory):
         s.commit()
         # Altbestand mit gleichem Kurs erhaelt den Status nachgetragen.
         assert _upsert_fx(s, currency="USD", price_date="2024-01-12", rate_to_chf_x10000=8500,
-                          source="backfill:CHF=X", overwrite=True, observation="observed") is True
+                          source="backfill:CHF=X", overwrite=True, observation="observed", evidence=_FX_EV) is True
         assert _upsert_fx(s, currency="USD", price_date="2024-01-12", rate_to_chf_x10000=8500,
-                          source="backfill:CHF=X", overwrite=True, observation="observed") is False
+                          source="backfill:CHF=X", overwrite=True, observation="observed", evidence=_FX_EV) is False
         s.commit()
         assert s.get(AssetClassFxHistory, "x").observation == "observed"

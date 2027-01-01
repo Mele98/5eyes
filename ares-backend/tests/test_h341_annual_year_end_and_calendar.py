@@ -23,6 +23,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.market_data_fake_support import echo_symbol  # noqa: E402
+
 from models.snapshots import AssetClassAnnualReturn
 from services.market_data.annual_returns_backfill import backfill_annual_returns
 from services.market_data.sub_asset_backfill import backfill_sub_asset_annual_returns
@@ -61,6 +63,7 @@ class _Prov:
     def __init__(self, bars):
         self._bars = bars
 
+    @echo_symbol  # H-379: Balken tragen das angefragte Symbol
     def get_history(self, symbol, start, end):
         return list(self._bars)
 
@@ -412,6 +415,7 @@ class _StuckProv:
     def __init__(self, name, fail=False):
         self.name, self.fail = name, fail
 
+    @echo_symbol  # H-379: Balken tragen das angefragte Symbol
     def get_history(self, symbol, start, end):
         if self.fail:
             from services.market_data.exceptions import MarketDataError
@@ -427,6 +431,7 @@ class _StuckAgg:
     def __init__(self, fail=False):
         self.providers = [_StuckProv("yfinance", fail), _StuckProv("stooq", fail)]
 
+    @echo_symbol  # H-379: Balken tragen das angefragte Symbol
     def get_history(self, symbol, start, end):
         return self.providers[0].get_history(symbol, start, end)
 

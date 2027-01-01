@@ -737,21 +737,26 @@ def verify_backup_manifest(manifest_path: str | Path, *, hmac_key: str | None = 
 
 
 def verify_backup_sidecars(src: Path, *, verify_hash: bool = True, verify_hmac: bool = True,
-                           hmac_key: str | None = None) -> tuple[bool, bool]:
+                           hmac_key: str | None = None, sidecar_of: Path | None = None) -> tuple[bool, bool]:
     """SHA256- und HMAC-Begleitdatei einer Sicherung pruefen, ohne die Datei
     als Datenbank zu oeffnen (``restore_database`` und, VOR jeder Leseprobe,
     ``maintenance.restore_backup``). Returns (hash_verified, hmac_verified);
-    Abbruch als ``BackupVerificationError``."""
+    Abbruch als ``BackupVerificationError``.
+
+    A1209-07: ``sidecar_of`` = die Sicherung, neben der die Begleitdateien
+    liegen, wenn ``src`` deren private, einmal gelesene Kopie ist (Pruefung
+    und jedes weitere Lesen an denselben Bytes, kein Tausch dazwischen)."""
+    sidecar_base = Path(sidecar_of) if sidecar_of is not None else src
     hash_verified = False
     if verify_hash:
         # AB-1: Strikte Verifikation. Ein fehlendes ODER mismatchtes Sidecar
         # fuehrt zum Abbruch — NIE stilles Ueberschreiben der Live-DB mit
         # einem unverifizierten (moeglicherweise korrupten) Backup.
-        sidecar = src.with_suffix(src.suffix + ".sha256")
+        sidecar = sidecar_base.with_suffix(sidecar_base.suffix + ".sha256")
         if not sidecar.exists():
             raise BackupVerificationError(
                 "sha256_sidecar_missing",
-                f"Kein SHA256-Sidecar fuer {src.name} — Restore mit "
+                f"Kein SHA256-Sidecar fuer {sidecar_base.name} — Restore mit "
                 f"verify_hash=True abgelehnt (fehlende Integritaetsgarantie)."
             )
         expected = sidecar.read_text(encoding="utf-8").split()[0].strip()
@@ -759,7 +764,7 @@ def verify_backup_sidecars(src: Path, *, verify_hash: bool = True, verify_hmac: 
         if expected != actual:
             raise BackupVerificationError(
                 "sha256_mismatch",
-                f"SHA256-Mismatch fuer {src.name}: "
+                f"SHA256-Mismatch fuer {sidecar_base.name}: "
                 f"expected={expected[:16]}... actual={actual[:16]}..."
             )
         hash_verified = True
@@ -767,11 +772,11 @@ def verify_backup_sidecars(src: Path, *, verify_hash: bool = True, verify_hmac: 
     hmac_verified = False
     hmac_key = ((settings.backup_hmac_key if hmac_key is None else hmac_key) or "").strip()
     if verify_hmac and hmac_key:
-        hmac_sidecar = src.with_suffix(src.suffix + _HMAC_SIDECAR_SUFFIX)
+        hmac_sidecar = sidecar_base.with_suffix(sidecar_base.suffix + _HMAC_SIDECAR_SUFFIX)
         if not hmac_sidecar.exists():
             raise BackupVerificationError(
                 "hmac_sidecar_missing",
-                f"Kein HMAC-Sidecar fuer {src.name} — backup_hmac_key ist "
+                f"Kein HMAC-Sidecar fuer {sidecar_base.name} — backup_hmac_key ist "
                 f"konfiguriert, Restore mit verify_hmac=True abgelehnt "
                 f"(fehlende Authentizitaetsgarantie; ein reiner SHA256-Match "
                 f"beweist keine Authentizitaet)."
@@ -781,7 +786,7 @@ def verify_backup_sidecars(src: Path, *, verify_hash: bool = True, verify_hmac: 
         if not hmac.compare_digest(expected_hmac, actual_hmac):
             raise BackupVerificationError(
                 "hmac_mismatch",
-                f"HMAC-Mismatch fuer {src.name}: Backup ist entweder "
+                f"HMAC-Mismatch fuer {sidecar_base.name}: Backup ist entweder "
                 f"korrupt oder wurde manipuliert (Authentizitaet verletzt)."
             )
         hmac_verified = True
@@ -796,6 +801,7 @@ def restore_database(
     verify_hmac: bool = True,
     db_key: str | None = None,
     hmac_key: str | None = None,
+    sidecar_of: str | Path | None = None,
 ) -> RestoreResult:
     """Stellt eine DB aus einem Backup wieder her.
 
@@ -824,6 +830,10 @@ def restore_database(
         K-06: Signaturschluessel des Backups, wenn er nicht der dieser
         Installation ist (Wiederherstellung auf einem neuen Rechner aus der
         Wiederherstellungsdatei). Default: `settings.backup_hmac_key`.
+    sidecar_of
+        A1209-07: ``backup_path`` ist die private Kopie dieser Sicherung
+        (``maintenance.restore_backup``); die Begleitdateien liegen neben
+        ``sidecar_of`` und werden gegen die Kopie geprueft.
 
     Returns
     -------
@@ -836,7 +846,8 @@ def restore_database(
     _refuse_pending_wal(src)
 
     hash_verified, hmac_verified = verify_backup_sidecars(
-        src, verify_hash=verify_hash, verify_hmac=verify_hmac, hmac_key=hmac_key)
+        src, verify_hash=verify_hash, verify_hmac=verify_hmac, hmac_key=hmac_key,
+        sidecar_of=None if sidecar_of is None else Path(sidecar_of).expanduser().resolve())
 
     # H11 N5 (N-907-18): Das Restore-Ziel wird per os.replace ersetzt -- ohne
     # SQLite-Connect, also ohne Engine-/Roh-Waechter. Owner-Pruefung deshalb

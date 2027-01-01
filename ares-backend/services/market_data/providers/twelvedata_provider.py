@@ -22,7 +22,7 @@ from typing import Any
 
 import requests
 
-from ..base import Bar, MarketDataProvider, ProductInfo
+from ..base import SYMBOL_SOURCE_REQUEST_ECHO, Bar, MarketDataProvider, ProductInfo, response_symbol
 from ..exceptions import ProviderError, RateLimitError, SymbolNotFound
 
 logger = logging.getLogger(__name__)
@@ -83,7 +83,13 @@ class TwelveDataProvider(MarketDataProvider):
         return data
 
     @staticmethod
-    def _to_bar(symbol: str, row: dict, currency: str) -> Bar:
+    def _reported_symbol(symbol: str, data: dict) -> tuple[str, str]:
+        """A1209-02: Symbol der Antwort (``meta.symbol``)."""
+        meta = data.get("meta") if isinstance(data, dict) else None
+        return response_symbol(symbol, symbol, meta.get("symbol") if isinstance(meta, dict) else None)
+
+    @staticmethod
+    def _to_bar(symbol: str, row: dict, currency: str, symbol_source: str = SYMBOL_SOURCE_REQUEST_ECHO) -> Bar:
         try:
             d = Date.fromisoformat(str(row["datetime"]))
             o = Decimal(str(row["open"]))
@@ -102,7 +108,7 @@ class TwelveDataProvider(MarketDataProvider):
             symbol=symbol, date=d,
             open=o, high=h, low=lo, close=c,
             currency=currency or "USD",
-            volume=v, source="twelvedata",
+            volume=v, source="twelvedata", symbol_source=symbol_source,
         )
 
     # ------------------------------------------------------------------ #
@@ -131,7 +137,8 @@ class TwelveDataProvider(MarketDataProvider):
             raise SymbolNotFound(f"twelvedata: keine Zeile <= {on_date} fuer {symbol}")
         # neueste zuerst -> nimm das erste
         candidates.sort(key=lambda t: t[0], reverse=True)
-        return self._to_bar(symbol, candidates[0][1], str(currency))
+        bar_symbol, symbol_source = self._reported_symbol(symbol, data)
+        return self._to_bar(bar_symbol, candidates[0][1], str(currency), symbol_source)
 
     def get_history(self, symbol: str, start: Date, end: Date) -> list[Bar]:
         if end < start:
@@ -151,10 +158,11 @@ class TwelveDataProvider(MarketDataProvider):
         values = data.get("values") or []
         if not isinstance(values, list):
             return []
+        bar_symbol, symbol_source = self._reported_symbol(symbol, data)
         bars: list[Bar] = []
         for v in values:
             try:
-                bars.append(self._to_bar(symbol, v, str(currency)))
+                bars.append(self._to_bar(bar_symbol, v, str(currency), symbol_source))
             except ProviderError:
                 continue
         bars.sort(key=lambda b: b.date)

@@ -37,6 +37,7 @@ from services.market_data.symbol_catalog import (
 )
 # H-334: Handelskalender; ``calendar_maintenance_status`` ist ueber
 # annual_returns_backfill (Re-Export) fuer die Administration erreichbar.
+from services.market_data.aggregator import identity_error, identity_refusal  # noqa: F401 - Re-Export Jahres-/Sub-Backfill (A1209-01)
 from services.trading_calendar import VENUES as TRADING_VENUES
 from services.trading_calendar import VALUATION_CALENDAR_PREFIX, is_known_calendar
 from services.trading_calendar import calendar_maintenance_status  # noqa: F401

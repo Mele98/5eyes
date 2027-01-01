@@ -209,25 +209,33 @@ class MarketObservationEvidence(Base):
     Wechselkurszeile durch einen erneuten Abruf, getrennt von deren
     urspruenglicher Herkunft.
 
-    ``outcome`` ``confirmed`` = Instrument belegt (angefragtes = geliefertes
-    Symbol, ``rule``/``alias_version``) und Wert im Speichermass gleich
+    ``outcome`` ``confirmed`` = Symbol des Abrufs gleich dem angefragten
+    (``rule``/``alias_version``) und Wert im Speichermass gleich
     (``value_unit`` Rappen bzw. Kurs x10000); nur dann erhaelt die Zeile ihren
-    Beobachtungsstatus. ``deviation`` = abweichende Nachmessung, nur hier als
+    Beobachtungsstatus. Was das Symbol belegt, sagt ``symbol_source``
+    (A1209-02): ``provider_response`` = der Anbieter hat das Instrument in
+    seiner Antwort gemeldet (Instrument belegt); ``request_echo`` = die Antwort
+    traegt kein Symbol, ``returned_symbol`` ist das Symbol der Anfrage (kein
+    Anbieterbeleg). ``deviation`` = abweichende Nachmessung, nur hier als
     Vergleich gespeichert (Datenqualitaetsereignis); die Zeile bleibt
-    unveraendert. ``provider``/``fetched_at`` = bestaetigende Quelle und
+    unveraendert, gleiche Nachmessungen eindeutig ueber ``dedupe_key``
+    (A1209-06). ``replaced`` = Wechselkurs bewusst mit «ueberschreiben» ersetzt
+    (A1209-04). ``provider``/``fetched_at`` = bestaetigende Quelle und
     Abrufstand. Global wie die Kursreihen (keine Personendaten)."""
     __tablename__ = "market_observation_evidence"
     __table_args__ = (
         Index("ix_moe_series_date", "series_kind", "series_key", "source", "price_date"),
+        Index("uq_moe_dedupe_key", "dedupe_key", unique=True),
     )
     id = Column(String, primary_key=True)
     series_kind = Column(String, nullable=False)  # "price" | "fx"
     series_key = Column(String, nullable=False)  # Anlageklasse bzw. Waehrung
     source = Column(String, nullable=False)  # Quelle der gespeicherten Zeile
     price_date = Column(String, nullable=False)
-    outcome = Column(String, nullable=False)  # "confirmed" | "deviation"
+    outcome = Column(String, nullable=False)  # "confirmed" | "deviation" | "replaced"
     expected_symbol = Column(String, nullable=False)
     returned_symbol = Column(String, nullable=False)
+    symbol_source = Column(String, nullable=False)  # "provider_response" | "request_echo"
     provider = Column(String, nullable=True)
     return_basis = Column(String, nullable=True)
     currency = Column(String, nullable=True)
@@ -241,6 +249,10 @@ class MarketObservationEvidence(Base):
     alias_version = Column(String, nullable=False)
     fetched_at = Column(String, nullable=False)
     created_at = Column(String, nullable=False)
+    # A1209-06: Kennung einer abweichenden Nachmessung (sonst NULL); der
+    # Unique-Index verhindert dieselbe Abweichung zweimal, auch bei zwei
+    # gleichzeitigen Nachlaeufen.
+    dedupe_key = Column(String, nullable=True)
 
 
 class DepotSnapshot(Base):

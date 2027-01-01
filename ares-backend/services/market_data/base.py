@@ -19,6 +19,33 @@ from decimal import Decimal
 from typing import Optional
 
 
+#: A1209-02 (H-379): Herkunft von ``Bar.symbol``. ``provider_response`` = der
+#: Anbieter hat das Instrument in seiner Antwort selbst gemeldet (und es ist das
+#: angefragte bzw. dessen anbietereigene Schreibweise); ``request_echo`` = die
+#: Antwort traegt kein Symbol, ``symbol`` ist das Argument der Anfrage. Nur
+#: ``provider_response`` belegt das Instrument; ``request_echo`` ist «Symbol der
+#: Anfrage». Standard ist das Echo -- nie ein Beleg ohne Bau.
+SYMBOL_SOURCE_PROVIDER_RESPONSE = "provider_response"
+SYMBOL_SOURCE_REQUEST_ECHO = "request_echo"
+SYMBOL_SOURCES = (SYMBOL_SOURCE_PROVIDER_RESPONSE, SYMBOL_SOURCE_REQUEST_ECHO)
+
+
+def response_symbol(canonical: str, provider_native: str, reported) -> tuple[str, str]:
+    """(``Bar.symbol``, ``Bar.symbol_source``) aus dem Symbol der Antwort.
+
+    ``reported`` = Symbol, das der Anbieter in seiner Antwort meldet (``None``
+    = keines). Meldet er die Schreibweise, mit der angefragt wurde
+    (``provider_native``, Gross-/Kleinschreibung wie beim Anbieter ohne
+    Bedeutung), gilt das kanonische Symbol als belegt. Meldet er ein anderes,
+    traegt der Balken genau dieses fremde Symbol (die Identitaetspruefung
+    lehnt ihn dann ab). Ohne Meldung bleibt es beim Echo der Anfrage."""
+    if not isinstance(reported, str) or not reported.strip():
+        return canonical, SYMBOL_SOURCE_REQUEST_ECHO
+    if reported.strip().upper() == str(provider_native).strip().upper():
+        return canonical, SYMBOL_SOURCE_PROVIDER_RESPONSE
+    return reported.strip(), SYMBOL_SOURCE_PROVIDER_RESPONSE
+
+
 @dataclass(frozen=True)
 class Bar:
     """Ein End-of-Day OHLC-Eintrag fuer ein Symbol.
@@ -40,6 +67,8 @@ class Bar:
     # sondern von einer explizit erlaubten Ersatzquelle (``source``). None =
     # kein Fallback. Ein Fallback ist damit im Ergebnis immer sichtbar.
     fallback_reason: Optional[str] = None
+    # A1209-02: Herkunft von ``symbol`` (siehe SYMBOL_SOURCES).
+    symbol_source: str = SYMBOL_SOURCE_REQUEST_ECHO
 
 
 @dataclass(frozen=True)

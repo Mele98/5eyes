@@ -353,7 +353,9 @@ def test_whitelist_iteriert_nur_die_angegebenen_subassets(sqlite_db):
         _bar("^SP500TR", 2005, 2100.0),
     ]
     provider = FakeProvider("yfinance", {"^SP500TR": bars_spx})
-    bloomberg = FakeProvider("bloomberg", {"SMIC Index": bars_smi, "SPXT Index": bars_spx})  # Cascade: SPXT vor ^SP500TR
+    # H-379 A1209-01: SPXT-Balken tragen ihr eigenes Symbol (vorher die ^SP500TR-Balken).
+    bars_spxt = [_bar("SPXT Index", 2004, 2000.0, day=31), _bar("SPXT Index", 2005, 2100.0)]
+    bloomberg = FakeProvider("bloomberg", {"SMIC Index": bars_smi, "SPXT Index": bars_spxt})  # Cascade: SPXT vor ^SP500TR
     aggregator = MarketDataAggregator([provider, bloomberg])
 
     result = backfill_sub_asset_annual_returns(

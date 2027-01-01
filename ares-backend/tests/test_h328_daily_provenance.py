@@ -385,7 +385,7 @@ def test_daily_refresh_rows_are_price_return_with_provenance(sf, monkeypatch):
     from models.snapshots import AssetClassPriceHistory
 
     def _eod(symbol, on_date):
-        return SimpleNamespace(date=dt.date(2026, 12, 23), close=Decimal("100.00"),
+        return SimpleNamespace(date=dt.date(2026, 12, 23), close=Decimal("100.00"), symbol=symbol,  # H-379
                                adjusted_close=Decimal("97.00"), currency="USD", source="yfinance")
 
     with sf() as s:
@@ -504,7 +504,8 @@ def test_migration_up_down_up_and_runtime_patch_agree(tmp_path):
 
     cols = ("provider", "symbol", "return_basis", "adjustment_as_of", "fetched_at", "raw_close_rappen")
     script = ScriptDirectory.from_config(alembic_cfg("sqlite://"))
-    assert script.get_heads() == ["a9d4c7e2f5b8"]  # h357a: Nachmessung hinter int4d: D1-6 NAV-Historie hinter fee6d Lauf-Gebuehrenherkunft hinter w41b Beobachtungsstatus hinter int4c: D1-12 haengt hinter H-328
+    from tests.alembic_head_support import ALEMBIC_HEAD
+    assert script.get_heads() == [ALEMBIC_HEAD]
     # int4b: H-328 haengt hinter W4-1 (#1174, b4d8e2f6a1c3), im PR an a9e4c2f7b316.
     assert script.get_revision("c4d8e2a6f9b1").down_revision == "b4d8e2f6a1c3"
     path = tmp_path / "h328.db"

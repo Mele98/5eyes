@@ -651,7 +651,7 @@
     "oidc_login_states": "Kurzlebige Anmeldevorgaenge des Unternehmens-Logins (Hashes, Nonce, PKCE-Verifier; Benutzer nur als ID)",
     "market_data_cache": "Marktdaten-Zwischenspeicher",
     "market_data_validation_log": "Pruefprotokoll der Marktdaten (Symbole und Abweichungen)",
-    "market_observation_evidence": "Marktdaten (Nachmessungen gespeicherter Kurse: Symbolbeleg, bestaetigende Quelle, Abweichungen; h357a)",
+    "market_observation_evidence": "Marktdaten (Nachmessungen gespeicherter Kurse: Symbol und dessen Herkunft, bestaetigende Quelle, Abweichungen; h357a)",
     "optimizer_policies": "Optimierer-Parameter (Referenzdaten)",
     "price_history": "Preisreihen der Produkte",
     "product_eligibility_rule_sets": "Regelwerke der Produkteignung (Referenzdaten)",

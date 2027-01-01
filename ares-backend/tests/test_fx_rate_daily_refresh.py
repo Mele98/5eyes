@@ -144,7 +144,7 @@ def test_one_colliding_currency_does_not_lose_the_others(session_factory, monkey
     monkeypatch.setattr(backfill_mod, "uuid4", _fake_uuid4)
 
     def _fake_get_eod(symbol, on_date):
-        return SimpleNamespace(date=target_date, close=Decimal("1.05"), adjusted_close=None)
+        return SimpleNamespace(date=target_date, close=Decimal("1.05"), adjusted_close=None, symbol=symbol)  # H-379
 
     fake_aggregator = SimpleNamespace(get_eod=_fake_get_eod)
 

@@ -4,6 +4,8 @@ import hashlib
 import json
 import logging
 import re
+import shutil
+import tempfile
 import zipfile
 from collections import deque
 from datetime import datetime, timezone
@@ -278,21 +280,33 @@ def restore_backup(
     # h357a: Pruefsumme und Signatur VOR jeder Leseprobe -- eine manipulierte
     # Sicherung wird als solche abgelehnt, nie zuerst als Datenbank geoeffnet
     # (vorher meldete ein gekipptes Byte im Schemabereich «nicht lesbar»).
+    # A1209-07 (TOCTOU): die Sicherung wird genau EINMAL gelesen, in eine
+    # private Kopie; Pruefsumme/Signatur, Leseprobe und Wiederherstellung
+    # laufen nur noch an dieser Kopie. Ein Tausch der Datei im
+    # Sicherungsordner nach der Pruefung wirkt nicht mehr.
     src = Path(backup_path).expanduser().resolve()
-    if src.exists():
+    if not src.exists():
+        result = backup_engine.restore_database(  # meldet die fehlende Datei typisiert
+            backup_path=backup_path, target_db_path=target, verify_hash=verify_hash, verify_hmac=verify_hmac,
+            db_key=db_key, **({} if hmac_key is None else {"hmac_key": hmac_key}))
+    else:
         backup_engine._refuse_pending_wal(src)  # noqa: SLF001 -- gleiche Reihenfolge wie restore_database
-        backup_engine.verify_backup_sidecars(
-            src, verify_hash=verify_hash, verify_hmac=verify_hmac,
-            **({} if hmac_key is None else {"hmac_key": hmac_key}))
-    _assert_restorable_single_company(Path(backup_path), db_key=db_key)
-    result = backup_engine.restore_database(
-        backup_path=backup_path,
-        target_db_path=target,
-        verify_hash=verify_hash,
-        verify_hmac=verify_hmac,
-        db_key=db_key,
-        **({} if hmac_key is None else {"hmac_key": hmac_key}),
-    )
+        with tempfile.TemporaryDirectory(prefix="ares-restore-") as tmp:
+            staged = Path(tmp) / src.name
+            shutil.copyfile(src, staged)
+            backup_engine.verify_backup_sidecars(
+                staged, verify_hash=verify_hash, verify_hmac=verify_hmac, sidecar_of=src,
+                **({} if hmac_key is None else {"hmac_key": hmac_key}))
+            _assert_restorable_single_company(staged, db_key=db_key)
+            result = backup_engine.restore_database(
+                backup_path=staged,
+                target_db_path=target,
+                verify_hash=verify_hash,
+                verify_hmac=verify_hmac,
+                db_key=db_key,
+                sidecar_of=src,
+                **({} if hmac_key is None else {"hmac_key": hmac_key}),
+            )
     # Zweite Pruefung am wiederhergestellten Ziel, bevor der Dienst die Datei
     # wieder oeffnet (gleiche Regel wie beim Start).
     _check_single_company_file(Path(target), db_key=db_key)

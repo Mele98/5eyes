@@ -124,7 +124,7 @@ def test_codex_probe_mixed_series_is_refused():
     fresh, *_x, refusal = _fresh_series("equities", [_bar("SYN-A", "2011-08-09", "99"), _bar("SYN-B", DAY, "100")],
                                         expected_symbol="SYN-A")
     assert fresh == {} and refusal == {"cause": "symbol_mismatch", "expected": "SYN-A", "returned": "SYN-B",
-                                       "date": DAY}
+                                       "symbol_source": "request_echo", "date": DAY}  # H-379: Symbolherkunft
 
 
 # --- echte DB: A/A, A/B, B am mittleren Tag, A/B am selben Tag ----------------------
@@ -210,7 +210,10 @@ def test_explicit_alias_only_from_the_versioned_list(monkeypatch, session_factor
     assert dict(b.SYMBOL_ALIASES) == {} and b.SYMBOL_ALIAS_VERSION == "symbol-alias.v1:empty"
     assert b.symbol_identity("SYN-A", "SYN-A") and not b.symbol_identity("SYN-A", "SYN-B")
     assert not b.symbol_identity("SYN-A", None) and not b.symbol_identity(None, "SYN-A")
-    monkeypatch.setattr(b, "SYMBOL_ALIASES", {"SYN-A": frozenset({"SYN-A.X"})})
+    import services.market_data.aggregator as agg  # H-379: die eine Aliasliste (Identitaetsweg)
+
+    assert b.SYMBOL_ALIASES is agg.SYMBOL_ALIASES and b.symbol_identity is agg.symbol_identity
+    monkeypatch.setattr(agg, "SYMBOL_ALIASES", {"SYN-A": frozenset({"SYN-A.X"})})
     assert b.symbol_identity("SYN-A", "SYN-A.X") and not b.symbol_identity("SYN-A.X", "SYN-A")
     with session_factory() as s:
         _seed(s, {DAY: 10000})
@@ -406,5 +409,6 @@ def test_observation_evidence_table_is_registered_and_migrated():
 
     assert "market_observation_evidence" in GLOBAL_REFERENCE_PLAIN_TABLES
     script = ScriptDirectory.from_config(alembic_cfg("sqlite://"))
-    assert script.get_heads() == ["a9d4c7e2f5b8"]
+    from tests.alembic_head_support import ALEMBIC_HEAD
+    assert script.get_heads() == [ALEMBIC_HEAD]
     assert script.get_revision("a9d4c7e2f5b8").down_revision == "f2a6c9e4b8d1"

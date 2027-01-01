@@ -26,9 +26,10 @@ from __future__ import annotations
 import dataclasses
 import logging
 from datetime import date as Date
-from typing import Any, Iterable
+from types import MappingProxyType
+from typing import Any, Iterable, Mapping
 
-from .base import Bar, MarketDataProvider, ProductInfo
+from .base import SYMBOL_SOURCE_PROVIDER_RESPONSE, SYMBOL_SOURCE_REQUEST_ECHO, Bar, MarketDataProvider, ProductInfo
 from .exceptions import (
     AuthoritativeSymbolNotFound,
     MarketDataError,
@@ -47,6 +48,65 @@ AUTHORITATIVE_PROVIDER_UNAVAILABLE = "AUTHORITATIVE_PROVIDER_UNAVAILABLE"
 # sichtbar und geht nicht im generischen Code auf.
 AUTHORITATIVE_PROVIDER_RATE_LIMITED = "AUTHORITATIVE_PROVIDER_RATE_LIMITED"
 
+
+# --- A1209-01: der EINE Identitaetsweg fuer gelieferte Balken ---------------
+# Hier, beim Aggregator, weil jeder Schreiber von Anbieterbalken (Backfill,
+# Tagesjob, Jahresrenditen, Sub-Anlageklassen, Produktkurse) ihn ohnehin
+# importiert; ``asset_class_price_backfill`` exportiert die Namen weiter.
+
+#: C-H357-02 (h357a): explizit belegte Alias-Abbildungen, angefragtes
+#: kanonisches Symbol -> vom Anbieter zurueckgemeldetes Symbol. Versioniert;
+#: ohne Eintrag gilt nur exakte Gleichheit. Alle angebundenen Anbieter melden
+#: das angefragte Symbol unveraendert zurueck, die Liste ist deshalb leer.
+SYMBOL_ALIAS_VERSION = "symbol-alias.v1:empty"
+SYMBOL_ALIASES: Mapping[str, frozenset[str]] = MappingProxyType({})
+
+def symbol_identity(expected: str | None, returned, aliases: Mapping[str, frozenset[str]] | None = None) -> bool:
+    """C-H357-02: traegt der Balken das angefragte Symbol? Exakt gleich
+    oder ein explizit gelisteter Alias; fehlend oder fremd = nein. Ob das
+    Symbol vom Anbieter stammt, sagt ``bar_symbol_source`` (A1209-02)."""
+    if not expected or not isinstance(returned, str) or not returned:
+        return False
+    if returned == expected:
+        return True
+    return returned in (SYMBOL_ALIASES if aliases is None else aliases).get(expected, frozenset())
+
+
+def bar_symbol_source(bar) -> str:
+    """A1209-02: Herkunft des Balkensymbols; unbekannt = Echo der Anfrage
+    (nie ein Anbieterbeleg ohne Angabe des Anbieters)."""
+    value = getattr(bar, "symbol_source", None)
+    return SYMBOL_SOURCE_PROVIDER_RESPONSE if value == SYMBOL_SOURCE_PROVIDER_RESPONSE else SYMBOL_SOURCE_REQUEST_ECHO
+
+
+def identity_refusal(expected_symbol: str, bars) -> dict | None:
+    """C-H357-02 / A1209-01: der EINE Identitaetsweg fuer jeden Schreiber von
+    Anbieterbalken (Backfill, Verlaengern, Nachlauf, Tagesjob, Jahresrenditen,
+    Produktkurse). Traegt jeder Balken das angefragte Symbol
+    (``symbol_identity``)? Sonst die Ablehnung ``symbol_mismatch`` mit dem
+    ersten fremden Balken -- vor jeder Aenderung, fuer den ganzen Abruf."""
+    for bar in bars or ():
+        returned = getattr(bar, "symbol", None)
+        if not symbol_identity(expected_symbol, returned):
+            day = getattr(bar, "date", None)
+            return {"cause": "symbol_mismatch", "expected": expected_symbol, "returned": returned,
+                    "symbol_source": bar_symbol_source(bar),
+                    "date": day.isoformat() if hasattr(day, "isoformat") else None}
+    return None
+
+
+#: A1209-01: Grund einer Identitaetsablehnung (``symbol_mismatch``).
+SYMBOL_MISMATCH_REASON = (
+    "Quelle und Symbol der Kurszeilen widersprechen sich; eine Reihe stammt aus genau einem "
+    "Instrument. Nichts geschrieben."
+)
+
+
+def identity_error(scope: Mapping, refusal: Mapping) -> dict:
+    """A1209-01: Fehlerzeile eines abgelehnten Abrufs -- Umfang, Ursache,
+    Grund und Einzelheiten der Ablehnung; nichts geschrieben."""
+    return {**scope, "cause": refusal["cause"], "reason": SYMBOL_MISMATCH_REASON,
+            "detail": {k: v for k, v in refusal.items() if k != "cause"}}
 
 def _is_authoritative(provider: MarketDataProvider) -> bool:
     return bool(getattr(provider, "authoritative", False))

@@ -26,7 +26,7 @@ from typing import Any, Callable, ContextManager
 from core.evidence import SCHEME_V1_ASCII, evidence_hash
 
 from .aggregator import MarketDataAggregator
-from .base import Bar, ProductInfo
+from .base import SYMBOL_SOURCE_PROVIDER_RESPONSE, SYMBOL_SOURCE_REQUEST_ECHO, Bar, ProductInfo
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +61,9 @@ def _bar_to_dict(bar: Bar) -> dict:
         "adjusted_close": str(bar.adjusted_close) if bar.adjusted_close is not None else None,
         "source": bar.source,
         **_fallback_entry(bar.fallback_reason),
+        # A1209-02: nur ein Anbieterbeleg wird vermerkt; bestehende Payloads
+        # (Echo) bleiben unveraendert.
+        **({"symbol_source": bar.symbol_source} if bar.symbol_source == SYMBOL_SOURCE_PROVIDER_RESPONSE else {}),
     }
 
 
@@ -77,6 +80,8 @@ def _dict_to_bar(d: dict) -> Bar:
         adjusted_close=Decimal(d["adjusted_close"]) if d.get("adjusted_close") is not None else None,
         source=str(d.get("source") or "unknown"),
         fallback_reason=d.get("fallback_reason"),
+        symbol_source=(SYMBOL_SOURCE_PROVIDER_RESPONSE if d.get("symbol_source") == SYMBOL_SOURCE_PROVIDER_RESPONSE
+                       else SYMBOL_SOURCE_REQUEST_ECHO),
     )
 
 

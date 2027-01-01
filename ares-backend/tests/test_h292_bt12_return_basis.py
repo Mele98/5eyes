@@ -17,6 +17,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+
+from tests.market_data_fake_support import echo_symbol  # noqa: E402
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import configure_mappers, sessionmaker
 
@@ -55,6 +57,7 @@ class _Agg:
         self._bars = bars_by_symbol
         self.providers = []
 
+    @echo_symbol  # H-379: Balken tragen das angefragte Symbol
     def get_history(self, symbol, start, end):
         return list(self._bars.get(symbol, []))
 
@@ -139,6 +142,7 @@ class _Prov:
         self.name = name
         self._series = series
 
+    @echo_symbol  # H-379: Balken tragen das angefragte Symbol
     def get_history(self, symbol, start, end):
         return [SimpleNamespace(date=d, close=Decimal(v), adjusted_close=None)
                 for d, v in self._series.get(symbol, [])]
