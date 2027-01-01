@@ -486,6 +486,13 @@ def test_without_contract_results_are_bit_identical_to_before():
     # statt Interpolation): hier 1890 -> 1876 bps auf beiden Seiten; CVaR 95 %
     # (Randmittel ueber genau 5 %) ist in diesem Fall unveraendert. Golden
     # nachher gepinnt, fuer den Digest der Wert davor -- alles uebrige bitgleich.
+    # C-H376-03: Zaehler der Simulationen mit Finanzierungsluecke am Ende (aus
+    # denselben Endwerten gezaehlt, keine neuen Zufallszahlen) und die Kennung
+    # der VaR/CVaR-Methode; hier geprueft, dann entfernt -- sonst bitgleich.
+    assert stripped.pop("var_method_version") == "empirical_floor_tail_mean_v1"
+    for side in ("target", "current"):
+        negative = stripped.pop(f"{side}_negative_end_paths")
+        assert type(negative) is int and 0 <= negative <= stripped["simulations"]
     for side in ("target", "current"):
         assert stripped[f"{side}_var_95_1y_bps"] == 1876
         assert stripped[f"{side}_var_95_1y_bps"] <= stripped[f"{side}_cvar_95_1y_bps"]

@@ -488,7 +488,11 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # .min_risk_score_for_mandate_bps (optional); kein Pfad, kein Feld entfernt
 # (Feld-Diff api/openapi.json: 92 hinzugefuegte, 0 entfernte Zeilen;
 # export_openapi.py; TS-Typen per gen-api-types). Vorher 68a8ed40...f479.
-GOLDEN_OPENAPI_SHA256 = "d88365a4504ce9b439cba1f65664998a883e4babac60dcbb54223310d2115efe"
+# C-H376-03 (H-376): MonteCarloResponse.var_method_version und
+# target_/current_negative_end_paths (optional); kein Pfad, kein Feld entfernt
+# (Feld-Diff api/openapi.json: 35 hinzugefuegte, 0 entfernte Zeilen;
+# export_openapi.py; TS-Typen per gen-api-types). Vorher d88365a4...efe.
+GOLDEN_OPENAPI_SHA256 = "3abef745c4696de48e1be7fb789046e03ed446dbafe48467d84047875c8781fb"
 
 _PROBE = """
 import hashlib, json
