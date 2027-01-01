@@ -438,7 +438,13 @@ def _digest(result: dict) -> str:
 # (None); sonst ist das Ergebnis identisch (JSON-Vergleich 790f1a56 gegen den
 # Integrationsstand: nur diese zwei Schluessel je Zielzeile kommen hinzu).
 # Vorher 37fc4acf...5c68a6e4c4b79.
-PRE_A4_DIGEST = "0a70099bf3003966a573b7ecce410c6d147c3f569022867c095016b6cdc299e2"
+# Offen-P2-2 (CIO 31.12., PR #1207): das «Medianvermoegen» eines Ausgabenziels
+# (``projected_value_p10/p25/p50/p90_rappen``, SOLL und IST) ist jetzt der
+# Scope-Pfad nach den Abfluessen der hoeheren Raenge (wie A-8 deterministisch),
+# nicht mehr der Pfad ohne Zielabfluesse. Genau diese vier Schluessel je
+# Zielzeile aendern sich (JSON-Vergleich 6325d6c8 gegen #1207, sonst identisch,
+# auch Erfolg und Fehlbetrag); vorher 0a70099b...6cdc299e2.
+PRE_A4_DIGEST = "f1b8d6b8239dfb1b2b0eb1096c604342d86897b3c2f4363b5e9b5e59913e1c6f"
 
 
 def _without_h310c_shortfall_reference(result: dict) -> tuple[dict, list]:

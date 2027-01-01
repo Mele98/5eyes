@@ -159,6 +159,20 @@ def test_higher_rank_shortfall_on_its_own_path_is_not_charged_to_the_lower_rank(
     assert rank_group_charges(le, lt, {1: 30}, {3: 50}) == {1: 0}
 
 
+def test_top_rank_pays_off_a_foreign_deficit_first():
+    """Oberster Rang: ein Defizit, das nicht aus eigenen Raten stammt (Defizit
+    schon zu Beginn, Ausgabe ausserhalb der Ziele), wird zuerst getilgt. Pfad
+    dauerhaft -100 (jede Rate nur durch einen gleich hohen Zufluss gedeckt):
+    vorher «bezahlt» (kein Defizitzuwachs), jetzt unbezahlt -- wie der
+    bisherige Erfolg (Pfad an der Faelligkeit < 0 = nicht erreicht). Ein
+    Defizit aus den eigenen, schon angelasteten Raten zaehlt nicht doppelt."""
+    assert rank_group_charges([-100, -100, -100], None, {1: 30, 2: 30}) == {1: 30, 2: 30}
+    assert rank_group_charges([100, -30, -100], None, {1: 130, 2: 100}) == {1: 30, 2: 70}
+    # Defizit aus eigener Rate, danach Zufluss und erneut Defizit: bisherige
+    # Regel (Defizitzuwachs) bleibt die Untergrenze -- konservativ.
+    assert rank_group_charges([0, -30, 70, -30], None, {1: 30, 3: 100}) == {1: 30, 3: 30}
+
+
 def test_back_charge_per_column_is_bounded_by_what_is_due_there():
     """Hand: eine Ausgabe ausserhalb der Ziele ist keine Reservierung (K-01:
     bezahlt bei Faelligkeit). Oberster Rang: Start 90, faellig 100 in Spalte 1
@@ -190,7 +204,8 @@ def test_property_paying_the_reported_cover_is_financeable_on_the_path(seed):
     """Renditen -40 % .. +40 %, Zufluesse >= 0: zahlt man genau die
     ausgewiesenen Deckungen, bleibt der Pfad >= 0 (Summe der Deckungen <=
     Vermoegen + Zufluesse + Ertraege des Pfads). Je Rate 0 .. Betrag; der
-    oberste Rang folgt der Regel ohne Reservierung (unveraendert)."""
+    oberste Rang: Defizitzuwachs, mindestens das Defizit abzueglich der
+    bisher angelasteten Raten, hoechstens die Rate."""
     rng = random.Random(10_000 + seed)
     horizon, goals, start, factors, cashflows = _case(rng, flat=False)
     cashflows = [abs(value) for value in cashflows]
@@ -203,10 +218,12 @@ def test_property_paying_the_reported_cover_is_financeable_on_the_path(seed):
     assert min(path) >= 0, (seed, path)
     top = _ranks(goals)[0]
     le = _simulate(start, factors, cashflows, _due(goals, horizon, lambda r: r <= top))
-    for column, charge in charges[top].items():
-        new = max(Fraction(0), max(Fraction(0), -le[column]) - max(Fraction(0), -le[column - 1]))
+    carried = Fraction(0)
+    for column, charge in sorted(charges[top].items()):
         due = sum(g["series"][column - 1] for g in goals if g["rank"] == top)
-        assert charge == min(Fraction(due), new)
+        new = max(Fraction(0), max(Fraction(0), -le[column]) - max(Fraction(0), -le[column - 1]))
+        assert charge == min(Fraction(due), max(new, max(Fraction(0), -le[column]) - carried))
+        carried += charge
 
 
 @pytest.mark.parametrize("seed", range(60))
@@ -244,6 +261,37 @@ def test_vectorised_solver_form_equals_the_per_path_form():
                 assert float(np.asarray(vector[column]).reshape(-1)[0]) == pytest.approx(float(value), abs=1e-6)
 
 
+def test_solver_entry_point_equals_the_per_path_form():
+    """``priority_scope.rank_charges_on_paths`` (vorab vektorisierter
+    Ueberhang, nur Pfade mit Defizit) = Simulation je Pfad: dieselbe Regel,
+    dieselben Zahlen (Laufzeitpfad des Optimierers)."""
+    np = pytest.importorskip("numpy")
+    from types import SimpleNamespace
+
+    from services.optimizer.priority_scope import rank_charges_on_paths
+
+    rng = random.Random(11)
+    checked = 0
+    for _ in range(40):
+        horizon, goals, start, factors, cashflows = _case(rng, flat=False)
+        per_path = _product_charges(horizon, goals, start, factors, cashflows)
+        liabilities = [SimpleNamespace(target_kind="cashflow_in_year", rank=g["rank"],
+                                       liability_path_rappen=tuple(g["series"])) for g in goals]
+        growth = np.array([[1.0]] + [[float(f)] for f in factors])
+        for position, rank in enumerate(_ranks(goals)):
+            le = np.array([[float(v) for v in _simulate(start, factors, cashflows,
+                                                        _due(goals, horizon, lambda r, k=rank: r <= k))]])
+            lt = None
+            if position:
+                lt = np.array([[float(v) for v in _simulate(start, factors, cashflows,
+                                                            _due(goals, horizon, lambda r, k=rank: r < k))]])
+            vector = rank_charges_on_paths(le, lt, rank, liabilities, growth=growth if position else None)
+            for column, value in per_path[rank].items():
+                assert float(vector[column][0]) == pytest.approx(float(value), abs=1e-6)
+                checked += int(value > 0)
+    assert checked > 20  # Anlastungen wirklich belegt
+
+
 _ = date  # Stichtage siehe test_zielwk_recurring_goal_measurement (Produktkette)
 
 
@@ -279,3 +327,42 @@ def test_solver_publication_reserves_the_later_higher_rank_payment():
     assert rows["erst"]["probability"] == 1.0 and rows["erst"]["shortfall_p25_rappen"] == 0
     assert rows["zweit"]["probability"] == 0.0 and rows["zweit"]["shortfall_p25_rappen"] == 30
     assert 80 + (50 - rows["zweit"]["shortfall_p25_rappen"]) <= 100  # Invariante
+
+
+def test_bootstrap_subset_keeps_the_market_factor_of_the_reserved_path():
+    """Gepaarter Bootstrap (``PriorityScopeWealth.subset``): die Auswahl hat
+    keinen Replay-Kontext mehr. Der S-02-Bewertungspfad eines Ausgabenziels
+    im gemeinsamen Scope muss vorher auf dem vollen Wuerfel (mit Marktfaktor)
+    gerechnet sein, sonst rechnete die Auswahl mit 0 % Rendite. Hand: -10 %
+    p.a., Start 100, Rang 2 zahlt 50 im Jahr 1, Rang 1 80 im Jahr 3.
+    Ueberhang in Jahr 3 = 47.6 - 7.1 = 40.5, zurueck auf Jahr 1 mit
+    G = 0.9^2 = 0.81 -> 50 (ganz); ohne Marktfaktor waeren es 40.5."""
+    import numpy as np
+
+    from test_goal_attribution_priority_replay_contracts import _goal
+
+    from services.optimizer.goal_liabilities import goals_to_liabilities
+    from services.optimizer.priority_scope import PriorityScopeWealth, ScopeReplayInputs
+    from services.optimizer.scenario_engine import N_BUCKETS, simulate_wealth_paths
+
+    first = _goal(goal_id="erst", amount=80, rank=1, hardness="Hart")
+    first.horizon_years = 3
+    second = _goal(goal_id="zweit", amount=50, rank=2, hardness="Hart")
+    liabilities = goals_to_liabilities([first, second], horizon_years=3)
+    joint_liability = tuple(liabilities[0].joint_liability_path_rappen)
+    weights = np.full(N_BUCKETS, 1.0 / N_BUCKETS)
+    returns = np.full((6, 3, N_BUCKETS), 0.9)
+    returns[3:] = 1.0  # zweite Haelfte 0 %: Auswahl muss den Pfad treffen
+    kwargs = dict(initial_wealth_rappen=100, weights=weights, return_paths=returns,
+                  cashflow_series_rappen=(0, 0, 0), joint_liability_path_rappen=joint_liability)
+    joint = simulate_wealth_paths(
+        initial_wealth_rappen=100, weights=weights, return_paths=returns,
+        cashflow_series_rappen=[0, 0, 0], liability_path_rappen=list(joint_liability))
+    full = PriorityScopeWealth(joint=joint, liabilities=liabilities, replay=ScopeReplayInputs(**kwargs))
+    index = np.array([0, 4, 1, 1, 5])
+    subset = full.subset(index)
+    zweit = next(goal for goal in liabilities if goal.goal_id == "zweit")
+    assert np.array_equal(subset.for_goal(zweit), full.for_goal(zweit)[index])
+    charges = full.rank_charges(zweit)
+    assert min(charges[1][:3]) > 0  # -10 %-Pfade: Rang 2 ganz oder teilweise angelastet
+    assert np.array_equal(subset.rank_charges(zweit)[1], charges[1][index])

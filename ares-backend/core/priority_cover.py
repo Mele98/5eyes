@@ -19,8 +19,14 @@ reserviert sind, auch die kuenftigen. Rechnerisch je Pfad und je Faelligkeit
   ``c`` faellige Summe der Raenge ``<= r``. Das ist, was die Ranggruppe ``r``
   in ``c`` nicht bezahlen kann, plus was ihre frueheren Zahlungen einem hoeher
   priorisierten Ziel in ``c`` weggenommen haben. Ohne hoeheren Rang
-  (``S<r`` fehlt) ist es der Defizitzuwachs selbst -- die bisherige Regel des
-  obersten Rangs, unveraendert.
+  (``S<r`` fehlt): der Defizitzuwachs (bisherige Regel, C-H283-K01-01),
+  mindestens aber das Defizit in ``c`` abzueglich der bisher angelasteten,
+  also nie ausgezahlten Raten der Gruppe (sie stecken im Pfad, obwohl sie
+  fehlen). Ein Defizit aus anderer Quelle (Ausgabe ausserhalb der Ziele,
+  Defizit schon zu Beginn) wird damit ZUERST getilgt, bevor eine Rate als
+  bezahlt gilt: der oberste Rang ist genau dann ganz gedeckt, wenn sein Pfad
+  an jeder eigenen Faelligkeit >= 0 ist (wie bisher der Erfolg), und
+  Erfolg <=> Fehlbetrag 0 gilt je Pfad.
 * Der Ueberhang wird der Ranggruppe angelastet: zuerst ihrer Faelligkeit in
   ``c``, dann rueckwaerts ihren frueheren Faelligkeiten (die spaeteste
   zuerst), jede hoechstens bis zu ihrem faelligen Betrag. Das ist die
@@ -52,13 +58,12 @@ from typing import Callable, Mapping, Sequence
 RANK_COVER_POLICY = "rank_reserved_scope_v2"
 
 
-def _new_deficit(path, column: int, maximum: Callable):
-    before = maximum(0, -path[column - 1]) if column >= 1 else 0
-    return maximum(0, maximum(0, -path[column]) - before)
-
-
 def _python_where(condition, if_true, if_false):
     return if_true if condition else if_false
+
+
+def _python_positive(value) -> bool:
+    return value > 0
 
 
 def rank_group_charges(
@@ -71,6 +76,8 @@ def rank_group_charges(
     maximum: Callable = max,
     minimum: Callable = min,
     where: Callable = _python_where,
+    positive: Callable = _python_positive,
+    excess_by_column: Mapping | None = None,
 ) -> dict:
     """Unbezahlter Betrag der Ranggruppe je eigener Faelligkeit (siehe Modul).
 
@@ -78,19 +85,46 @@ def rank_group_charges(
     naechsthoeheren Rangs ``S<r`` oder None (oberster Rang). Faelligkeiten in
     Wertspalten (Kalenderjahr ``i`` -> Spalte ``i + 1``). Rueckgabe:
     Spalte -> unbezahlter Gruppenbetrag (0 .. Gruppenfaelligkeit), in Franken
-    der jeweiligen Faelligkeit (mit ``growth`` nicht ganzzahlig)."""
+    der jeweiligen Faelligkeit (mit ``growth`` nicht ganzzahlig).
+
+    ``excess_by_column`` (nur mit ``lt``): der bereits gekappte Ueberhang je
+    Spalte, vorab in einem Schritt ueber alle Spalten gerechnet (Laufzeit;
+    muss der Regel oben entsprechen, fehlende Spalte = kein Ueberhang). Mit
+    ``lt`` haengt der Ueberhang nicht von den Anlastungen ab."""
     higher = {int(c): v for c, v in (higher_due_by_column or {}).items() if v > 0}
     group = {int(c): v for c, v in group_due_by_column.items() if v > 0}
     capacity = dict(group)
     charges = {c: 0 for c in group}
     funded: list[int] = []
+    carried = 0  # oberster Rang: bisher angelastete Raten (im Pfad enthalten)
+    memo: dict = {}
+
+    def deficit(path, key: str, column: int):
+        # Defizit je Spalte einmal (Laufzeit)
+        hit = memo.get((key, column))
+        if hit is None:
+            hit = memo[(key, column)] = maximum(0, -path[column]) if column >= 0 else 0
+        return hit
+
+    def new_deficit(path, key: str, column: int):
+        return maximum(0, deficit(path, key, column) - deficit(path, key, column - 1))
+
+    precomputed = excess_by_column if lt is not None else None
     for column in sorted(set(group) | (set(higher) if lt is not None else set())):
-        excess = _new_deficit(le, column, maximum)
-        if lt is not None:
-            excess = maximum(0, excess - _new_deficit(lt, column, maximum))
-        excess = minimum(excess, group.get(column, 0) + (higher.get(column, 0) if lt is not None else 0))
         if column in group:
             funded.append(column)
+        if precomputed is not None:
+            excess = precomputed.get(column)
+            if excess is None:
+                continue
+        else:
+            if lt is not None:
+                excess = maximum(0, new_deficit(le, "le", column) - new_deficit(lt, "lt", column))
+            else:
+                excess = maximum(new_deficit(le, "le", column), deficit(le, "le", column) - carried)
+            excess = minimum(excess, group.get(column, 0) + (higher.get(column, 0) if lt is not None else 0))
+        if not positive(excess):
+            continue  # nichts anzulasten (Laufzeit; Ergebnis unveraendert)
         factor = 1
         reached = column
         for target in reversed(funded):
@@ -105,5 +139,9 @@ def rank_group_charges(
                 cut = where(usable, minimum(capacity[target], excess / where(usable, factor, 1)), 0)
             capacity[target] = capacity[target] - cut
             charges[target] = charges[target] + cut
+            if lt is None:
+                carried = carried + cut
             excess = maximum(0, excess - cut * factor)
+            if not positive(excess):
+                break
     return charges

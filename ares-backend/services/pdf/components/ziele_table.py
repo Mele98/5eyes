@@ -242,9 +242,14 @@ def _target_pair(entry) -> tuple:
 
 def _target_text(entry) -> str:
     today, due = _target_pair(entry)
-    currency = str((entry or {}).get("currency") or "CHF") if isinstance(entry, Mapping) else "CHF"
-    return goal_value_text(None if today is None else _format_amount(today, currency),
-                           None if due is None else _format_amount(due, currency))
+    code = str(entry.get("currency") or "") if isinstance(entry, Mapping) else ""
+
+    def _amount(value):
+        if value is None:
+            return None
+        return _format_amount(value, code) if code else _format_amount(value)
+
+    return goal_value_text(_amount(today), _amount(due))
 
 
 def _format_amount(rappen: int, currency: str = "CHF") -> str:

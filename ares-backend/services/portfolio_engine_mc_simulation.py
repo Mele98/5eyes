@@ -1900,7 +1900,9 @@ def _goal_scope_success(
     for k in range(samples):
         charges = _rank_charges_on_path(plan_entry, columns, higher, k, growth)
         # Erfolg <=> jede eigene Zahlung gedeckt (keine Gruppenanlastung an einer
-        # eigenen Faelligkeit) <=> Fehlbetrag 0 auf dem Pfad (CIO 31.12.).
+        # eigenen Faelligkeit) <=> Fehlbetrag 0 auf dem Pfad (CIO 31.12.). Der
+        # oberste Rang tilgt zuerst ein fremdes Defizit (priority_cover): ein
+        # dauerhaft negativer Pfad ist nie «erreicht».
         reached += int(not any(charges.get(c) for c in due))
         paid.append(_paid_on_time_rappen(plan_entry, columns, k, charges))
     return {

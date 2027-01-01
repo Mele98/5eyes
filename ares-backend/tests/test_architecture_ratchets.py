@@ -339,7 +339,11 @@ def test_exempt_leaves_allowlist_is_explicit_and_versioned(gate):
          "core.backtest_relative", "core.fee_schedule", "core.cost_impact",
          # w41b (H-347 N-P2-4): Anzeige der Bonitaetsverteilung aus depot_check,
          # Texte/Rundung/Format per Kontext (Review-Entscheid).
-         "core.credit_quality_display"}
+         "core.credit_quality_display",
+         # S-02 (CIO 31.12., PR #1207): eine Deckungsregel nach Rang mit voller
+         # Reservierung hoeherer Raenge fuer Solver, Faecher und Analyse
+         # (Review-Entscheid).
+         "core.priority_cover"}
     )
 
 
