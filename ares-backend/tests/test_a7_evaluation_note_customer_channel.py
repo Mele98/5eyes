@@ -73,7 +73,7 @@ def _report_goals(monkeypatch) -> list[dict]:
     monkeypatch.setattr(ar, "_cached_current_ta", lambda db, mandate: object())
     monkeypatch.setattr(ar, "_load_goal_achievability_view", lambda ta, monte_carlo=None: (rows, None))
     monkeypatch.setattr(ar, "_cached_active_goals", lambda db, mandate: metas)
-    monkeypatch.setattr(ar, "_compute_goal_achievement_score_bps", lambda db, mandate: 8000)
+    monkeypatch.setattr(ar, "_compute_goal_achievement_score", lambda db, mandate: 0.8)  # mcq4: exakter Wert
     monkeypatch.setattr(ar, "_goal_section_staleness", lambda db, mandate: {"target_allocation_stale": False})
     monkeypatch.setattr(ar, "_build_monte_carlo_paths_section", lambda db, mandate: {}, raising=False)
     # mcq2 (A1): Zielzeilen lesen die Strategie-Simulation des Faechers; hier keine.
@@ -125,6 +125,7 @@ DOM['aa-goal-sollist']=mk('aa-goal-sollist');
 var document={readyState:'complete',getElementById:function(id){return DOM[id]||null;},createElement:function(){return mk('');}};
 function escapeHtml(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 function fmtProbPct(v){return String(v)+' %';}
+function fmtProb(p){return p==null?'\u2014':String(Math.round(p*100))+' %';}
 function formatRappen(v){return String(v);}
 function goalStatusView(){return {tone:'var(--n6)'};}
 function goalAmpelLegendHtml(){return '';}

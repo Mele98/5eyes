@@ -527,6 +527,9 @@ def test_ausgangslage_key_metrics_all_none_without_target_allocation(session_fac
         "var_95_bps": None,
         # H-318c P1-4: Plan-Solvenz steht neben der gewichteten Zielerreichung.
         "plan_solvency_bps": None,
+        # mcq4 (N5): exakte Wahrscheinlichkeiten als Quelle der Anzeige.
+        "zielerreichung_probability": None,
+        "plan_solvency_probability": None,
     }
 
 
@@ -2452,14 +2455,17 @@ def _ziel_check(report):
     )
 
 
-def _fan_present(monkeypatch, plan=None):
+def _fan_present(monkeypatch, plan=None, goal_summaries=None):
     """mcq3 (B1/B6): ohne Faecher (Fixture ohne CMA-Anker) ist die Zieltabelle
-    fail-closed -- diese Tests pruefen die Logik MIT Prognose: Faecher vorhanden,
-    die Fixture-Ziele nicht nachbewertet (Zeile unveraendert); ``plan`` = Plan-
-    Solvenz derselben Pfade (Zaehler/Nenner, Ziel-IDs)."""
+    fail-closed -- diese Tests pruefen die Logik MIT Prognose: Faecher vorhanden;
+    ``plan`` = Plan-Solvenz derselben Pfade (Zaehler/Nenner, Ziel-IDs).
+    mcq4 (N8): keine Phantom-Ziel-ID mehr. Ohne ``goal_summaries`` hat die
+    Simulation keine Zielmessung (ein Zustand, den das Produkt erzeugt); die
+    Fixture-Zeilen sind nicht zertifiziert (ohne tau/M-3) und bleiben
+    unveraendert. Zertifizierte Zeilen ohne Messung waeren «nicht bewertbar» (N3)."""
     import services.advisory_report as ar
 
-    mc = {"goal_summaries": [{"goal_id": "__kein_fixture_ziel__"}], "target_plan_solvency": plan or {}}
+    mc = {"goal_summaries": list(goal_summaries or []), "target_plan_solvency": plan or {}}
     monkeypatch.setattr(ar, "_report_strategy_monte_carlo", lambda db, mandate: mc)
 
 
@@ -2687,7 +2693,7 @@ def _scoped_payload(goal_id: str) -> str:
          "evaluation_scope": "priority_funded", "funding_rank": 1,
          "failure_event_id": "liquiditaetsengpass-jahr-3"},
         {"goal_id": None, "label": "Plan-Solvenz (alle Ziele gemeinsam)",
-         "target_kind": "joint_plan", "probability": 0.41,
+         "target_kind": "joint_plan", "probability": 0.41, "tau": 0.5,  # mcq4 (N8): wie die Optimierer-Zeile
          "status": "nicht_erreichbar", "hardness": None,
          "evaluation_scope": "joint_plan", "goal_ids": [goal_id, "other"],
          "failure_event_id": "liquiditaetsengpass-jahr-3"},
@@ -2710,7 +2716,9 @@ def test_goal_section_separates_plan_solvency_from_goal_rows(session_factory, mo
         _make_ta_with_goals(s, mandate_id=mandate.id, advisor_id=advisor.id,
                             goal_achievability_json=_scoped_payload(goal_id))
         s.commit()
-        _fan_present(monkeypatch, {"success_paths": 820, "sample_paths": 2000, "goal_ids": [goal_id, "other"]})
+        # mcq4 (N8): Plan-Solvenz der Simulation (860/2'000 = 0.43) ungleich der
+        # Optimierer-Zeile (0.41) -- sonst ueberlebt «Plan bleibt Optimierer».
+        _fan_present(monkeypatch, {"success_paths": 860, "sample_paths": 2000, "goal_ids": [goal_id, "other"]})
         report = compute_advisory_report(s, mandate, advisor=advisor)
     gbi = report["goal_based_investing"]
     # Die Planzeile ist KEIN Ziel.
@@ -2724,7 +2732,8 @@ def test_goal_section_separates_plan_solvency_from_goal_rows(session_factory, mo
     assert plan == {
         "label": "Plan-Solvenz (alle Ziele gemeinsam)",
         "evaluation_scope": "joint_plan",
-        "probability_bps": 4100,
+        "probability_bps": 4300,
+        "probability": 0.43,
         "status": "nicht_erreichbar",
         "goal_count": 2,
         "failure_event_id": "liquiditaetsengpass-jahr-3",

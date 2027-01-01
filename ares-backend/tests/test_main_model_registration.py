@@ -525,7 +525,11 @@ GOLDEN_SORTED_TABLES_SHA256 = "c6bd25e5fcfea993dcdd595aa6b56de9b50d4aef775823d68
 # Default None); kein Pfad, kein Feld geaendert (Feld-Diff api/openapi.json: 11
 # hinzugefuegte, 0 entfernte Zeilen, export_openapi.py; openapi.ts per gen-api-types).
 # Vorher 84b12c9f...441e.
-GOLDEN_OPENAPI_SHA256 = "13f9afdc0b3987b5b1d9e1ae0a8b000824129151858422dae8ce405a3b78df1e"
+# mcq4 (N4/N5, A1212c): GoalAnalysisResponse + path_success_probability (optional,
+# Default None; exakte Simulationsquote, Quelle der Prozentanzeige); kein Pfad, kein
+# Feld geaendert (Feld-Diff api/openapi.json: 11 hinzugefuegte, 0 entfernte Zeilen,
+# export_openapi.py; openapi.ts per gen-api-types). Vorher 13f9afdc...df1e.
+GOLDEN_OPENAPI_SHA256 = "219564c8bc4c9c68429391331dfae394c33e08e9829c114526f5a6ed7f5caf99"
 
 _PROBE = """
 import hashlib, json

@@ -129,7 +129,7 @@ def _goal_scope_success(
     reached = sum(1 for k in range(samples) if all(columns[c][k] >= 0 for c in due))
     paid = [_paid_on_time_rappen(plan_entry, columns, k) for k in range(samples)]
     return {
-        "success_rate_pct": int(round(reached / samples * 100)),
+        "success_rate_pct": _rate_pct(reached, samples),  # mcq4: DIE Prozentregel (wie Produkt)
         "own_total_rappen": own_total,
         "paid_on_time_p25": _percentile(paid, 0.25),
         "paid_on_time_p50": _percentile(paid, 0.50),
@@ -211,7 +211,7 @@ def _monte_carlo_goal_summary(
     # einheitliche Inputs in _compute_goal_score.
     if goal_type == "Renditeziel":
         target = int(goal.target_return_bps or 0)
-        success_rate_pct = int(round(sum(1 for sample in annualized_return_samples_bps if sample >= target) / max(1, len(annualized_return_samples_bps)) * 100))
+        success_rate_pct = _rate_pct(sum(1 for sample in annualized_return_samples_bps if sample >= target), len(annualized_return_samples_bps))  # mcq4: DIE Prozentregel (wie Produkt)
         median_return = _percentile(annualized_return_samples_bps, 0.50) if annualized_return_samples_bps else 0
         funded_ratio_p50 = 0.0 if target <= 0 else round(max(0.0, min(2.0, median_return / target)), 4)
         funded_ratio_pct = 100 if target <= 0 else max(0, min(200, int(round(median_return / target * 100))))
@@ -292,7 +292,7 @@ def _monte_carlo_goal_summary(
                     funded_ratio_p50 = round(min(1.0, scope_result["paid_on_time_p50"] / target), 4)
                     shortfall_p25 = scope_result["paid_on_time_p25"]
                 else:
-                    success_rate_pct = int(round(sum(1 for value in scaled_values if value >= target) / max(1, len(scaled_values)) * 100))
+                    success_rate_pct = _rate_pct(sum(1 for value in scaled_values if value >= target), len(scaled_values))  # mcq4: DIE Prozentregel (wie Produkt)
                     funded_ratio_p50 = round(max(0.0, p50 / target), 4)
                 funded_ratio_pct = max(0, min(200, int(round(funded_ratio_p50 * 100))))
                 score = _compute_goal_score(
@@ -325,7 +325,7 @@ def _monte_carlo_goal_summary(
                 funded_ratio_p50 = round(min(1.0, scope_result["paid_on_time_p50"] / target), 4)
                 shortfall_p25 = scope_result["paid_on_time_p25"]
             else:
-                success_rate_pct = int(round(sum(1 for value in scaled_values if value >= target) / max(1, len(scaled_values)) * 100))
+                success_rate_pct = _rate_pct(sum(1 for value in scaled_values if value >= target), len(scaled_values))  # mcq4: DIE Prozentregel (wie Produkt)
                 funded_ratio_p50 = round(max(0.0, p50 / target), 4)
             funded_ratio_pct = max(0, min(200, int(round(funded_ratio_p50 * 100))))
             score = _compute_goal_score(
@@ -400,7 +400,7 @@ def _monte_carlo_goal_summary(
             funded_ratio_p50 = 2.0
             funded_ratio_pct = 200
         else:
-            success_rate_pct = int(round(sum(1 for value in scaled_values if value >= target) / max(1, len(scaled_values)) * 100))
+            success_rate_pct = _rate_pct(sum(1 for value in scaled_values if value >= target), len(scaled_values))  # mcq4: DIE Prozentregel (wie Produkt)
             funded_ratio_p50 = round(p50 / target, 4)
             funded_ratio_pct = max(0, min(200, int(round(funded_ratio_p50 * 100))))
         score = _compute_goal_score(
@@ -1216,7 +1216,7 @@ def _run_allocation_monte_carlo(
     # der auf -200'000 endet.
     target_terminal_values = target_fan_by_year[-1]
     economic_target_start = target_start_total + reserve_balance[0]
-    downside_probability_pct = int(round(sum(1 for value in target_terminal_values if value < economic_target_start) / max(1, len(target_terminal_values)) * 100))
+    downside_probability_pct = _rate_pct(sum(1 for value in target_terminal_values if value < economic_target_start), len(target_terminal_values))  # mcq4: DIE Prozentregel (wie Produkt)
 
     # #96 Verzehr/Sequence-of-Returns-Kennzahl (SOLL + IST).
     target_depletion_probability_pct, target_depletion_median_year = _sequence_of_returns_depletion(
@@ -1279,13 +1279,13 @@ def _run_allocation_monte_carlo(
         # statt das echte Tail-Quantil traf.
         "target_var_95_1y_bps": max(0, -_percentile(target_year_one_returns, 0.05)),
         "target_cvar_95_1y_bps": max(0, -_conditional_percentile_average(target_year_one_returns, 0.05, upper_tail=False)),
-        "target_loss_probability_1y_pct": int(round(sum(1 for value in target_year_one_returns if value < 0) / max(1, len(target_year_one_returns)) * 100)),
+        "target_loss_probability_1y_pct": _rate_pct(sum(1 for value in target_year_one_returns if value < 0), len(target_year_one_returns)),  # mcq4: DIE Prozentregel (wie Produkt)
         "target_max_drawdown_p50_bps": _percentile(target_max_drawdowns, 0.50),
         # 2026-06-14: IST-Risiko symmetrisch (gleiche MC-Methodik) fuer den
         # zweispaltigen SOLL-vs-IST-Kennzahlenvergleich im Frontend.
         "current_var_95_1y_bps": max(0, -_percentile(current_year_one_returns, 0.05)),
         "current_cvar_95_1y_bps": max(0, -_conditional_percentile_average(current_year_one_returns, 0.05, upper_tail=False)),
-        "current_loss_probability_1y_pct": int(round(sum(1 for value in current_year_one_returns if value < 0) / max(1, len(current_year_one_returns)) * 100)),
+        "current_loss_probability_1y_pct": _rate_pct(sum(1 for value in current_year_one_returns if value < 0), len(current_year_one_returns)),  # mcq4: DIE Prozentregel (wie Produkt)
         "current_max_drawdown_p50_bps": _percentile(current_max_drawdowns, 0.50),
         "target_volatility_1y_bps": _stddev_bps(target_year_one_returns),
         "current_volatility_1y_bps": _stddev_bps(current_year_one_returns),

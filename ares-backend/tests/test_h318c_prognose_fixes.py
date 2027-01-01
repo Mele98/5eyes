@@ -416,9 +416,10 @@ def test_p2_4_horizon_sentence_names_calendar_years(monkeypatch):
 @pytest.mark.parametrize("bps,text", [(9_950, "> 99 %"), (9_999, "> 99 %"), (10_000, "100 %"),
                                       (50, "< 1 %"), (1, "< 1 %"), (0, "0 %"), (51, "1 %"), (6_700, "67 %")])
 def test_p2_5_probability_never_rounds_to_certainty(bps, text):
-    from core.presentation_rounding import format_bps_as_probability
+    # mcq4 (N1): dieselben Faelle ueber DIE Anzeige aus p = bps/10'000 (exakter Bruch).
+    from core.presentation_rounding import format_probability
 
-    assert format_bps_as_probability(bps) == text
+    assert format_probability(bps / 10_000) == text
 
 
 def test_p2_5_report_bps_keep_near_certainty_off_100():

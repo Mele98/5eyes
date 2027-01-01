@@ -343,17 +343,17 @@ def test_wm19_success_probability_whole_percent_display_only():
     assert _prob_cell(0.764).replace(" ", " ").replace("\xa0", " ") in ("76 %", "76%")
     assert _prob_cell(0.746).replace(" ", " ").replace("\xa0", " ") in ("75 %", "75%")
     src = (BACKEND / "services" / "pdf" / "documents" / "advisory_report.py").read_text(encoding="utf-8")
-    # H-318c P2-5: ganze Prozent ueber format_bps_as_probability (wie
-    # format_bps_as_pct mit decimals=0, aber nie «100 %»/«0 %» bei 9950..9999
-    # bzw. 1..50 bps).
-    assert 'format_bps_as_probability(g.get("probability_bps"))' in src
-    assert 'format_bps_as_probability(metrics.get("zielerreichung_bps"))' in src
+    # H-318c P2-5 / mcq4 (N1/N5): ganze Prozent ueber DIE Anzeige format_probability,
+    # direkt aus der exakten Wahrscheinlichkeit (nie ueber gerundete bps), nie
+    # «100 %»/«0 %» fuer 0 < p < 1.
+    assert 'format_probability(g.get("probability"))' in src
+    assert 'format_probability(metrics.get("zielerreichung_probability"))' in src
     goals = (REPORTING / "pages" / "Goals.tsx").read_text(encoding="utf-8")
-    assert "formatBpsAsProbability(g.probability_bps)" in goals
-    from core.presentation_rounding import format_bps_as_probability
+    assert "fmtProb(g.probability)" in goals
+    from core.presentation_rounding import format_probability
 
-    assert format_bps_as_probability(7640).replace("\xa0", " ") == "76 %"
-    assert format_bps_as_probability(7460).replace("\xa0", " ") == "75 %"
+    assert format_probability(0.764).replace("\xa0", " ") == "76 %"
+    assert format_probability(0.746).replace("\xa0", " ") == "75 %"
 
 
 

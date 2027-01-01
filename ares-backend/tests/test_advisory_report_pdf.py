@@ -86,6 +86,7 @@ def _make_minimal_payload() -> dict:
             "key_metrics": {
                 "risky_fraction_bps": 4250,
                 "zielerreichung_bps": 8500,
+                "zielerreichung_probability": 0.85,  # mcq4 (N5): Anzeige liest das exakte p
                 "exp_vol_bps": 1100,
                 "exp_return_bps": 380,
                 "max_drawdown_bps": 1620,
@@ -186,7 +187,7 @@ def _make_minimal_payload() -> dict:
                     "target_amount_rappen": 1_500_000_00,
                     "target_date": "2042-09-18",
                     "hardness": "Primaer",
-                    "probability_bps": 7800,
+                    "probability_bps": 7800, "probability": 0.78,
                     "status": "erreichbar",
                 },
                 {
@@ -195,11 +196,12 @@ def _make_minimal_payload() -> dict:
                     "target_amount_rappen": 250_000_00,
                     "target_date": "2030-01-01",
                     "hardness": "Opportunistisch",
-                    "probability_bps": 5500,
+                    "probability_bps": 5500, "probability": 0.55,
                     "status": "knapp",
                 },
             ],
             "goal_achievement_score_bps": 7250,
+            "goal_achievement_score_probability": 0.725,  # mcq4 (N5)
             "monte_carlo_paths": {
                 "data_pending": True,
                 "note": "Pfade werden live berechnet.",
@@ -1095,9 +1097,10 @@ def test_goals_section_shows_achievement_score_and_goals():
     assert "Zielbasierte Optimierung" in page_text
     assert "Frühpension mit 60" in page_text
     assert "Haus-Umbau" in page_text
-    # Achievement-Score 7250 bps → 72 % oder 73 % (banker's-rounding)
+    # mcq4 (N1/N5): Score 0.725 exakt -> 72.5 % -> HALF_UP 73 % (eine Regel, keine
+    # Banker's-Rundung mehr; vorher war «72 % oder 73 %» toleriert).
     normalized = "".join(page_text.split())
-    assert "72%" in normalized or "73%" in normalized, (
+    assert "73%" in normalized and "72%" not in normalized, (
         f"Achievement-Score-KPI fehlt. Normalized: {normalized[:400]}"
     )
 
@@ -1225,7 +1228,7 @@ def test_goals_pdf_score_kpi_stays_unchanged_with_mc_chart():
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = pypdf.PdfReader(__import__("io").BytesIO(pdf))
     normalized = "".join((reader.pages[10].extract_text() or "").split())
-    assert "72%" in normalized or "73%" in normalized, (
+    assert "73%" in normalized, (  # mcq4: 0.725 -> HALF_UP 73 %
         f"Achievement-Score-KPI fehlt. Normalized: {normalized[:400]}"
     )
 

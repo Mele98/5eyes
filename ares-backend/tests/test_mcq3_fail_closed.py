@@ -30,6 +30,7 @@ from pathlib import Path
 
 import pytest
 
+from core.customer_terms import fx_basis_blocked_text
 from services.goal_success_status import reevaluate_achievability
 
 VALUATION = date(2027, 1, 2)
@@ -84,9 +85,9 @@ def test_score_is_withheld_when_any_goal_has_no_number(monkeypatch):
     monkeypatch.setattr(ar, "_report_strategy_monte_carlo", lambda *_a: {})
     monkeypatch.setattr(ar, "_load_goal_achievability_view", lambda *_a: (rows, None))
     monkeypatch.setattr(ar, "_cached_active_goals", lambda *_a: [])
-    assert ar._compute_goal_achievement_score_bps(None, None) is None
+    assert ar._compute_goal_achievement_score(None, None) is None
     rows[1] = _row("g2", probability=0.6)
-    assert ar._compute_goal_achievement_score_bps(None, None) == 7000
+    assert ar._compute_goal_achievement_score(None, None) == pytest.approx(0.7)  # mcq4: exakter Wert, bps daraus
 
 
 # --------------------------------------------------------------- B1 Fundament-Fall, FX-Sperre
@@ -143,7 +144,7 @@ def _fx_locked(monkeypatch, session):
     from services.currency.fx_rates import FxBasisError
 
     def locked(*_a, **_k):
-        raise FxBasisError("CCX_FX_BASIS_STALE", "Kurs EUR/CHF nicht frisch")
+        raise FxBasisError("CCX_FX_BASIS_STALE", "Kurs EUR/CHF nicht frisch", extra={"currencies": ["EUR"]})
 
     monkeypatch.setattr(ar, "_assert_flows_convertible", locked)
     session.info.clear()  # Aggregator-Cache des Berichts
@@ -170,7 +171,10 @@ def test_report_and_reporting_show_no_goal_number_when_the_fan_is_locked(case, m
             setattr(ta, name, 4242)
         report = ar.compute_advisory_report(session, mandate, advisor=user)
         gbi = report["goal_based_investing"]
-        assert "CCX_FX_BASIS_STALE" in str((gbi.get("monte_carlo_paths") or {}).get("note"))
+        # mcq4 (N9): Grund als Kundentext (customer_terms), der Code nur im Feld reason_code.
+        fan = gbi.get("monte_carlo_paths") or {}
+        assert fan.get("note") == fx_basis_blocked_text(["EUR"]) and fan.get("reason_code") == "CCX_FX_BASIS_STALE"
+        assert "CCX_" not in str(fan.get("note"))
         assert gbi["goals"]
         for goal in gbi["goals"]:
             assert goal["probability_bps"] is None, goal
@@ -183,7 +187,8 @@ def test_report_and_reporting_show_no_goal_number_when_the_fan_is_locked(case, m
             ("exp_vol_bps", "exp_return_bps", "max_drawdown_bps", "var_95_bps"))
         assert km.get("goal_achievement_score_bps") is None
         verdict = ar._check_zielkompatibilitaet(session, mandate)
-        assert verdict["bewertung"] == "nicht_beurteilbar" and "CCX_FX_BASIS_STALE" in json.dumps(verdict, ensure_ascii=False)
+        assert verdict["bewertung"] == "nicht_beurteilbar" and fx_basis_blocked_text(["EUR"]) in json.dumps(verdict, ensure_ascii=False)
+        assert "CCX_" not in json.dumps(verdict, ensure_ascii=False)  # mcq4 (N9): kein interner Code im Kundentext
         rows, _plan = ar._load_goal_achievability_view(ta, ar._report_strategy_monte_carlo(session, mandate))
         cells = [str(getattr(c, "text", c)) for r in make_goal_achievability_table(rows)._cellvalues for c in r]
         assert not any(re.search(r"\d+ %", c) for c in cells), cells
@@ -388,10 +393,12 @@ def test_app_sollist_table_shows_entfaellt_for_ist_too():
     stubs = ("var escapeHtml=function(s){return String(s==null?'':s);};"
              "var formatRappen=function(r,c){return 'CHF '+Math.round(Number(r||0)/100);};"
              "var fmtProbPct=function(v){return Math.round(Number(v))+' %';};"
+             "var fmtProb=function(p){return p==null?'—':AresRounding.formatProbability(p,{typography:'screen'});};"
              "var GOAL_SUCCESS_PROBABILITY_TOOLTIP='t';var goalStatusView=function(){return {tone:'x'};};"
              "var goalAmpelLegendHtml=function(){return '';};var renderForecastFeeScopeNotes=function(){};"
              "var FORECAST_FEE_SCOPE_NOTE='';")
     script = (rounding_module_source() + stubs + _function_source(integrity, "forecastFeeScopeNote") + ";"
+              + _function_source(integrity, "goalSuccessProbability") + ";"
               + _function_source(integrity, "renderGoalAchievementSollIst") + ";"
               + "var el={style:{}};var document={getElementById:function(){return el;}};"
               + f"renderGoalAchievementSollIst({{goal_analysis:{json.dumps([goal])},current_goal_analysis:{json.dumps([ist])}}});"
@@ -404,10 +411,10 @@ def test_app_sollist_table_shows_entfaellt_for_ist_too():
 # --------------------------------------------------------------- Altbestand: negatives Endvermoegen
 
 def test_negative_end_wealth_is_the_funding_gap_not_a_minus_amount():
-    from core.depletion_display import end_value_text
+    from core.customer_terms import end_value_text  # mcq4 (N2): eine Darstellung, customer_terms
 
     fmt = lambda r: f"CHF {int(r) // 100:,}".replace(",", "'")  # noqa: E731
-    assert end_value_text(-80_333_600, fmt) == "Finanzierungslücke CHF 803'336"
+    assert end_value_text(-80_333_600, fmt) == "aufgebraucht, Finanzierungslücke CHF 803'336"
     assert end_value_text(80_333_600, fmt) == "CHF 803'336"
     assert end_value_text(None, lambda r: "—") == "—"
 

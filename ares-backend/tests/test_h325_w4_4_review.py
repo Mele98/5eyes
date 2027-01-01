@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import random
+from fractions import Fraction
 import re
 from pathlib import Path
 
@@ -419,7 +420,12 @@ def test_depletion_series_is_cumulative_so_the_lower_bound_holds():
         assert len(series) == columns
         assert all(a <= b for a, b in zip(series, series[1:])), series
         counted = sum(1 for o in offsets if o is not None and o < columns)
-        assert series[-1] == int(round(counted / len(offsets) * 100))
+        # mcq4: DIE Prozentregel (HALF_UP direkt aus k/n, 0 < p < 1 auf 1..99) --
+        # Orakel ueber den exakten Bruch; z. B. 52/160 = 32.5 % -> 33 (Banker's round: 32).
+        units = Fraction(100 * counted, len(offsets))
+        half_up = (units.numerator * 2 + units.denominator) // (2 * units.denominator)
+        expected = int(units) if counted in (0, len(offsets)) else min(99, max(1, half_up))
+        assert series[-1] == expected
         if all(o is None or o < columns for o in offsets):
             assert series[-1] == _sequence_of_returns_depletion(offsets, 2026)[0]
 

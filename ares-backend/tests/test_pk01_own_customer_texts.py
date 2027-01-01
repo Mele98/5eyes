@@ -807,7 +807,8 @@ def test_glossary_names_what_is_measured():
     # int4c (#1176 x #1173): Schwelle ohne Anteil der Verlaeufe (Waechter H-340 C-H340-06).
     assert "der 5-%-Wert (5-%-Quantil, eine Schwelle) der simulierten Renditen im ersten Jahr" in glossary["VaR"]
     assert "% der Verläufe" not in glossary["VaR"]
-    assert "Ausgewiesen ist ein Verlust in Prozent des Vermögens, als positive Zahl, zum Konfidenzniveau 95 %." in glossary["VaR"]
+    # mcq4 (O3): Verluste mit Minuszeichen -- eine Konvention in App, Bericht und Anlagestrategie.
+    assert "Ausgewiesen ist ein Verlust in Prozent des Vermögens, mit Minuszeichen, zum Konfidenzniveau 95 %." in glossary["VaR"]
     assert "simulierten Jahren" not in glossary["VaR"]
     assert "vor Mandatsgebühren und vor Produktkosten (TER" in glossary["Erwartete Rendite"]
     assert "gewichtet nach der Wichtigkeit" not in glossary["Zielerreichung"]
@@ -854,14 +855,15 @@ def test_quantile_texts_explain_a_threshold_not_a_frequency():
 
 @pytest.mark.parametrize("returns, var_bps", [([-800] * 100, 800), ([300] * 100, 0), ([0] * 100, 0)])
 def test_var_text_names_a_loss_not_a_negative_return(returns, var_bps):
-    """H-340 C-H340-06: VaR = Verlust als positive Zahl aus dem 5-%-Quantil der
-    Renditen (max(0, -Quantil)); der Text nennt Vorzeichen und Untergrenze 0."""
+    """H-340 C-H340-06: VaR = Verlust aus dem 5-%-Quantil der Renditen
+    (max(0, -Quantil)); der Text nennt Vorzeichen und Untergrenze 0. mcq4 (O3):
+    ausgewiesen mit Minuszeichen (format_bps_loss_pct), wie die Kachel."""
     from services.pdf.components import static_texts as st
     from services.portfolio_engine_mc_simulation import _percentile
 
     assert max(0, -_percentile(returns, 0.05)) == var_bps
     var = dict(st.kennzahlen_definitions(None))["VaR"]
-    assert "Ist diese Rendite negativ, etwa −8 %, beträgt der VaR 8 %" in var
+    assert "Ist diese Rendite negativ, etwa −8 %, beträgt der VaR −8 %" in var
     assert "ist sie null oder positiv, wird 0 % ausgewiesen" in var
 
 

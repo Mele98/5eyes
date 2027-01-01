@@ -72,6 +72,7 @@ function om(id){calls.om.push(id);}
 function cm(id){calls.cm.push(id);}
 function escapeHtml(s){return String(s);}
 function fmtProbPct(v){return (Math.round(v*10)/10)+'%';}
+function fmtProb(p){return Math.round(p*100)+' %';}
 function getActiveMandateId(){return 'm-1';}
 function isDemoMandateId(){return false;}
 function goalById(id){return {id:id,label:'Familienvermoegen 2035'};}
@@ -121,7 +122,10 @@ def test_modal_opens_without_prompt_and_shows_goal_and_evidence():
     assert calls["prompt"] == 0
     assert calls["om"] == ["m-goalrev"]
     assert dom["grv-goal"]["textContent"] == "Familienvermoegen 2035"
-    assert "15.1%" in dom["grv-evidence"]["textContent"]
+    # mcq4 (N1/N5): DIE Wahrscheinlichkeitsanzeige (ganze Prozent, HALF_UP aus p):
+    # 0.151 -> 15 %, tau 0.8 -> 80 % -- wie Zielliste und Bericht.
+    assert "15 %" in dom["grv-evidence"]["textContent"]
+    assert "gefordert 80 %" in dom["grv-evidence"]["textContent"]
     assert "saa_resampled_v11" in dom["grv-evidence"]["textContent"]
     assert dom["grv-submit"]["disabled"] is True  # leere Begruendung sperrt
 

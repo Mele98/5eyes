@@ -230,6 +230,7 @@ def _node_app_cells(rows: list[dict]) -> list[str]:
     stubs = ("var escapeHtml=function(s){return String(s==null?'':s);};"
              "var formatRappen=function(r,c){return c+' '+Math.round(Number(r||0)/100);};"
              "var fmtProbPct=function(v){return Math.round(Number(v))+' %';};"
+             "var fmtProb=function(p){return p==null?'\u2014':AresRounding.formatProbability(p,{typography:'plain'});};"
              "var GOAL_SUCCESS_PROBABILITY_TOOLTIP='t';var goalStatusView=function(){return {tone:'x'};};"
              "var goalAmpelLegendHtml=function(){return '';};var renderForecastFeeScopeNotes=function(){};"
              "var FORECAST_FEE_SCOPE_NOTE='';")
@@ -238,6 +239,7 @@ def _node_app_cells(rows: list[dict]) -> list[str]:
     from tests.monolith_source import rounding_module_source  # mcq3 (B8): AresRounding wie in ares.html
 
     script = (rounding_module_source() + stubs + _function_source(integrity, "forecastFeeScopeNote") + ";"
+              + _function_source(integrity, "goalSuccessProbability") + ";"
               + _function_source(integrity, "renderGoalAchievementSollIst") + ";"
               + "var el={style:{}};var document={getElementById:function(){return el;}};"
               + f"renderGoalAchievementSollIst({{goal_analysis:{json.dumps(rows)},current_goal_analysis:{json.dumps(rows)}}});"
@@ -742,8 +744,10 @@ def test_goal_headline_shows_weighted_and_plan_side_by_side_with_definitions():
     from services.pdf.documents.advisory_report import _build_goals_flowables
     from reportlab.platypus import Table
 
+    # mcq4 (N5): die Anzeige liest die exakte Wahrscheinlichkeit (bps daraus abgeleitet).
     gbi = {**_gbi([_goal("Haus", "nicht_erreichbar", shortfall=_entry(1_00))]), "goal_achievement_score_bps": 8900,
-           "plan_solvency": {"label": PLAN_SOLVENCY_LABEL, "probability_bps": 2000}}
+           "goal_achievement_score_probability": 0.89,
+           "plan_solvency": {"label": PLAN_SOLVENCY_LABEL, "probability_bps": 2000, "probability": 0.2}}
     flow = _build_goals_flowables(gbi, make_advisory_styles())
     head = next(f for f in flow if isinstance(f, Table) and len(f._cellvalues[0]) == 3)
     left, _gap, right = head._cellvalues[0]
@@ -778,6 +782,7 @@ def test_app_headline_tile_shows_both_values_equally():
         "var escapeHtml=function(s){return String(s==null?'':s);};"
         "var fmtNumber=function(v){return String(Math.round(v));};"
         "var fmtProbPct=function(v){return String(Math.round(v))+'\\u00a0%';};"
+        "var fmtProb=function(p){return String(Math.round(p*100))+'\\u00a0%';};"
         "var goalSuccessTileText=function(s){return s&&s.weightedBps!=null?Math.round(s.weightedBps/100)+'\\u00a0%':'\\u2014';};"
         "var allocationPlanSolvency=function(r){return (r.goal_achievability||[]).filter(function(x){return x.evaluation_scope==='joint_plan';})[0]||null;};"
         "function Node(){this.children=[];this.style={};this.attrs={};this.textContent='';this.title='';}"
