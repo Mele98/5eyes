@@ -1997,6 +1997,20 @@
    "class": "COMPUTATION_KEEP",
    "status": "",
    "reason": "sideFeeBpsToPct (H-316 N4): gespeicherte bps -> Vorbelegung des Eingabefelds «Satz in %» (input value, exakt zwei Nachkommastellen wie die Eingabe); keine Kundenanzeige, Rueckweg ueber sideFeePctToBps verlustfrei."
+  },
+  {
+   "file": "ares-desktop/frontend/ares-main-12.js",
+   "source": "if(chf<0)return full?'aufgebraucht, Finanzierungslücke {amount}'.replace('{amount}',formatRappen(Math.round(-chf*100))):'aufgebraucht';",
+   "class": "COMPUTATION_KEEP",
+   "status": "",
+   "reason": "fanEndValueText (mcq4 N2, H-395): Fächer-Endwert CHF -> ganze Rappen für formatRappen (der Wert stammt aus Rappen/100, die Rundung stellt nur die Ganzzahl wieder her); angezeigt wird über formatRappen/customer_terms-Text, keine eigene Anzeige-Rundung."
+  },
+  {
+   "file": "ares-desktop/frontend/reporting/src/lib/fanAnnotations.ts",
+   "source": "? FAN_DEPLETED_GAP_TEXT.replace('{amount}', formatChfFromRappen(Math.round(-chf * 100), currency))",
+   "class": "COMPUTATION_KEEP",
+   "status": "",
+   "reason": "fanEndValueText (mcq4 N2, H-395): Fächer-Endwert CHF -> ganze Rappen für formatChfFromRappen (Rückweg von Rappen/100, nur Ganzzahl-Wiederherstellung); angezeigt über den gemeinsamen Formatter und den customer_terms-Text."
   }
  ]
 }

@@ -43,7 +43,13 @@ PROBE = Path(__file__).resolve().parent / "h370_mc_seed_probe.py"
 # Digest ist plattformtreu (Rechennachweis ohne libm-abgeleitete Floats).
 PIN_SEED = 612827840783379165
 PIN_P50_J20_RAPPEN = 83_277_162
-PIN_MC_DIGEST = "d6dfd49bd98ffeee2377c32d3be008623093e456b8597069df72d84a96fa90b2"
+# mcq4 (N1/N4, H-395): Seed, Pfade und jedes Quantil unveraendert; neu gepinnt, weil
+# die Verzehr-Anzeigequote ueber DIE Prozentregel laeuft (HALF_UP aus k/n, 0 < p < 1
+# auf 1..99). Einzige Differenz im Digest-Payload (Stichtag 2027-01-02, n = 20'000):
+# target_depletion_cumulative_pct_by_column Spalte 10 (2037) k=2 -> 2/20000 = 0.01 %
+# und Spalte 11 (2038) k=19 -> 0.095 %: vorher 0 (round), jetzt 1 (Anzeige «< 1 %»).
+# Vorher d6dfd49bd98f...2d84a96fa90b2.
+PIN_MC_DIGEST = "2a5ec8061bc836069d73b03677d13e1da187b4d86122eaa66dd7428f91db25d8"
 
 
 def _probe(tmp_dir: Path, hashseed: str, valuation_iso: str = "2027-01-02") -> dict:
