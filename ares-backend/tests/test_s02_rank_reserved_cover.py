@@ -645,6 +645,43 @@ def test_bootstrap_subset_keeps_the_market_factor_of_the_reserved_path():
     assert np.array_equal(subset.rank_charges(zweit)[1], charges[1][index])
 
 
+def test_market_factor_of_the_active_paths_only_is_the_factor_of_those_paths():
+    """zielwk2 Phase B (Laufzeit): der Solver holt den Marktfaktor nur fuer die
+    aktiven Pfade (``_growth_columns(active)`` aus ``portfolio_factors``). Die
+    aktiven Pfade sind hier die hinteren (-10 %), die vorderen (+50 %) zahlen
+    alles: Anlastung je Pfad wie mit dem vollen Faktor und wie von Hand."""
+    import numpy as np
+
+    from test_goal_attribution_priority_replay_contracts import _goal
+
+    from services.optimizer.goal_liabilities import goals_to_liabilities
+    from services.optimizer.priority_scope import PriorityScopeWealth, ScopeReplayInputs
+    from services.optimizer.scenario_engine import N_BUCKETS, simulate_wealth_paths
+
+    first = _goal(goal_id="erst", amount=80, rank=1, hardness="Hart")
+    first.horizon_years = 3
+    second = _goal(goal_id="zweit", amount=50, rank=2, hardness="Hart")
+    liabilities = goals_to_liabilities([first, second], horizon_years=3)
+    joint_liability = tuple(liabilities[0].joint_liability_path_rappen)
+    weights = np.full(N_BUCKETS, 1.0 / N_BUCKETS)
+    returns = np.full((6, 3, N_BUCKETS), 1.5)
+    returns[3:] = 0.9
+    factors = np.einsum("phb,b->ph", returns, weights)
+    kwargs = dict(initial_wealth_rappen=100, weights=weights, return_paths=returns,
+                  cashflow_series_rappen=(0, 0, 0), joint_liability_path_rappen=joint_liability)
+    joint = simulate_wealth_paths(
+        initial_wealth_rappen=100, weights=weights, return_paths=returns,
+        cashflow_series_rappen=[0, 0, 0], liability_path_rappen=list(joint_liability))
+    with_factors = PriorityScopeWealth(joint=joint, liabilities=liabilities,
+                                       replay=ScopeReplayInputs(**kwargs, portfolio_factors=factors))
+    without = PriorityScopeWealth(joint=joint, liabilities=liabilities, replay=ScopeReplayInputs(**kwargs))
+    zweit = next(goal for goal in liabilities if goal.goal_id == "zweit")
+    charges = with_factors.rank_charges(zweit)
+    assert charges[1].tolist() == pytest.approx([0.0, 0.0, 0.0, 50.0, 50.0, 50.0])
+    assert np.array_equal(charges[1], without.rank_charges(zweit)[1])
+    assert np.array_equal(with_factors.for_goal(zweit), without.for_goal(zweit))
+
+
 def test_needed_columns_in_one_pass_equal_the_per_key_rule():
     """Laufzeit: ``_needed_columns`` (ein Durchgang) = ``_needed_column`` je
     Scope (Referenz), auch mit Gleichrang und Vermoegensziel."""
