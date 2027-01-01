@@ -500,6 +500,23 @@ def _deviation(s, **over):
     _record_evidence(s, **kw)
 
 
+@pytest.mark.parametrize("message", ["NOT NULL constraint failed: market_observation_evidence.source",
+                                     "CHECK constraint failed: ck_moe_outcome"])
+def test_other_integrity_errors_of_a_deviation_are_not_swallowed(session_factory, monkeypatch, message):
+    """Nur der Unique-Index ist ein Duplikat; NOT NULL oder CHECK beim
+    Speichern einer Abweichung bleibt ein Fehler (kein stilles Verwerfen)."""
+    from sqlalchemy.exc import IntegrityError
+
+    s = session_factory()
+
+    def failing_flush(*_a, **_k):
+        raise IntegrityError("INSERT market_observation_evidence", {}, Exception(message))
+
+    monkeypatch.setattr(s, "flush", failing_flush)
+    with pytest.raises(IntegrityError):
+        _deviation(s)
+
+
 def test_dedupe_key_has_a_unique_index_in_model_and_migration():
     from models.snapshots import MarketObservationEvidence
 

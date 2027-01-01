@@ -34,6 +34,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from core.customer_terms import STRESS_FX_SNB_MONTHLY_LABEL
+from core.db_integrity import raise_if_check_violation
 from core.evidence import SCHEME_V1_ASCII, evidence_hash
 from core.reason_codes import ReasonCode
 from core.stress_catalog import stress_event_dates
@@ -946,8 +947,13 @@ def _record_evidence(db: Session, *, series_kind: str, series_key: str, source: 
         with db.begin_nested():
             db.add(row)
             db.flush()
-    except IntegrityError:
-        # gleichzeitiger Nachlauf hat dieselbe Abweichung schon gespeichert
+    except IntegrityError as exc:
+        # Nur der Unique-Index ``uq_moe_dedupe_key`` ist ein Duplikat (ein
+        # gleichzeitiger Nachlauf hat dieselbe Abweichung schon gespeichert);
+        # CHECK-Verstoss oder jeder andere Integritaetsfehler bleibt ein Fehler.
+        raise_if_check_violation(exc)
+        if db.query(MarketObservationEvidence.dedupe_key).filter_by(dedupe_key=key).first() is None:
+            raise
         logger.info("Abweichung %s/%s %s bereits gespeichert", series_kind, series_key, price_date)
 
 

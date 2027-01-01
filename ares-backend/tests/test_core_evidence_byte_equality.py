@@ -667,6 +667,10 @@ SITES: dict[tuple[str, str], tuple[tuple[str, str | None], ...]] = {
     # dem Tenant-DEK) ueber dieselbe kanonische Form (SCHEME_V1, Domaene
     # ``.../allocation-publication-approval``).
     ("services/allocation_publication_approval.py", "approval_hash_for"): ((CJ, SCHEME_V1),),
+    # H-379 A1209-06: Kennung einer abweichenden Nachmessung (Unique-Index
+    # ``uq_moe_dedupe_key``) -- evidence_hash SCHEME_V1_ASCII, typisierte Werte
+    # (Integer/Strings/None), kein Float.
+    ("services/market_data/asset_class_price_backfill.py", "deviation_dedupe_key"): ((EH, SCHEME_V1_ASCII),),
 }
 
 _DELEGATABLE = {SCHEME_V1, SCHEME_V1_ASCII, SCHEME_V1_STR_DEFAULT, SCHEME_V1_ASCII_STR_DEFAULT}
