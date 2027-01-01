@@ -40,7 +40,7 @@ export function ThemeToggle() {
       onClick={handleToggle}
       aria-label={isDark ? 'Helles Theme aktivieren' : 'Dunkles Theme aktivieren'}
       aria-pressed={isDark}
-      className="inline-flex items-center gap-2 rounded border border-rule bg-canvas-panel px-3 py-1.5 text-micro uppercase tracking-widest text-ink-subtle hover:border-rule-strong hover:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 dark:border-ink-muted dark:bg-canvas-subtle"
+      className="inline-flex items-center gap-2 rounded border border-rule bg-canvas-panel px-3 py-1.5 text-micro uppercase tracking-widest text-ink-muted hover:border-rule-strong hover:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 dark:border-ink-muted dark:bg-canvas-subtle"
     >
       <span aria-hidden="true" className="text-caption">
         {isDark ? '☼' : '☽'}
