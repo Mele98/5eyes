@@ -162,32 +162,15 @@ def _rank_due_by_column_cached(rank: int, key: tuple) -> tuple[dict, dict]:
     return group, higher
 
 
-def _new_deficit_rows(paths: np.ndarray, cols: np.ndarray) -> np.ndarray:
-    """``neu(S, c)`` (wie ``core.priority_cover``) als (Spalte x Pfad):
-    Zuwachs von ``max(0, -Pfad)`` gegenueber der Vorspalte. Zeilenweise
-    (zusammenhaengender Speicher) gerechnet -- Laufzeit, Werte identisch."""
-    if cols.size and int(cols[0]) >= 1:
-        lo = int(cols[0]) - 1
-        # eigene Kopie (nie eine Sicht auf den Pfad: unten wird darin gerechnet)
-        deficit = np.array(paths[:, lo:int(cols[-1]) + 1].T, dtype=np.float64, order="C", copy=True)
-        np.negative(deficit, out=deficit)
-        np.maximum(deficit, 0.0, out=deficit)
-        if int(cols[-1]) - int(cols[0]) + 1 == cols.size:
-            out = deficit[1:] - deficit[:-1]
-        else:
-            out = deficit[cols - lo] - deficit[cols - 1 - lo]
-        return np.maximum(out, 0.0, out=out)
-    now = np.maximum(0.0, -paths[:, cols])
-    before = np.where(cols >= 1, np.maximum(0.0, -paths[:, np.maximum(cols - 1, 0)]), 0.0)
-    return np.ascontiguousarray(np.maximum(0.0, now - before).T)
-
-
 def rank_charges_on_paths(
-    le_paths, lt_paths, rank: int, liabilities: Sequence[GoalLiability], *, growth=None,
+    le_paths, rank: int, liabilities: Sequence[GoalLiability], *, growth=None, higher_unpaid=None,
 ) -> dict:
-    """S-02: ``core.priority_cover.rank_group_charges`` vektorisiert ueber die
-    Pfade. ``lt_paths`` None = oberster Rang; ``growth`` (Spalte x Pfad) =
-    Marktfaktor oder eine Funktion, die ihn liefert (nur bei Bedarf gerufen).
+    """S-02: ``core.priority_cover.rank_group_charges`` (Bezahlt-Pfad)
+    vektorisiert ueber die Pfade. ``le_paths`` (Pfad x Spalte) = Scope-Pfad
+    ``S<=rank``; ``growth`` (Spalte x Pfad) = Marktfaktor oder eine Funktion,
+    die ihn liefert (nur gerufen, wenn ein Pfad etwas anzulasten hat);
+    ``higher_unpaid``: Spalte -> Vektor, unbezahlter Teil aller hoeheren Raenge
+    (ihre eigene Rechnung; fehlt er, gelten sie als bezahlt -- konservativ).
     Rueckgabe: Spalte -> Vektor."""
     le = np.asarray(le_paths, dtype=np.float64)
     group, higher = rank_due_by_column(rank, liabilities)
@@ -197,50 +180,27 @@ def rank_charges_on_paths(
     n_paths = int(le.shape[0]) if le.ndim == 2 else 0
     block = np.zeros((len(group), n_paths), dtype=np.float64)
     out = {column: block[i] for i, column in enumerate(group)}
-    columns = sorted(set(group) | (set(higher) if lt_paths is not None else set()))
-    if not group or not columns:
+    if not group:
         return out
-    excess = None
-    if lt_paths is not None:
-        # Mit hoeherem Rang haengt der Ueberhang nicht von den Anlastungen ab:
-        # alle Spalten und Pfade in einem Schritt (dieselbe Formel wie im Blatt).
-        lt_all = np.asarray(lt_paths, dtype=np.float64)
-        cols = np.asarray(columns, dtype=np.intp)
-        cap = np.asarray([group.get(c, 0.0) + higher.get(c, 0.0) for c in columns], dtype=np.float64)
-        rows = _new_deficit_rows(le, cols)  # Spalte x Pfad
-        rows -= _new_deficit_rows(lt_all, cols)
-        np.maximum(rows, 0.0, out=rows)
-        np.minimum(rows, cap[:, None], out=rows)
-        hit = rows.any(axis=1)
-        if not hit.any():
-            return out
-        if not any(higher.get(c, 0.0) > 0.0 for i, c in enumerate(columns) if hit[i]):
-            # Kein Ueberhang an einer Faelligkeit eines hoeheren Rangs: jeder
-            # Ueberhang ist <= der eigenen Gruppenfaelligkeit in derselben
-            # Spalte und wird dort ganz angelastet (Blatt: cut = min(Kapazitaet,
-            # Ueberhang) = Ueberhang, keine Rueckbelastung) -- exakt, ohne Schleife.
-            for i, column in enumerate(columns):
-                if hit[i]:
-                    out[column][:] = rows[i]
-            return out
-        # Pfade ohne Ueberhang: keine Anlastung -- nur die uebrigen ins Blatt.
-        active = np.flatnonzero(rows.any(axis=0))
-        le_active, lt = le[active], lt_all[active].T
-        excess = {int(c): rows[i, active] for i, c in enumerate(columns) if hit[i]}
-    else:
-        # Laufzeit (exakt): ein Pfad, der an keiner betrachteten Spalte im
-        # Defizit ist, hat keinen Ueberhang -- nur die uebrigen Pfade.
-        active = np.flatnonzero((le[:, columns] < 0.0).any(axis=1))
-        if active.size == 0:
-            return out
-        le_active, lt = le[active], None
+    unpaid = {int(c): np.asarray(v, dtype=np.float64) for c, v in (higher_unpaid or {}).items() if int(c) in higher}
+    # Laufzeit (exakt): ein Pfad, auf dem S<=rank ab der ersten eigenen
+    # Faelligkeit bis zur letzten reservierten Spalte nie negativ ist und jeder
+    # hoehere Rang alles bezahlt, zahlt jede eigene Rate ganz (der Scope-Pfad
+    # selbst erfuellt alle Bedingungen) -- nur die uebrigen Pfade rechnen.
+    first = min(group)
+    last = max([max(group)] + [c for c in higher if c > first])
+    short = (le[:, first:last + 1] < 0.0).any(axis=1)
+    for vector in unpaid.values():
+        short |= vector > 0.0
+    active = np.flatnonzero(short)
+    if active.size == 0:
+        return out
     if callable(growth):
-        growth = growth()  # erst hier gebraucht (Rueckbelastung), Laufzeit
+        growth = growth()
     grown = None if growth is None else np.asarray(growth, dtype=np.float64)[:, active]
     charges = rank_group_charges(
-        le_active.T, lt, group, higher,
+        le[active].T, group, higher, {c: v[active] for c, v in unpaid.items()},
         growth=grown, maximum=np.maximum, minimum=np.minimum, where=np.where,
-        positive=lambda value: bool(np.any(value > 0.0)), excess_by_column=excess,
     )
     for column, value in charges.items():
         out[column][active] = value
@@ -659,35 +619,23 @@ class PriorityScopeWealth:
         for goal in self.liabilities:
             if self._scope_key(goal) == key:
                 needed = max(needed, _last_read_column(goal, n_cols), self._reserved_last_column(goal, n_cols))
-            higher = self._higher_goal(goal) if goal.target_kind in _EXPENSE_KINDS else None
-            if higher is not None and self._scope_key(higher) == key:
-                # S-02: der hoehere Scope wird an den Faelligkeiten des Rangs gelesen.
-                needed = max(needed, self._reserved_last_column(goal, n_cols))
         return needed
 
     def _needed_columns(self, keys, n_cols: int) -> list[int]:
         """``_needed_column`` fuer alle ``keys`` in einem Durchgang (Laufzeit;
         dieselben Werte: je Ziel der eigene Scope bis zur letzten gelesenen
-        bzw. reservierten Spalte, der hoehere Scope bis zur letzten
-        reservierten Spalte)."""
+        bzw. reservierten Spalte)."""
         needed: dict = {}
         reserved_by_rank: dict[int, int] = {}
-        higher_by_rank: dict[int, GoalLiability | None] = {}
         for goal in self.liabilities:
-            expense = goal.target_kind in _EXPENSE_KINDS
             reserved = 0
-            if expense:
+            if goal.target_kind in _EXPENSE_KINDS:
                 rank = _rank(goal)
                 if rank not in reserved_by_rank:
                     reserved_by_rank[rank] = self._reserved_last_column(goal, n_cols)
-                    higher_by_rank[rank] = self._higher_goal(goal)
                 reserved = reserved_by_rank[rank]
             key = self._scope_key(goal)
             needed[key] = max(needed.get(key, 0), _last_read_column(goal, n_cols), reserved)
-            higher = higher_by_rank.get(_rank(goal)) if expense else None
-            if higher is not None:
-                higher_key = self._scope_key(higher)
-                needed[higher_key] = max(needed.get(higher_key, 0), reserved)
         return [needed.get(key, 0) for key in keys]
 
     def _reserved_last_column(self, goal: GoalLiability, n_cols: int) -> int:
@@ -699,28 +647,27 @@ class PriorityScopeWealth:
         return max((_last_read_column(other, n_cols) for other in self.liabilities
                     if other.target_kind in _EXPENSE_KINDS and _rank(other) <= rank), default=0)
 
-    def _higher_goal(self, goal: GoalLiability) -> GoalLiability | None:
-        """Ein Ziel des naechsthoeheren Rangs (sein Scope = Abfluesse aller
-        Raenge < eigenem Rang) oder None (oberster Rang)."""
-        rank = _rank(goal)
-        higher = [other for other in self.liabilities if _rank(other) < rank]
-        if not higher:
-            return None
-        top = max(_rank(other) for other in higher)
-        return min((other for other in higher if _rank(other) == top), key=lambda other: str(other.goal_id))
-
     def rank_charges(self, goal: GoalLiability) -> dict:
-        """S-02 (CIO 31.12.): unbezahlter Gruppenbetrag je Faelligkeit des
-        Rangs von ``goal`` (Vektor ueber die Pfade), ``core.priority_cover``:
-        Rang r auf dem Pfad mit reservierten Zahlungen der Raenge 1..r-1."""
+        """S-02 (CIO 31.12./01.01.): unbezahlter Gruppenbetrag je Faelligkeit
+        des Rangs von ``goal`` (Vektor ueber die Pfade), ``core.priority_cover``:
+        Bezahlt-Pfad des Rangs r auf seinem Scope-Pfad; die hoeheren Raenge
+        gehen mit ihrem unbezahlten Teil aus ihrer eigenen Rechnung ein
+        (rekursiv, je Rang einmal gerechnet)."""
         rank = _rank(goal)
         hit = self._reserved_lookup(("charges", rank))
         if hit is not None:
             return hit
-        higher = self._higher_goal(goal)
+        higher_unpaid: dict = {}
+        for other_rank in sorted({_rank(o) for o in self.liabilities if o.target_kind in _EXPENSE_KINDS} - {rank}):
+            if other_rank > rank:
+                break
+            representative = min((o for o in self.liabilities if _rank(o) == other_rank
+                                  and o.target_kind in _EXPENSE_KINDS), key=lambda o: str(o.goal_id))
+            for column, value in self.rank_charges(representative).items():
+                higher_unpaid[column] = higher_unpaid[column] + value if column in higher_unpaid else value
         charges = rank_charges_on_paths(
-            self.funding_paths(goal), None if higher is None else self.funding_paths(higher),
-            rank, self.liabilities, growth=None if higher is None else self._growth_columns,
+            self.funding_paths(goal), rank, self.liabilities, growth=self._growth_columns,
+            higher_unpaid=higher_unpaid,
         )
         self._reserved[("charges", rank)] = charges
         return charges
@@ -773,7 +720,7 @@ class PriorityScopeWealth:
         if hit is not None:
             return hit
         paths = self.funding_paths(goal)
-        if self._higher_goal(goal) is None and sum(
+        if not any(_rank(other) < rank for other in self.liabilities) and sum(
                 1 for other in self.liabilities if other.target_kind in _EXPENSE_KINDS and _rank(other) == rank) == 1:
             # Oberster Rang, allein in seiner Gruppe: ``>= 0`` an jeder eigenen
             # Faelligkeit <=> keine Anlastung (priority_cover, Defizit zuerst

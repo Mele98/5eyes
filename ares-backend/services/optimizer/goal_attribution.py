@@ -305,13 +305,11 @@ def goal_shortfall_per_path(
     Vermoegensziel: Ziel minus Vermoegen bei Faelligkeit (>= 0). Einmal- und
     wiederkehrende Ausgaben: Summe der ungedeckten Zahlungen, dieselbe Regel
     wie Faecher und deterministische Analyse (``core.priority_cover``, S-02
-    CIO 31.12.): je Faelligkeit der Anteil am unbezahlten Betrag der
-    Ranggruppe -- Defizitzuwachs des Scope-Pfads (ein Defizit wird nicht
-    zweimal gezaehlt; vorher ``min(Defizit, Gruppe)`` je Jahr, ein Defizit aus
-    Jahr 2 zaehlte in Jahr 3 erneut) plus das, was fruehere Zahlungen des Rangs
-    einem hoeher priorisierten Ziel weggenommen haben; gleichrangig anteilig.
-    ``scoped``: Scope-Wrapper (Pflicht fuer Raenge unter einem hoeheren Rang);
-    ohne ihn gilt ``funding_paths`` als Scope-Pfad des obersten Rangs.
+    CIO 31.12./01.01.): je Faelligkeit der Anteil am unbezahlten Betrag der
+    Ranggruppe auf ihrem Bezahlt-Pfad (Fremddefizit zuerst getilgt, Raten
+    hoeherer Raenge voll gebucht und kuenftige reserviert); gleichrangig
+    anteilig. ``scoped``: Scope-Wrapper (Pflicht fuer Raenge unter einem
+    hoeheren Rang); ohne ihn gilt ``funding_paths`` als Scope-Pfad des Rangs.
     Bezugsgroesse: Zielbetrag bzw. Summe aller Zahlungen im Horizont, nominal."""
     paths = np.asarray(funding_paths, dtype=np.float64)
     n_cols = int(paths.shape[1]) if paths.ndim == 2 else 0
@@ -328,7 +326,7 @@ def goal_shortfall_per_path(
     own_path = list(goal.liability_path_rappen or ())
     group = _group_due_by_column(goal, liabilities)
     rank = int(getattr(goal, "rank", 1) or 1)
-    charges = scoped.rank_charges(goal) if scoped is not None else rank_charges_on_paths(paths, None, rank, liabilities)
+    charges = scoped.rank_charges(goal) if scoped is not None else rank_charges_on_paths(paths, rank, liabilities)
     reference = 0.0
     for column in due:
         own_due = float(own_path[int(column) - 1] or 0)

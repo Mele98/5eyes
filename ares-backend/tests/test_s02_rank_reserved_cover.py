@@ -1,30 +1,33 @@
-"""S-02 (CIO-Entscheid 31.12.2026): Rang r wird auf dem Pfad bewertet, auf dem
-alle Zahlungen der Raenge 1..r-1 reserviert sind, auch die kuenftigen.
+"""S-02 (CIO-Entscheide 31.12.2026 / 01.01.2027): Bezahlt-Pfad je Rang.
 
-Befund (K3, 0 % Rendite, CHF 1 Mio.): Rang 1 = 8 x 80'000, Rang 2 = 8 x
-100'000 in denselben Jahren. Ausgewiesen waren Rang 1 = 640'000 und Rang 2 =
-520'000 gedeckt, zusammen 1.16 Mio. -- mehr Geld, als vorhanden ist. Richtig:
-Rang 2 bekommt nur, was nach der vollen Reservierung fuer Rang 1 bleibt
-(360'000).
+Befund 31.12. (K3, 0 % Rendite, CHF 1 Mio.): Rang 1 = 8 x 80'000, Rang 2 = 8 x
+100'000. Ausgewiesen waren 640'000 + 520'000 gedeckt, mehr als vorhanden.
+Befund 01.01. (Pruefer A1207): ab Rang 2 galt eine Rate auf einem dauerhaft
+negativen Pfad als bezahlt (P1 S02-LOWER), und ein Zufluss tilgte eine nie
+ausgegebene Rate des hoeheren Rangs, worauf der tiefere Rang ihn bekam (H6).
 
-Orakel mit Fraction, unabhaengig von der Produktfunktion:
+Orakel mit Fraction, unabhaengig von der Produktfunktion (keine Formel des
+Blatts, nur Pfadmechanik und Bisektion):
 
-* ``_simulate``: Scope-Pfad je Rang wie die Simulation (Wachstum nur auf
-  positivem Vermoegen, dann Cashflow, dann Abfluesse der Raenge <= r).
-* ``_priority_oracle`` (0 % Rendite, keine Cashflows): Rang k erhaelt
-  ``max(0, Start - Summe aller Zahlungen der Raenge < k)`` und zahlt damit
-  seine Raten in der Reihenfolge der Faelligkeit; gleichrangig am selben
-  Datum anteilig zum Betrag.
-* Invariante je Pfad (Renditen -40 % .. +40 %, Zufluesse): der Plan, der
-  GENAU die ausgewiesenen Deckungen aller Raenge auszahlt, ist auf demselben
-  Pfad finanzierbar -- Vermoegen plus Ertraege des Pfads reichen, er wird nie
-  negativ. Ausgewiesen wird also nie mehr, als vorhanden ist.
+* ``_simulate``: Pfad wie die Simulation -- positives Vermoegen waechst, eine
+  Schuld nicht, dann Fluss, dann Zahlungen.
+* ``_cash_oracle`` = Orakel des Pruefers A1207 (``a1207/oracle.py``): Raenge
+  aufsteigend, je Rang chronologisch gierig; eine Rate ``x`` ist maximal,
+  solange jede fixierte Zahlung (hoehere Raenge, eigene fruehere) aus eigenem
+  Vermoegen bezahlt bleibt; ein ungedeckter Teil wird NICHT ausgegeben.
+* ``_priority_oracle`` = dasselbe mit CIO-Entscheid 2 (K-01-Schuldsemantik
+  fuer hoehere Raenge): die Raten hoeherer Raenge sind fuer den tieferen Rang
+  voll gebucht, eine unbezahlte bleibt offen und wird von Zufluessen zuerst
+  getilgt.
+* Invariante je Pfad (Renditen -40 % .. +40 %, Zufluesse UND Fremdabfluesse,
+  Startdefizit): zahlt man genau die ausgewiesenen Deckungen aller Raenge, ist
+  der Pfad an jeder Zahlung >= 0 -- Summe gedeckt <= Vermoegen + Zufluesse +
+  Ertraege - Fremdabfluesse; nie mehr als das Pruefer-Orakel.
 """
 from __future__ import annotations
 
 import random
 import sys
-from datetime import date
 from fractions import Fraction
 from pathlib import Path
 
@@ -36,271 +39,378 @@ if str(TESTS_DIR) not in sys.path:
 
 from core.priority_cover import rank_group_charges  # noqa: E402
 
+F = Fraction
+_EPS = F(1, 10**9)
 
-def _simulate(start, factors, cashflows, outflow):
-    path = [Fraction(start)]
-    for t in range(1, len(factors) + 1):
+
+def _simulate(start, growth, flow, paid):
+    """Wert nach den Zahlungen je Spalte 0..T (``growth[c]``: c-1 -> c)."""
+    path = [F(start)]
+    for c in range(1, len(growth)):
         prev = path[-1]
-        grown = prev * factors[t - 1] if prev > 0 else prev
-        path.append(grown + cashflows[t - 1] - outflow[t - 1])
+        path.append((prev * growth[c] if prev > 0 else prev) + flow[c] - paid.get(c, 0))
     return path
 
 
-def _case(rng: random.Random, *, flat: bool):
-    horizon = rng.randint(3, 9)
-    goals = []
-    for index in range(rng.randint(2, 5)):
+def _greedy(start, growth, flow, groups, *, open_higher_rates_are_debt: bool):
+    """Raenge aufsteigend, je Rang chronologisch gierig (Bisektion): ``x`` ist
+    maximal, solange jede fixierte Zahlung (hoehere Raenge, eigene fruehere)
+    aus eigenem Vermoegen bezahlt bleibt; ein ungedeckter Teil wird nicht
+    ausgegeben. ``open_higher_rates_are_debt`` (CIO 2): zusaetzlich reicht der
+    Pfad, auf dem die Raten hoeherer Raenge voll gebucht sind, an der eigenen
+    Faelligkeit fuer die Zahlung."""
+    fixed: dict = {}
+    full: dict = {}
+    out: dict = {}
+    for rank in sorted(groups):
+        own: dict = {}
+        for t in sorted(groups[rank]):
+            due = F(groups[rank][t])
+
+            def ok(x, t=t):
+                paid = dict(fixed)
+                paid[t] = paid.get(t, 0) + x
+                path = _simulate(start, growth, flow, paid)
+                if not all(path[c] >= 0 for c, v in paid.items() if v > 0 and c >= t):
+                    return False
+                if not open_higher_rates_are_debt or x == 0:
+                    return True
+                booked = dict(full)
+                for c, v in own.items():
+                    booked[c] = booked.get(c, 0) + v
+                booked[t] = booked.get(t, 0) + x
+                return _simulate(start, growth, flow, booked)[t] >= 0
+
+            if ok(due):
+                x = due
+            else:
+                lo, hi = F(0), due
+                while hi - lo > _EPS:
+                    mid = (lo + hi) / 2
+                    lo, hi = (mid, hi) if ok(mid) else (lo, mid)
+                x = lo
+            if x > 0:
+                fixed[t] = fixed.get(t, 0) + x
+                own[t] = x
+            out.setdefault(rank, {})[t] = x
+        for c, v in groups[rank].items():
+            full[c] = full.get(c, 0) + F(v)
+    return out
+
+
+def _cash_oracle(start, growth, flow, groups):
+    return _greedy(start, growth, flow, groups, open_higher_rates_are_debt=False)
+
+
+def _priority_oracle(start, growth, flow, groups):
+    return _greedy(start, growth, flow, groups, open_higher_rates_are_debt=True)
+
+
+def _covered(start, growth, flow, groups):
+    """Gedeckter Betrag je Rang und Spalte ueber die Produktfunktion: Rang r
+    auf seinem Scope-Pfad S<=r (alle Raten der Raenge <= r voll gebucht), die
+    hoeheren Raenge mit ihrem unbezahlten Teil aus ihrer eigenen Rechnung."""
+    out = {}
+    flat = all(g == 1 for g in growth[1:])
+    higher: dict = {}
+    unpaid: dict = {}
+    for rank in sorted(groups):
+        due_le = dict(higher)
+        for c, v in groups[rank].items():
+            due_le[c] = due_le.get(c, 0) + v
+        le = _simulate(start, growth, flow, due_le)
+        charges = rank_group_charges(le, groups[rank], higher, unpaid, growth=None if flat else growth)
+        for c, v in charges.items():
+            assert 0 <= v <= groups[rank][c]
+        out[rank] = {c: F(groups[rank][c]) - F(charges[c]) for c in groups[rank]}
+        for c, v in groups[rank].items():
+            higher[c] = higher.get(c, 0) + v
+            unpaid[c] = unpaid.get(c, 0) + charges[c]
+    return out
+
+
+def _paid_path(start, growth, flow, covered):
+    paid: dict = {}
+    for by_column in covered.values():
+        for c, v in by_column.items():
+            paid[c] = paid.get(c, 0) + v
+    return paid, _simulate(start, growth, flow, paid)
+
+
+def _case(rng: random.Random, *, foreign: bool):
+    horizon = rng.randint(3, 10)
+    growth = [F(1)] + [F(rng.randint(60, 140), 100) for _ in range(horizon)]
+    flow = [F(0)] * (horizon + 1)
+    for c in range(1, horizon + 1):
+        u = rng.random()
+        if u < 0.25:
+            flow[c] = F(rng.randint(1, 40) * 1_000)
+        elif foreign and u < 0.40:
+            flow[c] = -F(rng.randint(1, 60) * 1_000)
+    groups: dict = {}
+    for _ in range(rng.randint(2, 5)):
         rank = rng.randint(1, 3)
         first = rng.randint(1, horizon)
         last = rng.randint(first, horizon) if rng.random() < 0.6 else first
         amount = rng.randint(1, 60) * 1_000
-        series = [amount if first <= t <= last else 0 for t in range(1, horizon + 1)]
-        goals.append({"id": f"g{index}", "rank": rank, "series": series})
-    start = rng.randint(0, 200) * 1_000
-    if flat:
-        factors = [Fraction(1)] * horizon
-        cashflows = [Fraction(0)] * horizon
-    else:
-        factors = [Fraction(rng.randint(60, 140), 100) for _ in range(horizon)]
-        cashflows = [Fraction(rng.randint(-20, 30) * 1_000) for _ in range(horizon)]
-    return horizon, goals, start, factors, cashflows
+        for c in range(first, last + 1):
+            groups.setdefault(rank, {})
+            groups[rank][c] = groups[rank].get(c, 0) + amount
+    start = rng.randint(0, 250) * 1_000
+    if foreign and rng.random() < 0.15:
+        start = -rng.randint(1, 50) * 1_000
+    return start, growth, flow, groups
 
 
-def _ranks(goals):
-    return sorted({goal["rank"] for goal in goals})
+def _flat(n):
+    return [F(1)] * (n + 1)
 
 
-def _due(goals, horizon, predicate):
-    return [sum(goal["series"][t] for goal in goals if predicate(goal["rank"])) for t in range(horizon)]
+def _zero(n):
+    return [F(0)] * (n + 1)
 
 
-def _product_charges(horizon, goals, start, factors, cashflows):
-    """Gruppenanlastung je Rang ueber die Produktfunktion, auf Orakel-Pfaden."""
-    out = {}
-    ranks = _ranks(goals)
-    for position, rank in enumerate(ranks):
-        le = _simulate(start, factors, cashflows, _due(goals, horizon, lambda r, k=rank: r <= k))
-        lt = None
-        if position:
-            lt = _simulate(start, factors, cashflows, _due(goals, horizon, lambda r, k=rank: r < k))
-        group = {t + 1: v for t, v in enumerate(_due(goals, horizon, lambda r, k=rank: r == k)) if v}
-        higher = {t + 1: v for t, v in enumerate(_due(goals, horizon, lambda r, k=rank: r < k)) if v}
-        growth = None if all(f == 1 for f in factors) else [Fraction(1)] + list(factors)
-        out[rank] = rank_group_charges(le, lt, group, higher, growth=growth)
-    return out
-
-
-def _priority_oracle(horizon, goals, start):
-    """0 % Rendite, keine Cashflows: Reservierung von Hand (siehe Modul)."""
-    covered = {}
-    reserved = Fraction(0)
-    for rank in _ranks(goals):
-        free = max(Fraction(0), Fraction(start) - reserved)
-        paid_by_column = {}
-        for t in range(horizon):
-            due = sum(goal["series"][t] for goal in goals if goal["rank"] == rank)
-            if not due:
-                continue
-            part = min(Fraction(due), free)
-            free -= part
-            paid_by_column[t + 1] = part
-        covered[rank] = paid_by_column
-        reserved += sum(sum(goal["series"]) for goal in goals if goal["rank"] == rank)
-    return covered
-
-
-def _pay_covered(horizon, goals, start, factors, cashflows, charges):
-    """Pfad des Plans, der je Rang und Faelligkeit genau die Deckung zahlt."""
-    paid = [Fraction(0)] * horizon
-    for rank, by_column in charges.items():
-        for column, charge in by_column.items():
-            due = sum(g["series"][column - 1] for g in goals if g["rank"] == rank)
-            paid[column - 1] += due - charge
-    return _simulate(start, factors, cashflows, paid)
-
+# --- Handfaelle (Pruefer A1207, Abschnitt 1b) --------------------------------
 
 def test_k3_rank_two_gets_only_what_remains_after_reserving_rank_one():
-    """Befund des CIO: 640'000 + 520'000 bei 1 Mio. -> neu 640'000 + 360'000."""
-    horizon = 10
-    goals = [{"id": "erst", "rank": 1, "series": [0, 0] + [80_000_00] * 8},
-             {"id": "zweit", "rank": 2, "series": [0, 0] + [100_000_00] * 8}]
-    flat = [Fraction(1)] * horizon
-    charges = _product_charges(horizon, goals, 1_000_000_00, flat, [Fraction(0)] * horizon)
-    assert sum(charges[1].values()) == 0
-    assert sum(charges[2].values()) == 440_000_00  # bezahlt 800'000 - 440'000 = 360'000
-    # Kuerzung nach Faelligkeit: die spaetesten Raten zuerst (Spalten 7..10)
-    assert {c: v for c, v in charges[2].items() if v} == {6: 40_000_00, 7: 100_000_00, 8: 100_000_00,
-                                                          9: 100_000_00, 10: 100_000_00}
+    """CIO-Befund: 640'000 + 520'000 bei 1 Mio. -> 640'000 + 360'000; die
+    spaetesten Raten von Rang 2 werden zuerst gekuerzt."""
+    groups = {1: {c: 80_000 for c in range(1, 9)}, 2: {c: 100_000 for c in range(1, 9)}}
+    covered = _covered(1_000_000, _flat(8), _zero(8), groups)
+    assert covered[1] == {c: 80_000 for c in range(1, 9)}
+    assert covered[2] == {1: 100_000, 2: 100_000, 3: 100_000, 4: 60_000, 5: 0, 6: 0, 7: 0, 8: 0}
 
 
-def test_rank_two_before_rank_one_is_cut_when_rank_one_needs_the_money():
-    """Rang 2 faellig VOR Rang 1: auf seinem Scope gedeckt, aber das Geld fehlt
-    spaeter Rang 1 -- Rang 2 traegt den Fehlbetrag."""
-    goals = [{"id": "spaet", "rank": 1, "series": [0, 0, 640]}, {"id": "frueh", "rank": 2, "series": [520, 0, 0]}]
-    charges = _product_charges(3, goals, 1_000, [Fraction(1)] * 3, [Fraction(0)] * 3)
-    assert charges[1] == {3: 0}
-    assert charges[2] == {1: 160}  # bezahlt 360 = 1'000 - 640
+def test_h1_equal_rank_same_date_is_one_group_rate():
+    covered = _covered(100, _flat(2), _zero(2), {1: {2: 60}, 2: {1: 50}})
+    assert covered == {1: {2: 60}, 2: {1: 40}}
 
 
-def test_equal_rank_same_date_is_cut_pro_rata_and_different_dates_by_due_date():
-    goals = [{"id": "a", "rank": 2, "series": [30, 0, 30]}, {"id": "hoch", "rank": 1, "series": [0, 60, 0]}]
-    charges = _product_charges(3, goals, 100, [Fraction(1)] * 3, [Fraction(0)] * 3)
-    assert charges[2] == {1: 0, 3: 20}  # frei 40: Rate 1 voll, Rate 3 zu 10
+def test_h2_later_higher_rank_is_reserved_with_the_path_growth():
+    """+10 % p. a., Start 1000; Rang 1 800 in S3, Rang 2 520 in S1:
+    Rang 2 = 1100 - 800 / 1.1^2 = 438.84 (exakt als Bruch)."""
+    growth = [F(1), F(11, 10), F(11, 10), F(11, 10)]
+    covered = _covered(1000, growth, _zero(3), {1: {3: 800}, 2: {1: 520}})
+    assert covered[2] == {1: F(1100) - F(800) / F(121, 100)}
+    assert covered[1] == {3: 800}
+
+
+def test_h3_foreign_deficit_is_paid_off_first_on_every_rank():
+    """Start -100, Zufluss 30 in S1, Rang 2 30 in S1, Rang 1 50 in S2: beide
+    Raenge 0 (vorher Rang 2 = 30 bezahlt auf einem Pfad im Minus)."""
+    flow = _zero(2)
+    flow[1] = F(30)
+    assert _covered(-100, _flat(2), flow, {1: {2: 50}, 2: {1: 30}}) == {1: {2: 0}, 2: {1: 0}}
+
+
+def test_h3b_permanent_deficit_path_pays_no_lower_rank_rate():
+    """Reproduktion P1 (a): Scope-Pfad dauerhaft -1000, Rang 2 faellig 100
+    in S1 und S2 -- vorher {1: 0, 2: 0} Anlastung (= 100 % Erfolg)."""
+    assert rank_group_charges([-1000, -1000, -1000], {1: 100, 2: 100}, {}) == {1: 100, 2: 100}
+    assert rank_group_charges([-1000, -1000, -1000, -1050], {1: 100, 2: 100}, {3: 50}) == {1: 100, 2: 100}
+
+
+def test_h4_overlapping_streams():
+    groups = {1: {2: 100, 3: 100, 4: 100}, 2: {1: 100, 2: 100, 3: 100}}
+    assert _covered(400, _flat(4), _zero(4), groups)[2] == {1: 100, 2: 0, 3: 0}
+
+
+def test_h5_goal_in_the_start_year():
+    assert _covered(100, _flat(1), _zero(1), {1: {1: 80}, 2: {1: 50}})[2] == {1: 20}
+
+
+def test_h6_no_rank_reversal_through_the_debt_semantics():
+    """CIO-Entscheid 2. Start 0, Rang 1 100 in S1, Zufluss 100 in S2, Rang 1
+    100 in S3, Rang 2 50 in S2. Der Zufluss gehoert Rang 1 (S3); vorher
+    Rang 1 = 0 und Rang 2 = 50 (Rangumkehr)."""
+    flow = _zero(3)
+    flow[2] = F(100)
+    groups = {1: {1: 100, 3: 100}, 2: {2: 50}}
+    assert _covered(0, _flat(3), flow, groups) == {1: {1: 0, 3: 100}, 2: {2: 0}}
+    assert _cash_oracle(0, _flat(3), flow, groups) == {1: {1: 0, 3: 100}, 2: {2: 0}}
+
+
+def test_h6b_lower_rank_gets_nothing_while_a_higher_rate_is_open():
+    """CIO-Entscheid 2, Variante ohne Rang-1-Rate in S3: die unbezahlte
+    Rang-1-Rate aus S1 bleibt offen, der Zufluss in S2 tilgt sie zuerst --
+    Rang 2 bekommt 0 (das Pruefer-Orakel ohne Schuldsemantik gaebe 50)."""
+    flow = _zero(2)
+    flow[2] = F(100)
+    groups = {1: {1: 100}, 2: {2: 50}}
+    assert _covered(0, _flat(2), flow, groups) == {1: {1: 0}, 2: {2: 0}}
+    assert _cash_oracle(0, _flat(2), flow, groups)[2] == {2: 50}
+    # erst NACH der Tilgung bekommt der tiefere Rang Mittel
+    flow[2] = F(130)
+    assert _covered(0, _flat(2), flow, groups)[2] == {2: 30}
 
 
 def test_higher_rank_shortfall_on_its_own_path_is_not_charged_to_the_lower_rank():
-    """Hand: Start 100, Rang 2 zahlt 30 in Spalte 1 (bleibt 70), Ausgabe
-    ausserhalb der Ziele -100 in Spalte 2, Rang 1 faellig 50 in Spalte 3.
-    Auf S<2 (nur Rang 1) fehlen Rang 1 dort ohnehin 50 -- das ist nicht Folge
-    von Rang 2: Rang 2 sah in Spalte 1 100 - 50 reserviert = 50 >= 30 und ist
-    gedeckt (Abzug des Defizitzuwachses von S<r)."""
-    lt = [100, 100, 0, -50]
-    le = [100, 70, -30, -80]
-    assert rank_group_charges(le, lt, {1: 30}, {3: 50}) == {1: 0}
+    """Hand: Start 100, Rang 2 zahlt 30 in S1, Ausgabe ausserhalb der Ziele
+    100 in S2, Rang 1 faellig 50 in S3. Rang 1 bezahlt auf seinem Pfad
+    (100, 100, 0, -50) nichts -- das ist nicht Folge von Rang 2, fuer ihn ist
+    nichts zu reservieren: Rang 2 gedeckt."""
+    assert rank_group_charges([100, 100, 0, -50], {3: 50}) == {3: 50}
+    assert rank_group_charges([100, 70, -30, -80], {1: 30}, {3: 50}, {3: 50}) == {1: 0}
+    # Rang 1 bezahlt dort 20 (Pfad 100, 100, 20, -30): genau 20 bleiben reserviert
+    assert rank_group_charges([100, 100, 20, -30], {3: 50}) == {3: 30}
+    assert rank_group_charges([100, 70, -10, -60], {1: 30}, {3: 50}, {3: 30}) == {1: 30}
+    # ... und eine Rang-2-Rate, die den Rest nicht beruehrt, ist gedeckt; mit
+    # Ausgabe 40 statt 100: Rang 1 ganz (100, 100, 60, 10), Rang 2 zahlt 10
+    assert rank_group_charges([100, 100, 60, 10], {3: 50}) == {3: 0}
+    assert rank_group_charges([100, 90, 50, 0], {1: 10}, {3: 50}, {3: 0}) == {1: 0}
+    assert rank_group_charges([100, 89, 49, -1], {1: 11}, {3: 50}, {3: 0}) == {1: 1}
 
 
-def test_top_rank_pays_off_a_foreign_deficit_first():
-    """Oberster Rang: ein Defizit, das nicht aus eigenen Raten stammt (Defizit
-    schon zu Beginn, Ausgabe ausserhalb der Ziele), wird zuerst getilgt. Pfad
-    dauerhaft -100 (jede Rate nur durch einen gleich hohen Zufluss gedeckt):
-    vorher «bezahlt» (kein Defizitzuwachs), jetzt unbezahlt -- wie der
-    bisherige Erfolg (Pfad an der Faelligkeit < 0 = nicht erreicht). Ein
-    Defizit aus den eigenen, schon angelasteten Raten zaehlt nicht doppelt."""
-    assert rank_group_charges([-100, -100, -100], None, {1: 30, 2: 30}) == {1: 30, 2: 30}
-    assert rank_group_charges([100, -30, -100], None, {1: 130, 2: 100}) == {1: 30, 2: 70}
-    # Defizit aus eigener Rate, danach Zufluss und erneut Defizit: bisherige
-    # Regel (Defizitzuwachs) bleibt die Untergrenze -- konservativ.
-    assert rank_group_charges([0, -30, 70, -30], None, {1: 30, 3: 100}) == {1: 30, 3: 30}
+def test_inflow_only_in_the_lower_scope_belongs_to_the_lower_rank():
+    """A-7: eine Tranche, die nur im Scope von Rang 2 fliesst (Reserve an
+    Rang 2 gebunden), finanziert Rang 2 -- nicht den hoeheren Rang, der sie auf
+    seinem Pfad nie hatte. Start 800, Tranche 200 und Rang 2 300 in S1, Rang 1
+    900 in S2 (deckt auf seinem Pfad 800): Rang 2 gedeckt 200."""
+    assert rank_group_charges([800, 800, -100], {2: 900}) == {2: 100}
+    assert rank_group_charges([800, 700, -200], {1: 300}, {2: 900}, {2: 100}) == {1: 100}
 
 
-def test_back_charge_per_column_is_bounded_by_what_is_due_there():
-    """Hand: eine Ausgabe ausserhalb der Ziele ist keine Reservierung (K-01:
-    bezahlt bei Faelligkeit). Oberster Rang: Start 90, faellig 100 in Spalte 1
-    (fehlen 10), 50 in Spalte 2 mit Ausgabe 240 -- angelastet 10 und 50, nicht
-    die Ausgabe. Rang 2: 90 in Spalte 1, in Spalte 2 Rang 1 faellig 50 und
-    Ausgabe 100 -- zurueckbelastet hoechstens die 50, die Rang 1 dort
-    reserviert (konservativ: die Ausgabe allein haette Rang 1 schon
-    aufgezehrt)."""
-    assert rank_group_charges([90, -10, -300], None, {1: 100, 2: 50}) == {1: 10, 2: 50}
-    assert rank_group_charges([100, 10, -140], [100, 100, -50], {1: 90}, {2: 50}) == {1: 50}
+def test_missed_own_rate_is_not_spent_but_a_foreign_deficit_is_debt():
+    """Eigene Rate: der unbezahlte Teil wurde nie ausgegeben. Fremddefizit:
+    wird zuerst getilgt. Oberster Rang, Ganzzahlen ohne Wachstum exakt."""
+    # Start 0, Rate 30 in S1 (unbezahlt), Zufluss 100 in S2, Rate 100 in S3
+    assert rank_group_charges([0, -30, 70, -30], {1: 30, 3: 100}) == {1: 30, 3: 0}
+    # Start 100, Rate 130 in S1 (30 fehlen), Zufluss 30 und Rate 100 in S2
+    assert rank_group_charges([100, -30, -100], {1: 130, 2: 100}) == {1: 30, 2: 70}
+    # Fremdabfluss 50 in S1 auf Start 20 (Defizit 30), Zufluss 40 in S2, Rate 40 in S2
+    assert rank_group_charges([20, -30, -30], {2: 40}) == {2: 30}
 
 
-@pytest.mark.parametrize("seed", range(120))
-def test_property_flat_paths_match_the_reservation_oracle(seed):
-    rng = random.Random(seed)
-    horizon, goals, start, factors, cashflows = _case(rng, flat=True)
-    charges = _product_charges(horizon, goals, start, factors, cashflows)
-    oracle = _priority_oracle(horizon, goals, start)
-    for rank in _ranks(goals):
-        group = {t + 1: sum(g["series"][t] for g in goals if g["rank"] == rank) for t in range(horizon)}
-        for column, paid in oracle[rank].items():
-            assert group[column] - charges[rank].get(column, 0) == paid, (seed, rank, column, charges, oracle)
-    covered = sum(sum(paid.values()) for paid in oracle.values())
-    assert covered <= start  # Invariante: nie mehr als vorhanden
+def test_success_iff_no_charge_iff_scope_path_nonnegative_for_the_top_rank():
+    """Oberster Rang: ganz gedeckt <=> Scope-Pfad an jeder eigenen
+    Faelligkeit >= 0 (unveraenderte Erfolgsregel der Basis)."""
+    assert rank_group_charges([50, 10, 0, 5], {1: 40, 2: 10, 3: 5}) == {1: 0, 2: 0, 3: 0}
+    assert rank_group_charges([50, 10, -1, 5], {1: 40, 2: 11, 3: 5})[2] == 1
 
 
-@pytest.mark.parametrize("seed", range(200))
-def test_property_paying_the_reported_cover_is_financeable_on_the_path(seed):
-    """Renditen -40 % .. +40 %, Zufluesse >= 0: zahlt man genau die
-    ausgewiesenen Deckungen, bleibt der Pfad >= 0 (Summe der Deckungen <=
-    Vermoegen + Zufluesse + Ertraege des Pfads). Je Rate 0 .. Betrag; der
-    oberste Rang: Defizitzuwachs, mindestens das Defizit abzueglich der
-    bisher angelasteten Raten, hoechstens die Rate."""
-    rng = random.Random(10_000 + seed)
-    horizon, goals, start, factors, cashflows = _case(rng, flat=False)
-    cashflows = [abs(value) for value in cashflows]
-    charges = _product_charges(horizon, goals, start, factors, cashflows)
-    for rank in _ranks(goals):
-        for column, charge in charges[rank].items():
-            due = sum(g["series"][column - 1] for g in goals if g["rank"] == rank)
-            assert 0 <= charge <= due, (seed, rank, column)
-    path = _pay_covered(horizon, goals, start, factors, cashflows, charges)
-    assert min(path) >= 0, (seed, path)
-    top = _ranks(goals)[0]
-    le = _simulate(start, factors, cashflows, _due(goals, horizon, lambda r: r <= top))
-    carried = Fraction(0)
-    for column, charge in sorted(charges[top].items()):
-        due = sum(g["series"][column - 1] for g in goals if g["rank"] == top)
-        new = max(Fraction(0), max(Fraction(0), -le[column]) - max(Fraction(0), -le[column - 1]))
-        assert charge == min(Fraction(due), max(new, max(Fraction(0), -le[column]) - carried))
-        carried += charge
+# --- Eigenschaften gegen das Orakel (300 von 300 Pfaden je Klasse) ----------
+
+@pytest.mark.parametrize("foreign", [False, True], ids=["zufluesse", "fremdabfluesse"])
+def test_property_against_the_reviewer_oracle_on_300_paths(foreign):
+    """Je Pfad und je Rang: (1) gleich dem Orakel mit Schuldsemantik fuer hoehere
+    Raenge (CIO 2), (2) nie mehr als das Pruefer-Orakel, (3) Invariante:
+    zahlt man genau die Deckungen, ist der Pfad an jeder Zahlung >= 0,
+    (4) Erfolg <=> keine Anlastung <=> Fehlbetrag 0. Keine ``abs()``:
+    Fremdabfluesse und Startdefizit sind drin."""
+    checked = below_cash_oracle = 0
+    negative_paths = 0
+    for seed in range(300):
+        rng = random.Random(seed * 7 + (1 if foreign else 0))
+        start, growth, flow, groups = _case(rng, foreign=foreign)
+        negative_paths += int(start < 0 or any(f < 0 for f in flow))
+        covered = _covered(start, growth, flow, groups)
+        priority = _priority_oracle(start, growth, flow, groups)
+        cash = _cash_oracle(start, growth, flow, groups)
+        for rank, by_column in groups.items():
+            for c, due in by_column.items():
+                assert abs(covered[rank][c] - priority[rank][c]) <= 2 * _EPS, (seed, rank, c)
+                assert covered[rank][c] <= cash[rank][c] + 2 * _EPS, (seed, rank, c)
+                assert 0 <= covered[rank][c] <= due
+            full = all(covered[rank][c] == due for c, due in by_column.items())
+            shortfall = sum(F(due) - covered[rank][c] for c, due in by_column.items())
+            assert full == (shortfall == 0)
+            below_cash_oracle += int(sum(covered[rank].values()) < sum(cash[rank].values()) - F(1, 100))
+        paid, path = _paid_path(start, growth, flow, covered)
+        assert all(path[c] >= 0 for c, v in paid.items() if v > 0), (seed, path)
+        checked += 1
+    assert checked == 300
+    if foreign:
+        assert negative_paths > 100  # die Klasse enthaelt wirklich Fremdabfluesse
 
 
 @pytest.mark.parametrize("seed", range(60))
-def test_property_no_rank_is_cut_more_than_needed_on_flat_paths(seed):
-    """Gegenprobe zur Finanzierbarkeit: 0 % Rendite, keine Cashflows -- der
-    Plan mit den Deckungen endet genau bei max(0, Start - Summe aller Raten)
-    (keine Kuerzung ohne Not)."""
+def test_property_flat_paths_without_flows_end_at_the_remaining_wealth(seed):
+    """0 % Rendite, keine Fluesse: keine Kuerzung ohne Not -- der Plan mit
+    den Deckungen endet genau bei max(0, Start - Summe aller Raten) und
+    deckt hoechstens den Start."""
     rng = random.Random(20_000 + seed)
-    horizon, goals, start, factors, cashflows = _case(rng, flat=True)
-    charges = _product_charges(horizon, goals, start, factors, cashflows)
-    path = _pay_covered(horizon, goals, start, factors, cashflows, charges)
-    total = sum(sum(goal["series"]) for goal in goals)
+    start, growth, flow, groups = _case(rng, foreign=False)
+    growth = _flat(len(growth) - 1)
+    flow = _zero(len(flow) - 1)
+    covered = _covered(start, growth, flow, groups)
+    _paid, path = _paid_path(start, growth, flow, covered)
+    total = sum(sum(v.values()) for v in groups.values())
     assert path[-1] == max(0, start - total)
+    assert sum(sum(v.values()) for v in covered.values()) <= start
 
 
-def test_vectorised_solver_form_equals_the_per_path_form():
-    """Solver (numpy, alle Pfade) = Simulation (ein Pfad, Ganzzahlen)."""
+def test_vectorised_form_equals_the_per_path_form():
+    """numpy (alle Pfade als Vektor) = ein Pfad (Fraction)."""
     np = pytest.importorskip("numpy")
     rng = random.Random(7)
-    cases = [_case(rng, flat=False) for _ in range(30)]
-    for horizon, goals, start, factors, cashflows in cases:
-        per_path = _product_charges(horizon, goals, start, factors, cashflows)
-        for position, rank in enumerate(_ranks(goals)):
-            le = [float(v) for v in _simulate(start, factors, cashflows, _due(goals, horizon, lambda r, k=rank: r <= k))]
-            lt = None
-            if position:
-                lt = [float(v) for v in _simulate(start, factors, cashflows,
-                                                  _due(goals, horizon, lambda r, k=rank: r < k))]
-            group = {t + 1: v for t, v in enumerate(_due(goals, horizon, lambda r, k=rank: r == k)) if v}
-            higher = {t + 1: v for t, v in enumerate(_due(goals, horizon, lambda r, k=rank: r < k)) if v}
-            growth = np.array([[1.0]] + [[float(f)] for f in factors])
-            vector = rank_group_charges(np.array([le]).T, None if lt is None else np.array([lt]).T, group, higher,
-                                        growth=growth, maximum=np.maximum, minimum=np.minimum, where=np.where)
-            for column, value in per_path[rank].items():
-                assert float(np.asarray(vector[column]).reshape(-1)[0]) == pytest.approx(float(value), abs=1e-6)
+    hits = 0
+    for _ in range(40):
+        start, growth, flow, groups = _case(rng, foreign=True)
+        per_path = _covered(start, growth, flow, groups)
+        unpaid: dict = {}
+        for rank in sorted(groups):
+            due_le = {}
+            higher = {}
+            for other, by_column in groups.items():
+                for c, v in by_column.items():
+                    if other <= rank:
+                        due_le[c] = due_le.get(c, 0) + v
+                    if other < rank:
+                        higher[c] = higher.get(c, 0) + v
+            le = np.array([[float(v)] for v in _simulate(start, growth, flow, due_le)])
+            grown = np.array([[float(g)] for g in growth])
+            vector = rank_group_charges(le, groups[rank], higher, {c: np.array([v]) for c, v in unpaid.items()},
+                                        growth=grown, maximum=np.maximum, minimum=np.minimum, where=np.where)
+            for c, v in vector.items():
+                unpaid[c] = unpaid.get(c, 0.0) + float(np.asarray(v).reshape(-1)[0])
+            for c, paid in per_path[rank].items():
+                charge = float(groups[rank][c] - paid)
+                assert float(np.asarray(vector[c]).reshape(-1)[0]) == pytest.approx(charge, abs=1e-6)
+                hits += int(charge > 0)
+    assert hits > 20
 
 
 def test_solver_entry_point_equals_the_per_path_form():
-    """``priority_scope.rank_charges_on_paths`` (vorab vektorisierter
-    Ueberhang, nur Pfade mit Defizit) = Simulation je Pfad: dieselbe Regel,
-    dieselben Zahlen (Laufzeitpfad des Optimierers)."""
+    """``priority_scope.rank_charges_on_paths`` (nur Pfade mit Anlastung
+    gerechnet) = Produktfunktion je Pfad, mit und ohne Fremdabfluesse."""
     np = pytest.importorskip("numpy")
     from types import SimpleNamespace
 
     from services.optimizer.priority_scope import rank_charges_on_paths
 
     rng = random.Random(11)
-    checked = 0
+    hits = 0
     for _ in range(40):
-        horizon, goals, start, factors, cashflows = _case(rng, flat=False)
-        per_path = _product_charges(horizon, goals, start, factors, cashflows)
-        liabilities = [SimpleNamespace(target_kind="cashflow_in_year", rank=g["rank"],
-                                       liability_path_rappen=tuple(g["series"])) for g in goals]
-        growth = np.array([[1.0]] + [[float(f)] for f in factors])
-        for position, rank in enumerate(_ranks(goals)):
-            le = np.array([[float(v) for v in _simulate(start, factors, cashflows,
-                                                        _due(goals, horizon, lambda r, k=rank: r <= k))]])
-            lt = None
-            if position:
-                lt = np.array([[float(v) for v in _simulate(start, factors, cashflows,
-                                                            _due(goals, horizon, lambda r, k=rank: r < k))]])
-            vector = rank_charges_on_paths(le, lt, rank, liabilities, growth=growth if position else None)
-            for column, value in per_path[rank].items():
-                assert float(vector[column][0]) == pytest.approx(float(value), abs=1e-6)
-                checked += int(value > 0)
-    assert checked > 20  # Anlastungen wirklich belegt
-
-
-_ = date  # Stichtage siehe test_zielwk_recurring_goal_measurement (Produktkette)
+        start, growth, flow, groups = _case(rng, foreign=True)
+        horizon = len(growth) - 1
+        per_path = _covered(start, growth, flow, groups)
+        liabilities = [SimpleNamespace(target_kind="cashflow_in_year", rank=rank,
+                                       liability_path_rappen=tuple(by_column.get(t + 1, 0) for t in range(horizon)))
+                       for rank, by_column in groups.items()]
+        grown = np.array([[float(g)] for g in growth])
+        unpaid: dict = {}
+        for rank in sorted(groups):
+            due_le = {}
+            for other, by_column in groups.items():
+                if other <= rank:
+                    for c, v in by_column.items():
+                        due_le[c] = due_le.get(c, 0) + v
+            le = np.array([[float(v) for v in _simulate(start, growth, flow, due_le)]])
+            vector = rank_charges_on_paths(le, rank, liabilities, growth=lambda: grown, higher_unpaid=unpaid)
+            for c, v in vector.items():
+                unpaid[c] = unpaid[c] + v if c in unpaid else v
+            for c, paid in per_path[rank].items():
+                charge = float(groups[rank][c] - paid)
+                assert float(vector[c][0]) == pytest.approx(charge, abs=1e-6)
+                hits += int(charge > 0)
+    assert hits > 20
 
 
 def test_solver_publication_reserves_the_later_higher_rank_payment():
     """Solver-Kanal (publish_goal_achievability auf PriorityScopeWealth), Hand:
     Start 100, 0 % Rendite. Rang 1 faellig 80 im Jahr 3, Rang 2 faellig 50 im
     Jahr 1. Nach Reservierung der 80 bleiben 20 -> Rang 2 gedeckt 20,
-    Fehlbetrag 30, Erfolg 0. Vorher (S-02 alt): gemeinsamer Pfad im Jahr 1 =
-    50 >= 0 -> Rang 2 «erreicht», zusammen 130 von 100 gedeckt."""
+    Fehlbetrag 30, Erfolg 0."""
     import numpy as np
 
     from test_goal_attribution_priority_replay_contracts import _goal
@@ -329,14 +439,46 @@ def test_solver_publication_reserves_the_later_higher_rank_payment():
     assert 80 + (50 - rows["zweit"]["shortfall_p25_rappen"]) <= 100  # Invariante
 
 
+def test_solver_publication_lower_rank_on_a_foreign_deficit_is_not_reached():
+    """Solver-Kanal, P1 S02-LOWER: Start 0, Ausgabe ausserhalb der Ziele 100
+    im Jahr 1 (Defizit), Zufluss 60 im Jahr 2; Rang 1 faellig 10 im Jahr 3,
+    Rang 2 faellig 50 im Jahr 2. Auf dem Pfad fehlen im Jahr 2 noch 40 --
+    Rang 2 ist nie erreicht (vorher: Defizitzuwachs 0 -> «bezahlt»)."""
+    import numpy as np
+
+    from test_goal_attribution_priority_replay_contracts import _goal
+
+    from services.optimizer.goal_attribution import publish_goal_achievability
+    from services.optimizer.goal_liabilities import goals_to_liabilities
+    from services.optimizer.priority_scope import PriorityScopeWealth, ScopeReplayInputs
+    from services.optimizer.scenario_engine import N_BUCKETS, simulate_wealth_paths
+
+    first = _goal(goal_id="erst", amount=10, rank=1, hardness="Hart")
+    first.horizon_years = 3
+    second = _goal(goal_id="zweit", amount=50, rank=2, hardness="Hart")
+    second.horizon_years = 2
+    liabilities = goals_to_liabilities([first, second], horizon_years=3)
+    joint_liability = tuple(liabilities[0].joint_liability_path_rappen)
+    weights = np.full(N_BUCKETS, 1.0 / N_BUCKETS)
+    returns = np.ones((20, 3, N_BUCKETS))
+    cashflow = (-100, 60, 0)
+    joint = simulate_wealth_paths(initial_wealth_rappen=0, weights=weights, return_paths=returns,
+                                  cashflow_series_rappen=list(cashflow), liability_path_rappen=list(joint_liability))
+    scopes = PriorityScopeWealth(joint=joint, liabilities=liabilities, replay=ScopeReplayInputs(
+        initial_wealth_rappen=0, weights=weights, return_paths=returns, cashflow_series_rappen=cashflow,
+        joint_liability_path_rappen=joint_liability))
+    rows = {row.get("goal_id"): row for row in publish_goal_achievability(joint, liabilities, 0, scope_wealth=scopes)}
+    assert rows["zweit"]["probability"] == 0.0 and rows["zweit"]["shortfall_p25_rappen"] == 50
+    assert rows["erst"]["probability"] == 0.0
+
+
 def test_bootstrap_subset_keeps_the_market_factor_of_the_reserved_path():
     """Gepaarter Bootstrap (``PriorityScopeWealth.subset``): die Auswahl hat
-    keinen Replay-Kontext mehr. Der S-02-Bewertungspfad eines Ausgabenziels
-    im gemeinsamen Scope muss vorher auf dem vollen Wuerfel (mit Marktfaktor)
-    gerechnet sein, sonst rechnete die Auswahl mit 0 % Rendite. Hand: -10 %
-    p.a., Start 100, Rang 2 zahlt 50 im Jahr 1, Rang 1 80 im Jahr 3.
-    Ueberhang in Jahr 3 = 47.6 - 7.1 = 40.5, zurueck auf Jahr 1 mit
-    G = 0.9^2 = 0.81 -> 50 (ganz); ohne Marktfaktor waeren es 40.5."""
+    keinen Replay-Kontext mehr. Der Bewertungspfad eines Ausgabenziels muss
+    vorher auf dem vollen Wuerfel (mit Marktfaktor) gerechnet sein. Hand:
+    -10 % p. a., Start 100, Rang 2 zahlt 50 im Jahr 1, Rang 1 80 im Jahr 3.
+    Mindestbestand nach Jahr 1 = 80 / 0.9^2 = 98.77 > 90 -> Rang 2 ganz
+    angelastet; ohne Marktfaktor waeren 80 reserviert und 10 bezahlt."""
     import numpy as np
 
     from test_goal_attribution_priority_replay_contracts import _goal
@@ -364,13 +506,14 @@ def test_bootstrap_subset_keeps_the_market_factor_of_the_reserved_path():
     zweit = next(goal for goal in liabilities if goal.goal_id == "zweit")
     assert np.array_equal(subset.for_goal(zweit), full.for_goal(zweit)[index])
     charges = full.rank_charges(zweit)
-    assert min(charges[1][:3]) > 0  # -10 %-Pfade: Rang 2 ganz oder teilweise angelastet
+    assert charges[1][:3].tolist() == pytest.approx([50.0, 50.0, 50.0])  # -10 %: ganz angelastet
+    assert charges[1][3:].tolist() == pytest.approx([30.0, 30.0, 30.0])  # 0 %: 20 bezahlt
     assert np.array_equal(subset.rank_charges(zweit)[1], charges[1][index])
 
 
 def test_needed_columns_in_one_pass_equal_the_per_key_rule():
     """Laufzeit: ``_needed_columns`` (ein Durchgang) = ``_needed_column`` je
-    Scope (Referenz), auch mit Gleichrang, Vermoegensziel und hoeherem Scope."""
+    Scope (Referenz), auch mit Gleichrang und Vermoegensziel."""
     import numpy as np
 
     from test_goal_attribution_priority_replay_contracts import _goal
@@ -391,18 +534,19 @@ def test_needed_columns_in_one_pass_equal_the_per_key_rule():
 
 
 def test_solver_entry_point_never_writes_into_the_scope_paths():
-    """Ein Pfad (Vektor mit Laenge 1): die zeilenweise Rechnung arbeitet auf
-    einer Kopie -- die (schreibgeschuetzten) Scope-Pfade bleiben unberuehrt."""
+    """Die vektorisierte Rechnung arbeitet auf Kopien -- der
+    (schreibgeschuetzte) Scope-Pfad bleibt unberuehrt."""
     np = pytest.importorskip("numpy")
     from types import SimpleNamespace
 
     from services.optimizer.priority_scope import rank_charges_on_paths
 
-    le = np.array([[100.0, -20.0, -60.0, -90.0]]); lt = np.array([[100.0, 10.0, -10.0, -30.0]])
-    le.setflags(write=False); lt.setflags(write=False)
-    before = (le.copy(), lt.copy())
+    le = np.array([[100.0, -20.0, -60.0, -90.0]])
+    le.setflags(write=False)
+    before = le.copy()
     liabilities = [SimpleNamespace(target_kind="cashflow_in_year", rank=1, liability_path_rappen=(0, 0, 30)),
                    SimpleNamespace(target_kind="cashflow_in_year", rank=2, liability_path_rappen=(30, 40, 0))]
-    charges = rank_charges_on_paths(le, lt, 2, liabilities)
-    assert np.array_equal(le, before[0]) and np.array_equal(lt, before[1])
+    charges = rank_charges_on_paths(le, 2, liabilities)
+    assert np.array_equal(le, before)
     assert set(charges) == {1, 2}
+    assert charges[1][0] == 30.0 and charges[2][0] == 40.0

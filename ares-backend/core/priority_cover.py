@@ -1,147 +1,178 @@
-"""S-02 (CIO-Entscheid 31.12.2026): eine Deckungsregel nach Rang.
+"""S-02 (CIO-Entscheide 31.12.2026 und 01.01.2027): eine Deckungsregel nach Rang.
 
-Befund: Rang ``r`` wurde auf dem Scope-Pfad ``S<=r`` (Abfluesse aller Raenge
-``<= r``) nur an den EIGENEN Faelligkeiten gemessen. Lag eine Rang-2-Zahlung
-vor den Zahlungen von Rang 1, war sie auf diesem Pfad noch gedeckt -- das Geld
-fehlte erst spaeter, bei Rang 1. Rang 1 galt auf seinem eigenen Scope trotzdem
-als gedeckt. 0 % Rendite, CHF 1 Mio., Rang 1 = 8 x 80'000, Rang 2 =
+Befund 31.12.: Rang ``r`` wurde auf dem Scope-Pfad ``S<=r`` nur an den EIGENEN
+Faelligkeiten gemessen. 0 % Rendite, CHF 1 Mio., Rang 1 = 8 x 80'000, Rang 2 =
 8 x 100'000: ausgewiesen 640'000 + 520'000 = 1.16 Mio. bei 1 Mio. Vermoegen.
+Befund 01.01. (Pruefer A1207, S02-LOWER): ab Rang 2 galt eine Rate auf einem
+dauerhaft negativen Pfad als bezahlt (Defizitzuwachs-Differenz ohne
+Untergrenze), und ein Zufluss tilgte eine nie ausgegebene Rate des hoeheren
+Rangs, worauf der tiefere Rang ihn bekam (Rangumkehr H6).
 
-Regel (eine fuer Faecher, Solver und deterministische Analyse): Rang ``r``
-wird auf dem Pfad bewertet, auf dem alle Zahlungen der Raenge ``1..r-1``
-reserviert sind, auch die kuenftigen. Rechnerisch je Pfad und je Faelligkeit
-``c`` (eigene oder hoeher priorisierte) des Scopes:
+Regel (eine fuer Faecher, Solver und deterministische Analyse) -- der
+Bezahlt-Pfad: je Pfad und je Rang ``r`` wird jede eigene Rate nur so weit als
+bezahlt gewertet, wie der Pfad NACH allen vorherigen Abfluessen an ihrer
+Faelligkeit reicht. Vorherige Abfluesse sind
 
-* ``neu(S, c)`` = Zuwachs des Defizits von ``S`` gegenueber der Vorspalte (ein
-  spaeterer Zufluss tilgt ein Defizit, bezahlt aber keine verpasste Rate
-  rueckwirkend; C-H283-K01-01);
-* ``Ueberhang(c) = max(0, neu(S<=r, c) - neu(S<r, c))``, hoechstens die in
-  ``c`` faellige Summe der Raenge ``<= r``. Das ist, was die Ranggruppe ``r``
-  in ``c`` nicht bezahlen kann, plus was ihre frueheren Zahlungen einem hoeher
-  priorisierten Ziel in ``c`` weggenommen haben. Ohne hoeheren Rang
-  (``S<r`` fehlt): der Defizitzuwachs (bisherige Regel, C-H283-K01-01),
-  mindestens aber das Defizit in ``c`` abzueglich der bisher angelasteten,
-  also nie ausgezahlten Raten der Gruppe (sie stecken im Pfad, obwohl sie
-  fehlen). Ein Defizit aus anderer Quelle (Ausgabe ausserhalb der Ziele,
-  Defizit schon zu Beginn) wird damit ZUERST getilgt, bevor eine Rate als
-  bezahlt gilt: der oberste Rang ist genau dann ganz gedeckt, wenn sein Pfad
-  an jeder eigenen Faelligkeit >= 0 ist (wie bisher der Erfolg), und
-  Erfolg <=> Fehlbetrag 0 gilt je Pfad.
-* Der Ueberhang wird der Ranggruppe angelastet: zuerst ihrer Faelligkeit in
-  ``c``, dann rueckwaerts ihren frueheren Faelligkeiten (die spaeteste
-  zuerst), jede hoechstens bis zu ihrem faelligen Betrag. Das ist die
-  Reservierung: frei verfuegbares Geld finanziert die Zahlungen in der
-  Reihenfolge ihrer Faelligkeit, eine Kuerzung trifft daher zuerst die
-  spaeteste Zahlung. Gleichrang am selben Datum hat keine Reihenfolge; dort
-  wird anteilig zum faelligen Betrag gekuerzt (S-02 Codex H-284,
-  groesste Reste in der Simulation).
-* Eine fruehere Zahlung in Spalte ``t`` wird um ``Ueberhang / G(t, c)``
-  gekuerzt, ``G`` = Wachstumsfaktor des Pfads von ``t`` bis ``c``
-  (``growth[u]`` = Faktor von Spalte ``u - 1`` nach ``u``): ein in ``t``
-  reservierter Franken waere bis ``c`` auf ``G`` Franken gewachsen bzw.
-  geschrumpft. Ohne ``growth`` gilt ``G = 1`` (0 % Rendite). Bei ``G <= 0``
-  haette eine Reservierung nichts genuetzt; dort wird nicht gekuerzt.
+* Fremdabfluesse und ein Fremddefizit (Ausgabe ausserhalb der Ziele, Defizit
+  schon zu Beginn): sie werden vor jeder Zielrate getilgt, auf allen Raengen;
+* die Raten hoeherer Raenge an frueheren oder gleichen Faelligkeiten in voller
+  Hoehe (K-01-Schuldsemantik fuer den hoeheren Rang): eine unbezahlte Rate
+  eines hoeheren Rangs bleibt offen, ein spaeterer Zufluss tilgt sie zuerst --
+  ein tieferer Rang bekommt nie Mittel, solange ein hoeherer Rang an einer
+  frueheren oder gleichen Faelligkeit unbezahlt ist;
+* die kuenftigen Raten hoeherer Raenge, soweit der hoehere Rang sie auf seinem
+  eigenen Bezahlt-Pfad deckt, reserviert: eine eigene Rate in ``t`` wird nur so
+  weit bezahlt, dass jede spaetere gedeckte Zahlung eines hoeheren Rangs
+  bezahlbar bleibt. Was der hoehere Rang ohnehin nicht bezahlen kann, wird
+  nicht reserviert; ein Zufluss, der nur im Scope von Rang ``r`` steht (z. B.
+  eine an Rang ``r`` gebundene Reserve-Tranche, A-7), gehoert Rang ``r``;
+* die frueheren eigenen Raten, soweit sie bezahlt wurden (der unbezahlte Teil
+  wurde nie ausgegeben und belastet keine spaetere eigene Rate; innerhalb des
+  Rangs gilt die Reihenfolge der Faelligkeit, eine Kuerzung trifft daher zuerst
+  die spaeteste Rate).
 
-Invariante je Pfad: bezahlt(Raenge < r) + bezahlt(Rang r) = Summe der in
-``S<=r`` tatsaechlich ausgezahlten Faelligkeiten -- also nie mehr, als
-Vermoegen, Cashflows und Ertraege des Pfads hergeben.
+Rechnung je Pfad, Spalte ``c`` (Kalenderjahr ``i`` -> Spalte ``i + 1``,
+``growth[c]`` = Marktfaktor von ``c - 1`` nach ``c``, ohne ``growth`` 1):
 
-Die Funktion ist generisch: ``le``/``lt`` sind je Spalte indizierbar und
-liefern einen Wert (ein Pfad, Ganzzahlen in Rappen) oder einen Vektor (alle
-Pfade, ``numpy`` mit ``maximum=np.maximum, minimum=np.minimum``). Reines
-Blatt: nur Standardbibliothek.
+* Pfadmechanik wie die Simulation: ``step(w) = growth[c] * w`` fuer ``w > 0``,
+  sonst ``w`` (positives Vermoegen waechst, eine Schuld nicht).
+* Nettofluss ohne eigene Raten aus dem Scope-Pfad ``le = S<=r`` (alle Raten
+  der Raenge ``<= r`` voll gebucht): ``f(c) = le(c) - step(le(c-1)) + eigen(c)``
+  (Zufluesse, Fremdabfluesse, volle Raten hoeherer Raenge). Der Bar-Fluss
+  ``g(c) = f(c) + u(c)`` bucht die hoeheren Raenge nur mit ihrer Deckung
+  (``u`` = ihr unbezahlter Teil, aus ihrer eigenen Rechnung).
+* Mindestbestand auf dem Bar-Pfad, rueckwaerts ab der letzten Faelligkeit eines
+  hoeheren Rangs: ``M(c) = inv(M(c+1) - g(c+1))``, dazu ``M(c) >= 0``, wo ein
+  hoeherer Rang in ``c`` etwas bezahlt; ``inv(R) = R`` fuer ``R <= 0``, sonst
+  ``R / growth`` (bei ``growth <= 0`` unerreichbar).
+* Vorwaerts zwei Pfade mit denselben eigenen Zahlungen ``x``: Schuld-Pfad
+  ``D(c) = step(D(c-1)) + f(c) - x(c)`` und Bar-Pfad
+  ``B(c) = step(B(c-1)) + g(c) - x(c)``; an einer eigenen Faelligkeit
+  ``x(c) = min(eigen(c), max(0, min(D_vor(c), B_vor(c) - max(0, M_spaeter(c)))))``
+  (``_vor`` = vor der eigenen Zahlung, ``M_spaeter`` aus den Spalten nach c).
+* Rueckgabe: unbezahlt ``eigen(c) - x(c)`` je eigener Faelligkeit.
+
+Folgen (je Pfad und je Rang, im Property-Test gegen das Orakel des Pruefers):
+Erfolg <=> keine Anlastung <=> Bezahlt-Pfad an jeder eigenen Faelligkeit >= dem
+Mindestbestand (>= 0) <=> Fehlbetrag 0; zahlt man genau die ausgewiesenen
+Deckungen aller Raenge, bleibt der Pfad an jeder Zahlung >= 0 (Summe gedeckt
+<= Vermoegen + Zufluesse + Ertraege - Fremdabfluesse); nie mehr als das
+Pruefer-Orakel. Der oberste Rang ist genau dann ganz gedeckt, wenn ``le`` an
+jeder eigenen Faelligkeit >= 0 ist.
+
+Gleichrang am selben Datum: die Gruppe ist eine Rate (Summe); der unbezahlte
+Betrag wird danach anteilig verteilt (S-02 Codex H-284, groesste Reste in der
+Simulation).
+
+Naeherung (benannt): ``growth`` ist der Marktfaktor des Hauptpfads; der
+Scope-Pfad hat eine andere Zusammensetzung, zahlt Vermoegenssteuer und
+rebalanciert anders. ``f`` nimmt diese Unterschiede auf, sodass ``D = le``
+gilt, solange alles bezahlt ist; nur ein nicht ausgegebener Franken waechst
+mit ``growth`` statt mit dem Scope-Wachstum (zweite Ordnung).
+
+Die Funktion ist generisch: ``le`` ist je Spalte indizierbar und liefert einen
+Wert (ein Pfad, Ganzzahlen in Rappen: ohne ``growth`` ganzzahlig exakt) oder
+einen Vektor (alle Pfade, ``numpy`` mit ``maximum=np.maximum,
+minimum=np.minimum, where=np.where``). Reines Blatt: nur Standardbibliothek.
 """
 from __future__ import annotations
 
 from typing import Callable, Mapping, Sequence
 
-RANK_COVER_POLICY = "rank_reserved_scope_v2"
+RANK_COVER_POLICY = "rank_paid_path_v3"
+
+
+def _unreachable() -> float:
+    """Unendlich (Mindestbestand nicht erreichbar bzw. keine Untergrenze)."""
+    return float("inf")
 
 
 def _python_where(condition, if_true, if_false):
     return if_true if condition else if_false
 
 
-def _python_positive(value) -> bool:
-    return value > 0
-
-
 def rank_group_charges(
     le: Sequence,
-    lt: Sequence | None,
     group_due_by_column: Mapping[int, int],
     higher_due_by_column: Mapping[int, int] | None = None,
+    higher_unpaid_by_column: Mapping | None = None,
     *,
     growth: Sequence | None = None,
     maximum: Callable = max,
     minimum: Callable = min,
     where: Callable = _python_where,
-    positive: Callable = _python_positive,
-    excess_by_column: Mapping | None = None,
 ) -> dict:
     """Unbezahlter Betrag der Ranggruppe je eigener Faelligkeit (siehe Modul).
 
-    ``le``: Scope-Pfad ``S<=r`` (ohne Reservekonto), ``lt``: Scope-Pfad des
-    naechsthoeheren Rangs ``S<r`` oder None (oberster Rang). Faelligkeiten in
-    Wertspalten (Kalenderjahr ``i`` -> Spalte ``i + 1``). Rueckgabe:
-    Spalte -> unbezahlter Gruppenbetrag (0 .. Gruppenfaelligkeit), in Franken
-    der jeweiligen Faelligkeit (mit ``growth`` nicht ganzzahlig).
-
-    ``excess_by_column`` (nur mit ``lt``): der bereits gekappte Ueberhang je
-    Spalte, vorab in einem Schritt ueber alle Spalten gerechnet (Laufzeit;
-    muss der Regel oben entsprechen, fehlende Spalte = kein Ueberhang). Mit
-    ``lt`` haengt der Ueberhang nicht von den Anlastungen ab."""
-    higher = {int(c): v for c, v in (higher_due_by_column or {}).items() if v > 0}
+    ``le``: Scope-Pfad ``S<=r`` (ohne Reservekonto, alle Raten der Raenge
+    ``<= r`` voll gebucht, Spalten 0 .. letzte Faelligkeit der Raenge <= r).
+    ``higher_due_by_column``: Faelligkeiten aller Raenge ``< r`` je Spalte;
+    ``higher_unpaid_by_column``: deren unbezahlter Teil (Rueckgabe dieser
+    Funktion fuer die hoeheren Raenge, summiert; fehlt eine Spalte: 0).
+    Rueckgabe: Spalte -> unbezahlter Gruppenbetrag (0 .. Gruppenfaelligkeit),
+    in Franken der jeweiligen Faelligkeit (mit ``growth`` nicht ganzzahlig)."""
     group = {int(c): v for c, v in group_due_by_column.items() if v > 0}
-    capacity = dict(group)
-    charges = {c: 0 for c in group}
-    funded: list[int] = []
-    carried = 0  # oberster Rang: bisher angelastete Raten (im Pfad enthalten)
-    memo: dict = {}
-
-    def deficit(path, key: str, column: int):
-        # Defizit je Spalte einmal (Laufzeit)
-        hit = memo.get((key, column))
-        if hit is None:
-            hit = memo[(key, column)] = maximum(0, -path[column]) if column >= 0 else 0
-        return hit
-
-    def new_deficit(path, key: str, column: int):
-        return maximum(0, deficit(path, key, column) - deficit(path, key, column - 1))
-
-    precomputed = excess_by_column if lt is not None else None
-    for column in sorted(set(group) | (set(higher) if lt is not None else set())):
-        if column in group:
-            funded.append(column)
-        if precomputed is not None:
-            excess = precomputed.get(column)
-            if excess is None:
-                continue
-        else:
-            if lt is not None:
-                excess = maximum(0, new_deficit(le, "le", column) - new_deficit(lt, "lt", column))
-            else:
-                excess = maximum(new_deficit(le, "le", column), deficit(le, "le", column) - carried)
-            excess = minimum(excess, group.get(column, 0) + (higher.get(column, 0) if lt is not None else 0))
-        if not positive(excess):
-            continue  # nichts anzulasten (Laufzeit; Ergebnis unveraendert)
-        factor = 1
-        reached = column
-        for target in reversed(funded):
-            if growth is not None:
-                for step in range(target + 1, reached + 1):
-                    factor = factor * growth[step]
-                reached = target
-            if growth is None or target == column:
-                cut = minimum(capacity[target], excess)  # ohne Wachstum ganzzahlig exakt
-            else:
-                usable = factor > 0
-                cut = where(usable, minimum(capacity[target], excess / where(usable, factor, 1)), 0)
-            capacity[target] = capacity[target] - cut
-            charges[target] = charges[target] + cut
-            if lt is None:
-                carried = carried + cut
-            excess = maximum(0, excess - cut * factor)
-            if not positive(excess):
-                break
+    if not group:
+        return {}
+    first, last_own = min(group), max(group)
+    higher = {int(c): v for c, v in (higher_due_by_column or {}).items() if v > 0}
+    unpaid = {int(c): v for c, v in (higher_unpaid_by_column or {}).items() if int(c) in higher}
+    reserved = sorted(c for c in higher if c > first)
+    last = max([last_own] + reserved)
+    if first < 1:
+        raise ValueError("Faelligkeit in Spalte 0 (vor dem ersten Jahr) ist nicht definiert")
+    cash_flow: dict = {}
+    for c in range(first + 1, last + 1):
+        flow = le[c] - _step(le[c - 1], c, growth, where) + group.get(c, 0)
+        cash_flow[c] = flow + unpaid[c] if c in unpaid else flow
+    # Mindestbestand nach den Zahlungen in c aus den Spalten NACH c (Bar-Pfad).
+    required: dict = {}
+    nxt = None
+    reserved_set = set(reserved)
+    for c in range(last, first - 1, -1):
+        later = None if nxt is None else _inverse_step(nxt - cash_flow[c + 1], c + 1, growth, where)
+        if c in group and later is not None:
+            required[c] = maximum(0, later)
+        nxt = later
+        if c in reserved_set:
+            paid_there = higher[c] - unpaid[c] if c in unpaid else higher[c]
+            floor = where(paid_there > 0, 0, -_unreachable())
+            nxt = floor if nxt is None else maximum(nxt, floor)
+    # Vorwaerts als Abweichung vom Scope-Pfad (nicht ausgegebene Betraege,
+    # fortgeschrieben): solange alles bezahlt ist, exakt 0 -- keine
+    # Rundungsreste an einer Faelligkeit, an der der Pfad genau 0 ist.
+    charges = {}
+    debt_spare = cash_spare = 0
+    for c in range(1, last_own + 1):
+        base = le[c - 1]
+        debt_spare = _step(base + debt_spare, c, growth, where) - _step(base, c, growth, where)
+        cash_spare = _step(base + cash_spare, c, growth, where) - _step(base, c, growth, where)
+        if c in unpaid:
+            cash_spare = cash_spare + unpaid[c]
+        due = group.get(c)
+        if due is None:
+            continue
+        need = required.get(c)
+        cash_free = cash_spare if need is None else cash_spare - need
+        free = le[c] + due + minimum(debt_spare, cash_free)
+        paid = minimum(due, maximum(0, free))
+        charges[c] = due - paid
+        debt_spare = debt_spare + charges[c]
+        cash_spare = cash_spare + charges[c]
     return charges
+
+
+def _step(value, column: int, growth, where):
+    if growth is None:
+        return value
+    return where(value > 0, value * growth[column], value)
+
+
+def _inverse_step(required, column: int, growth, where):
+    """Kleinster Wert ``w`` mit ``step(w) >= required``."""
+    if growth is None:
+        return required
+    factor = growth[column]
+    usable = factor > 0
+    grown = where(usable, required / where(usable, factor, 1), _unreachable())
+    return where(required > 0, grown, required)

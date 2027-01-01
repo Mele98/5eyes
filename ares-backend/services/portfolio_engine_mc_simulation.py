@@ -1654,12 +1654,23 @@ def _goal_scope_outflow_plan(
         _index(_cumulative(rank, False), _excluded(rank))
     for goal, rank, series in own:
         scope_number = _index(_cumulative(rank, False), _excluded(rank))
-        # S-02 (CIO 31.12.): Scope des naechsthoeheren Rangs (S<r) und dessen
-        # Faelligkeiten -- Rang r wird auf dem Pfad mit reservierten Zahlungen
-        # der Raenge 1..r-1 bewertet (core.priority_cover).
-        higher_ranks = [other_rank for _other, other_rank, _series in own if other_rank < rank]
+        # S-02 (CIO 31.12./01.01.): Faelligkeiten der hoeheren Raenge -- Rang r
+        # wird auf seinem Bezahlt-Pfad bewertet (Raten der Raenge 1..r-1 voll
+        # gebucht, kuenftige reserviert; core.priority_cover).
         higher = _cumulative(rank, True)
-        higher_scope = _index(higher, _excluded(max(higher_ranks))) if higher_ranks else None
+        higher_groups = []
+        for other_rank in sorted({other_rank for _o, other_rank, _s in own if other_rank < rank}):
+            group_series = [0] * horizon
+            for _sibling, sibling_rank, sibling_series in own:
+                if sibling_rank == other_rank:
+                    for i, value in enumerate(sibling_series):
+                        group_series[i] += value
+            above = _cumulative(other_rank, True)
+            higher_groups.append((
+                _index(_cumulative(other_rank, False), _excluded(other_rank)),
+                {i + 1: value for i, value in enumerate(group_series) if value > 0},
+                {i + 1: value for i, value in enumerate(above) if value > 0},
+            ))
         rank_series = [0] * horizon
         rank_members: list[list[tuple[tuple, int]]] = [[] for _ in range(horizon)]
         for sibling, sibling_rank, sibling_series in own:
@@ -1680,9 +1691,12 @@ def _goal_scope_outflow_plan(
             # Spalte, stabil sortiert -- der Fehlbetrag wird EINMAL je Gruppe
             # ganzzahlig verteilt, nicht je Ziel einzeln abgerundet.
             "member_key": _rank_member_key(goal.id),
-            "higher_scope": higher_scope,
             "group_due_by_column": {i + 1: value for i, value in enumerate(rank_series) if value > 0},
             "higher_due_by_column": {i + 1: value for i, value in enumerate(higher) if value > 0},
+            # S-02 (CIO 01.01.): je hoeherem Rang (aufsteigend) sein Scope und
+            # seine Faelligkeiten -- sein unbezahlter Teil geht in den
+            # Bezahlt-Pfad dieses Rangs ein (core.priority_cover).
+            "higher_groups": tuple(higher_groups),
             "rank_members_by_column": {
                 i + 1: tuple(sorted(rank_members[i])) for i, value in enumerate(series) if value > 0
             },
@@ -1861,9 +1875,9 @@ def _goal_scope_success(
 ) -> dict | None:
     """Erfolg und Deckung eines Ausgabenziels auf seinem Scope-Pfad (K-01).
 
-    S-02 (CIO 31.12.): ``growth`` = Marktfaktor je Spalte und Pfad; eine
-    Kuerzung frueherer Zahlungen zugunsten hoeherer Raenge rechnet mit ihm
-    (``core.priority_cover``). Ohne: 0 % (G = 1).
+    S-02 (CIO 31.12./01.01.): ``growth`` = Marktfaktor je Spalte und Pfad;
+    Reservierung und nicht ausgegebene Betraege des Bezahlt-Pfads rechnen mit
+    ihm (``core.priority_cover``). Ohne: 0 % (G = 1).
 
     A-10: ``scope_reserve_balance`` = Reservekonto je Scope und Spalte, das im
     SOLL-Scope-Pfad als wirtschaftlicher Gesamtwert mitgefuehrt ist. Es gehoert
@@ -1888,8 +1902,6 @@ def _goal_scope_success(
     if not plan_entry or scope_paths is None or not plan_entry["due_columns"]:
         return None
     columns = _scope_columns_ex_reserve(plan_entry["scope"], scope_paths, scope_reserve_balance)
-    higher_scope = plan_entry.get("higher_scope")
-    higher = None if higher_scope is None else _scope_columns_ex_reserve(higher_scope, scope_paths, scope_reserve_balance)
     due = plan_entry["due_columns"]
     samples = len(columns[due[-1]])
     if samples <= 0:
@@ -1897,12 +1909,13 @@ def _goal_scope_success(
     own_total = int(plan_entry["own_total_rappen"])
     reached = 0
     paid: list[int] = []
+    all_charges = _rank_charges_all_paths(plan_entry, scope_paths, scope_reserve_balance, growth, samples)
     for k in range(samples):
-        charges = _rank_charges_on_path(plan_entry, columns, higher, k, growth)
+        charges = {c: int(v[k]) for c, v in all_charges.items()}
         # Erfolg <=> jede eigene Zahlung gedeckt (keine Gruppenanlastung an einer
-        # eigenen Faelligkeit) <=> Fehlbetrag 0 auf dem Pfad (CIO 31.12.). Der
-        # oberste Rang tilgt zuerst ein fremdes Defizit (priority_cover): ein
-        # dauerhaft negativer Pfad ist nie «erreicht».
+        # eigenen Faelligkeit) <=> Fehlbetrag 0 auf dem Pfad (CIO 31.12.). Jeder
+        # Rang tilgt zuerst ein fremdes Defizit (Bezahlt-Pfad, CIO 01.01.): ein
+        # dauerhaft negativer Pfad ist auf keinem Rang «erreicht».
         reached += int(not any(charges.get(c) for c in due))
         paid.append(_paid_on_time_rappen(plan_entry, columns, k, charges))
     return {
@@ -1922,47 +1935,44 @@ def _scope_columns_ex_reserve(scope: int, scope_paths, scope_reserve_balance) ->
     return columns
 
 
-def _rank_charges_on_path(plan_entry: dict, columns, higher, k: int, growth=None) -> dict:
-    """S-02 (CIO 31.12.): unbezahlter Betrag der Ranggruppe je Faelligkeit auf
-    Pfad ``k`` -- Rang r auf dem Pfad mit reservierten Zahlungen der Raenge
-    1..r-1 (``core.priority_cover``, dieselbe Funktion wie im Solver)."""
+def _rank_charges_all_paths(plan_entry: dict, scope_paths, scope_reserve_balance, growth, samples: int) -> dict:
+    """S-02 (CIO 31.12./01.01.): unbezahlter Betrag der Ranggruppe je
+    Faelligkeit auf allen Pfaden (Spalte -> Rappen je Pfad) -- Bezahlt-Pfad
+    des Rangs r (``core.priority_cover``, dieselbe Funktion wie im Solver).
+    Die hoeheren Raenge werden aufsteigend je auf ihrem eigenen Scope gerechnet
+    und gehen mit ihrem unbezahlten Teil ein."""
+    import numpy as np
+
+    def _matrix(scope: int):
+        return np.asarray(_scope_columns_ex_reserve(scope, scope_paths, scope_reserve_balance), dtype=np.float64)
+
+    grown = None
+    if growth is not None and len(growth) > 1 and all(len(growth[c]) >= samples for c in range(1, len(growth))):
+        grown = np.asarray([[1.0] * samples] + [list(growth[c])[:samples] for c in range(1, len(growth))],
+                           dtype=np.float64)
+
+    def _charges(scope: int, group: dict, higher: dict, unpaid: dict) -> dict:
+        le = _matrix(scope)
+        last = max([max(group)] + [c for c in higher if c > min(group)])
+        if last >= le.shape[0]:
+            raise ValueError("Scope-Pfad endet vor der letzten reservierten Faelligkeit")
+        return rank_group_charges(
+            le, group, higher, unpaid, growth=grown,
+            maximum=np.maximum, minimum=np.minimum, where=np.where,
+        )
+
     group = plan_entry.get("group_due_by_column")
     if group is None:  # Alt-Plan ohne Gruppenreihe: nur eigene Faelligkeiten
         group = {c: int(plan_entry["rank_by_column"].get(c) or v) for c, v in plan_entry["own_by_column"].items()}
-    path = _ColumnView(columns, k)
-    use_growth = higher is not None and growth is not None and all(len(growth[c]) > k for c in range(1, len(growth)))
-    raw = rank_group_charges(
-        path, None if higher is None else _ColumnView(higher, k), group,
-        plan_entry.get("higher_due_by_column") or {},
-        growth=_GrowthView(growth, k) if use_growth else None,
-    )
+    unpaid: dict = {}
+    for scope, higher_group, above in plan_entry.get("higher_groups") or ():
+        for column, value in _charges(scope, higher_group, above, unpaid).items():
+            unpaid[column] = unpaid[column] + value if column in unpaid else value
+    raw = _charges(plan_entry["scope"], group, plan_entry.get("higher_due_by_column") or {}, unpaid)
     # Rappen: eine mit Wachstum gerechnete Kuerzung kaufmaennisch gerundet,
     # nie ueber die Gruppenfaelligkeit.
-    return {c: max(0, min(int(group[c]), int(math.floor(float(v) + 0.5)))) for c, v in raw.items()}
-
-
-class _GrowthView:
-    """Marktfaktor von Pfad ``k`` je Spalte (Spalte 0 ohne Faktor)."""
-
-    __slots__ = ("growth", "k")
-
-    def __init__(self, growth, k: int) -> None:
-        self.growth, self.k = growth, k
-
-    def __getitem__(self, column: int) -> float:
-        return float(self.growth[column][self.k])
-
-
-class _ColumnView:
-    """Pfad ``k`` eines spaltenweisen Scope-Pfads, je Spalte indizierbar."""
-
-    __slots__ = ("columns", "k")
-
-    def __init__(self, columns, k: int) -> None:
-        self.columns, self.k = columns, k
-
-    def __getitem__(self, column: int) -> int:
-        return int(self.columns[column][self.k])
+    return {c: np.clip(np.floor(np.asarray(v, dtype=np.float64) + 0.5), 0, int(group[c])).astype(np.int64)
+            for c, v in raw.items()}
 
 
 def _scope_goal_value_percentiles(goal, goal_scope: dict | None, column: int) -> tuple | None:
@@ -2023,17 +2033,19 @@ def _paid_on_time_rappen(plan_entry: dict, columns: list[list[int]], k: int, cha
     Betrag eines Ziels auf Pfad ``k``.
 
     Unbezahlt ist je eigener Faelligkeit der Anteil am unbezahlten
-    Gruppenbetrag (``core.priority_cover.rank_group_charges``: Defizitzuwachs
-    des eigenen Scope-Pfads plus das, was fruehere Zahlungen der Ranggruppe
-    einem hoeher priorisierten Ziel weggenommen haben). Er wird EINMAL je
+    Gruppenbetrag (``core.priority_cover.rank_group_charges``: was der
+    Bezahlt-Pfad des Rangs an der Faelligkeit nicht hergibt). Er wird EINMAL je
     Ranggruppe, Faelligkeit und Pfad ganzzahlig auf die gleichrangigen
     Faelligkeiten verteilt (S-02 Codex H-284/H-287,
     ``_allocate_rank_unpaid_rappen``): die Summe der Einzelzahlungen ist der
     tatsaechlich bezahlte Gruppenbetrag. Ergebnis 0 .. eigener Gesamtbetrag."""
     if charges is None:
-        if plan_entry.get("higher_scope") is not None:
-            raise ValueError("Rang mit hoeher priorisiertem Scope braucht die Gruppenanlastung (charges)")
-        charges = _rank_charges_on_path(plan_entry, columns, None, k)
+        if plan_entry.get("higher_groups"):
+            raise ValueError("Rang mit hoeher priorisierten Zielen braucht die Gruppenanlastung (charges)")
+        group = plan_entry.get("group_due_by_column")
+        if group is None:  # Alt-Plan ohne Gruppenreihe: nur eigene Faelligkeiten
+            group = {c: int(plan_entry["rank_by_column"].get(c) or v) for c, v in plan_entry["own_by_column"].items()}
+        charges = rank_group_charges([int(column[k]) for column in columns], group)  # ganzzahlig exakt
     paid = 0
     own_key = plan_entry.get("member_key")
     members_by_column = plan_entry.get("rank_members_by_column") or {}

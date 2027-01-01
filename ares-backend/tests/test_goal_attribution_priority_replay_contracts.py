@@ -425,15 +425,13 @@ def test_every_unique_rank_is_replayed_exactly_like_a_direct_simulation(variant)
         replayed = scopes.funding_paths(liab)
         # Bitgenau auf jeder Spalte, die ein Ziel dieses Scopes liest; ohne
         # Steuer werden spaetere Spalten nicht gerechnet (NaN, nie gelesen).
-        # S-02 (CIO 31.12.): ein Rang liest seinen Scope bis zur letzten
+        # S-02 (CIO 31.12./01.01.): ein Rang liest seinen Scope bis zur letzten
         # Faelligkeit aller Raenge <= eigenem Rang (reservierte kuenftige
-        # Zahlungen), und der naechstniedrigere Rang liest ihn als S<r bis zu
-        # seinen eigenen Faelligkeiten.
+        # Zahlungen); der Bezahlt-Pfad braucht keinen zweiten Scope S<r.
         scope_rank = max(other.rank for other in liabilities if other.priority_scope_liability_path_rappen
                          == liab.priority_scope_liability_path_rappen)
-        reading_rank = min((other.rank for other in liabilities if other.rank > scope_rank), default=scope_rank)
         last = max(
-            _last_read_column(other, joint.shape[1]) for other in liabilities if other.rank <= reading_rank
+            _last_read_column(other, joint.shape[1]) for other in liabilities if other.rank <= scope_rank
         )
         if tax is None and liab.priority_scope_liability_path_rappen != joint_path:
             np.testing.assert_array_equal(replayed[:, : last + 1], direct[:, : last + 1])
