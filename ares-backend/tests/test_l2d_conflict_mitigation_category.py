@@ -161,7 +161,7 @@ def test_alembic_head_is_linear_and_fails_closed_on_legacy_free_text(tmp_path):
 
     url = f"sqlite:///{tmp_path / 'l2d.db'}"
     script = ScriptDirectory.from_config(alembic_cfg(url))
-    from tests.alembic_head_support import ALEMBIC_HEAD
+    from tests.alembic_head import ALEMBIC_HEAD
     assert script.get_heads() == [ALEMBIC_HEAD]
     assert script.get_revision("f3c8a1d6b2e4").down_revision == "e2b7c4d9a1f3"
     command.upgrade(alembic_cfg(url), "e2b7c4d9a1f3")

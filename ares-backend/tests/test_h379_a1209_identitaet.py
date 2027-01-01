@@ -614,7 +614,7 @@ def test_alembic_head_is_pinned_in_one_place():
 
     from alembic.script import ScriptDirectory
 
-    from tests.alembic_head_support import ALEMBIC_HEAD
+    from tests.alembic_head import ALEMBIC_HEAD
     from tests.h10_support import alembic_cfg
 
     assert ScriptDirectory.from_config(alembic_cfg("sqlite://")).get_heads() == [ALEMBIC_HEAD]

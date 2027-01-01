@@ -25,7 +25,7 @@ def test_upgrade_downgrade_upgrade(tmp_path):
 
     script = ScriptDirectory.from_config(alembic_cfg("sqlite://"))
     assert "a9e4c2f7b316" in {r.revision for r in script.walk_revisions()}  # H-314 W4-1 haengt dahinter
-    from tests.alembic_head_support import ALEMBIC_HEAD
+    from tests.alembic_head import ALEMBIC_HEAD
     assert script.get_heads() == [ALEMBIC_HEAD]
     assert script.get_revision("a9e4c2f7b316").down_revision == "e3c7a9d2f5b1"
     path = tmp_path / "h316.db"

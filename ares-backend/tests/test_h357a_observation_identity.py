@@ -409,6 +409,6 @@ def test_observation_evidence_table_is_registered_and_migrated():
 
     assert "market_observation_evidence" in GLOBAL_REFERENCE_PLAIN_TABLES
     script = ScriptDirectory.from_config(alembic_cfg("sqlite://"))
-    from tests.alembic_head_support import ALEMBIC_HEAD
+    from tests.alembic_head import ALEMBIC_HEAD
     assert script.get_heads() == [ALEMBIC_HEAD]
     assert script.get_revision("a9d4c7e2f5b8").down_revision == "f2a6c9e4b8d1"

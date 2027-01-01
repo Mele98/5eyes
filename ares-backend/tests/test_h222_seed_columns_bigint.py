@@ -47,7 +47,7 @@ def test_seed_migration_covers_the_columns_and_is_the_head():
     script = ScriptDirectory.from_config(cfg)
     # C-H225-03: Leerlauf-Spalte (a9c4e2f7b1d3) folgt direkt auf diese Revision;
     # H-226 B2: KEK-Umschlag (f1e7c3a9b5d4) folgt darauf, danach B4a (c4b8e2a6d1f9).
-    from tests.alembic_head_support import ALEMBIC_HEAD
+    from tests.alembic_head import ALEMBIC_HEAD
     assert script.get_heads() == [ALEMBIC_HEAD]
     assert script.get_revision("d7a1c4e9b2f6").down_revision == "c5a8e3f2b7d4"  # H-297 Produktdaten-Pruefstatus (Integration)
     assert script.get_revision("c5a8e3f2b7d4").down_revision == "f1d6b3a8c2e5"  # H-292 BT-18

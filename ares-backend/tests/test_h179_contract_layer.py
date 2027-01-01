@@ -752,7 +752,7 @@ def test_alembic_frozen_approver_columns_folded_into_c7e1_up_down_up(tmp_path):
 
     url = f"sqlite:///{tmp_path / 's02.db'}"
     script = ScriptDirectory.from_config(alembic_cfg(url))
-    from tests.alembic_head_support import ALEMBIC_HEAD
+    from tests.alembic_head import ALEMBIC_HEAD
     assert script.get_heads() == [ALEMBIC_HEAD]
     assert "e5a9c3d7b1f4" not in {r.revision for r in script.walk_revisions()}
     frozen = {"approver_role", "approver_ready", "approver_mailbox_digest", "creator_mailbox_digest"}

@@ -457,7 +457,7 @@ def test_alembic_head_admits_v2_envelopes_and_guards_identity_and_dimensions(tmp
 
     url = f"sqlite:///{(tmp_path / 'm.db').as_posix()}"
     cfg = _alembic_cfg(url)
-    from tests.alembic_head_support import ALEMBIC_HEAD
+    from tests.alembic_head import ALEMBIC_HEAD
     assert ScriptDirectory.from_config(cfg).get_heads() == [ALEMBIC_HEAD]
     command.upgrade(cfg, "head")
     engine = create_engine(url)

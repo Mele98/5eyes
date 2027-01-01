@@ -504,7 +504,7 @@ def test_migration_up_down_up_and_runtime_patch_agree(tmp_path):
 
     cols = ("provider", "symbol", "return_basis", "adjustment_as_of", "fetched_at", "raw_close_rappen")
     script = ScriptDirectory.from_config(alembic_cfg("sqlite://"))
-    from tests.alembic_head_support import ALEMBIC_HEAD
+    from tests.alembic_head import ALEMBIC_HEAD
     assert script.get_heads() == [ALEMBIC_HEAD]
     # int4b: H-328 haengt hinter W4-1 (#1174, b4d8e2f6a1c3), im PR an a9e4c2f7b316.
     assert script.get_revision("c4d8e2a6f9b1").down_revision == "b4d8e2f6a1c3"
