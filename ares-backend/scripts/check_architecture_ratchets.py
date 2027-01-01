@@ -246,7 +246,11 @@ FAN_OUT_EXEMPT_LEAVES = frozenset(
      # w41b (H-347 N-P2-4): Anzeige der Bonitaetsverteilung (Zeilen, Satz,
      # Hinweisquote aus Rohbetraegen) als reines Blatt aus services.depot_check
      # -- Depotcheck, PDF und App lesen dieselbe Quelle ohne neue Modulkante.
-     "core.credit_quality_display"}
+     "core.credit_quality_display",
+     # H-389 (A1210b-02/05/16): EIN Siegel der Installation (HMAC mit
+     # Schluessel-ID und Schluesselring) fuer Freigaberegister und NAV-Record
+     # als reines Blatt -- ohne neue Modulkanten der Nutzer.
+     "core.install_seal"}
 )
 _STDLIB = frozenset(sys.stdlib_module_names) | {"__future__"}
 _DYNAMIC_IMPORT_CALLS = frozenset({"__import__", "import_module"})
@@ -296,7 +300,9 @@ _LEAF_ATTR_FUNCS = frozenset({"getattr", "setattr", "delattr"})
 LEAF_ALLOWED_STDLIB = frozenset(
     {
         "__future__", "abc", "collections.abc", "dataclasses", "enum", "functools",
-        "hashlib", "json", "types", "typing",
+        # hmac (H-389): reine Stdlib-Kryptografie ohne dynamischen Import, fuer
+        # core.install_seal (HMAC-SHA256, compare_digest).
+        "hashlib", "hmac", "json", "types", "typing",
     }
 )
 # N-K1: Basisklassen von Blatt-Klassen (qualifiziert); zusaetzlich erlaubt sind

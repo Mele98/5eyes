@@ -543,6 +543,7 @@
     "core.goal_metric_contract": "c0665f8ec8d37d2a09a29f01ccee9bf176e1c99283ef5e268bd10e21b119e6f3",
     "core.goal_vocabulary": "2ce6455a657546ddbc54b665215e899d9e0d4e6df4a79aeaa2562857b0867b82",
     "core.holdings_rule": "5e13068b790057d7b40ff62a89bd52346c039c32c01919073df745690db356d1",
+    "core.install_seal": "13e017bae5ae55e34e5a48a2a1180a6a8dab5feeddbf91a849c0b2133602b869",
     "core.longevity_policy": "e63df7b6d8ff856258e5c6623bd29fea365fe18497c911965857ac9aa812505d",
     "core.person_identity": "0f2c6e4821f06015a289bc8e0e9f4d95a703b06a3d369e92c68312e7ff909244",
     "core.preference_labels": "5e2f8e3ab8afd5e5a95804a423b989372544afed8c4c172ff81830bcc6337122",
