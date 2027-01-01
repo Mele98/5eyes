@@ -589,3 +589,32 @@ def test_p3_2_strategy_pdf_names_the_version_used(env, frozen):
     texts = [f.getPlainText() for f in _investitionsansatz_section(
         ctx, SimpleNamespace(forecast_fee_reference=out["fee_agreement_reference"])) if isinstance(f, Paragraph)]
     assert texts.count(out["fee_agreement_reference"]) == 1
+
+
+# --- A1182e (Koordination): Nachdruck des Vertrags --------------------------------------------
+
+
+@pytest.mark.xfail(strict=True, reason="#1182: vertrag.pdf laeuft auf #1197 noch ueber den alten Archivpfad "
+                                       "(jeder Abruf legt eine neue Fassung an); Fix kommt mit #1182, nicht doppelt hier")
+def test_fee_evidence_stays_valid_after_three_contract_reprints(env, frozen):
+    """Gebührennachweis bleibt nach 3 Vertragsnachdrucken gültig: dreimal der
+    Archivpfad von ``GET …/vertrag.pdf`` (neue Fassung je Abruf) -- der
+    unterschriebene Vertrag, auf den die Vereinbarung zeigt, bleibt Nachweis."""
+    from services.document_archive import archive_generated_pdf
+    from services.recommendation_release_gate import CONTRACT_DOCUMENT_TYPE
+    mid = env["mids"]["own"]
+    with env["sf"]() as s:
+        row = add_agreement(s, mid, STAFFEL_JSON)
+        s.commit()
+        assert _records(s, mid)[0]["client_evidence_ok"] is True  # Positivkontrolle
+        advisor = SimpleNamespace(id="pk33-advisor", role="advisor", full_name="Berater PK33", username="pk33-advisor", tenant_id=s.get(Mandate, mid).tenant_id)
+        for n in range(3):
+            archive_generated_pdf(s, mandate_id=mid, document_type=CONTRACT_DOCUMENT_TYPE,
+                                  title="Beratungsvertrag", pdf_bytes=b"%PDF-1.4 nachdruck " + str(n).encode(),
+                                  content_hash=f"nachdruck-{n}", current_user=advisor)
+            s.commit()
+        rec = _records(s, mid)[0]
+        basis = _basis(s, s.get(Mandate, mid), day=STICHTAG)
+    assert row.evidence_document_id
+    assert rec["client_evidence_ok"] is True
+    assert basis["fee_origin"] == fa.FEE_ORIGIN_AGREED_MANDATE
