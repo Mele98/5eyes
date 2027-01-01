@@ -1495,6 +1495,8 @@ def trading_calendar_missing_text(blocked_parts, full_years: int, min_full_years
         why.append("ist der Handelskalender noch nicht bestätigt")
     if "calendar_not_valid" in reasons:
         why.append("gilt der Bewertungskalender eines Fonds noch nicht")
+    if "calendar_recheck_overdue" in reasons:
+        why.append("ist der Handelskalender nicht erneut abgeglichen, die Börsentage sind unbestimmt")
     if "calendar_closure_unproven" in reasons:
         days = sorted({d for p in parts for d in (p.get("unproven_closures") or ())})
         why.append(f"ist die Börsenschliessung am {_join_de([ch_date(d) for d in days])} nicht belegt"
@@ -1693,6 +1695,7 @@ _INCOMPLETE_REASON_SHORT = {
     "calendar_unknown": "Handelskalender nicht hinterlegt",
     "calendar_not_confirmed": "Handelskalender nicht bestätigt",
     "calendar_not_valid": "Bewertungskalender noch nicht gültig",
+    "calendar_recheck_overdue": "Handelskalender nicht erneut abgeglichen",
     "calendar_closure_unproven": "Börsenschliessung vor dem Jahresende nicht belegt",
     "year_end_price_conflict": "abweichender Kurs nach dem letzten Handelstag",
     "venues_disagree": "Handelsplätze schliessen das Jahr an verschiedenen Tagen",
@@ -1760,8 +1763,11 @@ def trading_calendar_maintenance_notice(status) -> str | None:
         name = f"Handelskalender {year}" + (f" ({label})" if label else "")
         if recheck:
             parts.append(
-                f"{name} nicht erneut abgeglichen: Die Börse behält sich Änderungen vor; gemäss "
-                "Jahrespflege-Checkliste gegen den veröffentlichten Jahreskalender prüfen und ausliefern."
+                f"{name} nicht erneut abgeglichen: Die Börse behält sich Änderungen vor. Bis zum Abgleich "
+                f"gelten die Börsentage {year} dieses Platzes als unbestimmt: Backtests, die sie brauchen, sind "
+                "gesperrt, und neue Tageskurse erhalten keinen Beobachtungsstatus. Gemäss Jahrespflege-Checkliste "
+                "gegen den veröffentlichten "
+                "Jahreskalender prüfen und ausliefern."
                 if overdue else
                 f"{name} erneut abgleichen: Die Börse behält sich Änderungen vor; vor dem ersten Einsatz "
                 f"{year} bis 31.12.{year - 1} gegen den veröffentlichten Jahreskalender prüfen und ausliefern."
@@ -1789,7 +1795,7 @@ def partial_years_notice(partial_years: list | tuple | None) -> str | None:
 
 
 _CALENDAR_ONLY_REASONS = ("calendar_unknown", "calendar_not_confirmed", "calendar_not_valid",
-                          "venues_disagree", "calendar_closure_unproven")
+                          "venues_disagree", "calendar_closure_unproven", "calendar_recheck_overdue")
 
 
 def _merge_calendar_runs(partial_years) -> list:
@@ -1855,6 +1861,8 @@ def _partial_year_reason(code: str, part) -> str | None:
         return "Handelskalender für dieses Jahr noch nicht bestätigt"
     if code == "calendar_not_valid":
         return "Bewertungskalender eines Fonds gilt für dieses Jahr noch nicht"
+    if code == "calendar_recheck_overdue":
+        return "Handelskalender für dieses Jahr nicht erneut abgeglichen, Börsentage unbestimmt"
     if code == "calendar_closure_unproven":
         days = [ch_date(d) for d in part.get("unproven_closures") or ()]
         if days:  # H-352: der konkrete Tag, nicht nur das Jahr

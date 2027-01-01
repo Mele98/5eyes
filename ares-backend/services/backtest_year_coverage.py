@@ -33,6 +33,7 @@ from services.trading_calendar import (
     TRADING_CALENDAR_VERSION,
     calendar_base_venue,
     last_trading_day,
+    recheck_overdue,
     year_end_unproven_closure,
 )
 
@@ -46,6 +47,9 @@ REASON_VENUES_DISAGREE = "venues_disagree"
 REASON_CALENDAR_NOT_VALID = "calendar_not_valid"
 # H-349: der letzte Handelstag haengt an einem Schliesstag mit «Beleg offen».
 REASON_CLOSURE_UNPROVEN = "calendar_closure_unproven"
+# CIO-Entscheid A1208-04: Jahr unter Aenderungsvorbehalt der Boerse begonnen,
+# ohne erneuten Abgleich -- seine Tage sind unbestimmt.
+REASON_CALENDAR_RECHECK_OVERDUE = "calendar_recheck_overdue"
 REASON_YEAR_END_PRICE_CONFLICT = "year_end_price_conflict"
 REASON_START_NOT_PREVIOUS_YEAR_END = "start_not_previous_year_end"
 REASON_END_NOT_LAST_TRADING_DAY = "end_not_last_trading_day"
@@ -54,7 +58,7 @@ REASON_FX_NOT_OBSERVED = "fx_not_observed"
 # BACKTEST_TRADING_CALENDAR_MISSING statt «Zeitraum zu kurz» (H-334 P2-5).
 CALENDAR_REASONS = frozenset({REASON_CALENDAR_UNKNOWN, REASON_CALENDAR_NOT_CONFIRMED,
                               REASON_CALENDAR_NOT_VALID, REASON_VENUES_DISAGREE,
-                              REASON_CLOSURE_UNPROVEN})
+                              REASON_CLOSURE_UNPROVEN, REASON_CALENDAR_RECHECK_OVERDUE})
 
 
 def calendar_blocked_years(coverage: Mapping | None) -> list[int]:
@@ -74,6 +78,8 @@ def series_year_ends(venues: Mapping[str, str | None], year: int,
         return None, REASON_CLOSURE_UNPROVEN
     days = {k: last_trading_day(v, year) for k, v in venues.items()}
     if None in days.values():
+        if any(days[k] is None and recheck_overdue(calendar_base_venue(v), year) for k, v in venues.items()):
+            return None, REASON_CALENDAR_RECHECK_OVERDUE
         return None, REASON_CALENDAR_NOT_CONFIRMED
     for k, since in (valid_from or {}).items():
         if k in days and since is not None and days[k] < since:

@@ -85,14 +85,15 @@ def test_official_calendar_day_by_day(mic, year):
     from services.trading_calendar import is_trading_day, last_trading_day, venue_holidays
 
     official = CLOSED_OFFICIAL[(mic, year)]
-    assert set(venue_holidays(mic, year)) == official
-    for d in _weekdays(year):
-        assert is_trading_day(mic, d) is (d not in official), (mic, d)
-    for d in (date(year, 1, 2), date(year, 6, 3)):  # Wochenende bleibt geschlossen
-        while d.weekday() < 5:
-            d += timedelta(days=1)
-        assert is_trading_day(mic, d) is False
-    assert last_trading_day(mic, year) == LAST_DAY[(mic, year)]
+    with _freeze(date(2027, 12, 31)):  # H-379: vor Beginn eines Jahres unter Vorbehalt
+        assert set(venue_holidays(mic, year)) == official
+        for d in _weekdays(year):
+            assert is_trading_day(mic, d) is (d not in official), (mic, d)
+        for d in (date(year, 1, 2), date(year, 6, 3)):  # Wochenende bleibt geschlossen
+            while d.weekday() < 5:
+                d += timedelta(days=1)
+            assert is_trading_day(mic, d) is False
+        assert last_trading_day(mic, year) == LAST_DAY[(mic, year)]
 
 
 def test_reach_per_venue_and_sources():
@@ -238,7 +239,9 @@ def test_year_close_on_frozen_date(today):
                 assert years[2027]["full"] is True, (mic, years[2027])
                 assert years[2027]["to_date"] == LAST_DAY[(mic, 2027)].isoformat()
             if today == date(2028, 6, 30):
-                expected = ["calendar_not_confirmed"] if mic == "XSWX" else ["end_not_last_trading_day"]
+                # H-379 CIO-Entscheid: Xetra 2028 ohne erneuten Abgleich -> unbestimmt, typisiert gesperrt.
+                expected = {"XSWX": ["calendar_not_confirmed"], "XETR": ["calendar_recheck_overdue"]}.get(
+                    mic, ["end_not_last_trading_day"])
                 assert years[2028]["reasons"] == expected, (mic, years[2028])
             assert cov["calendar_confirmed_through_year_by_venue"] == {
                 mic: {"XNYS": 2028, "XSWX": 2027, "XLON": 2028, "XETR": 2028}[mic]}

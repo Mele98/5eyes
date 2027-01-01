@@ -43,6 +43,7 @@ from services.market_data.annual_returns_backfill import (
     MANUAL_SOURCE_PREFIX,  # noqa: F401  (int4c I-2: erfasste Jahresrenditen, #1177)
     RETURN_BASIS_VALUES,  # noqa: F401
     calendar_maintenance_status,  # noqa: F401
+    calendar_today,  # noqa: F401 - Re-Export (routers.system, A1208-04)
     normalize_basis,  # noqa: F401
     normalize_currency,  # noqa: F401
     series_label,  # noqa: F401

@@ -56,7 +56,8 @@ def test_xetra_2028_recheck_is_due_before_first_use(today, due, overdue):
     xetr = st["venues"]["XETR"]
     assert xetr["confirmed_through_year"] == 2028 and xetr["next_year"] == 2029
     assert xetr["confirmation_due"] is False  # Pflege 2029 erst ab 1.10.2028
-    assert xetr["recheck_years"] == ([{"year": 2028, "due_from": "2027-10-01", "overdue": overdue}] if due else [])
+    assert xetr["recheck_years"] == ([{"year": 2028, "due_from": "2027-10-01", "overdue": overdue,
+                                       "blocks_use": overdue}] if due else [])
     assert ("XETR" in st["due_venues"]) is due
     assert st["confirmation_due"] is due
 
@@ -75,18 +76,22 @@ def test_xetra_recheck_notice_names_year_and_deadline():
 
 
 def test_recheck_does_not_extend_or_cut_the_reach(monkeypatch):
-    """Unbestimmt ist nie ein Schliessungsbeleg; der Vorbehalt aendert weder
-    Reichweite noch Handelstage. Ohne Eintrag kein Hinweis."""
+    """Unbestimmt ist nie ein Schliessungsbeleg; vor Beginn des Jahres aendert
+    der Vorbehalt weder Reichweite noch Handelstage (ab Beginn ohne Abgleich:
+    unbestimmt, siehe H-379 unten). Ohne Eintrag kein Hinweis."""
     import services.trading_calendar as tc
 
     assert tc.CALENDAR_CONFIRMED_THROUGH_YEAR_BY_VENUE == {"XNYS": 2028, "XLON": 2028, "XSWX": 2027, "XETR": 2028}
     for venue, year in tc.CALENDAR_RECHECK_BEFORE_USE:
         assert year <= tc.CALENDAR_CONFIRMED_THROUGH_YEAR_BY_VENUE[venue] and (venue, year) in tc.CALENDAR_YEAR_SOURCES
-    assert tc.is_trading_day("XETR", date(2028, 5, 1)) is False
-    assert tc.is_trading_day("XETR", date(2028, 5, 2)) is True
-    assert tc.is_trading_day("XSWX", date(2028, 5, 2)) is None
+    with _at(2027, 12, 31, 12, 0):
+        assert tc.is_trading_day("XETR", date(2028, 5, 1)) is False
+        assert tc.is_trading_day("XETR", date(2028, 5, 2)) is True
+        assert tc.is_trading_day("XSWX", date(2028, 5, 2)) is None
     monkeypatch.setattr(tc, "CALENDAR_RECHECK_BEFORE_USE", {})
     assert tc.calendar_maintenance_status(date(2027, 12, 31))["due_venues"] == ["XSWX"]
+    with _at(2028, 1, 2, 10, 0):  # Eintrag nach dem Abgleich entfernt: wieder bestimmt
+        assert tc.is_trading_day("XETR", date(2028, 5, 2)) is True
 
 
 # ---------------------------------------------------------------------------
@@ -307,3 +312,208 @@ def test_distribution_and_trend_are_reproducible_from_the_observations():
 def test_nav_history_router_ends_with_exactly_one_newline():
     raw = (BACKEND / "routers" / "nav_history.py").read_bytes()
     assert raw.endswith(b"\n") and not raw.endswith(b"\n\n")
+
+
+# ---------------------------------------------------------------------------
+# H-379 A1208-01: Laufzeit als Rohwert ueber den Produktweg (run_schedule)
+# ---------------------------------------------------------------------------
+def _schedule(head_value, *, base_value=6000, drop_key=False):
+    def probe(tree):
+        r = {"elapsed_ms": base_value if tree == "base" else head_value, "payload_sha256": A64,
+             "verdict": "green", "verdict_notes": []}
+        if drop_key and tree == "head":
+            r.pop("elapsed_ms")
+        return r
+    rel = CAL["relative"]
+    return ps.run_schedule(probe, pairs=int(rel["pairs"]), warmup=int(rel["warmup_per_tree"]))
+
+
+def test_product_path_control_6000_ms_is_green():
+    result = _eval(_schedule(6000))
+    assert result["status"] == "PASS", result
+    assert result["head_ms"] == [6000] * 5 and result["median_ratio"] == 1.0
+
+
+@pytest.mark.parametrize("label,head_value", [
+    ("true", True), ("false", False), ("string", "6000"), ("float_fraction", 6900.99),
+    ("float_integral", 6000.0), ("nan", float("nan")), ("inf", float("inf")), ("zero", 0),
+    ("negative", -5), ("none", None), ("list", [6000]),
+])
+def test_product_path_invalid_elapsed_is_red(label, head_value):
+    """Prueferprobe sent1208b: ``true`` -> 1 ms, ``"6000"`` und ``6900.99``
+    (abgeschnitten genau 1.15) waren ueber ``run_schedule`` gruen."""
+    ms = _schedule(head_value)
+    assert all(m.elapsed_ms is head_value or m.tree == "base" for m in ms)  # keine Umwandlung
+    result = _eval(ms)
+    assert result["status"] == "FAIL", (label, result)
+    assert any(f.startswith("measurement_missing: head/") for f in result["failures"]), result
+
+
+def test_product_path_missing_elapsed_key_is_red():
+    result = _eval(_schedule(6000, drop_key=True))
+    assert result["status"] == "FAIL"
+    assert any(f.startswith("measurement_missing: head/pair/0") for f in result["failures"])
+
+
+def test_truncation_boundary_6900_99_is_not_rounded_into_the_limit():
+    """1.15 ist die Grenze; 6900.99/6000 = 1.1502 ist darueber. Nie 6900."""
+    assert 6900.99 / 6000 > CAL["relative"]["max_median_ratio"] == 1.15
+    result = _eval(_ms(A64, A64, head_ms=6900.99))
+    assert result["status"] == "FAIL" and result["head_ms"] == []
+
+
+# ---------------------------------------------------------------------------
+# H-379 A1208-02: Messbericht entspricht genau dem festen Ablauf
+# ---------------------------------------------------------------------------
+def _slow(tree, phase, pair, ms=90000):
+    return ps.Measurement(tree, phase, pair, ms, A64, [], verdict="green")
+
+
+@pytest.mark.parametrize("label,mutate,code", [
+    ("five_slow_duplicates_before", lambda ms: [_slow("head", "pair", i) for i in range(5)] + ms,
+     "measurement_duplicate: head/pair/0"),
+    ("one_slow_duplicate_pair_0", lambda ms: ms[:2] + [_slow("head", "pair", 0)] + ms[2:],
+     "measurement_duplicate: head/pair/0"),
+    ("duplicate_base_after", lambda ms: ms + [_slow("base", "pair", 4, 6000)], "measurement_duplicate: base/pair/4"),
+    ("pair_7_outside", lambda ms: ms + [_slow("base", "pair", 7, 1), _slow("head", "pair", 7, 100000)],
+     "measurement_unexpected: base/pair/7"),
+    ("pair_minus_1", lambda ms: ms + [_slow("head", "pair", -1)], "measurement_unexpected: head/pair/-1"),
+    ("pair_bool", lambda ms: ms + [_slow("head", "pair", True)], "measurement_unexpected: head/pair/True"),
+    ("pair_none", lambda ms: ms + [_slow("head", "pair", None)], "measurement_unexpected: head/pair/None"),
+    ("no_warmup", lambda ms: [m for m in ms if m.phase != "warmup"], "measurement_unexpected: base/warmup: 0"),
+    ("head_warmup_missing", lambda ms: [m for m in ms if (m.tree, m.phase) != ("head", "warmup")],
+     "measurement_unexpected: head/warmup: 0"),
+    ("two_warmups", lambda ms: [_slow("head", "warmup", None, 6000)] + ms, "measurement_unexpected: head/warmup: 2"),
+    ("warmup_with_pair", lambda ms: [ps.Measurement("base", "warmup", 0, 6000, A64, [], verdict="green")]
+     + [m for m in ms if (m.tree, m.phase) != ("base", "warmup")], "measurement_unexpected: base/warmup/0"),
+    ("unknown_tree", lambda ms: ms + [_slow("other", "pair", 0)], "measurement_unexpected: other/pair/0"),
+    ("unknown_phase", lambda ms: ms + [_slow("head", "cooldown", None)], "measurement_unexpected: head/cooldown"),
+])
+def test_report_not_matching_the_schedule_is_red(label, mutate, code):
+    ms = _ms(A64, A64)
+    assert _eval(ms)["status"] == "PASS"
+    result = _eval(mutate(list(ms)))
+    assert result["status"] == "FAIL", (label, result)
+    assert any(f.startswith(code) for f in result["failures"]), (label, result["failures"])
+
+
+def test_schedule_of_run_schedule_has_no_schedule_failure():
+    rel = CAL["relative"]
+    for pairs, warmup in ((5, 1), (6, 2)):
+        ms = ps.run_schedule(lambda tree: {"elapsed_ms": 6000, "payload_sha256": A64, "verdict": "green"},
+                             pairs=pairs, warmup=warmup)
+        assert ps.schedule_failures(ms, pairs=pairs, warmup_per_tree=warmup) == []
+    assert (rel["pairs"], rel["warmup_per_tree"]) == (5, 1)
+
+
+# ---------------------------------------------------------------------------
+# H-379 A1208-03: check_base ohne Basis
+# ---------------------------------------------------------------------------
+def test_check_base_without_base_is_not_ok():
+    pol = CAL["base_policy"]
+    got = ps.check_base(pol, target=pol["approved_target"], base_sha=None, target_sha=None,
+                        base_in_target=None, anchor_is_ancestor=None)
+    assert got["ok"] is False
+    assert got["failures"] == ["base_missing: keine Basis (Merge-Base) bestimmt"]
+
+
+# ---------------------------------------------------------------------------
+# H-379 A1208-04 / CIO-Entscheid: ueberfaelliger Vorbehalt schaltet fail-closed
+# ---------------------------------------------------------------------------
+_UTC = __import__("datetime").timezone.utc
+
+
+def _at(*args):
+    import datetime as dt
+    import time_machine
+    return time_machine.travel(dt.datetime(*args, tzinfo=_UTC), tick=False)
+
+
+@pytest.mark.parametrize("utc,zurich_day,overdue", [
+    ((2027, 12, 31, 22, 59), date(2027, 12, 31), False),  # 23:59 in Zuerich
+    ((2027, 12, 31, 23, 0), date(2028, 1, 1), True),  # 00:00 in Zuerich, UTC noch 31.12.
+    ((2028, 1, 2, 10, 0), date(2028, 1, 2), True),
+])
+def test_recheck_overdue_by_zurich_calendar_day(utc, zurich_day, overdue):
+    import services.trading_calendar as tc
+
+    with _at(*utc):
+        assert tc.calendar_today() == zurich_day
+        assert tc.recheck_overdue("XETR", 2028) is overdue
+        assert tc.calendar_maintenance_status(tc.calendar_today())["venues"]["XETR"]["recheck_years"][0][
+            "blocks_use"] is overdue
+
+
+def test_overdue_recheck_makes_xetra_2028_undetermined_not_open_or_closed():
+    import services.trading_calendar as tc
+
+    with _at(2027, 12, 31, 12, 0):
+        assert tc.is_trading_day("XETR", date(2028, 5, 1)) is False
+        assert tc.is_trading_day("XETR", date(2028, 5, 2)) is True
+        assert tc.last_trading_day("XETR", 2028) == date(2028, 12, 29)
+    with _at(2028, 1, 2, 10, 0):
+        for day in (date(2028, 1, 3), date(2028, 5, 1), date(2028, 5, 2), date(2028, 12, 29)):
+            assert tc.is_trading_day("XETR", day) is None, day
+        assert tc.venue_holidays("XETR", 2028) is None
+        assert tc.last_trading_day("XETR", 2028) is None
+        # nur das Jahr unter Vorbehalt an diesem Platz
+        assert tc.is_trading_day("XETR", date(2027, 12, 30)) is True
+        assert tc.last_trading_day("XETR", 2027) == date(2027, 12, 30)
+        assert tc.is_trading_day("XNYS", date(2028, 7, 4)) is False
+        assert tc.last_trading_day("XNYS", 2028) == date(2028, 12, 29)
+        assert tc.last_trading_day("NAV-CAL:XETR+DEC31", 2028) == date(2028, 12, 31)
+
+
+def test_overdue_recheck_blocks_the_year_typed():
+    from services import backtest_year_coverage as cov
+
+    with _at(2027, 12, 31, 12, 0):
+        days, why = cov.series_year_ends({"eq": "XETR", "us": "XNYS"}, 2028)
+        assert why is None and days == {"eq": date(2028, 12, 29), "us": date(2028, 12, 29)}
+    with _at(2028, 1, 2, 10, 0):
+        assert cov.series_year_ends({"eq": "XETR", "us": "XNYS"}, 2028) == (None, "calendar_recheck_overdue")
+        assert cov.series_year_ends({"us": "XNYS"}, 2028)[1] is None
+        assert cov.series_year_ends({"eq": "XETR"}, 2027)[1] is None
+        assert cov.series_year_ends({"ch": "XSWX"}, 2028) == (None, "calendar_not_confirmed")
+        assert "calendar_recheck_overdue" in cov.CALENDAR_REASONS
+        dates = [date(2027, 12, 30), date(2028, 6, 30), date(2028, 12, 29)]
+        got = cov.daily_year_coverage(dates, {"eq": "XETR"})
+        year = next(y for y in got["years"] if y["year"] == 2028)
+        assert year["full"] is False and "calendar_recheck_overdue" in year["reasons"]
+        assert cov.calendar_blocked_years(got) == [2028]
+
+
+def test_overdue_recheck_texts():
+    from core.customer_terms import (
+        _INCOMPLETE_REASON_SHORT,
+        _partial_year_reason,
+        trading_calendar_maintenance_notice,
+        trading_calendar_missing_text,
+    )
+    from services.trading_calendar import calendar_maintenance_status
+
+    assert _INCOMPLETE_REASON_SHORT["calendar_recheck_overdue"] == "Handelskalender nicht erneut abgeglichen"
+    assert _partial_year_reason("calendar_recheck_overdue", {}) == (
+        "Handelskalender für dieses Jahr nicht erneut abgeglichen, Börsentage unbestimmt")
+    text = trading_calendar_missing_text([{"year": 2028, "reasons": ["calendar_recheck_overdue"]}], 4, 5)
+    assert "ist der Handelskalender nicht erneut abgeglichen, die Börsentage sind unbestimmt" in text
+    late = trading_calendar_maintenance_notice(calendar_maintenance_status(date(2028, 1, 3)))
+    assert ("Handelskalender 2028 (Xetra) nicht erneut abgeglichen: Die Börse behält sich Änderungen vor. Bis zum "
+            "Abgleich gelten die Börsentage 2028 dieses Platzes als unbestimmt: Backtests, die sie brauchen, sind "
+            "gesperrt, und neue Tageskurse erhalten keinen Beobachtungsstatus.") in late
+    due = trading_calendar_maintenance_notice(calendar_maintenance_status(date(2027, 12, 31)))
+    assert "unbestimmt" not in due
+
+
+def test_router_uses_the_zurich_calendar_day():
+    src = (BACKEND / "routers" / "system.py").read_text(encoding="utf-8")
+    assert "calendar_maintenance_status(calendar_today())" in src
+    assert "calendar_maintenance_status(datetime.utcnow" not in src
+    tc_src = (BACKEND / "services" / "trading_calendar.py").read_text(encoding="utf-8")
+    assert 'CALENDAR_TZ = ZoneInfo("Europe/Zurich")' in tc_src
+
+
+def test_runbook_names_the_fail_closed_rule():
+    doc = (REPO / "docs" / "HANDELSKALENDER_JAHRESPFLEGE.md").read_text(encoding="utf-8")
+    assert "ohne Abgleich schaltet der Vorbehalt fail-closed** (CIO-Entscheid H-379)" in doc
+    assert "`calendar_recheck_overdue`" in doc

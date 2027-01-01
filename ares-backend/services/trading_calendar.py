@@ -34,8 +34,9 @@ Modell fuehrt nur Schliesstage.
 from __future__ import annotations
 
 from datetime import date as Date
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import lru_cache
+from zoneinfo import ZoneInfo
 
 TRADING_CALENDAR_VERSION = "ares-trading-calendar/2026-12-30"
 CALENDAR_FIRST_YEAR = 1985
@@ -96,11 +97,37 @@ CALENDAR_MAINTENANCE_LEAD = (10, 1)
 # ``calendar_maintenance_status`` (Hinweis in der Administration, Waechter),
 # nicht erst bei der Pflege des Folgejahres. Nach dem Abgleich wird der Eintrag
 # entfernt (Fundstelle in ``CALENDAR_YEAR_SOURCES`` nachfuehren). Die Reichweite
-# aendert sich dadurch nicht.
+# aendert sich dadurch nicht; ist das Jahr ohne Abgleich begonnen, sind seine
+# Tage unbestimmt (``recheck_overdue``, CIO-Entscheid A1208-04).
 CALENDAR_RECHECK_BEFORE_USE: dict[tuple[str, int], str] = {
     (VENUE_XETRA, 2028): "Deutsche Boerse: «Changes for future years are not excluded» (Tabelle «Non-trading "
                          "days» 2027-2033); vor dem ersten Einsatz 2028 gegen den «Trading Calendar 2028» pruefen",
 }
+# CIO-Entscheid (A1208-04, 31.12.2026): ein ueberfaelliger Vorbehalt schaltet
+# fail-closed. Ist ein Jahr aus ``CALENDAR_RECHECK_BEFORE_USE`` begonnen
+# (Kalendertag Europe/Zurich), ohne dass der Eintrag nach dem Abgleich entfernt
+# wurde, gelten seine Tage an diesem Platz als «unbestimmt»: weder offen noch
+# geschlossen (``venue_holidays``/``is_trading_day``/``last_trading_day`` ->
+# ``None``). Rechnungen, die sie brauchen, sperren typisiert
+# (``backtest_year_coverage.REASON_CALENDAR_RECHECK_OVERDUE``); ein Hinweis in
+# der Administration allein genuegt nicht.
+CALENDAR_TZ = ZoneInfo("Europe/Zurich")
+
+
+def calendar_today() -> Date:
+    """Kalendertag fuer Pflegestand und Vorbehalt: Europe/Zurich, nie UTC
+    (Lehre A1197b). Die einzige Uhr des Kalenders."""
+    return datetime.now(CALENDAR_TZ).date()
+
+
+def recheck_overdue(venue: str, year: int, today: Date | None = None) -> bool:
+    """Ist das bestaetigte Jahr ``year`` am Platz ``venue`` unter
+    Aenderungsvorbehalt und hat es begonnen, ohne erneuten Abgleich?"""
+    if (venue, year) not in CALENDAR_RECHECK_BEFORE_USE:
+        return False
+    return (today or calendar_today()) >= Date(year, 1, 1)
+
+
 # H-341 P2-F: Klartext je Platz fuer Meldungen in Administration und Beratung
 # (nie der MIC-Code im Text).
 VENUE_LABELS = {VENUE_NYSE: "New Yorker Börse", VENUE_SIX: "SIX Swiss Exchange",
@@ -398,15 +425,27 @@ def year_end_unproven_closure(venue: str, year: int) -> Date | None:
 
 
 @lru_cache(maxsize=None)
-def venue_holidays(venue: str, year: int) -> frozenset[Date] | None:
-    """Schliesstage (Montag bis Freitag) eines Platzes im Jahr; ``None`` =
-    Platz unbekannt oder Jahr ausserhalb ``CALENDAR_FIRST_YEAR_BY_VENUE`` bis
-    ``CALENDAR_CONFIRMED_THROUGH_YEAR_BY_VENUE`` (H-359: Reichweite je Platz)."""
+def _venue_holidays_by_rule(venue: str, year: int) -> frozenset[Date] | None:
     rule = _RULES.get(venue)
     if rule is None or not (CALENDAR_FIRST_YEAR_BY_VENUE[venue] <= year
                             <= CALENDAR_CONFIRMED_THROUGH_YEAR_BY_VENUE[venue]):
         return None
     return frozenset(d for d in rule(year) if d.year == year and d.weekday() < 5)
+
+
+def venue_holidays(venue: str, year: int) -> frozenset[Date] | None:
+    """Schliesstage (Montag bis Freitag) eines Platzes im Jahr; ``None`` =
+    Platz unbekannt oder Jahr ausserhalb ``CALENDAR_FIRST_YEAR_BY_VENUE`` bis
+    ``CALENDAR_CONFIRMED_THROUGH_YEAR_BY_VENUE`` (H-359: Reichweite je Platz),
+    oder Vorbehalt ueberfaellig (``recheck_overdue``, CIO-Entscheid A1208-04:
+    die Tage des Jahres sind dann unbestimmt). Der Vorbehalt wird je Aufruf
+    gegen ``calendar_today`` geprueft, nie aus dem Cache."""
+    if recheck_overdue(venue, year):
+        return None
+    return _venue_holidays_by_rule(venue, year)
+
+
+venue_holidays.cache_clear = _venue_holidays_by_rule.cache_clear  # Tests (Regeln gepatcht)
 
 
 # H-341 (D1-6): Bewertungskalender eigener Fonds. Ein Fonds-NAV folgt dem
@@ -514,8 +553,11 @@ def calendar_maintenance_status(today: Date) -> dict:
             "confirmation_due": today >= Date(confirmed, month, day),
             "overdue": today.year > confirmed,
             # C-H357-06: erneuter Abgleich eines bestaetigten Jahres unter Vorbehalt.
+            # ``blocks_use``: ueberfaellig -> die Tage des Jahres sind
+            # unbestimmt, Rechnungen sperren (CIO-Entscheid A1208-04).
             "recheck_years": [
-                {"year": year, "due_from": Date(year - 1, month, day).isoformat(), "overdue": today.year >= year}
+                {"year": year, "due_from": Date(year - 1, month, day).isoformat(), "overdue": today.year >= year,
+                 "blocks_use": recheck_overdue(v, year, today)}
                 for (v, year) in sorted(CALENDAR_RECHECK_BEFORE_USE)
                 if v == venue and today >= Date(year - 1, month, day)
             ],

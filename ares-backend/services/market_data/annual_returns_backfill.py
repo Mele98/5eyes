@@ -52,6 +52,7 @@ from services.market_data.return_provenance import (  # noqa: F401 - Datenschich
     RETURN_BASIS_VALUES,
     TRADING_CALENDAR_VERSION,
     calendar_maintenance_status,
+    calendar_today,
     catalog_series_terms,
     is_trading_day,
     is_yield_series_symbol,

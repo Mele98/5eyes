@@ -104,7 +104,7 @@ class Measurement:
     tree: str  # "base" | "head"
     phase: str  # "warmup" | "pair"
     pair: int | None
-    elapsed_ms: int | None
+    elapsed_ms: object  # A1208-01: Rohwert des Probe-JSON, geprueft in evaluate
     payload_sha256: str | None
     verdict_notes: list
     error: str | None = None
@@ -136,7 +136,13 @@ def _is_commit_sha(value: object) -> bool:
 
 
 def _valid_elapsed(value: object) -> bool:
-    return type(value) is int and value > 0  # bool ist keine Messung
+    """A1208-01: Laufzeit = echte, positive Ganzzahl in Millisekunden, so wie
+    ``foundation_probe.py`` sie schreibt. Geprueft wird der ROHWERT des
+    Probe-JSON, nie eine Umwandlung: ``bool`` (``true`` waere 1 ms), Text
+    (``"6000"``), jede Gleitkommazahl (``6900.99`` wuerde abgeschnitten,
+    ``NaN``/``inf`` sind keine Messung; auch ``6000.0`` ist nicht die
+    vertraglich geschriebene Form) und Werte <= 0 sind defekt (rot)."""
+    return type(value) is int and value > 0
 
 
 def check_base(policy: dict | None, *, target: str, base_sha: str | None, target_sha: str | None,
@@ -151,7 +157,11 @@ def check_base(policy: dict | None, *, target: str, base_sha: str | None, target
         policy = {}
     elif target != policy["approved_target"]:
         failures.append(f"base_target_not_approved: Ziel {target!r} != freigegeben {policy['approved_target']!r}")
-    if base_sha is not None:
+    if base_sha is None:
+        # A1208-03: ohne Basis ist die Basispruefung nie bestanden (der Beleg
+        # zeigt sonst «Basispruefung: True» neben ``base_missing``).
+        failures.append("base_missing: keine Basis (Merge-Base) bestimmt")
+    else:
         if base_in_target is not True:
             failures.append(f"base_not_in_target: {base_sha} nicht im Zielstand {target_sha}")
         if anchor_is_ancestor is not True:
@@ -168,6 +178,38 @@ def check_base(policy: dict | None, *, target: str, base_sha: str | None, target
         "base_in_target": base_in_target,
         "anchor_is_ancestor": anchor_is_ancestor,
     }
+
+
+def schedule_failures(measurements: list[Measurement], *, pairs: int, warmup_per_tree: int) -> list[str]:
+    """A1208-02: der Messbericht entspricht genau dem festen Ablauf
+    (``run_schedule``): je Baum genau ``warmup_per_tree`` Aufwaermlaeufe und
+    je Paar ``0..pairs-1`` genau eine Messung je Baum. Eine doppelte Messung
+    wuerde sonst die vorige still ersetzen (eine langsame Messung
+    verschwindet), ein Paar ausserhalb des Bereichs mitzaehlen und fehlende
+    Aufwaermlaeufe unbemerkt bleiben. Jede Abweichung ist rot."""
+    failures: list[str] = []
+    seen: dict[tuple, int] = {}
+    warmups = {"base": 0, "head": 0}
+    for m in measurements:
+        if m.tree not in warmups or m.phase not in ("warmup", "pair"):
+            failures.append(f"measurement_unexpected: {m.tree}/{m.phase}/{m.pair}: unbekannter Baum oder Abschnitt")
+            continue
+        if m.phase == "warmup":
+            if m.pair is not None:
+                failures.append(f"measurement_unexpected: {m.tree}/warmup/{m.pair!r}: Aufwaermlauf mit Paarnummer")
+            warmups[m.tree] += 1
+            continue
+        if type(m.pair) is not int or not 0 <= m.pair < pairs:
+            failures.append(f"measurement_unexpected: {m.tree}/pair/{m.pair!r}: Paar ausserhalb 0..{pairs - 1}")
+            continue
+        key = (m.tree, m.pair)
+        seen[key] = seen.get(key, 0) + 1
+        if seen[key] == 2:
+            failures.append(f"measurement_duplicate: {m.tree}/pair/{m.pair}: mehr als eine Messung")
+    for tree, n in warmups.items():
+        if n != warmup_per_tree:
+            failures.append(f"measurement_unexpected: {tree}/warmup: {n} Aufwaermlaeufe statt {warmup_per_tree}")
+    return failures
 
 
 def evaluate(measurements: list[Measurement], calibration: dict, runner: dict, *, base_sha: str | None,
@@ -198,6 +240,8 @@ def evaluate(measurements: list[Measurement], calibration: dict, runner: dict, *
             failures.append(f"measurement_missing: {m.tree}/{m.phase}/{m.pair}: elapsed_ms {m.elapsed_ms!r}")
             defect.add(idx)
     valid = [m for idx, m in enumerate(measurements) if not m.error and idx not in defect]
+    failures.extend(schedule_failures(measurements, pairs=int(rel["pairs"]),
+                                      warmup_per_tree=int(rel["warmup_per_tree"])))
 
     pairs: dict[int, dict[str, Measurement]] = {}
     for m in valid:
@@ -266,7 +310,9 @@ def run_schedule(probe: Callable[[str], dict], *, pairs: int, warmup: int) -> li
     def one(tree: str, phase: str, pair: int | None) -> None:
         try:
             r = probe(tree)
-            out.append(Measurement(tree, phase, pair, int(r["elapsed_ms"]), r["payload_sha256"],
+            # A1208-01: Rohwert, keine Umwandlung -- ``evaluate`` prueft ihn
+            # (``int(true)`` = 1 ms und ``int(6900.99)`` = 6900 waeren gruen).
+            out.append(Measurement(tree, phase, pair, r.get("elapsed_ms"), r.get("payload_sha256"),
                                    list(r.get("verdict_notes") or []), verdict=r.get("verdict")))
         except Exception as exc:  # jede Abweichung wird ein Befund, nie still
             out.append(Measurement(tree, phase, pair, None, None, [], error=f"{type(exc).__name__}: {exc}"))

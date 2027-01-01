@@ -86,10 +86,16 @@ def _m(res):
 def test_calendar_equals_reference_day_by_day(mic):
     from services.trading_calendar import CALENDAR_CONFIRMED_THROUGH_YEAR_BY_VENUE, venue_holidays
 
-    # H-359: Reichweite je Platz (die Referenz reicht bis 2030).
-    for year in range(2000, CALENDAR_CONFIRMED_THROUGH_YEAR_BY_VENUE[mic] + 1):
-        expected = {d for d in CLOSED[mic] if d.year == year}
-        assert set(venue_holidays(mic, year)) == expected, (mic, year)
+    import time_machine
+
+    # H-359: Reichweite je Platz (die Referenz reicht bis 2030). H-379: die
+    # Regeln vor Beginn eines Jahres unter Vorbehalt (danach unbestimmt).
+    from datetime import datetime as _dt, timezone as _tz
+
+    with time_machine.travel(_dt(2027, 12, 31, 12, 0, tzinfo=_tz.utc), tick=False):
+        for year in range(2000, CALENDAR_CONFIRMED_THROUGH_YEAR_BY_VENUE[mic] + 1):
+            expected = {d for d in CLOSED[mic] if d.year == year}
+            assert set(venue_holidays(mic, year)) == expected, (mic, year)
 
 
 def test_known_closing_days_and_last_trading_days():
@@ -457,8 +463,10 @@ def test_calendar_maintenance_notice_from_october_first(today, due, overdue):
         assert notice == ("Handelskalender 2028 (SIX Swiss Exchange) nicht bestätigt: Backtests werten 2028 als "
                           "Teiljahr, bis der Kalender gemäss Jahrespflege-Checkliste bestätigt und ausgeliefert ist. "
                           "Handelskalender 2028 (Xetra) nicht erneut abgeglichen: Die Börse behält sich Änderungen "
-                          "vor; gemäss Jahrespflege-Checkliste gegen den veröffentlichten Jahreskalender prüfen und "
-                          "ausliefern.")
+                          "vor. Bis zum Abgleich gelten die Börsentage 2028 dieses Platzes als unbestimmt: "
+                          "Backtests, die sie brauchen, sind gesperrt, und neue Tageskurse erhalten keinen "
+                          "Beobachtungsstatus. Gemäss Jahrespflege-Checkliste gegen den veröffentlichten "
+                          "Jahreskalender prüfen und ausliefern.")  # H-379 CIO-Entscheid: fail-closed
     else:
         assert notice == ("Handelskalender 2028 (SIX Swiss Exchange) bestätigen: bis 31.12.2027 gemäss "
                           "Jahrespflege-Checkliste prüfen und ausliefern, sonst gilt 2028 in Backtests als Teiljahr. "

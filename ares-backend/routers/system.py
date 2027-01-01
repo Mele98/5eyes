@@ -24,6 +24,7 @@ from services.market_data.sub_asset_backfill import (
     MANUAL_SOURCE_PREFIX,
     RETURN_BASIS_VALUES,
     calendar_maintenance_status,
+    calendar_today,
     is_completed_year,
     normalize_basis,
     normalize_currency,
@@ -1113,7 +1114,8 @@ def get_asset_class_prices_status(
         "laden (Runbook docs/deploy/runbook-h328-renditereihen-neu-laden.md)."
     ) if parts else None
     # H-334 P2-4 / H-359: Pflegestand des Handelskalenders (Hinweis ab 1.10.).
-    calendar = calendar_maintenance_status(datetime.utcnow().date())
+    # A1208-04 (b): Kalendertag Europe/Zurich, dieselbe Uhr wie der Vorbehalt.
+    calendar = calendar_maintenance_status(calendar_today())
     # H-341 P2-D: automatisch abgerufene Jahresrenditen ohne Kalendernachweis
     # (vor D1-12) benennen -- sie sperren den Backtest bis zum Neuladen.
     unproven = sorted(
