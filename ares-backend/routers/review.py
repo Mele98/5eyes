@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 from sqlalchemy import bindparam, func, or_, text, update
 from sqlalchemy.exc import IntegrityError
+from core.client_signature_proof import archived_bytes_sha256  # A1197c P3-4
 from core.db_integrity import is_check_constraint_violation, raise_if_check_violation
 from datetime import date, datetime, timezone
 from config import settings
@@ -2175,6 +2176,8 @@ def sign_document(
         doc.signature_client_signer_name = signer_name
         doc.signature_client_signed_at = now
         doc.signature_client_ip = signer_ip
+        # A1197c P3-4: die unterschriebenen Bytes festhalten (vom Server gerechnet).
+        doc.signature_client_document_sha256 = archived_bytes_sha256(doc.pdf_base64)
     if not doc.signed_at:
         doc.signed_at = now
     doc.status = (

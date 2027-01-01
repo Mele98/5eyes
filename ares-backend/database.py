@@ -3139,6 +3139,16 @@ def ensure_runtime_columns(target_engine: Engine | None = None) -> None:
         ensure_column(conn, "contract_documents", "signature_client_signer_name", "TEXT")
         ensure_column(conn, "contract_documents", "signature_client_signed_at", "TEXT")
         ensure_column(conn, "contract_documents", "signature_client_ip", "TEXT")
+        # A1197c P3-4: Pruefwert der unterschriebenen Bytes. Beim ersten Anlegen
+        # einmal aus dem Bestand nachgetragen (bereits vom Kunden unterzeichnete
+        # Dokumente behalten ihren Nachweis); danach setzt ihn nur das Unterschreiben.
+        if "signature_client_document_sha256" not in {
+                row[1] for row in conn.execute(text("PRAGMA table_info(contract_documents)")).fetchall()}:
+            ensure_column(conn, "contract_documents", "signature_client_document_sha256", "TEXT")
+            conn.execute(text(
+                "UPDATE contract_documents SET signature_client_document_sha256 = checksum_sha256 "
+                "WHERE signed_by_client = 1 AND signature_client_signed_at IS NOT NULL "
+                "AND checksum_sha256 IS NOT NULL"))
         # Fondsuniversum (2026-08-05, User-Direktive): NULL = globaler Katalog
         # (unveraendert), gesetzt = privater Fonds eines Tenants. ensure_column
         # ist idempotent -> ergaenzt bestehende SQLite-DBs additiv.

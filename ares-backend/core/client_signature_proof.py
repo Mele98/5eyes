@@ -17,12 +17,28 @@ Dokument belegt die Kundenunterschrift nur, wenn es
 * archivierte Bytes hat und sha256 der dekodierten Bytes = ``checksum_sha256``
   (bei JEDEM Lesen neu gerechnet) und
 * entweder **E-Signing**: ``status = 'Unterzeichnet'`` (abgeschlossen),
-  ``signed_by_client = 1`` und ``signature_client_signed_at`` gesetzt,
+  ``signed_by_client = 1``, ``signature_client_signed_at`` gesetzt und
+  ``signature_client_document_sha256`` (beim Unterschreiben vom Server aus den
+  archivierten Bytes gerechnet, A1197c P3-4) = ``checksum_sha256`` -- Bytes und
+  Pruefwert nachtraeglich gemeinsam ersetzt zaehlen nie (wie vor Ort
+  ``final_document_hash``),
 * oder **Vor Ort** (``onsite_signature_evidence`` auf genau dieses Dokument):
   ``signer_role = 'client'``, ``final_document_hash`` = ``displayed_document_hash``
   = ``checksum_sha256`` des Dokuments, ``document_version`` = aktuelle
   ``version`` des Dokuments, ``identity_check_result = 'verified'`` und
   ``id_document_valid = 1``.
+
+Mehrere belegte Kundenunterschriften auf demselben Dokument (A1197c P3-7,
+z. B. E-Signing am 10.12. und vor Ort am 15.12.): es zaehlt die **frueheste**.
+Grund: ein Dokument mit festem Inhalt (ein Pruefwert) ist mit der ersten
+gueltigen Unterschrift der geforderten Partei geschlossen; eine spaetere
+Unterschrift auf denselben Bytes bestaetigt, verschiebt den Abschluss aber
+nicht (sonst liesse sich das Abschlussdatum durch Nachunterschreiben
+nachtraeglich aendern, und Vertrag und Strategie (#1182) saehen andere Tage als
+die Gebuehrenvereinbarung). Eine Vier-Augen-Regel gibt es hier nicht (nur der
+Kunde ist gefordert). ``client_signatures`` liefert alle, frueheste zuerst;
+``client_signed_document`` nennt die frueheste und zusaetzlich
+``client_signed_days`` (alle belegten Tage) fuer Maske und Meldung.
 
 Signaturen (stabil, fuer beide PRs):
 * ``client_signed_at(rows, mandate_id, types, *, doc_filter="", **params) -> str | None``
@@ -37,7 +53,7 @@ Signaturen (stabil, fuer beide PRs):
   ``checksum_sha256``), frueheste zuerst.
 * ``client_signed_document(rows, mandate_id, document_id, *, types) -> dict | None``
   das Dokument mit ``client_signed_at`` und ``client_signed_day`` (Kalendertag
-  Europe/Zurich), sonst None.
+  Europe/Zurich, frueheste Unterschrift) und ``client_signed_days``, sonst None.
 * ``client_signed_documents(rows, mandate_id, *, types) -> list[dict]`` (Auswahl).
 * ``archived_bytes_sha256(pdf_base64) -> str | None``, ``zurich_day(ts) -> str | None``.
 
@@ -65,7 +81,8 @@ CLIENT_SIGNATURES_SQL = (
     " FROM contract_documents cd"
     " WHERE cd.mandate_id = :mid AND cd.deleted_at IS NULL AND cd.document_type IN :types"
     " AND cd.status = 'Unterzeichnet' AND cd.signed_by_client = 1"
-    " AND cd.signature_client_signed_at IS NOT NULL{current}{doc_filter}"
+    " AND cd.signature_client_signed_at IS NOT NULL"
+    " AND cd.signature_client_document_sha256 = cd.checksum_sha256{current}{doc_filter}"
     " UNION ALL"
     " SELECT 'onsite' AS channel, cd.id AS doc_id, ev.signed_at AS signed_at"
     " FROM onsite_signature_evidence ev"
@@ -284,10 +301,11 @@ def client_signed_document(rows: Any, mandate_id: Any, document_id: Any, *,
     found = client_signatures(rows, mandate_id, types, doc_filter=ONE_DOCUMENT_FILTER, doc=str(document_id))
     if not found:
         return None
-    first = found[0]
+    first = found[0]  # A1197c P3-7: die frueheste belegte Unterschrift (Regel oben)
     return {"id": first["document_id"], "document_type": first["document_type"], "title": first["title"],
             "checksum_sha256": first["checksum_sha256"], "client_signed_at": first["signed_at"],
-            "client_signed_day": first["signed_day"], "channel": first["channel"]}
+            "client_signed_day": first["signed_day"], "channel": first["channel"],
+            "client_signed_days": sorted({f["signed_day"] for f in found})}
 
 
 def client_signed_documents(rows: Any, mandate_id: Any, *, types: Any) -> list[dict[str, Any]]:
