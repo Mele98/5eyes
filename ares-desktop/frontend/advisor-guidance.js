@@ -616,8 +616,7 @@
   }
   // Start <= 0: Finanzierungsluecke.
   function depletionPhrase(series, year){
-    var um = String(year).indexOf('/') > 0;
-    return Number((series || [])[0]) > 0 ? 'Vermögen aufgebraucht ' + AresRounding.mcDepletionWhen(year) : 'Finanzierungslücke ' + (um ? 'um ' : 'ab ') + year;
+    return Number((series || [])[0]) > 0 ? 'Vermögen aufgebraucht ' + AresRounding.mcDepletionWhen(year) : 'Finanzierungslücke ' + AresRounding.mcGapWhen(year);
   }
   // Satz unter dem Faecher bei Verzehr (H-318c: Achse ab 0, wie PDF).
   // Massgeblich: schwaechster negativer Verlauf, P90 < 0 vor P50 < 0 vor P10 < 0.

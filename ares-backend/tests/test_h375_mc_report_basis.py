@@ -106,11 +106,17 @@ def test_report_key_metrics_come_from_the_same_live_payload(case):
         setattr(ta, name, 1)
     with bound_valuation_date(VALUATION):
         metrics = ar._build_key_metrics(session, mandate)
+    from core.mc_precision import display_kpi_bps
+
     mc = _payload(session, mandate)["monte_carlo"]
-    assert metrics["exp_vol_bps"] == mc["target_volatility_1y_bps"]
+    # mcq2 (A1212 A3): Vol., Drawdown und VaR auf ihre Stufe >= 2 SE gerundet
+    # (wie Anlagestrategie und App), die Rendite wie bisher.
+    assert metrics["exp_vol_bps"] == display_kpi_bps(mc, "target_volatility_1y_bps")
     assert metrics["exp_return_bps"] == mc["target_annualized_return_p50_bps"]
-    assert metrics["max_drawdown_bps"] == mc["target_max_drawdown_p50_bps"]
-    assert metrics["var_95_bps"] == mc["target_var_95_1y_bps"]
+    assert metrics["max_drawdown_bps"] == display_kpi_bps(mc, "target_max_drawdown_p50_bps")
+    assert metrics["var_95_bps"] == display_kpi_bps(mc, "target_var_95_1y_bps")
+    assert abs(metrics["var_95_bps"] - mc["target_var_95_1y_bps"]) <= mc["display_precision"]["kpi_steps_bps"][
+        "target_var_95_1y_bps"] / 2
     session.rollback()
 
 
@@ -124,9 +130,10 @@ def test_reprint_is_identical_and_display_bound_to_precision(case):
     second = report_fan_from_artifact(json.loads(json.dumps(payload, default=str)))
     assert first == second
     mc = payload["monte_carlo"]
-    assert first["p50"] == display_series(mc, "target_p50_series_rappen")
-    # Gerundet: P50 nach 20 Jahren auf mindestens CHF 1'000 (2 SE), intern ungerundet.
-    assert first["p50"][20] % 100_000 == 0
+    # mcq2 (A1212 A7): der Faecher wird UNGERUNDET gezeichnet (keine Treppen);
+    # gerundet sind nur gedruckte Zahlen (display_series, mindestens CHF 1'000 = 2 SE).
+    assert first["p50"] == [int(v) for v in mc["target_p50_series_rappen"]]
+    assert display_series(mc, "target_p50_series_rappen")[20] % 100_000 == 0
     assert mc["target_p50_series_rappen"][20] % 100_000 != 0
     # Fundament-Fall: Median-Verzehr an der Grenze Ende 2050/Ende 2051 (Achsenjahr
     # = Stand Ende Jahr; 30 Seeds: Achsenlabel 2051 in 20, 2052 in 10 Laeufen).

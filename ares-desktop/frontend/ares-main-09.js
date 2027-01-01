@@ -3693,7 +3693,8 @@ function initCharts(){
               var label=ctx&&ctx.dataset&&ctx.dataset.label?ctx.dataset.label+': ':'';
               // G7 N4: Reihe traegt ihre Waehrung (aresCurrency); sonst Allokations-Reihe.
               var ds=ctx&&ctx.dataset;
-              return label+(ds&&ds.aresCurrency!==undefined?formatRappen(Math.round(Number(ctx&&ctx.raw||0)*100000),ds.aresCurrency):formatRappen(Math.round(Number(ctx&&ctx.raw||0)*100000)));
+              var v=ds&&ds.aresDisplay&&ds.aresDisplay[ctx.dataIndex]!=null?ds.aresDisplay[ctx.dataIndex]:(ctx&&ctx.raw);  // mcq2 A7: Zahl gerundet, Kurve roh
+              return label+(ds&&ds.aresCurrency!==undefined?formatRappen(Math.round(Number(v||0)*100000),ds.aresCurrency):formatRappen(Math.round(Number(v||0)*100000)));
             },
             afterLabel:function(ctx){
               var ds=ctx&&ctx.dataset;

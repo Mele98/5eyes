@@ -21,7 +21,9 @@ Regeln (Policy ``ares-mc-precision/1``)
 2. Aufbrauchjahr (Median unter null): eindeutig nur, wenn das
    Wilson-95-%-Intervall des Anteils aufgebrauchter Pfade in der Spalte ueber
    50 % und in der Vorspalte unter 50 % liegt. Sonst «um JJJJ/JJJJ» (die zwei
-   Jahre, zwischen denen die Simulation nicht sicher unterscheidet).
+   Jahre, zwischen denen die Simulation nicht sicher unterscheidet), bei drei
+   und mehr unsicheren Jahren «zwischen JJJJ und JJJJ» (mcq2, A5). Die Spalte
+   kommt aus der ungerundeten Reihe (A4).
 3. Wahrscheinlichkeiten (Zielerreichung, Verzehr-Risiko): ganze Prozent;
    die Genauigkeit nennt der Text als 95-%-Band «± x Prozentpunkte» aus dem
    Wilson-Intervall bei 50 % (die breiteste Stelle).
@@ -99,6 +101,35 @@ def round_to_step(value_rappen, step_rappen) -> int | None:
     return sign * units * step
 
 
+def round_amount_to_step(value_rappen, step_rappen) -> int | None:
+    """mcq2 (P25): Betrag >= 0 fuer die Anzeige auf die Stufe; 0 bleibt exakt 0,
+    ein positiver Betrag wird nie zu 0 (mindestens eine Stufe)."""
+    if value_rappen is None:
+        return None
+    value = int(value_rappen)
+    if value <= 0:
+        return 0 if value == 0 else round_to_step(value, step_rappen)
+    step = int(step_rappen or 0)
+    return max(step, round_to_step(value, step)) if step > 1 else value
+
+
+def scalar_display_step_bps(standard_error_bps: float) -> int:
+    """mcq2 (A3): Stufe der Reihe 1-2-5 in bp (ab 1 bp) mit Stufe >= 2 SE --
+    fuer VaR, CVaR, Volatilitaet und Drawdown (dieselbe Regel wie die Betraege)."""
+    need = 2.0 * max(0.0, float(standard_error_bps))
+    scale = 1
+    while True:
+        for factor in _LADDER_FACTORS:
+            if factor * scale >= need:
+                return factor * scale
+        scale *= 10
+
+
+def round_bps_to_step(value_bps, step_bps) -> int | None:
+    """Kennzahl in bp auf die Stufe (kaufmaennisch, wie ``round_to_step``)."""
+    return round_to_step(value_bps, step_bps)
+
+
 def wilson_interval(successes: int, n: int, z: float = Z_95) -> tuple[float, float]:
     """Wilson-Score-Intervall eines Anteils (0..1)."""
     if n <= 0:
@@ -144,19 +175,59 @@ def depletion_ambiguous_column(column: int, negative_paths_by_column: Sequence[i
     return None
 
 
+def depletion_uncertain_range(column: int, negative_paths_by_column: Sequence[int], n: int,
+                              quantile: float = 0.5) -> tuple[int, int]:
+    """mcq2 (A1212 A5): alle Spalten, die die Simulation nicht sicher vom
+    Aufbrauchjahr ``column`` unterscheidet -- beide Richtungen, beliebig weit.
+    Links: Spalte ``j`` gehoert dazu, solange das Wilson-Intervall in ``j``
+    ``quantile`` erreicht (das Quantil koennte schon dort unter null sein).
+    Rechts: ``j + 1`` gehoert dazu, solange das Intervall in ``j`` nicht ueber
+    ``quantile`` liegt (das Quantil koennte dort noch nicht unter null sein).
+    Rueckgabe ``(erste, letzte)``; ``erste == letzte`` = Jahr eindeutig."""
+    counts = [int(v) for v in negative_paths_by_column or ()]
+    if n <= 0 or not 0 <= column < len(counts):
+        return column, column
+    first = column
+    while first > 0 and wilson_interval(counts[first - 1], n)[1] >= quantile:
+        first -= 1
+    last = column
+    while last + 1 < len(counts) and wilson_interval(counts[last], n)[0] <= quantile:
+        last += 1
+    return first, last
+
+
 DEPLETION_QUANTILES = (("p50", 0.50), ("p25", 0.25), ("p10", 0.10), ("p90", 0.90))
 
 
 def depletion_columns(quantile_series: dict, negative_paths_by_column: Sequence[int], n: int) -> dict:
-    """Je Quantil die erste Spalte strikt unter null und die nicht sicher
-    unterscheidbare Nachbarspalte: ``{"p50": {"column": c, "alt": a|None}}``."""
+    """Je Quantil die erste Spalte strikt unter null (mcq2, A1212 A4: auf der
+    UNGERUNDETEN Reihe), die naechste nicht sicher unterscheidbare
+    Nachbarspalte ``alt`` und der ganze unsichere Bereich ``first``..``last``:
+    ``{"p50": {"column": c, "alt": a|None, "first": f, "last": l}}``."""
     out: dict = {}
     for key, q in DEPLETION_QUANTILES:
         series = quantile_series.get(key) or []
         column = next((c for c, v in enumerate(series) if v is not None and v < 0), None)
         if column is not None:
-            out[key] = {"column": column, "alt": depletion_ambiguous_column(column, negative_paths_by_column, n, q)}
+            first, last = depletion_uncertain_range(column, negative_paths_by_column, n, q)
+            out[key] = {"column": column, "alt": depletion_ambiguous_column(column, negative_paths_by_column, n, q),
+                        "first": first, "last": last}
     return out
+
+
+def depletion_year_range(entry) -> tuple[int, int] | None:
+    """(erste, letzte) Spalte eines Eintrags aus ``depletion_columns``; Altlauf
+    ohne Bereich: Spalte und Nachbarspalte."""
+    if not isinstance(entry, dict) or not isinstance(entry.get("column"), int):
+        return None
+    column = int(entry["column"])
+    first, last = entry.get("first"), entry.get("last")
+    if isinstance(first, int) and isinstance(last, int) and first <= column <= last:
+        return first, last
+    alt = entry.get("alt")
+    if isinstance(alt, int) and not isinstance(alt, bool) and alt != column:
+        return min(column, alt), max(column, alt)
+    return column, column
 
 
 def display_step(precision, scope: str, quantile_key: str, column: int) -> int:
@@ -164,6 +235,22 @@ def display_step(precision, scope: str, quantile_key: str, column: int) -> int:
         return 0
     steps = (precision.get(f"{scope}_fan_steps_rappen") or {}).get(quantile_key) or []
     return int(steps[column]) if 0 <= column < len(steps) else 0
+
+
+KPI_KEYS = tuple(f"{scope}_{name}" for scope in ("target", "current")
+                 for name in ("var_95_1y_bps", "cvar_95_1y_bps", "volatility_1y_bps", "max_drawdown_p50_bps"))
+
+
+def display_kpi_bps(monte_carlo, key: str) -> int | None:
+    """mcq2 (A3): skalare MC-Kennzahl (VaR, CVaR, Volatilitaet, Drawdown) fuer
+    die Anzeige auf ihre Stufe >= 2 SE; ohne Praezisionsblock unveraendert.
+    Eine Funktion fuer Bericht und Anlagestrategie (App: mcDisplayView)."""
+    mc = monte_carlo if isinstance(monte_carlo, dict) else {}
+    value = mc.get(key)
+    if value is None or isinstance(value, bool):
+        return None
+    steps = (mc.get("display_precision") or {}).get("kpi_steps_bps") or {}
+    return round_to_step(int(value), int(steps.get(key) or 0))
 
 
 def _series_key(key: str) -> tuple[str, str] | None:

@@ -18,6 +18,11 @@ Operation der Schleife:
 
 * Ganzzahlen bleiben ``int64`` (Rappen, Betraege weit unter 2**53, Produkte
   der Rundungsregel unter 2**63; sonst Rueckfall auf Python-Ganzzahlen);
+  belegt bitgleich bis CHF 500 Mrd. Startvermoegen. Ausserhalb dieses
+  Bereichs (Eingaben ab ``MC_KERNEL_MAX_INPUT_RAPPEN`` = CHF 1 Bio. oder ein
+  Zwischenwert, der nicht endlich ist oder 2**53 erreicht, z. B. bei
+  Extremziehungen) rechnet der Kern NICHT wie Python: er sperrt dann mit
+  ``MonteCarloRangeError`` statt still abzuweichen (A1212 A10);
 * ``int(round(x))`` ist ``np.rint`` (beide runden halbe Rappen auf gerade);
 * ``a / b`` zweier Ganzzahlen ist die korrekt gerundete Division ihrer
   exakten Gleitkommawerte, wie in Python;
@@ -58,6 +63,16 @@ MC_KERNEL_MODEL_VERSION = "allocation-mc-vector-kernel-v1"
 _WITHDRAWAL_ORDER = ("liquidity", "bonds", "equities", "alternatives", "real_estate")
 
 _INT64_SAFE = 2 ** 62
+# A1212 A10: Grenzen des belegten Bereichs (Kern = Schleife bitgleich).
+MC_KERNEL_MAX_INPUT_RAPPEN = 10 ** 14  # CHF 1 Bio.; belegt bis CHF 500 Mrd., Abweichung ab CHF 5 Bio.
+_FLOAT_EXACT_LIMIT = float(2 ** 53)
+
+
+class MonteCarloRangeError(ValueError):
+    """Typisierte Sperre: Eingabe oder Zwischenwert ausserhalb des Bereichs,
+    in dem der Kern bitgleich zur Python-Rechnung ist (A1212 A10)."""
+
+    reason_code = "MC_KERNEL_RANGE"
 
 
 def draw_standard_normals(seed: int, simulations: int, years: int, n_assets: int) -> np.ndarray:
@@ -81,7 +96,24 @@ def _exp(values: np.ndarray) -> np.ndarray:
 
 
 def _rint(values: np.ndarray) -> np.ndarray:
+    # A1212 A10: nie still ueberlaufen (astype(int64) einer Zahl >= 2**63 oder
+    # inf ist undefiniert); ab 2**53 ist die Gleitkommazahl keine exakte
+    # Rappenzahl mehr -> Sperre statt Abweichung von der Python-Rechnung.
+    if values.size and not (np.isfinite(values).all() and float(np.abs(values).max()) < _FLOAT_EXACT_LIMIT):
+        raise MonteCarloRangeError("Zwischenwert der Simulation ausserhalb des exakt rechenbaren Bereichs")
     return np.rint(values).astype(np.int64)
+
+
+def _check_input_range(*groups) -> None:
+    """A1212 A10: Startbestaende, Cashflows, Reserve und Fundament unter
+    ``MC_KERNEL_MAX_INPUT_RAPPEN`` (Betrag je Wert und Summe der Startwerte)."""
+    for group in groups:
+        if group is None:
+            continue
+        values = list(group.values()) if isinstance(group, dict) else list(group)
+        flat = [abs(int(v or 0)) for v in values]
+        if flat and (max(flat) >= MC_KERNEL_MAX_INPUT_RAPPEN or (isinstance(group, dict) and sum(flat) >= MC_KERNEL_MAX_INPUT_RAPPEN)):
+            raise MonteCarloRangeError("Eingabe der Simulation ausserhalb des belegten Bereichs (ab CHF 1 Bio.)")
 
 
 class PathColumns:
@@ -440,6 +472,9 @@ def simulate_allocation_paths(
 ) -> KernelResult:
     """Alle Pfade auf einmal, Jahr fuer Jahr; Reihenfolge der Schritte wie
     in der bisherigen Schleife (siehe Modul-Docstring)."""
+    _check_input_range(current_start, target_start, total_current_start, total_target_start, cashflows,
+                       reserve_balance, [total_current_deficit_start], foundation_property_series,
+                       foundation_pledged_asset_series, foundation_liability_series, *goal_scope_outflows)
     n = int(draws.shape[0])
     k = len(bucket_fields)
     columns = {key: j for j, key in enumerate(bucket_fields)}

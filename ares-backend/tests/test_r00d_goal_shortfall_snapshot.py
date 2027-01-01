@@ -85,7 +85,10 @@ def test_snapshot_freezes_value_currency_as_of_basis_status_and_label():
                               "shortfall_p25_rappen": 5_000_00,
                               # H-310c: Quelle, Bindung und Bezugsgroesse
                               "source": "simulation", "success_probability_ppm": None,
-                              "reference_kind": "goal_amount_nominal", "reference_rappen": None}]
+                              "reference_kind": "goal_amount_nominal", "reference_rappen": None,
+                              # mcq2 (P25): neues Feld; ohne Anzeigewert der Zeile None
+                              # (die Zelle zeigt dann den Rohwert)
+                              "shortfall_p25_display_rappen": None}]
 
 
 def test_snapshot_carries_the_simulation_cost_basis_identifier():
@@ -655,7 +658,10 @@ def test_status_probability_and_shortfall_agree_in_a_real_generate_run(session_f
         if g["status"] in ("knapp", "nicht_erreichbar"):
             assert entry["shortfall_p25_rappen"] > 0, g["label"]
             amounts = _amounts_in(_row_text(text, g["label"], [x["label"] for x in goals]))
-            assert any(abs(a - entry["shortfall_p25_rappen"] / 100) <= 1 for a in amounts), (g["label"], amounts)
+            # mcq2 (P25): gedruckt wird der auf die Genauigkeit (>= 2 SE) gerundete Betrag.
+            shown = entry["shortfall_p25_display_rappen"]
+            assert shown > 0 and abs(shown - entry["shortfall_p25_rappen"]) <= max(shown // 10, 100)
+            assert any(abs(a - shown / 100) <= 1 for a in amounts), (g["label"], amounts)
     assert text.count(TIGHT_TITLE) == 1
 
 

@@ -2565,23 +2565,99 @@ def _swiss_int(value: int) -> str:
 
 # Faecher: Pfadzahl, Rundung und Rechennachweis (Bericht unter dem Faecher).
 MC_FAN_PRECISION_TEXT = (
-    "Gerechnet mit {paths} simulierten Verläufen. Beträge sind auf die Genauigkeit der Simulation "
-    "gerundet (mindestens zwei Standardfehler), Wahrscheinlichkeiten auf etwa {band} Prozentpunkte "
-    "genau (95-%-Band). Rechennachweis {digest}."
+    "Fächer und Verzehr: gerechnet mit {paths} simulierten Verläufen. Beträge sind auf die Genauigkeit "
+    "der Simulation gerundet (etwa zwei Standardfehler), Wahrscheinlichkeiten auf etwa {band} "
+    "Prozentpunkte genau (95-%-Band)."
 )
-# Nachdruck nach einem Versionswechsel des Rechenkerns: neue Berechnung, neue Version.
+# mcq2 (A1, CIO-Entscheid 01.01.2027): eine Quelle je Kundengroesse. Die
+# Zielkennzahlen der gewaehlten Strategie sind die Nachbewertung mit dem
+# praezisen Simulationskern (dieselben Verlaeufe wie der Faecher); der Satz
+# nennt Quelle und Pfadzahl. Ohne Nachbewertung (Altbestand) die Optimierung.
+MC_GOAL_PRECISION_REEVALUATED_TEXT = (
+    "Zielwahrscheinlichkeiten, Zielstatus und Fehlbetrag: Nachbewertung der gewählten Strategie mit "
+    "denselben {paths} simulierten Verläufen, Wahrscheinlichkeiten auf etwa {band} Prozentpunkte genau "
+    "(95-%-Band)."
+)
+MC_GOAL_PRECISION_OPTIMIZER_TEXT = (
+    "Zielwahrscheinlichkeiten, Zielstatus und Fehlbetrag: {paths} Szenarien der Optimierung, "
+    "Wahrscheinlichkeiten auf etwa {band} Prozentpunkte genau (95-%-Band)."
+)
+MC_GOAL_PRECISION_SIMULATION_TEXT = (
+    "Zielwahrscheinlichkeiten und Fehlbetrag: {paths} simulierte Verläufe, Wahrscheinlichkeiten auf "
+    "etwa {band} Prozentpunkte genau (95-%-Band)."
+)
+# mcq2 (A1 Pkt. 3): knapper Entscheid -- die Optimierung (eigene, kleinere
+# Stichprobe) kam zu einer anderen Einstufung als die Nachbewertung.
+GOAL_REEVALUATION_STATUS_NOTE = (
+    "Knapper Entscheid: Die Optimierung stufte dieses Ziel als «{optimizer}» ein, die Nachbewertung "
+    "mit {paths} simulierten Verläufen als «{shown}». Ausgewiesen ist die Nachbewertung."
+)
+# mcq2 (A2/A8): Nachdruck nach einem Versionswechsel des Rechenkerns, ohne
+# interne Kennung; die Version steht als Rechenstand aus dieser Tabelle.
 MC_RECALCULATED_TEXT = (
-    "Neu berechnet mit dem aktuellen Rechenkern ({version}): die gespeicherte Berechnung dieser "
-    "Strategie lief mit einer früheren Version, die Zahlen können von früheren Ausdrucken abweichen."
+    "Neu berechnet (Rechenstand {version}): die gespeicherte Berechnung dieser Strategie lief mit "
+    "einem früheren Rechenstand, die Zahlen können von früheren Ausdrucken abweichen."
+)
+MC_KERNEL_VERSION_LABELS = {"allocation-mc-vector-kernel-v1": "v1"}
+MC_KERNEL_VERSION_UNKNOWN_LABEL = "aktuell"
+# mcq2 (A10): Sperre statt stiller Abweichung ausserhalb des belegten Bereichs.
+MC_RANGE_BLOCKED_TEXT = (
+    "Die Prognose wird nicht ausgewiesen: die Beträge liegen ausserhalb des Bereichs, in dem die "
+    "Simulation exakt rechnet (ab CHF 1 Bio.)."
 )
 
 
-def mc_fan_precision_text(paths: int, band: str, digest: str) -> str:
-    return MC_FAN_PRECISION_TEXT.format(paths=_swiss_int(paths), band=band, digest=digest)
+def mc_fan_precision_text(paths: int, band: str) -> str:
+    return MC_FAN_PRECISION_TEXT.format(paths=_swiss_int(paths), band=band)
+
+
+def mc_goal_precision_text(source: str, paths: int, band: str) -> str:
+    template = {"reevaluation": MC_GOAL_PRECISION_REEVALUATED_TEXT,
+                "simulation": MC_GOAL_PRECISION_SIMULATION_TEXT}.get(source, MC_GOAL_PRECISION_OPTIMIZER_TEXT)
+    return template.format(paths=_swiss_int(paths), band=band)
+
+
+def goal_reevaluation_status_note(optimizer_label: str, shown_label: str, paths: int) -> str:
+    return GOAL_REEVALUATION_STATUS_NOTE.format(optimizer=optimizer_label, shown=shown_label, paths=_swiss_int(paths))
+
+
+def mc_kernel_version_label(version: str) -> str:
+    return MC_KERNEL_VERSION_LABELS.get(str(version or ""), MC_KERNEL_VERSION_UNKNOWN_LABEL)
 
 
 def mc_recalculated_text(version: str) -> str:
-    return MC_RECALCULATED_TEXT.format(version=version)
+    return MC_RECALCULATED_TEXT.format(version=mc_kernel_version_label(version))
+
+
+# Schluessel der Reporting-Basis, deren Abweichung eine Neuberechnung bedeutet.
+MC_RECALC_REPLAY_KEYS = frozenset({"seed", "seed_scheme", "draw_scheme", "mc_model_version",
+                                   "mc_calculation_digest", "n_paths"})
+
+
+def mc_report_notes(payload) -> dict:
+    """H-375 F4 / mcq2 (A1, A2, A8): Genauigkeit je Quelle und, nach einem
+    Versionswechsel (gespeicherte Basis ``stale`` in einem MC-Schluessel), der
+    Hinweis «Neu berechnet (Rechenstand vX)». Eine Funktion fuer Bericht,
+    Anlagestrategie und Reporting (services.monte_carlo_paths.report_precision_notes).
+    Der Rechennachweis (Digest) und die Kernkennung stehen nur in der
+    Reporting-Basis, nie im Kundentext."""
+    payload = payload if isinstance(payload, dict) else {}
+    monte_carlo = payload.get("monte_carlo") or {}
+    precision = monte_carlo.get("display_precision") or {}
+    note = (
+        mc_fan_precision_text(int(monte_carlo.get("simulations") or 0), str(precision.get("probability_band_pp")))
+        if precision else None
+    )
+    goal_notes: list[str] = []
+    for row in payload.get("goal_analysis") or []:
+        text = row.get("success_precision_note") if isinstance(row, dict) else None
+        if text and text not in goal_notes and text != note:
+            goal_notes.append(str(text))
+    replay = payload.get("reporting_model_basis_replay") or {}
+    stale = replay.get("status") == "stale" and bool(MC_RECALC_REPLAY_KEYS & set(replay.get("divergent_keys") or ()))
+    version = str(monte_carlo.get("mc_model_version") or "")
+    return {"precision_note": note, "goal_precision_note": " ".join(goal_notes) or None,
+            "version_note": mc_recalculated_text(version) if stale and version else None}
 
 
 def longevity_paths_text(depleted: int, paths: int) -> str:

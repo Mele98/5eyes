@@ -629,6 +629,7 @@ def _build_anlagestrategie_flowables_template_order(
         flowables.append(Spacer(1, 6 * mm))
         flowables.append(make_sollist_section_title())
         flowables.extend(sollist_kennzahlen)
+    flowables.extend(_mc_note_flowables(getattr(data, "mc_notes", None), styles))  # mcq2 (A2)
     flowables.extend(_longevity_section(getattr(data, "longevity", None), styles,  # W4-4
                                         horizon_sentence=getattr(data, "horizon_sentence", None)))
 
@@ -711,7 +712,29 @@ def _make_strategy_reasoning_section(data: AnlagestrategieData, styles) -> list:
         make_plan_solvency_line(achievability),
         Spacer(1, 2 * mm),
         make_goal_achievability_table(achievability),
+        *_reevaluation_note_flowables(achievability, styles),  # mcq2 (A1 Pkt. 3)
     ]
+
+
+def _mc_note_flowables(notes, styles) -> list:
+    """mcq2 (A1212 A2): Neuberechnung und Genauigkeit je Quelle, gegliedert (9 pt)."""
+    notes = notes if isinstance(notes, dict) else {}
+    texts = [notes.get(key) for key in ("version_note", "precision_note", "goal_precision_note") if notes.get(key)]
+    if not texts:
+        return []
+    style = styles["body"]  # Hinweise >= 9 pt
+    return [Spacer(1, 3 * mm)] + [Paragraph(_esc(str(text)), style) for text in texts]
+
+
+def _reevaluation_note_flowables(achievability, styles) -> list:
+    """mcq2 (A1 Pkt. 3): knapper Entscheid je Ziel (Text aus core.customer_terms)."""
+    rows = [row for row in achievability or [] if isinstance(row, dict) and row.get("status_reevaluation_note")]
+    if not rows:
+        return []
+    style = styles["body"]  # Hinweise >= 9 pt
+    return [Spacer(1, 2 * mm)] + [
+        Paragraph(f"<b>{_esc(str(row.get('label') or 'Ziel'))}:</b> {_esc(str(row['status_reevaluation_note']))}", style)
+        for row in rows]
 
 
 def _make_preferences_section(preferences, styles, products=None) -> list:

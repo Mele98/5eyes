@@ -163,12 +163,16 @@ def _fmt_pct(bps: int | None, *, neg: bool = False) -> str:
 
 
 def _fmt_mc_pct(bps: int | None, *, neg: bool = False) -> str:
-    """Wie ``_fmt_pct``, aber 0 bps wird als 0.00% gezeigt (N-858-12)."""
+    """Simulierte Kennzahl (Drawdown, VaR): 0 bps wird als 0.0% gezeigt
+    (N-858-12); mcq2 (A1212 A3): eine Nachkommastelle -- der Wert ist schon auf
+    die Genauigkeit der Simulation gerundet (>= 2 SE, mindestens 0.1 %)."""
     if bps is None:
         return "—"
     if bps == 0:
-        return "0.00%"
-    return _fmt_pct(bps, neg=neg)
+        return "0.0%"
+    if neg and bps > 0:
+        return "−" + format_bps_as_pct(bps, decimals=1)
+    return format_bps_as_pct(bps, decimals=1)
 
 
 def _section_title(text: str):

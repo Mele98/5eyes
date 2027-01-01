@@ -120,9 +120,11 @@ from core.mc_precision import (  # mcq (H-375 F1): Anzeige an die Praezision (re
     MC_PRECISION_POLICY,
     depletion_columns,
     display_step_rappen,
+    Z_95,
     probability_band_text,
+    quantile_order_bounds,
     quantile_standard_error,
-    round_to_step,
+    scalar_display_step_bps,
 )
 # mcq (H-375 F1): der Pfadkern traegt Ziehung, Pfade und die Drawdown-Bruecke
 # auf den Pfadmatrizen (services.drawdown_refinement, ueber den Kern).
@@ -1419,7 +1421,46 @@ def _quantile_standard_errors(columns, n_paths: int) -> dict:
     return {key: [quantile_standard_error(row, q) for row in rows] for key, q in _DISPLAY_QUANTILES}
 
 
-def _display_precision(simulations: int, fans: dict) -> dict:
+_KPI_MIN_STEP_BPS = 10  # hoechstens eine Nachkommastelle in Prozent
+
+
+def _batch_statistic_se(values, statistic, n_paths: int) -> float | None:
+    """Batch-Means-SE einer Kennzahl ueber ganze antithetische Paare (wie die
+    Faecherquantile); unter 2'000 Pfaden None (verteilungsfrei nicht definiert)."""
+    arr = np.asarray(values, dtype=np.float64)
+    if arr.size != n_paths or n_paths // _SE_BATCHES < _MIN_BATCH_PATHS:
+        return None
+    half = (n_paths + 1) // 2
+    batch_of = (np.arange(n_paths) % half) % _SE_BATCHES
+    stats = np.asarray([statistic(arr[batch_of == b]) for b in range(_SE_BATCHES)], dtype=np.float64)
+    return float(stats.std(ddof=1) / math.sqrt(_SE_BATCHES))
+
+
+def _lower_tail_mean(values: np.ndarray) -> float:
+    ordered = np.sort(values)
+    k = max(1, int(math.ceil(0.05 * ordered.size)))
+    return float(ordered[:k].mean())
+
+
+def _kpi_display_steps(n_paths: int, samples: dict) -> dict:
+    """mcq2 (A1212 A3): Rundungsstufe je skalarer MC-Kennzahl (bp, Reihe 1-2-5,
+    >= 2 SE, mindestens 10 bp). Ohne SE (kleine Pfadzahl) ganze Prozent."""
+    statistics = {
+        "var_95_1y_bps": (lambda v: float(np.quantile(v, 0.05))),
+        "cvar_95_1y_bps": _lower_tail_mean,
+        "volatility_1y_bps": (lambda v: float(np.std(v))),
+        "max_drawdown_p50_bps": (lambda v: float(np.quantile(v, 0.50))),
+    }
+    steps = {}
+    for scope, (returns, drawdowns) in samples.items():
+        for name, statistic in statistics.items():
+            values = drawdowns if name.startswith("max_drawdown") else returns
+            se = _batch_statistic_se(values, statistic, n_paths) if values else None
+            steps[f"{scope}_{name}"] = 100 if se is None else max(_KPI_MIN_STEP_BPS, scalar_display_step_bps(se))
+    return steps
+
+
+def _display_precision(simulations: int, fans: dict, kpi_samples: dict | None = None) -> dict:
     """H-375 F1: Rundungsstufe je Quantil und Spalte (>= 2 SE) und Anzahl
     Pfade unter null je Spalte (Aufbrauchjahr, Wilson) -- die Anzeige rundet
     nur mit diesen Werten (core/mc_precision.py)."""
@@ -1434,11 +1475,13 @@ def _display_precision(simulations: int, fans: dict) -> dict:
         block[f"{name}_fan_steps_rappen"] = steps
         negatives = [int(np.searchsorted(row, 0.0, side="left")) for row in rows]
         block[f"{name}_negative_paths_by_column"] = negatives
-        # Anzeige = gerundete Reihe: jeder Kanal erkennt das Aufbrauchjahr auf
-        # derselben gerundeten Reihe (core.mc_precision.display_series).
-        quantiles = {key: [round_to_step(_percentile_sorted(row, q), steps[key][c]) for c, row in enumerate(rows)]
-                     for key, q in _DISPLAY_QUANTILES}
+        # mcq2 (A1212 A4): Aufbrauchjahr aus der UNGERUNDETEN Reihe (Wilson auf
+        # denselben Rohpfaden); gerundet wird erst die Anzeige. Die Kanaele lesen
+        # Spalte und unsicheren Bereich aus diesem Eintrag.
+        quantiles = {key: [_percentile_sorted(row, q) for row in rows] for key, q in _DISPLAY_QUANTILES}
         block[f"{name}_depletion_columns"] = depletion_columns(quantiles, negatives, n)
+    if kpi_samples:
+        block["kpi_steps_bps"] = _kpi_display_steps(n, kpi_samples)
     return block
 
 
@@ -2026,7 +2069,10 @@ def _goal_scope_success(
         samples = int(matrix.shape[1])
         if samples <= 0:
             return None
-        reached = int(np.all(matrix[list(due)] >= 0, axis=0).sum())
+        # mcq2 (A1): EINE Zielmessung -- die Erfolgsmaske je Pfad ist die Quelle
+        # von Erfolgs-Wkt., Plan-Solvenz und Nachbewertung (#1207 aendert nur sie).
+        mask = np.all(matrix[list(due)] >= 0, axis=0)
+        reached = int(mask.sum())
         paid = paid_on_time(plan_entry, matrix)
         ordered = np.sort(paid.astype(np.float64))
         return {
@@ -2034,6 +2080,8 @@ def _goal_scope_success(
             "own_total_rappen": int(plan_entry["own_total_rappen"]),
             "paid_on_time_p25": _percentile_sorted(ordered, 0.25),
             "paid_on_time_p50": _percentile_sorted(ordered, 0.50),
+            "paid_on_time_p25_se": quantile_standard_error(ordered, 0.25),
+            "success_mask": mask,
         }
     if balance and any(balance):
         columns = [[value - int(balance[c]) for value in column] for c, column in enumerate(columns)]
@@ -2042,13 +2090,16 @@ def _goal_scope_success(
     if samples <= 0:
         return None
     own_total = int(plan_entry["own_total_rappen"])
-    reached = sum(1 for k in range(samples) if all(columns[c][k] >= 0 for c in due))
+    mask = np.asarray([all(columns[c][k] >= 0 for c in due) for k in range(samples)], dtype=bool)
+    reached = int(mask.sum())
     paid = [_paid_on_time_rappen(plan_entry, columns, k) for k in range(samples)]
     return {
         "success_rate_pct": int(round(reached / samples * 100)),
         "own_total_rappen": own_total,
         "paid_on_time_p25": _percentile(paid, 0.25),
         "paid_on_time_p50": _percentile(paid, 0.50),
+        "paid_on_time_p25_se": quantile_standard_error(np.sort(np.asarray(paid, dtype=np.float64)), 0.25),
+        "success_mask": mask,
     }
 
 
@@ -2205,6 +2256,7 @@ def _monte_carlo_goal_summary(
     horizon_years: int,
     policy: OptimizerPolicy,
     goal_scope: dict | None = None,
+    mask_sink: dict | None = None,
 ) -> dict:
     helpers = _goal_metric_helpers()
     _annualize_goal_amount = helpers._annualize_goal_amount
@@ -2524,11 +2576,25 @@ def _monte_carlo_goal_summary(
     basis_note = expense_goal_advisory_basis_note(goal)
     if basis_note:
         evaluation_note = " ".join(part for part in (evaluation_note, basis_note) if part)
+    success_mask, shortfall_se = _summary_success_mask_and_shortfall_se(
+        goal_type=goal_type, pension_state_funded=pension_state_funded_goal, success_rate_pct=success_rate_pct,
+        scope_result=scope_result,
+        target=target, scaled_values=scaled_values, returns_bps=annualized_return_samples_bps,
+        years=index, advisory_wealth_rappen=advisory_wealth_rappen)
+    if mask_sink is not None:  # mcq2: Maske fuer die Plan-Solvenz (nicht in der Payload)
+        mask_sink[str(goal.id)] = success_mask
     return {
         "goal_id": goal.id,
         "label": goal.label,
         "years": index,
         "success_rate_pct": success_rate_pct,
+        # mcq2 (A1): Zaehler und Nenner der Erfolgs-Wkt. (Wilson, Nachbewertung,
+        # services.goal_success_status.reevaluate_achievability); die Maske selbst bleibt ausserhalb der Payload.
+        "success_paths": int(success_mask.sum()),
+        "sample_paths": int(success_mask.size),
+        # mcq2 (P25): Rundungsstufe des Fehlbetrags >= 2 SE (Ordnungsstatistik).
+        "shortfall_p25_display_step_rappen": (
+            display_step_rappen(shortfall_se) if shortfall_se is not None and pessimistic_shortfall_rappen > 0 else None),
         "funded_ratio_p50": funded_ratio_p50,
         "median_achievement_pct": median_achievement_pct,
         "pessimistic_shortfall_rappen": pessimistic_shortfall_rappen,
@@ -2543,6 +2609,82 @@ def _monte_carlo_goal_summary(
         "evaluation_status": GOAL_EVALUATED,
         "not_evaluated_reason": None,
     }
+
+
+def _plan_solvency_from_masks(goals, summaries, masks_by_goal: dict, plan_entries: dict | None = None,
+                              scope_paths=None, scope_reserve_balance=None, plan_index: int | None = None,
+                              total_scope_paths=None) -> dict | None:
+    """mcq2 (A1): Plan-Solvenz = Anteil der Pfade, in denen ALLE bewerteten Ziele
+    (ohne Maximierung) gemeinsam finanziert sind -- wie die Plan-Zeile des
+    Optimierers: Ausgabenziele mit DERSELBEN Zielmessung (``_goal_scope_success``,
+    #1207 aendert nur sie) auf dem Plan-Pfad mit den Abfluessen aller Ziele,
+    Vermoegensziele auf dem Plan-Pfad inkl. Reservekonto, Renditeziele mit ihrer
+    Erfolgsmaske. Dieselben Pfade wie der Faecher."""
+    plan_columns = scope_paths[plan_index] if scope_paths is not None and plan_index is not None else None
+    if not isinstance(plan_columns, PathColumns):
+        plan_columns = None
+    helpers = _goal_metric_helpers()
+    used, ids = [], []
+    for goal, summary in zip(goals, summaries):
+        mask = masks_by_goal.get(str(goal.id))
+        goal_type = helpers._norm_text(goal.goal_type)
+        if mask is None or summary.get("evaluation_status") != GOAL_EVALUATED or goal_type == "Maximierung":
+            continue
+        entry = (plan_entries or {}).get(str(goal.id))
+        if plan_columns is not None and entry and entry.get("due_columns"):
+            # Ausgabenziel: eigene Faelligkeiten auf dem Plan-Scope (ohne Reservekonto).
+            scoped = _goal_scope_success({**entry, "scope": plan_index}, scope_paths, scope_reserve_balance)
+            if scoped is None:
+                return None
+            mask = scoped["success_mask"]
+        elif (plan_columns is not None and goal_type in _WEALTH_GOAL_TYPES
+              and isinstance(summary.get("shortfall_reference_rappen"), int) and summary["shortfall_reference_rappen"] > 0
+              and 0 <= int(summary.get("years") or 0) < plan_columns.matrix.shape[0]):
+            # Vermoegensziel auf dem Plan-Pfad inkl. Reservekonto (Optimizer:
+            # ``plan_paths``), Gesamtvermoegen wie in der Zielzeile gewichtet.
+            column = int(summary["years"])
+            values = plan_columns.matrix[column].astype(np.float64)
+            if helpers._goal_uses_total_scope(goal):
+                total = total_scope_paths[plan_index] if total_scope_paths else None
+                if not isinstance(total, PathColumns):
+                    return None
+                factor = helpers._goal_probability_factor(goal)
+                values = np.rint(values + factor * (total.matrix[column] - values))
+            mask = values >= int(summary["shortfall_reference_rappen"])
+        used.append(np.asarray(mask, dtype=bool))
+        ids.append(str(goal.id))
+    if not used:
+        return None
+    joint = np.logical_and.reduce(used)
+    return {"success_paths": int(joint.sum()), "sample_paths": int(joint.size), "goal_ids": sorted(ids)}
+
+
+def _summary_success_mask_and_shortfall_se(*, goal_type, pension_state_funded, success_rate_pct, scope_result, target,
+                                           scaled_values, returns_bps, years, advisory_wealth_rappen):
+    """mcq2 (A1): Erfolgsmaske je Pfad (dieselbe Zaehlung wie ``success_rate_pct``
+    jedes Zweigs) und SE des P25, aus dem der Fehlbetrag stammt (Rappen; None =
+    kein Simulationsfehler, z. B. staatlich gedeckt oder Maximierung)."""
+    n = len(scaled_values)
+    if goal_type == "Renditeziel":
+        returns = np.asarray(returns_bps, dtype=np.int64)
+        mask = returns >= int(target)
+        if int(target) <= 0 or not returns.size:
+            return mask, None
+        ordered = np.sort(returns.astype(np.float64))
+        low, high = quantile_order_bounds(int(ordered.size), 0.25)
+        base = max(0, int(advisory_wealth_rappen))
+        value = [base * max(0.0, 1.0 + float(ordered[i]) / 10000.0) ** years for i in (low, high)]
+        return mask, (value[1] - value[0]) / (2.0 * Z_95)
+    if pension_state_funded:  # deterministisch gedeckt oder nicht (kein Simulationsfehler)
+        return np.full(n, int(success_rate_pct) >= 100, dtype=bool), None
+    if goal_type in ("Einmalige_Ausgabe", "Wiederkehrende_Ausgabe", "Pensionsausgabe") and scope_result is not None:
+        return np.asarray(scope_result["success_mask"], dtype=bool), float(scope_result["paid_on_time_p25_se"])
+    if goal_type in ("Einmalige_Ausgabe", "Wiederkehrende_Ausgabe", "Pensionsausgabe") or goal_type in _WEALTH_GOAL_TYPES:
+        values = np.asarray(scaled_values, dtype=np.float64)
+        if int(target) <= 0:
+            return np.ones(n, dtype=bool), None
+        return values >= int(target), quantile_standard_error(np.sort(values), 0.25)
+    return np.ones(n, dtype=bool), None
 
 
 def _first_depletion_offset(path: list[int], has_start: bool) -> int | None:
@@ -3074,6 +3216,7 @@ def _run_allocation_monte_carlo(
     target_max_drawdowns = target_drawdown_refinement.refined_bps
     current_max_drawdowns = current_drawdown_refinement.refined_bps
 
+    target_success_masks: dict = {}
     goal_summaries = [
         _monte_carlo_goal_summary(
             goal,
@@ -3091,6 +3234,7 @@ def _run_allocation_monte_carlo(
             goal_scope={"plan": goal_scope_plan, "paths": target_scope_by_year,
                         "total_paths": total_target_scope_by_year,
                         "reserve_balance": scope_reserve_balance},  # A-10
+            mask_sink=target_success_masks,
         )
         for goal in goals
     ]
@@ -3113,6 +3257,11 @@ def _run_allocation_monte_carlo(
         )
         for goal in goals
     ]
+
+    _plan_index = _plan_scope_index(goal_scope_outflows)
+    target_plan_solvency = _plan_solvency_from_masks(
+        goals, goal_summaries, target_success_masks, goal_scope_plan, target_scope_by_year,
+        scope_reserve_balance, _plan_index, total_target_scope_by_year)
 
     # A-3 (H-283-Antwort, Releaseblocker): Faecher und Verzehr aus demselben
     # Plan-Scope wie die Zielerreichung -- dem Scope des niedrigsten Rangs, der
@@ -3180,6 +3329,8 @@ def _run_allocation_monte_carlo(
                 **({"total_target": total_target_fan_by_year, "total_current": total_current_fan_by_year}
                    if has_total_paths else {}),
             },
+            kpi_samples={"target": (target_year_one_returns, target_max_drawdowns),
+                         "current": (current_year_one_returns, current_max_drawdowns)},
         ),
         # H-321 P1-1/P2-3: Achse als Jahresende und regelmaessige Marken -- dieselbe
         # Quelle wie PDF und Reporting (core.depletion_display), App liest sie.
@@ -3272,6 +3423,8 @@ def _run_allocation_monte_carlo(
         "current_depletion_median_year": current_depletion_median_year,
         "goal_summaries": goal_summaries,
         "current_goal_summaries": current_goal_summaries,
+        # mcq2 (A1): Plan-Solvenz derselben Pfade (alle bewerteten Ziele im selben Pfad erreicht).
+        "target_plan_solvency": target_plan_solvency,
         "reserve_accounting_basis": RESERVE_ACCOUNTING_BASIS,
         "external_reserve_balance_series_rappen": reserve_balance,
         # A-4: Steuerbasis der Zahlen oben (nur mit Steuervertrag -- ohne

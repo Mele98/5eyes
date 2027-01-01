@@ -1613,7 +1613,7 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
                 _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
             ))
         # H-318c P1-3: Zeitpunkt «aufgebraucht»; H-375: Genauigkeit, Neuberechnung.
-        for note_key in ("depletion_note", "version_note", "precision_note"):
+        for note_key in ("depletion_note", "version_note", "precision_note", "goal_precision_note"):  # mcq2 (A1)
             if mc.get(note_key):
                 out.append(Paragraph(
                     _escape(str(mc[note_key])),

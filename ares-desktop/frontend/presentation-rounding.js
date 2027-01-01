@@ -417,6 +417,9 @@
     var out = {};
     Object.keys(mc).forEach(function (key) {
       var m = MC_SERIES.exec(key), v = mc[key];
+      // mcq2 (A1212 A3): VaR, CVaR, Volatilitaet, Drawdown >= 2 SE (Python display_kpi_bps).
+      var kpiStep = prec.kpi_steps_bps && prec.kpi_steps_bps[key];
+      if (kpiStep && typeof v === 'number') { out[key] = roundToStepMinor(v, kpiStep); return; }
       if (!m || !Array.isArray(v)) { out[key] = v; return; }
       var steps = (prec[m[1] + '_fan_steps_rappen'] || {})['p' + m[2]] || [];
       var rounded = v.map(function (x, c) { return roundToStepMinor(x, steps[c] || 0); });
@@ -436,6 +439,16 @@
   // sicher vom Nachbarjahr unterscheidet.
   function mcDepletionYear(labels, series) {
     var axis = function (i) { var y = labels && labels[i] != null ? String(labels[i]).slice(0, 4) : null; return y && i ? String(y - 1) : y; };
+    var entry = series && series.aresDepletion;
+    // mcq2 (A1212 A4/A5): Spalte und unsicherer Bereich aus der ungerundeten
+    // Simulation (Python core.depletion_display._precision_entry); ab drei
+    // Jahren «JJJJ..JJJJ» (Text «zwischen JJJJ und JJJJ»).
+    if (entry && isInt(entry.column) && isInt(entry.first) && isInt(entry.last) && entry.first <= entry.column && entry.column <= entry.last) {
+      var y0 = axis(entry.first), y1 = axis(entry.last), yc = axis(entry.column);
+      if (!yc) return null;
+      if (y0 && y1 && y0 !== y1) return Number(y1) - Number(y0) >= 2 ? y0 + '..' + y1 : y0 + '/' + y1;
+      return yc;
+    }
     for (var i = 0; i < (series || []).length; i++) {
       if (Number(series[i]) < 0) {
         var dep = series.aresDepletion, year = axis(i);
@@ -448,8 +461,17 @@
     }
     return null;
   }
+  function isInt(v) { return typeof v === 'number' && isFinite(v) && Math.floor(v) === v; }
+  function mcSpanText(year) {
+    var y = String(year), k = y.indexOf('..');
+    if (k > 0) return 'zwischen ' + y.slice(0, k) + ' und ' + y.slice(k + 2);
+    return y.indexOf('/') > 0 ? 'um ' + y : null;
+  }
   function mcDepletionWhen(year) {
-    return String(year).indexOf('/') > 0 ? 'um ' + year : 'bis Ende ' + year;
+    return mcSpanText(year) || 'bis Ende ' + year;
+  }
+  function mcGapWhen(year) {
+    return mcSpanText(year) || 'ab ' + year;
   }
   return {
     POLICY_VERSION: POLICY_VERSION,
@@ -487,6 +509,7 @@
     mcDisplayView: mcDisplayView,
     keepDepletion: keepDepletion,
     mcDepletionYear: mcDepletionYear,
+    mcGapWhen: mcGapWhen,
     mcDepletionWhen: mcDepletionWhen,
     runCase: runCase
   };

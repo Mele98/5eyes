@@ -85,6 +85,8 @@ from typing import Iterable, Mapping, Sequence
 
 import numpy as np
 
+from core.mc_precision import Z_95, display_step_rappen, quantile_standard_error  # mcq2 (P25)
+
 from .goal_liabilities import GoalLiability
 from .objective import (
     _default_tau_x100,
@@ -94,6 +96,7 @@ from .objective import (
     _positive_due_wealth_indices,
     certify_success_indicator,
     scheduled_outside_wealth_horizon,
+    wilson_lower_bound,  # mcq2 (A1): dieselbe Grenze fuer die Nachbewertung (goal_success_status)
 )
 from .priority_scope import (
     PRIORITY_SCOPE_POLICY_VERSION,
@@ -354,11 +357,37 @@ def _goal_shortfall_fields(
         return {"shortfall_p25_rappen": None, "shortfall_reference_rappen": None,
                 "shortfall_policy_version": SHORTFALL_POLICY_VERSION}
     values, reference = per_path
+    value = weighted_shortfall_p25(values, weights_arr)
     return {
-        "shortfall_p25_rappen": weighted_shortfall_p25(values, weights_arr),
+        "shortfall_p25_rappen": value,
         "shortfall_reference_rappen": reference,
         "shortfall_policy_version": SHORTFALL_POLICY_VERSION,
+        # mcq2 (P25): Rundungsstufe >= 2 SE aus der Ordnungsstatistik derselben
+        # Pfade (gewichtet: n = Kish-ESS); 0 bleibt 0 (keine Stufe).
+        "shortfall_p25_display_step_rappen": (
+            display_step_rappen(weighted_quantile_standard_error(values, weights_arr, SHORTFALL_QUANTILE))
+            if value > 0 else None),
     }
+
+
+def weighted_quantile_standard_error(values: np.ndarray, weights_arr: np.ndarray | None, quantile: float) -> float:
+    """SE des ``quantile``-Quantils (verteilungsfrei, 95-%-Band der
+    Ordnungsstatistik / 2 z). Gewichtet: Band auf der gewichteten
+    Verteilungsfunktion mit n = Kish-ESS; ungewichtet = core.mc_precision."""
+    ordered_values = np.asarray(values, dtype=np.float64).reshape(-1)
+    if ordered_values.size <= 1:
+        return 0.0
+    if weights_arr is None:
+        return quantile_standard_error(np.sort(ordered_values), quantile)
+    weights = np.asarray(weights_arr, dtype=np.float64).reshape(-1)
+    order = np.argsort(ordered_values, kind="stable")
+    cumulative = np.cumsum(weights[order]) / float(np.sum(weights))
+    ess = float(np.sum(weights)) ** 2 / float(np.sum(weights * weights))
+    spread = Z_95 * (quantile * (1.0 - quantile) / max(ess, 1.0)) ** 0.5
+    low = int(np.searchsorted(cumulative, max(0.0, quantile - spread), side="left"))
+    high = int(np.searchsorted(cumulative, min(1.0, quantile + spread), side="left"))
+    last = ordered_values.size - 1
+    return (float(ordered_values[order[min(high, last)]]) - float(ordered_values[order[min(low, last)]])) / (2.0 * Z_95)
 
 
 def _own_event_id(goal: GoalLiability) -> str:

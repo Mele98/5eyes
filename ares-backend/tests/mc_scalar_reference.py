@@ -5,9 +5,10 @@ Verbatim-Kopie von ``services/portfolio_engine_mc_simulation.py`` am Commit
 mit der Pfadschleife je Pfad sowie die Auswertungs-Helfer, die der neue Kern
 ersetzt oder beschleunigt (``_percentile``, ``_conditional_percentile_average``,
 ``_goal_scope_success``, ``_depletion_offsets_from_columns``,
-``_monte_carlo_goal_summary``). Alle uebrigen Namen (Steuer-, Kosten-,
-Cashflow- und Rebalancing-Helfer der Schleife, Payload-Bau) kommen
-unveraendert aus dem Produktmodul.
+``_monte_carlo_goal_summary``). Die Helfer der Schleife (Steuer-, Kosten-,
+Cashflow- und Rebalancing-Helfer, Payload-Bau) kommen aus der eingefrorenen
+Kopie ``tests/mc_scalar_reference_helpers.py`` (mcq2, A1212 A11), nur
+Konstanten und importierte Bausteine aus dem Produktmodul.
 
 Vergleichsmodus: ``run_scalar_reference(draws, **kwargs)`` ersetzt einzig
 ``random.Random(seed).gauss`` durch die uebergebenen Standardnormal-Ziehungen
@@ -27,6 +28,10 @@ from types import SimpleNamespace
 import services.portfolio_engine_mc_simulation as _production
 
 globals().update({k: v for k, v in vars(_production).items() if not k.startswith("__")})
+# mcq2 (A1212 A11): die Helfer der Schleife aus der eingefrorenen Kopie (Hash-Pin im Paritaetstest).
+import mc_scalar_reference_helpers as _frozen_helpers  # noqa: E402
+
+globals().update({name: getattr(_frozen_helpers, name) for name in _frozen_helpers.FROZEN_HELPERS})
 from services.return_moments import bounded_cornish_fisher  # noqa: E402  (Schleife zieht je Pfad)
 
 _ACTIVE_DRAWS: list = []

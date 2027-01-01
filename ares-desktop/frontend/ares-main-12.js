@@ -10144,9 +10144,11 @@ function upgradeFanChartWithMonteCarlo(result){
   var _reserveR=aaReserveSockelRappen(result,mc);
   var _withSockel=function(s){return (Array.isArray(s)?s:[]).map(function(v){return Number(v||0)+_reserveR;});};
   var _prep=function(s){var k=simulationSeriesK(_reserveR>0?_withSockel(s):s);return (k.length>_hCut)?k.slice(0,_hCut):k;};
-  var p90=_prep(mc.target_p90_series_rappen);
-  var p50=_prep(mc.target_p50_series_rappen);
-  var p10=_prep(mc.target_p10_series_rappen);
+  // mcq2 (A1212 A7): Kurven ungerundet (keine Treppen), Zahlen im Tooltip gerundet (aresDisplay).
+  var raw=result.monte_carlo;
+  var p90=_prep(raw.target_p90_series_rappen),d90=_prep(mc.target_p90_series_rappen);
+  var p50=_prep(raw.target_p50_series_rappen),d50=_prep(mc.target_p50_series_rappen);
+  var p10=_prep(raw.target_p10_series_rappen),d10=_prep(mc.target_p10_series_rappen);
   var deterministic=_prep(sim&&sim.target_mix_series_rappen);
   var componentSeries=resultCashflowProjectionComponentSeries(result,Math.max(0,labels.length-1),labels);
   var eventPointRadius=[0];
@@ -10166,7 +10168,7 @@ function upgradeFanChartWithMonteCarlo(result){
     {
       label:aaScenarioLabel('p90'),
       scenarioKey:'p90',
-      data:p90,
+      data:p90,aresDisplay:d90,
       borderColor:sollColor(0.30),
       backgroundColor:sollColor(0.10),
       _sollTone:{border:0.30,bg:0.10},
@@ -10179,7 +10181,7 @@ function upgradeFanChartWithMonteCarlo(result){
     {
       label:aaScenarioLabel('p50'),
       scenarioKey:'p50',
-      data:mainData,
+      data:mainData,aresDisplay:p50.length?d50:null,
       borderColor:sollColor(),
       backgroundColor:sollColor(0.10),
       _sollTone:{border:null,bg:0.10},
@@ -10196,7 +10198,7 @@ function upgradeFanChartWithMonteCarlo(result){
     {
       label:aaScenarioLabel('p10'),
       scenarioKey:'p10',
-      data:p10,
+      data:p10,aresDisplay:d10,
       borderColor:sollColor(0.30),
       backgroundColor:'transparent',
       _sollTone:{border:0.30,bg:null},

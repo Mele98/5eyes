@@ -33,6 +33,7 @@ TOTAL_LOSS_BPS = -10_000
 
 DEPLETED_PHRASE = "Vermögen aufgebraucht"
 AROUND_YEARS_WORD = "um"  # H-375 F1: «um 2050/2051»
+BETWEEN_YEARS_WORD = "zwischen"  # mcq2 (A1212 A5): «zwischen 2049 und 2052»
 FUNDING_GAP_PHRASE = "Finanzierungslücke"
 
 
@@ -41,13 +42,17 @@ def depletion_by_end_text(year) -> str:
     return f"aufgebraucht bis Ende {year}"
 
 
-def depletion_phrase(started_positive: bool, year, alt_year=None) -> str:
+def depletion_phrase(started_positive: bool, year, alt_year=None, span=None) -> str:
     """H-325 N3: «Vermögen aufgebraucht bis Ende JJJJ» bzw. bei Startwert <= 0
     «Finanzierungslücke ab JJJJ» (das Jahr, in dem die Luecke entsteht).
     H-375 F1: unterscheidet die Simulation das Jahr nicht sicher vom
-    Nachbarjahr ``alt_year``, «um JJJJ/JJJJ»."""
+    Nachbarjahr ``alt_year``, «um JJJJ/JJJJ». mcq2 (A5): ``span`` = (erstes,
+    letztes) unsicheres Jahr; ab drei Jahren «zwischen JJJJ und JJJJ»."""
     if not year:
         return DEPLETED_PHRASE if started_positive else FUNDING_GAP_PHRASE
+    spanned = depletion_span_text(span)
+    if spanned:
+        return f"{DEPLETED_PHRASE if started_positive else FUNDING_GAP_PHRASE} {spanned}"
     if alt_year and str(alt_year) != str(year):
         return f"{DEPLETED_PHRASE if started_positive else FUNDING_GAP_PHRASE} {depletion_around_years_text(year, alt_year)}"
     if started_positive:
@@ -80,13 +85,48 @@ def depletion_note(year_labels, series, offset: int = 0, precision=None, scope: 
     raw = [int(value or 0) for value in series]
     values = [value + (int(offset) if value else 0) for value in raw]
     for index, value in enumerate(values):
-        if value < 0:
+        if value < 0 or (offset == 0 and _precision_entry(precision, scope, "p50") is not None):
+            # mcq2 (A1212 A4): mit Praezisionsblock bestimmt der Eintrag der
+            # Simulation (ungerundete Reihe, Wilson) Spalte und Bereich, nie die
+            # gerundete Anzeige-Reihe; nur ohne Reserve-Aufschlag (neue Laeufe).
+            entry = _precision_entry(precision, scope, "p50") if offset == 0 else None
+            if entry is not None:
+                column, first, last = entry
+                return depletion_phrase(raw[0] > 0, depletion_axis_year(year_labels, column),
+                                        span=(depletion_axis_year(year_labels, first), depletion_axis_year(year_labels, last)))
             # KN4-B / N-917R3-07: Wortwahl wie die App am ROHEN Startwert
             # (advisor-guidance.js), nicht am um die Reserve korrigierten.
             alt = _alt_column(precision, scope, "p50", index)
             alt_year = depletion_axis_year(year_labels, alt) if alt is not None else None
             return depletion_phrase(raw[0] > 0, depletion_axis_year(year_labels, index), alt_year)
     return None
+
+
+def _precision_entry(precision, scope: str, key: str) -> tuple[int, int, int] | None:
+    """mcq2 (A4/A5): (Spalte, erste, letzte unsichere Spalte) des Aufbrauchs
+    aus ``monte_carlo.display_precision`` (neue Laeufe mit Bereich), sonst None."""
+    if not isinstance(precision, dict):
+        return None
+    entry = (precision.get(f"{scope}_depletion_columns") or {}).get(key)
+    if not isinstance(entry, dict) or not all(
+            isinstance(entry.get(name), int) and not isinstance(entry.get(name), bool)
+            for name in ("column", "first", "last")):
+        return None
+    column, first, last = int(entry["column"]), int(entry["first"]), int(entry["last"])
+    return (column, first, last) if first <= column <= last else None
+
+
+def depletion_span_text(span) -> str | None:
+    """mcq2 (A5): «um JJJJ/JJJJ» (zwei benachbarte Jahre) bzw. «zwischen JJJJ
+    und JJJJ» (drei und mehr Jahre); None, wenn das Jahr eindeutig ist."""
+    if not isinstance(span, (list, tuple)) or len(span) != 2 or not span[0] or not span[1]:
+        return None
+    a, b = sorted((str(span[0]), str(span[1])))
+    if a == b:
+        return None
+    if a.isdigit() and b.isdigit() and int(b) - int(a) >= 2:
+        return f"{BETWEEN_YEARS_WORD} {a} und {b}"
+    return f"{AROUND_YEARS_WORD} {a}/{b}"
 
 
 def _alt_column(precision, scope: str, key: str, column: int) -> int | None:
@@ -110,8 +150,12 @@ def depletion_around_years_text(first, second) -> str:
     return f"{AROUND_YEARS_WORD} {a}/{b}"
 
 
-def depletion_when_text(year, alt_year=None) -> str:
-    """«bis Ende JJJJ» bzw. «um JJJJ/JJJJ» (H-375 F1)."""
+def depletion_when_text(year, alt_year=None, span=None) -> str:
+    """«bis Ende JJJJ» bzw. «um JJJJ/JJJJ» (H-375 F1) bzw. «zwischen JJJJ und
+    JJJJ» (mcq2, A5: drei und mehr unsichere Jahre)."""
+    spanned = depletion_span_text(span)
+    if spanned:
+        return spanned
     if alt_year and str(alt_year) != str(year):
         return depletion_around_years_text(year, alt_year)
     return f"bis Ende {year}"
@@ -163,6 +207,13 @@ def fan_depletion_points(paths: dict | None) -> list[dict]:
         values = [_finite(v) for v in (paths.get(key) or [])]
         if len(values) != len(time_axis) or not values or values[0] is None or not values[0] > 0:
             continue
+        entry = _precision_entry(paths.get("display_precision"), "target", key)
+        if entry is not None and 0 <= entry[0] < len(axis):
+            # mcq2 (A4/A5): Spalte und Bereich aus der ungerundeten Simulation.
+            column, first, last = entry
+            out.append({"key": key, "label": label, "index": column, "year": axis[column], "alt_year": None,
+                        "span": (axis[min(first, len(axis) - 1)], axis[min(last, len(axis) - 1)])})
+            continue
         for index, value in enumerate(values):
             if value is not None and value < 0:
                 # H-321 P2-2: Jahr wie die Achse (Spalte c = Stand Ende Jahr
@@ -188,8 +239,8 @@ def fan_depletion_note(paths: dict | None) -> str | None:
     parts = []
     if "p50" in by_key:
         p50 = by_key["p50"]
-        parts.append(f"Vermögen im Median aufgebraucht {depletion_when_text(p50['year'], p50.get('alt_year'))}")
-    tail = [f"{by_key[k]['label']} {depletion_when_text(by_key[k]['year'], by_key[k].get('alt_year'))}"
+        parts.append(f"Vermögen im Median aufgebraucht {depletion_when_text(p50['year'], p50.get('alt_year'), p50.get('span'))}")
+    tail = [f"{by_key[k]['label']} {depletion_when_text(by_key[k]['year'], by_key[k].get('alt_year'), by_key[k].get('span'))}"
             for k in ("p25", "p10") if k in by_key]
     if parts:
         head = parts[0] + (f" (ungünstige Verläufe: {', '.join(tail)})" if tail else "")

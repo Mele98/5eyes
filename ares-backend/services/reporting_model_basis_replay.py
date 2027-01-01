@@ -44,9 +44,10 @@ MODE_LIVE_PREVIEW = "live_preview_not_persisted"
 
 STALE_MESSAGE = (
     "Die Reporting-Methodik dieser Soll-Allokation ist veraltet: die heutige "
-    "Berechnungsgrundlage weicht von der gespeicherten ab ({keys}). Die "
-    "gespeicherten Kennzahlen gelten fuer die gespeicherte Methodik; fuer "
-    "aktuelle Kennzahlen die Strategie neu berechnen."
+    "Berechnungsgrundlage weicht von der gespeicherten ab ({keys}). "
+    "Ausgewiesen sind die mit der heutigen Grundlage neu berechneten "
+    "Kennzahlen (Faecher, Kennzahlkarten und Zielzeilen aus derselben "
+    "Rechnung); fuer eine gespeicherte Basis die Strategie neu berechnen."
 )
 NOT_PERSISTED_MESSAGE = (
     "Fuer diese Soll-Allokation ist keine Reporting-Methodik gespeichert "

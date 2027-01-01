@@ -35,6 +35,7 @@ from core.evidence import SCHEME_V1_ASCII_STR_DEFAULT, evidence_hash
 from core.fee_agreement import FORECAST_COST_NET, current_forecast_cost_text  # fee6b
 from models.allocation import TargetAllocation
 from core.goal_metric_contract import (
+    simulation_counts,  # mcq2 (A1)
     INDIVIDUAL_SCOPE,
     goal_shortfall_bound_to,
     goal_shortfall_entries,
@@ -576,7 +577,7 @@ def bound_goal_shortfall_snapshot(allocation, monte_carlo: dict | None = None) -
             "Fehlbetrags-Snapshot der Allokation %s passt nicht zur Simulation (Seed/Pfade/Kostenbasis): "
             "nicht verfuegbar", getattr(allocation, "id", "?"))
         return {}
-    entries = _with_read_cost_origin(goal_shortfall_entries(raw), monte_carlo)
+    entries = _reevaluation_bound(_with_read_cost_origin(goal_shortfall_entries(raw), monte_carlo), monte_carlo)
     if not any(entry.get("source") == "optimizer" for entry in entries.values()):
         return entries
     try:
@@ -592,6 +593,28 @@ def bound_goal_shortfall_snapshot(allocation, monte_carlo: dict | None = None) -
             continue
         bound[goal_id] = entry
     return bound
+
+
+def _reevaluation_bound(entries: dict[str, dict], monte_carlo: dict | None) -> dict[str, dict]:
+    """mcq2 (A1): ein Eintrag der Nachbewertung gehoert nur zur Simulation mit
+    derselben Erfolgs-Wkt. (Zaehler/Nenner je Ziel); bei Abweichung «nicht
+    verfügbar» (nie eine Zahl einer anderen Rechnung). Ohne Simulation keine
+    Aussage (wie Seed/Pfade, ``goal_shortfall_snapshot_matches_simulation``);
+    jeder Kanal, der die Zahl zeigt, uebergibt die Simulation."""
+    if not isinstance(monte_carlo, dict) or not monte_carlo:
+        return entries
+    summaries = {str(item.get("goal_id")): item for item in ((monte_carlo or {}).get("goal_summaries") or [])
+                 if isinstance(item, dict)}
+    out = {}
+    for goal_id, entry in entries.items():
+        if entry.get("source") == "reevaluation" and entry.get("evaluation_status") == "evaluated":
+            counts = simulation_counts(summaries.get(goal_id))
+            if counts is None or not goal_shortfall_bound_to(entry, source="reevaluation",
+                                                             probability=counts[0] / counts[1]):
+                _analysis_logger.warning("Fehlbetrag %s passt nicht zur Nachbewertung: nicht verfuegbar", goal_id)
+                continue
+        out[goal_id] = entry
+    return out
 
 
 def _with_read_cost_origin(entries: dict[str, dict], monte_carlo: dict | None) -> dict[str, dict]:

@@ -209,6 +209,34 @@ def _status_from_raw(*, probability: float, lower_bound: float, tau: float, ess:
     return "nicht_erreichbar"
 
 
+def simulation_counts(summary) -> tuple[int, int] | None:
+    """mcq2 (A1): (Erfolgspfade, Pfade) einer bewerteten Zielzeile der
+    Simulation (``success_paths``/``sample_paths``), sonst None."""
+    if not isinstance(summary, Mapping) or summary.get("evaluation_status", "evaluated") != "evaluated":
+        return None
+    count, n = summary.get("success_paths"), summary.get("sample_paths")
+    if isinstance(count, bool) or isinstance(n, bool) or not isinstance(count, int) or not isinstance(n, int):
+        return None
+    if n <= 0 or not 0 <= count <= n:
+        return None
+    return count, n
+
+
+def goal_status_from_counts(*, probability: float, lower_bound: float, tau: float, n_paths: int,
+                            outside_horizon: bool = False) -> str:
+    """mcq2 (A1): Status einer ungewichteten Nachbewertung (ESS = Pfadzahl) --
+    dieselbe Kette wie die Optimizer-Zeile, auf Ganzzahlen UND Rohwerten, die
+    vorsichtigere Einstufung gilt."""
+    n = int(n_paths)
+    ppm = lambda value: int(round(float(value) * 1_000_000))  # noqa: E731
+    return conservative_goal_status(
+        goal_status_from_metric(probability_ppm=ppm(probability), lower_bound_ppm=ppm(lower_bound),
+                                tau_ppm=ppm(tau), ess_x100=n * 100, n_paths=n, outside_horizon=outside_horizon),
+        _status_from_raw(probability=float(probability), lower_bound=float(lower_bound), tau=float(tau),
+                         ess=float(n), n_paths=n, outside_horizon=outside_horizon),
+    )
+
+
 def conservative_goal_status(*candidates: str | None) -> str:
     """N-930-04: bei Abweichung gilt die vorsichtigere Einstufung. Kandidaten
     ausserhalb der Rangliste (leer/unbekannt) zaehlen nicht; ein abweichender
@@ -459,7 +487,7 @@ GOAL_SHORTFALL_REFERENCE_STREAM = "payment_stream_total_nominal"
 GOAL_SHORTFALL_REFERENCE_AMOUNT = "goal_amount_nominal"
 GOAL_SHORTFALL_STREAM_SUFFIX = "(Summe)"
 _STREAM_GOAL_TYPES = ("Wiederkehrende_Ausgabe", "Pensionsausgabe")
-GOAL_SHORTFALL_SOURCES = ("optimizer", "simulation")
+GOAL_SHORTFALL_SOURCES = ("optimizer", "simulation", "reevaluation")  # mcq2 (A1): Nachbewertung
 # Kennungen der Kosten-/Renditebasis aus der Reporting-Modellbasis, soweit
 # vorhanden (eine spaetere Netto-Prognose bringt ihre eigene Kennung mit).
 GOAL_SHORTFALL_COST_BASIS_KEYS = (
@@ -548,7 +576,18 @@ def _snapshot_goal_entry(row: Mapping[str, Any]) -> dict[str, Any]:
         "success_probability_ppm": _probability_ppm(row.get("success_probability")),
         "reference_kind": GOAL_SHORTFALL_REFERENCE_STREAM if stream else GOAL_SHORTFALL_REFERENCE_AMOUNT,
         "reference_rappen": _shortfall_value(row.get("shortfall_reference_rappen")),
+        # mcq2 (P25): Anzeigewert auf die Genauigkeit der Simulation (>= 2 SE);
+        # nur gueltig, wenn 0 genau bei 0 und ein positiver Wert positiv bleibt.
+        "shortfall_p25_display_rappen": _display_shortfall(
+            shortfall if evaluated else None, row.get("shortfall_p25_display_rappen")),
     }
+
+
+def _display_shortfall(value: Any, display: Any) -> int | None:
+    value, display = _shortfall_value(value), _shortfall_value(display)
+    if value is None or display is None or (value == 0) != (display == 0):
+        return None
+    return display
 
 
 def build_goal_shortfall_snapshot(goal_analysis: Iterable[Mapping[str, Any]] | None, *, currency: str,
@@ -624,6 +663,8 @@ def goal_shortfall_entries(raw: Any) -> dict[str, dict[str, Any]]:
             if isinstance(goal.get("success_probability_ppm"), int) else None,
             "reference_kind": str(goal.get("reference_kind") or GOAL_SHORTFALL_REFERENCE_AMOUNT),
             "reference_rappen": _shortfall_value(goal.get("reference_rappen")),
+            "shortfall_p25_display_rappen": _display_shortfall(
+                value if evaluated else None, goal.get("shortfall_p25_display_rappen")),
         }
     return out
 
@@ -673,7 +714,9 @@ def goal_shortfall_cell_parts(entry: Mapping[str, Any] | None, format_amount: An
             return GOAL_SHORTFALL_NO_AMOUNT_TEXT, None
         return GOAL_SHORTFALL_NOT_EVALUATED_TEXT, None
     stream = entry.get("reference_kind") == GOAL_SHORTFALL_REFERENCE_STREAM
-    return str(format_amount(value, str(entry["currency"]))), (GOAL_SHORTFALL_STREAM_SUFFIX if stream else None)
+    shown = _display_shortfall(value, entry.get("shortfall_p25_display_rappen"))  # mcq2 (P25)
+    return (str(format_amount(value if shown is None else shown, str(entry["currency"]))),
+            (GOAL_SHORTFALL_STREAM_SUFFIX if stream else None))
 
 
 def goal_shortfall_cell_text(entry: Mapping[str, Any] | None, format_amount: Any) -> str:
@@ -769,6 +812,8 @@ __all__ = [
     "GOAL_SHORTFALL_VALUE_BASIS_LABEL",
     "canonical_goal_rows",
     "conservative_goal_status",
+    "goal_status_from_counts",
+    "simulation_counts",
     "GOAL_REVISION_FIELDS",
     "GOAL_STATUS_DISPLAY",
     "GOAL_STATUS_LEGACY",

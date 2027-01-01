@@ -50,6 +50,7 @@ from services.allocation_publication_gate import (
     customer_document_watermark,
 )
 from core.customer_terms import (
+    mc_report_notes,  # mcq2 (A2)
     BACKTEST_WINDOW_NOT_ALLOWED_TEXT,
     DEPLETION_WITH_RESERVE_SUFFIX,
     READONLY_VIEW_MODE,
@@ -64,7 +65,7 @@ from services.document_archive import (
 from services.cost_disclosure import build_cost_disclosure, fee_agreement_missing
 from core import sustainability_preference as sustainability
 from core.reason_codes import DomainError, ReasonCode
-from services.portfolio_engine_payload import ESG_CUSTOMER_CLAIM_LABELS, run_ter_lookup
+from services.portfolio_engine_payload import ESG_CUSTOMER_CLAIM_LABELS, reevaluate_achievability, run_ter_lookup  # mcq2 (A1)
 from services.depot_check import fixed_reserve_notes, wealth_basis_breakdown
 from services.portfolio_data_release_gate import holdings_age_note, mark_stale_external_values
 from services.recommendation_release_gate import (
@@ -144,7 +145,7 @@ from services.recommendation_run_resolver import (
     resolve_current_recommendation_run,
 )
 from services.house_matrix_benchmark import resolve_house_matrix_reference
-from core.mc_precision import display_series  # H-375 F1
+from core.mc_precision import display_kpi_bps, display_series  # H-375 F1, mcq2 A3
 from services.pdf.base import (
     depletion_note,
     optimization_disclosure_state,
@@ -1316,12 +1317,14 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
             # N-858-12: 0 bps ist ein gueltiger gerechneter Wert (z. B. reine
             # Liquiditaet: Drawdown 0, VaR 0) und darf nicht als "keine
             # Angabe" erscheinen. Nur ein fehlender Wert ist None.
-            max_dd_bps = _optional_mc_bps(mc, "target_max_drawdown_p50_bps")
-            var_95_bps = _optional_mc_bps(mc, "target_var_95_1y_bps")
+            # mcq2 (A1212 A3): VaR, Drawdown und Volatilitaet auf die Genauigkeit der
+            # Simulation (>= 2 SE, core.mc_precision.display_kpi_bps -- wie Bericht und App).
+            max_dd_bps = _optional_mc_bps(mc, "target_max_drawdown_p50_bps") and display_kpi_bps(mc, "target_max_drawdown_p50_bps")
+            var_95_bps = _optional_mc_bps(mc, "target_var_95_1y_bps") and display_kpi_bps(mc, "target_var_95_1y_bps")
             median_cagr_bps = _optional_mc_bps(mc, "target_annualized_return_p50_bps")
             current_cagr_bps = _optional_mc_bps(mc, "current_annualized_return_p50_bps")
-            target_vol_1y_bps = _optional_mc_bps(mc, "target_volatility_1y_bps")
-            current_vol_1y_bps = _optional_mc_bps(mc, "current_volatility_1y_bps")
+            target_vol_1y_bps = _optional_mc_bps(mc, "target_volatility_1y_bps") and display_kpi_bps(mc, "target_volatility_1y_bps")
+            current_vol_1y_bps = _optional_mc_bps(mc, "current_volatility_1y_bps") and display_kpi_bps(mc, "current_volatility_1y_bps")
 
             # Die SOLL-Endwerte netten die externe Reserve aus dem investierten
             # Kapital heraus (Optimizer-Konvention) -- fuer eine mit dem
@@ -1395,6 +1398,10 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
                     # P5b / N-925-03: Anzeige aus dem kanonischen M-3-Payload.
                     goal_achievability = canonical_goal_rows(
                         [item for item in parsed if isinstance(item, dict)], ta_obj)
+                    # mcq2 (A1): angezeigt wird die Nachbewertung derselben Simulation
+                    # wie Faecher und Kennzahlen (eine Quelle, wie App und Bericht).
+                    goal_achievability = reevaluate_achievability(
+                        goal_achievability, (engine_payload or {}).get("monte_carlo"))
             except (TypeError, ValueError) as exc:
                 logger.warning(
                     "Stored goal_achievability_json invalid for TA %s: %s",
@@ -1461,6 +1468,7 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
         projection_end_year_label=projection_end_year_label,
         target_depletion_note=target_depletion_note,
         current_depletion_note=current_depletion_note,
+        mc_notes=_strategy_mc_notes(engine_payload),
         longevity=((engine_payload or {}).get("projection_horizon") or {}).get("longevity"),  # W4-4
         horizon_sentence=((engine_payload or {}).get("projection_horizon") or {}).get("sentence"),  # H-330 H2
         risk_free_bps=risk_free_bps,
@@ -1685,6 +1693,13 @@ def _assert_client_pdf_output_unchanged(db: Session, mandate: Mandate, current_u
     ``product_data_changed_at``). Beides sperrt; ausgeliefert wird nur, was
     vollstaendig aus der freigegebenen Version stammt."""
     _assert_client_pdf_product_data(db, mandate, current_user, request=request)
+
+
+def _strategy_mc_notes(engine_payload) -> dict | None:
+    """mcq2 (A2): dieselben Saetze wie unter dem Faecher des Berichts."""
+    if not isinstance(engine_payload, dict) or not (engine_payload.get("monte_carlo") or {}).get("display_precision"):
+        return None
+    return mc_report_notes(engine_payload)
 
 
 def strategy_target_depletion_note(year_labels, series, reserve_rappen: int, precision=None) -> str | None:

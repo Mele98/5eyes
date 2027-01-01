@@ -304,7 +304,7 @@ def _build_mc_paths_drawing(paths, goals, *, width_mm, height_mm, currency, numb
         # H-330 R1: zuerst gesetzt (sie gehoert an ihre Marke), die Ziele weichen ihr aus.
         # H-375 F1: «um JJJJ/JJJJ» wie der Satz unter dem Faecher, wenn die
         # Simulation das Nachbarjahr nicht sicher unterscheidet.
-        text = f"Median aufgebraucht {depletion_when_text(median_depleted['year'], median_depleted.get('alt_year'))}"
+        text = f"Median aufgebraucht {depletion_when_text(median_depleted['year'], median_depleted.get('alt_year'), median_depleted.get('span'))}"
         candidates = [
             (anchor, depletion_x + side * 3 * mm, plot_bottom + 2.2 * mm + lift, _displacement_cost(lift, side))
             for lift in DEPLETION_LIFTS for anchor, side in (("start", 1), ("end", -1))

@@ -218,9 +218,11 @@ def test_cases_e1_e3_success_status_and_shortfall_from_one_evaluation(session_fa
     strategy_rows = {g["goal_id"]: g for g in strategy.goal_shortfall}
     assert app_rows and set(app_rows) == set(report_rows) == set(strategy_rows)
     for goal_id, row in app_rows.items():
-        assert row["success_probability_source"] == "optimizer"
+        # mcq2 (CIO 01.01.2027, A1): angezeigt wird die Nachbewertung der gewaehlten
+        # Strategie mit dem praezisen Kern (dieselbe Simulation wie der Faecher).
+        assert row["success_probability_source"] == "reevaluation"
         entry = row["goal_shortfall"]
-        assert entry and entry["evaluation_status"] == "evaluated" and entry["source"] == "optimizer"
+        assert entry and entry["evaluation_status"] == "evaluated" and entry["source"] == "reevaluation"
         probability, shortfall = float(row["success_probability"]), int(entry["shortfall_p25_rappen"])
         assert (probability >= 0.75) == (shortfall == 0), (row["label"], probability, shortfall)
         # alle Kanaele: derselbe Wert, dieselbe Erfolgs-Wkt.

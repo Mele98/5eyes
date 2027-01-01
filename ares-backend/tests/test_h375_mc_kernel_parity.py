@@ -30,7 +30,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mc_scalar_reference as reference  # noqa: E402
 
 PATHS = "250"
-F4_FIELDS = {"seed_scheme", "draw_scheme", "mc_model_version", "calculation_digest", "display_precision"}
+F4_FIELDS = {"seed_scheme", "draw_scheme", "mc_model_version", "calculation_digest", "display_precision",
+             "target_plan_solvency"}
+# mcq2 (A1): Zaehler/Nenner und Rundungsstufe je Ziel kennt die eingefrorene Schleife nicht;
+# sie werden gegen deren success_rate_pct geprueft (unabhaengige Zaehlung).
+MCQ2_SUMMARY_FIELDS = ("success_paths", "sample_paths", "shortfall_p25_display_step_rappen")
+# mcq2 (A1212 A11): Hash-Pin der eingefrorenen Helfer der Referenzschleife.
+FROZEN_HELPERS_SHA256 = "f58825ec28a2b0d99356435c9bf2737d3989c3606539f1bc142856e6e2144ae7"
 
 
 @pytest.fixture(scope="module")
@@ -90,6 +96,13 @@ def _compare(kwargs: dict, seed: int = 20270102) -> dict:
     assert set(vector) - set(scalar) == F4_FIELDS
     assert vector["calculation_digest"].startswith("sha256:") and len(vector["calculation_digest"]) == 71
     vector = {key: value for key, value in vector.items() if key not in F4_FIELDS}
+    for scope in ("goal_summaries", "current_goal_summaries"):
+        stripped = []
+        for summary in vector[scope]:
+            if summary.get("evaluation_status") == "evaluated":
+                assert int(round(summary["success_paths"] / summary["sample_paths"] * 100)) == summary["success_rate_pct"]
+            stripped.append({key: value for key, value in summary.items() if key not in MCQ2_SUMMARY_FIELDS})
+        vector[scope] = stripped
     assert vector.keys() == scalar.keys()
     for key in scalar:
         assert vector[key] == scalar[key], key
@@ -215,3 +228,58 @@ def test_antithetic_draws_are_mirrored_and_depend_only_on_seed():
     odd = draw_standard_normals(7, 9, 3, 5)
     assert np.array_equal(odd[:5], draws[:5]) and np.array_equal(odd[5:], -draws[:4])
     assert not np.array_equal(draws, draw_standard_normals(8, 10, 3, 5))
+
+
+def test_frozen_reference_helpers_pinned():
+    """mcq2 (A1212 A11): die Referenz rechnet mit der eingefrorenen Kopie ihrer
+    Helfer (nicht mit dem Produktmodul); die Kopie ist per SHA-256 gepinnt und
+    jede Referenzfunktion kommt tatsaechlich aus ihr."""
+    import hashlib
+
+    import mc_scalar_reference_helpers as frozen
+
+    source = (Path(__file__).resolve().parent / "mc_scalar_reference_helpers.py").read_bytes().replace(b"\r\n", b"\n")
+    assert hashlib.sha256(source).hexdigest() == FROZEN_HELPERS_SHA256
+    for name in frozen.FROZEN_HELPERS:
+        assert getattr(reference, name) is getattr(frozen, name), name
+        assert getattr(reference, name).__module__ == "mc_scalar_reference_helpers", name
+
+
+def _scaled_start(kwargs: dict, total_rappen: int) -> dict:
+    kwargs = dict(kwargs)
+    keys = list(kwargs["targets"])
+    share, rest = divmod(total_rappen, len(keys))
+    amounts = {key: share + (rest if i == 0 else 0) for i, key in enumerate(keys)}
+    kwargs.update(advisory_summary=PortfolioSummary(amounts_rappen=amounts, total_rappen=total_rappen),
+                  target_total_rappen=total_rappen, total_summary=None, external_foundation_projection=None,
+                  goals=[], reserve_ledger=None)
+    kwargs["cashflow_projection_series_rappen"] = [0] * 10
+    kwargs["goal_inflation_series_bps"] = [150] * 10
+    return kwargs
+
+
+def test_large_start_within_range_is_bit_identical(foundation_kwargs):
+    """mcq2 (A1212 A10): bis CHF 500 Mrd. rechnet der Kern wie die Referenz."""
+    _compare(_scaled_start(foundation_kwargs, 50_000_000_000_000))
+
+
+@pytest.mark.parametrize("total_rappen", [10 ** 14, 500_000_000_000_000])
+def test_start_outside_range_is_a_typed_block(foundation_kwargs, total_rappen):
+    """mcq2 (A1212 A10): ab CHF 1 Bio. (Abweichung ab CHF 5 Bio. belegt) sperrt
+    der Kern typisiert statt still von der Python-Rechnung abzuweichen."""
+    from services.portfolio_engine_mc_kernel import MonteCarloRangeError
+
+    with pytest.raises(MonteCarloRangeError) as exc:
+        sim._run_allocation_monte_carlo(**_scaled_start(foundation_kwargs, total_rappen))
+    assert exc.value.reason_code == "MC_KERNEL_RANGE"
+
+
+def test_intermediate_overflow_is_a_typed_block():
+    """mcq2 (A1212 A10): ein Zwischenwert >= 2**53 oder nicht endlich (z. B.
+    Extremziehung +-8 Sigma auf grossem Bestand) gibt nie eine stille int64-Zahl."""
+    from services.portfolio_engine_mc_kernel import MonteCarloRangeError, _rint
+
+    assert _rint(np.asarray([2.0 ** 53 - 2, -1.4])).tolist() == [2 ** 53 - 2, -1]
+    for bad in (2.0 ** 53, 2.0 ** 63, float("inf"), float("nan")):
+        with pytest.raises(MonteCarloRangeError):
+            _rint(np.asarray([1.0, bad]))

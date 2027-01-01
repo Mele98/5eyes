@@ -32,15 +32,31 @@ und dieselbe Quelle wie im Bericht (``_compute_goal_achievement_score_bps``).
 Nur wenn sie fuer ein Ziel fehlt (Altbestand/IST, keine Optimizer-Evidenz),
 gilt ``success_rate_pct`` der Simulation als Schaetzung
 (``success_probability_source = "simulation"``).
+
+mcq2 (CIO-Entscheid 01.01.2027, A1): fuer die gewaehlte Strategie wird die
+Optimizer-Evidenz mit dem praezisen Simulationskern nachbewertet
+(``reevaluate_achievability`` unten, dieselben Pfade wie der Faecher); gezeigt
+wird nur diese Nachbewertung (``success_probability_source = "reevaluation"``).
+Der Optimierer bleibt Quelle nur ohne Simulation (Altbestand).
 """
 
 from __future__ import annotations
 
 import math
-from typing import Iterable, Mapping
+from typing import Any, Iterable, Mapping
+
+from core.customer_terms import goal_reevaluation_status_note
+from core.goal_metric_contract import (
+    GOAL_STATUS_NOT_ASSESSABLE,
+    goal_status_display,
+    goal_status_from_counts,
+    simulation_counts,
+)
+from services.optimizer.goal_attribution import wilson_lower_bound  # mcq2 (A1)
 
 SUCCESS_SOURCE_OPTIMIZER = "optimizer"
 SUCCESS_SOURCE_SIMULATION = "simulation"
+SUCCESS_SOURCE_REEVALUATION = "reevaluation"  # mcq2 (A1): Nachbewertung der gewaehlten Strategie
 
 # H301-02 (Codex H-301, 22.12.2026): ein Ziel, dessen Faelligkeit nach dem
 # Ende der simulierten Pfade liegt, ist NICHT bewertet -- nie 100 %/Score 100/
@@ -159,6 +175,7 @@ def canonical_shortfall_by_goal(achievability: Iterable[Mapping] | None) -> dict
             out[goal_id] = {
                 "shortfall_p25_rappen": row.get("shortfall_p25_rappen"),
                 "shortfall_reference_rappen": row.get("shortfall_reference_rappen"),
+                "shortfall_p25_display_step_rappen": row.get("shortfall_p25_display_step_rappen"),
             }
     return out
 
@@ -198,6 +215,166 @@ def goal_items_weighted_success_bps(goal_analysis: Iterable[Mapping]) -> int | N
     return weighted_success_probability_bps(pairs)
 
 
+# ---------------------------------------------------------------------------
+# mcq2: Nachbewertung der gewaehlten Strategie
+# ---------------------------------------------------------------------------
+# mcq2 (CIO-Entscheid 01.01.2027, A1212 A1): eine Quelle je Kundengroesse.
+#
+# Befund: Die Zieltabelle zeigte die Erfolgswahrscheinlichkeit und den
+# Fehlbetrag (P25) des Optimierers (Validierung mit 2'000 Szenarien), der
+# Faecher darunter die Simulation mit 20'000 Verlaeufen. Derselbe Begriff trug
+# zwei Zahlen (Einkommensbruecke 76 % gegen 80 %, rund 4 Standardfehler), und
+# der Genauigkeitssatz unter dem Faecher galt fuer die Zielzahlen nicht.
+#
+# Regel: Der Optimierer sucht mit seiner eigenen Szenariozahl. Fuer die
+# GEWAEHLTE Strategie wird jede Zielzeile mit dem praezisen Simulationskern
+# nachbewertet -- dieselben Pfade, derselbe Seed (CRN) und dieselbe Ziehung wie
+# Faecher, Verzehr und Median. Angezeigt wird nur diese Nachbewertung, in App,
+# Bericht, Anlagestrategie und Reporting gleich:
+#
+# * Erfolgswahrscheinlichkeit = ``success_paths / sample_paths`` der
+#   Zielmessung der Simulation (``_monte_carlo_goal_summary`` ->
+#   ``_goal_scope_success`` fuer Ausgabenziele). Schnittstelle zu #1207
+#   (Zielmessung Zahlungsstrom / strikte Rangprioritaet): diese Funktion liest
+#   nur Zaehler und Nenner der Simulation; eine neue Zielmessung aendert allein
+#   die Erfolgsmaske in ``_goal_scope_success`` bzw.
+#   ``_summary_success_mask_and_shortfall_se`` -- hier keine dritte Definition.
+# * Untergrenze = einseitige Wilson-Grenze (wie die Optimizer-Zertifizierung)
+#   mit n = Pfadzahl (ungewichtet, ESS = n); Status aus derselben Kette
+#   (``goal_status_from_counts``).
+# * Fehlbetrag P25 = ``pessimistic_shortfall_rappen`` derselben Simulation, mit
+#   Rundungsstufe >= 2 SE (``shortfall_p25_display_step_rappen``).
+# * Plan-Solvenz = Anteil der Pfade, in denen alle bewerteten Ziele GEMEINSAM
+#   finanziert sind, wie die Plan-Zeile des Optimierers: Ausgabenziele auf dem
+#   Plan-Pfad (Abfluesse aller Ziele), Vermoegensziele auf dem Plan-Pfad inkl.
+#   Reservekonto, Renditeziele mit ihrer Maske
+#   (``monte_carlo.target_plan_solvency``, ``_plan_solvency_from_masks``).
+#
+# Die Optimizer-Werte bleiben in der Zeile (``optimizer_*``) fuer Audit und den
+# Hinweis bei knappen Entscheiden: weicht die Einstufung ab, traegt die Zeile
+# ``status_reevaluation_note`` (Kundentext aus ``core.customer_terms``).
+# Ohne Simulation (Altbestand, gesperrter Faecher) bleibt die Zeile
+# unveraendert; der Genauigkeitssatz nennt dann die Optimierung als Quelle.
+
+_INDIVIDUAL_SCOPE = "priority_funded"
+_JOINT_SCOPE = "joint_plan"
+_UNCERTIFIED = (GOAL_STATUS_NOT_ASSESSABLE, "ausserhalb_horizont")
+
+
+def reevaluated_metric(count: int, n: int, tau: float, outside_horizon: bool = False) -> dict[str, Any]:
+    """Wahrscheinlichkeit, Wilson-Untergrenze und Status aus Zaehler/Nenner."""
+    # Dieselbe einseitige Wilson-Grenze wie die Optimizer-Zertifizierung
+    # (services.optimizer.certification, ueber goal_attribution re-exportiert).
+    probability = count / n
+    lower = wilson_lower_bound(probability, n)
+    return {
+        "probability": probability,
+        "lower_confidence_bound": lower,
+        "effective_sample_size": float(n),
+        "status": goal_status_from_counts(probability=probability, lower_bound=lower, tau=float(tau),
+                                          n_paths=n, outside_horizon=outside_horizon),
+    }
+
+
+def _tau(row: Mapping[str, Any]) -> float | None:
+    try:
+        tau = float(row.get("tau"))
+    except (TypeError, ValueError):
+        return None
+    return tau if 0.0 <= tau <= 1.0 else None
+
+
+def _overlay(row: Mapping[str, Any], count: int, n: int) -> dict[str, Any]:
+    tau = _tau(row)
+    if tau is None:
+        return dict(row)
+    metric = reevaluated_metric(count, n, tau)
+    optimizer_status = str(row.get("status") or "")
+    shown = goal_status_display(metric["status"])
+    out = {
+        **row,
+        "optimizer_probability": row.get("probability"),
+        "optimizer_lower_confidence_bound": row.get("lower_confidence_bound"),
+        "optimizer_effective_sample_size": row.get("effective_sample_size"),
+        "optimizer_status": optimizer_status or None,
+        **metric,
+        **shown,
+        "probability_source": SUCCESS_SOURCE_REEVALUATION,
+        "probability_n_paths": n,
+        "success_paths": count,
+        "status_reevaluation_note": None,
+    }
+    if optimizer_status and optimizer_status != metric["status"]:
+        out["status_reevaluation_note"] = goal_reevaluation_status_note(
+            goal_status_display(optimizer_status)["status_label"], shown["status_label"], n)
+    return out
+
+
+def reevaluate_achievability(rows: Iterable[Mapping[str, Any]] | None,
+                             monte_carlo: Mapping[str, Any] | None) -> list[dict]:
+    """Optimizer-Zeilen (kanonisch oder frisch beim Generate) -> angezeigte Zeilen.
+
+    Nur bewertbare zielindividuelle Zeilen (Status nicht «nicht bewertbar»,
+    nicht ausserhalb des Horizonts, mit tau) und die Plan-Solvenz werden
+    nachbewertet; Altbewertungen bleiben unveraendert. Idempotent."""
+    rows = [dict(row) for row in rows or [] if isinstance(row, Mapping)]
+    mc = monte_carlo if isinstance(monte_carlo, Mapping) else {}
+    summaries = {str(item.get("goal_id")): item for item in mc.get("goal_summaries") or []
+                 if isinstance(item, Mapping) and item.get("goal_id") is not None}
+    if not rows or not summaries:
+        return rows
+    out: list[dict] = []
+    for row in rows:
+        scope = str(row.get("evaluation_scope") or "")
+        if "probability_source" in row:  # schon nachbewertet (idempotent)
+            out.append(row)
+        elif scope == _INDIVIDUAL_SCOPE:
+            counts = simulation_counts(summaries.get(str(row.get("goal_id") or "")))
+            # Zertifiziert = kanonische Zeile mit bewertbarem Status (der M-3-Payload
+            # setzt «nicht bewertbar» bei fehlender Evidenz) bzw. die frische
+            # Optimizer-Zeile beim Generate (Status des Optimierers).
+            certified = str(row.get("status") or "") not in _UNCERTIFIED and _tau(row) is not None
+            if counts is None or not certified or row.get("outside_simulation_horizon"):
+                out.append(row)
+                continue
+            overlaid = _overlay(row, *counts)
+            summary = summaries[str(row.get("goal_id"))]
+            if "shortfall_p25_rappen" in row and row.get("shortfall_p25_rappen") is not None:
+                overlaid.update({
+                    "optimizer_shortfall_p25_rappen": row.get("shortfall_p25_rappen"),
+                    "shortfall_p25_rappen": max(0, int(summary.get("pessimistic_shortfall_rappen") or 0)),
+                    "shortfall_reference_rappen": summary.get("shortfall_reference_rappen"),
+                    "shortfall_p25_display_step_rappen": summary.get("shortfall_p25_display_step_rappen"),
+                })
+            out.append(overlaid)
+        elif scope == _JOINT_SCOPE:
+            out.append(_reevaluate_plan_row(row, mc.get("target_plan_solvency")))
+        else:
+            out.append(row)
+    return out
+
+
+def _reevaluate_plan_row(row: dict, plan: Any) -> dict:
+    """Plan-Solvenz derselben Pfade; passen die Ziele nicht zur Optimizer-Zeile,
+    gibt es keinen Wert (nie die Zahl einer anderen Zielmenge)."""
+    if not isinstance(plan, Mapping):
+        return row
+    counts = simulation_counts({"success_paths": plan.get("success_paths"), "sample_paths": plan.get("sample_paths")})
+    goal_ids = sorted(str(g) for g in row.get("goal_ids") or [])
+    if counts is None or goal_ids != sorted(str(g) for g in plan.get("goal_ids") or []):
+        return {**row, "optimizer_probability": row.get("probability"), "optimizer_status": row.get("status"),
+                "probability": None, "lower_confidence_bound": None,
+                **goal_status_display(GOAL_STATUS_NOT_ASSESSABLE), "probability_source": None}
+    return _overlay(row, *counts)
+
+
+def reevaluated_success_sources(rows: Iterable[Mapping[str, Any]] | None) -> dict[str, str]:
+    """goal_id -> Quelle der angezeigten Erfolgs-Wkt. (nur nachbewertete Zeilen)."""
+    return {str(row.get("goal_id")): SUCCESS_SOURCE_REEVALUATION for row in rows or []
+            if isinstance(row, Mapping) and row.get("probability_source") == SUCCESS_SOURCE_REEVALUATION
+            and row.get("goal_id") is not None}
+
+
 __all__ = [
     "GOAL_EVALUATED",
     "GOAL_NOT_EVALUATED",
@@ -207,8 +384,12 @@ __all__ = [
     "not_evaluated_summary",
     "summary_is_not_evaluated",
     "SUCCESS_SOURCE_OPTIMIZER",
+    "SUCCESS_SOURCE_REEVALUATION",
     "SUCCESS_SOURCE_SIMULATION",
     "canonical_shortfall_by_goal",
+    "reevaluate_achievability",
+    "reevaluated_metric",
+    "reevaluated_success_sources",
     "canonical_success_by_goal",
     "goal_items_weighted_success_bps",
     "report_goal_weight",

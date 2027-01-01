@@ -23,7 +23,7 @@ Alle Bezeichnungen sind Ares-eigen.
 Bezug: docs/planning/2026-05-24-sprint-u-p21-advisory-report-backend.md
 """
 from __future__ import annotations
-from core.customer_terms import sector_label  # H-306 rest2: deutsche Sektornamen
+from core.customer_terms import MC_RANGE_BLOCKED_TEXT, sector_label  # H-306 rest2: deutsche Sektornamen; mcq2 A10
 from core.goal_metric_contract import (
     GOAL_STATUS_NOT_ASSESSABLE,
     canonical_goal_rows,
@@ -33,6 +33,7 @@ from core.goal_metric_contract import (
 )
 
 from core.holdings_rule import ist_partially_derived
+from core.mc_precision import KPI_KEYS, display_kpi_bps  # mcq2 (A1212 A3)
 from core.presentation_rounding import format_bps_as_pct, format_pp_difference_bps
 
 import json
@@ -1298,7 +1299,7 @@ def _build_wealth_summary(
     }
 
 
-def _load_goal_achievability_view(ta) -> tuple[list[dict], dict | None]:
+def _load_goal_achievability_view(ta, monte_carlo: dict | None = None) -> tuple[list[dict], dict | None]:
     """GOAL-ACHIEVABILITY-ATTRIBUTION-001: (Zielzeilen, Plan-Solvenz) aus
     ``TargetAllocation.goal_achievability_json``.
 
@@ -1312,8 +1313,10 @@ def _load_goal_achievability_view(ta) -> tuple[list[dict], dict | None]:
     parsed = _stored_goal_rows(ta)
     if not parsed:
         return [], None
-    # P5b / N-925-03: Anzeige aus dem kanonischen M-3-Payload.
-    return split_goal_achievability(canonical_goal_rows(parsed, ta))
+    # P5b / N-925-03: Anzeige aus dem kanonischen M-3-Payload; mcq2 (A1): mit
+    # der Simulation des Faechers nachbewertet (eine Quelle je Kundengroesse).
+    from services.goal_success_status import reevaluate_achievability
+    return split_goal_achievability(reevaluate_achievability(canonical_goal_rows(parsed, ta), monte_carlo))
 
 
 def _stored_goal_rows(ta) -> list[dict]:
@@ -1323,12 +1326,12 @@ def _stored_goal_rows(ta) -> list[dict]:
     return _stored_goal_evidence(ta, rows=True)
 
 
-def _stored_goal_shortfall(ta) -> dict[str, dict]:
+def _stored_goal_shortfall(ta, monte_carlo: dict | None = None) -> dict[str, dict]:
     """R-00d (H-307 Q4): goal_id -> gespeicherter Fehlbetrag (gebundener Snapshot)."""
-    return _stored_goal_evidence(ta, rows=False)
+    return _stored_goal_evidence(ta, rows=False, monte_carlo=monte_carlo)
 
 
-def _stored_goal_evidence(ta, *, rows: bool):
+def _stored_goal_evidence(ta, *, rows: bool, monte_carlo: dict | None = None):
     import json
 
     from services.portfolio_engine_allocation_integrity import (
@@ -1337,7 +1340,7 @@ def _stored_goal_evidence(ta, *, rows: bool):
     )
 
     if not rows:
-        return bound_goal_shortfall_snapshot(ta)
+        return bound_goal_shortfall_snapshot(ta, monte_carlo)
     # GOAL-ANALYSIS-INTEGRITY-001: nur eine an den Context gebundene Analyse.
     raw = bound_goal_achievability_json(ta)
     if not raw:
@@ -1397,7 +1400,7 @@ def _compute_goal_achievement_score_bps(db: Session, mandate: Mandate) -> int | 
     if _allocation_projection_hidden(db, mandate):
         return None
     ta = _cached_current_ta(db, mandate)
-    rows, _plan_row = _load_goal_achievability_view(ta)
+    rows, _plan_row = _load_goal_achievability_view(ta, _report_strategy_monte_carlo(db, mandate))
     if not rows:
         return None
     # GOAL-ACHIEVABILITY-ATTRIBUTION-001: der Score mittelt ZIELINDIVIDUELLE
@@ -1475,24 +1478,21 @@ _KEY_METRIC_MC_FIELDS = (
 
 
 def _key_metric_mc_values(db: Session, mandate: Mandate, ta: Any) -> dict[str, Any]:
-    from services.monte_carlo_paths import resolve_allocation_cma
-    from services.portfolio_engine import build_target_payload_from_allocation
-    monte_carlo = None
-    stored = parse_valuation_date(getattr(ta, "valuation_date", None))
-    try:
-        if stored is not None and bound_valuation_date_or_none() != stored:
-            with bound_valuation_date(stored):
-                payload = _strategy_payload_for_report(
-                    db, mandate, build=build_target_payload_from_allocation, resolve_cma=resolve_allocation_cma)
-        else:
-            payload = _strategy_payload_for_report(
-                db, mandate, build=build_target_payload_from_allocation, resolve_cma=resolve_allocation_cma)
-        monte_carlo = (payload or {}).get("monte_carlo")
-    except ValueError:
-        monte_carlo = None
-    if isinstance(monte_carlo, dict) and monte_carlo.get("target_p50_series_rappen"):
-        return {key: _safe_int(monte_carlo.get(live)) or None for key, live, _stored in _KEY_METRIC_MC_FIELDS}
-    return {key: _safe_int(getattr(ta, stored_name, None)) or None for key, _live, stored_name in _KEY_METRIC_MC_FIELDS}
+    """mcq2 (A1212 A9): die Karten lesen DIESELBE Simulation wie der Faecher
+    (``_report_strategy_monte_carlo``: gleiche Sperren -- Projektions-Gate,
+    FX-Sperre, Mortalitaet). Zeigt der Faecher nichts, zeigen die Karten «—»
+    (vorher Live-Werte neben einem gesperrten Faecher). Die beim Lauf
+    gespeicherten ``mc_*`` erscheinen nie (H-375 F4, kein Mischdruck)."""
+    empty = {key: None for key, _live, _stored in _KEY_METRIC_MC_FIELDS}
+    monte_carlo = _report_strategy_monte_carlo(db, mandate)
+    if not isinstance(monte_carlo, dict) or not monte_carlo.get("target_p50_series_rappen"):
+        return empty
+    live = {key: _safe_int(monte_carlo.get(name)) for key, name, _stored in _KEY_METRIC_MC_FIELDS}
+    shown = dict(live)
+    for key, name, _stored in _KEY_METRIC_MC_FIELDS:
+        if name in KPI_KEYS:  # mcq2 (A1212 A3): VaR/Vol./Drawdown >= 2 SE, wie Anlagestrategie und App
+            shown[key] = display_kpi_bps(monte_carlo, name)
+    return {key: value or None for key, value in shown.items()}
 
 
 def _derive_age(client: Client) -> int:
@@ -2468,7 +2468,7 @@ def _check_zielkompatibilitaet(db: Session, mandate: Mandate) -> dict[str, Any]:
             "Keine Zielerreichungs-Daten verfügbar.",
             "Anlagestrategie mit Monte-Carlo-Simulation berechnen.",
         )
-    rows, _plan_row = _load_goal_achievability_view(ta)
+    rows, _plan_row = _load_goal_achievability_view(ta, _report_strategy_monte_carlo(db, mandate))
     if not rows:
         return _verdict(
             "Zielkompatibilität", "nicht_beurteilbar",
@@ -3031,7 +3031,7 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
     # GOAL-ACHIEVABILITY-ATTRIBUTION-001: Zielzeilen (priorisiert) und die
     # EINE Plan-Solvenz getrennt -- der gemeinsame Wert wird nie als
     # Zielzeile ausgegeben.
-    rows, plan_row = _load_goal_achievability_view(ta)
+    rows, plan_row = _load_goal_achievability_view(ta, _report_strategy_monte_carlo(db, mandate))
 
     # Goal-Metadaten ergänzen (Label, Ziel-Datum) aus Goal-Tabelle, falls
     # die persistierte JSON-Zeile keinen Namen mitbringt.
@@ -3039,7 +3039,7 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
     goal_by_id = {str(g.id): g for g in goal_rows}
     # R-00d (H-307 Q4): Fehlbetrag je Ziel aus dem gespeicherten Snapshot der
     # Soll-Allokation (dieselbe Quelle wie App und Anlagestrategie-PDF).
-    shortfall = _stored_goal_shortfall(ta)
+    shortfall = _stored_goal_shortfall(ta, _report_strategy_monte_carlo(db, mandate))
 
     goals: list[dict[str, Any]] = []
     if not rows and goal_rows:
@@ -3134,9 +3134,12 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
             # A-7 Auflage (Codex H-291, #1050): der Hinweis zur Bewertungsbasis
             # steht im konsumierten Kundenkanal (Bericht/PDF), nicht nur im
             # Engine-Payload. Zahlen unveraendert.
-            "evaluation_note": (
-                expense_goal_advisory_basis_note(meta) if meta is not None else None
-            ),
+            # mcq2 (A1 Pkt. 3): Hinweis bei knappem Entscheid (Optimierung und
+            # Nachbewertung stufen verschieden ein), Text aus core.customer_terms.
+            "evaluation_note": " ".join(part for part in (
+                expense_goal_advisory_basis_note(meta) if meta is not None else None,
+                r.get("status_reevaluation_note"),
+            ) if part) or None,
             # GOAL-ACHIEVABILITY-ATTRIBUTION-001: was die Zahl bedeutet.
             # `priority_funded` = Zielerreichung nach Prioritaet;
             # `legacy_aggregate_unknown` = Altbewertung, keine Ampel.
@@ -3243,9 +3246,27 @@ def _goal_section_staleness(db: Session, mandate: Mandate) -> dict[str, Any]:
     }
 
 
-def _build_monte_carlo_paths_section(
+def _build_monte_carlo_paths_section(db: Session, mandate: Mandate) -> dict[str, Any]:
+    """Faecher der Sektion 11 (einmal je Bericht gerechnet, siehe
+    ``_compute_monte_carlo_paths_section``)."""
+    return dict(_cached_fan_section(db, mandate)[0])
+
+
+def _report_strategy_monte_carlo(db: Session, mandate: Mandate) -> dict[str, Any] | None:
+    """mcq2 (A1212 A9, A1): die Simulation der Strategie NUR, wenn der Faecher sie
+    zeigt (gleiche Sperren: Projektions-Gate, FX-Sperre, Mortalitaet, Stand).
+    Kennzahlkarten und Zielzeilen lesen diese eine Quelle."""
+    return _cached_fan_section(db, mandate)[1]
+
+
+def _cached_fan_section(db: Session, mandate: Mandate) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    return _aggregator_cache_get(db, ("mc_paths_section", str(mandate.id)),
+                                 lambda: _compute_monte_carlo_paths_section(db, mandate))
+
+
+def _compute_monte_carlo_paths_section(
     db: Session, mandate: Mandate
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """U-11 helper — kapselt die Monte-Carlo-Berechnung fuer Sektion 11.
 
     Holt die Input-Daten (initial_wealth, horizon) und delegiert an
@@ -3276,7 +3297,7 @@ def _build_monte_carlo_paths_section(
     )
     if stored is not None and bound_valuation_date_or_none() != stored:
         with bound_valuation_date(stored):
-            return _build_monte_carlo_paths_section(db, mandate)
+            return _compute_monte_carlo_paths_section(db, mandate)
     from services.monte_carlo_paths import (
         _data_pending_response,
         report_fan_from_artifact,
@@ -3318,7 +3339,7 @@ def _build_monte_carlo_paths_section(
         initial_wealth = _compute_beratungsvermoegen_rappen(db, client, mandate)
         _assert_flows_convertible(db, mandate, basis)
     except FxBasisError as exc:
-        return _data_pending_response(horizon_years, None) | unavailable | {
+        return (_data_pending_response(horizon_years, None) | unavailable | {
             "amount_currency": None,
             "projection_status": "blocked",
             "reason_code": str(_fx_reason(exc.reason_code)),
@@ -3327,24 +3348,24 @@ def _build_monte_carlo_paths_section(
                 "Die Prognose wird nicht ausgewiesen: für mindestens eine Währung "
                 "fehlt ein belegter, aktueller Wechselkurs (" + exc.reason_code + ")."
             ),
-        }
+        }, None)
     gate = _cached_projection_gate(db, mandate)
     if gate.is_hidden:
-        return _data_pending_response(horizon_years, initial_wealth) | unavailable | {
+        return (_data_pending_response(horizon_years, initial_wealth) | unavailable | {
             "note": gate.note,
             "projection_status": gate.status,
-        }
+        }, None)
     try:
         mortality_mode, offset_years = resolve_mortality_cutoff(mandate)
     except Exception:  # noqa: BLE001 - aktiviertes Feature: Solver waere fail-closed
-        return _data_pending_response(horizon_years, initial_wealth) | unavailable | {
+        return (_data_pending_response(horizon_years, initial_wealth) | unavailable | {
             "note": (
                 "Die Mortalitäts-Simulation ist aktiviert, aber die Angaben "
                 "zu Geburtsjahr/Geschlecht sind unvollständig. Bitte Angaben "
                 "ergänzen und Strategie neu berechnen."
             ),
             "projection_status": "blocked",
-        }
+        }, None)
     death_year_index = report_mc_death_year_index(
         offset_years, horizon_years=horizon_years,
     )
@@ -3357,17 +3378,21 @@ def _build_monte_carlo_paths_section(
             db, mandate, build=build_target_payload_from_allocation, resolve_cma=resolve_allocation_cma,
         )
     except ValueError as exc:
-        return _data_pending_response(horizon_years, initial_wealth) | unavailable | {
+        # mcq2 (A10): typisierte Sperre des Kerns (MonteCarloRangeError,
+        # reason_code MC_KERNEL_RANGE) mit Kundentext statt Rohmeldung.
+        range_code = getattr(exc, "reason_code", None)
+        return (_data_pending_response(horizon_years, initial_wealth) | unavailable | {
             "projection_status": "blocked",
-            "note": str(exc),
-        }
+            **({"reason_code": range_code} if range_code else {}),
+            "note": MC_RANGE_BLOCKED_TEXT if range_code else str(exc),
+        }, None)
     if payload is None or not (payload.get("monte_carlo") or {}).get("target_p50_series_rappen"):
-        return _data_pending_response(horizon_years, initial_wealth) | unavailable | {
+        return (_data_pending_response(horizon_years, initial_wealth) | unavailable | {
             "note": (
                 "Keine aktuelle Anlagestrategie hinterlegt — bitte zuerst "
                 "die Soll-Allokation berechnen und freigeben."
             ),
-        }
+        }, None)
     result = report_fan_from_artifact(payload)
     result["projection_status"] = "current"
     result["horizon_note"] = horizon["sentence"]
@@ -3379,7 +3404,7 @@ def _build_monte_carlo_paths_section(
     result["valuation_as_of"] = basis.as_of
     result["mortality_mode"] = mortality_mode
     result["mortality_cutoff_year_index"] = death_year_index
-    return result
+    return result, payload.get("monte_carlo")
 
 
 def _assert_flows_convertible(db: Session, mandate: Mandate, basis: Any) -> None:
