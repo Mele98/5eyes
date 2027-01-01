@@ -65,7 +65,11 @@ def _bump_review_trigger_generation(_mapper, _connection, target) -> None:
     selben UPDATE hoch (``generation + 1``, kein Lesen-Rechnen-Schreiben).
     A1205c N4: die Garantie gibt die Datenbank (``trg_review_triggers_
     generation``, database.py): ein UPDATE, das die Generation nicht erhoeht,
-    erhoeht sie dort. Dieser Weg erspart nur den zweiten Schreibschritt."""
+    erhoeht sie dort. Dieser Weg erspart nur den zweiten Schreibschritt.
+    Garantie der Datenbank: streng steigend, nicht "genau +1" (A1205e A1: in der
+    Produktions-DB loest ``trg_review_triggers_uat`` den Trigger ein zweites Mal
+    aus, ein UPDATE ohne Generation und ohne ``updated_at`` zaehlt dort +2).
+    Die App-Wege setzen ``updated_at`` mit und zaehlen genau +1."""
     target.generation = ReviewTrigger.__table__.c.generation + 1
 
 

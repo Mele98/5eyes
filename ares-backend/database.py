@@ -977,7 +977,16 @@ CMA_POLICY_APPROVAL_SQLITE_TRIGGERS: tuple[str, ...] = (
 # von ``resolve_trigger``) setzt ``generation + 1`` im selben UPDATE; dann
 # greift der Trigger nicht. Jede andere Form (``bulk_update_mappings``,
 # ORM-Bulk nach Primaerschluessel, Roh-SQL, Massen-UPDATE ohne Generation)
-# erhoeht sie hier. Model (after_create) und ensure_runtime_columns() verwenden
+# erhoeht sie hier. Garantie: STRENG STEIGEND (nie gleich, nie rueckwaerts), nicht
+# "genau +1": In der Produktions-DB (``ares_schema.sql``) feuert
+# ``trg_review_triggers_uat`` (setzt ``updated_at``) mit einem zweiten UPDATE, das den
+# Generations-Trigger ein weiteres Mal ausloest -- ein Roh-UPDATE ohne Generation und
+# ohne ``updated_at`` ergibt dort +2. Verglichen wird nur auf Gleichheit; die
+# App-Wege (``generation + 1`` samt gesetztem ``updated_at``) zaehlen genau +1. Kein
+# sauberer Fix ohne zweite Regel: Der verschachtelte UPDATE des uat-Triggers ist von
+# einem echten "nur updated_at"-Schreiben nicht zu unterscheiden, und eine
+# Spaltenliste oder die (unspezifizierte) Feuerreihenfolge waeren bruechiger als +2.
+# Model (after_create) und ensure_runtime_columns() verwenden
 # diese Konstanten; Alembic e3c8a1f6b2d9 fuer PostgreSQL.
 REVIEW_TRIGGER_GENERATION_SQLITE_TRIGGERS: tuple[str, ...] = (
     "CREATE TRIGGER IF NOT EXISTS trg_review_triggers_generation "

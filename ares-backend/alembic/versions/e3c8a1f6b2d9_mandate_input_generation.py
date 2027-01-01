@@ -9,6 +9,8 @@ N4: ``review_triggers.generation`` steigt bei JEDEM UPDATE -- ein UPDATE, das
 sie nicht selbst erhoeht, erhoeht sie im Trigger (``BEFORE UPDATE``). Damit
 braucht die Korrektheit keinen Waechter ueber Schreibformen mehr
 (``bulk_update_mappings``, ORM-Bulk nach Primaerschluessel, Roh-SQL).
+Garantie: streng steigend, nicht "genau +1" (SQLite-Produktionsschema: der
+``updated_at``-Trigger loest den Generations-Trigger ein zweites Mal aus).
 
 SQLite-Laufzeit: ``database.py::ensure_runtime_columns`` (Spalte und
 ``REVIEW_TRIGGER_GENERATION_SQLITE_TRIGGERS``). PostgreSQL: diese Revision.

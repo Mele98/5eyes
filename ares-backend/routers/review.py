@@ -182,7 +182,7 @@ from services.review_engine import (
     apply_system_review_refresh,
     prepare_system_review_refresh,
     refresh_system_review_triggers,
-    review_today,
+    zurich_calendar_day,
 )
 from services.signature_artifact import CLIENT_SIGNATURE_REQUIRES_CLIENT_PRINCIPAL
 from services.suitability_audit import audit_mandate_suitability, suitability_gate_blocks
@@ -1311,7 +1311,7 @@ def resolve_trigger(
     trigger = _get_trigger_or_404(mandate_id, trigger_id, db)
     now = _now()
     # A1205c N3: Zuercher Stichtag, dieselbe Uhr wie die Systempruefung.
-    today = date.fromisoformat(review_today())
+    today = date.fromisoformat(zurich_calendar_day(now))  # A1205e A4: eine Uhrablesung
 
     previous_status = trigger.status
     previous_next_due_at = trigger.next_due_at

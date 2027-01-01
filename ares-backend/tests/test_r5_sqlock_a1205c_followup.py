@@ -221,6 +221,29 @@ def test_counter_ignores_empty_and_irrelevant_changes(foundation):
     assert _generation(SF, mid) == g0 + 1
 
 
+def test_reference_data_change_without_advisory_decision_does_not_raise_the_counter(foundation):
+    """A1205e A2: dokumentierte Grenze des Zaehlers. Referenzdaten (hier CMA ueber
+    das ORM) erreichen ein Mandat nur ueber die Kanten eines SEALED/DRAFT-
+    Beratungsentscheids; ohne Entscheid bleibt der Zaehler stehen, es gilt nur der
+    Inhalts-Pruefwert (``services/review_engine.py::SystemReviewInputVersion``)."""
+    from models.allocation import CapitalMarketAssumption
+
+    SF = foundation["SF"]
+    mid = foundation["mandate_id"]
+    raw = _raw(SF)
+    envelopes = raw.execute("SELECT count(*) FROM advisory_decision_envelopes WHERE mandate_id = ?", (mid,)).fetchone()[0]
+    raw.close()
+    assert envelopes == 0
+    g0 = _generation(SF, mid)
+    with SF() as o:
+        cma = o.query(CapitalMarketAssumption).filter(CapitalMarketAssumption.is_current == 1).first()
+        col = next(c.key for c in CapitalMarketAssumption.__table__.columns
+                   if "INT" in str(c.type).upper() and c.key != "is_current" and getattr(cma, c.key) not in (None, 0))
+        setattr(cma, col, getattr(cma, col) + 123)
+        o.commit()
+    assert _generation(SF, mid) == g0
+
+
 def test_counter_has_one_source_the_freshness_hook():
     """Keine zweite Aenderungserkennung: nur der Frische-Hook schreibt den Zaehler."""
     writers = []
@@ -276,7 +299,10 @@ def test_review_engine_and_resolve_use_one_zurich_clock():
     assert day.rstrip().endswith("return zurich_calendar_day(_now())"), day
     assert "date.today()" not in engine_src.replace("``date.today()``", "").replace("`date.today()`", "")
     body = router_src[router_src.index("def resolve_trigger("):router_src.index("def update_trigger_frequency(")]
-    assert "review_today()" in body and "date.today()" not in body and "now[:10]" not in body
+    assert "date.today()" not in body and "now[:10]" not in body
+    # A1205e A4: EINE Uhrablesung -- Stichtag und ``resolved_at`` stammen aus demselben ``now``.
+    assert body.count("_now()") == 1 and "review_today()" not in body, body.count("_now()")
+    assert "zurich_calendar_day(now)" in body
 
 
 # ---------------------------------------------------------------------------
@@ -332,6 +358,105 @@ def test_every_write_form_raises_the_generation(prod_session_factory, form):
     assert _gen(SF, tid) == g0 + 1, form
 
 
+_BACKWARDS_FORMS = {
+    "backwards_literal": "UPDATE review_triggers SET status = 'Erledigt', generation = 2 WHERE id = :i",
+    "equal_to_itself": "UPDATE review_triggers SET status = 'Erledigt', generation = generation WHERE id = :i",
+    "far_below": "UPDATE review_triggers SET status = 'Erledigt', generation = -9000000000000 WHERE id = :i",
+    "no_generation": "UPDATE review_triggers SET status = 'Erledigt' WHERE id = :i",
+}
+
+
+def _five_steps(SF, tid: str) -> int:
+    """Fuenf App-Schritte (ORM, ``updated_at`` wird wie im Produktionscode mitgesetzt)."""
+    with SF() as s:
+        for i in range(5):
+            row = s.get(ReviewTrigger, tid)
+            row.triggered_notes = f"n{i}"
+            row.updated_at = f"2027-01-02T09:00:0{i}.000Z"
+            s.commit()
+    return _gen(SF, tid)
+
+
+@pytest.mark.parametrize("form", sorted(_BACKWARDS_FORMS))
+def test_generation_never_goes_backwards_or_stays_equal_on_create_all(prod_session_factory, form):
+    """A1205e A3 (tot M6 ``COALESCE(NEW.generation,0)+1``): ein Rueckwaerts- oder
+    Gleichsetzen erhoeht auf ``OLD + 1``; create_all-DB: genau +1."""
+    SF = prod_session_factory
+    m = h._seed_mandate(SF, suffix=f"a1205eb{form[:5]}", tenant_id=TENANT)
+    tid = _trigger(SF, m["mandate_id"], tid=f"trig-back-{form}")
+    g0 = _five_steps(SF, tid)
+    assert g0 == 5
+    with SF() as s:
+        s.execute(text(_BACKWARDS_FORMS[form]), {"i": tid})
+        s.commit()
+    assert _gen(SF, tid) == g0 + 1, (form, _gen(SF, tid))
+
+
+@pytest.mark.parametrize("form", sorted(_BACKWARDS_FORMS))
+def test_generation_is_strictly_rising_in_the_production_schema(tmp_path, form):
+    """A1205e A1: Produktions-DB (``ares_schema.sql`` + ``init_db``, samt
+    ``trg_review_triggers_uat``). Garantie: streng steigend -- nie gleich, nie
+    rueckwaerts. Genau +1 gilt dort nur fuer die App-Wege (mit gesetztem
+    ``updated_at``); ein UPDATE ohne ``updated_at`` zaehlt +2, weil der
+    uat-Trigger den Generations-Trigger ein zweites Mal ausloest."""
+    import database
+    from sqlalchemy.orm import sessionmaker
+    from models.clients import Client
+    from models.tenant import Tenant
+    from models.users import User
+
+    db = tmp_path / "prod_init.db"
+    eng = database.create_app_engine(database_url=f"sqlite:///{db.as_posix()}", echo=False)
+    try:
+        database.bootstrap_sqlite_schema(db_path=str(db))
+        database.init_db(eng)
+        SF = sessionmaker(autocommit=False, autoflush=False, expire_on_commit=False, bind=eng)
+        now = "2027-01-02T08:00:00.000Z"
+        with SF() as s:
+            names = {r[0] for r in s.execute(text(
+                "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'review_triggers'"))}
+            assert {"trg_review_triggers_uat", "trg_review_triggers_generation"} <= names, names
+            if s.get(Tenant, TENANT) is None:
+                s.add(Tenant(id=TENANT, display_name=TENANT, slug=TENANT, created_at=now, updated_at=now))
+            s.add(User(id="u-e", username="u-e", password_hash="h", full_name="B", role="advisor", is_active=1,
+                       tenant_id=TENANT, created_at=now, updated_at=now))
+            s.add(Client(id="c-e", client_number="C-e", first_name="T", last_name="M", advisor_id="u-e",
+                         tenant_id=TENANT, created_at=now, updated_at=now))
+            s.add(Mandate(id="m-e", client_id="c-e", mandate_number="M-e", mandate_type="Anlageberatung",
+                          opened_at="2026-01-02", tenant_id=TENANT, created_at=now, updated_at=now))
+            s.commit()
+        tid = _trigger(SF, "m-e", tid=f"trig-prod-{form}")
+        g_before = _gen(SF, tid)
+        g0 = _five_steps(SF, tid)
+        assert g0 - g_before == 5  # App-Weg mit updated_at: je genau +1, auch in der Produktions-DB
+        with SF() as s:
+            s.execute(text(_BACKWARDS_FORMS[form]), {"i": tid})
+            s.commit()
+        g1 = _gen(SF, tid)
+        assert g0 < g1 <= g0 + 2, (form, g0, g1)
+    finally:
+        eng.dispose()
+
+
+def test_resolve_base_without_previous_due_date_is_the_zurich_day_of_resolve(prod_session_factory, monkeypatch):
+    """A1205e A3 (tot M9 ``resolved_at[:10]``): Resolve ohne vorherige Faelligkeit
+    um 23:30 UTC (Zuerich: schon der 1.1.) rechnet ab dem Zuercher Tag -- 2027-04-01,
+    nicht 2027-03-31 ab dem UTC-Tag. Der Anker allein (2026-08-31 + 3 = 2026-11-30)
+    ist frueher und verliert."""
+    SF = prod_session_factory
+    m = h._seed_mandate(SF, suffix="a1205ez", tenant_id=TENANT)
+    monkeypatch.setattr(engine, "build_target_payload_from_allocation", lambda **k: {"buckets": [], "goal_analysis": []})
+    with SF() as s:
+        s.get(Mandate, m["mandate_id"]).opened_at = "2026-08-31"
+        s.add(ReviewTrigger(id="t-z", mandate_id=m["mandate_id"], trigger_type="Zeit",
+                            trigger_name=engine.SYSTEM_TRIGGER_REVIEW, status="Aktiv", frequency="quartalsweise",
+                            calendar_exported=0, is_system=1, tenant_id=TENANT, resolved_at="2026-12-31T23:30:00.000Z",
+                            previous_next_due_at=None,
+                            created_at="2026-08-31T08:00:00.000Z", updated_at="2026-08-31T08:00:00.000Z"))
+        s.commit()
+    assert _refresh(SF, m["mandate_id"], m["advisor_id"]).next_due_at == "2027-04-01"
+
+
 def test_generation_trigger_ddl_is_one_text_in_runtime_and_migration():
     import database
     from importlib import util
@@ -371,14 +496,15 @@ def test_runtime_patch_installs_the_trigger_on_an_existing_database(tmp_path):
 def test_409_text_names_every_kind_of_input_and_lives_only_in_customer_terms():
     from core.customer_terms import SYSTEM_REVIEW_INPUTS_CHANGED_TEXT as t
 
-    assert t == ("Die Systemprüfung wurde nicht übernommen, weil sich Eingaben der Berechnung geändert haben "
-                 "(Mandatsdaten, Kurse, Marktannahmen, Firmeneinstellungen oder der Stichtag). "
+    assert t == ("Die Systemprüfung wurde nicht übernommen, weil sich während der Prüfung Eingaben "
+                 "geändert haben, zum Beispiel Mandatsdaten, Referenzdaten oder der Stichtag. "
                  "Bitte die Prüfung erneut starten.")
+    assert "ß" not in t and "(" not in t  # A1205e A5: Beispiele, keine abschliessende Klammerliste
     assert "mehrfach" not in t
     hits = [p.relative_to(REPO_ROOT).as_posix() for p in list((BACKEND_ROOT).rglob("*.py"))
             + list((REPO_ROOT / "ares-desktop" / "frontend").glob("*.js"))
             if "tests" not in p.parts and "node_modules" not in p.parts
-            and "weil sich Eingaben der Berechnung" in p.read_text(encoding="utf-8-sig", errors="ignore")]
+            and "während der Prüfung Eingaben" in p.read_text(encoding="utf-8-sig", errors="ignore")]
     assert hits == ["ares-backend/core/customer_terms.py"], hits
     assert engine.SystemReviewInputsChanged().as_detail()["message"] == t
 

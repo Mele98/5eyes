@@ -314,7 +314,11 @@ class SystemReviewInputVersion:
     auch einen zurueckgesetzten Zwischenstand sichtbar (ABA: 150 -> 600 ->
     150), den der reine Inhalts-Pruefwert nicht sieht. Grenze: am Hook vorbei
     (Roh-SQL einer zweiten Verbindung, Kurse/FX/Firmeneinstellungen ohne
-    Katalogeintrag) zaehlt nur der Inhalts-Pruefwert."""
+    Katalogeintrag) zaehlt nur der Inhalts-Pruefwert. A1205e A2: Referenzdaten
+    (CMA, Policy, Hausmatrix, Bausteine) erreichen ein Mandat nur ueber die
+    Abhaengigkeitskanten eines SEALED/DRAFT-Beratungsentscheids; eine Aenderung
+    ohne Beratungsentscheid erhoeht den Zaehler nicht (auch nicht ueber das ORM),
+    dort gilt ebenfalls nur der Inhalts-Pruefwert."""
 
     input_version: str
     trigger_generations: tuple
