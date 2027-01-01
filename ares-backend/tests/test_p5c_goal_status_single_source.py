@@ -272,7 +272,12 @@ def test_pdf_status_reader_distinguishes_erreichbar_from_nicht_erreichbar():
 def test_app_report_and_strategy_pdf_show_the_same_status_per_goal(session_factory):
     from routers.allocation import get_current_allocation_payload
     from routers.pdf_reports import _build_anlagestrategie_data
-    from services.advisory_report import _build_goal_based_investing, _load_goal_achievability_view
+    from services.advisory_report import (
+        _build_goal_based_investing,
+        _load_goal_achievability_view,
+        _report_strategy_monte_carlo,
+    )
+    from services.goal_success_status import reevaluate_achievability
     from services.pdf.components.goal_achievability import make_goal_achievability_table
     from services.portfolio_engine_payload import _stored_goal_achievability
 
@@ -286,12 +291,15 @@ def test_app_report_and_strategy_pdf_show_the_same_status_per_goal(session_facto
 
         ta = db.query(TargetAllocation).filter(TargetAllocation.mandate_id == mid,
                                                TargetAllocation.is_current == 1).one()
-        canonical = {r["goal_id"]: r for r in _stored_goal_achievability(ta)
+        # mcq2 (A1): gezeigt wird die Nachbewertung der gewaehlten Strategie mit
+        # derselben Simulation wie der Faecher (nicht mehr die Optimierer-Zeile).
+        canonical = {r["goal_id"]: r for r in reevaluate_achievability(_stored_goal_achievability(ta),
+                                                                      app["monte_carlo"])
                      if r.get("evaluation_scope") == "priority_funded"}
         assert canonical, "Fixture ohne zielindividuelle M-3-Zeilen"
         app_goals = {str(g["goal_id"]): g for g in app["goal_analysis"]}
         app_rows = {r["goal_id"]: r for r in app["goal_achievability"] if r.get("evaluation_scope") == "priority_funded"}
-        report_rows, _plan = _load_goal_achievability_view(ta)
+        report_rows, _plan = _load_goal_achievability_view(ta, _report_strategy_monte_carlo(db, mandate))
         report_rows = {r["goal_id"]: r for r in report_rows}
         report_goals = {g["goal_id"]: g for g in _build_goal_based_investing(db, mandate)["goals"]}
         pdf_rows = {r["goal_id"]: r for r in _build_anlagestrategie_data(mandate, db).goal_achievability

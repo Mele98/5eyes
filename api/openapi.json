@@ -12365,6 +12365,17 @@
             "title": "Rank",
             "type": "integer"
           },
+          "shortfall_p25_display_rappen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shortfall P25 Display Rappen"
+          },
           "start_date": {
             "anyOf": [
               {
@@ -12413,6 +12424,17 @@
             ],
             "title": "Status Label"
           },
+          "status_reevaluation_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Reevaluation Note"
+          },
           "status_tone": {
             "anyOf": [
               {
@@ -12424,6 +12446,17 @@
             ],
             "title": "Status Tone"
           },
+          "success_precision_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Success Precision Note"
+          },
           "success_probability": {
             "anyOf": [
               {
@@ -12434,6 +12467,17 @@
               }
             ],
             "title": "Success Probability"
+          },
+          "success_probability_n_paths": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Success Probability N Paths"
           },
           "success_probability_pct": {
             "anyOf": [
@@ -13213,6 +13257,17 @@
               }
             ],
             "title": "Reference Rappen"
+          },
+          "shortfall_p25_display_rappen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shortfall P25 Display Rappen"
           },
           "shortfall_p25_rappen": {
             "anyOf": [
@@ -17593,6 +17648,17 @@
             ],
             "title": "Projected Value P90 Rappen"
           },
+          "sample_paths": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Paths"
+          },
           "score": {
             "anyOf": [
               {
@@ -17603,6 +17669,28 @@
               }
             ],
             "title": "Score"
+          },
+          "shortfall_p25_display_step_rappen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shortfall P25 Display Step Rappen"
+          },
+          "success_paths": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Success Paths"
           },
           "success_rate_pct": {
             "anyOf": [
@@ -17909,6 +17997,17 @@
             },
             "title": "Target P90 Series Rappen",
             "type": "array"
+          },
+          "target_plan_solvency": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Plan Solvency"
           },
           "target_var_95_1y_bps": {
             "title": "Target Var 95 1Y Bps",

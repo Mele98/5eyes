@@ -71,11 +71,13 @@ def _report_goals(monkeypatch) -> list[dict]:
         for g in metas
     ]
     monkeypatch.setattr(ar, "_cached_current_ta", lambda db, mandate: object())
-    monkeypatch.setattr(ar, "_load_goal_achievability_view", lambda ta: (rows, None))
+    monkeypatch.setattr(ar, "_load_goal_achievability_view", lambda ta, monte_carlo=None: (rows, None))
     monkeypatch.setattr(ar, "_cached_active_goals", lambda db, mandate: metas)
     monkeypatch.setattr(ar, "_compute_goal_achievement_score_bps", lambda db, mandate: 8000)
     monkeypatch.setattr(ar, "_goal_section_staleness", lambda db, mandate: {"target_allocation_stale": False})
     monkeypatch.setattr(ar, "_build_monte_carlo_paths_section", lambda db, mandate: {}, raising=False)
+    # mcq2 (A1): Zielzeilen lesen die Strategie-Simulation des Faechers; hier keine.
+    monkeypatch.setattr(ar, "_report_strategy_monte_carlo", lambda db, mandate: None)
     return ar._build_goal_based_investing(None, object())["goals"]
 
 

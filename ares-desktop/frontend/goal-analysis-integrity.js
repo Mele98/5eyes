@@ -195,7 +195,7 @@ function renderGoalAchievementSollIst(result){
       +successCell(successSoll(g),true,goalStatusView(g).tone)
       +successCell(successOf(i),false)
       +'<td style="text-align:right;padding:6px 8px;color:var(--n6)" title="Erreichungsgrad im mittleren Szenario (Median), SOLL / IST">'+pct(g.median_achievement_pct)+' / '+pct(i.median_achievement_pct)+'</td>'
-      +'<td style="text-align:right;padding:6px 8px;color:var(--n6)" title="Fehlbetrag im ung\u00fcnstigen Szenario (P25), SOLL / IST">'+escapeHtml(shortfallSoll(g))+' / '+chf(i.pessimistic_shortfall_rappen)+'</td>'
+      +'<td style="text-align:right;padding:6px 8px;color:var(--n6)" title="Fehlbetrag im ung\u00fcnstigen Szenario (P25), SOLL / IST">'+escapeHtml(shortfallSoll(g))+' / '+chf(i.shortfall_p25_display_rappen!=null?i.shortfall_p25_display_rappen:i.pessimistic_shortfall_rappen)+'</td>'  // mcq2 (P25): IST ebenfalls >= 2 SE
       +'</tr>';
   }).join('');
   el.style.display='';

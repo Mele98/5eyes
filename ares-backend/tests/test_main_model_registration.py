@@ -512,7 +512,15 @@ GOLDEN_SORTED_TABLES_SHA256 = "c6bd25e5fcfea993dcdd595aa6b56de9b50d4aef775823d68
 # calculation_digest, display_precision (alle optional, Default None); kein Pfad,
 # kein bestehendes Feld geaendert (Feld-Diff api/openapi.json: 55 hinzugefuegte,
 # 0 entfernte Zeilen, export_openapi.py; openapi.ts per gen:api-types). Vorher 6e787103...8ff2.
-GOLDEN_OPENAPI_SHA256 = "d81532ccfd25004ad21011b7be5d45ed3662b7f0de557fd9e8460ec4ad0eb0aa"
+# mcq2 (A1212 A1, G5-Befund: pydantic verwarf die Nachbewertungsfelder lautlos):
+# GoalAnalysisResponse + success_probability_n_paths, success_precision_note,
+# status_reevaluation_note, shortfall_p25_display_rappen; GoalShortfallResponse +
+# shortfall_p25_display_rappen; MonteCarloGoalSummaryResponse + success_paths,
+# sample_paths, shortfall_p25_display_step_rappen; MonteCarloResponse +
+# target_plan_solvency (alle optional, Default None); kein Pfad, kein Feld geaendert
+# (Feld-Diff api/openapi.json: 99 hinzugefuegte, 0 entfernte Zeilen, export_openapi.py;
+# openapi.ts per gen-api-types). Vorher d81532cc...0aa.
+GOLDEN_OPENAPI_SHA256 = "84b12c9f54166a32b42445d85915cbaf748441e6c50d5582de5ff3ac7171441e"
 
 _PROBE = """
 import hashlib, json

@@ -357,3 +357,22 @@ def test_shortfall_is_the_simulation_rounded_to_its_precision(case):
         if raw:
             step = summary["shortfall_p25_display_step_rappen"]
             assert step and shown % step == 0 and abs(shown - raw) <= step
+
+
+def test_response_models_keep_the_reevaluation_fields():
+    """G5-Befund (App ohne Genauigkeitssatz, IST-Fehlbetrag roh): die Antwortmodelle
+    verwarfen die neuen Felder lautlos. Jetzt deklariert, die App liest sie."""
+    from schemas.allocation import GoalAnalysisResponse, GoalShortfallResponse, MonteCarloGoalSummaryResponse
+
+    goal = GoalAnalysisResponse(
+        goal_id="g", label="Ziel", goal_type="Vermögensziel", goal_scope="advisory", rank=1, weight_bps=10000,
+        target_amount_rappen=1, status="knapp", success_probability_n_paths=20_000, success_precision_note="Satz",
+        status_reevaluation_note="Hinweis", shortfall_p25_display_rappen=295_000_000,
+    ).model_dump()
+    assert (goal["success_probability_n_paths"], goal["success_precision_note"], goal["status_reevaluation_note"],
+            goal["shortfall_p25_display_rappen"]) == (20_000, "Satz", "Hinweis", 295_000_000)
+    assert "shortfall_p25_display_rappen" in GoalShortfallResponse.model_fields
+    summary = MonteCarloGoalSummaryResponse(goal_id="g", label="Ziel", years=3, success_paths=2_669, sample_paths=20_000,
+                                            shortfall_p25_display_step_rappen=5_000_000).model_dump()
+    assert (summary["success_paths"], summary["sample_paths"], summary["shortfall_p25_display_step_rappen"]) == (
+        2_669, 20_000, 5_000_000)

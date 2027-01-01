@@ -11779,6 +11779,8 @@ export interface components {
             projected_value_rappen?: number | null;
             /** Rank */
             rank: number;
+            /** Shortfall P25 Display Rappen */
+            shortfall_p25_display_rappen?: number | null;
             /** Start Date */
             start_date?: string | null;
             /** Status */
@@ -11789,10 +11791,16 @@ export interface components {
             status_color?: string | null;
             /** Status Label */
             status_label?: string | null;
+            /** Status Reevaluation Note */
+            status_reevaluation_note?: string | null;
             /** Status Tone */
             status_tone?: string | null;
+            /** Success Precision Note */
+            success_precision_note?: string | null;
             /** Success Probability */
             success_probability?: number | null;
+            /** Success Probability N Paths */
+            success_probability_n_paths?: number | null;
             /** Success Probability Pct */
             success_probability_pct?: number | null;
             /** Success Probability Source */
@@ -12012,6 +12020,8 @@ export interface components {
             reference_kind?: string | null;
             /** Reference Rappen */
             reference_rappen?: number | null;
+            /** Shortfall P25 Display Rappen */
+            shortfall_p25_display_rappen?: number | null;
             /** Shortfall P25 Rappen */
             shortfall_p25_rappen?: number | null;
             /** Snapshot Version */
@@ -13381,8 +13391,14 @@ export interface components {
             projected_value_p50_rappen?: number | null;
             /** Projected Value P90 Rappen */
             projected_value_p90_rappen?: number | null;
+            /** Sample Paths */
+            sample_paths?: number | null;
             /** Score */
             score?: number | null;
+            /** Shortfall P25 Display Step Rappen */
+            shortfall_p25_display_step_rappen?: number | null;
+            /** Success Paths */
+            success_paths?: number | null;
             /** Success Rate Pct */
             success_rate_pct?: number | null;
             /** Years */
@@ -13462,6 +13478,8 @@ export interface components {
             target_p50_series_rappen: number[];
             /** Target P90 Series Rappen */
             target_p90_series_rappen: number[];
+            /** Target Plan Solvency */
+            target_plan_solvency?: Record<string, unknown> | null;
             /** Target Var 95 1Y Bps */
             target_var_95_1y_bps: number;
             /** Target Volatility 1Y Bps */
