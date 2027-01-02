@@ -17,11 +17,11 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
-from core.customer_terms import (
+from core.customer_terms import SIMULATED_VOLATILITY_LABEL
+from core.depletion_display import (
     FUNDING_GAP_DEFINITION_TEXT,
     FUNDING_GAP_SCENARIO_NOTE,
     FUNDING_GAP_SIMULATIONS_LABEL,
-    SIMULATED_VOLATILITY_LABEL,
     funding_gap_simulations_text,
     wealth_with_funding_gap_text,
 )

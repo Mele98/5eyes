@@ -17935,6 +17935,8 @@ export interface components {
             max_users?: number | null;
             /** Min Risk Score For Mandate Block */
             min_risk_score_for_mandate_block?: string | null;
+            /** Min Risk Score For Mandate Block Text */
+            min_risk_score_for_mandate_block_text?: string | null;
             /** Min Risk Score For Mandate Bps */
             min_risk_score_for_mandate_bps?: number | null;
             /**
@@ -18034,6 +18036,8 @@ export interface components {
             max_users?: number | null;
             /** Min Risk Score For Mandate Block */
             min_risk_score_for_mandate_block?: string | null;
+            /** Min Risk Score For Mandate Block Text */
+            min_risk_score_for_mandate_block_text?: string | null;
             /** Min Risk Score For Mandate Bps */
             min_risk_score_for_mandate_bps?: number | null;
             /**

@@ -27,6 +27,7 @@ if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
 
 from core import customer_terms as T  # noqa: E402
+from core import depletion_display as D  # noqa: E402  (A1216/H-401)
 from models import tenant  # noqa: E402,F401  (Mapper-Registry)
 
 
@@ -320,10 +321,10 @@ def test_counter_row_appears_even_when_no_shown_quantile_is_negative():
 
 
 def test_counter_text_oracle_and_not_calculated():
-    assert T.funding_gap_simulations_text(312, 2500) == "312 von 2'500"
-    assert T.funding_gap_simulations_text(0, 250) == "0 von 250"
+    assert D.funding_gap_simulations_text(312, 2500) == "312 von 2'500"
+    assert D.funding_gap_simulations_text(0, 250) == "0 von 250"
     for bad in ((None, 2500), (3, None), (True, 2500), (3, 0)):
-        assert T.funding_gap_simulations_text(*bad) == "nicht berechnet"
+        assert D.funding_gap_simulations_text(*bad) == "nicht berechnet"
 
 
 def _fan_counter_run(monkeypatch, runs):
@@ -412,5 +413,5 @@ def test_g5_table_repeats_its_head_and_hints_are_separate_9pt_paragraphs():
     assert ("NOSPLIT", (0, rows - 3), (-1, rows - 1)) in [tuple(c[:3]) for c in table._spanCmds + table._nosplitCmds]
     hints = flow[2:]
     texts = [p.getPlainText() for p in hints]
-    assert len(hints) == 3 and texts[1] == T.FUNDING_GAP_DEFINITION_TEXT and texts[2] == T.FUNDING_GAP_SCENARIO_NOTE
+    assert len(hints) == 3 and texts[1] == D.FUNDING_GAP_DEFINITION_TEXT and texts[2] == D.FUNDING_GAP_SCENARIO_NOTE
     assert all(p.style.fontSize >= 9 for p in hints)

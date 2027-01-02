@@ -31,7 +31,7 @@
   function baseCcy(){ return (typeof mandateCurrency === 'function' && mandateCurrency()) || 'Basiswährung'; }
   function notice(level, message){ try { if (typeof showAppNotice === 'function') showAppNotice({level: level, message: message}); } catch(_){} }
 
-  // ---------------------------------------------------------------- Firma (E2E-02/13)
+  // ---------------- Firma (E2E-02/13)
   var FIRM_EXPLAIN = 'Freigeben (publizieren) darf jede aktive Person mit Rolle «Admin» oder «Berater». '
     + 'Ein Berater sieht nur die eigenen Kunden; die zweite Person ist deshalb in der Regel ein Admin. '
     + 'Die Rolle «Compliance-Prüfung» gibt keine Soll-Allokation frei.';
@@ -258,7 +258,7 @@
     return false;
   }
 
-  // ------------------------------------------------ Wechselkurse (E2E-01/04/05)
+  // ---------------- Wechselkurse (E2E-01/04/05)
   var fxCache = null;
   async function fxRates(force){
     if (!fxCache || force) { try { fxCache = await API.get('/fx-rates/current'); } catch(_) { fxCache = null; } }
@@ -509,7 +509,7 @@
       + '<a href="#" x-click="' + xCall('openFxQuickEditor',foreign) + ';$prevent()">Wechselkurs erfassen</a></div>';
   }
 
-  // ---------------------------------------------------------------- Finalisieren (E2E-06)
+  // ---------------- Finalisieren (E2E-06)
   var FINALIZE_CODES = ['CCX_ENVELOPE_MISSING', 'CCX_BINDING_MISSING', 'CCX_INPUT_STALE', 'CCX_FRESHNESS_UNKNOWN', 'CCX_RESULT_SUPERSEDED', 'CCX_ENVELOPE_HASH_MISMATCH'];
   function mountFinalizeButton(){
     var refresh = byId('btn-po-refresh');
@@ -565,7 +565,7 @@
     return true;
   }
 
-  // ---------------------------------------------------------------- Depotbank (E2E-10)
+  // ---------------- Depotbank (E2E-10)
   function populateRecipeDepotBanks(){
     var sel = byId('recipe-depot-bank');
     if (!sel) return [];
@@ -579,7 +579,7 @@
     return banks;
   }
 
-  // ------------------------------------------------ Musterprodukte (E2E-07)
+  // ---------------- Musterprodukte (E2E-07)
   // Musterprodukt = ohne ISIN (wie im Portfolio-PDF); echte Produkte kommen mit ISIN ins Fonds-Universum.
   function isSampleProduct(p){ return !!p && !String(p.isin || '').trim(); }
   function sampleProductText(positions){
@@ -609,7 +609,7 @@
     return txt;
   }
 
-  // ------------------------------------------------ Prognose-Verzehr (E2E-12)
+  // ---------------- Prognose-Verzehr (E2E-12)
   // Erste Spalte unter null (N-915-05: strikt < 0), Jahr wie die Achse (H-325 N3, depletion_display).
   function depletionYear(labels, series){
     for (var i = 0; i < (series || []).length; i++) { if (Number(series[i]) < 0) { var y = labels && labels[i] != null ? String(labels[i]).slice(0, 4) : null; return y && i ? String(y - 1) : y; } }
@@ -634,7 +634,7 @@
     }
     return low ? 'Im ungünstigen Verlauf (10-%-Wert): ' + depletionPhrase(p10, low) + '.' + tail : '';
   }
-  // Kennzahl "Prognose <Jahr>": negativer Endwert wird als Verzehr beschriftet.
+  var FUNDING_GAP_DEFINITION_TEXT = 'Aufgebrauchtes Vermögen wird mit 0 ausgewiesen, nie negativ. Die Finanzierungslücke ist die Summe der Ausgaben (einschliesslich Gebühren und Steuern), die danach bis zum Ende der Prognose nicht gedeckt sind: nominal, ohne Zins; spätere Zuflüsse verringern sie.'; // = core/customer_terms
   function markProjectionDepletion(valueId, projectedRappen, result){
     var el = byId(valueId);
     if (!el || !el.previousElementSibling || !(Number(projectedRappen) < 0)) return null;
@@ -644,11 +644,11 @@
     var labels = (mc && mc.year_labels) || (sim && sim.year_labels) || [];
     var year = depletionYear(labels, series);
     el.previousElementSibling.textContent = year ? depletionPhrase(series, year) : 'Finanzierungslücke';
-    el.title = 'Finanzierungslücke am Ende der Prognose (Wert unter null).';
+    el.title = FUNDING_GAP_DEFINITION_TEXT;
     return year;
   }
 
-  // ------------------------------------------------ Pensionierungsjahr (E2E-14)
+  // ---------------- Pensionierungsjahr (E2E-14)
   function mountRetirementCard(){
     var pad = document.querySelector('#page-cf .pad');
     if (!pad || byId('cf-retirement')) return;
@@ -752,7 +752,7 @@
   window.isSampleProduct = isSampleProduct;
   window.renderSampleProductWarning = renderSampleProductWarning;
   window.fanDepletionSentence = fanDepletionSentence;
-  window.markProjectionDepletion = markProjectionDepletion;
+  window.markProjectionDepletion = markProjectionDepletion; window.aresFundingGapDefinitionText = FUNDING_GAP_DEFINITION_TEXT;
   window.renderRetirementCard = renderRetirementCard;
   window.saveRetirementYear = saveRetirementYear;
 })();

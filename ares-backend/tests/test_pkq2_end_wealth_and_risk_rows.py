@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 
 from core import customer_terms as T
+from core import depletion_display as D  # A1216/H-401: eine Quelle der Finanzierungsluecke
 
 BACKEND = Path(__file__).resolve().parents[1]
 FRONT = BACKEND.parent / "ares-desktop" / "frontend"
@@ -62,9 +63,10 @@ def test_wealth_and_gap_none_stays_none():
 def test_funding_gap_term_is_one_word_everywhere():
     from core.depletion_display import FUNDING_GAP_PHRASE
 
-    assert T.FUNDING_GAP_LABEL == FUNDING_GAP_PHRASE == "Finanzierungslücke"
-    assert "nie negativ" in T.FUNDING_GAP_DEFINITION_TEXT
-    assert "ohne Zins" in T.FUNDING_GAP_DEFINITION_TEXT and "ß" not in T.FUNDING_GAP_DEFINITION_TEXT
+    assert D.FUNDING_GAP_PHRASE == FUNDING_GAP_PHRASE == "Finanzierungslücke"
+    assert not hasattr(T, "FUNDING_GAP_LABEL")  # A1216/H-401: keine Dublette in customer_terms
+    assert "nie negativ" in D.FUNDING_GAP_DEFINITION_TEXT
+    assert "ohne Zins" in D.FUNDING_GAP_DEFINITION_TEXT and "ß" not in D.FUNDING_GAP_DEFINITION_TEXT
 
 
 # ------------------------------------------------------------------ P1-1 PDF-Tabelle
@@ -95,7 +97,7 @@ def _chf(rappen):
 
 def _gap(rappen):
     """Orakel C-H376-03: Endvermoegen 0, Luecke des Szenarios in derselben Zelle."""
-    return f"CHF 0 ({T.FUNDING_GAP_LABEL} {_chf(rappen)})"
+    return f"CHF 0 ({D.FUNDING_GAP_PHRASE} {_chf(rappen)})"
 
 
 def test_depleted_end_values_are_zero_and_gap_rows_carry_the_amount():
@@ -107,12 +109,12 @@ def test_depleted_end_values_are_zero_and_gap_rows_carry_the_amount():
     assert by_label["Erwartetes Endvermögen Ende 2070 (Median)"] == [_gap(523723552), _gap(610844790)]
     assert by_label["Endvermögen Ende 2070 pessimistisch (P10)"] == [_gap(767148465), _gap(773544913)]
     assert by_label["Endvermögen Ende 2070 optimistisch (P90)"] == [_chf(874679376), _chf(468816223)]
-    assert not any(label.startswith(T.FUNDING_GAP_LABEL) for label in by_label), by_label
+    assert not any(label.startswith(D.FUNDING_GAP_PHRASE) for label in by_label), by_label
     # Ohne Zaehler (Altlauf) «nicht berechnet», nie aus dem Quantil geschaetzt.
-    assert by_label[f"{T.FUNDING_GAP_SIMULATIONS_LABEL} Ende 2070"] == ["nicht berechnet", "nicht berechnet"]
+    assert by_label[f"{D.FUNDING_GAP_SIMULATIONS_LABEL} Ende 2070"] == ["nicht berechnet", "nicht berechnet"]
     # Kein negativer Betrag in irgendeiner Zelle.
     assert not any(cell.startswith(("CHF -", "CHF −")) or " -" in cell for row in rows for cell in row), rows
-    assert T.FUNDING_GAP_DEFINITION_TEXT in notes and T.FUNDING_GAP_SCENARIO_NOTE in notes
+    assert D.FUNDING_GAP_DEFINITION_TEXT in notes and D.FUNDING_GAP_SCENARIO_NOTE in notes
     assert "Werte unter null" not in notes
     assert "aufgebraucht bis Ende 2051" in notes
 
@@ -137,13 +139,13 @@ def test_positive_case_table_is_unchanged():
         "Rendite/Risiko (Sharpe, risikofrei 0.80 %)",
     ]
     assert rows[1][1:] == [_chf(161714066), _chf(133992964)]
-    assert T.FUNDING_GAP_LABEL not in notes and "aufgebraucht" not in notes
+    assert D.FUNDING_GAP_PHRASE not in notes and "aufgebraucht" not in notes
 
 
 def test_exact_zero_end_value_is_not_a_gap():
     rows, _ = _table_rows(target_median_end_rappen=1, current_median_end_rappen=1,
                           target_p10_end_rappen=1, current_p10_end_rappen=1)
-    assert not any(r[0].startswith(T.FUNDING_GAP_LABEL) for r in rows)
+    assert not any(r[0].startswith(D.FUNDING_GAP_PHRASE) for r in rows)
 
 
 def test_no_customer_pdf_says_values_below_zero():
@@ -160,7 +162,7 @@ def test_app_table_never_shows_negative_end_wealth():
     # Helfer lokal in renderAaProjectionEndValues (Monolith eigenstaendig, CI-Harness
     # extrahiert nur Monolith-Funktionen); Begriff wie customer_terms.
     assert ("var ew=function(v){return !v?'—':v>0?formatCompactCHF(v/100):formatCompactCHF(0)+' ("
-            + T.FUNDING_GAP_LABEL + " '+formatCompactCHF(-v/100)+')';};") in src
+            + D.FUNDING_GAP_PHRASE + " '+formatCompactCHF(-v/100)+')';};") in src
     for cell, var in (("median", "tMed"), ("current-median", "cMed"), ("p90", "tP90"),
                       ("current-p90", "cP90"), ("p10", "tP10"), ("current-p10", "cP10")):
         assert f"setText('aa-proj-{cell}',ew({var}));" in src
@@ -354,15 +356,15 @@ def test_app_table_runs_with_depleted_and_normal_payload():
     out = _run_js(fns, body)
     zero, gap_med, p90, ok_med, ok_cur = out["fmt"]
     dep, ok = out["dep"], out["ok"]
-    assert dep["aa-proj-median"] == f"{zero} ({T.FUNDING_GAP_LABEL} {gap_med})"
+    assert dep["aa-proj-median"] == f"{zero} ({D.FUNDING_GAP_PHRASE} {gap_med})"
     assert dep["aa-proj-p90"] == p90
-    assert all(dep[k].startswith(zero + " (" + T.FUNDING_GAP_LABEL) for k in
+    assert all(dep[k].startswith(zero + " (" + D.FUNDING_GAP_PHRASE) for k in
                ("aa-proj-p10", "aa-proj-current-median", "aa-proj-current-p10"))
     cells = [dep[f"aa-proj-{k}"] for k in ("median", "current-median", "p90", "current-p90", "p10", "current-p10")]
     assert not any("-" in v or "−" in v for v in cells), cells
     assert dep["delta"] == "nicht aussagekräftig"
     assert ok["aa-proj-median"] == ok_med and ok["aa-proj-current-median"] == ok_cur
-    assert T.FUNDING_GAP_LABEL not in json.dumps(ok, ensure_ascii=False)
+    assert D.FUNDING_GAP_PHRASE not in json.dumps(ok, ensure_ascii=False)
     assert ok["delta"].startswith("+")
 
 

@@ -100,7 +100,7 @@ def test_sollist_table_has_no_minus_100_or_sharpe_on_depletion():
     assert "nicht aussagekräftig – Vermögen aufgebraucht bis Ende 2040" in text
     # pkq2 (P1-1) / C-H376-03: Endvermoegen nie negativ -- der Betrag steht als
     # Finanzierungsluecke beim Szenario, mit Definition; Volatilitaet unveraendert.
-    from core.customer_terms import FUNDING_GAP_DEFINITION_TEXT
+    from core.depletion_display import FUNDING_GAP_DEFINITION_TEXT
 
     assert "Werte unter null" not in text and FUNDING_GAP_DEFINITION_TEXT in " ".join(text.split())
     assert "Erwartetes Endvermögen Ende 2054 (Median) CHF 0 (Finanzierungslücke CHF 803'336)" in " ".join(text.split())

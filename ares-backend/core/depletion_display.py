@@ -162,6 +162,41 @@ def fan_depletion_note(paths: dict | None) -> str | None:
     )
 
 
+# pkq2 (P1-1): Vermoegen ist nie negativ. Faellt ein Verlauf unter null, ist das
+# Vermoegen aufgebraucht (Anzeige CHF 0); die danach nicht gedeckten Ausgaben
+# fuehrt der Rechenkern als Fehlbestand (Pfadwert unter null, ohne Zins,
+# spaetere Zufluesse tilgen ihn zuerst). A1216/H-401: eine Quelle -- hier, mit
+# FUNDING_GAP_PHRASE (vorher Dublette FUNDING_GAP_LABEL in core.customer_terms).
+FUNDING_GAP_DEFINITION_TEXT = (
+    "Aufgebrauchtes Vermögen wird mit 0 ausgewiesen, nie negativ. Die "
+    + FUNDING_GAP_PHRASE + " ist die Summe der Ausgaben (einschliesslich Gebühren und "
+    "Steuern), die danach bis zum Ende der Prognose nicht gedeckt sind: nominal, ohne "
+    "Zins; spätere Zuflüsse verringern sie."
+)
+# C-H376-03 (Codex H-376): die Finanzierungsluecke gehoert zum Szenario. Die
+# Luecke im Verlauf des 10-%-Werts des Vermoegens ist NICHT der 10-%-Wert der
+# Luecken -- darum steht der Betrag in der Zelle des Szenarios, und die Zahl der
+# Simulationen mit Luecke am Ende kommt aus einem Zaehler, nie aus einem Quantil.
+FUNDING_GAP_SIMULATIONS_LABEL = "Simulationen mit " + FUNDING_GAP_PHRASE
+FUNDING_GAP_SCENARIO_NOTE = (
+    "Die " + FUNDING_GAP_PHRASE + " steht beim jeweiligen Szenario: Sie gehört zum Verlauf "
+    "mit diesem Endvermögen (Median, 10-%- bzw. 90-%-Wert) und ist kein Quantil der "
+    "Lücken. Die Zahl der Simulationen mit " + FUNDING_GAP_PHRASE + " ist gezählt."
+)
+
+
+def wealth_with_funding_gap_text(wealth_text: str, gap_text: str | None) -> str:
+    """C-H376-03: «CHF 0 (Finanzierungslücke CHF 5'237'236)» -- wie die App-Tabelle."""
+    return f"{wealth_text} ({FUNDING_GAP_PHRASE} {gap_text})" if gap_text else wealth_text
+
+
+def funding_gap_simulations_text(count: int | None, simulations: int | None) -> str:
+    """C-H376-03: «312 von 2'500» aus Zaehlern; ohne Zaehler «nicht berechnet»."""
+    if type(count) is not int or type(simulations) is not int or simulations <= 0:
+        return "nicht berechnet"
+    return f"{count:,} von {simulations:,}".replace(",", "'")
+
+
 def wealth_and_funding_gap(value) -> tuple[int | None, int | None]:
     """pkq2 (P1-1): Pfadwert in Rappen -> (Vermoegen, Finanzierungsluecke),
     beide >= 0. Der Rechenkern fuehrt nicht gedeckte Ausgaben als Pfadwert unter

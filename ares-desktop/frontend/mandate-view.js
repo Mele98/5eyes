@@ -496,7 +496,7 @@
     var info = depletionInfo(a);
     var depleted = info.year && info.start > 0;
     var el = txt('sr-proj-wealth', depleted ? 'Aufgebraucht bis Ende ' + info.year : 'Finanzierungslücke');
-    if (el) el.title = 'Mittlerer Verlauf: Das Vermögen reicht nicht bis zum Ende der Prognose. Werte unter null werden als Finanzierungslücke ausgewiesen, nicht als Vermögen.';
+    if (el) el.title = 'Mittlerer Verlauf: Das Vermögen reicht nicht bis zum Ende der Prognose. ' + (window.aresFundingGapDefinitionText || '');
     var horizon = g('projectionHorizonYearLabel') ? projectionHorizonYearLabel(info.sim) : '';
     if (el && el.previousElementSibling) el.previousElementSibling.textContent = horizon ? 'Prognose ' + horizon : 'Prognose';
     txt('sr-proj-sub', (depleted ? 'Vermögen aufgebraucht bis Ende ' + info.year : (info.year ? 'Finanzierungslücke ab ' + info.year : 'Finanzierungslücke')) + ' (mittlerer Verlauf)');

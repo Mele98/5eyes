@@ -33221,6 +33221,17 @@
             ],
             "title": "Min Risk Score For Mandate Block"
           },
+          "min_risk_score_for_mandate_block_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Risk Score For Mandate Block Text"
+          },
           "min_risk_score_for_mandate_bps": {
             "anyOf": [
               {
@@ -33479,6 +33490,17 @@
               }
             ],
             "title": "Min Risk Score For Mandate Block"
+          },
+          "min_risk_score_for_mandate_block_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Risk Score For Mandate Block Text"
           },
           "min_risk_score_for_mandate_bps": {
             "anyOf": [

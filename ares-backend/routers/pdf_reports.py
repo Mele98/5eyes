@@ -66,7 +66,7 @@ from services.document_archive import (
 )
 from services.cost_disclosure import build_cost_disclosure, fee_agreement_missing
 from core import sustainability_preference as sustainability
-from core.minimum_risk_score import InvalidMinRiskScoreError, min_risk_score_state  # PK-17, C-H376-03
+from core.minimum_risk_score import InvalidMinRiskScoreError, is_discretionary_mandate, min_risk_score_state  # PK-17, C-H376-03
 from core.reason_codes import DomainError, ReasonCode
 from services.portfolio_engine_payload import ESG_CUSTOMER_CLAIM_LABELS, run_ter_lookup
 from services.depot_check import fixed_reserve_notes, wealth_basis_breakdown
@@ -1563,7 +1563,12 @@ def _assert_client_pdf_kyc_review(db: Session, mandate: Mandate, current_user: U
 def _min_risk_score_lines(mandate, assessment, score_x10) -> tuple:
     """PK-17 (H-323 B3): Satz zum Mindestscore der Firma fuer eine
     Vermoegensverwaltung (ohne Punktewerte). Ohne Schwelle oder ohne
-    Risikoprofilierung leer -- Dokument und Archiv-Hash bitgleich zu heute."""
+    Risikoprofilierung leer -- Dokument und Archiv-Hash bitgleich zu heute.
+    A1200b F2: dieselbe Regel wie das Rechengate -- die Schwelle gilt nur fuer
+    ein Vermoegensverwaltungsmandat; eine Anlageberatung hat keinen Satz und
+    wird von einer ungueltig gespeicherten Schwelle nie gesperrt."""
+    if not is_discretionary_mandate(mandate):
+        return ()
     try:
         state = min_risk_score_state(mandate, score_x10) if assessment is not None else None
     except InvalidMinRiskScoreError as exc:  # C-H376-03: kein Satz ohne gueltige Schwelle

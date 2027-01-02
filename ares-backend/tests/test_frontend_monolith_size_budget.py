@@ -525,14 +525,14 @@ EXTRACTED_PART_BUDGETS = {
     "allocation-publication.js": (274, 14302),  # H-287: kein Sperrgrund im Kundengespraech (+6 Z./+527 B)
     "finalize-attestation.js": (24, 1621),
     "fx-rates-editor.js": (252, 13705),  # K-40: +Inflationsplaner aus ares-main-12.js, per createElement statt innerHTML (H-217)
-    "mandate-view.js": (604, 35128),  # K-24/H-287: netOf signiert; Budget gehalten (Kommentare gekuerzt), Bytes gesenkt; H-325 gesenkt
+    "mandate-view.js": (604, 35093),  # K-24/H-287: netOf signiert; Budget gehalten (Kommentare gekuerzt), Bytes gesenkt; H-325 gesenkt; A1200b gesenkt
     "kn3-ui.js": (258, 14883),
     "kn4-ui.js": (250, 14025),
     "kn5-ui.js": (105, 6960),
     "p5c-ui.js": (44, 3318),
     "conflict-mitigation.js": (14, 854),
     "ux-step-states.js": (43, 2177),
-    "advisor-guidance.js": (758, 46211),  # H-325: gesenkt
+    "advisor-guidance.js": (758, 46204),  # H-325: gesenkt; A1200b F1 (Textquelle, Trennlinien gekuerzt) gesenkt
 }
 
 

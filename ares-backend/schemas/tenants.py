@@ -15,6 +15,7 @@ from core.minimum_risk_score import (
     InvalidMinRiskScoreError,
     read_min_risk_score_setting,
 )
+from core.customer_terms import MIN_RISK_SCORE_INVALID_MESSAGE
 
 from models.tenant import (
     ALLOWED_LICENSE_STATUS,
@@ -188,6 +189,8 @@ class TenantResponse(BaseModel):
     min_risk_score_for_mandate_bps: Optional[int] = None
     min_risk_score_for_mandate_state: Literal["none", "set", "invalid"] = "none"
     min_risk_score_for_mandate_block: Optional[str] = None
+    # A1200b F3: Sperrtext aus core/customer_terms (eine Quelle fuer Maske und 409).
+    min_risk_score_for_mandate_block_text: Optional[str] = None
     is_active: int
     created_at: str
     updated_at: str
@@ -213,7 +216,8 @@ class TenantResponse(BaseModel):
             state, block = MIN_RISK_SCORE_STATE_INVALID, values[block_key]
         elif given is not None and (given != state or values.get(block_key) != block):
             raise ValueError(f"Mindestscore: Zustand {given!r} passt nicht zum Wert {values.get(key)!r}")
-        values.update({key: bps, state_key: state, block_key: block})
+        values.update({key: bps, state_key: state, block_key: block,
+                       "min_risk_score_for_mandate_block_text": MIN_RISK_SCORE_INVALID_MESSAGE if block else None})
         return handler(values)
 
 
