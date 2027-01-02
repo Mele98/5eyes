@@ -194,5 +194,6 @@ def test_same_quantity_same_currency_on_every_channel(api, advisor_user, currenc
     assert ticks <= {currency}, ticks  # MC-Achse/-Saetze in der Waehrung des Servers
     if mc.get("projection_status") == "current" and not mc.get("data_pending"):
         assert ticks == {currency}, ("MC-Achse fehlt im Beratungsbericht", ticks)
-    total = re.search(r"Total Beratungsverm(?:ö|oe)gen\s+(?:100\.0 %\s+|–\s+)?([A-Z]{3}) [\d']+", strategy_pdf)
+    # pk69i (A1182f P2-A): Mandat aus _create_client_and_mandate ist VV -> «Total Verwaltetes Vermögen».
+    total = re.search(r"Total Verwaltetes Vermögen\s+(?:100\.0 %\s+|–\s+)?([A-Z]{3}) [\d']+", strategy_pdf)
     assert total and total.group(1) == currency, total

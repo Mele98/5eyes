@@ -69,7 +69,7 @@ def build_cost_disclosure_flowables(
         data.payload,
         styles,
         compact=True,
-        mandate_type=ctx.mandate_type,
+        mandate_type=getattr(ctx, "mandate_type", None),
     ))
     # H-179 R-1: Zuwendungen der Depotbank an den Finanzdienstleister
     # (strukturierte, freigegebene Angabe der Firma; sachliche Wiedergabe).

@@ -116,7 +116,7 @@
   },
   {
    "file": "ares-backend/services/pdf/components/depotcheck_soll.py",
-   "code": "def make_cost_table(costs: Mapping[str, object], base_currency: str = \"CHF\") -> Table:",
+   "code": "def make_cost_table(costs: Mapping[str, object], base_currency: str = \"CHF\", *,",
    "count": 1,
    "context": "make_cost_table",
    "reason": "depotcheck_soll.py make_cost_table: Signatur-Default; die PDF-Dokumente rufen mit ctx.base_currency bzw. der Datensatzwaehrung auf (mandates.base_currency NOT NULL). Der Default greift nur bei direktem Komponentenaufruf ohne Waehrung (Tests)."
@@ -193,7 +193,7 @@
   },
   {
    "file": "ares-backend/services/pdf/components/kostenausweis.py",
-   "code": "def _total_row(label: str, bps: Any, amount: Any, styles, *, currency: str = \"CHF\", strong: bool) -> list[Any]:",
+   "code": "def _total_row(label: str, bps: Any, amount: Any, styles, *, currency: str = \"CHF\", strong: bool,",
    "count": 1,
    "context": "_total_row",
    "reason": "kostenausweis.py _total_row: Signatur-Default; die PDF-Dokumente rufen mit ctx.base_currency bzw. der Datensatzwaehrung auf (mandates.base_currency NOT NULL). Der Default greift nur bei direktem Komponentenaufruf ohne Waehrung (Tests)."
@@ -382,7 +382,7 @@
   },
   {
    "file": "ares-backend/services/pdf/documents/advisory_report.py",
-   "code": "def _build_wealth_summary_block(wealth: dict, styles: dict, *, currency: str = \"CHF\"):",
+   "code": "def _build_wealth_summary_block(wealth: dict, styles: dict, *, currency: str = \"CHF\",",
    "count": 1,
    "context": "_build_wealth_summary_block",
    "reason": "advisory_report.py _build_wealth_summary_block: Signatur-Default; die PDF-Dokumente rufen mit ctx.base_currency bzw. der Datensatzwaehrung auf (mandates.base_currency NOT NULL). Der Default greift nur bei direktem Komponentenaufruf ohne Waehrung (Tests)."

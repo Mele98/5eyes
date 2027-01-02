@@ -46,29 +46,33 @@ def _pages(pdf: bytes) -> list[str]:
 
 
 def soll_texts_per_class(page_texts: list[str], labels=CLASSES) -> dict[str, set[str]]:
-    """Je Anlageklasse alle angezeigten Zielquoten: Zeile = Klassenname, danach die
-    erste Prozentzeile mit einer Nachkommastelle («SOLL 33.3 %» im Balken,
-    «33.3 %» in Tabellen). Bandbreiten («28.3 % – 38.4 %») und IST zaehlen nicht."""
+    """Je Anlageklasse alle angezeigten Zielquoten: Klassenname am Zeilenanfang, danach
+    (optional «IST x %», optional «SOLL») die erste Prozentangabe mit einer
+    Nachkommastelle («SOLL 33.3 %» im Balken, «33.3 %» in Tabellen). Bandbreiten
+    («28.3 % – 38.4 %») und IST zaehlen nicht. Unabhaengig davon, ob der
+    Textextraktor die Zellen einer Zeile auf eine oder mehrere Zeilen legt
+    (pypdf 6: je Zelle eine Zeile, pypdf 7.4.2 in CI: eine Zeile je Tabellenzeile)."""
     found: dict[str, set[str]] = {label: set() for label in labels}
+    names = "|".join(re.escape(label) for label in labels)
+    pattern = re.compile(r"(?m)^(" + names + r")[ \t]*\n?[ \t]*(?:IST\s+-?\d+\.\d %\s+)?(?:SOLL\s+)?"
+                         r"(-?\d+\.\d %)(?!\s*[–-]\s*\d)")
     for page in page_texts:
-        lines = [line.strip() for line in page.splitlines()]
-        for i, line in enumerate(lines):
-            if line not in found:
-                continue
-            for nxt in lines[i + 1:i + 4]:
-                candidate = nxt[5:].strip() if nxt.startswith("SOLL ") else nxt
-                if nxt.startswith("IST "):
-                    continue
-                if PCT_LINE.match(candidate):
-                    found[line].add(candidate)
-                break
+        text = "\n".join(line.strip() for line in page.splitlines())
+        for match in pattern.finditer(text):
+            found[match.group(1)].add(match.group(2))
     return found
 
 
 def test_soll_text_reader_positive_and_negative_controls():
+    # pypdf 6 (je Zelle eine Zeile)
     assert soll_texts_per_class(["Aktien\nIST  25.0 %\nSOLL 33.3 %\nAktien\n33.4 %\n28.3 % – 38.4 %"]) == {
         "Aktien": {"33.3 %", "33.4 %"}, "Obligationen": set(), "Liquidität": set()}
+    # pypdf 7.4.2 (eine Zeile je Tabellenzeile) -- Layout der CI
+    assert soll_texts_per_class(["Aktien IST  25.0 %\nSOLL 33.3 %\nAktien 33.4 % 28.3 % – 38.4 %"]) == {
+        "Aktien": {"33.3 %", "33.4 %"}, "Obligationen": set(), "Liquidität": set()}
     assert soll_texts_per_class(["Aktien\nAktien Schweiz\n29.2 %"])["Aktien"] == set()
+    assert soll_texts_per_class(["Aktien Schweiz 29.2 %"])["Aktien"] == set()
+    assert soll_texts_per_class(["Aktien 28.3 % – 38.4 %"])["Aktien"] == set()
 
 
 # ------------------------------------------------------------------ P2-B (Render)

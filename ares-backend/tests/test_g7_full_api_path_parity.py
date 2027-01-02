@@ -187,8 +187,12 @@ def test_full_api_path_app_and_pdfs_show_identical_numbers(api, advisor_user, cu
     legend = _plain(html_lib.unescape(app["legend"]))
     assert "Rundungsdifferenzen" not in legend
     reserve_shown = "Liquiditätsreserve (ausserhalb der Anlagestrategie)" in strategy
+    # pk69i (A1182f P2-A): Totalzeile je Mandatstyp aus der einen Quelle (Mandat: VV).
+    from core.customer_terms import mandate_role_texts
+    wealth_total = mandate_role_texts("Vermögensverwaltung")["wealth_total_label"]
+    assert wealth_total == "Total Verwaltetes Vermögen" and "Beratungsvermögen" not in strategy
     labels = (("Total Anlagestrategie (Strategiebasis)", "Liquiditätsreserve (ausserhalb der Anlagestrategie)",
-               "Total Beratungsvermögen") if reserve_shown else ("Total Beratungsvermögen",))
+               wealth_total) if reserve_shown else (wealth_total,))
     for label in labels:
         m = re.search(re.escape(label) + r"\s+(?:100\.0 %\s+|–\s+)?(" + currency + r" [\d']+)", strategy)
         assert m, label

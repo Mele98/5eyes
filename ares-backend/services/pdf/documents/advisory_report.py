@@ -630,9 +630,8 @@ def _build_planned_flowables(
     for sid, _title in plan.sections:
         if sid == "compliance_audit":
             start(sid, page_break=False)
-            render_compliance_audit_section(
-                payload, flowables, styles, kicker=_sektion(19),
-                liquidity_shown_text=_shown_liquidity_quota(payload))
+            render_compliance_audit_section(payload, flowables, styles, kicker=_sektion(19),
+                                            liquidity_shown_text=_shown_liquidity_quota(payload))
             appendix = _omitted_sections_flowables(plan.omitted, styles)
             flowables.extend(appendix)
             continue

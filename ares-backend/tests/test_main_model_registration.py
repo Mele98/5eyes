@@ -489,7 +489,10 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # pk69h (A1182e): nur Zusaetze -- sechs Dokument-Routen mit neue_fassung, neue
 # Routen GET /mandates/{id}/contract-forms/state und POST .../documents/chain-resolution.
 # Feld-Diff api/openapi.json: 163 hinzugefuegte Zeilen, keine entfernt. Vorher 96feb4e6...dd5252.
-GOLDEN_OPENAPI_SHA256 = "26e8dfb752e1bcc652f59e12ee7119e32752c2cbb87071bd0fe2374fb3e879e2"
+# pk69i (A1182f): TargetAllocationGenerateResponse.strategy_wording_agreed (bool,
+# Default false) -- nur Zusatz. Feld-Diff api/openapi.json: 5 hinzugefuegte Zeilen,
+# keine entfernt. Vorher 26e8dfb7...3e879e2.
+GOLDEN_OPENAPI_SHA256 = "2807a945ab9c23091d348df03b442684bd9b46e215470ba8e240f8d9d8ecf438"
 
 _PROBE = """
 import hashlib, json
