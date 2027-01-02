@@ -58,7 +58,7 @@ def test_sidebar_lists_all_19_sections_and_active_state():
     assert content.count("id: '") == 19
     for title in (
         "Titelblatt",
-        "Disclaimer",
+        "Rechtliche Hinweise",  # H-350 A3: deutscher Titel statt «Disclaimer»
         "Inhaltsverzeichnis",
         "Ausgangslage",
         "Positionen",

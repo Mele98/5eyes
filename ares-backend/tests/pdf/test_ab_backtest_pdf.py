@@ -67,13 +67,13 @@ def test_renders_table_with_5_metric_rows():
 
 def test_empty_payload_renders_section_header_without_crash():
     """Sprint-Update: bei leerem Payload rendert die Sektion weiterhin den
-    Section-Header (Sektion 18 / Policy-A/B-Vergleich), bricht aber nicht ab
+    Section-Header (Sektion 18 / Strategievergleich A/B), bricht aber nicht ab
     und crasht nicht (policy_a/policy_b werden zu {} defaulted)."""
     out = _build_ab_backtest_flowables({}, _styles())
     assert out  # nicht leer — Header wird gerendert
     header_text = " | ".join(getattr(f, "text", "") for f in out)
     assert "Sektion 18" in header_text
-    assert "Policy-A/B-Vergleich" in header_text
+    assert "Szenariovergleich (Erwartungswerte)" in header_text
 
 
 def test_policy_names_in_metrics_table_header():
@@ -91,17 +91,23 @@ def test_policy_names_in_metrics_table_header():
         for row in kpi_table._cellvalues
         for cell in row
     )
-    assert "Conservative-Default" in all_text
-    assert "Growth-Tilt" in all_text
+    # pk69e (A1182b P3-6): interne Modellnamen nicht im Kunden-PDF; die Spalten
+    # bleiben ueber «A:»/«B:» und die Kundenbezeichnung unterscheidbar.
+    from core.customer_terms import ab_policy_customer_label
+    header = [getattr(cell, "text", str(cell)) for cell in kpi_table._cellvalues[0]]
+    assert header[1].startswith("A: ") and header[2].startswith("B: ")
+    assert ab_policy_customer_label(None, False) in header[1]
+    assert "Conservative-Default" not in all_text
+    assert "Growth-Tilt" not in all_text
 
 
 def test_section_kicker_and_title():
-    """Sprint-Update: Kicker ist 'Sektion 18', Titel 'Policy-A/B-Vergleich'."""
+    """Kicker 'Sektion 18', Titel 'Strategievergleich A/B' (KN5: Kundentext)."""
     flowables = _build_ab_backtest_flowables(_sample_ab_payload(), _styles())
     kicker = getattr(flowables[0], "text", "")
     title = getattr(flowables[1], "text", "")
     assert "Sektion 18" in kicker
-    assert "Policy-A/B-Vergleich" in title
+    assert "Szenariovergleich (Erwartungswerte)" in title
 
 
 def test_table_includes_all_metric_labels():

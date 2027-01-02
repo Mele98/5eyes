@@ -225,6 +225,8 @@ def _flowable_text_blob(flowables) -> str:
             out.append(str(txt))
         elif hasattr(f, "_text"):
             out.append(str(f._text))
+        elif hasattr(f, "_content"):  # pk69d: KeepTogether (Unterschrift + letzter Absatz)
+            out.append(_flowable_text_blob(f._content))
     return "\n".join(out)
 
 

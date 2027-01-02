@@ -1,5 +1,5 @@
 /**
- * U-FE-4: Sektion 14 — Statement aus dem Portfoliomanagement.
+ * U-FE-4: Sektion 14 — Grundsätze des Portfoliomanagements (H-350 A3).
  *
  * 7 Investmentgrundsätze als editoriale Liste — nummerierte Header mit
  * Gold-Akzent + Titel + Body. Statische Inhalte aus dem Aggregator.
@@ -16,8 +16,8 @@ export function StatementPm({ data }: StatementPmProps) {
   return (
     <ReportPage
       nr={14}
-      kicker="Statement Portfoliomanagement"
-      title="Statement aus dem Portfoliomanagement"
+      kicker="Portfoliomanagement"
+      title="Grundsätze des Portfoliomanagements"
       subtitle="Sieben Investmentgrundsätze, die die Ares-Beratungs- und Verwaltungslogik leiten."
     >
       {principles.length === 0 ? (

@@ -39,7 +39,14 @@ snapshot from DEPOT-E2E-SNAPSHOT-001 and stays out of scope.
 
 The tests below keep the original contract (a UI drift promise must be
 backed by IST evidence in the PDF) and add the positive identity contract
-(button and PDF name the same target-portfolio scope).
+(button and PDF name the same scope).
+
+H-306 AUD-DC-02 (Audit Depotcheck 22.12.2026): with DEPOT-E2E-SNAPSHOT-001 in
+place the PDF now examines today's depot from the stored depot check («Ihr
+heutiges Depot», «Befund», then «Vorschlag»). The identity contract follows:
+the button promises today's depot and the proposal, the PDF rendered from a
+bound depot check delivers both, and without recorded holdings the PDF stays
+the marked target-portfolio analysis (as the tooltip says).
 """
 from __future__ import annotations
 
@@ -49,6 +56,7 @@ from io import BytesIO
 from pathlib import Path
 
 from pypdf import PdfReader
+from tests.monolith_source import read_monolith_bundle  # H3/I-04: inkl. ausgelagerter Teile
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 if str(BACKEND_ROOT) not in sys.path:
@@ -61,7 +69,7 @@ HTML_PATH = BACKEND_ROOT.parent / "ares-desktop" / "frontend" / "ares.html"
 
 
 def _html_text() -> str:
-    return HTML_PATH.read_text(encoding="utf-8")
+    return read_monolith_bundle()
 
 
 def _depotcheck_modal(text: str) -> str:
@@ -250,7 +258,28 @@ def _render_pdf_text() -> str:
 def _pdf_has_ist_evidence(pdf_text: str) -> bool:
     return ("IST vs" in pdf_text) or ("Ist-Wert" in pdf_text) or (
         "Drift-Tabelle" in pdf_text
+    ) or ("Ihr heutiges Depot" in pdf_text and "Anteil heute" in pdf_text)
+
+
+def _bound_data() -> DepotCheckData:
+    """Same payload, bound to a stored depot check (H-306 AUD-DC-02)."""
+    from dataclasses import replace
+
+    return replace(
+        _data(),
+        snapshot_id="dps-identity", snapshot_hash="0123456789abcdef", as_of="2026-06-07",
+        holdings_as_of="2026-06-05", depot_value_rappen=1_000_000_00,
+        buckets={"equities": {"label": "Aktien", "ist_bps": 6000, "soll_bps": 5000, "drift_bps": 1000,
+                              "band_min_bps": 4500, "band_max_bps": 5500, "in_band": False,
+                              "ist_rappen": 600_000_00}},
+        ist_top_positions=[{"product_name": "Einzelaktie", "asset_class": "Aktien", "weight_bps": 6000,
+                            "amount_rappen": 600_000_00, "ter_bps": None, "ausserhalb_empfehlung": True}],
     )
+
+
+def _render_bound_pdf_text() -> str:
+    pdf_bytes = ReportLabRenderer().render_depotcheck(_context(), _bound_data())
+    return "\n".join(page.extract_text() or "" for page in PdfReader(BytesIO(pdf_bytes)).pages)
 
 
 def _button_label(modal: str) -> str:
@@ -276,23 +305,26 @@ def test_pdf_export_delivers_on_ui_drift_promise():
     promise drift at all."""
     modal = _depotcheck_modal(_html_text())
     promise = _pdf_button_promise(modal) + " " + _button_label(modal)
-    pdf_text = _render_pdf_text()
+    pdf_text = _render_bound_pdf_text()
     if not _pdf_has_ist_evidence(pdf_text):
-        promised = [tok for tok in ("Drift", "IST vs", "Ist-Wert") if tok in promise]
+        promised = [tok for tok in ("Drift", "IST vs", "Ist-Wert", "heutiges Depot") if tok in promise]
         assert not promised, (
             "PDF-Export-Button verspricht IST/Drift, das gerenderte PDF "
             f"liefert nur eine SOLL-Analyse: {promised} in {promise!r}"
         )
 
 
-def test_export_button_and_pdf_share_the_target_portfolio_identity():
-    """Button label, tooltip and PDF cover name the same scope."""
+def test_export_button_and_pdf_share_the_depot_check_identity():
+    """Button label, tooltip and PDF cover name the same scope (H-306 AUD-DC-02)."""
     modal = _depotcheck_modal(_html_text())
     label = _button_label(modal)
     tooltip = _pdf_button_promise(modal)
-    pdf_text = _render_pdf_text()
-    assert "Zielportfolio" in label, label
-    assert "Zielportfolio" in tooltip, tooltip
-    assert "IST-Abgleich" in tooltip and "keinen" in tooltip, tooltip
-    assert "Zielportfolio" in pdf_text
-    assert not _pdf_has_ist_evidence(pdf_text)
+    assert "Depot-Check" in label, label
+    assert "heutiges Depot" in tooltip and "Vorschlag" in tooltip, tooltip
+    assert "Ohne erfassten Bestand nur die Zielportfolioanalyse" in tooltip, tooltip
+    bound = _render_bound_pdf_text()
+    assert "Prüfung des heutigen Depots und Vorschlag" in bound
+    assert _pdf_has_ist_evidence(bound) and "Befund" in bound and "VORSCHLAG" in bound
+    unbound = _render_pdf_text()  # ohne gebundenen Bestand: reine Zielportfolioanalyse
+    assert "Zielportfolio" in unbound
+    assert not _pdf_has_ist_evidence(unbound)

@@ -5,19 +5,19 @@ Implementiert das PDFRenderer-Protocol mit ReportLab's Platypus-Framework
 """
 from __future__ import annotations
 
-from functools import partial
 from io import BytesIO
 
 from reportlab.lib.units import mm
-from reportlab.pdfgen.canvas import Canvas
-from reportlab.platypus import SimpleDocTemplate
 
+from core.customer_terms import draft_headline
+from core.document_chain_slot import archive_mark_keywords
 from services.pdf.base import (
     AnlagestrategieData,
     PDFContext,
     RisikoprofilData,
 )
-from services.pdf.fonts import register_editorial_fonts
+from services.pdf.components.footer import footer_disclaimer_text, make_footer_callback
+from services.pdf.fonts import exclusive_pdf_build, make_doc_template, register_editorial_fonts
 from services.pdf.styles import (
     MARGIN_BOTTOM,
     MARGIN_LEFT,
@@ -25,6 +25,10 @@ from services.pdf.styles import (
     MARGIN_TOP,
     PAGE_SIZE,
 )
+
+
+#: H-310b: Platz fuer die Entwurfszeile oberhalb des Inhalts.
+DRAFT_HEADLINE_RESERVE = 6 * mm
 
 
 class ReportLabRenderer:
@@ -53,13 +57,15 @@ class ReportLabRenderer:
         )
 
     def render_risikoprofil(
-        self, ctx: PDFContext, data: RisikoprofilData
+        self, ctx: PDFContext, data: RisikoprofilData, *, advisor_annex: bool = False,
     ) -> bytes:
+        """KN7: ``advisor_annex=True`` = Berater-/Audit-Fassung (volle
+        Decision-ID/Hash); Default = Kunden-PDF."""
         from services.pdf.documents.risikoprofil import build_risikoprofil_flowables
         return self._render_to_bytes(
             ctx=ctx,
             title="Risikoprofil",
-            build_flowables=lambda: build_risikoprofil_flowables(ctx, data),
+            build_flowables=lambda: build_risikoprofil_flowables(ctx, data, advisor_annex=advisor_annex),
         )
 
     def render_portfolio(self, ctx: PDFContext, data) -> bytes:
@@ -70,6 +76,12 @@ class ReportLabRenderer:
             title="Portfolio",
             build_flowables=lambda: build_portfolio_flowables(ctx, data),
         )
+
+    @staticmethod
+    def footer_disclaimer(ctx: PDFContext) -> str:
+        """pk69i (A1182f P3-14): der Fuss-Disclaimer, den dieser Renderer zeichnet
+        (eine Quelle fuer Fuss und Archiv-Hash des Vertrags)."""
+        return footer_disclaimer_text(ctx)
 
     def render_vertrag(self, ctx: PDFContext, data) -> bytes:
         """Sprint 12: Vertrags-PDF (ContractDocument)."""
@@ -88,7 +100,7 @@ class ReportLabRenderer:
 
         return self._render_to_bytes(
             ctx=ctx,
-            title="Beratungsentscheid und Kundenbestaetigung",
+            title="Beratungsentscheid und Kundenbestätigung",
             build_flowables=lambda: build_contract_signoff_flowables(ctx, data),
         )
 
@@ -103,11 +115,11 @@ class ReportLabRenderer:
 
     def render_depotcheck(self, ctx: PDFContext, data) -> bytes:
         """Depotcheck-PDF als reine Analyse des empfohlenen Zielportfolios."""
-        from services.pdf.documents.depotcheck import build_depotcheck_flowables
+        from services.pdf.documents.depotcheck import build_depotcheck_story
         return self._render_to_bytes(
             ctx=ctx,
             title="Depot-Check",
-            build_flowables=lambda: build_depotcheck_flowables(ctx, data),
+            build_flowables=lambda: build_depotcheck_story(ctx, data),
         )
 
     def render_cost_disclosure(self, ctx: PDFContext, data) -> bytes:
@@ -139,26 +151,33 @@ class ReportLabRenderer:
         build_flowables,
     ) -> bytes:
         """Gemeinsamer Render-Loop fuer alle Dokument-Typen."""
-        from services.pdf.components.footer import make_footer_callback
-
         register_editorial_fonts()
         buffer = BytesIO()
-        metadata_brand = ctx.advisor_org or ctx.advisor_name or "Emanuele Konzelmann"
-        doc = SimpleDocTemplate(
+        # KN-B Nachtrag 1: kein Personenname als Fallback; ohne Firma/Berater entfaellt das Praefix.
+        # KN3-B E2E3-04: Firma im Titel, der Berater bleibt Autor.
+        metadata_brand = ctx.advisor_org or ""
+        doc_title = " - ".join(part for part in (metadata_brand, title, ctx.mandate_name) if part)
+        # H-310b (Pruefer B, Layout): die Entwurfszeile (footer._draw_vorvertrag_mark,
+        # Grundlinie 8 mm unter dem Seitenrand) liegt UEBER dem Banner, nie darauf --
+        # mit Entwurfszeile beginnt der Inhalt unterhalb von ihr.
+        headline = draft_headline(getattr(ctx, "watermark_mode", None), getattr(ctx, "view_reason", None))
+        doc = make_doc_template(
             buffer,
             pagesize=PAGE_SIZE,
-            topMargin=MARGIN_TOP,
+            topMargin=MARGIN_TOP + (DRAFT_HEADLINE_RESERVE if headline else 0),
             bottomMargin=MARGIN_BOTTOM + 12 * mm,  # extra Platz fuer Footer
             leftMargin=MARGIN_LEFT,
             rightMargin=MARGIN_RIGHT,
-            title=f"{metadata_brand} - {title} - {ctx.mandate_name}",
+            title=doc_title,
             author=ctx.advisor_name,
             subject=title,
+            keywords=archive_mark_keywords(getattr(ctx, "archive_mark", None)),
             creator="Ares",
             producer="Ares",
         )
         footer_cb = make_footer_callback(ctx)
-        # Dokumenten-Archiv (2026-08-20): invariant=1 unterdrueckt ReportLabs
+        # Dokumenten-Archiv (2026-08-20): invariant=1 (an der Vorlage,
+        # services/pdf/fonts.py) unterdrueckt ReportLabs
         # sonst standardmaessig sekundengenau eingebetteten, UNSICHTBAREN
         # PDF-Metadaten-Zeitstempel (/CreationDate, /ModDate, interne
         # Objekt-IDs) -- betrifft NICHT den sichtbaren Seiteninhalt (z.B. das
@@ -167,10 +186,11 @@ class ReportLabRenderer:
         # byte-unterschiedliches PDF, was die Checksum-Deduplizierung in
         # services/document_archive.py (jede Version nur einmal archivieren)
         # unwirksam machen wuerde.
-        doc.build(
-            build_flowables(),
-            onFirstPage=footer_cb,
-            onLaterPages=footer_cb,
-            canvasmaker=partial(Canvas, invariant=1),
-        )
+        flowables = build_flowables()
+        with exclusive_pdf_build():  # E-4: ReportLab ist nicht threadsicher (services/pdf/fonts.py)
+            doc.build(
+                flowables,
+                onFirstPage=footer_cb,
+                onLaterPages=footer_cb,
+            )
         return buffer.getvalue()

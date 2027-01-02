@@ -67,6 +67,9 @@ import json
 import logging
 from typing import Any, Iterable, Mapping
 
+from core.customer_terms import knowledge_gap_customer_line
+from core.presentation_rounding import format_bps_as_pct
+
 logger = logging.getLogger(__name__)
 
 REASON_CODE = "KNOWLEDGE_GAP_ASSET_CLASS"
@@ -350,7 +353,17 @@ def protocol_hints_for_mandate(db: Any, mandate: Any, allocation: Any) -> list[s
         client_classification=getattr(client, "client_classification", None),
         is_professional_opt_out=getattr(client, "is_professional_opt_out", 0),
     )
-    return reasoning_lines(result)
+    return customer_protocol_lines(result)
+
+
+def customer_protocol_lines(result: Mapping[str, Any] | None) -> list[str]:
+    """pk69e (A1182b P2-6): Kundensaetze fuer das Beratungsprotokoll -- der
+    Befund ohne Reason-Code, interne Abkuerzung und Arbeitsanweisung."""
+    if not result or result.get("status") != STATUS_GAP:
+        return []
+    return [knowledge_gap_customer_line(str(f.get("label") or ""),
+                                        format_bps_as_pct(int(f.get("target_weight_bps") or 0), decimals=1))
+            for f in result.get("findings") or [] if f.get("label")]
 
 
 __all__ = [

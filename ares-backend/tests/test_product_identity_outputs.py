@@ -49,12 +49,13 @@ def test_advisory_report_pdf_metadata_and_page_chrome():
     meta = reader.metadata
     assert meta.creator == PRODUCT
     assert meta.producer == PRODUCT
-    assert meta.title.startswith("Ares Advisory Report — ")
+    assert meta.title.startswith("Ares Beratungsbericht — ")  # R-00d (CIO 24.12.)
     cover = reader.pages[0].extract_text() or ""
     assert PRODUCT in cover
     second = reader.pages[1].extract_text() or ""
-    assert "Ares Advisory Report" in second
-    assert "Depotcheck" in second
+    assert "Ares Beratungsbericht" in second
+    # KN6 / N-917R5-03: Seitenkopf = Dokumentname, nicht «Depotcheck».
+    assert "Beratungsbericht" in second and "Depotcheck" not in second
 
 
 def test_generic_pdf_renderer_sets_creator_and_producer():

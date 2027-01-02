@@ -11,7 +11,7 @@ from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
 from services.pdf.base import PDFContext
 from services.pdf.components.header import _esc
 from services.pdf.components.static_texts import (
-    COVER_TAGLINE,
+    cover_tagline,
     DEFAULT_ADVISOR_EMAIL,
     DEFAULT_ADVISOR_ORG,
     DEFAULT_ADVISOR_PHONE,
@@ -55,7 +55,9 @@ def make_cover_page(
     table_width = page_width - 24 * mm
 
     flowables: list = []
-    org = advisor_org or ctx.advisor_org or DEFAULT_ADVISOR_ORG or ctx.advisor_name or "Emanuele Konzelmann"
+    # KN-B Nachtrag 1: kein Personenname als Fallback -- ohne Firma/Berater entfaellt die Zeile.
+    # KN3-B E2E3-04: nie der Beratername als Firma.
+    org = advisor_org or ctx.advisor_org or DEFAULT_ADVISOR_ORG or ""
 
     # ---- Brand-Block + Titel ----
     flowables.append(Spacer(1, 12 * mm))
@@ -156,7 +158,7 @@ def make_cover_page(
     flowables.append(Spacer(1, 6 * mm))
     flowables.append(Paragraph(
         f'<font name="{FONT_ITALIC_OR_DEFAULT()}" size="12" color="#475569">'
-        f'{_esc(COVER_TAGLINE)}</font>',
+        f'{_esc(cover_tagline(getattr(ctx, "mandate_type", None)))}</font>',  # pk69i P2-A
         _para_for_size(12, after=2 * mm),
     ))
     return flowables

@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from tests.monolith_source import read_monolith_bundle  # H3/I-04: inkl. ausgelagerter Teile
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
@@ -41,7 +42,7 @@ from services.knowledge_asset_class_gap import (  # noqa: E402
 )
 
 NOW = "2026-10-21T00:00:00.000Z"
-HTML = (BACKEND_ROOT.parent / "ares-desktop" / "frontend" / "ares.html").read_text(encoding="utf-8")
+HTML = read_monolith_bundle()
 
 SAA = [
     {"asset_class": "Aktien", "sub_asset_class": "Aktien Schweiz", "target_weight_bps": 2500},
@@ -312,7 +313,9 @@ def test_protocol_hints_from_persisted_target_allocation(monkeypatch):
                         lambda db, mid: SimpleNamespace(knowledge_instruments_json="{}"))
     ta = SimpleNamespace(sub_allocations_json=json.dumps(SAA))
     hints = protocol_hints_for_mandate(None, _mandate(), ta)
-    assert len(hints) == 5 and all(REASON_CODE in h for h in hints)
+    # pk69e (A1182b P2-6): Kundensaetze ohne Reason-Code, «SAA» und Arbeitsanweisung.
+    assert len(hints) == 5 and not any(REASON_CODE in h or "SAA" in h or "informieren" in h for h in hints)
+    assert all(h.startswith("Die Strategie enthält ") and h.endswith("nicht dokumentiert.") for h in hints)
     # Fallback auf Buckets ohne Sleeves: Alternative ohne Sub-Klasse -> keine Zeile.
     ta_buckets = SimpleNamespace(
         sub_allocations_json=None, target_equities_bps=0, target_bonds_bps=0,
@@ -332,15 +335,25 @@ def test_protokoll_pdf_renders_knowledge_gap_section():
         mandate_name="M-1", report_date=date(2026, 10, 21),
         advisor_name="A", base_currency="CHF",
     )
-    hint = ("Kenntnislücke [KNOWLEDGE_GAP_ASSET_CLASS]: Die SAA enthält Private Equity (3,0 %), "
-            "… Kunde über Private Equity informieren und dokumentieren.")
-    data = ProtokollData(mandate_number="M-1", knowledge_gap_hints=[hint])
-    texts = [getattr(f, "text", "") for f in build_protokoll_flowables(ctx, data)]
-    assert any("KENNTNISSE ZU DEN ANLAGEKLASSEN DER STRATEGIE" in t.upper() for t in texts)
-    assert any("Kunde über Private Equity informieren und dokumentieren." in t for t in texts)
-    assert any("Allokation wurde dadurch nicht" in t for t in texts)
+    from core.customer_terms import knowledge_gap_customer_line
 
-    empty = [getattr(f, "text", "") for f in build_protokoll_flowables(ctx, ProtokollData())]
+    # pk69e (A1182b P2-6): der Dienst liefert Kundensaetze (customer_protocol_lines).
+    hint = knowledge_gap_customer_line("Private Equity", "3.0 %")
+    data = ProtokollData(mandate_number="M-1", knowledge_gap_hints=[hint])
+    def flat(flowables):
+        # pk69d: der letzte Absatz steht mit der Unterschrift in einem KeepTogether.
+        for f in flowables:
+            yield from flat(f._content) if hasattr(f, "_content") else [f]
+
+    texts = [getattr(f, "text", "") for f in flat(build_protokoll_flowables(ctx, data))]
+    assert any("KENNTNISSE ZU DEN ANLAGEKLASSEN DER STRATEGIE" in t.upper() for t in texts)
+    assert not any("informieren und dokumentieren" in t or "SAA" in t for t in texts)
+    # KN5 / N-917R4-01: der Reason-Code bleibt im Reasoning, nicht im Kunden-PDF.
+    assert not any("KNOWLEDGE_GAP_ASSET_CLASS" in t for t in texts)
+    assert any("Die Strategie enthält Private Equity (3.0 %)" in t for t in texts)
+    assert any("Strategie wurde dadurch nicht verändert" in t for t in texts)
+
+    empty = [getattr(f, "text", "") for f in flat(build_protokoll_flowables(ctx, ProtokollData()))]
     assert not any("KENNTNISSE ZU DEN ANLAGEKLASSEN DER STRATEGIE" in t.upper() for t in empty)
 
 

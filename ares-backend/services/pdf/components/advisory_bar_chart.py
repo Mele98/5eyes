@@ -16,6 +16,7 @@ Wird in PDF-Sektionen 8 (Asset Allocation), 9 (Risikowährungen) und
 """
 from __future__ import annotations
 
+from core.customer_terms import customer_term
 from typing import Sequence
 
 from reportlab.graphics.shapes import Drawing, Rect
@@ -34,7 +35,7 @@ from services.pdf.components.advisory_palette import (
     COLOR_STATUS_GRUEN,
     COLOR_STATUS_NEUTRAL,
     COLOR_STATUS_ROT,
-    FONT_MONO,
+    FONT_SANS_TABULAR,
     FONT_SANS,
     FONT_SANS_BOLD,
     FONT_SIZE_BODY,
@@ -43,8 +44,37 @@ from services.pdf.components.advisory_palette import (
 )
 from services.pdf.components.swiss_numbers import (
     format_bps_as_pct,
-    format_bps_signed_pct,
+    format_pp_bps,
+    format_pp_difference_bps,
 )
+from core.presentation_rounding import allocation_pct_texts, to_decimal
+
+
+def shown_pct_texts(items: Sequence[dict], field: str) -> dict[str, str]:
+    """pk69i (A1182f P2-B): Quoten einer Verteilung (SOLL bzw. IST) ueber die
+    eine Regel ``allocation_pct_texts`` (Summe sichtbar 100.0 %, dieselbe Zahl
+    wie Sektion 4 und 12). Ein fehlender Wert (IST nicht beurteilbar) schaltet
+    die Apportionierung fuer das Feld ab (leer = Einzelrundung)."""
+    values = {}
+    for i, it in enumerate(items):
+        raw = it.get(field)
+        if raw is None or isinstance(raw, bool):
+            return {}
+        values[_item_key(it, i)] = int(raw)
+    if not values or any(v < 0 for v in values.values()):
+        return {}
+    return allocation_pct_texts(values)
+
+
+def _item_key(item: dict, index: int) -> str:
+    return str(item.get("key") or item.get("label") or index)
+
+
+def _shown_bps(text: str):
+    """«3.0 %» -> exakte Quote in bps (Dezimaltupel), fuer die Drift aus den
+    ANGEZEIGTEN Quoten (die Zeile geht auf)."""
+    d = to_decimal(str(text).replace("%", "").replace("\u2212", "-").strip())
+    return None if d is None else (d[0], d[1], d[2] + 2)
 
 
 # Höhen für die einzelnen Bar-Strips (in Punkten, ReportLab-Default-Unit)
@@ -82,23 +112,37 @@ def make_bar_chart_ist_soll(
     bar_max_width = bars_col - 12  # 6pt padding links/rechts
 
     rows = []
-    for it in items:
+    soll_texts = shown_pct_texts(items, "soll_bps")
+    ist_texts = shown_pct_texts(items, "ist_bps")
+    for index, it in enumerate(items):
         label = str(it.get("label") or "—")
-        ist_bps = int(it.get("ist_bps", 0) or 0)
+        key = _item_key(it, index)
+        # KN4-B / E2E4-04: fehlendes IST (None) ist "nicht beurteilbar", nie 0 %.
+        raw_ist = it.get("ist_bps")
+        ist_bps = None if raw_ist is None else int(raw_ist)
         soll_bps = int(it.get("soll_bps", 0) or 0)
-        drift_bps = int(it.get("drift_bps", ist_bps - soll_bps))
+        raw_drift = it.get("drift_bps")
+        drift_bps = None if ist_bps is None else int(raw_drift if raw_drift is not None else ist_bps - soll_bps)
         band_min = it.get("band_min_bps") if show_bands else None
         band_max = it.get("band_max_bps") if show_bands else None
 
         label_cell = _label_cell(label)
+        soll_text = soll_texts.get(key) or format_bps_as_pct(soll_bps)
+        ist_text = None if ist_bps is None else (ist_texts.get(key) or format_bps_as_pct(ist_bps))
         bars_cell = _bars_cell(
             ist_bps=ist_bps,
             soll_bps=soll_bps,
+            soll_text=soll_text,
+            ist_text=ist_text,
             bar_max_width=bar_max_width,
             band_min_bps=band_min if isinstance(band_min, (int, float)) else None,
             band_max_bps=band_max if isinstance(band_max, (int, float)) else None,
         )
-        drift_cell = _drift_cell(drift_bps, drift_threshold_bps)
+        # H-318b A4: Text aus den angezeigten Quoten (Zeile geht auf), Farbe ungerundet.
+        drift_cell = _drift_cell(
+            drift_bps, drift_threshold_bps,
+            None if ist_bps is None else format_pp_difference_bps(_shown_bps(ist_text), _shown_bps(soll_text)),
+        )
         rows.append([label_cell, bars_cell, drift_cell])
 
     table = Table(rows, colWidths=[label_col, bars_col, drift_col])
@@ -127,8 +171,11 @@ def _label_cell(label: str) -> Paragraph:
     )
 
 
-def _drift_cell(drift_bps: int, threshold_bps: int) -> Paragraph:
-    """Mono-Font, Vorzeichen, Threshold-basierte Farbe."""
+def _drift_cell(drift_bps: int | None, threshold_bps: int, text: str | None = None) -> Paragraph:
+    """Mono-Font, Vorzeichen, Threshold-basierte Farbe (None -> "—")."""
+    if drift_bps is None:
+        return Paragraph("—", _paragraph_style("BarChartDrift", font=FONT_SANS_TABULAR, size=FONT_SIZE_CAPTION,
+                                               color=COLOR_INK_SUBTLE))
     if abs(drift_bps) >= threshold_bps:
         col = COLOR_STATUS_ROT
     elif abs(drift_bps) >= threshold_bps // 2:
@@ -136,10 +183,11 @@ def _drift_cell(drift_bps: int, threshold_bps: int) -> Paragraph:
     else:
         col = COLOR_STATUS_GRUEN
     return Paragraph(
-        format_bps_signed_pct(drift_bps),
+        # H-318b P2-8/A2: Abweichung zweier Quoten in Prozentpunkten (eine Quelle).
+        text if text is not None else format_pp_bps(drift_bps),
         _paragraph_style(
             "BarChartDrift",
-            font=FONT_MONO,
+            font=FONT_SANS_TABULAR,
             size=FONT_SIZE_CAPTION,
             color=col,
         ),
@@ -148,11 +196,13 @@ def _drift_cell(drift_bps: int, threshold_bps: int) -> Paragraph:
 
 def _bars_cell(
     *,
-    ist_bps: int,
+    ist_bps: int | None,
     soll_bps: int,
     bar_max_width: float,
     band_min_bps: float | None = None,
     band_max_bps: float | None = None,
+    soll_text: str | None = None,
+    ist_text: str | None = None,
 ) -> Drawing:
     """Zwei Bar-Spuren mit Annotationen, gezeichnet als ReportLab-Drawing.
 
@@ -167,9 +217,9 @@ def _bars_cell(
     # IST-Bar (oben)
     ist_y = total_height - 12 - _BAR_HEIGHT_PT
     _draw_bar(
-        drawing, y=ist_y, width=bar_max_width, fill_bps=ist_bps,
+        drawing, y=ist_y, width=bar_max_width, fill_bps=ist_bps or 0,
         fill_color=COLOR_ACCENT,
-        label_text=f"IST  {format_bps_as_pct(ist_bps)}",
+        label_text=("IST  nicht beurteilbar" if ist_bps is None else f"IST  {ist_text or format_bps_as_pct(ist_bps)}"),
         label_y_offset=ist_y + _BAR_HEIGHT_PT + 1,
         text_color=COLOR_INK_MUTED,
     )
@@ -183,7 +233,7 @@ def _bars_cell(
     _draw_bar(
         drawing, y=soll_y, width=bar_max_width, fill_bps=soll_bps,
         fill_color=COLOR_ACCENT_SUBTLE,
-        label_text=f"SOLL {format_bps_as_pct(soll_bps)}",
+        label_text=f"SOLL {soll_text or format_bps_as_pct(soll_bps)}",
         label_y_offset=soll_y - 10,
         text_color=COLOR_INK_SUBTLE,
     )
@@ -270,7 +320,7 @@ def _paragraph_style(
 
 def _escape(text: str) -> str:
     return (
-        str(text)
+        customer_term(str(text))
         .replace("&", "&amp;")
         .replace("<", "&lt;")
         .replace(">", "&gt;")

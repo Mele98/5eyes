@@ -1,15 +1,23 @@
 """Risikoprofil-PDF: vollständige FINMA-taugliche Kundendokumentation."""
 from __future__ import annotations
 
+from copy import copy
+
 from reportlab.lib import colors
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
 
 from services.pdf.base import PDFContext, RisikoprofilData
-from services.pdf.components.eignungspruefung import make_eignungspruefung_section
+from services.pdf.components.eignungspruefung import (
+    make_eignungspruefung_section,
+    suitability_documentation_note,
+)
 from services.pdf.components.header import _esc, make_banner_header
-from services.pdf.components.unterschrift import make_unterschrift_section
+from services.pdf.components.unterschrift import append_signature_block, make_signature_block
+from core.customer_terms import customer_reference_text, horizon_display_label, mandate_role_texts
+from core.presentation_rounding import format_amount_minor
 from services.pdf.styles import (
+    heading_style,
     COLOR_BORDER,
     COLOR_TABLE_HEADER_BG,
     FONT_BOLD,
@@ -20,9 +28,15 @@ from services.pdf.styles import (
 
 
 def build_risikoprofil_flowables(
-    ctx: PDFContext, data: RisikoprofilData
+    ctx: PDFContext, data: RisikoprofilData, *, advisor_annex: bool = False,
 ) -> list:
-    """Rendert Risikoprofil, Fragebogen, Override-Nachweis und Signatur."""
+    """Rendert Risikoprofil, Fragebogen, Override-Nachweis und Signatur.
+
+    KN7 (H-181, CTO-Nachtrag Punkt 3): Das Kunden-PDF (Default) zeigt beim
+    Override nur «Entscheid-Nr. <8 Zeichen>»; die volle Decision-ID und der
+    volle SHA-256 stehen nur in der Berater-/Audit-Fassung
+    (``advisor_annex=True``). Daten, DB und Audit bleiben unverändert.
+    """
     styles = make_paragraph_styles()
     flowables: list = []
     advisory_label = (
@@ -44,7 +58,7 @@ def build_risikoprofil_flowables(
 
     if data.is_overridden:
         flowables.append(Spacer(1, 4 * mm))
-        flowables.append(_override_documentation(data, styles))
+        flowables.append(_override_documentation(data, styles, advisor_annex=advisor_annex))
 
     flowables.append(Spacer(1, 5 * mm))
     flowables.extend(make_eignungspruefung_section(
@@ -53,13 +67,28 @@ def build_risikoprofil_flowables(
         instruments_knowledge=data.knowledge_instruments,
     ))
 
-    if data.suitability_note or data.capacity_plausibility_note:
+    # H285-05: nur behaupten, was erfasst ist -- gleiche Quelle wie die Tabelle.
+    suitability_note = data.suitability_note
+    if not suitability_note and getattr(data, "suitability_note_from_answers", False):
+        suitability_note = suitability_documentation_note(
+            answers=data.risk_answers,
+            services_knowledge=data.knowledge_services,
+            instruments_knowledge=data.knowledge_instruments,
+        )
+    if suitability_note or data.capacity_plausibility_note:
         flowables.append(Spacer(1, 5 * mm))
-        flowables.append(_section_title("Beraterdokumentation"))
-        if data.suitability_note:
-            flowables.append(Paragraph(_esc(data.suitability_note), styles["body"]))
+        flowables.append(_section_title(mandate_role_texts(ctx.mandate_type)["advisor_documentation"]))  # pk69i
+        if suitability_note:
+            flowables.append(Paragraph(_esc(suitability_note), styles["body"]))
         if data.capacity_plausibility_note:
             flowables.append(Paragraph(_esc(data.capacity_plausibility_note), styles["body"]))
+
+    # H-179 E-1 (W033): freigegebene Texte der Firma (Abraten bei kurzem
+    # Horizont, Ausschuettung, Kundenerklaerung "Angaben wahr/Meldepflicht").
+    for title, text in tuple(getattr(data, "w033_lines", ()) or ()):
+        flowables.append(Spacer(1, 4 * mm))
+        flowables.append(_section_title(title))
+        flowables.append(Paragraph(_esc(text), styles["body"]))
 
     flowables.append(Spacer(1, 6 * mm))
     flowables.append(_section_title("Rechtlicher Hinweis"))
@@ -69,26 +98,17 @@ def build_risikoprofil_flowables(
         "Es dient als Gesprächs- und Nachweisdokumentation für die "
         "Eignungsprüfung; interne Punktewerte werden im Kundendokument "
         "bewusst nicht ausgewiesen.",
-        styles["disclaimer"],
+        _hint_style(styles),  # pk69e (A1182b P3-5): 9 pt statt Fusszeilengroesse
     ))
 
     if data.signoff_lines:
         flowables.append(Spacer(1, 5 * mm))
         flowables.append(_section_title("Signatur-Nachweis"))
-        flowables.append(signoff_lines_table(data.signoff_lines, styles))
+        flowables.append(signoff_lines_table(data.signoff_lines, styles, advisor_annex=advisor_annex))
 
     flowables.append(Spacer(1, 8 * mm))
-    flowables.extend(make_unterschrift_section(
-        client_confirm_text=(
-            "Ich bestätige, dass die vorstehenden Angaben zu Risikoprofil, "
-            "Kenntnissen und Erfahrungen im Beratungsgespräch besprochen "
-            "und korrekt dokumentiert wurden."
-        ),
-        advisor_confirm_text=(
-            "Der Anlageberater bestätigt, das Risikoprofil, allfällige "
-            "Übersteuerungen und die Eignungsprüfung dokumentiert zu haben."
-        ),
-    ))
+    # pk69f (A1182c P2-6): Texte je Mandatstyp aus core.customer_terms.
+    append_signature_block(flowables, make_signature_block(ctx, document="risikoprofil"))
 
     return flowables
 
@@ -117,7 +137,11 @@ def _intro_block(styles) -> Table:
 def _profile_summary_table(data: RisikoprofilData, styles) -> Table:
     page_width, _ = PAGE_SIZE
     table_width = page_width - 24 * mm
-    horizon = f"{data.experience_years} Jahre" if data.experience_years else "Nicht dokumentiert"
+    # H285-04: derselbe Wortlaut wie bei Frage 8, nicht der Matrix-Stuetzwert.
+    horizon = (
+        horizon_display_label(getattr(data, "investment_horizon_label", None))
+        or (f"{data.experience_years} Jahre" if data.experience_years else "Nicht dokumentiert")
+    )
     mandate_type = data.mandate_type or "Nicht dokumentiert"
     override = "Ja" if data.is_overridden else "Nein"
     rows = [
@@ -150,11 +174,21 @@ def _metric_cell(label: str, value: str, styles) -> Paragraph:
     )
 
 
-def _override_documentation(data: RisikoprofilData, styles) -> Table:
+def _override_documentation(data: RisikoprofilData, styles, *, advisor_annex: bool = False) -> Table:
     page_width, _ = PAGE_SIZE
     table_width = page_width - 24 * mm
     rows = [
         ["Übersteuerung", "Dokumentierter Stand"],
+        # H285-07: berechnet und wirksam nebeneinander (nur Profilnamen; interne
+        # Punktewerte stehen bewusst nicht im Kundendokument).
+        [
+            "Berechnetes Risikoprofil (gemäss Fragebogen)",
+            getattr(data, "calculated_profile_label", None) or "Nicht dokumentiert",
+        ],
+        [
+            "Übersteuertes Risikoprofil (wirksam)",
+            data.risk_profile_label or "Nicht definiert",
+        ],
         ["Begründung", data.override_reason or "Nicht dokumentiert"],
         [
             "Kundenbestätigung",
@@ -164,7 +198,8 @@ def _override_documentation(data: RisikoprofilData, styles) -> Table:
             "Warnhinweis",
             "Zugestellt" if data.override_warning_delivered else "Noch nicht dokumentiert",
         ],
-        ["Override-Entscheid", _decision_reference_text(data)],
+        (["Override-Entscheid", _decision_reference_text(data)] if advisor_annex
+         else ["Entscheid zur Übersteuerung", customer_decision_reference_text(data)]),
     ]
     table = Table(
         [[Paragraph(_esc(str(left)), styles["body"]), Paragraph(_esc(str(right)), styles["body"])]
@@ -186,13 +221,17 @@ def _override_documentation(data: RisikoprofilData, styles) -> Table:
     return table
 
 
-def signoff_lines_table(lines, styles) -> Table:
+def signoff_lines_table(lines, styles, *, advisor_annex: bool = False) -> Table:
     """RISK-PROFILE-SIGNOFF-001: Signoff-/Decision-Referenz als Tabelle --
-    von Risikoprofil- UND Beratungsprotokoll-PDF genutzt (eine Darstellung)."""
+    von Risikoprofil- UND Beratungsprotokoll-PDF genutzt (eine Darstellung).
+
+    KN7: im Kunden-PDF (Default) Kennungen gekürzt (UUID/Hash -> 8 Zeichen,
+    «SHA-256 …» -> «Prüfsumme …»); volle Werte nur mit ``advisor_annex``."""
     page_width, _ = PAGE_SIZE
     table_width = page_width - 24 * mm
+    shown = (lambda text: text) if advisor_annex else customer_reference_text
     table = Table(
-        [[Paragraph(_esc(str(left)), styles["body"]), Paragraph(_esc(str(right)), styles["body"])]
+        [[Paragraph(_esc(str(left)), styles["body"]), Paragraph(_esc(shown(str(right))), styles["body"])]
          for left, right in lines],
         colWidths=[table_width * 0.32, table_width * 0.68],
     )
@@ -208,6 +247,20 @@ def signoff_lines_table(lines, styles) -> Table:
     return table
 
 
+def customer_decision_reference_text(data: RisikoprofilData) -> str:
+    """KN7: Kundenfassung des Override-Nachweises -- «Entscheid-Nr. <8 Zeichen>»
+    und das Prüfergebnis in Worten, ohne volle ID/Hash und ohne Klassennamen."""
+    if not data.override_decision_id:
+        return "Kein Entscheid-Nachweis (Übersteuerung vor Einführung der Entscheid-Nummer erfasst)"
+    status = (
+        "Nachweis geprüft"
+        if data.override_decision_verified
+        else "Nachweis nicht bestätigt – Ihr Berater prüft den Entscheid"
+    )
+    # pk69c: keine Kennung beim Kunden (nur die Dokument-Nr. der Fusszeile).
+    return f"Entscheid dokumentiert · {status}"
+
+
 def _decision_reference_text(data: RisikoprofilData) -> str:
     """RISK-OVERRIDE-WRITE-BOUNDARY-001: Decision-ID + voller SHA-256 und das
     Ergebnis der Hash-Pruefung -- ein Abweichen wird sichtbar, nie still."""
@@ -216,7 +269,7 @@ def _decision_reference_text(data: RisikoprofilData) -> str:
     status = (
         "Hash verifiziert"
         if data.override_decision_verified
-        else "Hash NICHT verifiziert -- Decision-Nachweis pruefen"
+        else "Hash NICHT verifiziert -- Decision-Nachweis prüfen"
     )
     return (
         f"{data.override_decision_id} · SHA-256 {data.override_decision_hash or '-'} · {status}"
@@ -224,7 +277,7 @@ def _decision_reference_text(data: RisikoprofilData) -> str:
 
 
 def _section_title(text: str):
-    style = make_paragraph_styles()["section_title"]
+    style = heading_style()  # pk69e (A1182b P2-3)
     return Paragraph(
         f'<font name="{FONT_BOLD}" size="12" color="#0f172a">{_esc(text)}</font>',
         style,
@@ -234,5 +287,11 @@ def _section_title(text: str):
 def _format_amount(value_rappen: int | None, currency: str = "CHF") -> str:
     if not value_rappen:
         return ""
-    amount = int(round(value_rappen / 100))
-    return f"{currency} {amount:,.0f}".replace(",", "'")
+    return format_amount_minor(value_rappen, currency or "CHF")
+
+
+def _hint_style(styles):
+    """Hinweistext im Kundendokument: mindestens 9 pt, lesbares Grau."""
+    style = copy(styles["small"])
+    style.fontSize, style.leading, style.textColor = 9, 12, colors.HexColor("#475569")
+    return style

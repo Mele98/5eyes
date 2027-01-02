@@ -520,7 +520,14 @@ def test_resolve_trigger_is_not_replayable(session_factory, auth_client, advisor
     """REVIEW-STATE-003 Kern-Repro: ein frueher zweiter Resolve-Aufruf darf
     die Faelligkeit NICHT ein zweites Mal verschieben."""
     mandate_id, _ = _seed_review_context(session_factory, advisor_user)
-    trigger_id = _seed_time_trigger(session_factory, mandate_id)
+    # Faelligkeitsanker relativ zu heute: der Resolve verschiebt um 12 Monate
+    # ab dem Anker, die Faelligkeitspruefung liest ``date.today()``. Mit dem
+    # festen Anker 2026-04-01 lag die neue Frist (2027-04-01) ab 2027-04-02
+    # wieder in der Vergangenheit, der zweite Resolve war dann fachlich
+    # korrekt zulaessig.
+    today = datetime.date.today()
+    anchor = today.replace(day=1)
+    trigger_id = _seed_time_trigger(session_factory, mandate_id, next_due_at=anchor.isoformat())
 
     first = auth_client.put(
         f"/mandates/{mandate_id}/triggers/{trigger_id}/resolve",
@@ -528,7 +535,7 @@ def test_resolve_trigger_is_not_replayable(session_factory, auth_client, advisor
     )
     assert first.status_code == 200
     first_next_due = first.json()["next_due_at"]
-    assert first_next_due == "2027-04-01"
+    assert first_next_due == anchor.replace(year=anchor.year + 1).isoformat()
 
     replay = auth_client.put(
         f"/mandates/{mandate_id}/triggers/{trigger_id}/resolve",
@@ -694,7 +701,11 @@ def _create_signed_client_document(auth_client: TestClient, mandate_id: str, ses
         doc.signature_client_signer_name = "Max Muster"
         doc.signature_client_signed_at = "2026-04-19T09:15:00.000Z"
         doc.signed_at = doc.signature_client_signed_at
-        doc.status = "Teilweise unterzeichnet"
+        doc.signature_client_document_sha256 = doc.checksum_sha256  # PK-33d: Bytes der Unterschrift
+        # pk69g (A1182d P3-4): der Protokollnachweis liest die eine Regel
+        # (core.client_signature_proof) -- E-Signing abgeschlossen (beide Seiten).
+        doc.signed_by_advisor = 1
+        doc.status = "Unterzeichnet"
         s.commit()
     return doc_id
 
