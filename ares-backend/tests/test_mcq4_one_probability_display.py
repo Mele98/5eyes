@@ -54,14 +54,17 @@ def _oracle_units(k: int, n: int, digits: int) -> int:
 
 
 def _oracle_text(k: int, n: int) -> str:
-    """Anzeige: «0 %» nur bei k = 0, «100 %» nur bei k = n; Grenzfaelle wie
-    H-318c P2-5 (0 < 100 p <= 0.5 -> «< 1 %», 99.5 <= 100 p < 100 -> «> 99 %»)."""
+    """Anzeige: «0 %» nur bei k = 0, «100 %» nur bei k = n; Grenzfaelle nach
+    H-399 D3 (CIO): «< 1 %» nur, wenn HALF_UP(100 p) = 0 und p > 0, also
+    0 < 100 p < 1/2; «> 99 %» nur, wenn HALF_UP(100 p) = 100 und p < 1, also
+    199/2 <= 100 p < 100. Tie 100 p = Fraction(1, 2) (n = 2'000, k = 10;
+    n = 20'000, k = 100) -> HALF_UP 1 -> «1 %»."""
     fr = Fraction(100 * k, n)
     if k == 0:
         return "0 %"
     if k == n:
         return "100 %"
-    if fr <= Fraction(1, 2):
+    if fr < Fraction(1, 2):
         return "< 1 %"
     if fr >= Fraction(199, 2):
         return "> 99 %"

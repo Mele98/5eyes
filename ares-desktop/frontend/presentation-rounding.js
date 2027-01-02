@@ -138,17 +138,17 @@
   function probabilityBps(p) { return probabilityUnits(p, 4); }
   function probabilityPct(p) { return probabilityUnits(p, 2); }
   // H-318c P2-5 (Bankpraxis): eine Wahrscheinlichkeit zeigt nie 100 % bzw. 0 %,
-  // ausser exakt: >= 99.5 -> "> 99 %", ]0, 0.5] -> "< 1 %" (exakt, ohne Float-Vergleich).
+  // ausser exakt: [99.5, 100[ -> "> 99 %", ]0, 0.5[ -> "< 1 %" (H-399 D3: nur wenn
+  // HALF_UP 100 bzw. 0 ergibt; 0.5 -> "1 %"; exakt, ohne Float-Vergleich).
   function formatProbabilityPct(valuePct, opts) {
     var d = toDecimal(valuePct);
     var sep = glyphs((opts || {}).typography).pctSep;
     if (d && !d.neg && d.coef !== ZERO) {
-      var shift = d.exp + 1, whole, rest = false;
-      if (shift >= 0) whole = d.coef * pow10(shift);
-      else { var q = pow10(-shift); whole = d.coef / q; rest = d.coef % q !== ZERO; }
+      var shift = d.exp + 1;
+      var whole = shift >= 0 ? d.coef * pow10(shift) : d.coef / pow10(-shift); // ganze Zehntel
       var t995 = BigInt(995), t1000 = BigInt(1000), t5 = BigInt(5);
       if (whole >= t995 && whole < t1000) return '>' + sep + '99' + sep + '%';
-      if (whole < t5 || (whole === t5 && !rest)) return '<' + sep + '1' + sep + '%';
+      if (whole < t5) return '<' + sep + '1' + sep + '%';
     }
     return formatPercent(d || valuePct, 0, opts);
   }

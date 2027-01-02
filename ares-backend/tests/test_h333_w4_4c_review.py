@@ -79,7 +79,8 @@ def test_codex_case_never_claims_more_than_counted(k, lower, shown):
     tatsaechlich belegt sind 75.6 und 99.6 %."""
     longevity = _longevity_for(k, end=2026, comparison=2027)
     items = longevity["depletion"]["items"]
-    assert items[0] == {"year": 2026, "pct": _pct_half_up(k, 1000), "depleted_paths": k, "paths": 1000}
+    assert items[0] == {"year": 2026, "pct": _pct_half_up(k, 1000), "depleted_paths": k, "paths": 1000,
+                        "probability_text": shown}
     assert items[1] == {"year": 2027, "pct": None, "depleted_paths": k, "paths": 1000, "lower_bound_pct": lower}
     assert lower * 1000 <= 100 * k < (lower + 1) * 1000  # floor, nie aufgerundet
     lines = longevity["lines"]
@@ -103,15 +104,24 @@ def test_lower_bound_is_the_floor_for_any_count():
     assert depletion_lower_bound_pct(996, 1000) == 99 and depletion_lower_bound_pct(756, 1000) == 75
 
 
+# H-399 D3 (CIO): «< 1 %» nur, wenn HALF_UP 0 ergibt und p > 0. 5/1000 -> 100 p =
+# Fraction(1, 2) -> HALF_UP 1 -> «1 %» (vorher «< 1 %», Rest der Banker's-Grenze).
 @pytest.mark.parametrize("k,n,text", [
-    (0, 1000, "0 %"), (1, 1000, "< 1 %"), (5, 1000, "< 1 %"), (6, 1000, "1 %"), (994, 1000, "99 %"),
-    (995, 1000, "> 99 %"), (999, 1000, "> 99 %"), (1000, 1000, "100 %"), (1, 3, "33 %"), (2, 3, "67 %"),
+    (0, 1000, "0 %"), (1, 1000, "< 1 %"), (4, 1000, "< 1 %"), (5, 1000, "1 %"), (6, 1000, "1 %"),
+    (994, 1000, "99 %"), (995, 1000, "> 99 %"), (999, 1000, "> 99 %"), (1000, 1000, "100 %"), (1, 3, "33 %"),
+    (2, 3, "67 %"),
 ])
 def test_probability_text_never_shows_0_or_100_unless_exact(k, n, text):
-    from core.customer_terms import longevity_probability_text
+    """H-399 D4: EINE Regel -- der Rechenkern setzt ``format_probability(k/n)``
+    ein, customer_terms fuegt nur ein; ohne Zaehler (Altdaten) «nicht berechnet»."""
+    from core.customer_terms import _longevity_depletion_part
+    from services.portfolio_engine_mc_simulation import _longevity_depletion_item
 
-    assert longevity_probability_text(_pct_half_up(k, n), k, n) == text
-    assert longevity_probability_text(76) == "76 %"  # Altdaten ohne Zaehler: wie bisher
+    series = [0, _pct_half_up(k, n)]
+    item = _longevity_depletion_item(series, 2026, 2026, 2026, ([0, k], n))
+    assert item["probability_text"] == text
+    assert _longevity_depletion_part(item) == f"bis Ende 2026: {text}"
+    assert _longevity_depletion_part({"year": 2026, "pct": 76}) == "bis Ende 2026: nicht berechnet"
 
 
 def test_old_runs_without_counts_claim_no_bound():

@@ -2710,6 +2710,9 @@ def mc_report_notes(payload) -> dict:
             "version_note": mc_recalculated_text(version) if stale and version else None}
 
 
+LONGEVITY_PROBABILITY_NOT_COMPUTED = "nicht berechnet"  # H-399 D4: Altdaten ohne Zaehler
+
+
 def longevity_paths_text(depleted: int, paths: int) -> str:
     """C-H333-01: «in 996 von 1'000 simulierten Verläufen aufgebraucht» -- an
     den Raendern «in keinem der …» (k = 0) und «in allen …» (k = N)."""
@@ -2719,22 +2722,6 @@ def longevity_paths_text(depleted: int, paths: int) -> str:
     if depleted >= paths:
         return f"in allen {_swiss_int(paths)} simulierten Verläufen aufgebraucht"
     return f"in {_swiss_int(depleted)} von {_swiss_int(paths)} simulierten Verläufen aufgebraucht"
-
-
-def longevity_probability_text(pct, depleted=None, paths=None) -> str:
-    """Anteil in ganzen % fuer die Simulationsjahre. Mit Zaehlern nie 0 % bzw.
-    100 %, ausser exakt (wie ``format_probability_pct``, H-318c P2-5):
-    ab 99.5 % «> 99 %», ueber 0 bis 0.5 % «< 1 %»."""
-    if isinstance(depleted, int) and isinstance(paths, int) and paths > 0 and 0 <= depleted <= paths:
-        if depleted == 0:
-            return "0 %"
-        if depleted == paths:
-            return "100 %"
-        if 1000 * depleted >= 995 * paths:
-            return "> 99 %"
-        if 1000 * depleted <= 5 * paths:
-            return "< 1 %"
-    return f"{int(pct)} %"
 
 
 def _longevity_ages_text(ages) -> str:
@@ -2780,8 +2767,9 @@ def _longevity_share_text(share, couple: bool, year, ages=None) -> str:
 
 
 def _longevity_depletion_part(item) -> str:
-    return f"bis Ende {item['year']}: " + longevity_probability_text(
-        item["pct"], item.get("depleted_paths"), item.get("paths"))
+    """H-399 D4: nur einsetzen -- der Text kommt fertig aus dem Rechenkern
+    (``format_probability(k/n)``); ohne Zaehler (Altdaten) «nicht berechnet»."""
+    return f"bis Ende {item['year']}: " + str(item.get("probability_text") or LONGEVITY_PROBABILITY_NOT_COMPUTED)
 
 
 def _ages_in_year(summary, year):

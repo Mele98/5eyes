@@ -116,7 +116,7 @@ from core.longevity_policy import depleted_paths_at_year, depletion_lower_bound_
 from core.depletion_display import fan_axis_tick_indices, fan_axis_year_labels  # H-321 P1-1/P2-3
 from core.fee_agreement import current_side_rate, forecast_annual_cost_rate as annual_cost_rate, forecast_comparison, forecast_fee_on_reserve  # R-00c (H-307 Q2) / H-310c / H-316
 from services.reserve_funding_ledger import RESERVE_ACCOUNTING_BASIS
-from core.presentation_rounding import probability_pct as _rate_pct_of  # mcq4 (N4): DIE Rundung
+from core.presentation_rounding import format_probability, probability_pct as _rate_pct_of  # mcq4 (N4): DIE Rundung
 from core.mc_precision import (  # mcq (H-375 F1): Anzeige an die Praezision (reines Blatt)
     MC_PRECISION_POLICY,
     depletion_columns,
@@ -393,13 +393,15 @@ def _longevity_depletion_item(series, start, end_year: int, year, counts=None) -
     nur, was am Ende der Simulation gezaehlt ist (die Reihe ist kumuliert und
     damit monoton): ``depleted_paths`` von ``paths`` und die abgerundete
     Untergrenze floor(100 k / N) -- nie der gerundete Anteil (996 von 1'000
-    ergaebe sonst «mindestens 100 %»). Ohne Zaehler (Altdaten): keine Schranke."""
+    ergaebe sonst «mindestens 100 %»). Ohne Zaehler (Altdaten): keine Schranke.
+    H-399 D4: der Kundentext kommt fertig aus DER Regel (``format_probability``)."""
     item = {"year": int(year), "pct": depletion_pct_at_year(series, start, year)}
     if counts is None:
         return item
     depleted, paths = counts
     if item["pct"] is not None:
         item["depleted_paths"], item["paths"] = depleted_paths_at_year(depleted, start, year), paths
+        item["probability_text"] = format_probability(item["depleted_paths"] / paths)
     elif int(year) > end_year:
         item["depleted_paths"], item["paths"] = depleted[-1], paths
         item["lower_bound_pct"] = depletion_lower_bound_pct(depleted[-1], paths)

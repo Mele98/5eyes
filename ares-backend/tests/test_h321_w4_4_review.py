@@ -183,7 +183,7 @@ def test_missing_comparison_year_says_why(clock):
     s = longevity_planning_summary(_mandate(5000), client=COUPLE, reference_year=2026)
     assert (s["planning_year"], s["comparison_year"]) == (2055, 2059)
     s["depletion"] = {"horizon_end_year": 2055, "items": [
-        {"year": 2055, "pct": 7, "depleted_paths": 70, "paths": 1000},
+        {"year": 2055, "pct": 7, "depleted_paths": 70, "paths": 1000, "probability_text": "7 %"},
         {"year": 2059, "pct": None, "depleted_paths": 70, "paths": 1000, "lower_bound_pct": 7}]}
     lines = longevity_lines(s)
     # H-325 N5 / C-H333-01: Gegenstand, gezaehlte Verlaeufe, Weg zum Wert.

@@ -149,22 +149,17 @@ export function probabilityPct(p: Numeric): number | null {
 }
 
 /** H-318c P2-5 (Bankpraxis): nie 100 % bzw. 0 %, ausser exakt:
- * >= 99.5 -> "> 99 %", ]0, 0.5] -> "< 1 %" (exakt, ohne Float-Vergleich). */
+ * [99.5, 100[ -> "> 99 %", ]0, 0.5[ -> "< 1 %" (H-399 D3: nur wenn HALF_UP
+ * 100 bzw. 0 ergibt; 0.5 -> "1 %"; exakt, ohne Float-Vergleich). */
 export function formatProbabilityPct(valuePct: Numeric | Dec, opts: FormatOptions = {}): string {
   const d = toDecimal(valuePct);
   const sep = glyphs(opts.typography).pctSep;
   if (d && !d.neg && d.coef !== ZERO) {
     const shift = d.exp + 1;
-    let whole: bigint;
-    let rest = false;
-    if (shift >= 0) whole = d.coef * pow10(shift);
-    else {
-      const q = pow10(-shift);
-      whole = d.coef / q;
-      rest = d.coef % q !== ZERO;
-    }
+    // ganze Zehntel (abgeschnitten): whole < 5 <=> Wert < 0.5
+    const whole = shift >= 0 ? d.coef * pow10(shift) : d.coef / pow10(-shift);
     if (whole >= BigInt(995) && whole < BigInt(1000)) return `>${sep}99${sep}%`;
-    if (whole < BigInt(5) || (whole === BigInt(5) && !rest)) return `<${sep}1${sep}%`;
+    if (whole < BigInt(5)) return `<${sep}1${sep}%`;
   }
   return formatPercent(d ?? (valuePct as Numeric), 0, opts);
 }

@@ -231,15 +231,17 @@ def format_pp_difference_bps(a_bps: Any, b_bps: Any, decimals: int = 1, *,
 def format_probability_pct(value_pct: Any, *, typography: str = "plain") -> str:
     """Wahrscheinlichkeit in Prozentpunkten -> ganzzahlig ``73 %``.
 
-    H-318c P2-5 (Bankpraxis): nie 100 % bzw. 0 %, ausser exakt -- ab 99.5
-    ``> 99 %``, ueber 0 bis 0.5 ``< 1 %``."""
+    H-318c P2-5 (Bankpraxis): nie 100 % bzw. 0 %, ausser exakt. H-399 D3
+    (CIO): ``> 99 %`` nur, wenn HALF_UP 100 ergibt und p < 100 ([99.5, 100[);
+    ``< 1 %`` nur, wenn HALF_UP 0 ergibt und p > 0 (]0, 0.5[). 0.5 = 1/2
+    rundet HALF_UP auf 1 -> ``1 %`` (gleich ``probability_pct``)."""
     d = to_decimal(value_pct)
     sep = _glyphs(typography)["pct_sep"]
     if d is not None and not d[0] and d[1]:
         tenths = _tenths_compare(d)
         if 995 <= tenths[0] and tenths < (1000, 0):
             return f">{sep}99{sep}%"
-        if tenths <= (5, 0):
+        if tenths < (5, 0):
             return f"<{sep}1{sep}%"
     return format_percent(value_pct, 0, typography=typography)
 

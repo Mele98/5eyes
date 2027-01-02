@@ -452,9 +452,9 @@
    "args": [
     0.5
    ],
-   "plain": "< 1 %",
-   "screen": "<\u00a01\u00a0%",
-   "why": "H-318c P2-5: nie 0 % ausser exakt"
+   "plain": "1 %",
+   "screen": "1\u00a0%",
+   "why": "H-399 D3 (CIO): 0.5 = Fraction(1, 2) -> HALF_UP 1 != 0 -> kein Grenztext; < 1 % nur wenn gerundet 0 und p > 0"
   },
   {
    "id": "probability_003_bounded",
@@ -558,9 +558,9 @@
    "args": [
     0.005
    ],
-   "plain": "< 1 %",
-   "screen": "<\u00a01\u00a0%",
-   "why": "Grenze 0.5 % wie probability_050_bounded"
+   "plain": "1 %",
+   "screen": "1\u00a0%",
+   "why": "H-399 D3 (CIO): Fraction(5, 1000) * 100 = 1/2 -> HALF_UP 1 != 0 -> 1 % (wie probability_050_bounded)"
   },
   {
    "id": "prob_p_0_00501",

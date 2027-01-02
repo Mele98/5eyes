@@ -204,7 +204,8 @@ def test_customer_lines(clock):
     from services.mortality.horizon import longevity_planning_summary
 
     s = longevity_planning_summary(_mandate(8000), client=COUPLE, reference_year=2026)
-    s["depletion"] = {"horizon_end_year": 2059, "items": [{"year": 2055, "pct": 7}, {"year": 2059, "pct": 12}]}
+    s["depletion"] = {"horizon_end_year": 2059, "items": [{"year": 2055, "pct": 7, "probability_text": "7 %"},
+                                                           {"year": 2059, "pct": 12, "probability_text": "12 %"}]}
     assert longevity_lines(s) == [
         "Planungshorizont: bis Ende 2059 (80-%-Wert). Bei 19 von 100 Paaren Ihres Alters und Geschlechts "
         "erlebt nach der verwendeten Sterbetafel mindestens eine Person im Jahr 2059 noch ihren Geburtstag "
@@ -217,7 +218,8 @@ def test_customer_lines(clock):
     ]
     # H-325 N5 / C-H333-01: nach dem Ende der Simulation die gezaehlten Verlaeufe.
     s["depletion"] = {"horizon_end_year": 2057, "items": [
-        {"year": 2055, "pct": 7}, {"year": 2059, "pct": None, "depleted_paths": 9, "paths": 100, "lower_bound_pct": 9}]}
+        {"year": 2055, "pct": 7, "probability_text": "7 %"},
+        {"year": 2059, "pct": None, "depleted_paths": 9, "paths": 100, "lower_bound_pct": 9}]}
     assert longevity_lines(s)[2:4] == [
         "Wahrscheinlichkeit, dass das Vermögen der Anlagestrategie aufgebraucht ist, bis Ende 2055: 7 %.",
         "Bis Ende 2057 ist das Vermögen der Anlagestrategie in 9 von 100 simulierten Verläufen aufgebraucht; "

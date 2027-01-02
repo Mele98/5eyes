@@ -441,7 +441,7 @@ def test_lower_bound_only_after_the_end_of_the_simulation():
           "target_depletion_cumulative_paths_by_column": {"paths": 20, "depleted": [0, 2, 4, 8, 12, 15]}}
     out = with_longevity_depletion(horizon, mc)["longevity"]
     assert out["depletion"]["items"] == [
-        {"year": 2030, "pct": 75, "depleted_paths": 15, "paths": 20},
+        {"year": 2030, "pct": 75, "depleted_paths": 15, "paths": 20, "probability_text": "75 %"},
         {"year": 2033, "pct": None, "depleted_paths": 15, "paths": 20, "lower_bound_pct": 75}]
     assert out["lines"][-1] == (
         "Bis Ende 2030 ist das Vermögen der Anlagestrategie in 15 von 20 simulierten Verläufen aufgebraucht; "
