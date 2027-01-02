@@ -1508,13 +1508,14 @@ def test_goal_based_investing_aggregates_persisted_achievability(session_factory
     assert len(gbi["goals"]) == 1
     g0 = gbi["goals"][0]
     assert g0["label"] == "Hauskauf"
-    assert g0["probability_bps"] == 8500
+    # H-399 D6 (CIO): Zeile ohne Zertifikat (kein tau) zeigt keine Optimierer-Zahl
+    # (vorher 8500 neben Simulationszahlen) und zaehlt nicht im Score.
+    assert g0["probability_bps"] is None
+    assert gbi["goal_achievement_score_bps"] is None
     # P5c / N-930-01: Zeile ohne Validierungsanker = keine zertifizierte M-3-
     # Kennzahl -> "nicht bewertbar", nie der gespeicherte Optimierer-Status.
     assert g0["status"] == "nicht_bewertbar"
     assert g0["target_amount_rappen"] == 500_000_00
-    # Single-Goal Score = Goal-Probability
-    assert gbi["goal_achievement_score_bps"] == 8500
 
 
 # ---------------------------------------------------------------------------
@@ -2609,17 +2610,20 @@ def test_ar2_key_metric_zielerreichung_matches_goal_section(session_factory, mon
     """AR-2: die Key-Metric-Karte 'Zielerreichung' muss denselben Score zeigen wie
     die Goal-Based-Sektion (vorher hartkodiert None)."""
     import json
-    _fan_present(monkeypatch)
     with session_factory() as s:
         mandate, _c, advisor = _seed_minimal_mandate(s)
         payload = json.dumps([
-            {"goal_id": "g1", "label": "Rente", "probability": 0.72,
+            {"goal_id": "g1", "label": "Rente", "probability": 0.72, "tau": 0.5,
              "status": "erreichbar", "hardness": "primär",
              "evaluation_scope": "priority_funded"},
         ])
         _make_ta_with_goals(s, mandate_id=mandate.id, advisor_id=advisor.id,
                             goal_achievability_json=payload)
         s.commit()
+        # H-399 D6: nur zertifizierte Zeilen zaehlen; Zahl = Nachbewertung derselben Pfade.
+        _as_certified_m3(monkeypatch)
+        _fan_present(monkeypatch, goal_summaries=[{"goal_id": "g1", "evaluation_status": "evaluated",
+                                                   "success_paths": 14_400, "sample_paths": 20_000}])
         report = compute_advisory_report(s, mandate, advisor=advisor)
     km = report["ausgangslage"]["key_metrics"]
     gbi = report["goal_based_investing"]
@@ -2688,7 +2692,7 @@ def test_ar3_all_mapped_keeps_five_groups(session_factory):
 def _scoped_payload(goal_id: str) -> str:
     import json
     return json.dumps([
-        {"goal_id": goal_id, "label": "Hauskauf", "probability": 0.9,
+        {"goal_id": goal_id, "label": "Hauskauf", "probability": 0.9, "tau": 0.5,  # H-399 D6: zertifiziert
          "status": "erreichbar", "hardness": "Hart",
          "evaluation_scope": "priority_funded", "funding_rank": 1,
          "failure_event_id": "liquiditaetsengpass-jahr-3"},
@@ -2718,7 +2722,11 @@ def test_goal_section_separates_plan_solvency_from_goal_rows(session_factory, mo
         s.commit()
         # mcq4 (N8): Plan-Solvenz der Simulation (860/2'000 = 0.43) ungleich der
         # Optimierer-Zeile (0.41) -- sonst ueberlebt «Plan bleibt Optimierer».
-        _fan_present(monkeypatch, {"success_paths": 860, "sample_paths": 2000, "goal_ids": [goal_id, "other"]})
+        # H-399 D6: die Zielzeile zaehlt nur zertifiziert, gemessen an denselben Pfaden (1'800 / 2'000).
+        _as_certified_m3(monkeypatch)
+        _fan_present(monkeypatch, {"success_paths": 860, "sample_paths": 2000, "goal_ids": [goal_id, "other"]},
+                     goal_summaries=[{"goal_id": goal_id, "evaluation_status": "evaluated",
+                                      "success_paths": 1_800, "sample_paths": 2_000}])
         report = compute_advisory_report(s, mandate, advisor=advisor)
     gbi = report["goal_based_investing"]
     # Die Planzeile ist KEIN Ziel.
