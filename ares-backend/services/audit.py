@@ -295,8 +295,12 @@ def log(
     client_id: str | None = None,
     ip_address: str | None = None,
     tenant_id: str | None = None,
+    entry_id: str | None = None,
 ) -> None:
     """Write an immutable audit log entry. Call after every mutating operation.
+
+    ``entry_id`` (H-396, A1210c-01): vom Aufrufer vergebene Kennung, wenn ein
+    Siegel diesen Eintrag binden muss (Stress-Modellfreigabe); sonst neu.
 
     Roadmap #21 (2026-08-08): tenant_id wird, wenn nicht explizit uebergeben,
     aus user_id hergeleitet (Lookup gegen users.tenant_id). Callers muessen
@@ -307,7 +311,7 @@ def log(
     """
     created_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
     sequence, previous_hash = _claim_next_audit_sequence(db)
-    entry_id = new_uuid()
+    entry_id = str(entry_id) if entry_id else new_uuid()
     stored_old_value = str(old_value) if old_value is not None else None
     stored_new_value = str(new_value) if new_value is not None else None
     stored_ip_address = str(ip_address) if ip_address else None

@@ -46,7 +46,7 @@ from typing import Any, Mapping
 from sqlalchemy import or_, text as _sql_text
 from sqlalchemy.orm import Session
 
-from config import BACKTEST_WITHHELD_NOTE, OBJECTIVE_CUSTOMER_LABELS, backtest_customer_release, backtest_withheld, objective_customer_text, reasoning_reports_variant_fallback
+from config import BACKTEST_WITHHELD_NOTE, OBJECTIVE_CUSTOMER_LABELS, backtest_customer_release, backtest_withheld, objective_customer_text, reasoning_reports_variant_fallback, settings
 from models.clients import Client
 from models.mandates import Mandate
 from core.product_evidence import bound_rate_terms, bound_term
@@ -4751,11 +4751,20 @@ def _build_recommendation_methodology(
     """
     try:
         from services.recommendation_audit import audit_recommendation_methodology
+        from services.backtest_stress import stored_solver_reasoning
         # N1-BASELINE-001 (Kontrollrunde 2026-09-25): bereits per-Request
         # gecachte TA uebergeben statt audit_recommendation_methodology()
         # eine zweite, identische TARGET_ALLOCATIONS-Query ausfuehren zu
         # lassen (siehe Docstring dort).
-        return audit_recommendation_methodology(db, mandate, current_ta=_cached_current_ta(db, mandate))
+        # H-396 (A1210c-02): Begruendung nur ueber das Gate; Kundenkanal ohne.
+        client_facing = bool((db.info.get(_CACHE_KEY) or {}).get("_client_facing"))
+        release = backtest_customer_release()
+
+        def _reasoning(run):
+            return stored_solver_reasoning(db, run.stress_evaluations_json, run.reasoning_json,
+                                           customer_release=release)
+        return audit_recommendation_methodology(db, mandate, current_ta=_cached_current_ta(db, mandate),
+                                                reasoning_of=None if client_facing else _reasoning)
     except Exception:  # noqa: BLE001
         # Fail-closed (2026-07-18): kein falsches 'compliant' bei Audit-Fehler.
         return {
@@ -5306,7 +5315,7 @@ def _detect_tax_mode_from_settings() -> str:
     koennen 'binned' setzen — sichtbar machen ob ein anderes Mode aktiv ist.
     """
     try:
-        from config import settings
+        # H-396: ``settings`` aus dem Modulkopf (kein zweiter, verzoegerter Import).
         # Settings-Hooks falls in Zukunft pro-Mandate-Tax-Mode-Konfiguration
         # eingefuehrt wird. Aktuell: konservativer Default 'median'.
         return str(getattr(settings, "mc_default_tax_mode", "median") or "median")

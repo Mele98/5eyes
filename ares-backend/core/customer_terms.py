@@ -172,7 +172,7 @@ DECISION_NOT_DELIVERABLE_TEXT = "Beratungsentscheid: versiegelt, derzeit nicht a
 
 # N-925-05: solange der Risikoparametersatz nicht IC-freigegeben ist, traegt
 # jedes Kunden-PDF diesen Vermerk (Text = core.risk_parameter_set.IC_UNRELEASED_LABEL).
-IC_UNRELEASED_FOOTER = "Vorlagewerte – nicht IC-freigegeben"
+IC_UNRELEASED_FOOTER = "Vorlagewerte – noch nicht freigegeben"  # H-396 (A1210c-07): Kundenbegriff
 
 
 def decision_footer_label(decision_ref) -> str:
@@ -392,16 +392,23 @@ def _stress_source_parts(catalog, proxy_names) -> dict:
                 for sc in scenarios for e in sc.get("annual_returns_bps", [])
                 if ((e.get("sources") or {}).get(bucket) or {}).get("source_quality") == "assumption"]
         assumed.extend(hits)
-    scenario_notes = []
+    # H-396 (A1210c-06): jeder Hinweis EINMAL, mit allen Szenarien, die ihn
+    # tragen («Finanzkrise 2008 und Covid-Crash 2020: …»); aufeinanderfolgende
+    # Hinweise derselben Szenarien bleiben ein Punkt («A: n1; n2»).
+    by_note: dict[str, list[str]] = {}
     for sc in scenarios:
-        notes = []
         for e in sc.get("annual_returns_bps", []):
-            for bucket, label in STRESS_BUCKET_LABELS.items():
+            for bucket in STRESS_BUCKET_LABELS:
                 note = ((e.get("sources") or {}).get(bucket) or {}).get("note")
-                if note and note not in notes:
-                    notes.append(note)
-        if notes:
-            scenario_notes.append(f"{sc['label']}: {'; '.join(notes)}")
+                if note and sc["label"] not in by_note.setdefault(note, []):
+                    by_note[note].append(sc["label"])
+    grouped: list[tuple[tuple[str, ...], list[str]]] = []
+    for note, labels in by_note.items():
+        if grouped and grouped[-1][0] == tuple(labels):
+            grouped[-1][1].append(note)
+        else:
+            grouped.append((tuple(labels), [note]))
+    scenario_notes = [f"{_join_de(list(labels))}: {'; '.join(notes)}" for labels, notes in grouped]
     price = [sc["label"] for sc in scenarios if sc.get("recovery_basis") == "price"]
     return {
         "proxies": "Ersatzreihen je Anlageklasse (" + "; ".join(proxies) + ")",
@@ -491,9 +498,10 @@ STRESS_MODEL_OPTIMIZER_TEXT = (
 )
 # H-389 (A1210b-06): DSG-Auskunft -- Vermerk je Szenario mit gespeichertem
 # Modellwert ohne heute gueltige Freigabe (der Rohwert bleibt im Export).
+# H-396 (A1210c-05): die Auskunft haelt nichts zurueck; kein interner Spaltenname.
 DSG_STRESS_MODEL_WITHHELD_TEXT = (
-    "zurückgehalten, Grund: nicht freigegebenes Modell (der gespeicherte Rohwert steht unverändert "
-    "in stress_evaluations_json)"
+    "In Beratungsunterlagen nicht gezeigt: Das Modell dieser Auswertung ist heute nicht freigegeben. "
+    "Der gespeicherte Wert ist in dieser Auskunft vollständig enthalten."
 )
 # A1210-05: gespeicherte Solver-Auswertung mit Modellwerten ohne heute gueltige Freigabe.
 STRESS_STORED_MODEL_WITHHELD_TEXT = (

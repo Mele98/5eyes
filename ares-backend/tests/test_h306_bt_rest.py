@@ -181,9 +181,16 @@ _CHANNEL_SOURCE_NAMES = re.compile(rf"\b(?:{_CUSTOMER_TERMS_NAMES.pattern})\b", 
 #      Nullbreite, weiches Trennzeichen U+00AD, Wortverbinder, BOM) entfernen.
 #   2. Treffer: der Name als ganzes Wort (gross/klein egal) ODER
 #      zusammengeschrieben in Grossschreibung («SIXSwiss», «ÜberSNB», «SNBDaten»).
-#   3. Zeichenketten ohne Leerraum sind Codes/IDs (Anbieter «snb», Reihe
-#      «EPB@SNB.rendoblid», Wert «SARON»); sie zaehlen nur zusammengeschrieben
-#      («SIXSwissExchange»).
+#   3. Zeichenketten ohne Leerraum sind Codes/IDs nur in Kleinschreibung
+#      (``[a-z0-9_.@:/()-]+``: Anbieter «snb», Reihe «snb:zirepo»); sonst
+#      zaehlen sie als Text (H-396, A1210c-04: «SNB», «SARON» als Anzeigewert).
+#      Codes zaehlen nur zusammengeschrieben («SIXSwissExchange»).
+#   1b. (H-396) Homoglyphen: kyrillische/griechische Doppelgaenger lateinischer
+#      Buchstaben werden vor dem Vergleich auf Latein abgebildet (Skelett nach
+#      UTS #39, beschraenkt auf diese Schriften).
+#   1c. (H-396) Zusammengesetzte Texte: Python-Konkatenation (``"S" + "NB"``,
+#      implizit, f-String-Teile) und JS-Konkatenation bzw. Template-Teile werden
+#      vor der Pruefung zusammengefuegt; JS-Escapes ``\u{...}`` dekodiert.
 #   4. SIX, SNB und SARON sind erlaubt, aber nur positionsgebunden:
 #      Datei + Konstante/Funktion + Pruefwert der Texte (``_CHANNEL_ALLOWLIST``),
 #      in core/customer_terms.py zusaetzlich an Datenfeld und Fassung
@@ -193,24 +200,62 @@ _CHANNEL_SOURCE_NAMES = re.compile(rf"\b(?:{_CUSTOMER_TERMS_NAMES.pattern})\b", 
 #      positionsgebunden, Grund im Eintrag).
 #   5. Geltungsbereich: alle Kundenkanal-Module, services/pdf/**, der
 #      Sub-Asset-Katalog, die NAV-Maske und alle Frontend-Texte
-#      (ares-desktop/frontend/*.js und ares.html: Zeichenketten und Textknoten).
+#      (ares-desktop/frontend/*.js und ares.html: Zeichenketten und Textknoten;
+#      H-396: auch reporting/src/**/*.ts(x) ohne Tests).
 _GLUED_SOURCE_NAMES = re.compile(
     rf"(?:{_CUSTOMER_TERMS_NAMES.pattern.replace(chr(92) + 'b', '')})(?=[A-ZÄÖÜ][a-zäöü])"
     rf"|(?<=[a-zäöü])(?:{_CUSTOMER_TERMS_NAMES.pattern.replace(chr(92) + 'b', '')})(?![a-zäöü])")
 
 
+# Regel 1b: Doppelgaenger (Kyrillisch, Griechisch) -> Latein.
+_CONFUSABLES = str.maketrans({
+    **dict(zip("АВЕЅІЈКМНОРСТХУЁЇ", "ABESIJKMHOPCTXYEI")),
+    **dict(zip("авеѕіјкмнорстхуёї", "abesijkmhopctxyei")),
+    **dict(zip("ΑΒΕΖΗΙΚΜΝΟΡΤΥΧ", "ABEZHIKMNOPTYX")),
+    **dict(zip("αβεικνορτυχ", "abeiknoptux")),
+})
+_CODE = re.compile(r"[a-z0-9_.@:/()\-]+")
+
+
 def _guard_text(text: str) -> str:
     import unicodedata
-    return "".join(c for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c) != "Cf")
+    text = "".join(c for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c) != "Cf")
+    return text.translate(_CONFUSABLES)
 
 
 def guard_hits(raw: str) -> list[str]:
     """Namen (gross) in einer Zeichenkette nach der Regel oben."""
     text = _guard_text(raw)
     hits = list(_GLUED_SOURCE_NAMES.finditer(text))
-    if re.search(r"\s", text):
+    if not _CODE.fullmatch(text):
         hits += _CHANNEL_SOURCE_NAMES.finditer(text)
     return sorted({m.group(0).upper() for m in hits})
+
+
+def _python_texts(tree) -> list:
+    """Regel 1c: (Knoten, Text) fuer Konstanten UND zusammengesetzte Texte
+    (``a + b`` aus Konstanten, f-String-Teile ohne Platzhalter)."""
+    import ast
+
+    def _fold(node):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return node.value
+        if isinstance(node, ast.JoinedStr):
+            return "".join(v.value for v in node.values if isinstance(v, ast.Constant) and isinstance(v.value, str))
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            left, right = _fold(node.left), _fold(node.right)
+            return None if left is None or right is None else left + right
+        return None
+
+    out = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            out.append((node, node.value))
+        elif isinstance(node, (ast.JoinedStr, ast.BinOp)):
+            text = _fold(node)
+            if text is not None:
+                out.append((node, text))
+    return out
 
 
 _CUSTOMER_CHANNEL_MODULES = (
@@ -230,6 +275,10 @@ _CHANNEL_ALLOWLIST = {
     ("services/backtest_data.py", "FX_SOURCE_PRIORITY_VERSION", "SNB"): (
         "Fassungskennung der Kursquellen-Rangfolge (Evidenz, kein Kundentext)",
         "dd3719b247d613e6d17d790edae4f5f83eeb6864a0e9f7214b430d4b808a20ff"),
+    # H-396 (Regel 3 strenger): Reihenkennung in der Paketpruefung, kein Kundentext.
+    ("services/market_data/stress_bond_model.py", "load_stress_bond_model", "SNB"): (
+        "Reihenkennung der Quelle (Pruefung des Modellpakets, kein Kundentext)",
+        "4060b71471babae179c0da934c39705a26c75cf0a034bbf1e72264ec839e0651"),
 }
 # A1210b-07: interne Katalognotizen des Sub-Asset-Katalogs (Herkunft der
 # Reihe, Administration). Kundentexte nennen eine Reihe nur ueber
@@ -264,11 +313,11 @@ def channel_source_literals(source: str, rel: str) -> dict[tuple[str, str, str],
             owners = [node.name]
         else:
             owners = ["<modul>"]
-        for sub in ast.walk(node):
-            if (isinstance(sub, ast.Constant) and isinstance(sub.value, str) and id(sub) not in docstrings):
-                for name in guard_hits(sub.value):
+        for sub, value in _python_texts(node):
+            if id(sub) not in docstrings:
+                for name in guard_hits(value):
                     for owner in owners:
-                        found.setdefault((rel, owner, name), set()).add(sub.value)
+                        found.setdefault((rel, owner, name), set()).add(value)
     return {k: hashlib.sha256("\x00".join(sorted(v)).encode("utf-8")).hexdigest() for k, v in found.items()}
 
 
@@ -282,14 +331,26 @@ def frontend_source_hits(source: str, rel: str) -> dict[tuple[str, int, str], st
     src = re.sub(r"<!--.*?-->", lambda m: "\n" * m.group(0).count("\n"), src, flags=re.S)
     src = re.sub(r"(?m)(^|[\s;,(){}])//[^\n]*", r"\1", src)
     out: dict = {}
-    pieces = [(m.start(), m.group(0)[1:-1]) for m in _JS_LITERAL.finditer(src)]
-    if rel.endswith(".html"):  # Textknoten (sichtbarer Text ohne Anfuehrungszeichen)
+    literals = list(_JS_LITERAL.finditer(src))
+    # Regel 1c: Template-Teile ohne Platzhalter zusammenfuegen (`S${''}NB`).
+    pieces = [(m.start(), re.sub(r"\$\{[^{}]*\}", "", m.group(0)[1:-1]) if m.group(0)[0] == "`"
+               else m.group(0)[1:-1]) for m in literals]
+    # Regel 1c: Konkatenation 'S' + 'N' + 'B' (Literale nur durch + getrennt).
+    chain_start, chain = None, ""
+    for a, b in zip(literals, literals[1:]):
+        if re.fullmatch(r"\s*\+\s*", src[a.end():b.start()]):
+            chain_start = a.start() if chain_start is None else chain_start
+            chain = (chain or a.group(0)[1:-1]) + b.group(0)[1:-1]
+            pieces.append((chain_start, chain))
+        else:
+            chain_start, chain = None, ""
+    if rel.endswith((".html", ".tsx")):  # Textknoten (sichtbarer Text ohne Anfuehrungszeichen)
         pieces += [(m.start(1), m.group(1)) for m in re.finditer(r">([^<>]+)<", src)]
     import html as _html
     for start, raw in pieces:
-        # JS-Escapes (\\uXXXX, \\xXX) und HTML-Entitaeten (&shy;, &#8203;) wie im Browser
-        text = _html.unescape(re.sub(r"\\u([0-9a-fA-F]{4})|\\x([0-9a-fA-F]{2})",
-                                     lambda e: chr(int(e.group(1) or e.group(2), 16)), raw))
+        # JS-Escapes (\\uXXXX, \\u{...}, \\xXX) und HTML-Entitaeten (&shy;, &#8203;) wie im Browser
+        text = _html.unescape(re.sub(r"\\u([0-9a-fA-F]{4})|\\u\{([0-9a-fA-F]{1,6})\}|\\x([0-9a-fA-F]{2})",
+                                     lambda e: chr(int(e.group(1) or e.group(2) or e.group(3), 16)), raw))
         for name in guard_hits(text):
             out[(rel, name, _guard_text(text).strip())] = src.count("\n", 0, start) + 1
     return out
@@ -299,12 +360,17 @@ def frontend_source_hits(source: str, rel: str) -> dict[tuple[str, int, str], st
 # braucht eine neue Pruefung.
 _FRONTEND_ALLOWLIST = {
     ("ares.html", "SARON", "SARON / variabel"): "Hypothekartyp (Referenzsatz als Produktart der Hypothek)",
+    # H-396 (Regel 3 strenger): Code-Werte ohne Leerraum, kein sichtbarer Text.
+    ("ares.html", "SARON", "SARON"): "Wert der Auswahl Hypothekartyp (value=, kein sichtbarer Text)",
+    ("openapi.ts", "SARON", "SARON"): "Enum-Wert Hypothekartyp im generierten Schema (kein sichtbarer Text)",
 }
 
 
 def _frontend_files() -> list[Path]:
     front = BACKEND.parent / "ares-desktop" / "frontend"
-    return sorted(p for p in front.glob("*.js") if not p.name.endswith(".min.js")) + [front / "ares.html"]
+    reporting = sorted(p for p in (front / "reporting" / "src").rglob("*.ts*")
+                       if p.suffix in (".ts", ".tsx") and ".test." not in p.name and "test" not in p.parent.parts)
+    return sorted(p for p in front.glob("*.js") if not p.name.endswith(".min.js")) + [front / "ares.html"] + reporting
 
 
 def test_customer_channel_modules_name_only_allowlisted_sources():
@@ -412,9 +478,42 @@ def test_guard_normalizes_invisible_and_glued_forms(text, name):
     assert frontend_source_hits(f"var x = {text!r};\n", "x.js")
 
 
-@pytest.mark.parametrize("text", ["Spiel und Spitze", "Sixtus", "snb", "Abschnitt", "Bewertung"])
+@pytest.mark.parametrize("text", ["Spiel und Spitze", "Sixtus", "snb", "Abschnitt", "Bewertung",
+                                  "snb:zirepo/D0(H0)".lower(), "epb@snb.rendoblid"])
 def test_guard_keeps_ordinary_words(text):
     assert guard_hits(text) == []
+
+
+# H-396 (A1210c-04): Luecken des Waechters (Probe des Pruefers).
+@pytest.mark.parametrize("snippet", [
+    'L = {"snb": "SNB"}\n',                          # Literal ohne Leerraum als Anzeigewert
+    'X = "SARON"\n',
+    'X = "Quelle: S" + "NB"\n',                      # zerlegt
+    'X = ("Quelle: S"\n     "NB")\n',                # implizit verkettet
+    'def f(x):\n    return f"Quelle: S{x}NB"\n',      # f-String-Teile
+    'X = "Quelle: \u0405NB"\n',                      # kyrillisch S
+    'X = "Quelle: S\u039dB"\n',                      # griechisch N
+])
+def test_channel_guard_closes_the_a1210c_gaps(snippet):
+    assert channel_source_literals(snippet, "x.py"), snippet
+
+
+@pytest.mark.parametrize("source", [
+    "var q = 'Quelle: S' + 'NB';\n",
+    "var q = 'Quelle: S' + 'N' + 'B';\n",
+    "var q = `Quelle: S${''}NB`;\n",
+    "var q = 'Quelle: \\u{53}NB';\n",
+    "var q = 'SNB';\n",
+    "var q = 'Quelle: \u0405NB';\n",
+])
+def test_frontend_guard_closes_the_a1210c_gaps(source):
+    assert frontend_source_hits(source, "x.js"), source
+
+
+def test_frontend_guard_reads_tsx_text_nodes_and_covers_reporting():
+    assert frontend_source_hits("export const A = () => <p>Quelle SNB</p>;\n", "A.tsx")
+    names = {p.suffix for p in _frontend_files()}
+    assert ".tsx" in names and not any(".test." in p.name for p in _frontend_files())
 
 
 def test_frontend_guard_catches_the_old_nav_calendar_text():
@@ -423,6 +522,7 @@ def test_frontend_guard_catches_the_old_nav_calendar_text():
         ("nav-import.js", "SIX", "Bankwerktage SIX Swiss Exchange")}
     html = '<option value="SARON">SARON / variabel</option><p>Quelle S&shy;NB</p>'
     assert set(frontend_source_hits(html, "x.html")) == {("x.html", "SARON", "SARON / variabel"),
+                                                         ("x.html", "SARON", "SARON"),  # H-396: Regel 3
                                                          ("x.html", "SNB", "Quelle SNB")}
 
 

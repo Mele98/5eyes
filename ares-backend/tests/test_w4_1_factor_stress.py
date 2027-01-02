@@ -212,7 +212,7 @@ def test_block_withholds_ist_when_not_valued_and_names_the_reason():
     assert block["ist"] is None and block["ist_reason_code"] == "STRESS_EXPOSURE_NOT_VALUED"
     assert all(row["ist"]["loss_rappen"] is None for row in block["zeilen"])
     assert block["soll"]["scenarios"]["H1"]["loss_rappen"] == -58_650 * CHF
-    assert block["fusstext"] == "Vorlagewerte – nicht IC-freigegeben"
+    assert block["fusstext"] == "Vorlagewerte – noch nicht freigegeben"
     assert block["katalog_version"] == "2026-12.w4-1.v1" and len(block["katalog_hash"]) == 64
     assert [row["id"] for row in block["zeilen"]] == ["H1", "H2", "H3", "H4", "H5", "H6"]  # kein H7
     notes = {n["titel"]: n["punkte"] for n in block["hinweise"]}

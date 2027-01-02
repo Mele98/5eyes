@@ -312,17 +312,17 @@ def test_every_year_required_one_is_not_true(db, model):
 # 06 Gate gespeicherter Werte: Bindung an das Siegel, Payload, DSG-Auskunft
 # ---------------------------------------------------------------------------
 
-def test_a_stored_binding_with_another_seal_is_withheld(monkeypatch, tmp_path):
-    """Mutant A4: gleiche Freigabe-ID, anderes Siegel -> zurueckgehalten."""
+def test_a_stored_binding_to_another_release_is_withheld(monkeypatch, tmp_path):
+    """Mutant A4 (H-396: Bindung ohne Siegel): andere Freigabe-ID -> zurueckgehalten."""
     from services.stress_model_release import gate_stored_stress_model
     rel = install_stress_model_release(monkeypatch, tmp_path)
     status = rel["status"]
     tag = {"model_version": status["model_version"], "model_sha256": status["model_sha256"],
-           "release_id": status["release"]["id"], "seal_sha256": "0" * 64}
+           "release_id": "eine-andere-freigabe"}
     stored = {"covid_2020": {"available": True, "cumulative_return_bps": -500, "stress_model": tag}}
     _gated, withheld = gate_stored_stress_model(stored, status)
     assert withheld == {"covid_2020"}
-    ok = {"covid_2020": {**stored["covid_2020"], "stress_model": {**tag, "seal_sha256": status["release"]["seal_sha256"]}}}
+    ok = {"covid_2020": {**stored["covid_2020"], "stress_model": {**tag, "release_id": status["release"]["id"]}}}
     assert gate_stored_stress_model(ok, status)[1] == set()
 
 
@@ -334,7 +334,7 @@ def test_dsg_export_keeps_the_raw_value_and_notes_the_withheld_scenarios(monkeyp
     rel = install_stress_model_release(monkeypatch, tmp_path)
     status = rel["status"]
     tag = {"model_version": status["model_version"], "model_sha256": status["model_sha256"],
-           "release_id": status["release"]["id"], "seal_sha256": status["release"]["seal_sha256"]}
+           "release_id": status["release"]["id"]}
     raw = json.dumps({"covid_2020": {"available": True, "cumulative_return_bps": -500, "stress_model": tag},
                       "bonds_crash_2022": {"available": True, "cumulative_return_bps": -900, "stress_model": None}})
     note = row_note("target_allocations")
@@ -480,7 +480,7 @@ def test_the_payload_builder_gates_stored_model_values_for_every_reader(session_
         result = pe.generate_target_allocation(s, mandate, advisor_id, preferences=None)
         s.commit()
         ta = s.get(TargetAllocation, result["target_allocation"].id)
-        tag = {"model_version": "m", "model_sha256": "0" * 64, "release_id": "r-weg", "seal_sha256": "1" * 64}
+        tag = {"model_version": "m", "model_sha256": "0" * 64, "release_id": "r-weg"}
         ta.stress_evaluations_json = json.dumps({
             "covid_2020": {"available": True, "cumulative_return_bps": -500, "stress_model": tag,
                            "reference_currency": "CHF", "currency_converted": True},

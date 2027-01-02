@@ -58,7 +58,7 @@ from services.backtest_data import round_bps  # d1chf3 (H-354 B-1)
 from services.backtest_data import current_stress_bond_model, released_model, stress_model_release_status
 from services.backtest_data import (  # noqa: F401 (A1210-02/05: Re-Export fuer die Administration)
     decide_stress_model_release, gate_stored_solver_stress_json, propose_stress_model_release,
-    revoke_stress_model_release, stress_model_admin_view,
+    revoke_stress_model_release, stress_model_admin_view, stored_solver_reasoning, without_solver_stress_lines,
 )
 from core import customer_terms as _terms  # H-314 W4-1: Texte der CHF-Ereignisse
 from core.customer_terms import STRESS_BOND_MODEL_NOTE, STRESS_BOND_MODEL_REST_NOTE  # d1chf3 (H-354 B-1)
@@ -477,10 +477,11 @@ def _model_gaps(scenario: Mapping, pending: Mapping[str, Mapping]) -> list[tuple
 
 
 def _model_binding(release: Mapping | None) -> dict:
-    """A1210-05: Bindung eines Modellwerts an Fassung und Freigabe."""
+    """A1210-05: Bindung eines Modellwerts an Fassung und Freigabe (H-396,
+    A1210c-01: ohne Siegel -- die Freigabe-ID genuegt, das Register prueft)."""
     rel = (release or {}).get("release") or {}
     return {"model_version": (release or {}).get("model_version"), "model_sha256": (release or {}).get("model_sha256"),
-            "release_id": rel.get("id"), "seal_sha256": rel.get("seal_sha256")}
+            "release_id": rel.get("id")}
 
 
 def reference_stress_catalog(reference_currency: str, weights_bps: Mapping[str, int] | None = None, *,

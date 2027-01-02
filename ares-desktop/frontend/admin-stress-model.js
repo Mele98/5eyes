@@ -35,9 +35,9 @@
     line(box, 'Version ' + String(view.model_version || '—') + ' · Hash ' + String(view.model_sha256 || '—'));
     if (view.release) {
       line(box, 'Gremium ' + String(view.release.committee) + ' · Entscheid ' + String(view.release.decided_on) +
-        ' · ' + String(view.release.decision_reference) + ' · Antrag Benutzer ' + String(view.release.created_by) +
-        ' (' + String(view.release.created_by_role) + '), Entscheid Benutzer ' + String(view.release.decided_by || '—') +
-        ' (' + String(view.release.decided_by_role || '—') + ')');
+        ' · ' + String(view.release.decision_reference) + ' · Antrag ' + String(view.release.created_by_label || '—') +
+        ', ' + String(view.release.created_by_role) + ' · Entscheid ' + String(view.release.decided_by_label || '—') +
+        ', ' + String(view.release.decided_by_role || '—'));
       if (view.release.status === 'released') action(box, 'Freigabe widerrufen', function(){ revoke(view.release.id); });
     }
     if (view.model_error) line(box, String(view.model_error));
@@ -63,7 +63,7 @@
     });
     (view.pending || []).forEach(function(p){
       line(box, 'Offener Antrag ' + String(p.id) + ': Gremium ' + String(p.committee) + ', Entscheid ' + String(p.decided_on) +
-        ', Antrag Benutzer ' + String(p.created_by) + ' (' + String(p.created_by_role) + ')');
+        ', Antrag ' + String(p.created_by_label || '—') + ', ' + String(p.created_by_role));
       action(box, 'Freigeben', function(){ decide(p.id, true); });
       action(box, 'Ablehnen', function(){ decide(p.id, false); });
     });

@@ -28,9 +28,20 @@ ungueltig; Datum, strukturierte Punkte und das Out-of-sample-Urteil werden bei
 JEDEM Lesen neu geprueft. Ein Widerruf sperrt die Modellfassung endgueltig
 (eine neue Freigabe braucht eine neue Paketfassung).
 
-Restrisiko (im PR genannt): Wer Eigentuemerrechte an der Datenbank hat UND
-einen frueheren Datensatz samt Siegel kopiert hat, kann ihn zurueckschreiben;
-das zeigt die verkettete Audit-Kette (Anker-Export), nicht das Siegel.
+H-396 (A1210c-01): Ein frueherer Stand samt Siegel (z. B. «freigegeben» vor
+dem Widerruf) ist kein gueltiger Stand mehr. Das Siegel bindet zusaetzlich die
+Kennung des Audit-Eintrags, der genau diesen Stand protokolliert (Eintrag der
+verketteten Audit-Kette, ``services/audit.py``). Beim Lesen holt DIESELBE
+Abfrage den juengsten Status-Eintrag des Datensatzes; gueltig ist der Stand nur,
+wenn das Siegel mit dessen Kennung stimmt UND dessen Status gleich dem Status
+der Zeile ist. Ein per Roh-SQL nachgezogener Audit-Eintrag hat eine Kennung,
+die kein Siegel bindet (ohne Schluessel nicht siegelbar). Das Siegel selbst
+verlaesst das Register nicht (weder API noch gespeicherte Bindung).
+
+Restrisiko (im PR genannt): Wer Eigentuemerrechte an der Datenbank hat, kann
+einen frueheren Stand nur wiederherstellen, wenn er zusaetzlich die spaeteren
+Audit-Eintraege loescht oder umordnet; das bricht die verkettete Audit-Kette
+(Sequenz und Vorgaenger-Hash, Pruefung und Anker-Export), nicht das Siegel.
 """
 from __future__ import annotations
 
@@ -70,7 +81,7 @@ from services.market_data.stress_bond_model import (
     strict_json_loads, validation_verdict,
 )
 
-RELEASE_SCHEMA = "ares/stress-model-release/3"
+RELEASE_SCHEMA = "ares/stress-model-release/4"  # H-396: + Audit-Eintrag des Stands
 MAX_TEXT = 200
 OPERATOR_ONLY = "Nur der Betrieb der Installation darf Stress-Modellfreigaben erfassen"
 NOT_RELEASABLE_NO_DATA = ("Prüfzeitraum ohne Daten: das Modellpaket enthält kein Jahr ausserhalb der "
@@ -88,10 +99,11 @@ def terms_sha256(text: str) -> str:
     return hashlib.sha256(_TERMS_DOMAIN + text.encode("utf-8")).hexdigest()
 
 
-def _seal_text(row: Any) -> str:
+def _seal_text(row: Any, audit_event_id: Optional[str]) -> str:
     """Kanonischer Inhalt des Siegels: der GANZE Datensatz samt Status und
-    Widerruf (A1210b-02)."""
-    record = {
+    Widerruf (A1210b-02) und die Kennung des Audit-Eintrags, der diesen Stand
+    protokolliert (H-396, A1210c-01)."""
+    record = {"audit_event_id": audit_event_id,
         "schema": RELEASE_SCHEMA, "id": row.id, "package": row.package, "model_version": row.model_version,
         "model_sha256": row.model_sha256, "terms_sha256": row.terms_sha256, "committee": row.committee,
         "decided_on": row.decided_on, "decision_reference": row.decision_reference, "status": row.status,
@@ -166,9 +178,14 @@ _LEDGER_SQL = (
     "r.decided_on, r.decision_reference, r.status, r.created_by, r.created_by_role, r.created_at, "
     "r.decided_by, r.decided_by_role, r.decided_at, r.revoked_by, r.revoked_at, r.revocation_reason, "
     "r.seal_key_id, r.seal_sha256, "
+    "a.id AS audit_event_id, a.new_value AS audit_status, "
     "uc.id AS creator_id, uc.email AS creator_email, uc.compromised_since AS creator_compromised_since, "
+    "uc.full_name AS creator_name, ud.full_name AS decider_name, "
     "ud.id AS decider_id, ud.email AS decider_email, ud.compromised_since AS decider_compromised_since "
     f"FROM {TABLE} r LEFT JOIN users uc ON uc.id = r.created_by LEFT JOIN users ud ON ud.id = r.decided_by "
+    # H-396 (A1210c-01): juengster Status-Eintrag des Datensatzes in der Audit-Kette -- im selben JOIN.
+    "LEFT JOIN audit_log a ON a.id = (SELECT a2.id FROM audit_log a2 WHERE a2.table_name = :table "
+    "AND a2.record_id = r.id AND a2.field_name = 'status' ORDER BY a2.sequence DESC, a2.id DESC LIMIT 1) "
     "WHERE r.package = :package ORDER BY r.created_at, r.id"
 )
 
@@ -202,7 +219,7 @@ def _ledger(db: Session) -> list:
     if isinstance(info, dict) and _CACHE_KEY in info:
         return info[_CACHE_KEY]
     rows = [SimpleNamespace(**dict(r._mapping))
-            for r in identity_select(db, _LEDGER_SQL, {"package": STRESS_MODEL_PACKAGE})]
+            for r in identity_select(db, _LEDGER_SQL, {"package": STRESS_MODEL_PACKAGE, "table": TABLE})]
     if isinstance(info, dict):
         _install_hooks(db)
         info[_CACHE_KEY] = rows
@@ -236,13 +253,18 @@ def _check_row(row: Any, ring: Any) -> None:
     if day > sbm.zurich_today():
         raise StressModelReleaseInvalid(f"Datensatz {row.id}: Entscheiddatum liegt in der Zukunft")
     try:
-        verify_install_seal(ring, STRESS_MODEL_RELEASE_DOMAIN, _seal_text(row), row.seal_key_id, row.seal_sha256)
+        verify_install_seal(ring, STRESS_MODEL_RELEASE_DOMAIN, _seal_text(row, row.audit_event_id),
+                            row.seal_key_id, row.seal_sha256)
     except SealKeyUnavailable as exc:
         raise StressModelReleaseInvalid(
             f"Datensatz {row.id}: {exc} (nach einer Schlüsselrotation den früheren Schlüssel in "
             "TENANT_MASTER_KEK_RETIRED führen)") from exc
     except SealInvalid as exc:
         raise StressModelReleaseInvalid(f"Datensatz {row.id}: Siegel passt nicht zum Datensatz") from exc
+    if row.audit_event_id is None or row.audit_status != row.status:
+        # H-396 (A1210c-01): der Stand muss der juengste protokollierte sein.
+        raise StressModelReleaseInvalid(
+            f"Datensatz {row.id}: Status passt nicht zum letzten Audit-Eintrag (fail-closed)")
     if row.creator_id is None:
         raise StressModelReleaseInvalid(f"Datensatz {row.id}: Konto des Antrags nicht lesbar (fail-closed)")
     if row.status == RELEASE_STATUS_PENDING:
@@ -253,13 +275,27 @@ def _check_row(row: Any, ring: Any) -> None:
         raise StressModelReleaseInvalid(f"Datensatz {row.id}: Antrag und Entscheid von derselben Person")
 
 
+ACCOUNT_UNREADABLE = "Konto nicht lesbar"
+
+
+def _account_label(account_id: Any, name: Any, email: Any) -> Optional[str]:
+    """H-396 (A1210c-17): Anzeigename und E-Mail aus DEMSELBEN Register-JOIN;
+    ein nicht lesbares Konto heisst so (nie eine erfundene Angabe)."""
+    if account_id is None:
+        return ACCOUNT_UNREADABLE
+    return f"{' '.join(str(name or '').split()) or '—'} ({email or '—'})"
+
+
 def _public(row: Any) -> dict:
     return {"id": row.id, "status": row.status, "model_version": row.model_version,
+            "created_by_label": _account_label(row.creator_id, row.creator_name, row.creator_email),
+            "decided_by_label": (None if row.decided_by is None
+                                 else _account_label(row.decider_id, row.decider_name, row.decider_email)),
             "model_sha256": row.model_sha256, "committee": row.committee, "decided_on": row.decided_on,
             "decision_reference": row.decision_reference, "created_by": row.created_by,
             "created_by_role": row.created_by_role, "decided_by": row.decided_by,
             "decided_by_role": row.decided_by_role, "decided_at": row.decided_at,
-            "seal_sha256": row.seal_sha256, "terms": json.loads(row.terms_json)}
+            "terms": json.loads(row.terms_json)}  # H-396: ohne Siegel (verlaesst das Register nicht)
 
 
 def stress_model_release_status(db: Optional[Session], *, model: Optional[Mapping] = None,
@@ -330,19 +366,25 @@ def _actor(db: Session, user: Any) -> User:
                           account_model=User)
 
 
-def _reseal(row: StressModelReleaseDecision) -> None:
+def _reseal(row: StressModelReleaseDecision) -> str:
+    """Siegelt den neuen Stand und gibt die Kennung des Audit-Eintrags zurueck,
+    den das Siegel bindet (H-396: ``_audit`` schreibt genau diesen Eintrag)."""
+    audit_event_id = str(uuid.uuid4())
     try:
         row.seal_key_id, row.seal_sha256 = install_seal(install_keyring(), STRESS_MODEL_RELEASE_DOMAIN,
-                                                        _seal_text(row))
+                                                        _seal_text(row, audit_event_id))
     except SealKeyUnavailable as exc:
         raise DomainError(ReasonCode.STRESS_MODEL_RELEASE_INVALID, str(exc), http_status=409) from exc
+    return audit_event_id
 
 
-def _audit(db: Session, actor: User, row: Any, action: str, old: Optional[str]) -> None:
-    """Jeder Statuswechsel in die verkettete Audit-Kette (A1210b-02)."""
+def _audit(db: Session, actor: User, row: Any, action: str, old: Optional[str], audit_event_id: str) -> None:
+    """Jeder Statuswechsel in die verkettete Audit-Kette (A1210b-02) -- unter
+    der Kennung, die das Siegel des Stands bindet (H-396, A1210c-01)."""
     audit_log(db, user_id=actor.id, user_name=str(actor.full_name or actor.username or actor.id),
               table_name=TABLE, record_id=row.id, action=action, field_name="status",
-              old_value=old, new_value=row.status, tenant_id=getattr(actor, "tenant_id", None))
+              old_value=old, new_value=row.status, tenant_id=getattr(actor, "tenant_id", None),
+              entry_id=audit_event_id)
 
 
 def _checked_row(db: Session, release_id: str) -> Any:
@@ -389,7 +431,7 @@ def propose_stress_model_release(db: Session, user: Any, *, committee: Any, deci
         status=RELEASE_STATUS_PENDING, created_by=author.id, created_by_role=str(author.role),
         created_at=_now_iso(),
     )
-    _reseal(row)
+    event_id = _reseal(row)
     try:
         with db.begin_nested():  # A1182e: lesen, dann einfuegen -- der Teilindex faengt den Gleichzeitigen
             db.add(row)
@@ -398,7 +440,7 @@ def propose_stress_model_release(db: Session, user: Any, *, committee: Any, deci
         _drop_cache(db)  # erneut lesen: der Konflikt ist jetzt sichtbar
         raise_if_check_violation(exc)  # CHECK-Verstoss ist kein Konflikt (zentraler 422)
         raise _release_conflict("Für diese Modellfassung besteht bereits ein offener oder freigegebener Datensatz") from exc
-    _audit(db, author, row, "CREATE", None)
+    _audit(db, author, row, "CREATE", None, event_id)
     _drop_cache(db)
     return row
 
@@ -434,9 +476,9 @@ def decide_stress_model_release(db: Session, user: Any, release_id: str, *, appr
     row = db.get(StressModelReleaseDecision, checked.id)
     row.decided_by, row.decided_by_role, row.decided_at = approver.id, str(approver.role), _now_iso()
     row.status = RELEASE_STATUS_RELEASED if approve else RELEASE_STATUS_REJECTED
-    _reseal(row)
+    event_id = _reseal(row)
     db.flush()
-    _audit(db, approver, row, "APPROVE" if approve else "UPDATE", RELEASE_STATUS_PENDING)
+    _audit(db, approver, row, "APPROVE" if approve else "UPDATE", RELEASE_STATUS_PENDING, event_id)
     _drop_cache(db)
     return row
 
@@ -454,9 +496,9 @@ def revoke_stress_model_release(db: Session, user: Any, release_id: str, *, reas
     row = db.get(StressModelReleaseDecision, checked.id)
     row.revoked_by, row.revoked_at, row.revocation_reason = actor.id, _now_iso(), text
     row.status = RELEASE_STATUS_REVOKED
-    _reseal(row)
+    event_id = _reseal(row)
     db.flush()
-    _audit(db, actor, row, "UPDATE", RELEASE_STATUS_RELEASED)
+    _audit(db, actor, row, "UPDATE", RELEASE_STATUS_RELEASED, event_id)
     _drop_cache(db)
     return row
 
@@ -540,12 +582,13 @@ def stress_model_admin_view(db: Session) -> dict:
 # Gespeicherte Solver-Stresswerte: EIN Gate beim Lesen (A1210-05, A1210b-06)
 # ---------------------------------------------------------------------------
 def _model_binding_valid(tag: Mapping, release: Mapping | None) -> bool:
+    """Bindung = Fassung, Hash und Freigabe-ID (H-396: ohne Siegel). Eine ID
+    ist hoechstens einmal «freigegeben» (Trigger: nur Antrag -> freigegeben,
+    freigegeben -> widerrufen); ob sie es HEUTE ist, entscheidet das Register."""
     rel = (release or {}).get("release") or {}
     return bool(release and release.get("released") is True and tag.get("release_id")
-                and (tag.get("model_version"), tag.get("model_sha256"), tag.get("release_id"),
-                     tag.get("seal_sha256"))
-                == (release.get("model_version"), release.get("model_sha256"), rel.get("id"),
-                    rel.get("seal_sha256")))
+                and (tag.get("model_version"), tag.get("model_sha256"), tag.get("release_id"))
+                == (release.get("model_version"), release.get("model_sha256"), rel.get("id")))
 
 
 def stored_stress_model_withheld(parsed: Mapping | None) -> bool:
@@ -629,6 +672,39 @@ def gate_stored_solver_stress_json(db: Optional[Session], stress_json: Any, reas
         return None
     return (json.dumps(gated[0], ensure_ascii=False, sort_keys=True),
             json.dumps(gated[1], ensure_ascii=False) if isinstance(gated[1], list) else None)
+
+
+# H-297 A4: Begruendungszeilen des Solvers mit Stresskennzahlen (historisches
+# Etikett). H-396 (A1210c-02): die EINE Regel fuer jede Ausgabe gespeicherter
+# Solver-Begruendungen (Strategie-Antworten, Methodologie des Berichts).
+SOLVER_STRESS_LINE_PREFIXES = ("Stress '", "Stress-Auswertung")
+
+
+def without_solver_stress_lines(value: Any) -> Any:
+    """Begruendung ohne Solver-Stresszeilen (Listen und verschachtelte Dicts)."""
+    if isinstance(value, list):
+        return [without_solver_stress_lines(v) for v in value
+                if not (isinstance(v, str) and v.startswith(SOLVER_STRESS_LINE_PREFIXES))]
+    if isinstance(value, dict):
+        return {k: without_solver_stress_lines(v) for k, v in value.items()}
+    return value
+
+
+def stored_solver_reasoning(db: Optional[Session], stress_json: Any, reasoning_json: Any, *,
+                            customer_release: bool) -> list:
+    """Gespeicherte Solver-Begruendung fuer eine Ausgabe (H-396, A1210c-02):
+    ohne Kundenfreigabe der Stresszahlen (``config.backtest_customer_release``,
+    vom Aufrufer) ohne Stresszeilen; mit Freigabe ueber das Modell-Gate
+    (``gate_stored_solver_stress_json``, Widerruf wirkt)."""
+    lines = _json_or_none(reasoning_json)
+    if not isinstance(lines, list):
+        return []
+    if customer_release is not True:
+        return without_solver_stress_lines(lines)
+    gated = gate_stored_solver_stress_json(db, stress_json, reasoning_json)
+    if gated is None:
+        return lines
+    return _json_or_none(gated[1]) or []
 
 
 def stored_solver_stress_withheld(db: Optional[Session], stress_json: Any) -> list[str]:

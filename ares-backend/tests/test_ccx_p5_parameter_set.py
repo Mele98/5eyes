@@ -245,7 +245,7 @@ def test_integrity_check_ignores_inert_legacy_coefficient_of_non_investable_buck
 
 
 def test_unreleased_set_is_labelled_in_advisor_and_customer_channels():
-    """N-925-05: Kennzeichnung «Vorlagewerte – nicht IC-freigegeben» im
+    """N-925-05: Kennzeichnung «Vorlagewerte – noch nicht freigegeben» im
     Beraterkanal (Allocation-Banner) und im Fuss jedes Kunden-PDFs."""
     from core.customer_terms import decision_footer_label
     from core.risk_parameter_set import IC_UNRELEASED_LABEL, release_notice_messages
@@ -253,12 +253,12 @@ def test_unreleased_set_is_labelled_in_advisor_and_customer_channels():
     record = _set([_row("Obligationen", "CHF IG", 2000, 10000)])
     messages = release_notice_messages(record)
     assert [m["code"] for m in messages] == ["WARN_RISK_PARAMETERS_UNRELEASED"]
-    assert messages[0]["title"] == IC_UNRELEASED_LABEL == "Vorlagewerte – nicht IC-freigegeben"
+    assert messages[0]["title"] == IC_UNRELEASED_LABEL == "Vorlagewerte – noch nicht freigegeben"
     assert release_notice_messages({**record, "ic_release_status": "RELEASED"}) == []
     sealed = {"envelope_hash": "a" * 64, "fassung": "1", "ic_release_status": "UNRELEASED"}
-    assert decision_footer_label(sealed).endswith(" · Vorlagewerte – nicht IC-freigegeben")
+    assert decision_footer_label(sealed).endswith(" · Vorlagewerte – noch nicht freigegeben")
     assert decision_footer_label({"ic_release_status": "UNRELEASED"}) == (
-        "Beratungsentscheid: keiner versiegelt · Vorlagewerte – nicht IC-freigegeben")
+        "Beratungsentscheid: keiner versiegelt · Vorlagewerte – noch nicht freigegeben")
     assert "IC" not in decision_footer_label({**sealed, "ic_release_status": "RELEASED"})
 
 

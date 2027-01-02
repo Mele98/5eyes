@@ -429,7 +429,7 @@ def test_solver_entries_carry_the_release_binding(monkeypatch, tmp_path):
     rel = install_stress_model_release(monkeypatch, tmp_path)
     out = _solver_evaluations(rel["status"])
     assert out["covid_2020"]["stress_model"]["release_id"] == rel["row"].id
-    assert out["covid_2020"]["stress_model"]["seal_sha256"] == rel["row"].seal_sha256
+    assert "seal_sha256" not in out["covid_2020"]["stress_model"]  # H-396 (A1210c-01): Siegel nie in der Bindung
     assert out["bonds_crash_2022"]["stress_model"] is None  # ohne Modellwert
 
 

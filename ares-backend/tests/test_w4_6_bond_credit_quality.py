@@ -103,7 +103,7 @@ def test_customer_sentence_and_threshold_hint(oracle_block):
     # 25 % > Schwelle 10 % des Obligationenbetrags (Katalogwert, nicht IC-freigegeben).
     assert block["schwelle_bps"] == 1000 and block["schwelle_ueberschritten"] is True
     hint = ("High Yield und Obligationen ohne Rating machen 25.0 % der Obligationen aus "
-            "(Hinweisschwelle 10.0 %; Vorlagewerte – nicht IC-freigegeben).")
+            "(Hinweisschwelle 10.0 %; Vorlagewerte – noch nicht freigegeben).")
     assert block["hinweise"] == [hint] and hint in oracle_block["warnings"]
     assert block["katalog_version"] == "credit_quality_catalog_v1" and len(block["katalog_hash"]) == 64
 

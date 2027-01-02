@@ -360,7 +360,7 @@ def assert_release_still_valid(record: Any, package_status: str | None) -> None:
             "Bitte nach einer neuen Freigabe neu berechnen."
         )
 
-IC_UNRELEASED_LABEL = "Vorlagewerte – nicht IC-freigegeben"
+IC_UNRELEASED_LABEL = "Vorlagewerte – noch nicht freigegeben"  # = customer_terms.IC_UNRELEASED_FOOTER (H-396)
 
 
 def assert_release_allowed(record: Mapping[str, Any], *, release_required: bool) -> None:

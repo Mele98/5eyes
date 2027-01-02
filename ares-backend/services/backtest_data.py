@@ -91,6 +91,7 @@ from services.market_data.stress_bond_model import current_stress_bond_model  # 
 # A1210-02/05 (H-380): Freigabe als DB-Datensatz (Re-Export fuer Stress und Administration).
 from services.stress_model_release import (  # noqa: F401
     decide_stress_model_release, gate_stored_solver_stress_json, propose_stress_model_release, released_model,
+    stored_solver_reasoning, without_solver_stress_lines,
     revoke_stress_model_release, stress_model_admin_view, stress_model_release_status,
 )
 from services.recommendation_run_resolver import resolve_current_recommendation_run

@@ -262,7 +262,7 @@ def _fake_strategy_run(monkeypatch, result: dict, returncode: int = 0, stderr: s
 
 
 _GOOD_SELF_TEST = {"ok": True, "frozen": True, "optimizer": "stochastic", "status": "converged", "constraints": 11,
-                   "ic_label": "Vorlagewerte – nicht IC-freigegeben", "ic_release_status": "UNRELEASED",
+                   "ic_label": "Vorlagewerte – noch nicht freigegeben", "ic_release_status": "UNRELEASED",
                    "contract_documents": 0, "database": "SQLCipher, temporaer"}
 
 

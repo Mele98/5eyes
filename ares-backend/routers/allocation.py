@@ -172,7 +172,7 @@ from services.depot_check import (
 from services.backtest_stress import StressFx, gated_stress_replays
 from services.backtest_stress import (  # h357b / A1210-02/05 (H-380): Freigabe als DB-Datensatz
     decide_stress_model_release, gate_stored_solver_stress_json, propose_stress_model_release,
-    revoke_stress_model_release, stress_model_admin_view,
+    revoke_stress_model_release, stress_model_admin_view, without_solver_stress_lines,
 )
 from services.backtest_ab import run_ab_backtest
 # H-292 BT-04: Parser beim Benchmark-Kontext (JSON- und PDF-Route teilen ihn).
@@ -2825,16 +2825,8 @@ def _withhold_bound_stress(payload: dict) -> dict:
 # Beraterpanel «Stress-Tests (historisch)», Begruendungszeilen «Stress '...'»)
 # sind Stresskennzahlen mit historischem Etikett. Ohne Kundenfreigabe liefern
 # die Strategie-Antworten weder Werte noch Zeilen; gespeichert bleibt alles.
-_SOLVER_STRESS_LINE = ("Stress '", "Stress-Auswertung")
-
-
-def _without_solver_stress_lines(value):
-    if isinstance(value, list):
-        return [_without_solver_stress_lines(v) for v in value
-                if not (isinstance(v, str) and v.startswith(_SOLVER_STRESS_LINE))]
-    if isinstance(value, dict):
-        return {k: _without_solver_stress_lines(v) for k, v in value.items()}
-    return value
+# H-396 (A1210c-02): die Zeilenregel steht EINMAL in services/stress_model_release.py.
+_without_solver_stress_lines = without_solver_stress_lines
 
 
 def _without_solver_stress_json(raw):
