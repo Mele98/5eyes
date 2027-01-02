@@ -621,7 +621,7 @@ async function loadClientById(clientId) {
       API.get('/clients/'+clientId),
       API.get('/clients/'+clientId+'/wealth-summary'),
       API.get('/clients/'+clientId+'/cashflow-summary'+cashflowSummaryQuery(currentMandateId)),
-      mandatesP.catch(function(){return [];}).then(function(ms){var am=activeMandateOf(ms);return API.get('/clients/'+clientId+'/cashflow-projection'+(typeof cashflowProjectionQuery==='function'?cashflowProjectionQuery(am&&am.id):''));}),
+      mandatesP.catch(function(){return [];}).then(function(ms){var am=activeMandateOf(ms);return API.get('/clients/'+clientId+'/cashflow-projection'+(typeof cashflowProjectionQuery==='function'?cashflowProjectionQuery(am&&am.id):'')).then(function(p){if(p)p._mid=am&&am.id;return p;});}),
       mandatesP,
       API.get('/clients/'+clientId+'/wealth-positions'),
     ]);

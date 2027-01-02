@@ -393,9 +393,8 @@ def test_app_without_any_series_shows_no_curve(api, stichtag):
 # ---------------------------------------------------------------------------
 
 RELOAD_PRELUDE = r"""
-var currentClientId='cl-a', cashflowIndexationOn=true, cfCoverageAsked={}, CALLS=[], DRAWN=0, PENDING=[];
+var currentClientId='cl-a', currentMandateId='m-a', cashflowIndexationOn=true, cfCoverageAsked={}, CALLS=[], DRAWN=0, PENDING=[];
 var currentCashflowProjection={client_id:'cl-a',start_year:2027,years:[{year:2027}]};
-function getActiveMandateId(){return 'm-a';}
 function activeMandateParam(mid){return mid?'mandate_id='+mid:'';}
 function clientScopedProjection(p,cid){return p&&p.client_id===cid?p:null;}
 function refreshBaselineChartFromClientData(){DRAWN++;}
@@ -436,6 +435,18 @@ def test_reload_never_replaces_a_newer_series_and_waits_for_the_first_load():
         "return {kept:kept,calls:CALLS.length,drawn:DRAWN};"
     ), prelude=RELOAD_PRELUDE)
     assert out == {"kept": 2, "calls": 1, "drawn": 0}
+
+
+def test_reload_asks_with_the_mandate_the_loaded_series_was_fetched_for():
+    """Livetest H300-03: die Ladeabfrage laeuft mit dem aktiven Mandat, bevor
+    currentMandateId gesetzt ist; das Nachladen nimmt dasselbe Mandat."""
+    out = run_js(("requestCashflowProjectionYears",), (
+        "currentMandateId=null;currentCashflowProjection._mid='m-active';requestCashflowProjectionYears(16);"
+        "currentCashflowProjection={client_id:'cl-a',years:[],_mid:undefined};currentMandateId='m-x';"
+        "requestCashflowProjectionYears(17);return CALLS;"
+    ), prelude=RELOAD_PRELUDE)
+    assert out == ["/clients/cl-a/cashflow-projection?mandate_id=m-active&horizon_years=16",
+                   "/clients/cl-a/cashflow-projection?horizon_years=17"]
 
 
 RESULT_NEEDED = (

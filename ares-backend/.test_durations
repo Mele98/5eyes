@@ -3843,6 +3843,7 @@
     "tests/test_c_h378_01_ist_projection_horizon.py::test_projection_rows_match_fraction_oracle[2027-12-31-16]": 7.0,
     "tests/test_c_h378_01_ist_projection_horizon.py::test_projection_rows_match_fraction_oracle[2027-12-31-30]": 7.0,
     "tests/test_c_h378_01_ist_projection_horizon.py::test_projection_rows_match_fraction_oracle[2027-12-31-None]": 7.0,
+    "tests/test_c_h378_01_ist_projection_horizon.py::test_reload_asks_with_the_mandate_the_loaded_series_was_fetched_for": 1.0,
     "tests/test_c_h378_01_ist_projection_horizon.py::test_reload_never_replaces_a_newer_series_and_waits_for_the_first_load": 1.0,
     "tests/test_c_h378_01_ist_projection_horizon.py::test_reload_requests_the_longer_series_once_and_redraws": 1.0,
     "tests/test_c_h378_01_ist_projection_horizon.py::test_summary_note_shows_the_coverage_text": 1.0,

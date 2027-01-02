@@ -9117,12 +9117,12 @@ function updateHorizonEffectiveLabel(){
   el.textContent = endY ? ('= bis ' + endY + ' (' + yrs + ' J.)' + (isAuto ? (na ? ' · Lebensende ' + na : ' · auto') : '')) : '';
   el.title = isAuto ? String(currentCashflowProjection.life_expectancy_note || '') : '';  // H300-03, #1135
 }
-// C-H378-01: geladene Reihe einmal je Kunde/Jahre/Indexierung mit horizon_years nachladen; nie eine neuere ersetzen.
+// C-H378-01: laengere Reihe einmal nachladen, Mandat der geladenen Reihe; nie eine neuere ersetzen.
 var cfCoverageAsked={};
 function requestCashflowProjectionYears(years){
-  var cid=currentClientId,n=Number(years),was=currentCashflowProjection,key=cid+'|'+n+'|'+cashflowIndexationOn,q=[activeMandateParam(getActiveMandateId()),'horizon_years='+n,cashflowIndexationOn?'':'indexation=false'].filter(Boolean).join('&');
+  var cid=currentClientId,n=Number(years),was=currentCashflowProjection,key=cid+'|'+n+'|'+cashflowIndexationOn,q=[activeMandateParam(was&&'_mid'in was?was._mid:currentMandateId),'horizon_years='+n,cashflowIndexationOn?'':'indexation=false'].filter(Boolean).join('&');
   if(!cid||!was||!Number.isInteger(n)||n<1||n>60||cfCoverageAsked[key])return;cfCoverageAsked[key]=1;
-  API.get('/clients/'+cid+'/cashflow-projection?'+q).then(function(p){if(cid===currentClientId&&currentCashflowProjection===was&&p&&Array.isArray(p.years)&&p.years.length>=n){currentCashflowProjection=clientScopedProjection(p,cid);refreshBaselineChartFromClientData();if(typeof renderIstProjectionChart==='function')renderIstProjectionChart();}}).catch(function(){});
+  API.get('/clients/'+cid+'/cashflow-projection?'+q).then(function(p){if(cid===currentClientId&&currentCashflowProjection===was&&p&&Array.isArray(p.years)&&p.years.length>=n){currentCashflowProjection=clientScopedProjection(p,cid);refreshBaselineChartFromClientData();renderIstProjectionChart();}}).catch(function(){});
 }
 async function applyIstHorizonOverride(yearsRaw){
   // Speichern (leer = auto), Projektion neu laden, Charts neu zeichnen.
