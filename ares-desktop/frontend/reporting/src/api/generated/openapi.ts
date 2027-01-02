@@ -9811,6 +9811,8 @@ export interface components {
             amount_currency?: string;
             /** Client Id */
             client_id: string;
+            /** Coverage Note */
+            coverage_note?: string | null;
             /**
              * First Year Months
              * @default 12

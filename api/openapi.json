@@ -6261,6 +6261,17 @@
             "title": "Client Id",
             "type": "string"
           },
+          "coverage_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage Note"
+          },
           "first_year_months": {
             "default": 12,
             "title": "First Year Months",
