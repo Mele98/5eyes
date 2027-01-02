@@ -116,7 +116,8 @@ def test_advisory_footer_strings_do_not_overlap():
         generated_at_pretty="22.12.2026 22:29",
         decision_label=decision_footer_label({"ic_release_status": "DRAFT"}),
     )
-    assert any("IC" in s[3] for s in c.strings)
+    from core.customer_terms import IC_UNRELEASED_FOOTER  # H-396 (A1210c-07): Kundenbegriff statt «IC»
+    assert any(IC_UNRELEASED_FOOTER in s[3] for s in c.strings)
     for i, a in enumerate(c.strings):
         for b in c.strings[i + 1:]:
             if abs(a[0] - b[0]) < 6:  # gleiche Zeile
