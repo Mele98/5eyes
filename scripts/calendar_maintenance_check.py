@@ -7,14 +7,19 @@ Administration (``trading_calendar_maintenance_notice``), ergaenzt um den
 Verweis auf das Runbook; er enthaelt keine Personendaten.
 
 Aufruf (Workflow .github/workflows/calendar_maintenance.yml):
-    python scripts/calendar_maintenance_check.py --body-file issue.md
+    gh issue list --state open --limit 1000 --json title > open.json
+    python scripts/calendar_maintenance_check.py --body-file issue.md --open-issues-json open.json
 
-Ausgabe: ``due=true|false`` und ``title=`` (auch nach ``$GITHUB_OUTPUT``). Exit-Code 0,
-ausser der Status ist nicht lesbar.
+Ausgabe: ``due=true|false``, ``create=true|false`` und ``title=`` (auch nach
+``$GITHUB_OUTPUT``). A1208c-03: ``create`` ist nur wahr, wenn faellig UND kein
+offenes Issue genau diesen Titel traegt (ein geschlossenes zaehlt nicht) --
+hoechstens ein offenes Issue je Faelligkeit. Exit-Code 0, ausser der Status
+oder die Issue-Liste ist nicht lesbar.
 """
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
@@ -35,10 +40,22 @@ def issue_body(status: dict, today) -> str | None:
             f"{status['calendar_version']}.\n\n{notice}\n\nCheckliste: `{RUNBOOK}`.\n")
 
 
+def issue_already_open(open_issues: list) -> bool:
+    """A1208c-03: traegt ein offenes Issue genau den Titel des Wartungslaufs?
+    (Eingabe: ``gh issue list --state open --json title``; exakter Vergleich,
+    keine Teiltreffer der Suche.)"""
+    return any(isinstance(item, dict) and str(item.get("title") or "").strip() == ISSUE_TITLE
+               for item in open_issues)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--body-file", type=Path, required=True)
+    parser.add_argument("--open-issues-json", type=Path, required=True)
     args = parser.parse_args(argv)
+    open_issues = json.loads(args.open_issues_json.read_text(encoding="utf-8"))
+    if not isinstance(open_issues, list):
+        raise SystemExit("--open-issues-json: erwartet eine Liste (gh issue list --json title)")
     if str(BACKEND) not in sys.path:
         sys.path.insert(0, str(BACKEND))
     from services.trading_calendar import calendar_maintenance_status, calendar_today
@@ -47,7 +64,9 @@ def main(argv: list[str] | None = None) -> int:
     body = issue_body(calendar_maintenance_status(today), today)
     if body is not None:
         args.body_file.write_text(body, encoding="utf-8")
-    lines = f"due={'true' if body is not None else 'false'}\ntitle={ISSUE_TITLE}\n"
+    create = body is not None and not issue_already_open(open_issues)
+    lines = (f"due={'true' if body is not None else 'false'}\ncreate={'true' if create else 'false'}\n"
+             f"title={ISSUE_TITLE}\n")
     print(lines, end="")
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:

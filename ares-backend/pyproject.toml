@@ -18,7 +18,6 @@ addopts = "--tb=short -ra"
 faulthandler_timeout = 300
 markers = [
     "network: Test benoetigt echten Netzwerkzugriff (externe Marktdaten-Provider). In Offline-CI via -m 'not network' abwaehlbar.",
-    "wallclock: Test liest die Systemzeit (Kalenderpflege-Waechter). Nie in der PR-CI (-m 'not wallclock'); die Faelligkeit prueft der woechentliche Wartungslauf .github/workflows/calendar_maintenance.yml (A1208b-04).",
     "wallclock_budget: Test prueft eine Wandzeit-Schranke (time.perf_counter). Laeuft in CI seriell in einem eigenen Job ohne parallele Nachbarprozesse, damit CPU-Konkurrenz durch xdist-Worker die Messung nicht verfaelscht.",
     "p5_no_test_vector: CCX P5 / N-925-06: Test laeuft OHNE den Optimierer-Testvektor (tests/conftest.py) und beweist so den Fail-closed-Pfad (CCX_PARAMETER_SET_MISSING).",
     "no_test_fee_model: EXE-P (H-187): Test laeuft OHNE das TEST-Gebuehrenmodell der Vorlage-Policy (tests/conftest.py) und belegt so den Produktfall ohne Gebuehrenvereinbarung (Kostenausweis = Entwurf).",

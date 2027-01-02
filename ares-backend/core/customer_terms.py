@@ -1737,6 +1737,17 @@ def fx_carried_end_note(carried) -> str | None:
     return f"Gesamtrendite und Endwert: Devisenkurs {shown}."
 
 
+# H-341 P2-F, A1208c-04: Klartext je Handelsplatz (MIC) in Administration,
+# Beratung und Wartungslauf -- nie der MIC-Code, keine Produktmarke eines
+# Boersenbetreibers (Frankfurt neutral als Boersenplatz).
+TRADING_VENUE_LABELS: dict[str, str] = {
+    "XNYS": "New Yorker Börse",
+    "XSWX": "SIX Swiss Exchange",
+    "XLON": "Londoner Börse",
+    "XETR": "Börsenplatz Frankfurt",
+}
+
+
 def trading_calendar_maintenance_notice(status) -> str | None:
     """H-334 P2-4, H-359, A1208b-01/03: Hinweis in der Administration
     (Tageskurse) und im woechentlichen Wartungslauf, wenn der Handelskalender

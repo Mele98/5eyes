@@ -38,6 +38,8 @@ from datetime import datetime, timedelta
 from functools import lru_cache
 from zoneinfo import ZoneInfo
 
+from core.customer_terms import TRADING_VENUE_LABELS
+
 TRADING_CALENDAR_VERSION = "ares-trading-calendar/2026-12-30"
 CALENDAR_FIRST_YEAR = 1985
 
@@ -88,7 +90,7 @@ CALENDAR_YEAR_SOURCES: dict[tuple[str, int], str] = {
 }
 # Pflege-Vorlauf: ab diesem Tag (Monat, Tag) des letzten bestaetigten Jahres
 # muss das Folgejahr bestaetigt werden (Hinweis in der Administration und
-# Waechtertest tests/test_h359_kalender_2027_2028.py).
+# woechentlicher Wartungslauf scripts/calendar_maintenance_check.py).
 CALENDAR_MAINTENANCE_LEAD = (10, 1)
 # A1208b-03 (CIO, 01.01.2027): eine Regel fuer alle Plaetze. Jedes bestaetigte
 # Jahr ab 2027 (Fundstelle in ``CALENDAR_YEAR_SOURCES``) wird im vierten
@@ -106,7 +108,18 @@ CALENDAR_MAINTENANCE_LEAD = (10, 1)
 # sind gegen die Referenzbibliotheken geprueft und begonnen, fuer sie gilt die
 # Regel nicht. Nach dem Abgleich das Datum hier und die Fundstelle in
 # ``CALENDAR_YEAR_SOURCES`` nachfuehren.
-CALENDAR_YEAR_CHECKED_ON: dict[tuple[str, int], Date] = {key: Date(2026, 12, 30) for key in CALENDAR_YEAR_SOURCES}
+# A1208c-04: ein eigener Eintrag je Platz und Jahr (kein abgeleiteter
+# Vorgabewert -- ein neu ergaenztes Jahr erbt kein Abgleichdatum; ohne Eintrag
+# gilt es als nie abgeglichen).
+CALENDAR_YEAR_CHECKED_ON: dict[tuple[str, int], Date] = {
+    (VENUE_NYSE, 2027): Date(2026, 12, 30),
+    (VENUE_NYSE, 2028): Date(2026, 12, 30),
+    (VENUE_SIX, 2027): Date(2026, 12, 30),
+    (VENUE_LSE, 2027): Date(2026, 12, 30),
+    (VENUE_LSE, 2028): Date(2026, 12, 30),
+    (VENUE_XETRA, 2027): Date(2026, 12, 30),
+    (VENUE_XETRA, 2028): Date(2026, 12, 30),
+}
 CALENDAR_TZ = ZoneInfo("Europe/Zurich")
 
 
@@ -137,9 +150,8 @@ def recheck_overdue(venue: str, year: int, today: Date | None = None) -> bool:
 
 
 # H-341 P2-F: Klartext je Platz fuer Meldungen in Administration und Beratung
-# (nie der MIC-Code im Text).
-VENUE_LABELS = {VENUE_NYSE: "New Yorker Börse", VENUE_SIX: "SIX Swiss Exchange",
-                VENUE_LSE: "Londoner Börse", VENUE_XETRA: "Xetra"}
+# (nie der MIC-Code im Text); Texte in core.customer_terms (A1208c-04).
+VENUE_LABELS = {venue: TRADING_VENUE_LABELS[venue] for venue in (VENUE_NYSE, VENUE_SIX, VENUE_LSE, VENUE_XETRA)}
 
 
 def venue_label(venue: str | None) -> str:

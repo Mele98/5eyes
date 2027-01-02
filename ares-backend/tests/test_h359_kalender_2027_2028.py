@@ -209,21 +209,6 @@ def test_reach_watchdog_on_frozen_dates(today, due):
     assert status["venues"]["XSWX"]["next_year"] == 2028
 
 
-@pytest.mark.wallclock
-def test_reach_watchdog_wall_clock():
-    """Einziger Test mit Systemzeit (absichtlich, Marker ``wallclock``): ab
-    dem 1.10. des letzten bestaetigten Jahres eines Platzes wird er rot, bis
-    die Jahrespflege (docs/HANDELSKALENDER_JAHRESPFLEGE.md) ausgeliefert ist.
-    Die PR-CI waehlt ihn ab (A1208b-04); die Faelligkeit meldet der
-    woechentliche Wartungslauf (.github/workflows/calendar_maintenance.yml)."""
-    from services.trading_calendar import calendar_today
-
-    today = calendar_today()
-    assert _reach_overdue(today) == [], (
-        f"Handelskalender-Jahrespflege faellig ({today}): {_reach_overdue(today)} -- Folgejahr gemaess "
-        "Runbook bestaetigen, bevor das Jahr beginnt.")
-
-
 def test_admin_notice_names_the_venue_on_october_first():
     from core.customer_terms import trading_calendar_maintenance_notice
     from services.trading_calendar import calendar_maintenance_status
@@ -233,7 +218,7 @@ def test_admin_notice_names_the_venue_on_october_first():
     assert "Handelskalender 2028 (SIX Swiss Exchange) bestätigen: bis 31.12.2027" in notice
     both = trading_calendar_maintenance_notice(calendar_maintenance_status(date(2028, 10, 1)))
     assert "Handelskalender 2028 (SIX Swiss Exchange) nicht bestätigt" in both
-    assert "Handelskalender 2029 (New Yorker Börse, Londoner Börse und Xetra) bestätigen: bis 31.12.2028" in both
+    assert "Handelskalender 2029 (New Yorker Börse, Londoner Börse und Börsenplatz Frankfurt) bestätigen: bis 31.12.2028" in both
     assert "XSWX" not in both and "XNYS" not in both
 
 

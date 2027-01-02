@@ -163,9 +163,7 @@ jobs:
   # Backend-Suite parallel (F0-3, 2026-10-24). Vorher ein serieller Job
   # `pytest tests/` mit zuletzt ~157 min Wandzeit (Run 40005758865) und
   # 200 min Job-Timeout. Jetzt:
-  #   backend-test-plan      volle Collection (Referenzliste aller Node-IDs),
-  #                          ohne Marker wallclock (Systemzeit; prueft der
-  #                          Wartungslauf calendar_maintenance.yml, A1208b-04)
+  #   backend-test-plan      volle Collection (Referenzliste aller Node-IDs)
   #   backend-test-shard     8 Matrix-Shards (pytest-split nach .test_durations,
   #                          Algorithmus duration_based_chunks = Dateien bleiben
   #                          zusammenhaengend), je Shard `-n auto --dist loadfile`
@@ -236,7 +234,7 @@ jobs:
       - name: Collect full suite (reference list)
         working-directory: ares-backend
         run: |
-          python -m pytest tests/ --collect-only -q -p no:cacheprovider -m "not wallclock" > ci-collected.txt
+          python -m pytest tests/ --collect-only -q -p no:cacheprovider > ci-collected.txt
           tail -n 3 ci-collected.txt
 
       # CI-ARTIFACT-UPLOAD-001: Upload mit genau einer Wiederholung. Run
@@ -339,7 +337,7 @@ jobs:
         working-directory: ares-backend
         run: |
           mkdir -p ci-out/selection ci-out/junit
-          python -m pytest tests/ --collect-only -q -p no:cacheprovider $SPLIT_ARGS -m "not wallclock_budget and not wallclock" \
+          python -m pytest tests/ --collect-only -q -p no:cacheprovider $SPLIT_ARGS -m "not wallclock_budget" \
             > ci-out/selection/shard-${{ matrix.group }}.txt
           tail -n 3 ci-out/selection/shard-${{ matrix.group }}.txt
 
@@ -349,7 +347,7 @@ jobs:
           python ../scripts/pytest_supervisor.py run --evidence-dir ci-out/supervisor/shard-${{ matrix.group }} \
             --startup-timeout 600 --test-timeout 900 --teardown-timeout 180 --session-timeout 300 \
             --exit-timeout 90 --grace 15 -- \
-            python -m pytest tests/ -n auto --dist loadfile $SPLIT_ARGS -m "not wallclock_budget and not wallclock" \
+            python -m pytest tests/ -n auto --dist loadfile $SPLIT_ARGS -m "not wallclock_budget" \
             --tb=short --maxfail=50 -o junit_family=xunit1 \
             --junit-xml=ci-out/junit/shard-${{ matrix.group }}.xml
 
@@ -727,7 +725,7 @@ jobs:
       - name: Run pytest shard with coverage
         working-directory: ares-backend
         run: |
-          python -m pytest tests/ --tb=short -n auto --dist loadfile -m "not wallclock" \
+          python -m pytest tests/ --tb=short -n auto --dist loadfile \
             --splits 16 --group ${{ matrix.group }} --splitting-algorithm duration_based_chunks \
             --durations-path .test_durations \
             --cov=services --cov=routers --cov=schemas --cov=models --cov-report=

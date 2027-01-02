@@ -226,7 +226,7 @@ def test_shards_run_parallel_per_file(workflow_yaml):
     assert job["strategy"]["fail-fast"] is False
     run = next(s["run"] for s in job["steps"] if "-n auto" in s.get("run", ""))
     assert "--dist loadfile" in run
-    assert '-m "not wallclock_budget and not wallclock"' in run
+    assert '-m "not wallclock_budget"' in run
     assert "--splits 8" in job["env"]["SPLIT_ARGS"]
 
 
