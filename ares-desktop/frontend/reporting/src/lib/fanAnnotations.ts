@@ -16,7 +16,7 @@
  * test_monolith_fan_annotations_contract.py). Keine Zusicherung: der Satz
  * beschreibt nur die simulierte Verteilung (Quantile).
  */
-import { fmtChfCompactAmount, fmtProb, formatChfFromRappen } from './format';
+import { fmtChfCompactAmount, fmtProb } from './format';
 
 export type FanEndKey = 'p90' | 'p50' | 'p10';
 
@@ -36,14 +36,12 @@ export const FAN_DEPLETED_GAP_TEXT = 'aufgebraucht, Finanzierungslücke {amount}
 
 /** mcq4 (N2): EINE Darstellung eines Endwerts (= App fanEndValueText). Kurz
  * (Endlabel): „2.41 Mio." bzw. „aufgebraucht"; lang (Satz): „CHF 2.41 Mio." bzw.
- * „aufgebraucht, Finanzierungslücke CHF 7'650'000" -- nie ein Minusbetrag. */
+ * „aufgebraucht, Finanzierungslücke CHF 7.65 Mio." -- nie ein Minusbetrag;
+ * H-399 D10: die Lücke im selben Format wie jeder Endwert (kompakt). */
 export function fanEndValueText(chf: number, full = false, currency: string | null = null): string {
-  if (chf < 0) {
-    return full
-      ? FAN_DEPLETED_GAP_TEXT.replace('{amount}', formatChfFromRappen(Math.round(-chf * 100), currency))
-      : FAN_DEPLETED_SHORT_TEXT;
-  }
-  return full ? `${currency ? `${currency} ` : ''}${fmtChfCompactAmount(chf)}` : fmtChfCompactAmount(chf);
+  const compact = (v: number) => `${currency ? `${currency} ` : ''}${fmtChfCompactAmount(v)}`;
+  if (chf < 0) return full ? FAN_DEPLETED_GAP_TEXT.replace('{amount}', compact(-chf)) : FAN_DEPLETED_SHORT_TEXT;
+  return full ? compact(chf) : fmtChfCompactAmount(chf);
 }
 
 /** „2.41 Mio. · Median" -- leer bei nicht-endlichem Wert; unter null

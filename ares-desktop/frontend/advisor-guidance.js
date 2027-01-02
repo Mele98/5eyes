@@ -620,7 +620,8 @@
   }
   // Satz unter dem Faecher bei Verzehr (H-318c: Achse ab 0, wie PDF).
   // Massgeblich: schwaechster negativer Verlauf, P90 < 0 vor P50 < 0 vor P10 < 0.
-  function fanDepletionSentence(labels, p10, p50, p90){
+  // H-399 D11: Mehrheit nur aus gezaehltem p = k/n, nie aus dem Median
+  function fanDepletionSentence(labels, p10, p50, p90, depletedProbability){
     var last = Math.min((p10 || []).length, (p50 || []).length, (p90 || []).length) - 1;
     if (last < 0 || !(Number(p10[last]) < 0)) return '';
     var tail = ' Die Grafik endet bei null; danach Finanzierungslücke.';
@@ -629,7 +630,7 @@
       return depletionPhrase(p50, mid) + ' (mittlerer Verlauf); auch im günstigen Verlauf (90-%-Wert) ' + AresRounding.mcDepletionWhen(high) + '.' + tail;
     }
     if (Number(p50[last]) < 0 && mid) {
-      return depletionPhrase(p50, mid) + ' (mittlerer Verlauf, in mehr als der Hälfte der Verläufe).' + tail;
+      return depletionPhrase(p50, mid) + ' (mittlerer Verlauf' + (Number(depletedProbability) > 0.5 ? ', in mehr als der Hälfte der Verläufe' : '') + ').' + tail;
     }
     return low ? 'Im ungünstigen Verlauf (10-%-Wert): ' + depletionPhrase(p10, low) + '.' + tail : '';
   }

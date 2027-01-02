@@ -249,7 +249,7 @@ function aaChartLegendHtml(items,rb){
   }
   return html;
 }
-// Leerzustand; o: {notice, block (mcq4 O1), riskReady, baseText}
+// Leerzustand; o: {notice, block, riskReady, baseText}
 function aaChartPendingHtml(o){
   o=o||{};
   var title=!o.riskReady?'Risikoprofil fehlt':o.block?'Prognose gesperrt':(o.notice?'Strategie veraltet':'Soll-Allokation noch nicht berechnet');
@@ -258,7 +258,7 @@ function aaChartPendingHtml(o){
   var btn=o.block?'':o.riskReady?'<button type="button" class="btn-p" x-click="calculateInvestmentStrategy()">Strategie neu berechnen</button>'
     :'<button type="button" class="btn" x-click="go(\'rp\')">Zum Risikoprofil</button>';
   return '<div class="aa-pending" role="status"><div class="aa-pending-t">'+aaChartEsc(title)+'</div>'
-    +'<div class="aa-pending-x">'+aaChartEsc(text)+' Strategiebasis aktuell: '+aaChartEsc(o.baseText||'Beratungsvermögen noch offen')+'.</div>'
+    +'<div class="aa-pending-x">'+aaChartEsc(text+(o.block?'':' Strategiebasis aktuell: '+(o.baseText||'Beratungsvermögen noch offen')+'.'))+'</div>'
     +'<div class="aa-pending-a">'+btn+'</div></div>';
 }
 // Kennzahlen-Karte.

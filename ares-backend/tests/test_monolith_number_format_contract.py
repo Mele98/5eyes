@@ -35,7 +35,7 @@ _MONO_FNS = (
     "fmtNumber", "fmtPct", "fmtSignedPct", "fmtProbPct", "fmtSharpe",
     "formatCompactCHFAmount", "formatCompactCHF",
     "formatBpsPercent", "formatSignedBpsPercent", "formatRiskLossBps",
-    "formatProbabilityPct", "formatRappen", "formatSignedRappen",
+    "fmtProb", "formatRappen", "formatSignedRappen",
     "dcFmtPct", "btFormatPctBps", "btSignedPctBps",
 )
 
@@ -142,7 +142,7 @@ def test_legacy_monolith_formatters_follow_contract():
         "return {"
         "a:formatBpsPercent(1200), b:formatBpsPercent(840), c:formatBpsPercent(null),"
         "d:formatSignedBpsPercent(-1200), e:formatSignedBpsPercent(0), f:formatSignedBpsPercent(250),"
-        "g:formatRiskLossBps(1830), h:formatRiskLossBps(0), i:formatProbabilityPct(73.4),"
+        "g:formatRiskLossBps(1830), h:formatRiskLossBps(0), i:fmtProb(0.734),"
         "j:formatSignedRappen(-1234500), k:dcFmtPct(1234), l:btFormatPctBps(1234,0),"
         "m:btSignedPctBps(-56), n:formatRappen(-500000)"
         "};"

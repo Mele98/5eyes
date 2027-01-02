@@ -8826,10 +8826,6 @@ function formatRiskLossBps(bps){
   var loss=Math.max(0,Math.round(Number(bps||0)));
   return fmtPct(-loss,1);
 }
-function formatProbabilityPct(value){
-  if(value===null||value===undefined||value==='')return 'n/a';
-  return fmtProbPct(Math.max(0,Math.round(Number(value||0))));
-}
 // G7 N-894-02: Soll-Anteil apportioniert.
 // G7 Nachtrag 4 (Grundregel): Ein Betrag traegt die Waehrung, in der er vorliegt.
 // Geldformatter OHNE Waehrungsargument = Allokations-/Engine-Betrag -> appCurrency()
@@ -8912,9 +8908,9 @@ function formatCompactCHF(chf,ccy){
 // AA-UX-HONEST-FAN-001: Faecher-Beschriftung, EIN Vertrag mit fanAnnotations.ts
 // (fanAnnotations.contract.json). Eingaben in ganzen CHF.
 function _fanFinite(v){return typeof v==='number'&&isFinite(v);}
-// mcq4 (N2): nie ein Minusbetrag (customer_terms)
+// mcq4 (N2): nie ein Minusbetrag (customer_terms); Luecke kompakt (H-399 D10)
 function fanEndValueText(chf,full){
-  if(chf<0)return full?'aufgebraucht, Finanzierungslücke {amount}'.replace('{amount}',formatRappen(Math.round(-chf*100))):'aufgebraucht';
+  if(chf<0)return full?'aufgebraucht, Finanzierungslücke {amount}'.replace('{amount}',formatCompactCHF(-chf)):'aufgebraucht';
   return full?formatCompactCHF(chf):formatCompactCHFAmount(chf);
 }
 function fanEndLabelText(chf,key){
@@ -10041,7 +10037,7 @@ function renderAaFanRangeSentence(){
       var last=Math.min(byKey.p10.data.length,byKey.p90.data.length)-1;
       var labels=(charts.opt.data&&charts.opt.data.labels)||[];
       if(last>=0)txt=fanRangeSentence(projectionEndOfYearText(labels[last]),Number(byKey.p10.data[last])*1000,Number(byKey.p90.data[last])*1000);
-      var dep=typeof fanDepletionSentence==='function'?fanDepletionSentence(labels,byKey.p10.data,byKey.p50.data,byKey.p90.data):'';
+      var dep=typeof fanDepletionSentence==='function'?fanDepletionSentence(labels,byKey.p10.data,byKey.p50.data,byKey.p90.data,((typeof strategyState!=='undefined'&&strategyState&&strategyState.allocation&&strategyState.allocation.monte_carlo)||{}).target_depletion_probability):'';
       if(dep)txt=dep+' '+txt;
     }
   }
@@ -11659,23 +11655,23 @@ function applyAllocationEngineResult(result){
   setText('aa-proj-current-cvar95',formatRiskLossBps(mc&&mc.current_cvar_95_1y_bps));
   setText('aa-proj-drawdown',formatRiskLossBps(mc&&mc.target_max_drawdown_p50_bps));
   setText('aa-proj-current-drawdown',formatRiskLossBps(mc&&mc.current_max_drawdown_p50_bps));
-  setText('aa-proj-lossprob',formatProbabilityPct(mc&&mc.target_loss_probability_1y_pct));
-  setText('aa-proj-current-lossprob',formatProbabilityPct(mc&&mc.current_loss_probability_1y_pct));
+  setText('aa-proj-lossprob',fmtProb(mc&&mc.target_loss_probability_1y));
+  setText('aa-proj-current-lossprob',fmtProb(mc&&mc.current_loss_probability_1y));
   // #96 Verzehr-/Sequence-of-Returns-Risiko: Depletion-Wkeit (+ mittleres
   // Erschöpfungsjahr). 0% = kein Verzehr (z.B. reine Akkumulation).
   // DECUM-DEPLETION-001: fehlend (altes Backend ohne die vier depletion-Felder)
   // MUSS sich von einem echten, berechneten 0% Verzehr-Risiko unterscheiden
   // - sonst liest der Berater "kein Risiko" statt "nicht berechnet". Nur 0/0.0
   // zeigt "0%". H-325 N3: Anfang JJJJ = bis Ende JJJJ-1.
-  var _fmtDepletion=function(pct,year){
-    if(pct == null||pct==='')return 'n/a';
-    var p=Number(pct);
-    if(!isFinite(p))return 'n/a';
-    if(p<=0)return fmtProbPct(0);
-    return fmtProbPct(p)+(year?(' (bis Ende '+(year-(year>mc.start_year))+')'):'');
+  var _fmtDepletion=function(p,year){
+    if(p == null||p==='')return 'n/a';
+    var v=Number(p);
+    if(!isFinite(v))return 'n/a';
+    if(v<=0)return fmtProb(0);
+    return fmtProb(v)+(year?(' (bis Ende '+(year-(year>mc.start_year))+')'):'');
   };
-  setText('aa-proj-depletion',_fmtDepletion(mc&&mc.target_depletion_probability_pct, mc&&mc.target_depletion_median_year));
-  setText('aa-proj-current-depletion',_fmtDepletion(mc&&mc.current_depletion_probability_pct, mc&&mc.current_depletion_median_year));
+  setText('aa-proj-depletion',_fmtDepletion(mc&&mc.target_depletion_probability, mc&&mc.target_depletion_median_year));
+  setText('aa-proj-current-depletion',_fmtDepletion(mc&&mc.current_depletion_probability, mc&&mc.current_depletion_median_year));
   // 2026-06-15 (#37): Endwerte P90/P10 SOLL vs IST -> renderAaProjectionEndValues.
   // K-25a: Sharpe mit dem risikofreien Satz des Laufs (aa-chart.js), kein Festwert.
   var _sh=aaSharpeApply(mc,_tVol),_shT=_sh[0],_shC=_sh[1];

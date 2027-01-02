@@ -49,7 +49,7 @@ def _html() -> str:
 def test_fmt_depletion_distinguishes_missing_from_zero():
     html = _html()
     match = re.search(
-        r"var _fmtDepletion=function\(pct,year\)\{(.*?)\};",
+        r"var _fmtDepletion=function\(p,year\)\{(.*?)\};",
         html,
         re.DOTALL,
     )
@@ -57,11 +57,12 @@ def test_fmt_depletion_distinguishes_missing_from_zero():
     body = match.group(1)
     # Muss explizit auf null/undefined pruefen, BEVOR es Number() aufruft --
     # sonst verschluckt Number(null)===0 den Unterschied wieder.
-    assert "pct===null" in body or "pct == null" in body
+    assert "p===null" in body or "p == null" in body
     assert "'n/a'" in body
     # Die alte Bug-Signatur (Number(pct||0), keine Missing-Unterscheidung)
-    # darf nicht mehr vorkommen.
-    assert "Number(pct||0)" not in body
+    # darf nicht mehr vorkommen. H-399 D2: exaktes p ueber fmtProb, nie *_pct.
+    assert "Number(p||0)" not in body and "Number(pct||0)" not in body
+    assert "fmtProb(v)" in body and "fmtProbPct" not in body
 
 
 def test_old_conflating_zero_default_pattern_is_gone_for_depletion():

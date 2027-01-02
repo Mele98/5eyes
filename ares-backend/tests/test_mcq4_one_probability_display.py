@@ -277,7 +277,7 @@ def test_app_fan_sentence_end_label_and_table_never_show_a_negative_amount():
               + "\nprocess.stdout.write(JSON.stringify({s:fanRangeSentence('Ende 2070',-7650000,7500000),"
               "l:fanEndLabelText(-7650000,'p10'),t:fanEndValueText(-7650000,1),m:fanEndValueText(7500000,1)}));")
     res = _node(script)
-    gap = T.FAN_DEPLETED_GAP_TEXT.format(amount="CHF 7'650'000")
+    gap = T.FAN_DEPLETED_GAP_TEXT.format(amount="CHF 7.65 Mio.")  # H-399 D10: wie die Endlabels (kompakt)
     assert res["t"] == gap
     assert res["l"] == f"{T.FAN_DEPLETED_SHORT_TEXT} · P10"
     assert res["s"].startswith("Ende 2070: 10-%-Wert Ihres Vermögens " + gap + "; 90-%-Wert ")
@@ -428,7 +428,7 @@ def test_loss_figures_carry_a_minus_in_every_channel_and_match_the_definition():
     assert format_bps_loss_pct(1_200) == "-12.0 %" and format_bps_loss_pct(0) == "0.0 %"
     definition = json.dumps(static_texts.__dict__.get("GLOSSARY", None) or "", ensure_ascii=False)
     src = (ROOT / "ares-backend" / "services" / "pdf" / "components" / "static_texts.py").read_text(encoding="utf-8")
-    assert "beträgt der VaR −8 %" in src and "beträgt der VaR 8 %" not in src, definition[:0]
+    assert "beträgt der VaR -8 %" in src and "beträgt der VaR 8 %" not in src, definition[:0]  # H-399 D7: ASCII
     for rel in ("services/pdf/components/risiko_metriken.py", "services/pdf/documents/advisory_report.py"):
         text = (ROOT / "ares-backend" / rel).read_text(encoding="utf-8")
         assert re.search(r'"VaR 95 ?%", (?:na or )?format_bps_loss_pct\(', text), rel

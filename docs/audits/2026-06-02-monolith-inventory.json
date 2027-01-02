@@ -3,7 +3,7 @@
     "css_selectors": 1164,
     "event_handlers": 435,
     "ids": 1021,
-    "js_functions": 1786,
+    "js_functions": 1785,
     "modal_structures": 102,
     "script_blocks": 59,
     "style_blocks": 1,
@@ -9345,8 +9345,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/aa-chart.js",
-      "sha256": "7688546cb29c7c0c12aae4b75c1dd0ded91958131b1b70c8a5a00957871d7f71",
-      "size_bytes": 22527
+      "sha256": "350f5d78d82d3ac3e695525604cab42acd02ad56a97bc66de0385a747bc0ac15",
+      "size_bytes": 22523
     },
     {
       "kind": "js",
@@ -9417,8 +9417,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/ares-main-09.js",
-      "sha256": "f0554e705ade30c541a424aec6fbdee6e6b29e19378096660c36497f6d484569",
-      "size_bytes": 284408
+      "sha256": "bc931d07480e0d357b74fd2ff4b85486b5f8815b5533e98f1b937d6d21016032",
+      "size_bytes": 284405
     },
     {
       "kind": "js",
@@ -9435,8 +9435,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/ares-main-12.js",
-      "sha256": "1963b27103826f3ebe23d90dbb09f65de85a7dbf93fae90b946dde9cbd71911c",
-      "size_bytes": 890140
+      "sha256": "a6e24dc6e311844f224551425b27d9388241f631472652683cdaa36855a355e1",
+      "size_bytes": 890085
     },
     {
       "kind": "js",
@@ -9501,8 +9501,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/advisor-guidance.js",
-      "sha256": "feebbc3967dad67c627222dbff88d502deac09cbc29021ec616cfe7df5f600b2",
-      "size_bytes": 46054
+      "sha256": "3c9a007bd742234dbebbcbfe02a6818666ccfbc13bd8fe210ce8000951c2744e",
+      "size_bytes": 46200
     },
     {
       "kind": "js",
@@ -18325,85 +18325,85 @@
     },
     {
       "declaration": "function",
-      "line": 9863,
+      "line": 9859,
       "name": "__activeElementsAtIndex",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "var",
-      "line": 11593,
+      "line": 11589,
       "name": "__chartStep",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9904,
+      "line": 9900,
       "name": "__clearSiblingHover",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9873,
+      "line": 9869,
       "name": "__syncSiblingHover",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10027,
+      "line": 10023,
       "name": "_aaFanByKey",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10053,
+      "line": 10049,
       "name": "_aaFanRoundRect",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 13622,
+      "line": 13618,
       "name": "_cashflowDuplicateHints",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 8843,
+      "line": 8839,
       "name": "_ccyArg",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "var",
-      "line": 11684,
+      "line": 11680,
       "name": "_colorBetter",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15604,
+      "line": 15600,
       "name": "_esignCanvasCtx",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15615,
+      "line": 15611,
       "name": "_esignCanvasPoint",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 8914,
+      "line": 8910,
       "name": "_fanFinite",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12275,
+      "line": 12271,
       "name": "_fetchAndSavePdf",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "var",
-      "line": 11670,
+      "line": 11666,
       "name": "_fmtDepletion",
       "source": "ares-main-12.js"
     },
@@ -18415,145 +18415,145 @@
     },
     {
       "declaration": "var",
-      "line": 9772,
+      "line": 9768,
       "name": "_hCap",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 11810,
+      "line": 11806,
       "name": "_handoffStatusColor",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9156,
+      "line": 9152,
       "name": "_horizonBirthYear",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9030,
+      "line": 9026,
       "name": "_lifeExpectancyEndYear",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12173,
+      "line": 12169,
       "name": "_pdfBtnLoading",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "var",
-      "line": 10143,
+      "line": 10139,
       "name": "_prep",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9666,
+      "line": 9662,
       "name": "_projAxisConfig",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 13640,
+      "line": 13636,
       "name": "_renderCashflowDuplicateHint",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 14692,
+      "line": 14688,
       "name": "_reviewHasDecumulationRelevantGoal",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15166,
+      "line": 15162,
       "name": "_rvHeroChipsHtml",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15169,
+      "line": 15165,
       "name": "_rvHeroCommonChips",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15227,
+      "line": 15223,
       "name": "_rvHeroConsultingHtml",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15187,
+      "line": 15183,
       "name": "_rvHeroWealthmanagementHtml",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15178,
+      "line": 15174,
       "name": "_rvSuitabilityPreflightSummary",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12194,
+      "line": 12190,
       "name": "_silentlyArchiveServerPdf",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9216,
+      "line": 9212,
       "name": "_truncateProjectionChartsTo",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "var",
-      "line": 10142,
+      "line": 10138,
       "name": "_withSockel",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10063,
+      "line": 10059,
       "name": "aaDrawFanAnnotations",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10004,
+      "line": 10000,
       "name": "aaFanAnnotationsHidden",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10011,
+      "line": 10007,
       "name": "aaFanGoalMarkers",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10233,
+      "line": 10229,
       "name": "aaProjectionHorizonCut",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10121,
+      "line": 10117,
       "name": "aaReserveSockelRappen",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9930,
+      "line": 9926,
       "name": "aaScenarioLabel",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10238,
+      "line": 10234,
       "name": "aaSeriesValueAt",
       "source": "ares-main-12.js"
     },
@@ -18607,7 +18607,7 @@
     },
     {
       "declaration": "function",
-      "line": 9041,
+      "line": 9037,
       "name": "activeMandateParam",
       "source": "ares-main-12.js"
     },
@@ -19303,115 +19303,115 @@
     },
     {
       "declaration": "function",
-      "line": 14852,
+      "line": 14848,
       "name": "advanceAdvisoryLogStatus",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "var",
-      "line": 9311,
+      "line": 9307,
       "name": "ageAt",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12528,
+      "line": 12524,
       "name": "allocationPayloadMandateId",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10937,
+      "line": 10933,
       "name": "allocationPreferencesFromStoredAllocation",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 13139,
+      "line": 13135,
       "name": "allocationTimelineBarHtml",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 13080,
+      "line": 13076,
       "name": "allocationTimelineBarHtmlLegacy",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 13054,
+      "line": 13050,
       "name": "allocationTimelineDateOrFallback",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 13167,
+      "line": 13163,
       "name": "allocationTimelineFallbackFlows",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 13133,
+      "line": 13129,
       "name": "allocationTimelineHoverLabel",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 13041,
+      "line": 13037,
       "name": "allocationTimelineIsOneOff",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 13059,
+      "line": 13055,
       "name": "allocationTimelineOffsetPct",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12993,
+      "line": 12989,
       "name": "allocationTimelineRange",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 13115,
+      "line": 13111,
       "name": "allocationTimelineRangeLabel",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 13063,
+      "line": 13059,
       "name": "allocationTimelineRangeLabelLegacy",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 13044,
+      "line": 13040,
       "name": "allocationTimelineSectionLabel",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 13049,
+      "line": 13045,
       "name": "allocationTimelineSectionRank",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 13127,
+      "line": 13123,
       "name": "allocationTimelineSubLabel",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 13075,
+      "line": 13071,
       "name": "allocationTimelineSubLabelLegacy",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 13030,
+      "line": 13026,
       "name": "allocationTimelineThinYears",
       "source": "ares-main-12.js"
     },
@@ -19423,13 +19423,13 @@
     },
     {
       "declaration": "function",
-      "line": 8844,
+      "line": 8840,
       "name": "appCurrency",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9173,
+      "line": 9169,
       "name": "applyAaHorizonEndYear",
       "source": "ares-main-12.js"
     },
@@ -19447,7 +19447,7 @@
     },
     {
       "declaration": "function",
-      "line": 11564,
+      "line": 11560,
       "name": "applyAllocationEngineResult",
       "source": "ares-main-12.js"
     },
@@ -19459,19 +19459,19 @@
     },
     {
       "declaration": "function",
-      "line": 10620,
+      "line": 10616,
       "name": "applyBufferedStrategyOutputs",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9051,
+      "line": 9047,
       "name": "applyCashflowIndexation",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9542,
+      "line": 9538,
       "name": "applyDepletionMarkerToDataset",
       "source": "ares-main-12.js"
     },
@@ -19483,31 +19483,31 @@
     },
     {
       "declaration": "function",
-      "line": 9163,
+      "line": 9159,
       "name": "applyIstHorizonAge",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9097,
+      "line": 9093,
       "name": "applyIstHorizonDate",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9120,
+      "line": 9116,
       "name": "applyIstHorizonOverride",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 11720,
+      "line": 11716,
       "name": "applyRecommendationEngineResult",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10332,
+      "line": 10328,
       "name": "assetDisplayName",
       "source": "ares-main-12.js"
     },
@@ -19573,7 +19573,7 @@
     },
     {
       "declaration": "function",
-      "line": 12384,
+      "line": 12380,
       "name": "blobToBase64",
       "source": "ares-main-12.js"
     },
@@ -19735,7 +19735,7 @@
     },
     {
       "declaration": "var",
-      "line": 13597,
+      "line": 13593,
       "name": "bucket",
       "source": "ares-main-12.js"
     },
@@ -19747,19 +19747,19 @@
     },
     {
       "declaration": "function",
-      "line": 9468,
+      "line": 9464,
       "name": "buildBaselineProjectionFromComponentSeries",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9434,
+      "line": 9430,
       "name": "buildBaselineProjectionFromInputs",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12587,
+      "line": 12583,
       "name": "buildDateGroupSelects",
       "source": "ares-main-12.js"
     },
@@ -19771,19 +19771,19 @@
     },
     {
       "declaration": "function",
-      "line": 15475,
+      "line": 15471,
       "name": "buildDemoReviewState",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9334,
+      "line": 9330,
       "name": "buildGoalTimelineMarkers",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 8986,
+      "line": 8982,
       "name": "buildProjectionSeriesK",
       "source": "ares-main-12.js"
     },
@@ -19807,13 +19807,13 @@
     },
     {
       "declaration": "function",
-      "line": 15547,
+      "line": 15543,
       "name": "buildTriggerPayload",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 13989,
+      "line": 13985,
       "name": "buildWealthPositionPayload",
       "source": "ares-main-12.js"
     },
@@ -19825,25 +19825,25 @@
     },
     {
       "declaration": "function",
-      "line": 15838,
+      "line": 15834,
       "name": "calculateAgeFromBirthdate",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10775,
+      "line": 10771,
       "name": "calculateInvestmentStrategy",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15805,
+      "line": 15801,
       "name": "canAutoUpdateStammdatenHorizonField",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 11857,
+      "line": 11853,
       "name": "cancelPortfolioHandoffPrompt",
       "source": "ares-main-12.js"
     },
@@ -19855,7 +19855,7 @@
     },
     {
       "declaration": "function",
-      "line": 8875,
+      "line": 8871,
       "name": "capitalNetDescriptor",
       "source": "ares-main-12.js"
     },
@@ -19867,109 +19867,109 @@
     },
     {
       "declaration": "function",
-      "line": 12737,
+      "line": 12733,
       "name": "cashflowAmountLabel",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12858,
+      "line": 12854,
       "name": "cashflowBreakdownForYear",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12843,
+      "line": 12839,
       "name": "cashflowBreakdownFromSummary",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12723,
+      "line": 12719,
       "name": "cashflowCapitalMetaLabel",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12767,
+      "line": 12763,
       "name": "cashflowConversationCategory",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12783,
+      "line": 12779,
       "name": "cashflowConversationCategoryRank",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12700,
+      "line": 12696,
       "name": "cashflowDisplayFrequency",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12564,
+      "line": 12560,
       "name": "cashflowFrequencyKey",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 13583,
+      "line": 13579,
       "name": "cashflowLifeArea",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12731,
+      "line": 12727,
       "name": "cashflowOneOffDateLabel",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 8851,
+      "line": 8847,
       "name": "cashflowProjectionCurrency",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9042,
+      "line": 9038,
       "name": "cashflowProjectionQuery",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12790,
+      "line": 12786,
       "name": "cashflowStructureSegment",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12795,
+      "line": 12791,
       "name": "cashflowStructureSegmentRank",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 8850,
+      "line": 8846,
       "name": "cashflowSummaryCurrency",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12742,
+      "line": 12738,
       "name": "cashflowTimingLabel",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 8841,
+      "line": 8837,
       "name": "ccyOf",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9676,
+      "line": 9672,
       "name": "chartUpdateSettled",
       "source": "ares-main-12.js"
     },
@@ -19981,7 +19981,7 @@
     },
     {
       "declaration": "function",
-      "line": 14760,
+      "line": 14756,
       "name": "chip",
       "source": "ares-main-12.js"
     },
@@ -19993,13 +19993,13 @@
     },
     {
       "declaration": "function",
-      "line": 15608,
+      "line": 15604,
       "name": "clearEsignCanvas",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10603,
+      "line": 10599,
       "name": "clearPendingStrategyOutputs",
       "source": "ares-main-12.js"
     },
@@ -20017,7 +20017,7 @@
     },
     {
       "declaration": "function",
-      "line": 10767,
+      "line": 10763,
       "name": "closeStrategyCalcOverlay",
       "source": "ares-main-12.js"
     },
@@ -20071,7 +20071,7 @@
     },
     {
       "declaration": "function",
-      "line": 15852,
+      "line": 15848,
       "name": "computeStammdatenCompleteness",
       "source": "ares-main-12.js"
     },
@@ -20101,25 +20101,25 @@
     },
     {
       "declaration": "function",
-      "line": 9376,
+      "line": 9372,
       "name": "currentAnnualNetCashflowRappen",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9386,
+      "line": 9382,
       "name": "currentCapitalCashflowDisplayText",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9372,
+      "line": 9368,
       "name": "currentCapitalNetCashflowRappen",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9406,
+      "line": 9402,
       "name": "currentLinearContributionSeriesRappen",
       "source": "ares-main-12.js"
     },
@@ -20131,31 +20131,31 @@
     },
     {
       "declaration": "function",
-      "line": 9409,
+      "line": 9405,
       "name": "currentMixExpectedReturnBps",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12489,
+      "line": 12485,
       "name": "currentPersistedRiskForMandate",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9383,
+      "line": 9379,
       "name": "currentRecurringCashflowDisplayText",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9368,
+      "line": 9364,
       "name": "currentRecurringNetCashflowRappen",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12493,
+      "line": 12489,
       "name": "currentRiskAssessmentForOverride",
       "source": "ares-main-12.js"
     },
@@ -20167,25 +20167,25 @@
     },
     {
       "declaration": "function",
-      "line": 9394,
+      "line": 9390,
       "name": "currentRiskStorageState",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9391,
+      "line": 9387,
       "name": "currentTotalCashflowDisplayText",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12584,
+      "line": 12580,
       "name": "dateGroupDaysInMonth",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12610,
+      "line": 12606,
       "name": "dateGroupRebuildDaySelect",
       "source": "ares-main-12.js"
     },
@@ -20257,13 +20257,13 @@
     },
     {
       "declaration": "function",
-      "line": 11103,
+      "line": 11099,
       "name": "dcf",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10675,
+      "line": 10671,
       "name": "delayMs",
       "source": "ares-main-12.js"
     },
@@ -20287,19 +20287,19 @@
     },
     {
       "declaration": "var",
-      "line": 13725,
+      "line": 13721,
       "name": "derNote",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "var",
-      "line": 13724,
+      "line": 13720,
       "name": "derSum",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15782,
+      "line": 15778,
       "name": "deriveSuggestedMandateHorizonFromModal",
       "source": "ares-main-12.js"
     },
@@ -20317,7 +20317,7 @@
     },
     {
       "declaration": "function",
-      "line": 11119,
+      "line": 11115,
       "name": "dg",
       "source": "ares-main-12.js"
     },
@@ -20341,19 +20341,19 @@
     },
     {
       "declaration": "function",
-      "line": 15724,
+      "line": 15720,
       "name": "documentDecisionTemplate",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 8962,
+      "line": 8958,
       "name": "donutCenterValueHtml",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12257,
+      "line": 12253,
       "name": "downloadArchivedDocumentPdf",
       "source": "ares-main-12.js"
     },
@@ -20371,19 +20371,19 @@
     },
     {
       "declaration": "function",
-      "line": 12211,
+      "line": 12207,
       "name": "downloadServerPdf",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9034,
+      "line": 9030,
       "name": "effectiveCashflowProjectionHorizon",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15649,
+      "line": 15645,
       "name": "end",
       "source": "ares-main-12.js"
     },
@@ -20407,7 +20407,7 @@
     },
     {
       "declaration": "function",
-      "line": 14334,
+      "line": 14330,
       "name": "ensureAnchors",
       "source": "ares-main-12.js"
     },
@@ -20425,7 +20425,7 @@
     },
     {
       "declaration": "function",
-      "line": 14342,
+      "line": 14338,
       "name": "ensureCard",
       "source": "ares-main-12.js"
     },
@@ -20437,7 +20437,7 @@
     },
     {
       "declaration": "function",
-      "line": 14330,
+      "line": 14326,
       "name": "ensureReviewUtilityCards",
       "source": "ares-main-12.js"
     },
@@ -20455,7 +20455,7 @@
     },
     {
       "declaration": "function",
-      "line": 15758,
+      "line": 15754,
       "name": "ensureStammdatenPartnerFields",
       "source": "ares-main-12.js"
     },
@@ -20485,55 +20485,55 @@
     },
     {
       "declaration": "function",
-      "line": 8934,
+      "line": 8930,
       "name": "fanAboveScaleText",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 8920,
+      "line": 8916,
       "name": "fanEndLabelText",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 8916,
+      "line": 8912,
       "name": "fanEndValueText",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 8924,
+      "line": 8920,
       "name": "fanGoalPillText",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 8929,
+      "line": 8925,
       "name": "fanGoalProbability",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 8939,
+      "line": 8935,
       "name": "fanRangeSentence",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 8949,
+      "line": 8945,
       "name": "fanSpreadLabelYs",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12149,
+      "line": 12145,
       "name": "finalizeErrorText",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10608,
+      "line": 10604,
       "name": "finalizeStrategyOutputs",
       "source": "ares-main-12.js"
     },
@@ -20569,31 +20569,31 @@
     },
     {
       "declaration": "var",
-      "line": 13175,
+      "line": 13171,
       "name": "flush",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "var",
-      "line": 13674,
+      "line": 13670,
       "name": "fmt",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "var",
-      "line": 14151,
+      "line": 14147,
       "name": "fmt",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "var",
-      "line": 14188,
+      "line": 14184,
       "name": "fmtChf",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "var",
-      "line": 13958,
+      "line": 13954,
       "name": "fmtHud",
       "source": "ares-main-12.js"
     },
@@ -20629,7 +20629,7 @@
     },
     {
       "declaration": "var",
-      "line": 13927,
+      "line": 13923,
       "name": "fmtR",
       "source": "ares-main-12.js"
     },
@@ -20689,13 +20689,13 @@
     },
     {
       "declaration": "function",
-      "line": 8908,
+      "line": 8904,
       "name": "formatCompactCHF",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 8904,
+      "line": 8900,
       "name": "formatCompactCHFAmount",
       "source": "ares-main-12.js"
     },
@@ -20707,7 +20707,7 @@
     },
     {
       "declaration": "function",
-      "line": 14579,
+      "line": 14575,
       "name": "formatDocumentDate",
       "source": "ares-main-12.js"
     },
@@ -20725,13 +20725,7 @@
     },
     {
       "declaration": "function",
-      "line": 8829,
-      "name": "formatProbabilityPct",
-      "source": "ares-main-12.js"
-    },
-    {
-      "declaration": "function",
-      "line": 8853,
+      "line": 8849,
       "name": "formatRappen",
       "source": "ares-main-12.js"
     },
@@ -20761,13 +20755,13 @@
     },
     {
       "declaration": "function",
-      "line": 8857,
+      "line": 8853,
       "name": "formatSignedBpsPercent",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 8861,
+      "line": 8857,
       "name": "formatSignedRappen",
       "source": "ares-main-12.js"
     },
@@ -20779,19 +20773,19 @@
     },
     {
       "declaration": "function",
-      "line": 8896,
+      "line": 8892,
       "name": "formatUnitsMilli",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12157,
+      "line": 12153,
       "name": "getActiveClientId",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12163,
+      "line": 12159,
       "name": "getActiveMandateId",
       "source": "ares-main-12.js"
     },
@@ -20809,7 +20803,7 @@
     },
     {
       "declaration": "function",
-      "line": 14182,
+      "line": 14178,
       "name": "getDecisionChoiceMeta",
       "source": "ares-main-12.js"
     },
@@ -20851,7 +20845,7 @@
     },
     {
       "declaration": "function",
-      "line": 9326,
+      "line": 9322,
       "name": "goalTargetYearForTimeline",
       "source": "ares-main-12.js"
     },
@@ -20869,13 +20863,13 @@
     },
     {
       "declaration": "function",
-      "line": 10599,
+      "line": 10595,
       "name": "hasVisibleStrategyOutputs",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "var",
-      "line": 13967,
+      "line": 13963,
       "name": "hudTile",
       "source": "ares-main-12.js"
     },
@@ -20893,7 +20887,7 @@
     },
     {
       "declaration": "function",
-      "line": 14219,
+      "line": 14215,
       "name": "inferAdvisoryEntryType",
       "source": "ares-main-12.js"
     },
@@ -20917,7 +20911,7 @@
     },
     {
       "declaration": "function",
-      "line": 15624,
+      "line": 15620,
       "name": "initEsignCanvas",
       "source": "ares-main-12.js"
     },
@@ -20929,37 +20923,37 @@
     },
     {
       "declaration": "function",
-      "line": 10495,
+      "line": 10491,
       "name": "invalidateStrategyOutputs",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 13106,
+      "line": 13102,
       "name": "isAllocationTimelineCashflow",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12720,
+      "line": 12716,
       "name": "isCapitalWithdrawalCashflow",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12717,
+      "line": 12713,
       "name": "isCapitalWithdrawalCategory",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 14248,
+      "line": 14244,
       "name": "isCriticalReviewTrigger",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "var",
-      "line": 8945,
+      "line": 8941,
       "name": "isMio",
       "source": "ares-main-12.js"
     },
@@ -20971,7 +20965,7 @@
     },
     {
       "declaration": "function",
-      "line": 12697,
+      "line": 12693,
       "name": "isOneOffCashflow",
       "source": "ares-main-12.js"
     },
@@ -20983,7 +20977,7 @@
     },
     {
       "declaration": "function",
-      "line": 9003,
+      "line": 8999,
       "name": "istHorizonOverrideKey",
       "source": "ares-main-12.js"
     },
@@ -21007,7 +21001,7 @@
     },
     {
       "declaration": "function",
-      "line": 9567,
+      "line": 9563,
       "name": "liveRebalancingPayload",
       "source": "ares-main-12.js"
     },
@@ -21073,25 +21067,25 @@
     },
     {
       "declaration": "function",
-      "line": 11919,
+      "line": 11915,
       "name": "loadCurrentAllocationResult",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 11948,
+      "line": 11944,
       "name": "loadCurrentRecommendationResult",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 11869,
+      "line": 11865,
       "name": "loadCurrentRiskAssessment",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9007,
+      "line": 9003,
       "name": "loadIstHorizonOverride",
       "source": "ares-main-12.js"
     },
@@ -21103,7 +21097,7 @@
     },
     {
       "declaration": "function",
-      "line": 11837,
+      "line": 11833,
       "name": "loadPortfolioHandoffHistory",
       "source": "ares-main-12.js"
     },
@@ -21115,13 +21109,13 @@
     },
     {
       "declaration": "function",
-      "line": 11513,
+      "line": 11509,
       "name": "loadSrPage",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15041,
+      "line": 15037,
       "name": "mainGoalAchievability",
       "source": "ares-main-12.js"
     },
@@ -21133,7 +21127,7 @@
     },
     {
       "declaration": "function",
-      "line": 8848,
+      "line": 8844,
       "name": "mandateCurrency",
       "source": "ares-main-12.js"
     },
@@ -21157,19 +21151,19 @@
     },
     {
       "declaration": "var",
-      "line": 15833,
+      "line": 15829,
       "name": "markManual",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 11847,
+      "line": 11843,
       "name": "markPortfolioHandoffExecuted",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10631,
+      "line": 10627,
       "name": "markStrategyDirty",
       "source": "ares-main-12.js"
     },
@@ -21181,7 +21175,7 @@
     },
     {
       "declaration": "function",
-      "line": 9564,
+      "line": 9560,
       "name": "monteCarloPayload",
       "source": "ares-main-12.js"
     },
@@ -21193,19 +21187,19 @@
     },
     {
       "declaration": "function",
-      "line": 15638,
+      "line": 15634,
       "name": "move",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 8847,
+      "line": 8843,
       "name": "newRecordCurrency",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 13293,
+      "line": 13289,
       "name": "nextGoalDueSummary",
       "source": "ares-main-12.js"
     },
@@ -21217,13 +21211,13 @@
     },
     {
       "declaration": "function",
-      "line": 14232,
+      "line": 14228,
       "name": "normalizeAdvisoryDecision",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12898,
+      "line": 12894,
       "name": "normalizeAllocationLayout",
       "source": "ares-main-12.js"
     },
@@ -21241,25 +21235,25 @@
     },
     {
       "declaration": "function",
-      "line": 12572,
+      "line": 12568,
       "name": "normalizeCashflowDateValue",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12693,
+      "line": 12689,
       "name": "normalizeCashflowMonthValue",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12533,
+      "line": 12529,
       "name": "normalizeFrequencyValue",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15737,
+      "line": 15733,
       "name": "normalizeHouseholdValue",
       "source": "ares-main-12.js"
     },
@@ -21271,7 +21265,7 @@
     },
     {
       "declaration": "function",
-      "line": 14375,
+      "line": 14371,
       "name": "normalizeReviewLayout",
       "source": "ares-main-12.js"
     },
@@ -21301,13 +21295,13 @@
     },
     {
       "declaration": "function",
-      "line": 12631,
+      "line": 12627,
       "name": "onDateGroupChange",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12669,
+      "line": 12665,
       "name": "onGoalDateGroupChange",
       "source": "ares-main-12.js"
     },
@@ -21325,7 +21319,7 @@
     },
     {
       "declaration": "function",
-      "line": 14596,
+      "line": 14592,
       "name": "onSdArchiveFilterChange",
       "source": "ares-main-12.js"
     },
@@ -21355,7 +21349,7 @@
     },
     {
       "declaration": "function",
-      "line": 12133,
+      "line": 12129,
       "name": "openAllocationEngineModal",
       "source": "ares-main-12.js"
     },
@@ -21385,7 +21379,7 @@
     },
     {
       "declaration": "function",
-      "line": 13432,
+      "line": 13428,
       "name": "openCashflowRowEditor",
       "source": "ares-main-12.js"
     },
@@ -21427,7 +21421,7 @@
     },
     {
       "declaration": "function",
-      "line": 12142,
+      "line": 12138,
       "name": "openImplementationRecipe",
       "source": "ares-main-12.js"
     },
@@ -21451,7 +21445,7 @@
     },
     {
       "declaration": "function",
-      "line": 13427,
+      "line": 13423,
       "name": "openNewCashflow",
       "source": "ares-main-12.js"
     },
@@ -21469,13 +21463,13 @@
     },
     {
       "declaration": "function",
-      "line": 15660,
+      "line": 15656,
       "name": "openSignatureModal",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 16097,
+      "line": 16093,
       "name": "openStammdatenModal",
       "source": "ares-main-12.js"
     },
@@ -21487,7 +21481,7 @@
     },
     {
       "declaration": "function",
-      "line": 10761,
+      "line": 10757,
       "name": "openStrategyCalcOverlay",
       "source": "ares-main-12.js"
     },
@@ -21511,13 +21505,13 @@
     },
     {
       "declaration": "function",
-      "line": 14551,
+      "line": 14547,
       "name": "outputRow",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "var",
-      "line": 10297,
+      "line": 10293,
       "name": "paint",
       "source": "ares-main-12.js"
     },
@@ -21595,43 +21589,43 @@
     },
     {
       "declaration": "function",
-      "line": 10392,
+      "line": 10388,
       "name": "portfolioCurrentWeightBps",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10398,
+      "line": 10394,
       "name": "portfolioDriftWeightBps",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10464,
+      "line": 10460,
       "name": "portfolioEstimatedPnlRappen",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10386,
+      "line": 10382,
       "name": "portfolioMarketValueRappen",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10430,
+      "line": 10426,
       "name": "portfolioPriceQualityMeta",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10402,
+      "line": 10398,
       "name": "portfolioStatusMeta",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 8852,
+      "line": 8848,
       "name": "positionsCurrency",
       "source": "ares-main-12.js"
     },
@@ -21661,73 +21655,73 @@
     },
     {
       "declaration": "function",
-      "line": 9306,
+      "line": 9302,
       "name": "projectionAgeAxisLabel",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9624,
+      "line": 9620,
       "name": "projectionAxisDomain",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 8881,
+      "line": 8877,
       "name": "projectionCashflowNarrative",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9613,
+      "line": 9609,
       "name": "projectionChartValues",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 8967,
+      "line": 8963,
       "name": "projectionContributionAt",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10224,
+      "line": 10220,
       "name": "projectionHorizonYearLabel",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9278,
+      "line": 9274,
       "name": "projectionHorizonYears",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10319,
+      "line": 10315,
       "name": "projectionRunwayLabel",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 8994,
+      "line": 8990,
       "name": "projectionSeriesCagrBps",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 8980,
+      "line": 8976,
       "name": "projectionValueRappen",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9297,
+      "line": 9293,
       "name": "projectionYearLabels",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10709,
+      "line": 10705,
       "name": "pulseStrategyRefreshSuccess",
       "source": "ares-main-12.js"
     },
@@ -21739,7 +21733,7 @@
     },
     {
       "declaration": "var",
-      "line": 13171,
+      "line": 13167,
       "name": "pushRecurringSpans",
       "source": "ares-main-12.js"
     },
@@ -21757,37 +21751,37 @@
     },
     {
       "declaration": "function",
-      "line": 10951,
+      "line": 10947,
       "name": "recommendationPreferencesForStoredAllocation",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 8866,
+      "line": 8862,
       "name": "recurringCashflowLabel",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 8872,
+      "line": 8868,
       "name": "recurringCashflowLabelWithPeriod",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 13813,
+      "line": 13809,
       "name": "refreshBaselineChartFromClientData",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 13849,
+      "line": 13845,
       "name": "refreshBaselineChartFromClientDataForced",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 13649,
+      "line": 13645,
       "name": "refreshCashflowsUI",
       "source": "ares-main-12.js"
     },
@@ -21799,49 +21793,49 @@
     },
     {
       "declaration": "function",
-      "line": 9360,
+      "line": 9356,
       "name": "refreshIstGoalMarkers",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 11029,
+      "line": 11025,
       "name": "refreshLivePricesForMandate",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10956,
+      "line": 10952,
       "name": "refreshPortfolioFromStoredState",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15500,
+      "line": 15496,
       "name": "refreshReviewUI",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 11956,
+      "line": 11952,
       "name": "refreshStrategyData",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 14139,
+      "line": 14135,
       "name": "refreshWealthUI",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10034,
+      "line": 10030,
       "name": "renderAaFanRangeSentence",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10247,
+      "line": 10243,
       "name": "renderAaProjectionEndValues",
       "source": "ares-main-12.js"
     },
@@ -21913,13 +21907,13 @@
     },
     {
       "declaration": "function",
-      "line": 14829,
+      "line": 14825,
       "name": "renderAdvisoryLogList",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 13261,
+      "line": 13257,
       "name": "renderAllocationCashflowTimeline",
       "source": "ares-main-12.js"
     },
@@ -21937,19 +21931,19 @@
     },
     {
       "declaration": "function",
-      "line": 13594,
+      "line": 13590,
       "name": "renderCashflowGroups",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 13944,
+      "line": 13940,
       "name": "renderCashflowProjection",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 14871,
+      "line": 14867,
       "name": "renderConflictDisclosurePanel",
       "source": "ares-main-12.js"
     },
@@ -21967,43 +21961,43 @@
     },
     {
       "declaration": "function",
-      "line": 15496,
+      "line": 15492,
       "name": "renderDemoReviewUI",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "var",
-      "line": 13705,
+      "line": 13701,
       "name": "renderDerivedRow",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 14987,
+      "line": 14983,
       "name": "renderDocumentGrid",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12815,
+      "line": 12811,
       "name": "renderGroupedCashflowRows",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15879,
+      "line": 15875,
       "name": "renderHouseholdGridFromCurrentPersona",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10369,
+      "line": 10365,
       "name": "renderLiveRebalancingBuckets",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10379,
+      "line": 10375,
       "name": "renderLiveRebalancingPositions",
       "source": "ares-main-12.js"
     },
@@ -22021,43 +22015,43 @@
     },
     {
       "declaration": "function",
-      "line": 13918,
+      "line": 13914,
       "name": "renderPensionPayoutRows",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 11815,
+      "line": 11811,
       "name": "renderPortfolioHandoffHistory",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 11754,
+      "line": 11750,
       "name": "renderPortfolioHandoffSection",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10925,
+      "line": 10921,
       "name": "renderPortfolioNeutralState",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10485,
+      "line": 10481,
       "name": "renderPortfolioRebalancingSummary",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 11719,
+      "line": 11715,
       "name": "renderPortfolioReserveNote",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 11176,
+      "line": 11172,
       "name": "renderPortfolioSections",
       "source": "ares-main-12.js"
     },
@@ -22069,85 +22063,85 @@
     },
     {
       "declaration": "function",
-      "line": 14708,
+      "line": 14704,
       "name": "renderReadinessChecklist",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 11258,
+      "line": 11254,
       "name": "renderRecommendationWarnings",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 14506,
+      "line": 14502,
       "name": "renderReviewActionSummary",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 14262,
+      "line": 14258,
       "name": "renderReviewAlertStrip",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15128,
+      "line": 15124,
       "name": "renderReviewCockpit",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 14284,
+      "line": 14280,
       "name": "renderReviewDecisionStrip",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15096,
+      "line": 15092,
       "name": "renderReviewDetailsAccordion",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15072,
+      "line": 15068,
       "name": "renderReviewGoalAchievability",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15271,
+      "line": 15267,
       "name": "renderReviewHero",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15056,
+      "line": 15052,
       "name": "renderReviewMessageBanner",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 14539,
+      "line": 14535,
       "name": "renderReviewOutputHub",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15350,
+      "line": 15346,
       "name": "renderReviewRiskProfileCard",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15321,
+      "line": 15317,
       "name": "renderReviewState",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 14749,
+      "line": 14745,
       "name": "renderReviewSummaryGrid",
       "source": "ares-main-12.js"
     },
@@ -22159,7 +22153,7 @@
     },
     {
       "declaration": "var",
-      "line": 13691,
+      "line": 13687,
       "name": "renderRow",
       "source": "ares-main-12.js"
     },
@@ -22177,7 +22171,7 @@
     },
     {
       "declaration": "function",
-      "line": 14611,
+      "line": 14607,
       "name": "renderSdArchiveTypeFilterChips",
       "source": "ares-main-12.js"
     },
@@ -22201,19 +22195,19 @@
     },
     {
       "declaration": "function",
-      "line": 11423,
+      "line": 11419,
       "name": "renderSrApiSummary",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 11356,
+      "line": 11352,
       "name": "renderSrImplementationDecision",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 14624,
+      "line": 14620,
       "name": "renderStammdatenDocumentArchive",
       "source": "ares-main-12.js"
     },
@@ -22225,37 +22219,37 @@
     },
     {
       "declaration": "function",
-      "line": 10719,
+      "line": 10715,
       "name": "renderStrategyCalcOverlay",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 11310,
+      "line": 11306,
       "name": "renderStrategySummary",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10336,
+      "line": 10332,
       "name": "renderSubAllocationGroups",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 14926,
+      "line": 14922,
       "name": "renderSuitabilityChecks",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 14494,
+      "line": 14490,
       "name": "renderSuitabilityPreflight",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 14776,
+      "line": 14772,
       "name": "renderTriggerBucket",
       "source": "ares-main-12.js"
     },
@@ -22267,7 +22261,7 @@
     },
     {
       "declaration": "var",
-      "line": 12285,
+      "line": 12281,
       "name": "requestPdf",
       "source": "ares-main-12.js"
     },
@@ -22285,7 +22279,7 @@
     },
     {
       "declaration": "function",
-      "line": 13407,
+      "line": 13403,
       "name": "resetCashflowModal",
       "source": "ares-main-12.js"
     },
@@ -22309,7 +22303,7 @@
     },
     {
       "declaration": "function",
-      "line": 9104,
+      "line": 9100,
       "name": "resetIstHorizonOverride",
       "source": "ares-main-12.js"
     },
@@ -22327,7 +22321,7 @@
     },
     {
       "declaration": "function",
-      "line": 14605,
+      "line": 14601,
       "name": "resetSdArchiveFilters",
       "source": "ares-main-12.js"
     },
@@ -22345,127 +22339,127 @@
     },
     {
       "declaration": "function",
-      "line": 12499,
+      "line": 12495,
       "name": "resolveRiskAssessmentForOverride",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12511,
+      "line": 12507,
       "name": "resolveStrategyRiskForMandate",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9382,
+      "line": 9378,
       "name": "resultCashflowCurrency",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 14325,
+      "line": 14321,
       "name": "reviewAssetClassSortKey",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 14299,
+      "line": 14295,
       "name": "reviewDateOnly",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 14314,
+      "line": 14310,
       "name": "reviewDaysLabel",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 14307,
+      "line": 14303,
       "name": "reviewDaysUntil",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 14485,
+      "line": 14481,
       "name": "reviewFindLiveBucketDrift",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 14321,
+      "line": 14317,
       "name": "reviewIsRecent",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 14479,
+      "line": 14475,
       "name": "reviewLiveBucketDrifts",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15343,
+      "line": 15339,
       "name": "reviewRiskProfileForCard",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12433,
+      "line": 12429,
       "name": "riskAnswerMatchesCurrentQuestionnaire",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12420,
+      "line": 12416,
       "name": "riskAnswerPoints",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12424,
+      "line": 12420,
       "name": "riskAnswerPointsAllowed",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12416,
+      "line": 12412,
       "name": "riskAnswerText",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12411,
+      "line": 12407,
       "name": "riskAssessmentHasCurrentSchemaMarkers",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12473,
+      "line": 12469,
       "name": "riskAssessmentHasDocumentedOverride",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12450,
+      "line": 12446,
       "name": "riskAssessmentHasRequiredAnswers",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12480,
+      "line": 12476,
       "name": "riskAssessmentReadyForStrategy",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12483,
+      "line": 12479,
       "name": "riskAssessmentRequirementMessage",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12396,
+      "line": 12392,
       "name": "riskBelongsToMandate",
       "source": "ares-main-12.js"
     },
@@ -22477,7 +22471,7 @@
     },
     {
       "declaration": "function",
-      "line": 12402,
+      "line": 12398,
       "name": "riskJsonFieldIsType",
       "source": "ares-main-12.js"
     },
@@ -22489,7 +22483,7 @@
     },
     {
       "declaration": "function",
-      "line": 12464,
+      "line": 12460,
       "name": "riskOverrideProfileBand",
       "source": "ares-main-12.js"
     },
@@ -22519,7 +22513,7 @@
     },
     {
       "declaration": "function",
-      "line": 15421,
+      "line": 15417,
       "name": "riskSignoffState",
       "source": "ares-main-12.js"
     },
@@ -22531,25 +22525,25 @@
     },
     {
       "declaration": "function",
-      "line": 14405,
+      "line": 14401,
       "name": "rvDisclosure",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 14395,
+      "line": 14391,
       "name": "rvSectionHeader",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 8842,
+      "line": 8838,
       "name": "sameCcy",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9235,
+      "line": 9231,
       "name": "saveAaHorizon",
       "source": "ares-main-12.js"
     },
@@ -22567,31 +22561,31 @@
     },
     {
       "declaration": "function",
-      "line": 13475,
+      "line": 13471,
       "name": "saveCashflow",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10881,
+      "line": 10877,
       "name": "saveCashflowsAndRefreshCurrentPath",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15940,
+      "line": 15936,
       "name": "saveClientData",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 14885,
+      "line": 14881,
       "name": "saveConflictDisclosure",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9017,
+      "line": 9013,
       "name": "saveIstHorizonOverride",
       "source": "ares-main-12.js"
     },
@@ -22609,7 +22603,7 @@
     },
     {
       "declaration": "function",
-      "line": 15570,
+      "line": 15566,
       "name": "saveReviewTrigger",
       "source": "ares-main-12.js"
     },
@@ -22621,13 +22615,13 @@
     },
     {
       "declaration": "function",
-      "line": 14946,
+      "line": 14942,
       "name": "saveSuitabilityCheck",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 14096,
+      "line": 14092,
       "name": "saveWealthPosition",
       "source": "ares-main-12.js"
     },
@@ -22645,7 +22639,7 @@
     },
     {
       "declaration": "function",
-      "line": 8974,
+      "line": 8970,
       "name": "scaleProjectionContribution",
       "source": "ares-main-12.js"
     },
@@ -22669,7 +22663,7 @@
     },
     {
       "declaration": "function",
-      "line": 9180,
+      "line": 9176,
       "name": "setAaHorizonMode",
       "source": "ares-main-12.js"
     },
@@ -22699,13 +22693,13 @@
     },
     {
       "declaration": "function",
-      "line": 10870,
+      "line": 10866,
       "name": "setCashflowSaveButtonState",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10855,
+      "line": 10851,
       "name": "setCashflowSaveStatus",
       "source": "ares-main-12.js"
     },
@@ -22717,13 +22711,13 @@
     },
     {
       "declaration": "function",
-      "line": 12646,
+      "line": 12642,
       "name": "setDateGroupValue",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9090,
+      "line": 9086,
       "name": "setHorizonInputMode",
       "source": "ares-main-12.js"
     },
@@ -22735,7 +22729,7 @@
     },
     {
       "declaration": "function",
-      "line": 10926,
+      "line": 10922,
       "name": "setPortfolioRefreshButtonState",
       "source": "ares-main-12.js"
     },
@@ -22759,7 +22753,7 @@
     },
     {
       "declaration": "function",
-      "line": 14601,
+      "line": 14597,
       "name": "setSdArchiveTypeFilter",
       "source": "ares-main-12.js"
     },
@@ -22777,7 +22771,7 @@
     },
     {
       "declaration": "function",
-      "line": 10688,
+      "line": 10684,
       "name": "setStrategyCalcButtonState",
       "source": "ares-main-12.js"
     },
@@ -22861,7 +22855,7 @@
     },
     {
       "declaration": "function",
-      "line": 15686,
+      "line": 15682,
       "name": "showErr",
       "source": "ares-main-12.js"
     },
@@ -22885,73 +22879,73 @@
     },
     {
       "declaration": "function",
-      "line": 15722,
+      "line": 15718,
       "name": "signDocumentAsAdvisor",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15723,
+      "line": 15719,
       "name": "signDocumentAsClient",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15430,
+      "line": 15426,
       "name": "signRiskProfile",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10310,
+      "line": 10306,
       "name": "simulationCagrBps",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9561,
+      "line": 9557,
       "name": "simulationPayload",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9570,
+      "line": 9566,
       "name": "simulationSeriesK",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9575,
+      "line": 9571,
       "name": "simulationTerminalRappen",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 8839,
+      "line": 8835,
       "name": "sollPct",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 12802,
+      "line": 12798,
       "name": "sortCashflowsForConversation",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 11461,
+      "line": 11457,
       "name": "srAcColor",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15801,
+      "line": 15797,
       "name": "stampStammdatenHorizonAutoState",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15632,
+      "line": 15628,
       "name": "start",
       "source": "ares-main-12.js"
     },
@@ -22969,7 +22963,7 @@
     },
     {
       "declaration": "function",
-      "line": 14548,
+      "line": 14544,
       "name": "statusChip",
       "source": "ares-main-12.js"
     },
@@ -22981,7 +22975,7 @@
     },
     {
       "declaration": "function",
-      "line": 10749,
+      "line": 10745,
       "name": "stopStrategyCalcOverlayTimer",
       "source": "ares-main-12.js"
     },
@@ -22993,25 +22987,25 @@
     },
     {
       "declaration": "function",
-      "line": 10678,
+      "line": 10674,
       "name": "strategyCalcFactsText",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9586,
+      "line": 9582,
       "name": "strategyMedianProjectionRappen",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10536,
+      "line": 10532,
       "name": "strategyResultStampMs",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10550,
+      "line": 10546,
       "name": "strategyStaleBadgeText",
       "source": "ares-main-12.js"
     },
@@ -23023,25 +23017,25 @@
     },
     {
       "declaration": "function",
-      "line": 15682,
+      "line": 15678,
       "name": "submitEsignSignature",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 11775,
+      "line": 11771,
       "name": "submitPortfolioHandoff",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9190,
+      "line": 9186,
       "name": "syncAaHorizonControl",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9677,
+      "line": 9673,
       "name": "syncAaProjectionAxisScales",
       "source": "ares-main-12.js"
     },
@@ -23053,55 +23047,55 @@
     },
     {
       "declaration": "function",
-      "line": 13347,
+      "line": 13343,
       "name": "syncCashflowModalState",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 8840,
+      "line": 8836,
       "name": "syncCcy",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9075,
+      "line": 9071,
       "name": "syncIstHorizonOverrideInput",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9648,
+      "line": 9644,
       "name": "syncIstProjectionAxisScale",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15751,
+      "line": 15747,
       "name": "syncStammdatenCivilWarning",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15743,
+      "line": 15739,
       "name": "syncStammdatenPartnerSection",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15810,
+      "line": 15806,
       "name": "syncStammdatenSuggestedHorizon",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10755,
+      "line": 10751,
       "name": "syncStrategyCalcProgress",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10557,
+      "line": 10553,
       "name": "syncStrategyStaleView",
       "source": "ares-main-12.js"
     },
@@ -23143,7 +23137,7 @@
     },
     {
       "declaration": "function",
-      "line": 11074,
+      "line": 11070,
       "name": "toggleCashflowIncluded",
       "source": "ares-main-12.js"
     },
@@ -23155,19 +23149,19 @@
     },
     {
       "declaration": "function",
-      "line": 11141,
+      "line": 11137,
       "name": "toggleGoalIncluded",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10473,
+      "line": 10469,
       "name": "togglePortfolioPositionDetail",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10479,
+      "line": 10475,
       "name": "togglePortfolioTechnicalDetail",
       "source": "ares-main-12.js"
     },
@@ -23179,19 +23173,19 @@
     },
     {
       "declaration": "function",
-      "line": 10363,
+      "line": 10359,
       "name": "toggleSubAllocationGroup",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 14916,
+      "line": 14912,
       "name": "toggleSuitabilityWarningDate",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "var",
-      "line": 13623,
+      "line": 13619,
       "name": "tokensFor",
       "source": "ares-main-12.js"
     },
@@ -23203,7 +23197,7 @@
     },
     {
       "declaration": "var",
-      "line": 10260,
+      "line": 10256,
       "name": "upTo",
       "source": "ares-main-12.js"
     },
@@ -23215,7 +23209,7 @@
     },
     {
       "declaration": "function",
-      "line": 9587,
+      "line": 9583,
       "name": "updateAllocationProjectionComparison",
       "source": "ares-main-12.js"
     },
@@ -23227,7 +23221,7 @@
     },
     {
       "declaration": "function",
-      "line": 13315,
+      "line": 13311,
       "name": "updateCashflowsAndGoalsKpis",
       "source": "ares-main-12.js"
     },
@@ -23239,7 +23233,7 @@
     },
     {
       "declaration": "function",
-      "line": 9108,
+      "line": 9104,
       "name": "updateHorizonEffectiveLabel",
       "source": "ares-main-12.js"
     },
@@ -23251,43 +23245,43 @@
     },
     {
       "declaration": "function",
-      "line": 9751,
+      "line": 9747,
       "name": "updateProjectionChartsFromSimulation",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15866,
+      "line": 15862,
       "name": "updateStammdatenCompletenessLabel",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15925,
+      "line": 15921,
       "name": "updateStammdatenHeader",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15792,
+      "line": 15788,
       "name": "updateStammdatenHorizonHint",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10646,
+      "line": 10642,
       "name": "updateStrategyStatus",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9935,
+      "line": 9931,
       "name": "upgradeCurrentAaChartWithMonteCarlo",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 10122,
+      "line": 10118,
       "name": "upgradeFanChartWithMonteCarlo",
       "source": "ares-main-12.js"
     },
@@ -23305,31 +23299,31 @@
     },
     {
       "declaration": "function",
-      "line": 8849,
+      "line": 8845,
       "name": "wealthSummaryCurrency",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 11067,
+      "line": 11063,
       "name": "wireCashflowIncludeSwitches",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 9914,
+      "line": 9910,
       "name": "wireProjectionChartHoverSync",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "function",
-      "line": 15820,
+      "line": 15816,
       "name": "wireStammdatenHorizonAutofill",
       "source": "ares-main-12.js"
     },
     {
       "declaration": "var",
-      "line": 10259,
+      "line": 10255,
       "name": "withRes",
       "source": "ares-main-12.js"
     },
@@ -25111,7 +25105,7 @@
     },
     {
       "declaration": "function",
-      "line": 623,
+      "line": 624,
       "name": "fanDepletionSentence",
       "source": "advisor-guidance.js"
     },
@@ -25177,7 +25171,7 @@
     },
     {
       "declaration": "function",
-      "line": 702,
+      "line": 703,
       "name": "hookGo",
       "source": "advisor-guidance.js"
     },
@@ -25219,7 +25213,7 @@
     },
     {
       "declaration": "function",
-      "line": 637,
+      "line": 638,
       "name": "markProjectionDepletion",
       "source": "advisor-guidance.js"
     },
@@ -25231,7 +25225,7 @@
     },
     {
       "declaration": "function",
-      "line": 715,
+      "line": 716,
       "name": "mountAll",
       "source": "advisor-guidance.js"
     },
@@ -25243,7 +25237,7 @@
     },
     {
       "declaration": "function",
-      "line": 651,
+      "line": 652,
       "name": "mountRetirementCard",
       "source": "advisor-guidance.js"
     },
@@ -25297,7 +25291,7 @@
     },
     {
       "declaration": "function",
-      "line": 665,
+      "line": 666,
       "name": "renderRetirementCard",
       "source": "advisor-guidance.js"
     },
@@ -25339,7 +25333,7 @@
     },
     {
       "declaration": "function",
-      "line": 683,
+      "line": 684,
       "name": "saveRetirementYear",
       "source": "advisor-guidance.js"
     },
@@ -25435,7 +25429,7 @@
     },
     {
       "declaration": "var",
-      "line": 705,
+      "line": 706,
       "name": "wrapped",
       "source": "advisor-guidance.js"
     },

@@ -2398,8 +2398,8 @@ function buildCurrentWealthProjection(scope,preferredYears,preferredLabels){
 
 function buildAllocationPendingSummaryHtml(mode){
   var snapshot=currentAllocationInputSnapshot();
-  var strategyReady=!!(strategyState&&strategyState.allocation);
-  var needsRisk=!snapshot.riskReady&&!strategyReady;
+  var st=strategyState||{},b=st.blockNotice;if(b)return aaChartPendingHtml({block:b,riskReady:1});
+  var needsRisk=!snapshot.riskReady&&!st.allocation;
   var title=needsRisk
     ? 'Risikoprofil fehlt – Soll-Allokation noch nicht berechnet'
     : 'Soll-Allokation erscheint nach der nächsten Berechnung';
@@ -3062,7 +3062,7 @@ function buildEngineSummaryCards(result, sim, mc){
     {label:'Aktiengewicht',value:formatBpsPercent((result.asset_class_risky_weights_bps||{}).equities||0),sub:'Risikobehafteter Anteil aus Aktien'},
     {label:'Rebalancing',value:rebalanceCount?String(rebalanceCount)+(rebalanceCount===1?' Anpassung':' Anpassungen'):'Innerhalb Bandbreiten',sub:sim?('Modus: '+engineRebalanceModeLabel(sim.rebalance_mode)):'Noch keine Simulation'},
     {label:'Simulation',value:mc?(String(mc.simulations||0)+' Verläufe'):'n/a',sub:mc?('Median-Rendite '+(fmtPct(Number(mc.target_annualized_return_p50_bps||0),1))+' p.a.'):'Noch keine Simulation'},
-    {label:'Verlustrisiko',value:mc?fmtProbPct(mc.target_downside_probability_pct||0):'n/a',sub:'Anteil der Verläufe unter Startwert'}
+    {label:'Verlustrisiko',value:mc?fmtProb(mc.target_downside_probability):'n/a',sub:'Anteil der Verläufe unter Startwert'}
   ];
 }
 function buildMarketRuntimeHtml(result){
@@ -3155,8 +3155,8 @@ function buildMonteCarloSummaryHtml(mc){
   return renderEngineRuntimeDetailList([
     'Pfade: '+String(mc.simulations||0)+' / Seed '+String(mc.seed||'n/a')+' / Horizont '+String(mc.horizon_years||0)+' Jahre',
     'Terminalband Soll: P10 '+formatRappen(mcTargetP10)+' / P50 '+formatRappen(mcTargetP50)+' / P90 '+formatRappen(mcTargetP90),
-    'P50-Rendite: '+(fmtPct(Number(mc.target_annualized_return_p50_bps||0),1))+' p.a. / Downside '+fmtProbPct(mc.target_downside_probability_pct||0),
-    '1J Risiko: VaR 95 '+formatRiskLossBps(mc.target_var_95_1y_bps)+' / CVaR 95 '+formatRiskLossBps(mc.target_cvar_95_1y_bps)+' / Verlust-Wkeit '+formatProbabilityPct(mc.target_loss_probability_1y_pct),
+    'P50-Rendite: '+(fmtPct(Number(mc.target_annualized_return_p50_bps||0),1))+' p.a. / Downside '+fmtProb(mc.target_downside_probability),
+    '1J Risiko: VaR 95 '+formatRiskLossBps(mc.target_var_95_1y_bps)+' / CVaR 95 '+formatRiskLossBps(mc.target_cvar_95_1y_bps)+' / Verlust-Wkeit '+fmtProb(mc.target_loss_probability_1y),
     'Max Drawdown: P50 '+formatRiskLossBps(mc.target_max_drawdown_p50_bps)+' / Stress P95 '+formatRiskLossBps(mc.target_max_drawdown_p95_bps),
     'Methodik: Umsetzungsprojektion ('+dynamics+', '+tail+'); getrennt von der Allokationsentscheidung.'
   ]);
