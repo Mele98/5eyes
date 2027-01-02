@@ -17933,8 +17933,16 @@ export interface components {
             max_mandates?: number | null;
             /** Max Users */
             max_users?: number | null;
+            /** Min Risk Score For Mandate Block */
+            min_risk_score_for_mandate_block?: string | null;
             /** Min Risk Score For Mandate Bps */
             min_risk_score_for_mandate_bps?: number | null;
+            /**
+             * Min Risk Score For Mandate State
+             * @default none
+             * @enum {string}
+             */
+            min_risk_score_for_mandate_state?: "none" | "set" | "invalid";
             /**
              * Single Person Firm
              * @default 0
@@ -18024,8 +18032,16 @@ export interface components {
             max_mandates?: number | null;
             /** Max Users */
             max_users?: number | null;
+            /** Min Risk Score For Mandate Block */
+            min_risk_score_for_mandate_block?: string | null;
             /** Min Risk Score For Mandate Bps */
             min_risk_score_for_mandate_bps?: number | null;
+            /**
+             * Min Risk Score For Mandate State
+             * @default none
+             * @enum {string}
+             */
+            min_risk_score_for_mandate_state?: "none" | "set" | "invalid";
             /**
              * Single Person Firm
              * @default 0

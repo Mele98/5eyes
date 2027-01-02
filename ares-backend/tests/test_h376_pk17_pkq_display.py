@@ -326,14 +326,13 @@ def test_counter_text_oracle_and_not_calculated():
         assert T.funding_gap_simulations_text(*bad) == "nicht berechnet"
 
 
-def test_engine_counts_negative_end_paths_of_the_fan(monkeypatch):
-    """Zaehler = Anzahl Pfadwerte < 0 in der letzten Spalte derselben Faecher-Pfade
-    (unabhaengig gezaehlt an der Liste, aus der P50 stammt)."""
+def _fan_counter_run(monkeypatch, runs):
+    """Lauf des Kontrollfalls (drei Entnahmen zu CHF 35'000, 1'500 bp Aktienvolatilitaet);
+    N kommt aus ``simulation_prefs`` (C-H385-04: nie gepatcht), die Pfade aus einem Spion."""
     import services.portfolio_engine as pe
     import services.portfolio_engine_mc_simulation as mcs
     import tests.test_aa4_year1_var_cashflow_neutral as aa4
 
-    monkeypatch.setattr(pe, "_monte_carlo_simulations", lambda prefs: 500)
     seen = []
     real = mcs._percentile
 
@@ -344,7 +343,13 @@ def test_engine_counts_negative_end_paths_of_the_fan(monkeypatch):
     monkeypatch.setattr(mcs, "_percentile", spy)
     kw = aa4._kwargs([-35_000_00, -35_000_00, -35_000_00])
     kw["cma"].equity_ch_vol_bps = kw["cma"].equity_intl_vol_bps = 1500
-    res = pe._run_allocation_monte_carlo(**kw)
+    if runs is not None:
+        kw["simulation_prefs"] = {**kw["simulation_prefs"], "monteCarloRuns": runs}
+    assert "monteCarloRuns" not in aa4._kwargs([0])["simulation_prefs"]
+    return pe._run_allocation_monte_carlo(**kw), seen, real
+
+
+def _assert_counter_is_the_fan_count(res, seen, real):
     n = int(res["simulations"])
     for side in ("target", "current"):
         last = next(v for q, v in seen if q == 0.5 and len(v) == n and real(v, 0.5) == res[f"{side}_p50_series_rappen"][-1]
@@ -353,6 +358,24 @@ def test_engine_counts_negative_end_paths_of_the_fan(monkeypatch):
         assert res[f"{side}_negative_end_paths"] == oracle
     assert 0 < res["target_negative_end_paths"] < n  # gemischter Fall, nicht trivial
     assert res["var_method_version"] == "empirical_floor_tail_mean_v1"
+
+
+def test_engine_counts_negative_end_paths_of_the_fan(monkeypatch):
+    """Zaehler = Anzahl Pfadwerte < 0 in der letzten Spalte derselben Faecher-Pfade
+    (unabhaengig gezaehlt an der Liste, aus der P50 stammt). 500er-Vertrag ueber
+    ``simulation_prefs.monteCarloRuns`` gesetzt und N geprueft (C-H385-04)."""
+    res, seen, real = _fan_counter_run(monkeypatch, 500)
+    assert res["simulations"] == 500
+    _assert_counter_is_the_fan_count(res, seen, real)
+
+
+def test_engine_counter_control_with_the_default_run_count(monkeypatch):
+    """Kontrollprobe C-H385-04: unveraenderte Voreinstellung -> N = Standard (2'500)."""
+    from services.portfolio_engine import DEFAULT_MONTE_CARLO_SIMULATIONS
+
+    res, seen, real = _fan_counter_run(monkeypatch, None)
+    assert DEFAULT_MONTE_CARLO_SIMULATIONS == 2500 and res["simulations"] == 2500
+    _assert_counter_is_the_fan_count(res, seen, real)
 
 
 def test_var_values_unchanged_codex_a4_1876():

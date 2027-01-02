@@ -7,7 +7,14 @@ from __future__ import annotations
 
 from typing import Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
+
+from core.minimum_risk_score import (
+    MIN_RISK_SCORE_STATE_INVALID,
+    MIN_RISK_SCORE_STATE_NONE,
+    InvalidMinRiskScoreError,
+    read_min_risk_score_setting,
+)
 
 from models.tenant import (
     ALLOWED_LICENSE_STATUS,
@@ -175,10 +182,39 @@ class TenantResponse(BaseModel):
     vat_liable: int = 0
     vat_rate_bps: Optional[int] = None
     longevity_planning_quantile_bps: int = 5000
+    # C-H385-02: gelesen ueber den Leser des Rechengates (read_min_risk_score_setting).
+    # «invalid» = ungueltig gespeichert, Korrektur erforderlich (Schwelle None,
+    # Sperrgrund RISK_SCORE_FIRM_MINIMUM_INVALID) -- nie «keine Schwelle».
     min_risk_score_for_mandate_bps: Optional[int] = None
+    min_risk_score_for_mandate_state: Literal["none", "set", "invalid"] = "none"
+    min_risk_score_for_mandate_block: Optional[str] = None
     is_active: int
     created_at: str
     updated_at: str
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _read_min_risk_score(cls, data, handler):
+        """Der gespeicherte Rohwert geht vor jeder Typumwandlung durch den
+        fachlichen Leser (sonst wuerde «2600» still zu 2600, -1/10001 blieben).
+        Die eigene Ausgabe ist idempotent (FastAPI validiert response_model
+        erneut): ein «invalid» mit Sperrgrund bleibt «invalid»; jeder andere
+        Widerspruch zwischen Zustand und Wert ist ein Fehler."""
+        key, state_key, block_key = ("min_risk_score_for_mandate_bps", "min_risk_score_for_mandate_state",
+                                     "min_risk_score_for_mandate_block")
+        if isinstance(data, dict):
+            values = dict(data)
+        else:
+            values = {name: getattr(data, name) for name in cls.model_fields if hasattr(data, name)}
+        state, bps, block = read_min_risk_score_setting(values.get(key))
+        given = values.get(state_key)
+        if (given == MIN_RISK_SCORE_STATE_INVALID and state == MIN_RISK_SCORE_STATE_NONE
+                and values.get(block_key) == InvalidMinRiskScoreError.code):
+            state, block = MIN_RISK_SCORE_STATE_INVALID, values[block_key]
+        elif given is not None and (given != state or values.get(block_key) != block):
+            raise ValueError(f"Mindestscore: Zustand {given!r} passt nicht zum Wert {values.get(key)!r}")
+        values.update({key: bps, state_key: state, block_key: block})
+        return handler(values)
 
 
 class TenantSelfResponse(TenantResponse):

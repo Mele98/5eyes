@@ -492,7 +492,11 @@ GOLDEN_SORTED_TABLES_SHA256 = "1aa3070fdd59b3dbac68f06a07661fa3ada826b6b654cb86f
 # target_/current_negative_end_paths (optional); kein Pfad, kein Feld entfernt
 # (Feld-Diff api/openapi.json: 35 hinzugefuegte, 0 entfernte Zeilen;
 # export_openapi.py; TS-Typen per gen-api-types). Vorher d88365a4...efe.
-GOLDEN_OPENAPI_SHA256 = "3abef745c4696de48e1be7fb789046e03ed446dbafe48467d84047875c8781fb"
+# C-H385-02 (H-385): TenantResponse.min_risk_score_for_mandate_state (none/set/invalid)
+# und _block (typisierter Sperrgrund); kein Pfad, kein Feld entfernt (Feld-Diff
+# api/openapi.json: 42 hinzugefuegte, 0 entfernte Zeilen; export_openapi.py;
+# TS-Typen per gen-api-types). Vorher 3abef745...81fb.
+GOLDEN_OPENAPI_SHA256 = "0d83fc0001079313add30d8072fb2b9703b517edebbf8168add4e56e0488b7d2"
 
 _PROBE = """
 import hashlib, json

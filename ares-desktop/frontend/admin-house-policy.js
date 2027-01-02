@@ -37,7 +37,9 @@
     IC_RELEASE_REVOKED: 'Die IC-Freigabe wurde widerrufen.',
     IC_RELEASE_SUPERSEDED: 'Die IC-Freigabe ist durch eine neuere Fassung ersetzt.',
     FEE_AGREEMENT_INCOMPLETE: 'Die Gebührenvereinbarung ist unvollständig.',
-    FEE_AGREEMENT_INVALID: 'Die Gebührenvereinbarung ist ungültig.'
+    FEE_AGREEMENT_INVALID: 'Die Gebührenvereinbarung ist ungültig.',
+    RISK_SCORE_FIRM_MINIMUM_INVALID: 'Der gespeicherte Mindestscore ist ungültig – Korrektur erforderlich. '
+      + 'Vermögensverwaltungsmandate sind gesperrt, bis ein gültiger Wert gespeichert ist.'
   };
   var state = {policies: [], target: null, packages: [], open: {}};
 
@@ -496,13 +498,26 @@
     sec.appendChild(box);
     el('btn-policy-min-risk-score-save').addEventListener('click', saveMinRiskScore);
   }
+  // C-H385-02: der Server liest den gespeicherten Wert mit der Regel des
+  // Rechengates (Zustand none/set/invalid). «invalid» zeigt die Sperre und
+  // verlangt eine Korrektur; nie als «keine Schwelle» vorbelegt.
   function fillMinRiskScore(t){
-    var select = el('policy-min-risk-score-value');
+    var select = el('policy-min-risk-score-value'), status = el('policy-min-risk-score-status');
     if (!select || !t) return;
-    var v = t.min_risk_score_for_mandate_bps == null ? 0 : Number(t.min_risk_score_for_mandate_bps);
+    var stale = el('policy-min-risk-score-invalid');
+    if (stale && stale.parentNode) stale.parentNode.removeChild(stale);
+    var state = t.min_risk_score_for_mandate_state, v = state === 'none' ? 0 : t.min_risk_score_for_mandate_bps;
+    if (!((state === 'none' && t.min_risk_score_for_mandate_bps == null)
+        || (state === 'set' && typeof v === 'number' && Math.floor(v) === v && v >= 1 && v <= 10000))) {
+      select.appendChild(node('option', {value: '', id: 'policy-min-risk-score-invalid', text: 'Gespeicherter Wert ungültig – Korrektur erforderlich'}));
+      select.value = '';
+      if (status) { status.textContent = REASONS.RISK_SCORE_FIRM_MINIMUM_INVALID; status.style.color = 'var(--neg)'; }
+      return;
+    }
     var known = MIN_SCORE_OPTIONS.map(function(o){ return o[0]; }).indexOf(v) >= 0;
     if (!known) select.appendChild(node('option', {value: String(v), text: 'Mindestscore ' + (v / 100) + ' (Skala 0 bis 100, gespeicherter Wert)'}));
     select.value = String(v);
+    if (status) status.textContent = '';
   }
   async function loadMinRiskScore(){
     mountMinRiskScore();
@@ -511,7 +526,8 @@
   }
   async function saveMinRiskScore(){
     var select = el('policy-min-risk-score-value'), status = el('policy-min-risk-score-status');
-    var value = Number(select && select.value);
+    if (!select || select.value === '') { fail({message: 'Bitte einen gültigen Mindestscore wählen.'}, 'Bitte einen gültigen Mindestscore wählen.', status); return; }
+    var value = Number(select.value);
     if (!(value >= 0 && value <= 10000 && Math.floor(value) === value)) { fail({message: 'Mindestscore ungültig.'}, 'Mindestscore ungültig.', status); return; }
     if (!(await confirmRisk('Mindestscore für Vermögensverwaltung ändern?',
       'Neue Berechnungen für Vermögensverwaltungsmandate unter der Schwelle werden abgelehnt. Bestehende Empfehlungen bleiben unverändert.'))) { await loadMinRiskScore(); return; }

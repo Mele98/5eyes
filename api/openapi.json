@@ -33210,6 +33210,17 @@
             ],
             "title": "Max Users"
           },
+          "min_risk_score_for_mandate_block": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Risk Score For Mandate Block"
+          },
           "min_risk_score_for_mandate_bps": {
             "anyOf": [
               {
@@ -33220,6 +33231,16 @@
               }
             ],
             "title": "Min Risk Score For Mandate Bps"
+          },
+          "min_risk_score_for_mandate_state": {
+            "default": "none",
+            "enum": [
+              "none",
+              "set",
+              "invalid"
+            ],
+            "title": "Min Risk Score For Mandate State",
+            "type": "string"
           },
           "single_person_firm": {
             "default": 0,
@@ -33448,6 +33469,17 @@
             ],
             "title": "Max Users"
           },
+          "min_risk_score_for_mandate_block": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Risk Score For Mandate Block"
+          },
           "min_risk_score_for_mandate_bps": {
             "anyOf": [
               {
@@ -33458,6 +33490,16 @@
               }
             ],
             "title": "Min Risk Score For Mandate Bps"
+          },
+          "min_risk_score_for_mandate_state": {
+            "default": "none",
+            "enum": [
+              "none",
+              "set",
+              "invalid"
+            ],
+            "title": "Min Risk Score For Mandate State",
+            "type": "string"
           },
           "single_person_firm": {
             "default": 0,

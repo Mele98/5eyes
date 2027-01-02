@@ -52,6 +52,28 @@ def normalized_min_risk_score_bps(value: Any) -> int | None:
     return None if value == 0 else value
 
 
+MIN_RISK_SCORE_STATE_NONE = "none"
+MIN_RISK_SCORE_STATE_SET = "set"
+MIN_RISK_SCORE_STATE_INVALID = "invalid"
+
+
+def read_min_risk_score_setting(value: Any) -> tuple[str, int | None, str | None]:
+    """C-H385-02: Lesemodell der Firmeneinstellung (Antworten der Firmen-API,
+    Admin-Maske) -- derselbe Leser wie das Rechengate, keine zweite Regel.
+
+    -> (Zustand, Schwelle in bps oder None, typisierter Sperrgrund oder None):
+    «none» (keine Schwelle), «set» (gueltige Schwelle) oder «invalid»
+    (``RISK_SCORE_FIRM_MINIMUM_INVALID``: ungueltig gespeichert, Korrektur
+    erforderlich -- nie als «keine Schwelle» gelesen, nie gerundet)."""
+    try:
+        bps = normalized_min_risk_score_bps(value)
+    except InvalidMinRiskScoreError:
+        return MIN_RISK_SCORE_STATE_INVALID, None, InvalidMinRiskScoreError.code
+    if bps is None:
+        return MIN_RISK_SCORE_STATE_NONE, None, None
+    return MIN_RISK_SCORE_STATE_SET, bps, None
+
+
 def firm_min_risk_score_bps(mandate: Any) -> int | None:
     """Schwelle der Firma des Mandats (None = keine). Ungueltig gespeichert ->
     ``InvalidMinRiskScoreError`` (fail-closed, die Aufrufer sperren typisiert)."""
@@ -91,9 +113,13 @@ __all__ = [
     "DISCRETIONARY_MANDATE_TYPE",
     "InvalidMinRiskScoreError",
     "MIN_RISK_SCORE_MAX_BPS",
+    "MIN_RISK_SCORE_STATE_INVALID",
+    "MIN_RISK_SCORE_STATE_NONE",
+    "MIN_RISK_SCORE_STATE_SET",
     "firm_min_risk_score_bps",
     "is_discretionary_mandate",
     "min_risk_score_state",
     "normalized_min_risk_score_bps",
+    "read_min_risk_score_setting",
     "score_below_minimum",
 ]
