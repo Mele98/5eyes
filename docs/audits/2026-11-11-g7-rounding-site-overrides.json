@@ -1997,6 +1997,13 @@
    "class": "COMPUTATION_KEEP",
    "status": "",
    "reason": "sideFeeBpsToPct (H-316 N4): gespeicherte bps -> Vorbelegung des Eingabefelds «Satz in %» (input value, exakt zwei Nachkommastellen wie die Eingabe); keine Kundenanzeige, Rueckweg ueber sideFeePctToBps verlustfrei."
+  },
+  {
+   "file": "ares-desktop/frontend/ares-main-09.js",
+   "source": "return `<div class=\"qtr\"><div class=\"qtd\" style=\"background:${r.c}\"></div><div class=\"qtn\">${r.n}</div><div class=\"qti\">${fmtPct(Math.round(Number(r.ist||0)*100),1)}</div><input class=\"qtinp\" data-bucket=\"${bucket}\" data-field=\"min_bps\" dat",
+   "class": "COMPUTATION_KEEP",
+   "status": "",
+   "reason": "buildQT Quoten-IST (H-396, A1210c-09): Zwischenwert -- Umrechnung der Quote r.ist (= current_weight_bps/100) zurueck in ganze Basispunkte per Math.round (kein Float-Umweg); angezeigt wird ueber fmtPct (AresRounding, HALF_UP) wie im PDF."
   }
  ]
 }
