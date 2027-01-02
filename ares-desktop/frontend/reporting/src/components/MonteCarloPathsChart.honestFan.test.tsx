@@ -35,6 +35,7 @@ function makeMcFan(overrides: Partial<MonteCarloPaths> = {}): MonteCarloPaths {
     seed: 42,
     horizon_years: 24,
     initial_wealth_rappen: 200_000_000,
+    amount_currency: 'CHF', // G7 N4: Server-Waehrung der Pfade
     ...overrides,
   };
 }
@@ -48,6 +49,7 @@ function makeGoal(overrides: Partial<GoalEntry> = {}): GoalEntry {
     target_date: '2040-01-01',
     hardness: 'Primaer',
     probability_bps: 8200,
+    probability: 0.82,  // mcq4 (N5): Quelle der Anzeige
     status: 'erreichbar',
     outside_simulation_horizon: false,
     evaluation_scope: 'priority_funded',
@@ -104,7 +106,8 @@ describe('Ehrlicher Faecher — Klartext-Satz', () => {
   it('Satz aus P10/P90 des Endjahres', () => {
     render(<MonteCarloPathsChart paths={makeMcFan()} goals={[]} />);
     expect(screen.getByTestId('mc-paths-range-sentence')).toHaveTextContent(
-      'In 8 von 10 Verläufen liegt Ihr Vermögen 2050 zwischen CHF 1.60 und 3.40 Mio.',
+      // H9 Nachtrag 2: gleiche Horizont-Beschriftung wie die Hauptapp (Label 2050 = Ende 2049).
+      'Ende 2049 liegen der 10-%- und der 90-%-Wert Ihres Vermögens bei CHF 1.60 und 3.40 Mio.',
     );
     expect(screen.getByTestId('mc-paths-range-sentence').textContent).not.toMatch(/garant/i);
   });
@@ -118,7 +121,7 @@ describe('Ehrlicher Faecher — Ziel-Pille', () => {
 
   it('ohne belastbare Wahrscheinlichkeit nur das Label (keine erfundene Zahl)', () => {
     const goals = [
-      makeGoal({ goal_id: 'a', probability_bps: null }),
+      makeGoal({ goal_id: 'a', probability_bps: null, probability: null }),
       makeGoal({ goal_id: 'b', evaluation_scope: 'legacy_aggregate_unknown' }),
       makeGoal({ goal_id: 'c', outside_simulation_horizon: true }),
     ];

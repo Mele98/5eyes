@@ -50,6 +50,9 @@ from services.portfolio_engine import ensure_runtime_reference_data
 from tests.risk_fixture_helpers import derive_current_risk_fields
 
 
+from tests.stress_fx_helpers import CHF_BOND_UNBACKED_SCENARIOS, seed_flat_stress_fx  # noqa: E402  (H-306 Rest 1)
+
+
 @pytest.fixture()
 def session_factory(tmp_path):
     engine = create_engine(
@@ -299,7 +302,7 @@ def test_cover_uses_advisor_full_name_and_client_name(session_factory):
         report = compute_advisory_report(s, mandate, advisor=advisor)
     cover = report["cover"]
     assert cover["title"] == "Strategische Portfolioanalyse"
-    assert cover["subtitle"] == "Persoenlicher Advisory-Report"
+    assert cover["subtitle"] == "Persönlicher Beratungsbericht"  # R-00d (CIO 24.12.)
     assert cover["client_name"] == "Hans Muster"
     assert cover["advisor_name"] == "Anna Beispiel"
     assert cover["mandate_number"].startswith("M-")
@@ -345,7 +348,7 @@ def test_inhaltsverzeichnis_follows_current_pdf_section_order(session_factory):
         "Weiteres Vorgehen",
         "Beratungsprotokoll",
         "Historische Stress-Szenarien",
-        "A/B-Backtest",
+        "Szenariovergleich (Erwartungswerte)",
         "Ex-ante Kostenausweis",
         "Compliance-Audit",
         "Unterschrift",
@@ -522,6 +525,11 @@ def test_ausgangslage_key_metrics_all_none_without_target_allocation(session_fac
         "exp_return_bps": None,
         "max_drawdown_bps": None,
         "var_95_bps": None,
+        # H-318c P1-4: Plan-Solvenz steht neben der gewichteten Zielerreichung.
+        "plan_solvency_bps": None,
+        # mcq4 (N5): exakte Wahrscheinlichkeiten als Quelle der Anzeige.
+        "zielerreichung_probability": None,
+        "plan_solvency_probability": None,
     }
 
 
@@ -977,11 +985,17 @@ def test_erkenntnisse_risikoprofil_rot_without_assessment(session_factory):
 
 
 def test_erkenntnisse_risikoprofil_gruen_with_recent_assessment(session_factory):
+    # "Aktuell" misst der Produktcode als Alter gegen ``date.today()``
+    # (Grenze 365 Tage). Mit dem festen ``_NOW`` (2026-05-24) kippte der Test
+    # ab 2027-05-25 auf "gelb" -- das Profil muss relativ zu heute frisch sein.
+    from datetime import date, timedelta
+
+    recent = (date.today() - timedelta(days=30)).isoformat() + "T15:00:00.000Z"
     with session_factory() as s:
         mandate, _c, advisor = _seed_minimal_mandate(s)
         s.add(RiskAssessment(
             id=str(uuid.uuid4()), mandate_id=mandate.id,
-            version=1, is_current=1, valid_from=_NOW,
+            version=1, is_current=1, valid_from=recent,
             q_income_points=3, q_obligations_points=3,
             q_savings_points=3, q_wealth_points=3,
             risk_capacity_total=12,
@@ -997,8 +1011,8 @@ def test_erkenntnisse_risikoprofil_gruen_with_recent_assessment(session_factory)
             risk_willingness_score_x10=60,
             final_score_x10=70,
             final_profile="Ausgewogen",
-            assessed_at=_NOW, assessed_by=advisor.id,
-            created_at=_NOW, updated_at=_NOW,
+            assessed_at=recent, assessed_by=advisor.id,
+            created_at=recent, updated_at=recent,
         ))
         s.commit()
         report = compute_advisory_report(s, mandate, advisor=advisor)
@@ -1055,6 +1069,9 @@ def test_asset_allocation_carries_drift_and_band_info(session_factory):
             s, mandate_id=mandate.id, client_id=client.id,
             advisor_id=advisor.id,
             target_amount_rappen=1_000_000_00,
+            # KN4-B / E2E4-04: mit erfasstem Bestand -- ein aus dem Zielbetrag
+            # abgeleitetes IST wird nie als IST gedruckt.
+            current_amount_rappen=1_000_000_00,
             asset_class="Aktien",
         )
         # Die Recommendation hat bereits eine globale Current-Policy erzeugt.
@@ -1186,10 +1203,10 @@ def test_branchen_returns_11_gics_sectors_in_stable_order(session_factory):
         report = compute_advisory_report(s, mandate, advisor=advisor)
     br = report["branchen"]
     labels = [it["label"] for it in br["items"]]
-    # Mind. 11 GICS-Sektoren, in stabiler Reihenfolge
-    assert labels[0] == "Information Technology"
-    assert labels[1] == "Financials"
-    assert "Real Estate" in labels
+    # Mind. 11 Sektoren, in stabiler Reihenfolge (H-306 rest2: deutsche Anzeigenamen)
+    assert labels[0] == "Informationstechnologie"
+    assert labels[1] == "Finanzwesen"
+    assert "Immobilien" in labels
     # Ohne Daten: keine "Übrige"-Kategorie (suppressed wenn 0)
     assert "Übrige" not in labels
 
@@ -1223,10 +1240,10 @@ def test_branchen_only_aggregates_equity_positions(session_factory):
         report = compute_advisory_report(s, mandate, advisor=advisor)
 
     br = report["branchen"]
-    it = next(item for item in br["items"] if item["label"] == "Information Technology")
-    financials = next(item for item in br["items"] if item["label"] == "Financials")
+    it = next(item for item in br["items"] if item["label"] == "Informationstechnologie")
+    financials = next(item for item in br["items"] if item["label"] == "Finanzwesen")
     assert br["anteil_aktien_bps"] == 1000
-    assert "10.0%" in br["hinweis"]
+    assert "10.0 %" in br["hinweis"]  # H-326: gemeinsamer Formatter (half-up, Abstand vor %)
     assert it["ist_bps"] == 10000
     assert financials["ist_bps"] == 0
     assert "Übrige" not in [item["label"] for item in br["items"]]
@@ -1317,14 +1334,20 @@ def test_stress_replay_returns_foundation_scenarios_from_current_ta(session_fact
     with session_factory() as s:
         mandate, _c, advisor = _seed_minimal_mandate(s)
         _make_ta_with_goals(s, mandate_id=mandate.id, advisor_id=advisor.id)
+        seed_flat_stress_fx(s)  # H-306 Rest 1: Kurse des Stresszeitraums
         s.commit()
         report = compute_advisory_report(s, mandate, advisor=advisor)
 
     sr = report["stress_replay"]
     assert sr["data_pending"] is False
     assert sr["weights_bps"]["equities"] == 5500
-    assert len(sr["scenarios"]) == 5
-    assert any("Dotcom" in scenario["label"] for scenario in sr["scenarios"])
+    # d1chf2 (H-354 P2-D): CHF-Mandat mit Obligationen -> nur Szenarien mit
+    # Schweizer Anleihenreihe; d1chf3 (B-1): 2008/09 und Covid mit der
+    # Modellreihe, 2000-2002 und 1973/74 mit Grund, ohne Zahl.
+    assert [scenario["id"] for scenario in sr["scenarios"]] == ["global_financial_crisis_2008", "covid_2020", "bonds_crash_2022"]
+    assert {u["id"]: u["reason_code"] for u in sr["unavailable_scenarios"]} == {
+        sid: "STRESS_REFERENCE_SERIES_MISSING" for sid in CHF_BOND_UNBACKED_SCENARIOS}
+    assert any("Dotcom" in u["label"] for u in sr["unavailable_scenarios"])
     first = sr["scenarios"][0]
     assert {
         "id", "label", "period", "cumulative_return_bps",
@@ -1367,7 +1390,7 @@ def test_ab_backtest_pending_without_second_policy(session_factory):
     assert ab["data_pending"] is True
     assert ab["policy_a"] is None
     assert ab["policy_b"]["is_current"] is True
-    assert "zweite OptimizerPolicy" in ab["note"]
+    assert "zweites Strategiemodell" in ab["note"]
 
 
 def test_ab_backtest_returns_policy_diff_from_current_and_comparison_policy(session_factory):
@@ -1380,6 +1403,7 @@ def test_ab_backtest_returns_policy_diff_from_current_and_comparison_policy(sess
         ensure_runtime_reference_data(s, advisor.id)
         current = s.query(OptimizerPolicy).filter(OptimizerPolicy.is_current == 1).first()
         _clone_policy_with_equity_shift(s, base_policy=current, advisor_id=advisor.id)
+        seed_flat_stress_fx(s)  # H-306 Rest 1: Kurse des Stresszeitraums
         s.commit()
         report = compute_advisory_report(s, mandate, advisor=advisor)
 
@@ -1388,7 +1412,7 @@ def test_ab_backtest_returns_policy_diff_from_current_and_comparison_policy(sess
     assert ab["policy_a"]["is_current"] is False
     assert ab["policy_b"]["is_current"] is True
     assert len(ab["buckets_diff"]) == 5
-    assert len(ab["stress_diff"]) == 5
+    assert [row["id"] for row in ab["stress_diff"]] == ["global_financial_crisis_2008", "covid_2020", "bonds_crash_2022"]  # d1chf3: CHF mit Obligationen
     assert sum(row["a_bps"] for row in ab["buckets_diff"]) == 10000
     assert sum(row["b_bps"] for row in ab["buckets_diff"]) == 10000
     assert any(row["delta_bps"] != 0 for row in ab["buckets_diff"])
@@ -1446,14 +1470,17 @@ def test_goal_based_investing_returns_data_pending_goals_without_achievability(s
     assert len(gbi["goals"]) == 1
     assert gbi["goals"][0]["label"] == "Pension"
     assert gbi["goals"][0]["probability_bps"] is None
-    assert gbi["goals"][0]["status"] == "data_pending"
+    # P5c / N-930-01: ohne M-3 "nicht bewertbar" (fail-closed) statt "data_pending".
+    assert gbi["goals"][0]["status"] == "nicht_bewertbar"
+    assert gbi["goals"][0]["status_label"] == "nicht bewertbar"
     assert gbi["goal_achievement_score_bps"] is None
 
 
-def test_goal_based_investing_aggregates_persisted_achievability(session_factory):
+def test_goal_based_investing_aggregates_persisted_achievability(session_factory, monkeypatch):
     """Bei vorhandener TA mit goal_achievability_json wird die Liste
     geparst und ein gewichteter Achievement-Score berechnet."""
     import json
+    _fan_present(monkeypatch)
     with session_factory() as s:
         mandate, client, advisor = _seed_minimal_mandate(s)
         goal_id_1 = str(uuid.uuid4())
@@ -1481,11 +1508,14 @@ def test_goal_based_investing_aggregates_persisted_achievability(session_factory
     assert len(gbi["goals"]) == 1
     g0 = gbi["goals"][0]
     assert g0["label"] == "Hauskauf"
-    assert g0["probability_bps"] == 8500
-    assert g0["status"] == "erreichbar"
+    # H-399 D6 (CIO): Zeile ohne Zertifikat (kein tau) zeigt keine Optimierer-Zahl
+    # (vorher 8500 neben Simulationszahlen) und zaehlt nicht im Score.
+    assert g0["probability_bps"] is None
+    assert gbi["goal_achievement_score_bps"] is None
+    # P5c / N-930-01: Zeile ohne Validierungsanker = keine zertifizierte M-3-
+    # Kennzahl -> "nicht bewertbar", nie der gespeicherte Optimierer-Status.
+    assert g0["status"] == "nicht_bewertbar"
     assert g0["target_amount_rappen"] == 500_000_00
-    # Single-Goal Score = Goal-Probability
-    assert gbi["goal_achievement_score_bps"] == 8500
 
 
 # ---------------------------------------------------------------------------
@@ -1710,8 +1740,17 @@ def test_endpoint_returns_full_report_structure(session_factory):
         "ab_backtest",
         # U-FINMA-3: additive Sektion 27 (re-architektiert 2026-06-09 von Sektion 17)
         "suitability_summary",
+        # C-890-01 Nachtrag 4 (N-897-12): Entwurfshinweis ohne KYC-Bestaetigung
+        # (nur der React-Bericht/Kundenportal, additiv am Ende).
+        "kyc_draft_notice",
+        # CCX-P4: Publikationsstatus der Soll-Allokation und Entwurfshinweis
+        # (React-Bericht, additiv am Ende).
+        "allocation_publication",
+        "allocation_draft_notice",
     ]
     assert list(data.keys()) == expected
+    assert data["allocation_publication"]["status"] == "DRAFT"
+    assert data["allocation_draft_notice"] == "Entwurf – Soll-Allokation nicht publiziert"
     assert data["schema_version"] == 2
     assert data["mandate_id"] == mid
 
@@ -1818,15 +1857,55 @@ def test_ausgangslage_horizon_falls_back_to_life_expectancy(session_factory):
     assert report["ausgangslage"]["client_info"]["anlagehorizont_jahre"] == 30
 
 
-def test_ausgangslage_horizon_default_is_10_years(session_factory):
-    """Ohne `retirement_year` und ohne `life_expectancy_year` → konservativ 10."""
+def _engine_horizon(s, mandate):
+    from services.portfolio_engine_mc_simulation import _simulation_horizon_derivation
+    from models.wealth import Goal
+
+    goals = s.query(Goal).filter(Goal.mandate_id == mandate.id, Goal.deleted_at.is_(None)).all()
+    return int(_simulation_horizon_derivation(goals, mandate)["years"])
+
+
+def test_ausgangslage_horizon_without_retirement_uses_engine_horizon(session_factory):
+    """K-41 (H-282): ohne `retirement_year` und `life_expectancy_year` zeigte der
+    Report erfundene 10 Jahre. Jetzt derselbe Prognosehorizont wie Solver und
+    Zielanalyse."""
     with session_factory() as s:
         mandate, client, advisor = _seed_minimal_mandate(s)
         mandate.retirement_year = None
         mandate.life_expectancy_year = None
         s.commit()
         report = compute_advisory_report(s, mandate, advisor=advisor)
-    assert report["ausgangslage"]["client_info"]["anlagehorizont_jahre"] == 10
+        expected = _engine_horizon(s, mandate)
+    assert report["ausgangslage"]["client_info"]["anlagehorizont_jahre"] == expected
+
+
+def test_k41_horizon_follows_dated_goal_not_invented_ten_years(session_factory):
+    """K-41 (H-282 §8): ohne Pensionierungsjahr zeigte der Report 10 Jahre,
+    obwohl das Ziel 29 Jahre in der Zukunft liegt (Stammdaten: 29)."""
+    from datetime import date
+
+    from models.wealth import Goal
+
+    target_year = date.today().year + 29
+    with session_factory() as s:
+        mandate, client, advisor = _seed_minimal_mandate(s)
+        mandate.retirement_year = None
+        mandate.life_expectancy_year = None
+        s.add(Goal(
+            id=str(uuid.uuid4()), mandate_id=mandate.id, client_id=client.id,
+            goal_family="Vermoegen", goal_type="Vermoegensziel",
+            label="Ziel in 29 Jahren", rank=1, weight_bps=5000,
+            goal_scope="Beratungsvermögen", value_mode="real",
+            target_wealth_rappen=800_000_00, frequency="einmalig",
+            target_date=f"{target_year}-06-01", is_ongoing=0, hardness="Primaer",
+            is_active=1, created_at=_NOW, updated_at=_NOW,
+        ))
+        s.commit()
+        report = compute_advisory_report(s, mandate, advisor=advisor)
+        expected = _engine_horizon(s, mandate)
+    horizon = report["ausgangslage"]["client_info"]["anlagehorizont_jahre"]
+    assert expected >= 29
+    assert horizon == expected
 
 
 def test_ausgangslage_horizon_derives_from_planning_assumption(session_factory):
@@ -1876,7 +1955,7 @@ def test_ausgangslage_horizon_derives_from_planning_assumption(session_factory):
 
 def test_ausgangslage_horizon_planning_assumption_ignored_without_dob(session_factory):
     """Edge-Case: PlanningAssumption ohne Geburtsdatum → kein Ableitungspfad,
-    fällt auf Default zurück."""
+    fällt auf den Prognosehorizont der Engine zurück (K-41)."""
     from models.wealth import PlanningAssumption
 
     with session_factory() as s:
@@ -1904,7 +1983,8 @@ def test_ausgangslage_horizon_planning_assumption_ignored_without_dob(session_fa
         )
         s.commit()
         report = compute_advisory_report(s, mandate, advisor=advisor)
-    assert report["ausgangslage"]["client_info"]["anlagehorizont_jahre"] == 10
+        expected = _engine_horizon(s, mandate)
+    assert report["ausgangslage"]["client_info"]["anlagehorizont_jahre"] == expected
 
 
 def test_ausgangslage_derives_primary_goal_label_from_lowest_rank(session_factory):
@@ -2376,10 +2456,104 @@ def _ziel_check(report):
     )
 
 
-def test_ar1_primaer_unreachable_goal_flags_rot(session_factory):
+def _fan_present(monkeypatch, plan=None, goal_summaries=None):
+    """mcq3 (B1/B6): ohne Faecher (Fixture ohne CMA-Anker) ist die Zieltabelle
+    fail-closed -- diese Tests pruefen die Logik MIT Prognose: Faecher vorhanden;
+    ``plan`` = Plan-Solvenz derselben Pfade (Zaehler/Nenner, Ziel-IDs).
+    mcq4 (N8): keine Phantom-Ziel-ID mehr. Ohne ``goal_summaries`` hat die
+    Simulation keine Zielmessung (ein Zustand, den das Produkt erzeugt); die
+    Fixture-Zeilen sind nicht zertifiziert (ohne tau/M-3) und bleiben
+    unveraendert. Zertifizierte Zeilen ohne Messung waeren «nicht bewertbar» (N3)."""
+    import services.advisory_report as ar
+
+    mc = {"goal_summaries": list(goal_summaries or []), "target_plan_solvency": plan or {}}
+    monkeypatch.setattr(ar, "_report_strategy_monte_carlo", lambda db, mandate: mc)
+
+
+def _as_certified_m3(monkeypatch):
+    """P5c: die Fixture-Zeilen haben keinen Validierungsanker; fuer die AR-1-
+    Logik gelten sie hier als bereits kanonische M-3-Zeilen (Status unveraendert)."""
+    import services.advisory_report as ar
+
+    monkeypatch.setattr(ar, "canonical_goal_rows", lambda rows, ta: [dict(r) for r in rows])
+
+
+def test_p5c_uncertified_goal_rows_are_not_assessable_not_green(session_factory):
+    """P5c / N-930-01: ohne zertifizierte M-3-Kennzahl weder rot noch gruen."""
+    import json
+    with session_factory() as s:
+        mandate, _c, advisor = _seed_minimal_mandate(s)
+        payload = json.dumps([
+            {"goal_id": "g1", "label": "Rente", "probability": 0.95,
+             "status": "erreichbar", "hardness": "primär",
+             "evaluation_scope": "priority_funded"},
+        ])
+        _make_ta_with_goals(s, mandate_id=mandate.id, advisor_id=advisor.id,
+                            goal_achievability_json=payload)
+        s.commit()
+        report = compute_advisory_report(s, mandate, advisor=advisor)
+    assert _ziel_check(report)["bewertung"] == "nicht_beurteilbar"
+
+
+def _ziel_check_for(session_factory, rows, monkeypatch):
+    import json
+    _fan_present(monkeypatch)
+    with session_factory() as s:
+        mandate, _c, advisor = _seed_minimal_mandate(s)
+        _make_ta_with_goals(s, mandate_id=mandate.id, advisor_id=advisor.id,
+                            goal_achievability_json=json.dumps(rows))
+        s.commit()
+        report = compute_advisory_report(s, mandate, advisor=advisor)
+    return _ziel_check(report)
+
+
+def _goal_row(goal_id, status, hardness, label="Ziel"):
+    return {"goal_id": goal_id, "label": label, "probability": 0.5, "status": status,
+            "hardness": hardness, "evaluation_scope": "priority_funded"}
+
+
+@pytest.mark.parametrize("hardness", ["hart", "primär"])
+def test_n933_03a_uncertified_hard_goal_stored_unreachable_stays_rot(session_factory, hardness, monkeypatch):
+    """P5c Fixrunde 1 / N-933-03a (CTO): ohne zertifiziertes M-3 gilt die
+    vorsichtigste verfuegbare Information -- die gespeicherte Optimierer-Zeile
+    meldet das harte/primaere Ziel nicht erreichbar -> rot (vor der Fixrunde:
+    nicht_beurteilbar). Gegenprobe: alter Code -> nicht_beurteilbar -> rot."""
+    check = _ziel_check_for(session_factory, [_goal_row("g1", "nicht_erreichbar", hardness)], monkeypatch)
+    assert check["bewertung"] == "rot", check
+
+
+@pytest.mark.parametrize("certified", [False, True])
+def test_n933_03_soft_unreachable_goal_is_gelb_with_matching_text(session_factory, monkeypatch, certified):
+    """N-933-03b: ein weich definiertes Ziel, das (laut M-3 oder gespeicherter
+    Zeile) nicht erreichbar ist -> gelb mit passendem Text, nicht «keine
+    bewertbare Zielerreichung -- neu berechnen»."""
+    if certified:
+        _as_certified_m3(monkeypatch)
+    check = _ziel_check_for(session_factory, [_goal_row("g1", "nicht_erreichbar", "opportunistisch")], monkeypatch)
+    assert check["bewertung"] == "gelb", check
+    assert check["beurteilung"] == "1 weich definierte(s) Ziel(e) nicht erreichbar."
+
+
+@pytest.mark.parametrize("rows,expected,text", [
+    # Gespeicherte Entwarnung ohne M-3 ist kein Gruen.
+    ([_goal_row("g1", "erreichbar", "primär")], "nicht_beurteilbar",
+     "Für 1 Ziel(e) liegt keine bewertbare Zielerreichung vor."),
+    # Knappes Ziel neben einem unbekannten -> gelb mit Hinweis auf das unbekannte.
+    ([_goal_row("g1", "erreichbar", "primär"), _goal_row("g2", "knapp", "weich")], "gelb",
+     "1 Ziel(e) knapp erreichbar. Für 1 weitere(s) Ziel(e) liegt keine bewertbare Zielerreichung vor."),
+])
+def test_n933_03_only_unknown_goals_stay_not_assessable(session_factory, rows, expected, text, monkeypatch):
+    """Nur wenn gar nichts Vorsichtiges bekannt ist -> nicht_beurteilbar."""
+    check = _ziel_check_for(session_factory, rows, monkeypatch)
+    assert (check["bewertung"], check["beurteilung"]) == (expected, text), check
+
+
+def test_ar1_primaer_unreachable_goal_flags_rot(session_factory, monkeypatch):
     """AR-1: ein nicht erreichbares PRIMÄRES Ziel (Engine-Display 'primär') muss
     rot flaggen — vorher wurde nur 'hart' erkannt."""
     import json
+    _fan_present(monkeypatch)
+    _as_certified_m3(monkeypatch)
     with session_factory() as s:
         mandate, _c, advisor = _seed_minimal_mandate(s)
         payload = json.dumps([
@@ -2396,9 +2570,11 @@ def test_ar1_primaer_unreachable_goal_flags_rot(session_factory):
     assert "primär" in check["beurteilung"]
 
 
-def test_ar1_hart_unreachable_goal_still_rot(session_factory):
+def test_ar1_hart_unreachable_goal_still_rot(session_factory, monkeypatch):
     """AR-1: 'hart' bleibt rot (keine Regression)."""
     import json
+    _fan_present(monkeypatch)
+    _as_certified_m3(monkeypatch)
     with session_factory() as s:
         mandate, _c, advisor = _seed_minimal_mandate(s)
         payload = json.dumps([
@@ -2430,20 +2606,24 @@ def test_ar1_opportunistic_unreachable_not_rot(session_factory):
     assert _ziel_check(report)["bewertung"] != "rot"
 
 
-def test_ar2_key_metric_zielerreichung_matches_goal_section(session_factory):
+def test_ar2_key_metric_zielerreichung_matches_goal_section(session_factory, monkeypatch):
     """AR-2: die Key-Metric-Karte 'Zielerreichung' muss denselben Score zeigen wie
     die Goal-Based-Sektion (vorher hartkodiert None)."""
     import json
     with session_factory() as s:
         mandate, _c, advisor = _seed_minimal_mandate(s)
         payload = json.dumps([
-            {"goal_id": "g1", "label": "Rente", "probability": 0.72,
+            {"goal_id": "g1", "label": "Rente", "probability": 0.72, "tau": 0.5,
              "status": "erreichbar", "hardness": "primär",
              "evaluation_scope": "priority_funded"},
         ])
         _make_ta_with_goals(s, mandate_id=mandate.id, advisor_id=advisor.id,
                             goal_achievability_json=payload)
         s.commit()
+        # H-399 D6: nur zertifizierte Zeilen zaehlen; Zahl = Nachbewertung derselben Pfade.
+        _as_certified_m3(monkeypatch)
+        _fan_present(monkeypatch, goal_summaries=[{"goal_id": "g1", "evaluation_status": "evaluated",
+                                                   "success_paths": 14_400, "sample_paths": 20_000}])
         report = compute_advisory_report(s, mandate, advisor=advisor)
     km = report["ausgangslage"]["key_metrics"]
     gbi = report["goal_based_investing"]
@@ -2512,19 +2692,19 @@ def test_ar3_all_mapped_keeps_five_groups(session_factory):
 def _scoped_payload(goal_id: str) -> str:
     import json
     return json.dumps([
-        {"goal_id": goal_id, "label": "Hauskauf", "probability": 0.9,
+        {"goal_id": goal_id, "label": "Hauskauf", "probability": 0.9, "tau": 0.5,  # H-399 D6: zertifiziert
          "status": "erreichbar", "hardness": "Hart",
          "evaluation_scope": "priority_funded", "funding_rank": 1,
          "failure_event_id": "liquiditaetsengpass-jahr-3"},
         {"goal_id": None, "label": "Plan-Solvenz (alle Ziele gemeinsam)",
-         "target_kind": "joint_plan", "probability": 0.41,
+         "target_kind": "joint_plan", "probability": 0.41, "tau": 0.5,  # mcq4 (N8): wie die Optimierer-Zeile
          "status": "nicht_erreichbar", "hardness": None,
          "evaluation_scope": "joint_plan", "goal_ids": [goal_id, "other"],
          "failure_event_id": "liquiditaetsengpass-jahr-3"},
     ])
 
 
-def test_goal_section_separates_plan_solvency_from_goal_rows(session_factory):
+def test_goal_section_separates_plan_solvency_from_goal_rows(session_factory, monkeypatch):
     with session_factory() as s:
         mandate, client, advisor = _seed_minimal_mandate(s)
         goal_id = str(uuid.uuid4())
@@ -2540,6 +2720,13 @@ def test_goal_section_separates_plan_solvency_from_goal_rows(session_factory):
         _make_ta_with_goals(s, mandate_id=mandate.id, advisor_id=advisor.id,
                             goal_achievability_json=_scoped_payload(goal_id))
         s.commit()
+        # mcq4 (N8): Plan-Solvenz der Simulation (860/2'000 = 0.43) ungleich der
+        # Optimierer-Zeile (0.41) -- sonst ueberlebt «Plan bleibt Optimierer».
+        # H-399 D6: die Zielzeile zaehlt nur zertifiziert, gemessen an denselben Pfaden (1'800 / 2'000).
+        _as_certified_m3(monkeypatch)
+        _fan_present(monkeypatch, {"success_paths": 860, "sample_paths": 2000, "goal_ids": [goal_id, "other"]},
+                     goal_summaries=[{"goal_id": goal_id, "evaluation_status": "evaluated",
+                                      "success_paths": 1_800, "sample_paths": 2_000}])
         report = compute_advisory_report(s, mandate, advisor=advisor)
     gbi = report["goal_based_investing"]
     # Die Planzeile ist KEIN Ziel.
@@ -2553,7 +2740,8 @@ def test_goal_section_separates_plan_solvency_from_goal_rows(session_factory):
     assert plan == {
         "label": "Plan-Solvenz (alle Ziele gemeinsam)",
         "evaluation_scope": "joint_plan",
-        "probability_bps": 4100,
+        "probability_bps": 4300,
+        "probability": 0.43,
         "status": "nicht_erreichbar",
         "goal_count": 2,
         "failure_event_id": "liquiditaetsengpass-jahr-3",
@@ -2562,8 +2750,9 @@ def test_goal_section_separates_plan_solvency_from_goal_rows(session_factory):
     assert gbi["goal_achievement_score_bps"] == 9000
 
 
-def test_legacy_rows_without_scope_are_quarantined_in_the_report(session_factory):
+def test_legacy_rows_without_scope_are_quarantined_in_the_report(session_factory, monkeypatch):
     import json
+    _fan_present(monkeypatch)
     with session_factory() as s:
         mandate, _c, advisor = _seed_minimal_mandate(s)
         payload = json.dumps([

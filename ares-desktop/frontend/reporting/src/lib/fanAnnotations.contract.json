@@ -1,5 +1,5 @@
 {
- "_doc": "AA-UX-HONEST-FAN-001: gemeinsame Faecher-Beschriftung App (ares.html) und Report (fanAnnotations.ts). Eingaben in ganzen CHF.",
+ "_doc": "AA-UX-HONEST-FAN-001: gemeinsame Faecher-Beschriftung App (ares.html) und Report (fanAnnotations.ts). Eingaben in ganzen CHF. mcq4: Pillen und Quelle mit der Wahrscheinlichkeit 0..1 (Anzeige direkt aus p), Quelle/Stern aus der Zielzeile (goalSuccessProbability/goalSuccessIsEstimate), Endwerte unter null nie als Minusbetrag.",
  "end_label_cases": [
   [
    2410000,
@@ -27,6 +27,16 @@
    "0 · P10"
   ],
   [
+   -5190000,
+   "p50",
+   "aufgebraucht · Median"
+  ],
+  [
+   -7650000,
+   "p10",
+   "aufgebraucht · P10"
+  ],
+  [
    null,
    "p50",
    ""
@@ -35,12 +45,12 @@
  "goal_pill_cases": [
   [
    "Ruhestand",
-   82,
+   0.82,
    "Ruhestand · 82 %"
   ],
   [
    "Ruhestand",
-   81.6,
+   0.816,
    "Ruhestand · 82 %"
   ],
   [
@@ -50,18 +60,43 @@
   ],
   [
    "Eigenheim",
+   1,
+   "Eigenheim · 100 %"
+  ],
+  [
+   "Eigenheim",
    null,
    "Eigenheim"
   ],
   [
    "  ",
-   50,
+   0.5,
    "Ziel · 50 %"
   ],
   [
    null,
    null,
    "Ziel"
+  ],
+  [
+   "Ruhestand",
+   0.12495,
+   "Ruhestand · 12 %"
+  ],
+  [
+   "Ruhestand",
+   0.125,
+   "Ruhestand · 13 %"
+  ],
+  [
+   "Ruhestand",
+   5e-05,
+   "Ruhestand · < 1 %"
+  ],
+  [
+   "Ruhestand",
+   0.99995,
+   "Ruhestand · > 99 %"
   ]
  ],
  "above_scale_cases": [
@@ -83,25 +118,25 @@
    "2050",
    1600000,
    3400000,
-   "In 8 von 10 Verläufen liegt Ihr Vermögen 2050 zwischen CHF 1.60 und 3.40 Mio."
+   "2050 liegen der 10-%- und der 90-%-Wert Ihres Vermögens bei CHF 1.60 und 3.40 Mio."
   ],
   [
    2061,
    850000,
    1200000,
-   "In 8 von 10 Verläufen liegt Ihr Vermögen 2061 zwischen CHF 850'000 und CHF 1.20 Mio."
+   "2061 liegen der 10-%- und der 90-%-Wert Ihres Vermögens bei CHF 850'000 und CHF 1.20 Mio."
   ],
   [
    "2040",
    120000,
    480000,
-   "In 8 von 10 Verläufen liegt Ihr Vermögen 2040 zwischen CHF 120'000 und CHF 480'000."
+   "2040 liegen der 10-%- und der 90-%-Wert Ihres Vermögens bei CHF 120'000 und CHF 480'000."
   ],
   [
    "2040",
    0,
    480000,
-   "In 8 von 10 Verläufen liegt Ihr Vermögen 2040 zwischen CHF 0 und CHF 480'000."
+   "2040 liegen der 10-%- und der 90-%-Wert Ihres Vermögens bei CHF 0 und CHF 480'000."
   ],
   [
    "",
@@ -120,6 +155,18 @@
    3400000,
    1600000,
    ""
+  ],
+  [
+   "Ende 2070",
+   -7650000,
+   7500000,
+   "Ende 2070: 10-%-Wert Ihres Vermögens aufgebraucht, Finanzierungslücke CHF 7.65 Mio.; 90-%-Wert CHF 7.50 Mio."
+  ],
+  [
+   "Ende 2070",
+   -8000000,
+   -1000000,
+   "Ende 2070: 10-%-Wert Ihres Vermögens aufgebraucht, Finanzierungslücke CHF 8.00 Mio.; 90-%-Wert aufgebraucht, Finanzierungslücke CHF 1.00 Mio."
   ]
  ],
  "spread_cases": [
@@ -200,13 +247,13 @@
  "goal_pill_estimate_cases": [
   [
    "Ruhestand",
-   82,
+   0.82,
    true,
    "Ruhestand · ~82 %"
   ],
   [
    "Ruhestand",
-   82,
+   0.82,
    false,
    "Ruhestand · 82 %"
   ],
@@ -220,80 +267,92 @@
  "goal_probability_cases": [
   [
    {
+    "success_probability": 0.82,
+    "success_probability_source": "reevaluation"
+   },
+   {
     "probability": 0.82,
-    "evaluation_scope": "priority_funded",
-    "outside_simulation_horizon": false
-   },
-   64,
-   {
-    "pct": 82,
     "estimate": false
    }
   ],
   [
    {
-    "probability": 0.0,
-    "evaluation_scope": "priority_funded",
-    "outside_simulation_horizon": false
+    "success_probability": 0.0,
+    "success_probability_source": "optimizer"
    },
-   64,
    {
-    "pct": 0,
+    "probability": 0.0,
     "estimate": false
    }
   ],
   [
    {
-    "probability": 0.0,
-    "evaluation_scope": "priority_funded",
+    "success_probability": 0.31,
+    "success_probability_source": "simulation"
+   },
+   {
+    "probability": 0.31,
+    "estimate": true
+   }
+  ],
+  [
+   {
+    "success_probability": null,
+    "path_success_probability": 0.64
+   },
+   {
+    "probability": 0.64,
+    "estimate": true
+   }
+  ],
+  [
+   {
+    "success_probability": null,
+    "path_success_rate_pct": 64
+   },
+   {
+    "probability": 0.64,
+    "estimate": true
+   }
+  ],
+  [
+   {
+    "success_probability_pct": 70
+   },
+   {
+    "probability": 0.7,
+    "estimate": false
+   }
+  ],
+  [
+   {
+    "success_probability": 0.0,
+    "success_probability_source": "optimizer",
     "outside_simulation_horizon": true
    },
-   64,
    null
   ],
   [
    {
-    "probability": 0.55,
-    "evaluation_scope": "legacy_aggregate_unknown",
-    "outside_simulation_horizon": false
+    "success_probability": null,
+    "evaluation_status": "not_evaluated",
+    "path_success_rate_pct": null
    },
-   64,
-   {
-    "pct": 64,
-    "estimate": true
-   }
-  ],
-  [
-   {
-    "probability": null,
-    "evaluation_scope": "priority_funded",
-    "outside_simulation_horizon": false
-   },
-   64,
-   {
-    "pct": 64,
-    "estimate": true
-   }
-  ],
-  [
-   null,
-   64,
-   {
-    "pct": 64,
-    "estimate": true
-   }
-  ],
-  [
-   null,
-   null,
    null
   ],
   [
    {
-    "probability": 0.55,
-    "evaluation_scope": "legacy_aggregate_unknown"
+    "success_probability": 0.5,
+    "evaluation_status": "not_evaluated"
    },
+   null
+  ],
+  [
    null,
+   null
+  ],
+  [
+   {},
    null
   ]
  ]

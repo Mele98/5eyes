@@ -133,11 +133,32 @@ def _attach_goal_evaluation(session_factory, mandate_id: str) -> None:
             .one()
         )
         ta.goal_achievability_json = json.dumps([{
-            "goal_id": "g-red", "label": "Hauskauf", "probability": 0.6,
+            "goal_id": "g-red", "label": "Hauskauf", "probability": 0.6, "tau": 0.5,
             "status": "knapp", "hardness": "Hart",
             "evaluation_scope": "priority_funded", "funding_rank": 1,
         }])
         session.commit()
+
+
+def _certify_goal_evaluation(monkeypatch) -> None:
+    """H-399 D6 (CIO): eine Zielzeile zaehlt nur zertifiziert und mit Zaehlern
+    derselben Simulation (vorher trug die unzertifizierte Optimierer-Zahl 0.6 den
+    Score). Positivkontrolle: 12'000 von 20'000 Pfaden = 60 %; das Gate sperrt die
+    Simulation weiterhin selbst (None bleibt None)."""
+    from services import advisory_report as ar
+
+    original = ar._report_strategy_monte_carlo
+
+    def _with_goal(db, mandate):
+        mc = original(db, mandate)
+        if mc is None:
+            return None
+        summary = {"goal_id": "g-red", "evaluation_status": "evaluated", "success_paths": 12_000,
+                   "sample_paths": 20_000}
+        return {**mc, "goal_summaries": [*(mc.get("goal_summaries") or []), summary]}
+
+    monkeypatch.setattr(ar, "canonical_goal_rows", lambda rows, ta: rows)
+    monkeypatch.setattr(ar, "_report_strategy_monte_carlo", _with_goal)
 
 
 def _report(session_factory, mandate_id: str) -> dict:
@@ -155,6 +176,7 @@ def test_current_publishes_score_then_policy_not_current_hides_it(
     mid = _seed_mandate(session_factory, advisor_user.id)
     allocation = _generate(session_factory, mid, advisor_user.id)
     _attach_goal_evaluation(session_factory, mid)
+    _certify_goal_evaluation(monkeypatch)
 
     fresh = _report(session_factory, mid)
     assert fresh["projection_gate"]["status"] == STATUS_CURRENT
@@ -219,6 +241,7 @@ def test_advisory_pdf_hides_zero_kpi_and_old_risk_budget_when_stale(
     mid = _seed_mandate(session_factory, advisor_user.id)
     allocation = _generate(session_factory, mid, advisor_user.id)
     _attach_goal_evaluation(session_factory, mid)
+    _certify_goal_evaluation(monkeypatch)
     old_risky_text = format_bps_as_pct(int(allocation.risky_fraction_bps))
     styles = make_advisory_styles()
 
@@ -228,7 +251,7 @@ def test_advisory_pdf_hides_zero_kpi_and_old_risk_budget_when_stale(
         projection_gate=fresh["projection_gate"],
     ))
     assert old_risky_text in fresh_rp  # Positivkontrolle
-    assert "ERFOLGSWAHRSCHEINLICHKEIT GESAMT" in _texts(
+    assert "ERFOLGSWAHRSCHEINLICHKEIT JE ZIEL (GEWICHTET)" in _texts(  # R-00d: Kopfkennzahl umbenannt
         _build_goals_flowables(fresh["goal_based_investing"], styles)
     )
 
@@ -246,4 +269,4 @@ def test_advisory_pdf_hides_zero_kpi_and_old_risk_budget_when_stale(
     goals_text = _texts(
         _build_goals_flowables(report["goal_based_investing"], styles)
     )
-    assert "ERFOLGSWAHRSCHEINLICHKEIT GESAMT" not in goals_text
+    assert "ERFOLGSWAHRSCHEINLICHKEIT JE ZIEL (GEWICHTET)" not in goals_text

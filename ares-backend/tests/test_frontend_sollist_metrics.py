@@ -3,13 +3,14 @@
 SOLL vs IST, aus dem MC-Payload. Erweiterung #35 + #37.
 """
 from pathlib import Path
+from tests.monolith_source import read_monolith_bundle  # H3/I-04: inkl. ausgelagerter Teile
 
 
 HTML_PATH = Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend" / "ares.html"
 
 
 def _html() -> str:
-    return HTML_PATH.read_text(encoding="utf-8")
+    return read_monolith_bundle()
 
 
 def _end_values_body() -> str:
@@ -46,11 +47,13 @@ def test_endwert_filled_from_percentile_series_last_value():
     assert "aaSeriesValueAt(mc.current_p10_series_rappen,cut)" in body
 
 
-def test_sharpe_uses_riskfree_80bps_convention():
+def test_sharpe_uses_riskfree_rate_of_the_run():
     html = _html()
-    # risk-free = 80 bps (= liquidity_return_bps, Backend-Konvention).
-    assert "_RF_BPS=80" in html
-    assert "(r-_RF_BPS)/v" in html
+    # K-25a: risikofrei = risk_free_bps des Laufs (Liquiditaetsrendite der CMA),
+    # kein Festwert mehr (vorher _RF_BPS=80). Verhalten: test_k25a_sharpe_risk_free.
+    assert "_RF_BPS" not in html
+    assert "var f=mc&&mc.risk_free_bps;" in html
+    assert "((r-f)/v)" in html
     assert "target_annualized_return_p50_bps" in html
 
 
@@ -77,7 +80,9 @@ def test_reserve_sockel_added_to_soll_curve_and_metrics():
     ) in html
     # Chart: Sockel in RAPPEN auf die Serie, ERST DANN runden (sonst +-1k-Versatz).
     assert "_withSockel" in html and "_reserveR=aaReserveSockelRappen(result,mc)" in html
-    assert "p90=_prep(mc.target_p90_series_rappen)" in html
+    # mcq2 (A1212 A7): Kurve roh (Rechenwerte), Beschriftung/Tooltip gerundet (aresDisplay);
+    # beide Reihen laufen durch denselben Sockel (_prep).
+    assert "p90=_prep(raw.target_p90_series_rappen),d90=_prep(mc.target_p90_series_rappen)" in html
     # Kennzahlen konsistent mit dem Chart (renderAaProjectionEndValues).
     body = _end_values_body()
     assert "aaReserveSockelRappen(result,mc)" in body

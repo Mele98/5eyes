@@ -55,11 +55,11 @@ def test_severity_mapping_matches_spec():
 
 def test_format_message_substitutes_placeholders():
     msg = format_message(CONFLICT_PROFILE_LIMITS,
-                         goal_label="Pension 2040", profile_label="Wachstum", prob=42,
+                         goal_label="Pension 2040", profile_label="Wachstum", prob="42 %",
                          goal_id="g-1")
     assert "Pension 2040" in msg["body_advisor"]
     assert "Wachstum" in msg["body_advisor"]
-    assert "42%" in msg["body_advisor"]
+    assert "P ≈ 42 %)" in msg["body_advisor"]
     assert msg["code"] == CONFLICT_PROFILE_LIMITS
     assert msg["severity"] == SEVERITY_CONFLICT
     assert msg["goal_id"] == "g-1"
@@ -108,7 +108,7 @@ def test_actions_are_lists_not_tuples_in_output():
     """Output-Kontrakt: actions als list[str] (JSON-serialisierbar einheitlich)."""
     msg = format_message(OK_COMFORTABLE)
     assert isinstance(msg["actions"], list)
-    msg2 = format_message(CONFLICT_PROFILE_LIMITS, goal_label="x", profile_label="y", prob=10)
+    msg2 = format_message(CONFLICT_PROFILE_LIMITS, goal_label="x", profile_label="y", prob="10 %")
     assert isinstance(msg2["actions"], list)
 
 
@@ -171,7 +171,7 @@ def test_classify_messages_ok_tight():
     )
     assert _codes(messages) == [OK_TIGHT]
     assert messages[0]["goal_id"] == "g1"
-    assert "65%" in messages[0]["body_advisor"]
+    assert "ca. 65 % —" in messages[0]["body_advisor"] and "ca. 65 % knapper" in messages[0]["body_client"]
 
 
 def test_classify_messages_profile_limits_when_risk_budget_binds():

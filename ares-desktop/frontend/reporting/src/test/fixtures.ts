@@ -75,6 +75,7 @@ export function makeAusgangslage(): AusgangslageData {
       risikoprofil: 'Defensiv',
       anlageziel: 'Frühpension mit 60',
       liquiditaetsbedarf_rappen: 6_600_000,
+      liquiditaetsbedarf_currency: 'CHF', // G7 N4: Server liefert die Waehrung der Rohsumme
       steuerdomizil: 'CH',
       referenzwaehrung: 'CHF',
     },
@@ -90,6 +91,9 @@ export function makeAusgangslage(): AusgangslageData {
     key_metrics: {
       risky_fraction_bps: 4250,
       zielerreichung_bps: 8500,
+      zielerreichung_probability: 0.85,  // mcq4 (N5): Quelle der Anzeige
+      plan_solvency_bps: 200,
+      plan_solvency_probability: 0.02,
       exp_vol_bps: 1100,
       exp_return_bps: 380,
       max_drawdown_bps: 1620,
@@ -248,7 +252,13 @@ export function makeGoals(): GoalBasedInvestingData {
         target_date: '2042-09-18',
         hardness: 'Primaer',
         probability_bps: 7800,
+        probability: 0.78,  // mcq4 (N5): Quelle der Anzeige
+        // P5c / N-930-01: Anzeige-Felder wie vom Server (GOAL_STATUS_DISPLAY).
         status: 'erreichbar',
+        status_label: 'erreichbar',
+        status_tone: 'good',
+        status_color: '#166534',
+        status_bg: '#E5EEDF',
         outside_simulation_horizon: false,
         evaluation_scope: 'priority_funded',
         funding_rank: 1,
@@ -262,7 +272,12 @@ export function makeGoals(): GoalBasedInvestingData {
         target_date: '2030-01-01',
         hardness: 'Opportunistisch',
         probability_bps: 5500,
+        probability: 0.55,
         status: 'knapp',
+        status_label: 'knapp',
+        status_tone: 'warn',
+        status_color: '#92400E',
+        status_bg: '#F4EBD5',
         outside_simulation_horizon: false,
         evaluation_scope: 'priority_funded',
         funding_rank: 2,
@@ -270,10 +285,12 @@ export function makeGoals(): GoalBasedInvestingData {
       },
     ],
     goal_achievement_score_bps: 7250,
+    goal_achievement_score_probability: 0.725,
     plan_solvency: {
       label: 'Plan-Solvenz (alle Ziele gemeinsam)',
       evaluation_scope: 'joint_plan',
       probability_bps: 4600,
+      probability: 0.46,
       status: 'nicht_erreichbar',
       goal_count: 2,
       failure_event_id: 'liquiditaetsengpass-jahr-4',
@@ -309,6 +326,7 @@ export function makeGoalsWithPaths(): GoalBasedInvestingData {
       seed: 42,
       horizon_years: 15,
       initial_wealth_rappen: start,
+      amount_currency: 'CHF', // G7 N4: Waehrung der Pfadwerte (Server)
     },
   };
 }

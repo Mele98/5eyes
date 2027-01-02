@@ -25,14 +25,25 @@ bestehende Aufrufstellen (``build_target_payload_from_allocation``,
 """
 
 from __future__ import annotations
+from core.risk_parameter_set import BASIS_NOT_INVESTABLE, canonical_bucket_coefficients
 
 import json
+import math
 import logging
 
 from core.evidence import SCHEME_V1_ASCII_STR_DEFAULT, evidence_hash
+from core.fee_agreement import FORECAST_COST_NET, current_forecast_cost_text  # fee6b
 from models.allocation import TargetAllocation
+from core.goal_metric_contract import (
+    simulation_counts,  # mcq2 (A1)
+    INDIVIDUAL_SCOPE,
+    goal_shortfall_bound_to,
+    goal_shortfall_entries,
+    goal_shortfall_snapshot_matches_simulation,
+)
 from services.goal_analysis_snapshot import (
     CONSTRAINTS_KEY,
+    GOAL_SHORTFALL_CONSTRAINTS_KEY,
     SHADOW_CONSTRAINTS_KEY,
     STATUS_INTEGRITY_MISMATCH,
     STATUS_LEGACY_UNBOUND,
@@ -41,6 +52,7 @@ from services.goal_analysis_snapshot import (
     goal_analysis_status,
     shadow_analysis_status,
     verify_goal_analysis,
+    verify_goal_shortfall_snapshot,
     verify_shadow_analysis,
 )
 from services.reserve_funding_ledger_snapshot import verify_persisted_ledger_snapshot
@@ -340,11 +352,26 @@ def _verified_persisted_allocation_context(
     stored_bucket_risk_bps = stored_constraints.get(
         "risky_fraction_per_bucket_bps"
     )
+    # CCX P5 / M-2: ein Bucket ohne Suballokationszeile ist nicht investierbar
+    # (Gewicht 0, Koeffizient inert). Vor P5 stand dort ein Wert aus dem
+    # entfernten Code-Satz (z. B. 7900); er beeinflusst weder Budget noch
+    # Summe und wird deshalb nicht verglichen -- nur seine Form.
+    _coefficients, coefficient_basis = canonical_bucket_coefficients(_verified_rows)
+    compared = [b for b in BUCKET_FIELDS if coefficient_basis.get(b) != BASIS_NOT_INVESTABLE]
     expected_bucket_risk_bps = {
         bucket: int(verified_bucket_risk_bps[bucket])
-        for bucket in BUCKET_FIELDS
+        for bucket in compared
     }
-    if stored_bucket_risk_bps != expected_bucket_risk_bps:
+    if (
+        not isinstance(stored_bucket_risk_bps, dict)
+        or set(stored_bucket_risk_bps) != set(BUCKET_FIELDS)
+        or any(
+            isinstance(stored_bucket_risk_bps[b], bool)
+            or not isinstance(stored_bucket_risk_bps[b], int)
+            for b in BUCKET_FIELDS
+        )
+        or {b: stored_bucket_risk_bps[b] for b in compared} != expected_bucket_risk_bps
+    ):
         raise ValueError(
             "Persistierte Bucket-Risikokoeffizienten widersprechen dem "
             "kanonischen Sub-Allokationsplan."
@@ -410,6 +437,8 @@ def _verified_persisted_allocation_context(
     verify_goal_analysis(allocation, stored_constraints)
     # SHADOW-ANALYSIS-INTEGRITY-001: derselbe Vertrag fuer den Shadow-Container.
     verify_shadow_analysis(allocation, stored_constraints)
+    # R-00d (H-307 Q4): derselbe Vertrag fuer den Fehlbetrags-Snapshot.
+    verify_goal_shortfall_snapshot(allocation, stored_constraints)
     return stored_sub_allocations, stored_constraints
 
 
@@ -526,6 +555,131 @@ def _bound_raw(allocation, column: str, key: str, what: str) -> str | None:
 def bound_shadow_optimization_json(allocation) -> str | None:
     """Shadow-Container fuer lesende Kanaele, nur wenn gebunden (sonst None)."""
     return _bound_raw(allocation, "shadow_optimization_json", SHADOW_CONSTRAINTS_KEY, "Shadow-Container")
+
+
+def bound_goal_shortfall_snapshot(allocation, monte_carlo: dict | None = None) -> dict[str, dict]:
+    """R-00d (H-307 Q4): goal_id -> Fehlbetrag aus dem gespeicherten Snapshot.
+
+    Nur ein gebundener Snapshot (Context-Hash + Ergebnis-Hash) zaehlt; ein
+    Snapshot ohne Referenz ist keine Quelle (anders als Altbestand der
+    Zielanalyse). Leer -> kein Kanal weist einen Fehlbetrag aus.
+
+    H-310c (7.3): mit ``monte_carlo`` (Simulation des Lesezeitpunkts) muessen
+    Seed, Pfadzahl und Kostenbasis passen; ein Eintrag aus der Optimierer-
+    Auswertung muss zur gespeicherten Erfolgswahrscheinlichkeit gehoeren.
+    Abweichung -> «nicht verfügbar» (Eintrag fehlt) und eine Warnung im Log."""
+    constraints = _stored_constraints(allocation) if allocation is not None else None
+    if constraints is None or constraints.get(GOAL_SHORTFALL_CONSTRAINTS_KEY) is None:
+        return {}
+    raw = _bound_raw(allocation, "goal_shortfall_snapshot_json", GOAL_SHORTFALL_CONSTRAINTS_KEY, "Fehlbetrags-Snapshot")
+    if raw is not None and not goal_shortfall_snapshot_matches_simulation(raw, monte_carlo):
+        _analysis_logger.warning(
+            "Fehlbetrags-Snapshot der Allokation %s passt nicht zur Simulation (Seed/Pfade/Kostenbasis): "
+            "nicht verfuegbar", getattr(allocation, "id", "?"))
+        return {}
+    entries = _reevaluation_bound(_with_read_cost_origin(goal_shortfall_entries(raw), monte_carlo), monte_carlo)
+    if not any(entry.get("source") == "optimizer" for entry in entries.values()):
+        return entries
+    try:
+        stored_rows = json.loads(bound_goal_achievability_json(allocation) or "[]")
+    except (TypeError, ValueError):
+        stored_rows = []
+    canonical = _stored_individual_probabilities(stored_rows if isinstance(stored_rows, list) else [])
+    bound = {}
+    for goal_id, entry in entries.items():
+        if entry.get("source") == "optimizer" and not goal_shortfall_bound_to(
+                entry, source="optimizer", probability=canonical.get(goal_id)):
+            _analysis_logger.warning("Fehlbetrag %s passt nicht zur gespeicherten Zielanalyse: nicht verfuegbar", goal_id)
+            continue
+        bound[goal_id] = entry
+    return bound
+
+
+def _reevaluation_bound(entries: dict[str, dict], monte_carlo: dict | None) -> dict[str, dict]:
+    """mcq2 (A1): ein Eintrag der Nachbewertung gehoert nur zur Simulation mit
+    derselben Erfolgs-Wkt. (Zaehler/Nenner je Ziel); bei Abweichung «nicht
+    verfügbar» (nie eine Zahl einer anderen Rechnung). Ohne Simulation keine
+    Aussage (wie Seed/Pfade, ``goal_shortfall_snapshot_matches_simulation``);
+    jeder Kanal, der die Zahl zeigt, uebergibt die Simulation. mcq3 (B1): ohne
+    Simulation (gesperrter Faecher) bleibt kein Eintrag der Nachbewertung
+    stehen -- fail-closed wie die Zielzeile (vorher unveraendert durchgereicht)."""
+    if not isinstance(monte_carlo, dict) or not monte_carlo:
+        return {goal_id: entry for goal_id, entry in entries.items() if entry.get("source") != "reevaluation"}
+    summaries = {str(item.get("goal_id")): item for item in ((monte_carlo or {}).get("goal_summaries") or [])
+                 if isinstance(item, dict)}
+    out = {}
+    for goal_id, entry in entries.items():
+        if entry.get("source") == "reevaluation" and entry.get("evaluation_status") == "evaluated":
+            counts = simulation_counts(summaries.get(goal_id))
+            if counts is None or not goal_shortfall_bound_to(entry, source="reevaluation",
+                                                             probability=counts[0] / counts[1]):
+                _analysis_logger.warning("Fehlbetrag %s passt nicht zur Nachbewertung: nicht verfuegbar", goal_id)
+                continue
+        out[goal_id] = entry
+    return out
+
+
+def _with_read_cost_origin(entries: dict[str, dict], monte_carlo: dict | None) -> dict[str, dict]:
+    """fee6b: das eingefrorene Kosten-Etikett des Fehlbetrags nennt die beim
+    Lesen belegte Herkunft der Strategie-Kostenbasis (dieselbe wie Prognose
+    und Backtest, ``core.fee_agreement.strategy_cost_basis_origin``); Zahlen
+    und Hash-Grundlage bleiben unveraendert."""
+    cost = monte_carlo.get("cost_basis") if isinstance(monte_carlo, dict) else None
+    if not isinstance(cost, dict) or cost.get("status") != FORECAST_COST_NET:
+        return entries
+    out = {}
+    for goal_id, entry in entries.items():
+        basis = entry.get("cost_basis") if isinstance(entry.get("cost_basis"), dict) else {}
+        label = basis.get("cost_basis_label")
+        if isinstance(label, str) and label:
+            entry = {**entry, "cost_basis": {**basis, "cost_basis_label": current_forecast_cost_text(
+                label, cost.get("fee_origin"))}}
+        out[goal_id] = entry
+    return out
+
+
+def _stored_individual_probabilities(rows: list) -> dict[str, float]:
+    """goal_id -> gespeicherte zielindividuelle Erfolgswahrscheinlichkeit
+    (dieselbe Auswahl wie ``goal_success_status.canonical_success_by_goal``:
+    nur ``priority_funded``, ausserhalb des Horizonts keine Messung)."""
+    out: dict[str, float] = {}
+    for row in rows:
+        if not isinstance(row, dict) or str(row.get("evaluation_scope") or "").strip() != INDIVIDUAL_SCOPE:
+            continue
+        if row.get("outside_simulation_horizon") or row.get("status") == "ausserhalb_horizont":
+            continue
+        try:
+            probability = float(row.get("probability"))
+        except (TypeError, ValueError):
+            continue
+        goal_id = str(row.get("goal_id") or "")
+        if goal_id and math.isfinite(probability):
+            out[goal_id] = max(0.0, min(1.0, probability))
+    return out
+
+
+def apply_goal_shortfall_snapshot(goal_analysis: list[dict], allocation, monte_carlo: dict | None = None) -> list[dict]:
+    """App-Zeilen: Fehlbetrag aus dem gespeicherten Snapshot statt aus der
+    Simulation des Lesezeitpunkts (``goal_shortfall``; fehlt der Snapshot fuer
+    ein Ziel: None = in diesem Kanal nicht verfuegbar, nie 0). H-310c: nur,
+    wenn der Eintrag zur gezeigten Erfolgswahrscheinlichkeit derselben Zeile
+    gehoert (Quelle und Wert)."""
+    entries = bound_goal_shortfall_snapshot(allocation, monte_carlo)
+    out = []
+    for row in goal_analysis:
+        entry = entries.get(str(row.get("goal_id") or ""))
+        if entry is not None and not goal_shortfall_bound_to(
+                entry, source=row.get("success_probability_source"), probability=row.get("success_probability")):
+            entry = None
+        out.append({**row, "goal_shortfall": entry})
+    return out
+
+
+def current_goal_shortfall_rows(current_goal_analysis: list[dict]) -> list[dict]:
+    """IST-Zeilen (heutige Anlage) haben dieselben Schluessel wie die
+    SOLL-Zeilen; der Fehlbetrags-Snapshot gilt nur fuer die gespeicherte
+    Soll-Allokation, deshalb ``goal_shortfall`` = None (nicht verfuegbar, nie 0)."""
+    return [{**row, "goal_shortfall": None} for row in current_goal_analysis or []]
 
 
 INTEGRITY_HINT_LABEL = "Zielanalyse nicht verifizierbar"

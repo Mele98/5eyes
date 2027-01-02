@@ -42,8 +42,8 @@ import {
   fanSpreadLabelYs,
   type FanEndKey,
 } from '@/lib/fanAnnotations';
-import { formatChfRappen } from '@/lib/format';
-import { classifyGoals, type GoalAchievabilityStatus } from '@/lib/goalClassification';
+import { formatChfRappen, formatEndOfYear } from '@/lib/format';
+import { classifyGoals } from '@/lib/goalClassification';
 
 interface MonteCarloPathsChartProps {
   paths: MonteCarloPaths;
@@ -79,9 +79,6 @@ const COLOR_RULE = '#d8dde6';
 const COLOR_BAND_OUTER_FILL = 'rgba(46, 84, 119, 0.12)'; // Petrol-Akzent
 const COLOR_BAND_INNER_FILL = 'rgba(46, 84, 119, 0.22)';
 const COLOR_P50 = '#2e5477';
-const COLOR_STATUS_GRUEN = '#4E6F58';
-const COLOR_STATUS_GELB = '#B59243';
-const COLOR_STATUS_ROT = '#9E4747';
 const COLOR_STATUS_NEUTRAL = '#5a6577';
 
 /**
@@ -96,20 +93,28 @@ const MAX_Y_INTERVALS = 4;
 
 const TABULAR_NUMS = { fontVariantNumeric: 'tabular-nums' } as const;
 
-const STATUS_COLOR: Record<GoalAchievabilityStatus, string> = {
-  erreichbar: COLOR_STATUS_GRUEN,
-  knapp: COLOR_STATUS_GELB,
-  nicht_erreichbar: COLOR_STATUS_ROT,
-  past: COLOR_STATUS_NEUTRAL,
-  beyond_horizon: COLOR_STATUS_NEUTRAL,
-  unknown: COLOR_STATUS_NEUTRAL,
-};
+/**
+ * P5c / N-930-01 (CTO 2026-11-21): Status und Farbe eines Ziel-Markers kommen
+ * nur aus dem M-3-Status des Ziels (Server: status, status_label, status_color
+ * aus core/goal_metric_contract.GOAL_STATUS_DISPLAY). Die Faecherquantile
+ * bestimmen nur die Lage des Markers, nie einen eigenen Status. Fehlt der
+ * M-3-Status: "nicht bewertbar", neutral.
+ */
+export function goalMarkerStatus(goal: GoalEntry): { status: string; label: string; color: string } {
+  if (goal.status && goal.status_label && goal.status_color) {
+    return { status: goal.status, label: goal.status_label, color: goal.status_color };
+  }
+  return { status: 'nicht_bewertbar', label: 'nicht bewertbar', color: COLOR_STATUS_NEUTRAL };
+}
 
 export function MonteCarloPathsChart({
   paths,
   goals,
   projectionsHidden = false,
 }: MonteCarloPathsChartProps) {
+  // G7 N4 (Grundregel): Waehrung, in der der Server die Pfade liefert (Rohsumme ohne FX),
+  // NICHT die Mandatswaehrung des Berichts. Unbekannt (gemischt) -> null.
+  const currency = paths.amount_currency ?? null;
   // AA-UX-HONEST-FAN-001: Gate fail-closed -- bei ausgeblendeten Projektionen
   // bzw. veralteter/blockierter Allokation weder Faecher noch Beschriftung.
   if (
@@ -123,6 +128,12 @@ export function MonteCarloPathsChart({
   const p50 = paths.p50 ?? [];
   const p75 = paths.p75 ?? [];
   const time_axis = paths.time_axis ?? [];
+  // Integrationsbefund 2 (#1169): Achsenmarken als Jahresende vom Server
+  // (axis_year_labels), gleich wie im PDF; sonst die Rohachse.
+  const axisLabels =
+    paths.axis_year_labels && paths.axis_year_labels.length === time_axis.length
+      ? paths.axis_year_labels
+      : time_axis;
 
   // Defensive: wenn die Daten nicht aligned sind, rendern wir nichts.
   // Die aufrufende Komponente sollte vorher pruefen, aber wir sind robust.
@@ -143,6 +154,13 @@ export function MonteCarloPathsChart({
   if (fan === null) return null;
 
   const classifications = classifyGoals(goals, paths);
+  // Legende nur fuer die tatsaechlich gezeigten M-3-Status (Wort/Farbe vom Server).
+  const markerLegend = classifications
+    .filter((c) => c.t_index !== null)
+    .map((c) => goals.find((g) => g.goal_id === c.goal_id))
+    .filter((g): g is GoalEntry => g !== undefined)
+    .map(goalMarkerStatus)
+    .filter((entry, i, all) => all.findIndex((e) => e.status === entry.status) === i);
 
   // y-Range = [0, runde Obergrenze]. 0 als Untergrenze macht die Wachstums-
   // Geschichte anschaulich (vs. min(p5) das die Bandbreite klein wirken laesst).
@@ -156,8 +174,10 @@ export function MonteCarloPathsChart({
   const minValue = 0;
 
   const xFor = (i: number) => PADDING_LEFT + (i / (n - 1)) * PLOT_W;
+  // H-318c P1-3: nie ausserhalb der Zeichenflaeche -- unter 0 = aufgebraucht
+  // (Zeitpunkt steht als Text unter dem Faecher, depletion_note vom Server).
   const yFor = (v: number) =>
-    PADDING_TOP + PLOT_H - ((v - minValue) / (maxValue - minValue || 1)) * PLOT_H;
+    PADDING_TOP + PLOT_H - ((Math.min(Math.max(v, minValue), maxValue) - minValue) / (maxValue - minValue || 1)) * PLOT_H;
 
   // Polyline-Strings
   const p50Line = p50.map((v, i) => `${xFor(i)},${yFor(v)}`).join(' ');
@@ -172,9 +192,13 @@ export function MonteCarloPathsChart({
     { length: Math.round(maxValue / yStep) + 1 },
     (_, k) => k * yStep,
   );
-  const formatYTick = makeYTickFormatter(maxValue, yStep);
-  // X-Achse Ticks: maximal 6 Beschriftungen (sonst ueberfuellt)
-  const xTickIndices = _spacedIndices(n, 6);
+  const formatYTick = makeYTickFormatter(maxValue, yStep, currency);
+  // H-321 P2-3: regelmaessige Marken vom Server (axis_tick_indices, gleich wie
+  // PDF und App); fehlt das Feld (Altbestand), wenige gleichmaessige Marken.
+  const serverTicks = (paths.axis_tick_indices ?? []).filter(
+    (i) => Number.isInteger(i) && i >= 0 && i < n,
+  );
+  const xTickIndices = serverTicks.length ? serverTicks : _spacedIndices(n, 6);
   const anyGoalAboveScale = goalTargetsInHorizon.some((v) => v > maxValue);
 
   // Endwerte am rechten Rand (Median immer; P90/P10 nur beim symmetrischen
@@ -194,7 +218,7 @@ export function MonteCarloPathsChart({
     HEIGHT - PADDING_BOTTOM,
   );
   const rangeSentence = fan.symmetric
-    ? fanRangeSentence(time_axis[last], fan.outerLo[last] / 100, fan.outerHi[last] / 100)
+    ? fanRangeSentence(formatEndOfYear(time_axis[last]), fan.outerLo[last] / 100, fan.outerHi[last] / 100, currency)
     : '';
 
   return (
@@ -300,8 +324,7 @@ export function MonteCarloPathsChart({
           const x = xFor(c.t_index);
           const aboveScale = goal.target_amount_rappen > maxValue;
           const yTarget = yFor(Math.min(goal.target_amount_rappen, maxValue));
-          const status = c.status;
-          const color = STATUS_COLOR[status];
+          const { status, color } = goalMarkerStatus(goal);
           // Labels am rechten Rand nach links ausrichten (sonst abgeschnitten)
           const nearRightEdge = x > WIDTH - PADDING_RIGHT - 160;
           const labelAnchor = nearRightEdge ? 'end' : 'start';
@@ -310,7 +333,7 @@ export function MonteCarloPathsChart({
           const prob = goalProbability(goal);
           const pillText = fanGoalPillText(
             goal.label || goal.goal_id,
-            prob?.pct ?? null,
+            prob?.probability ?? null,
             prob?.estimate ?? false,
           );
           const pillW = Math.round(pillText.length * 5.6 + 14);
@@ -385,7 +408,7 @@ export function MonteCarloPathsChart({
                   fill={COLOR_INK_MUTED}
                   style={TABULAR_NUMS}
                 >
-                  {fanAboveScaleText(goal.target_amount_rappen / 100)}
+                  {fanAboveScaleText(goal.target_amount_rappen / 100, currency)}
                 </text>
               ) : null}
             </g>
@@ -404,7 +427,7 @@ export function MonteCarloPathsChart({
             fill={COLOR_INK_SUBTLE}
             style={TABULAR_NUMS}
           >
-            {time_axis[i]}
+            {axisTickText(axisLabels, i)}
           </text>
         ))}
 
@@ -468,24 +491,21 @@ export function MonteCarloPathsChart({
           />
           Median (P50)
         </span>
-        <span className="inline-flex items-center gap-2">
-          <span aria-hidden="true" className="inline-block h-2 w-2 rounded-full" style={{ background: COLOR_STATUS_GRUEN }} />
-          Ziel erreichbar
-        </span>
-        <span className="inline-flex items-center gap-2">
-          <span aria-hidden="true" className="inline-block h-2 w-2 rounded-full" style={{ background: COLOR_STATUS_GELB }} />
-          Knapp
-        </span>
-        <span className="inline-flex items-center gap-2">
-          <span aria-hidden="true" className="inline-block h-2 w-2 rounded-full" style={{ background: COLOR_STATUS_ROT }} />
-          Schwierig
-        </span>
+        {markerLegend.map((entry) => (
+          <span key={entry.status} className="inline-flex items-center gap-2" data-testid={`mc-paths-legend-${entry.status}`}>
+            <span aria-hidden="true" className="inline-block h-2 w-2 rounded-full" style={{ background: entry.color }} />
+            Ziel {entry.label}
+          </span>
+        ))}
         {anyGoalAboveScale ? (
           <span className="inline-flex items-center gap-2" data-testid="mc-paths-legend-above-scale">
             <span aria-hidden="true">▲</span>
             Ziel über der Skala (Wert beschriftet)
           </span>
         ) : null}
+        {/* H-311 WM-17: die Pfade sind nominal gerechnet (wortgleich mit
+            services/pdf/components/mc_paths_chart.fan_value_basis_note). */}
+        <span data-testid="mc-paths-value-basis">{fanValueBasisNote(currency)}</span>
       </figcaption>
     </figure>
   );
@@ -493,6 +513,12 @@ export function MonteCarloPathsChart({
 
 // ---------------------------------------------------------------------------
 // Internals — exportiert fuer Tests.
+
+/** H-311 WM-17: Wertbasis des Faechers (nominal, wie gerechnet). */
+export function fanValueBasisNote(currency: string | null): string {
+  const unit = currency ? ` in ${currency}` : '';
+  return `Werte nominal${unit} des jeweiligen Jahres (nicht teuerungsbereinigt).`;
+}
 // ---------------------------------------------------------------------------
 
 interface FanBands {
@@ -529,7 +555,8 @@ export function selectFanBands(paths: MonteCarloPaths, n: number): FanBands | nu
       outerHi: p75,
       innerLo: null,
       innerHi: null,
-      outerLegend: 'Bandbreite P5–P75 (70 % der Verläufe, asymmetrisch)',
+      // Texte wortgleich zu core/customer_terms (FAN_BAND_*, C-H340-06).
+      outerLegend: 'Bandbreite zwischen 5-%- und 75-%-Wert (asymmetrisch)',
       innerLegend: null,
       quantileList: 'P5, P50 und P75',
     };
@@ -544,28 +571,25 @@ export function selectFanBands(paths: MonteCarloPaths, n: number): FanBands | nu
     outerHi: p90,
     innerLo: p25,
     innerHi: p75,
-    outerLegend: 'Bandbreite P10–P90 (8 von 10 Verläufen)',
-    innerLegend: 'Kernbereich P25–P75 (5 von 10 Verläufen)',
+    // C-H340-06: Quantil-Schwellen, keine Haeufigkeit (Bindungen bei 0).
+    outerLegend: 'Bandbreite zwischen 10-%- und 90-%-Wert',
+    innerLegend: 'Kernbereich zwischen 25-%- und 75-%-Wert',
     quantileList: 'P10, P25, P50, P75 und P90',
   };
 }
 
 /**
- * Erfolgswahrscheinlichkeit fuer die Ziel-Pille -- gleiche Regel wie die App
- * (fanGoalProbability): kanonisch `probability_bps` bei `priority_funded`.
- * Der Report kennt keinen Simulations-Fallback (null), Altbewertung bzw.
- * ausserhalb des Horizonts -> nur Label.
+ * Erfolgswahrscheinlichkeit fuer die Ziel-Pille -- dieselbe Regel wie die App
+ * (fanGoalProbability, mcq4 N6): die Berichtszeile auf die Zielzeilen-Form
+ * abgebildet, Zahl = exakter Wert `probability` (Quelle der Anzeige, mcq4 N5).
+ * Der Bericht kennt keine Simulationsquelle; Altbewertung -> nur Label.
  */
-export function goalProbability(goal: GoalEntry): { pct: number; estimate: boolean } | null {
-  const bps = goal.probability_bps;
-  return fanGoalProbability(
-    {
-      probability: typeof bps === 'number' && Number.isFinite(bps) ? bps / 10000 : null,
-      evaluation_scope: goal.evaluation_scope,
-      outside_simulation_horizon: goal.outside_simulation_horizon,
-    },
-    null,
-  );
+export function goalProbability(goal: GoalEntry): { probability: number; estimate: boolean } | null {
+  if (goal.evaluation_scope !== 'priority_funded') return null;
+  return fanGoalProbability({
+    success_probability: goal.probability ?? null,
+    outside_simulation_horizon: goal.outside_simulation_horizon,
+  });
 }
 
 function bandPolygon(
@@ -622,10 +646,11 @@ export function computeYScale(
 export function makeYTickFormatter(
   maxValueRappen: number,
   stepRappen: number,
+  currency: string | null,
 ): (rappen: number) => string {
   const MIO_RAPPEN = 1_000_000 * 100;
   if (maxValueRappen < MIO_RAPPEN) {
-    return (rappen) => formatChfRappen(rappen);
+    return (rappen) => formatChfRappen(rappen, { currency });
   }
   const stepMio = stepRappen / MIO_RAPPEN;
   let decimals = 0;
@@ -636,8 +661,9 @@ export function makeYTickFormatter(
     decimals += 1;
   }
   return (rappen) => {
-    if (rappen === 0) return 'CHF 0';
-    return `CHF ${(rappen / MIO_RAPPEN).toFixed(decimals)} Mio.`;
+    const unit = currency ? `${currency} ` : '';
+    if (rappen === 0) return `${unit}0`;
+    return `${unit}${(rappen / MIO_RAPPEN).toFixed(decimals)} Mio.`;
   };
 }
 
@@ -645,6 +671,17 @@ export function makeYTickFormatter(
  * Liefert ~ n_max gleichmaessig verteilte Indizes in [0, length-1] (mit
  * Endpunkten). Anti-Cluster fuer X-Achsen-Ticks.
  */
+/**
+ * H-325 N4: die erste Marke ist der Stichtag (Spalte 0), alle anderen ein
+ * Jahresende -- beschriftet «heute» wie PDF und App
+ * (core/depletion_display.FAN_AXIS_TODAY_LABEL).
+ */
+export const FAN_AXIS_TODAY_LABEL = "heute";
+
+export function axisTickText(axisLabels: readonly (string | number)[], index: number): string {
+  return index === 0 && axisLabels.length > 1 ? FAN_AXIS_TODAY_LABEL : String(axisLabels[index]);
+}
+
 function _spacedIndices(length: number, n_max: number): number[] {
   if (length <= n_max) return Array.from({ length }, (_, i) => i);
   const step = (length - 1) / (n_max - 1);
