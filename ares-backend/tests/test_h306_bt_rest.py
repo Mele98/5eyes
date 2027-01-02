@@ -58,6 +58,10 @@ _SOURCE_NAME_ALLOWLIST = {
     ("STRESS_BOND_MODEL_NOTE", "SNB"): "Quelle der Modellreihe Obligationen (Stress-Hinweis)",
     ("STRESS_BOND_MODEL_REST_NOTE", "SNB"): "Quelle der Modellreihe Obligationen (Stress-Hinweis)",
     ("STRESS_BOND_MODEL_REST_NOTE", "SIX"): "Quelle der veroeffentlichten Jahresrendite (Stress-Hinweis)",
+    # A1208c-04: Klartext der Handelsplaetze liegt jetzt in core.customer_terms
+    # (vorher services.trading_calendar); SIX ist der Handelsplatz, dessen
+    # Kalender bestaetigt wird (Pflichtangabe, wie die Datenquellen oben).
+    ("TRADING_VENUE_LABELS", "SIX"): "Handelsplatz des bestaetigten Handelskalenders (Kalenderpflege)",
 }
 
 
