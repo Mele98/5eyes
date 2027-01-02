@@ -176,3 +176,35 @@ describe('GoalWizard — GOAL-RECURRING-EDITOR-CONTRACT-001 Strom-Vertrag', () =
     );
   });
 });
+
+describe('GoalWizard — PK-10 Wertbasis bei Ausgabenzielen (wie Classic)', () => {
+  it('neues laufendes Ausgabenziel: Wertbasis sichtbar, Standard real, Payload real', async () => {
+    createMock.mockResolvedValue(makeGoal());
+    render(<GoalWizard open mandateId="m1" onClose={() => {}} onSaved={() => {}} />);
+    fireEvent.change(screen.getByLabelText('Zieltyp'), { target: { value: 'Wiederkehrende_Ausgabe' } });
+    fireEvent.change(screen.getByLabelText('Bezeichnung'), { target: { value: 'Lebenshaltung' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter' }));
+    expect((screen.getByLabelText('Wertbasis') as HTMLSelectElement).value).toBe('real');
+    fireEvent.change(screen.getByLabelText(/^Betrag pro Zahlung/), { target: { value: '60000' } });
+    fireEvent.change(screen.getByLabelText(/^Startdatum/), { target: { value: '2027-03-01' } });
+    fireEvent.change(screen.getByLabelText(/^Enddatum/), { target: { value: '2051-12-31' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    await vi.waitFor(() => expect(createMock).toHaveBeenCalledTimes(1));
+    const [, payload] = createMock.mock.calls[0];
+    expect(payload.value_mode).toBe('real');
+    expect(payload.target_amount_rappen).toBe(6_000_000);
+  });
+
+  it('bestehendes nominales Ausgabenziel bleibt beim Speichern nominal', async () => {
+    render(
+      <GoalWizard open mandateId="m1" editing={makeGoal({ value_mode: 'nominal', goal_type: 'Wiederkehrende_Ausgabe', pension_pillar: null })} onClose={() => {}} onSaved={() => {}} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter' }));
+    expect((screen.getByLabelText('Wertbasis') as HTMLSelectElement).value).toBe('nominal');
+    fireEvent.click(screen.getByRole('button', { name: 'Weiter' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    await vi.waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+    expect(updateMock.mock.calls[0][2].value_mode).toBe('nominal');
+  });
+});

@@ -159,12 +159,14 @@ def test_summarize_includes_full_payload():
         constraint_violations_json='["risk_budget_exceeded"]',
         reasoning_json='["Solver converged after 3 starts"]',
     )
-    summary = summarize_optimizer_run(run)
+    summary = summarize_optimizer_run(run, lambda r: ["gegated"])
     assert summary["run_id"] == "run-001"
     assert summary["status_label"] == "konvergiert"
     assert summary["is_acceptable"] is True
     assert summary["constraint_violations"] == ["risk_budget_exceeded"]
-    assert summary["reasoning"] == ["Solver converged after 3 starts"]
+    assert summary["reasoning"] == ["gegated"]
+    # H-396 (A1210c-02): ohne Gate keine gespeicherte Begruendung (fail-closed).
+    assert summarize_optimizer_run(run)["reasoning"] == []
 
 
 def test_summarize_handles_null_json_fields():

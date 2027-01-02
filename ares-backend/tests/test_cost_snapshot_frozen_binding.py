@@ -215,7 +215,7 @@ def test_valid_v1_envelope_bound_to_its_run_stays_readable():
     assert frozen["snapshot_schema_version"] == 1
 
 
-@pytest.mark.parametrize("version", [0, 3, 999, "1", 1.0, True, None])
+@pytest.mark.parametrize("version", [0, 4, 999, "1", 1.0, True, None])  # H-314 W4-3: 3 ist unterstuetzt
 def test_any_non_supported_schema_version_is_unsupported(version):
     raw = json.loads(_envelope(payload=_payload(run_id="run-a"), run_id="run-a"))
     raw["schema_version"] = version
@@ -303,9 +303,10 @@ def _overwrite_snapshot(session_factory, run_id, raw):
 
 
 def test_finalization_writes_a_bound_v2_envelope(session_factory):
+    # H-314 W4-3: neue Nachweise als Schema 3 (Envelope-Hash wie v2, plus Kostenwirkung).
     _advisor_id, mandate_id, run_id = _certified_mandate(session_factory, suffix="bind-a")
     envelope = json.loads(_snapshot_raw(session_factory, run_id))
-    assert envelope["schema_version"] == 2
+    assert envelope["schema_version"] == 3
     assert envelope["recommendation_run_id"] == run_id
     assert envelope["mandate_id"] == mandate_id
     assert envelope["target_allocation_id"]

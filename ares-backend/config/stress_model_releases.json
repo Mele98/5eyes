@@ -1,0 +1,11 @@
+{
+ "schema_version": 2,
+ "ledger": "stress-model-release-proposal",
+ "note": "Nur Vorschlag, nie eine Freigabe (A1210-02). Die Freigabe der Modellreihe fuer den Kundenkanal ist ein Datensatz der Installation (Administration > Datenpipeline, Tabelle stress_model_release_decisions): Antrag und Freigabe durch zwei Benutzer (IDs, Rolle aus der DB), Pruefwert HMAC mit dem Installationsschluessel, strukturiert fixierte Punkte, die Ares mit genau diesen Werten nachrechnet. Diese Datei nennt die Modellfassung und den vorgeschlagenen Pruefzeitraum (unbenutzte Jahre ausserhalb der Kalibrierung); fehlen dort Modellfenster oder Indexwerte, ist keine Freigabe moeglich. Jede Aenderung braucht eine Review im Pull Request.",
+ "package": "stress-model-bonds-chf",
+ "model_version": "snb-rendoblid-d7.2026-12-30.2",
+ "model_sha256": "8b2a0f4912e65ddbdb643d5f920953bd92278e641e3f395549d85b6010c98ddf",
+ "validation_years": [
+  2025
+ ]
+}

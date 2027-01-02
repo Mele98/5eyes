@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from sqlalchemy.orm import Session
 
@@ -64,13 +64,19 @@ def _is_acceptable(status: Optional[str]) -> bool:
     return bool(status) and status in ACCEPTABLE_STATUSES
 
 
-def summarize_optimizer_run(run: Any) -> dict[str, Any]:
-    """Wandelt eine OptimizerRun-Row in das Methodology-Schema."""
+def summarize_optimizer_run(run: Any, reasoning_of: Optional[Callable[[Any], list]] = None
+                            ) -> dict[str, Any]:
+    """Wandelt eine OptimizerRun-Row in das Methodology-Schema.
+
+    H-396 (A1210c-02): die gespeicherte Solver-Begruendung kommt nur ueber das
+    EINE Gate (``reasoning_of`` = ``services.stress_model_release.
+    stored_solver_reasoning`` mit Kundenfreigabe, Modellfreigabe, Widerruf);
+    ohne Gate bzw. im Kundenkanal entfaellt sie (fail-closed)."""
     status = getattr(run, "status", None)
     mode = getattr(run, "optimizer_mode", None)
     method = getattr(run, "method", None)
     constraint_violations = _safe_json(getattr(run, "constraint_violations_json", None))
-    reasoning = _safe_json(getattr(run, "reasoning_json", None))
+    reasoning = reasoning_of(run) if reasoning_of is not None else []
 
     return {
         "run_id": getattr(run, "id", None),
@@ -95,7 +101,8 @@ _TA_NOT_PASSED = object()
 
 
 def audit_recommendation_methodology(
-    db: Session, mandate: Any, current_ta: Any = _TA_NOT_PASSED,
+    db: Session, mandate: Any, current_ta: Any = _TA_NOT_PASSED, *,
+    reasoning_of: Optional[Callable[[Any], list]] = None,
 ) -> dict[str, Any]:
     """Audit der Recommendation-Methodology pro Mandat.
 
@@ -179,7 +186,7 @@ def audit_recommendation_methodology(
     if not runs:
         return empty
 
-    latest = summarize_optimizer_run(runs[0])
+    latest = summarize_optimizer_run(runs[0], reasoning_of)
     active_runs = [r for r in runs if getattr(r, "role", None) == "active"]
 
     # STALE-OPTIMIZER-RUN-MISATTRIBUTION-001 (Kontrollrunde 2026-09-24):
@@ -204,7 +211,7 @@ def audit_recommendation_methodology(
         matching_run = next(
             (r for r in active_runs if getattr(r, "id", None) == current_run_id), None
         )
-        latest_active = summarize_optimizer_run(matching_run) if matching_run else None
+        latest_active = summarize_optimizer_run(matching_run, reasoning_of) if matching_run else None
     else:
         latest_active = None
 
