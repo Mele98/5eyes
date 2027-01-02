@@ -6,11 +6,9 @@
 // Allokation hergeleitet und dort verglichen -- im Cashflow-Schritt also keine
 // SOLL-/verbesserte Kurve, keine SOLL-Legende und keine SOLL-Kennzahl, auch
 // nicht mit gueltiger Strategie (H9 zeigte sie dann noch; vom Owner verworfen).
-// Die Strategie-Gueltigkeit (H9 N-892-01: Server bestaetigt die Soll-Allokation
-// beim Oeffnen der Seite und beim Zurueckkehren ins Fenster) bleibt fuer die
-// Projektionen der Asset Allokation erhalten. Ausgelagerter Monolith-Teil
-// (Bundle, Budget, Verbots-Guards); nutzt die globalen Helfer des Monolithen,
-// die erst beim Aufruf aufgeloest werden.
+// Strategie-Gueltigkeit (H9 N-892-01: Server bestaetigt die Soll-Allokation)
+// bleibt fuer die Asset Allokation. Ausgelagerter Monolith-Teil (Bundle,
+// Budget, Verbots-Guards); nutzt globale Helfer des Monolithen.
 var istServerCheck={mid:null,pending:false,invalidId:null,seq:0};
 function istProjectionActiveMandate(){
   return (typeof getActiveMandateId==='function')?String(getActiveMandateId()||''):'';
@@ -155,7 +153,7 @@ function renderCurrentWealthOnlyProjectionSummary(projection){
     note.style.color='var(--n6)';
     note.style.background='var(--bg)';
     note.style.borderColor='rgba(90,104,120,0.12)';
-    note.textContent=unavailableReason?unavailableReason:(horizonLabel?'Bis '+horizonLabel+' zeigt':'Sobald Vermögen oder Cashflows erfasst sind, zeigt')+' diese Seite die Ist-Situation des Gesamtvermögens'+(vd?' ab Stand '+vd.split('-').reverse().join('.')+(part?' (erstes Jahr anteilig: '+fm+' von 12 Monaten)':''):'')+' aus heutigem Mix und künftigen Netto-Cashflows, ohne Optimierung. Die Anlagestrategie wird erst in der Asset Allokation hergeleitet und dort mit dem heutigen Mix verglichen'+(part?'; dort rechnen beide Seiten auch das erste Jahr mit voller Jahresrendite, die Werte weichen darum von dieser Ansicht ab.':'.');
+    note.textContent=unavailableReason?unavailableReason:(horizonLabel?'Bis '+horizonLabel+' zeigt':'Sobald Vermögen oder Cashflows erfasst sind, zeigt')+' diese Seite die Ist-Situation des Gesamtvermögens'+(vd?' ab Stand '+vd.split('-').reverse().join('.')+(part?' (erstes Jahr anteilig: '+fm+' von 12 Monaten)':''):'')+' aus heutigem Mix und künftigen Netto-Cashflows, ohne Optimierung. Die Anlagestrategie wird erst in der Asset Allokation hergeleitet und dort mit dem heutigen Mix verglichen'+(part?'; dort rechnen beide Seiten auch das erste Jahr mit voller Jahresrendite, die Werte weichen darum von dieser Ansicht ab.':'.')+(safeProjection.coverageNote?' '+safeProjection.coverageNote:'');  // C-H378-01
   }
   // G7 N-894-11: toter Projektions-KPI-Zweig (Uebersichtskachel) entfernt.
 }

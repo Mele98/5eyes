@@ -8967,10 +8967,7 @@ function donutCenterValueHtml(total){
   return TOTAL_CCY+'<br>'+formatCompactCHFAmount(t);
 }
 function projectionContributionAt(contributionInput,index){
-  if(Array.isArray(contributionInput)){
-    if(index<contributionInput.length)return Number(contributionInput[index]||0);
-    return contributionInput.length?Number(contributionInput[contributionInput.length-1]||0):0;
-  }
+  if(Array.isArray(contributionInput))return Number(contributionInput[index]||0);
   return Number(contributionInput||0);
 }
 function scaleProjectionContribution(contributionInput,factor){
@@ -8982,6 +8979,7 @@ function scaleProjectionContribution(contributionInput,factor){
 function projectionValueRappen(principalRappen,annualContributionRappen,returnBps,years){
   var future=Number(principalRappen||0);
   var rate=(Number(returnBps||0)/10000);
+  if(Array.isArray(annualContributionRappen))years=Math.min(years,annualContributionRappen.length);  // C-H378-01: nie ueber die Reihe
   for(var i=0;i<years;i++)future=future*(1+rate)+projectionContributionAt(annualContributionRappen,i);
   return Math.round(future);
 }
@@ -9119,6 +9117,13 @@ function updateHorizonEffectiveLabel(){
   el.textContent = endY ? ('= bis ' + endY + ' (' + yrs + ' J.)' + (isAuto ? (na ? ' · Lebensende ' + na : ' · auto') : '')) : '';
   el.title = isAuto ? String(currentCashflowProjection.life_expectancy_note || '') : '';  // H300-03, #1135
 }
+// C-H378-01: Reihe einmal je Kunde/Jahre/Indexierung mit horizon_years nachladen, dann neu zeichnen.
+var cfCoverageAsked={};
+function requestCashflowProjectionYears(years){
+  var cid=currentClientId,n=Number(years),key=cid+'|'+n+'|'+cashflowIndexationOn,q=[activeMandateParam(currentMandateId),'horizon_years='+n,cashflowIndexationOn?'':'indexation=false'].filter(Boolean).join('&');
+  if(!cid||!Number.isInteger(n)||n<1||n>60||cfCoverageAsked[key])return;cfCoverageAsked[key]=1;
+  API.get('/clients/'+cid+'/cashflow-projection?'+q).then(function(p){if(cid===currentClientId&&p&&Array.isArray(p.years)&&p.years.length>=n){currentCashflowProjection=clientScopedProjection(p,cid);refreshBaselineChartFromClientData();if(typeof renderIstProjectionChart==='function')renderIstProjectionChart();}}).catch(function(){});
+}
 async function applyIstHorizonOverride(yearsRaw){
   // Speichern (leer = auto), Projektion neu laden, Charts neu zeichnen.
   var trimmed = (yearsRaw == null ? '' : String(yearsRaw).trim());
@@ -9226,14 +9231,10 @@ function _truncateProjectionChartsTo(years){
     ((ch.data.datasets)||[]).forEach(function(d){ if(d&&Array.isArray(d.data)&&d.data.length>keep){ d.data=d.data.slice(0,keep); changed=true; } });
     if(changed){ try{ ch.update(); }catch(_e){} }
   });
-  // AA-UX-NUMBERS-001: Kennzahlen-Endwerte (Tabelle) synchron mit der Grafik
-  // am neuen Horizont lesen -- sonst endet der Faecher z.B. 2036, die Tabelle
-  // zeigt aber den Wert am Simulationsende.
+  // AA-UX-NUMBERS-001: Tabellen-Endwerte synchron mit der Grafik am neuen Horizont.
   try{ if(typeof strategyState!=='undefined'&&strategyState&&strategyState.allocation)renderAaProjectionEndValues(strategyState.allocation); }catch(_e){}
 }
-// Expliziter Speichern/Anwenden-Knopf: wendet den aktuell gewaehlten Modus + Wert an
-// (mehrfach beliebig wiederholbar). Persistenz + Re-Render passieren in den
-// applyIstHorizon*-Funktionen; hier nur Dispatch + kurzes optisches Feedback.
+// Speichern/Anwenden-Knopf: Dispatch + Feedback (Persistenz in applyIstHorizon*).
 async function saveAaHorizon(){
   // Wert je Modus SYNCHRON berechnen (years = null bedeutet "auto" / kein Override).
   var modeEl=document.getElementById('aa-horizon-mode');
@@ -9300,7 +9301,7 @@ function projectionYearLabels(result,years,preferredLabels){
   if(Array.isArray(preferredLabels)&&preferredLabels.length===years+1)return preferredLabels.map(function(label){return String(label);});
   var sim=simulationPayload(result);
   if(sim&&Array.isArray(sim.year_labels)&&sim.year_labels.length===years+1)return sim.year_labels.map(function(label){return String(label);});
-  var startYear=(new Date()).getFullYear();
+  var cp=typeof activeClientCashflowProjection==='function'?activeClientCashflowProjection():null,startYear=Number(cp&&cp.start_year)||(new Date()).getFullYear();  // C-H378-01: Jahr der Reihe
   return Array.from({length:years+1},function(_,idx){return String(startYear+idx);});
 }
 // Referenz-Paritaet (2026-06-12): Alters-Achse + Ziel-Marker auf der IST-Kurve.

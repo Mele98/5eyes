@@ -61,6 +61,8 @@ from services import client_portal_access as portal_access
 from services.cashflow_timeline import _projection_cutoff, totals_for_year, valuation_year_months
 from services.data_classification import enforce_data_classification
 from services.planning_horizon import LifeExpectancyUnavailableError, life_expectancy_basis_for
+from services.ist_projection_horizon import allocation_horizon_years, ist_projection_horizon_years  # C-H378-01
+from core.customer_terms import ist_projection_coverage_note  # C-H378-01
 from services.quota import assert_within_quota
 from services.recommendation_release_gate import (
     KYC_REVIEW_DUE_EXCEEDS_POLICY,
@@ -1684,66 +1686,6 @@ def _projection_life_expectancy(
     return (basis or {}).get("year"), None, None, basis
 
 
-def _derive_cashflow_projection_horizon(
-    client: Client, db: Session, *, cashflows: list | None = None,
-    default_years: int = 40, cap: int = 60, life_year: int | None = None,
-) -> int:
-    """Cashflow-/Vermoegensverzehr-Projektions-Horizont aus den Stammdaten.
-
-    Anders als der ANLAGEhorizont (endet typischerweise an der Pensionierung)
-    soll die IST-Cashflow-Projektion bis zum LEBENSENDE laufen, damit die
-    Nach-Pensionierungs-Phase (AHV-Einkommen < Ausgaben -> Vermoegensverzehr)
-    ueberhaupt sichtbar wird. Vorher: hartes Default 40, unabhaengig von der Person.
-
-    Genommen wird das spaeteste plausible Jahr aus:
-      - dem letzten erfassten Cashflow-Ende (valid_until/valid_from) — die
-        Projektion MUSS alle vom Berater erfassten Cashflows abdecken (z.B.
-        AHV/Verzehr bis 2060), sonst wird der Verzehr abgeschnitten;
-      - ``client.investment_horizon_end`` (explizites Stammdatum);
-      - manuell gesetztem ``Mandate.life_expectancy_year``;
-      - sonst ``life_year`` aus _projection_life_expectancy (H-299: BFS-
-        Sterbetafel bedingt auf das heutige Alter, Paar = Median des letzten
-        Ueberlebenden; vorher flach Geburtsjahr +83/+85).
-    Fallback ``default_years``.
-    """
-    from datetime import date as _date
-
-    today_year = _date.today().year
-
-    def _year(value) -> int | None:
-        s = str(value or "").strip()
-        if len(s) < 4:
-            return None
-        try:
-            return int(s[:4])
-        except ValueError:
-            return None
-
-    end_years: list[int] = []
-
-    # Letztes erfasstes Cashflow-Jahr (valid_until bevorzugt, sonst valid_from) —
-    # die Projektion muss alle Cashflows vollstaendig abbilden.
-    for cf in (cashflows or []):
-        cf_year = _year(getattr(cf, "valid_until", None)) or _year(getattr(cf, "valid_from", None))
-        if cf_year:
-            end_years.append(cf_year)
-
-    horizon_end = _year(getattr(client, "investment_horizon_end", None))
-    if horizon_end:
-        end_years.append(horizon_end)
-
-    if life_year:
-        end_years.append(life_year)
-
-    plausible = [y for y in end_years if y > today_year]
-    if plausible:
-        # +1: das Lebensende-Jahr selbst soll in der Projektion enthalten sein
-        # (range startet beim laufenden Jahr), damit der Verzehr bis dahin zu sehen ist.
-        return max(1, min(cap, max(plausible) - today_year + 1))
-    return default_years
-
-
-
 def _unique_retirement_year(db: Session, client_id: str, mandate_id: Optional[str]) -> Optional[int]:
     """KN-B Nachtrag 1: Pensionierungsjahr fuer die indirekte Amortisation --
     vom angefragten Mandat bzw. eindeutig ueber die aktiven Mandate des Kunden;
@@ -1778,16 +1720,23 @@ def cashflow_projection(
     # hartes Default 40), damit der Vermoegensverzehr nach der Pensionierung
     # vollstaendig sichtbar ist (alle Cashflows abgedeckt).
     life_year, life_reason, life_note, life_basis = _projection_life_expectancy(client, db, mandate_id)
-    effective_horizon = (
-        int(horizon_years)
-        if horizon_years is not None
-        else _derive_cashflow_projection_horizon(client, db, cashflows=cashflows, life_year=life_year)
-    )
+    start_year = _date.today().year
+    # C-H378-01: EINE Regel (services.ist_projection_horizon) -- deckt mindestens
+    # den Prognosehorizont der Allokation fuer dasselbe Mandat ab.
+    effective_horizon = int(horizon_years) if horizon_years is not None else None
+    if effective_horizon is None:
+        try:
+            allocation_years = allocation_horizon_years(db, _projection_mandate(client, db, mandate_id))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        effective_horizon = ist_projection_horizon_years(
+            client=client, cashflows=cashflows, life_year=life_year,
+            allocation_years=allocation_years, start_year=start_year,
+        )
     # 2026-06-14: abgeleitete Vermögens-Cashflows in die Projektion einbeziehen
     # (nach Horizont-Ableitung, damit der Horizont weiterhin aus den erfassten
     # Cashflows + Stammdaten bestimmt wird — die abgeleiteten sind wiederkehrend).
     cashflows = list(cashflows) + _derived_cashflows_for_client(client_id, db)
-    start_year = _date.today().year
     horizon = int(effective_horizon or 40)
     # CF-1/CF-2 (2026-07-16): Cashflow-Ansicht mit der Strategie-Engine angleichen.
     # Vorher rief dieser Endpoint totals_for_year(cashflows, yr) OHNE Inflation/FX/
@@ -2007,6 +1956,7 @@ def cashflow_projection(
         life_expectancy_basis=life_basis,
         valuation_date=projection_cutoff.isoformat() if projection_cutoff else None,
         first_year_months=first_year_months,
+        coverage_note=ist_projection_coverage_note(start_year + horizon - 1),  # C-H378-01
     )
 
 
