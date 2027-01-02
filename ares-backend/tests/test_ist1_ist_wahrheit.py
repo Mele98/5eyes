@@ -153,6 +153,37 @@ def test_ist_source_lives_in_pure_core_leaves_with_the_depot_check_bucket_order(
     assert dc.advisory_band_row is band_rule.advisory_band_row
 
 
+def test_section8_pdf_soll_is_apportioned_like_reporting_and_app():
+    """Sektion 8 (PDF) zeigt das Ziel gemeinsam apportioniert wie Reporting
+    (``bucketShownBpsMap``) und App: Persona B Alternative 555 bp = «5.5 %»
+    (einzeln gerundet waere es 5.6 %), Abweichung 4.3 - 5.5 = -1.2 Pp."""
+    from reportlab.graphics.shapes import String
+    from services.pdf.components.advisory_bar_chart import make_bar_chart_ist_soll
+    items = [{"label": label, "ist_bps": ist, "soll_bps": soll, "drift_bps": ist - soll}
+             for label, ist, soll in (("Liquidität", 1810, 958), ("Obligationen", 2586, 1479), ("Aktien", 4741, 6269),
+                                      ("Immobilien", 431, 739), ("Alternative Anlagen", 431, 555))]
+
+    def shown(apportion):
+        table = make_bar_chart_ist_soll(items, inner_width_pt=400, apportion_soll=apportion)
+        out = {}
+        for label_cell, bars, drift in table._cellvalues:
+            texts = [c.text for c in bars.contents if isinstance(c, String)]
+            out[label_cell.text] = (next(t for t in texts if t.startswith("SOLL")), drift.text)
+        return out
+    got = shown(True)
+    assert got["Alternative Anlagen"][0] == "SOLL 5.5 %" and "-1.2" in got["Alternative Anlagen"][1]
+    assert [got[k][0] for k in ("Liquidität", "Obligationen", "Aktien", "Immobilien")] == [
+        "SOLL 9.6 %", "SOLL 14.8 %", "SOLL 62.7 %", "SOLL 7.4 %"]  # Summe 100.0 %
+    assert shown(False)["Alternative Anlagen"][0] == "SOLL 5.6 %"  # Sektion 9/10 unveraendert
+    # Sektion 8 des Beratungsberichts nutzt genau diese Anzeige.
+    from reportlab.platypus import Table
+    from services.pdf.documents import advisory_report as doc
+    flow = doc._build_asset_allocation_flowables({"items": items}, doc.make_advisory_styles())
+    chart = next(f for f in flow if isinstance(f, Table) and len(f._cellvalues) == len(items))
+    alt = [c for c in chart._cellvalues[-1][1].contents if isinstance(c, String) and c.text.startswith("SOLL")]
+    assert alt[0].text == "SOLL 5.5 %"
+
+
 def test_advisory_basis_not_applied_without_reserve_and_fixed_band():
     from services.depot_check import advisory_basis_comparison
     ta = _basis_ta(external_reserve_at_generation_rappen=0, band_liquidity_min_bps=0, band_liquidity_max_bps=2000)

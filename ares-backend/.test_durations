@@ -14964,6 +14964,7 @@
     "tests/test_ist1_ist_wahrheit.py::test_ist_source_lives_in_pure_core_leaves_with_the_depot_check_bucket_order": 0.5,
     "tests/test_ist1_ist_wahrheit.py::test_persona_before_recommendation_ist_from_recorded_split_on_advisory_basis[A-53000000-4670]": 12.0,
     "tests/test_ist1_ist_wahrheit.py::test_persona_before_recommendation_ist_from_recorded_split_on_advisory_basis[B-52200000-4741]": 12.0,
+    "tests/test_ist1_ist_wahrheit.py::test_section8_pdf_soll_is_apportioned_like_reporting_and_app": 0.5,
     "tests/test_ist1_ist_wahrheit.py::test_split_rule_depot_needs_recorded_split_type_decides_otherwise": 0.01,
     "tests/test_ist1_ist_wahrheit.py::test_strategy_pdf_ist_reads_the_same_source[A]": 10.0,
     "tests/test_ist1_ist_wahrheit.py::test_strategy_pdf_ist_reads_the_same_source[B]": 10.0,
