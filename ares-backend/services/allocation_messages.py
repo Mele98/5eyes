@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from core.presentation_rounding import format_probability  # H-399 D1: DIE Anzeige einer Wahrscheinlichkeit
+
 
 # --------------------------------------------------------------------------
 # Code-Konstanten (stabil über Backend/Frontend/PDF)
@@ -107,12 +109,12 @@ MESSAGE_TEMPLATES: dict[str, dict[str, Any]] = {
         "severity": SEVERITY_WARNING,
         "title": "Ziel knapp erreichbar",
         "body_advisor": (
-            "«{goal_label}» hat eine Eintrittswahrscheinlichkeit von ca. {prob}% — "
-            "über der 50%-Schwelle, aber unter dem komfortablen Niveau von 80%. "
+            "«{goal_label}» hat eine Eintrittswahrscheinlichkeit von ca. {prob} — "
+            "über der 50-%-Schwelle, aber unter dem komfortablen Niveau von 80 %. "
             "Hebel: Sparrate, Horizont, Zielbetrag, Hardness-Priorisierung."
         ),
         "body_client": (
-            "Ihr Ziel «{goal_label}» ist erreichbar, aber mit ca. {prob}% knapper. "
+            "Ihr Ziel «{goal_label}» ist erreichbar, aber mit ca. {prob} knapper. "
             "Eine höhere Sparrate, ein längerer Horizont oder eine kleinere Zielsumme "
             "würden die Sicherheit erhöhen."
         ),
@@ -123,7 +125,7 @@ MESSAGE_TEMPLATES: dict[str, dict[str, Any]] = {
         "title": "Risikoprofil limitiert das Ziel",
         "body_advisor": (
             "Das gewünschte Ziel «{goal_label}» ist mit dem aktuellen Risikoprofil "
-            "«{profile_label}» nicht plausibel erreichbar (P ≈ {prob}%). Eine höhere "
+            "«{profile_label}» nicht plausibel erreichbar (P ≈ {prob}). Eine höhere "
             "Zielrendite würde ein höheres Risikobudget erfordern. Optionen: Ziel "
             "anpassen, Horizont verlängern, Sparrate erhöhen — oder im Rahmen einer "
             "neuen FINMA-Eignungsprüfung die Risikofähigkeit neu erheben."
@@ -571,7 +573,7 @@ def classify_messages(
                 CONFLICT_PROFILE_LIMITS,
                 goal_label=_goal_label(row),
                 profile_label=_profile_label(assessment),
-                prob=_prob_pct(row),
+                prob=_prob_text(row),
                 goal_id=row.get("goal_id"),
             ))
         else:
@@ -585,7 +587,7 @@ def classify_messages(
         messages.append(format_message(
             OK_TIGHT,
             goal_label=_goal_label(row),
-            prob=_prob_pct(row),
+            prob=_prob_text(row),
             goal_id=row.get("goal_id"),
         ))
     else:
@@ -687,11 +689,11 @@ def _goal_label(row: dict[str, Any]) -> str:
     return str(row.get("label") or row.get("goal_label") or row.get("goal_id") or "Ziel")
 
 
-def _prob_pct(row: dict[str, Any]) -> int:
-    try:
-        return int(round(float(row.get("probability") or 0.0) * 100))
-    except (TypeError, ValueError):
-        return 0
+def _prob_text(row: dict[str, Any]) -> str:
+    """H-399 D1: DIE Anzeige (``format_probability``, HALF_UP direkt aus p,
+    geklemmt) -- dieselbe Zahl wie Zielliste, Tabelle und PDF, keine zweite
+    Rundung. Ohne Wert «—»."""
+    return format_probability(row.get("probability"))
 
 
 def _sort_by_probability(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
