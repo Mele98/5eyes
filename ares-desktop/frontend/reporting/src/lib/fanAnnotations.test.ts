@@ -13,7 +13,7 @@ import {
   fanGoalProbability,
   fanRangeSentence,
   fanSpreadLabelYs,
-  type FanCanonicalGoalProbability,
+  type FanGoalRow,
   type FanEndKey,
 } from './fanAnnotations';
 
@@ -37,14 +37,14 @@ describe('fanAnnotations — gemeinsamer Vertrag App/Report', () => {
   it.each((contract as C).above_scale_cases as Array<[number | null, string]>)(
     'Ziel ueber Skala %s -> %s',
     (chf, expected) => {
-      expect(fanAboveScaleText(chf)).toBe(expected);
+      expect(fanAboveScaleText(chf, 'CHF')).toBe(expected);
     },
   );
 
   it.each(
     (contract as C).range_sentence_cases as Array<[string | number, number | null, number | null, string]>,
   )('Satz %s / %s / %s', (year, p10, p90, expected) => {
-    expect(fanRangeSentence(year, p10, p90)).toBe(expected);
+    expect(fanRangeSentence(year, p10, p90, 'CHF')).toBe(expected);
   });
 
   it.each(
@@ -54,9 +54,9 @@ describe('fanAnnotations — gemeinsamer Vertrag App/Report', () => {
   });
 
   it('keine Garantie-/Zusicherungsformulierung im Klartext-Satz', () => {
-    const s = fanRangeSentence('2050', 1_600_000, 3_400_000);
+    const s = fanRangeSentence('2050', 1_600_000, 3_400_000, 'CHF');
     expect(s).not.toMatch(/garant|sicher|gewiss|wird .* erreich/i);
-    expect(s).toMatch(/^In 8 von 10 Verläufen/);
+    expect(s).toMatch(/^2050 liegen der 10-%- und der 90-%-Wert Ihres Vermögens bei /);
   });
 });
 
@@ -68,10 +68,11 @@ describe('fanAnnotations — kanonische Quelle der Ziel-Pille (CIO-Entscheid)', 
   });
 
   it.each(
-    (contract as C).goal_probability_cases as Array<
-      [FanCanonicalGoalProbability | null, number | null, { pct: number; estimate: boolean } | null]
+    (contract as C).goal_probability_cases as unknown as Array<
+      [FanGoalRow | null, { probability: number; estimate: boolean } | null]
     >,
-  )('Quelle %j / Simulation %s', (canonical, sim, expected) => {
-    expect(fanGoalProbability(canonical, sim)).toEqual(expected);
+  )('Zielzeile %j', (row, expected) => {
+    // mcq4 (N6): dieselbe Quelle und Stern-Regel wie die Zielliste der App.
+    expect(fanGoalProbability(row)).toEqual(expected);
   });
 });

@@ -18,6 +18,9 @@ import tempfile
 from pathlib import Path
 
 import pytest
+from tests.monolith_source import read_monolith_bundle  # H3/I-04: inkl. ausgelagerter Teile
+
+REPO_FRONTEND = Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend"
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 HTML_PATH = REPO_ROOT / "ares-desktop" / "frontend" / "ares.html"
@@ -69,6 +72,7 @@ function om(id){calls.om.push(id);}
 function cm(id){calls.cm.push(id);}
 function escapeHtml(s){return String(s);}
 function fmtProbPct(v){return (Math.round(v*10)/10)+'%';}
+function fmtProb(p){return Math.round(p*100)+' %';}
 function getActiveMandateId(){return 'm-1';}
 function isDemoMandateId(){return false;}
 function goalById(id){return {id:id,label:'Familienvermoegen 2035'};}
@@ -83,8 +87,11 @@ var API={post:async function(url,body){calls.posts.push({url:url,body:body});if(
 def _run(script: str, mode: str = "ok") -> dict:
     if shutil.which("node") is None:
         pytest.skip("node binary not available to execute extracted JS")
-    src = HTML_PATH.read_text(encoding="utf-8")
+    src = read_monolith_bundle()
     code = "var MODE=" + json.dumps(mode) + ";" + HARNESS
+    # P2-10: Fehlertexte laufen ueber user-messages.js (eigenstaendiges Modul).
+    code += ("(function(window){" + (REPO_FRONTEND / "user-messages.js").read_text(encoding="utf-8")
+             + "\n})(globalThis);\n")
     code += "\n".join(_var(src, name) for name in VARS) + "\n"
     code += "\n".join(_function(src, sig) for sig in FUNCTIONS) + "\n"
     code += "(async function(){\n" + script + "\nconsole.log(JSON.stringify({calls:calls,DOM:DOM}));})();"
@@ -115,7 +122,10 @@ def test_modal_opens_without_prompt_and_shows_goal_and_evidence():
     assert calls["prompt"] == 0
     assert calls["om"] == ["m-goalrev"]
     assert dom["grv-goal"]["textContent"] == "Familienvermoegen 2035"
-    assert "15.1%" in dom["grv-evidence"]["textContent"]
+    # mcq4 (N1/N5): DIE Wahrscheinlichkeitsanzeige (ganze Prozent, HALF_UP aus p):
+    # 0.151 -> 15 %, tau 0.8 -> 80 % -- wie Zielliste und Bericht.
+    assert "15 %" in dom["grv-evidence"]["textContent"]
+    assert "gefordert 80 %" in dom["grv-evidence"]["textContent"]
     assert "saa_resampled_v11" in dom["grv-evidence"]["textContent"]
     assert dom["grv-submit"]["disabled"] is True  # leere Begruendung sperrt
 
@@ -158,9 +168,10 @@ def test_valid_reason_posts_exact_body_and_marks_strategy_dirty():
 
 @pytest.mark.parametrize("mode,expected", [
     ("fail", "Das Ziel ist bereits als nachrangiges Wunschziel eingestuft. [already_active]"),
-    ("obj", "Begruendung zu kurz [reason_too_short]"),
+    # P2-10 (H-284): strukturierte Fehler ohne Reason-Code im Nutzertext.
+    ("obj", "Begruendung zu kurz"),
 ])
-def test_api_errors_appear_as_message_with_reason_code(mode, expected):
+def test_api_errors_appear_as_message_without_reason_code_suffix(mode, expected):
     result = _run(
         "goalRevisionCellHtml(" + EVIDENCE + ");openGoalRevisionDialog('g-far');"
         "el('grv-reason').value=" + json.dumps(GOOD_REASON) + ";updGoalRevisionBtn(true);"
@@ -175,7 +186,7 @@ def test_api_errors_appear_as_message_with_reason_code(mode, expected):
 
 
 def test_modal_markup_and_no_native_dialogs_in_goal_revision_code():
-    src = HTML_PATH.read_text(encoding="utf-8")
+    src = read_monolith_bundle()
     assert 'id="m-goalrev"' in src and 'id="grv-reason"' in src and 'id="grv-submit"' in src
     code = "\n".join(_function(src, sig) for sig in FUNCTIONS)
     for native in ("prompt(", "confirm(", "alert("):

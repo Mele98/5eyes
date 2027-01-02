@@ -39,6 +39,11 @@ MIGRATION_DOWN_REVISION = "a7c4e9b2d1f3"
 # mit 64-Bit-Kappung in der Engine). Basispunkte, Jahre, Flags und Zaehler
 # sind bewusst NICHT erfasst -- sie bleiben klein.
 _WIDE_COLUMN_NAME = re.compile(r"_(rappen|milli)$")
+# Spalten, die eine spaetere Revision direkt als BIGINT anlegt (keine
+# Verbreiterung noetig); der Test unten prueft den Typ in dieser Revision.
+_CREATED_WIDE: dict[tuple[str, str], str] = {
+    ("asset_class_price_history", "raw_close_rappen"): "c4d8e2a6f9b1",  # H-328 Rohkurs
+}
 
 
 def _alembic_config(database_url: str, *, output_buffer=None) -> AlembicConfig:
@@ -107,7 +112,7 @@ def test_migration_widens_exactly_known_orm_columns():
     assert widened, "Migration nennt keine Spalten"
     unknown = sorted(widened - orm_columns)
     assert not unknown, f"Migration nennt unbekannte Spalten: {unknown}"
-    missing = sorted(orm_columns - widened)
+    missing = sorted(orm_columns - widened - set(_CREATED_WIDE))
     assert not missing, (
         f"ORM-Spalten ohne Verbreiterung auf Postgres: {missing}. Fuer neue "
         "Spalten reicht es, sie direkt als BigInteger anzulegen -- dann diese "
@@ -177,13 +182,18 @@ def test_cashflow_amount_beyond_64_bit_is_rejected(field):
         CashflowCreate(**_cashflow(**{field: _TOO_LARGE}))
     with pytest.raises(ValidationError):
         CashflowUpdate(**{field: _TOO_LARGE})
-    CashflowCreate(**_cashflow(**{field: _LARGEST}))
+    # H285-15: fachliche Obergrenze (CHF 100 Mia.) liegt weit unter 2^63-1.
+    from services.wealth_position_semantics import MAX_INPUT_AMOUNT_RAPPEN  # noqa: PLC0415
+
+    with pytest.raises(ValidationError):
+        CashflowCreate(**_cashflow(**{field: _LARGEST}))
+    CashflowCreate(**_cashflow(**{field: MAX_INPUT_AMOUNT_RAPPEN}))
 
 
 def test_wealth_inflow_amount_beyond_64_bit_is_rejected():
     from schemas.wealth import WealthInflowCreate, WealthInflowUpdate  # noqa: PLC0415
 
-    base = {"label": "Erbe", "source_type": "Erbschaft", "expected_year": 2030}
+    base = {"label": "Erbe", "source_type": "Erbschaft", "currency": "CHF", "expected_year": 2030}
     with pytest.raises(ValidationError):
         WealthInflowCreate(**base, amount_rappen=_TOO_LARGE)
     with pytest.raises(ValidationError):
@@ -208,3 +218,13 @@ def test_recommendation_position_amount_beyond_64_bit_is_rejected():
     with pytest.raises(ValidationError):
         RecommendationPositionCreate(**base, target_amount_rappen=_TOO_LARGE)
     RecommendationPositionCreate(**base, target_amount_rappen=_LARGEST)
+
+
+def test_later_revisions_create_their_wide_columns_as_bigint():
+    """Gegenstueck zu ``_CREATED_WIDE``: die nennende Revision legt die Spalte
+    direkt als BigInteger an (sonst waere sie auf Postgres 32 Bit)."""
+    script = ScriptDirectory.from_config(_alembic_config("sqlite://"))
+    for (table, column), revision in _CREATED_WIDE.items():
+        source = Path(script.get_revision(revision).path).read_text(encoding="utf-8")
+        assert f'sa.Column("{column}", sa.BigInteger()' in source, (table, column, revision)
+        assert table in source

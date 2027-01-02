@@ -38,6 +38,17 @@ gemeinsame Pfad und kostet keinen Replay. Ohne Steuer beginnt der Replay erst
 im ersten Jahr, in dem der Scope vom gemeinsamen Lauf abweicht (davor sind
 beide Rekursionen Operation fuer Operation identisch).
 
+**Vermoegensziele und Reservekonto (A-11, H-284).** Der Solver investiert
+``A - E``; die externe Reserve ``E`` liegt als Bargeld auf dem Reservekonto
+und bleibt bis zur Freigabe Geld des Kunden (``RESERVE_ACCOUNTING_BASIS`` =
+wirtschaftlicher Gesamtwert). Ein Vermoegensziel (``wealth_at_t``) fragt nach
+dem Vermoegen des Kunden im Zieljahr und wird deshalb auf Scope-Pfad PLUS
+Reservekonto des Scopes bewertet -- dieselbe Groesse wie im Bericht
+(``portfolio_engine_mc_simulation``: ``scope_reserve_balance``). Reservekonto
+des Scopes = Kontostand minus die noch ausstehenden Tranchen der Ziele
+AUSSERHALB des Scopes (sie stehen ihm nie zu, A-7/A-10). Ausgabenziele lesen
+weiterhin den Scope-Pfad ohne Reservekonto (quellengebundener Ledger).
+
 Ohne Replay-Kontext gibt es fuer abweichende Scopes KEINE Zahl: die
 Bewertung bricht fail-closed ab (``PriorityScopeUnavailableError``) statt aus
 einem aggregierten Pfad etwas zu erfinden.
@@ -51,15 +62,24 @@ Ergebnis ist derselbe direkte Replay wie mit explizitem Kontext.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Iterable, Mapping, Sequence
 
 import numpy as np
+
+from core.priority_cover import rank_group_charges
 
 from .goal_liabilities import GoalLiability
 from .retained_simulation_context import retained as _retained_context
 from .scenario_engine import simulate_wealth_paths
 
-PRIORITY_SCOPE_POLICY_VERSION = "direct_crn_replay_per_rank_v1"
+# v2 (A-11, Codex-Entscheid H-287): ``for_goal`` liefert einem Vermoegensziel
+# den Scope-Pfad plus das Reservekonto des eigenen Scopes; Ausgabenziele lesen
+# weiter nur freigegebene Tranchen. v1 mass Vermoegensziele auf ``A - E``.
+# Die Kennung steht im Zielfunktionsvertrag (``goal_scope_replay_policy``) und
+# in der Attribution; Nachweise mit v1 bleiben aus ihren gespeicherten Feldern
+# pruefbar (``verify_objective_contract_evidence``).
+PRIORITY_SCOPE_POLICY_VERSION = "direct_crn_replay_per_rank_v2"
 
 
 # Vorbereitete Scope-Eingaben je Plan-Signatur (Inhalt der Cashflows, des
@@ -72,6 +92,81 @@ _PREPARED_BY_IDENTITY: dict = {}
 # Scope-Schluessel und Batch-Pruefung je Liability-Liste (Identitaet, die
 # Liste wird im Eintrag gehalten) und (Freigaben, gemeinsamer Pfad).
 _BATCH_KEYS: dict = {}
+# zielwk2 (Phase B, Laufzeit): S-02-Strukturgroessen je Liability-Batch und Rang
+# (Faelligkeiten, Vertreter der hoeheren Raenge) -- im Solver entsteht je
+# Auswertung ein neues Objekt fuer denselben Batch. Schluessel: Identitaet der
+# Liste plus die Identitaeten ihrer (unveraenderlichen) Ziele.
+_RANK_STRUCT: dict = {}
+# zielperf (Laufzeit): Reservekonto je Scope (A-11), reine Funktion der
+# unveraenderlichen Plan-Serien des Replay-Kontexts (Identitaet + Inhaltsschluessel).
+_RESERVE_BALANCE: dict = {}
+_TILED: dict = {}
+
+
+def _rows_of(balance: np.ndarray, shape: tuple):
+    """``balance`` (Spalten) als volle Zeilenmatrix fuer ``paths + balance``
+    (dieselbe elementweise Addition ohne Broadcast ueber kurze Zeilen,
+    Laufzeit); nur fuer gecachte, schreibgeschuetzte Kontostaende."""
+    if balance.ndim != 1 or len(shape) != 2 or balance.flags.writeable or balance.shape[0] != shape[1]:
+        return balance
+    key = (id(balance), int(shape[0]))
+    hit = _TILED.get(key)
+    if hit is None or hit[0] is not balance:
+        if len(_TILED) >= 64:
+            _TILED.pop(next(iter(_TILED)))
+        tiled = np.tile(balance, (int(shape[0]), 1))
+        tiled.setflags(write=False)
+        hit = _TILED[key] = (balance, tiled)
+    return hit[1]
+
+
+def _batch_memo(liabilities) -> dict:
+    """Merkliste der Strukturgroessen eines Liability-Batches."""
+    ident = tuple(id(goal) for goal in liabilities)
+    entry = _RANK_STRUCT.get(id(liabilities))
+    if entry is None or entry[0] is not liabilities or entry[1] != ident:
+        if len(_RANK_STRUCT) >= 64:
+            _RANK_STRUCT.pop(next(iter(_RANK_STRUCT)))
+        entry = (liabilities, ident, {})
+        _RANK_STRUCT[id(liabilities)] = entry
+    return entry[2]
+
+
+def _rank_struct(liabilities, rank: int, memo: dict | None = None) -> dict:
+    """Strukturgroessen des Rangs ``rank`` im Batch (einmal je Batch gerechnet)."""
+    memo = _batch_memo(liabilities) if memo is None else memo
+    hit = memo.get(("rank", rank))
+    if hit is None:
+        expense = [o for o in liabilities if o.target_kind in _EXPENSE_KINDS]
+        representatives = []
+        for other_rank in sorted({_rank(o) for o in expense if _rank(o) < rank}):
+            representatives.append(min((o for o in expense if _rank(o) == other_rank), key=lambda o: str(o.goal_id)))
+        hit = {
+            "due": rank_due_by_column(rank, liabilities),
+            "higher_representatives": tuple(representatives),
+            "top_alone": not any(_rank(o) < rank for o in liabilities)
+            and sum(1 for o in expense if _rank(o) == rank) == 1,
+        }
+        memo[("rank", rank)] = hit
+    return hit
+
+
+def _due_columns(liabilities, rank: int, charges: dict, memo: dict | None = None):
+    """Faelligkeitsspalten der Ranggruppe (Reihenfolge von ``charges``): ein
+    ``slice``, wenn sie lueckenlos aufsteigen, sonst ein Index-Array; je Batch,
+    Rang und Spaltenfolge einmal (Laufzeit)."""
+    memo = _batch_memo(liabilities) if memo is None else memo
+    key = ("due_columns", rank, tuple(charges))
+    hit = memo.get(key)
+    if hit is None:
+        cols = [int(c) for c in charges]
+        if cols == list(range(cols[0], cols[0] + len(cols))):
+            hit = slice(cols[0], cols[0] + len(cols))
+        else:
+            hit = np.asarray(cols, dtype=np.intp)
+            hit.setflags(write=False)
+        memo[key] = hit
+    return hit
 
 
 class PriorityScopeUnavailableError(ValueError):
@@ -108,6 +203,281 @@ def _last_read_column(goal: GoalLiability, n_cols: int) -> int:
     if kind in ("return_rate", "maximize"):
         return max(1, min(int(goal.target_year_index or last), last))
     return last
+
+
+_EXPENSE_KINDS = ("cashflow_in_year", "outflow_stream")
+
+
+def _rank(goal: GoalLiability) -> int:
+    return int(getattr(goal, "rank", 1) or 1)
+
+
+def rank_due_by_column(rank: int, liabilities: Sequence[GoalLiability]) -> tuple[dict, dict]:
+    """(Faelligkeit der Ranggruppe, Faelligkeit aller hoeheren Raenge) je
+    Vermoegensspalte (Jahr ``i`` -> Spalte ``i + 1``). Neue Dicts je Aufruf."""
+    key = tuple(
+        (_rank(other), tuple(other.liability_path_rappen or ()))
+        for other in liabilities
+        if other.target_kind in _EXPENSE_KINDS and _rank(other) <= rank
+    )
+    group, higher = _rank_due_by_column_cached(int(rank), key)
+    return dict(group), dict(higher)
+
+
+@lru_cache(maxsize=256)
+def _rank_due_by_column_cached(rank: int, key: tuple) -> tuple[dict, dict]:
+    # Laufzeit: je Optimierer-Auswertung derselbe Inhalt (Schluessel = Inhalt).
+    group: dict[int, float] = {}
+    higher: dict[int, float] = {}
+    for other_rank, path in key:
+        target = group if other_rank == rank else higher
+        for index, amount in enumerate(path):
+            if float(amount or 0) > 0.0:
+                target[index + 1] = target.get(index + 1, 0.0) + float(amount)
+    return group, higher
+
+
+_MISSING = object()
+_JOINT_REF = object()  # subset(): Bewertungspfad = gemeinsamer Pfad der Auswahl
+
+
+def _pick(values, index):
+    """``values[index]`` (Pfadauswahl entlang Achse 0); fuer Ganzzahl-Indizes
+    per ``take`` (dieselben Elemente, Laufzeit)."""
+    if isinstance(values, np.ndarray) and values.ndim >= 1 and isinstance(index, np.ndarray) and (
+        index.dtype.kind in "iu" and index.ndim == 1
+    ):
+        return values.take(index, axis=0)
+    return values[index]
+
+
+class _IndexedCache(dict):
+    """Cache einer Pfadauswahl: ``source[key][index]`` erst beim ersten Zugriff
+    (zielwk2 Phase B: ``subset`` ohne Vorab-Materialisierung)."""
+
+    __slots__ = ("_source", "_index")
+
+    def __init__(self, source: dict, index):
+        dict.__init__(self)
+        self._source = source
+        self._index = index
+
+    def get(self, key, default=None):
+        if dict.__contains__(self, key):
+            return dict.__getitem__(self, key)
+        if key in self._source:
+            value = _pick(self._source[key], self._index)
+            dict.__setitem__(self, key, value)
+            return value
+        return default
+
+    def __getitem__(self, key):
+        value = self.get(key, _MISSING)
+        if value is _MISSING:
+            raise KeyError(key)
+        return value
+
+    def __contains__(self, key) -> bool:
+        return dict.__contains__(self, key) or key in self._source
+
+    def __len__(self) -> int:
+        return len(set(self._source) | set(dict.keys(self)))
+
+
+class _ColumnWindow:
+    """Spalten ``offset ..`` einer Spaltenmatrix, indiziert mit der
+    Spaltennummer (``window[c] = rows[c - offset]``) -- fuer
+    ``rank_group_charges``, das nur einzelne Spalten liest (Laufzeit)."""
+
+    __slots__ = ("_rows", "_offset")
+
+    def __init__(self, rows: np.ndarray, offset: int):
+        self._rows = rows
+        self._offset = int(offset)
+
+    def __getitem__(self, column: int):
+        index = int(column) - self._offset
+        if index < 0:
+            raise IndexError(column)
+        return self._rows[index]
+
+
+def _column_rows(matrix, start: int, stop: int):
+    """Spalten ``start .. stop - 1`` einer Spaltenmatrix als 2-D-Block."""
+    if isinstance(matrix, _ColumnWindow):
+        return matrix._rows[start - matrix._offset:stop - matrix._offset]
+    return np.asarray(matrix)[start:stop]
+
+
+def _simple_paid_path_charges(le, group_due_by_column, growth) -> dict:
+    """``rank_group_charges`` fuer den Fall ohne unbezahlten hoeheren Rang und
+    ohne reservierte Faelligkeit (Bar-Pfad = Schuld-Pfad, Mindestbestand
+    offen), vektorisiert ueber die Pfade (Laufzeit, zielperf): dieselben
+    Gleitkomma-Operationen in derselben Reihenfolge je Pfad und Spalte; nur
+    ``step(le[c - 1])`` ist fuer alle Spalten in einem Schritt gerechnet
+    (elementweise dieselbe Operation). Bit-gleich zu ``rank_group_charges``
+    (Test ``test_s02_rank_reserved_cover``)."""
+    group = {int(c): v for c, v in group_due_by_column.items() if v > 0}
+    if not group:
+        return {}
+    first, last_own = min(group), max(group)
+    if first < 1:
+        raise ValueError("Faelligkeit in Spalte 0 (vor dem ersten Jahr) ist nicht definiert")
+    # step(le[c - 1]) fuer c = first + 1 .. last_own (wie priority_cover._step).
+    bases = _column_rows(le, first, last_own)
+    if growth is None:
+        factors = None
+        grown_bases = bases
+    else:
+        factors = _column_rows(growth, first + 1, last_own + 1)
+        grown_bases = np.where(bases > 0, bases * factors, bases)
+    # le[c] + Faelligkeit fuer alle Spalten in einem Schritt (dieselbe Addition).
+    columns = range(first, last_own + 1)
+    dense = len(group) == len(columns)
+    if dense:
+        owed = _column_rows(le, first, last_own + 1) + np.array(
+            [group[c] for c in columns], dtype=np.float64,
+        )[:, None] if all(isinstance(group[c], float) for c in columns) else None
+    else:
+        owed = None
+    charges: dict = {}
+    debt_spare = 0
+    for step, c in enumerate(columns):
+        if step:  # ab der ersten eigenen Faelligkeit (= first) offen
+            value = bases[step - 1] + debt_spare
+            if factors is not None:
+                # = where(value > 0, value * factor, value), ohne Zwischen-Array
+                np.multiply(value, factors[step - 1], out=value, where=value > 0)
+            debt_spare = value - grown_bases[step - 1]
+        due = group.get(c)
+        if due is None:
+            continue
+        free = (le[c] + due if owed is None else owed[step]) + debt_spare
+        paid = np.minimum(due, np.maximum(0, free))
+        charges[c] = due - paid
+        debt_spare = debt_spare + charges[c]
+    return charges
+
+
+def rank_charges_on_paths(
+    le_paths, rank: int, liabilities: Sequence[GoalLiability], *, growth=None, higher_unpaid=None,
+    due_by_column: tuple[dict, dict] | None = None, compact: dict | None = None,
+    growth_for_paths=None, growth_window=None,
+) -> dict:
+    """S-02: ``core.priority_cover.rank_group_charges`` (Bezahlt-Pfad)
+    vektorisiert ueber die Pfade. ``le_paths`` (Pfad x Spalte) = Scope-Pfad
+    ``S<=rank``; ``growth`` (Spalte x Pfad) = Marktfaktor oder eine Funktion,
+    die ihn liefert (nur gerufen, wenn ein Pfad etwas anzulasten hat);
+    ``higher_unpaid``: Spalte -> Vektor, unbezahlter Teil aller hoeheren Raenge
+    (ihre eigene Rechnung; fehlt er, gelten sie als bezahlt -- konservativ).
+    Rueckgabe: Spalte -> Vektor. ``compact`` (optional, Laufzeit): erhaelt
+    ``active`` (Pfade mit moeglicher Anlastung) und ``charges`` (Spalte x
+    aktive Pfade, Zeilen in der Reihenfolge der Rueckgabe); ausserhalb von
+    ``active`` ist jede Anlastung 0 und der Scope-Pfad an den eigenen
+    Faelligkeiten >= 0. ``growth_for_paths`` (optional, Laufzeit): Funktion der
+    aktiven Pfade, die nur deren Marktfaktor liefert (statt ``growth``).
+    ``growth_window`` (optional, Laufzeit, Vorrang): Funktion
+    ``(aktive Pfade, (lo, hi))``, die nur die Wertspalten ``lo + 1 .. hi``
+    liefert (Zeile ``i`` = Spalte ``lo + 1 + i``)."""
+    le = np.asarray(le_paths)  # Laufzeit: Gleitkomma erst fuer die aktiven Pfade
+    group, higher = due_by_column if due_by_column is not None else rank_due_by_column(rank, liabilities)
+    n_cols = int(le.shape[1]) if le.ndim == 2 else 0
+    group = {c: v for c, v in group.items() if c < n_cols}
+    higher = {c: v for c, v in higher.items() if c < n_cols}
+    n_paths = int(le.shape[0]) if le.ndim == 2 else 0
+    block = np.zeros((len(group), n_paths), dtype=np.float64)
+    out = {column: block[i] for i, column in enumerate(group)}
+    if not group:
+        return out
+    unpaid = {int(c): np.asarray(v, dtype=np.float64) for c, v in (higher_unpaid or {}).items() if int(c) in higher}
+    # Laufzeit (exakt): ein Pfad, auf dem S<=rank ab der ersten eigenen
+    # Faelligkeit bis zur letzten reservierten Spalte nie negativ ist und jeder
+    # hoehere Rang alles bezahlt, zahlt jede eigene Rate ganz (der Scope-Pfad
+    # selbst erfuellt alle Bedingungen) -- nur die uebrigen Pfade rechnen.
+    first = min(group)
+    last = max([max(group)] + [c for c in higher if c > first])
+    window = le[:, first:last + 1]
+    # Laufzeit (exakt): bei Ganzzahlen ist das ODER der Bits genau dann negativ,
+    # wenn ein Wert negativ ist (Vorzeichenbit).
+    negative = None
+    columns = None
+    base_col = max(first - 1, 0)
+    if window.dtype.kind == "i":
+        short = np.bitwise_or.reduce(window, axis=1) < 0
+    else:
+        # Laufzeit (dieselben Werte): Spalten ``first - 1 .. last`` einmal
+        # transponiert kopieren (Spalte x Pfad) -- die Reduktionen laufen dann
+        # ueber zusammenhaengende Zeilen; ``negative`` ist Spalte x Pfad.
+        columns = np.ascontiguousarray(le[:, base_col:last + 1].T, dtype=np.float64)
+        negative = columns[first - base_col:] < 0
+        short = np.logical_or.reduce(negative, axis=0)
+    for vector in unpaid.values():
+        short |= vector > 0.0
+    active = short.nonzero()[0]
+    if compact is not None:
+        compact["active"] = active
+        compact["charges"] = None
+    if active.size == 0:
+        return out
+    # Ein auf den aktiven Pfaden ueberall bezahlter hoeherer Rang ist dasselbe wie
+    # eine fehlende Spalte (unbezahlt 0) -- exakt, spart die Bar-Pfad-Rechnung.
+    unpaid_active = {c: v[active] for c, v in unpaid.items()}
+    unpaid_active = {c: v for c, v in unpaid_active.items() if v.any()}
+    evaluated = group
+    simple = not unpaid_active and not any(c > first for c in higher)
+    if simple:
+        # Laufzeit (exakt, ohne Reservierung und ohne offenen hoeheren Rang):
+        # bis zur ersten Faelligkeit, an der ein aktiver Pfad negativ ist, wird
+        # jede Rate ganz bezahlt und beide Abweichungen bleiben 0 -- die
+        # Rechnung beginnt dort (die frueheren Anlastungen sind 0).
+        # Laufzeit (exakt): ein nicht aktiver Pfad ist im Fenster nirgends
+        # negativ -- die erste Spalte mit einem negativen aktiven Pfad ist die
+        # erste Spalte mit einem negativen Pfad ueberhaupt.
+        column_negative = (
+            (window[active] < 0).any(axis=0) if negative is None else np.logical_or.reduce(negative, axis=1)
+        )
+        start = first + int(np.argmax(column_negative))
+        evaluated = {c: v for c, v in group.items() if c >= start}
+    # Laufzeit (dieselben Werte): ``rank_group_charges`` liest ``le`` nur in den
+    # Spalten ``lo .. last`` und den Marktfaktor nur in ``lo + 1 .. last``
+    # (``lo`` = Spalte vor der ersten eigenen Faelligkeit bzw. dem ersten
+    # unbezahlten Betrag eines hoeheren Rangs) -- nur dieses Fenster der
+    # aktiven Pfade wird kopiert (elementweise dieselben Gleitkommawerte).
+    lo = min([min(evaluated, default=first)] + list(unpaid_active)) - 1
+    if lo >= 0 and columns is not None and lo >= base_col:
+        scope = _ColumnWindow(columns[lo - base_col:].take(active, axis=1), lo)
+    elif lo >= 0:
+        scope = _ColumnWindow(np.ascontiguousarray(le[active, lo:last + 1].T, dtype=np.float64), lo)
+    else:  # Faelligkeit in Spalte 0: rank_group_charges weist sie ab (ValueError)
+        scope = np.asarray(le[active].T, dtype=np.float64)
+    if growth_window is not None and lo >= 0:
+        picked = growth_window(active, (lo, last))
+        grown = None if picked is None else _ColumnWindow(np.asarray(picked, dtype=np.float64), lo + 1)
+    elif growth_for_paths is not None or growth_window is not None:
+        picked = growth_for_paths(active) if growth_for_paths is not None else growth_window(active, None)
+        grown = None if picked is None else np.asarray(picked, dtype=np.float64)
+    else:
+        if callable(growth):
+            growth = growth()
+        grown = None if growth is None else np.asarray(growth, dtype=np.float64)[:, active]
+    if simple and lo >= 0:
+        charges = _simple_paid_path_charges(scope, evaluated, grown)
+    else:
+        charges = rank_group_charges(
+            scope, evaluated, higher, unpaid_active,
+            growth=grown, maximum=np.maximum, minimum=np.minimum, where=np.where,
+        )
+    # Laufzeit (dieselben Werte): Anlastungen der aktiven Pfade kompakt
+    # (Spalte x aktive Pfade) und in einem Schritt in den Block.
+    dense = np.zeros((len(group), active.size), dtype=np.float64)
+    for row, column in enumerate(group):
+        value = charges.get(column)
+        if value is not None:
+            dense[row] = value
+    block[:, active] = dense
+    if compact is not None:
+        compact["charges"] = dense
+    return out
 
 
 def _as_int_tuple(values: Iterable[int] | None) -> tuple[int, ...]:
@@ -151,10 +521,74 @@ class ScopeReplayInputs:
     base_calendar_year: int = 2026
     mandate_age_at_start: int | None = None
     is_retired: bool = False
+    first_year_tax_months: int = 12  # B3: Zeitanteil des Steuerabzugs in t = 0
     portfolio_factors: np.ndarray | None = None
     goal_reserve_release_series_rappen: tuple[tuple[str, tuple[int, ...]], ...] = ()
     # DYNAMIC-RETIREMENT-PHASE-001: derselbe Jahres-Status wie im gemeinsamen Pfad.
     is_retired_series: tuple[bool, ...] | None = None
+    # A-11: Stand des externen Reservekontos je Vermoegensspalte (0..Horizont),
+    # ``ReserveFundingLedgerV1.balance_series``. Leer = kein Reservekonto.
+    reserve_balance_series_rappen: tuple[int, ...] = ()
+
+    def scope_reserve_balance(
+        self, excluded_release_goal_ids: Iterable[str], n_cols: int,
+    ) -> np.ndarray | None:
+        """A-11: Reservekonto eines Scopes je Vermoegensspalte, oder ``None``.
+
+        Kontostand minus die ab der Spalte noch ausstehenden Freigaben der
+        Ziele ausserhalb des Scopes -- wie ``scope_reserve_balance`` im
+        Bericht. Mit Todesmaske friert der Stand je Pfad im Todesjahr ein
+        (danach fliesst keine Freigabe mehr in den Pfad): Ergebnis dann
+        ``(Pfade, Spalten)``, sonst ``(Spalten,)``.
+        """
+        if not any(self.reserve_balance_series_rappen):
+            return None
+        n_cols = int(n_cols)
+        excluded = frozenset(str(goal_id) for goal_id in excluded_release_goal_ids)
+        # Laufzeit (dieselben Werte): reine Funktion der unveraenderlichen
+        # Plan-Serien -- im Solver je Auswertung dieselben Objekte.
+        death = self.death_year_index_per_path
+        cacheable = (
+            isinstance(self.reserve_balance_series_rappen, tuple)
+            and isinstance(self.goal_reserve_release_series_rappen, tuple)
+            and (death is None or (isinstance(death, np.ndarray) and not death.flags.writeable))
+        )
+        memo_key = (
+            id(self.reserve_balance_series_rappen), id(self.goal_reserve_release_series_rappen),
+            id(death), excluded, n_cols,
+        )
+        if cacheable:
+            entry = _RESERVE_BALANCE.get(memo_key)
+            if entry is not None and entry[0] is self.reserve_balance_series_rappen and (
+                entry[1] is self.goal_reserve_release_series_rappen
+            ) and entry[2] is death:
+                return entry[3]
+        balance = self._scope_reserve_balance_uncached(excluded, n_cols)
+        if cacheable:
+            balance.setflags(write=False)
+            if len(_RESERVE_BALANCE) >= 64:
+                _RESERVE_BALANCE.pop(next(iter(_RESERVE_BALANCE)))
+            _RESERVE_BALANCE[memo_key] = (
+                self.reserve_balance_series_rappen, self.goal_reserve_release_series_rappen, death, balance,
+            )
+        return balance
+
+    def _scope_reserve_balance_uncached(self, excluded: frozenset, n_cols: int) -> np.ndarray:
+        series = [int(v) for v in self.reserve_balance_series_rappen[:n_cols]]
+        series += [series[-1]] * (n_cols - len(series))
+        balance = np.asarray(series, dtype=np.float64)
+        withheld = np.zeros(n_cols, dtype=np.float64)
+        for goal_id, release in self.goal_reserve_release_series_rappen:
+            if str(goal_id) in excluded:
+                for index, released in enumerate(release[:n_cols]):
+                    withheld[index] += int(released)
+        # Spalte c: Freigaben der Jahre t >= c stehen noch aus.
+        balance = balance - np.cumsum(withheld[::-1])[::-1]
+        if self.death_year_index_per_path is None:
+            return balance
+        death = np.asarray(self.death_year_index_per_path, dtype=np.int64)
+        columns = np.minimum(np.arange(n_cols)[None, :], np.clip(death, 0, n_cols - 1)[:, None])
+        return balance[columns]
 
     def _scope_cashflow(self, excluded_release_goal_ids: Iterable[str]) -> list[int]:
         horizon = int(np.asarray(self.return_paths).shape[1])
@@ -355,6 +789,7 @@ class ScopeReplayInputs:
             base_calendar_year=self.base_calendar_year,
             mandate_age_at_start=self.mandate_age_at_start,
             is_retired=self.is_retired,
+            first_year_tax_months=self.first_year_tax_months,
             is_retired_series=self.is_retired_series,
             death_year_index_per_path=self.death_year_index_per_path,
             portfolio_factors=self.portfolio_factors,
@@ -385,6 +820,7 @@ def retained_replay_inputs(wealth_paths: np.ndarray) -> ScopeReplayInputs | None
         base_calendar_year=context["base_calendar_year"],
         mandate_age_at_start=context["mandate_age_at_start"],
         is_retired=context["is_retired"],
+        first_year_tax_months=context["first_year_tax_months"],
         portfolio_factors=context["portfolio_factors"],
         is_retired_series=context["is_retired_series"],
     )
@@ -406,10 +842,20 @@ class PriorityScopeWealth:
     _cache: dict = field(default_factory=dict, repr=False)
     _keys: dict = field(default_factory=dict, repr=False)
     _checked: set = field(default_factory=set, repr=False)
+    # A-11: Scope-Pfad + Reservekonto je Scope-Schluessel (Vermoegensziele).
+    _economic: dict = field(default_factory=dict, repr=False)
+    # S-02 (CIO 31.12.): Gruppenanlastung und Bewertungspfad je Rang.
+    _reserved: dict = field(default_factory=dict, repr=False)
+    # subset(): Bewertungspfade des vollen Wuerfels, erst beim Zugriff auf die
+    # Pfadauswahl eingeschraenkt (Laufzeit; Werte identisch).
+    _reserved_source: tuple | None = field(default=None, repr=False)
     # True, solange ein aus ``simulate_wealth_paths`` festgehaltener Kontext
     # noch nicht gegen ``joint`` geprueft wurde (Pruefung lazy, beim ersten
     # abweichenden Scope).
     _retained_unverified: bool = field(default=False, repr=False)
+    # Strukturgroessen des Batches (``_batch_memo``), je Objekt einmal
+    # nachgeschlagen (Laufzeit: der Identitaetsschluessel kostet je Aufruf).
+    _memo: dict | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         if self.replay is None:
@@ -437,6 +883,12 @@ class PriorityScopeWealth:
         _BATCH_KEYS[id(self.liabilities)] = (
             self.liabilities, signature, self._keys, self._checked,
         )
+
+    def _batch(self) -> dict:
+        memo = self._memo
+        if memo is None:
+            memo = self._memo = _batch_memo(self.liabilities)
+        return memo
 
     @property
     def replay_count(self) -> int:
@@ -476,10 +928,181 @@ class PriorityScopeWealth:
         """
         needed = 0
         for goal in self.liabilities:
-            if self._scope_key(goal) != key:
-                continue
-            needed = max(needed, _last_read_column(goal, n_cols))
+            if self._scope_key(goal) == key:
+                needed = max(needed, _last_read_column(goal, n_cols), self._reserved_last_column(goal, n_cols))
         return needed
+
+    def _needed_columns(self, keys, n_cols: int) -> list[int]:
+        """``_needed_column`` fuer alle ``keys`` in einem Durchgang (Laufzeit;
+        dieselben Werte: je Ziel der eigene Scope bis zur letzten gelesenen
+        bzw. reservierten Spalte); je Batch, Schluesseln und Spaltenzahl einmal."""
+        memo = self._batch()
+        memo_key = ("needed", tuple(keys), int(n_cols), tuple(self._scope_key(goal) for goal in self.liabilities))
+        hit = memo.get(memo_key)
+        if hit is None:
+            hit = memo[memo_key] = self._needed_columns_uncached(keys, n_cols)
+        return list(hit)
+
+    def _needed_columns_uncached(self, keys, n_cols: int) -> list[int]:
+        needed: dict = {}
+        reserved_by_rank: dict[int, int] = {}
+        for goal in self.liabilities:
+            reserved = 0
+            if goal.target_kind in _EXPENSE_KINDS:
+                rank = _rank(goal)
+                if rank not in reserved_by_rank:
+                    reserved_by_rank[rank] = self._reserved_last_column(goal, n_cols)
+                reserved = reserved_by_rank[rank]
+            key = self._scope_key(goal)
+            needed[key] = max(needed.get(key, 0), _last_read_column(goal, n_cols), reserved)
+        return [needed.get(key, 0) for key in keys]
+
+    def _reserved_last_column(self, goal: GoalLiability, n_cols: int) -> int:
+        """S-02: ein Ausgabenziel liest seinen Scope bis zur letzten Faelligkeit
+        aller Ziele mit Rang <= eigenem Rang (reservierte kuenftige Zahlungen)."""
+        if goal.target_kind not in _EXPENSE_KINDS:
+            return 0
+        rank = _rank(goal)
+        return max((_last_read_column(other, n_cols) for other in self.liabilities
+                    if other.target_kind in _EXPENSE_KINDS and _rank(other) <= rank), default=0)
+
+    def rank_charges(self, goal: GoalLiability) -> dict:
+        """S-02 (CIO 31.12./01.01.): unbezahlter Gruppenbetrag je Faelligkeit
+        des Rangs von ``goal`` (Vektor ueber die Pfade), ``core.priority_cover``:
+        Bezahlt-Pfad des Rangs r auf seinem Scope-Pfad; die hoeheren Raenge
+        gehen mit ihrem unbezahlten Teil aus ihrer eigenen Rechnung ein
+        (rekursiv, je Rang einmal gerechnet)."""
+        rank = _rank(goal)
+        hit = self._reserved_lookup(("charges", rank))
+        if hit is not None:
+            return hit
+        struct = _rank_struct(self.liabilities, rank, self._batch())
+        higher_unpaid: dict = {}
+        for representative in struct["higher_representatives"]:
+            charges = self.rank_charges(representative)
+            done = self._reserved.get(("compact", _rank(representative)))
+            if done is not None and done.get("active") is not None and done["active"].size == 0:
+                # Laufzeit (exakt): ohne aktiven Pfad ist der hoehere Rang
+                # ueberall bezahlt (unbezahlt 0 = fehlende Spalte).
+                continue
+            for column, value in charges.items():
+                higher_unpaid[column] = higher_unpaid[column] + value if column in higher_unpaid else value
+        due = struct["due"]
+        compact: dict = {}
+        charges = rank_charges_on_paths(
+            self.funding_paths(goal), rank, self.liabilities, growth_window=self._growth_columns,
+            higher_unpaid=higher_unpaid, due_by_column=due, compact=compact,
+        )
+        self._reserved[("charges", rank)] = charges
+        self._reserved[("compact", rank)] = compact
+        return charges
+
+    def _reserved_lookup(self, key: tuple):
+        hit = self._reserved.get(key)
+        if hit is not None or self._reserved_source is None:
+            return hit
+        source, index, shared = self._reserved_source
+        value = source.get(key)
+        if value is None:
+            return None
+        if isinstance(value, dict):
+            hit = {column: _pick(np.asarray(v), index) if np.ndim(v) else v for column, v in value.items()}
+        else:
+            ref = shared.get(id(value), _MISSING)
+            if ref is _MISSING:
+                hit = _pick(value, index)
+            elif ref is _JOINT_REF:
+                hit = self.joint
+            else:
+                hit = self._cache[ref]
+        self._reserved[key] = hit
+        return hit
+
+    def _growth_columns(self, active=None, window: tuple[int, int] | None = None) -> np.ndarray | None:
+        """Marktfaktor je Wertspalte und Pfad (Spalte u: u-1 -> u), derselbe wie
+        im Replay (``simulate_many``); None ohne Replay-Kontext (0 %).
+        ``window = (lo, hi)`` (mit ``active``, Laufzeit): nur die Spalten
+        ``lo + 1 .. hi`` (Zeile ``i`` = Spalte ``lo + 1 + i``)."""
+        replay = self.replay
+        if replay is None:
+            return None
+        hit = self._reserved.get(("growth",))
+        if hit is not None:
+            if window is not None and active is not None:
+                return hit[window[0] + 1:window[1] + 1][:, active]
+            return hit if active is None else hit[:, active]
+        factors = replay.portfolio_factors
+        if factors is not None and active is not None and window is not None:
+            # Laufzeit (dieselben Werte): Faktorspalte u - 1 ist Wertspalte u.
+            return np.asarray(factors, dtype=np.float64)[active, window[0]:window[1]].T
+        if factors is not None and active is not None:
+            # Laufzeit (dieselben Werte): nur die Spalten der aktiven Pfade.
+            picked = np.asarray(factors, dtype=np.float64)[active]
+            return np.concatenate([np.ones((1, picked.shape[0])), picked.T], axis=0)
+        if factors is None:
+            factors = np.einsum(
+                "phb,b->ph", np.asarray(replay.return_paths, dtype=np.float64),
+                np.asarray(replay.weights, dtype=np.float64).reshape(-1),
+            )
+        factors = np.asarray(factors, dtype=np.float64)
+        growth = np.concatenate([np.ones((1, factors.shape[0])), factors.T], axis=0)
+        self._reserved[("growth",)] = growth
+        return growth if active is None else growth[:, active]
+
+    def _reserved_paths(self, goal: GoalLiability) -> np.ndarray:
+        """Bewertungspfad eines Ausgabenziels (S-02, CIO 31.12.): an jeder
+        Faelligkeit der Ranggruppe ``-unbezahlter Gruppenbetrag``, wo etwas
+        unbezahlt bleibt, sonst ``max(0, Scope-Pfad)``; uebrige Spalten = der
+        Scope-Pfad. ``>= 0`` an allen eigenen Faelligkeiten <=> jede eigene
+        Zahlung gedeckt <=> Fehlbetrag 0 auf dem Pfad -- dieselbe Definition
+        wie Faecher und Fehlbetrag (``objective._goal_probability_core``
+        unveraendert). Ohne Aenderung: der Scope-Pfad selbst (identisch)."""
+        rank = _rank(goal)
+        hit = self._reserved_lookup(("paths", rank))
+        if hit is not None:
+            return hit
+        paths = self.funding_paths(goal)
+        if _rank_struct(self.liabilities, rank, self._batch())["top_alone"]:
+            # Oberster Rang, allein in seiner Gruppe: ``>= 0`` an jeder eigenen
+            # Faelligkeit <=> keine Anlastung (priority_cover, Defizit zuerst
+            # getilgt) -- der Scope-Pfad selbst, ohne Rechnung (Laufzeit).
+            self._reserved[("paths", rank)] = paths
+            return paths
+        out = paths
+        base = np.asarray(paths)
+        charges = self.rank_charges(goal)
+        compact = self._reserved.get(("compact", rank))
+        if charges and compact is not None:
+            # Laufzeit (dieselben Werte): nur die aktiven Pfade -- ausserhalb ist
+            # jede Anlastung 0 und der Pfad an den Faelligkeiten >= 0 (unveraendert).
+            active = compact["active"]
+            if active.size:
+                cols = _due_columns(self.liabilities, rank, charges, self._batch())
+                charge = compact["charges"].T  # aktive Pfade x Spalte
+                out = np.array(base, dtype=np.float64, copy=True)
+                # Laufzeit (dieselben Werte): zusammenhaengende Faelligkeiten
+                # als Spaltenbereich, sonst ein Index-Gitter.
+                where = (active, cols) if isinstance(cols, slice) else np.ix_(active, cols)
+                current = out[where]
+                np.maximum(current, 0.0, out=current)
+                np.copyto(current, -charge, where=charge > 0.0)
+                out[where] = current
+                out.setflags(write=False)
+        elif charges:
+            # alle Faelligkeitsspalten in einem Schritt (Laufzeit; Werte wie je
+            # Spalte); geaendert werden nur Pfade mit Anlastung oder negativem Wert.
+            cols = np.fromiter(charges, dtype=np.intp, count=len(charges))
+            charge = np.stack([np.asarray(charges[c], dtype=np.float64) for c in charges])  # Spalte x Pfad
+            current = base[:, cols].T
+            unpaid = charge > 0.0
+            touched = np.flatnonzero(unpaid.any(axis=0) | (current < 0).any(axis=0))
+            if touched.size:
+                out = np.array(base, dtype=np.float64, copy=True)
+                sub_current = np.maximum(np.asarray(current[:, touched], dtype=np.float64), 0.0)
+                out[np.ix_(touched, cols)] = np.where(unpaid[:, touched], -charge[:, touched], sub_current).T
+                out.setflags(write=False)
+        self._reserved[("paths", rank)] = out
+        return out
 
     def _excluded_ids(self, rank: int) -> list[str]:
         return sorted({
@@ -502,7 +1125,52 @@ class PriorityScopeWealth:
         self._checked.add(id(goal))
 
     def for_goal(self, goal: GoalLiability) -> np.ndarray:
-        """Der fuer ``goal`` massgebliche Vermoegenspfad."""
+        """Der fuer ``goal`` massgebliche Vermoegenspfad.
+
+        A-11: ein Vermoegensziel liest den Scope-Pfad plus das Reservekonto
+        des Scopes (wirtschaftlicher Gesamtwert, wie der Bericht); alle
+        anderen Zielarten den Scope-Pfad allein.
+        """
+        if goal.target_kind in _EXPENSE_KINDS:
+            return self._reserved_paths(goal)
+        if goal.target_kind != "wealth_at_t":
+            return self.funding_paths(goal)
+        return self._with_reserve_account(self._scope_key(goal), goal)
+
+    def plan_paths(self, goal: GoalLiability) -> np.ndarray:
+        """Gemeinsamer Pfad fuer die Plan-Solvenz (alle Ziele, alle Freigaben).
+
+        A-11: fuer ein Vermoegensziel inklusive des ganzen Reservekontos (im
+        Plan-Scope liegt kein Ziel ausserhalb), sonst der gemeinsame Pfad.
+        """
+        if goal.target_kind != "wealth_at_t":
+            return self.joint
+        return self._with_reserve_account(None, None)
+
+    def _with_reserve_account(self, key, goal: GoalLiability | None) -> np.ndarray:
+        """Scope-Pfad ``key`` (None = gemeinsamer Pfad) plus Reservekonto des Scopes."""
+        hit = self._economic.get(key)
+        if hit is not None:
+            return hit
+        paths = self.joint if key is None else self.funding_paths(goal)
+        balance = None if self.replay is None else self.replay.scope_reserve_balance(
+            key[1] if key is not None else (), int(np.asarray(paths).shape[1]),
+        )
+        if balance is None:
+            return paths
+        paths = np.asarray(paths, dtype=np.float64)
+        out = paths + _rows_of(balance, paths.shape)
+        out.setflags(write=False)
+        self._economic[key] = out
+        return out
+
+    def funding_paths(self, goal: GoalLiability) -> np.ndarray:
+        """Scope-Pfad ohne Reservekonto (gemeinsamer Pfad oder direkter Replay).
+
+        Der investierte Pfad, aus dem Abfluesse bezahlt werden: massgeblich
+        fuer Ausgabenziele und fuer die Insolvenz-Ursache jeder Zielart (das
+        quellengebundene Reservekonto deckt keinen Liquiditaetsengpass).
+        """
         key = self._scope_key(goal)
         if key is None:
             return self.joint
@@ -536,7 +1204,7 @@ class PriorityScopeWealth:
         results = replay.simulate_many(
             [(scope_path, excluded) for scope_path, excluded in keys],
             joint=self.joint,
-            stops=[self._needed_column(k, n_cols) for k in keys],
+            stops=self._needed_columns(keys, n_cols),
         )
         for pending_key, result in zip(keys, results):
             self._cache[pending_key] = result
@@ -552,12 +1220,26 @@ class PriorityScopeWealth:
         Replay-Kontext mehr.
         """
         for goal in self.liabilities:
-            if self._scope_key(goal) is not None:
+            if self._scope_key(goal) is not None or goal.target_kind in _EXPENSE_KINDS:
+                # Ausgabenziele auch im gemeinsamen Scope: der S-02-Bewertungspfad
+                # braucht den Marktfaktor des Replays (fehlt der Auswahl).
                 self.for_goal(goal)
+            if goal.target_kind == "wealth_at_t":
+                self.for_goal(goal)
+                self.plan_paths(goal)
         subset = PriorityScopeWealth(
-            joint=self.joint[index], liabilities=self.liabilities, replay=None,
+            joint=_pick(self.joint, index), liabilities=self.liabilities, replay=None,
         )
-        subset._cache = {key: value[index] for key, value in self._cache.items()}
+        # zielwk2 (Phase B, Laufzeit): Auswahl erst beim ersten Zugriff (keine
+        # Vorab-Materialisierung aller Scopes je Bootstrap-Stichprobe).
+        subset._cache = _IndexedCache(self._cache, index)
+        subset._economic = _IndexedCache(self._economic, index)
+        # Unveraenderte Bewertungspfade sind der Scope-Pfad selbst: geteilt, nicht kopiert.
+        # Verweis per Schluessel statt Closure auf ``subset`` (Laufzeit: kein
+        # Referenzzyklus je Stichprobe, der erst vom zyklischen GC frei wird).
+        shared = {id(value): key for key, value in self._cache.items()}
+        shared[id(self.joint)] = _JOINT_REF
+        subset._reserved_source = ({k: v for k, v in self._reserved.items() if k != ("growth",)}, index, shared)
         subset._keys = self._keys
         return subset
 

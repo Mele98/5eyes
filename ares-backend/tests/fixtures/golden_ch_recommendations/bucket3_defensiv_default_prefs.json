@@ -7,15 +7,43 @@
   "implementation_steps": [
     "Obligationen aufbauen: ca. CHF 322'650",
     "Aktien reduzieren: ca. CHF 200'000",
-    "Liquiditaet reduzieren: ca. CHF 87'600",
-    "Alternative reduzieren: ca. CHF 35'050"
+    "Liquidität reduzieren: ca. CHF 87'650",
+    "Alternative reduzieren: ca. CHF 35'000"
   ],
   "positions": [
     {
+      "asset_class": "Liquidität",
+      "currency": "CHF",
+      "product_name": "Musterprodukt Geldmarktfonds",
+      "provider": "Musteranbieter O",
+      "rationale": "Liquiditaetsreserve gemaess Mandatsvorgabe",
+      "source_sub_asset_classes": [
+        "Geldmarktfonds"
+      ],
+      "sub_asset_class": "Geldmarktfonds",
+      "target_amount_rappen": 1235000,
+      "target_weight_bps": 247,
+      "ter_bps": 8
+    },
+    {
+      "asset_class": "Alternative",
+      "currency": "CHF",
+      "product_name": "Musterprodukt Gold / Rohstoffe",
+      "provider": "Musteranbieter K",
+      "rationale": "Standardbaustein fuer Alternative Anlagen",
+      "source_sub_asset_classes": [
+        "Gold / Rohstoffe"
+      ],
+      "sub_asset_class": "Gold / Rohstoffe",
+      "target_amount_rappen": 1500000,
+      "target_weight_bps": 300,
+      "ter_bps": 40
+    },
+    {
       "asset_class": "Obligationen",
       "currency": "CHF",
-      "product_name": "Swisscanto Bond CHF",
-      "provider": "Swisscanto",
+      "product_name": "Musterprodukt Obligationen CHF IG",
+      "provider": "Musteranbieter I",
       "rationale": "Langfristiger CHF-Kern",
       "source_sub_asset_classes": [
         "Obligationen CHF IG"
@@ -26,38 +54,10 @@
       "ter_bps": 32
     },
     {
-      "asset_class": "Liquidität",
-      "currency": "CHF",
-      "product_name": "UBS Geldmarktfonds CHF",
-      "provider": "UBS",
-      "rationale": "Liquiditaetsreserve gemaess Mandatsvorgabe",
-      "source_sub_asset_classes": [
-        "Geldmarktfonds"
-      ],
-      "sub_asset_class": "Geldmarktfonds",
-      "target_amount_rappen": 1240000,
-      "target_weight_bps": 248,
-      "ter_bps": 8
-    },
-    {
-      "asset_class": "Alternative",
-      "currency": "CHF",
-      "product_name": "ZKB Gold ETF",
-      "provider": "ZKB",
-      "rationale": "Standardbaustein fuer Alternative Anlagen",
-      "source_sub_asset_classes": [
-        "Gold / Rohstoffe"
-      ],
-      "sub_asset_class": "Gold / Rohstoffe",
-      "target_amount_rappen": 1495000,
-      "target_weight_bps": 299,
-      "ter_bps": 40
-    },
-    {
       "asset_class": "Obligationen",
       "currency": "CHF",
-      "product_name": "iShares Global Aggregate Bond CHF Hedged",
-      "provider": "BlackRock",
+      "product_name": "Musterprodukt Obligationen Global CHF-abgesichert",
+      "provider": "Musteranbieter A",
       "rationale": "Globale Diversifikation",
       "source_sub_asset_classes": [
         "Obligationen Global Hedged"
@@ -74,13 +74,13 @@
       "asset_class": "Alternative",
       "rationale": "Standardbaustein fuer Alternative Anlagen",
       "sub_asset_class": "Gold / Rohstoffe",
-      "target_weight_bps": 299
+      "target_weight_bps": 300
     },
     {
       "asset_class": "Liquiditaet",
       "rationale": "Liquiditaetsreserve gemaess Mandatsvorgabe",
       "sub_asset_class": "Geldmarktfonds",
-      "target_weight_bps": 248
+      "target_weight_bps": 247
     },
     {
       "asset_class": "Obligationen",
@@ -111,7 +111,7 @@
         0
       ],
       "liquidity": [
-        248,
+        247,
         500
       ],
       "real_estate": [
@@ -128,14 +128,14 @@
     "limiting_factor": "liquiditaetsreserve",
     "optimization_method": "stochastic",
     "optimization_status": "converged",
-    "reserve_needed_rappen": 1235204,
-    "risky_fraction_bps": 2313,
+    "reserve_needed_rappen": 1232980,
+    "risky_fraction_bps": 2314,
     "score_bucket": 3,
     "targets_bps": {
-      "alternatives": 299,
+      "alternatives": 300,
       "bonds": 9453,
       "equities": 0,
-      "liquidity": 248,
+      "liquidity": 247,
       "real_estate": 0
     }
   },

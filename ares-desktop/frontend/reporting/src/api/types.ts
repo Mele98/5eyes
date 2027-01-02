@@ -48,6 +48,8 @@ export type GoalStatus =
    * Weder grün noch rot darstellen — es ist keine Bewertung.
    */
   | 'ausserhalb_horizont'
+  /** P5c / N-930-01: kein M-3-Status fuer dieses Ziel (fail-closed). */
+  | 'nicht_bewertbar'
   | 'data_pending'
   | '';
 
@@ -192,6 +194,8 @@ export interface ClientInfo {
   risikoprofil: string;
   anlageziel: string;
   liquiditaetsbedarf_rappen: number;
+  /** G7 N4: Waehrung der Rohsumme (Ausgaben-Cashflows ohne FX); null = gemischt/unbekannt. */
+  liquiditaetsbedarf_currency?: string | null;
   steuerdomizil: string;
   referenzwaehrung: string;
 }
@@ -224,6 +228,12 @@ export interface WealthSummary {
 export interface KeyMetrics {
   risky_fraction_bps: number | null;
   zielerreichung_bps: number | null;
+  /** mcq4 (N5): exakter Wert 0..1 -- Quelle DER Anzeige (formatProbability). */
+  zielerreichung_probability?: number | null;
+  /** H-318c P1-4: Plan-Solvenz (alle Ziele gemeinsam), derselbe Wert wie Sektion 11. */
+  plan_solvency_bps?: number | null;
+  /** mcq4 (N5): exakter Wert 0..1 der Plan-Solvenz (Quelle der Anzeige). */
+  plan_solvency_probability?: number | null;
   exp_vol_bps: number | null;
   exp_return_bps: number | null;
   max_drawdown_bps: number | null;
@@ -328,6 +338,8 @@ export interface AssetAllocationData {
    */
   soll_ausgeblendet?: boolean;
   staleness_hinweis?: string | null;
+  /** H-318c P1-5: gewaehlte Zielfunktion, bei Rueckfall mit Begruendung. */
+  strategy_objective_text?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -422,6 +434,8 @@ export interface PlanSolvency {
   evaluation_scope: 'joint_plan';
   /** Anteil der Pfade, auf denen alle Ziele gemeinsam finanziert sind (bps). */
   probability_bps: number;
+  /** mcq4 (N5): exakter Wert 0..1 -- Quelle DER Anzeige (formatProbability). */
+  probability: number;
   status: GoalStatus;
   goal_count: number;
   failure_event_id: string | null;
@@ -432,18 +446,50 @@ export interface GoalEntry {
   label: string;
   goal_type: string;
   target_amount_rappen: number;
+  /** H-318c: Zielrendite eines Renditeziels ohne Betrag (bps), sonst null. */
+  target_return_bps?: number | null;
+  /** H-311 WM-17: Wertbasis des Zielbetrags (Goal.value_mode); fehlt = Altpayload. */
+  target_value_mode?: 'nominal' | 'real' | null;
+  /** Offen-P2-1: Zielwert in heutiger Kaufkraft / bei Faelligkeit (Snapshot). */
+  target_today_rappen?: number | null;
+  target_due_rappen?: number | null;
+  /** zielwk2 (CIO 3/7/8): fertiger Zielwert-Text vom Server
+   * (services/goal_value_display), z. B. «CHF 180'000 heute · CHF 196'820 fällig». */
+  target_value_text?: string;
+  /** P3-3: Zahlungsstrom = Zeitmarke [erstes, letztes Zahlungsjahr], sonst null. */
+  payment_span_years?: [number, number] | null;
+  /** zielwk2 (CIO 7): Spalten und Bahn der Zeitmarke im Faecher (Server). */
+  payment_span_mark?: { first: number; last: number; lane: number } | null;
+  /** zielwk2 (CIO 7): Spalte des Ziel-Markers im Faecher (Server), null ausserhalb. */
+  fan_t_index?: number | null;
   target_date: string;
   hardness: GoalHardness;
   /** Wahrscheinlichkeit in bps (8500 = 85%) */
   probability_bps: number | null;
+  /** mcq4 (N5): exakter Wert 0..1 (bps daraus) -- Quelle DER Anzeige; null = keine Zahl. */
+  probability?: number | null;
   status: GoalStatus;
   /**
+   * P5c / N-930-01: Wort, Ton und Farbe des M-3-Status (Server-Tabelle
+   * core/goal_metric_contract.GOAL_STATUS_DISPLAY). Fehlen sie, zeigt die
+   * Oberflaeche "nicht bewertbar".
+   */
+  status_label?: string;
+  status_tone?: string;
+  status_color?: string;
+  status_bg?: string;
+  /**
    * GOAL-OUTSIDE-HORIZON-001: true, wenn der Zahlungsplan komplett hinter dem
-   * Simulationshorizont liegt. Dann ist `probability_bps` eine Konvention
-   * (0) mit Offenlegung, KEINE Messung — ohne dieses Flag wäre "nicht
-   * bewertet" von "bewertet und aussichtslos" nicht unterscheidbar.
+   * Simulationshorizont liegt. Dann ist das Ziel "nicht bewertet" und
+   * `probability_bps` null (H301-02), KEINE Messung und nie 0 % als Ersatz.
    */
   outside_simulation_horizon: boolean;
+  /**
+   * A-7 Auflage (Codex H-291, #1050): Hinweis zur Bewertungsbasis, z. B.
+   * Ausgabenziel mit Bezug Gesamtvermögen, bewertet auf dem Beratungsvermögen.
+   * `null`/fehlend = kein Hinweis.
+   */
+  evaluation_note?: string | null;
   /** GOAL-ACHIEVABILITY-ATTRIBUTION-001: Bedeutung von `probability_bps`. */
   evaluation_scope: GoalEvaluationScope;
   /** Kanonischer Funding-Rang (1 = zuerst finanziert); null = unbekannt. */
@@ -470,6 +516,37 @@ export interface GoalEntry {
    * Zeile, nichts angezeigt; `unavailable` = keine Verteilung.
    */
   failure_evidence_status?: 'row_consistent' | 'integrity_mismatch' | 'unavailable';
+  /**
+   * R-00d (H-307 Q4): gespeicherter Fehlbetrag im ungünstigen Szenario (P25)
+   * aus dem Snapshot der Soll-Allokation (dieselbe Quelle wie App und PDF).
+   * `null`/fehlend = kein Snapshot → «nicht verfügbar», nie 0.
+   */
+  goal_shortfall?: GoalShortfall | null;
+}
+
+export interface GoalShortfall {
+  goal_id: string;
+  metric_id: string;
+  metric_label: string;
+  evaluation_status: 'evaluated' | 'not_evaluated';
+  not_evaluated_reason: string | null;
+  /** Rappen/Cents in `currency`; null = nicht bewertet. */
+  shortfall_p25_rappen: number | null;
+  currency: string | null;
+  as_of: string | null;
+  value_basis: string;
+  value_basis_label: string;
+  target_value_mode: string;
+  cost_basis: Record<string, unknown>;
+  snapshot_version: string;
+  /** H-310c: Quelle der Auswertung, Bindung und Bezugsgroesse. */
+  label?: string | null;
+  source?: string | null;
+  success_probability_ppm?: number | null;
+  reference_kind?: string | null;
+  reference_rappen?: number | null;
+  /** mcq2 (P25): Anzeigewert auf die Genauigkeit der Simulation (0 bleibt 0). */
+  shortfall_p25_display_rappen?: number | null;
 }
 
 export type FailureEventKind = 'liquiditaetsengpass' | 'zielschwelle' | 'renditeziel';
@@ -511,6 +588,10 @@ export interface MonteCarloPaths {
   p90?: number[];
   /** ISO-Jahresstrings, Laenge = horizon_years + 1, gleich-laenge wie pX. */
   time_axis?: string[];
+  /** Integrationsbefund 2: Achsenmarken als Jahresende (Spalte 0 = Stichtag). */
+  axis_year_labels?: string[];
+  /** H-321 P2-3: Indizes der beschrifteten Marken (Startjahr, 5/10-Jahres-Schritte, Endjahr). */
+  axis_tick_indices?: number[];
   /** U-11 metadata fuer Audit / Reproduktion. */
   n_paths?: number;
   seed?: number | null;
@@ -525,6 +606,47 @@ export interface MonteCarloPaths {
   projection_status?: 'current' | 'stale' | 'blocked' | 'data_pending';
   /** SIM-HORIZON-FROM-RISK-PROFILE-001: bestimmende Groesse des Horizonts. */
   horizon_note?: string;
+  /**
+   * H-318c P1-3 / H-321 P2-2: «Vermögen im Median aufgebraucht bis Ende JJJJ» (P25/P10); die
+   * Grafik zeigt kein negatives Vermögen. Fehlt, wenn kein Quantil aufgebraucht ist.
+   */
+  depletion_note?: string | null;
+  /** mcq2 (A1/A2): Genauigkeit je Quelle und «Neu berechnet (Rechenstand vX)» (Saetze vom Server). */
+  precision_note?: string | null;
+  goal_precision_note?: string | null;
+  version_note?: string | null;
+  /**
+   * W4-4 (H-314): Planungs- und Vergleichsjahr der Lebensdauer samt
+   * Verzehrwahrscheinlichkeit an beiden Jahren (Saetze vom Server, gleich in
+   * App und PDF; keine Rechnung im Reporting). Grenzen getrennt.
+   * ``advisor_lines`` (H-325 N7) nur fuer die Beratersicht der App, im Reporting nie gezeigt.
+   */
+  longevity?: { lines?: string[]; limit_lines?: string[]; advisor_lines?: string[] } | null;
+  /**
+   * A-9 (H-283): Steuerbasis der Pfadsimulation (reporting.tax_disclosure der
+   * Modellbasis). Nur gesetzt, wenn Faecher und Zielerreichung nach der
+   * modellierten Vermoegenssteuer gerechnet sind.
+   */
+  tax_disclosure?: string;
+  /**
+   * R-00c (H-307 Q2): Kostenbasis von Fächer und Zielerreichung (Text vom
+   * Server, gleich in App und PDF): nach Mandatsgebühren gemäss
+   * Gebührenvereinbarung oder sichtbar «vor Mandatsgebühren» mit Reason-Code.
+   */
+  cost_disclosure?: string;
+  cost_basis_status?: string;
+  cost_basis_reason_code?: string | null;
+  /**
+   * H-316: Vergleich IST gegen SOLL (Text vom Server, core.fee_agreement):
+   * «nach Gebühren beider Seiten» nur, wenn beide Seiten ihre Gebühr tragen.
+   */
+  comparison_label?: string;
+  comparison_equivalent?: boolean;
+  /**
+   * G7 N4: Waehrung der Pfadwerte. Startvermoegen und Netto-Cashflow sind
+   * Rohsummen ohne FX; nur bei einheitlicher Datensatzwaehrung gesetzt, sonst null.
+   */
+  amount_currency?: string | null;
   /** MORT-CHANNEL-001: `disabled` = kein Mortalitaets-Cutoff (wie Solver). */
   mortality_mode?: 'disabled' | 'fixed_override' | 'planning_quantile' | null;
   mortality_cutoff_year_index?: number | null;
@@ -536,12 +658,18 @@ export interface GoalBasedInvestingData {
    * (PR #663): null = nicht verfuegbar (keine Bewertung oder Projection-Gate
    * ausgeblendet) -- nie als 0 % darstellen. */
   goal_achievement_score_bps: number | null;
+  /** mcq4 (N5): exakter gewichteter Wert 0..1 -- Quelle DER Anzeige. */
+  goal_achievement_score_probability?: number | null;
   /** GOAL-ACHIEVABILITY-ATTRIBUTION-001: Plan-Solvenz, null ohne Bewertung. */
   plan_solvency: PlanSolvency | null;
   monte_carlo_paths: MonteCarloPaths;
   /** MC-CONTEXT-001: Zielerreichung gehoert zu einer veralteten Allokation. */
   target_allocation_stale?: boolean;
   staleness_hinweis?: string | null;
+  /** R-00d: Definition, Währung, Stand und Bezugsgrösse des Fehlbetrags. */
+  shortfall_note?: string | null;
+  /** zielwk2 (CIO 5): Statusschwelle (Zielniveau je Härtegrad) vom Server. */
+  status_legend?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -654,6 +782,8 @@ export interface BeratungsprotokollEntry {
   conflict_disclosure_ids: string[];
   suitability_check_id: string | null;
   integrity_hash: string | null;
+  /** True = Prüfsumme passt, False = Eintrag verändert/beschädigt, null = kein Hash. */
+  integrity_verified?: boolean | null;
   retain_until: string | null;
   version: number;
   supersedes_id: string | null;
@@ -714,6 +844,10 @@ export interface StressReplayData {
   note: string;
   weights_bps: Record<string, number>;
   scenarios: StressReplayScenario[];
+  /** H-306 AUD-BT-11: Waehrungsbasis der Szenariozahlen (nicht umgerechnet). */
+  reference_currency?: string | null;
+  currency_converted?: boolean;
+  currency_note?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -789,7 +923,7 @@ export interface ConflictDisclosuresData {
 }
 
 // ---------------------------------------------------------------------------
-// Sektion 26 — A/B-HouseMatrix-Backtest (U-71, re-architektiert 2026-06-09)
+// Sektion 26 — Szenariovergleich (Erwartungswerte), U-71, re-architektiert 2026-06-09
 // ---------------------------------------------------------------------------
 
 export interface AbPolicySummary {
@@ -802,8 +936,11 @@ export interface AbPolicySummary {
   weights_bps?: Record<string, number>;
   expected_return_bps?: number;
   expected_volatility_bps?: number;
-  expected_ter_bps?: number;
-  sharpe_ratio_x100?: number;
+  /** R-00c: null = keine Produktauswahl gebunden (nie 0 als Ersatz). */
+  expected_ter_bps?: number | null;
+  // H-306: null = nicht messbar (nie 0), Grund in sharpe_missing_reason.
+  sharpe_ratio_x100?: number | null;
+  sharpe_missing_reason?: string | null;
 }
 
 export interface AbBucketDiff {
@@ -840,6 +977,9 @@ export interface AbBacktestData {
   risk_metrics_diff: Record<string, number>;
   stress_diff: AbStressDiff[];
   warnings: string[];
+  /** H-294 (D8): Basis -- erwartete Renditen, keine historische Wertentwicklung. */
+  return_basis?: 'expected_cma_returns';
+  label?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -914,7 +1054,25 @@ export interface ProjectionGateData {
 
 export interface AdvisoryReport {
   schema_version: 2;
+  /** CCX-P4: Publikationsstatus der Soll-Allokation (Serverwahrheit, tiefe
+   * Pruefung). Nur PUBLISHED ist kundenwirksam; sonst Entwurf. */
+  allocation_publication?: {
+    status: string;
+    reason_code: string | null;
+    approval_mode_label?: string | null;
+    /** P5b / N-925-04: Envelope-Bezug (Pruefnummer, Fassung) des Beratungsentscheids. */
+    decision_envelope?: {
+      state: 'deliverable' | 'sealed_not_deliverable' | 'none';
+      reason_code?: string | null;
+      pruefnummer?: string | null;
+      fassung?: number | null;
+    } | null;
+  } | null;
+  /** CCX-P4: Hinweis "Entwurf – Soll-Allokation nicht publiziert", sonst null. */
+  allocation_draft_notice?: string | null;
   mandate_id: string;
+  /** Mandatswaehrung (immer vorhanden; G7 N-894-10: Betragsbeschriftung im Bericht). */
+  mandate_currency?: string;
   /** ISO-Timestamp YYYY-MM-DDTHH:MM:SS.SSSZ */
   generated_at: string;
   /** TAX-01 (Audit-Finding, 2026-10-07): Hinweistext bei Steuerdomizil-Mismatch
@@ -1012,7 +1170,74 @@ export interface CostDisclosureTotals {
   first_year_bps: number | null;
 }
 
+/** H-318b: ausgewiesene Betraege der Kostentabelle (core/customer_terms.py::
+ * cost_display_amounts). Die Zeilen ergeben exakt die Totale (groesster Rest,
+ * ganze Einheiten bei decimals 0); `items` parallel zu cost_items. */
+export interface CostDisclosureDisplayAmounts {
+  rule: string;
+  decimals: number;
+  items: (number | null)[];
+  one_time_rappen: number;
+  annual_rappen: number;
+  first_year_rappen: number;
+  /** H-318b P2-7: Fussnote zur Verteilung auf ganze Einheiten. */
+  hinweis?: string | null;
+}
+
+/** K-25c: Mehrwertsteuer auf die Dienstleistungskosten der Firma (Rappen). */
+export interface CostDisclosureVatAmounts {
+  net_rappen: number;
+  vat_rappen: number;
+  gross_rappen: number;
+}
+
+export interface CostDisclosureVat {
+  liable: boolean;
+  /** null = steuerpflichtig, aber ohne gueltigen Satz (keine MWST-Zeile). */
+  rate_bps: number | null;
+  complete: boolean;
+  annual?: CostDisclosureVatAmounts | null;
+  one_time?: CostDisclosureVatAmounts | null;
+}
+
+/** H-314 W4-3: Zeile der Kostenwirkung ueber die Zeit; ``cells`` sind die
+ * fertigen Anzeigezellen des Servers (alle Kanaele zeigen genau diese). */
+export interface CostImpactRow {
+  years: number;
+  gross_rappen: number | null;
+  net_rappen: number | null;
+  difference_rappen: number | null;
+  paid_costs_rappen: number | null;
+  riy_bps_x100: number | null;
+  cells: string[];
+}
+
+export interface CostImpactOverTime {
+  version: string;
+  title: string;
+  columns: string[];
+  intro: string | null;
+  notes: string[];
+  reasons: { reason_code: string; text: string }[];
+  rows: CostImpactRow[];
+  mu_bps: number | null;
+  horizon_years: number | null;
+  is_complete: boolean;
+}
+
+export interface CostFeeSchedule {
+  mode: string;
+  applies_to: string;
+  texts: string[];
+}
+
 export interface CostDisclosureData {
+  /** H-314 W4-3: Wirkung der Kosten ueber die Zeit (fehlt bei Snapshot v1/v2). */
+  cost_impact_over_time?: CostImpactOverTime | null;
+  cost_impact_note?: string | null;
+  fee_schedule?: CostFeeSchedule | null;
+  /** Fehlt, wenn die Firma nicht mehrwertsteuerpflichtig ist. */
+  vat?: CostDisclosureVat | null;
   data_pending: boolean;
   /** ISO-4217, aus mandate.base_currency -- NIE hartkodiert als "CHF"
    * annehmen (COST-RENDER-SEMANTICS-001). */
@@ -1025,6 +1250,8 @@ export interface CostDisclosureData {
   product_cost_coverage_bps: number;
   cost_items: CostDisclosureItem[];
   totals: CostDisclosureTotals;
+  /** H-318b: fehlt bei aelteren Payloads (dann gilt der Rohbetrag). */
+  display_amounts?: CostDisclosureDisplayAmounts | null;
   is_complete: boolean;
   has_estimates: boolean;
   warnings: string[];
@@ -1044,6 +1271,15 @@ export interface CostDisclosureData {
   frozen_at?: string | null;
   source_run_status?: string | null;
   snapshot_schema_version?: number | null;
+  /** H-310b A1 / H-318b P0: Herkunft der Transaktionskosten-Basis;
+   * 'nicht_ausweisbar' -> eigene Zeile «nicht ausweisbar», Totale gekennzeichnet. */
+  transaction_cost_basis?: { status: string; grund?: string | null } | null;
+  /** fee6d: belegte Herkunft der Gebuehren des Laufs (core.fee_agreement.
+   * recommendation_run_fee_origin) und der Umfangsatz daraus
+   * (core.customer_terms.cost_scope_included); fehlt bei blockierten oder
+   * aelteren Payloads -> unbelegt. */
+  fee_origin?: string | null;
+  scope_included?: string | null;
 }
 
 /** C2-Wiring (2026-06-07): Stub-Type fuer engine_configuration.
@@ -1523,7 +1759,16 @@ export type NationalityRecord = ApiResponse<'NationalityResponse'>;
 // ---------------------------------------------------------------------------
 
 export interface OptHistoryCreatePayload {
-  event_type: string;
+  // N-890-13: optional; der Server leitet es aus dem Uebergang ab
+  // (FIDLEG-Werteliste wie OptHistoryCreate.event_type).
+  event_type?:
+    | 'Opting-out zu Professionell'
+    | 'Opting-out zu Institutionell'
+    | 'Opting-in zu Privatkunde'
+    | 'Opting-in zu Professionell'
+    | 'Qualifizierter Anleger bestätigt'
+    | 'Klassifizierung überprüft'
+    | null;
   from_classification: ClientClassification;
   to_classification: ClientClassification;
   client_requested?: boolean;
@@ -1565,6 +1810,8 @@ export interface WealthInflowCreatePayload {
   label: string;
   source_type: WealthInflowSourceType;
   amount_rappen: number;
+  /** CCX-P3-FX: Pflicht (ISO 4217) -- die Waehrung wird nie geraten. */
+  currency: string;
   expected_year: number;
   is_recurring?: number;
   frequency?: WealthInflowFrequency | null;
@@ -1592,6 +1839,8 @@ export interface WealthInflowRecord {
   source_type: string;
   amount_rappen: number;
   expected_year: number;
+  /** CCX-P3-FX: null = Bestand ohne erfasste Waehrung (unbekannt). */
+  currency?: string | null;
   is_recurring: number;
   frequency: string | null;
   duration_years: number | null;

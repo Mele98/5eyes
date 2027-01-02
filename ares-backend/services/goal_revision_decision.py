@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping
 
 from core.evidence import canonical_json, evidence_hash
 
@@ -290,6 +290,20 @@ def goal_revision_hash_part(goal: Any) -> dict[str, str]:
     }
 
 
+# H285-17c: ab dieser Snapshot-Version ist die Ziel-Bezeichnung kein Rechen-
+# Input der Strategie (reine Anzeige, wie bei Positionen und Zahlungsstroemen):
+# ein Umbenennen macht die Soll-Allokation nicht mehr veraltet. Die Engine
+# akzeptiert den v5-Pruefwert (mit Bezeichnung) bestehender Allokationen weiter.
+INPUT_SNAPSHOT_VERSION_GOAL_LABEL_FREE = "strategy_inputs_v6_goal_label_free"
+
+
+def goal_hash_items(items: Iterable[Any], snapshot_version: str | None) -> list:
+    """Kodierte Ziele fuer den Input-Hash; in v6 ohne ``label``."""
+    if snapshot_version != INPUT_SNAPSHOT_VERSION_GOAL_LABEL_FREE:
+        return list(items)
+    return [{key: value for key, value in item.items() if key != "label"} for item in items]
+
+
 def included_goals_with_revisions(db, goals: list) -> list:
     """CASHFLOW-GOAL-INCLUDE-TOGGLE-001 (nur einbezogene Ziele) +
     GOAL-REVISION-DECISION-001 (Decision am Ziel)."""
@@ -370,6 +384,28 @@ def engine_evidence_for_goal(allocation: Any, goal_id: str) -> dict[str, Any] | 
     return None
 
 
+def displayed_engine_evidence_for_goal(allocation: Any, goal_id: str,
+                                       displayed_rows: Iterable[Mapping[str, Any]] | None) -> dict[str, Any] | None:
+    """mcq4 (N7): die Evidenz der ANGEZEIGTEN Zielzeile.
+
+    ``displayed_rows`` sind die Zielzeilen, wie App, Bericht und Anlagestrategie
+    sie zeigen (gespeicherte Optimizer-Zeile -> kanonische Zeile -> Nachbewertung
+    mit der Simulation des Faechers, ``goal_success_status.reevaluate_achievability``;
+    geliefert von ``advisory_report.displayed_goal_rows``). Der Vorschlag gilt nur,
+    wenn ihn die angezeigte Zeile traegt (Status «knapp»/«nicht erreichbar»);
+    ohne Simulation ist die Zeile «nicht bewertbar» und schlaegt nichts vor. So
+    nimmt das Gate nie eine Einstufung an, die die App nicht anbietet. Nur eine
+    Zeile ohne angezeigtes Gegenstueck (Shadow-Evidenz, Altbewertung ohne
+    Zielbezug) faellt auf die gespeicherte Evidenz zurueck."""
+    evidence = engine_evidence_for_goal(allocation, goal_id)
+    if evidence is None:
+        return None
+    for row in displayed_rows or ():
+        if isinstance(row, Mapping) and str(row.get("goal_id")) == str(goal_id) and isinstance(row.get("goal_revision"), Mapping):
+            return dict(row["goal_revision"])
+    return evidence
+
+
 # ---------------------------------------------------------------------------
 # DSG (DSG-ERASURE-NEW-EVIDENCE-001, Nachzug zu #681): der Freitext ``reason``
 # liegt in einer append-only Tabelle und laesst sich bei einer DSG-Loeschung
@@ -420,12 +456,15 @@ def record_goal_revision_decision(
     actor_id: str,
     reason: str,
     new_uuid,
+    displayed_rows: Iterable[Mapping[str, Any]] | None = None,
 ) -> Any:
     """Schreibt EINE neue GoalRevisionDecisionV1 (append-only).
 
     Fail-closed (``GoalRevisionError``, vor jeder Mutation):
     * Begruendung erfuellt die Override-Reason-Qualitaet (422);
-    * Engine-Evidenz der aktuellen Allokation fuer dieses Ziel vorhanden,
+    * Engine-Evidenz der aktuellen Allokation fuer dieses Ziel vorhanden
+      (mcq4 N7: die ANGEZEIGTE Zeile aus ``displayed_rows`` --
+      ``displayed_engine_evidence_for_goal``),
       zum AKTUELLEN Ziel (Snapshot-Hash) berechnet und mit Vorschlag
       ``revision_suggested`` (sonst 409: neu berechnen / kein Vorschlag);
     * keine bereits wirksame Decision fuer denselben Zielstand (409, vor
@@ -454,22 +493,22 @@ def record_goal_revision_decision(
             reason_code="already_active",
         )
     snapshot_hash = goal_snapshot_hash(goal)
-    evidence = engine_evidence_for_goal(allocation, str(goal.id))
+    evidence = displayed_engine_evidence_for_goal(allocation, str(goal.id), displayed_rows)
     if evidence is None:
         raise GoalRevisionError(
-            "Fuer dieses Ziel liegt keine Engine-Auswertung der aktuellen "
+            "Für dieses Ziel liegt keine Engine-Auswertung der aktuellen "
             "Strategie vor. Bitte die Strategie neu berechnen.",
             reason_code="evidence_missing",
         )
     if evidence.get("goal_snapshot_hash") != snapshot_hash:
         raise GoalRevisionError(
-            "Das Ziel wurde seit der letzten Strategie-Berechnung geaendert. "
+            "Das Ziel wurde seit der letzten Strategie-Berechnung geändert. "
             "Bitte die Strategie neu berechnen.",
             reason_code="evidence_stale",
         )
     if not evidence.get("revision_suggested"):
         raise GoalRevisionError(
-            "Die Engine schlaegt fuer dieses Ziel keine Einstufung als "
+            "Die Engine schlägt für dieses Ziel keine Einstufung als "
             "nachrangiges Wunschziel vor.",
             reason_code="not_suggested",
         )

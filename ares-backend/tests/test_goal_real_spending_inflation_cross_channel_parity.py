@@ -59,7 +59,11 @@ _INFLATION_SERIES_BPS = [1000, 1000, 1000]
 _AVAILABLE_WEALTH_RAPPEN = 11_000
 _HORIZON_YEARS = 3
 _RAW_TARGET_RAPPEN = 10_000
-_INFLATED_RAPPEN = 12_100  # 10'000 * 1.10 * 1.10 (zwei Jahre, Faktor 1.0 im laufenden Jahr)
+# zielwk2 (CIO 01.01.2027 Punkt 6): exakte Laufzeit ab Stichtag, ACT/365.25 --
+# 25.10.2026 -> 25.10.2028 sind 731 Tage (Schalttag 29.02.2028) = 731/365.25
+# = 2 + 2/1461 Jahre: 10'000 * 1.10^2 * (1 + 0.10 * 2/1461) = 12'101.66 -> 12'102 (vorher
+# Kalenderjahr-Buckets: 12'100).
+_INFLATED_RAPPEN = 12_102
 
 
 def _now() -> str:
@@ -90,6 +94,10 @@ def _goal(*, value_mode: str = "real", goal_type: str = "Einmalige_Ausgabe", **e
 
 
 def test_optimizer_and_reserve_consumers_agree_on_real_expense_goal_achievability():
+    from fractions import Fraction
+
+    exact = 10_000 * Fraction(11, 10) ** 2 * (1 + Fraction(1, 10) * (Fraction(731 * 4, 1461) - 2))
+    assert round(exact) == _INFLATED_RAPPEN
     goal = _goal()
     with bound_valuation_date(VALUATION):
         liability = goal_to_liability(

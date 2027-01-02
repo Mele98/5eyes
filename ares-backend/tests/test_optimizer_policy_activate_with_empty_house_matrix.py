@@ -94,7 +94,8 @@ def _base_policy_payload(name: str, house_matrix_rows: list[dict]) -> dict:
         "max_real_estate_bps": 2000,
         "max_alternatives_bps": 1000,
         "min_liquidity_bps": 0,
-        "fee_model_json": '{"fee_bps":50}',
+        # H-206 S3: fee_model_json ist streng typisiert (nur kanonische Schluessel).
+        "fee_model_json": '{"default_advisory_fee_bps":50}',
         "notes": "r40-12",
         "house_matrix_rows": house_matrix_rows,
     }

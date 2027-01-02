@@ -24,6 +24,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from tests.monolith_source import read_monolith_bundle  # H3/I-04: inkl. ausgelagerter Teile
+from tests.monolith_source import rounding_module_source  # G7: AresRounding fuer extrahierte Formatter
 
 ROOT = Path(__file__).resolve().parents[2]
 HTML_PATH = ROOT / "ares-desktop" / "frontend" / "ares.html"
@@ -33,20 +35,27 @@ CONTRACT = LIB / "fanAnnotations.contract.json"
 NBSP = " "
 
 _TEXT_FNS = (
-    "fmtLocaleCH", "fmtNumber", "fmtProbPct", "formatCompactCHFAmount",
-    "_fanFinite", "fanEndLabelText", "fanGoalPillText", "fanAboveScaleText",
+    "fmtLocaleCH", "fmtNumber", "fmtProbPct", "fmtProb", "formatCompactCHFAmount", "formatCompactCHF", "formatRappen",
+    "_fanFinite", "fanEndValueText", "fanEndLabelText", "fanGoalPillText", "fanAboveScaleText",
     "fanRangeSentence", "fanSpreadLabelYs", "fanGoalProbability",
 )
 _APP_FNS = _TEXT_FNS + (
     "arrMin", "arrMax", "projectionChartValues", "_projAxisConfig",
-    "hasVisibleStrategyOutputs", "aaFanAnnotationsHidden", "aaFanGoalMarkers",
+    "hasVisibleStrategyOutputs", "aaFanAnnotationsHidden", "aaFanGoalMarkers", "goalStatusView",
     "_aaFanByKey", "renderAaFanRangeSentence", "_aaFanRoundRect",
     "aaDrawFanAnnotations", "syncAaProjectionAxisScales",
+    "projectionEndOfYearText",  # H9 Nachtrag 2: gemeinsame Horizont-Beschriftung
 )
 
 
 def _html() -> str:
-    return HTML_PATH.read_text(encoding="utf-8")
+    return read_monolith_bundle()
+
+
+# mcq4 (N6): Zahl und Stern der Ziel-Pille kommen aus den Funktionen der Zielliste
+# (goal-analysis-integrity.js) -- der Harness laedt sie wie ares.html.
+INTEGRITY_JS = ROOT / "ares-desktop" / "frontend" / "goal-analysis-integrity.js"
+_INTEGRITY_FNS = ("goalSuccessProbability", "goalSuccessIsEstimate")
 
 
 def _extract_function(src: str, name: str) -> str:
@@ -73,9 +82,11 @@ def _node() -> None:
 def _run_js(fns: tuple[str, ...], body: str):
     _node()
     html = _html()
-    script = "\n".join(_extract_function(html, n) for n in fns) + "\n" + body
+    integrity = "\n" + INTEGRITY_JS.read_text(encoding="utf-8").replace("\r\n", "\n")
+    script = (rounding_module_source() + "\n".join(_extract_function(html, n) for n in fns) + "\n"
+              + "\n".join(_extract_function(integrity, n) for n in _INTEGRITY_FNS) + "\n" + body)
     proc = subprocess.run(
-        ["node", "-e", script], capture_output=True, text=True, encoding="utf-8", timeout=60,
+        ["node", "-"], input=script, capture_output=True, text=True, encoding="utf-8", timeout=60,
     )
     assert proc.returncode == 0, proc.stderr
     return json.loads(proc.stdout)
@@ -87,7 +98,7 @@ process.stdout.write(JSON.stringify({
   end:C.end_label_cases.map(function(c){return fanEndLabelText(c[0],c[1]);}),
   pill:C.goal_pill_cases.map(function(c){return fanGoalPillText(c[0],c[1]);}),
   pillEst:C.goal_pill_estimate_cases.map(function(c){return fanGoalPillText(c[0],c[1],c[2]);}),
-  prob:C.goal_probability_cases.map(function(c){return fanGoalProbability(c[0],c[1]);}),
+  prob:C.goal_probability_cases.map(function(c){return fanGoalProbability(c[0]);}),
   above:C.above_scale_cases.map(function(c){return fanAboveScaleText(c[0]);}),
   sentence:C.range_sentence_cases.map(function(c){return fanRangeSentence(c[0],c[1],c[2]);}),
   spread:C.spread_cases.map(function(c){return fanSpreadLabelYs(c[0],c[1],c[2],c[3]);})
@@ -100,7 +111,7 @@ def _expected(c: dict) -> dict:
         "end": [x[2] for x in c["end_label_cases"]],
         "pill": [x[2] for x in c["goal_pill_cases"]],
         "pillEst": [x[3] for x in c["goal_pill_estimate_cases"]],
-        "prob": [x[2] for x in c["goal_probability_cases"]],
+        "prob": [x[1] for x in c["goal_probability_cases"]],
         "above": [x[1] for x in c["above_scale_cases"]],
         "sentence": [x[3] for x in c["range_sentence_cases"]],
         "spread": [x[4] for x in c["spread_cases"]],
@@ -124,9 +135,9 @@ def test_report_matches_fan_contract_and_monolith(tmp_path):
         "end: C.end_label_cases.map((x: any) => F.fanEndLabelText(x[0], x[1])),"
         "pill: C.goal_pill_cases.map((x: any) => F.fanGoalPillText(x[0], x[1])),"
         "pillEst: C.goal_pill_estimate_cases.map((x: any) => F.fanGoalPillText(x[0], x[1], x[2])),"
-        "prob: C.goal_probability_cases.map((x: any) => F.fanGoalProbability(x[0], x[1])),"
-        "above: C.above_scale_cases.map((x: any) => F.fanAboveScaleText(x[0])),"
-        "sentence: C.range_sentence_cases.map((x: any) => F.fanRangeSentence(x[0], x[1], x[2])),"
+        "prob: C.goal_probability_cases.map((x: any) => F.fanGoalProbability(x[0])),"
+        "above: C.above_scale_cases.map((x: any) => F.fanAboveScaleText(x[0], 'CHF')),"
+        "sentence: C.range_sentence_cases.map((x: any) => F.fanRangeSentence(x[0], x[1], x[2], 'CHF')),"
         "spread: C.spread_cases.map((x: any) => F.fanSpreadLabelYs(x[0], x[1], x[2], x[3]))"
         "}));\n",
         encoding="utf-8",
@@ -191,14 +202,17 @@ function mkChart(goals){
             y:{max:yMax,getPixelForValue:function(v){return 340-(v/yMax)*320;}}},
     $fanGoals:goals};
 }
+// mcq4 (N6): Zielzeilen in Produktform (_merge_goal_analysis_with_monte_carlo): die
+// kanonische Zahl steht in success_probability samt Quelle, die Simulationszahl in
+// path_success_probability; ausserhalb des Horizonts evaluation_status not_evaluated.
 var ALLOC={buckets:[{asset_class:'Aktien'}],goal_analysis:[
-  {goal_id:'r',label:'Ruhestand',target_amount_rappen:220000000,target_date:'2040-01-01',path_success_rate_pct:82},
-  {goal_id:'s',label:'Stiftung',target_amount_rappen:5000000000,target_date:'2045-06-30',path_success_rate_pct:31},
+  {goal_id:'r',label:'Ruhestand',target_amount_rappen:220000000,target_date:'2040-01-01',path_success_rate_pct:82,path_success_probability:0.8205,success_probability:0.79,success_probability_source:'reevaluation'},
+  {goal_id:'s',label:'Stiftung',target_amount_rappen:5000000000,target_date:'2045-06-30',path_success_rate_pct:31,path_success_probability:0.31,success_probability:0.31,success_probability_source:'simulation'},
   {goal_id:'n',label:'Ohne Wert',target_amount_rappen:100000000,target_date:'2030-01-01'},
   {goal_id:'x',label:'Rendite',target_amount_rappen:0,target_date:'2030-01-01',path_success_rate_pct:90},
   {goal_id:'h',label:'Spaeter',target_amount_rappen:100000000,target_date:'2070-01-01',path_success_rate_pct:90},
-  {goal_id:'l',label:'Alt',target_amount_rappen:100000000,target_date:'2032-01-01',path_success_rate_pct:57},
-  {goal_id:'o',label:'Draussen',target_amount_rappen:100000000,target_date:'2034-01-01',path_success_rate_pct:57}
+  {goal_id:'l',label:'Alt',target_amount_rappen:100000000,target_date:'2032-01-01',path_success_rate_pct:57,path_success_probability:0.57,success_probability:0.57,success_probability_source:'simulation'},
+  {goal_id:'o',label:'Draussen',target_amount_rappen:100000000,target_date:'2034-01-01',evaluation_status:'not_evaluated',path_success_rate_pct:null,success_probability:null}
 ],goal_achievability:[
   {goal_id:'r',probability:0.79,evaluation_scope:'priority_funded',outside_simulation_horizon:false},
   {goal_id:'l',probability:0.4,evaluation_scope:'legacy_aggregate_unknown'},
@@ -221,13 +235,13 @@ def test_goal_markers_from_goal_analysis():
     # Rendite-Ziel ohne CHF-Wert und Ziel jenseits des Horizonts: kein Marker.
     assert [g["id"] for g in out] == ["r", "s", "n", "l", "o"]
     by = {g["id"]: (g["prob"], g["estimate"]) for g in out}
-    # CIO-Entscheid: kanonisch goal_achievability (priority_funded) = Report-Wert,
-    # NICHT path_success_rate_pct (82) der Simulation.
-    assert by["r"] == (79, False)
+    # CIO-Entscheid: kanonisch die Zahl der Zielzeile (= Report-Wert, Nachbewertung),
+    # NICHT path_success_rate_pct (82) der Simulation. mcq4: Wahrscheinlichkeit 0..1.
+    assert by["r"] == (0.79, False)
     assert out[0]["index"] == 14 and out[0]["valueK"] == 2200
-    # Keine publizierte Evidenz -> Simulationswert als Schaetzung.
-    assert by["s"] == (31, True)
-    assert by["l"] == (57, True)  # nur Altbewertung -> Schaetzung
+    # Simulationsquelle -> Schaetzung (dieselbe Regel wie die Zielliste, goalSuccessIsEstimate).
+    assert by["s"] == (0.31, True)
+    assert by["l"] == (0.57, True)  # nur Altbewertung -> Simulationsquelle -> Schaetzung
     # Priorisiert, aber ausserhalb des Horizonts -> nur Label.
     assert by["o"] == (None, False)
     assert by["n"] == (None, False)
@@ -279,7 +293,8 @@ def test_range_sentence_from_end_year_p10_p90():
         "process.stdout.write(JSON.stringify({s:sentenceEl.textContent,d:sentenceEl.style.display}));"
     )
     assert out == {
-        "s": "In 8 von 10 Verläufen liegt Ihr Vermögen 2050 zwischen CHF 1.60 und 3.40 Mio.",
+        # H9 Nachtrag 2: Label 2050 = "Ende 2049" (wie React-Bericht und Horizont-Anzeige).
+        "s": "Ende 2049 liegen der 10-%- und der 90-%-Wert Ihres Vermögens bei CHF 1.60 und 3.40 Mio.",
         "d": "",
     }
 

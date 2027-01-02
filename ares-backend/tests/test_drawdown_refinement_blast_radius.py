@@ -184,8 +184,18 @@ def test_refinement_changes_only_the_drawdown_keys(monkeypatch) -> None:
     differing = {
         key
         for key in annual_run
-        if key not in DRAWDOWN_KEYS and annual_run[key] != refined_run[key]
+        if key not in DRAWDOWN_KEYS and key != "display_precision" and annual_run[key] != refined_run[key]
     }
+    # mcq2 (A1212 A3): display_precision traegt die Rundungsstufe je Kennzahl; die
+    # Drawdown-Stufen folgen der (verfeinerten) Drawdown-Stichprobe, alles andere
+    # in diesem Block bleibt bit-identisch.
+    def _without_drawdown_steps(block: dict) -> dict:
+        steps = {k: v for k, v in (block.get("kpi_steps_bps") or {}).items() if "max_drawdown" not in k}
+        return {**block, "kpi_steps_bps": steps}
+
+    if _without_drawdown_steps(annual_run["display_precision"]) != _without_drawdown_steps(
+            refined_run["display_precision"]):
+        differing.add("display_precision")
     assert not differing, (
         "Die Drawdown-Verfeinerung hat Werte ausserhalb der Drawdown-Kennzahlen "
         f"veraendert -- der Bruecken-Zufallsstrom leckt in die Haupt-Simulation: "
