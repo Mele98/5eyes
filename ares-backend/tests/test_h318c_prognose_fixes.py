@@ -414,7 +414,9 @@ def test_p2_4_horizon_sentence_names_calendar_years(monkeypatch):
 
 
 @pytest.mark.parametrize("bps,text", [(9_950, "> 99 %"), (9_999, "> 99 %"), (10_000, "100 %"),
-                                      (50, "< 1 %"), (1, "< 1 %"), (0, "0 %"), (51, "1 %"), (6_700, "67 %")])
+                                      # H-399 D3 (CIO): p = 0.005 rundet HALF_UP auf 1 -> «1 %»; «< 1 %» nur bei 0.
+                                      (50, "1 %"), (49, "< 1 %"), (1, "< 1 %"), (0, "0 %"), (51, "1 %"),
+                                      (6_700, "67 %")])
 def test_p2_5_probability_never_rounds_to_certainty(bps, text):
     # mcq4 (N1): dieselben Faelle ueber DIE Anzeige aus p = bps/10'000 (exakter Bruch).
     from core.presentation_rounding import format_probability
@@ -440,7 +442,8 @@ def test_p2_5_probability_bounds_in_app_formatter():
     )
     proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, encoding="utf-8")
     assert proc.returncode == 0, proc.stderr
-    assert json.loads(proc.stdout) == ["> 99 %", "100 %", "< 1 %", "0 %", "74 %"]
+    # H-399 D3: 0.5 % = Fraction(1, 200) rundet HALF_UP auf 1 -> «1 %» (wie Python).
+    assert json.loads(proc.stdout) == ["> 99 %", "100 %", "1 %", "0 %", "74 %"]
 
 
 def test_p2_7_ist_path_rule_in_customer_text():

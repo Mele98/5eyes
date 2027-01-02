@@ -502,6 +502,17 @@ def test_without_contract_results_are_bit_identical_to_before():
         row.pop("shortfall_p25_display_step_rappen")
         assert paths == stripped["simulations"]
         assert row["success_rate_pct"] == int(round(success / paths * 100))
+    # mcq5 (H-399 D2): exaktes p = k/n neben jedem geklemmten Ganzzahlfeld (dieselben
+    # Zaehler, keine neuen Zufallszahlen); hier geprueft, dann entfernt.
+    for exact, pct in (("target_depletion_probability", "target_depletion_probability_pct"),
+                       ("current_depletion_probability", "current_depletion_probability_pct"),
+                       ("target_loss_probability_1y", "target_loss_probability_1y_pct"),
+                       ("current_loss_probability_1y", None),
+                       ("target_downside_probability", "target_downside_probability_pct")):
+        value = stripped.pop(exact)
+        assert 0.0 <= value <= 1.0, exact
+        if pct is not None and stripped.get(pct) is not None:
+            assert abs(value * 100 - stripped[pct]) <= 1, (exact, value, stripped[pct])
     assert _digest(stripped) == PRE_A4_DIGEST
     # Bezugsgroesse = Zielbetrag/Summe der Zahlungen (vom Bewertungsdatum
     # abhaengig, darum kein fester Wert): SOLL und IST dieselbe, je Ziel > 0.

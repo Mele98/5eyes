@@ -318,6 +318,14 @@ def test_v2_says_not_computed_in_api_app_and_pdf(stored):
     assert line in _render_app(stored["legacy_payload"])
 
 
+def _pdf(text: str) -> str:
+    """H-399 D7 (CIO): das PDF setzt ASCII-Minus (Hausregel 7 plain), die App U+2212 --
+    derselbe Satz, kanalgerecht gesetzt."""
+    from core.presentation_rounding import plain_minus
+
+    return plain_minus(text)
+
+
 def test_api_app_pdf_same_cells_and_sentences(stored):
 
     hypo, payload, pdf = _hypo(stored), stored["payload"], stored["pdf"]
@@ -327,17 +335,17 @@ def test_api_app_pdf_same_cells_and_sentences(stored):
     app = _render_app(payload)
     _bytes, flat = _render_pdf(pdf)
     for row in hypo["zeilen"]:
-        assert row["label"] in app and row["label"] in flat
+        assert row["label"] in app and _pdf(row["label"]) in flat
         for side in ("ist", "soll"):
             cell = row[side]
             if cell["status"] == "berechnet":
                 for text in (cell["betrag_text"], cell["prozent_text"]):
                     assert text in app, (row["id"], side, text)
-                    assert text in flat, (row["id"], side, text)
+                    assert _pdf(text) in flat, (row["id"], side, text)
     lines = all_lines(hypo, [])
     assert lines
     for line in lines:
-        assert " ".join(line.split()) in flat, line  # kein Hinweis geht verloren
+        assert _pdf(" ".join(line.split())) in flat, line  # kein Hinweis geht verloren
         assert any(line in t for t in app), line
     assert not any(row["id"] == "H7" for row in hypo["zeilen"])
 
@@ -363,15 +371,15 @@ def test_depotcheck_pdf_results_before_notes(stored):
     # H-332: ein Rest der Hinweise folgt erst nach dem Kopf des naechsten Kapitels.
     text = " ".join(pages[start:])
     text = text[text.index(title):]  # «Grenzen» steht auch beim historischen Stress davor
-    first_row, last_row = text.index(hypo["zeilen"][0]["label"]), text.index(hypo["zeilen"][-1]["label"])
+    first_row, last_row = text.index(_pdf(hypo["zeilen"][0]["label"])), text.index(_pdf(hypo["zeilen"][-1]["label"]))
     assert text.index(title) < first_row < last_row < text.index("Abdeckung") < text.index("Grenzen")
     for line in all_lines(hypo, [("Heutiges Depot", stored["pdf"].chf_events_ist),
                                  ("Vorschlag", stored["pdf"].chf_events_soll)]):
         if line == hypo["freigabe_text"]:  # Freigabevermerk direkt unter der Tabelle
-            assert last_row < text.index(line) < text.index("Abdeckung"), line
+            assert last_row < text.index(_pdf(line)) < text.index("Abdeckung"), line
         elif line != hypo["einleitung"] and line not in {row["label"] for row in hypo["zeilen"]}:
-            assert " ".join(line.split()) in text[text.index("Abdeckung"):], line
-        assert " ".join(line.split()) in text, line
+            assert _pdf(" ".join(line.split())) in text[text.index("Abdeckung"):], line
+        assert _pdf(" ".join(line.split())) in text, line
 
 
 def test_advisory_section_17_results_first_and_no_note_lost():
@@ -388,13 +396,14 @@ def test_advisory_section_17_results_first_and_no_note_lost():
           "note": "", "currency_note": stress_currency_context("CHF", [])["currency_note"],
           "hypothetical": hypo, "chf_events": events}
     text = _flowable_text(_build_stress_replay_flowables(sr, make_advisory_styles()))
-    assert text.index("Finanzkrise") < text.index(hypo["zeilen"][0]["label"]) < text.index(events["scenarios"][0]["label"])
+    assert text.index("Finanzkrise") < text.index(_pdf(hypo["zeilen"][0]["label"])) < text.index(
+        _pdf(events["scenarios"][0]["label"]))
     notes_start = text.index("Was gezeigt wird")
-    assert text.index(events["scenarios"][-1]["label"]) < notes_start
+    assert text.index(_pdf(events["scenarios"][-1]["label"])) < notes_start
     lines = all_lines(hypo, [("Vorschlag", events)], sides=("soll",))
     assert not any(line.startswith("Heutiges Depot") for line in lines)  # nur die gezeigte Spalte
     for line in lines:
-        assert " ".join(line.split()) in text, line
+        assert _pdf(" ".join(line.split())) in text, line
 
 
 def _flowable_text(flowables) -> str:

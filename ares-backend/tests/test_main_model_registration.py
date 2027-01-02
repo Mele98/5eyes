@@ -529,7 +529,11 @@ GOLDEN_SORTED_TABLES_SHA256 = "c6bd25e5fcfea993dcdd595aa6b56de9b50d4aef775823d68
 # Default None; exakte Simulationsquote, Quelle der Prozentanzeige); kein Pfad, kein
 # Feld geaendert (Feld-Diff api/openapi.json: 11 hinzugefuegte, 0 entfernte Zeilen,
 # export_openapi.py; openapi.ts per gen-api-types). Vorher 13f9afdc...df1e.
-GOLDEN_OPENAPI_SHA256 = "219564c8bc4c9c68429391331dfae394c33e08e9829c114526f5a6ed7f5caf99"
+# mcq5 (H-399 D2): MonteCarloResponse + fuenf exakte Quoten p = k/n (optional, Default None,
+# 0..1: target/current_depletion_probability, target/current_loss_probability_1y,
+# target_downside_probability); kein Pfad, kein Feld geaendert (Feld-Diff api/openapi.json:
+# 65 hinzugefuegte, 0 entfernte Zeilen). Vorher 219564c8...caf99.
+GOLDEN_OPENAPI_SHA256 = "3b2910da13832570a555dcbaa81846d4eff21b86c8995b9726aef452c286bbd5"
 
 _PROBE = """
 import hashlib, json
