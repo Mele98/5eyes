@@ -151,8 +151,8 @@ def _function_source(html: str, name: str) -> str:
 def _run_js(goals: list, extra: str = "") -> dict:
     html = _html()
     names = (
-        # H-318c P2-5: die Kachel formatiert ueber fmtProbPct.
-        "fmtNumber", "fmtProbPct", "goalSuccessPct", "goalSuccessIsEstimate", "goalStatusView",
+        # H-318c P2-5 / mcq4 (N5): die Kachel formatiert ueber fmtProb (exakte Wkt.).
+        "fmtNumber", "fmtProbPct", "fmtProb", "goalSuccessProbability", "goalSuccessPct", "goalSuccessIsEstimate", "goalStatusView",
         "goalSuccessSummary", "goalSuccessTileText", "goalSuccessSubText",
     )
     script = (
@@ -235,7 +235,7 @@ def test_tile_and_report_show_the_same_value(monkeypatch, probabilities, weights
     # gibt es keinen Score (test_mcq3_fail_closed.py).
     monkeypatch.setattr(advisory_report, "_report_strategy_monte_carlo",
                         lambda db, m: {"goal_summaries": [{"goal_id": gid} for gid in ids]})
-    report_bps = advisory_report._compute_goal_achievement_score_bps(None, None)
+    report_bps = advisory_report.probability_bps(advisory_report._compute_goal_achievement_score(None, None))  # mcq4
     assert report_bps is not None
 
     # goal_analysis wie aus _build_goal_analysis: weight_bps (Engine-Gewicht)

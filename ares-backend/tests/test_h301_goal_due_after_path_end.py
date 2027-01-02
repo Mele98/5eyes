@@ -148,6 +148,7 @@ _STUBS = (
     "var escapeHtml=function(s){return String(s==null?'':s);};"
     "var formatRappen=function(r){return 'CHF '+Math.round(Number(r||0)/100);};"
     "var fmtProbPct=function(v){return Math.round(Number(v))+' %';};"
+    "var fmtProb=function(p){return p==null?'\u2014':Math.round(p*100)+' %';};"  # mcq4 (N5)
     "var GOAL_SUCCESS_PROBABILITY_TOOLTIP='t';"
     "var engineRuntimeInfoBox=function(t){return t;};"
     "var goalStatusView=function(){return {tone:'x'};};var goalAmpelLegendHtml=function(){return '';};"
@@ -167,6 +168,7 @@ def test_classic_app_shows_not_evaluated_instead_of_numbers():
            "median_achievement_pct": None, "pessimistic_shortfall_rappen": None}
     script = (
         _STUBS + _function_source(main09, "buildMonteCarloGoalsHtml") + ";"
+        + _function_source(integrity, "goalSuccessProbability") + ";"
         + _function_source(integrity, "renderGoalAchievementSollIst") + ";"
         + "var el={style:{}};var document={getElementById:function(){return el;}};"
         + f"var mcHtml=buildMonteCarloGoalsHtml({_json.dumps(mc)});"

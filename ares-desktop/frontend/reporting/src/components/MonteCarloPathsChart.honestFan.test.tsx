@@ -59,6 +59,7 @@ function makeGoal(overrides: Partial<GoalEntry> = {}): GoalEntry {
     target_date: '2040-01-01',
     hardness: 'Primaer',
     probability_bps: 8200,
+    probability: 0.82,  // mcq4 (N5): Quelle der Anzeige
     status: 'erreichbar',
     outside_simulation_horizon: false,
     evaluation_scope: 'priority_funded',
@@ -131,7 +132,7 @@ describe('Ehrlicher Faecher — Ziel-Pille', () => {
 
   it('ohne belastbare Wahrscheinlichkeit nur das Label (keine erfundene Zahl)', () => {
     const goals = [
-      makeGoal({ goal_id: 'a', probability_bps: null }),
+      makeGoal({ goal_id: 'a', probability_bps: null, probability: null }),
       makeGoal({ goal_id: 'b', evaluation_scope: 'legacy_aggregate_unknown' }),
       makeGoal({ goal_id: 'c', outside_simulation_horizon: true }),
     ];

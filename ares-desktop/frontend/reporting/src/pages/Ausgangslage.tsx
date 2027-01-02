@@ -14,7 +14,8 @@ import { ReportPage } from '@/components/ReportPage';
 import {
   formatAge,
   formatBpsAsPct,
-  formatBpsAsProbability,
+  fmtLossPct,
+  fmtProb,
   formatChfRappen,
   formatHorizon,
 } from '@/lib/format';
@@ -30,6 +31,8 @@ interface AusgangslageProps {
 const SUCCESS_KPI_LABEL = 'Erfolgswahrscheinlichkeit je Ziel (gewichtet)';
 const PLAN_KPI_LABEL = 'Plan-Solvenz (alle Ziele gemeinsam)';
 const PROBABILITY_KPIS = new Set([SUCCESS_KPI_LABEL, PLAN_KPI_LABEL]);
+// mcq4 (O3): VaR als Verlust mit Minuszeichen (eine Konvention in App, Bericht, Strategie).
+const LOSS_KPIS = new Set(['VaR 95 %', 'Max Drawdown']);
 
 export function Ausgangslage({ data, projectionGate }: AusgangslageProps) {
   const ci = data.client_info;
@@ -38,8 +41,9 @@ export function Ausgangslage({ data, projectionGate }: AusgangslageProps) {
 
   const kpis = ([
     ['Risikobehafteter Anteil', m.risky_fraction_bps],
-    [SUCCESS_KPI_LABEL, m.zielerreichung_bps],
-    [PLAN_KPI_LABEL, m.plan_solvency_bps ?? null],
+    // mcq4 (N5): Wahrscheinlichkeiten aus dem exakten Wert (keine bps-Zwischenrundung).
+    [SUCCESS_KPI_LABEL, m.zielerreichung_probability ?? null],
+    [PLAN_KPI_LABEL, m.plan_solvency_probability ?? null],
     ['Erw. Volatilität', m.exp_vol_bps],
     ['Erw. Rendite', m.exp_return_bps],
     ['Max Drawdown', m.max_drawdown_bps],
@@ -80,7 +84,7 @@ export function Ausgangslage({ data, projectionGate }: AusgangslageProps) {
           <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
             {kpis.map(([label, bps]) => (
               // H-311 WM-19 / H-318c P2-5: Wahrscheinlichkeiten ganze Prozent, > 99 % / < 1 %.
-              <KpiCard key={label} label={label} value={PROBABILITY_KPIS.has(label) ? formatBpsAsProbability(bps) : formatBpsAsPct(bps)} />
+              <KpiCard key={label} label={label} value={PROBABILITY_KPIS.has(label) ? fmtProb(bps) : LOSS_KPIS.has(label) ? fmtLossPct(bps) : formatBpsAsPct(bps)} />
             ))}
           </div>
         </>

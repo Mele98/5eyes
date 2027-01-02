@@ -15,7 +15,7 @@ from reportlab.platypus import Paragraph, Table, TableStyle
 from core.fee_agreement import FORECAST_FEE_SCOPE_NOTE
 from services.pdf.components.header import _esc
 from services.pdf.components.sollist_vergleich import NOT_MEANINGFUL, depleted
-from core.presentation_rounding import format_bps_as_pct
+from core.presentation_rounding import format_bps_as_pct, format_bps_loss_pct
 from services.pdf.styles import (
     COLOR_BORDER,
     COLOR_BORDER_DANGER,
@@ -66,8 +66,10 @@ def make_risiko_metriken_section(
         # "(Monte Carlo)" heisst. Kundensichtbar falsch etikettiert; keine
         # historische Beobachtung fliesst hier ein.
         ("Max. Drawdown", na_text, na_sub, COLOR_BORDER_WARN) if depleted_mc
-        else ("Max. Drawdown", _fmt_mc_pct(max_drawdown_bps, neg=True), "Median, simuliert", COLOR_BORDER_WARN),
-        ("VaR 95%", _fmt_mc_pct(var_95_bps, neg=True), "1-Jahres-Risiko", COLOR_BORDER_DANGER),
+        # mcq4 (O3): Verluste mit Minuszeichen ueber EINE Funktion (format_bps_loss_pct), wie
+        # Bericht, App und Reporting; passend zur VaR-Definition im Glossar.
+        else ("Max. Drawdown", format_bps_loss_pct(max_drawdown_bps), "Median, simuliert", COLOR_BORDER_WARN),
+        ("VaR 95%", format_bps_loss_pct(var_95_bps), "1-Jahres-Risiko", COLOR_BORDER_DANGER),
     ]
 
     metric_widgets = []
@@ -162,17 +164,14 @@ def _fmt_pct(bps: int | None, *, neg: bool = False) -> str:
     return format_bps_as_pct(bps, decimals=2)
 
 
-def _fmt_mc_pct(bps: int | None, *, neg: bool = False, decimals: int = 1) -> str:
-    """Simulierte Kennzahl (Drawdown, VaR): 0 bps wird als 0 gezeigt
-    (N-858-12); mcq2 (A1212 A3): eine Nachkommastelle -- der Wert ist schon auf
-    die Genauigkeit der Simulation gerundet (>= 2 SE, mindestens 0.1 %).
-    Kennzahlen ohne Rundungsstufe (Median CAGR) behalten zwei Stellen."""
+def _fmt_mc_pct(bps: int | None, *, decimals: int = 1) -> str:
+    """Simulierte Kennzahl ohne Verlust-Vorzeichen (Median CAGR): 0 bps wird als
+    0 gezeigt (N-858-12). Verluste (Drawdown, VaR) laufen ueber
+    ``format_bps_loss_pct`` (mcq4 O3: eine Konvention)."""
     if bps is None:
         return "—"
     if bps == 0:
         return f"{0:.{decimals}f}%"
-    if neg and bps > 0:
-        return "−" + format_bps_as_pct(bps, decimals=decimals)
     return format_bps_as_pct(bps, decimals=decimals)
 
 

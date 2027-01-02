@@ -91,7 +91,9 @@ export function makeAusgangslage(): AusgangslageData {
     key_metrics: {
       risky_fraction_bps: 4250,
       zielerreichung_bps: 8500,
+      zielerreichung_probability: 0.85,  // mcq4 (N5): Quelle der Anzeige
       plan_solvency_bps: 200,
+      plan_solvency_probability: 0.02,
       exp_vol_bps: 1100,
       exp_return_bps: 380,
       max_drawdown_bps: 1620,
@@ -250,6 +252,7 @@ export function makeGoals(): GoalBasedInvestingData {
         target_date: '2042-09-18',
         hardness: 'Primaer',
         probability_bps: 7800,
+        probability: 0.78,  // mcq4 (N5): Quelle der Anzeige
         // P5c / N-930-01: Anzeige-Felder wie vom Server (GOAL_STATUS_DISPLAY).
         status: 'erreichbar',
         status_label: 'erreichbar',
@@ -269,6 +272,7 @@ export function makeGoals(): GoalBasedInvestingData {
         target_date: '2030-01-01',
         hardness: 'Opportunistisch',
         probability_bps: 5500,
+        probability: 0.55,
         status: 'knapp',
         status_label: 'knapp',
         status_tone: 'warn',
@@ -281,10 +285,12 @@ export function makeGoals(): GoalBasedInvestingData {
       },
     ],
     goal_achievement_score_bps: 7250,
+    goal_achievement_score_probability: 0.725,
     plan_solvency: {
       label: 'Plan-Solvenz (alle Ziele gemeinsam)',
       evaluation_scope: 'joint_plan',
       probability_bps: 4600,
+      probability: 0.46,
       status: 'nicht_erreichbar',
       goal_count: 2,
       failure_event_id: 'liquiditaetsengpass-jahr-4',

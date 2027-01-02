@@ -26,7 +26,7 @@ from schemas.wealth import (
 )
 from services.auth import get_client_for_user_or_404, get_current_user, get_mandate_for_user_or_404, require_advisor
 from services.audit import log
-from services.advisory_report_cache import invalidate_mandate as invalidate_advisory_cache
+from services.advisory_report_cache import displayed_goal_rows, invalidate_mandate as invalidate_advisory_cache
 from services.cashflow_timeline import SUPPORTED_FREQUENCIES, normalize_frequency, normalize_nature
 from services.data_classification import enforce_data_classification
 from core.property_gate import (  # K1 Property-Gate
@@ -1780,6 +1780,7 @@ def create_goal_revision_decision(
         decision = record_goal_revision_decision(
             db, goal=goal, mandate=mandate, allocation=allocation,
             actor_id=current_user.id, reason=body.reason, new_uuid=new_uuid,
+            displayed_rows=displayed_goal_rows(db, mandate) if allocation is not None else None,  # mcq4 (N7)
         )
         log(db, user_id=current_user.id, user_name=current_user.full_name,
             table_name="goal_revision_decisions", record_id=decision.id, action="CREATE",

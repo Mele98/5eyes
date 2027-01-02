@@ -104,4 +104,6 @@ def test_outer_gate_shows_computed_zero_metrics():
     pdf = ReportLabRenderer().render_anlagestrategie(CTX, data)
     flat = " ".join(" ".join((pg.extract_text() or "") for pg in PdfReader(BytesIO(pdf)).pages).split()).upper()
     assert "NOCH KEINE MONTE-CARLO-SIMULATION" not in flat
-    assert "VAR 95% 0.0%" in flat  # mcq2 (A1212 A3): simulierte Kennzahl, eine Nachkommastelle
+    # mcq2 (A1212 A3): eine Nachkommastelle; mcq4 (O3): Verlust ueber format_bps_loss_pct
+    # (Hausformat mit Abstand, 0 ohne Vorzeichen).
+    assert "VAR 95% 0.0 %" in flat

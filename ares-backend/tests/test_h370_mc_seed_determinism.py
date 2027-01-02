@@ -61,7 +61,14 @@ PIN_P50_J20_RAPPEN = 83_301_414
 # zielwk3: Digest aus demselben Grund neu (vorher d6dfd49bd98f...a96fa90b2). Die
 # skalare Referenz liefert denselben ganzen Payload: jeder Schluessel ausser den
 # Nachweisfeldern, die sie nicht kennt (F4, model_basis, mcq2-Zaehler), ist gleich.
-PIN_MC_DIGEST = "48c8e3cb3e3431ac7120daca287c0d2ef99c7261fcb648320abcdbcd0f3ff73f"
+# zielwk3 nach Merge mcq4 @75cd2da0: P50 J20 unveraendert (skalare Referenz mit
+# der mcq4-Rundung erneut: 83_301_414, kein abweichender Schluessel). Digest neu,
+# weil die Verzehr-Anzeigequote ueber DIE Prozentregel laeuft (HALF_UP aus k/n,
+# 0 < p < 1 auf 1..99). Einzige Differenz im Digest-Payload gegenueber 48c8e3cb...:
+# target_depletion_cumulative_pct_by_column Spalte 10 k=2 -> 2/20000 = 0.01 % und
+# Spalte 11 k=19 -> 0.095 %: vorher 0, jetzt 1. Fraction-Orakel ueber alle 45
+# Spalten (k aus target_depletion_cumulative_paths_by_column) = Payload.
+PIN_MC_DIGEST = "359059aaa15ee4663b0fd38f246d53d77e31e15b718898d0c52f3a1e299aa93e"
 
 
 def _probe(tmp_dir: Path, hashseed: str, valuation_iso: str = "2027-01-02") -> dict:

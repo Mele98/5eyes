@@ -46,6 +46,7 @@ function aaSeriesValueAt(s,cut){return Number(s[Math.max(0,cut-1)]||0);}
 function simulationCagrBps(){return 300;}
 function formatCompactCHF(v){return 'CHF '+Math.round(v);}
 function fmtPct(v){return String(v);}
+function fanEndValueText(v){return formatCompactCHF(v);}  // mcq4 (N2): Endwert-Text (hier >= 0)
 """
 
 

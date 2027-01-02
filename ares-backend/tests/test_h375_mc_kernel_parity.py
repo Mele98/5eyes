@@ -36,7 +36,10 @@ F4_FIELDS = {"seed_scheme", "draw_scheme", "mc_model_version", "calculation_dige
 # sie werden gegen deren success_rate_pct geprueft (unabhaengige Zaehlung).
 MCQ2_SUMMARY_FIELDS = ("success_paths", "sample_paths", "shortfall_p25_display_step_rappen")
 # mcq2 (A1212 A11): Hash-Pin der eingefrorenen Helfer der Referenzschleife.
-FROZEN_HELPERS_SHA256 = "f58825ec28a2b0d99356435c9bf2737d3989c3606539f1bc142856e6e2144ae7"
+# mcq4 (N4): neu gepinnt -- einzige Aenderung: die zwei Anzeige-Prozentquoten
+# (_depletion_cumulative_pct, _sequence_of_returns_depletion) runden wie das Produkt
+# ueber _rate_pct (HALF_UP aus k/n); Kernlogik unveraendert (vorher f58825ec...6e2144ae7).
+FROZEN_HELPERS_SHA256 = "cec35d6543fbb28ae4a687a98edab9b3c3406cca27e1431a8c32135a85af24ee"
 
 
 @pytest.fixture(scope="module")

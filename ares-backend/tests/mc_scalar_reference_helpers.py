@@ -4,7 +4,9 @@ Verbatim-Kopie der Funktionen aus ``services/portfolio_engine_mc_simulation.py``
 die die eingefrorene Schleife (``tests/mc_scalar_reference.py``) transitiv
 aufruft. Stand 2404bf78 (per AST Zeichen fuer Zeichen gleich), einzige
 Ausnahme ``_monte_carlo_simulations`` (Kappung 20'000 Pfade seit #1212; nur die
-Pfadzahl, keine Fachlogik). Vorher kamen diese Helfer per ``globals().update``
+Pfadzahl, keine Fachlogik) und mcq4: die Anzeige-Prozentquoten laufen wie im
+Produkt ueber ``_rate_pct`` (EINE Rundungsregel, HALF_UP aus k/n, nur Anzeige,
+keine Kernlogik). Vorher kamen diese Helfer per ``globals().update``
 aus dem Produktmodul: aenderte sich einer, aenderten sich Schleife und Kern
 gleichsinnig, und der Paritaetstest konnte es nicht bemerken. Jetzt rechnet die
 Referenz mit dieser Kopie; ``tests/test_h375_mc_kernel_parity.py`` pinnt den
@@ -287,7 +289,7 @@ def _depletion_cumulative_pct(depletion_offsets: list[int | None], columns: int)
     ``target_depletion_probability_pct``). Gerundet: nur als Anzeigewert, nie
     als Schranke (C-H333-01, dafuer ``_depletion_cumulative_paths``)."""
     n = max(1, len(depletion_offsets))
-    return [int(round(running / n * 100)) for running in _depletion_cumulative_counts(depletion_offsets, columns)]
+    return [_rate_pct(running, n) for running in _depletion_cumulative_counts(depletion_offsets, columns)]  # mcq4: DIE Prozentregel (wie Produkt)
 
 def _external_reserve_account(
     advisory_summary: PortfolioSummary,
@@ -762,7 +764,7 @@ def _sequence_of_returns_depletion(
     Ende Vorjahr <= 0) -- nicht das Jahr des letzten Abflusses."""
     n = max(1, len(depletion_offsets))
     depleted = sorted(offset for offset in depletion_offsets if offset is not None)
-    probability_pct = int(round(len(depleted) / n * 100))
+    probability_pct = _rate_pct(len(depleted), n)  # mcq4: DIE Prozentregel (wie Produkt)
     median_year = (start_year + int(depleted[len(depleted) // 2])) if depleted else None
     return probability_pct, median_year
 

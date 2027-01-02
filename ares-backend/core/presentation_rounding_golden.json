@@ -475,6 +475,231 @@
    "screen": "1\u00a0%"
   },
   {
+   "id": "prob_p_0_12495",
+   "fn": "probability",
+   "args": [
+    0.12495
+   ],
+   "plain": "12 %",
+   "screen": "12\u00a0%",
+   "why": "mcq4 N5: direkt aus p; ueber bps (1250) waeren es 13 %"
+  },
+  {
+   "id": "prob_p_0_125",
+   "fn": "probability",
+   "args": [
+    0.125
+   ],
+   "plain": "13 %",
+   "screen": "13\u00a0%",
+   "why": "2'500/20'000: HALF_UP, Python round() lieferte 12"
+  },
+  {
+   "id": "prob_p_0_8985",
+   "fn": "probability",
+   "args": [
+    0.8985
+   ],
+   "plain": "90 %",
+   "screen": "90\u00a0%"
+  },
+  {
+   "id": "prob_p_zero",
+   "fn": "probability",
+   "args": [
+    0
+   ],
+   "plain": "0 %",
+   "screen": "0\u00a0%",
+   "why": "nur k = 0"
+  },
+  {
+   "id": "prob_p_one",
+   "fn": "probability",
+   "args": [
+    1
+   ],
+   "plain": "100 %",
+   "screen": "100\u00a0%",
+   "why": "nur k = n"
+  },
+  {
+   "id": "prob_p_one_float",
+   "fn": "probability",
+   "args": [
+    1.0
+   ],
+   "plain": "100 %",
+   "screen": "100\u00a0%"
+  },
+  {
+   "id": "prob_p_1_of_20000",
+   "fn": "probability",
+   "args": [
+    5e-05
+   ],
+   "plain": "< 1 %",
+   "screen": "<\u00a01\u00a0%",
+   "why": "k = 1: nie 0 %"
+  },
+  {
+   "id": "prob_p_19999_of_20000",
+   "fn": "probability",
+   "args": [
+    0.99995
+   ],
+   "plain": "> 99 %",
+   "screen": ">\u00a099\u00a0%",
+   "why": "k = n-1: nie 100 %"
+  },
+  {
+   "id": "prob_p_0_005",
+   "fn": "probability",
+   "args": [
+    0.005
+   ],
+   "plain": "< 1 %",
+   "screen": "<\u00a01\u00a0%",
+   "why": "Grenze 0.5 % wie probability_050_bounded"
+  },
+  {
+   "id": "prob_p_0_00501",
+   "fn": "probability",
+   "args": [
+    0.00501
+   ],
+   "plain": "1 %",
+   "screen": "1\u00a0%"
+  },
+  {
+   "id": "prob_p_0_995",
+   "fn": "probability",
+   "args": [
+    0.995
+   ],
+   "plain": "> 99 %",
+   "screen": ">\u00a099\u00a0%",
+   "why": "Grenze 99.5 %"
+  },
+  {
+   "id": "prob_p_0_99495",
+   "fn": "probability",
+   "args": [
+    0.99495
+   ],
+   "plain": "99 %",
+   "screen": "99\u00a0%",
+   "why": "direkt: 99.495 -> 99; ueber bps (9950) waere > 99 %"
+  },
+  {
+   "id": "prob_p_none",
+   "fn": "probability",
+   "args": [
+    null
+   ],
+   "plain": "\u2014",
+   "screen": "\u2014"
+  },
+  {
+   "id": "prob_p_str",
+   "fn": "probability",
+   "args": [
+    "0.345"
+   ],
+   "plain": "35 %",
+   "screen": "35\u00a0%"
+  },
+  {
+   "id": "prob_units_0_12495",
+   "fn": "probability_units",
+   "args": [
+    0.12495
+   ],
+   "plain": [
+    "12",
+    "1250"
+   ],
+   "screen": [
+    "12",
+    "1250"
+   ]
+  },
+  {
+   "id": "prob_units_1_of_20000",
+   "fn": "probability_units",
+   "args": [
+    5e-05
+   ],
+   "plain": [
+    "1",
+    "1"
+   ],
+   "screen": [
+    "1",
+    "1"
+   ]
+  },
+  {
+   "id": "prob_units_19999_of_20000",
+   "fn": "probability_units",
+   "args": [
+    0.99995
+   ],
+   "plain": [
+    "99",
+    "9999"
+   ],
+   "screen": [
+    "99",
+    "9999"
+   ]
+  },
+  {
+   "id": "prob_units_zero",
+   "fn": "probability_units",
+   "args": [
+    0
+   ],
+   "plain": [
+    "0",
+    "0"
+   ],
+   "screen": [
+    "0",
+    "0"
+   ]
+  },
+  {
+   "id": "prob_units_one",
+   "fn": "probability_units",
+   "args": [
+    1
+   ],
+   "plain": [
+    "100",
+    "10000"
+   ],
+   "screen": [
+    "100",
+    "10000"
+   ]
+  },
+  {
+   "id": "prob_units_0_125",
+   "fn": "probability_units",
+   "args": [
+    0.125
+   ],
+   "plain": [
+    "13",
+    "1250"
+   ],
+   "screen": [
+    "13",
+    "1250"
+   ]
+  },
+  {
    "id": "number_group_half_up",
    "fn": "number",
    "args": [

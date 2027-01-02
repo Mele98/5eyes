@@ -907,7 +907,10 @@ def _merge_goal_analysis_with_monte_carlo(
             row.update({
                 "achievement_score": int(summary.get("score", item.get("achievement_score") or 0)),
                 "success_rate_pct": int(summary.get("success_rate_pct") or 0),
-                "path_success_rate_pct": probability_pct(_simulation_probability(summary)),  # mcq3 (B8)
+                # mcq4 (N1/N5): IST-Zahl exakt (Zaehler/Nenner) fuer DIE Anzeige (format_probability),
+                # das Ganzzahlfeld aus demselben Wert (HALF_UP direkt, 0 < p < 1 geklemmt).
+                "path_success_probability": _simulation_probability(summary),
+                "path_success_rate_pct": probability_pct(_simulation_probability(summary)),
                 "funded_ratio_p50": float(summary.get("funded_ratio_p50") or 0),
                 "median_achievement_pct": int(summary.get("median_achievement_pct") or 0),
                 "pessimistic_shortfall_rappen": max(0, int(summary.get("pessimistic_shortfall_rappen") or 0)),
@@ -923,11 +926,15 @@ def _merge_goal_analysis_with_monte_carlo(
             })
         probability = None if not_evaluated else canonical.get(str(item.get("goal_id") or ""))
         source = sources.get(str(item.get("goal_id") or ""), SUCCESS_SOURCE_OPTIMIZER)
-        if probability is None and summary and not not_evaluated:
-            probability = max(0.0, min(1.0, float(summary.get("success_rate_pct") or 0) / 100.0))
+        note_row = notes.get(str(item.get("goal_id") or "")) or {}
+        unmeasured = bool(note_row.get("reevaluation_unavailable")) and note_row.get("evaluation_scope") == "priority_funded"
+        if unmeasured:  # mcq4 (N3): zertifizierte Zeile ohne Messung -> «nicht bewertbar» mit Grund, keine Ersatzzahl
+            row["status_reevaluation_note"] = note_row.get("status_reevaluation_note")
+        if probability is None and summary and not not_evaluated and not unmeasured:
+            probability = _simulation_probability(summary)  # mcq4 (N4): Zaehler/Nenner, nicht success_rate_pct/100
             source = SUCCESS_SOURCE_SIMULATION
         if probability is not None:
-            pct = probability_pct(probability)  # mcq3 (B8): eine Rundung (p -> bps -> %), HALF_UP
+            pct = probability_pct(probability)  # mcq4 (N1/N5): direkt aus p, HALF_UP, 0 < p < 1 geklemmt
             meta = notes.get(str(item.get("goal_id") or "")) or {}
             row.update({
                 "success_probability": probability,

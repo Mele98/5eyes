@@ -32,8 +32,15 @@ SCALAR_PROJECTION_FIELDS: dict[str, tuple[str, ...]] = {
     "goal_based_investing.goal_achievement_score_bps": (
         "goal_based_investing", "goal_achievement_score_bps",
     ),
+    "goal_based_investing.goal_achievement_score_probability": (
+        "goal_based_investing", "goal_achievement_score_probability",
+    ),
     "goal_based_investing.goals.probability_bps": (
         "goal_based_investing", "goals", "[]", "probability_bps",
+    ),
+    # mcq4 (N5): exakter Wert der Anzeige -- dieselbe Grenze wie die bps.
+    "goal_based_investing.goals.probability": (
+        "goal_based_investing", "goals", "[]", "probability",
     ),
     "goal_based_investing.plan_solvency": (
         "goal_based_investing", "plan_solvency",

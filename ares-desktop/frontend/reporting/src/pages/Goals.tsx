@@ -15,7 +15,7 @@ import type {
 import { AmpelPill } from '@/components/AmpelPill';
 import { MonteCarloPathsChart } from '@/components/MonteCarloPathsChart';
 import { ReportPage } from '@/components/ReportPage';
-import { formatBpsAsPct, formatBpsAsProbability, formatChfRappen } from '@/lib/format';
+import { formatBpsAsPct, fmtProb, formatChfRappen } from '@/lib/format';
 import { GoalAnalysisIntegrityForAdvisor } from '@/sections/goals/GoalAnalysisIntegrityNotice';
 import {
   nextSortConfig,
@@ -73,7 +73,7 @@ export function Goals({ data, projectionGate, mandateId }: GoalsProps) {
       {/* R-00d (CIO 24.12.): beide Kopfkennzahlen gleich prominent nebeneinander. */}
       <div className="grid gap-4 md:grid-cols-2" data-testid="goal-headline-kpis">
         <AchievementScoreKpi
-          scoreBps={projectionsHidden ? null : data.goal_achievement_score_bps}
+          score={projectionsHidden ? null : data.goal_achievement_score_probability}
           hiddenHint={
             projectionsHidden
               ? projectionGate?.hinweis || 'Projektionen ausgeblendet.'
@@ -284,13 +284,13 @@ function SortableTh({
 // ("—"), nie eine gemessene 0 %. Bei ausgeblendetem Projection-Gate ersetzt
 // der gemeinsame Gate-Hinweis die Beschreibung.
 function AchievementScoreKpi({
-  scoreBps,
+  score,
   hiddenHint,
 }: {
-  scoreBps: number | null | undefined;
+  score: number | null | undefined;
   hiddenHint: string | null;
 }) {
-  const display = formatBpsAsProbability(scoreBps);
+  const display = fmtProb(score); // mcq4 (N5): direkt aus dem exakten Wert
   return (
     <section className="border-l-4 border-accent bg-canvas-subtle px-6 py-5">
       <p className="text-micro uppercase tracking-widest text-ink-subtle">{WEIGHTED_SUCCESS_LABEL}</p>
@@ -320,7 +320,7 @@ function PlanSolvencyKpi({ plan }: { plan: GoalBasedInvestingData['plan_solvency
         {plan.label || PLAN_SOLVENCY_LABEL}
       </p>
       <p className="mt-2 font-serif text-display text-ink" data-testid="plan-solvency-value">
-        {formatBpsAsProbability(plan.probability_bps)}
+        {fmtProb(plan.probability)}
       </p>
       <p className="mt-1 text-caption text-ink-muted">{PLAN_SOLVENCY_NOTE}</p>
     </section>
@@ -351,7 +351,7 @@ function GoalRow({ g }: { g: GoalEntry }) {
       <td className="py-4 text-right align-top font-mono text-ink">
         {/* H301-02: ausserhalb Horizont = nicht bewertet, nie 0 %. */}
         {/* H-311 WM-19: ganze Prozent (Simulationsgenauigkeit), nur Anzeige. */}
-        {g.outside_simulation_horizon ? 'nicht bewertet' : formatBpsAsProbability(g.probability_bps)}
+        {g.outside_simulation_horizon ? 'nicht bewertet' : fmtProb(g.probability)}
       </td>
       <td className="py-4 pl-4 text-right align-top font-mono text-ink" data-testid="goal-shortfall">
         {shortfallText(g.goal_shortfall)}

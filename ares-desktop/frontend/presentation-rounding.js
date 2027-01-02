@@ -122,30 +122,43 @@
     var diff = (ra.neg ? -ra.units : ra.units) - (rb.neg ? -rb.units : rb.units);
     return formatPpBps({ neg: diff < ZERO, coef: diff < ZERO ? -diff : diff, exp: 2 - n }, n, opts);
   }
-  // mcq3 (B8): EINE Rundung jeder angezeigten Wahrscheinlichkeit (Spiegel von
-  // core.presentation_rounding.probability_bps/probability_pct): exakt HALF_UP auf
-  // der Dezimalform (BigInt), p -> bps -> ganze %; nur exakt 0/1 wird 0/10000.
-  function probabilityBps(p) {
+  // mcq4 (N1/N5): Spiegel von core.presentation_rounding._probability_units,
+  // probability_bps/probability_pct/format_probability. DIREKT aus dem exakten p
+  // (BigInt-Dezimalform), HALF_UP ohne Zwischenrundung; 0 < p < 1 geklemmt.
+  function belowOne(d) { return d.exp < 0 && d.coef < pow10(-d.exp); }
+  function probabilityUnits(p, digits) {
     var d = toDecimal(p);
     if (!d) return null;
     if (d.neg || d.coef === ZERO) return 0;
-    var units = Number(roundUnits(scale(d, 4), 0).units);
-    var belowOne = d.exp < 0 && d.coef < pow10(-d.exp);
-    if (units >= 10000) return belowOne ? 9999 : 10000;
-    return Math.max(1, units);
+    var full = Math.pow(10, digits);
+    if (!belowOne(d)) return full;
+    var units = Number(roundUnits(scale(d, digits), 0).units);
+    return Math.min(full - 1, Math.max(1, units));
   }
-  function probabilityPct(p) {
-    var bps = probabilityBps(p);
-    return bps === null ? null : Math.floor((bps + 50) / 100);
-  }
+  function probabilityBps(p) { return probabilityUnits(p, 4); }
+  function probabilityPct(p) { return probabilityUnits(p, 2); }
   // H-318c P2-5 (Bankpraxis): eine Wahrscheinlichkeit zeigt nie 100 % bzw. 0 %,
-  // ausser exakt: >= 99.5 -> "> 99 %", ]0, 0.5] -> "< 1 %".
+  // ausser exakt: >= 99.5 -> "> 99 %", ]0, 0.5] -> "< 1 %" (exakt, ohne Float-Vergleich).
   function formatProbabilityPct(valuePct, opts) {
-    var v = (valuePct === null || valuePct === undefined || valuePct === '') ? NaN : Number(valuePct);
+    var d = toDecimal(valuePct);
     var sep = glyphs((opts || {}).typography).pctSep;
-    if (v >= 99.5 && v < 100) return '>' + sep + '99' + sep + '%';
-    if (v > 0 && v <= 0.5) return '<' + sep + '1' + sep + '%';
-    return formatPercent(valuePct, 0, opts);
+    if (d && !d.neg && d.coef !== ZERO) {
+      var shift = d.exp + 1, whole, rest = false;
+      if (shift >= 0) whole = d.coef * pow10(shift);
+      else { var q = pow10(-shift); whole = d.coef / q; rest = d.coef % q !== ZERO; }
+      var t995 = BigInt(995), t1000 = BigInt(1000), t5 = BigInt(5);
+      if (whole >= t995 && whole < t1000) return '>' + sep + '99' + sep + '%';
+      if (whole < t5 || (whole === t5 && !rest)) return '<' + sep + '1' + sep + '%';
+    }
+    return formatPercent(d || valuePct, 0, opts);
+  }
+  // DIE Anzeige einer Wahrscheinlichkeit 0..1 (= format_probability).
+  function formatProbability(p, opts) {
+    var d = toDecimal(p);
+    if (!d) return NO_VALUE;
+    if (d.neg || d.coef === ZERO) return formatProbabilityPct(0, opts);
+    if (!belowOne(d)) return formatProbabilityPct(100, opts);
+    return formatProbabilityPct(scale(d, 2), opts);
   }
   function currencyExponent(currency) {
     var c = String(currency || '').toUpperCase().trim();
@@ -395,6 +408,8 @@
       case 'pp_difference_bps': return formatPpDifferenceBps(args[0], args[1], args.length > 2 ? args[2] : 1, o);
       case 'percent': return formatPercent(args[0], args.length > 1 ? args[1] : 1, o);
       case 'probability_pct': return formatProbabilityPct(args[0], o);
+      case 'probability': return formatProbability(args[0], o);
+      case 'probability_units': return [String(probabilityPct(args[0])), String(probabilityBps(args[0]))];
       case 'money_minor': return formatMoneyMinor(args[0], args[1], args[2], args.length > 3 ? args[3] : null, o);
       case 'signed_money_minor': return formatSignedMoneyMinor(args[0], args[1], args[2], args.length > 3 ? args[3] : null, o);
       case 'money_compact_minor': return formatMoneyCompactMinor(args[0], args[1], args[2], o);
@@ -511,6 +526,7 @@
     probabilityBps: probabilityBps,
     probabilityPct: probabilityPct,
     formatProbabilityPct: formatProbabilityPct,
+    formatProbability: formatProbability,
     formatPpBps: formatPpBps,
     formatPpDifferenceBps: formatPpDifferenceBps,
     currencyExponent: currencyExponent,

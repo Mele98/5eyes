@@ -19,7 +19,7 @@ describe('Ziel ausserhalb des Horizonts', () => {
   it('zeigt "nicht bewertet" statt einer Erfolgs-Wkt.', () => {
     const data = makeGoals();
     data.goals = data.goals.map((g, i) =>
-      i === 0 ? { ...g, probability_bps: null, outside_simulation_horizon: true, status: 'ausserhalb_horizont' } : g,
+      i === 0 ? { ...g, probability_bps: null, probability: null, outside_simulation_horizon: true, status: 'ausserhalb_horizont' } : g,
     );
     render(<MemoryRouter><Goals data={data} /></MemoryRouter>);
     const row = screen.getByText(data.goals[0].label).closest('tr') as HTMLElement;

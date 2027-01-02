@@ -118,7 +118,7 @@ def _prob_cell(probability: float | None) -> str:
         value = float(probability)
     except (TypeError, ValueError):
         return "—"
-    # H-318c P2-5: > 99 % / < 1 %; mcq3 (B8): dieselbe Kette p -> bps -> % wie Bericht und App.
+    # H-318c P2-5: > 99 % / < 1 %; mcq4 (N1): DIE Anzeige direkt aus p (HALF_UP), wie Bericht und App.
     return format_probability(value)
 
 

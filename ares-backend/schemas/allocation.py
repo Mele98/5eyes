@@ -1718,6 +1718,8 @@ class GoalAnalysisResponse(BaseModel):
     timing_label: Optional[str] = None
     success_rate_pct: Optional[int] = None
     path_success_rate_pct: Optional[int] = None
+    # mcq4 (N1): exakte IST-Wkt. (Zaehler/Nenner) -- Quelle DER Anzeige (format_probability).
+    path_success_probability: Optional[float] = None
     # GOAL-STATUS-BY-SUCCESS-001: kanonische Erfolgs-Wkt. (Optimizer-Evidenz,
     # sonst Simulation) + Quelle; Gewicht wie im Bericht (Goal.weight_bps roh).
     success_probability: Optional[float] = None

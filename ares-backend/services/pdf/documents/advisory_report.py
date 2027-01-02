@@ -108,7 +108,7 @@ from services.pdf.components.advisory_palette import (
 )
 from core.presentation_rounding import (
     goal_value_formatters,  # zielwk2
-    allocation_pct_texts, format_bps_as_probability, format_bps_loss_pct, format_pp_bps, format_pp_difference_bps,
+    allocation_pct_texts, format_bps_loss_pct, format_probability, format_pp_bps, format_pp_difference_bps,
 )
 from services.pdf.components.mc_paths_chart import build_mc_paths_drawing, fan_value_basis_note
 from services.pdf.components.swiss_numbers import (
@@ -940,12 +940,15 @@ def _build_key_metrics_row(metrics: dict, styles: dict, *, depletion: str | None
     karten = [
         ("Risikobehafteter Anteil", format_bps_as_pct(metrics.get("risky_fraction_bps"))),
         # H-311 WM-19: ganze Prozent (nur Anzeige); H-318c P1-4: Etikett wie Sektion 11.
-        (GOAL_WEIGHTED_SUCCESS_LABEL, format_bps_as_probability(metrics.get("zielerreichung_bps"))),
-        (PLAN_SOLVENCY_LABEL, format_bps_as_probability(metrics.get("plan_solvency_bps"))),
+        # mcq4 (N5): DIE Anzeige direkt aus dem exakten Wert (keine bps-Zwischenrundung).
+        (GOAL_WEIGHTED_SUCCESS_LABEL, format_probability(metrics.get("zielerreichung_probability"))),
+        (PLAN_SOLVENCY_LABEL, format_probability(metrics.get("plan_solvency_probability"))),
         ("Erw. Volatilität", format_bps_as_pct(metrics.get("exp_vol_bps"))),
         ("Median-Rendite (simuliert)", na or format_bps_as_pct(exp_return)),
-        ("Max Drawdown", na or format_bps_as_pct(metrics.get("max_drawdown_bps"))),
-        ("VaR 95 %", format_bps_as_pct(metrics.get("var_95_bps"))),
+        # mcq4 (O3): Verluste mit Minuszeichen -- EINE Konvention (format_bps_loss_pct) wie
+        # Anlagestrategie, App und Reporting, passend zur Definition im Glossar.
+        ("Max Drawdown", na or format_bps_loss_pct(metrics.get("max_drawdown_bps"))),
+        ("VaR 95 %", format_bps_loss_pct(metrics.get("var_95_bps"))),
     ]
     cells = [
         # Der Verzehr-Hinweis ist laenger als eine Zahl: kleinere Schrift,
@@ -1580,15 +1583,15 @@ def _build_goals_flowables(gbi: dict, styles: dict, *, currency: str = "CHF") ->
     out.append(_hr())
     out.append(Spacer(1, 5 * mm))
 
-    score_bps = gbi.get("goal_achievement_score_bps")
+    score = gbi.get("goal_achievement_score_probability")  # mcq4 (N5): exakter Wert der Anzeige
     goals = gbi.get("goals") or []
     plan = gbi.get("plan_solvency") or None
-    if not (goals and isinstance(plan, dict) and plan.get("probability_bps") is not None):
+    if not (goals and isinstance(plan, dict) and plan.get("probability") is not None):
         plan = None
-    if score_bps is not None or plan is not None:
+    if score is not None or plan is not None:
         # R-00d (CIO 24.12.): gewichteter Mittelwert und Plan-Solvenz gleich
         # prominent nebeneinander, je mit Definition (keine neue Rechnung).
-        out.append(_goal_headline_kpis(score_bps, plan, styles))
+        out.append(_goal_headline_kpis(score, plan, styles))
         out.append(Spacer(1, 5 * mm))
 
     mc = gbi.get("monte_carlo_paths") or {}
@@ -1777,24 +1780,24 @@ def _failure_cause_flowables(goals: list[dict], styles: dict, *, currency: str) 
     return out
 
 
-def _goal_headline_kpis(score_bps, plan: dict | None, styles: dict):
+def _goal_headline_kpis(score, plan: dict | None, styles: dict):
     """Kopfkennzahlen der Zielanalyse: gewichtete Erfolgswahrscheinlichkeit je
     Ziel und Plan-Solvenz in gleicher Groesse nebeneinander, je mit Definition.
     Fehlt eine der beiden, steht die andere allein (nie ein erfundener Wert)."""
     label_style = _ar_paragraph_style(styles["micro"], color=COLOR_INK_SUBTLE, font=FONT_SANS_BOLD)
     note_style = _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED)
     cells = []
-    if score_bps is not None:
-        cells.append((GOAL_WEIGHTED_SUCCESS_LABEL, int(score_bps), GOAL_WEIGHTED_SUCCESS_NOTE))
+    if score is not None:
+        cells.append((GOAL_WEIGHTED_SUCCESS_LABEL, score, GOAL_WEIGHTED_SUCCESS_NOTE))
     if plan is not None:
         label = _safe_string(plan.get("label")) or PLAN_SOLVENCY_LABEL
-        cells.append((label, int(plan["probability_bps"]), PLAN_SOLVENCY_NOTE))
+        cells.append((label, plan["probability"], PLAN_SOLVENCY_NOTE))
     columns = []
-    for label, bps, note in cells:
+    for label, probability, note in cells:
         columns.append([
             Paragraph(_escape(label.upper()), label_style),
             Paragraph(
-                f"<font size='28' color='#0F1C2E'><b>{_escape(format_bps_as_probability(bps))}</b></font>",
+                f"<font size='28' color='#0F1C2E'><b>{_escape(format_probability(probability))}</b></font>",
                 _ar_paragraph_style(styles["body"], color=COLOR_INK, leading=32),
             ),
             Paragraph(_escape(note), note_style),
@@ -1904,7 +1907,7 @@ def _goals_table(
         status_rows.append(status_fields)
         prob = (
             "nicht bewertet" if g.get("outside_simulation_horizon")  # H301-02
-            else format_bps_as_probability(g.get("probability_bps"))  # H-311 WM-19, H-318c P2-5
+            else format_probability(g.get("probability"))  # H-311 WM-19, H-318c P2-5; mcq4 (N5): direkt aus p
         )
         # mcq3 (P3): Typ-Etikett aus customer_terms.GOAL_TYPE_LABELS (eine Quelle).
         kind_texts.append(" · ".join(filter(None, (goal_type_label(g.get("goal_type")) if g.get("goal_type") else "",

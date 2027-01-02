@@ -584,6 +584,10 @@ def run_case(fn: str, args: Sequence[Any], typography: str) -> Any:
         return format_percent(args[0], opt(1, 1), typography=t)
     if fn == "probability_pct":
         return format_probability_pct(args[0], typography=t)
+    if fn == "probability":
+        return format_probability(args[0], typography=t)
+    if fn == "probability_units":
+        return [str(probability_pct(args[0])), str(probability_bps(args[0]))]
     if fn == "money_minor":
         return format_money_minor(args[0], args[1], args[2], args[3] if len(args) > 3 else None, typography=t)
     if fn == "signed_money_minor":
@@ -614,24 +618,30 @@ def format_bps_as_pct(bps: Any, *, decimals: int = 1) -> str:
     return format_percent_bps(bps, decimals)
 
 
-def probability_bps(probability: Any) -> int | None:
-    """mcq3 (B8): EINE Rundung jeder angezeigten Wahrscheinlichkeit (0..1 -> bps).
-
-    Exakt und ``ROUND_HALF_UP`` auf der Dezimalform (``to_decimal``: Float ueber
-    ``repr``, Ganzzahl-Arithmetik, kein ``round()`` mit Banker's Rounding):
-    2'500/20'000 = 0.125 -> 1250. Ausserhalb 0..1 auf den Rand; H-318c P2-5:
-    nur exakt 0/1 wird 0/10000 (0.99996 -> 9999, 0.00004 -> 1). JS-Spiegel
-    ``AresRounding.probabilityBps`` (presentation-rounding.js)."""
+def _probability_units(probability: Any, digits: int) -> int | None:
+    """mcq4 (N1/N5): Wahrscheinlichkeit 0..1 -> ganze Einheiten von 10^-digits,
+    DIREKT aus dem exakten Wert (``to_decimal``: Float ueber ``repr``, Ganzzahl-
+    Arithmetik), ``ROUND_HALF_UP`` ohne Zwischenrundung. H-318c P2-5: fuer
+    0 < p < 1 auf [1, 10^digits - 1] geklemmt -- nur exakt 0/1 wird 0/voll."""
     d = to_decimal(probability)
     if d is None:
         return None
-    neg, coef, exp = d
+    neg, coef, _exp = d
     if neg or coef == 0:
         return 0
-    _neg, units = _round_units(_scale(d, 4), 0)
-    if units >= 10000:
-        return 9999 if _below_one(d) else 10000
-    return max(1, units)
+    full = 10 ** digits
+    if not _below_one(d):
+        return full
+    _neg, units = _round_units(_scale(d, digits), 0)
+    return min(full - 1, max(1, units))
+
+
+def probability_bps(probability: Any) -> int | None:
+    """mcq3 (B8): bps einer Wahrscheinlichkeit (Status-Schwelle tau, Sortierung,
+    Publikation) -- aus DEMSELBEN exakten Wert wie die Anzeige
+    (``format_probability``), nie Eingang der Anzeige: 0.125 -> 1250,
+    0.99996 -> 9999, 0.00004 -> 1. JS-Spiegel ``AresRounding.probabilityBps``."""
+    return _probability_units(probability, 4)
 
 
 def _below_one(d: tuple[bool, int, int]) -> bool:
@@ -640,27 +650,29 @@ def _below_one(d: tuple[bool, int, int]) -> bool:
 
 
 def probability_pct(probability: Any) -> int | None:
-    """mcq3 (B8): ganze Prozent einer Wahrscheinlichkeit -- IMMER aus den
-    publizierten bps (``probability_bps``), HALF_UP auf Ganzzahlen. Eine Kette
-    p -> bps -> % fuer Payload, PDF, Bericht, Reporting und App: 0.125 -> 13.
+    """mcq4 (N1/N5): ganze Prozent einer Wahrscheinlichkeit DIREKT aus p
+    (HALF_UP auf die Anzeigestelle, keine bps-Zwischenrundung: 0.12495 -> 12,
+    0.125 -> 13); 0 < p < 1 auf 1..99 geklemmt (nie 0/100 ausser exakt).
+    Ganzzahlfeld der Payload; angezeigt wird ``format_probability``.
     JS-Spiegel ``AresRounding.probabilityPct``."""
-    bps = probability_bps(probability)
-    return None if bps is None else (bps + 50) // 100
+    return _probability_units(probability, 2)
 
 
-def format_probability(probability: Any) -> str:
-    """Wahrscheinlichkeit 0..1 als Kundentext (ganze Prozent mit Grenzen),
-    ueber dieselbe Kette wie ``probability_pct``."""
-    return format_bps_as_probability(probability_bps(probability))
-
-
-def format_bps_as_probability(bps: Any) -> str:
-    """Wahrscheinlichkeit in bps -> ganze Prozent mit Grenzen (H-318c P2-5,
-    ``format_probability_pct``): ``9960 -> > 99 %``, ``30 -> < 1 %``."""
-    d = to_decimal(bps)
+def format_probability(probability: Any, *, typography: str = "plain") -> str:
+    """mcq4 (N1/N5): DIE Anzeige einer Wahrscheinlichkeit 0..1 -- direkt aus
+    dem exakten p (HALF_UP auf ganze Prozent, keine bps-Zwischenrundung).
+    Grenzen (H-318c P2-5, ``format_probability_pct``): 0 < p < 1 nie 0 %/100 %,
+    sondern ``< 1 %`` bzw. ``> 99 %``; nur exakt 0 bzw. 1 -> ``0 %``/``100 %``.
+    JS/TS-Spiegel ``AresRounding.formatProbability`` (Golden ``probability``)."""
+    d = to_decimal(probability)
     if d is None:
         return NO_VALUE
-    return format_probability_pct(_scale(d, -2))
+    neg, coef, _exp = d
+    if neg or coef == 0:
+        return format_probability_pct(0, typography=typography)
+    if not _below_one(d):
+        return format_probability_pct(100, typography=typography)
+    return format_probability_pct(_scale(d, 2), typography=typography)
 
 
 def format_bps_signed_pct(bps: Any, *, decimals: int = 1) -> str:
@@ -737,7 +749,7 @@ __all__ = [
     "format_amount_minor", "format_apportioned_percent_bps", "format_bps_as_pct", "goal_value_formatters",
     "format_bps_signed_pct", "format_compact_amount", "format_decimal", "format_minor_number",
     "format_money_compact_minor", "format_money_minor", "format_number", "format_pct_value",
-    "format_bps_as_probability", "format_probability", "probability_bps", "probability_pct", "format_percent", "format_percent_bps", "format_pp_bps", "format_pp_difference_bps", "format_probability_pct", "format_signed_money_minor",
+    "format_probability", "probability_bps", "probability_pct", "format_percent", "format_percent_bps", "format_pp_bps", "format_pp_difference_bps", "format_probability_pct", "format_signed_money_minor",
     "golden_path", "golden_vectors", "load_golden", "ordered_for_apportionment",
     "presentation_amounts", "presentation_artifact", "run_case", "split_largest_remainder",
     "sub_allocation_pct_texts", "to_decimal", "whole_units",

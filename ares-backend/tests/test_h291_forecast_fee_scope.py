@@ -184,6 +184,7 @@ var sollist=mk('aa-goal-sollist');
 var document={readyState:'complete',getElementById:function(id){return DOM[id]||null;},createElement:function(){return mk('');}};
 function escapeHtml(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;');}
 function fmtProbPct(v){return String(v)+' %';}
+function fmtProb(p){return p==null?'\u2014':String(Math.round(p*100))+' %';}
 function formatRappen(v){return String(v);}
 function goalStatusView(){return {tone:'var(--n6)'};}
 function goalAmpelLegendHtml(){return '';}

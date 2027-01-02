@@ -382,7 +382,7 @@ export function MonteCarloPathsChart({
           const prob = goalProbability(goal);
           const pillText = fanGoalPillText(
             goal.label || goal.goal_id,
-            prob?.pct ?? null,
+            prob?.probability ?? null,
             prob?.estimate ?? false,
           );
           const pillW = Math.round(pillText.length * 5.6 + 14);
@@ -628,21 +628,17 @@ export function selectFanBands(paths: MonteCarloPaths, n: number): FanBands | nu
 }
 
 /**
- * Erfolgswahrscheinlichkeit fuer die Ziel-Pille -- gleiche Regel wie die App
- * (fanGoalProbability): kanonisch `probability_bps` bei `priority_funded`.
- * Der Report kennt keinen Simulations-Fallback (null), Altbewertung bzw.
- * ausserhalb des Horizonts -> nur Label.
+ * Erfolgswahrscheinlichkeit fuer die Ziel-Pille -- dieselbe Regel wie die App
+ * (fanGoalProbability, mcq4 N6): die Berichtszeile auf die Zielzeilen-Form
+ * abgebildet, Zahl = exakter Wert `probability` (Quelle der Anzeige, mcq4 N5).
+ * Der Bericht kennt keine Simulationsquelle; Altbewertung -> nur Label.
  */
-export function goalProbability(goal: GoalEntry): { pct: number; estimate: boolean } | null {
-  const bps = goal.probability_bps;
-  return fanGoalProbability(
-    {
-      probability: typeof bps === 'number' && Number.isFinite(bps) ? bps / 10000 : null,
-      evaluation_scope: goal.evaluation_scope,
-      outside_simulation_horizon: goal.outside_simulation_horizon,
-    },
-    null,
-  );
+export function goalProbability(goal: GoalEntry): { probability: number; estimate: boolean } | null {
+  if (goal.evaluation_scope !== 'priority_funded') return null;
+  return fanGoalProbability({
+    success_probability: goal.probability ?? null,
+    outside_simulation_horizon: goal.outside_simulation_horizon,
+  });
 }
 
 function bandPolygon(

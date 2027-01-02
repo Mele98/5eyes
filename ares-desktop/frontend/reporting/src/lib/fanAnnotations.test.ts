@@ -13,7 +13,7 @@ import {
   fanGoalProbability,
   fanRangeSentence,
   fanSpreadLabelYs,
-  type FanCanonicalGoalProbability,
+  type FanGoalRow,
   type FanEndKey,
 } from './fanAnnotations';
 
@@ -68,10 +68,11 @@ describe('fanAnnotations — kanonische Quelle der Ziel-Pille (CIO-Entscheid)', 
   });
 
   it.each(
-    (contract as C).goal_probability_cases as Array<
-      [FanCanonicalGoalProbability | null, number | null, { pct: number; estimate: boolean } | null]
+    (contract as C).goal_probability_cases as unknown as Array<
+      [FanGoalRow | null, { probability: number; estimate: boolean } | null]
     >,
-  )('Quelle %j / Simulation %s', (canonical, sim, expected) => {
-    expect(fanGoalProbability(canonical, sim)).toEqual(expected);
+  )('Zielzeile %j', (row, expected) => {
+    // mcq4 (N6): dieselbe Quelle und Stern-Regel wie die Zielliste der App.
+    expect(fanGoalProbability(row)).toEqual(expected);
   });
 });

@@ -30,6 +30,17 @@ REPORTING_TEST = ROOT / "ares-desktop" / "frontend" / "reporting" / "src" / "pag
 EDGE_KS = (0, 1, 750, 756, 996, 999, 1000)
 
 
+def _pct_half_up(k: int, n: int) -> int:
+    """mcq4 (N1/N4): DIE Prozentregel als exaktes Orakel -- HALF_UP aus dem Bruch
+    k/n, 0 < p < 1 auf 1..99 (nur k=0 / k=n zeigen 0 / 100). Z. B. 1/1000 -> 1,
+    996/1000 -> 99 (vorher Banker's round: 0 bzw. 100)."""
+    if k <= 0:
+        return 0
+    if k >= n:
+        return 100
+    return min(99, max(1, (200 * k + n) // (2 * n)))
+
+
 def _longevity_for(k: int, n: int = 1000, *, end: int = 2070, comparison: int = 2074, basis: str = "firm",
                    counts: bool = True):
     """Lauf mit ``n`` Pfaden, davon ``k`` bis Ende ``end`` aufgebraucht (letzte
@@ -68,7 +79,7 @@ def test_codex_case_never_claims_more_than_counted(k, lower, shown):
     tatsaechlich belegt sind 75.6 und 99.6 %."""
     longevity = _longevity_for(k, end=2026, comparison=2027)
     items = longevity["depletion"]["items"]
-    assert items[0] == {"year": 2026, "pct": int(round(k / 1000 * 100)), "depleted_paths": k, "paths": 1000}
+    assert items[0] == {"year": 2026, "pct": _pct_half_up(k, 1000), "depleted_paths": k, "paths": 1000}
     assert items[1] == {"year": 2027, "pct": None, "depleted_paths": k, "paths": 1000, "lower_bound_pct": lower}
     assert lower * 1000 <= 100 * k < (lower + 1) * 1000  # floor, nie aufgerundet
     lines = longevity["lines"]
@@ -99,7 +110,7 @@ def test_lower_bound_is_the_floor_for_any_count():
 def test_probability_text_never_shows_0_or_100_unless_exact(k, n, text):
     from core.customer_terms import longevity_probability_text
 
-    assert longevity_probability_text(int(round(k / n * 100)), k, n) == text
+    assert longevity_probability_text(_pct_half_up(k, n), k, n) == text
     assert longevity_probability_text(76) == "76 %"  # Altdaten ohne Zaehler: wie bisher
 
 
@@ -146,7 +157,7 @@ def test_engine_counts_come_from_the_same_offsets():
         counts = _depletion_cumulative_paths(offsets, columns)
         assert counts["paths"] == len(offsets) and len(counts["depleted"]) == columns
         assert counts["depleted"] == sorted(counts["depleted"]) and counts["depleted"][-1] <= len(offsets)
-        assert _depletion_cumulative_pct(offsets, columns) == [int(round(k / len(offsets) * 100)) for k in counts["depleted"]]
+        assert _depletion_cumulative_pct(offsets, columns) == [_pct_half_up(k, len(offsets)) for k in counts["depleted"]]
         assert counts["depleted"][-1] == sum(1 for o in offsets if o is not None and 0 <= o < columns)
         if all(o is None or o < columns for o in offsets):
             assert _depletion_cumulative_pct(offsets, columns)[-1] == _sequence_of_returns_depletion(offsets, 2026)[0]

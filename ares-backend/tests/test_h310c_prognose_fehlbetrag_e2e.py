@@ -228,10 +228,17 @@ def test_cases_e1_e3_success_status_and_shortfall_from_one_evaluation(session_fa
         # alle Kanaele: derselbe Wert, dieselbe Erfolgs-Wkt.
         for channel in (report_rows[goal_id], strategy_rows[goal_id]):
             assert channel["goal_shortfall"]["shortfall_p25_rappen"] == shortfall
-        # mcq3 (B8): eine Rundung HALF_UP, exakt (nicht round(): Bankers und Float-Fehler).
-        from decimal import ROUND_HALF_UP, Decimal
-        assert report_rows[goal_id]["probability_bps"] == int(
-            (Decimal(repr(probability)) * 10000).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+        # mcq3 (B8) / mcq4 (N8): eine Rundung HALF_UP -- Orakel unabhaengig vom Produkt
+        # ueber den exakten Bruch k/n der Simulation (Fraction), nicht Decimal(repr(p)).
+        from fractions import Fraction
+        counted = next(r for r in payload["goal_achievability"]
+                       if r.get("goal_id") == goal_id and r.get("evaluation_scope") == "priority_funded")
+        exact = Fraction(int(counted["success_paths"]), int(counted["probability_n_paths"]))
+        assert float(exact) == probability, (counted["success_paths"], counted["probability_n_paths"], probability)
+        units = exact * 10_000
+        half_up = (units.numerator * 2 + units.denominator) // (2 * units.denominator)
+        expected = int(units) if exact in (0, 1) else min(9_999, max(1, half_up))
+        assert report_rows[goal_id]["probability_bps"] == expected
         assert report_rows[goal_id]["status"] == row["status"]
     flat = " ".join(advisory_pdf.split())
     assert "(P25): CHF 0." not in flat and "(P25): CHF 0 " not in flat

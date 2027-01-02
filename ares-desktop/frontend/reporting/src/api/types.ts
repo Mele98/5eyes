@@ -228,8 +228,12 @@ export interface WealthSummary {
 export interface KeyMetrics {
   risky_fraction_bps: number | null;
   zielerreichung_bps: number | null;
+  /** mcq4 (N5): exakter Wert 0..1 -- Quelle DER Anzeige (formatProbability). */
+  zielerreichung_probability?: number | null;
   /** H-318c P1-4: Plan-Solvenz (alle Ziele gemeinsam), derselbe Wert wie Sektion 11. */
   plan_solvency_bps?: number | null;
+  /** mcq4 (N5): exakter Wert 0..1 der Plan-Solvenz (Quelle der Anzeige). */
+  plan_solvency_probability?: number | null;
   exp_vol_bps: number | null;
   exp_return_bps: number | null;
   max_drawdown_bps: number | null;
@@ -430,6 +434,8 @@ export interface PlanSolvency {
   evaluation_scope: 'joint_plan';
   /** Anteil der Pfade, auf denen alle Ziele gemeinsam finanziert sind (bps). */
   probability_bps: number;
+  /** mcq4 (N5): exakter Wert 0..1 -- Quelle DER Anzeige (formatProbability). */
+  probability: number;
   status: GoalStatus;
   goal_count: number;
   failure_event_id: string | null;
@@ -460,6 +466,8 @@ export interface GoalEntry {
   hardness: GoalHardness;
   /** Wahrscheinlichkeit in bps (8500 = 85%) */
   probability_bps: number | null;
+  /** mcq4 (N5): exakter Wert 0..1 (bps daraus) -- Quelle DER Anzeige; null = keine Zahl. */
+  probability?: number | null;
   status: GoalStatus;
   /**
    * P5c / N-930-01: Wort, Ton und Farbe des M-3-Status (Server-Tabelle
@@ -650,6 +658,8 @@ export interface GoalBasedInvestingData {
    * (PR #663): null = nicht verfuegbar (keine Bewertung oder Projection-Gate
    * ausgeblendet) -- nie als 0 % darstellen. */
   goal_achievement_score_bps: number | null;
+  /** mcq4 (N5): exakter gewichteter Wert 0..1 -- Quelle DER Anzeige. */
+  goal_achievement_score_probability?: number | null;
   /** GOAL-ACHIEVABILITY-ATTRIBUTION-001: Plan-Solvenz, null ohne Bewertung. */
   plan_solvency: PlanSolvency | null;
   monte_carlo_paths: MonteCarloPaths;

@@ -48,7 +48,7 @@ function withRouter(ui: React.ReactNode) {
 
 describe('Zielerreichung gesamt', () => {
   it('null-Score ohne Gate: "—", nie 0 %', () => {
-    render(withRouter(<Goals data={{ ...makeGoals(), goal_achievement_score_bps: null }} />));
+    render(withRouter(<Goals data={{ ...makeGoals(), goal_achievement_score_bps: null, goal_achievement_score_probability: null }} />));
     expect(screen.getByTestId('achievement-score-value')).toHaveTextContent('—');
     expect(screen.getByTestId('achievement-score-value')).not.toHaveTextContent('0');
   });
@@ -57,7 +57,7 @@ describe('Zielerreichung gesamt', () => {
     render(
       withRouter(
         <Goals
-          data={{ ...makeGoals(), goal_achievement_score_bps: 0 }}
+          data={{ ...makeGoals(), goal_achievement_score_bps: 0, goal_achievement_score_probability: 0 }}
           projectionGate={gate(true)}
         />,
       ),

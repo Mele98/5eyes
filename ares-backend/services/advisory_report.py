@@ -25,7 +25,7 @@ Bezug: docs/planning/2026-05-24-sprint-u-p21-advisory-report-backend.md
 from __future__ import annotations
 from core.customer_terms import goal_value_display, status_legend_for_rows  # zielwk2 (CIO 3/5/7/8)
 from core.goal_fan_marks import fan_marks  # zielwk2 (CIO 7)
-from core.customer_terms import MC_RANGE_BLOCKED_TEXT, sector_label  # H-306 rest2: deutsche Sektornamen; mcq2 A10
+from core.customer_terms import MC_RANGE_BLOCKED_TEXT, fx_basis_blocked_text, sector_label  # H-306 rest2; mcq2 A10; mcq4 N9
 from core.goal_metric_contract import (
     GOAL_STATUS_NOT_ASSESSABLE,
     TAU_UNREACHABLE_PPM,
@@ -384,7 +384,9 @@ def _depot_check_gate_blocked(dc: Mapping[str, Any]) -> bool:
 _PROJECTION_CHANNELS = (
     "ausgangslage.key_metrics",
     "goal_based_investing.goal_achievement_score_bps",
+    "goal_based_investing.goal_achievement_score_probability",  # mcq4 (N5): Quelle der Anzeige
     "goal_based_investing.goals.probability_bps",
+    "goal_based_investing.goals.probability",  # mcq4 (N5): Quelle der Anzeige
     "goal_based_investing.goals.failure_event_distribution",
     "goal_based_investing.goals.failure_cause_summary",
     "goal_based_investing.goals.goal_shortfall",  # R-00d: gespeicherter Fehlbetrag (P25)
@@ -955,6 +957,7 @@ def _bind_key_metric_plan_solvency(payload: dict[str, Any]) -> None:
         return
     plan = (payload.get("goal_based_investing") or {}).get("plan_solvency")
     metrics["plan_solvency_bps"] = plan.get("probability_bps") if isinstance(plan, dict) else None
+    metrics["plan_solvency_probability"] = plan.get("probability") if isinstance(plan, dict) else None  # mcq4 (N5)
 
 
 # ---------------------------------------------------------------------------
@@ -1366,6 +1369,14 @@ def _build_wealth_summary(
     }
 
 
+def displayed_goal_rows(db: Session, mandate: Mandate) -> list[dict]:
+    """mcq4 (N7): die angezeigten Zielzeilen der aktuellen Strategie (dieselbe
+    Nachbewertung wie Sektion 11, App und Anlagestrategie) -- Grundlage des
+    Revisions-Gates (``goal_revision_decision.record_goal_revision_decision``)."""
+    ta = _cached_current_ta(db, mandate)
+    return _load_goal_achievability_view(ta, _report_strategy_monte_carlo(db, mandate))[0] if ta is not None else []
+
+
 def _load_goal_achievability_view(ta, monte_carlo: dict | None = None) -> tuple[list[dict], dict | None]:
     """GOAL-ACHIEVABILITY-ATTRIBUTION-001: (Zielzeilen, Plan-Solvenz) aus
     ``TargetAllocation.goal_achievability_json``.
@@ -1440,6 +1451,8 @@ def _plan_solvency_payload(plan_row: dict | None) -> dict[str, Any] | None:
     return {
         "label": PLAN_SOLVENCY_LABEL,
         "evaluation_scope": "joint_plan",
+        # mcq4 (N5): exakter Wert = Quelle DER Anzeige (format_probability); bps daraus (tau, Sortierung).
+        "probability": probability,
         "probability_bps": _probability_bps(probability),
         "status": str(plan_row.get("status", "") or ""),
         "goal_count": len(goal_ids) if isinstance(goal_ids, list) else 0,
@@ -1447,7 +1460,7 @@ def _plan_solvency_payload(plan_row: dict | None) -> dict[str, Any] | None:
     }
 
 
-def _compute_goal_achievement_score_bps(db: Session, mandate: Mandate) -> int | None:
+def _compute_goal_achievement_score(db: Session, mandate: Mandate) -> float | None:
     """AR-2: einzige Quelle für den Zielerreichungs-Score (gewichteter Mittelwert der
     Goal-Wahrscheinlichkeiten aus goal_achievability_json, weight_bps-gewichtet bzw.
     gleichgewichtet). Genutzt von _build_key_metrics (Karte) UND der Goal-Based-Sektion,
@@ -1471,7 +1484,7 @@ def _compute_goal_achievement_score_bps(db: Session, mandate: Mandate) -> int | 
         return None
     from services.goal_success_status import (
         report_goal_weight,
-        weighted_success_probability_bps,
+        weighted_success_probability,
     )
 
     goal_by_id = {str(g.id): g for g in _cached_active_goals(db, mandate)}
@@ -1485,10 +1498,11 @@ def _compute_goal_achievement_score_bps(db: Session, mandate: Mandate) -> int | 
             continue
         meta = goal_by_id.get(str(r.get("goal_id", "") or ""))
         if r.get("probability") is None:
-            return None  # mcq3 (B1): ohne Zielzahl (gesperrter Faecher) kein Score, nie 0 %
+            return None  # mcq3 (B1) / mcq4 (N3): ohne Zielzahl («nicht bewertbar») kein Score (nie eine Teilmenge), nie 0 %
         probability = float(r.get("probability"))  # 0..1
         pairs.append((probability, report_goal_weight(getattr(meta, "weight_bps", 0) if meta else 0)))
-    return weighted_success_probability_bps(pairs)
+    # mcq4 (N5): exakter gewichteter Wert -- Quelle der Anzeige UND der bps (eine Kette).
+    return weighted_success_probability(pairs)
 
 
 def _build_key_metrics(db: Session, mandate: Mandate) -> dict[str, Any]:
@@ -1508,17 +1522,20 @@ def _build_key_metrics(db: Session, mandate: Mandate) -> dict[str, Any]:
         return {
             "risky_fraction_bps": None,
             "zielerreichung_bps": None,
+            "zielerreichung_probability": None,
             "exp_vol_bps": None,
             "exp_return_bps": None,
             "max_drawdown_bps": None,
             "var_95_bps": None,
         }
+    score = _compute_goal_achievement_score(db, mandate)
     return {
         "risky_fraction_bps": _safe_int(getattr(ta, "risky_fraction_bps", 0)) or None,
         # AR-2: Zielerreichung aus dem geteilten Helper — identisch zum Wert der
         # Goal-Based-Sektion (vorher hartkodiert None → Karte zeigte immer '—',
         # obwohl die Sektion einen echten Score auswies = Inkonsistenz im Bericht).
-        "zielerreichung_bps": _compute_goal_achievement_score_bps(db, mandate),
+        "zielerreichung_bps": _probability_bps(score),
+        "zielerreichung_probability": score,  # mcq4 (N5): Quelle der Anzeige
         # AR-2: Erwartete Vola/Return, Max-Drawdown und VaR95 aus den beim
         # Strategie-Lauf persistierten Monte-Carlo-KPIs (Beratungsvermoegens-
         # Ebene, target_*). Alt-TAs ohne diese Spalten -> None (Karte zeigt "—",
@@ -3130,6 +3147,7 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
                 "target_date": str(getattr(meta, "target_date", "") or ""),
                 "hardness": str(getattr(meta, "hardness", "") or ""),
                 "probability_bps": None,
+                "probability": None,
                 # P5c / N-930-01: ohne M-3 "nicht bewertbar" (fail-closed).
                 **goal_status_display(GOAL_STATUS_NOT_ASSESSABLE),
                 # Formgleichheit mit dem Pfad unten: driften die beiden
@@ -3152,6 +3170,7 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
             # MC-CONTEXT-001 (PR #663): keine Bewertung = nicht verfuegbar,
             # nie eine gemessene 0 %.
             "goal_achievement_score_bps": None,
+            "goal_achievement_score_probability": None,
             "plan_solvency": None,
             "monte_carlo_paths": _bind_span_marks(goals, _build_monte_carlo_paths_section(db, mandate)),
             "shortfall_note": goal_shortfall_note((g["goal_shortfall"] for g in goals), target_column=False),  # R-00d
@@ -3162,6 +3181,9 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
         gid = str(r.get("goal_id", "") or "")
         meta = goal_by_id.get(gid)
         probability = None if r.get("probability") is None else float(r.get("probability"))  # 0..1; mcq3 (B1): None = keine Zahl
+        # H301-02: ausserhalb Horizont = nicht bewertet -> None, nie 0 %.
+        shown_probability = (None if probability is None or r.get("outside_simulation_horizon")
+                              or r.get("status") == "ausserhalb_horizont" else probability)
         # Goal-Typ-spezifisches Zielmass: Vermögensziele nutzen
         # target_wealth_rappen, Cashflow-/Pension-Ziele target_amount_rappen,
         # Rendite-Ziele target_return_bps (= None hier, da kein Rappen-Wert).
@@ -3182,10 +3204,9 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
             "target_date": str(getattr(meta, "target_date", "") or ""),
             "hardness": str(r.get("hardness", "") or ""),
             # H301-02: ausserhalb Horizont = nicht bewertet -> None, nie 0 %.
-            "probability_bps": (
-                None if probability is None or r.get("outside_simulation_horizon") or r.get("status") == "ausserhalb_horizont"
-                else _probability_bps(probability)
-            ),
+            "probability_bps": _probability_bps(shown_probability),
+            # mcq4 (N5): exakter Wert = Quelle DER Anzeige (format_probability), bps daraus.
+            "probability": shown_probability,
             # P5c / N-930-01: M-3-Status der kanonischen Zeile samt Wort/Farbe.
             "status": str(r.get("status", "") or GOAL_STATUS_NOT_ASSESSABLE),
             **goal_status_fields(r),
@@ -3231,7 +3252,7 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
     # Key-Metric-Karte). MC-CONTEXT-001 (Codex-Closure-Review PR #663): None
     # (Gate ausgeblendet / keine bewertbaren Goals) bleibt None -- "nicht
     # verfuegbar" ist keine gemessene Erfolgswahrscheinlichkeit von 0 %.
-    goal_achievement_score_bps = _compute_goal_achievement_score_bps(db, mandate)
+    goal_achievement_score = _compute_goal_achievement_score(db, mandate)
     staleness = _goal_section_staleness(db, mandate)
     if staleness["target_allocation_stale"]:
         # MC-CONTEXT-001: die gespeicherte Zielerreichung gehoert zu einer
@@ -3241,6 +3262,7 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
         for goal in goals:
             goal.update(
                 probability_bps=None,
+                probability=None,
                 status="data_pending",
                 evaluation_scope="data_pending",
                 outside_simulation_horizon=False,
@@ -3262,7 +3284,8 @@ def _build_goal_based_investing(db: Session, mandate: Mandate) -> dict[str, Any]
         # zielwk2 (CIO 5): Statusschwelle je Härtegrad aus der Zielkennzahl.
         "status_legend": None if staleness["target_allocation_stale"] else status_legend_for_rows(
             [g for g in goals if g.get("evaluation_scope") == "priority_funded"], near_miss_ppm=TAU_UNREACHABLE_PPM),
-        "goal_achievement_score_bps": goal_achievement_score_bps,
+        "goal_achievement_score_bps": _probability_bps(goal_achievement_score),
+        "goal_achievement_score_probability": goal_achievement_score,  # mcq4 (N5)
         # GOAL-ACHIEVABILITY-ATTRIBUTION-001: Plan-Solvenz (alle Ziele
         # gemeinsam) genau EINMAL, nie als Zielzeile.
         "plan_solvency": _plan_solvency_payload(plan_row),
@@ -3422,10 +3445,7 @@ def _compute_monte_carlo_paths_section(
             "projection_status": "blocked",
             "reason_code": str(_fx_reason(exc.reason_code)),
             "fx_status": _fx_block_status(exc, basis),
-            "note": (
-                "Die Prognose wird nicht ausgewiesen: für mindestens eine Währung "
-                "fehlt ein belegter, aktueller Wechselkurs (" + exc.reason_code + ")."
-            ),
+            "note": fx_basis_blocked_text(exc.extra.get("currencies")),  # mcq4 (N9): ohne Reason-Code
         }, None)
     gate = _cached_projection_gate(db, mandate)
     if gate.is_hidden:

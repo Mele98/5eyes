@@ -534,13 +534,14 @@ KENNZAHLEN_DEFINITIONS = [
         # H-327 P1-6/P2-1: nur das erste Jahr je Verlauf, cashflow-bereinigt;
         # die Engine weist den Verlust mit Untergrenze 0 aus
         # (portfolio_engine_mc_simulation: max(0, -Quantil)).
-        # H-340 C-H340-06: Schwelle statt Haeufigkeit; Verlust (positive
-        # Zahl) klar von der negativen Rendite getrennt.
-        "Ausgewiesen ist ein Verlust in Prozent des Vermögens, als positive "
-        "Zahl, zum Konfidenzniveau 95 %. Grundlage ist der 5-%-Wert (5-%-Quantil, "
+        # H-340 C-H340-06: Schwelle statt Haeufigkeit. mcq4 (O3): EINE
+        # Vorzeichen-Konvention in allen Kanaelen -- der Verlust steht mit
+        # Minuszeichen (format_bps_loss_pct, wie die Kachel).
+        "Ausgewiesen ist ein Verlust in Prozent des Vermögens, mit Minuszeichen, "
+        "zum Konfidenzniveau 95 %. Grundlage ist der 5-%-Wert (5-%-Quantil, "
         "eine Schwelle) der simulierten Renditen im ersten Jahr, ohne Ein- und "
         "Auszahlungen. Ist diese Rendite "
-        "negativ, etwa −8 %, beträgt der VaR 8 %; ist sie null oder positiv, "
+        "negativ, etwa −8 %, beträgt der VaR −8 %; ist sie null oder positiv, "
         "wird 0 % ausgewiesen. Wie hoch Verluste jenseits dieser Schwelle "
         "ausfallen, sagt der VaR nicht.",
     ),

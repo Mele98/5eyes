@@ -108,7 +108,8 @@ def test_review_card_delta_is_built_from_displayed_values():
 @pytest.mark.parametrize("currency", ["EUR", "JPY"])
 def test_classic_fan_sentences_use_mandate_currency(currency):
     out = run_js(
-        ("fanRangeSentence", "fanAboveScaleText", "formatCompactCHFAmount", "_fanFinite", "aaChartCurrency"),
+        ("fanRangeSentence", "fanAboveScaleText", "formatCompactCHFAmount", "_fanFinite", "aaChartCurrency",
+         "fanEndValueText", "formatCompactCHF", "formatRappen"),  # mcq4 (N2): Endwert-Text
         "return {r:fanRangeSentence(2046,2290000,5610000), a:fanAboveScaleText(5000000)};",
         prelude="var currentMandateData={base_currency:'" + currency + "'};",
     )

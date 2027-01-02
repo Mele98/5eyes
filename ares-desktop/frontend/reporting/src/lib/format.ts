@@ -28,10 +28,9 @@ import {
   formatDecimal,
   formatPercentBps,
   formatStoredAmount,
+  formatProbability,
   formatProbabilityPct,
 } from './presentationRounding.ts';
-// mcq3 (B8): die EINE Wahrscheinlichkeits-Rundung auch fuer fanAnnotations.ts.
-export { probabilityBps } from './presentationRounding.ts';
 
 // G7: alle Rundungen laufen ueber presentationRounding.ts (Policy
 // ares-rounding/1, Decimal ROUND_HALF_UP; identisch zu Classic und PDF).
@@ -127,11 +126,19 @@ export function formatBpsAsPct(
   return fmtPct(bps, options.decimals ?? 1);
 }
 
-/** H-318c P2-5: Wahrscheinlichkeit (bps) in ganzen Prozent, nie «100 %»/«0 %»
- * ausser exakt (> 99 % / < 1 %). Gleicher Vertrag wie PDF und App. */
-export function formatBpsAsProbability(bps: number | null | undefined): string {
+/** mcq4 (O3): VaR/Verlust (positive bps) als Verlust mit Minuszeichen „−12.0 %"
+ * (= core format_bps_loss_pct, App formatRiskLossBps); 0 ohne Vorzeichen. */
+export function fmtLossPct(bps: number | null | undefined): string {
   if (bps === null || bps === undefined || !Number.isFinite(Number(bps))) return '—';
-  return fmtProbPct(Number(bps) / 100);
+  return fmtPct(-Math.abs(Number(bps)), 1);
+}
+
+/** mcq4 (N1/N5): DIE Anzeige einer Wahrscheinlichkeit 0..1 -- direkt aus dem
+ * exakten Wert (core format_probability, HALF_UP ohne bps-Zwischenrundung), nie
+ * «100 %»/«0 %» ausser exakt (> 99 % / < 1 %). Gleicher Vertrag wie PDF und App. */
+export function fmtProb(p: number | null | undefined): string {
+  if (p === null || p === undefined || !Number.isFinite(Number(p))) return '—';
+  return formatProbability(p, SCREEN);
 }
 
 export function formatBpsSignedPct(

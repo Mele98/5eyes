@@ -225,6 +225,8 @@ _TABLE_FNS = (
     "fmtLocaleCH",
     "formatCompactCHFAmount",
     "formatCompactCHF",
+    "formatRappen",  # mcq4 (N2): Endwert-Text (fanEndValueText)
+    "fanEndValueText",
     "setText",
     "simulationPayload",
     "monteCarloPayload",

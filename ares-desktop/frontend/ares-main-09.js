@@ -3169,9 +3169,9 @@ function buildMonteCarloGoalsHtml(mc){
   // H301-02: nicht bewertet (Faelligkeit nach Pfadende) -> Hinweis, nie 0 %/100 %.
   return mc.goal_summaries.slice(0,4).map(function(item){
     var ne=item.evaluation_status==='not_evaluated'||item.success_rate_pct==null;
-    var success=Number(item.success_rate_pct||0);
+    var success=item.sample_paths>0?item.success_paths/item.sample_paths:Number(item.success_rate_pct||0)/100;
     var tone='var(--n7)';
-    return '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:7px 9px;background:var(--bg);border:1px solid var(--b1);border-radius:var(--r)"><div><div style="font-size:12px;font-weight:500;color:var(--n8)">'+escapeHtml(item.label||'Ziel')+'</div><div style="font-size:12px;color:var(--n5);margin-top:3px">'+(ne?escapeHtml(item.evaluation_note||'Nicht bewertet.'):'Medianverm\u00f6gen '+escapeHtml(formatRappen(item.projected_value_p50_rappen||0)))+'</div></div>'+(ne?'':'<div style="text-align:right"><div style="font-size:12px;color:'+tone+';font-weight:600" title="'+escapeHtml(GOAL_SUCCESS_PROBABILITY_TOOLTIP)+'">Erfolgs-Wkt. '+escapeHtml(fmtProbPct(success))+'</div><div style="font-size:12px;color:var(--n5);margin-top:3px" title="Erreichter Anteil des Ziels im mittleren Szenario (Median), auf 100 % begrenzt">Erreichungsgrad (Median) '+escapeHtml(fmtProbPct(Math.min(100,Number(item.funded_ratio_p50||0)*100)))+'</div></div>')+'</div>';
+    return '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:7px 9px;background:var(--bg);border:1px solid var(--b1);border-radius:var(--r)"><div><div style="font-size:12px;font-weight:500;color:var(--n8)">'+escapeHtml(item.label||'Ziel')+'</div><div style="font-size:12px;color:var(--n5);margin-top:3px">'+(ne?escapeHtml(item.evaluation_note||'Nicht bewertet.'):'Medianverm\u00f6gen '+escapeHtml(formatRappen(item.projected_value_p50_rappen||0)))+'</div></div>'+(ne?'':'<div style="text-align:right"><div style="font-size:12px;color:'+tone+';font-weight:600" title="'+escapeHtml(GOAL_SUCCESS_PROBABILITY_TOOLTIP)+'">Erfolgs-Wkt. '+escapeHtml(fmtProb(success))+'</div><div style="font-size:12px;color:var(--n5);margin-top:3px" title="Erreichter Anteil des Ziels im mittleren Szenario (Median), auf 100 % begrenzt">Erreichungsgrad (Median) '+escapeHtml(fmtProbPct(Math.min(100,Number(item.funded_ratio_p50||0)*100)))+'</div></div>')+'</div>';
   }).join('');
 }
 // UX-1 (Befund 8): einheitliche Begriffe/Ampel-Legende fuer alle 70/45-Anzeigen.
@@ -3181,26 +3181,23 @@ function goalStatusLegendText(rows){var l=Array.isArray(rows)?rows:[];for(var i=
 // GOAL-STATUS-BY-SUCCESS-001 (#667): EINE Quelle -- Optimizer-Erfolgs-Wkt. (wie Bericht),
 // sonst Simulation mit Hinweis "Schaetzung aus Simulation". Ampel 70/45, nie Mischwert.
 var GOAL_SUCCESS_ESTIMATE_HINT='Sch\u00e4tzung aus Simulation';
-// goalSuccessPct/goalSuccessIsEstimate: goal-analysis-integrity.js (mcq3, Monolith-Budget).
-// Spiegel von services/goal_success_status.weighted_success_probability_bps
-// (Bericht AR-2): Gewicht Goal.weight_bps roh (success_weight_bps), <= 0 -> 1.
+// goalSuccess*: goal-analysis-integrity.js (mcq3, Monolith-Budget).
+// Spiegel von weighted_success_probability (AR-2): Gewicht success_weight_bps roh, <= 0 -> 1;
+// Anzeige aus dem exakten Mittel (mcq4 N5); fehlt eine Zahl, kein Score (mcq3 B1).
 function goalSuccessSummary(goals){
   var list=Array.isArray(goals)?goals:[];
-  var weightedSum=0,weightTotal=0,scored=0,good=0,tight=0,critical=0,estimated=0;
+  var weightedSum=0,weightTotal=0,scored=0,good=0,tight=0,critical=0,estimated=0,gap=0;
   list.forEach(function(item){
-    var pct=goalSuccessPct(item);
-    if(pct===null)return;
-    var raw=item.success_probability;
-    var p=(raw!==null&&raw!==undefined&&raw!==''&&isFinite(Number(raw)))?Number(raw):pct/100;
+    var p=goalSuccessProbability(item);
+    if(p===null){if(item.status==='nicht_bewertbar')gap=1;return;}
     var w=Number(item.success_weight_bps||0);
     if(!(w>0))w=1;
     weightedSum+=p*w;weightTotal+=w;scored+=1;
     if(goalSuccessIsEstimate(item))estimated+=1;
     var k=goalStatusView(item).key;if(k==='erreichbar')good+=1;else if(k==='knapp')tight+=1;else if(k==='nicht_erreichbar')critical+=1;
   });
-  var weightedBps=weightTotal>0?AresRounding.probabilityBps(weightedSum/weightTotal):null;
-  var weighted=weightedBps===null?null:Math.round(weightedBps/100);
-  return {weighted:weighted,weightedBps:weightedBps,scored:scored,good:good,tight:tight,critical:critical,estimated:estimated};
+  var weightedP=weightTotal>0&&!gap?weightedSum/weightTotal:null;
+  return {weighted:weightedP===null?null:AresRounding.probabilityPct(weightedP),weightedBps:AresRounding.probabilityBps(weightedP),weightedP:weightedP,scored:scored,good:good,tight:tight,critical:critical,estimated:estimated};
 }
 function goalSuccessSubText(summary){
   if(!summary||!summary.scored)return 'Noch keine Simulation';
@@ -3211,7 +3208,7 @@ function goalSuccessSubText(summary){
   return summary.estimated?(text+' \u00b7 '+GOAL_SUCCESS_ESTIMATE_HINT):text;
 }
 function goalSuccessTileText(summary){
-  return summary&&summary.weightedBps!=null?fmtProbPct(summary.weightedBps/100):'\u2014';
+  return summary&&summary.weightedP!=null?fmtProb(summary.weightedP):'\u2014';
 }
 function setGoalSuccessTile(summary){renderGoalHeadlineTile(summary);}
 // Ziele-Tab: Erfolgs-Wkt. aus der aktuellen (nicht veralteten) Allokation.
@@ -3295,10 +3292,9 @@ var PLAN_SOLVENCY_LABEL='Plan-Solvenz (alle Ziele gemeinsam)';
 var PRIORITY_FUNDED_LABEL='Erfolgswahrscheinlichkeit nach Priorit\u00e4t';
 function planSolvencyHtml(plan){
   if(!plan)return '';
-  var pct=Number(plan.probability||0)*100;
   return '<div class="goal-plan-solvency" data-scope="joint_plan" style="display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--n6);padding:6px 8px;background:var(--bg);border:1px solid var(--b1);border-radius:var(--r)">'
     +'<span title="Anteil der simulierten Pfade, auf denen alle Ziele gemeinsam finanziert sind.">'+escapeHtml(PLAN_SOLVENCY_LABEL)+'</span>'
-    +'<strong style="color:var(--n8)">'+escapeHtml(fmtProbPct(pct))+'</strong>'
+    +'<strong style="color:var(--n8)">'+escapeHtml(fmtProb(Number(plan.probability||0)))+'</strong>'
     +'</div>';
 }
 function goalById(goalId){
@@ -3374,7 +3370,7 @@ function renderOptimizerAchievability(result){
     return '<tr data-scope="'+escapeHtml(legacy?'legacy_aggregate_unknown':'priority_funded')+'">'
       +'<td>'+escapeHtml(goalAchievabilityLabel(row))+'</td>'
       +'<td>'+escapeHtml(hardnessDisplay(row.hardness))+'</td>'
-      +'<td class="num">'+escapeHtml(fmtProbPct(prob*100))+'</td>'
+      +'<td class="num">'+escapeHtml(fmtProb(prob))+'</td>'
       +'<td>'+escapeHtml(legacy?'Altbewertung':goalStatusView(row).label)+goalRevisionCellHtml(row)+'</td>'
       +'</tr>';
   }).join('');
@@ -3442,8 +3438,8 @@ function openGoalRevisionDialog(goalId){
   if(nameEl)nameEl.textContent=label;
   var evEl=document.getElementById('grv-evidence');
   if(evEl){
-    var best=rev.best_probability!=null?fmtProbPct(Number(rev.best_probability)*100):'n/a';
-    var tau=rev.tau!=null?fmtProbPct(Number(rev.tau)*100):'n/a';
+    var best=rev.best_probability!=null?fmtProb(Number(rev.best_probability)):'n/a';
+    var tau=rev.tau!=null?fmtProb(Number(rev.tau)):'n/a';
     evEl.textContent='Beste gefundene Allokation: '+best+' (gefordert '+tau+'), Engine '+(rev.engine_version||'n/a');
   }
   var reason=document.getElementById('grv-reason');
@@ -3596,7 +3592,7 @@ function buildDLegend(){
   var hasStrategy=!!(strategyState&&strategyState.allocation&&Array.isArray(strategyState.allocation.buckets)&&strategyState.allocation.buckets.length);
   if(!hasStrategy){
     var snapshot=currentAllocationInputSnapshot();
-    el.innerHTML=aaChartPendingHtml({notice:strategyState&&strategyState.dirty&&strategyState.staleNotice?String(strategyState.staleNotice):'',riskReady:!!snapshot.riskReady,
+    el.innerHTML=aaChartPendingHtml({notice:strategyState&&strategyState.dirty&&strategyState.staleNotice?String(strategyState.staleNotice):'',block:strategyState&&strategyState.blockNotice,riskReady:!!snapshot.riskReady,
       baseText:snapshot.advisoryRappen?formatRappen(snapshot.advisoryRappen,snapshot.wealthCurrency):'Beratungsvermögen noch offen'});
   }else{
     el.innerHTML=aaChartLegendHtml(aaChartAllocItems(),allocationReserveBreakdown(strategyState.allocation));
@@ -4347,8 +4343,8 @@ function buildAnlagestrategieDocHtml(allocation,risk,persona,mandateData,recomme
   if(expectedReturnBps||expectedVolBps){
     var retPct=fmtPct(expectedReturnBps,1);
     var volPct=fmtPct(expectedVolBps,1);
-    var maxDDPct=sim&&sim.max_drawdown_bps!=null?fmtPct(sim.max_drawdown_bps||0,1):null;
-    var varPct=sim&&sim.var_95_bps!=null?fmtPct(sim.var_95_bps||0,1):null;
+    var maxDDPct=sim&&sim.max_drawdown_bps!=null?formatRiskLossBps(sim.max_drawdown_bps):null;
+    var varPct=sim&&sim.var_95_bps!=null?formatRiskLossBps(sim.var_95_bps):null;
     var cagrBps=sim?simulationCagrBps(sim.target_mix_series_rappen):null;
     mcHtml='<div style="margin-bottom:22px">'
       +'<div style="font-size:12px;font-weight:700;letter-spacing:0.13em;text-transform:uppercase;color:#64748b;border-bottom:2px solid #e2e8f0;padding-bottom:6px;margin-bottom:14px">Risikoindikatoren & Prognose (Monte Carlo)</div>'
@@ -4372,7 +4368,7 @@ function buildAnlagestrategieDocHtml(allocation,risk,persona,mandateData,recomme
         +'<td style="padding:8px 12px;font-size:12px;color:#64748b;font-weight:600">RANG '+escapeHtml(String(goal.rank||'—'))+'</td>'
         +'<td style="padding:8px 12px;font-size:12px;color:#334155;font-weight:500">'+escapeHtml(goal.label||'Ziel')+'</td>'
         +'<td style="padding:8px 14px"><div style="height:6px;background:#e2e8f0;border-radius:3px"><div style="height:100%;width:'+barPct+'%;background:'+color+';border-radius:3px"></div></div></td>'
-        +'<td style="padding:8px 12px;font-size:12px;font-weight:700;color:'+color+';text-align:right">'+(success==null?'\u2014':fmtProbPct(success))+(goalSuccessIsEstimate(goal)?('<div style="font-size:12px;font-weight:400;color:#64748b">'+escapeHtml(GOAL_SUCCESS_ESTIMATE_HINT)+'</div>'):'')+'</td>'
+        +'<td style="padding:8px 12px;font-size:12px;font-weight:700;color:'+color+';text-align:right">'+fmtProb(goalSuccessProbability(goal))+(goalSuccessIsEstimate(goal)?('<div style="font-size:12px;font-weight:400;color:#64748b">'+escapeHtml(GOAL_SUCCESS_ESTIMATE_HINT)+'</div>'):'')+'</td>'
         +'<td style="padding:8px 12px;font-size:12px;color:#64748b">'+escapeHtml(strategyGoalTargetText(goal))+'</td>'
         +'</tr>';
     }).join('');

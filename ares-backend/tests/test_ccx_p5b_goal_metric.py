@@ -110,7 +110,11 @@ def test_display_from_payload_in_app_payload_and_report():
     ta.effective_constraints_json = None
     # mcq3 (B1): ohne Simulation fail-closed; hier mit Faecher, Ziel nicht nachbewertet.
     rows = _stored_goal_achievability(ta, monte_carlo={"goal_summaries": [{"goal_id": "__kein_fixture_ziel__"}]})
-    assert rows[0]["status"] == "knapp" and rows[0]["goal_metric_payload_hash"]
+    # mcq4 (N3, H-395): ohne gezaehlte Messung fuer DIESES Ziel ist die Zeile «nicht
+    # bewertbar» mit Grund -- der Optimierer-Status ist keine Ersatzzahl.
+    assert rows[0]["status"] == "nicht_bewertbar"
+    assert rows[0]["reevaluation_unavailable_reason"] == "no_goal_measurement"
+    assert rows[0]["probability"] is None
 
 
 def test_payload_goal_revision_ignores_timestamp_touch_but_not_material_change():

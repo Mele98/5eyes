@@ -498,18 +498,18 @@ EXTRACTED_PART_BUDGETS = {
     "ares-main-06.js": (14, 1138),
     "ares-main-07.js": (78, 6001),
     "ares-main-08.js": (165, 10155),
-    "ares-main-09.js": (4855, 284427),  # K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert; R-00d: Kopfkachel nach goal-analysis-integrity.js; H-321: Jahresachse ebendort; mcq3: goalSuccessPct/IsEstimate ebendort (gesenkt)
+    "ares-main-09.js": (4851, 284408),  # mcq4: Wkt.-Anzeige fmtProb, Kommentare gekuerzt (gesenkt); K-24: Anteilstext nach ist-projection-basis.js; H-287: Snapshot signiert; R-00d: Kopfkachel nach goal-analysis-integrity.js; H-321: Jahresachse ebendort; mcq3: goalSuccessPct/IsEstimate ebendort (gesenkt)
     "ares-main-10.js": (195, 10081),
     "ares-main-11.js": (29, 1531),
-    "ares-main-12.js": (16144, 890191),  # K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js; W4-4: Horizont-Anzeige -> goal-analysis-integrity.js; H-337 btWarningsHtml -> backtest-view.js (int4b/int4c gemessen gesenkt)
+    "ares-main-12.js": (16142, 890140),  # mcq4: fanEndValueText/fmtProb, Kommentare gekuerzt (gesenkt); K-40/K-48: Inflationsplaner, Jahresrenditen -> fx-rates-editor.js; W4-4: Horizont-Anzeige -> goal-analysis-integrity.js; H-337 btWarningsHtml -> backtest-view.js (int4b/int4c gemessen gesenkt)
     "intro-screen.css": (62, 6839),
     "intro-sequence.js": (761, 36764),
-    "aa-chart.js": (349, 22541),
+    "aa-chart.js": (348, 22527),  # mcq4 (O1): Sperrgrund im Leerzustand, Kommentare gekuerzt (gesenkt)
     "ist-projection-gate.js": (234, 13009),  # H-292: IST-only (SOLL-Kurve und K-22-Beschriftung entfallen)
     "session-boundary.js": (150, 7494),
     "ist-projection-basis.js": (95, 5190),  # K-24: aresWealthShareText (aus main-09/12)
     "unsaved-changes.js": (82, 4342),
-    "goal-review-runtime.js": (1514, 82148),  # H-325: gesenkt; PK-10: toter Code reviewImplementationHotspots entfernt (gesenkt)
+    "goal-review-runtime.js": (1513, 82096),  # mcq4: fmtProb (gesenkt); H-325: gesenkt; PK-10: toter Code reviewImplementationHotspots entfernt (gesenkt)
     "client-compliance.js": (467, 29887),  # H-287: data-internal-block (+132 B, #1046 x #1051)
     "kyc-review-policy.js": (428, 25905),  # H-282 §8: Land ohne 2-Zeichen-Kuerzung (aresCountryCode)
     "owner-content.js": (336, 21165),

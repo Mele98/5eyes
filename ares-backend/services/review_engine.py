@@ -10,6 +10,7 @@ from models.profiling import RiskAssessment, current_investment_preference
 from core import sustainability_preference as _sustainability
 from core.band_rule import BAND_ABOVE, BAND_BELOW, band_status
 from core.goal_metric_contract import goal_status_display
+from core.presentation_rounding import format_probability  # mcq4 (N1): DIE Wahrscheinlichkeitsanzeige
 from models.review import AdvisoryLog, RecommendationPosition, RecommendationRun, ReviewTrigger
 from price_updater import summarize_price_quality
 from schemas.review import (
@@ -64,9 +65,9 @@ def goal_attention_items(goal_analysis) -> list[dict]:
 
 def _goal_attention_value(goal: dict) -> str:
     label = goal.get("label")
-    pct = goal.get("success_probability_pct")
-    if str(goal.get("status") or "") == "nicht_erreichbar" and pct is not None:
-        return f"{label}: {int(pct)}%"
+    probability = goal.get("success_probability")
+    if str(goal.get("status") or "") == "nicht_erreichbar" and probability is not None:
+        return f"{label}: {format_probability(probability)}"  # mcq4 (N1): nie «0%» fuer p > 0
     word = goal.get("status_label") or goal_status_display(goal.get("status"))["status_label"]
     return f"{label}: {word}"
 

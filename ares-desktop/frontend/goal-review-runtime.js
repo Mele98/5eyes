@@ -428,8 +428,7 @@ function renderGoalList(items,isDemo){
   }
   var pc={'Hart':'p1','Prim\u00e4r':'p2','Primaer':'p2','Opportunistisch':'p3'};
   zl.innerHTML=items.map(function(goal,index){
-    // GOAL-STATUS-BY-SUCCESS-001: nicht mehr Goal.achievement_score (DB, nie
-    // geschrieben), sondern die Erfolgs-Wkt. der aktuellen Allokation, sonst '\u2014'.
+    // GOAL-STATUS-BY-SUCCESS-001: Erfolgs-Wkt. der aktuellen Allokation, sonst '\u2014'.
     var successRow=isDemo?null:goalSuccessFromCurrentAllocation(goal.id);
     var successPct=goalSuccessPct(successRow);
     var scored=successPct!==null;
@@ -444,7 +443,7 @@ function renderGoalList(items,isDemo){
       '<div class="pd '+(pc[goal.hardness]||'p2')+'">'+(index+1)+'</div>'+
       '<div class="gi"><div class="gn" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span>'+escapeHtml(goal.label||'Ziel')+'</span>'+badges+'</div><div class="gd">'+escapeHtml(meta.filter(Boolean).join(' · '))+'</div>'+(goal.notes?'<div class="gd" style="margin-top:3px;color:var(--n5)">'+escapeHtml(goal.notes)+'</div>':'')+goalEvaluationNoteHtml(goal,true)+'</div>'+
       '<span class="tag '+tagTone+'">'+tagLabel+'</span>'+
-      '<div class="gbw"><div class="gp" title="'+escapeHtml(scored?('Erfolgswahrscheinlichkeit: '+GOAL_SUCCESS_PROBABILITY_TOOLTIP+(goalSuccessIsEstimate(successRow)?(' \u2013 '+GOAL_SUCCESS_ESTIMATE_HINT):'')):'Noch keine aktuelle Strategie berechnet')+'">'+(scored?fmtProbPct(pct):'—')+'</div><div class="gb"><div class="gf '+tone+'" style="width:'+Math.max(0,Math.min(100,scored?Math.round(pct):0))+'%"></div></div></div>'+
+      '<div class="gbw"><div class="gp" title="'+escapeHtml(scored?('Erfolgswahrscheinlichkeit: '+GOAL_SUCCESS_PROBABILITY_TOOLTIP+(goalSuccessIsEstimate(successRow)?(' \u2013 '+GOAL_SUCCESS_ESTIMATE_HINT):'')):'Noch keine aktuelle Strategie berechnet')+'">'+fmtProb(goalSuccessProbability(successRow))+'</div><div class="gb"><div class="gf '+tone+'" style="width:'+Math.max(0,Math.min(100,scored?Math.round(pct):0))+'%"></div></div></div>'+
       '<div class="goal-actions"><label class="inc-switch" draggable="false" title="'+goalIncTitle+'"><input type="checkbox" class="inc-switch-input goal-include-toggle"'+(goalIncluded?' checked':'')+'><span class="inc-switch-track"><span class="inc-switch-thumb"></span></span></label><button class="btn btn-sm goal-edit-action" type="button">Bearbeiten</button><button class="goal-delete-action" type="button">Entfernen</button></div></div>';
   }).join('');
   Array.prototype.forEach.call(zl.querySelectorAll('.goal[data-goalid] .goal-edit-action, .goal[data-goalid] .goal-delete-action'),function(btn){
@@ -1263,7 +1262,7 @@ function renderActionCards(reasoning){
     // P5c / N-930-01: kritisch = M-3-Status "nicht_erreichbar" (keine Ampel 70/45).
     var primarySuccess=goalSuccessPct(primaryGoal);
     var primaryCritical=goalStatusView(primaryGoal).key==='nicht_erreichbar';
-    if(primarySuccess!=null)goalBody+=' Aktuelle Erfolgswahrscheinlichkeit: '+fmtProbPct(primarySuccess)+' ('+goalStatusView(primaryGoal).label+(goalSuccessIsEstimate(primaryGoal)?(', '+GOAL_SUCCESS_ESTIMATE_HINT):'')+').';
+    if(primarySuccess!=null)goalBody+=' Aktuelle Erfolgswahrscheinlichkeit: '+fmtProb(goalSuccessProbability(primaryGoal))+' ('+goalStatusView(primaryGoal).label+(goalSuccessIsEstimate(primaryGoal)?(', '+GOAL_SUCCESS_ESTIMATE_HINT):'')+').';
     if(primaryGoal.evaluation_note)goalBody+=' '+String(primaryGoal.evaluation_note);
     else if(primaryCritical)goalBody+=' Das Ziel ist im aktuellen Setup kritisch und braucht eine explizite Besprechung im Review.';
     pushCard('Ziele & Timing','Relevant','ta',goalBody,primaryCritical?'warn':'good');

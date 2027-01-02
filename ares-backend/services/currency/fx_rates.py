@@ -22,6 +22,7 @@ from datetime import date, datetime, timedelta
 
 from sqlalchemy import text
 
+from core.customer_terms import fx_basis_blocked_text  # mcq4 (O1)
 from core.evidence import SCHEME_V1_ASCII_STR_DEFAULT, evidence_hash
 from core.presentation_rounding import CURRENCY_EXPONENTS, STORAGE_EXPONENT
 from core.reason_codes import DomainError, ReasonCode
@@ -181,9 +182,16 @@ FX_STATUS_MISMATCH = "MISMATCH"
 
 
 class FxBasisError(DomainError):
-    """Keine gueltige, gebundene FX-Basis (``CCX_FX_BASIS_*``)."""
+    """Keine gueltige, gebundene FX-Basis (``CCX_FX_BASIS_*``).
+
+    mcq4 (O1): die Antwort traegt den Kundentext (``customer_text``,
+    ``core.customer_terms.fx_basis_blocked_text``) -- die App zeigt den Grund der
+    Sperre wie Bericht und Anlagestrategie, nie «noch nicht berechnet»."""
 
     channel = "fx_basis"
+
+    def as_detail(self) -> dict:
+        return {**super().as_detail(), "customer_text": fx_basis_blocked_text(self.extra.get("currencies"))}
 
 
 def fx_status_reason(status: str) -> ReasonCode:
