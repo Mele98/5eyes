@@ -31643,6 +31643,11 @@
             ],
             "title": "Strategy Base Rappen"
           },
+          "strategy_wording_agreed": {
+            "default": false,
+            "title": "Strategy Wording Agreed",
+            "type": "boolean"
+          },
           "stress_evaluations": {
             "anyOf": [
               {

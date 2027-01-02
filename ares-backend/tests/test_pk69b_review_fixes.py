@@ -228,9 +228,11 @@ def test_text_guard_quotes_the_versioned_questionnaire_verbatim():
 
 @pytest.mark.parametrize("quota,cap,expected", [
     (264, 300, "Liquiditätsquote der Strategie: 2.6 % (unter der üblichen Obergrenze von 3.0 %). "),
-    (299, 300, "Liquiditätsquote der Strategie: 3.0 % (knapp unter der üblichen Obergrenze von 3.0 %). "),
+    # pk69i (A1182f P2-B): Grenzwort aus den bps; passt es nicht sichtbar zu den
+    # angezeigten Zahlen, steht der exakte Wert dabei (kein «knapp»).
+    (299, 300, "Liquiditätsquote der Strategie: 3.0 % (exakt 2.99 %, unter der üblichen Obergrenze von 3.00 %). "),
     (300, 300, "Liquiditätsquote der Strategie: 3.0 % (an der üblichen Obergrenze von 3.0 %). "),
-    (301, 300, "Liquiditätsquote der Strategie: 3.0 % (knapp über der üblichen Obergrenze von 3.0 %). "),
+    (301, 300, "Liquiditätsquote der Strategie: 3.0 % (exakt 3.01 %, über der üblichen Obergrenze von 3.00 %). "),
     (306, 300, "Liquiditätsquote der Strategie: 3.1 % (über der üblichen Obergrenze von 3.0 %). "),
     (900, 300, "Liquiditätsquote der Strategie: 9.0 % (über der üblichen Obergrenze von 3.0 %). "),
     (264, None, "Liquiditätsquote der Strategie: 2.6 %. "),

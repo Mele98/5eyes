@@ -104,6 +104,11 @@ def _draw_vorvertrag_mark(canvas: Canvas, page_width: float, page_height: float,
     canvas.restoreState()
 
 
+def footer_disclaimer_text(ctx) -> str:
+    """Fuss-Disclaimer eines Dokuments (eine Quelle fuer Fuss und Archiv-Hash)."""
+    return default_documents().text(footer_disclaimer_key(getattr(ctx, "mandate_type", None)))
+
+
 def make_footer_callback(ctx: PDFContext, disclaimer: str | None = None):
     """Returns onPage-Callback fuer ReportLab-Build.
 
@@ -111,9 +116,7 @@ def make_footer_callback(ctx: PDFContext, disclaimer: str | None = None):
         <FIDLEG-Disclaimer>                                 Seite N
     Dokument-Nr. <hash kurz> (nur wenn vorhanden)   Erzeugt: TT.MM.JJJJ HH:MM
     """
-    text = disclaimer if disclaimer is not None else default_documents().text(
-        footer_disclaimer_key(getattr(ctx, "mandate_type", None)),
-    )
+    text = disclaimer if disclaimer is not None else footer_disclaimer_text(ctx)
     # PK-06: keine Rohwerte («Audit: n/a», «keiner versiegelt») im Kunden-PDF;
     # die Dokument-Nr. erscheint nur, wenn sie vorhanden ist (Codex H-355: statt
     # «Audit:»/«Prüfnummer», dieselbe Kurzkennung).

@@ -7427,7 +7427,7 @@ function resetAdvisoryLogModal(){
       if (bucket) {
         var currentPct = fmtPct(bucket.current_weight_bps, 1);
         var targetPct  = sollPct(bucket.asset_class, bucket.target_weight_bps, live.bucket_drifts);
-        var bandMaxPct = fmtPct(bucket.band_max_bps, 1);
+        var bandMaxPct = AresRounding.bandPctTexts(targetPct,bucket.target_weight_bps,bucket.band_min_bps,bucket.band_max_bps,1,{typography:'screen'})[1];
         var driftPp    = fmtNumber(Math.abs(bucket.delta_weight_bps) / 100, 1);
         var rebalChf   = bucket.rebalance_amount_rappen ? formatRappen(bucket.rebalance_amount_rappen) : null;
         var tn = trigger ? escapeHtml(trigger.trigger_name || bucket.asset_class) : escapeHtml(bucket.asset_class);
@@ -14527,7 +14527,7 @@ function renderReviewActionSummary(state){
     return String(row&&row.rebalance_action_code||'')!=='HOLD';
   }));
   if(!items.length){
-    root.innerHTML='<div style="background:var(--pos-lt);border:1px solid rgba(14,107,65,0.2);border-radius:var(--r2);padding:12px"><div style="font-size:12px;font-weight:600;color:var(--n8);margin-bottom:4px">Empfehlung heute</div><div style="font-size:12px;color:var(--n7);margin-bottom:8px">Alle Hauptanlageklassen liegen im vereinbarten Band. Heute steht vor allem Governance, Eignung und Dokumentation im Fokus.</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" x-click="om(\'m-ne\')">Protokoll erfassen</button>'+(hasTradeList?'<button class="btn" x-click="openTradeList()">Handelsliste öffnen</button>':'')+'</div></div>';
+    root.innerHTML='<div style="background:var(--pos-lt);border:1px solid rgba(14,107,65,0.2);border-radius:var(--r2);padding:12px"><div style="font-size:12px;font-weight:600;color:var(--n8);margin-bottom:4px">Empfehlung heute</div><div style="font-size:12px;color:var(--n7);margin-bottom:8px">Alle Hauptanlageklassen liegen im '+AresAgreed(allocation).band+'. Heute steht vor allem Governance, Eignung und Dokumentation im Fokus.</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" x-click="om(\'m-ne\')">Protokoll erfassen</button>'+(hasTradeList?'<button class="btn" x-click="openTradeList()">Handelsliste öffnen</button>':'')+'</div></div>';
     return;
   }
   root.innerHTML='<div style="background:var(--bg);border:1px solid var(--b1);border-radius:var(--r2);padding:12px"><div style="font-size:12px;font-weight:600;color:var(--n8);margin-bottom:8px">Empfehlung heute</div><div style="display:flex;flex-direction:column;gap:6px">'+items.map(function(item){
@@ -14795,7 +14795,7 @@ function renderTriggerBucket(targetId,triggers,state){
         ? ((trigger.threshold_bps!=null?'Schwelle +/-'+fmtPct(trigger.threshold_bps,1):'Markt-Trigger')+(trigger.triggered_notes?' / '+trigger.triggered_notes:''))
         : (trigger.next_due_at?'Review bis '+formatDateSwiss(trigger.next_due_at):'Event-basierter Review-Trigger');
     if(trigger.trigger_type==='Markt'&&liveDrift){
-      detail=formatBpsPercent(liveDrift.current_weight_bps||0)+' Ist vs. '+sollPct(liveDrift.asset_class,liveDrift.target_weight_bps||0,reviewLiveBucketDrifts(state))+' Soll / Band '+formatBpsPercent(liveDrift.band_min_bps||0)+' bis '+formatBpsPercent(liveDrift.band_max_bps||0);
+      var L=liveDrift,tw=L.target_weight_bps||0,sp=sollPct(L.asset_class,tw,reviewLiveBucketDrifts(state));detail=formatBpsPercent(L.current_weight_bps||0)+' Ist vs. '+sp+' Soll / Band '+AresRounding.bandPctTexts(sp,tw,L.band_min_bps||0,L.band_max_bps||0,1,{typography:'screen'}).join(' bis ');
     }
     var actions=status==='Erledigt'
       ? ''
@@ -15189,7 +15189,7 @@ function _rvHeroWealthmanagementHtml(rows,violated,tight,allocation){
     badge='HANDLUNGSBEDARF';
     var top=violated.slice().sort(function(a,b){return Math.abs(Number(b.deltaWeightBps||0))-Math.abs(Number(a.deltaWeightBps||0));})[0];
     headline=violated.length===1?'Bandverletzung bei '+top.assetClass:String(violated.length)+' Bandverletzungen — Rebalancing erforderlich';
-    summary=top.assetClass+': IST '+aresReviewPct(rows,top.assetKey,'ist')+' / SOLL '+sollPct(top.assetClass,top.targetWeightBps,allocation&&allocation.buckets)+' — ausserhalb der vereinbarten Bandbreite. '+top.meta.action+'.';
+    summary=top.assetClass+': IST '+aresReviewPct(rows,top.assetKey,'ist')+' / SOLL '+sollPct(top.assetClass,top.targetWeightBps,allocation&&allocation.buckets)+' — ausserhalb '+AresAgreed(allocation).out+'. '+top.meta.action+'.';
     var live=liveRebalancingPayload(allocation);
     var hasTradeList=!!(live&&Array.isArray(live.position_drifts)&&live.position_drifts.some(function(r){return String(r&&r.rebalance_action_code||'')!=='HOLD';}));
     ctaHtml='<button class="btn-p btn-sm" x-click="openDecisionTemplateModal(\'\')">Entscheidungsvorlage</button>'+(hasTradeList?'<button class="btn btn-sm" x-click="openTradeList()">Handelsliste</button>':'');
@@ -15202,8 +15202,8 @@ function _rvHeroWealthmanagementHtml(rows,violated,tight,allocation){
   } else {
     statusKey='green';bg='var(--pos-lt)';borderColor='rgba(14,107,65,0.2)';dotColor='var(--pos)';
     badge='PORTFOLIO IM BAND';
-    headline='Ihre Strategie entwickelt sich wie vereinbart';
-    summary='Alle '+(rows.length||0)+' Anlageklassen liegen im vereinbarten Band. Heute stehen Umsetzung, Entscheid und Dokumentation im Vordergrund.';
+    var aw=AresAgreed(allocation);headline=aw.head;
+    summary='Alle '+(rows.length||0)+' Anlageklassen liegen im '+aw.band+'. Heute stehen Umsetzung, Entscheid und Dokumentation im Vordergrund.';
     ctaHtml='<button class="btn-p btn-sm" x-click="om(\'m-ne\')">Entscheid protokollieren</button>';
   }
   var chips=_rvHeroCommonChips(allocation,rows,violated,tight);
@@ -15238,7 +15238,7 @@ function _rvHeroConsultingHtml(rows,violated,tight,allocation,state){
   } else {
     statusKey='ok';bg='var(--pos-lt)';dotColor='var(--pos)';
     badge='EMPFEHLUNG AKTUELL';
-    headline='Unsere Empfehlung entspricht weiterhin der vereinbarten Strategie';
+    headline=AresAgreed(allocation).advice;
     summary='Alle '+(rows.length||0)+' Anlageklassen liegen im empfohlenen Band. Heute stehen Beratungsgespräch und Dokumentation im Vordergrund.';
   }
   var chips=_rvHeroCommonChips(allocation,rows,violated,tight);

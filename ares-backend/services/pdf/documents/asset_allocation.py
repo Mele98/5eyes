@@ -14,6 +14,7 @@ from services.pdf.components.single_report_disclaimer import (
     make_single_report_disclaimer,
 )
 from services.pdf.provisional_notice import make_provisional_notice_flowables
+from core.customer_terms import mandate_role_texts
 from core.presentation_rounding import (
     allocation_pct_texts,
     band_pct_texts,
@@ -111,6 +112,7 @@ def build_asset_allocation_flowables(
             advisory_wealth_rappen=data.advisory_wealth_rappen,
             bucket_amounts_rappen=data.bucket_amounts_rappen,
             external_reserve_rappen=data.external_reserve_rappen,
+            mandate_type=ctx.mandate_type or getattr(data, "mandate_type", None),
         ))
         if getattr(data, "strategy_basis_note", None):
             main_page.append(Paragraph(
@@ -139,6 +141,7 @@ def build_asset_allocation_flowables(
             advisory_wealth_rappen=data.advisory_wealth_rappen,
             bucket_amounts_rappen=data.bucket_amounts_rappen,
             external_reserve_rappen=data.external_reserve_rappen,
+            mandate_type=ctx.mandate_type or getattr(data, "mandate_type", None),
         ))
         flowables.append(FitOrFlow(sub_page, head=banner))
     else:
@@ -194,7 +197,6 @@ def _make_structure_description(data: AnlagestrategieData):
 
 RESERVE_ROW_LABEL = "Liquiditätsreserve (ausserhalb der Anlagestrategie)"
 STRATEGY_TOTAL_LABEL = "Total Anlagestrategie (Strategiebasis)"
-ADVISORY_TOTAL_LABEL = "Total Beratungsvermögen"
 
 
 def _bucket_amount(bucket, bps, advisory_wealth_rappen, bucket_amounts_rappen) -> int:
@@ -217,6 +219,7 @@ def _make_main_allocation_table(
     advisory_wealth_rappen: int | None,
     bucket_amounts_rappen=None,
     external_reserve_rappen: int = 0,
+    mandate_type: str | None = None,
 ) -> Table:
     rows = [["Hauptanlageklasse", "Zielquote", "Band Min", "Band Max", f"Zielbetrag ({base_currency})"]]
     strategy_total = 0
@@ -234,7 +237,7 @@ def _make_main_allocation_table(
             _format_amount(amount, base_currency) if advisory_wealth_rappen else "-",
         ])
     summary_rows = _reserve_summary_rows(
-        strategy_total, external_reserve_rappen, base_currency, width=5,
+        strategy_total, external_reserve_rappen, base_currency, width=5, mandate_type=mandate_type,
     ) if advisory_wealth_rappen else []
     rows.extend(summary_rows)
     page_width, _ = PAGE_SIZE
@@ -270,7 +273,8 @@ def _make_main_allocation_table(
     return table
 
 
-def _reserve_summary_rows(strategy_total: int, reserve: int, base_currency: str, *, width: int) -> list:
+def _reserve_summary_rows(strategy_total: int, reserve: int, base_currency: str, *, width: int,
+                          mandate_type: str | None = None) -> list:
     """Live-Test 2026-11 H2: Reserve sichtbar, Betraege summieren auf das
     ausgewiesene Total. Ohne Reserve unveraendert (keine Zusatzzeilen)."""
     reserve = max(0, int(reserve or 0))
@@ -284,7 +288,7 @@ def _reserve_summary_rows(strategy_total: int, reserve: int, base_currency: str,
     return [
         _row(STRATEGY_TOTAL_LABEL, "100.0 %", strategy_total),  # H-350 A3: wie die Zeilen (0.1 %)
         _row(RESERVE_ROW_LABEL, "\u2013", reserve),
-        _row(ADVISORY_TOTAL_LABEL, "", strategy_total + reserve),
+        _row(mandate_role_texts(mandate_type)["wealth_total_label"], "", strategy_total + reserve),  # pk69i P2-A
     ]
 
 
@@ -312,6 +316,7 @@ def _make_sub_asset_class_table(
     advisory_wealth_rappen: int | None,
     bucket_amounts_rappen=None,
     external_reserve_rappen: int = 0,
+    mandate_type: str | None = None,
 ) -> Table:
     rows = [["Anlageklasse / Subanlageklasse", "Gewicht", f"Betrag ({base_currency})"]]
     group_row_indexes: list[int] = []
@@ -372,7 +377,7 @@ def _make_sub_asset_class_table(
             ])
 
     summary_rows = _reserve_summary_rows(
-        strategy_total, external_reserve_rappen, base_currency, width=3,
+        strategy_total, external_reserve_rappen, base_currency, width=3, mandate_type=mandate_type,
     ) if advisory_wealth_rappen else []
     rows.extend(summary_rows)
 

@@ -14,7 +14,7 @@ from services.pdf.components.eignungspruefung import (
 )
 from services.pdf.components.header import _esc, make_banner_header
 from services.pdf.components.unterschrift import append_signature_block, make_signature_block
-from core.customer_terms import customer_reference_text, horizon_display_label
+from core.customer_terms import customer_reference_text, horizon_display_label, mandate_role_texts
 from core.presentation_rounding import format_amount_minor
 from services.pdf.styles import (
     heading_style,
@@ -77,7 +77,7 @@ def build_risikoprofil_flowables(
         )
     if suitability_note or data.capacity_plausibility_note:
         flowables.append(Spacer(1, 5 * mm))
-        flowables.append(_section_title("Beraterdokumentation"))
+        flowables.append(_section_title(mandate_role_texts(ctx.mandate_type)["advisor_documentation"]))  # pk69i
         if suitability_note:
             flowables.append(Paragraph(_esc(suitability_note), styles["body"]))
         if data.capacity_plausibility_note:

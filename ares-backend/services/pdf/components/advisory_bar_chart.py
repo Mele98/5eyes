@@ -47,6 +47,34 @@ from services.pdf.components.swiss_numbers import (
     format_pp_bps,
     format_pp_difference_bps,
 )
+from core.presentation_rounding import allocation_pct_texts, to_decimal
+
+
+def shown_pct_texts(items: Sequence[dict], field: str) -> dict[str, str]:
+    """pk69i (A1182f P2-B): Quoten einer Verteilung (SOLL bzw. IST) ueber die
+    eine Regel ``allocation_pct_texts`` (Summe sichtbar 100.0 %, dieselbe Zahl
+    wie Sektion 4 und 12). Ein fehlender Wert (IST nicht beurteilbar) schaltet
+    die Apportionierung fuer das Feld ab (leer = Einzelrundung)."""
+    values = {}
+    for i, it in enumerate(items):
+        raw = it.get(field)
+        if raw is None or isinstance(raw, bool):
+            return {}
+        values[_item_key(it, i)] = int(raw)
+    if not values or any(v < 0 for v in values.values()):
+        return {}
+    return allocation_pct_texts(values)
+
+
+def _item_key(item: dict, index: int) -> str:
+    return str(item.get("key") or item.get("label") or index)
+
+
+def _shown_bps(text: str):
+    """«3.0 %» -> exakte Quote in bps (Dezimaltupel), fuer die Drift aus den
+    ANGEZEIGTEN Quoten (die Zeile geht auf)."""
+    d = to_decimal(str(text).replace("%", "").replace("\u2212", "-").strip())
+    return None if d is None else (d[0], d[1], d[2] + 2)
 
 
 # Höhen für die einzelnen Bar-Strips (in Punkten, ReportLab-Default-Unit)
@@ -84,8 +112,11 @@ def make_bar_chart_ist_soll(
     bar_max_width = bars_col - 12  # 6pt padding links/rechts
 
     rows = []
-    for it in items:
+    soll_texts = shown_pct_texts(items, "soll_bps")
+    ist_texts = shown_pct_texts(items, "ist_bps")
+    for index, it in enumerate(items):
         label = str(it.get("label") or "—")
+        key = _item_key(it, index)
         # KN4-B / E2E4-04: fehlendes IST (None) ist "nicht beurteilbar", nie 0 %.
         raw_ist = it.get("ist_bps")
         ist_bps = None if raw_ist is None else int(raw_ist)
@@ -96,9 +127,13 @@ def make_bar_chart_ist_soll(
         band_max = it.get("band_max_bps") if show_bands else None
 
         label_cell = _label_cell(label)
+        soll_text = soll_texts.get(key) or format_bps_as_pct(soll_bps)
+        ist_text = None if ist_bps is None else (ist_texts.get(key) or format_bps_as_pct(ist_bps))
         bars_cell = _bars_cell(
             ist_bps=ist_bps,
             soll_bps=soll_bps,
+            soll_text=soll_text,
+            ist_text=ist_text,
             bar_max_width=bar_max_width,
             band_min_bps=band_min if isinstance(band_min, (int, float)) else None,
             band_max_bps=band_max if isinstance(band_max, (int, float)) else None,
@@ -106,7 +141,7 @@ def make_bar_chart_ist_soll(
         # H-318b A4: Text aus den angezeigten Quoten (Zeile geht auf), Farbe ungerundet.
         drift_cell = _drift_cell(
             drift_bps, drift_threshold_bps,
-            None if ist_bps is None else format_pp_difference_bps(ist_bps, soll_bps),
+            None if ist_bps is None else format_pp_difference_bps(_shown_bps(ist_text), _shown_bps(soll_text)),
         )
         rows.append([label_cell, bars_cell, drift_cell])
 
@@ -166,6 +201,8 @@ def _bars_cell(
     bar_max_width: float,
     band_min_bps: float | None = None,
     band_max_bps: float | None = None,
+    soll_text: str | None = None,
+    ist_text: str | None = None,
 ) -> Drawing:
     """Zwei Bar-Spuren mit Annotationen, gezeichnet als ReportLab-Drawing.
 
@@ -182,7 +219,7 @@ def _bars_cell(
     _draw_bar(
         drawing, y=ist_y, width=bar_max_width, fill_bps=ist_bps or 0,
         fill_color=COLOR_ACCENT,
-        label_text=("IST  nicht beurteilbar" if ist_bps is None else f"IST  {format_bps_as_pct(ist_bps)}"),
+        label_text=("IST  nicht beurteilbar" if ist_bps is None else f"IST  {ist_text or format_bps_as_pct(ist_bps)}"),
         label_y_offset=ist_y + _BAR_HEIGHT_PT + 1,
         text_color=COLOR_INK_MUTED,
     )
@@ -196,7 +233,7 @@ def _bars_cell(
     _draw_bar(
         drawing, y=soll_y, width=bar_max_width, fill_bps=soll_bps,
         fill_color=COLOR_ACCENT_SUBTLE,
-        label_text=f"SOLL {format_bps_as_pct(soll_bps)}",
+        label_text=f"SOLL {soll_text or format_bps_as_pct(soll_bps)}",
         label_y_offset=soll_y - 10,
         text_color=COLOR_INK_SUBTLE,
     )

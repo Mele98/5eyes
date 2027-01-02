@@ -244,7 +244,7 @@ async function saveContractDocumentDraft(){
     return Array.prototype.map.call(h, function(b){ return ('0' + b.toString(16)).slice(-2); }).join('');
   }
 
-  // Vorschau: Server entscheidet (L2c: final = Archiv; 409 -> neue Fassung).
+  // Vorschau: final = Archiv; 409 -> neue Fassung (L2c).
   async function previewAdviceContract(docId){
     var docRef = docId || state.docId;
     var id = state.mandateId || mid();
@@ -262,7 +262,7 @@ async function saveContractDocumentDraft(){
         show('ac-error', 'Vorschau nicht erstellt: ' + String(text).slice(0, 800));
         return;
       }
-      var draft = res.headers.get('X-Ares-Draft'); AresDocVersions.showNotice(res, show);
+      var draft = res.headers.get('X-Ares-Draft'); AresDocVersions.showNotice(res, show, state, docRef);
       var reasons = (res.headers.get('X-Ares-Draft-Reasons') || '').split(',').filter(Boolean);
       var blob = await res.blob();
       var sum = await sha256Hex(blob);

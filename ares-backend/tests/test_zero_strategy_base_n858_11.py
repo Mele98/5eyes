@@ -90,7 +90,11 @@ def test_zero_strategy_base_invests_nothing_and_says_so(api, advisor_user):
     assert "product_ter" not in keys
     assert "initial_transaction_costs" not in keys
     assert all(int(item["basis_rappen"]) == 20_000_00 for item in cd["cost_items"])
-    assert ZERO_STRATEGY_BASE_COST_NOTE in cd["warnings"]
+    # pk69i (A1182f P2-A): Vermoegensbegriff nach dem Mandatstyp (customer_terms).
+    from services.cost_disclosure import zero_strategy_base_cost_note
+
+    mandate_type = api.get(f"/mandates/{mid}").json().get("mandate_type")
+    assert zero_strategy_base_cost_note(mandate_type) in cd["warnings"]
     assert not any("TER) sind" in w for w in cd["warnings"])
 
     # Handelsliste: nichts zu kaufen.

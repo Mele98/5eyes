@@ -107,12 +107,13 @@ def test_report_building_block_targets_sum_to_100():
 
 
 def test_report_table_uses_apportioned_targets():
-    import inspect
+    """pk69i (A1182f P2-B): am Render belegt (ein SOLL-Text je Klasse,
+    tests/test_pk69i_a1182f.py::test_report_shows_one_soll_text_per_asset_class);
+    hier die Zuordnung der einen Quelle fuer Tabelle und Compliance-Satz."""
+    from services.pdf.documents.advisory_report import strategy_target_pct_texts
 
-    from services.pdf.documents import advisory_report
-
-    src = inspect.getsource(advisory_report._building_blocks_table)
-    assert "allocation_pct_texts(" in src and "band_pct_texts(" in src
+    blocks = [{"key": "a", "target_bps": 3333}, {"key": "b", "target_bps": 3333}, {"key": "c", "target_bps": 3334}]
+    assert strategy_target_pct_texts(blocks) == {"a": "33.3 %", "b": "33.3 %", "c": "33.4 %"}
 
 
 # ------------------------------------------------------------------ P3-5
@@ -199,7 +200,7 @@ const V = global.AresDocVersions, body = JSON.stringify({detail: {reason_code: '
         "Angaben seit der Unterzeichnung geändert", 3, "Neue Fassung erstellen", "Inhalt geändert"]
     main = (FRONTEND / "ares-main-12.js").read_text(encoding="utf-8")
     assert "AresDocVersions.newVersionPath(res.status,_errBody,path)" in main
-    assert "AresDocVersions.showNotice(res, show)" in (FRONTEND / "advice-contract.js").read_text(encoding="utf-8")
+    assert "AresDocVersions.showNotice(res, show" in (FRONTEND / "advice-contract.js").read_text(encoding="utf-8")
 
 
 def test_document_versions_module_marks_twin_forms_as_not_a_draft():

@@ -15,6 +15,7 @@ from __future__ import annotations
 # H-335 F3 / H-340 C-H340-05: Herkunft der Mandatsgebuehren -- dieselbe Quelle
 # wie das Kostenbasis-Etikett beim Ergebnis (core.fee_agreement, reines Blatt).
 from core.customer_terms import MAX_DRAWDOWN_LABEL  # H-350 A3: ein Begriff mit Bericht und Kennzahlen
+from core.customer_terms import mandate_role_texts
 from core.fee_agreement import forecast_fee_origin_phrase
 
 
@@ -835,7 +836,7 @@ _DISCLAIMER_FUND_DOCUMENTS = {
         "Prospekt, Fondsvertrag bzw. Statuten und Anlagereglement, "
         "Basisinformationsblatt sowie Jahres- und Halbjahresberichte der eingesetzten kollektiven "
         "Kapitalanlagen erhalten Sie kostenlos auf Papier oder elektronisch: "
-        "bei Ihrer Beraterin bzw. Ihrem Berater, bei der jeweiligen "
+        "bei {advisor_contact}, bei der jeweiligen "
         "Fondsleitung bzw. Investmentgesellschaft mit variablem Kapital (SICAV) "
         "in der Schweiz und, für Fonds mit Sitz im Ausland, beim Vertreter in "
         "der Schweiz. Vertreter und Zahlstelle eines ausländischen Fonds sind "
@@ -844,14 +845,14 @@ _DISCLAIMER_FUND_DOCUMENTS = {
     "DE": (
         "Verkaufsprospekt, Basisinformationsblatt sowie Jahres- und "
         "Halbjahresberichte der eingesetzten Investmentfonds erhalten Sie "
-        "kostenlos auf Papier oder elektronisch bei Ihrer Beraterin bzw. "
-        "Ihrem Berater und bei der jeweiligen Verwaltungsgesellschaft."
+        "kostenlos auf Papier oder elektronisch bei {advisor_contact} "
+        "und bei der jeweiligen Verwaltungsgesellschaft."
     ),
 }
 _DISCLAIMER_FUND_DOCUMENTS_OTHER = (
     "Prospekt, Basisinformationsblatt sowie Jahres- und Halbjahresberichte "
     "der eingesetzten Fonds erhalten Sie kostenlos auf Papier oder "
-    "elektronisch bei Ihrer Beraterin bzw. Ihrem Berater und bei der "
+    "elektronisch bei {advisor_contact} und bei der "
     "jeweiligen Fondsgesellschaft."
 )
 _DISCLAIMER_DOMICILE = {
@@ -929,7 +930,7 @@ _DISCLAIMER_BACKTEST_BASIS = (
 _DISCLAIMER_BACKTEST_PRODUCTS = (
     "Setzen Sie die Strategie mit Produkten um, gelten deren Unterlagen und "
     "Verkaufsbeschränkungen, auch gegenüber US-Personen; die Unterlagen "
-    "erhalten Sie kostenlos bei Ihrer Beraterin bzw. Ihrem Berater."
+    "erhalten Sie kostenlos bei {advisor_contact}."
 )
 _DISCLAIMER_DOMICILE_BACKTEST = {
     "CH": _DISCLAIMER_DOMICILE["CH"],
@@ -956,6 +957,7 @@ def disclaimer_paragraphs(
     pk69c: Vertragswortlaut nur mit ``contract_concluded`` (Vertragsabschluss
     dieses Mandats belegt); Vorgabe ist die neutrale Fassung (fail-closed)."""
     service_key = normalize_disclaimer_mandate_type(mandate_type)
+    advisor_contact = mandate_role_texts(mandate_type)["advisor_contact"]  # pk69i P2-A
     services = _DISCLAIMER_SERVICE if contract_concluded else _DISCLAIMER_SERVICE_PRE_CONTRACT
     service = services.get(service_key) if service_key else None
     unknown = _DISCLAIMER_SERVICE_UNKNOWN if contract_concluded else _DISCLAIMER_SERVICE_UNKNOWN_PRE_CONTRACT
@@ -970,13 +972,13 @@ def disclaimer_paragraphs(
             _DISCLAIMER_HISTORICAL,
             _DISCLAIMER_BACKTEST_BASIS,
             f"{_DISCLAIMER_DOMICILE_BACKTEST.get(code, _DISCLAIMER_DOMICILE_BACKTEST_OTHER)} "
-            f"{_DISCLAIMER_BACKTEST_PRODUCTS}",
+            f"{_DISCLAIMER_BACKTEST_PRODUCTS.format(advisor_contact=advisor_contact)}",
         ]
     care = _DISCLAIMER_CARE.replace(_LIABILITY_CONCLUDED, liability)
     return [
         contract_wording(f"{service or unknown} {care}", contract_concluded, strategy_agreed=strategy_agreed),
         _DISCLAIMER_FORWARD_LOOKING,
-        _DISCLAIMER_FUND_DOCUMENTS.get(code, _DISCLAIMER_FUND_DOCUMENTS_OTHER),
+        _DISCLAIMER_FUND_DOCUMENTS.get(code, _DISCLAIMER_FUND_DOCUMENTS_OTHER).format(advisor_contact=advisor_contact),
         f"{_DISCLAIMER_DOMICILE.get(code, _DISCLAIMER_DOMICILE_OTHER)} {_DISCLAIMER_US_PERSONS}",
     ]
 
@@ -992,10 +994,13 @@ INVESTITIONSANSATZ_TEXT = investitionsansatz_paragraphs(None)
 # PK-01: eigene Zeile, ohne unbelegte Erfahrungsangabe (gilt fuer jede Firma);
 # C-H355-05 (P1): neutral -- keine Aussage, dass ein Gespraech stattfand (gilt
 # fuer Entwurf, neue Fassung, Archiv und Auszuege gleich).
-COVER_TAGLINE = (
-    "Ihre Ziele, Ihr Vermögen, Ihre Strategie: nachvollziehbar berechnet, "
-    "als Grundlage für das Beratungsgespräch."
-)
+def cover_tagline(mandate_type: str | None = None) -> str:
+    """pk69i (A1182f P2-A): Gespraechsbegriff je Mandatstyp."""
+    return ("Ihre Ziele, Ihr Vermögen, Ihre Strategie: nachvollziehbar berechnet, "
+            f"als Grundlage für das {mandate_role_texts(mandate_type)['conversation_label']}.")
+
+
+COVER_TAGLINE = cover_tagline(None)
 
 
 # Neutrale Default-Berater-Kontaktdaten (Berater-Profil ueberschreibt im

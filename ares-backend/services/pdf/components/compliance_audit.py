@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from core.preference_labels import method_label
 from core.customer_terms import COMPLIANCE_PROOF_TITLE, customer_term
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from reportlab.lib.colors import HexColor
@@ -41,7 +42,7 @@ PILL_PENDING = ("Daten ausstehend", "#E9EBEE", "#7A8395")
 
 
 def render_compliance_audit_section(payload: dict, story: list, styles, *, advisor_annex: bool = False,
-                                   kicker: str | None = None) -> None:
+                                   kicker: str | None = None, liquidity_shown_text: str | None = None) -> None:
     """Append the consolidated Compliance-Audit PDF section.
 
     The function is intentionally side-effect free except for appending
@@ -75,7 +76,8 @@ def render_compliance_audit_section(payload: dict, story: list, styles, *, advis
             _customer_suitability_block(payload.get("suitability_compliance") or {}, styles),
             _customer_recommendation_block(payload.get("recommendation_methodology") or {}, styles),
             _customer_mandate_block(payload.get("mandate_lock_status") or {}, styles),
-            _customer_liquidity_block(payload.get("liquidity_cascade") or {}, styles),
+            _customer_liquidity_block(payload.get("liquidity_cascade") or {}, styles,
+                                      shown_quota=liquidity_shown_text),
         ]
         for index, block in enumerate(customer_blocks):
             if index:
@@ -218,7 +220,7 @@ def _customer_mandate_block(data: dict, styles) -> list:
         styles, accent=COLOR_STATUS_ROT)
 
 
-def _customer_liquidity_block(data: dict, styles) -> list:
+def _customer_liquidity_block(data: dict, styles, *, shown_quota: str | None = None) -> list:
     title = "Liquidität"
     if data.get("audit_degraded"):
         return _customer_panel(
@@ -226,7 +228,7 @@ def _customer_liquidity_block(data: dict, styles) -> list:
             "Prüfung nicht möglich: Die Liquiditätsquote konnte nicht beurteilt werden.",
             styles, accent=COLOR_ACCENT)
     stage = str(data.get("stage") or "unknown")
-    quota_text = _customer_quota_text(data.get("liquidity_bps"), data.get("hard_cap_bps"))
+    quota_text = _customer_quota_text(data.get("liquidity_bps"), data.get("hard_cap_bps"), shown_quota)
     if bool(data.get("warning_required")) or stage == "emergency":
         return _customer_panel(
             title, _pill("Hinweis", "#F0D9D9", "#9E4747", styles),
@@ -249,37 +251,62 @@ def _customer_liquidity_block(data: dict, styles) -> list:
         styles, accent=COLOR_ACCENT)
 
 
-def _customer_quota_text(quota: Any, cap: Any) -> str:
+def _customer_quota_text(quota: Any, cap: Any, shown_quota: str | None = None) -> str:
     """H-350 A3 (P2-2): Quote und Obergrenze mit derselben Genauigkeit wie die
-    Tabellen des Berichts (0.1 %). Das Grenzwort («unter», «an», «über») kommt
-    aus den ungerundeten Werten (bps); zeigt die Rundung gleiche Zahlen bei
-    verschiedenen Werten, heisst es «knapp unter/über» -- nie «3.0 % … über
-    dem Rahmen» neben einer gleich lautenden Obergrenze ohne Einordnung."""
+    Tabellen des Berichts (0.1 %); das Grenzwort («unter», «an», «über») kommt
+    aus den ungerundeten Werten (bps).
+
+    pk69i (A1182f P2-B): ``shown_quota`` ist die im Dokument angezeigte
+    Zielquote der Liquiditaet (apportioniert, allocation_pct_texts) -- dieselbe
+    Zahl wie Sektion 4, 7 und 12. Stimmt das Grenzwort mit den angezeigten
+    Zahlen nicht sichtbar (gleiche Anzeige bei verschiedenen Werten oder eine
+    durch die Apportionierung verschobene Quote), bleibt die angezeigte Quote
+    und der exakte Wert steht dabei («3.0 % (exakt 3.05 %, über der üblichen
+    Obergrenze von 3.00 %)», Lehre H-351)."""
     try:
         quota_bps = int(quota)
     except (TypeError, ValueError):
         return ""
-    quota_text = format_bps_as_pct(quota_bps, decimals=LIQUIDITY_QUOTA_DECIMALS)
-    text = f"Liquiditätsquote der Strategie: {quota_text}"
+    quota_text = shown_quota or format_bps_as_pct(quota_bps, decimals=LIQUIDITY_QUOTA_DECIMALS)
     try:
         cap_bps = int(cap)
     except (TypeError, ValueError):
-        return text + ". "
+        return f"Liquiditätsquote der Strategie: {quota_text}. "
     cap_text = format_bps_as_pct(cap_bps, decimals=LIQUIDITY_QUOTA_DECIMALS)
-    return text + f" ({liquidity_cap_relation(quota_bps, cap_bps, quota_text, cap_text)} " \
-        f"der üblichen Obergrenze von {cap_text}). "
+    word = liquidity_cap_relation(quota_bps, cap_bps)
+    if not _visibly_true(word, quota_text, cap_text):
+        # Die angezeigte Quote bleibt (dieselbe Zahl wie die Tabellen); der
+        # exakte Wert steht dabei, damit das Grenzwort sichtbar stimmt.
+        return (f"Liquiditätsquote der Strategie: {quota_text} (exakt "
+                f"{format_bps_as_pct(quota_bps, decimals=2)}, {word} der üblichen "
+                f"Obergrenze von {format_bps_as_pct(cap_bps, decimals=2)}). ")
+    return (f"Liquiditätsquote der Strategie: {quota_text} ({word} "
+            f"der üblichen Obergrenze von {cap_text}). ")
 
 
 #: Eine Genauigkeit je Kennzahl im Dokument (wie Sektionen 4, 7 und 11).
 LIQUIDITY_QUOTA_DECIMALS = 1
 
 
-def liquidity_cap_relation(quota_bps: int, cap_bps: int, quota_text: str, cap_text: str) -> str:
-    """Grenzwort aus den ungerundeten bps; «knapp», wenn die Anzeige gleich ist."""
+def liquidity_cap_relation(quota_bps: int, cap_bps: int, *_ignored) -> str:
+    """Grenzwort aus den ungerundeten bps (exakter Ganzzahlvergleich)."""
     if quota_bps == cap_bps:
         return "an"
-    word = "unter" if quota_bps < cap_bps else "über"
-    return f"knapp {word}" if quota_text == cap_text else word
+    return "unter" if quota_bps < cap_bps else "über"
+
+
+def _visibly_true(word: str, quota_text: str, cap_text: str) -> bool:
+    """Stimmt das Grenzwort mit den ANGEZEIGTEN Zahlen?"""
+    def value(text):
+        try:
+            return Decimal(str(text).replace("%", "").strip())
+        except (InvalidOperation, ValueError):
+            return None
+
+    q, c = value(quota_text), value(cap_text)
+    if q is None or c is None:
+        return False
+    return {"an": q == c, "unter": q < c, "über": q > c}[word]
 
 
 # -- Berater-/Audit-Fassung (advisor_annex=True) ------------------------------

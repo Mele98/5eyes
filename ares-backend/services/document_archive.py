@@ -252,7 +252,15 @@ def archive_generated_pdf(
         db.expire_all()
         current = chain_head(db, mandate_id, document_type)
         if current is None:  # Platz belegt, aber kein Kopf lesbar: fail-closed
+            db.rollback()
             raise ContractChainError(DOCUMENT_CHAIN_AMBIGUOUS_TEXT, document_type=document_type)
+        # pk69i (A1182f P3-12): der gelesene Kopf ist committet; die Transaktion
+        # dieses Abrufs (SQLite-Schreibsperre aus dem Savepoint, die das Zurueck-
+        # setzen des Savepoints nicht freigibt) sofort beenden, damit andere
+        # Schreiber nicht bis zum Ende des Requests warten. Beendet wie der
+        # Erfolgsweg (commit): der Savepoint ist schon zurueckgesetzt (kein
+        # Dokument), ein rollback verwuerfe bereits geflushte Arbeit des Aufrufers.
+        db.commit()
         return current
     audit_log(
         db,
@@ -424,6 +432,21 @@ CONTRACT_ARCHIVE_KIND = "ares.contract_archive/1"
 #: VertragData-Felder, die NICHT gerendert werden (Herkunft); alle anderen gehen
 #: ueber ``contract_terms`` oder ``_CONTRACT_RENDERED_FIELDS`` in den Archiv-Hash.
 CONTRACT_UNRENDERED_FIELDS = frozenset({"source_document_id"})
+#: pk69i (A1182f P3-14): gerenderte Angaben AUSSERHALB des Archiv-Hashes, mit Grund.
+#: Der Fuss-Disclaimer (Wortlaut des Rechtspakets je Mandatstyp) ist Vertragstext
+#: gegenueber dem Kunden und steht deshalb IM Hash (``footer_disclaimer``).
+CONTRACT_ARCHIVE_EXCLUDED_RENDERED = {
+    # Das Erstelldatum gehoert zur Fassung: eine inhaltsgleiche Fassung wird mit
+    # ihrem Erstelldatum wieder ausgeliefert (Nachdruck = Archivbytes); ein neues
+    # Datum allein ist keine neue Fassung.
+    "report_date": "Erstellt am -- Datum der Fassung",
+    # Die Dokument-Nr. leitet sich aus mandates.updated_at ab und aendert mit jeder
+    # Mandatsaenderung, auch einer vertragsfremden (Freshness-Querschnitt: eine
+    # irrelevante Aenderung erzeugt keine neue Fassung).
+    "audit_hash": "Dokument-Nr. -- Kennung der Fassung, nicht Vertragsinhalt",
+    # Wanduhr des Renderns (Render-once: die Archivbytes tragen die erste Zeit).
+    "generated_at": "Erzeugt -- Zeitpunkt des Renderns",
+}
 _CONTRACT_RENDERED_FIELDS = ("mandate_number", "advisory_wealth_rappen")
 
 
@@ -443,18 +466,23 @@ def contract_parties_hash(ctx: Any) -> str:
                          scheme=SCHEME_V1)
 
 
-def contract_archive_hash(data: Any, mandate_type: Any, ctx: Any) -> str:
+def contract_archive_hash(data: Any, mandate_type: Any, ctx: Any, *, footer_disclaimer: str) -> str:
     """pk69h (A1182e P2-2): Archiv-Inhalts-Hash ueber ALLE gerenderten Eingaben --
     Vertragsinhalt (``contract_terms``), die uebrigen gerenderten VertragData-
     Felder, Kunde, Berater und Firma (``contract_parties``) und die
     Rundungs-Policy; EINE Hash-Funktion (core.evidence SCHEME_V1). Unsigniert
-    und eine Angabe geaendert -> neue Fassung."""
+    und eine Angabe geaendert -> neue Fassung. Nicht im Hash:
+    ``CONTRACT_ARCHIVE_EXCLUDED_RENDERED`` (mit Grund). ``footer_disclaimer``:
+    der gerenderte Fuss-Disclaimer (``services.pdf.components.footer.
+    footer_disclaimer_text(ctx)``, vom Aufrufer; Pflicht, kein Standardwert)."""
     return evidence_hash({
         "kind": CONTRACT_ARCHIVE_KIND,
         "terms": contract_terms(data, mandate_type),
         "rendered": {name: getattr(data, name) for name in _CONTRACT_RENDERED_FIELDS},
         "parties": contract_parties(ctx),
         "rounding_policy": ROUNDING_POLICY_VERSION,
+        # pk69i (A1182f P3-14): der gerenderte Fuss-Disclaimer ist Vertragstext.
+        "footer_disclaimer": str(footer_disclaimer),
     }, scheme=SCHEME_V1)
 
 

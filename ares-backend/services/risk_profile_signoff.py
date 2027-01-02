@@ -41,6 +41,7 @@ from fastapi import HTTPException
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
+from core.customer_terms import mandate_role_texts
 from core.db_integrity import raise_if_check_violation
 from core.evidence import evidence_hash
 from core.reason_codes import DomainError
@@ -80,6 +81,13 @@ METHOD_LABELS = {
     METHOD_ADVISOR: "vom Berater erfasst (keine elektronische Kundensignatur)",
     METHOD_PORTAL: "vom Kunden im Kundenportal bestätigt",
 }
+
+
+def method_label(method, mandate_type=None):
+    """pk69i (A1182f P2-A): Erfassungsweg mit dem Rollenbegriff des Mandatstyps."""
+    if method == METHOD_ADVISOR:
+        return f"vom {mandate_role_texts(mandate_type)['advisor_label']} erfasst (keine elektronische Kundensignatur)"
+    return METHOD_LABELS.get(method, method)
 
 # KN9 (H-182 offen): Kundensprache mit echten Umlauten, ohne Technikwoerter
 # (kein «Decision», «Override», «Hash», «Signoff», Klassenname). Dieselben
@@ -403,6 +411,10 @@ def _mandate_of(db, assessment: Any) -> Any:
     return db.get(Mandate, _value(assessment, "mandate_id"))
 
 
+def _assessment_mandate_type(db, assessment: Any):
+    return getattr(_mandate_of(db, assessment), "mandate_type", None)
+
+
 def _document_status(db, row: Any) -> str:
     if not row.document_id:
         return DOCUMENT_BINDING_NONE
@@ -643,11 +655,11 @@ def build_signoff_view(db, assessment: Any) -> dict[str, Any]:
                     row.override_decision_id, row.override_decision_hash,
                 ),
             })
-        view["method_label"] = METHOD_LABELS.get(view["method"], view["method"])
+        view["method_label"] = method_label(view["method"], _assessment_mandate_type(db, assessment))
     elif state == STATUS_LEGACY_UNBOUND:
         view["legacy_signed_at"] = _value(assessment, "client_signed_at")
         view["legacy_method"] = _value(assessment, "client_signed_method")
-        view["method_label"] = METHOD_LABELS.get(view["legacy_method"], view["legacy_method"])
+        view["method_label"] = method_label(view["legacy_method"], _assessment_mandate_type(db, assessment))
     return view
 
 

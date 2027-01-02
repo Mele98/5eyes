@@ -91,9 +91,15 @@ __all__ = ["ANY_MANDATE_TYPE", "CHAIN_HEADS_SQL", "CLIENT_SIGNATURES_SQL", "CURR
 
 # Sentinel: ausdruecklich typunabhaengig zaehlen (nur Dokumenttypen ohne
 # Mandatstyp, z. B. ein Strategie-Dokument, das selbst an den typgebundenen
-# Vertragsabschluss gebunden ist). Nie eine Vorgabe. Ein Literal (reines Blatt,
-# kein Aufruf beim Import); kein kanonischer Mandatstyp kann so lauten.
-ANY_MANDATE_TYPE = "*ANY_MANDATE_TYPE*"
+# Vertragsabschluss gebunden ist). Nie eine Vorgabe.
+# pk69i (A1182f P3-15): ein eigenes Klassenobjekt (Identitaet, ``is``), kein
+# Text -- ein zusammengesetzter oder abgeschriebener String ist nie der
+# Sentinel, sondern ein (unbekannter) Mandatstyp und zaehlt typgebunden.
+# Reines Blatt: eine Klassendefinition fuehrt beim Import keinen Aufruf aus.
+class ANY_MANDATE_TYPE:  # noqa: N801 - Sentinel, Name wie bisher
+    """Sentinel «typunabhaengig» (nur ueber die Waechter-Allowlist)."""
+
+    __slots__ = ()
 
 # Ein Dokument ist aktuell, solange kein nicht geloeschtes Nachfolgedokument es ersetzt.
 CURRENT_DOCUMENT_FILTER = (
@@ -319,7 +325,7 @@ def _content(value: Any) -> dict[str, Any]:
 
 
 def _check_binding(mandate_type: Any, mandate_type_of: Any) -> None:
-    if mandate_type == ANY_MANDATE_TYPE:
+    if mandate_type is ANY_MANDATE_TYPE:
         if mandate_type_of is not None:
             raise ValueError("ANY_MANDATE_TYPE ohne mandate_type_of")
         return
@@ -331,7 +337,7 @@ def _check_binding(mandate_type: Any, mandate_type_of: Any) -> None:
 
 def _type_bound(row: Any, mandate_type: Any,
                 mandate_type_of: Optional[Callable[[dict, Any], Optional[str]]]) -> bool:
-    if mandate_type == ANY_MANDATE_TYPE:
+    if mandate_type is ANY_MANDATE_TYPE:
         return True
     return bool(mandate_type) and mandate_type_of(_content(row["content_json"]), row["title"]) == mandate_type
 

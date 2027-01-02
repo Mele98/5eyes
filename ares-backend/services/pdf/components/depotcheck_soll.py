@@ -11,6 +11,7 @@ from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.platypus import Paragraph, Table, TableStyle
 
 from core.depletion_display import depleted, not_meaningful_text
+from core.customer_terms import mandate_role_texts  # pk69i (A1182f P2-A)
 from core.customer_terms import (
     MAX_LOSS_MODEL_LABEL,
     NOT_DISCLOSABLE_TEXT,
@@ -629,7 +630,8 @@ def _fx_rate_text(rate_x1e8, ccy: str, base_currency: str) -> str:
     return format_decimal(f"{rate // 10**8}.{rate % 10**8:08d}", 4)
 
 
-def make_cost_table(costs: Mapping[str, object], base_currency: str = "CHF") -> Table:
+def make_cost_table(costs: Mapping[str, object], base_currency: str = "CHF", *,
+                    mandate_type: str | None = None) -> Table:
     rows = [["Kostenart", "Turnus", "Satz", "Betrag", "Datenbasis"]]
     if costs and costs.get("evidence_status") == "blocked":
         # COST-SNAPSHOT-BINDING-001: ausgewiesener Fehler statt "ausstehend".
@@ -669,9 +671,10 @@ def make_cost_table(costs: Mapping[str, object], base_currency: str = "CHF") -> 
         # H-318b P2-7: die Prozente der Totale beziehen sich auf das ganze
         # Beratungsvermoegen (inkl. Reserve ausserhalb der Strategie) -- benannt.
         wealth = costs.get("advisory_wealth_rappen")
+        of_wealth = f"in % {mandate_role_texts(mandate_type)['wealth_genitive']}"  # pk69i P2-A
         basis_text = Paragraph(_esc(
-            f"in % des Beratungsvermögens {_format_amount(int(wealth), base_currency)}" if wealth
-            else "in % des Beratungsvermögens"), _cell_style())
+            f"{of_wealth} {_format_amount(int(wealth), base_currency)}" if wealth
+            else of_wealth), _cell_style())
         rows.extend([
             [
                 Paragraph(_esc(cost_total_label("Total einmalig", costs)), _cell_style()),

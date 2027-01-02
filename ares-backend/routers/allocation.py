@@ -60,7 +60,7 @@ from services.auth import (
 from services.audit import gate_block_audit, log, release_block_audit
 from services.recommendation_release_gate import (
     CHANNEL_CLIENT_PDF, KYC_DRAFT_NOTICE, assert_client_output_product_release, assert_kyc_review_release_eligible,
-    kyc_release_is_draft,
+    contract_and_strategy_wording, kyc_release_is_draft,
 )
 from services.optimizer_policy_lifecycle import (
     REASON_CODE_HOUSE_MATRIX_INCOMPLETE,
@@ -91,6 +91,7 @@ from services.auth import extract_client_ip as _extract_client_ip
 # CCX-P4: die eine Publish-Gatefunktion (nur sie macht eine Allocation aktiv).
 from services.allocation_publication_gate import (  # load_fx_basis: Re-Export von services.fx_basis
     STATUS_DRAFT as PUBLICATION_STATUS_DRAFT,
+    evaluate_channel_envelope,
     load_fx_basis,
     active_publication_state,
     decision_envelope_reference,
@@ -311,6 +312,17 @@ def seed_reference_data_at_bootstrap(db: Session, user_id: str) -> bool:
         return False
 
 
+def _strategy_wording_agreed(db: Session, mandate) -> bool:
+    """pk69i: dieselbe Regel wie ``PDFContext.strategy_wording_agreed``
+    (``contract_and_strategy_wording`` ueber den ausgewerteten Kanal-Entscheid);
+    ein Fehler bei der Auswertung zeigt nie «vereinbart» (fail-closed)."""
+    try:
+        decision = evaluate_channel_envelope(db, mandate)
+    except Exception:  # noqa: BLE001 - Anzeige fail-closed, Lesepfad bleibt
+        return False
+    return contract_and_strategy_wording(db, str(mandate.id), decision)[1]
+
+
 def _attach_decision_envelope(db: Session, mandate, ta) -> None:
     """P5b / N-925-04 (Tier 1): Envelope-Bezug (Pruefnummer, Fassung,
     Kanalzeilen) und der gespeicherte Risikoparametersatz in der Antwort."""
@@ -464,6 +476,8 @@ def get_current_allocation_payload(
         attach_to_strategy_payload(
             payload, evaluate_mandate_safely(db, mandate, assessment),
         )
+        # pk69i (A1182f P3): App-«wie vereinbart» nach der PDF-Nachweisregel.
+        payload["strategy_wording_agreed"] = _strategy_wording_agreed(db, mandate)
         # CMA-CURRENCY-GUARD-001 (zuletzt = zuoberst im Reasoning, blockierend).
         return _withhold_solver_stress(
             attach_cma_currency_guard(db, mandate, payload), TargetAllocationGenerateResponse,

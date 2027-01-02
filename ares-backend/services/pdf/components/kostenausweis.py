@@ -8,6 +8,7 @@ from core.customer_terms import (
     NOT_DISCLOSABLE_TEXT,
     TOTAL_WITHOUT_TRANSACTION_TEXT,
     cost_display_amounts,
+    mandate_role_texts,
     cost_rate_rounding_note,
     customer_notice_text,
     customer_term,
@@ -50,6 +51,7 @@ def build_kostenausweis_flowables(
     *,
     compact: bool = False,
     kicker: str | None = None,
+    mandate_type: str | None = None,
 ) -> list[Any]:
     """Render a client-facing ex-ante cost disclosure.
 
@@ -142,6 +144,7 @@ def build_kostenausweis_flowables(
         compact=compact,
         missing=not_disclosable_transaction_row(data),
         display=cost_display_amounts(data),
+        wealth_object=mandate_role_texts(mandate_type)["wealth_object"],  # pk69i P2-A
     ))
     shown = cost_display_amounts(data)
     if shown and shown.get("hinweis"):  # H-318b P2-7: Fussnote zur Verteilung
@@ -254,6 +257,7 @@ def _cost_table(
     compact: bool,
     missing: dict | None = None,
     display: dict | None = None,
+    wealth_object: str = "das Beratungsvermögen",
 ) -> Table:
     rows: list[list[Any]] = [[
         _th("Kostenart", styles),
@@ -306,6 +310,7 @@ def _cost_table(
             styles,
             currency=currency,
             strong=False,
+            wealth_object=wealth_object,
         ),
         _total_row(
             "Total laufende Kosten p.a.",
@@ -315,6 +320,7 @@ def _cost_table(
             styles,
             currency=currency,
             strong=False,
+            wealth_object=wealth_object,
         ),
         _total_row(
             "Gesamtkosten im ersten Jahr" + suffix,
@@ -324,6 +330,7 @@ def _cost_table(
             styles,
             currency=currency,
             strong=True,
+            wealth_object=wealth_object,
         ),
     ])
 
@@ -358,7 +365,8 @@ def _cost_table(
     return table
 
 
-def _total_row(label: str, bps: Any, amount: Any, styles, *, currency: str = "CHF", strong: bool) -> list[Any]:
+def _total_row(label: str, bps: Any, amount: Any, styles, *, currency: str = "CHF", strong: bool,
+               wealth_object: str) -> list[Any]:
     font = FONT_SANS_BOLD if strong else FONT_SANS
     return [
         Paragraph(_escape(label), _style(styles["caption"], font=font, color=COLOR_INK)),
@@ -371,7 +379,7 @@ def _total_row(label: str, bps: Any, amount: Any, styles, *, currency: str = "CH
             styles["caption_tabular"], font=font, color=COLOR_INK,
         )),
         Paragraph(
-            "Quote bezogen auf das Beratungsvermögen",
+            _escape(f"Quote bezogen auf {wealth_object}"),
             _style(styles["micro"], color=COLOR_INK_SUBTLE),
         ),
     ]

@@ -37,19 +37,26 @@ from core.fee_agreement import (  # R-00c: eine MWST-Quelle fuer Kostenausweis u
     valid_vat_rate_bps,
 )
 from core.customer_terms import (
-    TURNOVER_GROUND_TEXTS, TURNOVER_NOT_VALUED_TEXT as _TERMS_NOT_VALUED_TEXT, cost_display_amounts)
+    TURNOVER_GROUND_TEXTS, TURNOVER_NOT_VALUED_TEXT as _TERMS_NOT_VALUED_TEXT, cost_display_amounts,
+    mandate_role_texts)
 from core.reason_codes import DomainError, ReasonCode
 
 
 DEFAULT_TRANSACTION_COST_BPS = 15
 # N-858-11: Hinweis, wenn die Liquiditaetsreserve das ganze Beratungsvermoegen
 # beansprucht (Strategiebasis 0) -- kein Produktvolumen, nur Dienstleistungskosten.
-ZERO_STRATEGY_BASE_COST_NOTE = (
-    "Keine investierbare Strategiebasis: Die Liquiditätsreserve beansprucht das "
-    "gesamte Beratungsvermögen. Es wird nichts investiert; Produktkosten "
-    "(TER) fallen auf das Zielvolumen 0 nicht an. Die Dienstleistungskosten "
-    "beziehen sich auf das Beratungsvermögen."
-)
+def zero_strategy_base_cost_note(mandate_type: str | None = None) -> str:
+    """pk69i (A1182f P2-A): Vermoegensbegriff je Mandatstyp (customer_terms)."""
+    wealth = mandate_role_texts(mandate_type)["wealth_object"]
+    return (
+        "Keine investierbare Strategiebasis: Die Liquiditätsreserve beansprucht "
+        f"{wealth.replace('das ', 'das gesamte ', 1)}. Es wird nichts investiert; Produktkosten "
+        "(TER) fallen auf das Zielvolumen 0 nicht an. Die Dienstleistungskosten "
+        f"beziehen sich auf {wealth}."
+    )
+
+
+ZERO_STRATEGY_BASE_COST_NOTE = zero_strategy_base_cost_note(None)
 
 
 class CostDisclosureDomainError(ValueError):
@@ -805,6 +812,7 @@ def build_cost_disclosure_for_run(
             vat=tenant_vat_setting(db, getattr(mandate, "tenant_id", None)),
             turnover_basis=turnover_basis,
             cost_impact=impact_inputs,
+            mandate_type=getattr(mandate, "mandate_type", None),
         )
     except CostDisclosureDomainError as exc:
         if exc.reason_code == FEE_SCHEDULE_CURRENCY_MISMATCH:  # H-329 N1: typisiert, Kundentext
@@ -835,6 +843,7 @@ def calculate_cost_disclosure(
     vat: Mapping[str, Any] | None = None,
     turnover_basis: Mapping[str, Any] | None = None,
     cost_impact: Mapping[str, Any] | None = None,
+    mandate_type: str | None = None,
 ) -> dict[str, Any]:
     """Calculate one-time, annual and first-year cost totals.
 
@@ -885,8 +894,9 @@ def calculate_cost_disclosure(
     # als "Beratungsvermögen" etikettiert werden (irreführend, und bei nicht
     # investiertem Barvermögen wäre die Jahresgebühr sonst zu tief ausgewiesen).
     advisory_wealth_provided = advisory_wealth > 0
+    roles = mandate_role_texts(mandate_type)  # pk69i (A1182f P2-A)
     advisory_basis_label = (
-        "Beratungsvermögen" if advisory_wealth_provided else "Empfohlenes Produktvolumen"
+        roles["wealth_label"] if advisory_wealth_provided else "Empfohlenes Produktvolumen"
     )
     if advisory_wealth <= 0:
         advisory_wealth = invested_amount
@@ -972,7 +982,7 @@ def calculate_cost_disclosure(
         )
     elif not advisory_wealth_provided:
         warnings.append(
-            "Beratungsvermögen war nicht erfasst; die jährlichen Dienstleistungs"
+            f"{roles['wealth_label']} war nicht erfasst; die jährlichen Dienstleistungs"
             "kosten sind auf das empfohlene Produktvolumen bezogen und können bei "
             "nicht investiertem Vermögen zu tief ausfallen."
         )
@@ -1035,7 +1045,7 @@ def calculate_cost_disclosure(
     elif clean_positions and invested_amount <= 0:
         # N-858-11: Positionen ohne Volumen (Strategiebasis 0) -- es gibt
         # keine Produkt- und Transaktionskosten; nicht "TER fehlt" melden.
-        warnings.append(ZERO_STRATEGY_BASE_COST_NOTE)
+        warnings.append(zero_strategy_base_cost_note(mandate_type))
     else:
         warnings.append(
             "Produktkosten (TER) sind für die empfohlenen Produkte nicht "

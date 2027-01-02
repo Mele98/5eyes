@@ -16,6 +16,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import CondPageBreak, KeepTogether, PageBreak, Paragraph, Spacer, Table, TableStyle
 from reportlab.platypus.flowables import Flowable, KeepInFrame
 
+from core.customer_terms import mandate_role_texts  # pk69i (A1182f P2-A)
 from core.customer_terms import (
     STRESS_NOTES_CONTINUED_TITLE,
     CHF_EVENTS_TITLE,
@@ -181,14 +182,15 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         # H-306 AUD-DC-03: die Zielbeträge beziehen sich auf das investierbare
         # Vermögen, nicht auf das Beratungsvermögen der Kopfzeile und nicht auf
         # den Depotwert; jede Grösse trägt ihre eigene Bezeichnung.
+        roles = mandate_role_texts(ctx.mandate_type)  # pk69i (A1182f P2-A)
         head = (f"Basis der Zielbeträge: investierbares Vermögen {_format_amount(basis, ctx.base_currency)} "
                 "(Zielquote × Basis = Zielbetrag).")
         flowables.append(Spacer(1, 3 * mm))
         flowables.append(_fallback((
-            head + " Das Beratungsvermögen in der Kopfzeile und der "
+            head + f" {roles['wealth_subject']} in der Kopfzeile und der "
             "Depotwert im Teil «Ihr heutiges Depot» sind eigene Grössen."
             if _with_ist(data) else
-            head + " Das Beratungsvermögen in der Kopfzeile ist eine eigene Grösse."
+            head + f" {roles['wealth_subject']} in der Kopfzeile ist eine eigene Grösse."
         ) + (" Die Überleitung steht auf dem Deckblatt." if data.wealth_basis_lines else "")))
     flowables.append(PageBreak())
 
@@ -297,7 +299,7 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         "Einmalige und laufende Kosten werden getrennt ausgewiesen. Schätzwerte "
         "und unvollständige Daten bleiben als solche erkennbar.",
     )
-    flowables.append(make_cost_table(data.cost_disclosure, ctx.base_currency))
+    flowables.append(make_cost_table(data.cost_disclosure, ctx.base_currency, mandate_type=ctx.mandate_type))
     shown = cost_display_amounts(data.cost_disclosure)  # H-318b P2-7: Fussnote zur Verteilung
     if shown and shown.get("hinweis"):
         flowables.extend([Spacer(1, 1.5 * mm), _fallback(shown["hinweis"])])
@@ -395,7 +397,7 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
         advisory_label,
         "Qualitative Einschätzung",
         "Die Schlussbeurteilung fasst die Zielstruktur für das "
-        "Beratungsgespräch zusammen.",
+        f"{mandate_role_texts(ctx.mandate_type)['conversation_label']} zusammen.",  # pk69i P2-A
     )
     flowables.append(make_summary_text(data.qualitative_assessment or ""))
     flowables.append(Spacer(1, 8 * mm))
@@ -409,7 +411,7 @@ def build_depotcheck_flowables(ctx: PDFContext, data: DepotCheckData) -> list:
             if with_ist else
             "Der Depot-Check analysiert ausschliesslich das empfohlene Zielportfolio. "
             "Der Abgleich mit Bank- oder Drittdepotunterlagen erfolgt ausserhalb "
-            "dieses Dokuments durch den Berater. "
+            f"dieses Dokuments durch den {mandate_role_texts(ctx.mandate_type)['advisor_label']}. "
         ) + "Expositionswerte können auf Produkt- und Referenzdaten beruhen; "
             "fehlende Daten werden nicht als Nullwerte interpretiert."),
         make_paragraph_styles()["small"],

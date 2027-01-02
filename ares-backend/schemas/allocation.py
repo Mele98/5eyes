@@ -2041,6 +2041,10 @@ class TargetAllocationGenerateResponse(BaseModel):
     score_bucket: int
     advisory_wealth_rappen: int
     investable_advisory_wealth_rappen: Optional[int] = None
+    # pk69i (A1182f P3): «wie vereinbart» in der App nach derselben
+    # Nachweisregel wie die Kunden-PDFs (contract_and_strategy_wording):
+    # Kundenunterschrift auf Vertrag UND genau dieser Strategiefassung.
+    strategy_wording_agreed: bool = False
     # Phase 6 FE-Optimizer-Panel: Stress-Auswertungen aus dem Solver (Phase 5.2).
     # Schluessel: scenario_name -> dict mit end_wealth_rappen,
     # min_year_wealth_rappen, max_drawdown_bps. None wenn House-Matrix-Modus

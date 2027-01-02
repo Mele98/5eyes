@@ -16,6 +16,7 @@ from services.pdf.base import (
     PDFContext,
     RisikoprofilData,
 )
+from services.pdf.components.footer import footer_disclaimer_text, make_footer_callback
 from services.pdf.fonts import exclusive_pdf_build, make_doc_template, register_editorial_fonts
 from services.pdf.styles import (
     MARGIN_BOTTOM,
@@ -75,6 +76,12 @@ class ReportLabRenderer:
             title="Portfolio",
             build_flowables=lambda: build_portfolio_flowables(ctx, data),
         )
+
+    @staticmethod
+    def footer_disclaimer(ctx: PDFContext) -> str:
+        """pk69i (A1182f P3-14): der Fuss-Disclaimer, den dieser Renderer zeichnet
+        (eine Quelle fuer Fuss und Archiv-Hash des Vertrags)."""
+        return footer_disclaimer_text(ctx)
 
     def render_vertrag(self, ctx: PDFContext, data) -> bytes:
         """Sprint 12: Vertrags-PDF (ContractDocument)."""
@@ -144,8 +151,6 @@ class ReportLabRenderer:
         build_flowables,
     ) -> bytes:
         """Gemeinsamer Render-Loop fuer alle Dokument-Typen."""
-        from services.pdf.components.footer import make_footer_callback
-
         register_editorial_fonts()
         buffer = BytesIO()
         # KN-B Nachtrag 1: kein Personenname als Fallback; ohne Firma/Berater entfaellt das Praefix.

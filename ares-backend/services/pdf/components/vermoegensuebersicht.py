@@ -10,6 +10,7 @@ from typing import Iterable, Mapping
 from reportlab.lib.units import mm
 from reportlab.platypus import KeepTogether, Paragraph, Spacer, Table, TableStyle
 
+from core.customer_terms import mandate_role_texts
 from services.pdf.components.header import _esc
 from core.bucket_apportionment import apportion_weights_bps
 from core.presentation_rounding import allocation_pct_texts, format_minor_number, sub_allocation_pct_texts
@@ -47,6 +48,7 @@ def make_vermoegensuebersicht_section(
     other_wealth_positions: Iterable[Mapping] | None = None,
     *,
     base_currency: str = "CHF",
+    mandate_type: str | None = None,
 ) -> list:
     """Returns Flowables: Section-Title + Beratungsvermoegen-Tabelle +
     optional Anderes-Vermoegen-Tabelle.
@@ -70,7 +72,7 @@ def make_vermoegensuebersicht_section(
         ))
         return flowables
 
-    flowables.append(_make_advisory_table(pos_list, base_currency))
+    flowables.append(_make_advisory_table(pos_list, base_currency, mandate_role_texts(mandate_type)))
 
     if other_list:
         # Sprint 14 Phase 3 Fix B8: KeepTogether sonst splittet sich Total-Zeile
@@ -86,8 +88,9 @@ def make_vermoegensuebersicht_section(
     return flowables
 
 
-def _make_advisory_table(positions: list, currency: str):
+def _make_advisory_table(positions: list, currency: str, roles: Mapping | None = None):
     """Hierarchische Tabelle: pro Bucket Sub-Klassen + Subtotal, am Ende Grand-Total."""
+    roles = roles or mandate_role_texts(None)
     # Aggregation
     by_bucket: dict[str, dict[str, int]] = {}
     grand_total = 0
@@ -101,7 +104,7 @@ def _make_advisory_table(positions: list, currency: str):
         by_bucket[ac][sub] = by_bucket[ac].get(sub, 0) + amt
         grand_total += amt
 
-    rows = [["Beratungsvermögen", f"Betrag ({currency})", "Anteil"]]
+    rows = [[roles["wealth_label"], f"Betrag ({currency})", "Anteil"]]  # pk69i P2-A
     # H-350 A3 (P2-2): Anteile mit derselben Genauigkeit wie die Grafiken der
     # Vermögensstruktur (0.1 %), gemeinsam apportioniert (grösster Rest):
     # Klassen summieren sichtbar auf 100.0 %, Unterklassen auf ihre Klasse.
@@ -143,7 +146,7 @@ def _make_advisory_table(positions: list, currency: str):
 
     # Grand Total
     rows.append([
-        Paragraph(f'<font name="{FONT_BOLD}">Total Beratungsvermögen</font>', _para_cell()),
+        Paragraph(f'<font name="{FONT_BOLD}">{_esc(roles["wealth_total_label"])}</font>', _para_cell()),
         Paragraph(f'<b>{_format_amount(grand_total, currency)}</b>', _para_cell_right()),
         Paragraph(f'<b>{TOTAL_PCT_TEXT}</b>', _para_cell_right()),
     ])

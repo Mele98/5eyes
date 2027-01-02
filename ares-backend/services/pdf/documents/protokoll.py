@@ -13,7 +13,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
 
 from services.pdf.base import PDFContext
-from core.customer_terms import KNOWLEDGE_GAP_CUSTOMER_NOTE, PROTOCOL_NO_DECISION_TEXT
+from core.customer_terms import KNOWLEDGE_GAP_CUSTOMER_NOTE, PROTOCOL_NO_DECISION_TEXT, mandate_role_texts
 from services.pdf.components.header import _esc, make_banner_header
 from services.pdf.components.unterschrift import append_signature_block, make_signature_block
 from core.presentation_rounding import format_amount_minor
@@ -53,7 +53,9 @@ def build_protokoll_flowables(ctx: PDFContext, data) -> list:
     ))
     flowables.append(Paragraph(
         '<font name="' + FONT_DEFAULT + '" size="9" color="#475569">'
-        'Dieses Dokument fasst die im Beratungsgespräch dokumentierten '
+        'Dieses Dokument fasst die im '
+        + _esc(mandate_role_texts(ctx.mandate_type)['conversation_label'])  # pk69i P2-A
+        + ' dokumentierten '
         'Entscheide, Empfehlungen und nächsten Schritte zusammen.'
         '</font>',
         styles["body"],
@@ -163,6 +165,7 @@ def build_protokoll_flowables(ctx: PDFContext, data) -> list:
         and str(msg.get("severity", "")).lower() == "conflict"
     ]
     if conflict_messages:
+        conversation = mandate_role_texts(ctx.mandate_type)["conversation_label"]  # pk69i P2-A
         flowables.append(Spacer(1, 4 * mm))
         flowables.append(_section_title("Dokumentierte Zielkonflikte"))
         for msg in conflict_messages:
@@ -170,12 +173,12 @@ def build_protokoll_flowables(ctx: PDFContext, data) -> list:
             body = str(msg.get("body_advisor", "") or msg.get("body_client", "") or "").strip()
             if body:
                 sentence = (
-                    "Im Beratungsgespräch wurde folgender Zielkonflikt dokumentiert: "
+                    f"Im {conversation} wurde folgender Zielkonflikt dokumentiert: "
                     f"{title} — {body.rstrip('.')}."
                 )
             else:
                 sentence = (
-                    "Im Beratungsgespräch wurde folgender Zielkonflikt dokumentiert: "
+                    f"Im {conversation} wurde folgender Zielkonflikt dokumentiert: "
                     f"{title}."
                 )
             flowables.append(Paragraph(

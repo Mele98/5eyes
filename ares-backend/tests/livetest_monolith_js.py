@@ -102,13 +102,22 @@ function fmtPct(v,d){return Number(v).toFixed(d==null?1:d)+' %';}
 """
 
 
+#: pk69i: ares.html laedt document-versions.js vor dem Monolithen (AresAgreed,
+#: AresDocVersions); der Harness stellt es wie die Rundung voran.
+_DOC_VERSIONS = (
+    "\n" + (Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend" / "document-versions.js")
+    .read_text(encoding="utf-8").replace("\r\n", "\n")
+    + "\nvar AresAgreed=window.AresAgreed, AresDocVersions=window.AresDocVersions;\n"
+)
+
+
 def run_js(names, scenario_js: str, *, prelude: str = "", optional: tuple[str, ...] = ()):
     if shutil.which("node") is None:
         pytest.skip("node not available")
     src = html()
     parts = [extract_function(src, n) for n in names]
     parts += [extract_function(src, n) for n in optional if has_function(n, src)]
-    script = (rounding_module_source() + FAKE_DOM + prelude + "\n" + "\n".join(parts)
+    script = (rounding_module_source() + FAKE_DOM + _DOC_VERSIONS + prelude + "\n" + "\n".join(parts)
               + "\nvar __out=(function(){" + scenario_js + "})();\n"
               + "Promise.resolve(__out).then(function(v){process.stdout.write(JSON.stringify(v));})"
               + ".catch(function(e){console.error(e&&e.stack||e);process.exit(3);});")

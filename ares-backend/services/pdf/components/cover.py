@@ -11,7 +11,7 @@ from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
 from services.pdf.base import PDFContext
 from services.pdf.components.header import _esc
 from services.pdf.components.static_texts import (
-    COVER_TAGLINE,
+    cover_tagline,
     DEFAULT_ADVISOR_EMAIL,
     DEFAULT_ADVISOR_ORG,
     DEFAULT_ADVISOR_PHONE,
@@ -158,7 +158,7 @@ def make_cover_page(
     flowables.append(Spacer(1, 6 * mm))
     flowables.append(Paragraph(
         f'<font name="{FONT_ITALIC_OR_DEFAULT()}" size="12" color="#475569">'
-        f'{_esc(COVER_TAGLINE)}</font>',
+        f'{_esc(cover_tagline(getattr(ctx, "mandate_type", None)))}</font>',  # pk69i P2-A
         _para_for_size(12, after=2 * mm),
     ))
     return flowables

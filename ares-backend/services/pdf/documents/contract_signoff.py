@@ -113,12 +113,17 @@ def build_contract_signoff_flowables(
         profile_label=data.band_house_profile,
         reason=data.band_deviation_reason,
         agreed=bool(getattr(ctx, "strategy_wording_agreed", False)),  # pk69e (A1182b P2-4)
+        target_allocation_bps=getattr(data, "target_allocation_bps", None),  # pk69i P2-B
     )
     deviation_state: dict = {}
+    # pk69i (A1182f P3, Persona C): der Kasten bringt seinen Abstand selbst mit
+    # (``make_band_deviation_section`` beginnt mit 4 mm); der zusaetzliche
+    # Abstand der Aufrufer verdoppelte ihn und liess ihn auf der Inhaltsseite
+    # um wenige Punkte nicht passen (eigene Seite, S. 7 statt S. 5).
     if deviation:
         own_page: list = []
         _start_page(own_page, ctx, data, advisory_label, "Bandbreiten ausserhalb des Risikoprofils")
-        flowables.append(FitOrNewPage([Spacer(1, 5 * mm), *deviation], [], state=deviation_state, defer=True))
+        flowables.append(FitOrNewPage(list(deviation), [], state=deviation_state, defer=True))
     flowables.append(PageBreak())
 
     _start_page(flowables, ctx, data, advisory_label, "Subanlageklassen und Ausrichtung")
@@ -134,7 +139,7 @@ def build_contract_signoff_flowables(
         or "Keine separate Portfolioausrichtung dokumentiert."
     )]))
     if deviation:  # zweite Stelle (gleiches Thema: Allokation), nur wenn er passt
-        flowables.append(FitOrNewPage([Spacer(1, 5 * mm), *deviation], [], state=deviation_state, defer=True))
+        flowables.append(FitOrNewPage(list(deviation), [], state=deviation_state, defer=True))
     flowables.append(PageBreak())
 
     _start_page(flowables, ctx, data, advisory_label, decision_signoff_texts(ctx.mandate_type)["content_page_title"])
@@ -148,7 +153,7 @@ def build_contract_signoff_flowables(
         or decision_signoff_texts(ctx.mandate_type)["final_missing"]
     ))
     if deviation:  # pk69h (A1182e P3-8): naechste Inhaltsseite, wenn er dort passt
-        flowables.append(FitOrNewPage([Spacer(1, 4 * mm), *deviation], [], state=deviation_state, defer=True))
+        flowables.append(FitOrNewPage(list(deviation), [], state=deviation_state, defer=True))
     flowables.append(PageBreak())
 
     _start_page(flowables, ctx, data, advisory_label, "Aufklärung und Bestätigung")
@@ -171,7 +176,7 @@ def build_contract_signoff_flowables(
         # Kein Platz unter der Tabelle bzw. den Subklassen: bei der Bestaetigung
         # der Abweichung, sonst eigene Seite mit Kopf.
         # pk69h (A1182e P3-8): 2 mm Abstand (vorher 4 mm; der Kasten passte knapp nicht).
-        flowables.append(FitOrNewPage([Spacer(1, 2 * mm), *deviation], [*own_page, *deviation],
+        flowables.append(FitOrNewPage(list(deviation), [*own_page, *deviation],
                                       state=deviation_state))
     flowables.append(PageBreak())
     _start_page(flowables, ctx, data, advisory_label, "Unterschriften")

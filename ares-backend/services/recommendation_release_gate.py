@@ -1042,6 +1042,18 @@ def strategy_agreed_for(db: Session, mandate_id: str, *, target_allocation_id: O
     ) is not None
 
 
+def contract_and_strategy_wording(db: Session, mandate_id: str, decision: Any) -> tuple[bool, bool]:
+    """pk69i (A1182f P3): die eine Nachweisregel fuer «Vertrag abgeschlossen» und
+    «vereinbarte Strategie» -- Kunden-PDFs (``PDFContext``) und App (Strategie-
+    Antwort ``strategy_wording_agreed``) lesen dieselbe Funktion. ``decision`` ist
+    der ausgewertete Kanal-Entscheid (``evaluate_channel_envelope``) oder ``None``."""
+    concluded = bool(contract_concluded_for(db, str(mandate_id)))
+    agreed = bool(concluded and decision is not None and getattr(decision, "ok", False) and strategy_agreed_for(
+        db, str(mandate_id), target_allocation_id=getattr(decision, "target_allocation_id", None),
+        envelope_hash=getattr(decision, "envelope_hash", None)))
+    return concluded, agreed
+
+
 def client_information_deliveries(db: Session, mandate_id: str) -> list[dict]:
     """Abgabenachweise des Mandats mit Integritaetspruefung gegen das Archiv."""
     rows = db.execute(

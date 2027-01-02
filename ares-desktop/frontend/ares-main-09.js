@@ -2792,8 +2792,8 @@ function computeManualTargetSaveValidation(baseResult){
       var v=values[bucket];
       total+=v.target_bps;
       var label=({equities:'Aktien',bonds:'Obligationen',real_estate:'Immobilien',alternatives:'Alternative',liquidity:'Liquidität'})[bucket];
-      if(v.min_bps>v.max_bps)result.errors.push(label+': Minimum '+fmtPct(v.min_bps,1)+' liegt über dem Maximum '+fmtPct(v.max_bps,1)+'.');
-      else if(v.target_bps<v.min_bps||v.target_bps>v.max_bps)result.errors.push(label+': Ziel '+fmtPct(v.target_bps,1)+' muss zwischen Minimum '+fmtPct(v.min_bps,1)+' und Maximum '+fmtPct(v.max_bps,1)+' liegen.');
+      if(v.min_bps>v.max_bps)result.errors.push(label+': Minimum '+fmtPct(v.min_bps,2)+' liegt über dem Maximum '+fmtPct(v.max_bps,2)+'.');
+      else if(v.target_bps<v.min_bps||v.target_bps>v.max_bps)result.errors.push(label+': Ziel '+fmtPct(v.target_bps,2)+' muss zwischen Minimum '+fmtPct(v.min_bps,2)+' und Maximum '+fmtPct(v.max_bps,2)+' liegen.');
     });
     if(total!==10000)result.errors.push('Die Ziele müssen für die manuelle Speicherung zusammen genau 100 % ergeben (aktuell '+fmtPct(total,1)+').');
   }

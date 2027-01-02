@@ -36,6 +36,7 @@ from core.customer_terms import (
     valuation_as_of_text,
     READONLY_VIEW_MODE, STRESS_NOTE_HEADINGS, customer_notice_text, customer_term,
     ab_policy_customer_label, customer_decision_footer_label, is_final_document, normalize_mode, short_reference,
+    mandate_role_texts,
 )
 from core.fee_agreement import FORECAST_FEE_SCOPE_NOTE, STRESS_FEE_SCOPE_NOTE, TER_NOT_BOUND_LABEL, TER_NOT_BOUND_REASON
 from core.goal_metric_contract import (
@@ -120,6 +121,7 @@ from services.pdf.components.advisory_palette import (
 )
 from core.presentation_rounding import (
     allocation_pct_texts, band_pct_texts, format_bps_as_probability, format_bps_loss_pct, format_pp_bps, format_pp_difference_bps,
+    sub_allocation_pct_texts,
 )
 from services.pdf.components.mc_paths_chart import build_mc_paths_drawing, fan_value_basis_note
 from services.pdf.components.swiss_numbers import (
@@ -405,6 +407,7 @@ def _build_all_flowables(
     # services.advisory_report._compute_advisory_report_inner). Ohne dieses
     # Feld zeigten mehrere Sektionen hartcodiert "CHF" fuer EUR-/USD-Mandate.
     currency = str(payload.get("mandate_currency") or "CHF").upper().strip() or "CHF"
+    payload = _stale_note_once(payload)
     plan = advisory_section_plan(payload, document_state)
     numbers = {sid: nr for nr, (sid, _title) in enumerate(plan.sections, start=1)}
     token = _SECTION_NUMBERS.set(numbers)
@@ -558,6 +561,7 @@ def _build_planned_flowables(
     flowables.extend(_build_cover_flowables(
         payload.get("cover") or {}, styles,
         provisional_notice=payload.get("provisional_notice"),
+        mandate_type=getattr(document_state, "mandate_type", None),
     ))
 
     def start(sid: str, *, page_break: bool = True) -> None:
@@ -584,6 +588,8 @@ def _build_planned_flowables(
             projection_gate=payload.get("projection_gate"),
             depletion=_report_depletion_note(payload),
             cost_note=_report_cost_note(payload),
+            mandate_type=getattr(document_state, "mandate_type", None),
+            stale_note=_report_stale_note(payload),
         ),
         "positionen": lambda: _build_positionen_flowables(payload.get("positionen") or {}, styles, currency=currency),
         "pruefpunkte": lambda: _build_pruefpunkte_flowables(payload.get("pruefpunkte") or {}, styles),
@@ -608,7 +614,8 @@ def _build_planned_flowables(
         # Kostenausweis vor Compliance-Audit. Geschuetzt (FIDLEG Art. 8/9).
         "cost_disclosure": lambda: build_kostenausweis_flowables(
             payload.get("cost_disclosure") or {}, styles,
-            kicker=f"{_sektion_for('cost_disclosure')} · FIDLEG Kostentransparenz"),
+            kicker=f"{_sektion_for('cost_disclosure')} · FIDLEG Kostentransparenz",
+            mandate_type=getattr(document_state, "mandate_type", None)),
     }
     # PK-09: kurze Schlussabschnitte (Eignungspruefung, Kostenausweis,
     # Compliance, Unterschrift) fliessen nacheinander statt je eine fast
@@ -623,7 +630,9 @@ def _build_planned_flowables(
     for sid, _title in plan.sections:
         if sid == "compliance_audit":
             start(sid, page_break=False)
-            render_compliance_audit_section(payload, flowables, styles, kicker=_sektion(19))
+            render_compliance_audit_section(
+                payload, flowables, styles, kicker=_sektion(19),
+                liquidity_shown_text=_shown_liquidity_quota(payload))
             appendix = _omitted_sections_flowables(plan.omitted, styles)
             flowables.extend(appendix)
             continue
@@ -702,6 +711,7 @@ def _build_cover_flowables(
     styles: dict,
     *,
     provisional_notice: dict[str, Any] | None = None,
+    mandate_type: str | None = None,
 ) -> list[Any]:
     """Editorial Cover-Layout:
     - WP4-Provisorik-Banner (nur Nicht-CH ohne IC-Freigabe, sonst nichts)
@@ -767,7 +777,7 @@ def _build_cover_flowables(
             _kvp(styles, "Mandat-Nr.", mandate_number),
         ],
         [
-            _kvp(styles, "Berater / Beraterin", advisor_name),
+            _kvp(styles, mandate_role_texts(mandate_type)["advisor_person_label"], advisor_name),  # pk69i P2-A
             _kvp(styles, "Berichtsdatum", report_date),
         ],
     ]
@@ -926,6 +936,8 @@ def _build_ausgangslage_flowables(
     projection_gate: dict | None = None,
     depletion: str | None = None,
     cost_note: str | None = None,
+    mandate_type: str | None = None,
+    stale_note: str | None = None,
 ) -> list[Any]:
     """Editorial 2-Spalten-Layout: links Client-Info, rechts Wealth-Summary,
     unten 6 KPI-Karten.
@@ -938,6 +950,15 @@ def _build_ausgangslage_flowables(
     out.append(Spacer(1, 4 * mm))
     out.append(_hr())
     out.append(Spacer(1, 6 * mm))
+    if stale_note:
+        # pk69i (#1197 pk33e): der Sachverhalt «Soll-Allokation veraltet» steht
+        # einmal prominent am Anfang, vor den Zahlen; die Sektionen verweisen.
+        out.append(Paragraph("<b>Achtung:</b> " + _escape(stale_note),
+                             _ar_paragraph_style(styles["caption"], color=COLOR_STATUS_ROT)))
+        out.append(Spacer(1, 2 * mm))
+        out.append(Paragraph(_escape(STALE_TARGETS_HIDDEN_TEXT),
+                             _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED)))
+        out.append(Spacer(1, 6 * mm))
 
     client_info = ausgangslage.get("client_info") or {}
     wealth = ausgangslage.get("wealth_summary") or {}
@@ -952,7 +973,7 @@ def _build_ausgangslage_flowables(
     col_w = (inner_width - 6 * mm) / 2
 
     left_col = _build_client_info_block(client_info, styles, currency=currency)
-    right_col = _build_wealth_summary_block(wealth, styles, currency=currency)
+    right_col = _build_wealth_summary_block(wealth, styles, currency=currency, mandate_type=mandate_type)
 
     grid = Table(
         [[left_col, right_col]],
@@ -1041,7 +1062,8 @@ def _build_client_info_block(client_info: dict, styles: dict, *, currency: str =
     return _label_value_table(rows, styles)
 
 
-def _build_wealth_summary_block(wealth: dict, styles: dict, *, currency: str = "CHF"):
+def _build_wealth_summary_block(wealth: dict, styles: dict, *, currency: str = "CHF",
+                                mandate_type: str | None = None):
     """Rechte Spalte der Sektion 4 — 5 Vermögens-Kategorien.
 
     CCX-P3-FX: Betraege in der Waehrung, in der der Server sie liefert
@@ -1052,7 +1074,8 @@ def _build_wealth_summary_block(wealth: dict, styles: dict, *, currency: str = "
         currency = wealth.get("amount_currency") or ""
     rows = [
         ("Gesamtvermögen", format_chf_rappen(wealth.get("gesamtvermoegen_rappen"), currency=currency)),
-        ("Beratungsvermögen", format_chf_rappen(wealth.get("beratungsvermoegen_rappen"), currency=currency)),
+        (mandate_role_texts(mandate_type)["wealth_label"],  # pk69i P2-A
+         format_chf_rappen(wealth.get("beratungsvermoegen_rappen"), currency=currency)),
         ("Immobilien", format_chf_rappen(wealth.get("immobilien_rappen"), currency=currency)),
         ("Vorsorge", format_chf_rappen(wealth.get("vorsorge_rappen"), currency=currency)),
         ("Kredite", format_chf_rappen(wealth.get("kredite_rappen"), currency=currency)),
@@ -1258,6 +1281,20 @@ def _build_positionen_flowables(positionen: dict, styles: dict, *, currency: str
     return out
 
 
+def _position_pct_texts(positions: list, class_text: str, class_bps) -> dict[str, str]:
+    """pk69i (A1182f P2-B): Anteile der Positionen einer Klasse, summiert auf
+    den angezeigten Klassenwert (sub_allocation_pct_texts). Ohne gueltigen
+    Klassenwert: leer (Rueckfall auf die Einzelrundung)."""
+    subs = {f"{i:05d}": pos.get("share_bps") for i, pos in enumerate(positions)
+            if isinstance(pos.get("share_bps"), int) and not isinstance(pos.get("share_bps"), bool)}
+    if not subs or not isinstance(class_bps, int) or isinstance(class_bps, bool):
+        return {}
+    try:
+        return sub_allocation_pct_texts(class_text, subs, class_bps)
+    except ValueError:
+        return {}
+
+
 def _build_position_group(group: dict, styles: dict, *, currency: str,
                           share_text: str | None = None) -> list[Any]:
     """Ein Bucket: Header (Label + Share + Total) + Positions-Tabelle."""
@@ -1310,7 +1347,10 @@ def _build_position_group(group: dict, styles: dict, *, currency: str,
     # jede Fortsetzungsseite wiederholt Titel und Spaltenkopf. Kein
     # keepWithNext mehr: die naechste Gruppe darf direkt anschliessen.
     rows = [[title, "", "", ""], header_row]
-    for pos in positions:
+    # pk69i (A1182f P2-B): Positionsanteile auf den angezeigten Klassenwert
+    # apportioniert (eine Zahl je Groesse im Dokument: Kopf 3.0 %, Position 3.0 %).
+    position_pct = _position_pct_texts(positions, share_text or format_bps_as_pct(share_bps), share_bps)
+    for index, pos in enumerate(positions):
         name = _safe_string(pos.get("product_name"))
         isin = _safe_string(pos.get("isin"))
         currency_suffix = _safe_string(pos.get("currency"))
@@ -1336,7 +1376,7 @@ def _build_position_group(group: dict, styles: dict, *, currency: str,
                 ),
             ),
             Paragraph(
-                format_bps_as_pct(pos.get("share_bps")),
+                position_pct.get(f"{index:05d}") or format_bps_as_pct(pos.get("share_bps")),
                 _ar_paragraph_style(
                     styles["caption"], color=COLOR_INK,
                 ),
@@ -1591,6 +1631,48 @@ def _build_asset_allocation_flowables(aa: dict, styles: dict) -> list[Any]:
 _STALE_TARGETS_FALLBACK_HINWEIS = (
     "Hinweis: Soll-Allokation ist veraltet. Strategie neu berechnen."
 )
+STALE_TARGETS_HIDDEN_TEXT = (
+    "Die bisherigen Zielgewichte und Bandbreiten werden nicht "
+    "angezeigt, bis die Strategie neu berechnet ist."
+)
+#: pk69i (#1197 pk33e): kurzer Verweis in den Sektionen (der Satz steht einmal
+#: in der Ausgangslage, vor den Zahlen).
+STALE_TARGETS_REFERENCE_TEXT = "Soll-Allokation veraltet – siehe Hinweis in der Ausgangslage."
+_STALE_SECTIONS = ("asset_allocation", "risikowaehrungen", "branchen", "building_blocks")
+_STALE_TEXT_FIELDS = ("staleness_hinweis", "anmerkungen", "erklaerung", "analyse")
+
+
+def _report_stale_note(payload: dict) -> str | None:
+    return payload.get("_stale_note")
+
+
+def _stale_note_once(payload: dict) -> dict:
+    """pk69i (#1197 pk33e): ein Sachverhalt steht pro Dokument einmal prominent
+    am Anfang. Der Staleness-Hinweis der Soll-Allokation (gleich in den
+    Sektionen Asset Allocation, Risikowaehrungen, Branchen, Bausteine) wandert
+    in die Ausgangslage; die Sektionen tragen den kurzen Verweis."""
+    note = None
+    for key in _STALE_SECTIONS:
+        section = payload.get(key)
+        if isinstance(section, dict) and (section.get("soll_ausgeblendet") or section.get("target_allocation_stale")):
+            note = str(section.get("staleness_hinweis") or "").strip() or note
+            if note:
+                break
+    if not note or payload.get("_stale_note"):
+        return payload
+    out = dict(payload, _stale_note=note)
+    for key in _STALE_SECTIONS:
+        section = payload.get(key)
+        if not isinstance(section, dict) or not (section.get("soll_ausgeblendet")
+                                                 or section.get("target_allocation_stale")):
+            continue
+        copy = dict(section)
+        for field in _STALE_TEXT_FIELDS:
+            if str(copy.get(field) or "").strip() in (note, ""):
+                if field == "staleness_hinweis" or copy.get(field):
+                    copy[field] = STALE_TARGETS_REFERENCE_TEXT
+        out[key] = copy
+    return out
 
 
 def _stale_targets_hidden_flowables(
@@ -1599,6 +1681,15 @@ def _stale_targets_hidden_flowables(
     """STALE-ALLOCATION-HIDE-TARGETS-001: Sektionskopf + Hinweis, keine
     Zielzahlen."""
     text = hinweis.strip() or _STALE_TARGETS_FALLBACK_HINWEIS
+    if text == STALE_TARGETS_REFERENCE_TEXT:  # pk69i: nur Verweis, kein zweiter Satz
+        return [
+            Paragraph(kicker, styles["kicker"]),
+            Paragraph(title, styles["h1"]),
+            Spacer(1, 4 * mm),
+            _hr(),
+            Spacer(1, 5 * mm),
+            Paragraph(_escape(text), _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED)),
+        ]
     return [
         Paragraph(kicker, styles["kicker"]),
         Paragraph(title, styles["h1"]),
@@ -1611,8 +1702,7 @@ def _stale_targets_hidden_flowables(
         ),
         Spacer(1, 2 * mm),
         Paragraph(
-            "Die bisherigen Zielgewichte und Bandbreiten werden nicht "
-            "angezeigt, bis die Strategie neu berechnet ist.",
+            STALE_TARGETS_HIDDEN_TEXT,
             _ar_paragraph_style(styles["caption"], color=COLOR_INK_MUTED),
         ),
     ]
@@ -2565,7 +2655,8 @@ def _build_building_blocks_flowables(bb: dict, styles: dict) -> list[Any]:
     staleness_hinweis = str(bb.get("staleness_hinweis") or "").strip()
     if bb.get("target_allocation_stale") and staleness_hinweis:
         out.append(Paragraph(
-            "<b>Achtung:</b> " + _escape(staleness_hinweis),
+            _escape(staleness_hinweis) if staleness_hinweis == STALE_TARGETS_REFERENCE_TEXT
+            else "<b>Achtung:</b> " + _escape(staleness_hinweis),
             _ar_paragraph_style(styles["caption"], color=COLOR_STATUS_ROT),
         ))
         out.append(Spacer(1, 3 * mm))
@@ -2592,6 +2683,28 @@ def _build_building_blocks_flowables(bb: dict, styles: dict) -> list[Any]:
     return out
 
 
+def strategy_target_pct_texts(blocks: list[dict]) -> dict[str, str]:
+    """pk69i (A1182f P2-B): angezeigte Zielquoten der Strategie (eine Quelle fuer
+    Sektion 12 und die Liquiditaetsquote im Nachweis der Pruefungen)."""
+    return allocation_pct_texts({
+        str(b.get("key") or i): int(b["target_bps"]) for i, b in enumerate(blocks)
+        if b.get("target_bps") is not None and int(b["target_bps"]) > 0})
+
+
+def _shown_liquidity_quota(payload: dict) -> str | None:
+    """Angezeigte Zielquote der Liquiditaet (Sektion 12) fuer den Compliance-Satz --
+    nur wenn der Satz genau dieselbe Groesse nennt (gleiche bps); sonst ist es eine
+    andere Groesse mit eigenem Text."""
+    blocks = (payload.get("building_blocks") or {}).get("blocks") or []
+    quota = (payload.get("liquidity_cascade") or {}).get("liquidity_bps")
+    target = next((b.get("target_bps") for b in blocks if str(b.get("key") or "") == "liquidity"), None)
+    try:
+        same = quota is not None and target is not None and int(quota) == int(target)
+    except (TypeError, ValueError):
+        same = False
+    return strategy_target_pct_texts(blocks).get("liquidity") if same else None
+
+
 def _building_blocks_table(blocks: list[dict], styles: dict) -> Table:
     page_width, _ = PAGE_SIZE
     inner_width = page_width - MARGIN_LEFT - MARGIN_RIGHT
@@ -2602,9 +2715,7 @@ def _building_blocks_table(blocks: list[dict], styles: dict) -> Table:
     rows = [[_th("Anlageklasse", styles), _th("Zielquote", styles), _th("Bandbreite", styles)]]
     # pk69h (A1182e P2-4): Zielquoten apportioniert (Summe genau 100.0 %, dieselbe
     # Regel wie der Beratungsentscheid), Band nach der einen Bandregel.
-    shown = allocation_pct_texts({
-        str(b.get("key") or i): int(b["target_bps"]) for i, b in enumerate(blocks)
-        if b.get("target_bps") is not None and int(b["target_bps"]) > 0})
+    shown = strategy_target_pct_texts(blocks)
     for i, b in enumerate(blocks):
         label = _safe_string(b.get("label"))
         key = str(b.get("key") or i)

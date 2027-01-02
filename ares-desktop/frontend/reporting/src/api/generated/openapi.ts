@@ -17517,6 +17517,11 @@ export interface components {
             simulation: components["schemas"]["AllocationSimulationResponse"];
             /** Strategy Base Rappen */
             strategy_base_rappen?: number | null;
+            /**
+             * Strategy Wording Agreed
+             * @default false
+             */
+            strategy_wording_agreed?: boolean;
             /** Stress Evaluations */
             stress_evaluations?: Record<string, unknown> | null;
             /** Sub Allocations */

@@ -31,7 +31,7 @@ from services.pdf.components.sollist_vergleich import (
 )
 from services.pdf.components.saa_bar_table import make_saa_bar_table
 from core.presentation_rounding import format_amount_minor, format_bps_as_pct
-from core.customer_terms import CASHFLOW_OUTFLOWS_TITLE, LONGEVITY_TITLE, longevity_horizon_lines
+from core.customer_terms import CASHFLOW_OUTFLOWS_TITLE, LONGEVITY_TITLE, longevity_horizon_lines, mandate_role_texts
 from services.pdf.components.saa_donut import (
     make_saa_donut_with_legend,
     make_two_donuts_comparison,
@@ -55,6 +55,11 @@ from services.pdf.components.ziele_table import make_goal_shortfall_section, mak
 #: PK-09: Mindestplatz fuer den Beginn eines fliessenden Textabschnitts
 #: (Titel + zwei Absaetze), sonst beginnt er auf der naechsten Seite.
 TEXT_SECTION_MIN_START = 45 * mm
+
+
+def _mandate_type(ctx, data):
+    """pk69i (A1182f P2-A): Mandatstyp fuer die Rollenbegriffe."""
+    return ctx.mandate_type or getattr(data, "mandate_type", None)
 
 
 def _investitionsansatz_section(ctx, data) -> list:
@@ -145,7 +150,7 @@ def build_anlagestrategie_flowables(
     if data.advisory_positions or data.other_wealth_positions:
         flowables.extend(make_vermoegensuebersicht_section(
             data.advisory_positions, data.other_wealth_positions,
-            base_currency=ctx.base_currency,
+            base_currency=ctx.base_currency, mandate_type=_mandate_type(ctx, data),
         ))
     else:
         flowables.append(_section_title_with_fallback(
@@ -253,6 +258,7 @@ def build_anlagestrategie_flowables(
             show_bands=_has_band_overrides(data.allocation_preferences),
             external_reserve_rappen=data.external_reserve_rappen,
             basis_note=getattr(data, "strategy_basis_note", None),
+            mandate_type=_mandate_type(ctx, data),
         ))
         flowables.append(PageBreak())
         flowables.extend(make_banner_header(
@@ -458,6 +464,7 @@ def _build_anlagestrategie_flowables_template_order(
             show_bands=_has_band_overrides(data.allocation_preferences),
             external_reserve_rappen=data.external_reserve_rappen,
             basis_note=getattr(data, "strategy_basis_note", None),
+            mandate_type=_mandate_type(ctx, data),
         ))
     else:
         empty_section("Vermögensstruktur", "Noch keine Soll-Allokation berechnet.")
@@ -468,6 +475,7 @@ def _build_anlagestrategie_flowables_template_order(
         profile_label=data.band_house_profile,
         reason=data.band_deviation_reason,
         agreed=bool(getattr(ctx, "strategy_wording_agreed", False)),  # pk69e (A1182b P2-4)
+        target_allocation_bps=getattr(data, "target_allocation_bps", None),  # pk69i P2-B
     ))
     flowables.append(PageBreak())
 
@@ -533,7 +541,7 @@ def _build_anlagestrategie_flowables_template_order(
         flowables.append(FitOrFlow(make_vermoegensuebersicht_section(
             data.advisory_positions,
             data.other_wealth_positions,
-            base_currency=ctx.base_currency,
+            base_currency=ctx.base_currency, mandate_type=_mandate_type(ctx, data),
         )))
     else:
         empty_section(
@@ -578,6 +586,7 @@ def _build_anlagestrategie_flowables_template_order(
             show_bands=_has_band_overrides(data.allocation_preferences),
             external_reserve_rappen=data.external_reserve_rappen,
             basis_note=getattr(data, "strategy_basis_note", None),
+            mandate_type=_mandate_type(ctx, data),
         ))
     else:
         empty_section("Vermögensstruktur Gesamtvermögen", "Noch keine Soll-Allokation berechnet.")
@@ -716,7 +725,7 @@ def _build_anlagestrategie_flowables_template_order(
     ))
     # PK-09: zweiter Erlaeuterungsteil fliesst direkt an (keine Fuellseite).
     flowables.append(Spacer(1, 4 * mm))
-    flowables.extend(_make_kennzahlen_hinweise_section(styles))
+    flowables.extend(_make_kennzahlen_hinweise_section(styles, _mandate_type(ctx, data)))
     flowables.append(PageBreak())
 
     # 18 Fondsuebersicht -- PK-09: als Seiteneinheit (FitOrFlow), damit nicht
@@ -993,7 +1002,7 @@ def _make_preferences_section(preferences, styles, products=None) -> list:
     ]
 
 
-def _make_kennzahlen_hinweise_section(styles) -> list:
+def _make_kennzahlen_hinweise_section(styles, mandate_type=None) -> list:
     """Second explanation page, mirroring the reference's split metrics appendix."""
     from services.pdf.components.header import _esc
     from services.pdf.styles import FONT_BOLD, FONT_DEFAULT, FONT_SIZE_BODY
@@ -1010,7 +1019,8 @@ def _make_kennzahlen_hinweise_section(styles) -> list:
         ),
         (
             "Dokumentation",
-            "Abweichungen, manuelle Anpassungen durch den Berater, fehlende Informationen und besondere "
+            f"Abweichungen, manuelle Anpassungen durch den {mandate_role_texts(mandate_type)['advisor_label']}, "
+            "fehlende Informationen und besondere "
             "Kundenentscheide müssen im Beratungsprotokoll festgehalten werden. Eine "
             "Strategie darf nur umgesetzt werden, wenn die Eignungsprüfung vollständig "
             "und plausibel dokumentiert ist."

@@ -14,6 +14,7 @@ from dataclasses import replace
 from reportlab.lib.units import mm
 from reportlab.platypus import CondPageBreak, Flowable, KeepTogether, PageBreak, Paragraph, Spacer
 
+from core.customer_terms import mandate_role_texts  # pk69i (A1182f P2-A)
 from core.customer_terms import (
     BACKTEST_NO_WEALTH_PATH_TEXT as NO_WEALTH_PATH_TEXT,
     BACKTEST_START_NOT_COMPUTED_METHOD_TEXT as NOT_COMPUTED_START_METHOD_TEXT,
@@ -525,11 +526,20 @@ NO_DATA_TEXT = (
 )
 
 
-INDEX_START_TEXT = "Index = 100 (kein Beratungsvermögen ermittelbar, Wertentwicklung ohne Betrag)"
-INDEX_METHOD_TEXT = (
-    "Ohne ermittelbares Beratungsvermögen ist die Wertentwicklung auf einen Startwert "
-    "von 100 indexiert; Start- und Endwerte sind Indexpunkte, keine Geldbeträge."
-)
+def index_start_text(mandate_type=None) -> str:
+    """pk69i (A1182f P2-A): Vermoegensbegriff je Mandatstyp."""
+    wealth = mandate_role_texts(mandate_type)["wealth_inline"]
+    return f"Index = 100 (kein {wealth} ermittelbar, Wertentwicklung ohne Betrag)"
+
+
+def index_method_text(mandate_type=None) -> str:
+    wealth = mandate_role_texts(mandate_type)["wealth_inline"]
+    return (f"Ohne ermittelbares {wealth} ist die Wertentwicklung auf einen Startwert "
+            "von 100 indexiert; Start- und Endwerte sind Indexpunkte, keine Geldbeträge.")
+
+
+INDEX_START_TEXT = index_start_text(None)
+INDEX_METHOD_TEXT = index_method_text(None)
 
 
 def _is_index(data: BacktestData) -> bool:
@@ -539,7 +549,7 @@ def _is_index(data: BacktestData) -> bool:
 
 def _start_value_meta(ctx: PDFContext, data: BacktestData) -> str:
     if _is_index(data):
-        return f'<font name="{FONT_BOLD}">Startwert:</font> {_esc(INDEX_START_TEXT)}'
+        return f'<font name="{FONT_BOLD}">Startwert:</font> {_esc(index_start_text(ctx.mandate_type))}'
     if not data.initial_value_rappen:
         # PK-06: ohne Rechnung kein «Startkapital CHF 0».
         return f'<font name="{FONT_BOLD}">Startkapital:</font> {_esc(NOT_COMPUTED_START_TEXT)}'
@@ -549,11 +559,12 @@ def _start_value_meta(ctx: PDFContext, data: BacktestData) -> str:
 
 def _start_value_method_text(ctx: PDFContext, data: BacktestData) -> str:
     if _is_index(data):
-        return INDEX_METHOD_TEXT
+        return index_method_text(ctx.mandate_type)
     if not data.initial_value_rappen:
         return NOT_COMPUTED_START_METHOD_TEXT
     ccy = str(ctx.base_currency).upper()  # PDFContext fuehrt die Referenzwaehrung immer
-    return f"Das Startkapital entspricht dem Beratungsvermögen der Strategie (in {ccy})."
+    return (f"Das Startkapital entspricht {mandate_role_texts(ctx.mandate_type)['wealth_dative']} "
+            f"der Strategie (in {ccy}).")
 
 
 def _wealth_title(ctx: PDFContext, data: BacktestData) -> str:

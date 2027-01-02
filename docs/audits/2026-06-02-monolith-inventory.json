@@ -9417,7 +9417,7 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/ares-main-09.js",
-      "sha256": "bcff41189aac1ae088d54df33ee5977d078ddb2a9b1e3052e296d7d356c3d960",
+      "sha256": "232aa328113a5133cdbd95fef9d296ab234196f3f50389b9d870002022478618",
       "size_bytes": 284790
     },
     {
@@ -9435,8 +9435,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/ares-main-12.js",
-      "sha256": "ad6024ea503d9a417945a238c867cbab7340a23a1ccf1075af70e60741a04607",
-      "size_bytes": 890085
+      "sha256": "63ea42777d88dc5fceb0552f1f3fd4ead9c80b8e2bb61fe3f82bbded5bbc12aa",
+      "size_bytes": 890161
     },
     {
       "kind": "js",
@@ -9465,8 +9465,8 @@
     {
       "kind": "js",
       "path": "ares-desktop/frontend/advice-contract.js",
-      "sha256": "d5f77f5a488727ba57fc5dfd6b7570ef784ffc8a25a6f937036b17aa0418a526",
-      "size_bytes": 18901
+      "sha256": "52e28199b00d7636c280a16e7c20bc38d9ec199b0651517580e1f4ae3d78c00f",
+      "size_bytes": 18896
     },
     {
       "kind": "js",

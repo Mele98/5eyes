@@ -24,6 +24,7 @@ Bezug: docs/planning/2026-05-24-sprint-u-p21-advisory-report-backend.md
 """
 from __future__ import annotations
 from core.customer_terms import sector_label  # H-306 rest2: deutsche Sektornamen
+from core.customer_terms import mandate_role_texts  # pk69i (A1182f P2-A)
 from core.customer_terms import (  # H-350 A1/A3: Sperrmeldung und Kundentitel
     ADVISORY_BUILDING_BLOCKS_TITLE, ADVISORY_FINAL_PROTOCOL_MISSING_MESSAGE, ADVISORY_STATEMENT_PM_TITLE,
     HOME_BIAS_TITLE,
@@ -2294,7 +2295,8 @@ def _check_waehrungsabsicherung(
     else:
         handlung = (
             f"Empfohlene Absicherungsquote: {hedge_pct:.0f} % der Fremdwährungsanteile "
-            f"(rund {(fx_total_bps * hedge_bps // 10000)/100:.1f} % des Beratungsvermögens). "
+            f"(rund {(fx_total_bps * hedge_bps // 10000)/100:.1f} % "
+            f"{mandate_role_texts(getattr(mandate, 'mandate_type', None))['wealth_genitive']}). "  # pk69i P2-A
             "Mit Kunde besprechen — Absicherungskosten gegen geringere Schwankung abwägen."
         )
         # Gelb wenn Hedge mittel/klein, rot wenn hohe Quote bei kurzem Horizont noetig

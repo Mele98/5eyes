@@ -1211,3 +1211,56 @@ def test_second_pass_renders_and_protocol_lines_are_customer_language(rendered_a
     from tests.customer_pdf_forbidden_patterns import forbidden_hits
 
     assert forbidden_hits(protocol) == [], forbidden_hits(protocol)
+
+
+# pk69i (A1182f P2-A): Rollenbegriffe aus EINER Quelle (core.customer_terms
+# mandate_role_texts). Je Mandatstyp erscheint in keinem Kunden-PDF ein Begriff des
+# anderen Typs. Ausnahmen nur mit Grund: Bewilligungsstatus der Firma (Tatsache,
+# nicht Rolle im Mandat) und Eingaben des Beraters (Freitext im Testfall).
+ROLE_TERM_ALLOWED_PHRASES = (
+    "Vermögensverwalter mit Bewilligung",  # Firmenstatus FINIG (Kundeninformation)
+    "Vermögensverwalterin mit Bewilligung",
+    ESG_DEVIATION_REASON,  # Freitext des Beraters (HOLDINGS_ESG_CASE)
+)
+_ROLE_CASE_TYPES = {"verzehr": "Anlageberatung", "reserve": "Anlageberatung",
+                    "bestand_esg": "Anlageberatung", "vv_nur_berater": "Vermögensverwaltung"}
+
+
+def role_term_hits(text: str, mandate_type: str) -> list[str]:
+    from core.customer_terms import mandate_role_terms_of_other_type
+
+    flat = " ".join(text.split())
+    for phrase in ROLE_TERM_ALLOWED_PHRASES:
+        flat = flat.replace(" ".join(phrase.split()), " ")
+    hits = []
+    for term in mandate_role_terms_of_other_type(mandate_type):
+        if re.search(r"(?<![A-Za-zÄÖÜäöüß])" + re.escape(term), flat, flags=re.IGNORECASE):
+            hits.append(term)
+    return hits
+
+
+def test_role_term_detector_positive_and_negative_controls():
+    assert role_term_hits("Total Beratungsvermögen CHF 1", "Vermögensverwaltung")
+    assert role_term_hits("durch den Berater geprüft", "Vermögensverwaltung") == ["Berater"]
+    assert role_term_hits("Erika Testberaterin · Beratungsentscheid", "Vermögensverwaltung") == []
+    assert role_term_hits("Total verwaltetes Vermögen", "Anlageberatung")
+    assert role_term_hits("Vermögensverwalter mit Bewilligung der FINMA", "Anlageberatung") == []
+    assert role_term_hits("Total Beratungsvermögen", "Anlageberatung") == []
+
+
+def test_no_role_term_of_the_other_mandate_type_in_any_customer_pdf(rendered_all):
+    offenders = {}
+    for (case, name), text in _texts(rendered_all).items():
+        hits = role_term_hits(text, _ROLE_CASE_TYPES[case])
+        if hits:
+            flat = " ".join(text.split())
+            offenders[f"{case}/{name}"] = [
+                flat[max(0, m.start() - 60):m.end() + 60] for term in hits
+                for m in re.finditer(r"(?<![A-Za-zÄÖÜäöüß])" + re.escape(term), flat, flags=re.IGNORECASE)][:8]
+    if offenders:
+        import json as _json
+
+        pytest.fail(_json.dumps(offenders, ensure_ascii=False, indent=1))
+    # Positivkontrolle: beide Typen sind gerendert (sonst prueft der Waechter nichts).
+    names = {case for case, _ in _texts(rendered_all)}
+    assert {"verzehr", "vv_nur_berater"} <= names, names

@@ -40,6 +40,7 @@ from core.presentation_rounding import (
     allocation_pct_texts, format_amount_minor, format_pp_bps, split_largest_remainder, whole_units,
 )
 from core.customer_terms import sector_label  # H-306 rest2: deutsche Sektornamen
+from core.customer_terms import mandate_role_texts  # pk69i (A1182f P2-A)
 from core import customer_terms as _terms  # H-318b (A318b2): Texte der Depotbasis
 from core.customer_terms import depot_check_view  # H-318b: Anzeige des Depotchecks (eine Quelle)
 from core.bucket_apportionment import largest_remainder, largest_remainder_visible
@@ -1491,7 +1492,7 @@ def _open_share_text(result: dict, dim: str) -> str:
     return EXPOSURE_OPEN_SHARE_BELOW_TEXT if shown == "0.0 %" else shown
 
 
-def _wealth_basis_reconciliation(basis: dict, currency: str) -> list[str]:
+def _wealth_basis_reconciliation(basis: dict, currency: str, mandate_type: str | None = None) -> list[str]:
     """[INT] 3c (CIO 24.12., AUD-DC-03): sichtbare Ueberleitung
     Beratungsvermoegen - Reserve = investierbares Vermoegen = Basis der
     Zielbetraege, daneben der Depotwert IST mit dem Grund der Abweichung.
@@ -1507,7 +1508,7 @@ def _wealth_basis_reconciliation(basis: dict, currency: str) -> list[str]:
         return _amount_text(currency, minor, whole=True)
 
     lines = [
-        f"Beratungsvermögen bei Berechnung der Strategie: {amount(advisory)}",
+        f"{mandate_role_texts(mandate_type)['wealth_label']} bei Berechnung der Strategie: {amount(advisory)}",
         f"abzüglich Liquiditätsreserve ausserhalb der Strategie: {amount(basis.get('liquiditaetsreserve_rappen'))}",
         f"= investierbares Vermögen = Basis der Zielbeträge: {amount(investable)}",
     ]
@@ -1562,7 +1563,8 @@ def wealth_basis_breakdown(db: Session, mandate: Mandate, result: Mapping) -> li
     recorded = sum(int(row.current_value_rappen or 0) for row in rows)
     outside = sum(int(row.current_value_rappen or 0) for row in rows if row not in depot_rows)
     depot_recorded = recorded - outside
-    lines.append(f"= Beratungsvermögen heute erfasst: {amount(recorded)} (davon im Depot {amount(depot_recorded)}, "
+    wealth = mandate_role_texts(getattr(mandate, "mandate_type", None))["wealth_label"]  # pk69i P2-A
+    lines.append(f"= {wealth} heute erfasst: {amount(recorded)} (davon im Depot {amount(depot_recorded)}, "
                  f"ausserhalb des Depots {amount(outside)})")
     at_generation = int(basis["beratungsvermoegen_rappen"])
     if recorded != at_generation:
@@ -2883,7 +2885,7 @@ def compute_depot_check(
         exante_tracking_error, cma_content_binding)
     result["vermoegensbasis"] = _wealth_basis(ta, positions_with_products, result)
     result["vermoegensbasis_ueberleitung"] = _wealth_basis_reconciliation(
-        result["vermoegensbasis"], _mandate_currency(mandate))
+        result["vermoegensbasis"], _mandate_currency(mandate), getattr(mandate, "mandate_type", None))
     if holdings_snapshot is not None:
         result["umschlagsbasis"] = _turnover_basis(
             result, turnover_pairs, source=TURNOVER_SOURCE_SNAPSHOT,

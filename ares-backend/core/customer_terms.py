@@ -3437,7 +3437,7 @@ _SIGNATURE_CLIENT_TEXTS = {
     ),
     SIGNATURE_DOCUMENT_RISK_PROFILE: (
         "Ich bestätige, dass die vorstehenden Angaben zu Risikoprofil, "
-        "Kenntnissen und Erfahrungen im Beratungsgespräch besprochen "
+        "Kenntnissen und Erfahrungen im {conversation} besprochen "
         "und korrekt dokumentiert wurden."
     ),
 }
@@ -3466,7 +3466,8 @@ def signature_texts(document: str, mandate_type) -> tuple[str, str]:
     """(Bestaetigung Kunde, Bestaetigung Finanzdienstleister) je Dokument und Mandatstyp."""
     if document not in _SIGNATURE_CLIENT_TEXTS:
         raise ValueError(f"unbekannter Dokumenttyp fuer die Unterschrift: {document!r}")
-    return (_SIGNATURE_CLIENT_TEXTS[document],
+    conversation = mandate_role_texts(mandate_type)["conversation_label"]  # pk69i P2-A
+    return (_SIGNATURE_CLIENT_TEXTS[document].format(conversation=conversation),
             _SIGNATURE_ADVISOR_TEXTS[document].format(role=signature_role(mandate_type)))
 
 
@@ -3487,6 +3488,10 @@ TARGET_AMOUNT_STRATEGY_BASE_COLUMN = "Zielbetrag (Strategiebasis)"
 # Abruf liefert seine Archivbytes; ein geaenderter Vertragsinhalt ist ein neuer
 # Vertrag, der neu unterschrieben werden muss (Hinweis an den Berater).
 # ---------------------------------------------------------------------------
+#: pk69i (A1182f P3): Name der App-Aktion, den die Texte unten nennen -- gleich
+#: ``NEW_VERSION_LABEL`` in ares-desktop/frontend/document-versions.js
+#: (Gleichheitstest tests/test_pk69i_a1182f.py).
+NEW_VERSION_ACTION_LABEL = "Neue Fassung erstellen"
 CONTRACT_SIGNED_CONTENT_CHANGED_TEXT = (
     "Vertragsinhalt geändert – neue Unterzeichnung nötig. Die unterschriebene "
     "Fassung bleibt unverändert im Archiv und sichtbar. Eine neue Fassung "
@@ -3510,7 +3515,9 @@ DOCUMENT_SIGNED_CONTENT_CHANGED_TEXT = (
 CONTRACT_PARTIES_CHANGED_TEXT = (
     "Angaben seit der Unterzeichnung geändert (Kunde, Berater oder Firma). Die "
     "unterschriebene Fassung bleibt unverändert die massgebliche Fassung; sie zeigt "
-    "die Angaben zum Zeitpunkt der Unterzeichnung."
+    "die Angaben zum Zeitpunkt der Unterzeichnung. Eine Fassung mit den aktuellen "
+    "Angaben entsteht erst, wenn Sie «Neue Fassung erstellen» wählen; diese muss "
+    "neu unterschrieben werden."
 )
 # pk69h (A1182e P3-3): Archivfassung vor dem Vertragsinhalts-Hash, deren Inhalt
 # sich aus den Quelldaten nicht bestaetigen laesst.
@@ -3555,7 +3562,18 @@ def contract_context_labels(mandate_type) -> tuple[str, str, str]:
 # gibt es keinen «Berater», kein «Beratungsvermögen» und kein «Beratungsgespräch».
 _MANDATE_ROLE_TEXTS_ADVISORY = {
     "advisor_label": "Berater",
+    # pk69i (A1182f P2-A): alle vom Mandatstyp abhaengigen Rollenbegriffe der
+    # Kunden-PDFs und der App kommen aus diesem Verzeichnis (EINE Quelle).
+    "advisor_contact": "Ihrer Beraterin bzw. Ihrem Berater",
+    "advisor_documentation": "Beraterdokumentation",
+    "advisor_person_label": "Berater / Beraterin",
+    "conversation_label": "Beratungsgespräch",
     "wealth_label": ADVISORY_WEALTH_LABEL,
+    "wealth_inline": "Beratungsvermögen",
+    "wealth_subject": "Das Beratungsvermögen",
+    "wealth_object": "das Beratungsvermögen",
+    "wealth_genitive": "des Beratungsvermögens",
+    "wealth_dative": "dem Beratungsvermögen",
     "documents_handed_over": (
         "Die nachstehenden Bestätigungen beziehen sich auf das vollständige vorliegende "
         "Dokument und die im Beratungsgespräch übergebenen Unterlagen."),
@@ -3565,7 +3583,16 @@ _MANDATE_ROLE_TEXTS_ADVISORY = {
 }
 _MANDATE_ROLE_TEXTS_DISCRETIONARY = {
     "advisor_label": "Vermögensverwalter",
+    "advisor_contact": "Ihrem Vermögensverwalter",
+    "advisor_documentation": "Dokumentation des Vermögensverwalters",
+    "advisor_person_label": "Vermögensverwalter / Vermögensverwalterin",
+    "conversation_label": "Gespräch",
     "wealth_label": "Verwaltetes Vermögen",
+    "wealth_inline": "verwaltetes Vermögen",
+    "wealth_subject": "Das verwaltete Vermögen",
+    "wealth_object": "das verwaltete Vermögen",
+    "wealth_genitive": "des verwalteten Vermögens",
+    "wealth_dative": "dem verwalteten Vermögen",
     "documents_handed_over": (
         "Die nachstehenden Bestätigungen beziehen sich auf das vollständige vorliegende "
         "Dokument und die im Gespräch übergebenen Unterlagen."),
@@ -3578,8 +3605,28 @@ _MANDATE_ROLE_TEXTS_DISCRETIONARY = {
 def mandate_role_texts(mandate_type) -> dict:
     """Bezeichnungen je Mandatstyp (EINE Quelle; Vermoegensverwaltung ohne «Beratung»)."""
     if _contract_mandate_key(mandate_type) == CONTRACT_MANDATE_DISCRETIONARY:
-        return dict(_MANDATE_ROLE_TEXTS_DISCRETIONARY)
-    return dict(_MANDATE_ROLE_TEXTS_ADVISORY)
+        texts = dict(_MANDATE_ROLE_TEXTS_DISCRETIONARY)
+    else:
+        texts = dict(_MANDATE_ROLE_TEXTS_ADVISORY)
+    texts["wealth_total_label"] = f"Total {texts['wealth_label']}"
+    return texts
+
+
+def mandate_role_terms_of_other_type(mandate_type) -> tuple[str, ...]:
+    """pk69i (A1182f P2-A): Begriffe, die NUR beim anderen Mandatstyp
+    vorkommen (Waechter ueber alle Kunden-PDFs und die App)."""
+    own = mandate_role_texts(mandate_type)
+    other_type = ("Anlageberatung" if _contract_mandate_key(mandate_type) == CONTRACT_MANDATE_DISCRETIONARY
+                  else "Vermögensverwaltung")
+    other = mandate_role_texts(other_type)
+    # Ein Begriff, der im eigenen enthalten ist («Gespräch» in
+    # «Beratungsgespräch»), ist kein Begriff NUR des anderen Typs.
+    return tuple(sorted({other[k] for k in _ROLE_TERM_KEYS if other[k].casefold() not in own[k].casefold()}))
+
+
+#: Schluessel, deren Wert ein Rollenbegriff ist (ganze Begriffe, keine Saetze).
+_ROLE_TERM_KEYS = ("advisor_label", "advisor_documentation", "conversation_label", "wealth_label",
+                   "wealth_genitive", "wealth_total_label")
 
 
 def contract_mandate_type_key(mandate_type) -> str:

@@ -16,6 +16,8 @@
  */
 (function(){
   'use strict';
+  // pk69i (A1182f P3): gleich core/customer_terms.py NEW_VERSION_ACTION_LABEL
+  // (Gleichheitstest tests/test_pk69i_a1182f.py); die Servertexte nennen ihn.
   var NEW_VERSION_LABEL = 'Neue Fassung erstellen';
 
   async function newVersionPath(status, body, path){
@@ -33,10 +35,44 @@
     try { return decodeURIComponent(notice); } catch(e) { return String(notice); }
   }
 
-  function showNotice(res, show){
-    var text = contractNotice(res);
-    if (text && typeof show === 'function') show('ac-error', text);
-    return text;
+  // pk69i (A1182f P3): ein Hinweis ist kein Fehler -- eigenes Feld (ac-notice),
+  // Hinweisfarbe, role=status (vorher im roten Fehlerfeld ac-error).
+  // st/ref (optional): bei reiner Parteiaenderung einer unterschriebenen Fassung
+  // st.nv = ref (Schaltflaeche «Neue Fassung erstellen», P3-11).
+  function showNotice(res, show, st, ref){
+    if (st && offersNewVersion(res)) st.nv = ref;
+    return notice(show, contractNotice(res));
+  }
+
+  // pk69i (A1182f P3): Hinweisfeld ac-notice (role=status) unter ac-error, bei Bedarf angelegt.
+  function notice(show, text){
+    var err = typeof document !== 'undefined' && document.getElementById && document.getElementById('ac-error');
+    if (text && err && !document.getElementById('ac-notice') && err.parentNode) {
+      var n = document.createElement('div');
+      n.id = 'ac-notice'; n.setAttribute('role', 'status');
+      n.style.cssText = 'display:none;white-space:pre-line;font-size:12px;color:var(--warn);margin-top:6px';
+      err.parentNode.insertBefore(n, err.nextSibling);
+    }
+    if (typeof show === 'function') show('ac-notice', text || '', 'var(--warn)');
+    return text || '';
+  }
+
+  // pk69i (A1182f P3-11): unterschrieben, nur Parteiangaben geaendert -> die App
+  // bietet «Neue Fassung erstellen» an (v2 nur auf ausdruecklichen Wunsch).
+  function offersNewVersion(res){
+    var h = res && res.headers;
+    return !!(h && h.get('X-Ares-Contract-Signed') === 'true' && h.get('X-Ares-Contract-Parties-Changed') === 'true');
+  }
+
+  // pk69i (A1182f P3): «vereinbart» in der App nur mit dem Server-Nachweis
+  // strategy_wording_agreed (dieselbe Regel wie die Kunden-PDFs:
+  // contract_and_strategy_wording); sonst neutral wie im PDF.
+  function agreedWording(allocation){
+    return allocation && allocation.strategy_wording_agreed === true
+      ? {head: 'Ihre Strategie entwickelt sich wie vereinbart', band: 'vereinbarten Band',
+        out: 'der vereinbarten Bandbreite', advice: 'Unsere Empfehlung entspricht weiterhin der vereinbarten Strategie'}
+      : {head: 'Ihre Strategie entwickelt sich im Rahmen der Zielallokation', band: 'Band dieser Strategie',
+        out: 'der Bandbreite dieser Strategie', advice: 'Unsere Empfehlung entspricht weiterhin der Zielallokation'};
   }
 
   // o: {mandateId, docType, api(path) -> Promise, openArchived(docId)}
@@ -94,5 +130,7 @@
   if (typeof document !== 'undefined' && document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wrapRenderDocumentGrid);
 
   window.AresDocVersions = {newVersionPath: newVersionPath, contractNotice: contractNotice, showNotice: showNotice,
+    notice: notice, offersNewVersion: offersNewVersion, agreedWording: agreedWording,
     decorateContractForms: decorateContractForms, NEW_VERSION_LABEL: NEW_VERSION_LABEL};
+  window.AresAgreed = agreedWording;  // kurzer Name fuer den Monolithen (Byte-Budget)
 })();

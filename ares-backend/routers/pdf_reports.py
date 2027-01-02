@@ -50,6 +50,7 @@ from services.allocation_publication_gate import (
     customer_document_watermark,
 )
 from core.client_signature_proof import zurich_day
+from core.customer_terms import mandate_role_texts  # pk69i (A1182f P2-A)
 from core.customer_terms import (
     CONTRACT_LEGACY_UNVERIFIABLE_TEXT,
     CONTRACT_NEW_VERSION_TEXT,
@@ -81,8 +82,7 @@ from services.portfolio_engine_payload import ESG_CUSTOMER_CLAIM_LABELS, run_ter
 from services.depot_check import fixed_reserve_notes, wealth_basis_breakdown
 from services.portfolio_data_release_gate import holdings_age_note, mark_stale_external_values
 from services.recommendation_release_gate import (
-    contract_concluded_for,
-    strategy_agreed_for,
+    contract_and_strategy_wording,
     firm_display_name,
     assert_run_evidence as _assert_run_evidence,
     assert_sustainability_preference_floor as _assert_floor,
@@ -259,10 +259,8 @@ def _build_pdf_context(mandate: Mandate, current_user: User, db: Session, *,
     # pk69e (A1182b P1-1): Vertrag nur mit Kundenunterschrift auf dem Vertrag;
     # «vereinbarte Strategie» zusaetzlich nur fuer die unterschriebene Fassung
     # dieses Laufs (versiegelter Entscheid, Soll-Allokation).
-    concluded = bool(contract_concluded_for(db, str(mandate.id)))
-    agreed = bool(concluded and decision is not None and decision.ok and strategy_agreed_for(
-        db, str(mandate.id), target_allocation_id=decision.target_allocation_id,
-        envelope_hash=decision.envelope_hash))
+    # pk69i: dieselbe Regel wie die App (contract_and_strategy_wording).
+    concluded, agreed = contract_and_strategy_wording(db, str(mandate.id), decision)
     return PDFContext(
         mandate_name=mandate_name,
         advisor_name=advisor_name,
@@ -600,6 +598,7 @@ def _generation_date_label(created_at) -> str:
 
 def _strategy_basis_from_allocation(
     ta_obj, engine_payload: dict | None, current_advisory_wealth_rappen: int | None, currency: str = "CHF",
+    mandate_type: str | None = None,
 ) -> dict:
     """Pruefrunde #858 N-858-2: Strategiebasis und Reserve aus EINEM Zeitpunkt.
 
@@ -626,18 +625,19 @@ def _strategy_basis_from_allocation(
     ccy = str(currency or "CHF").upper()  # N-858-6: Mandatswaehrung, nicht fest CHF
     amount = lambda r: format_amount_minor(r, ccy)  # noqa: E731  (G7: Half-up statt round())
     notes = []
+    roles = mandate_role_texts(mandate_type)  # pk69i (A1182f P2-A)
     if advisory and reserve >= advisory:
         # N-858-7: alles in der Reserve -- Basis 0 sichtbar machen statt die
         # Reserve still auf 0 zu setzen.
         notes.append(
-            f"Die Liquiditätsreserve ({amount(reserve)}) umfasst das ganze Beratungsvermögen: "
+            f"Die Liquiditätsreserve ({amount(reserve)}) umfasst {roles['wealth_object'].replace('das ', 'das ganze ', 1)}: "
             "keine investierbare Strategiebasis."
         )
     if has_basis and current and abs(current - advisory) >= 100:
         date_label = _generation_date_label(getattr(ta_obj, "created_at", None))
         notes.append(
-            f"Strategie berechnet auf Beratungsvermögen {amount(advisory)} per {date_label}; "
-            f"aktuelles Beratungsvermögen {amount(current)}. Für aktuelle Beträge die "
+            f"Strategie berechnet auf {roles['wealth_inline']} {amount(advisory)} per {date_label}; "
+            f"aktuelles {roles['wealth_inline']} {amount(current)}. Für aktuelle Beträge die "
             "Anlagestrategie neu berechnen."
         )
     note = " ".join(notes) or None
@@ -1027,6 +1027,7 @@ def _build_anlagestrategie_data(mandate: Mandate, db: Session) -> Anlagestrategi
     strategy_basis = _strategy_basis_from_allocation(
         ta_obj, engine_payload, current_advisory_wealth,
         currency=str(getattr(mandate, "base_currency", "CHF") or "CHF"),
+        mandate_type=getattr(mandate, "mandate_type", None),
     )
     presentation_amounts = _strategy_presentation_amounts(
         strategy_basis["advisory_wealth_rappen"],
@@ -2513,7 +2514,8 @@ def get_vertrag_pdf(
     # pk69h (A1182e P2-2): Archiv-Hash ueber ALLE gerenderten Eingaben (Vertrag,
     # Kunde, Berater, Firma); der Vertragsinhalt (terms_hash) entscheidet ueber die
     # Sperre einer unterschriebenen Fassung.
-    archive_hash = contract_chain.contract_archive_hash(data, mandate_type, ctx)
+    archive_hash = contract_chain.contract_archive_hash(
+        data, mandate_type, ctx, footer_disclaimer=ReportLabRenderer.footer_disclaimer(ctx))  # pk69i P3-14
     parties_hash = contract_chain.contract_parties_hash(ctx)
     safe_name = str(ctx.mandate_name or "mandat")[:40]
     head = _current_contract_archive(db, mandate)
@@ -2525,15 +2527,22 @@ def get_vertrag_pdf(
         # P3-3: Fassung vor dem Vertragsinhalts-Hash -> einmal nachgerechnet.
         legacy_unverifiable = not contract_chain.migrate_legacy_terms_hash(
             db, head, data=data, terms_hash=terms_hash, current_user=current_user)
-    if signed["signed"] and not view_only and contract_chain.stored_terms_hash(head) == terms_hash:
+    stored_parties = contract_chain.stored_parties_hash(head) if head is not None else None
+    parties_changed = stored_parties is not None and stored_parties != parties_hash
+    if (signed["signed"] and not view_only and contract_chain.stored_terms_hash(head) == terms_hash
+            and not (neue_fassung and parties_changed)):
         # Nachdruck des unterschriebenen Vertrags: exakt die Archivbytes. Geaenderte
         # Parteiangaben aendern sie nicht (historische Wahrheit), die App zeigt den Hinweis.
+        # pk69i (A1182f P3-11): auf ausdruecklichen Wunsch (neue_fassung) fuehrt auch
+        # eine reine Parteiaenderung (Namenskorrektur) zu einer neuen Fassung v2, die
+        # neu unterschrieben werden muss.
         headers = {"X-Ares-Contract-Signed": "true"}
-        stored_parties = contract_chain.stored_parties_hash(head)
-        if stored_parties is not None and stored_parties != parties_hash:
+        if parties_changed:
             headers["X-Ares-Contract-Parties-Changed"] = "true"
             headers["X-Ares-Contract-Notice"] = quote(CONTRACT_PARTIES_CHANGED_TEXT)
         return _contract_archive_response(db, head, safe_name, headers, expected_mark=terms_hash)
+    if parties_changed:
+        extra_headers["X-Ares-Contract-Parties-Changed"] = "true"
     # pk69g (A1182d P2-2): contract_layer_findings mit dem Formularvertrag --
     # ein Vertrag eines anderen Mandatstyps ist ein Entwurf mit Grund.
     form = _contract_form(mandate, document_id, db) if data.source_document_id else None
@@ -2649,7 +2658,7 @@ def _build_contract_signoff_data(
     ta = _latest_target_allocation(mandate, db)
     method = str(getattr(ta, "optimization_method", "") or "").strip() or None
     orientation = strategy.optimizer_reasoning or _format_portfolio_orientation(
-        strategy.allocation_preferences
+        strategy.allocation_preferences, getattr(mandate, "mandate_type", None),
     )
     # KN7 (H-181, CTO-Nachtrag Punkt 1): Pruefgrundlage aus demselben Audit wie
     # Sektion 19 des Advisory-Reports (fail-closed Wrapper: Fehler -> degraded).
@@ -2698,12 +2707,12 @@ def _customer_esg_orientation_label(policy) -> str | None:
     return f"ESG-Vorgabe: {label}" if label else None
 
 
-def _format_portfolio_orientation(preferences) -> str:
+def _format_portfolio_orientation(preferences, mandate_type=None) -> str:
+    # pk69i (A1182f P2-A): Gespraechsbegriff je Mandatstyp (customer_terms).
+    default = ("Die Portfolioausrichtung folgt der dokumentierten Zielallokation "
+               f"und den im {mandate_role_texts(mandate_type)['conversation_label']} festgehaltenen Präferenzen.")
     if not isinstance(preferences, dict) or not preferences:
-        return (
-            "Die Portfolioausrichtung folgt der dokumentierten Zielallokation "
-            "und den im Beratungsgespräch festgehaltenen Präferenzen."
-        )
+        return default
     values: list[str] = []
     for section in ("policy", "assetClasses", "product", "geo"):
         block = preferences.get(section)
@@ -2725,10 +2734,7 @@ def _format_portfolio_orientation(preferences) -> str:
             if label and label not in values:
                 values.append(label)
     if not values:
-        return (
-            "Die Portfolioausrichtung folgt der dokumentierten Zielallokation "
-            "und den im Beratungsgespräch festgehaltenen Präferenzen."
-        )
+        return default
     return "Dokumentierte Präferenzen: " + "; ".join(values[:12]) + "."
 
 
@@ -3594,6 +3600,7 @@ def _build_depotcheck_data(
             positions=positions,
             soll_hhi=soll_hhi,
             with_holdings=analysis is not None,
+            mandate_type=getattr(mandate, "mandate_type", None),
         ),
         depot_value_rappen=(
             dc.get("total_advisory_wealth_rappen") if analysis is not None else None
@@ -3908,7 +3915,9 @@ def _build_depotcheck_qualitative_assessment(
     positions: list[dict],
     soll_hhi: dict[str, int],
     with_holdings: bool = False,
+    mandate_type: str | None = None,
 ) -> str:
+    roles = mandate_role_texts(mandate_type)  # pk69i P2-A
     profile = str(strategy.risk_profile_label or "dokumentierten Risikoprofil")
     active_buckets = sum(
         1 for value in strategy.target_allocation_bps.values() if int(value or 0) > 0
@@ -3919,7 +3928,7 @@ def _build_depotcheck_qualitative_assessment(
     highest_hhi = max(soll_hhi.values(), default=0)
     concentration = (
         "Die Zielstruktur weist eine erhöhte Konzentration auf, die im "
-        "Beratungsgespräch bewusst zu bestätigen ist."
+        f"{roles['conversation_label']} bewusst zu bestätigen ist."
         if highest_hhi >= 3000
         else "Die Zielstruktur ist über die dokumentierten Dimensionen breit gestreut."
     )
@@ -3935,7 +3944,7 @@ def _build_depotcheck_qualitative_assessment(
             "der Entscheid liegt beim Kunden."
             if with_holdings else
             "Die Analyse ist eine Beratungsgrundlage; der Abgleich "
-            "mit Bank- oder Drittdepotunterlagen erfolgt durch den Berater."
+            f"mit Bank- oder Drittdepotunterlagen erfolgt durch den {roles['advisor_label']}."
         )
     )
 

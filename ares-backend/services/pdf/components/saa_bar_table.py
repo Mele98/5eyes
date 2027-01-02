@@ -13,6 +13,7 @@ from reportlab.lib import colors
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
+from core.customer_terms import mandate_role_texts
 from services.pdf.components.header import _esc
 from core.presentation_rounding import (
     allocation_pct_texts,
@@ -48,6 +49,7 @@ def make_saa_bar_table(
     show_bands: bool = False,
     external_reserve_rappen: int = 0,
     basis_note: str | None = None,
+    mandate_type: str | None = None,
 ) -> list:
     """Returns Flowables: Section-Title + Allokations-Tabelle."""
     title = "Soll-Allokation & individuelle Bandbreiten" if show_bands else "Soll-Allokation"
@@ -112,7 +114,8 @@ def make_saa_bar_table(
     # Strategiebasis (Beratungsvermoegen minus externe Reserve). Ist eine
     # Reserve abgezogen, wird sie als eigene Zeile ausgewiesen, damit die
     # Betraege auf das Beratungsvermoegen summieren.
-    total_label = "Total Anlagestrategie (Strategiebasis)" if reserve else "Total Beratungsvermögen"
+    wealth_total = mandate_role_texts(mandate_type)["wealth_total_label"]  # pk69i P2-A
+    total_label = "Total Anlagestrategie (Strategiebasis)" if reserve else wealth_total
     total_row = [
         Paragraph(f"<b>{total_label}</b>", _para_style_table()),
         format_bps_as_pct(total_bps),
@@ -131,7 +134,7 @@ def make_saa_bar_table(
             _format_amount(reserve, base_currency),
         ]
         advisory_row = [
-            Paragraph("<b>Total Beratungsvermögen</b>", _para_style_table()),
+            Paragraph(f"<b>{_esc(wealth_total)}</b>", _para_style_table()),
             "",
             "",
             _format_amount(total_amount + reserve, base_currency),
