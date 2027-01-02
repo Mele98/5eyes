@@ -28,6 +28,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from tests.monolith_source import read_frontend_sources  # H3/I-04 + Module (W4-4)
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND_DIR))
@@ -51,8 +52,9 @@ _REQUIRED_FUNCTIONS = (
     "setSelectValue",
     "setCheckboxValue",
     "setRadioValue",
+    # H-299: _lifeExpectancyHorizonYears (Browser-Formel Geburtsjahr+83/85)
+    # entfernt; das Lebensende-Jahr kommt aus der Cashflow-Projektion.
     "_lifeExpectancyEndYear",
-    "_lifeExpectancyHorizonYears",
     "collectAllocationPreferencesFromUI",
     "applyAllocationPreferencesToUI",
     # ESG-PREMIUM-CRITERIA-001: von collect/apply aufgerufene Begruendungs-Helfer.
@@ -66,6 +68,7 @@ _REQUIRED_FUNCTIONS = (
 _OPTIONAL_FUNCTIONS = (
     "stripLegacySimulationHorizon",
     "renderSimulationHorizonInfo",
+    "renderLongevityPlanningLines",  # W4-4 (goal-analysis-integrity.js)
     "readSimulationHorizonOverride",
     "setSimulationHorizonSelectValue",
     "applyMandateHorizonToSimulationFields",
@@ -80,7 +83,7 @@ _OPTIONAL_GLOBALS = ("LEGACY_SIMULATION_HORIZON_KEYS",)
 
 
 def _html() -> str:
-    return HTML_PATH.read_text(encoding="utf-8")
+    return read_frontend_sources()  # W4-4: Horizont-Anzeige in goal-analysis-integrity.js
 
 
 def _extract_function(src: str, name: str) -> str | None:
@@ -344,10 +347,9 @@ def test_horizon_info_shows_derived_years_read_only():
         "return {withResult:withResult,empty:el.textContent};",
     )
     assert not out.get("missing"), "renderSimulationHorizonInfo fehlt"
-    assert out["withResult"]["text"] == (
-        "Prognosehorizont: 9 Jahre (aus Risikoprofil, Zielen und Lebenserwartung)"
-    )
-    assert out["withResult"]["title"] == sentence
+    # W4-4 / Integrationsbefund 3: derselbe Satz wie im Bericht (Backend-Satz).
+    assert out["withResult"]["text"] == sentence
+    assert out["withResult"]["title"] == ""
     assert out["empty"] == "Wird aus Risikoprofil, Zielen und Lebenserwartung hergeleitet"
 
 
@@ -358,7 +360,7 @@ def test_horizon_info_falls_back_to_simulation_horizon():
         "return {text:document.getElementById('aa-sim-horizon-info').textContent};",
     )
     assert not out.get("missing"), "renderSimulationHorizonInfo fehlt"
-    assert out["text"].startswith("Prognosehorizont: 21 Jahre")
+    assert out["text"].startswith("Prognosehorizont: 21 Kalenderjahre")
 
 
 # ---------------------------------------------------------------------------
