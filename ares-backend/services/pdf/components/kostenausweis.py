@@ -44,9 +44,16 @@ from services.pdf.components.advisory_palette import (
 )
 from core.presentation_rounding import (  # PK-33f: direkt aus dem Blattmodul
     format_bps_as_pct,
-    format_chf_rappen,
     format_amount_minor,
 )
+
+
+def format_chf_rappen(rappen: Any, *, currency: str) -> str:
+    """PK-33f: gleiche Anzeige wie swiss_numbers.format_chf_rappen (Rappen-Feld,
+    ganze Einheiten, Half-up, ``—`` ohne Wert), direkt aus dem Blattmodul,
+    damit der Kostenausweis fuer den Ueberschriftenhelfer keine neue
+    Modulkante braucht. Die Waehrung ist Pflicht (kein Vorgabewert)."""
+    return format_amount_minor(rappen, currency)
 
 
 def build_kostenausweis_flowables(
