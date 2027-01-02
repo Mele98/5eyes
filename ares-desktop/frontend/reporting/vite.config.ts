@@ -41,7 +41,10 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
-    sourcemap: true,
+    // H-220 / C-G1-14: keine Source-Maps im Kundenartefakt (sie enthielten den
+    // kompletten TypeScript-/React-Quelltext). release-check.js und
+    // build-backend.js brechen zusaetzlich fail-closed ab.
+    sourcemap: false,
     target: 'es2022',
   },
 });

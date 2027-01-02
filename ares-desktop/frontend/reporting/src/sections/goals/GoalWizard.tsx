@@ -12,11 +12,13 @@
  * Als Drawer umgesetzt (role="dialog"/aria-modal, Esc schliesst) — Muster
  * analog components/SectionEditWrapper.tsx.
  */
+import { useReportCurrency } from '@/lib/reportCurrency';
 import { useEffect, useState } from 'react';
 import { ApiError } from '@/api/client';
 import { createGoal, updateGoal } from '@/api/goals';
 import {
   buildGoalPayload,
+  defaultValueModeFor,
   goalFieldErrorsFromApi,
   goalTypeKey,
   validateGoalFormFields,
@@ -76,7 +78,7 @@ function emptyState(): WizardState {
     rank: 1,
     hardness: 'Primär',
     goal_scope: 'Beratungsvermögen',
-    value_mode: 'nominal',
+    value_mode: defaultValueModeFor('Vermögensziel'),
     amountChf: '',
     wealthChf: '',
     returnPct: '',
@@ -178,6 +180,7 @@ function stepForField(field: GoalFormField): number {
 }
 
 export function GoalWizard({ open, mandateId, editing, onClose, onSaved }: GoalWizardProps) {
+  const currency = useReportCurrency(); // N-894-10: Zielbetraege in Mandatswaehrung
   const [step, setStep] = useState(0);
   const [state, setState] = useState<WizardState>(emptyState);
   const [errors, setErrors] = useState<GoalFieldError[]>([]);
@@ -222,7 +225,7 @@ export function GoalWizard({ open, mandateId, editing, onClose, onSaved }: GoalW
       isOngoing: false,
       targetDate: '',
       horizonYears: '',
-      value_mode: 'nominal',
+      value_mode: defaultValueModeFor(goal_type),
     }));
     setErrors([]);
   };
@@ -403,7 +406,7 @@ export function GoalWizard({ open, mandateId, editing, onClose, onSaved }: GoalW
               )}
               {(typeKey === 'einmalige_ausgabe' || isCashflowRecurring) && (
                 <label className="block text-caption text-ink-muted">
-                  {isCashflowRecurring ? 'Betrag pro Zahlung (CHF)' : 'Zielbetrag (CHF)'}
+                  {isCashflowRecurring ? `Betrag pro Zahlung (${currency ?? "—"})` : `Zielbetrag (${currency ?? "—"})`}
                   <input
                     type="number"
                     min={0}
@@ -418,7 +421,7 @@ export function GoalWizard({ open, mandateId, editing, onClose, onSaved }: GoalW
               {isWealth && (
                 <>
                   <label className="block text-caption text-ink-muted">
-                    Zielvermögen (CHF)
+                    Zielvermögen ({currency ?? "—"})
                     <input
                       type="number"
                       value={state.wealthChf}
@@ -428,18 +431,20 @@ export function GoalWizard({ open, mandateId, editing, onClose, onSaved }: GoalW
                     />
                     {renderFieldError('target_wealth_rappen')}
                   </label>
-                  <label className="block text-caption text-ink-muted">
-                    Wertbasis
-                    <select
-                      value={state.value_mode}
-                      onChange={(e) => set('value_mode', e.target.value as GoalValueMode)}
-                      className={inputClass}
-                    >
-                      <option value="nominal">nominal</option>
-                      <option value="real">real</option>
-                    </select>
-                  </label>
                 </>
+              )}
+              {(isWealth || typeKey === 'einmalige_ausgabe' || isCashflowRecurring) && (
+                <label className="block text-caption text-ink-muted">
+                  Wertbasis
+                  <select
+                    value={state.value_mode}
+                    onChange={(e) => set('value_mode', e.target.value as GoalValueMode)}
+                    className={inputClass}
+                  >
+                    <option value="nominal">nominal</option>
+                    <option value="real">real</option>
+                  </select>
+                </label>
               )}
               {isCashflowRecurring && (
                 <>
@@ -610,7 +615,7 @@ export function GoalWizard({ open, mandateId, editing, onClose, onSaved }: GoalW
             <button
               type="button"
               onClick={() => setStep((s) => Math.min(2, s + 1))}
-              className="rounded bg-ink px-4 py-2 text-caption text-paper"
+              className="rounded bg-ink px-4 py-2 text-caption text-canvas-panel"
             >
               Weiter
             </button>
@@ -619,9 +624,9 @@ export function GoalWizard({ open, mandateId, editing, onClose, onSaved }: GoalW
               type="button"
               onClick={onSubmit}
               disabled={saving}
-              className="rounded bg-ink px-4 py-2 text-caption text-paper disabled:opacity-50"
+              className="rounded bg-ink px-4 py-2 text-caption text-canvas-panel disabled:opacity-50"
             >
-              {saving ? 'Speichere…' : 'Speichern'}
+              {saving ? 'Wird gespeichert…' : 'Speichern'}
             </button>
           )}
         </div>
