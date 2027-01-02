@@ -1,8 +1,8 @@
 """Phase 13 Tests: Integration — legacy_compat + scheduled jobs.
 
 Pruefen dass:
-- fetch_latest_prices_via_aggregator() das gleiche Output-Format wie
-  twelvedata_client.fetch_twelvedata_latest_prices() liefert
+- fetch_latest_prices_via_aggregator() das Output-Format des Preis-Updaters
+  liefert (Kurs, Quelle, Symbol und Symbolherkunft des Balkens, A1209b-01)
 - Fallback-Verhalten korrekt (Provider-Fehler -> failures dict)
 - daily_cache_purge_job() laeuft ohne Exception
 - weekly_validation_job() laeuft mit Mock-Providern
@@ -42,6 +42,7 @@ from services.market_data import (
     fetch_latest_prices_via_aggregator,
     weekly_validation_job,
 )
+from tests.market_data_fake_support import issued
 
 
 # ============================================================================
@@ -75,12 +76,12 @@ class _FixedProvider(MarketDataProvider):
             raise self._exc
         if symbol not in self._map:
             raise SymbolNotFound(symbol)
-        return Bar(
+        return issued(Bar(
             symbol=symbol, date=on_date,
             open=self._map[symbol], high=self._map[symbol],
             low=self._map[symbol], close=self._map[symbol],
             currency="CHF", source=self.name,
-        )
+        ))
 
     def get_history(self, symbol, start, end):
         return []
@@ -156,12 +157,12 @@ def test_fetch_default_date_is_today_utc(monkeypatch):
         name = "cap"
         def get_eod(self, symbol, on_date):
             seen_dates.append(on_date)
-            return Bar(
+            return issued(Bar(
                 symbol=symbol, date=on_date,
                 open=Decimal("1"), high=Decimal("1"),
                 low=Decimal("1"), close=Decimal("1"),
                 currency="CHF", source="cap",
-            )
+            ))
         def get_history(self, symbol, start, end):
             return []
         def lookup_isin(self, isin):
@@ -176,13 +177,17 @@ def test_fetch_default_date_is_today_utc(monkeypatch):
     assert seen_dates[0] == today
 
 
-def test_output_format_matches_twelvedata_client():
-    """Resolved-Dict hat genau die drei Keys 'price_date', 'price_rappen', 'source'
-    — kompatibel zu twelvedata_client."""
+def test_output_format_matches_the_price_updater():
+    """Resolved-Dict traegt Kurs, Quelle sowie Symbol und Symbolherkunft des
+    Balkens -- die Schreibseite prueft damit die Identitaet (A1209b-01); seit
+    A1209c-01 prueft sie den Balken selbst (``bar``, Stempel der Provider-Schicht)."""
+    from services.market_data.base import provider_issued
+
     provider = _FixedProvider("p1", {"X": Decimal("100.00")})
     agg = MarketDataAggregator(providers=[provider])
     resolved, _ = fetch_latest_prices_via_aggregator(["X"], date(2026, 5, 8), agg)
-    assert set(resolved["X"].keys()) == {"price_date", "price_rappen", "source"}
+    assert set(resolved["X"].keys()) == {"price_date", "price_rappen", "source", "symbol", "symbol_source", "bar"}
+    assert provider_issued(resolved["X"]["bar"]) and resolved["X"]["price_rappen"] == 10000
 
 
 # ============================================================================

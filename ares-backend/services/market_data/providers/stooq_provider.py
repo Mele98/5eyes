@@ -26,7 +26,7 @@ import csv
 import requests
 
 from ..base import Bar, MarketDataProvider, ProductInfo
-from ..exceptions import ProviderError, SymbolNotFound
+from ..exceptions import ProviderError, SymbolNotFound, egress_refusal
 from ._stooq_symbols import stooq_currency, stooq_symbol
 
 logger = logging.getLogger(__name__)
@@ -34,6 +34,23 @@ logger = logging.getLogger(__name__)
 _STOOQ_BASE_URL = "https://stooq.com/q/d/l/"
 _DEFAULT_TIMEOUT = 10  # Sekunden
 _EXPECTED_HEADER = "Date,Open,High,Low,Close,Volume"
+
+
+# H-317b: Wechselkurse liefert dieser Adapter nicht. Der Kursabgleich fragt
+# Yahoo-Symbole («CHF=X» = USD/CHF, «EURCHF=X»); ``stooq_symbol`` machte daraus
+# «chf=x» -- kein Stooq-Paar (das waere «usdchf»). Ein Paar-Mapping ist nicht
+# belegt (Fixing, Richtung, Historie) und wuerde unter der Quelle
+# «backfill:CHF=X» gespeichert, also nicht als Stooq erkennbar. Darum ehrlich
+# abgeschaltet: FX-Symbole ergeben keine Kurse (History leer, EOD SymbolNotFound),
+# ohne Netzabruf.
+STOOQ_FX_UNSUPPORTED_MESSAGE = (
+    "stooq: Wechselkurse ({symbol}) liefert dieser Adapter nicht (kein belegtes Paar-Mapping)"
+)
+
+
+def is_fx_symbol(symbol: str) -> bool:
+    """Yahoo-Konvention fuer Wechselkurse: «CHF=X», «EURCHF=X»."""
+    return str(symbol or "").strip().upper().endswith("=X")
 
 
 class StooqProvider(MarketDataProvider):
@@ -101,6 +118,8 @@ class StooqProvider(MarketDataProvider):
 
     @staticmethod
     def _to_bar(symbol: str, row: tuple, currency: str) -> Bar:
+        # A1209-02: die Stooq-CSV (Date,Open,High,Low,Close,Volume) traegt kein
+        # Symbol -> ``symbol`` ist das Echo der Anfrage (Standard request_echo).
         d, o, h, lo, c, v = row
         return Bar(
             symbol=symbol, date=d,
@@ -116,6 +135,8 @@ class StooqProvider(MarketDataProvider):
 
         Wir fragen [on_date-7d, on_date] und nehmen die letzte Zeile.
         """
+        if is_fx_symbol(symbol):
+            raise SymbolNotFound(STOOQ_FX_UNSUPPORTED_MESSAGE.format(symbol=symbol))
         sym = stooq_symbol(symbol)
         params = {
             "s": sym,
@@ -138,7 +159,7 @@ class StooqProvider(MarketDataProvider):
         return self._to_bar(symbol, latest, stooq_currency(sym))
 
     def get_history(self, symbol: str, start: Date, end: Date) -> list[Bar]:
-        if end < start:
+        if end < start or is_fx_symbol(symbol):
             return []
         sym = stooq_symbol(symbol)
         params = {
@@ -164,12 +185,33 @@ class StooqProvider(MarketDataProvider):
         )
 
     def is_healthy(self) -> bool:
-        """Schneller Ping. Faellt zurueck auf True bei Netzwerk-Problemen,
-        damit Aggregator den Provider zumindest versucht."""
+        """Ping mit einem bekannten Index (S&P 500).
+
+        H-292: gesund nur, wenn Stooq tatsaechlich CSV liefert. Frueher galt
+        jede HTTP-200-Antwort -- auch eine HTML-/JavaScript-Seite -- und sogar
+        ein Netzwerkfehler als gesund; der Aggregator rief Stooq dann auf und
+        get_history() lieferte still eine leere Liste. Jetzt fail-closed:
+        Netzwerkfehler, HTTP != 200 oder kein CSV-Kopf = nicht gesund.
+        """
         try:
             params = {"s": "spx", "i": "d"}
             session = self._session if self._session is not None else requests
             resp = session.get(_STOOQ_BASE_URL, params=params, timeout=3)
-            return resp.status_code == 200
-        except Exception:  # noqa: BLE001
-            return True
+        except Exception as exc:  # noqa: BLE001
+            blocked = egress_refusal(exc)
+            if blocked is not None:
+                raise blocked from exc
+            logger.warning("stooq health check: nicht erreichbar (%s)", exc)
+            return False
+        if resp.status_code != 200:
+            logger.warning("stooq health check: HTTP %s", resp.status_code)
+            return False
+        ct = (resp.headers.get("Content-Type") or "").lower()
+        first_line = (resp.text or "").lstrip().split("\n", 1)[0].strip()
+        if "text/html" in ct or not first_line.startswith("Date,"):
+            logger.warning(
+                "stooq health check: keine CSV-Antwort (Content-Type %r, Beginn %r)",
+                ct, first_line[:80],
+            )
+            return False
+        return True

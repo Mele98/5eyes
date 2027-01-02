@@ -75,7 +75,7 @@ def _login_as(role: str):
 _ENDPOINTS = [
     ("put", "/admin/system/optimizer-mode", {"optimizer_mode": "stochastic"}),
     ("post", "/admin/system/annual-returns/backfill", None),
-    ("put", "/admin/system/annual-returns/2030/Aktien", {"return_bps": 500}),
+    ("put", "/admin/system/annual-returns/2010/Aktien", {"return_bps": 500}),
     ("post", "/admin/system/asset-class-prices/backfill", None),
     ("post", "/admin/system/market-data/refresh-now", None),
     ("post", "/admin/system/market-data/provider-health/reset", None),

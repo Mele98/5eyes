@@ -17,9 +17,11 @@ from database import Base, get_db
 from main import app
 from models.review import PriceHistory, Product
 from models.users import User
-from price_updater import PricePoint, fetch_latest_prices_batch, refresh_all_prices
-from routers.prices import require_admin
+from price_updater import fetch_latest_prices_batch, refresh_all_prices
+from routers.prices import require_price_pipeline_operator as require_admin  # K-30 x H285-11: Waechter der Preis-Routen
+from services.auth import require_product_data_manager  # H285-11: GET /products/market-data/status
 from services.product_market_data import lookup_symbol_for_provider, resolve_market_profile
+from tests.market_data_fake_support import confirmed_point, fake_symbol_fetch
 
 
 @pytest.fixture()
@@ -64,6 +66,7 @@ def client(session_factory, admin_user):
 
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[require_admin] = lambda: admin_user
+    app.dependency_overrides[require_product_data_manager] = lambda: admin_user
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
@@ -102,7 +105,8 @@ def test_refresh_all_prices_inserts_then_updates_then_unchanged(monkeypatch, db_
         "fetch_latest_prices_batch",
         lambda products: (
             {
-                product.id: PricePoint(
+                product.id: confirmed_point(
+                    product,
                     price_date="2026-03-19",
                     price_rappen=12345,
                     currency="USD",
@@ -128,7 +132,8 @@ def test_refresh_all_prices_inserts_then_updates_then_unchanged(monkeypatch, db_
         "fetch_latest_prices_batch",
         lambda products: (
             {
-                product.id: PricePoint(
+                product.id: confirmed_point(
+                    product,
                     price_date="2026-03-19",
                     price_rappen=12700,
                     currency="USD",
@@ -147,7 +152,8 @@ def test_refresh_all_prices_inserts_then_updates_then_unchanged(monkeypatch, db_
         "fetch_latest_prices_batch",
         lambda products: (
             {
-                product.id: PricePoint(
+                product.id: confirmed_point(
+                    product,
                     price_date="2026-03-19",
                     price_rappen=12700,
                     currency="USD",
@@ -184,7 +190,8 @@ def test_refresh_endpoint_returns_summary_and_logs_failures(monkeypatch, session
                     "error": "lookup missing",
                 }
             else:
-                points[product.id] = PricePoint(
+                points[product.id] = confirmed_point(
+                    product,
                     price_date="2026-03-19",
                     price_rappen=10050,
                     currency="CHF",
@@ -310,26 +317,17 @@ def test_fetch_latest_prices_batch_uses_twelvedata_when_configured(monkeypatch):
 
     monkeypatch.setattr(price_updater_module, "PRICE_SOURCE", "twelvedata")
     monkeypatch.setattr(price_updater_module, "FALLBACK_PRICE_SOURCE", "stooq")
-    monkeypatch.setattr(
-        price_updater_module,
-        "_fetch_twelvedata_symbol_points",
-        lambda symbols: (
-            {"VT": ("2026-03-28", 12055, "twelvedata")},
-            {},
-        ),
-    )
-    monkeypatch.setattr(
-        price_updater_module,
-        "_fetch_fallback_symbol_points",
-        lambda symbols, product_by_symbol: ({}, {}),
-    )
+    fake, calls = fake_symbol_fetch({"twelvedata": ({"VT": ("2026-03-28", 12055, "twelvedata")}, {})})
+    monkeypatch.setattr(price_updater_module, "_fetch_symbol_points", fake)
 
     product = make_product("prod-td-1", symbol="VT", name="Twelve Data Product")
     points, failures = fetch_latest_prices_batch([product])
 
     assert not failures
+    assert calls == [("twelvedata", ["VT"])]
     assert points[product.id].source == "twelvedata"
     assert points[product.id].price_rappen == 12055
+    assert (points[product.id].requested_symbol, points[product.id].symbol) == ("VT", "VT")
 
 
 def test_fetch_latest_prices_batch_falls_back_from_twelvedata_to_stooq(monkeypatch):
@@ -337,26 +335,18 @@ def test_fetch_latest_prices_batch_falls_back_from_twelvedata_to_stooq(monkeypat
 
     monkeypatch.setattr(price_updater_module, "PRICE_SOURCE", "twelvedata")
     monkeypatch.setattr(price_updater_module, "FALLBACK_PRICE_SOURCE", "stooq")
-    monkeypatch.setattr(
-        price_updater_module,
-        "_fetch_twelvedata_symbol_points",
-        lambda symbols: ({}, {"VT": "upstream error"}),
-    )
-    monkeypatch.setattr(
-        price_updater_module,
-        "_fetch_fallback_symbol_points",
-        lambda symbols, product_by_symbol: (
-            {"VT": ("2026-03-28", 11995, "stooq")},
-            {},
-        ),
-    )
+    fake, calls = fake_symbol_fetch({"twelvedata": ({}, {"VT": "upstream error"}),
+                               "stooq": ({"*": ("2026-03-28", 11995, "stooq")}, {})})
+    monkeypatch.setattr(price_updater_module, "_fetch_symbol_points", fake)
 
     product = make_product("prod-td-fallback", symbol="VT", name="Fallback Product")
     points, failures = fetch_latest_prices_batch([product])
 
-    assert not failures
+    assert not failures, failures
+    assert [c[0] for c in calls] == ["twelvedata", "stooq"]
     assert points[product.id].source == "stooq"
     assert points[product.id].price_rappen == 11995
+    assert points[product.id].requested_symbol == calls[1][1][0]
 
 
 def test_fetch_latest_prices_batch_handles_twelvedata_runtime_error_per_product(monkeypatch):
@@ -364,11 +354,11 @@ def test_fetch_latest_prices_batch_handles_twelvedata_runtime_error_per_product(
 
     monkeypatch.setattr(price_updater_module, "PRICE_SOURCE", "twelvedata")
     monkeypatch.setattr(price_updater_module, "FALLBACK_PRICE_SOURCE", "")
-    monkeypatch.setattr(
-        price_updater_module,
-        "fetch_twelvedata_latest_prices",
-        lambda symbols: (_ for _ in ()).throw(RuntimeError("Twelve Data API Key ist nicht konfiguriert")),
-    )
+
+    def missing_key(*_a, **_k):
+        raise RuntimeError("Twelve Data API Key ist nicht konfiguriert")
+
+    monkeypatch.setattr(price_updater_module, "fetch_latest_prices_via_aggregator", missing_key)
 
     product = make_product("prod-td-missing-key", symbol="VT", name="Missing Key Product")
     points, failures = fetch_latest_prices_batch([product])
@@ -403,16 +393,10 @@ def test_provider_lookup_symbol_normalizes_swiss_symbols_by_provider():
 def test_fetch_latest_prices_batch_uses_normalized_yfinance_symbol_for_swiss_equity(monkeypatch):
     import price_updater as price_updater_module
 
-    captured = {}
     monkeypatch.setattr(price_updater_module, "PRICE_SOURCE", "yfinance")
     monkeypatch.setattr(price_updater_module, "FALLBACK_PRICE_SOURCE", "stooq")
-
-    def fake_primary(symbols, product_by_symbol):
-        captured["symbols"] = list(symbols)
-        return {"UBSG.SW": ("2026-03-28", 22150, "yfinance")}, {}
-
-    monkeypatch.setattr(price_updater_module, "_fetch_primary_symbol_points", fake_primary)
-    monkeypatch.setattr(price_updater_module, "_fetch_fallback_symbol_points", lambda symbols, product_by_symbol: ({}, {}))
+    fake, calls = fake_symbol_fetch({"yfinance": ({"UBSG.SW": ("2026-03-28", 22150, "yfinance")}, {})})
+    monkeypatch.setattr(price_updater_module, "_fetch_symbol_points", fake)
 
     product = Product(
         id="prod-swiss-price",
@@ -432,7 +416,7 @@ def test_fetch_latest_prices_batch_uses_normalized_yfinance_symbol_for_swiss_equ
     points, failures = fetch_latest_prices_batch([product])
 
     assert not failures
-    assert captured["symbols"] == ["UBSG.SW"]
+    assert calls == [("yfinance", ["UBSG.SW"])]
     assert points[product.id].source == "yfinance"
     assert points[product.id].price_rappen == 22150
 
@@ -442,16 +426,8 @@ def test_fetch_latest_prices_batch_adds_market_hint_for_swiss_stooq_fallback(mon
 
     monkeypatch.setattr(price_updater_module, "PRICE_SOURCE", "yfinance")
     monkeypatch.setattr(price_updater_module, "FALLBACK_PRICE_SOURCE", "stooq")
-    monkeypatch.setattr(
-        price_updater_module,
-        "_fetch_primary_symbol_points",
-        lambda symbols, product_by_symbol: ({}, {"NOVN.SW": "rate limit"}),
-    )
-    monkeypatch.setattr(
-        price_updater_module,
-        "_fetch_fallback_symbol_points",
-        lambda symbols, product_by_symbol: ({}, {"novn.sw": "N/D"}),
-    )
+    fake, _calls = fake_symbol_fetch({"yfinance": ({}, {"NOVN.SW": "rate limit"}), "stooq": ({}, {"novn.sw": "N/D"})})
+    monkeypatch.setattr(price_updater_module, "_fetch_symbol_points", fake)
 
     product = Product(
         id="prod-swiss-fallback-note",

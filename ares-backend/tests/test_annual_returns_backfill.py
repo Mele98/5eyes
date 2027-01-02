@@ -40,6 +40,7 @@ from services.market_data.annual_returns_backfill import (
 )
 from services.market_data.base import Bar
 from services.market_data.exceptions import MarketDataError, SymbolNotFound
+from tests.market_data_fake_support import issued
 
 
 # ============================================================================
@@ -48,7 +49,7 @@ from services.market_data.exceptions import MarketDataError, SymbolNotFound
 
 
 def _bar(symbol: str, year: int, month: int, day: int, close: float, adj: float | None = None) -> Bar:
-    return Bar(
+    return issued(Bar(
         symbol=symbol,
         date=Date(year, month, day),
         open=Decimal(str(close)),
@@ -59,7 +60,7 @@ def _bar(symbol: str, year: int, month: int, day: int, close: float, adj: float 
         volume=None,
         adjusted_close=Decimal(str(adj)) if adj is not None else None,
         source="mock",
-    )
+    ))
 
 
 class MockAggregator:
@@ -198,12 +199,14 @@ def test_upsert_skips_existing_when_not_overwrite(session_factory):
 
 
 def _build_aktien_history():
-    """5 Jahre Aktien-Index mit bekannten Year-End-Preisen."""
+    """5 Jahre Aktien-Index mit bekannten Year-End-Preisen, je am letzten
+    NYSE-Handelstag (D1-12): 31.12.2018, 31.12.2019, 31.12.2020, 31.12.2021,
+    30.12.2022 (31.12.2022 ist ein Samstag)."""
     return [
-        _bar("URTH", 2018, 12, 28, 100, adj=100),
-        _bar("URTH", 2019, 12, 30, 120, adj=120),  # +20%
+        _bar("URTH", 2018, 12, 31, 100, adj=100),
+        _bar("URTH", 2019, 12, 31, 120, adj=120),  # +20%
         _bar("URTH", 2020, 12, 31, 138, adj=138),  # +15%
-        _bar("URTH", 2021, 12, 30, 165.6, adj=165.6),  # +20%
+        _bar("URTH", 2021, 12, 31, 165.6, adj=165.6),  # +20%
         _bar("URTH", 2022, 12, 30, 140.76, adj=140.76),  # -15%
     ]
 
@@ -267,18 +270,18 @@ def test_backfill_records_errors_for_symbol_not_found(session_factory):
 
 def test_backfill_records_errors_for_missing_year_bars(session_factory):
     """Bars decken 2019+2020+2022 ab, 2021 fehlt -> Error für 2021."""
-    bars = [
-        _bar("X", 2018, 12, 30, 100),
-        _bar("X", 2019, 12, 30, 110),
-        _bar("X", 2020, 12, 30, 120),
+    bars = [  # letzte NYSE-Handelstage (D1-12)
+        _bar("URTH", 2018, 12, 31, 100),
+        _bar("URTH", 2019, 12, 31, 110),
+        _bar("URTH", 2020, 12, 31, 120),
         # 2021 fehlt
-        _bar("X", 2022, 12, 30, 130),
+        _bar("URTH", 2022, 12, 30, 130),
     ]
-    mock = MockAggregator(history_map={"X": bars})
+    mock = MockAggregator(history_map={"URTH": bars})
     with session_factory() as s:
         result = backfill_annual_returns(
             s, mock, from_year=2019, to_year=2022,
-            symbol_map={"Aktien": "X"}, overwrite=True,
+            symbol_map={"Aktien": "URTH"}, overwrite=True,
         )
         s.commit()
     # 2019, 2020 ok; 2021 fehlt -> Error; 2022 fehlt Anchor 2021 -> Error

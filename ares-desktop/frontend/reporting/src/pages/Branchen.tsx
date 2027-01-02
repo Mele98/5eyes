@@ -1,7 +1,7 @@
 /**
  * U-FE-3: Sektion 10 — Diversifikation Branchen.
  *
- * GICS-Sektor-Reihenfolge plus Sammelkategorie „Übrige" für nicht-GICS.
+ * Feste Sektor-Reihenfolge plus Sammelkategorie „Übrige"; Anzeigenamen deutsch (Backend).
  * Hinweis-Banner erklärt dass nur Aktien-Positionen einbezogen werden.
  * Editorial-Analyse mit Berater-Override.
  */

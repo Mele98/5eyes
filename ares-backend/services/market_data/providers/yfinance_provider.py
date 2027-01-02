@@ -23,7 +23,7 @@ from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 
-from ..base import Bar, MarketDataProvider, ProductInfo
+from ..base import SYMBOL_SOURCE_REQUEST_ECHO, Bar, MarketDataProvider, ProductInfo, response_symbol
 from ..exceptions import ProviderError, RateLimitError, SymbolNotFound
 from ._ticker_suffix import yahoo_ticker
 
@@ -50,6 +50,33 @@ class YFinanceProvider(MarketDataProvider):
             self._yf = yf
         return self._yf
 
+    def is_healthy(self) -> bool:
+        """H-292: fail-closed statt still leerer Kurse.
+
+        - yfinance nicht importierbar -> nicht gesund (frueher: jeder Abruf
+          endete als "Symbol nicht gefunden").
+        - N-899-08: ab yfinance 1.x laufen Abrufe ueber curl_cffi (native
+          libcurl) und damit am Egress-Schutz (services/egress_manifest.py,
+          Audit-Hooks auf socket/http.client) vorbei. Ist dieses Backend aktiv,
+          ist der Provider nicht gesund -- kein Abruf ausserhalb des Manifests.
+          Ein yfinance-Upgrade braucht zuerst einen Egress-Shim.
+        """
+        try:
+            self._yfinance()
+        except Exception:  # noqa: BLE001 - fehlende Bibliothek = ungesund
+            return False
+        try:
+            from yfinance import _http as yf_http  # type: ignore[import-not-found]
+        except ImportError:
+            return True  # yfinance 0.2.x: plain requests, durch den Egress-Schutz
+        if getattr(yf_http, "HAS_CURL_CFFI", False):
+            logger.warning(
+                "yfinance nutzt curl_cffi (native Verbindungen am Egress-Schutz vorbei) "
+                "-- Provider gesperrt (N-899-08)"
+            )
+            return False
+        return True
+
     # ------------------------------------------------------------------ #
     def _ticker_obj(self, symbol: str, exchange: str | None = None):
         yf = self._yfinance()
@@ -70,7 +97,24 @@ class YFinanceProvider(MarketDataProvider):
         )
 
     @staticmethod
-    def _row_to_bar(symbol: str, on_date: Date, row: Any, currency: str) -> Bar:
+    def _reported_symbol(symbol: str, ticker: Any) -> tuple[str, str]:
+        """A1209-02: Symbol der Antwort aus den History-Metadaten
+        (``get_history_metadata()["symbol"]``, mit jeder Kursabfrage geliefert,
+        ohne Zusatzabruf) gegen die angefragte Yahoo-Schreibweise."""
+        native = getattr(ticker, "ticker", None)
+        if not isinstance(native, str) or not native:
+            native = yahoo_ticker(symbol)
+        try:
+            getter = getattr(ticker, "get_history_metadata", None)
+            meta = getter() if callable(getter) else None
+            reported = meta.get("symbol") if hasattr(meta, "get") else None
+        except Exception:  # noqa: BLE001 - ohne Metadaten bleibt es beim Echo
+            reported = None
+        return response_symbol(symbol, native, reported)
+
+    @staticmethod
+    def _row_to_bar(symbol: str, on_date: Date, row: Any, currency: str,
+                    symbol_source: str = SYMBOL_SOURCE_REQUEST_ECHO) -> Bar:
         """Pandas-Row -> Bar. Defensive gegen NaN."""
         # yfinance liefert Spalten 'Open','High','Low','Close','Adj Close','Volume'
         try:
@@ -97,7 +141,7 @@ class YFinanceProvider(MarketDataProvider):
             open=open_, high=high, low=low, close=close,
             currency=currency or "USD",
             volume=vol, adjusted_close=adj,
-            source="yfinance",
+            source="yfinance", symbol_source=symbol_source,
         )
 
     # ------------------------------------------------------------------ #
@@ -138,7 +182,8 @@ class YFinanceProvider(MarketDataProvider):
         last_row = df.iloc[-1]
         last_date = df.index[-1].date() if hasattr(df.index[-1], "date") else on_date
         currency = self._currency_from_ticker(ticker)
-        return self._row_to_bar(symbol, last_date, last_row, currency)
+        bar_symbol, symbol_source = self._reported_symbol(symbol, ticker)
+        return self._row_to_bar(bar_symbol, last_date, last_row, currency, symbol_source)
 
     def get_history(self, symbol: str, start: Date, end: Date) -> list[Bar]:
         """Bars im Bereich [start, end] inklusive."""
@@ -157,10 +202,11 @@ class YFinanceProvider(MarketDataProvider):
         if df is None or df.empty:
             return []
         currency = self._currency_from_ticker(ticker)
+        bar_symbol, symbol_source = self._reported_symbol(symbol, ticker)
         bars: list[Bar] = []
         for idx, row in df.iterrows():
             d = idx.date() if hasattr(idx, "date") else start
-            bars.append(self._row_to_bar(symbol, d, row, currency))
+            bars.append(self._row_to_bar(bar_symbol, d, row, currency, symbol_source))
         return bars
 
     def lookup_isin(self, isin: str) -> ProductInfo:
@@ -179,7 +225,22 @@ class YFinanceProvider(MarketDataProvider):
     # ------------------------------------------------------------------ #
     @staticmethod
     def _currency_from_ticker(ticker: Any) -> str:
-        """Best-effort Waehrung aus ticker.info / ticker.fast_info."""
+        """Best-effort Waehrung aus den Kursmetadaten / ticker.fast_info / ticker.info.
+
+        H-292: yfinance liefert die Waehrung mit jeder Kursabfrage in den
+        History-Metadaten (``get_history_metadata``) -- ohne Zusatzabruf und
+        ohne ``fast_info`` (in yfinance 1.x veraltet). fast_info/info bleiben
+        Rueckfall (Mocks).
+        """
+        try:
+            getter = getattr(ticker, "get_history_metadata", None)
+            meta = getter() if callable(getter) else None
+            # dict (0.2.x) bzw. HistoryMetadata-Mapping (1.x)
+            cur = meta.get("currency") if hasattr(meta, "get") else None
+            if isinstance(cur, str) and cur.strip():
+                return str(cur).upper()
+        except Exception:  # noqa: BLE001
+            pass
         try:
             fast = getattr(ticker, "fast_info", None)
             if fast is not None:

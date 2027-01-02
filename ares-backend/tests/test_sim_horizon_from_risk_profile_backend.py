@@ -173,10 +173,20 @@ def _set_risk_horizon(session_factory, mid: str, years: int, label: str) -> None
 # die einzige fachliche Groesse. Vor dem Entscheid ergab das 10 (generische
 # Untergrenze, "Auto") bzw. den gespeicherten Praeferenzwert (z.B. 25).
 _RISK_HORIZON = 15
-_SENTENCE = (
-    f"Prognosehorizont {_RISK_HORIZON} Jahre, hergeleitet aus dem "
-    "Anlagehorizont des Risikoprofils."
-)
+def _span(years: int) -> str:
+    """H-318c P2-4: Horizont eindeutig in Kalenderjahren inkl. Startjahr."""
+    from services.valuation_clock import valuation_date
+
+    start = valuation_date().year
+    return f"Prognosehorizont bis Ende {start + years - 1} ({years} Kalenderjahre {start}–{start + years - 1})"
+
+
+def _sentence() -> str:
+    # zb31 (KN6-Klasse): zur Laufzeit, nicht beim Import -- sonst traegt der
+    # erwartete Satz das Importjahr, die Engine das Laufjahr (rot, wenn
+    # Sammelphase und Test um Neujahr auseinanderliegen; belegt mit Wanduhr
+    # 02.01.2027: erwartet 2026-2040, geliefert 2027-2041).
+    return f"{_span(_RISK_HORIZON)}, hergeleitet aus dem Anlagehorizont des Risikoprofils."
 
 
 # ---------------------------------------------------------------------------
@@ -236,7 +246,7 @@ def test_short_risk_horizon_keeps_ten_year_minimum(session_factory, advisor_user
     assert derivation["sources"] == ["minimum"]
     assert derivation["components"]["risk_profile"] == 2
     assert derivation["sentence"] == (
-        "Prognosehorizont 10 Jahre, hergeleitet aus der Mindestdauer von 10 Jahren."
+        f"{_span(10)}, hergeleitet aus der Mindestdauer von 10 Jahren."
     )
 
 
@@ -253,7 +263,7 @@ def test_life_expectancy_beyond_risk_horizon_wins_and_is_named(session_factory, 
     assert derivation["years"] == 25
     assert derivation["components"]["risk_profile"] == _RISK_HORIZON
     assert derivation["sentence"] == (
-        "Prognosehorizont 25 Jahre, hergeleitet aus der Lebenserwartung."
+        f"{_span(25)}, hergeleitet aus der Lebenserwartung."
     )
 
 
@@ -273,7 +283,7 @@ def test_generate_uses_risk_profile_horizon_and_ignores_legacy_preference(
     assert body["simulation"]["horizon_years"] == _RISK_HORIZON
     assert body["projection_horizon"]["years"] == _RISK_HORIZON
     assert body["projection_horizon"]["sources"] == ["risk_profile"]
-    assert _SENTENCE in body["reasoning"]
+    assert _sentence() in body["reasoning"]
     ta = body["target_allocation"]
     simulation = json.loads(ta["preferences_json"])["simulation"]
     assert "horizonYears" not in simulation
@@ -316,7 +326,7 @@ def test_reload_of_legacy_snapshot_ignores_stored_horizon_without_drift_warning(
     payload = resp.json()
     assert payload["monte_carlo"]["horizon_years"] == _RISK_HORIZON
     assert payload["projection_horizon"]["years"] == _RISK_HORIZON
-    assert _SENTENCE in payload["reasoning"]
+    assert _sentence() in payload["reasoning"]
     assert not any("Mandatspraeferenzen" in item for item in payload["reasoning"])
 
 
@@ -330,7 +340,7 @@ def test_report_monte_carlo_uses_same_horizon_and_names_it(
     with session_factory() as s:
         section = _build_monte_carlo_paths_section(s, s.get(Mandate, mid))
     assert section["horizon_years"] == _RISK_HORIZON
-    assert section["horizon_note"] == _SENTENCE
+    assert section["horizon_note"] == _sentence()
 
 
 # ---------------------------------------------------------------------------

@@ -160,11 +160,11 @@ def test_product_ids_for_mandate_empty_when_no_run(session_factory):
 
 def _mock_batch_for_products(products):
     """Liefert ein dict {product_id: PricePoint} mit deterministischen Preisen."""
-    from price_updater import PricePoint
+    from tests.market_data_fake_support import confirmed_point
     today = datetime.date.today().isoformat()
     return {
-        p.id: PricePoint(price_date=today, price_rappen=10000 + i * 100,
-                         currency=p.currency or "USD", source="mock")
+        p.id: confirmed_point(p, price_date=today, price_rappen=10000 + i * 100,
+                              currency=p.currency or "USD", source="mock")
         for i, p in enumerate(products)
     }, {}
 
@@ -238,14 +238,16 @@ def test_refresh_prices_for_mandate_no_run_returns_warning(session_factory):
 
 def test_refresh_prices_for_mandate_partial_failure_records_failure(session_factory):
     """Ein Produkt failed (kein Price-Point) -> failed=1, andere weiter."""
-    from price_updater import refresh_prices_for_mandate, PricePoint
+    from price_updater import refresh_prices_for_mandate
+    from tests.market_data_fake_support import confirmed_point
     mid, [pa, pb, _] = _seed_mandate_with_two_products(session_factory)
     today = datetime.date.today().isoformat()
 
     def fake_fetch(products):
         # Nur pa kriegt einen Preis, pb failed.
-        points = {pa: PricePoint(price_date=today, price_rappen=10000,
-                                 currency="USD", source="mock")}
+        by_id = {p.id: p for p in products}
+        points = {pa: confirmed_point(by_id[pa], price_date=today, price_rappen=10000,
+                                      currency="USD", source="mock")}
         failures = {pb: {"lookup_symbol": "TEST_B", "lookup_mode": "isin",
                          "error": "mocked failure"}}
         return points, failures
@@ -262,7 +264,8 @@ def test_refresh_prices_for_mandate_partial_failure_records_failure(session_fact
 
 
 def test_refresh_prices_for_mandate_returns_updated_when_price_changes(session_factory):
-    from price_updater import refresh_prices_for_mandate, PricePoint
+    from price_updater import refresh_prices_for_mandate
+    from tests.market_data_fake_support import confirmed_point
     mid, [pa, pb, _] = _seed_mandate_with_two_products(session_factory)
     today = datetime.date.today().isoformat()
 
@@ -271,15 +274,15 @@ def test_refresh_prices_for_mandate_returns_updated_when_price_changes(session_f
         call_count["n"] += 1
         # 1. Call: 10000 rappen für beide; 2. Call: 11000 für pa
         if call_count["n"] == 1:
-            points = {p.id: PricePoint(price_date=today, price_rappen=10000,
-                                       currency=p.currency or "USD", source="mock")
+            points = {p.id: confirmed_point(p, price_date=today, price_rappen=10000,
+                                            currency=p.currency or "USD", source="mock")
                       for p in products}
         else:
             points = {}
             for p in products:
                 price = 11000 if p.id == pa else 10000
-                points[p.id] = PricePoint(price_date=today, price_rappen=price,
-                                          currency=p.currency or "USD", source="mock")
+                points[p.id] = confirmed_point(p, price_date=today, price_rappen=price,
+                                               currency=p.currency or "USD", source="mock")
         return points, {}
 
     with patch("price_updater.fetch_latest_prices_batch", side_effect=fake_fetch):

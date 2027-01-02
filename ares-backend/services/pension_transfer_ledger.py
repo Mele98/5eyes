@@ -28,7 +28,8 @@ Der Ledger ist die EINZIGE Basis der Consumer im Engine-Pfad:
 
 Betragsregel (CIO-Entscheid 2026-10-19):
 - automatischer Bezug: Brutto = fortgeschriebener Wert, Steuer = erfasste
-  Positionssteuer (CHF vor %, sonst Default), Netto = Brutto - Steuer;
+  Positionssteuer (CHF vor %; ohne Angabe 0, Quelle nicht_beruecksichtigt,
+  H301-01), Netto = Brutto - Steuer;
 - verknuepfter Bezug: Netto = vom Berater erfasster Betrag (Steuer darin
   enthalten, massgebend). Ein Brutto wird nicht beobachtet; die Steuer ist
   deshalb hoechstens ABGELEITET: Positionssteuer auf die Hochrechnung,
@@ -39,8 +40,9 @@ Betragsregel (CIO-Entscheid 2026-10-19):
   Hochrechnung; negativ: nicht als Steuer erklaerbare Minderbewertung).
 
 Steuer-Provenienz (``tax_provenance``): ``observed`` (CHF-Betrag erfasst und
-direkt angewendet), ``inferred`` (Satz/Default/Ableitung), ``unavailable``
-(keine Steuerevidenz -> Steuer 0, keine Tatsachenbehauptung).
+direkt angewendet), ``inferred`` (Satz/Ableitung; Default nur in Archiven vor H301-01),
+``unavailable`` (keine Steuerevidenz oder keine Angabe -> Steuer 0, keine
+Tatsachenbehauptung, insbesondere nicht "steuerfrei").
 
 Herkunft der Zeile: ``linked_inflow`` (Berater hat den Bezug als Zufluss mit
 linked_position_id erfasst; hat IMMER Vorrang, auch wenn er hinter dem

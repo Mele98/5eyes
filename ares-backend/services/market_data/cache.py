@@ -26,7 +26,7 @@ from typing import Any, Callable, ContextManager
 from core.evidence import SCHEME_V1_ASCII, evidence_hash
 
 from .aggregator import MarketDataAggregator
-from .base import Bar, ProductInfo
+from .base import SYMBOL_SOURCE_PROVIDER_RESPONSE, SYMBOL_SOURCE_REQUEST_ECHO, Bar, ProductInfo, _issue, provider_issued
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +42,12 @@ DEFAULT_TTL_SECONDS: dict[str, int] = {
 # --------------------------------------------------------------------------- #
 # JSON-Serialisierung fuer Bar / ProductInfo
 # --------------------------------------------------------------------------- #
+def _fallback_entry(reason: str | None) -> dict:
+    """BBG-1: ein sichtbarer Fallback-Grund ueberlebt den Cache-Roundtrip.
+    Nur gesetzt, wenn vorhanden, damit bestehende Payloads unveraendert bleiben."""
+    return {"fallback_reason": reason} if reason else {}
+
+
 def _bar_to_dict(bar: Bar) -> dict:
     return {
         "symbol": bar.symbol,
@@ -54,11 +60,17 @@ def _bar_to_dict(bar: Bar) -> dict:
         "volume": bar.volume,
         "adjusted_close": str(bar.adjusted_close) if bar.adjusted_close is not None else None,
         "source": bar.source,
+        **_fallback_entry(bar.fallback_reason),
+        # A1209-02: nur ein Anbieterbeleg wird vermerkt; bestehende Payloads
+        # (Echo) bleiben unveraendert.
+        **({"symbol_source": bar.symbol_source} if bar.symbol_source == SYMBOL_SOURCE_PROVIDER_RESPONSE else {}),
     }
 
 
 def _dict_to_bar(d: dict) -> Bar:
-    return Bar(
+    # A1209c-01: der Cache gibt nur wieder, was ein Provider geliefert hat
+    # (geschrieben nur aus Ergebnissen des Aggregators) -> Provider-Stempel.
+    return _issue(Bar(
         symbol=str(d["symbol"]),
         date=Date.fromisoformat(d["date"]),
         open=Decimal(d["open"]),
@@ -69,7 +81,10 @@ def _dict_to_bar(d: dict) -> Bar:
         volume=int(d["volume"]) if d.get("volume") is not None else None,
         adjusted_close=Decimal(d["adjusted_close"]) if d.get("adjusted_close") is not None else None,
         source=str(d.get("source") or "unknown"),
-    )
+        fallback_reason=d.get("fallback_reason"),
+        symbol_source=(SYMBOL_SOURCE_PROVIDER_RESPONSE if d.get("symbol_source") == SYMBOL_SOURCE_PROVIDER_RESPONSE
+                       else SYMBOL_SOURCE_REQUEST_ECHO),
+    ))
 
 
 def _product_to_dict(p: ProductInfo) -> dict:
@@ -83,6 +98,7 @@ def _product_to_dict(p: ProductInfo) -> dict:
         "country": p.country,
         "figi": p.figi,
         "source": p.source,
+        **_fallback_entry(p.fallback_reason),
     }
 
 
@@ -97,6 +113,7 @@ def _dict_to_product(d: dict) -> ProductInfo:
         country=d.get("country"),
         figi=d.get("figi"),
         source=str(d.get("source") or "unknown"),
+        fallback_reason=d.get("fallback_reason"),
     )
 
 
@@ -305,7 +322,8 @@ class CachedAggregator:
             except (KeyError, ValueError, TypeError) as exc:
                 logger.warning("cache: corrupt eod entry (%s)", exc)
         bar = self._base.get_eod(symbol, on_date)
-        self._write_cache("eod", key, _bar_to_dict(bar))
+        if provider_issued(bar):  # A1209c-01: nie einen Balken ohne Stempel "waschen"
+            self._write_cache("eod", key, _bar_to_dict(bar))
         return bar
 
     def get_history(self, symbol: str, start: Date, end: Date) -> list[Bar]:
@@ -320,7 +338,8 @@ class CachedAggregator:
             except (KeyError, ValueError, TypeError) as exc:
                 logger.warning("cache: corrupt history entry (%s)", exc)
         bars = self._base.get_history(symbol, start, end)
-        self._write_cache("history", key, [_bar_to_dict(b) for b in bars])
+        if all(provider_issued(b) for b in bars):  # A1209c-01, siehe get_eod
+            self._write_cache("history", key, [_bar_to_dict(b) for b in bars])
         return bars
 
     def lookup_isin(self, isin: str) -> ProductInfo:

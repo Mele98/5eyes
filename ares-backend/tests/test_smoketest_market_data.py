@@ -29,6 +29,7 @@ from services.market_data import (
     MarketDataProvider,
     SymbolNotFound,
 )
+from tests.market_data_fake_support import issued
 
 
 # ============================================================================
@@ -53,11 +54,11 @@ class _ConfigurableProvider(MarketDataProvider):
         if symbol not in self._prices:
             raise SymbolNotFound(symbol)
         price = Decimal(self._prices[symbol])
-        return Bar(
+        return issued(Bar(
             symbol=symbol, date=on_date,
             open=price, high=price, low=price, close=price,
             currency="CHF", source=self.name,
-        )
+        ))
 
     def get_history(self, symbol, start, end):
         return []

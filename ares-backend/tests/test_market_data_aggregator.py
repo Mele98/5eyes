@@ -28,6 +28,7 @@ from services.market_data import (
     SymbolNotFound,
     build_default_aggregator,
 )
+from tests.market_data_fake_support import issued
 
 
 # ============================================================================
@@ -88,12 +89,12 @@ class _FakeProvider(MarketDataProvider):
 
 
 def _bar(symbol="X", source="fake"):
-    return Bar(
+    return issued(Bar(
         symbol=symbol, date=date(2026, 5, 8),
         open=Decimal("1"), high=Decimal("1"),
         low=Decimal("1"), close=Decimal("1"),
         currency="USD", source=source,
-    )
+    ))
 
 
 # ============================================================================

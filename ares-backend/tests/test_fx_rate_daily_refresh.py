@@ -25,6 +25,7 @@ from main import app
 from models.review import AuditLog
 from services.auth import require_admin, require_admin_or_platform_scope_for_global_reference_data
 from test_optimizer_shadow_mode import session_factory  # noqa: F401
+from tests.market_data_fake_support import issued
 
 
 def _client(session_factory) -> TestClient:
@@ -144,7 +145,8 @@ def test_one_colliding_currency_does_not_lose_the_others(session_factory, monkey
     monkeypatch.setattr(backfill_mod, "uuid4", _fake_uuid4)
 
     def _fake_get_eod(symbol, on_date):
-        return SimpleNamespace(date=target_date, close=Decimal("1.05"), adjusted_close=None)
+        return issued(SimpleNamespace(date=target_date, close=Decimal("1.05"), adjusted_close=None,  # H-379
+                                      symbol=symbol))  # A1209c-01: Balken wie aus der Provider-Schicht
 
     fake_aggregator = SimpleNamespace(get_eod=_fake_get_eod)
 

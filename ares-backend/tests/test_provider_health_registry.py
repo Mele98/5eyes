@@ -23,6 +23,7 @@ from services.market_data.provider_health_registry import (  # noqa: E402
     list_provider_health,
     reset_provider_health,
 )
+from tests.market_data_fake_support import issued
 
 
 @pytest.fixture()
@@ -47,7 +48,7 @@ class FakeProvider(MarketDataProvider):
         self.calls += 1
         if self.fail:
             raise ProviderError(f"{self.name} unavailable")
-        return Bar(
+        return issued(Bar(
             symbol=symbol,
             date=on_date,
             open=self.close,
@@ -57,7 +58,7 @@ class FakeProvider(MarketDataProvider):
             adjusted_close=self.close,
             currency="CHF",
             source=self.name,
-        )
+        ))
 
     def get_history(self, symbol: str, start: date, end: date) -> list[Bar]:
         return [self.get_eod(symbol, end)]
