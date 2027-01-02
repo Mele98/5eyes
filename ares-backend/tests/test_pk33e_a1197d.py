@@ -81,7 +81,9 @@ CUSTOMER_PDFS = [
 ]
 # Anweisungen an den Berater (Auftrag P2-2): auch mit Datum im Satz, getrennt
 # ueber Zeilen, mit weichem Trennzeichen oder Umschrift.
-INSTRUCTION = re.compile(r"neu\s+berechnen|pr(?:ü|ue)fen\s+und|\bbitte\b|\berfassen\b|berechnen\s+Sie",
+INSTRUCTION = re.compile(r"neu\s+berechnen|pr(?:ü|ue)fen\s+und|\bbitte\b|\berfassen\b|berechnen\s+Sie"
+                         # Nachtrag (CTO): Imperativ-Infinitiv am Satzende
+                         r"|\b(?:informieren|dokumentieren|pr(?:ü|ue)fen|erfassen|nachholen)\s*[.!](?![.\s]*\.)",
                          re.IGNORECASE)
 
 
@@ -351,6 +353,8 @@ def test_p2_2_no_customer_pdf_carries_an_advisor_instruction(world, state):
             _save(f"{state}_{name}", response.content)
             body = _pdf_text(response.content)
             hits += [(name, body[max(0, h.start() - 120):h.end() + 40]) for h in INSTRUCTION.finditer(body)]
+            hits += [(name, f"Überschrift allein am Seitenende S. {n}: {title}")
+                     for n, title in _orphan_titles(response.content)]
             rendered.append(name)
     assert not hits, "\n".join(f"{state} {name}: …{snippet}…" for name, snippet in hits)
     # Positivkontrolle: die Dokumente mit der Gebuehrenaussage sind gerendert worden.
@@ -748,3 +752,83 @@ def test_p2_2_depotcheck_and_backtest_warnings_print_no_instruction():
     assert INSTRUCTION.search(BACKTEST_COST_BASIS_NOT_RECORDED_TEXT)  # Positivkontrolle: App-Text mit Anweisung
     customer = ct.customer_gate_text(BACKTEST_COST_BASIS_NOT_RECORDED_TEXT)
     assert customer and "Backtest vor Gebühren" in customer and not INSTRUCTION.search(customer)
+
+
+# --- Nachtrag (CTO): Kenntnisluecke, Imperativ am Satzende, Ueberschriften, KPI-Kachel ----------
+
+
+@pytest.mark.parametrize("text", [
+    "Kunde über Aktien informieren und dokumentieren.",
+    "Aufklärung nachholen.",
+    "Die Angaben zum Vermögen dokumentieren.",
+    "Seit 01.06.2027 fehlt die Aufklärung; Kunde informieren.",
+])
+def test_nachtrag_filter_drops_imperative_infinitive_at_sentence_end(text):
+    assert INSTRUCTION.search(text)  # Positivkontrolle: der Waechter sieht die Anweisung
+    out = ct.customer_gate_text(text) or ""
+    assert not INSTRUCTION.search(out), out
+    # Tatsachen bleiben (kein Infinitiv am Satzende)
+    assert ct.customer_gate_text("Information und Dokumentation erfolgen im Beratungsgespräch.") == \
+        "Information und Dokumentation erfolgen im Beratungsgespräch."
+
+
+def test_nachtrag_protocol_knowledge_gap_is_a_fact_not_an_instruction(monkeypatch):
+    import services.knowledge_asset_class_gap as kg
+    import services.portfolio_engine as pe
+    assessment = SimpleNamespace(knowledge_instruments_json=None)
+    monkeypatch.setattr(pe, "_current_risk_assessment_or_none", lambda db, mid: assessment)
+    allocation = SimpleNamespace(sub_allocations_json=json.dumps([
+        {"asset_class": "equities", "sub_asset_class": "Aktien Schweiz", "target_weight_bps": 7350}]))
+    mandate = SimpleNamespace(id="m1", client=SimpleNamespace(client_classification="retail",
+                                                             is_professional_opt_out=0))
+    lines = kg.protocol_hints_for_mandate(None, mandate, allocation)
+    label = kg.evaluate_knowledge_gaps(json.loads(allocation.sub_allocations_json), None)["findings"][0]["label"]
+    assert lines == [f"Kenntnisse zu {label} (73,5 % der Strategie): keine erfasst. "
+                     f"Vor einer Anlage in {label} ist eine Aufklärung erforderlich."]
+    assert not any(INSTRUCTION.search(line) for line in lines)
+    # die Handlung bleibt in App und Maske (Reasoning)
+    result = kg.evaluate_knowledge_gaps(json.loads(allocation.sub_allocations_json), None)
+    assert result["findings"][0]["action"] == f"Kunde über {label} informieren und dokumentieren."
+    assert any("informieren und dokumentieren" in line for line in kg.reasoning_lines(result))
+
+
+def test_nachtrag_protocol_titles_never_end_a_page():
+    from reportlab.platypus import Paragraph, Spacer
+    from services.pdf.documents.protokoll import _keep_titles_with_content, _section_title
+    title, gap, body, other = _section_title("Entscheide"), Spacer(1, 2), Paragraph("x"), _section_title("Weiter")
+    flat = [Spacer(1, 1), title, gap, body, other]
+    out = _keep_titles_with_content(list(flat))
+    assert out == flat  # flach (Leser der Flowables unveraendert)
+    assert title.getKeepWithNext() and gap.getKeepWithNext()  # Ueberschrift haelt den Inhalt
+    assert not body.getKeepWithNext() and not other.getKeepWithNext()  # ohne Inhalt danach: nichts
+
+
+def _orphan_titles(pdf: bytes) -> list:
+    """Seiten, deren letzte Textzeile vor der Fusszeile eine Abschnittsueberschrift ist."""
+    import pypdf
+    orphans = []
+    for n, page in enumerate(pypdf.PdfReader(io.BytesIO(pdf)).pages, 1):
+        lines = [ln.strip() for ln in (page.extract_text() or "").splitlines() if ln.strip()]
+        body = [ln for ln in lines if not ln.startswith(("Dieses Dokument", "Ergebnisse.", "Audit:", "Seite ",
+                                                          "Beratungsentscheid:", "Erzeugt:", "Entwurf"))]
+        last = body[-1] if body else ""
+        letters = sum(ch.isalpha() for ch in last)
+        if letters >= 6 and letters >= 0.7 * len(last.replace(" ", "")) and last == last.upper():
+            orphans.append((n, last))
+    return orphans
+
+
+def test_nachtrag_kpi_tile_names_the_missing_transaction_costs_on_its_own_line():
+    from services.pdf.components.kostenausweis import _summary_metrics
+    from services.pdf.components.advisory_palette import make_advisory_styles
+    from tests.test_h318b_depotcheck import _not_disclosable_payload
+    payload = _not_disclosable_payload()
+    table = _summary_metrics(payload, payload.get("totals") or {}, make_advisory_styles(), compact=True)
+    tiles = [cell for cell in table._cellvalues[0]]
+    texts = [[row[0].getPlainText() for row in tile._cellvalues] for tile in tiles]
+    labels = {t[0]: t[1:] for t in texts}
+    assert labels["EINMALIG"][-1] == ct.KPI_WITHOUT_TRANSACTION_NOTE == labels["ERSTES JAHR"][-1]
+    assert len(labels["LAUFEND P.A."]) == 1 and len(labels["ANLAGEBASIS"]) == 1
+    for value in (labels["EINMALIG"][0], labels["ERSTES JAHR"][0]):
+        assert value.startswith("CHF") and "(" not in value, value
+    assert "((" not in " ".join(sum(texts, [])) and "))" not in " ".join(sum(texts, []))

@@ -6,6 +6,7 @@ import re
 from core.customer_terms import (
     COST_IMPACT_TITLE,
     COST_SCOPE_NOT_CAPTURED,
+    KPI_WITHOUT_TRANSACTION_NOTE,
     NOT_DISCLOSABLE_TEXT,
     TOTAL_WITHOUT_TRANSACTION_TEXT,
     cost_display_amounts,
@@ -223,28 +224,30 @@ def _display_money(display: dict, value: Any, currency: str) -> str:
 def _summary_metrics(data: dict, totals: dict, styles, *, currency: str = "CHF", compact: bool) -> Table:
     # H-318b P0: ohne ausweisbare Transaktionskosten sind die Kacheln mit
     # einmaligen Kosten gekennzeichnet (nie eine stille Untergrenze).
-    note = f" ({TOTAL_WITHOUT_TRANSACTION_TEXT})" if not_disclosable_transaction_row(data) else ""
+    # PK-33e (A1197d Nachtrag): der Vermerk steht als eigene Zeile unter dem Betrag
+    # (keine verschachtelte Klammer, kein Umbruch im Betrag).
+    note = KPI_WITHOUT_TRANSACTION_NOTE if not_disclosable_transaction_row(data) else ""
     display = cost_display_amounts(data)
     metrics = [
-        ("ANLAGEBASIS", format_chf_rappen(data.get("advisory_wealth_rappen"), currency=currency)),
-        ("EINMALIG", _shown_amount(display, "one_time_rappen", totals, currency) + note),
-        ("LAUFEND P.A.", _shown_amount(display, "annual_rappen", totals, currency)),
-        ("ERSTES JAHR", _shown_amount(display, "first_year_rappen", totals, currency) + note),
+        ("ANLAGEBASIS", format_chf_rappen(data.get("advisory_wealth_rappen"), currency=currency), ""),
+        ("EINMALIG", _shown_amount(display, "one_time_rappen", totals, currency), note),
+        ("LAUFEND P.A.", _shown_amount(display, "annual_rappen", totals, currency), ""),
+        ("ERSTES JAHR", _shown_amount(display, "first_year_rappen", totals, currency), note),
     ]
     cells = []
-    for label, value in metrics:
-        cells.append(Table(
-            [[
-                Paragraph(_escape(label), _style(
-                    styles["micro"], font=FONT_SANS_BOLD, color=COLOR_INK_SUBTLE,
-                )),
-            ], [
-                Paragraph(_escape(value), _style(
-                    styles["body"], font=FONT_SANS_BOLD, color=COLOR_INK, size=12,
-                )),
-            ]],
-            colWidths=[_inner_width() * 0.225],
-        ))
+    for label, value, remark in metrics:
+        rows = [[
+            Paragraph(_escape(label), _style(
+                styles["micro"], font=FONT_SANS_BOLD, color=COLOR_INK_SUBTLE,
+            )),
+        ], [
+            Paragraph(_escape(value), _style(
+                styles["body"], font=FONT_SANS_BOLD, color=COLOR_INK, size=12,
+            )),
+        ]]
+        if remark:
+            rows.append([Paragraph(_escape(remark), _style(styles["micro"], color=COLOR_INK_SUBTLE))])
+        cells.append(Table(rows, colWidths=[_inner_width() * 0.225]))
     table = Table([cells], colWidths=[_inner_width() * 0.225] * 4)
     table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), COLOR_CANVAS_SUBTLE),
@@ -680,15 +683,25 @@ def build_retrocession_flowables(
     )
     return [
         Spacer(1, (2 if compact else 4) * mm),
-        Paragraph(
-            _escape(RETROCESSION_TITLE.upper()),
-            _retro_style(styles["micro"], font=FONT_SANS_BOLD, color=COLOR_INK_SUBTLE),
-        ),
-        Spacer(1, 1.5 * mm),
+        # PK-33e (A1197d Nachtrag): die Ueberschrift nie allein am Seitenende.
+        *_keep_with_next([
+            Paragraph(
+                _escape(RETROCESSION_TITLE.upper()),
+                _retro_style(styles["micro"], font=FONT_SANS_BOLD, color=COLOR_INK_SUBTLE),
+            ),
+            Spacer(1, 1.5 * mm),
+        ]),
         table,
         Spacer(1, 1.5 * mm),
         Paragraph(_escape(note), _retro_style(styles["micro"], color=COLOR_INK_MUTED)),
     ]
+
+
+def _keep_with_next(flowables: list) -> list:
+    """Ueberschrift (und Abstand) halten die Tabelle auf derselben Seite."""
+    for flowable in flowables:
+        flowable.keepWithNext = 1
+    return flowables
 
 
 def _retro_amount(rappen: Any, *, currency: str = "CHF") -> str:

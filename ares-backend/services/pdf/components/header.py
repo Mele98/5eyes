@@ -22,6 +22,15 @@ from services.pdf.styles import (
 )
 
 
+def keep_with_next(flowables: list) -> list:
+    """PK-33e (A1197d Nachtrag): diese Flowables halten das naechste auf derselben
+    Seite (ReportLab ``keepWithNext``) -- eine Ueberschrift steht nie allein am
+    Seitenende. Gibt die Liste unveraendert (flach) zurueck."""
+    for flowable in flowables:
+        flowable.keepWithNext = 1
+    return flowables
+
+
 def _esc(s) -> str:
     return (
         customer_term(str(s or ""))

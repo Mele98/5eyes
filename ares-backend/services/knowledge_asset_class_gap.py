@@ -67,6 +67,8 @@ import json
 import logging
 from typing import Any, Iterable, Mapping
 
+from core.customer_terms import knowledge_gap_customer_line  # PK-33e: Kundensatz ohne Anweisung
+
 logger = logging.getLogger(__name__)
 
 REASON_CODE = "KNOWLEDGE_GAP_ASSET_CLASS"
@@ -350,7 +352,11 @@ def protocol_hints_for_mandate(db: Any, mandate: Any, allocation: Any) -> list[s
         client_classification=getattr(client, "client_classification", None),
         is_professional_opt_out=getattr(client, "is_professional_opt_out", 0),
     )
-    return reasoning_lines(result)
+    # PK-33e (A1197d Nachtrag): das Protokoll ist ein Kundendokument -- die Tatsache,
+    # nie die Handlung an den Berater (die bleibt in ``reasoning_lines``/App).
+    if result.get("status") != STATUS_GAP:
+        return []
+    return [knowledge_gap_customer_line(f["label"], f["target_weight_bps"]) for f in result.get("findings") or []]
 
 
 __all__ = [

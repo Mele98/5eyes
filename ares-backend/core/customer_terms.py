@@ -2010,6 +2010,9 @@ def not_computed_line(title: str, reason_text: str | None = None) -> str:
 NOT_DISCLOSABLE_TEXT = "nicht ausweisbar"
 TRANSACTION_NOT_DISCLOSABLE_LABEL = "Transaktionskosten Umsetzung"
 TOTAL_WITHOUT_TRANSACTION_TEXT = "ohne Transaktionskosten (nicht ausweisbar)"
+# PK-33e (A1197d Nachtrag): Vermerk der Kennzahl-Kachel als eigene Zeile, ohne
+# verschachtelte Klammer hinter dem Betrag.
+KPI_WITHOUT_TRANSACTION_NOTE = "ohne Transaktionskosten – nicht ausweisbar"
 TURNOVER_NOT_VALUED_TEXT = "Transaktionskosten nicht ausweisbar – Depot zuerst bewerten (Depotcheck)."
 TURNOVER_GROUND_TEXTS = {
     "keine_bewertung": "Für diese Empfehlung liegt keine Bewertung des Depots vor.",
@@ -3306,6 +3309,8 @@ def fee_agreement_no_default_detail(block) -> dict:
 # «–» bzw. «--». Ein Datum (TT.MM.JJJJ) beendet nie einen Satz oder Teilsatz.
 # Reine Zeichenkettenregel (Blatt ohne ``re``).
 _INSTRUCTION_WORDS = (("neu", "berechnen"), ("erfassen",), ("prüfen",), ("anlegen",))
+# Imperativ-Infinitiv am Satzende («… informieren.», «… nachholen.»): Anweisung.
+_INSTRUCTION_ENDINGS = frozenset({"informieren", "dokumentieren", "prüfen", "erfassen", "nachholen"})
 _CLAUSE_STOPS = ".;:"
 _WORD_EDGE = "«»()[]\"',;:.!?–-"
 
@@ -3371,9 +3376,23 @@ def customer_gate_text(text):
     for sentence in _sentences(flat):
         sentence = _without_instruction_clause(sentence).strip()
         first = sentence.split(" ", 1)[0].strip(_WORD_EDGE).lower() if sentence else ""
-        if sentence and first != "bitte" and not _has_instruction(sentence):
+        last = sentence.rsplit(" ", 1)[-1].strip(_WORD_EDGE).lower() if sentence else ""
+        if sentence and first != "bitte" and last not in _INSTRUCTION_ENDINGS and not _has_instruction(sentence):
             kept.append(sentence if sentence[-1] in ".!?" else sentence + ".")
     return " ".join(kept) or None
+
+
+# PK-33e (A1197d Nachtrag): Kenntnisluecke im Kundendokument (Protokoll) als
+# Tatsache; die Handlung «Kunde über … informieren und dokumentieren» bleibt in
+# App und Maske.
+KNOWLEDGE_GAP_CUSTOMER_LINE = ("Kenntnisse zu {label} ({weight} der Strategie): keine erfasst. "
+                               "Vor einer Anlage in {label} ist eine Aufklärung erforderlich.")
+
+
+def knowledge_gap_customer_line(label, weight_bps) -> str:
+    """Kundensatz einer Kenntnisluecke (Gewicht mit Dezimalkomma, eine Stelle)."""
+    weight = f"{int(weight_bps or 0) / 100:.1f}".replace(".", ",") + " %"
+    return KNOWLEDGE_GAP_CUSTOMER_LINE.format(label=label, weight=weight)
 
 
 # PK-33e (A1197d P2-2): Handlungsempfehlung im Kunden-PDF, wenn die Beurteilung

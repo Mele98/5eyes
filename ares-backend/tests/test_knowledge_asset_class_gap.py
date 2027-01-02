@@ -313,7 +313,10 @@ def test_protocol_hints_from_persisted_target_allocation(monkeypatch):
                         lambda db, mid: SimpleNamespace(knowledge_instruments_json="{}"))
     ta = SimpleNamespace(sub_allocations_json=json.dumps(SAA))
     hints = protocol_hints_for_mandate(None, _mandate(), ta)
-    assert len(hints) == 5 and all(REASON_CODE in h for h in hints)
+    # PK-33e (A1197d Nachtrag, CTO): das Protokoll ist ein Kundendokument -- die
+    # Tatsache, nie die Handlung an den Berater und nie der Reason-Code.
+    assert len(hints) == 5 and all(h.startswith("Kenntnisse zu ") for h in hints)
+    assert not any(REASON_CODE in h or "informieren" in h or "dokumentieren" in h for h in hints)
     # Fallback auf Buckets ohne Sleeves: Alternative ohne Sub-Klasse -> keine Zeile.
     ta_buckets = SimpleNamespace(
         sub_allocations_json=None, target_equities_bps=0, target_bonds_bps=0,
@@ -335,13 +338,18 @@ def test_protokoll_pdf_renders_knowledge_gap_section():
     )
     hint = ("Kenntnislücke [KNOWLEDGE_GAP_ASSET_CLASS]: Die SAA enthält Private Equity (3,0 %), "
             "… Kunde über Private Equity informieren und dokumentieren.")
-    data = ProtokollData(mandate_number="M-1", knowledge_gap_hints=[hint])
+    from core.customer_terms import knowledge_gap_customer_line
+    fact = knowledge_gap_customer_line("Private Equity", 300)
+    data = ProtokollData(mandate_number="M-1", knowledge_gap_hints=[fact, hint])
     texts = [getattr(f, "text", "") for f in build_protokoll_flowables(ctx, data)]
     assert any("KENNTNISSE ZU DEN ANLAGEKLASSEN DER STRATEGIE" in t.upper() for t in texts)
-    assert any("Kunde über Private Equity informieren und dokumentieren." in t for t in texts)
+    # PK-33e (A1197d Nachtrag, CTO): keine Handlung an den Berater im Kunden-PDF.
+    assert not any("informieren und dokumentieren" in t for t in texts)
     # KN5 / N-917R4-01: der Reason-Code bleibt im Reasoning, nicht im Kunden-PDF.
     assert not any("KNOWLEDGE_GAP_ASSET_CLASS" in t for t in texts)
-    assert any("Kenntnislücke: Die SAA enthält Private Equity" in t for t in texts)
+    # PK-33e: die Tatsache steht da; ein alter Satz mit Handlung faellt ganz weg.
+    assert any("Kenntnisse zu Private Equity (3,0 % der Strategie): keine erfasst." in t for t in texts)
+    assert not any("Kenntnislücke: Die SAA enthält Private Equity" in t for t in texts)
     assert any("Allokation wurde dadurch nicht" in t for t in texts)
 
     empty = [getattr(f, "text", "") for f in build_protokoll_flowables(ctx, ProtokollData())]

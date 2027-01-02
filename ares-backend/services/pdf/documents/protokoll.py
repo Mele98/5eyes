@@ -13,7 +13,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
 
 from services.pdf.base import PDFContext
-from services.pdf.components.header import _esc, make_banner_header
+from services.pdf.components.header import _esc, keep_with_next, make_banner_header
 from services.pdf.components.unterschrift import make_signature_block
 from core.customer_terms import customer_gate_text, customer_reference_text  # PK-33e: keine Berateranweisung
 from core.presentation_rounding import format_amount_minor
@@ -187,7 +187,8 @@ def build_protokoll_flowables(ctx: PDFContext, data) -> list:
     # KN5 / N-917R4-01: der Reason-Code (z. B. «[KNOWLEDGE_GAP_ASSET_CLASS]»)
     # bleibt in Reasoning/Audit; im Kunden-PDF steht nur der Text.
     knowledge_gap_hints = [
-        _without_reason_code(str(h)) for h in list(getattr(data, "knowledge_gap_hints", []) or []) if str(h).strip()
+        customer_gate_text(_without_reason_code(str(h))) for h in list(getattr(data, "knowledge_gap_hints", []) or [])
+        if customer_gate_text(_without_reason_code(str(h)))
     ]
     if knowledge_gap_hints:
         flowables.append(Spacer(1, 4 * mm))
@@ -258,6 +259,20 @@ def build_protokoll_flowables(ctx: PDFContext, data) -> list:
 
     flowables.append(Spacer(1, 8 * mm))
     flowables.extend(make_signature_block(ctx))
+    return _keep_titles_with_content(flowables)
+
+
+def _keep_titles_with_content(flowables: list) -> list:
+    """PK-33e (A1197d Nachtrag): eine Abschnittsueberschrift steht nie allein am
+    Seitenende -- sie und die Abstaende danach halten den ersten Inhalt auf
+    derselben Seite (``keep_with_next``; die Liste bleibt flach)."""
+    for i, item in enumerate(flowables):
+        if getattr(item, "_ares_section_title", False):
+            j = i + 1
+            while j < len(flowables) and isinstance(flowables[j], Spacer):
+                j += 1
+            if j < len(flowables):
+                keep_with_next(flowables[i:j])
     return flowables
 
 
@@ -361,10 +376,12 @@ def _without_reason_code(text: str) -> str:
 
 def _section_title(text: str):
     style = make_paragraph_styles()["section_title"]
-    return Paragraph(
+    title = Paragraph(
         f'<font color="#475569" size="9"><b>{_esc(text).upper()}</b></font>',
         style,
     )
+    title._ares_section_title = True  # PK-33e: bleibt mit dem Inhalt zusammen
+    return title
 
 
 def _para_cell():
