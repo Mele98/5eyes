@@ -36,9 +36,10 @@ const ASSET_CLASS_SWATCH: Record<AssetClassKey, string> = {
 
 export interface BarChartItem {
   label: string;
-  ist_bps: number;
+  /** ist1 (H-378 C-H378-04): null = IST unbekannt -- kein Balken, keine Abweichung, kein Bandurteil. */
+  ist_bps: number | null;
   soll_bps: number;
-  drift_bps: number;
+  drift_bps: number | null;
   band_min_bps?: number | null;
   band_max_bps?: number | null;
   /** Backend-Bandstatus (depot_check: band_min <= ist <= band_max). */
@@ -54,6 +55,8 @@ export interface BarChartIstSollProps {
    * Drift-Anzeige rot wird. Default 1500 (15 pp).
    */
   driftThresholdBps?: number;
+  /** ist1: Anzeige eines unbekannten IST (Text aus dem Backend, core/customer_terms.py). */
+  istUnknownText?: string;
 }
 
 export type BandStatus = 'inside' | 'outside';
@@ -66,6 +69,8 @@ export type BandStatus = 'inside' | 'outside';
  * Band definiert".
  */
 export function bandStatus(item: BarChartItem): BandStatus | null {
+  // ist1: ohne gemessenes IST gibt es kein Bandurteil (eine gemessene 0 schon).
+  if (item.ist_bps == null) return null;
   if (item.in_band === true) return 'inside';
   if (item.in_band === false) return 'outside';
   const lo = item.band_min_bps;
@@ -79,6 +84,7 @@ export function BarChartIstSoll({
   items,
   showBands = false,
   driftThresholdBps = 1500,
+  istUnknownText = 'nicht beurteilbar',
 }: BarChartIstSollProps) {
   if (items.length === 0) {
     return (
@@ -99,7 +105,8 @@ export function BarChartIstSoll({
           key={item.label}
           item={item}
           sollText={sollText[item.label] ?? formatBpsAsPct(item.soll_bps)}
-          driftText={formatPpDifferenceBps(item.ist_bps, sollShown[item.label] ?? item.soll_bps, 1, { typography: 'screen' })}
+          driftText={item.ist_bps == null ? '' : formatPpDifferenceBps(item.ist_bps, sollShown[item.label] ?? item.soll_bps, 1, { typography: 'screen' })}
+          istText={item.ist_bps == null ? istUnknownText : formatBpsAsPct(item.ist_bps)}
           showBands={showBands}
           driftThresholdBps={driftThresholdBps}
         />
@@ -112,20 +119,23 @@ interface BarRowProps {
   item: BarChartItem;
   sollText: string;
   driftText: string;
+  istText: string;
   showBands: boolean;
   driftThresholdBps: number;
 }
 
-function BarRow({ item, sollText, driftText, showBands, driftThresholdBps }: BarRowProps) {
+function BarRow({ item, sollText, driftText, istText, showBands, driftThresholdBps }: BarRowProps) {
   const status = bandStatus(item);
   let driftClass: string;
   if (status === 'outside') {
     driftClass = 'text-status-rot';
   } else if (status === 'inside') {
     driftClass = 'text-ink-muted';
+  } else if (item.ist_bps == null) {
+    driftClass = 'text-ink-muted';
   } else {
     // Kein Band (Sektion 9/10): bisherige Schwellen-Logik
-    const driftAbs = Math.abs(item.drift_bps);
+    const driftAbs = Math.abs(item.drift_bps ?? 0);
     driftClass = 'text-status-gruen';
     if (driftAbs >= driftThresholdBps) {
       driftClass = 'text-status-rot';
@@ -134,7 +144,7 @@ function BarRow({ item, sollText, driftText, showBands, driftThresholdBps }: Bar
     }
   }
 
-  const istPct = clamp01(item.ist_bps / 10000) * 100;
+  const istPct = item.ist_bps == null ? 0 : clamp01(item.ist_bps / 10000) * 100;
   const sollPct = clamp01(item.soll_bps / 10000) * 100;
   const hasBand =
     item.band_min_bps != null &&
@@ -168,10 +178,11 @@ function BarRow({ item, sollText, driftText, showBands, driftThresholdBps }: Bar
 
       <div className="space-y-2">
         <Track
-          label={`IST  ${formatBpsAsPct(item.ist_bps)}`}
+          label={`IST  ${istText}`}
           fillPct={istPct}
           fillClass="bg-ink dark:bg-canvas"
           testId="bar-ist-fill"
+          hideFill={item.ist_bps == null}
         />
         <Track
           label={`SOLL ${sollText}${bandText}`}
@@ -203,6 +214,8 @@ interface TrackProps {
   /** Wenn gesetzt: Tolerance-Band als hellere Schicht. */
   bandStartPct?: number | null;
   bandSpanPct?: number | null;
+  /** ist1: kein Balken fuer ein unbekanntes IST. */
+  hideFill?: boolean;
 }
 
 function Track({
@@ -212,6 +225,7 @@ function Track({
   testId,
   bandStartPct,
   bandSpanPct,
+  hideFill = false,
 }: TrackProps) {
   return (
     <div className="space-y-1">
@@ -229,11 +243,13 @@ function Track({
             }}
           />
         ) : null}
-        <div
-          data-testid={testId}
-          className={`absolute inset-y-0 left-0 ${fillClass}`}
-          style={{ width: `${fillPct}%` }}
-        />
+        {hideFill ? null : (
+          <div
+            data-testid={testId}
+            className={`absolute inset-y-0 left-0 ${fillClass}`}
+            style={{ width: `${fillPct}%` }}
+          />
+        )}
       </div>
     </div>
   );

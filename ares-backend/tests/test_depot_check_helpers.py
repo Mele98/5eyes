@@ -41,10 +41,14 @@ from services.depot_check import (
 # ---------------------------------------------------------------------------
 
 def test_bucket_from_position_type_covers_all_schema_permitted_values():
-    assert _bucket_from_position_type("Depot") == "equities"
+    # ist1 (H-378 C-H378-03): Depot und Vorsorge tragen ihre Anlageklasse in der
+    # erfassten Aufteilung, nicht im Typ -- ohne Aufteilung unbekannt (None),
+    # vorher Depot = 100 % Aktien (Persona A 84.9 % statt 46.70 % Aktien).
+    from services.depot_check import wealth_position_split_bps
+    assert wealth_position_split_bps(SimpleNamespace(position_type="Depot")) is None
+    assert wealth_position_split_bps(SimpleNamespace(position_type="Vorsorge")) is None
     assert _bucket_from_position_type("Liquidität") == "liquidity"
     assert _bucket_from_position_type("Immobilien") == "real_estate"
-    assert _bucket_from_position_type("Vorsorge") == "alternatives"
     assert _bucket_from_position_type("Alternative") == "alternatives"
     assert _bucket_from_position_type("Custom") == "alternatives"
     # 'Hypothek' erreicht diese Funktion nie live (assignment='Verbindlichkeit'
@@ -143,6 +147,9 @@ def test_init_result_dict_has_all_top_level_keys():
         # H-306 AUD-DC-09: Status der IST-Bewertung, bewerteter Teilbestand
         "ist_bewertung_status",
         "bewerteter_teilbestand_rappen",
+        # ist1 (H-378 C-H378-05): Herkunft des IST, Wert nur der Depotpositionen
+        "ist_quelle",
+        "depotwert_erfasst_rappen",
         # H-306 AUD-DC-03: Vermoegensbasis (eine Definition je Etikett)
         "vermoegensbasis",
         # [INT] 3c (CIO 24.12.): sichtbare Ueberleitung der Vermoegensgroessen

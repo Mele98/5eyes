@@ -3220,8 +3220,11 @@ async function openDepotCheck(){
     catch(e){stress={warning:e.detail}}
     dcRender(data, stress);
     if(statusEl){
-      var noIst = dcNoIst(data), n = (data.warnings||[]).length;
-      statusEl.textContent = (noIst || 'Depotwert IST: ' + ((typeof wealthBlockText==='function'&&wealthBlockText(data))||(data.total_advisory_wealth_rappen==null?'Umrechnung offen':dcFmtCHF(data.total_advisory_wealth_rappen)))) + (n ? ' · ' + n + ' Hinweis(e)' : noIst ? '' : ' · alles OK');
+      var noIst = dcNoIst(data), n = (data.warnings||[]).length, vbd = data.vermoegensbasis || {};
+      // ist1 (H-378 C-H378-05): ohne Titelbestand ist der Depotwert der erfasste Wert der Depotpositionen, ohne Konten.
+      var depotText = vbd.depotwert_art === 'erfasst' ? (vbd.depotwert_ist_rappen == null ? 'Depotwert: kein Depot erfasst' : 'Depotwert: ' + dcFmtCHF(vbd.depotwert_ist_rappen))
+        : 'Depotwert IST: ' + ((typeof wealthBlockText==='function'&&wealthBlockText(data))||(data.total_advisory_wealth_rappen==null?'Umrechnung offen':dcFmtCHF(data.total_advisory_wealth_rappen)));
+      statusEl.textContent = (noIst || depotText) + (n ? ' · ' + n + ' Hinweis(e)' : noIst ? '' : ' · alles OK');
       statusEl.style.color = (n || noIst) ? 'var(--neg)' : 'var(--pos)';
     }
     if(contentEl) contentEl.style.display = '';

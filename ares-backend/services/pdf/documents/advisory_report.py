@@ -1368,8 +1368,10 @@ def _build_asset_allocation_flowables(aa: dict, styles: dict) -> list[Any]:
         editorial_text=str(aa.get("anmerkungen") or ""),
         styles=styles,
         show_bands=True,
-        # H-318c P1-5: gewaehlte Zielfunktion und Rueckfall in Kundensprache.
-        extra_note=str(aa.get("strategy_objective_text") or "").strip(),
+        # H-318c P1-5: gewaehlte Zielfunktion und Rueckfall in Kundensprache;
+        # ist1: Basis von Anteil heute und Ziel (Beratungsvermoegen), wenn gesetzt.
+        extra_note=" ".join(str(aa.get(k) or "").strip() for k in ("strategy_objective_text", "basis_hinweis")
+                            if str(aa.get(k) or "").strip()),
     )
 
 

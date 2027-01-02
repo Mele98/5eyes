@@ -336,6 +336,10 @@ export interface AssetAllocationData {
   staleness_hinweis?: string | null;
   /** H-318c P1-5: gewaehlte Zielfunktion, bei Rueckfall mit Begruendung. */
   strategy_objective_text?: string | null;
+  /** ist1 (H-378): Basis von Anteil heute und Ziel, wenn das IST aus den Vermoegenspositionen stammt. */
+  basis_hinweis?: string | null;
+  /** ist1: Anzeige eines unbekannten IST (core/customer_terms.py). */
+  ist_nicht_beurteilbar_text?: string | null;
 }
 
 // ---------------------------------------------------------------------------
