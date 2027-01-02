@@ -332,13 +332,16 @@ def _app_projection(api, cid, mid, projection, years):
 
 def _oracle_wealth(n_years: int, months: int) -> list[int]:
     """Gesamtvermoegen bei Rendite 0: Boden (Haus - Hypothek) und 3a bleiben,
-    das Finanzvermoegen (Depot + Konto) traegt die Netto-Cashflows, nie < 0."""
+    das Finanzvermoegen (Depot + Konto) traegt die Netto-Cashflows. A1216-01:
+    ist es aufgebraucht, bleibt der ungedeckte Rest als Finanzierungsluecke
+    und wird abgezogen (wie die Engine); vorher kappte dieses Orakel auf 0 und
+    pinnte damit den Fehler der App."""
     foundation = Fraction(1_200_000_00 - MORTGAGE) + 35_000_00
-    consumable = Fraction(450_000_00 + 80_000_00)
-    out = [int(consumable + foundation)]
+    net_financial = Fraction(450_000_00 + 80_000_00)  # Finanzvermoegen minus Luecke
+    out = [int(net_financial + foundation)]
     for i in range(n_years):
-        consumable = max(Fraction(0), consumable + oracle_net_rappen(START + i, months))
-        out.append(int(consumable + foundation))
+        net_financial += oracle_net_rappen(START + i, months)
+        out.append(int(net_financial + foundation))
     return out
 
 
@@ -404,18 +407,23 @@ function answer(resp){var f=PENDING.shift();f(resp);}
 """
 
 
+# A1216-05: requestCashflowProjectionYears liegt im eigenen Modul (Budget ares-main-12.js).
+_RELOAD_MODULE = (Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend"
+                  / "ist-projection-depletion.js").read_text(encoding="utf-8")
+
+
 def _rows(n):
     return json.dumps({"client_id": "cl-a", "start_year": 2027, "years": [{"year": 2027 + i} for i in range(n)]})
 
 
 def test_reload_requests_the_longer_series_once_and_redraws():
-    out = run_js(("requestCashflowProjectionYears",), (
+    out = run_js((), (
         "requestCashflowProjectionYears(30);requestCashflowProjectionYears(30);answer(" + _rows(30) + ");"
         "var first={calls:CALLS.slice(),len:currentCashflowProjection.years.length,drawn:DRAWN};"
         "cashflowIndexationOn=false;requestCashflowProjectionYears(31);answer(" + _rows(1) + ");"
         "requestCashflowProjectionYears(0);requestCashflowProjectionYears(61);"
         "return {first:first,calls:CALLS,len:currentCashflowProjection.years.length,drawn:DRAWN};"
-    ), prelude=RELOAD_PRELUDE)
+    ), prelude=RELOAD_PRELUDE + _RELOAD_MODULE)
     assert out["first"] == {"calls": ["/clients/cl-a/cashflow-projection?mandate_id=m-a&horizon_years=30"],
                             "len": 30, "drawn": 2}
     # Kuerzere Antwort als verlangt: nichts ersetzt, nichts neu gezeichnet; 0/61 nie.
@@ -426,25 +434,25 @@ def test_reload_requests_the_longer_series_once_and_redraws():
 def test_reload_never_replaces_a_newer_series_and_waits_for_the_first_load():
     """Livetest H300-03: waehrend des Ladens (noch keine Reihe) keine Abfrage;
     kommt inzwischen eine neuere Reihe (Kundenwechsel, Mandat), bleibt sie."""
-    out = run_js(("requestCashflowProjectionYears",), (
+    out = run_js((), (
         "requestCashflowProjectionYears(16);"
         "currentCashflowProjection={client_id:'cl-a',start_year:2027,years:[{year:2027},{year:2028}]};"
         "answer(" + _rows(16) + ");"
         "var kept=currentCashflowProjection.years.length;"
         "currentCashflowProjection=null;requestCashflowProjectionYears(20);"
         "return {kept:kept,calls:CALLS.length,drawn:DRAWN};"
-    ), prelude=RELOAD_PRELUDE)
+    ), prelude=RELOAD_PRELUDE + _RELOAD_MODULE)
     assert out == {"kept": 2, "calls": 1, "drawn": 0}
 
 
 def test_reload_asks_with_the_mandate_the_loaded_series_was_fetched_for():
     """Livetest H300-03: die Ladeabfrage laeuft mit dem aktiven Mandat, bevor
     currentMandateId gesetzt ist; das Nachladen nimmt dasselbe Mandat."""
-    out = run_js(("requestCashflowProjectionYears",), (
+    out = run_js((), (
         "currentMandateId=null;currentCashflowProjection._mid='m-active';requestCashflowProjectionYears(16);"
         "currentCashflowProjection={client_id:'cl-a',years:[],_mid:undefined};currentMandateId='m-x';"
         "requestCashflowProjectionYears(17);return CALLS;"
-    ), prelude=RELOAD_PRELUDE)
+    ), prelude=RELOAD_PRELUDE + _RELOAD_MODULE)
     assert out == ["/clients/cl-a/cashflow-projection?mandate_id=m-active&horizon_years=16",
                    "/clients/cl-a/cashflow-projection?horizon_years=17"]
 

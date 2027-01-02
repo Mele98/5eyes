@@ -64,6 +64,7 @@ from services.ist_projection_horizon import (  # C-H378-01: eine Horizontquelle 
     LifeExpectancyUnavailableError, allocation_horizon_years, ist_projection_horizon_years, life_expectancy_basis_for,
 )
 from core.customer_terms import ist_projection_coverage_note  # C-H378-01
+from core.depletion_display import ist_depletion_terms  # A1216-01
 from services.quota import assert_within_quota
 from services.recommendation_release_gate import (
     KYC_REVIEW_DUE_EXCEEDS_POLICY,
@@ -1958,6 +1959,7 @@ def cashflow_projection(
         valuation_date=projection_cutoff.isoformat() if projection_cutoff else None,
         first_year_months=first_year_months,
         coverage_note=ist_projection_coverage_note(start_year + horizon - 1),  # C-H378-01
+        depletion_terms=ist_depletion_terms(),  # A1216-01
     )
 
 

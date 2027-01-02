@@ -397,10 +397,10 @@
   },
   {
    "file": "ares-desktop/frontend/ares-main-12.js",
-   "source": "consumable=Math.max(0,Math.round(consumable+recurringNet+capitalNet));",
+   "source": "consumable=Math.round(consumable+recurringNet+capitalNet)-gap;gap=Math.max(0,-consumable);consumable=Math.max(0,consumable);gapCum.push(gap);",
    "class": "COMPUTATION_KEEP",
    "status": "",
-   "reason": "buildBaselineProjectionFromComponentSeries: `Math.round(consumable+recurringNet+capitalNet)` -> setzt consumable; Rechnende Rundung im Frontend (Zwischenwert/Vergleich, keine Anzeige). Weiterverwendung: `if(depletionIndex<0&&consumableStart0>0&&consumable<=0){depletionIndex=idx+1;}`"
+   "reason": "buildBaselineProjectionFromComponentSeries: `Math.round(consumable+recurringNet+capitalNet)` -> Netto nach Abzug der offenen Finanzierungsluecke; Rechnende Rundung im Frontend (Zwischenwert/Vergleich, keine Anzeige). A1216-01: Kappung erst nach allen Additionen (H-376), der ungedeckte Rest bleibt als Luecke `gap` (wie Engine DECUM-DEFICIT-001)."
   },
   {
    "file": "ares-desktop/frontend/ares-main-12.js",
@@ -880,10 +880,10 @@
   },
   {
    "file": "ares-desktop/frontend/ares-main-12.js",
-   "source": "seriesRappen.push(Math.max(0,Math.round(consumable+sockel+(pensV[idx+1]||0))));",
+   "source": "seriesRappen.push(Math.round(consumable+sockel+(pensV[idx+1]||0))-gap);",
    "class": "COMPUTATION_KEEP",
    "status": "",
-   "reason": "buildBaselineProjectionFromComponentSeries: `Math.round(consumable+sockel)` -> Reihenwert (push); Rechnende Rundung im Frontend (Zwischenwert/Vergleich, keine Anzeige) H-299: inkl. gebundener Vorsorge-Serie (pensV)."
+   "reason": "buildBaselineProjectionFromComponentSeries: `Math.round(consumable+sockel)` -> Reihenwert (push) nach Abzug der Finanzierungsluecke (A1216-01); Rechnende Rundung im Frontend (Zwischenwert/Vergleich, keine Anzeige) H-299: inkl. gebundener Vorsorge-Serie (pensV)."
   },
   {
    "file": "ares-desktop/frontend/ares-main-12.js",
@@ -1997,6 +1997,13 @@
    "class": "COMPUTATION_KEEP",
    "status": "",
    "reason": "sideFeeBpsToPct (H-316 N4): gespeicherte bps -> Vorbelegung des Eingabefelds «Satz in %» (input value, exakt zwei Nachkommastellen wie die Eingabe); keine Kundenanzeige, Rueckweg ueber sideFeePctToBps verlustfrei."
+  },
+  {
+   "file": "ares-desktop/frontend/ares-main-12.js",
+   "source": "seriesK:seriesRappen.map(function(value){return Math.round(Math.max(0,value)/100000);}),",
+   "class": "COMPUTATION_KEEP",
+   "status": "",
+   "reason": "buildBaselineProjectionFromComponentSeries: `Math.round(Math.max(0,value)/100000)` -> Feld seriesK (Grafikdaten in Tausend CHF, Zwischenwert der Chart-Skala); A1216-01: die Grafik zeigt kein Vermoegen unter null, die Luecke steht daneben (ist-projection-depletion.js); keine Textanzeige."
   }
  ]
 }

@@ -2169,6 +2169,16 @@ def _project_estimated_wealth_tax_cashflow(
     )
 
 
+def allocation_goals(db: Session, mandate: Mandate) -> list:
+    """A1216-03: EINE Zielauswahl der Allokation (Engine, Ruecklauf, IST-Horizont):
+    aktiv (strikt), validiert (``GoalInputError`` sperrt), einbezogen, mit Revisionen
+    (CASHFLOW-GOAL-INCLUDE-TOGGLE-001, GOAL-REVISION-DECISION-001)."""
+    rows = db.query(Goal).filter(Goal.mandate_id == mandate.id, Goal.deleted_at.is_(None)).order_by(Goal.rank.asc()).all()
+    goals = _strictly_active_rows(rows, label="Ziel")
+    _validate_active_goal_inputs(goals)
+    return included_goals_with_revisions(db, goals)
+
+
 def _load_allocation_inputs(
     db: Session,
     mandate: Mandate,
@@ -2239,15 +2249,7 @@ def _load_allocation_inputs(
         + derived_wealth_cashflows
         + derived_tax_cashflows
     )
-    goal_rows = db.query(Goal).filter(
-        Goal.mandate_id == mandate.id,
-        Goal.deleted_at.is_(None),
-    ).order_by(Goal.rank.asc()).all()
-    goals = _strictly_active_rows(goal_rows, label="Ziel")
-    _validate_active_goal_inputs(goals)
-    # CASHFLOW-GOAL-INCLUDE-TOGGLE-001 (is_included=0 fliesst in keine Berechnung
-    # ein) + GOAL-REVISION-DECISION-001 (Herabstufungs-Decision am Ziel).
-    goals = included_goals_with_revisions(db, goals)
+    goals = allocation_goals(db, mandate)
     # Sprint A1: erwartete Vermoegenszufluesse (Erbschaft, Bonus, Saeule3b, ...)
     # INFLOW-CERTAINTY-001: unsichere Zufluesse (Erbschaft/Bonus ohne Zusage)
     # senken weder Reserve noch fliessen sie in die Simulation; nur Reasoning.
@@ -5578,15 +5580,7 @@ def build_target_payload_from_allocation(
         + rebuild_derived_tax_cashflows
     )
 
-    goal_rows = db.query(Goal).filter(
-        Goal.mandate_id == mandate.id,
-        Goal.deleted_at.is_(None),
-    ).order_by(Goal.rank.asc()).all()
-    goals = _strictly_active_rows(goal_rows, label="Ziel")
-    _validate_active_goal_inputs(goals)
-    # CASHFLOW-GOAL-INCLUDE-TOGGLE-001 + GOAL-REVISION-DECISION-001: siehe
-    # identischen Kommentar in _load_allocation_inputs.
-    goals = included_goals_with_revisions(db, goals)
+    goals = allocation_goals(db, mandate)  # A1216-03: dieselbe Zielauswahl
     cashflow_totals = totals_for_year(
         cashflows, fx_source=fx_source, target_currency=target_currency,
     )

@@ -27,13 +27,11 @@ der Allokation ab; die Jahreswerte stammen aus derselben Zeitachse.
 
 from __future__ import annotations
 
-from models.wealth import Goal
 from services.cashflow_timeline import _is_one_off_flow
-from services.goal_revision_decision import included_goals_with_revisions
 # Eine Horizontquelle fuer den Kunden-Router: Lebensende (BFS/Vorgabe) ueber
 # services.planning_horizon, hier mitgefuehrt (kein zweiter Importweg).
 from services.planning_horizon import LifeExpectancyUnavailableError, life_expectancy_basis_for
-from services.portfolio_engine import _strictly_active_rows
+from services.portfolio_engine import allocation_goals  # A1216-03: eine Zielauswahl
 from services.portfolio_engine_mc_simulation import _simulation_horizon_derivation
 
 __all__ = ["LifeExpectancyUnavailableError", "allocation_horizon_years", "ist_projection_horizon_years",
@@ -56,16 +54,12 @@ def _year(value) -> int | None:
 def allocation_horizon_years(db, mandate) -> int | None:
     """Prognosehorizont der Allokation fuer ``mandate`` (Jahre ab Stichtagsjahr).
 
-    Dieselben Ziele wie ``_load_allocation_inputs`` (aktiv, einbezogen, mit
-    Revisionen) und dieselbe Herleitung. ``None`` ohne Mandat. Ein Ziel mit
-    ungueltigem Aktiv-Flag sperrt wie in der Engine (ValueError)."""
+    A1216-03: dieselbe Zielauswahl wie die Engine (``allocation_goals``: aktiv,
+    validiert, einbezogen, mit Revisionen) und dieselbe Herleitung. ``None`` ohne
+    Mandat. Ein ungueltiges Ziel sperrt wie in der Engine (ValueError)."""
     if mandate is None:
         return None
-    rows = db.query(Goal).filter(
-        Goal.mandate_id == mandate.id, Goal.deleted_at.is_(None),
-    ).order_by(Goal.rank.asc()).all()
-    goals = included_goals_with_revisions(db, _strictly_active_rows(rows, label="Ziel"))
-    return int(_simulation_horizon_derivation(goals, mandate)["years"])
+    return int(_simulation_horizon_derivation(allocation_goals(db, mandate), mandate)["years"])
 
 
 def ist_projection_horizon_years(

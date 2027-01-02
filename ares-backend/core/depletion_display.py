@@ -35,6 +35,47 @@ DEPLETED_PHRASE = "Vermögen aufgebraucht"
 FUNDING_GAP_PHRASE = "Finanzierungslücke"
 
 
+# A1216-01 (CIO 02.01.2027): IST-Sicht der App (Gesamtvermoegen). Faellt das
+# Finanzvermoegen unter null, fuehrt die App die ungedeckten Ausgaben wie die
+# Engine als Finanzierungsluecke mit (DECUM-DEFICIT-001) und zieht sie vom
+# Wert ab; nie ein negatives Vermoegen, nie ein still gekappter Wert. Bleiben
+# Immobilie oder Vorsorge, ist nur das Finanzvermoegen aufgebraucht. Die App
+# bekommt diese Vorlagen vom Server (cashflow-projection ``depletion_terms``),
+# Platzhalter {year} und {amount}; keine zweite Textquelle im Frontend.
+FINANCIAL_DEPLETED_PHRASE = "Finanzvermögen aufgebraucht"
+
+
+DEPLETED_GAP_TEMPLATE = "aufgebraucht bis Ende {year} · Finanzierungslücke CHF {gap}"
+
+
+def depleted_gap_text(end_year: int, gap_rappen: int) -> str:
+    """Kundentext bei Verzehr: Jahr, in dessen Verlauf das Finanzvermögen aufgebraucht ist, plus kumulierte ungedeckte Lücke bis Horizontende (positiv, ganze Franken, Hausformat format_chf_rappen ohne Vorzeichen)."""
+    gap = int(gap_rappen)
+    if gap < 0:
+        raise ValueError("gap_rappen muss >= 0 sein (Finanzierungslücke als positive Grösse)")
+    # Reines Blatt: ganze Franken kaufmaennisch (ROUND_HALF_UP, exakt als Ganzzahl,
+    # gap >= 0) mit Apostroph wie format_chf_rappen(..., with_unit=False) (Test A1216).
+    francs = (gap + 50) // 100
+    return DEPLETED_GAP_TEMPLATE.format(year=int(end_year), gap=f"{francs:,}".replace(",", "'"))
+
+
+def ist_depletion_terms() -> dict[str, str]:
+    """Textvorlagen der App-IST-Sicht (Kachel, Hinweis, Tooltip)."""
+    return {
+        "depleted_gap": DEPLETED_GAP_TEMPLATE,  # Kachel: depleted_gap_text, {gap} ohne Einheit
+        "depleted": f"{DEPLETED_PHRASE} bis Ende {{year}}",
+        "financial_depleted": f"{FINANCIAL_DEPLETED_PHRASE} bis Ende {{year}}",
+        "gap_from": f"{FUNDING_GAP_PHRASE} ab {{year}}",
+        "gap_year": f"{FUNDING_GAP_PHRASE} {{year}}: {{amount}}",
+        "gap_cumulative": f"{FUNDING_GAP_PHRASE} kumuliert bis Ende {{year}}: {{amount}}",
+        "gap_note": (
+            "Geplante Ausgaben, die das Finanzvermögen nicht mehr deckt, sind als "
+            "Finanzierungslücke ausgewiesen und vom Wert abgezogen; die Grafik zeigt "
+            "kein Vermögen unter null."
+        ),
+    }
+
+
 def depletion_by_end_text(year) -> str:
     """H-325 N3: «aufgebraucht bis Ende JJJJ» (Achsenjahr, Stand Ende Jahr)."""
     return f"aufgebraucht bis Ende {year}"

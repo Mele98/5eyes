@@ -155,7 +155,7 @@ function renderCurrentWealthOnlyProjectionSummary(projection){
     note.style.borderColor='rgba(90,104,120,0.12)';
     note.textContent=unavailableReason?unavailableReason:(horizonLabel?'Bis '+horizonLabel+' zeigt':'Sobald Vermögen oder Cashflows erfasst sind, zeigt')+' diese Seite die Ist-Situation des Gesamtvermögens'+(vd?' ab Stand '+vd.split('-').reverse().join('.')+(part?' (erstes Jahr anteilig: '+fm+' von 12 Monaten)':''):'')+' aus heutigem Mix und künftigen Netto-Cashflows, ohne Optimierung. Die Anlagestrategie wird erst in der Asset Allokation hergeleitet und dort mit dem heutigen Mix verglichen'+(part?'; dort rechnen beide Seiten auch das erste Jahr mit voller Jahresrendite, die Werte weichen darum von dieser Ansicht ab.':'.')+(safeProjection.coverageNote?' '+safeProjection.coverageNote:'');  // C-H378-01
   }
-  // G7 N-894-11: toter Projektions-KPI-Zweig (Uebersichtskachel) entfernt.
+  if(typeof renderIstDepletionSummary==='function')renderIstDepletionSummary(safeProjection);  // A1216-01
 }
 // A-8: SOLL-Hauptpfad traegt die Zielabfluesse; die IST-Vergleichslinie zieht dieselben je
 // Kalenderjahr ab (goal_outflow_series_rappen[t] = start_year+t), sonst SOLL-IST verfaelscht.

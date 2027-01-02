@@ -3675,13 +3675,8 @@ function initCharts(){
               return label+(ds&&ds.aresCurrency!==undefined?formatRappen(Math.round(Number(ctx&&ctx.raw||0)*100000),ds.aresCurrency):formatRappen(Math.round(Number(ctx&&ctx.raw||0)*100000)));
             },
             afterLabel:function(ctx){
-              var ds=ctx&&ctx.dataset;
-              if(ds&&ds.__depletionIndex!=null&&ds.__depletionIndex>=0&&ctx.dataIndex===ds.__depletionIndex){
-                return ds.__depletionAtSockel
-                  ? '⚠ Finanzvermögen aufgebraucht — nur noch Immobilien-Sockel'
-                  : '⚠ Vermögen aufgebraucht';
-              }
-              return undefined;
+              // A1216-01: Luecke jaehrlich/kumuliert, Texte vom Server (ist-projection-depletion.js).
+              return typeof istDepletionTooltipLines==='function'?istDepletionTooltipLines(ctx&&ctx.dataset,ctx&&ctx.dataIndex):undefined;
             }
           }
         }

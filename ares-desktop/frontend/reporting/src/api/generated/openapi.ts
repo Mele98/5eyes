@@ -9813,6 +9813,10 @@ export interface components {
             client_id: string;
             /** Coverage Note */
             coverage_note?: string | null;
+            /** Depletion Terms */
+            depletion_terms?: {
+                [key: string]: string;
+            } | null;
             /**
              * First Year Months
              * @default 12

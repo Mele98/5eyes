@@ -512,7 +512,11 @@ GOLDEN_SORTED_TABLES_SHA256 = "c6bd25e5fcfea993dcdd595aa6b56de9b50d4aef775823d68
 # customer_terms); kein Pfad, kein Feld entfernt (api/openapi.json: 11
 # hinzugefuegte, 0 entfernte Zeilen; export_openapi.py; TS-Typen per
 # gen-api-types). Vorher 6e787103...c8ff2.
-GOLDEN_OPENAPI_SHA256 = "608a4fc5cb4babc7471888ca4aae762089c9882de13358f9e72cf16528741082"
+# A1216-01: CashflowProjectionResponse.depletion_terms (optional, Textvorlagen aus
+# core.depletion_display); kein Pfad, kein Feld entfernt (api/openapi.json: 14
+# hinzugefuegte, 0 entfernte Zeilen; export_openapi.py; TS-Typen per
+# gen-api-types). Vorher 608a4fc5...41082.
+GOLDEN_OPENAPI_SHA256 = "d75dd9b596e12e5727b725bc2d29099b86d2d20533a52cdc2f3ffec437a6048c"
 
 _PROBE = """
 import hashlib, json

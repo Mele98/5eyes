@@ -6272,6 +6272,20 @@
             ],
             "title": "Coverage Note"
           },
+          "depletion_terms": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depletion Terms"
+          },
           "first_year_months": {
             "default": 12,
             "title": "First Year Months",
