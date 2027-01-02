@@ -197,12 +197,55 @@ def test_with_wealth_tax_total_soll_drifts_like_total_ist_only(monkeypatch):
     A1196-01). Die Reserve darf darueber hinaus nichts beitragen: hoechstens
     1 Rappen je Jahr, auf SOLL wie auf IST. Vorher: Hunderttausende Franken."""
     monkeypatch.setitem(CASES, "tax", TAX_CASE)
+    paid, transfers = [], []
+    real_tax, real_take = mc._deduct_path_wealth_tax, mc._deduct_amount_from_bucket_values
+
+    def tax_spy(values, deficit, tax, year_index):
+        out = real_tax(values, deficit, tax, year_index)
+        paid.append(out)
+        return out
+
+    in_fee = [False]
+    real_fee = mc._deduct_annual_fee
+
+    def fee_spy(*args, **kwargs):  # Mandatskosten laufen ueber denselben Abzug
+        in_fee[0] = True
+        try:
+            return real_fee(*args, **kwargs)
+        finally:
+            in_fee[0] = False
+
+    def take_spy(values, amount):
+        before = dict(values)
+        rest = real_take(values, amount)
+        transfers.append((before, int(amount), dict(values), rest, in_fee[0]))
+        return rest
+
+    monkeypatch.setattr(mc, "_deduct_path_wealth_tax", tax_spy)
+    monkeypatch.setattr(mc, "_deduct_amount_from_bucket_values", take_spy)
+    monkeypatch.setattr(mc, "_deduct_annual_fee", fee_spy)
     out = _mc(monkeypatch, "tax")
+    # C-H385-01: Rundungsreste je Bucket und Schritt exakt abgeglichen -- jeder
+    # Steuerschritt eines Gesamtpfads: nach = round(vor * (1 - Anteil)) je Bucket,
+    # Bucket-Abzuege + Rest ins Defizit = uebernommener Betrag (Nettovermoegen
+    # sinkt um genau die Steuer seines Beratungspfads), und die uebernommenen
+    # Betraege sind genau die bezahlten Steuern der Beratungspfade.
+    for before, amount, after, rest, _fee in transfers:
+        gross = sum(before.values())
+        assert amount > 0 and gross > 0
+        factor = 1.0 - min(amount, gross) / gross
+        assert after == {k: int(round(max(0, v) * factor)) for k, v in before.items()}
+        assert (gross - sum(after.values())) + rest == amount
+    # (ein Beratungspfad kann mehrere Gesamtpfade speisen: Haupt- und Scope-Pfad)
+    taxes = {a for _, a, _, _, fee in transfers if not fee}
+    assert taxes and taxes <= {x for x in paid if x > 0}
     net = _foundation_net(_foundation())
     for quantile in ("p10", "p50", "p90"):
         for side in ("current", "target"):
             drift = [a - b - n for a, b, n in zip(out[f"total_{side}_{quantile}_series_rappen"],
                                                   out[f"{side}_{quantile}_series_rappen"], net)]
+            assert drift[0] == 0, (side, quantile)  # t = 0 exakt
+            # Rest: Wachstum der rundungsverschobenen Buckets (fallgebundene Alarmgrenze).
             assert all(abs(d) <= year for year, d in enumerate(drift)), (side, quantile, drift)
 
 

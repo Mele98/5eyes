@@ -115,26 +115,102 @@ def test_reserve_above_gross_total_is_a_typed_refusal(monkeypatch):
         )
 
 
+ENGINE_ENTRIES = {"build_deterministic_projection", "_run_allocation_monte_carlo", "run_allocation_monte_carlo",
+                  "memoized_allocation_monte_carlo"}
+FOUNDATION_KEY = "external_foundation_projection"
+
+
+def _is_none(node) -> bool:
+    return isinstance(node, ast.Constant) and node.value is None
+
+
+def _kwargs_binding_hands_over(func: ast.AST, name: str) -> bool:
+    """``**name``: in derselben Funktion muss ``name`` den Schluessel mit einem
+    Wert ungleich None tragen (dict(...=X), {"...": X} oder name["..."] = X)."""
+    for node in ast.walk(func):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id == name:
+                    value = node.value
+                    if isinstance(value, ast.Call) and getattr(value.func, "id", None) == "dict":
+                        if any(k.arg == FOUNDATION_KEY and not _is_none(k.value) for k in value.keywords):
+                            return True
+                    if isinstance(value, ast.Dict):
+                        if any(isinstance(k, ast.Constant) and k.value == FOUNDATION_KEY and not _is_none(v)
+                               for k, v in zip(value.keys, value.values)):
+                            return True
+                if (isinstance(target, ast.Subscript) and isinstance(target.value, ast.Name)
+                        and target.value.id == name and isinstance(target.slice, ast.Constant)
+                        and target.slice.value == FOUNDATION_KEY and not _is_none(node.value)):
+                    return True
+    return False
+
+
+def _call_hands_over_foundation(call: ast.Call, func: ast.AST) -> bool:
+    """C-H385-01: der Wert zaehlt, nicht das Schluesselwort. Explizites None
+    und ein ``**kwargs`` ohne Bindung des Schluessels in derselben Funktion
+    fallen durch (vorher genuegte der Text irgendwo in der Datei)."""
+    for kw in call.keywords:
+        if kw.arg == FOUNDATION_KEY:
+            return not _is_none(kw.value)
+    for kw in call.keywords:
+        if kw.arg is None and isinstance(kw.value, ast.Name) and _kwargs_binding_hands_over(func, kw.value.id):
+            return True
+    return False
+
+
+_SCOPES = (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef)
+
+
+def _direct_calls(scope) -> list:
+    """Aufrufe, deren innerste umschliessende Funktion (bzw. Modul) ``scope`` ist."""
+    inner = {id(n) for sub in ast.walk(scope) if sub is not scope and isinstance(sub, _SCOPES[1:])
+             for n in ast.walk(sub)}
+    return [n for n in ast.walk(scope) if isinstance(n, ast.Call) and id(n) not in inner]
+
+
+def _engine_calls(source: str):
+    """(Geltungsbereich, Aufruf) fuer jeden Aufruf eines Engine-Einstiegs."""
+    for scope in ast.walk(ast.parse(source)):
+        if isinstance(scope, _SCOPES):
+            for call in _direct_calls(scope):
+                if (getattr(call.func, "id", None) or getattr(call.func, "attr", None)) in ENGINE_ENTRIES:
+                    yield scope, call
+
+
+@pytest.mark.parametrize("source, expected", [
+    ("def g(fp):\n    build_deterministic_projection(external_foundation_projection=fp)\n", [True]),
+    ("def g():\n    build_deterministic_projection(external_foundation_projection=None)\n", [False]),
+    ("def g(fp):\n    kw = dict(a=1, external_foundation_projection=fp)\n    memoized_allocation_monte_carlo(**kw)\n", [True]),
+    ("def g(fp):\n    kw = {\"external_foundation_projection\": fp}\n    _run_allocation_monte_carlo(**kw)\n", [True]),
+    ("def g(fp):\n    kw = {}\n    kw[\"external_foundation_projection\"] = fp\n    _run_allocation_monte_carlo(**kw)\n", [True]),
+    ("def g():\n    kwargs = {}\n    _run_allocation_monte_carlo(**kwargs)\n", [False]),
+    ("def g():\n    kw = dict(external_foundation_projection=None)\n    _run_allocation_monte_carlo(**kw)\n", [False]),
+    # Schluessel nur als Text irgendwo in der Datei (vorher ausreichend):
+    ("NOTE = 'external_foundation_projection'\ndef g(**kwargs):\n    _run_allocation_monte_carlo(**kwargs)\n", [False]),
+    ("def h(fp):\n    kw = dict(external_foundation_projection=fp)\ndef g():\n    kw = {}\n"
+     "    memoized_allocation_monte_carlo(**kw)\n", [False]),
+    ("def g():\n    memoized_allocation_monte_carlo(a=1)\n", [False]),
+])
+def test_foundation_guard_checks_the_value_not_the_keyword(source, expected):
+    """C-H385-01 Negativproben: explizites None, leeres ``**kwargs`` und ein
+    Schluessel nur als Text werden erkannt."""
+    assert [_call_hands_over_foundation(call, scope) for scope, call in _engine_calls(source)] == expected
+
+
 def test_regular_customer_path_always_hands_over_the_foundation_contract():
-    """Kein regulaerer Kundenweg erreicht den Rueckfallpfad: jeder Aufruf der
-    beiden Engines in services/ uebergibt ``external_foundation_projection``,
-    und ``_build_external_foundation_projection`` liefert nie None."""
-    targets = {"build_deterministic_projection", "_run_allocation_monte_carlo", "run_allocation_monte_carlo"}
-    calls = []
+    """Jeder Aufruf der Engines (auch ``memoized_allocation_monte_carlo``) in
+    services/ und routers/ uebergibt ein Fundament ungleich None (Wert, nicht
+    Schluesselwort); ``_build_external_foundation_projection`` liefert nur
+    Dicts. Der Laufzeitbeleg (Generate und Replay) steht im Kanalvergleich."""
+    found = []
     for path in sorted((BACKEND / "services").rglob("*.py")) + sorted((BACKEND / "routers").rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf8"))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call):
-                name = getattr(node.func, "id", None) or getattr(node.func, "attr", None)
-                if name in targets:
-                    calls.append((path.name, node.lineno, node))
-    product = [(f, ln, n) for f, ln, n in calls if f != "portfolio_engine_mc_simulation.py"]
-    assert len(product) >= 2, product
-    for f, ln, node in product:
-        kw = {k.arg for k in node.keywords}
-        assert "external_foundation_projection" in kw or None in kw, (f, ln)
-        if None in kw:  # **kwargs: Herkunft im Produktcode muss den Schluessel tragen
-            assert "external_foundation_projection" in (BACKEND / "services" / f).read_text(encoding="utf8"), (f, ln)
+        if path.name == "portfolio_engine_mc_simulation.py":
+            continue
+        for scope, call in _engine_calls(path.read_text(encoding="utf8")):
+            found.append((path.name, call.lineno, _call_hands_over_foundation(call, scope)))
+    assert len({(f, ln) for f, ln, _ in found}) >= 4, found  # 2 x deterministisch, 2 x MC (Generate, Replay)
+    assert [x for x in found if not x[2]] == []
     source = (BACKEND / "services" / "portfolio_engine.py").read_text(encoding="utf8")
     fn = next(n for n in ast.walk(ast.parse(source))
               if isinstance(n, ast.FunctionDef) and n.name == "_build_external_foundation_projection")
@@ -152,7 +228,89 @@ def _chf(rappen: int) -> str:
     return ("-" if rappen < 0 and francs else "") + f"{francs:,}".replace(",", "'")
 
 
-def test_goals_report_and_strategy_show_the_stored_and_rebuilt_series(session_factory):  # noqa: F811
+SERIES_KEYS_H1 = ("property_series_rappen", "liability_series_rappen", "pledged_asset_series_rappen",
+                  "pension_series_rappen")
+
+
+def _record_engine_inputs(monkeypatch, phase: list) -> list:
+    """C-H385-01: tatsaechlich uebergebene Struktur je Engine-Aufruf aufzeichnen
+    (Produktaufrufer unveraendert, Spion ruft durch)."""
+    import services.portfolio_engine as pe
+
+    seen: list = []
+    for name in ("build_deterministic_projection", "memoized_allocation_monte_carlo"):
+        real = getattr(pe, name)
+
+        def spy(*args, _real=real, _name=name, **kwargs):
+            seen.append((phase[0], _name, FOUNDATION_KEY in kwargs, kwargs.get(FOUNDATION_KEY),
+                         len(kwargs.get("cashflow_projection_series_rappen") or [])))
+            return _real(*args, **kwargs)
+
+        monkeypatch.setattr(pe, name, spy)
+    return seen
+
+
+def _assert_complete_foundation(foundation, horizon: int) -> None:
+    """Vollstaendig: Dict mit allen Reihen, je Ganzzahlen, Laenge H+1 (Bezuege H)."""
+    assert isinstance(foundation, dict), type(foundation)
+    for key in SERIES_KEYS_H1:
+        series = foundation[key]
+        assert len(series) == horizon + 1 and all(type(v) is int for v in series), key
+    payouts = foundation["pension_payout_series_rappen"]
+    assert len(payouts) == horizon and all(type(v) is int for v in payouts)
+    # MX-FOUNDATION-01 traegt Immobilie, Hypothek und Vorsorge: das Fundament ist nicht leer.
+    assert foundation["property_series_rappen"][0] > 0 and foundation["liability_series_rappen"][0] > 0
+    assert any(foundation["pension_series_rappen"])
+
+
+def _record_path_lists(monkeypatch) -> dict:
+    """Pfadlisten je Jahr, aus denen der Rechenkern seine Quantile bildet
+    (Reihenfolge = Pfadindex, in allen Reihen desselben Laufs gleich)."""
+    import services.portfolio_engine_mc_simulation as engine  # zur Laufzeit (Fixture kann Module neu laden)
+
+    seen: dict = {}
+    real = engine._percentile
+
+    def spy(values, quantile):
+        seen.setdefault((len(values), sum(values), tuple(values[:3])), values)
+        return real(values, quantile)
+
+    monkeypatch.setattr(engine, "_percentile", spy)
+    return seen
+
+
+def _interpolated(values: list[int], q: float) -> int:
+    """Quantil wie dokumentiert (linear zwischen geordneten Pfaden, Typ 7,
+    Gewicht als Gleitkommazahl, danach kaufmaennisch gerundet) -- eigene
+    Umsetzung fuer den Abgleich der Rundungsreste."""
+    ordered = sorted(float(v) for v in values)
+    index = q * (len(ordered) - 1)
+    lo, hi = int(index // 1), -int(-index // 1)
+    if lo == hi:
+        return int(round(ordered[lo]))
+    weight = index - lo
+    return int(round(ordered[lo] * (1 - weight) + ordered[hi] * weight))
+
+
+def _path_list(lists: dict, mcs: dict, key: str, t: int) -> list:
+    """Die Pfadliste des Jahres t, deren P10/P50/P90 die gespeicherte Reihe ``key`` ergeben."""
+    index = lists.setdefault("_by_quantiles", {})
+    if not index:
+        for k, v in list(lists.items()):
+            if k != "_by_quantiles":
+                index.setdefault(tuple(_interpolated(v, q) for q in (0.1, 0.5, 0.9)), v)
+    want = tuple(mcs[f"{key}_{q}_series_rappen"][t] for q in ("p10", "p50", "p90"))
+    assert want in index, (key, t)
+    return index[want]
+
+
+def _drift(mcs: dict, q: str) -> list[int]:
+    ist = [a - b for a, b in zip(mcs[f"total_current_{q}_series_rappen"], mcs[f"current_{q}_series_rappen"])]
+    soll = [a - b for a, b in zip(mcs[f"total_target_{q}_series_rappen"], mcs[f"target_{q}_series_rappen"])]
+    return [s_ - i_ for s_, i_ in zip(soll, ist)]
+
+
+def test_goals_report_and_strategy_show_the_stored_and_rebuilt_series(session_factory, monkeypatch):  # noqa: F811
     """C-H376-02 Kanalvergleich am Musterfall MX-FOUNDATION-01 (Reserve 646'861.04,
     mehrere Freigabejahre, Hypothek, Vorsorge): gespeicherte Reihe (generate)
     = neu berechnete Reihe (Rebuild) je Jahr inklusive Freigabejahr; Strategie
@@ -171,6 +329,9 @@ def test_goals_report_and_strategy_show_the_stored_and_rebuilt_series(session_fa
     from tests.test_pk02_08_strategiedokument import _pages
     from tests.test_portfolio_generate_after_saa_recalc import _seed_foundation
 
+    phase = ["generate"]
+    seen = _record_engine_inputs(monkeypatch, phase)
+    lists = _record_path_lists(monkeypatch)
     with session_factory() as s:
         m = _seed_foundation(s)
         adv = s.query(User).filter(User.id == "advisor-1").one()
@@ -179,12 +340,14 @@ def test_goals_report_and_strategy_show_the_stored_and_rebuilt_series(session_fa
         s.commit()
         gen = pe.generate_target_allocation(db=s, mandate=m, user_id=adv.id, preferences=None)
         s.commit()
+        phase[0] = "replay"
         ta = s.query(TargetAllocation).filter(TargetAllocation.id == gen["target_allocation"].id).one()
         rebuilt = pe.build_target_payload_from_allocation(
             s, m, ta, s.query(OptimizerPolicy).filter(OptimizerPolicy.id == ta.policy_id).one(),
             s.query(CapitalMarketAssumption).filter(CapitalMarketAssumption.id == ta.capital_market_assumptions_id).one(),
             s.query(RiskAssessment).filter(RiskAssessment.id == ta.based_on_assessment_id).one(), preferences=None,
         )
+        phase[0] = "pdf"
         report = [" ".join(p.split()) for p in _pages(get_advisory_report_pdf(
             m.id, request=_request(), db=s, current_user=adv).body)]
         strategy = [" ".join(p.split()) for p in _pages(get_anlagestrategie_pdf(
@@ -205,17 +368,40 @@ def test_goals_report_and_strategy_show_the_stored_and_rebuilt_series(session_fa
     assert len([t for t, r in enumerate(releases) if r]) >= 2  # mehrere Freigabejahre (stichtagsabhaengig)
     for t, release in enumerate(releases[: len(balance) - 1]):
         assert balance[t + 1] == balance[t] - release, t
+    # 1b) C-H385-01: tatsaechlich uebergebene Struktur -- Generate und Replay
+    # rufen beide Engines mit vollstaendigem Fundament (nie None, nie leer),
+    # und beide Phasen sehen dasselbe Fundament.
+    by_phase = {}
+    for ph, name, present, foundation, horizon in seen:
+        assert present, (ph, name)
+        _assert_complete_foundation(foundation, horizon)
+        by_phase.setdefault(ph, {})[name] = {k: foundation[k] for k in SERIES_KEYS_H1}
+    assert set(by_phase) >= {"generate", "replay"}
+    for ph in ("generate", "replay"):
+        assert set(by_phase[ph]) == {"build_deterministic_projection", "memoized_allocation_monte_carlo"}, ph
+    assert by_phase["generate"] == by_phase["replay"]
     # 2) regulaerer Weg: Gesamt minus Beratung ist auf SOLL und IST dieselbe
-    # Fundamentreihe. Mit Vermoegenssteuer rundet der Gesamtpfad den Steuerbetrag
-    # anteilig je Bucket (vorbestehend, test_mcres_total_soll_reserve
-    # ::test_with_wealth_tax_total_soll_drifts_like_total_ist_only): hoechstens
-    # 1 Rappen je Jahr auf jeder Seite (dort <= t), also <= 2 * t zwischen SOLL und IST;
-    # CI 31.12. (Linux, Shard 5/8) sah hier p10-Rappen-Drift.
-    for q in ("p10", "p50", "p90"):
-        ist = [a - b for a, b in zip(mcs[f"total_current_{q}_series_rappen"], mcs[f"current_{q}_series_rappen"])]
-        soll = [a - b for a, b in zip(mcs[f"total_target_{q}_series_rappen"], mcs[f"target_{q}_series_rappen"])]
-        drift = [s_ - i_ for s_, i_ in zip(soll, ist)]
-        assert all(abs(d) <= 2 * t for t, d in enumerate(drift)), (q, [(t, d) for t, d in enumerate(drift) if d])
+    # Fundamentreihe -- exakt, ohne Toleranz (C-H385-01). Der Musterfall traegt
+    # keine Vermoegenssteuer (Basis ohne «_after_wealth_tax»); die fruehere
+    # Begruendung der 2·t-Toleranz (Steuerrundung je Bucket) traf hier nicht zu.
+    # a) je Pfad und Jahr: SOLL-Gesamt - SOLL = IST-Gesamt - IST, t = 0 eingeschlossen.
+    assert "wealth_tax" not in sim["projection_basis"] and "wealth_tax_basis" not in mcs
+    years = len(sim["year_labels"])
+    for t in range(years):
+        tt, tg = _path_list(lists, mcs, "total_target", t), _path_list(lists, mcs, "target", t)
+        tc, cu = _path_list(lists, mcs, "total_current", t), _path_list(lists, mcs, "current", t)
+        assert len(tt) == len(tg) == len(tc) == len(cu) == mcs["simulations"]
+        soll = {a - b for a, b in zip(tt, tg)}
+        ist = {a - b for a, b in zip(tc, cu)}
+        assert soll == ist and len(soll) == 1, (t, sorted(soll)[:3], sorted(ist)[:3])
+        # b) Quantile: die gespeicherte Differenz ist genau der Rundungsrest der
+        # Interpolation beider Seiten (kein Pfad weicht ab), Rappen fuer Rappen.
+        net = soll.pop()
+        for q, share in (("p10", 0.1), ("p50", 0.5), ("p90", 0.9)):
+            residue = ((_interpolated(tt, share) - _interpolated(tg, share) - net)
+                       - (_interpolated(tc, share) - _interpolated(cu, share) - net))
+            assert _drift(mcs, q)[t] == residue, (q, t)
+    assert all(_drift(mcs, q)[0] == 0 for q in ("p10", "p50", "p90"))
     # 3) Strategie zeigt die gespeicherten Endwerte je Basis (IST/SOLL Beratung, IST/SOLL Gesamt)
     end_year = sim["year_labels"][-1] - 1
     row = " ".join(f"CHF {_chf(mcs[k][-1])}" for k in (
