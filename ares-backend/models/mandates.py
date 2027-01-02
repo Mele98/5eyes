@@ -1,4 +1,4 @@
-﻿from sqlalchemy import Column, String, Integer, ForeignKey
+﻿from sqlalchemy import Column, String, Integer, ForeignKey, text
 from sqlalchemy.orm import relationship
 from database import Base
 
@@ -68,11 +68,32 @@ class Mandate(Base):
     # Bestandsmandate). Nutzt denselben tax_jurisdiction/tax_overrides_json
     # wie der steuer-bewusste Optimizer-Pfad (Single-Source-of-Truth).
     tax_estimate_in_cashflow_enabled = Column(Integer, default=0)
+    # H-316 (Owner H-315): Gebuehr eines investierbaren Benchmarks (kanonisches
+    # JSON, core.fee_agreement). NULL = Index vor Kosten. Kein Input der
+    # Allokation (wirkt nur auf Backtest und den eigenen Depotcheck-Snapshot V3):
+    # nicht im Siegel des Beratungsentscheids (= models.clients.ADVISORY_HASH_EXEMPT_INFO_KEY,
+    # Gleichheitstest tests/test_h316_side_fees_freshness.py).
+    benchmark_fee_json = Column(String, info={"advisory_hash_exempt": True})
+    # A1205c N2 (ABA): Aenderungszaehler der Rechen-Eingaben dieses Mandats.
+    # Nur der Frische-Hook erhoeht ihn (models/snapshots.py::
+    # _bump_mandate_input_generation), bei jeder Katalogaenderung, die dieses
+    # Mandat trifft -- keine zweite Aenderungserkennung. Die Systempruefung
+    # vergleicht ihn zusaetzlich zum Inhalts-Pruefwert: ein Zwischenstand, der
+    # vor dem Schreiben zurueckgesetzt wurde (150 -> 600 -> 150), bleibt so
+    # sichtbar. Kein Beratungsinhalt (nicht im Siegel, nicht im Pruefwert).
+    # Alembic e3c8a1f6b2d9; SQLite ensure_runtime_columns().
+    # Nur ``server_default`` (kein Python-Default): ein INSERT nennt die Spalte
+    # nie, auch nicht gegen ein Schema vor e3c8a1f6b2d9 (PG-Migrationstests).
+    input_generation = Column(Integer, nullable=False, server_default=text("0"),
+                              info={"advisory_hash_exempt": True})
     created_at = Column(String, nullable=False)
     updated_at = Column(String, nullable=False)
     deleted_at = Column(String)
 
     client = relationship("Client", back_populates="mandates")
+    # W4-4 (H-314): Firma des Mandats (nur lesend), Quelle des Planungsstandards
+    # der Lebensdauer (services.mortality.horizon.planning_quantile_bps_for).
+    tenant = relationship("Tenant", viewonly=True, lazy="select")
     risk_assessments = relationship("RiskAssessment", back_populates="mandate")
     goals = relationship("Goal", back_populates="mandate")
     planning_assumptions = relationship("PlanningAssumption", back_populates="mandate")
