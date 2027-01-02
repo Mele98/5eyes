@@ -30,8 +30,14 @@ _REFERENCE_ID_KEYS = frozenset({"goal_id", "goal_ids"})
 _MCQ2_SUMMARY_KEYS = ("success_paths", "sample_paths", "shortfall_p25_display_step_rappen")
 
 
+# H-399 D2: das exakte p = k/n neben jedem Ganzzahlfeld (dieselben Zaehler) -- wie
+# mcq2 NICHT im ``mc_digest`` (Pin unveraendert = keine Zahl des Kerns bewegt).
+_H399_EXACT_KEYS = ("target_loss_probability_1y", "current_loss_probability_1y", "target_downside_probability",
+                    "target_depletion_probability", "current_depletion_probability")
+
+
 def _without_mcq2_fields(mc: dict) -> dict:
-    out = {k: v for k, v in mc.items() if k != "target_plan_solvency"}
+    out = {k: v for k, v in mc.items() if k != "target_plan_solvency" and k not in _H399_EXACT_KEYS}
     for key in ("goal_summaries", "current_goal_summaries"):
         out[key] = [{k: v for k, v in row.items() if k not in _MCQ2_SUMMARY_KEYS} for row in mc.get(key) or []]
     precision = dict(mc.get("display_precision") or {})

@@ -17777,6 +17777,19 @@
             ],
             "title": "Current Depletion Median Year"
           },
+          "current_depletion_probability": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Depletion Probability"
+          },
           "current_depletion_probability_pct": {
             "anyOf": [
               {
@@ -17796,6 +17809,19 @@
             },
             "title": "Current Goal Summaries",
             "type": "array"
+          },
+          "current_loss_probability_1y": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Loss Probability 1Y"
           },
           "current_p10_series_rappen": {
             "items": {
@@ -17970,6 +17996,19 @@
             ],
             "title": "Target Depletion Median Year"
           },
+          "target_depletion_probability": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Depletion Probability"
+          },
           "target_depletion_probability_pct": {
             "anyOf": [
               {
@@ -17983,9 +18022,35 @@
             ],
             "title": "Target Depletion Probability Pct"
           },
+          "target_downside_probability": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Downside Probability"
+          },
           "target_downside_probability_pct": {
             "title": "Target Downside Probability Pct",
             "type": "integer"
+          },
+          "target_loss_probability_1y": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Loss Probability 1Y"
           },
           "target_loss_probability_1y_pct": {
             "title": "Target Loss Probability 1Y Pct",

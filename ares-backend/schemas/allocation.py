@@ -1799,6 +1799,13 @@ class MonteCarloResponse(BaseModel):
     target_var_95_1y_bps: int
     target_cvar_95_1y_bps: int
     target_loss_probability_1y_pct: int
+    # H-399 D2: exaktes p = k/n je Anzeigequote; angezeigt wird nur
+    # format_probability(p) (App fmtProb), nie das geklemmte *_pct.
+    target_loss_probability_1y: Optional[float] = Field(default=None, ge=0, le=1)
+    current_loss_probability_1y: Optional[float] = Field(default=None, ge=0, le=1)
+    target_downside_probability: Optional[float] = Field(default=None, ge=0, le=1)
+    target_depletion_probability: Optional[float] = Field(default=None, ge=0, le=1)
+    current_depletion_probability: Optional[float] = Field(default=None, ge=0, le=1)
     target_max_drawdown_p50_bps: int
     target_max_drawdown_p95_bps: int
     target_downside_probability_pct: int

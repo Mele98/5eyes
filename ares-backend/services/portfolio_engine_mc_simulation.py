@@ -161,6 +161,12 @@ def _rate_pct(hits: int, n: int) -> int:
     return _rate_pct_of(hits / max(1, n))
 
 
+def _rate_exact(hits: int, n: int) -> float:
+    """H-399 D2: das exakte p = k/n neben dem Ganzzahlfeld -- angezeigt wird nur
+    ``format_probability(p)`` (App ``fmtProb``), nie das geklemmte ``*_pct``."""
+    return hits / max(1, n)
+
+
 def dated_goal_calendar_buckets(goal) -> int:
     """Benoetigte KALENDERJAHR-Buckets dieses Ziels.
 
@@ -3314,7 +3320,8 @@ def _run_allocation_monte_carlo(
     # der auf -200'000 endet.
     target_terminal_values = target_fan_by_year[-1]
     economic_target_start = target_start_total + reserve_balance[0]
-    downside_probability_pct = _rate_pct(sum(1 for value in target_terminal_values if value < economic_target_start), len(target_terminal_values))
+    downside_hits = sum(1 for value in target_terminal_values if value < economic_target_start)
+    downside_probability_pct = _rate_pct(downside_hits, len(target_terminal_values))
 
     # #96 Verzehr/Sequence-of-Returns-Kennzahl (SOLL + IST).
     target_depletion_probability_pct, target_depletion_median_year = _sequence_of_returns_depletion(
@@ -3406,12 +3413,14 @@ def _run_allocation_monte_carlo(
         "target_var_95_1y_bps": max(0, -_percentile(target_year_one_returns, 0.05)),
         "target_cvar_95_1y_bps": max(0, -_conditional_percentile_average(target_year_one_returns, 0.05, upper_tail=False)),
         "target_loss_probability_1y_pct": _rate_pct(sum(1 for value in target_year_one_returns if value < 0), len(target_year_one_returns)),
+        "target_loss_probability_1y": _rate_exact(sum(1 for value in target_year_one_returns if value < 0), len(target_year_one_returns)),  # H-399 D2
         "target_max_drawdown_p50_bps": _percentile(target_max_drawdowns, 0.50),
         # 2026-06-14: IST-Risiko symmetrisch (gleiche MC-Methodik) fuer den
         # zweispaltigen SOLL-vs-IST-Kennzahlenvergleich im Frontend.
         "current_var_95_1y_bps": max(0, -_percentile(current_year_one_returns, 0.05)),
         "current_cvar_95_1y_bps": max(0, -_conditional_percentile_average(current_year_one_returns, 0.05, upper_tail=False)),
         "current_loss_probability_1y_pct": _rate_pct(sum(1 for value in current_year_one_returns if value < 0), len(current_year_one_returns)),
+        "current_loss_probability_1y": _rate_exact(sum(1 for value in current_year_one_returns if value < 0), len(current_year_one_returns)),  # H-399 D2
         "current_max_drawdown_p50_bps": _percentile(current_max_drawdowns, 0.50),
         "target_volatility_1y_bps": _stddev_bps(target_year_one_returns),
         "current_volatility_1y_bps": _stddev_bps(current_year_one_returns),
@@ -3438,15 +3447,18 @@ def _run_allocation_monte_carlo(
             current_drawdown_refinement.annual_bps, 0.50
         ),
         "target_downside_probability_pct": downside_probability_pct,
+        "target_downside_probability": _rate_exact(downside_hits, len(target_terminal_values)),  # H-399 D2
         # #96 Verzehr/Sequence-of-Returns: Anteil Pfade mit aufgezehrtem Vermoegen
         # vor Horizontende + mittleres Erschoepfungsjahr (None = kein Verzehr-Risiko).
         "target_depletion_probability_pct": target_depletion_probability_pct,
+        "target_depletion_probability": _rate_exact(sum(o is not None for o in target_depletion_offsets), len(target_depletion_offsets)),  # H-399 D2
         "target_depletion_median_year": target_depletion_median_year,
         # W4-4: kumuliert je Spalte (Stand Ende Jahr start_year + c - 1), dieselben
         # Pfade -- Verzehr am Planungs- und am Vergleichsjahr (with_longevity_depletion).
         "target_depletion_cumulative_pct_by_column": _depletion_cumulative_pct(target_depletion_offsets, horizon_years + 1),
         "target_depletion_cumulative_paths_by_column": _depletion_cumulative_paths(target_depletion_offsets, horizon_years + 1),  # C-H333-01
         "current_depletion_probability_pct": current_depletion_probability_pct,
+        "current_depletion_probability": _rate_exact(sum(o is not None for o in current_depletion_offsets), len(current_depletion_offsets)),  # H-399 D2
         "current_depletion_median_year": current_depletion_median_year,
         "goal_summaries": goal_summaries,
         "current_goal_summaries": current_goal_summaries,
