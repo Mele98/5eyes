@@ -940,3 +940,9 @@ class CashflowProjectionResponse(BaseModel):
     # zaehlen im ersten Jahr nicht nochmals (gleiche Grenze wie die Engine).
     valuation_date: str | None = None
     first_year_months: int = 12
+    # C-H378-01: Kundentext, wenn eine Ansicht laenger als diese Reihe waere --
+    # die Kurve endet am letzten berechneten Jahr (keine Fortschreibung).
+    coverage_note: str | None = None
+    # A1216-01: Textvorlagen der Verzehr-Darstellung (core.depletion_display,
+    # Platzhalter {year}/{amount}); die App setzt nur Jahr und Betrag ein.
+    depletion_terms: dict[str, str] | None = None

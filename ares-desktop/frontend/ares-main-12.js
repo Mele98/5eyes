@@ -8967,10 +8967,7 @@ function donutCenterValueHtml(total){
   return TOTAL_CCY+'<br>'+formatCompactCHFAmount(t);
 }
 function projectionContributionAt(contributionInput,index){
-  if(Array.isArray(contributionInput)){
-    if(index<contributionInput.length)return Number(contributionInput[index]||0);
-    return contributionInput.length?Number(contributionInput[contributionInput.length-1]||0):0;
-  }
+  if(Array.isArray(contributionInput))return Number(contributionInput[index]||0);
   return Number(contributionInput||0);
 }
 function scaleProjectionContribution(contributionInput,factor){
@@ -8982,6 +8979,7 @@ function scaleProjectionContribution(contributionInput,factor){
 function projectionValueRappen(principalRappen,annualContributionRappen,returnBps,years){
   var future=Number(principalRappen||0);
   var rate=(Number(returnBps||0)/10000);
+  if(Array.isArray(annualContributionRappen))years=Math.min(years,annualContributionRappen.length);  // C-H378-01: nie ueber die Reihe
   for(var i=0;i<years;i++)future=future*(1+rate)+projectionContributionAt(annualContributionRappen,i);
   return Math.round(future);
 }
@@ -9119,6 +9117,7 @@ function updateHorizonEffectiveLabel(){
   el.textContent = endY ? ('= bis ' + endY + ' (' + yrs + ' J.)' + (isAuto ? (na ? ' · Lebensende ' + na : ' · auto') : '')) : '';
   el.title = isAuto ? String(currentCashflowProjection.life_expectancy_note || '') : '';  // H300-03, #1135
 }
+// C-H378-01/A1216-05: requestCashflowProjectionYears -> ist-projection-depletion.js
 async function applyIstHorizonOverride(yearsRaw){
   // Speichern (leer = auto), Projektion neu laden, Charts neu zeichnen.
   var trimmed = (yearsRaw == null ? '' : String(yearsRaw).trim());
@@ -9226,14 +9225,10 @@ function _truncateProjectionChartsTo(years){
     ((ch.data.datasets)||[]).forEach(function(d){ if(d&&Array.isArray(d.data)&&d.data.length>keep){ d.data=d.data.slice(0,keep); changed=true; } });
     if(changed){ try{ ch.update(); }catch(_e){} }
   });
-  // AA-UX-NUMBERS-001: Kennzahlen-Endwerte (Tabelle) synchron mit der Grafik
-  // am neuen Horizont lesen -- sonst endet der Faecher z.B. 2036, die Tabelle
-  // zeigt aber den Wert am Simulationsende.
+  // AA-UX-NUMBERS-001: Tabellen-Endwerte synchron mit der Grafik am neuen Horizont.
   try{ if(typeof strategyState!=='undefined'&&strategyState&&strategyState.allocation)renderAaProjectionEndValues(strategyState.allocation); }catch(_e){}
 }
-// Expliziter Speichern/Anwenden-Knopf: wendet den aktuell gewaehlten Modus + Wert an
-// (mehrfach beliebig wiederholbar). Persistenz + Re-Render passieren in den
-// applyIstHorizon*-Funktionen; hier nur Dispatch + kurzes optisches Feedback.
+// Speichern/Anwenden-Knopf: Dispatch + Feedback (Persistenz in applyIstHorizon*).
 async function saveAaHorizon(){
   // Wert je Modus SYNCHRON berechnen (years = null bedeutet "auto" / kein Override).
   var modeEl=document.getElementById('aa-horizon-mode');
@@ -9300,7 +9295,7 @@ function projectionYearLabels(result,years,preferredLabels){
   if(Array.isArray(preferredLabels)&&preferredLabels.length===years+1)return preferredLabels.map(function(label){return String(label);});
   var sim=simulationPayload(result);
   if(sim&&Array.isArray(sim.year_labels)&&sim.year_labels.length===years+1)return sim.year_labels.map(function(label){return String(label);});
-  var startYear=(new Date()).getFullYear();
+  var cp=typeof activeClientCashflowProjection==='function'?activeClientCashflowProjection():null,startYear=Number(cp&&cp.start_year)||(new Date()).getFullYear();  // C-H378-01: Jahr der Reihe
   return Array.from({length:years+1},function(_,idx){return String(startYear+idx);});
 }
 // Referenz-Paritaet (2026-06-12): Alters-Achse + Ziel-Marker auf der IST-Kurve.
@@ -9498,14 +9493,14 @@ function buildBaselineProjectionFromComponentSeries(startRappen,componentSeries,
   var pensV=pens.map(function(v){return Math.round(Number(v||0)*pScale);});
   var consumable=Math.max(0,total0-sockel-(pensV[0]||0));
   var consumableStart0=consumable;
-  var depletionIndex=-1;  // Jahr der Erschoepfung des Finanzvermoegens
+  var depletionIndex=-1,gap=0,gapCum=[0];  // A1216-01: Luecke wie die Engine (DECUM-DEFICIT-001)
   var seriesRappen=[Math.max(0,Math.round(consumable+sockel+(pensV[0]||0)))];
   for(var idx=0;idx<years;idx++){
     var recurringNet=Number(rows[idx]&&rows[idx].recurringNetRappen||0);
     var capitalNet=Number(rows[idx]&&rows[idx].capitalNetRappen||0);
     var stub=idx===0?Number(sockelOpts&&sockelOpts.firstYearMonths!=null?sockelOpts.firstYearMonths:12)/12:1;  // H300-01
     consumable=Math.round(Math.max(0,consumable)*Math.pow(1+rate,stub));
-    consumable=Math.max(0,Math.round(consumable+recurringNet+capitalNet));
+    consumable=Math.round(consumable+recurringNet+capitalNet)-gap;gap=Math.max(0,-consumable);consumable=Math.max(0,consumable);gapCum.push(gap);
     if(hasMortgageSeries){
       // Immobilie brutto indexiert; Schuld/Pledged nach Tilgungsformel.
       var yearIndex=idx+1;
@@ -9522,18 +9517,19 @@ function buildBaselineProjectionFromComponentSeries(startRappen,componentSeries,
       sockel=Math.max(0,Math.round(sockel*Math.pow(1+sockelRate,stub)));
     }
     // Erschoepfungspunkt-Marker: Finanzvermoegen erstmals 0.
-    if(depletionIndex<0&&consumableStart0>0&&consumable<=0){depletionIndex=idx+1;}
-    seriesRappen.push(Math.max(0,Math.round(consumable+sockel+(pensV[idx+1]||0))));
+    if(depletionIndex<0&&consumableStart0>0&&gap>0){depletionIndex=idx+1;}
+    seriesRappen.push(Math.round(consumable+sockel+(pensV[idx+1]||0))-gap);
   }
   return {
     years:years,
     labels:labels,
     expectedReturnBps:Number(expectedReturnBps||0),
     seriesRappen:seriesRappen,
-    seriesK:seriesRappen.map(function(value){return Math.round(value/100000);}),
+    seriesK:seriesRappen.map(function(value){return Math.round(Math.max(0,value)/100000);}),
     projectedRappen:Number(seriesRappen[seriesRappen.length-1]||0),
     cagrBps:projectionSeriesCagrBps(seriesRappen),
     sockelRappen:sockel,
+    fundingGapCumulativeRappen:gapCum,
     depletionIndex:depletionIndex,
     depletionLabel:depletionIndex>=0&&labels[depletionIndex]!=null?String(labels[depletionIndex]):null,
     depletionAtSockel:depletionIndex>=0&&sockel>0
@@ -9542,7 +9538,7 @@ function buildBaselineProjectionFromComponentSeries(startRappen,componentSeries,
 // Setzt einen Verzehr-Marker (roter Punkt) auf den IST-Pfad an dem Jahr, in dem
 // das verzehrbare Finanzvermoegen erschoepft ist (Kurve schlaegt auf Sockel/0 auf).
 function applyDepletionMarkerToDataset(dataset,projection){
-  if(!dataset||!dataset.data)return;
+  if(!dataset||!dataset.data)return;dataset.__ist=projection;
   var n=dataset.data.length;
   var di=projection&&projection.depletionIndex!=null?Number(projection.depletionIndex):-1;
   if(di<0||di>=n){
@@ -9611,6 +9607,7 @@ function updateAllocationProjectionComparison(config){
     deltaEl.style.background=deltaChf>=0?'rgba(22,101,52,0.05)':'rgba(146,64,14,0.07)';
     deltaEl.style.borderColor=deltaChf>=0?'rgba(22,101,52,0.14)':'rgba(146,64,14,0.14)';
   }
+  if(typeof renderIstDepletionComparison==='function')renderIstDepletionComparison(config&&config.currentProjection);  // A1216-01
 }
 function projectionChartValues(chart){
   if(!(chart&&chart.data&&Array.isArray(chart.data.datasets)))return [];
@@ -9805,7 +9802,8 @@ function updateProjectionChartsFromSimulation(result){
           pointHoverRadius:4,
           fill:false,
           tension:0.28,
-          stepped:false
+          stepped:false,
+          __ist:advisoryBaselineProjection
         };
         if(charts.opt.options&&charts.opt.options.plugins&&charts.opt.options.plugins.legend){
           charts.opt.options.plugins.legend.display=true;
@@ -9825,6 +9823,7 @@ function updateProjectionChartsFromSimulation(result){
     if(charts.aaCurrent.data.datasets[0])charts.aaCurrent.data.datasets[0].label='Heutiger Mix (IST)';
     charts.aaCurrent.data.datasets[0].data=advisoryCurrentSeries;
     charts.aaCurrent.data.datasets[0].aresCurrency=advisoryBaselineProjection.currency;
+    charts.aaCurrent.data.datasets[0].__ist=advisoryBaselineProjection;  // A1216-01
     charts.aaCurrent.data.datasets[0].tension=0.28;
     charts.aaCurrent.data.datasets[0].stepped=false;
     // Vergleich (2026-06-12): SOLL-Zielpfad als gestrichelte Linie ueberlagern,
@@ -11629,6 +11628,7 @@ function applyAllocationEngineResult(result){
   if(typeof markProjectionDepletion==='function')markProjectionDepletion('aa-proj-wealth',advisoryProjectedRappen,result);
   updateAllocationProjectionComparison({
     currentCurrency:advisoryBaselineProjection.currency,
+    currentProjection:advisoryBaselineProjection,
     targetCurrency:appCurrency(),
     currentProjectedRappen:advisoryCurrentProjectedRappen,
     targetProjectedRappen:advisoryProjectedRappen,
@@ -13838,6 +13838,7 @@ function refreshBaselineChartFromClientData(){
     charts.aaCurrent.data.datasets[0].label='Aktueller Beratungsvermögenspfad';
     charts.aaCurrent.data.datasets[0].data=advisoryProjection.seriesK;
     charts.aaCurrent.data.datasets[0].aresCurrency=advisoryProjection.currency;
+    charts.aaCurrent.data.datasets[0].__ist=advisoryProjection;
     charts.aaCurrent.data.datasets[0].tension=0;
     charts.aaCurrent.update();
   }
@@ -13895,6 +13896,7 @@ function refreshBaselineChartFromClientDataForced(){
     charts.aaCurrent.data.datasets=[{
       label:'Aktueller Beratungsvermögenspfad',
       data:advisoryProjection.seriesK,
+      __ist:advisoryProjection,
       borderColor:'rgba(146,64,14,0.75)',
       backgroundColor:'rgba(146,64,14,0.08)',
       borderWidth:2,

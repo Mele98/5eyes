@@ -37,6 +37,7 @@ NEEDED = (
     "summaryRecurringNetCashflowRappen", "summaryCapitalNetCashflowRappen", "summaryTotalNetCashflowRappen",
     "isExternalPensionPosition", "pensionProjectionRateBps", "inferPositionBucketMixBps",
     "currentCashflowProjectionComponentSeries", "cashflowProjectionComponentRow", "cashflowProjectionComponents",
+    "activeCashflowProjectionRowsFor", "activeClientCashflowProjectionRows",  # C-H378-01
     "istFirstYearMonths",  # [INT] #1134 x #1139: H300-01 ruft sie in buildCurrentWealthProjection
 )
 
@@ -202,8 +203,13 @@ def test_bound_pension_is_not_consumed_by_deficits():
         "currentCashflowSummary={client_id:'cl-d',recurring_net_rappen:-500000,capital_net_rappen:0,amount_currency:'CHF'};"
         "BASIS={mandate_id:'m-d',cma:{id:'c'},expected_return_bps:{equities:0,bonds:0,real_estate:0,alternatives:0,"
         "liquidity:0},total_base_rappen:" + str(PENSION + 1_000_000) + ",foundation_in_net_wealth_rappen:0,projection_basis:{}};"
-        "return buildCurrentWealthProjection('total',null,null).seriesRappen;"
+        "var p=buildCurrentWealthProjection('total',null,null);return [p.seriesRappen,p.fundingGapCumulativeRappen];"
     ), prelude=PRELUDE)
-    # Konto 10'000 nach zwei Jahren aufgezehrt; das 3a (35'000) bleibt gebunden stehen.
-    assert out[:4] == [PENSION + 1_000_000, PENSION + 500_000, PENSION, PENSION]
-    assert out[-1] == PENSION
+    series, gap = out
+    # Konto 10'000 nach zwei Jahren aufgezehrt; das 3a (35'000) bleibt gebunden stehen:
+    # Vermoegen ohne Abzug der Luecke = 3a. A1216-01: die ungedeckten 5'000 p.a. sind
+    # als Finanzierungsluecke gefuehrt und abgezogen (vorher still auf den 3a-Bestand gekappt).
+    assert series[:3] == [PENSION + 1_000_000, PENSION + 500_000, PENSION]
+    assert [s + g for s, g in zip(series, gap)][2:] == [PENSION] * 9
+    assert gap == [0, 0, 0] + [500_000 * k for k in range(1, 9)]
+    assert series[-1] == PENSION - 4_000_000

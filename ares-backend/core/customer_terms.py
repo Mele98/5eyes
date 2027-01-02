@@ -3340,3 +3340,10 @@ NAV_GAP_UNITS = {"daily": ("Bewertungstag", "Bewertungstage"), "weekly": ("Woche
                  "monthly": ("Monat", "Monate"), "quarterly": ("Quartal", "Quartale")}
 NAV_MODE_LABELS = {"create": "neue Reihe", "extend": "verlängern", "replace": "ersetzen",
                    "unchanged": "unverändert"}
+
+
+# C-H378-01: die IST-Vermoegensprojektion endet am letzten berechneten Jahr der
+# Cashflow-Reihe; eine laengere Ansicht wird nachgeladen, nie fortgeschrieben.
+def ist_projection_coverage_note(end_year: int) -> str:
+    return (f"Die Cashflow-Projektion ist bis Ende {int(end_year)} berechnet. "
+            "Die Kurve endet dort; spätere Jahre werden nicht fortgeschrieben.")

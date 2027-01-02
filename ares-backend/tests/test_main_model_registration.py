@@ -508,7 +508,15 @@ GOLDEN_SORTED_TABLES_SHA256 = "c6bd25e5fcfea993dcdd595aa6b56de9b50d4aef775823d68
 # api/openapi.json = export_openapi.py ohne Drift, openapi.ts per check:api-types aktuell).
 # Vorher 6b56c63a...ad5c8 (int4c + #1176) bzw. 2046a669...b504 (#1184); nach #1184
 # 1f9c8ff9...1ab1, dazu #1186 (e287b851...c62a).
-GOLDEN_OPENAPI_SHA256 = "6e78710324264618cd1b17cd2fca6fcd635dc9b3393b9115e3863209970c8ff2"
+# C-H378-01: CashflowProjectionResponse.coverage_note (optional, Text aus
+# customer_terms); kein Pfad, kein Feld entfernt (api/openapi.json: 11
+# hinzugefuegte, 0 entfernte Zeilen; export_openapi.py; TS-Typen per
+# gen-api-types). Vorher 6e787103...c8ff2.
+# A1216-01: CashflowProjectionResponse.depletion_terms (optional, Textvorlagen aus
+# core.depletion_display); kein Pfad, kein Feld entfernt (api/openapi.json: 14
+# hinzugefuegte, 0 entfernte Zeilen; export_openapi.py; TS-Typen per
+# gen-api-types). Vorher 608a4fc5...41082.
+GOLDEN_OPENAPI_SHA256 = "d75dd9b596e12e5727b725bc2d29099b86d2d20533a52cdc2f3ffec437a6048c"
 
 _PROBE = """
 import hashlib, json

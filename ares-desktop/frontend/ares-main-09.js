@@ -621,7 +621,7 @@ async function loadClientById(clientId) {
       API.get('/clients/'+clientId),
       API.get('/clients/'+clientId+'/wealth-summary'),
       API.get('/clients/'+clientId+'/cashflow-summary'+cashflowSummaryQuery(currentMandateId)),
-      mandatesP.catch(function(){return [];}).then(function(ms){var am=activeMandateOf(ms);return API.get('/clients/'+clientId+'/cashflow-projection'+(typeof cashflowProjectionQuery==='function'?cashflowProjectionQuery(am&&am.id):''));}),
+      mandatesP.catch(function(){return [];}).then(function(ms){var am=activeMandateOf(ms);return API.get('/clients/'+clientId+'/cashflow-projection'+(typeof cashflowProjectionQuery==='function'?cashflowProjectionQuery(am&&am.id):'')).then(function(p){if(p)p._mid=am&&am.id;return p;});}),
       mandatesP,
       API.get('/clients/'+clientId+'/wealth-positions'),
     ]);
@@ -2264,21 +2264,16 @@ function resultUsesActiveClientProjection(result){
   return activeClientCashflowProjectionRows().length>0;
 }
 
-function currentCashflowProjectionSeriesRappen(years,labels,fallbackRappen){
-  var targetYears=Math.max(0,Number(years||0));
-  var projection=activeClientCashflowProjection();
-  var rows=projection&&Array.isArray(projection.years)?projection.years:[];
-  var byYear={};
-  rows.forEach(function(row){
-    if(!row||row.year==null)return;
-    byYear[String(row.year)]=cashflowProjectionComponents(row).netCashflowRappen;
-  });
-  var fallback=Number(fallbackRappen||0);
-  var startYear=Number(projection&&projection.start_year||0)||(new Date()).getFullYear();
-  return Array.from({length:targetYears},function(_,idx){
-    var label=labels&&labels[idx]!=null?String(labels[idx]):String(startYear+idx);
-    return Object.prototype.hasOwnProperty.call(byYear,label)?Number(byYear[label]||0):fallback;
-  });
+// C-H378-01: nur berechnete Jahre der Reihe (ab Jahr 1 lueckenlos); ein fehlendes Jahr wird nie mit dem Gegenwartssaldo gefuellt.
+function activeCashflowProjectionRowsFor(years,labels){
+  var p=activeClientCashflowProjection(),by={},out=[],start=Number(p&&p.start_year||0)||(new Date()).getFullYear();
+  activeClientCashflowProjectionRows().forEach(function(r){if(r&&r.year!=null)by[String(r.year)]=r;});
+  for(var i=0;i<Math.max(0,Number(years||0));i++){var r=by[labels&&labels[i]!=null?String(labels[i]):String(start+i)];if(!r)break;out.push(r);}
+  return out;
+}
+
+function currentCashflowProjectionSeriesRappen(years,labels){
+  return activeCashflowProjectionRowsFor(years,labels).map(function(r){return cashflowProjectionComponents(r).netCashflowRappen;});
 }
 
 function cashflowProjectionComponentRow(row,fallbackRecurringRappen,fallbackCapitalRappen){
@@ -2301,45 +2296,25 @@ function cashflowProjectionComponentRow(row,fallbackRecurringRappen,fallbackCapi
   };
 }
 
-function currentCashflowProjectionComponentSeries(years,labels,fallbackRecurringRappen,fallbackCapitalRappen){
-  var targetYears=Math.max(0,Number(years||0));
-  var projection=activeClientCashflowProjection();
-  var rows=projection&&Array.isArray(projection.years)?projection.years:[];
-  var byYear={};
-  rows.forEach(function(row){
-    if(!row||row.year==null)return;
-    byYear[String(row.year)]=cashflowProjectionComponentRow(row,fallbackRecurringRappen,fallbackCapitalRappen);
-  });
-  var startYear=Number(projection&&projection.start_year||0)||(new Date()).getFullYear();
-  return Array.from({length:targetYears},function(_,idx){
-    var label=labels&&labels[idx]!=null?String(labels[idx]):String(startYear+idx);
-    return Object.prototype.hasOwnProperty.call(byYear,label)
-      ? byYear[label]
-      : cashflowProjectionComponentRow(null,fallbackRecurringRappen,fallbackCapitalRappen);
-  });
+function currentCashflowProjectionComponentSeries(years,labels){
+  return activeCashflowProjectionRowsFor(years,labels).map(function(r){return cashflowProjectionComponentRow(r);});
+}
+
+// Sonst die Engine-Reihe des Ergebnisses, ebenfalls ohne Auffuellen.
+function activeProjectionCovers(result,years,labels){
+  return resultUsesActiveClientProjection(result)&&activeCashflowProjectionRowsFor(years,labels).length>=years;
 }
 
 function resultCashflowProjectionSeriesRappen(result,years,labels){
   var targetYears=Math.max(0,Number(years||0));
-  var fallback=currentAnnualNetCashflowRappen(result);
-  if(resultUsesActiveClientProjection(result)){
-    return currentCashflowProjectionSeriesRappen(targetYears,labels,fallback);
-  }
-  var rawSeries=result&&Array.isArray(result.cashflow_projection_series_rappen)
-    ? result.cashflow_projection_series_rappen.map(function(value){return Number(value||0);})
-    : [];
-  if(rawSeries.length>targetYears)rawSeries=rawSeries.slice(0,targetYears);
-  while(rawSeries.length<targetYears)rawSeries.push(fallback);
-  return rawSeries;
+  if(activeProjectionCovers(result,targetYears,labels))return currentCashflowProjectionSeriesRappen(targetYears,labels);
+  var raw=result&&Array.isArray(result.cashflow_projection_series_rappen)?result.cashflow_projection_series_rappen:[];
+  return raw.slice(0,targetYears).map(function(value){return Number(value||0);});
 }
 
 function resultCashflowProjectionComponentSeries(result,years,labels){
   var targetYears=Math.max(0,Number(years||0));
-  var fallbackRecurring=currentRecurringNetCashflowRappen(result);
-  var fallbackCapital=currentCapitalNetCashflowRappen(result);
-  if(resultUsesActiveClientProjection(result)){
-    return currentCashflowProjectionComponentSeries(targetYears,labels,fallbackRecurring,fallbackCapital);
-  }
+  if(activeProjectionCovers(result,targetYears,labels))return currentCashflowProjectionComponentSeries(targetYears,labels);
   return resultCashflowProjectionSeriesRappen(result,targetYears,labels).map(function(value){
     return cashflowProjectionComponentRow(null,Number(value||0),0);
   });
@@ -2361,11 +2336,14 @@ function istFirstYearMonths(labels,scope){
   var m=Number(p&&p.first_year_months);
   return scope!=='advisory'&&p&&labels&&String(labels[0])===String(p.start_year)&&m>=0&&m<12?m:12;
 }
+// C-H378-01: Vorschau laenger als die Reihe -> nachladen; bis dahin endet die Kurve mit Hinweis.
 function buildCurrentWealthProjection(scope,preferredYears,preferredLabels){
-  var years=projectionHorizonYears(null,preferredYears);
-  var labels=projectionYearLabels(null,years,preferredLabels);
+  var requested=projectionHorizonYears(null,preferredYears);
+  var labels=projectionYearLabels(null,requested,preferredLabels);
+  var componentSeries=currentCashflowProjectionComponentSeries(requested,labels),years=componentSeries.length;
+  if(years<requested&&typeof requestCashflowProjectionYears==='function')requestCashflowProjectionYears(requested);
+  labels=labels.slice(0,years+1);
   var inputs=wealthProjectionInputs(scope,years);
-  var componentSeries=currentCashflowProjectionComponentSeries(years,labels,inputs.recurringNetCashflowRappen,inputs.capitalNetCashflowRappen);
   var projection=buildBaselineProjectionFromComponentSeries(inputs.startRappen,componentSeries,inputs.expectedReturnBps,labels,{
     sockelRappen:inputs.sockelRappen,
     sockelGrossRappen:inputs.sockelGrossRappen,
@@ -2387,7 +2365,8 @@ function buildCurrentWealthProjection(scope,preferredYears,preferredLabels){
   projection.startRappen=Number(inputs.startRappen||0);
   projection.currency=inputs.currency;  // G7 N4
   projection.cmaReference=inputs.cmaReference||null;
-  if(!inputs.cmaReady||inputs.fxOpen){
+  if(years<requested)projection.coverageNote=String((activeClientCashflowProjection()||{}).coverage_note||'');
+  if(!inputs.cmaReady||inputs.fxOpen||!years){
     // H9 N2 / K2: fail-closed ohne CMA oder bei gemischten Waehrungen.
     projection.unavailable=true;
     projection.seriesK=[];projection.seriesRappen=[];
@@ -3696,13 +3675,8 @@ function initCharts(){
               return label+(ds&&ds.aresCurrency!==undefined?formatRappen(Math.round(Number(ctx&&ctx.raw||0)*100000),ds.aresCurrency):formatRappen(Math.round(Number(ctx&&ctx.raw||0)*100000)));
             },
             afterLabel:function(ctx){
-              var ds=ctx&&ctx.dataset;
-              if(ds&&ds.__depletionIndex!=null&&ds.__depletionIndex>=0&&ctx.dataIndex===ds.__depletionIndex){
-                return ds.__depletionAtSockel
-                  ? '⚠ Finanzvermögen aufgebraucht — nur noch Immobilien-Sockel'
-                  : '⚠ Vermögen aufgebraucht';
-              }
-              return undefined;
+              // A1216-01: Luecke jaehrlich/kumuliert, Texte vom Server (ist-projection-depletion.js).
+              return typeof istDepletionTooltipLines==='function'?istDepletionTooltipLines(ctx&&ctx.dataset,ctx&&ctx.dataIndex):undefined;
             }
           }
         }
