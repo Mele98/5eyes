@@ -198,6 +198,10 @@ def test_fx_lock_card_names_the_reason_not_a_calculation_request():
         assert "berechnen" not in html and "nächsten Berechnung" not in html and "Strategiebasis" not in html, html
         assert "<button" not in html, html
     assert "Bitte «Anlagestrategie berechnen» ausführen" in res["c"]  # Gegenprobe ohne Sperre
+    # G5 (fx, b892ff48): invalidateStrategyOutputs rendert die Pending-Karte VOR dem
+    # Setzen der Sperre -- der Sperrzweig muss sie danach neu rendern.
+    loader = (FRONTEND / "ares-main-12.js").read_text(encoding="utf-8")
+    assert re.search(r"if\(strategyState\.blockNotice\)\{[^}]*syncAllocationPendingViews\(\);", loader)
 
 
 # -------------------------------------------------------------------- D11

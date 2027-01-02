@@ -12009,7 +12009,7 @@ async function refreshStrategyData(force,includeRecommendation,retriedAfterBandR
         invalidateStrategyOutputs();
         strategyState.dirty=true;
         strategyState.blockNotice=/^CCX_FX_BASIS/.test(e.reasonCode||'')?e.detail:null;  // mcq4 (O1)
-        if(strategyState.blockNotice){if(dirtyBanner)dirtyBanner.style.display='none';updateStrategyStatus(e.detail,true);buildDLegend();return false;}
+        if(strategyState.blockNotice){if(dirtyBanner)dirtyBanner.style.display='none';updateStrategyStatus(e.detail,true);syncAllocationPendingViews();buildDLegend();return false;}
         if(dirtyBanner)dirtyBanner.style.display=strategyState.staleNotice?'':'none'; // E2E3-14: 404 = nie berechnet, nichts "veraltet"
         updateStrategyStatus('Noch keine gespeicherte Strategie vorhanden. Bitte «Anlagestrategie berechnen» ausführen.',false);
         return false;
