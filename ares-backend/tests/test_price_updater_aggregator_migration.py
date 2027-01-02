@@ -34,17 +34,18 @@ def _via(return_value=None, side_effect=None):
 
 
 def test_aggregator_symbol_points_maps_resolved_to_tuples():
+    bars = {"UBSG.SW": object(), "AAPL": object()}  # A1209c-01: Balken werden durchgereicht
     fake_resolved = {
         "UBSG.SW": {"price_date": "2026-05-08", "price_rappen": 2875, "source": "yfinance",
-                    "symbol": "UBSG.SW", "symbol_source": "provider_response"},
+                    "symbol": "UBSG.SW", "symbol_source": "provider_response", "bar": bars["UBSG.SW"]},
         "AAPL": {"price_date": "2026-05-08", "price_rappen": 25010, "source": "stooq",
-                 "symbol": "AAPL", "symbol_source": "request_echo"},
+                 "symbol": "AAPL", "symbol_source": "request_echo", "bar": bars["AAPL"]},
     }
     with _via((fake_resolved, {})):
         points, errors = price_updater._fetch_symbol_points(["UBSG.SW", "AAPL"], provider="aggregator")
     assert points == {
-        "UBSG.SW": ("2026-05-08", 2875, "yfinance", "UBSG.SW", "provider_response"),
-        "AAPL": ("2026-05-08", 25010, "stooq", "AAPL", "request_echo"),
+        "UBSG.SW": ("2026-05-08", 2875, "yfinance", bars["UBSG.SW"]),
+        "AAPL": ("2026-05-08", 25010, "stooq", bars["AAPL"]),
     }
     assert errors == {}
 

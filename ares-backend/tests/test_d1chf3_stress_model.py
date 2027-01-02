@@ -36,6 +36,7 @@ from tests.test_h328_d1_8_chf_proxys import (  # noqa: F401
     SBI_BPS, W_40_30, _FakeYahoo, _backfill_chf, _fx_rows, _run, _usd_top_rows, sf,
 )
 from models.snapshots import AssetClassAnnualReturn
+from tests.market_data_fake_support import issued
 
 BACKEND = Path(__file__).resolve().parents[1]
 MODEL = BACKEND / "config" / "stress_model_bonds_chf.json"
@@ -402,8 +403,8 @@ class _BloombergIndex:
                 continue
             level *= 1.0123
             if start <= day <= end:
-                bars.append(Bar(symbol=symbol, date=day, open=level, high=level, low=level, close=level,
-                                currency="CHF", adjusted_close=level, source="bloomberg"))
+                bars.append(issued(Bar(symbol=symbol, date=day, open=level, high=level, low=level, close=level,
+                                currency="CHF", adjusted_close=level, source="bloomberg")))
         return bars
 
 

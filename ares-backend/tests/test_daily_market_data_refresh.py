@@ -62,7 +62,7 @@ class FakeAggregator:
         if symbol in self.fail_symbols:
             raise RuntimeError(f"{symbol} failed")
         currency = "CHF" if symbol.endswith("CHF=X") else "USD"
-        return Bar(
+        return issued(Bar(
             symbol=symbol,
             date=on_date,
             open=Decimal("100.00"),
@@ -72,7 +72,7 @@ class FakeAggregator:
             adjusted_close=Decimal("100.00"),
             currency=currency,
             source="fake",
-        )
+        ))
 
 
 def _now() -> str:
@@ -321,6 +321,7 @@ def test_positions_without_current_amount_are_not_refreshed(monkeypatch, db_sess
 
 from datetime import date, timedelta  # noqa: E402
 from services.market_data_daily_refresh import _most_recent_business_day  # noqa: E402
+from tests.market_data_fake_support import issued
 
 
 def test_md06_most_recent_business_day_rolls_back_weekend():

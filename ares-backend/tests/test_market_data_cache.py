@@ -48,6 +48,7 @@ from services.market_data.cache import (
     _is_expired,
     _product_to_dict,
 )
+from tests.market_data_fake_support import issued
 
 
 # ============================================================================
@@ -99,13 +100,13 @@ class _CountingProvider(MarketDataProvider):
 
 
 def _bar(d=date(2026, 5, 8), source="counter") -> Bar:
-    return Bar(
+    return issued(Bar(
         symbol="UBSG.SW", date=d,
         open=Decimal("28.50"), high=Decimal("28.90"),
         low=Decimal("28.30"), close=Decimal("28.75"),
         currency="CHF", volume=1_500_000,
         adjusted_close=Decimal("28.75"), source=source,
-    )
+    ))
 
 
 def _info() -> ProductInfo:
@@ -128,12 +129,12 @@ def test_bar_roundtrip_preserves_all_fields():
 
 
 def test_bar_roundtrip_handles_none_volume_and_adj():
-    original = Bar(
+    original = issued(Bar(
         symbol="X", date=date(2026, 5, 8),
         open=Decimal("1.1"), high=Decimal("1.2"),
         low=Decimal("1.0"), close=Decimal("1.15"),
         currency="USD",
-    )
+    ))
     restored = _dict_to_bar(_bar_to_dict(original))
     assert restored.volume is None
     assert restored.adjusted_close is None

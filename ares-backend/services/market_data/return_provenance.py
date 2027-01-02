@@ -542,17 +542,21 @@ def series_source_symbol(source: Optional[str]) -> Optional[str]:
     return source_symbol(text)
 
 
-def row_series_symbol(source: Optional[str], symbol: Optional[str]) -> Optional[str]:
+def row_series_symbol(source: Optional[str], symbol: Optional[str], *, legacy: bool) -> Optional[str]:
     """H-394 A1209c-04: Symbol einer Kurszeile fuer Backtest und Benchmark.
 
     Eine Zeile mit Symbol traegt ihr gespeichertes Symbol (geprueft wird es je
-    Zeile gegen die Quelle, ``backtest_data._symbol_mismatch``). Eine Altzeile
-    ohne Symbol (NULL, vor H-328) gilt nur, wenn ihr Stammsatz -- die
-    Systemquelle der Reihe (``backfill:<Symbol>``, ``daily:<Symbol>``) -- das
-    Symbol eindeutig vorgibt; genau das traegt der einmalige Nachtrag
-    (Alembic ``c7e2a9f4d1b6``) in die Zeile ein. Sonst ``None`` = «Herkunft
-    unbelegt»: die Reihe wird mit Grund gesperrt, nie still verwendet."""
-    return symbol if symbol is not None else series_source_symbol(source)
+    Zeile gegen die Quelle, ``backtest_data._symbol_mismatch``). Eine ALTZEILE
+    (``legacy``: ohne Anbieter oder Basis, vor H-328) ohne Symbol gilt nur,
+    wenn ihr Stammsatz -- die Systemquelle der Reihe (``backfill:<Symbol>``,
+    ``daily:<Symbol>``) -- das Symbol eindeutig vorgibt; genau das traegt der
+    einmalige Nachtrag (Alembic ``c7e2a9f4d1b6``) in die Zeile ein. Sonst
+    ``None`` = «Herkunft unbelegt»: die Reihe wird mit Grund gesperrt, nie
+    still verwendet. Eine belegte Zeile (mit Anbieter und Basis) ohne Symbol
+    bleibt ein Befund (H-343) -- ihr Schreiber haette das Symbol setzen muessen."""
+    if symbol is not None or not legacy:
+        return symbol
+    return series_source_symbol(source)
 
 
 def source_symbol_conflict(source: Optional[str], symbol: Optional[str]) -> bool:

@@ -36,6 +36,7 @@ from services.market_data.providers.bloomberg_provider import (
     BLOOMBERG_SESSION_UNAVAILABLE,
     BloombergProvider,
 )
+from tests.market_data_fake_support import issued
 
 
 # --------------------------------------------------------------------------- #
@@ -91,10 +92,10 @@ class _FreeProvider(MarketDataProvider):
 
     def get_eod(self, symbol, on_date):
         self.calls += 1
-        return Bar(
+        return issued(Bar(
             symbol=symbol, date=on_date, open=Decimal("1"), high=Decimal("1"),
             low=Decimal("1"), close=Decimal("1"), currency="CHF", source="yfinance",
-        )
+        ))
 
     def get_history(self, symbol, start, end):
         self.calls += 1
@@ -291,11 +292,11 @@ def test_fallback_reason_survives_cache_roundtrip():
     """Ein sichtbar markierter Fallback darf im Cache nicht zum stillen werden."""
     from services.market_data.cache import _bar_to_dict, _dict_to_bar, _dict_to_product, _product_to_dict
 
-    bar = Bar(
+    bar = issued(Bar(
         symbol="SMI Index", date=Date(2026, 10, 30), open=Decimal("1"), high=Decimal("1"),
         low=Decimal("1"), close=Decimal("1"), currency="CHF", source="yfinance",
         fallback_reason="bloomberg: BLOOMBERG_SESSION_UNAVAILABLE",
-    )
+    ))
     assert _dict_to_bar(_bar_to_dict(bar)).fallback_reason == bar.fallback_reason
     info = ProductInfo(isin="CH1", ticker="X", name="X", source="yfinance", fallback_reason="r")
     assert _dict_to_product(_product_to_dict(info)).fallback_reason == "r"

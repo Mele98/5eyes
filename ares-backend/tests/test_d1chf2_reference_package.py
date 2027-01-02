@@ -30,6 +30,7 @@ from tests.test_h328_d1_8_chf_proxys import (  # noqa: F401
     SBI_BPS, SRECHA, W_40_30, _FakeSNB, _FakeYahoo, _backfill_chf, _fx_rows, _run, _usd_top_rows, sf,
 )
 from models.snapshots import AssetClassAnnualReturn
+from tests.market_data_fake_support import issued
 
 BACKEND = Path(__file__).resolve().parents[1]
 PACKAGE = BACKEND / "config" / "reference_returns_sbi_aaa_bbb_tr.json"
@@ -226,8 +227,8 @@ class _Bloomberg:
         from services.market_data.base import Bar
         from tests.test_h328_d1_8_chf_proxys import _fixings
         self.calls.append(symbol)
-        return [Bar(symbol=symbol, date=d, open=v, high=v, low=v, close=v, currency="CHF", adjusted_close=v,
-                    source="bloomberg") for d, v in _fixings() if start <= d <= end]
+        return [issued(Bar(symbol=symbol, date=d, open=v, high=v, low=v, close=v, currency="CHF", adjusted_close=v,
+                    source="bloomberg")) for d, v in _fixings() if start <= d <= end]
 
 
 def test_bloomberg_firm_writes_chf_liquidity_from_snb(sf):

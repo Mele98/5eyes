@@ -28,6 +28,7 @@ from fractions import Fraction
 import pytest
 
 from tests.test_depot_snapshot_ist_stress import session_factory  # noqa: F401
+from tests.market_data_fake_support import issued
 
 DATES = ["2011-06-30", "2011-08-10", "2011-09-06", "2015-01-14", "2015-01-16"]
 EQ = [1000, 850, 935, 1000, 900]
@@ -208,9 +209,9 @@ def _bar(symbol, day, close, *, currency="USD", adjusted=None, volume=None, sour
     from services.market_data.base import Bar
 
     c = Decimal(str(close))
-    return Bar(symbol=symbol, date=datetime.date.fromisoformat(day), open=c, high=c, low=c, close=c,
+    return issued(Bar(symbol=symbol, date=datetime.date.fromisoformat(day), open=c, high=c, low=c, close=c,
                adjusted_close=None if adjusted is None else Decimal(str(adjusted)), currency=currency,
-               volume=volume, source=source)
+               volume=volume, source=source))
 
 
 @pytest.mark.parametrize("ccy", ["USD", "CHF"])
@@ -275,8 +276,8 @@ def test_same_close_is_no_holiday_the_calendar_decides():
     assert [fresh[d][3] for d in sorted(fresh)] == ["observed", "observed", "carried", "carried"]
 
 
-_FX_EV = {"symbol": "CHF=X", "symbol_source": "request_echo",
-          "provider": "test", "fetched_at": NOW}  # H-388 A1209b-01: Symbol und Herkunft des Abrufs
+_FX_EV = {"bar": _bar("CHF=X", "2024-01-12", 0.85),  # A1209c-01: Balken der Provider-Schicht
+          "provider": "test", "fetched_at": NOW}  # H-388 A1209b-01: Herkunft des Abrufs
 
 
 def test_fx_weekend_is_carried_and_status_is_written(session_factory):

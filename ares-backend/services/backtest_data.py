@@ -887,11 +887,12 @@ class DailySegment(tuple):
 
 def _row_segment(row: Any) -> DailySegment:
     raw = getattr(row, "raw_close_rappen", None)
+    provider, basis = getattr(row, "provider", None), getattr(row, "return_basis", None)
     return DailySegment((
-        getattr(row, "provider", None), getattr(row, "return_basis", None),
-        getattr(row, "adjustment_as_of", None),
+        provider, basis, getattr(row, "adjustment_as_of", None),
         # H-394 A1209c-04: Altzeile ohne Symbol nur mit eindeutigem Stammsatz (Quelle).
-        row_series_symbol(getattr(row, "source", None), getattr(row, "symbol", None)),
+        row_series_symbol(getattr(row, "source", None), getattr(row, "symbol", None),
+                          legacy=provider is None or basis is None),
         int(raw) if raw is not None else None,
     ))
 

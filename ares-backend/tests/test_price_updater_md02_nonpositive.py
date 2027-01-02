@@ -67,12 +67,13 @@ def _product(pid: str) -> Product:
 # ── 1. _collect_symbol_points ────────────────────────────────────────────────
 
 def test_collect_keeps_positive_price():
+    bar = object()  # A1209c-01: der Balken der Provider-Schicht wird unveraendert weitergereicht
     points, errors = _collect_symbol_points(
         {"VT": {"price_date": "2026-06-20", "price_rappen": 9900, "source": "twelvedata", "symbol": "VT",
-                "symbol_source": "provider_response"}},
+                "symbol_source": "provider_response", "bar": bar}},
         default_source="twelvedata",
     )
-    assert points == {"VT": ("2026-06-20", 9900, "twelvedata", "VT", "provider_response")}
+    assert points == {"VT": ("2026-06-20", 9900, "twelvedata", bar)}
     assert errors == {}
 
 

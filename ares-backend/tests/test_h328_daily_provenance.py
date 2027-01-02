@@ -27,6 +27,7 @@ ueber die Produktfunktion.
 from __future__ import annotations
 from tests.alembic_head import ALEMBIC_HEAD
 
+import dataclasses
 import datetime as dt
 from decimal import Decimal
 from fractions import Fraction
@@ -35,6 +36,7 @@ from math import sin
 import pytest
 
 from tests.test_h292_bt01_backtest_fx import DE, _mandate, _now, _run, sf  # noqa: F401
+from tests.market_data_fake_support import issued
 
 BONDS = {"equities": 0, "bonds": 10000, "real_estate": 0, "alternatives": 0, "liquidity": 0}
 EQUITY = {"equities": 10000, "bonds": 0, "real_estate": 0, "alternatives": 0, "liquidity": 0}
@@ -83,8 +85,8 @@ def _bar(symbol, d, close, adj, provider):
 
     c = Decimal(close.numerator) / Decimal(close.denominator)
     a = None if adj is None else Decimal(adj.numerator) / Decimal(adj.denominator)
-    return Bar(symbol=symbol, date=d, open=c, high=c, low=c, close=c, currency="USD",
-               adjusted_close=a, source=provider)
+    return issued(Bar(symbol=symbol, date=d, open=c, high=c, low=c, close=c, currency="USD",
+               adjusted_close=a, source=provider))
 
 
 class Agg:
@@ -386,8 +388,8 @@ def test_daily_refresh_rows_are_price_return_with_provenance(sf, monkeypatch):
     from models.snapshots import AssetClassPriceHistory
 
     def _eod(symbol, on_date):
-        return SimpleNamespace(date=dt.date(2026, 12, 23), close=Decimal("100.00"), symbol=symbol,  # H-379
-                               adjusted_close=Decimal("97.00"), currency="USD", source="yfinance")
+        return issued(SimpleNamespace(date=dt.date(2026, 12, 23), close=Decimal("100.00"), symbol=symbol,  # H-379
+                                      adjusted_close=Decimal("97.00"), currency="USD", source="yfinance"))
 
     with sf() as s:
         errors: list = []
@@ -539,8 +541,9 @@ def test_one_fetch_must_come_from_one_provider_with_one_basis(sf, cause):
             if symbol != "AGG":
                 return bars
             k = len(bars) // 2
-            tail = [b.__class__(**{**b.__dict__, **({"source": "stooq"} if cause == "provider_mixed"
-                                                     else {"adjusted_close": None})}) for b in bars[k:]]
+            # A1209c-01: Kopie bleibt ein Balken der Provider-Schicht (Stempel neu gesetzt)
+            tail = [issued(dataclasses.replace(b, **({"source": "stooq"} if cause == "provider_mixed"
+                                                     else {"adjusted_close": None}))) for b in bars[k:]]
             return bars[:k] + tail
 
     report = _backfill(sf, Mixed(), 2022, 2023)

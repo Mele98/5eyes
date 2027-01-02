@@ -1342,9 +1342,9 @@ def _stooq_chain(monkeypatch, throttle):
 
     class Stooq:
         def get_eod(self, symbol, day):
-            return Bar(date=date(2026, 3, 27), open=Decimal("10"), high=Decimal("10"), low=Decimal("10"),
+            return issued(Bar(date=date(2026, 3, 27), open=Decimal("10"), high=Decimal("10"), low=Decimal("10"),
                        close=Decimal("10"), adjusted_close=None, volume=None, currency="USD", source="stooq",
-                       symbol=symbol, symbol_source="request_echo")
+                       symbol=symbol, symbol_source="request_echo"))
 
     monkeypatch.setattr(factory, "build_provider_aggregator", lambda name: Stooq())
     return price_updater_module, sleep_calls
@@ -5777,3 +5777,4 @@ def test_fzk_risk_assessment_override_rejects_scores_above_cap(session_factory, 
 
 
 from tests.property_gate_support import property_advanced_mechanics_enabled  # noqa: E402,F401  (K1)
+from tests.market_data_fake_support import issued

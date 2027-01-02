@@ -142,17 +142,22 @@ def test_write_rejects_a_row_whose_symbol_contradicts_its_source(sf):
     from services.market_data.aggregator import SymbolIdentityRefused
     from services.market_data.asset_class_price_backfill import _upsert_price
 
+    from decimal import Decimal
+
+    from tests.market_data_fake_support import issued
+
+    def bar(symbol):  # A1209c-01: Balken der Provider-Schicht statt freier Strings
+        return issued(SimpleNamespace(symbol=symbol, symbol_source="provider_response", close=Decimal("1.00")))
+
     with sf() as s:
         for source, symbol in [("backfill:GLD", FUT), ("backfill:GLD", None), ("daily:AGG", "URTH")]:
             with pytest.raises(SymbolIdentityRefused):  # A1209b-01: eine typisierte Sperre
                 _upsert_price(s, asset_class="Alternative", price_date="2023-01-02", close_rappen=100,
                               currency="USD", source=source, overwrite=True, provider="yfinance",
-                              symbol=symbol, symbol_source="provider_response", return_basis="PR",
-                              raw_close_rappen=100)
+                              bar=bar(symbol), return_basis="PR", raw_close_rappen=100)
         ok, action = _upsert_price(s, asset_class="Alternative", price_date="2023-01-02", close_rappen=100,
                                    currency="USD", source="backfill:GLD", overwrite=True, provider="yfinance",
-                                   symbol=GLD, symbol_source="provider_response", return_basis="PR",
-                                   raw_close_rappen=100)
+                                   bar=bar(GLD), return_basis="PR", raw_close_rappen=100)
         assert ok and action == "created"
 
 

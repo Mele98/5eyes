@@ -22,6 +22,7 @@ import pytest
 
 from tests.test_depot_snapshot_ist_stress import session_factory  # noqa: F401
 from tests.test_w41b_event_observation import DATES, EQ, RATES, _bundle, _got, _oracle, _seed
+from tests.market_data_fake_support import issued
 
 NOW = datetime.datetime(2026, 12, 29, tzinfo=datetime.UTC).isoformat()
 
@@ -30,8 +31,8 @@ def _bar(symbol, day, close, *, currency="USD", volume=None, source="yfinance"):
     from services.market_data.base import Bar
 
     c = Decimal(str(close))
-    return Bar(symbol=symbol, date=datetime.date.fromisoformat(day), open=c, high=c, low=c, close=c,
-               adjusted_close=c, currency=currency, volume=volume, source=source)
+    return issued(Bar(symbol=symbol, date=datetime.date.fromisoformat(day), open=c, high=c, low=c, close=c,
+               adjusted_close=c, currency=currency, volume=volume, source=source))
 
 
 @pytest.fixture(autouse=True)

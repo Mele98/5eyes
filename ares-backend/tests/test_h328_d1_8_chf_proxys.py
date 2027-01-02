@@ -43,6 +43,7 @@ configure_mappers()
 from core.reason_codes import ReasonCode  # noqa: E402
 from models.mandates import Mandate  # noqa: E402
 from models.snapshots import AssetClassAnnualReturn  # noqa: E402
+from tests.market_data_fake_support import issued
 
 FIX = Path(__file__).resolve().parent / "fixtures" / "market_data"
 ROOT = Path(__file__).resolve().parents[2]
@@ -328,8 +329,8 @@ class _FakeYahoo:
             day = Date.fromisoformat(d)
             if start <= day <= end:
                 c, a = Decimal(str(close)), Decimal(str(adj))
-                out.append(Bar(symbol=symbol, date=day, open=c, high=c, low=c, close=c, currency="CHF",
-                               adjusted_close=a, source="yfinance"))
+                out.append(issued(Bar(symbol=symbol, date=day, open=c, high=c, low=c, close=c, currency="CHF",
+                               adjusted_close=a, source="yfinance")))
         return out
 
 

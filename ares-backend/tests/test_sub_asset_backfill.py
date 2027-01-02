@@ -45,6 +45,7 @@ from services.market_data.symbol_catalog import (
     SubAssetClass,
     get_sub_asset,
 )
+from tests.market_data_fake_support import issued
 
 
 # ============================================================
@@ -77,7 +78,7 @@ class FakeProvider(MarketDataProvider):
 def _bar(symbol: str, year: int, close: float, source: str = "fake", day: int = 30) -> Bar:
     """Year-End-Bar Helper (30.12.; D1-12: in den genutzten Jahren 2002-2005
     der letzte SIX-Handelstag, der 31.12. ist an der SIX geschlossen)."""
-    return Bar(
+    return issued(Bar(
         symbol=symbol,
         date=Date(year, 12, day),
         open=Decimal(str(close)),
@@ -86,7 +87,7 @@ def _bar(symbol: str, year: int, close: float, source: str = "fake", day: int = 
         close=Decimal(str(close)),
         currency="USD",
         source=source,
-    )
+    ))
 
 
 @pytest.fixture

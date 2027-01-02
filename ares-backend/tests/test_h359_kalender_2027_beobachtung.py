@@ -16,6 +16,7 @@ from types import SimpleNamespace
 import pytest
 
 from services.market_data import asset_class_price_backfill as backfill
+from tests.market_data_fake_support import issued
 
 if not hasattr(backfill, "bar_observation"):  # pragma: no cover - vor Integration mit #1190
     pytest.skip("Beobachtungsstatus (#1190) nicht auf diesem Stand", allow_module_level=True)
@@ -49,8 +50,8 @@ def test_import_path_writes_observed_for_new_year_2027():
 
     def bar(symbol, day, close, ccy):
         c = Decimal(close)
-        return Bar(symbol=symbol, date=datetime.date.fromisoformat(day), open=c, high=c, low=c, close=c,
-                   adjusted_close=c, currency=ccy, volume=10, source="yfinance")
+        return issued(Bar(symbol=symbol, date=datetime.date.fromisoformat(day), open=c, high=c, low=c, close=c,
+                   adjusted_close=c, currency=ccy, volume=10, source="yfinance"))
 
     fresh, *_r = backfill._fresh_series("Aktien", [bar("URTH", "2026-12-31", "100", "USD"),
                                                    bar("URTH", "2027-01-01", "100", "USD"),

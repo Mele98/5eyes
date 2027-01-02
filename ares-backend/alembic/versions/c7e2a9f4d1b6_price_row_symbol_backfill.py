@@ -1,14 +1,15 @@
 """Einmaliger Nachtrag des Symbols von Altzeilen der Tagesreihen (H-394 A1209c-04).
 
 Backtest und Benchmark pruefen das Symbol jeder Kurszeile
-(``backtest_data._symbol_mismatch``). Eine Altzeile ohne Symbol (NULL, vor
-H-328) gilt nur, wenn ihr Stammsatz -- die Systemquelle der Reihe
+(``backtest_data._symbol_mismatch``). Eine Altzeile (ohne Anbieter oder Basis,
+vor H-328) ohne Symbol gilt nur, wenn ihr Stammsatz -- die Systemquelle der Reihe
 (``backfill:<Symbol>``, ``backfill:<Anbieter>:<Symbol>``, ``daily:<Symbol>``)
 -- das Symbol eindeutig vorgibt (``return_provenance.row_series_symbol``).
 Diese Revision traegt genau dieses Symbol in ``asset_class_price_history.symbol``
 ein; jede andere NULL-Zeile bleibt NULL und gilt als «Herkunft unbelegt»
-(der Leser sperrt die Reihe mit Grund). Vorhandene Symbole werden nie
-ueberschrieben. Idempotent.
+(der Leser sperrt die Reihe mit Grund). Belegte Zeilen (Anbieter und Basis
+gesetzt) ohne Symbol bleiben unberuehrt -- sie sind ein Befund (H-343), kein
+Altbestand. Vorhandene Symbole werden nie ueberschrieben. Idempotent.
 
 ``price_history`` (Produktkurse) liest weder der Backtest noch der Benchmark;
 ihr Stammsatz (Nachschlagesymbol je Anbieter) kann sich seit dem Abruf
@@ -67,13 +68,15 @@ def upgrade() -> None:
         return  # Datennachtrag braucht den Online-Lauf (Quellen lesen)
     conn = op.get_bind()
     sources = [row[0] for row in conn.execute(sa.text(
-        "SELECT DISTINCT source FROM asset_class_price_history WHERE symbol IS NULL AND source IS NOT NULL"))]
+        "SELECT DISTINCT source FROM asset_class_price_history WHERE symbol IS NULL AND source IS NOT NULL "
+        "AND (provider IS NULL OR return_basis IS NULL)"))]
     for source in sorted(sources):
         symbol = source_row_symbol(source)
         if symbol is None:
             continue
         conn.execute(sa.text(
-            "UPDATE asset_class_price_history SET symbol = :symbol WHERE symbol IS NULL AND source = :source"),
+            "UPDATE asset_class_price_history SET symbol = :symbol WHERE symbol IS NULL AND source = :source "
+            "AND (provider IS NULL OR return_basis IS NULL)"),
             {"symbol": symbol, "source": source})
 
 

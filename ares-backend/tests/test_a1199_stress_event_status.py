@@ -28,6 +28,7 @@ import pytest
 
 from tests.test_depot_snapshot_ist_stress import session_factory  # noqa: F401
 from tests.test_h292_bt01_backtest_fx import sf  # noqa: F401
+from tests.market_data_fake_support import issued
 
 NOW = datetime.datetime(2027, 1, 2, tzinfo=datetime.UTC).isoformat()
 COVID = "covid_2020"
@@ -206,8 +207,8 @@ class _Aggregator:
             day = datetime.date.fromisoformat(d)
             if start <= day <= end:
                 c = Decimal(x) / 10000
-                out.append(Bar(symbol=symbol, date=day, open=c, high=c, low=c, close=c, adjusted_close=c,
-                               currency="CHF", volume=None, source="yfinance"))
+                out.append(issued(Bar(symbol=symbol, date=day, open=c, high=c, low=c, close=c, adjusted_close=c,
+                               currency="CHF", volume=None, source="yfinance")))
         return out
 
 

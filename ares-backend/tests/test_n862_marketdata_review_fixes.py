@@ -50,6 +50,7 @@ from services.market_data.providers.bloomberg_provider import (
     BloombergProvider,
 )
 from services.openfigi_client import map_openfigi_exchange_code
+from tests.market_data_fake_support import issued
 
 
 class _Free(MarketDataProvider):
@@ -60,11 +61,11 @@ class _Free(MarketDataProvider):
 
     def get_eod(self, symbol, on_date):
         self.calls += 1
-        return Bar(symbol, on_date, Decimal(1), Decimal(1), Decimal(1), Decimal(1), "CHF", source="yfinance")
+        return issued(Bar(symbol, on_date, Decimal(1), Decimal(1), Decimal(1), Decimal(1), "CHF", source="yfinance"))
 
     def get_history(self, symbol, start, end):
         self.calls += 1
-        return [Bar(symbol, start, Decimal(1), Decimal(1), Decimal(1), Decimal(1), "CHF", source="yfinance")]
+        return [issued(Bar(symbol, start, Decimal(1), Decimal(1), Decimal(1), Decimal(1), "CHF", source="yfinance"))]
 
     def lookup_isin(self, isin):
         self.calls += 1

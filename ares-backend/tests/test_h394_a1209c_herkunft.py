@@ -423,12 +423,21 @@ def test_the_backtest_reader_uses_the_one_symbol_rule_with_aliases(monkeypatch):
     ("seed", False),
 ])
 def test_a_legacy_row_without_symbol_counts_only_with_a_unique_master_record(source, ok):
+    """Nur Altzeilen (ohne Anbieter/Basis); eine belegte Zeile ohne Symbol
+    bleibt ein Befund (``test_a_provenanced_row_without_symbol_stays_a_finding``)."""
     from services.backtest_data import daily_series_provenance
 
     rows = [_row("2026-12-29", source, None, provider=None, basis=None),
             _row("2026-12-30", source, None, provider=None, basis=None)]
     out = daily_series_provenance("equities", _segments(rows), source=source)
     assert ("finding" not in out) is ok, out
+
+
+def test_a_provenanced_row_without_symbol_stays_a_finding():
+    from services.backtest_data import daily_series_provenance
+
+    rows = [_row("2026-12-29", "backfill:URTH", "URTH"), _row("2026-12-30", "backfill:URTH", None)]
+    assert "finding" in daily_series_provenance("equities", _segments(rows), source="backfill:URTH")
 
 
 def test_the_backfill_migration_uses_the_reader_rule_and_fills_only_null_rows(tmp_path):
@@ -451,14 +460,17 @@ def test_the_backfill_migration_uses_the_reader_rule_and_fills_only_null_rows(tm
     assert mig.down_revision == "a9d4c7e2f5b8"
     engine = sa.create_engine(f"sqlite:///{tmp_path / 'mig.db'}")
     with engine.begin() as conn:
-        conn.execute(sa.text("CREATE TABLE asset_class_price_history (id TEXT, source TEXT, symbol TEXT)"))
-        conn.execute(sa.text("INSERT INTO asset_class_price_history VALUES ('a', 'backfill:URTH', NULL), "
-                             "('b', 'daily:GLD', NULL), ('c', 'manual:X', NULL), ('d', 'backfill:URTH', 'ZZZ')"))
+        conn.execute(sa.text("CREATE TABLE asset_class_price_history (id TEXT, source TEXT, symbol TEXT, "
+                             "provider TEXT, return_basis TEXT)"))
+        conn.execute(sa.text("INSERT INTO asset_class_price_history VALUES ('a', 'backfill:URTH', NULL, NULL, NULL), "
+                             "('b', 'daily:GLD', NULL, 'yfinance', NULL), ('c', 'manual:X', NULL, NULL, NULL), "
+                             "('d', 'backfill:URTH', 'ZZZ', NULL, NULL), ('e', 'backfill:URTH', NULL, 'yfinance', 'TR')"))
         with Operations.context(MigrationContext.configure(conn)):
             mig.upgrade()
             mig.upgrade()  # idempotent
         rows = dict(conn.execute(sa.text("SELECT id, symbol FROM asset_class_price_history")).all())
-    assert rows == {"a": "URTH", "b": "GLD", "c": None, "d": "ZZZ"}  # vorhandenes Symbol nie ueberschrieben
+    # vorhandenes Symbol nie ueberschrieben; belegte Zeile ohne Symbol bleibt ein Befund (H-343)
+    assert rows == {"a": "URTH", "b": "GLD", "c": None, "d": "ZZZ", "e": None}
 
 
 # ---------------------------------------------------------------------------

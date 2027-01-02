@@ -120,8 +120,11 @@ def test_price_updater_reads_the_recorded_response_through_the_provider(yahoo_re
     points, errors = price_updater._fetch_symbol_points(["UBSG.SW", "NESN.SW"], provider="yfinance")
     assert errors == {}
     assert points["UBSG.SW"][:3] == ("2026-12-18", 3723, "yfinance")
-    assert points["UBSG.SW"][3:] == ("UBSG.SW", "provider_response")
-    assert points["NESN.SW"][1] > 0 and points["NESN.SW"][3] == "NESN.SW"
+    from services.market_data.base import provider_issued
+
+    bar = points["UBSG.SW"][3]  # A1209c-01: Balken der Provider-Schicht
+    assert provider_issued(bar) and (bar.symbol, bar.symbol_source) == ("UBSG.SW", "provider_response")
+    assert points["NESN.SW"][1] > 0 and points["NESN.SW"][3].symbol == "NESN.SW"
 
 
 # ============================================================================

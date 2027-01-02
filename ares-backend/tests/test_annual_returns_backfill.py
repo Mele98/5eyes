@@ -40,6 +40,7 @@ from services.market_data.annual_returns_backfill import (
 )
 from services.market_data.base import Bar
 from services.market_data.exceptions import MarketDataError, SymbolNotFound
+from tests.market_data_fake_support import issued
 
 
 # ============================================================================
@@ -48,7 +49,7 @@ from services.market_data.exceptions import MarketDataError, SymbolNotFound
 
 
 def _bar(symbol: str, year: int, month: int, day: int, close: float, adj: float | None = None) -> Bar:
-    return Bar(
+    return issued(Bar(
         symbol=symbol,
         date=Date(year, month, day),
         open=Decimal(str(close)),
@@ -59,7 +60,7 @@ def _bar(symbol: str, year: int, month: int, day: int, close: float, adj: float 
         volume=None,
         adjusted_close=Decimal(str(adj)) if adj is not None else None,
         source="mock",
-    )
+    ))
 
 
 class MockAggregator:
