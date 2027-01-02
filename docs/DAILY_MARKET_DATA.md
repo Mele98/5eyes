@@ -47,7 +47,15 @@ market_data_daily_refresh_enabled: bool = True
 market_data_daily_refresh_hour: int = 6
 market_data_daily_refresh_minute: int = 20  # Versatz zu price_scheduler_hour/minute (06:00), siehe Mega-Audit 2026-08-04
 market_data_daily_refresh_max_symbols: int = 500
+market_data_event_followup_enabled: bool = True  # Nachlauf Beobachtungsstatus E1/E2 (Tests: aus)
 ```
+
+Nachlauf Beobachtungsstatus (w41b3): einmal nach dem Start und taeglich 30 Min.
+nach dem Update, solange Altzeilen ohne Status an den Stichtagen der
+Franken-Ereignisse offen sind. Er traegt nur den Status nach, wo der Abruf den
+gespeicherten Wert bestaetigt; Werte werden nie geaendert, Abweichungen stehen
+im Log und im Preisstatus (`event_observation_followup`). Nach 3 erfolglosen
+Laeufen nur noch woechentlich.
 
 Override via Environment-Variablen:
 

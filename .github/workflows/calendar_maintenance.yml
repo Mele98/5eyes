@@ -1,0 +1,59 @@
+name: Handelskalender-Jahrespflege
+
+# A1208b-04: woechentlicher Wartungslauf ab 1.9. (Pflege-Vorlauf 1.10., ein
+# Monat Reserve) bis Ende Januar (ueberfaellige Abgleiche nach dem
+# Jahreswechsel). Prueft calendar_maintenance_status(calendar_today()) und
+# eroeffnet bei Faelligkeit ein Issue (ohne Personendaten), ausser es ist
+# schon eines mit genau diesem Titel offen (Entscheid im Skript, getestet,
+# A1208c-03). Kein Test der PR-CI liest die Systemzeit (A1208c-01).
+# Release-Schritt (A1208c-02): schedule wirkt nur auf dem Default-Branch
+# (main) -- spaetestens 1.9.2027 dort ausliefern; workflow_dispatch fuer den
+# Handstart nach der Auslieferung.
+
+on:
+  schedule:
+    # Montag 05:17 UTC, September bis Januar
+    - cron: '17 5 * 9-12,1 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Faelligkeit pruefen
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        name: Checkout
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+
+      - name: Offene Issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh issue list --state open --limit 1000 --json title > "$RUNNER_TEMP/open-issues.json"
+
+      - name: Kalenderstatus
+        id: status
+        run: >-
+          python scripts/calendar_maintenance_check.py --body-file "$RUNNER_TEMP/issue.md"
+          --open-issues-json "$RUNNER_TEMP/open-issues.json"
+
+      - name: Issue eroeffnen
+        if: steps.status.outputs.create == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: ${{ steps.status.outputs.title }}
+        run: gh issue create --title "$TITLE" --body-file "$RUNNER_TEMP/issue.md"

@@ -1,0 +1,228 @@
+{
+  "schema": "ares.wallclock_runner_classes.v1",
+  "purpose": "Gepaarter Foundation-Laufzeit-Sentinel (H-351 #1176). Ersetzt die klassenblinde Grenze 15000 ms. Beide Bedingungen (relativ und absolut) muessen halten.",
+  "review_rule": "Jede Aenderung dieser Datei ist ein Review-Gegenstand (CODEOWNERS). Eine Grenze darf nur steigen, wenn gleichzeitig der Ratchet in ares-backend/tests/test_paired_wallclock_sentinel.py angepasst wird.",
+  "relative": {
+    "max_median_ratio": 1.15,
+    "pairs": 5,
+    "min_pairs": 5,
+    "warmup_per_tree": 1,
+    "per_measurement_timeout_s": 600,
+    "rationale": "Codex-Vorgabe H-351: Median der gepaarten Quotienten Kopf/Basis <= 1.15; Basis = Merge-Base mit dem Zielbranch im selben Job; Paare abwechselnd (gerade: Basis zuerst, ungerade: Kopf zuerst); je Baum ein verworfener Aufwaermlauf."
+  },
+  "base_policy": {
+    "approved_target": "tester/2026-12-27a",
+    "approved_anchor_sha": "e741309f53e6d456c67dfd22001d64404b4dc7a1",
+    "rule": "C-H357-08: Basis = tatsaechliche Merge-Base von HEAD mit origin/<approved_target>, je Lauf im Beleg protokolliert (base_sha, base_resolution, target_sha, base_check). Rot, wenn das Ziel nicht approved_target ist (kein stiller Wechsel per Umgebung oder Argument), wenn die Basis nicht im Zielstand enthalten ist oder wenn approved_anchor_sha (freigegebener Ausgangsstand der Integration) kein Vorfahre der Basis ist. Bei Hashabweichung Basis/Kopf keine zweite Basis, kein Rerun.",
+    "anchor_rationale": "e741309f = tester/2026-12-26a (Runde 3e, CI 30/30), Ausgangsstand des Integrationszweigs tester/2026-12-27a.",
+    "return_rule": "Integrationsbasis nur voruebergehend, solange develop vom Integrationsstand abweicht. Nach der Angleichung approved_target und ARES_SENTINEL_TARGET (test.yml) im selben Review zurueck auf develop, approved_anchor_sha auf den angeglichenen develop-Stand."
+  },
+  "absolute_calibration": {
+    "statistic_checked": "Median der Kopf-Messungen eines Jobs",
+    "rule": "abs_limit_ms = ceil100(max_observed_ms x 1.1); Klasse nur mit >= 10 Beobachtungen; sonst unbekannt = rot",
+    "observations_file": "scripts/wallclock/calibration_observations.csv",
+    "source": "JUnit-Property elapsed_ms des frueheren Sentinels test_foundation_wallclock_budget_sentinel (Artefakt test-wallclock, runner-class.txt) aller Laeufe von .github/workflows/test.yml mit vorhandenem Artefakt",
+    "window_utc": [
+      "2026-12-20T21:30:42Z",
+      "2026-12-29T19:10:24Z"
+    ],
+    "n_runs": 351,
+    "margin_rationale": "Der Job-Median liegt bei gleichem Code unter dem Einzellauf-Maximum; 10 % decken den noch nicht beobachteten Rand ueber ~8 Tage. Die Grenze ist unabhaengig von der Basismessung des Jobs (keine Selbstkalibrierung).",
+    "note_on_15000": "Die fruehere Grenze 15000 ms war klassenblind: auf AMD EPYC 7763 64-Core Processor (p50 13414, max 15272 ms) und Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz (p50 12612, max 15037 ms) lag sie in der normalen Streuung bei unveraendertem Code; auf schnellen Klassen war sie fast wirkungslos. Je Klasse kalibriert ist die absolute Grenze fuer 4 von 7 Klassen strenger als 15000 ms; Regressionen auf allen Klassen faengt zusaetzlich die relative Bedingung.",
+    "distribution_rule": "Je Klasse aus observations_file: Quantile q in (0.10, 0.25, 0.75, 0.90) = sortiert[int(q x (n-1))], p50 = int(statistics.median); Trend = int(statistics.median) der zeitlich ersten bzw. zweiten Haelfte (sortiert nach created_at_utc, run_id; erste Haelfte = n // 2 Werte); over_15000 = Zahl der Beobachtungen > 15000 ms. Reine Dokumentation (C-H357-08): kein Lauf schreibt diese Datei, keine automatische Nachkalibrierung; eine neue Grenze nur mit neuen versionierten Beobachtungen, Review und Ratchet-Aenderung.",
+    "trend_note": "Alle 7 Klassen zeigen im Fenster 20.-29.12.2026 einen steigenden Median (zweite gegen erste Haelfte +7 % bis +30 %), weil die Foundation im Fenster gewachsen ist. Ein Maximum ist ausreisserempfindlich und die Grenze veraltet mit dem Wachstum: Regressionen faengt in erster Linie die relative Bedingung (gleicher Job, gleiche Maschine). Die absolute Grenze ist ein klassenspezifischer CI-Schutz, keine Zusage zur Kundenlatenz."
+  },
+  "classes": {
+    "Linux/x86_64/AMD EPYC 7763 64-Core Processor/4cpu": {
+      "cpu_model": "AMD EPYC 7763 64-Core Processor",
+      "nproc": 4,
+      "abs_limit_ms": 16800,
+      "n_observations": 90,
+      "observed_min_ms": 11002,
+      "observed_p50_ms": 13414,
+      "observed_p90_ms": 14794,
+      "observed_max_ms": 15272,
+      "rationale": "ceil100(max 15272 ms x 1.1) aus 90 Erstlaeufen",
+      "distribution": {
+        "p10_ms": 11113,
+        "p25_ms": 11385,
+        "p50_ms": 13414,
+        "p75_ms": 14480,
+        "p90_ms": 14794,
+        "over_15000": 6
+      },
+      "trend": {
+        "first_utc": "2026-12-20T21:30:42Z",
+        "last_utc": "2026-12-29T18:04:04Z",
+        "median_first_half_ms": 11385,
+        "median_second_half_ms": 14484
+      },
+      "budget_approval": {
+        "decision": "explizite Budgetfreigabe ueber der frueheren klassenblinden Grenze 15000 ms",
+        "loosening_ms": 1800,
+        "decided": "2026-12-31",
+        "decided_by": "Koordinator (CTO-Rolle, Owner-Delegation autonom); Owner-Bestaetigung in der Sammelliste",
+        "record": "H-284-auditplan.md, Abschnitt \u00ab31.12. \u2013 h357c: Budgetfreigabe Laufzeitklassen (C-H357-08)\u00bb",
+        "reason": "Bei unveraendertem Code lag diese Klasse in der normalen Streuung ueber 15000 ms (6 von 90 Beobachtungen, max 15272 ms); eine Grenze von 15000 ms waere hier ein Zufallsrot. Die relative Bedingung (Median Kopf/Basis <= 1.15 im selben Job) bleibt unveraendert und faengt Regressionen. Kein Kundenlatenz-Budget."
+      }
+    },
+    "Linux/x86_64/AMD EPYC 9V45 96-Core Processor/4cpu": {
+      "cpu_model": "AMD EPYC 9V45 96-Core Processor",
+      "nproc": 4,
+      "abs_limit_ms": 9800,
+      "n_observations": 73,
+      "observed_min_ms": 4545,
+      "observed_p50_ms": 5565,
+      "observed_p90_ms": 6794,
+      "observed_max_ms": 8893,
+      "rationale": "ceil100(max 8893 ms x 1.1) aus 73 Erstlaeufen",
+      "distribution": {
+        "p10_ms": 4675,
+        "p25_ms": 4987,
+        "p50_ms": 5565,
+        "p75_ms": 6164,
+        "p90_ms": 6794,
+        "over_15000": 0
+      },
+      "trend": {
+        "first_utc": "2026-12-20T21:37:00Z",
+        "last_utc": "2026-12-29T17:44:54Z",
+        "median_first_half_ms": 4987,
+        "median_second_half_ms": 6164
+      }
+    },
+    "Linux/x86_64/AMD EPYC 9V74 80-Core Processor/4cpu": {
+      "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+      "nproc": 4,
+      "abs_limit_ms": 15000,
+      "n_observations": 73,
+      "observed_min_ms": 6946,
+      "observed_p50_ms": 8197,
+      "observed_p90_ms": 10289,
+      "observed_max_ms": 13567,
+      "rationale": "ceil100(max 13567 ms x 1.1) aus 73 Erstlaeufen",
+      "distribution": {
+        "p10_ms": 7030,
+        "p25_ms": 7174,
+        "p50_ms": 8197,
+        "p75_ms": 9378,
+        "p90_ms": 10289,
+        "over_15000": 0
+      },
+      "trend": {
+        "first_utc": "2026-12-20T22:47:36Z",
+        "last_utc": "2026-12-29T15:33:12Z",
+        "median_first_half_ms": 7169,
+        "median_second_half_ms": 9346
+      }
+    },
+    "Linux/x86_64/INTEL(R) XEON(R) PLATINUM 8573C/4cpu": {
+      "cpu_model": "INTEL(R) XEON(R) PLATINUM 8573C",
+      "nproc": 4,
+      "abs_limit_ms": 12800,
+      "n_observations": 36,
+      "observed_min_ms": 8136,
+      "observed_p50_ms": 9806,
+      "observed_p90_ms": 11238,
+      "observed_max_ms": 11631,
+      "rationale": "ceil100(max 11631 ms x 1.1) aus 36 Erstlaeufen",
+      "distribution": {
+        "p10_ms": 8353,
+        "p25_ms": 8567,
+        "p50_ms": 9806,
+        "p75_ms": 10793,
+        "p90_ms": 11238,
+        "over_15000": 0
+      },
+      "trend": {
+        "first_utc": "2026-12-21T00:37:02Z",
+        "last_utc": "2026-12-29T05:15:29Z",
+        "median_first_half_ms": 8599,
+        "median_second_half_ms": 10962
+      }
+    },
+    "Linux/x86_64/Intel(R) Xeon(R) 6973P-C/4cpu": {
+      "cpu_model": "Intel(R) Xeon(R) 6973P-C",
+      "nproc": 4,
+      "abs_limit_ms": 10000,
+      "n_observations": 12,
+      "observed_min_ms": 6368,
+      "observed_p50_ms": 8479,
+      "observed_p90_ms": 8722,
+      "observed_max_ms": 9049,
+      "rationale": "ceil100(max 9049 ms x 1.1) aus 12 Erstlaeufen",
+      "distribution": {
+        "p10_ms": 7526,
+        "p25_ms": 7929,
+        "p50_ms": 8479,
+        "p75_ms": 8657,
+        "p90_ms": 8722,
+        "over_15000": 0
+      },
+      "trend": {
+        "first_utc": "2026-12-21T07:20:51Z",
+        "last_utc": "2026-12-29T18:36:49Z",
+        "median_first_half_ms": 8148,
+        "median_second_half_ms": 8689
+      }
+    },
+    "Linux/x86_64/Intel(R) Xeon(R) 6975P-C/4cpu": {
+      "cpu_model": "Intel(R) Xeon(R) 6975P-C",
+      "nproc": 4,
+      "abs_limit_ms": 9200,
+      "n_observations": 52,
+      "observed_min_ms": 6183,
+      "observed_p50_ms": 6507,
+      "observed_p90_ms": 8031,
+      "observed_max_ms": 8287,
+      "rationale": "ceil100(max 8287 ms x 1.1) aus 52 Erstlaeufen",
+      "distribution": {
+        "p10_ms": 6248,
+        "p25_ms": 6317,
+        "p50_ms": 6507,
+        "p75_ms": 7830,
+        "p90_ms": 8031,
+        "over_15000": 0
+      },
+      "trend": {
+        "first_utc": "2026-12-21T00:41:33Z",
+        "last_utc": "2026-12-29T19:10:24Z",
+        "median_first_half_ms": 6320,
+        "median_second_half_ms": 7833
+      }
+    },
+    "Linux/x86_64/Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz/4cpu": {
+      "cpu_model": "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz",
+      "nproc": 4,
+      "abs_limit_ms": 16600,
+      "n_observations": 15,
+      "observed_min_ms": 10235,
+      "observed_p50_ms": 12612,
+      "observed_p90_ms": 14381,
+      "observed_max_ms": 15037,
+      "rationale": "ceil100(max 15037 ms x 1.1) aus 15 Erstlaeufen",
+      "distribution": {
+        "p10_ms": 11137,
+        "p25_ms": 11845,
+        "p50_ms": 12612,
+        "p75_ms": 13539,
+        "p90_ms": 14381,
+        "over_15000": 1
+      },
+      "trend": {
+        "first_utc": "2026-12-21T16:15:46Z",
+        "last_utc": "2026-12-29T18:46:24Z",
+        "median_first_half_ms": 11845,
+        "median_second_half_ms": 13860
+      },
+      "budget_approval": {
+        "decision": "explizite Budgetfreigabe ueber der frueheren klassenblinden Grenze 15000 ms",
+        "loosening_ms": 1600,
+        "decided": "2026-12-31",
+        "decided_by": "Koordinator (CTO-Rolle, Owner-Delegation autonom); Owner-Bestaetigung in der Sammelliste",
+        "record": "H-284-auditplan.md, Abschnitt \u00ab31.12. \u2013 h357c: Budgetfreigabe Laufzeitklassen (C-H357-08)\u00bb",
+        "reason": "Bei unveraendertem Code lag diese Klasse in der normalen Streuung ueber 15000 ms (1 von 15 Beobachtungen, max 15037 ms); eine Grenze von 15000 ms waere hier ein Zufallsrot. Die relative Bedingung (Median Kopf/Basis <= 1.15 im selben Job) bleibt unveraendert und faengt Regressionen. Kein Kundenlatenz-Budget."
+      }
+    }
+  }
+}

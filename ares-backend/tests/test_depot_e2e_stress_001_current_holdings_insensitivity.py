@@ -55,10 +55,17 @@ from models.users import User  # noqa: E402
 from services.backtest_stress import compute_stress_replays  # noqa: E402
 from services.currency.fx_rates import FXRateSource  # noqa: E402
 from services.depot_snapshot import build_depot_snapshot, compute_ist_stress  # noqa: E402
+from services.backtest_stress import StressFx  # noqa: E402
+from tests.stress_fx_helpers import seed_flat_stress_fx  # noqa: E402
 
 
 _NOW = "2026-10-05T10:00:00.000Z"
 _TODAY = date.today().isoformat()
+
+# KN6 (CI 44840465176): jeder Test laeuft am Importtag (tests/import_day_clock.py).
+from tests.import_day_clock import fixed_import_clock  # noqa: E402
+
+_fixed_import_clock = fixed_import_clock(date.fromisoformat(_TODAY))
 
 # Identische SOLL-Gewichtung fuer BEIDE Mandate -- der einzige Unterschied
 # zwischen Mandat A und B sind die tatsaechlichen aktuellen Holdings weiter
@@ -205,10 +212,11 @@ def test_soll_replay_stays_target_based_and_ist_stress_follows_holdings(session_
     with session_factory() as s:
         mandate_a = s.query(Mandate).filter(Mandate.id == mandate_a_id).first()
         mandate_b = s.query(Mandate).filter(Mandate.id == mandate_b_id).first()
+        seed_flat_stress_fx(s)  # H-306 Rest 1: Kurse des Stresszeitraums (flach)
         soll_a = compute_stress_replays(s, mandate_a)
         soll_b = compute_stress_replays(s, mandate_b)
-        ist_a = compute_ist_stress(build_depot_snapshot(s, mandate_a, as_of=date.today(), fx_source=fx))
-        ist_b = compute_ist_stress(build_depot_snapshot(s, mandate_b, as_of=date.today(), fx_source=fx))
+        ist_a = compute_ist_stress(build_depot_snapshot(s, mandate_a, as_of=date.today(), fx_source=fx), StressFx(s, "CHF"))
+        ist_b = compute_ist_stress(build_depot_snapshot(s, mandate_b, as_of=date.today(), fx_source=fx), StressFx(s, "CHF"))
 
     def _gfc(result):
         return next(sc for sc in result["scenarios"] if sc["id"] == "global_financial_crisis_2008")
@@ -216,16 +224,25 @@ def test_soll_replay_stays_target_based_and_ist_stress_follows_holdings(session_
     # Option 1: SOLL bleibt SOLL -- identisch, unabhaengig von den Bestaenden.
     assert soll_a["scope"] == soll_b["scope"] == "approved_target_allocation"
     assert soll_a["weights_bps"] == soll_b["weights_bps"]
-    assert _gfc(soll_a) == _gfc(soll_b)
+    # d1chf2 (H-354 P2-D): SOLL mit Obligationen in CHF -> nur Szenarien mit
+    # Schweizer Reihe (d1chf3: 2008/09, Covid, 2022; ohne 2000-2002 und 1973/74).
+    assert soll_a["scenarios"] == soll_b["scenarios"]
+    assert [sc["id"] for sc in soll_a["scenarios"]] == ["global_financial_crisis_2008", "covid_2020", "bonds_crash_2022"]
+    assert soll_a["unavailable_scenarios"] == soll_b["unavailable_scenarios"]
 
     # Option 2: IST folgt dem bewerteten Depot.
     assert ist_a["scope"] == ist_b["scope"] == "current_holdings_snapshot"
     assert ist_a["status"] == ist_b["status"] == "ok"
     assert ist_a["weights_bps"]["equities"] == 10000
     assert ist_b["weights_bps"]["liquidity"] == 10000
-    # GFC 2008: Aktien -42% (bestehender Szenariokatalog), Liquiditaet +2%.
-    assert _gfc(ist_a)["max_drawdown_bps"] == 4200
+    # GFC 2008: Aktien -40.71% (Szenariokatalog, H-317 belegt), Liquiditaet +1.58%.
+    assert _gfc(ist_a)["max_drawdown_bps"] == 4071
     assert _gfc(ist_b)["max_drawdown_bps"] == 0
     assert _gfc(ist_a)["cumulative_return_bps"] != _gfc(ist_b)["cumulative_return_bps"]
-    # Gleiche Szenarien wie der SOLL-Replay.
-    assert [sc["id"] for sc in ist_a["scenarios"]] == [sc["id"] for sc in soll_a["scenarios"]]
+    # Gleicher Katalog wie der SOLL-Replay (dort ohne Schweizer Anleihenwert
+    # nicht berechnet, IST ohne Obligationen vollstaendig).
+    from core.stress_catalog import STRESS_CATALOG
+    catalog_ids = [sc["id"] for sc in STRESS_CATALOG]
+    assert [sc["id"] for sc in ist_a["scenarios"]] == catalog_ids
+    assert sorted([sc["id"] for sc in soll_a["scenarios"]] + [u["id"] for u in soll_a["unavailable_scenarios"]]) \
+        == sorted(catalog_ids)

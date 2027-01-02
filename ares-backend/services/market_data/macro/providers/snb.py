@@ -9,6 +9,12 @@ Einfacher Endpunkt fuer ganze Cubes:
 
 series_code = 'cube_id' (z.B. 'cube_id=plkopr' fuer Konsumentenpreise).
 
+D1-8 (H-328 P1-1): ``<cube_id>/<Dimensionsauswahl>`` (z. B. ``zirepo/D0(H0)``
+= SARON) waehlt EINE Reihe des Wuerfels und fragt den Zeitraum ausdruecklich
+ab (``fromDate``/``toDate``; ohne Angabe liefert das Portal bei Tagesreihen
+nur den letzten Monat). Ohne Auswahl bleibt der bisherige Abruf des ganzen
+Wuerfels unveraendert.
+
 Kein API-Key noetig.
 """
 from __future__ import annotations
@@ -42,14 +48,15 @@ class SNBMacroProvider(MacroProvider):
         self._timeout = timeout
         self._session = session
 
-    def _http_get(self, cube_id: str) -> dict:
+    def _http_get(self, cube_id: str, params: dict | None = None) -> dict:
         url = f"{_SNB_BASE}/{cube_id}/data/json"
         headers = {"Accept": "application/json"}
+        extra = {"params": params} if params else {}
         try:
             if self._session is not None:
-                resp = self._session.get(url, headers=headers, timeout=self._timeout)
+                resp = self._session.get(url, headers=headers, timeout=self._timeout, **extra)
             else:
-                resp = requests.get(url, headers=headers, timeout=self._timeout)
+                resp = requests.get(url, headers=headers, timeout=self._timeout, **extra)
         except requests.RequestException as exc:
             raise ProviderError(f"SNB network: {exc}") from exc
         if resp.status_code == 429:
@@ -71,15 +78,20 @@ class SNBMacroProvider(MacroProvider):
     ) -> list[MacroPoint]:
         if end < start:
             return []
-        cube_id = (series_code or "").strip()
+        cube_id, _sep, dim_sel = (series_code or "").strip().partition("/")
         if not cube_id:
             raise ProviderError("SNB series_code (cube_id) leer")
-        data = self._http_get(cube_id)
+        params = ({"dimSel": dim_sel, "fromDate": start.isoformat(), "toDate": end.isoformat()}
+                  if dim_sel else None)
+        data = self._http_get(cube_id, params)
         if not data:
             return []
         timeseries = data.get("timeseries") or []
         if not isinstance(timeseries, list) or not timeseries:
             return []
+        if dim_sel and len(timeseries) != 1:
+            # D1-8: eine Auswahl muss genau EINE Reihe ergeben (nie mischen).
+            raise ProviderError(f"SNB {cube_id}/{dim_sel}: {len(timeseries)} Reihen statt einer")
         # SNB-Cubes haben oft mehrere series; wir flatten alle Werte.
         # Wenn ein Cube nur eine series hat, ist der Default-Pfad.
         points: list[MacroPoint] = []
