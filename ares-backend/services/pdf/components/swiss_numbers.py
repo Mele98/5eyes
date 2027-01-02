@@ -22,6 +22,7 @@ from core.presentation_rounding import (  # noqa: F401  (Re-Export fuer bestehen
     format_amount_minor,
     format_bps_as_pct,
     format_bps_signed_pct,
+    format_chf_rappen,
     format_minor_number,
     format_money_minor,
     format_number,
@@ -31,22 +32,6 @@ from core.presentation_rounding import (  # noqa: F401  (Re-Export fuer bestehen
     sub_allocation_pct_texts,
     to_decimal,
 )
-
-
-def format_chf_rappen(rappen: int | None, *, with_unit: bool = True, currency: str = "CHF") -> str:
-    """`1234500` → `CHF 12'345`. None → '—' falls with_unit, sonst '0'.
-
-    `currency` (2026-08-07, CEO/CFO/CIO-Audit): Beträge sind intern immer
-    Rappen/Cents der Mandats-Waehrung (nicht zwingend CHF) -- der Aufrufer
-    muss `mandate.base_currency` durchreichen, sonst zeigt ein EUR-/USD-
-    Mandat im FIDLEG-Pflichtdokument faelschlich "CHF" an.
-    """
-    if to_decimal(rappen) is None:
-        return NO_VALUE if with_unit else "0"
-    unit = str(currency or "CHF").upper().strip() or "CHF"
-    # N-894-01: Rappen-Felder immer Exponent 2 (auch JPY), Anzeige ganze Einheiten.
-    text = format_money_minor(rappen, unit, STORAGE_EXPONENT, 0)
-    return text if with_unit else text[len(unit) + 1:]
 
 
 def format_integer(value: int | float | None) -> str:

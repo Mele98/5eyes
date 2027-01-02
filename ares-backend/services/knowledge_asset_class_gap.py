@@ -67,7 +67,8 @@ import json
 import logging
 from typing import Any, Iterable, Mapping
 
-from core.customer_terms import knowledge_gap_customer_line  # PK-33e: Kundensatz ohne Anweisung
+from core.customer_terms import knowledge_gap_customer_line, knowledge_gap_label  # PK-33e/f: Kundensatz
+from core.presentation_rounding import apportion_bucket_bps, apportion_sub_bps, asset_class_key, format_percent
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +104,12 @@ _ASSET_CLASS_ALIASES = {
     "immobilien": "Immobilien",
     "alternative": "Alternative",
     "alternativen": "Alternative",
+    # PK-33f (A1197e P2-4): Engine-Schluessel wie die deutschen Bezeichnungen
+    "equities": "Aktien",
+    "bonds": "Obligationen",
+    "real_estate": "Immobilien",
+    "alternatives": "Alternative",
+    "liquidity": "Liquiditaet",
 }
 
 # Anlageklasse -> erforderliche Fragebogen-Zeile(n) (Fallback je Klasse).
@@ -179,11 +186,29 @@ def required_rows_for(asset_class: str, sub_asset_class: str | None) -> tuple[st
     return NO_QUESTIONNAIRE_ROW
 
 
-def _fmt_pct(bps: int) -> str:
-    return f"{bps / 100:.1f}".replace(".", ",") + " %"
+def _display_tenths(sleeves: list[tuple[str, str, int]]) -> dict[tuple[str, str], int]:
+    """PK-33f (A1197e P2-3): angezeigte Anteile in Zehntelprozent je
+    (Anlageklasse, Unterklasse) -- Hausregel core/presentation_rounding (Regel 8):
+    die Klassen werden gemeinsam apportioniert (Summe 100.0 %), die Unterklassen
+    auf den angezeigten Klassenwert. Dieselbe Zahl wie Beratungsbericht und
+    Sign-off (Unterklassentabelle)."""
+    by_class: dict[str, dict[str, int]] = {}
+    for klass, sub, weight in sleeves:
+        subs = by_class.setdefault(klass, {})
+        subs[sub] = subs.get(sub, 0) + weight
+    class_shown = apportion_bucket_bps({k: sum(v.values()) for k, v in by_class.items()})
+    out: dict[tuple[str, str], int] = {}
+    for klass, subs in by_class.items():
+        for sub, shown in apportion_sub_bps(class_shown[klass], subs, sum(subs.values())).items():
+            out[(klass, sub)] = int(shown.replace(".", ""))
+    return out
 
 
-def _finding_message(label: str, weight_bps: int, rows: tuple[str, ...]) -> str:
+def _weight_text(tenths: int) -> str:
+    return format_percent((False, int(tenths), -1), 1)
+
+
+def _finding_message(label: str, weight_text: str, rows: tuple[str, ...]) -> str:
     if rows:
         row_text = ", ".join(f"«{r}»" for r in rows)
         basis = (
@@ -197,7 +222,7 @@ def _finding_message(label: str, weight_bps: int, rows: tuple[str, ...]) -> str:
         )
     return (
         f"Kenntnislücke [{REASON_CODE}]: Die SAA enthält {label} "
-        f"({_fmt_pct(weight_bps)}), {basis}. "
+        f"({weight_text}), {basis}. "
         f"Kunde über {label} informieren und dokumentieren."
     )
 
@@ -231,6 +256,8 @@ def evaluate_knowledge_gaps(
 
     covered = documented_instrument_rows(knowledge_instruments)
     groups: dict[str, dict[str, Any]] = {}
+    sleeves: list[tuple[str, str, int]] = []
+    members: dict[str, set[tuple[str, str]]] = {}
     for sleeve in sub_allocations or []:
         if not isinstance(sleeve, Mapping):
             continue
@@ -239,6 +266,7 @@ def evaluate_knowledge_gaps(
             continue
         asset_class = _canonical_asset_class(sleeve.get("asset_class"))
         sub = str(sleeve.get("sub_asset_class") or "").strip()
+        sleeves.append((asset_class_key(asset_class), sub, weight))
         rows = required_rows_for(asset_class, sub)
         if rows is None:
             continue
@@ -258,12 +286,19 @@ def evaluate_knowledge_gaps(
         if sub and sub not in group["sub_asset_classes"]:
             group["sub_asset_classes"].append(sub)
         group["target_weight_bps"] += weight
+        members.setdefault(key, set()).add((asset_class_key(asset_class), sub))
 
+    tenths = _display_tenths(sleeves) if groups else {}
+    for key, group in groups.items():
+        group["weight_display"] = _weight_text(sum(tenths[m] for m in members[key]))
+        klass = asset_class_key(group["asset_class"])
+        detail = group["label"] if asset_class_key(_canonical_asset_class(group["label"])) != klass else None
+        group["customer_label"] = knowledge_gap_label(klass, detail)
     findings = sorted(groups.values(), key=lambda g: (-g["target_weight_bps"], g["label"]))
     for finding in findings:
         finding["action"] = f"Kunde über {finding['label']} informieren und dokumentieren."
         finding["message"] = _finding_message(
-            finding["label"], finding["target_weight_bps"],
+            finding["label"], finding["weight_display"],
             tuple(finding["required_questionnaire_rows"]),
         )
     base["findings"] = findings
@@ -356,7 +391,7 @@ def protocol_hints_for_mandate(db: Any, mandate: Any, allocation: Any) -> list[s
     # nie die Handlung an den Berater (die bleibt in ``reasoning_lines``/App).
     if result.get("status") != STATUS_GAP:
         return []
-    return [knowledge_gap_customer_line(f["label"], f["target_weight_bps"]) for f in result.get("findings") or []]
+    return [knowledge_gap_customer_line(f["customer_label"], f["weight_display"]) for f in result.get("findings") or []]
 
 
 __all__ = [

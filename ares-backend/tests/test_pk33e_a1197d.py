@@ -337,7 +337,8 @@ def test_p2_2_no_customer_pdf_carries_an_advisor_instruction(world, state):
     w = world
     setup, variant, when = STATES[state]
     setup(w)
-    rendered, hits = [], []
+    from tests.test_pk33f_a1197e import ADVISOR_INSTRUCTION, layout_trace, orphan_headings
+    rendered, hits, bodies = [], [], {}
     with time_machine.travel(when, tick=False):
         if variant == "no_default":
             _firm_default(w, None)
@@ -345,18 +346,29 @@ def test_p2_2_no_customer_pdf_carries_an_advisor_instruction(world, state):
             assert r_ta.status_code == 409 and _detail(r_ta).get("reason_code") == NO_DEFAULT
         _invalidate(w)
         for name, path in CUSTOMER_PDFS:
-            response = w.client.get(path.format(m=w.mid))
+            with layout_trace() as docs:  # PK-33f: Ueberschriften strukturell (Absatzstil)
+                response = w.client.get(path.format(m=w.mid))
             if response.status_code != 200:
                 assert response.status_code == 409, (state, name, response.status_code, response.text[:300])
                 continue
             assert response.headers["content-type"].startswith("application/pdf"), (state, name)
             _save(f"{state}_{name}", response.content)
             body = _pdf_text(response.content)
+            bodies[name] = body
             hits += [(name, body[max(0, h.start() - 120):h.end() + 40]) for h in INSTRUCTION.finditer(body)]
-            hits += [(name, f"Überschrift allein am Seitenende S. {n}: {title}")
-                     for n, title in _orphan_titles(response.content)]
+            hits += [(name, body[max(0, h.start() - 120):h.end() + 40]) for h in ADVISOR_INSTRUCTION.finditer(body)]
+            hits += [(name, f"Dezimalkomma: {h.group(0)}") for h in re.finditer(r"\d,\d+\s?%", body)]
+            hits += [(name, f"Überschrift allein am Seitenende S. {n}: {title}") for n, title in orphan_headings(docs)]
             rendered.append(name)
     assert not hits, "\n".join(f"{state} {name}: …{snippet}…" for name, snippet in hits)
+    # PK-33f (A1197e P2-3): Kenntniszeilen summieren sichtbar auf 100.0 %, und eine
+    # ganze Anlageklasse zeigt dieselbe Zahl wie der Beratungsbericht.
+    shares = re.findall(r"Anlageklasse ([^(]+?) \((\d+\.\d) % der Strategie\)", bodies.get("protokoll", ""))
+    if shares and state != "s4":
+        assert sum(int(v.replace(".", "")) for _, v in shares) == 1000, shares
+        for label, value in shares:
+            if " – " not in label and "beratung" in bodies:
+                assert f"{label} — {value} %" in bodies["beratung"], (state, label, value)
     # Positivkontrolle: die Dokumente mit der Gebuehrenaussage sind gerendert worden.
     expected = {"s1": {"kostenausweis", "backtest", "anlagestrategie", "beratung"},
                 "s2": {"kostenausweis", "backtest", "beratung"},
@@ -783,8 +795,9 @@ def test_nachtrag_protocol_knowledge_gap_is_a_fact_not_an_instruction(monkeypatc
                                                              is_professional_opt_out=0))
     lines = kg.protocol_hints_for_mandate(None, mandate, allocation)
     label = kg.evaluate_knowledge_gaps(json.loads(allocation.sub_allocations_json), None)["findings"][0]["label"]
-    assert lines == [f"Kenntnisse zu {label} (73,5 % der Strategie): keine erfasst. "
-                     f"Vor einer Anlage in {label} ist eine Aufklärung erforderlich."]
+    # PK-33f (A1197e P2-3/P2-4): Hausregel (Dezimalpunkt) und kasusneutral
+    assert lines == ["Anlageklasse Aktien (73.5 % der Strategie): keine Kenntnisse erfasst. "
+                     "Vor einer Anlage ist eine Aufklärung erforderlich."]
     assert not any(INSTRUCTION.search(line) for line in lines)
     # die Handlung bleibt in App und Maske (Reasoning)
     result = kg.evaluate_knowledge_gaps(json.loads(allocation.sub_allocations_json), None)
@@ -793,29 +806,17 @@ def test_nachtrag_protocol_knowledge_gap_is_a_fact_not_an_instruction(monkeypatc
 
 
 def test_nachtrag_protocol_titles_never_end_a_page():
+    """PK-33f (A1197e P2-1): EIN Helfer (header.guard_headings) setzt vor jede
+    Ueberschrift einen HeadingBreak; der Inhalt bleibt frei (kein keepWithNext)."""
     from reportlab.platypus import Paragraph, Spacer
-    from services.pdf.documents.protokoll import _keep_titles_with_content, _section_title
+    from services.pdf.components.header import HeadingBreak, guard_headings
+    from services.pdf.documents.protokoll import _section_title
     title, gap, body, other = _section_title("Entscheide"), Spacer(1, 2), Paragraph("x"), _section_title("Weiter")
-    flat = [Spacer(1, 1), title, gap, body, other]
-    out = _keep_titles_with_content(list(flat))
-    assert out == flat  # flach (Leser der Flowables unveraendert)
-    assert title.getKeepWithNext() and gap.getKeepWithNext()  # Ueberschrift haelt den Inhalt
-    assert not body.getKeepWithNext() and not other.getKeepWithNext()  # ohne Inhalt danach: nichts
-
-
-def _orphan_titles(pdf: bytes) -> list:
-    """Seiten, deren letzte Textzeile vor der Fusszeile eine Abschnittsueberschrift ist."""
-    import pypdf
-    orphans = []
-    for n, page in enumerate(pypdf.PdfReader(io.BytesIO(pdf)).pages, 1):
-        lines = [ln.strip() for ln in (page.extract_text() or "").splitlines() if ln.strip()]
-        body = [ln for ln in lines if not ln.startswith(("Dieses Dokument", "Ergebnisse.", "Audit:", "Seite ",
-                                                          "Beratungsentscheid:", "Erzeugt:", "Entwurf"))]
-        last = body[-1] if body else ""
-        letters = sum(ch.isalpha() for ch in last)
-        if letters >= 6 and letters >= 0.7 * len(last.replace(" ", "")) and last == last.upper():
-            orphans.append((n, last))
-    return orphans
+    out = guard_headings([Spacer(1, 1), title, gap, body, other])
+    assert isinstance(out[1], HeadingBreak) and out[1]._chain == (title, gap, body)
+    assert out[2:] == [title, gap, body, other]  # ohne Inhalt danach: kein Break
+    assert not any(f.getKeepWithNext() for f in (title, gap, body, other))
+    assert guard_headings(out) == out  # idempotent
 
 
 def test_nachtrag_kpi_tile_names_the_missing_transaction_costs_on_its_own_line():
@@ -827,7 +828,7 @@ def test_nachtrag_kpi_tile_names_the_missing_transaction_costs_on_its_own_line()
     tiles = [cell for cell in table._cellvalues[0]]
     texts = [[row[0].getPlainText() for row in tile._cellvalues] for tile in tiles]
     labels = {t[0]: t[1:] for t in texts}
-    assert labels["EINMALIG"][-1] == ct.KPI_WITHOUT_TRANSACTION_NOTE == labels["ERSTES JAHR"][-1]
+    assert labels["EINMALIG"][-1] == ct.TOTAL_WITHOUT_TRANSACTION_TEXT == labels["ERSTES JAHR"][-1]
     assert len(labels["LAUFEND P.A."]) == 1 and len(labels["ANLAGEBASIS"]) == 1
     for value in (labels["EINMALIG"][0], labels["ERSTES JAHR"][0]):
         assert value.startswith("CHF") and "(" not in value, value

@@ -6,7 +6,6 @@ import re
 from core.customer_terms import (
     COST_IMPACT_TITLE,
     COST_SCOPE_NOT_CAPTURED,
-    KPI_WITHOUT_TRANSACTION_NOTE,
     NOT_DISCLOSABLE_TEXT,
     TOTAL_WITHOUT_TRANSACTION_TEXT,
     cost_display_amounts,
@@ -25,6 +24,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import KeepTogether, Paragraph, Spacer, Table, TableStyle
 
+from services.pdf.components.header import guard_headings
 from services.pdf.components.advisory_palette import (
     COLOR_ACCENT,
     COLOR_CANVAS_SUBTLE,
@@ -42,7 +42,7 @@ from services.pdf.components.advisory_palette import (
     MARGIN_RIGHT,
     PAGE_SIZE,
 )
-from services.pdf.components.swiss_numbers import (
+from core.presentation_rounding import (  # PK-33f: direkt aus dem Blattmodul
     format_bps_as_pct,
     format_chf_rappen,
     format_amount_minor,
@@ -226,7 +226,7 @@ def _summary_metrics(data: dict, totals: dict, styles, *, currency: str = "CHF",
     # einmaligen Kosten gekennzeichnet (nie eine stille Untergrenze).
     # PK-33e (A1197d Nachtrag): der Vermerk steht als eigene Zeile unter dem Betrag
     # (keine verschachtelte Klammer, kein Umbruch im Betrag).
-    note = KPI_WITHOUT_TRANSACTION_NOTE if not_disclosable_transaction_row(data) else ""
+    note = TOTAL_WITHOUT_TRANSACTION_TEXT if not_disclosable_transaction_row(data) else ""
     display = cost_display_amounts(data)
     metrics = [
         ("ANLAGEBASIS", format_chf_rappen(data.get("advisory_wealth_rappen"), currency=currency), ""),
@@ -303,16 +303,21 @@ def _cost_table(
             )),
         ])
 
+    missing_row = None
     if missing:
         # H-318b P0: nicht ausweisbare Transaktionskosten als Zeile, nie CHF 0.
+        # PK-33f (A1197e P3-2): Satz und Betrag in EINER Zelle (SPAN) -- der
+        # Vermerk steht einmal und bricht nicht mitten im Wort um.
+        missing_row = len(rows)
         rows.append([
             Paragraph(_escape(missing["label"]), _style(styles["caption"], color=COLOR_INK)),
             Paragraph(_escape(_frequency_label(missing["frequency"])), _style(
                 styles["caption"], color=COLOR_INK_MUTED,
             )),
             Paragraph(_escape(NOT_DISCLOSABLE_TEXT), _style(styles["caption_tabular"], color=COLOR_INK)),
-            Paragraph(_escape(NOT_DISCLOSABLE_TEXT), _style(styles["caption_tabular"], color=COLOR_INK)),
-            Paragraph(_escape(missing["basis_label"]), _style(styles["micro"], color=COLOR_INK_SUBTLE)),
+            "",
+            Paragraph(_escape(missing["ground_text"] or missing["basis_label"]),
+                      _style(styles["micro"], color=COLOR_INK_SUBTLE)),
         ])
     suffix = f" {TOTAL_WITHOUT_TRANSACTION_TEXT}" if missing else ""
     rows.extend([
@@ -372,6 +377,7 @@ def _cost_table(
         ("RIGHTPADDING", (0, 0), (-1, -1), 6),
         ("TOPPADDING", (0, 0), (-1, -1), 4 if compact else 6),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 4 if compact else 6),
+        *([("SPAN", (2, missing_row), (3, missing_row))] if missing_row is not None else []),
     ]))
     return table
 
@@ -681,27 +687,19 @@ def build_retrocession_flowables(
         "im Mandat jährlich offengelegte Betrag; beide auf Rappen genau. «unbekannt» heisst: "
         "der Satz ist nicht erfasst; das Produkt gilt nicht als retrozessionsfrei."
     )
-    return [
+    # PK-33f (A1197e P2-1): die Ueberschrift nie allein am Seitenende; die
+    # Tabelle fliesst mit wiederholtem Kopf weiter (kein keepWithNext).
+    return guard_headings([
         Spacer(1, (2 if compact else 4) * mm),
-        # PK-33e (A1197d Nachtrag): die Ueberschrift nie allein am Seitenende.
-        *_keep_with_next([
-            Paragraph(
-                _escape(RETROCESSION_TITLE.upper()),
-                _retro_style(styles["micro"], font=FONT_SANS_BOLD, color=COLOR_INK_SUBTLE),
-            ),
-            Spacer(1, 1.5 * mm),
-        ]),
+        Paragraph(
+            _escape(RETROCESSION_TITLE.upper()),
+            _retro_style(styles["micro"], font=FONT_SANS_BOLD, color=COLOR_INK_SUBTLE, name="AresRetroHeading"),
+        ),
+        Spacer(1, 1.5 * mm),
         table,
         Spacer(1, 1.5 * mm),
         Paragraph(_escape(note), _retro_style(styles["micro"], color=COLOR_INK_MUTED)),
-    ]
-
-
-def _keep_with_next(flowables: list) -> list:
-    """Ueberschrift (und Abstand) halten die Tabelle auf derselben Seite."""
-    for flowable in flowables:
-        flowable.keepWithNext = 1
-    return flowables
+    ])
 
 
 def _retro_amount(rappen: Any, *, currency: str = "CHF") -> str:
@@ -719,9 +717,10 @@ def _retro_amount(rappen: Any, *, currency: str = "CHF") -> str:
     return format_amount_minor(value, unit, decimals=2)
 
 
-def _retro_style(base: ParagraphStyle, *, font: str | None = None, color=None) -> ParagraphStyle:
+def _retro_style(base: ParagraphStyle, *, font: str | None = None, color=None,
+                 name: str | None = None) -> ParagraphStyle:
     return ParagraphStyle(
-        f"{base.name}Retrocession{font or ''}",
+        name or f"{base.name}Retrocession{font or ''}",
         parent=base,
         fontName=font or base.fontName or FONT_SANS,
         textColor=color or base.textColor,

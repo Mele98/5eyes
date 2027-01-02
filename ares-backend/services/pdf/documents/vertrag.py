@@ -12,7 +12,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import KeepTogether, Paragraph, Spacer, Table, TableStyle
 
 from services.pdf.base import PDFContext
-from services.pdf.components.header import _esc, keep_with_next, make_banner_header
+from services.pdf.components.header import _esc, guard_headings, make_banner_header
 from services.pdf.components.unterschrift import make_signature_block
 from core.presentation_rounding import format_amount_minor
 from services.pdf.styles import (
@@ -65,7 +65,7 @@ def build_vertrag_flowables(ctx: PDFContext, data) -> list:
     doc_type = str(getattr(data, "document_type", "") or "")
     flowables.append(Paragraph(
         f'<font name="{FONT_BOLD}" size="16" color="#0f172a">{_esc(doc_title)}</font>',
-        _para_compact(after=2),
+        _title_style(),
     ))
     if doc_type:
         flowables.append(Paragraph(
@@ -141,21 +141,18 @@ def build_vertrag_flowables(ctx: PDFContext, data) -> list:
     # ---- H-179 V-1: Klauseln der freigegebenen Vertragsvorlage ----
     clauses = tuple(getattr(data, "contract_clauses", ()) or ())
     if clauses:
-        clause_flowables = []
+        flowables.append(_section_title("Vertragsbestimmungen"))
         for label, text in clauses:
-            clause_flowables.append(Paragraph(
+            # PK-33f (A1197e P2-2): jeder Klauselkopf ist eine Ueberschrift (Stil).
+            flowables.append(Paragraph(
                 f'<font name="{FONT_BOLD}" size="{FONT_SIZE_BODY}" color="#0f172a">{_esc(label)}</font>',
-                _para_compact(after=1),
+                _clause_heading_style(),
             ))
             body = text if text else "Text der Firma ausstehend (Entwurf, nicht freigegeben)."
-            clause_flowables.append(Paragraph(
+            flowables.append(Paragraph(
                 f'<font name="{FONT_DEFAULT}" size="{FONT_SIZE_BODY}" color="#334155">{_esc(body)}</font>',
                 styles["body"],
             ))
-        # PK-33e (A1197d Nachtrag): die Ueberschrift nie allein am Seitenende --
-        # sie bleibt mit der ersten Klausel (Titel und Text) zusammen.
-        flowables.extend(keep_with_next([_section_title("Vertragsbestimmungen"), *clause_flowables[:1]]))
-        flowables.extend(clause_flowables[1:])
         flowables.append(Spacer(1, 3 * mm))
 
     # ---- Sondervereinbarungen ----
@@ -182,7 +179,8 @@ def build_vertrag_flowables(ctx: PDFContext, data) -> list:
     # ---- Bestätigung & Unterschrift (Standard-Komponente) ----
     flowables.extend(make_signature_block(ctx))
 
-    return flowables
+    # PK-33f (A1197e P2-1/P2-2): keine Seite endet mit einer Ueberschrift.
+    return guard_headings(flowables)
 
 
 def _format_amount(rappen: int, currency: str = "CHF") -> str:
@@ -208,6 +206,18 @@ def _section_title(text: str):
         f'<font color="#475569" size="9"><b>{_esc(text).upper()}</b></font>',
         style,
     )
+
+
+def _title_style():
+    """Dokumenttitel 16 pt: Zeilenabstand passend zur Schrift (A1197e P3-6)."""
+    from reportlab.lib.styles import ParagraphStyle
+    return ParagraphStyle("VertTitle", fontName=FONT_BOLD, fontSize=16, leading=20, spaceAfter=3)
+
+
+def _clause_heading_style():
+    from reportlab.lib.styles import ParagraphStyle
+    return ParagraphStyle("AresClauseHeading", fontName=FONT_DEFAULT, fontSize=FONT_SIZE_BODY,
+                          leading=12, spaceAfter=1)
 
 
 def _para_compact(after: float = 2):

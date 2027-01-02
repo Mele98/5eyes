@@ -2009,10 +2009,9 @@ def not_computed_line(title: str, reason_text: str | None = None) -> str:
 # Grundtexte und Satz von hier).
 NOT_DISCLOSABLE_TEXT = "nicht ausweisbar"
 TRANSACTION_NOT_DISCLOSABLE_LABEL = "Transaktionskosten Umsetzung"
+# Ein Text fuer Totalzeilen und Kennzahl-Kacheln (dort als eigene Zeile unter
+# dem Betrag, PK-33f / A1197e P3-3).
 TOTAL_WITHOUT_TRANSACTION_TEXT = "ohne Transaktionskosten (nicht ausweisbar)"
-# PK-33e (A1197d Nachtrag): Vermerk der Kennzahl-Kachel als eigene Zeile, ohne
-# verschachtelte Klammer hinter dem Betrag.
-KPI_WITHOUT_TRANSACTION_NOTE = "ohne Transaktionskosten – nicht ausweisbar"
 TURNOVER_NOT_VALUED_TEXT = "Transaktionskosten nicht ausweisbar – Depot zuerst bewerten (Depotcheck)."
 TURNOVER_GROUND_TEXTS = {
     "keine_bewertung": "Für diese Empfehlung liegt keine Bewertung des Depots vor.",
@@ -2034,8 +2033,10 @@ def not_disclosable_transaction_row(payload) -> dict | None:
     if not isinstance(basis, dict) or basis.get("status") != "nicht_ausweisbar":
         return None
     ground = TURNOVER_GROUND_TEXTS.get(str(basis.get("grund") or ""), "")
+    # ``ground_text``: nur der Grund -- fuer Tabellen, in deren Zeile «nicht
+    # ausweisbar» schon steht (Kostenausweis, A1197e P3-2).
     return {"label": TRANSACTION_NOT_DISCLOSABLE_LABEL, "frequency": "einmalig",
-            "basis_label": f"{TURNOVER_NOT_VALUED_TEXT} {ground}".strip()}
+            "basis_label": f"{TURNOVER_NOT_VALUED_TEXT} {ground}".strip(), "ground_text": ground}
 
 
 def cost_total_label(label: str, payload) -> str:
@@ -3310,7 +3311,21 @@ def fee_agreement_no_default_detail(block) -> dict:
 # Reine Zeichenkettenregel (Blatt ohne ``re``).
 _INSTRUCTION_WORDS = (("neu", "berechnen"), ("erfassen",), ("prüfen",), ("anlegen",))
 # Imperativ-Infinitiv am Satzende («… informieren.», «… nachholen.»): Anweisung.
-_INSTRUCTION_ENDINGS = frozenset({"informieren", "dokumentieren", "prüfen", "erfassen", "nachholen"})
+# PK-33f (A1197e P2-5): auch «aufklären», «einholen», «ergänzen», «erheben».
+_INSTRUCTION_ENDINGS = frozenset({"informieren", "dokumentieren", "prüfen", "erfassen", "nachholen",
+                                  "aufklären", "einholen", "ergänzen", "erheben", "aktualisieren"})
+# Steht ein finites Verb (Hilfs-/Modalverb, Kopula) oder ein Subjektpronomen im
+# Satz, ist der Infinitiv Teil einer Aussage («Wir werden Sie laufend
+# informieren.», «…, das wir für Sie anlegen.»), keine Anweisung -- ausser in
+# der Form «ist zu prüfen».
+_FINITE_AUXILIARIES = frozenset({
+    "wird", "werden", "wurde", "wurden", "werde", "kann", "können", "konnte", "muss", "müssen",
+    "musste", "soll", "sollen", "sollte", "sollten", "darf", "dürfen", "will", "wollen", "möchten",
+    "ist", "sind", "war", "waren", "hat", "haben", "bleibt", "bleiben", "gilt", "gelten", "liegt", "liegen",
+    "wir", "ich", "es", "er",
+})
+# Interner Freigabezustand (z. B. «… ist die Freigabe der Empfehlung blockiert.»).
+_INTERNAL_STATE_WORDS = (("freigabe", "blockiert"),)
 _CLAUSE_STOPS = ".;:"
 _WORD_EDGE = "«»()[]\"',;:.!?–-"
 
@@ -3367,6 +3382,27 @@ def _without_instruction_clause(sentence):
     return sentence
 
 
+def _is_instruction_sentence(sentence):
+    """Anweisung: «Bitte …», «… neu berechnen», ein interner Freigabezustand oder
+    ein Infinitiv am Satz- bzw. Gliedende («Aufklärung einholen und …») bzw. ein
+    Anweisungsverb -- ausser ein finites Hilfs-/Modalverb macht daraus eine
+    Aussage («Ihr Berater wird die Angaben prüfen.»)."""
+    words = [w.strip(_WORD_EDGE).lower() for w in sentence.split()]
+    if not words:
+        return False
+    if words[0] == "bitte" or any(tuple(words[i:i + 2]) == ("neu", "berechnen") for i in range(len(words))):
+        return True
+    if any(all(part in words for part in group) for group in _INTERNAL_STATE_WORDS):
+        return True
+    instruction_verbs = _INSTRUCTION_ENDINGS | {p[0] for p in _INSTRUCTION_WORDS if len(p) == 1}
+    if any(words[i] == "zu" and words[i + 1] in instruction_verbs for i in range(len(words) - 1)):
+        return True
+    if any(w in _FINITE_AUXILIARIES for w in words):
+        return False
+    part_ends = [words[i - 1] for i, w in enumerate(words) if w == "und" and i > 0] + [words[-1]]
+    return _has_instruction(sentence) or any(w in _INSTRUCTION_ENDINGS for w in part_ends)
+
+
 def customer_gate_text(text):
     """Text ohne Anweisung an den Berater (Kundendokumente); leer -> None."""
     if text is None:
@@ -3375,24 +3411,57 @@ def customer_gate_text(text):
     kept = []
     for sentence in _sentences(flat):
         sentence = _without_instruction_clause(sentence).strip()
-        first = sentence.split(" ", 1)[0].strip(_WORD_EDGE).lower() if sentence else ""
-        last = sentence.rsplit(" ", 1)[-1].strip(_WORD_EDGE).lower() if sentence else ""
-        if sentence and first != "bitte" and last not in _INSTRUCTION_ENDINGS and not _has_instruction(sentence):
+        if sentence and not _is_instruction_sentence(sentence):
             kept.append(sentence if sentence[-1] in ".!?" else sentence + ".")
     return " ".join(kept) or None
 
 
+def conflict_customer_line(title, body_client) -> str:
+    """PK-33f (A1197e P2-5): dokumentierter Zielkonflikt im Kundendokument
+    (Beratungsprotokoll) -- «Titel. Kundentext.» aus ``body_client``; der
+    Beratertext (``body_advisor``) erscheint nie. Der Filter bleibt Sicherung."""
+    head = " ".join(str(title or "").split()).rstrip(".") or "Zielkonflikt"
+    body = customer_gate_text(body_client)
+    return f"{head}. {body}" if body else f"{head}."
+
+
 # PK-33e (A1197d Nachtrag): Kenntnisluecke im Kundendokument (Protokoll) als
 # Tatsache; die Handlung «Kunde über … informieren und dokumentieren» bleibt in
-# App und Maske.
-KNOWLEDGE_GAP_CUSTOMER_LINE = ("Kenntnisse zu {label} ({weight} der Strategie): keine erfasst. "
-                               "Vor einer Anlage in {label} ist eine Aufklärung erforderlich.")
+# App und Maske. PK-33f (A1197e P2-4): kasusneutral (keine Praeposition vor dem
+# Label), Anlageklasse mit Kundenbezeichnung (``STRESS_BUCKET_LABELS``), die
+# Fragebogenzeile bzw. Unterklasse als Zusatz; das Gewicht kommt fertig
+# apportioniert (core/presentation_rounding, Regel 8).
+KNOWLEDGE_GAP_CUSTOMER_LINE = ("Anlageklasse {label} ({weight} der Strategie): keine Kenntnisse erfasst. "
+                               "Vor einer Anlage ist eine Aufklärung erforderlich.")
 
 
-def knowledge_gap_customer_line(label, weight_bps) -> str:
-    """Kundensatz einer Kenntnisluecke (Gewicht mit Dezimalkomma, eine Stelle)."""
-    weight = f"{int(weight_bps or 0) / 100:.1f}".replace(".", ",") + " %"
-    return KNOWLEDGE_GAP_CUSTOMER_LINE.format(label=label, weight=weight)
+KNOWLEDGE_GAP_OTHER_CLASS_LABEL = "Weitere Anlagen"
+
+
+def _is_raw_key(text) -> bool:
+    """«alternatives», «real_estate»: ASCII-Kleinbuchstaben ohne Leerzeichen."""
+    return bool(text) and text.isascii() and text == text.lower() and " " not in text
+
+
+def knowledge_gap_label(asset_class_key, detail=None) -> str:
+    """Kundenbezeichnung «Alternative Anlagen – Edelmetalle»: Anlageklasse aus
+    ``STRESS_BUCKET_LABELS``, Zusatz (Fragebogenzeile/Unterklasse) nur, wenn er
+    sich unterscheidet und kein Schluessel ist. Nie ein Rohschluessel."""
+    key = " ".join(str(asset_class_key or "").split())
+    klass = STRESS_BUCKET_LABELS.get(key) or (
+        KNOWLEDGE_GAP_OTHER_CLASS_LABEL if not key or _is_raw_key(key) else customer_term(key))
+    extra = customer_term(" ".join(str(detail or "").split()))
+    if _is_raw_key(extra):
+        extra = ""
+    if not extra or extra.lower() in STRESS_BUCKET_LABELS or extra in STRESS_BUCKET_LABELS.values() \
+            or extra == klass:
+        return klass
+    return f"{klass} – {extra}"
+
+
+def knowledge_gap_customer_line(label, weight_text) -> str:
+    """Kundensatz einer Kenntnisluecke; ``weight_text`` ist die fertige Anzeige (z. B. «10.7 %»)."""
+    return KNOWLEDGE_GAP_CUSTOMER_LINE.format(label=label, weight=weight_text)
 
 
 # PK-33e (A1197d P2-2): Handlungsempfehlung im Kunden-PDF, wenn die Beurteilung

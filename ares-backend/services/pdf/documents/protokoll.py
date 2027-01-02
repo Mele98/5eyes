@@ -13,9 +13,13 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
 
 from services.pdf.base import PDFContext
-from services.pdf.components.header import _esc, keep_with_next, make_banner_header
+from services.pdf.components.header import _esc, guard_headings, make_banner_header
 from services.pdf.components.unterschrift import make_signature_block
-from core.customer_terms import customer_gate_text, customer_reference_text  # PK-33e: keine Berateranweisung
+from core.customer_terms import (  # PK-33e/f: keine Berateranweisung
+    conflict_customer_line,
+    customer_gate_text,
+    customer_reference_text,
+)
 from core.presentation_rounding import format_amount_minor
 from services.pdf.styles import (
     COLOR_BORDER,
@@ -138,7 +142,7 @@ def build_protokoll_flowables(ctx: PDFContext, data) -> list:
                 f'<font name="{FONT_BOLD}" size="11" color="#0f172a">'
                 + " ".join(heading_parts)
                 + "</font>",
-                styles["body"],
+                _block_heading_style(styles["body"]),  # PK-33f: Ueberschrift (Stil)
             ))
             if content:
                 # Plain-Text-Rendering: Newlines -> <br/>, kein voller Markdown-
@@ -164,18 +168,8 @@ def build_protokoll_flowables(ctx: PDFContext, data) -> list:
         flowables.append(Spacer(1, 4 * mm))
         flowables.append(_section_title("Dokumentierte Zielkonflikte"))
         for msg in conflict_messages:
-            title = str(msg.get("title", "") or "Zielkonflikt").strip()
-            body = customer_gate_text(msg.get("body_advisor", "") or msg.get("body_client", "")) or ""  # PK-33e
-            if body:
-                sentence = (
-                    "Im Beratungsgespräch wurde folgender Zielkonflikt dokumentiert: "
-                    f"{title} — {body.rstrip('.')}."
-                )
-            else:
-                sentence = (
-                    "Im Beratungsgespräch wurde folgender Zielkonflikt dokumentiert: "
-                    f"{title}."
-                )
+            # PK-33f (A1197e P2-5): Kundentext (``body_client``), nie der Beratertext.
+            sentence = conflict_customer_line(msg.get("title"), msg.get("body_client"))
             flowables.append(Paragraph(
                 f'<font name="{FONT_DEFAULT}" size="{FONT_SIZE_BODY}" color="#7f1d1d">{_esc(sentence)}</font>',
                 styles["body"],
@@ -187,8 +181,9 @@ def build_protokoll_flowables(ctx: PDFContext, data) -> list:
     # KN5 / N-917R4-01: der Reason-Code (z. B. «[KNOWLEDGE_GAP_ASSET_CLASS]»)
     # bleibt in Reasoning/Audit; im Kunden-PDF steht nur der Text.
     knowledge_gap_hints = [
-        customer_gate_text(_without_reason_code(str(h))) for h in list(getattr(data, "knowledge_gap_hints", []) or [])
-        if customer_gate_text(_without_reason_code(str(h)))
+        hint for hint in (customer_gate_text(_without_reason_code(str(h)))
+                          for h in list(getattr(data, "knowledge_gap_hints", []) or []))
+        if hint
     ]
     if knowledge_gap_hints:
         flowables.append(Spacer(1, 4 * mm))
@@ -259,21 +254,7 @@ def build_protokoll_flowables(ctx: PDFContext, data) -> list:
 
     flowables.append(Spacer(1, 8 * mm))
     flowables.extend(make_signature_block(ctx))
-    return _keep_titles_with_content(flowables)
-
-
-def _keep_titles_with_content(flowables: list) -> list:
-    """PK-33e (A1197d Nachtrag): eine Abschnittsueberschrift steht nie allein am
-    Seitenende -- sie und die Abstaende danach halten den ersten Inhalt auf
-    derselben Seite (``keep_with_next``; die Liste bleibt flach)."""
-    for i, item in enumerate(flowables):
-        if getattr(item, "_ares_section_title", False):
-            j = i + 1
-            while j < len(flowables) and isinstance(flowables[j], Spacer):
-                j += 1
-            if j < len(flowables):
-                keep_with_next(flowables[i:j])
-    return flowables
+    return guard_headings(flowables)  # PK-33f: keine Ueberschrift allein am Seitenende
 
 
 def _customer_sustainability_line(line):
@@ -380,8 +361,13 @@ def _section_title(text: str):
         f'<font color="#475569" size="9"><b>{_esc(text).upper()}</b></font>',
         style,
     )
-    title._ares_section_title = True  # PK-33e: bleibt mit dem Inhalt zusammen
     return title
+
+
+def _block_heading_style(base):
+    """Baustein-Kopf: Stil ``AresBlockHeading`` (``header.HEADING_STYLE_NAMES``)."""
+    from reportlab.lib.styles import ParagraphStyle
+    return ParagraphStyle("AresBlockHeading", parent=base)
 
 
 def _para_cell():

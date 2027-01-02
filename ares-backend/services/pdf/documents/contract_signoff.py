@@ -14,7 +14,7 @@ from services.pdf.components.depotcheck_soll import (
     make_summary_text,
     make_target_allocation_bars,
 )
-from services.pdf.components.header import _esc, keep_with_next, make_banner_header
+from services.pdf.components.header import _esc, guard_headings, make_banner_header
 from services.pdf.components.single_report_disclaimer import make_single_report_cover
 # H-193 Fixrunde 1: Text und Box stehen zentral in components/unterschrift.py
 # (NOT_FOR_SIGNATURE_TEXT hier nur noch Re-Export fuer Bestandsaufrufer).
@@ -102,8 +102,7 @@ def build_contract_signoff_flowables(
     _start_page(flowables, ctx, data, advisory_label, "Subanlageklassen und Ausrichtung")
     flowables.append(make_sub_allocation_table(data.sub_allocations, ctx.base_currency))
     flowables.append(Spacer(1, 7 * mm))
-    # PK-33e (A1197d Nachtrag): Ueberschrift und Text bleiben zusammen.
-    flowables.extend(keep_with_next([_section_title("Portfolioausrichtung")]))
+    flowables.append(_section_title("Portfolioausrichtung"))
     flowables.append(make_summary_text(
         data.portfolio_orientation
         or "Keine separate Portfolioausrichtung dokumentiert."
@@ -166,7 +165,8 @@ def build_contract_signoff_flowables(
         advisor_confirm_text=advisor_confirm_text(data),
         signature_space_mm=18,
     ))
-    return flowables
+    # PK-33f (A1197e P2-1): keine Seite endet mit einer Ueberschrift.
+    return guard_headings(flowables)
 
 
 def _start_page(

@@ -106,11 +106,14 @@ def test_p0_not_disclosable_transaction_costs_are_never_chf_zero_in_any_pdf():
     from services.pdf.documents.advisory_report import make_advisory_styles
 
     payload = _not_disclosable_payload()
-    for text in (_pdf_text([make_cost_table(payload, "CHF")]),
-                 _pdf_text(build_kostenausweis_flowables(payload, make_advisory_styles()))):
+    # PK-33f (A1197e P3-2): im Kostenausweis stehen Satz und Betrag in EINER
+    # Zelle -- «nicht ausweisbar» einmal, danach der Grund.
+    for row, text in (("einmalignichtausweisbarnichtausweisbar", _pdf_text([make_cost_table(payload, "CHF")])),
+                      ("einmalignichtausweisbarNichtjederTiteldesDepots",
+                       _pdf_text(build_kostenausweis_flowables(payload, make_advisory_styles())))):
         # Zeilenumbrueche der Zellen ignorieren (Textextraktion trennt Woerter).
         flat = re.sub(r"\s+", "", text)
-        assert "TransaktionskostenUmsetzungeinmalignichtausweisbarnichtausweisbar" in flat, flat
+        assert "TransaktionskostenUmsetzung" + row in flat, flat
         assert "TotaleinmaligeKostenohneTransaktionskosten(nichtausweisbar)" in flat \
             or "TotaleinmaligohneTransaktionskosten(nichtausweisbar)" in flat, flat
         assert "ohneTransaktionskosten(nichtausweisbar)" in flat.split("Gesamtkosten", 1)[1], flat

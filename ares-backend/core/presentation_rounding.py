@@ -654,6 +654,22 @@ def format_amount_minor(minor: Any, currency: str = "CHF", *, decimals: int = 0)
     return format_stored_amount(minor, unit, decimals)
 
 
+def format_chf_rappen(rappen: Any, *, with_unit: bool = True, currency: str = "CHF") -> str:
+    """`1234500` -> `CHF 12'345`. None -> '—' falls with_unit, sonst '0'.
+
+    `currency` (2026-08-07, CEO/CFO/CIO-Audit): Betraege sind intern immer
+    Rappen/Cents der Mandats-Waehrung (nicht zwingend CHF) -- der Aufrufer
+    muss `mandate.base_currency` durchreichen. PK-33f: hierher verschoben
+    (vorher services.pdf.components.swiss_numbers, das weiter re-exportiert).
+    """
+    if to_decimal(rappen) is None:
+        return NO_VALUE if with_unit else "0"
+    unit = str(currency or "CHF").upper().strip() or "CHF"
+    # N-894-01: Rappen-Felder immer Exponent 2 (auch JPY), Anzeige ganze Einheiten.
+    text = format_money_minor(rappen, unit, STORAGE_EXPONENT, 0)
+    return text if with_unit else text[len(unit) + 1:]
+
+
 def format_minor_number(minor: Any, *, exponent: int = 2, decimals: int = 0) -> str:
     """Minor-Units -> Zahl ohne Waehrung (``1234550 -> 12'346``), Half-up."""
     d = to_decimal(minor)
@@ -686,7 +702,7 @@ __all__ = [
     "CANONICAL_ASSET_CLASS_ORDER", "CURRENCY_EXPONENTS", "GOLDEN_FILENAME", "NO_VALUE",
     "ROUNDING_POLICY_VERSION", "STORAGE_EXPONENT", "allocation_pct_texts", "display_decimals", "format_stored_amount", "apportion_bucket_bps",
     "apportion_percent_bps", "apportion_sub_bps", "apportion_units", "asset_class_key", "currency_exponent",
-    "format_amount_minor", "format_apportioned_percent_bps", "format_bps_as_pct",
+    "format_amount_minor", "format_apportioned_percent_bps", "format_bps_as_pct", "format_chf_rappen",
     "format_bps_signed_pct", "format_compact_amount", "format_decimal", "format_minor_number",
     "format_money_compact_minor", "format_money_minor", "format_number", "format_pct_value",
     "format_bps_as_probability", "format_percent", "format_percent_bps", "format_pp_bps", "format_pp_difference_bps", "format_probability_pct", "format_signed_money_minor",
