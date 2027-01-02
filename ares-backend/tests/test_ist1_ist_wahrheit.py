@@ -121,6 +121,19 @@ def test_advisory_basis_boundaries_exact_plus_minus_one_unit(eq, liq, eq_in, liq
     assert out["reserve_rappen"] == 200_000 and out["strategie_rappen"] == 800_000
 
 
+@pytest.mark.parametrize("liq,inside", [(240_000, True), (239_999, False), (320_000, True), (320_001, False)])
+def test_advisory_basis_reserve_counts_in_a_non_fixed_liquidity_band(liq, inside):
+    """Liquiditaetsband 5-15 % von S (40'000-120'000) plus Reserve 200'000 =
+    240'000-320'000 von B = 1'000'000 (24.0 %-32.0 %), exakt +/- 1 Rappen."""
+    from services.depot_check import advisory_basis_comparison
+    ta = _basis_ta(band_liquidity_min_bps=500, band_liquidity_max_bps=1500)
+    buckets = {k: {"ist_rappen": 0, "ist_bps": 0} for k in KEYS}
+    buckets["liquidity"] = {"ist_rappen": liq, "ist_bps": _half_up(F(liq, 1_000_000) * 10000)}
+    row = advisory_basis_comparison(ta, buckets, 1_000_000, "CHF")["zeilen"]["liquidity"]
+    assert row["in_band"] is inside
+    assert (row["band_min_bps"], row["band_max_bps"]) == (2400, 3200)
+
+
 def test_advisory_basis_not_applied_without_reserve_and_fixed_band():
     from services.depot_check import advisory_basis_comparison
     ta = _basis_ta(external_reserve_at_generation_rappen=0, band_liquidity_min_bps=0, band_liquidity_max_bps=2000)
