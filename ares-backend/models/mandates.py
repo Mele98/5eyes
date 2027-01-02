@@ -68,11 +68,20 @@ class Mandate(Base):
     # Bestandsmandate). Nutzt denselben tax_jurisdiction/tax_overrides_json
     # wie der steuer-bewusste Optimizer-Pfad (Single-Source-of-Truth).
     tax_estimate_in_cashflow_enabled = Column(Integer, default=0)
+    # H-316 (Owner H-315): Gebuehr eines investierbaren Benchmarks (kanonisches
+    # JSON, core.fee_agreement). NULL = Index vor Kosten. Kein Input der
+    # Allokation (wirkt nur auf Backtest und den eigenen Depotcheck-Snapshot V3):
+    # nicht im Siegel des Beratungsentscheids (= models.clients.ADVISORY_HASH_EXEMPT_INFO_KEY,
+    # Gleichheitstest tests/test_h316_side_fees_freshness.py).
+    benchmark_fee_json = Column(String, info={"advisory_hash_exempt": True})
     created_at = Column(String, nullable=False)
     updated_at = Column(String, nullable=False)
     deleted_at = Column(String)
 
     client = relationship("Client", back_populates="mandates")
+    # W4-4 (H-314): Firma des Mandats (nur lesend), Quelle des Planungsstandards
+    # der Lebensdauer (services.mortality.horizon.planning_quantile_bps_for).
+    tenant = relationship("Tenant", viewonly=True, lazy="select")
     risk_assessments = relationship("RiskAssessment", back_populates="mandate")
     goals = relationship("Goal", back_populates="mandate")
     planning_assumptions = relationship("PlanningAssumption", back_populates="mandate")

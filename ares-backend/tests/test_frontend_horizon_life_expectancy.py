@@ -1,44 +1,47 @@
-"""Regressions-Sperre: Projektions-/X-Achsen-Horizont = Geburtsjahr + 83 (Mann)
-/ + 85 (Frau), bei Paaren die laengere Lebenserwartung. Greift fuer SOLL/IST-
-Vergleich (Sim-Horizont) UND Verzehr-Chart (Cashflow-Projektion). Verhindert,
-dass die X-Achse wieder vor dem Kurvenende endet (Bug: Achse bis ~2036).
+"""Regressions-Sperre: Projektions-/X-Achsen-Horizont bis zum Lebensende.
+
+H-299 (Owner-Frage Q7): der Browser rechnet das Lebensende NICHT mehr selbst
+(frueher Geburtsjahr + 83/85, ohne Bezug zum heutigen Alter). Ohne Berater-
+Override leitet das Backend den Horizont ab (BFS-Sterbetafel, Paar = laenger
+lebende Person, alle Cashflows abgedeckt) und liefert das Lebensende-Jahr in
+der Cashflow-Projektion mit. Verhindert weiterhin, dass die X-Achse vor dem
+Kurvenende endet (Bug: Achse bis ~2036).
 """
 from pathlib import Path
+from tests.monolith_source import read_monolith_bundle  # H3/I-04: inkl. ausgelagerter Teile
 
 
 HTML_PATH = Path(__file__).resolve().parents[2] / "ares-desktop" / "frontend" / "ares.html"
 
 
 def _html() -> str:
-    return HTML_PATH.read_text(encoding="utf-8")
+    return read_monolith_bundle()
 
 
 def test_life_expectancy_helpers_exist():
     html = _html()
     assert "function _lifeExpectancyEndYear()" in html
-    assert "function _lifeExpectancyHorizonYears()" in html
+    assert "function _lifeExpectancyHorizonYears()" not in html
 
 
-def test_life_expectancy_rule_83_85_by_salutation():
+def test_life_expectancy_comes_from_backend_projection():
     html = _html()
-    # Maenner (Anrede "Herr") +83, sonst (Frau/unbekannt) +85.
-    assert "indexOf('herr')" in html
-    assert "by+(isMale?83:85)" in html
+    assert "by+(isMale?83:85)" not in html
+    assert "p.life_expectancy_year" in html
 
 
-def test_household_uses_longer_life_expectancy():
+def test_household_life_expectancy_is_backend_owned():
     html = _html()
-    # Partner einbeziehen + Maximum (Verzehr bis beide Personen weg).
-    # arrMax (stack-sicher, A1-Fix #362) ersetzt das fruehere Math.max.apply(null,ends).
-    assert "currentPersona.partner_date_of_birth" in html
-    assert "arrMax(ends)" in html
+    # Partner/Haushalt wertet das Backend aus (planning_life_expectancy_year);
+    # der Browser fuehrt keine eigene Maximum-Bildung ueber Geburtsjahre mehr.
+    assert "arrMax(ends)" not in html
 
 
-def test_cashflow_horizon_falls_back_to_life_expectancy():
+def test_cashflow_horizon_without_override_is_derived_by_backend():
     html = _html()
     assert "function effectiveCashflowProjectionHorizon()" in html
-    # Berater-Override hat Vorrang, danach Lebenserwartung.
-    assert "_lifeExpectancyHorizonYears()" in html
+    # Nur der Berater-Override geht als horizon_years an das Backend.
+    assert "_lifeExpectancyHorizonYears()" not in html
 
 
 def test_simulation_horizon_reaches_life_expectancy():

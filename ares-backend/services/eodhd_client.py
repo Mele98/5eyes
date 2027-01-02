@@ -9,6 +9,12 @@ from urllib.request import Request, urlopen
 from config import settings, user_agent
 from services.market_data.exceptions import RateLimitError
 
+# E4-5 (Auflage der Abnahme vom 15.12.2026): ``RateLimitError`` gehoert
+# AUSDRUECKLICH zur Schnittstelle dieses Clients -- ``preview_eodhd_reference``
+# wirft ihn bei HTTP 429, und Aufrufer (routers.review) fangen ihn ueber diesen
+# Client. Kein zufaelliger Mitimport: die Liste unten ist der Vertrag.
+__all__ = ["RateLimitError", "preview_eodhd_reference"]
+
 
 EODHD_SEARCH_URL = "https://eodhd.com/api/search/{query}"
 

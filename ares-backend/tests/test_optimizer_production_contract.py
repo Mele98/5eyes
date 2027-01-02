@@ -208,7 +208,7 @@ def _sub_weight(rows, label: str) -> int:
     )
 
 
-def _generate(session_factory, mandate_id: str, advisor_id: str, preferences: dict):
+def _generate(session_factory, mandate_id: str, advisor_id: str, preferences: dict, stress_fx=None):
     with session_factory() as session:
         mandate = session.query(Mandate).filter(Mandate.id == mandate_id).one()
         result = pe.generate_target_allocation(
@@ -216,6 +216,7 @@ def _generate(session_factory, mandate_id: str, advisor_id: str, preferences: di
             mandate,
             advisor_id,
             preferences=preferences,
+            stress_fx=stress_fx,
         )
         session.commit()
         return result
@@ -707,17 +708,21 @@ def test_generate_and_reload_label_decision_and_implementation_model_bases(
         assert reporting["total_scope_goal_basis"] == (
             "exact_total_projection_path_v2"
         )
+        # K1 Property-Gate: keine angenommene Wertsteigerung der Direktimmobilie.
         assert reporting["direct_real_estate_return_basis"] == (
-            "position_price_appreciation_plus_explicit_rent_v2"
+            "nominal_flat_plus_explicit_rent_v1"
         )
 
         for model_view in (optimization, reporting):
             assert model_view["real_estate_return_basis"] == (
                 "listed_real_estate_total_return_including_distributions_v1"
             )
+            # K1 Property-Gate: Amortisationsprojektion bis P1-Schliessung aus.
             assert model_view["indirect_amortization_treatment"] == (
-                "pledged_asset_transfer_v1"
+                "disabled_until_p1_closure_v1"
             )
+            assert model_view["property_advanced_features"] == "disabled_until_p1_closure_v1"
+            assert model_view["mortgage_cashflow_treatment"] == "derived_flat_interest_and_amortization_v1"
             assert model_view["direct_real_estate_scope"] == (
                 "external_total_wealth"
             )
@@ -883,6 +888,21 @@ def test_advisory_direct_real_estate_fails_closed_before_solver(
         ).count() == 0
 
 
+@pytest.fixture()
+def _whole_first_year():
+    """H285-01: Betraege ohne Startdatum zaehlen im Stichtagsjahr nur den
+    Restjahres-Anteil. Diese Tests pruefen die Abgrenzung Solver/Reporting,
+    nicht den Stichtag -- der 01.01. laesst das ganze erste Jahr ausstehen
+    (sonst nur im Januar gruen)."""
+    from datetime import date
+
+    from services.valuation_clock import bound_valuation_date
+
+    with bound_valuation_date(date(date.today().year, 1, 1)):
+        yield
+
+
+@pytest.mark.usefixtures("_whole_first_year")
 def test_external_direct_property_rent_remains_reporting_and_solver_cashflow(
     session_factory,
 ):
@@ -950,16 +970,19 @@ def test_external_direct_property_rent_remains_reporting_and_solver_cashflow(
     assert derived_rent.amount_rappen == annual_rent_rappen
 
 
+@pytest.mark.usefixtures("_whole_first_year")
 def test_external_reserve_tax_remains_in_solver_cashflow_after_advisory_carve_out(
     session_factory,
     monkeypatch,
 ):
-    """Only tax on the actually invested advisory pool is solver-dynamic.
+    """Tax on the carved-out reserve stays in the solver, once.
 
-    The reserve carved out before the SAA is economically external to the
-    solver, just like ``Anderes Vermoegen``.  Both slices therefore have to
-    remain in the solver cashflow while reporting still carries tax on total
-    wealth.
+    ``Anderes Vermoegen`` keeps its static slice in the solver cashflow. The
+    reserve carved out before the SAA is taxed too -- since the A-4/A-11
+    acceptance condition (15.12.) dynamically on the reserve-account balance
+    (``reserve_account_tax_series_rappen``), exactly like the report, instead
+    of a static slice on the start reserve that kept running after the
+    release (released money was then taxed twice: in the path and statically).
     """
     monkeypatch.setattr(pe.settings, "optimizer_mode", "stochastic")
     advisor_id, client_id, mandate_id, _assessment_id, _goal_id = (
@@ -1049,8 +1072,9 @@ def test_external_reserve_tax_remains_in_solver_cashflow_after_advisory_carve_ou
     ]
 
     # CH default wealth-tax estimate is 40 bps: reporting sees 1.0m total;
-    # the solver dynamically replaces only 400k investable advisory wealth.
-    # Tax on 100k carved-out reserve + 500k Other Wealth therefore remains.
+    # the solver dynamically replaces the whole 500k advisory wealth: 400k
+    # in the path, the 100k reserve on its account balance. The static slice
+    # on 500k Other Wealth (200_000 Rappen) remains.
     assert reporting_delta and set(reporting_delta) == {-400_000}
     # RESERVE-DOUBLE-COUNT-001: on top of the tax slice, the carved-out
     # reserve re-enters the solver as cash in the years outflows fall due
@@ -1058,8 +1082,22 @@ def test_external_reserve_tax_remains_in_solver_cashflow_after_advisory_carve_ou
     # contract is unchanged.
     # RESERVE-FUNDING-LEDGER-001: the release is exactly the published,
     # source-bound ledger series (a pure floor share is never released).
-    reserve_release = [delta + 240_000 for delta in solver_delta]
+    reserve_release = [delta + 200_000 for delta in solver_delta]
     ledger = generated["reserve_funding_ledger"]
+    from services.optimizer.scenario_engine import reserve_account_tax_series_rappen
+
+    balance = list(solver_kwargs["reserve_balance_series_rappen"])
+    assert balance[0] == external_reserve_rappen
+    reserve_tax = reserve_account_tax_series_rappen(
+        balance, horizon_years=len(solver_delta), tax_regime=solver_kwargs["tax_regime"],
+        base_calendar_year=solver_kwargs["base_calendar_year"],
+        mandate_age_at_start=solver_kwargs.get("mandate_age_at_start"),
+        is_retired=bool(solver_kwargs.get("is_retired")),
+        is_retired_series=solver_kwargs.get("is_retired_series"),
+    )
+    # 40 bps on the balance still on the account; nothing after the release.
+    assert reserve_tax == [int(round(value * 0.004)) for value in balance[: len(reserve_tax)]]
+    assert reserve_tax[0] == 40_000
     assert reserve_release == list(ledger["release_series_rappen"])[: len(reserve_release)]
     assert all(released >= 0 for released in reserve_release)
     assert sum(reserve_release) <= external_reserve_rappen
@@ -1568,7 +1606,10 @@ def test_solver_exception_uses_audited_exact_house_fallback(
 
     monkeypatch.setattr(solver_module, "run_solver", _crashing_solver)
     monkeypatch.setattr(pe.settings, "optimizer_mode", "stochastic")
-    fallback = _generate(session_factory, mandate_id, advisor_id, prefs)
+    # H-306 rest2: Stress nur mit Kursbasis (Kursverhaeltnis 1 = Katalogwerte).
+    from tests.stress_fx_helpers import IDENTITY_FX
+
+    fallback = _generate(session_factory, mandate_id, advisor_id, prefs, stress_fx=IDENTITY_FX)
     target_allocation = fallback["target_allocation"]
 
     assert _weights(target_allocation) == expected_house_weights
@@ -1587,6 +1628,7 @@ def test_solver_exception_uses_audited_exact_house_fallback(
     # solver candidate.
     assert isinstance(fallback["stress_evaluations"], dict)
     assert fallback["stress_evaluations"]
+    assert all(e["available"] and e["currency_converted"] for e in fallback["stress_evaluations"].values())
 
     with session_factory() as session:
         run = session.query(OptimizerRun).filter(
@@ -1699,7 +1741,13 @@ def test_fallback_analytics_are_recomputed_for_active_house_weights(
     assert len(calls) == 1
     target_allocation = result["target_allocation"]
     assert target_allocation.optimization_method == "fallback_house_matrix"
-    assert result["goal_achievability"] == active_analytics
+    # P5c / N-930-01: die Antwort traegt die kanonischen Anzeige-Zeilen (Status
+    # aus M-3 bzw. "nicht bewertbar" samt Anzeige-Feldern); gespeichert bleibt
+    # die Optimierer-Sicht unveraendert (unten).
+    def _sans_status(rows):
+        return [{k: v for k, v in r.items() if k != "status" and not k.startswith("status_")} for r in rows]
+
+    assert _sans_status(result["goal_achievability"]) == _sans_status(active_analytics)
     assert all(
         row.get("goal_id") != "discarded-candidate-only"
         for row in result["goal_achievability"]

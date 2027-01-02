@@ -4,6 +4,14 @@ from __future__ import annotations
 
 from typing import Any
 
+from core.customer_terms import MIN_RISK_SCORE_BLOCK_MESSAGE, MIN_RISK_SCORE_INVALID_MESSAGE
+from core.minimum_risk_score import (
+    InvalidMinRiskScoreError,
+    firm_min_risk_score_bps,
+    is_discretionary_mandate,
+    score_below_minimum,
+)
+from core.reason_codes import DomainError, ReasonCode
 from services.override_reason_quality import validate_override_reason_quality
 from services.risk_questionnaire_integrity import (
     REASON_NOT_STANDARD, known_nonstandard_evidence, nonstandard_profile_message,
@@ -458,3 +466,30 @@ def risk_score_bucket_from_validated_score(score_x10: int) -> int:
         maximum=100,
     )
     return max(1, int(score / 10 + 0.5))
+
+
+def assert_minimum_risk_score_for_assessment(mandate: Any, assessment: Any) -> None:
+    """PK-17 (H-323 B3): ein Vermoegensverwaltungsmandat mit wirksamem Score
+    (derselbe Wert wie in der Engine, ``validate_risk_assessment_model_input``,
+    inkl. Uebersteuerung) unter dem Mindestscore der Firma wird typisiert
+    abgelehnt (409, ``RISK_SCORE_BELOW_FIRM_MINIMUM``). Ohne Schwelle oder fuer
+    eine Anlageberatung: keine Wirkung (Regel: core/minimum_risk_score.py)."""
+    if not is_discretionary_mandate(mandate):
+        return
+    try:
+        threshold = firm_min_risk_score_bps(mandate)
+    except InvalidMinRiskScoreError as exc:  # C-H376-03: fail-closed statt «keine Schwelle»
+        raise DomainError(
+            ReasonCode.RISK_SCORE_FIRM_MINIMUM_INVALID, MIN_RISK_SCORE_INVALID_MESSAGE, http_status=409,
+        ) from exc
+    if threshold is None:
+        return
+    score_x10 = validate_risk_assessment_model_input(assessment, mandate_type=getattr(mandate, "mandate_type", None))
+    if not score_below_minimum(score_x10, threshold):
+        return
+    raise DomainError(
+        ReasonCode.RISK_SCORE_BELOW_FIRM_MINIMUM,
+        MIN_RISK_SCORE_BLOCK_MESSAGE,
+        http_status=409,
+        extra={"min_risk_score_for_mandate_bps": int(threshold), "risk_score_bps": 100 * int(score_x10)},
+    )

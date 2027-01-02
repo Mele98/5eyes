@@ -65,6 +65,7 @@ def _sample_kennzahlen_kwargs(**overrides) -> dict:
         current_cagr_bps=420,
         target_volatility_1y_bps=1200,
         current_volatility_1y_bps=900,
+        risk_free_bps=80,  # K-25a: kein Default mehr, der Satz kommt aus dem Lauf
         currency="CHF",
     )
     defaults.update(overrides)
@@ -73,8 +74,10 @@ def _sample_kennzahlen_kwargs(**overrides) -> dict:
 
 def test_kennzahlen_table_returns_table_when_data_present():
     result = make_sollist_kennzahlen_table(**_sample_kennzahlen_kwargs())
-    assert len(result) == 1
+    # K-25a: Tabelle plus Zeile mit risikofreiem Satz und Quelle.
+    assert len(result) == 2
     assert isinstance(result[0], Table)
+    assert isinstance(result[1], Paragraph)
 
 
 def test_kennzahlen_table_empty_when_no_data_at_all():
@@ -112,8 +115,9 @@ def test_kennzahlen_table_sharpe_row_present_and_formatted():
     sharpe_row = table._cellvalues[-1]
     assert "Sharpe" in sharpe_row[0].text
     # (650-80)/1200 = 0.475, current (420-80)/900 = 0.3778...
-    assert sharpe_row[1].text == f"{(650 - 80) / 1200:.2f}"
-    assert sharpe_row[2].text == f"{(420 - 80) / 900:.2f}"
+    # G7: Half-up (0.475 -> 0.48); vorher Banker's Rounding auf dem Binaerwert (0.47).
+    assert sharpe_row[1].text == "0.48"
+    assert sharpe_row[2].text == "0.38"
 
 
 def test_kennzahlen_table_renders_with_only_target_side_present():
