@@ -37,6 +37,8 @@ from core.customer_terms import (
     READONLY_VIEW_MODE, STRESS_NOTE_HEADINGS, customer_notice_text, customer_term,
     ab_policy_customer_label, customer_decision_footer_label, is_final_document, normalize_mode, short_reference,
     mandate_role_texts,
+    STALE_NOTE_PREFIX, STALE_PROJECTIONS_REFERENCE_TEXT, STALE_TARGETS_HIDDEN_TEXT,
+    STALE_TARGETS_REFERENCE_TEXT, stale_note_text,
 )
 from core.fee_agreement import FORECAST_FEE_SCOPE_NOTE, STRESS_FEE_SCOPE_NOTE, TER_NOT_BOUND_LABEL, TER_NOT_BOUND_REASON
 from core.goal_metric_contract import (
@@ -952,7 +954,7 @@ def _build_ausgangslage_flowables(
     if stale_note:
         # pk69i (#1197 pk33e): der Sachverhalt «Soll-Allokation veraltet» steht
         # einmal prominent am Anfang, vor den Zahlen; die Sektionen verweisen.
-        out.append(Paragraph("<b>Achtung:</b> " + _escape(stale_note),
+        out.append(Paragraph(_stale_achtung(stale_note),
                              _ar_paragraph_style(styles["caption"], color=COLOR_STATUS_ROT)))
         out.append(Spacer(1, 2 * mm))
         out.append(Paragraph(_escape(STALE_TARGETS_HIDDEN_TEXT),
@@ -994,7 +996,9 @@ def _build_ausgangslage_flowables(
     out.append(Spacer(1, 3 * mm))
     gate = projection_gate if isinstance(projection_gate, dict) else {}
     gate_hint = str(gate.get("hinweis") or "").strip()
-    if gate.get("projections_hidden") and gate_hint:
+    # pk69i (A1197e): ist die Staleness schon oben genannt (inkl. «Prognosen
+    # ... nicht angezeigt»), entfaellt die zweite «Achtung»-Zeile hier.
+    if gate.get("projections_hidden") and gate_hint and not (stale_note and _gate_is_stale(gate)):
         out.append(Paragraph(
             "<b>Achtung:</b> " + _escape(gate_hint), styles["body"],
         ))
@@ -1627,22 +1631,60 @@ def _build_asset_allocation_flowables(aa: dict, styles: dict) -> list[Any]:
     )
 
 
-_STALE_TARGETS_FALLBACK_HINWEIS = (
-    "Hinweis: Soll-Allokation ist veraltet. Strategie neu berechnen."
-)
-STALE_TARGETS_HIDDEN_TEXT = (
-    "Die bisherigen Zielgewichte und Bandbreiten werden nicht "
-    "angezeigt, bis die Strategie neu berechnet ist."
-)
-#: pk69i (#1197 pk33e): kurzer Verweis in den Sektionen (der Satz steht einmal
-#: in der Ausgangslage, vor den Zahlen).
-STALE_TARGETS_REFERENCE_TEXT = "Soll-Allokation veraltet – siehe Hinweis in der Ausgangslage."
+#: pk69i (#1197 pk33e, A1197e): Texte aus core.customer_terms (eine Quelle);
+#: der Satz steht einmal in der Ausgangslage, die Sektionen tragen den Verweis.
 _STALE_SECTIONS = ("asset_allocation", "risikowaehrungen", "branchen", "building_blocks")
 _STALE_TEXT_FIELDS = ("staleness_hinweis", "anmerkungen", "erklaerung", "analyse")
 
 
 def _report_stale_note(payload: dict) -> str | None:
     return payload.get("_stale_note")
+
+
+def _stale_achtung(note: object) -> str:
+    """Genau ein Praefix vor dem Hinweis (kein «Achtung: Hinweis: …»)."""
+    return f"<b>{STALE_NOTE_PREFIX}</b> " + _escape(stale_note_text(note))
+
+
+def _gate_is_stale(gate: object) -> bool:
+    return isinstance(gate, dict) and bool(gate.get("projections_hidden")) and gate.get("status") == "stale"
+
+
+def _stale_refs_elsewhere(payload: dict, note: str) -> dict:
+    """pk69i (A1197e): weitere Wiederholungen desselben Sachverhalts im Bericht
+    (Depotcheck-Befund Asset Allocation, Monte-Carlo-Hinweis, Risikobudget)
+    tragen nur den kurzen Verweis."""
+    out = payload
+    core = stale_note_text(note).rstrip(".")
+    core = core[:-len(" Strategie neu berechnen")] if core.endswith(" Strategie neu berechnen") else core
+    core = core.rstrip(".")
+    erk = payload.get("erkenntnisse")
+    if isinstance(erk, dict) and isinstance(erk.get("checks"), list):
+        checks = []
+        for check in erk["checks"]:
+            text = str((check or {}).get("beurteilung") or "") if isinstance(check, dict) else ""
+            if core and text.startswith(core):
+                rest = text[len(core):].lstrip(" .-–")
+                check = dict(check, beurteilung=STALE_TARGETS_REFERENCE_TEXT + (f" {rest}" if rest else ""))
+            checks.append(check)
+        out = dict(out, erkenntnisse=dict(erk, checks=checks))
+    gate = payload.get("projection_gate")
+    if _gate_is_stale(gate):
+        # Der Gate-Hinweis und seine Begruendung (in Monte-Carlo, Zielkompatibilitaet,
+        # Stress usw. woertlich wiederholt) -> ueberall der eine Verweis.
+        repeated = {str(gate.get(k) or "").strip() for k in ("note", "hinweis")} - {""}
+
+        def refs(value):
+            if isinstance(value, str):
+                return STALE_PROJECTIONS_REFERENCE_TEXT if value.strip() in repeated else value
+            if isinstance(value, dict):
+                return {k: refs(v) for k, v in value.items()}
+            if isinstance(value, list):
+                return [refs(v) for v in value]
+            return value
+        out = {k: (v if k == "projection_gate" else refs(v)) for k, v in out.items()}
+        out["projection_gate"] = dict(gate, hinweis=STALE_PROJECTIONS_REFERENCE_TEXT)
+    return out
 
 
 def _stale_note_once(payload: dict) -> dict:
@@ -1671,7 +1713,7 @@ def _stale_note_once(payload: dict) -> dict:
                 if field == "staleness_hinweis" or copy.get(field):
                     copy[field] = STALE_TARGETS_REFERENCE_TEXT
         out[key] = copy
-    return out
+    return _stale_refs_elsewhere(out, note)
 
 
 def _stale_targets_hidden_flowables(
@@ -1679,7 +1721,7 @@ def _stale_targets_hidden_flowables(
 ) -> list[Any]:
     """STALE-ALLOCATION-HIDE-TARGETS-001: Sektionskopf + Hinweis, keine
     Zielzahlen."""
-    text = hinweis.strip() or _STALE_TARGETS_FALLBACK_HINWEIS
+    text = hinweis.strip()
     if text == STALE_TARGETS_REFERENCE_TEXT:  # pk69i: nur Verweis, kein zweiter Satz
         return [
             Paragraph(kicker, styles["kicker"]),
@@ -1696,7 +1738,7 @@ def _stale_targets_hidden_flowables(
         _hr(),
         Spacer(1, 5 * mm),
         Paragraph(
-            "<b>Achtung:</b> " + _escape(text),
+            _stale_achtung(text),
             _ar_paragraph_style(styles["caption"], color=COLOR_STATUS_ROT),
         ),
         Spacer(1, 2 * mm),
@@ -2655,7 +2697,7 @@ def _build_building_blocks_flowables(bb: dict, styles: dict) -> list[Any]:
     if bb.get("target_allocation_stale") and staleness_hinweis:
         out.append(Paragraph(
             _escape(staleness_hinweis) if staleness_hinweis == STALE_TARGETS_REFERENCE_TEXT
-            else "<b>Achtung:</b> " + _escape(staleness_hinweis),
+            else _stale_achtung(staleness_hinweis),
             _ar_paragraph_style(styles["caption"], color=COLOR_STATUS_ROT),
         ))
         out.append(Spacer(1, 3 * mm))

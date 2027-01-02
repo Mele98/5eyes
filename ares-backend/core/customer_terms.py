@@ -3758,3 +3758,32 @@ def stored_contract_mandate_type(content: object, title: object) -> str | None:
             if key:
                 return key
     return None
+
+
+# ---------------------------------------------------------------------------
+# pk69i (#1197 pk33e, A1197e H-400 P3 «Offen 1»): veraltete Soll-Allokation im
+# Beratungsbericht. Der Sachverhalt steht einmal, am Anfang, mit EINEM Praefix;
+# Sektionen tragen nur den kurzen Verweis. Einzige Quelle dieser Kundentexte.
+STALE_NOTE_PREFIX = "Achtung:"
+STALE_TARGETS_HIDDEN_TEXT = (
+    "Die bisherigen Zielgewichte, Bandbreiten und Prognosen werden nicht "
+    "angezeigt, bis die Strategie neu berechnet ist."
+)
+STALE_TARGETS_REFERENCE_TEXT = "Soll-Allokation veraltet – siehe Hinweis in der Ausgangslage."
+STALE_PROJECTIONS_REFERENCE_TEXT = "Prognosen ausgeblendet – siehe Hinweis in der Ausgangslage."
+STALE_TARGETS_FALLBACK_TEXT = "Soll-Allokation ist veraltet. Strategie neu berechnen."
+_STALE_NOTE_LEADING_PREFIXES = ("Hinweis:", "Achtung:")
+
+
+def stale_note_text(note: object) -> str:
+    """Hinweistext ohne eigenes Praefix («Hinweis:»/«Achtung:», auch gestapelt):
+    das Dokument setzt genau ein Praefix (STALE_NOTE_PREFIX)."""
+    text = " ".join(str(note or "").split())
+    changed = True
+    while changed:
+        changed = False
+        for prefix in _STALE_NOTE_LEADING_PREFIXES:
+            if text.startswith(prefix):
+                text = text[len(prefix):].strip()
+                changed = True
+    return text or STALE_TARGETS_FALLBACK_TEXT

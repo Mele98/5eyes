@@ -541,11 +541,15 @@ def test_stale_allocation_note_appears_once_at_the_start_of_the_report():
         STALE_TARGETS_HIDDEN_TEXT, STALE_TARGETS_REFERENCE_TEXT, render_advisory_report_pdf_from_payload,
     )
 
+    from core.customer_terms import stale_note_text
+
     pages = [" ".join(p.split()) for p in _pages(render_advisory_report_pdf_from_payload(_stale_payload()))]
     flat = " ".join(pages)
-    assert flat.count(STALE_NOTE) == 1, flat.count(STALE_NOTE)
+    note = stale_note_text(STALE_NOTE)  # ein Praefix: «Achtung:» ersetzt «Hinweis:»
+    assert flat.count(note) == 1 and flat.count("Achtung: " + note) == 1, flat.count(note)
+    assert "Achtung: Hinweis" not in flat
     assert flat.count(STALE_TARGETS_HIDDEN_TEXT) == 1
-    first = next(i for i, p in enumerate(pages) if STALE_NOTE in p)
+    first = next(i for i, p in enumerate(pages) if note in p)
     assert "Ausgangslage" in pages[first], pages[first][:300]
     assert flat.count(STALE_TARGETS_REFERENCE_TEXT) == 4, flat.count(STALE_TARGETS_REFERENCE_TEXT)
     # Ohne Staleness: kein Hinweis, kein Verweis.
@@ -564,8 +568,32 @@ def test_stale_note_once_in_the_report_of_a_real_payload(session):  # noqa: F811
     adv, mandate = stale._seed(session)
     stale._reduce_largest_position(session, mandate)
     add_protocol_entry(session, mandate, adv)
+    from core.customer_terms import (STALE_PROJECTIONS_REFERENCE_TEXT, STALE_TARGETS_HIDDEN_TEXT,
+                                     STALE_TARGETS_REFERENCE_TEXT, stale_note_text)
+
     payload = compute_advisory_report(session, mandate, advisor=adv)
-    note = " ".join(str(payload["building_blocks"]["staleness_hinweis"] or "").split())
-    assert note and payload["building_blocks"]["soll_ausgeblendet"] is True
+    raw = " ".join(str(payload["building_blocks"]["staleness_hinweis"] or "").split())
+    assert raw.startswith("Hinweis: ") and payload["building_blocks"]["soll_ausgeblendet"] is True
+    note = stale_note_text(raw)
+    assert payload["projection_gate"]["status"] == "stale"  # Positivkontrolle: Gate ausgeblendet
     flat = " ".join(" ".join(_pages(render_advisory_report_pdf_from_payload(payload))).split())
+    # A1197e (H-400 P3 «Offen 1»): einmal, ein Praefix, keine zweite «Achtung»-Zeile.
     assert flat.count(note) == 1, (flat.count(note), note)
+    assert flat.count("Achtung: " + note) == 1
+    assert "Achtung: Hinweis" not in flat and "Hinweis: Soll-Allokation" not in flat
+    assert flat.count("Achtung:") == 1, flat.count("Achtung:")
+    assert flat.count(STALE_TARGETS_HIDDEN_TEXT) == 1
+    # Alle weiteren Stellen desselben Sachverhalts: nur der Verweis.
+    assert "Soll-Allokation veraltet – Projektionen ausgeblendet" not in flat
+    assert "Vermoegen, Cashflows oder Ziele" not in flat
+    assert flat.count("Soll-Allokation ist veraltet") == 1, flat.count("Soll-Allokation ist veraltet")
+    assert flat.count(STALE_TARGETS_REFERENCE_TEXT) >= 4 and STALE_PROJECTIONS_REFERENCE_TEXT in flat
+
+
+def test_stale_note_text_keeps_exactly_one_prefix():
+    from core.customer_terms import STALE_TARGETS_FALLBACK_TEXT, stale_note_text
+
+    assert stale_note_text("Hinweis: Soll-Allokation ist veraltet: X.") == "Soll-Allokation ist veraltet: X."
+    assert stale_note_text("Achtung: Hinweis:  Soll-Allokation ist veraltet.") == "Soll-Allokation ist veraltet."
+    assert stale_note_text("Soll-Allokation ist veraltet.") == "Soll-Allokation ist veraltet."
+    assert stale_note_text("") == STALE_TARGETS_FALLBACK_TEXT
