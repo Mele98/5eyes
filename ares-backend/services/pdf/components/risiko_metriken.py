@@ -160,7 +160,7 @@ def _fmt_pct(bps: int | None, *, neg: bool = False) -> str:
     if bps is None or bps == 0:
         return "—"
     if neg and bps > 0:
-        return "−" + format_bps_as_pct(bps, decimals=2)
+        return "-" + format_bps_as_pct(bps, decimals=2)  # H-399 D7: PDF = Hausregel 7 plain (ASCII)
     return format_bps_as_pct(bps, decimals=2)
 
 

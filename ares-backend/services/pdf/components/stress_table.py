@@ -11,7 +11,7 @@ from reportlab.platypus.flowables import Flowable
 
 from services.pdf.components.header import _esc
 from core.customer_terms import HYPO_NOTE_CONTINUED, STRESS_RECOVERY_SHORT_LABEL, stress_recovery_text
-from core.presentation_rounding import format_bps_loss_pct, format_bps_signed_pct
+from core.presentation_rounding import format_bps_loss_pct, format_bps_signed_pct, plain_minus
 from services.pdf.styles import (
     COLOR_BORDER,
     COLOR_TABLE_HEADER_BG,
@@ -167,7 +167,7 @@ def make_hypothetical_table(block: dict, width: float, sides=None) -> Table:
                                    for h in (_head(f"{label} ({block['referenzwaehrung']})", 2),
                                              _head("in %", 2))]]
     for row in block.get("zeilen") or []:
-        line = [_cell(row["label"], bold=True)]
+        line = [_cell(plain_minus(row["label"]), bold=True)]  # H-399 D7: PDF-Minus ASCII
         for key, _label in sides:
             cell = row[key]
             shown = cell.get("status") == "berechnet"

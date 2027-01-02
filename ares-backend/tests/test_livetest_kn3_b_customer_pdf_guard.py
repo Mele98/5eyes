@@ -561,6 +561,34 @@ def test_no_minus_100_and_no_100_percent_drawdown_on_depletion(rendered):
     assert not offenders, offenders
 
 
+# H-399 D7: eine Minus-Regel je Kanal (Hausregel 7, core/presentation_rounding.py):
+# im PDF ASCII «-», in der App U+2212. Kein U+2212 vor einer Ziffer in einem Kunden-PDF.
+# Vorzeichen = U+2212 direkt vor der Ziffer; ein Rechenzeichen («n \u2212 1») ist keins.
+_TYPOGRAPHIC_MINUS_DIGIT = re.compile(r".{0,40}\u2212\d.{0,12}")
+# Begruendete Allowlist: wortgetreue Antworttexte des Risiko-Fragebogens (Integritaets-
+# Hash services/risk_questionnaire_integrity.py, FINMA-Vorlage, §2 unveraendert).
+MINUS_ALLOWLIST = ("Wertschwankung ca. \u2212",)
+
+
+def typographic_minus_hits(text: str) -> list[str]:
+    flat = " ".join(text.split())
+    return [hit for hit in _TYPOGRAPHIC_MINUS_DIGIT.findall(flat) if not any(a in hit for a in MINUS_ALLOWLIST)]
+
+
+def test_no_typographic_minus_before_a_digit_in_customer_pdfs(rendered_all):
+    offenders = {name: hits for name, text in _texts(rendered_all).items() if (hits := typographic_minus_hits(text))}
+    assert not offenders, "\n".join(f"{name}: {hits}" for name, hits in offenders.items())
+    # Die Allowlist ist belegt (sonst gehoert der Eintrag weg).
+    assert all(any(a in " ".join(t.split()) for t in _texts(rendered_all).values()) for a in MINUS_ALLOWLIST)
+
+
+def test_typographic_minus_detector_positive_and_negative_controls():
+    assert typographic_minus_hits("negativ, etwa \u22128 %, beträgt der VaR \u22128 %")
+    assert typographic_minus_hits("Hypothek \u2212900'000")
+    assert not typographic_minus_hits("VaR 95 -12.0 % und Differenz heute \u2212 vorgeschlagen, n \u2212 1")
+    assert not typographic_minus_hits("(Wertschwankung ca. \u22124 % bis +6 %)")
+
+
 def test_guard_patterns_detect_the_old_output():
     """Positivkontrolle der Muster (Befund-Texte aus Dok. 118 / H-167 R2)."""
     assert _MINUS_100.search("Erw. Rendite −100.0 %")

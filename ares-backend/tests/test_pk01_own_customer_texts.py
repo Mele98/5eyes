@@ -863,7 +863,7 @@ def test_var_text_names_a_loss_not_a_negative_return(returns, var_bps):
 
     assert max(0, -_percentile(returns, 0.05)) == var_bps
     var = dict(st.kennzahlen_definitions(None))["VaR"]
-    assert "Ist diese Rendite negativ, etwa −8 %, beträgt der VaR −8 %" in var
+    assert "Ist diese Rendite negativ, etwa -8 %, beträgt der VaR -8 %" in var  # H-399 D7: PDF ASCII
     assert "ist sie null oder positiv, wird 0 % ausgewiesen" in var
 
 

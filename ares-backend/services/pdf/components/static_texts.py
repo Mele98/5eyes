@@ -541,7 +541,7 @@ KENNZAHLEN_DEFINITIONS = [
         "zum Konfidenzniveau 95 %. Grundlage ist der 5-%-Wert (5-%-Quantil, "
         "eine Schwelle) der simulierten Renditen im ersten Jahr, ohne Ein- und "
         "Auszahlungen. Ist diese Rendite "
-        "negativ, etwa −8 %, beträgt der VaR −8 %; ist sie null oder positiv, "
+        "negativ, etwa -8 %, beträgt der VaR -8 %; ist sie null oder positiv, "
         "wird 0 % ausgewiesen. Wie hoch Verluste jenseits dieser Schwelle "
         "ausfallen, sagt der VaR nicht.",
     ),

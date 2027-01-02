@@ -203,9 +203,10 @@ def _format_amount(rappen: int, currency: str = "CHF") -> str:
 
 
 def _format_signed_amount(rappen: int, currency: str = "CHF") -> str:
-    """Wie ``_format_amount``, negative Betraege mit typografischem Minus."""
+    """Wie ``_format_amount``, negative Betraege mit Minus nach Hausregel 7
+    (PDF ``plain``: ASCII «-», H-399 D7)."""
     if rappen < 0:
-        return "−" + _format_amount(-rappen, currency)
+        return "-" + _format_amount(-rappen, currency)
     return _format_amount(rappen, currency)
 
 

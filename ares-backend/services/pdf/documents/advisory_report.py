@@ -104,6 +104,7 @@ from services.pdf.components.advisory_palette import (
 )
 from core.presentation_rounding import (
     allocation_pct_texts, format_bps_loss_pct, format_probability, format_pp_bps, format_pp_difference_bps,
+    plain_minus,
 )
 from services.pdf.components.mc_paths_chart import build_mc_paths_drawing, fan_value_basis_note
 from services.pdf.components.swiss_numbers import (
@@ -3193,7 +3194,7 @@ def _hypothetical_table(block: dict, styles: dict) -> Table:
         shown = cell.get("status") == "berechnet"
         color = COLOR_STATUS_ROT if shown and int(cell.get("loss_rappen") or 0) < 0 else COLOR_INK_MUTED
         rows.append([
-            _hypo_cell(row["label"], styles, bold=True),
+            _hypo_cell(plain_minus(row["label"]), styles, bold=True),  # H-399 D7: PDF-Minus ASCII
             _hypo_cell(cell["betrag_text"] if shown else "—", styles, color=color, right=True),
             _hypo_cell(cell["prozent_text"] if shown else "—", styles, color=color, right=True, bold=shown),
         ])

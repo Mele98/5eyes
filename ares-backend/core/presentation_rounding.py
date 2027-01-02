@@ -246,6 +246,15 @@ def format_probability_pct(value_pct: Any, *, typography: str = "plain") -> str:
     return format_percent(value_pct, 0, typography=typography)
 
 
+def plain_minus(text: Any) -> str:
+    """H-399 D7 (Hausregel 7): Glyphenschicht ``screen`` -> ``plain`` fuer einen
+    fertigen Kundentext, der in beiden Kanaelen steht (z. B. Szenario «Euro
+    −15 %»): im PDF wird jedes Vorzeichen U+2212 direkt vor einer Ziffer
+    ASCII «-». Rechenzeichen («n − 1») bleiben; die Ziffern sind gleich."""
+    s = str(text)
+    return "".join("-" if ch == "\u2212" and s[i + 1:i + 2].isdigit() else ch for i, ch in enumerate(s))
+
+
 def _tenths_compare(d: tuple[bool, int, int]) -> tuple[int, int]:
     """Nichtnegativer Wert in Zehnteln als (ganze Zehntel, Rest>0) -- exakt,
     ohne Fliesskomma (vergleichbar mit (995, 0), (1000, 0), (5, 0))."""

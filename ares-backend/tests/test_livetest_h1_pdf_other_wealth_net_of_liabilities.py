@@ -58,14 +58,14 @@ def test_other_wealth_total_is_net_of_mortgage():
     total_line = _total_text(text)
     assert "200'000" in total_line
     # Die Verbindlichkeit ist als Abzug erkennbar, nicht als Aktivum.
-    assert "−300'000" in text
+    assert "-300'000" in text and "−" not in text  # H-399 D7: PDF-Minus ASCII
 
 
 def test_liability_without_asset_gives_negative_net_total():
     other = [{"label": "Privatkredit", "amount_rappen": 40_000_00, "kind": "Custom", "is_liability": True}]
     text = _render(make_vermoegensuebersicht_section(ADVISORY, other))
     total_line = _total_text(text)
-    assert "−40'000" in total_line
+    assert "-40'000" in total_line
 
 
 def test_router_marks_liability_assignment(monkeypatch):
