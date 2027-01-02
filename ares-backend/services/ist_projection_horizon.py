@@ -27,7 +27,17 @@ der Allokation ab; die Jahreswerte stammen aus derselben Zeitachse.
 
 from __future__ import annotations
 
+from models.wealth import Goal
 from services.cashflow_timeline import _is_one_off_flow
+from services.goal_revision_decision import included_goals_with_revisions
+# Eine Horizontquelle fuer den Kunden-Router: Lebensende (BFS/Vorgabe) ueber
+# services.planning_horizon, hier mitgefuehrt (kein zweiter Importweg).
+from services.planning_horizon import LifeExpectancyUnavailableError, life_expectancy_basis_for
+from services.portfolio_engine import _strictly_active_rows
+from services.portfolio_engine_mc_simulation import _simulation_horizon_derivation
+
+__all__ = ["LifeExpectancyUnavailableError", "allocation_horizon_years", "ist_projection_horizon_years",
+           "life_expectancy_basis_for"]
 
 DEFAULT_IST_HORIZON_YEARS = 40
 MAX_IST_HORIZON_YEARS = 60
@@ -51,11 +61,6 @@ def allocation_horizon_years(db, mandate) -> int | None:
     ungueltigem Aktiv-Flag sperrt wie in der Engine (ValueError)."""
     if mandate is None:
         return None
-    from models.wealth import Goal
-    from services.goal_revision_decision import included_goals_with_revisions
-    from services.portfolio_engine import _strictly_active_rows
-    from services.portfolio_engine_mc_simulation import _simulation_horizon_derivation
-
     rows = db.query(Goal).filter(
         Goal.mandate_id == mandate.id, Goal.deleted_at.is_(None),
     ).order_by(Goal.rank.asc()).all()

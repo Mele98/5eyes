@@ -393,25 +393,28 @@ def test_app_without_any_series_shows_no_curve(api, stichtag):
 # ---------------------------------------------------------------------------
 
 RELOAD_PRELUDE = r"""
-var currentClientId='cl-a', currentMandateId='m-a', cashflowIndexationOn=true, cfCoverageAsked={}, CALLS=[], DRAWN=0;
+var currentClientId='cl-a', cashflowIndexationOn=true, cfCoverageAsked={}, CALLS=[], DRAWN=0, PENDING=[];
 var currentCashflowProjection={client_id:'cl-a',start_year:2027,years:[{year:2027}]};
+function getActiveMandateId(){return 'm-a';}
 function activeMandateParam(mid){return mid?'mandate_id='+mid:'';}
 function clientScopedProjection(p,cid){return p&&p.client_id===cid?p:null;}
 function refreshBaselineChartFromClientData(){DRAWN++;}
 function renderIstProjectionChart(){DRAWN++;}
-var RESP=null;
-var API={get:function(url){CALLS.push(url);return {then:function(f){if(RESP)f(RESP);return {catch:function(){}};}};}};
+var API={get:function(url){CALLS.push(url);return {then:function(f){PENDING.push(f);return {catch:function(){}};}};}};
+function answer(resp){var f=PENDING.shift();f(resp);}
 """
 
 
+def _rows(n):
+    return json.dumps({"client_id": "cl-a", "start_year": 2027, "years": [{"year": 2027 + i} for i in range(n)]})
+
+
 def test_reload_requests_the_longer_series_once_and_redraws():
-    rows = [{"year": 2027 + i} for i in range(30)]
     out = run_js(("requestCashflowProjectionYears",), (
-        "RESP={client_id:'cl-a',start_year:2027,years:" + json.dumps(rows) + "};"
-        "requestCashflowProjectionYears(30);requestCashflowProjectionYears(30);"
+        "requestCashflowProjectionYears(30);requestCashflowProjectionYears(30);answer(" + _rows(30) + ");"
         "var first={calls:CALLS.slice(),len:currentCashflowProjection.years.length,drawn:DRAWN};"
-        "cashflowIndexationOn=false;RESP={client_id:'cl-a',start_year:2027,years:[{year:2027}]};"
-        "requestCashflowProjectionYears(31);requestCashflowProjectionYears(0);requestCashflowProjectionYears(61);"
+        "cashflowIndexationOn=false;requestCashflowProjectionYears(31);answer(" + _rows(1) + ");"
+        "requestCashflowProjectionYears(0);requestCashflowProjectionYears(61);"
         "return {first:first,calls:CALLS,len:currentCashflowProjection.years.length,drawn:DRAWN};"
     ), prelude=RELOAD_PRELUDE)
     assert out["first"] == {"calls": ["/clients/cl-a/cashflow-projection?mandate_id=m-a&horizon_years=30"],
@@ -419,6 +422,20 @@ def test_reload_requests_the_longer_series_once_and_redraws():
     # Kuerzere Antwort als verlangt: nichts ersetzt, nichts neu gezeichnet; 0/61 nie.
     assert out["calls"][1:] == ["/clients/cl-a/cashflow-projection?mandate_id=m-a&horizon_years=31&indexation=false"]
     assert out["len"] == 30 and out["drawn"] == 2
+
+
+def test_reload_never_replaces_a_newer_series_and_waits_for_the_first_load():
+    """Livetest H300-03: waehrend des Ladens (noch keine Reihe) keine Abfrage;
+    kommt inzwischen eine neuere Reihe (Kundenwechsel, Mandat), bleibt sie."""
+    out = run_js(("requestCashflowProjectionYears",), (
+        "requestCashflowProjectionYears(16);"
+        "currentCashflowProjection={client_id:'cl-a',start_year:2027,years:[{year:2027},{year:2028}]};"
+        "answer(" + _rows(16) + ");"
+        "var kept=currentCashflowProjection.years.length;"
+        "currentCashflowProjection=null;requestCashflowProjectionYears(20);"
+        "return {kept:kept,calls:CALLS.length,drawn:DRAWN};"
+    ), prelude=RELOAD_PRELUDE)
+    assert out == {"kept": 2, "calls": 1, "drawn": 0}
 
 
 RESULT_NEEDED = (

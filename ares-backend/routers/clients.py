@@ -60,8 +60,9 @@ from services.audit import KYC_REVIEW_BLOCK_AUDIT_FIELD, kyc_review_block_audit_
 from services import client_portal_access as portal_access
 from services.cashflow_timeline import _projection_cutoff, totals_for_year, valuation_year_months
 from services.data_classification import enforce_data_classification
-from services.planning_horizon import LifeExpectancyUnavailableError, life_expectancy_basis_for
-from services.ist_projection_horizon import allocation_horizon_years, ist_projection_horizon_years  # C-H378-01
+from services.ist_projection_horizon import (  # C-H378-01: eine Horizontquelle (inkl. Lebensende)
+    LifeExpectancyUnavailableError, allocation_horizon_years, ist_projection_horizon_years, life_expectancy_basis_for,
+)
 from core.customer_terms import ist_projection_coverage_note  # C-H378-01
 from services.quota import assert_within_quota
 from services.recommendation_release_gate import (
