@@ -406,11 +406,11 @@
     return (text.charAt(0) === '-' || text.charAt(0) === '\u2212') ? 'negative' : 'positive';
   }
   // App-Farbe zur Regel (CSS-Variablen); invert: kleiner ist besser
-  // (Volatilitaet, TER, Drawdown-Differenz).
+  // (Volatilitaet, TER, Drawdown-Differenz); negative/positive/neutral: Farbe je Ton.
   function signToneColor(displayed, opts) {
     var t = signTone(displayed), o = opts || {};
     if (o.invert) t = t === 'negative' ? 'positive' : (t === 'positive' ? 'negative' : t);
-    if (t === 'negative') return 'var(--neg)';
+    if (t === 'negative') return o.negative || 'var(--neg)';
     if (t === 'positive') return o.positive || 'var(--pos)';
     return o.neutral || 'var(--n5)';
   }

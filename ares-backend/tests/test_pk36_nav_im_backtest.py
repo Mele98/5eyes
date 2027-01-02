@@ -626,7 +626,7 @@ def _pdfs(sf, mid):
     renderer = ReportLabRenderer()
     bt = renderer.render_backtest(ctx, data)
     dc = renderer.render_depotcheck(ctx, DepotCheckData(
-        mandate_number="M-1", total_advisory_wealth_rappen=1_000_000_00, target_allocation_bps=SOLL,
+        mandate_number="M-1", total_advisory_wealth_rappen=100_000_00, target_allocation_bps=SOLL,  # = TA-Snapshot (H-396 P6)
         performance=perf))
     text = lambda pdf: " ".join("\n".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(pdf)).pages).split())  # noqa: E731
     # A1201b P3-1: Waechter R-00c auch auf dem gerenderten Text (zusammengesetzte

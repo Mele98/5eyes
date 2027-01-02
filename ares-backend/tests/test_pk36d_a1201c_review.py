@@ -83,7 +83,7 @@ def test_record_carries_its_own_checksum_and_replays_bit_identically(sf):
     mid, known, live = _setup(sf)
     binding = _bind(sf, mid)
     record = binding[0][5]
-    assert record["record"] == "fund-series-record.v2"
+    assert record["record"] == "fund-series-record.v3"  # H-396 (A1210c-13)
     assert (record["seal_key_id"], record["seal"]) == _oracle_seal(record)
     assert "record_sha256" not in record
     replay = _run(sf, mid, known_at=known, fund_replay=binding)

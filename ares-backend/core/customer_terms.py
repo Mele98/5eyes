@@ -3056,7 +3056,16 @@ FUND_SERIES_BLOCK_TEXTS = {
     "not_reproducible": ("{fund}: Der damalige Vergleich ist nicht reproduzierbar, der gespeicherte "
                          "Depot-Check enthält die verwendeten Fondsrenditen nicht. Für einen Vergleich den "
                          "Depot-Check neu speichern."),
+    # H-396 (A1210c-12): Renditen gespeichert, aber das Siegel fehlt oder passt
+    # nicht (Altbestand v2, Rotation ohne Ring-Eintrag, Faelschung).
+    "not_reproducible_seal": ("{fund}: Der damalige Vergleich ist nicht reproduzierbar: Die gespeicherten "
+                              "Fondsrenditen lassen sich nicht mehr prüfen (Siegel fehlt oder passt nicht). "
+                              "Für einen Vergleich den Depot-Check neu speichern."),
 }
+# H-396 (A1210c-12): Zusatz fuer den Berater, wenn der Schluessel des Siegels fehlt.
+FUND_SERIES_SEAL_KEY_ADVISOR_TEXT = (
+    "Der Schlüssel des Siegels steht nicht im Schlüsselring der Installation: nach einer "
+    "Schlüsselrotation den früheren Schlüssel in TENANT_MASTER_KEK_RETIRED führen.")
 # A1201 P2-4: Nachdruck eines gespeicherten Depot-Checks, Fondsdaten seither geaendert.
 # A1201b P2-1/P2-2: der Vergleich rechnet mit den gespeicherten Renditen und
 # Kursen; der Satz erscheint nur, wenn der Vergleich gezeigt wird.

@@ -16,7 +16,7 @@ from bisect import bisect_right
 from datetime import date as Date
 from datetime import datetime, timezone
 from fractions import Fraction
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Iterable, Mapping, Optional, Sequence
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import case, func, text
@@ -46,6 +46,7 @@ from core.customer_terms import (
     FUND_SERIES_DAY_UNPROVEN_TEXT,
     FUND_SERIES_MIN_FULL_YEARS,
     FUND_SERIES_RESAVE_ACTION,
+    FUND_SERIES_SEAL_KEY_ADVISOR_TEXT,
     ch_date,
     fx_source_conflict_notice,
     price_source_conflict_notice,
@@ -1914,14 +1915,25 @@ def _replayed_series(rows: Iterable, product_ids: Iterable[str]) -> dict[str, An
             continue  # damals ohne Reihe: Ersatzreihe wie damals
         if row[2] == "unavailable":
             out[pid] = FundSeriesUnavailable(str(row[3]), str(row[1]))
-        elif len(row) >= 6 and _record_bound_to_row(row):
-            out[pid] = dict(row[5])
         else:
-            out[pid] = FundSeriesUnavailable(FUND_SERIES_NOT_REPRODUCIBLE, str(row[1]))
+            problem = _record_problem(row) if len(row) >= 6 else FUND_SERIES_RETURNS_MISSING
+            out[pid] = (dict(row[5]) if problem is None
+                        else FundSeriesUnavailable(FUND_SERIES_NOT_REPRODUCIBLE, str(row[1]), problem))
     return out
 
 
+# H-396 (A1210c-12): Grund einer Sperre «nicht reproduzierbar» -- Kundentext
+# und Beraterhinweis je Grund (die Ursache ``not_reproducible`` bleibt).
+FUND_SERIES_RETURNS_MISSING = "returns_missing"
+FUND_SERIES_SEAL_INVALID = "seal_invalid"
+FUND_SERIES_SEAL_KEY_UNAVAILABLE = "seal_key_unavailable"
+
+
 def _record_bound_to_row(row: Sequence[Any]) -> bool:
+    return _record_problem(row) is None
+
+
+def _record_problem(row: Sequence[Any]) -> Optional[str]:
     """A1201c-01 / H-389: ein gespeicherter Record gilt nur mit gueltigem
     Siegel der Installation (``core.install_seal``, Schluessel-ID im Ring;
     typisiert kanonisch) UND passend zu seiner Bindungszeile (Reihe, Version,
@@ -1933,20 +1945,25 @@ def _record_bound_to_row(row: Sequence[Any]) -> bool:
     neu versiegeln. Nach einer KEK-Rotation bleibt ein alter Record pruefbar,
     solange seine Schluessel-ID im Ring steht (TENANT_MASTER_KEK_RETIRED)."""
     record = row[5]
-    if not isinstance(record, Mapping) or record.get("record") != FUND_SERIES_RECORD_VERSION:
-        return False
+    if not isinstance(record, Mapping):
+        return FUND_SERIES_RETURNS_MISSING  # Altbestand ohne gespeicherte Rechengrundlage
     series = record.get("series")
     if not isinstance(series, Mapping):
-        return False
+        return FUND_SERIES_SEAL_INVALID
     bound = (series.get("series_id"), series.get("version"), series.get("state_sha256"), series.get("points_sha256"))
-    if tuple(row[1:5]) != bound or isinstance(row[2], bool) or isinstance(series.get("version"), bool):
-        return False
+    if (record.get("record") != FUND_SERIES_RECORD_VERSION or tuple(row[1:5]) != bound
+            or isinstance(row[2], bool) or isinstance(series.get("version"), bool)):
+        return FUND_SERIES_SEAL_INVALID  # andere Fassung bzw. nicht an die Zeile gebunden: nicht pruefbar
+    if not record.get("seal_key_id") or not record.get("seal"):
+        return FUND_SERIES_SEAL_INVALID
     try:
         install_seal_verify(install_keyring(), FUND_SERIES_RECORD_DOMAIN, _record_seal_text(record),
                             str(record.get("seal_key_id") or ""), str(record.get("seal") or ""))
-    except (SealKeyUnavailable, SealInvalid):
-        return False
-    return True
+    except SealKeyUnavailable:
+        return FUND_SERIES_SEAL_KEY_UNAVAILABLE
+    except SealInvalid:
+        return FUND_SERIES_SEAL_INVALID
+    return None
 
 
 def _reference_currency_of(mandate: Any) -> str:
@@ -1985,15 +2002,24 @@ def fund_series_binding(db: Session, mandate: Any, *, known_at: str | None = Non
     return out or None
 
 
-def _fund_blocked(cause: str, position: Mapping[str, Any], **fields: Any) -> BacktestBlocked:
-    return BacktestBlocked(
-        ReasonCode.BACKTEST_FUND_SERIES_UNUSABLE,
-        FUND_SERIES_BLOCK_TEXTS[cause].format(fund=position.get("label") or "Eigener Fonds", **fields),
-        extra={"cause": cause, "product_id": position.get("product_id"),
-               "advisor_action": (FUND_SERIES_RESAVE_ACTION if cause == FUND_SERIES_NOT_REPRODUCIBLE
-                                  else FUND_SERIES_ADVISOR_ACTION),
-               **{k: v for k, v in fields.items() if k not in ("fund",)}},
-    )
+def _fund_blocked(cause: str, position: Mapping[str, Any], *, detail: Optional[str] = None,
+                  **fields: Any) -> BacktestBlocked:
+    # H-396 (A1210c-12): Kundentext nach dem tatsaechlichen Grund (Renditen
+    # fehlen vs. Siegel nicht pruefbar); Schluessel ausserhalb des Rings nur
+    # als Beraterhinweis.
+    seal = cause == FUND_SERIES_NOT_REPRODUCIBLE and detail in (FUND_SERIES_SEAL_INVALID,
+                                                                FUND_SERIES_SEAL_KEY_UNAVAILABLE)
+    text = FUND_SERIES_BLOCK_TEXTS["not_reproducible_seal" if seal else cause]
+    extra = {"cause": cause, "product_id": position.get("product_id"),
+             "advisor_action": (FUND_SERIES_RESAVE_ACTION if cause == FUND_SERIES_NOT_REPRODUCIBLE
+                                else FUND_SERIES_ADVISOR_ACTION),
+             **{k: v for k, v in fields.items() if k not in ("fund",)}}
+    if detail:
+        extra["detail"] = detail
+    if detail == FUND_SERIES_SEAL_KEY_UNAVAILABLE:
+        extra["advisor_detail"] = FUND_SERIES_SEAL_KEY_ADVISOR_TEXT
+    return BacktestBlocked(ReasonCode.BACKTEST_FUND_SERIES_UNUSABLE,
+                           text.format(fund=position.get("label") or "Eigener Fonds", **fields), extra=extra)
 
 
 def _utc_stamp(text: Any) -> datetime | None:
@@ -2070,10 +2096,14 @@ def _observed_fx_to_chf(db: Session, ccy: str, days: Iterable[Date], *, known_at
     return out, stamp
 
 
-# A1201c-01 / H-389: v2 = mit dem Siegel der Installation (``seal_key_id``,
-# ``seal``; core/install_seal.py, Domaene ares/fund-series-record/2); ein
-# v1-Record (ohne Siegel) ist nicht reproduzierbar.
-FUND_SERIES_RECORD_VERSION = "fund-series-record.v2"
+# A1201c-01 / H-389: mit dem Siegel der Installation (``seal_key_id``,
+# ``seal``; core/install_seal.py, Domaene ares/fund-series-record/2).
+# H-396 (A1210c-13): neue Bedeutung = neue Kennung -- «v2» hiess frueher «mit
+# record_sha256»; die gesiegelte Fassung heisst v3. Aeltere Fassungen (v1, v2)
+# sind nicht pruefbar (Sperre mit Grund «Siegel»). Die Fassung steht im
+# gesiegelten Text; die Siegeldomaene bleibt (ein Blatt, in #1201 und #1210
+# bytegleich).
+FUND_SERIES_RECORD_VERSION = "fund-series-record.v3"
 FUND_SERIES_RECORD_SEAL_FIELDS = ("seal_key_id", "seal")
 
 
@@ -2178,7 +2208,7 @@ def fund_sleeve_annual(db: Session, positions: Iterable[Mapping[str, Any]], year
             continue
         snap = pos["series"]
         if isinstance(snap, FundSeriesUnavailable):
-            raise _fund_blocked(snap.cause, pos)
+            raise _fund_blocked(snap.cause, pos, detail=getattr(snap, "detail", None))
         if isinstance(snap, Mapping):
             record, stamp = dict(snap), None
             if record.get("reference_currency") != ref:

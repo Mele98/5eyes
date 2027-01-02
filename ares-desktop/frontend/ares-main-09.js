@@ -2415,10 +2415,10 @@ function buildAllocationPendingSummaryHtml(mode){
       +'<div style="font-size:12px;color:'+(tone||'var(--n8)')+';line-height:1.4">'+escapeHtml(value)+'</div>'
       +'</div>';
   };
-  var metrics=[
+  var net=snapshot.recurringNetCashflowRappen==null?null:formatSignedRappen(snapshot.recurringNetCashflowRappen,snapshot.cashflowCurrency),metrics=[
     metric('Risikoprofil',snapshot.riskReady?(snapshot.riskLabel+' ('+snapshot.riskStorageLabel+')'):'Fehlt',snapshot.riskReady?'var(--n8)':'var(--warn)'),
     metric('Beratungsvermögen (Strategiebasis)',aresSnapshotAmount(snapshot,'advisory')), // E2E2-07/N-917-03
-    metric('Laufender Netto-Cashflow p.a.',snapshot.recurringNetCashflowRappen==null?'Noch nicht geladen':formatSignedRappen(snapshot.recurringNetCashflowRappen,snapshot.cashflowCurrency),snapshot.recurringNetCashflowRappen!=null&&snapshot.recurringNetCashflowRappen<0?'var(--neg)':'var(--n8)'),
+    metric('Laufender Netto-Cashflow p.a.',net==null?'Noch nicht geladen':net,net&&AresRounding.signTone(net)==='negative'?'var(--neg)':'var(--n8)'),
     metric('Ziele',String(snapshot.goalCount)+' aktiv'),
     metric('Cashflows',String(snapshot.cashflowCount)+' aktiv'),
     metric('Reinvermögen total',aresSnapshotAmount(snapshot,'net'))
@@ -2538,7 +2538,7 @@ function buildQT(id){
     // BAND-EDITOR-VALIDATION-001: Eingabe in Prozent (Wert traegt das "%"),
     // beschriftet je Feld; Fehler/Hinweise erscheinen direkt unter der Zeile.
     var errId='qt-msg-'+bucket;
-    return `<div class="qtr"><div class="qtd" style="background:${r.c}"></div><div class="qtn">${r.n}</div><div class="qti">${fmtPct(Number(r.ist||0)*100,1)}</div><input class="qtinp" data-bucket="${bucket}" data-field="min_bps" data-initial="${formatBandPercent(minimum)}" value="${formatBandPercent(minimum)}" aria-label="${r.n} Minimum in %" aria-describedby="${errId}" inputmode="decimal" autocomplete="off"><input class="qtinp" data-bucket="${bucket}" data-field="target_bps" data-initial="${formatBandPercent(target)}" value="${formatBandPercent(target)}" aria-label="${r.n} Ziel in %" aria-describedby="${errId}" inputmode="decimal" autocomplete="off" style="border-color:var(--n6)"><input class="qtinp" data-bucket="${bucket}" data-field="max_bps" data-initial="${formatBandPercent(maximum)}" value="${formatBandPercent(maximum)}" aria-label="${r.n} Maximum in %" aria-describedby="${errId}" inputmode="decimal" autocomplete="off"></div><div class="qtmsg" id="${errId}" data-band-msg="${bucket}" aria-live="polite" hidden></div>`;
+    return `<div class="qtr"><div class="qtd" style="background:${r.c}"></div><div class="qtn">${r.n}</div><div class="qti">${fmtPct(Math.round(Number(r.ist||0)*100),1)}</div><input class="qtinp" data-bucket="${bucket}" data-field="min_bps" data-initial="${formatBandPercent(minimum)}" value="${formatBandPercent(minimum)}" aria-label="${r.n} Minimum in %" aria-describedby="${errId}" inputmode="decimal" autocomplete="off"><input class="qtinp" data-bucket="${bucket}" data-field="target_bps" data-initial="${formatBandPercent(target)}" value="${formatBandPercent(target)}" aria-label="${r.n} Ziel in %" aria-describedby="${errId}" inputmode="decimal" autocomplete="off" style="border-color:var(--n6)"><input class="qtinp" data-bucket="${bucket}" data-field="max_bps" data-initial="${formatBandPercent(maximum)}" value="${formatBandPercent(maximum)}" aria-label="${r.n} Maximum in %" aria-describedby="${errId}" inputmode="decimal" autocomplete="off"></div><div class="qtmsg" id="${errId}" data-band-msg="${bucket}" aria-live="polite" hidden></div>`;
   }).join('')+'<div id="qt-band-summary" class="qtsum" aria-live="polite"></div>';
   t.querySelectorAll('.qtinp').forEach(function(input){
     input.addEventListener('input',function(){

@@ -3279,7 +3279,6 @@ function dcRenderBucketDrift(buckets, data, noIst){
     + '<thead><tr style="background:var(--bg2)">' + ['Anlageklasse:left','IST:right','SOLL:right','Abweichung:right','Toleranzband:left','Status:center'].map(function(h){ h = h.split(':'); return '<th style="padding:5px;text-align:' + h[1] + ';border:1px solid var(--b1)">' + h[0] + '</th>'; }).join('') + '</tr></thead><tbody>';
   ['equities','bonds','real_estate','alternatives','liquidity'].forEach(function(key){
     var b = Object.assign({}, buckets[key], (buckets[key]||{}).depot_basis), sh = ((data.ist_anzeige || {}).zeilen || {})[key] || {};
-    var ist = (b.ist_bps || 0)/100, soll = (b.soll_bps || 0)/100, drift = (b.drift_bps || 0)/100;
     var bandText = b.band_fixed_label ? escapeHtml(b.band_fixed_label) + ' ' + fmtPct(b.band_min_bps, 1) : (b.band_min_bps != null && b.band_max_bps != null) ? fmtPct(b.band_min_bps, 1) + ' – ' + fmtPct(b.band_max_bps, 1) : '—';
     var statusBadge;
     if(noIst) statusBadge = '—';
@@ -3289,9 +3288,9 @@ function dcRenderBucketDrift(buckets, data, noIst){
     var color = DC_BUCKET_COLORS[key] || 'var(--ac-oth)';
     html += '<tr>'
       + '<td style="padding:4px 6px;border:1px solid var(--b1)"><span style="display:inline-block;width:8px;height:8px;background:'+color+';border-radius:50%;margin-right:6px"></span>' + escapeHtml(b.label || key) + '</td>'
-      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;font-weight:600">' + (noIst ? '—' : sh.anteil_text || fmtPct(ist*100, 1)) + '</td>'
-      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right">' + (sh.ziel_text || fmtPct(soll*100, 1)) + '</td>'
-      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;color:'+(Math.abs(drift)>2 ? 'var(--neg)' : 'var(--n6)')+'">' + (noIst ? '—' : sh.abweichung_text || fmtSignedPct(drift*100, 1).replace(/ ?%$/, ' Pp')) + '</td>'
+      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;font-weight:600">' + (noIst ? '—' : sh.anteil_text || fmtPct(b.ist_bps || 0, 1)) + '</td>'
+      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right">' + (sh.ziel_text || fmtPct(b.soll_bps || 0, 1)) + '</td>'
+      + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:right;color:'+(Math.abs(b.drift_bps || 0)>200 ? 'var(--neg)' : 'var(--n6)')+'">' + (noIst ? '—' : sh.abweichung_text || fmtSignedPct(b.drift_bps || 0, 1).replace(/ ?%$/, ' Pp')) + '</td>'
       + '<td style="padding:4px 6px;border:1px solid var(--b1);font-size:12px;color:var(--n6)">' + bandText + '</td>'
       + '<td style="padding:4px 6px;border:1px solid var(--b1);text-align:center">' + statusBadge + '</td>'
       + '</tr>';
@@ -3376,13 +3375,13 @@ function dcRenderStressReplays(stress){
   var html = '<table style="width:100%;border-collapse:collapse;font-size:12px">'
     + '<thead><tr style="background:var(--bg2)"><th style="padding:5px;text-align:left;border:1px solid var(--b1)">Szenario</th><th style="padding:5px;text-align:left;border:1px solid var(--b1)">Zeitraum</th><th style="padding:5px;text-align:right;border:1px solid var(--b1)">Rendite</th><th style="padding:5px;text-align:right;border:1px solid var(--b1)">Max-Drawdown</th><th style="padding:5px;text-align:right;border:1px solid var(--b1)">Erholungsdauer des Referenzereignisses (Markt)</th></tr></thead><tbody>';
   stress.scenarios.forEach(function(s){
-    var ret = (s.cumulative_return_bps || 0)/100;
-    var dd = (s.max_drawdown_bps || 0)/100;
+    var retText = fmtSignedPct(s.cumulative_return_bps, 1);
+    var ddText = s.max_drawdown_bps == null ? '—' : fmtPct(-Math.abs(Number(s.max_drawdown_bps)), 1);
     html += '<tr>'
       + '<td style="padding:4px;border:1px solid var(--b1);font-weight:600">'+escapeHtml(s.label)+'</td>'
       + '<td style="padding:4px;border:1px solid var(--b1);color:var(--n6);font-size:12px">'+escapeHtml(s.period)+'</td>'
-      + '<td style="padding:4px;border:1px solid var(--b1);text-align:right;color:'+AresRounding.signToneColor(fmtSignedPct(ret*100,1))+';font-weight:600">'+fmtSignedPct(ret*100,1)+'</td>'
-      + '<td style="padding:4px;border:1px solid var(--b1);text-align:right;color:'+AresRounding.signToneColor(fmtPct(-Math.abs(dd*100),1))+';font-weight:600">'+fmtPct(-Math.abs(dd*100),1)+'</td>'
+      + '<td style="padding:4px;border:1px solid var(--b1);text-align:right;color:'+AresRounding.signToneColor(retText)+';font-weight:600">'+retText+'</td>'
+      + '<td style="padding:4px;border:1px solid var(--b1);text-align:right;color:'+AresRounding.signToneColor(ddText)+';font-weight:600">'+ddText+'</td>'
       + '<td style="padding:4px;border:1px solid var(--b1);text-align:right;color:var(--n6)">'+escapeHtml(s.recovery_text||'—')+'</td>'
       + '</tr>';
   });
@@ -7822,8 +7821,7 @@ function mergeAllocationPreferences(base,override){
   return stripLegacySimulationHorizon(merged);
 }
 function formatBandPercent(bps){
-  var pct=Number(bps||0)/100;
-  return (Math.abs(pct-Math.round(pct))<0.05?String(Math.round(pct)):pct.toFixed(1))+'%';
+  return AresRounding.formatDecimal(Number(bps||0)/100,1,{typography:'plain'}).replace(/\.0$/,'')+'%';
 }
 function parseBandPercentInput(value){
   if(typeof value==='number'&&isFinite(value))return Math.round(Math.abs(value)>100?value:value*100);
@@ -9596,7 +9594,6 @@ function updateAllocationProjectionComparison(config){
   var currentMixReturnBps=Number(config&&config.currentMixReturnBps||0);
   var targetCagrBps=Number(config&&config.targetCagrBps||0);
   var horizonLabel=String(config&&config.horizonLabel||'Horizontende');
-  var deltaChf=(targetProjectedRappen-currentProjectedRappen)/100;
   var curCcy=ccyOf(config&&config.currentCurrency),tgtCcy=ccyOf(config&&config.targetCurrency);  // G7 N4
   setText('aa-proj-current-wealth',formatCompactCHF(currentProjectedRappen/100,curCcy));
   setText('aa-proj-target-wealth',formatCompactCHF(targetProjectedRappen/100,tgtCcy));
@@ -9607,10 +9604,12 @@ function updateAllocationProjectionComparison(config){
   setText('aa-proj-current-sub','Beratungsvermögen heute im aktuellen Mix mit '+fmtPct((currentMixReturnBps||0),1)+' p.a.; '+projectionCashflowNarrative(currentRecurringNetCashflowRappen,currentCapitalNetCashflowRappen,horizonLabel,curCcy));
   var deltaEl=document.getElementById('aa-proj-compare-delta');
   if(deltaEl){
-    deltaEl.textContent=sideFeeDeltaText(horizonLabel,formatSignedRappen(targetProjectedRappen-currentProjectedRappen,sameCcy(curCcy,tgtCcy))); // H-316 side-fees.js
-    deltaEl.style.color=deltaChf>=0?'var(--pos)':'var(--warn)';
-    deltaEl.style.background=deltaChf>=0?'rgba(22,101,52,0.05)':'rgba(146,64,14,0.07)';
-    deltaEl.style.borderColor=deltaChf>=0?'rgba(22,101,52,0.14)':'rgba(146,64,14,0.14)';
+    var deltaText=formatSignedRappen(targetProjectedRappen-currentProjectedRappen,sameCcy(curCcy,tgtCcy));
+    deltaEl.textContent=sideFeeDeltaText(horizonLabel,deltaText); // H-316 side-fees.js
+    var deltaTone=AresRounding.signTone(deltaText); // H-396: Farbe nach dem angezeigten Betrag
+    deltaEl.style.color={positive:'var(--pos)',negative:'var(--warn)'}[deltaTone]||'var(--n6)';
+    deltaEl.style.background={positive:'rgba(22,101,52,0.05)',negative:'rgba(146,64,14,0.07)'}[deltaTone]||'var(--bg)';
+    deltaEl.style.borderColor={positive:'rgba(22,101,52,0.14)',negative:'rgba(146,64,14,0.14)'}[deltaTone]||'var(--b1)';
   }
 }
 function projectionChartValues(chart){
@@ -13956,13 +13955,14 @@ function renderCashflowProjection(data) {
   var currentNet = currentIncome - currentExpense;
   var fmtHud = function(rappen) { return formatRappen(Math.abs(Number(rappen || 0)), data.amount_currency); };  // G7 N4
 
-  var statusLabel = currentNet > 0 ? 'Sparquote' : (currentNet < 0 ? 'Verm\u00f6gensverzehr' : 'Ausgeglichen');
-  var statusTone = currentNet > 0 ? 'var(--pos)' : (currentNet < 0 ? 'var(--neg)' : 'var(--n6)');
-  var savingsRate = currentIncome > 0 && currentNet > 0 ? currentNet / currentIncome * 100 : null;
-  var statusValue = currentNet > 0 && savingsRate !== null ? AresRounding.formatPercent(savingsRate,0,{typography:'screen'}) : fmtHud(currentNet);
-  var statusHint = currentNet > 0
+  var netTone = AresRounding.signTone(formatSignedRappen(currentNet, data.amount_currency)); // H-396: nach dem angezeigten Betrag
+  var statusLabel = {positive: 'Sparquote', negative: 'Verm\u00f6gensverzehr'}[netTone] || 'Ausgeglichen';
+  var statusTone = {positive: 'var(--pos)', negative: 'var(--neg)'}[netTone] || 'var(--n6)';
+  var savingsRate = currentIncome > 0 && netTone === 'positive' ? currentNet / currentIncome * 100 : null;
+  var statusValue = netTone === 'positive' && savingsRate !== null ? AresRounding.formatPercent(savingsRate,0,{typography:'screen'}) : fmtHud(currentNet);
+  var statusHint = netTone === 'positive'
     ? fmtHud(currentNet) + ' p.a. bleibt verfügbar.'
-    : (currentNet < 0 ? fmtHud(currentNet) + ' p.a. aus Vermögen decken.' : 'Einnahmen und Ausgaben sind ausgeglichen.');
+    : (netTone === 'negative' ? fmtHud(currentNet) + ' p.a. aus Vermögen decken.' : 'Einnahmen und Ausgaben sind ausgeglichen.');
   var hudTile = function(label, value, tone, hint) {
     return '<div class="cf-hud-tile">'
       + '<div class="cf-hud-label">' + escapeHtml(label) + '</div>'

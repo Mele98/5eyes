@@ -12,8 +12,8 @@ function calcSCTotal(){
   ['sc-akt','sc-obl','sc-imm','sc-liq','sc-alt'].forEach(function(id){
     var el=document.getElementById(id); if(el)t+=parseFloat(el.value||0);
   });
-  var d=document.getElementById('sc-tot');
-  if(d){d.textContent='Total: '+AresRounding.formatPercent(t,0,{typography:'screen'});d.style.color=Math.abs(t-100)<0.5?'var(--pos)':t>100?'var(--neg)':'var(--n6)';}
+  var d=document.getElementById('sc-tot'),n=+AresRounding.formatDecimal(t,0,{typography:'plain'}).replace(/'/g,''); // H-396: Ampel nach dem angezeigten Total
+  if(d){d.textContent='Total: '+AresRounding.formatPercent(t,0,{typography:'screen'});d.style.color=n===n?AresRounding.signToneColor(String(n-100),{positive:'var(--neg)',negative:'var(--n6)',neutral:'var(--pos)'}):'var(--n6)';}
 }
 // Override modal
 var _pnames=['','Kapitalschutz','Kapitalschutz','Defensiv','Defensiv','Ausgewogen','Ausgewogen','Wachstumsorientiert','Wachstumsorientiert','Dynamisch','Aktien'];
@@ -130,13 +130,7 @@ async function applyOv(){
   var riskForOverride=await resolveRiskAssessmentForOverride(mid);
   var raId=riskForOverride?riskForOverride.id:null;
   var btn=document.querySelector('#m-overr .btn-g');
-  // Sprint Bug-#2 (2026-06-08): Silent-Demo-Path-Fix.
-  // Pre-Fix: wenn !raId (Mandat ohne RA), wurde nur die UI aktualisiert + Modal geschlossen,
-  // OHNE Server-Save. User-Quote: "kann diese Änderung nicht speichern" — er sah die UI-
-  // Bestaetigung, aber nichts wurde persistiert.
-  // Post-Fix:
-  // - Demo-Mandat: bisheriger UI-Only-Pfad bleibt (Demo-Zweck)
-  // - REAL-Mandat ohne RA: klare Fehler-Meldung statt Silent-Demo-Pfad
+  // Sprint Bug-#2 (2026-06-08): Demo-Mandat nur UI; REAL-Mandat ohne RA: Fehlermeldung statt stiller Demo-Pfad.
   if(!mid){
     if(errEl){
       errEl.style.display='block';

@@ -160,9 +160,10 @@ class FundSeriesSnapshot:
 class FundSeriesUnavailable(ValueError):
     """Fassung zum Wissensstand nicht lesbar (``cause``)."""
 
-    def __init__(self, cause: str, series_id: str):
+    def __init__(self, cause: str, series_id: str, detail: Optional[str] = None):
         super().__init__(cause)
-        self.cause, self.series_id = cause, series_id
+        # H-396 (A1210c-12): ``detail`` praezisiert die Ursache (z. B. Siegel).
+        self.cause, self.series_id, self.detail = cause, series_id, detail
 
 
 def read_fund_series(db: Session, tenant_id: str, product_ids: Sequence[str], *,

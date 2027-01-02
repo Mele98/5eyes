@@ -194,7 +194,8 @@ def test_simulation_returns_and_volatility_have_one_decimal():
 def test_band_editor_ist_not_raw():
     html = _html()
     assert '<div class="qti">${r.ist}%</div>' not in html
-    assert '<div class="qti">${fmtPct(Number(r.ist||0)*100,1)}</div>' in html
+    # H-396 (A1210c-09): ganze Basispunkte an fmtPct (kein Float-Umweg).
+    assert '<div class="qti">${fmtPct(Math.round(Number(r.ist||0)*100),1)}</div>' in html
 
 
 def test_compact_chf_always_mio_with_period():
