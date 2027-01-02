@@ -49,26 +49,32 @@ def _lr(total: int, weights: dict) -> dict:
     return out
 
 
+def _wp(**fields):
+    """Vermoegensposition wie aus der Datenbank (alle Spalten vorhanden)."""
+    base = {"id": "wp", "label": None, "position_type": None, **{f"alloc_{k}_bps": None for k in KEYS}}
+    return SimpleNamespace(**{**base, **fields})
+
+
 # --------------------------------------------------------------------------- Einheiten
 
 def test_split_rule_depot_needs_recorded_split_type_decides_otherwise():
     from services.depot_check import wealth_position_split_bps
-    depot = SimpleNamespace(position_type="Depot", **{f"alloc_{k}_bps": v for k, v in SPLIT.items()})
+    depot = _wp(position_type="Depot", **{f"alloc_{k}_bps": v for k, v in SPLIT.items()})
     assert wealth_position_split_bps(depot) == SPLIT
-    assert wealth_position_split_bps(SimpleNamespace(position_type="Depot")) is None  # nie 100 % Aktien
-    half = SimpleNamespace(position_type="Depot", alloc_equities_bps=5000)
+    assert wealth_position_split_bps(_wp(position_type="Depot")) is None  # nie 100 % Aktien
+    half = _wp(position_type="Depot", alloc_equities_bps=5000)
     assert wealth_position_split_bps(half) is None  # 50 % ist keine Aufteilung
-    assert wealth_position_split_bps(SimpleNamespace(position_type="Vorsorge")) is None
-    assert wealth_position_split_bps(SimpleNamespace(position_type="Liquidität")) == {"liquidity": 10000}
-    assert wealth_position_split_bps(SimpleNamespace(position_type="Immobilien")) == {"real_estate": 10000}
-    assert wealth_position_split_bps(SimpleNamespace(position_type="Custom")) == {"alternatives": 10000}
+    assert wealth_position_split_bps(_wp(position_type="Vorsorge")) is None
+    assert wealth_position_split_bps(_wp(position_type="Liquidität")) == {"liquidity": 10000}
+    assert wealth_position_split_bps(_wp(position_type="Immobilien")) == {"real_estate": 10000}
+    assert wealth_position_split_bps(_wp(position_type="Custom")) == {"alternatives": 10000}
 
 
 def test_ist_source_exact_per_position_and_depot_value_without_accounts():
     from services.depot_check import ist_from_wealth_positions
-    odd = SimpleNamespace(id="d", label="Depot", position_type="Depot", alloc_equities_bps=3333,
+    odd = _wp(id="d", label="Depot", position_type="Depot", alloc_equities_bps=3333,
                           alloc_bonds_bps=3333, alloc_liquidity_bps=3334)
-    konto = SimpleNamespace(id="k", label="Konto", position_type="Liquidität")
+    konto = _wp(id="k", label="Konto", position_type="Liquidität")
     out = ist_from_wealth_positions([(odd, 100_001), (konto, 7_200_000)])
     assert sum(out["teile"][0][1].values()) == 100_001  # Summe je Position exakt
     expected = _lr(100_001, {"equities": 3333, "bonds": 3333, "liquidity": 3334})
@@ -80,7 +86,7 @@ def test_ist_source_exact_per_position_and_depot_value_without_accounts():
     assert out["unbekannt"] == []
     only_konto = ist_from_wealth_positions([(konto, 500)])
     assert only_konto["depotwert_rappen"] is None
-    unknown = ist_from_wealth_positions([(SimpleNamespace(id="x", label="Altdepot", position_type="Depot"), 900)])
+    unknown = ist_from_wealth_positions([(_wp(id="x", label="Altdepot", position_type="Depot"), 900)])
     assert unknown["unbekannt"] == ["Altdepot"] and unknown["betraege"] == {k: 0 for k in KEYS}
 
 
@@ -132,6 +138,19 @@ def test_advisory_basis_reserve_counts_in_a_non_fixed_liquidity_band(liq, inside
     row = advisory_basis_comparison(ta, buckets, 1_000_000, "CHF")["zeilen"]["liquidity"]
     assert row["in_band"] is inside
     assert (row["band_min_bps"], row["band_max_bps"]) == (2400, 3200)
+
+
+def test_ist_source_lives_in_pure_core_leaves_with_the_depot_check_bucket_order():
+    """Die eine IST-Quelle liegt in den reinen Blaettern ``core.bucket_apportionment``
+    (Teilquote, Betraege) und ``core.band_rule`` (Band/Urteil); der Depotcheck
+    reicht sie nur weiter."""
+    from core import band_rule, bucket_apportionment as ba
+    from services import depot_check as dc
+    assert ba.IST_BUCKET_KEYS == tuple(dc.BUCKET_LABELS)
+    assert dc.ist_from_wealth_positions is ba.ist_from_wealth_positions
+    assert dc.wealth_position_split_bps is ba.wealth_position_split_bps
+    assert dc._bucket_from_position_type is ba.bucket_from_position_type
+    assert dc.advisory_band_row is band_rule.advisory_band_row
 
 
 def test_advisory_basis_not_applied_without_reserve_and_fixed_band():

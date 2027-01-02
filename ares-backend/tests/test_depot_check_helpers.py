@@ -45,8 +45,9 @@ def test_bucket_from_position_type_covers_all_schema_permitted_values():
     # erfassten Aufteilung, nicht im Typ -- ohne Aufteilung unbekannt (None),
     # vorher Depot = 100 % Aktien (Persona A 84.9 % statt 46.70 % Aktien).
     from services.depot_check import wealth_position_split_bps
-    assert wealth_position_split_bps(SimpleNamespace(position_type="Depot")) is None
-    assert wealth_position_split_bps(SimpleNamespace(position_type="Vorsorge")) is None
+    unsplit = {f"alloc_{k}_bps": None for k in ("equities", "bonds", "real_estate", "alternatives", "liquidity")}
+    assert wealth_position_split_bps(SimpleNamespace(position_type="Depot", **unsplit)) is None
+    assert wealth_position_split_bps(SimpleNamespace(position_type="Vorsorge", **unsplit)) is None
     assert _bucket_from_position_type("Liquidität") == "liquidity"
     assert _bucket_from_position_type("Immobilien") == "real_estate"
     assert _bucket_from_position_type("Alternative") == "alternatives"

@@ -171,3 +171,128 @@ __all__ = [
     "largest_remainder_visible",
     "outside_band",
 ]
+
+
+# ---------------------------------------------------------------------------
+# ist1 (H-378 C-H378-03/05): EINE Quelle des IST je Anlageklasse aus den
+# erfassten Vermoegenspositionen (ohne Titelbestand). Leser: Depotcheck
+# (API/App/PDF, Beratungsbericht, Reporting) und Strategie-PDF ueber die
+# Re-Exporte von ``services.depot_check``.
+
+#: Reihenfolge der Anlageklassen wie ``services.depot_check.BUCKET_LABELS``.
+IST_BUCKET_KEYS = ("equities", "bonds", "real_estate", "alternatives", "liquidity")
+
+
+def _split_bps(value) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def bucket_from_position_type(position_type: str | None) -> str:
+    """Anlageklasse einer WealthPosition, deren TYP die Klasse bestimmt (ohne Produkt).
+
+    ist1 (H-378 C-H378-03): «Depot» und «Vorsorge» tragen ihre Klasse NICHT im
+    Typ, sondern in der erfassten Aufteilung (``wealth_position_split_bps``);
+    sie stehen deshalb nicht mehr in dieser Tabelle (vorher Depot = 100 % Aktien).
+
+    Kontrollrunde 2026-09-20: die DB-CHECK-Constraint auf WealthPosition.
+    position_type (ares_schema.sql) erlaubt exakt 7 Werte:
+    'Depot','Liquidität','Immobilien','Vorsorge','Alternative','Hypothek',
+    'Custom'. Von diesen fehlten 'Liquidität' (mit Umlaut) UND 'Custom'
+    bisher explizit im Alias-Dict und fielen beide still auf denselben
+    Bare-Fallback -- fuer 'Liquidität' zufaellig korrekt (der alte Fallback
+    war "liquidity"), fuer 'Custom' fachlich falsch: die Datenbank erlaubt
+    'Custom' explizit fuer Alternative-Positionen (siehe Frontend, das
+    'Custom' an zwei Stellen wie 'Alternative' behandelt), wurde hier aber
+    als "Liquidität" eingestuft -- eine echte Risikoposition verschwand
+    dadurch unsichtbar in der sichersten Kategorie, statt in der
+    Compliance-Ampel (services/advisory_report.py::_check_asset_allocation,
+    liest dc["buckets"] direkt) als Risiko zu erscheinen. 'Hypothek' ist
+    absichtlich nicht gemappt: Hypotheken sind assignment='Verbindlichkeit'
+    und erreichen ueber den assignment=='Beratungsvermögen'-Filter in
+    _load_positions diese Funktion nie.
+
+    Der verbleibende Bare-Fallback (fuer Werte ausserhalb der aktuellen
+    Schema-Constraint, z.B. Alt-Daten aus vor deren Einfuehrung) faellt
+    jetzt konsistent mit _bucket_key_from_product (Product-Pfad) auf
+    "alternatives" -- eine unklassifizierbare Position soll als Risiko
+    sichtbar bleiben, nicht in "Liquidität" verschwinden.
+    """
+    raw = str(position_type or "").strip().lower()
+    aliases = {
+        "aktien": "equities",
+        "obligationen": "bonds",
+        "anleihen": "bonds",
+        "immobilien": "real_estate",
+        "alternative": "alternatives",
+        "alternativen": "alternatives",
+        "custom": "alternatives",
+        "liquidität": "liquidity",
+        "liquiditaet": "liquidity",
+        "kontoguthaben": "liquidity",
+        "konto": "liquidity",
+        "cash": "liquidity",
+        "geldmarktfonds": "liquidity",
+    }
+    return aliases.get(raw, "alternatives")
+
+
+#: ist1: Typen, deren Anlageklasse allein aus der erfassten Aufteilung folgt.
+SPLIT_POSITION_TYPES = ("depot", "vorsorge")
+
+
+def wealth_position_split_bps(wp) -> dict[str, int] | None:
+    """ist1 (H-378 C-H378-03): EINE Regel fuer die Anlageklassen einer
+    Vermoegensposition ohne Titelbestand -- Depot/Vorsorge: die erfasste
+    Teilquote (Summe exakt 10'000 bp, wie gespeichert); ohne gueltige Aufteilung
+    ``None`` = ausdruecklich unbekannt (nie geraten). Alle anderen Typen: 100 %
+    in der Klasse ihres Typs."""
+    if str(wp.position_type or "").strip().lower() in SPLIT_POSITION_TYPES:
+        split = {"equities": _split_bps(wp.alloc_equities_bps), "bonds": _split_bps(wp.alloc_bonds_bps),
+                 "real_estate": _split_bps(wp.alloc_real_estate_bps),
+                 "alternatives": _split_bps(wp.alloc_alternatives_bps),
+                 "liquidity": _split_bps(wp.alloc_liquidity_bps)}
+        if sum(split.values()) != 10000 or any(v < 0 for v in split.values()):
+            return None
+        return {bucket: bps for bucket, bps in split.items() if bps > 0}
+    return {bucket_from_position_type(wp.position_type): 10000}
+
+
+def ist_from_wealth_positions(items) -> dict:
+    """ist1 (H-378 C-H378-03/05): EINE Quelle fuer das IST je Anlageklasse aus
+    den erfassten Vermoegenspositionen (Depotcheck, Beratungsbericht, Reporting,
+    App ueber die API; Strategie-PDF ueber ``routers/pdf_reports``).
+
+    ``items``: ``(position, betrag_in_mandatswaehrung)``. Je Position wird der
+    Betrag nach groesstem Rest auf ihre Teilquote verteilt (Summe je Position
+    exakt). ``depotwert_rappen`` zaehlt NUR Depotpositionen (Konten und uebrige
+    Positionen gehoeren zum Beratungsvermoegen, nicht zum Depot); ``None``,
+    wenn keine Depotposition erfasst ist. ``unbekannt``: Bezeichnungen der
+    Positionen ohne Aufteilung -- dann ist das IST je Anlageklasse unbekannt."""
+    keys = IST_BUCKET_KEYS
+    amounts = {bucket: 0 for bucket in keys}
+    parts: list = []
+    unknown: list[str] = []
+    total = depot = 0
+    depot_seen = False
+    for wp, amount in items:
+        amount = int(amount)
+        if amount <= 0:
+            continue
+        total += amount
+        if str(wp.position_type or "").strip().lower() == "depot":
+            depot += amount
+            depot_seen = True
+        split = wealth_position_split_bps(wp)
+        if split is None:
+            unknown.append(str(wp.label or wp.position_type or "—"))
+            parts.append((wp, None, amount))
+            continue
+        share = {bucket: value for bucket, value in largest_remainder(amount, split, keys).items() if value}
+        for bucket, value in share.items():
+            amounts[bucket] += value
+        parts.append((wp, share, amount))
+    return {"betraege": amounts, "total_rappen": total, "depotwert_rappen": depot if depot_seen else None,
+            "unbekannt": unknown, "teile": parts}

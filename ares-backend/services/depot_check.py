@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Mapping
 from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
-from core.band_rule import FIXED_RESERVE_TOLERANCE_RAPPEN, fixed_band_label, in_band_amount, is_fixed_band
+from core.band_rule import advisory_band_row, fixed_band_label, in_band_amount, is_fixed_band
 from core import external_holdings_rule as external_rule
 from core.external_holdings_rule import (
     ORIGIN_EXTERNAL,
@@ -42,7 +42,10 @@ from core.presentation_rounding import (
 from core.customer_terms import sector_label  # H-306 rest2: deutsche Sektornamen
 from core import customer_terms as _terms  # H-318b (A318b2): Texte der Depotbasis
 from core.customer_terms import depot_check_view  # H-318b: Anzeige des Depotchecks (eine Quelle)
-from core.bucket_apportionment import largest_remainder, largest_remainder_visible
+from core.bucket_apportionment import (  # noqa: F401 - ist1: eine IST-Quelle (Re-Export)
+    SPLIT_POSITION_TYPES, bucket_from_position_type as _bucket_from_position_type, ist_from_wealth_positions,
+    largest_remainder, largest_remainder_visible, wealth_position_split_bps,
+)
 from core.presentation_rounding import format_amount_minor, format_bps_as_pct, format_bps_signed_pct, format_number
 from core.stress_hypothetical import HYPOTHETICAL_STRESS_CATALOG  # H-314 W4-1
 # H-347 N-P2-4: Anzeigeschicht der Bonitaet (Zeilen, Satz, Hinweise) im Blatt core.credit_quality_display.
@@ -236,114 +239,6 @@ def _safe_int(value, default: int = 0) -> int:
         return default
 
 
-def _bucket_from_position_type(position_type: str | None) -> str:
-    """Anlageklasse einer WealthPosition, deren TYP die Klasse bestimmt (ohne Produkt).
-
-    ist1 (H-378 C-H378-03): «Depot» und «Vorsorge» tragen ihre Klasse NICHT im
-    Typ, sondern in der erfassten Aufteilung (``wealth_position_split_bps``);
-    sie stehen deshalb nicht mehr in dieser Tabelle (vorher Depot = 100 % Aktien).
-
-    Kontrollrunde 2026-09-20: die DB-CHECK-Constraint auf WealthPosition.
-    position_type (ares_schema.sql) erlaubt exakt 7 Werte:
-    'Depot','Liquidität','Immobilien','Vorsorge','Alternative','Hypothek',
-    'Custom'. Von diesen fehlten 'Liquidität' (mit Umlaut) UND 'Custom'
-    bisher explizit im Alias-Dict und fielen beide still auf denselben
-    Bare-Fallback -- fuer 'Liquidität' zufaellig korrekt (der alte Fallback
-    war "liquidity"), fuer 'Custom' fachlich falsch: die Datenbank erlaubt
-    'Custom' explizit fuer Alternative-Positionen (siehe Frontend, das
-    'Custom' an zwei Stellen wie 'Alternative' behandelt), wurde hier aber
-    als "Liquidität" eingestuft -- eine echte Risikoposition verschwand
-    dadurch unsichtbar in der sichersten Kategorie, statt in der
-    Compliance-Ampel (services/advisory_report.py::_check_asset_allocation,
-    liest dc["buckets"] direkt) als Risiko zu erscheinen. 'Hypothek' ist
-    absichtlich nicht gemappt: Hypotheken sind assignment='Verbindlichkeit'
-    und erreichen ueber den assignment=='Beratungsvermögen'-Filter in
-    _load_positions diese Funktion nie.
-
-    Der verbleibende Bare-Fallback (fuer Werte ausserhalb der aktuellen
-    Schema-Constraint, z.B. Alt-Daten aus vor deren Einfuehrung) faellt
-    jetzt konsistent mit _bucket_key_from_product (Product-Pfad) auf
-    "alternatives" -- eine unklassifizierbare Position soll als Risiko
-    sichtbar bleiben, nicht in "Liquidität" verschwinden.
-    """
-    raw = str(position_type or "").strip().lower()
-    aliases = {
-        "aktien": "equities",
-        "obligationen": "bonds",
-        "anleihen": "bonds",
-        "immobilien": "real_estate",
-        "alternative": "alternatives",
-        "alternativen": "alternatives",
-        "custom": "alternatives",
-        "liquidität": "liquidity",
-        "liquiditaet": "liquidity",
-        "kontoguthaben": "liquidity",
-        "konto": "liquidity",
-        "cash": "liquidity",
-        "geldmarktfonds": "liquidity",
-    }
-    return aliases.get(raw, "alternatives")
-
-
-#: ist1: Typen, deren Anlageklasse allein aus der erfassten Aufteilung folgt.
-SPLIT_POSITION_TYPES = ("depot", "vorsorge")
-_SPLIT_FIELDS = (("equities", "alloc_equities_bps"), ("bonds", "alloc_bonds_bps"),
-                 ("real_estate", "alloc_real_estate_bps"), ("alternatives", "alloc_alternatives_bps"),
-                 ("liquidity", "alloc_liquidity_bps"))
-
-
-def wealth_position_split_bps(wp) -> dict[str, int] | None:
-    """ist1 (H-378 C-H378-03): EINE Regel fuer die Anlageklassen einer
-    Vermoegensposition ohne Titelbestand -- Depot/Vorsorge: die erfasste
-    Teilquote (Summe exakt 10'000 bp, wie gespeichert); ohne gueltige Aufteilung
-    ``None`` = ausdruecklich unbekannt (nie geraten). Alle anderen Typen: 100 %
-    in der Klasse ihres Typs."""
-    if str(getattr(wp, "position_type", "") or "").strip().lower() in SPLIT_POSITION_TYPES:
-        split = {bucket: _safe_int(getattr(wp, attr, 0)) for bucket, attr in _SPLIT_FIELDS}
-        if sum(split.values()) != 10000 or any(v < 0 for v in split.values()):
-            return None
-        return {bucket: bps for bucket, bps in split.items() if bps > 0}
-    return {_bucket_from_position_type(getattr(wp, "position_type", "")): 10000}
-
-
-def ist_from_wealth_positions(items) -> dict:
-    """ist1 (H-378 C-H378-03/05): EINE Quelle fuer das IST je Anlageklasse aus
-    den erfassten Vermoegenspositionen (Depotcheck, Beratungsbericht, Reporting,
-    App ueber die API; Strategie-PDF ueber ``routers/pdf_reports``).
-
-    ``items``: ``(position, betrag_in_mandatswaehrung)``. Je Position wird der
-    Betrag nach groesstem Rest auf ihre Teilquote verteilt (Summe je Position
-    exakt). ``depotwert_rappen`` zaehlt NUR Depotpositionen (Konten und uebrige
-    Positionen gehoeren zum Beratungsvermoegen, nicht zum Depot); ``None``,
-    wenn keine Depotposition erfasst ist. ``unbekannt``: Bezeichnungen der
-    Positionen ohne Aufteilung -- dann ist das IST je Anlageklasse unbekannt."""
-    keys = tuple(BUCKET_LABELS)
-    amounts = {bucket: 0 for bucket in keys}
-    parts: list[tuple[Any, dict[str, int] | None, int]] = []
-    unknown: list[str] = []
-    total = depot = 0
-    depot_seen = False
-    for wp, amount in items:
-        amount = int(amount)
-        if amount <= 0:
-            continue
-        total += amount
-        if str(getattr(wp, "position_type", "") or "").strip().lower() == "depot":
-            depot += amount
-            depot_seen = True
-        split = wealth_position_split_bps(wp)
-        if split is None:
-            unknown.append(str(getattr(wp, "label", "") or getattr(wp, "position_type", "") or "—"))
-            parts.append((wp, None, amount))
-            continue
-        share = {bucket: value for bucket, value in largest_remainder(amount, split, keys).items() if value}
-        for bucket, value in share.items():
-            amounts[bucket] += value
-        parts.append((wp, share, amount))
-    return {"betraege": amounts, "total_rappen": total, "depotwert_rappen": depot if depot_seen else None,
-            "unbekannt": unknown, "teile": parts}
-
-
 def _init_result_dict(mandate: Mandate) -> dict:
     """Sprint U-39 (2026-06-06): Initialisiert das Result-Dict mit allen
     erwarteten Top-Level-Keys + Default-Werten. Extrahiert aus
@@ -441,9 +336,7 @@ def _init_result_dict(mandate: Mandate) -> dict:
         # Titel nicht bewertbar: keine Prozentangaben, kein Total) |
         # "abgeleitet" (IST ganz/teilweise aus Zielbetraegen) | "kein_bestand".
         "ist_bewertung_status": "kein_bestand",
-        # ist1 (H-378 C-H378-05): Herkunft des IST ("vermoegenspositionen" = erfasste
-        # Teilquoten ohne Titelbestand) und der Wert NUR der Depotpositionen.
-        "ist_quelle": None,
+        "ist_quelle": None,  # ist1: "vermoegenspositionen" = Teilquoten ohne Titelbestand
         "depotwert_erfasst_rappen": None,
         # Summe der bewerteten Titel (CHF-Rappen); bei "unvollstaendig" ist das
         # NICHT der Depotwert.
@@ -1454,26 +1347,13 @@ def _apply_depot_check_basis(result: dict, ta, target_bucket_rappen: Mapping, de
 
 
 def advisory_basis_comparison(ta, buckets: Mapping, total_rappen, currency: str) -> dict | None:
-    """ist1 (H-378, Basisentscheid): Bestand und Ziel auf DERSELBEN Basis, wenn
-    das IST aus den erfassten Vermoegenspositionen stammt (kein Titelbestand).
-
-    Basis = Beratungsvermoegen vor Reserve B: das IST umfasst jede Position des
-    Beratungsvermoegens (Depot nach Teilquote, Konten als Liquiditaet). Die
-    Torte der Strategie summiert auf dieselbe Groesse: Zielbetraege
-    ``T_b = w_b x S`` (S = B0 - R, groesster Rest) plus Liquiditaetsreserve R in
-    der Liquiditaet = B0 (Beratungsvermoegen bei Berechnung). Ziel_b =
-    (T_b + R[Liq]) / B0; Band (ungerundet) = (Grenze_b x S + R[Liq]) / B0;
-    Urteil mit ganzzahligem Kreuzvergleich
-    ``(Grenze_b x S + 10'000 x R[Liq]) x B  <=  a_b x 10'000 x B0``; Punktband
-    als Frankenbetrag ``|a_b x B0 - (T_b + R[Liq]) x B| <= 100 x B0`` (+/- CHF 1
-    auf der heutigen Basis). Eine Basis "nach Reserve" ist nicht definiert,
-    sobald die Liquiditaet die Reserve nicht deckt (Persona A: 102'500 gegen
-    242'179.08 -> negative Quote); das Depot allein liesse die Konten des
-    Beratungsvermoegens weg.
-
-    ``None``: ohne Soll-Allokation, ohne Beratungsvermoegen bei Berechnung oder
-    ohne Reserve und ohne Punktband (dann S = B und die Strategiequoten gelten
-    unveraendert)."""
+    """ist1 (H-378, Basisentscheid): IST aus den Vermoegenspositionen und Ziel auf
+    DERSELBEN Basis, dem Beratungsvermoegen vor Reserve B. Torte = Zielbetraege
+    ``w_b x S`` (S = B0 - R, groesster Rest) plus Reserve R in der Liquiditaet
+    = B0; Ziel_b = Torte_b / B0; Band und Urteil: ``core.band_rule.advisory_band_row``.
+    "Nach Reserve" ist nicht definiert, sobald die Liquiditaet die Reserve nicht
+    deckt; das Depot allein liesse die Konten weg. ``None`` ohne Soll-Allokation,
+    ohne B0 oder ohne Reserve und Punktband (dann gelten die Strategiequoten)."""
     if ta is None:
         return None
     advisory0 = getattr(ta, "advisory_wealth_at_generation_rappen", None)
@@ -1494,18 +1374,10 @@ def advisory_basis_comparison(ta, buckets: Mapping, total_rappen, currency: str)
     rows = {}
     for bucket in keys:
         info = (buckets or {}).get(bucket) or {}
-        amount = int(info.get("ist_rappen") or 0)
-        extra = 10000 * reserve if bucket == "liquidity" else 0
-        raw_min, raw_max = bands[bucket]
-        if raw_min is None or raw_max is None:
-            low = high = in_band = None
-        elif is_fixed_band(raw_min, raw_max):
-            low = high = targets[bucket]
-            in_band = abs(amount * advisory0 - torte[bucket] * total) <= FIXED_RESERVE_TOLERANCE_RAPPEN * advisory0
-        else:
-            lo_num, hi_num = int(raw_min) * strategy + extra, int(raw_max) * strategy + extra
-            low, high = (2 * lo_num + advisory0) // (2 * advisory0), (2 * hi_num + advisory0) // (2 * advisory0)
-            in_band = lo_num * total <= amount * 10000 * advisory0 <= hi_num * total
+        low, high, in_band = advisory_band_row(
+            int(info.get("ist_rappen") or 0), total, *bands[bucket], target_rappen=torte[bucket],
+            target_bps=targets[bucket], strategy_rappen=strategy, advisory_rappen=advisory0,
+            reserve_rappen=reserve if bucket == "liquidity" else 0)
         ist_bps = info.get("ist_bps")
         rows[bucket] = {"soll_bps": targets[bucket], "band_min_bps": low, "band_max_bps": high,
                         "in_band": in_band, "drift_bps": None if ist_bps is None else int(ist_bps) - targets[bucket]}
@@ -1518,9 +1390,7 @@ def advisory_basis_comparison(ta, buckets: Mapping, total_rappen, currency: str)
 
 
 def _apply_advisory_basis(result: dict, ta, currency: str) -> None:
-    """ist1: Vergleich auf dem Beratungsvermoegen in die Felder der Depotbasis
-    (App, Depotcheck-PDF, Beratungsbericht lesen sie); das Urteil ``in_band``
-    der Anlageklasse folgt derselben Rechnung (Sektion 7/8 lesen es)."""
+    """ist1: Basis Beratungsvermoegen in die Depotbasis; ``in_band`` folgt ihr."""
     basis = advisory_basis_comparison(ta, result["buckets"], result.get("total_advisory_wealth_rappen"), currency)
     rows = (basis or {}).pop("zeilen", None) or {}
     result["depot_basis"] = basis
@@ -1618,8 +1488,7 @@ def _wealth_basis_reconciliation(basis: dict, currency: str) -> list[str]:
         f"= investierbares Vermögen = Basis der Zielbeträge: {amount(investable)}",
     ]
     if basis.get("depotwert_art") == "erfasst":
-        # ist1 (C-H378-05): ohne Titelbestand ist der Depotwert der erfasste Wert
-        # der Depotpositionen -- kein «bewerteter Bestand», keine Konten.
+        # ist1 (C-H378-05): erfasster Wert der Depotpositionen, keine Konten.
         lines.append(_terms.recorded_depot_value_line(None if depot is None else amount(depot)))
     elif depot is None:
         lines.append("Depotwert IST: nicht ausgewiesen, weil der Bestand nicht erfasst oder "
@@ -2718,8 +2587,7 @@ def compute_depot_check(
                 key, item.get("label"), int(amount), item["bucket"], position_currency_exp[key]))
 
     # Fallback aus WealthPositions (kein Produkt → keine Exposure-Tiefe). ist1
-    # (H-378 C-H378-03): je Position ihre erfasste Teilquote; eine gemischte
-    # Position (Depot) erscheint je Anlageklasse mit ihrem Teilbetrag.
+    # (C-H378-03): gemischte Position (Depot) je Anlageklasse mit ihrem Teilbetrag.
     split_unknown = [str(getattr(wp, "label", "") or getattr(wp, "position_type", "") or "—")
                      for wp, share, _amount in wealth_only_positions if share is None]
     for wp, share, _amount in wealth_only_positions:  # Betraege in Mandatswaehrung (N-913-04)
@@ -2977,8 +2845,7 @@ def compute_depot_check(
         _withhold_partial_ist(result)
         result["ist_bewertung_hinweis"] = _incomplete_valuation_note(result)
     elif split_unknown:
-        # ist1 (H-378 C-H378-03): Aufteilung einer Position fehlt -> IST je Klasse
-        # ausdruecklich unbekannt (null bis zur Anzeige), nie geraten.
+        # ist1 (C-H378-03): Aufteilung fehlt -> IST je Klasse unbekannt, nie geraten.
         _withhold_partial_ist(result)
         result["ist_bewertung_hinweis"] = _terms.ist_split_unknown_text(split_unknown)
         result["warnings"].append(result["ist_bewertung_hinweis"])
