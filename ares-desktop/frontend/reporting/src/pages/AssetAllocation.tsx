@@ -55,10 +55,20 @@ export function AssetAllocation({
               {data.strategy_objective_text}
             </p>
           ) : null}
+          {data.basis_hinweis ? (
+            // ist1 (H-378): Basis von Anteil heute und Ziel (Beratungsvermoegen).
+            <p className="text-sm text-ink-muted" data-testid="aa-basis-hinweis">
+              {data.basis_hinweis}
+            </p>
+          ) : null}
 
           <div className="grid gap-block lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
             <section className="border border-rule bg-canvas-panel p-5">
-              <BarChartIstSoll items={toBarChartItems(data.items)} showBands />
+              <BarChartIstSoll
+                items={toBarChartItems(data.items)}
+                showBands
+                istUnknownText={data.ist_nicht_beurteilbar_text ?? undefined}
+              />
             </section>
             <EditorialNote title="Einordnung" body={data.anmerkungen} />
           </div>
@@ -68,20 +78,23 @@ export function AssetAllocation({
   );
 }
 
-/** Nur im nicht-ausgeblendeten Zweig aufgerufen: dort sind alle Zahlen gesetzt. */
+/** Nur im nicht-ausgeblendeten Zweig aufgerufen. ist1 (H-378 C-H378-04): ein
+ * unbekanntes IST bleibt null (kein 0 %, keine Abweichung, kein Bandurteil);
+ * das Bandurteil des Backends (`in_band`) wird durchgereicht. */
 export function toBarChartItems(
   items: Array<
     Pick<AssetAllocationItem, 'label' | 'ist_bps' | 'soll_bps' | 'drift_bps'> &
-      Partial<Pick<AssetAllocationItem, 'band_min_bps' | 'band_max_bps'>>
+      Partial<Pick<AssetAllocationItem, 'band_min_bps' | 'band_max_bps' | 'in_band'>>
   >,
 ): BarChartItem[] {
   return items.map((it) => ({
     label: it.label,
-    ist_bps: it.ist_bps ?? 0,
+    ist_bps: it.ist_bps ?? null,
     soll_bps: it.soll_bps ?? 0,
-    drift_bps: it.drift_bps ?? 0,
+    drift_bps: it.ist_bps == null ? null : it.drift_bps ?? null,
     band_min_bps: it.band_min_bps ?? undefined,
     band_max_bps: it.band_max_bps ?? undefined,
+    in_band: it.ist_bps == null ? null : it.in_band ?? null,
   }));
 }
 

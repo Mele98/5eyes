@@ -129,3 +129,25 @@ def in_band_amount(current_rappen, total_rappen, min_bps, max_bps, *, reserve_ra
 def fixed_band_label(bucket: str) -> str:
     """Anzeigewort eines Punktbands (Liquiditaet: «fixe Liquiditätsreserve»)."""
     return FIXED_LIQUIDITY_RESERVE_LABEL if bucket == "liquidity" else FIXED_BAND_LABEL
+
+
+def advisory_band_row(amount_rappen, total_rappen, min_bps, max_bps, *, target_rappen, target_bps,
+                      strategy_rappen, advisory_rappen, reserve_rappen=0):
+    """ist1 (H-378): Band und Urteil einer Anlageklasse auf dem Beratungsvermoegen
+    vor Reserve B0 (Strategie S = B0 - R; ``reserve_rappen`` = Reserve in DIESER
+    Klasse, sonst 0). Band (ungerundet) = (Grenze x S + 10'000 x R) / B0, Anzeige
+    half-up; Urteil exakt ``(Grenze x S + 10'000 x R) x total <= a x 10'000 x B0``.
+    Punktband: Frankenbetrag ``|a x B0 - Ziel x total| <= CHF 1 x B0`` (+/- CHF 1
+    auf der heutigen Basis), Anzeige = ``target_bps``.
+    Rueckgabe ``(band_min_bps, band_max_bps, in_band)``; ohne Grenzen ``None``."""
+    if min_bps is None or max_bps is None:
+        return None, None, None
+    amount, total, advisory = int(amount_rappen), int(total_rappen), int(advisory_rappen)
+    if is_fixed_band(min_bps, max_bps):
+        gap = abs(amount * advisory - int(target_rappen) * total)
+        return target_bps, target_bps, gap <= FIXED_RESERVE_TOLERANCE_RAPPEN * advisory
+    extra = 10000 * int(reserve_rappen)
+    lo_num = int(min_bps) * int(strategy_rappen) + extra
+    hi_num = int(max_bps) * int(strategy_rappen) + extra
+    low, high = (2 * lo_num + advisory) // (2 * advisory), (2 * hi_num + advisory) // (2 * advisory)
+    return low, high, lo_num * total <= amount * 10000 * advisory <= hi_num * total

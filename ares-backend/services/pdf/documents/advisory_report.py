@@ -1368,8 +1368,11 @@ def _build_asset_allocation_flowables(aa: dict, styles: dict) -> list[Any]:
         editorial_text=str(aa.get("anmerkungen") or ""),
         styles=styles,
         show_bands=True,
-        # H-318c P1-5: gewaehlte Zielfunktion und Rueckfall in Kundensprache.
-        extra_note=str(aa.get("strategy_objective_text") or "").strip(),
+        # H-318c P1-5: gewaehlte Zielfunktion und Rueckfall in Kundensprache;
+        # ist1: Basis von Anteil heute und Ziel (Beratungsvermoegen), wenn gesetzt.
+        extra_note=" ".join(str(aa.get(k) or "").strip() for k in ("strategy_objective_text", "basis_hinweis")
+                            if str(aa.get(k) or "").strip()),
+        apportion_soll=True,  # ist1: SOLL wie Reporting/App gemeinsam apportioniert
     )
 
 
@@ -1467,6 +1470,7 @@ def _build_bar_chart_section(
     styles: dict,
     show_bands: bool,
     extra_note: str = "",
+    apportion_soll: bool = False,
 ) -> list[Any]:
     """Gemeinsamer Aufbau für Sektion 8/9/10. Header → Banner → Bars → Editorial."""
     from services.pdf.components.advisory_bar_chart import make_bar_chart_ist_soll
@@ -1503,7 +1507,7 @@ def _build_bar_chart_section(
     page_width, _ = PAGE_SIZE
     inner_width = page_width - MARGIN_LEFT - MARGIN_RIGHT
     chart = make_bar_chart_ist_soll(
-        items, inner_width_pt=inner_width, show_bands=show_bands,
+        items, inner_width_pt=inner_width, show_bands=show_bands, apportion_soll=apportion_soll,
     )
     out.append(chart)
 

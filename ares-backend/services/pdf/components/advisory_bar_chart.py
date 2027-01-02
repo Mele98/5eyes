@@ -42,6 +42,7 @@ from services.pdf.components.advisory_palette import (
     FONT_SIZE_CAPTION,
     FONT_SIZE_MICRO,
 )
+from core.presentation_rounding import apportion_bucket_bps
 from services.pdf.components.swiss_numbers import (
     format_bps_as_pct,
     format_pp_bps,
@@ -60,6 +61,7 @@ def make_bar_chart_ist_soll(
     inner_width_pt: float,
     show_bands: bool = False,
     drift_threshold_bps: int = 1500,
+    apportion_soll: bool = False,
 ) -> Table:
     """Erzeugt eine Tabelle mit IST/SOLL-Bars + Drift pro Item.
 
@@ -82,6 +84,10 @@ def make_bar_chart_ist_soll(
     drift_col = inner_width_pt - label_col - bars_col
 
     bar_max_width = bars_col - 12  # 6pt padding links/rechts
+    # ist1: Anlageklassen (Sektion 8) -- SOLL gemeinsam apportioniert wie im
+    # Reporting (G7 N-894-02) und in der App; Abweichung aus den gezeigten Werten.
+    soll_shown = (apportion_bucket_bps({str(it.get("label") or "—"): int(it.get("soll_bps", 0) or 0) for it in items})
+                  if apportion_soll else {})
 
     rows = []
     for it in items:
@@ -95,8 +101,11 @@ def make_bar_chart_ist_soll(
         band_min = it.get("band_min_bps") if show_bands else None
         band_max = it.get("band_max_bps") if show_bands else None
 
+        shown = soll_shown.get(label)
+        soll_display_bps = soll_bps if shown is None else _shown_pct_to_bps(shown)
         label_cell = _label_cell(label)
         bars_cell = _bars_cell(
+            soll_text=None if shown is None else f"{shown} %",
             ist_bps=ist_bps,
             soll_bps=soll_bps,
             bar_max_width=bar_max_width,
@@ -106,7 +115,7 @@ def make_bar_chart_ist_soll(
         # H-318b A4: Text aus den angezeigten Quoten (Zeile geht auf), Farbe ungerundet.
         drift_cell = _drift_cell(
             drift_bps, drift_threshold_bps,
-            None if ist_bps is None else format_pp_difference_bps(ist_bps, soll_bps),
+            None if ist_bps is None else format_pp_difference_bps(ist_bps, soll_display_bps),
         )
         rows.append([label_cell, bars_cell, drift_cell])
 
@@ -121,6 +130,12 @@ def make_bar_chart_ist_soll(
         ("LINEBELOW", (0, 0), (-1, -2), 0.2, COLOR_RULE),
     ]))
     return table
+
+
+def _shown_pct_to_bps(shown: str) -> int:
+    """Angezeigte Prozent ("5.5") exakt in bp (550), ohne erneute Rundung."""
+    whole, _, frac = str(shown).partition(".")
+    return int(whole) * 100 + int((frac + "00")[:2])
 
 
 def _label_cell(label: str) -> Paragraph:
@@ -166,6 +181,7 @@ def _bars_cell(
     bar_max_width: float,
     band_min_bps: float | None = None,
     band_max_bps: float | None = None,
+    soll_text: str | None = None,
 ) -> Drawing:
     """Zwei Bar-Spuren mit Annotationen, gezeichnet als ReportLab-Drawing.
 
@@ -196,7 +212,7 @@ def _bars_cell(
     _draw_bar(
         drawing, y=soll_y, width=bar_max_width, fill_bps=soll_bps,
         fill_color=COLOR_ACCENT_SUBTLE,
-        label_text=f"SOLL {format_bps_as_pct(soll_bps)}",
+        label_text=f"SOLL {soll_text or format_bps_as_pct(soll_bps)}",
         label_y_offset=soll_y - 10,
         text_color=COLOR_INK_SUBTLE,
     )

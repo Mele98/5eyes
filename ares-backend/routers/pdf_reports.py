@@ -65,7 +65,9 @@ from services.cost_disclosure import build_cost_disclosure, fee_agreement_missin
 from core import sustainability_preference as sustainability
 from core.reason_codes import DomainError, ReasonCode
 from services.portfolio_engine_payload import ESG_CUSTOMER_CLAIM_LABELS, run_ter_lookup
-from services.depot_check import fixed_reserve_notes, wealth_basis_breakdown
+from services.depot_check import (
+    BUCKET_LABELS, SPLIT_POSITION_TYPES, fixed_reserve_notes, ist_from_wealth_positions, wealth_basis_breakdown,
+)
 from services.portfolio_data_release_gate import holdings_age_note, mark_stale_external_values
 from services.recommendation_release_gate import (
     firm_display_name,
@@ -484,46 +486,29 @@ def _advisory_wealth_positions(mandate: Mandate, db: Session) -> tuple[list[dict
     # fehlend) -> FxBasisError CCX_FX_BASIS_* vor dem Rendern/Archivieren.
     basis = load_fx_basis(db, target_currency, {getattr(r, "currency", None) for r in rows},
                           tenant_id=getattr(mandate, "tenant_id", None))
-    split_fields = {
-        "equities": ("alloc_equities_bps", "Aktien"),
-        "bonds": ("alloc_bonds_bps", "Obligationen"),
-        "real_estate": ("alloc_real_estate_bps", "Immobilien"),
-        "alternatives": ("alloc_alternatives_bps", "Alternative Anlagen"),
-        "liquidity": ("alloc_liquidity_bps", "Liquidität"),
-    }
+    # ist1 (H-378 C-H378-03): EINE IST-Quelle mit dem Depotcheck -- erfasste
+    # Teilquote je Position (groesster Rest), Depot/Vorsorge ohne Aufteilung =
+    # unbekannt (dann keine IST-Quoten, nie ein geratener Typ-Rueckfall).
+    ist = ist_from_wealth_positions(
+        (row, basis.convert(int(getattr(row, "current_value_rappen", 0) or 0),
+                            getattr(row, "currency", None)).converted_amount_minor)
+        for row in rows)
+    total = ist["total_rappen"]
+    if ist["unbekannt"]:
+        return [], {}, total
     positions: list[dict] = []
-    current_amounts = {bucket: 0 for bucket in split_fields}
-    total = 0
-    for row in rows:
-        raw_value = int(getattr(row, "current_value_rappen", 0) or 0)
-        value = basis.convert(raw_value, getattr(row, "currency", None)).converted_amount_minor
-        if value <= 0:
-            continue
-        total += value
-        any_split = False
-        for bucket, (attr, label) in split_fields.items():
-            bps = int(getattr(row, attr, 0) or 0)
-            if bps <= 0:
-                continue
-            any_split = True
-            amount = int(round(value * bps / 10000))
-            current_amounts[bucket] += amount
+    for row, share, _value in ist["teile"]:
+        by_class = str(getattr(row, "position_type", "") or "").strip().lower() in SPLIT_POSITION_TYPES
+        for bucket, amount in share.items():
             positions.append({
                 "asset_class": bucket,
-                "sub_asset_class": label,
+                "sub_asset_class": (BUCKET_LABELS[bucket] if by_class else
+                                    str(getattr(row, "label", "") or getattr(row, "position_type", "") or bucket)),
                 "current_amount_rappen": amount,
-            })
-        if not any_split:
-            bucket = _bucket_key(getattr(row, "position_type", None)) or "liquidity"
-            current_amounts[bucket] += value
-            positions.append({
-                "asset_class": bucket,
-                "sub_asset_class": str(getattr(row, "label", "") or getattr(row, "position_type", "") or bucket),
-                "current_amount_rappen": value,
             })
     current_bps = {
         bucket: int(round(amount / total * 10000)) if total > 0 else 0
-        for bucket, amount in current_amounts.items()
+        for bucket, amount in ist["betraege"].items()
     }
     return positions, current_bps, total
 

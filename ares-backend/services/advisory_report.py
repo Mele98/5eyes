@@ -23,7 +23,7 @@ Alle Bezeichnungen sind Ares-eigen.
 Bezug: docs/planning/2026-05-24-sprint-u-p21-advisory-report-backend.md
 """
 from __future__ import annotations
-from core.customer_terms import sector_label  # H-306 rest2: deutsche Sektornamen
+from core.customer_terms import DEPOT_BASIS_KIND_ADVISORY, IST_NOT_ASSESSABLE_TEXT, sector_label  # H-306 rest2; ist1
 from core.goal_metric_contract import (
     GOAL_STATUS_NOT_ASSESSABLE,
     canonical_goal_rows,
@@ -2587,8 +2587,14 @@ def _build_asset_allocation(
     soll_bps: dict[str, int] = {}
     drift_bps: dict[str, int] = {}
     items: list[dict[str, Any]] = []
+    # ist1 (H-378): IST aus den Vermoegenspositionen -> Ziel/Band/Urteil auf dem
+    # Beratungsvermoegen (dieselbe Basis wie das IST, services/depot_check.py).
+    basis = dc.get("depot_basis") or {}
+    on_advisory_basis = basis.get("basis") == DEPOT_BASIS_KIND_ADVISORY
     for key, label in _ASSET_ALLOCATION_ORDER:
         b = buckets.get(key) or {}
+        if on_advisory_basis and b.get("depot_basis"):
+            b = {**b, **b["depot_basis"]}
         i = int(b.get("ist_bps", 0) or 0)
         s = int(b.get("soll_bps", 0) or 0)
         ist_bps[label] = i
@@ -2648,6 +2654,8 @@ def _build_asset_allocation(
         }
     return {
         "items": items,
+        "basis_hinweis": basis.get("hinweis") if on_advisory_basis else None,
+        "ist_nicht_beurteilbar_text": IST_NOT_ASSESSABLE_TEXT,
         "ist_bps": None if ist_basiert_auf_soll else ist_bps,
         "soll_bps": soll_bps,
         "drift_bps": None if ist_basiert_auf_soll else drift_bps,

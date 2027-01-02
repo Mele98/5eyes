@@ -2466,6 +2466,38 @@ DEPOT_BASIS_DETAIL_TEXTS = {
 }
 
 
+# ist1 (H-378 C-H378-03/04/05): IST aus den erfassten Vermoegenspositionen (kein
+# Titelbestand). Bestand und Ziel stehen auf DERSELBEN Basis: dem
+# Beratungsvermoegen (Zielbetraege der Strategie + Liquiditaetsreserve = Torte).
+# Platzhalter: {advisory}, {reserve}, {strategy} (formatierte Betraege).
+DEPOT_BASIS_KIND_ADVISORY = "beratungsvermoegen"
+ADVISORY_BASIS_TEXT = (
+    "Anteil heute, Ziel, Abweichung und Bandbreite in % des Beratungsvermögens {advisory};"
+    " die Liquiditätsreserve ausserhalb der Strategie ({reserve}) zählt zum Ziel der Liquidität."
+)
+ADVISORY_BASIS_DETAIL_TEXT = (
+    "Anteil heute aus den erfassten Vermögenspositionen und ihrer erfassten Aufteilung; Ziel ="
+    " Zielbeträge der Strategie ({strategy}) plus Liquiditätsreserve, zusammen die ganze Torte."
+)
+#: Anzeige eines unbekannten IST (kein Balken, kein Bandurteil); eine gemessene 0 bleibt «0.0 %».
+IST_NOT_ASSESSABLE_TEXT = "nicht beurteilbar"
+
+
+def ist_split_unknown_text(labels) -> str:
+    """ist1: Grund, wenn die Aufteilung einer Vermoegensposition fehlt (IST unbekannt)."""
+    names = ", ".join(f"«{label}»" for label in labels)
+    return ("Anlageklassen heute nicht beurteilbar: Für " + names
+            + " ist keine Aufteilung auf Anlageklassen erfasst.")
+
+
+def recorded_depot_value_line(amount: str | None) -> str:
+    """ist1 (C-H378-05): Depotwert ohne Titelbestand = nur Depotpositionen, ohne Konten."""
+    if amount is None:
+        return "Depotwert: kein Depot als Vermögensposition erfasst."
+    return (f"Depotwert (erfasster Wert der Depotpositionen): {amount}; Konten und übrige Positionen"
+            " des Beratungsvermögens zählen nicht zum Depot.")
+
+
 def depot_check_view(buckets) -> dict:
     """H-318b (A318b2 P1-1): Anlageklassen, wie der DEPOTCHECK sie zeigt (API-
     Anzeige, App, PDF): ``depot_basis`` ueberschreibt Ziel, Band, Status und
