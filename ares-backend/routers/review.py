@@ -20,6 +20,7 @@ from database import get_db, new_uuid
 from models.users import User
 from core.http_filenames import content_disposition
 from core.product_beta import format_equity_beta
+from core.holdings_rule import holding_selection_order  # A1205e A2
 from core.fee_agreement import RUN_FEE_SOURCE_POLICY, agreement_record_sha256, run_fee_origin_evidence  # fee6d
 from core import sustainability_preference
 from core.reason_codes import DomainError, ReasonCode
@@ -6013,11 +6014,12 @@ def upsert_position_holding(
     payload = body.model_dump(exclude_unset=True)
     if "as_of_date" in payload:
         payload["as_of_date"] = _normalize_holding_date(payload.get("as_of_date"))
-    holding = db.query(RecommendationHolding).filter(
+    # A1205e A2: dieselbe Holding, die die Leser waehlen (Inhalt/Kennung, nie updated_at).
+    holding = next(iter(holding_selection_order(db.query(RecommendationHolding).filter(
         RecommendationHolding.run_id == run_id,
         RecommendationHolding.recommendation_position_id == position_id,
         RecommendationHolding.deleted_at.is_(None)
-    ).order_by(RecommendationHolding.updated_at.desc()).first()
+    ).all())), None)
     if holding:
         for field in _HOLDING_MUTABLE_FIELDS:
             if field in payload:
@@ -6053,11 +6055,12 @@ def delete_position_holding(
 ):
     run = _get_recommendation_run_or_404(mandate_id, run_id, db, current_user)
     _reject_holding_edit_on_superseded_run(run)
-    holding = db.query(RecommendationHolding).filter(
+    # A1205e A2: dieselbe Holding, die die Leser waehlen (Inhalt/Kennung, nie updated_at).
+    holding = next(iter(holding_selection_order(db.query(RecommendationHolding).filter(
         RecommendationHolding.run_id == run_id,
         RecommendationHolding.recommendation_position_id == position_id,
         RecommendationHolding.deleted_at.is_(None)
-    ).order_by(RecommendationHolding.updated_at.desc()).first()
+    ).all())), None)
     if not holding:
         raise HTTPException(status_code=404, detail="Holding nicht gefunden")
     holding.deleted_at = _now()

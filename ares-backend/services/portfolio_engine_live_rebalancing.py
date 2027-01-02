@@ -54,7 +54,7 @@ from models.review import (
 from price_updater import latest_price_snapshot, parse_iso_date, summarize_price_quality
 from core import external_holdings_rule as external_rule
 from core.band_rule import band_breach_bps, fixed_reserve_breach_rappen, is_fixed_band
-from core.holdings_rule import CURRENT_RUN_STATUSES, select_valuation_runs
+from core.holdings_rule import CURRENT_RUN_STATUSES, holding_selection_order, select_valuation_runs
 from services.product_market_data import resolve_market_profile
 
 if TYPE_CHECKING:
@@ -121,16 +121,18 @@ def _holdings_snapshot_for_run(
         RecommendationHolding.recommendation_position_id.in_(position_ids),
     ).order_by(
         RecommendationHolding.recommendation_position_id.asc(),
-        RecommendationHolding.updated_at.desc(),
+        RecommendationHolding.id.asc(),
     ).all()
-    holdings: dict[str, RecommendationHolding] = {}
-    seen: set[str] = set()
+    # A1205e A2: je Position die erste nach ``holding_selection_order`` (Inhalt
+    # und Kennung, nicht ``updated_at``); nur geloeschte -> kein Bestand.
+    grouped: dict[str, list[RecommendationHolding]] = {}
     for row in rows:
-        if row.recommendation_position_id in seen:
-            continue
-        seen.add(row.recommendation_position_id)
-        if row.deleted_at is None:
-            holdings[row.recommendation_position_id] = row
+        grouped.setdefault(row.recommendation_position_id, []).append(row)
+    holdings: dict[str, RecommendationHolding] = {}
+    for position_id, items in grouped.items():
+        first = holding_selection_order(items)[0]
+        if first.deleted_at is None:
+            holdings[position_id] = first
     return holdings
 
 
@@ -144,11 +146,13 @@ def _latest_holdings_by_product_for_mandate(
     Depot-Snapshot (``current_run_holdings``) -- juengster Draft/Final-Lauf,
     nie abgeloeste Laeufe, keine Mischung ueber Laeufe. Bestaende, die nur
     in einem frueheren Lauf stehen, meldet ``holdings_not_carried_over``.
-    Bei mehreren Positionen desselben Produkts zaehlt die zuletzt geaenderte.
+    Bei mehreren Positionen desselben Produkts zaehlt die erste nach
+    ``holding_selection_order`` (juengster Bestandsstichtag, dann Kennung;
+    A1205e A2: nie ``updated_at``, das ein PUT ohne Inhaltsaenderung neu setzt).
     """
     _run, rows = current_run_holdings(db, mandate_id)
     holdings: dict[str, RecommendationHolding] = {}
-    for row in sorted(rows, key=lambda item: str(item.updated_at or ""), reverse=True):
+    for row in holding_selection_order(rows):
         holdings.setdefault(row.product_id, row)
     return holdings
 
@@ -841,8 +845,9 @@ def current_run_holdings(db: Session, mandate_id: str) -> tuple[RecommendationRu
     ``result_status`` kennt 'Draft', 'Final', 'Rejected', 'Superseded'
     (CHECK im Bootstrap-Schema); 'Superseded' setzt die Finalisierung fuer
     jeden frueheren Final-Lauf (routers/review.py::finalize_recommendation).
-    Quelle sind nur 'Draft'/'Final'. Je Position zaehlt die zuletzt geaenderte,
-    nicht geloeschte Holding (wie ``upsert_position_holding``).
+    Quelle sind nur 'Draft'/'Final'. Je Position zaehlt die erste nicht
+    geloeschte Holding nach ``holding_selection_order`` (A1205e A2; dieselbe,
+    die ``upsert_position_holding`` bearbeitet).
     """
     # KN5 / N-917R4-03: Holdings-Lauf nach der gemeinsamen Regel
     # (core.holdings_rule.select_valuation_runs, wie Depotcheck).
@@ -857,21 +862,23 @@ def current_run_holdings(db: Session, mandate_id: str) -> tuple[RecommendationRu
         RecommendationHolding.deleted_at.is_(None),
     ).order_by(
         RecommendationHolding.recommendation_position_id.asc(),
-        RecommendationHolding.updated_at.desc(),
+        RecommendationHolding.id.asc(),
     ).all()
-    by_position: dict[str, RecommendationHolding] = {}
+    by_position: dict[str, list[RecommendationHolding]] = {}
     for row in rows:
-        by_position.setdefault(row.recommendation_position_id, row)
-    return run, list(by_position.values())
+        by_position.setdefault(row.recommendation_position_id, []).append(row)
+    return run, [holding_selection_order(items)[0] for items in by_position.values()]
 
 
 def holdings_not_carried_over(db: Session, mandate_id: str) -> list[dict]:
     """CIO-Entscheid 2026-10-28 (a): Bestaende aus frueheren Laeufen, deren
     Produkt im aktuellen Lauf weder als Holding noch als Position erfasst ist.
 
-    Massgeblich je Produkt ist die zuletzt gueltige Holding der frueheren
-    Laeufe (juengster Lauf zuerst, dann zuletzt geaendert); eine geloeschte
-    Holding oder Menge/Wert 0 gilt als nicht gehalten. Jeder Treffer macht
+    Massgeblich je Produkt ist die Holding des juengsten frueheren Laufs mit
+    einer Holding dieses Produkts, dort die erste nach
+    ``holding_selection_order`` (A1205e A2: Inhalt und Kennung statt
+    ``updated_at``); eine geloeschte Holding oder Menge/Wert 0 gilt als nicht
+    gehalten. Jeder Treffer macht
     die IST-Bewertung unvollstaendig, bis der Bestand im aktuellen Lauf
     erfasst oder dort als verkauft (Menge 0) bestaetigt ist -- es wird nichts
     automatisch uebernommen.
@@ -893,11 +900,15 @@ def holdings_not_carried_over(db: Session, mandate_id: str) -> list[dict]:
     ).order_by(
         RecommendationHolding.product_id.asc(),
         RecommendationRun.created_at.desc(),
-        RecommendationHolding.updated_at.desc(),
+        RecommendationRun.id.desc(),
+        RecommendationHolding.id.asc(),
     ).all()
-    latest: dict[str, RecommendationHolding] = {}
+    candidates: dict[str, list[RecommendationHolding]] = {}
     for holding, _created_at in rows:
-        latest.setdefault(holding.product_id, holding)
+        items = candidates.setdefault(holding.product_id, [])
+        if not items or items[0].run_id == holding.run_id:  # nur der juengste fruehere Lauf
+            items.append(holding)
+    latest = {product_id: holding_selection_order(items)[0] for product_id, items in candidates.items()}
     missing_ids = sorted(
         product_id for product_id, holding in latest.items()
         if product_id not in current_products

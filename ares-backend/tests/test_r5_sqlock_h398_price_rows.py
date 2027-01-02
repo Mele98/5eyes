@@ -8,7 +8,8 @@ gleich; die Live-Bewertung (``services/portfolio_engine_live_rebalancing.py``)
 liest aber den einzelnen juengsten Kurs. Fix: jede Kurszeile der Laufprodukte
 mit allen Spalten der gemeinsamen Projektionsregel
 (``models.snapshots.freshness_projects_column``), in Python nach
-(Produkt, Datum, Quelle, Kennung) geordnet und je Produkt gestreamt gehasht.
+(Produkt, Datum, Quelle, Kennung) geordnet und je Produkt abgefragt und
+gehasht (A1205e A1: nur die Zeilen eines Produkts im Speicher).
 
 Gegenproben: Zeilentausch der Werte, Korrektur mit identischem Zeitstempel,
 unveraenderte Zeilen in anderer Einfuege- bzw. Lesereihenfolge (SQLite
@@ -222,15 +223,63 @@ def test_price_rows_use_the_shared_column_rule(own_funds):
     assert per_product[OWN][1] == ["n", str(len(DAYS))]
 
 
+def _general_rule(value):
+    """Orakel: die Kanonisierung ohne Schnellwege, exakt (eigene Rechnung)."""
+    from datetime import date, datetime, time
+    from decimal import MAX_PREC, Context, Decimal
+
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return ["n", str(int(value))]
+    if isinstance(value, (int, float, Decimal)):
+        number = Decimal(str(value)) if isinstance(value, float) else Decimal(value)
+        if not number.is_finite():
+            return ["x", str(number)]
+        return ["n", format(number.normalize(Context(prec=MAX_PREC)), "f")]
+    if isinstance(value, (datetime, date, time)):
+        return ["t", value.isoformat()]
+    if isinstance(value, str):
+        return ["s", str(value)]
+    raise AssertionError(f"Orakel kennt {type(value)!r} nicht")
+
+
 def test_canonical_fast_paths_match_the_general_rule():
     """Schnellwege fuer int/str (lange Kursreihen) aendern die Kanonisierung
     nicht: 0, None und "" bleiben unterscheidbar, 1 == 1.0, Ganzzahlen wie
-    ueber Decimal."""
+    ueber Decimal. A1205e A3: bool ist eine Unterklasse von int und darf den
+    Schnellweg nie nehmen (True -> ["n", "1"], nie "True")."""
     from decimal import Decimal
+    from enum import IntEnum
+
+    class Level(IntEnum):
+        HIGH = 3
+
+    class Text(str):
+        pass
 
     c = sri._canonical
     assert len({repr(c(0)), repr(c(None)), repr(c(""))}) == 3
     assert c(1) == c(1.0) == c(Decimal("1.00")) == ["n", "1"]
-    for value in (0, -7, 100, -100, 10 ** 25, 2 ** 63 + 1):
-        assert c(value) == ["n", format(Decimal(value).normalize(), "f")], value
+    assert c(True) == ["n", "1"] and c(False) == ["n", "0"]
+    for value in (True, False, Decimal("1.00"), 1.0, None, "é", 0, -7, 100, -100, 10 ** 25, 2 ** 63 + 1,
+                  10 ** 28 + 1, -(10 ** 30) - 1, Level.HIGH, Text("x"), float("inf"), Decimal("NaN")):
+        assert c(value) == _general_rule(value), value
     assert c("100") == ["s", "100"] != c(100)
+
+
+def test_general_rule_is_exact_beyond_28_digits():
+    """A1205e A4: die allgemeine Regel rundete ueber ``Decimal.normalize()``
+    im Standardkontext auf 28 Stellen (10**28 + 1 == 10**28). Jetzt exakt, auch
+    fuer Decimal und Unterklassen von int (allgemeiner Weg)."""
+    from decimal import Decimal
+
+    class Big(int):
+        pass
+
+    c = sri._canonical
+    for n in (10 ** 30, 10 ** 30 + 1, 10 ** 28 + 1, -(10 ** 40) + 7):
+        assert c(Decimal(n)) == c(Big(n)) == c(n) == ["n", str(n)], n
+    assert c(Decimal(10 ** 28 + 1)) != c(Decimal(10 ** 28))
+    assert c(Decimal("1.0000000000000000000000000000001")) == ["n", "1.0000000000000000000000000000001"]
+    assert c(Decimal("-12345678901234567890123456789.500")) == ["n", "-12345678901234567890123456789.5"]

@@ -40,7 +40,9 @@ import hashlib
 import json
 from dataclasses import dataclass
 from datetime import date, datetime, time
-from decimal import Decimal
+from decimal import MAX_PREC, Context, Decimal
+from itertools import chain
+from operator import itemgetter
 from typing import Any, Callable
 
 from sqlalchemy import Table, or_, select, union
@@ -205,12 +207,22 @@ def _dependency_where(name: str, table: Table, scope: _Scope):
     raise ValueError(f"Unbekannte Reichweite {source.scope!r} fuer {name}")
 
 
+#: A1205e A4: Kontext ohne Rundung (volle Genauigkeit): ``normalize`` im
+#: Standardkontext rundet auf 28 Stellen (10**28 + 1 -> 10**28). Exponentgrenzen
+#: wie im Standardkontext (ausserhalb: Fehler, nie still gerundet).
+_EXACT = Context(prec=MAX_PREC)
+
+
 def _canonical(value: Any) -> Any:
-    """Typgerecht und eindeutig: 0, None und "" unterscheidbar; 1 == 1.0."""
+    """Typgerecht und eindeutig: 0, None und "" unterscheidbar; 1 == 1.0.
+    Zahlen exakt (A1205e A4): keine Rundung auf die Kontextgenauigkeit."""
     if value is None:
         return None
     # Schnellwege (C-H398-01, lange Kursreihen): exakt dieselbe Ausgabe wie
-    # unten -- ``format(Decimal(int).normalize(), "f") == str(int)``.
+    # die allgemeine Regel unten, weil diese ohne Rundung normalisiert:
+    # ``format(Decimal(n).normalize(_EXACT), "f") == str(n)`` fuer jede
+    # Ganzzahl. ``type(...) is``, nicht ``isinstance``: bool (Unterklasse von
+    # int) und Unterklassen von str/int laufen in die allgemeine Regel.
     kind = type(value)
     if kind is str:
         return ["s", value]
@@ -222,7 +234,7 @@ def _canonical(value: Any) -> Any:
         number = Decimal(str(value)) if isinstance(value, float) else Decimal(value)
         if not number.is_finite():
             return ["x", str(number)]
-        return ["n", format(number.normalize(), "f")]
+        return ["n", format(number.normalize(_EXACT), "f")]
     if isinstance(value, (datetime, date, time)):
         return ["t", value.isoformat()]
     if isinstance(value, (bytes, bytearray, memoryview)):
@@ -237,9 +249,9 @@ def _canonical(value: Any) -> Any:
 _encoded = json.JSONEncoder(ensure_ascii=True, separators=(",", ":")).encode
 
 
-def _projected_rows(db: Session, table: Table, where: Any, volatile: frozenset[str],
-                    key: tuple[str, ...] = ()) -> tuple[list[str], list[list]]:
-    """Typisierte Zeilen in der gemeinsamen Projektion, deterministisch geordnet.
+def _projection(table: Table, volatile: frozenset[str],
+                key: tuple[str, ...] = ()) -> tuple[list, list[str], list[int]]:
+    """Spalten der gemeinsamen Projektion, ihre Namen und die Ordnungsspalten.
 
     A1205c N1: dieselbe Spaltenregel wie die Frische (eine Funktion, keine
     zweite Liste). C-H398-01: geordnet wird in Python ueber die kanonischen
@@ -252,9 +264,22 @@ def _projected_rows(db: Session, table: Table, where: Any, volatile: frozenset[s
     if order and not set(order) <= set(names):
         raise ValueError(f"Ordnungsschluessel {order} fuer {table.name} nicht in der Projektion")
     index = [names.index(name) for name in order] or list(range(len(names)))
+    return columns, names, index
+
+
+def _sort_key(index: list[int]) -> Callable[[list], list]:
+    def sort_key(row: list) -> list:
+        # Kanonische Werte sind None oder [Art, Text]: Vergleich nach Codepunkten, total.
+        return [(0,) if row[i] is None else (1, *row[i]) for i in index]
+    return sort_key
+
+
+def _projected_rows(db: Session, table: Table, where: Any, volatile: frozenset[str],
+                    key: tuple[str, ...] = ()) -> tuple[list[str], list[list]]:
+    """Typisierte Zeilen in der gemeinsamen Projektion, deterministisch geordnet."""
+    columns, names, index = _projection(table, volatile, key)
     rows = [[_canonical(v) for v in row] for row in db.execute(select(*columns).where(where))]
-    # Kanonische Werte sind None oder [Art, Text]: Vergleich nach Codepunkten, total.
-    rows.sort(key=lambda row: [(0,) if row[i] is None else (1, *row[i]) for i in index])
+    rows.sort(key=_sort_key(index))
     return names, rows
 
 
@@ -267,6 +292,46 @@ def _rows_digest(db: Session, table: Table, where: Any, volatile: frozenset[str]
 #: eindeutige letzte Schluessel neben (Produkt, Datum, Quelle).
 _PRICE_ROW_ORDER = ("product_id", "price_date", "source", "id")
 
+_escape = json.encoder.encode_basestring_ascii
+#: Spaltenart -> (Vorlage, Umwandlung): dieselbe Ausgabe wie
+#: ``_encoded(_canonical(v))`` fuer reine Texte bzw. Ganzzahlen (A1205e A1).
+_PLAIN_COLUMN = {str: ('["s",%s]', _escape), int: ('["n","%s"]', str)}
+
+
+def _canonical_json(value: Any) -> str:
+    """``_encoded(_canonical(value))`` als Text (allgemeine Regel je Wert)."""
+    return _encoded(_canonical(value))
+
+
+def _ordered_price_lines(raw: list, index: list[int]) -> bytes:
+    """Kurszeilen EINES Produkts in der kanonischen Ordnung: je Zeile
+    ``_encoded([_canonical(v) for v in row])`` und ein Zeilenumbruch.
+
+    Schnellweg (A1205e A1, lange Kursreihen): spaltenweise statt je Wert. Eine
+    Spalte nur aus reinen Texten (``type is str``) bzw. reinen Ganzzahlen
+    (``type is int``, nie bool) wird mit derselben Maskierung wie der Kodierer
+    (``ensure_ascii``) geschrieben; jede andere Spalte Wert fuer Wert ueber die
+    allgemeine Regel. Tragen alle Ordnungsspalten reine Texte, ist die
+    kanonische Ordnung ``(1, "s", Text)`` die der Texte selbst; sonst wird
+    ueber die kanonischen Werte geordnet. Beide Wege ergeben dieselben Bytes."""
+    columns = list(zip(*raw))
+    kinds = [set(map(type, column)) for column in columns]
+    if all(kinds[i] == {str} for i in index):
+        pieces, cells = [], []
+        for column, kind in zip(columns, kinds):
+            plain = _PLAIN_COLUMN.get(next(iter(kind))) if len(kind) == 1 else None
+            template, convert = plain or ("%s", _canonical_json)
+            pieces.append(template)
+            cells.append(map(convert, column))
+        lines = map(("[" + ",".join(pieces) + "]").__mod__, zip(*cells))
+        keyed = sorted(zip(*(columns[i] for i in index), range(len(raw)), lines))
+        text = "\n".join(map(itemgetter(-1), keyed))
+    else:
+        rows = [[_canonical(v) for v in row] for row in raw]
+        rows.sort(key=_sort_key(index))
+        text = "\n".join(map(_encoded, rows))
+    return (text + "\n").encode("ascii")
+
 
 def _price_history_digest(db: Session, table: Table, scope: _Scope) -> list:
     """C-H398-01 (Codex H-398): ALLE Kurszeilen der Laufprodukte, typisiert und
@@ -275,19 +340,33 @@ def _price_history_digest(db: Session, table: Table, scope: _Scope) -> list:
     juengsten Kurs; ein Aggregat (Anzahl, Spanne, Summe, letzter Abruf) liess
     gegenlaeufige Korrekturen wie 100/200 -> 101/199 unsichtbar.
 
-    Je Produkt werden die geordneten Zeilen gestreamt gehasht (SHA-256, eine
-    Zeile je Eintrag), damit lange Kursreihen den Pruefwert nicht aufblaehen."""
+    A1205e A1: je Produkt abgefragt, in Python geordnet und gehasht (SHA-256,
+    eine Zeile je Eintrag). Im Speicher liegen nur die Zeilen EINES Produkts,
+    nie die ganze Kursgeschichte. Ergebnis bitgleich zur frueheren Fassung
+    (alle Zeilen geladen und gemeinsam geordnet): die Ordnung beginnt mit der
+    Produktkennung, die Produkte werden nach demselben kanonischen Schluessel
+    gereiht; ein Produkt ohne Kurszeile fehlt wie zuvor."""
     volatile = SYSTEM_REVIEW_EXTRA_SOURCES["price_history"].volatile
-    names, rows = _projected_rows(db, table, table.c.product_id.in_(scope.product_ids()), volatile,
-                                  key=_PRICE_ROW_ORDER)
+    columns, names, index = _projection(table, volatile, _PRICE_ROW_ORDER)
     product = names.index("product_id")
+    header = hashlib.sha256(_encoded(names).encode("ascii") + b"\n")
+    product_ids = [pid for pid in dict.fromkeys(db.execute(scope.product_ids()).scalars()) if pid is not None]
     out: list[list] = []
-    for row in rows:
-        if not out or out[-1][0] != row[product]:
-            out.append([row[product], 0, hashlib.sha256(_encoded(names).encode("ascii") + b"\n")])
-        out[-1][1] += 1
-        out[-1][2].update(_encoded(row).encode("ascii") + b"\n")
-    return [names, [[pid, _canonical(count), digest.hexdigest()] for pid, count, digest in out]]
+    for pid in product_ids:
+        raw = db.execute(select(*columns).where(table.c.product_id == pid)).all()
+        if not raw:
+            continue
+        if len(set(map(itemgetter(product), raw))) != 1:  # fail-closed (Kollation der DB)
+            raise ValueError(f"Kurszeilen von {pid!r} tragen verschiedene Produktkennungen")
+        first = _canonical(raw[0][product])
+        digest = header.copy()
+        digest.update(_ordered_price_lines(raw, index))
+        out.append([first, _canonical(len(raw)), digest.hexdigest()])
+    out.sort(key=lambda entry: (1, *entry[0]))
+    for previous, entry in zip(out, out[1:]):
+        if previous[0] == entry[0]:  # fail-closed: nie zwei Teilhashes fuer dieselbe Kennung
+            raise ValueError(f"Produktkennung {entry[0][1]!r} doppelt in der Reichweite der Kurse")
+    return [names, out]
 
 
 def system_review_input_tables() -> dict[str, str]:

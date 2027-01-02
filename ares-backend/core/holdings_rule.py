@@ -76,3 +76,25 @@ def select_valuation_runs(runs, status=_status):
                  or (items[0] if items else None))
     holdings = next((r for r in items if status(r) in CURRENT_RUN_STATUSES), None)
     return valuation, holdings
+
+
+def holding_selection_order(rows):
+    """A1205e A2 (Pruefer H-405): EINE Reihenfolge, wenn mehrere Holdings fuer
+    dieselbe Position bzw. dasselbe Produkt in Frage kommen -- nach Inhalt und
+    Kennung, nie nach dem fluechtigen ``updated_at``.
+
+    Vorher gewann die «zuletzt geaenderte» Holding. Ein PUT ohne
+    Inhaltsaenderung setzt aber nur ``updated_at`` neu (routers/review.py
+    ``upsert_position_holding``) und konnte so den gewaehlten Bestand tauschen,
+    ohne dass sich ein Inhalt (Pruefwert der Systempruefung, Frische) aenderte.
+
+    Reihenfolge: nicht geloeschte zuerst, dann juengster Bestandsstichtag
+    (``as_of_date`` absteigend, ohne Stichtag zuletzt), dann Kennung
+    aufsteigend. Genutzt von allen Lesern der Holdings
+    (services/portfolio_engine_live_rebalancing.py) und vom PUT/DELETE selbst,
+    damit die bearbeitete Holding dieselbe ist, die gelesen wird."""
+    ordered = sorted(rows or [], key=lambda row: str(getattr(row, "id", "") or ""))
+    ordered.sort(key=lambda row: (getattr(row, "deleted_at", None) is None,
+                                  getattr(row, "as_of_date", None) is not None,
+                                  str(getattr(row, "as_of_date", None) or "")), reverse=True)
+    return ordered
