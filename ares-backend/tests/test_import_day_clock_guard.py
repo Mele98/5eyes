@@ -437,6 +437,8 @@ _TODAY = "from datetime import date, timedelta\ntoday = date.today()\n"
     (_TODAY + "Y = 365\nx = today + timedelta(days=Y * 5)\n", True),
     (_TODAY + "def f():\n    y = 366\n    n = y * 2\n    return today + timedelta(days=n)\n", True),
     (_TODAY + "SPAN = 5 * 365 + 1\nx = today + timedelta(days=SPAN)\n", True),
+    (_TODAY + "SPAN = 1825\nx = today + timedelta(days=SPAN)\n", True),  # nur ueber die Faltung des Namens
+    (_TODAY + "N = 5\nx = today + timedelta(days=N * 73 * 5)\n", True),
     ("from datetime import date, timedelta as td\nx = date.today() + td(days=365 * 5)\n", True),
     ("from datetime import date, timedelta\nD = timedelta\nx = date.today() + D(days=1825)\n", True),
     (_TODAY + "kw = {'days': 365 * 5}\nx = today + timedelta(**kw)\n", True),
@@ -467,6 +469,7 @@ _TODAY = "from datetime import date, timedelta\ntoday = date.today()\n"
     (_TODAY + "x = today + timedelta(weeks=365)\n", False),
     (_TODAY + "x = today + timedelta(weeks=51)\n", False),
     (_TODAY + "x = today + timedelta(hours=24)\n", False),
+    ("import pandas as pd\nx = pd.Timestamp.today() + pd.Timedelta(nanoseconds=365 * 5)\n", False),  # keine Tageseinheit
     ("x = date(2026, 1, 1)  # date.today() + timedelta(days=365 * 5)\n", False),
 ])
 def test_year_approximation_pattern_controls(source, expected):
