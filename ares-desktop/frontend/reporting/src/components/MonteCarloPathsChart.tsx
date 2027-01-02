@@ -333,7 +333,7 @@ export function MonteCarloPathsChart({
             const x1 = xFor(span.first);
             const x2 = xFor(span.last);
             const prob = goalProbability(goal);
-            const pillText = fanGoalPillText(goal.label || goal.goal_id, prob?.pct ?? null, prob?.estimate ?? false);
+            const pillText = fanGoalPillText(goal.label || goal.goal_id, prob?.probability ?? null, prob?.estimate ?? false);
             const pillW = Math.round(pillText.length * 5.6 + 14);
             const yBar = HEIGHT - PADDING_BOTTOM - 7 - (spanLanes[goal.goal_id] ?? 0) * 9;
             const pillX = x1 + pillW > WIDTH - PADDING_RIGHT ? x2 - pillW : x1;
