@@ -39,7 +39,7 @@ MCQ2_SUMMARY_FIELDS = ("success_paths", "sample_paths", "shortfall_p25_display_s
 # mcq4 (N4): neu gepinnt -- einzige Aenderung: die zwei Anzeige-Prozentquoten
 # (_depletion_cumulative_pct, _sequence_of_returns_depletion) runden wie das Produkt
 # ueber _rate_pct (HALF_UP aus k/n); Kernlogik unveraendert (vorher f58825ec...6e2144ae7).
-FROZEN_HELPERS_SHA256 = "cec35d6543fbb28ae4a687a98edab9b3c3406cca27e1431a8c32135a85af24ee"
+FROZEN_HELPERS_SHA256 = "5f7c85da1cb0feaa5164a361e9291d0494d83b5cd473f9063b2c3679b717c6bb"  # H-399 D5: eigenes _rate_pct
 
 
 @pytest.fixture(scope="module")
@@ -83,6 +83,17 @@ def foundation_kwargs(tmp_path_factory):
     return kwargs
 
 
+def _fraction_rate_pct(k: int, n: int) -> int:
+    """H-399 D5: Fraction-Orakel -- HALF_UP(100 k/n) = floor(100 k/n + 1/2),
+    0 < k < n auf 1..99 geklemmt (nie Banker's ``round``)."""
+    from fractions import Fraction
+    from math import floor
+
+    if k <= 0 or k >= n:
+        return 0 if k <= 0 else 100
+    return min(99, max(1, floor(Fraction(100 * k, n) + Fraction(1, 2))))
+
+
 def _compare(kwargs: dict, seed: int = 20270102) -> dict:
     years = len(kwargs["cashflow_projection_series_rappen"])
     n = sim._monte_carlo_simulations(kwargs.get("simulation_prefs"))
@@ -103,7 +114,7 @@ def _compare(kwargs: dict, seed: int = 20270102) -> dict:
         stripped = []
         for summary in vector[scope]:
             if summary.get("evaluation_status") == "evaluated":
-                assert int(round(summary["success_paths"] / summary["sample_paths"] * 100)) == summary["success_rate_pct"]
+                assert _fraction_rate_pct(summary["success_paths"], summary["sample_paths"]) == summary["success_rate_pct"]
             stripped.append({key: value for key, value in summary.items() if key not in MCQ2_SUMMARY_FIELDS})
         vector[scope] = stripped
     assert vector.keys() == scalar.keys()
@@ -231,6 +242,20 @@ def test_antithetic_draws_are_mirrored_and_depend_only_on_seed():
     odd = draw_standard_normals(7, 9, 3, 5)
     assert np.array_equal(odd[:5], draws[:5]) and np.array_equal(odd[5:], -draws[:4])
     assert not np.array_equal(draws, draw_standard_normals(8, 10, 3, 5))
+
+
+def test_display_rate_matches_the_independent_oracle_for_every_count():
+    """H-399 D5: die Anzeigequote des Produkts gegen das EIGENE ``_rate_pct``
+    der Referenz und das Fraction-Orakel, fuer ALLE k = 0..n -- inkl. Ties
+    (20'000: k = 50, 150, ...; 2'000: k = 5, 15, ...) und Raender (1, n - 1),
+    die das Paritaets-Fixture nicht trifft."""
+    import mc_scalar_reference_helpers as frozen
+
+    assert frozen._rate_pct.__module__ == "mc_scalar_reference_helpers"
+    for n in (160, 2_000, 2_500, 20_000):
+        bad = [k for k in range(n + 1)
+               if not sim._rate_pct(k, n) == frozen._rate_pct(k, n) == _fraction_rate_pct(k, n)]
+        assert not bad, (n, bad[:5])
 
 
 def test_frozen_reference_helpers_pinned():

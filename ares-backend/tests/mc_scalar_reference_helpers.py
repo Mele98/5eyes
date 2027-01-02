@@ -6,7 +6,9 @@ aufruft. Stand 2404bf78 (per AST Zeichen fuer Zeichen gleich), einzige
 Ausnahme ``_monte_carlo_simulations`` (Kappung 20'000 Pfade seit #1212; nur die
 Pfadzahl, keine Fachlogik) und mcq4: die Anzeige-Prozentquoten laufen wie im
 Produkt ueber ``_rate_pct`` (EINE Rundungsregel, HALF_UP aus k/n, nur Anzeige,
-keine Kernlogik). Vorher kamen diese Helfer per ``globals().update``
+keine Kernlogik). H-399 D5: ``_rate_pct`` ist hier EIGENSTAENDIG gerechnet
+(Ganzzahl-Bruch, kein Produktimport) -- sonst waeren Orakel und Produkt fuer
+die Rundung derselbe Algorithmus. Vorher kamen diese Helfer per ``globals().update``
 aus dem Produktmodul: aenderte sich einer, aenderten sich Schleife und Kern
 gleichsinnig, und der Paritaetstest konnte es nicht bemerken. Jetzt rechnet die
 Referenz mit dieser Kopie; ``tests/test_h375_mc_kernel_parity.py`` pinnt den
@@ -44,6 +46,7 @@ FROZEN_HELPERS = (
     "_paid_on_time_rappen",
     "_pension_series",
     "_plan_scope_index",
+    "_rate_pct",
     "_rank_member_key",
     "_rebalance_bucket_values_to_targets",
     "_recurring_outflow_full_total_rappen",
@@ -68,6 +71,20 @@ FROZEN_HELPERS = (
     "_year_index_for_goal",
     "expense_goal_advisory_basis_note",
 )
+
+
+def _rate_pct(hits: int, n: int) -> int:
+    """H-399 D5: eigenes Orakel der Anzeigequote, unabhaengig vom Produkt.
+    p = Fraction(hits, n); HALF_UP(100 p) = floor(100 p + 1/2)
+    = (200 hits + n) // (2 n) (exakt, Ganzzahlen); 0 < p < 1 auf 1..99
+    geklemmt, nur hits = 0 bzw. hits = n ergeben 0 bzw. 100."""
+    n = max(1, int(n))
+    hits = int(hits)
+    if hits <= 0:
+        return 0
+    if hits >= n:
+        return 100
+    return min(99, max(1, (200 * hits + n) // (2 * n)))
 
 def _allocate_rank_unpaid_rappen(unpaid_rappen: int, members) -> dict:
     """S-02 (Codex H-284/H-287): unbezahlten Betrag einer Ranggruppe EINMAL
