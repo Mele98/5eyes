@@ -58,7 +58,8 @@ def _digest_columns(foundation) -> dict[str, set[str]]:
     with foundation["SF"]() as s:
         mandate = s.get(Mandate, foundation["mandate_id"])
         parts = sri.system_review_input_components(s, mandate)
-    return {name: set(part[0]) for name, part in parts.items() if part != ["absent"] and name != "price_history"}
+    # C-H398-01: auch price_history traegt die Spalten der gemeinsamen Regel.
+    return {name: set(part[0]) for name, part in parts.items() if part != ["absent"]}
 
 
 def test_guard_every_column_the_freshness_excludes_the_input_version_excludes_and_vice_versa(foundation):

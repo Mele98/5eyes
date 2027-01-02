@@ -43,7 +43,7 @@ from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Any, Callable
 
-from sqlalchemy import Table, func, or_, select, union
+from sqlalchemy import Table, or_, select, union
 from sqlalchemy.orm import Session
 
 from core.customer_terms import SYSTEM_REVIEW_INPUTS_CHANGED_TEXT, SYSTEM_REVIEW_RETRY_ACTION_TEXT
@@ -88,7 +88,8 @@ SYSTEM_REVIEW_EXTRA_SOURCES: dict[str, ExtraSource] = {
     "optimizer_runs": ExtraSource("Validierungsanker der Zielkennzahl (goal_metric_contract)."),
     "products": ExtraSource("Produktstamm der Laeufe (Preisqualitaet, Live-Bewertung)."),
     "price_history": ExtraSource(
-        "Kurse/NAV der Laufprodukte; je Produkt Anzahl, Datumsspanne, Summe und letzter Abruf."),
+        "Kurse/NAV der Laufprodukte; jede Zeile mit allen projizierten Spalten, je Produkt "
+        "geordnet gehasht (C-H398-01)."),
     "fx_rates": ExtraSource("Wirksame Wechselkurse der Drift- und Zielbewertung (is_current)."),
     "tenants": ExtraSource(
         "Firmeneinstellungen der Rechnung (Planungsquantil der Lebensdauer, FX-/Bewertungsalter, MWST); "
@@ -208,6 +209,13 @@ def _canonical(value: Any) -> Any:
     """Typgerecht und eindeutig: 0, None und "" unterscheidbar; 1 == 1.0."""
     if value is None:
         return None
+    # Schnellwege (C-H398-01, lange Kursreihen): exakt dieselbe Ausgabe wie
+    # unten -- ``format(Decimal(int).normalize(), "f") == str(int)``.
+    kind = type(value)
+    if kind is str:
+        return ["s", value]
+    if kind is int:
+        return ["n", str(value)]
     if isinstance(value, bool):
         return ["n", str(int(value))]
     if isinstance(value, (int, float, Decimal)):
@@ -224,26 +232,62 @@ def _canonical(value: Any) -> Any:
     return ["s", str(value)]
 
 
-def _rows_digest(db: Session, table: Table, where: Any, volatile: frozenset[str]) -> list:
-    # A1205c N1: dieselbe Spaltenregel wie die Frische (eine Funktion, keine zweite Liste).
+#: Ein Kodierer fuer alle Zeilen (wie ``json.dumps(..., ensure_ascii=True,
+#: separators=(",", ":"))``, ohne je Zeile einen neuen zu bauen).
+_encoded = json.JSONEncoder(ensure_ascii=True, separators=(",", ":")).encode
+
+
+def _projected_rows(db: Session, table: Table, where: Any, volatile: frozenset[str],
+                    key: tuple[str, ...] = ()) -> tuple[list[str], list[list]]:
+    """Typisierte Zeilen in der gemeinsamen Projektion, deterministisch geordnet.
+
+    A1205c N1: dieselbe Spaltenregel wie die Frische (eine Funktion, keine
+    zweite Liste). C-H398-01: geordnet wird in Python ueber die kanonischen
+    Schluesselwerte (``key``, sonst Primaerschluessel, sonst ganze Zeile), nie
+    ueber die Sortierfolge bzw. Kollation der DB. Der letzte Schluessel ist
+    eindeutig (Primaerschluessel), auch bei gleichen Zeitstempeln."""
     columns = [column for column in table.columns if freshness_projects_column(column, volatile)]
-    order = list(table.primary_key.columns) or columns
-    rows = db.execute(select(*columns).where(where).order_by(*order)).all()
-    return [[column.key for column in columns], [[_canonical(v) for v in row] for row in rows]]
+    names = [column.key for column in columns]
+    order = list(key) or [column.key for column in table.primary_key.columns]
+    if order and not set(order) <= set(names):
+        raise ValueError(f"Ordnungsschluessel {order} fuer {table.name} nicht in der Projektion")
+    index = [names.index(name) for name in order] or list(range(len(names)))
+    rows = [[_canonical(v) for v in row] for row in db.execute(select(*columns).where(where))]
+    # Kanonische Werte sind None oder [Art, Text]: Vergleich nach Codepunkten, total.
+    rows.sort(key=lambda row: [(0,) if row[i] is None else (1, *row[i]) for i in index])
+    return names, rows
+
+
+def _rows_digest(db: Session, table: Table, where: Any, volatile: frozenset[str]) -> list:
+    names, rows = _projected_rows(db, table, where, volatile)
+    return [names, rows]
+
+
+#: C-H398-01: Ordnung der Kurszeilen; ``id`` (Primaerschluessel) ist der
+#: eindeutige letzte Schluessel neben (Produkt, Datum, Quelle).
+_PRICE_ROW_ORDER = ("product_id", "price_date", "source", "id")
 
 
 def _price_history_digest(db: Session, table: Table, scope: _Scope) -> list:
-    """Kurse der Laufprodukte: je Produkt Anzahl, erstes/letztes Datum, Summe
-    der Kurse und letzter Abruf. Eine neue, geloeschte oder korrigierte Zeile
-    aendert mindestens einen Wert (jede Korrektur setzt ``fetched_at``)."""
-    c = table.c
-    rows = db.execute(
-        select(c.product_id, func.count(), func.min(c.price_date), func.max(c.price_date),
-               func.sum(c.price_rappen), func.max(c.fetched_at))
-        .where(c.product_id.in_(scope.product_ids()))
-        .group_by(c.product_id).order_by(c.product_id)
-    ).all()
-    return [["product_id", "count", "first", "last", "sum", "fetched"], [[_canonical(v) for v in r] for r in rows]]
+    """C-H398-01 (Codex H-398): ALLE Kurszeilen der Laufprodukte, typisiert und
+    mit allen Spalten der gemeinsamen Projektion (Datum, Quelle, Wert,
+    Waehrung, Abruf, Kennung). Die Live-Bewertung liest den einzelnen
+    juengsten Kurs; ein Aggregat (Anzahl, Spanne, Summe, letzter Abruf) liess
+    gegenlaeufige Korrekturen wie 100/200 -> 101/199 unsichtbar.
+
+    Je Produkt werden die geordneten Zeilen gestreamt gehasht (SHA-256, eine
+    Zeile je Eintrag), damit lange Kursreihen den Pruefwert nicht aufblaehen."""
+    volatile = SYSTEM_REVIEW_EXTRA_SOURCES["price_history"].volatile
+    names, rows = _projected_rows(db, table, table.c.product_id.in_(scope.product_ids()), volatile,
+                                  key=_PRICE_ROW_ORDER)
+    product = names.index("product_id")
+    out: list[list] = []
+    for row in rows:
+        if not out or out[-1][0] != row[product]:
+            out.append([row[product], 0, hashlib.sha256(_encoded(names).encode("ascii") + b"\n")])
+        out[-1][1] += 1
+        out[-1][2].update(_encoded(row).encode("ascii") + b"\n")
+    return [names, [[pid, _canonical(count), digest.hexdigest()] for pid, count, digest in out]]
 
 
 def system_review_input_tables() -> dict[str, str]:
