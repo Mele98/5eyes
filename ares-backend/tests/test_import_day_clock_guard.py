@@ -7,8 +7,12 @@ Mitternacht liegt.
 """
 from __future__ import annotations
 
+import ast
 import re
+import warnings
 from pathlib import Path
+
+import pytest
 
 TESTS = Path(__file__).resolve().parent
 _MODULE_LEVEL_CLOCK = re.compile(
@@ -19,13 +23,128 @@ def module_level_clock_reads(source: str) -> list[str]:
     return _MODULE_LEVEL_CLOCK.findall(source)
 
 
+# --------------------------------------------------------------------------
+# C-H385-03 (Codex H-385 §3): Syntaxbaum statt Freitext. Eine Uhrbindung
+# zaehlt nur, wenn sie tatsaechlich wirkt -- ein Kommentar, ein String oder
+# ein blosser Import von ``time_machine`` bindet nichts.
+
+_CLOCK_ATTRS = frozenset({"today", "now", "utcnow"})
+
+
+def _is_clock_read(node) -> bool:
+    """``x.today()``, ``x.now(...)``, ``x.utcnow()`` als echter Aufruf."""
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in _CLOCK_ATTRS
+
+
+def _is_365_multiple(node) -> bool:
+    """365 oder ein Produkt mit dem Faktor 365, in beiden Richtungen (365*5, 5*365,
+    365*n), auch mit Zu- oder Abschlag (365*5 + 1)."""
+    if isinstance(node, ast.Constant) and type(node.value) is int:
+        return node.value == 365
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub)):
+        return _is_365_multiple(node.left) or _is_365_multiple(node.right)
+    return isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult) and (
+        _is_365_multiple(node.left) or _is_365_multiple(node.right))
+
+
+def _is_year_as_365_days(node) -> bool:
+    """``timedelta(days=365*N)`` bzw. ``timedelta(365*N)`` (Positionsargument = Tage)."""
+    if not isinstance(node, ast.Call):
+        return False
+    func = node.func
+    if not ((isinstance(func, ast.Name) and func.id == "timedelta")
+            or (isinstance(func, ast.Attribute) and func.attr == "timedelta")):
+        return False
+    days = [kw.value for kw in node.keywords if kw.arg == "days"] + node.args[:1]
+    return any(_is_365_multiple(value) for value in days)
+
+
+def _is_travel(node) -> bool:
+    """``time_machine.travel(...)`` (auch ``.start()`` darauf)."""
+    if not isinstance(node, ast.Call):
+        return False
+    func = node.func
+    if isinstance(func, ast.Attribute) and func.attr == "start":
+        return _is_travel(func.value)
+    return (isinstance(func, ast.Attribute) and func.attr == "travel"
+            and isinstance(func.value, ast.Name) and func.value.id == "time_machine")
+
+
+def _is_fixed_import_clock(node) -> bool:
+    func = getattr(node, "func", None)
+    return isinstance(node, ast.Call) and (
+        (isinstance(func, ast.Name) and func.id == "fixed_import_clock")
+        or (isinstance(func, ast.Attribute) and func.attr == "fixed_import_clock"))
+
+
+def _is_autouse_fixture(fn) -> bool:
+    for deco in fn.decorator_list:
+        if isinstance(deco, ast.Call) and any(
+                kw.arg == "autouse" and isinstance(kw.value, ast.Constant) and kw.value.value is True
+                for kw in deco.keywords):
+            return True
+    return False
+
+
+def _module_clock_bound(tree: ast.Module) -> bool:
+    """Wirksam fuer das ganze Modul: ``NAME = fixed_import_clock(...)`` auf
+    Modulebene (autouse-Fixture, von pytest nur als Modulattribut gesammelt),
+    ``time_machine.travel(...).start()`` auf Modulebene oder eine autouse-Fixture
+    des Moduls, die ``with time_machine.travel(...)`` betritt."""
+    for stmt in tree.body:
+        if isinstance(stmt, (ast.Assign, ast.AnnAssign)) and _is_fixed_import_clock(stmt.value):
+            return True
+        if isinstance(stmt, ast.Expr) and _is_travel(stmt.value) and isinstance(stmt.value.func, ast.Attribute) \
+                and stmt.value.func.attr == "start":
+            return True
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)) and _is_autouse_fixture(stmt):
+            if any(isinstance(n, (ast.With, ast.AsyncWith)) and any(_is_travel(i.context_expr) for i in n.items)
+                   for n in ast.walk(stmt)):
+                return True
+    return False
+
+
+def _locally_bound_nodes(tree: ast.Module) -> set[int]:
+    """Knoten unter einer wirksamen lokalen Uhr: ``with time_machine.travel``,
+    ``@time_machine.travel`` (Funktion/Klasse) oder die pytest-Fixture
+    ``time_machine`` mit ``time_machine.move_to(...)`` in derselben Funktion."""
+    bound: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.With, ast.AsyncWith)) and any(_is_travel(i.context_expr) for i in node.items):
+            for stmt in node.body:
+                bound.update(id(n) for n in ast.walk(stmt))
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            if any(_is_travel(d) for d in node.decorator_list):
+                bound.update(id(n) for n in ast.walk(node))
+            elif not isinstance(node, ast.ClassDef) and "time_machine" in {a.arg for a in node.args.args} and any(
+                    isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "move_to"
+                    and isinstance(n.func.value, ast.Name) and n.func.value.id == "time_machine"
+                    for n in ast.walk(node)):
+                bound.update(id(n) for n in ast.walk(node))
+    return bound
+
+
+def _parse(source: str):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", SyntaxWarning)  # ungueltige Escapes in fremden Testmodulen
+        try:
+            return ast.parse(source)
+        except SyntaxError:
+            return None
+
+
+def module_clock_bound(source: str) -> bool:
+    tree = _parse(source)
+    return tree is not None and _module_clock_bound(tree)
+
+
 def test_every_module_level_clock_read_is_pinned():
     offenders = []
     for path in sorted(TESTS.rglob("*.py")):
         if path.name in ("import_day_clock.py", Path(__file__).name):
             continue
         source = path.read_text(encoding="utf-8", errors="replace")
-        if module_level_clock_reads(source) and "fixed_import_clock(" not in source:
+        if module_level_clock_reads(source) and not module_clock_bound(source):
             offenders.append(str(path.relative_to(TESTS)))
     assert not offenders, offenders
 
@@ -38,6 +157,12 @@ def test_guard_pattern_controls():
     assert not module_level_clock_reads("def f():\n    return datetime.now()\n")
     # Fehlalarm aus einem Docstring (Doppelpunkt ... Gleichheitszeichen ueber Zeilen).
     assert not module_level_clock_reads('Teil B: Kurse\nliefern = x\nNOW wird mit .now( gelesen\n')
+    # C-H385-03: Bindung nur, wenn wirksam.
+    assert module_clock_bound("_c = fixed_import_clock(TODAY)\n")
+    assert not module_clock_bound("# _c = fixed_import_clock(TODAY)\n")
+    assert not module_clock_bound("NOTE = 'fixed_import_clock(TODAY)'\n")
+    assert not module_clock_bound("fixed_import_clock(TODAY)\n")  # nicht als Modulattribut -> nie gesammelt
+    assert not module_clock_bound("def f():\n    _c = fixed_import_clock(TODAY)\n")
 
 
 # --------------------------------------------------------------------------
@@ -52,13 +177,12 @@ def test_guard_pattern_controls():
 #
 # Ratchet: Ein Modul, das die Wanduhr liest UND ein Jahr als 365 Tage
 # annaehert, bindet eine feste Uhr (``fixed_import_clock`` oder
-# ``time_machine``). Die Bestandsliste lief am 01.01.2027 (CI, Wanduhr) und
-# am 02.01.2027 (lokal eingefroren, 799 passed) gruen: ihre Erwartungen sind
-# relativ zum Lauftag. Sie darf nur schrumpfen.
-
-_WALL_CLOCK_READ = re.compile(r"\btoday\(\)|\.now\(|\butcnow\(")
-_YEAR_AS_365_DAYS = re.compile(r"timedelta\(\s*days\s*=\s*365\b")
-_CLOCK_BINDING = ("fixed_import_clock(", "time_machine")
+# ``time_machine``), jeweils ausserhalb einer wirksamen Bindung gezaehlt
+# (C-H385-03: Syntaxbaum). Die Bestandsliste lief am 01.01.2027 (CI, Wanduhr)
+# und am 02.01.2027 (lokal eingefroren, 799 passed) gruen: ihre Erwartungen
+# sind relativ zum Lauftag. Sie darf nur schrumpfen.
+# C-H385-03: test_optimizer_goal_liabilities.py gestrichen -- der Freitext
+# fand nur ``date.today()`` in einem Kommentar; das Modul rechnet ab AS_OF.
 
 _YEAR_APPROX_UNBOUND_BASELINE = frozenset({
     "test_de_onboarding_integration.py",
@@ -71,7 +195,6 @@ _YEAR_APPROX_UNBOUND_BASELINE = frozenset({
     "test_maximize_goal_and_hardness.py",
     "test_objective_domain_non_finite_guards.py",
     "test_optimizer_context.py",
-    "test_optimizer_goal_liabilities.py",
     "test_optimizer_goal_weighting_mode_not_bound_to_hash.py",
     "test_optimizer_integration.py",
     "test_optimizer_is_auto_activation.py",
@@ -90,11 +213,14 @@ _YEAR_APPROX_UNBOUND_BASELINE = frozenset({
 
 
 def year_approximation_at_wall_clock(source: str) -> bool:
-    return bool(
-        _WALL_CLOCK_READ.search(source)
-        and _YEAR_AS_365_DAYS.search(source)
-        and not any(marker in source for marker in _CLOCK_BINDING)
-    )
+    """Wanduhr-Lesung UND Jahr als 365 Tage, beide ausserhalb einer wirksamen
+    Uhrbindung (Syntaxbaum; Kommentare und Strings zaehlen nicht)."""
+    tree = _parse(source)
+    if tree is None or _module_clock_bound(tree):
+        return False
+    bound = _locally_bound_nodes(tree)
+    nodes = [n for n in ast.walk(tree) if id(n) not in bound]
+    return any(_is_clock_read(n) for n in nodes) and any(_is_year_as_365_days(n) for n in nodes)
 
 
 def _year_approximation_offenders() -> set[str]:
@@ -120,15 +246,57 @@ def test_year_approximation_baseline_only_shrinks():
     assert not stale, f"gebunden oder entfernt -- aus der Bestandsliste streichen: {stale}"
 
 
-def test_year_approximation_pattern_controls():
+def test_every_test_module_parses():
+    """Ein Modul, das der Syntaxbaum nicht lesen kann, waere fuer beide Waechter unsichtbar."""
+    bad = [str(p.relative_to(TESTS)) for p in sorted(TESTS.rglob("*.py"))
+           if _parse(p.read_text(encoding="utf-8", errors="replace")) is None]
+    assert bad == []
+
+
+_TODAY = "from datetime import date, timedelta\ntoday = date.today()\n"
+
+
+@pytest.mark.parametrize("source, expected", [
     # Positivkontrolle: der phase6-Fall vor zb33.
-    assert year_approximation_at_wall_clock(
-        "today = date.today()\nstart = today + timedelta(days=365 * 5)\n")
-    assert year_approximation_at_wall_clock(
-        "now = datetime.now(UTC)\nx = now + timedelta(days=365)\n")
-    # Gebunden -> frei; ohne Wanduhr -> frei; 3650 ist keine Jahresnaeherung-Einheit.
-    assert not year_approximation_at_wall_clock(
-        "_c = fixed_import_clock(date(2026, 12, 22))\ntoday = date.today()\n"
-        "x = today + timedelta(days=365 * 5)\n")
-    assert not year_approximation_at_wall_clock("x = date(2026, 1, 1) + timedelta(days=365 * 5)\n")
-    assert not year_approximation_at_wall_clock("today = date.today()\nx = today + timedelta(days=3650)\n")
+    (_TODAY + "start = today + timedelta(days=365 * 5)\n", True),
+    ("now = datetime.now(UTC)\nx = now + timedelta(days=365)\n", True),
+    # C-H385-03 Codex-Reproduktionen: Multiplikation in beiden Richtungen, Positionsargument.
+    (_TODAY + "x = today + timedelta(days=5 * 365)\n", True),
+    (_TODAY + "x = today + timedelta(365 * 5)\n", True),
+    (_TODAY + "x = today + timedelta(5 * 365, hours=1)\n", True),
+    (_TODAY + "x = today + datetime.timedelta(days=n * 365)\n", True),
+    (_TODAY + "x = today + timedelta(days=(365 * 5))\n", True),
+    # Kommentar, String oder blosser Import binden nicht.
+    (_TODAY + "# time_machine\nx = today + timedelta(days=365 * 5)\n", True),
+    (_TODAY + "import time_machine\nx = today + timedelta(days=365 * 5)\n", True),
+    (_TODAY + "NOTE = 'fixed_import_clock(date(2026, 1, 1))'\nx = today + timedelta(days=365 * 5)\n", True),
+    (_TODAY + "def f():\n    _c = fixed_import_clock(date(2026, 12, 22))\nx = today + timedelta(days=365 * 5)\n", True),
+    # Wirksam gebunden -> frei.
+    ("_c = fixed_import_clock(date(2026, 12, 22))\n" + _TODAY + "x = today + timedelta(days=365 * 5)\n", False),
+    ("import time_machine\n@time_machine.travel('2026-06-01')\ndef test_a():\n"
+     "    x = date.today() + timedelta(days=5 * 365)\n", False),
+    ("import time_machine\ndef test_a():\n    with time_machine.travel('2026-06-01'):\n"
+     "        x = date.today() + timedelta(365 * 5)\n", False),
+    ("def test_a(time_machine):\n    time_machine.move_to('2026-06-01')\n"
+     "    x = date.today() + timedelta(days=365 * 5)\n", False),
+    ("import pytest, time_machine\n@pytest.fixture(autouse=True)\ndef _clock():\n"
+     "    with time_machine.travel('2026-06-01'):\n        yield\n"
+     "def test_a():\n    x = date.today() + timedelta(days=365 * 5)\n", False),
+    (_TODAY + "x = today + timedelta(days=365 * 5 + 1)\n", True),
+    # Fixture mit Uhr, aber nicht autouse: bindet nur, wer sie anfordert -> Modul nicht gebunden.
+    ("import pytest, time_machine\n@pytest.fixture\ndef _clock():\n"
+     "    with time_machine.travel('2026-06-01'):\n        yield\n"
+     "def test_a():\n    x = date.today() + timedelta(days=365 * 5)\n", True),
+    # Nur teilweise gebunden: die Lesung ausserhalb zaehlt.
+    ("import time_machine\ndef test_a():\n    with time_machine.travel('2026-06-01'):\n        pass\n"
+     "    x = date.today() + timedelta(days=365 * 5)\n", True),
+    ("def test_a(time_machine):\n    x = date.today() + timedelta(days=365 * 5)\n", True),  # Fixture ohne move_to
+    # Ohne Wanduhr bzw. ohne Jahresnaeherung -> frei; 3650 ist keine Jahresnaeherung-Einheit.
+    ("x = date(2026, 1, 1) + timedelta(days=365 * 5)\n", False),
+    (_TODAY + "x = today + timedelta(days=3650)\n", False),
+    (_TODAY + "x = today + timedelta(days=366 * 5)\n", False),
+    (_TODAY + "x = today + timedelta(weeks=365)\n", False),
+    ("x = date(2026, 1, 1)  # date.today() + timedelta(days=365 * 5)\n", False),
+])
+def test_year_approximation_pattern_controls(source, expected):
+    assert year_approximation_at_wall_clock(source) is expected
