@@ -28,6 +28,8 @@ from contextvars import ContextVar
 from datetime import date
 from typing import Any, Callable, Iterator
 
+from core.client_signature_proof import zurich_day  # PK-33e (A1197d P3-2): ein Kalendertag
+
 _BOUND: ContextVar[date | None] = ContextVar("valuation_date", default=None)
 
 
@@ -67,14 +69,23 @@ def bound_valuation_date(value: date) -> Iterator[date]:
         _BOUND.reset(token)
 
 
+def zurich_today() -> date:
+    """Heute als Kalendertag Europe/Zurich der UTC-Wanduhr (``core.client_signature_proof.zurich_day``)."""
+    return date.fromisoformat(zurich_day(_dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")))
+
+
 def binds_run_valuation_date(func: Callable) -> Callable:
-    """Neuer Lauf: bindet heute, sofern der Aufrufer noch nichts gebunden hat."""
+    """Neuer Lauf: bindet heute, sofern der Aufrufer noch nichts gebunden hat.
+    PK-33e (A1197d P3-2): «heute» ist der Zuercher Kalendertag der UTC-Uhr
+    (``zurich_today``) -- dieselbe Tagesregel wie die Drift der
+    Gebuehrenvereinbarung (``portfolio_engine_payload.fee_agreement_wall_day``),
+    nie die Zone des Hosts."""
 
     @functools.wraps(func)
     def wrapper(*args, **kwargs):
         if _BOUND.get() is not None:
             return func(*args, **kwargs)
-        with bound_valuation_date(date.today()):
+        with bound_valuation_date(zurich_today()):
             return func(*args, **kwargs)
 
     return wrapper

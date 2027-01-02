@@ -70,6 +70,7 @@ from services.portfolio_engine import (
     ensure_runtime_reference_data,
 )
 from services.backtest_stress import compute_stress_for_weights
+from tests.stress_fx_helpers import IDENTITY_FX, seed_flat_stress_fx  # noqa: E402  (H-306 Rest 1)
 
 
 def _now() -> str:
@@ -211,6 +212,7 @@ def test_ab_backtest_uses_effective_band_not_raw_target_outside_it(session_facto
     policy_b_id = _create_alt_capped_policy(session_factory, policy_a_id, max_alternatives_bps=200)
 
     with session_factory() as s:
+        seed_flat_stress_fx(s)  # H-306 Rest 1: Kurse des Stresszeitraums (flach)
         mandate = s.query(Mandate).filter(Mandate.id == mid).first()
         result = run_ab_backtest(s, mandate, policy_a_id, policy_b_id)
 
@@ -278,7 +280,7 @@ def test_ab_backtest_uses_effective_band_not_raw_target_outside_it(session_facto
 
     # Die Stress-Szenarien muessen auf Basis derselben effektiven Gewichte
     # berechnet sein wie die Metriken -- nicht auf Basis der rohen Targets.
-    expected_stress = compute_stress_for_weights(effective_weights)
+    expected_stress = compute_stress_for_weights(effective_weights, IDENTITY_FX)
     expected_by_id = {sc["id"]: sc for sc in expected_stress}
     for sc in view_b["stress_scenarios"]:
         expected = expected_by_id[sc["id"]]

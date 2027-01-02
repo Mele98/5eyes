@@ -80,14 +80,10 @@ def _sample_path(end_rappen: int):
 
 def _flowable_text_blob(flowables) -> str:
     """Sammelt Paragraph-Texte in einem String fuer Assertions."""
-    out = []
-    for f in flowables:
-        txt = getattr(f, "text", None)
-        if txt:
-            out.append(str(txt))
-        elif hasattr(f, "_text"):
-            out.append(str(f._text))
-    return "\n".join(out)
+    # H-314 W4-2: der Kostenvergleich ist eine echte Tabelle in einem Block.
+    from tests.pdf_flowable_text import flowable_texts
+
+    return "\n".join(flowable_texts(flowables))
 
 
 def test_pdf_kein_fee_block_wenn_keine_fees():
@@ -129,14 +125,15 @@ def test_pdf_fee_block_renderbar_wenn_strategy_fee_gesetzt():
         soll_wealth_path_rappen=_sample_path(1_080_000_00),  # nach Fees
         strategy_fee_bps=100,
         soll_gross_wealth_path_rappen=_sample_path(1_100_000_00),  # brutto
+        fee_basis="fee_agreement",  # H-292 BT-07/D2: Block nur mit Vereinbarung
     )
     flow = build_backtest_flowables(ctx, data)
     blob = _flowable_text_blob(flow)
-    assert "Brutto vs. Netto" in blob
+    assert "Brutto und netto nach Kosten" in blob
     # Strategie-Zeile vorhanden
     assert "Strategie (SOLL)" in blob
     # Fee-pct formatiert (1.00%)
-    assert "1.00%" in blob
+    assert "1.00 %" in blob  # G7: gemeinsamer Formatter
 
 
 def test_pdf_fee_block_renderbar_wenn_benchmark_fee_gesetzt():
@@ -158,11 +155,12 @@ def test_pdf_fee_block_renderbar_wenn_benchmark_fee_gesetzt():
         benchmark_wealth_path_rappen=_sample_path(1_090_000_00),
         benchmark_fee_bps=30,
         benchmark_gross_wealth_path_rappen=_sample_path(1_100_000_00),
+        fee_basis="fee_agreement",  # H-292 BT-07/D2: Block nur mit Vereinbarung
     )
     flow = build_backtest_flowables(ctx, data)
     blob = _flowable_text_blob(flow)
     assert "Benchmark" in blob
-    assert "0.30%" in blob
+    assert "0.30 %" in blob  # G7: gemeinsamer Formatter
 
 
 def test_helper_path_end_rappen_robust():

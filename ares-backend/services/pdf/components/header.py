@@ -6,9 +6,12 @@ Dark-Banner mit 2-spaltigem Layout:
 """
 from __future__ import annotations
 
+from core.customer_terms import customer_term
 from reportlab.lib import colors
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import CondPageBreak, KeepTogether, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus.doctemplate import ActionFlowable, FrameBreak
+from reportlab.platypus.flowables import UseUpSpace
 
 from services.pdf.base import PDFContext
 from services.pdf.styles import (
@@ -21,9 +24,81 @@ from services.pdf.styles import (
 )
 
 
+# PK-33f (A1197e P2-1/P2-2): EINE Regel fuer Ueberschriften in Kunden-PDFs.
+# Eine Ueberschrift erkennt man strukturell am Absatzstil (nie am Text).
+HEADING_STYLE_NAMES = frozenset({
+    "WASectionTitle",      # styles.make_paragraph_styles()["section_title"]
+    "AresClauseHeading",   # Klauselkopf im Vertrag
+    "AresBlockHeading",    # Baustein-Kopf im Beratungsprotokoll
+    "AresRetroHeading",    # Titel der Retrozessionstabelle (Kostenausweis)
+})
+
+
+def is_heading(flowable) -> bool:
+    """Ueberschrift nach Absatzstil (``HEADING_STYLE_NAMES``)."""
+    return getattr(getattr(flowable, "style", None), "name", None) in HEADING_STYLE_NAMES
+
+
+class HeadingBreak(CondPageBreak):
+    """Seitenwechsel VOR einer Ueberschrift, wenn sie mit dem ersten Teil ihres
+    Inhalts nicht mehr auf die Seite passt (Text: die ersten Zeilen, die ReportLab
+    ohne Waise trennen darf; Tabelle: Kopf und erste Zeile). Der Inhalt selbst
+    bleibt frei und fliesst weiter -- kein ``keepWithNext`` ueber den ganzen Block
+    (der schob lange Tabellen ganz auf die naechste Seite und liess fast leere
+    Seiten zurueck)."""
+
+    def __init__(self, chain):
+        super().__init__(0)
+        self._chain = tuple(chain)  # Ueberschrift(en), Abstaende, erster Inhalt
+
+    def __repr__(self):
+        return f"HeadingBreak({len(self._chain)})"
+
+    def _fits(self, avail_width, avail_height) -> bool:
+        rest = avail_height
+        *lead, content = self._chain
+        for flowable in lead:
+            _, height = flowable.wrap(avail_width, rest)
+            rest -= height + flowable.getSpaceBefore() + flowable.getSpaceAfter()
+        if rest <= 0:
+            return False
+        _, height = content.wrap(avail_width, rest)
+        rest -= content.getSpaceBefore()
+        if height <= rest:
+            return True
+        if isinstance(content, KeepTogether):
+            return False
+        return bool(content.split(avail_width, rest))
+
+    def wrap(self, availWidth, availHeight):
+        frame = self._doctemplateAttr("frame")
+        if frame is not None and not getattr(frame, "_atTop", 0) and not self._fits(availWidth, availHeight):
+            frame.add_generated_content(FrameBreak)
+        return 0, 0
+
+
+def guard_headings(flowables: list) -> list:
+    """Setzt vor jede Ueberschrift (bzw. Folge von Ueberschriften) einen
+    ``HeadingBreak``, der sie mit dem ersten Teil des Inhalts zusammenhaelt:
+    keine Seite endet mit einer Ueberschrift. Gibt eine neue, flache Liste zurueck."""
+    out: list = []
+    previous = None  # letztes Element ohne Abstand
+    for index, flowable in enumerate(flowables):
+        if is_heading(flowable) and not is_heading(previous) and not isinstance(previous, HeadingBreak):
+            end = index + 1
+            while end < len(flowables) and (is_heading(flowables[end]) or type(flowables[end]) is Spacer):
+                end += 1
+            if end < len(flowables) and not isinstance(flowables[end], (ActionFlowable, CondPageBreak, UseUpSpace)):
+                out.append(HeadingBreak(flowables[index:end + 1]))
+        out.append(flowable)
+        if type(flowable) is not Spacer:
+            previous = flowable
+    return out
+
+
 def _esc(s) -> str:
     return (
-        str(s or "")
+        customer_term(str(s or ""))
         .replace("&", "&amp;")
         .replace("<", "&lt;")
         .replace(">", "&gt;")
@@ -50,7 +125,9 @@ def make_banner_header(
     banner_width = page_width - 24 * mm
 
     # ---- Linke Spalte: Branding + Titel + Datum ----
-    brand = ctx.advisor_org or ctx.advisor_name or "Emanuele Konzelmann"
+    # KN-B Nachtrag 1 / KN3-B E2E3-04: die Markenzeile traegt nur den Firmennamen
+    # (Firmenangaben des Mandanten); ohne Firma bleibt sie leer, nie ein Personenname.
+    brand = ctx.advisor_org or ""
     left_lines = [
         f'<para><font name="{FONT_BOLD}" size="9" color="#94a3b8">'
         f'{_esc(brand).upper()}</font></para>',

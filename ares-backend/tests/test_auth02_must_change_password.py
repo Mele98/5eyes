@@ -157,3 +157,29 @@ def test_self_service_password_endpoint_blocked_for_other_users_while_locked(ses
     r = client.put("/users/u-other/password", headers=_auth(tok),
                    json={"new_password": "NewPassw0rd1"})
     assert r.status_code == 403
+
+
+def test_h217_change_password_enforces_the_same_minimum_as_account_creation(session_factory, client):
+    """H-217 C-G1-12: vorher liess der Wechsel 8 Zeichen zu, die Erstellung verlangt 10."""
+    uid = _seed(session_factory, must_change=1)
+    tok = _token(session_factory, uid)
+    short = client.post("/auth/change-password", headers=_auth(tok),
+                        json={"current_password": "OldPassw0rd", "new_password": "Kurz9Zei!"})
+    assert short.status_code == 422 and "10 Zeichen" in short.text
+    ok = client.post("/auth/change-password", headers=_auth(tok),
+                     json={"current_password": "OldPassw0rd", "new_password": "Zehn10Zei!"})
+    assert ok.status_code == 200
+
+
+def test_h217_every_password_path_uses_the_same_minimum():
+    import re
+
+    root = Path(__file__).resolve().parents[1]
+    sources = {name: (root / name).read_text(encoding="utf-8")
+               for name in ("routers/auth.py", "routers/clients.py", "schemas/users.py")}
+    minima = {int(m) for text in sources.values()
+              for m in re.findall(r"len\([^)]*password[^)]*\)\s*<\s*(\d+)", text)}
+    # H-219 C-G1-19: keine Router-/Schema-eigene Zahl mehr -- nur noch die zentrale Policy.
+    assert minima == set(), minima
+    from schemas.common import PASSWORD_MIN_CHARS
+    assert PASSWORD_MIN_CHARS == 10

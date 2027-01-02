@@ -80,7 +80,7 @@ def test_section9_stale_nulls_soll_and_replaces_text():
     assert rw["soll_bps"] is None
     assert rw["drift_bps"] is None
     assert all(it["ist_bps"] is None for it in rw["items"])
-    assert "Vermoegen, Cashflows oder Ziele" in rw["staleness_hinweis"]
+    assert "Vermögen, Cashflows oder Ziele" in rw["staleness_hinweis"]
     assert "Strategie neu berechnen" in rw["staleness_hinweis"]
     assert rw["erklaerung"] == rw["staleness_hinweis"]
     assert "73" not in rw["erklaerung"]
@@ -96,7 +96,7 @@ def test_section9_stale_risk_profile_reason_hides_ist_too():
 def test_section10_not_stale_keeps_soll_exposure():
     br = _build_branchen(_dc(stale=False), equity_sector_context=_sector_ctx())
     assert br["soll_ausgeblendet"] is False
-    fin = next(it for it in br["items"] if it["label"] == "Financials")
+    fin = next(it for it in br["items"] if it["label"] == "Finanzwesen")
     assert fin["soll_bps"] == 6100
     assert br["anteil_aktien_bps"] == 6449
 
@@ -195,7 +195,9 @@ def test_pdf_section9_10_stale_render_notice_only():
     styles = make_advisory_styles()
     rw = _build_risikowaehrungen(_dc(stale=True, inputs_stale=True))
     texts = _all_texts(_build_risikowaehrungen_flowables(rw, styles))
-    assert any("Strategie neu berechnen" in t for t in texts), texts
+    # PK-33e (A1197d P2-2): im Kunden-PDF die Tatsache, nie die Anweisung an den Berater.
+    assert any("Soll-Allokation ist veraltet" in t for t in texts), texts
+    assert not any("neu berechnen" in t for t in texts), texts
     assert not any("%" in t for t in texts), texts
     assert not any("USD" in t for t in texts), texts
 
@@ -204,9 +206,11 @@ def test_pdf_section9_10_stale_render_notice_only():
         ist_basiert_auf_soll=True,
     )
     texts = _all_texts(_build_branchen_flowables(br, styles))
-    assert any("Strategie neu berechnen" in t for t in texts), texts
+    # PK-33e (A1197d P2-2): im Kunden-PDF die Tatsache, nie die Anweisung an den Berater.
+    assert any("Soll-Allokation basiert auf einem früheren" in t for t in texts), texts
+    assert not any("neu berechnen" in t for t in texts), texts
     assert not any("%" in t for t in texts), texts
-    assert not any("Financials" in t for t in texts), texts
+    assert not any("Finanzwesen" in t or "Financials" in t for t in texts), texts
 
 
 def test_pdf_section9_10_not_stale_still_render_chart():
@@ -220,7 +224,7 @@ def test_pdf_section9_10_not_stale_still_render_chart():
     rw = _build_risikowaehrungen(_dc(stale=False))
     assert any("USD" in t for t in _all_texts(_build_risikowaehrungen_flowables(rw, styles)))
     br = _build_branchen(_dc(stale=False), equity_sector_context=_sector_ctx())
-    assert any("Financials" in t for t in _all_texts(_build_branchen_flowables(br, styles)))
+    assert any("Finanzwesen" in t for t in _all_texts(_build_branchen_flowables(br, styles)))
 
 
 def test_full_pdf_stale_contains_no_section9_10_soll(session):  # noqa: F811

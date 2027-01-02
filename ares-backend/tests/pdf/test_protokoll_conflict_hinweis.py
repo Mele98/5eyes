@@ -23,10 +23,13 @@ def ctx() -> PDFContext:
 
 
 def test_protokoll_renders_conflict_hinweis(ctx: PDFContext):
+    """PK-33f (A1197e P2-5): das Kundendokument zeigt den Kundentext
+    (``body_client``) in der Form «Titel. Text.» -- nie den Beratertext."""
     body = (
         "Das gewuenschte Ziel Hauskauf 2032 ist mit dem aktuellen "
         "Risikoprofil Wachstumsorientiert nicht plausibel erreichbar."
     )
+    client_body = "Mit Ihrem heutigen Anlageprofil ist «Hauskauf 2032» schwer erreichbar."
     data = ProtokollData(
         mandate_number="M-100001",
         advisory_wealth_rappen=1_000_000_00,
@@ -37,6 +40,7 @@ def test_protokoll_renders_conflict_hinweis(ctx: PDFContext):
                 "severity": "conflict",
                 "title": "Risikoprofil limitiert das Ziel",
                 "body_advisor": body,
+                "body_client": client_body,
             }
         ],
     )
@@ -46,10 +50,9 @@ def test_protokoll_renders_conflict_hinweis(ctx: PDFContext):
 
     assert pdf_bytes.startswith(b"%PDF")
     assert "DOKUMENTIERTE ZIELKONFLIKTE" in text
-    assert "Im Beratungsgespr\u00e4ch wurde folgender Zielkonflikt dokumentiert" in text
-    assert "Risikoprofil limitiert das Ziel" in text
+    assert "Risikoprofil limitiert das Ziel. Mit Ihrem heutigen Anlageprofil" in " ".join(text.split())
     assert "Hauskauf 2032" in text
-    assert "nicht plausibel erreichbar" in text
+    assert "nicht plausibel erreichbar" not in text  # Beratertext erscheint nie
 
 
 def test_protokoll_omits_conflict_hinweis_for_non_conflict_messages(ctx: PDFContext):

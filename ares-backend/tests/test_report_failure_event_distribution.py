@@ -210,9 +210,9 @@ def test_pdf_renders_compact_customer_text_without_causal_claims(session_factory
     assert (
         "Hauskauf: In den simulierten Verläufen, in denen das Ziel verfehlt wird, "
         "tritt zuerst ein: Liquiditätsengpass – verfügbares Vermögen zwischen "
-        "dem 7. und 9. Planjahr aufgebraucht (70 %)" in text
+        "dem 7. und 9. Planjahr aufgebraucht (70\u00a0%)" in text  # R-00d: geschuetztes Leerzeichen
     ), text
-    assert "Zielbetrag zum Fälligkeitszeitpunkt nicht vollständig erreicht (30 %)" in text
+    assert "Zielbetrag zum Fälligkeitszeitpunkt nicht vollständig erreicht (30\u00a0%)" in text
     lowered = text.lower()
     for causal in ("weil ", "verursacht", "aufgrund", "wegen "):
         assert causal not in lowered, causal
