@@ -79,7 +79,14 @@ def test_close_decision_shows_the_reevaluation_with_a_note():
 
 def test_uncertified_and_outside_horizon_rows_are_not_reevaluated():
     rows = [_row(status="nicht_bewertbar"), _row(outside_simulation_horizon=True), _row(tau=None)]
-    assert reevaluate_achievability(rows, _mc()) == rows
+    out = reevaluate_achievability(rows, _mc())
+    assert out[1] == rows[1]  # ausserhalb des Horizonts: unveraendert
+    # H-399 D6 (CIO): ohne Zertifikat nie die Optimierer-Zahl neben Simulationszahlen --
+    # «nicht bewertbar» mit Grund, der Optimierwert nur als optimizer_probability.
+    for got, row in ((out[0], rows[0]), (out[2], rows[2])):
+        assert (got["probability"], got["status"], got["reevaluation_unavailable_reason"]) == (
+            None, "nicht_bewertbar", "uncertified")
+        assert got["optimizer_probability"] == row["probability"] and got["status_reevaluation_note"]
     # mcq3 (B1): ohne Simulation fail-closed -- vorher kam die Optimizer-Zeile unveraendert zurueck.
     blocked = reevaluate_achievability([_row()], None)[0]
     assert (blocked["probability"], blocked["status"], blocked["shortfall_p25_rappen"]) == (None, "nicht_bewertbar", None)

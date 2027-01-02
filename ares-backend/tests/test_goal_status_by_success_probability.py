@@ -63,8 +63,15 @@ def test_status_never_from_success_probability_without_m3():
 
 
 def test_m3_status_wins_over_a_good_point_estimate():
-    """H-183-Pruefung N-930-01: Punktschaetzer 91 %, M-3 "knapp" -> "knapp"."""
-    merged = _merge(score=95, success=91, achievability=[_m3("g1", 0.91, "knapp")])
+    """H-183-Pruefung N-930-01: Punktschaetzer 95, M-3 "knapp" -> "knapp". H-399 D6:
+    nur eine zertifizierte Zeile (mit tau) traegt einen Status; die Nachbewertung
+    derselben Simulation (1'810 von 2'000 = 90.5 %, Wilson-Grenze unter tau 0.9)
+    bestaetigt «knapp»."""
+    item = {"goal_id": "g1", "label": "Ziel", "achievement_score": 95, "status": "Pruefen", "weight_bps": 100}
+    mc = {"goal_summaries": [{"goal_id": "g1", "score": 95, "success_rate_pct": 91, "evaluation_status": "evaluated",
+                              "success_paths": 1_810, "sample_paths": 2_000}]}
+    merged = _merge_goal_analysis_with_monte_carlo(
+        [item], mc, achievability=[{**_m3("g1", 0.91, "knapp"), "tau": 0.9}])[0]
     assert merged["status"] == "knapp"
     label, tone, color, background = GOAL_STATUS_DISPLAY["knapp"]
     assert (merged["status_label"], merged["status_tone"], merged["status_color"], merged["status_bg"]) == (
@@ -73,8 +80,8 @@ def test_m3_status_wins_over_a_good_point_estimate():
 
 def test_raw_optimizer_row_without_m3_payload_is_not_assessable():
     merged = _merge(score=90, success=85, achievability=[{**_row("g1", 0.30), "status": "nicht_erreichbar"}])
-    assert merged["success_probability"] == pytest.approx(0.30)
-    assert merged["success_probability_source"] == "optimizer"
+    # H-399 D6 (CIO): ohne Zertifikat keine Optimierer-Zahl neben den Simulationszahlen.
+    assert merged.get("success_probability") is None
     assert merged["status"] == "nicht_bewertbar"
     # Simulationswert bleibt fuer den SOLL/IST-Vergleich (gleiche Basis) erhalten.
     assert merged["path_success_rate_pct"] == 85
@@ -223,18 +230,23 @@ def test_tile_and_report_show_the_same_value(monkeypatch, probabilities, weights
     """CIO-Entscheid #667: bei vorhandener Optimizer-Evidenz zeigen Cockpit-
     Kachel und Bericht (Sektion 11 / Key-Metric) denselben Wert."""
     ids = [f"g{i}" for i in range(len(probabilities))]
-    rows = [_row(gid, p, rank=i + 1) for i, (gid, p) in enumerate(zip(ids, probabilities))]
+    # H-399 D6: nur zertifizierte Zeilen (tau, Status) zaehlen; Zahl = Nachbewertung
+    # derselben Simulation (k von 20'000 Pfaden), in Kachel und Bericht gleich.
+    counts = [round(p * 20_000) for p in probabilities]
+    rows = [{**_row(gid, p, rank=i + 1), "tau": 0.5, "status": "knapp"}
+            for i, (gid, p) in enumerate(zip(ids, probabilities))]
     goals = [SimpleNamespace(id=gid, weight_bps=w) for gid, w in zip(ids, weights)]
     achievability = rows + [{"evaluation_scope": "joint_plan", "probability": 0.05, "goal_ids": ids}]
     ta = SimpleNamespace(goal_achievability_json=json.dumps(achievability))
     monkeypatch.setattr(advisory_report, "_allocation_projection_hidden", lambda db, m: False)
     monkeypatch.setattr(advisory_report, "_cached_current_ta", lambda db, m: ta)
     monkeypatch.setattr(advisory_report, "_cached_active_goals", lambda db, m: goals)
-    # mcq2 (A1): Zeilen ohne tau/Status sind nicht zertifiziert -> keine Nachbewertung
-    # (Optimizer-Evidenz). mcq3 (B1): der Faecher muss aber gerechnet sein; ohne ihn
-    # gibt es keinen Score (test_mcq3_fail_closed.py).
-    monkeypatch.setattr(advisory_report, "_report_strategy_monte_carlo",
-                        lambda db, m: {"goal_summaries": [{"goal_id": gid} for gid in ids]})
+    # mcq3 (B1): der Faecher muss gerechnet sein; ohne ihn gibt es keinen Score.
+    summaries = [{"goal_id": gid, "evaluation_status": "evaluated", "success_paths": k, "sample_paths": 20_000,
+                  "score": 99, "success_rate_pct": 99} for gid, k in zip(ids, counts)]
+    monkeypatch.setattr(advisory_report, "_report_strategy_monte_carlo", lambda db, m: {"goal_summaries": summaries})
+    # Die Zeilen sind hier schon kanonisch (M-3-Status, tau); der Test prueft Kachel = Bericht.
+    monkeypatch.setattr(advisory_report, "canonical_goal_rows", lambda rows, ta: rows)
     report_bps = advisory_report.probability_bps(advisory_report._compute_goal_achievement_score(None, None))  # mcq4
     assert report_bps is not None
 
@@ -244,9 +256,9 @@ def test_tile_and_report_show_the_same_value(monkeypatch, probabilities, weights
         {"goal_id": gid, "label": gid, "achievement_score": 99, "weight_bps": 7777, "success_weight_bps": w}
         for gid, w in zip(ids, weights)
     ]
-    mc = {"goal_summaries": [{"goal_id": gid, "score": 99, "success_rate_pct": 99} for gid in ids]}
+    mc = {"goal_summaries": summaries}
     merged = _merge_goal_analysis_with_monte_carlo(items, mc, achievability=achievability)
-    assert all(m["success_probability_source"] == "optimizer" for m in merged)
+    assert all(m["success_probability_source"] == "reevaluation" for m in merged)
 
     js = _run_js(merged, extra="r.reportTile=fmtNumber(" + str(report_bps) + "/100,0)+'\\u00a0%';")
     assert js["weightedBps"] == report_bps
