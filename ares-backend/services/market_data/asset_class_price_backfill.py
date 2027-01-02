@@ -73,6 +73,7 @@ from services.market_data.annual_returns_backfill import (  # noqa: F401 - RETUR
     series_source_symbol,
     source_symbol_conflict,
     symbol_trading_venue,
+    zurich_day,  # H-398 Zuercher Tag (Tagesabruf)
 )
 from services.market_data.exceptions import MarketDataError
 
@@ -227,6 +228,22 @@ def bar_return_basis(bar) -> str:
     return RETURN_BASIS_TR if getattr(bar, "adjusted_close", None) is not None else RETURN_BASIS_PR
 
 
+def _bind_row_key(kind: str, key: str, expected: str | None, source: str, price_date: str) -> str:
+    """C-H398-02: bindet den Zeilenschluessel (Waehrung bzw. Anlageklasse) an
+    sein autorisiertes Symbol. Die Systemquelle der Zeile (``daily:<Symbol>``,
+    ``backfill:<Symbol>``) muss genau dieses Symbol nennen (``symbol_identity``),
+    sonst ``SymbolIdentityRefused`` -- VOR jeder Aenderung, auch an einer
+    vorhandenen Zeile. Liefert das erwartete Symbol fuer ``confirm_identity``
+    (Rueckgabesymbol des Balkens)."""
+    named = series_source_symbol(source)
+    if not expected or not symbol_identity(expected, named):
+        raise SymbolIdentityRefused({
+            "cause": SymbolIdentityRefused.cause, "expected": expected, "returned": named,
+            "symbol_source": None, "date": price_date, "binding": kind, "key": key,
+        })
+    return expected
+
+
 def _upsert_price(
     db: Session,
     *,
@@ -243,6 +260,7 @@ def _upsert_price(
     fetched_at: str | None = None,
     raw_close_rappen: int | None = None,
     observation: str | None = None,
+    authorized_symbols: Mapping[str, str] | None = None,
 ) -> tuple[bool, str]:
     """Schreibt einen Daily-Price-Eintrag. Returns (was_written, action)
     mit action ∈ {'created', 'updated', 'unchanged', 'skipped_exists'}.
@@ -256,8 +274,15 @@ def _upsert_price(
     tragen, das die Systemquelle vorgibt (``backfill:<Symbol>``,
     ``daily:<Symbol>``); sonst ``SymbolIdentityRefused``, nichts geschrieben.
     A1209c-01: Symbol und Herkunft kommen aus dem Balken der Provider-Schicht,
-    nie aus Argumenten des Aufrufers."""
-    symbol, _symbol_source = confirm_identity(series_source_symbol(source), bar, day=price_date)
+    nie aus Argumenten des Aufrufers.
+
+    C-H398-02: die Anlageklasse ist an ihr autorisiertes Symbol gebunden
+    (Serienkatalog ``DEFAULT_SYMBOL_MAP`` bzw. die Symboltabelle des laufenden
+    Backfills, ``authorized_symbols``); Quelle UND Rueckgabesymbol werden
+    dagegen geprueft."""
+    catalog = DEFAULT_SYMBOL_MAP if authorized_symbols is None else authorized_symbols
+    expected = _bind_row_key("asset_class", asset_class, catalog.get(asset_class), source, price_date)
+    symbol, _symbol_source = confirm_identity(expected, bar, day=price_date)
     now = datetime.utcnow().isoformat()
     existing = (
         db.query(AssetClassPriceHistory)
@@ -344,8 +369,15 @@ def _upsert_fx(
     (``overwrite``), steht die Nachmessung in ``market_observation_evidence``:
     gleicher Kurs und fehlender Status = ``confirmed``, sonst ``replaced``
     (bewusstes Ueberschreiben). Wechselkurszeilen haben keine eigenen
-    Herkunftsspalten."""
-    expected_symbol = series_source_symbol(source)
+    Herkunftsspalten.
+
+    C-H398-02: die Zielwaehrung ist an ihr Symbol gebunden (``_fx_symbol_for``);
+    Quelle UND Rueckgabesymbol werden dagegen geprueft, vor jeder Aenderung."""
+    ccy = str(currency or "")
+    # leere/fremde Schluessel (z. B. "" -> "CHF=X" = USD) binden an kein Symbol
+    fx_symbol = _fx_symbol_for(ccy) if len(ccy) == 3 and ccy.isascii() and ccy.isalpha() and ccy.isupper() \
+        and ccy != "CHF" else None
+    expected_symbol = _bind_row_key("currency", ccy, fx_symbol, source, price_date)
     symbol, symbol_source = confirm_identity(expected_symbol, bar, day=price_date)  # A1209c-01
     now = datetime.utcnow().isoformat()
     existing = (
@@ -671,6 +703,7 @@ def _write_series(db: Session, plan: str, *, asset_class: str, source: str, symb
                 currency=ccy, source=source, overwrite=True, provider=provider, bar=bar,
                 return_basis=basis, adjustment_as_of=epoch, fetched_at=fetched_at,
                 raw_close_rappen=raw_close_rappen, observation=observation,
+                authorized_symbols={asset_class: symbol},  # C-H398-02: Symboltabelle des Laufs
             )
             written += int(ok)
         if plan == "extended":

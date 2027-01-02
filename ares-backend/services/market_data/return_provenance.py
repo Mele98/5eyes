@@ -47,6 +47,7 @@ from services.trading_calendar import VALUATION_CALENDAR_PREFIX, is_known_calend
 from services.trading_calendar import calendar_maintenance_status  # noqa: F401
 from services.trading_calendar import TRADING_CALENDAR_VERSION, is_trading_day, last_trading_day, venue_label  # noqa: F401 - Jahres-Backfill (D1-12), Tagesmodus (H-341 P1-1)
 from services.trading_calendar import year_end_unproven_closure  # noqa: F401 - H-349 «Beleg offen»
+from services.trading_calendar import zurich_day  # noqa: F401 - H-398 Zuercher Tag (Tagesabruf)
 
 RETURN_BASIS_TR = "TR"
 RETURN_BASIS_PR = "PR"

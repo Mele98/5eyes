@@ -34,11 +34,26 @@ Modell fuehrt nur Schliesstage.
 from __future__ import annotations
 
 from datetime import date as Date
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import lru_cache
+from zoneinfo import ZoneInfo
 
 TRADING_CALENDAR_VERSION = "ares-trading-calendar/2026-12-30"
 CALENDAR_FIRST_YEAR = 1985
+
+# H-398 «Zuercher Tag»: der Kalendertag eines Zeitpunkts gilt in Zuerich.
+ZURICH_TIMEZONE = ZoneInfo("Europe/Zurich")
+
+
+def zurich_day(moment: datetime) -> Date:
+    """Kalendertag in Zuerich eines Zeitpunkts (31.12. 23:30 UTC = 01.01.).
+
+    Der Zeitpunkt muss eine Zone tragen; ein Zeitpunkt ohne Zone (oder kein
+    Zeitpunkt) ist ungueltig und wirft ``ValueError`` -- kein stilles
+    Hostdatum."""
+    if not isinstance(moment, datetime) or moment.utcoffset() is None:
+        raise ValueError(f"Zeitpunkt mit Zone erwartet, erhalten {moment!r}")
+    return moment.astimezone(ZURICH_TIMEZONE).date()
 
 VENUE_NYSE = "XNYS"  # New York Stock Exchange (auch NYSE Arca: gleiche Feiertage)
 VENUE_SIX = "XSWX"  # SIX Swiss Exchange

@@ -27,6 +27,7 @@ from services.market_data.asset_class_price_backfill import (
     _fx_symbol_for,
     _upsert_fx,
     _upsert_price,
+    zurich_day,
     backfill_event_observation,
     pending_event_observation,
 )
@@ -172,8 +173,18 @@ def _most_recent_business_day(d: date) -> date:
     return d
 
 
-def _refresh_asset_class_prices(db: Session, aggregator: Any, errors: list[dict]) -> int:
-    target_date = _most_recent_business_day(date.today())
+def _target_day(now: datetime | None) -> date:
+    """H-398 «Zuercher Tag»: Zieltag des Abrufs aus EINEM injizierbaren
+    Zeitpunkt (Standard: jetzt, UTC), umgerechnet auf den Zuercher
+    Kalendertag (``zurich_day``) -- nie das lokale Hostdatum. 31.12. 23:30 UTC
+    ist in Zuerich schon der 01.01. Ein Zeitpunkt ohne Zone wirft ValueError."""
+    moment = datetime.now(timezone.utc) if now is None else now
+    return _most_recent_business_day(zurich_day(moment))
+
+
+def _refresh_asset_class_prices(db: Session, aggregator: Any, errors: list[dict], *,
+                                now: datetime | None = None) -> int:
+    target_date = _target_day(now)
     rows_written = 0
     for asset_class, symbol in dict(DEFAULT_SYMBOL_MAP).items():
         try:
@@ -245,8 +256,9 @@ def _refresh_fx_rates(
     errors: list[dict],
     *,
     currencies: Iterable[str] = DEFAULT_FX_CURRENCIES,
+    now: datetime | None = None,
 ) -> int:
-    target_date = _most_recent_business_day(date.today())
+    target_date = _target_day(now)
     rows_written = 0
     for currency in sorted({str(c or "").upper() for c in currencies if str(c or "").strip()}):
         if currency == "CHF":
@@ -307,8 +319,11 @@ def _default_aggregator():
     return build_default_aggregator()
 
 
-def run_daily_market_data_refresh(db: Session) -> dict[str, Any]:
+def run_daily_market_data_refresh(db: Session, *, now: datetime | None = None) -> dict[str, Any]:
     """Refresh product prices, asset-class proxy prices and FX rates.
+
+    H-398: ``now`` (mit Zone) ist der eine Zeitpunkt des Laufs; Klassenkurse
+    und Wechselkurse holen denselben Zuercher Zieltag.
 
     Provider/data errors are collected in the returned summary. A partial
     refresh commits successful rows so advisors can recover manually later.
@@ -322,8 +337,9 @@ def run_daily_market_data_refresh(db: Session) -> dict[str, Any]:
     product_counts = _refresh_product_prices(db, products, errors)
 
     aggregator = _default_aggregator()
-    prices_added = _refresh_asset_class_prices(db, aggregator, errors)
-    fx_added = _refresh_fx_rates(db, aggregator, errors)
+    moment = datetime.now(timezone.utc) if now is None else now
+    prices_added = _refresh_asset_class_prices(db, aggregator, errors, now=moment)
+    fx_added = _refresh_fx_rates(db, aggregator, errors, now=moment)
 
     try:
         db.commit()

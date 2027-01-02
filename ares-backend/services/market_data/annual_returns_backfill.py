@@ -55,6 +55,7 @@ from services.market_data.return_provenance import (  # noqa: F401 - Datenschich
     calendar_maintenance_status,
     catalog_series_terms,
     is_trading_day,
+    zurich_day,  # H-398 Zuercher Tag (Re-Export fuer den Tagesabruf)
     is_yield_series_symbol,
     last_trading_day,
     venue_label,
