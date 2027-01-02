@@ -18,7 +18,7 @@ und nur in seinem eigenen Prozess:
 * Ergebnis als eine JSON-Zeile (``ARES_SELF_TEST_STRATEGY {...}``),
   Exit 0 = Optimizer gerechnet, 1 = Befund, 2 = Aufruf falsch.
 
-Die Werte bleiben "Vorlagewerte – nicht IC-freigegeben"; das Paket behauptet
+Die Werte bleiben "Vorlagewerte – noch nicht freigegeben"; das Paket behauptet
 keine Freigabe und enthaelt kein Gebuehrenmodell.
 """
 from __future__ import annotations

@@ -158,7 +158,7 @@ SQLITE_PLAINTEXT_HEADER = b'SQLite format 3\x00'
 # (ares-api.exe --self-test-strategy, eigener Prozess) laedt -- nie der Server.
 SMOKE_TEST_REFERENCE_PACKAGE = REPO_ROOT / 'scripts' / 'fixtures' / 'packaging_smoke_test_reference_package.json'
 # N-935-02: voller Vermerk (core/risk_parameter_set.py::IC_UNRELEASED_LABEL, Test haelt beide gleich).
-IC_UNRELEASED_LABEL = 'Vorlagewerte – nicht IC-freigegeben'
+IC_UNRELEASED_LABEL = 'Vorlagewerte – noch nicht freigegeben'
 # N-935-01: eine .env neben der EXE darf nie wirken (die gepackte EXE liest keine .env).
 ENV_FILE_PROBE_APP_NAME = 'Fremdname aus .env'
 # Antworttexte eines stillen Optimizer-Rueckfalls (services/portfolio_engine_optimizer_integration.py).
