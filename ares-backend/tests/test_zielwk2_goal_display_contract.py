@@ -189,14 +189,14 @@ def test_app_strategy_goal_list_shows_the_server_value_text_after_every_writer()
     runtime = (FRONTEND_DIR / "goal-review-runtime.js").read_text(encoding="utf-8")
     assert src.count("getElementById('sr-goal-priority-list')") == 2  # renderStrategySummary, renderSrApiSummary
     assert "sr-goal-priority-list" not in runtime
-    main = "\n".join(extract_function(src, n) for n in ("srGoalPriorityListHtml", "renderStrategySummary"))
+    main = "\n".join(extract_function(src, n) for n in ("srGoalPriorityListHtml", "renderStrategySummary", "fmtProb"))  # mcq4: fmtProb
     rows = [{"rank": 1, "label": "Ferienhaus", "target_value_text": "CHF 584'609 heute \u00b7 CHF 600'000 f\u00e4llig"},
             {"rank": 4, "label": "Mindestrendite", "target_value_text": "4.50 % p.a."}]
     script = (
         rounding_module_source() + FAKE_DOM +
         "document.addEventListener=function(){};var cm=function(){};"
         "function goalSuccessPct(){return 60;}function goalStatusView(){return {tone:'t',label:'knapp',bg:'b'};}"
-        "function goalSuccessIsEstimate(){return false;}var GOAL_SUCCESS_PROBABILITY_TOOLTIP='',GOAL_SUCCESS_ESTIMATE_HINT='';"
+        "function goalSuccessIsEstimate(){return false;}function goalSuccessProbability(){return 0.6;}var GOAL_SUCCESS_PROBABILITY_TOOLTIP='',GOAL_SUCCESS_ESTIMATE_HINT='';"
         "function fmtProbPct(v){return String(v)+' %';}function assetClassCssVar(){return 'var(--x)';}"
         "function goalSuccessSummary(){return {scored:0};}"
         + "".join("function %s(){return null;}" % n for n in (
