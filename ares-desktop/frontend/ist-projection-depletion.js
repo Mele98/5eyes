@@ -115,9 +115,9 @@ function renderIstDepletionSummary(projection){
   var p=projection||{};
   var v=p.unavailable||p.unavailableReason?null:istDepletionView(p);
   istDepletionTile(document.getElementById('ub-ist-terminal'),'ub-ist-gap',p,v);
-  if(!v)return null;
-  var note=document.getElementById('ub-projection-note');
-  if(note&&v.noteText)note.textContent=String(note.textContent||'')+' '+v.noteText;
+  // Eigener Absatz unter dem Hinweis (gegliedert, keine Textwand).
+  var line=istDepletionLine(document.getElementById('ub-projection-note'),'ub-projection-depletion'),text=v?v.noteText:'';
+  if(line){line.textContent=text;line.style.display=text?'':'none';line.style.margin='-4px 0 10px';}
   return v;
 }
 // IST-Seite des SOLL/IST-Vergleichs (Asset Allokation): dieselbe Regel.

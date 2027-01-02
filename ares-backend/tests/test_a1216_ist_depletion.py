@@ -132,7 +132,7 @@ def api(tmp_path, stichtag):
 
 DOM = r"""
 document.createElement=function(){return __mkEl('neu');};
-['ub-ist-terminal','aa-proj-current-wealth'].forEach(function(id){
+['ub-ist-terminal','aa-proj-current-wealth','ub-projection-note'].forEach(function(id){
   document.getElementById(id).parentNode={insertBefore:function(el){__els[el.id]=el;el.parentNode=this;}};});
 """
 
@@ -266,6 +266,7 @@ SHOW = (
     "return {tile:document.getElementById('ub-ist-terminal').textContent,"
     "gap:(document.getElementById('ub-ist-gap')||{}).textContent,"
     "note:document.getElementById('ub-projection-note').textContent,"
+    "dep:(document.getElementById('ub-projection-depletion')||{}).textContent,"
     "tips:p.labels.map(function(_,i){return istDepletionTooltipLines(ds,i)||null;}),k:p.seriesK};"
 )
 
@@ -282,8 +283,9 @@ def test_tile_note_and_tooltip_show_depletion_and_gap(api):
     out = _run_app(api, cid, mid, projection, 15, SHOW)
     assert out["tile"] == "CHF 572'017"
     assert out["gap"] == depleted_gap_text(2040, 6_298_326) == "aufgebraucht bis Ende 2040 · Finanzierungslücke CHF 62'983"
-    assert out["note"].endswith(
-        " Finanzvermögen aufgebraucht bis Ende 2040. Geplante Ausgaben, die das Finanzvermögen nicht mehr "
+    assert "aufgebraucht" not in out["note"]  # eigener Absatz statt Anhang an den Hinweis
+    assert out["dep"] == (
+        "Finanzvermögen aufgebraucht bis Ende 2040. Geplante Ausgaben, die das Finanzvermögen nicht mehr "
         "deckt, sind als Finanzierungslücke ausgewiesen und vom Wert abgezogen; die Grafik zeigt kein "
         "Vermögen unter null. Finanzierungslücke 2040: CHF 24'583; Finanzierungslücke kumuliert bis Ende "
         "2041: CHF 62'983.")
