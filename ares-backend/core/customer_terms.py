@@ -2638,6 +2638,12 @@ GOAL_NOT_MEASURED_NOTE = (
     "Nicht bewertbar: Für dieses Ziel liegt in der Simulation der Anlagestrategie keine "
     "gezählte Messung vor. Die Strategie bitte neu berechnen."
 )
+# H-399 D6: Zeile ohne Zertifikat (keine kanonische Kennzahl) -- «nicht bewertbar»
+# mit Grund, nie die Optimierer-Zahl neben Simulationszahlen, zaehlt nicht im Score.
+GOAL_NOT_CERTIFIED_NOTE = (
+    "Nicht bewertbar: Für dieses Ziel liegt keine geprüfte Kennzahl der Anlagestrategie vor. "
+    "Die Strategie bitte neu berechnen."
+)
 GOAL_REEVALUATION_STATUS_NOTE = (
     "Knapper Entscheid: Die Optimierung stufte dieses Ziel als «{optimizer}» ein, die Nachbewertung "
     "mit {paths} simulierten Verläufen als «{shown}». Ausgewiesen ist die Nachbewertung."

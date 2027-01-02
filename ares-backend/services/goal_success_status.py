@@ -45,7 +45,7 @@ from __future__ import annotations
 import math
 from typing import Any, Iterable, Mapping
 
-from core.customer_terms import GOAL_NOT_MEASURED_NOTE, goal_reevaluation_status_note
+from core.customer_terms import GOAL_NOT_CERTIFIED_NOTE, GOAL_NOT_MEASURED_NOTE, goal_reevaluation_status_note
 from core.presentation_rounding import probability_bps  # mcq3 (B8)
 from core.goal_metric_contract import (
     GOAL_STATUS_NOT_ASSESSABLE,
@@ -356,6 +356,9 @@ def _derived_from_shown_status(out: dict[str, Any], row: Mapping[str, Any]) -> d
 # mcq4 (N3): Gruende einer Zeile ohne Zahl (Feld ``reevaluation_unavailable_reason``).
 REEVALUATION_NO_SIMULATION = "no_simulation"
 REEVALUATION_NO_GOAL_MEASUREMENT = "no_goal_measurement"
+REEVALUATION_UNCERTIFIED = "uncertified"  # H-399 D6: Zeile ohne Zertifikat
+_REEVALUATION_NOTES = {REEVALUATION_NO_GOAL_MEASUREMENT: GOAL_NOT_MEASURED_NOTE,
+                       REEVALUATION_UNCERTIFIED: GOAL_NOT_CERTIFIED_NOTE}
 
 
 def _without_simulation(row: Mapping[str, Any], reason: str = REEVALUATION_NO_SIMULATION) -> dict[str, Any]:
@@ -377,7 +380,7 @@ def _without_simulation(row: Mapping[str, Any], reason: str = REEVALUATION_NO_SI
         "probability_source": None,
         "reevaluation_unavailable": True,
         "reevaluation_unavailable_reason": reason,
-        "status_reevaluation_note": GOAL_NOT_MEASURED_NOTE if reason == REEVALUATION_NO_GOAL_MEASUREMENT else None,
+        "status_reevaluation_note": _REEVALUATION_NOTES.get(reason),
     }
     if "shortfall_p25_rappen" in row:
         out.update({"optimizer_shortfall_p25_rappen": row.get("shortfall_p25_rappen"),
@@ -418,8 +421,11 @@ def reevaluate_achievability(rows: Iterable[Mapping[str, Any]] | None,
             # setzt «nicht bewertbar» bei fehlender Evidenz) bzw. die frische
             # Optimizer-Zeile beim Generate (Status des Optimierers).
             certified = str(row.get("status") or "") not in _UNCERTIFIED and _tau(row) is not None
-            if not certified or row.get("outside_simulation_horizon"):
+            if row.get("outside_simulation_horizon") or str(row.get("status") or "") == "ausserhalb_horizont":
                 out.append(row)
+                continue
+            if not certified:  # H-399 D6: nie die Optimierer-Zahl neben Simulationszahlen
+                out.append(_without_simulation(row, REEVALUATION_UNCERTIFIED))
                 continue
             if counts is None:  # mcq4 (N3): Simulation ohne gezaehlte Messung dieses Ziels
                 unmeasured = _without_simulation(row, REEVALUATION_NO_GOAL_MEASUREMENT)
