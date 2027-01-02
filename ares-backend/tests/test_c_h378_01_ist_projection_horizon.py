@@ -469,7 +469,10 @@ def test_terminal_fallback_never_extends_a_short_cashflow_series():
     """Gleiches Muster im Ersatzpfad ohne Simulation: eine Reihe mit zwei Jahren
     ergab 7 Jahre mit dem letzten Wert; jetzt endet die Rechnung mit der Reihe."""
     out = run_js(("projectionValueRappen", "projectionContributionAt"), (
-        "return [projectionValueRappen(100000000,[-6240000,-7240000],0,7),"
+        "return [projectionValueRappen(100000000,[-6240000,-7240000],500,7),"
         "projectionValueRappen(100000000,-6240000,0,3)];"
     ))
-    assert out == [100_000_000 - 6_240_000 - 7_240_000, 100_000_000 - 3 * 6_240_000]
+    f = Fraction(100_000_000)
+    for flow in (-6_240_000, -7_240_000):  # 5 %, nur die zwei Jahre der Reihe
+        f = f * Fraction(105, 100) + flow
+    assert out == [int(f), 100_000_000 - 3 * 6_240_000] == [96_458_000, 81_280_000]
