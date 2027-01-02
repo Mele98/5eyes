@@ -2,21 +2,25 @@
  "protokoll": {
   "page_text": [
    {
-    "chars": 838,
-    "sha256": "266deee2fd89ff3d1e945a5954acde43cc46b0f9d6a43e7b5c040cb3dec7270b"
+    "chars": 787,
+    "sha256": "c2db3d6302316f31b85058d3e2006e1530635049337a7e9491b26d7ae69e638a"
+   },
+   {
+    "chars": 673,
+    "sha256": "15344d6cd127460d9c58962e812219b5e8c227bad7344293bbf13bad42c53375"
    }
   ],
-  "pages": 1
+  "pages": 2
  },
  "risikoprofil": {
   "page_text": [
    {
-    "chars": 1802,
-    "sha256": "7baf7f70f6f2e592da3664525dc7ab57c8b060070a06ca18309a1d12c6d870bd"
+    "chars": 1832,
+    "sha256": "06f72e3977965d78f02cd83d0b6f79ee6b9e3c42dfac4ecf9505011364ce3ca1"
    },
    {
-    "chars": 1896,
-    "sha256": "2b0f2cd4cc24df8b3091a8fc2cdad71286be4c3b8594d4a4b73a4f5960990b92"
+    "chars": 1406,
+    "sha256": "10a2fbaac11d231b140b45e48dea85d4012bb5e642211fe8da4703d1c7cb6f06"
    }
   ],
   "pages": 2
@@ -24,14 +28,10 @@
  "vertrag": {
   "page_text": [
    {
-    "chars": 831,
-    "sha256": "7d8d42c4001bfbf619e7041a6d2edf1f52b6ac538f2a8c9e7512b59463dd7270"
-   },
-   {
-    "chars": 409,
-    "sha256": "78da6987cdd374254c07d02523d432240579f8272915ac1070142763cc9ec2e4"
+    "chars": 1050,
+    "sha256": "13f454998f737a1a3c76933efc1f7a3eef4f3f3b937e421030949d8a7939f3ce"
    }
   ],
-  "pages": 2
+  "pages": 1
  }
 }

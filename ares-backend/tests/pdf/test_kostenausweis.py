@@ -42,6 +42,8 @@ def _foundation_disclosure() -> dict:
         transaction_cost_bps=15,
         source_run_id="foundation-run",
         as_of="2026-06-06T08:00:00Z",
+        # H-310b A1: Foundation-Neugeld (kein Bestand bestaetigt) = Erstumsetzung.
+        turnover_basis={"status": "erstumsetzung", "quelle": "kein_depot_erfasst"},
     )
 
 
@@ -141,13 +143,14 @@ def test_advisory_pdf_places_cost_disclosure_before_compliance_audit() -> None:
     pdf = render_advisory_report_pdf_from_payload(payload)
     reader = PdfReader(BytesIO(pdf))
     page_texts = [page.extract_text() or "" for page in reader.pages]
+    # PK-09: Seiten nach dem Inhaltsverzeichnis (dort stehen beide Titel).
     cost_page = next(
         index for index, text in enumerate(page_texts)
-        if "Kostenausweis ex-ante" in text
+        if index > 2 and "Kostenausweis ex-ante" in text
     )
     compliance_page = next(
         index for index, text in enumerate(page_texts)
-        if "Compliance-Audit" in text
+        if index > 2 and "Nachweis der Prüfungen" in text  # pk69c: Kundentitel
     )
 
     assert cost_page < compliance_page

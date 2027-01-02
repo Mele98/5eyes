@@ -12,6 +12,8 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
 
 from services.pdf.components.header import _esc
+from core.presentation_rounding import format_minor_number, format_pct_value
+from core.customer_terms import swiss_dates_in_text  # pk69c: TT.MM.JJJJ
 from services.pdf.styles import (
     COLOR_BORDER,
     COLOR_TABLE_HEADER_BG,
@@ -29,7 +31,7 @@ from services.pdf.styles import (
 def make_cashflows_section(events: Iterable[Mapping], *, base_currency: str = "CHF") -> list:
     """Kapitalzuflüsse-Tabelle (einmalige + wiederkehrende Income-Events)."""
     flowables: list = []
-    flowables.append(_section_title("🌐  Kapitalzuflüsse"))
+    flowables.append(_section_title("Kapitalzuflüsse"))
     events_list = list(events or [])
     if not events_list:
         flowables.append(_fallback_text("Noch keine Kapitalzuflüsse erfasst."))
@@ -50,7 +52,7 @@ def make_ziele_overview_section(goals: Iterable[Mapping], *, base_currency: str 
     nur die definierten Ziele OHNE Achievement-Score (Seite 12 Vorlage).
     """
     flowables: list = []
-    flowables.append(_section_title("🏆  Ihre persönlichen Ziele"))
+    flowables.append(_section_title("Ihre persönlichen Ziele"))
     goals_list = list(goals or [])
     if not goals_list:
         flowables.append(_fallback_text("Noch keine Ziele erfasst."))
@@ -65,7 +67,7 @@ def _make_events_table(events: list, *, header: list, base_currency: str):
         name = str(ev.get("name", "—") or "—")
         household = str(ev.get("household_member", "") or "—")
         recurrence = str(ev.get("recurrence", "Einmalig") or "Einmalig")
-        start = str(ev.get("start_label", "") or "—")
+        start = swiss_dates_in_text(ev.get("start_label", "") or "—")
         amount = int(ev.get("amount_rappen", 0) or 0)
         rows.append([
             Paragraph(f'<font name="{FONT_BOLD}">{_esc(name)}</font>', _para_cell()),
@@ -83,13 +85,13 @@ def _make_goals_table(goals: list, base_currency: str):
         name = str(g.get("name", "—") or "—")
         category = str(g.get("category", "") or "—")
         recurrence = str(g.get("recurrence", "") or "—")
-        period = str(g.get("period_label", "") or "—")
+        period = swiss_dates_in_text(g.get("period_label", "") or "—")
         amount = int(g.get("amount_rappen", 0) or 0)
         target_pct = g.get("target_pct", None)
         if amount > 0:
             amount_text = _format_amount(amount, base_currency)
         elif target_pct is not None:
-            amount_text = f"{float(target_pct):.2f} %"
+            amount_text = format_pct_value(float(target_pct), decimals=2)
         else:
             amount_text = "—"
         rows.append([
@@ -129,11 +131,7 @@ def _format_amount(rappen: int, currency: str = "CHF") -> str:
     # Bugfix 2026-08-07 (CEO/CFO/CIO-Audit): rappen ist bereits in
     # mandate.base_currency (siehe portfolio_engine._load_allocation_inputs).
     # Kein zweites convert_rappen("CHF"->currency) -- sonst doppelte FX-Konvertierung.
-    try:
-        value = rappen / 100.0
-        return f"{value:,.0f}".replace(",", "'")
-    except Exception:
-        return f"{rappen/100.0:,.0f}".replace(",", "'")
+    return format_minor_number(rappen)
 
 
 def _section_title(text: str):

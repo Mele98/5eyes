@@ -22,6 +22,22 @@ from dataclasses import dataclass
 import numpy as np
 
 
+_LAMBDA_MIN = 0.05
+"""Untergrenze (exklusiv) des zulaessigen Decay-Parameters der lambda-Suche."""
+_LAMBDA_MAX = 5.0
+"""Obergrenze (inklusiv) des zulaessigen Decay-Parameters der lambda-Suche."""
+_LAMBDA_GRID_POINTS = 241
+"""H-292: Stuetzstellen (log-gleichverteilt) der Ersatzsuche, wenn der feste
+Start-Bracket das Minimum nicht einschliesst."""
+
+
+class NelsonSiegelFitError(ValueError):
+    """H-292: der Nelson-Siegel-Fit liefert kein belastbares Ergebnis
+    (nicht endliche Eingaben, kein inneres lambda-Optimum, nicht endliche
+    Parameter). Typisiert, damit Aufrufer fail-closed abbrechen koennen statt
+    mit einem rohen scipy-Fehler (HTTP 500) zu enden."""
+
+
 @dataclass(frozen=True)
 class NelsonSiegelCurve:
     """Nelson-Siegel Yield-Curve.
@@ -153,6 +169,10 @@ def fit_nelson_siegel(
         )
     if maturities.size < 3:
         raise ValueError(f"Need >= 3 data points, got {maturities.size}")
+    if not (np.isfinite(maturities).all() and np.isfinite(targets).all()):
+        raise NelsonSiegelFitError(
+            "Zinskurve enthaelt nicht endliche Werte (NaN/Inf) -- kein Fit moeglich"
+        )
     if (maturities <= 0).any():
         raise ValueError("maturities must be > 0")
 
@@ -185,16 +205,29 @@ def fit_nelson_siegel(
 
     # Outer-Optimization: 1D search ueber lambda
     def _obj(lam: float) -> float:
-        if lam <= 0.05 or lam > 5.0:
+        if lam <= _LAMBDA_MIN or lam > _LAMBDA_MAX:
             return 1e20
         rss, _ = _fit_betas_for_lambda(lam)
         return rss
 
-    result = minimize_scalar(
-        _obj, bracket=(0.1, lambda_init, 2.0), method="brent", options={"xtol": 1e-6}
-    )
-    best_lambda = float(result.x)
+    bracket = (0.1, lambda_init, 2.0)
+    f_a, f_b, f_c = (_obj(x) for x in bracket)
+    if bracket[0] < bracket[1] < bracket[2] and f_b < f_a and f_b < f_c:
+        # Unveraenderter Pfad: der feste Start-Bracket schliesst das Minimum ein.
+        result = minimize_scalar(
+            _obj, bracket=bracket, method="brent", options={"xtol": 1e-6}
+        )
+        best_lambda = float(result.x)
+    else:
+        # H-292: frueher warf scipy hier "Bracketing values ... do not fulfill
+        # this requirement" (HTTP 500 bei der DE-CMA aus der echten ECB-Kurve
+        # vom 17.12.2026: Minimum bei lambda ~0.35, aber f(0.6) > f(0.1)).
+        best_lambda = _lambda_by_grid(_obj, lambda_init)
     _, betas = _fit_betas_for_lambda(best_lambda)
+    if not np.isfinite(betas).all():
+        raise NelsonSiegelFitError(
+            f"Nelson-Siegel-Fit lieferte nicht endliche Parameter (lambda={best_lambda})"
+        )
 
     return NelsonSiegelCurve(
         beta0_bps=float(betas[0]),
@@ -202,3 +235,38 @@ def fit_nelson_siegel(
         beta2_bps=float(betas[2]),
         lambda_=best_lambda,
     )
+
+
+def _lambda_by_grid(objective, lambda_init: float) -> float:
+    """H-292: lambda-Suche ohne Bracket-Annahme.
+
+    Log-gleichverteiltes Gitter ueber (_LAMBDA_MIN, _LAMBDA_MAX], dann
+    beschraenkte Brent-Verfeinerung zwischen den Nachbarn des Gitterminimums.
+    Fail-closed (NelsonSiegelFitError), wenn die Zielfunktion nicht endlich
+    ist oder das Minimum am Rand des zulaessigen Bereichs liegt (kein inneres
+    Optimum = keine belastbare Kalibrierung). Ist die Zielfunktion flach
+    (jedes lambda passt gleich gut, z.B. flache Kurve), ist lambda nicht
+    identifiziert; dann bleibt der Startwert stehen.
+    """
+    from scipy.optimize import minimize_scalar
+
+    grid = np.geomspace(_LAMBDA_MIN * 1.01, _LAMBDA_MAX, _LAMBDA_GRID_POINTS)
+    values = np.array([objective(float(x)) for x in grid])
+    if not np.isfinite(values).all():
+        raise NelsonSiegelFitError("Nelson-Siegel-Zielfunktion nicht endlich")
+    spread = float(values.max() - values.min())
+    if spread <= 1e-9 * max(1.0, float(values.max())):
+        return float(min(max(lambda_init, grid[0]), _LAMBDA_MAX))
+    i = int(np.argmin(values))
+    if i == 0 or i == len(grid) - 1:
+        raise NelsonSiegelFitError(
+            "Nelson-Siegel-Fit konvergiert nicht: bestes lambda liegt am Rand des "
+            f"zulaessigen Bereichs ({grid[i]:.4f}, Bereich {_LAMBDA_MIN}-{_LAMBDA_MAX})"
+        )
+    refined = minimize_scalar(
+        objective, bounds=(float(grid[i - 1]), float(grid[i + 1])), method="bounded",
+        options={"xatol": 1e-6},
+    )
+    if refined.success and np.isfinite(refined.fun) and refined.fun <= values[i]:
+        return float(refined.x)
+    return float(grid[i])

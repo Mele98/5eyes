@@ -22,8 +22,12 @@ from services.pdf.styles import (
     FONT_DEFAULT,
     FONT_SIZE_HEADING,
     PAGE_SIZE,
+    fit_word_label,
     make_paragraph_styles,
 )
+
+
+LEFT_COLUMN_WIDTH = 58 * mm
 
 
 def make_risikoprofil_box(
@@ -52,10 +56,14 @@ def make_risikoprofil_box(
             f'RISIKOPROFIL</font></para>',
             _para_size(7, after=2),
         ))
+        # PK-06: Schrift so, dass das Etikett nie mitten im Wort bricht
+        # (Spalte 58 mm abzueglich 2 x 10 pt Innenabstand).
+        # H-350 P3-1: reicht die Mindestschrift nicht, Trennung an einer Silbengrenze.
+        label, size = fit_word_label(profile_label, FONT_BOLD, 16, LEFT_COLUMN_WIDTH - 20)
         left_content.append(Paragraph(
-            f'<para align="center"><font name="{FONT_BOLD}" size="16" color="#0f172a">'
-            f'{_esc(profile_label)}</font></para>',
-            _para_size(16, after=0),
+            f'<para align="center"><font name="{FONT_BOLD}" size="{size}" color="#0f172a">'
+            f'{_esc(label).replace(chr(10), "<br/>")}</font></para>',
+            _para_size(size, after=0),
         ))
     else:
         # Sprint U-15 (2026-06-06): Editorial-Bold via TTF (Inter-SemiBold)
@@ -68,7 +76,7 @@ def make_risikoprofil_box(
     right_content = []
     if horizon_years:
         right_content.append(Paragraph(
-            f'<font name="{FONT_DEFAULT}" size="7" color="#64748b">ANLAGEHORIZONT</font>',
+            f'<font name="{FONT_DEFAULT}" size="7" color="#64748b">ANLAGEHORIZONT (RISIKOPROFIL)</font>',
             _para_size(7, after=1),
         ))
         right_content.append(Paragraph(
@@ -86,11 +94,11 @@ def make_risikoprofil_box(
         ))
     if is_overridden:
         reason = (override_reason or "").strip()
-        note = "Das Risikoprofil wurde manuell uebersteuert."
+        note = "Das Risikoprofil wurde manuell übersteuert."
         if reason:
-            note += f" Begruendung: {reason}"
+            note += f" Begründung: {reason}"
         right_content.append(Paragraph(
-            f'<font name="{FONT_DEFAULT}" size="7" color="#64748b">MANUELLE UEBERSTEUERUNG</font>',
+            f'<font name="{FONT_DEFAULT}" size="7" color="#64748b">MANUELLE ÜBERSTEUERUNG</font>',
             _para_size(7, after=1),
         ))
         right_content.append(Paragraph(
@@ -100,7 +108,7 @@ def make_risikoprofil_box(
 
     composite = Table(
         [[left_content, right_content]],
-        colWidths=[58 * mm, box_width - 58 * mm],
+        colWidths=[LEFT_COLUMN_WIDTH, box_width - LEFT_COLUMN_WIDTH],
     )
     composite.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), COLOR_METRIC_BG),

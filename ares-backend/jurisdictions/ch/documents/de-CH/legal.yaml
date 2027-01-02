@@ -1,11 +1,24 @@
 # CH-Laenderpaket, Schritt X3 (DocumentSet), Locale de-CH.
 #
 # Rechtstexte: PDF-Fusszeile (services/pdf/components/footer.py).
+# H7 N-884-03: Fusszeile je Mandatstyp (Schluessel footer.disclaimer.<typ>),
+# sonst neutral (footer.disclaimer). Keine Dienstleistungs- oder
+# Normbehauptung, die nicht zum Mandat passt; jurisdiktionsneutral (CH/DE).
+# Wortlaut: Compliance-Gegenlesen offen.
 #
 # Byte-gleich aus den bisherigen Konstanten uebernommen; Nachweis in
 # tests/test_jurisdiction_document_set.py (Digest je Schluessel, vorher == nachher).
 # Schluessel = <namespace>.<Schluessel unter texts>. Werte: Text, Liste von
 # Texten oder Liste von [Begriff, Erklaerung]-Paaren.
+# Codex H-355 (Zusatz Fusszeilen): keine Tatsachenbehauptung ueber eine
+# Vereinbarung oder einen Auftrag («der mit Ihnen vereinbarten Dienstleistung»,
+# «im Rahmen des …auftrags») -- neutral «der Information im Rahmen der …»,
+# fuer Entwurf, neue Fassung, Archiv und Auszuege gleich (wie das Deckblatt).
 namespace: "legal"
 texts:
-  "footer.disclaimer": "Dieses Dokument wurde in Übereinstimmung mit dem Bundesgesetz über die Finanzdienstleistungen (FIDLEG) erstellt. Es dient der Dokumentation der Anlageberatung und stellt keine Garantie für Anlageergebnisse dar. Vergangenheitswerte sind kein verlässlicher Indikator für zukünftige Ergebnisse."
+  "footer.disclaimer": "Dieses Dokument dient der Information im Rahmen der Beratung und stellt keine Garantie für Anlageergebnisse dar. Vergangenheitswerte sind kein verlässlicher Indikator für zukünftige Ergebnisse."
+  "footer.disclaimer.vermoegensverwaltung": "Dieses Dokument dient der Information im Rahmen der Vermögensverwaltung und stellt keine Garantie für Anlageergebnisse dar. Vergangenheitswerte sind kein verlässlicher Indikator für zukünftige Ergebnisse."
+  "footer.disclaimer.anlageberatung": "Dieses Dokument dient der Information im Rahmen der Anlageberatung und stellt keine Garantie für Anlageergebnisse dar. Vergangenheitswerte sind kein verlässlicher Indikator für zukünftige Ergebnisse."
+  "footer.disclaimer.finanzplanung": "Dieses Dokument dient der Information im Rahmen der Finanzplanung und stellt keine Garantie für Anlageergebnisse dar. Vergangenheitswerte sind kein verlässlicher Indikator für zukünftige Ergebnisse."
+  "footer.disclaimer.kundeninformation": "Diese Kundeninformation wird vor Vertragsabschluss abgegeben (Art. 8 und 9 FIDLEG). Sie ist kein Vertrag und keine persönliche Empfehlung."
+  "footer.disclaimer.reporting": "Dieses Dokument dient der Information im Rahmen des Reportings und stellt keine Garantie für Anlageergebnisse dar. Vergangenheitswerte sind kein verlässlicher Indikator für zukünftige Ergebnisse."

@@ -39,6 +39,8 @@ _TIME_RE = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?(?:\s?Uhr)?\b")
 _HEX_RE = re.compile(r"\b[0-9a-fA-F]{16,}\b")
 # Audit-Kurzhash im PDF-Fuss (aus der Mandats-ID abgeleitet).
 _AUDIT_RE = re.compile(r"(Audit:\s*)[0-9a-fA-F]{6,}\b")
+# PK-06: neutrale Pruefnummer im Fuss (ersetzt «Audit: …»), gleich maskiert.
+_CHECK_NUMBER_RE = re.compile(r"((?:Prüfnummer|Dokument-Nr\.)\s*)[0-9a-fA-F]{6,}\b")  # H-355: Dokument-Nr. im Fuss
 _WS_RE = re.compile(r"\s+")
 
 
@@ -54,6 +56,7 @@ def mask_text(value: str) -> str:
     text = _CH_DATE_RE.sub("<date>", text)
     text = _TIME_RE.sub("<time>", text)
     text = _AUDIT_RE.sub(r"\1<hex>", text)
+    text = _CHECK_NUMBER_RE.sub(r"\1<hex>", text)
     return _HEX_RE.sub("<hex>", text)
 
 
