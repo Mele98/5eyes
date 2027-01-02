@@ -37,6 +37,13 @@ from models.mandates import Mandate  # noqa: E402
 from models.wealth import Goal  # noqa: E402
 from services.portfolio_engine_house_matrix import _apply_goal_and_reserve_tilts  # noqa: E402
 from test_optimizer_integration import _seed_realistic_mandate, session_factory  # noqa: F401,E402
+from tests.import_day_clock import fixed_import_clock  # noqa: E402
+
+#: A1200b F1215-1: fester Stichtag statt Wanduhr. Die Zieldaten entstehen als
+#: ``today + int(365.25 * Jahre)``; der Kurzfrist-Tilt haengt am Horizont bis
+#: 5 Jahre. Mit fester Uhr liest Test und Produkt denselben Tag -- Ergebnis
+#: unveraendert, unabhaengig vom Lauftag (2027-01-02, 2027-12-31, 2028-01-02).
+_fixed_clock = fixed_import_clock(date(2026, 12, 22))
 
 HOUSE_TARGETS = {"equities": 6800, "bonds": 1600, "real_estate": 800, "alternatives": 600, "liquidity": 200}
 HOUSE_MIN = {"equities": 6000, "bonds": 1000, "real_estate": 500, "alternatives": 300, "liquidity": 0}
