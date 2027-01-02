@@ -102,7 +102,7 @@ def make_bar_chart_ist_soll(
         band_max = it.get("band_max_bps") if show_bands else None
 
         shown = soll_shown.get(label)
-        soll_display_bps = soll_bps if shown is None else int(round(float(shown) * 100))
+        soll_display_bps = soll_bps if shown is None else _shown_pct_to_bps(shown)
         label_cell = _label_cell(label)
         bars_cell = _bars_cell(
             soll_text=None if shown is None else f"{shown} %",
@@ -130,6 +130,12 @@ def make_bar_chart_ist_soll(
         ("LINEBELOW", (0, 0), (-1, -2), 0.2, COLOR_RULE),
     ]))
     return table
+
+
+def _shown_pct_to_bps(shown: str) -> int:
+    """Angezeigte Prozent ("5.5") exakt in bp (550), ohne erneute Rundung."""
+    whole, _, frac = str(shown).partition(".")
+    return int(whole) * 100 + int((frac + "00")[:2])
 
 
 def _label_cell(label: str) -> Paragraph:
